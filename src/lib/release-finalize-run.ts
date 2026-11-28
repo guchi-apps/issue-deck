@@ -17,6 +17,7 @@ import {
   isAncestorCommit,
 } from "@/lib/github/release-api";
 import { isUniqueConstraintError } from "@/lib/prisma-error";
+import { autopilotGuardWhere, type AutopilotGuard } from "@/lib/release-autopilot-guard";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
 import {
   buildInheritanceEvidence,
@@ -325,6 +326,8 @@ export async function requestRcFinalize(
     approvePublish: boolean;
     /** 全体レビューの結果を承知で公開へ進む明示（#4807）。全体レビューが合格していない候補だけで要る */
     waiveAiReview?: boolean;
+    /** 全自動の巡回からの要求。停止・再開されていれば承認を確定しない */
+    autopilot?: AutopilotGuard;
   },
 ): Promise<FinalizeMutationResult> {
   const ctx: Context = input;
@@ -412,8 +415,12 @@ export async function requestRcFinalize(
   const committed: { approvalId: string | null } = { approvalId: null };
   try {
     createdId = await db.$transaction(async (tx) => {
-      // 段階を`review`→`preparing`へ条件付きで進める。同時の操作・候補の更新があれば進めずに止める
-      const moved = await tx.releaseCandidate.updateMany({ where: { id: candidate.id, phase: "review" }, data: { phase: "preparing" } });
+      // 段階を`review`→`preparing`へ条件付きで進める。同時の操作・候補の更新があれば進めずに止める。
+      // 巡回からの要求は、停止されていないことも同じ更新の条件にする（停止と承認の確定を1つの行で競合させる）
+      const moved = await tx.releaseCandidate.updateMany({
+        where: { id: candidate.id, phase: "review", ...(input.autopilot ? autopilotGuardWhere(input.autopilot) : {}) },
+        data: { phase: "preparing" },
+      });
       if (moved.count !== 1) throw new Error("phase_changed");
       if (pendingReserve) {
         // 予約の失敗は、同じ要求キーの重複（unique制約）と区別できるよう、専用のエラーへ寄せる

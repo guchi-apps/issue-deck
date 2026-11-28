@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { fetchPullRequest } from "@/lib/github/actions-api";
 import { createComment, createIssue, fetchIssueStateOrThrow } from "@/lib/github/issues-api";
+import { isAutopilotLive, type AutopilotGuard } from "@/lib/release-autopilot-guard";
 import { isReleasePullRequest } from "@/lib/release-merge-gate";
 import {
   RELEASE_REVIEW_DECISION_LABEL,
@@ -102,6 +103,8 @@ export type DecisionInput = {
 export async function applyReleaseReviewDecision(
   ctx: DecisionContext,
   input: DecisionInput,
+  /** 全自動の巡回からの確定。リクエスト本文由来の`input`とは分ける */
+  options: { autopilot?: AutopilotGuard } = {},
 ): Promise<{ ok: true; record: ReleaseReviewDecisionRecord } | DecisionFailure> {
   const { owner, repo, repoFullName, token, pullRequestNumber, section, findingId } = { ...ctx, findingId: input.findingId };
   const blockingFinding = section.findings.find((f) => f.id === findingId);
@@ -135,6 +138,10 @@ export async function applyReleaseReviewDecision(
       body: { error: "recommendation_stale", message: "AIの推奨が今の対象のものではありません。画面を更新して推奨を確認し直してください" },
     };
   }
+
+  // 巡回からの確定は、停止された後にIssueの起票・コメントを始めない
+  const stopped = { ok: false as const, status: 409, body: { error: "autopilot_stopped", message: "本番公開の自動実行は停止されています" } };
+  if (options.autopilot && !(await isAutopilotLive(options.autopilot))) return stopped;
 
   // 公開後対応の関連Issue。既存の番号は存在を確かめ、新規作成はユーザーが明示したときだけ
   let followUp: { repo: string; number: number } | null = null;
@@ -188,7 +195,9 @@ export async function applyReleaseReviewDecision(
       ? { id: recommendation.id, decision: recommendation.recommended, reason: recommendation.drafts[recommendation.recommended].reason }
       : null,
     reasonSource: input.reasonSourceOverride ?? classifyReasonSource(recommendation, decision, input.reason),
+    autopilot: options.autopilot,
   });
+  if (!saved.ok && saved.error === "autopilot_stopped") return stopped;
   if (!saved.ok) {
     return {
       ok: false,

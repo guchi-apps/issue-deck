@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
 import { fetchBaseAdvanceChangedFiles } from "@/lib/github/release-api";
 import { isUniqueConstraintError } from "@/lib/prisma-error";
+import { holdAutopilotGuard, type AutopilotGuard } from "@/lib/release-autopilot-guard";
 import {
   assessDecisionBase,
   isNonFixDecision,
@@ -248,11 +249,14 @@ export type SaveDecisionInput = {
   /** 判断時に表示していたAIの推奨（#4676）。推奨を見ずに判断したときはnull */
   recommendation?: { id: string; decision: string; reason: string } | null;
   reasonSource?: ReasonSource;
+  /** 全自動の巡回からの保存。停止・再開されていれば追記しない */
+  autopilot?: AutopilotGuard;
 };
 
 export type SaveDecisionResult =
   | { ok: true; record: ReleaseReviewDecisionRecord }
-  | { ok: false; error: "decision_conflict"; latest: ReleaseReviewDecisionRecord | null };
+  | { ok: false; error: "decision_conflict"; latest: ReleaseReviewDecisionRecord | null }
+  | { ok: false; error: "autopilot_stopped"; latest: null };
 
 /**
  * 判断を1件追記する。**直前の判断を見ないまま保存した操作（同時判断・古い画面）は`decision_conflict`で止める**。
@@ -279,8 +283,8 @@ export async function saveReleaseReviewDecision(input: SaveDecisionInput): Promi
   };
   if ((currentLatest?.id ?? null) !== input.expectedDecisionId) return conflict();
   if (input.decision === "withdrawn" && (!currentLatest || currentLatest.decision === "withdrawn")) return conflict();
-  try {
-    const row = await db.releaseReviewDecision.create({
+  const append = (client: Pick<typeof db, "releaseReviewDecision">) =>
+    client.releaseReviewDecision.create({
       data: {
         scopeKey: input.scopeKey,
         repoFullName: input.repoFullName,
@@ -307,6 +311,11 @@ export async function saveReleaseReviewDecision(input: SaveDecisionInput): Promi
         reasonSource: input.reasonSource ?? null,
       },
     });
+
+  try {
+    const guard = input.autopilot;
+    const row = guard ? await db.$transaction(async (tx) => ((await holdAutopilotGuard(tx, guard)) ? append(tx) : null)) : await append(db);
+    if (!row) return { ok: false, error: "autopilot_stopped", latest: null };
     return { ok: true, record: (await toRecords([row]))[0] };
   } catch (error) {
     if (isUniqueConstraintError(error)) return conflict();

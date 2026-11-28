@@ -150,6 +150,13 @@ export async function POST(request: NextRequest) {
       case "create": {
         const requestKey = parseRcRequestKey(payload?.requestKey);
         if (!requestKey) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+        // 候補の作成は本番公開の承認を兼ねる。開いたままの古い画面は「公開は後で別に承認する」と案内しているので、承認として扱わない（#5687）
+        if (payload?.approvePublish !== true) {
+          return NextResponse.json(
+            { ok: false, error: "approval_required", message: "画面が古いため受け付けませんでした。再読み込みして、公開承認の内容を確かめてから押してください" },
+            { status: 409 },
+          );
+        }
         // 前回の公開がdevelopへ戻るまで作らない判定は`createReleaseRc`が持つ（#4641。未同期なら同期PRも用意する）
         return respond(await createReleaseRc({ ...ctx, requestKey }));
       }
