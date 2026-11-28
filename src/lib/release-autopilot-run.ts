@@ -9,6 +9,7 @@ import {
   decideAutopilot,
   type AutopilotStopReason,
 } from "@/lib/release-autopilot";
+import { autopilotGuardWhere, type AutopilotGuard } from "@/lib/release-autopilot-guard";
 import { RELEASE_COMPLETION_SCOPE_READY, releaseCompletionStopMessage } from "@/lib/release-completion";
 import { startReleaseCompletionRun, stopReleaseCompletionRun } from "@/lib/release-completion-run";
 import { requestRcFinalize } from "@/lib/release-finalize-run";
@@ -88,6 +89,8 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
   const current = { baseSha: pull.base.sha, headSha: pull.head.sha };
 
   const startedAt = row.autoPublishStartedAt ?? row.createdAt;
+  // 以降の副作用はすべてこの条件付き。読み取りの後に停止・再開されていれば、確定の時点で何もしない
+  const guard: AutopilotGuard = { candidateId: row.id, userId, startedAt: row.autoPublishStartedAt };
   const [activeRun, recentRuns, approval] = await Promise.all([
     db.releaseCompletionRun.findUnique({ where: { activeKey: row.repositoryFullName }, select: { id: true } }),
     db.releaseCompletionRun.findMany({
@@ -115,7 +118,8 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
   });
 
   const stop = async (reason: AutopilotStopReason, notify: boolean, detail?: string) => {
-    await stopAutopilot(row, ctx, prNumber, reason, notify, detail, now);
+    // 停止して再開された後に、古い判断で新しい実行を止めない
+    await stopAutopilot(row, ctx, prNumber, reason, notify, detail, now, guard);
     return { action: `stop:${reason}`, detail };
   };
 
@@ -139,6 +143,7 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
         bumpKind: null,
         requestKey: buildAutopilotRequestKey(row.id, contract.headSha, startedAt),
         approvePublish: true,
+        autopilot: guard,
       });
       if (result.ok) return { action: "approved" };
       // 状態の取り違え・同時操作は、次の巡回で取り直せば解ける
@@ -155,6 +160,7 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
         ...current,
         scope: RELEASE_COMPLETION_SCOPE_READY,
         now,
+        autopilot: guard,
       });
       return result.ok ? { action: "start_fix" } : { action: "retry", detail: result.error };
     }
@@ -186,7 +192,7 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
         const input = toBulkDecisionItem(item, item.decision);
         if (!input) continue;
         // 人の判断ではないので、出どころを残す（画面は「自動で確定」と出す）
-        const saved = await applyReleaseReviewDecision(loaded.ctx, { ...input, reasonSourceOverride: "autopilot" });
+        const saved = await applyReleaseReviewDecision(loaded.ctx, { ...input, reasonSourceOverride: "autopilot" }, { autopilot: guard });
         if (!saved.ok) return { action: "retry", detail: `${item.findingId}: ${String(saved.body.error ?? saved.status)}` };
       }
       return { action: "decided", detail: `${table.length}件` };
@@ -203,10 +209,12 @@ async function stopAutopilot(
   notify: boolean,
   detail: string | undefined,
   now: Date,
+  /** 巡回が止めるときは、判断した時点の実行に限る。利用者の停止は条件を付けない */
+  guard?: AutopilotGuard,
 ): Promise<boolean> {
   const message = detail ? `${AUTOPILOT_STOP_LABEL[reason]}（${detail}）` : AUTOPILOT_STOP_LABEL[reason];
   const updated = await db.releaseCandidate.updateMany({
-    where: { id: row.id, autoPublishUserId: { not: null }, autoPublishStoppedAt: null },
+    where: { id: row.id, autoPublishUserId: { not: null }, autoPublishStoppedAt: null, ...(guard ? autopilotGuardWhere(guard) : {}) },
     data: { autoPublishStoppedAt: now, autoPublishStopCode: reason, autoPublishStopReason: message.slice(0, 2000) },
   });
   if (updated.count !== 1) return false;
@@ -224,8 +232,9 @@ async function stopAutopilot(
 export type StopAutopilotResult = { ok: true } | { ok: false; error: "not_found" | "already_publishing" };
 
 /**
- * 画面の「自動公開を止める」。**先に全自動を外してから**、出していた公開承認と進行中の系列を止める
- * （巡回が止めた直後に承認し直さないようにする）。本番マージを確保した後は取り消せない
+ * 画面の「自動公開を止める」。**先に全自動を外してから**、出していた公開承認と進行中の系列を止める。
+ * 実行中の巡回は副作用の確定を同じ候補行で競合させる（`release-autopilot-guard`）ので、停止を記録した後は
+ * 承認・系列・判断を作れず、先に確定したものはここで読めて取り消せる。本番マージを確保した後は取り消せない
  */
 export async function stopReleaseAutopilotByUser(input: Context & { userId: string; candidateId: string; now?: Date }): Promise<StopAutopilotResult> {
   const now = input.now ?? new Date();

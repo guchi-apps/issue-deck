@@ -188,6 +188,37 @@ describe("requestRcFinalize の公開承認（#4666）", () => {
   });
 });
 
+describe("requestRcFinalize と全自動の停止の競合（#5687）", () => {
+  const startedAt = new Date("2026-10-12T11:00:00Z");
+  const input = {
+    ...ctx,
+    userId: "u1",
+    candidateId: "c1",
+    expectedHeadSha: PRE,
+    bumpKind: null,
+    requestKey: "reqkey5687",
+    approvePublish: true,
+    autopilot: { candidateId: "c1", userId: "u1", startedAt },
+  };
+
+  it("停止されていないことを段階の確保と同じ更新の条件にする", async () => {
+    await requestRcFinalize(input);
+    expect(mocks.candUpdateMany).toHaveBeenCalledWith({
+      where: { id: "c1", phase: "review", autoPublishUserId: "u1", autoPublishStartedAt: startedAt, autoPublishStoppedAt: null },
+      data: { phase: "preparing" },
+    });
+  });
+
+  it("停止されていて条件に合わなければ、承認も公開準備も系列も作らない", async () => {
+    mocks.candUpdateMany.mockResolvedValueOnce({ count: 0 });
+    expect(await requestRcFinalize(input)).toEqual({ ok: false, error: "wrong_phase" });
+    expect(mocks.finCreate).not.toHaveBeenCalled();
+    expect(mocks.commitApproval).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+    expect(mocks.ensureRun).not.toHaveBeenCalled();
+  });
+});
+
 describe("requestRcFinalize", () => {
   const input = { ...ctx, userId: "u1", candidateId: "c1", expectedHeadSha: PRE, bumpKind: "minor" as const, requestKey: "reqkey0001", approvePublish: true };
 

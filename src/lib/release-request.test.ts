@@ -29,7 +29,7 @@ describe("requestReleaseStart", () => {
     const result = await requestReleaseStart("o/a", { requestKey: "rc-key-12345" });
     expect(result).toEqual({ kind: "candidate", candidateId: "c1", existing: false });
     const post = calls.find((c) => c.url === "/api/repositories/release/rc");
-    expect(JSON.parse(String(post?.init?.body))).toMatchObject({ action: "create", requestKey: "rc-key-12345" });
+    expect(JSON.parse(String(post?.init?.body))).toMatchObject({ action: "create", requestKey: "rc-key-12345", approvePublish: true });
     expect(calls.some((c) => c.url === "/api/repositories/release")).toBe(false);
   });
 

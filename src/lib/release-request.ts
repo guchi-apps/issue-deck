@@ -157,7 +157,8 @@ export async function requestReleaseCandidate(
   const res = await fetch("/api/repositories/release/rc", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ owner, repo, action: "create", requestKey }),
+    // 開始の確認ダイアログで「この操作が公開承認になる」と示して押された要求である明示。無い要求はサーバーが拒否する
+    body: JSON.stringify({ owner, repo, action: "create", requestKey, approvePublish: true }),
   });
   const json: { ok?: boolean; error?: string; message?: string; candidateId?: string; existing?: boolean; block?: RcBlockSummary } =
     await res.json().catch(() => ({}));
