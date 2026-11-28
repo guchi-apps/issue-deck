@@ -8,6 +8,13 @@ import { runReleaseAutopilotSweep } from "@/lib/release-autopilot-run";
 import { runReleaseCompletionSweep } from "@/lib/release-completion-run";
 import { runDevelopSyncSweep } from "@/lib/release-develop-sync-run";
 import { runRcProductionSweep } from "@/lib/release-rc-reconcile";
+import { settleWithin } from "@/lib/settle-within";
+
+/**
+ * 全自動の巡回を待つ上限。推奨のAI生成を含むと長くなり、pollerの`curl --max-time 30`を超え得るので、
+ * 超えた分は応答を返した後も裏で続ける（同じ候補はプロセス内の実行中の印で重ねない。#5688）
+ */
+const AUTOPILOT_WAIT_MS = 5 * 1000;
 
 /**
  * サブPCのpollerが本番復旧系列（#3998）を進めるための内部入口。`host`は呼んだpollerのホスト名で、
@@ -32,10 +39,13 @@ export async function POST(request: NextRequest) {
     const recovery = await withGithubApiFeature("deploy_recovery_sweep", () => runDeployRecoverySweep({ hostName }));
     // 片方の障害で他方を止めない
     // 承認を出した候補の自動公開の系列を、同じ巡回で進められるよう完了系列より先に回す
-    const autopilot = await withGithubApiFeature("release_autopilot_sweep", () => runReleaseAutopilotSweep()).catch((error: unknown) => {
-      console.error("[POST /api/repositories/deploy-recovery-series/sweep] release autopilot", error);
-      return null;
-    });
+    const autopilot = await settleWithin(
+      withGithubApiFeature("release_autopilot_sweep", () => runReleaseAutopilotSweep()).catch((error: unknown) => {
+        console.error("[POST /api/repositories/deploy-recovery-series/sweep] release autopilot", error);
+        return null;
+      }),
+      AUTOPILOT_WAIT_MS,
+    );
     const completion = await withGithubApiFeature("release_completion_sweep", () => runReleaseCompletionSweep({ hostName })).catch((error: unknown) => {
       console.error("[POST /api/repositories/deploy-recovery-series/sweep] release completion", error);
       return null;

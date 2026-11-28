@@ -272,7 +272,7 @@ export async function resumeReleaseAutopilot(input: Context & { userId: string; 
   if (!["review", "preparing", "awaiting_approval"].includes(row.phase)) return { ok: false, error: "not_resumable" };
   const approval = await db.releasePublishApproval.findUnique({ where: { activeKey: row.id }, select: { id: true, status: true } });
   if (row.phase !== "review" && approval?.status !== "active") {
-    return { ok: false, error: "not_resumable", message: "公開承認が残っていないため再開できません。候補を取り消して作り直してください" };
+    return { ok: false, error: "not_resumable", message: "公開承認が残っていないため再開できません。改めて公開承認するか、候補を取り消して作り直してください" };
   }
   await db.releaseCandidate.updateMany({
     where: { id: row.id, autoPublishStoppedAt: { not: null } },

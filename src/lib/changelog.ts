@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.117.1",
+    date: "2026-11-29",
+    changes: [
+      "本番公開の全自動で、停止した後に承認や処理が進んでしまう問題を直しました。古い画面から候補を作っても公開の承認として扱われないようにしました。全体レビューでファイルを取得できなかったときの聞き直しを改善し、安定して完了しやすくなりました。",
+    ],
+  },
+  {
     version: "8.117.0",
     date: "2026-11-29",
     changes: [

@@ -136,6 +136,8 @@ export type RcCandidateView = {
   createdAt: string;
   /** 本番公開の全自動。対象でない候補はnull */
   autoPublish?: { active: boolean; stopCode: string | null; stopReason: string | null } | null;
+  /** 公開準備より後の段階で、有効な公開承認が残っているか */
+  publishApproved?: boolean;
   /** 公開準備（#4496）へ渡す契約。現在revisionが合格しているときだけ */
   finalizeContract: RcFinalizeContract | null;
   /** 本番の稼働確認（#4712）。止まった理由・詳細（実行のURLなど）・完了の方式（#4713）・後続の確認待ちか */
@@ -459,6 +461,7 @@ async function buildCandidateView(ctx: Context, row: CandidateRow): Promise<RcCa
     autoPublish: row.autoPublishUserId
       ? { active: row.autoPublishStoppedAt === null, stopCode: row.autoPublishStopCode, stopReason: row.autoPublishStopReason }
       : null,
+    publishApproved,
     production,
     finalizeContract: buildRcFinalizeContract({
       candidate: { id: row.id, sequence: row.sequence, frozenDevelopSha: row.frozenDevelopSha, frozenPrNumbers: frozenPrs.map((p) => p.number) },
