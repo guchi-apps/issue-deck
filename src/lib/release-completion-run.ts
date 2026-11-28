@@ -28,6 +28,7 @@ import { LOCAL_LABEL_NAME } from "@/lib/github/project-status-dispatch";
 import { fetchMainHeadSha, fetchPullRequestCiState, type GithubApiPullRequest } from "@/lib/github/release-api";
 import { sendReleaseCompletionStopPush } from "@/lib/notifications/release-completion-stop-push";
 import { isUniqueConstraintError } from "@/lib/prisma-error";
+import { holdAutopilotGuard, type AutopilotGuard } from "@/lib/release-autopilot-guard";
 import { loadFinalizationSnapshot } from "@/lib/release-finalize-run";
 import { reconcileRcUntilSettled } from "@/lib/release-rc-reconcile";
 import { isRcReleaseCandidateHeadRef } from "@/lib/release-branch";
@@ -221,7 +222,7 @@ export type StartReleaseCompletionResult =
   | { ok: true; run: ReleaseCompletionRunView; created: boolean }
   | {
       ok: false;
-      error: "not_release_pull_request" | "release_pr_changed" | "nothing_to_recover" | "run_active";
+      error: "not_release_pull_request" | "release_pr_changed" | "nothing_to_recover" | "run_active" | "autopilot_stopped";
       run?: ReleaseCompletionRunView;
     };
 
@@ -243,6 +244,8 @@ export async function startReleaseCompletionRun(params: {
   headSha?: string;
   scope: ReleaseCompletionScope;
   now?: Date;
+  /** 全自動の巡回からの開始。停止・再開されていれば系列を作らない */
+  autopilot?: AutopilotGuard;
 }): Promise<StartReleaseCompletionResult> {
   const now = params.now ?? new Date();
   const repositoryFullName = `${params.owner}/${params.repo}`;
@@ -272,8 +275,9 @@ export async function startReleaseCompletionRun(params: {
   });
   if (!hasProblem && !series) return { ok: false, error: "nothing_to_recover" };
 
-  try {
-    const created = await db.releaseCompletionRun.create({
+  const base = pr.base;
+  const create = (client: Pick<typeof db, "releaseCompletionRun">) =>
+    client.releaseCompletionRun.create({
       data: {
         repositoryFullName,
         originPrNumber: pr.number,
@@ -286,11 +290,18 @@ export async function startReleaseCompletionRun(params: {
         activeKey: repositoryFullName,
         candidatePrNumber: pr.number,
         candidateHeadSha: pr.head.sha,
-        candidateBaseSha: pr.base.sha,
+        candidateBaseSha: base.sha,
         candidatePrNumbers: [pr.number],
         costLimitUsd: RELEASE_COMPLETION_COST_LIMIT_USD,
       },
     });
+
+  try {
+    const guard = params.autopilot;
+    const created = guard
+      ? await db.$transaction(async (tx) => ((await holdAutopilotGuard(tx, guard)) ? create(tx) : null))
+      : await create(db);
+    if (!created) return { ok: false, error: "autopilot_stopped" };
     // 同じ候補で前の系列が止まって付けた確認待ちを外す（#5138）。押し直した時点で人の確認は済んでいて、
     // 外さないと動いている間もブランチ一覧の修正PRに「ユーザー確認待ち」が出続ける
     await clearStopLabels(created, { owner: params.owner, repo: params.repo, token: params.token });
