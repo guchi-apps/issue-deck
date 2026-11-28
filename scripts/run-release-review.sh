@@ -57,10 +57,12 @@ MAX_TURNS="${ISSUE_DECK_RELEASE_REVIEW_MAX_TURNS:-300}"
 RETRY_MAX_TURNS="${ISSUE_DECK_RELEASE_REVIEW_RETRY_MAX_TURNS:-500}"
 RETRY_TIMEOUT_SECONDS="${ISSUE_DECK_RELEASE_REVIEW_RETRY_TIMEOUT_SECONDS:-3000}"
 # ファイル別の実績の取りこぼし（報告なし・根拠が空）を補う質問（#4768）。1回の起動で1回まで、対象のファイル数と時間に上限を置く
-SUPPLEMENT_MAX_FILES="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_MAX_FILES:-40}"
+# 1回に聞く量が多いと、AIが差分を読み切れず「表示が省略された」と取得不能を返す（#5690。40ファイル・約139KBで28件）。
+# 1回を小さくし、回数で総量を保つ
+SUPPLEMENT_MAX_FILES="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_MAX_FILES:-15}"
 # 補完は、取りこぼしが解消するかこの回数に達するまで繰り返す（#5597）。残ったファイルは未確認として報告する
-SUPPLEMENT_MAX_ROUNDS="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_MAX_ROUNDS:-3}"
-[[ "$SUPPLEMENT_MAX_ROUNDS" =~ ^[0-9]+$ ]] || SUPPLEMENT_MAX_ROUNDS=3
+SUPPLEMENT_MAX_ROUNDS="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_MAX_ROUNDS:-5}"
+[[ "$SUPPLEMENT_MAX_ROUNDS" =~ ^[0-9]+$ ]] || SUPPLEMENT_MAX_ROUNDS=5
 SUPPLEMENT_TIMEOUT_SECONDS="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_TIMEOUT_SECONDS:-600}"
 # AIが報告したパスを差分のパスへ揃える（#4768）。区切りを`/`へ、作業ディレクトリの絶対パス・先頭の`./`・`/`を除く。
 # `src/lib/release-review-result.ts`の`normalizeReviewPath`と同じ規則（作業ディレクトリの除去はランナーだけ）
@@ -491,8 +493,10 @@ integration_digest_text() {
   done
 }
 
-# missing_file_pairs: 保存済みのバッチ結果のうち、載せたファイルの実績が無い・根拠が空のものを
-# `$batch_dir/sup.pairs`（ファイル<TAB>バッチ番号）へ書く（#4768）。取得不能（unreadable）と報告されたものは補完しない
+# missing_file_pairs: 保存済みのバッチ結果のうち、載せたファイルの根拠つきの`reviewed`が無いものを
+# `$batch_dir/sup.pairs`（ファイル<TAB>バッチ番号）へ書く（#4768）。
+# **AIが取得不能（unreadable）と返したものも聞き直す**（#5690）。理由の大半は「差分の表示が途中で省略された」という
+# AI側の読み切れなさで、小さく聞き直せば読める。ランナー自身の`git diff`失敗（`runner.entries`）はバッチに載らないので対象外
 missing_file_pairs() {
   local idx
   : >"$batch_dir/sup.pairs"
@@ -503,20 +507,21 @@ missing_file_pairs() {
         | {p: ((.file // "") | npath($wt)), s: .status, e: ((.evidence // "") | tostring)} ] as $rv
       | $files | split("\n") | map(select(. != "") | split("\t")[0]) | unique[]
       | . as $f
-      | select(all($rv[]; .p != $f or (.s != "unreadable" and ((.s == "reviewed" and (.e | test("\\S"))) | not))))
+      | select(all($rv[]; .p != $f or ((.s == "reviewed" and (.e | test("\\S"))) | not)) or any($rv[]; .p == $f and .s == "unreadable"))
       | "\($f)\t\($idx)"' "$batch_dir/r${idx}.json" >>"$batch_dir/sup.pairs" 2>/dev/null || true
   done
 }
 
-# drop_resolved_pairs <補完の結果>: `sup.pairs`から、補完で根拠つきの`reviewed`か`unreadable`が報告されたファイルを除く（#5597）。
-# 残ったものが次の回の補完の対象になる
+# drop_resolved_pairs <補完の結果>: `sup.pairs`から、補完で根拠つきの`reviewed`が報告されたファイルを除く（#5597）。
+# 残ったものが次の回の補完の対象になる。`unreadable`は解決扱いにせず次の回で聞き直す（#5690。回数の上限で止まる）
 drop_resolved_pairs() {
   local resolved="$batch_dir/sup.resolved"
   jq -r --arg wt "$WORKTREE" "$JQ_NPATH"'
     (.fileReviews // [])[] | select(type == "object")
-    | select(.status == "unreadable" or (.status == "reviewed" and ((.evidence // "") | tostring | test("\\S"))))
+    | select(.status == "reviewed" and ((.evidence // "") | tostring | test("\\S")))
     | (.file // "") | npath($wt)' "$1" >"$resolved" 2>/dev/null || : >"$resolved"
-  awk -F'\t' 'NR == FNR {r[$0] = 1; next} !($1 in r)' "$resolved" "$batch_dir/sup.pairs" >"$batch_dir/sup.pairs.next"
+  # `NR == FNR`は解決済みが空のとき2つ目のファイルまで読み込み側に回し、残りを全部消すため、ファイル名で分ける（#5690）
+  awk -F'\t' 'FILENAME == ARGV[1] {r[$0] = 1; next} !($1 in r)' "$resolved" "$batch_dir/sup.pairs" >"$batch_dir/sup.pairs.next"
   mv "$batch_dir/sup.pairs.next" "$batch_dir/sup.pairs"
 }
 
@@ -777,7 +782,8 @@ merge_batch_results() {
           | [ $per[] | map(select(.status == "reviewed" and has_ev)) | select(length > 0) | .[0] ] as $ok
           | ($sup[$f] // []) as $s
           | [ $s[] | select(.status == "reviewed" and has_ev) ] as $sok
-          | if ($bad | length) > 0 then {file: $f, status: "unreadable", evidence: (($bad[0].evidence // "確認できませんでした") | tostring | .[0:300])}
+          # バッチの取得不能は、補完で聞き直して根拠つきで確認できたら確認済みにする（#5690）
+          | if ($bad | length) > 0 and ($sok | length) == 0 then {file: $f, status: "unreadable", evidence: (($bad[0].evidence // "確認できませんでした") | tostring | .[0:300])}
             elif ($ok | length) >= $n then {file: $f, status: "reviewed", evidence: ($ok | map(.evidence | tostring) | join(" / ") | .[0:480])}
             elif ($sok | length) > 0 then {file: $f, status: "reviewed", evidence: ("補完で確認: " + $sok[0].evidence | .[0:480]), supplemented: true}
             elif ([ $s[] | select(.status == "unreadable") ] | length) > 0 then {file: $f, status: "unreadable", evidence: ((first($s[] | select(.status == "unreadable")).evidence // "確認できませんでした") | .[0:300])}

@@ -54,9 +54,12 @@ if grep -q "ファイル別の確認実績の補完です" <<<"$p"; then
   # SUP_LIMIT: 1回の補完で先頭のN件しか報告しない（補完の繰り返しを確かめる。#5597）
   [[ -n "\${SUP_LIMIT:-}" ]] && files="$(head -n "$SUP_LIMIT" <<<"$files")"
   # SUP_EXTRA: 聞き直されていないファイルも確認済みと報告する／SUP_EMPTY_EV: 根拠を空で報告する
+  # SUP_UNREADABLE_ROUNDS: 補完のN回目まで、聞き直されたファイルを取得不能と報告する（SUP_LOGの行数で数える。#5690）
+  st=reviewed
+  [[ -n "\${SUP_UNREADABLE_ROUNDS:-}" && "$(wc -l <"$SUP_LOG")" -le "$SUP_UNREADABLE_ROUNDS" ]] && st=unreadable
   echo '\`\`\`json'
-  jq -nc --argjson f "$(printf '%s\\n' $files \${SUP_EXTRA:-} | jq -Rsc 'split("\\n") | map(select(. != ""))')" --arg ev "\${SUP_EMPTY_EV:+ }" \\
-    '{state: "passed", summary: "補完", checklistVersion: 1, checks: [], fileReviews: ($f | map({file: ("/" + .), status: "reviewed", evidence: (if $ev == "" then "補完で読んだ" else "" end)})), findings: []}'
+  jq -nc --argjson f "$(printf '%s\\n' $files \${SUP_EXTRA:-} | jq -Rsc 'split("\\n") | map(select(. != ""))')" --arg ev "\${SUP_EMPTY_EV:+ }" --arg st "$st" \\
+    '{state: "passed", summary: "補完", checklistVersion: 1, checks: [], fileReviews: ($f | map({file: ("/" + .), status: $st, evidence: (if $st == "unreadable" then "差分取得結果が途中で省略されました" elif $ev == "" then "補完で読んだ" else "" end)})), findings: []}'
   echo '\`\`\`'
   exit 0
 fi
@@ -80,12 +83,13 @@ if [[ -n "\${FAKE_FINDINGS:-}" ]]; then
 fi
 files="$(sed -n '/次のファイルの差分をこのバッチへ載せました/,/^$/p' <<<"$p" | grep -E '^- ' | sed -E 's/^- //; s/（分割.*//')"
 # OMIT_FILE: そのファイルの実績を報告しない／EMPTY_EV_FILE: 根拠を空で報告する／DOT_PATHS: パスを「./」付きで報告する
+# UNREADABLE_FILE: そのファイルを取得不能と報告する（#5690）
 echo '\`\`\`json'
 jq -nc --argjson c "$(checks バッチで確認 "$files")" --argjson f "$(printf '%s\\n' $files | jq -Rsc 'split("\\n") | map(select(. != ""))')" \\
-  --arg omit "\${OMIT_FILE:-}" --arg omitre "\${OMIT_RE:-}" --arg empty "\${EMPTY_EV_FILE:-}" --arg dot "\${DOT_PATHS:-}" --argjson fd "$findings" \\
+  --arg unr "\${UNREADABLE_FILE:-}" --arg omit "\${OMIT_FILE:-}" --arg omitre "\${OMIT_RE:-}" --arg empty "\${EMPTY_EV_FILE:-}" --arg dot "\${DOT_PATHS:-}" --argjson fd "$findings" \\
   --arg scope "\${BATCH_SCOPE:-}" --argjson cr "\${BATCH_CROSS:-[]}" \\
   '{state: "passed", summary: "batch", checklistVersion: 1, checks: $c, findings: $fd, crossRepoUnverified: $cr,
-    fileReviews: ($f | map(select(. != $omit and ($omitre == "" or (test($omitre) | not))) | {file: ((if $dot == "" then "" else "./" end) + .), status: "reviewed", evidence: (if . == $empty then "" else "読んだ" end)}))}
+    fileReviews: ($f | map(select(. != $omit and ($omitre == "" or (test($omitre) | not))) | {file: ((if $dot == "" then "" else "./" end) + .), status: (if . == $unr then "unreadable" else "reviewed" end), evidence: (if . == $unr then "差分表示が途中で省略されました" elif . == $empty then "" else "読んだ" end)}))}
     + (if $scope == "" then {} else {unverifiedScope: $scope} end)'
 echo '\`\`\`'
 `;
@@ -497,6 +501,38 @@ exec "${realGit}" "$@"
       expect(lines(sup)).toBe(3);
       expect(reviewed(result)).toHaveLength(12);
       expect(reviewed(result)).not.toContain("file6.txt");
+    });
+
+    it("バッチが取得不能と返したファイルも補完で聞き直し、確認できれば確認済みにする（#5690）", () => {
+      const sup = path.join(dir, "sup");
+      const { status, result } = runReview({ UNREADABLE_FILE: "file3.txt", SUP_LOG: sup });
+      expect(status).toBe("succeeded");
+      expect(lines(sup)).toBe(1);
+      expect(reviewed(result)).toHaveLength(13);
+      expect(result.fileReviews.find((r) => r.file === "file3.txt").evidence).toContain("補完で確認");
+      expect(result.supplementedFiles).toBe(1);
+    });
+
+    it("補完が取得不能と返したファイルは解決扱いにせず、次の回で聞き直す（#5690）", () => {
+      const sup = path.join(dir, "sup");
+      const { status, result } = runReview({ OMIT_RE: "^file[3-4]\\.txt$", SUP_LOG: sup, SUP_UNREADABLE_ROUNDS: "1" });
+      expect(status).toBe("succeeded");
+      expect(lines(sup)).toBe(2);
+      expect(reviewed(result)).toHaveLength(13);
+      expect(result.supplementedFiles).toBe(2);
+    });
+
+    it("取得不能が続くファイルは上限回数で止め、取得不能として報告する（#5690）", () => {
+      const sup = path.join(dir, "sup");
+      const { result } = runReview({
+        UNREADABLE_FILE: "file3.txt",
+        SUP_LOG: sup,
+        SUP_UNREADABLE_ROUNDS: "99",
+        ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_MAX_ROUNDS: "3",
+      });
+      expect(lines(sup)).toBe(3);
+      expect(reviewed(result)).toHaveLength(12);
+      expect(result.fileReviews.find((r) => r.file === "file3.txt").status).toBe("unreadable");
     });
 
     it("相互作用の確認が根拠つきで報告した項目は、バッチの未確認より優先する", () => {
