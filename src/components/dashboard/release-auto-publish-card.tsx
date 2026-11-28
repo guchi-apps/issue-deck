@@ -14,6 +14,7 @@ export function autoPublishViewOf(candidate: RcCandidateView | null, verificatio
   return describeAutoPublishView({
     phase: candidate.phase,
     autoPublish: candidate.autoPublish,
+    publishApproved: candidate.publishApproved === true,
     importing: candidate.revisions.some((revision) => revision.status === "requested"),
     productionStopped: Boolean(candidate.production?.stopReason),
     verification,

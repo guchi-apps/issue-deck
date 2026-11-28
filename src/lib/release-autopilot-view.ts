@@ -8,6 +8,8 @@ import type { ReleaseVerificationSummary } from "@/lib/release-verification-summ
 export type AutoPublishViewInput = {
   phase: string;
   autoPublish: { active: boolean; stopCode: string | null; stopReason: string | null } | null | undefined;
+  /** 有効な公開承認が残っているか（公開準備より後の再開に要る） */
+  publishApproved: boolean;
   /** 修正の取り込みなど、未完了の更新要求がある */
   importing: boolean;
   /** 本番の稼働確認が止まっている */
@@ -62,6 +64,15 @@ const STOP_HEADLINE: Record<AutopilotStopReason, string> = {
   stopped_by_user: "自動公開を止めました",
 };
 
+/** 今の段階で再開できない理由。再開できればnull（`resumeReleaseAutopilot`が受け付ける条件と揃える） */
+function resumeBlockOf(phase: string, publishApproved: boolean): string | null {
+  if (phase === "creating") return "候補の作成が終わると、自動公開を再開できます。";
+  if (phase !== "review" && !publishApproved) {
+    return "公開承認が残っていないため自動公開は再開できません。下の公開準備の欄で改めて公開承認するか、候補を取り消して作り直してください。";
+  }
+  return null;
+}
+
 function resumeOf(code: string | null): AutoPublishView["resume"] {
   if (code === "main_advanced") return null;
   if (code === "integration_environment") return { label: "再実行して自動公開を再開する", rerun: "integration" };
@@ -102,16 +113,18 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
   }
   if (stopped) {
     const code = preMerge ? auto.stopCode : null;
+    // mainが進んだ停止は段階に関係なく作り直しだけが選べる
+    const block = preMerge && code !== "main_advanced" ? resumeBlockOf(input.phase, input.publishApproved) : null;
     return {
       mode: "stopped",
       headline: preMerge ? (STOP_HEADLINE[code as AutopilotStopReason] ?? "自動公開を停止しました") : "稼働確認が止まっています",
       note: preMerge
-        ? [auto.stopReason, code === "main_advanced" ? "候補を取り消して作り直してください。" : null].filter(Boolean).join(" ")
+        ? [auto.stopReason, code === "main_advanced" ? "候補を取り消して作り直してください。" : block].filter(Boolean).join(" ")
         : "下の公開準備の欄で原因を確かめて、確認をやり直してください。",
       steps,
       hideManual: false,
       canStop: false,
-      resume: preMerge ? resumeOf(code) : null,
+      resume: preMerge && block === null ? resumeOf(code) : null,
     };
   }
   const findings = input.verification?.aiReview.state === "needs_check" ? input.verification.aiReview.findings.length : 0;

@@ -447,6 +447,30 @@ describe("runReleaseCompletionSweep", () => {
     expect(runs[0]).toMatchObject({ status: "stopped", activeKey: null });
   });
 
+  it("停止の読み取りの後に巡回が段階を進めても、系列を止める（#5688）", async () => {
+    await start("until_ready");
+    const { db } = await import("@/lib/db");
+    vi.mocked(db.releaseCompletionRun.findFirst).mockImplementationOnce((async () => {
+      const read = { ...runs[0] };
+      runs[0].status = "fixing";
+      return read;
+    }) as never);
+    const view = await stopReleaseCompletionRun({ repositoryFullName: "o/r", runId: runs[0].id, userId: "u1", token: "t", now });
+    expect(view).toMatchObject({ status: "stopped", active: false });
+    expect(runs[0]).toMatchObject({ status: "stopped", activeKey: null });
+  });
+
+  it("観測の間に止められた系列からは修正Issueを起案しない（#5688）", async () => {
+    await start();
+    loadReleaseVerificationSummary.mockImplementation(async () => {
+      await stopReleaseCompletionRun({ repositoryFullName: "o/r", runId: runs[0].id, userId: "u1", token: "t", now });
+      return summary("failed", "passed", [{ title: "認可漏れ" }]);
+    });
+    await runReleaseCompletionSweep({ hostName: "subpc", now });
+    expect(createReleaseFixSeries).not.toHaveBeenCalled();
+    expect(runs[0]).toMatchObject({ status: "stopped", activeKey: null });
+  });
+
   describe("指摘0件の全体レビュー未確認で止まったとき（#5130）", () => {
     const unverified = () => ({
       aiReview: { ...section("needs_check"), stage: { kind: "needs_check", items: [] }, unverifiedScope: "本番環境の設定と疎通" },

@@ -7,6 +7,7 @@ function input(overrides: Partial<AutoPublishViewInput> = {}): AutoPublishViewIn
     phase: "review",
     autoPublish: { active: true, stopCode: null, stopReason: null },
     importing: false,
+    publishApproved: false,
     productionStopped: false,
     verification: null,
     ...overrides,
@@ -37,6 +38,20 @@ describe("describeAutoPublishView", () => {
     expect(describeAutoPublishView(input({ autoPublish: stopped("review_unverified") }))!.resume?.rerun).toBe("review");
     expect(describeAutoPublishView(input({ autoPublish: stopped("run_stopped") }))!.resume).toMatchObject({ rerun: null });
     expect(describeAutoPublishView(input({ autoPublish: stopped("main_advanced") }))!.resume).toBeNull();
+  });
+
+  it("再開できない段階ではボタンを出さず、案内を選択肢に合わせる（#5688）", () => {
+    const autoPublish = stopped("stopped_by_user");
+    const creating = describeAutoPublishView(input({ phase: "creating", autoPublish }))!;
+    expect(creating.resume).toBeNull();
+    expect(creating.note).toContain("候補の作成が終わると");
+    for (const phase of ["preparing", "awaiting_approval"]) {
+      const view = describeAutoPublishView(input({ phase, autoPublish }))!;
+      expect(view.resume).toBeNull();
+      expect(view.note).toContain("改めて公開承認");
+      expect(describeAutoPublishView(input({ phase, autoPublish, publishApproved: true }))!.resume).not.toBeNull();
+    }
+    expect(describeAutoPublishView(input({ autoPublish }))!.resume).not.toBeNull();
   });
 
   it("対象でない候補・取り消した候補は出さない", () => {
