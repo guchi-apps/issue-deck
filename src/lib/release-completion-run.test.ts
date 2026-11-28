@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runReleaseCompletionSweep, startReleaseCompletionRun, stopReleaseCompletionRun } from "@/lib/release-completion-run";
+import { ensurePublishApprovalRun, revokePublishApproval } from "@/lib/release-publish-approval-run";
 
 /**
  * リリース完了系列（#4480）の外部操作の確認。**重複させないこと**（起動・マージ）と、**記録と違う候補・
@@ -56,8 +57,8 @@ function table(store: () => Row[]) {
 
 vi.mock("@/lib/release-production-verification-run", () => ({ isProductionVerifiedForMergeSha: vi.fn(async () => false) }));
 
-vi.mock("@/lib/db", () => ({
-  db: {
+vi.mock("@/lib/db", () => {
+  const db = {
     releaseCompletionRun: {
       ...table(() => runs),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -100,8 +101,10 @@ vi.mock("@/lib/db", () => ({
     repository: { findFirst: vi.fn(async () => ({ installation: { installationId: 1 } })) },
     appSetting: { findUnique: vi.fn(async () => null) },
     dispatchJob: { count: (...args: unknown[]) => countDispatchJobs(...args) },
-  },
-}));
+    $transaction: async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(db),
+  };
+  return { db };
+});
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn(async () => "token") }));
 
 const fetchPullRequest = vi.fn();
@@ -110,6 +113,10 @@ vi.mock("@/lib/github/actions-api", () => ({
   fetchPullRequest: (...args: unknown[]) => fetchPullRequest(...args),
   mergePullRequest: (...args: unknown[]) => mergePullRequest(...args),
   fetchWorkflowRunJobs: vi.fn(async () => [{ name: "deploy", conclusion: "failure" }]),
+}));
+vi.mock("@/lib/github/pull-requests-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/github/pull-requests-api")>()),
+  fetchPullRequest: (...args: unknown[]) => fetchPullRequest(...args),
 }));
 const fetchMainHeadSha = vi.fn();
 const fetchPullRequestCiState = vi.fn();
@@ -258,6 +265,67 @@ describe("startReleaseCompletionRun", () => {
       now,
     });
     expect(result).toEqual({ ok: false, error: "release_pr_changed" });
+  });
+});
+
+describe("全自動の停止との競合（#5687）", () => {
+  const startedAt = new Date("2026-10-12T11:00:00Z");
+  const guard = { candidateId: "c1", userId: "u1", startedAt };
+  const candidate = (over: Record<string, unknown> = {}) => ({ id: "c1", autoPublishUserId: "u1", autoPublishStartedAt: startedAt, autoPublishStoppedAt: null, ...over });
+  const startByAutopilot = () => startReleaseCompletionRun({ owner: "o", repo: "r", token: "t", userId: "u1", pullRequestNumber: 10, scope: "until_ready", now, autopilot: guard });
+
+  it("自動公開が続いていれば、巡回は完了系列を作る", async () => {
+    candidates.push(candidate());
+    expect(await startByAutopilot()).toMatchObject({ ok: true, created: true });
+  });
+
+  it("判断の後に停止されていれば、完了系列を作らない", async () => {
+    candidates.push(candidate({ autoPublishStoppedAt: now }));
+    expect(await startByAutopilot()).toEqual({ ok: false, error: "autopilot_stopped" });
+    expect(runs).toHaveLength(0);
+  });
+
+  it("停止して再開された後は、停止前の判断で系列を作らない", async () => {
+    candidates.push(candidate({ autoPublishStartedAt: now }));
+    expect(await startByAutopilot()).toEqual({ ok: false, error: "autopilot_stopped" });
+    expect(runs).toHaveLength(0);
+  });
+
+  const activeApproval = () => ({
+    id: "pa1",
+    repositoryFullName: "o/r",
+    candidateId: "c1",
+    prNumber: 10,
+    baseSha: "base1",
+    headSha: "head1",
+    status: "active",
+    activeKey: "c1",
+    approvedByUserId: "u1",
+    expiresAt: later(60),
+    completionRunId: null,
+  });
+
+  it("系列を作る前の観測の間に承認が取り消されたら、公開の系列を作らない", async () => {
+    approvals.push(activeApproval());
+    candidates.push(candidate({ phase: "preparing" }));
+    fetchMainHeadSha.mockImplementation(async () => {
+      await revokePublishApproval({ repositoryFullName: "o/r", candidateId: "c1", userId: "u1", now });
+      return "base1";
+    });
+    expect(await ensurePublishApprovalRun({ owner: "o", repo: "r", token: "t" }, "pa1", now)).toMatchObject({ ok: false, error: "approval_not_active" });
+    expect(runs).toHaveLength(0);
+  });
+
+  it("取消が承認を読んだ後に紐付いた系列も止める", async () => {
+    approvals.push(activeApproval());
+    runs.push({ id: "late", repositoryFullName: "o/r", candidatePrNumber: 10, status: "checking", activeKey: "o/r", mergeSha: null });
+    afterUpdateMany = async (data) => {
+      if (data.status !== "revoked") return;
+      afterUpdateMany = null;
+      approvals[0].completionRunId = "late";
+    };
+    expect(await revokePublishApproval({ repositoryFullName: "o/r", candidateId: "c1", userId: "u1", now })).toEqual({ ok: true });
+    expect(runs[0]).toMatchObject({ status: "stopped", activeKey: null, stopReason: "approval_revoked" });
   });
 });
 

@@ -289,6 +289,15 @@ export type EnsureRunResult =
   | { ok: false; error: "approval_not_active" | "run_active" | "pull_request_unobserved" | "approval_invalid"; message: string };
 
 /**
+ * **系列を作る・紐付ける直前に、同じトランザクションで承認行を確保する。** 取消・失効（`active`からの条件付き更新）と
+ * 同じ行を取り合うので、取り消した承認の系列は作られず、先に作った系列は取消側が止められる
+ */
+async function holdActiveApproval(tx: Tx, approvalId: string): Promise<boolean> {
+  const held = await tx.releasePublishApproval.updateMany({ where: { id: approvalId, status: "active" }, data: { status: "active" } });
+  return held.count === 1;
+}
+
+/**
  * 承認に紐づく自動公開の系列を用意する（無ければ作る・終わっていれば作り直す）。復旧用の`startReleaseCompletionRun`
  * （問題の無い候補は`nothing_to_recover`で拒否する）とは別の入口で、初期状態は`checking`。
  * 作る前に承認が今も範囲内かを確かめる（古い承認から系列を始めない）
@@ -327,38 +336,49 @@ export async function ensurePublishApprovalRun(ctx: Ctx, approvalId: string, now
       return { ok: false, error: "run_active", message: `このリポジトリでは別のリリース候補（#${existing.candidatePrNumber}）の完了系列が進行中です` };
     }
     // 同じ候補の復旧系列（「修正を自動で続ける」）が進行中なら、それに承認を紐付けて本番まで進める
-    const attached = await db.releaseCompletionRun.updateMany({
-      where: { id: existing.id, activeKey: { not: null } },
-      data: { publishApprovalId: approval.id, scope: RELEASE_COMPLETION_SCOPE_PRODUCTION },
+    const attached = await db.$transaction(async (tx) => {
+      if (!(await holdActiveApproval(tx, approval.id))) return "approval_not_active" as const;
+      const updated = await tx.releaseCompletionRun.updateMany({
+        where: { id: existing.id, activeKey: { not: null } },
+        data: { publishApprovalId: approval.id, scope: RELEASE_COMPLETION_SCOPE_PRODUCTION },
+      });
+      if (updated.count !== 1) return "run_changed" as const;
+      await tx.releasePublishApproval.updateMany({ where: { id: approval.id }, data: { completionRunId: existing.id } });
+      return "attached" as const;
     });
-    if (attached.count !== 1) return { ok: false, error: "run_active", message: "完了系列の状態が変わりました。もう一度お試しください" };
-    await db.releasePublishApproval.updateMany({ where: { id: approval.id }, data: { completionRunId: existing.id } });
+    if (attached === "approval_not_active") return { ok: false, error: "approval_not_active", message: "公開承認が有効ではありません" };
+    if (attached === "run_changed") return { ok: false, error: "run_active", message: "完了系列の状態が変わりました。もう一度お試しください" };
     return { ok: true, runId: existing.id, created: false };
   }
 
   try {
-    const run = await db.releaseCompletionRun.create({
-      data: {
-        repositoryFullName,
-        originPrNumber: approval.prNumber,
-        originHeadSha: pull.head.sha,
-        releaseVersion: null,
-        scope: RELEASE_COMPLETION_SCOPE_PRODUCTION,
-        startedByUserId: approval.approvedByUserId,
-        // 承認の期限を超えて系列を続けない
-        expiresAt: approval.expiresAt,
-        status: "checking",
-        activeKey: repositoryFullName,
-        candidatePrNumber: approval.prNumber,
-        candidateHeadSha: pull.head.sha,
-        candidateBaseSha: pull.base.sha!,
-        candidatePrNumbers: [approval.prNumber],
-        costLimitUsd: RELEASE_COMPLETION_COST_LIMIT_USD,
-        publishApprovalId: approval.id,
-        note: "公開承認済み。正式バンプと最終検証を待っています",
-      },
+    const run = await db.$transaction(async (tx) => {
+      if (!(await holdActiveApproval(tx, approval.id))) return null;
+      const created = await tx.releaseCompletionRun.create({
+        data: {
+          repositoryFullName,
+          originPrNumber: approval.prNumber,
+          originHeadSha: pull.head.sha,
+          releaseVersion: null,
+          scope: RELEASE_COMPLETION_SCOPE_PRODUCTION,
+          startedByUserId: approval.approvedByUserId,
+          // 承認の期限を超えて系列を続けない
+          expiresAt: approval.expiresAt,
+          status: "checking",
+          activeKey: repositoryFullName,
+          candidatePrNumber: approval.prNumber,
+          candidateHeadSha: pull.head.sha,
+          candidateBaseSha: pull.base.sha!,
+          candidatePrNumbers: [approval.prNumber],
+          costLimitUsd: RELEASE_COMPLETION_COST_LIMIT_USD,
+          publishApprovalId: approval.id,
+          note: "公開承認済み。正式バンプと最終検証を待っています",
+        },
+      });
+      await tx.releasePublishApproval.updateMany({ where: { id: approval.id }, data: { completionRunId: created.id } });
+      return created;
     });
-    await db.releasePublishApproval.updateMany({ where: { id: approval.id }, data: { completionRunId: run.id } });
+    if (!run) return { ok: false, error: "approval_not_active", message: "公開承認が有効ではありません" };
     return { ok: true, runId: run.id, created: true };
   } catch (error) {
     if (!isUniqueConstraintError(error)) throw error;
@@ -462,9 +482,12 @@ export async function revokePublishApproval(input: { repositoryFullName: string;
     const latest = await db.releasePublishApproval.findUnique({ where: { id: approval.id }, select: { status: true } });
     return { ok: false, error: latest?.status === "merging" || latest?.status === "consumed" ? "already_publishing" : "not_active" };
   }
-  if (approval.completionRunId) {
+  // 読んだ後に系列が紐付いていることがあるので、取り消した後の記録から止める系列を決める
+  const latest = await db.releasePublishApproval.findUnique({ where: { id: approval.id }, select: { completionRunId: true } });
+  const completionRunId = latest?.completionRunId ?? approval.completionRunId;
+  if (completionRunId) {
     await db.releaseCompletionRun.updateMany({
-      where: { id: approval.completionRunId, activeKey: { not: null }, mergeSha: null },
+      where: { id: completionRunId, activeKey: { not: null }, mergeSha: null },
       data: { status: "stopped", activeKey: null, stopReason: "approval_revoked", stoppedByUserId: input.userId, stoppedAt: now },
     });
   }
