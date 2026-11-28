@@ -328,16 +328,20 @@ export async function stopReleaseCompletionRun(params: {
   const row = await db.releaseCompletionRun.findFirst({ where: { id: params.runId, repositoryFullName: params.repositoryFullName } });
   if (!row) return null;
   if (!isReleaseCompletionActive(row.status)) return toReleaseCompletionRunView(row);
-  await db.releaseCompletionRun.updateMany({
-    where: { id: row.id, status: row.status },
+  // 読んだ後に巡回が段階を進めても止められるよう、段階ではなく「進行中か」を条件にする（#5688）
+  const stopped = await db.releaseCompletionRun.updateMany({
+    where: { id: row.id, activeKey: { not: null } },
     data: { status: "stopped", activeKey: null, stopReason: "stopped_by_user", stoppedByUserId: params.userId, stoppedAt: now },
   });
+  // 承認の紐付け・本番復旧への引継ぎは読んだ後にも起こるので、止めた後の記録から後始末する
+  const latest = (await db.releaseCompletionRun.findUnique({ where: { id: row.id } })) ?? row;
+  if (stopped.count !== 1) return toReleaseCompletionRunView(latest);
   // 公開承認から始めた系列を止めたら、その承認も取り消す（止めた後に古い承認から公開しない。#4666）
-  if (row.publishApprovalId) await revokeApprovalForStoppedRun(row.publishApprovalId, params.userId, now);
-  if (row.deployRecoverySeriesId) {
+  if (latest.publishApprovalId) await revokeApprovalForStoppedRun(latest.publishApprovalId, params.userId, now);
+  if (latest.deployRecoverySeriesId) {
     await stopDeployRecoverySeries({
       repositoryFullName: row.repositoryFullName,
-      seriesId: row.deployRecoverySeriesId,
+      seriesId: latest.deployRecoverySeriesId,
       userId: params.userId,
       token: params.token,
       now,
@@ -700,6 +704,12 @@ async function createNextFix(
   const summary = observation.summary;
   if (!pull?.base || !summary) return null;
   const section = sourceKind === "review_finding" ? summary.aiReview : summary.integration;
+  // 観測の間に止められていたら起案しない（Issueの起票は取り消せない。この確認と起票の間の停止は防げない。#5688）
+  const live = await db.releaseCompletionRun.findFirst({
+    where: { id: run.id, status: run.status, activeKey: { not: null } },
+    select: { id: true },
+  });
+  if (!live) return null;
   const result = await createReleaseFixSeries({
     userId: run.startedByUserId,
     owner: ctx.owner,
@@ -922,6 +932,18 @@ async function handOffDeployFailure(run: RunRow, ctx: Ctx, failedRunId: number):
     where: { id: run.id, status: run.status },
     data: { status: "deploy_recovery", deployRecoverySeriesId: started.series.id, note: null },
   });
+  // 引き継ぎの途中で利用者が系列を止めたら、いま作った本番復旧も止める（系列に紐付かず停止が届かないため。#5688）
+  if (updated.count !== 1 && started.created) {
+    const latest = await db.releaseCompletionRun.findUnique({ where: { id: run.id } });
+    if (latest?.status === "stopped") {
+      await stopDeployRecoverySeries({
+        repositoryFullName: run.repositoryFullName,
+        seriesId: started.series.id,
+        userId: latest.stoppedByUserId ?? run.startedByUserId,
+        token: ctx.token,
+      }).catch((error: unknown) => console.error("[release-completion] 引き継いだ本番復旧を止められませんでした", run.id, error));
+    }
+  }
   if (updated.count === 1) {
     await notify(run, ctx, "本番デプロイが再実行も失敗しました。同じ系列のまま、本番復旧（原因の調査・修正・稼働確認）へ引き継ぎます。", "info");
   }
