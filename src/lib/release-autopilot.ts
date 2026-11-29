@@ -7,6 +7,7 @@
  * **進められないときは止めて、以後この候補を自動では進めない。** 全体レビューの未合格は承知扱いにしない。
  */
 import { decideAutoProceedMode } from "@/lib/release-auto-proceed-mode";
+import { detectStuckReview } from "@/lib/release-review-rerun-view";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 /** 開始から自動で進めてよい期間。過ぎたら、開始時の指示を今の公開の承認とみなさない */
@@ -21,6 +22,7 @@ export type AutopilotStopReason =
   | "human_check_label"
   | "integration_environment"
   | "review_unverified"
+  | "review_stalled"
   | "recommendations_unavailable"
   | "approval_failed"
   | "main_advanced"
@@ -33,6 +35,7 @@ export const AUTOPILOT_STOP_LABEL: Record<AutopilotStopReason, string> = {
   human_check_label: "人の確認ラベルが付いています",
   integration_environment: "統合検証が実行ホストの環境不足で失敗しました",
   review_unverified: "全体レビューに、自動では解消できない未確認の範囲が残っています",
+  review_stalled: "全体レビューが結果を出さないまま止まりました",
   recommendations_unavailable: "指摘の一部にAIの推奨を作れませんでした",
   approval_failed: "公開承認を出せませんでした",
   main_advanced: "mainが先に進んだか、候補が変わりました",
@@ -63,14 +66,34 @@ export type AutopilotDecision =
   | { action: "approve" }
   | { action: "decide_findings" }
   | { action: "start_fix" }
-  /** `notify=false`は、止めた側（系列・利用者の操作）が既に知らせている */
-  | { action: "stop"; reason: AutopilotStopReason; notify: boolean };
+  /**
+   * `notify=false`は、止めた側（系列・利用者の操作）が既に知らせている。`fromRun`は修正系列の停止を受けたもので、
+   * 理由の詳細は系列の記録から出す（全体レビューが原因なら`reason`をその理由へ読み替えてある。#5695）
+   */
+  | { action: "stop"; reason: AutopilotStopReason; notify: boolean; fromRun?: true };
 
 const SETTLED_INTEGRATION = new Set(["passed", "failed", "needs_check", "not_applicable"]);
 
+/**
+ * 全体レビューが原因で自動では先へ進めない理由（#5695）。統合検証が完了していないときはnull——全体レビューの
+ * 再実行は統合検証の結果待ちを受け付けない（`review-rerun`）ので、再実行を伴う再開を出せる時点まで判定しない。
+ *
+ * - `review_stalled`: 実行が結果を記録しないまま終わった・ジョブが作られない（#5480の`detectStuckReview`）か、
+ *   レビューの実行自体が失敗した。待っても自動では始まらない
+ * - `review_unverified`: 指摘0件で、再評価を終えても未確認範囲だけが残った
+ */
+export function reviewBlockOf(verification: ReleaseVerificationSummary | null, now: Date): "review_stalled" | "review_unverified" | null {
+  if (verification === null || !SETTLED_INTEGRATION.has(verification.integration.state)) return null;
+  if (detectStuckReview(verification.aiReview, now.getTime()) !== null || verification.aiReview.state === "failed") return "review_stalled";
+  if (decideAutoProceedMode(verification, false) === "unresolvable") return "review_unverified";
+  return null;
+}
+
 export function decideAutopilot(input: AutopilotInput): AutopilotDecision {
   if (input.candidateRunStatus === "stopped" || input.candidateRunStatus === "needs_attention") {
-    return { action: "stop", reason: "run_stopped", notify: false };
+    // 系列が全体レビューの未確認・失敗で止まったなら、再開に全体レビューの再実行が要る（再実行なしでは同じ理由で止まり直す）
+    const block = input.phase === "review" ? reviewBlockOf(input.verification, input.now) : null;
+    return { action: "stop", reason: block ?? "run_stopped", notify: false, fromRun: true };
   }
   // 公開準備に入った後は、公開承認の系列が最後まで持つ（系列が止まったことだけを上で拾う）
   if (input.phase !== "review") return { action: "wait" };
@@ -80,6 +103,13 @@ export function decideAutopilot(input: AutopilotInput): AutopilotDecision {
   if (input.approvalStatus !== null) return { action: "wait" };
   if (input.now.getTime() - input.startedAt.getTime() >= AUTOPILOT_TTL_MS) return { action: "stop", reason: "expired", notify: true };
   if (input.hasPendingRevision) return { action: "wait" };
+  // 結果を出さないまま止まった全体レビューは、系列も待ち続けるだけになる。系列の有無に関わらず止めて、
+  // 再実行を伴う再開へ渡す（自動での再実行はしない。失敗の繰り返しを止める仕組みが要るため。#5695）
+  if (input.verification !== null && SETTLED_INTEGRATION.has(input.verification.integration.state)) {
+    if (detectStuckReview(input.verification.aiReview, input.now.getTime()) !== null) {
+      return { action: "stop", reason: "review_stalled", notify: true };
+    }
+  }
 
   if (input.contract !== null && !input.contract.requiresAiReviewWaiver) {
     if (input.labels.some((label) => (AUTOPILOT_BLOCKING_LABELS as readonly string[]).includes(label))) {

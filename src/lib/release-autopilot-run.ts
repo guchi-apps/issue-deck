@@ -127,10 +127,11 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
     case "wait":
       return null;
     case "stop": {
-      if (decision.reason !== "run_stopped") return stop(decision.reason, decision.notify);
+      if (!decision.fromRun) return stop(decision.reason, decision.notify);
       const advanced = candidateRun?.stopReason === "base_changed" || candidateRun?.stopReason === "candidate_changed";
       const detail = releaseCompletionStopMessage(candidateRun?.stopReason ?? null, candidateRun?.stopDetail ?? null) ?? undefined;
-      return stop(advanced ? "main_advanced" : "run_stopped", decision.notify, detail);
+      // mainが進んだ停止は、全体レビューの状態に関わらず作り直しだけが選べる
+      return stop(advanced ? "main_advanced" : decision.reason, decision.notify, detail);
     }
     case "approve": {
       const contract = view.finalizeContract;

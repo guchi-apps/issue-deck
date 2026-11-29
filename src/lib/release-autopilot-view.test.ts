@@ -58,4 +58,35 @@ describe("describeAutoPublishView", () => {
     expect(describeAutoPublishView(input({ autoPublish: null }))).toBeNull();
     expect(describeAutoPublishView(input({ phase: "cancelled" }))).toBeNull();
   });
+
+  // #5695
+  const summary = (aiReview: object, integration: object = { state: "passed" }) =>
+    ({ aiReview: { findings: [], ...aiReview }, integration }) as unknown as AutoPublishViewInput["verification"];
+
+  it("全体レビューが進まない停止は、全体レビューを再実行してから再開する", () => {
+    expect(describeAutoPublishView(input({ autoPublish: stopped("review_stalled") }))).toMatchObject({
+      headline: "全体レビューを最後まで行えませんでした",
+      resume: { rerun: "review" },
+    });
+  });
+
+  it("統合検証の結果待ちの間は、再実行を伴う再開を出さず理由を書く", () => {
+    const view = describeAutoPublishView(input({ autoPublish: stopped("review_unverified"), verification: summary({ state: "needs_check" }, { state: "running" }) }))!;
+    expect(view.resume).toBeNull();
+    expect(view.note).toContain("統合検証の完了後");
+    // 再実行を伴わない再開は出す
+    expect(describeAutoPublishView(input({ autoPublish: stopped("run_stopped"), verification: summary({ state: "needs_check" }, { state: "running" }) }))!.resume).not.toBeNull();
+  });
+
+  it("動いている間に全体レビューが先へ進めなくなったら「操作は不要です」と出さない", () => {
+    const nowMs = Date.parse("2026-11-28T01:00:00Z");
+    const unverified = summary({ state: "needs_check", stage: { kind: "needs_check", autoReevaluated: false, items: ["check_unconfirmed"] } });
+    expect(describeAutoPublishView(input({ verification: unverified, nowMs }))).toMatchObject({ mode: "running", headline: "全体レビューに未確認の範囲が残っています" });
+    const stuck = summary({ state: "waiting", progress: null, updatedAt: "2026-11-28T00:00:00Z", awaitingIntegration: false });
+    expect(describeAutoPublishView(input({ verification: stuck, nowMs }))!.headline).toBe("全体レビューが止まっています");
+    // 実行の失敗は系列が自動で再実行するので従来どおり
+    expect(describeAutoPublishView(input({ verification: summary({ state: "failed" }), nowMs }))!.headline).toBe("候補を検証しています");
+    // 時刻が無ければ判定しない
+    expect(describeAutoPublishView(input({ verification: stuck }))!.headline).toBe("候補を検証しています");
+  });
 });

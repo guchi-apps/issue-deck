@@ -10,6 +10,7 @@ import { ConnectedReleaseAutoProceedPanel } from "@/components/dashboard/release
 import { autoPublishViewOf, ReleaseAutoPublishCard } from "@/components/dashboard/release-auto-publish-card";
 import { ReleaseReadOnlyContext } from "@/components/dashboard/release-read-only";
 import { useReleaseVerification } from "@/hooks/use-release-verification";
+import { useNow } from "@/hooks/use-now";
 import { ReleaseRcFinalizePanel } from "@/components/dashboard/release-rc-finalize";
 import { ReleaseRcVerificationEvidence } from "@/components/dashboard/release-rc-evidence";
 import { ReleaseRcIdentity, ReleaseRcLegacyNotice } from "@/components/dashboard/release-rc-identity";
@@ -94,7 +95,8 @@ export function MobileReleaseSheet({
   const rcCandidate = releasePr && isRcReleaseCandidateHeadRef(releasePr.headRef ?? "") ? (rc.overview?.candidate ?? null) : null;
   // 本番公開の全自動の候補は、工程と操作をカードにまとめる（PCの本番PR詳細と同じ判定）
   const autoVerification = useReleaseVerification(repository.fullName, releasePr?.number ?? 0, open && Boolean(rcCandidate?.autoPublish), 0).verification;
-  const autoView = autoPublishViewOf(rcCandidate, autoVerification);
+  const autoNow = useNow(30_000, Boolean(rcCandidate?.autoPublish));
+  const autoView = autoPublishViewOf(rcCandidate, autoVerification, autoNow);
   const hideManual = autoView?.hideManual === true;
   const rcLegacy = releasePr && rc.overview?.legacy?.prNumber === releasePr.number ? rc.overview.legacy : null;
   const deployRun = releaseStatus?.available ? releaseStatus.deployWorkflowRun : null;
