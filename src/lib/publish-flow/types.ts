@@ -3,10 +3,10 @@
 /** 利用者から見た状態は4つ（進行中・あなたの番・完了・中止。#5712） */
 export type PublishStatus = "running" | "your_turn" | "done" | "cancelled";
 
-export type PublishStep = "check" | "version" | "final" | "release";
+export type PublishStep = "check" | "fix" | "version" | "final" | "release";
 
-/** 画面に出す5工程。`fix`（自動修正）は#5714で加えるまで通らない */
-export const PUBLISH_STEP_LABELS: readonly { key: PublishStep | "fix"; label: string }[] = [
+/** 画面に出す5工程 */
+export const PUBLISH_STEP_LABELS: readonly { key: PublishStep; label: string }[] = [
   { key: "check", label: "点検" },
   { key: "fix", label: "自動修正" },
   { key: "version", label: "版上げ" },
@@ -25,6 +25,20 @@ export const PUBLISH_CHECK_LABELS: Record<PublishCheckKind, string> = {
   prerequisites: "公開前の前提",
 };
 
+export type PublishQuestionKind = "choice" | "risky" | "exhausted" | "review_failed";
+export type PublishQuestionOption = { key: string; label: string; description: string | null };
+
+/** 回答を待っている質問（#5714） */
+export type PublishQuestionView = {
+  id: string;
+  kind: PublishQuestionKind;
+  question: string;
+  detail: string | null;
+  options: PublishQuestionOption[];
+  recommendation: string | null;
+  reason: string | null;
+};
+
 export type PublicationView = {
   id: string;
   sequence: number;
@@ -38,6 +52,11 @@ export type PublicationView = {
   needsConfirm: boolean;
   /** mainへマージ済み（中止できない） */
   merged: boolean;
+  question: PublishQuestionView | null;
+  /** 自動修正の往復回数と、修正に使った費用（#5714） */
+  fix: { rounds: number; maxRounds: number; costUsd: number; costLimitUsd: number };
+  /** 全体レビューの結果を使わずに公開する（利用者の回答） */
+  waivedReview: boolean;
   startedAt: string;
   finishedAt: string | null;
   checks: { kind: PublishCheckKind; state: PublishCheckState; message: string | null }[];

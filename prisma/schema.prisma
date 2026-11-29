@@ -913,6 +913,7 @@ enum DispatchJobKind {
   RELEASE_REVIEW
   REMOTE_SESSION
   REMOTE_SESSION_KILL
+  RELEASE_FIX
 }
 
 // issue-deckの画面から積み、サブPCのpollerがポーリングで取りに来るジョブ（#1179）。
@@ -1290,6 +1291,8 @@ model DispatchHost {
   releaseVerifyCapable      Boolean?
   // リリース全体のAIレビュー（`RELEASE_REVIEW`・#4238）を実行できるか。`null`（未申告）は「できない」
   releaseReviewCapable      Boolean?
+  // 新方式の公開の自動修正（`RELEASE_FIX`・#5714）を実行できるか。`null`（未申告）は「できない」
+  releaseFixCapable         Boolean?
   manualStepSessionCapable  Boolean?
   // 手作業の代行・巡回で、同じ条件のホストが複数オンラインのときの優先順（#5568）。小さい方が先。
   // pollerが`DISPATCH_HOST_PRIORITY`から申告する。`null`（未申告）は最後尾（同順位は名前順）
@@ -3641,6 +3644,10 @@ model Publication {
   /// 版上げworkflowを起動した対象のheadと時刻
   versionRequestedSha String?   @db.VarChar(40)
   versionRequestedAt  DateTime?
+  /// 利用者が全体レビューの結果を使わずに公開すると答えた（#5714）。CI・統合ビルドは外さない
+  waivedReview        Boolean   @default(false)
+  /// 全体レビューの失敗を自動でやり直した対象のhead（1回だけ）
+  reviewRetriedSha    String?   @db.VarChar(40)
   /// `advance`の排他
   lockedUntil         DateTime?
   createdAt           DateTime  @default(now())
@@ -3649,6 +3656,8 @@ model Publication {
 
   checks PublicationCheck[]
   events PublicationEvent[]
+  fixes     PublicationFix[]
+  questions PublicationQuestion[]
 
   @@unique([repositoryFullName, sequence])
   @@index([status])
@@ -3671,6 +3680,60 @@ model PublicationCheck {
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
 
   @@unique([publicationId, headSha, baseSha, kind])
+}
+
+/// 自動修正1回ぶん（#5714）。`release-fix/<番号>-<回>`へ積んだ修正を、サーバーが確かめてから取り込む
+model PublicationFix {
+  id            String    @id @default(cuid())
+  publicationId String
+  sequence      Int
+  /// `pending`／`queued`／`pushed`／`blocked`／`approved`／`applied`／`asked`／`no_change`／`failed`／`discarded`
+  status        String    @db.VarChar(16)
+  /// 利用者の回答で起こした修正。自動の往復回数（2回まで）に数えない
+  userOrdered   Boolean   @default(false)
+  /// 修正の前提にしたリリースブランチの先端。回答で作った`pending`はジョブを起こすまで空
+  headSha       String    @db.VarChar(40)
+  pushBranch    String    @db.VarChar(191)
+  jobId         String?   @db.VarChar(40)
+  /// 直す内容（点検の失敗と利用者の回答）。ジョブへ渡す指示の本文
+  instruction   String    @db.Text
+  resultSha     String?   @db.VarChar(40)
+  summary       String?   @db.Text
+  /// このジョブの上限と実績（USD）。実績が取れなければ上限を使ったものとして数える
+  budgetUsd     Float
+  costUsd       Float?
+  createdAt     DateTime  @default(now())
+  finishedAt    DateTime?
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, sequence])
+  @@index([jobId])
+}
+
+/// 利用者への質問と回答（#5714）
+model PublicationQuestion {
+  id               String    @id @default(cuid())
+  publicationId    String
+  /// `choice`（仕様の選び方）／`risky`（危険な変更）／`exhausted`（直し切れない）／`review_failed`
+  kind             String    @db.VarChar(24)
+  headSha          String    @db.VarChar(40)
+  fixId            String?   @db.VarChar(40)
+  question         String    @db.Text
+  detail           String?   @db.Text
+  /// [{key, label, description}]
+  options          Json
+  recommendation   String?   @db.VarChar(40)
+  reason           String?   @db.Text
+  answerKey        String?   @db.VarChar(40)
+  answerText       String?   @db.Text
+  answeredByUserId String?   @db.VarChar(40)
+  answeredAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, createdAt])
 }
 
 /// 出来事の履歴

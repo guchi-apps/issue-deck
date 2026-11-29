@@ -2,6 +2,7 @@
 
 import { Check, Rocket, X } from "lucide-react";
 
+import { PublishQuestionForm } from "@/components/dashboard/publish-question-form";
 import { Button } from "@/components/ui/button";
 import type { PublishFlow } from "@/hooks/use-publish-flow";
 import { formatMonthDayTime } from "@/lib/format-date-time";
@@ -18,8 +19,8 @@ function Steps({ publication }: { publication: PublicationView }) {
       {PUBLISH_STEP_LABELS.map((step, index) => {
         const done = publication.status === "done" || index < current;
         const now = publication.status !== "done" && index === current;
-        // 自動修正は#5714で加える。それまでは通らない工程として薄く出す
-        const skipped = step.key === "fix";
+        // 自動修正は直すものがあるときだけ通る。1度も直していなければ薄く出す
+        const skipped = step.key === "fix" && !now && publication.fix.rounds === 0 && publication.fix.costUsd === 0;
         return (
           <li
             key={step.key}
@@ -96,7 +97,15 @@ export function PublishFlowPanel({ flow, className }: { flow: PublishFlow; class
               ))}
             </ul>
           )}
-          {publication.reason && (
+          {(publication.fix.rounds > 0 || publication.fix.costUsd > 0) && (
+            <p className="text-muted-foreground">
+              自動修正 {publication.fix.rounds}/{publication.fix.maxRounds}回・費用 ${publication.fix.costUsd.toFixed(2)}／$
+              {publication.fix.costLimitUsd}
+            </p>
+          )}
+          {publication.question ? (
+            <PublishQuestionForm key={publication.question.id} question={publication.question} flow={flow} />
+          ) : publication.reason && (
             <p role="alert" className="whitespace-pre-wrap break-words rounded-md border border-amber-500/50 bg-amber-500/10 px-2.5 py-2">
               {publication.reason}
             </p>

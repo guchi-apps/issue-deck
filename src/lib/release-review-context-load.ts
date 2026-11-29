@@ -129,6 +129,14 @@ export async function loadReleaseReviewContext(target: ReleaseVerificationTarget
     current: target,
     previous,
     histories,
+    publicationFixed:
+      previous !== null &&
+      (await db.publicationFix.count({
+        where: {
+          status: "applied",
+          publication: { repositoryFullName: target.repoFullName, pullRequestNumber: target.prNumber },
+        },
+      })) > 0,
     decisions: await loadContextDecisions(target, previous?.findings ?? []),
   });
 }

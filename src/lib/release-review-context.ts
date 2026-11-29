@@ -69,6 +69,8 @@ export function decideReviewMode(input: {
   current: { baseSha: string; headSha: string };
   previous: PreviousReviewRecord | null;
   histories: readonly ReleaseFixHistory[];
+  /** 新方式の公開（#5714）が、このPRへ自動修正を取り込んだ。系列の記録が無くても修正の履歴として扱う */
+  publicationFixed?: boolean;
 }): { mode: "initial" | "rereview"; reason: string | null } {
   const { current, previous, histories } = input;
   if (!previous) return { mode: "initial", reason: "前回の全体レビューの記録が無いため、対象全体を確認します" };
@@ -83,7 +85,7 @@ export function decideReviewMode(input: {
     };
   if (previous.baseSha !== current.baseSha)
     return { mode: "initial", reason: "mainの先端（base）が変わったため、対象全体を確認します" };
-  if (histories.length === 0)
+  if (histories.length === 0 && !input.publicationFixed)
     return { mode: "initial", reason: "修正の履歴を辿れないため、対象全体を確認します" };
   return { mode: "rereview", reason: null };
 }
@@ -110,6 +112,7 @@ export function buildReviewPromptContext(input: {
   previous: PreviousReviewRecord | null;
   histories: readonly ReleaseFixHistory[];
   decisions?: readonly ReleaseReviewContextDecision[];
+  publicationFixed?: boolean;
 }): ReleaseReviewPromptContext {
   const { previous, histories } = input;
   const decisions = [...(input.decisions ?? [])];

@@ -9,7 +9,10 @@ const world = vi.hoisted(() => ({
   versions: {} as Record<string, string>,
   compare: {} as Record<string, { aheadBy: number; files: { filename: string }[] }>,
   ci: [] as { name: string; status: string; conclusion: string | null }[],
-  records: [] as { kind: string; state: string; baseSha: string; headSha: string }[],
+  records: [] as { kind: string; state: string; baseSha: string; headSha: string; findings?: unknown }[],
+  fixes: [] as Record<string, unknown>[],
+  questions: [] as Record<string, unknown>[],
+  branches: {} as Record<string, string>,
   labelled: [] as number[],
   merged: false,
   deploy: null as null | { id: number; status: string; conclusion: string; createdAt: string; headSha: string },
@@ -20,10 +23,38 @@ const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(),
   mergeIntoBranch: vi.fn(),
   verify: vi.fn(),
+  requestFix: vi.fn(),
+  rerunReview: vi.fn(),
+  createIssue: vi.fn(),
 }));
+
+/** 条件は等値と`null`だけを解釈する簡易なテーブル */
+function table(rows: () => Record<string, unknown>[]) {
+  const match = (row: Record<string, unknown>, where: Record<string, unknown> = {}) =>
+    Object.entries(where).every(([key, value]) => (row[key] ?? null) === value);
+  return {
+    findMany: async () => rows().map((r) => ({ ...r })),
+    findFirst: async ({ where }: { where?: Record<string, unknown> } = {}) => rows().filter((r) => match(r, where)).at(-1) ?? null,
+    create: async ({ data }: { data: Record<string, unknown> }) => {
+      const row = { id: `r${rows().length + 1}`, costUsd: null, finishedAt: null, answeredAt: null, ...data };
+      rows().push(row);
+      return row;
+    },
+    update: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) =>
+      Object.assign(rows().find((r) => r.id === where.id)!, data),
+    updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      const hits = rows().filter((r) => match(r, where));
+      hits.forEach((r) => Object.assign(r, data));
+      return { count: hits.length };
+    },
+    delete: async ({ where }: { where: { id: string } }) => rows().splice(rows().findIndex((r) => r.id === where.id), 1),
+  };
+}
 
 vi.mock("@/lib/db", () => ({
   db: {
+    publicationFix: table(() => world.fixes),
+    publicationQuestion: table(() => world.questions),
     repository: { findFirst: async () => ({ ownerLogin: "guchi-apps", name: "issue-deck", installation: { installationId: 1 } }) },
     publication: {
       findUnique: async () => ({ ...world.publication }),
@@ -34,9 +65,14 @@ vi.mock("@/lib/db", () => ({
     publicationEvent: { create: async ({ data }: { data: { message: string } }) => world.events.push(data.message) },
     publicationCheck: {
       findFirst: async () => null,
+      findMany: async () => [],
       upsert: async () => undefined,
     },
-    dispatchJob: { findMany: async () => [] },
+    dispatchJob: {
+      findMany: async () => [],
+      findUnique: async () => ({ activeKey: "running", finishedAt: null }),
+      updateMany: async () => ({ count: 0 }),
+    },
     issue: { findMany: async () => world.labelled.map((number) => ({ number, title: "" })) },
   },
 }));
@@ -61,7 +97,7 @@ vi.mock("@/lib/github/release-api", () => ({
   createBranchRef: vi.fn(),
   createPullRequest: vi.fn(),
   deleteBranch: async () => undefined,
-  fetchBranchHeadSha: async () => world.head,
+  fetchBranchHeadSha: async (_o: string, _r: string, branch: string) => world.branches[branch] ?? world.head,
   fetchMainHeadSha: async () => world.main,
   fetchComparePatches: async () => ({}),
   fetchFileTextAtRef: async (_o: string, _r: string, path: string, sha: string) =>
@@ -77,6 +113,9 @@ vi.mock("@/lib/release-verification", () => ({
   registerReleaseVerification: async () => ({ created: [] }),
   listReleaseVerificationDetails: async () => world.records,
 }));
+vi.mock("@/lib/dispatch/release-fix-jobs", () => ({ requestReleaseFixJob: mocks.requestFix }));
+vi.mock("@/lib/dispatch/release-review-jobs", () => ({ rerunReleaseReviewJob: mocks.rerunReview }));
+vi.mock("@/lib/github/issues-api", () => ({ createIssue: mocks.createIssue }));
 vi.mock("@/lib/dispatch/release-verify-jobs", () => ({ requestReleaseVerifyJob: mocks.verify }));
 vi.mock("@/lib/dispatch/release-review-start", () => ({ requestReleaseReviewAfterIntegration: vi.fn() }));
 vi.mock("@/lib/release-prerequisites-run", () => ({ loadPrerequisiteBlockersForPrNumbers: async () => [] }));
@@ -88,7 +127,8 @@ vi.mock("@/lib/deploy-recovery-series-run", () => ({
 vi.mock("@/lib/release-develop-sync-run", () => ({ ensureDevelopSync: async () => ({ state: "synced" }) }));
 
 import { GithubApiError } from "@/lib/github/github-api-error";
-import { advancePublication } from "@/lib/publish-flow/advance";
+import { advancePublication, answerPublication } from "@/lib/publish-flow/advance";
+import { applyReleaseFixReport } from "@/lib/publish-flow/fix";
 
 const verificationFor = (headSha: string, state = "passed") =>
   ["integration", "ai_review"].map((kind) => ({ kind, state, baseSha: "main1", headSha }));
@@ -105,7 +145,13 @@ beforeEach(() => {
     labelled: [],
     merged: false,
     deploy: null,
+    fixes: [],
+    questions: [],
+    branches: {},
   });
+  mocks.requestFix.mockReset().mockResolvedValue({ ok: true, jobId: "job1" });
+  mocks.rerunReview.mockReset();
+  mocks.createIssue.mockReset().mockResolvedValue({ number: 99 });
   world.publication = {
     id: "p1",
     repositoryFullName: "guchi-apps/issue-deck",
@@ -124,6 +170,9 @@ beforeEach(() => {
     versionRequestedSha: null,
     versionRequestedAt: null,
     reason: null,
+    sequence: 1,
+    waivedReview: false,
+    reviewRetriedSha: null,
   };
   mocks.merge.mockReset().mockResolvedValue({ sha: "mergesha" });
   mocks.dispatch.mockReset();
@@ -155,14 +204,6 @@ describe("advance", () => {
     await advancePublication("p1");
     expect(world.publication).toMatchObject({ status: "done", activeKey: null });
     expect(mocks.merge).toHaveBeenCalledTimes(1);
-  });
-
-  it("全体レビューに指摘があれば理由を出して止まり、版上げもマージもしない", async () => {
-    world.records = verificationFor("frozen", "needs_check");
-    await advancePublication("p1");
-    expect(world.publication).toMatchObject({ status: "your_turn", step: "check" });
-    expect(mocks.dispatch).not.toHaveBeenCalled();
-    expect(mocks.merge).not.toHaveBeenCalled();
   });
 
   it("版ファイル以外が積まれたら点検へ戻す", async () => {
@@ -220,5 +261,111 @@ describe("advance", () => {
     await advancePublication("p1");
     expect(world.publication).toMatchObject({ status: "your_turn", step: "final" });
     expect(mocks.merge).not.toHaveBeenCalled();
+  });
+});
+
+const withFindings = (headSha: string) =>
+  verificationFor(headSha).map((r) =>
+    r.kind === "ai_review" ? { ...r, state: "needs_check", findings: { findings: [{ title: "検査が抜けています", file: "src/a.ts" }] } } : r,
+  );
+
+/** 修正ジョブが`release-fix/*`へpushして報告した状態にする */
+async function reportFix(sha: string, file: string) {
+  const fix = world.fixes.at(-1)!;
+  world.branches[fix.pushBranch as string] = sha;
+  world.compare[`${fix.headSha}...${sha}`] = { aheadBy: 1, files: [{ filename: file }] };
+  await applyReleaseFixReport("job1", "succeeded", null, { outcome: "pushed", resultSha: sha, costUsd: 1.5, summary: "直した" });
+}
+
+const SHA = (c: string) => c.repeat(40);
+const answer = (choice: string | null, text: string | null = null) =>
+  answerPublication("p1", { questionId: world.questions.at(-1)!.id as string, choice, text, userId: "u1" });
+
+describe("advanceの自動修正と質問", () => {
+  beforeEach(() => {
+    world.records = withFindings("frozen");
+    mocks.mergeIntoBranch.mockImplementation(async (_o: string, _r: string, _b: string, sha: string) => {
+      world.head = sha;
+      world.versions[sha] = "1.0.0";
+      return "merged";
+    });
+  });
+
+  it("指摘があれば修正を依頼し、結果を取り込んで点検し直す。版上げもマージもしない", async () => {
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "running", step: "fix" });
+    expect(mocks.requestFix).toHaveBeenCalledTimes(1);
+    expect(world.fixes[0].instruction).toContain("検査が抜けています");
+
+    await reportFix(SHA("a"), "src/a.ts");
+    await advancePublication("p1");
+    expect(mocks.mergeIntoBranch).toHaveBeenCalledWith("guchi-apps", "issue-deck", "release/1", SHA("a"), expect.any(String), "token");
+    expect(world.fixes[0].status).toBe("applied");
+    expect(world.publication).toMatchObject({ step: "check", headSha: SHA("a") });
+    expect(mocks.merge).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("2回直しても解消しなければ聞き、「後で直して公開」で版上げへ進む", async () => {
+    world.fixes = [1, 2].map((n) => ({ id: `old${n}`, sequence: n, status: "applied", userOrdered: false, costUsd: 1, budgetUsd: 10 }));
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "your_turn", reasonKind: "question" });
+    expect(mocks.requestFix).not.toHaveBeenCalled();
+
+    expect((await answer("defer")).ok).toBe(true);
+    expect(mocks.createIssue).toHaveBeenCalledTimes(1);
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ step: "version", waivedReview: true });
+  });
+
+  it("確認の要る箇所に触れた修正は、回答があるまで取り込まない", async () => {
+    await advancePublication("p1");
+    await reportFix(SHA("b"), "src/lib/auth-user.ts");
+    await advancePublication("p1");
+    expect(world.questions.at(-1)).toMatchObject({ kind: "risky" });
+    expect(mocks.mergeIntoBranch).not.toHaveBeenCalled();
+
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("your_turn");
+    await answer("apply");
+    await advancePublication("p1");
+    expect(mocks.mergeIntoBranch).toHaveBeenCalledTimes(1);
+    expect(world.fixes[0].status).toBe("applied");
+  });
+
+  it("修正セッションの質問へ回答すると、回答を指示に入れて直し直す", async () => {
+    await advancePublication("p1");
+    await applyReleaseFixReport("job1", "succeeded", null, {
+      outcome: "asked",
+      question: { question: "どちらにしますか", options: [{ label: "案A" }, { label: "案B" }], recommended: 0 },
+    });
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "your_turn", reason: "どちらにしますか" });
+
+    await answer("a2");
+    await advancePublication("p1");
+    expect(mocks.requestFix).toHaveBeenCalledTimes(2);
+    expect(world.fixes.at(-1)).toMatchObject({ userOrdered: true, status: "queued" });
+    expect(world.fixes.at(-1)!.instruction).toContain("案B");
+  });
+
+  it("全体レビューの失敗は1回だけ自動でやり直し、だめなら聞く", async () => {
+    world.records = verificationFor("frozen").map((r) => (r.kind === "ai_review" ? { ...r, state: "failed" } : r));
+    await advancePublication("p1");
+    expect(mocks.rerunReview).toHaveBeenCalledTimes(1);
+    await advancePublication("p1");
+    expect(world.questions.at(-1)).toMatchObject({ kind: "review_failed" });
+    expect(mocks.requestFix).not.toHaveBeenCalled();
+
+    await answer("skip_review");
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ step: "version" });
+  });
+
+  it("質問で中止を選ぶと公開を中止する", async () => {
+    world.fixes = [1, 2].map((n) => ({ id: `old${n}`, sequence: n, status: "failed", userOrdered: false, costUsd: 1, budgetUsd: 10 }));
+    await advancePublication("p1");
+    await answer("cancel");
+    expect(world.publication).toMatchObject({ status: "cancelled" });
   });
 });

@@ -191,7 +191,8 @@ set -euo pipefail
 #     ジョブの取得・報告は変わらない。
 # 43: リモートセッションの起動時に最初の指示（`initialPrompt`）を受け取り、ランチャーへ
 #     `ISSUE_DECK_REMOTE_INITIAL_PROMPT`で渡す（#5405）。issue-deckは指示つきの起動をこの版数以上のホストにだけ配る。
-DISPATCH_POLLER_VERSION="43"
+# 44: 新方式の公開の自動修正（`RELEASE_FIX`）を受け取り、`run-release-fix.sh`をtmuxで起動する（#5714）。
+DISPATCH_POLLER_VERSION="44"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -310,6 +311,8 @@ CODEX_PR_REVIEW_LAUNCHER="$SCRIPT_DIR/start-codex-pr-review.sh"
 RELEASE_VERIFY_RUNNER="$SCRIPT_DIR/run-release-verify.sh"
 # リリースPRの全体AIレビュー（`RELEASE_REVIEW`・#4238）のランナー
 RELEASE_REVIEW_RUNNER="$SCRIPT_DIR/run-release-review.sh"
+# 新方式の公開の自動修正（`RELEASE_FIX`・#5714）のランナー
+RELEASE_FIX_RUNNER="$SCRIPT_DIR/run-release-fix.sh"
 CHAT_CODEX_RUNNER="$SCRIPT_DIR/run-chat-codex.sh"
 CODEX_REVIEW_FIX_LAUNCHER="$SCRIPT_DIR/start-codex-review-fix.sh"
 # 確認環境（#2444）。**セッションを立てないジョブ**（`SELF_UPDATE`・`MANUAL_STEP`と同じ枠外）で、
@@ -1080,6 +1083,16 @@ release_review_capable() {
   fi
 }
 
+# 新方式の公開の自動修正（`RELEASE_FIX`・#5714）を実行できるか
+release_fix_capable() {
+  if [[ -f "$RELEASE_FIX_RUNNER" ]] && command -v git >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 &&
+    command -v claude >/dev/null 2>&1; then
+    printf 'true'
+  else
+    printf 'false'
+  fi
+}
+
 # チャット相談のモデル呼び出し（`CHAT_TURN`・#4109）を実行できるか。**実行するスクリプトと
 # Codex CLIの両方が手元にあるかで判定する**（`pr_review_capable`と同じ向き）。ログイン状態は
 # ここでは見ない（見送りの理由をチャットへ返せるよう、実行時に確かめて`not_logged_in`で返す）。
@@ -1596,6 +1609,7 @@ announce() {
     --argjson prReview "$(pr_review_capable)" \
     --argjson releaseVerify "$(release_verify_capable)" \
     --argjson releaseReview "$(release_review_capable)" \
+    --argjson releaseFix "$(release_fix_capable)" \
     --argjson chatCodex "$(chat_codex_capable)" \
     --argjson codex "$codex_flag" \
     --argjson codexRemoteControl "$(codex_remote_control_capable)" \
@@ -1609,7 +1623,7 @@ announce() {
     --argjson launchHold "${LAUNCH_HOLD_JSON:-null}" \
     --argjson checkout "${checkout:-null}" \
     --argjson planReviewSessions "$plan_review_sessions" \
-    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, chatCodex: $chatCodex, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
+    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
 
   if ! api_call POST /api/dispatch/hosts "$payload"; then
     report_api_failure "ホストの申告に失敗しました"
@@ -4310,6 +4324,34 @@ run_release_review_job() {
   report_job "$job_id" running "全体レビューを起動しました（$owner/$repo#$pr_number・$agent）" "$session"
 }
 
+# 新方式の公開の自動修正（#5714）のジョブを起動する。起動後はランナーが生存報告と結果の報告を引き継ぐ。
+#
+#   $1 ジョブID / $2 owner / $3 repo / $4 PR番号 / $5 Claudeモデル
+run_release_fix_job() {
+  local job_id="$1" owner="$2" repo="$3" pr_number="$4" claude_model="$5" session
+  if [[ ! -f "$RELEASE_FIX_RUNNER" ]]; then
+    report_job "$job_id" failed "自動修正のランナーがありません（$RELEASE_FIX_RUNNER）。"
+    return 0
+  fi
+  if [[ ! "$pr_number" =~ ^[1-9][0-9]*$ || ! "$job_id" =~ ^[A-Za-z0-9_-]+$ ]]; then
+    report_job "$job_id" failed "PR番号またはジョブIDが不正です"
+    return 0
+  fi
+  session="${repo//[^A-Za-z0-9_-]/-}-release-fix-${pr_number}-${job_id: -8}"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "  --dry-run のため起動しません（自動修正 $owner/$repo#$pr_number）"
+    return 0
+  fi
+  ensure_tmux_server_scope
+  if ! tmux new-session -d -s "$session" -c "$HOME" \
+    "TMUX_SESSION_NAME=$(printf '%q' "$session") bash $(printf '%q' "$RELEASE_FIX_RUNNER") --run $(printf '%q' "$owner") $(printf '%q' "$repo") $(printf '%q' "$job_id") $(printf '%q' "$claude_model")"; then
+    report_job "$job_id" failed "自動修正のtmuxセッションを起動できませんでした: $session"
+    return 0
+  fi
+  tmux set-option -t "$session:" -w remain-on-exit failed >/dev/null 2>&1 || true
+  report_job "$job_id" running "自動修正を起動しました（$owner/$repo#$pr_number）" "$session"
+}
+
 # リポジトリ全体のコードレビュー（#698・#4116）を起動する。
 #
 # **`launch_and_report`は使わない。** あちらは「tmuxが立った」時点で`succeeded`を報告するが、
@@ -4524,6 +4566,12 @@ run_job() {
       "$agent" \
       "$(printf '%s' "$job_json" | jq -r '.claudeModel // ""')" \
       "$(printf '%s' "$job_json" | jq -r '.codexModel // ""')"
+    return 0
+  fi
+  if [[ "$kind" == "RELEASE_FIX" ]]; then
+    run_release_fix_job "$job_id" "$owner" "$repo" \
+      "$(printf '%s' "$job_json" | jq -r '.prNumber // ""')" \
+      "$(printf '%s' "$job_json" | jq -r '.claudeModel // ""')"
     return 0
   fi
   if [[ "$kind" == "PR_REVIEW" ]]; then
