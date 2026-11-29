@@ -529,3 +529,26 @@ describe("main-direct-pr-opened / main-direct-merged（main直行リポジトリ
     expect(merged.indexOf("STATUS: done")).toBeLessThan(merged.indexOf(`- name: ${CLOSE_STEP}`));
   });
 });
+
+describe("新方式の公開（release/<番号>）の対象issue（#5744）", () => {
+  const base = { HEAD_REF: "release/3", STUB_PROGRESS_BODY: '{"available":true,"issues":[11,12]}' };
+  const empty = "## 対象issue\n\n- なし";
+
+  for (const step of ["issue を close する", "Develop にいる issue を特定する"]) {
+    it(`${step}: 一覧が空ならProject Statusを引かず、何もしない`, () => {
+      const result = runStep(step, { ...base, PR_BODY: empty });
+
+      expect(result.status).toBe(0);
+      expect(result.reported).toEqual([]);
+      expect(result.calls).not.toContain("curl");
+      expect(result.calls).not.toContain("gh issue close");
+    });
+
+    it(`${step}: 本文に載ったissueだけを対象にする`, () => {
+      const result = runStep(step, { ...base, PR_BODY: "## 対象issue\n\n- #8 直す" });
+
+      expect(result.reported).toEqual(["8"]);
+      expect(result.calls).not.toContain("curl");
+    });
+  }
+});

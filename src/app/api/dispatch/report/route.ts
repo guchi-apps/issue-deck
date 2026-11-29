@@ -89,6 +89,17 @@ export async function POST(request: NextRequest) {
     ? normalizeCodexPairingExpiry(payload?.pairingExpiresAt)
     : null;
 
+  // 自動修正（#5714）の結果は、ジョブを終了扱いにする前に保存する。保存できなければ500を返し、
+  // ランナーの再送でやり直す。自動修正以外のジョブでは何もしない
+  if (status !== "running") {
+    try {
+      await applyReleaseFixReport(jobId, hostName, status, message, payload?.releaseFix);
+    } catch (error) {
+      console.error(`[POST /api/dispatch/report] 自動修正の結果を記録できませんでした ${jobId}:`, error);
+      return NextResponse.json({ error: "release_fix_not_saved" }, { status: 500 });
+    }
+  }
+
   const result = await reportDispatchJob({
     jobId,
     hostName,
@@ -199,13 +210,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 新方式の公開の自動修正（#5714）の結果を記録して、次の手へ進める
+  // 新方式の公開の自動修正（#5714）は、保存した結果の後処理と次の手へ進める
   if (result.job.kind === "RELEASE_FIX" && status !== "running") {
-    try {
-      await applyReleaseFixReport(jobId, status, message, payload?.releaseFix);
-    } catch (error) {
-      console.error(`[POST /api/dispatch/report] 自動修正の結果を記録できませんでした ${jobId}:`, error);
-    }
     void advanceActivePublications(result.job.repositoryFullName);
   }
 

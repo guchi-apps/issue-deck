@@ -47,7 +47,9 @@ import {
   summarizeChecks,
 } from "@/lib/publish-flow/decide";
 import {
+  type AnswerRecord,
   answerPublicationQuestion,
+  claimAnswer,
   createPendingFix,
   createQuestion,
   findActiveFix,
@@ -61,6 +63,7 @@ import {
   startDevelopFix,
   sweepDevelopFixes,
   supersedeQuestion,
+  withPublicationLock as withLock,
 } from "@/lib/publish-flow/fix";
 import {
   autoFixRounds,
@@ -90,7 +93,6 @@ import {
 
 export const MERGE_CONFIRM_LABEL = "22.merge-confirm-required";
 const ACTIVE_STATUSES: PublishStatus[] = ["running", "your_turn"];
-const LOCK_MS = 3 * 60_000;
 /** ジョブが終わってから結果の記録を待つ時間。過ぎたら届かなかったものとして止める */
 const RESULT_GRACE_MS = 10 * 60_000;
 /** 1回の呼び出しで続けて進める回数の上限 */
@@ -156,7 +158,12 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
     if (!head) return wait(publication);
     if (head === publication.frozenSha) {
       const fix = findActiveFix(await loadFixes(publication.id));
-      if (!fix) return stop(publication, "修正を作れませんでした。直し方を変えるには中止して、もう一度デプロイ失敗から直してください");
+      if (!fix) {
+        // 修正が質問や手作業を返していれば、そちらを出す
+        const open = await findOpenQuestion(publication.id);
+        if (open) return stop(publication, open.question, "question");
+        return stop(publication, "修正を作れませんでした。直し方を変えるには中止して、もう一度デプロイ失敗から直してください");
+      }
       const target = { prNumber: await originPullRequestNumber(publication), baseSha: publication.frozenSha, headSha: head };
       await setRunning(publication, { step: "fix" });
       return onFixStep(publication, target, await progressFix(ctx, publication, fix, target));
@@ -310,12 +317,17 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
     reviewError = view?.state !== "needs_check" || findings.length === 0;
     return findings.length > 0 ? { ...result, message: [result.message, ...findings].join("\n") } : result;
   };
+  const waived = publication.waivedReview && publication.waivedReviewTarget === `${base}:${head}`;
+  if (publication.waivedReview && !waived) {
+    await db.publication.update({ where: { id: publication.id }, data: { waivedReview: false, waivedReviewTarget: null } });
+    await recordEvent(publication.id, "waiver_expired", "対象が変わったため、全体レビューを使わない回答を解除しました");
+  }
   const blockers = await loadPrerequisiteBlockersForPrNumbers(publication.repositoryFullName, contentsOf(publication).pullRequests);
   const results: CheckResult[] = [
     judgeConflict(ci.mergeable),
     ci.result,
     await verification("integration"),
-    publication.waivedReview
+    waived
       ? { kind: "ai_review", state: "passed", message: "利用者の回答により、全体レビューを使わずに公開します" }
       : await verification("ai_review"),
     judgePrerequisites(blockers.map((b) => `${b.ref}: ${b.reason}`)),
@@ -567,23 +579,50 @@ async function runRollback(ctx: Context, publication: Publication, mergeSha: str
   return "stay";
 }
 
-/** 前の版へ戻すデプロイを起動する（利用者が「前の版へ戻す」と答えた） */
-async function startRollback(ctx: Context, publication: Publication): Promise<PublishActionResult> {
+/**
+ * 前の版へ戻すデプロイを起動する（利用者が「前の版へ戻す」と答えた）。起動の前に記録を残し、
+ * やり直したときは記録より後の実行があれば起動し直さない。回答済みにするのは起動できてから
+ */
+async function startRollback(ctx: Context, publication: Publication, answer: AnswerRecord): Promise<PublishActionResult> {
   if (!publication.mergeSha) return refuse("まだ本番へマージしていません");
   const plan = await planRollback(ctx, { baseSha: publication.baseSha, mergeSha: publication.mergeSha });
   if (!plan.ok) return refuse(plan.reason);
-  await dispatchWorkflow(ctx.owner, ctx.repo, "deploy.yml", "main", { rollback_ref: plan.tag }, ctx.token);
-  await db.publication.update({
-    where: { id: publication.id },
-    data: { rollbackTag: plan.tag, rollbackRequestedAt: new Date(), status: "running", reason: null, reasonKind: null },
+  const previous = publication.rollbackRequestedAt;
+  const dispatched =
+    previous !== null &&
+    previous !== undefined &&
+    (await fetchDeployRunsForSha(ctx.owner, ctx.repo, publication.mergeSha, ctx.token)).some(
+      (run) => new Date(run.createdAt).getTime() >= previous.getTime() - 5_000,
+    );
+  if (!dispatched) {
+    await db.publication.update({ where: { id: publication.id }, data: { rollbackTag: plan.tag, rollbackRequestedAt: new Date() } });
+    try {
+      await dispatchWorkflow(ctx.owner, ctx.repo, "deploy.yml", "main", { rollback_ref: plan.tag }, ctx.token);
+    } catch (error) {
+      // GitHubが断ったなら起動していない。それ以外は起動した可能性があるので記録を残す
+      if (error instanceof GithubApiError && error.status < 500) {
+        await db.publication.update({ where: { id: publication.id }, data: { rollbackTag: null, rollbackRequestedAt: null } });
+      }
+      throw error;
+    }
+  }
+  const claimed = await db.$transaction(async (tx) => {
+    if (!(await claimAnswer(tx, answer))) return false;
+    await tx.publication.update({ where: { id: publication.id }, data: { status: "running", reason: null, reasonKind: null } });
+    return true;
   });
+  if (!claimed) return refuse("この質問は回答済みです");
   await recordEvent(publication.id, "rollback_requested", `前の版${plan.tag}へ戻すデプロイを起動しました`);
   return { ok: true, publicationId: publication.id };
 }
 
 /** マージ後: デプロイと稼働版を確かめ、mainをdevelopへ戻す */
 async function runRelease(ctx: Context, publication: Publication, mergeSha: string): Promise<Tick> {
-  if (publication.rollbackTag && publication.rollbackRequestedAt) return runRollback(ctx, publication, mergeSha);
+  if (publication.rollbackTag && publication.rollbackRequestedAt) {
+    // 質問が開いたままなら起動の記録だけが残っている。利用者がもう一度回答するまで待つ
+    if ((await findOpenQuestion(publication.id))?.kind === "deploy_failed") return "stay";
+    return runRollback(ctx, publication, mergeSha);
+  }
   const deployText = await fetchFileTextAtRef(ctx.owner, ctx.repo, ".github/workflows/deploy.yml", mergeSha, ctx.token);
   const hasVersionCheckWorkflow =
     classifyProductionTarget({ deployWorkflowText: deployText, releaseArtifactsWorkflowText: null }) === "deploy_version_check";
@@ -701,21 +740,6 @@ async function tick(ctx: Context, publication: Publication): Promise<Tick> {
   return runChecks(ctx, publication, head, base, prNumber);
 }
 
-/** 排他を取れた呼び出しだけが実行する。取れなければnull */
-async function withLock<T>(publicationId: string, work: () => Promise<T>): Promise<{ value: T } | null> {
-  const now = new Date();
-  const claimed = await db.publication.updateMany({
-    where: { id: publicationId, OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] },
-    data: { lockedUntil: new Date(now.getTime() + LOCK_MS) },
-  });
-  if (claimed.count !== 1) return null;
-  try {
-    return { value: await work() };
-  } finally {
-    await db.publication.update({ where: { id: publicationId }, data: { lockedUntil: null } });
-  }
-}
-
 /** 公開を進められるところまで進める。何度呼んでも同じ結果になる。例外は投げない */
 export async function advancePublication(publicationId: string): Promise<void> {
   try {
@@ -747,10 +771,8 @@ export async function advanceActivePublications(repositoryFullName?: string): Pr
     select: { id: true },
   });
   for (const row of rows) await advancePublication(row.id);
-  // 全体の巡回のときだけ。終わった公開の後始末が結果を返さないまま残るのを拾う
-  if (!repositoryFullName) {
-    await sweepDevelopFixes().catch((error: unknown) => console.error("[publish-flow] developへ戻す処理を確認できませんでした", error));
-  }
+  // 終わった公開の後始末（developへ戻すPRなど）。上の対象には入らないのでここで拾う
+  await sweepDevelopFixes().catch((error: unknown) => console.error("[publish-flow] developへ戻す処理を確認できませんでした", error));
   return rows.length;
 }
 
@@ -819,7 +841,7 @@ export async function startPublication(
 export async function startHotfixPublication(
   repositoryFullName: string,
   userId: string,
-  input: { instruction: string; origin: Publication | null },
+  input: { instruction: string; origin: Publication | null; answer?: AnswerRecord },
 ): Promise<PublishActionResult> {
   if (!supportsPublishFlow(repositoryFullName) || !(await isPublishFlowEnabled(repositoryFullName))) {
     return refuse("このリポジトリは新方式の公開フローが無効です");
@@ -837,7 +859,9 @@ export async function startHotfixPublication(
   const last = await db.publication.findFirst({ where: { repositoryFullName }, orderBy: { sequence: "desc" }, select: { sequence: true } });
   const sequence = (last?.sequence ?? 0) + 1;
   try {
+    // 回答の確定・起点を閉じる・新しい公開と修正の作成は、まとめて成否が決まる
     const publication = await db.$transaction(async (tx) => {
+      if (input.answer && !(await claimAnswer(tx, input.answer))) return null;
       if (input.origin) {
         await tx.publication.update({
           where: { id: input.origin.id },
@@ -850,7 +874,7 @@ export async function startHotfixPublication(
           },
         });
       }
-      return tx.publication.create({
+      const created = await tx.publication.create({
         data: {
           repositoryFullName,
           sequence,
@@ -864,8 +888,10 @@ export async function startHotfixPublication(
           startedByUserId: userId,
         },
       });
+      await createPendingFix(created, { instruction: input.instruction, userOrdered: true }, tx);
+      return created;
     });
-    await createPendingFix(publication, { instruction: input.instruction, userOrdered: true });
+    if (!publication) return refuse("この質問は回答済みです");
     if (input.origin) await recordEvent(input.origin.id, "handed_off", `修正だけの公開 ${publication.branch} へ引き継ぎました`);
     await recordEvent(publication.id, "started", `本番デプロイの失敗を直す公開を開始しました（main ${main.slice(0, 7)}）`);
     return { ok: true, publicationId: publication.id };
@@ -903,7 +929,7 @@ export async function startHotfixFromDeployFailure(
 }
 
 /** 中止。mainへマージする前だけできる。PRを閉じてリリースブランチを消す */
-export async function cancelPublication(publicationId: string): Promise<PublishActionResult> {
+export async function cancelPublication(publicationId: string, answer?: AnswerRecord): Promise<PublishActionResult> {
   const done = await withLock(publicationId, async (): Promise<PublishActionResult> => {
     const publication = await db.publication.findUnique({ where: { id: publicationId } });
     if (!publication || !ACTIVE_STATUSES.includes(publication.status as PublishStatus)) return refuse("中止できる公開がありません");
@@ -920,7 +946,7 @@ export async function cancelPublication(publicationId: string): Promise<PublishA
     // 拾い上げる修正があれば、拾い終えるまでブランチを残す
     if (salvage.length === 0) await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
     await db.publicationFix.updateMany({
-      where: { publicationId, status: { in: ["pending", "queued", "pushed", "approved", "blocked"] } },
+      where: { publicationId, status: { in: ["pending", "queued", "reporting", "pushed", "approved", "blocked"] } },
       data: { status: "discarded" },
     });
     await db.dispatchJob.updateMany({
@@ -936,6 +962,8 @@ export async function cancelPublication(publicationId: string): Promise<PublishA
       where: { id: publicationId },
       data: { status: "cancelled", activeKey: null, reason: null, reasonKind: null, finishedAt: new Date() },
     });
+    // 「中止」と答えた場合の回答は、中止できてから記録する
+    if (answer) await claimAnswer(db, answer);
     await recordEvent(publicationId, "cancelled", "公開を中止しました");
     if (salvage.length > 0) {
       await startDevelopFix(ctx, publication, {
@@ -969,7 +997,8 @@ export async function answerPublication(
   publicationId: string,
   answer: { questionId: string; choice: string | null; text: string | null; userId: string },
 ): Promise<PublishActionResult> {
-  const done = await withLock(publicationId, async (): Promise<PublishActionResult & { cancel?: boolean; hotfix?: string }> => {
+  type Handled = PublishActionResult & { cancel?: AnswerRecord; hotfix?: { instruction: string; record: AnswerRecord }; label?: string };
+  const done = await withLock(publicationId, async (): Promise<Handled> => {
     const publication = await db.publication.findUnique({ where: { id: publicationId } });
     if (!publication || !ACTIVE_STATUSES.includes(publication.status as PublishStatus)) return refuse("回答できる公開がありません");
     const ctx = await loadContext(publication.repositoryFullName);
@@ -980,30 +1009,48 @@ export async function answerPublication(
       ...answer,
       rerunReview: async () => {
         const { pullRequestNumber, baseSha, headSha } = publication;
-        if (pullRequestNumber === null || !baseSha || !headSha) return;
-        await rerunReleaseReviewJob({ repoFullName: publication.repositoryFullName, prNumber: pullRequestNumber, baseSha, headSha });
+        if (pullRequestNumber === null || !baseSha || !headSha) return null;
+        const requested = await rerunReleaseReviewJob({
+          repoFullName: publication.repositoryFullName,
+          prNumber: pullRequestNumber,
+          baseSha,
+          headSha,
+        });
+        return requested.ok ? null : requested.message;
       },
     });
     if (!result.ok) return refuse(result.message, result.status);
     // デプロイ失敗への回答（#5715）。前の版へ戻すのは、この公開の続きとして見届ける
-    if (result.recovery?.kind === "rollback") return startRollback(ctx, publication);
+    if (result.recovery?.kind === "rollback") {
+      const rolled = await startRollback(ctx, publication, result.record!);
+      return rolled.ok ? { ...rolled, label: result.label } : rolled;
+    }
     if (result.recovery?.kind === "republish") {
       const instruction = await buildHotfixInstruction(ctx, {
         sha: publication.mergeSha ?? publication.headSha ?? publication.frozenSha,
         reason: publication.reason ?? "本番デプロイが失敗しました",
         userText: result.recovery.text,
       });
-      return { ok: true, publicationId, hotfix: instruction };
+      return { ok: true, publicationId, hotfix: { instruction, record: result.record! }, label: result.label };
     }
-    return { ok: true, publicationId, cancel: result.cancel };
+    return { ok: true, publicationId, cancel: result.cancel ? result.record : undefined, label: result.label };
   });
   if (!done) return refuse("処理中です。少し待ってもう一度押してください");
   const value = done.value;
-  if (value.ok && value.hotfix) {
+  if (!value.ok) return value;
+  let result: PublishActionResult = { ok: true, publicationId: value.publicationId };
+  if (value.hotfix) {
     // 排他を外してから始める（引き継ぎで起点の公開を閉じる）
     const origin = await db.publication.findUnique({ where: { id: publicationId } });
     if (!origin) return refuse("公開が見つかりません", 404);
-    return startHotfixPublication(origin.repositoryFullName, answer.userId, { instruction: value.hotfix, origin });
+    result = await startHotfixPublication(origin.repositoryFullName, answer.userId, {
+      instruction: value.hotfix.instruction,
+      origin,
+      answer: value.hotfix.record,
+    });
+  } else if (value.cancel) {
+    result = await cancelPublication(publicationId, value.cancel);
   }
-  return value.ok && value.cancel ? cancelPublication(publicationId) : value;
+  if (result.ok && value.label) await recordEvent(publicationId, "answered", value.label);
+  return result;
 }

@@ -7,6 +7,7 @@ import type { Publication } from "@prisma/client";
 import { db } from "@/lib/db";
 import { createIssue } from "@/lib/github/issues-api";
 import type { ReportedTask } from "@/lib/publish-flow/fix-report";
+import { findRecentOpenIssueByMarker } from "@/lib/publish-flow/github";
 import { reviewFindingId } from "@/lib/release-review-result";
 
 type Context = { owner: string; repo: string; token: string };
@@ -37,6 +38,7 @@ async function file(
 ): Promise<{ issueNumber: number; title: string }> {
   const number =
     (await findOpenIssue(publication.repositoryFullName, input.marker)) ??
+    (await findRecentOpenIssueByMarker(ctx.owner, ctx.repo, input.marker, ctx.token)) ??
     (
       await createIssue(ctx.owner, ctx.repo, ctx.token, {
         title: input.title,
