@@ -19,6 +19,7 @@ import {
 } from "@/lib/deploy-recovery-series-run";
 import { enqueueDispatchJob } from "@/lib/dispatch/jobs";
 import { rerunReleaseReviewJob } from "@/lib/dispatch/release-review-jobs";
+import { isReviewAutoRerunAvailable } from "@/lib/release-review-continuation";
 import { reevaluateReleaseReviewIfReady } from "@/lib/dispatch/release-review-reevaluate";
 import { fetchPullRequest, fetchWorkflowRunJobs, mergePullRequest } from "@/lib/github/actions-api";
 import { getInstallationToken } from "@/lib/github/app-auth";
@@ -521,27 +522,29 @@ async function observeCandidate(run: RunRow, ctx: Ctx): Promise<Observation> {
     pull && isRcReleaseCandidateHeadRef(pull.head.ref)
       ? await loadFinalizationSnapshot(run.repositoryFullName, run.candidatePrNumber).catch(() => null)
       : null;
-  // 全体レビューの実行障害を自動で1回だけやり直せるか（#5311）。同じ対象のレビュージョブの件数で数え、DBの列は増やさない
-  const reviewJobCount =
+  // 全体レビューの実行障害を自動で1回だけやり直せるか（#5311）。使ったかは記録の`autoRerun`の印で決める（#5707）。
+  // ジョブの件数で数えると、残りバッチの続き（#5702）も数えてしまう。件数は印が失われたときの安全上限にだけ使う
+  const aiReviewAutoRerunAvailable =
     summary && candidate && summary.aiReview.state === "failed" && summary.aiReview.findings.length === 0
-      ? await (async () =>
-          db.dispatchJob.count({
-            where: {
-              kind: "RELEASE_REVIEW",
-              repositoryFullName: run.repositoryFullName,
-              prNumber: candidate.number,
-              baseSha: candidate.baseSha,
-              headSha: candidate.headSha,
-            },
-          }))().catch(() => null)
-      : null;
+      ? await (async () => {
+          const where = { repositoryFullName: run.repositoryFullName, prNumber: candidate.number, baseSha: candidate.baseSha, headSha: candidate.headSha };
+          const [jobCount, record] = await Promise.all([
+            db.dispatchJob.count({ where: { kind: "RELEASE_REVIEW", ...where } }),
+            db.releaseVerification.findFirst({
+              where: { repoFullName: where.repositoryFullName, prNumber: where.prNumber, baseSha: where.baseSha, headSha: where.headSha, kind: "ai_review" },
+              select: { findings: true },
+            }),
+          ]);
+          return isReviewAutoRerunAvailable({ findings: record?.findings ?? null, jobCount });
+        })().catch(() => false)
+      : false;
   return {
     candidate,
     pull,
     series,
     checks: summary
       ? waiveAiReviewCheck(
-          { ...toCompletionChecks(summary, run.repositoryFullName), aiReviewAutoRerunAvailable: reviewJobCount !== null && reviewJobCount <= 1 },
+          { ...toCompletionChecks(summary, run.repositoryFullName), aiReviewAutoRerunAvailable },
           isAiReviewWaivedFor(finalization, candidate?.headSha ?? ""),
         )
       : null,
@@ -1008,7 +1011,8 @@ async function rerunFailedReview(run: RunRow, ctx: Ctx, observation: Observation
   const result = await rerunReleaseReviewJob(
     { repoFullName: run.repositoryFullName, prNumber: candidate.number, baseSha: candidate.baseSha, headSha: candidate.headSha },
     new Date(),
-    { recordNoHost: false },
+    // 印を残し、同じ対象で2回目の自動再実行を積まない（#5707）
+    { recordNoHost: false, autoRerun: { requestedAt: new Date().toISOString() } },
   ).catch((error: unknown) => {
     console.error("[release-completion] 全体レビューの再実行を積めませんでした", run.id, error);
     return null;

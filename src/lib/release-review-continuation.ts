@@ -41,6 +41,37 @@ export function readContinuation(findings: unknown): ReviewContinuation | null {
   };
 }
 
+/**
+ * 記録の`findings.autoRerun`。実行障害の自動再実行（#5311）を、この対象ですでに使ったことを表す（#5707）。
+ *
+ * 以前は同じ対象のレビュージョブの件数（1件以下なら再実行できる）で数えていたが、残りバッチの続き（#5702）も
+ * 同じ対象のジョブとして積まれるため、続きを1回でも積んだ大きい候補では一時的な失敗が自動で再実行されなかった。
+ * 続き・自動再評価と同じく自動の積み直しでは持ち越し、人の再実行で消える（人が始め直した系列は改めて1回やり直せる）
+ */
+export type ReviewAutoRerun = { requestedAt: string };
+
+export function readReviewAutoRerun(findings: unknown): ReviewAutoRerun | null {
+  const raw =
+    typeof findings === "object" && findings !== null && !Array.isArray(findings)
+      ? (findings as Record<string, unknown>).autoRerun
+      : null;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const requestedAt = (raw as Record<string, unknown>).requestedAt;
+  return typeof requestedAt === "string" ? { requestedAt } : null;
+}
+
+/**
+ * 同じ対象のレビュージョブの件数の安全上限（#5707）。自動再実行の可否は`autoRerun`の印で決めるが、印が何かの経路で
+ * 失われても再実行が繰り返されないよう、最初の実行・続きの上限・自動再実行1回を足した件数を超えたら積まない
+ */
+export const RELEASE_REVIEW_JOB_SAFETY_LIMIT = 1 + RELEASE_REVIEW_CONTINUATION_LIMIT + 1;
+
+/** 実行障害の自動再実行（#5311）をまだ使えるか。`jobCount`は同じ対象のレビュージョブの件数（読めなければnull） */
+export function isReviewAutoRerunAvailable(input: { findings: unknown; jobCount: number | null }): boolean {
+  if (input.jobCount === null || input.jobCount > RELEASE_REVIEW_JOB_SAFETY_LIMIT) return false;
+  return readReviewAutoRerun(input.findings) === null;
+}
+
 export type ContinuationDecision =
   | { continue: true; marker: ReviewContinuation }
   | { continue: false; reason: "complete" | "no_progress" | "limit" | "no_host" };
