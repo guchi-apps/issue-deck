@@ -841,3 +841,65 @@ review_report succeeded "ok" '{"state":"passed"}'
     expect(existsSync(r.pending)).toBe(false);
   });
 });
+
+// 読み切れずに未確認で止まるのを減らす（#5702）。既定の上限と、Codexへ推論の深さを渡すこと
+describe("run-release-review.sh の既定値とCodexの推論の深さ（#5702）", { timeout: 30_000 }, () => {
+  const cleanEnv = () => {
+    const env = { ...process.env, PATH: `${dir}/bin:${process.env.PATH}` };
+    for (const key of Object.keys(env)) if (key.startsWith("ISSUE_DECK_RELEASE_REVIEW_")) delete env[key];
+    return env;
+  };
+
+  it("1バッチの既定は15ファイル・100,000文字", () => {
+    const out = execFileSync(
+      "bash",
+      ["-c", `source "${repoRoot}/scripts/run-release-review.sh"; echo "$MAX_FILES_PER_BATCH $DIFF_BUDGET_BYTES $MAX_BATCHES_PER_RUN"`],
+      { env: cleanEnv(), encoding: "utf8" },
+    ).trim();
+    expect(out).toBe("15 100000 8");
+  });
+
+  const codexArgs = (effort) => {
+    writeFileSync(path.join(dir, "bin", "fake-codex"), `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >"${dir}/codex-args"\n`);
+    chmodSync(path.join(dir, "bin", "fake-codex"), 0o755);
+    writeFileSync(path.join(dir, "prompt"), "p");
+    const env = cleanEnv();
+    if (effort !== undefined) env.ISSUE_DECK_RELEASE_REVIEW_CODEX_REASONING_EFFORT = effort;
+    execFileSync(
+      "bash",
+      [
+        "-c",
+        `source "${repoRoot}/scripts/run-release-review.sh"; WORKTREE="${dir}/repo"; agent=codex; codex_model=m; codex_command="${dir}/bin/fake-codex"; run_agent "${dir}/prompt" "${dir}/out" "${dir}/log"`,
+      ],
+      { env, encoding: "utf8" },
+    );
+    return readFileSync(path.join(dir, "codex-args"), "utf8").trim().split("\n");
+  };
+
+  it("既定ではCodexへ推論の深さhighを渡す", () => {
+    const args = codexArgs(undefined);
+    expect(args).toContain("-m");
+    expect(args[args.indexOf("-c") + 1]).toBe('model_reasoning_effort="high"');
+  });
+
+  it("指定した深さを渡し、defaultでは渡さず、不正な値はhighへ倒す", () => {
+    const xhigh = codexArgs("xhigh");
+    expect(xhigh[xhigh.indexOf("-c") + 1]).toBe('model_reasoning_effort="xhigh"');
+    expect(codexArgs("default").some((a) => a.includes("model_reasoning_effort"))).toBe(false);
+    const bad = codexArgs("max");
+    expect(bad[bad.indexOf("-c") + 1]).toBe('model_reasoning_effort="high"');
+  });
+
+  it("新しい既定のファイル数で分割する（16ファイルなら2バッチ）", () => {
+    for (let i = 13; i <= 16; i += 1) writeFileSync(path.join(dir, "repo", `file${i}.txt`), `f${i}\n`);
+    rmSync(path.join(dir, "repo", "huge.txt"));
+    git("add", "-A");
+    git("commit", "-qm", "more");
+    head = git("rev-parse", "HEAD");
+    const env = { ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES: "100000" };
+    const { status, result } = runReview(env);
+    expect(status).toBe("succeeded");
+    expect(result.totalFiles).toBe(16);
+    expect(result.batches).toBe(2);
+  });
+});

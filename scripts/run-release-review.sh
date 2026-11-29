@@ -35,12 +35,18 @@ TIMEOUT_SECONDS="${ISSUE_DECK_RELEASE_REVIEW_TIMEOUT_SECONDS:-1800}"
 HEARTBEAT_SECONDS="${ISSUE_DECK_RELEASE_REVIEW_HEARTBEAT_SECONDS:-60}"
 # 1バッチのプロンプトへ入れる差分の上限（文字数）。超えた分は次のバッチへ送る。1ファイルが超えるときは分割する
 # 1回の起動で実行するバッチ数の上限（実行予算）。残りは保存して、再実行が続きから確認する（#4615）
-DIFF_BUDGET_BYTES="${ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES:-300000}"
+# 既定は100,000文字（#5702）。300,000文字・50ファイルの回はCodexが31〜50ファイルを読み切れず、指摘ゼロのまま未確認で止まりやすかった
+DIFF_BUDGET_BYTES="${ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES:-100000}"
 MAX_BATCHES_PER_RUN="${ISSUE_DECK_RELEASE_REVIEW_MAX_BATCHES_PER_RUN:-8}"
 # 1バッチへ載せるファイル数の上限（#5597）。小さい変更が多いとバイト数だけでは1バッチのファイル数が膨らみ、AIが
 # ファイル別の確認実績（`fileReviews`）を省略しやすいため、バイト数に加えてファイル数でも区切る
-MAX_FILES_PER_BATCH="${ISSUE_DECK_RELEASE_REVIEW_MAX_FILES_PER_BATCH:-50}"
-[[ "$MAX_FILES_PER_BATCH" =~ ^[0-9]+$ ]] && ((MAX_FILES_PER_BATCH >= 1)) || MAX_FILES_PER_BATCH=50
+# 既定は15ファイル（#5702。旧既定50）
+MAX_FILES_PER_BATCH="${ISSUE_DECK_RELEASE_REVIEW_MAX_FILES_PER_BATCH:-15}"
+[[ "$MAX_FILES_PER_BATCH" =~ ^[0-9]+$ ]] && ((MAX_FILES_PER_BATCH >= 1)) || MAX_FILES_PER_BATCH=15
+# Codexの推論の深さ（#5702）。指定しないと`reasoning effort: none`で走り、差分を読み切る前に打ち切っていた。
+# バッチ・相互作用の確認・補完のすべて（`run_agent`）に効く。`default`は指定しない（CLIの既定に任せる）。Claudeには効かない
+CODEX_REASONING_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_CODEX_REASONING_EFFORT:-high}"
+case "$CODEX_REASONING_EFFORT" in default | low | medium | high | xhigh) ;; *) CODEX_REASONING_EFFORT=high ;; esac
 # 保存（`*.batches`）の掃除。3日より古いものに加え、新しい順にこの件数を超えた分を消す（ディスクを使い切らない。#4767）
 KEEP_BATCH_DIRS="${ISSUE_DECK_RELEASE_REVIEW_KEEP_BATCH_DIRS:-20}"
 # 実行結果（テスト・型検査・ビルド）の証跡を指す文言。`src/lib/release-review-reevaluation.ts`の`EVIDENCE_TEXT`と揃える
@@ -607,6 +613,7 @@ run_agent() {
   local prompt="$1" out="$2" log="$3" limit="${4:-$TIMEOUT_SECONDS}" max_turns="${5:-$MAX_TURNS}"
   if [[ "$agent" == "codex" ]]; then
     local -a codex_args=(exec --sandbox read-only --ephemeral -m "$codex_model" --output-schema "$SCRIPT_DIR/prompts/release-review-result.schema.json" --output-last-message "$out" -C "$WORKTREE")
+    [[ "$CODEX_REASONING_EFFORT" == "default" ]] || codex_args+=(-c "model_reasoning_effort=\"$CODEX_REASONING_EFFORT\"")
     (cd "$WORKTREE" && timeout -k 60 "$limit" "$codex_command" "${codex_args[@]}" <"$prompt" >"$log" 2>&1)
   else
     local -a claude_args=(-p --model "$claude_model" --allowedTools Read Grep Glob)
