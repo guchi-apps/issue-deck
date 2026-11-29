@@ -12,6 +12,14 @@ export function supportsPublishFlow(repositoryFullName: string): boolean {
   return PUBLISH_FLOW_REPOSITORIES.includes(repositoryFullName);
 }
 
+/**
+ * 公開画面（#5715。旧「ブランチ」画面）でこのリポジトリを開くURL。PCは`pane`、スマホは`mscreen`で
+ * 同じ画面を開き、`repos`でそのリポジトリを開いた状態にする。通知の遷移先にも使う
+ */
+export function publishScreenHref(repositoryFullName: string): string {
+  return `/dashboard?pane=flow&mscreen=flow&repos=${encodeURIComponent(repositoryFullName)}`;
+}
+
 export function publishBranchName(sequence: number): string {
   return `release/${sequence}`;
 }
@@ -28,4 +36,4 @@ export function publishVersionRunTitle(branch: string, sha: string): string {
 }
 
 export const PUBLISH_FLOW_ENABLED_MESSAGE =
-  "このリポジトリは新方式の公開フローを使うため、旧方式のリリースは開始できません。ブランチ画面の「公開する」を使うか、旧方式へ戻してから実行してください";
+  "このリポジトリは新方式の公開フローを使うため、旧方式のリリースは開始できません。公開画面の「公開する」を使うか、旧方式へ戻してから実行してください";

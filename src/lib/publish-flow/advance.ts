@@ -31,6 +31,7 @@ import {
   fetchTagRefs,
 } from "@/lib/github/release-api";
 import { dispatchWorkflow } from "@/lib/github/workflow-dispatch";
+import type { BumpKind } from "@/lib/semver-bump";
 import { PUBLISH_VERSION_WORKFLOW, publishBranchName, publishVersionRunTitle, supportsPublishFlow } from "@/lib/publish-flow/branch";
 import {
   type CheckResult,
@@ -72,7 +73,7 @@ import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import { filePostRelease } from "@/lib/publish-flow/tasks";
 import { fetchCompareCommitMessages, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
 import { sendPublishPush } from "@/lib/publish-flow/push";
-import type { PublishStatus, PublishStep } from "@/lib/publish-flow/types";
+import { PUBLISH_BUMP_LABELS, type PublishStatus, type PublishStep } from "@/lib/publish-flow/types";
 import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
 import { readVersionFromText } from "@/lib/release-finalize";
@@ -366,7 +367,8 @@ async function runVersion(ctx: Context, publication: Publication, head: string, 
         ctx.repo,
         PUBLISH_VERSION_WORKFLOW,
         "develop",
-        { branch: publication.branch, expected_sha: head },
+        // 版の上げ方は利用者が選んだときだけ渡す（空なら版上げworkflowが差分から決める。#5715）
+        { branch: publication.branch, expected_sha: head, bump_kind: publication.bumpKind ?? "" },
         ctx.token,
       );
       await db.publication.update({
@@ -673,7 +675,15 @@ export type PublishActionResult = { ok: true; publicationId: string } | { ok: fa
 const refuse = (message: string, status = 409): PublishActionResult => ({ ok: false, status, message });
 
 /** 「公開する」。developの先端を固定して記録を作る（唯一の承認）。進めるのは呼び出し側が`advancePublication`で行う */
-export async function startPublication(repositoryFullName: string, userId: string): Promise<PublishActionResult> {
+/**
+ * 「公開する」（唯一の承認）。`bump`は利用者が選んだ版の上げ方で、nullなら版上げworkflowが
+ * 差分から決める（#5715）
+ */
+export async function startPublication(
+  repositoryFullName: string,
+  userId: string,
+  bump: BumpKind | null = null,
+): Promise<PublishActionResult> {
   if (!supportsPublishFlow(repositoryFullName) || !(await isPublishFlowEnabled(repositoryFullName))) {
     return refuse("このリポジトリは新方式の公開フローが無効です");
   }
@@ -703,9 +713,14 @@ export async function startPublication(repositoryFullName: string, userId: strin
         branch: publishBranchName(sequence),
         frozenSha: develop,
         startedByUserId: userId,
+        bumpKind: bump,
       },
     });
-    await recordEvent(publication.id, "started", `公開を開始しました（develop ${develop.slice(0, 7)}）`);
+    await recordEvent(
+      publication.id,
+      "started",
+      `公開を開始しました（develop ${develop.slice(0, 7)}${bump ? `・版は${PUBLISH_BUMP_LABELS[bump]}` : ""}）`,
+    );
     return { ok: true, publicationId: publication.id };
   } catch (error) {
     if ((error as { code?: string }).code === "P2002") return refuse("進行中の公開があります");

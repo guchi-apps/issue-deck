@@ -14,6 +14,9 @@ export const PUBLISH_STEP_LABELS: readonly { key: PublishStep; label: string }[]
   { key: "release", label: "本番反映" },
 ];
 
+/** 版の上げ方の呼び名（#5715）。`semver-bump.ts`の`BumpKind`と同じ3つ */
+export const PUBLISH_BUMP_LABELS = { major: "メジャー", minor: "マイナー", patch: "パッチ" } as const;
+
 export type PublishCheckKind = "conflict" | "ci" | "integration" | "ai_review" | "prerequisites";
 export type PublishCheckState = "passed" | "waiting" | "failed";
 
@@ -59,6 +62,10 @@ export type PublicationView = {
   tasks: { kind: "manual" | "post_release"; issueNumber: number; title: string }[];
   /** 全体レビューの結果を使わずに公開する（利用者の回答） */
   waivedReview: boolean;
+  /** 利用者が選んだ版の上げ方。nullは自動判定（#5715） */
+  bumpKind: keyof typeof PUBLISH_BUMP_LABELS | null;
+  /** 公開に含む変更（PR・Issueの番号。#5715の完了画面で出す） */
+  contents: { pullRequests: number[]; issues: number[] };
   startedAt: string;
   finishedAt: string | null;
   checks: { kind: PublishCheckKind; state: PublishCheckState; message: string | null }[];

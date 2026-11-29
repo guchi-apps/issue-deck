@@ -7,13 +7,14 @@ import { previewModeGuard } from "@/lib/preview-mode";
 import { advancePublication, answerPublication, cancelPublication, confirmPublication, startPublication } from "@/lib/publish-flow/advance";
 import { supportsPublishFlow } from "@/lib/publish-flow/branch";
 import { loadPublishFlowView, setPublishFlowEnabled } from "@/lib/publish-flow/view";
+import { isBumpKind } from "@/lib/semver-bump";
 
 /**
  * 新方式の公開フロー（#5713）の画面用API。
  *
  * - `GET ?repo=owner/name`: 切り替えの状態と、直近の公開
  * - `POST {repo, action: "enable"|"disable"|"start"|"cancel"|"confirm"|"answer", publicationId?,
- *   questionId?, choice?, text?}`
+ *   questionId?, choice?, text?, bump?}`。`bump`（`major`|`minor`|`patch`）は`start`の版の上げ方（#5715）
  */
 async function canAccess(userId: string, fullName: string): Promise<boolean> {
   const repository = await db.repository.findFirst({
@@ -65,7 +66,7 @@ async function handlePOST(request: NextRequest) {
 
     const result =
       action === "start"
-        ? await startPublication(repo, userId)
+        ? await startPublication(repo, userId, isBumpKind(payload.bump) ? payload.bump : null)
         : action === "cancel"
           ? await cancelPublication(publicationId)
           : action === "answer"

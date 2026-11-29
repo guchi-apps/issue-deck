@@ -15,6 +15,11 @@ on:
         description: "点検に合格したブランチの先端（issue-deckが指定する）"
         required: true
         type: string
+      bump_kind:
+        description: "利用者が選んだ版の上げ方（major/minor/patch）。空なら差分から判定する（#5715）"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: release-flow-version-${{ inputs.branch }}
@@ -31,6 +36,7 @@ jobs:
         env:
           BRANCH: ${{ inputs.branch }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
+          BUMP_KIND_INPUT: ${{ inputs.bump_kind }}
         run: |
           if ! printf '%s' "$BRANCH" | grep -Eq '^release/[0-9]+$'; then
             echo "::error::branch は release/<番号> で指定してください"
@@ -40,6 +46,10 @@ jobs:
             echo "::error::expected_sha の形式が正しくありません"
             exit 1
           fi
+          case "$BUMP_KIND_INPUT" in
+            ""|major|minor|patch) ;;
+            *) echo "::error::bump_kind は major/minor/patch か空で指定してください"; exit 1 ;;
+          esac
 
       - name: GitHub Appのインストールトークンを発行する
         id: app-token
@@ -104,6 +114,7 @@ jobs:
           BRANCH: ${{ inputs.branch }}
           MAIN_VERSION: ${{ steps.versions.outputs.main_version }}
           STRUCTURED_OUTPUT: ${{ steps.decision.outputs.structured_output }}
+          BUMP_KIND_INPUT: ${{ inputs.bump_kind }}
         run: |
           set -e
           BUMP_KIND="$(echo "$STRUCTURED_OUTPUT" | jq -r '.bump_kind // empty' 2>/dev/null || true)"
@@ -113,6 +124,11 @@ jobs:
             major|minor|patch) ;;
             *) echo "判定に失敗したためpatchにします"; BUMP_KIND=patch; RELEASE_CHANGELOG=""; RELEASE_USAGE="" ;;
           esac
+          # 利用者が「公開する」で選んだ上げ方を優先する（更新履歴は判定結果をそのまま使う）
+          if [ -n "$BUMP_KIND_INPUT" ]; then
+            echo "利用者の指定により${BUMP_KIND_INPUT}にします（判定は${BUMP_KIND}）"
+            BUMP_KIND="$BUMP_KIND_INPUT"
+          fi
           export RELEASE_CHANGELOG RELEASE_USAGE
 
           IFS='.' read -r MAJOR MINOR PATCH <<< "$MAIN_VERSION"
