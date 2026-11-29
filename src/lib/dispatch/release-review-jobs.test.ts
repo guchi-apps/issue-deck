@@ -12,6 +12,7 @@ const verificationUpdateMany = vi.fn();
 const verificationFindFirst = vi.fn();
 const settingFindUnique = vi.fn();
 const hostFindUnique = vi.fn();
+const revisionFindFirst = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -19,6 +20,7 @@ vi.mock("@/lib/db", () => ({
     dispatchJob: { findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany },
     releaseVerification: { updateMany: verificationUpdateMany, findFirst: verificationFindFirst },
     appSetting: { findUnique: settingFindUnique },
+    releaseCandidateRevision: { findFirst: revisionFindFirst },
   },
 }));
 vi.mock("@/lib/dispatch/jobs", () => ({ expireStaleDispatchJobs: vi.fn().mockResolvedValue(0) }));
@@ -46,6 +48,7 @@ beforeEach(() => {
   jobUpdateMany.mockResolvedValue({ count: 0 });
   settingFindUnique.mockResolvedValue({ appAiModelReasoning: "claude-opus-5-5", aiExecutionProvider: "claude" });
   hostFindUnique.mockResolvedValue({ checkoutStartedCommit: null });
+  revisionFindFirst.mockResolvedValue(null);
 });
 
 describe("requestReleaseReviewJob", () => {
@@ -212,6 +215,16 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
   // 続きは報告の処理の時刻（現在時刻）で積むので、ホストは今オンラインにしておく
   const live = (name: string) => host({ name, lastSeenAt: new Date() });
 
+  // 記録の読み取りは、現候補の判定（自分の行・より新しい別SHAの行）と、引き継ぐfindingsの読み取りに分かれる
+  const records = ({ findings = null, newer = false }: { findings?: unknown; newer?: boolean } = {}) => {
+    verificationFindFirst.mockImplementation(({ where, select }) => {
+      if (where.createdAt) return Promise.resolve(newer ? { id: "newer" } : null);
+      if (select?.createdAt) return Promise.resolve({ createdAt: NOW });
+      return Promise.resolve(findings ? { findings } : null);
+    });
+  };
+  beforeEach(() => records());
+
   it("残りバッチがあれば、報告したホストにだけ続きを積み、印を残す", async () => {
     hostFindMany.mockResolvedValue([live("macmini"), live("subpc")]);
     jobCreate.mockResolvedValue({ id: "j3", targetHost: "subpc" });
@@ -221,6 +234,27 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
     const waiting = verificationUpdateMany.mock.calls.at(-1)?.[0].data;
     expect(waiting.state).toBe("waiting");
     expect(waiting.findings.continuation).toMatchObject({ count: 1, pendingBatches: 3, host: "subpc" });
+    // 続きは対象が替わっていないので、他のジョブを取り消さない（#5706）
+    expect(jobUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("新しいheadのレビューが待機中に旧headの部分結果が届いても、続きを積まず新しいジョブを取り消さない（#5706）", async () => {
+    hostFindMany.mockResolvedValue([live("subpc")]);
+    records({ newer: true });
+    expect(await applyReleaseReviewReport(job, "succeeded", null, partial(3))).toBe(true);
+    expect(jobCreate).not.toHaveBeenCalled();
+    expect(jobUpdateMany).not.toHaveBeenCalled();
+    // 旧headの結果は旧headの行に記録するだけで、waitingへ戻さない
+    expect(verificationUpdateMany).toHaveBeenCalledTimes(1);
+    expect(verificationUpdateMany.mock.calls[0][0].where).toMatchObject({ headSha: HEAD });
+  });
+
+  it("候補が取消・完了していれば続きを積まない（#5706）", async () => {
+    hostFindMany.mockResolvedValue([live("subpc")]);
+    revisionFindFirst.mockResolvedValue({ candidate: { activeKey: null } });
+    await applyReleaseReviewReport(job, "succeeded", null, partial(3));
+    expect(jobCreate).not.toHaveBeenCalled();
+    expect(jobUpdateMany).not.toHaveBeenCalled();
   });
 
   it("報告したホストが使えなければ積まず、記録を失敗で上書きしない", async () => {
@@ -232,18 +266,14 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
 
   it("直前の続きから残りが減っていなければ積まない（進捗の無い反復を止める）", async () => {
     hostFindMany.mockResolvedValue([live("subpc")]);
-    verificationFindFirst.mockResolvedValue({
-      findings: { continuation: { count: 1, pendingBatches: 3, host: "subpc", requestedAt: NOW.toISOString() } },
-    });
+    records({ findings: { continuation: { count: 1, pendingBatches: 3, host: "subpc", requestedAt: NOW.toISOString() } } });
     await applyReleaseReviewReport(job, "succeeded", null, partial(3));
     expect(jobCreate).not.toHaveBeenCalled();
   });
 
   it("残りが無ければ積まず、続きの印も結果から落とす", async () => {
     hostFindMany.mockResolvedValue([live("subpc")]);
-    verificationFindFirst.mockResolvedValue({
-      findings: { continuation: { count: 1, pendingBatches: 3, host: "subpc", requestedAt: NOW.toISOString() } },
-    });
+    records({ findings: { continuation: { count: 1, pendingBatches: 3, host: "subpc", requestedAt: NOW.toISOString() } } });
     await applyReleaseReviewReport(job, "succeeded", null, partial(0, 3));
     expect(jobCreate).not.toHaveBeenCalled();
     expect(verificationUpdateMany.mock.calls[0][0].data.findings.continuation).toBeUndefined();
