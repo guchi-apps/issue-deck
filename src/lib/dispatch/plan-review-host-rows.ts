@@ -1,9 +1,13 @@
 import {
   isActiveDispatchJobStatus,
+  PLAN_REVIEW_TAKEOVER_QUEUED_MS,
+  readDispatchAgent,
   resolvePlanReviewJobPhase,
+  resolvePlanReviewRejection,
   type DispatchHostView,
   type DispatchJobView,
 } from "@/lib/dispatch/dispatch-job";
+import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 import { formatLaunchHoldMetric } from "@/lib/dispatch/host-metrics";
 import type { DispatchPlanReviewSession } from "@/lib/dispatch/plan-review-session";
 
@@ -28,6 +32,22 @@ export type PlanReviewHostRow = {
 
 function rowKey(repositoryFullName: string, issueNumber: number): string {
   return `${repositoryFullName}#${issueNumber}`;
+}
+
+/**
+ * 計画レビューが実際に動く（動いた）ホスト（#5722）。別のホストが引き取ったものは`claimedByHost`、
+ * まだ誰も取っていないものは宛先（`targetHost`）。実行状況はこのホストのカードに出す
+ */
+export function planReviewRunningHost(job: Pick<DispatchJobView, "targetHost" | "claimedByHost">): string {
+  return job.claimedByHost ?? job.targetHost;
+}
+
+/** 別のホストが引き取った計画レビューに添える「◯◯から移動」（#5722）。引き取っていなければ`null` */
+export function describePlanReviewMovedFrom(
+  job: Pick<DispatchJobView, "targetHost" | "claimedByHost">,
+): string | null {
+  if (!job.claimedByHost || job.claimedByHost === job.targetHost) return null;
+  return `${formatDispatchHostName(job.targetHost)}から移動`;
 }
 
 function reviewStartedAt(job: DispatchJobView): string | null {
@@ -56,7 +76,7 @@ export function selectHostPlanReviewRows(params: {
   const { host, jobs, now } = params;
   const latest = new Map<string, DispatchJobView>();
   for (const job of jobs) {
-    if (job.kind !== "PLAN_REVIEW" || job.targetHost !== host.name) continue;
+    if (job.kind !== "PLAN_REVIEW" || planReviewRunningHost(job) !== host.name) continue;
     const key = rowKey(job.repositoryFullName, job.issueNumber);
     const current = latest.get(key);
     if (!current || job.createdAt > current.createdAt) latest.set(key, job);
@@ -147,5 +167,42 @@ export function selectPlanReviewsWithoutHost(
   hosts: readonly Pick<DispatchHostView, "name">[],
 ): DispatchJobView[] {
   const names = new Set(hosts.map((host) => host.name));
-  return planReviews.filter((job) => !names.has(job.targetHost));
+  return planReviews.filter((job) => !names.has(planReviewRunningHost(job)));
+}
+
+/**
+ * 起動待ちの計画レビューを、別のホストが引き取る見込み（#5722）。見込みが無ければ`null`。
+ *
+ * 判定は払い出し（`canTakeOverPlanReview`）と同じ向きで、引き取れるのは宛先以外で、自分は起動を
+ * 見送っておらず、そのリポジトリとエージェントで計画レビューを起こせるホスト。**宛先が見送り中か
+ * 応答していなければ次の巡で、そうでなければ積んでから2分を過ぎたら**引き取られる。
+ */
+export function describePlanReviewTakeover(params: {
+  job: Pick<DispatchJobView, "targetHost" | "repositoryFullName" | "agent" | "createdAt">;
+  targetHost: Pick<DispatchHostView, "online" | "launchHold">;
+  hosts: readonly (Pick<
+    DispatchHostView,
+    "name" | "online" | "launchHold" | "planReviewCapable" | "repositories"
+  > &
+    Partial<Pick<DispatchHostView, "codexCapable" | "planReviewAgentCapable">>)[];
+  now: Date;
+}): string | null {
+  const { job, targetHost, hosts, now } = params;
+  const takerExists = hosts.some(
+    (host) =>
+      host.name !== job.targetHost &&
+      !host.launchHold &&
+      resolvePlanReviewRejection({
+        host,
+        repositoryFullName: job.repositoryFullName,
+        hasActiveJob: false,
+        agent: readDispatchAgent(job.agent),
+      }) === null,
+  );
+  if (!takerExists) return null;
+  const waited = now.getTime() - new Date(job.createdAt).getTime();
+  if (!targetHost.online || targetHost.launchHold || waited >= PLAN_REVIEW_TAKEOVER_QUEUED_MS) {
+    return "空いている別のホストが引き取ります";
+  }
+  return "2分を過ぎたら空いている別のホストが引き取ります";
 }

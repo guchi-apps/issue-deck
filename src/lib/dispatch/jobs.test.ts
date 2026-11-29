@@ -1375,8 +1375,11 @@ describe("claimDispatchJobs の制御ジョブ", () => {
     function setupPlanReviewQueue() {
       dispatchHostFindUnique.mockResolvedValue(host());
       dispatchJobCount.mockResolvedValue(0);
+      dispatchHostFindMany.mockResolvedValue([]);
       dispatchJobFindMany.mockImplementation(async (args: { where?: Record<string, unknown> }) =>
-        args.where?.kind === "PLAN_REVIEW" ? [queuedJob({ id: "review-1", kind: "PLAN_REVIEW" })] : [],
+        args.where?.kind === "PLAN_REVIEW" && args.where?.targetHost === "subpc"
+          ? [queuedJob({ id: "review-1", kind: "PLAN_REVIEW" })]
+          : [],
       );
     }
 
@@ -1429,6 +1432,82 @@ describe("claimDispatchJobs の制御ジョブ", () => {
         now: NOW,
       });
       expect(claimed).toEqual([]);
+    });
+
+    // 宛先で動き出さない計画レビューを、空いている別のホストが引き取る（#5722）。計画を出した
+    // セッションのホストが逼迫して見送っている間、レビューが動かず承認も進まない詰まりを解く
+    describe("別のホスト宛ての計画レビューを引き取る（#5722）", () => {
+      const OLD = new Date(NOW.getTime() - 3 * 60 * 1000);
+      function setupStranded(params: {
+        targetHost: Record<string, unknown> | null;
+        createdAt?: Date;
+        agent?: string;
+      }) {
+        dispatchHostFindUnique.mockResolvedValue(host({ name: "macmini" }));
+        dispatchJobCount.mockResolvedValue(0);
+        dispatchHostFindMany.mockResolvedValue(
+          params.targetHost ? [host({ name: "subpc", ...params.targetHost })] : [],
+        );
+        dispatchJobFindMany.mockImplementation(async (args: { where?: Record<string, unknown> }) => {
+          if (args.where?.kind !== "PLAN_REVIEW") return [];
+          if (args.where?.targetHost === "macmini") return [];
+          return [
+            queuedJob({
+              id: "stranded-1",
+              kind: "PLAN_REVIEW",
+              targetHost: "subpc",
+              agent: params.agent ?? "claude",
+              createdAt: params.createdAt ?? NOW,
+            }),
+          ];
+        });
+      }
+      const claim = () =>
+        claimDispatchJobs({ hostName: "macmini", maxJobs: 0, planReviewMaxJobs: 2, now: NOW });
+
+      it("宛先が起動を見送っていれば、待たずに引き取る（targetHostは変えずclaimedByHostだけ）", async () => {
+        setupStranded({
+          targetHost: {
+            launchHoldReason: "CPU",
+            launchHoldPercent: 100,
+            launchHoldThresholdPercent: 90,
+          },
+        });
+        const claimed = await claim();
+        expect(claimed.map((job) => [job.id, job.targetHost, job.claimedByHost])).toEqual([
+          ["stranded-1", "subpc", "macmini"],
+        ]);
+        expect(dispatchJobUpdateMany).toHaveBeenCalledWith({
+          where: { id: "stranded-1", status: "QUEUED" },
+          data: { status: "CLAIMED", claimedByHost: "macmini", claimedAt: NOW },
+        });
+      });
+
+      it("宛先が応答していなければ引き取る", async () => {
+        setupStranded({ targetHost: { lastSeenAt: new Date(NOW.getTime() - 10 * 60 * 1000) } });
+        expect((await claim()).map((job) => job.id)).toEqual(["stranded-1"]);
+      });
+
+      it("宛先が元気なら、積んでから2分経つまでは引き取らない", async () => {
+        setupStranded({ targetHost: {} });
+        expect(await claim()).toEqual([]);
+      });
+
+      it("見送りが申告されていなくても、2分以上取られていなければ引き取る", async () => {
+        setupStranded({ targetHost: {}, createdAt: OLD });
+        expect((await claim()).map((job) => job.id)).toEqual(["stranded-1"]);
+      });
+
+      it("自分がそのエージェントを起こせなければ引き取らない（別のCLIへ切り替えない）", async () => {
+        setupStranded({ targetHost: {}, createdAt: OLD, agent: "codex" });
+        expect(await claim()).toEqual([]);
+      });
+
+      it("空き本数を送らない古いpollerには配らない", async () => {
+        setupStranded({ targetHost: {}, createdAt: OLD });
+        const claimed = await claimDispatchJobs({ hostName: "macmini", maxJobs: 0, now: NOW });
+        expect(claimed).toEqual([]);
+      });
     });
 
     it("計画レビューに対応していないpollerには、空き本数があっても配らない", async () => {
