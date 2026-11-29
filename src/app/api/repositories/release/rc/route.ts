@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { githubApiErrorMessage } from "@/lib/github/network-error";
 import { previewModeGuard } from "@/lib/preview-mode";
+import { legacyReleaseRefusal } from "@/lib/publish-flow/flow-setting";
 import {
   loadFinalizationOverview,
   recheckRcProduction,
@@ -148,6 +149,8 @@ export async function POST(request: NextRequest) {
     const ctx = { owner, repo, token, userId };
     switch (action) {
       case "create": {
+        const refusal = await legacyReleaseRefusal(repository.fullName);
+        if (refusal) return refusal;
         const requestKey = parseRcRequestKey(payload?.requestKey);
         if (!requestKey) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
         // 候補の作成は本番公開の承認を兼ねる。開いたままの古い画面は「公開は後で別に承認する」と案内しているので、承認として扱わない（#5687）

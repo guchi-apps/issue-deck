@@ -28,6 +28,8 @@ export type ReleaseStartMode =
     }
   /** どちらか（または両方）に未対応。caller・参照タグの更新が要る。通常開始は止まる（旧方式へ落とさない） */
   | { mode: "legacy"; reason: "caller_without_input" | "finalize_without_input"; label: string }
+  /** 新方式の公開フロー（#5713）を使うリポジトリ。旧方式は起動しない */
+  | { mode: "publish_flow"; label: string }
   /** callerを読めず判定できない。起動しない（旧方式を黙って起動しない） */
   | { mode: "unknown"; label: string }
   /** 新方式に対応しているが、新規開始を妨げる既存候補がある（#4628）。起動しない */

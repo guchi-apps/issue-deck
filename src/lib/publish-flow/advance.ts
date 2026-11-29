@@ -1,0 +1,547 @@
+/**
+ * 新方式の公開フロー（#5713）を進める処理。**入口は`advancePublication`の1つ**で、巡回・点検結果の受信・
+ * 画面の操作のどこから何度呼んでもよい。毎回GitHubと記録を観測し直し、次の1手は`decide.ts`の純関数が決める。
+ *
+ * mainへマージする根拠は`Publication`の行（利用者が「公開する」を押した記録）だけで、ラベルやPR本文は使わない。
+ */
+import type { Publication } from "@prisma/client";
+
+import { db } from "@/lib/db";
+import { fetchDeployRunsForSha, hasVersionVerification } from "@/lib/deploy-recovery-series-run";
+import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-review-start";
+import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
+import { mergePullRequest, closePullRequest } from "@/lib/github/actions-api";
+import { getInstallationToken } from "@/lib/github/app-auth";
+import { compareBranches } from "@/lib/github/branches-api";
+import { recordDeployLaunchWatch } from "@/lib/github/deploy-launch-watch";
+import { GithubApiError } from "@/lib/github/github-api-error";
+import { fetchPullRequest } from "@/lib/github/pull-requests-api";
+import { fetchUnmetRequiredChecks } from "@/lib/github/required-checks";
+import {
+  createBranchRef,
+  createPullRequest,
+  deleteBranch,
+  fetchBranchHeadSha,
+  fetchComparePatches,
+  fetchFileTextAtRef,
+  fetchMainHeadSha,
+  fetchOpenPullRequestsForBase,
+  fetchPullMergeInfo,
+  fetchPullRequestCiState,
+  fetchTagRefs,
+} from "@/lib/github/release-api";
+import { dispatchWorkflow } from "@/lib/github/workflow-dispatch";
+import { PUBLISH_VERSION_WORKFLOW, publishBranchName, publishVersionRunTitle, supportsPublishFlow } from "@/lib/publish-flow/branch";
+import {
+  type CheckResult,
+  decideDeployStep,
+  decideFinalStep,
+  decideVersionStep,
+  isVersionOnlyDiff,
+  judgeCi,
+  judgeConflict,
+  judgePrerequisites,
+  judgeVerification,
+  parsePublishContents,
+  summarizeChecks,
+} from "@/lib/publish-flow/decide";
+import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
+import { fetchCompareCommitMessages, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
+import { sendPublishPush } from "@/lib/publish-flow/push";
+import type { PublishStatus, PublishStep } from "@/lib/publish-flow/types";
+import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
+import { readVersionFromText } from "@/lib/release-finalize";
+import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
+import { loadPrerequisiteBlockersForPrNumbers } from "@/lib/release-prerequisites-run";
+import { classifyProductionTarget } from "@/lib/release-production-verification";
+import {
+  listReleaseVerificationDetails,
+  registerReleaseVerification,
+  type ReleaseVerificationTarget,
+} from "@/lib/release-verification";
+
+export const MERGE_CONFIRM_LABEL = "22.merge-confirm-required";
+const ACTIVE_STATUSES: PublishStatus[] = ["running", "your_turn"];
+const LOCK_MS = 3 * 60_000;
+/** ジョブが終わってから結果の記録を待つ時間。過ぎたら届かなかったものとして止める */
+const RESULT_GRACE_MS = 10 * 60_000;
+/** 1回の呼び出しで続けて進める回数の上限 */
+const MAX_TICKS = 8;
+const REJECTED_STATUSES = [404, 405, 409, 422];
+
+type Context = { owner: string; repo: string; token: string };
+
+/** `continue`は状態を進めたので続けて評価する。`stay`は待ち・停止で今回はここまで */
+type Tick = "continue" | "stay";
+
+async function loadContext(repositoryFullName: string): Promise<Context | null> {
+  const repository = await db.repository.findFirst({
+    where: { fullName: repositoryFullName, archived: false },
+    include: { installation: true },
+  });
+  if (!repository) return null;
+  const token = await getInstallationToken(repository.installation.installationId);
+  return { owner: repository.ownerLogin, repo: repository.name, token };
+}
+
+async function recordEvent(publicationId: string, type: string, message: string): Promise<void> {
+  await db.publicationEvent.create({ data: { publicationId, type, message } });
+}
+
+/** 進行中へ戻す（待ちを含む）。止まっていた理由は消す */
+async function setRunning(publication: Publication, data: Partial<Pick<Publication, "step">> = {}): Promise<void> {
+  if (publication.status === "running" && (data.step === undefined || data.step === publication.step)) return;
+  await db.publication.update({ where: { id: publication.id }, data: { ...data, status: "running", reason: null, reasonKind: null } });
+}
+
+/** 「あなたの番」にする。理由が変わったときだけ履歴と通知を残す */
+async function stop(publication: Publication, reason: string, reasonKind: "stopped" | "confirm" = "stopped"): Promise<Tick> {
+  if (publication.status === "your_turn" && publication.reason === reason) return "stay";
+  await db.publication.update({ where: { id: publication.id }, data: { status: "your_turn", reason, reasonKind } });
+  await recordEvent(publication.id, "your_turn", reason);
+  await sendPublishPush({
+    repositoryFullName: publication.repositoryFullName,
+    publicationId: publication.id,
+    kind: "your_turn",
+    version: publication.version,
+    reason,
+  });
+  return "stay";
+}
+
+async function wait(publication: Publication): Promise<Tick> {
+  await setRunning(publication);
+  return "stay";
+}
+
+async function moveTo(
+  publication: Publication,
+  step: PublishStep,
+  message: string,
+  data: { headSha?: string; baseSha?: string; checkedSha?: string | null; version?: string | null; mergeSha?: string } = {},
+): Promise<Tick> {
+  await db.publication.update({
+    where: { id: publication.id },
+    data: { ...data, step, status: "running", reason: null, reasonKind: null },
+  });
+  await recordEvent(publication.id, step, message);
+  return "continue";
+}
+
+async function readVersion(ctx: Context, sha: string): Promise<string | null> {
+  return readVersionFromText(await fetchFileTextAtRef(ctx.owner, ctx.repo, "package.json", sha, ctx.token), ".version");
+}
+
+/** リリースブランチとmain向けPRを用意する。途中で失敗しても、同じ呼び出しをやり直せる */
+async function ensureBranchAndPullRequest(ctx: Context, publication: Publication): Promise<Tick> {
+  await createBranchRef(ctx.owner, ctx.repo, publication.branch, publication.frozenSha, ctx.token);
+  const contents = parsePublishContents(
+    await fetchCompareCommitMessages(ctx.owner, ctx.repo, "main", publication.frozenSha, ctx.token),
+  );
+  const open = await fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "main", ctx.token);
+  let number = open.find((pr) => pr.head.ref === publication.branch)?.number ?? null;
+  if (number === null) {
+    const issues = await db.issue.findMany({
+      where: { repository: { fullName: publication.repositoryFullName }, number: { in: contents.issues } },
+      select: { number: true, title: true },
+    });
+    const titles = new Map(issues.map((i) => [i.number, i.title]));
+    const created = await createPullRequest(ctx.owner, ctx.repo, ctx.token, {
+      title: `リリース: ${publication.branch}`,
+      head: publication.branch,
+      base: "main",
+      body: [
+        "IssueDeckの「公開する」で作成した本番リリースです。点検に合格すると自動でマージします（#5713）。手動ではマージしないでください。",
+        "",
+        "## 対象issue",
+        "",
+        ...(contents.issues.length > 0 ? contents.issues.map((n) => `- #${n} ${titles.get(n) ?? ""}`.trimEnd()) : ["- なし"]),
+      ].join("\n"),
+    });
+    number = created.number;
+  }
+  await db.publication.update({ where: { id: publication.id }, data: { pullRequestNumber: number, contents } });
+  await recordEvent(publication.id, "pull_request", `${publication.branch}とmain向けPR #${number}を作成しました`);
+  return "continue";
+}
+
+function contentsOf(publication: Publication): { pullRequests: number[]; issues: number[] } {
+  const value = publication.contents as { pullRequests?: number[]; issues?: number[] } | null;
+  return { pullRequests: value?.pullRequests ?? [], issues: value?.issues ?? [] };
+}
+
+async function saveChecks(publication: Publication, headSha: string, baseSha: string, results: CheckResult[]): Promise<void> {
+  for (const { kind, state, message } of results) {
+    const key = { publicationId: publication.id, headSha, baseSha, kind };
+    await db.publicationCheck.upsert({
+      where: { publicationId_headSha_baseSha_kind: key },
+      create: { ...key, state, message },
+      update: { state, message },
+    });
+  }
+}
+
+async function isStalled(target: ReleaseVerificationTarget, kind: "RELEASE_VERIFY" | "RELEASE_REVIEW"): Promise<boolean> {
+  const jobs = await db.dispatchJob.findMany({
+    where: { repositoryFullName: target.repoFullName, prNumber: target.prNumber, headSha: target.headSha, baseSha: target.baseSha, kind },
+    select: { activeKey: true, finishedAt: true },
+  });
+  if (jobs.length === 0 || jobs.some((job) => job.activeKey !== null)) return false;
+  const latest = Math.max(...jobs.map((job) => job.finishedAt?.getTime() ?? 0));
+  return Date.now() - latest > RESULT_GRACE_MS;
+}
+
+/** PRのheadに対するCIの判定。呼び出し側はPRのheadが対象と一致することを確かめてから呼ぶ */
+async function observeCi(ctx: Context, prNumber: number, head: string, beforeVersionBump: boolean) {
+  const ci = await fetchPullRequestCiState(ctx.owner, ctx.repo, prNumber, ctx.token);
+  const unmet = await fetchUnmetRequiredChecks(ctx.owner, ctx.repo, "main", head, ctx.token);
+  return {
+    mergeable: ci.mergeable,
+    result: judgeCi(ci.ciChecks, { beforeVersionBump, unmetRequired: unmet?.map((c) => c.name) ?? null }),
+  };
+}
+
+async function runChecks(ctx: Context, publication: Publication, head: string, base: string, prNumber: number): Promise<Tick> {
+  const target: ReleaseVerificationTarget = { repoFullName: publication.repositoryFullName, prNumber, baseSha: base, headSha: head };
+  const requested = await db.publicationCheck.findFirst({
+    where: { publicationId: publication.id, headSha: head, baseSha: base, kind: "integration" },
+    select: { id: true },
+  });
+  if (!requested) {
+    await registerReleaseVerification(target);
+    await requestReleaseVerifyJob(target);
+    await requestReleaseReviewAfterIntegration(target);
+    await recordEvent(publication.id, "check_requested", `${head.slice(0, 7)}の統合ビルドと全体レビューを依頼しました`);
+  }
+
+  const ci = await observeCi(ctx, prNumber, head, true);
+  const details = await listReleaseVerificationDetails(publication.repositoryFullName, prNumber);
+  const { views } = evaluateReleaseMergeGate({ current: { baseSha: base, headSha: head }, records: details, enforced: true });
+  const verification = async (kind: "integration" | "ai_review") => {
+    const view = views.find((v) => v.kind === kind);
+    const detail = details.find((d) => d.kind === kind && d.baseSha === base && d.headSha === head);
+    const stalled =
+      (view?.state === "waiting" || view?.state === "running") &&
+      (await isStalled(target, kind === "integration" ? "RELEASE_VERIFY" : "RELEASE_REVIEW"));
+    return judgeVerification(kind, view, { message: detail?.message ?? detail?.summary ?? null, stalled });
+  };
+  const blockers = await loadPrerequisiteBlockersForPrNumbers(publication.repositoryFullName, contentsOf(publication).pullRequests);
+  const results = [
+    judgeConflict(ci.mergeable),
+    ci.result,
+    await verification("integration"),
+    await verification("ai_review"),
+    judgePrerequisites(blockers.map((b) => `${b.ref}: ${b.reason}`)),
+  ];
+  await saveChecks(publication, head, base, results);
+
+  const verdict = summarizeChecks(results);
+  if (verdict.kind === "stop") return stop(publication, verdict.reason);
+  if (verdict.kind === "wait") return wait(publication);
+  return moveTo(publication, "version", "点検に合格しました", { checkedSha: head });
+}
+
+async function runVersion(ctx: Context, publication: Publication, head: string, base: string): Promise<Tick> {
+  const [headVersion, mainVersion] = await Promise.all([readVersion(ctx, head), readVersion(ctx, base)]);
+  const headTagExists = headVersion
+    ? (await fetchTagRefs(ctx.owner, ctx.repo, ctx.token, `v${headVersion}`)).some((t) => t.ref === `refs/tags/v${headVersion}`)
+    : false;
+  const requestedAt = publication.versionRequestedSha === head ? publication.versionRequestedAt : null;
+  const title = publishVersionRunTitle(publication.branch, head);
+  const run = requestedAt ? await fetchWorkflowRunByTitle(ctx.owner, ctx.repo, PUBLISH_VERSION_WORKFLOW, title, ctx.token) : null;
+  const decision = decideVersionStep({ headVersion, mainVersion, headTagExists, requestedAt, run, now: new Date() });
+
+  switch (decision.kind) {
+    case "already_bumped":
+      return moveTo(publication, "final", `版はv${decision.version}です`, { version: decision.version });
+    case "dispatch":
+      await dispatchWorkflow(
+        ctx.owner,
+        ctx.repo,
+        PUBLISH_VERSION_WORKFLOW,
+        "develop",
+        { branch: publication.branch, expected_sha: head },
+        ctx.token,
+      );
+      await db.publication.update({
+        where: { id: publication.id },
+        data: { versionRequestedSha: head, versionRequestedAt: new Date(), status: "running", reason: null, reasonKind: null },
+      });
+      await recordEvent(publication.id, "version_requested", "版上げを起動しました");
+      return "stay";
+    case "stop":
+      return stop(publication, decision.reason);
+    default:
+      return wait(publication);
+  }
+}
+
+/** 公開に含む作業Issueのうち、マージ前の確認ラベルが付いているもの */
+async function loadConfirmTargets(publication: Publication): Promise<number[]> {
+  const issues = contentsOf(publication).issues;
+  if (issues.length === 0) return [];
+  const rows = await db.issue.findMany({
+    where: {
+      repository: { fullName: publication.repositoryFullName },
+      number: { in: issues },
+      labels: { some: { name: MERGE_CONFIRM_LABEL } },
+    },
+    select: { number: true },
+    orderBy: { number: "asc" },
+  });
+  return rows.map((r) => r.number);
+}
+
+function confirmedOf(publication: Publication): Set<number> {
+  return new Set((publication.confirmedIssues ?? "").split(",").filter(Boolean).map(Number));
+}
+
+async function runFinal(ctx: Context, publication: Publication, head: string, base: string, prNumber: number): Promise<Tick> {
+  const ci = await observeCi(ctx, prNumber, head, false);
+  const results = [judgeConflict(ci.mergeable), ci.result];
+  await saveChecks(publication, head, base, results);
+  const confirmed = confirmedOf(publication);
+  const unconfirmed = (await loadConfirmTargets(publication)).filter((n) => !confirmed.has(n));
+  const decision = decideFinalStep({ results, unconfirmed });
+  if (decision.kind === "stop") return stop(publication, decision.reason);
+  if (decision.kind === "confirm") return stop(publication, decision.reason, "confirm");
+  if (decision.kind === "wait") return wait(publication);
+
+  // マージの直前にmainが動いていないことを確かめる。GitHubはhead側しかSHAで守らない
+  if ((await fetchMainHeadSha(ctx.owner, ctx.repo, ctx.token)) !== base) return "continue";
+  if (!(await isPublishFlowEnabled(publication.repositoryFullName))) return stop(publication, "新方式が無効になったため、マージしません");
+  const merged = await mergePullRequest(ctx.owner, ctx.repo, prNumber, ctx.token, head);
+  if (!merged.sha) return wait(publication);
+  await recordDeployLaunchWatch({
+    owner: ctx.owner,
+    repo: ctx.repo,
+    pullRequestNumber: prNumber,
+    mergeCommitSha: merged.sha,
+    token: ctx.token,
+  }).catch((error: unknown) => console.error("[publish-flow] デプロイ起動の見張りを記録できませんでした", error));
+  return moveTo(publication, "release", `mainへマージしました（${merged.sha.slice(0, 7)}）`, { mergeSha: merged.sha });
+}
+
+/** マージ後: デプロイと稼働版を確かめ、mainをdevelopへ戻す */
+async function runRelease(ctx: Context, publication: Publication, mergeSha: string): Promise<Tick> {
+  const deployText = await fetchFileTextAtRef(ctx.owner, ctx.repo, ".github/workflows/deploy.yml", mergeSha, ctx.token);
+  const hasVersionCheckWorkflow =
+    classifyProductionTarget({ deployWorkflowText: deployText, releaseArtifactsWorkflowText: null }) === "deploy_version_check";
+  const runs = await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token);
+  const run = [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)[0] ?? null;
+  const versionCheckPassed =
+    run?.status === "completed" && run.conclusion === "success" ? await hasVersionVerification(ctx.owner, ctx.repo, run, ctx.token) : false;
+  const decision = decideDeployStep({ hasVersionCheckWorkflow, run, versionCheckPassed });
+  if (decision.kind === "stop") return stop(publication, decision.reason);
+  if (decision.kind === "wait") return wait(publication);
+
+  const sync = await ensureDevelopSync(ctx, { autoMerge: true });
+  if (sync.state !== "synced") {
+    const held = sync.state === "unsynced" && sync.autoMerge !== null && !sync.autoMerge.ok && !sync.autoMerge.waiting;
+    return held ? stop(publication, `本番の稼働は確認しました。developへ戻せません: ${sync.reason}`) : wait(publication);
+  }
+
+  await db.publication.update({
+    where: { id: publication.id },
+    data: { status: "done", activeKey: null, reason: null, reasonKind: null, finishedAt: new Date() },
+  });
+  await recordEvent(publication.id, "done", "稼働版を確認し、mainをdevelopへ戻しました");
+  await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
+  await sendPublishPush({
+    repositoryFullName: publication.repositoryFullName,
+    publicationId: publication.id,
+    kind: "done",
+    version: publication.version,
+    reason: null,
+  });
+  return "stay";
+}
+
+async function tick(ctx: Context, publication: Publication): Promise<Tick> {
+  if (publication.mergeSha) return runRelease(ctx, publication, publication.mergeSha);
+  const prNumber = publication.pullRequestNumber;
+  if (prNumber === null) return ensureBranchAndPullRequest(ctx, publication);
+
+  const pr = await fetchPullRequest(ctx.owner, ctx.repo, prNumber, ctx.token);
+  if (pr.merged) {
+    // マージ直後に落ちた場合など。記録に取り込んで稼働確認へ進む
+    const mergeSha = (await fetchPullMergeInfo(ctx.owner, ctx.repo, ctx.token, prNumber))?.mergeCommitSha;
+    if (!mergeSha) return wait(publication);
+    return moveTo(publication, "release", `PR #${prNumber}はマージ済みです`, { mergeSha });
+  }
+  if (pr.state === "closed") return stop(publication, `PR #${prNumber}が閉じられています。中止してください`);
+
+  const [base, head] = await Promise.all([
+    fetchMainHeadSha(ctx.owner, ctx.repo, ctx.token),
+    fetchBranchHeadSha(ctx.owner, ctx.repo, publication.branch, ctx.token),
+  ]);
+  if (!base || !head) return wait(publication);
+  // PR側の反映が追いつくまで待つ。古いheadのCI結果で新しいheadを判定しない
+  if (pr.head.sha !== head) return wait(publication);
+
+  // mainが先に進んでいれば、承認し直さずリリースブランチへ取り込んで点検へ戻る（#5712）
+  const mainCompare = await compareBranches(ctx.owner, ctx.repo, head, base, ctx.token);
+  if (!mainCompare) return wait(publication);
+  if (mainCompare.aheadBy > 0) {
+    const merged = await mergeIntoBranch(ctx.owner, ctx.repo, publication.branch, base, `mainを${publication.branch}へ取り込む`, ctx.token);
+    if (merged === "conflict") return stop(publication, "mainを取り込めません（コンフリクト）。中止して、developで解消してから公開し直してください");
+    return moveTo(publication, "check", "mainを取り込みました。点検し直します", { checkedSha: null });
+  }
+
+  if (head !== publication.headSha || base !== publication.baseSha) {
+    // 版ファイルと更新履歴だけが積まれた場合は最終確認へ。それ以外が混ざれば点検へ戻す
+    const version = publication.checkedSha ? await readVersion(ctx, head) : null;
+    let versionOnly = false;
+    if (publication.checkedSha && head !== publication.checkedSha && version) {
+      const diff = await compareBranches(ctx.owner, ctx.repo, publication.checkedSha, head, ctx.token);
+      if (diff?.files) {
+        const patches = await fetchComparePatches(ctx.owner, ctx.repo, publication.checkedSha, head, ctx.token);
+        versionOnly = isVersionOnlyDiff(diff.files.map((f) => f.filename), patches, version);
+      }
+    }
+    const shas = { headSha: head, baseSha: base };
+    if (versionOnly) return moveTo(publication, "final", `版をv${version}へ上げました`, { ...shas, version });
+    if (head === publication.checkedSha) {
+      await db.publication.update({ where: { id: publication.id }, data: shas });
+      return "continue";
+    }
+    return moveTo(publication, "check", `${head.slice(0, 7)}を点検します`, { ...shas, checkedSha: null });
+  }
+
+  if (publication.step === "version") return runVersion(ctx, publication, head, base);
+  if (publication.step === "final") return runFinal(ctx, publication, head, base, prNumber);
+  return runChecks(ctx, publication, head, base, prNumber);
+}
+
+/** 排他を取れた呼び出しだけが実行する。取れなければnull */
+async function withLock<T>(publicationId: string, work: () => Promise<T>): Promise<{ value: T } | null> {
+  const now = new Date();
+  const claimed = await db.publication.updateMany({
+    where: { id: publicationId, OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] },
+    data: { lockedUntil: new Date(now.getTime() + LOCK_MS) },
+  });
+  if (claimed.count !== 1) return null;
+  try {
+    return { value: await work() };
+  } finally {
+    await db.publication.update({ where: { id: publicationId }, data: { lockedUntil: null } });
+  }
+}
+
+/** 公開を進められるところまで進める。何度呼んでも同じ結果になる。例外は投げない */
+export async function advancePublication(publicationId: string): Promise<void> {
+  try {
+    await withLock(publicationId, async () => {
+      for (let i = 0; i < MAX_TICKS; i += 1) {
+        const publication = await db.publication.findUnique({ where: { id: publicationId } });
+        if (!publication || !ACTIVE_STATUSES.includes(publication.status as PublishStatus)) return;
+        const ctx = await loadContext(publication.repositoryFullName);
+        if (!ctx) return;
+        if ((await tick(ctx, publication)) !== "continue") return;
+      }
+    });
+  } catch (error) {
+    console.error("[publish-flow] 公開を進められませんでした", publicationId, error);
+    // GitHubが操作を拒んだ場合は理由を出して止まる（次の巡回でもやり直す）。一時的な失敗は黙ってやり直す
+    if (error instanceof GithubApiError && REJECTED_STATUSES.includes(error.status)) {
+      const publication = await db.publication.findUnique({ where: { id: publicationId } });
+      if (publication && ACTIVE_STATUSES.includes(publication.status as PublishStatus)) {
+        await stop(publication, `GitHubが操作を拒みました: ${error.message.slice(0, 500)}`);
+      }
+    }
+  }
+}
+
+/** 巡回と点検結果の受信の入口。`repositoryFullName`を渡すとそのリポジトリだけ進める */
+export async function advanceActivePublications(repositoryFullName?: string): Promise<number> {
+  const rows = await db.publication.findMany({
+    where: { status: { in: ACTIVE_STATUSES }, ...(repositoryFullName ? { repositoryFullName } : {}) },
+    select: { id: true },
+  });
+  for (const row of rows) await advancePublication(row.id);
+  return rows.length;
+}
+
+export type PublishActionResult = { ok: true; publicationId: string } | { ok: false; status: number; message: string };
+
+const refuse = (message: string, status = 409): PublishActionResult => ({ ok: false, status, message });
+
+/** 「公開する」。developの先端を固定して記録を作る（唯一の承認）。進めるのは呼び出し側が`advancePublication`で行う */
+export async function startPublication(repositoryFullName: string, userId: string): Promise<PublishActionResult> {
+  if (!supportsPublishFlow(repositoryFullName) || !(await isPublishFlowEnabled(repositoryFullName))) {
+    return refuse("このリポジトリは新方式の公開フローが無効です");
+  }
+  const ctx = await loadContext(repositoryFullName);
+  if (!ctx) return refuse("リポジトリが見つかりません", 404);
+  if (await db.publication.findFirst({ where: { activeKey: repositoryFullName }, select: { id: true } })) {
+    return refuse("進行中の公開があります");
+  }
+  const open = await fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "main", ctx.token);
+  if (open.length > 0) return refuse(`main向けのPR（#${open[0].number}）が開いています。閉じるかマージしてから公開してください`);
+  const develop = await fetchBranchHeadSha(ctx.owner, ctx.repo, "develop", ctx.token);
+  if (!develop) return refuse("developの先端を取得できません", 502);
+  const diff = await compareBranches(ctx.owner, ctx.repo, "main", develop, ctx.token);
+  if (!diff) return refuse("mainとdevelopの差分を取得できません", 502);
+  if (diff.aheadBy === 0 || diff.changedFiles === 0) return refuse("公開する変更がありません");
+
+  const last = await db.publication.findFirst({ where: { repositoryFullName }, orderBy: { sequence: "desc" }, select: { sequence: true } });
+  const sequence = (last?.sequence ?? 0) + 1;
+  try {
+    const publication = await db.publication.create({
+      data: {
+        repositoryFullName,
+        sequence,
+        status: "running",
+        step: "check",
+        activeKey: repositoryFullName,
+        branch: publishBranchName(sequence),
+        frozenSha: develop,
+        startedByUserId: userId,
+      },
+    });
+    await recordEvent(publication.id, "started", `公開を開始しました（develop ${develop.slice(0, 7)}）`);
+    return { ok: true, publicationId: publication.id };
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") return refuse("進行中の公開があります");
+    throw error;
+  }
+}
+
+/** 中止。mainへマージする前だけできる。PRを閉じてリリースブランチを消す */
+export async function cancelPublication(publicationId: string): Promise<PublishActionResult> {
+  const done = await withLock(publicationId, async (): Promise<PublishActionResult> => {
+    const publication = await db.publication.findUnique({ where: { id: publicationId } });
+    if (!publication || !ACTIVE_STATUSES.includes(publication.status as PublishStatus)) return refuse("中止できる公開がありません");
+    if (publication.mergeSha) return refuse("mainへマージ済みのため中止できません");
+    const ctx = await loadContext(publication.repositoryFullName);
+    if (!ctx) return refuse("リポジトリが見つかりません", 404);
+    if (publication.pullRequestNumber !== null) {
+      const pr = await fetchPullRequest(ctx.owner, ctx.repo, publication.pullRequestNumber, ctx.token);
+      if (pr.merged) return refuse("mainへマージ済みのため中止できません");
+      if (pr.state === "open") await closePullRequest(ctx.owner, ctx.repo, publication.pullRequestNumber, ctx.token);
+    }
+    await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
+    await db.publication.update({
+      where: { id: publicationId },
+      data: { status: "cancelled", activeKey: null, reason: null, reasonKind: null, finishedAt: new Date() },
+    });
+    await recordEvent(publicationId, "cancelled", "公開を中止しました");
+    return { ok: true, publicationId };
+  });
+  return done?.value ?? refuse("処理中です。少し待ってもう一度押してください");
+}
+
+/** `22.merge-confirm-required`を含む変更の確認。確認した時点で付いているIssueを記録する */
+export async function confirmPublication(publicationId: string): Promise<PublishActionResult> {
+  const publication = await db.publication.findUnique({ where: { id: publicationId } });
+  if (!publication || publication.status !== "your_turn" || publication.reasonKind !== "confirm") {
+    return refuse("確認を待っている公開がありません");
+  }
+  const targets = await loadConfirmTargets(publication);
+  await db.publication.update({
+    where: { id: publicationId },
+    data: { confirmedIssues: targets.join(","), status: "running", reason: null, reasonKind: null },
+  });
+  await recordEvent(publicationId, "confirmed", `確認して公開を続けます: ${targets.map((n) => `#${n}`).join("・")}`);
+  return { ok: true, publicationId };
+}

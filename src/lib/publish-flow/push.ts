@@ -1,0 +1,50 @@
+/**
+ * 新方式の公開フロー（#5713）の通知。鳴らすのは「あなたの番」と公開完了だけ（#5712）。
+ * 種類は「本番マージ待ち」（`release-merge`）に含める。例外は投げない。
+ */
+import { db } from "@/lib/db";
+import { isPushConfigured, sendPushNotification, type PushNotificationPayload } from "@/lib/notifications/push";
+import { notMutedWhere } from "@/lib/notifications/push-kinds";
+
+export type PublishPush = {
+  repositoryFullName: string;
+  publicationId: string;
+  kind: "your_turn" | "done";
+  version: string | null;
+  reason: string | null;
+};
+
+export function buildPublishPushPayload(push: PublishPush): PushNotificationPayload {
+  const name = push.repositoryFullName.split("/")[1] ?? push.repositoryFullName;
+  const version = push.version ? ` v${push.version}` : "";
+  return {
+    title: `${name}${version} ・ ${push.kind === "done" ? "公開が完了しました" : "あなたの番です"}`,
+    body: push.kind === "done" ? "本番の稼働版を確認しました" : (push.reason?.split("\n")[0] ?? "公開の画面で理由を確認してください"),
+    url: "/dashboard?pane=flow",
+    tag: `publish:${push.publicationId}`,
+  };
+}
+
+export async function sendPublishPush(push: PublishPush): Promise<void> {
+  try {
+    if (!isPushConfigured()) return;
+    const repository = await db.repository.findFirst({
+      where: { fullName: push.repositoryFullName },
+      select: { id: true, installationId: true },
+    });
+    if (!repository) return;
+    const targets = await db.pushSubscription.findMany({
+      where: {
+        user: {
+          userInstallations: { some: { installationId: repository.installationId } },
+          hiddenRepositories: { none: { repositoryId: repository.id } },
+          ...notMutedWhere("release-merge"),
+        },
+      },
+      select: { id: true, endpoint: true, p256dh: true, auth: true },
+    });
+    if (targets.length > 0) await sendPushNotification(targets, buildPublishPushPayload(push));
+  } catch (error) {
+    console.error("[publish-flow] Push通知に失敗しました", push.repositoryFullName, error);
+  }
+}

@@ -1,0 +1,31 @@
+/**
+ * 新方式の公開フロー（#5713）の名前と対象。画面・サーバーの両方から読むので依存を持たない。
+ *
+ * リリースブランチは`release/<番号>`。バンプPRの`release/vX.Y.Z`・旧候補の`release-rc/<番号>`・
+ * `release-main/v*`とは重ならない（旧方式の判定・巡回に拾わせないため）。
+ */
+
+/** 新方式へ切り替えられるリポジトリ。まずissue-deckだけで通してから広げる（#5712 決定事項4） */
+export const PUBLISH_FLOW_REPOSITORIES: readonly string[] = ["guchi-apps/issue-deck"];
+
+export function supportsPublishFlow(repositoryFullName: string): boolean {
+  return PUBLISH_FLOW_REPOSITORIES.includes(repositoryFullName);
+}
+
+export function publishBranchName(sequence: number): string {
+  return `release/${sequence}`;
+}
+
+export function isPublishBranch(headRef: string): boolean {
+  return /^release\/\d+$/.test(headRef);
+}
+
+/** 版上げを行うworkflow。run名は対象のブランチと前提のSHAを含み、起動した実行をここから引く */
+export const PUBLISH_VERSION_WORKFLOW = "release-flow-version.yml";
+
+export function publishVersionRunTitle(branch: string, sha: string): string {
+  return `release-flow-version ${branch} ${sha}`;
+}
+
+export const PUBLISH_FLOW_ENABLED_MESSAGE =
+  "このリポジトリは新方式の公開フローを使うため、旧方式のリリースは開始できません。ブランチ画面の「公開する」を使うか、旧方式へ戻してから実行してください";
