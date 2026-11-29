@@ -625,7 +625,7 @@ export function normalizeReleaseReview(
       coverage.unreviewed > 0 ? `未確認${coverage.unreviewed}` : null,
       coverage.unreadable > 0 ? `取得不能${coverage.unreadable}` : null,
     ].filter((v): v is string => v !== null);
-    const pending = coverage.pendingBatches > 0 ? `。残り${coverage.pendingBatches}バッチは再実行で続きから確認します` : "";
+    const pending = coverage.pendingBatches > 0 ? `。残り${coverage.pendingBatches}バッチは自動で続きから確認します（進まないときは再実行してください）` : "";
     unverified.push(`差分${totalFiles}ファイルのうち${coverage.reviewed}ファイルを確認済み（${parts.join("・")}）${pending}`);
   } else if (!coverage && totalFiles !== null) {
     unverified.push("ファイル別の確認実績がありません（旧ランナーの結果。確認済みの件数は不明です）");

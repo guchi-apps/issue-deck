@@ -76,7 +76,12 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
   OpenAI系ならCodex、それ以外はClaude Code。AIモデル設定画面は同じ関数で実効担当を表示する。モデルは`DispatchJob.claudeModel`／`codexModel`に載り、結果の`agent`（`claude:opus`など）として記録される
 - サブPCのpoller（`DISPATCH_POLLER_VERSION=36`以降・`releaseReview`を申告→`DispatchHost.releaseReviewCapable`）が`scripts/run-release-review.sh`をtmuxで起動する。
   `base...head`の差分を読み取り専用のAI（Claudeは`Read`・`Grep`・`Glob`のみ許可）へ渡す。
-  **差分は1バッチ既定300,000文字（`ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES`）かつ既定50ファイル（`ISSUE_DECK_RELEASE_REVIEW_MAX_FILES_PER_BATCH`。小さい変更が多いとAIが確認実績を省略しやすいため。#5597）でバッチに分けて順に確認し、容量を超えた分も黙って除外せず次のバッチで確認する**（#4615）。
+  **差分は1バッチ既定100,000文字（`ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES`）かつ既定15ファイル（`ISSUE_DECK_RELEASE_REVIEW_MAX_FILES_PER_BATCH`。小さい変更が多いとAIが確認実績を省略しやすいため。#5597）でバッチに分けて順に確認し、容量を超えた分も黙って除外せず次のバッチで確認する**（#4615）。
+  既定は#5702で300,000文字・50ファイルから下げた。2026-11-28〜29の完了17件のうち8件が指摘ゼロのまま未確認だけで止まり、うち7件は31〜50ファイルの回で
+  差分・呼び出し元を読み切れていなかった（持ち時間30分に対して26秒〜3分で終了しており、時間切れではない）。補完の差分上限も`DIFF_BUDGET_BYTES`と共通なので一緒に下がる
+- **Codexの推論の深さ（#5702）**: Codex担当の実行は`-c model_reasoning_effort="high"`を渡す（`ISSUE_DECK_RELEASE_REVIEW_CODEX_REASONING_EFFORT`。`low|medium|high|xhigh`、
+  `default`で指定しない、不正値は`high`）。指定しないとログが`reasoning effort: none`のまま早く打ち切っていた（原因かどうかは未検証で、反映後の未確認の割合で確かめる）。
+  `run_agent`で付けるのでバッチ・相互作用の確認・補完のすべてに効く。Claude担当の実行は変えない。実行時間とChatGPTの利用枠の消費は増える
   1ファイルが上限を超えるときは断片に分け、全断片の確認が揃って初めて確認済みになる。全バッチの後に、バッチをまたぐ相互作用（`pr_interaction`ほか）を別に確認し、
   バッチごとの合格の単純集計で済ませない
 - **複数バッチの項目の集計（#4768）**: 以前は「全バッチ＋相互作用の確認」の`batch_count+1`件がそろって全部が確認済み・非該当でないと未確認にしており、
@@ -107,6 +112,11 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
 - **中断・再開**: バッチごとの結果はサブPCの作業ディレクトリ（`*.batches`、対象のbase・head・予算で一意）へ保存する。1起動の実行バッチ数の上限
   （`ISSUE_DECK_RELEASE_REVIEW_MAX_BATCHES_PER_RUN`、既定8）か、バッチ・相互作用の確認の失敗で止まったときは残りを保存し、同じ対象の再実行が続きから確認する。
   残りがある結果は`pendingBatches`が付き、確認項目は確認済みにならない。候補のSHAが変わると別の保存になり、旧SHAの結果は使わない（現在の結果へ書き換えない）
+- **実行予算で残った分は自動で続ける（#5702）**: 成功した報告に残り（`pendingBatches>0`）があり今回1バッチ以上確認していれば、報告の処理（`applyReleaseReviewReport`）が
+  同じ対象の全体レビューを**報告したホストにだけ**積み直す（保存済みのバッチはそのホストの作業ディレクトリにしか無く、別ホストでは最初から確認し直して残りが減らないため。
+  使えなければ積まず、記録を失敗で上書きしない＝従来どおり人の再実行で続きから確認する）。進捗の無い反復を止めるため、直前の続きより残りが減ったときだけ・
+  上限10回まで（`RELEASE_REVIEW_CONTINUATION_LIMIT`）に限り、回数と残り数は記録の`findings.continuation`に持つ。印は残りがある間だけ結果へ引き継ぎ、人の再実行で消える
+  （判定は`src/lib/release-review-continuation.ts`の純関数）。失敗した回は自動で続けない
 - **完走後も保存を残し、確認済みのバッチを再利用する（#4767）**: 以前は完走時に`*.batches`を消していたため、再評価（#4664）・手動の再実行（#4632）が
   全バッチと相互作用の確認を最初からやり直し、画面の「確認済みは再利用」と実装が食い違っていた。いまは完走後も`r<N>.json`・`r<N>.fp`を残し、
   掃除は起動のたびに`prune_batch_dirs`が行う（3日より古いもの＋新しい順に`ISSUE_DECK_RELEASE_REVIEW_KEEP_BATCH_DIRS`件〈既定20〉を超えた分。使用中の保存は`touch`して最新にしてから消す）。
