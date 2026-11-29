@@ -83,6 +83,19 @@ function resumeOf(code: string | null): AutoPublishView["resume"] {
   return { label: "自動公開を再開する", rerun: null };
 }
 
+/**
+ * 全体レビューで止まったときに添える、承知で進む道（#5709）。全体レビューは公開の必須条件ではなく（#4807）、
+ * 統合検証が合格していれば公開準備の欄から結果を承知のまま公開へ進める。進めるかどうかの判定はサーバーが持つ
+ */
+const REVIEW_WAIVER_NOTE = "全体レビューは公開の必須条件ではないため、下の公開準備の欄で結果を承知のまま公開へ進むこともできます。";
+
+function reviewWaiverNote(code: string | null, phase: string, verification: ReleaseVerificationSummary | null): string | null {
+  if (code !== "review_unverified" && code !== "review_stalled") return null;
+  if (phase !== "review") return null;
+  const integration = verification?.integration.state;
+  return integration === "passed" || integration === "not_applicable" ? REVIEW_WAIVER_NOTE : null;
+}
+
 /** 統合検証の結果待ちの間は、再実行の受け口（`review-rerun`・`integration-rerun`）が受け付けない（#5695） */
 const INTEGRATION_PENDING_NOTE = "統合検証の完了後に、再実行して再開できます。";
 
@@ -133,7 +146,12 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
       mode: "stopped",
       headline: preMerge ? (STOP_HEADLINE[code as AutopilotStopReason] ?? "自動公開を停止しました") : "稼働確認が止まっています",
       note: preMerge
-        ? [auto.stopReason, code === "main_advanced" ? "候補を取り消して作り直してください。" : block, rerunBlocked ? INTEGRATION_PENDING_NOTE : null]
+        ? [
+            auto.stopReason,
+            code === "main_advanced" ? "候補を取り消して作り直してください。" : block,
+            rerunBlocked ? INTEGRATION_PENDING_NOTE : null,
+            reviewWaiverNote(code, input.phase, input.verification),
+          ]
             .filter(Boolean)
             .join(" ")
         : "下の公開準備の欄で原因を確かめて、確認をやり直してください。",

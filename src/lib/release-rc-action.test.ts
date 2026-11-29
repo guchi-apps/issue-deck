@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decideRcPublish, describeRcPrimaryAction, isPreviousVerificationResult } from "@/lib/release-rc-action";
+import { decideRcPublish, describeAiReviewWaiverHint, describeRcPrimaryAction, isPreviousVerificationResult, shouldSurfaceAiReviewWaiver } from "@/lib/release-rc-action";
 
 describe("decideRcPublish（#4635）", () => {
   const base = { phase: "awaiting_approval" as const, draft: false, headMatchesFinalization: true };
@@ -74,5 +74,34 @@ describe("isPreviousVerificationResult（#4635）", () => {
 describe("describeRcPrimaryAction — 稼働確認の停止（#4712）", () => {
   it("停止は待機（自動で進む）にせず、確かめ直す操作を出す", () => {
     expect(describeRcPrimaryAction({ status: "production_stopped", publishable: false })).toEqual({ kind: "recheck_production", label: "稼働確認をやり直す" });
+  });
+});
+
+describe("shouldSurfaceAiReviewWaiver（#5709）", () => {
+  it("最後まで行えなかった・指摘0件で未確認のまま止まったときだけ表に出す", () => {
+    expect(shouldSurfaceAiReviewWaiver({ state: "failed", findingsCount: 0 })).toBe(true);
+    expect(shouldSurfaceAiReviewWaiver({ state: "needs_check", findingsCount: 0 })).toBe(true);
+  });
+
+  it("指摘があるとき・実行中・待機中・結果が無いときは「その他の操作」に置く", () => {
+    expect(shouldSurfaceAiReviewWaiver({ state: "needs_check", findingsCount: 2 })).toBe(false);
+    expect(shouldSurfaceAiReviewWaiver({ state: "running", findingsCount: 0 })).toBe(false);
+    expect(shouldSurfaceAiReviewWaiver({ state: "waiting", findingsCount: 0 })).toBe(false);
+    expect(shouldSurfaceAiReviewWaiver(null)).toBe(false);
+  });
+});
+
+describe("describeAiReviewWaiverHint（#5709）", () => {
+  it("全体レビューが未完了・要確認で統合検証が合格なら、承知で進む道を案内する", () => {
+    expect(describeAiReviewWaiverHint("failed", "passed")).toContain("全体レビューの結果を承知で本番公開へ進む");
+    expect(describeAiReviewWaiverHint("needs_check", "not_applicable")).toContain("公開の必須条件ではありません");
+  });
+
+  it("統合検証が合格していない・全体レビューが合格済みや実行中なら出さない", () => {
+    expect(describeAiReviewWaiverHint("failed", "failed")).toBeNull();
+    expect(describeAiReviewWaiverHint("failed", "running")).toBeNull();
+    expect(describeAiReviewWaiverHint("failed", null)).toBeNull();
+    expect(describeAiReviewWaiverHint("passed", "passed")).toBeNull();
+    expect(describeAiReviewWaiverHint("running", "passed")).toBeNull();
   });
 });

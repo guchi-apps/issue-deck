@@ -35,12 +35,22 @@ TIMEOUT_SECONDS="${ISSUE_DECK_RELEASE_REVIEW_TIMEOUT_SECONDS:-1800}"
 HEARTBEAT_SECONDS="${ISSUE_DECK_RELEASE_REVIEW_HEARTBEAT_SECONDS:-60}"
 # 1バッチのプロンプトへ入れる差分の上限（文字数）。超えた分は次のバッチへ送る。1ファイルが超えるときは分割する
 # 1回の起動で実行するバッチ数の上限（実行予算）。残りは保存して、再実行が続きから確認する（#4615）
-DIFF_BUDGET_BYTES="${ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES:-300000}"
+# 既定は100,000文字（#5702）。300,000文字・50ファイルの回はCodexが31〜50ファイルを読み切れず、指摘ゼロのまま未確認で止まりやすかった
+DIFF_BUDGET_BYTES="${ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES:-100000}"
 MAX_BATCHES_PER_RUN="${ISSUE_DECK_RELEASE_REVIEW_MAX_BATCHES_PER_RUN:-8}"
 # 1バッチへ載せるファイル数の上限（#5597）。小さい変更が多いとバイト数だけでは1バッチのファイル数が膨らみ、AIが
 # ファイル別の確認実績（`fileReviews`）を省略しやすいため、バイト数に加えてファイル数でも区切る
-MAX_FILES_PER_BATCH="${ISSUE_DECK_RELEASE_REVIEW_MAX_FILES_PER_BATCH:-50}"
-[[ "$MAX_FILES_PER_BATCH" =~ ^[0-9]+$ ]] && ((MAX_FILES_PER_BATCH >= 1)) || MAX_FILES_PER_BATCH=50
+# 既定は15ファイル（#5702。旧既定50）
+MAX_FILES_PER_BATCH="${ISSUE_DECK_RELEASE_REVIEW_MAX_FILES_PER_BATCH:-15}"
+[[ "$MAX_FILES_PER_BATCH" =~ ^[0-9]+$ ]] && ((MAX_FILES_PER_BATCH >= 1)) || MAX_FILES_PER_BATCH=15
+# Codexの推論の深さ（#5702）。指定しないと`reasoning effort: none`で走り、差分を読み切る前に打ち切っていた。
+# バッチ・相互作用の確認・補完のすべて（`run_agent`）に効く。`default`は指定しない（CLIの既定に任せる）。Claudeには効かない
+CODEX_REASONING_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_CODEX_REASONING_EFFORT:-high}"
+case "$CODEX_REASONING_EFFORT" in default | low | medium | high | xhigh) ;; *) CODEX_REASONING_EFFORT=high ;; esac
+# 時間切れ（終了コード124・137）で失敗したバッチを、同じ持ち時間で1回だけやり直すか（#5709。1でやり直す・0でやり直さない）。
+# 普段は数分で終わるバッチが1回だけ30分を使い切ることがあり（RC-97。同じ候補の1つ前のheadは2分で完了）、一過性の停滞を救う。
+# Codexはやり直しの回だけ推論の深さを1段下げる（`lower_reasoning_effort`）。持ち時間は延ばさない（固まった回は延ばしても終わらない）
+TIMEOUT_RETRY="${ISSUE_DECK_RELEASE_REVIEW_TIMEOUT_RETRY:-1}"
 # 保存（`*.batches`）の掃除。3日より古いものに加え、新しい順にこの件数を超えた分を消す（ディスクを使い切らない。#4767）
 KEEP_BATCH_DIRS="${ISSUE_DECK_RELEASE_REVIEW_KEEP_BATCH_DIRS:-20}"
 # 実行結果（テスト・型検査・ビルド）の証跡を指す文言。`src/lib/release-review-reevaluation.ts`の`EVIDENCE_TEXT`と揃える
@@ -602,11 +612,22 @@ open(out, "w", encoding="utf-8").write(text)
 PY
 }
 
-# run_agent <プロンプト> <出力> <ログ> [制限秒] [ターン数の上限]: AI CLIを読み取り専用で1回実行する。終了コードを返す
+# lower_reasoning_effort <深さ>: 1段下げた推論の深さ（#5709）。lowと`default`（CLIの既定に任せる）はそのまま
+lower_reasoning_effort() {
+  case "$1" in
+    xhigh) printf 'high' ;;
+    high) printf 'medium' ;;
+    medium) printf 'low' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# run_agent <プロンプト> <出力> <ログ> [制限秒] [ターン数の上限] [Codexの推論の深さ]: AI CLIを読み取り専用で1回実行する。終了コードを返す
 run_agent() {
-  local prompt="$1" out="$2" log="$3" limit="${4:-$TIMEOUT_SECONDS}" max_turns="${5:-$MAX_TURNS}"
+  local prompt="$1" out="$2" log="$3" limit="${4:-$TIMEOUT_SECONDS}" max_turns="${5:-$MAX_TURNS}" effort="${6:-$CODEX_REASONING_EFFORT}"
   if [[ "$agent" == "codex" ]]; then
     local -a codex_args=(exec --sandbox read-only --ephemeral -m "$codex_model" --output-schema "$SCRIPT_DIR/prompts/release-review-result.schema.json" --output-last-message "$out" -C "$WORKTREE")
+    [[ "$effort" == "default" ]] || codex_args+=(-c "model_reasoning_effort=\"$effort\"")
     (cd "$WORKTREE" && timeout -k 60 "$limit" "$codex_command" "${codex_args[@]}" <"$prompt" >"$log" 2>&1)
   else
     local -a claude_args=(-p --model "$claude_model" --allowedTools Read Grep Glob)
@@ -905,6 +926,23 @@ stamp_checklist_version() {
   fi
 }
 
+# save_failed_log <バッチ番号> <ログ> <出力> <timeout|failed>: 失敗したバッチのAI CLIのログを保存（`*.batches`）へ残す（#5709）。
+# 画面へ送る診断は末尾30行の抜粋だけで、作業ディレクトリのログは次の実行で消えるため、時間切れの原因を後から調べられなかった。
+# 保存の掃除（`prune_batch_dirs`）と同じ寿命で消える。機密は含みうるのでサブPCの外へは出さない
+save_failed_log() {
+  local idx="$1" log="$2" out="$3" kind="$4" dest
+  [[ -n "${batch_dir:-}" && -d "$batch_dir" ]] || return 0
+  dest="$batch_dir/b${idx}.${kind}.log"
+  {
+    printf '# %s バッチ%s %s（agent=%s）\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$idx" "$kind" "${agent:-}"
+    [[ -s "$log" ]] && cat "$log"
+    if [[ "$out" != "$log" && -s "$out" ]]; then
+      printf '\n# 最終応答\n'
+      cat "$out"
+    fi
+  } >"$dest" 2>/dev/null || true
+}
+
 run_batch_job() {
   local idx="$1" jd="$2" result_file="$batch_dir/r${idx}.json" rc=0 cause excerpt
   # どこで終わっても`rc`を残す（親は`rc`の有無で終了を判定する。#4785）
@@ -930,13 +968,30 @@ run_batch_job() {
     rc=0
     run_agent "$prompt" "$out" "$log" "$RETRY_TIMEOUT_SECONDS" "$RETRY_MAX_TURNS" || rc=$?
   fi
+  local timeout_retried=0 retry_effort="$CODEX_REASONING_EFFORT"
+  if ((rc == 124 || rc == 137)) && ((retried == 0)) && [[ "$TIMEOUT_RETRY" == "1" ]]; then
+    # 時間切れのバッチを1回だけやり直す（#5709）。時間切れの回のログは原因を調べられるよう残してから上書きする
+    save_failed_log "$idx" "$log" "$out" timeout
+    [[ "$agent" == "codex" ]] && retry_effort="$(lower_reasoning_effort "$CODEX_REASONING_EFFORT")"
+    echo "バッチ${idx}が時間切れ（終了コード ${rc}）になったため、1回だけやり直します$([[ "$agent" == "codex" ]] && printf '（推論の深さ %s）' "$retry_effort")" >&2
+    timeout_retried=1
+    rc=0
+    run_agent "$prompt" "$out" "$log" "$TIMEOUT_SECONDS" "$MAX_TURNS" "$retry_effort" || rc=$?
+  fi
   if ((rc != 0)); then
     cause="$(diag_ai_cause "$rc" "$log" "$out")"
     excerpt="$log"
     [[ -s "$log" ]] || excerpt="$out"
-    printf '全体レビューを完走できませんでした（バッチ%s/%s・終了コード %s%s）' "$idx" "$batch_count" "$rc" \
-      "$([[ "$cause" == turn_limit ]] && printf '・ターン数の上限 %s に到達%s' "$used_turns" "$([[ $retried == 1 ]] && printf '（上限を上げてやり直しても同じ）')")" >"$jd/message"
+    save_failed_log "$idx" "$log" "$out" failed
+    printf '全体レビューを完走できませんでした（バッチ%s/%s・終了コード %s%s%s）' "$idx" "$batch_count" "$rc" \
+      "$([[ "$cause" == turn_limit ]] && printf '・ターン数の上限 %s に到達%s' "$used_turns" "$([[ $retried == 1 ]] && printf '（上限を上げてやり直しても同じ）')")" \
+      "$([[ "$cause" == timeout && $timeout_retried == 1 ]] && printf '・やり直しても時間切れ')" >"$jd/message"
     diag_payload "$cause" "$rc" "$excerpt" review >"$jd/diag"
+    if [[ "$cause" == timeout && $timeout_retried == 1 ]]; then
+      local timeout_diag
+      timeout_diag="$(jq -c '.diagnostic += {timeoutRetried: true}' "$jd/diag" 2>/dev/null || true)"
+      [[ -n "$timeout_diag" ]] && printf '%s' "$timeout_diag" >"$jd/diag"
+    fi
     if [[ "$cause" == turn_limit ]]; then
       local diag_tmp
       diag_tmp="$(jq -c --argjson retried "$([[ $retried == 1 ]] && echo true || echo false)" --argjson turns "$used_turns" \

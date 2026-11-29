@@ -11,13 +11,16 @@ const jobUpdateMany = vi.fn();
 const verificationUpdateMany = vi.fn();
 const verificationFindFirst = vi.fn();
 const settingFindUnique = vi.fn();
+const hostFindUnique = vi.fn();
+const revisionFindFirst = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
-    dispatchHost: { findMany: hostFindMany },
+    dispatchHost: { findMany: hostFindMany, findUnique: hostFindUnique },
     dispatchJob: { findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany },
     releaseVerification: { updateMany: verificationUpdateMany, findFirst: verificationFindFirst },
     appSetting: { findUnique: settingFindUnique },
+    releaseCandidateRevision: { findFirst: revisionFindFirst },
   },
 }));
 vi.mock("@/lib/dispatch/jobs", () => ({ expireStaleDispatchJobs: vi.fn().mockResolvedValue(0) }));
@@ -44,6 +47,8 @@ beforeEach(() => {
   jobFindFirst.mockResolvedValue(null);
   jobUpdateMany.mockResolvedValue({ count: 0 });
   settingFindUnique.mockResolvedValue({ appAiModelReasoning: "claude-opus-5-5", aiExecutionProvider: "claude" });
+  hostFindUnique.mockResolvedValue({ checkoutStartedCommit: null });
+  revisionFindFirst.mockResolvedValue(null);
 });
 
 describe("requestReleaseReviewJob", () => {
@@ -181,8 +186,147 @@ describe("applyReleaseReviewReport", () => {
     expect(verificationUpdateMany.mock.calls[0][0].data.findings).toMatchObject({ autoReevaluation });
   });
 
-  it("skippedは何も書かない", async () => {
+  it("skippedは、記録がwaitingでなければ何も書かない", async () => {
+    verificationFindFirst.mockResolvedValue({ state: "needs_check", updatedAt: NOW });
     expect(await applyReleaseReviewReport(job, "skipped", null, null)).toBe(false);
+    expect(verificationUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("skippedで記録がwaitingのまま取り残されるなら、実行障害のfailedにする（#5707）", async () => {
+    const continuation = { count: 1, pendingBatches: 3, host: "subpc", requestedAt: NOW.toISOString() };
+    verificationFindFirst.mockResolvedValue({ state: "waiting", updatedAt: NOW, findings: { continuation } });
+    const message = "同じ対象の全体レビューが既に動いています: issue-deck-release-review-9-aaaaaaaaaaaa";
+    expect(await applyReleaseReviewReport(job, "skipped", message, null)).toBe(false);
+    const arg = verificationUpdateMany.mock.calls[0][0];
+    // 待機中のまま別の結果が入っていれば上書きしない
+    expect(arg.where).toMatchObject({ ...target, kind: "ai_review", state: "waiting", updatedAt: NOW });
+    expect(arg.data.state).toBe("failed");
+    expect(arg.data.message).toContain(message);
+    // 指摘0件の失敗（完了系列が1回だけ自動で再実行できる）。続きの印は持ち越す
+    expect(arg.data.findings.findings).toBeUndefined();
+    expect(arg.data.findings).toMatchObject({ continuation, diagnostic: { cause: "unknown", targetHeadSha: HEAD } });
+  });
+
+  it("skippedでも、同じ対象の未完了ジョブがあれば（その実行が報告する）触らない", async () => {
+    verificationFindFirst.mockResolvedValue({ state: "waiting", updatedAt: NOW });
+    jobFindFirst.mockResolvedValue({ id: "j9" });
+    await applyReleaseReviewReport(job, "skipped", "x", null);
+    expect(verificationUpdateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
+  const job = {
+    repositoryFullName: target.repoFullName,
+    prNumber: 9,
+    baseSha: BASE,
+    headSha: HEAD,
+    agent: "codex",
+    codexModel: "m",
+    claimedByHost: "subpc",
+  };
+  const partial = (pendingBatches: number, rerunBatches = 8) => ({
+    state: "passed",
+    findings: [],
+    targetFiles: ["a.ts"],
+    fileReviews: [{ file: "a.ts", status: "reviewed", evidence: "読んだ" }],
+    batches: pendingBatches + rerunBatches,
+    pendingBatches,
+    reusedBatches: 0,
+    rerunBatches,
+  });
+
+  // 続きは報告の処理の時刻（現在時刻）で積むので、ホストは今オンラインにしておく
+  const live = (name: string) => host({ name, lastSeenAt: new Date() });
+
+  // 記録の読み取りは、現候補の判定（自分の行・より新しい別SHAの行）と、引き継ぐfindingsの読み取りに分かれる
+  const records = ({ findings = null, newer = false }: { findings?: unknown; newer?: boolean } = {}) => {
+    verificationFindFirst.mockImplementation(({ where, select }) => {
+      if (where.createdAt) return Promise.resolve(newer ? { id: "newer" } : null);
+      if (select?.createdAt) return Promise.resolve({ createdAt: NOW });
+      if (select?.updatedAt) return Promise.resolve({ updatedAt: NOW });
+      return Promise.resolve(findings ? { findings } : null);
+    });
+  };
+  beforeEach(() => records());
+
+  it("残りバッチがあれば、報告したホストにだけ続きを積み、印を残す", async () => {
+    hostFindMany.mockResolvedValue([live("macmini"), live("subpc")]);
+    jobCreate.mockResolvedValue({ id: "j3", targetHost: "subpc" });
+    await applyReleaseReviewReport(job, "succeeded", null, partial(3));
+    expect(jobCreate).toHaveBeenCalledTimes(1);
+    expect(jobCreate.mock.calls[0][0].data).toMatchObject({ targetHost: "subpc", kind: "RELEASE_REVIEW" });
+    // 部分結果を確定結果として記録せず、waitingのまま続ける（#5707）。書き込みは1回だけ
+    expect(verificationUpdateMany).toHaveBeenCalledTimes(1);
+    const arg = verificationUpdateMany.mock.calls[0][0];
+    expect(arg.data.state).toBe("waiting");
+    expect(arg.data.findings.continuation).toMatchObject({ count: 1, pendingBatches: 3, host: "subpc" });
+    // 未確認範囲つきの`passed`（画面・ゲートは`needs_check`へ読み替える）を、現在の結果ではなく履歴として持つ
+    expect(arg.data.findings.previousRun).toMatchObject({ state: "passed" });
+    expect(arg.data.summary).toBeNull();
+    // 続きのジョブが先に報告して記録が更新されていれば上書きしない
+    expect(arg.where).toMatchObject({ updatedAt: NOW });
+    // 続きは対象が替わっていないので、他のジョブを取り消さない（#5706）
+    expect(jobUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("続きを積むとき、自動再評価・自動再実行の印は持ち越す（#5707）", async () => {
+    hostFindMany.mockResolvedValue([live("subpc")]);
+    jobCreate.mockResolvedValue({ id: "j3", targetHost: "subpc" });
+    const autoRerun = { requestedAt: NOW.toISOString() };
+    const previousRun = { state: "failed", at: NOW.toISOString(), unverifiedScope: null, summary: null };
+    records({ findings: { autoRerun, previousRun } });
+    await applyReleaseReviewReport(job, "succeeded", null, partial(3));
+    const findings = verificationUpdateMany.mock.calls[0][0].data.findings;
+    expect(findings.autoRerun).toEqual(autoRerun);
+    expect(findings.previousRun.at).not.toBe(previousRun.at);
+  });
+
+  it("新しいheadのレビューが待機中に旧headの部分結果が届いても、続きを積まず新しいジョブを取り消さない（#5706）", async () => {
+    hostFindMany.mockResolvedValue([live("subpc")]);
+    records({ newer: true });
+    expect(await applyReleaseReviewReport(job, "succeeded", null, partial(3))).toBe(true);
+    expect(jobCreate).not.toHaveBeenCalled();
+    expect(jobUpdateMany).not.toHaveBeenCalled();
+    // 旧headの結果は旧headの行に記録するだけで、waitingへ戻さない
+    expect(verificationUpdateMany).toHaveBeenCalledTimes(1);
+    expect(verificationUpdateMany.mock.calls[0][0].where).toMatchObject({ headSha: HEAD });
+  });
+
+  it("候補が取消・完了していれば続きを積まない（#5706）", async () => {
+    hostFindMany.mockResolvedValue([live("subpc")]);
+    revisionFindFirst.mockResolvedValue({ candidate: { activeKey: null } });
+    await applyReleaseReviewReport(job, "succeeded", null, partial(3));
+    expect(jobCreate).not.toHaveBeenCalled();
+    expect(jobUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("報告したホストが使えなければ積まず、記録を失敗で上書きしない", async () => {
+    hostFindMany.mockResolvedValue([live("macmini")]);
+    await applyReleaseReviewReport(job, "succeeded", null, partial(3));
+    expect(jobCreate).not.toHaveBeenCalled();
+    expect(verificationUpdateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("直前の続きから残りが減っていなければ積まない（進捗の無い反復を止める）", async () => {
+    hostFindMany.mockResolvedValue([live("subpc")]);
+    records({ findings: { continuation: { count: 1, pendingBatches: 3, host: "subpc", requestedAt: NOW.toISOString() } } });
+    await applyReleaseReviewReport(job, "succeeded", null, partial(3));
+    expect(jobCreate).not.toHaveBeenCalled();
+  });
+
+  it("残りが無ければ積まず、続きの印も結果から落とす", async () => {
+    hostFindMany.mockResolvedValue([live("subpc")]);
+    records({ findings: { continuation: { count: 1, pendingBatches: 3, host: "subpc", requestedAt: NOW.toISOString() } } });
+    await applyReleaseReviewReport(job, "succeeded", null, partial(0, 3));
+    expect(jobCreate).not.toHaveBeenCalled();
+    expect(verificationUpdateMany.mock.calls[0][0].data.findings.continuation).toBeUndefined();
+  });
+
+  it("失敗の報告では続きを積まない", async () => {
+    hostFindMany.mockResolvedValue([live("subpc")]);
+    await applyReleaseReviewReport(job, "failed", "失敗", { diagnostic: { cause: "unknown" } });
+    expect(jobCreate).not.toHaveBeenCalled();
   });
 });
 

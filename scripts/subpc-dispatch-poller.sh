@@ -92,6 +92,8 @@
 #   DISPATCH_WAKE_FILE              即時通知（#4200）の起床ファイル（省略時は$XDG_RUNTIME_DIR/issue-deck-dispatch-wake）
 #   DISPATCH_WAKE_MIN_GAP_SECONDS   通知で巡回を前倒しする最小間隔の秒数（省略時は5）
 #   DISPATCH_LAUNCH_TIMEOUT_SECONDS 1件の起動に掛ける上限秒数（省略時は900）
+#   RELEASE_REVIEW_SESSION_WAIT_SECONDS
+#                                   全体レビューの前回のセッションが終わるのを待つ上限秒数（省略時は60・#5707）
 #   DEV_SERVER_IDLE_MINUTES         開発サーバーをアイドルとみなすまでの分数（省略時は20・0で無効）
 #   SESSION_RESUME_ENABLED          APIエラーで中断したセッションの自動再開（省略時は1・0で無効）
 #   SESSION_RESUME_STALL_MINUTES    中断とみなすまでの停滞の分数（省略時は10）
@@ -4252,6 +4254,21 @@ run_release_verify_job() {
   report_job "$job_id" running "統合検証を起動しました（$owner/$repo#$pr_number）" "$session"
 }
 
+# release_review_wait_session_end <セッション名>: 同じ対象の全体レビューのセッションが動いていれば、終わるか
+# ペインが死ぬまで最大`RELEASE_REVIEW_SESSION_WAIT_SECONDS`秒（既定60）待つ（#5707）。終了処理中の前回の実行と
+# 衝突して見送るのを避けるため。待ちきれなければ呼び出し側が従来どおり見送る
+release_review_wait_session_end() {
+  local session="$1" waited=0 limit="${RELEASE_REVIEW_SESSION_WAIT_SECONDS:-60}" step="${RELEASE_REVIEW_SESSION_WAIT_STEP:-2}"
+  [[ "$limit" =~ ^[0-9]+$ ]] || limit=60
+  [[ "$step" =~ ^[1-9][0-9]*$ ]] || step=2
+  while ((waited < limit)) && tmux has-session -t "=$session" 2>/dev/null &&
+    [[ "$(tmux list-panes -t "=$session" -F '#{pane_dead}' 2>/dev/null | head -1)" != "1" ]]; do
+    sleep "$step"
+    waited=$((waited + step))
+  done
+  return 0
+}
+
 # リリースPRの全体AIレビュー（#4238）のジョブを起動する。起動前の失敗はここで即座に`failed`で報告し、
 # 起動後はランナーが生存報告と結果の報告を引き継ぐ（`run_release_verify_job`と同じ形）。
 #
@@ -4268,6 +4285,9 @@ run_release_review_job() {
     return 0
   fi
   session="${repo//[^A-Za-z0-9_-]/-}-release-review-${pr_number}-${head_sha:0:12}"
+  # 残りバッチの続き（#5702）は、前回の実行が結果を報告した直後に積まれる。前回のセッションは報告のあとも
+  # 終了処理（作業ディレクトリの削除。パスもheadで決まる）を続けているので、すぐ見送らず終わるまで少し待つ（#5707）
+  release_review_wait_session_end "$session"
   if tmux has-session -t "=$session" 2>/dev/null &&
     [[ "$(tmux list-panes -t "=$session" -F '#{pane_dead}' 2>/dev/null | head -1)" == "1" ]]; then
     tmux kill-session -t "=$session" 2>/dev/null || true

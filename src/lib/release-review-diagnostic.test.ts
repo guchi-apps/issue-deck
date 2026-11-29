@@ -74,6 +74,17 @@ describe("normalizeReleaseReviewDiagnostic", () => {
     });
   });
 
+  it("自動でやり直しても時間切れだったときは、続きからの再実行と承知で公開へ進む道を案内する（#5709）", () => {
+    const d = normalizeReleaseReviewDiagnostic({ cause: "timeout", stage: "review", exitCode: 124, timeoutRetried: true }, target);
+    expect(d).toMatchObject({ timeoutRetried: true });
+    const v = describeReleaseReviewDiagnostic(d);
+    expect(v.action).toContain("自動で1回やり直しても時間切れ");
+    expect(v.action).toContain("全体レビューの結果を承知で本番公開へ進む");
+    // やり直していない時間切れは従来の案内のまま。timeout以外には持ち越さない
+    expect(describeReleaseReviewDiagnostic(normalizeReleaseReviewDiagnostic({ cause: "timeout" }, target)).action).toContain("時間をおいて再実行");
+    expect(normalizeReleaseReviewDiagnostic({ cause: "unknown", timeoutRetried: true }, target)).toMatchObject({ timeoutRetried: false });
+  });
+
   it("知らない原因・工程は原因未特定・工程なしに落とす", () => {
     expect(normalizeReleaseReviewDiagnostic({ cause: "weird", stage: "x" }, target)).toMatchObject({
       cause: "unknown",
