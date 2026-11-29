@@ -47,7 +47,13 @@ export async function loadReleaseVerificationSummary(
 ): Promise<ReleaseVerificationSummary> {
   const setting = await db.appSetting.findUnique({
     where: { id: 1 },
-    select: { appAiModelReasoning: true, aiExecutionProvider: true },
+    select: {
+      appAiModelReasoning: true,
+      aiExecutionProvider: true,
+      releaseReviewAgent: true,
+      releaseReviewClaudeModel: true,
+      releaseReviewCodexModel: true,
+    },
   });
   const summary = summarizeReleaseVerification({
     current,

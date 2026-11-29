@@ -1,5 +1,10 @@
 import type { DispatchJob } from "@prisma/client";
 
+import {
+  pickReleaseReviewTargetHost,
+  readReleaseReviewTarget,
+  type ReleaseReviewHostPick,
+} from "@/lib/release-review-execution";
 import { sortDispatchHosts } from "@/lib/dispatch/host-label";
 import { parseReleaseMacReport, recordReleaseMacResult } from "@/lib/release-mac-verification";
 import { db } from "@/lib/db";
@@ -41,7 +46,7 @@ export type RequestReleaseVerifyResult =
   | { ok: true; outcome: "not_applicable"; reason: string }
   | { ok: false; rejection: "no_host" | "not_configured"; message: string };
 
-async function pickReleaseVerifyHost(repositoryFullName: string, now: Date): Promise<string | null> {
+async function pickReleaseVerifyHost(repositoryFullName: string, now: Date): Promise<ReleaseReviewHostPick> {
   const hosts = await db.dispatchHost.findMany({
     where: { lastSeenAt: { gte: new Date(now.getTime() - DISPATCH_HOST_ONLINE_WINDOW_MS) } },
     orderBy: { name: "asc" },
@@ -54,7 +59,15 @@ async function pickReleaseVerifyHost(repositoryFullName: string, now: Date): Pro
       host.releaseVerifyCapable === true &&
       parseDispatchHostRepositories(host.repositories).includes(repositoryFullName),
   );
-  return capable[0]?.name ?? null;
+  // 設定＞AI・モデル＞本番レビューの実行ホスト（#5721）。リポジトリ別の`requiredHosts`は上で先に効く
+  const setting = await db.appSetting.findUnique({
+    where: { id: 1 },
+    select: { releaseReviewHost: true, releaseReviewHostFallback: true },
+  });
+  return pickReleaseReviewTargetHost({
+    eligibleHosts: capable.map((host) => host.name),
+    setting: readReleaseReviewTarget(setting),
+  });
 }
 
 /**
@@ -88,10 +101,13 @@ export async function requestReleaseVerifyJob(
   const existing = await db.dispatchJob.findFirst({ where: { activeKey } });
   if (existing) return { ok: true, outcome: "already_queued", job: existing };
 
-  const hostName = await pickReleaseVerifyHost(target.repoFullName, now);
+  const picked = await pickReleaseVerifyHost(target.repoFullName, now);
+  const hostName = picked.host;
   if (hostName === null) {
     const required = getRequiredVerifyHosts(target.repoFullName);
-    const message = required
+    const message = picked.reason
+      ? `${target.repoFullName}の統合検証: ${picked.reason}`
+      : required
       ? `${target.repoFullName}の統合検証は${required.join("・")}でしか実行できません（MySQLなどの前提が要るため）が、そのホストがオフライン・pollerが未対応・リポジトリ未登録のいずれかです。`
       : `${target.repoFullName}の統合検証を実行できるDeskMiniがありません（オフライン・pollerが未対応・リポジトリ未登録のいずれか）。`;
     await recordReleaseVerificationResult(target, { kind: "integration", state: "failed", message });

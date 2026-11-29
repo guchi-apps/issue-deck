@@ -489,6 +489,8 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   `execution-settings-section.tsx`が持つ。**AIの設定は`AppSetting`の1行で、ホスト（DeskMini・Mac mini）ごとの値は無い。**
   画面では機体名を出さず「ローカル実行（DeskMini・Mac mini 共通）」と書く。新しい欄はどの実行場所のカードに入るかを先に決め、
   場所を問わない欄だけを①に置く。保存は区分下部の固定バー1つに揃え、即時保存の欄（公開承認の自動化）には「すぐ保存」の印を付ける。
+  **例外は「本番レビュー」カード**（#5721。[`settings/release-review-settings-card.tsx`](../src/components/dashboard/settings/release-review-settings-card.tsx)）で、
+  担当と実行ホスト（ホスト一覧を専用APIから読む）を持ち、変えた時点で保存する。ホストを選べる設定はこの1枚だけ。
 - **AIモデル区分の末尾の「いまの実行内容」（[`settings/execution-flow-overview.tsx`](../src/components/dashboard/settings/execution-flow-overview.tsx)）は、
   工程ごとの実効エージェント・モデルを確認用に1枚で見せる**（#4108・#5643）。行の組み立ては
   [`lib/execution-flow-settings.ts`](../src/lib/execution-flow-settings.ts)の`resolveProviderFlowRows`で、モデル名の解決は
