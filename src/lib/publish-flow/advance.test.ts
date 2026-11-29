@@ -13,6 +13,11 @@ const world = vi.hoisted(() => ({
   fixes: [] as Record<string, unknown>[],
   questions: [] as Record<string, unknown>[],
   branches: {} as Record<string, string>,
+  tasks: [] as Record<string, unknown>[],
+  issueState: "open",
+  sync: { state: "synced" } as Record<string, unknown>,
+  openPrs: [] as unknown[],
+  mergeable: true,
   labelled: [] as number[],
   merged: false,
   deploy: null as null | { id: number; status: string; conclusion: string; createdAt: string; headSha: string },
@@ -26,6 +31,8 @@ const mocks = vi.hoisted(() => ({
   requestFix: vi.fn(),
   rerunReview: vi.fn(),
   createIssue: vi.fn(),
+  createPullRequest: vi.fn(),
+  deleteBranch: vi.fn(),
 }));
 
 /** 条件は等値と`null`だけを解釈する簡易なテーブル */
@@ -55,6 +62,10 @@ vi.mock("@/lib/db", () => ({
   db: {
     publicationFix: table(() => world.fixes),
     publicationQuestion: table(() => world.questions),
+    publicationTask: {
+      ...table(() => world.tasks),
+      upsert: async ({ create }: { create: Record<string, unknown> }) => world.tasks.push(create),
+    },
     repository: { findFirst: async () => ({ ownerLogin: "guchi-apps", name: "issue-deck", installation: { installationId: 1 } }) },
     publication: {
       findUnique: async () => ({ ...world.publication }),
@@ -73,7 +84,7 @@ vi.mock("@/lib/db", () => ({
       findUnique: async () => ({ activeKey: "running", finishedAt: null }),
       updateMany: async () => ({ count: 0 }),
     },
-    issue: { findMany: async () => world.labelled.map((number) => ({ number, title: "" })) },
+    issue: { findMany: async () => world.labelled.map((number) => ({ number, title: "" })), findFirst: async () => null },
   },
 }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: async () => "token" }));
@@ -95,16 +106,16 @@ vi.mock("@/lib/github/pull-requests-api", () => ({
 vi.mock("@/lib/github/required-checks", () => ({ fetchUnmetRequiredChecks: async () => [] }));
 vi.mock("@/lib/github/release-api", () => ({
   createBranchRef: vi.fn(),
-  createPullRequest: vi.fn(),
-  deleteBranch: async () => undefined,
+  createPullRequest: mocks.createPullRequest,
+  deleteBranch: mocks.deleteBranch,
   fetchBranchHeadSha: async (_o: string, _r: string, branch: string) => world.branches[branch] ?? world.head,
   fetchMainHeadSha: async () => world.main,
   fetchComparePatches: async () => ({}),
   fetchFileTextAtRef: async (_o: string, _r: string, path: string, sha: string) =>
     path === "package.json" ? JSON.stringify({ version: world.versions[sha] }) : "deploy",
-  fetchOpenPullRequestsForBase: async () => [],
-  fetchPullMergeInfo: async () => null,
-  fetchPullRequestCiState: async () => ({ mergeable: true, ciChecks: world.ci }),
+  fetchOpenPullRequestsForBase: async () => world.openPrs,
+  fetchPullMergeInfo: async () => ({ mergeCommitSha: "9".repeat(40) }),
+  fetchPullRequestCiState: async () => ({ mergeable: world.mergeable, ciChecks: world.ci }),
   fetchTagRefs: async (_o: string, _r: string, _t: string, prefix: string) =>
     prefix === "v1.0.0" ? [{ ref: "refs/tags/v1.0.0", sha: "x" }] : [],
 }));
@@ -115,6 +126,10 @@ vi.mock("@/lib/release-verification", () => ({
 }));
 vi.mock("@/lib/dispatch/release-fix-jobs", () => ({ requestReleaseFixJob: mocks.requestFix }));
 vi.mock("@/lib/dispatch/release-review-jobs", () => ({ rerunReleaseReviewJob: mocks.rerunReview }));
+vi.mock("@/lib/github/request", () => ({
+  GITHUB_API: "https://api",
+  githubFetch: async () => ({ ok: true, json: async () => ({ state: world.issueState }) }),
+}));
 vi.mock("@/lib/github/issues-api", () => ({ createIssue: mocks.createIssue }));
 vi.mock("@/lib/dispatch/release-verify-jobs", () => ({ requestReleaseVerifyJob: mocks.verify }));
 vi.mock("@/lib/dispatch/release-review-start", () => ({ requestReleaseReviewAfterIntegration: vi.fn() }));
@@ -124,10 +139,10 @@ vi.mock("@/lib/deploy-recovery-series-run", () => ({
   fetchDeployRunsForSha: async () => (world.deploy ? [world.deploy] : []),
   hasVersionVerification: async () => true,
 }));
-vi.mock("@/lib/release-develop-sync-run", () => ({ ensureDevelopSync: async () => ({ state: "synced" }) }));
+vi.mock("@/lib/release-develop-sync-run", () => ({ ensureDevelopSync: async () => world.sync }));
 
 import { GithubApiError } from "@/lib/github/github-api-error";
-import { advancePublication, answerPublication } from "@/lib/publish-flow/advance";
+import { advancePublication, answerPublication, cancelPublication } from "@/lib/publish-flow/advance";
 import { applyReleaseFixReport } from "@/lib/publish-flow/fix";
 
 const verificationFor = (headSha: string, state = "passed") =>
@@ -148,7 +163,14 @@ beforeEach(() => {
     fixes: [],
     questions: [],
     branches: {},
+    tasks: [],
+    issueState: "open",
+    sync: { state: "synced" },
+    openPrs: [],
+    mergeable: true,
   });
+  mocks.createPullRequest.mockReset().mockResolvedValue({ number: 77 });
+  mocks.deleteBranch.mockReset().mockResolvedValue(undefined);
   mocks.requestFix.mockReset().mockResolvedValue({ ok: true, jobId: "job1" });
   mocks.rerunReview.mockReset();
   mocks.createIssue.mockReset().mockResolvedValue({ number: 99 });
@@ -367,5 +389,90 @@ describe("advanceの自動修正と質問", () => {
     await advancePublication("p1");
     await answer("cancel");
     expect(world.publication).toMatchObject({ status: "cancelled" });
+  });
+
+  it("公開前の手作業は起票して聞き、Issueがcloseされるまで続けない", async () => {
+    await advancePublication("p1");
+    await applyReleaseFixReport("job1", "succeeded", null, {
+      outcome: "manual",
+      manualSteps: [{ title: "Secretsを登録する", body: "手順" }],
+    });
+    await advancePublication("p1");
+    expect(mocks.createIssue.mock.calls[0][3]).toMatchObject({ title: "[手作業] Secretsを登録する", labels: ["71.manual-step"] });
+    expect(world.publication.status).toBe("your_turn");
+
+    expect(await answer("done")).toMatchObject({ ok: false, message: expect.stringContaining("#99") });
+    world.issueState = "closed";
+    expect((await answer("done")).ok).toBe(true);
+    expect(mocks.rerunReview).toHaveBeenCalledTimes(1);
+  });
+
+  it("「この変更を外す」はPRの打ち消しを依頼する。含まれないPRは受け付けない", async () => {
+    world.fixes = [1, 2].map((n) => ({ id: `old${n}`, sequence: n, status: "failed", userOrdered: false, costUsd: 1, budgetUsd: 10 }));
+    await advancePublication("p1");
+    expect(await answer("drop", "#1234")).toMatchObject({ ok: false, status: 400 });
+    expect((await answer("drop", "#9")).ok).toBe(true);
+    await advancePublication("p1");
+    expect(world.fixes.at(-1)).toMatchObject({ mode: "drop", status: "queued", commits: "9".repeat(40), budgetUsd: 0 });
+  });
+
+  it("mainと競合したら解消を依頼し、解消できなければ止まる", async () => {
+    world.records = verificationFor("frozen");
+    await advancePublication("p1");
+    world.main = "main2";
+    world.compare["frozen...main2"] = { aheadBy: 1, files: [] };
+    mocks.mergeIntoBranch.mockResolvedValue("conflict");
+    await advancePublication("p1");
+    expect(world.fixes.at(-1)).toMatchObject({ mode: "merge", status: "queued", commits: "main2" });
+
+    await applyReleaseFixReport("job1", "failed", "解消できません", {});
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("your_turn");
+    expect(mocks.requestFix).toHaveBeenCalledTimes(1);
+  });
+
+  it("中止したら、取り込んだ修正をdevelopへのPRにする", async () => {
+    world.fixes = [{ id: "f1", sequence: 1, mode: "fix", status: "applied", headSha: SHA("1"), resultSha: SHA("2"), costUsd: 1, budgetUsd: 10 }];
+    world.publication.pullRequestNumber = 10;
+    await cancelPublication("p1");
+    expect(mocks.deleteBranch).not.toHaveBeenCalled();
+    expect(world.fixes.at(-1)).toMatchObject({ mode: "salvage", status: "queued", commits: `${SHA("1")}..${SHA("2")}` });
+
+    await applyReleaseFixReport("job1", "succeeded", null, { outcome: "pushed", resultSha: SHA("3") });
+    expect(mocks.createPullRequest.mock.calls[0][3]).toMatchObject({ base: "develop", head: world.fixes.at(-1)!.pushBranch });
+  });
+
+  it("develop戻しの競合は解消してSHA指定でマージし、外した変更はdevelopへ戻す", async () => {
+    const synced = SHA("5");
+    world.publication.mergeSha = "mergesha";
+    world.publication.step = "release";
+    world.deploy = { id: 1, status: "completed", conclusion: "success", createdAt: "2026-01-01", headSha: "mergesha" };
+    world.fixes = [{ id: "d1", sequence: 1, mode: "drop", status: "applied", headSha: SHA("1"), resultSha: SHA("2"), instruction: "外す", costUsd: 0, budgetUsd: 0 }];
+    world.sync = { state: "unsynced", reason: "developと競合しています", autoMerge: { ok: false, waiting: false } };
+    world.openPrs = [{ number: 20, head: { sha: SHA("4"), ref: "release-sync/main-abc" }, labels: [] }];
+    world.branches.develop = SHA("d");
+    world.mergeable = false;
+    await advancePublication("p1");
+    expect(world.fixes.at(-1)).toMatchObject({ mode: "sync", status: "queued", commits: SHA("d"), headSha: SHA("4") });
+
+    const fix = world.fixes.at(-1)!;
+    world.branches[fix.pushBranch as string] = SHA("3");
+    world.compare[`${SHA("4")}...${SHA("3")}`] = { aheadBy: 1, files: [{ filename: "src/a.ts" }] };
+    world.compare[`${SHA("d")}...${SHA("3")}`] = { aheadBy: 1, files: [{ filename: "src/a.ts" }] };
+    await applyReleaseFixReport("job1", "succeeded", null, { outcome: "pushed", resultSha: SHA("3") });
+    mocks.mergeIntoBranch.mockImplementation(async () => {
+      world.branches["release-sync/main-abc"] = synced;
+      world.openPrs = [{ number: 20, head: { sha: synced, ref: "release-sync/main-abc" }, labels: [] }];
+      world.mergeable = true;
+      return "merged";
+    });
+    mocks.merge.mockImplementation(async () => {
+      world.sync = { state: "synced" };
+      return { sha: "syncmerge" };
+    });
+    await advancePublication("p1");
+    expect(mocks.merge).toHaveBeenCalledWith("guchi-apps", "issue-deck", 20, "token", synced);
+    expect(world.publication.status).toBe("done");
+    expect(world.fixes.at(-1)).toMatchObject({ mode: "reapply", status: "queued", commits: `${SHA("1")}..${SHA("2")}` });
   });
 });

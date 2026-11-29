@@ -3658,6 +3658,7 @@ model Publication {
   events PublicationEvent[]
   fixes     PublicationFix[]
   questions PublicationQuestion[]
+  tasks     PublicationTask[]
 
   @@unique([repositoryFullName, sequence])
   @@index([status])
@@ -3687,7 +3688,7 @@ model PublicationFix {
   id            String    @id @default(cuid())
   publicationId String
   sequence      Int
-  /// `pending`／`queued`／`pushed`／`blocked`／`approved`／`applied`／`asked`／`no_change`／`failed`／`discarded`
+  /// `pending`／`queued`／`pushed`／`blocked`／`approved`／`applied`／`asked`／`manual`／`no_change`／`failed`／`discarded`
   status        String    @db.VarChar(16)
   /// 利用者の回答で起こした修正。自動の往復回数（2回まで）に数えない
   userOrdered   Boolean   @default(false)
@@ -3695,6 +3696,11 @@ model PublicationFix {
   headSha       String    @db.VarChar(40)
   pushBranch    String    @db.VarChar(191)
   jobId         String?   @db.VarChar(40)
+  /// `fix`（エージェントが直す）／`merge`（mainとの競合）／`sync`（develop戻しの競合）／`drop`（変更を外す）／
+  /// `salvage`（中止後に修正をdevelopへ）／`reapply`（公開後に外した変更をdevelopへ戻す）
+  mode          String    @default("fix") @db.VarChar(16)
+  /// ランナーが取り込む・打ち消すコミット（空白区切り。`a..b`の範囲も可）
+  commits       String?   @db.Text
   /// 直す内容（点検の失敗と利用者の回答）。ジョブへ渡す指示の本文
   instruction   String    @db.Text
   resultSha     String?   @db.VarChar(40)
@@ -3734,6 +3740,21 @@ model PublicationQuestion {
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
 
   @@index([publicationId, createdAt])
+}
+
+/// 公開のために起票した作業（#5714）
+model PublicationTask {
+  id            String   @id @default(cuid())
+  publicationId String
+  /// `manual`（公開前の手作業）／`post_release`（公開後に対応すること）
+  kind          String   @db.VarChar(24)
+  issueNumber   Int
+  title         String   @db.VarChar(255)
+  createdAt     DateTime @default(now())
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, issueNumber])
 }
 
 /// 出来事の履歴

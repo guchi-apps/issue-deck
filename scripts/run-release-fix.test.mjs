@@ -20,7 +20,7 @@ afterEach(() => {
 
 const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
 
-function run({ claude, pushBranch = "release-fix/3-1" }) {
+function run({ claude, pushBranch = "release-fix/3-1", prepare }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "release-fix-"));
   tempDirs.push(dir);
   const origin = path.join(dir, "origin.git");
@@ -31,12 +31,20 @@ function run({ claude, pushBranch = "release-fix/3-1" }) {
   git(clone, "add", "-A");
   git(clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "init");
   git(clone, "push", "--quiet", "origin", "HEAD:main", "HEAD:release/3");
-  const head = git(clone, "rev-parse", "HEAD");
+  const commit = (file, text, message) => {
+    writeFileSync(path.join(clone, file), text);
+    git(clone, "add", "-A");
+    git(clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", message);
+    return git(clone, "rev-parse", "HEAD");
+  };
+  // 既定は初期コミットを対象にする。モードごとの試験は、対象と追加の指定を作り替える
+  const extra = prepare ? prepare({ clone, commit, init: git(clone, "rev-parse", "HEAD") }) : {};
+  const head = extra.headSha ?? git(clone, "rev-parse", "HEAD");
 
   const bin = path.join(dir, "bin");
   mkdirSync(bin);
   const reports = path.join(dir, "reports.jsonl");
-  const context = JSON.stringify({ branch: "release/3", headSha: head, pushBranch, budgetUsd: 10, instruction: "足し算にする" });
+  const context = JSON.stringify({ branch: "release/3", headSha: head, pushBranch, budgetUsd: 10, instruction: "足し算にする", ...extra });
   const stub = (name, body) => {
     writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
     chmodSync(path.join(bin, name), 0o755);
@@ -90,5 +98,44 @@ describe("run-release-fix.sh", () => {
     const { origin, head, last } = run({ pushBranch: "main", claude: "echo x >add.js" });
     expect(last.status).toBe("failed");
     expect(git(origin, "rev-parse", "main")).toBe(head);
+  });
+
+  it("drop: 指定したコミットを打ち消してpushする（Claudeは使わない）", () => {
+    let bad;
+    const { origin, last } = run({
+      claude: "exit 1",
+      prepare: ({ clone, commit }) => {
+        bad = commit("bad.js", "bad\n", "bad");
+        git(clone, "push", "--quiet", "origin", "HEAD:release/3");
+        return { mode: "drop", commits: bad };
+      },
+    });
+    expect(last.releaseFix).toMatchObject({ outcome: "pushed", costUsd: 0 });
+    expect(git(origin, "ls-tree", "--name-only", "release-fix/3-1")).toBe("add.js");
+  });
+
+  const conflict = ({ clone, commit, init }) => {
+    const theirs = commit("add.js", "theirs\n", "theirs");
+    git(clone, "push", "--quiet", "origin", "HEAD:main");
+    git(clone, "checkout", "--quiet", "--detach", init);
+    const ours = commit("add.js", "ours\n", "ours");
+    git(clone, "push", "--quiet", "--force", "origin", "HEAD:release/3");
+    return { mode: "merge", commits: theirs, headSha: ours };
+  };
+
+  it("merge: 競合を解消したマージコミットをpushする", () => {
+    const { origin, last, head } = run({
+      claude: `echo 'both' >add.js\n${result({ status: "fixed", summary: "両方を残した" })}`,
+      prepare: conflict,
+    });
+    expect(last.releaseFix.outcome).toBe("pushed");
+    expect(git(origin, "rev-parse", "release-fix/3-1^1")).toBe(head);
+    expect(git(origin, "show", "release-fix/3-1:add.js")).toBe("both");
+  });
+
+  it("merge: 競合の印が残っていればpushしない", () => {
+    const { origin, last } = run({ claude: result({ status: "fixed", summary: "解消したつもり" }), prepare: conflict });
+    expect(last.releaseFix.outcome).toBe("no_change");
+    expect(() => git(origin, "rev-parse", "--verify", "release-fix/3-1")).toThrow();
   });
 });

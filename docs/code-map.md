@@ -753,7 +753,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     次の1手は`decide.ts`（純関数）、切り替えと旧方式の拒否は`flow-setting.ts`。APIは`app/api/repositories/publish-flow/`、
     画面は[`components/dashboard/publish-flow-panel.tsx`](../src/components/dashboard/publish-flow-panel.tsx)、版上げは
     `.github/workflows/release-flow-version.yml`。自動修正と質問（#5714）は`fix.ts`（IO）・`fix-decide.ts`・
-    `fix-risk.ts`（純関数）、ジョブは`lib/dispatch/release-fix-jobs.ts`と`scripts/run-release-fix.sh`、質問画面は
+    `fix-risk.ts`（純関数）、起票は`tasks.ts`、ジョブは`lib/dispatch/release-fix-jobs.ts`と`scripts/run-release-fix.sh`、質問画面は
     `publish-question-form.tsx`。設計は[multi-agent/release.md](multi-agent/release.md)「新方式の公開フロー」
   - **リリース候補の修正系列は`ReleaseFixSeries`**（#4317）。判断は[`lib/release-fix-series.ts`](../src/lib/release-fix-series.ts)（純関数）、
     起案・巡回・作り直しは[`lib/release-fix-series-run.ts`](../src/lib/release-fix-series-run.ts)、作り直しの実行は画面と共通の

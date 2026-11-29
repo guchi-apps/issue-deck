@@ -25,7 +25,7 @@ export const PUBLISH_CHECK_LABELS: Record<PublishCheckKind, string> = {
   prerequisites: "公開前の前提",
 };
 
-export type PublishQuestionKind = "choice" | "risky" | "exhausted" | "review_failed";
+export type PublishQuestionKind = "choice" | "risky" | "exhausted" | "review_failed" | "manual";
 export type PublishQuestionOption = { key: string; label: string; description: string | null };
 
 /** 回答を待っている質問（#5714） */
@@ -55,6 +55,8 @@ export type PublicationView = {
   question: PublishQuestionView | null;
   /** 自動修正の往復回数と、修正に使った費用（#5714） */
   fix: { rounds: number; maxRounds: number; costUsd: number; costLimitUsd: number };
+  /** この公開のために起票した作業 */
+  tasks: { kind: "manual" | "post_release"; issueNumber: number; title: string }[];
   /** 全体レビューの結果を使わずに公開する（利用者の回答） */
   waivedReview: boolean;
   startedAt: string;
