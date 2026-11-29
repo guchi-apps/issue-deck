@@ -69,4 +69,36 @@ describe("decideAutopilot", () => {
     expect(decideAutopilot(input({ phase: "awaiting_approval", candidateRunStatus: "needs_attention" }))).toMatchObject({ action: "stop" });
     expect(decideAutopilot(input({ phase: "preparing", contract: ready }))).toEqual({ action: "wait" });
   });
+
+  // #5695: 全体レビューが進まない・未確認範囲で止まったまま、自動公開が「動いている」表示で放置されない
+  const unverified = verification({ state: "needs_check", stage: { kind: "needs_check", autoReevaluated: true, items: ["check_unconfirmed"] } });
+  const stuck = verification({ state: "waiting", progress: null, updatedAt: "2026-11-28T00:00:00Z", awaitingIntegration: false });
+
+  it("結果を出さないまま止まった全体レビューは、系列が動いていても止めて再実行を伴う再開へ渡す", () => {
+    const now = new Date(createdAt.getTime() + 11 * 60_000);
+    expect(decideAutopilot(input({ now, verification: stuck }))).toEqual({ action: "stop", reason: "review_stalled", notify: true });
+    expect(decideAutopilot(input({ now, verification: stuck, runActive: true }))).toMatchObject({ reason: "review_stalled" });
+    // 開始直後（ジョブが作られるまでの間）は待つ
+    expect(decideAutopilot(input({ verification: { ...stuck, aiReview: { ...stuck.aiReview, updatedAt: new Date(createdAt.getTime() + 30_000).toISOString() } } }))).toEqual({ action: "wait" });
+  });
+
+  it("統合検証の結果待ちの間は、進まない全体レビューでも止めない（再実行を受け付けないため）", () => {
+    const now = new Date(createdAt.getTime() + 11 * 60_000);
+    const pending = { ...stuck, integration: { state: "running" } } as unknown as ReleaseVerificationSummary;
+    expect(decideAutopilot(input({ now, verification: pending }))).toEqual({ action: "wait" });
+  });
+
+  it("系列が全体レビューの未確認・失敗で止まったら、全体レビューの理由で止める", () => {
+    expect(decideAutopilot(input({ candidateRunStatus: "needs_attention", verification: unverified }))).toEqual({
+      action: "stop",
+      reason: "review_unverified",
+      notify: false,
+      fromRun: true,
+    });
+    expect(decideAutopilot(input({ candidateRunStatus: "stopped", verification: verification({ state: "failed" }) }))).toMatchObject({ reason: "review_stalled" });
+    // 統合検証の結果待ち・全体レビューが原因でない停止は従来どおり
+    const pending = verification({ state: "failed" }, { state: "waiting" });
+    expect(decideAutopilot(input({ candidateRunStatus: "stopped", verification: pending }))).toMatchObject({ reason: "run_stopped" });
+    expect(decideAutopilot(input({ candidateRunStatus: "stopped", verification: verification({ state: "passed" }) }))).toMatchObject({ reason: "run_stopped" });
+  });
 });

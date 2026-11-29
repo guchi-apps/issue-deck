@@ -4,12 +4,18 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useNow } from "@/hooks/use-now";
 import { describeAutoPublishView, type AutoPublishStepState, type AutoPublishView } from "@/lib/release-autopilot-view";
 import type { RcCandidateView } from "@/lib/release-rc-run";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 import { cn } from "@/lib/utils";
 
-export function autoPublishViewOf(candidate: RcCandidateView | null, verification: ReleaseVerificationSummary | null): AutoPublishView | null {
+export function autoPublishViewOf(
+  candidate: RcCandidateView | null,
+  verification: ReleaseVerificationSummary | null,
+  /** 現在時刻（`useNow`）。全体レビューが進まないことの判定に使う（#5695） */
+  nowMs: number | null = null,
+): AutoPublishView | null {
   if (!candidate) return null;
   return describeAutoPublishView({
     phase: candidate.phase,
@@ -18,6 +24,7 @@ export function autoPublishViewOf(candidate: RcCandidateView | null, verificatio
     importing: candidate.revisions.some((revision) => revision.status === "requested"),
     productionStopped: Boolean(candidate.production?.stopReason),
     verification,
+    nowMs,
   });
 }
 
@@ -50,7 +57,8 @@ export function ReleaseAutoPublishCard({ candidate, repositoryFullName, verifica
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const view = autoPublishViewOf(candidate, verification);
+  const nowMs = useNow(30_000, Boolean(candidate.autoPublish));
+  const view = autoPublishViewOf(candidate, verification, nowMs);
   if (!view) return null;
   const [owner, repo] = repositoryFullName.split("/");
 

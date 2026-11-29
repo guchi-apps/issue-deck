@@ -257,7 +257,8 @@ export function ReleasePullRequestOverview({
     reload();
   };
   // 本番公開の全自動の候補は、工程と操作をカードにまとめる。動いている間（mainマージ前）は手動の操作を出さない
-  const autoView = autoPublishViewOf(rcCandidate, state.previousResults ? null : verification);
+  const autoNow = useNow(30_000, Boolean(rcCandidate?.autoPublish));
+  const autoView = autoPublishViewOf(rcCandidate, state.previousResults ? null : verification, autoNow);
   const hideManual = autoView?.hideManual === true;
   // 新方式の候補では、修正の自動継続の入口を「おまかせで公開承認まで進める」1つにする（#5138・#5369）。
   // 自動修正で解消できない要確認（指摘0件）のときは、ボタンでなく再実行・判断への案内を出す
