@@ -5,7 +5,7 @@
 import type { Publication } from "@prisma/client";
 
 import { db } from "@/lib/db";
-import { createIssue } from "@/lib/github/issues-api";
+import { createIssue, fetchIssue, updateIssue } from "@/lib/github/issues-api";
 import type { ReportedTask } from "@/lib/publish-flow/fix-report";
 import { findRecentOpenIssueByMarker } from "@/lib/publish-flow/github";
 import { reviewFindingId } from "@/lib/release-review-result";
@@ -30,6 +30,9 @@ async function record(publicationId: string, kind: "manual" | "post_release", is
     update: {},
   });
 }
+
+const followUpMarker = (publicationId: string, key: string) => `<!-- issue-deck:publication-followup:${publicationId}:${key} -->`;
+const itemMarker = (key: string) => `<!-- issue-deck:publication-item:${key} -->`;
 
 async function file(
   ctx: Context,
@@ -67,13 +70,13 @@ export function fileFollowUp(ctx: Context, publication: Publication, input: { ke
     kind: "post_release",
     title: input.title,
     body: input.body,
-    marker: `<!-- issue-deck:publication-followup:${publication.id}:${input.key} -->`,
+    marker: followUpMarker(publication.id, input.key),
   });
 }
 
 /**
- * 公開後の作業と、公開を止めなかった指摘を1件にまとめて起票する。同じ指摘がopenなIssueに
- * 載っていれば足さない。起票するものが無ければ何もしない
+ * 公開後の作業と、公開を止めなかった指摘を1件にまとめて起票する。この公開で起票済みのIssueがあれば
+ * 本文へ追記する。同じ指摘がopenなIssueに載っていれば足さない。足すものが無ければ何もしない
  */
 export async function filePostRelease(
   ctx: Context,
@@ -93,15 +96,41 @@ export async function filePostRelease(
   const fresh: { key: string; line: string }[] = [];
   for (const item of items) {
     if (fresh.some((f) => f.key === item.key)) continue;
-    if ((await findOpenIssue(publication.repositoryFullName, `<!-- issue-deck:publication-item:${item.key} -->`)) === null) {
+    if ((await findOpenIssue(publication.repositoryFullName, itemMarker(item.key))) === null) {
       fresh.push(item);
     }
   }
   if (fresh.length === 0) return null;
-  const filed = await fileFollowUp(ctx, publication, {
-    key: "post-release",
-    title: `公開後に対応すること（${publication.branch}）`,
-    body: ["公開は止めていません。", "", ...fresh.map((f) => `${f.line} <!-- issue-deck:publication-item:${f.key} -->`)].join("\n"),
+  const title = `公開後に対応すること（${publication.branch}）`;
+  const lines = (list: typeof fresh) => list.map((f) => `${f.line} ${itemMarker(f.key)}`);
+
+  const marker = followUpMarker(publication.id, "post-release");
+  // 手元のDBは反映が遅れうるので、GitHubを先に見て、本文と状態は実物を読む
+  const number =
+    (await findRecentOpenIssueByMarker(ctx.owner, ctx.repo, marker, ctx.token)) ??
+    (await findOpenIssue(publication.repositoryFullName, marker));
+  const existing = number === null ? null : await fetchIssue(ctx.owner, ctx.repo, number, ctx.token);
+  if (number !== null && existing?.state === "open") {
+    const body = existing.body ?? "";
+    const missing = fresh.filter((f) => !body.includes(itemMarker(f.key)));
+    if (missing.length === 0) return null;
+    await updateIssue(ctx.owner, ctx.repo, number, ctx.token, { body: [body, "", ...lines(missing)].join("\n") });
+    await record(publication.id, "post_release", number, title);
+    return number;
+  }
+
+  const created = await createIssue(ctx.owner, ctx.repo, ctx.token, {
+    title,
+    body: [
+      "公開は止めていません。",
+      "",
+      ...lines(fresh),
+      "",
+      `本番リリース ${publication.branch}（PR #${publication.pullRequestNumber}）で起票しました。`,
+      "",
+      marker,
+    ].join("\n"),
   });
-  return filed.issueNumber;
+  await record(publication.id, "post_release", created.number, title);
+  return created.number;
 }

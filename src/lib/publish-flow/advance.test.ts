@@ -33,8 +33,10 @@ const mocks = vi.hoisted(() => ({
   requestFix: vi.fn(),
   rerunReview: vi.fn(),
   createIssue: vi.fn(),
+  updateIssue: vi.fn(),
   createPullRequest: vi.fn(),
   deleteBranch: vi.fn(),
+  push: vi.fn(),
 }));
 
 /** 条件は等値と`null`だけを解釈する簡易なテーブル */
@@ -45,7 +47,9 @@ function table(rows: () => Record<string, unknown>[]) {
       return list ? list.includes(row[key]) : (row[key] ?? null) === value;
     });
   return {
-    findMany: async () => rows().map((r) => ({ ...r })),
+    // `status`の条件だけは効かせる（後始末の対象選びが依存する）
+    findMany: async ({ where }: { where?: Record<string, unknown> } = {}) =>
+      rows().filter((r) => !where?.status || match(r, { status: where.status })).map((r) => ({ ...r })),
     findFirst: async ({ where }: { where?: Record<string, unknown> } = {}) => rows().filter((r) => match(r, where)).at(-1) ?? null,
     create: async ({ data }: { data: Record<string, unknown> }) => {
       const row = { id: `r${rows().length + 1}`, costUsd: null, finishedAt: null, answeredAt: null, ...data };
@@ -102,13 +106,18 @@ vi.mock("@/lib/db", () => {
 });
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: async () => "token" }));
 vi.mock("@/lib/publish-flow/flow-setting", () => ({ isPublishFlowEnabled: async () => true }));
-vi.mock("@/lib/publish-flow/push", () => ({ sendPublishPush: async () => undefined }));
+vi.mock("@/lib/publish-flow/push", () => ({ sendPublishPush: mocks.push }));
 vi.mock("@/lib/publish-flow/github", () => ({
   fetchCompareCommitMessages: async () => [],
   fetchWorkflowRunByTitle: async () => null,
   mergeIntoBranch: mocks.mergeIntoBranch,
   findPullRequestNumberByHead: async () => null,
-  findRecentOpenIssueByMarker: async () => null,
+  findRecentOpenIssueByMarker: async (_o: string, _r: string, marker: string) =>
+    mocks.createIssue.mock.calls.some(
+      (call, i) => mocks.createIssue.mock.settledResults[i]?.type === "fulfilled" && String(call[3].body).includes(marker),
+    )
+      ? 99
+      : null,
 }));
 vi.mock("@/lib/github/actions-api", () => ({
   mergePullRequest: mocks.merge,
@@ -150,7 +159,11 @@ vi.mock("@/lib/github/request", () => ({
   GITHUB_API: "https://api",
   githubFetch: async () => ({ ok: true, json: async () => ({ state: world.issueState }) }),
 }));
-vi.mock("@/lib/github/issues-api", () => ({ createIssue: mocks.createIssue }));
+vi.mock("@/lib/github/issues-api", () => ({
+  createIssue: mocks.createIssue,
+  updateIssue: mocks.updateIssue,
+  fetchIssue: async () => ({ state: world.issueState, body: mocks.createIssue.mock.calls.at(-1)?.[3].body ?? "" }),
+}));
 vi.mock("@/lib/dispatch/release-verify-jobs", () => ({ requestReleaseVerifyJob: mocks.verify }));
 vi.mock("@/lib/dispatch/release-review-start", () => ({ requestReleaseReviewAfterIntegration: vi.fn() }));
 vi.mock("@/lib/release-prerequisites-run", () => ({ loadPrerequisiteBlockersForPrNumbers: async () => [] }));
@@ -163,7 +176,8 @@ vi.mock("@/lib/release-develop-sync-run", () => ({ ensureDevelopSync: async () =
 
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { advanceActivePublications, advancePublication, answerPublication, cancelPublication } from "@/lib/publish-flow/advance";
-import { applyReleaseFixReport } from "@/lib/publish-flow/fix";
+import { applyReleaseFixReport, progressFix } from "@/lib/publish-flow/fix";
+import { filePostRelease } from "@/lib/publish-flow/tasks";
 
 const verificationFor = (headSha: string, state = "passed") =>
   ["integration", "ai_review"].map((kind) => ({ kind, state, baseSha: "main1", headSha }));
@@ -200,6 +214,8 @@ beforeEach(() => {
   });
   mocks.rerunReview.mockReset().mockResolvedValue({ ok: true });
   mocks.createIssue.mockReset().mockResolvedValue({ number: 99 });
+  mocks.updateIssue.mockReset();
+  mocks.push.mockReset();
   world.publication = {
     id: "p1",
     repositoryFullName: "guchi-apps/issue-deck",
@@ -611,8 +627,8 @@ describe("本番反映の失敗（#5715）", () => {
     world.deploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01T00:00:00Z", headSha: "mergesha", htmlUrl: "run1" };
     await advancePublication("p1");
 
-    mocks.dispatch.mockReset().mockRejectedValueOnce(new Error("network"));
-    await expect(answer("rollback")).rejects.toThrow("network");
+    mocks.dispatch.mockReset().mockRejectedValueOnce(new GithubApiError(422, "rejected"));
+    await expect(answer("rollback")).rejects.toThrow("rejected");
     expect(world.questions[0].answeredAt).toBeNull();
     await advancePublication("p1");
     expect(world.publication.status).toBe("your_turn");
@@ -637,5 +653,112 @@ describe("本番反映の失敗（#5715）", () => {
     expect(fix).toMatchObject({ status: "pending", userOrdered: true });
     expect(String(fix.instruction)).toContain("失敗したジョブ: build");
     expect(String(fix.instruction)).toContain("利用者の指示: ビルドだけ直して");
+  });
+});
+
+describe("止めない改善（#5745）", () => {
+  const rollbackable = "on:\n  workflow_dispatch:\n    inputs:\n      rollback_ref:\n        type: string\njobs:\n";
+  const failedDeploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01T00:00:00Z", headSha: "mergesha", htmlUrl: "run1" };
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+
+  /** 戻すデプロイの起動が、成否の分からない失敗で終わった状態にする */
+  async function ambiguousRollback() {
+    world.deployText = rollbackable;
+    await advancePublication("p1");
+    pushVersionCommit();
+    await advancePublication("p1");
+    world.deploy = { ...failedDeploy };
+    await advancePublication("p1");
+    mocks.dispatch.mockReset().mockRejectedValueOnce(new GithubApiError(502, "bad gateway"));
+    await expect(answer("rollback")).rejects.toThrow("bad gateway");
+  }
+
+  it("起動直後の再回答は二重に起動せず、時間をおけば起動し直せる", async () => {
+    await ambiguousRollback();
+    expect(await answer("rollback")).toMatchObject({ ok: false });
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+
+    world.publication.rollbackRequestedAt = minutesAgo(6);
+    expect((await answer("rollback")).ok).toBe(true);
+    expect(mocks.dispatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("戻すデプロイが起動していなければ、再実行の成功で完了する", async () => {
+    await ambiguousRollback();
+    world.deploy = { ...failedDeploy, conclusion: "success" };
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("your_turn");
+
+    world.publication.rollbackRequestedAt = minutesAgo(6);
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "done", rollbackTag: null });
+    expect(world.questions[0].answerKey).toBe("superseded");
+  });
+
+  it("失敗に見えた起動が実行されていれば、回答なしで見届ける", async () => {
+    await ambiguousRollback();
+    world.deploy = { ...failedDeploy, id: 3, conclusion: "success", createdAt: new Date().toISOString() };
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "cancelled" });
+    expect(String(world.publication.reason)).toContain("前の版v1.0.0へ戻しました");
+  });
+
+  it("修正だけの公開は、PR作成前の手作業を「完了した」と答えたら修正を作り直す", async () => {
+    Object.assign(world.publication, { kind: "hotfix", step: "fix", pullRequestNumber: null });
+    world.fixes = [{ id: "f1", sequence: 1, mode: "fix", status: "manual", instruction: "直す", costUsd: 1, budgetUsd: 10 }];
+    world.questions = [{ id: "q1", publicationId: "p1", fixId: "f1", answerKey: "done", answeredAt: new Date() }];
+    await advancePublication("p1");
+    expect(world.fixes).toHaveLength(2);
+    expect(world.fixes[1]).toMatchObject({ status: "queued", userOrdered: true });
+    expect(String(world.fixes[1].instruction)).toContain("直す");
+  });
+
+  it("公開後に対応することは、2回目以降を同じIssueへ追記する", async () => {
+    await advancePublication("p1");
+    const context = { owner: "guchi-apps", repo: "issue-deck", token: "token" };
+    const publication = { ...world.publication } as unknown as Parameters<typeof filePostRelease>[1];
+    await filePostRelease(context, publication, { suggestions: [], notes: [{ title: "一つ目", body: "a" }] });
+    await filePostRelease(context, publication, { suggestions: [], notes: [{ title: "二つ目", body: "b" }] });
+    expect(mocks.createIssue).toHaveBeenCalledTimes(1);
+    expect(mocks.updateIssue).toHaveBeenCalledTimes(1);
+    expect(mocks.updateIssue.mock.calls[0][4].body).toMatch(/一つ目[\s\S]*二つ目/);
+  });
+
+  it("後処理がGitHubに拒まれ続けても、通知は1回だけ", async () => {
+    world.records = withFindings("frozen");
+    await advancePublication("p1");
+    await applyReleaseFixReport("job1", "subpc", "succeeded", null, { outcome: "manual", manualSteps: [{ title: "登録", body: "手順" }] });
+    mocks.createIssue.mockRejectedValue(new GithubApiError(422, "rejected"));
+    await advancePublication("p1");
+    await advancePublication("p1");
+    await advancePublication("p1");
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(world.publication).toMatchObject({ status: "your_turn", step: "fix" });
+  });
+
+  it("終わった公開の後始末が拒まれたら打ち切って、1回だけ知らせる", async () => {
+    world.publication.status = "done";
+    world.fixes = [{ id: "f1", publicationId: "p1", sequence: 1, mode: "reapply", status: "reporting", report: { outcome: "pushed", postRelease: [] }, pushBranch: "release-fix/1-1", instruction: "戻す", costUsd: 0, budgetUsd: 0 }];
+    mocks.createPullRequest.mockRejectedValue(new GithubApiError(422, "rejected"));
+    mocks.createIssue.mockRejectedValue(new GithubApiError(422, "disabled"));
+    await advanceActivePublications();
+    await advanceActivePublications();
+    expect(world.fixes[0].status).toBe("failed");
+    expect(mocks.createPullRequest).toHaveBeenCalledTimes(1);
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+  });
+
+  it("結果の未着を確定する直前に届いた報告は上書きしない", async () => {
+    world.records = withFindings("frozen");
+    await advancePublication("p1");
+    const read = { ...world.fixes[0] };
+    Object.assign(world.fixes[0], { status: "reporting" });
+    const step = await progressFix({ owner: "o", repo: "r", token: "t" }, world.publication as never, { ...read, jobId: null } as never, {
+      prNumber: 10,
+      baseSha: "main1",
+      headSha: "frozen",
+    });
+    expect(step).toEqual({ kind: "wait" });
+    expect(world.fixes[0].status).toBe("reporting");
   });
 });
