@@ -21,6 +21,15 @@ Usage: scripts/submit-plan.sh <plan-file>
 EOF
 }
 
+# 待ち方がエージェントで違うので、扱いを書いていない種別は登録する前に止める（#5728）
+case "${ISSUE_DECK_AGENT:-claude}" in
+  claude | codex) ;;
+  *)
+    echo "Error: 対応していないエージェントです: $ISSUE_DECK_AGENT（指定できるのは claude codex）" >&2
+    exit 1
+    ;;
+esac
+
 [[ $# -eq 1 ]] || { usage; exit 1; }
 PLAN_FILE="$1"
 [[ -s "$PLAN_FILE" ]] || { echo "Error: 計画ファイルが無いか空です: $PLAN_FILE" >&2; exit 1; }
@@ -91,7 +100,7 @@ print(json.dumps({
     "waitSeconds": int(wait_seconds),
     "planBaseSha": plan_base_sha or None,
     "remoteControlUrl": None,
-    "agent": os.environ.get("ISSUE_DECK_AGENT") if os.environ.get("ISSUE_DECK_AGENT") in ("claude", "codex") else "claude",
+    "agent": os.environ.get("ISSUE_DECK_AGENT") or "claude",
 }, ensure_ascii=False))
 PY
 }

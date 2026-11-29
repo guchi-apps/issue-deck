@@ -142,10 +142,15 @@ session_transcript_path() {
   local session="$1" cwd session_id dir path
   [[ -n "$session" ]] || return 1
 
-  if [[ "$(session_state_agent_kind "$session" 2>/dev/null || true)" == "codex" ]]; then
-    session_codex_transcript_path "$session"
-    return $?
-  fi
+  # 転記の置き場はエージェントごとに違う。**知らない種別をClaude Codeの置き場で探さない**（#5728）
+  case "$(session_state_agent_kind "$session" 2>/dev/null || true)" in
+    codex)
+      session_codex_transcript_path "$session"
+      return $?
+      ;;
+    claude | "") ;;
+    *) return 1 ;;
+  esac
 
   cwd="$(session_transcript_record_field "$session" cwd 2>/dev/null || true)"
   [[ -n "$cwd" ]] || cwd="$(session_transcript_cwd "$session" 2>/dev/null || true)"

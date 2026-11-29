@@ -247,7 +247,7 @@ fi
 CODEX_SUPPLEMENT="$LAUNCHER_SCRIPTS_DIR/prompts/codex-supplement.md"
 # **読み替えが無いままCodexで起こさない**（#2377）。Claude Code前提の記述（Plan mode・承認
 # プロンプト・ツール名）だけが残ったプロンプトを渡すと、存在しない手順を待って止まる。
-if [[ "$AGENT_KIND" != "claude" && ! -f "$CODEX_SUPPLEMENT" ]]; then
+if [[ "$AGENT_KIND" == "codex" && ! -f "$CODEX_SUPPLEMENT" ]]; then
   echo "Error: $CODEX_SUPPLEMENT がありません（$AGENT_KIND で起動するには必要です）。" >&2
   exit 1
 fi
@@ -804,7 +804,7 @@ if agent_kind == "codex":
         "投稿されていることを確かめ、"
         "**コマンドが失敗して投稿されていないときだけ**上記のとおり手で投稿します"
     )
-else:
+elif agent_kind == "claude":
     plan_instructions = (
         "ラベルに `21.plan-required` が含まれる場合は、実装前にPlan modeでアプローチ・変更範囲・"
         "懸念点をまとめて提示し、承認を得てから実装に入ってください"
@@ -822,6 +822,9 @@ else:
         "次の応答で`ExitPlanMode`だけを呼んでください**（同じ応答で呼ぶと計画本文が"
         "Claudeアプリの承認画面へ渡らず、フックが差し戻します。#3136）"
     )
+else:
+    # 計画の出し方が分からない種別を、Claude Codeの手順で起こさない（#5728）
+    sys.exit(f"Error: 対応していないエージェントです: {agent_kind}")
 
 # `21.plan-required`が無いセッションでは計画を出さないので、計画の書き方・計画レビューへの応答・
 # PR直前の計画レビュー待ちを丸ごと載せない（#3023。issue-deck自身のひな形は#3021）。ひな形側で
@@ -890,7 +893,7 @@ rm -f "$ISSUE_JSON_FILE"
 # そのままにして、**道具の名前が変わる箇所の読み替え**（Plan mode・承認プロンプト・ツール名）だけを
 # 差分として追記する。手順そのものが変わる計画の出し方は、上の`{{PLAN_INSTRUCTIONS}}`で本文を
 # 差し替えてある（#2551）。
-if [[ "$AGENT_KIND" != "claude" && -f "$CODEX_SUPPLEMENT" ]]; then
+if [[ "$AGENT_KIND" == "codex" && -f "$CODEX_SUPPLEMENT" ]]; then
   agent_cli_append_codex_supplement "$CODEX_SUPPLEMENT" "$PROMPT_FILE" "$LAUNCHER_SCRIPTS_DIR"
 fi
 

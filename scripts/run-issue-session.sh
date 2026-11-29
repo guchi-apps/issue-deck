@@ -91,6 +91,8 @@ source "$SCRIPT_DIR/lib/agent-allowed-tools.sh"
 # セッションが無いという分かりにくい形になる。
 agent_cli_resolve_kind "${ISSUE_DECK_AGENT:-}" || exit 1
 AGENT_KIND="$AGENT_CLI_KIND"
+# フックと`submit-plan.sh`はこの語をそのまま読むので、解決後の形（小文字・指定なしは`claude`）で渡す
+export ISSUE_DECK_AGENT="$AGENT_KIND"
 AGENT_COMMAND="$(agent_cli_command_name "$AGENT_KIND")"
 AGENT_DISPLAY_NAME="$(agent_cli_display_name "$AGENT_KIND")"
 
@@ -228,10 +230,14 @@ dispatch_host_name() {
 # 取得できなくても受付コメント自体は投稿するため、空を返して安全な表示へ倒す。
 session_agent_model() {
   local model app_base_url response
-  if [[ "$AGENT_KIND" == "codex" ]]; then
-    printf '%s' "${ISSUE_DECK_CODEX_MODEL:-}"
-    return 0
-  fi
+  case "$AGENT_KIND" in
+    codex)
+      printf '%s' "${ISSUE_DECK_CODEX_MODEL:-}"
+      return 0
+      ;;
+    claude) ;;
+    *) return 0 ;;
+  esac
 
   model="$(dispatch_env_value ISSUE_DECK_CLAUDE_MODEL)"
   if [[ -n "$model" ]]; then
@@ -1120,11 +1126,16 @@ fi
 # ここからコピーすれば実装を始められる。
 echo
 if [[ "$RESUME_CONVERSATION" == "1" ]]; then
-  if [[ "$AGENT_KIND" == "codex" ]]; then
-    echo "#$ISSUE_NUMBER: 前回の会話を引き継ぎます（codex resume）。新しい会話で始めるには ISSUE_DECK_CLAUDE_RESUME=0 を渡してください。"
-  else
-    echo "#$ISSUE_NUMBER: 前回の会話を引き継ぎます（$CLAUDE_RESUME_FLAG）。新しい会話で始めるには ISSUE_DECK_CLAUDE_RESUME=0 を渡してください。"
-  fi
+  # `RESUME_CONVERSATION`が1になるのは上で扱いを書いた種別だけ
+  case "$AGENT_KIND" in
+    codex) RESUME_HOW="codex resume" ;;
+    claude) RESUME_HOW="$CLAUDE_RESUME_FLAG" ;;
+    *)
+      agent_cli_unknown_kind "$AGENT_KIND"
+      exit 1
+      ;;
+  esac
+  echo "#$ISSUE_NUMBER: 前回の会話を引き継ぎます（$RESUME_HOW）。新しい会話で始めるには ISSUE_DECK_CLAUDE_RESUME=0 を渡してください。"
 fi
 echo "#$ISSUE_NUMBER: セッションへ次の文面を渡します。もし起動直後に何も始まらなければ、これを貼り付けてください。"
 # 概要・オプション・開発環境（#1559）を足したぶん複数行になる。**インデントを付けない。**
@@ -1147,7 +1158,8 @@ echo
 # **Codexにはこのフラグが無い。** 相当する設定（`--sandbox`・`--ask-for-approval`）は
 # `scripts/lib/agent-cli.sh`が組み立てる。
 AGENT_LAUNCH_ARGS=()
-if [[ "$AGENT_KIND" == "claude" ]]; then
+case "$AGENT_KIND" in
+claude)
   PERMISSION_MODE="${ISSUE_DECK_CLAUDE_PERMISSION_MODE:-auto}"
   AGENT_LAUNCH_ARGS=(--permission-mode "$PERMISSION_MODE" ${CLAUDE_EXTRA_ARGS[@]+"${CLAUDE_EXTRA_ARGS[@]}"})
   if [[ -n "${ISSUE_DECK_CLAUDE_MODEL:-}" ]]; then
@@ -1167,7 +1179,8 @@ if [[ "$AGENT_KIND" == "claude" ]]; then
     echo "#$ISSUE_NUMBER: サブエージェント（Explore等）はモデル $SUBAGENT_MODEL で動かします（forkは親のモデルのまま）。"
   fi
   echo "#$ISSUE_NUMBER: ${AGENT_DISPLAY_NAME}セッション「$SESSION_NAME」を権限モード $PERMISSION_MODE で起動します..."
-else
+  ;;
+codex)
   # 第2引数はワークスペースの根。ここは`cd`済みでworktreeそのものだが、**明示して渡す**
   # （gitの管理領域を`--add-dir`で開ける判定に使うので、暗黙の`$PWD`に頼らない。#2529）。
   agent_cli_build_codex_args "$CODEX_RESUME_THREAD" "$PWD"
@@ -1181,7 +1194,13 @@ else
   # 順序は挙動に影響しない**が、起動ログに出す引数は素の分だけにして読めるようにしておく。
   AGENT_LAUNCH_ARGS=(${AGENT_CLI_ARGS[@]+"${AGENT_CLI_ARGS[@]}"} ${CODEX_HOOK_ARGS[@]+"${CODEX_HOOK_ARGS[@]}"})
   echo "#$ISSUE_NUMBER: ${AGENT_DISPLAY_NAME}セッション「$SESSION_NAME」を起動します（${AGENT_CLI_ARGS[*]}）..."
-fi
+  ;;
+*)
+  # 起動引数の組み立て方が無い種別を、他のCLIの引数で起こさない（#5728）
+  agent_cli_unknown_kind "$AGENT_KIND"
+  exit 1
+  ;;
+esac
 # 受付コメント（#1119）は`claude`を起動する直前に投げる。**ここより後ろには置けない**
 # （`claude`はフォアグラウンドで走り、戻ってくるのはセッションが終わったとき）。
 report_session_started_to_issue_deck

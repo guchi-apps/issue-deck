@@ -79,7 +79,8 @@ login_expiry_scan() {
   local -a found=()
   while IFS= read -r session; do
     [[ "$session" =~ ^(.+)-issue-([1-9][0-9]*)$ ]] || continue
-    [[ "$(session_state_agent_kind "$session" 2>/dev/null || true)" == "codex" ]] && continue
+    # ログイン切れの引き上げはClaude Codeだけの仕組み
+    [[ "$(session_state_agent_kind "$session" 2>/dev/null || true)" == "claude" ]] || continue
     login_expiry_session_expired "$session" || continue
     transcript="$(session_transcript_path "$session" 2>/dev/null || true)"
     mtime="$(stat -c %Y "$transcript" 2>/dev/null || stat -f %m "$transcript" 2>/dev/null || printf 0)"

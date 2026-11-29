@@ -621,9 +621,10 @@ session_state_write_descriptor() {
 
 # そのセッションを動かしているエージェントCLIの種別（#2519）。
 #
-# **記述子が無い・`agent`が無い・知らない語のときは`claude`**。追加指示の送り方を決める値で、
-# 迷ったら従来どおりの経路（3段階プロトコル）へ倒す——`codex`へ倒すと、Claude Codeの
-# セッションに対して宛先の無い`codex queue`を打つことになる。
+# **記述子が無い・`agent`が無いときは`claude`**（#2519より前の記述子には`agent`が無い）。
+# 書かれている語は**知らないものでもそのまま返す**（#5728）。`claude`へ読み替えると、別のCLIの
+# セッションへClaude Code向けの操作（`send-keys`・転記の読み方）が当たる。呼び出し側は
+# `case`で列挙し、知らない語では何もせず止める。
 session_state_agent_kind() {
   local session="$1" file agent
   file="$(session_state_descriptor_file "$session" 2>/dev/null || true)" || {
@@ -631,11 +632,7 @@ session_state_agent_kind() {
     return 0
   }
   agent="$(session_state_field "$file" agent 2>/dev/null || true)"
-  if [[ "$agent" == "codex" ]]; then
-    printf 'codex'
-  else
-    printf 'claude'
-  fi
+  printf '%s' "${agent:-claude}"
 }
 
 # 記述子から1つの値を取り出す。見つからなければ非0で返る。
