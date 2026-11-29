@@ -77,7 +77,7 @@ import { filePostRelease } from "@/lib/publish-flow/tasks";
 import { fetchCompareCommitMessages, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
 import { sendPublishPush } from "@/lib/publish-flow/push";
 import { loadDeployFailure, planRollback } from "@/lib/publish-flow/recovery";
-import { decideRollbackStep, deployFailedQuestion, hotfixInstruction } from "@/lib/publish-flow/recovery-decide";
+import { decideRollbackStep, deployFailedQuestion, hotfixInstruction, isRollbackRun } from "@/lib/publish-flow/recovery-decide";
 import { PUBLISH_BUMP_LABELS, type PublishStatus, type PublishStep } from "@/lib/publish-flow/types";
 import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
@@ -576,7 +576,7 @@ async function askDeployFailed(
 
 /** 前の版へ戻すデプロイを見届ける。終わったらmainをdevelopへ戻し、公開は「中止（戻した）」で閉じる */
 async function runRollback(ctx: Context, publication: Publication, mergeSha: string): Promise<Tick> {
-  const runs = await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token);
+  const runs = (await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token)).filter((r) => isRollbackRun(r, publication.id));
   const step = decideRollbackStep({ runs, requestedAt: publication.rollbackRequestedAt!, now: new Date() });
   if (step.kind === "wait") return wait(publication);
   if (step.kind === "missing") {
@@ -603,10 +603,10 @@ async function runRollback(ctx: Context, publication: Publication, mergeSha: str
   return "stay";
 }
 
-/** 起動を依頼した時刻より後に作られたデプロイがあるか。失敗した実行の再実行は作成時刻が変わらないので数えない */
-async function rollbackLaunched(ctx: Context, mergeSha: string, requestedAt: Date): Promise<boolean> {
+/** この公開が依頼した「戻すデプロイ」の実行があるか。同じSHAの他のデプロイは数えない */
+async function rollbackLaunched(ctx: Context, mergeSha: string, publicationId: string): Promise<boolean> {
   const runs = await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token);
-  return runs.some((run) => new Date(run.createdAt).getTime() >= requestedAt.getTime() - 5_000);
+  return runs.some((run) => isRollbackRun(run, publicationId));
 }
 
 /**
@@ -618,7 +618,7 @@ async function startRollback(ctx: Context, publication: Publication, answer: Ans
   const plan = await planRollback(ctx, { baseSha: publication.baseSha, mergeSha: publication.mergeSha });
   if (!plan.ok) return refuse(plan.reason);
   const previous = publication.rollbackRequestedAt;
-  const dispatched = previous ? await rollbackLaunched(ctx, publication.mergeSha, previous) : false;
+  const dispatched = previous ? await rollbackLaunched(ctx, publication.mergeSha, publication.id) : false;
   if (!dispatched) {
     // 起動した可能性がある直前の依頼は、実行が現れるまで待つ。すぐ起動し直すと二重になる
     if (previous && Date.now() - previous.getTime() < ROLLBACK_LAUNCH_GRACE_MS) {
@@ -626,7 +626,9 @@ async function startRollback(ctx: Context, publication: Publication, answer: Ans
     }
     await db.publication.update({ where: { id: publication.id }, data: { rollbackTag: plan.tag, rollbackRequestedAt: new Date() } });
     try {
-      await dispatchWorkflow(ctx.owner, ctx.repo, "deploy.yml", "main", { rollback_ref: plan.tag }, ctx.token);
+      // rollback_requestは実行名に入り、他のデプロイと区別する
+      const inputs = { rollback_ref: plan.tag, rollback_request: publication.id };
+      await dispatchWorkflow(ctx.owner, ctx.repo, "deploy.yml", "main", inputs, ctx.token);
     } catch (error) {
       // GitHubが断ったなら起動していない。それ以外は起動した可能性があるので記録を残す
       if (error instanceof GithubApiError && error.status < 500) {
@@ -651,7 +653,7 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
     const unconfirmed = await findOpenQuestion(publication.id);
     if (unconfirmed?.kind !== "deploy_failed") return runRollback(ctx, publication, mergeSha);
     // 質問が開いたままなら、起動の成否が分からず記録だけが残っている
-    if (await rollbackLaunched(ctx, mergeSha, publication.rollbackRequestedAt)) {
+    if (await rollbackLaunched(ctx, mergeSha, publication.id)) {
       await supersedeQuestion(unconfirmed.id);
       await setRunning(publication);
       await recordEvent(publication.id, "rollback_requested", "前の版へ戻すデプロイが始まっていたため、続けて見届けます");
@@ -664,7 +666,8 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   const deployText = await fetchFileTextAtRef(ctx.owner, ctx.repo, ".github/workflows/deploy.yml", mergeSha, ctx.token);
   const hasVersionCheckWorkflow =
     classifyProductionTarget({ deployWorkflowText: deployText, releaseArtifactsWorkflowText: null }) === "deploy_version_check";
-  const runs = await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token);
+  // 戻すデプロイの実行は、今回の版の本番反映の結果に数えない
+  const runs = (await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token)).filter((r) => !isRollbackRun(r, publication.id));
   const run = [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)[0] ?? null;
   const versionCheckPassed =
     run?.status === "completed" && run.conclusion === "success" ? await hasVersionVerification(ctx.owner, ctx.repo, run, ctx.token) : false;
@@ -754,10 +757,12 @@ async function tick(ctx: Context, publication: Publication): Promise<Tick> {
   }
 
   if (head !== publication.headSha || base !== publication.baseSha) {
-    // 版ファイルと更新履歴だけが積まれた場合は最終確認へ。それ以外が混ざれば点検へ戻す
-    const version = publication.checkedSha ? await readVersion(ctx, head) : null;
+    // 版ファイルと更新履歴だけが積まれた場合は最終確認へ。それ以外が混ざれば点検へ戻す。
+    // baseが変わった場合はheadが同じでも別の候補なので、必ず点検し直す
+    const baseMoved = publication.baseSha !== null && base !== publication.baseSha;
+    const version = !baseMoved && publication.checkedSha ? await readVersion(ctx, head) : null;
     let versionOnly = false;
-    if (publication.checkedSha && head !== publication.checkedSha && version) {
+    if (!baseMoved && publication.checkedSha && head !== publication.checkedSha && version) {
       const diff = await compareBranches(ctx.owner, ctx.repo, publication.checkedSha, head, ctx.token);
       if (diff?.files) {
         const patches = await fetchComparePatches(ctx.owner, ctx.repo, publication.checkedSha, head, ctx.token);
@@ -766,7 +771,7 @@ async function tick(ctx: Context, publication: Publication): Promise<Tick> {
     }
     const shas = { headSha: head, baseSha: base };
     if (versionOnly) return moveTo(publication, "final", `版をv${version}へ上げました`, { ...shas, version });
-    if (head === publication.checkedSha) {
+    if (!baseMoved && head === publication.checkedSha) {
       await db.publication.update({ where: { id: publication.id }, data: shas });
       return "continue";
     }

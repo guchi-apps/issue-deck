@@ -1,5 +1,8 @@
 name: Deploy to Production
 
+# 戻すデプロイは依頼の識別子を実行名に入れ、issue-deckが他のデプロイと区別する（#5744）。通常は空で既定の名前
+run-name: ${{ inputs.rollback_request && format('rollback {0} {1}', inputs.rollback_ref, inputs.rollback_request) || '' }}
+
 on:
   push:
     branches:
@@ -10,6 +13,11 @@ on:
       # 指定して起動する。空なら従来どおりmainの先端を出し直す。全ジョブがこの版をチェックアウトする
       rollback_ref:
         description: "前の版へ戻すときのタグ（例: v1.2.3）。空ならmainの先端"
+        required: false
+        default: ""
+        type: string
+      rollback_request:
+        description: "戻すデプロイの依頼を区別する識別子（issue-deckが指定する）"
         required: false
         default: ""
         type: string

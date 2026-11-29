@@ -1469,6 +1469,8 @@ GitHubのマージ事実は古いpreparing/awaiting_approvalより優先して�
 | 最終確認 | コンフリクトとCI（版タグ検査を含む）・必須チェック。`22.merge-confirm-required`があれば確認を待つ | 合格し、mainがheadに含まれる。**headのSHAを指定してマージ** |
 | 本番反映 | `deploy.yml`の成功と稼働版の照合ステップを確かめ、`ensureDevelopSync`でmainをdevelopへ戻す | 稼働版の確認と同期の両方 |
 
+- **baseかheadが点検済みの候補から変われば点検へ戻る。** mainのSHAだけが変わってheadが同じ場合も別の候補として扱い、
+  版ファイルだけの追加とみなさない。全体レビューの免除もこの時点で解除する。
 - **mainが先に進んだら**、承認し直さずmainをリリースブランチへマージコミットで取り込み（forceしない）、点検へ戻る。
   版上げ済みでも、版がmainより新しくタグが未使用ならそのまま使い、追い越されていれば上げ直す
 - **止まったら**理由を出して`your_turn`にし、Push通知（種類は本番マージ待ち）を鳴らす。条件は毎回観測し直すので、
@@ -1492,6 +1494,9 @@ GitHubのマージ事実は古いpreparing/awaiting_approvalより優先して�
 | 公開の前に人にしかできない作業がある | 手作業Issueを起票して聞く（完了した／中止）。「完了した」はIssueのcloseを確かめてから続ける |
 | mainの取り込みが競合する | 競合解消のジョブ。解消できなければ理由を出して止まる |
 | 点検結果のコンフリクト・公開前の前提 | 理由を出して止まる |
+
+手作業Issueと公開後の作業の重複判定は、題と内容の両方で行う。題が同じでも手順が違えば別の作業として記録し、同じ報告の
+再処理では増えない。
 
 - **修正はDeskMiniのジョブ`RELEASE_FIX`**（`scripts/run-release-fix.sh`）。依頼した時点の先端に直して
   `release-fix/<番号>-<回>`へpushするだけで、**リリースブランチへ取り込むのはサーバー**（`fix.ts`）。
@@ -1559,13 +1564,13 @@ GitHubのマージ事実は古いpreparing/awaiting_approvalより優先して�
 | 回答 | すること |
 |---|---|
 | 自動で直して再公開 | 失敗した公開を「修正だけの公開へ引き継いだ」として閉じ（`cancelled`）、mainの先端から**修正だけの公開**（`Publication.kind=hotfix`・`originPublicationId`）を作る。失敗したジョブ名とログの末尾（秘密値は伏せる）を修正の指示に入れる |
-| 前の版へ戻す | `deploy.yml`を`rollback_ref=v<前の版>`で起動し（`rollbackTag`・`rollbackRequestedAt`）、起動後の実行の成功と稼働版の照合を見届ける。mainをdevelopへ戻してから「中止（前の版へ戻した）」で閉じる。今回の変更はmain・developに残る |
+| 前の版へ戻す | `deploy.yml`を`rollback_ref=v<前の版>`・`rollback_request=<公開のID>`で起動し（`rollbackTag`・`rollbackRequestedAt`）、実行名にこのIDを持つ実行の成功と稼働版の照合を見届ける（同じSHAの他のデプロイは数えない）。mainをdevelopへ戻してから「中止（前の版へ戻した）」で閉じる。今回の変更はmain・developに残る |
 | 自由記述だけ | 直し方の指示として、自動で直して再公開する |
 
 - **修正だけの公開**は`release/<番号>`をmainの先端から作り、先に修正ジョブを通す（差分が無いPRは作れないため）。
   修正を取り込んだらmain向けPRを作り、以降は通常の公開と同じ5工程（点検→自動修正→版上げ→最終確認→本番反映）を通る。
   修正が作れなければ「あなたの番」で止まる
-- **前の版へ戻せる条件**: `deploy.yml`が入力`rollback_ref`を持つ（`isRollbackCapableWorkflow`）、マージ前のmainの版の
+- **前の版へ戻せる条件**: `deploy.yml`が入力`rollback_ref`・`rollback_request`を持ち、`run-name`に`rollback_request`を入れる（`isRollbackCapableWorkflow`）、マージ前のmainの版の
   タグ`v<版>`がある、そのタグから今回のマージまでに`prisma/migrations/`の変更が無い（`decideRollback`）。戻せないときは
   理由を質問の補足に出し、選択肢から外す
 - `deploy.yml`の`rollback_ref`は形式（`v<数字>.<数字>.<数字>`）をtagジョブで検査し、全ジョブのチェックアウトをその版に揃え、

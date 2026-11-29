@@ -296,6 +296,8 @@ export type DeployRunObservation = {
   status: string;
   conclusion: string | null;
   attempt: number;
+  /** 実行名（`display_title`）。戻すデプロイの識別に使う */
+  title?: string;
 };
 
 export type DeployRecoveryReleaseState = {

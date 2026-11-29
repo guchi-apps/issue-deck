@@ -6,11 +6,24 @@
  */
 import type { QuestionDraft } from "@/lib/publish-flow/fix-decide";
 
-/** 前の版へ戻せる`deploy.yml`か。手動起動の入力`rollback_ref`（戻す先のタグ）を持つものだけ */
+/**
+ * 前の版へ戻せる`deploy.yml`か。手動起動の入力`rollback_ref`（戻す先のタグ）と`rollback_request`
+ * （依頼の識別子）を持ち、識別子を実行名（`run-name`）へ入れるものだけ
+ */
 export function isRollbackCapableWorkflow(deployWorkflowText: string | null): boolean {
   if (!deployWorkflowText) return false;
   const dispatch = /^\s*workflow_dispatch:\s*\n([\s\S]*?)^\S/m.exec(`${deployWorkflowText}\nEND`);
-  return dispatch !== null && /^\s+rollback_ref:\s*$/m.test(dispatch[1]);
+  return (
+    dispatch !== null &&
+    /^\s+rollback_ref:\s*$/m.test(dispatch[1]) &&
+    /^\s+rollback_request:\s*$/m.test(dispatch[1]) &&
+    /^run-name:.*inputs\.rollback_request/m.test(deployWorkflowText)
+  );
+}
+
+/** この公開が依頼した「戻すデプロイ」の実行か。依頼の識別子（公開のID）が実行名に入る */
+export function isRollbackRun(run: { title?: string }, publicationId: string): boolean {
+  return run.title?.split(" ").includes(publicationId) ?? false;
 }
 
 export type RollbackPlan = { ok: true; tag: string; version: string } | { ok: false; reason: string };
