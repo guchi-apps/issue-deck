@@ -98,6 +98,13 @@ issue-deckの画面のボタン（アプリ設定 → 共有ワークフロー�
 質問例: 「`withUserGithubToken`と同じ形でトークンを復号している箇所が、issue-deck以外の
 どのリポジトリのどのファイルにあるか」
 
+**`~/apps/<ディレクトリ名>`をリポジトリ名として数えない**（#5720）。同じリポジトリの別チェックアウト
+（`aide-bot`・`morrow-hermes-bridge`は`guchi-apps/morrow`）や、改名前の名前のまま残ったチェックアウト
+（`research-desk`→`work-relay`、`dayspan`→`koyomio`→`yoteiflow`）がある。旧名で`gh issue create --repo`
+すると改名先へ黙って転送され、同じ対象に重複Issueができる。対象を数えたら、
+`git -C ~/apps/<dir> remote get-url origin`と`gh api repos/<owner>/<name> --jq .full_name`で実体へ
+引き直してから重複を除く。中身の有無も、古いチェックアウトではなく`gh api repos/<owner>/<name>/contents/<path>`で確かめる。
+
 **Actionsの「リポジトリに質問する」（`@claude 質問:`）ではできない。** そちらは1リポジトリしか
 checkoutしないため、横断の問いには構造的に答えられない。
 
