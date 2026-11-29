@@ -3,12 +3,15 @@ import { db } from "@/lib/db";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { fetchOpenPullRequestsForBase } from "@/lib/github/release-api";
 import { supportsPublishFlow } from "@/lib/publish-flow/branch";
+import { autoFixRounds, FIX_COST_LIMIT_USD, MAX_AUTO_FIX_ROUNDS, spentFixCost } from "@/lib/publish-flow/fix-decide";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import type {
   PublicationView,
   PublishCheckKind,
   PublishCheckState,
   PublishFlowView,
+  PublishQuestionKind,
+  PublishQuestionOption,
   PublishStatus,
   PublishStep,
 } from "@/lib/publish-flow/types";
@@ -19,12 +22,19 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
   const row = await db.publication.findFirst({
     where: { repositoryFullName },
     orderBy: { sequence: "desc" },
-    include: { checks: { orderBy: { updatedAt: "desc" } }, events: { orderBy: { createdAt: "desc" }, take: 20 } },
+    include: {
+      checks: { orderBy: { updatedAt: "desc" } },
+      events: { orderBy: { createdAt: "desc" }, take: 20 },
+      fixes: true,
+      questions: { where: { answeredAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
+    },
   });
   if (!row) return { available: true, enabled, publication: null };
 
   // 現在の対象（head・base）の点検結果だけを出す
   const checks = row.checks.filter((c) => c.headSha === row.headSha && c.baseSha === row.baseSha);
+  const active = row.status === "running" || row.status === "your_turn";
+  const open = active ? row.questions[0] : undefined;
   const publication: PublicationView = {
     id: row.id,
     sequence: row.sequence,
@@ -36,6 +46,24 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
     reason: row.reason,
     needsConfirm: row.reasonKind === "confirm",
     merged: row.mergeSha !== null,
+    question: open
+      ? {
+          id: open.id,
+          kind: open.kind as PublishQuestionKind,
+          question: open.question,
+          detail: open.detail,
+          options: open.options as PublishQuestionOption[],
+          recommendation: open.recommendation,
+          reason: open.reason,
+        }
+      : null,
+    fix: {
+      rounds: autoFixRounds(row.fixes),
+      maxRounds: MAX_AUTO_FIX_ROUNDS,
+      costUsd: spentFixCost(row.fixes),
+      costLimitUsd: FIX_COST_LIMIT_USD,
+    },
+    waivedReview: row.waivedReview,
     startedAt: row.createdAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,
     checks: checks.map((c) => ({ kind: c.kind as PublishCheckKind, state: c.state as PublishCheckState, message: c.message })),

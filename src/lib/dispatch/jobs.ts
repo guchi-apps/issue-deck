@@ -291,6 +291,7 @@ function toHostView(host: DispatchHost, now: Date): DispatchHostView {
     prReviewCapable: host.prReviewCapable,
     releaseVerifyCapable: host.releaseVerifyCapable,
     releaseReviewCapable: host.releaseReviewCapable,
+    releaseFixCapable: host.releaseFixCapable,
     chatCodexCapable: host.chatCodexCapable,
     remoteSessionCapable: host.remoteSessionCapable,
     selfUpdateCapable: host.selfUpdateCapable,
@@ -583,6 +584,7 @@ export async function expireStaleDispatchJobs(now: Date = new Date()): Promise<n
         // リリースの統合検証（#4237）も同じ。取りに来られないなら早く`TIMEOUT`にして画面へ出す
         { status: "QUEUED", kind: "RELEASE_VERIFY", createdAt: { lt: controlDeadline } },
         { status: "QUEUED", kind: "RELEASE_REVIEW", createdAt: { lt: controlDeadline } },
+        { status: "QUEUED", kind: "RELEASE_FIX", createdAt: { lt: controlDeadline } },
         { status: "QUEUED", kind: "REVIEW_FIX", createdAt: { lt: new Date(now.getTime() - 30 * 60_000) } },
       ],
     },
@@ -2010,6 +2012,8 @@ export async function claimDispatchJobs(params: {
   if (host?.releaseVerifyCapable === true) controlKinds.push("RELEASE_VERIFY");
   // リリース全体のAIレビュー（#4238）も申告したpollerにだけ枠外で配る
   if (host?.releaseReviewCapable === true) controlKinds.push("RELEASE_REVIEW");
+  // 新方式の公開の自動修正（#5714）も同じ
+  if (host?.releaseFixCapable === true) controlKinds.push("RELEASE_FIX");
   if (controlKinds.length > 0) {
     const controls = await db.dispatchJob.findMany({
       where: {
@@ -2833,6 +2837,7 @@ export async function announceDispatchHost(params: {
   prReviewCapable?: boolean | null;
   releaseVerifyCapable?: boolean | null;
   releaseReviewCapable?: boolean | null;
+  releaseFixCapable?: boolean | null;
   chatCodexCapable?: boolean | null;
   remoteSessionCapable?: boolean | null;
   selfUpdateCapable: boolean | null;
@@ -2911,6 +2916,7 @@ export async function announceDispatchHost(params: {
     prReviewCapable: params.prReviewCapable ?? null,
     releaseVerifyCapable: params.releaseVerifyCapable ?? null,
     releaseReviewCapable: params.releaseReviewCapable ?? null,
+    releaseFixCapable: params.releaseFixCapable ?? null,
     chatCodexCapable: params.chatCodexCapable ?? null,
     remoteSessionCapable: params.remoteSessionCapable ?? null,
     selfUpdateCapable: params.selfUpdateCapable,

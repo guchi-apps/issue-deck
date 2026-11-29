@@ -4,7 +4,7 @@ import { requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { previewModeGuard } from "@/lib/preview-mode";
-import { advancePublication, cancelPublication, confirmPublication, startPublication } from "@/lib/publish-flow/advance";
+import { advancePublication, answerPublication, cancelPublication, confirmPublication, startPublication } from "@/lib/publish-flow/advance";
 import { supportsPublishFlow } from "@/lib/publish-flow/branch";
 import { loadPublishFlowView, setPublishFlowEnabled } from "@/lib/publish-flow/view";
 
@@ -12,7 +12,8 @@ import { loadPublishFlowView, setPublishFlowEnabled } from "@/lib/publish-flow/v
  * 新方式の公開フロー（#5713）の画面用API。
  *
  * - `GET ?repo=owner/name`: 切り替えの状態と、直近の公開
- * - `POST {repo, action: "enable"|"disable"|"start"|"cancel"|"confirm", publicationId?}`
+ * - `POST {repo, action: "enable"|"disable"|"start"|"cancel"|"confirm"|"answer", publicationId?,
+ *   questionId?, choice?, text?}`
  */
 async function canAccess(userId: string, fullName: string): Promise<boolean> {
   const repository = await db.repository.findFirst({
@@ -54,8 +55,8 @@ async function handlePOST(request: NextRequest) {
       return NextResponse.json(await loadPublishFlowView(repo));
     }
 
-    // 中止・確認は、このリポジトリの公開だけを対象にする
-    if (action === "cancel" || action === "confirm") {
+    // 中止・確認・回答は、このリポジトリの公開だけを対象にする
+    if (action === "cancel" || action === "confirm" || action === "answer") {
       const owned = await db.publication.findFirst({ where: { id: publicationId, repositoryFullName: repo }, select: { id: true } });
       if (!owned) return NextResponse.json({ error: "not_found" }, { status: 404 });
     } else if (action !== "start") {
@@ -67,7 +68,14 @@ async function handlePOST(request: NextRequest) {
         ? await startPublication(repo, userId)
         : action === "cancel"
           ? await cancelPublication(publicationId)
-          : await confirmPublication(publicationId);
+          : action === "answer"
+            ? await answerPublication(publicationId, {
+                questionId: typeof payload.questionId === "string" ? payload.questionId : "",
+                choice: typeof payload.choice === "string" && payload.choice !== "" ? payload.choice : null,
+                text: typeof payload.text === "string" && payload.text.trim() !== "" ? payload.text.trim().slice(0, 2000) : null,
+                userId,
+              })
+            : await confirmPublication(publicationId);
     if (!result.ok) return NextResponse.json({ error: "refused", message: result.message }, { status: result.status });
     // ブランチ作成や点検の依頼は応答を返してから進める
     if (action !== "cancel") after(() => withGithubApiFeature("publish_flow", () => advancePublication(result.publicationId)));

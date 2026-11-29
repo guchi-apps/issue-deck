@@ -8,6 +8,7 @@ import type { Publication } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { fetchDeployRunsForSha, hasVersionVerification } from "@/lib/deploy-recovery-series-run";
+import { rerunReleaseReviewJob } from "@/lib/dispatch/release-review-jobs";
 import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-review-start";
 import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
 import { mergePullRequest, closePullRequest } from "@/lib/github/actions-api";
@@ -45,6 +46,25 @@ import {
   parsePublishContents,
   summarizeChecks,
 } from "@/lib/publish-flow/decide";
+import {
+  answerPublicationQuestion,
+  createQuestion,
+  findActiveFix,
+  findOpenQuestion,
+  type FixStep,
+  loadFixes,
+  progressFix,
+  recordPublicationEvent as recordEvent,
+  startAutoFix,
+  supersedeQuestion,
+} from "@/lib/publish-flow/fix";
+import {
+  autoFixRounds,
+  decideAfterChecks,
+  exhaustedQuestion,
+  reviewFailedQuestion,
+  spentFixCost,
+} from "@/lib/publish-flow/fix-decide";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import { fetchCompareCommitMessages, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
 import { sendPublishPush } from "@/lib/publish-flow/push";
@@ -84,10 +104,6 @@ async function loadContext(repositoryFullName: string): Promise<Context | null> 
   return { owner: repository.ownerLogin, repo: repository.name, token };
 }
 
-async function recordEvent(publicationId: string, type: string, message: string): Promise<void> {
-  await db.publicationEvent.create({ data: { publicationId, type, message } });
-}
-
 /** 進行中へ戻す（待ちを含む）。止まっていた理由は消す */
 async function setRunning(publication: Publication, data: Partial<Pick<Publication, "step">> = {}): Promise<void> {
   if (publication.status === "running" && (data.step === undefined || data.step === publication.step)) return;
@@ -95,7 +111,7 @@ async function setRunning(publication: Publication, data: Partial<Pick<Publicati
 }
 
 /** 「あなたの番」にする。理由が変わったときだけ履歴と通知を残す */
-async function stop(publication: Publication, reason: string, reasonKind: "stopped" | "confirm" = "stopped"): Promise<Tick> {
+async function stop(publication: Publication, reason: string, reasonKind: "stopped" | "confirm" | "question" = "stopped"): Promise<Tick> {
   if (publication.status === "your_turn" && publication.reason === reason) return "stay";
   await db.publication.update({ where: { id: publication.id }, data: { status: "your_turn", reason, reasonKind } });
   await recordEvent(publication.id, "your_turn", reason);
@@ -201,8 +217,60 @@ async function observeCi(ctx: Context, prNumber: number, head: string, beforeVer
   };
 }
 
+type CheckTarget = { prNumber: number; baseSha: string; headSha: string };
+
+function verificationTarget(publication: Publication, target: CheckTarget): ReleaseVerificationTarget {
+  return { repoFullName: publication.repositoryFullName, ...target };
+}
+
+/** 全体レビューの指摘を、修正ジョブと利用者が読める文へ */
+function describeFindings(findings: unknown): string[] {
+  const list = (findings as { findings?: unknown } | null | undefined)?.findings;
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 20).flatMap((f: Record<string, unknown>) => {
+    if (typeof f?.title !== "string") return [];
+    const at = typeof f.file === "string" ? ` (${f.file}${typeof f.line === "number" ? `:${f.line}` : ""})` : "";
+    const rest = [f.detail, f.recommendation].filter((v): v is string => typeof v === "string" && v !== "");
+    return [`- ${f.title}${at}${rest.length > 0 ? `: ${rest.join(" / ")}`.slice(0, 600) : ""}`];
+  });
+}
+
+/** 質問を出して「あなたの番」にする */
+async function ask(
+  publication: Publication,
+  headSha: string,
+  draft: Parameters<typeof createQuestion>[2],
+  fixId: string | null = null,
+): Promise<Tick> {
+  await createQuestion(publication.id, headSha, draft, fixId);
+  return stop(publication, draft.question, "question");
+}
+
+async function onFixStep(publication: Publication, target: CheckTarget, step: FixStep): Promise<Tick> {
+  switch (step.kind) {
+    case "recheck":
+      return moveTo(publication, "check", "点検し直します", { checkedSha: null });
+    case "stop":
+      return stop(publication, step.reason);
+    case "ask":
+      return ask(publication, target.headSha, step.draft, step.fixId);
+    case "over_cost": {
+      const failed = await db.publicationCheck.findMany({
+        where: { publicationId: publication.id, headSha: target.headSha, baseSha: target.baseSha, state: "failed" },
+        select: { kind: true },
+      });
+      const canDefer = failed.every((c) => c.kind === "ai_review");
+      return ask(publication, target.headSha, exhaustedQuestion({ problems: step.problems, overCost: true, canDefer }));
+    }
+    default:
+      await setRunning(publication, { step: "fix" });
+      return "stay";
+  }
+}
+
 async function runChecks(ctx: Context, publication: Publication, head: string, base: string, prNumber: number): Promise<Tick> {
-  const target: ReleaseVerificationTarget = { repoFullName: publication.repositoryFullName, prNumber, baseSha: base, headSha: head };
+  const checkTarget: CheckTarget = { prNumber, baseSha: base, headSha: head };
+  const target = verificationTarget(publication, checkTarget);
   const requested = await db.publicationCheck.findFirst({
     where: { publicationId: publication.id, headSha: head, baseSha: base, kind: "integration" },
     select: { id: true },
@@ -217,28 +285,71 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
   const ci = await observeCi(ctx, prNumber, head, true);
   const details = await listReleaseVerificationDetails(publication.repositoryFullName, prNumber);
   const { views } = evaluateReleaseMergeGate({ current: { baseSha: base, headSha: head }, records: details, enforced: true });
+  let reviewError = false;
   const verification = async (kind: "integration" | "ai_review") => {
     const view = views.find((v) => v.kind === kind);
     const detail = details.find((d) => d.kind === kind && d.baseSha === base && d.headSha === head);
     const stalled =
       (view?.state === "waiting" || view?.state === "running") &&
       (await isStalled(target, kind === "integration" ? "RELEASE_VERIFY" : "RELEASE_REVIEW"));
-    return judgeVerification(kind, view, { message: detail?.message ?? detail?.summary ?? null, stalled });
+    const result = judgeVerification(kind, view, { message: detail?.message ?? detail?.summary ?? null, stalled });
+    if (kind !== "ai_review" || result.state !== "failed") return result;
+    const findings = describeFindings(detail?.findings);
+    // 指摘が無いのに通らないのは、レビューを最後まで行えなかった場合
+    reviewError = view?.state !== "needs_check" || findings.length === 0;
+    return findings.length > 0 ? { ...result, message: [result.message, ...findings].join("\n") } : result;
   };
   const blockers = await loadPrerequisiteBlockersForPrNumbers(publication.repositoryFullName, contentsOf(publication).pullRequests);
-  const results = [
+  const results: CheckResult[] = [
     judgeConflict(ci.mergeable),
     ci.result,
     await verification("integration"),
-    await verification("ai_review"),
+    publication.waivedReview
+      ? { kind: "ai_review", state: "passed", message: "利用者の回答により、全体レビューを使わずに公開します" }
+      : await verification("ai_review"),
     judgePrerequisites(blockers.map((b) => `${b.ref}: ${b.reason}`)),
   ];
   await saveChecks(publication, head, base, results);
 
-  const verdict = summarizeChecks(results);
-  if (verdict.kind === "stop") return stop(publication, verdict.reason);
-  if (verdict.kind === "wait") return wait(publication);
-  return moveTo(publication, "version", "点検に合格しました", { checkedSha: head });
+  const open = await findOpenQuestion(publication.id);
+  // 仕様の選び方と危険な修正の確認は、点検の結果が変わっても回答を待つ
+  if (open && (open.kind === "choice" || open.kind === "risky")) return stop(publication, open.question, "question");
+
+  const fixes = await loadFixes(publication.id);
+  const decision = decideAfterChecks({
+    results,
+    reviewError,
+    reviewRetried: publication.reviewRetriedSha === head,
+    autoRounds: autoFixRounds(fixes),
+    spentUsd: spentFixCost(fixes),
+  });
+  if (decision.kind === "wait") return wait(publication);
+  if (open) {
+    if (decision.kind !== "pass" && open.headSha === head) return stop(publication, open.question, "question");
+    await supersedeQuestion(open.id);
+  }
+
+  switch (decision.kind) {
+    case "pass":
+      return moveTo(publication, "version", "点検に合格しました", { checkedSha: head });
+    case "stop":
+      return stop(publication, decision.reason);
+    case "retry_review":
+      await db.publication.update({ where: { id: publication.id }, data: { reviewRetriedSha: head } });
+      await recordEvent(publication.id, "review_retry", "全体レビューが失敗したため、1回だけやり直します");
+      await rerunReleaseReviewJob(target);
+      return wait(publication);
+    case "ask_review_failed":
+      return ask(publication, head, reviewFailedQuestion(decision.reason));
+    case "ask_exhausted":
+      return ask(
+        publication,
+        head,
+        exhaustedQuestion({ problems: decision.reason, overCost: decision.overCost, canDefer: decision.canDefer }),
+      );
+    case "fix":
+      return onFixStep(publication, checkTarget, await startAutoFix(publication, decision.problems, checkTarget));
+  }
 }
 
 async function runVersion(ctx: Context, publication: Publication, head: string, base: string): Promise<Tick> {
@@ -408,6 +519,12 @@ async function tick(ctx: Context, publication: Publication): Promise<Tick> {
     return moveTo(publication, "check", `${head.slice(0, 7)}を点検します`, { ...shas, checkedSha: null });
   }
 
+  const activeFix = findActiveFix(await loadFixes(publication.id));
+  if (activeFix) {
+    const target = { prNumber, baseSha: base, headSha: head };
+    await setRunning(publication, { step: "fix" });
+    return onFixStep(publication, target, await progressFix(ctx, publication, activeFix, target));
+  }
   if (publication.step === "version") return runVersion(ctx, publication, head, base);
   if (publication.step === "final") return runFinal(ctx, publication, head, base, prNumber);
   return runChecks(ctx, publication, head, base, prNumber);
@@ -521,6 +638,15 @@ export async function cancelPublication(publicationId: string): Promise<PublishA
       if (pr.state === "open") await closePullRequest(ctx.owner, ctx.repo, publication.pullRequestNumber, ctx.token);
     }
     await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
+    await db.dispatchJob.updateMany({
+      where: {
+        kind: "RELEASE_FIX",
+        repositoryFullName: publication.repositoryFullName,
+        prNumber: publication.pullRequestNumber,
+        status: "QUEUED",
+      },
+      data: { status: "CANCELED", activeKey: null, finishedAt: new Date(), message: "公開を中止したため取り消しました" },
+    });
     await db.publication.update({
       where: { id: publicationId },
       data: { status: "cancelled", activeKey: null, reason: null, reasonKind: null, finishedAt: new Date() },
@@ -544,4 +670,31 @@ export async function confirmPublication(publicationId: string): Promise<Publish
   });
   await recordEvent(publicationId, "confirmed", `確認して公開を続けます: ${targets.map((n) => `#${n}`).join("・")}`);
   return { ok: true, publicationId };
+}
+
+/** 質問への回答。「中止」を選んだ場合はここで中止まで行う */
+export async function answerPublication(
+  publicationId: string,
+  answer: { questionId: string; choice: string | null; text: string | null; userId: string },
+): Promise<PublishActionResult> {
+  const done = await withLock(publicationId, async (): Promise<PublishActionResult & { cancel?: boolean }> => {
+    const publication = await db.publication.findUnique({ where: { id: publicationId } });
+    if (!publication || !ACTIVE_STATUSES.includes(publication.status as PublishStatus)) return refuse("回答できる公開がありません");
+    const ctx = await loadContext(publication.repositoryFullName);
+    if (!ctx) return refuse("リポジトリが見つかりません", 404);
+    const result = await answerPublicationQuestion({
+      ctx,
+      publication,
+      ...answer,
+      rerunReview: async () => {
+        const { pullRequestNumber, baseSha, headSha } = publication;
+        if (pullRequestNumber === null || !baseSha || !headSha) return;
+        await rerunReleaseReviewJob({ repoFullName: publication.repositoryFullName, prNumber: pullRequestNumber, baseSha, headSha });
+      },
+    });
+    if (!result.ok) return refuse(result.message, result.status);
+    return { ok: true, publicationId, cancel: result.cancel };
+  });
+  if (!done) return refuse("処理中です。少し待ってもう一度押してください");
+  return done.value.ok && done.value.cancel ? cancelPublication(publicationId) : done.value;
 }

@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+
+import type { CheckResult } from "@/lib/publish-flow/decide";
+import {
+  autoFixRounds,
+  decideAfterChecks,
+  decideAnswerEffect,
+  exhaustedQuestion,
+  nextFixBudget,
+  spentFixCost,
+} from "@/lib/publish-flow/fix-decide";
+import { parseReleaseFixReport } from "@/lib/publish-flow/fix-report";
+import { findRiskyChanges } from "@/lib/publish-flow/fix-risk";
+
+const failed = (kind: CheckResult["kind"]): CheckResult => ({ kind, state: "failed", message: "だめ" });
+const base = { reviewError: false, reviewRetried: false, autoRounds: 0, spentUsd: 0 };
+
+describe("decideAfterChecks", () => {
+  it("1つでも実行中なら直し始めない", () => {
+    expect(decideAfterChecks({ ...base, results: [failed("ci"), { kind: "ai_review", state: "waiting", message: null }] }).kind).toBe("wait");
+  });
+
+  it("CIが失敗していれば直す。直し切れないときも「後で直して公開」は出さない", () => {
+    expect(decideAfterChecks({ ...base, results: [failed("ci")] }).kind).toBe("fix");
+    expect(decideAfterChecks({ ...base, autoRounds: 2, results: [failed("ci"), failed("ai_review")] })).toMatchObject({
+      kind: "ask_exhausted",
+      canDefer: false,
+    });
+    expect(decideAfterChecks({ ...base, autoRounds: 2, results: [failed("ai_review")] })).toMatchObject({ canDefer: true });
+  });
+
+  it("費用の上限に達したら直さずに聞く", () => {
+    expect(decideAfterChecks({ ...base, spentUsd: 30, results: [failed("ci")] })).toMatchObject({ kind: "ask_exhausted", overCost: true });
+    expect(exhaustedQuestion({ problems: "", overCost: true, canDefer: false }).options.map((o) => o.key)).toEqual(["cancel"]);
+  });
+
+  it("公開前の前提は修正で解けないので止まる", () => {
+    expect(decideAfterChecks({ ...base, results: [failed("prerequisites"), failed("ci")] }).kind).toBe("stop");
+  });
+});
+
+describe("費用と往復", () => {
+  const fix = (status: string, costUsd: number | null, userOrdered = false) => ({ status, costUsd, userOrdered, budgetUsd: 10 });
+
+  it("実績の取れないジョブは上限まで使ったものとして数える", () => {
+    expect(spentFixCost([fix("failed", null), fix("applied", 2), fix("queued", null)])).toBe(12);
+    expect(nextFixBudget(25)).toBe(5);
+    expect(nextFixBudget(29.8)).toBeNull();
+  });
+
+  it("利用者の回答で起こした修正と質問だけの実行は往復に数えない", () => {
+    expect(autoFixRounds([fix("applied", 1), fix("asked", 1), fix("applied", 1, true), fix("no_change", 1)])).toBe(2);
+  });
+});
+
+describe("decideAnswerEffect", () => {
+  const question = { ...exhaustedQuestion({ problems: "CI", overCost: false, canDefer: false }) };
+
+  it("再挑戦は指示が要る。自由記述だけでも直し直す", () => {
+    expect(decideAnswerEffect(question, { choice: "retry", text: null }).kind).toBe("invalid");
+    expect(decideAnswerEffect(question, { choice: null, text: "型を直して" })).toMatchObject({ kind: "fix" });
+  });
+
+  it("出していない選択肢は受け付けない", () => {
+    expect(decideAnswerEffect(question, { choice: "defer", text: null }).kind).toBe("invalid");
+  });
+});
+
+describe("findRiskyChanges", () => {
+  const risky = (filename: string, patch?: string) =>
+    findRiskyChanges([{ filename }], patch === undefined ? {} : { [filename]: patch }).length > 0;
+
+  it("認証・課金・Secrets・本番設定は聞く", () => {
+    for (const path of ["src/proxy.ts", "src/app/api/auth/route.ts", "src/lib/auth-user.ts", ".github/workflows/deploy.yml", ".env.example", "src/lib/billing.ts"]) {
+      expect(risky(path), path).toBe(true);
+    }
+    expect(risky("src/lib/publish-flow/view.ts")).toBe(false);
+    expect(risky("src/lib/auth-user.test.ts")).toBe(false);
+  });
+
+  it("DBは行を消す変更だけ聞く。中身を読めなければ聞く", () => {
+    expect(risky("prisma/schema.prisma", "+  note String?")).toBe(false);
+    expect(risky("prisma/schema.prisma", "-  note String?\n")).toBe(true);
+    expect(risky("prisma/migrations/1_x/migration.sql", "+ALTER TABLE `A` DROP COLUMN `b`;")).toBe(true);
+    expect(risky("prisma/migrations/1_x/migration.sql", "+CREATE TABLE `A` (id int);")).toBe(false);
+    expect(risky("prisma/schema.prisma")).toBe(true);
+  });
+});
+
+describe("parseReleaseFixReport", () => {
+  it("SHAの無い「push済み」と失敗の報告は失敗にする", () => {
+    expect(parseReleaseFixReport("succeeded", { outcome: "pushed" }).outcome).toBe("failed");
+    expect(parseReleaseFixReport("failed", { outcome: "pushed", resultSha: "a".repeat(40) }).outcome).toBe("failed");
+  });
+});

@@ -97,6 +97,8 @@ export type DispatchJobStatus =
  *   サブPCがmainとリリースheadの統合状態でビルド・テストし、結果は`ReleaseVerification`へ記録する
  * - `RELEASE_REVIEW` … リリースPRの差分全体のAIレビュー（#4238）。`activeKey`は`release_review:repo#PR@base:head`。
  *   担当（claude／codex）とモデルは`resolveReleaseReviewAssignee`で決めて`agent`列と表示へ載せる。結果は`ReleaseVerification`（`ai_review`）へ記録する
+ * - `RELEASE_FIX` … 新方式の公開の自動修正（#5714）。`activeKey`は`release_fix:<PublicationFixのID>`。
+ *   リリースブランチを直して`release-fix/*`へpushするだけで、取り込むかはサーバーが決める。`issueNumber`はPR番号の埋め草
  * - `REMOTE_SESSION` … Issueに紐づかないリモートセッションを立てる（#4743）。リポジトリの既定ブランチから
  *   作ったworktreeで`claude --remote-control`を起こし、Remote ControlのURLを報告する。tmux名は
  *   `<repo>-remote-<8文字>`で`tmuxSessionName`列に載せて渡す。`issueNumber`は埋め草の0
@@ -124,6 +126,7 @@ export type DispatchJobKind =
   | "CHAT_TURN"
   | "RELEASE_VERIFY"
   | "RELEASE_REVIEW"
+  | "RELEASE_FIX"
   | "REMOTE_SESSION"
   | "REMOTE_SESSION_KILL";
 
@@ -211,6 +214,7 @@ export function parseDispatchJobKind(value: unknown): DispatchJobKind | null {
   if (value === "pr_review") return "PR_REVIEW";
   if (value === "release_verify") return "RELEASE_VERIFY";
   if (value === "release_review") return "RELEASE_REVIEW";
+  if (value === "release_fix") return "RELEASE_FIX";
   if (value === "remote_session") return "REMOTE_SESSION";
   if (value === "remote_session_kill") return "REMOTE_SESSION_KILL";
   return null;
@@ -856,6 +860,7 @@ export type DispatchHostView = {
   prReviewCapable?: boolean | null;
   releaseVerifyCapable?: boolean | null;
   releaseReviewCapable?: boolean | null;
+  releaseFixCapable?: boolean | null;
   /**
    * チャット相談のモデル呼び出し（`CHAT_TURN`・#4109）をCodex CLIで実行できるか。
    * **`null`は「できない」**（古いpollerへ配ると未知の種別として`failed`になり、回答が必ず失敗する）
@@ -1280,6 +1285,8 @@ export function describeDispatchJobKind(kind: DispatchJobKind): string {
       return "リリース統合検証";
     case "RELEASE_REVIEW":
       return "リリース全体レビュー";
+    case "RELEASE_FIX":
+      return "リリース自動修正";
     case "CHAT_TURN":
       return "チャットの回答";
     case "REMOTE_SESSION":
@@ -2103,7 +2110,9 @@ export function describeDispatchJobStatus(
   if (kind === "MANUAL_STEP") return describeManualStepJobStatus(status);
   if (kind === "PLAN_REVIEW") return describePlanReviewJobStatus(status);
   if (kind === "CODE_REVIEW") return describeCodeReviewJobStatus(status);
-  if (kind === "PR_REVIEW" || kind === "RELEASE_VERIFY" || kind === "RELEASE_REVIEW") return describePrReviewJobStatus(status);
+  if (kind === "PR_REVIEW" || kind === "RELEASE_VERIFY" || kind === "RELEASE_REVIEW" || kind === "RELEASE_FIX") {
+    return describePrReviewJobStatus(status);
+  }
   if (kind !== "LAUNCH") return describeSessionControlJobStatus(status, kind);
   switch (status) {
     case "QUEUED":

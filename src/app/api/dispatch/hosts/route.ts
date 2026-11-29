@@ -154,6 +154,8 @@ export async function POST(request: NextRequest) {
     // リリース全体のAIレビュー（#4238）。未申告はnull＝非対応扱い。上と同じく`releaseReviewRedact`だけを読む
     releaseReviewCapable:
       typeof payload?.releaseReviewRedact === "boolean" ? payload.releaseReviewRedact : null,
+    // 新方式の公開の自動修正（#5714）。未申告はnull＝非対応扱い
+    releaseFixCapable: typeof payload?.releaseFix === "boolean" ? payload.releaseFix : null,
     // チャット相談のCodex実行（#4109）に対応したpollerだけが送ってくる。**未申告はnull＝非対応扱い**
     chatCodexCapable: typeof payload?.chatCodex === "boolean" ? payload.chatCodex : null,
     // リモートセッション（#4743）を起こせるpollerだけが送ってくる。**未申告はnull＝非対応扱い**
