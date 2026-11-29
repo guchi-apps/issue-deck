@@ -186,8 +186,32 @@ describe("applyReleaseReviewReport", () => {
     expect(verificationUpdateMany.mock.calls[0][0].data.findings).toMatchObject({ autoReevaluation });
   });
 
-  it("skippedは何も書かない", async () => {
+  it("skippedは、記録がwaitingでなければ何も書かない", async () => {
+    verificationFindFirst.mockResolvedValue({ state: "needs_check", updatedAt: NOW });
     expect(await applyReleaseReviewReport(job, "skipped", null, null)).toBe(false);
+    expect(verificationUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("skippedで記録がwaitingのまま取り残されるなら、実行障害のfailedにする（#5707）", async () => {
+    const continuation = { count: 1, pendingBatches: 3, host: "subpc", requestedAt: NOW.toISOString() };
+    verificationFindFirst.mockResolvedValue({ state: "waiting", updatedAt: NOW, findings: { continuation } });
+    const message = "同じ対象の全体レビューが既に動いています: issue-deck-release-review-9-aaaaaaaaaaaa";
+    expect(await applyReleaseReviewReport(job, "skipped", message, null)).toBe(false);
+    const arg = verificationUpdateMany.mock.calls[0][0];
+    // 待機中のまま別の結果が入っていれば上書きしない
+    expect(arg.where).toMatchObject({ ...target, kind: "ai_review", state: "waiting", updatedAt: NOW });
+    expect(arg.data.state).toBe("failed");
+    expect(arg.data.message).toContain(message);
+    // 指摘0件の失敗（完了系列が1回だけ自動で再実行できる）。続きの印は持ち越す
+    expect(arg.data.findings.findings).toBeUndefined();
+    expect(arg.data.findings).toMatchObject({ continuation, diagnostic: { cause: "unknown", targetHeadSha: HEAD } });
+  });
+
+  it("skippedでも、同じ対象の未完了ジョブがあれば（その実行が報告する）触らない", async () => {
+    verificationFindFirst.mockResolvedValue({ state: "waiting", updatedAt: NOW });
+    jobFindFirst.mockResolvedValue({ id: "j9" });
+    await applyReleaseReviewReport(job, "skipped", "x", null);
+    expect(verificationUpdateMany).not.toHaveBeenCalled();
   });
 });
 
@@ -220,6 +244,7 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
     verificationFindFirst.mockImplementation(({ where, select }) => {
       if (where.createdAt) return Promise.resolve(newer ? { id: "newer" } : null);
       if (select?.createdAt) return Promise.resolve({ createdAt: NOW });
+      if (select?.updatedAt) return Promise.resolve({ updatedAt: NOW });
       return Promise.resolve(findings ? { findings } : null);
     });
   };
@@ -231,11 +256,30 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
     await applyReleaseReviewReport(job, "succeeded", null, partial(3));
     expect(jobCreate).toHaveBeenCalledTimes(1);
     expect(jobCreate.mock.calls[0][0].data).toMatchObject({ targetHost: "subpc", kind: "RELEASE_REVIEW" });
-    const waiting = verificationUpdateMany.mock.calls.at(-1)?.[0].data;
-    expect(waiting.state).toBe("waiting");
-    expect(waiting.findings.continuation).toMatchObject({ count: 1, pendingBatches: 3, host: "subpc" });
+    // 部分結果を確定結果として記録せず、waitingのまま続ける（#5707）。書き込みは1回だけ
+    expect(verificationUpdateMany).toHaveBeenCalledTimes(1);
+    const arg = verificationUpdateMany.mock.calls[0][0];
+    expect(arg.data.state).toBe("waiting");
+    expect(arg.data.findings.continuation).toMatchObject({ count: 1, pendingBatches: 3, host: "subpc" });
+    // 未確認範囲つきの`passed`（画面・ゲートは`needs_check`へ読み替える）を、現在の結果ではなく履歴として持つ
+    expect(arg.data.findings.previousRun).toMatchObject({ state: "passed" });
+    expect(arg.data.summary).toBeNull();
+    // 続きのジョブが先に報告して記録が更新されていれば上書きしない
+    expect(arg.where).toMatchObject({ updatedAt: NOW });
     // 続きは対象が替わっていないので、他のジョブを取り消さない（#5706）
     expect(jobUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("続きを積むとき、自動再評価・自動再実行の印は持ち越す（#5707）", async () => {
+    hostFindMany.mockResolvedValue([live("subpc")]);
+    jobCreate.mockResolvedValue({ id: "j3", targetHost: "subpc" });
+    const autoRerun = { requestedAt: NOW.toISOString() };
+    const previousRun = { state: "failed", at: NOW.toISOString(), unverifiedScope: null, summary: null };
+    records({ findings: { autoRerun, previousRun } });
+    await applyReleaseReviewReport(job, "succeeded", null, partial(3));
+    const findings = verificationUpdateMany.mock.calls[0][0].data.findings;
+    expect(findings.autoRerun).toEqual(autoRerun);
+    expect(findings.previousRun.at).not.toBe(previousRun.at);
   });
 
   it("新しいheadのレビューが待機中に旧headの部分結果が届いても、続きを積まず新しいジョブを取り消さない（#5706）", async () => {

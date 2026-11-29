@@ -18,6 +18,8 @@ import {
 import {
   decideReleaseReviewContinuation,
   readContinuation,
+  readReviewAutoRerun,
+  type ReviewAutoRerun,
   type ReviewContinuation,
 } from "@/lib/release-review-continuation";
 import { normalizeReleaseReviewDiagnostic } from "@/lib/release-review-diagnostic";
@@ -108,8 +110,8 @@ export async function rerunReleaseReviewJob(
   options: ReleaseReviewRequestOptions & {
     autoReevaluation?: ReviewAutoReevaluation;
     opsReevaluation?: ReviewOpsReevaluation;
-    /** 実行予算で残ったバッチの続き（#5702）。報告の処理が積む */
-    continuation?: ReviewContinuation;
+    /** 実行障害の自動再実行（#5311）。完了系列の巡回が積み、同じ対象で2回目を積まないための印（#5707） */
+    autoRerun?: ReviewAutoRerun;
   } = {},
 ): Promise<RequestReleaseReviewResult> {
   const before = await db.releaseVerification.findFirst({
@@ -121,34 +123,31 @@ export async function rerunReleaseReviewJob(
     // 旧結果は新テーブルを作らず、既存の`findings`JSONへ直前1件だけ残す（#4632）。履歴と現在の結果は`previousRun`の有無で分かれる
     const previousRun =
       before && before.state !== "waiting" && before.state !== "not_run"
-        ? {
-            state: before.state,
-            at: before.updatedAt.toISOString(),
-            unverifiedScope: before.unverifiedScope?.slice(0, 1000) ?? null,
-            summary: before.summary?.slice(0, 600) ?? null,
-          }
+        ? buildPreviousRun({ state: before.state, at: before.updatedAt, unverifiedScope: before.unverifiedScope, summary: before.summary })
         : null;
     // 自動の再評価は、もう一方の契機の印を残す（消すと、その契機で同じ事実のまま積み直してしまう）。
     // 人の再実行は従来どおり印を持ち越さない
     const automatic =
       options.autoReevaluation !== undefined ||
       options.opsReevaluation !== undefined ||
-      options.continuation !== undefined;
+      options.autoRerun !== undefined;
     const autoReevaluation =
       options.autoReevaluation ?? (automatic ? readAutoReevaluation(before?.findings) : null);
     const opsReevaluation = options.opsReevaluation ?? (automatic ? readOpsReevaluation(before?.findings) : null);
-    const continuation = options.continuation ?? (automatic ? readContinuation(before?.findings) : null);
+    const continuation = automatic ? readContinuation(before?.findings) : null;
+    const autoRerun = options.autoRerun ?? (automatic ? readReviewAutoRerun(before?.findings) : null);
     await db.releaseVerification.updateMany({
       where: { ...target, kind: "ai_review" },
       data: {
         state: "waiting",
         findings:
-          previousRun || autoReevaluation || opsReevaluation || continuation
+          previousRun || autoReevaluation || opsReevaluation || continuation || autoRerun
             ? {
                 ...(previousRun ? { previousRun } : {}),
                 ...(autoReevaluation ? { autoReevaluation } : {}),
                 ...(opsReevaluation ? { opsReevaluation } : {}),
                 ...(continuation ? { continuation } : {}),
+                ...(autoRerun ? { autoRerun } : {}),
               }
             : Prisma.DbNull,
         message: null,
@@ -158,6 +157,16 @@ export async function rerunReleaseReviewJob(
     });
   }
   return result;
+}
+
+/** 再実行で退避する直前の結果（`findings.previousRun`・#4632）。長い文は切って持つ */
+function buildPreviousRun(run: { state: string; at: Date; unverifiedScope: string | null | undefined; summary: string | null | undefined }) {
+  return {
+    state: run.state,
+    at: run.at.toISOString(),
+    unverifiedScope: run.unverifiedScope?.slice(0, 1000) ?? null,
+    summary: run.summary?.slice(0, 600) ?? null,
+  };
 }
 
 /**
@@ -263,11 +272,13 @@ async function loadCarriedFindings(target: ReleaseVerificationTarget): Promise<R
   const marker = readAutoReevaluation(findings);
   const opsMarker = readOpsReevaluation(findings);
   const continuation = readContinuation(findings);
+  const autoRerun = readReviewAutoRerun(findings);
   return {
     ...(typeof previous === "object" && previous !== null && !Array.isArray(previous) ? { previousRun: previous } : {}),
     ...(marker ? { autoReevaluation: marker } : {}),
     ...(opsMarker ? { opsReevaluation: opsMarker } : {}),
     ...(continuation ? { continuation } : {}),
+    ...(autoRerun ? { autoRerun } : {}),
   };
 }
 
@@ -309,13 +320,17 @@ export async function applyReleaseReviewReport(
   message: string | null,
   body: unknown,
 ): Promise<boolean> {
-  if (status === "skipped" || job.prNumber == null || !job.baseSha || !job.headSha) return false;
+  if (job.prNumber == null || !job.baseSha || !job.headSha) return false;
   const target: ReleaseVerificationTarget = {
     repoFullName: job.repositoryFullName,
     prNumber: job.prNumber,
     baseSha: job.baseSha,
     headSha: job.headSha,
   };
+  if (status === "skipped") {
+    await releaseStrandedWaitingReview(target, message);
+    return false;
+  }
   const agent = `${job.agent ?? "claude"}:${job.agent === "codex" ? (job.codexModel ?? "") : (job.claudeModel ?? "")}`;
   // 再レビューへ引き継げるかは、ランナーの申告ではなくサーバーが記録から取り直した文脈で決める（#4559）。
   // 文脈を読めないときは履歴不明として全体確認の扱いにする（引き継ぎを認めない側へ倒す）
@@ -328,7 +343,16 @@ export async function applyReleaseReviewReport(
     // 続きの印は、残りがある間だけ持つ（完走した結果に古い残り数を残すと、後の自動再評価の続きを誤って止める）
     const { continuation: previousContinuation, ...carried } = keepPrevious as Record<string, unknown>;
     const carriedFindings = (normalized.detail.coverage?.pendingBatches ?? 0) > 0 ? keepPrevious : carried;
-    const recorded = await recordReleaseVerificationResult(target, {
+    // 残りバッチの続きを積めたら、部分結果は確定結果として記録せず`waiting`のまま続ける（#5707）
+    const continued = await continueReleaseReviewSafely(
+      target,
+      job,
+      normalized.detail.coverage,
+      readContinuation({ continuation: previousContinuation }),
+      { state: normalized.state, summary: normalized.summary, unverifiedScope: normalized.unverifiedScope, carried },
+    );
+    if (continued !== null) return continued;
+    return recordReleaseVerificationResult(target, {
       kind: "ai_review",
       state: normalized.state,
       agent,
@@ -343,10 +367,6 @@ export async function applyReleaseReviewReport(
       unverifiedScope: normalized.unverifiedScope,
       message: typeof raw.message === "string" ? raw.message.slice(0, 5000) : message,
     });
-    if (recorded) {
-      await continueReleaseReviewSafely(target, job, normalized.detail.coverage, readContinuation({ continuation: previousContinuation }));
-    }
-    return recorded;
   }
   // 実行失敗の診断（#4300）。コードへの指摘ではないので`findings`の指摘配列には入れず、
   // 対象SHA付きの`diagnostic`として持つ。報告が無い（古い実行側）ときは持たず、画面は原因未特定として出す
@@ -372,8 +392,9 @@ export async function applyReleaseReviewReport(
 
 /**
  * 実行予算で残ったバッチの続きを、報告したホストへ自動で積む（#5702）。判定は`decideReleaseReviewContinuation`。
- * 保存済みのバッチはそのホストにしか無いので`requiredHost`で限定し、積めなければ（オフライン等）記録を失敗で
- * 上書きせずに見送る（従来どおり人の再実行で続きから確認できる）。失敗しても報告の処理は止めない。
+ * 保存済みのバッチはそのホストにしか無いので`requiredHost`で限定し、積めなければ（オフライン等）`null`を返して
+ * 呼び出し側が部分結果をそのまま記録する（従来どおり人の再実行で続きから確認できる）。失敗しても報告の処理は止めない。
+ * 積めたら`true`（記録は`waiting`のまま。部分結果は`previousRun`へ退避する）。
  *
  * **対象が現在の候補でなければ積まない**（#5706）。旧headのレビュー中に候補が更新されると、旧headの部分結果が
  * 新headの待機中に届く。そこで旧headの続きを積むと、新headのジョブを取り消してしまう
@@ -383,24 +404,86 @@ async function continueReleaseReviewSafely(
   job: { claimedByHost?: string | null; targetHost?: string | null },
   coverage: { pendingBatches: number; rerunBatches?: number } | null,
   previous: ReviewContinuation | null,
+  partial: { state: string; summary: string | null; unverifiedScope: string | null; carried: Record<string, unknown> },
   now: Date = new Date(),
-): Promise<void> {
+): Promise<boolean | null> {
   const decision = decideReleaseReviewContinuation({
     coverage,
     previous,
     host: job.claimedByHost ?? job.targetHost ?? null,
     now,
   });
-  if (!decision.continue) return;
+  if (!decision.continue) return null;
   try {
-    if (!(await isCurrentReleaseReviewTarget(target))) return;
-    await rerunReleaseReviewJob(target, now, {
+    if (!(await isCurrentReleaseReviewTarget(target))) return null;
+    const row = await db.releaseVerification.findFirst({
+      where: { ...target, kind: "ai_review" },
+      select: { updatedAt: true },
+    });
+    if (!row?.updatedAt) return null;
+    const result = await requestReleaseReviewJob(target, now, {
       requiredHost: decision.marker.host,
       recordNoHost: false,
-      continuation: decision.marker,
       cancelSuperseded: false,
     });
+    if (!result.ok) return null;
+    // 同じ対象の未完了ジョブが既にある（その実行が結果を報告する）。記録は`waiting`のまま触らない
+    if (result.outcome === "already_queued") return true;
+    // **部分結果を確定結果として記録しない**（#5707）。以前は部分結果を`needs_check`等で記録してから`waiting`へ
+    // 戻しており、その隙間で完了系列の巡回が部分結果を確定結果として読めた。記録はこの続きを積んだ実行から
+    // `waiting`のままで、部分結果は再実行と同じく`previousRun`へ退避する。
+    // 続きのジョブが先に報告して記録が更新されていれば（`updatedAt`が変わった）上書きしない
+    const { previousRun: _olderRun, ...markers } = partial.carried;
+    await db.releaseVerification.updateMany({
+      where: { ...target, kind: "ai_review", updatedAt: row.updatedAt },
+      data: {
+        state: "waiting",
+        findings: {
+          previousRun: buildPreviousRun({ state: partial.state, at: now, unverifiedScope: partial.unverifiedScope, summary: partial.summary }),
+          ...markers,
+          continuation: decision.marker,
+        },
+        message: null,
+        summary: null,
+        unverifiedScope: null,
+      },
+    });
+    return true;
   } catch (error) {
     console.error("[release-review] 全体レビューの続きを積めませんでした:", error);
+    return null;
+  }
+}
+
+/**
+ * 見送られた全体レビュー（pollerの`skipped`）で、記録が`waiting`のまま取り残されないようにする（#5707）。
+ *
+ * pollerは同じ対象のtmuxセッションが残っていると起動を見送る（終了処理中の前回の実行と作業ディレクトリが衝突するため）。
+ * 見送られたジョブは何も報告しないので、以前は記録が`waiting`のまま残り、完了系列も画面も待ち続けた。
+ * **同じ対象の未完了ジョブが無いときだけ**（別のジョブが結果を報告する場合は触らない）、実行障害として`failed`で
+ * 記録する。指摘0件の失敗なので、完了系列は1回だけ自動で再実行でき（#5311）、画面からも再実行できる
+ */
+async function releaseStrandedWaitingReview(target: ReleaseVerificationTarget, message: string | null): Promise<void> {
+  try {
+    const row = await db.releaseVerification.findFirst({
+      where: { ...target, kind: "ai_review" },
+      select: { state: true, updatedAt: true },
+    });
+    if (row?.state !== "waiting") return;
+    const active = await db.dispatchJob.findFirst({ where: { activeKey: buildReleaseReviewActiveKey(target) } });
+    if (active) return;
+    const carried = await loadCarriedFindings(target);
+    const diagnostic = normalizeReleaseReviewDiagnostic({ stage: "prepare", cause: "unknown", excerpt: message ?? "" }, target);
+    await db.releaseVerification.updateMany({
+      where: { ...target, kind: "ai_review", state: "waiting", updatedAt: row.updatedAt },
+      data: {
+        state: "failed",
+        findings: { ...(diagnostic ? { diagnostic } : {}), ...carried },
+        summary: null,
+        message: `全体レビューを起動できませんでした（${message ?? "DeskMiniが起動を見送りました"}）。再実行すると、保存済みのバッチから続けて確認します。`,
+      },
+    });
+  } catch (error) {
+    console.error("[release-review] 見送られた全体レビューの記録を更新できませんでした:", error);
   }
 }

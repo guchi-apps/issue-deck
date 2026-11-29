@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   RELEASE_REVIEW_CONTINUATION_LIMIT,
+  RELEASE_REVIEW_JOB_SAFETY_LIMIT,
   decideReleaseReviewContinuation,
+  isReviewAutoRerunAvailable,
   readContinuation,
+  readReviewAutoRerun,
 } from "./release-review-continuation";
 
 const NOW = new Date("2026-11-29T00:00:00Z");
@@ -37,5 +40,28 @@ describe("readContinuation", () => {
     expect(readContinuation({ continuation: prev(1, 2) })).toEqual(prev(1, 2));
     expect(readContinuation({ continuation: { count: "1", pendingBatches: 2, host: "x", requestedAt: "t" } })).toBeNull();
     expect(readContinuation(null)).toBeNull();
+  });
+});
+
+describe("isReviewAutoRerunAvailable（#5707）", () => {
+  const continuation = { count: 3, pendingBatches: 2, host: "subpc", requestedAt: "2026-11-29T00:00:00.000Z" };
+
+  it("続きでジョブが増えていても、自動再実行の印が無ければ使える", () => {
+    expect(isReviewAutoRerunAvailable({ findings: { continuation }, jobCount: 4 })).toBe(true);
+  });
+
+  it("自動再実行の印があれば使えない", () => {
+    expect(isReviewAutoRerunAvailable({ findings: { autoRerun: { requestedAt: "x" } }, jobCount: 2 })).toBe(false);
+  });
+
+  it("件数を読めない・安全上限を超えたら使えない", () => {
+    expect(isReviewAutoRerunAvailable({ findings: null, jobCount: null })).toBe(false);
+    expect(isReviewAutoRerunAvailable({ findings: null, jobCount: RELEASE_REVIEW_JOB_SAFETY_LIMIT })).toBe(true);
+    expect(isReviewAutoRerunAvailable({ findings: null, jobCount: RELEASE_REVIEW_JOB_SAFETY_LIMIT + 1 })).toBe(false);
+  });
+
+  it("形の違う印は無いものとして読む", () => {
+    expect(readReviewAutoRerun({ autoRerun: { requestedAt: 1 } })).toBeNull();
+    expect(readReviewAutoRerun({ autoRerun: { requestedAt: "t" } })).toEqual({ requestedAt: "t" });
   });
 });

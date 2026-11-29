@@ -101,6 +101,7 @@ vi.mock("@/lib/db", () => {
     repository: { findFirst: vi.fn(async () => ({ installation: { installationId: 1 } })) },
     appSetting: { findUnique: vi.fn(async () => null) },
     dispatchJob: { count: (...args: unknown[]) => countDispatchJobs(...args) },
+    releaseVerification: { findFirst: (...args: unknown[]) => findReviewRecord(...args) },
     $transaction: async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(db),
   };
   return { db };
@@ -139,6 +140,7 @@ vi.mock("@/lib/notifications/release-completion-stop-push", () => ({
   sendReleaseCompletionStopPush: (...args: unknown[]) => sendReleaseCompletionStopPush(...(args as [])),
 }));
 const countDispatchJobs = vi.fn();
+const findReviewRecord = vi.fn();
 const rerunReleaseReviewJob = vi.fn();
 vi.mock("@/lib/dispatch/release-review-jobs", () => ({ rerunReleaseReviewJob: (...args: unknown[]) => rerunReleaseReviewJob(...args) }));
 const enqueueDispatchJob = vi.fn();
@@ -218,6 +220,7 @@ beforeEach(() => {
   enqueueDispatchJob.mockResolvedValue({ ok: true, job: { id: "j1" } });
   mergePullRequest.mockResolvedValue({ sha: "merge1" });
   countDispatchJobs.mockResolvedValue(1);
+  findReviewRecord.mockResolvedValue({ findings: null });
   rerunReleaseReviewJob.mockResolvedValue({ ok: true, outcome: "queued", job: { id: "rj" } });
 });
 
@@ -525,17 +528,40 @@ describe("runReleaseCompletionSweep", () => {
     expect(rerunReleaseReviewJob).toHaveBeenCalledWith(
       { repoFullName: "o/r", prNumber: 10, baseSha: "base1", headSha: "head1" },
       expect.any(Date),
-      { recordNoHost: false },
+      { recordNoHost: false, autoRerun: { requestedAt: expect.any(String) } },
     );
     expect(createReleaseFixSeries).not.toHaveBeenCalled();
     expect(runs[0]).toMatchObject({ status: "checking", activeKey: "o/r" });
 
-    // 再実行のジョブが積まれて2件になった後も失敗なら、従来どおり実行障害として人へ渡す
+    // 再実行の印が記録に残った後も失敗なら、従来どおり実行障害として人へ渡す
     countDispatchJobs.mockResolvedValue(2);
+    findReviewRecord.mockResolvedValue({ findings: { autoRerun: { requestedAt: now.toISOString() } } });
     rerunReleaseReviewJob.mockClear();
     await runReleaseCompletionSweep({ hostName: "subpc", now: later(1) });
     expect(rerunReleaseReviewJob).not.toHaveBeenCalled();
     expect(runs[0]).toMatchObject({ status: "needs_attention", stopReason: "execution_failure", activeKey: null });
+  });
+
+  it("残りバッチの続き（#5702）で同じ対象のジョブが増えていても、自動再実行は1回使える（#5707）", async () => {
+    await start();
+    loadReleaseVerificationSummary.mockResolvedValue(summary("failed", "passed"));
+    // 最初の実行と続き3回。続きの印はあるが、自動再実行の印は無い
+    countDispatchJobs.mockResolvedValue(4);
+    findReviewRecord.mockResolvedValue({
+      findings: { continuation: { count: 3, pendingBatches: 2, host: "subpc", requestedAt: now.toISOString() } },
+    });
+    await runReleaseCompletionSweep({ hostName: "subpc", now });
+    expect(rerunReleaseReviewJob).toHaveBeenCalledTimes(1);
+    expect(runs[0]).toMatchObject({ status: "checking" });
+  });
+
+  it("印が失われても、同じ対象のジョブが安全上限を超えたら自動再実行しない（#5707）", async () => {
+    await start();
+    loadReleaseVerificationSummary.mockResolvedValue(summary("failed", "passed"));
+    countDispatchJobs.mockResolvedValue(13);
+    await runReleaseCompletionSweep({ hostName: "subpc", now });
+    expect(rerunReleaseReviewJob).not.toHaveBeenCalled();
+    expect(runs[0]).toMatchObject({ status: "needs_attention", stopReason: "execution_failure" });
   });
 
   it("全体レビューの再実行を積めなければ、実行障害として止める（#5311）", async () => {
