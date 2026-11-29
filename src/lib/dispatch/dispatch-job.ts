@@ -671,6 +671,12 @@ export type DispatchJobView = {
    */
   queuePriority: number;
   createdAt: string;
+  /**
+   * 取りに来たホスト（#5722）。計画レビューは宛先（`targetHost`）とは別のホストが引き取ることが
+   * あり、そのときは`targetHost`を書き換えずにこちらで区別する（実行状況はこちらのホストに出し、
+   * 「◯◯から移動」を添える）。**テストの差し込みや古い応答では欠けうる**
+   */
+  claimedByHost?: string | null;
   claimedAt: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -1688,6 +1694,50 @@ export function resolvePlanReviewRejection(params: {
   ) return "agent_not_capable";
   if (params.hasActiveJob) return "already_queued";
   return null;
+}
+
+/**
+ * 宛先ホストで動き出さない計画レビューを、別のホストが引き取るまでの待ち時間（#5722）。
+ *
+ * 宛先が起動の見送り（`launchHold`）を申告しているか応答していなければ待たずに引き取る。
+ * それ以外でも、この時間を過ぎて`QUEUED`のままなら理由を問わず引き取る——ログイン切れ・
+ * 空きメモリでの上限・計画レビュー枠の満杯のように、見送りとしてサーバーへ申告されない理由でも
+ * 宛先は取りに来ないため。pollerの巡回は数秒〜数十秒なので、2分あれば宛先が取る機会は十分ある。
+ */
+export const PLAN_REVIEW_TAKEOVER_QUEUED_MS = 2 * 60 * 1000;
+
+/**
+ * 他のホスト宛てに積まれた計画レビューを、`taker`が引き取ってよいか（#5722）。
+ *
+ * 計画レビューは計画を出したセッションのホストに積まれる。そのホストが逼迫して起動を
+ * 見送っている間はレビューが動かず、計画の承認を待つセッションがそのホストの資源を使い続ける
+ * ため、詰まりが自然には解けない。そこで、**起動できている別のホスト（DeskMiniとMac miniの
+ * 空いている方）が引き取る。** 見送りの判定そのものは変えない（引き取る側は、自分が見送って
+ * いないとき＝計画レビューの空き枠を申告したときにしか取りに来ない）。
+ *
+ * 引き取る側が満たすべき条件は、積むときと同じ`resolvePlanReviewRejection`で判定する
+ * （オンライン・計画レビュー対応・リポジトリ・エージェント）。エージェントは積まれたものを
+ * そのまま使い、別のCLIへ黙って切り替えない。
+ */
+export function canTakeOverPlanReview(params: {
+  job: { targetHost: string; repositoryFullName: string; agent: DispatchAgent; createdAt: Date };
+  /** 宛先ホスト。申告が一度も無い（一覧に無い）なら`null` */
+  targetHost: Pick<DispatchHostView, "online" | "launchHold"> | null;
+  taker: Pick<DispatchHostView, "name" | "online" | "planReviewCapable" | "repositories"> &
+    Partial<Pick<DispatchHostView, "codexCapable" | "planReviewAgentCapable">>;
+  now: Date;
+}): boolean {
+  const { job, targetHost, taker, now } = params;
+  if (job.targetHost === taker.name) return false;
+  const rejection = resolvePlanReviewRejection({
+    host: taker,
+    repositoryFullName: job.repositoryFullName,
+    hasActiveJob: false,
+    agent: job.agent,
+  });
+  if (rejection !== null) return false;
+  if (!targetHost || !targetHost.online || targetHost.launchHold) return true;
+  return now.getTime() - job.createdAt.getTime() >= PLAN_REVIEW_TAKEOVER_QUEUED_MS;
 }
 
 /**

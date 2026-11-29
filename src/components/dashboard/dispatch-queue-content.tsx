@@ -18,7 +18,10 @@ import {
   type DispatchJobView,
 } from "@/lib/dispatch/dispatch-job";
 import { formatDispatchHostName } from "@/lib/dispatch/host-label";
-import { selectPlanReviewsWithoutHost } from "@/lib/dispatch/plan-review-host-rows";
+import {
+  planReviewRunningHost,
+  selectPlanReviewsWithoutHost,
+} from "@/lib/dispatch/plan-review-host-rows";
 import {
   describeDispatchJobWaitReason,
   resolveJobReassignOptions,
@@ -528,7 +531,11 @@ function QueueSection({
                     status.tone === "error" && "text-destructive",
                   )}
                 >
-                  {job.repositoryFullName.split("/")[1]}・{formatDispatchHostName(job.targetHost)}・
+                  {job.repositoryFullName.split("/")[1]}・{/* 計画レビューは別のホストが引き取ることがある（#5722）。実際に動いた方を出す */}
+                  {formatDispatchHostName(
+                    job.kind === "PLAN_REVIEW" ? planReviewRunningHost(job) : job.targetHost,
+                  )}
+                  ・
                   {status.label}・{formatRelativeDate(job.createdAt)}
                   {/* 計画レビューは誰が見ているかを文字でも出す（点の色だけでは判別しづらい。#5648） */}
                   {job.kind === "PLAN_REVIEW" && `・${describePlanReviewAssignee(job)}`}

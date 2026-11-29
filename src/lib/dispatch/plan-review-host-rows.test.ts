@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { DispatchJobView } from "@/lib/dispatch/dispatch-job";
 import {
+  describePlanReviewMovedFrom,
+  describePlanReviewTakeover,
   describePlanReviewWaitReason,
   selectHostPlanReviewRows,
   selectPlanReviewsWithoutHost,
@@ -173,5 +175,67 @@ describe("selectPlanReviewsWithoutHost", () => {
   it("宛先ホストが一覧に無いものだけを返す", () => {
     const jobs = [makeJob({ id: "a" }), makeJob({ id: "b", targetHost: "gone" })];
     expect(selectPlanReviewsWithoutHost(jobs, [{ name: "subpc" }]).map((job) => job.id)).toEqual(["b"]);
+  });
+});
+
+// 別のホストが引き取る計画レビュー（#5722）
+describe("別のホストへの引き取り", () => {
+  const macmini = {
+    name: "macmini",
+    online: true,
+    launchHold: null,
+    planReviewCapable: true,
+    repositories: ["guchi-apps/issue-deck"],
+  };
+  const cpuHold = { reason: "CPU" as const, percent: 100, thresholdPercent: 90 };
+
+  it("引き取ったジョブは引き取ったホストのカードに出て、移動元を添える", () => {
+    const job = makeJob({ status: "RUNNING", claimedByHost: "macmini", startedAt: ago(10_000) });
+    expect(
+      selectHostPlanReviewRows({ host: { ...host(), name: "macmini" }, jobs: [job], now: NOW }),
+    ).toHaveLength(1);
+    expect(selectHostPlanReviewRows({ host: host(), jobs: [job], now: NOW })).toEqual([]);
+    expect(describePlanReviewMovedFrom(job)).toBe("DeskMiniから移動");
+    expect(describePlanReviewMovedFrom(makeJob({ claimedByHost: "subpc" }))).toBeNull();
+    expect(selectPlanReviewsWithoutHost([job], [{ name: "macmini" }])).toEqual([]);
+  });
+
+  it("宛先が見送り中なら、空いている別のホストが引き取ると出す", () => {
+    expect(
+      describePlanReviewTakeover({
+        job: makeJob(),
+        targetHost: { online: true, launchHold: cpuHold },
+        hosts: [macmini],
+        now: NOW,
+      }),
+    ).toBe("空いている別のホストが引き取ります");
+  });
+
+  it("宛先が元気なら、2分を過ぎてから引き取ると出す", () => {
+    expect(
+      describePlanReviewTakeover({
+        job: makeJob({ createdAt: ago(30_000) }),
+        targetHost: { online: true, launchHold: null },
+        hosts: [macmini],
+        now: NOW,
+      }),
+    ).toBe("2分を過ぎたら空いている別のホストが引き取ります");
+  });
+
+  it("引き取れるホストが無ければ何も出さない（相手も見送り中・リポジトリが無い）", () => {
+    for (const other of [
+      { ...macmini, launchHold: cpuHold },
+      { ...macmini, repositories: [] },
+      { ...macmini, online: false },
+    ]) {
+      expect(
+        describePlanReviewTakeover({
+          job: makeJob(),
+          targetHost: { online: true, launchHold: cpuHold },
+          hosts: [other],
+          now: NOW,
+        }),
+      ).toBeNull();
+    }
   });
 });
