@@ -386,7 +386,7 @@ describe("SidebarNav", () => {
       "PR：マージ待ち",
       "PR：本番リリース",
       "Issue：本番反映待ち",
-      "ブランチ",
+      "公開",
       "確認環境",
       "リリース履歴",
       "AI使用量",
@@ -489,13 +489,13 @@ describe("SidebarNavの「ブランチ」行（#2167）", () => {
 
   /** 「ブランチ」行はラベルが1語なので、ボタンのテキストで引く */
   function branchNavItem() {
-    return screen.getByRole("button", { name: /ブランチ/ });
+    return screen.getByRole("button", { name: /^公開/ });
   }
 
   it("未取得のうちは件数を出さない（0件と区別する）", () => {
     renderSidebar(NO_PR_COUNTS, NAV_COUNTS, { releaseActivity: null });
 
-    expect(branchNavItem().textContent).toBe("ブランチ");
+    expect(branchNavItem().textContent).toBe("公開");
   });
 
   it("動いているだけのリポジトリは数えず、橙の丸も点けない（#5423）", () => {
@@ -504,7 +504,7 @@ describe("SidebarNavの「ブランチ」行（#2167）", () => {
       releaseNeedsUser: { total: 0, deployFailed: 0 },
     });
 
-    expect(branchNavItem().textContent).toBe("ブランチ");
+    expect(branchNavItem().textContent).toBe("公開");
   });
 
   it("人が動く番のリポジトリ数を橙の丸で出し、内訳を吹き出しで補う（#5423）", () => {
@@ -531,13 +531,13 @@ describe("SidebarNavの「ブランチ」行（#2167）", () => {
       },
     );
 
-    expect(branchNavItem().textContent).toBe("ブランチ");
+    expect(branchNavItem().textContent).toBe("公開");
   });
 
   it("Providerの外では件数を出さない（未取得と同じ扱い）", () => {
     renderSidebarWithRepositories([]);
 
-    expect(branchNavItem().textContent).toBe("ブランチ");
+    expect(branchNavItem().textContent).toBe("公開");
   });
 });
 

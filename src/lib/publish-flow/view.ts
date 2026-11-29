@@ -15,6 +15,15 @@ import type {
   PublishStatus,
   PublishStep,
 } from "@/lib/publish-flow/types";
+import { isBumpKind } from "@/lib/semver-bump";
+
+/** `Publication.contents`（JSON）を画面の形へ。壊れていれば空 */
+function readContents(value: unknown): { pullRequests: number[]; issues: number[] } {
+  const numbers = (list: unknown) => (Array.isArray(list) ? list.filter((n): n is number => Number.isInteger(n)) : []);
+  if (!value || typeof value !== "object") return { pullRequests: [], issues: [] };
+  const record = value as { pullRequests?: unknown; issues?: unknown };
+  return { pullRequests: numbers(record.pullRequests), issues: numbers(record.issues) };
+}
 
 export async function loadPublishFlowView(repositoryFullName: string): Promise<PublishFlowView> {
   if (!supportsPublishFlow(repositoryFullName)) return { available: false, enabled: false, publication: null };
@@ -66,6 +75,8 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
     },
     tasks: row.tasks.map((t) => ({ kind: t.kind as "manual" | "post_release", issueNumber: t.issueNumber, title: t.title })),
     waivedReview: row.waivedReview,
+    bumpKind: isBumpKind(row.bumpKind) ? row.bumpKind : null,
+    contents: readContents(row.contents),
     startedAt: row.createdAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,
     checks: checks.map((c) => ({ kind: c.kind as PublishCheckKind, state: c.state as PublishCheckState, message: c.message })),

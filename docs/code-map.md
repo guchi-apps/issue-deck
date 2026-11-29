@@ -756,7 +756,8 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     `DispatchJob.progress`（実行側の`running`報告）から作る（#4277）
   - **新方式の公開フロー**（#5713）は[`lib/publish-flow/`](../src/lib/publish-flow/)にまとめる。進める入口は`advance.ts`、
     次の1手は`decide.ts`（純関数）、切り替えと旧方式の拒否は`flow-setting.ts`。APIは`app/api/repositories/publish-flow/`、
-    画面は[`components/dashboard/publish-flow-panel.tsx`](../src/components/dashboard/publish-flow-panel.tsx)、版上げは
+    画面は[`components/dashboard/publish/`](../src/components/dashboard/publish/)（リポジトリ画面・まとめて公開。#5715。
+    旧「ブランチ」画面の`branch-flow-view.tsx`が各リポジトリの先頭に出す）、未公開の変更は`pending.ts`、版上げは
     `.github/workflows/release-flow-version.yml`。自動修正と質問（#5714）は`fix.ts`（IO）・`fix-decide.ts`・
     `fix-risk.ts`（純関数）、起票は`tasks.ts`、ジョブは`lib/dispatch/release-fix-jobs.ts`と`scripts/run-release-fix.sh`、質問画面は
     `publish-question-form.tsx`。設計は[multi-agent/release.md](multi-agent/release.md)「新方式の公開フロー」

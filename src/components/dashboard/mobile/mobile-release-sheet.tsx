@@ -22,8 +22,9 @@ import { GithubReferenceLink } from "@/components/dashboard/github-reference-lin
 import { ReleaseChangeList } from "@/components/dashboard/release-change-list";
 import { ReleaseProgress } from "@/components/dashboard/release-progress";
 import { ConnectedReleaseReviewSections } from "@/components/dashboard/release-review-sections";
-import { PublishFlowPanel } from "@/components/dashboard/publish-flow-panel";
+import { PublishRepositoryScreen } from "@/components/dashboard/publish/publish-repository-screen";
 import { usePublishFlow } from "@/hooks/use-publish-flow";
+import { publishScreenHref } from "@/lib/publish-flow/branch";
 import { useReleasePreparation } from "@/hooks/use-release-preparation";
 import { PREP_OVERRIDE_CONFIRM_TEXT } from "@/lib/release-prep-state";
 import { productionKindNotice } from "@/lib/release-production-stop";
@@ -138,7 +139,20 @@ export function MobileReleaseSheet({
         </SheetHeader>
 
         <div className="flex flex-col gap-4 p-4 pt-0">
-          <PublishFlowPanel flow={publishFlow} />
+          {/* 新方式の公開（#5715）では、操作は「公開」画面だけで行う。ここには案内だけを出す */}
+          {publishFlow.hidesLegacy ? (
+            <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+              このリポジトリは「公開する」の1回で本番へ出す新方式です。
+              <a
+                href={publishScreenHref(repository.fullName)}
+                className="ml-1 font-semibold text-primary underline-offset-2 hover:underline"
+              >
+                公開画面を開く
+              </a>
+            </p>
+          ) : (
+            <PublishRepositoryScreen flow={publishFlow} productionVersion={null} pendingChanges={null} titleOf={() => null} />
+          )}
           {releaseStatusLoading && <p className="text-sm text-muted-foreground">読み込み中...</p>}
           {releaseStatusError && <p className="text-sm text-destructive">{releaseStatusError}</p>}
           {releaseStatus && !releaseStatus.available && (

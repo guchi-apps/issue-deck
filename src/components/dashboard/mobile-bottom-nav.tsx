@@ -39,8 +39,8 @@ import { cn } from "@/lib/utils";
 // （`mobile-home-screen.tsx`）。
 const items = [
   { id: "home", label: "ホーム", icon: Home },
-  { id: "flow", label: "ブランチ", icon: GitBranch },
-  { id: "release-history", label: "リリース", icon: History },
+  { id: "flow", label: "公開", icon: GitBranch },
+  { id: "release-history", label: "リリース履歴", icon: History },
   { id: "usage", label: "AI使用量", icon: Gauge },
 ] as const;
 

@@ -5,6 +5,7 @@
 import { db } from "@/lib/db";
 import { isPushConfigured, sendPushNotification, type PushNotificationPayload } from "@/lib/notifications/push";
 import { notMutedWhere } from "@/lib/notifications/push-kinds";
+import { publishScreenHref } from "@/lib/publish-flow/branch";
 
 export type PublishPush = {
   repositoryFullName: string;
@@ -20,7 +21,7 @@ export function buildPublishPushPayload(push: PublishPush): PushNotificationPayl
   return {
     title: `${name}${version} ・ ${push.kind === "done" ? "公開が完了しました" : "あなたの番です"}`,
     body: push.kind === "done" ? "本番の稼働版を確認しました" : (push.reason?.split("\n")[0] ?? "公開の画面で理由を確認してください"),
-    url: "/dashboard?pane=flow",
+    url: publishScreenHref(push.repositoryFullName),
     tag: `publish:${push.publicationId}`,
   };
 }

@@ -225,7 +225,7 @@ describe("BranchFlowView", () => {
   describe("畳む・開く", () => {
     it("画面の見出しは「ブランチ」（#1586）", () => {
       renderFlow({});
-      expect(screen.getByRole("heading", { name: "ブランチ" })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "公開" })).toBeTruthy();
     });
 
     it("既定ではリポジトリを1行に畳み、中身は出さない", () => {
