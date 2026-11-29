@@ -8,12 +8,14 @@ import type { Publication, PublicationFix, PublicationQuestion } from "@prisma/c
 
 import { db } from "@/lib/db";
 import { requestReleaseFixJob } from "@/lib/dispatch/release-fix-jobs";
+import { getInstallationToken } from "@/lib/github/app-auth";
 import { compareBranches } from "@/lib/github/branches-api";
-import { createIssue } from "@/lib/github/issues-api";
-import { deleteBranch, fetchBranchHeadSha, fetchComparePatches } from "@/lib/github/release-api";
+import { createPullRequest, deleteBranch, fetchBranchHeadSha, fetchComparePatches, fetchPullMergeInfo } from "@/lib/github/release-api";
+import { GITHUB_API, githubFetch } from "@/lib/github/request";
 import {
   choiceQuestion,
   decideAnswerEffect,
+  manualQuestion,
   nextFixBudget,
   type QuestionDraft,
   riskyQuestion,
@@ -22,9 +24,27 @@ import {
 import { parseReleaseFixReport } from "@/lib/publish-flow/fix-report";
 import { findRiskyChanges } from "@/lib/publish-flow/fix-risk";
 import { mergeIntoBranch } from "@/lib/publish-flow/github";
+import { fileFollowUp, fileManualTasks, filePostRelease } from "@/lib/publish-flow/tasks";
 import type { PublishQuestionKind, PublishQuestionOption } from "@/lib/publish-flow/types";
 
-type Context = { owner: string; repo: string; token: string };
+export type FixContext = { owner: string; repo: string; token: string };
+type Context = FixContext;
+
+export type FixMode = "fix" | "merge" | "sync" | "drop" | "salvage" | "reapply";
+/** エージェントを動かす（費用がかかる）のはこの3つ。残りはgitの操作だけ */
+const AGENT_MODES: readonly string[] = ["fix", "merge", "sync"];
+/** 公開が終わった・中止した後にdevelopへ戻すもの。結果の受信でPRにする */
+const DEVELOP_MODES: readonly string[] = ["salvage", "reapply"];
+
+export async function loadFixContext(repositoryFullName: string): Promise<FixContext | null> {
+  const repository = await db.repository.findFirst({
+    where: { fullName: repositoryFullName, archived: false },
+    include: { installation: true },
+  });
+  if (!repository) return null;
+  const token = await getInstallationToken(repository.installation.installationId);
+  return { owner: repository.ownerLogin, repo: repository.name, token };
+}
 
 /** 結果を待っている・取り込みを待っている状態 */
 const ACTIVE_FIX_STATUSES = ["pending", "queued", "pushed", "approved"];
@@ -44,7 +64,7 @@ export function loadFixes(publicationId: string): Promise<PublicationFix[]> {
 }
 
 export function findActiveFix(fixes: readonly PublicationFix[]): PublicationFix | null {
-  return fixes.find((f) => ACTIVE_FIX_STATUSES.includes(f.status)) ?? null;
+  return fixes.find((f) => ACTIVE_FIX_STATUSES.includes(f.status) && !DEVELOP_MODES.includes(f.mode)) ?? null;
 }
 
 export function findOpenQuestion(publicationId: string): Promise<PublicationQuestion | null> {
@@ -67,7 +87,10 @@ export async function supersedeQuestion(questionId: string): Promise<void> {
   await db.publicationQuestion.update({ where: { id: questionId }, data: { answerKey: "superseded", answeredAt: new Date() } });
 }
 
-async function createPendingFix(publication: Publication, instruction: string, userOrdered: boolean): Promise<PublicationFix> {
+export async function createPendingFix(
+  publication: Publication,
+  input: { instruction: string; userOrdered?: boolean; mode?: FixMode; commits?: string },
+): Promise<PublicationFix> {
   const last = await db.publicationFix.findFirst({
     where: { publicationId: publication.id },
     orderBy: { sequence: "desc" },
@@ -79,10 +102,12 @@ async function createPendingFix(publication: Publication, instruction: string, u
       publicationId: publication.id,
       sequence,
       status: "pending",
-      userOrdered,
+      userOrdered: input.userOrdered ?? false,
+      mode: input.mode ?? "fix",
+      commits: input.commits ?? null,
       headSha: "",
       pushBranch: publishFixBranchName(publication.sequence, sequence),
-      instruction,
+      instruction: input.instruction,
       budgetUsd: 0,
     },
   });
@@ -94,7 +119,7 @@ async function startPendingFix(
   fix: PublicationFix,
   target: { prNumber: number; baseSha: string; headSha: string },
 ): Promise<{ ok: true } | { ok: false; reason: string; overCost: boolean }> {
-  const budget = nextFixBudget(spentFixCost(await loadFixes(publication.id)));
+  const budget = AGENT_MODES.includes(fix.mode) ? nextFixBudget(spentFixCost(await loadFixes(publication.id))) : 0;
   if (budget === null) return { ok: false, reason: fix.instruction, overCost: true };
   await db.publicationFix.update({ where: { id: fix.id }, data: { headSha: target.headSha, budgetUsd: budget } });
   const requested = await requestReleaseFixJob({
@@ -122,7 +147,7 @@ export async function startAutoFix(
   problems: string,
   target: { prNumber: number; baseSha: string; headSha: string },
 ): Promise<FixStep> {
-  const fix = await createPendingFix(publication, `次の失敗を直してください。\n${problems}`, false);
+  const fix = await createPendingFix(publication, { instruction: `次の失敗を直してください。\n${problems}` });
   const started = await startPendingFix(publication, fix, target);
   if (started.ok) return { kind: "wait" };
   await db.publicationFix.delete({ where: { id: fix.id } });
@@ -144,6 +169,8 @@ export async function progressFix(
   publication: Publication,
   fix: PublicationFix,
   target: { prNumber: number; baseSha: string; headSha: string },
+  /** 取り込み先。develop戻しの競合解消は同期ブランチへ入れる */
+  into: string = publication.branch,
 ): Promise<FixStep> {
   if (fix.status === "pending") {
     const started = await startPendingFix(publication, fix, target);
@@ -167,23 +194,100 @@ export async function progressFix(
     if (pushed !== resultSha) return finishFix(fix, "failed", `${fix.pushBranch}の内容が報告と一致しません`);
     const diff = await compareBranches(ctx.owner, ctx.repo, fix.headSha, resultSha, ctx.token);
     if (!diff?.files) return { kind: "wait" };
-    if (diff.behindBy > 0) return finishFix(fix, "failed", "修正が、依頼した時点のリリースブランチから積まれていません");
-    const patches = await fetchComparePatches(ctx.owner, ctx.repo, fix.headSha, resultSha, ctx.token);
-    const reasons = findRiskyChanges(diff.files, patches);
-    if (reasons.length > 0) {
-      await db.publicationFix.update({ where: { id: fix.id }, data: { status: "blocked" } });
-      return { kind: "ask", draft: riskyQuestion({ reasons, summary: fix.summary }), fixId: fix.id };
+    if (diff.behindBy > 0) return finishFix(fix, "failed", "修正が、依頼した時点のブランチから積まれていません");
+    // 利用者が外すと決めた打ち消しは、聞き直さない
+    if (fix.mode !== "drop") {
+      let files = diff.files;
+      if (fix.mode === "merge" || fix.mode === "sync") {
+        // 競合解消は、取り込む側の変更まで含めず、両方の親と違うファイル（手で解いた箇所）だけを見る
+        const other = await compareBranches(ctx.owner, ctx.repo, fix.commits ?? "", resultSha, ctx.token);
+        if (!other?.files) return { kind: "wait" };
+        const names = new Set(other.files.map((f) => f.filename));
+        files = files.filter((f) => names.has(f.filename));
+      }
+      const patches = await fetchComparePatches(ctx.owner, ctx.repo, fix.headSha, resultSha, ctx.token);
+      const reasons = findRiskyChanges(files, patches);
+      if (reasons.length > 0) {
+        await db.publicationFix.update({ where: { id: fix.id }, data: { status: "blocked" } });
+        return { kind: "ask", draft: riskyQuestion({ reasons, summary: fix.summary }), fixId: fix.id };
+      }
     }
   }
 
-  const merged = await mergeIntoBranch(ctx.owner, ctx.repo, publication.branch, resultSha, `自動修正を${publication.branch}へ取り込む`, ctx.token);
+  const merged = await mergeIntoBranch(ctx.owner, ctx.repo, into, resultSha, `自動修正を${into}へ取り込む`, ctx.token);
   if (merged === "conflict") return finishFix(fix, "failed", "修正を取り込めません（コンフリクト）");
-  const step = await finishFix(fix, "applied", `修正を取り込みました: ${fix.summary ?? resultSha.slice(0, 7)}`.slice(0, 1000));
+  // 同期PRは、取り込んだ後の先端を指定してマージするので控えておく
+  if (fix.mode === "sync") {
+    const head = await fetchBranchHeadSha(ctx.owner, ctx.repo, into, ctx.token);
+    await db.publicationFix.update({ where: { id: fix.id }, data: { resultSha: head } });
+  }
+  const step = await finishFix(fix, "applied", `取り込みました: ${fix.summary ?? resultSha.slice(0, 7)}`.slice(0, 1000));
   await deleteBranch(ctx.owner, ctx.repo, fix.pushBranch, ctx.token).catch(() => undefined);
   return step;
 }
 
-/** 修正ジョブの終了報告を記録する。仕様の選び方を聞かれたら質問にする */
+/** developへ戻すPRを作る。戻せなければ、コミットを書いたIssueを残す */
+async function finishDevelopFix(ctx: Context, publication: Publication, fix: PublicationFix, pushed: boolean): Promise<void> {
+  const label = fix.mode === "salvage" ? "中止した公開の修正をdevelopへ戻す" : "公開で外した変更をdevelopへ戻す";
+  if (pushed) {
+    const pr = await createPullRequest(ctx.owner, ctx.repo, ctx.token, {
+      title: `${label}（${publication.branch}）`,
+      head: fix.pushBranch,
+      base: "develop",
+      body: [`本番リリース ${publication.branch}（PR #${publication.pullRequestNumber}）の後始末です。`, "", fix.instruction].join("\n"),
+    });
+    await recordPublicationEvent(publication.id, "develop_pr", `${label}PR #${pr.number} を作成しました`);
+  } else {
+    const filed = await fileFollowUp(ctx, publication, {
+      key: `${fix.mode}-${fix.sequence}`,
+      title: `${label}（${publication.branch}・手で対応）`,
+      body: [fix.instruction, "", `対象のコミット: \`${fix.commits ?? ""}\``].join("\n"),
+    });
+    await recordPublicationEvent(publication.id, "filed", `自動で戻せないため #${filed.issueNumber} に起票しました`);
+  }
+  // 中止した公開のブランチは、修正を拾い終えるまで残してある
+  if (fix.mode === "salvage" && pushed) await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
+}
+
+/**
+ * developへ戻すジョブが結果を返さずに終わったもの（期限切れなど）を拾い、Issueに残す。
+ * 公開は終わっているので`advance`の対象にならず、ここで拾わないと誰にも見えなくなる
+ */
+export async function sweepDevelopFixes(): Promise<void> {
+  const fixes = await db.publicationFix.findMany({ where: { status: "queued", mode: { in: [...DEVELOP_MODES] } } });
+  for (const fix of fixes) {
+    const job = fix.jobId ? await db.dispatchJob.findUnique({ where: { id: fix.jobId } }) : null;
+    if (job && (job.activeKey !== null || Date.now() - (job.finishedAt?.getTime() ?? 0) < RESULT_GRACE_MS)) continue;
+    const publication = await db.publication.findUnique({ where: { id: fix.publicationId } });
+    const ctx = publication ? await loadFixContext(publication.repositoryFullName) : null;
+    if (!publication || !ctx) continue;
+    await finishDevelopFix(ctx, publication, fix, false);
+    await db.publicationFix.update({ where: { id: fix.id }, data: { status: "failed", finishedAt: new Date() } });
+  }
+}
+
+/** 公開の終了・中止の後に、developへ戻すジョブを起こす */
+export async function startDevelopFix(
+  ctx: Context,
+  publication: Publication,
+  input: { mode: "salvage" | "reapply"; commits: string; instruction: string },
+): Promise<void> {
+  if (publication.pullRequestNumber === null) return;
+  const develop = await fetchBranchHeadSha(ctx.owner, ctx.repo, "develop", ctx.token);
+  if (!develop) return;
+  const fix = await createPendingFix(publication, { ...input, userOrdered: true });
+  const started = await startPendingFix(publication, fix, {
+    prNumber: publication.pullRequestNumber,
+    baseSha: publication.baseSha ?? develop,
+    headSha: develop,
+  });
+  if (!started.ok) {
+    await db.publicationFix.update({ where: { id: fix.id }, data: { status: "failed" } });
+    await finishDevelopFix(ctx, publication, fix, false);
+  }
+}
+
+/** 修正ジョブの終了報告を記録する。質問・手作業が返れば聞き、公開後の作業は起票する */
 export async function applyReleaseFixReport(
   jobId: string,
   status: "succeeded" | "failed" | "skipped",
@@ -192,46 +296,61 @@ export async function applyReleaseFixReport(
 ): Promise<void> {
   const fix = await db.publicationFix.findFirst({ where: { jobId, status: "queued" } });
   if (!fix) return;
+  const publication = await db.publication.findUnique({ where: { id: fix.publicationId } });
+  if (!publication) return;
   const report = parseReleaseFixReport(status, body);
+  const develop = DEVELOP_MODES.includes(fix.mode);
   await db.publicationFix.update({
     where: { id: fix.id },
     data: {
-      status: report.outcome,
+      status: develop ? (report.outcome === "pushed" ? "applied" : "failed") : report.outcome,
       resultSha: report.resultSha,
       summary: report.summary ?? message,
       costUsd: report.costUsd ?? fix.budgetUsd,
       finishedAt: new Date(),
     },
   });
-  if (report.outcome === "asked" && report.question) {
-    await createQuestion(fix.publicationId, fix.headSha, { ...choiceQuestion(report.question), detail: fix.instruction }, fix.id);
-  } else if (report.outcome !== "pushed") {
+  if (report.outcome !== "pushed" && report.outcome !== "asked" && report.outcome !== "manual") {
     await recordPublicationEvent(
       fix.publicationId,
       "fix",
       report.outcome === "no_change" ? "修正する変更がありませんでした" : `修正に失敗しました: ${message ?? ""}`.slice(0, 1000),
     );
   }
+
+  const needsGithub = develop || report.manualSteps.length > 0 || report.postRelease.length > 0;
+  const ctx = needsGithub ? await loadFixContext(publication.repositoryFullName) : null;
+  if (develop) {
+    if (ctx) await finishDevelopFix(ctx, publication, fix, report.outcome === "pushed");
+    return;
+  }
+  if (ctx && report.postRelease.length > 0) {
+    await filePostRelease(ctx, publication, { suggestions: [], notes: report.postRelease });
+  }
+  if (report.outcome === "asked" && report.question) {
+    await createQuestion(fix.publicationId, fix.headSha, { ...choiceQuestion(report.question), detail: fix.instruction }, fix.id);
+  }
+  if (report.outcome === "manual" && ctx) {
+    const tasks = await fileManualTasks(ctx, publication, report.manualSteps);
+    await recordPublicationEvent(publication.id, "filed", `公開前の手作業を起票しました: ${tasks.map((t) => `#${t.issueNumber}`).join("・")}`);
+    await createQuestion(fix.publicationId, fix.headSha, manualQuestion(tasks), fix.id);
+  }
 }
 
-/** 「後で直して公開」の残作業をIssueにする */
-async function fileDeferredIssue(ctx: Context, publication: Publication, detail: string): Promise<number> {
-  const issue = await createIssue(ctx.owner, ctx.repo, ctx.token, {
-    title: `公開後に直す: 全体レビューの指摘（${publication.branch}）`,
-    body: [
-      `本番リリース ${publication.branch}（PR #${publication.pullRequestNumber}）で、直さずに公開すると判断した指摘です。`,
-      "",
-      "## 指摘",
-      "",
-      detail,
-      "",
-      `<!-- issue-deck:publication-deferred:${publication.id} -->`,
-    ].join("\n"),
-  });
-  return issue.number;
+async function openIssueNumbers(ctx: Context, numbers: readonly number[]): Promise<number[]> {
+  const open: number[] = [];
+  for (const number of numbers) {
+    const res = await githubFetch(`${GITHUB_API}/repos/${ctx.owner}/${ctx.repo}/issues/${number}`, ctx.token);
+    // 読めないものは完了とみなさない
+    const issue = res.ok ? ((await res.json()) as { state?: string }) : null;
+    if (issue?.state !== "closed") open.push(number);
+  }
+  return open;
 }
 
 export type AnswerResult = { ok: true; cancel: boolean } | { ok: false; status: number; message: string };
+
+const refused = (message: string, status = 409): AnswerResult => ({ ok: false, status, message });
 
 /**
  * 質問への回答を記録し、状態へ反映する。ここでは状態を書くだけで、先へ進めるのは呼び出し側の`advance`。
@@ -248,7 +367,7 @@ export async function answerPublicationQuestion(input: {
 }): Promise<AnswerResult> {
   const { ctx, publication } = input;
   const row = await db.publicationQuestion.findFirst({ where: { id: input.questionId, publicationId: publication.id } });
-  if (!row || row.answeredAt) return { ok: false, status: 409, message: "この質問は回答済みです" };
+  if (!row || row.answeredAt) return refused("この質問は回答済みです");
   const question = {
     kind: row.kind as PublishQuestionKind,
     question: row.question,
@@ -256,18 +375,39 @@ export async function answerPublicationQuestion(input: {
     options: row.options as PublishQuestionOption[],
   };
   const effect = decideAnswerEffect(question, input);
-  if (effect.kind === "invalid") return { ok: false, status: 400, message: effect.message };
+  if (effect.kind === "invalid") return refused(effect.message, 400);
+
+  // 実行できない回答は、質問を消費せずに断る
+  let dropCommits: string[] = [];
+  if (effect.kind === "drop") {
+    const included = (publication.contents as { pullRequests?: number[] } | null)?.pullRequests ?? [];
+    const unknown = effect.pullRequests.filter((n) => !included.includes(n));
+    if (unknown.length > 0) return refused(`この公開に含まれないPRです: ${unknown.map((n) => `#${n}`).join("・")}`, 400);
+    const merges = await Promise.all(effect.pullRequests.map((n) => fetchPullMergeInfo(ctx.owner, ctx.repo, ctx.token, n)));
+    dropCommits = merges.flatMap((m) => (m?.mergeCommitSha ? [m.mergeCommitSha] : []));
+    if (dropCommits.length !== effect.pullRequests.length) return refused("外すPRのマージコミットを確認できません", 502);
+  }
+  if (effect.kind === "manual_done") {
+    const tasks = await db.publicationTask.findMany({ where: { publicationId: publication.id, kind: "manual" } });
+    const open = await openIssueNumbers(ctx, tasks.map((t) => t.issueNumber));
+    if (open.length > 0) {
+      return refused(`${open.map((n) => `#${n}`).join("・")}がまだ完了していません。完了確認を経てcloseされると続行できます`);
+    }
+  }
 
   // 先に回答を確保する。二重送信で修正ジョブを2本起こさない
   const claimed = await db.publicationQuestion.updateMany({
     where: { id: row.id, answeredAt: null },
     data: { answerKey: input.choice, answerText: input.text, answeredByUserId: input.userId, answeredAt: new Date() },
   });
-  if (claimed.count !== 1) return { ok: false, status: 409, message: "この質問は回答済みです" };
+  if (claimed.count !== 1) return refused("この質問は回答済みです");
   const label = question.options.find((o) => o.key === input.choice)?.label ?? "自由記述の指示";
   await recordPublicationEvent(publication.id, "answered", `回答: ${label}${input.text ? `（${input.text.slice(0, 200)}）` : ""}`);
 
   const blocked = row.fixId ? await db.publicationFix.findFirst({ where: { id: row.fixId, status: "blocked" } }) : null;
+  const discardBlocked = async () => {
+    if (blocked) await db.publicationFix.update({ where: { id: blocked.id }, data: { status: "discarded" } });
+  };
   switch (effect.kind) {
     case "cancel":
       return { ok: true, cancel: true };
@@ -276,18 +416,43 @@ export async function answerPublicationQuestion(input: {
       break;
     case "waive_review": {
       if (effect.defer) {
-        const number = await fileDeferredIssue(ctx, publication, row.detail ?? "");
-        await recordPublicationEvent(publication.id, "filed", `残る指摘を #${number} に起票しました`);
+        const filed = await fileFollowUp(ctx, publication, {
+          key: "deferred",
+          title: `公開後に直す: 全体レビューの指摘（${publication.branch}）`,
+          body: `直さずに公開すると判断した指摘です。\n\n${row.detail ?? ""}`,
+        });
+        await recordPublicationEvent(publication.id, "filed", `残る指摘を #${filed.issueNumber} に起票しました`);
       }
       await db.publication.update({ where: { id: publication.id }, data: { waivedReview: true } });
       break;
     }
     case "rerun_review":
+    case "manual_done":
       await input.rerunReview();
       break;
+    case "drop": {
+      await discardBlocked();
+      const numbers = effect.pullRequests.map((n) => `#${n}`).join("・");
+      await createPendingFix(publication, {
+        mode: "drop",
+        userOrdered: true,
+        commits: dropCommits.join(" "),
+        instruction: `利用者の回答により、${numbers}の変更を公開から外す`,
+      });
+      const filed = await fileFollowUp(ctx, publication, {
+        key: `drop-${effect.pullRequests.join("-")}`,
+        title: `公開から外した変更を直す: ${numbers}`,
+        body: `${numbers}は公開から外すと回答しました。developには残るので、直してから次の公開に含めます。\n\n${row.detail ?? ""}`,
+      });
+      await recordPublicationEvent(publication.id, "filed", `外す変更を直すIssue #${filed.issueNumber} を起票しました`);
+      break;
+    }
     case "fix": {
-      if (blocked && effect.discardFix) await db.publicationFix.update({ where: { id: blocked.id }, data: { status: "discarded" } });
-      await createPendingFix(publication, blocked ? `${effect.instruction}\n前回の依頼:\n${blocked.instruction}` : effect.instruction, true);
+      if (effect.discardFix) await discardBlocked();
+      await createPendingFix(publication, {
+        userOrdered: true,
+        instruction: blocked ? `${effect.instruction}\n前回の依頼:\n${blocked.instruction}` : effect.instruction,
+      });
       break;
     }
   }

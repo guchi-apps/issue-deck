@@ -20,12 +20,15 @@ export async function GET(request: NextRequest) {
     where: { jobId, status: "queued" },
     include: { publication: { select: { branch: true, status: true, repositoryFullName: true } } },
   });
-  // 中止・完了した公開の修正は始めない
-  if (!fix || (fix.publication.status !== "running" && fix.publication.status !== "your_turn")) {
+  // 中止・完了した公開の修正は始めない。developへ戻すもの（中止後の拾い上げ・外した変更の戻し）は除く
+  const active = fix?.publication.status === "running" || fix?.publication.status === "your_turn";
+  if (!fix || (!active && fix.mode !== "salvage" && fix.mode !== "reapply")) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
   return NextResponse.json(
     {
+      mode: fix.mode,
+      commits: fix.commits ?? "",
       branch: fix.publication.branch,
       headSha: fix.headSha,
       pushBranch: fix.pushBranch,

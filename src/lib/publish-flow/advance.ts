@@ -12,7 +12,6 @@ import { rerunReleaseReviewJob } from "@/lib/dispatch/release-review-jobs";
 import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-review-start";
 import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
 import { mergePullRequest, closePullRequest } from "@/lib/github/actions-api";
-import { getInstallationToken } from "@/lib/github/app-auth";
 import { compareBranches } from "@/lib/github/branches-api";
 import { recordDeployLaunchWatch } from "@/lib/github/deploy-launch-watch";
 import { GithubApiError } from "@/lib/github/github-api-error";
@@ -48,14 +47,18 @@ import {
 } from "@/lib/publish-flow/decide";
 import {
   answerPublicationQuestion,
+  createPendingFix,
   createQuestion,
   findActiveFix,
   findOpenQuestion,
   type FixStep,
+  loadFixContext as loadContext,
   loadFixes,
   progressFix,
   recordPublicationEvent as recordEvent,
   startAutoFix,
+  startDevelopFix,
+  sweepDevelopFixes,
   supersedeQuestion,
 } from "@/lib/publish-flow/fix";
 import {
@@ -66,9 +69,11 @@ import {
   spentFixCost,
 } from "@/lib/publish-flow/fix-decide";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
+import { filePostRelease } from "@/lib/publish-flow/tasks";
 import { fetchCompareCommitMessages, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
 import { sendPublishPush } from "@/lib/publish-flow/push";
 import type { PublishStatus, PublishStep } from "@/lib/publish-flow/types";
+import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
 import { readVersionFromText } from "@/lib/release-finalize";
 import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
@@ -93,16 +98,6 @@ type Context = { owner: string; repo: string; token: string };
 
 /** `continue`は状態を進めたので続けて評価する。`stay`は待ち・停止で今回はここまで */
 type Tick = "continue" | "stay";
-
-async function loadContext(repositoryFullName: string): Promise<Context | null> {
-  const repository = await db.repository.findFirst({
-    where: { fullName: repositoryFullName, archived: false },
-    include: { installation: true },
-  });
-  if (!repository) return null;
-  const token = await getInstallationToken(repository.installation.installationId);
-  return { owner: repository.ownerLogin, repo: repository.name, token };
-}
 
 /** 進行中へ戻す（待ちを含む）。止まっていた理由は消す */
 async function setRunning(publication: Publication, data: Partial<Pick<Publication, "step">> = {}): Promise<void> {
@@ -312,8 +307,8 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
   await saveChecks(publication, head, base, results);
 
   const open = await findOpenQuestion(publication.id);
-  // 仕様の選び方と危険な修正の確認は、点検の結果が変わっても回答を待つ
-  if (open && (open.kind === "choice" || open.kind === "risky")) return stop(publication, open.question, "question");
+  // 仕様の選び方・危険な修正の確認・手作業は、点検の結果が変わっても回答を待つ
+  if (open && ["choice", "risky", "manual"].includes(open.kind)) return stop(publication, open.question, "question");
 
   const fixes = await loadFixes(publication.id);
   const decision = decideAfterChecks({
@@ -433,6 +428,79 @@ async function runFinal(ctx: Context, publication: Publication, head: string, ba
   return moveTo(publication, "release", `mainへマージしました（${merged.sha.slice(0, 7)}）`, { mergeSha: merged.sha });
 }
 
+const SYNC_HOLD_LABELS = ["00.check-user", "22.merge-confirm-required"];
+
+/**
+ * develop戻しが自動で進まないとき。競合していれば解消のジョブを起こし、解消済みならCIの合格を待って
+ * **解消した先端のSHAを指定して**マージする。それ以外の理由は利用者へ返す
+ */
+async function resolveSync(ctx: Context, publication: Publication, mergeSha: string, reason: string): Promise<Tick> {
+  const held = () => stop(publication, `本番の稼働は確認しました。developへ戻せません: ${reason}`);
+  const pr = (await fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "develop", ctx.token)).find((p) =>
+    p.head.ref?.startsWith(DEVELOP_SYNC_BRANCH_PREFIX),
+  ) as ({ number: number; head: { sha: string; ref?: string }; labels?: { name: string }[] }) | undefined;
+  if (!pr?.head.ref || publication.pullRequestNumber === null) return held();
+  const target = { prNumber: publication.pullRequestNumber, baseSha: mergeSha, headSha: pr.head.sha };
+
+  const fixes = await loadFixes(publication.id);
+  const active = findActiveFix(fixes);
+  if (active) {
+    const open = await findOpenQuestion(publication.id);
+    if (open) return stop(publication, open.question, "question");
+    const step = await progressFix(ctx, publication, active, target, pr.head.ref);
+    if (step.kind === "recheck") return "continue";
+    return onFixStep(publication, target, step);
+  }
+  const open = await findOpenQuestion(publication.id);
+  if (open) return stop(publication, open.question, "question");
+
+  const ci = await fetchPullRequestCiState(ctx.owner, ctx.repo, pr.number, ctx.token);
+  if (fixes.some((f) => f.mode === "sync" && f.status === "applied" && f.resultSha === pr.head.sha)) {
+    if (pr.labels?.some((l) => SYNC_HOLD_LABELS.includes(l.name))) return held();
+    const result = judgeCi(ci.ciChecks, { beforeVersionBump: false, unmetRequired: [] });
+    if (result.state === "failed") return stop(publication, `develop戻しの競合解消後にCIが失敗しました: ${result.message}`);
+    if (result.state === "waiting" || ci.mergeable !== true) return wait(publication);
+    await mergePullRequest(ctx.owner, ctx.repo, pr.number, ctx.token, pr.head.sha);
+    await recordEvent(publication.id, "synced", `競合を解消した同期PR #${pr.number} をマージしました`);
+    return "continue";
+  }
+  if (ci.mergeable !== false || fixes.some((f) => f.mode === "sync" && f.headSha === pr.head.sha)) return held();
+  const develop = await fetchBranchHeadSha(ctx.owner, ctx.repo, "develop", ctx.token);
+  if (!develop) return wait(publication);
+  await createPendingFix(publication, {
+    mode: "sync",
+    commits: develop,
+    instruction: "mainをdevelopへ戻すときのコンフリクトを解消してください。両方の変更の意図を残してください。",
+  });
+  await recordEvent(publication.id, "conflict", "develop戻しのコンフリクトを解消します");
+  return "continue";
+}
+
+/** 完了の直前に、公開後の作業を起票し、外した変更をdevelopへ戻すジョブを起こす */
+async function finishRelease(ctx: Context, publication: Publication): Promise<void> {
+  if (publication.pullRequestNumber !== null) {
+    const details = await listReleaseVerificationDetails(publication.repositoryFullName, publication.pullRequestNumber);
+    const review = details.find((d) => d.kind === "ai_review" && d.headSha === publication.checkedSha);
+    const raw = (review?.findings as { suggestions?: unknown } | null | undefined)?.suggestions;
+    const suggestions = (Array.isArray(raw) ? raw : []).flatMap((f: Record<string, unknown>) =>
+      typeof f?.title === "string"
+        ? [{ title: f.title, file: typeof f.file === "string" ? f.file : null, detail: typeof f.detail === "string" ? f.detail : "" }]
+        : [],
+    );
+    const number = await filePostRelease(ctx, publication, { suggestions, notes: [] });
+    if (number !== null) await recordEvent(publication.id, "filed", `公開後に対応することを #${number} に起票しました`);
+  }
+  const fixes = await loadFixes(publication.id);
+  const dropped = fixes.filter((f) => f.mode === "drop" && f.status === "applied" && f.resultSha);
+  if (dropped.length > 0 && !fixes.some((f) => f.mode === "reapply")) {
+    await startDevelopFix(ctx, publication, {
+      mode: "reapply",
+      commits: dropped.map((f) => `${f.headSha}..${f.resultSha}`).join(" "),
+      instruction: `公開から外した変更は、developには残します。打ち消しを打ち消して戻します。\n${dropped.map((f) => f.instruction).join("\n")}`,
+    });
+  }
+}
+
 /** マージ後: デプロイと稼働版を確かめ、mainをdevelopへ戻す */
 async function runRelease(ctx: Context, publication: Publication, mergeSha: string): Promise<Tick> {
   const deployText = await fetchFileTextAtRef(ctx.owner, ctx.repo, ".github/workflows/deploy.yml", mergeSha, ctx.token);
@@ -449,9 +517,10 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   const sync = await ensureDevelopSync(ctx, { autoMerge: true });
   if (sync.state !== "synced") {
     const held = sync.state === "unsynced" && sync.autoMerge !== null && !sync.autoMerge.ok && !sync.autoMerge.waiting;
-    return held ? stop(publication, `本番の稼働は確認しました。developへ戻せません: ${sync.reason}`) : wait(publication);
+    return held ? resolveSync(ctx, publication, mergeSha, sync.reason) : wait(publication);
   }
 
+  await finishRelease(ctx, publication);
   await db.publication.update({
     where: { id: publication.id },
     data: { status: "done", activeKey: null, reason: null, reasonKind: null, finishedAt: new Date() },
@@ -466,6 +535,21 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
     reason: null,
   });
   return "stay";
+}
+
+/** mainを取り込めないときは、競合解消のジョブを起こす。同じ対象で一度失敗していれば止まる */
+async function resolveMainConflict(publication: Publication, head: string, base: string): Promise<Tick> {
+  const open = await findOpenQuestion(publication.id);
+  if (open) return stop(publication, open.question, "question");
+  const tried = (await loadFixes(publication.id)).some((f) => f.mode === "merge" && f.headSha === head && f.commits === base);
+  if (tried) return stop(publication, "mainとのコンフリクトを自動で解消できませんでした。中止して、developで解消してから公開し直してください");
+  await createPendingFix(publication, {
+    mode: "merge",
+    commits: base,
+    instruction: "mainをリリースブランチへ取り込むときのコンフリクトを解消してください。両方の変更の意図を残してください。",
+  });
+  await recordEvent(publication.id, "conflict", "mainとのコンフリクトを解消します");
+  return "continue";
 }
 
 async function tick(ctx: Context, publication: Publication): Promise<Tick> {
@@ -490,12 +574,19 @@ async function tick(ctx: Context, publication: Publication): Promise<Tick> {
   // PR側の反映が追いつくまで待つ。古いheadのCI結果で新しいheadを判定しない
   if (pr.head.sha !== head) return wait(publication);
 
+  const activeFix = findActiveFix(await loadFixes(publication.id));
+  if (activeFix) {
+    const target = { prNumber, baseSha: base, headSha: head };
+    await setRunning(publication, { step: "fix" });
+    return onFixStep(publication, target, await progressFix(ctx, publication, activeFix, target));
+  }
+
   // mainが先に進んでいれば、承認し直さずリリースブランチへ取り込んで点検へ戻る（#5712）
   const mainCompare = await compareBranches(ctx.owner, ctx.repo, head, base, ctx.token);
   if (!mainCompare) return wait(publication);
   if (mainCompare.aheadBy > 0) {
     const merged = await mergeIntoBranch(ctx.owner, ctx.repo, publication.branch, base, `mainを${publication.branch}へ取り込む`, ctx.token);
-    if (merged === "conflict") return stop(publication, "mainを取り込めません（コンフリクト）。中止して、developで解消してから公開し直してください");
+    if (merged === "conflict") return resolveMainConflict(publication, head, base);
     return moveTo(publication, "check", "mainを取り込みました。点検し直します", { checkedSha: null });
   }
 
@@ -519,12 +610,6 @@ async function tick(ctx: Context, publication: Publication): Promise<Tick> {
     return moveTo(publication, "check", `${head.slice(0, 7)}を点検します`, { ...shas, checkedSha: null });
   }
 
-  const activeFix = findActiveFix(await loadFixes(publication.id));
-  if (activeFix) {
-    const target = { prNumber, baseSha: base, headSha: head };
-    await setRunning(publication, { step: "fix" });
-    return onFixStep(publication, target, await progressFix(ctx, publication, activeFix, target));
-  }
   if (publication.step === "version") return runVersion(ctx, publication, head, base);
   if (publication.step === "final") return runFinal(ctx, publication, head, base, prNumber);
   return runChecks(ctx, publication, head, base, prNumber);
@@ -576,6 +661,10 @@ export async function advanceActivePublications(repositoryFullName?: string): Pr
     select: { id: true },
   });
   for (const row of rows) await advancePublication(row.id);
+  // 全体の巡回のときだけ。終わった公開の後始末が結果を返さないまま残るのを拾う
+  if (!repositoryFullName) {
+    await sweepDevelopFixes().catch((error: unknown) => console.error("[publish-flow] developへ戻す処理を確認できませんでした", error));
+  }
   return rows.length;
 }
 
@@ -637,7 +726,14 @@ export async function cancelPublication(publicationId: string): Promise<PublishA
       if (pr.merged) return refuse("mainへマージ済みのため中止できません");
       if (pr.state === "open") await closePullRequest(ctx.owner, ctx.repo, publication.pullRequestNumber, ctx.token);
     }
-    await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
+    const fixes = await loadFixes(publicationId);
+    const salvage = fixes.filter((f) => f.mode === "fix" && f.status === "applied" && f.resultSha);
+    // 拾い上げる修正があれば、拾い終えるまでブランチを残す
+    if (salvage.length === 0) await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
+    await db.publicationFix.updateMany({
+      where: { publicationId, status: { in: ["pending", "queued", "pushed", "approved", "blocked"] } },
+      data: { status: "discarded" },
+    });
     await db.dispatchJob.updateMany({
       where: {
         kind: "RELEASE_FIX",
@@ -652,6 +748,13 @@ export async function cancelPublication(publicationId: string): Promise<PublishA
       data: { status: "cancelled", activeKey: null, reason: null, reasonKind: null, finishedAt: new Date() },
     });
     await recordEvent(publicationId, "cancelled", "公開を中止しました");
+    if (salvage.length > 0) {
+      await startDevelopFix(ctx, publication, {
+        mode: "salvage",
+        commits: salvage.map((f) => `${f.headSha}..${f.resultSha}`).join(" "),
+        instruction: `中止した公開で入れた修正をdevelopへ戻します。\n${salvage.map((f) => f.summary ?? "").join("\n")}`,
+      }).catch((error: unknown) => console.error("[publish-flow] 修正をdevelopへ戻せませんでした", publicationId, error));
+    }
     return { ok: true, publicationId };
   });
   return done?.value ?? refuse("処理中です。少し待ってもう一度押してください");

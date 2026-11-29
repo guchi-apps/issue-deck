@@ -31,7 +31,7 @@ describe("decideAfterChecks", () => {
 
   it("費用の上限に達したら直さずに聞く", () => {
     expect(decideAfterChecks({ ...base, spentUsd: 30, results: [failed("ci")] })).toMatchObject({ kind: "ask_exhausted", overCost: true });
-    expect(exhaustedQuestion({ problems: "", overCost: true, canDefer: false }).options.map((o) => o.key)).toEqual(["cancel"]);
+    expect(exhaustedQuestion({ problems: "", overCost: true, canDefer: false }).options.map((o) => o.key)).toEqual(["drop", "cancel"]);
   });
 
   it("公開前の前提は修正で解けないので止まる", () => {

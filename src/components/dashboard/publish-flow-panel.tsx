@@ -113,6 +113,16 @@ export function PublishFlowPanel({ flow, className }: { flow: PublishFlow; class
         </>
       )}
 
+      {publication && publication.tasks.length > 0 && (
+        <ul aria-label="起票した作業" className="flex flex-col gap-0.5">
+          {publication.tasks.map((task) => (
+            <li key={task.issueNumber} className="break-words text-muted-foreground">
+              {task.kind === "manual" ? "公開前の手作業" : "公開後の作業"}: #{task.issueNumber} {task.title}
+            </li>
+          ))}
+        </ul>
+      )}
+
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {!active && (
           <Button size="sm" disabled={flow.busy} onClick={() => {

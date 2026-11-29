@@ -20,7 +20,7 @@ export function nextFixBudget(spentUsd: number): number | null {
   return remaining < MIN_JOB_BUDGET_USD ? null : Math.min(FIX_JOB_BUDGET_USD, remaining);
 }
 
-export type FixRecord = { status: string; userOrdered: boolean; costUsd: number | null; budgetUsd: number };
+export type FixRecord = { status: string; userOrdered: boolean; costUsd: number | null; budgetUsd: number; mode?: string };
 
 /** 実績が取れなかったジョブは、上限まで使ったものとして数える（上限が効かなくならないように） */
 export function spentFixCost(fixes: readonly FixRecord[]): number {
@@ -29,7 +29,9 @@ export function spentFixCost(fixes: readonly FixRecord[]): number {
 
 /** 自動の往復として数える回数。質問を返しただけの実行と、利用者の回答で起こした修正は数えない */
 export function autoFixRounds(fixes: readonly FixRecord[]): number {
-  return fixes.filter((f) => !f.userOrdered && ["applied", "no_change", "failed", "discarded"].includes(f.status)).length;
+  return fixes.filter(
+    (f) => !f.userOrdered && (f.mode ?? "fix") === "fix" && ["applied", "no_change", "failed", "discarded"].includes(f.status),
+  ).length;
 }
 
 export type AfterChecks =
@@ -92,6 +94,12 @@ export type QuestionDraft = {
   reason: string | null;
 };
 
+const DROP: PublishQuestionOption = {
+  key: "drop",
+  label: "この変更を外して公開",
+  description: "下の欄に外すPR番号（例: #12 #34）を入力します。外した変更はdevelopに残し、直すIssueを起票します",
+};
+
 const CANCEL: PublishQuestionOption = { key: "cancel", label: "中止", description: "公開をやめます。本番へは反映しません" };
 
 export function exhaustedQuestion(input: { problems: string; overCost: boolean; canDefer: boolean }): QuestionDraft {
@@ -102,7 +110,7 @@ export function exhaustedQuestion(input: { problems: string; overCost: boolean; 
   if (input.canDefer) {
     options.push({ key: "defer", label: "後で直して公開", description: "残る指摘をIssueにして、公開を続けます" });
   }
-  options.push(CANCEL);
+  options.push(DROP, CANCEL);
   const recommendation = input.canDefer && input.overCost ? "defer" : input.overCost ? "cancel" : "retry";
   return {
     kind: "exhausted",
@@ -143,10 +151,25 @@ export function riskyQuestion(input: { reasons: readonly string[]; summary: stri
     options: [
       { key: "apply", label: "この内容で直す", description: "修正を取り込んで、点検し直します" },
       { key: "redo", label: "別の直し方を指定", description: "この修正は捨てて、下の欄の指示で直し直します" },
+      DROP,
       CANCEL,
     ],
     recommendation: "apply",
     reason: "取り込んだ後にもう一度点検してから公開します",
+  };
+}
+
+export function manualQuestion(tasks: readonly { issueNumber: number; title: string }[]): QuestionDraft {
+  return {
+    kind: "manual",
+    question: "公開の前に、人にしかできない作業があります。完了したら知らせてください",
+    detail: tasks.map((t) => `- #${t.issueNumber} ${t.title}`).join("\n"),
+    options: [
+      { key: "done", label: "完了した", description: "上のIssueが完了確認を経てcloseされていることを確かめて、続行します" },
+      CANCEL,
+    ],
+    recommendation: "done",
+    reason: "手順は各Issueに書いてあります",
   };
 }
 
@@ -177,6 +200,8 @@ export type AnswerEffect =
   | { kind: "waive_review"; defer: boolean }
   | { kind: "rerun_review" }
   | { kind: "apply_fix" }
+  | { kind: "manual_done" }
+  | { kind: "drop"; pullRequests: number[] }
   /** 指示を足して直し直す（`discardFix`なら待たせている修正は捨てる） */
   | { kind: "fix"; instruction: string; discardFix: boolean };
 
@@ -207,6 +232,12 @@ export function decideAnswerEffect(
       return { kind: "rerun_review" };
     case "apply":
       return { kind: "apply_fix" };
+    case "done":
+      return { kind: "manual_done" };
+    case "drop": {
+      const pullRequests = [...new Set([...(text ?? "").matchAll(/#?(\d+)/g)].map((m) => Number(m[1])))];
+      return pullRequests.length > 0 ? { kind: "drop", pullRequests } : { kind: "invalid", message: "外すPR番号を入力してください" };
+    }
     case "retry":
     case "redo":
       return text ? instruct("次の失敗を直してください。") : { kind: "invalid", message: "どう直すかを入力してください" };

@@ -26,6 +26,7 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
       checks: { orderBy: { updatedAt: "desc" } },
       events: { orderBy: { createdAt: "desc" }, take: 20 },
       fixes: true,
+      tasks: { orderBy: { createdAt: "asc" } },
       questions: { where: { answeredAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
     },
   });
@@ -63,6 +64,7 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
       costUsd: spentFixCost(row.fixes),
       costLimitUsd: FIX_COST_LIMIT_USD,
     },
+    tasks: row.tasks.map((t) => ({ kind: t.kind as "manual" | "post_release", issueNumber: t.issueNumber, title: t.title })),
     waivedReview: row.waivedReview,
     startedAt: row.createdAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,
