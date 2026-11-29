@@ -346,6 +346,23 @@ export async function fetchIssueState(
 }
 
 /**
+ * Issueを1件読む。**存在しない（404・410）なら`null`**、それ以外の失敗は`GithubApiError`を投げる。
+ * 番号がPRのものでも返るので、呼び出し側で`pull_request`を確かめる。
+ */
+export async function fetchIssue(
+  owner: string,
+  repo: string,
+  number: number,
+  token: string,
+): Promise<GithubApiIssue | null> {
+  const url = `${GITHUB_API}/repos/${owner}/${repo}/issues/${number}`;
+  const res = await githubFetch(url, token);
+  if (res.status === 404 || res.status === 410) return null;
+  if (!res.ok) throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url}`);
+  return (await res.json()) as GithubApiIssue;
+}
+
+/**
  * `fetchIssueState`と違い、**「存在しない（404・410）」と「取得に失敗した」を区別する。**
  * 存在しなければ`null`、401を含むそれ以外の非成功応答（403・429・5xxなど）と、200でも本文が不正（JSONでない・
  * stateがopen/closedでない）な応答は`GithubApiError`を投げる（#4488）。

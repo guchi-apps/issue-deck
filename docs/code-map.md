@@ -29,6 +29,11 @@ src/
     auth/callback   Supabase Authのコールバック。Userレコードの作成とトークン保存
     dashboard/      メイン画面
     issues/new      Issue作成画面を別ウィンドウで開くためのページ（#1728）
+    issues/[owner]/[repo]/[number]
+                    リポジトリと番号でIssue詳細を開く入口。未同期なら1件取り込んで`/dashboard`へ転送する。
+                    パスは外部（Morrow）が組み立てるURLの契約（#5733。`lib/issue-link*.ts`）
+                    ルートの`loading.tsx`があるため、ページの`redirect()`はHTTP 307ではなく200＋
+                    HTML内の転送になる（ブラウザでは開ける。`curl`の状態コードでは判定しない）
     artifacts/[id]  アーティファクト1件を別ウィンドウで開くためのページ（#2210）
     github/setup    GitHub Appインストール後の受け口
   components/
