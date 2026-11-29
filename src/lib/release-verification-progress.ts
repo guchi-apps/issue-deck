@@ -1,3 +1,5 @@
+import { agentAssigneeLabel, isAgentId, readAgentId } from "@/lib/agents/registry";
+import { dispatchJobAgentModel } from "@/lib/dispatch/dispatch-job";
 import type { ReleaseVerificationKind } from "@/lib/release-merge-gate";
 
 /**
@@ -183,7 +185,7 @@ export function buildReleaseVerificationProgress(input: {
     files: report?.files ?? null,
     agent:
       kind === "ai_review" && job.agent
-        ? `${job.agent}:${(job.agent === "codex" ? job.codexModel : job.claudeModel) ?? ""}`
+        ? `${job.agent}:${dispatchJobAgentModel({ ...job, agent: readAgentId(job.agent) }) ?? ""}`
         : null,
     stalledAfterMs: input.stalledAfterMs,
   };
@@ -318,6 +320,6 @@ export function formatReleaseElapsed(value: number): string {
 /** 記録された担当（`claude:opus`・`codex:gpt-6-sol`）の画面用の表記。読めなければそのまま */
 export function formatReleaseReviewAgent(agent: string): string {
   const [name, model] = agent.split(":");
-  const label = name === "codex" ? "Codex" : name === "claude" ? "Claude Code" : name;
+  const label = isAgentId(name) ? agentAssigneeLabel(name) : name;
   return model ? `${label} · ${model}` : label;
 }

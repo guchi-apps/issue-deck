@@ -1,3 +1,4 @@
+import { agentLabel as agentShortLabel } from "@/lib/agents/registry";
 import { autoRepairStopReasonLabel, classifyAutoRepairStopReason } from "@/lib/github/pull-request-auto-repair-status";
 import { REPAIR_KIND_RUNNING_SHORT_LABEL } from "@/lib/github/pull-request-repair";
 import { resolveReviewVerdictFreshness } from "@/lib/github/review-verdict-freshness";
@@ -261,7 +262,8 @@ export function resolvePullRequestHealth(pullRequest: HealthSource): PullRequest
       });
     }
     for (const review of agents) {
-      const agentLabel = review.agent === "codex" ? "Codex" : "Claude（ジョブ）";
+      // Claudeは常時のレビュー（上の行）と区別するため「（ジョブ）」を添える
+      const agentLabel = review.agent === "claude" ? "Claude（ジョブ）" : agentShortLabel(review.agent);
       const [icon, label, tone, category] = AGENT_REVIEW_STATE[review.state];
       if (category) categories.add(category);
       rows.push({

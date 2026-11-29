@@ -16,6 +16,7 @@ import {
   describeDispatchJobStatus,
   isCancelableDispatchJobStatus,
   type DispatchJobView,
+  dispatchJobAgentModel,
 } from "@/lib/dispatch/dispatch-job";
 import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 import { selectPlanReviewsWithoutHost } from "@/lib/dispatch/plan-review-host-rows";
@@ -496,7 +497,7 @@ function QueueSection({
               {showModel && (
                 <ModelDot
                   agent={job.agent}
-                  model={job.agent === "codex" ? (job.codexModel ?? null) : job.claudeModel}
+                  model={dispatchJobAgentModel(job)}
                   className="mt-1"
                 />
               )}

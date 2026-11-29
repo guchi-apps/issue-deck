@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
+import { agentModelColumns, parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
 import { requireUserId } from "@/lib/auth-user";
 import { listDependencyWaitViews } from "@/lib/dispatch/dependency-wait-run";
@@ -219,11 +219,11 @@ export async function POST(request: NextRequest) {
     let claudeModel: ReturnType<typeof parseClaudeLocalModel> = null;
     let codexModel: ReturnType<typeof parseCodexLocalModel> = null;
     if (payload?.model !== undefined) {
-      if (agent === "codex") codexModel = parseCodexLocalModel(payload.model);
-      else claudeModel = parseClaudeLocalModel(payload.model);
-      if (!claudeModel && !codexModel) {
+      const columns = agentModelColumns(agent, payload.model);
+      if (!columns) {
         return NextResponse.json({ error: "invalid_request" }, { status: 400 });
       }
+      ({ claudeModel, codexModel } = columns);
     }
     const sessionResult = await enqueueManualStepSessionJob({
       repositoryFullName: target.repositoryFullName,
@@ -439,11 +439,11 @@ export async function POST(request: NextRequest) {
   let claudeModel: ReturnType<typeof parseClaudeLocalModel> = null;
   let codexModel: ReturnType<typeof parseCodexLocalModel> = null;
   if (payload?.model !== undefined) {
-    if (agent === "codex") codexModel = parseCodexLocalModel(payload.model);
-    else claudeModel = parseClaudeLocalModel(payload.model);
-    if (!claudeModel && !codexModel) {
+    const columns = agentModelColumns(agent, payload.model);
+    if (!columns) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
+    ({ claudeModel, codexModel } = columns);
   }
 
   // 別のAIへ引き継いで起動する（#3496）。**省略は通常の起動**で、指定した場合だけ既知のエージェントの

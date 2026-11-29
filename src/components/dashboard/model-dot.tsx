@@ -3,15 +3,15 @@ import {
   AGENT_MODEL_TIER_COLORS,
   agentModelColor,
 } from "@/lib/agent-model-color";
+import { AGENT_IDS, agentLabel } from "@/lib/agents/registry";
 import { CLAUDE_MODEL_SHORT_LABELS, type ClaudeModel } from "@/lib/app-settings";
 import type { IssueImplementationAgent } from "@/lib/dispatch/issue-session";
 import { sessionUsageModelLabel } from "@/lib/session-usage-view";
 import { cn } from "@/lib/utils";
 
-const AGENT_NAMES: Readonly<Record<IssueImplementationAgent, string>> = {
-  claude: "Claude",
-  codex: "Codex",
-};
+const AGENT_NAMES: Readonly<Record<IssueImplementationAgent, string>> = Object.fromEntries(
+  AGENT_IDS.map((agent) => [agent, agentLabel(agent)]),
+) as Record<IssueImplementationAgent, string>;
 
 function describeModel(model: string): string {
   return CLAUDE_MODEL_SHORT_LABELS[model as ClaudeModel] ?? sessionUsageModelLabel(model);
@@ -63,7 +63,7 @@ export function ModelDotLegend({ className }: { className?: string }) {
         className,
       )}
     >
-      {(["claude", "codex"] as const).map((agent) => (
+      {AGENT_IDS.map((agent) => (
         <span key={agent} className="inline-flex items-center gap-1">
           <span className="inline-flex items-center gap-0.5" aria-hidden>
             {AGENT_MODEL_TIER_COLORS[agent].map((color) => (

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
+import { agentModelColumns, parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
 import { requireUserId } from "@/lib/auth-user";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
 import { db } from "@/lib/db";
@@ -90,11 +90,11 @@ export async function POST(request: NextRequest) {
   let claudeModel: ReturnType<typeof parseClaudeLocalModel> = null;
   let codexModel: ReturnType<typeof parseCodexLocalModel> = null;
   if (payload?.model !== undefined) {
-    if (agent === "codex") codexModel = parseCodexLocalModel(payload.model);
-    else claudeModel = parseClaudeLocalModel(payload.model);
-    if (!claudeModel && !codexModel) {
+    const columns = agentModelColumns(agent, payload.model);
+    if (!columns) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
+    ({ claudeModel, codexModel } = columns);
   }
   // 「おまかせ」の判定の記録（#4853。`POST /api/dispatch`と同じ扱い）。起動時にジョブへ写す
   const modelPick =

@@ -1,3 +1,4 @@
+import type { AgentId } from "@/lib/agents/registry";
 import { modelWeightTier, pickPrimaryModel } from "@/lib/agent-model-color";
 import { startOfJstDayMs, toJstParts } from "@/lib/format-date-time";
 
@@ -16,7 +17,7 @@ import { startOfJstDayMs, toJstParts } from "@/lib/format-date-time";
 
 /** APIが返す（＝画面が受け取る）セッション1本ぶん。DBのBigIntはここでnumberへ落とす */
 export type SessionUsageEntry = {
-  agent: "claude" | "codex";
+  agent: AgentId;
   source?: "local" | "github-actions";
   sessionId: string;
   host: string;
@@ -1264,7 +1265,7 @@ export type CurrentSessionInput = {
   issueNumber: number;
   /** pollerが最初にそのtmuxセッションを見た時刻（ISO）。「開始から」の起点 */
   firstSeenAt: string;
-  agent: "claude" | "codex";
+  agent: AgentId;
   statusLabel: string;
   statusTone: CurrentSessionTone;
   /** 転記から引いたモデル（`listDispatchSessions`が埋める）。使用量の行に無いときの補い */
@@ -1281,7 +1282,7 @@ export type CurrentSessionUsage = {
   /** 常にnull。Issue・PR別のタイトル解決（`resolveIssueTitles`）をそのまま通すために持つ */
   prNumber: null;
   title: string | null;
-  agent: "claude" | "codex";
+  agent: AgentId;
   statusLabel: string;
   statusTone: CurrentSessionTone;
   startedAt: string;

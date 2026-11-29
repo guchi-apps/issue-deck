@@ -4646,6 +4646,15 @@ PR一覧画面（`pane=pull-requests`）へは遷移しない——リリース�
   対応するissue-deck上のIssueは無いため、Issueのクローズは行わない（通常のPRでもPRのクローズと
   Issueのクローズは連動させない。#3333）
 
+## エージェントの種別は`src/lib/agents/registry.ts`が正（#5720）
+
+ローカルセッションのエージェント（`claude`・`codex`）の種別・表示名・性質（Remote Control／Plan mode／
+5時間枠の有無）は[`src/lib/agents/registry.ts`](../src/lib/agents/registry.ts)だけで定義し、
+`DispatchAgent`などの型と一覧はそこから派生させる。**`agent === "codex" ? … : …`の2択で「Codexで
+なければClaude」と決め打ちしない**——性質は登録表から引き、種別ごとの処理は`switch`＋
+`assertNeverAgent`か`Record<AgentId, …>`で書く。書き方と、3種類目を足すときに触る場所は
+[docs/multi-agent/adding-an-agent.md](multi-agent/adding-an-agent.md)。
+
 ## エージェント別の一時停止（#2994）とサブスク枠の読み方
 
 Claude Code・Codex CLIそれぞれの新規実行の一時停止（`AppSetting.claudeDispatchPauseReason`・

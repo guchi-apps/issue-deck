@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { readAgentId } from "@/lib/agents/registry";
 import { requireUserId } from "@/lib/auth-user";
 import { fetchClaudeUsage, peekClaudeUsageWindows, type ClaudeUsageWindow } from "@/lib/claude/usage";
 import { db } from "@/lib/db";
@@ -131,7 +132,7 @@ function toEntry(row: {
     row.researchCostUsd !== null && row.codingCostUsd !== null && row.wrapupCostUsd !== null;
 
   return {
-    agent: row.agent === "codex" ? "codex" : "claude",
+    agent: readAgentId(row.agent),
     source: row.source === "github-actions" ? "github-actions" : "local",
     sessionId: row.sessionId,
     host: row.host,
@@ -370,7 +371,7 @@ async function estimateQuota(fiveHourWindow: ClaudeUsageWindow | null): Promise<
   return quotaEstimateOf(
     fiveHourWindow,
     windowRows.map((row) => ({
-      agent: row.agent === "codex" ? "codex" : "claude",
+      agent: readAgentId(row.agent),
       costUsd: row.costUsd,
       endedAt: row.endedAt.toISOString(),
     })),

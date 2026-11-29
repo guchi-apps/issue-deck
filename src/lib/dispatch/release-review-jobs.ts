@@ -1,3 +1,4 @@
+import { readAgentId } from "@/lib/agents/registry";
 import { Prisma, type DispatchJob } from "@prisma/client";
 
 import { db } from "@/lib/db";
@@ -5,6 +6,8 @@ import {
   DISPATCH_HOST_ONLINE_WINDOW_MS,
   isDispatchHostOnline,
   parseDispatchHostRepositories,
+  dispatchJobAgentModel,
+  hostSupportsAgent,
 } from "@/lib/dispatch/dispatch-job";
 import { sortDispatchHosts } from "@/lib/dispatch/host-label";
 import { expireStaleDispatchJobs } from "@/lib/dispatch/jobs";
@@ -86,7 +89,7 @@ async function pickReleaseReviewHost(
     (host) =>
       isDispatchHostOnline(host.lastSeenAt, now) &&
       host.releaseReviewCapable === true &&
-      (assignee.agent !== "codex" || host.codexCapable === true) &&
+      hostSupportsAgent(host, assignee.agent) &&
       parseDispatchHostRepositories(host.repositories).includes(repositoryFullName),
   );
   if (requiredHost !== undefined) return capable.some((host) => host.name === requiredHost) ? requiredHost : null;
@@ -331,7 +334,8 @@ export async function applyReleaseReviewReport(
     await releaseStrandedWaitingReview(target, message);
     return false;
   }
-  const agent = `${job.agent ?? "claude"}:${job.agent === "codex" ? (job.codexModel ?? "") : (job.claudeModel ?? "")}`;
+  const jobAgent = readAgentId(job.agent);
+  const agent = `${jobAgent}:${dispatchJobAgentModel({ ...job, agent: jobAgent }) ?? ""}`;
   // 再レビューへ引き継げるかは、ランナーの申告ではなくサーバーが記録から取り直した文脈で決める（#4559）。
   // 文脈を読めないときは履歴不明として全体確認の扱いにする（引き継ぎを認めない側へ倒す）
   const context = status === "succeeded" ? await loadReleaseReviewContext(target).catch(() => null) : null;

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
+import { agentLabel } from "@/lib/agents/registry";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { InfoHint } from "@/components/dashboard/settings/info-hint";
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils";
  */
 
 export function providerName(provider: AiExecutionProvider) {
-  return provider === "claude" ? "Claude" : "Codex";
+  return agentLabel(provider);
 }
 
 type ChipTone = "primary" | "amber" | "green" | "violet" | "muted";

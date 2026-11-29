@@ -23,6 +23,7 @@ import {
   describePlanReviewAssignee,
   type DispatchHostView,
   type DispatchJobView,
+  dispatchJobAgentModel,
 } from "@/lib/dispatch/dispatch-job";
 import {
   describePlanReviewWaitReason,
@@ -1203,7 +1204,7 @@ function PlanReviewRow({
   const [canceling, setCanceling] = useState(false);
   const repoName = row.repositoryFullName.split("/")[1] ?? row.repositoryFullName;
   const job = row.job;
-  const model = job ? (job.agent === "codex" ? job.codexModel : job.claudeModel) : null;
+  const model = job ? dispatchJobAgentModel(job) : null;
   const queued = row.state === "queued";
   const elapsed = row.since ? formatRelativeDate(row.since) : null;
   const detail = queued

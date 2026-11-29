@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { AGENT_IDS, DEFAULT_AGENT_ID, agentAssigneeLabel, readAgentId, type AgentId } from "@/lib/agents/registry";
+import { hostSupportsAgent } from "@/lib/dispatch/dispatch-job";
 import { IssueDetailSection } from "@/components/dashboard/issue-detail-section";
 import {
   AlertDialog,
@@ -336,11 +338,10 @@ function StartDialog({
 }) {
   const online = hosts.filter((h) => h.online);
   const [host, setHost] = useState<string>("");
-  const [agent, setAgent] = useState<"claude" | "codex">("claude");
+  const [agent, setAgent] = useState<AgentId>(DEFAULT_AGENT_ID);
   const [maxParallel, setMaxParallel] = useState(2);
   const chosen = host || online[0]?.name || "";
   const host_ = hosts.find((h) => h.name === chosen);
-  const codexOk = host_?.codexCapable === true;
   const doneKeys = new Set(run?.children.filter((c) => c.display.phase === "done").map((c) => `${c.repository}#${c.number}`) ?? []);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -384,12 +385,17 @@ function StartDialog({
               id="parent-run-agent"
               className="rounded-md border bg-background px-2 py-2 text-sm"
               value={agent}
-              onChange={(e) => setAgent(e.target.value === "codex" ? "codex" : "claude")}
+              onChange={(e) => setAgent(readAgentId(e.target.value))}
             >
-              <option value="claude">Claude Code</option>
-              <option value="codex" disabled={!codexOk}>
-                Codex{codexOk ? "" : "（このホストは未対応）"}
-              </option>
+              {AGENT_IDS.map((id) => {
+                const supported = hostSupportsAgent(host_, id);
+                return (
+                  <option key={id} value={id} disabled={!supported}>
+                    {agentAssigneeLabel(id)}
+                    {supported ? "" : "（このホストは未対応）"}
+                  </option>
+                );
+              })}
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs" htmlFor="parent-run-parallel">
