@@ -40,7 +40,10 @@ const mocks = vi.hoisted(() => ({
 /** 条件は等値と`null`だけを解釈する簡易なテーブル */
 function table(rows: () => Record<string, unknown>[]) {
   const match = (row: Record<string, unknown>, where: Record<string, unknown> = {}) =>
-    Object.entries(where).every(([key, value]) => (row[key] ?? null) === value);
+    Object.entries(where).every(([key, value]) => {
+      const list = (value as { in?: unknown[] } | null)?.in;
+      return list ? list.includes(row[key]) : (row[key] ?? null) === value;
+    });
   return {
     findMany: async () => rows().map((r) => ({ ...r })),
     findFirst: async ({ where }: { where?: Record<string, unknown> } = {}) => rows().filter((r) => match(r, where)).at(-1) ?? null,
@@ -72,6 +75,7 @@ vi.mock("@/lib/db", () => {
     publication: {
       findUnique: async () => ({ ...world.publication }),
       findFirst: async () => null,
+      findMany: async () => [],
       update: async ({ data }: { data: Record<string, unknown> }) => Object.assign(world.publication, data),
       updateMany: async () => ({ count: 1 }),
       create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -88,7 +92,7 @@ vi.mock("@/lib/db", () => {
     },
     dispatchJob: {
       findMany: async () => [],
-      findUnique: async () => ({ activeKey: "running", finishedAt: null }),
+      findUnique: async () => ({ activeKey: "running", finishedAt: null, claimedByHost: "subpc" }),
       updateMany: async () => ({ count: 0 }),
     },
     issue: { findMany: async () => world.labelled.map((number) => ({ number, title: "" })), findFirst: async () => null },
@@ -103,6 +107,8 @@ vi.mock("@/lib/publish-flow/github", () => ({
   fetchCompareCommitMessages: async () => [],
   fetchWorkflowRunByTitle: async () => null,
   mergeIntoBranch: mocks.mergeIntoBranch,
+  findPullRequestNumberByHead: async () => null,
+  findRecentOpenIssueByMarker: async () => null,
 }));
 vi.mock("@/lib/github/actions-api", () => ({
   mergePullRequest: mocks.merge,
@@ -156,7 +162,7 @@ vi.mock("@/lib/deploy-recovery-series-run", () => ({
 vi.mock("@/lib/release-develop-sync-run", () => ({ ensureDevelopSync: async () => world.sync }));
 
 import { GithubApiError } from "@/lib/github/github-api-error";
-import { advancePublication, answerPublication, cancelPublication } from "@/lib/publish-flow/advance";
+import { advanceActivePublications, advancePublication, answerPublication, cancelPublication } from "@/lib/publish-flow/advance";
 import { applyReleaseFixReport } from "@/lib/publish-flow/fix";
 
 const verificationFor = (headSha: string, state = "passed") =>
@@ -187,8 +193,12 @@ beforeEach(() => {
   });
   mocks.createPullRequest.mockReset().mockResolvedValue({ number: 77 });
   mocks.deleteBranch.mockReset().mockResolvedValue(undefined);
-  mocks.requestFix.mockReset().mockResolvedValue({ ok: true, jobId: "job1" });
-  mocks.rerunReview.mockReset();
+  // 本物はジョブの作成と同じトランザクションで修正を`queued`にする
+  mocks.requestFix.mockReset().mockImplementation(async ({ fixId }: { fixId: string }) => {
+    Object.assign(world.fixes.find((f) => f.id === fixId)!, { status: "queued", jobId: "job1" });
+    return { ok: true, jobId: "job1" };
+  });
+  mocks.rerunReview.mockReset().mockResolvedValue({ ok: true });
   mocks.createIssue.mockReset().mockResolvedValue({ number: 99 });
   world.publication = {
     id: "p1",
@@ -312,7 +322,7 @@ async function reportFix(sha: string, file: string) {
   const fix = world.fixes.at(-1)!;
   world.branches[fix.pushBranch as string] = sha;
   world.compare[`${fix.headSha}...${sha}`] = { aheadBy: 1, files: [{ filename: file }] };
-  await applyReleaseFixReport("job1", "succeeded", null, { outcome: "pushed", resultSha: sha, costUsd: 1.5, summary: "直した" });
+  await applyReleaseFixReport("job1", "subpc", "succeeded", null, { outcome: "pushed", resultSha: sha, costUsd: 1.5, summary: "直した" });
 }
 
 const SHA = (c: string) => c.repeat(40);
@@ -373,7 +383,7 @@ describe("advanceの自動修正と質問", () => {
 
   it("修正セッションの質問へ回答すると、回答を指示に入れて直し直す", async () => {
     await advancePublication("p1");
-    await applyReleaseFixReport("job1", "succeeded", null, {
+    await applyReleaseFixReport("job1", "subpc", "succeeded", null, {
       outcome: "asked",
       question: { question: "どちらにしますか", options: [{ label: "案A" }, { label: "案B" }], recommended: 0 },
     });
@@ -409,7 +419,7 @@ describe("advanceの自動修正と質問", () => {
 
   it("公開前の手作業は起票して聞き、Issueがcloseされるまで続けない", async () => {
     await advancePublication("p1");
-    await applyReleaseFixReport("job1", "succeeded", null, {
+    await applyReleaseFixReport("job1", "subpc", "succeeded", null, {
       outcome: "manual",
       manualSteps: [{ title: "Secretsを登録する", body: "手順" }],
     });
@@ -421,6 +431,63 @@ describe("advanceの自動修正と質問", () => {
     world.issueState = "closed";
     expect((await answer("done")).ok).toBe(true);
     expect(mocks.rerunReview).toHaveBeenCalledTimes(1);
+  });
+
+  it("全体レビューの免除は、対象が変われば解除して新しい候補のレビューを待つ", async () => {
+    world.fixes = [1, 2].map((n) => ({ id: `old${n}`, sequence: n, status: "applied", userOrdered: false, costUsd: 1, budgetUsd: 10 }));
+    await advancePublication("p1");
+    await answer("defer");
+    expect(world.publication.waivedReviewTarget).toBe("main1:frozen");
+
+    world.main = "main2";
+    world.versions.main2 = "1.0.0";
+    world.compare["frozen...main2"] = { aheadBy: 1, files: [] };
+    mocks.mergeIntoBranch.mockImplementation(async () => {
+      world.head = "with-main";
+      world.versions["with-main"] = "1.0.0";
+      world.compare = {};
+      return "merged";
+    });
+    world.records = [];
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ waivedReview: false, step: "check", checkedSha: null });
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("公開前の手作業の起票に失敗したら先へ進まず、次の呼び出しで起票して聞く", async () => {
+    await advancePublication("p1");
+    await applyReleaseFixReport("job1", "subpc", "succeeded", null, {
+      outcome: "manual",
+      manualSteps: [{ title: "Secretsを登録する", body: "手順" }],
+    });
+    world.records = verificationFor("frozen");
+    mocks.createIssue.mockRejectedValueOnce(new Error("network"));
+    await advancePublication("p1");
+    expect(world.fixes[0].status).toBe("reporting");
+    expect(world.questions).toHaveLength(0);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+
+    await advancePublication("p1");
+    expect(world.fixes[0].status).toBe("manual");
+    expect(world.questions).toHaveLength(1);
+    expect(world.publication.status).toBe("your_turn");
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("担当ではないホストの報告は保存しない", async () => {
+    await advancePublication("p1");
+    await applyReleaseFixReport("job1", "other", "succeeded", null, { outcome: "no_change" });
+    expect(world.fixes[0].status).toBe("queued");
+  });
+
+  it("回答の後の操作が失敗したら質問は開いたままで、同じ回答をやり直せる", async () => {
+    world.fixes = [1, 2].map((n) => ({ id: `old${n}`, sequence: n, status: "applied", userOrdered: false, costUsd: 1, budgetUsd: 10 }));
+    await advancePublication("p1");
+    mocks.createIssue.mockRejectedValueOnce(new Error("network"));
+    await expect(answer("defer")).rejects.toThrow("network");
+    expect(world.questions[0].answeredAt).toBeNull();
+    expect((await answer("defer")).ok).toBe(true);
+    expect(world.questions[0].answerKey).toBe("defer");
   });
 
   it("「この変更を外す」はPRの打ち消しを依頼する。含まれないPRは受け付けない", async () => {
@@ -441,7 +508,7 @@ describe("advanceの自動修正と質問", () => {
     await advancePublication("p1");
     expect(world.fixes.at(-1)).toMatchObject({ mode: "merge", status: "queued", commits: "main2" });
 
-    await applyReleaseFixReport("job1", "failed", "解消できません", {});
+    await applyReleaseFixReport("job1", "subpc", "failed", "解消できません", {});
     await advancePublication("p1");
     expect(world.publication.status).toBe("your_turn");
     expect(mocks.requestFix).toHaveBeenCalledTimes(1);
@@ -454,7 +521,8 @@ describe("advanceの自動修正と質問", () => {
     expect(mocks.deleteBranch).not.toHaveBeenCalled();
     expect(world.fixes.at(-1)).toMatchObject({ mode: "salvage", status: "queued", commits: `${SHA("1")}..${SHA("2")}` });
 
-    await applyReleaseFixReport("job1", "succeeded", null, { outcome: "pushed", resultSha: SHA("3") });
+    await applyReleaseFixReport("job1", "subpc", "succeeded", null, { outcome: "pushed", resultSha: SHA("3") });
+    await advanceActivePublications();
     expect(mocks.createPullRequest.mock.calls[0][3]).toMatchObject({ base: "develop", head: world.fixes.at(-1)!.pushBranch });
   });
 
@@ -475,7 +543,7 @@ describe("advanceの自動修正と質問", () => {
     world.branches[fix.pushBranch as string] = SHA("3");
     world.compare[`${SHA("4")}...${SHA("3")}`] = { aheadBy: 1, files: [{ filename: "src/a.ts" }] };
     world.compare[`${SHA("d")}...${SHA("3")}`] = { aheadBy: 1, files: [{ filename: "src/a.ts" }] };
-    await applyReleaseFixReport("job1", "succeeded", null, { outcome: "pushed", resultSha: SHA("3") });
+    await applyReleaseFixReport("job1", "subpc", "succeeded", null, { outcome: "pushed", resultSha: SHA("3") });
     mocks.mergeIntoBranch.mockImplementation(async () => {
       world.branches["release-sync/main-abc"] = synced;
       world.openPrs = [{ number: 20, head: { sha: synced, ref: "release-sync/main-abc" }, labels: [] }];
@@ -535,6 +603,23 @@ describe("本番反映の失敗（#5715）", () => {
     await advancePublication("p1");
     expect(world.publication).toMatchObject({ status: "cancelled", activeKey: null });
     expect(String(world.publication.reason)).toContain("前の版v1.0.0へ戻しました");
+  });
+
+  it("戻すデプロイの起動に失敗したら、同じ回答をやり直せる", async () => {
+    world.deployText = "on:\n  workflow_dispatch:\n    inputs:\n      rollback_ref:\n        type: string\njobs:\n";
+    await mergeToMain();
+    world.deploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01T00:00:00Z", headSha: "mergesha", htmlUrl: "run1" };
+    await advancePublication("p1");
+
+    mocks.dispatch.mockReset().mockRejectedValueOnce(new Error("network"));
+    await expect(answer("rollback")).rejects.toThrow("network");
+    expect(world.questions[0].answeredAt).toBeNull();
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("your_turn");
+
+    expect((await answer("rollback")).ok).toBe(true);
+    expect(mocks.dispatch).toHaveBeenCalledTimes(2);
+    expect(world.questions[0].answerKey).toBe("rollback");
   });
 
   it("「自動で直して再公開」は失敗した公開を引き継ぎで閉じ、mainから直す修正だけの公開を作る", async () => {

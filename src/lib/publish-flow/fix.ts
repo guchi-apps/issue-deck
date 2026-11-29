@@ -4,7 +4,7 @@
  * **修正はそのままリリースブランチへ入れない。** ジョブは`release-fix/<番号>-<回>`へpushするだけで、
  * ここが差分を確かめてから取り込む。確認の要る箇所に触れていれば、取り込む前に利用者へ聞く。
  */
-import type { Publication, PublicationFix, PublicationQuestion } from "@prisma/client";
+import type { Prisma, Publication, PublicationFix, PublicationQuestion } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { requestReleaseFixJob } from "@/lib/dispatch/release-fix-jobs";
@@ -21,9 +21,9 @@ import {
   riskyQuestion,
   spentFixCost,
 } from "@/lib/publish-flow/fix-decide";
-import { parseReleaseFixReport } from "@/lib/publish-flow/fix-report";
+import { parseReleaseFixReport, type ReleaseFixReport } from "@/lib/publish-flow/fix-report";
 import { findRiskyChanges } from "@/lib/publish-flow/fix-risk";
-import { mergeIntoBranch } from "@/lib/publish-flow/github";
+import { findPullRequestNumberByHead, mergeIntoBranch } from "@/lib/publish-flow/github";
 import { fileFollowUp, fileManualTasks, filePostRelease } from "@/lib/publish-flow/tasks";
 import type { PublishQuestionKind, PublishQuestionOption } from "@/lib/publish-flow/types";
 
@@ -47,9 +47,25 @@ export async function loadFixContext(repositoryFullName: string): Promise<FixCon
 }
 
 /** 結果を待っている・取り込みを待っている状態 */
-const ACTIVE_FIX_STATUSES = ["pending", "queued", "pushed", "approved"];
+const ACTIVE_FIX_STATUSES = ["pending", "queued", "reporting", "pushed", "approved"];
 /** ジョブが終わってから結果の記録を待つ時間 */
 const RESULT_GRACE_MS = 10 * 60_000;
+const LOCK_MS = 3 * 60_000;
+
+/** 公開ごとの排他。取れた呼び出しだけが実行する。取れなければnull */
+export async function withPublicationLock<T>(publicationId: string, work: () => Promise<T>): Promise<{ value: T } | null> {
+  const now = new Date();
+  const claimed = await db.publication.updateMany({
+    where: { id: publicationId, OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] },
+    data: { lockedUntil: new Date(now.getTime() + LOCK_MS) },
+  });
+  if (claimed.count !== 1) return null;
+  try {
+    return { value: await work() };
+  } finally {
+    await db.publication.update({ where: { id: publicationId }, data: { lockedUntil: null } });
+  }
+}
 
 export function publishFixBranchName(publicationSequence: number, fixSequence: number): string {
   return `release-fix/${publicationSequence}-${fixSequence}`;
@@ -90,14 +106,15 @@ export async function supersedeQuestion(questionId: string): Promise<void> {
 export async function createPendingFix(
   publication: Publication,
   input: { instruction: string; userOrdered?: boolean; mode?: FixMode; commits?: string },
+  client: Prisma.TransactionClient = db,
 ): Promise<PublicationFix> {
-  const last = await db.publicationFix.findFirst({
+  const last = await client.publicationFix.findFirst({
     where: { publicationId: publication.id },
     orderBy: { sequence: "desc" },
     select: { sequence: true },
   });
   const sequence = (last?.sequence ?? 0) + 1;
-  return db.publicationFix.create({
+  return client.publicationFix.create({
     data: {
       publicationId: publication.id,
       sequence,
@@ -128,7 +145,6 @@ async function startPendingFix(
     ...target,
   });
   if (!requested.ok) return { ok: false, reason: requested.message, overCost: false };
-  await db.publicationFix.update({ where: { id: fix.id }, data: { status: "queued", jobId: requested.jobId } });
   await recordPublicationEvent(publication.id, "fix_requested", `修正を依頼しました（${fix.sequence}回目）`);
   return { ok: true };
 }
@@ -180,6 +196,14 @@ export async function progressFix(
     return { kind: "over_cost", problems: started.reason };
   }
 
+  if (fix.status === "reporting") {
+    // 起票・質問が済むまで先へ進めない。失敗したら例外のまま残し、次の呼び出しでやり直す
+    await settleFixReport(ctx, publication, fix);
+    const settled = await db.publicationFix.findFirst({ where: { id: fix.id } });
+    if (settled?.status !== "pushed") return { kind: "recheck", message: "修正の結果を反映しました" };
+    return progressFix(ctx, publication, settled, target, into);
+  }
+
   if (fix.status === "queued") {
     const job = fix.jobId ? await db.dispatchJob.findUnique({ where: { id: fix.jobId } }) : null;
     if (job && (job.activeKey !== null || Date.now() - (job.finishedAt?.getTime() ?? 0) < RESULT_GRACE_MS)) return { kind: "wait" };
@@ -226,17 +250,21 @@ export async function progressFix(
   return step;
 }
 
-/** developへ戻すPRを作る。戻せなければ、コミットを書いたIssueを残す */
+/** developへ戻すPRを作る。戻せなければ、コミットを書いたIssueを残す。何度呼んでもPRとIssueは1件 */
 async function finishDevelopFix(ctx: Context, publication: Publication, fix: PublicationFix, pushed: boolean): Promise<void> {
   const label = fix.mode === "salvage" ? "中止した公開の修正をdevelopへ戻す" : "公開で外した変更をdevelopへ戻す";
   if (pushed) {
-    const pr = await createPullRequest(ctx.owner, ctx.repo, ctx.token, {
-      title: `${label}（${publication.branch}）`,
-      head: fix.pushBranch,
-      base: "develop",
-      body: [`本番リリース ${publication.branch}（PR #${publication.pullRequestNumber}）の後始末です。`, "", fix.instruction].join("\n"),
-    });
-    await recordPublicationEvent(publication.id, "develop_pr", `${label}PR #${pr.number} を作成しました`);
+    const number =
+      (await findPullRequestNumberByHead(ctx.owner, ctx.repo, fix.pushBranch, "develop", ctx.token)) ??
+      (
+        await createPullRequest(ctx.owner, ctx.repo, ctx.token, {
+          title: `${label}（${publication.branch}）`,
+          head: fix.pushBranch,
+          base: "develop",
+          body: [`本番リリース ${publication.branch}（PR #${publication.pullRequestNumber}）の後始末です。`, "", fix.instruction].join("\n"),
+        })
+      ).number;
+    await recordPublicationEvent(publication.id, "develop_pr", `${label}PR #${number} を作成しました`);
   } else {
     const filed = await fileFollowUp(ctx, publication, {
       key: `${fix.mode}-${fix.sequence}`,
@@ -249,91 +277,130 @@ async function finishDevelopFix(ctx: Context, publication: Publication, fix: Pub
   if (fix.mode === "salvage" && pushed) await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
 }
 
+/** この修正の質問を1件だけ作る。別の質問が開いていれば閉じる（黙って捨てない） */
+async function createFixQuestion(fix: PublicationFix, draft: QuestionDraft): Promise<void> {
+  if (await db.publicationQuestion.findFirst({ where: { publicationId: fix.publicationId, fixId: fix.id } })) return;
+  const open = await findOpenQuestion(fix.publicationId);
+  if (open) await supersedeQuestion(open.id);
+  await createQuestion(fix.publicationId, fix.headSha, draft, fix.id);
+}
+
 /**
- * developへ戻すジョブが結果を返さずに終わったもの（期限切れなど）を拾い、Issueに残す。
- * 公開は終わっているので`advance`の対象にならず、ここで拾わないと誰にも見えなくなる
+ * 受け取った終了報告の後処理（起票・質問・developへのPR）をして、修正の状態を確定する。
+ * **公開の排他の中で呼ぶ。** 途中で失敗したら`reporting`のまま残り、何度やり直してもIssue・質問・PRは増えない
+ */
+async function settleFixReport(ctx: Context, publication: Publication, fix: PublicationFix): Promise<void> {
+  const report = fix.report as ReleaseFixReport | null;
+  const outcome = report?.outcome ?? "failed";
+  const develop = DEVELOP_MODES.includes(fix.mode);
+  if (develop) {
+    await finishDevelopFix(ctx, publication, fix, outcome === "pushed");
+  } else if (report) {
+    if (report.postRelease.length > 0) await filePostRelease(ctx, publication, { suggestions: [], notes: report.postRelease });
+    if (outcome === "asked" && report.question) {
+      await createFixQuestion(fix, { ...choiceQuestion(report.question), detail: fix.instruction });
+    }
+    if (outcome === "manual") {
+      const tasks = await fileManualTasks(ctx, publication, report.manualSteps);
+      await recordPublicationEvent(publication.id, "filed", `公開前の手作業を起票しました: ${tasks.map((t) => `#${t.issueNumber}`).join("・")}`);
+      await createFixQuestion(fix, manualQuestion(tasks));
+    }
+  }
+  await db.publicationFix.updateMany({
+    where: { id: fix.id, status: "reporting" },
+    data: { status: develop ? (outcome === "pushed" ? "applied" : "failed") : outcome },
+  });
+}
+
+/**
+ * `advance`が拾わない修正の後始末。developへ戻すもの（公開は終わっている）と、公開の完了後に残った報告。
+ * 結果が届かないまま終わったdevelopへ戻すジョブはIssueに残す
  */
 export async function sweepDevelopFixes(): Promise<void> {
-  const fixes = await db.publicationFix.findMany({ where: { status: "queued", mode: { in: [...DEVELOP_MODES] } } });
-  for (const fix of fixes) {
-    const job = fix.jobId ? await db.dispatchJob.findUnique({ where: { id: fix.jobId } }) : null;
-    if (job && (job.activeKey !== null || Date.now() - (job.finishedAt?.getTime() ?? 0) < RESULT_GRACE_MS)) continue;
-    const publication = await db.publication.findUnique({ where: { id: fix.publicationId } });
-    const ctx = publication ? await loadFixContext(publication.repositoryFullName) : null;
-    if (!publication || !ctx) continue;
-    await finishDevelopFix(ctx, publication, fix, false);
-    await db.publicationFix.update({ where: { id: fix.id }, data: { status: "failed", finishedAt: new Date() } });
+  const rows = await db.publicationFix.findMany({ where: { status: { in: ["pending", "queued", "reporting"] } } });
+  for (const row of rows) {
+    const develop = DEVELOP_MODES.includes(row.mode);
+    if (!develop && row.status !== "reporting") continue;
+    try {
+      await withPublicationLock(row.publicationId, async () => {
+        const fix = await db.publicationFix.findFirst({ where: { id: row.id, status: row.status } });
+        const publication = fix ? await db.publication.findUnique({ where: { id: fix.publicationId } }) : null;
+        // 進行中の公開の修正は`advance`が進める
+        if (!fix || !publication || (!develop && publication.status !== "done")) return;
+        if (fix.status === "queued") {
+          const job = fix.jobId ? await db.dispatchJob.findUnique({ where: { id: fix.jobId } }) : null;
+          if (job && (job.activeKey !== null || Date.now() - (job.finishedAt?.getTime() ?? 0) < RESULT_GRACE_MS)) return;
+        }
+        // ジョブを起こせずに残ったもの
+        if (fix.status === "pending" && Date.now() - (fix.createdAt?.getTime() ?? 0) < RESULT_GRACE_MS) return;
+        const ctx = await loadFixContext(publication.repositoryFullName);
+        if (!ctx) return;
+        if (fix.status === "reporting") return settleFixReport(ctx, publication, fix);
+        await finishDevelopFix(ctx, publication, fix, false);
+        await db.publicationFix.update({ where: { id: fix.id }, data: { status: "failed", finishedAt: new Date() } });
+      });
+    } catch (error) {
+      console.error("[publish-flow] 修正の後始末に失敗しました。次の巡回でやり直します", row.id, error);
+    }
   }
 }
 
-/** 公開の終了・中止の後に、developへ戻すジョブを起こす */
+/** 公開の終了・中止の後に、developへ戻すジョブを起こす。公開の排他の中で呼ぶ */
 export async function startDevelopFix(
   ctx: Context,
   publication: Publication,
   input: { mode: "salvage" | "reapply"; commits: string; instruction: string },
 ): Promise<void> {
   if (publication.pullRequestNumber === null) return;
+  // 先に記録する。以降で失敗しても、巡回が拾ってIssueに残す
+  const fix = await createPendingFix(publication, { ...input, userOrdered: true });
   const develop = await fetchBranchHeadSha(ctx.owner, ctx.repo, "develop", ctx.token);
   if (!develop) return;
-  const fix = await createPendingFix(publication, { ...input, userOrdered: true });
   const started = await startPendingFix(publication, fix, {
     prNumber: publication.pullRequestNumber,
     baseSha: publication.baseSha ?? develop,
     headSha: develop,
   });
   if (!started.ok) {
-    await db.publicationFix.update({ where: { id: fix.id }, data: { status: "failed" } });
-    await finishDevelopFix(ctx, publication, fix, false);
+    await db.publicationFix.update({ where: { id: fix.id }, data: { status: "reporting" } });
+    const stored = await db.publicationFix.findFirst({ where: { id: fix.id } });
+    if (stored) await settleFixReport(ctx, publication, stored);
   }
 }
 
-/** 修正ジョブの終了報告を記録する。質問・手作業が返れば聞き、公開後の作業は起票する */
+/**
+ * 修正ジョブの終了報告を保存する。起票・質問・PRは`settleFixReport`が排他の中で行う（失敗してもやり直せる）。
+ * ジョブを終了扱いにする前に呼ぶので、担当したホスト以外の報告はここで捨てる
+ */
 export async function applyReleaseFixReport(
   jobId: string,
+  hostName: string,
   status: "succeeded" | "failed" | "skipped",
   message: string | null,
   body: unknown,
 ): Promise<void> {
   const fix = await db.publicationFix.findFirst({ where: { jobId, status: "queued" } });
   if (!fix) return;
-  const publication = await db.publication.findUnique({ where: { id: fix.publicationId } });
-  if (!publication) return;
+  const job = await db.dispatchJob.findUnique({ where: { id: jobId } });
+  if (job?.claimedByHost !== hostName) return;
   const report = parseReleaseFixReport(status, body);
-  const develop = DEVELOP_MODES.includes(fix.mode);
-  await db.publicationFix.update({
-    where: { id: fix.id },
+  const stored = await db.publicationFix.updateMany({
+    where: { id: fix.id, status: "queued" },
     data: {
-      status: develop ? (report.outcome === "pushed" ? "applied" : "failed") : report.outcome,
+      status: "reporting",
+      report: report as unknown as Prisma.InputJsonValue,
       resultSha: report.resultSha,
       summary: report.summary ?? message,
       costUsd: report.costUsd ?? fix.budgetUsd,
       finishedAt: new Date(),
     },
   });
-  if (report.outcome !== "pushed" && report.outcome !== "asked" && report.outcome !== "manual") {
+  if (stored.count === 1 && (report.outcome === "no_change" || report.outcome === "failed")) {
     await recordPublicationEvent(
       fix.publicationId,
       "fix",
       report.outcome === "no_change" ? "修正する変更がありませんでした" : `修正に失敗しました: ${message ?? ""}`.slice(0, 1000),
     );
-  }
-
-  const needsGithub = develop || report.manualSteps.length > 0 || report.postRelease.length > 0;
-  const ctx = needsGithub ? await loadFixContext(publication.repositoryFullName) : null;
-  if (develop) {
-    if (ctx) await finishDevelopFix(ctx, publication, fix, report.outcome === "pushed");
-    return;
-  }
-  if (ctx && report.postRelease.length > 0) {
-    await filePostRelease(ctx, publication, { suggestions: [], notes: report.postRelease });
-  }
-  if (report.outcome === "asked" && report.question) {
-    await createQuestion(fix.publicationId, fix.headSha, { ...choiceQuestion(report.question), detail: fix.instruction }, fix.id);
-  }
-  if (report.outcome === "manual" && ctx) {
-    const tasks = await fileManualTasks(ctx, publication, report.manualSteps);
-    await recordPublicationEvent(publication.id, "filed", `公開前の手作業を起票しました: ${tasks.map((t) => `#${t.issueNumber}`).join("・")}`);
-    await createQuestion(fix.publicationId, fix.headSha, manualQuestion(tasks), fix.id);
   }
 }
 
@@ -348,20 +415,38 @@ async function openIssueNumbers(ctx: Context, numbers: readonly number[]): Promi
   return open;
 }
 
+/** 質問へ記録する回答 */
+export type AnswerRecord = { questionId: string; choice: string | null; text: string | null; userId: string };
+
+/** 開いている質問だけを回答済みにする。取れなければfalse */
+export async function claimAnswer(client: Prisma.TransactionClient, answer: AnswerRecord): Promise<boolean> {
+  const claimed = await client.publicationQuestion.updateMany({
+    where: { id: answer.questionId, answeredAt: null },
+    data: { answerKey: answer.choice, answerText: answer.text, answeredByUserId: answer.userId, answeredAt: new Date() },
+  });
+  return claimed.count === 1;
+}
+
 export type AnswerResult =
   | {
       ok: true;
       cancel: boolean;
       /** デプロイ失敗への回答（#5715）。実行は呼び出し側（`advance.ts`）が持つ */
       recovery?: { kind: "republish"; text: string | null } | { kind: "rollback" };
+      /** 実行を呼び出し側が持つ回答（中止・復旧）は、成功した時点で呼び出し側がこれを記録する */
+      record?: AnswerRecord;
+      label?: string;
     }
   | { ok: false; status: number; message: string };
 
 const refused = (message: string, status = 409): AnswerResult => ({ ok: false, status, message });
 
 /**
- * 質問への回答を記録し、状態へ反映する。ここでは状態を書くだけで、先へ進めるのは呼び出し側の`advance`。
- * 「中止」は呼び出し側が`cancelPublication`を呼ぶ。
+ * 質問への回答を状態へ反映する。ここでは状態を書くだけで、先へ進めるのは呼び出し側の`advance`。
+ *
+ * **回答済みにするのは操作が済んでから。** 起票などの外部操作を先に行い（目印で二重起票を防ぐ）、DBの変更は
+ * 回答の確保と同じトランザクションで書く。途中で失敗すれば質問は開いたままで、同じ回答をやり直せる。
+ * 二重送信は呼び出し側の公開ごとの排他が防ぐ。
  */
 export async function answerPublicationQuestion(input: {
   ctx: Context;
@@ -370,7 +455,8 @@ export async function answerPublicationQuestion(input: {
   choice: string | null;
   text: string | null;
   userId: string;
-  rerunReview: () => Promise<void>;
+  /** 失敗したら理由を返す */
+  rerunReview: () => Promise<string | null>;
 }): Promise<AnswerResult> {
   const { ctx, publication } = input;
   const row = await db.publicationQuestion.findFirst({ where: { id: input.questionId, publicationId: publication.id } });
@@ -402,70 +488,77 @@ export async function answerPublicationQuestion(input: {
     }
   }
 
-  // 先に回答を確保する。二重送信で修正ジョブを2本起こさない
-  const claimed = await db.publicationQuestion.updateMany({
-    where: { id: row.id, answeredAt: null },
-    data: { answerKey: input.choice, answerText: input.text, answeredByUserId: input.userId, answeredAt: new Date() },
-  });
-  if (claimed.count !== 1) return refused("この質問は回答済みです");
-  const label = question.options.find((o) => o.key === input.choice)?.label ?? "自由記述の指示";
-  await recordPublicationEvent(publication.id, "answered", `回答: ${label}${input.text ? `（${input.text.slice(0, 200)}）` : ""}`);
+  const record: AnswerRecord = { questionId: row.id, choice: input.choice, text: input.text, userId: input.userId };
+  const chosen = question.options.find((o) => o.key === input.choice)?.label ?? "自由記述の指示";
+  const label = `回答: ${chosen}${input.text ? `（${input.text.slice(0, 200)}）` : ""}`;
+  if (effect.kind === "cancel") return { ok: true, cancel: true, record, label };
+  if (effect.kind === "republish" || effect.kind === "rollback") return { ok: true, cancel: false, recovery: effect, record, label };
+
+  // 先に外部の操作を済ませる
+  const filed: string[] = [];
+  if (effect.kind === "waive_review" && effect.defer) {
+    const issue = await fileFollowUp(ctx, publication, {
+      key: `deferred-${row.headSha.slice(0, 7)}`,
+      title: `公開後に直す: 全体レビューの指摘（${publication.branch}）`,
+      body: `直さずに公開すると判断した指摘です。\n\n${row.detail ?? ""}`,
+    });
+    filed.push(`残る指摘を #${issue.issueNumber} に起票しました`);
+  }
+  if (effect.kind === "drop") {
+    const numbers = effect.pullRequests.map((n) => `#${n}`).join("・");
+    const issue = await fileFollowUp(ctx, publication, {
+      key: `drop-${effect.pullRequests.join("-")}`,
+      title: `公開から外した変更を直す: ${numbers}`,
+      body: `${numbers}は公開から外すと回答しました。developには残るので、直してから次の公開に含めます。\n\n${row.detail ?? ""}`,
+    });
+    filed.push(`外す変更を直すIssue #${issue.issueNumber} を起票しました`);
+  }
+  if (effect.kind === "rerun_review" || effect.kind === "manual_done") {
+    const failed = await input.rerunReview();
+    if (failed) return refused(failed);
+  }
 
   const blocked = row.fixId ? await db.publicationFix.findFirst({ where: { id: row.fixId, status: "blocked" } }) : null;
-  const discardBlocked = async () => {
-    if (blocked) await db.publicationFix.update({ where: { id: blocked.id }, data: { status: "discarded" } });
-  };
-  switch (effect.kind) {
-    case "cancel":
-      return { ok: true, cancel: true };
-    case "republish":
-    case "rollback":
-      return { ok: true, cancel: false, recovery: effect };
-    case "apply_fix":
-      if (blocked) await db.publicationFix.update({ where: { id: blocked.id }, data: { status: "approved" } });
-      break;
-    case "waive_review": {
-      if (effect.defer) {
-        const filed = await fileFollowUp(ctx, publication, {
-          key: "deferred",
-          title: `公開後に直す: 全体レビューの指摘（${publication.branch}）`,
-          body: `直さずに公開すると判断した指摘です。\n\n${row.detail ?? ""}`,
+  const claimed = await db.$transaction(async (tx) => {
+    if (!(await claimAnswer(tx, record))) return false;
+    const discardBlocked = async () => {
+      if (blocked) await tx.publicationFix.update({ where: { id: blocked.id }, data: { status: "discarded" } });
+    };
+    switch (effect.kind) {
+      case "apply_fix":
+        if (blocked) await tx.publicationFix.update({ where: { id: blocked.id }, data: { status: "approved" } });
+        break;
+      case "waive_review":
+        // 免除はこの候補だけ。baseかheadが変われば全体レビューを待ち直す
+        await tx.publication.update({
+          where: { id: publication.id },
+          data: { waivedReview: true, waivedReviewTarget: `${publication.baseSha}:${row.headSha}` },
         });
-        await recordPublicationEvent(publication.id, "filed", `残る指摘を #${filed.issueNumber} に起票しました`);
+        break;
+      case "drop": {
+        await discardBlocked();
+        const numbers = effect.pullRequests.map((n) => `#${n}`).join("・");
+        await createPendingFix(
+          publication,
+          { mode: "drop", userOrdered: true, commits: dropCommits.join(" "), instruction: `利用者の回答により、${numbers}の変更を公開から外す` },
+          tx,
+        );
+        break;
       }
-      await db.publication.update({ where: { id: publication.id }, data: { waivedReview: true } });
-      break;
+      case "fix":
+        if (effect.discardFix) await discardBlocked();
+        await createPendingFix(
+          publication,
+          { userOrdered: true, instruction: blocked ? `${effect.instruction}\n前回の依頼:\n${blocked.instruction}` : effect.instruction },
+          tx,
+        );
+        break;
     }
-    case "rerun_review":
-    case "manual_done":
-      await input.rerunReview();
-      break;
-    case "drop": {
-      await discardBlocked();
-      const numbers = effect.pullRequests.map((n) => `#${n}`).join("・");
-      await createPendingFix(publication, {
-        mode: "drop",
-        userOrdered: true,
-        commits: dropCommits.join(" "),
-        instruction: `利用者の回答により、${numbers}の変更を公開から外す`,
-      });
-      const filed = await fileFollowUp(ctx, publication, {
-        key: `drop-${effect.pullRequests.join("-")}`,
-        title: `公開から外した変更を直す: ${numbers}`,
-        body: `${numbers}は公開から外すと回答しました。developには残るので、直してから次の公開に含めます。\n\n${row.detail ?? ""}`,
-      });
-      await recordPublicationEvent(publication.id, "filed", `外す変更を直すIssue #${filed.issueNumber} を起票しました`);
-      break;
-    }
-    case "fix": {
-      if (effect.discardFix) await discardBlocked();
-      await createPendingFix(publication, {
-        userOrdered: true,
-        instruction: blocked ? `${effect.instruction}\n前回の依頼:\n${blocked.instruction}` : effect.instruction,
-      });
-      break;
-    }
-  }
-  await db.publication.update({ where: { id: publication.id }, data: { status: "running", reason: null, reasonKind: null } });
+    await tx.publication.update({ where: { id: publication.id }, data: { status: "running", reason: null, reasonKind: null } });
+    return true;
+  });
+  if (!claimed) return refused("この質問は回答済みです");
+  await recordPublicationEvent(publication.id, "answered", label);
+  for (const message of filed) await recordPublicationEvent(publication.id, "filed", message);
   return { ok: true, cancel: false };
 }

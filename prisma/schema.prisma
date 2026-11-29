@@ -3655,6 +3655,8 @@ model Publication {
   rollbackRequestedAt DateTime?
   /// 利用者が全体レビューの結果を使わずに公開すると答えた（#5714）。CI・統合ビルドは外さない
   waivedReview        Boolean   @default(false)
+  /// 免除した候補（`<baseSha>:<headSha>`）。候補が変われば免除は効かず、解除して全体レビューを待つ
+  waivedReviewTarget  String?   @db.VarChar(81)
   /// 全体レビューの失敗を自動でやり直した対象のhead（1回だけ）
   reviewRetriedSha    String?   @db.VarChar(40)
   /// `advance`の排他
@@ -3697,7 +3699,8 @@ model PublicationFix {
   id            String    @id @default(cuid())
   publicationId String
   sequence      Int
-  /// `pending`／`queued`／`pushed`／`blocked`／`approved`／`applied`／`asked`／`manual`／`no_change`／`failed`／`discarded`
+  /// `pending`／`queued`／`reporting`（報告を受け取り、起票・質問・developへのPRがまだ）／`pushed`／`blocked`／
+  /// `approved`／`applied`／`asked`／`manual`／`no_change`／`failed`／`discarded`
   status        String    @db.VarChar(16)
   /// 利用者の回答で起こした修正。自動の往復回数（2回まで）に数えない
   userOrdered   Boolean   @default(false)
@@ -3714,6 +3717,8 @@ model PublicationFix {
   instruction   String    @db.Text
   resultSha     String?   @db.VarChar(40)
   summary       String?   @db.Text
+  /// 受け取った終了報告。後処理（起票・質問・PR）を終えるまでのやり直しに使う
+  report        Json?
   /// このジョブの上限と実績（USD）。実績が取れなければ上限を使ったものとして数える
   budgetUsd     Float
   costUsd       Float?
