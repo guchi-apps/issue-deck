@@ -3646,6 +3646,13 @@ model Publication {
   versionRequestedAt  DateTime?
   /// 利用者が「公開する」で選んだ版の上げ方（`major`／`minor`／`patch`。#5715）。nullは版上げworkflowの自動判定
   bumpKind            String?   @db.VarChar(8)
+  /// `release`（developを公開する）／`hotfix`（デプロイ失敗をmainから直すだけの公開。#5715）
+  kind                String    @default("release") @db.VarChar(16)
+  /// 修正だけの公開の起点になった公開（失敗した公開）。公開外の失敗から始めたときはnull
+  originPublicationId String?   @db.VarChar(40)
+  /// 前の版へ戻すデプロイを起動したタグと時刻（#5715）
+  rollbackTag         String?   @db.VarChar(64)
+  rollbackRequestedAt DateTime?
   /// 利用者が全体レビューの結果を使わずに公開すると答えた（#5714）。CI・統合ビルドは外さない
   waivedReview        Boolean   @default(false)
   /// 全体レビューの失敗を自動でやり直した対象のhead（1回だけ）

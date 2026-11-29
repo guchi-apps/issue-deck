@@ -147,7 +147,12 @@ export function decideFinalStep(input: {
   return { kind: "merge" };
 }
 
-export type ReleaseStep = { kind: "verified" } | { kind: "wait" } | { kind: "stop"; reason: string };
+export type ReleaseStep =
+  | { kind: "verified" }
+  | { kind: "wait" }
+  | { kind: "stop"; reason: string }
+  /** デプロイか稼働確認が失敗した。直すか前の版へ戻すかを聞く（#5715） */
+  | { kind: "failed"; reason: string };
 
 /** 稼働確認はdeploy.ymlの版照合ステップの成功で行う。照合を持たないworkflowは確認済みにしない */
 export function decideDeployStep(input: {
@@ -157,8 +162,8 @@ export function decideDeployStep(input: {
 }): ReleaseStep {
   if (!input.hasVersionCheckWorkflow) return { kind: "stop", reason: "deploy.ymlに稼働版の照合が無いため、稼働確認ができません" };
   if (!input.run || input.run.status !== "completed") return { kind: "wait" };
-  if (input.run.conclusion !== "success") return { kind: "stop", reason: "本番デプロイが失敗しました。再実行して成功すれば自動で先へ進みます" };
-  return input.versionCheckPassed ? { kind: "verified" } : { kind: "stop", reason: "デプロイは成功しましたが、稼働版の照合を確認できませんでした" };
+  if (input.run.conclusion !== "success") return { kind: "failed", reason: "本番デプロイが失敗しました" };
+  return input.versionCheckPassed ? { kind: "verified" } : { kind: "failed", reason: "デプロイは成功しましたが、稼働版の照合を確認できませんでした" };
 }
 
 /** 公開に含む変更を、mainに無いコミットの件名から拾う。作業Issueはブランチ名`issue-<番号>`から読む */

@@ -202,6 +202,10 @@ export type AnswerEffect =
   | { kind: "apply_fix" }
   | { kind: "manual_done" }
   | { kind: "drop"; pullRequests: number[] }
+  /** デプロイ失敗から、修正だけの公開を作って出し直す（#5715） */
+  | { kind: "republish"; text: string | null }
+  /** デプロイ失敗から、前の版へ戻す（#5715） */
+  | { kind: "rollback" }
   /** 指示を足して直し直す（`discardFix`なら待たせている修正は捨てる） */
   | { kind: "fix"; instruction: string; discardFix: boolean };
 
@@ -220,6 +224,12 @@ export function decideAnswerEffect(
     discardFix: question.kind === "risky",
     instruction: [head, question.detail ?? "", text ? `利用者の指示: ${text}` : ""].filter(Boolean).join("\n"),
   });
+
+  // デプロイ失敗（#5715）。mainへマージ済みなので中止は無く、自由記述は直し方の指示として出し直しに添える
+  if (question.kind === "deploy_failed") {
+    if (option?.key === "rollback") return { kind: "rollback" };
+    return { kind: "republish", text };
+  }
 
   switch (option?.key) {
     case "cancel":

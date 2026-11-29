@@ -4,7 +4,14 @@ import { requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { previewModeGuard } from "@/lib/preview-mode";
-import { advancePublication, answerPublication, cancelPublication, confirmPublication, startPublication } from "@/lib/publish-flow/advance";
+import {
+  advancePublication,
+  answerPublication,
+  cancelPublication,
+  confirmPublication,
+  startHotfixFromDeployFailure,
+  startPublication,
+} from "@/lib/publish-flow/advance";
 import { supportsPublishFlow } from "@/lib/publish-flow/branch";
 import { loadPublishFlowView, setPublishFlowEnabled } from "@/lib/publish-flow/view";
 import { isBumpKind } from "@/lib/semver-bump";
@@ -14,7 +21,7 @@ import { isBumpKind } from "@/lib/semver-bump";
  *
  * - `GET ?repo=owner/name`: 切り替えの状態と、直近の公開
  * - `POST {repo, action: "enable"|"disable"|"start"|"cancel"|"confirm"|"answer", publicationId?,
- *   questionId?, choice?, text?, bump?}`。`bump`（`major`|`minor`|`patch`）は`start`の版の上げ方（#5715）
+ *   questionId?, choice?, text?, bump?}`。`bump`（`major`|`minor`|`patch`）は`start`の版の上げ方（#5715）。`hotfix`は公開の外で起きたデプロイ失敗を、修正だけの公開として直す（#5715。`text`は直し方の指示）
  */
 async function canAccess(userId: string, fullName: string): Promise<boolean> {
   const repository = await db.repository.findFirst({
@@ -60,13 +67,15 @@ async function handlePOST(request: NextRequest) {
     if (action === "cancel" || action === "confirm" || action === "answer") {
       const owned = await db.publication.findFirst({ where: { id: publicationId, repositoryFullName: repo }, select: { id: true } });
       if (!owned) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    } else if (action !== "start") {
+    } else if (action !== "start" && action !== "hotfix") {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
 
     const result =
       action === "start"
         ? await startPublication(repo, userId, isBumpKind(payload.bump) ? payload.bump : null)
+        : action === "hotfix"
+          ? await startHotfixFromDeployFailure(repo, userId, typeof payload.text === "string" && payload.text.trim() !== "" ? payload.text.trim().slice(0, 2000) : null)
         : action === "cancel"
           ? await cancelPublication(publicationId)
           : action === "answer"

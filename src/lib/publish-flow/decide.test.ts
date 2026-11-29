@@ -104,7 +104,8 @@ describe("最終確認と本番反映", () => {
   it("稼働版の照合が通ったときだけ確認済み", () => {
     const run = { status: "completed", conclusion: "success" };
     expect(decideDeployStep({ hasVersionCheckWorkflow: true, run, versionCheckPassed: true }).kind).toBe("verified");
-    expect(decideDeployStep({ hasVersionCheckWorkflow: true, run, versionCheckPassed: false }).kind).toBe("stop");
+    expect(decideDeployStep({ hasVersionCheckWorkflow: true, run, versionCheckPassed: false }).kind).toBe("failed");
+    expect(decideDeployStep({ hasVersionCheckWorkflow: true, run: { ...run, conclusion: "failure" }, versionCheckPassed: false }).kind).toBe("failed");
     expect(decideDeployStep({ hasVersionCheckWorkflow: false, run, versionCheckPassed: true }).kind).toBe("stop");
     expect(decideDeployStep({ hasVersionCheckWorkflow: true, run: null, versionCheckPassed: false }).kind).toBe("wait");
   });

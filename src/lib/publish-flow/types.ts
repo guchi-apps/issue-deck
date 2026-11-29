@@ -28,7 +28,7 @@ export const PUBLISH_CHECK_LABELS: Record<PublishCheckKind, string> = {
   prerequisites: "公開前の前提",
 };
 
-export type PublishQuestionKind = "choice" | "risky" | "exhausted" | "review_failed" | "manual";
+export type PublishQuestionKind = "choice" | "risky" | "exhausted" | "review_failed" | "manual" | "deploy_failed";
 export type PublishQuestionOption = { key: string; label: string; description: string | null };
 
 /** 回答を待っている質問（#5714） */
@@ -62,6 +62,10 @@ export type PublicationView = {
   tasks: { kind: "manual" | "post_release"; issueNumber: number; title: string }[];
   /** 全体レビューの結果を使わずに公開する（利用者の回答） */
   waivedReview: boolean;
+  /** `release`（developの公開）／`hotfix`（デプロイ失敗をmainから直すだけの公開。#5715） */
+  kind: "release" | "hotfix";
+  /** 前の版へ戻している・戻したタグ（#5715） */
+  rollbackTag: string | null;
   /** 利用者が選んだ版の上げ方。nullは自動判定（#5715） */
   bumpKind: keyof typeof PUBLISH_BUMP_LABELS | null;
   /** 公開に含む変更（PR・Issueの番号。#5715の完了画面で出す） */

@@ -10,7 +10,10 @@ import type { BumpKind } from "@/lib/semver-bump";
 const ACTIVE_INTERVAL_MS = 10_000;
 const IDLE_INTERVAL_MS = 60_000;
 
-export type PublishFlowAction = "enable" | "disable" | "start" | "cancel" | "confirm" | "answer";
+export type PublishFlowAction = "enable" | "disable" | "start" | "cancel" | "confirm" | "answer" | "hotfix";
+
+/** 公開の外のデプロイ失敗を直すときの指示（#5715） */
+export type PublishHotfixOptions = { text: string | null };
 
 export type PublishAnswer = { questionId: string; choice: string | null; text: string | null };
 
@@ -23,7 +26,7 @@ export type PublishFlow = {
   view: PublishFlowView | null;
   busy: boolean;
   error: string | null;
-  run: (action: PublishFlowAction, extra?: PublishAnswer | PublishStartOptions) => Promise<void>;
+  run: (action: PublishFlowAction, extra?: PublishAnswer | PublishStartOptions | PublishHotfixOptions) => Promise<void>;
 };
 
 /*
@@ -145,7 +148,7 @@ export function usePublishFlow(repositoryFullName: string, enabled = true): Publ
   }, [repositoryFullName]);
 
   const run = useCallback(
-    async (action: PublishFlowAction, extra?: PublishAnswer | PublishStartOptions) => {
+    async (action: PublishFlowAction, extra?: PublishAnswer | PublishStartOptions | PublishHotfixOptions) => {
       setBusy(true);
       setError(null);
       try {

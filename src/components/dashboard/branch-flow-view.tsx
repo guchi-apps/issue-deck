@@ -2044,7 +2044,8 @@ function ReleaseFlowGraph({
   return (
     <div className="relative px-4 py-3">
       {/* 本番デプロイの失敗・リリース準備の失敗は現在止まっている理由なので、要約より先に出す */}
-      {deployFailure && (
+      {/* 新方式のリポジトリでは、失敗は公開画面の中で扱う（修正だけの公開として直す。#5715） */}
+      {deployFailure && !publishFlow.hidesLegacy && (
         <DeployFailureAlert
           repositoryFullName={repository.repositoryFullName}
           title="本番デプロイが失敗しています"
@@ -2064,6 +2065,19 @@ function ReleaseFlowGraph({
         productionVersion={repository.release.latestVersion}
         pendingChanges={mergedPullRequestsLoaded ? publishPendingChanges(repository) : null}
         titleOf={pullRequestTitleLookup(repository)}
+        deployFailure={deployFailure ? { runUrl: deployFailure.htmlUrl ?? null } : null}
+        deployButton={
+          repository.canTriggerDeploy ? (
+            <RepositoryDeployButton
+              repositoryFullName={repository.repositoryFullName}
+              currentVersion={repository.release.latestVersion}
+              deployedAt={latestReleaseMergedAt}
+              unreleased={unreleased}
+              isPending={deployTriggerPending}
+              onTriggered={onDeployTriggered}
+            />
+          ) : undefined
+        }
         className="mb-2"
       />
 
