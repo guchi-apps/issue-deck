@@ -70,6 +70,16 @@ describe("describeAutoPublishView", () => {
     });
   });
 
+  it("全体レビューで止まり統合検証が合格していれば、承知で公開へ進む道も案内する（#5709）", () => {
+    const passed = summary({ state: "failed" });
+    expect(describeAutoPublishView(input({ autoPublish: stopped("review_stalled"), verification: passed }))!.note).toContain("結果を承知のまま公開へ進む");
+    expect(describeAutoPublishView(input({ autoPublish: stopped("review_unverified"), verification: passed }))!.note).toContain("公開の必須条件ではない");
+    // 統合検証が合格していない・全体レビュー以外の停止では出さない
+    const integrationFailed = summary({ state: "failed" }, { state: "failed" });
+    expect(describeAutoPublishView(input({ autoPublish: stopped("review_stalled"), verification: integrationFailed }))!.note).not.toContain("公開の必須条件");
+    expect(describeAutoPublishView(input({ autoPublish: stopped("run_stopped"), verification: passed }))!.note).not.toContain("公開の必須条件");
+  });
+
   it("統合検証の結果待ちの間は、再実行を伴う再開を出さず理由を書く", () => {
     const view = describeAutoPublishView(input({ autoPublish: stopped("review_unverified"), verification: summary({ state: "needs_check" }, { state: "running" }) }))!;
     expect(view.resume).toBeNull();

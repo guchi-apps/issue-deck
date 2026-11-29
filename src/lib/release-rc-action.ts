@@ -152,3 +152,25 @@ export function isPreviousVerificationResult(input: {
   // 対象が分からない間は現在の結果として見せない。分かれば、修正前のhead（起点）の結果だけを履歴へ分ける
   return input.targetHeadSha === null || input.targetHeadSha === series.originHeadSha;
 }
+
+/**
+ * 「全体レビューの結果を承知で本番公開へ進む（公開承認）」を、折りたたみ（その他の操作）ではなく表に出すか（#5709）。
+ * **全体レビューが最後まで行えなかった（`failed`）か、指摘0件のまま未確認で止まった（`needs_check`）ときだけ表に出す。**
+ * どちらも直す対象（指摘）が無く、再実行で解消しなければ待つ以外に道が無い。指摘が出ているときは修正を優先するため、
+ * 実行中・待機中は結果を待つため、従来どおり「その他の操作」に置く。出せるかどうか（`aiReviewWaivable`）は別に判定済みであること
+ */
+export function shouldSurfaceAiReviewWaiver(aiReview: { state: string; findingsCount: number } | null): boolean {
+  if (aiReview === null || aiReview.findingsCount > 0) return false;
+  return aiReview.state === "failed" || aiReview.state === "needs_check";
+}
+
+/**
+ * 全体レビュー欄に添える「未通過でも公開へ進める」案内（#5709）。全体レビューが最後まで行えなかった（`failed`）か
+ * 要確認（`needs_check`）で、統合検証が合格（または対象外）のときだけ文を返す。**案内だけで、進めるかどうかの判定は
+ * サーバー（`decideAiReviewWaivable`）が持つ。** 時間切れなどで全体レビューが通らないと、待つ以外に道が無いと読まれていた
+ */
+export function describeAiReviewWaiverHint(aiReviewState: string, integrationState: string | null): string | null {
+  if (aiReviewState !== "failed" && aiReviewState !== "needs_check") return null;
+  if (integrationState !== "passed" && integrationState !== "not_applicable") return null;
+  return "全体レビューは公開の必須条件ではありません。統合検証は合格しているので、結果を承知のうえで「全体レビューの結果を承知で本番公開へ進む（公開承認）」から公開へ進めます（バンプ後のCI・統合検証は引き続き必須です）。";
+}
