@@ -4,6 +4,7 @@ import { runDeployRecoverySweep } from "@/lib/deploy-recovery-series-run";
 import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { previewModeGuard } from "@/lib/preview-mode";
+import { advanceActivePublications } from "@/lib/publish-flow/advance";
 import { runReleaseAutopilotSweep } from "@/lib/release-autopilot-run";
 import { runReleaseCompletionSweep } from "@/lib/release-completion-run";
 import { runDevelopSyncSweep } from "@/lib/release-develop-sync-run";
@@ -25,6 +26,7 @@ const AUTOPILOT_WAIT_MS = 5 * 1000;
  * 本番公開後のdevelop同期（#4641）の追跡も相乗りする（候補の完了・取消の後も、同期済みを確かめるまで追う）。
  * 「本番公開を開始」した候補の全自動（指摘の確定・自動修正・公開承認）も相乗りする。
  * mainへ出た候補の本番反映・稼働確認（#5404）も相乗りする（完了系列が閉じた後・人が手でマージした後も追う）。
+ * 新方式の公開フロー（#5713）の`advance`も相乗りする。
  */
 export async function POST(request: NextRequest) {
   const guard = previewModeGuard();
@@ -58,8 +60,15 @@ export async function POST(request: NextRequest) {
       console.error("[POST /api/repositories/deploy-recovery-series/sweep] rc production", error);
       return null;
     });
+    const publications = await settleWithin(
+      withGithubApiFeature("publish_flow", () => advanceActivePublications()).catch((error: unknown) => {
+        console.error("[POST /api/repositories/deploy-recovery-series/sweep] publish flow", error);
+        return null;
+      }),
+      AUTOPILOT_WAIT_MS,
+    );
     return NextResponse.json(
-      { ok: true, ...recovery, releaseAutopilot: autopilot, releaseCompletion: completion, developSync, rcProduction },
+      { ok: true, ...recovery, releaseAutopilot: autopilot, releaseCompletion: completion, developSync, rcProduction, publications },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

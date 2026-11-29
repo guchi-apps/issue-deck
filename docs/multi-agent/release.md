@@ -1443,3 +1443,35 @@ callerへの`finalize_request`の配線と実リポジトリでの通し確認�
 完了時に解放したactiveKeyを再取得し、その後develop同期ゲートを評価する。
 GitHubのマージ事実は古いpreparing/awaiting_approvalより優先して表示するが、マージだけで完了にはしない。
 再確認中は古い開始方式を隠し「確認中」を表示する。取得失敗はunknownとなり、候補なしとは扱わない。
+
+## 新方式の公開フロー（#5712・#5713）
+
+「公開する」の1回で本番反映と稼働確認まで終える作り直し。**旧方式は残し、切り替えはリポジトリ単位**
+（`PublishFlowSetting`。切り替えられるのは`src/lib/publish-flow/branch.ts`の一覧にあるリポジトリだけで、
+まずissue-deck）。切り替え中は旧方式の開始（画面・`/release`・`/release/preparation`・`/release/rc`の`create`）、
+公開PRの手動マージ、公開ブランチの自動修復を拒む。進行中の公開があるとき・main向けPRが開いているときは切り替えられない。
+
+### 記録と進め方
+
+- 記録は`Publication`（状態`running`／`your_turn`／`done`／`cancelled`、工程、固定SHA、版、押した人）・
+  `PublicationCheck`（head・baseのSHAごとの点検結果）・`PublicationEvent`（出来事の履歴）
+- 進める入口は`advancePublication`（`src/lib/publish-flow/advance.ts`）の1つ。次の1手は`decide.ts`の純関数。
+  **何度呼んでも同じ結果**になり、`lockedUntil`で重複実行を防ぐ。呼ぶのは開始・確認の直後、統合検証と
+  全体レビューの結果受信、`deploy-recovery-series/sweep`への相乗り（pollerは変更しない）
+- ブランチは`release/<番号>`。旧方式の判定（`release-main/`・`release-rc/`）には当てはまらない
+
+| 工程 | すること | 先へ進む条件 |
+|---|---|---|
+| 開始 | developの先端を固定し、ブランチとmain向けPR（本文に`## 対象issue`）を作る | — |
+| 点検 | コンフリクト・CI・統合ビルド・全体レビュー・公開前の前提 | 全部合格（要確認は不合格）。版上げ前のCIは`version-tag-check`だけ外す |
+| 版上げ | `release-flow-version.yml`を起動する | 点検済みSHAとの差分が版ファイル・更新履歴・iOSの版番号行だけ。それ以外が混ざれば点検へ戻す |
+| 最終確認 | コンフリクトとCI（版タグ検査を含む）・必須チェック。`22.merge-confirm-required`があれば確認を待つ | 合格し、mainがheadに含まれる。**headのSHAを指定してマージ** |
+| 本番反映 | `deploy.yml`の成功と稼働版の照合ステップを確かめ、`ensureDevelopSync`でmainをdevelopへ戻す | 稼働版の確認と同期の両方 |
+
+- **mainが先に進んだら**、承認し直さずmainをリリースブランチへマージコミットで取り込み（forceしない）、点検へ戻る。
+  版上げ済みでも、版がmainより新しくタグが未使用ならそのまま使い、追い越されていれば上げ直す
+- **止まったら**理由を出して`your_turn`にし、Push通知（種類は本番マージ待ち）を鳴らす。条件は毎回観測し直すので、
+  CIやデプロイの再実行が成功すれば自動で先へ進む。点検の指摘・取り込みの競合の自動修正は#5714で加えるまで無く、
+  中止して公開し直す
+- **中止**はmainへのマージ前だけ。PRを閉じてブランチを消す
+- 稼働確認は`deploy.yml`に版照合（`app-version`）がある場合だけ対応する（他アプリへ広げるのは#5716）

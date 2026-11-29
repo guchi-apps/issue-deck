@@ -3588,3 +3588,91 @@ model RemoteSession {
   @@index([repositoryFullName, status])
   @@index([host, status])
 }
+
+/// 新方式の公開フローを使うリポジトリの切り替え（#5713）。行が無ければ旧方式
+model PublishFlowSetting {
+  repositoryFullName String   @id @db.VarChar(191)
+  enabled            Boolean  @default(false)
+  updatedByUserId    String   @db.VarChar(40)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// 新方式の公開1回分の記録（#5713）。利用者の「公開する」が唯一の承認で、mainへの自動マージの根拠はこの行だけ
+model Publication {
+  id                  String    @id @default(cuid())
+  repositoryFullName  String    @db.VarChar(191)
+  sequence            Int
+  /// `running`／`your_turn`／`done`／`cancelled`
+  status              String    @db.VarChar(16)
+  /// 工程。`check`（点検）／`version`（版上げ）／`final`（最終確認）／`release`（本番反映）
+  step                String    @db.VarChar(16)
+  /// 進行中・あなたの番の間だけリポジトリ名を持つ。同じリポジトリで2本を同時に進めない
+  activeKey           String?   @unique @db.VarChar(191)
+  branch              String    @db.VarChar(191)
+  /// 「公開する」を押した時点で固定したdevelopのSHA
+  frozenSha           String    @db.VarChar(40)
+  /// 点検・マージの対象（mainの先端とリリースブランチの先端）
+  baseSha             String?   @db.VarChar(40)
+  headSha             String?   @db.VarChar(40)
+  /// 点検に合格したhead。これより後に積んでよいのは版ファイルと更新履歴だけ
+  checkedSha          String?   @db.VarChar(40)
+  pullRequestNumber   Int?
+  version             String?   @db.VarChar(32)
+  mergeSha            String?   @db.VarChar(40)
+  /// 公開に含む変更（{pullRequests:number[], issues:number[]}）
+  contents            Json?
+  startedByUserId     String    @db.VarChar(40)
+  /// `22.merge-confirm-required`の確認を済ませたIssue番号（カンマ区切り）。対象が増えたら取り直す
+  confirmedIssues     String?   @db.VarChar(512)
+  /// 「あなたの番」の理由
+  reason              String?   @db.Text
+  /// 「あなたの番」の種類。`confirm`は確認ボタンを出す
+  reasonKind          String?   @db.VarChar(24)
+  /// 版上げworkflowを起動した対象のheadと時刻
+  versionRequestedSha String?   @db.VarChar(40)
+  versionRequestedAt  DateTime?
+  /// `advance`の排他
+  lockedUntil         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  finishedAt          DateTime?
+
+  checks PublicationCheck[]
+  events PublicationEvent[]
+
+  @@unique([repositoryFullName, sequence])
+  @@index([status])
+}
+
+/// 点検結果（headのSHAごと）
+model PublicationCheck {
+  id            String   @id @default(cuid())
+  publicationId String
+  headSha       String   @db.VarChar(40)
+  baseSha       String   @db.VarChar(40)
+  /// `conflict`／`ci`／`integration`／`ai_review`／`prerequisites`
+  kind          String   @db.VarChar(24)
+  /// `passed`／`waiting`／`failed`
+  state         String   @db.VarChar(16)
+  message       String?  @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, headSha, baseSha, kind])
+}
+
+/// 出来事の履歴
+model PublicationEvent {
+  id            String   @id @default(cuid())
+  publicationId String
+  type          String   @db.VarChar(40)
+  message       String   @db.Text
+  createdAt     DateTime @default(now())
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([publicationId, createdAt])
+}

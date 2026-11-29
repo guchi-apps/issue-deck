@@ -105,6 +105,7 @@ export const GITHUB_API_FEATURES = [
   // コンフリクトしているPRがあるときのGraphQLと起動だけ。
   { key: "conflict_sweep", label: "コンフリクトの巡回検知" },
   { key: "release_dispatch", label: "リリースの起動" },
+  { key: "publish_flow", label: "新方式の公開フロー" },
   { key: "deploy_dispatch", label: "本番デプロイの起動" },
   // 本番デプロイ失敗の巡回検知（#2236）。最新runのRESTはETagが効くので、実際に消費するのは
   // 失敗しているリポジトリがあるときの起票・更新・クローズだけ。

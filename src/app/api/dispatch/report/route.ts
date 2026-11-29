@@ -25,6 +25,7 @@ import {
   advanceManualStepVerificationCheck,
   recordManualStepVerificationPass,
 } from "@/lib/manual-step-verification-patrol";
+import { advanceActivePublications } from "@/lib/publish-flow/advance";
 
 /** メッセージは画面にそのまま出る。長文が流れ込まないよう頭で切る */
 const MAX_MESSAGE_LENGTH = 2000;
@@ -195,6 +196,11 @@ export async function POST(request: NextRequest) {
         "review-report",
       );
     }
+  }
+
+  // 新方式の公開フロー（#5713）は、点検結果が届いた時点で次の手へ進める。応答は待たせない
+  if ((result.job.kind === "RELEASE_VERIFY" || result.job.kind === "RELEASE_REVIEW") && status !== "running") {
+    void advanceActivePublications(result.job.repositoryFullName);
   }
 
   // 自動実行（#1882）を1歩進める。**成功なら次の1件を積み、失敗ならそこで止まる。**

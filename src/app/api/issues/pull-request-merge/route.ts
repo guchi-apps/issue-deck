@@ -11,6 +11,7 @@ import { GithubApiError } from "@/lib/github/issues-api";
 import { describeMergeFailure, MERGE_REJECTION_STATUSES, requiredCheckNameOf } from "@/lib/github/merge-failure";
 import { fetchMergeFailureCheck } from "@/lib/github/merge-failure-check";
 import { previewModeGuard } from "@/lib/preview-mode";
+import { isActivePublicationPullRequest } from "@/lib/publish-flow/flow-setting";
 import {
   evaluateReleaseMergeGate,
   evaluateReleaseVerificationWait,
@@ -73,6 +74,13 @@ async function handlePOST(request: NextRequest) {
     // 新方式の候補で、人が全体レビューの結果を承知で公開準備へ進めたか（#4807）
     let aiReviewWaived = false;
     const pr = await fetchPullRequest(owner, repo, Number(number), token);
+    // 新方式の公開フロー（#5713）が進めているPRは、点検を飛ばして手動でマージさせない
+    if (pr.base?.ref === "main" && (await isActivePublicationPullRequest(`${owner}/${repo}`, Number(number)))) {
+      return NextResponse.json(
+        { error: "publish_flow_managed", message: "「公開する」で進行中のPRです。公開の画面で進行状況を確認してください" },
+        { status: 409 },
+      );
+    }
     if (pr.base && pr.head.ref && isReleasePullRequest({ baseRef: pr.base.ref, headRef: pr.head.ref })) {
       expectedHeadSha = pr.head.sha;
       // 新方式の候補（`release-rc/<番号>`）は、公開準備が済み（ドラフト解除・バンプ後のheadと一致）るまで公開させない（#4635）。

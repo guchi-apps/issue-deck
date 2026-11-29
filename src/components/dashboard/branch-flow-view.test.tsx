@@ -18,6 +18,10 @@ vi.mock("@/hooks/use-release-preparation", () => ({
 // 作り直しの履歴（#4359）も自分で取得するため同様に外す
 vi.mock("@/components/dashboard/release-rebuild-history-panel", () => ({ ReleaseRebuildHistoryPanel: () => null }));
 
+// 新方式の公開フロー（#5713）の取得は、このファイルの取得回数の確認に混ぜない
+vi.mock("@/hooks/use-publish-flow", () => ({
+  usePublishFlow: () => ({ hidesLegacy: false, view: null, busy: false, error: null, run: async () => {} }),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/dashboard",

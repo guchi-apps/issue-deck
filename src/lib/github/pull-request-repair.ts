@@ -1,3 +1,4 @@
+import { isPublishBranch } from "@/lib/publish-flow/branch";
 import { resolveReviewVerdictFreshness } from "@/lib/github/review-verdict-freshness";
 import type { CiState } from "@/lib/github/release-api";
 
@@ -64,6 +65,8 @@ const ISSUE_PR_WORKFLOW_FILE: Record<RepairKind, string> = {
  * 起動すると入力の検証で必ず落ちる。`ci`・`conflict`はどのPRでも起動先がある。
  */
 export function supportsRepairKind(pullRequest: RepairTargetPullRequest, kind: RepairKind): boolean {
+  // 新方式の公開フロー（#5713）のPRへは、版コミット以外を積ませない
+  if (isPublishBranch(pullRequest.headRef)) return false;
   if (kind !== "review") return true;
   return ISSUE_BRANCH_PATTERN.test(pullRequest.headRef) && pullRequest.baseRef === "develop";
 }
@@ -122,6 +125,7 @@ export function repairKindsFor(
   mergeable: boolean | null | undefined,
 ): RepairKind[] {
   if (!canRepairFromDeck(pullRequest)) return [];
+  if (pullRequest.headRef && isPublishBranch(pullRequest.headRef)) return [];
 
   const kinds: RepairKind[] = [];
   if (mergeable === false) kinds.push("conflict");

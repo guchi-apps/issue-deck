@@ -58,7 +58,17 @@ export async function loadReleasePrerequisiteBlockers(
   deps: Deps = defaultDeps,
 ): Promise<ReleasePrerequisiteBlocker[]> {
   const prNumbers = await loadCandidatePrNumbers(repositoryFullName, candidatePrNumber);
-  if (!prNumbers || prNumbers.length === 0) return [];
+  if (!prNumbers) return [];
+  return loadPrerequisiteBlockersForPrNumbers(repositoryFullName, prNumbers, deps);
+}
+
+/** 公開に含むPR番号が分かっている場合の判定。候補の記録を持たない新方式の公開フロー（#5713）が使う */
+export async function loadPrerequisiteBlockersForPrNumbers(
+  repositoryFullName: string,
+  prNumbers: number[],
+  deps: Deps = defaultDeps,
+): Promise<ReleasePrerequisiteBlocker[]> {
+  if (prNumbers.length === 0) return [];
   const plans = await loadPlansWithPreRelease();
   if (plans.length === 0) return [];
   const observations = new Map<string, RefObservation>();

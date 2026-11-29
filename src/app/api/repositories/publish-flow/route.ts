@@ -1,0 +1,82 @@
+import { after, NextResponse, type NextRequest } from "next/server";
+
+import { requireUserId } from "@/lib/auth-user";
+import { db } from "@/lib/db";
+import { withGithubApiFeature } from "@/lib/github/api-usage";
+import { previewModeGuard } from "@/lib/preview-mode";
+import { advancePublication, cancelPublication, confirmPublication, startPublication } from "@/lib/publish-flow/advance";
+import { supportsPublishFlow } from "@/lib/publish-flow/branch";
+import { loadPublishFlowView, setPublishFlowEnabled } from "@/lib/publish-flow/view";
+
+/**
+ * 新方式の公開フロー（#5713）の画面用API。
+ *
+ * - `GET ?repo=owner/name`: 切り替えの状態と、直近の公開
+ * - `POST {repo, action: "enable"|"disable"|"start"|"cancel"|"confirm", publicationId?}`
+ */
+async function canAccess(userId: string, fullName: string): Promise<boolean> {
+  const repository = await db.repository.findFirst({
+    where: { fullName, installation: { userInstallations: { some: { userId } } } },
+    select: { id: true },
+  });
+  return repository !== null;
+}
+
+export async function GET(request: NextRequest) {
+  const userId = await requireUserId();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const repo = request.nextUrl.searchParams.get("repo") ?? "";
+  if (!(await canAccess(userId, repo))) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  return NextResponse.json(await loadPublishFlowView(repo), { headers: { "Cache-Control": "no-store" } });
+}
+
+export function POST(request: NextRequest) {
+  const guard = previewModeGuard();
+  if (guard) return guard;
+  return withGithubApiFeature("publish_flow", () => handlePOST(request));
+}
+
+async function handlePOST(request: NextRequest) {
+  const userId = await requireUserId();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const payload = await request.json().catch(() => null);
+  const repo = typeof payload?.repo === "string" ? payload.repo : "";
+  const action = payload?.action;
+  const publicationId = typeof payload?.publicationId === "string" ? payload.publicationId : "";
+  if (!supportsPublishFlow(repo) || !(await canAccess(userId, repo))) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+
+  try {
+    if (action === "enable" || action === "disable") {
+      const result = await setPublishFlowEnabled(repo, action === "enable", userId);
+      if (!result.ok) return NextResponse.json({ error: "refused", message: result.message }, { status: 409 });
+      return NextResponse.json(await loadPublishFlowView(repo));
+    }
+
+    // 中止・確認は、このリポジトリの公開だけを対象にする
+    if (action === "cancel" || action === "confirm") {
+      const owned = await db.publication.findFirst({ where: { id: publicationId, repositoryFullName: repo }, select: { id: true } });
+      if (!owned) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    } else if (action !== "start") {
+      return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    }
+
+    const result =
+      action === "start"
+        ? await startPublication(repo, userId)
+        : action === "cancel"
+          ? await cancelPublication(publicationId)
+          : await confirmPublication(publicationId);
+    if (!result.ok) return NextResponse.json({ error: "refused", message: result.message }, { status: result.status });
+    // ブランチ作成や点検の依頼は応答を返してから進める
+    if (action !== "cancel") after(() => withGithubApiFeature("publish_flow", () => advancePublication(result.publicationId)));
+    return NextResponse.json(await loadPublishFlowView(repo));
+  } catch (error) {
+    console.error("[POST /api/repositories/publish-flow]", repo, error);
+    return NextResponse.json(
+      { error: "github_api_error", message: error instanceof Error ? error.message : String(error) },
+      { status: 502 },
+    );
+  }
+}

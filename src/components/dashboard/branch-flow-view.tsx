@@ -80,6 +80,8 @@ import {
   IosDistributionIcon,
   useIosDistributionState,
 } from "@/components/dashboard/ios-distribution-icon";
+import { PublishFlowPanel } from "@/components/dashboard/publish-flow-panel";
+import { usePublishFlow } from "@/hooks/use-publish-flow";
 import { useReleasePreparation } from "@/hooks/use-release-preparation";
 import { applyReleasePrepState } from "@/lib/release-prep-state";
 import { ReleasePreparationAlert } from "@/components/dashboard/release-preparation-alert";
@@ -1980,8 +1982,11 @@ function ReleaseFlowGraph({
      押せる操作の隣に押せない操作が並ぶだけになる */
   // 修正を取り込んだリリースの準備中・準備の失敗は、PRが0件の間も押せないようにする（#4421）
   const preparation = useReleasePreparation(repository.repositoryFullName, !repository.deviceBuild);
+  // 新方式の公開フロー（#5713）を使うリポジトリでは、旧方式の開始操作を出さない
+  const publishFlow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
   const releaseBlockedReason = applyReleasePrepState(repository.releaseBlockedReason, preparation.prepState);
   const releaseButtonFor = (group: BranchFlowReleaseGroup) =>
+    !publishFlow.hidesLegacy &&
     !repository.deviceBuild &&
     group.mergedAt === null &&
     group.pullRequest === null &&
@@ -2011,6 +2016,7 @@ function ReleaseFlowGraph({
            headが凍結ブランチでない旧世代のリリースPR（head=develop）は作り直す必要が無く、
            ブランチを消すとdevelopが消えるため出さない。凍結後にdevelopへ入った変更が
            無いときも、作り直しても中身が変わらないので出さない（#3601） */
+        !publishFlow.hidesLegacy &&
         !repository.deviceBuild &&
         group.mergedAt === null &&
         group.pullRequest !== null &&
@@ -2045,7 +2051,9 @@ function ReleaseFlowGraph({
       )}
 
       {/* リリース準備の失敗（#4335）。個別Issueを確認待ちにせず、ここへ1件として出す */}
-      {!repository.deviceBuild && (
+      <PublishFlowPanel flow={publishFlow} className="mb-2" />
+
+      {!repository.deviceBuild && !publishFlow.hidesLegacy && (
         <ReleasePreparationAlert
           repositoryFullName={repository.repositoryFullName}
           onResumed={onReleaseTriggered}

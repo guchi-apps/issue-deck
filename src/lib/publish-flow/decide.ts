@@ -1,0 +1,177 @@
+/**
+ * 新方式の公開フロー（#5713）の「次の1手」。**IOを持たない純関数だけを置く。** 観測と実行は`advance.ts`。
+ *
+ * 迷ったら公開しない: 分からない値（CI状態・mergeable・版）は待ち、失敗と確定したものは理由を付けて止める。
+ */
+import { categorizeChangedFile, isIosVersionLinesOnlyPatch } from "@/lib/release-finalize";
+import type { PublishCheckKind, PublishCheckState } from "@/lib/publish-flow/types";
+import type { ReleaseVerificationView } from "@/lib/release-merge-gate";
+import { compareVersions } from "@/lib/semver-bump";
+
+export type CheckResult = { kind: PublishCheckKind; state: PublishCheckState; message: string | null };
+
+const passed = (kind: PublishCheckKind): CheckResult => ({ kind, state: "passed", message: null });
+const waiting = (kind: PublishCheckKind, message: string | null = null): CheckResult => ({ kind, state: "waiting", message });
+const failed = (kind: PublishCheckKind, message: string): CheckResult => ({ kind, state: "failed", message });
+
+export function judgeConflict(mergeable: boolean | null): CheckResult {
+  if (mergeable === null) return waiting("conflict", "GitHubが判定中です");
+  return mergeable ? passed("conflict") : failed("conflict", "mainとコンフリクトしています");
+}
+
+export type CiCheckObservation = { name: string; status: string; conclusion: string | null };
+
+/** 版上げ前のheadは、公開済みの版タグが既にあるため版タグ検査が必ず失敗する。版上げ後の最終確認では外さない */
+const VERSION_TAG_CHECK_NAME = "version-tag-check";
+
+export function judgeCi(
+  checks: readonly CiCheckObservation[],
+  options: {
+    beforeVersionBump: boolean;
+    /** mainの必須チェックのうち、このheadでまだ成功していない名前。取得できなければnull */
+    unmetRequired: readonly string[] | null;
+  },
+): CheckResult {
+  const targets = checks.filter((c) => !(options.beforeVersionBump && c.name === VERSION_TAG_CHECK_NAME));
+  if (targets.length === 0) return waiting("ci", "CIの開始を待っています");
+  const bad = targets.filter((c) => c.status === "completed" && !["success", "skipped", "neutral"].includes(c.conclusion ?? ""));
+  if (bad.length > 0) return failed("ci", `CIが失敗しています: ${[...new Set(bad.map((c) => c.name))].join("・")}`);
+  if (targets.some((c) => c.status !== "completed")) return waiting("ci");
+  // 現れたチェックだけを見ると、まだ作られていないチェックを成功と読み違える
+  const unmet = options.unmetRequired?.filter((name) => !(options.beforeVersionBump && name === VERSION_TAG_CHECK_NAME));
+  if (unmet === undefined) return waiting("ci", "必須チェックを確認できません");
+  return unmet.length > 0 ? waiting("ci", `必須チェックを待っています: ${unmet.join("・")}`) : passed("ci");
+}
+
+/**
+ * 統合検証・全体レビューの記録を点検結果へ読み替える。`stalled`はジョブが終わったのに記録が待ちのままの状態
+ * （期限切れなど）で、待ち続けずに止める。要確認（止める指摘・未確認範囲）は指摘ありとして止める
+ */
+export function judgeVerification(
+  kind: "integration" | "ai_review",
+  view: ReleaseVerificationView | undefined,
+  input: { message: string | null; stalled: boolean },
+): CheckResult {
+  const label = kind === "integration" ? "統合ビルド" : "全体レビュー";
+  switch (view?.state) {
+    case "passed":
+    case "not_applicable":
+      return passed(kind);
+    case "failed":
+      return failed(kind, input.message ?? `${label}が失敗しました`);
+    case "needs_check":
+      return failed(kind, view.reason ?? input.message ?? `${label}に指摘があります`);
+    default:
+      return input.stalled ? failed(kind, `${label}の結果が届きませんでした（ジョブが終了しています）`) : waiting(kind);
+  }
+}
+
+export function judgePrerequisites(reasons: readonly string[]): CheckResult {
+  return reasons.length === 0 ? passed("prerequisites") : failed("prerequisites", reasons.join("\n"));
+}
+
+export type Verdict = { kind: "pass" } | { kind: "wait" } | { kind: "stop"; reason: string };
+
+/** 点検全体の結論。**1つでも失敗したら、他の完了を待たずに止める** */
+export function summarizeChecks(results: readonly CheckResult[]): Verdict {
+  const bad = results.filter((r) => r.state === "failed");
+  if (bad.length > 0) return { kind: "stop", reason: bad.map((r) => r.message).join("\n") };
+  return results.some((r) => r.state === "waiting") ? { kind: "wait" } : { kind: "pass" };
+}
+
+/** 版上げ後に許す差分は、版ファイル・更新履歴と、iOS設定の版番号行の書き換えだけ */
+export function isVersionOnlyDiff(
+  files: readonly string[],
+  patches: Readonly<Record<string, string>>,
+  version: string,
+): boolean {
+  if (!files.includes("package.json")) return false;
+  return files.every((path) => {
+    const category = categorizeChangedFile(path, { versionFile: "package.json" });
+    if (category === "version" || category === "changelog") return true;
+    return category === "ios_version" && isIosVersionLinesOnlyPatch(patches[path], version);
+  });
+}
+
+export type VersionRun = { status: string; conclusion: string | null } | null;
+
+export type VersionStepInput = {
+  headVersion: string | null;
+  mainVersion: string | null;
+  /** `headVersion`のタグが既にあるか */
+  headTagExists: boolean;
+  /** このheadに対して版上げを起動した時刻。未起動はnull */
+  requestedAt: Date | null;
+  run: VersionRun;
+  now: Date;
+};
+
+export type VersionStep =
+  | { kind: "already_bumped"; version: string }
+  | { kind: "dispatch" }
+  | { kind: "wait" }
+  | { kind: "stop"; reason: string };
+
+/** workflowの起動が一覧に現れる・pushが反映されるまで待つ時間 */
+export const VERSION_RUN_GRACE_MS = 10 * 60_000;
+
+export function decideVersionStep(input: VersionStepInput): VersionStep {
+  const { headVersion, mainVersion } = input;
+  if (!headVersion || !mainVersion) return { kind: "wait" };
+  // mainの版より新しく未公開の版なら、そのまま使う（mainを取り込んで点検し直した後など）
+  if ((compareVersions(headVersion, mainVersion) ?? 0) > 0 && !input.headTagExists) return { kind: "already_bumped", version: headVersion };
+  if (!input.requestedAt) return { kind: "dispatch" };
+  const expired = input.now.getTime() - input.requestedAt.getTime() > VERSION_RUN_GRACE_MS;
+  if (!input.run) return expired ? { kind: "stop", reason: "版上げのworkflowが起動していません" } : { kind: "wait" };
+  if (input.run.status !== "completed") return { kind: "wait" };
+  if (input.run.conclusion !== "success") return { kind: "stop", reason: "版上げのworkflowが失敗しました。GitHub Actionsの実行ログを確認してください" };
+  return expired ? { kind: "stop", reason: "版上げは成功しましたが、リリースブランチに版のコミットがありません" } : { kind: "wait" };
+}
+
+export type FinalStep = { kind: "merge" } | { kind: "wait" } | { kind: "stop"; reason: string } | { kind: "confirm"; reason: string };
+
+/** 最終確認はコンフリクトとCIだけ（#5712）。確認が要る変更は、確認が済むまでマージしない */
+export function decideFinalStep(input: {
+  results: readonly CheckResult[];
+  /** `22.merge-confirm-required`が付いた、まだ確認していないIssue番号 */
+  unconfirmed: readonly number[];
+}): FinalStep {
+  const verdict = summarizeChecks(input.results);
+  if (verdict.kind !== "pass") return verdict;
+  if (input.unconfirmed.length > 0) {
+    return {
+      kind: "confirm",
+      reason: `マージ前の確認が必要な変更（22.merge-confirm-required）を含みます: ${input.unconfirmed.map((n) => `#${n}`).join("・")}`,
+    };
+  }
+  return { kind: "merge" };
+}
+
+export type ReleaseStep = { kind: "verified" } | { kind: "wait" } | { kind: "stop"; reason: string };
+
+/** 稼働確認はdeploy.ymlの版照合ステップの成功で行う。照合を持たないworkflowは確認済みにしない */
+export function decideDeployStep(input: {
+  hasVersionCheckWorkflow: boolean;
+  run: { status: string; conclusion: string | null } | null;
+  versionCheckPassed: boolean;
+}): ReleaseStep {
+  if (!input.hasVersionCheckWorkflow) return { kind: "stop", reason: "deploy.ymlに稼働版の照合が無いため、稼働確認ができません" };
+  if (!input.run || input.run.status !== "completed") return { kind: "wait" };
+  if (input.run.conclusion !== "success") return { kind: "stop", reason: "本番デプロイが失敗しました。再実行して成功すれば自動で先へ進みます" };
+  return input.versionCheckPassed ? { kind: "verified" } : { kind: "stop", reason: "デプロイは成功しましたが、稼働版の照合を確認できませんでした" };
+}
+
+/** 公開に含む変更を、mainに無いコミットの件名から拾う。作業Issueはブランチ名`issue-<番号>`から読む */
+export function parsePublishContents(messages: readonly string[]): { pullRequests: number[]; issues: number[] } {
+  const pullRequests = new Set<number>();
+  const issues = new Set<number>();
+  for (const message of messages) {
+    const merge = /^Merge pull request #(\d+) from [^/\s]+\/(\S+)/.exec(message);
+    if (!merge) continue;
+    pullRequests.add(Number(merge[1]));
+    const issue = /^issue-(\d+)$/.exec(merge[2]);
+    if (issue) issues.add(Number(issue[1]));
+  }
+  const ascending = (a: number, b: number) => a - b;
+  return { pullRequests: [...pullRequests].sort(ascending), issues: [...issues].sort(ascending) };
+}
