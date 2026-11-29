@@ -8,6 +8,7 @@ import {
 } from "@/lib/dispatch/dispatch-job";
 import { sortDispatchHosts } from "@/lib/dispatch/host-label";
 import { expireStaleDispatchJobs } from "@/lib/dispatch/jobs";
+import { isCurrentReleaseReviewTarget } from "@/lib/dispatch/release-review-target";
 import { notifyDispatchHostWake } from "@/lib/dispatch/wake-notify";
 import {
   describeReleaseReviewAssignee,
@@ -61,6 +62,11 @@ export type ReleaseReviewRequestOptions = {
   preferredHost?: string | null;
   /** 積めるホストが無いとき`ai_review`へ失敗を記録するか（既定true）。自動経路は有効な結果を上書きしないためfalse */
   recordNoHost?: boolean;
+  /**
+   * 同じPRの別SHAの待機中ジョブを取り消すか（既定true）。残りバッチの続き（#5702）は対象が替わっていないので
+   * 取り消すものが無く、false（#5706）。現候補の確認と投入の間に新しい対象が積まれても、巻き込んで取り消さない
+   */
+  cancelSuperseded?: boolean;
 };
 
 async function pickReleaseReviewHost(
@@ -156,7 +162,7 @@ export async function rerunReleaseReviewJob(
 
 /**
  * 全体レビューを積む（冪等）。同じ対象（PR・base・head）に未完了のジョブがあればそれを返し、
- * 新しい対象が積まれたら同じPRの古い待機中ジョブは取り消す。**積めない理由は`ai_review`の
+ * 新しい対象が積まれたら同じPRの古い待機中ジョブは取り消す（`cancelSuperseded: false`を除く）。**積めない理由は`ai_review`の
  * 失敗として記録する**（未実施のまま黙らせず、画面に理由を出す）。
  */
 export async function requestReleaseReviewJob(
@@ -198,21 +204,23 @@ export async function requestReleaseReviewJob(
     return { ok: false, rejection: "no_host", message };
   }
 
-  await db.dispatchJob.updateMany({
-    where: {
-      kind: "RELEASE_REVIEW",
-      repositoryFullName: target.repoFullName,
-      prNumber: target.prNumber,
-      status: "QUEUED",
-      OR: [{ headSha: { not: target.headSha } }, { baseSha: { not: target.baseSha } }],
-    },
-    data: {
-      status: "CANCELED",
-      activeKey: null,
-      finishedAt: now,
-      message: `新しい対象（${target.headSha.slice(0, 7)}）が積まれたため取り消しました。`,
-    },
-  });
+  if (options.cancelSuperseded !== false) {
+    await db.dispatchJob.updateMany({
+      where: {
+        kind: "RELEASE_REVIEW",
+        repositoryFullName: target.repoFullName,
+        prNumber: target.prNumber,
+        status: "QUEUED",
+        OR: [{ headSha: { not: target.headSha } }, { baseSha: { not: target.baseSha } }],
+      },
+      data: {
+        status: "CANCELED",
+        activeKey: null,
+        finishedAt: now,
+        message: `新しい対象（${target.headSha.slice(0, 7)}）が積まれたため取り消しました。`,
+      },
+    });
+  }
 
   try {
     const job = await db.dispatchJob.create({
@@ -365,7 +373,10 @@ export async function applyReleaseReviewReport(
 /**
  * 実行予算で残ったバッチの続きを、報告したホストへ自動で積む（#5702）。判定は`decideReleaseReviewContinuation`。
  * 保存済みのバッチはそのホストにしか無いので`requiredHost`で限定し、積めなければ（オフライン等）記録を失敗で
- * 上書きせずに見送る（従来どおり人の再実行で続きから確認できる）。失敗しても報告の処理は止めない
+ * 上書きせずに見送る（従来どおり人の再実行で続きから確認できる）。失敗しても報告の処理は止めない。
+ *
+ * **対象が現在の候補でなければ積まない**（#5706）。旧headのレビュー中に候補が更新されると、旧headの部分結果が
+ * 新headの待機中に届く。そこで旧headの続きを積むと、新headのジョブを取り消してしまう
  */
 async function continueReleaseReviewSafely(
   target: ReleaseVerificationTarget,
@@ -382,10 +393,12 @@ async function continueReleaseReviewSafely(
   });
   if (!decision.continue) return;
   try {
+    if (!(await isCurrentReleaseReviewTarget(target))) return;
     await rerunReleaseReviewJob(target, now, {
       requiredHost: decision.marker.host,
       recordNoHost: false,
       continuation: decision.marker,
+      cancelSuperseded: false,
     });
   } catch (error) {
     console.error("[release-review] 全体レビューの続きを積めませんでした:", error);
