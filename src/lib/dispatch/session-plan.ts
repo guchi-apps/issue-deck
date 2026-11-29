@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_ID, assertNeverAgent, getAgentDefinition, type AgentId } from "@/lib/agents/registry";
 import {
   addCheckUserWithReason,
   removeCheckUserWithReason,
@@ -54,7 +55,22 @@ import { parseRepositoryFullName } from "@/lib/local-session";
 /** 自動投稿された計画コメントであることを示すマーカー */
 export const SESSION_PLAN_MARKER = "<!-- issue-deck:session-plan -->";
 
-type SessionPlanAgent = "claude" | "codex";
+type SessionPlanAgent = AgentId;
+
+/** 開始元ごとの「計画レビューの担当」設定列。種別を足したら列と`case`を足す */
+function planReviewAgentSettingFor(
+  source: SessionPlanAgent,
+  setting: { planReviewAgentForClaude?: unknown; planReviewAgentForCodex?: unknown } | null | undefined,
+): unknown {
+  switch (source) {
+    case "claude":
+      return setting?.planReviewAgentForClaude;
+    case "codex":
+      return setting?.planReviewAgentForCodex;
+    default:
+      return assertNeverAgent(source);
+  }
+}
 
 /** 開始元と保存済み設定から、自動計画レビューに使うCLIを決める。 */
 export function resolvePlanReviewAgentForSession(params: {
@@ -62,11 +78,8 @@ export function resolvePlanReviewAgentForSession(params: {
   planReviewAgentForClaude?: unknown;
   planReviewAgentForCodex?: unknown;
 }): PlanReviewAgent {
-  const sourceAgent = params.sourceAgent ?? "claude";
-  const configured =
-    sourceAgent === "codex"
-      ? parsePlanReviewAgent(params.planReviewAgentForCodex)
-      : parsePlanReviewAgent(params.planReviewAgentForClaude);
+  const sourceAgent = params.sourceAgent ?? DEFAULT_AGENT_ID;
+  const configured = parsePlanReviewAgent(planReviewAgentSettingFor(sourceAgent, params));
   return resolvePlanReviewAgent(configured, sourceAgent);
 }
 
@@ -87,10 +100,8 @@ async function readPlanReviewSettingsForSession(sourceAgent?: SessionPlanAgent):
         planReviewCodexModel: true,
       },
     });
-    const source: SessionPlanAgent = sourceAgent ?? "claude";
-    const fixed = parsePlanReviewAgent(
-      source === "codex" ? setting?.planReviewAgentForCodex : setting?.planReviewAgentForClaude,
-    );
+    const source: SessionPlanAgent = sourceAgent ?? DEFAULT_AGENT_ID;
+    const fixed = parsePlanReviewAgent(planReviewAgentSettingFor(source, setting));
     return {
       agent: resolvePlanReviewAgentForSession({
         sourceAgent,
@@ -164,7 +175,7 @@ export function buildSessionPlanCommentBody(params: {
   planBaseSha: string | null;
   hostName: string | null;
   /** 計画を提示した実装エージェント。CodexにはRemote Controlが無い */
-  agent?: "claude" | "codex";
+  agent?: AgentId;
   /** 計画に埋め込まれたアーティファクトを取り込んだか（#2200）。取り込んだ回だけ案内を足す */
   artifactUpdated?: boolean;
 }): string {
@@ -196,7 +207,7 @@ export function buildSessionPlanCommentBody(params: {
   // **リンクは計画本文とは別の段落に置く**（Issueの要件）。計画が長いほど、末尾に出口が
   // 無いと「読んだ後どうすればよいか」が画面から消える
   lines.push(
-    `\`11.local\`が付いている間、このコメント欄へ書いても走っているセッションには届きません。**承認・修正はissue-deckのIssue詳細に出る「計画の承認を待っています」から送れます**（#2061）。待ち時間が切れた後は${params.agent === "codex" ? "端末から伝えてください" : "Remote Controlから伝えてください"}。`,
+    `\`11.local\`が付いている間、このコメント欄へ書いても走っているセッションには届きません。**承認・修正はissue-deckのIssue詳細に出る「計画の承認を待っています」から送れます**（#2061）。待ち時間が切れた後は${getAgentDefinition(params.agent ?? DEFAULT_AGENT_ID).capabilities.remoteControl ? "Remote Controlから伝えてください" : "端末から伝えてください"}。`,
     "",
   );
   if (params.remoteControlUrl) {
@@ -227,7 +238,7 @@ export async function postSessionPlan(params: {
   remoteControlUrl: string | null;
   planBaseSha: string | null;
   hostName: string | null;
-  agent?: "claude" | "codex";
+  agent?: AgentId;
   /** 計画に埋め込まれたアーティファクトを取り込んだか（#2200） */
   artifactUpdated?: boolean;
 }): Promise<boolean> {
@@ -310,8 +321,8 @@ async function requestPlanReview(params: {
   repositoryFullName: string;
   issueNumber: number;
   hostName: string | null;
-  agent?: "claude" | "codex";
-  fallbackAgent?: "claude" | "codex";
+  agent?: AgentId;
+  fallbackAgent?: AgentId;
   claudeModel?: ClaudeLocalModel;
   codexModel?: CodexLocalModel;
   /** `addCheckUserWithReason`が返した付与後のラベル名。取れなければ`null` */

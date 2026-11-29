@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Asterisk, Check, Copy, Loader2, MessageSquareText, Monitor, SquareTerminal } from "lucide-react";
+import { Asterisk, Check, Copy, Loader2, MessageSquareText, Monitor, SquareTerminal, type LucideIcon } from "lucide-react";
 
+import { AGENT_IDS, assertNeverAgent, type AgentId } from "@/lib/agents/registry";
 import {
+  AGENT_LOCAL_MODEL_CATALOG,
   CLAUDE_LOCAL_MODEL_DEFAULT,
   CLAUDE_MODEL_FIT_LABELS,
   CODEX_LOCAL_MODEL_VALUES,
@@ -26,7 +28,7 @@ import {
   DEFAULT_DISPATCH_AGENT,
   findManualStepSessionJobForIssue,
   isActiveDispatchJobStatus,
-  isDispatchAgentSelectable,
+  hostSupportsAgent,
   resolveDefaultManualStepSessionHost,
   resolveManualStepHost,
   resolveManualStepSessionRejection,
@@ -49,10 +51,16 @@ const MANUAL_STEP_SESSION_MODEL_ENTRIES: readonly ClaudeLocalModel[] = [
   "sonnet",
 ];
 
-const MANUAL_STEP_SESSION_AGENT_ENTRIES = [
-  { agent: "claude", icon: Asterisk },
-  { agent: "codex", icon: SquareTerminal },
-] as const;
+/** 種別ごとのアイコン。種別を足したら1件足す（`Record`なので漏れは型エラーになる） */
+const MANUAL_STEP_SESSION_AGENT_ICONS: Readonly<Record<AgentId, LucideIcon>> = {
+  claude: Asterisk,
+  codex: SquareTerminal,
+};
+
+const MANUAL_STEP_SESSION_AGENT_ENTRIES = AGENT_IDS.map((agent) => ({
+  agent,
+  icon: MANUAL_STEP_SESSION_AGENT_ICONS[agent],
+}));
 
 /**
  * 手作業Issueを、ローカル（サブPC・Mac mini）のAIエージェントセッションと対話しながら進める入口（#2771）。
@@ -103,7 +111,7 @@ export function ManualStepSessionPanel({
   // 手作業の内容を見て人が選ぶ入口なので、「設定に従う」は置かない。どのモデルで始まるかを
   // 起動前に明示するため、通常の実装開始と同じ3候補から既定のSonnetを選んだ状態で始める。
   const [claudeModel, setClaudeModel] = useState<ClaudeLocalModel>(CLAUDE_LOCAL_MODEL_DEFAULT);
-  const [codexModel, setCodexModel] = useState<CodexLocalModel>("gpt-6.1-terra");
+  const [codexModel, setCodexModel] = useState<CodexLocalModel>(AGENT_LOCAL_MODEL_CATALOG.codex.defaultModel);
   const { host, hostName, job, hasActiveJob, aliveSession, isManualStep, rejection, error, start } =
     useManualStepSessionLauncher(issue, dispatch, agent);
 
@@ -111,9 +119,29 @@ export function ManualStepSessionPanel({
   // 手作業パネルの他の部品も同じことをしている）
   const plan = buildManualStepSessionPlan(issue.body, { isManualStepIssue: isManualStep });
 
+  // モデルの選択肢と選択中の値は種別ごとに違う。種別を足したら`case`を足す
+  let selectedModel: ClaudeLocalModel | CodexLocalModel;
+  let modelChips: React.ReactNode[];
+  switch (agent) {
+    case "claude":
+      selectedModel = claudeModel;
+      modelChips = MANUAL_STEP_SESSION_MODEL_ENTRIES.map((entry) => (
+        <ModelChip key={entry} label={describeClaudeModel(entry)} fit={CLAUDE_MODEL_FIT_LABELS[entry]} selected={claudeModel === entry} onSelect={() => setClaudeModel(entry)} />
+      ));
+      break;
+    case "codex":
+      selectedModel = codexModel;
+      modelChips = CODEX_LOCAL_MODEL_VALUES.map((entry) => (
+        <ModelChip key={entry} label={describeCodexModel(entry)} fit={CODEX_MODEL_FIT_LABELS[entry]} selected={codexModel === entry} onSelect={() => setCodexModel(entry)} />
+      ));
+      break;
+    default:
+      return assertNeverAgent(agent);
+  }
+
   async function handleStart() {
     if (!host) return;
-    await start(agent === "codex" ? codexModel : claudeModel);
+    await start(selectedModel);
   }
 
   return (
@@ -178,7 +206,7 @@ export function ManualStepSessionPanel({
                   label={describeDispatchAgent(entry.agent)}
                   isDefault={entry.agent === DEFAULT_DISPATCH_AGENT}
                   selected={agent === entry.agent}
-                  disabled={entry.agent === "codex" && !isDispatchAgentSelectable(host)}
+                  disabled={!hostSupportsAgent(host, entry.agent)}
                   onSelect={() => setAgent(entry.agent)}
                 />
               ))}
@@ -188,14 +216,8 @@ export function ManualStepSessionPanel({
 
           <div className="flex flex-col gap-2">
             <p className="text-xs font-semibold">モデル</p>
-            <div role="radiogroup" aria-label="モデル" className={cn("grid gap-2", agent === "codex" ? "grid-cols-2" : "grid-cols-3")}>
-              {agent === "codex"
-                ? CODEX_LOCAL_MODEL_VALUES.map((entry) => (
-                    <ModelChip key={entry} label={describeCodexModel(entry)} fit={CODEX_MODEL_FIT_LABELS[entry]} selected={codexModel === entry} onSelect={() => setCodexModel(entry)} />
-                  ))
-                : MANUAL_STEP_SESSION_MODEL_ENTRIES.map((entry) => (
-                    <ModelChip key={entry} label={describeClaudeModel(entry)} fit={CLAUDE_MODEL_FIT_LABELS[entry]} selected={claudeModel === entry} onSelect={() => setClaudeModel(entry)} />
-                  ))}
+            <div role="radiogroup" aria-label="モデル" className={cn("grid gap-2", modelChips.length > 3 ? "grid-cols-2" : "grid-cols-3")}>
+              {modelChips}
             </div>
           </div>
 
@@ -289,9 +311,7 @@ export function useManualStepSessionLauncher(
   });
 
   async function start(
-    model: ClaudeLocalModel | CodexLocalModel = agent === "codex"
-      ? "gpt-6.1-terra"
-      : CLAUDE_LOCAL_MODEL_DEFAULT,
+    model: ClaudeLocalModel | CodexLocalModel = AGENT_LOCAL_MODEL_CATALOG[agent].defaultModel,
   ) {
     if (!host) return false;
     setError(null);

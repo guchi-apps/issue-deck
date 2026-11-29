@@ -3,6 +3,7 @@
 import { CalendarClock, Hourglass, Loader2, RefreshCw, Timer, X } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 
+import { DEFAULT_AGENT_ID } from "@/lib/agents/registry";
 import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
 import { BarHandle } from "@/components/dashboard/quota-ruler";
 import { Button } from "@/components/ui/button";
@@ -823,7 +824,7 @@ function QueuedRow({
       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
         <span className="rounded-full bg-muted px-2 py-px">{formatDispatchHostName(entry.targetHost)}</span>
         {entry.claudeModel && <span className="rounded-full bg-muted px-2 py-px">{claudeModelLabel(entry.claudeModel)}</span>}
-        {entry.agent !== "claude" && <span className="rounded-full bg-muted px-2 py-px">{entry.agent}</span>}
+        {entry.agent !== DEFAULT_AGENT_ID && <span className="rounded-full bg-muted px-2 py-px">{entry.agent}</span>}
         {entry.codexModel && <span className="rounded-full bg-muted px-2 py-px">{entry.codexModel}</span>}
         {entry.optionLabels.map((name) => (
           <span key={name} className="rounded-full bg-primary/10 px-2 py-px text-primary">

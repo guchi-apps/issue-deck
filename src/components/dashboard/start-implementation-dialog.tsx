@@ -13,6 +13,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useProgressStatusMutation } from "@/hooks/use-progress-status-mutation";
+import { alternativeAgentId, assertNeverAgent } from "@/lib/agents/registry";
 
 import {
   CLAUDE_MODEL_FIT_LABELS,
@@ -300,6 +301,20 @@ type StartImplementationDialogProps = {
   dispatchFailoverThresholdPercent?: number;
 };
 
+/**
+ * 種別ごとの使用量から、指定した種別のものを選ぶ（#5720）。取得の仕組みは種別ごとに別なので、
+ * 種別を足したら取得と`case`を足す（`default`へ黙って落とさない）
+ */
+function pickAgentUsage<T>(agent: DispatchAgent, usage: Record<DispatchAgent, T>): T {
+  switch (agent) {
+    case "claude":
+    case "codex":
+      return usage[agent];
+    default:
+      return assertNeverAgent(agent);
+  }
+}
+
 /** ホストへの起動依頼、次枠の予約、手元で使うプロンプト・コマンドのコピーを選ぶ。 */
 export function StartImplementationDialog({
   issue,
@@ -377,8 +392,8 @@ export function StartImplementationDialog({
   const claudeModelPick = useModelPick("claude");
   /** Codexの「おまかせ」の判定（#3192）。Claude Codeとは候補が違うので別のインスタンス */
   const codexModelPick = useModelPick("codex");
-  const { reset: resetClaudeModelPick, pick: pickClaudeModel } = claudeModelPick;
-  const { reset: resetCodexModelPick, pick: pickCodexModel } = codexModelPick;
+  const { reset: resetClaudeModelPick } = claudeModelPick;
+  const { reset: resetCodexModelPick } = codexModelPick;
   /** コピーした直後だけ文言を変え、押したことが分かるようにする */
   const [copied, setCopied] = useState(false);
   const { setProgressStatus } = useProgressStatusMutation();
@@ -598,20 +613,22 @@ export function StartImplementationDialog({
    * 既定側の使用量がしきい値に達したときの初期選択。取得が古い・失敗した・未取得なら設定値を保つ。
    * Codexを選べない実行先では変更しないため、GitHub Actionsや非対応ホストへは影響しない。
    */
+  const defaultUsage = pickAgentUsage<typeof claudeUsage.data | typeof codexUsage.data>(defaultDispatchAgent, {
+    claude: claudeUsage.data,
+    codex: codexUsage.data,
+  });
   useEffect(() => {
     if (!open || !showAgents || agentTouchedRef.current) return;
-    const defaultUsage = defaultDispatchAgent === "claude" ? claudeUsage.data : codexUsage.data;
     const atThreshold =
       dispatchFailoverEnabled &&
       defaultUsage !== null &&
       !defaultUsage.stale &&
       isDispatchUsageAtOrAboveThreshold(defaultUsage.windows, dispatchFailoverThresholdPercent);
-    setAgent(atThreshold ? (defaultDispatchAgent === "claude" ? "codex" : "claude") : defaultDispatchAgent);
+    setAgent(atThreshold ? alternativeAgentId(defaultDispatchAgent) : defaultDispatchAgent);
   }, [
     open,
     showAgents,
-    claudeUsage.data,
-    codexUsage.data,
+    defaultUsage,
     defaultDispatchAgent,
     dispatchFailoverEnabled,
     dispatchFailoverThresholdPercent,
@@ -629,7 +646,39 @@ export function StartImplementationDialog({
    * 積んだ値は届かない。「コピー」の2つは起動そのものを人が行うため、選ばせても反映しようがない。
    */
   const showModels = effectiveTarget.kind === "host" || isScheduledTarget;
-  const isCodexAgent = effectiveAgent === "codex";
+  // 種別ごとのモデル選択（#5720）。**種別を足したら1件足す**（`Record`なので漏れは型エラーになる）
+  const modelSlots: Record<
+    DispatchAgent,
+    {
+      pick: typeof claudeModelPick;
+      choice: ModelChoice | CodexModelChoice;
+      /** 設定の既定が「おまかせ」で、まだ別のモデルへ選び直していない */
+      isInitialAutoPick: boolean;
+      entries: readonly ModelEntry[];
+      parse: (value: unknown) => ClaudeLocalModel | CodexLocalModel | null;
+      setChoice: (next: ModelChoice | CodexModelChoice) => void;
+    }
+  > = {
+    claude: {
+      pick: claudeModelPick,
+      choice: model,
+      isInitialAutoPick: claudeLocalModel === AUTO_PICK && model === AUTO_PICK,
+      entries: MODEL_ENTRIES,
+      parse: parseClaudeLocalModel,
+      setChoice: (next) => setModel(next as ModelChoice),
+    },
+    codex: {
+      pick: codexModelPick,
+      choice: codexModel,
+      isInitialAutoPick: codexModelSetting === AUTO_PICK && codexModel === AUTO_PICK,
+      entries: CODEX_MODEL_ENTRIES,
+      parse: parseCodexLocalModel,
+      setChoice: (next) => setCodexModel(next as CodexModelChoice),
+    },
+  };
+  const modelSlot = modelSlots[effectiveAgent];
+  const runModelPick = modelSlot.pick.pick;
+  const isInitialAutoPick = modelSlot.isInitialAutoPick;
   /**
    * 実際に積むモデル。**選択欄を出していないときは指定なし（`null`）へ落とす。**
    * サブPCでFableを選んだ後にCodexやGitHub Actionsへ切り替えても、選択が付いていかない。
@@ -640,12 +689,10 @@ export function StartImplementationDialog({
   //
   // **今のエージェントの選択・判定だけを見る**（#3192）。判定結果は`parse*`で今のエージェントの
   // 候補に照らし直す——別のエージェントの結果が紛れ込んでも、積む値にはならない。
-  const modelPick = isCodexAgent ? codexModelPick : claudeModelPick;
-  const modelChoice: ModelChoice | CodexModelChoice = isCodexAgent ? codexModel : model;
-  const modelEntries = isCodexAgent ? CODEX_MODEL_ENTRIES : MODEL_ENTRIES;
-  const pickedModel: ClaudeLocalModel | CodexLocalModel | null = isCodexAgent
-    ? parseCodexLocalModel(modelPick.result?.model)
-    : parseClaudeLocalModel(modelPick.result?.model);
+  const modelPick = modelSlot.pick;
+  const modelChoice: ModelChoice | CodexModelChoice = modelSlot.choice;
+  const modelEntries = modelSlot.entries;
+  const pickedModel: ClaudeLocalModel | CodexLocalModel | null = modelSlot.parse(modelPick.result?.model);
   const effectiveModel: ClaudeLocalModel | CodexLocalModel | null = !showModels
     ? null
     : modelChoice === AUTO_PICK
@@ -794,10 +841,9 @@ export function StartImplementationDialog({
    * 待たせないためで、計画が無ければタイトル・本文・ラベルだけで判定する。
    */
   function selectModel(next: ModelChoice | CodexModelChoice) {
-    if (isCodexAgent) setCodexModel(next as CodexModelChoice);
-    else setModel(next as ModelChoice);
+    modelSlot.setChoice(next);
     if (next !== AUTO_PICK) return;
-    void (isCodexAgent ? pickCodexModel : pickClaudeModel)({
+    void runModelPick({
       repositoryFullName: issue.repositoryFullName,
       number: issue.number,
       planComment: findLatestPlanCommentBody(comments),
@@ -814,12 +860,9 @@ export function StartImplementationDialog({
   useEffect(() => {
     if (!open || !showModels || autoPickedRef.current[effectiveAgent]) return;
     // Codexも同じ（#3192）。設定が「おまかせ」で、まだ別のモデルへ選び直していないときだけ
-    const isInitialPick = isCodexAgent
-      ? codexModelSetting === AUTO_PICK && codexModel === AUTO_PICK
-      : claudeLocalModel === AUTO_PICK && model === AUTO_PICK;
-    if (!isInitialPick) return;
+    if (!isInitialAutoPick) return;
     autoPickedRef.current[effectiveAgent] = true;
-    void (isCodexAgent ? pickCodexModel : pickClaudeModel)({
+    void runModelPick({
       repositoryFullName: issue.repositoryFullName,
       number: issue.number,
       planComment: findLatestPlanCommentBody(comments),
@@ -828,13 +871,8 @@ export function StartImplementationDialog({
     open,
     showModels,
     effectiveAgent,
-    isCodexAgent,
-    claudeLocalModel,
-    codexModelSetting,
-    model,
-    codexModel,
-    pickClaudeModel,
-    pickCodexModel,
+    isInitialAutoPick,
+    runModelPick,
     issue.repositoryFullName,
     issue.number,
     comments,

@@ -1,3 +1,4 @@
+import { getAgentDefinition, type AgentId } from "@/lib/agents/registry";
 import { CHECK_USER_REASON_HEADING, type CheckUserReason } from "@/lib/github/approval-labels";
 import type { PullRequestStop } from "@/lib/issue-pull-request-progress";
 
@@ -67,7 +68,7 @@ export type CheckUserGuidance = {
   cause: CheckUserCause | null;
 };
 
-export type CheckUserImplementationAgent = "claude" | "codex";
+export type CheckUserImplementationAgent = AgentId;
 
 type ReasonGuide = {
   description: string;
@@ -378,17 +379,18 @@ export function resolveCheckUserGuidance({
   // マージはGitHub側の操作なので、`11.local`のセッションが入力待ちでも画面から実行できる
   // （`ApprovalActions`がマージ待ちを入力待ちより優先しているのと同じ理由）
   if (sessionWaitingInput && reason !== "merge") {
-    const isCodex = implementationAgent === "codex";
+    // Remote Controlを持たないCLI（Codex）は、端末で答える案内にする
+    const answersInTerminal = !getAgentDefinition(implementationAgent).capabilities.remoteControl;
     return {
       reason,
       heading,
-      description: isCodex ? CODEX_WAITING_INPUT_DESCRIPTION : WAITING_INPUT_DESCRIPTION,
-      buttons: isCodex
+      description: answersInTerminal ? CODEX_WAITING_INPUT_DESCRIPTION : WAITING_INPUT_DESCRIPTION,
+      buttons: answersInTerminal
         ? CODEX_WAITING_INPUT_BUTTONS
         : remoteControlUrl
           ? WAITING_INPUT_BUTTONS_REMOTE
           : WAITING_INPUT_BUTTONS_FALLBACK,
-      action: isCodex
+      action: answersInTerminal
         ? null
         : remoteControlUrl
         ? { kind: "remote-control", url: remoteControlUrl }

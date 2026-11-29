@@ -1,4 +1,13 @@
 import type { ClaudeModel, CodexLocalModel } from "@/lib/app-settings";
+import {
+  AGENT_IDS,
+  DEFAULT_AGENT_ID,
+  agentToolLabel,
+  assertNeverAgent,
+  otherAgentIds,
+  parseAgentId,
+  type AgentId,
+} from "@/lib/agents/registry";
 import { isCodeReviewExcludedRepository } from "@/lib/code-review-excluded-repos";
 // 型だけのimport（コンパイル時に消える）。`host-checkout.ts`側も`DispatchHostView`を
 // 型としてしか使わないため、実行時の循環importにはならない（`host-metrics.ts`と同じ）
@@ -215,12 +224,13 @@ export function parseDispatchJobKind(value: unknown): DispatchJobKind | null {
  * 積むジョブの種類・進捗の報告は変わらない（変わるのはtmuxの中で立つコマンドだけ。
  * [docs/multi-agent/codex.md](../../../docs/multi-agent/codex.md)）。
  */
-export const DISPATCH_AGENTS = ["claude", "codex"] as const;
+export const DISPATCH_AGENTS = AGENT_IDS;
 
-export type DispatchAgent = (typeof DISPATCH_AGENTS)[number];
+/** 種別の正は`@/lib/agents/registry`（#5720）。ここは既存の呼び出し側のための別名 */
+export type DispatchAgent = AgentId;
 
 /** 既定のエージェント。**選ばなかった経路はすべてこれで立つ**（従来どおりの挙動） */
-export const DEFAULT_DISPATCH_AGENT: DispatchAgent = "claude";
+export const DEFAULT_DISPATCH_AGENT: DispatchAgent = DEFAULT_AGENT_ID;
 
 /**
  * 画面・APIから届いた値を既知の語だけに絞る。未知の値は`null`（400で弾く）。
@@ -229,8 +239,7 @@ export const DEFAULT_DISPATCH_AGENT: DispatchAgent = "claude";
  * 断られるより分かりにくい（`agent_cli_resolve_kind`と同じ向き）。
  */
 export function parseDispatchAgent(value: unknown): DispatchAgent | null {
-  if (typeof value !== "string") return null;
-  return (DISPATCH_AGENTS as readonly string[]).includes(value) ? (value as DispatchAgent) : null;
+  return parseAgentId(value);
 }
 
 /**
@@ -270,14 +279,31 @@ export type DispatchAgentPauseState = Record<DispatchAgent, AgentPauseReason | n
 
 /** 画面・ログに出す表示名（`agent_cli_display_name`と揃える） */
 export function describeDispatchAgent(agent: DispatchAgent): string {
-  return agent === "codex" ? "Codex CLI" : "Claude Code";
+  return agentToolLabel(agent);
+}
+
+/**
+ * ジョブに載っているモデルのうち、そのエージェントのもの（#5720）。モデルの列は種別ごとに
+ * 分かれている（`claudeModel`・`codexModel`）ため、種別を足したら列とここの`case`を足す。
+ */
+export function dispatchJobAgentModel(
+  job: { agent: DispatchAgent; claudeModel?: string | null; codexModel?: string | null },
+): string | null {
+  switch (job.agent) {
+    case "claude":
+      return job.claudeModel ?? null;
+    case "codex":
+      return job.codexModel ?? null;
+    default:
+      return assertNeverAgent(job.agent);
+  }
 }
 
 /** 計画レビューの担当表示（「Codex CLI・gpt-5」のように、エージェント名とモデルを文字で出す。#5648）。 */
 export function describePlanReviewAssignee(
   job: Pick<DispatchJobView, "agent" | "claudeModel" | "codexModel">,
 ): string {
-  const model = job.agent === "codex" ? job.codexModel : job.claudeModel;
+  const model = dispatchJobAgentModel(job);
   return model ? `${describeDispatchAgent(job.agent)}・${model}` : describeDispatchAgent(job.agent);
 }
 
@@ -315,12 +341,42 @@ export const CODEX_LIMITATIONS = [
  * ジョブの`agent`を読まないため、配るとCodexを選んだのにClaude Codeが黙って立つ。
  */
 export function isDispatchAgentSelectable(host: DispatchHostView | null): boolean {
-  return host?.codexCapable === true;
+  return otherAgentIds(DEFAULT_DISPATCH_AGENT).some((agent) => hostSupportsAgent(host, agent));
 }
 
 /** 計画レビューはagentを読むpollerだけでCodexを選べる（#3186）。 */
 export function isPlanReviewAgentSelectable(host: DispatchHostView | null): boolean {
-  return host?.codexCapable === true && host.planReviewAgentCapable === true;
+  return otherAgentIds(DEFAULT_DISPATCH_AGENT).some((agent) => hostSupportsPlanReviewAgent(host, agent));
+}
+
+/**
+ * そのホストがそのエージェントのCLIを起こせると申告しているか（#5720）。
+ *
+ * **既定（`claude`）は申告なしで起こせる**（申告の仕組みより前から動いているため）。それ以外は
+ * 種別ごとの申告列を見る。**`null`（未申告＝古いpoller）は「できない」**。種別を足したら
+ * 申告の列とここの`case`を足す（`default`へ黙って落とさない）。
+ */
+export function hostSupportsAgent(
+  host: { codexCapable?: boolean | null } | null | undefined,
+  agent: DispatchAgent,
+): boolean {
+  switch (agent) {
+    case "claude":
+      return true;
+    case "codex":
+      return host?.codexCapable === true;
+    default:
+      return assertNeverAgent(agent);
+  }
+}
+
+/** 計画レビューのジョブで、ジョブの`agent`を読んでそのCLIを起こせるか（#3186） */
+export function hostSupportsPlanReviewAgent(
+  host: { codexCapable?: boolean | null; planReviewAgentCapable?: boolean | null } | null | undefined,
+  agent: DispatchAgent,
+): boolean {
+  if (agent === DEFAULT_DISPATCH_AGENT) return true;
+  return hostSupportsAgent(host, agent) && host?.planReviewAgentCapable === true;
 }
 
 /**
@@ -335,8 +391,8 @@ export function resolveDispatchAgentRejection(
 ): string | null {
   if (agent === DEFAULT_DISPATCH_AGENT) return null;
   if (!host) return null;
-  if (isDispatchAgentSelectable(host)) return null;
-  return `${formatDispatchHostName(host.name)}は${describeDispatchAgent(agent)}での起動に対応していません（codexが未導入か、pollerが古い可能性があります）。`;
+  if (hostSupportsAgent(host, agent)) return null;
+  return `${formatDispatchHostName(host.name)}は${describeDispatchAgent(agent)}での起動に対応していません（${describeDispatchAgent(agent)}が未導入か、pollerが古い可能性があります）。`;
 }
 
 /**
@@ -1580,7 +1636,7 @@ export function resolveManualStepSessionRejection(params: {
   if (params.host.manualStepSessionCapable !== true) return "manual_step_session_unsupported";
   // 手作業セッションのホスト情報は、この判定に必要な項目だけを持つ。通常の起動と同じく、
   // Codexの選択には`codexCapable`の明示的な申告を求める。
-  if (params.agent === "codex" && params.host.codexCapable !== true) {
+  if (params.agent && !hostSupportsAgent(params.host, params.agent)) {
     return "agent_not_capable";
   }
   if (params.hasActiveJob) return "already_queued";
@@ -1682,10 +1738,7 @@ export function resolvePlanReviewRejection(params: {
   if (!params.host.repositories.includes(params.repositoryFullName)) {
     return "repository_not_runnable";
   }
-  if (
-    params.agent === "codex" &&
-    !(params.host.codexCapable === true && params.host.planReviewAgentCapable === true)
-  ) return "agent_not_capable";
+  if (params.agent && !hostSupportsPlanReviewAgent(params.host, params.agent)) return "agent_not_capable";
   if (params.hasActiveJob) return "already_queued";
   return null;
 }

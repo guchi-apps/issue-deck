@@ -1,11 +1,6 @@
 import type { SessionPlanRequest, SessionPlanRequestStatus } from "@prisma/client";
 
-import {
-  parseClaudeLocalModel,
-  parseCodexLocalModel,
-  type ClaudeLocalModel,
-  type CodexLocalModel,
-} from "@/lib/app-settings";
+import { parseAgentLocalModel, type AgentLocalModel } from "@/lib/app-settings";
 import type { DispatchAgent } from "@/lib/dispatch/dispatch-job";
 import { composeAttachments, hasImageMarkdown, splitAttachments } from "@/lib/markdown-attachments";
 
@@ -208,8 +203,8 @@ export type SessionPlanDecision = "approve" | "revise" | "defer";
 export function parseSessionPlanHandoffModel(
   value: unknown,
   agent: DispatchAgent,
-): ClaudeLocalModel | CodexLocalModel | null {
-  return agent === "codex" ? parseCodexLocalModel(value) : parseClaudeLocalModel(value);
+): AgentLocalModel | null {
+  return parseAgentLocalModel(agent, value);
 }
 
 export function parseSessionPlanDecision(value: unknown): SessionPlanDecision | null {

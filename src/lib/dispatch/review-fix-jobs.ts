@@ -1,3 +1,4 @@
+import type { AgentId } from "@/lib/agents/registry";
 import { db } from "@/lib/db";
 import { sortDispatchHosts } from "@/lib/dispatch/host-label";
 import { notifyDispatchHostWake } from "@/lib/dispatch/wake-notify";
@@ -42,7 +43,7 @@ export async function fetchAllComments(repository: string, number: number, token
 }
 
 /** 依頼時・実行直前・push直前に同じ正本を検証する。コメント本文は依頼元から受け取らない。 */
-export async function validateReviewFixTarget(target: ReviewFixTarget, options: { agent?: "codex" | "claude" } = {}) {
+export async function validateReviewFixTarget(target: ReviewFixTarget, options: { agent?: AgentId } = {}) {
   const agent = options.agent ?? "codex";
   if (agent === "codex" && await resolveImplementationProvider(target.repository, target.issueNumber) !== "codex") throw new Error("実装担当がCodexと確認できないため停止しました");
   const repository = await db.repository.findFirst({ where: { fullName: target.repository }, include: { installation: true } });

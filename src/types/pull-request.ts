@@ -1,3 +1,4 @@
+import type { AgentId } from "@/lib/agents/registry";
 import type { MergeCheckReasons } from "@/lib/merge-check-reasons";
 import type { ReviewEvidenceStage } from "@/lib/release-review-reevaluation";
 import type { ReleaseCandidateFix } from "@/lib/release-fix-series";
@@ -614,7 +615,7 @@ export type PullRequestReviewResponseContext = {
  */
 export type ReviewFixSessionRoute =
   | { kind: "session"; host: string }
-  | { kind: "resume"; host: string; agent: "claude" | "codex" }
+  | { kind: "resume"; host: string; agent: AgentId }
   | { kind: "launch" };
 
 /**

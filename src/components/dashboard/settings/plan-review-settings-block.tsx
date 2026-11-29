@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 
+import { agentLabel } from "@/lib/agents/registry";
 import { ScopeChip, SettingField } from "@/components/dashboard/settings/ai-model-layout";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -52,7 +53,7 @@ type ProcessOverrideSettingsBlockProps = {
 };
 
 function providerName(provider: AiExecutionProvider) {
-  return provider === "claude" ? "Claude" : "Codex";
+  return agentLabel(provider);
 }
 
 function AgentSelect({

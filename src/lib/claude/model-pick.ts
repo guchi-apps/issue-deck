@@ -1,3 +1,4 @@
+import { agentToolLabel, assertNeverAgent, type AgentId } from "@/lib/agents/registry";
 /**
  * 「実装を開始」ダイアログの「おまかせ」（#2723）。**Issueの内容から使うモデルを選ぶ。**
  *
@@ -36,7 +37,7 @@ export type ModelPickCandidate = (typeof MODEL_PICK_CANDIDATES)[number];
  * 「おまかせ」で選ぶ対象のエージェント（#3192）。**判定を行うのはどちらもアプリ内AI**（Claude）で、
  * Codexのモデルを選ぶときも変わらない——変わるのは候補・プロンプト・ルールだけ。
  */
-export type ModelPickAgent = "claude" | "codex";
+export type ModelPickAgent = AgentId;
 
 /**
  * Codexの候補。Claude側のsonnet/opus/fableに、標準（Terra）・高精度（Sol）・最上位（Astra）が当たる。
@@ -174,7 +175,14 @@ export function pickModelByRule(
   const has = (name: string) => labels.some((label) => label === name);
   const bodyLength = input.body.replace(/\s+/g, "").length;
 
-  if (agent === "codex") return pickCodexModelByRule(input, has, bodyLength);
+  switch (agent) {
+    case "claude":
+      break;
+    case "codex":
+      return pickCodexModelByRule(input, has, bodyLength);
+    default:
+      return assertNeverAgent(agent);
+  }
 
   if (hasUnresolvedHint(input)) {
     return {
@@ -231,6 +239,37 @@ const CODEX_PICK_GUIDE = `- ${PICK_POLICY}
 - \`gpt-6-luna\`は変更の範囲が数行〜1ファイルに収まると読めるときだけにしてください
 - 迷ったら\`gpt-6.1-terra\`にしてください`;
 
+const CLAUDE_PICK_OPTIONS = `- \`sonnet\`: **ロジックを伴う通常の実装**向け（既定。迷ったらこれ）。仕様が決まった新規画面、既存パターンに沿う機能追加、修正方法が分かっている不具合、ロジックに関わらないデザイン・見た目の変更、**計画に変更点が具体的に書かれた作業**を含む
+- \`opus\`: **複雑な計画や設計**が要る作業向け。未確定のUI/UXやアーキテクチャの**比較判断**、相互依存する状態の整合、原因の**切り分け**が要る不具合、影響の大きい変更、画面全体に関わる**大きなデザイン変更**
+- \`fable\`: 中級でも不足する、広範で複雑な**アーキテクチャ判断**や高い不確実性・リスクがある実装向け`;
+
+const CLAUDE_PICK_GUIDE = `- ${CLAUDE_PICK_POLICY}
+- \`fable\`は\`opus\`でも不足する具体的な根拠があるときだけにしてください
+- 迷ったら\`sonnet\`にしてください`;
+
+/**
+ * 判定プロンプトのうち、エージェントで変わる部分（#5720）。**種別を足したら1件足す**
+ * （`Record`なので漏れは型エラーになる）。
+ */
+const PICK_PROMPT_BY_AGENT: Readonly<
+  Record<ModelPickAgent, { options: string; guide: string; example: string; modelList: string; policy: string }>
+> = {
+  claude: {
+    options: CLAUDE_PICK_OPTIONS,
+    guide: CLAUDE_PICK_GUIDE,
+    example: "sonnet",
+    modelList: "`sonnet`・`opus`・`fable`",
+    policy: CLAUDE_PICK_POLICY,
+  },
+  codex: {
+    options: CODEX_PICK_OPTIONS,
+    guide: CODEX_PICK_GUIDE,
+    example: "gpt-6.1-terra",
+    modelList: "`gpt-6.2-astra`・`gpt-6.2-sol`・`gpt-6.1-terra`・`gpt-6-luna`",
+    policy: PICK_POLICY,
+  },
+};
+
 /** Issueの内容から使うモデルを選ばせるプロンプトを組み立てる。 */
 export function buildModelPickPrompt(
   input: ModelPickInput,
@@ -244,22 +283,8 @@ export function buildModelPickPrompt(
     ? `\n# 承認済みの計画\n${excerptForPick(input.planComment, MODEL_PICK_PLAN_HEAD_LENGTH)}\n`
     : "";
 
-  const isCodex = agent === "codex";
-  const agentName = isCodex ? "Codex CLI" : "Claude Code";
-  const options = isCodex
-    ? CODEX_PICK_OPTIONS
-    : `- \`sonnet\`: **ロジックを伴う通常の実装**向け（既定。迷ったらこれ）。仕様が決まった新規画面、既存パターンに沿う機能追加、修正方法が分かっている不具合、ロジックに関わらないデザイン・見た目の変更、**計画に変更点が具体的に書かれた作業**を含む
-- \`opus\`: **複雑な計画や設計**が要る作業向け。未確定のUI/UXやアーキテクチャの**比較判断**、相互依存する状態の整合、原因の**切り分け**が要る不具合、影響の大きい変更、画面全体に関わる**大きなデザイン変更**
-- \`fable\`: 中級でも不足する、広範で複雑な**アーキテクチャ判断**や高い不確実性・リスクがある実装向け`;
-  const guide = isCodex
-    ? CODEX_PICK_GUIDE
-    : `- ${CLAUDE_PICK_POLICY}
-- \`fable\`は\`opus\`でも不足する具体的な根拠があるときだけにしてください
-- 迷ったら\`sonnet\`にしてください`;
-  const example = isCodex ? "gpt-6.1-terra" : "sonnet";
-  const modelList = isCodex
-    ? "`gpt-6.2-astra`・`gpt-6.2-sol`・`gpt-6.1-terra`・`gpt-6-luna`"
-    : "`sonnet`・`opus`・`fable`";
+  const { options, guide, example, modelList } = PICK_PROMPT_BY_AGENT[agent];
+  const agentName = agentToolLabel(agent);
 
   return `以下は、これから実装エージェント（${agentName}）に実装させるGitHubのIssueです。**このIssueの実装に使うモデル**を1つ選んでください。
 
@@ -419,16 +444,14 @@ const CHOICE_CRITERIA_BY_AGENT: Readonly<
 export function buildModelPickQuestions(
   agent: ModelPickAgent = "claude",
 ): Record<string, SystemOneQuestion> {
-  const isCodex = agent === "codex";
+  const { policy, example } = PICK_PROMPT_BY_AGENT[agent];
   return {
     model: {
       type: "choice",
-      instructions: `これから実装エージェント（${
-        isCodex ? "Codex CLI" : "Claude Code"
-      }）にこのIssueを実装させます。${(isCodex ? PICK_POLICY : CLAUDE_PICK_POLICY).replace(
+      instructions: `これから実装エージェント（${agentToolLabel(agent)}）にこのIssueを実装させます。${policy.replace(
         /\*\*/g,
         "",
-      )}。迷ったら${isCodex ? "gpt-6.1-terra" : "sonnet"}にしてください。`,
+      )}。迷ったら${example}にしてください。`,
       criteria: CHOICE_CRITERIA_BY_AGENT[agent],
     },
   };

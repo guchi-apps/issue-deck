@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2, ScanSearch } from "lucide-react";
 
+import { AGENT_IDS, type AgentId } from "@/lib/agents/registry";
 import { Button } from "@/components/ui/button";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import {
@@ -18,6 +19,12 @@ import {
 } from "@/lib/dispatch/dispatch-job";
 import { parseRepositoryFullName } from "@/lib/local-session";
 import type { Issue } from "@/types/issue";
+
+/** 担当の選択ボタンの名前。種別を足したら1件足す（`Record`なので漏れは型エラーになる） */
+const PLAN_REVIEW_AGENT_LABELS: Readonly<Record<AgentId, string>> = {
+  claude: "Claude Code",
+  codex: "ChatGPT（Codex CLI）",
+};
 
 /**
  * 計画の関門（G1・#1218）を人が起こす導線（#1855）。
@@ -86,28 +93,20 @@ export function PlanReviewButton({
     <div className="mt-2 flex w-full flex-col items-end gap-1">
       {showAgentSelector && (
         <div role="radiogroup" aria-label="計画レビューのエージェント" className="flex w-full gap-1">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={agent === "claude"}
-            onClick={() => setAgent("claude")}
-            className={`rounded-md border px-2 py-1 text-xs ${
-              agent === "claude" ? "border-foreground bg-muted" : "text-muted-foreground"
-            }`}
-          >
-            Claude Code
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={agent === "codex"}
-            onClick={() => setAgent("codex")}
-            className={`rounded-md border px-2 py-1 text-xs ${
-              agent === "codex" ? "border-foreground bg-muted" : "text-muted-foreground"
-            }`}
-          >
-            ChatGPT（Codex CLI）
-          </button>
+          {AGENT_IDS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={agent === id}
+              onClick={() => setAgent(id)}
+              className={`rounded-md border px-2 py-1 text-xs ${
+                agent === id ? "border-foreground bg-muted" : "text-muted-foreground"
+              }`}
+            >
+              {PLAN_REVIEW_AGENT_LABELS[id]}
+            </button>
+          ))}
         </div>
       )}
       <Button

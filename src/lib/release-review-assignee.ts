@@ -1,3 +1,5 @@
+import { agentAssigneeLabel, type AgentId } from "@/lib/agents/registry";
+import { dispatchJobAgentModel } from "@/lib/dispatch/dispatch-job";
 import {
   appAiProvider,
   parseClaudeLocalModel,
@@ -18,7 +20,7 @@ import { readReleaseReviewTarget } from "@/lib/release-review-execution";
  * 画面（AIモデル設定）とジョブを積む処理が同じ関数を使うので、表示と実際の担当がずれない。
  */
 export type ReleaseReviewAssignee = {
-  agent: "claude" | "codex";
+  agent: AgentId;
   /** 設定で決まったアプリ内AIのモデルID */
   appModel: AppAiModel;
   /** ローカルのClaude Codeへ渡すエイリアス（agentがclaudeのときだけ） */
@@ -69,7 +71,5 @@ export function resolveReleaseReviewAssignee(
 
 /** 画面用の表記（例: `Claude Code · opus`） */
 export function describeReleaseReviewAssignee(assignee: ReleaseReviewAssignee): string {
-  return assignee.agent === "codex"
-    ? `Codex · ${assignee.codexModel ?? assignee.appModel}`
-    : `Claude Code · ${assignee.claudeModel ?? assignee.appModel}`;
+  return `${agentAssigneeLabel(assignee.agent)} · ${dispatchJobAgentModel(assignee) ?? assignee.appModel}`;
 }

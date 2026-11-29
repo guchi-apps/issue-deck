@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import type { AgentId } from "@/lib/agents/registry";
 import { getCurrentUser } from "@/lib/auth-user";
-import type { ClaudeLocalModel, CodexLocalModel } from "@/lib/app-settings";
+import { agentModelColumns } from "@/lib/app-settings";
 import { notifyCodexSessionDecision } from "@/lib/dispatch/codex-decision-notify";
 import { enqueueDispatchJob } from "@/lib/dispatch/jobs";
+import { resolveIssueImplementationAgent } from "@/lib/dispatch/issue-session";
 import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
 import {
@@ -58,7 +60,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
-  let handoff: { agent: "claude" | "codex"; model: string; hostName: string } | null = null;
+  let handoff: { agent: AgentId; model: string; hostName: string } | null = null;
   if (decision === "approve" && payload?.handoffModel !== undefined) {
     const pending = await db.sessionPlanRequest.findUnique({
       where: { id },
@@ -74,7 +76,7 @@ export async function POST(request: NextRequest) {
     if (!session || session.state !== "ALIVE") {
       return NextResponse.json({ error: "session_not_available" }, { status: 409 });
     }
-    const agent = session.codexThreadKnown === null ? "claude" : "codex";
+    const agent = resolveIssueImplementationAgent(session);
     // Claude Codeは承認フックが元セッションをその場で実装へ進める。ここでhandoffを積むと
     // 新旧セッションが同じworktreeを同時に触るため、停止と再開をキューで制御できるCodexだけに絞る。
     if (agent !== "codex") {
@@ -144,8 +146,8 @@ export async function POST(request: NextRequest) {
       issueNumber: result.request.issueNumber,
       hostName: handoff.hostName,
       agent: handoff.agent,
-      claudeModel: handoff.agent === "claude" ? (handoff.model as ClaudeLocalModel) : null,
-      codexModel: handoff.agent === "codex" ? (handoff.model as CodexLocalModel) : null,
+      // `model`は`parseSessionPlanHandoffModel`がそのエージェントの語として確かめ済み
+      ...agentModelColumns(handoff.agent, handoff.model),
       handoffFrom: handoff.agent,
       handoffTranscript: false,
       requestedByUserId: user.id,

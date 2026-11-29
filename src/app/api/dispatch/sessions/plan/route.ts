@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { readAgentId } from "@/lib/agents/registry";
 import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import { defaultPlanArtifactSourcePath, splitPlanArtifact } from "@/lib/dispatch/plan-artifact";
@@ -137,7 +138,7 @@ export async function POST(request: NextRequest) {
     remoteControlUrl: parseRemoteControlUrl(payload?.remoteControlUrl),
     planBaseSha: parsePlanBaseSha(payload?.planBaseSha),
     hostName,
-    agent: payload?.agent === "codex" ? "codex" : "claude",
+    agent: readAgentId(payload?.agent),
     artifactUpdated,
   });
 

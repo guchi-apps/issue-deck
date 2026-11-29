@@ -5,6 +5,8 @@
 
 索引: [Issueごとの複数Claude Codeエージェント運用 設計](../multi-agent-workflow.md)
 
+種別（`claude`・`codex`）の定義と、種別で分岐するコードの書き方は[adding-an-agent.md](adding-an-agent.md)（#5720）。
+
 ## 使い方
 
 ```bash

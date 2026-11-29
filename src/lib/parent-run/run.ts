@@ -1,5 +1,6 @@
 import type { ParentRun, ParentRunChild, Prisma } from "@prisma/client";
 
+import { readAgentId } from "@/lib/agents/registry";
 import { db } from "@/lib/db";
 import type { ClaudeModel, CodexLocalModel } from "@/lib/app-settings";
 import { observeDependency } from "@/lib/dispatch/dependency-wait-run";
@@ -305,7 +306,7 @@ export async function advanceRun(row: RunRow, deps: Deps = defaultDeps): Promise
       repositoryFullName: child.repository,
       issueNumber: child.number,
       hostName: row.hostName,
-      agent: row.agent === "codex" ? "codex" : "claude",
+      agent: readAgentId(row.agent),
       claudeModel: (row.claudeModel as ClaudeModel | null) ?? null,
       codexModel: (row.codexModel as CodexLocalModel | null) ?? null,
       requestedByUserId: row.startedByUserId,

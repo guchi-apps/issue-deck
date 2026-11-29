@@ -12,7 +12,7 @@
  * 画面（クライアント）と受け口（サーバー）の両方から読むため、サーバー専用の依存を持たない。
  */
 
-import { parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
+import { parseAgentLocalModel } from "@/lib/app-settings";
 import type { ModelPickAgent, ModelPickResult } from "@/lib/claude/model-pick";
 
 /** 経路。`jev`・`ai`・`rule`は`ModelPickResult.source`と同じ語で、`manual`は判定を使わなかった起動 */
@@ -29,7 +29,7 @@ export type ModelPickRecord = {
 };
 
 function parseModelForAgent(value: unknown, agent: ModelPickAgent): string | null {
-  return agent === "codex" ? parseCodexLocalModel(value) : parseClaudeLocalModel(value);
+  return parseAgentLocalModel(agent, value);
 }
 
 /**

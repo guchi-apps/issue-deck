@@ -1,11 +1,6 @@
 import { Loader2, Sparkles, TriangleAlert, type LucideIcon } from "lucide-react";
 
-import {
-  describeClaudeModel,
-  describeCodexModel,
-  parseClaudeLocalModel,
-  parseCodexLocalModel,
-} from "@/lib/app-settings";
+import { describeAgentLocalModel, parseAgentLocalModel } from "@/lib/app-settings";
 import type { ModelPickResult } from "@/lib/claude/model-pick";
 import { CODEX_LIMITATIONS, type DispatchAgent } from "@/lib/dispatch/dispatch-job";
 import { cn } from "@/lib/utils";
@@ -176,12 +171,8 @@ function toPercent(value: number): number {
 
 /** 「おまかせ」が選んだモデルの表示名。エージェントの候補に無い値なら、そのまま出す */
 export function describePickedModel(agent: DispatchAgent, model: string): string {
-  if (agent === "codex") {
-    const codex = parseCodexLocalModel(model);
-    return codex ? describeCodexModel(codex) : model;
-  }
-  const claude = parseClaudeLocalModel(model);
-  return claude ? describeClaudeModel(claude) : model;
+  const parsed = parseAgentLocalModel(agent, model);
+  return parsed ? describeAgentLocalModel(agent, parsed) : model;
 }
 
 /**
