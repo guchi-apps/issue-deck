@@ -1241,6 +1241,11 @@ RCから本番公開へ進む確認は**公開準備の開始の1回だけ**に�
 - **外した後**: 最終検証（`evaluateChecks`・`decideMergedCandidate`）、自動公開の系列（`isAiReviewWaivedFor`→`waiveAiReviewCheck`で`ai_review`を`not_applicable`扱い。起案・`approval_review_undecided`で止めない）、自動マージ・手動マージのゲート（`evaluateReleaseMergeGate`の`aiReviewWaived`）で全体レビューを止める条件にしない。バンプ後の全体レビューは従来どおり実行・表示する。外すのは記録した公開準備のバンプ前後のheadだけで、失敗・期限切れで修正工程へ戻った公開準備や、修正で変わった候補には引き継がない（次の公開準備で明示し直す）
 - **旧方式のリリースPR**（`release-main/v*`）: 止めているのが全体レビューだけなら、手動マージの既存の明示確認（`acknowledgeVerification`）で通せる（以前は要確認だけで、実行失敗・未実施は通せなかった）
 - 指摘ごとの非修正の判断（#4657）は残す。指摘を個別に採否するときはそちら、レビュー全体を待たずに出すときはこちら
+- **操作の置き場所（#5709）**: 本番PR詳細では、承知で進む開始を「その他の操作」に置く（#5290）が、全体レビューが**最後まで行えなかった（`failed`）か指摘0件のまま
+  要確認（`needs_check`）**のときは、折りたたみに隠さず工程の「いま・担当・次」の直下に出す（判定は`shouldSurfaceAiReviewWaiver`）。直す対象が無く、再実行で
+  解消しなければ待つ以外に道が無いと読まれていたため（時間切れで止まったRC-97）。指摘があるときは修正を優先して従来どおり。あわせて、全体レビュー欄
+  （`describeAiReviewWaiverHint`）と、全体レビューで止まった全自動公開のカード（`review_stalled`・`review_unverified`）にも、統合検証が合格していれば
+  承知で進めることを案内する。どれも案内だけで、進めるかどうかの判定（`decideAiReviewWaivable`）とゲートは変えない
 
 ### 未確認項目・候補全体への判断メモ（#5252）
 

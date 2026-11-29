@@ -8,6 +8,7 @@
  * 終了コード126・127は「AI CLIを実行できなかった」までしか言えず、権限・パス・実行形式のどれかは特定しない。
  * `turn_limit`は、AI CLIが「ターン数の上限に達した」と出力して終わったとき（claudeの`--max-turns`。#4769）。
  * 実行側は`turn_limit`のバッチを上限を上げて1回やり直し（#4785）、それでも同じなら`turnLimitRetried`を立てて報告する。
+ * `timeout`のバッチも1回だけやり直し（#5709。Codexは推論の深さを1段下げる）、それでも同じなら`timeoutRetried`を立てる。
  */
 
 export const REVIEW_DIAGNOSTIC_STAGES = ["prepare", "diff", "review", "finalize"] as const;
@@ -35,6 +36,8 @@ export type ReleaseReviewDiagnostic = {
   turnLimitRetried?: boolean;
   /** `turn_limit`のとき、最後に適用したターン数の上限 */
   maxTurns?: number | null;
+  /** `timeout`で、自動で1回やり直したあとも時間切れだったか（#5709） */
+  timeoutRetried?: boolean;
   /** この診断が対応する対象。画面は現在のSHAと一致するときだけ出す */
   targetBaseSha: string | null;
   targetHeadSha: string | null;
@@ -96,6 +99,7 @@ export function normalizeReleaseReviewDiagnostic(
     exitCode,
     turnLimitRetried: cause === "turn_limit" && value.turnLimitRetried === true,
     maxTurns,
+    timeoutRetried: cause === "timeout" && value.timeoutRetried === true,
     excerpt: buildDiagnosticExcerpt(value.excerpt),
     // 対象はジョブ自身のSHAで決める。報告の本文からは決めない
     targetBaseSha: target.baseSha,
@@ -146,6 +150,9 @@ const CAUSE_ACTION: Record<ReviewDiagnosticCause, string> = {
 const TURN_LIMIT_REPEATED_ACTION = (maxTurns: number | null): string =>
   `上限を引き上げて${maxTurns ? `（${maxTurns}ターン）` : ""}自動でやり直しても、AIが確認を終えられませんでした。同じ差分のまま再実行しても同じ結果になりやすいです。原因は、1バッチの差分が大きすぎるか、ターン数の上限が小さすぎることです。DeskMiniの\`ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES\`を下げてバッチを小さくするか、\`ISSUE_DECK_RELEASE_REVIEW_MAX_TURNS\`・\`ISSUE_DECK_RELEASE_REVIEW_RETRY_MAX_TURNS\`を上げてから再実行してください。`;
 
+const TIMEOUT_REPEATED_ACTION =
+  "自動で1回やり直しても時間切れでした。完了したバッチは保存済みで、再実行すると失敗したバッチから続けます。全体レビューは公開の必須条件ではないため、統合検証が合格していれば「全体レビューの結果を承知で本番公開へ進む（公開承認）」で公開へ進めます。";
+
 const STAGE_LABEL: Record<ReviewDiagnosticStage, string> = {
   prepare: "準備",
   diff: "差分取得",
@@ -170,7 +177,11 @@ export function describeReleaseReviewDiagnostic(
   const cause = diagnostic?.cause ?? "unknown";
   // 上限を上げてやり直しても同じだったときは、再実行しても同じ結果になりやすいので、原因と次の操作を案内する（#4785）
   const action =
-    cause === "turn_limit" && diagnostic?.turnLimitRetried ? TURN_LIMIT_REPEATED_ACTION(diagnostic.maxTurns ?? null) : CAUSE_ACTION[cause];
+    cause === "turn_limit" && diagnostic?.turnLimitRetried
+      ? TURN_LIMIT_REPEATED_ACTION(diagnostic.maxTurns ?? null)
+      : cause === "timeout" && diagnostic?.timeoutRetried
+        ? TIMEOUT_REPEATED_ACTION
+        : CAUSE_ACTION[cause];
   return {
     causeLabel: CAUSE_LABEL[cause],
     stageLabel: diagnostic?.stage ? STAGE_LABEL[diagnostic.stage] : null,

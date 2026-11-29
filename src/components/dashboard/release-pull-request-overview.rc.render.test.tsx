@@ -182,7 +182,8 @@ describe("ReleasePullRequestOverview の新方式候補の工程（#4635）", ()
   });
 
   it("要修正の候補は状態と操作を1か所へ寄せ、重複した表示を出さない（#5290）", async () => {
-    verification = makeVerification(section("needs_check"));
+    // 指摘があるときは修正を優先し、承知で進む開始は「その他の操作」に置く（#5709）
+    verification = makeVerification(section("needs_check", [{ id: "f1", title: "指摘", severity: "high" }]));
     const needsFix = {
       ...(candidate("review", "needs_fix") as object),
       revisions: [{ revision: 3, status: "applied", reason: "initial", reasonLabel: "初回", importedPrs: [], baseSha: "a".repeat(40), headSha: "b".repeat(40), runUrl: null, failureReason: null, createdAt: "2026-10-12T00:00:00Z" }],
@@ -211,6 +212,24 @@ describe("ReleasePullRequestOverview の新方式候補の工程（#4635）", ()
     expect(screen.queryByText("公開結果（Webと配布は別）")).toBeNull();
     expect(screen.queryByTestId("release-rc-evidence")).toBeNull();
     expect(screen.queryByRole("region", { name: "候補の改訂履歴" })).toBeNull();
+  });
+
+  it("全体レビューを最後まで行えなかった候補は、承知で進む開始を折りたたみに隠さず表に出す（#5709）", async () => {
+    verification = makeVerification(section("failed"));
+    rcOverview = {
+      caller: { supported: true, reasonLabel: null } as never,
+      candidate: {
+        ...(candidate("review", "needs_fix") as object),
+        finalizeContract: { candidateId: "c1", sequence: 12, revision: 3, prNumber: 768, baseSha: "a".repeat(40), headSha: "b".repeat(40), frozenDevelopSha: "a".repeat(40), includedPrs: [], requiresAiReviewWaiver: true },
+      } as never,
+      legacy: null,
+      finalization: { caller: { supported: true, reasonLabel: null }, mainVersion: "1.0.0", checks: null, history: [], current: null, approval: null } as never,
+    };
+    render(<ReleasePullRequestOverview pullRequest={makePullRequest(true)} onMerged={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId("release-pull-request-journey")).toBeTruthy());
+    const journey = screen.getByTestId("release-pull-request-journey");
+    expect(journey.textContent).toContain("全体レビューの結果を承知で本番公開へ進む（公開承認）");
+    expect(screen.queryByTestId("release-journey-more")?.textContent ?? "").not.toContain("全体レビューの結果を承知で本番公開へ進む");
   });
 
   it("候補の状況を取得できていない間は公開操作を出さない", async () => {

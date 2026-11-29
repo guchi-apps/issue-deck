@@ -10,6 +10,7 @@ import {
 } from "@/lib/release-review-contract-view";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { isReleaseCandidateHeadRef } from "@/lib/release-branch";
+import { describeAiReviewWaiverHint } from "@/lib/release-rc-action";
 import { ChevronRight, ExternalLink, Loader2, RotateCcw } from "lucide-react";
 
 import { useReleaseReadOnly } from "@/components/dashboard/release-read-only";
@@ -718,6 +719,8 @@ function AiReviewSection({
   const recovery = rerunView.kind !== "none" ? (rerunView.recovery ?? null) : null;
   const stuck = recovery !== null;
   const diagnosticView = executionFailed ? describeReleaseReviewDiagnostic(section.diagnostic) : null;
+  // 全体レビューは公開の必須条件ではない（#4807）。止めているのが全体レビューだけなら、承知で進む道があることを示す（#5709）
+  const waiverHint = describeAiReviewWaiverHint(section.state, integration?.state ?? null);
   // 統合検証の証跡から見た共通の段階（#4664）。上部バッジ・本番確認と同じ名前を見出しに出す
   const stage = section.stage;
   const stageHead: SectionHead | null =
@@ -1136,6 +1139,11 @@ function AiReviewSection({
           <p className="text-[10.5px] text-muted-foreground">
             AIの判定だけでは本番公開しません。公開承認済みの候補は、必要な条件が揃ったら自動で公開へ進みます。
           </p>
+          {waiverHint && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-400" data-testid="release-ai-review-waiver-hint">
+              {waiverHint}
+            </p>
+          )}
           {needsFix && !hideRebuild && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-1.5 text-muted-foreground">
               <span>

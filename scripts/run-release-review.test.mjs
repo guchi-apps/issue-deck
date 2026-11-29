@@ -72,6 +72,10 @@ if [[ -n "\${QUOTED_TURNS:-}" && "$batch" == "$QUOTED_TURNS" ]]; then printf 'do
 if [[ -n "\${TURN_LIMIT_BATCH:-}" && "$batch" == "$TURN_LIMIT_BATCH" ]]; then
   if [[ -n "\${TURN_LIMIT_ONCE:-}" && "$*" == *"--max-turns 500"* ]]; then :; else echo "Error: Reached max turns (150)"; exit 1; fi
 fi
+# TIMEOUT_BATCH: そのバッチだけ時間切れ（124）で終わる。TIMEOUT_ONCE（印のファイル）: 初回だけ時間切れにし、やり直しでは成功する（#5709）
+if [[ -n "\${TIMEOUT_BATCH:-}" && "$batch" == "$TIMEOUT_BATCH" ]]; then
+  if [[ -n "\${TIMEOUT_ONCE:-}" && -e "$TIMEOUT_ONCE" ]]; then :; else [[ -n "\${TIMEOUT_ONCE:-}" ]] && : >"$TIMEOUT_ONCE"; echo "stalled" >&2; exit 124; fi
+fi
 # CONC_LOG: 起動と終了を記録し、同時に走った本数を数えられるようにする（SLOWの秒数だけ待つ）
 [[ -n "\${CONC_LOG:-}" ]] && echo "start $batch" >>"$CONC_LOG"
 [[ -n "\${SLOW:-}" ]] && sleep "$SLOW"
@@ -644,6 +648,35 @@ exec "${realGit}" "$@"
       expect(lines(args).filter((x) => x.includes("--max-turns 500"))).toHaveLength(1);
     });
 
+    it("時間切れのバッチは1回だけやり直し、時間切れの回のログを保存へ残す（#5709）", () => {
+      const calls = path.join(dir, "calls");
+      const once = path.join(dir, "timeout-once");
+      const { status, result } = runReview({ TIMEOUT_BATCH: "1", TIMEOUT_ONCE: once, CALL_LOG: calls });
+      expect(status).toBe("succeeded");
+      expect(result.pendingBatches).toBe(0);
+      // バッチ数＋やり直しの1回
+      expect(lines(calls)).toHaveLength(result.batches + 1);
+      const saved = path.join(dir, "work", batchDirs()[0], "b1.timeout.log");
+      expect(readFileSync(saved, "utf8")).toContain("stalled");
+    });
+
+    it("やり直しても時間切れなら失敗として報告し、診断にやり直し済みを残す。0ならやり直さない（#5709）", () => {
+      const calls = path.join(dir, "calls");
+      const failed = runReview({ TIMEOUT_BATCH: "1", CALL_LOG: calls, ISSUE_DECK_RELEASE_REVIEW_PARALLEL: "1" });
+      expect(failed.status).toBe("failed");
+      expect(failed.result.diagnostic).toMatchObject({ cause: "timeout", exitCode: 124, timeoutRetried: true });
+      expect(lines(calls)).toHaveLength(2);
+      expect(existsSync(path.join(dir, "work", batchDirs()[0], "b1.failed.log"))).toBe(true);
+
+      rmSync(path.join(dir, "work"), { recursive: true, force: true });
+      mkdirSync(path.join(dir, "work"));
+      rmSync(calls);
+      const noRetry = runReview({ TIMEOUT_BATCH: "1", CALL_LOG: calls, ISSUE_DECK_RELEASE_REVIEW_PARALLEL: "1", ISSUE_DECK_RELEASE_REVIEW_TIMEOUT_RETRY: "0" });
+      expect(noRetry.status).toBe("failed");
+      expect(noRetry.result.diagnostic.timeoutRetried).toBeUndefined();
+      expect(lines(calls)).toHaveLength(1);
+    });
+
     it("本文に引用された「Reached max turns」では turn_limit にせず、やり直しもしない（#4785）", () => {
       const args = path.join(dir, "args");
       const { status, result } = runReview({ QUOTED_TURNS: "1", ARGS_LOG: args });
@@ -888,6 +921,28 @@ describe("run-release-review.sh の既定値とCodexの推論の深さ（#5702�
     expect(codexArgs("default").some((a) => a.includes("model_reasoning_effort"))).toBe(false);
     const bad = codexArgs("max");
     expect(bad[bad.indexOf("-c") + 1]).toBe('model_reasoning_effort="high"');
+  });
+
+  it("時間切れのやり直しでは推論の深さを1段下げて渡す（#5709）", () => {
+    const out = execFileSync(
+      "bash",
+      ["-c", `source "${repoRoot}/scripts/run-release-review.sh"; for e in xhigh high medium low default; do printf '%s ' "$(lower_reasoning_effort "$e")"; done`],
+      { env: cleanEnv(), encoding: "utf8" },
+    ).trim();
+    expect(out).toBe("high medium low low default");
+    writeFileSync(path.join(dir, "bin", "fake-codex"), `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >"${dir}/codex-args"\n`);
+    chmodSync(path.join(dir, "bin", "fake-codex"), 0o755);
+    writeFileSync(path.join(dir, "prompt"), "p");
+    execFileSync(
+      "bash",
+      [
+        "-c",
+        `source "${repoRoot}/scripts/run-release-review.sh"; WORKTREE="${dir}/repo"; agent=codex; codex_model=m; codex_command="${dir}/bin/fake-codex"; run_agent "${dir}/prompt" "${dir}/out" "${dir}/log" 10 0 medium`,
+      ],
+      { env: cleanEnv(), encoding: "utf8" },
+    );
+    const args = readFileSync(path.join(dir, "codex-args"), "utf8").trim().split("\n");
+    expect(args[args.indexOf("-c") + 1]).toBe('model_reasoning_effort="medium"');
   });
 
   it("新しい既定のファイル数で分割する（16ファイルなら2バッチ）", () => {

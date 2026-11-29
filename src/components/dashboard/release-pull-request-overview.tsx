@@ -32,6 +32,7 @@ import { useReleaseVerification } from "@/hooks/use-release-verification";
 import { buildMergeChecks, cellsFromSummary, type MergeCheckItem, type MergeCheckTone } from "@/lib/pull-request-merge-checks";
 import { buildReleaseCheckCells } from "@/lib/release-candidate-checks";
 import { resolvePullRequestJourney } from "@/lib/release-journey";
+import { shouldSurfaceAiReviewWaiver } from "@/lib/release-rc-action";
 import { importedRevisionByPr } from "@/lib/release-contents";
 import { PENDING_CONFLICT_PUBLISH_NOTE } from "@/lib/release-finalize";
 import { cn } from "@/lib/utils";
@@ -277,8 +278,15 @@ export function ReleasePullRequestOverview({
     // 公開準備の失敗で戻った候補は、その理由を公開準備の欄で見せるため従来どおりに出す
     finalization.current === null &&
     finalization.approval == null;
+  // 全体レビューが最後まで行えなかった・指摘0件で未確認のまま止まったときは、折りたたみに隠さず表に出す（#5709）。
+  // 直す対象が無く、再実行で解消しなければ待つ以外に道が無いと読まれていたため。指摘があるときは修正を優先して従来どおり
+  const waiverSurfaced =
+    waiverStart &&
+    verification !== null &&
+    shouldSurfaceAiReviewWaiver({ state: verification.aiReview.state, findingsCount: verification.aiReview.findings.length });
+  const waiverInMore = waiverStart && !waiverSurfaced;
   const cancelInMore = unified && canShowRcCancel(rcCandidate);
-  const moreCount = (manualPublish ? 1 : 0) + (waiverStart ? 1 : 0) + (cancelInMore ? 1 : 0);
+  const moreCount = (manualPublish ? 1 : 0) + (waiverInMore ? 1 : 0) + (cancelInMore ? 1 : 0);
 
   return (
     <ReleaseReadOnlyContext.Provider value={hideManual}>
@@ -338,7 +346,7 @@ export function ReleasePullRequestOverview({
               }
               more={
                 <JourneyMoreActions count={moreCount}>
-                  {waiverStart && finalization && (
+                  {waiverInMore && finalization && (
                     <ReleaseRcFinalizePanel
                       candidate={rcCandidate}
                       finalization={finalization}
@@ -353,6 +361,17 @@ export function ReleasePullRequestOverview({
                 </JourneyMoreActions>
               }
             />
+            {waiverSurfaced && finalization && (
+              // 開始できないとき（`canStart`でない）は部品がnullを返すので、枠は部品の側に持たせず空の枠を出さない
+              <ReleaseRcFinalizePanel
+                candidate={rcCandidate}
+                finalization={finalization}
+                repositoryFullName={repositoryFullName}
+                onChanged={rc.reload}
+                mergeable={pullRequest.mergeable}
+                variant="action"
+              />
+            )}
           </div>
         )}
         {rcCandidate && autoView && (
