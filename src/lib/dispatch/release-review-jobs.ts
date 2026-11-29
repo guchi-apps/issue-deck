@@ -349,7 +349,13 @@ export async function applyReleaseReviewReport(
       job,
       normalized.detail.coverage,
       readContinuation({ continuation: previousContinuation }),
-      { state: normalized.state, summary: normalized.summary, unverifiedScope: normalized.unverifiedScope, carried },
+      {
+        state: normalized.state,
+        summary: normalized.summary,
+        // この部分結果が残るのは続きを積めたときだけなので、自動で続く案内にする（#5705）
+        unverifiedScope: normalizeReleaseReview(body, context, { pendingContinues: true })?.unverifiedScope ?? null,
+        carried,
+      },
     );
     if (continued !== null) return continued;
     return recordReleaseVerificationResult(target, {

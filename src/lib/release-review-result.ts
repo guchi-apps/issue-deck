@@ -453,6 +453,8 @@ export function normalizeCoverage(raw: Record<string, unknown>, totalFiles: numb
 export function normalizeReleaseReview(
   body: unknown,
   context: ReleaseReviewNormalizeContext | null = null,
+  /** `pendingContinues`: 残りバッチの続きを積めた部分結果の文言にする（#5705） */
+  options: { pendingContinues?: boolean } = {},
 ): NormalizedReleaseReview | null {
   if (typeof body !== "object" || body === null) return null;
   const raw = body as Record<string, unknown>;
@@ -625,7 +627,13 @@ export function normalizeReleaseReview(
       coverage.unreviewed > 0 ? `未確認${coverage.unreviewed}` : null,
       coverage.unreadable > 0 ? `取得不能${coverage.unreadable}` : null,
     ].filter((v): v is string => v !== null);
-    const pending = coverage.pendingBatches > 0 ? `。残り${coverage.pendingBatches}バッチは自動で続きから確認します（進まないときは再実行してください）` : "";
+    // 自動で続くと案内するのは、続きを実際に積めたときだけ（#5705）
+    const pending =
+      coverage.pendingBatches <= 0
+        ? ""
+        : options.pendingContinues
+          ? `。残り${coverage.pendingBatches}バッチは自動で続きから確認します（進まないときは再実行してください）`
+          : `。残り${coverage.pendingBatches}バッチは自動では続きません（再実行してください）`;
     unverified.push(`差分${totalFiles}ファイルのうち${coverage.reviewed}ファイルを確認済み（${parts.join("・")}）${pending}`);
   } else if (!coverage && totalFiles !== null) {
     unverified.push("ファイル別の確認実績がありません（旧ランナーの結果。確認済みの件数は不明です）");
