@@ -228,7 +228,9 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
   const partial = (pendingBatches: number, rerunBatches = 8) => ({
     state: "passed",
     findings: [],
-    targetFiles: ["a.ts"],
+    // 残りがある部分結果は、未確認のファイル（b.ts）を持つ
+    totalFiles: pendingBatches > 0 ? 2 : 1,
+    targetFiles: pendingBatches > 0 ? ["a.ts", "b.ts"] : ["a.ts"],
     fileReviews: [{ file: "a.ts", status: "reviewed", evidence: "読んだ" }],
     batches: pendingBatches + rerunBatches,
     pendingBatches,
@@ -263,6 +265,7 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
     expect(arg.data.findings.continuation).toMatchObject({ count: 1, pendingBatches: 3, host: "subpc" });
     // 未確認範囲つきの`passed`（画面・ゲートは`needs_check`へ読み替える）を、現在の結果ではなく履歴として持つ
     expect(arg.data.findings.previousRun).toMatchObject({ state: "passed" });
+    expect(arg.data.findings.previousRun.unverifiedScope).toContain("自動で続きから確認します");
     expect(arg.data.summary).toBeNull();
     // 続きのジョブが先に報告して記録が更新されていれば上書きしない
     expect(arg.where).toMatchObject({ updatedAt: NOW });
@@ -306,6 +309,10 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
     await applyReleaseReviewReport(job, "succeeded", null, partial(3));
     expect(jobCreate).not.toHaveBeenCalled();
     expect(verificationUpdateMany).toHaveBeenCalledTimes(1);
+    // 見送ったときは、自動で続くと案内しない（#5705）
+    const { unverifiedScope } = verificationUpdateMany.mock.calls[0][0].data;
+    expect(unverifiedScope).toContain("自動では続きません（再実行してください）");
+    expect(unverifiedScope).not.toContain("自動で続きから");
   });
 
   it("直前の続きから残りが減っていなければ積まない（進捗の無い反復を止める）", async () => {
