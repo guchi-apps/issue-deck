@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, CircleCheckBig, Rocket, X } from "lucide-react";
 
 import { PublishQuestionForm } from "@/components/dashboard/publish-question-form";
@@ -185,7 +185,13 @@ function ActivePublication({ publication, flow }: { publication: PublicationView
           {publication.pullRequestNumber !== null && `・PR #${publication.pullRequestNumber}`}
         </span>
         {publication.bumpKind && <span>版: {PUBLISH_BUMP_LABELS[publication.bumpKind]}</span>}
+        {publication.kind === "hotfix" && (
+          <span className="rounded-full border border-amber-500/50 px-1.5 text-amber-700 dark:text-amber-400">修正だけの公開</span>
+        )}
       </div>
+      {publication.rollbackTag && (
+        <p className="text-muted-foreground">前の版{publication.rollbackTag}へ戻すデプロイを見届けています</p>
+      )}
       <Steps publication={publication} />
       {publication.status === "running" && <Checks publication={publication} />}
       {(publication.fix.rounds > 0 || publication.fix.costUsd > 0) && (
@@ -262,6 +268,57 @@ function Tasks({ publication }: { publication: PublicationView }) {
   );
 }
 
+/**
+ * 公開の外で起きた本番デプロイの失敗（#5715）。旧方式の「デプロイ失敗の帯」の代わりに、修正だけの公開として
+ * 同じ流れで直す入口を出す。再デプロイのボタンは呼び出し側から受け取る
+ */
+function DeployFailureBlock({
+  flow,
+  runUrl,
+  deployButton,
+}: {
+  flow: PublishFlow;
+  runUrl: string | null;
+  deployButton?: ReactNode;
+}) {
+  const [text, setText] = useState("");
+  return (
+    <div role="alert" className="flex min-w-0 flex-col gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-2.5 py-2">
+      <p className="font-semibold">本番デプロイが失敗しています</p>
+      <p className="text-muted-foreground">
+        直すと、失敗したジョブのログを渡して修正だけの公開を作り、点検から本番反映まで同じ流れで出し直します。
+        {runUrl && (
+          <a href={runUrl} target="_blank" rel="noreferrer" className="ml-1 text-primary underline-offset-2 hover:underline">
+            失敗したログ
+          </a>
+        )}
+      </p>
+      <textarea
+        aria-label="直し方の指示（任意）"
+        placeholder="直し方の指示（任意）"
+        rows={2}
+        maxLength={2000}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        className="w-full rounded-md border bg-background px-2 py-1.5 text-base sm:text-xs"
+      />
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          disabled={flow.busy}
+          onClick={() => {
+            if (window.confirm("本番デプロイの失敗を、修正だけの公開として直しますか？点検に合格すると、そのまま本番へ出し直します。"))
+              void flow.run("hotfix", { text: text.trim() || null });
+          }}
+        >
+          自動で直して公開
+        </Button>
+        {deployButton}
+      </div>
+    </div>
+  );
+}
+
 /** 前回の公開（完了・中止）。公開前の画面の上に結果を出す */
 function LastPublication({
   publication,
@@ -317,9 +374,15 @@ export function PublishRepositoryScreen({
   productionVersion,
   pendingChanges,
   titleOf,
+  deployFailure = null,
+  deployButton,
   className,
 }: {
   flow: PublishFlow;
+  /** 公開の外で起きた本番デプロイの失敗（失敗した実行のURL）。無ければnull（#5715） */
+  deployFailure?: { runUrl: string | null } | null;
+  /** 失敗の欄に並べる「本番へ再デプロイ」 */
+  deployButton?: ReactNode;
   /** いま本番に出ている版。分からなければnull */
   productionVersion: string | null;
   /** 未公開の変更。読み込み中はnull */
@@ -380,6 +443,7 @@ export function PublishRepositoryScreen({
 
       {!active && (
         <>
+          {deployFailure && <DeployFailureBlock flow={flow} runUrl={deployFailure.runUrl} deployButton={deployButton} />}
           {publication && (publication.status === "done" || publication.status === "cancelled") && (
             <LastPublication publication={publication} titleOf={titleOf} />
           )}

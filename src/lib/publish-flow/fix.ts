@@ -348,7 +348,14 @@ async function openIssueNumbers(ctx: Context, numbers: readonly number[]): Promi
   return open;
 }
 
-export type AnswerResult = { ok: true; cancel: boolean } | { ok: false; status: number; message: string };
+export type AnswerResult =
+  | {
+      ok: true;
+      cancel: boolean;
+      /** デプロイ失敗への回答（#5715）。実行は呼び出し側（`advance.ts`）が持つ */
+      recovery?: { kind: "republish"; text: string | null } | { kind: "rollback" };
+    }
+  | { ok: false; status: number; message: string };
 
 const refused = (message: string, status = 409): AnswerResult => ({ ok: false, status, message });
 
@@ -411,6 +418,9 @@ export async function answerPublicationQuestion(input: {
   switch (effect.kind) {
     case "cancel":
       return { ok: true, cancel: true };
+    case "republish":
+    case "rollback":
+      return { ok: true, cancel: false, recovery: effect };
     case "apply_fix":
       if (blocked) await db.publicationFix.update({ where: { id: blocked.id }, data: { status: "approved" } });
       break;

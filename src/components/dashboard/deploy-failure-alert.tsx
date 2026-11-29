@@ -6,6 +6,8 @@ import { ExternalLink, Loader2, Sparkles, TriangleAlert, Wrench } from "lucide-r
 import { RepositoryDeployButton } from "@/components/dashboard/repository-deploy-button";
 import { DeployRecoveryDialog } from "@/components/dashboard/deploy-recovery-dialog";
 import { DeployRecoverySeriesPanel } from "@/components/dashboard/deploy-recovery-series-panel";
+import { usePublishFlow } from "@/hooks/use-publish-flow";
+import { publishScreenHref } from "@/lib/publish-flow/branch";
 import type { DeployFailureAnalysis } from "@/lib/claude/deploy-failure-analysis";
 import {
   buildDeployFailureFixIssueDraft,
@@ -85,6 +87,7 @@ export function DeployFailureAlert({
   className,
 }: DeployFailureAlertProps) {
   const openFixIssue = useContext(DeployFailureFixIssueContext);
+  const publishFlow = usePublishFlow(repositoryFullName);
   const [analysisState, setAnalysisState] = useState<AnalysisState>({ status: "idle" });
   const runId = parseRunIdFromRunUrl(runUrl);
   const analysis = analysisState.status === "done" ? analysisState.analysis : null;
@@ -158,8 +161,18 @@ export function DeployFailureAlert({
         )}
       </p>
 
-      {/* 主要操作は「AIに修正を依頼」（#3998）。再デプロイと既存PRからの復旧は補助操作として残す */}
-      <DeployRecoverySeriesPanel repositoryFullName={repositoryFullName} runId={runId} block={compact} />
+      {/* 主要操作は「AIに修正を依頼」（#3998）。再デプロイと既存PRからの復旧は補助操作として残す。
+          新方式の公開のリポジトリでは、直すのは公開画面の「自動で直して公開」（修正だけの公開。#5715）だけにする */}
+      {publishFlow.hidesLegacy ? (
+        <p className="text-sm">
+          <a href={publishScreenHref(repositoryFullName)} className="font-semibold text-primary underline-offset-2 hover:underline">
+            公開画面で直す
+          </a>
+          <span className="ml-1.5 text-muted-foreground">（修正だけの公開として、点検から本番反映まで同じ流れで出し直します）</span>
+        </p>
+      ) : (
+        <DeployRecoverySeriesPanel repositoryFullName={repositoryFullName} runId={runId} block={compact} />
+      )}
 
       <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2", compact && "flex-col items-stretch")}>
         <RepositoryDeployButton
@@ -170,7 +183,7 @@ export function DeployFailureAlert({
           isPending={isPending}
           onTriggered={onTriggered}
         />
-        <DeployRecoveryDialog repositoryFullName={repositoryFullName} block={compact} />
+        {!publishFlow.hidesLegacy && <DeployRecoveryDialog repositoryFullName={repositoryFullName} block={compact} />}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           {runId !== null && (
             <button

@@ -20,7 +20,9 @@ const world = vi.hoisted(() => ({
   mergeable: true,
   labelled: [] as number[],
   merged: false,
-  deploy: null as null | { id: number; status: string; conclusion: string; createdAt: string; headSha: string },
+  deploy: null as null | { id: number; status: string; conclusion: string; createdAt: string; headSha: string; htmlUrl?: string },
+  deployText: "deploy",
+  created: [] as Record<string, unknown>[],
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -58,8 +60,8 @@ function table(rows: () => Record<string, unknown>[]) {
   };
 }
 
-vi.mock("@/lib/db", () => ({
-  db: {
+vi.mock("@/lib/db", () => {
+  const db = {
     publicationFix: table(() => world.fixes),
     publicationQuestion: table(() => world.questions),
     publicationTask: {
@@ -72,6 +74,11 @@ vi.mock("@/lib/db", () => ({
       findFirst: async () => null,
       update: async ({ data }: { data: Record<string, unknown> }) => Object.assign(world.publication, data),
       updateMany: async () => ({ count: 1 }),
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { id: `h${world.created.length + 1}`, ...data };
+        world.created.push(row);
+        return row;
+      },
     },
     publicationEvent: { create: async ({ data }: { data: { message: string } }) => world.events.push(data.message) },
     publicationCheck: {
@@ -85,8 +92,10 @@ vi.mock("@/lib/db", () => ({
       updateMany: async () => ({ count: 0 }),
     },
     issue: { findMany: async () => world.labelled.map((number) => ({ number, title: "" })), findFirst: async () => null },
-  },
-}));
+    $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(db),
+  };
+  return { db };
+});
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: async () => "token" }));
 vi.mock("@/lib/publish-flow/flow-setting", () => ({ isPublishFlowEnabled: async () => true }));
 vi.mock("@/lib/publish-flow/push", () => ({ sendPublishPush: async () => undefined }));
@@ -95,7 +104,12 @@ vi.mock("@/lib/publish-flow/github", () => ({
   fetchWorkflowRunByTitle: async () => null,
   mergeIntoBranch: mocks.mergeIntoBranch,
 }));
-vi.mock("@/lib/github/actions-api", () => ({ mergePullRequest: mocks.merge, closePullRequest: vi.fn() }));
+vi.mock("@/lib/github/actions-api", () => ({
+  mergePullRequest: mocks.merge,
+  closePullRequest: vi.fn(),
+  fetchWorkflowRunJobs: async () => [{ id: 5, name: "build", conclusion: "failure" }],
+  fetchWorkflowJobLogs: async () => "Error: build failed",
+}));
 vi.mock("@/lib/github/workflow-dispatch", () => ({ dispatchWorkflow: mocks.dispatch }));
 vi.mock("@/lib/github/branches-api", () => ({
   compareBranches: async (_o: string, _r: string, base: string, head: string) => world.compare[`${base}...${head}`] ?? { aheadBy: 0, files: [] },
@@ -112,7 +126,7 @@ vi.mock("@/lib/github/release-api", () => ({
   fetchMainHeadSha: async () => world.main,
   fetchComparePatches: async () => ({}),
   fetchFileTextAtRef: async (_o: string, _r: string, path: string, sha: string) =>
-    path === "package.json" ? JSON.stringify({ version: world.versions[sha] }) : "deploy",
+    path === "package.json" ? JSON.stringify({ version: world.versions[sha] }) : world.deployText,
   fetchOpenPullRequestsForBase: async () => world.openPrs,
   fetchPullMergeInfo: async () => ({ mergeCommitSha: "9".repeat(40) }),
   fetchPullRequestCiState: async () => ({ mergeable: world.mergeable, ciChecks: world.ci }),
@@ -160,6 +174,8 @@ beforeEach(() => {
     labelled: [],
     merged: false,
     deploy: null,
+    deployText: "deploy",
+    created: [],
     fixes: [],
     questions: [],
     branches: {},
@@ -474,5 +490,67 @@ describe("advanceの自動修正と質問", () => {
     expect(mocks.merge).toHaveBeenCalledWith("guchi-apps", "issue-deck", 20, "token", synced);
     expect(world.publication.status).toBe("done");
     expect(world.fixes.at(-1)).toMatchObject({ mode: "reapply", status: "queued", commits: `${SHA("1")}..${SHA("2")}` });
+  });
+});
+
+describe("本番反映の失敗（#5715）", () => {
+  /** 点検・版上げを通してmainへマージした状態にする */
+  async function mergeToMain() {
+    await advancePublication("p1");
+    pushVersionCommit();
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ step: "release", mergeSha: "mergesha" });
+  }
+
+  it("デプロイが失敗したら直すか戻すかを聞き、再実行が成功すれば質問を閉じて完了する", async () => {
+    await mergeToMain();
+    world.deploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01", headSha: "mergesha", htmlUrl: "run1" };
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "your_turn" });
+    expect(world.questions).toHaveLength(1);
+    // deploy.ymlが前の版へのデプロイに対応していないので、選べるのは直す方だけ
+    expect((world.questions[0].options as { key: string }[]).map((o) => o.key)).toEqual(["republish"]);
+
+    world.deploy = { id: 2, status: "completed", conclusion: "success", createdAt: "2026-01-02", headSha: "mergesha" };
+    await advancePublication("p1");
+    expect(world.questions[0].answerKey).toBe("superseded");
+    expect(world.publication).toMatchObject({ status: "done" });
+  });
+
+  it("「前の版へ戻す」は前の版のタグでデプロイを起動し、成功を見届けて中止（戻した）で閉じる", async () => {
+    world.deployText = "on:\n  workflow_dispatch:\n    inputs:\n      rollback_ref:\n        type: string\njobs:\n";
+    await mergeToMain();
+    world.deploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01T00:00:00Z", headSha: "mergesha", htmlUrl: "run1" };
+    await advancePublication("p1");
+    const question = world.questions[0];
+    expect((question.options as { key: string }[]).map((o) => o.key)).toEqual(["republish", "rollback"]);
+
+    mocks.dispatch.mockClear();
+    const result = await answerPublication("p1", { questionId: question.id as string, choice: "rollback", text: null, userId: "u1" });
+    expect(result.ok).toBe(true);
+    expect(mocks.dispatch).toHaveBeenCalledWith("guchi-apps", "issue-deck", "deploy.yml", "main", { rollback_ref: "v1.0.0" }, "token");
+    expect(world.publication).toMatchObject({ rollbackTag: "v1.0.0", status: "running" });
+
+    world.deploy = { id: 3, status: "completed", conclusion: "success", createdAt: new Date().toISOString(), headSha: "mergesha", htmlUrl: "run3" };
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "cancelled", activeKey: null });
+    expect(String(world.publication.reason)).toContain("前の版v1.0.0へ戻しました");
+  });
+
+  it("「自動で直して再公開」は失敗した公開を引き継ぎで閉じ、mainから直す修正だけの公開を作る", async () => {
+    await mergeToMain();
+    world.deploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01", headSha: "mergesha", htmlUrl: "run1" };
+    await advancePublication("p1");
+    const question = world.questions[0];
+
+    const result = await answerPublication("p1", { questionId: question.id as string, choice: "republish", text: "ビルドだけ直して", userId: "u1" });
+    expect(result.ok).toBe(true);
+    expect(world.publication).toMatchObject({ status: "cancelled", activeKey: null });
+    expect(world.created).toHaveLength(1);
+    expect(world.created[0]).toMatchObject({ kind: "hotfix", frozenSha: "main1", originPublicationId: "p1", step: "fix" });
+    const fix = world.fixes.at(-1)!;
+    expect(fix).toMatchObject({ status: "pending", userOrdered: true });
+    expect(String(fix.instruction)).toContain("失敗したジョブ: build");
+    expect(String(fix.instruction)).toContain("利用者の指示: ビルドだけ直して");
   });
 });

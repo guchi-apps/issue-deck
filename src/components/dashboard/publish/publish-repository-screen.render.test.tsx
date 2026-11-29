@@ -25,6 +25,8 @@ function publication(extra: Partial<PublicationView> = {}): PublicationView {
     tasks: [],
     waivedReview: false,
     bumpKind: null,
+    kind: "release",
+    rollbackTag: null,
     contents: { pullRequests: [], issues: [] },
     startedAt: "2026-11-29T00:00:00Z",
     finishedAt: null,

@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
+import { PUBLISH_FLOW_RECOVERY_MESSAGE } from "@/lib/publish-flow/branch";
+import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import { DEPLOY_RECOVERY_SCOPE_DEVELOP, parseDeployRecoveryScope } from "@/lib/deploy-recovery-main-merge";
 import {
   findLatestDeployRecoverySeries,
@@ -63,6 +65,10 @@ export async function POST(request: NextRequest) {
   if (scope === null) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const repository = await findRepository(userId, owner, repo);
   if (!repository) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  // 新方式の公開のリポジトリでは、デプロイ失敗は公開画面の「自動で直して公開」（修正だけの公開）で直す（#5715）
+  if (await isPublishFlowEnabled(`${owner}/${repo}`)) {
+    return NextResponse.json({ error: "refused", message: PUBLISH_FLOW_RECOVERY_MESSAGE }, { status: 409 });
+  }
 
   try {
     const token = await getInstallationToken(repository.installation.installationId);

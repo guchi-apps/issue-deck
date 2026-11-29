@@ -76,6 +76,8 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
     tasks: row.tasks.map((t) => ({ kind: t.kind as "manual" | "post_release", issueNumber: t.issueNumber, title: t.title })),
     waivedReview: row.waivedReview,
     bumpKind: isBumpKind(row.bumpKind) ? row.bumpKind : null,
+    kind: row.kind === "hotfix" ? "hotfix" : "release",
+    rollbackTag: row.rollbackTag,
     contents: readContents(row.contents),
     startedAt: row.createdAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,

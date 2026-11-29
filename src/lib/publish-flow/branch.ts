@@ -37,3 +37,6 @@ export function publishVersionRunTitle(branch: string, sha: string): string {
 
 export const PUBLISH_FLOW_ENABLED_MESSAGE =
   "このリポジトリは新方式の公開フローを使うため、旧方式のリリースは開始できません。公開画面の「公開する」を使うか、旧方式へ戻してから実行してください";
+
+export const PUBLISH_FLOW_RECOVERY_MESSAGE =
+  "このリポジトリは新方式の公開フローを使うため、本番デプロイの失敗は公開画面の「自動で直して公開」で直します";
