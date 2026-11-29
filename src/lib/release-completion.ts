@@ -305,6 +305,26 @@ const FIX_WORKING = new Set(["issue_created", "fix_in_progress"]);
 const FIX_CHECKING = new Set(["fix_merged", "rebuilding", "reverifying"]);
 
 /**
+ * 再検証中の修正系列が、自分では進めない実行障害の待ちか。`judge`は通常の検証結果の判断（自動の再実行・停止）に任せる。
+ * `stop`はその判断だと指摘の起案へ回ってしまう組み合わせ（系列がまだ生きているので重ねて起案しない）。該当しなければnull
+ */
+function reverificationRerunWait(checks: CompletionChecks | null): "judge" | "stop" | null {
+  if (checks === null) return null;
+  const { aiReview, integration, findingCount } = checks;
+  const integrationOk = integration === "passed" || integration === "not_applicable";
+  // `not_applicable`は全体レビューを承知で外した場合。系列は失敗の記録を見て待ち続ける
+  if (integrationOk) {
+    if (aiReview === "not_applicable") return "judge";
+    if (aiReview !== "failed") return null;
+    return findingCount > 0 ? "stop" : "judge";
+  }
+  // 統合検証の実行障害。全体レビューが終わっていないか指摘があるなら、系列の判断を待つ
+  if ((integration !== "failed" && integration !== "needs_check") || checks.integrationFailureKind !== "execution") return null;
+  if (aiReview === "passed" || aiReview === "not_applicable") return "judge";
+  return aiReview === "failed" ? "stop" : null;
+}
+
+/**
  * 候補の段階（本番マージ前）の1巡ぶんの判断。本番へ出したあと（`releasing`以降）は
  * `decideDeployRecoveryRelease`、引き継いだ本番復旧は引き継ぎ先の状態で決めるので、ここでは扱わない。
  *
@@ -404,7 +424,15 @@ export function decideReleaseCompletion(
     // 内部確認の完了待ちは確認が済めば次の巡回で進み、無関係な変更の判断は人が「含めて反映」を押せば進む
     return { action: "wait", status: "awaiting_decision", note: series.stopReason };
   }
-  if (series && FIX_CHECKING.has(series.status)) return { action: "wait", status: "checking", note: null };
+  // 再検証が実行障害で終わった系列は`reverifying`のまま再実行を待つ（`decideReverificationFollowUp`の`wait_rerun`）。
+  // 再実行するのはこの完了系列なので、ここで待つと互いに待ち合って進まない（aide RC-49）。下の検証結果の判断へ通す
+  const rerunWait = series?.status === "reverifying" ? reverificationRerunWait(observation.checks) : null;
+  if (rerunWait === "stop") {
+    return approvalRun
+      ? { action: "stop", reason: "approval_checks_failed", detail: "全体レビュー・統合検証" }
+      : { action: "stop", reason: "execution_failure" };
+  }
+  if (series && FIX_CHECKING.has(series.status) && rerunWait === null) return { action: "wait", status: "checking", note: null };
   if (series && series.status === "stopped" && series.stopReason) {
     // 再検証で指摘が残った停止は、下の検証結果から次の世代を起案する。それ以外（準備の失敗・PRが閉じられた等）は人へ
     if (series.stopReason === NOTHING_TO_ADD_REASON) {
