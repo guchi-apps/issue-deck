@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { requestReleaseFixJob } from "@/lib/dispatch/release-fix-jobs";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { compareBranches } from "@/lib/github/branches-api";
+import { GithubApiError } from "@/lib/github/github-api-error";
 import { createPullRequest, deleteBranch, fetchBranchHeadSha, fetchComparePatches, fetchPullMergeInfo } from "@/lib/github/release-api";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
 import {
@@ -24,6 +25,7 @@ import {
 import { parseReleaseFixReport, type ReleaseFixReport } from "@/lib/publish-flow/fix-report";
 import { findRiskyChanges } from "@/lib/publish-flow/fix-risk";
 import { findPullRequestNumberByHead, mergeIntoBranch } from "@/lib/publish-flow/github";
+import { sendPublishPush } from "@/lib/publish-flow/push";
 import { fileFollowUp, fileManualTasks, filePostRelease } from "@/lib/publish-flow/tasks";
 import type { PublishQuestionKind, PublishQuestionOption } from "@/lib/publish-flow/types";
 
@@ -51,6 +53,12 @@ const ACTIVE_FIX_STATUSES = ["pending", "queued", "reporting", "pushed", "approv
 /** ジョブが終わってから結果の記録を待つ時間 */
 const RESULT_GRACE_MS = 10 * 60_000;
 const LOCK_MS = 3 * 60_000;
+const REJECTED_STATUSES = [404, 405, 409, 422];
+
+/** 時間をおいても同じ結果になる、GitHubの拒否 */
+export function isRejectedByGithub(error: unknown): error is GithubApiError {
+  return error instanceof GithubApiError && REJECTED_STATUSES.includes(error.status);
+}
 
 /** 公開ごとの排他。取れた呼び出しだけが実行する。取れなければnull */
 export async function withPublicationLock<T>(publicationId: string, work: () => Promise<T>): Promise<{ value: T } | null> {
@@ -171,10 +179,12 @@ export async function startAutoFix(
 }
 
 async function finishFix(fix: PublicationFix, status: string, message: string): Promise<FixStep> {
-  await db.publicationFix.update({
-    where: { id: fix.id },
+  // 読んだ後に終了報告が届いていれば（`queued`→`reporting`）、上書きせず次の呼び出しで報告を処理する
+  const updated = await db.publicationFix.updateMany({
+    where: { id: fix.id, status: fix.status },
     data: { status, finishedAt: fix.finishedAt ?? new Date(), ...(fix.costUsd === null && status === "failed" ? { costUsd: fix.budgetUsd } : {}) },
   });
+  if (updated.count !== 1) return { kind: "wait" };
   await recordPublicationEvent(fix.publicationId, "fix", message);
   return { kind: "recheck", message };
 }
@@ -313,6 +323,36 @@ async function settleFixReport(ctx: Context, publication: Publication, fix: Publ
 }
 
 /**
+ * 終わった公開の後処理がGitHubに拒まれたら、何度やり直しても同じなので打ち切る。developへ戻すPRが
+ * 作れないだけならIssueに残し、それもできなければ履歴と通知を1回だけ残す
+ */
+async function giveUpFixReport(ctx: Context, publication: Publication, fix: PublicationFix, error: GithubApiError): Promise<void> {
+  let filed = false;
+  if (DEVELOP_MODES.includes(fix.mode)) {
+    try {
+      await finishDevelopFix(ctx, publication, fix, false);
+      filed = true;
+    } catch (retry) {
+      if (!isRejectedByGithub(retry)) throw retry;
+    }
+  }
+  const updated = await db.publicationFix.updateMany({ where: { id: fix.id, status: "reporting" }, data: { status: "failed" } });
+  if (updated.count !== 1 || filed) return;
+  const reason = [
+    `修正の後処理をGitHubに拒まれたため打ち切りました。手で確認してください（ブランチ ${fix.pushBranch}${fix.commits ? `・コミット ${fix.commits}` : ""}）`,
+    error.message.slice(0, 500),
+  ].join("\n");
+  await recordPublicationEvent(publication.id, "gave_up", reason);
+  await sendPublishPush({
+    repositoryFullName: publication.repositoryFullName,
+    publicationId: publication.id,
+    kind: "your_turn",
+    version: publication.version,
+    reason,
+  });
+}
+
+/**
  * `advance`が拾わない修正の後始末。developへ戻すもの（公開は終わっている）と、公開の完了後に残った報告。
  * 結果が届かないまま終わったdevelopへ戻すジョブはIssueに残す
  */
@@ -335,9 +375,23 @@ export async function sweepDevelopFixes(): Promise<void> {
         if (fix.status === "pending" && Date.now() - (fix.createdAt?.getTime() ?? 0) < RESULT_GRACE_MS) return;
         const ctx = await loadFixContext(publication.repositoryFullName);
         if (!ctx) return;
-        if (fix.status === "reporting") return settleFixReport(ctx, publication, fix);
-        await finishDevelopFix(ctx, publication, fix, false);
-        await db.publicationFix.update({ where: { id: fix.id }, data: { status: "failed", finishedAt: new Date() } });
+        if (fix.status !== "reporting") {
+          // 結果が届かない・起こせなかったもの。条件付きで引き取り、報告ありと同じ後処理へ回す（報告が無ければIssueに残す）。
+          // 受け口は排他を取らないので、読んだ後に届いた報告は上書きしない
+          const claimed = await db.publicationFix.updateMany({
+            where: { id: fix.id, status: fix.status },
+            data: { status: "reporting", finishedAt: new Date() },
+          });
+          if (claimed.count !== 1) return;
+        }
+        const stored = await db.publicationFix.findFirst({ where: { id: fix.id } });
+        if (!stored) return;
+        try {
+          await settleFixReport(ctx, publication, stored);
+        } catch (error) {
+          if (!isRejectedByGithub(error)) throw error;
+          await giveUpFixReport(ctx, publication, stored, error);
+        }
       });
     } catch (error) {
       console.error("[publish-flow] 修正の後始末に失敗しました。次の巡回でやり直します", row.id, error);

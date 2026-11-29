@@ -44,7 +44,6 @@ import {
   judgePrerequisites,
   judgeVerification,
   parsePublishContents,
-  summarizeChecks,
 } from "@/lib/publish-flow/decide";
 import {
   type AnswerRecord,
@@ -55,6 +54,7 @@ import {
   findActiveFix,
   findOpenQuestion,
   type FixStep,
+  isRejectedByGithub,
   loadFixContext as loadContext,
   loadFixes,
   progressFix,
@@ -97,7 +97,8 @@ const ACTIVE_STATUSES: PublishStatus[] = ["running", "your_turn"];
 const RESULT_GRACE_MS = 10 * 60_000;
 /** 1回の呼び出しで続けて進める回数の上限 */
 const MAX_TICKS = 8;
-const REJECTED_STATUSES = [404, 405, 409, 422];
+/** 戻すデプロイの起動を依頼してから、実行が現れるのを待つ時間。過ぎても無ければ起動していないとみなす */
+const ROLLBACK_LAUNCH_GRACE_MS = 5 * 60_000;
 
 type Context = { owner: string; repo: string; token: string };
 
@@ -123,6 +124,28 @@ async function stop(publication: Publication, reason: string, reasonKind: "stopp
     reason,
   });
   return "stay";
+}
+
+/**
+ * 修正の工程にする。**`status`と理由には触れない**——ここで進行中へ戻すと、後処理がGitHubに拒まれ続ける
+ * 間、巡回のたびに「あなたの番」へ戻り直して通知が鳴る（#5745）
+ */
+async function markFixStep(publication: Publication): Promise<void> {
+  if (publication.step !== "fix") await db.publication.update({ where: { id: publication.id }, data: { step: "fix" } });
+}
+
+/**
+ * 公開前の手作業を「完了した」と答えた修正だけの公開は、まだ差分が無い（PRを作れない）。手作業の後の状態で
+ * 修正を作り直す（#5745）
+ */
+async function redoFixAfterManual(publication: Publication): Promise<boolean> {
+  const last = (await loadFixes(publication.id)).filter((f) => f.mode === "fix").at(-1);
+  if (last?.status !== "manual") return false;
+  const done = await db.publicationQuestion.findFirst({ where: { publicationId: publication.id, fixId: last.id, answerKey: "done" } });
+  if (!done) return false;
+  await createPendingFix(publication, { userOrdered: true, instruction: `${last.instruction}\n公開前の手作業は完了しています。` });
+  await recordEvent(publication.id, "fix", "手作業の完了を受けて、修正を作り直します");
+  return true;
 }
 
 async function wait(publication: Publication): Promise<Tick> {
@@ -162,10 +185,11 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
         // 修正が質問や手作業を返していれば、そちらを出す
         const open = await findOpenQuestion(publication.id);
         if (open) return stop(publication, open.question, "question");
+        if (await redoFixAfterManual(publication)) return "continue";
         return stop(publication, "修正を作れませんでした。直し方を変えるには中止して、もう一度デプロイ失敗から直してください");
       }
       const target = { prNumber: await originPullRequestNumber(publication), baseSha: publication.frozenSha, headSha: head };
-      await setRunning(publication, { step: "fix" });
+      await markFixStep(publication);
       return onFixStep(publication, target, await progressFix(ctx, publication, fix, target));
     }
   }
@@ -579,6 +603,12 @@ async function runRollback(ctx: Context, publication: Publication, mergeSha: str
   return "stay";
 }
 
+/** 起動を依頼した時刻より後に作られたデプロイがあるか。失敗した実行の再実行は作成時刻が変わらないので数えない */
+async function rollbackLaunched(ctx: Context, mergeSha: string, requestedAt: Date): Promise<boolean> {
+  const runs = await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token);
+  return runs.some((run) => new Date(run.createdAt).getTime() >= requestedAt.getTime() - 5_000);
+}
+
 /**
  * 前の版へ戻すデプロイを起動する（利用者が「前の版へ戻す」と答えた）。起動の前に記録を残し、
  * やり直したときは記録より後の実行があれば起動し直さない。回答済みにするのは起動できてから
@@ -588,13 +618,12 @@ async function startRollback(ctx: Context, publication: Publication, answer: Ans
   const plan = await planRollback(ctx, { baseSha: publication.baseSha, mergeSha: publication.mergeSha });
   if (!plan.ok) return refuse(plan.reason);
   const previous = publication.rollbackRequestedAt;
-  const dispatched =
-    previous !== null &&
-    previous !== undefined &&
-    (await fetchDeployRunsForSha(ctx.owner, ctx.repo, publication.mergeSha, ctx.token)).some(
-      (run) => new Date(run.createdAt).getTime() >= previous.getTime() - 5_000,
-    );
+  const dispatched = previous ? await rollbackLaunched(ctx, publication.mergeSha, previous) : false;
   if (!dispatched) {
+    // 起動した可能性がある直前の依頼は、実行が現れるまで待つ。すぐ起動し直すと二重になる
+    if (previous && Date.now() - previous.getTime() < ROLLBACK_LAUNCH_GRACE_MS) {
+      return refuse("直前の起動の結果を確認しています。数分待ってから、もう一度回答してください");
+    }
     await db.publication.update({ where: { id: publication.id }, data: { rollbackTag: plan.tag, rollbackRequestedAt: new Date() } });
     try {
       await dispatchWorkflow(ctx.owner, ctx.repo, "deploy.yml", "main", { rollback_ref: plan.tag }, ctx.token);
@@ -619,9 +648,18 @@ async function startRollback(ctx: Context, publication: Publication, answer: Ans
 /** マージ後: デプロイと稼働版を確かめ、mainをdevelopへ戻す */
 async function runRelease(ctx: Context, publication: Publication, mergeSha: string): Promise<Tick> {
   if (publication.rollbackTag && publication.rollbackRequestedAt) {
-    // 質問が開いたままなら起動の記録だけが残っている。利用者がもう一度回答するまで待つ
-    if ((await findOpenQuestion(publication.id))?.kind === "deploy_failed") return "stay";
-    return runRollback(ctx, publication, mergeSha);
+    const unconfirmed = await findOpenQuestion(publication.id);
+    if (unconfirmed?.kind !== "deploy_failed") return runRollback(ctx, publication, mergeSha);
+    // 質問が開いたままなら、起動の成否が分からず記録だけが残っている
+    if (await rollbackLaunched(ctx, mergeSha, publication.rollbackRequestedAt)) {
+      await supersedeQuestion(unconfirmed.id);
+      await setRunning(publication);
+      await recordEvent(publication.id, "rollback_requested", "前の版へ戻すデプロイが始まっていたため、続けて見届けます");
+      return "continue";
+    }
+    if (Date.now() - publication.rollbackRequestedAt.getTime() < ROLLBACK_LAUNCH_GRACE_MS) return "stay";
+    // 起動していない。記録を消して通常の確認へ戻す（失敗したデプロイの再実行が成功すれば先へ進む）
+    await db.publication.update({ where: { id: publication.id }, data: { rollbackTag: null, rollbackRequestedAt: null } });
   }
   const deployText = await fetchFileTextAtRef(ctx.owner, ctx.repo, ".github/workflows/deploy.yml", mergeSha, ctx.token);
   const hasVersionCheckWorkflow =
@@ -702,7 +740,7 @@ async function tick(ctx: Context, publication: Publication): Promise<Tick> {
   const activeFix = findActiveFix(await loadFixes(publication.id));
   if (activeFix) {
     const target = { prNumber, baseSha: base, headSha: head };
-    await setRunning(publication, { step: "fix" });
+    await markFixStep(publication);
     return onFixStep(publication, target, await progressFix(ctx, publication, activeFix, target));
   }
 
@@ -755,7 +793,7 @@ export async function advancePublication(publicationId: string): Promise<void> {
   } catch (error) {
     console.error("[publish-flow] 公開を進められませんでした", publicationId, error);
     // GitHubが操作を拒んだ場合は理由を出して止まる（次の巡回でもやり直す）。一時的な失敗は黙ってやり直す
-    if (error instanceof GithubApiError && REJECTED_STATUSES.includes(error.status)) {
+    if (isRejectedByGithub(error)) {
       const publication = await db.publication.findUnique({ where: { id: publicationId } });
       if (publication && ACTIVE_STATUSES.includes(publication.status as PublishStatus)) {
         await stop(publication, `GitHubが操作を拒みました: ${error.message.slice(0, 500)}`);
