@@ -9,12 +9,14 @@ const jobFindFirst = vi.fn();
 const jobCreate = vi.fn();
 const jobUpdateMany = vi.fn();
 const verificationUpdateMany = vi.fn();
+const settingFindUnique = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
     dispatchHost: { findMany: hostFindMany },
     dispatchJob: { findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany },
     releaseVerification: { updateMany: verificationUpdateMany },
+    appSetting: { findUnique: settingFindUnique },
   },
 }));
 vi.mock("@/lib/dispatch/jobs", () => ({ expireStaleDispatchJobs: vi.fn().mockResolvedValue(0) }));
@@ -39,6 +41,7 @@ beforeEach(() => {
   verificationUpdateMany.mockResolvedValue({ count: 1 });
   jobFindFirst.mockResolvedValue(null);
   jobUpdateMany.mockResolvedValue({ count: 0 });
+  settingFindUnique.mockResolvedValue(null);
 });
 
 describe("buildReleaseVerifyActiveKey", () => {
@@ -88,6 +91,24 @@ describe("requestReleaseVerifyJob", () => {
     const result = await requestReleaseVerifyJob({ ...target, repoFullName: "guchi-apps/asset-manager" }, NOW);
     expect(result).toMatchObject({ ok: true, outcome: "queued" });
     expect(jobCreate).toHaveBeenCalled();
+  });
+
+  it("設定の実行ホスト（#5721）があれば、DeskMiniより先にそのホストへ積む", async () => {
+    hostFindMany.mockResolvedValue([host(), host({ name: "macmini" })]);
+    settingFindUnique.mockResolvedValue({ releaseReviewHost: "macmini", releaseReviewHostFallback: true });
+    jobCreate.mockResolvedValue({ id: "j3" });
+    await requestReleaseVerifyJob(target, NOW);
+    expect(jobCreate.mock.calls[0][0].data).toMatchObject({ targetHost: "macmini" });
+  });
+
+  it("設定の実行ホストが使えず「実行しない」なら、積まずに理由付きのfailedを残す（#5721）", async () => {
+    hostFindMany.mockResolvedValue([host()]);
+    settingFindUnique.mockResolvedValue({ releaseReviewHost: "macmini", releaseReviewHostFallback: false });
+    const result = await requestReleaseVerifyJob(target, NOW);
+    expect(result).toMatchObject({ ok: false, rejection: "no_host" });
+    expect(jobCreate).not.toHaveBeenCalled();
+    expect(verificationUpdateMany.mock.calls[0][0].data).toMatchObject({ state: "failed" });
+    expect(verificationUpdateMany.mock.calls[0][0].data.message).toContain("Mac mini");
   });
 
   it("根拠付きの対象外（アーカイブ等）だけがnot_applicableになる", async () => {

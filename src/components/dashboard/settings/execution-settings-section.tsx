@@ -23,6 +23,7 @@ import {
   SettingsCard,
   StickySaveBar,
 } from "@/components/dashboard/settings/ai-model-layout";
+import { ReleaseReviewSettingsCard } from "@/components/dashboard/settings/release-review-settings-card";
 import { PlanReviewAutoReflectField } from "@/components/dashboard/settings/plan-review-auto-reflect-field";
 import { CodeReviewRecommendField } from "@/components/dashboard/settings/code-review-recommend-field";
 import { ExecutionFlowOverview } from "@/components/dashboard/settings/execution-flow-overview";
@@ -60,7 +61,6 @@ import {
   type PlanReviewAgent,
   type PlanReviewAgentSetting,
 } from "@/lib/app-settings";
-import { describeReleaseReviewAssignee, resolveReleaseReviewAssignee } from "@/lib/release-review-assignee";
 import { countProcessOverrides, NO_AI_PROVIDER_OVERRIDES, type AiProviderOverrides } from "@/lib/execution-flow-settings";
 
 export type AppSettingsValues = {
@@ -136,6 +136,7 @@ const AI_SECTION_NAV = [
   { id: "subpc-model-settings", label: "② ローカル" },
   { id: "github-actions-settings", label: "② GitHub Actions" },
   { id: "app-ai-settings", label: "② アプリ内AI" },
+  { id: "release-review-settings", label: "② 本番レビュー" },
   { id: "process-override-settings", label: "③ 個別設定" },
   { id: "execution-flow-summary", label: "いまの実行内容" },
 ] as const;
@@ -766,12 +767,7 @@ export function ExecutionSettingsSection({
                 <SelectContent>{APP_AI_MODEL_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
               </Select>
               <AppAiRuntimeNote model={appAiModelReasoning} />
-              {/* リリースPRの全体AIレビュー（#4238）の担当は、この設定で決まる。画面の表示と実際に積むジョブは同じ関数を使う */}
-              <p className="text-xs text-muted-foreground" data-testid="release-review-assignee">
-                リリース全体レビューの担当（実効）:{" "}
-                {describeReleaseReviewAssignee(resolveReleaseReviewAssignee({ appAiModelReasoning, aiExecutionProvider }))}
-                （公開承認の自動化がONの間は、この設定にかかわらずCodexで実行します）
-              </p>
+              {/* 全体レビューの担当・実行ホストは「本番レビュー」カード（#5721）。既定ではこの設定に従う */}
             </SettingField>
 
             {/* 判定に使うAI（#3189・#3245）。**選ばれる側のモデルではなく、選ぶ側。**
@@ -803,6 +799,8 @@ export function ExecutionSettingsSection({
 
           </div>
         </SettingsCard>
+
+        <ReleaseReviewSettingsCard />
 
         <PlanReviewSettingsBlock
           aiExecutionProvider={aiExecutionProvider}

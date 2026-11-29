@@ -74,6 +74,13 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
   `activeKey`は`release_review:owner/repo#PR@base:head`。積めない理由（能力ホスト無し・Codex未対応）は**`ai_review`を`failed`（理由付き）で記録**する
 - **担当は`resolveReleaseReviewAssignee`（`src/lib/release-review-assignee.ts`）。** 設定の「アプリ内AI：原因診断・新規アプリ相談」（`appAiModelReasoning`）に従い、
   OpenAI系ならCodex、それ以外はClaude Code。AIモデル設定画面は同じ関数で実効担当を表示する。モデルは`DispatchJob.claudeModel`／`codexModel`に載り、結果の`agent`（`claude:opus`など）として記録される
+- **担当と実行ホストは設定＞AI・モデル＞「本番レビュー」カードで変えられる**（#5721。値は`AppSetting.releaseReview*`、解釈は`src/lib/release-review-execution.ts`、
+  読み書きは`/api/settings/release-review-execution`で即時保存）。担当を「Claude Code」「Codex」に明示するとアプリ内AIの設定より優先し、
+  既定の「アプリ内AI（推論）に従う」は上の動きのまま。**実行ホスト**は既定の「自動（DeskMini優先）」か`DispatchHost.name`で、統合検証
+  （`pickReleaseVerifyHost`）が先に`requiredHosts`（リポジトリ別の許可ホスト）で絞ってから設定のホストを選ぶ。全体レビューは
+  **統合検証を実行したホスト（証跡の在りか。#4763）→設定のホスト→表示順の先頭**の順（純関数`pickReleaseReviewTargetHost`）。
+  自動再評価の`requiredHost`はこれより優先する。設定のホストが使えないとき、「他のホストで実行する」（既定）は先頭へ選び直し、
+  「実行しない」は積まずに理由付きの`failed`を記録する（Mac miniで動かしたいiOS検証などを、黙ってDeskMiniで通さないため）
 - サブPCのpoller（`DISPATCH_POLLER_VERSION=36`以降・`releaseReview`を申告→`DispatchHost.releaseReviewCapable`）が`scripts/run-release-review.sh`をtmuxで起動する。
   `base...head`の差分を読み取り専用のAI（Claudeは`Read`・`Grep`・`Glob`のみ許可）へ渡す。
   **差分は1バッチ既定100,000文字（`ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES`）かつ既定15ファイル（`ISSUE_DECK_RELEASE_REVIEW_MAX_FILES_PER_BATCH`。小さい変更が多いとAIが確認実績を省略しやすいため。#5597）でバッチに分けて順に確認し、容量を超えた分も黙って除外せず次のバッチで確認する**（#4615）。

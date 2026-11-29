@@ -589,6 +589,15 @@ model AppSetting {
   // モデル（appAiModel）に従う従来どおりの経路、"jev"はTypeSafeのJev。**既定は"app-ai"**——
   // JevはTYPESAFE_API_KEYが要る外部サービスで、未設定の環境では黙って従来経路へ倒れる。
   modelPickEngine                  String  @default("app-ai")
+  // 本番レビュー（リリース候補の統合検証・全体レビュー）の担当と実行ホスト（#5721）。
+  // 担当は"inherit"（アプリ内AI〈推論〉に従う＝従来）・"claude"・"codex"。モデルは担当を
+  // 明示したときだけ使う。ホストは"auto"（DeskMini優先＝従来）かDispatchHost.name。
+  // fallbackがtrueなら指定ホストが使えないとき自動と同じ順で選び直し、falseなら積まずに失敗を記録する。
+  releaseReviewAgent               String  @default("inherit")
+  releaseReviewClaudeModel         String  @default("sonnet")
+  releaseReviewCodexModel          String  @default("gpt-6.1-terra")
+  releaseReviewHost                String  @default("auto")
+  releaseReviewHostFallback        Boolean @default(true)
   // サブPCへディスパッチしたジョブを同時に何本まで走らせるか（#1179）。**定数で埋め込まない。**
   // CPUの載せ替えで変わる値で、埋め込むと作り直しになる（#1176）。既定の3はRyzen 5 PRO 4650G
   // （6C/12T）での実測（guchi-apps/subpc#19・#1812）にもとづく。根拠はsrc/lib/app-settings.ts。
