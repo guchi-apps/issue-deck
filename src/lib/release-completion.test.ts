@@ -191,6 +191,23 @@ describe("decideReleaseCompletion", () => {
     expect(decision).toEqual({ action: "stop", reason: "execution_failure" });
   });
 
+  it("再検証中の系列が全体レビューの実行障害を待っていても、自動の再実行と停止へ進む", () => {
+    const reverifying = series({ status: "reverifying", successorPrNumber: 10, successorHeadSha: "head1", successorBaseSha: "base1" });
+    const decide = (checks: CompletionChecks, overrides: Partial<ReleaseCompletionState> = {}) =>
+      decideReleaseCompletion(run(overrides), { now, candidate: openCandidate, series: reverifying, checks });
+    const failed: CompletionChecks = { ...passed, aiReview: "failed" };
+
+    expect(decide({ ...failed, aiReviewAutoRerunAvailable: true })).toEqual({ action: "rerun_review" });
+    expect(decide({ ...failed, aiReviewAutoRerunAvailable: false })).toEqual({ action: "stop", reason: "execution_failure" });
+    expect(decide(failed, { fromPublishApproval: true })).toMatchObject({ action: "stop", reason: "approval_checks_failed" });
+    expect(decide({ ...failed, findingCount: 1 })).toEqual({ action: "stop", reason: "execution_failure" });
+    expect(decide({ ...passed, integration: "failed", integrationFailureKind: "execution" })).toEqual({ action: "stop", reason: "execution_failure" });
+    // 再実行の結果待ち・指摘ありは、従来どおり系列の進行を待つ
+    const waiting = { action: "wait", status: "checking", note: null };
+    expect(decide({ ...passed, aiReview: "pending" })).toEqual(waiting);
+    expect(decide({ ...passed, aiReview: "needs_check", findingCount: 2 })).toEqual(waiting);
+  });
+
   it("指摘の無い全体レビューの失敗（実行障害）は起案しない", () => {
     const decision = decideReleaseCompletion(run(), { now, candidate: openCandidate, series: null, checks: { ...passed, aiReview: "failed" } });
     expect(decision).toEqual({ action: "stop", reason: "execution_failure" });
