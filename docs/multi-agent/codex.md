@@ -649,8 +649,9 @@ Codexのサンドボックスが書込みを許すのはworktree・`/tmp`・`$TM
    （`deliver_session_instruction` → `deliver_codex_instruction`）
 
 **判定材料は記述子の`agent`だけ**で、転記のパスやJSONの形からエージェントを推定はしない。
-読めない・知らない語のときは`claude`へ倒す——`codex`へ倒すと、Claude Codeのセッションに対して
-宛先の無い`codex queue`を打つことになる。UUIDは次回の`codex resume`にも使うため、セッションを
+読めない・`agent`が無いときは`claude`へ倒す——`codex`へ倒すと、Claude Codeのセッションに対して
+宛先の無い`codex queue`を打つことになる。知らない語が書かれているときは`claude`へ読み替えず、
+追加指示を送らない（#5728。[adding-an-agent.md](adding-an-agent.md)）。UUIDは次回の`codex resume`にも使うため、セッションを
 畳んでも残す（#2520）。新しい会話で起こす場合はランチャーが起動前に消し、前回の宛先へ追加指示を
 送らないようにする。
 
