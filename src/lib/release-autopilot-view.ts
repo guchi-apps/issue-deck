@@ -2,7 +2,7 @@
  * 本番公開の全自動の画面表示（#公開の全自動）。**状態・文言・出してよい操作をここ1か所で決める**
  * （本番PR詳細とスマホのリリースシートが同じ結果を使う。部品ごとに条件を書くと手動操作が漏れて出る）。
  */
-import type { AutopilotStopReason } from "@/lib/release-autopilot";
+import { reviewBlockOf, type AutopilotStopReason } from "@/lib/release-autopilot";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 export type AutoPublishViewInput = {
@@ -15,6 +15,8 @@ export type AutoPublishViewInput = {
   /** 本番の稼働確認が止まっている */
   productionStopped: boolean;
   verification: ReleaseVerificationSummary | null;
+  /** 現在時刻。全体レビューが進まないことの判定（#5695）に使う。nullなら判定しない */
+  nowMs?: number | null;
 };
 
 export type AutoPublishStepState = "done" | "current" | "failed" | "todo";
@@ -58,6 +60,7 @@ const STOP_HEADLINE: Record<AutopilotStopReason, string> = {
   human_check_label: "人の確認が必要です",
   integration_environment: "統合検証を実行できませんでした",
   review_unverified: "全体レビューで確認できない範囲が残りました",
+  review_stalled: "全体レビューを最後まで行えませんでした",
   recommendations_unavailable: "判断できない指摘があります",
   approval_failed: "公開へ進めませんでした",
   main_advanced: "mainが先に進みました",
@@ -76,8 +79,16 @@ function resumeBlockOf(phase: string, publishApproved: boolean): string | null {
 function resumeOf(code: string | null): AutoPublishView["resume"] {
   if (code === "main_advanced") return null;
   if (code === "integration_environment") return { label: "再実行して自動公開を再開する", rerun: "integration" };
-  if (code === "review_unverified") return { label: "再実行して自動公開を再開する", rerun: "review" };
+  if (code === "review_unverified" || code === "review_stalled") return { label: "再実行して自動公開を再開する", rerun: "review" };
   return { label: "自動公開を再開する", rerun: null };
+}
+
+/** 統合検証の結果待ちの間は、再実行の受け口（`review-rerun`・`integration-rerun`）が受け付けない（#5695） */
+const INTEGRATION_PENDING_NOTE = "統合検証の完了後に、再実行して再開できます。";
+
+function integrationPending(verification: ReleaseVerificationSummary | null): boolean {
+  const state = verification?.integration.state;
+  return state === "waiting" || state === "running";
 }
 
 function verificationDetails(verification: ReleaseVerificationSummary | null): { label: string; value: string }[] {
@@ -115,26 +126,41 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     const code = preMerge ? auto.stopCode : null;
     // mainが進んだ停止は段階に関係なく作り直しだけが選べる
     const block = preMerge && code !== "main_advanced" ? resumeBlockOf(input.phase, input.publishApproved) : null;
+    const resume = preMerge && block === null ? resumeOf(code) : null;
+    // 再実行を伴う再開は、統合検証の結果待ちの間は押しても受け付けられない。押せる時点まで出さない
+    const rerunBlocked = resume?.rerun != null && integrationPending(input.verification);
     return {
       mode: "stopped",
       headline: preMerge ? (STOP_HEADLINE[code as AutopilotStopReason] ?? "自動公開を停止しました") : "稼働確認が止まっています",
       note: preMerge
-        ? [auto.stopReason, code === "main_advanced" ? "候補を取り消して作り直してください。" : block].filter(Boolean).join(" ")
+        ? [auto.stopReason, code === "main_advanced" ? "候補を取り消して作り直してください。" : block, rerunBlocked ? INTEGRATION_PENDING_NOTE : null]
+            .filter(Boolean)
+            .join(" ")
         : "下の公開準備の欄で原因を確かめて、確認をやり直してください。",
       steps,
       hideManual: false,
       canStop: false,
-      resume: preMerge && block === null ? resumeOf(code) : null,
+      resume: rerunBlocked ? null : resume,
     };
   }
   const findings = input.verification?.aiReview.state === "needs_check" ? input.verification.aiReview.findings.length : 0;
+  // 全体レビューが自動では先へ進めない状態（#5695）。巡回が次の判定（1分程度）で止めて再開の操作を出すので、
+  // その間に「操作は不要です」と出し続けない。実行の失敗は修正系列が1回だけ自動で再実行するので、ここでは出さない
+  const reviewBlock =
+    input.phase === "review" && !input.importing && input.nowMs != null && input.verification?.aiReview.state !== "failed"
+      ? reviewBlockOf(input.verification, new Date(input.nowMs))
+      : null;
   const [headline, note] =
     input.phase === "creating"
       ? ["候補を作成しています", "操作は不要です。作成できると検証が始まります。"]
       : input.phase === "review"
         ? input.importing
           ? ["修正を候補へ取り込んでいます", "操作は不要です。取り込むと再検証します。"]
-          : findings > 0
+          : reviewBlock === "review_stalled"
+            ? ["全体レビューが止まっています", "結果を出さないまま止まっています。まもなく自動公開を止めて「再実行して自動公開を再開する」を出します。"]
+            : reviewBlock === "review_unverified"
+              ? ["全体レビューに未確認の範囲が残っています", "自動では解消できないため、まもなく自動公開を止めて「再実行して自動公開を再開する」を出します。"]
+              : findings > 0
             ? [`指摘${findings}件を修正しています`, "操作は不要です。再検証に合格すると、そのまま本番へ公開します。"]
             : ["候補を検証しています", "操作は不要です。合格すると、そのまま本番へ公開します。"]
         : input.phase === "preparing"
