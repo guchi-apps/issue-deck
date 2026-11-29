@@ -54,3 +54,24 @@ export async function fetchWorkflowRunByTitle(
   const run = (body.workflow_runs ?? []).find((r) => r.display_title === title);
   return run ? { status: run.status ?? "", conclusion: run.conclusion ?? null } : null;
 }
+
+/** `head`ブランチから`base`へ作ったPR（閉じたもの・マージ済みを含む）。やり直しで二重に作らないために探す */
+export async function findPullRequestNumberByHead(owner: string, repo: string, head: string, base: string, token: string): Promise<number | null> {
+  const url = `${GITHUB_API}/repos/${owner}/${repo}/pulls?head=${owner}:${encodeURIComponent(head)}&base=${base}&state=all&per_page=1`;
+  const res = await githubFetch(url, token);
+  if (!res.ok) throw await failure(res, url);
+  const body: { number: number }[] = await res.json();
+  return body[0]?.number ?? null;
+}
+
+/**
+ * 本文に目印を持つopenなIssue。起票した直後は手元のDBへ未反映のことがあるので、GitHubの新しい順100件を直接読む。
+ * 読めないときは例外にする（二重起票を避けて、次の機会にやり直す）
+ */
+export async function findRecentOpenIssueByMarker(owner: string, repo: string, marker: string, token: string): Promise<number | null> {
+  const url = `${GITHUB_API}/repos/${owner}/${repo}/issues?state=open&sort=created&direction=desc&per_page=100`;
+  const res = await githubFetch(url, token);
+  if (!res.ok) throw await failure(res, url);
+  const body: { number: number; body?: string | null }[] = await res.json();
+  return body.find((issue) => issue.body?.includes(marker))?.number ?? null;
+}
