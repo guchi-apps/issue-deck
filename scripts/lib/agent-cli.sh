@@ -24,7 +24,27 @@
 # 組み立ては下の`agent_cli_build_codex_hook_args`が持つ。
 
 # 対応している種別。増やすときはここと agent_cli_command_name / agent_cli_display_name を揃える。
+#
+# **種別で分岐する側は`case`で`claude`・`codex`を列挙し、`*)`は`agent_cli_unknown_kind`で
+# 止める**（#5728）。「Codexでなければ Claude」と書くと、種別を足したとき黙って片方の処理が走る。
+# その種別にしか無い機能（Codexのスレッド・Claude Codeの信頼確認など）を`== codex`・
+# `== claude`で出し分けるのは構わない（他の種別は「機能が無い側」へ倒れるだけ）。
 AGENT_CLI_KINDS=(claude codex)
+
+# 扱いを書いていない種別に当たったときの停止。理由を標準エラーへ書いて1を返す。
+agent_cli_unknown_kind() {
+  echo "Error: 対応していないエージェントです: ${1:-}（指定できるのは ${AGENT_CLI_KINDS[*]}）" >&2
+  return 1
+}
+
+# 対応している種別そのものなら0（空・大文字違いは0にしない。画面・APIから届いた語の検査用）。
+agent_cli_is_known() {
+  local known
+  for known in "${AGENT_CLI_KINDS[@]}"; do
+    [[ "${1:-}" != "$known" ]] || return 0
+  done
+  return 1
+}
 
 # 種別を解決して`AGENT_CLI_KIND`へ入れる。第1引数が空なら`claude`。
 # 未対応の値は理由を標準エラーへ書いて1を返す（**黙って既定へ落とさない**。指定したつもりで
@@ -36,16 +56,12 @@ agent_cli_resolve_kind() {
   kind="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')"
   [[ -n "$kind" ]] || kind="claude"
 
-  local known
-  for known in "${AGENT_CLI_KINDS[@]}"; do
-    if [[ "$kind" == "$known" ]]; then
-      AGENT_CLI_KIND="$kind"
-      return 0
-    fi
-  done
+  if agent_cli_is_known "$kind"; then
+    AGENT_CLI_KIND="$kind"
+    return 0
+  fi
 
-  echo "Error: 対応していないエージェントです: $raw（指定できるのは ${AGENT_CLI_KINDS[*]}）" >&2
-  return 1
+  agent_cli_unknown_kind "$raw"
 }
 
 # standalone installのCodex本体。mise等がPATHの先頭にnpm版を置いていても、Remote Controlと
@@ -69,18 +85,21 @@ agent_cli_codex_command() {
 }
 
 # 種別に対応する実行ファイル名。`command -v`の判定と起動の両方で使う。
+# 引数が空なら`claude`（指定なし）。知らない種別は何も出力せず1を返す。
 agent_cli_command_name() {
   case "${1:-claude}" in
+    claude) printf 'claude' ;;
     codex) agent_cli_codex_command ;;
-    *) printf 'claude' ;;
+    *) agent_cli_unknown_kind "$1" ;;
   esac
 }
 
 # 画面・ログに出す表示名。
 agent_cli_display_name() {
   case "${1:-claude}" in
+    claude) printf 'Claude Code' ;;
     codex) printf 'Codex CLI' ;;
-    *) printf 'Claude Code' ;;
+    *) agent_cli_unknown_kind "$1" ;;
   esac
 }
 

@@ -33,6 +33,14 @@ SESSION_HANDOFF_TOTAL_CHARS="${SESSION_HANDOFF_TOTAL_CHARS:-30000}"
 # 文章だけ**にしないと、抜粋がツールの出力で埋まって何の作業かが読めなくなる。
 session_handoff_extract_turns() {
   local transcript="$1" agent="$2"
+  # 転記の形はエージェントごとに違う。知らない種別をClaude Codeの形で読まない（#5728）
+  case "$agent" in
+    claude | codex) ;;
+    *)
+      echo "Error: 引き継ぎ元の転記の読み方が分からないエージェントです: $agent" >&2
+      return 1
+      ;;
+  esac
   [[ -f "$transcript" ]] || return 0
   command -v jq >/dev/null 2>&1 || return 0
 
@@ -49,10 +57,11 @@ session_handoff_extract_turns() {
             select(.type == "response_item" and .payload.type == "message"
               and (.payload.role == "user" or .payload.role == "assistant"))
             | {role: .payload.role, text: ([.payload.content[]? | .text // empty] | join("\n"))}
-          else
+          elif $agent == "claude" then
             select((.type == "user" or .type == "assistant") and ((.isSidechain // false) | not))
             | {role: .type, text: (.message.content
                 | if type == "string" then . else ([.[]? | select(.type == "text") | .text] | join("\n")) end)}
+          else empty
           end;
         [split("\n")[] | fromjson? | turn
           | select(.text != "" and (.text | test("^\\s*<(system-reminder|local-command|command-|user-prompt-submit-hook)") | not))
@@ -98,7 +107,8 @@ session_handoff_build() {
   fi
 
   if [[ -n "$transcript" ]]; then
-    turns="$(session_handoff_extract_turns "$transcript" "$from_agent")"
+    # 読み方が分からない種別は失敗にする（呼び出し元は元のセッションを止めずに終える）
+    turns="$(session_handoff_extract_turns "$transcript" "$from_agent")" || return 1
   else
     turns=""
   fi

@@ -369,7 +369,7 @@ pollerは`instruction: true`を別に申告し、`claim`はそれが真のホス
 | 送らない条件 | 承認プロンプト・処理中・打ちかけ | 宛先（セッションUUID）がまだ分からないとき（`skipped`） |
 
 どちらへ送るかは、ランチャーが記述子（`<セッション名>.session`）へ書いた`agent`だけで決める
-（`session_state_agent_kind`。読めない・知らない語なら`claude`へ倒す）。宛先のUUIDは
+（`session_state_agent_kind`。読めない・`agent`が無ければ`claude`へ倒し、知らない語なら送らない）。宛先のUUIDは
 `session-notify.sh`が`SessionStart`フックから`<セッション名>.codex-thread`へ残す。詳細は
 [codex.md](codex.md)「追加指示は`codex queue`で送る」。
 

@@ -329,14 +329,16 @@ fi
 
 # リトライ上限（#1971）はClaude Codeのコマンドへ埋め込む。tmuxのセッションはtmuxサーバー側の
 # 環境を引き継ぐため、このスクリプトでexportしても向こうへは届かない。
-if [[ "$AGENT_CLI_KIND" == "claude" ]]; then
+case "$AGENT_CLI_KIND" in
+claude)
   claude_export_max_retries
   SESSION_CMD="$(printf 'set -o pipefail; cd %q && cat %q | CLAUDE_CODE_MAX_RETRIES=%q %sclaude' \
     "$WORKDIR" "$PROMPT_FILE" "$CLAUDE_CODE_MAX_RETRIES" "$RUNNER")"
   for arg in "${CLAUDE_ARGS[@]}"; do
     SESSION_CMD+=" $(printf '%q' "$arg")"
   done
-else
+  ;;
+codex)
   # `codex exec`は標準入力の`-`でプロンプトを受け取る。G1の成果物である`gh issue comment`には
   # ネットワークが必要なので、agent-cliと同じworkspace-writeのネットワーク許可を明示する。
   CODEX_MODEL_ARG=""
@@ -353,7 +355,12 @@ else
   # 同じ承認方針を設定値で渡す（#3928）。
   SESSION_CMD="$(printf 'set -o pipefail; cd %q && cat %q | %scodex exec --sandbox workspace-write -c approval_policy=never -c sandbox_workspace_write.network_access=true%s -' \
     "$WORKDIR" "$PROMPT_FILE" "$RUNNER" "$CODEX_MODEL_ARG")"
-fi
+  ;;
+*)
+  agent_cli_unknown_kind "$AGENT_CLI_KIND"
+  exit 1
+  ;;
+esac
 SESSION_CMD+=" 2>&1 | tee $(printf '%q' "$LOG_FILE")"
 
 if ! command -v tmux >/dev/null 2>&1; then

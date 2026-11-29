@@ -244,7 +244,7 @@ fi
 
 # **読み替えが無いままCodexで起こさない**（#2377）。Claude Code前提の記述（Plan mode・承認
 # プロンプト・ツール名）だけが残ったプロンプトを渡すと、存在しない手順を待って止まる。
-if [[ "$AGENT_KIND" != "claude" && ! -f "$CODEX_SUPPLEMENT" ]]; then
+if [[ "$AGENT_KIND" == "codex" && ! -f "$CODEX_SUPPLEMENT" ]]; then
   echo "Error: $CODEX_SUPPLEMENT がありません（$AGENT_KIND で起動するには必要です）。" >&2
   exit 1
 fi
@@ -790,7 +790,7 @@ if agent_kind == "codex":
         f"`gh issue view {issue['number']} --comments`で投稿されていることを確かめ、"
         "**コマンドが失敗して投稿されていないときだけ**上記のとおり手で投稿します"
     )
-else:
+elif agent_kind == "claude":
     plan_instructions = (
         "ラベルに `21.plan-required` が含まれる場合は、実装前にPlan modeでアプローチ・変更範囲・"
         "懸念点をまとめて提示し、承認を得てから実装に入ってください"
@@ -808,6 +808,9 @@ else:
         "次の応答で`ExitPlanMode`だけを呼んでください**（同じ応答で呼ぶと計画本文が"
         "Claudeアプリの承認画面へ渡らず、フックが差し戻します。#3136）"
     )
+else:
+    # 計画の出し方が分からない種別を、Claude Codeの手順で起こさない（#5728）
+    sys.exit(f"Error: 対応していないエージェントです: {agent_kind}")
 
 # `21.plan-required`が無いセッションでは計画を出さないので、計画の書き方・計画レビューへの応答・
 # PR直前の`wait-plan-review.sh`を丸ごと載せない（#3021）。ひな形側で
@@ -865,7 +868,7 @@ PY
   #
   # **`{{ISSUE_DECK_SCRIPTS_DIR}}`はここで絶対パスへ直す**（#2590）。汎用ランチャーと読み替えを
   # 共有するため、`submit-plan.sh`・`submit-question.sh`の在り処をプレースホルダにしてある。
-  if [[ "$AGENT_KIND" != "claude" && -f "$CODEX_SUPPLEMENT" ]]; then
+  if [[ "$AGENT_KIND" == "codex" && -f "$CODEX_SUPPLEMENT" ]]; then
     agent_cli_append_codex_supplement "$CODEX_SUPPLEMENT" "$PROMPT_FILE" "$LAUNCHER_SCRIPTS_DIR"
   fi
 

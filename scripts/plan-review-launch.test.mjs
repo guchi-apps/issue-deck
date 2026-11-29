@@ -42,6 +42,7 @@ function runPlanReview({ agent, claudeLocalModel = "auto", codexModel = "auto" }
   const script = `
 set -euo pipefail
 eval "$(sed -n '/^run_job() {/,/^}/p' ${JSON.stringify(poller)})"
+eval "$(sed -n '/^agent_model_env_assignment() {/,/^}/p' ${JSON.stringify(poller)})"
 local_session_validate_target() { return 0; }
 count_plan_review_sessions() { printf '0'; }
 plan_review_session_name() { printf 'issue-deck-plan-review-3896'; }
