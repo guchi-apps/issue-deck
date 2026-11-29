@@ -20,7 +20,7 @@ const world = vi.hoisted(() => ({
   mergeable: true,
   labelled: [] as number[],
   merged: false,
-  deploy: null as null | { id: number; status: string; conclusion: string; createdAt: string; headSha: string; htmlUrl?: string },
+  deploy: null as null | { id: number; status: string; conclusion: string; createdAt: string; headSha: string; htmlUrl?: string; title?: string },
   deployText: "deploy",
   created: [] as Record<string, unknown>[],
 }));
@@ -177,8 +177,10 @@ vi.mock("@/lib/release-develop-sync-run", () => ({ ensureDevelopSync: async () =
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { advanceActivePublications, advancePublication, answerPublication, cancelPublication } from "@/lib/publish-flow/advance";
 import { applyReleaseFixReport, progressFix } from "@/lib/publish-flow/fix";
-import { filePostRelease } from "@/lib/publish-flow/tasks";
+import { fileManualTasks, filePostRelease } from "@/lib/publish-flow/tasks";
 
+const rollbackable =
+  "run-name: ${{ inputs.rollback_request }}\non:\n  workflow_dispatch:\n    inputs:\n      rollback_ref:\n        type: string\n      rollback_request:\n        type: string\njobs:\n";
 const verificationFor = (headSha: string, state = "passed") =>
   ["integration", "ai_review"].map((kind) => ({ kind, state, baseSha: "main1", headSha }));
 
@@ -278,6 +280,17 @@ describe("advance", () => {
     await advancePublication("p1");
     expect(world.publication).toMatchObject({ step: "check", checkedSha: null, headSha: "extra" });
     expect(mocks.merge).not.toHaveBeenCalled();
+  });
+
+  it.each(["version", "final"])("baseだけが変わったら、%sの工程からでも点検へ戻し、免除も解除する", async (step) => {
+    await advancePublication("p1");
+    Object.assign(world.publication, { step, waivedReview: true, waivedReviewTarget: "main1:frozen" });
+    world.main = "main2";
+    world.versions.main2 = "1.0.0";
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ step: "check", checkedSha: null, baseSha: "main2", waivedReview: false });
+    expect(mocks.merge).not.toHaveBeenCalled();
+    expect(mocks.verify).toHaveBeenLastCalledWith(expect.objectContaining({ baseSha: "main2", headSha: "frozen" }));
   });
 
   it("mainが先に進んだら取り込んで点検へ戻り、公開は取り消さない", async () => {
@@ -602,7 +615,7 @@ describe("本番反映の失敗（#5715）", () => {
   });
 
   it("「前の版へ戻す」は前の版のタグでデプロイを起動し、成功を見届けて中止（戻した）で閉じる", async () => {
-    world.deployText = "on:\n  workflow_dispatch:\n    inputs:\n      rollback_ref:\n        type: string\njobs:\n";
+    world.deployText = rollbackable;
     await mergeToMain();
     world.deploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01T00:00:00Z", headSha: "mergesha", htmlUrl: "run1" };
     await advancePublication("p1");
@@ -612,17 +625,17 @@ describe("本番反映の失敗（#5715）", () => {
     mocks.dispatch.mockClear();
     const result = await answerPublication("p1", { questionId: question.id as string, choice: "rollback", text: null, userId: "u1" });
     expect(result.ok).toBe(true);
-    expect(mocks.dispatch).toHaveBeenCalledWith("guchi-apps", "issue-deck", "deploy.yml", "main", { rollback_ref: "v1.0.0" }, "token");
+    expect(mocks.dispatch).toHaveBeenCalledWith("guchi-apps", "issue-deck", "deploy.yml", "main", { rollback_ref: "v1.0.0", rollback_request: "p1" }, "token");
     expect(world.publication).toMatchObject({ rollbackTag: "v1.0.0", status: "running" });
 
-    world.deploy = { id: 3, status: "completed", conclusion: "success", createdAt: new Date().toISOString(), headSha: "mergesha", htmlUrl: "run3" };
+    world.deploy = { id: 3, status: "completed", conclusion: "success", createdAt: new Date().toISOString(), headSha: "mergesha", htmlUrl: "run3", title: "rollback v1.0.0 p1" };
     await advancePublication("p1");
     expect(world.publication).toMatchObject({ status: "cancelled", activeKey: null });
     expect(String(world.publication.reason)).toContain("前の版v1.0.0へ戻しました");
   });
 
   it("戻すデプロイの起動に失敗したら、同じ回答をやり直せる", async () => {
-    world.deployText = "on:\n  workflow_dispatch:\n    inputs:\n      rollback_ref:\n        type: string\njobs:\n";
+    world.deployText = rollbackable;
     await mergeToMain();
     world.deploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01T00:00:00Z", headSha: "mergesha", htmlUrl: "run1" };
     await advancePublication("p1");
@@ -657,7 +670,6 @@ describe("本番反映の失敗（#5715）", () => {
 });
 
 describe("止めない改善（#5745）", () => {
-  const rollbackable = "on:\n  workflow_dispatch:\n    inputs:\n      rollback_ref:\n        type: string\njobs:\n";
   const failedDeploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01T00:00:00Z", headSha: "mergesha", htmlUrl: "run1" };
   const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
 
@@ -697,10 +709,29 @@ describe("止めない改善（#5745）", () => {
 
   it("失敗に見えた起動が実行されていれば、回答なしで見届ける", async () => {
     await ambiguousRollback();
-    world.deploy = { ...failedDeploy, id: 3, conclusion: "success", createdAt: new Date().toISOString() };
+    world.deploy = { ...failedDeploy, id: 3, conclusion: "success", createdAt: new Date().toISOString(), title: "rollback v1.0.0 p1" };
     await advancePublication("p1");
     expect(world.publication).toMatchObject({ status: "cancelled" });
     expect(String(world.publication.reason)).toContain("前の版v1.0.0へ戻しました");
+  });
+
+  it("同じSHAの別のデプロイは、戻すデプロイが起動したと数えない", async () => {
+    await ambiguousRollback();
+    world.deploy = { ...failedDeploy, id: 3, conclusion: "success", createdAt: new Date().toISOString(), title: "Deploy to Production" };
+    world.publication.rollbackRequestedAt = minutesAgo(6);
+    expect((await answer("rollback")).ok).toBe(true);
+    expect(mocks.dispatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("同じ題でも手順が違う手作業は、別のIssueにする", async () => {
+    await advancePublication("p1");
+    const context = { owner: "guchi-apps", repo: "issue-deck", token: "token" };
+    const publication = { ...world.publication } as unknown as Parameters<typeof fileManualTasks>[1];
+    await fileManualTasks(context, publication, [{ title: "登録", body: "手順A" }]);
+    await fileManualTasks(context, publication, [{ title: "登録", body: "手順B" }]);
+    const markers = mocks.createIssue.mock.calls.map((c) => String(c[3].body).match(/publication-manual:\w+/)?.[0]);
+    expect(mocks.createIssue).toHaveBeenCalledTimes(2);
+    expect(new Set(markers).size).toBe(2);
   });
 
   it("修正だけの公開は、PR作成前の手作業を「完了した」と答えたら修正を作り直す", async () => {

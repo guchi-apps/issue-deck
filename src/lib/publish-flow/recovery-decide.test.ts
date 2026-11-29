@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { decideAnswerEffect } from "@/lib/publish-flow/fix-decide";
@@ -10,6 +12,7 @@ import {
 } from "@/lib/publish-flow/recovery-decide";
 
 const WORKFLOW = `name: Deploy
+run-name: \${{ inputs.rollback_request }}
 on:
   push:
     branches: [main]
@@ -18,13 +21,18 @@ on:
       rollback_ref:
         description: "x"
         type: string
+      rollback_request:
+        type: string
 concurrency:
   group: d
 `;
 
 describe("isRollbackCapableWorkflow（#5715）", () => {
-  it("手動起動の入力rollback_refを持つdeploy.ymlだけを戻せるとみなす", () => {
+  it("入力rollback_ref・rollback_requestと実行名を持つdeploy.ymlだけを戻せるとみなす", () => {
     expect(isRollbackCapableWorkflow(WORKFLOW)).toBe(true);
+    expect(isRollbackCapableWorkflow(WORKFLOW.replace("rollback_request:", "other:"))).toBe(false);
+    expect(isRollbackCapableWorkflow(WORKFLOW.replace("run-name:", "x-name:"))).toBe(false);
+    expect(isRollbackCapableWorkflow(readFileSync(".github/workflows/deploy.yml", "utf-8"))).toBe(true);
     expect(isRollbackCapableWorkflow("on:\n  workflow_dispatch:\nconcurrency:\n  group: d\n")).toBe(false);
     expect(isRollbackCapableWorkflow(null)).toBe(false);
   });

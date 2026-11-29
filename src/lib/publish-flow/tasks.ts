@@ -2,6 +2,8 @@
  * 新方式の公開フローの起票（#5714）。公開前の手作業は1件ずつ、公開後の作業と止めない指摘は
  * 1リリースにつき1件にまとめる。**起票の前に、同じ目印を持つopenなIssueを探して使い回す。**
  */
+import { createHash } from "node:crypto";
+
 import type { Publication } from "@prisma/client";
 
 import { db } from "@/lib/db";
@@ -32,6 +34,8 @@ async function record(publicationId: string, kind: "manual" | "post_release", is
 }
 
 const followUpMarker = (publicationId: string, key: string) => `<!-- issue-deck:publication-followup:${publicationId}:${key} -->`;
+/** 作業の識別子。題が同じでも手順が違えば別の作業、同じ内容の再報告は同じ作業 */
+const taskKey = (task: ReportedTask) => createHash("sha256").update(`${task.title}\n${task.body}`).digest("hex").slice(0, 16);
 const itemMarker = (key: string) => `<!-- issue-deck:publication-item:${key} -->`;
 
 async function file(
@@ -58,7 +62,7 @@ export async function fileManualTasks(ctx: Context, publication: Publication, ta
   const filed: { issueNumber: number; title: string }[] = [];
   for (const task of tasks) {
     const title = `[手作業] ${task.title}`;
-    const marker = `<!-- issue-deck:publication-manual:${reviewFindingId({ title: task.title, file: null, line: null })} -->`;
+    const marker = `<!-- issue-deck:publication-manual:${taskKey(task)} -->`;
     filed.push(await file(ctx, publication, { kind: "manual", title, body: task.body, marker, labels: [MANUAL_STEP_LABEL] }));
   }
   return filed;
@@ -76,7 +80,7 @@ export function fileFollowUp(ctx: Context, publication: Publication, input: { ke
 
 /**
  * 公開後の作業と、公開を止めなかった指摘を1件にまとめて起票する。この公開で起票済みのIssueがあれば
- * 本文へ追記する。同じ指摘がopenなIssueに載っていれば足さない。足すものが無ければ何もしない
+ * 本文へ追記する。同じ指摘（作業は題と内容が同じもの）がopenなIssueに載っていれば足さない。足すものが無ければ何もしない
  */
 export async function filePostRelease(
   ctx: Context,
@@ -89,7 +93,7 @@ export async function filePostRelease(
       line: `- [ ] ${s.title}${s.file ? `（${s.file}）` : ""}${s.detail ? `: ${s.detail.slice(0, 400)}` : ""}`,
     })),
     ...input.notes.map((n) => ({
-      key: reviewFindingId({ title: n.title, file: null, line: null }),
+      key: taskKey(n),
       line: `- [ ] ${n.title}: ${n.body.slice(0, 400)}`,
     })),
   ];

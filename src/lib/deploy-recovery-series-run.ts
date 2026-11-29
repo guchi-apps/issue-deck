@@ -177,6 +177,7 @@ type GithubWorkflowRun = {
   head_sha: string;
   head_branch: string | null;
   run_attempt?: number;
+  display_title?: string;
 };
 
 export type StartDeployRecoveryResult =
@@ -581,6 +582,7 @@ export async function fetchWorkflowRunsForSha(
     status: run.status,
     conclusion: run.conclusion,
     attempt: run.run_attempt ?? 1,
+    title: run.display_title,
   }));
 }
 
