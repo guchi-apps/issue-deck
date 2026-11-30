@@ -693,8 +693,11 @@ export type MergedOpenFacts = {
    * 「次のリリース待ち」と見分けが付かないため、`main`との比較で確かめる。
    */
   status: "develop" | "release" | "done";
-  /** `issue-<番号>`→developの直近マージ済みPR。無ければ`null`。`status`が`done`なら参照しない */
-  mergedPullRequest: { url: string; headSha: string } | null;
+  /**
+   * `issue-<番号>`→developの直近マージ済みPR。無ければ`null`。`status`が`done`なら参照しない。
+   * `body`は途中PRかどうか（`parsePullRequestRole`）を読むためのPR本文（#5756）
+   */
+  mergedPullRequest: { url: string; headSha: string; body: string | null } | null;
   /** `main...headSha`の二点比較。取得できなければ`null`。`status`が`done`なら参照しない */
   compareWithMain: { aheadBy: number } | null;
   /** `ClosedStrandedFacts["importedCandidateInMain"]`と同じ（#5133）。省略時は`false` */
@@ -706,6 +709,11 @@ export type MergedOpenFacts = {
 export type MergedOpenSkipReason =
   /** `issue-<番号>`からdevelopへのマージ済みPRが無い（`Develop`へ手で動かしたIssueなど） */
   | "open_no_merged_pr"
+  /**
+   * 直近のマージ済みPRが途中PR（`issue-deck-pr-role:interim`）。本番へ出てもIssueは完了して
+   * いないので閉じない（#5756）
+   */
+  | "open_interim_pull_request"
   /** `main`との比較を取得できなかった。次の巡回で再判定する */
   | "open_compare_unavailable"
   /** developへは入っているが、まだ`main`の祖先になっていない（次のリリース待ち＝正常） */
@@ -733,6 +741,10 @@ export type MergedOpenDecision =
 /**
  * openなIssueをcloseしてよいか判定する（#2715）。
  *
+ * **直近のマージ済みPRが途中PRなら、本番へ出ていても閉じない**（#5756。#5716が棚卸しの文書だけの
+ * 途中PRで閉じられ、その`closed`を待っていた後続Issueの再開条件が成立した）。進捗も動かさない。
+ * 後続の最終PR（またはマーカーの無いPR）がマージされれば、そちらが直近になって通常どおり判定する。
+ *
  * `develop`・`release`の判定は`decideClosedStrandedIssue`と同じ
  * 「`issue-<番号>`ブランチの直近マージ済みPRのheadが`main`の祖先か」
  * （`GET /repos/{repo}/compare/main...{head}`の`aheadBy === 0`）。developへのマージは常に
@@ -757,6 +769,9 @@ export function decideMergedOpenIssue(facts: MergedOpenFacts): MergedOpenDecisio
 
   const merged = facts.mergedPullRequest;
   if (!merged) return { action: "skip", reason: "open_no_merged_pr" };
+  if (parsePullRequestRole(merged.body) === "interim") {
+    return { action: "skip", reason: "open_interim_pull_request" };
+  }
 
   const compare = facts.compareWithMain;
   if (!compare) return { action: "skip", reason: "open_compare_unavailable" };
