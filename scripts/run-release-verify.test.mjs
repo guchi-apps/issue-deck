@@ -1,0 +1,102 @@
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const repoRoot = path.resolve(import.meta.dirname, "..");
+
+// 偽のcurl: 呼ばれた回数と本文を残し、先頭の`failTimes`回は`failCode`を返す（#5778）
+function report({ failTimes = 0, failCode = "000", responseBody = '{"ok":true,"applied":true}', status = "succeeded", result = '{"state":"passed"}' }) {
+  const dir = mkdtempSync(path.join(tmpdir(), "verify-report-"));
+  mkdirSync(path.join(dir, "bin"));
+  const fake = `#!/usr/bin/env bash
+n=$(( $(cat "${dir}/count" 2>/dev/null || echo 0) + 1 )); echo "$n" >"${dir}/count"
+while [[ $# -gt 0 ]]; do [[ "$1" == --data-binary ]] && cat "\${2#@}" >"${dir}/sent.json"; shift; done
+if (( n <= ${failTimes} )); then printf '\\n${failCode}'; exit 22; fi
+printf '%s\\n200' '${responseBody}'
+`;
+  writeFileSync(path.join(dir, "bin", "curl"), fake);
+  chmodSync(path.join(dir, "bin", "curl"), 0o755);
+  writeFileSync(path.join(dir, "result.json"), result);
+  const run = spawnSync(
+    "bash",
+    ["-c", `set -euo pipefail; source "${repoRoot}/scripts/run-release-verify.sh"; JOB_ID=job1; release_verify_report ${status} ok "$(cat "${dir}/result.json")"`],
+    {
+      env: {
+        ...process.env,
+        PATH: `${dir}/bin:${process.env.PATH}`,
+        ISSUE_DECK_RELEASE_VERIFY_REPORT_LOG_DIR: path.join(dir, "state"),
+        ISSUE_DECK_RELEASE_VERIFY_REPORT_INTERVALS: "0 0",
+        APP_BASE_URL: "http://example.invalid",
+        DISPATCH_SECRET: "s",
+        RELEASE_PROGRESS_FILE: path.join(dir, "none"),
+      },
+      encoding: "utf8",
+    },
+  );
+  const read = (file) => (existsSync(path.join(dir, file)) ? readFileSync(path.join(dir, file), "utf8") : "");
+  return {
+    code: run.status,
+    count: Number(read("count")),
+    sent: read("sent.json"),
+    log: read("state/release-verify-report.log"),
+    kept: read("state/release-verify-report/job1.json"),
+  };
+}
+
+describe("run-release-verify.sh の最終結果の送信（#5778）", { timeout: 30_000 }, () => {
+  it.each(["000", "500", "401"])("HTTP %s は再送し、届けば本文を残さない", (failCode) => {
+    const r = report({ failTimes: 1, failCode });
+    expect(r.code).toBe(0);
+    expect(r.count).toBe(2);
+    expect(r.log).toContain(`job=job1 status=succeeded HTTP=${failCode}`);
+    expect(r.kept).toBe("");
+  });
+
+  it("再送しても届かなければ、ジョブID・HTTPステータスと本文を残す", () => {
+    const r = report({ failTimes: 99, failCode: "502" });
+    expect(r.code).toBe(0);
+    expect(r.count).toBe(3);
+    expect(r.log).toContain("job=job1 status=succeeded HTTP=502 3回送っても届きませんでした");
+    expect(JSON.parse(r.kept).releaseVerification.state).toBe("passed");
+  });
+
+  it("サーバーが反映しなかった結果も残す", () => {
+    const r = report({ responseBody: '{"ok":true,"applied":false,"reason":"already_finished"}' });
+    expect(r.count).toBe(1);
+    expect(r.log).toContain("already_finished");
+    expect(r.kept).not.toBe("");
+  });
+
+  it("再送の末に反映されなかった場合は、先の試行で反映済みの可能性を添える", () => {
+    const r = report({ failTimes: 1, responseBody: '{"ok":true,"applied":false}' });
+    expect(r.log).toContain("先の試行で反映済みの可能性");
+  });
+
+  it("長い行のログは切り詰め、結果の組み立てが引数の上限を超えない", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "verify-excerpt-"));
+    const log = path.join(dir, "build.out");
+    writeFileSync(log, `${"y".repeat(20_000)}\n`.repeat(20));
+    const run = spawnSync(
+      "bash",
+      ["-c", `set -euo pipefail; source "${repoRoot}/scripts/run-release-verify.sh"; result_json failed "$(log_excerpt "${log}")"`],
+      { encoding: "utf8" },
+    );
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout).summary.length).toBeLessThan(25_000);
+  });
+
+  it("実行中の報告は再送も記録もしない", () => {
+    const r = report({ failTimes: 99, status: "running" });
+    expect(r.count).toBe(1);
+    expect(r.log).toBe("");
+  });
+
+  it("引数の上限（128KiB）を超える結果も送れる", () => {
+    const summary = "x".repeat(300_000);
+    const r = report({ result: JSON.stringify({ state: "failed", summary }) });
+    expect(r.count).toBe(1);
+    expect(JSON.parse(r.sent).releaseVerification.summary).toHaveLength(300_000);
+  });
+});

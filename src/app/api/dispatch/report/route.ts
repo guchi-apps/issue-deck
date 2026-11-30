@@ -11,7 +11,7 @@ import { parseDispatchHostName, parseDispatchReportStatus } from "@/lib/dispatch
 import { reportDispatchJob } from "@/lib/dispatch/jobs";
 import { parsePrReviewVerdict } from "@/lib/dispatch/pr-review";
 import { applyReleaseReviewReport } from "@/lib/dispatch/release-review-jobs";
-import { applyReleaseVerifyReport } from "@/lib/dispatch/release-verify-jobs";
+import { saveReleaseVerifyReport } from "@/lib/dispatch/release-verify-jobs";
 import { applyRemoteSessionJobReport } from "@/lib/dispatch/remote-session";
 import { parseRemoteControlUrl } from "@/lib/dispatch/session-state";
 import { reevaluateReleaseReviewSafely } from "@/lib/dispatch/release-review-reevaluate";
@@ -101,6 +101,17 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // リリースの統合検証（#4237）の結果も、ジョブを終了扱いにする前に保存する（#5778）。終了後に保存すると、
+  // 失敗しても成功の応答が返り、ランナーが再送できない
+  if (status !== "running") {
+    try {
+      await saveReleaseVerifyReport(jobId, hostName, status, message, payload?.releaseVerification);
+    } catch (error) {
+      console.error(`[POST /api/dispatch/report] 統合検証の結果を記録できませんでした ${jobId}:`, error);
+      return NextResponse.json({ error: "release_verify_not_saved" }, { status: 500 });
+    }
+  }
+
   const result = await reportDispatchJob({
     jobId,
     hostName,
@@ -171,13 +182,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // リリースの統合検証（#4237）の結果を、ジョブの対象（PR・base・head）の記録へ反映する
+  // 統合検証の結果は上で保存済み。ここではそれを受けて次の工程を進める
   if (result.job.kind === "RELEASE_VERIFY" && status !== "running") {
-    try {
-      await applyReleaseVerifyReport(result.job, status, message, payload?.releaseVerification);
-    } catch (error) {
-      console.error(`[POST /api/dispatch/report] 統合検証の結果を記録できませんでした ${jobId}:`, error);
-    }
     if (result.job.prNumber != null && result.job.baseSha && result.job.headSha) {
       const target = {
         repoFullName: result.job.repositoryFullName,

@@ -10,11 +10,12 @@ const jobCreate = vi.fn();
 const jobUpdateMany = vi.fn();
 const verificationUpdateMany = vi.fn();
 const settingFindUnique = vi.fn();
+const jobFindUnique = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
     dispatchHost: { findMany: hostFindMany },
-    dispatchJob: { findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany },
+    dispatchJob: { findUnique: jobFindUnique, findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany },
     releaseVerification: { updateMany: verificationUpdateMany },
     appSetting: { findUnique: settingFindUnique },
   },
@@ -23,9 +24,8 @@ vi.mock("@/lib/dispatch/jobs", () => ({ expireStaleDispatchJobs: vi.fn().mockRes
 vi.mock("@/lib/dispatch/wake-notify", () => ({ notifyDispatchHostWake: vi.fn() }));
 
 const { RELEASE_VERIFICATION_REPOS } = await import("@/lib/release-verification-config");
-const { applyReleaseVerifyReport, buildReleaseVerifyActiveKey, requestReleaseVerifyJob } = await import(
-  "./release-verify-jobs"
-);
+const { applyReleaseVerifyReport, buildReleaseVerifyActiveKey, requestReleaseVerifyJob, saveReleaseVerifyReport } =
+  await import("./release-verify-jobs");
 
 const target = { repoFullName: "guchi-apps/issue-deck", prNumber: 9, baseSha: BASE, headSha: HEAD };
 const host = (overrides = {}) => ({
@@ -188,6 +188,37 @@ describe("applyReleaseVerifyReport", () => {
 
   it("skippedは何も書かない", async () => {
     expect(await applyReleaseVerifyReport(job, "skipped", null, null)).toBe(false);
+    expect(verificationUpdateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("saveReleaseVerifyReport（#5778）", () => {
+  const stored = {
+    kind: "RELEASE_VERIFY",
+    claimedByHost: "subpc",
+    status: "RUNNING",
+    repositoryFullName: target.repoFullName,
+    prNumber: 9,
+    baseSha: BASE,
+    headSha: HEAD,
+  };
+  const save = () => saveReleaseVerifyReport("job-1", "subpc", "succeeded", null, { state: "passed" });
+
+  it("担当ホストの未終了ジョブなら保存し、保存の失敗は呼び出し元へ投げる", async () => {
+    jobFindUnique.mockResolvedValue(stored);
+    await save();
+    expect(verificationUpdateMany.mock.calls[0][0].data).toMatchObject({ state: "passed" });
+    verificationUpdateMany.mockRejectedValue(new Error("db down"));
+    await expect(save()).rejects.toThrow("db down");
+  });
+
+  it.each([
+    ["別の種別", { kind: "RELEASE_REVIEW" }],
+    ["別のホスト", { claimedByHost: "other" }],
+    ["時間切れで終了済み", { status: "TIMEOUT" }],
+  ])("%sのジョブでは保存しない", async (_label, overrides) => {
+    jobFindUnique.mockResolvedValue({ ...stored, ...overrides });
+    await save();
     expect(verificationUpdateMany).not.toHaveBeenCalled();
   });
 });
