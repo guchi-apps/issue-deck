@@ -66,8 +66,10 @@ vi.mock("@/lib/dispatch/check-user-labels", () => ({ addCheckUserWithReason: vi.
 import {
   advanceDependencyWait,
   cancelDependencyWait,
+  cancelDependencyWaitsForClosedIssue,
   registerDependencyWait,
   runDependencyWaitSweep,
+  type OwnIssueObservation,
 } from "@/lib/dispatch/dependency-wait-run";
 import { addCheckUserWithReason } from "@/lib/dispatch/check-user-labels";
 import type { DependencyObservation, DependencyRef } from "@/lib/dispatch/dependency-wait";
@@ -491,5 +493,102 @@ describe("依存条件の取得中の競合", () => {
     const view = await advanceDependencyWait(id, { manual: false }, depsWith(closed, new Date("2026-10-10T13:00:00Z")));
     expect(view?.status).toBe("CANCELLED");
     expect(createComment).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("再開に失敗した待ちの回収（#5758）", () => {
+  const at = (minutes: number) => new Date(Date.parse("2026-10-10T12:00:00Z") + minutes * 60 * 1000);
+  const own: OwnIssueObservation = { state: "open", implementationPrCreatedAt: [] };
+  const observeOwn = vi.fn(async () => own);
+  const depsAt = (minutes: number, ownObs: OwnIssueObservation = own) => ({
+    ...depsWith(closed, at(minutes)),
+    observeOwn: vi.fn(async () => ownObs),
+  });
+
+  /** セッション終了で失敗した待ち（自動再試行の対象外）を作る */
+  async function failedBySessionEnd() {
+    findSession.mockResolvedValue(null);
+    await registerDependencyWait(
+      { ...target, dependency: issueDep, conditions: ["closed"], reason: "aide#614待ち", source: "session" },
+      { ...depsWith(closed, at(0)), observeOwn },
+    );
+    expect(rows[0].status).toBe("RESUME_FAILED");
+    createComment.mockClear();
+    reportProgress.mockClear();
+  }
+
+  it("失敗の後にセッションが動いたら再開済みとして終え、進捗を実装中へ進める", async () => {
+    await failedBySessionEnd();
+    findSession.mockResolvedValue({ host: "subpc", state: "ALIVE", activity: "WORKING", activityAt: at(3).toISOString(), stepSeenAt: null });
+    const result = await runDependencyWaitSweep(depsAt(6));
+    expect(result.actions).toEqual([{ id: rows[0].id, status: "RESUMED" }]);
+    expect(rows[0].activeKey).toBeNull();
+    // 失敗理由は残し、画面の説明に使う
+    expect(rows[0].failureReason).toContain("セッションが終了");
+    expect(reportProgress).toHaveBeenCalledWith({ ...target, status: "implementation", onlyFrom: ["ready"] });
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("見直しは間引き、失敗の直後は観測しない", async () => {
+    await failedBySessionEnd();
+    const deps = depsAt(2);
+    await runDependencyWaitSweep(deps);
+    expect(deps.observeOwn).not.toHaveBeenCalled();
+  });
+
+  it("失敗より前の活動では終えない", async () => {
+    await failedBySessionEnd();
+    findSession.mockResolvedValue({ host: "subpc", state: "ALIVE", activity: "RESPONDED", activityAt: at(-1).toISOString(), stepSeenAt: null });
+    await runDependencyWaitSweep(depsAt(6));
+    expect(rows[0].status).toBe("RESUME_FAILED");
+    expect(rows[0].lastCheckedAt).toEqual(at(6));
+  });
+
+  it("作業中で見送られた行は活動では終えず、条件成立後の実装PRで終える", async () => {
+    await register(["closed"], closed);
+    jobs.set("job1", { status: "SKIPPED", message: "セッションが作業中のため送りませんでした" });
+    await advanceDependencyWait(rows[0].id, { manual: false }, depsWith(closed, at(0)));
+    // 再試行を使い切った状態にする
+    rows[0].autoRetryCount = 3;
+    findSession.mockResolvedValue({ host: "subpc", state: "ALIVE", activity: "RESPONDED", activityAt: at(5).toISOString(), stepSeenAt: at(5).toISOString() });
+    await runDependencyWaitSweep(depsAt(6));
+    expect(rows[0].status).toBe("RESUME_FAILED");
+
+    await runDependencyWaitSweep(depsAt(12, { state: "open", implementationPrCreatedAt: [at(10).toISOString()] }));
+    expect(rows[0].status).toBe("RESUMED");
+  });
+
+  it("自動再試行が残っている行は活動では終えない", async () => {
+    await register(["closed"], closed);
+    jobs.set("job1", { status: "SKIPPED", message: "入力欄に未送信の文字が残っているため送りませんでした" });
+    await advanceDependencyWait(rows[0].id, { manual: false }, depsWith(closed, at(0)));
+    rows[0].autoRetryCount = 1; // 次の再試行は失敗から5分後
+    rows[0].lastCheckedAt = at(-10);
+    findSession.mockResolvedValue({ host: "subpc", state: "ALIVE", activity: "WORKING", activityAt: at(1).toISOString(), stepSeenAt: null });
+    await runDependencyWaitSweep(depsAt(1));
+    expect(rows[0].status).toBe("RESUME_FAILED");
+  });
+
+  it("条件成立より前に作られた実装PRは根拠にしない", async () => {
+    await failedBySessionEnd();
+    await runDependencyWaitSweep(depsAt(6, { state: "open", implementationPrCreatedAt: [at(-60).toISOString()] }));
+    expect(rows[0].status).toBe("RESUME_FAILED");
+  });
+
+  it("待っているIssueがcloseされていれば解除する", async () => {
+    await failedBySessionEnd();
+    await runDependencyWaitSweep(depsAt(6, { state: "closed", implementationPrCreatedAt: [] }));
+    expect(rows[0].status).toBe("CANCELLED");
+    expect(rows[0].activeKey).toBeNull();
+    expect(createComment).not.toHaveBeenCalled();
+  });
+
+  it("closeのWebhookからは状態を問わず待ちを解除する", async () => {
+    await register(["closed"], open);
+    expect(await cancelDependencyWaitsForClosedIssue(target.repositoryFullName, target.issueNumber)).toBe(1);
+    expect(rows[0].status).toBe("CANCELLED");
+    expect(rows[0].activeKey).toBeNull();
   });
 });

@@ -18,6 +18,8 @@ import {
   DEPENDENCY_RESUME_AUTO_RETRY_DELAYS_MS,
   isTransientResumeFailure,
   nextDependencyResumeRetryAt,
+  decideResumeRecovery,
+  DEPENDENCY_RESUME_RECOVERY_INTERVAL_MS,
   type ConditionResult,
   type DependencyConditionRevision,
   type DependencyObservation,
@@ -206,11 +208,36 @@ export async function observeDependency(ref: DependencyRef): Promise<DependencyO
   };
 }
 
+/** 待っているIssue自体の状態（#5758。再開に失敗した待ちの回収に使う） */
+export type OwnIssueObservation = {
+  state: "open" | "closed" | null;
+  /** `issue-<番号>`ブランチをheadとする実装PR（マージされず閉じたものは除く）の作成時刻 */
+  implementationPrCreatedAt: string[];
+};
+
+/** 待っているIssueの状態と、自分の実装PRの作成時刻を読む。`branchPrs`は番号だけなのでPRを個別に取得する */
+export async function observeOwnIssue(repositoryFullName: string, issueNumber: number): Promise<OwnIssueObservation> {
+  const parsed = parseRepositoryFullName(repositoryFullName);
+  if (!parsed) throw new Error(`リポジトリ名が不正です: ${repositoryFullName}`);
+  const token = await resolveInstallationToken(repositoryFullName);
+  if (!token) throw new Error(`${repositoryFullName}はIssueDeckに接続されておらず、状態を読めません`);
+  const state = await fetchIssueState(parsed.owner, parsed.repo, issueNumber, token);
+  const resolved = await defaultVerifyDeps.branchPrs({ repository: repositoryFullName, number: issueNumber }, token);
+  const numbers = resolved.kind === "none" ? [] : resolved.kind === "one" ? [resolved.number] : resolved.numbers;
+  const implementationPrCreatedAt: string[] = [];
+  for (const number of numbers) {
+    const pr = await fetchPullRequest(parsed.owner, parsed.repo, number, token);
+    if (pr.created_at) implementationPrCreatedAt.push(pr.created_at);
+  }
+  return { state, implementationPrCreatedAt };
+}
+
 type Deps = {
   observe: (ref: DependencyRef) => Promise<DependencyObservation>;
   now: () => Date;
+  observeOwn?: (repositoryFullName: string, issueNumber: number) => Promise<OwnIssueObservation>;
 };
-const defaultDeps: Deps = { observe: observeDependency, now: () => new Date() };
+const defaultDeps: Deps = { observe: observeDependency, now: () => new Date(), observeOwn: observeOwnIssue };
 
 async function postIssueComment(repositoryFullName: string, issueNumber: number, text: string) {
   const parsed = parseRepositoryFullName(repositoryFullName);
@@ -643,6 +670,89 @@ async function trackSent(row: SessionDependencyWait, now: Date): Promise<Session
   return row;
 }
 
+/**
+ * 再開に失敗した待ちを、その後に人が進めた作業から回収する（#5758）。
+ *
+ * 失敗した待ちは人の「作業を再開」でしか終わらなかったため、端末・Remote Control・「セッションを復旧」で
+ * 作業を進めると、実装PRがマージされても「依存待ち」が残り続けた（morrow#1312）。判定は
+ * `decideResumeRecovery`。**再開失敗で付けた`00.check-user`は他の確認理由と共有するため外さない。**
+ */
+async function recoverFailedResume(
+  row: SessionDependencyWait,
+  now: Date,
+  deps: Deps,
+): Promise<SessionDependencyWait> {
+  // 依存先の観測だけを差し替えた呼び出し（テストなど）では、GitHubを読みに行かない
+  const observeOwn = deps.observeOwn;
+  if (!observeOwn) return row;
+  let own: OwnIssueObservation;
+  try {
+    own = await observeOwn(row.repositoryFullName, row.issueNumber);
+  } catch (error) {
+    if (error instanceof GithubApiError && error.status === 401) throw error;
+    console.warn("[dependency-wait] 待っているIssueの状態を読めません", row.repositoryFullName, row.issueNumber, error);
+    return (await updateObservedWait(row, { lastCheckedAt: now })).row;
+  }
+  const session = await findDispatchSessionForIssue({
+    repositoryFullName: row.repositoryFullName,
+    issueNumber: row.issueNumber,
+  });
+  const decision = decideResumeRecovery({
+    failureReason: row.failureReason,
+    autoRetryCount: row.autoRetryCount,
+    resumeFailedAt: row.resumeFailedAt,
+    satisfiedAt: row.satisfiedAt,
+    issueState: own.state,
+    implementationPrCreatedAt: own.implementationPrCreatedAt,
+    sessionActivityTimes: session
+      ? [
+          session.stepSeenAt,
+          session.activity === "WORKING" || session.activity === "RESPONDED" ? session.activityAt : null,
+        ]
+      : [],
+  });
+  if (decision.kind === "closed") {
+    return (await updateObservedWait(row, { status: "CANCELLED", activeKey: null, lastCheckedAt: now })).row;
+  }
+  if (decision.kind === "none") {
+    return (await updateObservedWait(row, { lastCheckedAt: now })).row;
+  }
+  // 失敗理由は残す（再開済みの説明で「自動の再開は見送られたが、その後作業が進んだ」と出すため）
+  const result = await updateObservedWait(row, {
+    status: "RESUMED",
+    resumedAt: now,
+    activeKey: null,
+    lastCheckedAt: now,
+  });
+  if (!result.applied || result.row.status !== "RESUMED") return result.row;
+  await reportWaitProgress(row.repositoryFullName, row.issueNumber, "implementation", ["ready"]);
+  await notifyOnce(result.row, "recovered", () =>
+    postIssueComment(
+      row.repositoryFullName,
+      row.issueNumber,
+      `依存先 ${row.depRepository}#${row.depNumber} の待機は再開に失敗したままでしたが、その後${
+        decision.basis === "pr" ? "このIssueの実装PRが作られた" : "このIssueのセッションが動き出した"
+      }ため、依存待ちを終えました。\n\n再開の失敗で付いた確認待ち（\`00.check-user\`）が残っていて、ほかに確認することが無ければ外してください。`,
+    ),
+  );
+  return result.row;
+}
+
+/**
+ * 待っているIssue自体がcloseされたら、状態を問わず待ちを解除する（#5758）。closeのWebhookから呼ぶ。
+ * 再開の指示は送らない（送出中のジョブも取り消さない）。
+ */
+export async function cancelDependencyWaitsForClosedIssue(
+  repositoryFullName: string,
+  issueNumber: number,
+): Promise<number> {
+  const result = await db.sessionDependencyWait.updateMany({
+    where: { activeKey: activeKeyFor(repositoryFullName, issueNumber) },
+    data: { status: "CANCELLED", activeKey: null },
+  });
+  return result.count;
+}
+
 /** 手動の再確認／再開（画面の「条件を再確認」「作業を再開」） */
 export async function recheckDependencyWait(
   id: string,
@@ -684,7 +794,14 @@ export async function runDependencyWaitSweep(
       let autoRetry = false;
       if (stored.status === "RESUME_FAILED") {
         const retryAt = nextDependencyResumeRetryAt(stored);
-        if (!retryAt || now < retryAt) continue;
+        if (!retryAt || now < retryAt) {
+          // 再試行の時刻でなくても、人が進めた作業で待ちを終えられないかを間引いて見直す（#5758）
+          const lastChecked = stored.lastCheckedAt?.getTime() ?? 0;
+          if (now.getTime() - lastChecked < DEPENDENCY_RESUME_RECOVERY_INTERVAL_MS) continue;
+          const recovered = await recoverFailedResume(stored as SessionDependencyWait, now, deps);
+          if (recovered.status !== stored.status) actions.push({ id: stored.id, status: recovered.status });
+          continue;
+        }
         const counted = await db.sessionDependencyWait.updateMany({
           where: { id: stored.id, status: "RESUME_FAILED", autoRetryCount: stored.autoRetryCount },
           data: { autoRetryCount: stored.autoRetryCount + 1 },

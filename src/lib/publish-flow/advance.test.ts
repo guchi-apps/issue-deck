@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const world = vi.hoisted(() => ({
   publication: {} as Record<string, unknown>,
   events: [] as string[],
+  /** 修正ジョブ（`job1`）の状態。期限切れは`TIMEOUT`＋`activeKey: null` */
+  job: { status: "RUNNING", activeKey: "running", finishedAt: null } as { status: string; activeKey: string | null; finishedAt: Date | null },
   main: "",
   head: "",
   versions: {} as Record<string, string>,
@@ -96,7 +98,7 @@ vi.mock("@/lib/db", () => {
     },
     dispatchJob: {
       findMany: async () => [],
-      findUnique: async () => ({ activeKey: "running", finishedAt: null, claimedByHost: "subpc" }),
+      findUnique: async () => ({ ...world.job, claimedByHost: "subpc" }),
       updateMany: async () => ({ count: 0 }),
     },
     issue: { findMany: async () => world.labelled.map((number) => ({ number, title: "" })), findFirst: async () => null },
@@ -180,7 +182,7 @@ vi.mock("@/lib/release-develop-sync-run", () => ({ ensureDevelopSync: async () =
 
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { advanceActivePublications, advancePublication, answerPublication, cancelPublication } from "@/lib/publish-flow/advance";
-import { applyReleaseFixReport, progressFix } from "@/lib/publish-flow/fix";
+import { applyReleaseFixReport, finishReleaseFixReportDelivery, progressFix } from "@/lib/publish-flow/fix";
 import { fileFollowUp, fileManualTasks, filePostRelease } from "@/lib/publish-flow/tasks";
 
 const rollbackable =
@@ -191,6 +193,7 @@ const verificationFor = (headSha: string, state = "passed") =>
 beforeEach(() => {
   Object.assign(world, {
     events: [],
+    job: { status: "RUNNING", activeKey: "running", finishedAt: null },
     main: "main1",
     head: "frozen",
     versions: { main1: "1.0.0", frozen: "1.0.0", bumped: "1.0.1" },
@@ -355,7 +358,9 @@ async function reportFix(sha: string, file: string) {
   const fix = world.fixes.at(-1)!;
   world.branches[fix.pushBranch as string] = sha;
   world.compare[`${fix.headSha}...${sha}`] = { aheadBy: 1, files: [{ filename: file }] };
-  await applyReleaseFixReport("job1", "subpc", "succeeded", null, { outcome: "pushed", resultSha: sha, costUsd: 1.5, summary: "直した" });
+  const saved = await applyReleaseFixReport("job1", "subpc", "succeeded", null, { outcome: "pushed", resultSha: sha, costUsd: 1.5, summary: "直した" });
+  // 受け口と同じく、ジョブの終了を書き込めたものとして確定する
+  if (saved) await finishReleaseFixReportDelivery(saved, true);
 }
 
 const SHA = (c: string) => c.repeat(40);
@@ -397,6 +402,30 @@ describe("advanceの自動修正と質問", () => {
     expect(mocks.createIssue).toHaveBeenCalledTimes(1);
     await advancePublication("p1");
     expect(world.publication).toMatchObject({ step: "version", waivedReview: true });
+  });
+
+  it("期限切れで終わったジョブへ遅れて届いた報告は保存せず、結果が届かなかった失敗として扱う（#5753）", async () => {
+    await advancePublication("p1");
+    world.job = { status: "TIMEOUT", activeKey: null, finishedAt: new Date(Date.now() - 11 * 60_000) };
+    await reportFix(SHA("a"), "src/a.ts");
+    expect(world.fixes[0]).toMatchObject({ status: "queued" });
+    expect(world.fixes[0].resultSha ?? null).toBeNull();
+
+    await advancePublication("p1");
+    expect(world.fixes[0].status).toBe("failed");
+    expect(world.events).toContain("修正の結果が届きませんでした");
+    expect(mocks.mergeIntoBranch).not.toHaveBeenCalled();
+  });
+
+  it("保存した直後にジョブが期限切れになっていたら、保存を戻してジョブの記録に揃える（#5753）", async () => {
+    await advancePublication("p1");
+    const saved = await applyReleaseFixReport("job1", "subpc", "failed", "落ちた", {});
+    expect(saved).not.toBeNull();
+    expect(world.fixes[0].status).toBe("reporting");
+
+    await finishReleaseFixReportDelivery(saved!, false);
+    expect(world.fixes[0]).toMatchObject({ status: "queued", resultSha: null, finishedAt: null });
+    expect(world.events.some((e) => e.startsWith("修正に失敗しました"))).toBe(false);
   });
 
   it("確認の要る箇所に触れた修正は、回答があるまで取り込まない", async () => {

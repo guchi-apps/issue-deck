@@ -3,9 +3,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const reportDispatchJob = vi.fn();
 const resolveFixedInstructionCheckUser = vi.fn();
 const resumePrReviewMerge = vi.fn();
+const applyReleaseFixReport = vi.fn();
+const finishReleaseFixReportDelivery = vi.fn();
 
 vi.mock("@/lib/publish-flow/advance", () => ({ advanceActivePublications: vi.fn() }));
-vi.mock("@/lib/publish-flow/fix", () => ({ applyReleaseFixReport: vi.fn() }));
+vi.mock("@/lib/publish-flow/fix", () => ({
+  get applyReleaseFixReport() {
+    return applyReleaseFixReport;
+  },
+  get finishReleaseFixReportDelivery() {
+    return finishReleaseFixReportDelivery;
+  },
+}));
 
 vi.mock("@/lib/dispatch/dispatch-auth", () => ({
   authorizeDispatch: () => "ok",
@@ -72,6 +81,7 @@ beforeEach(() => {
   reportDispatchJob.mockResolvedValue({ ok: true, applied: true, job: job() });
   resolveFixedInstructionCheckUser.mockResolvedValue(true);
   resumePrReviewMerge.mockResolvedValue("resumed");
+  applyReleaseFixReport.mockResolvedValue(null);
 });
 
 /**
@@ -163,5 +173,31 @@ describe("POST /api/dispatch/report のPRレビューの完了", () => {
     resumePrReviewMerge.mockRejectedValue(new Error("boom"));
     const response = await POST(postRequest({ ...succeeded, reviewVerdict: "lgtm" }));
     expect(response.status).toBe(200);
+  });
+});
+
+/**
+ * 自動修正（#5714）の結果は、ジョブの終了と揃えて確定する（#5753）。
+ */
+describe("POST /api/dispatch/report の自動修正の結果", () => {
+  const saved = { fixId: "fix-1", publicationId: "p1", outcome: "pushed", message: null };
+
+  it("ジョブの終了を書き込めたら、保存した結果を確定する", async () => {
+    applyReleaseFixReport.mockResolvedValue(saved);
+    await POST(postRequest(succeeded));
+    expect(finishReleaseFixReportDelivery).toHaveBeenCalledWith(saved, true);
+  });
+
+  it("ジョブが期限切れで終わっていたら、保存した結果を戻す", async () => {
+    applyReleaseFixReport.mockResolvedValue(saved);
+    reportDispatchJob.mockResolvedValue({ ok: false, reason: "already_finished" });
+    const res = await POST(postRequest(succeeded));
+    expect(await res.json()).toMatchObject({ applied: false, reason: "already_finished" });
+    expect(finishReleaseFixReportDelivery).toHaveBeenCalledWith(saved, false);
+  });
+
+  it("保存しなかった報告（自動修正以外・期限切れのジョブ）では何もしない", async () => {
+    await POST(postRequest(succeeded));
+    expect(finishReleaseFixReportDelivery).not.toHaveBeenCalled();
   });
 });
