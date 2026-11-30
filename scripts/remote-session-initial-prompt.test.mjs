@@ -1,8 +1,11 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+vi.setConfig({ testTimeout: 10_000 });
 
 // 最初の指示（#5405）。ランチャーを実際に走らせ、tmuxへ渡るコマンドを検証する。
 // git・tmux・claudeは一時ディレクトリ上の本物のリポジトリと差し替えで用意する

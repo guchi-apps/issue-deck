@@ -37,7 +37,8 @@ function prepare(dir: string): { status: number | null; stdout: string } {
   return { status: result.status, stdout: result.stdout };
 }
 
-describe("self_update_prepare_worktree", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("self_update_prepare_worktree", { timeout: 10_000 }, () => {
   let root: string;
   let upstream: string;
   let clone: string;

@@ -426,10 +426,11 @@ describe("session-notify.sh の様子の報告", () => {
   });
 });
 
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
 // #2971。許可待ちの直後の`PostToolUse`を「人が答えた」と読んでよいのは、**許可を求めたツール
 // そのものが走ったときだけ**。asset-manager #451では、裏で動くExploreサブエージェントの
 // ツール実行で付与の3秒後に`00.check-user`が外れ、付与から3分待つPush通知が鳴らなかった。
-describe("session-notify.sh の許可待ち（#2971）", () => {
+describe("session-notify.sh の許可待ち（#2971）", { timeout: 10_000 }, () => {
   const permissionRequest = (toolName, toolInput, extra = {}) => ({
     hook_event_name: "PermissionRequest",
     session_id: "sess-1",

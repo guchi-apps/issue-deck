@@ -190,7 +190,8 @@ function buildTwiceRebuiltCandidate() {
   return git("rev-parse", `${secondBump}^2`).trim();
 }
 
-describe("連続した作り直し（#4335）", () => {
+// 実プロセスを起動する重いテストは、遅い実行先（Mac miniの統合検証）で既定の5秒を超える（#5783）
+describe("連続した作り直し（#4335）", { timeout: 30_000 }, () => {
   it("未公開のバンプが2回積まれていても、全部を新しい順に取り消してmainの版へ戻す", () => {
     buildTwiceRebuiltCandidate();
     mergePullRequest("issue-7", 14, writeFile("feature-7.txt", "7\n"));
@@ -232,7 +233,8 @@ describe("連続した作り直し（#4335）", () => {
   });
 });
 
-describe("PRを選んだ作り直し（#4335）", () => {
+// 実プロセスを起動する重いテストは、遅い実行先（Mac miniの統合検証）で既定の5秒を超える（#5783）
+describe("PRを選んだ作り直し（#4335）", { timeout: 30_000 }, () => {
   function setup() {
     const origin = buildTwiceRebuiltCandidate();
     const a = mergePullRequest("issue-20", 20, writeFile("shared.txt", "base\nA\n"));
@@ -358,7 +360,8 @@ describe("PRを選んだ作り直し（#4335）", () => {
   });
 });
 
-describe("履歴だけの修正を選んだ作り直し（#4452）", () => {
+// 実プロセスを起動する重いテストは、遅い実行先（Mac miniの統合検証）で既定の5秒を超える（#5783）
+describe("履歴だけの修正を選んだ作り直し（#4452）", { timeout: 30_000 }, () => {
   const view = (origin) =>
     JSON.stringify({ state: "OPEN", baseRefName: "main", headRefName: "release-main/v1.1.0", headRefOid: origin });
   const selection = (origin, prs) => JSON.stringify({ origin: { pr: 99, headSha: origin }, prs });

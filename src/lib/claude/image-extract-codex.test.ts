@@ -121,7 +121,8 @@ afterEach(async () => {
   await rm(path.join(UPLOADED_IMAGE_DIR, NAME), { force: true });
 });
 
-describe("GPT系選択時の画像からの変更内容の抽出（#5068）", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("GPT系選択時の画像からの変更内容の抽出（#5068）", { timeout: 10_000 }, () => {
   it("DeskMiniのCodex CLIへ画像を渡して読み取り結果を返し、Claude API・OpenAI APIへは送らない", async () => {
     const token = await getAppAiToken("issue_image_extract");
     const result = await generateImageExtract(token!, [`https://example.test/api/issues/images/${NAME}`]);

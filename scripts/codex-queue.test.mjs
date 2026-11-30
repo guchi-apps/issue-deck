@@ -76,7 +76,8 @@ afterEach(() => {
 
 const THREAD = "01a0510e-1111-2222-3333-444455556666";
 
-describe("codex_queue_send", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("codex_queue_send", { timeout: 10_000 }, () => {
   it("宛先と本文をそのまま codex queue へ渡す", () => {
     const stub = writeCodexStub();
     const { status } = runBash(

@@ -78,7 +78,8 @@ function run(env = {}) {
   });
 }
 
-describe("submit-plan.sh", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("submit-plan.sh", { timeout: 10_000 }, () => {
   it("計画と対象を送信し、画面の承認を終了コード0で返す", async () => {
     const result = await run();
     expect(result.code).toBe(0);
