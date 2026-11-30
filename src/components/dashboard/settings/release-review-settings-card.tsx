@@ -17,15 +17,16 @@ import {
   type ClaudeLocalModel,
   type CodexLocalModel,
 } from "@/lib/app-settings";
+import type { DispatchAgent } from "@/lib/dispatch/dispatch-job";
 import { clientErrorMessage } from "@/lib/client-error-message";
 import {
   RELEASE_REVIEW_AGENT_OPTIONS,
   RELEASE_REVIEW_HOST_AUTO,
+  describeReleaseReviewEffectiveHosts,
   type ReleaseReviewAgentSetting,
+  type ReleaseReviewHostStatus,
 } from "@/lib/release-review-execution";
 import { cn } from "@/lib/utils";
-
-type HostRow = { name: string; label: string; online: boolean; verify: boolean; review: boolean; codex: boolean };
 
 type Values = {
   agent: ReleaseReviewAgentSetting;
@@ -35,7 +36,8 @@ type Values = {
   hostFallback: boolean;
   inheritedAssignee: string;
   effectiveAssignee: string;
-  hosts: HostRow[];
+  effectiveAgent: DispatchAgent;
+  hosts: ReleaseReviewHostStatus[];
 };
 
 const ENDPOINT = "/api/settings/release-review-execution";
@@ -197,7 +199,7 @@ export function ReleaseReviewSettingsCard() {
 
           <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground" data-testid="release-review-assignee">
             いまの実効: {effective}
-            （リポジトリごとに統合検証のホストが決まっている場合は、そちらが優先です）
+            （リポジトリの登録状況や、リポジトリごとの統合検証ホストの指定によって変わります）
           </p>
           {error && <p className="text-xs text-destructive">{error}</p>}
         </div>
@@ -206,14 +208,8 @@ export function ReleaseReviewSettingsCard() {
   );
 }
 
-function describeEffective(values: Values | null, hosts: HostRow[]): string {
+function describeEffective(values: Values | null, hosts: ReleaseReviewHostStatus[]): string {
   if (!values) return "";
-  const assignee = values.effectiveAssignee;
-  if (values.host === RELEASE_REVIEW_HOST_AUTO) return `統合検証・全体レビュー → 自動（DeskMini優先）／全体レビューの担当 ${assignee}`;
-  const host = hosts.find((row) => row.name === values.host);
-  const label = host?.label ?? values.host;
-  if (host?.online) return `統合検証・全体レビュー → ${label}／全体レビューの担当 ${assignee}`;
-  return values.hostFallback
-    ? `${label}がオフラインのため、いまは他のホストで実行します／全体レビューの担当 ${assignee}`
-    : `${label}がオフラインのため、いまは実行しません（失敗として記録）／全体レビューの担当 ${assignee}`;
+  const { verify, review } = describeReleaseReviewEffectiveHosts({ hosts, setting: values, agent: values.effectiveAgent });
+  return `統合検証 → ${verify}／全体レビュー → ${review}／全体レビューの担当 ${values.effectiveAssignee}`;
 }

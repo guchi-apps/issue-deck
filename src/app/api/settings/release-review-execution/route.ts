@@ -34,8 +34,11 @@ async function buildResponse(setting: SettingRow) {
   const now = new Date();
   const hosts = await db.dispatchHost.findMany({
     where: { OR: [{ releaseVerifyCapable: true }, { releaseReviewCapable: true }] },
+    // ジョブを積む側と同じ順（名前順→表示順）に並べる。実効ホストの表示が先頭を選ぶため
+    orderBy: { name: "asc" },
     select: { name: true, lastSeenAt: true, releaseVerifyCapable: true, releaseReviewCapable: true, codexCapable: true },
   });
+  const assignee = resolveReleaseReviewAssignee(setting);
   return {
     ...readReleaseReviewTarget(setting),
     // 「アプリ内AI（推論）に従う」のときの担当。明示したときは実際の担当と同じになる
@@ -45,7 +48,8 @@ async function buildResponse(setting: SettingRow) {
         aiExecutionProvider: setting?.aiExecutionProvider,
       }),
     ),
-    effectiveAssignee: describeReleaseReviewAssignee(resolveReleaseReviewAssignee(setting)),
+    effectiveAssignee: describeReleaseReviewAssignee(assignee),
+    effectiveAgent: assignee.agent,
     hosts: sortDispatchHosts(hosts).map((host) => ({
       name: host.name,
       label: formatDispatchHostName(host.name),
