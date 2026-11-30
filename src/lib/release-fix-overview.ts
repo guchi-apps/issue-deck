@@ -142,8 +142,8 @@ function checkWord(state: CheckState, findingCount: number): string {
 export function summarizeChecks(checks: OverviewChecks | null): string | null {
   if (!checks) return null;
   const parts = [
-    `全体レビュー: ${checkWord(checks.aiReview.state, checks.aiReview.findingCount)}${isReviewCoverageGap(checks) && reviewCoverageText(checks.aiReview) ? `（${reviewCoverageText(checks.aiReview)}）` : ""}`,
     `統合検証: ${checkWord(checks.integration.state, 0)}`,
+    `全体レビュー: ${checkWord(checks.aiReview.state, checks.aiReview.findingCount)}${isReviewCoverageGap(checks) && reviewCoverageText(checks.aiReview) ? `（${reviewCoverageText(checks.aiReview)}）` : ""}`,
   ];
   if (checks.mac && checks.mac.state !== "other") {
     parts.push(`iOS検証: ${checks.mac.state === "passed" ? "問題なし" : checks.mac.state === "failed" ? "失敗" : "チェック中"}`);

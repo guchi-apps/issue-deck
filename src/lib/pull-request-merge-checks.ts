@@ -24,12 +24,13 @@ import type { PullRequestSummary, ReleaseChangePullRequest } from "@/types/pull-
  *
  * 6項目は**独立した状態**で、1つの「レビュー」や総合成功へまとめない。実際に取得できた状態だけを
  * 出し、情報が足りないものを成功と推測しない（記録なし・取得不可・未実施・対象外・古い結果を別の状態にする）。
- * 並びは固定: CI → コードレビュー → コンフリクト → 全体レビュー → 統合検証 → iOS検証。
+ * 並びは固定: CI → コードレビュー → 統合検証 → 全体レビュー → コンフリクト → iOS検証
+ * （#5757。統合検証の終了後に全体レビューが始まる実行順に合わせる。コンフリクトは並行の確認）。
  * **計画レビューはPRのチェックに含めない**（Issue側の計画レビューは別機能として残る）。
  */
 export type MergeCheckKey = "ci" | "code" | "conflict" | "all" | "integration" | "mac" | "ios";
 
-export const MERGE_CHECK_KEYS: readonly MergeCheckKey[] = ["ci", "code", "conflict", "all", "integration", "mac"];
+export const MERGE_CHECK_KEYS: readonly MergeCheckKey[] = ["ci", "code", "integration", "all", "conflict", "mac"];
 
 /**
  * 個別PRのiOS事前検証の項目（#4882）。`MERGE_CHECK_KEYS`の6項目とは別で、PR詳細だけが
@@ -374,9 +375,9 @@ export function buildMergeChecks(input: MergeChecksInput): MergeCheckItem[] {
   return [
     own("ci", "CI", "CI（個別PRのチェック）", input.ci),
     own("code", "コード", "コードレビュー（このPRのAIレビュー）", input.code),
-    own("conflict", "競合", "コンフリクト", input.conflict),
-    common("all", "全体〔共通〕", "全体レビュー（リリース候補の共通結果）", release.all),
     common("integration", "統合〔共通〕", "統合検証（リリース候補の共通結果）", release.integration),
+    common("all", "全体〔共通〕", "全体レビュー（リリース候補の共通結果）", release.all),
+    own("conflict", "競合", "コンフリクト", input.conflict),
     common("mac", "iOS〔共通〕", "iOS検証（リリース候補のiOSビルド確認）", release.mac),
   ];
 }

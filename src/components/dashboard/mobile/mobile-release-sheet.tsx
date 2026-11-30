@@ -191,7 +191,7 @@ export function MobileReleaseSheet({
                 repoFullName={repository.fullName}
                 isDeviceBuild={deviceBuild !== null}
               />
-              {/* リリースPRの3区分（全体レビュー／統合検証／個別PRレビュー。#4238・#4277）。進捗を追うため
+              {/* リリースPRの3区分（個別PRレビュー／統合検証／全体レビュー。#4238・#4277）。進捗を追うため
                   シートのポーリングとは別に、区分の状態は部品自身が短い間隔で取り直す */}
               {releaseStatus.phase === "release_pr_open" && releaseStatus.releasePullRequest?.headRef && (
                 <ReleaseReadOnlyContext.Provider value={hideManual}>

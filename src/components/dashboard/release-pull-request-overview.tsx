@@ -61,12 +61,12 @@ const TONE_TEXT: Record<MergeCheckTone, string> = {
 };
 
 /**
- * 本番PR詳細の「現在候補の検証」（4チェック（競合・全体・統合・iOS）。#4366の判定をそのまま使う）。
+ * 本番PR詳細の「現在候補の検証」（4チェック（統合・全体・競合・iOS）。#4366の判定をそのまま使う）。
  *
  * 一覧・通常PR詳細の並び（`PullRequestMergeChecks`）とは別に、**利用できる幅で列数を変える**。
  * スマホ・狭い詳細ペインは2列×3段、中くらいは3列×2段、十分な幅では6列（コンテナ幅で判定するので、
  * PCで詳細ペインが狭いときも詰め込まない）。各項目を押すと理由・対象・根拠を開く。
- * 共通結果（全体・統合・iOS）は**このリリースPR自身**を候補として読み、別の候補の結果で代用しない。
+ * 共通結果（統合・全体・iOS）は**このリリースPR自身**を候補として読み、別の候補の結果で代用しない。
  */
 function ReleaseCandidateChecks({ pullRequest }: { pullRequest: PullRequestSummary }) {
   const source = useReleaseCandidates(pullRequest.repositoryFullName);

@@ -119,16 +119,16 @@ export function resolveReleaseCandidateVerification(
   const enforced = checks.enforced !== false;
   const sections: { name: string; state: PullRequestReleaseCheckState; started: boolean; integration: boolean }[] = [
     {
-      name: "全体レビュー",
-      state: checks.aiReview,
-      started: checks.started?.aiReview ?? false,
-      integration: false,
-    },
-    {
       name: checks.started?.mac ? "統合検証（iOS検証）" : "統合検証",
       state: checks.integration,
       started: checks.started?.integration ?? false,
       integration: true,
+    },
+    {
+      name: "全体レビュー",
+      state: checks.aiReview,
+      started: checks.started?.aiReview ?? false,
+      integration: false,
     },
   ];
 

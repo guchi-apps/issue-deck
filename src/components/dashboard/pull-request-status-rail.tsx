@@ -118,7 +118,7 @@ export function PullRequestStatusRail({
       {slots.length > 3 && (
         <span
           className="mt-0.5 grid grid-cols-2 gap-1 border-t border-dashed pt-0.5"
-          aria-label="全体レビュー・統合検証の状況"
+          aria-label="統合検証・全体レビューの状況"
         >
           {slots.slice(3).map((slot) => (
             <RailSlot key={slot.key} slot={slot} linkable={linkable} />
