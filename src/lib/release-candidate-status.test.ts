@@ -91,7 +91,7 @@ describe("resolveReleaseCandidateVerification", () => {
   it("コード確認済み・統合検証待ち／検証結果を確認中は、要確認でなく待てば進むものとして出す（#4664）", () => {
     const waiting = resolve({ aiReview: "needs_check", integration: "running", aiReviewStage: { kind: "integration_waiting" } });
     expect(waiting.problem).toBeNull();
-    expect(waiting.progress?.checks[0]).toMatchObject({ name: "全体レビュー", stageLabel: "コード確認済み・統合検証待ち" });
+    expect(waiting.progress?.checks[1]).toMatchObject({ name: "全体レビュー", stageLabel: "コード確認済み・統合検証待ち" });
     const reevaluating = resolve({ aiReview: "needs_check", aiReviewStage: { kind: "reevaluating" } });
     expect(reevaluating.problem).toBeNull();
     expect(reevaluating.progress?.checks).toEqual([{ name: "全体レビュー", started: true, stageLabel: "検証結果を確認中" }]);
@@ -101,7 +101,7 @@ describe("resolveReleaseCandidateVerification", () => {
   it("統合検証の完了まで開始を待たせている全体レビューは、開始待ちとして段階名を出す（#4763）", () => {
     const v = resolve({ aiReview: "running", integration: "running", aiReviewStage: { kind: "awaiting_integration" } });
     expect(v.problem).toBeNull();
-    expect(v.progress?.checks[0]).toEqual({ name: "全体レビュー", started: false, stageLabel: "統合検証の完了待ち" });
+    expect(v.progress?.checks[1]).toEqual({ name: "全体レビュー", started: false, stageLabel: "統合検証の完了待ち" });
   });
 
   it("止める指摘がすべて非修正の判断済みなら、赤の要確認にしない。未判断なら従来どおり要確認（#4814）", () => {
@@ -161,7 +161,7 @@ describe("resolveReleaseCandidateVerification", () => {
       started: { aiReview: false, integration: true, mac: false },
     });
     expect(oneRunning.progress?.label).toBe("リリース検証中");
-    expect(oneRunning.detail).toBe("全体レビューの開始待ちです。統合検証の実行中です");
+    expect(oneRunning.detail).toBe("統合検証の実行中です。全体レビューの開始待ちです");
   });
 
   it("一方だけ完了・もう一方が待機中も、待っている検証の名前を出してマージ待ちにしない", () => {

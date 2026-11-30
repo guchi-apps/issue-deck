@@ -19,7 +19,7 @@ describe("PullRequestMergeChecks", () => {
         onOpenCandidate={null}
       />,
     );
-    const order = ["CI", "コード", "競合", "全体〔共通〕", "統合〔共通〕", "iOS〔共通〕"].map((label) => html.indexOf(`>${label}<`));
+    const order = ["CI", "コード", "統合〔共通〕", "全体〔共通〕", "競合", "iOS〔共通〕"].map((label) => html.indexOf(`>${label}<`));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toContain("失敗");

@@ -21,10 +21,10 @@ const TONE_TEXT: Record<MergeCheckTone, string> = {
  * 塗りのチップにはせず、既存の検証区分と同じ「記号＋文字」で出す。ラベルを上・状態を下に積み、
  * 個別PR（`ownOnly`）は1行に並べる。iOSを足した4項目（PR詳細。#4882）は、スマホ幅（iPhone 15の393px）でも
  * 改行しないよう、狭い幅だけ文字を小さくして項目内の折り返しを止める。
- * スマホ幅は3項目ずつの2段（CI・コード・競合／全体・統合・iOS）、広い画面は横1行にする
+ * スマホ幅は3項目ずつの2段（CI・コード・統合／全体・競合・iOS）、広い画面は横1行にする
  * （横スクロール・ホバーに頼らない）。色に頼らず、記号と日本語の状態で読める。各項目は44px以上の
  * タップ領域で、押すと下に詳細（正式名称・状態・判定対象・理由・証跡）を開く。
- * 共通結果（全体・統合・iOS）は、判定対象の候補PRとSHAを常に添える。複数の候補に含まれる変更は
+ * 共通結果（統合・全体・iOS）は、判定対象の候補PRとSHAを常に添える。複数の候補に含まれる変更は
  * 候補を選べる。
  */
 export function PullRequestMergeChecks({
@@ -50,7 +50,7 @@ export function PullRequestMergeChecks({
   /** 共通結果の詳細（候補PRの詳細）を開く */
   onOpenCandidate: ((candidateNumber: number) => void) | null;
   /**
-   * 「このPR（競合）」と「リリース候補（全体・統合・iOS）」の2グループに分けて出す（#4427）。
+   * 「このPR（競合）」と「リリース候補（統合・全体・iOS）」の2グループに分けて出す（#4427）。
    * 一覧・通常PR詳細が使う。省略時は従来どおり6項目を1つの並びで出す（ブランチ画面・本番マージ確認）
    */
   grouped?: boolean;
@@ -65,7 +65,7 @@ export function PullRequestMergeChecks({
   const [openKey, setOpenKey] = useState<string | null>(null);
   const open = checks.find((check) => check.key === openKey) ?? null;
 
-  // 4項目の1行（PR詳細のCI・コード・競合・iOS、ブランチ画面のリリースPRの競合・全体・統合・iOS）。
+  // 4項目の1行（PR詳細のCI・コード・競合・iOS、ブランチ画面のリリースPRの統合・全体・競合・iOS）。
   // 393pxで1行に収まるよう、狭い幅だけ文字を小さくする。ブランチ画面は「– リリース未作成」が最長で、
   // 収まらない幅では状態だけが項目内で折り返し、4項目は1行のまま保つ
   const ownRow = ownOnly && checks.length > 3;
@@ -119,7 +119,7 @@ export function PullRequestMergeChecks({
       {ownOnly ? (
         <div className={ownRow ? "grid grid-cols-4" : "grid grid-cols-3"}>{own.map(renderButton)}</div>
       ) : grouped ? (
-        // スマホ幅（sm未満）は見出しを省き、競合・全体・統合・iOSを4列1行に流し込む（#5374）
+        // スマホ幅（sm未満）は見出しを省き、競合・統合・全体・iOSを4列1行に流し込む（#5374）
         <div className="grid grid-cols-4 gap-x-3 gap-y-1 sm:grid-cols-2">
           <section aria-label="このPRのチェック" className="contents min-w-0 sm:block">
             <h3 className="hidden px-1 text-sm leading-5 font-semibold text-muted-foreground sm:block">
@@ -131,7 +131,7 @@ export function PullRequestMergeChecks({
             <h3 className="hidden px-1 text-sm leading-5 font-semibold text-muted-foreground sm:block">
               リリース候補
               <span className="font-normal">
-                {candidateLabel ? `（${candidateLabel}）` : "（全体・統合・iOS）"}
+                {candidateLabel ? `（${candidateLabel}）` : "（統合・全体・iOS）"}
               </span>
             </h3>
             <div className="contents sm:grid sm:grid-cols-3">{common.map(renderButton)}</div>
