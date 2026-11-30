@@ -137,7 +137,10 @@ vi.mock("@/lib/github/branches-api", () => ({
 vi.mock("@/lib/github/pull-requests-api", () => ({
   fetchPullRequest: async () => ({ merged: world.merged, state: "open", head: { sha: world.head } }),
 }));
-vi.mock("@/lib/github/required-checks", () => ({ fetchUnmetRequiredChecks: async () => [] }));
+vi.mock("@/lib/github/required-checks", () => ({
+  fetchUnmetRequiredChecks: async (_o: string, _r: string, base: string) => (base === "develop" ? developUnmet : []),
+}));
+let developUnmet: { name: string }[] = [];
 vi.mock("@/lib/github/release-api", () => ({
   createBranchRef: vi.fn(),
   createPullRequest: mocks.createPullRequest,
@@ -616,6 +619,11 @@ describe("advanceの自動修正と質問", () => {
       world.sync = { state: "synced" };
       return { sha: "syncmerge" };
     });
+    // 必須チェックのまとめ役がまだ作られていない間はマージしない（#5786）
+    developUnmet = [{ name: "lint-and-build" }];
+    await advancePublication("p1");
+    expect(mocks.merge).not.toHaveBeenCalledWith("guchi-apps", "issue-deck", 20, "token", synced);
+    developUnmet = [];
     await advancePublication("p1");
     expect(mocks.merge).toHaveBeenCalledWith("guchi-apps", "issue-deck", 20, "token", synced);
     expect(world.publication.status).toBe("done");

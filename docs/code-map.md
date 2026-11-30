@@ -4770,6 +4770,16 @@ Claude Code・Codex CLIそれぞれの新規実行の一時停止（`AppSetting.
 `scripts/ci/check-ci-definition-sync.mjs`が落とす）。CircleCIによるバックアップCIと共通チェック
 `issue-deck/ci-gate`は#5254で廃止した。
 
+`ci.yml`は`lint`・`typecheck`・`unit-tests`（3分割）・`build`を同時に実行し、必須チェックの
+`lint-and-build`はその結果をまとめるだけのジョブ（定義の`aggregates`。#5786）。
+
+- まとめ役は`if: always()`で全部が`success`かを確かめる。**skippedは必須チェックを通る**ため外さない
+- まとめ役の**チェックは`needs`が終わるまで作られない**。CIの合否は現れたチェックだけで決めず、
+  `fetchUnmetRequiredChecks`で必須チェックの未成功も見る
+- 分割はmatrixの`shard`と`strategy.job-total`を`VITEST_SHARD`で渡す。分割数はmatrixの連番を足すだけで変わる。
+  ジョブの表示名に`/`を入れない（`check-rollup.ts`は最後の`/`より後ろだけを名前にする）
+- `ci.yml`の`node-version`は数値を直書きする（`scripts/lib/os-compat.sh`が最初の行を読む）
+
 **GitHub側の必須チェックは、ルールセット（`protect develop`）とclassicのブランチ保護の2か所に置けて、
 両方が同時に効く**（#5298）。#5257はルールセットだけを`lint-and-build`へ戻し、classic保護に
 `issue-deck/ci-gate`が残ったため、発行元の無いステータスを待ってdevelop向けPRが全件`blocked`になった。
