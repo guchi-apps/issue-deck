@@ -1,5 +1,6 @@
 "use client";
 
+import type { RcPublishNext } from "@/lib/release-rc-action";
 import {
   checkTone,
   countOpenItems,
@@ -1617,6 +1618,7 @@ export function ReleaseReviewSections({
   hideOverview = false,
   hideGuidance = false,
   previousResults: previousResultsProp,
+  publishBlock,
   className,
 }: {
   repositoryFullName: string;
@@ -1644,6 +1646,8 @@ export function ReleaseReviewSections({
    */
   hideGuidance?: boolean;
   previousResults?: boolean;
+  /** 上部の要約へ渡す、公開へ進めない理由（#5774） */
+  publishBlock?: { next: RcPublishNext; message: string } | null;
   className?: string;
 }) {
   const active =
@@ -1662,16 +1666,19 @@ export function ReleaseReviewSections({
     detail.scrollIntoView?.({ block: "nearest" });
   };
   // 作り直し・修正後のチェック中は、作り直し前のリリースの結果を現在の結果として見せず、履歴へ移す（#4398）
-  const [previousResultsState, setPreviousResults] = useState(false);
-  const previousResults = hideOverview ? (previousResultsProp ?? false) : previousResultsState;
+  const [previousResultsState, setPreviousResults] = useState<boolean | null>(null);
+  const previousResults = hideOverview ? (previousResultsProp ?? false) : (previousResultsState ?? false);
+  // 修正の記録を読むまでは、修正前の結果かもしれないので現在の結果として出さない（#5774）
+  const previousUnknown = !hideOverview && pullRequestNumber !== undefined && previousResultsState === null;
   const onFixCreated = () => {
     setFixTick((n) => n + 1);
     onReload?.();
   };
   if (!isReleaseCandidateHeadRef(headRef)) return null;
 
-  const gate = verification && verification.enforced && verification.gateStatus !== "not_enforced"
-    ? GATE_LABEL[verification.gateStatus]
+  const shownVerification = previousUnknown ? null : verification;
+  const gate = shownVerification && shownVerification.enforced && shownVerification.gateStatus !== "not_enforced"
+    ? GATE_LABEL[shownVerification.gateStatus]
     : null;
 
   return (
@@ -1700,13 +1707,14 @@ export function ReleaseReviewSections({
           pullRequestNumber={pullRequestNumber}
           verification={verification}
           verificationError={verificationError ?? null}
+          publishBlock={publishBlock}
           changes={changes}
           reloadToken={fixTick}
           onPreviousResultsChange={setPreviousResults}
           headRef={headRef}
         />
       )}
-      {verification && !verificationError && !previousResults && !hideGuidance && <ReleaseGuidancePanel verification={verification} onOpenReview={() => openSection("全体レビュー")} onOpenIntegration={() => openSection("統合検証")} />}
+      {shownVerification && !verificationError && !previousResults && !hideGuidance && <ReleaseGuidancePanel verification={shownVerification} onOpenReview={() => openSection("全体レビュー")} onOpenIntegration={() => openSection("統合検証")} />}
       {gate && !previousResults && (
         <p className={cn("flex items-center gap-1.5 border-b px-3 py-1.5 text-xs font-bold", TONE_CLASS[gate.tone])}>
           <span aria-hidden="true" className="text-[10px]">
@@ -1722,24 +1730,24 @@ export function ReleaseReviewSections({
         context={{ verification, verificationError: verificationError ?? null, nowMs }}
         onOpenPullRequest={onOpenPullRequest}
       />
-      {verification ? (
+      {shownVerification ? (
         previousResults ? (
           <details className="border-b px-3 py-1.5" data-testid="release-previous-results">
             <summary className="cursor-pointer text-muted-foreground">修正前のリリース・検証履歴（現在の結果ではありません）</summary>
             <div className="mt-1 opacity-80">
               <IntegrationSection
-                section={verification.integration}
+                section={shownVerification.integration}
                 nowMs={nowMs}
                 repositoryFullName={repositoryFullName}
-                target={verification.target}
+                target={shownVerification.target}
               />
               <AiReviewSection
-                section={verification.aiReview}
-                integration={verification.integration}
+                section={shownVerification.aiReview}
+                integration={shownVerification.integration}
                 hideRebuild
-                assignee={verification.aiReviewAssignee}
+                assignee={shownVerification.aiReviewAssignee}
                 repositoryFullName={repositoryFullName}
-                target={verification.target}
+                target={shownVerification.target}
                 nowMs={nowMs}
               />
             </div>
@@ -1747,21 +1755,21 @@ export function ReleaseReviewSections({
         ) : (
           <>
             <IntegrationSection
-              section={verification.integration}
+              section={shownVerification.integration}
               nowMs={nowMs}
               repositoryFullName={repositoryFullName}
               pullRequestNumber={pullRequestNumber}
-              target={verification.target}
+              target={shownVerification.target}
               onFixCreated={onFixCreated}
               onReload={onReload}
             />
             <AiReviewSection
-              section={verification.aiReview}
-              integration={verification.integration}
-              assignee={verification.aiReviewAssignee}
+              section={shownVerification.aiReview}
+              integration={shownVerification.integration}
+              assignee={shownVerification.aiReviewAssignee}
               repositoryFullName={repositoryFullName}
               pullRequestNumber={pullRequestNumber}
-              target={verification.target}
+              target={shownVerification.target}
               onReload={onReload}
               onFixCreated={onFixCreated}
               nowMs={nowMs}
@@ -1840,7 +1848,9 @@ export function ConnectedReleaseReviewSections({
   extraRows,
   includeMergeChecks = false,
   className,
+  publishBlock,
 }: {
+  publishBlock?: { next: RcPublishNext; message: string } | null;
   repositoryFullName: string;
   pullRequestNumber: number;
   headRef: string;
@@ -1868,6 +1878,7 @@ export function ConnectedReleaseReviewSections({
       repositoryFullName={repositoryFullName}
       pullRequestNumber={pullRequestNumber}
       headRef={headRef}
+      publishBlock={publishBlock}
       verification={verification}
       verificationError={error}
       changes={changes}

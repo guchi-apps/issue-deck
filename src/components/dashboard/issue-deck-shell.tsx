@@ -1701,6 +1701,12 @@ export function IssueDeckShell({
         })),
         branchStatuses: branchFlowStatus.branchStatuses,
         deployStatuses: deployStatus.deployStatuses,
+        // 未取得・取得失敗を「本番反映」と読まないための取得状態（#5774）
+        deployLoad: {
+          loaded: deployStatus.fetchedAt !== null,
+          failed: deployStatus.hasFailed,
+          failedRepositories: deployStatus.failedRepositories,
+        },
         // 前提待ちの判定は一覧・詳細と同じ結果を使う（#4748）
         prerequisiteReadiness,
       }),
@@ -1712,6 +1718,9 @@ export function IssueDeckShell({
       issues,
       branchFlowStatus.branchStatuses,
       deployStatus.deployStatuses,
+      deployStatus.fetchedAt,
+      deployStatus.hasFailed,
+      deployStatus.failedRepositories,
       prerequisiteReadiness,
     ],
   );
@@ -2277,6 +2286,7 @@ export function IssueDeckShell({
                   isRefreshing={branchFlowStatus.isRefreshing || openPullRequests.isRefreshing}
                   error={branchFlowStatus.error ?? openPullRequests.error}
                   failedRepositories={branchFlowStatus.failedRepositories}
+                  pullRequestFailedRepositories={openPullRequests.failedRepositories}
                   mergedPullRequestsLoaded={mergedPullRequestsLoaded}
                   autoRefreshIntervalMs={flowAutoRefreshIntervalMs}
                   deployAutoRefreshIntervalMs={
@@ -2716,6 +2726,7 @@ export function IssueDeckShell({
               isRefreshing={branchFlowStatus.isRefreshing || openPullRequests.isRefreshing}
               error={branchFlowStatus.error ?? openPullRequests.error}
               failedRepositories={branchFlowStatus.failedRepositories}
+              pullRequestFailedRepositories={openPullRequests.failedRepositories}
               mergedPullRequestsLoaded={mergedPullRequestsLoaded}
               /* 絞り込みでは無く「展開して見せる」形にする（#1750） */
               expandedRepositoryFullNames={filters.repos}

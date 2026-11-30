@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MobileReleaseSheet } from "@/components/dashboard/mobile/mobile-release-sheet";
 import type { ReleaseStatus } from "@/hooks/use-release-status";
@@ -59,13 +59,28 @@ const baseProps = {
 };
 
 describe("MobileReleaseSheet iOSへの反映欄（#3579）", () => {
+  beforeEach(() => {
+    // 候補の状況と公開方式を読み終えるまで、操作は出ない（#5774）
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        String(url).startsWith("/api/repositories/release/rc?")
+          ? new Response(JSON.stringify({ candidate: null, legacy: null, caller: { supported: true }, finalization: null }))
+          : String(url).startsWith("/api/repositories/publish-flow")
+            ? new Response(JSON.stringify({ available: true, enabled: false, publication: null }))
+            : new Response("{}", { status: 404 }),
+      ),
+    );
+  });
+
   afterEach(() => {
+    vi.unstubAllGlobals();
     cleanup();
     preparationState.prepState = "idle";
     modeState.mode = { mode: "legacy", label: "未対応" };
   });
 
-  it("準備状態の取得前（unknown）は起動ボタンを無効にし、確認も開けない（#4556）", () => {
+  it("準備状態の取得前（unknown）は起動ボタンを無効にし、確認も開けない（#4556）", async () => {
     preparationState.prepState = "unknown";
     const triggerRelease = vi.fn(async () => true);
     render(
@@ -76,18 +91,18 @@ describe("MobileReleaseSheet iOSへの反映欄（#3579）", () => {
         releaseStatus={makeStatus()}
       />,
     );
-    const button = screen.getByRole("button", { name: "準備状態を確認中" });
+    const button = await screen.findByRole("button", { name: "準備状態を確認中" });
     expect(button.hasAttribute("disabled")).toBe(true);
     fireEvent.click(button);
     expect(screen.queryByRole("button", { name: "起動する" })).toBeNull();
     expect(triggerRelease).not.toHaveBeenCalled();
   });
 
-  it("開始方式の取得中は確認を開けず、取得後は候補作成の説明になる", () => {
+  it("開始方式の取得中は確認を開けず、取得後は候補作成の説明になる", async () => {
     modeState.mode = null;
     const props = { ...baseProps, repository: makeRepository("guchi-apps/issue-deck"), releaseStatus: makeStatus() };
     const { rerender } = render(<MobileReleaseSheet {...props} />);
-    const button = screen.getByRole("button", { name: "開始方式を確認中" });
+    const button = await screen.findByRole("button", { name: "開始方式を確認中" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(button);
     expect(screen.queryByRole("button", { name: "起動する" })).toBeNull();
@@ -110,7 +125,7 @@ describe("MobileReleaseSheet iOSへの反映欄（#3579）", () => {
     expect(screen.queryByText("本番公開を開始")).toBeNull();
   });
 
-  it("myroomではWeb/iOS本体の2種類の手順を出し、リリース開始ボタンは通常どおり出す", () => {
+  it("myroomではWeb/iOS本体の2種類の手順を出し、リリース開始ボタンは通常どおり出す", async () => {
     render(
       <MobileReleaseSheet
         {...baseProps}
@@ -123,10 +138,10 @@ describe("MobileReleaseSheet iOSへの反映欄（#3579）", () => {
     expect(
       screen.getByText("アプリ本体の入れ直し（ios/・アプリアイコンの変更）"),
     ).not.toBeNull();
-    expect(screen.getByText("本番公開を開始")).not.toBeNull();
+    expect(await screen.findByText("本番公開を開始")).not.toBeNull();
   });
 
-  it("iOSアプリを持たないリポジトリでは、どちらの案内も出さない（完了条件）", () => {
+  it("iOSアプリを持たないリポジトリでは、どちらの案内も出さない（完了条件）", async () => {
     render(
       <MobileReleaseSheet
         {...baseProps}
@@ -137,10 +152,10 @@ describe("MobileReleaseSheet iOSへの反映欄（#3579）", () => {
 
     expect(screen.queryByText("AIDE-iosを実機へ反映する手順")).toBeNull();
     expect(screen.queryByText(/Webだけ更新/)).toBeNull();
-    expect(screen.getByText("本番公開を開始")).not.toBeNull();
+    expect(await screen.findByText("本番公開を開始")).not.toBeNull();
   });
 
-  it("本番デプロイ失敗中は確認チェックを付けたときだけ手動上書きを渡す", () => {
+  it("本番デプロイ失敗中は確認チェックを付けたときだけ手動上書きを渡す", async () => {
     const triggerRelease = vi.fn(async () => true);
     render(
       <MobileReleaseSheet
@@ -158,7 +173,7 @@ describe("MobileReleaseSheet iOSへの反映欄（#3579）", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "修正リリース" }));
+    fireEvent.click(await screen.findByRole("button", { name: "修正リリース" }));
     const action = screen.getByRole("button", { name: "起動する" });
     expect(action.hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("checkbox"));

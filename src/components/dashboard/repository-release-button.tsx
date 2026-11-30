@@ -33,6 +33,9 @@ import { clientErrorMessage } from "@/lib/client-error-message";
  */
 const BLOCKED_REASON_LABEL: Record<ReleaseBlockedReason, string> = {
   "branches-unloaded": "ブランチ状況を取得できず",
+  "branches-loading": "ブランチ状況を読み込み中です",
+  "deploy-loading": "デプロイ状況を読み込み中です",
+  "deploy-unknown": "デプロイ状況を取得できず",
   "no-workflow": "リリース用ワークフローがありません",
   "release-in-progress": "リリース中",
   "nothing-to-release": "出す変更がありません",
@@ -49,6 +52,8 @@ const BLOCKED_BUTTON_LABEL: Partial<Record<ReleaseBlockedReason, string>> = {
   "release-preparing": "リリース準備中",
   "preparation-failed": "準備に失敗",
   "preparation-unknown": "準備状態を確認中",
+  "branches-loading": "読み込み中",
+  "deploy-loading": "読み込み中",
 };
 
 type RepositoryReleaseButtonProps = {

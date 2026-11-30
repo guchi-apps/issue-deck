@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Check, CircleCheckBig, Rocket, X } from "lucide-react";
+import { Check, CircleCheckBig, Rocket, X, Loader2 } from "lucide-react";
 
 import { PublishQuestionForm } from "@/components/dashboard/publish-question-form";
 import { Button } from "@/components/ui/button";
@@ -377,6 +377,7 @@ export function PublishRepositoryScreen({
   flow,
   productionVersion,
   pendingChanges,
+  pendingFailed = false,
   titleOf,
   deployFailure = null,
   deployButton,
@@ -389,14 +390,35 @@ export function PublishRepositoryScreen({
   deployButton?: ReactNode;
   /** いま本番に出ている版。分からなければnull */
   productionVersion: string | null;
-  /** 未公開の変更。読み込み中はnull */
+  /** 未公開の変更。読み込み中・取得失敗はnull */
   pendingChanges: PublishPendingChange[] | null;
+  /** 未公開の変更を取得できなかったか（#5774。読み込み中と区別する） */
+  pendingFailed?: boolean;
   /** PR番号からタイトルを引く（完了画面の「公開した内容」用） */
   titleOf: (number: number) => string | null;
   className?: string;
 }) {
   const [bump, setBump] = useState<BumpKind | null>(null);
   const view = flow.view;
+  // 新旧の判定が取れるまでは、どちらの操作も出さない（#5774）
+  if (flow.loadState === "loading") {
+    return (
+      <p className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", className)} role="status" data-testid="publish-flow-loading">
+        <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+        公開方式を読み込み中...
+      </p>
+    );
+  }
+  if (flow.loadState === "failed") {
+    return (
+      <div className={cn("flex flex-wrap items-center gap-2 text-xs", className)} data-testid="publish-flow-failed">
+        <p role="alert" className="text-destructive">公開方式を取得できませんでした。確認できるまで公開の操作は出しません。</p>
+        <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={flow.retry}>
+          もう一度取得
+        </Button>
+      </div>
+    );
+  }
   if (!view?.available) return null;
 
   if (!view.enabled) {
@@ -436,9 +458,16 @@ export function PublishRepositoryScreen({
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-sm font-semibold">公開</span>
-        <PublishStatePill state={state} />
+        {/* 未公開の変更が分からない間は「完了」「公開前」を言い切らない（#5774） */}
+        {(active || pendingChanges !== null) && <PublishStatePill state={state} />}
         <span className="text-muted-foreground">
-          {productionVersion ? `本番 v${productionVersion}` : "本番の版は不明"}
+          {productionVersion
+            ? `本番 v${productionVersion}`
+            : pendingChanges !== null
+              ? "本番の版は不明"
+              : pendingFailed
+                ? "本番の版を取得できません"
+                : "本番の版を読み込み中"}
           {!active && pendingChanges !== null && `・未公開の変更 ${pendingCount}件`}
         </span>
       </div>
@@ -452,7 +481,11 @@ export function PublishRepositoryScreen({
             <LastPublication publication={publication} titleOf={titleOf} />
           )}
           {pendingChanges === null ? (
-            <p className="text-muted-foreground">未公開の変更を読み込み中...</p>
+            pendingFailed ? (
+              <p role="alert" className="text-destructive">未公開の変更を取得できませんでした。「更新」で取り直してください。</p>
+            ) : (
+              <p className="text-muted-foreground">未公開の変更を読み込み中...</p>
+            )
           ) : pendingCount === 0 ? (
             <p className="text-muted-foreground">公開する変更はありません。</p>
           ) : (

@@ -411,6 +411,8 @@ export type BuildBranchFlowInput = {
    * （＝マージ済みの束は従来どおり「◯/◯に本番反映」のまま）。
    */
   deployStatuses?: RepositoryDeployStatus[];
+  /** デプロイ状況の取得状態（#5774）。省略時は取得済みとして扱う */
+  deployLoad?: { loaded: boolean; failed: boolean; failedRepositories: string[] };
   /** Issueのid → 前提がそろっているか（`computeIssuePrerequisiteReadiness`）。無ければ依存待ちは出さない（#4748） */
   prerequisiteReadiness?: ManualStepReadinessMap;
   /** 現在時刻（ミリ秒）。デプロイ待ちの打ち切り判定に使う。テストから注入する */
@@ -447,8 +449,18 @@ export function buildBranchFlow(input: BuildBranchFlowInput): BranchFlow {
   );
   const now = input.now ?? Date.now();
 
+  const deployLoad = input.deployLoad;
+  const deployFetchFailed = new Set(deployLoad?.failedRepositories ?? []);
+
   const repositories = input.repositories.map((repository) =>
     buildRepository({
+      deployLoad: deployRunByRepo.has(repository.fullName) || !deployLoad
+        ? null
+        : deployFetchFailed.has(repository.fullName) || (!deployLoad.loaded && deployLoad.failed)
+          ? "failed"
+          : deployLoad.loaded
+            ? null
+            : "loading",
       repository,
       pullRequests: input.pullRequests.filter(
         (pullRequest) => pullRequest.repositoryFullName === repository.fullName,
@@ -498,6 +510,7 @@ export function resolveReleaseBlockedReason({
   bumpPullRequest,
   deployState,
   productionSuspended = false,
+  deployUnknown = null,
 }: {
   branchStatus: RepositoryBranchStatus | null;
   releasePullRequest: PullRequestSummary | null;
@@ -505,12 +518,15 @@ export function resolveReleaseBlockedReason({
   deployState: BranchFlowDeployState | null;
   /** 公開停止中（#5353）。出す先の本番が無いのでリリースを開始させない */
   productionSuspended?: boolean;
+  /** 本番デプロイの状態が未取得・取得失敗（#5774） */
+  deployUnknown?: "loading" | "failed" | null;
 }): ReleaseBlockedReason | null {
   if (branchStatus === null) return "branches-unloaded";
   if (!branchStatus.hasReleaseWorkflow) return "no-workflow";
   if (releasePullRequest !== null || bumpPullRequest !== null) return "release-in-progress";
   if (productionSuspended) return "production-suspended";
   if (unreleasedCommitCount(branchStatus.developVsMain) === 0) return "nothing-to-release";
+  if (deployUnknown !== null) return deployUnknown === "loading" ? "deploy-loading" : "deploy-unknown";
   if (deployState?.kind === "failure") return "deploy-failed";
   return null;
 }
@@ -522,8 +538,11 @@ function buildRepository({
   branchStatus,
   deployRun,
   prerequisiteReadiness,
+  deployLoad,
   now,
 }: {
+  /** このリポジトリのデプロイ状況が分からない理由。分かっていればnull */
+  deployLoad: "loading" | "failed" | null;
   repository: { fullName: string; private: boolean };
   pullRequests: PullRequestSummary[];
   issues: BranchFlowIssueSource[];
@@ -647,6 +666,8 @@ function buildRepository({
     ...(releasePullRequest ? [releasePullRequest] : []),
     ...(bumpPullRequest ? [bumpPullRequest] : []),
   ];
+  // `deploy.yml`が無いと分かっているリポジトリは、デプロイ状況を待たない（#5774）
+  const deployUnknown = branchStatus?.hasDeployWorkflow === false ? null : deployLoad;
   const summary: BranchFlowRepositorySummary = {
     // 実行中のCI・レビュー（判定）は工程バッジ（`releaseStages`）が工程名つきで出すので、
     // 件数チップとして二重に出さない（#4602）。失敗・要修正などの問題の件数は残す
@@ -720,6 +741,7 @@ function buildRepository({
       releasePullRequest === null &&
       bumpPullRequest === null &&
       deployState?.kind !== "failure" &&
+      deployUnknown === null &&
       productionSuspension === null &&
       unreleasedCommitCount(branchStatus?.developVsMain) > 0,
     // 押せないときも「なぜ押せないか」を画面へ渡す（#2711）。ボタンごと消すと、
@@ -730,14 +752,17 @@ function buildRepository({
       bumpPullRequest,
       deployState,
       productionSuspended: productionSuspension !== null,
+      deployUnknown,
     }),
     productionSuspension,
+    deployUnknown,
     // 「本番へ再デプロイ」（#2020）。**リリースの可否とは条件が別物**——`main`をそのまま
     // 出し直すだけなので、未リリースの変更があってもなくても押してよい。
     // デプロイが動いている間だけ押させない（`deploy.yml`の`concurrency`は
     // `cancel-in-progress: true`で、重ねて起動すると走っているデプロイを打ち切るため）。
     canTriggerDeploy:
       (branchStatus?.hasDeployWorkflow ?? false) &&
+      deployUnknown === null &&
       (deployState === null || deployState.kind === "success" || deployState.kind === "failure"),
     orphanIssues: issues
       .filter(

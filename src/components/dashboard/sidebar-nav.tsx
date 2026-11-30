@@ -119,6 +119,8 @@ type SidebarNavProps = {
   releaseActivity: ReleaseActivityCounts | null;
   /** 人が動く番のリポジトリ数（#5423）。「ブランチ」行の件数とオレンジの丸。nullは未取得 */
   releaseNeedsUser?: ReleaseNeedsUserCounts | null;
+  /** リリース状況の取得状態（#5774）。取れていない間は「未完了はありません」と言わない */
+  releaseStatusState?: "loading" | "failed" | "ready";
   /**
    * 「確認を追う対象」に選んだリポジトリの、未確認のリリース件数（#2951）。「リリース履歴」行の
    * 件数とオレンジの丸に使う。**nullは未取得**で、そのときは件数を出さない。
@@ -155,15 +157,16 @@ type SidebarNavProps = {
  * 呼ぶと取得が2本走る。**
  */
 export function SidebarNav(
-  props: Omit<SidebarNavProps, "releaseActivity" | "releaseNeedsUser" | "releaseUncheckedCount">,
+  props: Omit<SidebarNavProps, "releaseActivity" | "releaseNeedsUser" | "releaseStatusState" | "releaseUncheckedCount">,
 ) {
-  const { releaseActivity, releaseNeedsUser, releaseUncheckedCount } = useNotificationState();
+  const { releaseActivity, releaseNeedsUser, releaseStatusState, releaseUncheckedCount } = useNotificationState();
 
   return (
     <SidebarNavView
       {...props}
       releaseActivity={releaseActivity}
       releaseNeedsUser={releaseNeedsUser}
+      releaseStatusState={releaseStatusState}
       releaseUncheckedCount={releaseUncheckedCount}
     />
   );
@@ -197,6 +200,7 @@ export function SidebarNavView({
   manualStepAttention,
   releaseActivity,
   releaseNeedsUser = null,
+  releaseStatusState = "ready",
   releaseUncheckedCount,
   pullRequestNavCounts,
   mergePendingAttention,
@@ -622,7 +626,7 @@ export function SidebarNavView({
           {issueViewRow("release-pending")}
           {navRow({
             key: "flow",
-            label: "公開",
+            label: releaseStatusState === "failed" ? "公開（取得失敗）" : "公開",
             icon: GitBranch,
             active: activePane === "flow",
             onClick: onSelectFlow,
@@ -631,7 +635,11 @@ export function SidebarNavView({
             count: releaseNeedsUser && releaseNeedsUser.total > 0 ? releaseNeedsUser.total : null,
             emphasis: "attention",
             title:
-              releaseNeedsUser && releaseNeedsUser.total > 0
+              releaseStatusState !== "ready"
+                ? releaseStatusState === "failed"
+                  ? "リリース状況を取得できません"
+                  : "リリース状況を読み込み中"
+                : releaseNeedsUser && releaseNeedsUser.total > 0
                 ? `手が要るもの: ${describeReleaseNeedsUser(releaseNeedsUser)}。${describeReleaseActivity(releaseActivity)}`
                 : describeReleaseActivity(releaseActivity),
           })}

@@ -1611,3 +1611,19 @@ GitHubのマージ事実は古いpreparing/awaiting_approvalより優先して�
   「自動で直して公開」で修正だけの公開を始める（`POST /api/repositories/publish-flow`の`hotfix`）。新方式のリポジトリでは
   旧方式の本番復旧系列（デプロイ失敗の帯の「リリース完了まで進める」・既存PRからの復旧）を出さず、
   `POST /api/repositories/deploy-recovery-series`も拒む。再デプロイのボタンは残す
+
+## 読み込み中・取得失敗の表示（#5774）
+
+リリース関連の画面は、データが揃う前に完了後の状態を推測して出さない。取得に失敗したときは
+読み込み中と分けて「取得できません」を出す。
+
+- **`null`の意味を1つにしない。** 「未取得」「取得失敗」「対象なし」を区別できる値を持つ。
+  公開方式は`usePublishFlow`の`loadState`、デプロイ状況は`BranchFlowRepository.deployUnknown`、
+  公開する変更の一覧は`branch-flow-view.tsx`の`ChangesState`、リリース状況の件数は
+  `releaseStatusState`
+- **`ready`になるまで旧方式の操作を出さない。** `hidesLegacy`は「新方式と分かった」だけを表すので、
+  `!hidesLegacy`を旧方式の判定に使うと、未取得の間に旧方式の操作一式が出る
+- 一部のリポジトリだけ取得に失敗するAPI（`branch-flow/deploy`・`release-pending-merges`）は
+  `failedRepositories`を返す。黙って省くと「デプロイなし」「動きなし」と区別できない
+- 修正の記録を読むまでは、検証結果が修正前のものか分からないので現在の結果として出さない
+  （`useReleaseFixOverview`の`seriesPending`）

@@ -30,14 +30,16 @@ function BulkRow({
 }) {
   const flow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
   const pending = publishPendingChanges(repository).length;
+  // ブランチ状況が無い間は未公開の件数が決まらないので、状態も選択も出さない（#5774）
+  const unknown = flow.loadState !== "ready" || !repository.branchesLoaded;
   const state = publishScreenState(flow.view?.publication ?? null, pending);
-  const selectable = flow.hidesLegacy && state === "idle" && pending > 0;
+  const selectable = !unknown && flow.hidesLegacy && state === "idle" && pending > 0;
   // 選べなくなった行は選択からも外す（#5743）。チェックの表示だけを消すと送信対象に残る
   const stale = checked && !selectable;
   useEffect(() => {
     if (stale) onChange(repository.repositoryFullName, false);
   }, [stale, onChange, repository.repositoryFullName]);
-  if (!flow.hidesLegacy) return null;
+  if (flow.loadState === "ready" && !flow.hidesLegacy) return null;
   return (
     <li className="flex min-w-0 items-center gap-2 border-b py-2 last:border-b-0">
       <input
@@ -48,8 +50,10 @@ function BulkRow({
         onChange={(event) => onChange(repository.repositoryFullName, event.target.checked)}
       />
       <span className="min-w-0 flex-1 truncate font-semibold">{repository.repositoryFullName.split("/").at(-1)}</span>
-      <span className="shrink-0 text-muted-foreground">{selectable ? `未公開 ${pending}件` : ""}</span>
-      <PublishStatePill state={state} />
+      <span className="shrink-0 text-muted-foreground">
+        {flow.loadState === "failed" ? "取得できません" : unknown ? "読み込み中..." : selectable ? `未公開 ${pending}件` : ""}
+      </span>
+      {!unknown && <PublishStatePill state={state} />}
     </li>
   );
 }

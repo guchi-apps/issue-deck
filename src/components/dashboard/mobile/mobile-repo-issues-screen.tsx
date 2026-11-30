@@ -110,6 +110,14 @@ export function MobileRepoIssuesScreen({
     triggerRelease,
     isTriggering: isTriggeringRelease,
   } = useReleaseStatus(repository.fullName, true, HEADER_IDLE_POLL_INTERVAL_MS, isDeviceBuild);
+  // 状況を取れていない間は、印の無いボタン（＝動きなし）と見分ける（#5774）
+  const releaseUnknown = releaseStatus ? null : releaseStatusError ? "failed" : "loading";
+  const releaseButtonLabel =
+    releaseUnknown === "failed"
+      ? "リリース（状況を取得できません）"
+      : releaseUnknown === "loading"
+        ? "リリース（状況を読み込み中）"
+        : "リリース";
   const releaseButtonStatus = releaseStatus?.available
     ? summarizeReleaseButtonStatus(releaseStatus, isDeviceBuild)
     : "idle";
@@ -218,9 +226,20 @@ export function MobileRepoIssuesScreen({
               "border-amber-500 text-amber-600 dark:text-amber-500",
             releaseButtonStatus === "error" && "border-red-500 text-red-600 dark:text-red-500",
           )}
-          title="リリース"
-          aria-label="リリース"
+          title={releaseButtonLabel}
+          aria-label={releaseButtonLabel}
         >
+          {releaseUnknown && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                "absolute -right-1 -top-1 text-sm leading-none font-bold",
+                releaseUnknown === "failed" ? "text-destructive" : "text-muted-foreground",
+              )}
+            >
+              {releaseUnknown === "failed" ? "!" : "…"}
+            </span>
+          )}
           {releaseButtonStatus === "progressing" && (
             <svg
               aria-hidden="true"
