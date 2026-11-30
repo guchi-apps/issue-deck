@@ -812,6 +812,31 @@ jobs:
           done
           transitioned=""
           for n in $numbers; do
+            # **直近のマージ済みPRが途中PR（`issue-deck-pr-role:interim`）のissueは、本番へ出ても
+            # closeしない**(#5756)。後続PRが残っているため、ラベル・進捗にも触らない。
+            # 判定はissue-deck側の`parsePullRequestRole`と同じで、本文で最初に現れるマーカーを読む。
+            # PRを読めなかったものもcloseしない(定期巡回が同じ判定をしたうえで回収する)。
+            pulls=""
+            for attempt in 1 2 3; do
+              if [ "$attempt" != 1 ]; then sleep 5; fi
+              if pulls="$(gh pr list --head "issue-$n" --base develop --state merged --limit 50 --json mergedAt,body)"; then
+                break
+              fi
+              pulls=""
+            done
+            if [ -z "$pulls" ]; then
+              echo "::warning::issue #$n: 対応PRを読めないため、closeを見送ります（定期巡回が回収します）"
+              continue
+            fi
+            role="$(printf '%s' "$pulls" | jq -r 'sort_by(.mergedAt) | last | .body // ""' \
+              | grep -oE '<!--[[:space:]]*issue-deck-pr-role:(closing|interim)[[:space:]]*-->' \
+              | head -n 1 || true)"
+            case "$role" in
+              *:interim*)
+                echo "issue #$n: 直近のマージ済みPRが途中PRのため、closeしません"
+                continue
+                ;;
+            esac
             if [ "${#REMOVE_ARGS[@]}" -gt 0 ]; then
               # 除去は再試行する(#2335。develop-pr-mergedと同じ理由)。
               removed=""
@@ -1042,6 +1067,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       HEAD_REF: ${{ github.head_ref }}
       PR_URL: ${{ github.event.pull_request.html_url }}
+      PR_BODY: ${{ github.event.pull_request.body }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: 00.check-user を外しmainへのマージを通知する
@@ -1052,9 +1078,18 @@ jobs:
           fi
           n="${BASH_REMATCH[1]}"
 
+          # 途中PR(`issue-deck-pr-role:interim`)はissueの完了ではないので、`done`の報告もcloseも
+          # しない(#5756)。`issue_numbers`を出さないことで後続の2ステップがスキップされる。
+          # 確認系ラベルの除去とマージの通知は、このPRのマージについてのものなので行う。
+          role="$(printf '%s' "${PR_BODY:-}" \
+            | grep -oE '<!--[[:space:]]*issue-deck-pr-role:(closing|interim)[[:space:]]*-->' \
+            | head -n 1 || true)"
           # **対象issueの出力を最初に行う(#1861)。** 以降の失敗はすべて警告に留め、
           # 進捗の報告とcloseを最優先で守る(develop-pr-mergedと同じ形)。
-          echo "issue_numbers=$n" >> "$GITHUB_OUTPUT"
+          case "$role" in
+            *:interim*) echo "issue #$n: 途中PRのため、進捗は動かさずcloseもしません" ;;
+            *) echo "issue_numbers=$n" >> "$GITHUB_OUTPUT" ;;
+          esac
 
           # `00.check-user`と理由ラベル`01.check-*`(#1490。旧名`00.qa-answered`を含む)を
           # まとめて外す。展開先リポジトリにラベル定義自体が無いと gh issue edit が exit 1 になり

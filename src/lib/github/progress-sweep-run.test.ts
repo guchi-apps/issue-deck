@@ -1089,6 +1089,21 @@ describe("runProgressSweep", () => {
       });
     });
 
+    it("直近のマージ済みPRが途中PRなら、mainと比べず進捗もIssueも動かさない（#5756）", async () => {
+      fetchPullRequestsForHead.mockImplementation(
+        pullRequestsForHead([
+          mergedPullRequest({ body: "<!-- issue-deck-pr-role:interim -->" }),
+        ]),
+      );
+
+      const result = await runProgressSweep({ now: NOW });
+
+      expect(compareBranches).not.toHaveBeenCalled();
+      expect(reportProgressStatus).not.toHaveBeenCalled();
+      expect(updateIssue).not.toHaveBeenCalled();
+      expect(result.skipped.open_interim_pull_request).toBe(1);
+    });
+
     it("報告はcloseより先に行う（closeが先だと終端Closedへ落ちうる）", async () => {
       const order: string[] = [];
       reportProgressStatus.mockImplementation(async () => {

@@ -86,6 +86,8 @@ issue #3334 の設計ドキュメント。IssueDeckにおけるIssueとPull Requ
   （最終PR）または`<!-- issue-deck-pr-role:interim -->`（途中PR）を書く
   （`src/lib/github/pull-request-role.ts`）。Issue詳細の対応PR一覧はこのマーカーを読み、
   「最終PR」「途中PR」のバッジとして表示する（`IssuePullRequestList`。#3334で追加）
+- 直近のマージ済みPRが途中PRのIssueは、本番へ出ても自動でcloseしない（#5756。
+  [progress-status-architecture.md](progress-status-architecture.md)「途中PRだけが本番へ出たIssueはcloseしない」）
 - マーカーが無いPR（この規則の導入前に作られたPR等）はバッジを出さないだけで、表示や判定が
   壊れることはない（後方互換性は「既存Issue・PRとの互換性」節を参照）
 

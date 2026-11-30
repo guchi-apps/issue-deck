@@ -59,6 +59,7 @@ import {
   fetchPullRequestFiles,
   fetchPullRequestsForHead,
 } from "@/lib/github/pull-requests-api";
+import { parsePullRequestRole } from "@/lib/github/pull-request-role";
 import { reportProgressStatus } from "@/lib/github/report-progress";
 import {
   getProgressStatusDef,
@@ -1062,10 +1063,14 @@ async function sweepMergedOpenIssue(params: {
       .filter((pullRequest) => pullRequest.merged_at !== null)
       .sort((a, b) => Date.parse(a.merged_at ?? "") - Date.parse(b.merged_at ?? ""))
       .at(-1);
-    mergedPullRequest = merged ? { url: merged.html_url, headSha: merged.head.sha } : null;
-    compareWithMain = mergedPullRequest
-      ? await compareAgainstMain(ownerLogin, name, mergedPullRequest.headSha, token)
+    mergedPullRequest = merged
+      ? { url: merged.html_url, headSha: merged.head.sha, body: merged.body }
       : null;
+    // 途中PRは本番へ出ていても閉じないので、`main`との比較もしない（#5756）
+    compareWithMain =
+      mergedPullRequest && parsePullRequestRole(mergedPullRequest.body) !== "interim"
+        ? await compareAgainstMain(ownerLogin, name, mergedPullRequest.headSha, token)
+        : null;
     if (merged && compareWithMain && compareWithMain.aheadBy !== 0) {
       importedCandidateInMain = await isImportedIntoCandidateInMain({
         repositoryFullName,
