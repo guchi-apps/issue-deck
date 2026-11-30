@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { pickReleaseReviewTargetHost, readReleaseReviewTarget } from "./release-review-execution";
+import {
+  describeReleaseReviewEffectiveHosts,
+  pickReleaseReviewTargetHost,
+  readReleaseReviewTarget,
+} from "./release-review-execution";
 import { resolveReleaseReviewAssignee } from "./release-review-assignee";
 
 describe("readReleaseReviewTarget", () => {
@@ -61,5 +65,43 @@ describe("resolveReleaseReviewAssignee（本番レビューの担当設定 #5721
 
   it("inheritなら従来どおりアプリ内AI（推論）に従う", () => {
     expect(resolveReleaseReviewAssignee({ appAiModelReasoning: "gpt-6.2-sol", releaseReviewAgent: "inherit" }).agent).toBe("codex");
+  });
+});
+
+describe("describeReleaseReviewEffectiveHosts", () => {
+  const subpc = { name: "subpc", label: "DeskMini", online: true, verify: true, review: true, codex: true };
+  const mac = { name: "macmini", label: "Mac mini", online: true, verify: true, review: true, codex: true };
+  const setting = { host: "macmini", hostFallback: true };
+
+  it("指定ホストが適格ならそのまま出す", () => {
+    expect(describeReleaseReviewEffectiveHosts({ hosts: [subpc, mac], setting, agent: "claude" })).toEqual({
+      verify: "Mac mini",
+      review: "Mac mini",
+    });
+  });
+
+  it("オンラインでも担当に対応しないホストは実効にしない", () => {
+    const result = describeReleaseReviewEffectiveHosts({
+      hosts: [subpc, { ...mac, codex: false }],
+      setting: { host: "macmini", hostFallback: false },
+      agent: "codex",
+    });
+    expect(result.verify).toBe("Mac mini");
+    expect(result.review).toBe("実行しない（Mac miniはCodexに未対応のため、失敗として記録）");
+  });
+
+  it("フォールバック先と理由を出し、全体レビューは統合検証のホストで続ける", () => {
+    expect(
+      describeReleaseReviewEffectiveHosts({ hosts: [subpc, { ...mac, verify: false }], setting, agent: "claude" }),
+    ).toEqual({ verify: "DeskMini（Mac miniは統合検証に未対応のため）", review: "DeskMini（統合検証と同じホスト）" });
+  });
+
+  it("自動でも適格なホストが無ければ実行しないと出す", () => {
+    const result = describeReleaseReviewEffectiveHosts({
+      hosts: [{ ...subpc, review: false }],
+      setting: { host: "auto", hostFallback: true },
+      agent: "claude",
+    });
+    expect(result).toEqual({ verify: "DeskMini（自動）", review: "実行しない（実行できるホストがないため、失敗として記録）" });
   });
 });

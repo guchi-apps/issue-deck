@@ -81,6 +81,9 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
   **統合検証を実行したホスト（証跡の在りか。#4763）→設定のホスト→表示順の先頭**の順（純関数`pickReleaseReviewTargetHost`）。
   自動再評価の`requiredHost`はこれより優先する。設定のホストが使えないとき、「他のホストで実行する」（既定）は先頭へ選び直し、
   「実行しない」は積まずに理由付きの`failed`を記録する（Mac miniで動かしたいiOS検証などを、黙ってDeskMiniで通さないため）
+- **カードの「いまの実効」は、オンライン表示ではなく適格性で決める**（#5740。`describeReleaseReviewEffectiveHosts`）。能力の申告と担当エージェントの
+  対応を見て`pickReleaseReviewTargetHost`で選び、統合検証と全体レビューを別々に出す（フォールバック先・実行しない理由も出す）。
+  **適格性の条件を変えるときは、ジョブを積む側と`ineligibleReason`を揃える。** リポジトリの登録状況と`requiredHosts`はリポジトリごとに違うため表示には含めない
 - サブPCのpoller（`DISPATCH_POLLER_VERSION=36`以降・`releaseReview`を申告→`DispatchHost.releaseReviewCapable`）が`scripts/run-release-review.sh`をtmuxで起動する。
   `base...head`の差分を読み取り専用のAI（Claudeは`Read`・`Grep`・`Glob`のみ許可）へ渡す。
   **差分は1バッチ既定100,000文字（`ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES`）かつ既定15ファイル（`ISSUE_DECK_RELEASE_REVIEW_MAX_FILES_PER_BATCH`。小さい変更が多いとAIが確認実績を省略しやすいため。#5597）でバッチに分けて順に確認し、容量を超えた分も黙って除外せず次のバッチで確認する**（#4615）。
