@@ -319,6 +319,8 @@ function runCloseStep(prBody, { labels = ["00.check-user"] } = {}) {
 set -u
 if [ "\${1:-}" = "label" ]; then printf '%s\\n' ${labels.map((l) => `'${l}'`).join(" ")}; exit 0; fi
 if [ "\${1:-}" = "issue" ] && [ "\${2:-}" = "close" ]; then echo "\${3}" >> "${closed}"; exit 0; fi
+# 直近のマージ済みPRの役割を読む呼び出し(#5756)。途中PRのマーカーを持つPRは無い想定で空配列を返す
+if [ "\${1:-}" = "pr" ] && [ "\${2:-}" = "list" ]; then echo '[]'; exit 0; fi
 exit 0
 `,
   );
