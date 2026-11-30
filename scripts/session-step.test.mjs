@@ -132,12 +132,13 @@ describe("フックのJSONからの取り出し", () => {
   });
 });
 
+// 実プロセスを起動する重いテストは、遅い実行先（Mac miniの統合検証）で既定の5秒を超える（#5783）
 /**
  * `.step`が持つ時刻は2つ（`scripts/lib/session-state.sh`）。**入った時刻は同じコードが続く間は
  * 動かさず、最後に見た時刻はツールの実行ごとに動かす。** 前者が画面の「実装中・2分」、後者が
  * 「いま走っているか」の判定材料で、片方に寄せると必ずどちらかが壊れる。
  */
-describe("session_state_write_step（時刻の持ち方）", () => {
+describe("session_state_write_step（時刻の持ち方）", { timeout: 30_000 }, () => {
   const stateLib = path.join(repoRoot, "scripts/lib/session-state.sh");
 
   function writeAndRead(steps, dir) {

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-it('pollerは起床ファイルで待ちを打ち切り、最小間隔を守り、対象外の経路では反応しない', () => {
+// 実プロセスを起動する重いテストは、遅い実行先（Mac miniの統合検証）で既定の5秒を超える（#5783）
+it('pollerは起床ファイルで待ちを打ち切り、最小間隔を守り、対象外の経路では反応しない', { timeout: 30_000 }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'wake-poller-test-'));
   try {
     const source = readFileSync('scripts/subpc-dispatch-poller.sh', 'utf8');

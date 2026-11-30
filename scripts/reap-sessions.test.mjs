@@ -389,7 +389,8 @@ describe("reap-sessions.sh: 11.local を付けたまま最終PRを作り終え�
   });
 });
 
-describe("reap-sessions.sh: package-lock.json だけの書き換え（#3149）", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("reap-sessions.sh: package-lock.json だけの書き換え（#3149）", { timeout: 10_000 }, () => {
   it("変更が package-lock.json だけなら、マージ済みのセッションを畳む", () => {
     const result = runGh({ idleSeconds: 30 * 60, mergedPr: "142", dirtyFiles: ["package-lock.json"] });
     expect(result.stdout).toContain("セッションを畳みました");
@@ -420,9 +421,10 @@ describe("reap-sessions.sh: package-lock.json だけの書き換え（#3149）",
   });
 });
 
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
 // #2499: 一覧（scripts/local-repo-pr-policy.conf）は実物を読む。写しを作ると、
 // 実物へ足したリポジトリがテストでは従来どおり畳まれるという最悪のずれ方をする。
-describe("reap-sessions.sh: PRを人の指示で作るリポジトリ（#2499）", () => {
+describe("reap-sessions.sh: PRを人の指示で作るリポジトリ（#2499）", { timeout: 10_000 }, () => {
   it("PRが無ければ、コミットが本流へ入っていても畳まない", () => {
     const result = runGh({
       idleSeconds: 30 * 60,

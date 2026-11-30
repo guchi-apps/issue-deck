@@ -171,7 +171,8 @@ function openIssue(number, title) {
   return { number, title, state: "OPEN" };
 }
 
-describe("リリース対象のプルリクエストとissueを特定する", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("リリース対象のプルリクエストとissueを特定する", { timeout: 10_000 }, () => {
   it("マージコミットからプルリクエストを拾い、ブランチ名から対応issueを導く", () => {
     git("checkout", "-q", "-b", "issue-456");
     commit("バッジを直す");
