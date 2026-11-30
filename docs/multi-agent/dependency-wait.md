@@ -129,6 +129,32 @@ yoteiflow#1347では、依存先のマージ後に再開の指示が未送信入
 - **未送信入力の自動退避は入れていない。** 「完全に取得でき、最後の入力から一定時間経過したら無人で退避する」案は、
   人の下書きを消しうるため判断を保留した（退避は従来どおり確認ダイアログを通した人の操作だけ）
 
+### 人が進めた再開の回収（#5758）
+
+`RESUME_FAILED`は人の「作業を再開」と上の自動再試行でしか終わらなかった。端末・Remote Control・
+「セッションを復旧」で人が作業を進めても記録は残り続け、一覧に「依存待ち」と「操作は不要です（#Nの
+完了を待っています）」が出続けた（morrow#1312。再開に失敗→翌日に手で進めてPR #1330がdevelopへ
+マージされても依存待ちのまま）。PRを作らずに終わるIssueは進捗も`Ready`に残った。
+
+- 巡回は`RESUME_FAILED`の行を、再試行の時刻でなくても`DEPENDENCY_RESUME_RECOVERY_INTERVAL_MS`（5分）おきに
+  見直す（`lastCheckedAt`で間引く。毎分GitHubを読まない）。判定は`decideResumeRecovery`
+  - **待っているIssue自体がclose** → `CANCELLED`
+  - **自分の実装PR（`issue-<番号>`）が条件成立（`satisfiedAt`）後に作られた** → `RESUMED`。`branchPrs`は番号しか
+    返さないので、PRを個別に取得して`created_at`を読む
+  - **失敗（`resumeFailedAt`）より後にこのIssueのセッションがツール実行・応答した** → `RESUMED`。ただし
+    `canRecoverResumeByActivity`が偽の行は活動では終えない: 自動再試行が残っている行（再試行に任せる）、
+    見送り理由が**作業中・承認待ち**の行（指示が届かないまま、待つ前から続くターンの終了で成立してしまう）、
+    `resumeFailedAt`の無い古い行
+- `RESUMED`へ回収したら、進捗が`Ready`なら`Implementation`へ進め、Issueへ1回コメントする。失敗理由
+  （`failureReason`）は消さずに残し、待機パネルの「再開済み」に「自動の再開は見送られたが、その後作業が
+  進んだ」と出す（通常の再開は`requestResume`が失敗理由を消すので区別できる）
+- **再開失敗で付けた`00.check-user`は外さない**（他の確認理由と共有するため。上の「既存の確認待ちラベルは
+  一括解除しない」と同じ線）。回収のコメントで、残っていれば外すよう案内する
+- 待っているIssueのcloseは、GitHubの`issues.closed`のWebhookでも状態を問わず即時に解除する
+  （`cancelDependencyWaitsForClosedIssue`）。上の見直しは取りこぼしの回収
+- 「失敗後に質問へ答えただけ」でも活動として再開済みになる。手で進めたら印がすぐ消えることを優先した
+  （計画レビューの判断1）
+
 ### 退避操作とpollerの互換性（#4408）
 
 未送信入力の退避は `stashInputCapable=true` を申告したホストだけで利用できます。
