@@ -21,11 +21,6 @@ export function isRollbackCapableWorkflow(deployWorkflowText: string | null): bo
   );
 }
 
-/** この公開が依頼した「戻すデプロイ」の実行か。依頼の識別子（公開のID）が実行名に入る */
-export function isRollbackRun(run: { title?: string }, publicationId: string): boolean {
-  return run.title?.split(" ").includes(publicationId) ?? false;
-}
-
 export type RollbackPlan = { ok: true; tag: string; version: string } | { ok: false; reason: string };
 
 /**

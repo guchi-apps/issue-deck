@@ -68,14 +68,33 @@ export async function fileManualTasks(ctx: Context, publication: Publication, ta
   return filed;
 }
 
-/** 公開後に直すもの（利用者が「後で直して公開」「この変更を外す」と答えた分）を起票する */
-export function fileFollowUp(ctx: Context, publication: Publication, input: { key: string; title: string; body: string }) {
-  return file(ctx, publication, {
-    kind: "post_release",
-    title: input.title,
-    body: input.body,
-    marker: followUpMarker(publication.id, input.key),
-  });
+/** 起票した内容の目印。同じIssueへ追記するときに、同じ内容を二重に足さないために使う */
+const followUpContentMarker = (body: string) =>
+  `<!-- issue-deck:publication-followup-content:${createHash("sha256").update(body).digest("hex").slice(0, 16)} -->`;
+
+/**
+ * 公開後に直すもの（利用者が「後で直して公開」「この変更を外す」と答えた分）を起票する。同じ目印（同じhead・
+ * 同じPR）のopenなIssueがあれば、内容が違うときだけ本文へ追記する（#5748。同じheadで2回「後で直して公開」と
+ * 答えると、2回目の指摘が既存Issueに載らないまま消えていた）
+ */
+export async function fileFollowUp(ctx: Context, publication: Publication, input: { key: string; title: string; body: string }) {
+  const marker = followUpMarker(publication.id, input.key);
+  const content = followUpContentMarker(input.body);
+  // 手元のDBは反映が遅れうるので、GitHubを先に見て、本文と状態は実物を読む
+  const number =
+    (await findRecentOpenIssueByMarker(ctx.owner, ctx.repo, marker, ctx.token)) ??
+    (await findOpenIssue(publication.repositoryFullName, marker));
+  const existing = number === null ? null : await fetchIssue(ctx.owner, ctx.repo, number, ctx.token);
+  if (number !== null && existing?.state === "open") {
+    const body = existing.body ?? "";
+    // 目印を入れる前に起票した本文は、内容そのもので判定する
+    if (!body.includes(content) && !body.includes(input.body)) {
+      await updateIssue(ctx.owner, ctx.repo, number, ctx.token, { body: [body, "", "---", "", input.body, "", content].join("\n") });
+    }
+    await record(publication.id, "post_release", number, input.title);
+    return { issueNumber: number, title: input.title };
+  }
+  return file(ctx, publication, { kind: "post_release", title: input.title, body: `${input.body}\n\n${content}`, marker });
 }
 
 /**
