@@ -1,0 +1,201 @@
+/**
+ * 本番公開の全自動カードの「今の工程の内訳」（#5759）。画面が既に読んでいる記録（候補・公開準備・検証）
+ * だけから作る。**進捗率・残り時間は作らない**（数が分かるものの件数と経過時間だけを出す）。
+ * 出すのはmainマージまで——カードはPRがマージされる前しか表示されない。
+ */
+import type { RcCiCheck, RcFinalizationOverview } from "@/lib/release-finalize-run";
+import type { ReleaseVerificationSection, ReleaseVerificationSummary } from "@/lib/release-verification-summary";
+import { formatReleaseElapsed, viewReleaseProgress } from "@/lib/release-verification-progress";
+
+/** `stalled`は報告が途絶えた状態。画面は回転を止める */
+export type AutoPublishDetailState = "done" | "running" | "waiting" | "stalled" | "warn" | "failed";
+
+export type AutoPublishDetail = {
+  label: string;
+  state: AutoPublishDetailState;
+  value: string;
+  note?: string | null;
+  href?: string | null;
+  children?: AutoPublishDetail[];
+};
+
+export type AutoPublishRevision = { status: string; createdAt: string; runUrl: string | null };
+
+export type AutoPublishDetailInput = {
+  phase: string;
+  /** 全自動が動いているか。falseの停止中は「全体レビュー」などの結果だけを出す */
+  running: boolean;
+  importing: boolean;
+  revisions?: AutoPublishRevision[];
+  candidateCreatedAt?: string | null;
+  verification: ReleaseVerificationSummary | null;
+  /** 未取得（読み込み中）はnull・省略 */
+  finalization?: RcFinalizationOverview | null;
+  nowMs?: number | null;
+};
+
+export type AutoPublishDetails = {
+  details: AutoPublishDetail[];
+  /** 内訳の元になる記録をまだ読めていない */
+  loading: boolean;
+  /** 工程の経過時間（「4分12秒」）。起点が分からなければnull */
+  elapsed: string | null;
+};
+
+const NONE: AutoPublishDetails = { details: [], loading: false, elapsed: null };
+
+function since(from: string | null | undefined, nowMs: number | null | undefined): string | null {
+  if (!from || nowMs == null) return null;
+  const start = new Date(from).getTime();
+  return Number.isFinite(start) ? formatReleaseElapsed(Math.max(0, nowMs - start)) : null;
+}
+
+const STATE_OF_CHECK: Record<string, { state: AutoPublishDetailState; value: string }> = {
+  passed: { state: "done", value: "合格" },
+  not_applicable: { state: "done", value: "対象外" },
+  running: { state: "running", value: "実行中" },
+  waiting: { state: "waiting", value: "待機中" },
+  not_run: { state: "waiting", value: "未実行" },
+  invalidated: { state: "waiting", value: "再検証待ち" },
+  failed: { state: "failed", value: "失敗" },
+  needs_check: { state: "warn", value: "指摘あり" },
+};
+
+/** 実行中・順番待ちの検証に、現在の工程と経過時間を添える */
+function withProgress(detail: AutoPublishDetail, section: ReleaseVerificationSection | null, nowMs: number | null | undefined): AutoPublishDetail {
+  const progress = section?.progress;
+  if (!progress || nowMs == null || (detail.state !== "running" && detail.state !== "waiting")) return detail;
+  if (!["queued", "claimed", "running"].includes(progress.jobStatus)) return detail;
+  const view = viewReleaseProgress(progress, nowMs);
+  if (view.phase === "stalled") {
+    const silent = view.sinceLastReportMs !== null ? `最後の報告から${formatReleaseElapsed(view.sinceLastReportMs)}` : null;
+    return { ...detail, state: "stalled", value: "応答なし", note: [view.stepLabel, silent].filter(Boolean).join(" ・ ") || null };
+  }
+  const elapsed = view.elapsedMs !== null ? `経過 ${formatReleaseElapsed(view.elapsedMs)}` : null;
+  return {
+    ...detail,
+    note: [view.phase === "running" ? view.stepLabel : view.waitingReason, elapsed].filter(Boolean).join(" ・ ") || null,
+  };
+}
+
+function verificationRows(verification: ReleaseVerificationSummary, nowMs: number | null | undefined): AutoPublishDetail[] {
+  const findings = verification.aiReview.findings.length;
+  return (
+    [
+      ["統合検証", verification.integration],
+      ["全体レビュー", verification.aiReview],
+    ] as const
+  ).map(([label, section]) => {
+    const base = STATE_OF_CHECK[section.state] ?? STATE_OF_CHECK.waiting;
+    const value = label === "全体レビュー" && section.state === "needs_check" && findings > 0 ? `指摘${findings}件` : base.value;
+    return withProgress({ label, state: base.state, value }, section, nowMs);
+  });
+}
+
+function ciJob(check: RcCiCheck, nowMs: number | null | undefined): AutoPublishDetail {
+  const label = check.name;
+  const href = check.htmlUrl;
+  if (check.status === "completed") {
+    const took =
+      check.startedAt && check.completedAt
+        ? formatReleaseElapsed(Math.max(0, new Date(check.completedAt).getTime() - new Date(check.startedAt).getTime()))
+        : null;
+    if (check.conclusion === "success") return { label, href, state: "done", value: took ?? "成功" };
+    if (check.conclusion === "skipped" || check.conclusion === "neutral") return { label, href, state: "done", value: "対象外" };
+    return { label, href, state: "failed", value: "失敗" };
+  }
+  if (check.status === "in_progress") {
+    const elapsed = since(check.startedAt, nowMs);
+    return { label, href, state: "running", value: elapsed ? `実行中 ${elapsed}` : "実行中" };
+  }
+  return { label, href, state: "waiting", value: "待機中" };
+}
+
+function ciRow(checks: NonNullable<RcFinalizationOverview["checks"]>, nowMs: number | null | undefined): AutoPublishDetail {
+  const jobs = checks.ciChecks ?? [];
+  const finished = jobs.filter((job) => job.status === "completed").length;
+  const state: AutoPublishDetailState =
+    checks.ciState === "success" ? "done" : checks.ciState === "failure" ? "failed" : checks.ciState === "pending" ? "running" : "waiting";
+  const value =
+    jobs.length > 0 ? `${finished}/${jobs.length} 完了` : state === "done" ? "成功" : state === "failed" ? "失敗" : state === "running" ? "実行中" : "確認中";
+  return { label: "CIとビルド", state, value, children: jobs.map((job) => ciJob(job, nowMs)) };
+}
+
+/**
+ * 最終検証。**版の確定（バンプ）が終わるまで、版を上げる前の検証結果は並べない。** 確定後は
+ * `checks.reverify`（バンプ後の対象の状態）を正にし、工程名・経過時間は同じ対象のジョブからだけ足す
+ */
+function preparingDetails(input: AutoPublishDetailInput): AutoPublishDetails {
+  const current = input.finalization?.current;
+  if (!current) return { details: [], loading: true, elapsed: null };
+  const elapsed = since(current.createdAt, input.nowMs);
+  if (current.status !== "applied") {
+    const requested = current.status === "requested";
+    return {
+      loading: false,
+      elapsed,
+      details: [
+        { label: "版の確定", state: requested ? "running" : "failed", value: requested ? "実行中" : current.statusLabel, href: current.runUrl },
+        { label: "CIとビルド", state: "waiting", value: "版の確定後に実行" },
+        { label: "統合検証", state: "waiting", value: "版の確定後に実行" },
+        { label: "全体レビュー", state: "waiting", value: "版の確定後に実行" },
+      ],
+    };
+  }
+  const version: AutoPublishDetail = { label: "版の確定", state: "done", value: current.version ? `v${current.version}` : "完了", href: current.runUrl };
+  const checks = input.finalization?.checks;
+  if (!checks) return { details: [version], loading: true, elapsed };
+  const sameTarget = input.verification !== null && input.verification.target.headSha === current.finalHeadSha;
+  const reverify = checks.reverify.map((item) => {
+    if (item.kind === "ai_review" && checks.aiReviewWaived) return { label: item.label, state: "done" as const, value: "対象外（承知で進行）" };
+    const base = STATE_OF_CHECK[item.state] ?? STATE_OF_CHECK.waiting;
+    const section = sameTarget ? (item.kind === "integration" ? input.verification!.integration : input.verification!.aiReview) : null;
+    return withProgress({ label: item.label, state: base.state, value: base.value }, section, input.nowMs);
+  });
+  return { loading: false, elapsed, details: [version, ciRow(checks, input.nowMs), ...reverify] };
+}
+
+function approvalDetails(input: AutoPublishDetailInput): AutoPublishDetails {
+  if (!input.finalization) return { details: [], loading: true, elapsed: null };
+  const approval = input.finalization.approval;
+  const run = approval?.run;
+  return {
+    loading: false,
+    elapsed: null,
+    details: [
+      {
+        label: "mainへマージ",
+        state: run?.waitStalled ? "stalled" : "running",
+        value: approval?.progressLabel ?? "条件を確認中",
+        note: run?.waitMessage ?? run?.note ?? null,
+      },
+    ],
+  };
+}
+
+export function describeAutoPublishDetails(input: AutoPublishDetailInput): AutoPublishDetails {
+  const pending = input.revisions?.filter((revision) => revision.status === "requested").at(-1);
+  if (input.phase === "review") {
+    const rows = input.verification ? verificationRows(input.verification, input.nowMs) : [];
+    if (input.importing && input.running) {
+      const elapsed = since(pending?.createdAt, input.nowMs);
+      return {
+        loading: false,
+        elapsed: null,
+        details: [{ label: "修正の取り込み", state: "running", value: "実行中", note: elapsed && `経過 ${elapsed}`, href: pending?.runUrl }, ...rows],
+      };
+    }
+    return { details: rows, loading: input.running && input.verification === null, elapsed: null };
+  }
+  if (!input.running) return NONE;
+  if (input.phase === "creating") {
+    return {
+      loading: false,
+      elapsed: since(input.candidateCreatedAt, input.nowMs),
+      details: [{ label: "候補ブランチとPRの作成", state: "running", value: "実行中", href: pending?.runUrl }],
+    };
+  }
+  if (input.phase === "preparing") return preparingDetails(input);
+  if (input.phase === "awaiting_approval") return approvalDetails(input);
+  return NONE;
+}

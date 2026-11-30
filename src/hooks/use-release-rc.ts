@@ -3,6 +3,7 @@
 import type { ReleaseRcFacts } from "@/types/pull-request";
 import { useCallback, useEffect, useState } from "react";
 
+import { isAutoPublishRunning } from "@/lib/release-autopilot-view";
 import type { DevelopSyncStatus } from "@/lib/release-develop-sync";
 import type { RcFinalizationOverview } from "@/lib/release-finalize-run";
 import type { RcOverview } from "@/lib/release-rc-run";
@@ -71,7 +72,7 @@ export function useReleaseRc(
         setLoaded({ key, overview: body });
         setFailure(null);
         setSettledToken(reloadToken);
-        if (body.candidate && ACTIVE_STATUSES.has(body.candidate.status.status)) delay = ACTIVE_POLL_MS;
+        if (body.candidate && (ACTIVE_STATUSES.has(body.candidate.status.status) || isAutoPublishRunning(body.candidate))) delay = ACTIVE_POLL_MS;
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setFailure({ key, message: clientErrorMessage(err) });

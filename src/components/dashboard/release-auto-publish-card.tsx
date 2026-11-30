@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Check, Circle, Loader2, TriangleAlert, X, type LucideIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useNow } from "@/hooks/use-now";
 import { describeAutoPublishView, type AutoPublishStepState, type AutoPublishView } from "@/lib/release-autopilot-view";
+import type { AutoPublishDetail, AutoPublishDetailState } from "@/lib/release-autopilot-details";
+import type { RcFinalizationOverview } from "@/lib/release-finalize-run";
 import type { RcCandidateView } from "@/lib/release-rc-run";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 import { cn } from "@/lib/utils";
@@ -15,6 +18,8 @@ export function autoPublishViewOf(
   verification: ReleaseVerificationSummary | null,
   /** 現在時刻（`useNow`）。全体レビューが進まないことの判定に使う（#5695） */
   nowMs: number | null = null,
+  /** 公開準備の記録。未取得はnull（内訳は読み込み中になる） */
+  finalization: RcFinalizationOverview | null = null,
 ): AutoPublishView | null {
   if (!candidate) return null;
   return describeAutoPublishView({
@@ -25,6 +30,9 @@ export function autoPublishViewOf(
     productionStopped: Boolean(candidate.production?.stopReason),
     verification,
     nowMs,
+    revisions: candidate.revisions,
+    candidateCreatedAt: candidate.createdAt,
+    finalization,
   });
 }
 
@@ -48,17 +56,56 @@ const BAR: Record<AutoPublishStepState, string> = {
   todo: "bg-muted-foreground/20",
 };
 
+const isStalled = (step: AutoPublishView["steps"][number]) => step.details.some((detail) => detail.state === "stalled");
+
+const DETAIL_ICON: Record<AutoPublishDetailState, { Icon: LucideIcon; className: string }> = {
+  done: { Icon: Check, className: "text-green-600 dark:text-green-500" },
+  running: { Icon: Loader2, className: "animate-spin motion-reduce:animate-none text-purple-600 dark:text-purple-400" },
+  waiting: { Icon: Circle, className: "text-muted-foreground" },
+  stalled: { Icon: TriangleAlert, className: "text-amber-600 dark:text-amber-400" },
+  warn: { Icon: TriangleAlert, className: "text-amber-600 dark:text-amber-400" },
+  failed: { Icon: X, className: "text-destructive" },
+};
+
+function DetailList({ details, nested = false }: { details: AutoPublishDetail[]; nested?: boolean }) {
+  return (
+    <ul className={cn("flex flex-col gap-1.5", nested && "ml-1.5 mt-1 gap-1 border-l pl-3 text-[11px]")}>
+      {details.map((detail, i) => {
+        const { Icon, className } = DETAIL_ICON[detail.state];
+        return (
+          <li key={`${detail.label}-${i}`} data-state={detail.state}>
+            <div className="flex items-center gap-2">
+              <Icon className={cn("size-3.5 shrink-0", className)} aria-hidden />
+              <span className="min-w-0 flex-1 break-words">
+                {detail.href ? (
+                  <a href={detail.href} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">{detail.label} ↗</a>
+                ) : detail.label}
+              </span>
+              <span className="text-right tabular-nums text-muted-foreground">{detail.value}</span>
+            </div>
+            {detail.note && <p className="break-words pl-[22px] text-[11px] text-muted-foreground">{detail.note}</p>}
+            {detail.children && detail.children.length > 0 && <DetailList details={detail.children} nested />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** 本番公開の全自動の状態・工程と、止める／再開する操作。本番PR詳細とスマホのリリースシートで共有する */
-export function ReleaseAutoPublishCard({ candidate, repositoryFullName, verification, onChanged }: {
+export function ReleaseAutoPublishCard({ candidate, repositoryFullName, verification, finalization = null, onChanged }: {
   candidate: RcCandidateView;
   repositoryFullName: string;
   verification: ReleaseVerificationSummary | null;
+  finalization?: RcFinalizationOverview | null;
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const nowMs = useNow(30_000, Boolean(candidate.autoPublish));
-  const view = autoPublishViewOf(candidate, verification, nowMs);
+  // 動いている間は経過時間を毎秒進める（止まっている画面と区別できるようにする）
+  const ticking = candidate.autoPublish?.active === true && candidate.phase !== "completed";
+  const nowMs = useNow(ticking ? 1_000 : 30_000, Boolean(candidate.autoPublish));
+  const view = autoPublishViewOf(candidate, verification, nowMs, finalization);
   if (!view) return null;
   const [owner, repo] = repositoryFullName.split("/");
 
@@ -121,30 +168,47 @@ export function ReleaseAutoPublishCard({ candidate, repositoryFullName, verifica
       {view.note && <p className="break-words text-xs text-muted-foreground">{view.note}</p>}
       <div className="grid grid-cols-6 gap-[3px]" aria-hidden="true">
         {view.steps.map((step) => (
-          <span key={step.label} className={cn("h-1.5 rounded-sm", BAR[step.state])} />
+          <span
+            key={step.label}
+            className={cn("h-1.5 rounded-sm", BAR[step.state], view.mode === "running" && step.state === "current" && !isStalled(step) && "animate-pulse motion-reduce:animate-none")}
+          />
         ))}
       </div>
       <ol className="flex flex-col" aria-label="本番公開の工程">
-        {view.steps.map((step) => (
-          <li key={step.label} className="flex gap-2.5 py-1.5" aria-current={step.state === "current" || step.state === "failed" ? "step" : undefined}>
-            <span className={cn("w-4 shrink-0", MARK[step.state].className)} aria-hidden="true">{MARK[step.state].mark}</span>
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <span className={cn(step.state === "current" || step.state === "failed" ? "font-semibold" : step.state === "todo" && "text-muted-foreground")}>
-                {step.label}
+        {view.steps.map((step) => {
+          const active = view.mode === "running" && step.state === "current";
+          const spinning = active && !isStalled(step);
+          return (
+            <li key={step.label} className="flex gap-2.5 py-1.5" aria-current={step.state === "current" || step.state === "failed" ? "step" : undefined}>
+              <span className={cn("flex h-5 w-4 shrink-0 items-center", MARK[step.state].className, active && !spinning && "text-amber-600 dark:text-amber-400")} aria-hidden="true">
+                {spinning ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" data-testid="auto-publish-spinner" /> : MARK[step.state].mark}
               </span>
-              {step.details.length > 0 && (
-                <dl className="flex flex-col gap-1 rounded-md bg-muted/50 p-2.5 text-xs">
-                  {step.details.map((detail) => (
-                    <div key={detail.label} className="flex justify-between gap-2">
-                      <dt>{detail.label}</dt>
-                      <dd className="text-muted-foreground">{detail.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </div>
-          </li>
-        ))}
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className={cn(step.state === "current" || step.state === "failed" ? "font-semibold" : step.state === "todo" && "text-muted-foreground")}>
+                    {step.label}
+                  </span>
+                  {step.elapsed && <span className="text-xs tabular-nums text-muted-foreground">経過 {step.elapsed}</span>}
+                </div>
+                {(step.details.length > 0 || step.loading) && (
+                  <div className="flex flex-col gap-1.5 rounded-md bg-muted/50 p-2.5 text-xs">
+                    {step.details.length > 0 && <DetailList details={step.details} />}
+                    {step.loading && (
+                      <div className="flex flex-col gap-1.5" role="status">
+                        <span className="flex items-center gap-2 text-muted-foreground">
+                          <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+                          状況を取得しています…
+                        </span>
+                        <Skeleton className="ml-[22px] h-2.5" />
+                        <Skeleton className="ml-[22px] h-2.5 w-3/5" />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ol>
       {view.resume && (
         <Button className="min-h-11 w-full gap-1.5 font-bold sm:w-fit sm:px-4" disabled={busy} onClick={resume}>
@@ -158,6 +222,7 @@ export function ReleaseAutoPublishCard({ candidate, repositoryFullName, verifica
           自動公開を止める
         </Button>
       )}
+      {view.mode === "running" && <p className="text-center text-[11px] text-muted-foreground">自動で更新中</p>}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     </section>
   );
