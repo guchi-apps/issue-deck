@@ -138,6 +138,8 @@ export type ReleaseRcFacts = {
   /** 本番公開の全自動の対象（停止中も含む）。公開承認の工程を出さない */
   autoPublish?: boolean;
   autoPublishStopReason?: string | null;
+  /** 全自動が動いたまま、候補の修正が待っても進まず止まっている（#5773・#5782） */
+  stalledFix?: { issueNumber: number; reason: string | null } | null;
   /** 直前に取り消された候補（作り直しの元）。この候補の進捗には数えない */
   predecessor: { sequence: number; cancelReason: string | null } | null;
   /**

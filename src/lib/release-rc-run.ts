@@ -26,7 +26,8 @@ import { isLegacyReleaseCandidateHeadRef, legacyReleaseVersionOf, rcBranchName }
 import { developSyncCreateError } from "@/lib/release-develop-sync";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
 import { hasActivePublishApproval } from "@/lib/release-publish-approval-run";
-import { isReleaseFixActive, toReleaseCandidateFix } from "@/lib/release-fix-series";
+import { isReleaseFixActive } from "@/lib/release-fix-series";
+import { findStalledFix } from "@/lib/release-stalled-fix";
 import { sendReleaseCandidateFailurePush } from "@/lib/notifications/release-completion-stop-push";
 import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
 import {
@@ -408,27 +409,6 @@ async function relatedFixPrNumbers(
     fixPrs: rows.filter((r) => r.status !== "stopped" && r.status !== "superseded").flatMap((r) => (r.fixPrNumber === null ? [] : [r.fixPrNumber])),
     active: rows.some((r) => isReleaseFixActive(r.status)),
   };
-}
-
-/** 動いている系列のうち、待っても進まないもの。実行環境の障害は回復すれば自動で再開するので数えない（#5773） */
-async function findStalledFix(
-  repositoryFullName: string,
-  rows: Parameters<typeof toReleaseCandidateFix>[0][],
-): Promise<RcCandidateView["stalledFix"]> {
-  for (const row of rows) {
-    if (!isReleaseFixActive(row.status)) continue;
-    const fix = toReleaseCandidateFix(row);
-    if (!fix?.stalled) continue;
-    if (row.internalStopReason) {
-      const session = await db.releaseFixInternalSession.findFirst({
-        where: { repositoryFullName, issueNumber: row.issueNumber },
-        select: { pauseKind: true },
-      });
-      if (session?.pauseKind === "environment") continue;
-    }
-    return { issueNumber: fix.issueNumber, reason: fix.reason };
-  }
-  return null;
 }
 
 async function buildCandidateView(ctx: Context, row: CandidateRow): Promise<RcCandidateView> {

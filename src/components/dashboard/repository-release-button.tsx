@@ -69,6 +69,11 @@ type RepositoryReleaseButtonProps = {
   blockedReason?: ReleaseBlockedReason | null;
   /** 起動に成功したあと。起動中の記録とバンプPRの出現を反映させるための再取得を親が行う */
   onTriggered: () => void;
+  /**
+   * 進捗カードが出していて、自動で順調に進んでいる候補の名前（`RC-102`。#5782）。同じ候補を理由に
+   * 開始できない間は、無効のボタンと黄色い枠を重ねない。無ければnull
+   */
+  progressCandidateLabel?: string | null;
 };
 
 /**
@@ -99,6 +104,7 @@ export function RepositoryReleaseButton({
   isPending,
   blockedReason = null,
   onTriggered,
+  progressCandidateLabel = null,
 }: RepositoryReleaseButtonProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isTriggering, setIsTriggering] = useState(false);
@@ -158,6 +164,21 @@ export function RepositoryReleaseButton({
       setIsTriggering(false);
     }
   }
+
+  // 進捗カードが同じ状態を出している間は何も出さない（#5782）。稼働確認の停止・状態不整合・表示後に作られた
+  // 別の候補・起動エラー・前回の作成失敗は、理由と操作が要るので出す
+  const coveredByProgress =
+    progressCandidateLabel !== null &&
+    !blockOverride &&
+    !error &&
+    !confirmOpen &&
+    !isTriggering &&
+    (blockedReason === "release-in-progress" ||
+      (blockedReason === null &&
+        (startMode === null ||
+          (startMode.mode === "blocked" && startMode.block.kind === "in_progress" && startMode.block.label === progressCandidateLabel) ||
+          (isPending && startMode.mode === "candidate" && !startMode.lastCreationFailure))));
+  if (coveredByProgress) return null;
 
   // 押せないときは、無効のボタンと理由だけを出す（#2711）。**ボタンごと消さない**——
   // 「次のリリース（本番未反映）」と出ている束から本番へ出す手段が画面から無くなり、

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { RepositoryReleaseButton } from "@/components/dashboard/repository-release-button";
 
 const requestRelease = vi.fn(async (...args: unknown[]) => (void args, { kind: "legacy" as const }));
-let startMode: { mode: string; label?: string } | null = { mode: "legacy", label: "未対応" };
+let startMode: { mode: string; label?: string; block?: unknown; lastCreationFailure?: string } | null = { mode: "legacy", label: "未対応" };
 vi.mock("@/lib/release-request", () => ({
   requestReleaseStart: (repo: string, options: { bumpKind?: unknown; allowFailedDeploy?: boolean }) =>
     requestRelease(repo, options.bumpKind, options.allowFailedDeploy ?? false),
@@ -129,5 +129,46 @@ describe("送信中でも閉じられる（#5514）", () => {
     fireEvent.click(close);
     expect(screen.queryByTestId("release-start-pending")).toBeNull();
     expect(screen.getByRole("button", { name: "起動中..." }).hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("進捗カードとの重複を出さない（#5782）", () => {
+  const base = { repositoryFullName: "o/r", onTriggered: () => {}, progressCandidateLabel: "RC-102" };
+  const block = (kind: string, label = "RC-102") => ({
+    mode: "blocked",
+    block: { candidateId: "c1", label, sequence: 102, prNumber: null, phase: "creating", statusLabel: "作成中", kind, reason: "理由", facts: [], unconfirmed: [], cancellable: true },
+  });
+
+  it("同じ候補が順調に進んでいる間は、ボタンも黄色い枠も出さない", () => {
+    startMode = block("in_progress");
+    const { container } = render(<RepositoryReleaseButton {...base} isPending />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("起動直後の「リリース起動中…」と、一括の「リリース中」も重ねない", () => {
+    startMode = { mode: "candidate" };
+    expect(render(<RepositoryReleaseButton {...base} isPending />).container.textContent).toBe("");
+    cleanup();
+    expect(render(<RepositoryReleaseButton {...base} isPending={false} blockedReason="release-in-progress" />).container.textContent).toBe("");
+  });
+
+  it.each([
+    ["inconsistent", "RC-102"],
+    ["production_stopped", "RC-102"],
+    ["in_progress", "RC-101"],
+  ])("%s（%s）は従来どおり理由を出す", (kind, label) => {
+    startMode = block(kind, label);
+    render(<RepositoryReleaseButton {...base} isPending={false} />);
+    expect(screen.getByTestId("release-block-notice")).toBeTruthy();
+  });
+
+  it("前回の作成失敗と、進捗カードが出ない画面は従来どおり出す", () => {
+    startMode = { mode: "candidate", lastCreationFailure: "候補の作成に失敗しました" };
+    render(<RepositoryReleaseButton {...base} isPending />);
+    expect(screen.getByTestId("release-creation-failure")).toBeTruthy();
+    cleanup();
+    startMode = block("in_progress");
+    render(<RepositoryReleaseButton {...base} progressCandidateLabel={null} isPending={false} />);
+    expect(screen.getByTestId("release-block-notice")).toBeTruthy();
   });
 });

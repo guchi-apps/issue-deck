@@ -69,4 +69,12 @@ describe("describeIntegrationResume", () => {
     expect(describeIntegrationResume({ state: "waiting", progress: p }, NOW)).toMatchObject({ kind: "ready", buttonLabel: "統合検証を再開" });
     expect(describeIntegrationResume({ state: "passed", progress: null }, NOW)).toEqual({ kind: "none" });
   });
+
+  it("自動公開中の失敗は、手動のやり直し・作り直しを求めない（#5782）", () => {
+    const view = describeIntegrationResume({ state: "failed", progress: null }, NOW, true);
+    expect(view.kind === "ready" && view.lead).toContain("手動でやり直す必要はありません");
+    expect(view.kind === "ready" && view.lead).not.toContain("作り直してください");
+    const manual = describeIntegrationResume({ state: "failed", progress: null }, NOW);
+    expect(manual.kind === "ready" && manual.lead).toContain("同じ対象でやり直せます");
+  });
 });

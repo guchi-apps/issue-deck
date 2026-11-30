@@ -216,3 +216,45 @@ describe("MobileReleaseSheet mainマージ後の進捗カード（#5765）", () 
     expect(screen.getByText("本番へ反映しています")).toBeTruthy();
   });
 });
+
+describe("MobileReleaseSheet 自動公開中は進捗カード1つにする（#5782）", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    modeState.mode = { mode: "legacy", label: "未対応" };
+  });
+
+  it("作成中は進捗カードを出し、開始ボタン・黄色い枠・4段の進捗を重ねず、取り消しは残す", async () => {
+    modeState.mode = {
+      mode: "blocked",
+      block: { candidateId: "c1", label: "RC-102", kind: "in_progress" },
+    } as never;
+    const candidate = {
+      id: "c1",
+      sequence: 102,
+      label: "RC-102",
+      phase: "creating",
+      prNumber: null,
+      branch: "release-rc/102",
+      frozenPrs: [],
+      approvedExtraPrs: [],
+      revisions: [],
+      status: { status: "creating", label: "作成中", attention: null },
+      autoPublish: { active: true, stopCode: null, stopReason: null },
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        String(url).startsWith("/api/repositories/release/rc?")
+          ? new Response(JSON.stringify({ candidate, legacy: null, caller: { supported: true }, finalization: null }))
+          : new Response("{}", { status: 404 }),
+      ),
+    );
+    render(<MobileReleaseSheet {...baseProps} repository={makeRepository("guchi-apps/issue-deck")} releaseStatus={makeStatus()} />);
+    expect(await screen.findByTestId("release-auto-publish-card")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "本番公開を開始" })).toBeNull();
+    expect(screen.queryByTestId("release-block-notice")).toBeNull();
+    expect(screen.getByRole("button", { name: /取り消/ })).toBeTruthy();
+  });
+});

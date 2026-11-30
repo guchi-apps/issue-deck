@@ -8,7 +8,8 @@ import { ReleaseBlockNotice } from "@/components/dashboard/release-block-notice"
 import { useReleaseStartMode } from "@/hooks/use-release-start-mode";
 import { ReleaseRcNextStep } from "@/components/dashboard/release-rc-next-step";
 import { ConnectedReleaseAutoProceedPanel } from "@/components/dashboard/release-auto-proceed-panel";
-import { autoPublishViewOf, ReleaseAutoPublishCard } from "@/components/dashboard/release-auto-publish-card";
+import { ReleaseRcCancel } from "@/components/dashboard/release-rc-cancel";
+import { autoPublishViewOf, ReleaseAutoPublishCard, ReleaseAutoPublishCardSkeleton } from "@/components/dashboard/release-auto-publish-card";
 import { ReleaseReadOnlyContext } from "@/components/dashboard/release-read-only";
 import { useReleaseVerification } from "@/hooks/use-release-verification";
 import { useNow } from "@/hooks/use-now";
@@ -114,7 +115,7 @@ export function MobileReleaseSheet({
     ? isRcReleaseCandidateHeadRef(releasePr.headRef ?? "")
       ? loadedCandidate
       : null
-    : loadedCandidate?.autoPublish && (POST_MERGE_PHASES.has(loadedCandidate.phase) || loadedCandidate.prNumber === trackedPrNumber)
+    : loadedCandidate?.autoPublish && (loadedCandidate.phase === "creating" || POST_MERGE_PHASES.has(loadedCandidate.phase) || (trackedPrNumber !== null && loadedCandidate.prNumber === trackedPrNumber))
       ? loadedCandidate
       : null;
   const nextTrackedPrNumber = rcCandidate?.autoPublish ? rcCandidate.prNumber : null;
@@ -130,6 +131,8 @@ export function MobileReleaseSheet({
   const autoNow = useNow(30_000, Boolean(rcCandidate?.autoPublish));
   const autoView = autoPublishViewOf(rcCandidate, autoVerification, autoNow);
   const hideManual = autoView?.hideManual === true;
+  // 自動公開が順調な間は、状態の表示を進捗カード1つにする（#5782。PCの本番PR詳細と同じ）
+  const autoRunning = autoView?.mode === "running";
   const rcLegacy = releasePr && rc.overview?.legacy?.prNumber === releasePr.number ? rc.overview.legacy : null;
   const deployRun = releaseStatus?.available ? releaseStatus.deployWorkflowRun : null;
   const deployFailed = deployRun?.status === "completed" &&
@@ -137,6 +140,11 @@ export function MobileReleaseSheet({
   // 本番デプロイ失敗中の「修正リリース」だけは確認のうえ旧方式で起動する。未対応・判定不能は止める（#4623）
   const candidateMode = startMode?.mode === "candidate" && !deployFailed;
   const startUnknown = (startMode !== null && startMode.mode !== "candidate" && !deployFailed);
+  // 進捗カードの候補を理由に開始できない間は、無効のボタンと黄色い枠を重ねない（#5782）
+  const startCoveredByProgress =
+    autoRunning && !deployFailed && !prepBlocked && !isTriggeringRelease && !releaseConfirmOpen &&
+    (startMode === null ||
+      (startMode.mode === "blocked" && startMode.block.kind === "in_progress" && startMode.block.label === rcCandidate?.label));
 
   // iOSアプリを持つリポジトリだけの「iOSへの反映」欄（#3579）。対象リポジトリの固定リストは
   // `lib/device-build-repos.ts`（Xcodeで実機ビルド。mainへのマージもMacのスクリプトが行う）と
@@ -189,7 +197,9 @@ export function MobileReleaseSheet({
           )}
           {releaseStatus?.available && (
             <div className="flex flex-col gap-3">
-              {rcUnknown &&
+              {rcReleasePrUnknown && !rc.error ? (
+                <ReleaseAutoPublishCardSkeleton />
+              ) : rcUnknown &&
                 (rc.error ? (
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <p role="alert" className="break-words text-destructive">
@@ -216,6 +226,18 @@ export function MobileReleaseSheet({
                   onChanged={rc.reload}
                 />
               )}
+              {/* 黄色い枠を出さない間も、取り消しは進捗カードの下から行える（#5782） */}
+              {rcCandidate && autoRunning && (
+                <ReleaseRcCancel
+                  candidate={rcCandidate}
+                  repositoryFullName={repository.fullName}
+                  onChanged={() => {
+                    rc.reload();
+                    refreshStartMode();
+                  }}
+                  inline
+                />
+              )}
               {rcCandidate && !autoView && releaseStatus.phase === "release_pr_open" && releaseStatus.releasePullRequest && (
                 <ConnectedReleaseAutoProceedPanel
                   repositoryFullName={repository.fullName}
@@ -235,7 +257,8 @@ export function MobileReleaseSheet({
                 <ReleaseRcLegacyNotice overview={rc.overview} legacy={rcLegacy} repositoryFullName={repository.fullName} onChanged={rc.reload} />
               )}
               {/* 新方式の候補は記録を読むまで、旧方式の「タップしてmainへマージ」を出さない（#5774） */}
-              {!rcReleasePrUnknown && (
+              {/* 進捗カードが出ている間と記録を読むまでは、4段の進捗（手動マージの案内を含む）を出さない（#5782） */}
+              {!rcReleasePrUnknown && !autoRunning && !(rcUnknown && !rc.error) && (
                 <ReleaseProgress
                   status={releaseStatus}
                   repoFullName={repository.fullName}
@@ -247,6 +270,8 @@ export function MobileReleaseSheet({
               {releaseStatus.phase === "release_pr_open" && releaseStatus.releasePullRequest?.headRef && (
                 <ReleaseReadOnlyContext.Provider value={hideManual || rcReleasePrUnknown}>
                 <ConnectedReleaseReviewSections
+                  hideGuidance={rcReleasePrUnknown}
+                  autoRunning={autoRunning}
                   publishBlock={rcReleasePrUnknown ? { next: "recheck", message: "候補の状態を確認しています" } : null}
                   repositoryFullName={repository.fullName}
                   pullRequestNumber={releaseStatus.releasePullRequest.number}
@@ -254,7 +279,7 @@ export function MobileReleaseSheet({
                 />
                 </ReleaseReadOnlyContext.Provider>
               )}
-              {rcCandidate && (
+              {rcCandidate && rcCandidate.phase !== "creating" && (
                 <ReleaseRcVerificationEvidence candidate={rcCandidate} finalization={rc.overview?.finalization?.current ?? null} />
               )}
               {/* リリースPRを出した後の修正は、凍結ブランチへ足さずバンプから作り直す（#3014）。
@@ -267,7 +292,7 @@ export function MobileReleaseSheet({
                     className="h-8 self-start"
                   />
                 )}
-              {hideLegacyOperations && !deviceBuild ? null : deviceBuild ? (
+              {(hideLegacyOperations && !deviceBuild) || (!deviceBuild && startCoveredByProgress) ? null : deviceBuild ? (
                 // Xcodeで実機へ反映するリポジトリでは「リリースする」を出さない（#3468と同じ理由。
                 // バンプは`gh workflow run`で行う運用で、下の手順にも同じコマンドを出している）
                 <DeviceBuildInstructions deviceBuild={deviceBuild} />
@@ -294,7 +319,7 @@ export function MobileReleaseSheet({
                           : "本番公開を開始"}
                 </Button>
               )}
-              {!hideLegacyOperations && !deviceBuild && (startUnknown || (startMode?.mode === "candidate" && (startMode.successorOf || startMode.lastCreationFailure || productionKindNotice(startMode.productionKind)))) && (
+              {!hideLegacyOperations && !deviceBuild && !startCoveredByProgress && (startUnknown || (startMode?.mode === "candidate" && (startMode.successorOf || startMode.lastCreationFailure || productionKindNotice(startMode.productionKind)))) && (
                 <ReleaseBlockNotice
                   repositoryFullName={repository.fullName}
                   startMode={startMode}

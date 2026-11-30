@@ -1,6 +1,7 @@
 "use client";
 
 import { isAutoPublishRunning } from "@/lib/release-autopilot-view";
+import type { AutoPublishDetail } from "@/lib/release-autopilot-details";
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,7 @@ import { formatMonthDayTime, formatTimeOfDay } from "@/lib/format-date-time";
 import { isRcReleaseCandidateHeadRef, isReleaseCandidateHeadRef } from "@/lib/release-branch";
 import { useReleaseRc } from "@/hooks/use-release-rc";
 import { ReleaseRcVerificationEvidence } from "@/components/dashboard/release-rc-evidence";
-import { autoPublishViewOf, ReleaseAutoPublishCard } from "@/components/dashboard/release-auto-publish-card";
+import { autoPublishViewOf, ReleaseAutoPublishCard, ReleaseAutoPublishCardSkeleton } from "@/components/dashboard/release-auto-publish-card";
 import { ReleaseReadOnlyContext } from "@/components/dashboard/release-read-only";
 import { ReleaseRcFinalizePanel } from "@/components/dashboard/release-rc-finalize";
 import { canShowRcCancel, ReleaseRcCancel } from "@/components/dashboard/release-rc-cancel";
@@ -61,6 +62,32 @@ const TONE_TEXT: Record<MergeCheckTone, string> = {
   muted: "text-muted-foreground",
 };
 
+/** この画面で出す名前。「競合」「iOS」だけでは何の確認か分からないため言い換える（#5782。PR一覧の短い表示は変えない） */
+const CHECK_LABEL: Partial<Record<MergeCheckItem["key"], string>> = {
+  conflict: "mainとのコンフリクト",
+  mac: "iOSアプリのビルド確認",
+};
+
+const DETAIL_STATE: Record<MergeCheckTone, AutoPublishDetail["state"]> = {
+  ok: "done",
+  warn: "warn",
+  bad: "failed",
+  run: "running",
+  muted: "waiting",
+};
+
+/** 4つの枠を出さない間に、進捗カードの内訳へ移す行（統合・全体はカードが持っている。#5782） */
+function pullRequestDetailsOf(checks: MergeCheckItem[]): AutoPublishDetail[] {
+  return checks
+    .filter((check) => check.key === "conflict" || check.key === "mac")
+    .map((check) => ({
+      label: check.shortLabel,
+      state: DETAIL_STATE[check.tone],
+      value: check.state,
+      note: check.tone === "warn" || check.tone === "bad" ? check.reason : null,
+    }));
+}
+
 /**
  * 本番PR詳細の「現在候補の検証」（4チェック（統合・全体・競合・iOS）。#4366の判定をそのまま使う）。
  *
@@ -69,24 +96,29 @@ const TONE_TEXT: Record<MergeCheckTone, string> = {
  * PCで詳細ペインが狭いときも詰め込まない）。各項目を押すと理由・対象・根拠を開く。
  * 共通結果（統合・全体・iOS）は**このリリースPR自身**を候補として読み、別の候補の結果で代用しない。
  */
-function ReleaseCandidateChecks({ pullRequest }: { pullRequest: PullRequestSummary }) {
+function useReleaseCandidateChecks(pullRequest: PullRequestSummary): MergeCheckItem[] {
   const source = useReleaseCandidates(pullRequest.repositoryFullName);
   const now = useNow(5_000, source.status === "loaded" && source.candidates.length > 0);
-  const [openKey, setOpenKey] = useState<string | null>(null);
   const release = buildReleaseCheckCells({
     source,
     pullRequestNumber: pullRequest.number,
     selectedNumber: pullRequest.number,
     nowMs: now ?? 0,
   });
-  // リリースPR自身にはCI・コードレビューが無く常に未実施になるため出さない（#4859）
-  const checks = buildMergeChecks({ ...cellsFromSummary(pullRequest), release })
-    .filter((c) => c.key !== "ci" && c.key !== "code")
-    .map(withPublishNoteOnPendingConflict);
-  const open = checks.find((check) => check.key === openKey) ?? null;
   // 自分自身が候補として見つからないとき、別の候補（古い候補など）の結果を現在値として出さない。
   // 読み込み中・取得失敗は、その表示（取得中・取得不可）をそのまま出す（#5774）
   const useAsIs = source.status !== "loaded" || release.candidate?.number === pullRequest.number;
+  // リリースPR自身にはCI・コードレビューが無く常に未実施になるため出さない（#4859）
+  return buildMergeChecks({ ...cellsFromSummary(pullRequest), release })
+    .filter((c) => c.key !== "ci" && c.key !== "code")
+    .map(withPublishNoteOnPendingConflict)
+    .map((check) => (useAsIs || !check.common ? check : unavailable(check)))
+    .map((check) => ({ ...check, shortLabel: CHECK_LABEL[check.key] ?? check.shortLabel }));
+}
+
+function ReleaseCandidateChecks({ checks }: { checks: MergeCheckItem[] }) {
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const open = checks.find((check) => check.key === openKey) ?? null;
 
   return (
     <div className="@container" data-testid="release-candidate-checks">
@@ -94,13 +126,13 @@ function ReleaseCandidateChecks({ pullRequest }: { pullRequest: PullRequestSumma
         {checks.map((check) => (
           <CheckButton
             key={check.key}
-            check={useAsIs || !check.common ? check : unavailable(check)}
+            check={check}
             expanded={openKey === check.key}
             onToggle={() => setOpenKey(openKey === check.key ? null : check.key)}
           />
         ))}
       </div>
-      {open && <CheckDetail check={useAsIs || !open.common ? open : unavailable(open)} />}
+      {open && <CheckDetail check={open} />}
     </div>
   );
 }
@@ -273,6 +305,9 @@ export function ReleasePullRequestOverview({
   const autoNow = useNow(30_000, Boolean(rcCandidate?.autoPublish));
   const autoView = autoPublishViewOf(rcCandidate, currentVerification, autoNow);
   const hideManual = autoView?.hideManual === true;
+  // 自動公開が順調な間は、状態の表示を進捗カード1つにする（#5782）
+  const autoRunning = autoView?.mode === "running";
+  const candidateChecks = useReleaseCandidateChecks(pullRequest);
   // 新方式の候補では、修正の自動継続の入口を「おまかせで公開承認まで進める」1つにする（#5138・#5369）。
   // 自動修正で解消できない要確認（指摘0件）のときは、ボタンでなく再実行・判断への案内を出す
   const autoProceedMode =
@@ -323,7 +358,7 @@ export function ReleasePullRequestOverview({
       <section aria-label="現在の状態と次の操作" className="flex flex-col gap-3 rounded-[10px] border bg-card p-3.5 text-xs">
         {/* 新方式の候補は、ブランチ画面・PR一覧と同じ工程と「いま・担当・次」を先頭に出す（#5076）。主操作は1つで、
             承認を経ない手動の公開は「その他の操作」へ下げる（承認そのもののボタンは下の「公開準備」にある） */}
-        {journey && autoView === null && (
+        {journey && autoView === null && !rcUnknown && (
           <div className="flex flex-col gap-2 text-xs" data-testid="release-pull-request-journey">
             <ReleaseJourneySteps journey={journey} hideChecks={rcCandidate !== null} />
             <ReleaseJourneyNow
@@ -397,10 +432,7 @@ export function ReleasePullRequestOverview({
               </Button>
             </div>
           ) : (
-            <p className="flex items-center gap-1.5 text-muted-foreground" role="status" data-testid="release-rc-loading">
-              <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
-              候補の状態を読み込み中... 確認できるまで本番公開の操作は出しません。
-            </p>
+            <ReleaseAutoPublishCardSkeleton />
           ))}
         {rcCandidate && autoView && (
           <>
@@ -410,6 +442,7 @@ export function ReleasePullRequestOverview({
               verification={currentVerification}
               finalization={rc.overview?.finalization ?? null}
               onChanged={rc.reload}
+              pullRequestDetails={pullRequestDetailsOf(candidateChecks)}
             />
             <Button type="button" variant="outline" size="sm" className="w-fit" disabled={refreshing} aria-busy={refreshing} onClick={startRefresh}>
               {refreshing ? <Loader2 className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
@@ -484,8 +517,8 @@ export function ReleasePullRequestOverview({
           <p className="text-muted-foreground">
             修正を反映したリリース候補はまだできていません（修正前の結果は下の履歴にあります）。
           </p>
-        ) : (
-          <ReleaseCandidateChecks pullRequest={pullRequest} />
+        ) : autoRunning || rcPending ? null : (
+          <ReleaseCandidateChecks checks={candidateChecks} />
         )}
         <ReleaseReviewSections
           repositoryFullName={repositoryFullName}
@@ -497,7 +530,8 @@ export function ReleasePullRequestOverview({
           onReload={reload}
           onOpenPullRequest={(n) => openPullRequest(`${repositoryFullName}#${n}`)}
           hideOverview
-          hideGuidance={unified}
+          hideGuidance={unified || rcPending}
+          autoRunning={autoRunning}
           previousResults={state.previousResults}
         />
         {/* バンプ前の対象は見出しのbase/headと同じなので、バンプ後の記録ができてから出す（#5290） */}
