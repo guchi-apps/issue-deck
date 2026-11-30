@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Rocket } from "lucide-react";
 
 import { PublishStatePill, publishScreenState } from "@/components/dashboard/publish/publish-repository-screen";
@@ -29,10 +29,15 @@ function BulkRow({
   onChange: (fullName: string, checked: boolean) => void;
 }) {
   const flow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
-  if (!flow.hidesLegacy) return null;
   const pending = publishPendingChanges(repository).length;
   const state = publishScreenState(flow.view?.publication ?? null, pending);
-  const selectable = state === "idle" && pending > 0;
+  const selectable = flow.hidesLegacy && state === "idle" && pending > 0;
+  // 選べなくなった行は選択からも外す（#5743）。チェックの表示だけを消すと送信対象に残る
+  const stale = checked && !selectable;
+  useEffect(() => {
+    if (stale) onChange(repository.repositoryFullName, false);
+  }, [stale, onChange, repository.repositoryFullName]);
+  if (!flow.hidesLegacy) return null;
   return (
     <li className="flex min-w-0 items-center gap-2 border-b py-2 last:border-b-0">
       <input
@@ -62,20 +67,22 @@ export function PublishBulkButton({ repositories }: { repositories: BranchFlowRe
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [failures, setFailures] = useState<{ repositoryFullName: string; message: string }[]>([]);
-  if (candidates.length === 0) return null;
-
-  // 選べるのは公開前で変更のある行だけ（他はチェックできない）。押した後に状態が変わっていれば
-  // サーバーが拒み、理由を下に出す
-  const targets = [...selected];
-
-  function handleChange(fullName: string, checked: boolean) {
+  const handleChange = useCallback((fullName: string, checked: boolean) => {
     setSelected((prev) => {
       const next = new Set(prev);
       if (checked) next.add(fullName);
       else next.delete(fullName);
       return next;
     });
-  }
+  }, []);
+  if (candidates.length === 0) return null;
+
+  // 選べるのは公開前で変更のある行だけで、選べなくなった行は`BulkRow`が選択から外す。
+  // 一覧から消えたリポジトリは行が無いのでここで除く。押した後に状態が変わっていれば
+  // サーバーが拒み、理由を下に出す
+  const targets = candidates
+    .map((repository) => repository.repositoryFullName)
+    .filter((fullName) => selected.has(fullName));
 
   async function handlePublish() {
     if (!window.confirm(`選んだ${targets.length}件を本番へ公開しますか？点検に合格すると、そのまま本番反映まで進みます。`)) return;
