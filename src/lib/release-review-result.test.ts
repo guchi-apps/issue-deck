@@ -214,7 +214,11 @@ describe("normalizeReleaseReview", () => {
 
     it("中断で残ったバッチ数を未確認範囲へ出す", () => {
       const r = normalizeReleaseReview(fullChecks(coverageOf(10, 6, { pendingBatches: 2 })));
-      expect(r?.unverifiedScope).toContain("残り2バッチ");
+      expect(r?.unverifiedScope).toContain("残り2バッチは自動では続きません（再実行してください）");
+      const continued = normalizeReleaseReview(fullChecks(coverageOf(10, 6, { pendingBatches: 2 })), null, {
+        pendingContinues: true,
+      });
+      expect(continued?.unverifiedScope).toContain("残り2バッチは自動で続きから確認します");
     });
 
     it("保存済みの結果の再利用（再利用・再確認のバッチ数）を記録として残す（#4767）", () => {

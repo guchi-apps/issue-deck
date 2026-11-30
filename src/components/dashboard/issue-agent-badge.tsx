@@ -1,3 +1,4 @@
+import { agentLabel } from "@/lib/agents/registry";
 import { Badge } from "@/components/ui/badge";
 import type { IssueImplementationAgent } from "@/lib/dispatch/issue-session";
 import { cn } from "@/lib/utils";
@@ -28,19 +29,25 @@ type IssueAgentBadgeProps = {
  * 緑へ差し替えたのに合わせ、バッジもred/emeraldへ寄せた（roseは●の赤より紫寄り、greenは
  * ●の緑より黄寄りで、並ぶと別の色に見える）。
  */
+/** 種別ごとのバッジの色。種別を足したら1件足す（`Record`なので漏れは型エラーになる） */
+const AGENT_BADGE_CLASSES: Readonly<Record<IssueImplementationAgent, string>> = {
+  claude:
+    "border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300",
+  codex:
+    "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+};
+
 export function IssueAgentBadge({ agent, className }: IssueAgentBadgeProps) {
   return (
     <Badge
       variant="outline"
       className={cn(
         "h-5 shrink-0 px-1.5 text-[10px] font-medium",
-        agent === "codex"
-          ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-          : "border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300",
+        AGENT_BADGE_CLASSES[agent],
         className,
       )}
     >
-      {agent === "codex" ? "Codex" : "Claude"}
+      {agentLabel(agent)}
     </Badge>
   );
 }

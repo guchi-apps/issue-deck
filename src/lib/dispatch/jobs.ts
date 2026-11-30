@@ -94,6 +94,7 @@ import {
   resolveManualStepAbortRejection,
   resolveManualStepExecutionRejection,
   resolvePlanReviewRejection,
+  canTakeOverPlanReview,
   resolveSessionControlRejection,
   REBOOT_ISSUE_NUMBER,
   REBOOT_REPOSITORY,
@@ -240,6 +241,7 @@ function toJobView(
     reviewVerdict: job.reviewVerdict,
     queuePriority: job.queuePriority,
     createdAt: job.createdAt.toISOString(),
+    claimedByHost: job.claimedByHost,
     claimedAt: job.claimedAt?.toISOString() ?? null,
     startedAt: job.startedAt?.toISOString() ?? null,
     finishedAt: job.finishedAt?.toISOString() ?? null,
@@ -289,6 +291,7 @@ function toHostView(host: DispatchHost, now: Date): DispatchHostView {
     prReviewCapable: host.prReviewCapable,
     releaseVerifyCapable: host.releaseVerifyCapable,
     releaseReviewCapable: host.releaseReviewCapable,
+    releaseFixCapable: host.releaseFixCapable,
     chatCodexCapable: host.chatCodexCapable,
     remoteSessionCapable: host.remoteSessionCapable,
     selfUpdateCapable: host.selfUpdateCapable,
@@ -581,6 +584,7 @@ export async function expireStaleDispatchJobs(now: Date = new Date()): Promise<n
         // リリースの統合検証（#4237）も同じ。取りに来られないなら早く`TIMEOUT`にして画面へ出す
         { status: "QUEUED", kind: "RELEASE_VERIFY", createdAt: { lt: controlDeadline } },
         { status: "QUEUED", kind: "RELEASE_REVIEW", createdAt: { lt: controlDeadline } },
+        { status: "QUEUED", kind: "RELEASE_FIX", createdAt: { lt: controlDeadline } },
         { status: "QUEUED", kind: "REVIEW_FIX", createdAt: { lt: new Date(now.getTime() - 30 * 60_000) } },
       ],
     },
@@ -2008,6 +2012,8 @@ export async function claimDispatchJobs(params: {
   if (host?.releaseVerifyCapable === true) controlKinds.push("RELEASE_VERIFY");
   // リリース全体のAIレビュー（#4238）も申告したpollerにだけ枠外で配る
   if (host?.releaseReviewCapable === true) controlKinds.push("RELEASE_REVIEW");
+  // 新方式の公開の自動修正（#5714）も同じ
+  if (host?.releaseFixCapable === true) controlKinds.push("RELEASE_FIX");
   if (controlKinds.length > 0) {
     const controls = await db.dispatchJob.findMany({
       where: {
@@ -2086,7 +2092,17 @@ export async function claimDispatchJobs(params: {
       orderBy: [{ queuePriority: "desc" }, { createdAt: "asc" }],
       take: planReviewAvailable,
     });
-    claimed.push(...(await claimCandidates(planReviews, params.hostName, now)));
+    const own = await claimCandidates(planReviews, params.hostName, now);
+    claimed.push(...own);
+    // **残った枠で、他のホスト宛てに詰まっている計画レビューを引き取る**（#5722）。宛先が起動を
+    // 見送っている（CPU・メモリ・SWAPの逼迫）・応答していない・2分以上取りに来ないものに限る。
+    // 自ホスト宛てを先に取るのは、引き取りで自分の宛先分を後回しにしないため
+    const remaining = planReviewAvailable - own.length;
+    if (remaining > 0 && host) {
+      claimed.push(
+        ...(await claimStrandedPlanReviews({ taker: host, limit: remaining, now })),
+      );
+    }
   }
   if (available <= 0) return claimed;
 
@@ -2100,6 +2116,52 @@ export async function claimDispatchJobs(params: {
   });
   claimed.push(...(await claimCandidates(candidates, params.hostName, now)));
   return claimed;
+}
+
+/**
+ * 他のホスト宛てで動き出していない計画レビューを、`taker`が引き取る（#5722）。
+ *
+ * **`targetHost`は書き換えず、`claimedByHost`だけを引き取ったホストにする。** 状態の報告は
+ * `claimedByHost`で照合する（`reportDispatchJob`）ので、そのまま引き取った側が報告できる。
+ * 元の宛先が残るので、実行状況には「◯◯から移動」と出せる。取り合いは`claimCandidates`の
+ * `QUEUED`条件で落ちるだけなので、元の宛先が同時に取りに来ても二重起動はしない。
+ */
+async function claimStrandedPlanReviews(params: {
+  taker: DispatchHost;
+  limit: number;
+  now: Date;
+}): Promise<DispatchJobView[]> {
+  const { taker, limit, now } = params;
+  const queued = await db.dispatchJob.findMany({
+    where: { targetHost: { not: taker.name }, status: "QUEUED", kind: "PLAN_REVIEW" },
+    orderBy: [{ queuePriority: "desc" }, { createdAt: "asc" }],
+  });
+  if (queued.length === 0) return [];
+
+  const hostNames = [...new Set(queued.map((job) => job.targetHost))];
+  const targets = new Map(
+    (await db.dispatchHost.findMany({ where: { name: { in: hostNames } } })).map((h) => [
+      h.name,
+      toHostView(h, now),
+    ]),
+  );
+  const takerView = toHostView(taker, now);
+  const candidates = queued
+    .filter((job) =>
+      canTakeOverPlanReview({
+        job: {
+          targetHost: job.targetHost,
+          repositoryFullName: job.repositoryFullName,
+          agent: readDispatchAgent(job.agent),
+          createdAt: job.createdAt,
+        },
+        targetHost: targets.get(job.targetHost) ?? null,
+        taker: takerView,
+        now,
+      }),
+    )
+    .slice(0, limit);
+  return claimCandidates(candidates, taker.name, now);
 }
 
 /** 候補を1件ずつ`QUEUED`を条件に更新して確定させる（取り合いは0件で落ちるだけ） */
@@ -2775,6 +2837,7 @@ export async function announceDispatchHost(params: {
   prReviewCapable?: boolean | null;
   releaseVerifyCapable?: boolean | null;
   releaseReviewCapable?: boolean | null;
+  releaseFixCapable?: boolean | null;
   chatCodexCapable?: boolean | null;
   remoteSessionCapable?: boolean | null;
   selfUpdateCapable: boolean | null;
@@ -2853,6 +2916,7 @@ export async function announceDispatchHost(params: {
     prReviewCapable: params.prReviewCapable ?? null,
     releaseVerifyCapable: params.releaseVerifyCapable ?? null,
     releaseReviewCapable: params.releaseReviewCapable ?? null,
+    releaseFixCapable: params.releaseFixCapable ?? null,
     chatCodexCapable: params.chatCodexCapable ?? null,
     remoteSessionCapable: params.remoteSessionCapable ?? null,
     selfUpdateCapable: params.selfUpdateCapable,

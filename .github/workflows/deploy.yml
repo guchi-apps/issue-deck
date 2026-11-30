@@ -1,10 +1,26 @@
 name: Deploy to Production
 
+# 戻すデプロイは依頼の識別子を実行名に入れ、issue-deckが他のデプロイと区別する（#5744）。通常は空で既定の名前
+run-name: ${{ inputs.rollback_request && format('rollback {0} {1}', inputs.rollback_ref, inputs.rollback_request) || '' }}
+
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      # 前の版へ戻す（#5715）。issue-deckの公開画面で「前の版へ戻す」を選ぶと、戻す先のタグ（v1.2.3）を
+      # 指定して起動する。空なら従来どおりmainの先端を出し直す。全ジョブがこの版をチェックアウトする
+      rollback_ref:
+        description: "前の版へ戻すときのタグ（例: v1.2.3）。空ならmainの先端"
+        required: false
+        default: ""
+        type: string
+      rollback_request:
+        description: "戻すデプロイの依頼を区別する識別子（issue-deckが指定する）"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: deploy-issue-deck-production
@@ -23,7 +39,19 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.rollback_ref || github.sha }}
           fetch-depth: 0
+
+      - name: Validate rollback ref
+        if: ${{ inputs.rollback_ref != '' }}
+        env:
+          ROLLBACK_REF: ${{ inputs.rollback_ref }}
+        run: |
+          if ! printf '%s' "$ROLLBACK_REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::rollback_ref は v<版>（例: v1.2.3）のタグで指定してください"
+            exit 1
+          fi
+          echo "::notice::前の版 ${ROLLBACK_REF} へ戻すデプロイです"
 
       - name: Resolve release version
         id: version
@@ -62,6 +90,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.rollback_ref || github.sha }}
           fetch-depth: 0
 
       - name: Detect prerelease
@@ -99,6 +128,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.rollback_ref || github.sha }}
 
       - name: Construct DATABASE_URL
         env:
@@ -163,12 +194,19 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.rollback_ref || github.sha }}
 
       - name: Download artifact
         uses: actions/download-artifact@v4
         with:
           name: build-artifact
           path: ./
+
+      # 稼働版の照合に使うSHA。前の版へ戻すとき（rollback_ref）はmainの先端ではなく、チェックアウトした版のSHAになる（#5715）
+      - name: Resolve deployed commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Construct DATABASE_URL
         env:
@@ -266,7 +304,7 @@ jobs:
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
           # 稼働している版の照合に使う（#4007・#4804）。gateが.envのAPP_COMMIT_SHAと
           # 稼働中の/api/app-versionのshaを照合する（guchi-apps/vps#298）。コミットのSHAは公開情報
-          APP_COMMIT_SHA: ${{ github.sha }}
+          APP_COMMIT_SHA: ${{ steps.commit.outputs.sha }}
         run: |
           set -euo pipefail
           # マイグレーション専用ユーザー（MIGRATE_DB_*）が未設定なら、通常ユーザーの接続先で流す。
@@ -346,6 +384,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.rollback_ref || github.sha }}
 
       - name: Determine workflow status
         id: status
@@ -382,6 +422,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.rollback_ref || github.sha }}
 
       - name: Discord に異常を通知
         # 失敗・異常だけ送る（成功・キャンセルはスクリプトが送らない）。結果は改変せず、

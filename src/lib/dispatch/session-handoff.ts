@@ -1,3 +1,4 @@
+import { agentToolLabel, alternativeAgentId } from "@/lib/agents/registry";
 import type { DispatchAgent } from "@/lib/dispatch/dispatch-job";
 
 /**
@@ -7,14 +8,17 @@ import type { DispatchAgent } from "@/lib/dispatch/dispatch-job";
  * ここが持つのは、ダイアログが出す判断材料（枠の使い切り）と、Issueへ残す記録の本文だけ。
  */
 
-/** 引き継ぎ先の初期値は、元と逆のエージェント（枠が切れた側から、もう一方へ移す用途が中心のため） */
+/**
+ * 引き継ぎ先の初期値は、元と別のエージェント（枠が切れた側から、もう一方へ移す用途が中心のため）。
+ * 3種類以上あるときは登録順で自分以外の最初のもの（#5720）
+ */
 export function pickHandoffInitialAgent(from: DispatchAgent): DispatchAgent {
-  return from === "codex" ? "claude" : "codex";
+  return alternativeAgentId(from);
 }
 
 /** 画面に出すエージェント名。「実装を開始」ダイアログのチップと同じ言い方に揃える */
 export function describeHandoffAgent(agent: DispatchAgent): string {
-  return agent === "codex" ? "Codex CLI" : "Claude Code";
+  return agentToolLabel(agent);
 }
 
 /** ClaudeとCodexの枠に共通する部分。どちらの取得結果もこの形に当てはまる */

@@ -3,6 +3,7 @@
 import { Fragment, memo, type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { ChevronRight, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 
+import { AGENT_IDS, agentLabel } from "@/lib/agents/registry";
 import { ClaudeUsageCard } from "@/components/dashboard/claude-usage-card";
 import { CodexUsageCard } from "@/components/dashboard/codex-usage-card";
 import { GithubRestUsageCard } from "@/components/dashboard/github-rest-usage-card";
@@ -365,7 +366,7 @@ function TokenLegend() {
           <i aria-hidden className="mr-1.5 inline-block h-2 w-3.5 rounded-full bg-muted-foreground align-middle" />
           太い棒＝金額
         </span>
-        {(["claude", "codex"] as const).map((agent) => (
+        {AGENT_IDS.map((agent) => (
           <span key={agent} className="inline-flex items-center gap-1">
             <span className="inline-flex items-center gap-0.5" aria-hidden>
               {AGENT_MODEL_TIER_COLORS[agent].map((color) => (
@@ -376,7 +377,7 @@ function TokenLegend() {
                 />
               ))}
             </span>
-            <span className="text-foreground">{agent === "claude" ? "Claude" : "Codex"}</span>
+            <span className="text-foreground">{agentLabel(agent)}</span>
           </span>
         ))}
         <span>濃いほど重いモデル</span>
@@ -450,7 +451,7 @@ type CostRow = { costUsd: number; byAgent: UsageByAgent; modelTiers: UsageModelT
  * 先頭が最下段＝濃い色になる）。
  */
 function agentModelTierParts(row: CostRow, basis: UsageBasis = "cost") {
-  const tierParts = (["claude", "codex"] as const).flatMap((agent) => {
+  const tierParts = AGENT_IDS.flatMap((agent) => {
     const bucket = row.modelTiers[agent];
     // 金額以外の基準でも同じ濃淡で塗る（#4341）。値だけを基準のものへ差し替える
     const values = basis === "cost" ? { tiers: bucket.costUsd, unresolved: bucket.unresolvedCostUsd } : bucket.byBasis[basis];
@@ -940,7 +941,7 @@ function SessionName({
             {entry.source === "github-actions" || entry.kind === "actions"
               ? sessionUsageLocationLabel(entry)
               : sessionUsageKindLabel(isPlan ? usagePhaseKindKey("plan") : entry.kind)}{" "}
-            ・ {entry.agent === "claude" ? "Claude" : "Codex"}
+            ・ {agentLabel(entry.agent)}
             {entry.workflowName ? ` ・ ${entry.workflowName}` : ""}
           </span>
           {/* 使ったモデル（#2646）。集計側は`models`を持っているが、これまで画面に出していなかった */}
@@ -1490,7 +1491,7 @@ function CurrentSessionHeading({ session, elapsed }: { session: CurrentSessionUs
           aria-hidden
           className="size-[7px] shrink-0 self-center rounded-[2px]"
           style={{ backgroundColor: AGENT_BASE_COLORS[session.agent] }}
-          title={session.agent === "claude" ? "Claude" : "Codex"}
+          title={agentLabel(session.agent)}
         />
         <span className="shrink-0 font-semibold">#{session.issueNumber}</span>
         <span className="min-w-0 truncate text-muted-foreground">{session.repository}</span>

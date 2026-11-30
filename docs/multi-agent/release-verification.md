@@ -74,6 +74,16 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
   `activeKey`は`release_review:owner/repo#PR@base:head`。積めない理由（能力ホスト無し・Codex未対応）は**`ai_review`を`failed`（理由付き）で記録**する
 - **担当は`resolveReleaseReviewAssignee`（`src/lib/release-review-assignee.ts`）。** 設定の「アプリ内AI：原因診断・新規アプリ相談」（`appAiModelReasoning`）に従い、
   OpenAI系ならCodex、それ以外はClaude Code。AIモデル設定画面は同じ関数で実効担当を表示する。モデルは`DispatchJob.claudeModel`／`codexModel`に載り、結果の`agent`（`claude:opus`など）として記録される
+- **担当と実行ホストは設定＞AI・モデル＞「本番レビュー」カードで変えられる**（#5721。値は`AppSetting.releaseReview*`、解釈は`src/lib/release-review-execution.ts`、
+  読み書きは`/api/settings/release-review-execution`で即時保存）。担当を「Claude Code」「Codex」に明示するとアプリ内AIの設定より優先し、
+  既定の「アプリ内AI（推論）に従う」は上の動きのまま。**実行ホスト**は既定の「自動（DeskMini優先）」か`DispatchHost.name`で、統合検証
+  （`pickReleaseVerifyHost`）が先に`requiredHosts`（リポジトリ別の許可ホスト）で絞ってから設定のホストを選ぶ。全体レビューは
+  **統合検証を実行したホスト（証跡の在りか。#4763）→設定のホスト→表示順の先頭**の順（純関数`pickReleaseReviewTargetHost`）。
+  自動再評価の`requiredHost`はこれより優先する。設定のホストが使えないとき、「他のホストで実行する」（既定）は先頭へ選び直し、
+  「実行しない」は積まずに理由付きの`failed`を記録する（Mac miniで動かしたいiOS検証などを、黙ってDeskMiniで通さないため）
+- **カードの「いまの実効」は、オンライン表示ではなく適格性で決める**（#5740。`describeReleaseReviewEffectiveHosts`）。能力の申告と担当エージェントの
+  対応を見て`pickReleaseReviewTargetHost`で選び、統合検証と全体レビューを別々に出す（フォールバック先・実行しない理由も出す）。
+  **適格性の条件を変えるときは、ジョブを積む側と`ineligibleReason`を揃える。** リポジトリの登録状況と`requiredHosts`はリポジトリごとに違うため表示には含めない
 - サブPCのpoller（`DISPATCH_POLLER_VERSION=36`以降・`releaseReview`を申告→`DispatchHost.releaseReviewCapable`）が`scripts/run-release-review.sh`をtmuxで起動する。
   `base...head`の差分を読み取り専用のAI（Claudeは`Read`・`Grep`・`Glob`のみ許可）へ渡す。
   **差分は1バッチ既定100,000文字（`ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES`）かつ既定15ファイル（`ISSUE_DECK_RELEASE_REVIEW_MAX_FILES_PER_BATCH`。小さい変更が多いとAIが確認実績を省略しやすいため。#5597）でバッチに分けて順に確認し、容量を超えた分も黙って除外せず次のバッチで確認する**（#4615）。
@@ -126,7 +136,8 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
   上限10回まで（`RELEASE_REVIEW_CONTINUATION_LIMIT`）に限り、回数と残り数は記録の`findings.continuation`に持つ。印は残りがある間だけ結果へ引き継ぎ、人の再実行で消える
   - **続きを積めたら、部分結果は確定結果として記録しない（#5707）**: 記録は`waiting`のままにし、部分結果は再実行と同じく`findings.previousRun`へ退避する。
     以前は部分結果を記録してから`waiting`へ戻しており、その隙間で完了系列の巡回が部分結果（未確認範囲つきの`passed`・途中までの指摘）を確定結果として読めた。
-    続きのジョブが先に報告して記録が更新されていれば（`updatedAt`の一致で判定）上書きしない。積めなかったときだけ部分結果を記録する
+    続きのジョブが先に報告して記録が更新されていれば（`updatedAt`の一致で判定）上書きしない。積めなかったときだけ部分結果を記録する。
+    未確認範囲の「残りNバッチは自動で続きから確認します」は積めた部分結果だけに出し、積まなかったときは「自動では続きません（再実行してください）」にする（#5705）
   - **前回のセッションの終了処理と衝突させない（#5707）**: 続きは前回の実行が結果を報告した直後に積まれるが、前回のtmuxセッションは報告のあとも作業ディレクトリの削除を続けている
     （セッション名も作業ディレクトリのパスもPRとheadで決まるので、名前を変えても衝突は避けられない）。pollerは同じ対象のセッションが動いていれば、終わるまで
     最大`RELEASE_REVIEW_SESSION_WAIT_SECONDS`秒（既定60）待ってから起動する。待ちきれず`skipped`を報告したときは、同じ対象の未完了ジョブが無く記録が`waiting`なら、

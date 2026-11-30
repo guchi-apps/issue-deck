@@ -7,6 +7,7 @@ import {
   isDispatchHostOnline,
   parseDispatchHostRepositories,
   type DispatchAgent,
+  hostSupportsAgent,
 } from "@/lib/dispatch/dispatch-job";
 import { expireStaleDispatchJobs } from "@/lib/dispatch/jobs";
 import {
@@ -87,7 +88,7 @@ async function pickReviewHost(
     (host) =>
       isDispatchHostOnline(host.lastSeenAt, now) &&
       host.prReviewCapable === true &&
-      (agent !== "codex" || host.codexCapable === true) &&
+      hostSupportsAgent(host, agent) &&
       parseDispatchHostRepositories(host.repositories).includes(repositoryFullName),
   );
   if (capable.length === 0) return null;

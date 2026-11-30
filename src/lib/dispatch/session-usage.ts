@@ -1,3 +1,4 @@
+import { AGENT_IDS } from "@/lib/agents/registry";
 import { db } from "@/lib/db";
 
 /**
@@ -53,7 +54,7 @@ export type SessionUsageKind = (typeof SESSION_USAGE_KINDS)[number];
  * 列は`VarChar(32)`なので長さもここで抑える。
  */
 export const SESSION_USAGE_KIND_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
-export const SESSION_USAGE_AGENTS = ["claude", "codex"] as const;
+export const SESSION_USAGE_AGENTS = AGENT_IDS;
 export type SessionUsageAgent = (typeof SESSION_USAGE_AGENTS)[number];
 
 export type SessionUsageReport = {

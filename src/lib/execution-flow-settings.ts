@@ -1,4 +1,10 @@
 import {
+  agentLabel as agentShortLabel,
+  agentToolLabel,
+  assertNeverAgent,
+  type AgentId,
+} from "@/lib/agents/registry";
+import {
   AI_PROVIDER_INHERIT,
   APP_AI_MODEL_OPTIONS,
   CODEX_MODEL_DEFAULT,
@@ -62,31 +68,66 @@ function appAiModelLabel(model: AppAiModel) {
   return APP_AI_MODEL_OPTIONS.find((option) => option.value === model)?.label ?? model;
 }
 
+// 種別ごとの設定列を読み分ける関数は`switch`＋`assertNeverAgent`で書く（#5720）。種別を足すと
+// ここが型エラーになり、表示する列を決める場所が漏れない
 function actionsAgent(settings: ExecutionFlowSettings) {
-  return settings.githubActionsAgent === "codex" ? "Codex Action" : "Claude Code";
+  const agent = settings.githubActionsAgent;
+  switch (agent) {
+    case "claude":
+      return "Claude Code";
+    case "codex":
+      return "Codex Action";
+    default:
+      return assertNeverAgent(agent);
+  }
 }
 
 function actionsModel(settings: ExecutionFlowSettings) {
-  return settings.githubActionsAgent === "codex"
-    ? describeCodexModel(settings.githubActionsCodexModel)
-    : describeClaudeModel(settings.claudeModel);
+  const agent = settings.githubActionsAgent;
+  switch (agent) {
+    case "claude":
+      return describeClaudeModel(settings.claudeModel);
+    case "codex":
+      return describeCodexModel(settings.githubActionsCodexModel);
+    default:
+      return assertNeverAgent(agent);
+  }
 }
 
-function localModel(setting: ClaudeLocalModelSetting | CodexModelSetting, agent: PlanReviewAgent) {
-  if (setting === MODEL_PICK_SETTING) {
-    return agent === "claude"
-      ? "おまかせ（実装開始時に判定）"
-      : "おまかせ（実装開始時に判定）";
+/** 質問回答・Issue分割のモデルと設定元。Claudeだけ専用の設定（`claudeModelAssist`）を持つ */
+function actionsAssist(settings: ExecutionFlowSettings): { model: string; source: string } {
+  const agent = settings.githubActionsAgent;
+  switch (agent) {
+    case "claude":
+      return { model: describeClaudeModel(settings.claudeModelAssist), source: "質問・Issue分割設定" };
+    case "codex":
+      return { model: actionsModel(settings), source: "GitHub Actions 共通設定" };
+    default:
+      return assertNeverAgent(agent);
   }
-  return agent === "claude"
-    ? describeClaudeModel(setting as ClaudeModel)
-    : describeCodexModel(setting as never);
+}
+
+function localModel(setting: ClaudeLocalModelSetting | CodexModelSetting, agent: AgentId) {
+  if (setting === MODEL_PICK_SETTING) return "おまかせ（実装開始時に判定）";
+  switch (agent) {
+    case "claude":
+      return describeClaudeModel(setting as ClaudeModel);
+    case "codex":
+      return describeCodexModel(setting as never);
+    default:
+      return assertNeverAgent(agent);
+  }
 }
 
 function planReviewModel(settings: ExecutionFlowSettings, agent: PlanReviewAgent) {
-  return agent === "claude"
-    ? describeClaudeModel(settings.planReviewClaudeModel)
-    : describeCodexModel(settings.planReviewCodexModel);
+  switch (agent) {
+    case "claude":
+      return describeClaudeModel(settings.planReviewClaudeModel);
+    case "codex":
+      return describeCodexModel(settings.planReviewCodexModel);
+    default:
+      return assertNeverAgent(agent);
+  }
 }
 
 /**
@@ -141,7 +182,7 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
       const agent = index === 0 ? settings.planReviewAgentForClaude : settings.planReviewAgentForCodex;
       return {
         group: "計画" as const, name: `自動計画レビュー（${name}）`, location: "DeskMini",
-        agent: agent === "claude" ? "Claude Code" : "Codex CLI", model: planReviewModel(settings, agent),
+        agent: agentToolLabel(agent), model: planReviewModel(settings, agent),
         source: "計画レビュー設定", sourceId: "plan-review-settings",
       };
     }),
@@ -159,8 +200,7 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
     },
     {
       group: "実装", name: "質問回答・Issue分割", location: "GitHub Actions", agent: actionsAgent(settings),
-      model: settings.githubActionsAgent === "codex" ? actionsModel(settings) : describeClaudeModel(settings.claudeModelAssist),
-      source: settings.githubActionsAgent === "codex" ? "GitHub Actions 共通設定" : "質問・Issue分割設定", sourceId: "github-actions-settings",
+      ...actionsAssist(settings), sourceId: "github-actions-settings",
     },
     {
       group: "レビュー", name: "PRコードレビュー（Claude）", location: "GitHub Actions", agent: "Claude Code",
@@ -284,8 +324,14 @@ export type ProviderFlowSettings = ExecutionFlowSettings & {
 };
 
 function agentLabel(agent: PlanReviewAgent) {
-  return agent === "claude" ? "Claude Code" : "Codex CLI";
+  return agentToolLabel(agent);
 }
+
+/** 実装したCLIの側で走るレビュー指摘修正の行（流れの一覧の`name`）。種別を足したら行も足す */
+const REVIEW_FIX_FLOW_NAMES: Readonly<Record<AgentId, string>> = {
+  claude: "レビュー指摘修正（Claude）・CI自動修正・コンフリクト解消・PR repair",
+  codex: "レビュー指摘修正（Codex）",
+};
 
 /**
  * 「このプロバイダーを選ぶと各工程は何で動くか」を、工程の並びを固定して返す（#4108）。
@@ -339,11 +385,9 @@ export function resolveProviderFlowRows(
   const reviewFlows = (prefix: "PRコードレビュー" | "レビュー指摘修正") =>
     implementationAgents.map((agent) => {
       const flow = prefix === "PRコードレビュー"
-        ? find(`PRコードレビュー（${agent === "claude" ? "Claude" : "Codex"}）`)
-        : find(agent === "claude"
-          ? "レビュー指摘修正（Claude）・CI自動修正・コンフリクト解消・PR repair"
-          : "レビュー指摘修正（Codex）");
-      return entry(flow, "implementation", `${flow.location}（${agent === "claude" ? "Claude" : "Codex"}実装）`);
+        ? find(`PRコードレビュー（${agentShortLabel(agent)}）`)
+        : find(REVIEW_FIX_FLOW_NAMES[agent]);
+      return entry(flow, "implementation", `${flow.location}（${agentShortLabel(agent)}実装）`);
     });
   const pickFlow = find("おまかせのモデル選択・Issueラベル判定");
   // 計画レビューは、計画を出したCLIごとに担当AIを持つ。未固定なら開始元の反対側になり（#5648）開始元ごとに
@@ -375,7 +419,7 @@ export function resolveProviderFlowRows(
     {
       step: "実装",
       entries: [
-        entry(find(`通常実装・セッション継続（${subAgent === "claude" ? "Claude" : "Codex"}）`), subBinding),
+        entry(find(`通常実装・セッション継続（${agentShortLabel(subAgent)}）`), subBinding),
         entry(find("通常実装・追加修正（無人実行）"), actionsBinding),
       ],
       sourceId: "subpc-model-settings",

@@ -4,6 +4,9 @@ const reportDispatchJob = vi.fn();
 const resolveFixedInstructionCheckUser = vi.fn();
 const resumePrReviewMerge = vi.fn();
 
+vi.mock("@/lib/publish-flow/advance", () => ({ advanceActivePublications: vi.fn() }));
+vi.mock("@/lib/publish-flow/fix", () => ({ applyReleaseFixReport: vi.fn() }));
+
 vi.mock("@/lib/dispatch/dispatch-auth", () => ({
   authorizeDispatch: () => "ok",
 }));

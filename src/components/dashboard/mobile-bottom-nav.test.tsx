@@ -16,7 +16,7 @@ describe("MobileBottomNav（#1638でブランチと設定を入れ替え、#2631
     render(<MobileBottomNav active="home" onSelect={vi.fn()} />);
 
     const labels = screen.getAllByRole("button").map((button) => button.textContent);
-    expect(labels).toEqual(["ホーム", "ブランチ", "リリース", "AI使用量"]);
+    expect(labels).toEqual(["ホーム", "公開", "リリース履歴", "AI使用量"]);
   });
 
   // ラベルは画面名（「リリース履歴」）ではなく「リリース」（#2811）。1枠98pxに6文字は
@@ -25,7 +25,7 @@ describe("MobileBottomNav（#1638でブランチと設定を入れ替え、#2631
     const onSelect = vi.fn();
     render(<MobileBottomNav active="home" onSelect={onSelect} />);
 
-    screen.getByRole("button", { name: "リリース" }).click();
+    screen.getByRole("button", { name: "リリース履歴" }).click();
     expect(onSelect).toHaveBeenCalledWith("release-history");
   });
 
@@ -50,15 +50,15 @@ describe("MobileBottomNav（#1638でブランチと設定を入れ替え、#2631
     const onSelect = vi.fn();
     render(<MobileBottomNav active="home" onSelect={onSelect} />);
 
-    screen.getByRole("button", { name: "ブランチ" }).click();
+    screen.getByRole("button", { name: "公開" }).click();
     expect(onSelect).toHaveBeenCalledWith("flow");
   });
 
   it("Providerの外では反映待ち・未確認件数を出さない（未取得と同じ扱い）", () => {
     render(<MobileBottomNav active="home" onSelect={vi.fn()} />);
 
-    expect(screen.getByRole("button", { name: "ブランチ" }).textContent).toBe("ブランチ");
-    expect(screen.getByRole("button", { name: "リリース" }).textContent).toBe("リリース");
+    expect(screen.getByRole("button", { name: "公開" }).textContent).toBe("公開");
+    expect(screen.getByRole("button", { name: "リリース履歴" }).textContent).toBe("リリース履歴");
   });
 });
 
@@ -73,7 +73,7 @@ describe("MobileBottomNavViewの手が要る件数バッジ（#5423）", () => {
     );
 
     const branchTab = screen.getByRole("button", {
-      name: "ブランチ（手が要るもの: 承認・判断・マージ待ち2件・デプロイ失敗1件）",
+      name: "公開（手が要るもの: 承認・判断・マージ待ち2件・デプロイ失敗1件）",
     });
     expect(branchTab.textContent).toContain("3");
     expect(screen.getByText("3").className).toContain("bg-amber-500");
@@ -85,7 +85,7 @@ describe("MobileBottomNavViewの手が要る件数バッジ（#5423）", () => {
     const { rerender } = render(
       <MobileBottomNavView active="home" onSelect={vi.fn()} needsUser={null} />,
     );
-    expect(screen.getByRole("button", { name: "ブランチ" }).textContent).toBe("ブランチ");
+    expect(screen.getByRole("button", { name: "公開" }).textContent).toBe("公開");
 
     rerender(
       <MobileBottomNavView
@@ -94,7 +94,7 @@ describe("MobileBottomNavViewの手が要る件数バッジ（#5423）", () => {
         needsUser={{ total: 0, deployFailed: 0 }}
       />,
     );
-    expect(screen.getByRole("button", { name: "ブランチ" }).textContent).toBe("ブランチ");
+    expect(screen.getByRole("button", { name: "公開" }).textContent).toBe("公開");
   });
 });
 
@@ -103,7 +103,7 @@ describe("MobileBottomNavViewの未確認リリースバッジ（#2951）", () =
     render(<MobileBottomNavView active="home" onSelect={vi.fn()} releaseUncheckedCount={4} />);
 
     const releaseTab = screen.getByRole("button", {
-      name: "リリース（未確認のリリースが4件あります）",
+      name: "リリース履歴（未確認のリリースが4件あります）",
     });
     expect(releaseTab.textContent).toContain("4");
     const badge = screen.getByText("4");
@@ -116,10 +116,10 @@ describe("MobileBottomNavViewの未確認リリースバッジ（#2951）", () =
     const { rerender } = render(
       <MobileBottomNavView active="home" onSelect={vi.fn()} releaseUncheckedCount={null} />,
     );
-    expect(screen.getByRole("button", { name: "リリース" }).textContent).toBe("リリース");
+    expect(screen.getByRole("button", { name: "リリース履歴" }).textContent).toBe("リリース履歴");
 
     rerender(<MobileBottomNavView active="home" onSelect={vi.fn()} releaseUncheckedCount={0} />);
-    expect(screen.getByRole("button", { name: "リリース" }).textContent).toBe("リリース");
+    expect(screen.getByRole("button", { name: "リリース履歴" }).textContent).toBe("リリース履歴");
   });
 });
 
@@ -130,7 +130,7 @@ describe("MobileBottomNavViewの確認待ちバッジ（#3080）", () => {
     const homeTab = screen.getByRole("button", { name: "ホーム（要確認が5件あります）" });
     expect(homeTab.textContent).toContain("5");
     // 他のタブには付けない
-    expect(screen.getByRole("button", { name: "ブランチ" }).textContent).toBe("ブランチ");
+    expect(screen.getByRole("button", { name: "公開" }).textContent).toBe("公開");
   });
 
   it("未取得（null）・0件のときは何も出さない", () => {

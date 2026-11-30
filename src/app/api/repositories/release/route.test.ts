@@ -24,6 +24,13 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+const legacyReleaseRefusal = vi.fn();
+vi.mock("@/lib/publish-flow/flow-setting", () => ({
+  get legacyReleaseRefusal() {
+    return legacyReleaseRefusal;
+  },
+}));
+
 vi.mock("@/lib/github/app-auth", () => ({
   get getInstallationToken() {
     return getInstallationToken;
@@ -71,6 +78,14 @@ describe("POST /api/repositories/release", () => {
     fetchLatestDeployWorkflowRun.mockReset().mockResolvedValue(null);
     releaseWorkflowExists.mockReset().mockResolvedValue(true);
     fetchReleaseWorkflowActive.mockReset().mockResolvedValue(false);
+    legacyReleaseRefusal.mockReset().mockResolvedValue(null);
+  });
+
+  it("新方式の公開フローを使うリポジトリでは起動しない（#5713）", async () => {
+    legacyReleaseRefusal.mockResolvedValue(new Response(null, { status: 409 }));
+    const res = await POST(request({ owner: "guchi-apps", repo: "issue-deck" }));
+    expect(res.status).toBe(409);
+    expect(dispatchReleaseWorkflow).not.toHaveBeenCalled();
   });
 
   it("リリース用workflowがあれば起動する", async () => {

@@ -1,3 +1,4 @@
+import { readAgentId } from "@/lib/agents/registry";
 import { Prisma, type DispatchJob } from "@prisma/client";
 
 import { db } from "@/lib/db";
@@ -5,11 +6,19 @@ import {
   DISPATCH_HOST_ONLINE_WINDOW_MS,
   isDispatchHostOnline,
   parseDispatchHostRepositories,
+  dispatchJobAgentModel,
+  hostSupportsAgent,
 } from "@/lib/dispatch/dispatch-job";
 import { sortDispatchHosts } from "@/lib/dispatch/host-label";
 import { expireStaleDispatchJobs } from "@/lib/dispatch/jobs";
 import { isCurrentReleaseReviewTarget } from "@/lib/dispatch/release-review-target";
 import { notifyDispatchHostWake } from "@/lib/dispatch/wake-notify";
+import {
+  pickReleaseReviewTargetHost,
+  readReleaseReviewTarget,
+  type ReleaseReviewHostPick,
+  type ReleaseReviewTargetSetting,
+} from "@/lib/release-review-execution";
 import {
   describeReleaseReviewAssignee,
   resolveReleaseReviewAssignee,
@@ -75,9 +84,10 @@ async function pickReleaseReviewHost(
   repositoryFullName: string,
   assignee: ReleaseReviewAssignee,
   now: Date,
-  requiredHost?: string,
-  preferredHost?: string | null,
-): Promise<string | null> {
+  requiredHost: string | undefined,
+  preferredHost: string | null | undefined,
+  target: Pick<ReleaseReviewTargetSetting, "host" | "hostFallback">,
+): Promise<ReleaseReviewHostPick> {
   const hosts = await db.dispatchHost.findMany({
     where: { lastSeenAt: { gte: new Date(now.getTime() - DISPATCH_HOST_ONLINE_WINDOW_MS) } },
     orderBy: { name: "asc" },
@@ -86,12 +96,14 @@ async function pickReleaseReviewHost(
     (host) =>
       isDispatchHostOnline(host.lastSeenAt, now) &&
       host.releaseReviewCapable === true &&
-      (assignee.agent !== "codex" || host.codexCapable === true) &&
+      hostSupportsAgent(host, assignee.agent) &&
       parseDispatchHostRepositories(host.repositories).includes(repositoryFullName),
   );
-  if (requiredHost !== undefined) return capable.some((host) => host.name === requiredHost) ? requiredHost : null;
-  if (preferredHost && capable.some((host) => host.name === preferredHost)) return preferredHost;
-  return capable[0]?.name ?? null;
+  if (requiredHost !== undefined) {
+    return capable.some((host) => host.name === requiredHost) ? { host: requiredHost } : { host: null, reason: "" };
+  }
+  // 統合検証の実行ホスト（preferredHost）→設定の実行ホスト（#5721）→表示順の先頭
+  return pickReleaseReviewTargetHost({ eligibleHosts: capable.map((host) => host.name), setting: target, preferredHost });
 }
 
 /**
@@ -181,7 +193,15 @@ export async function requestReleaseReviewJob(
 ): Promise<RequestReleaseReviewResult> {
   const setting = await db.appSetting.findUnique({
     where: { id: 1 },
-    select: { appAiModelReasoning: true, aiExecutionProvider: true },
+    select: {
+      appAiModelReasoning: true,
+      aiExecutionProvider: true,
+      releaseReviewAgent: true,
+      releaseReviewClaudeModel: true,
+      releaseReviewCodexModel: true,
+      releaseReviewHost: true,
+      releaseReviewHostFallback: true,
+    },
   });
   const assignee = resolveReleaseReviewAssignee(setting);
 
@@ -190,18 +210,22 @@ export async function requestReleaseReviewJob(
   const existing = await db.dispatchJob.findFirst({ where: { activeKey } });
   if (existing) return { ok: true, outcome: "already_queued", job: existing, assignee };
 
-  const hostName = await pickReleaseReviewHost(
+  const picked = await pickReleaseReviewHost(
     target.repoFullName,
     assignee,
     now,
     options.requiredHost,
     options.preferredHost,
+    readReleaseReviewTarget(setting),
   );
+  const hostName = picked.host;
   if (hostName === null) {
     if (options.recordNoHost === false) {
-      return { ok: false, rejection: "no_host", message: "全体レビューを積めるDeskMiniがないため見送りました" };
+      return { ok: false, rejection: "no_host", message: "全体レビューを積めるホストがないため見送りました" };
     }
-    const message = `${target.repoFullName}の全体レビュー（${describeReleaseReviewAssignee(assignee)}）を実行できるDeskMiniがありません（オフライン・pollerが未対応・リポジトリ未登録・Codex未対応のいずれか）。`;
+    const message = picked.reason
+      ? `${target.repoFullName}の全体レビュー（${describeReleaseReviewAssignee(assignee)}）: ${picked.reason}`
+      : `${target.repoFullName}の全体レビュー（${describeReleaseReviewAssignee(assignee)}）を実行できるホストがありません（オフライン・pollerが未対応・リポジトリ未登録・Codex未対応のいずれか）。`;
     await recordReleaseVerificationResult(target, {
       kind: "ai_review",
       state: "failed",
@@ -331,7 +355,8 @@ export async function applyReleaseReviewReport(
     await releaseStrandedWaitingReview(target, message);
     return false;
   }
-  const agent = `${job.agent ?? "claude"}:${job.agent === "codex" ? (job.codexModel ?? "") : (job.claudeModel ?? "")}`;
+  const jobAgent = readAgentId(job.agent);
+  const agent = `${jobAgent}:${dispatchJobAgentModel({ ...job, agent: jobAgent }) ?? ""}`;
   // 再レビューへ引き継げるかは、ランナーの申告ではなくサーバーが記録から取り直した文脈で決める（#4559）。
   // 文脈を読めないときは履歴不明として全体確認の扱いにする（引き継ぎを認めない側へ倒す）
   const context = status === "succeeded" ? await loadReleaseReviewContext(target).catch(() => null) : null;
@@ -349,7 +374,13 @@ export async function applyReleaseReviewReport(
       job,
       normalized.detail.coverage,
       readContinuation({ continuation: previousContinuation }),
-      { state: normalized.state, summary: normalized.summary, unverifiedScope: normalized.unverifiedScope, carried },
+      {
+        state: normalized.state,
+        summary: normalized.summary,
+        // この部分結果が残るのは続きを積めたときだけなので、自動で続く案内にする（#5705）
+        unverifiedScope: normalizeReleaseReview(body, context, { pendingContinues: true })?.unverifiedScope ?? null,
+        carried,
+      },
     );
     if (continued !== null) return continued;
     return recordReleaseVerificationResult(target, {

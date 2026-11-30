@@ -7,6 +7,7 @@ import { getInstallationToken } from "@/lib/github/app-auth";
 import { dispatchReleaseWorkflow, fetchOpenPullRequestsForBase } from "@/lib/github/release-api";
 import { releaseWorkflowExists } from "@/lib/github/release-workflow-cache";
 import { previewModeGuard } from "@/lib/preview-mode";
+import { legacyReleaseRefusal } from "@/lib/publish-flow/flow-setting";
 import { listReleasePrepRunningSeriesStatuses } from "@/lib/release-fix-series-run";
 import { releasePreparationNextAction } from "@/lib/release-preparation";
 import { findOpenReleasePreparationFailure, reconcileReleasePreparationFailures } from "@/lib/release-preparation-run";
@@ -77,6 +78,8 @@ async function handlePOST(request: NextRequest) {
   }
   const repository = await findRepository(userId, owner, repo);
   if (!repository) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  const refusal = await legacyReleaseRefusal(`${owner}/${repo}`);
+  if (refusal) return refusal;
 
   // 画面を開いた後に解決・更新されていたら起動しない（二重起動を避ける）
   const failure = await findOpenReleasePreparationFailure(`${owner}/${repo}`);

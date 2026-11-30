@@ -1,0 +1,259 @@
+/**
+ * 新方式の公開フローの自動修正と質問（#5714）の判定。**IOを持たない純関数だけを置く。** 実行は`fix.ts`。
+ *
+ * 聞くのは親Issue #5712の表の場面だけで、それ以外は黙って直す・待つ。
+ */
+import type { CheckResult } from "@/lib/publish-flow/decide";
+import { PUBLISH_CHECK_LABELS, type PublishQuestionKind, type PublishQuestionOption } from "@/lib/publish-flow/types";
+
+/** 利用者に聞かずに直す回数 */
+export const MAX_AUTO_FIX_ROUNDS = 2;
+/** 1つの公開で修正に使ってよい合計（USD） */
+export const FIX_COST_LIMIT_USD = 30;
+/** 修正ジョブ1回の上限（USD）。残りが少なければ残りまで */
+export const FIX_JOB_BUDGET_USD = 10;
+/** これより残りが少なければ、ジョブを起こしても直し切れないので上限到達とみなす */
+const MIN_JOB_BUDGET_USD = 0.5;
+
+export function nextFixBudget(spentUsd: number): number | null {
+  const remaining = FIX_COST_LIMIT_USD - spentUsd;
+  return remaining < MIN_JOB_BUDGET_USD ? null : Math.min(FIX_JOB_BUDGET_USD, remaining);
+}
+
+export type FixRecord = { status: string; userOrdered: boolean; costUsd: number | null; budgetUsd: number; mode?: string };
+
+/** 実績が取れなかったジョブは、上限まで使ったものとして数える（上限が効かなくならないように） */
+export function spentFixCost(fixes: readonly FixRecord[]): number {
+  return fixes.reduce((sum, f) => sum + (f.costUsd ?? (f.status === "queued" ? 0 : f.budgetUsd)), 0);
+}
+
+/** 自動の往復として数える回数。質問を返しただけの実行と、利用者の回答で起こした修正は数えない */
+export function autoFixRounds(fixes: readonly FixRecord[]): number {
+  return fixes.filter(
+    (f) => !f.userOrdered && (f.mode ?? "fix") === "fix" && ["applied", "no_change", "failed", "discarded"].includes(f.status),
+  ).length;
+}
+
+export type AfterChecks =
+  | { kind: "pass" }
+  | { kind: "wait" }
+  | { kind: "stop"; reason: string }
+  | { kind: "retry_review" }
+  | { kind: "ask_review_failed"; reason: string }
+  | { kind: "fix"; problems: string }
+  | { kind: "ask_exhausted"; reason: string; overCost: boolean; canDefer: boolean };
+
+function describeProblems(results: readonly CheckResult[]): string {
+  return results.map((r) => `【${PUBLISH_CHECK_LABELS[r.kind]}】${r.message ?? "失敗しました"}`).join("\n");
+}
+
+/**
+ * 点検の結果が出揃ってから、次の1手を決める。**全項目が終わるまで直し始めない**（1回の修正で
+ * まとめて直すため）。
+ */
+export function decideAfterChecks(input: {
+  results: readonly CheckResult[];
+  /** 全体レビューが指摘ではなく実行の失敗で終わった */
+  reviewError: boolean;
+  /** このheadで全体レビューを自動でやり直し済み */
+  reviewRetried: boolean;
+  autoRounds: number;
+  spentUsd: number;
+}): AfterChecks {
+  if (input.results.some((r) => r.state === "waiting")) return { kind: "wait" };
+  const failed = input.results.filter((r) => r.state === "failed");
+  if (failed.length === 0) return { kind: "pass" };
+
+  // コンフリクトと公開前の前提は修正ジョブでは解けない
+  const unfixable = failed.filter((r) => r.kind === "conflict" || r.kind === "prerequisites");
+  if (unfixable.length > 0) return { kind: "stop", reason: describeProblems(unfixable) };
+
+  const reviewErrored = input.reviewError && failed.some((r) => r.kind === "ai_review");
+  if (reviewErrored) {
+    if (!input.reviewRetried) return { kind: "retry_review" };
+    if (failed.length === 1) return { kind: "ask_review_failed", reason: describeProblems(failed) };
+  }
+
+  const fixable = failed.filter((r) => !(reviewErrored && r.kind === "ai_review"));
+  const problems = describeProblems(fixable);
+  // CI・統合ビルドが失敗したままでは公開しないので、「後で直して公開」はレビュー指摘だけのときに出す
+  const canDefer = fixable.every((r) => r.kind === "ai_review");
+  if (nextFixBudget(input.spentUsd) === null) {
+    return { kind: "ask_exhausted", reason: problems, overCost: true, canDefer };
+  }
+  if (input.autoRounds >= MAX_AUTO_FIX_ROUNDS) return { kind: "ask_exhausted", reason: problems, overCost: false, canDefer };
+  return { kind: "fix", problems };
+}
+
+export type QuestionDraft = {
+  kind: PublishQuestionKind;
+  question: string;
+  detail: string | null;
+  options: PublishQuestionOption[];
+  recommendation: string | null;
+  reason: string | null;
+};
+
+const DROP: PublishQuestionOption = {
+  key: "drop",
+  label: "この変更を外して公開",
+  description: "下の欄に外すPR番号（例: #12 #34）を入力します。外した変更はdevelopに残し、直すIssueを起票します",
+};
+
+const CANCEL: PublishQuestionOption = { key: "cancel", label: "中止", description: "公開をやめます。本番へは反映しません" };
+
+export function exhaustedQuestion(input: { problems: string; overCost: boolean; canDefer: boolean }): QuestionDraft {
+  const options: PublishQuestionOption[] = [];
+  if (!input.overCost) {
+    options.push({ key: "retry", label: "方針を指定して再挑戦", description: "下の欄の指示に沿ってもう一度直します" });
+  }
+  if (input.canDefer) {
+    options.push({ key: "defer", label: "後で直して公開", description: "残る指摘をIssueにして、公開を続けます" });
+  }
+  options.push(DROP, CANCEL);
+  const recommendation = input.canDefer && input.overCost ? "defer" : input.overCost ? "cancel" : "retry";
+  return {
+    kind: "exhausted",
+    question: input.overCost
+      ? `修正の費用が上限（$${FIX_COST_LIMIT_USD}）に達しました。どうしますか？`
+      : `${MAX_AUTO_FIX_ROUNDS}回直しても解消しません。どうしますか？`,
+    detail: input.problems,
+    options,
+    recommendation,
+    reason: input.overCost
+      ? input.canDefer
+        ? "残っているのは全体レビューの指摘だけで、CIと統合ビルドは通っています"
+        : "CIか統合ビルドが失敗しているため、このままでは公開できません"
+      : "方針を足すと解消できる可能性があります",
+  };
+}
+
+export function reviewFailedQuestion(detail: string): QuestionDraft {
+  return {
+    kind: "review_failed",
+    question: "全体レビューが、やり直しても失敗しました。どうしますか？",
+    detail,
+    options: [
+      { key: "rerun", label: "もう一度実行", description: "全体レビューを再実行します" },
+      { key: "skip_review", label: "レビューなしで公開", description: "CIと統合ビルドの結果だけで公開します" },
+      CANCEL,
+    ],
+    recommendation: "rerun",
+    reason: "一時的な失敗なら、再実行で通ります",
+  };
+}
+
+export function riskyQuestion(input: { reasons: readonly string[]; summary: string | null }): QuestionDraft {
+  return {
+    kind: "risky",
+    question: "修正が、確認の必要な箇所に触れています。この内容で直しますか？",
+    detail: [`触れる箇所:`, ...input.reasons.map((r) => `- ${r}`), "", input.summary ?? ""].join("\n").trim(),
+    options: [
+      { key: "apply", label: "この内容で直す", description: "修正を取り込んで、点検し直します" },
+      { key: "redo", label: "別の直し方を指定", description: "この修正は捨てて、下の欄の指示で直し直します" },
+      DROP,
+      CANCEL,
+    ],
+    recommendation: "apply",
+    reason: "取り込んだ後にもう一度点検してから公開します",
+  };
+}
+
+export function manualQuestion(tasks: readonly { issueNumber: number; title: string }[]): QuestionDraft {
+  return {
+    kind: "manual",
+    question: "公開の前に、人にしかできない作業があります。完了したら知らせてください",
+    detail: tasks.map((t) => `- #${t.issueNumber} ${t.title}`).join("\n"),
+    options: [
+      { key: "done", label: "完了した", description: "上のIssueが完了確認を経てcloseされていることを確かめて、続行します" },
+      CANCEL,
+    ],
+    recommendation: "done",
+    reason: "手順は各Issueに書いてあります",
+  };
+}
+
+export type AgentQuestion = {
+  question: string;
+  reason: string | null;
+  options: { label: string; description: string | null }[];
+  /** おすすめの選択肢の添字 */
+  recommended: number | null;
+};
+
+/** 修正セッションが返した「仕様の選び方」の質問 */
+export function choiceQuestion(asked: AgentQuestion): QuestionDraft {
+  const options = asked.options.slice(0, 4).map((o, i) => ({ key: `a${i + 1}`, label: o.label, description: o.description }));
+  const recommended = asked.recommended !== null && options[asked.recommended] ? options[asked.recommended].key : null;
+  return {
+    kind: "choice",
+    question: asked.question,
+    detail: null,
+    options: [...options, CANCEL],
+    recommendation: recommended,
+    reason: asked.reason,
+  };
+}
+
+export type AnswerEffect =
+  | { kind: "cancel" }
+  | { kind: "waive_review"; defer: boolean }
+  | { kind: "rerun_review" }
+  | { kind: "apply_fix" }
+  | { kind: "manual_done" }
+  | { kind: "drop"; pullRequests: number[] }
+  /** デプロイ失敗から、修正だけの公開を作って出し直す（#5715） */
+  | { kind: "republish"; text: string | null }
+  /** デプロイ失敗から、前の版へ戻す（#5715） */
+  | { kind: "rollback" }
+  /** 指示を足して直し直す（`discardFix`なら待たせている修正は捨てる） */
+  | { kind: "fix"; instruction: string; discardFix: boolean };
+
+/** 回答を、次に起こす操作へ読み替える。選択肢が無く自由記述だけの回答は、直し直しの指示 */
+export function decideAnswerEffect(
+  question: { kind: PublishQuestionKind; question: string; detail: string | null; options: PublishQuestionOption[] },
+  answer: { choice: string | null; text: string | null },
+): AnswerEffect | { kind: "invalid"; message: string } {
+  const text = answer.text?.trim() || null;
+  const option = answer.choice ? question.options.find((o) => o.key === answer.choice) : undefined;
+  if (answer.choice && !option) return { kind: "invalid", message: "選べない選択肢です" };
+  if (!option && !text) return { kind: "invalid", message: "選択肢を選ぶか、指示を入力してください" };
+
+  const instruct = (head: string): AnswerEffect => ({
+    kind: "fix",
+    discardFix: question.kind === "risky",
+    instruction: [head, question.detail ?? "", text ? `利用者の指示: ${text}` : ""].filter(Boolean).join("\n"),
+  });
+
+  // デプロイ失敗（#5715）。mainへマージ済みなので中止は無く、自由記述は直し方の指示として出し直しに添える
+  if (question.kind === "deploy_failed") {
+    if (option?.key === "rollback") return { kind: "rollback" };
+    return { kind: "republish", text };
+  }
+
+  switch (option?.key) {
+    case "cancel":
+      return { kind: "cancel" };
+    case "defer":
+      return { kind: "waive_review", defer: true };
+    case "skip_review":
+      return { kind: "waive_review", defer: false };
+    case "rerun":
+      return { kind: "rerun_review" };
+    case "apply":
+      return { kind: "apply_fix" };
+    case "done":
+      return { kind: "manual_done" };
+    case "drop": {
+      const pullRequests = [...new Set([...(text ?? "").matchAll(/#?(\d+)/g)].map((m) => Number(m[1])))];
+      return pullRequests.length > 0 ? { kind: "drop", pullRequests } : { kind: "invalid", message: "外すPR番号を入力してください" };
+    }
+    case "retry":
+    case "redo":
+      return text ? instruct("次の失敗を直してください。") : { kind: "invalid", message: "どう直すかを入力してください" };
+    case undefined:
+      return instruct("利用者の指示に沿って直してください。");
+    default:
+      return instruct(`質問「${question.question}」への回答は「${option!.label}」です。この方針で実装してください。`);
+  }
+}

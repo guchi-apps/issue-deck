@@ -6,6 +6,8 @@ import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { fetchReleaseCaller } from "@/lib/github/release-api";
 import { decideDevelopSync } from "@/lib/release-develop-sync";
+import { PUBLISH_FLOW_ENABLED_MESSAGE } from "@/lib/publish-flow/branch";
+import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import { observeDevelopSync } from "@/lib/release-develop-sync-run";
 import { reconcileActiveRcPublication } from "@/lib/release-rc-reconcile";
 import type { RcBlockSummary } from "@/lib/release-rc";
@@ -45,6 +47,7 @@ async function handleGET(request: NextRequest) {
       if (!row) return [fullName, unreadable];
       const [owner, repo] = fullName.split("/");
       try {
+        if (await isPublishFlowEnabled(fullName)) return [fullName, { mode: "publish_flow", label: PUBLISH_FLOW_ENABLED_MESSAGE }];
         const token = await getInstallationToken(row.installation.installationId);
         const caller = await fetchReleaseCaller(owner, repo, token);
         // callerのファイルが無いリポジトリはリリース対象ではない。「読めない」エラーとは区別する（#5250）

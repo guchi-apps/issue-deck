@@ -29,6 +29,11 @@ src/
     auth/callback   Supabase Authのコールバック。Userレコードの作成とトークン保存
     dashboard/      メイン画面
     issues/new      Issue作成画面を別ウィンドウで開くためのページ（#1728）
+    issues/[owner]/[repo]/[number]
+                    リポジトリと番号でIssue詳細を開く入口。未同期なら1件取り込んで`/dashboard`へ転送する。
+                    パスは外部（Morrow）が組み立てるURLの契約（#5733。`lib/issue-link*.ts`）
+                    ルートの`loading.tsx`があるため、ページの`redirect()`はHTTP 307ではなく200＋
+                    HTML内の転送になる（ブラウザでは開ける。`curl`の状態コードでは判定しない）
     artifacts/[id]  アーティファクト1件を別ウィンドウで開くためのページ（#2210）
     github/setup    GitHub Appインストール後の受け口
   components/
@@ -489,6 +494,8 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   `execution-settings-section.tsx`が持つ。**AIの設定は`AppSetting`の1行で、ホスト（DeskMini・Mac mini）ごとの値は無い。**
   画面では機体名を出さず「ローカル実行（DeskMini・Mac mini 共通）」と書く。新しい欄はどの実行場所のカードに入るかを先に決め、
   場所を問わない欄だけを①に置く。保存は区分下部の固定バー1つに揃え、即時保存の欄（公開承認の自動化）には「すぐ保存」の印を付ける。
+  **例外は「本番レビュー」カード**（#5721。[`settings/release-review-settings-card.tsx`](../src/components/dashboard/settings/release-review-settings-card.tsx)）で、
+  担当と実行ホスト（ホスト一覧を専用APIから読む）を持ち、変えた時点で保存する。ホストを選べる設定はこの1枚だけ。
 - **AIモデル区分の末尾の「いまの実行内容」（[`settings/execution-flow-overview.tsx`](../src/components/dashboard/settings/execution-flow-overview.tsx)）は、
   工程ごとの実効エージェント・モデルを確認用に1枚で見せる**（#4108・#5643）。行の組み立ては
   [`lib/execution-flow-settings.ts`](../src/lib/execution-flow-settings.ts)の`resolveProviderFlowRows`で、モデル名の解決は
@@ -747,6 +754,13 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     （PC・スマホ・本番マージの確認ダイアログで共通。`GET /api/repositories/release/verification`を部品自身が取る）。
     進捗（待機理由・工程・経過）は[`lib/release-verification-progress.ts`](../src/lib/release-verification-progress.ts)が
     `DispatchJob.progress`（実行側の`running`報告）から作る（#4277）
+  - **新方式の公開フロー**（#5713）は[`lib/publish-flow/`](../src/lib/publish-flow/)にまとめる。進める入口は`advance.ts`、
+    次の1手は`decide.ts`（純関数）、切り替えと旧方式の拒否は`flow-setting.ts`。APIは`app/api/repositories/publish-flow/`、
+    画面は[`components/dashboard/publish/`](../src/components/dashboard/publish/)（リポジトリ画面・まとめて公開。#5715。
+    旧「ブランチ」画面の`branch-flow-view.tsx`が各リポジトリの先頭に出す）、未公開の変更は`pending.ts`、版上げは
+    `.github/workflows/release-flow-version.yml`。自動修正と質問（#5714）は`fix.ts`（IO）・`fix-decide.ts`・
+    `fix-risk.ts`（純関数）、起票は`tasks.ts`、ジョブは`lib/dispatch/release-fix-jobs.ts`と`scripts/run-release-fix.sh`、質問画面は
+    `publish-question-form.tsx`。設計は[multi-agent/release.md](multi-agent/release.md)「新方式の公開フロー」
   - **リリース候補の修正系列は`ReleaseFixSeries`**（#4317）。判断は[`lib/release-fix-series.ts`](../src/lib/release-fix-series.ts)（純関数）、
     起案・巡回・作り直しは[`lib/release-fix-series-run.ts`](../src/lib/release-fix-series-run.ts)、作り直しの実行は画面と共通の
     [`lib/release-rebuild-run.ts`](../src/lib/release-rebuild-run.ts)、API・巡回の入口は`app/api/repositories/release/fix-series/`、
@@ -4645,6 +4659,15 @@ PR一覧画面（`pane=pull-requests`）へは遷移しない——リリース�
   （#2950の計画レビューで判明）——closeできないと、判定を再開する手段が無くなる。
   対応するissue-deck上のIssueは無いため、Issueのクローズは行わない（通常のPRでもPRのクローズと
   Issueのクローズは連動させない。#3333）
+
+## エージェントの種別は`src/lib/agents/registry.ts`が正（#5720）
+
+ローカルセッションのエージェント（`claude`・`codex`）の種別・表示名・性質（Remote Control／Plan mode／
+5時間枠の有無）は[`src/lib/agents/registry.ts`](../src/lib/agents/registry.ts)だけで定義し、
+`DispatchAgent`などの型と一覧はそこから派生させる。**`agent === "codex" ? … : …`の2択で「Codexで
+なければClaude」と決め打ちしない**——性質は登録表から引き、種別ごとの処理は`switch`＋
+`assertNeverAgent`か`Record<AgentId, …>`で書く。書き方と、3種類目を足すときに触る場所は
+[docs/multi-agent/adding-an-agent.md](multi-agent/adding-an-agent.md)。
 
 ## エージェント別の一時停止（#2994）とサブスク枠の読み方
 

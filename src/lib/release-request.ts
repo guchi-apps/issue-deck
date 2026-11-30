@@ -27,6 +27,9 @@ export function releaseErrorMessage(
   }
   // リリース用workflowを持たないリポジトリ（#1538）。GitHubの生の404本文を出しても
   // 何が足りないのか読み取れないため、必要なファイル名まで含めて言い切る。
+  if (errorCode === "publish_flow_enabled" && message) {
+    return message;
+  }
   if (errorCode === "release_workflow_missing") {
     return "このリポジトリにはリリース用workflow（release-develop-to-main.yml）がありません。";
   }

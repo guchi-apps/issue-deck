@@ -23,8 +23,11 @@ import {
   describePlanReviewAssignee,
   type DispatchHostView,
   type DispatchJobView,
+  dispatchJobAgentModel,
 } from "@/lib/dispatch/dispatch-job";
 import {
+  describePlanReviewMovedFrom,
+  describePlanReviewTakeover,
   describePlanReviewWaitReason,
   selectHostPlanReviewRows,
   type PlanReviewHostRow,
@@ -238,6 +241,7 @@ export function DispatchHostPanel({
         <HostCard
           key={host.name}
           host={host}
+          hosts={hosts}
           sessions={selectHostSessions(sessions, host.name)}
           remoteSessions={selectHostRemoteSessions(remoteSessions, host.name)}
           selfUpdateJob={selectHostSelfUpdateJob(jobs, host.name)}
@@ -262,6 +266,7 @@ export function DispatchHostPanel({
 
 function HostCard({
   host,
+  hosts,
   sessions,
   remoteSessions,
   selfUpdateJob,
@@ -280,6 +285,8 @@ function HostCard({
   onCancelPlanReview,
 }: {
   host: DispatchHostView;
+  /** 全ホスト（#5722）。起動待ちの計画レビューを別のホストが引き取れるかの表示に使う */
+  hosts: readonly DispatchHostView[];
   queueSlot: React.ReactNode;
   queuedCount: number;
   onCancelPlanReview?: (jobId: string) => void | Promise<unknown>;
@@ -452,7 +459,21 @@ function HostCard({
               <PlanReviewRow
                 key={row.key}
                 row={row}
-                waitReason={row.state === "queued" ? describePlanReviewWaitReason(host) : null}
+                waitReason={
+                  row.state === "queued"
+                    ? joinPlanReviewNotes(
+                        describePlanReviewWaitReason(host),
+                        row.job
+                          ? describePlanReviewTakeover({
+                              job: row.job,
+                              targetHost: host,
+                              hosts,
+                              now: new Date(),
+                            })
+                          : null,
+                      )
+                    : null
+                }
                 onOpenIssue={onOpenIssue}
                 onCancel={onCancelPlanReview}
               />
@@ -1184,6 +1205,12 @@ function SessionRow({
   );
 }
 
+/** 起動待ちの理由と引き取りの見込み（#5722）を「・」でつなぐ。どちらも無ければ`null` */
+function joinPlanReviewNotes(...notes: (string | null)[]): string | null {
+  const present = notes.filter((note): note is string => note !== null);
+  return present.length > 0 ? present.join("・") : null;
+}
+
 /**
  * 実装セッションと別枠で動く計画レビュー（G1）の、実行状況用の1行（#3924・#5655）。
  * 起動待ちは中抜きの点と待ち時間・理由、レビュー中は担当エージェントの色の点で出す。
@@ -1203,7 +1230,7 @@ function PlanReviewRow({
   const [canceling, setCanceling] = useState(false);
   const repoName = row.repositoryFullName.split("/")[1] ?? row.repositoryFullName;
   const job = row.job;
-  const model = job ? (job.agent === "codex" ? job.codexModel : job.claudeModel) : null;
+  const model = job ? dispatchJobAgentModel(job) : null;
   const queued = row.state === "queued";
   const elapsed = row.since ? formatRelativeDate(row.since) : null;
   const detail = queued
@@ -1212,6 +1239,8 @@ function PlanReviewRow({
         "計画レビュー中",
         job ? describePlanReviewAssignee(job) : null,
         elapsed ? `${elapsed}に起動` : null,
+        // 別のホストが引き取ったもの（#5722）。計画を出したセッションと別のホストで動いている
+        job ? describePlanReviewMovedFrom(job) : null,
       ]
         .filter(Boolean)
         .join("・");

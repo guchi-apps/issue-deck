@@ -1,17 +1,27 @@
+import {
+  AGENT_IDS,
+  DEFAULT_AGENT_ID,
+  agentAssigneeLabel,
+  agentToolLabel,
+  alternativeAgentId,
+  assertNeverAgent,
+  type AgentId,
+} from "@/lib/agents/registry";
+
 export const AUTO_RETRY_LIMIT_MIN = 0;
 export const AUTO_RETRY_LIMIT_MAX = 10;
 
 /** サブPCの「実装を開始」で最初に選ぶエージェント（#3531）。 */
-export const DISPATCH_AGENT_OPTIONS = [
-  { value: "claude", label: "Claude Code" },
-  { value: "codex", label: "Codex CLI" },
-] as const;
-export const DEFAULT_DISPATCH_AGENT_SETTING = "claude" as const;
-export type DefaultDispatchAgent = (typeof DISPATCH_AGENT_OPTIONS)[number]["value"];
+// 選択肢は登録表（`@/lib/agents/registry`）から作る（#5720）。種別を足すとここにも並ぶ
+export const DISPATCH_AGENT_OPTIONS: readonly { value: AgentId; label: string }[] = AGENT_IDS.map(
+  (value) => ({ value, label: agentToolLabel(value) }),
+);
+export const DEFAULT_DISPATCH_AGENT_SETTING = DEFAULT_AGENT_ID;
+export type DefaultDispatchAgent = AgentId;
 
 /** IssueDeck 全体で新規に開始する AI 処理の既定プロバイダー。 */
 export type AiExecutionProvider = DefaultDispatchAgent;
-export const AI_EXECUTION_PROVIDER_DEFAULT: AiExecutionProvider = "claude";
+export const AI_EXECUTION_PROVIDER_DEFAULT: AiExecutionProvider = DEFAULT_AGENT_ID;
 
 export function parseAiExecutionProvider(value: unknown): AiExecutionProvider | null {
   return parseDefaultDispatchAgent(value);
@@ -41,9 +51,12 @@ export function parseGithubActionsAgent(value: unknown): GithubActionsAgent | nu
 // 計画を投稿したCLIごとに、続く自動計画レビューで使うCLIを選ぶ。
 export type PlanReviewAgent = DefaultDispatchAgent;
 
-/** 計画を立てたのと別のエージェント（claude⇄codex）。 */
+/**
+ * 計画を立てたのと別のエージェント。2種類なら反対側（claude⇄codex）で、3種類以上なら
+ * 登録順で自分以外の最初のもの（`alternativeAgentId`。#5720）。
+ */
 export function oppositeDispatchAgent(agent: DefaultDispatchAgent): DefaultDispatchAgent {
-  return agent === "codex" ? "claude" : "codex";
+  return alternativeAgentId(agent);
 }
 
 /**
@@ -59,10 +72,11 @@ export function resolvePlanReviewAgent(
 }
 
 export function parseDefaultDispatchAgent(value: unknown): DefaultDispatchAgent | null {
-  if (typeof value !== "string") return null;
-  return (DISPATCH_AGENT_OPTIONS as readonly { value: string }[]).some((option) => option.value === value)
-    ? (value as DefaultDispatchAgent)
-    : null;
+  return isKnownAgent(value) ? value : null;
+}
+
+function isKnownAgent(value: unknown): value is AgentId {
+  return typeof value === "string" && (AGENT_IDS as readonly string[]).includes(value);
 }
 
 export function parsePlanReviewAgent(value: unknown): PlanReviewAgent | null {
@@ -561,11 +575,15 @@ export function resolveAppAiModel(
 ): AppAiModel {
   const configured = parseAppAiModel(override);
   if (configured) return configured;
-  return parseAiExecutionProvider(provider) === "codex"
-    ? APP_AI_MODEL_CODEX_DEFAULT
-    : reasoning
-      ? APP_AI_MODEL_REASONING_DEFAULT
-      : APP_AI_MODEL_DEFAULT;
+  const agent = parseAiExecutionProvider(provider) ?? AI_EXECUTION_PROVIDER_DEFAULT;
+  switch (agent) {
+    case "claude":
+      return reasoning ? APP_AI_MODEL_REASONING_DEFAULT : APP_AI_MODEL_DEFAULT;
+    case "codex":
+      return APP_AI_MODEL_CODEX_DEFAULT;
+    default:
+      return assertNeverAgent(agent);
+  }
 }
 
 /**
@@ -605,9 +623,86 @@ export function parseModelPickEngine(value: unknown): ModelPickEngine | null {
  */
 export const BULK_RESERVE_MODEL_DEFAULT = "";
 
-export type BulkReserveModelChoice =
-  | { agent: "claude"; model: ClaudeLocalModel }
-  | { agent: "codex"; model: CodexLocalModel };
+/**
+ * エージェントごとのローカルセッション用モデル（#5720）。**種別を足したらここへ1行足す**
+ * （`satisfies`で漏れが型エラーになる）。モデルの選択肢・読み取り・表示名は下の
+ * `AGENT_LOCAL_MODEL_CATALOG`が持つ。
+ */
+type AgentLocalModelMapDefinition = {
+  claude: ClaudeLocalModel;
+  codex: CodexLocalModel;
+};
+// 登録表の種別で引き直す。定義に無い種別があると、ここが型エラーになる
+export type AgentLocalModelMap = { [A in AgentId]: AgentLocalModelMapDefinition[A] };
+
+export type AgentLocalModel = AgentLocalModelMap[AgentId];
+
+type AgentLocalModelCatalog<A extends AgentId> = {
+  /** 一括予約などのプルダウンでのグループ名 */
+  groupLabel: string;
+  values: readonly AgentLocalModelMap[A][];
+  /** 選ばなかったときに使うモデル */
+  defaultModel: AgentLocalModelMap[A];
+  parse: (value: unknown) => AgentLocalModelMap[A] | null;
+  describe: (model: AgentLocalModelMap[A]) => string;
+};
+
+export const AGENT_LOCAL_MODEL_CATALOG: { [A in AgentId]: AgentLocalModelCatalog<A> } = {
+  claude: {
+    groupLabel: "Claude Code",
+    values: CLAUDE_LOCAL_MODEL_VALUES,
+    defaultModel: CLAUDE_LOCAL_MODEL_DEFAULT,
+    parse: parseClaudeLocalModel,
+    describe: describeClaudeModel,
+  },
+  codex: {
+    groupLabel: "Codex（ChatGPT）",
+    values: CODEX_LOCAL_MODEL_VALUES,
+    defaultModel: CODEX_MODEL_DEFAULT,
+    parse: parseCodexLocalModel,
+    describe: describeCodexModel,
+  },
+};
+
+/** そのエージェントのローカルモデルとして読めるか。読めなければ`null` */
+export function parseAgentLocalModel<A extends AgentId>(
+  agent: A,
+  value: unknown,
+): AgentLocalModelMap[A] | null {
+  return (AGENT_LOCAL_MODEL_CATALOG[agent] as AgentLocalModelCatalog<A>).parse(value);
+}
+
+export function describeAgentLocalModel<A extends AgentId>(agent: A, model: AgentLocalModelMap[A]): string {
+  return (AGENT_LOCAL_MODEL_CATALOG[agent] as AgentLocalModelCatalog<A>).describe(model);
+}
+
+/** ジョブ・予定に載せるモデルの列。列は種別ごとに分かれている（`claudeModel`・`codexModel`） */
+export type AgentModelColumns = {
+  claudeModel: ClaudeLocalModel | null;
+  codexModel: CodexLocalModel | null;
+};
+
+/**
+ * エージェントとモデルの語から、載せる列を決める（#3192・#5720）。**`model`の語は`agent`で決まり**、
+ * 別のエージェントの語（Codexへ`opus`等）は`null`（呼び出し側が400で断る）。
+ * 種別を足したら列とここの`case`を足す。
+ */
+export function agentModelColumns(agent: AgentId, model: unknown): AgentModelColumns | null {
+  switch (agent) {
+    case "claude": {
+      const claudeModel = parseClaudeLocalModel(model);
+      return claudeModel ? { claudeModel, codexModel: null } : null;
+    }
+    case "codex": {
+      const codexModel = parseCodexLocalModel(model);
+      return codexModel ? { claudeModel: null, codexModel } : null;
+    }
+    default:
+      return assertNeverAgent(agent);
+  }
+}
+
+export type BulkReserveModelChoice = { [A in AgentId]: { agent: A; model: AgentLocalModelMap[A] } }[AgentId];
 
 export function encodeBulkReserveModel(choice: BulkReserveModelChoice | null): string {
   return choice ? `${choice.agent}:${choice.model}` : BULK_RESERVE_MODEL_DEFAULT;
@@ -618,45 +713,32 @@ export function parseBulkReserveModelChoice(value: unknown): BulkReserveModelCho
   if (value === BULK_RESERVE_MODEL_DEFAULT) return null;
   if (typeof value !== "string") return undefined;
   const [agent, model] = value.split(":");
-  if (agent === "claude") {
-    const parsed = parseClaudeLocalModel(model);
-    return parsed ? { agent, model: parsed } : undefined;
-  }
-  if (agent === "codex") {
-    const parsed = parseCodexLocalModel(model);
-    return parsed ? { agent, model: parsed } : undefined;
-  }
-  return undefined;
+  if (!isKnownAgent(agent)) return undefined;
+  const parsed = parseAgentLocalModel(agent, model);
+  return parsed ? ({ agent, model: parsed } as BulkReserveModelChoice) : undefined;
 }
 
 /** プルダウンのグループ。「設定に従う」は`BULK_RESERVE_MODEL_DEFAULT`の空文字 */
 export const BULK_RESERVE_MODEL_GROUPS: readonly {
   label: string;
   options: readonly { value: string; label: string }[];
-}[] = [
-  {
-    label: "Claude Code",
-    options: CLAUDE_LOCAL_MODEL_VALUES.map((model) => ({
-      value: `claude:${model}`,
-      label: describeClaudeModel(model),
+}[] = AGENT_IDS.map((agent) => {
+  const catalog = AGENT_LOCAL_MODEL_CATALOG[agent] as AgentLocalModelCatalog<AgentId>;
+  return {
+    label: catalog.groupLabel,
+    options: catalog.values.map((model) => ({
+      value: `${agent}:${model}`,
+      label: catalog.describe(model),
     })),
-  },
-  {
-    label: "Codex（ChatGPT）",
-    options: CODEX_LOCAL_MODEL_VALUES.map((model) => ({
-      value: `codex:${model}`,
-      label: describeCodexModel(model),
-    })),
-  },
-];
+  };
+});
 
 /** 選択値の表示名（保存値が不正・空なら「設定に従う」） */
 export function describeBulkReserveModel(value: string): string {
   const choice = parseBulkReserveModelChoice(value);
   if (!choice) return "設定に従う";
-  const group = choice.agent === "codex" ? "Codex" : "Claude Code";
-  const name =
-    choice.agent === "codex" ? describeCodexModel(choice.model) : describeClaudeModel(choice.model);
+  const group = agentAssigneeLabel(choice.agent);
+  const name = describeAgentLocalModel(choice.agent, choice.model);
   return `${group} ・ ${name}`;
 }
 

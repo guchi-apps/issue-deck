@@ -191,7 +191,8 @@ set -euo pipefail
 #     ジョブの取得・報告は変わらない。
 # 43: リモートセッションの起動時に最初の指示（`initialPrompt`）を受け取り、ランチャーへ
 #     `ISSUE_DECK_REMOTE_INITIAL_PROMPT`で渡す（#5405）。issue-deckは指示つきの起動をこの版数以上のホストにだけ配る。
-DISPATCH_POLLER_VERSION="43"
+# 44: 新方式の公開の自動修正（`RELEASE_FIX`）を受け取り、`run-release-fix.sh`をtmuxで起動する（#5714）。
+DISPATCH_POLLER_VERSION="44"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -310,6 +311,8 @@ CODEX_PR_REVIEW_LAUNCHER="$SCRIPT_DIR/start-codex-pr-review.sh"
 RELEASE_VERIFY_RUNNER="$SCRIPT_DIR/run-release-verify.sh"
 # リリースPRの全体AIレビュー（`RELEASE_REVIEW`・#4238）のランナー
 RELEASE_REVIEW_RUNNER="$SCRIPT_DIR/run-release-review.sh"
+# 新方式の公開の自動修正（`RELEASE_FIX`・#5714）のランナー
+RELEASE_FIX_RUNNER="$SCRIPT_DIR/run-release-fix.sh"
 CHAT_CODEX_RUNNER="$SCRIPT_DIR/run-chat-codex.sh"
 CODEX_REVIEW_FIX_LAUNCHER="$SCRIPT_DIR/start-codex-review-fix.sh"
 # 確認環境（#2444）。**セッションを立てないジョブ**（`SELF_UPDATE`・`MANUAL_STEP`と同じ枠外）で、
@@ -1080,6 +1083,16 @@ release_review_capable() {
   fi
 }
 
+# 新方式の公開の自動修正（`RELEASE_FIX`・#5714）を実行できるか
+release_fix_capable() {
+  if [[ -f "$RELEASE_FIX_RUNNER" ]] && command -v git >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 &&
+    command -v claude >/dev/null 2>&1; then
+    printf 'true'
+  else
+    printf 'false'
+  fi
+}
+
 # チャット相談のモデル呼び出し（`CHAT_TURN`・#4109）を実行できるか。**実行するスクリプトと
 # Codex CLIの両方が手元にあるかで判定する**（`pr_review_capable`と同じ向き）。ログイン状態は
 # ここでは見ない（見送りの理由をチャットへ返せるよう、実行時に確かめて`not_logged_in`で返す）。
@@ -1123,6 +1136,14 @@ code_review_capable() {
 # 返る」では済まない種類の非対応なので、判定材料が無いときは選ばせない側へ倒す。
 #
 # 出力は1行目が`true`/`false`、2行目が`false`のときの理由（画面には出さず、journaldへ出す用）。
+#
+# ## 申告は`codex`という種別名入りのまま（#5728）
+#
+# 受け口はこの値を`DispatchHost.codexCapable`という種別名入りの列へ入れる。**列を一般化しないまま
+# 申告の形だけを配列にしても、種別を足すときに列と受け口を足すことは変わらない**うえ、古い
+# issue-deck・古いpollerとの互換が1つ増える。列と申告をまとめて一般化するかは#5727で決める
+# （docs/multi-agent/adding-an-agent.md）。種別を足すときは、一般化していなければここへ
+# 下見の関数と申告項目を足す。
 codex_capable() {
   local probe codex_command
   codex_command="$(agent_cli_codex_command)"
@@ -1596,6 +1617,7 @@ announce() {
     --argjson prReview "$(pr_review_capable)" \
     --argjson releaseVerify "$(release_verify_capable)" \
     --argjson releaseReview "$(release_review_capable)" \
+    --argjson releaseFix "$(release_fix_capable)" \
     --argjson chatCodex "$(chat_codex_capable)" \
     --argjson codex "$codex_flag" \
     --argjson codexRemoteControl "$(codex_remote_control_capable)" \
@@ -1609,7 +1631,7 @@ announce() {
     --argjson launchHold "${LAUNCH_HOLD_JSON:-null}" \
     --argjson checkout "${checkout:-null}" \
     --argjson planReviewSessions "$plan_review_sessions" \
-    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, chatCodex: $chatCodex, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
+    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
 
   if ! api_call POST /api/dispatch/hosts "$payload"; then
     report_api_failure "ホストの申告に失敗しました"
@@ -3182,10 +3204,20 @@ deliver_session_instruction() {
 
   # **エージェントで送り方が分かれる**（#2519）。本文の検証まではどちらも同じで、
   # ここから先だけが違う。判定材料はランチャーが記述子へ書いた`agent`だけ。
-  if [[ "$(session_state_agent_kind "$session")" == "codex" ]]; then
-    deliver_codex_instruction "$session" "$body"
-    return $?
-  fi
+  # **知らない種別には送らない**（#5728）。下の3段階プロトコルはClaude Codeの画面を読む前提
+  local agent_kind
+  agent_kind="$(session_state_agent_kind "$session")"
+  case "$agent_kind" in
+    codex)
+      deliver_codex_instruction "$session" "$body"
+      return $?
+      ;;
+    claude) ;;
+    *)
+      echo "このセッションのエージェントには追加指示の送り方がありません: $agent_kind"
+      return 2
+      ;;
+  esac
 
   # 段1: 状態確認
   reason="$(instruction_ready "$session" "$allowed")" || ready_status=$?
@@ -3304,11 +3336,12 @@ notify_session_interrupted() {
   local session="$1" repo_name="$2" issue_number="$3" full_name="$4" detail="$5" reason="${6:-api_error}"
   local session_id hook_json
   [[ -x "$NOTIFY_SCRIPT" ]] || return 0
-  if [[ "$(session_state_agent_kind "$session")" == "codex" ]]; then
-    session_id="$(session_state_read_codex_thread "$session" 2>/dev/null || true)"
-  else
-    session_id="$(session_transcript_record_field "$session" sessionId 2>/dev/null || true)"
-  fi
+  # 知らない種別はsessionIdの引き方が分からないので、空のまま引き上げだけ行う
+  case "$(session_state_agent_kind "$session")" in
+    codex) session_id="$(session_state_read_codex_thread "$session" 2>/dev/null || true)" ;;
+    claude) session_id="$(session_transcript_record_field "$session" sessionId 2>/dev/null || true)" ;;
+    *) session_id="" ;;
+  esac
   hook_json="$(jq -nc --arg id "$session_id" --arg detail "$detail" --arg reason "$reason" \
     '{hook_event_name: "SessionInterrupted", session_id: $id, interrupt_detail: $detail, interrupt_reason: $reason}')" || return 0
   printf '%s' "$hook_json" |
@@ -3606,17 +3639,25 @@ run_control_job() {
     # **Codexのセッションには3段階プロトコルが無い**（#2519）ので、代わりに宛先が分かって
     # いるかを見せる。ここで`instruction_ready`を呼ぶと、送り方と関係の無い理由が出る。
     if [[ "$kind" == "INSTRUCTION" ]]; then
-      if [[ "$(session_state_agent_kind "$session")" == "codex" ]]; then
-        if reason="$(session_state_read_codex_thread "$session" 2>/dev/null)"; then
-          echo "  Codexのセッションです（codex queue の宛先: $reason）"
-        else
-          echo "  Codexのセッションですが、宛先（スレッドUUID）がまだ分かりません"
-        fi
-      elif reason="$(instruction_ready "$session")"; then
-        echo "  段1（状態確認）: 送ってよい状態です"
-      else
-        echo "  段1（状態確認）: $reason"
-      fi
+      local agent_kind
+      agent_kind="$(session_state_agent_kind "$session")"
+      case "$agent_kind" in
+        codex)
+          if reason="$(session_state_read_codex_thread "$session" 2>/dev/null)"; then
+            echo "  Codexのセッションです（codex queue の宛先: $reason）"
+          else
+            echo "  Codexのセッションですが、宛先（スレッドUUID）がまだ分かりません"
+          fi
+          ;;
+        claude)
+          if reason="$(instruction_ready "$session")"; then
+            echo "  段1（状態確認）: 送ってよい状態です"
+          else
+            echo "  段1（状態確認）: $reason"
+          fi
+          ;;
+        *) echo "  追加指示の送り方が無いエージェントです: $agent_kind" ;;
+      esac
     fi
     return 0
   fi
@@ -4310,6 +4351,34 @@ run_release_review_job() {
   report_job "$job_id" running "全体レビューを起動しました（$owner/$repo#$pr_number・$agent）" "$session"
 }
 
+# 新方式の公開の自動修正（#5714）のジョブを起動する。起動後はランナーが生存報告と結果の報告を引き継ぐ。
+#
+#   $1 ジョブID / $2 owner / $3 repo / $4 PR番号 / $5 Claudeモデル
+run_release_fix_job() {
+  local job_id="$1" owner="$2" repo="$3" pr_number="$4" claude_model="$5" session
+  if [[ ! -f "$RELEASE_FIX_RUNNER" ]]; then
+    report_job "$job_id" failed "自動修正のランナーがありません（$RELEASE_FIX_RUNNER）。"
+    return 0
+  fi
+  if [[ ! "$pr_number" =~ ^[1-9][0-9]*$ || ! "$job_id" =~ ^[A-Za-z0-9_-]+$ ]]; then
+    report_job "$job_id" failed "PR番号またはジョブIDが不正です"
+    return 0
+  fi
+  session="${repo//[^A-Za-z0-9_-]/-}-release-fix-${pr_number}-${job_id: -8}"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "  --dry-run のため起動しません（自動修正 $owner/$repo#$pr_number）"
+    return 0
+  fi
+  ensure_tmux_server_scope
+  if ! tmux new-session -d -s "$session" -c "$HOME" \
+    "TMUX_SESSION_NAME=$(printf '%q' "$session") bash $(printf '%q' "$RELEASE_FIX_RUNNER") --run $(printf '%q' "$owner") $(printf '%q' "$repo") $(printf '%q' "$job_id") $(printf '%q' "$claude_model")"; then
+    report_job "$job_id" failed "自動修正のtmuxセッションを起動できませんでした: $session"
+    return 0
+  fi
+  tmux set-option -t "$session:" -w remain-on-exit failed >/dev/null 2>&1 || true
+  report_job "$job_id" running "自動修正を起動しました（$owner/$repo#$pr_number）" "$session"
+}
+
 # リポジトリ全体のコードレビュー（#698・#4116）を起動する。
 #
 # **`launch_and_report`は使わない。** あちらは「tmuxが立った」時点で`succeeded`を報告するが、
@@ -4359,6 +4428,18 @@ run_code_review_job() {
     report_job "$job_id" failed "コードレビューを起動できませんでした（終了コード $launch_status）: $message"
   fi
   rm -f "$output_file"
+}
+
+# ジョブのモデル指定を、ランチャーへ渡す環境変数1つ（`名前=値`）にする。`auto`はCLIの既定に
+# 委ねるので何も出さない。**知らないエージェントは非0**（#5728。モデル指定の渡し方が分からないまま
+# 起動しない）。
+#   $1 エージェント / $2 Claudeのモデル / $3 Codexのモデル
+agent_model_env_assignment() {
+  case "$1" in
+    claude) [[ "$2" == "auto" ]] || printf 'ISSUE_DECK_CLAUDE_MODEL=%s' "$2" ;;
+    codex) [[ "$3" == "auto" ]] || printf 'ISSUE_DECK_CODEX_MODEL=%s' "$3" ;;
+    *) return 1 ;;
+  esac
 }
 
 # 修正は専用セッションで実行し、完了はスクリプト自身が報告する。
@@ -4526,6 +4607,12 @@ run_job() {
       "$(printf '%s' "$job_json" | jq -r '.codexModel // ""')"
     return 0
   fi
+  if [[ "$kind" == "RELEASE_FIX" ]]; then
+    run_release_fix_job "$job_id" "$owner" "$repo" \
+      "$(printf '%s' "$job_json" | jq -r '.prNumber // ""')" \
+      "$(printf '%s' "$job_json" | jq -r '.claudeModel // ""')"
+    return 0
+  fi
   if [[ "$kind" == "PR_REVIEW" ]]; then
     run_pr_review_job "$job_id" "$owner" "$repo" "$agent" \
       "$(printf '%s' "$job_json" | jq -r '.prNumber // ""')" \
@@ -4545,11 +4632,13 @@ run_job() {
     # 通常の実装セッションと同じく、`auto`は環境変数として渡さない。Codexへ`-m auto`、
     # Claude Codeへ`--model auto`を渡すとCLIの既定に委ねるのではなく不正なモデル指定になる。
     local -a manual_session_env=(env "ISSUE_DECK_AGENT=$agent")
-    if [[ "$agent" == "claude" && "$claude_local_model" != "auto" ]]; then
-      manual_session_env+=("ISSUE_DECK_CLAUDE_MODEL=$claude_local_model")
-    fi
-    if [[ "$agent" == "codex" && "$codex_model" != "auto" ]]; then
-      manual_session_env+=("ISSUE_DECK_CODEX_MODEL=$codex_model")
+    local model_env
+    model_env="$(agent_model_env_assignment "$agent" "$claude_local_model" "$codex_model")" || {
+      report_job "$job_id" failed "受け取ったエージェントが不正です: $agent"
+      return 0
+    }
+    if [[ -n "$model_env" ]]; then
+      manual_session_env+=("$model_env")
     fi
     launch_and_report "$job_id" "$(expected_session_name "$repo" "$issue_number")" \
       "手作業セッションを起動しています" \
@@ -4590,11 +4679,13 @@ run_job() {
     # `env`を先頭に置けば、timeout配下でもモデル指定を環境変数として渡せる。
     # `auto`はCLIの既定に委ねる値なので、通常の実装・手作業セッションと同じく渡さない。
     local -a plan_review_env=(env)
-    if [[ "$agent" == "claude" && "$claude_local_model" != "auto" ]]; then
-      plan_review_env+=("ISSUE_DECK_CLAUDE_MODEL=$claude_local_model")
-    fi
-    if [[ "$agent" == "codex" && "$codex_model" != "auto" ]]; then
-      plan_review_env+=("ISSUE_DECK_CODEX_MODEL=$codex_model")
+    local model_env
+    model_env="$(agent_model_env_assignment "$agent" "$claude_local_model" "$codex_model")" || {
+      report_job "$job_id" failed "受け取ったエージェントが不正です: $agent"
+      return 0
+    }
+    if [[ -n "$model_env" ]]; then
+      plan_review_env+=("$model_env")
     fi
     launch_and_report "$job_id" "$(plan_review_session_name "$repo" "$issue_number")" \
       "計画レビュー（G1）を起動しています" \
@@ -4661,13 +4752,11 @@ run_job() {
   # **ここが環境変数として渡す最後の場所**なので改めて確かめる（`local_session_validate_target`と
   # 同じ多層防御）。**黙って`claude`へ落とさない**——Codexを選んだのにClaude Codeが立つ方が、
   # ジョブの失敗として返るより分かりにくい。
-  case "$agent" in
-    claude | codex) ;;
-    *)
-      report_job "$job_id" failed "受け取ったエージェントが不正です: $agent"
-      return 0
-      ;;
-  esac
+  # 知っている語の一覧は`lib/agent-cli.sh`の`AGENT_CLI_KINDS`。ここで別に持たない（#5728）
+  if ! agent_cli_is_known "$agent"; then
+    report_job "$job_id" failed "受け取ったエージェントが不正です: $agent"
+    return 0
+  fi
   case "$codex_model" in
     auto | gpt-6.2-astra | gpt-6.2-sol | gpt-6.1-terra | gpt-6-luna | gpt-6-astra | gpt-6-sol | gpt-5.6-terra | gpt-5.5 | gpt-5.4) ;;
     *)
@@ -4678,32 +4767,31 @@ run_job() {
 
   # `set -e`下では`[[ … ]] && …`が偽のときにそこで止まるので、ifで書く
   local agent_label=""
-  if [[ "$agent" == "codex" ]]; then
-    agent_label="・Codex CLI"
+  if [[ "$agent" != "claude" ]]; then
+    agent_label="・$(agent_cli_display_name "$agent")"
   fi
 
   # `ISSUE_DECK_AGENT`は受け口（start-local-session.sh）と、その先の start-issue.sh が読む
   # （#2377）。**引数ではなく環境変数で渡す**のは、この指定を解釈しないリポジトリのランチャーへ
   # 届いても無害にするため（未知のフラグはissue番号として扱われて失敗する。#1076と同じ理由）。
   local -a launch_env=(env "ISSUE_DECK_AGENT=$agent")
-  if [[ "$agent" == "claude" && "$claude_local_model" != "auto" ]]; then
-    launch_env+=("ISSUE_DECK_CLAUDE_MODEL=$claude_local_model")
-  fi
-  if [[ "$agent" == "codex" && "$codex_model" != "auto" ]]; then
-    launch_env+=("ISSUE_DECK_CODEX_MODEL=$codex_model")
+  local model_env
+  model_env="$(agent_model_env_assignment "$agent" "$claude_local_model" "$codex_model")" || {
+    report_job "$job_id" failed "受け取ったエージェントが不正です: $agent"
+    return 0
+  }
+  if [[ -n "$model_env" ]]; then
+    launch_env+=("$model_env")
   fi
   # 別のAIへの引き継ぎ（#3496）。**要約の書き出しと元セッションの停止は、ここ（起動の直前）で行う。**
   # 受け取った語は`agent`と同じく既知のものに絞る。黙って通常の起動へ落とさない——引き継いだつもりが
   # 何も引き継がれないまま新しいセッションが立つ方が、失敗として返るより分かりにくい。
   local running_message="起動しています（$LOCAL_REPO_PATH$agent_label）"
   if [[ -n "$handoff_from" ]]; then
-    case "$handoff_from" in
-      claude | codex) ;;
-      *)
-        report_job "$job_id" failed "受け取った引き継ぎ元のエージェントが不正です: $handoff_from"
-        return 0
-        ;;
-    esac
+    if ! agent_cli_is_known "$handoff_from"; then
+      report_job "$job_id" failed "受け取った引き継ぎ元のエージェントが不正です: $handoff_from"
+      return 0
+    fi
     prepare_handoff_launch "$job_id" "$repo" "$issue_number" "$handoff_from" "$handoff_transcript" || return 0
     # 引き継ぎ先は新しい会話で始める。前回の会話の再開（`--resume`）を許すと、引き継ぎ要約と食い違う
     # 古い前提のまま動く（元がClaudeで先もClaudeの、モデルだけを替える引き継ぎでも同じ）。

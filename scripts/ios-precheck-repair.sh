@@ -46,6 +46,7 @@ cat "$prompt_dir/build.log" >> "$prompt_dir/prompt.md"
 cd "$workdir"
 case "$agent" in
   codex)
+    author_name='Codex' author_email='codex@openai.com'
     model="$(jq -er '.workflowCodexModel' <<<"$settings")"
     effort="$(jq -er '.workflowCodexReasoningEffort' <<<"$settings")"
     args=()
@@ -54,6 +55,7 @@ case "$agent" in
     timeout -k 30 1800 "$(agent_cli_codex_command)" exec --sandbox workspace-write --ephemeral "${args[@]}" --output-last-message "$prompt_dir/output" -C "$workdir" - < "$prompt_dir/prompt.md"
     ;;
   claude)
+    author_name='Claude Code' author_email='claude-code@example.com'
     model="$(jq -er '.workflowClaudeModel' <<<"$settings")"
     args=()
     [[ "$model" == auto ]] || args+=(--model "$model")
@@ -72,8 +74,6 @@ while IFS= read -r -d '' path; do
   [[ "$path" == ios/*.swift ]] || { echo '許可範囲外の変更があるため停止しました' >&2; exit 1; }
 done < <(git diff --cached --name-only -z)
 validate_target
-author_name='Codex' author_email='codex@openai.com'
-if [[ "$agent" == claude ]]; then author_name='Claude Code'; author_email='claude-code@example.com'; fi
 git -c user.name="$author_name" -c user.email="$author_email" commit -m "iOS事前検証の失敗を修正する（PR #$pr）"
 validate_target
 # 通常pushで競合時に拒否する。新SHAの成功は次のMac検証でしか付けない。

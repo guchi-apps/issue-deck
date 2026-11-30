@@ -622,7 +622,7 @@ export function SidebarNavView({
           {issueViewRow("release-pending")}
           {navRow({
             key: "flow",
-            label: "ブランチ",
+            label: "公開",
             icon: GitBranch,
             active: activePane === "flow",
             onClick: onSelectFlow,

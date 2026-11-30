@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_ID, agentToolLabel, getAgentDefinition } from "@/lib/agents/registry";
 import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 import type { DispatchAgent } from "@/lib/dispatch/dispatch-job";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
@@ -41,13 +42,13 @@ export function buildSessionStartedCommentBody(params: {
   model?: string | null;
 }): string {
   const where = formatDispatchHostName(params.hostName);
-  const agent = params.agent ?? "claude";
-  const agentName = agent === "codex" ? "Codex CLI" : "Claude Code";
+  const agent = params.agent ?? DEFAULT_AGENT_ID;
+  const agentName = agentToolLabel(agent);
   const model = !params.model || params.model === "auto" ? "CLIの既定" : params.model;
   const instructionGuide =
-    agent === "codex"
-      ? "`11.local`が付いている間、このコメント欄へ書いても走っているセッションには届きません。追加の指示は端末から伝えてください。"
-      : "`11.local`が付いている間、このコメント欄へ書いても走っているセッションには届きません。追加の指示はRemote Controlか端末から伝えてください。";
+    getAgentDefinition(agent).capabilities.remoteControl
+      ? "`11.local`が付いている間、このコメント欄へ書いても走っているセッションには届きません。追加の指示はRemote Controlか端末から伝えてください。"
+      : "`11.local`が付いている間、このコメント欄へ書いても走っているセッションには届きません。追加の指示は端末から伝えてください。";
 
   return [
     `🖥️ **${where}のローカルセッションで対応を開始します。**`,

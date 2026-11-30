@@ -22,6 +22,9 @@ import { GithubReferenceLink } from "@/components/dashboard/github-reference-lin
 import { ReleaseChangeList } from "@/components/dashboard/release-change-list";
 import { ReleaseProgress } from "@/components/dashboard/release-progress";
 import { ConnectedReleaseReviewSections } from "@/components/dashboard/release-review-sections";
+import { PublishRepositoryScreen } from "@/components/dashboard/publish/publish-repository-screen";
+import { usePublishFlow } from "@/hooks/use-publish-flow";
+import { publishScreenHref } from "@/lib/publish-flow/branch";
 import { useReleasePreparation } from "@/hooks/use-release-preparation";
 import { PREP_OVERRIDE_CONFIRM_TEXT } from "@/lib/release-prep-state";
 import { productionKindNotice } from "@/lib/release-production-stop";
@@ -80,6 +83,8 @@ export function MobileReleaseSheet({
   const [allowFailedDeploy, setAllowFailedDeploy] = useState(false);
   // 準備中・準備失敗は灰色に見せるが、確認のうえ起動できる（#4421。PCの個別ボタンと同じ挙動）
   const preparation = useReleasePreparation(repository.fullName, open);
+  // 新方式の公開フロー（#5713）を使うリポジトリでは、旧方式の開始操作を出さない
+  const publishFlow = usePublishFlow(repository.fullName, open);
   const prepUnknown = preparation.prepState === "unknown";
   const prepBlocked = preparation.prepState === "running" || preparation.prepState === "failed";
   const [allowPrepOverride, setAllowPrepOverride] = useState(false);
@@ -134,6 +139,20 @@ export function MobileReleaseSheet({
         </SheetHeader>
 
         <div className="flex flex-col gap-4 p-4 pt-0">
+          {/* 新方式の公開（#5715）では、操作は「公開」画面だけで行う。ここには案内だけを出す */}
+          {publishFlow.hidesLegacy ? (
+            <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+              このリポジトリは「公開する」の1回で本番へ出す新方式です。
+              <a
+                href={publishScreenHref(repository.fullName)}
+                className="ml-1 font-semibold text-primary underline-offset-2 hover:underline"
+              >
+                公開画面を開く
+              </a>
+            </p>
+          ) : (
+            <PublishRepositoryScreen flow={publishFlow} productionVersion={null} pendingChanges={null} titleOf={() => null} />
+          )}
           {releaseStatusLoading && <p className="text-sm text-muted-foreground">読み込み中...</p>}
           {releaseStatusError && <p className="text-sm text-destructive">{releaseStatusError}</p>}
           {releaseStatus && !releaseStatus.available && (
@@ -196,7 +215,7 @@ export function MobileReleaseSheet({
                     className="h-8 self-start"
                   />
                 )}
-              {deviceBuild ? (
+              {publishFlow.hidesLegacy ? null : deviceBuild ? (
                 // Xcodeで実機へ反映するリポジトリでは「リリースする」を出さない（#3468と同じ理由。
                 // バンプは`gh workflow run`で行う運用で、下の手順にも同じコマンドを出している）
                 <DeviceBuildInstructions deviceBuild={deviceBuild} />
@@ -223,7 +242,7 @@ export function MobileReleaseSheet({
                           : "本番公開を開始"}
                 </Button>
               )}
-              {!deviceBuild && (startUnknown || (startMode?.mode === "candidate" && (startMode.successorOf || productionKindNotice(startMode.productionKind)))) && (
+              {!publishFlow.hidesLegacy && !deviceBuild && (startUnknown || (startMode?.mode === "candidate" && (startMode.successorOf || productionKindNotice(startMode.productionKind)))) && (
                 <ReleaseBlockNotice
                   repositoryFullName={repository.fullName}
                   startMode={startMode}

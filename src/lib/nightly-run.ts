@@ -1,8 +1,9 @@
+import { DEFAULT_AGENT_ID, agentLabel, type AgentId } from "@/lib/agents/registry";
 import type {
   ClaudeWindowKeepAliveSettings,
   ClaudeWindowKeepAliveView,
 } from "@/lib/claude-window-keepalive";
-import type { DispatchJobStatus } from "@/lib/dispatch/dispatch-job";
+import { hostSupportsAgent, type DispatchJobStatus } from "@/lib/dispatch/dispatch-job";
 import type { DispatchSessionState } from "@/lib/dispatch/session-state";
 import {
   CHECK_USER_LABEL,
@@ -468,7 +469,7 @@ export function resolveBulkReserveRejection(input: {
   /** そのリポジトリを実行できるホストがあるか */
   hasHost: boolean;
   /** 使うエージェント（既定はclaude）。Codexのとき、対応ホストが無い理由を出し分ける */
-  agent?: "claude" | "codex";
+  agent?: AgentId;
 }): string | null {
   if (input.state === "closed") return "closeされています";
   if (input.alreadyQueued) return "予約済みです";
@@ -482,8 +483,8 @@ export function resolveBulkReserveRejection(input: {
   const labelRejection = resolveNightlyRunLabelRejection(input.labels, "NEXT_WINDOW");
   if (labelRejection) return labelRejection;
   if (!input.hasHost) {
-    return input.agent === "codex"
-      ? "このリポジトリをCodexで実行できるローカルのホストがありません"
+    return input.agent && input.agent !== DEFAULT_AGENT_ID
+      ? `このリポジトリを${agentLabel(input.agent)}で実行できるローカルのホストがありません`
       : "このリポジトリを実行できるローカルのホストが登録されていません";
   }
   return null;
@@ -493,14 +494,14 @@ export function resolveBulkReserveRejection(input: {
 export function pickBulkReserveHost(
   hosts: readonly { name: string; repositories: readonly string[]; codexCapable?: boolean | null }[],
   repositoryFullName: string,
-  agent: "claude" | "codex" = "claude",
+  agent: AgentId = DEFAULT_AGENT_ID,
 ): string | null {
-  // Codexは`codex`コマンドのあるホストだけ（`POST /api/nightly-run`の`resolveDispatchAgentRejection`と同じ条件）
+  // 既定以外は、そのCLIがあると申告したホストだけ（`POST /api/nightly-run`の`resolveDispatchAgentRejection`と同じ条件）
   return (
     hosts.find(
       (host) =>
         host.repositories.includes(repositoryFullName) &&
-        (agent !== "codex" || host.codexCapable === true),
+        hostSupportsAgent(host, agent),
     )?.name ?? null
   );
 }

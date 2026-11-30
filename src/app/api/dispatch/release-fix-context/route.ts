@@ -1,0 +1,40 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+import { db } from "@/lib/db";
+import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+
+/**
+ * 自動修正のランナーへ、直す内容・対象のブランチ・費用の上限を返す（#5714）。
+ * 認証はpollerの共有シークレット。対象はジョブ（`RELEASE_FIX`）の記録から決め、クエリでは受け取らない。
+ *
+ * `GET /api/dispatch/release-fix-context?jobId=<ジョブID>`
+ */
+export async function GET(request: NextRequest) {
+  const auth = authorizeDispatch(request.headers.get("authorization"));
+  if (auth === "not_configured") return NextResponse.json({ error: "not_configured" }, { status: 503 });
+  if (auth === "unauthorized") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const jobId = request.nextUrl.searchParams.get("jobId");
+  if (!jobId) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  const fix = await db.publicationFix.findFirst({
+    where: { jobId, status: "queued" },
+    include: { publication: { select: { branch: true, status: true, repositoryFullName: true } } },
+  });
+  // 中止・完了した公開の修正は始めない。developへ戻すもの（中止後の拾い上げ・外した変更の戻し）は除く
+  const active = fix?.publication.status === "running" || fix?.publication.status === "your_turn";
+  if (!fix || (!active && fix.mode !== "salvage" && fix.mode !== "reapply")) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
+  return NextResponse.json(
+    {
+      mode: fix.mode,
+      commits: fix.commits ?? "",
+      branch: fix.publication.branch,
+      headSha: fix.headSha,
+      pushBranch: fix.pushBranch,
+      budgetUsd: fix.budgetUsd,
+      instruction: fix.instruction,
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}

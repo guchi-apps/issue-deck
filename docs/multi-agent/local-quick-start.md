@@ -1003,6 +1003,11 @@ pnpm exec prisma migrate status                                       # "Databas
 型は通るのに実行時だけ`Table doesn't exist`で落ちる（本番では`deploy.yml`の`migrate`が
 ファイルを実行するので、そちらは正しく当たる）。**必ず両方**行う。
 
+**worktreeで`prisma migrate deploy`を叩く前に、`prisma migrate status`で未適用の件数を見る**（#5495・#5713）。
+開発DBの`_prisma_migrations`に数件しか記録が無いと、`deploy`は先頭の`init`から当てようとして
+`Table 'User' already exists`で失敗し、失敗記録が残って全worktreeの`deploy`を塞ぐ。その状態では`deploy`も
+`resolve`も使わず、`prisma db execute --schema prisma/schema.prisma --file <migration.sql>`で実物だけを当てる。
+
 本番でも失敗記録が残ると、SQLファイルを直しただけでは`P3009`が続き、後続の移行を適用できない。
 `20261003090000_add_codex_weekly_floor`では、MySQL用のSQLに二重引用符を使ったため失敗した。
 この移行に限り、デプロイ時に失敗記録が1件だけあり、対象列がまだ無いことを確かめてから

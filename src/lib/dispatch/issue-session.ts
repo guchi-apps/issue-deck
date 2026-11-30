@@ -1,3 +1,4 @@
+import { getAgentDefinition, type AgentId } from "@/lib/agents/registry";
 import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 import type {
   DispatchSessionReapReason,
@@ -20,8 +21,8 @@ import { LOCAL_LABEL_NAME } from "@/lib/github/project-status-dispatch";
 /** 画面に出すセッションの様子。状態（tmux）と様子（フック）を1つに畳んだもの */
 export type IssueSessionTone = "running" | "waiting" | "done" | "error";
 
-/** Issueの実装に使われたローカルエージェント。 */
-export type IssueImplementationAgent = "claude" | "codex";
+/** Issueの実装に使われたローカルエージェント。種別の正は`@/lib/agents/registry`（#5720） */
+export type IssueImplementationAgent = AgentId;
 
 /**
  * セッションの申告から実装エージェントを判定する（#2581）。
@@ -223,12 +224,12 @@ export function describeSessionStep(
  * `RESPONDED`への遷移）。
  */
 export function summarizeIssueSession(session: DispatchSessionView): IssueSessionSummary {
-  const isCodex = resolveIssueImplementationAgent(session) === "codex";
+  const { remoteControl } = getAgentDefinition(resolveIssueImplementationAgent(session)).capabilities;
   const base = {
     session,
     at: session.lastReportedAt,
-    // CodexはClaude CodeのRemote Control URLを出さない。古い値が残っていても表示しない
-    remoteControlUrl: isCodex ? null : session.remoteControlUrl,
+    // Remote Controlを持たないCLI（Codex）はURLを出さない。古い値が残っていても表示しない
+    remoteControlUrl: remoteControl ? session.remoteControlUrl : null,
     // セッションが終われば`tailscale serve`も撤去されている（cleanupとpollerの回収）。
     // 開いても繋がらないURLを残さない
     previewUrl: session.state === "ALIVE" ? session.previewUrl : null,
@@ -307,9 +308,9 @@ export function summarizeIssueSession(session: DispatchSessionView): IssueSessio
       tone: "waiting",
       label: `${formatDispatchHostName(session.host)}のセッションが入力を待っています`,
       shortLabel: "入力を待っています",
-      detail: isCodex
-        ? "承認プロンプトか質問で止まっています。端末から答えてください"
-        : "承認プロンプトか質問で止まっています。Remote Controlから答えてください",
+      detail: remoteControl
+        ? "承認プロンプトか質問で止まっています。Remote Controlから答えてください"
+        : "承認プロンプトか質問で止まっています。端末から答えてください",
     };
   }
   // 承認プロンプトに答えて作業へ戻った直後（#1357）。**`RESPONDED`と混ぜない。**

@@ -1,0 +1,127 @@
+/**
+ * 新方式の公開の本番復旧（#5715）の判定。**IOを持たない純関数だけを置く。** 実行は`recovery.ts`と`advance.ts`。
+ *
+ * デプロイか稼働確認が失敗したら、「自動で直して再公開」と「前の版へ戻す」（戻せるアプリのみ）を並べて聞く
+ * （#5712「利用者に聞くのは次の場合だけ」）。直すときは、mainを起点にした修正だけの公開として同じ5工程を通す。
+ */
+import type { QuestionDraft } from "@/lib/publish-flow/fix-decide";
+
+/**
+ * 前の版へ戻せる`deploy.yml`か。手動起動の入力`rollback_ref`（戻す先のタグ）と`rollback_request`
+ * （依頼の識別子）を持ち、識別子を実行名（`run-name`）へ入れるものだけ
+ */
+export function isRollbackCapableWorkflow(deployWorkflowText: string | null): boolean {
+  if (!deployWorkflowText) return false;
+  const dispatch = /^\s*workflow_dispatch:\s*\n([\s\S]*?)^\S/m.exec(`${deployWorkflowText}\nEND`);
+  return (
+    dispatch !== null &&
+    /^\s+rollback_ref:\s*$/m.test(dispatch[1]) &&
+    /^\s+rollback_request:\s*$/m.test(dispatch[1]) &&
+    /^run-name:.*inputs\.rollback_request/m.test(deployWorkflowText)
+  );
+}
+
+/** この公開が依頼した「戻すデプロイ」の実行か。依頼の識別子（公開のID）が実行名に入る */
+export function isRollbackRun(run: { title?: string }, publicationId: string): boolean {
+  return run.title?.split(" ").includes(publicationId) ?? false;
+}
+
+export type RollbackPlan = { ok: true; tag: string; version: string } | { ok: false; reason: string };
+
+/**
+ * 前の版へ戻せるか。**DBの変更を含む版は戻さない**（古いコードが新しいスキーマで動く保証が無く、
+ * マイグレーションは逆向きに当てられないため）
+ */
+export function decideRollback(input: {
+  capable: boolean;
+  previousVersion: string | null;
+  previousTagExists: boolean;
+  /** 前の版のタグから今回のマージまでに変わったファイル。取れなければnull */
+  changedFiles: readonly string[] | null;
+}): RollbackPlan {
+  if (!input.capable) return { ok: false, reason: "このアプリのdeploy.ymlは前の版へのデプロイに対応していません" };
+  if (!input.previousVersion) return { ok: false, reason: "前の版を特定できません" };
+  const tag = `v${input.previousVersion}`;
+  if (!input.previousTagExists) return { ok: false, reason: `前の版のタグ${tag}が見つかりません` };
+  if (input.changedFiles === null) return { ok: false, reason: "前の版からの変更を確認できません" };
+  if (input.changedFiles.some((file) => file.startsWith("prisma/migrations/"))) {
+    return { ok: false, reason: "今回の公開にDBの変更（マイグレーション）が含まれるため、前の版へは戻せません" };
+  }
+  return { ok: true, tag, version: input.previousVersion };
+}
+
+export const REPUBLISH_OPTION_KEY = "republish";
+export const ROLLBACK_OPTION_KEY = "rollback";
+
+/** デプロイか稼働確認が失敗したときの質問。戻せないときは理由を添えて選択肢から外す */
+export function deployFailedQuestion(input: { reason: string; rollback: RollbackPlan }): QuestionDraft {
+  const rollback = input.rollback;
+  return {
+    kind: "deploy_failed",
+    question: input.reason,
+    detail: rollback.ok ? null : `前の版へは戻せません: ${rollback.reason}`,
+    options: [
+      {
+        key: REPUBLISH_OPTION_KEY,
+        label: "自動で直して再公開",
+        description: "失敗したジョブのログを渡して修正だけの公開を作り、点検から本番反映まで同じ流れで出し直します",
+      },
+      ...(rollback.ok
+        ? [
+            {
+              key: ROLLBACK_OPTION_KEY,
+              label: `前の版へ戻す（v${rollback.version}）`,
+              description: "前の版のタグを本番へデプロイし直します。今回の変更はmain・developに残り、次の公開で改めて出します",
+            },
+          ]
+        : []),
+    ],
+    recommendation: REPUBLISH_OPTION_KEY,
+    reason: "失敗の多くはコードか設定の修正で直り、今回の変更を出し直せるため。再実行して成功した場合も自動で先へ進みます",
+  };
+}
+
+/** 修正だけの公開に渡す指示。ログは修正セッションがネットワークを使えないため、ここで渡す */
+export function hotfixInstruction(input: {
+  reason: string;
+  runUrl: string | null;
+  failedJobs: readonly string[];
+  logExcerpt: string | null;
+  userText?: string | null;
+}): string {
+  return [
+    "本番デプロイ（または稼働確認）が失敗しました。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。",
+    `状況: ${input.reason}`,
+    input.runUrl ? `失敗した実行: ${input.runUrl}` : "",
+    input.failedJobs.length > 0 ? `失敗したジョブ: ${input.failedJobs.join("・")}` : "",
+    input.logExcerpt ? `ログの末尾（秘密値は伏せてあります）:\n${input.logExcerpt}` : "",
+    input.userText ? `利用者の指示: ${input.userText}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export type RollbackRunObservation = { createdAt: string; status: string; conclusion: string | null; htmlUrl: string };
+
+export type RollbackStep =
+  | { kind: "wait" }
+  | { kind: "failed"; reason: string }
+  | { kind: "verify"; run: RollbackRunObservation }
+  /** 起動から時間が経っても実行が現れない */
+  | { kind: "missing" };
+
+/** 戻すデプロイの進み具合。起動した時刻より後に作られた実行だけを見る */
+export function decideRollbackStep(input: {
+  runs: readonly RollbackRunObservation[];
+  requestedAt: Date;
+  now: Date;
+}): RollbackStep {
+  const after = input.runs
+    .filter((run) => run.createdAt !== "" && new Date(run.createdAt).getTime() >= input.requestedAt.getTime() - 60_000)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const run = after[0];
+  if (!run) return input.now.getTime() - input.requestedAt.getTime() > 15 * 60_000 ? { kind: "missing" } : { kind: "wait" };
+  if (run.status !== "completed") return { kind: "wait" };
+  if (run.conclusion !== "success") return { kind: "failed", reason: `前の版へのデプロイが失敗しました（${run.htmlUrl}）` };
+  return { kind: "verify", run };
+}

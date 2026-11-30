@@ -1298,7 +1298,7 @@ def plan_not_presented_key():
     **Codexでは偽**（転記の形が違い、計画モードも無い。計画レビューG1の指摘）。サブエージェントの
     行（`isSidechain`）は本人の計画ではないので読まない。読めなければ偽（＝これまでどおり応答終了）。
     """
-    if os.environ.get("ISSUE_DECK_AGENT", "claude") == "codex":
+    if os.environ.get("ISSUE_DECK_AGENT", "claude") != "claude":
         return ""
     mode = hook.get("permission_mode")
     if isinstance(mode, str) and mode and mode != "plan":
@@ -1561,7 +1561,7 @@ def question_retry_needed():
     差し戻しを繰り返して先へ進めなくなることはない。待ち時間が0（画面から答えない）のホストや
     Codexでは、前提を出す先が無いので差し戻さない。
     """
-    if os.environ.get("ISSUE_DECK_AGENT", "claude") == "codex":
+    if os.environ.get("ISSUE_DECK_AGENT", "claude") != "claude":
         return False
     if int(os.environ.get("NOTIFY_QUESTION_WAIT_SECONDS") or 0) <= 0:
         return False
@@ -1688,7 +1688,7 @@ if event == "PreToolUse" and hook.get("tool_name", "") == "ExitPlanMode":
         "planBaseSha": os.environ.get("NOTIFY_PLAN_BASE_SHA") or None,
         "hostName": host_name or None,
         "waitSeconds": int(os.environ.get("NOTIFY_PLAN_WAIT_SECONDS") or 0),
-        "agent": os.environ.get("ISSUE_DECK_AGENT") if os.environ.get("ISSUE_DECK_AGENT") in ("claude", "codex") else "claude",
+        "agent": os.environ.get("ISSUE_DECK_AGENT") or "claude",
     }))
     # 3行目は`ExitPlanMode`の引数そのまま（#2121）。承認を返すときに`updatedInput`として
     # 添え直すためだけに持ち出すので、**中身は一切変えない**（`plan_decision_output`を参照）。

@@ -1,0 +1,165 @@
+name: Release flow version
+# 新方式の公開フロー（#5713）の版上げ。issue-deckのサーバーが点検に合格したリリースブランチへ起動し、
+# 版ファイル・更新履歴・iOSの版番号だけの1コミットを早送りで積む。
+# run名は起動した実行をサーバーが引くために使う（`publishVersionRunTitle`と対）。
+run-name: release-flow-version ${{ inputs.branch }} ${{ inputs.expected_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "対象のリリースブランチ（release/<番号>。issue-deckが指定する）"
+        required: true
+        type: string
+      expected_sha:
+        description: "点検に合格したブランチの先端（issue-deckが指定する）"
+        required: true
+        type: string
+      bump_kind:
+        description: "利用者が選んだ版の上げ方（major/minor/patch）。空なら差分から判定する（#5715）"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: release-flow-version-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: 入力を検証する
+        env:
+          BRANCH: ${{ inputs.branch }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          BUMP_KIND_INPUT: ${{ inputs.bump_kind }}
+        run: |
+          if ! printf '%s' "$BRANCH" | grep -Eq '^release/[0-9]+$'; then
+            echo "::error::branch は release/<番号> で指定してください"
+            exit 1
+          fi
+          if ! printf '%s' "$EXPECTED_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::expected_sha の形式が正しくありません"
+            exit 1
+          fi
+          case "$BUMP_KIND_INPUT" in
+            ""|major|minor|patch) ;;
+            *) echo "::error::bump_kind は major/minor/patch か空で指定してください"; exit 1 ;;
+          esac
+
+      - name: GitHub Appのインストールトークンを発行する
+        id: app-token
+        if: ${{ vars.WORKFLOW_APP_ID != '' }}
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.WORKFLOW_APP_ID }}
+          private-key: ${{ secrets.WORKFLOW_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
+      - name: リリースブランチを取得する
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token || secrets.WORKFLOW_PAT }}
+
+      - name: 前提のコミットから動いていないことを確かめる
+        id: versions
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -e
+          if [ "$(git rev-parse HEAD)" != "$EXPECTED_SHA" ]; then
+            echo "::error::リリースブランチが更新されています。issue-deckが点検し直します"
+            exit 1
+          fi
+          git fetch origin main:refs/remotes/origin/main --quiet --force
+          echo "main_version=$(git show origin/main:package.json | jq -r .version)" >> "$GITHUB_OUTPUT"
+
+      - name: コード変更内容からバージョンの上げ幅と更新履歴を判定する
+        id: decision
+        # 判定の失敗はpatchへ落とすので、ステップの失敗でジョブを落とさない（#5264）
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ steps.app-token.outputs.token || secrets.WORKFLOW_PAT }}
+          allowed_bots: "issue-deck[bot],claude[bot]"
+          claude_args: |
+            --allowedTools "Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
+            --json-schema '{"type":"object","properties":{"bump_kind":{"type":"string","enum":["major","minor","patch"]},"changelog":{"type":"string"},"usage":{"type":"string"}},"required":["bump_kind"]}'
+          prompt: |
+            ${{ github.repository }} リポジトリで、mainブランチとリリース対象（`${{ inputs.expected_sha }}`）の実際のコード差分の内容から、
+            セマンティックバージョニング（semver）の上げ幅（major/minor/patch）を判定してください。
+            Issueのラベルは参照せず、差分の内容だけから判断してください。
+            `git diff origin/main ${{ inputs.expected_sha }}` と `git log origin/main..${{ inputs.expected_sha }} --oneline` を使います。
+
+            - major: 後方互換性のない変更を含む
+            - minor: 後方互換性を保った新機能を含む
+            - patch: 上記以外
+            複数が混在する場合は最も大きいものを採ります。
+
+            あわせて、エンドユーザー向けの更新履歴（changelog。何ができるようになった/直ったかを平易な日本語で簡潔に。
+            実装の詳細やファイル名には触れない。画面に導線が無い変更は書かない）と、利用者向けの使い方
+            （usage。画面で辿れる操作だけを番号付きの箇条書き3〜5行で。画面で使える変化が無ければ空文字）も返してください。
+
+      - name: 版を書き換えてリリースブランチへ積む
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.WORKFLOW_PAT }}
+          BRANCH: ${{ inputs.branch }}
+          MAIN_VERSION: ${{ steps.versions.outputs.main_version }}
+          STRUCTURED_OUTPUT: ${{ steps.decision.outputs.structured_output }}
+          BUMP_KIND_INPUT: ${{ inputs.bump_kind }}
+        run: |
+          set -e
+          BUMP_KIND="$(echo "$STRUCTURED_OUTPUT" | jq -r '.bump_kind // empty' 2>/dev/null || true)"
+          RELEASE_CHANGELOG="$(echo "$STRUCTURED_OUTPUT" | jq -r '.changelog // empty' 2>/dev/null || true)"
+          RELEASE_USAGE="$(echo "$STRUCTURED_OUTPUT" | jq -r '.usage // empty' 2>/dev/null || true)"
+          case "$BUMP_KIND" in
+            major|minor|patch) ;;
+            *) echo "判定に失敗したためpatchにします"; BUMP_KIND=patch; RELEASE_CHANGELOG=""; RELEASE_USAGE="" ;;
+          esac
+          # 利用者が「公開する」で選んだ上げ方を優先する（更新履歴は判定結果をそのまま使う）
+          if [ -n "$BUMP_KIND_INPUT" ]; then
+            echo "利用者の指定により${BUMP_KIND_INPUT}にします（判定は${BUMP_KIND}）"
+            BUMP_KIND="$BUMP_KIND_INPUT"
+          fi
+          export RELEASE_CHANGELOG RELEASE_USAGE
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$MAIN_VERSION"
+          case "$BUMP_KIND" in
+            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+            *) PATCH=$((PATCH + 1)) ;;
+          esac
+          NEW_VERSION="$MAJOR.$MINOR.$PATCH"
+          # タグが付いた版は欠番にして次のpatchへ進める（上書きしない）
+          for _ in $(seq 1 50); do
+            [ -n "$(git ls-remote --tags origin "refs/tags/v$NEW_VERSION")" ] || break
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$NEW_VERSION"
+            NEW_VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
+          done
+
+          git config user.name "Claude Code"
+          git config user.email "claude-code@example.com"
+          npm version "$NEW_VERSION" --no-git-tag-version --allow-same-version
+          if [ -n "$RELEASE_CHANGELOG" ] || [ -n "$RELEASE_USAGE" ]; then
+            mkdir -p .github
+            {
+              echo "<!-- リリースのたびに自動生成されます。手で編集しないでください（guchi-apps/issue-deck#2391） -->"
+              echo
+              echo "# v${NEW_VERSION}"
+              echo
+              if [ -n "$RELEASE_CHANGELOG" ]; then echo "$RELEASE_CHANGELOG"; echo; fi
+              if [ -n "$RELEASE_USAGE" ]; then echo "**使い方**"; echo; echo "$RELEASE_USAGE"; echo; fi
+            } > .github/release-notes.md
+          fi
+          git add -A
+          git commit -m "v${NEW_VERSION}をリリースする。"
+          # 前提から動いていれば拒否される（早送りのみ。force pushしない）
+          git push origin "HEAD:refs/heads/$BRANCH"

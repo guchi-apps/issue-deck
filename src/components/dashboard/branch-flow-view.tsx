@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
@@ -80,6 +81,14 @@ import {
   IosDistributionIcon,
   useIosDistributionState,
 } from "@/components/dashboard/ios-distribution-icon";
+import { PublishBulkButton } from "@/components/dashboard/publish/publish-bulk-button";
+import {
+  PublishRepositoryScreen,
+  PublishStatePill,
+  publishScreenState,
+} from "@/components/dashboard/publish/publish-repository-screen";
+import { usePublishFlow } from "@/hooks/use-publish-flow";
+import { publishPendingChanges, pullRequestTitleLookup } from "@/lib/publish-flow/pending";
 import { useReleasePreparation } from "@/hooks/use-release-preparation";
 import { applyReleasePrepState } from "@/lib/release-prep-state";
 import { ReleasePreparationAlert } from "@/components/dashboard/release-preparation-alert";
@@ -1980,8 +1989,11 @@ function ReleaseFlowGraph({
      押せる操作の隣に押せない操作が並ぶだけになる */
   // 修正を取り込んだリリースの準備中・準備の失敗は、PRが0件の間も押せないようにする（#4421）
   const preparation = useReleasePreparation(repository.repositoryFullName, !repository.deviceBuild);
+  // 新方式の公開フロー（#5713）を使うリポジトリでは、旧方式の開始操作を出さない
+  const publishFlow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
   const releaseBlockedReason = applyReleasePrepState(repository.releaseBlockedReason, preparation.prepState);
   const releaseButtonFor = (group: BranchFlowReleaseGroup) =>
+    !publishFlow.hidesLegacy &&
     !repository.deviceBuild &&
     group.mergedAt === null &&
     group.pullRequest === null &&
@@ -2011,6 +2023,7 @@ function ReleaseFlowGraph({
            headが凍結ブランチでない旧世代のリリースPR（head=develop）は作り直す必要が無く、
            ブランチを消すとdevelopが消えるため出さない。凍結後にdevelopへ入った変更が
            無いときも、作り直しても中身が変わらないので出さない（#3601） */
+        !publishFlow.hidesLegacy &&
         !repository.deviceBuild &&
         group.mergedAt === null &&
         group.pullRequest !== null &&
@@ -2031,7 +2044,8 @@ function ReleaseFlowGraph({
   return (
     <div className="relative px-4 py-3">
       {/* 本番デプロイの失敗・リリース準備の失敗は現在止まっている理由なので、要約より先に出す */}
-      {deployFailure && (
+      {/* 新方式のリポジトリでは、失敗は公開画面の中で扱う（修正だけの公開として直す。#5715） */}
+      {deployFailure && !publishFlow.hidesLegacy && (
         <DeployFailureAlert
           repositoryFullName={repository.repositoryFullName}
           title="本番デプロイが失敗しています"
@@ -2044,8 +2058,32 @@ function ReleaseFlowGraph({
         />
       )}
 
+      {/* 新方式の公開（#5715）。切り替えたリポジトリでは、リリースの操作はこの画面だけで行い、
+          従来の流れ図は下の「詳細」に畳む */}
+      <PublishRepositoryScreen
+        flow={publishFlow}
+        productionVersion={repository.release.latestVersion}
+        pendingChanges={mergedPullRequestsLoaded ? publishPendingChanges(repository) : null}
+        titleOf={pullRequestTitleLookup(repository)}
+        deployFailure={deployFailure ? { runUrl: deployFailure.htmlUrl ?? null } : null}
+        deployButton={
+          repository.canTriggerDeploy ? (
+            <RepositoryDeployButton
+              repositoryFullName={repository.repositoryFullName}
+              currentVersion={repository.release.latestVersion}
+              deployedAt={latestReleaseMergedAt}
+              unreleased={unreleased}
+              isPending={deployTriggerPending}
+              onTriggered={onDeployTriggered}
+            />
+          ) : undefined
+        }
+        className="mb-2"
+      />
+
+      <LegacyFlowFold folded={publishFlow.hidesLegacy}>
       {/* リリース準備の失敗（#4335）。個別Issueを確認待ちにせず、ここへ1件として出す */}
-      {!repository.deviceBuild && (
+      {!repository.deviceBuild && !publishFlow.hidesLegacy && (
         <ReleasePreparationAlert
           repositoryFullName={repository.repositoryFullName}
           onResumed={onReleaseTriggered}
@@ -2054,7 +2092,7 @@ function ReleaseFlowGraph({
         />
       )}
 
-      {!repository.deviceBuild && (
+      {!repository.deviceBuild && !publishFlow.hidesLegacy && (
         <NextReleaseCard
           repository={repository}
           group={nextGroup}
@@ -2249,7 +2287,24 @@ function ReleaseFlowGraph({
           </ul>
         </div>
       )}
+      </LegacyFlowFold>
     </div>
+  );
+}
+
+/**
+ * 新方式の公開に切り替えたリポジトリでは、従来の流れ図（作業中のPR・版ごとの束・デプロイの記録）を
+ * 「詳細」に畳む（#5715）。公開の操作は上の`PublishRepositoryScreen`だけにし、旧画面を開かずに済ませる
+ */
+function LegacyFlowFold({ folded, children }: { folded: boolean; children: ReactNode }) {
+  if (!folded) return <>{children}</>;
+  return (
+    <details className="mt-1" data-testid="legacy-flow-fold">
+      <summary className="cursor-pointer pb-2 text-xs text-muted-foreground">
+        詳細（developへの未マージPR・作業中のブランチ・過去の版）
+      </summary>
+      {children}
+    </details>
   );
 }
 
@@ -2497,6 +2552,8 @@ function RepositorySummaryRow({
   );
   // 開いているリリース候補の検証の進行・問題（#4357・#4390）。見出しと同じ値を読む
   const verification = candidateVerificationOf(repository);
+  // 新方式の公開の状態（#5715）。右ペインの画面と同じ状態を共有する（取得は1本）
+  const publishFlow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
   // 状態バッジが1つでもあるか。無いときは2行目を作らない（#4032）
   // 揃う前のバッジは途中の材料から組み立てた値なので出さない（#4913）。
   // リリースPR・バンプPRの問題チップだけはPRで決まるので、PRが届いた時点で出す（#5666）
@@ -2572,6 +2629,15 @@ function RepositorySummaryRow({
           判定（`hasAnything`）にも数えない。色は配布カード・内訳（`ios-release-group-panel.tsx`）の
           青で、他の意味の色（紫＝リリース・琥珀＝手が要る・緑＝成功・赤＝失敗）とは重ねない */}
       {webviewIos && <IosDistributionIcon pending={iosDistribution.pending} failed={iosDistribution.failed} />}
+      {/* 新方式の公開の状態（#5715）。公開画面の一覧として、開かなくても「あなたの番」が分かるようにする */}
+      {publishFlow.hidesLegacy && (
+        <PublishStatePill
+          state={publishScreenState(
+            publishFlow.view?.publication ?? null,
+            pullRequestsReady ? publishPendingChanges(repository).length : 1,
+          )}
+        />
+      )}
 
       <span className="min-w-0 flex-1" />
 
@@ -3180,9 +3246,9 @@ export function BranchFlowView({
           <div className="min-w-0 flex-1">
             <h1
               className="truncate text-sm font-semibold"
-              title="Issue・ブランチ・Pull Requestの関係とマージ先までの流れ"
+              title="全アプリの公開の状態と、Issue・ブランチ・Pull Requestの流れ"
             >
-              ブランチ
+              公開
             </h1>
             <p className="truncate text-xs text-muted-foreground">
               <span>{shownRepositories.length}リポジトリ</span>
@@ -3217,6 +3283,8 @@ export function BranchFlowView({
         </div>
         {/* ヘッダーのボタンは「表示リポジトリを編集」と「更新」の2つだけ（#5452）。
             ブランチ画面に並べるリポジトリは設定の「リポジトリ」で選ぶ */}
+        {/* まとめて公開（#5715）。新方式に切り替えたリポジトリがあるときだけ出る */}
+        <PublishBulkButton repositories={flow.repositories} />
         {onEditBranchView && (
           <Button
             size="sm"

@@ -30,6 +30,7 @@ import { GithubApiError } from "@/lib/github/github-api-error";
 import { releaseWorkflowExists } from "@/lib/github/release-workflow-cache";
 import { fetchRepairWorkflowAvailability } from "@/lib/github/repair-workflow-cache";
 import { previewModeGuard } from "@/lib/preview-mode";
+import { legacyReleaseRefusal } from "@/lib/publish-flow/flow-setting";
 import { isReleaseHeadRef } from "@/lib/pull-request-list";
 import { loadPublishApprovedPullRequests } from "@/lib/release-publish-approval-run";
 import { loadReleaseVerificationSummary } from "@/lib/release-verification-load";
@@ -289,6 +290,9 @@ async function handlePOST(request: NextRequest) {
   if (!repository) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
+  // 新方式の公開フローを使うリポジトリでは旧方式を起動しない（#5713）
+  const refusal = await legacyReleaseRefusal(`${owner}/${repo}`);
+  if (refusal) return refusal;
 
   try {
     const token = await getInstallationToken(repository.installation.installationId);

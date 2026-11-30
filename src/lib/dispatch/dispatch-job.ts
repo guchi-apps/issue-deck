@@ -1,4 +1,13 @@
 import type { ClaudeModel, CodexLocalModel } from "@/lib/app-settings";
+import {
+  AGENT_IDS,
+  DEFAULT_AGENT_ID,
+  agentToolLabel,
+  assertNeverAgent,
+  otherAgentIds,
+  parseAgentId,
+  type AgentId,
+} from "@/lib/agents/registry";
 import { isCodeReviewExcludedRepository } from "@/lib/code-review-excluded-repos";
 // 型だけのimport（コンパイル時に消える）。`host-checkout.ts`側も`DispatchHostView`を
 // 型としてしか使わないため、実行時の循環importにはならない（`host-metrics.ts`と同じ）
@@ -88,6 +97,8 @@ export type DispatchJobStatus =
  *   サブPCがmainとリリースheadの統合状態でビルド・テストし、結果は`ReleaseVerification`へ記録する
  * - `RELEASE_REVIEW` … リリースPRの差分全体のAIレビュー（#4238）。`activeKey`は`release_review:repo#PR@base:head`。
  *   担当（claude／codex）とモデルは`resolveReleaseReviewAssignee`で決めて`agent`列と表示へ載せる。結果は`ReleaseVerification`（`ai_review`）へ記録する
+ * - `RELEASE_FIX` … 新方式の公開の自動修正（#5714）。`activeKey`は`release_fix:<PublicationFixのID>`。
+ *   リリースブランチを直して`release-fix/*`へpushするだけで、取り込むかはサーバーが決める。`issueNumber`はPR番号の埋め草
  * - `REMOTE_SESSION` … Issueに紐づかないリモートセッションを立てる（#4743）。リポジトリの既定ブランチから
  *   作ったworktreeで`claude --remote-control`を起こし、Remote ControlのURLを報告する。tmux名は
  *   `<repo>-remote-<8文字>`で`tmuxSessionName`列に載せて渡す。`issueNumber`は埋め草の0
@@ -115,6 +126,7 @@ export type DispatchJobKind =
   | "CHAT_TURN"
   | "RELEASE_VERIFY"
   | "RELEASE_REVIEW"
+  | "RELEASE_FIX"
   | "REMOTE_SESSION"
   | "REMOTE_SESSION_KILL";
 
@@ -202,6 +214,7 @@ export function parseDispatchJobKind(value: unknown): DispatchJobKind | null {
   if (value === "pr_review") return "PR_REVIEW";
   if (value === "release_verify") return "RELEASE_VERIFY";
   if (value === "release_review") return "RELEASE_REVIEW";
+  if (value === "release_fix") return "RELEASE_FIX";
   if (value === "remote_session") return "REMOTE_SESSION";
   if (value === "remote_session_kill") return "REMOTE_SESSION_KILL";
   return null;
@@ -215,12 +228,13 @@ export function parseDispatchJobKind(value: unknown): DispatchJobKind | null {
  * 積むジョブの種類・進捗の報告は変わらない（変わるのはtmuxの中で立つコマンドだけ。
  * [docs/multi-agent/codex.md](../../../docs/multi-agent/codex.md)）。
  */
-export const DISPATCH_AGENTS = ["claude", "codex"] as const;
+export const DISPATCH_AGENTS = AGENT_IDS;
 
-export type DispatchAgent = (typeof DISPATCH_AGENTS)[number];
+/** 種別の正は`@/lib/agents/registry`（#5720）。ここは既存の呼び出し側のための別名 */
+export type DispatchAgent = AgentId;
 
 /** 既定のエージェント。**選ばなかった経路はすべてこれで立つ**（従来どおりの挙動） */
-export const DEFAULT_DISPATCH_AGENT: DispatchAgent = "claude";
+export const DEFAULT_DISPATCH_AGENT: DispatchAgent = DEFAULT_AGENT_ID;
 
 /**
  * 画面・APIから届いた値を既知の語だけに絞る。未知の値は`null`（400で弾く）。
@@ -229,8 +243,7 @@ export const DEFAULT_DISPATCH_AGENT: DispatchAgent = "claude";
  * 断られるより分かりにくい（`agent_cli_resolve_kind`と同じ向き）。
  */
 export function parseDispatchAgent(value: unknown): DispatchAgent | null {
-  if (typeof value !== "string") return null;
-  return (DISPATCH_AGENTS as readonly string[]).includes(value) ? (value as DispatchAgent) : null;
+  return parseAgentId(value);
 }
 
 /**
@@ -270,14 +283,31 @@ export type DispatchAgentPauseState = Record<DispatchAgent, AgentPauseReason | n
 
 /** 画面・ログに出す表示名（`agent_cli_display_name`と揃える） */
 export function describeDispatchAgent(agent: DispatchAgent): string {
-  return agent === "codex" ? "Codex CLI" : "Claude Code";
+  return agentToolLabel(agent);
+}
+
+/**
+ * ジョブに載っているモデルのうち、そのエージェントのもの（#5720）。モデルの列は種別ごとに
+ * 分かれている（`claudeModel`・`codexModel`）ため、種別を足したら列とここの`case`を足す。
+ */
+export function dispatchJobAgentModel(
+  job: { agent: DispatchAgent; claudeModel?: string | null; codexModel?: string | null },
+): string | null {
+  switch (job.agent) {
+    case "claude":
+      return job.claudeModel ?? null;
+    case "codex":
+      return job.codexModel ?? null;
+    default:
+      return assertNeverAgent(job.agent);
+  }
 }
 
 /** 計画レビューの担当表示（「Codex CLI・gpt-5」のように、エージェント名とモデルを文字で出す。#5648）。 */
 export function describePlanReviewAssignee(
   job: Pick<DispatchJobView, "agent" | "claudeModel" | "codexModel">,
 ): string {
-  const model = job.agent === "codex" ? job.codexModel : job.claudeModel;
+  const model = dispatchJobAgentModel(job);
   return model ? `${describeDispatchAgent(job.agent)}・${model}` : describeDispatchAgent(job.agent);
 }
 
@@ -315,12 +345,42 @@ export const CODEX_LIMITATIONS = [
  * ジョブの`agent`を読まないため、配るとCodexを選んだのにClaude Codeが黙って立つ。
  */
 export function isDispatchAgentSelectable(host: DispatchHostView | null): boolean {
-  return host?.codexCapable === true;
+  return otherAgentIds(DEFAULT_DISPATCH_AGENT).some((agent) => hostSupportsAgent(host, agent));
 }
 
 /** 計画レビューはagentを読むpollerだけでCodexを選べる（#3186）。 */
 export function isPlanReviewAgentSelectable(host: DispatchHostView | null): boolean {
-  return host?.codexCapable === true && host.planReviewAgentCapable === true;
+  return otherAgentIds(DEFAULT_DISPATCH_AGENT).some((agent) => hostSupportsPlanReviewAgent(host, agent));
+}
+
+/**
+ * そのホストがそのエージェントのCLIを起こせると申告しているか（#5720）。
+ *
+ * **既定（`claude`）は申告なしで起こせる**（申告の仕組みより前から動いているため）。それ以外は
+ * 種別ごとの申告列を見る。**`null`（未申告＝古いpoller）は「できない」**。種別を足したら
+ * 申告の列とここの`case`を足す（`default`へ黙って落とさない）。
+ */
+export function hostSupportsAgent(
+  host: { codexCapable?: boolean | null } | null | undefined,
+  agent: DispatchAgent,
+): boolean {
+  switch (agent) {
+    case "claude":
+      return true;
+    case "codex":
+      return host?.codexCapable === true;
+    default:
+      return assertNeverAgent(agent);
+  }
+}
+
+/** 計画レビューのジョブで、ジョブの`agent`を読んでそのCLIを起こせるか（#3186） */
+export function hostSupportsPlanReviewAgent(
+  host: { codexCapable?: boolean | null; planReviewAgentCapable?: boolean | null } | null | undefined,
+  agent: DispatchAgent,
+): boolean {
+  if (agent === DEFAULT_DISPATCH_AGENT) return true;
+  return hostSupportsAgent(host, agent) && host?.planReviewAgentCapable === true;
 }
 
 /**
@@ -335,8 +395,8 @@ export function resolveDispatchAgentRejection(
 ): string | null {
   if (agent === DEFAULT_DISPATCH_AGENT) return null;
   if (!host) return null;
-  if (isDispatchAgentSelectable(host)) return null;
-  return `${formatDispatchHostName(host.name)}は${describeDispatchAgent(agent)}での起動に対応していません（codexが未導入か、pollerが古い可能性があります）。`;
+  if (hostSupportsAgent(host, agent)) return null;
+  return `${formatDispatchHostName(host.name)}は${describeDispatchAgent(agent)}での起動に対応していません（${describeDispatchAgent(agent)}が未導入か、pollerが古い可能性があります）。`;
 }
 
 /**
@@ -671,6 +731,12 @@ export type DispatchJobView = {
    */
   queuePriority: number;
   createdAt: string;
+  /**
+   * 取りに来たホスト（#5722）。計画レビューは宛先（`targetHost`）とは別のホストが引き取ることが
+   * あり、そのときは`targetHost`を書き換えずにこちらで区別する（実行状況はこちらのホストに出し、
+   * 「◯◯から移動」を添える）。**テストの差し込みや古い応答では欠けうる**
+   */
+  claimedByHost?: string | null;
   claimedAt: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -794,6 +860,7 @@ export type DispatchHostView = {
   prReviewCapable?: boolean | null;
   releaseVerifyCapable?: boolean | null;
   releaseReviewCapable?: boolean | null;
+  releaseFixCapable?: boolean | null;
   /**
    * チャット相談のモデル呼び出し（`CHAT_TURN`・#4109）をCodex CLIで実行できるか。
    * **`null`は「できない」**（古いpollerへ配ると未知の種別として`failed`になり、回答が必ず失敗する）
@@ -1218,6 +1285,8 @@ export function describeDispatchJobKind(kind: DispatchJobKind): string {
       return "リリース統合検証";
     case "RELEASE_REVIEW":
       return "リリース全体レビュー";
+    case "RELEASE_FIX":
+      return "リリース自動修正";
     case "CHAT_TURN":
       return "チャットの回答";
     case "REMOTE_SESSION":
@@ -1580,7 +1649,7 @@ export function resolveManualStepSessionRejection(params: {
   if (params.host.manualStepSessionCapable !== true) return "manual_step_session_unsupported";
   // 手作業セッションのホスト情報は、この判定に必要な項目だけを持つ。通常の起動と同じく、
   // Codexの選択には`codexCapable`の明示的な申告を求める。
-  if (params.agent === "codex" && params.host.codexCapable !== true) {
+  if (params.agent && !hostSupportsAgent(params.host, params.agent)) {
     return "agent_not_capable";
   }
   if (params.hasActiveJob) return "already_queued";
@@ -1682,12 +1751,53 @@ export function resolvePlanReviewRejection(params: {
   if (!params.host.repositories.includes(params.repositoryFullName)) {
     return "repository_not_runnable";
   }
-  if (
-    params.agent === "codex" &&
-    !(params.host.codexCapable === true && params.host.planReviewAgentCapable === true)
-  ) return "agent_not_capable";
+  if (params.agent && !hostSupportsPlanReviewAgent(params.host, params.agent)) return "agent_not_capable";
   if (params.hasActiveJob) return "already_queued";
   return null;
+}
+
+/**
+ * 宛先ホストで動き出さない計画レビューを、別のホストが引き取るまでの待ち時間（#5722）。
+ *
+ * 宛先が起動の見送り（`launchHold`）を申告しているか応答していなければ待たずに引き取る。
+ * それ以外でも、この時間を過ぎて`QUEUED`のままなら理由を問わず引き取る——ログイン切れ・
+ * 空きメモリでの上限・計画レビュー枠の満杯のように、見送りとしてサーバーへ申告されない理由でも
+ * 宛先は取りに来ないため。pollerの巡回は数秒〜数十秒なので、2分あれば宛先が取る機会は十分ある。
+ */
+export const PLAN_REVIEW_TAKEOVER_QUEUED_MS = 2 * 60 * 1000;
+
+/**
+ * 他のホスト宛てに積まれた計画レビューを、`taker`が引き取ってよいか（#5722）。
+ *
+ * 計画レビューは計画を出したセッションのホストに積まれる。そのホストが逼迫して起動を
+ * 見送っている間はレビューが動かず、計画の承認を待つセッションがそのホストの資源を使い続ける
+ * ため、詰まりが自然には解けない。そこで、**起動できている別のホスト（DeskMiniとMac miniの
+ * 空いている方）が引き取る。** 見送りの判定そのものは変えない（引き取る側は、自分が見送って
+ * いないとき＝計画レビューの空き枠を申告したときにしか取りに来ない）。
+ *
+ * 引き取る側が満たすべき条件は、積むときと同じ`resolvePlanReviewRejection`で判定する
+ * （オンライン・計画レビュー対応・リポジトリ・エージェント）。エージェントは積まれたものを
+ * そのまま使い、別のCLIへ黙って切り替えない。
+ */
+export function canTakeOverPlanReview(params: {
+  job: { targetHost: string; repositoryFullName: string; agent: DispatchAgent; createdAt: Date };
+  /** 宛先ホスト。申告が一度も無い（一覧に無い）なら`null` */
+  targetHost: Pick<DispatchHostView, "online" | "launchHold"> | null;
+  taker: Pick<DispatchHostView, "name" | "online" | "planReviewCapable" | "repositories"> &
+    Partial<Pick<DispatchHostView, "codexCapable" | "planReviewAgentCapable">>;
+  now: Date;
+}): boolean {
+  const { job, targetHost, taker, now } = params;
+  if (job.targetHost === taker.name) return false;
+  const rejection = resolvePlanReviewRejection({
+    host: taker,
+    repositoryFullName: job.repositoryFullName,
+    hasActiveJob: false,
+    agent: job.agent,
+  });
+  if (rejection !== null) return false;
+  if (!targetHost || !targetHost.online || targetHost.launchHold) return true;
+  return now.getTime() - job.createdAt.getTime() >= PLAN_REVIEW_TAKEOVER_QUEUED_MS;
 }
 
 /**
@@ -2000,7 +2110,9 @@ export function describeDispatchJobStatus(
   if (kind === "MANUAL_STEP") return describeManualStepJobStatus(status);
   if (kind === "PLAN_REVIEW") return describePlanReviewJobStatus(status);
   if (kind === "CODE_REVIEW") return describeCodeReviewJobStatus(status);
-  if (kind === "PR_REVIEW" || kind === "RELEASE_VERIFY" || kind === "RELEASE_REVIEW") return describePrReviewJobStatus(status);
+  if (kind === "PR_REVIEW" || kind === "RELEASE_VERIFY" || kind === "RELEASE_REVIEW" || kind === "RELEASE_FIX") {
+    return describePrReviewJobStatus(status);
+  }
   if (kind !== "LAUNCH") return describeSessionControlJobStatus(status, kind);
   switch (status) {
     case "QUEUED":

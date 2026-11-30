@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { PublishRepositoryScreen, publishScreenState } from "@/components/dashboard/publish/publish-repository-screen";
+import type { PublishFlow } from "@/hooks/use-publish-flow";
+import type { PublicationView } from "@/lib/publish-flow/types";
+
+afterEach(cleanup);
+
+function publication(extra: Partial<PublicationView> = {}): PublicationView {
+  return {
+    id: "p1",
+    sequence: 3,
+    status: "running",
+    step: "check",
+    branch: "release/3",
+    pullRequestNumber: 50,
+    version: null,
+    reason: null,
+    needsConfirm: false,
+    merged: false,
+    question: null,
+    fix: { rounds: 0, maxRounds: 2, costUsd: 0, costLimitUsd: 30 },
+    tasks: [],
+    waivedReview: false,
+    bumpKind: null,
+    kind: "release",
+    rollbackTag: null,
+    contents: { pullRequests: [], issues: [] },
+    startedAt: "2026-11-29T00:00:00Z",
+    finishedAt: null,
+    checks: [],
+    events: [],
+    ...extra,
+  };
+}
+
+function flow(pub: PublicationView | null, run = vi.fn()): PublishFlow {
+  return { hidesLegacy: true, view: { available: true, enabled: true, publication: pub }, busy: false, error: null, run };
+}
+
+describe("publishScreenState（#5715）", () => {
+  it("進行中・あなたの番は公開の状態、それ以外は未公開の変更の有無で決める", () => {
+    expect(publishScreenState(publication(), 0)).toBe("running");
+    expect(publishScreenState(publication({ status: "your_turn" }), 0)).toBe("your_turn");
+    expect(publishScreenState(publication({ status: "done" }), 0)).toBe("done");
+    expect(publishScreenState(publication({ status: "done" }), 2)).toBe("idle");
+    expect(publishScreenState(publication({ status: "cancelled" }), 0)).toBe("idle");
+    expect(publishScreenState(null, 0)).toBe("idle");
+  });
+});
+
+describe("PublishRepositoryScreen（#5715）", () => {
+  it("公開前は未公開の変更と版の上げ方を出し、選んだ上げ方で「公開する」を送る", () => {
+    const run = vi.fn();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(
+      <PublishRepositoryScreen
+        flow={flow(null, run)}
+        productionVersion="1.4.2"
+        pendingChanges={[{ number: 12, title: "画面を直す" }]}
+        titleOf={() => null}
+      />,
+    );
+    expect(screen.getByText("公開前")).toBeTruthy();
+    expect(screen.getByText("画面を直す")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "マイナー 1.5.0" }));
+    fireEvent.click(screen.getByRole("button", { name: "公開する" }));
+    expect(run).toHaveBeenCalledWith("start", { bump: "minor" });
+  });
+
+  it("進行中は工程と中止を出し、「公開する」は出さない", () => {
+    render(
+      <PublishRepositoryScreen flow={flow(publication())} productionVersion="1.4.2" pendingChanges={[]} titleOf={() => null} />,
+    );
+    expect(screen.getByRole("list", { name: "公開の工程" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "中止" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "公開する" })).toBeNull();
+  });
+
+  it("完了は公開した版と内容・起票した作業を出す", () => {
+    render(
+      <PublishRepositoryScreen
+        flow={flow(
+          publication({
+            status: "done",
+            version: "1.5.0",
+            finishedAt: "2026-11-29T10:00:00Z",
+            contents: { pullRequests: [12], issues: [] },
+            tasks: [{ kind: "post_release", issueNumber: 90, title: "後で直す" }],
+          }),
+        )}
+        productionVersion="1.5.0"
+        pendingChanges={[]}
+        titleOf={(n) => (n === 12 ? "画面を直す" : null)}
+      />,
+    );
+    expect(screen.getAllByText("完了").length).toBeGreaterThan(0);
+    expect(screen.getByText("v1.5.0 を公開しました")).toBeTruthy();
+    expect(screen.getByText("後で直す")).toBeTruthy();
+    expect(screen.getByText("公開する変更はありません。")).toBeTruthy();
+  });
+});

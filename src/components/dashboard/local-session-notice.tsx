@@ -3,6 +3,7 @@
 import { ExternalLink, Info } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { getAgentDefinition } from "@/lib/agents/registry";
 import { Button } from "@/components/ui/button";
 import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 import {
@@ -94,7 +95,10 @@ export function LocalSessionApprovalNotice({
   session: DispatchSessionView | null;
 }) {
   const hostName = session ? formatDispatchHostName(session.host) : null;
-  const isCodex = session ? resolveIssueImplementationAgent(session) === "codex" : false;
+  // Remote Controlを持たないCLI（Codex）は、端末で答える案内にする
+  const answersInTerminal = session
+    ? !getAgentDefinition(resolveIssueImplementationAgent(session)).capabilities.remoteControl
+    : false;
 
   // セッションの記録そのものが無い（24時間で落ちた・pollerの外で起こした）。**終了したとは
   // 言い切らない。** 復旧ボタンもセッションの行が無ければ出ないので、そこへは送らない
@@ -141,13 +145,13 @@ export function LocalSessionApprovalNotice({
   return (
     <LocalSessionNotice
       session={session}
-      emphasizeRemoteControl={!isCodex}
+      emphasizeRemoteControl={!answersInTerminal}
     >
       {hostName}のセッションが担当中です。
       <strong className="font-medium">ここに書いた回答はセッションに届きません</strong>
       （`11.local`が付いている間、無人実行も反応しません）。「確認待ちを外す」を押しても、
       コメントが記録として残り確認待ちの印が外れるだけです。
-      {isCodex ? "答えるには端末を操作してください。" : "答えるにはRemote Controlを開いてください。"}
+      {answersInTerminal ? "答えるには端末を操作してください。" : "答えるにはRemote Controlを開いてください。"}
     </LocalSessionNotice>
   );
 }
@@ -183,7 +187,10 @@ export function LocalSessionWaitingInputNotice({
    */
   questionAnswerPending?: boolean;
 }) {
-  const isCodex = session ? resolveIssueImplementationAgent(session) === "codex" : false;
+  // Remote Controlを持たないCLI（Codex）は、端末で答える案内にする
+  const answersInTerminal = session
+    ? !getAgentDefinition(resolveIssueImplementationAgent(session)).capabilities.remoteControl
+    : false;
 
   if (questionAnswerPending) {
     return (
@@ -193,7 +200,7 @@ export function LocalSessionWaitingInputNotice({
           上の「質問の回答を待っています」から選択肢を選んで送れます
         </strong>
         （このコメント欄へ書いても走っているセッションには届きません）。待ち時間が切れた後は
-        {isCodex ? "端末から答えてください。" : "Remote Controlか端末から答えてください。"}
+        {answersInTerminal ? "端末から答えてください。" : "Remote Controlか端末から答えてください。"}
       </LocalSessionNotice>
     );
   }
@@ -206,7 +213,7 @@ export function LocalSessionWaitingInputNotice({
           上の「計画の承認を待っています」から承認・修正を送れます
         </strong>
         （このコメント欄へ書いても走っているセッションには届きません）。待ち時間が切れた後は
-        {isCodex ? "端末から伝えてください。" : "Remote Controlか端末から伝えてください。"}
+        {answersInTerminal ? "端末から伝えてください。" : "Remote Controlか端末から伝えてください。"}
       </LocalSessionNotice>
     );
   }
@@ -226,7 +233,7 @@ export function LocalSessionWaitingInputNotice({
     <LocalSessionNotice session={session}>
       走っているセッションが入力を待っています。
       <strong className="font-medium">
-        {isCodex ? "承認・修正は端末から伝えてください" : "承認・修正はRemote Controlから伝えてください"}
+        {answersInTerminal ? "承認・修正は端末から伝えてください" : "承認・修正はRemote Controlから伝えてください"}
       </strong>
       （`11.local`が付いている間、このコメント欄へ書いても走っているセッションには届きません）。
       答えると`00.check-user`は自動的に外れます。
@@ -254,7 +261,7 @@ export function LocalSessionCommentNotice({
       </strong>
       （`11.local`が付いている間、無人実行は反応しません）。記録として残すだけなら
       そのままで問題ありませんが、セッションへ指示を伝えるには
-      {session && resolveIssueImplementationAgent(session) === "codex"
+      {session && !getAgentDefinition(resolveIssueImplementationAgent(session)).capabilities.remoteControl
         ? "端末を操作してください。"
         : "Remote Controlを開いてください。"}
     </LocalSessionNotice>

@@ -625,15 +625,19 @@ lower_reasoning_effort() {
 # run_agent <プロンプト> <出力> <ログ> [制限秒] [ターン数の上限] [Codexの推論の深さ]: AI CLIを読み取り専用で1回実行する。終了コードを返す
 run_agent() {
   local prompt="$1" out="$2" log="$3" limit="${4:-$TIMEOUT_SECONDS}" max_turns="${5:-$MAX_TURNS}" effort="${6:-$CODEX_REASONING_EFFORT}"
-  if [[ "$agent" == "codex" ]]; then
+  case "$agent" in
+  codex)
     local -a codex_args=(exec --sandbox read-only --ephemeral -m "$codex_model" --output-schema "$SCRIPT_DIR/prompts/release-review-result.schema.json" --output-last-message "$out" -C "$WORKTREE")
     [[ "$effort" == "default" ]] || codex_args+=(-c "model_reasoning_effort=\"$effort\"")
     (cd "$WORKTREE" && timeout -k 60 "$limit" "$codex_command" "${codex_args[@]}" <"$prompt" >"$log" 2>&1)
-  else
+    ;;
+  claude)
     local -a claude_args=(-p --model "$claude_model" --allowedTools Read Grep Glob)
     [[ "$max_turns" =~ ^[1-9][0-9]*$ ]] && claude_args+=(--max-turns "$max_turns")
     (cd "$WORKTREE" && timeout -k 60 "$limit" claude "${claude_args[@]}" <"$prompt" >"$out" 2>"$log")
-  fi
+    ;;
+  *) agent_cli_unknown_kind "$agent" 2>"$log" ;;
+  esac
 }
 
 # runner_host_prompt_text <owner/repo> <head SHA>: 実行ホスト（このランナーを起動したサブPCのpoller）の稼働情報の節（#4665）
@@ -1251,18 +1255,25 @@ main() {
   printf '%s' "$(jq -e '.previous != null' <<<"$ctx_safe" >/dev/null 2>&1 && echo yes || echo no)" >"$part_dir/hasprev"
   printf '%s' "$(jq -e '(.decisions // []) | length > 0' <<<"$ctx_safe" >/dev/null 2>&1 && echo yes || echo no)" >"$part_dir/hasdecisions"
 
-  if [[ "$agent" == "codex" ]]; then
-    codex_command="$(agent_cli_codex_command)"
-    command -v "$codex_command" >/dev/null 2>&1 || {
-      finish failed "Codex CLIが見つかりません" "$(diag_payload launch_failed "" "" review)"
+  case "$agent" in
+    codex)
+      codex_command="$(agent_cli_codex_command)"
+      command -v "$codex_command" >/dev/null 2>&1 || {
+        finish failed "Codex CLIが見つかりません" "$(diag_payload launch_failed "" "" review)"
+        return 0
+      }
+      ;;
+    claude)
+      command -v claude >/dev/null 2>&1 || {
+        finish failed "claude CLIが見つかりません" "$(diag_payload launch_failed "" "" review)"
+        return 0
+      }
+      ;;
+    *)
+      finish failed "受け取った担当が不正です: $agent"
       return 0
-    }
-  else
-    command -v claude >/dev/null 2>&1 || {
-      finish failed "claude CLIが見つかりません" "$(diag_payload launch_failed "" "" review)"
-      return 0
-    }
-  fi
+      ;;
+  esac
 
   # バッチごとに確認する。保存済みの結果（同じbase・head・予算）は再利用して続きから再開する。
   # 確認するバッチは上限（`PARALLEL`）まで同時に起動する（#4769）。起動は番号順なので、実行予算で残るのは後ろのバッチ

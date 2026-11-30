@@ -31,9 +31,9 @@ import { useCodexUsage } from "@/hooks/use-codex-usage";
 import { useIssueCommentMutations } from "@/hooks/use-issue-comment-mutations";
 import { useModelPick } from "@/hooks/use-model-pick";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
+import { AGENT_IDS } from "@/lib/agents/registry";
 import {
-  describeClaudeModel,
-  describeCodexModel,
+  describeAgentLocalModel,
   parseClaudeLocalModel,
   parseCodexLocalModel,
   resolveCodexInitialModel,
@@ -41,6 +41,7 @@ import {
   type ClaudeLocalModelSetting,
   type CodexLocalModel,
   type CodexModelSetting,
+  type AgentLocalModel,
 } from "@/lib/app-settings";
 import {
   describeDispatchEnqueueRejection,
@@ -82,6 +83,11 @@ type CodexChoice = CodexLocalModel | typeof AUTO_PICK;
  * ——引き継ぐのは動いていた（動いている）セッションのホストで、オプションはIssueのラベルとして
  * すでに付いている。
  */
+
+/** エージェントごとの「自動判定を走らせたか」を、全種別ぶん`false`で作る */
+function noAgentPicked(): Record<DispatchAgent, boolean> {
+  return Object.fromEntries(AGENT_IDS.map((id) => [id, false])) as Record<DispatchAgent, boolean>;
+}
 export function SessionHandoffButton({
   issue,
   session,
@@ -126,9 +132,9 @@ export function SessionHandoffButton({
   const [includeTranscript, setIncludeTranscript] = useState(false);
   const claudeModelPick = useModelPick("claude");
   const codexModelPick = useModelPick("codex");
-  const { reset: resetClaudeModelPick, pick: pickClaudeModel } = claudeModelPick;
-  const { reset: resetCodexModelPick, pick: pickCodexModel } = codexModelPick;
-  const autoPickedRef = useRef<Record<DispatchAgent, boolean>>({ claude: false, codex: false });
+  const { reset: resetClaudeModelPick } = claudeModelPick;
+  const { reset: resetCodexModelPick } = codexModelPick;
+  const autoPickedRef = useRef<Record<DispatchAgent, boolean>>(noAgentPicked());
   // 開くたびの初期化effectから最新の設定値を読むためのref（設定の保存で値が変わっても、
   // 開いている間の選択を巻き戻さない）
   const claudeLocalModelRef = useRef(claudeLocalModel);
@@ -153,30 +159,59 @@ export function SessionHandoffButton({
     setClaudeModel(claudeLocalModelRef.current);
     setCodexModel(resolveCodexInitialModel(codexModelSettingRef.current));
     setIncludeTranscript(false);
-    autoPickedRef.current = { claude: false, codex: false };
+    autoPickedRef.current = noAgentPicked();
     // 前回の判定結果は持ち越さない。Issueの内容もラベルも変わっているかもしれない
     resetClaudeModelPick();
     resetCodexModelPick();
     setNow(Date.now());
   }, [open, fromAgent, resetClaudeModelPick, resetCodexModelPick]);
 
-  const isCodexAgent = agent === "codex";
-  const modelPick = isCodexAgent ? codexModelPick : claudeModelPick;
-  const modelChoice: ClaudeChoice | CodexChoice = isCodexAgent ? codexModel : claudeModel;
-  const modelEntries = isCodexAgent ? CODEX_MODEL_ENTRIES : MODEL_ENTRIES;
-  const pickedModel: ClaudeLocalModel | CodexLocalModel | null = isCodexAgent
-    ? parseCodexLocalModel(modelPick.result?.model)
-    : parseClaudeLocalModel(modelPick.result?.model);
+  // 種別ごとのモデル選択（#5720）。**種別を足したら1件足す**（`Record`なので漏れは型エラーになる）
+  const modelSlots: Record<
+    DispatchAgent,
+    {
+      pick: typeof claudeModelPick;
+      choice: ClaudeChoice | CodexChoice;
+      /** 設定の既定が「おまかせ」で、まだ別のモデルへ選び直していない */
+      isInitialAutoPick: boolean;
+      entries: typeof MODEL_ENTRIES;
+      parse: (value: unknown) => ClaudeLocalModel | CodexLocalModel | null;
+      setChoice: (next: ClaudeChoice | CodexChoice) => void;
+    }
+  > = {
+    claude: {
+      pick: claudeModelPick,
+      choice: claudeModel,
+      isInitialAutoPick: claudeLocalModel === AUTO_PICK && claudeModel === AUTO_PICK,
+      entries: MODEL_ENTRIES,
+      parse: parseClaudeLocalModel,
+      setChoice: (next) => setClaudeModel(next as ClaudeChoice),
+    },
+    codex: {
+      pick: codexModelPick,
+      choice: codexModel,
+      isInitialAutoPick: codexModelSetting === AUTO_PICK && codexModel === AUTO_PICK,
+      entries: CODEX_MODEL_ENTRIES,
+      parse: parseCodexLocalModel,
+      setChoice: (next) => setCodexModel(next as CodexChoice),
+    },
+  };
+  const modelSlot = modelSlots[agent];
+  const runModelPick = modelSlot.pick.pick;
+  const isInitialAutoPick = modelSlot.isInitialAutoPick;
+  const modelPick = modelSlot.pick;
+  const modelChoice: ClaudeChoice | CodexChoice = modelSlot.choice;
+  const modelEntries = modelSlot.entries;
+  const pickedModel: ClaudeLocalModel | CodexLocalModel | null = modelSlot.parse(modelPick.result?.model);
   const effectiveModel: ClaudeLocalModel | CodexLocalModel | null =
     modelChoice === AUTO_PICK ? pickedModel : modelChoice;
   /** 「おまかせ」を選んだのに、まだ何で立つか決まっていない状態 */
   const isPickPending = modelChoice === AUTO_PICK && pickedModel === null;
 
   function selectModel(next: ClaudeChoice | CodexChoice) {
-    if (isCodexAgent) setCodexModel(next as CodexChoice);
-    else setClaudeModel(next as ClaudeChoice);
+    modelSlot.setChoice(next);
     if (next !== AUTO_PICK) return;
-    void (isCodexAgent ? pickCodexModel : pickClaudeModel)({
+    void runModelPick({
       repositoryFullName: issue.repositoryFullName,
       number: issue.number,
       planComment: findLatestPlanCommentBody(comments),
@@ -187,12 +222,9 @@ export function SessionHandoffButton({
   // 開いたあとエージェントごとに1回だけ走らせる（失敗しても繰り返さない）
   useEffect(() => {
     if (!open || autoPickedRef.current[agent]) return;
-    const isInitialPick = isCodexAgent
-      ? codexModelSetting === AUTO_PICK && codexModel === AUTO_PICK
-      : claudeLocalModel === AUTO_PICK && claudeModel === AUTO_PICK;
-    if (!isInitialPick) return;
+    if (!isInitialAutoPick) return;
     autoPickedRef.current[agent] = true;
-    void (isCodexAgent ? pickCodexModel : pickClaudeModel)({
+    void runModelPick({
       repositoryFullName: issue.repositoryFullName,
       number: issue.number,
       planComment: findLatestPlanCommentBody(comments),
@@ -200,13 +232,8 @@ export function SessionHandoffButton({
   }, [
     open,
     agent,
-    isCodexAgent,
-    claudeLocalModel,
-    codexModelSetting,
-    claudeModel,
-    codexModel,
-    pickClaudeModel,
-    pickCodexModel,
+    isInitialAutoPick,
+    runModelPick,
     issue.repositoryFullName,
     issue.number,
     comments,
@@ -265,9 +292,7 @@ export function SessionHandoffButton({
         from: fromAgent,
         to: agent,
         modelLabel: effectiveModel
-          ? isCodexAgent
-            ? describeCodexModel(effectiveModel as CodexLocalModel)
-            : describeClaudeModel(effectiveModel as ClaudeLocalModel)
+          ? describeAgentLocalModel(agent, effectiveModel as AgentLocalModel)
           : null,
         includeTranscript,
       }),

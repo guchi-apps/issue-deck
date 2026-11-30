@@ -546,7 +546,8 @@ jobs:
       (github.event.action == 'opened' || github.event.action == 'synchronize') &&
       github.event.pull_request.base.ref == 'main' &&
       (github.event.pull_request.head.ref == 'develop' ||
-       startsWith(github.event.pull_request.head.ref, 'release-main/v'))
+       startsWith(github.event.pull_request.head.ref, 'release-main/v') ||
+       startsWith(github.event.pull_request.head.ref, 'release/'))
     runs-on: ubuntu-latest
     steps:
       - name: Develop にいる issue を特定する
@@ -555,7 +556,28 @@ jobs:
           APP_BASE_URL: ${{ vars.APP_BASE_URL }}
           PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
           REPO: ${{ github.repository }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
+          # 新方式の公開（head=`release/<番号>`・#5713）は、本文の`## 対象issue`だけが対象。修正だけの公開の
+          # ように空なら、developにだけある未公開のissueを`Release`へ進めない
+          case "$HEAD_REF" in
+            release/*)
+              numbers="$(printf '%s\n' "$PR_BODY" | tr -d '\r' \
+                | awk '/^## 対象issue[[:space:]]*$/ { f = 1; next } /^## / { f = 0 } f' \
+                | sed -n 's/^- #\([0-9][0-9]*\).*$/\1/p' || true)"
+              if [ -z "$numbers" ]; then
+                echo "公開の対象issueはありません（何もしません）"
+                exit 0
+              fi
+              {
+                echo "issue_numbers<<TRANSITIONED_EOF"
+                printf '%s\n' "$numbers"
+                echo "TRANSITIONED_EOF"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
           missing=""
           [ -n "$APP_BASE_URL" ] || missing="APP_BASE_URL"
           [ -n "$PROGRESS_REPORT_SECRET" ] || missing="${missing:+$missing, }PROGRESS_REPORT_SECRET"
@@ -672,7 +694,8 @@ jobs:
       github.event.pull_request.merged == true &&
       github.event.pull_request.base.ref == 'main' &&
       (github.event.pull_request.head.ref == 'develop' ||
-       startsWith(github.event.pull_request.head.ref, 'release-main/v'))
+       startsWith(github.event.pull_request.head.ref, 'release-main/v') ||
+       startsWith(github.event.pull_request.head.ref, 'release/'))
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -685,6 +708,7 @@ jobs:
           PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
           REPO: ${{ github.repository }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           # リリースPR本文の`## 対象issue`から番号を取り出す(#2117)。見出しから次の`## `
           # 見出しまでを切り出し、`- #<番号> …`の行の番号だけを拾う。取得に失敗したときの
@@ -708,6 +732,14 @@ jobs:
           if [ -n "$numbers" ]; then
             echo "リリースPR本文の対象issueを使います: $(echo "$numbers" | tr '\n' ' ')"
           else
+            # 新方式の公開（head=`release/<番号>`・#5713）は本文の一覧が正で、空は「対象なし」。
+            # Project Statusへ落ちると、developにだけある未公開のissueまでcloseする
+            case "$HEAD_REF" in
+              release/*)
+                echo "公開の対象issueはありません（何もしません）"
+                exit 0
+                ;;
+            esac
             echo "リリースPR本文に対象issueの一覧が無いため、Project Statusから探します"
           fi
 

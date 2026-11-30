@@ -22,6 +22,15 @@ Usage: scripts/submit-question.sh <questions-json-file>
 EOF
 }
 
+# 待ち方がエージェントで違うので、扱いを書いていない種別は登録する前に止める（#5728）
+case "${ISSUE_DECK_AGENT:-claude}" in
+  claude | codex) ;;
+  *)
+    echo "Error: 対応していないエージェントです: $ISSUE_DECK_AGENT（指定できるのは claude codex）" >&2
+    exit 1
+    ;;
+esac
+
 [[ $# -eq 1 ]] || { usage; exit 1; }
 QUESTIONS_FILE="$1"
 [[ -s "$QUESTIONS_FILE" ]] || { echo "Error: 質問ファイルが無いか空です: $QUESTIONS_FILE" >&2; exit 1; }

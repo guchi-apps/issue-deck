@@ -1,0 +1,166 @@
+"use client";
+
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+
+import { clientErrorMessage } from "@/lib/client-error-message";
+import { supportsPublishFlow } from "@/lib/publish-flow/branch";
+import type { PublishFlowView } from "@/lib/publish-flow/types";
+import type { BumpKind } from "@/lib/semver-bump";
+
+const ACTIVE_INTERVAL_MS = 10_000;
+const IDLE_INTERVAL_MS = 60_000;
+
+export type PublishFlowAction = "enable" | "disable" | "start" | "cancel" | "confirm" | "answer" | "hotfix";
+
+/** 公開の外のデプロイ失敗を直すときの指示（#5715） */
+export type PublishHotfixOptions = { text: string | null };
+
+export type PublishAnswer = { questionId: string; choice: string | null; text: string | null };
+
+/** 「公開する」に添える版の上げ方（#5715）。`null`は版上げworkflowの自動判定 */
+export type PublishStartOptions = { bump: BumpKind | null };
+
+export type PublishFlow = {
+  /** 旧方式の開始操作を隠すか（新方式が有効と分かったときだけ。起動そのものはサーバーも拒む） */
+  hidesLegacy: boolean;
+  view: PublishFlowView | null;
+  busy: boolean;
+  error: string | null;
+  run: (action: PublishFlowAction, extra?: PublishAnswer | PublishStartOptions | PublishHotfixOptions) => Promise<void>;
+};
+
+/*
+ * リポジトリごとの状態はモジュールで1つだけ持つ（#5715）。公開画面ではリポジトリの行・
+ * 右ペインの画面・まとめて公開のダイアログが同じリポジトリを読むので、呼び出しごとに取りに行くと
+ * 同じ取得が3本並んで回る。購読が1つでも残っている間だけ取りに行く。
+ */
+const views = new Map<string, PublishFlowView>();
+const listeners = new Map<string, Set<() => void>>();
+const pollers = new Map<string, { timer: ReturnType<typeof setInterval>; intervalMs: number }>();
+
+function isActive(view: PublishFlowView | undefined): boolean {
+  const status = view?.publication?.status;
+  return status === "running" || status === "your_turn";
+}
+
+function publish(repo: string, view: PublishFlowView) {
+  views.set(repo, view);
+  listeners.get(repo)?.forEach((listener) => listener());
+  schedule(repo);
+}
+
+async function reload(repo: string): Promise<void> {
+  try {
+    const res = await fetch(`/api/repositories/publish-flow?repo=${encodeURIComponent(repo)}`);
+    if (res.ok) publish(repo, (await res.json()) as PublishFlowView);
+  } catch {
+    // 取れなければ前回の表示のまま
+  }
+}
+
+/** 購読の有無と進行中かどうかに合わせて、取り直しの間隔を張り替える */
+function schedule(repo: string) {
+  const subscribed = (listeners.get(repo)?.size ?? 0) > 0;
+  const intervalMs = isActive(views.get(repo)) ? ACTIVE_INTERVAL_MS : IDLE_INTERVAL_MS;
+  const current = pollers.get(repo);
+  if (current && (!subscribed || current.intervalMs !== intervalMs)) {
+    clearInterval(current.timer);
+    pollers.delete(repo);
+  }
+  if (subscribed && !pollers.has(repo)) {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void reload(repo);
+    }, intervalMs);
+    pollers.set(repo, { timer, intervalMs });
+  }
+}
+
+function subscribe(repo: string, listener: () => void): () => void {
+  let set = listeners.get(repo);
+  if (!set) listeners.set(repo, (set = new Set()));
+  const first = set.size === 0;
+  set.add(listener);
+  if (first) {
+    void reload(repo);
+    schedule(repo);
+  }
+  return () => {
+    set.delete(listener);
+    schedule(repo);
+  };
+}
+
+const noop = () => () => {};
+
+/** POSTして結果を共有の状態へ反映する。失敗はメッセージを投げる */
+async function post(repo: string, body: Record<string, unknown>): Promise<void> {
+  try {
+    const res = await fetch("/api/repositories/publish-flow", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repo, ...body }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.message ?? `操作できませんでした (${res.status})`);
+    publish(repo, json as PublishFlowView);
+  } catch (cause) {
+    void reload(repo);
+    throw cause;
+  }
+}
+
+/** まとめて公開（#5715）。1件ずつ「公開する」を送り、失敗したリポジトリと理由を返す */
+export async function startPublications(
+  targets: { repositoryFullName: string; bump: BumpKind | null }[],
+): Promise<{ repositoryFullName: string; message: string }[]> {
+  const failures: { repositoryFullName: string; message: string }[] = [];
+  for (const target of targets) {
+    try {
+      await post(target.repositoryFullName, { action: "start", bump: target.bump });
+    } catch (cause) {
+      failures.push({ repositoryFullName: target.repositoryFullName, message: clientErrorMessage(cause) });
+    }
+  }
+  return failures;
+}
+
+/** 新方式の公開フロー（#5713）の状態と操作。対象外のリポジトリでは何も取得しない */
+export function usePublishFlow(repositoryFullName: string, enabled = true): PublishFlow {
+  const supported = enabled && supportsPublishFlow(repositoryFullName);
+  // 購読関数は同じものを渡す（描画のたびに変わると購読し直し、そのたびに取り直しが走る）
+  const subscribeRepo = useCallback(
+    (listener: () => void) => (supported ? subscribe(repositoryFullName, listener) : noop()),
+    [supported, repositoryFullName],
+  );
+  const view = useSyncExternalStore(
+    subscribeRepo,
+    () => (supported ? (views.get(repositoryFullName) ?? null) : null),
+    () => null,
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const publicationId = view?.publication?.id;
+
+  // リポジトリが変わったら前のエラーを持ち越さない
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 表示対象の切り替えに伴う初期化
+    setError(null);
+  }, [repositoryFullName]);
+
+  const run = useCallback(
+    async (action: PublishFlowAction, extra?: PublishAnswer | PublishStartOptions | PublishHotfixOptions) => {
+      setBusy(true);
+      setError(null);
+      try {
+        await post(repositoryFullName, { action, publicationId, ...extra });
+      } catch (cause) {
+        setError(clientErrorMessage(cause));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [repositoryFullName, publicationId],
+  );
+
+  return { hidesLegacy: view?.enabled === true, view, busy, error, run };
+}
