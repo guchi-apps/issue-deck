@@ -13,6 +13,10 @@ type UseDeployStatusResult = {
   deployStatuses: RepositoryDeployStatus[];
   /** 最終取得時刻（ISO8601）。未取得はnull */
   fetchedAt: string | null;
+  /** 直近の取得で状態を取れなかったリポジトリ（#5774） */
+  failedRepositories: string[];
+  /** 直近の取得そのものが失敗したか。前回の取得結果は`deployStatuses`に残る */
+  hasFailed: boolean;
   /**
    * いま自動更新が回っているか（#1797）。**この取得だけは「デプロイが動いている間」しか
    * 回らない**ので、他の一覧と違って画面を開いている間ずっと真にはならない。
@@ -78,8 +82,8 @@ function hasUnseenDeployTrigger(statuses: RepositoryDeployStatus[], now: number)
  * 始まり、そのきっかけ（この画面のマージボタン・「更新」）は必ず`refresh()`を通るため、
  * 止めたまま取り残されることはない。
  *
- * 取得に失敗しても画面にエラーを出さない。デプロイの状態が分からないだけで、リリースの束は
- * 従来どおりの表示に戻るため（**間違った状態を出すより「何も言わない」方がよい**）。
+ * 取得に失敗しても前回の結果は残す。一度も取れていないリポジトリは、呼び出し側が
+ * `failedRepositories`・`hasFailed`で「取得できず」を出し、「本番反映」と言い切らない（#5774）。
  */
 export function useDeployStatus(
   enabled: boolean,
@@ -88,6 +92,8 @@ export function useDeployStatus(
 ): UseDeployStatusResult {
   const [deployStatuses, setDeployStatuses] = useState<RepositoryDeployStatus[]>([]);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
+  const [failedRepositories, setFailedRepositories] = useState<string[]>([]);
+  const [hasFailed, setHasFailed] = useState(false);
   // 次の周回を予約したかどうか（#1797）。画面に「デプロイ中は30秒間隔で確認」と出すために持つ
   const [autoRefresh, setAutoRefresh] = useState(false);
   // refreshで再取得させるためのキー。増やすと下のeffectが再実行される。
@@ -120,14 +126,20 @@ export function useDeployStatus(
           signal: controller.signal,
           timeoutMs: SLOW_FETCH_TIMEOUT_MS,
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled) setHasFailed(true);
+          return;
+        }
         const data: BranchFlowDeployResponse = await res.json();
         if (cancelled) return;
         lastStatuses = data.repositories;
         setDeployStatuses(data.repositories);
         setFetchedAt(data.fetchedAt);
+        setFailedRepositories(data.failedRepositories ?? []);
+        setHasFailed(false);
       } catch {
         // 前回の取得結果を保ったままにする（失敗を理由に表示を消さない）
+        if (!cancelled) setHasFailed(true);
       } finally {
         inFlight = false;
       }
@@ -176,6 +188,8 @@ export function useDeployStatus(
   return {
     deployStatuses,
     fetchedAt,
+    failedRepositories,
+    hasFailed,
     autoRefresh,
     pollIntervalMs: ACTIVE_POLL_INTERVAL_MS,
     refresh,

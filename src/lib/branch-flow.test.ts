@@ -3024,3 +3024,30 @@ describe("過去のリリースの取り足し（#4844）", () => {
     expect(new Set(branchNames).size).toBe(branchNames.length);
   });
 });
+
+describe("デプロイ状況が分からない間（#5774）", () => {
+  const status = branchStatus({ hasDeployWorkflow: true });
+  const buildWith = (deployLoad: { loaded: boolean; failed: boolean; failedRepositories: string[] }) =>
+    buildBranchFlow({
+      repositories: REPOSITORIES,
+      pullRequests: [],
+      issues: [],
+      branchStatuses: [status],
+      deployStatuses: [],
+      deployLoad,
+    }).repositories[0];
+
+  it("取得中・取得失敗の間は再デプロイを開始させない", () => {
+    const loading = buildWith({ loaded: false, failed: false, failedRepositories: [] });
+    expect(loading.deployUnknown).toBe("loading");
+    expect(loading.canTriggerDeploy).toBe(false);
+    expect(buildWith({ loaded: false, failed: true, failedRepositories: [] }).deployUnknown).toBe("failed");
+    expect(buildWith({ loaded: true, failed: false, failedRepositories: [REPO] }).deployUnknown).toBe("failed");
+  });
+
+  it("取得できてrunが無いリポジトリは分からない扱いにしない", () => {
+    const loaded = buildWith({ loaded: true, failed: false, failedRepositories: [] });
+    expect(loaded.deployUnknown).toBeNull();
+    expect(loaded.canTriggerDeploy).toBe(true);
+  });
+});

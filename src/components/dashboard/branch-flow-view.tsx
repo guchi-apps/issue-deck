@@ -189,6 +189,8 @@ type BranchFlowViewProps = {
   error: string | null;
   /** ブランチ状況を取得できなかったリポジトリ（PRだけで組み立てている） */
   failedRepositories: string[];
+  /** PR一覧の取得に失敗したリポジトリ（#5774） */
+  pullRequestFailedRepositories?: string[];
   /**
    * マージ済み（クローズ済み）のPRまで取得できているか（#1711）。
    *
@@ -1362,7 +1364,11 @@ function ReleaseGroupHeader({
   summarizedInCard = false,
   showMainMarker = true,
   onMerged,
+  hideMergeButton = false,
+  deployUnknown = null,
 }: {
+  hideMergeButton?: boolean;
+  deployUnknown?: "loading" | "failed" | null;
   repositoryFullName: string;
   group: BranchFlowReleaseGroup;
   releaseButton?: React.ReactNode;
@@ -1404,8 +1410,10 @@ function ReleaseGroupHeader({
   // **手動の出し直し（#2020）はこの判定に効かせない。** 出し直しはすでに本番へ出たmainを
   // もう一度出しているだけなので、走っている間や失敗したときにこの版の「本番反映」を
   // 取り消すと、出ている版が出ていないように読める。状態そのものはバッジで出す。
+  // デプロイ状況が未取得・取得失敗の間は「本番反映」と言わない（#5774）
   const inProduction =
-    group.deploy === null || group.deploy.kind === "success" || group.deploy.manual;
+    deployUnknown === null &&
+    (group.deploy === null || group.deploy.kind === "success" || group.deploy.manual);
   const { verificationShown } = releaseGroupStateOf(group, deviceBuild ?? null);
 
   return (
@@ -1505,6 +1513,8 @@ function ReleaseGroupHeader({
                           ? "本番反映"
                           : "mainへマージ"
                   }`}
+                {deployUnknown === "loading" && "（デプロイ状況を読み込み中）"}
+                {deployUnknown === "failed" && "（デプロイ状況を取得できず）"}
               </span>
               {/* いつ頃かを日付だけで測らなくて済むよう、相対時間を添える（#4984）。マウント前は日付のみ */}
               {group.mergedAt && now !== null && (
@@ -1527,7 +1537,7 @@ function ReleaseGroupHeader({
           )}
           {/* mainへのマージはこの画面で完結させる（#1548）。押すと本番デプロイまで走るため、
               `mergeWarnings`が返す警告で必ず確認ダイアログを通る */}
-          {!summarizedInCard && !deviceBuild && group.pullRequest && group.pullRequest.state === "open" && (
+          {!summarizedInCard && !hideMergeButton && !deviceBuild && group.pullRequest && group.pullRequest.state === "open" && (
             <ReleaseMergeButton pullRequest={group.pullRequest} onMerged={onMerged} />
           )}
           {!summarizedInCard && releaseButton}
@@ -1656,7 +1666,9 @@ function NextReleaseCard({
   deployButton,
   iosRelease,
   onMerged,
+  changesState,
 }: {
+  changesState: ChangesState;
   repository: BranchFlowRepository;
   /** iOS配布の要約を出す最新のマージ済みリリース（#4907）。iOS配布の対象外ならnull */
   iosRelease: { prNumber: number; version: string | null } | null;
@@ -1696,13 +1708,16 @@ function NextReleaseCard({
   // 工程は畳んだ行・PR一覧と同じもの（#5076）。作成中（PRがまだ無い）・マージ後の候補も含む
   const journey = repository.summary.releaseJourney;
 
+  const unknownText = changesState === "failed" ? "取得できず" : "読み込み中...";
   const versionText = group
     ? group.version
       ? `v${group.version}`
       : rcSequence !== null
         ? "正式版は未確定"
         : "未作成"
-    : "なし";
+    : changesState === "ready"
+      ? "なし"
+      : unknownText;
 
   const pullRequestLink = pullRequest ? (
     <GithubReferenceLink
@@ -1770,10 +1785,18 @@ function NextReleaseCard({
                 ? "バージョン更新のPRを処理中"
                 : group
                   ? null
-                  : repository.branchesLoaded && repository.release.comparison
-                    ? "次に公開する変更はありません"
-                    : "ブランチ状況を取得後に、公開する変更を確認できます")}
+                  : changesState === "failed"
+                    ? "公開する変更を取得できませんでした"
+                    : changesState === "ready" && repository.release.comparison
+                      ? "次に公開する変更はありません"
+                      : changesState === "ready"
+                        ? "公開する変更を確認できていません"
+                        : "公開する変更を読み込み中...")}
           </p>
+        )}
+        {/* 候補の記録を取れないときは「確認中」のままにせず、失敗と分かるようにする（#5774） */}
+        {rcSequence !== null && rc.overview === null && rc.error && (
+          <p role="alert" className="break-words text-destructive">{rc.error}</p>
         )}
         {(releaseButton || manualSteps.length > 0) && (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -1803,7 +1826,11 @@ function NextReleaseCard({
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-2.5 py-1.5 @2xl:flex-1">
         <span className="text-muted-foreground">mainへ反映済み</span>
         <span className="text-sm font-semibold">
-          {repository.release.latestVersion ? `v${repository.release.latestVersion}` : "版情報なし"}
+          {repository.release.latestVersion
+            ? `v${repository.release.latestVersion}`
+            : changesState === "ready"
+              ? "版情報なし"
+              : unknownText}
         </span>
         {/* デプロイの成否は見出しの行・失敗の帯が出すので、ここではmainへ入った日だけを添える */}
         {latestReleaseMergedAt && (
@@ -1847,6 +1874,12 @@ function OlderReleasesLoader({ status, onLoad }: { status: BranchFlowHistoryStat
 }
 
 /**
+ * 公開する変更の一覧が揃っているか（#5774）。`ready`はマージ済みPRとブランチ状況の両方が届いた状態。
+ * それ以外では「変更はありません」「版情報なし」と言い切らない
+ */
+type ChangesState = "loading" | "failed" | "ready";
+
+/**
  * `main`と`develop`の2本のレールに、リリースの横線と作業ブランチの枝を並べた図（#1510）。
  *
  * **gitのコミットグラフではない。** 実際の分岐点やマージ順序は描かず、
@@ -1869,6 +1902,8 @@ function OlderReleasesLoader({ status, onLoad }: { status: BranchFlowHistoryStat
 function ReleaseFlowGraph({
   repository,
   mergedPullRequestsLoaded,
+  changesState,
+  branchesPending,
   releaseTriggerPending,
   deployTriggerPending,
   onReleaseTriggered,
@@ -1877,6 +1912,9 @@ function ReleaseFlowGraph({
 }: {
   repository: BranchFlowRepository;
   mergedPullRequestsLoaded: boolean;
+  changesState: ChangesState;
+  /** ブランチ状況の初回取得中か（取得に失敗したものはfalse。#5774） */
+  branchesPending: boolean;
   /** すでに起動済みで、バンプPRが現れるのを待っている最中か（#1955） */
   releaseTriggerPending: boolean;
   /** すでに起動済みで、デプロイの実行が現れるのを待っている最中か（#2020） */
@@ -1991,9 +2029,17 @@ function ReleaseFlowGraph({
   const preparation = useReleasePreparation(repository.repositoryFullName, !repository.deviceBuild);
   // 新方式の公開フロー（#5713）を使うリポジトリでは、旧方式の開始操作を出さない
   const publishFlow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
-  const releaseBlockedReason = applyReleasePrepState(repository.releaseBlockedReason, preparation.prepState);
+  // 公開方式（新旧）が分かるまでは、旧方式の操作を出さない（#5774）
+  const publishUnknown = publishFlow.loadState !== "ready";
+  const releaseBlockedReason = applyReleasePrepState(
+    repository.releaseBlockedReason === "branches-unloaded" && branchesPending
+      ? "branches-loading"
+      : repository.releaseBlockedReason,
+    preparation.prepState,
+  );
   const releaseButtonFor = (group: BranchFlowReleaseGroup) =>
     !publishFlow.hidesLegacy &&
+    !publishUnknown &&
     !repository.deviceBuild &&
     group.mergedAt === null &&
     group.pullRequest === null &&
@@ -2018,12 +2064,15 @@ function ReleaseFlowGraph({
       showIosDistribution={group.key === latestMergedGroupKey}
       releaseButton={releaseButtonFor(group)}
       summarizedInCard={group === nextGroup}
+      hideMergeButton={publishUnknown}
+      deployUnknown={group.key === latestMergedGroupKey ? (repository.deployUnknown ?? null) : null}
       rebuildButton={
         /* リリースPRを出した後の修正は、凍結ブランチへ足さずバンプから作り直す（#3014）。
            headが凍結ブランチでない旧世代のリリースPR（head=develop）は作り直す必要が無く、
            ブランチを消すとdevelopが消えるため出さない。凍結後にdevelopへ入った変更が
            無いときも、作り直しても中身が変わらないので出さない（#3601） */
         !publishFlow.hidesLegacy &&
+        !publishUnknown &&
         !repository.deviceBuild &&
         group.mergedAt === null &&
         group.pullRequest !== null &&
@@ -2063,7 +2112,8 @@ function ReleaseFlowGraph({
       <PublishRepositoryScreen
         flow={publishFlow}
         productionVersion={repository.release.latestVersion}
-        pendingChanges={mergedPullRequestsLoaded ? publishPendingChanges(repository) : null}
+        pendingChanges={changesState === "ready" ? publishPendingChanges(repository) : null}
+        pendingFailed={changesState === "failed"}
         titleOf={pullRequestTitleLookup(repository)}
         deployFailure={deployFailure ? { runUrl: deployFailure.htmlUrl ?? null } : null}
         deployButton={
@@ -2083,7 +2133,7 @@ function ReleaseFlowGraph({
 
       <LegacyFlowFold folded={publishFlow.hidesLegacy}>
       {/* リリース準備の失敗（#4335）。個別Issueを確認待ちにせず、ここへ1件として出す */}
-      {!repository.deviceBuild && !publishFlow.hidesLegacy && (
+      {!repository.deviceBuild && !publishFlow.hidesLegacy && !publishUnknown && (
         <ReleasePreparationAlert
           repositoryFullName={repository.repositoryFullName}
           onResumed={onReleaseTriggered}
@@ -2092,8 +2142,9 @@ function ReleaseFlowGraph({
         />
       )}
 
-      {!repository.deviceBuild && !publishFlow.hidesLegacy && (
+      {!repository.deviceBuild && !publishFlow.hidesLegacy && !publishUnknown && (
         <NextReleaseCard
+          changesState={changesState}
           repository={repository}
           group={nextGroup}
           latestReleaseMergedAt={latestReleaseMergedAt}
@@ -2183,7 +2234,11 @@ function ReleaseFlowGraph({
         {/* **マージ済みのPRが揃うまでは、リリース済みについて何も言い切らない**（#1711）。
             この段階で「リリース済みのバージョンは無い」「作業はありません」と描くと、
             本番デプロイ直後（＝進行中の作業も無い）に画面が空になり、開く場所も消える */}
-        {!mergedPullRequestsLoaded ? (
+        {changesState === "failed" && visibleGroups.length === 0 && activeLanes.length === 0 ? (
+          <li className="py-2 pl-[3.35rem] text-xs text-destructive max-sm:pl-[2.6rem]">
+            作業とリリースの状況を取得できませんでした。「更新」で取り直してください。
+          </li>
+        ) : !mergedPullRequestsLoaded ? (
           <li className="py-2 pl-[3.35rem] text-xs text-muted-foreground max-sm:pl-[2.6rem]">
             リリース済みのバージョンを読み込み中...
           </li>
@@ -2318,7 +2373,11 @@ function ReleaseGroupHeaderWithLanes({
   deviceBuild,
   showIosDistribution,
   onMerged,
+  hideMergeButton = false,
+  deployUnknown = null,
 }: {
+  hideMergeButton?: boolean;
+  deployUnknown?: "loading" | "failed" | null;
   repositoryFullName: string;
   group: BranchFlowReleaseGroup;
   releaseButton?: React.ReactNode;
@@ -2351,6 +2410,8 @@ function ReleaseGroupHeaderWithLanes({
       showIosDistribution={showIosDistribution}
       showMainMarker={released}
       onMerged={onMerged}
+      hideMergeButton={hideMergeButton}
+      deployUnknown={deployUnknown}
     />
   );
   const lanes = (
@@ -2498,6 +2559,7 @@ function RepositorySummaryRow({
   loaded,
   pullRequestsLoaded,
   branchesLoaded,
+  changesState,
   releaseTriggerPending,
   isOpen,
   showSelectionMarker = false,
@@ -2514,6 +2576,7 @@ function RepositorySummaryRow({
   pullRequestsLoaded: boolean;
   /** ブランチ状況が届いたか。ブランチ状況だけで決まる表示はこの時点で出す（#5666） */
   branchesLoaded: boolean;
+  changesState: ChangesState;
   /** この端末からリリースworkflowを起こした直後で、まだバンプPRが現れていない（#1955） */
   releaseTriggerPending: boolean;
   isOpen: boolean;
@@ -2630,14 +2693,15 @@ function RepositorySummaryRow({
           青で、他の意味の色（紫＝リリース・琥珀＝手が要る・緑＝成功・赤＝失敗）とは重ねない */}
       {webviewIos && <IosDistributionIcon pending={iosDistribution.pending} failed={iosDistribution.failed} />}
       {/* 新方式の公開の状態（#5715）。公開画面の一覧として、開かなくても「あなたの番」が分かるようにする */}
-      {publishFlow.hidesLegacy && (
-        <PublishStatePill
-          state={publishScreenState(
-            publishFlow.view?.publication ?? null,
-            pullRequestsReady ? publishPendingChanges(repository).length : 1,
-          )}
-        />
-      )}
+      {/* 変更の一覧が揃うまでは、動いている公開だけを出す。「完了」「公開前」は言い切らない（#5774） */}
+      {publishFlow.hidesLegacy &&
+        (changesState === "ready" ||
+          publishFlow.view?.publication?.status === "running" ||
+          publishFlow.view?.publication?.status === "your_turn") && (
+          <PublishStatePill
+            state={publishScreenState(publishFlow.view?.publication ?? null, publishPendingChanges(repository).length)}
+          />
+        )}
 
       <span className="min-w-0 flex-1" />
 
@@ -2727,8 +2791,17 @@ function RepositorySummaryRow({
       {branchesFailed && (
         <span className="shrink-0 text-xs text-muted-foreground">ブランチ状況を取得できず</span>
       )}
+      {allReady && !branchesFailed && changesState === "failed" && (
+        <span className="shrink-0 text-xs text-muted-foreground">状況を取得できず</span>
+      )}
+      {allReady && repository.deployUnknown === "loading" && (
+        <span className="shrink-0 text-xs text-muted-foreground">デプロイ状況を読み込み中</span>
+      )}
+      {allReady && repository.deployUnknown === "failed" && (
+        <span className="shrink-0 text-xs text-muted-foreground">デプロイ状況を取得できず</span>
+      )}
       {/* 取得が済むまで「動きなし」と言い切らない（#1711）。揃っていない間は左端の「読み込み中」が出る */}
-      {allReady && !hasAnything && !branchesFailed && (
+      {allReady && !hasAnything && !branchesFailed && changesState === "ready" && !repository.deployUnknown && (
         <span className="shrink-0 text-xs text-muted-foreground">動きなし</span>
       )}
       </span>
@@ -2842,6 +2915,7 @@ function RepositorySection({
   mergedPullRequestsLoaded,
   rowLoaded,
   rowBranchesLoaded,
+  changesState,
   isOpen,
   selectionMode = false,
   detailHost = null,
@@ -2856,6 +2930,7 @@ function RepositorySection({
   rowLoaded: boolean;
   /** ブランチ状況の初回取得が済んだか（#5666） */
   rowBranchesLoaded: boolean;
+  changesState: ChangesState;
   isOpen: boolean;
   /** 2ペイン表示か（#2157）。行の見た目（選択の縦棒）と中身の行き先が変わる */
   selectionMode?: boolean;
@@ -2880,6 +2955,8 @@ function RepositorySection({
     <ReleaseFlowGraph
       repository={repository}
       mergedPullRequestsLoaded={mergedPullRequestsLoaded}
+      changesState={changesState}
+      branchesPending={!repository.branchesLoaded && !rowBranchesLoaded && !branchesFailed}
       releaseTriggerPending={isPending}
       deployTriggerPending={deployTrigger.isPending}
       onReleaseTriggered={() => {
@@ -2902,6 +2979,7 @@ function RepositorySection({
         loaded={rowLoaded}
         pullRequestsLoaded={mergedPullRequestsLoaded}
         branchesLoaded={rowBranchesLoaded}
+        changesState={changesState}
         releaseTriggerPending={isPending}
         isOpen={isOpen}
         showSelectionMarker={selectionMode}
@@ -3008,7 +3086,13 @@ function isProgressing(repository: BranchFlowRepository): boolean {
  * 状態のバッジは畳んだ1行と流れ図の両方が持っているので重ねず、ここには一覧の行では
  * `owner/`を落としているフル名と、開いたときに毎回目で追う数（未リリース・進行中）を置く。
  */
-function RepositoryDetailHeader({ repository }: { repository: BranchFlowRepository }) {
+function RepositoryDetailHeader({
+  repository,
+  changesState,
+}: {
+  repository: BranchFlowRepository;
+  changesState: ChangesState;
+}) {
   const unreleased = repositoryUnreleasedSummary(repository);
   const candidateSplit = splitUnreleasedByReleaseCandidate(repository);
 
@@ -3025,7 +3109,13 @@ function RepositoryDetailHeader({ repository }: { repository: BranchFlowReposito
           {repository.release.latestVersion ? (
             <span>v{repository.release.latestVersion}</span>
           ) : (
-            <span>リリース済みのバージョンなし</span>
+            <span>
+              {changesState === "ready"
+                ? "リリース済みのバージョンなし"
+                : changesState === "failed"
+                  ? "版を取得できません"
+                  : "版を読み込み中"}
+            </span>
           )}
           {unreleased.count > 0 && (
             <span>
@@ -3083,6 +3173,7 @@ export function BranchFlowView({
   isRefreshing,
   error,
   failedRepositories,
+  pullRequestFailedRepositories = [],
   mergedPullRequestsLoaded,
   expandedRepositoryFullNames = [],
   autoRefreshIntervalMs = null,
@@ -3162,7 +3253,8 @@ export function BranchFlowView({
     hasActivity: hasBranchActivity,
     // 取得に失敗したものだけ「動きの有無が不明」として並べる。読み込み中は並べない（#5494。
     // 先に全件を出して読み込み後に消すと、行が現れては消えて見えた）
-    isUnknown: (repository) => failedRepositories.includes(repository.repositoryFullName),
+    isUnknown: (repository) =>
+      failedRepositories.includes(repository.repositoryFullName) || repository.deployUnknown === "failed",
     isLoading: !rowsLoaded,
     showAll: false,
   });
@@ -3218,6 +3310,19 @@ export function BranchFlowView({
   function handleRowClick(fullName: string) {
     if (isSplit) setSelectedRepositoryFullName(fullName);
     else toggleRepository(fullName);
+  }
+
+  // 公開する変更の一覧が揃っているか（#5774）。取得に失敗したものは読み込み中と分ける
+  function changesStateOf(repository: BranchFlowRepository): ChangesState {
+    const name = repository.repositoryFullName;
+    const partialFailure = pullRequestFailedRepositories.includes(name);
+    if (mergedPullRequestsLoaded && repository.branchesLoaded && !partialFailure) return "ready";
+    return partialFailure ||
+      failedRepositories.includes(name) ||
+      error !== null ||
+      (fetchedAt !== null && !repository.branchesLoaded)
+      ? "failed"
+      : "loading";
   }
 
   function isRepositoryOpen(fullName: string) {
@@ -3406,7 +3511,11 @@ export function BranchFlowView({
             <RepositorySection
               key={repository.repositoryFullName}
               repository={repository}
-              branchesFailed={failedRepositories.includes(repository.repositoryFullName)}
+              branchesFailed={
+                failedRepositories.includes(repository.repositoryFullName) ||
+                (error !== null && !repository.branchesLoaded)
+              }
+              changesState={changesStateOf(repository)}
               mergedPullRequestsLoaded={releasesLoaded}
               rowLoaded={rowsLoaded}
               rowBranchesLoaded={fetchedAt !== null}
@@ -3432,7 +3541,10 @@ export function BranchFlowView({
             <div id={DETAIL_PANE_ID} className="flex min-w-0 flex-1 flex-col overflow-hidden">
               {selectedRepository ? (
                 <>
-                  <RepositoryDetailHeader repository={selectedRepository} />
+                  <RepositoryDetailHeader
+                    repository={selectedRepository}
+                    changesState={changesStateOf(selectedRepository)}
+                  />
                   <div ref={handleDetailHostRef} className="min-h-0 flex-1 overflow-y-auto" />
                 </>
               ) : (

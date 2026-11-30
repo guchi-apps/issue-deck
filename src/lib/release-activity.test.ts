@@ -107,7 +107,7 @@ describe("describeReleaseActivity（#2167）", () => {
   const NONE = { total: 0, progressing: 0, mergePending: 0, failed: 0, actionRequired: 0 };
 
   it("未取得・0件では片付いていないものが無いことを添える", () => {
-    expect(describeReleaseActivity(null)).toContain("未完了のリリース・デプロイはありません");
+    expect(describeReleaseActivity(null)).toContain("未取得");
     expect(describeReleaseActivity(NONE)).toContain("未完了のリリース・デプロイはありません");
   });
 

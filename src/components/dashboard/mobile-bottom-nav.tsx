@@ -59,6 +59,8 @@ type MobileBottomNavViewProps = {
    * そのときは何も出さない（0を出すと「待っているものが無い」と読めてしまう）。
    */
   needsUser?: ReleaseNeedsUserCounts | null;
+  /** リリース状況の取得状態（#5774）。`loading`・`failed`は「公開」タブに「…」「!」を重ね、0件と分ける */
+  releaseState?: "loading" | "failed" | "ready";
   /**
    * 「リリース」タブのアイコンに重ねる未確認件数（#2951）。**`null`・`0`は何も出さない**
    * （PCの左メニュー「リリース履歴」行と同じ材料）。
@@ -86,14 +88,15 @@ const CHECK_USER_BADGE_MAX = 99;
  * （`notification-state.tsx`。新しく`useRepositoryReleaseStatuses`を呼ぶと2本走る）。
  */
 export function MobileBottomNav(
-  props: Omit<MobileBottomNavViewProps, "needsUser" | "releaseUncheckedCount">,
+  props: Omit<MobileBottomNavViewProps, "needsUser" | "releaseState" | "releaseUncheckedCount">,
 ) {
-  const { releaseNeedsUser, releaseUncheckedCount } = useNotificationState();
+  const { releaseNeedsUser, releaseStatusState, releaseUncheckedCount } = useNotificationState();
 
   return (
     <MobileBottomNavView
       {...props}
       needsUser={releaseNeedsUser}
+      releaseState={releaseStatusState}
       releaseUncheckedCount={releaseUncheckedCount}
     />
   );
@@ -106,6 +109,7 @@ export function MobileBottomNavView({
   active = "home",
   onSelect,
   needsUser = null,
+  releaseState = "ready",
   releaseUncheckedCount = null,
   checkUserCount = null,
 }: MobileBottomNavViewProps) {
@@ -125,8 +129,13 @@ export function MobileBottomNavView({
         const showsUncheckedBadge = id === "release-history" && uncheckedCount > 0;
         // ホーム画面の「要確認」と同じ数（#3080・#5434）。どの画面にいても見落とさないため
         const showsCheckUserBadge = id === "home" && waitingCount > 0;
-        const showsBadge = showsMergePendingBadge || showsUncheckedBadge || showsCheckUserBadge;
-        const badgeLabel = showsCheckUserBadge
+        const showsStateMark = id === "flow" && releaseState !== "ready";
+        const showsBadge = showsMergePendingBadge || showsUncheckedBadge || showsCheckUserBadge || showsStateMark;
+        const badgeLabel = showsStateMark
+          ? releaseState === "failed"
+            ? "リリース状況を取得できません"
+            : "リリース状況を読み込み中"
+          : showsCheckUserBadge
           ? `要確認が${waitingCount}件あります`
           : showsMergePendingBadge
             ? pendingLabel
@@ -168,6 +177,17 @@ export function MobileBottomNavView({
                   hasError={false}
                   className="-top-1.5 -right-2.5"
                 />
+              )}
+              {showsStateMark && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute -top-1.5 -right-2.5 text-xs leading-none font-bold",
+                    releaseState === "failed" ? "text-destructive" : "text-muted-foreground",
+                  )}
+                >
+                  {releaseState === "failed" ? "!" : "…"}
+                </span>
               )}
               {showsUncheckedBadge && (
                 <NotificationBadge count={uncheckedCount} hasError={false} className="-top-1.5 -right-2.5" />

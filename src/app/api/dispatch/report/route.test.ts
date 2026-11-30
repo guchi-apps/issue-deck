@@ -5,6 +5,13 @@ const resolveFixedInstructionCheckUser = vi.fn();
 const resumePrReviewMerge = vi.fn();
 const applyReleaseFixReport = vi.fn();
 const finishReleaseFixReportDelivery = vi.fn();
+const saveReleaseVerifyReport = vi.fn();
+
+vi.mock("@/lib/dispatch/release-verify-jobs", () => ({
+  get saveReleaseVerifyReport() {
+    return saveReleaseVerifyReport;
+  },
+}));
 
 vi.mock("@/lib/publish-flow/advance", () => ({ advanceActivePublications: vi.fn() }));
 vi.mock("@/lib/publish-flow/fix", () => ({
@@ -82,6 +89,7 @@ beforeEach(() => {
   resolveFixedInstructionCheckUser.mockResolvedValue(true);
   resumePrReviewMerge.mockResolvedValue("resumed");
   applyReleaseFixReport.mockResolvedValue(null);
+  saveReleaseVerifyReport.mockResolvedValue(undefined);
 });
 
 /**
@@ -199,5 +207,31 @@ describe("POST /api/dispatch/report の自動修正の結果", () => {
   it("保存しなかった報告（自動修正以外・期限切れのジョブ）では何もしない", async () => {
     await POST(postRequest(succeeded));
     expect(finishReleaseFixReportDelivery).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/dispatch/report の統合検証の結果（#5778）", () => {
+  const body = { ...succeeded, releaseVerification: { state: "passed" } };
+
+  it("ジョブを終了扱いにする前に保存する", async () => {
+    const response = await POST(postRequest(body));
+    expect(response.status).toBe(200);
+    expect(saveReleaseVerifyReport).toHaveBeenCalledWith("job-1", "subpc", "succeeded", null, { state: "passed" });
+    expect(saveReleaseVerifyReport.mock.invocationCallOrder[0]).toBeLessThan(
+      reportDispatchJob.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("保存に失敗したら500を返し、ジョブを終了扱いにしない", async () => {
+    saveReleaseVerifyReport.mockRejectedValue(new Error("db down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await POST(postRequest(body));
+    expect(response.status).toBe(500);
+    expect(reportDispatchJob).not.toHaveBeenCalled();
+  });
+
+  it("実行中の報告では保存しない", async () => {
+    await POST(postRequest({ ...body, status: "running" }));
+    expect(saveReleaseVerifyReport).not.toHaveBeenCalled();
   });
 });

@@ -109,7 +109,9 @@ const FLOW_NAV_TITLE = "Issue・ブランチ・Pull Requestの関係とマージ
  * 書くと数字の意味が崩れる（#2167のレビュー指摘）。
  */
 export function describeReleaseActivity(counts: ReleaseActivityCounts | null): string {
-  if (counts === null || counts.total === 0) {
+  // 未取得を「未完了はありません」と言わない（#5774）
+  if (counts === null) return `${FLOW_NAV_TITLE}（リリース状況は未取得です）`;
+  if (counts.total === 0) {
     return `${FLOW_NAV_TITLE}（未完了のリリース・デプロイはありません）`;
   }
 

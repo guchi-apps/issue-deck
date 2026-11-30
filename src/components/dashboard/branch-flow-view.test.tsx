@@ -20,7 +20,7 @@ vi.mock("@/components/dashboard/release-rebuild-history-panel", () => ({ Release
 
 // 新方式の公開フロー（#5713）の取得は、このファイルの取得回数の確認に混ぜない
 vi.mock("@/hooks/use-publish-flow", () => ({
-  usePublishFlow: () => ({ hidesLegacy: false, view: null, busy: false, error: null, run: async () => {} }),
+  usePublishFlow: () => ({ hidesLegacy: false, loadState: "ready", retry: () => {}, view: null, busy: false, error: null, run: async () => {} }),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -2423,7 +2423,9 @@ describe("BranchFlowView", () => {
 
       openRepository();
       expect(screen.queryByText("リリース済みのバージョンを読み込み中...")).toBeNull();
-      expect(screen.getByText("developへ向かっている作業はありません。")).toBeTruthy();
+      // 失敗を「作業はありません」と言い切らない（#5774）
+      expect(screen.getByText(/作業とリリースの状況を取得できませんでした/)).toBeTruthy();
+      expect(screen.queryByText("developへ向かっている作業はありません。")).toBeNull();
     });
 
     it("マージ済みPRが揃えば、いつもどおりの空状態に戻る（#1711）", () => {
@@ -2928,7 +2930,7 @@ describe("ブランチ画面の情報配置 (#4683)", () => {
     expect(screen.getByText("取得状況を確認")).toBeTruthy();
     expect(screen.queryByText("公開する変更を見る")).toBeNull();
     openRepository();
-    expect(screen.getByText("ブランチ状況を取得後に、公開する変更を確認できます")).toBeTruthy();
+    expect(screen.getByText("公開する変更を取得できませんでした")).toBeTruthy();
   });
 });
 

@@ -39,12 +39,13 @@ const ACTIVE_STATUSES = new Set([
 
 /**
  * リリース候補（#4495）の状況。本番PR詳細から、そのPRに対応する候補（過去のものも含む）と、
- * 旧方式の候補・callerの対応状況を読む。**取得に失敗しても止めず、間隔を空けて取り直す。**
+ * 旧方式の候補・callerの対応状況を読む。PR番号がnullなら進行中の候補を読む（mainマージ後のスマホ。#5765）。
+ * **取得に失敗しても止めず、間隔を空けて取り直す。**
  * 失敗は`error`に残し、「候補なし」とは区別する
  */
 export function useReleaseRc(
   repositoryFullName: string,
-  pullRequestNumber: number,
+  pullRequestNumber: number | null,
   enabled: boolean,
   reloadToken = 0,
 ): { overview: RcOverviewWithFinalization | null; error: string | null; reload: () => void; settledToken: number } {
@@ -61,7 +62,8 @@ export function useReleaseRc(
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const [owner, repo] = repositoryFullName.split("/");
-    const params = new URLSearchParams({ owner, repo, pullRequest: String(pullRequestNumber) });
+    const params = new URLSearchParams({ owner, repo });
+    if (pullRequestNumber !== null) params.set("pullRequest", String(pullRequestNumber));
 
     const load = async () => {
       let delay: number | null = null;
@@ -88,8 +90,11 @@ export function useReleaseRc(
     };
   }, [enabled, key, repositoryFullName, pullRequestNumber, reloadToken, localReload]);
 
+  // 進行中の候補からPR番号指定へ読み替える間は、同じ候補の記録を出し続ける
+  const sameCandidate =
+    loaded !== null && pullRequestNumber !== null && loaded.key.startsWith(`${repositoryFullName}#`) && loaded.overview.candidate?.prNumber === pullRequestNumber;
   return {
-    overview: loaded?.key === key ? loaded.overview : null,
+    overview: loaded && (loaded.key === key || sameCandidate) ? loaded.overview : null,
     error: failure?.key === key ? failure.message : null,
     reload,
     settledToken,

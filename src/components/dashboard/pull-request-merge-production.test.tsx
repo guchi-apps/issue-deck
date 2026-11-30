@@ -366,6 +366,8 @@ describe("PullRequestMergeProduction", () => {
 
     expect(await screen.findByText("リリースの検証")).toBeTruthy();
     expect(await screen.findByText("要修正 1")).toBeTruthy();
+    // 修正の記録を読み終えてから検証の結果が出る（#5774）
+    await screen.findByText("今必要な対応");
     const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(titles).toEqual(["今必要な対応", "個別PRレビュー", "統合検証", "全体レビュー", "CI・コンフリクト"]);
     // 実際の担当が決まる前は「担当予定」。未実施を問題なしにしない

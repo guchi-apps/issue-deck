@@ -12,7 +12,7 @@ import { observeDevelopSync } from "@/lib/release-develop-sync-run";
 import { reconcileActiveRcPublication } from "@/lib/release-rc-reconcile";
 import type { RcBlockSummary } from "@/lib/release-rc";
 import { readProductionTargetKind } from "@/lib/release-production-stop-run";
-import { loadRcBlock } from "@/lib/release-rc-run";
+import { loadLastRcCreationFailure, loadRcBlock } from "@/lib/release-rc-run";
 import { decideReleaseStartMode, type ReleaseStartMode } from "@/lib/release-start-mode";
 
 /**
@@ -71,7 +71,12 @@ async function handleGET(request: NextRequest) {
         if (sync.state !== "synced") return [fullName, { mode: "develop_sync", label: `${sync.label}: ${sync.reason}`, sync }];
         // 公開後の稼働確認で証拠を取れるか（#4712）。開始は止めず、照合が無い場合は開始前に知らせる
         const productionKind = await readProductionTargetKind({ owner, repo, token }, "develop");
-        return [fullName, { mode: "candidate", productionKind, ...(successorOf ? { successorOf } : {}) }];
+        // 理由の表示は補足なので、読めなくても開始は止めない
+        const lastCreationFailure = await loadLastRcCreationFailure(fullName).catch(() => null);
+        return [
+          fullName,
+          { mode: "candidate", productionKind, ...(successorOf ? { successorOf } : {}), ...(lastCreationFailure ? { lastCreationFailure } : {}) },
+        ];
       } catch (error) {
         console.error(`[GET /api/repositories/release/start-mode] ${fullName}:`, error);
         return [fullName, unreadable];

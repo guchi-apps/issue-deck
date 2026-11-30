@@ -22,6 +22,8 @@ type MobileFlowScreenProps = {
   isRefreshing: boolean;
   error: string | null;
   failedRepositories: string[];
+  /** PR一覧の取得に失敗したリポジトリ（#5774） */
+  pullRequestFailedRepositories?: string[];
   /** マージ済みPRまで取得できているか（#1711）。`BranchFlowView`へそのまま渡す */
   mergedPullRequestsLoaded: boolean;
   /** 自動更新の間隔（#1767）。`BranchFlowView`へそのまま渡す */
@@ -56,6 +58,7 @@ export function MobileFlowScreen({
   isRefreshing,
   error,
   failedRepositories,
+  pullRequestFailedRepositories,
   mergedPullRequestsLoaded,
   autoRefreshIntervalMs,
   deployAutoRefreshIntervalMs,
@@ -75,6 +78,7 @@ export function MobileFlowScreen({
       isRefreshing={isRefreshing}
       error={error}
       failedRepositories={failedRepositories}
+      pullRequestFailedRepositories={pullRequestFailedRepositories}
       mergedPullRequestsLoaded={mergedPullRequestsLoaded}
       autoRefreshIntervalMs={autoRefreshIntervalMs}
       deployAutoRefreshIntervalMs={deployAutoRefreshIntervalMs}

@@ -21,8 +21,15 @@ export type PublishAnswer = { questionId: string; choice: string | null; text: s
 export type PublishStartOptions = { bump: BumpKind | null };
 
 export type PublishFlow = {
-  /** 旧方式の開始操作を隠すか（新方式が有効と分かったときだけ。起動そのものはサーバーも拒む） */
+  /** 新方式が有効と分かっているか（旧方式の開始操作を新方式の案内へ置き換える。起動そのものはサーバーも拒む） */
   hidesLegacy: boolean;
+  /**
+   * 切り替え判定の取得状態（#5774）。`ready`以外は新旧のどちらか分からないので、旧方式の操作も
+   * 出さない。対象外のリポジトリは取得せず`ready`
+   */
+  loadState: "loading" | "failed" | "ready";
+  /** 判定の取得に失敗したときの取り直し */
+  retry: () => void;
   view: PublishFlowView | null;
   busy: boolean;
   error: string | null;
@@ -35,6 +42,8 @@ export type PublishFlow = {
  * 同じ取得が3本並んで回る。購読が1つでも残っている間だけ取りに行く。
  */
 const views = new Map<string, PublishFlowView>();
+/** 一度も取得できておらず、直近の取得が失敗したリポジトリ */
+const failures = new Set<string>();
 const listeners = new Map<string, Set<() => void>>();
 const pollers = new Map<string, { timer: ReturnType<typeof setInterval>; intervalMs: number }>();
 
@@ -43,18 +52,31 @@ function isActive(view: PublishFlowView | undefined): boolean {
   return status === "running" || status === "your_turn";
 }
 
+function notify(repo: string) {
+  listeners.get(repo)?.forEach((listener) => listener());
+}
+
 function publish(repo: string, view: PublishFlowView) {
   views.set(repo, view);
-  listeners.get(repo)?.forEach((listener) => listener());
+  failures.delete(repo);
+  notify(repo);
   schedule(repo);
 }
 
 async function reload(repo: string): Promise<void> {
   try {
     const res = await fetch(`/api/repositories/publish-flow?repo=${encodeURIComponent(repo)}`);
-    if (res.ok) publish(repo, (await res.json()) as PublishFlowView);
+    if (res.ok) {
+      publish(repo, (await res.json()) as PublishFlowView);
+      return;
+    }
   } catch {
-    // 取れなければ前回の表示のまま
+    // 下で失敗として扱う
+  }
+  // 取れなければ前回の表示のまま。一度も取れていないときだけ失敗を出す
+  if (!views.has(repo)) {
+    failures.add(repo);
+    notify(repo);
   }
 }
 
@@ -137,6 +159,16 @@ export function usePublishFlow(repositoryFullName: string, enabled = true): Publ
     () => (supported ? (views.get(repositoryFullName) ?? null) : null),
     () => null,
   );
+  const failed = useSyncExternalStore(
+    subscribeRepo,
+    () => supported && failures.has(repositoryFullName),
+    () => false,
+  );
+  const retry = useCallback(() => {
+    failures.delete(repositoryFullName);
+    notify(repositoryFullName);
+    void reload(repositoryFullName);
+  }, [repositoryFullName]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const publicationId = view?.publication?.id;
@@ -162,5 +194,6 @@ export function usePublishFlow(repositoryFullName: string, enabled = true): Publ
     [repositoryFullName, publicationId],
   );
 
-  return { hidesLegacy: view?.enabled === true, view, busy, error, run };
+  const loadState = !supported || view !== null ? "ready" : failed ? "failed" : "loading";
+  return { hidesLegacy: view?.enabled === true, loadState, retry, view, busy, error, run };
 }

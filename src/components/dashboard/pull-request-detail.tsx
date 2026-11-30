@@ -44,6 +44,7 @@ import {
   isOpenReleaseCandidate,
   ReleasePullRequestOverview,
 } from "@/components/dashboard/release-pull-request-overview";
+import { isMergedReleaseCandidate, ReleaseProductionProgress } from "@/components/dashboard/release-production-progress";
 import { ConnectedReleaseReviewSections } from "@/components/dashboard/release-review-sections";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import { VerificationSummaryPanel } from "@/components/dashboard/verification-summary-panel";
@@ -263,6 +264,7 @@ export function PullRequestDetail({
   // 開いている本番PR（#4428）。ヘッダーを短くし、本文の先頭に現在状態・検証・今回の変更を出す。
   // 既存のバッジ・内訳・本文・コメントは、その下の「詳細・履歴」としてそのまま残す
   const releaseCandidate = isOpenReleaseCandidate(pullRequest);
+  const mergedReleaseCandidate = isMergedReleaseCandidate(pullRequest);
   // 取得結果が選択中PRのものか（切り替え直後に前のPRの本文を出さないための保険）
   const currentDetail = detail && detail.id === pullRequest.id ? detail : null;
   // `mergeable`は一覧・詳細のどちらの`summary`にも入っている（#1742）ので、CI失敗と
@@ -437,6 +439,7 @@ export function PullRequestDetail({
 
           {/* 本番PRの状態・主操作・検証・今回の変更は専用の要約が持つ（#4428）。同じ操作を2か所に置かない */}
           {releaseCandidate && <ReleasePullRequestOverview pullRequest={pullRequest} onMerged={onMerged} />}
+          {mergedReleaseCandidate && <ReleaseProductionProgress pullRequest={pullRequest} />}
           {releaseCandidate && <h2 className="-mx-4 border-y bg-muted/50 px-4 py-2 text-xs font-semibold">詳細・履歴</h2>}
 
           {!releaseCandidate && (

@@ -15,7 +15,7 @@ const startPublications = vi.fn(async (targets: { repositoryFullName: string }[]
 vi.mock("@/hooks/use-publish-flow", () => ({
   usePublishFlow: (name: string) => {
     const status = statuses.get(name);
-    return { hidesLegacy: true, view: { publication: status ? { status } : null } };
+    return { hidesLegacy: true, loadState: "ready", view: { publication: status ? { status } : null } };
   },
   startPublications: (targets: { repositoryFullName: string }[]) => startPublications(targets),
 }));
@@ -34,7 +34,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const repository = (name: string) => ({ repositoryFullName: name, deviceBuild: null }) as unknown as BranchFlowRepository;
+const repository = (name: string) => ({ repositoryFullName: name, deviceBuild: null, branchesLoaded: true }) as unknown as BranchFlowRepository;
 const checkbox = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name: `${name}を公開する` });
 
 function openWithBothSelected() {

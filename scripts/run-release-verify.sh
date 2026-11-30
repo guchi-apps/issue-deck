@@ -31,11 +31,39 @@ WORK_ROOT="${ISSUE_DECK_RELEASE_VERIFY_ROOT:-${TMPDIR:-/tmp}/issue-deck-release-
 STEP_TIMEOUT="${ISSUE_DECK_RELEASE_VERIFY_STEP_TIMEOUT_SECONDS:-1500}"
 HEARTBEAT_SECONDS="${ISSUE_DECK_RELEASE_VERIFY_HEARTBEAT_SECONDS:-60}"
 MAC_HOST_NAME="${MAC_HOST:-guchimac-mini}"
+# 最終結果の再送間隔（秒・#5778）。通信エラー・2xx以外ならこの順に待って送り直す。heartbeatは止めた後なので、
+# 合計（送信の打ち切り15秒×6回を含めて約4分）はハートビート切れ（10分）より短く保つ
+REPORT_INTERVALS="${ISSUE_DECK_RELEASE_VERIFY_REPORT_INTERVALS:-5 10 20 40 60}"
+# 届かなかった結果の記録先。`/tmp`は再起動で消えるので`~/.local/state`に置く
+REPORT_LOG_DIR="${ISSUE_DECK_RELEASE_VERIFY_REPORT_LOG_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/issue-deck}"
 
 JOB_ID=""
 JOB_REPORTED=0
 RUNNING_MESSAGE="統合検証を準備しています"
 HEARTBEAT_PID=""
+
+# 最終結果が届かないことの記録（#5778）。tmuxの出力は消えるのでファイルにも残す。失敗しても検証は止めない
+report_log() {
+  local line
+  line="$(date '+%Y-%m-%dT%H:%M:%S%z') job=${JOB_ID} $*"
+  printf '%s\n' "$line" >&2 || true
+  mkdir -p "$REPORT_LOG_DIR" 2>/dev/null && printf '%s\n' "$line" >>"$REPORT_LOG_DIR/release-verify-report.log" 2>/dev/null || true
+}
+
+# report_keep <本文>: 反映されなかった本文を残し、置き場所を記録する
+report_keep() {
+  local file="$REPORT_LOG_DIR/release-verify-report/${JOB_ID}.json"
+  mkdir -p "${file%/*}" 2>/dev/null && printf '%s' "$1" >"$file" 2>/dev/null && report_log "本文を保存しました: $file" || true
+}
+
+# report_post <URL> <秘密> <本文>: 1回送り、応答本文の次の行にHTTPステータス（通信失敗は000）を出す
+report_post() {
+  # シークレットはコマンドライン引数に置かない（`ps`で見えるため）。本文も引数の上限（128KiB）を避けて渡す
+  printf 'Authorization: Bearer %s\n' "$2" |
+    curl --silent --max-time 15 --request POST --header @- \
+      --header 'Content-Type: application/json' --data-binary @<(printf '%s' "$3") \
+      --write-out '\n%{http_code}' "${1%/}/api/dispatch/report" 2>/dev/null || true
+}
 
 # release_verify_report <running|succeeded|failed> <メッセージ> [releaseVerification JSON]
 release_verify_report() {
@@ -49,23 +77,52 @@ release_verify_report() {
   fi
   app_base_url="$(_review_usage_env_value APP_BASE_URL)"
   dispatch_secret="$(_review_usage_env_value DISPATCH_SECRET)"
-  [[ -n "$app_base_url" && -n "$dispatch_secret" ]] || return 0
+  if [[ -z "$app_base_url" || -z "$dispatch_secret" ]]; then
+    [[ "$status" == "running" ]] || report_log "status=$status を送れません（APP_BASE_URLかDISPATCH_SECRETがありません）"
+    return 0
+  fi
   host_name="$(_review_usage_env_value DISPATCH_HOST_NAME)"
   [[ -n "$host_name" ]] || host_name="$(hostname -s 2>/dev/null || printf 'unknown')"
-  command -v jq >/dev/null 2>&1 || return 0
   body="$(jq -nc --arg jobId "$JOB_ID" --arg host "$host_name" --arg status "$status" \
-    --arg message "$message" --arg session "${TMUX_SESSION_NAME:-}" --arg result "$result" \
+    --arg message "$message" --arg session "${TMUX_SESSION_NAME:-}" --rawfile result <(printf '%s' "$result") \
     --argjson progress "$progress" \
     '{jobId: $jobId, host: $host, status: $status}
       + (if $message == "" then {} else {message: $message} end)
       + (if $progress == null then {} else {progress: $progress} end)
       + (if $session == "" then {} else {tmuxSessionName: $session} end)
-      + (if $result == "" then {} else {releaseVerification: ($result | fromjson)} end)')" || return 0
-  # シークレットはコマンドライン引数に置かない（`ps`で見えるため）
-  printf 'Authorization: Bearer %s\n' "$dispatch_secret" |
-    curl --silent --max-time 15 --request POST --header @- \
-      --header 'Content-Type: application/json' --data-binary "$body" \
-      --output /dev/null "${app_base_url%/}/api/dispatch/report" 2>/dev/null || true
+      + (if $result == "" then {} else {releaseVerification: ($result | fromjson)} end)')" || {
+    [[ "$status" == "running" ]] || report_log "status=$status の本文を組み立てられません"
+    return 0
+  }
+  if [[ "$status" == "running" ]]; then
+    # 実行中の報告は1回の失敗で構わない（次の周期で届く）
+    report_post "$app_base_url" "$dispatch_secret" "$body" >/dev/null
+    return 0
+  fi
+  # 最終結果（#5778）: 失われると成功した検証も「中断」になるので、届くまで再送する
+  local response code interval attempt=0
+  local -a intervals
+  read -ra intervals <<<"$REPORT_INTERVALS"
+  for interval in 0 ${intervals[@]+"${intervals[@]}"}; do
+    sleep "$interval"
+    attempt=$((attempt + 1))
+    response="$(report_post "$app_base_url" "$dispatch_secret" "$body")"
+    code="${response##*$'\n'}"
+    if [[ "$code" =~ ^2 ]]; then
+      # 2xxでも`applied:false`はサーバーが捨てている（時間切れで終了済みのジョブなど）。再送しても変わらない
+      if [[ "$response" == *'"applied":false'* ]]; then
+        # 再送で届いた場合は、応答だけが失われた先の試行で反映済みのことがある（#5778）
+        local note=""
+        ((attempt == 1)) || note="（先の試行で反映済みの可能性があります）"
+        report_log "status=$status HTTP=$code サーバーが結果を反映しませんでした${note}: ${response%$'\n'*}"
+        report_keep "$body"
+      fi
+      return 0
+    fi
+    report_log "status=$status HTTP=${code:-000} 送信に失敗しました（${attempt}回目）"
+  done
+  report_log "status=$status HTTP=${code:-000} ${attempt}回送っても届きませんでした"
+  report_keep "$body"
   return 0
 }
 
@@ -113,6 +170,11 @@ cleanup() {
   # ロックは所有者（自分のPID）のときだけ削除する
   [[ -n "$LOCK_DIR" && "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" == "$$" ]] && rm -rf "$LOCK_DIR"
   release_progress_cleanup
+}
+
+# log_excerpt <ファイル>: 要約へ載せる末尾の抜粋。xcodebuildの長い行で`jq`の引数の上限（128KiB）を超えないよう行を切る
+log_excerpt() {
+  tail -n 20 "$1" | tr -d '\000' | evidence_redact | cut -c1-1000
 }
 
 # 検証結果のJSON。state=passed|failed|needs_check|not_applicable
@@ -278,7 +340,7 @@ main() {
     else
       # 取得失敗・設定不足・時間切れ・不合格を区別する（未実施をコード不具合に置き換えない）
       step_kind="$(evidence_classify_step "$step" "$step_code" "$output_file")"
-      summary+="実施・失敗（${step_kind}・終了コード ${step_code}）: ${step}"$'\n'"$(tail -n 20 "$output_file" | tr -d '\000' | evidence_redact)"$'\n'
+      summary+="実施・失敗（${step_kind}・終了コード ${step_code}）: ${step}"$'\n'"$(log_excerpt "$output_file")"$'\n'
       evidence_add_step "$EVIDENCE_FILE" "$step" failed "$step_code" "$step_kind" "$output_file"
       evidence_finish "$EVIDENCE_FILE" failed "$step_kind" "失敗したコマンド: ${step}"
       finish succeeded "統合検証が失敗しました（${step_kind}）: ${step}" "$(result_json failed "$summary" "" "$evidence" "$step_kind")"
@@ -307,8 +369,8 @@ main() {
         summary+="Mac検証: 実施・成功"$'\n'
         mac_result_set passed "Macでのビルド確認に成功しました"
       else
-        summary+="Mac検証: 実施・失敗"$'\n'"$(tail -n 20 "$WORK_ROOT/${repo}-${pr_number}-mac.out" | tr -d '\000' | evidence_redact)"$'\n'
-        mac_result_set failed "$(tail -n 20 "$WORK_ROOT/${repo}-${pr_number}-mac.out" | tr -d '\000' | evidence_redact)"
+        summary+="Mac検証: 実施・失敗"$'\n'"$(log_excerpt "$WORK_ROOT/${repo}-${pr_number}-mac.out")"$'\n'
+        mac_result_set failed "$(log_excerpt "$WORK_ROOT/${repo}-${pr_number}-mac.out")"
         evidence_finish "$EVIDENCE_FILE" failed test_failed "Mac検証の失敗"
         finish succeeded "Mac検証が失敗しました" "$(with_mac "$(result_json failed "$summary" "" "$evidence")")"
         return 0

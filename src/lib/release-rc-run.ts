@@ -26,7 +26,8 @@ import { isLegacyReleaseCandidateHeadRef, legacyReleaseVersionOf, rcBranchName }
 import { developSyncCreateError } from "@/lib/release-develop-sync";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
 import { hasActivePublishApproval } from "@/lib/release-publish-approval-run";
-import { isReleaseFixActive } from "@/lib/release-fix-series";
+import { isReleaseFixActive, toReleaseCandidateFix } from "@/lib/release-fix-series";
+import { sendReleaseCandidateFailurePush } from "@/lib/notifications/release-completion-stop-push";
 import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
 import {
   buildRcFinalizeContract,
@@ -136,6 +137,8 @@ export type RcCandidateView = {
   createdAt: string;
   /** 本番公開の全自動。対象でない候補はnull */
   autoPublish?: { active: boolean; stopCode: string | null; stopReason: string | null } | null;
+  /** この候補の修正が、待っても進まず止まっている（判断待ち・内部確認の停止）。無ければnull（#5773） */
+  stalledFix?: { issueNumber: number; reason: string | null } | null;
   /** 公開準備より後の段階で、有効な公開承認が残っているか */
   publishApproved?: boolean;
   /** 公開準備（#4496）へ渡す契約。現在revisionが合格しているときだけ */
@@ -198,6 +201,33 @@ export async function observeCandidatePullRequest(ctx: Context, sequence: number
   return prs.find((pr) => pr.state === "open") ?? prs[0] ?? null;
 }
 
+const CREATION_FAILED_PREFIX = "候補を作成できませんでした: ";
+const CREATION_EXPIRED_REASON = "候補の作成結果を期限内に受け取れませんでした";
+
+/**
+ * 直近の候補が、作成の失敗・期限切れで消えた場合の理由（#5773）。取り消し扱いの候補は画面の対象から外れるため、
+ * 開始操作のそばに出す。その後に別の候補が作られていれば出さない。
+ */
+export async function loadLastRcCreationFailure(repositoryFullName: string): Promise<string | null> {
+  const latest = await db.releaseCandidate.findFirst({
+    where: { repositoryFullName },
+    orderBy: { sequence: "desc" },
+    select: { phase: true, currentRevision: true, cancelReason: true },
+  });
+  if (latest?.phase !== "cancelled" || latest.currentRevision !== 0 || !latest.cancelReason) return null;
+  const { cancelReason } = latest;
+  return cancelReason.startsWith(CREATION_FAILED_PREFIX) || cancelReason === CREATION_EXPIRED_REASON ? cancelReason : null;
+}
+
+/** 初回の作成が失敗した候補を解放し、通知する。解放できた1回だけ鳴らす */
+async function cancelFailedCreation(row: { id: string; repositoryFullName: string }, cancelReason: string, now: Date): Promise<void> {
+  const updated = await db.releaseCandidate.updateMany({
+    where: { id: row.id, phase: "creating" },
+    data: { phase: "cancelled", activeKey: null, cancelReason: cancelReason.slice(0, 2000), cancelledAt: now },
+  });
+  if (updated?.count === 1) await sendReleaseCandidateFailurePush(row.repositoryFullName, cancelReason);
+}
+
 /** 結果を受け取れないまま期限を過ぎた更新要求を失効させる（同じ候補へやり直せるように） */
 async function expireStalePending(row: CandidateRow, now: Date): Promise<boolean> {
   const stale = row.revisions.filter((r) => isRcRevisionPendingExpired(r, now));
@@ -207,12 +237,7 @@ async function expireStalePending(row: CandidateRow, now: Date): Promise<boolean
     data: { status: "expired", pendingKey: null, failureReason: "workflowの結果を期限内に受け取れませんでした" },
   });
   // 初回の作成が届かなかった候補は、同じリポジトリで作り直せるよう解放する（記録は残す）
-  if (row.currentRevision === 0) {
-    await db.releaseCandidate.updateMany({
-      where: { id: row.id, phase: "creating" },
-      data: { phase: "cancelled", activeKey: null, cancelReason: "候補の作成結果を期限内に受け取れませんでした", cancelledAt: now },
-    });
-  }
+  if (row.currentRevision === 0) await cancelFailedCreation(row, CREATION_EXPIRED_REASON, now);
   return true;
 }
 
@@ -354,12 +379,7 @@ async function failRevision(candidate: CandidateRow, revisionId: string, reason:
     where: { id: revisionId, status: "requested" },
     data: { status: "failed", pendingKey: null, failureReason: reason.slice(0, 2000), ...(runUrl ? { runUrl } : {}) },
   });
-  if (candidate.currentRevision === 0) {
-    await db.releaseCandidate.updateMany({
-      where: { id: candidate.id, phase: "creating" },
-      data: { phase: "cancelled", activeKey: null, cancelReason: `候補を作成できませんでした: ${reason}`.slice(0, 2000), cancelledAt: now },
-    });
-  }
+  if (candidate.currentRevision === 0) await cancelFailedCreation(candidate, `${CREATION_FAILED_PREFIX}${reason}`, now);
 }
 
 async function closeLegacyAfterMigration(ctx: Context, legacyPrNumber: number, sequence: number, newPrNumber: number) {
@@ -374,16 +394,41 @@ async function closeLegacyAfterMigration(ctx: Context, legacyPrNumber: number, s
   await closePullRequest(ctx.owner, ctx.repo, legacyPrNumber, ctx.token);
 }
 
-async function relatedFixPrNumbers(repositoryFullName: string, prNumbers: number[]): Promise<{ fixPrs: number[]; active: boolean }> {
-  if (prNumbers.length === 0) return { fixPrs: [], active: false };
+async function relatedFixPrNumbers(
+  repositoryFullName: string,
+  prNumbers: number[],
+): Promise<{ fixPrs: number[]; active: boolean; stalled: RcCandidateView["stalledFix"] }> {
+  if (prNumbers.length === 0) return { fixPrs: [], active: false, stalled: null };
   const rows = await db.releaseFixSeries.findMany({
     where: { repositoryFullName, OR: [{ releasePrNumber: { in: prNumbers } }, { successorPrNumber: { in: prNumbers } }] },
-    select: { fixPrNumber: true, status: true },
+    select: { fixPrNumber: true, status: true, issueNumber: true, sourceKind: true, stopReason: true, internalStopReason: true },
   });
   return {
+    stalled: await findStalledFix(repositoryFullName, rows),
     fixPrs: rows.filter((r) => r.status !== "stopped" && r.status !== "superseded").flatMap((r) => (r.fixPrNumber === null ? [] : [r.fixPrNumber])),
     active: rows.some((r) => isReleaseFixActive(r.status)),
   };
+}
+
+/** 動いている系列のうち、待っても進まないもの。実行環境の障害は回復すれば自動で再開するので数えない（#5773） */
+async function findStalledFix(
+  repositoryFullName: string,
+  rows: Parameters<typeof toReleaseCandidateFix>[0][],
+): Promise<RcCandidateView["stalledFix"]> {
+  for (const row of rows) {
+    if (!isReleaseFixActive(row.status)) continue;
+    const fix = toReleaseCandidateFix(row);
+    if (!fix?.stalled) continue;
+    if (row.internalStopReason) {
+      const session = await db.releaseFixInternalSession.findFirst({
+        where: { repositoryFullName, issueNumber: row.issueNumber },
+        select: { pauseKind: true },
+      });
+      if (session?.pauseKind === "environment") continue;
+    }
+    return { issueNumber: fix.issueNumber, reason: fix.reason };
+  }
+  return null;
 }
 
 async function buildCandidateView(ctx: Context, row: CandidateRow): Promise<RcCandidateView> {
@@ -445,7 +490,7 @@ async function buildCandidateView(ctx: Context, row: CandidateRow): Promise<RcCa
     phase,
     // 全自動でmainマージ前の間は「公開準備可能」「公開承認待ち」など利用者の操作を思わせる段階名を出さない
     status:
-      row.autoPublishUserId && row.autoPublishStoppedAt === null && ["creating", "review", "preparing", "awaiting_approval"].includes(phase) && status.attention === null
+      row.autoPublishUserId && row.autoPublishStoppedAt === null && ["creating", "review", "preparing", "awaiting_approval"].includes(phase) && status.attention === null && !fix.stalled
         ? { ...status, label: "自動実行中" }
         : status,
     frozenDevelopSha: row.frozenDevelopSha,
@@ -462,6 +507,7 @@ async function buildCandidateView(ctx: Context, row: CandidateRow): Promise<RcCa
       ? { active: row.autoPublishStoppedAt === null, stopCode: row.autoPublishStopCode, stopReason: row.autoPublishStopReason }
       : null,
     publishApproved,
+    stalledFix: fix.stalled,
     production,
     finalizeContract: buildRcFinalizeContract({
       candidate: { id: row.id, sequence: row.sequence, frozenDevelopSha: row.frozenDevelopSha, frozenPrNumbers: frozenPrs.map((p) => p.number) },

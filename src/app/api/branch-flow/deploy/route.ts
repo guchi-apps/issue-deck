@@ -63,6 +63,7 @@ async function handleGET() {
     return token;
   }
 
+  const failedRepositories: string[] = [];
   const results = await Promise.all(
     repositories.map(async (repository): Promise<RepositoryDeployStatus | null> => {
       try {
@@ -87,7 +88,8 @@ async function handleGET() {
           deployRun,
         };
       } catch (error) {
-        // 1リポジトリの取得失敗で画面全体を落とさない。返さなければ従来どおりの表示になる。
+        // 1リポジトリの取得失敗で画面全体を落とさない。失敗したことは返し、「デプロイなし」と区別させる（#5774）
+        failedRepositories.push(repository.fullName);
         console.error(`[GET /api/branch-flow/deploy] ${repository.fullName}:`, error);
         return null;
       }
@@ -96,6 +98,7 @@ async function handleGET() {
 
   const response: BranchFlowDeployResponse = {
     repositories: results.filter((result) => result !== null),
+    failedRepositories,
     fetchedAt: new Date().toISOString(),
   };
   return NextResponse.json(response);
