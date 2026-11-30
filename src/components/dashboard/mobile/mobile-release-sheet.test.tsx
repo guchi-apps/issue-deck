@@ -167,3 +167,37 @@ describe("MobileReleaseSheet iOSへの反映欄（#3579）", () => {
     expect(triggerRelease).toHaveBeenCalledWith(undefined, true);
   });
 });
+
+describe("MobileReleaseSheet mainマージ後の進捗カード（#5765）", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("リリースPRが無くても、進行中の全自動の候補のカードを出す", async () => {
+    const candidate = {
+      id: "c1",
+      label: "RC 12",
+      phase: "deploying",
+      prNumber: 123,
+      branch: "release-rc/12",
+      frozenPrs: [],
+      approvedExtraPrs: [],
+      revisions: [],
+      status: { status: "deploying", label: "本番反映中", attention: null },
+      autoPublish: { active: true, stopCode: null, stopReason: null },
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        String(url).startsWith("/api/repositories/release/rc?")
+          ? new Response(JSON.stringify({ candidate, legacy: null, caller: { supported: true }, finalization: null }))
+          : new Response("{}", { status: 404 }),
+      ),
+    );
+    render(<MobileReleaseSheet {...baseProps} repository={makeRepository("guchi-apps/issue-deck")} releaseStatus={makeStatus()} />);
+    expect(await screen.findByTestId("release-auto-publish-card")).toBeTruthy();
+    expect(screen.getByText("本番へ反映しています")).toBeTruthy();
+  });
+});

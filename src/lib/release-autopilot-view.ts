@@ -5,6 +5,7 @@
 import { reviewBlockOf, type AutopilotStopReason } from "@/lib/release-autopilot";
 import { describeAutoPublishDetails, type AutoPublishDetail, type AutoPublishRevision } from "@/lib/release-autopilot-details";
 import type { RcFinalizationOverview } from "@/lib/release-finalize-run";
+import type { ProductionStopReason } from "@/lib/release-production-stop";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 export type AutoPublishViewInput = {
@@ -16,6 +17,8 @@ export type AutoPublishViewInput = {
   importing: boolean;
   /** 本番の稼働確認が止まっている */
   productionStopped: boolean;
+  /** 稼働確認が止まった理由。内訳に出す */
+  productionStopReason?: ProductionStopReason | null;
   verification: ReleaseVerificationSummary | null;
   /** 現在時刻。全体レビューが進まないことの判定（#5695）に使う。nullなら判定しない */
   nowMs?: number | null;
@@ -133,6 +136,7 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     candidateCreatedAt: input.candidateCreatedAt,
     verification: input.verification,
     finalization: input.finalization,
+    productionStopReason: input.productionStopReason,
     nowMs: input.nowMs,
   });
   const steps = AUTO_PUBLISH_STEPS.map((label, i) => ({
@@ -154,7 +158,11 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     const rerunBlocked = resume?.rerun != null && integrationPending(input.verification);
     return {
       mode: "stopped",
-      headline: preMerge ? (STOP_HEADLINE[code as AutopilotStopReason] ?? "自動公開を停止しました") : "稼働確認が止まっています",
+      headline: preMerge
+        ? (STOP_HEADLINE[code as AutopilotStopReason] ?? "自動公開を停止しました")
+        : input.phase === "deploying"
+          ? "本番反映が止まっています"
+          : "稼働確認が止まっています",
       note: preMerge
         ? [
             auto.stopReason,

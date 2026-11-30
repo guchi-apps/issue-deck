@@ -1,9 +1,11 @@
 /**
  * 本番公開の全自動カードの「今の工程の内訳」（#5759）。画面が既に読んでいる記録（候補・公開準備・検証）
  * だけから作る。**進捗率・残り時間は作らない**（数が分かるものの件数と経過時間だけを出す）。
- * 出すのはmainマージまで——カードはPRがマージされる前しか表示されない。
+ * mainマージ後（本番反映・稼働確認。#5765）は稼働確認の記録を出し、止まっていても内訳は残す。
  */
 import type { RcCiCheck, RcFinalizationOverview } from "@/lib/release-finalize-run";
+import { formatTimeOfDay } from "@/lib/format-date-time";
+import { PRODUCTION_STOP_TEXT, type ProductionStopReason } from "@/lib/release-production-stop";
 import type { ReleaseVerificationSection, ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 import { formatReleaseElapsed, viewReleaseProgress } from "@/lib/release-verification-progress";
 
@@ -31,6 +33,8 @@ export type AutoPublishDetailInput = {
   verification: ReleaseVerificationSummary | null;
   /** 未取得（読み込み中）はnull・省略 */
   finalization?: RcFinalizationOverview | null;
+  /** 稼働確認が止まった理由（#4712）。止まっていなければnull */
+  productionStopReason?: ProductionStopReason | null;
   nowMs?: number | null;
 };
 
@@ -173,6 +177,68 @@ function approvalDetails(input: AutoPublishDetailInput): AutoPublishDetails {
   };
 }
 
+/** デプロイの段階で止まる理由。表示する値 */
+const DEPLOY_STOP_VALUE: Partial<Record<ProductionStopReason, string>> = {
+  deploy_failed: "失敗",
+  deploy_cancelled: "取消",
+  deploy_not_started: "未起動",
+  source_unpublished: "公開未確認",
+};
+
+type Production = NonNullable<RcFinalizationOverview["production"]>;
+
+/**
+ * 本番デプロイの行。記録は成否と実行ログだけで「実行中」と「順番待ち」の区別が無いので、
+ * 止まっていない未成功は「結果待ち」（実行ログがある）と「起動待ち」（まだ無い）に分けるに留める
+ */
+function deployRow(production: Production, stop: ProductionStopReason | null): AutoPublishDetail {
+  const source = production.targetKind === "source_publish_only";
+  const label = source ? "ソース公開" : "本番デプロイ";
+  const href = production.deployRunUrl;
+  if (production.method === "publication_suspended") return { label, state: "done", value: "対象外" };
+  if (production.targetKind === "unknown") return { label: "本番反映", state: "warn", value: "方式を判定できません" };
+  const stopped = stop ? DEPLOY_STOP_VALUE[stop] : undefined;
+  if (stop && stopped) return { label, href, state: "failed", value: stopped, note: PRODUCTION_STOP_TEXT[stop].cause };
+  if (production.method || (!source && production.deploySucceeded)) return { label, href, state: "done", value: "成功" };
+  const note = production.waitingReason === "deploy_not_succeeded" || production.waitingReason === "source_not_published" ? production.waitingLabel : null;
+  return href ? { label, href, state: "running", value: "結果待ち", note } : { label, state: "waiting", value: "起動待ち", note };
+}
+
+function verificationRow(production: Production, stop: ProductionStopReason | null): AutoPublishDetail {
+  const label = "稼働版の確認";
+  if (production.method) return { label, state: "done", value: "確認済み", note: production.methodLabel };
+  if (stop && !DEPLOY_STOP_VALUE[stop]) {
+    return { label, state: "failed", value: PRODUCTION_STOP_TEXT[stop].label, note: production.waitingLabel ?? PRODUCTION_STOP_TEXT[stop].cause };
+  }
+  const deploys = production.targetKind === "deploy_version_check" || production.targetKind === "deploy_without_version_check";
+  if (stop || (deploys && !production.deploySucceeded)) return { label, state: "waiting", value: "反映後に実行" };
+  return { label, state: "running", value: "確認中", note: production.waitingLabel };
+}
+
+function productionDetails(input: AutoPublishDetailInput): AutoPublishDetails {
+  if (!input.finalization) return { details: [], loading: true, elapsed: null };
+  const production = input.finalization.production;
+  if (!production) {
+    return { loading: false, elapsed: null, details: [{ label: "本番デプロイ", state: "waiting", value: "状況を確認中" }] };
+  }
+  const stop = input.productionStopReason ?? null;
+  const details: AutoPublishDetail[] = [
+    { label: "mainへマージ", state: "done", value: production.mergeSha.slice(0, 7) },
+    deployRow(production, stop),
+    verificationRow(production, stop),
+  ];
+  const probe = production.probe;
+  if (probe && !production.method) {
+    const value = probe.status === "match" ? "一致" : probe.status === "mismatch" ? "不一致" : "取得できません";
+    details.push({ label: "公開URLの照合", state: probe.status === "match" ? "done" : "warn", value, note: probe.detail, href: probe.url });
+  }
+  if (production.attestation) details.push({ label: "人の確認", state: "done", value: "記録済み" });
+  if (production.lastObservedAt && !production.method) {
+    details.push({ label: "最後の確認", state: "waiting", value: formatTimeOfDay(production.lastObservedAt) });
+  }
+  return { details, loading: false, elapsed: null };
+}
+
 export function describeAutoPublishDetails(input: AutoPublishDetailInput): AutoPublishDetails {
   const pending = input.revisions?.filter((revision) => revision.status === "requested").at(-1);
   if (input.phase === "review") {
@@ -187,6 +253,7 @@ export function describeAutoPublishDetails(input: AutoPublishDetailInput): AutoP
     }
     return { details: rows, loading: input.running && input.verification === null, elapsed: null };
   }
+  if (input.phase === "deploying" || input.phase === "verifying_production") return productionDetails(input);
   if (!input.running) return NONE;
   if (input.phase === "creating") {
     return {

@@ -28,6 +28,7 @@ export function autoPublishViewOf(
     publishApproved: candidate.publishApproved === true,
     importing: candidate.revisions.some((revision) => revision.status === "requested"),
     productionStopped: Boolean(candidate.production?.stopReason),
+    productionStopReason: candidate.production?.stopReason ?? null,
     verification,
     nowMs,
     revisions: candidate.revisions,
