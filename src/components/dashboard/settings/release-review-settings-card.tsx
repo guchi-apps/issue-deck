@@ -6,14 +6,17 @@ import { ShieldCheck } from "lucide-react";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import { ScopeChip, SettingField, SettingsCard } from "@/components/dashboard/settings/ai-model-layout";
 import {
-  CLAUDE_LOCAL_MODEL_OPTIONS,
-  CODEX_LOCAL_MODEL_OPTIONS,
+  BULK_RESERVE_MODEL_GROUPS,
+  describeBulkReserveModel,
   type ClaudeLocalModel,
   type CodexLocalModel,
 } from "@/lib/app-settings";
@@ -22,7 +25,10 @@ import { clientErrorMessage } from "@/lib/client-error-message";
 import {
   RELEASE_REVIEW_AGENT_OPTIONS,
   RELEASE_REVIEW_HOST_AUTO,
+  RELEASE_REVIEW_MODEL_INHERIT,
   describeReleaseReviewEffectiveHosts,
+  releaseReviewModelPatch,
+  releaseReviewModelValue,
   type ReleaseReviewAgentSetting,
   type ReleaseReviewHostStatus,
 } from "@/lib/release-review-execution";
@@ -43,7 +49,8 @@ type Values = {
 const ENDPOINT = "/api/settings/release-review-execution";
 
 /**
- * 本番レビュー（リリース候補の統合検証・全体レビュー）の担当と実行ホスト（#5721）。
+ * 本番レビュー（リリース候補の統合検証・全体レビュー）のモデルと実行ホスト（#5721・#5754）。
+ * モデルの選択が担当（Claude Code／Codex）も決めるので、欄は1つにする。
  * 値の取得・保存とも専用APIで完結し、変えた時点で保存する（区分下部の保存バーには載らない）。
  */
 export function ReleaseReviewSettingsCard() {
@@ -95,6 +102,8 @@ export function ReleaseReviewSettingsCard() {
       ? [...hosts, { name: values.host, label: values.host, online: false, verify: false, review: false, codex: false }]
       : hosts;
   const effective = describeEffective(values, hostOptions);
+  const modelValue = values ? releaseReviewModelValue(values) : RELEASE_REVIEW_MODEL_INHERIT;
+  const inheritLabel = RELEASE_REVIEW_AGENT_OPTIONS[0].label;
 
   return (
     <SettingsCard
@@ -104,7 +113,7 @@ export function ReleaseReviewSettingsCard() {
       iconClassName="bg-rose-500/15 text-rose-700 dark:text-rose-300"
       title="本番レビュー"
       scope={<ScopeChip tone="rose">リリース候補の統合検証・全体レビュー</ScopeChip>}
-      description="developからmainへ出すリリース候補の検証です。iOSのビルド確認など、Macで動かしたい検証があるときはMac miniを選べます。全リポジトリ共通で、変えた時点で保存されます。"
+      description="developからmainへ出すリリース候補の検証です。全体レビューに使うAIのモデルと、実行するホストを選びます。iOSのビルド確認など、Macで動かしたい検証があるときはMac miniを選べます。全リポジトリ共通で、変えた時点で保存されます。"
     >
       {values === null ? (
         <p className="text-xs text-muted-foreground">{error ?? "読み込み中…"}</p>
@@ -113,32 +122,34 @@ export function ReleaseReviewSettingsCard() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-3">
               <SettingField
-                id="release-review-agent"
-                label="全体レビューの担当"
+                id="release-review-model"
+                label="全体レビューのモデル"
                 badge={values.agent === "inherit" ? <ScopeChip tone="primary">追従</ScopeChip> : <ScopeChip tone="amber">個別設定</ScopeChip>}
-                help={values.agent === "inherit" ? `今: ${values.inheritedAssignee}（アプリ内AI「原因診断・新規アプリ相談」のモデルで決まります）` : "差分全体を1回で見る重い判断です。統合検証はAIを使わないため、担当の影響を受けません。"}
+                help={values.agent === "inherit" ? `今: ${values.inheritedAssignee}（アプリ内AI「原因診断・新規アプリ相談」の設定で決まります）。モデルを直接選ぶこともできます。` : "差分全体を1回で見る重い判断です。統合検証はAIを使わないため、モデルの影響を受けません。"}
               >
-                <Select value={values.agent} disabled={saving} onValueChange={(value) => save({ agent: value as ReleaseReviewAgentSetting })}>
-                  <SelectTrigger id="release-review-agent" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{RELEASE_REVIEW_AGENT_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+                <Select
+                  value={modelValue}
+                  disabled={saving}
+                  onValueChange={(value) => {
+                    const patch = releaseReviewModelPatch(value);
+                    if (patch) save(patch);
+                  }}
+                >
+                  <SelectTrigger id="release-review-model" className="w-full">
+                    <SelectValue>{modelValue === RELEASE_REVIEW_MODEL_INHERIT ? inheritLabel : describeBulkReserveModel(modelValue)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={RELEASE_REVIEW_MODEL_INHERIT}>{inheritLabel}</SelectItem>
+                    {BULK_RESERVE_MODEL_GROUPS.map((group) => (
+                      <SelectGroup key={group.label}>
+                        <SelectSeparator />
+                        <SelectLabel>{group.label}</SelectLabel>
+                        {group.options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+                      </SelectGroup>
+                    ))}
+                  </SelectContent>
                 </Select>
               </SettingField>
-              {values.agent === "claude" && (
-                <SettingField id="release-review-claude-model" label="モデル">
-                  <Select value={values.claudeModel} disabled={saving} onValueChange={(value) => save({ claudeModel: value as ClaudeLocalModel })}>
-                    <SelectTrigger id="release-review-claude-model" className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>{CLAUDE_LOCAL_MODEL_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-                  </Select>
-                </SettingField>
-              )}
-              {values.agent === "codex" && (
-                <SettingField id="release-review-codex-model" label="モデル">
-                  <Select value={values.codexModel} disabled={saving} onValueChange={(value) => save({ codexModel: value as CodexLocalModel })}>
-                    <SelectTrigger id="release-review-codex-model" className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>{CODEX_LOCAL_MODEL_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-                  </Select>
-                </SettingField>
-              )}
             </div>
 
             <div className="flex flex-col gap-3">
@@ -211,5 +222,5 @@ export function ReleaseReviewSettingsCard() {
 function describeEffective(values: Values | null, hosts: ReleaseReviewHostStatus[]): string {
   if (!values) return "";
   const { verify, review } = describeReleaseReviewEffectiveHosts({ hosts, setting: values, agent: values.effectiveAgent });
-  return `統合検証 → ${verify}／全体レビュー → ${review}／全体レビューの担当 ${values.effectiveAssignee}`;
+  return `統合検証 → ${verify}／全体レビュー → ${review}／全体レビューのモデル ${values.effectiveAssignee}`;
 }
