@@ -249,7 +249,7 @@ export function MobileReleaseSheet({
                           : "本番公開を開始"}
                 </Button>
               )}
-              {!publishFlow.hidesLegacy && !deviceBuild && (startUnknown || (startMode?.mode === "candidate" && (startMode.successorOf || productionKindNotice(startMode.productionKind)))) && (
+              {!publishFlow.hidesLegacy && !deviceBuild && (startUnknown || (startMode?.mode === "candidate" && (startMode.successorOf || startMode.lastCreationFailure || productionKindNotice(startMode.productionKind)))) && (
                 <ReleaseBlockNotice
                   repositoryFullName={repository.fullName}
                   startMode={startMode}

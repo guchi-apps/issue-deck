@@ -59,6 +59,14 @@ export function ReleaseBlockNotice({
   }
 
   const contractNotice = !block && startMode?.mode === "candidate" ? productionKindNotice(startMode.productionKind) : null;
+  if (!block && startMode?.mode === "candidate" && startMode.lastCreationFailure) {
+    return (
+      <p role="alert" className={cn("break-words text-xs text-destructive", className)} data-testid="release-creation-failure">
+        前回の{startMode.lastCreationFailure}。「本番公開を開始」でやり直せます。
+        {contractNotice && <span className="block text-amber-700 dark:text-amber-300">稼働確認: {contractNotice}</span>}
+      </p>
+    );
+  }
   if (!block && startMode?.mode === "candidate" && !startMode.successorOf && contractNotice) {
     return (
       <p className={cn("break-words text-xs text-amber-700 dark:text-amber-300", className)} data-testid="release-contract-notice">

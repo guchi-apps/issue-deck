@@ -20,6 +20,8 @@ export type ReleaseStartMode =
   | {
       mode: "candidate";
       successorOf?: RcBlockSummary;
+      /** 直近の候補の作成が失敗・期限切れだった理由（#5773） */
+      lastCreationFailure?: string;
       /**
        * developの配布workflowの方式（#4713の判定）。照合が無いまま公開すると公開URLの照合か人の確認が要り、
        * 無ければ稼働確認で止まるので、開始前に知らせる（#4712）。読めなければnull、未取得なら省略

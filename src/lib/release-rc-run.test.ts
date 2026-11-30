@@ -102,6 +102,8 @@ vi.mock("@/lib/dispatch/release-verify-jobs", () => ({ requestReleaseVerifyJob: 
 vi.mock("@/lib/dispatch/release-review-start", () => ({ requestReleaseReviewAfterIntegration: mocks.reviewJob }));
 
 vi.mock("@/lib/release-fix-series-run", () => ({ closeFixSeriesForCancelledCandidate: (...a: unknown[]) => (mocks.closeSeries as (...x: unknown[]) => unknown)(...a) }));
+const failurePush = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/notifications/release-completion-stop-push", () => ({ sendReleaseCandidateFailurePush: failurePush }));
 import {
   cancelReleaseRc,
   createReleaseRc,
@@ -237,6 +239,7 @@ describe("createReleaseRc", () => {
     mocks.candidateFindUnique.mockImplementation(async ({ where }: { where: { id?: string } }) =>
       where.id ? candidateRow({ phase: "creating", currentRevision: 0, revisions: [{ id: "r1", revision: 1, status: "requested" }] }) : null,
     );
+    mocks.candidateUpdateMany.mockResolvedValue({ count: 1 });
     expect(await createReleaseRc({ ...ctx, userId: "u1", requestKey: "key-000001" })).toEqual({ ok: false, error: "dispatch_failed" });
     expect(mocks.revisionUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "r1", status: "requested" }, data: expect.objectContaining({ status: "failed", pendingKey: null }) }),
@@ -244,6 +247,8 @@ describe("createReleaseRc", () => {
     expect(mocks.candidateUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ phase: "cancelled", activeKey: null }) }),
     );
+    // 取り消し扱いの候補は画面から外れるので、通知で知らせる（#5773）
+    expect(failurePush).toHaveBeenCalledWith("o/r", expect.stringContaining("候補を作成できませんでした"));
   });
 });
 
