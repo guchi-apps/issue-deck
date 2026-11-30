@@ -155,6 +155,24 @@ export async function requestReleaseVerifyJob(
   }
 }
 
+/**
+ * 統合検証ジョブの終了報告を、**ジョブを終了扱いにする前に**保存する（#5778）。保存に失敗したら例外を
+ * そのまま投げ、受け口が500を返してランナーに再送させる（ジョブは未終了のまま残る）。対象外の種別・
+ * 担当ホスト以外・終了済み（時間切れなど）のジョブでは何もしない
+ */
+export async function saveReleaseVerifyReport(
+  jobId: string,
+  hostName: string,
+  status: "succeeded" | "failed" | "skipped",
+  message: string | null,
+  body: unknown,
+): Promise<void> {
+  const job = await db.dispatchJob.findUnique({ where: { id: jobId } });
+  if (job?.kind !== "RELEASE_VERIFY" || job.claimedByHost !== hostName) return;
+  if (job.status !== "CLAIMED" && job.status !== "RUNNING") return;
+  await applyReleaseVerifyReport(job, status, message, body);
+}
+
 const REPORTABLE_STATES = ["passed", "failed", "needs_check", "not_applicable"] as const;
 
 /**
