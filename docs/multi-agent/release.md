@@ -1501,6 +1501,10 @@ GitHubのマージ事実は古いpreparing/awaiting_approvalより優先して�
 - **修正はDeskMiniのジョブ`RELEASE_FIX`**（`scripts/run-release-fix.sh`）。依頼した時点の先端に直して
   `release-fix/<番号>-<回>`へpushするだけで、**リリースブランチへ取り込むのはサーバー**（`fix.ts`）。
   取り込んだらheadが変わるので点検からやり直す
+- **期限切れで終わったジョブへ遅れて届いた報告は、修正の結果として保存しない**（#5753）。ジョブは
+  `already_finished`で上書きされないため、保存するとジョブは時間切れなのに修正は取り込まれる食い違いになる。
+  その修正は「結果が届かなかった」失敗として扱う。保存した直後にジョブが期限切れになった競合も、受け口が
+  ジョブの終了を書き込めなかった時点で保存を戻して揃える（`applyReleaseFixReport`→`finishReleaseFixReportDelivery`）
 - **確認の要る変更かは差分のパスと中身で決める**（`fix-risk.ts`）。セッションの自己申告は使わない
 - ランナーが使えるツールは`Read`・`Grep`・`Glob`・`Edit`・`Write`だけ（Bash・MCPなし）。指示にはレビュー指摘など
   リポジトリ由来の文が入るため。コミットとpushはスクリプトが行う
