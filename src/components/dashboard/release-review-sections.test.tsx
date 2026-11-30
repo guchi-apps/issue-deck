@@ -133,7 +133,7 @@ describe("ReleaseReviewSections", () => {
     expect(titles).toEqual(["今必要な対応", "個別PRレビュー", "統合検証", "全体レビュー"]);
   });
 
-  it("相手側未実装の注記は未確認ではなく注記として別枠に出す（#5253）", () => {
+  it("相手側未実装の注記は未確認ではなく注記として別枠に出す（#5253）", async () => {
     render(
       <ReleaseReviewSections
         repositoryFullName="guchi-apps/aide"
@@ -146,6 +146,8 @@ describe("ReleaseReviewSections", () => {
         changes={loadedChanges([])}
       />,
     );
+    // 修正の記録を読み終えてから結果を出す（#5774）
+    await screen.findByText(/相手側未実装の注記 1件/);
     const ai = row("全体レビュー");
     expect(within(ai).getByText(/相手側未実装の注記 1件/)).toBeTruthy();
     expect(within(ai).getByText(/morrow#683 open/)).toBeTruthy();
@@ -321,7 +323,7 @@ describe("ReleaseReviewSections", () => {
     expect(within(ai).queryByText(/developへ入れてから作り直します/)).toBeNull();
   });
 
-  it("未確認範囲が残る結果から、詳細を開かずに再実行できる。統合検証の結果待ちの間は押せない（#4632）", () => {
+  it("未確認範囲が残る結果から、詳細を開かずに再実行できる。統合検証の結果待ちの間は押せない（#4632）", async () => {
     const aiReview = section({
       state: "needs_check",
       reason: "未確認範囲があります: 統合検証の結果待ち",
@@ -340,18 +342,20 @@ describe("ReleaseReviewSections", () => {
         />,
       );
     const waiting = view(section({ kind: "integration", state: "running" }));
+    await screen.findByTestId("review-rerun-panel");
     const waitingButton = within(screen.getByTestId("review-rerun-panel")).getByRole("button") as HTMLButtonElement;
     expect(waitingButton.disabled).toBe(true);
     expect(screen.getByText(/統合検証の完了を待っています/)).toBeTruthy();
     waiting.unmount();
 
     view(section({ kind: "integration", state: "passed", updatedAt: "2026-10-13T10:51:00.000Z" }));
+    await screen.findByTestId("review-rerun-panel");
     const readyButton = within(screen.getByTestId("review-rerun-panel")).getByRole("button") as HTMLButtonElement;
     expect(readyButton.disabled).toBe(false);
     expect(readyButton.textContent).toContain("証跡を更新");
   });
 
-  it("開始待ちのまま進まない全体レビュー（#5480）に再実行を出し、「自動で再評価中」と見せない", () => {
+  it("開始待ちのまま進まない全体レビュー（#5480）に再実行を出し、「自動で再評価中」と見せない", async () => {
     const aiReview = section({
       state: "waiting",
       updatedAt: "2000-01-01T00:00:00.000Z",
@@ -385,6 +389,7 @@ describe("ReleaseReviewSections", () => {
         changes={loadedChanges([])}
       />,
     );
+    await screen.findByTestId("review-rerun-panel");
     const button = within(screen.getByTestId("review-rerun-panel")).getByRole("button") as HTMLButtonElement;
     expect(button.disabled).toBe(false);
     expect(screen.getByText(/待っても自動では始まらない/)).toBeTruthy();
@@ -407,6 +412,7 @@ describe("ReleaseReviewSections", () => {
         changes={loadedChanges([])}
       />,
     );
+    await screen.findByTestId("review-rerun-panel");
     const button = within(screen.getByTestId("review-rerun-panel")).getByRole("button");
     fireEvent.click(button);
     fireEvent.click(button);
@@ -658,7 +664,7 @@ describe("describeReviewCoverage（#4615）", () => {
     expect(describeReviewCoverage({ coverage: null, reviewedFiles: null, totalFiles: 120 })).toContain("実績不明");
   });
 
-  it("AIの指摘とユーザー判断を分けて出し、公開後作業を配布済みとは扱わない（#4657）", () => {
+  it("AIの指摘とユーザー判断を分けて出し、公開後作業を配布済みとは扱わない（#4657）", async () => {
     const base = "3f2a91c".padEnd(40, "0");
     const finding = {
       id: "R-0000aa",
@@ -713,6 +719,7 @@ describe("describeReviewCoverage（#4615）", () => {
         changes={loadedChanges([])}
       />,
     );
+    await screen.findAllByText("止める理由: 必須の配布の欠落");
     const ai = row("全体レビュー");
     // AIの原判定はそのまま残る
     expect(within(ai).getAllByText("止める理由: 必須の配布の欠落")).toHaveLength(2);

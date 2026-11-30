@@ -426,6 +426,8 @@ export type ReleaseFixOverviewState = {
   contents: ReturnType<typeof classifyReleaseContents>;
   /** 表示中の検証結果が修正前のリリースのものか */
   previousResults: boolean;
+  /** 修正の記録をまだ読めていない。表示中の検証結果が修正前のものか分からない（#5774） */
+  seriesPending: boolean;
   acceptExtra: (seriesId: string) => Promise<void>;
   /** 修正系列の記録を取り直す（再開・引き継ぎの後） */
   reload: () => void;
@@ -558,6 +560,7 @@ export function useReleaseFixOverview({
     setCompletionRun,
     contents,
     previousResults,
+    seriesPending,
     acceptExtra,
     reload: () => setTick((n) => n + 1),
   };
@@ -1085,7 +1088,10 @@ export function ReleaseFixOverviewPanel({
   reloadToken,
   onPreviousResultsChange,
   headRef,
+  publishBlock,
 }: {
+  /** 候補の状態が分からない間は「公開操作待ち」にしないための理由（#5774） */
+  publishBlock?: { next: RcPublishNext; message: string } | null;
   repositoryFullName: string;
   pullRequestNumber: number;
   headRef?: string;
@@ -1093,14 +1099,17 @@ export function ReleaseFixOverviewPanel({
   verificationError: string | null;
   changes: UseReleaseChangesResult;
   reloadToken?: number;
-  /** 表示中の検証結果が修正前のリリースのものか。trueの間、呼び出し側は結果を履歴の折りたたみへ移す */
-  onPreviousResultsChange?: (previous: boolean) => void;
+  /**
+   * 表示中の検証結果が修正前のリリースのものか。trueの間、呼び出し側は結果を履歴の折りたたみへ移す。
+   * `null`は修正の記録の読み込み中で、結果をまだ現在のものとして出さない（#5774）
+   */
+  onPreviousResultsChange?: (previous: boolean | null) => void;
 }) {
-  const state = useReleaseFixOverview({ repositoryFullName, pullRequestNumber, verification, verificationError, changes, reloadToken, headRef });
-  const { previousResults } = state;
+  const state = useReleaseFixOverview({ repositoryFullName, pullRequestNumber, verification, verificationError, changes, reloadToken, headRef, publishBlock });
+  const { previousResults, seriesPending } = state;
   useEffect(() => {
-    onPreviousResultsChange?.(previousResults);
-  }, [previousResults, onPreviousResultsChange]);
+    onPreviousResultsChange?.(seriesPending ? null : previousResults);
+  }, [previousResults, seriesPending, onPreviousResultsChange]);
 
   return (
     <div className="flex flex-col text-xs" data-testid="release-fix-overview">

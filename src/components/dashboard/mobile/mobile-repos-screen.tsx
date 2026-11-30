@@ -76,7 +76,12 @@ export function MobileReposScreen({
 
   // 本番ワークフローの進捗を一覧で把握できるようにする（#1117）。取得はこの画面を
   // 開いている間だけで、`idle`のリポジトリはAPIが返さないためバッジも出ない。
-  const { data: releaseStatuses } = useRepositoryReleaseStatuses(repositories.length > 0, {
+  const {
+    data: releaseStatuses,
+    failedRepositories: releaseFailedRepositories,
+    error: releaseStatusError,
+    refetch: refetchReleaseStatuses,
+  } = useRepositoryReleaseStatuses(repositories.length > 0, {
     activeIntervalMs: ACTIVE_POLL_INTERVAL_MS,
   });
   const releaseBadgeByRepo = useMemo(() => {
@@ -170,6 +175,21 @@ export function MobileReposScreen({
       </div>
 
       <div className="flex-1 overflow-y-auto border-t px-4 pt-3 pb-4">
+        {/* バッジが無いことを「動きなし」と読ませない（#5774） */}
+        {repositories.length > 0 && releaseStatuses === null && (
+          releaseStatusError ? (
+            <div className="mb-2 flex flex-wrap items-center gap-2 px-2 text-xs">
+              <p role="alert" className="text-destructive">リリース状況を取得できませんでした</p>
+              <button type="button" className="min-h-11 text-primary hover:underline" onClick={() => void refetchReleaseStatuses()}>
+                もう一度取得
+              </button>
+            </div>
+          ) : (
+            <p className="mb-2 px-2 text-xs text-muted-foreground" role="status">
+              リリース状況を読み込み中...
+            </p>
+          )
+        )}
         {repositories.length === 0 ? (
           <div className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
             まだリポジトリと連携していません。
@@ -192,6 +212,7 @@ export function MobileReposScreen({
               {filtered.map((repo) => {
                 const color = getRepoColor(repo.fullName);
                 const releaseBadge = releaseBadgeByRepo.get(repo.fullName);
+                const releaseFailed = releaseFailedRepositories?.includes(repo.fullName) ?? false;
                 const hasStateIcons =
                   repo.archived || repo.private || isRepositoryAutomationUnsupported(repo);
                 return (
@@ -213,7 +234,7 @@ export function MobileReposScreen({
                         </span>
                         <span className="truncate">{repo.name}</span>
                       </span>
-                      {(releaseBadge || hasStateIcons) && (
+                      {(releaseBadge || releaseFailed || hasStateIcons) && (
                         <span className="flex shrink-0 items-center gap-1.5 pl-2">
                           {releaseBadge && (
                             <span
@@ -224,6 +245,9 @@ export function MobileReposScreen({
                             >
                               {releaseBadge.label}
                             </span>
+                          )}
+                          {releaseFailed && (
+                            <span className="text-[10px] text-muted-foreground">状況を取得できず</span>
                           )}
                           {hasStateIcons && (
                             <span className="flex items-center gap-1 text-muted-foreground">

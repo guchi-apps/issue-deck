@@ -38,7 +38,7 @@ function publication(extra: Partial<PublicationView> = {}): PublicationView {
 }
 
 function flow(pub: PublicationView | null, run = vi.fn()): PublishFlow {
-  return { hidesLegacy: true, view: { available: true, enabled: true, publication: pub }, busy: false, error: null, run };
+  return { hidesLegacy: true, loadState: "ready", retry: () => {}, view: { available: true, enabled: true, publication: pub }, busy: false, error: null, run };
 }
 
 describe("publishScreenState（#5715）", () => {

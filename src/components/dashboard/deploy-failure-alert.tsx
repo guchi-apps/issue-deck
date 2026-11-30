@@ -170,8 +170,15 @@ export function DeployFailureAlert({
           </a>
           <span className="ml-1.5 text-muted-foreground">（修正だけの公開として、点検から本番反映まで同じ流れで出し直します）</span>
         </p>
-      ) : (
+      ) : publishFlow.loadState === "ready" ? (
         <DeployRecoverySeriesPanel repositoryFullName={repositoryFullName} runId={runId} block={compact} />
+      ) : (
+        // 新旧どちらの直し方か分かるまでは操作を出さない（#5774）
+        <p className="text-sm text-muted-foreground">
+          {publishFlow.loadState === "failed"
+            ? "公開方式を取得できないため、修正の操作を出していません。"
+            : "公開方式を読み込み中..."}
+        </p>
       )}
 
       <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2", compact && "flex-col items-stretch")}>
@@ -183,7 +190,7 @@ export function DeployFailureAlert({
           isPending={isPending}
           onTriggered={onTriggered}
         />
-        {!publishFlow.hidesLegacy && <DeployRecoveryDialog repositoryFullName={repositoryFullName} block={compact} />}
+        {!publishFlow.hidesLegacy && publishFlow.loadState === "ready" && <DeployRecoveryDialog repositoryFullName={repositoryFullName} block={compact} />}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           {runId !== null && (
             <button

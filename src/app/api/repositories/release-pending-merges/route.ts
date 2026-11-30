@@ -108,6 +108,8 @@ async function handleGET() {
     return token;
   }
 
+  // 状況を取れなかったリポジトリ（#5774。画面が「動きなし」と読まないよう返す）
+  const failedRepositories: string[] = [];
   const results = await Promise.all(
     repositories.map(async (repository): Promise<RepositoryReleaseStatus | null> => {
       try {
@@ -299,6 +301,7 @@ async function handleGET() {
           `[GET /api/repositories/release-pending-merges] ${repository.fullName}:`,
           error,
         );
+        failedRepositories.push(repository.fullName);
         return null;
       }
     }),
@@ -306,5 +309,6 @@ async function handleGET() {
 
   return NextResponse.json({
     releaseStatuses: results.filter((result): result is RepositoryReleaseStatus => result !== null),
+    failedRepositories,
   });
 }

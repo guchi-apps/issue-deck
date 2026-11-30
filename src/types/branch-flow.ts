@@ -182,6 +182,8 @@ export type RepositoryDeployStatus = {
 
 export type BranchFlowDeployResponse = {
   repositories: RepositoryDeployStatus[];
+  /** 取得に失敗したリポジトリ（#5774。「デプロイなし」と区別する）。古い応答には無い */
+  failedRepositories?: string[];
   /** 取得時刻（ISO8601） */
   fetchedAt: string;
 };
@@ -569,6 +571,9 @@ export type BranchFlowRelease = {
  */
 export type ReleaseBlockedReason =
   | "branches-unloaded"
+  | "branches-loading"
+  | "deploy-loading"
+  | "deploy-unknown"
   | "no-workflow"
   | "release-in-progress"
   | "nothing-to-release"
@@ -645,6 +650,11 @@ export type BranchFlowRepository = {
    * developとの差分は出ないため、リリースの可否とは関係が無い。
    */
   canTriggerDeploy: boolean;
+  /**
+   * 本番デプロイの状態がまだ分からない（#5774）。`loading`は取得中、`failed`は取得失敗。
+   * この間は「本番反映」と言い切らず、リリース・再デプロイを開始させない。分かっていればnull・省略
+   */
+  deployUnknown?: "loading" | "failed" | null;
   /**
    * developへマージの段階まで進んでいるはずなのに、ブランチもPRも見つからないIssue。
    * 「関連が付いていない」ことを隠さないために出す。

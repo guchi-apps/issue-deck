@@ -115,6 +115,8 @@ type NotificationState = {
    * 左メニューで非表示にしたリポジトリは除く。
    */
   releaseNeedsUser: ReleaseNeedsUserCounts | null;
+  /** リリース状況の初回取得の状態（#5774）。`ready`以外の間は件数が無くても「動きなし」ではない */
+  releaseStatusState: "loading" | "failed" | "ready";
   /**
    * 「確認を追う対象」に選んだリポジトリの、未確認のリリース件数（#2951・#2930）。
    * 左メニュー「リリース履歴」行とスマホのフッター「リリース」タブのバッジに使う。
@@ -152,6 +154,7 @@ const EMPTY_STATE: NotificationState = {
   releaseMergePending: null,
   releaseActivity: null,
   releaseNeedsUser: null,
+  releaseStatusState: "ready",
   releaseUncheckedCount: null,
   refresh: () => {},
   isFetching: false,
@@ -245,7 +248,13 @@ export function NotificationProvider({
   // 載せたリポジトリ（`subpc`・`vps`）が通知から丸ごと抜け落ちる。実際にどのリポジトリを
   // 対象にするかはAPI側が`release-develop-to-main.yml`の実在で決める。
   const hasConnectedRepository = repositories.length > 0;
-  const { data: releaseStatuses, refetch } = useRepositoryReleaseStatuses(hasConnectedRepository);
+  const {
+    data: releaseStatuses,
+    error: releaseStatusError,
+    refetch,
+  } = useRepositoryReleaseStatuses(hasConnectedRepository);
+  const releaseStatusState =
+    !hasConnectedRepository || releaseStatuses !== null ? "ready" : releaseStatusError ? "failed" : "loading";
   // 「確認を追う対象」に選んだリポジトリは`ConnectedRepository.releaseCheckSince`として
   // クライアントがすでに持っているため、対象0件ならAPIへ一切問い合わせない（#2951の計画
   // レビュー指摘。対象があるリポジトリぶん、5分ごとに最大5ページのGitHub API呼び出しが
@@ -365,6 +374,7 @@ export function NotificationProvider({
       releaseMergePending: countReleaseMergePending(visibleReleaseStatuses),
       releaseActivity: countReleaseActivity(visibleReleaseStatuses),
       releaseNeedsUser: countReleaseNeedsUser(visibleReleaseStatuses),
+      releaseStatusState,
       releaseUncheckedCount,
       refresh: () => void refresh(),
       // PR一覧の取得は投げっぱなしなので、回転が止まる条件にこちらも入れる
@@ -380,6 +390,7 @@ export function NotificationProvider({
     dismiss,
     restore,
     visibleReleaseStatuses,
+    releaseStatusState,
     issues,
     repositories,
     releaseUncheckedCount,

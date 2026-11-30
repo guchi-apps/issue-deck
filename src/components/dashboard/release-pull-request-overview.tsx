@@ -84,8 +84,9 @@ function ReleaseCandidateChecks({ pullRequest }: { pullRequest: PullRequestSumma
     .filter((c) => c.key !== "ci" && c.key !== "code")
     .map(withPublishNoteOnPendingConflict);
   const open = checks.find((check) => check.key === openKey) ?? null;
-  // 自分自身が候補として見つからないとき、別の候補（古い候補など）の結果を現在値として出さない
-  const candidateIsSelf = release.candidate?.number === pullRequest.number;
+  // 自分自身が候補として見つからないとき、別の候補（古い候補など）の結果を現在値として出さない。
+  // 読み込み中・取得失敗は、その表示（取得中・取得不可）をそのまま出す（#5774）
+  const useAsIs = source.status !== "loaded" || release.candidate?.number === pullRequest.number;
 
   return (
     <div className="@container" data-testid="release-candidate-checks">
@@ -93,13 +94,13 @@ function ReleaseCandidateChecks({ pullRequest }: { pullRequest: PullRequestSumma
         {checks.map((check) => (
           <CheckButton
             key={check.key}
-            check={candidateIsSelf || !check.common ? check : unavailable(check)}
+            check={useAsIs || !check.common ? check : unavailable(check)}
             expanded={openKey === check.key}
             onToggle={() => setOpenKey(openKey === check.key ? null : check.key)}
           />
         ))}
       </div>
-      {open && <CheckDetail check={candidateIsSelf || !open.common ? open : unavailable(open)} />}
+      {open && <CheckDetail check={useAsIs || !open.common ? open : unavailable(open)} />}
     </div>
   );
 }
@@ -119,9 +120,9 @@ function unavailable(check: MergeCheckItem): MergeCheckItem {
   return {
     ...check,
     mark: "–",
-    state: "取得中",
+    state: "結果なし",
     tone: "muted",
-    reason: "このPRの検証結果は取得中です（別の候補の結果は使いません）",
+    reason: "このPRの検証結果がありません（別の候補の結果は使いません）",
     evidence: null,
   };
 }
@@ -197,6 +198,8 @@ export function ReleasePullRequestOverview({
   const legacy = rc.overview?.legacy?.prNumber === number ? rc.overview.legacy : null;
   // 新方式の候補のブランチなのに、候補の取得結果がまだ届いていない間（失敗は含めない）
   const rcPending = isRcReleaseCandidateHeadRef(headRef) && rc.overview === null && rc.error === null;
+  // 新方式の候補で、候補の記録がまだ無い（読み込み中・取得失敗）。新旧・工程が決まらないので操作を出さない（#5774）
+  const rcUnknown = isRcReleaseCandidateHeadRef(headRef) && rc.overview === null;
   // 公開できる工程か（#4635）。サーバーのマージAPIと同じ判定。旧方式はundefined、取得前はnull（推測で公開可にしない）
   const publishDecision = decidePublishForPullRequest(pullRequest, rc.overview);
   const publishBlock = publishDecision && !publishDecision.ok ? { next: publishDecision.next, message: publishDecision.message } : null;
@@ -217,6 +220,8 @@ export function ReleasePullRequestOverview({
     importedPrs,
   });
   const { openPullRequest } = useReferenceNavigation();
+  // 修正の記録を読むまでは、表示中の結果が修正前のものか分からないので現在の結果として使わない（#5774）
+  const currentVerification = state.previousResults || state.seriesPending ? null : verification;
   // 工程はPR一覧と同じ入力（`releaseChecks`）から作る（#5076）。候補の記録だけは、操作後・進行中に取り直す
   // 候補の状況（`useReleaseRc`）の新しい値で置き換え、承認の直後に古い「公開承認待ち」が残らないようにする
   const journey = resolvePullRequestJourney(
@@ -266,13 +271,13 @@ export function ReleasePullRequestOverview({
   };
   // 本番公開の全自動の候補は、工程と操作をカードにまとめる。動いている間（mainマージ前）は手動の操作を出さない
   const autoNow = useNow(30_000, Boolean(rcCandidate?.autoPublish));
-  const autoView = autoPublishViewOf(rcCandidate, state.previousResults ? null : verification, autoNow);
+  const autoView = autoPublishViewOf(rcCandidate, currentVerification, autoNow);
   const hideManual = autoView?.hideManual === true;
   // 新方式の候補では、修正の自動継続の入口を「おまかせで公開承認まで進める」1つにする（#5138・#5369）。
   // 自動修正で解消できない要確認（指摘0件）のときは、ボタンでなく再実行・判断への案内を出す
   const autoProceedMode =
-    rcCandidate !== null && autoView === null && !state.previousResults && verification !== null
-      ? decideAutoProceedMode(verification, state.completionRun?.active ?? false)
+    rcCandidate !== null && autoView === null && currentVerification !== null
+      ? decideAutoProceedMode(currentVerification, state.completionRun?.active ?? false)
       : null;
   const autoProceed = autoProceedMode === "table" || autoProceedMode === "start";
   // 新方式の候補で工程が出ている間は、状態・次の手を「いま・担当・次」に一本化する（#5290）
@@ -296,7 +301,7 @@ export function ReleasePullRequestOverview({
   const moreCount = (manualPublish ? 1 : 0) + (waiverInMore ? 1 : 0) + (cancelInMore ? 1 : 0);
 
   return (
-    <ReleaseReadOnlyContext.Provider value={hideManual}>
+    <ReleaseReadOnlyContext.Provider value={hideManual || rcUnknown}>
     <div className="-mx-4 flex flex-col gap-3 border-b px-4 py-4 text-xs" data-testid="release-pull-request-overview">
       {/* 正式タイトルとリポジトリ名は共通詳細の見出しが持つ（#4463）。ここはブランチ情報だけを出す */}
       {rcCandidate ? (
@@ -381,12 +386,28 @@ export function ReleasePullRequestOverview({
             )}
           </div>
         )}
+        {rcUnknown &&
+          (rc.error ? (
+            <div className="flex flex-wrap items-center gap-2" data-testid="release-rc-unavailable">
+              <p role="alert" className="break-words text-destructive">
+                {rc.error}。確認できるまで本番公開の操作は出しません。
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={rc.reload}>
+                もう一度取得
+              </Button>
+            </div>
+          ) : (
+            <p className="flex items-center gap-1.5 text-muted-foreground" role="status" data-testid="release-rc-loading">
+              <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+              候補の状態を読み込み中... 確認できるまで本番公開の操作は出しません。
+            </p>
+          ))}
         {rcCandidate && autoView && (
           <>
             <ReleaseAutoPublishCard
               candidate={rcCandidate}
               repositoryFullName={repositoryFullName}
-              verification={state.previousResults ? null : verification}
+              verification={currentVerification}
               finalization={rc.overview?.finalization ?? null}
               onChanged={rc.reload}
             />
@@ -396,17 +417,17 @@ export function ReleasePullRequestOverview({
             </Button>
           </>
         )}
-        {autoProceedMode !== null && verification && (
+        {autoProceedMode !== null && currentVerification && (
           <ReleaseAutoProceedPanel
             repositoryFullName={repositoryFullName}
             pullRequestNumber={number}
-            verification={verification}
+            verification={currentVerification}
             onRunStarted={state.setCompletionRun}
             onReload={reload}
             manualHref="#release-candidate-verification"
           />
         )}
-        {!hideManual && (
+        {!hideManual && !rcUnknown && (
         <ReleaseFixSummary
           state={state}
           showPhases
@@ -456,7 +477,9 @@ export function ReleasePullRequestOverview({
 
       <section id="release-candidate-verification" aria-label="現在候補の検証" className="flex scroll-mt-4 flex-col gap-2 rounded-[10px] border bg-card p-3.5">
         <h3 className="text-sm font-semibold">現在候補の検証</h3>
-        {state.previousResults ? (
+        {state.seriesPending ? (
+          <p className="text-muted-foreground">検証結果を読み込み中...</p>
+        ) : state.previousResults ? (
           // 修正後の候補が未作成・取得中の間は、旧候補の成功や指摘を現在値として代用しない（#4428）
           <p className="text-muted-foreground">
             修正を反映したリリース候補はまだできていません（修正前の結果は下の履歴にあります）。
@@ -468,7 +491,7 @@ export function ReleasePullRequestOverview({
           repositoryFullName={repositoryFullName}
           pullRequestNumber={number}
           headRef={headRef}
-          verification={verification}
+          verification={state.seriesPending ? null : verification}
           verificationError={error}
           changes={changes}
           onReload={reload}

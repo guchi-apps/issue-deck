@@ -72,6 +72,7 @@ type Options = {
 export function useRepositoryReleaseStatuses(enabled: boolean, options: Options = {}) {
   const { intervalMs = DEFAULT_INTERVAL_MS, activeIntervalMs } = options;
   const [data, setData] = useState<RepositoryReleaseStatus[] | null>(null);
+  const [failedRepositories, setFailedRepositories] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
@@ -91,8 +92,11 @@ export function useRepositoryReleaseStatuses(enabled: boolean, options: Options 
         timeoutMs: SLOW_FETCH_TIMEOUT_MS,
       });
       if (!res.ok) throw new Error(`取得に失敗しました (${res.status})`);
-      const json = (await res.json()) as { releaseStatuses: RepositoryReleaseStatus[] };
-      if (mountedRef.current) setData(json.releaseStatuses);
+      const json = (await res.json()) as { releaseStatuses: RepositoryReleaseStatus[]; failedRepositories?: string[] };
+      if (mountedRef.current) {
+        setData(json.releaseStatuses);
+        setFailedRepositories(json.failedRepositories ?? []);
+      }
       return json.releaseStatuses;
     } catch (err) {
       if (mountedRef.current) setError(clientErrorMessage(err));
@@ -139,5 +143,5 @@ export function useRepositoryReleaseStatuses(enabled: boolean, options: Options 
     };
   }, [enabled, intervalMs, activeIntervalMs, load]);
 
-  return { data, isLoading, error, refetch: load };
+  return { data, failedRepositories, isLoading, error, refetch: load };
 }
