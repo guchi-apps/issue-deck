@@ -607,7 +607,7 @@ macmini（`DISPATCH_HOST_NAME=macmini`）にはnode・pnpm・jq・gh・GNU `time
 
 ## 既存検証の棚卸し（重複実装しない）
 
-- `ci.yml`: `lint-and-build`・`docs-sync-check`・`workflow-expression-length-check`（`scripts/ci/run-required-checks.mjs`）。リリースPRのheadに対するCIは、同じSHAなら統合検証の証跡として再利用する（PR2で実装済み）
+- `ci.yml`: `lint`・`typecheck`・`unit-tests`・`build`（まとめ役が`lint-and-build`。#5786）・`docs-sync-check`・`workflow-expression-length-check`（`scripts/ci/run-required-checks.mjs`）。リリースPRのheadに対するCIは、同じSHAなら統合検証の証跡として再利用する（PR2で実装済み）
 - Mac検証: `ios/scripts/remote-build-check.sh`（#3846・PR #4214）は署名なしビルドのみ。**ビルド成功を実機確認・TestFlight配布成功と混同しない。** 同じbase/head SHAに紐づけて接続済み（PR2）
 
 ## 残作業
@@ -619,7 +619,7 @@ macmini（`DISPATCH_HOST_NAME=macmini`）にはnode・pnpm・jq・gh・GNU `time
 ## 統合ビルドの検証用環境（#4331）
 
 IssueDeckの `pnpm run build:ci` / `pnpm build:ci` は、更新済みサブPCの
-`run-required-checks.mjs --group lint-and-build --check build` を統合worktree内で実行する。
+`run-required-checks.mjs --group build` を統合worktree内で実行する。
 ビルド用envは通常CIと同じ `ci/required-checks.json` の `build.env` が正本で、
 ビルド子プロセスだけへ適用する。本番用の秘密鍵や `.env` はコピーしない。
 テスト・報告処理・他リポジトリのコマンドは従来どおりで、この設定を適用しない。

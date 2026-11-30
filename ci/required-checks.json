@@ -1,12 +1,15 @@
 {
-  "$comment": "develop向けPRの必須検査の正本（#4065）。GitHub Actions（.github/workflows/ci.yml）が scripts/ci/run-required-checks.mjs 経由でこの定義を実行する。検査を足すときはここへ足し、ワークフロー側へ直接ステップを書かない。groups のキーは ci.yml のジョブ名と一致させる（lint-and-build はブランチ保護の必須チェック名）。通知・情報提供だけのジョブ（workflow-drift-notice・notify）はここへ入れない。",
+  "$comment": "develop向けPRの必須検査の正本（#4065）。GitHub Actions（.github/workflows/ci.yml）が scripts/ci/run-required-checks.mjs 経由でこの定義を実行する。検査を足すときはここへ足し、ワークフロー側へ直接ステップを書かない。groups のキーは ci.yml のジョブ名と一致させる。aggregates はまとめ役のジョブ名と、その結果をまとめるグループ（lint-and-build はブランチ保護の必須チェック名。#5786）。VITEST_SHARD は ci.yml の分割実行だけが渡し、未指定なら全件を実行する。通知・情報提供だけのジョブ（workflow-drift-notice・notify）はここへ入れない。",
   "schemaVersion": 1,
   "runtime": {
     "node": "24",
     "packageManager": "pnpm"
   },
+  "aggregates": {
+    "lint-and-build": ["lint", "typecheck", "unit-tests", "build"]
+  },
   "groups": {
-    "lint-and-build": {
+    "lint": {
       "needsDependencies": true,
       "checks": [
         {
@@ -14,9 +17,26 @@
           "name": "MySQL移行SQLの引用符を検査",
           "run": "node scripts/check-migration-sql-quoting.mjs"
         },
-        { "id": "lint", "name": "Lint", "run": "pnpm lint" },
-        { "id": "typecheck", "name": "Typecheck", "run": "pnpm typecheck" },
-        { "id": "unit-tests", "name": "Unit tests", "run": "pnpm test:unit" },
+        { "id": "lint", "name": "Lint", "run": "pnpm lint" }
+      ]
+    },
+    "typecheck": {
+      "needsDependencies": true,
+      "checks": [{ "id": "typecheck", "name": "Typecheck", "run": "pnpm typecheck" }]
+    },
+    "unit-tests": {
+      "needsDependencies": true,
+      "checks": [
+        {
+          "id": "unit-tests",
+          "name": "Unit tests",
+          "run": "pnpm test:unit ${VITEST_SHARD:+--shard=$VITEST_SHARD}"
+        }
+      ]
+    },
+    "build": {
+      "needsDependencies": true,
+      "checks": [
         {
           "id": "build",
           "name": "Build",

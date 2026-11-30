@@ -512,7 +512,9 @@ async function resolveSync(ctx: Context, publication: Publication, mergeSha: str
   const ci = await fetchPullRequestCiState(ctx.owner, ctx.repo, pr.number, ctx.token);
   if (fixes.some((f) => f.mode === "sync" && f.status === "applied" && f.resultSha === pr.head.sha)) {
     if (pr.labels?.some((l) => SYNC_HOLD_LABELS.includes(l.name))) return held();
-    const result = judgeCi(ci.ciChecks, { beforeVersionBump: false, unmetRequired: [] });
+    // 必須チェックのまとめ役は他の検査が終わるまで作られないため、現れたチェックだけで合格にしない（#5786）
+    const unmet = await fetchUnmetRequiredChecks(ctx.owner, ctx.repo, "develop", pr.head.sha, ctx.token);
+    const result = judgeCi(ci.ciChecks, { beforeVersionBump: false, unmetRequired: unmet?.map((c) => c.name) ?? null });
     if (result.state === "failed") return stop(publication, `develop戻しの競合解消後にCIが失敗しました: ${result.message}`);
     if (result.state === "waiting" || ci.mergeable !== true) return wait(publication);
     await mergePullRequest(ctx.owner, ctx.repo, pr.number, ctx.token, pr.head.sha);
