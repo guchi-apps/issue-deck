@@ -273,6 +273,14 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
     expect(jobUpdateMany).not.toHaveBeenCalled();
   });
 
+  it("続きは、途中で設定を変えても始めたジョブの担当・モデルで積む（#5762）", async () => {
+    settingFindUnique.mockResolvedValue({ releaseReviewAgent: "claude", releaseReviewClaudeModel: "opus" });
+    hostFindMany.mockResolvedValue([live("subpc")]);
+    jobCreate.mockResolvedValue({ id: "j3", targetHost: "subpc" });
+    await applyReleaseReviewReport({ ...job, codexModel: "gpt-6.1-terra" }, "succeeded", null, partial(3));
+    expect(jobCreate.mock.calls[0][0].data).toMatchObject({ agent: "codex", codexModel: "gpt-6.1-terra", claudeModel: null });
+  });
+
   it("続きを積むとき、自動再評価・自動再実行の印は持ち越す（#5707）", async () => {
     hostFindMany.mockResolvedValue([live("subpc")]);
     jobCreate.mockResolvedValue({ id: "j3", targetHost: "subpc" });
