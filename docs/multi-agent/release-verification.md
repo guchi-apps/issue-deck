@@ -605,6 +605,10 @@ macmini（`DISPATCH_HOST_NAME=macmini`）にはnode・pnpm・jq・gh・GNU `time
 | kurashio・pi0w・signaly | `python3 -m venv`＋pip/pytest | **未確認**（macminiのPythonと依存の可否） | 未確認のまま。実走して分かったら本表を更新する |
 | 上記以外のpnpm・npm系 | `build:ci`など | DB不要のため通る見込み（実走で確認） | 指定なし |
 
+### 実プロセスを起動するテストには制限時間を指定する（#5783）
+
+統合検証がMac miniで走ると、同じテストがCIでは通っていてもvitest既定の5秒を超えることがある（単独で1.8秒のgit操作のテストが、混雑時に5.6秒かかった）。`git`・`bash`などを起動して単独で1秒以上かかるテストは、`describe`の`{ timeout }`（`describe`の無いファイルはimport直後の`vi.setConfig`）で指定する。目安は1秒以上で10秒、1.5秒以上で30秒。`vitest.config.ts`の全体の既定値は変えない。時間は`pnpm exec vitest run --reporter=json --outputFile=<ファイル>`でテストごとに測れる。
+
 ## 既存検証の棚卸し（重複実装しない）
 
 - `ci.yml`: `lint-and-build`・`docs-sync-check`・`workflow-expression-length-check`（`scripts/ci/run-required-checks.mjs`）。リリースPRのheadに対するCIは、同じSHAなら統合検証の証跡として再利用する（PR2で実装済み）
