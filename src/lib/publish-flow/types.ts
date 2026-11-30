@@ -66,6 +66,11 @@ export type PublicationView = {
   kind: "release" | "hotfix";
   /** 前の版へ戻している・戻したタグ（#5715） */
   rollbackTag: string | null;
+  /**
+   * 戻すデプロイの起動を依頼したが、始まったかをまだ確かめられていない（「デプロイ失敗」の質問が開いたまま。
+   * #5748）。この間は「見届けています」と出さない
+   */
+  rollbackUnconfirmed: boolean;
   /** 利用者が選んだ版の上げ方。nullは自動判定（#5715） */
   bumpKind: keyof typeof PUBLISH_BUMP_LABELS | null;
   /** 公開に含む変更（PR・Issueの番号。#5715の完了画面で出す） */

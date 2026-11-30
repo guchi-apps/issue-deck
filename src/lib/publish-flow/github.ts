@@ -1,4 +1,6 @@
 /** 新方式の公開フロー（#5713）だけが使うGitHub呼び出し。他の呼び出しは`lib/github/`の既存関数を使う */
+import type { DeployRunObservation } from "@/lib/deploy-recovery-series";
+import { isRollbackDeployRunTitle } from "@/lib/deploy-rollback-run";
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
 
@@ -74,4 +76,40 @@ export async function findRecentOpenIssueByMarker(owner: string, repo: string, m
   if (!res.ok) throw await failure(res, url);
   const body: { number: number; body?: string | null }[] = await res.json();
   return body.find((issue) => issue.body?.includes(marker))?.number ?? null;
+}
+
+/**
+ * この公開が依頼した「前の版へ戻すデプロイ」の実行（#5748）。戻すデプロイはmainで起動するので、実行の
+ * `head_sha`は起動時点のmainの先端になる。マージ後にmainが進むとマージコミットのSHAでは引けないため、
+ * 手動起動の実行を新しい順に読み、題（`rollback <タグ> <公開のID>`）で選ぶ
+ */
+export async function fetchRollbackRuns(owner: string, repo: string, publicationId: string, token: string): Promise<DeployRunObservation[]> {
+  const url = `${GITHUB_API}/repos/${owner}/${repo}/actions/workflows/deploy.yml/runs?event=workflow_dispatch&per_page=30`;
+  const res = await githubFetch(url, token);
+  if (res.status === 404) return [];
+  if (!res.ok) throw await failure(res, url);
+  const body: {
+    workflow_runs?: {
+      id: number;
+      html_url: string;
+      created_at?: string;
+      head_sha: string;
+      status: string;
+      conclusion: string | null;
+      run_attempt?: number;
+      display_title?: string;
+    }[];
+  } = await res.json();
+  return (body.workflow_runs ?? [])
+    .filter((run) => isRollbackDeployRunTitle(run.display_title) && run.display_title!.split(" ").includes(publicationId))
+    .map((run) => ({
+      id: run.id,
+      htmlUrl: run.html_url,
+      createdAt: run.created_at ?? "",
+      headSha: run.head_sha,
+      status: run.status,
+      conclusion: run.conclusion,
+      attempt: run.run_attempt ?? 1,
+      title: run.display_title,
+    }));
 }

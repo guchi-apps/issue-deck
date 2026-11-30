@@ -190,7 +190,11 @@ function ActivePublication({ publication, flow }: { publication: PublicationView
         )}
       </div>
       {publication.rollbackTag && (
-        <p className="text-muted-foreground">前の版{publication.rollbackTag}へ戻すデプロイを見届けています</p>
+        <p className="text-muted-foreground">
+          {publication.rollbackUnconfirmed
+            ? `前の版${publication.rollbackTag}へ戻すデプロイの起動を確認しています。起動していなければ数分後にもう一度選べます`
+            : `前の版${publication.rollbackTag}へ戻すデプロイを見届けています`}
+        </p>
       )}
       <Steps publication={publication} />
       {publication.status === "running" && <Checks publication={publication} />}

@@ -10,6 +10,7 @@ import {
   type DeployFailureClassification,
 } from "@/lib/deploy-failure-kind";
 import { db } from "@/lib/db";
+import { isRollbackDeployRunTitle } from "@/lib/deploy-rollback-run";
 import { enqueueDispatchJob } from "@/lib/dispatch/jobs";
 import { buildDeployRecoveryIssueSection, DEPLOY_FAILURE_FIX_TITLE_PREFIX } from "@/lib/deploy-failure";
 import {
@@ -551,7 +552,8 @@ export async function fetchDeployRunsForSha(
   sha: string,
   token: string,
 ): Promise<DeployRunObservation[]> {
-  return fetchWorkflowRunsForSha(owner, repo, "deploy.yml", sha, token);
+  // 前の版へ戻すデプロイは、このSHAの版の本番反映ではない（#5748）
+  return (await fetchWorkflowRunsForSha(owner, repo, "deploy.yml", sha, token)).filter((run) => !isRollbackDeployRunTitle(run.title));
 }
 
 /** 指定したworkflowファイルの、そのコミットのrun（#4713でソース配布の`release-artifacts.yml`にも使う） */
