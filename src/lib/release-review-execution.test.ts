@@ -4,6 +4,8 @@ import {
   describeReleaseReviewEffectiveHosts,
   pickReleaseReviewTargetHost,
   readReleaseReviewTarget,
+  releaseReviewModelPatch,
+  releaseReviewModelValue,
 } from "./release-review-execution";
 import { resolveReleaseReviewAssignee } from "./release-review-assignee";
 
@@ -21,6 +23,28 @@ describe("readReleaseReviewTarget", () => {
       host: "auto",
       claudeModel: "sonnet",
     });
+  });
+});
+
+describe("全体レビューのモデルの選択値（#5754）", () => {
+  const models = { claudeModel: "opus", codexModel: "gpt-6.2-sol" } as const;
+
+  it("担当に対応するモデルを1つの値にする", () => {
+    expect(releaseReviewModelValue({ agent: "inherit", ...models })).toBe("inherit");
+    expect(releaseReviewModelValue({ agent: "claude", ...models })).toBe("claude:opus");
+    expect(releaseReviewModelValue({ agent: "codex", ...models })).toBe("codex:gpt-6.2-sol");
+  });
+
+  it("選んだ値から、担当と選んだ側のモデルだけを保存する", () => {
+    expect(releaseReviewModelPatch("inherit")).toEqual({ agent: "inherit" });
+    expect(releaseReviewModelPatch("claude:fable")).toEqual({ agent: "claude", claudeModel: "fable" });
+    expect(releaseReviewModelPatch("codex:gpt-6-luna")).toEqual({ agent: "codex", codexModel: "gpt-6-luna" });
+  });
+
+  it("読めない値は保存しない", () => {
+    expect(releaseReviewModelPatch("")).toBeNull();
+    expect(releaseReviewModelPatch("claude:haiku")).toBeNull();
+    expect(releaseReviewModelPatch("codex:opus")).toBeNull();
   });
 });
 

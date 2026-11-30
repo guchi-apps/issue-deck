@@ -1,6 +1,8 @@
 import {
   CLAUDE_LOCAL_MODEL_DEFAULT,
   CODEX_MODEL_DEFAULT,
+  encodeBulkReserveModel,
+  parseBulkReserveModelChoice,
   parseClaudeLocalModel,
   parseCodexLocalModel,
   type ClaudeLocalModel,
@@ -77,6 +79,33 @@ export function readReleaseReviewTarget(
     host: parseReleaseReviewHost(setting?.releaseReviewHost) ?? d.host,
     hostFallback: typeof setting?.releaseReviewHostFallback === "boolean" ? setting.releaseReviewHostFallback : d.hostFallback,
   };
+}
+
+/**
+ * 設定カードの「全体レビューのモデル」（#5754）。担当とモデルを1つの選択欄にまとめるための値で、
+ * `inherit`か`<agent>:<model>`（一括予約と同じ形式。選択肢は`BULK_RESERVE_MODEL_GROUPS`）。
+ * 保存先は担当とモデルの別々の列のままで、画面の外にこの形は持ち出さない。
+ */
+export const RELEASE_REVIEW_MODEL_INHERIT = "inherit";
+
+export function releaseReviewModelValue(
+  setting: Pick<ReleaseReviewTargetSetting, "agent" | "claudeModel" | "codexModel">,
+): string {
+  if (setting.agent === "claude") return encodeBulkReserveModel({ agent: "claude", model: setting.claudeModel });
+  if (setting.agent === "codex") return encodeBulkReserveModel({ agent: "codex", model: setting.codexModel });
+  return RELEASE_REVIEW_MODEL_INHERIT;
+}
+
+/** 選んだ値を保存する項目へ直す。選ばなかった側のモデルは変えない。読めない値は`null` */
+export function releaseReviewModelPatch(
+  value: string,
+): Partial<Pick<ReleaseReviewTargetSetting, "agent" | "claudeModel" | "codexModel">> | null {
+  if (value === RELEASE_REVIEW_MODEL_INHERIT) return { agent: "inherit" };
+  const choice = parseBulkReserveModelChoice(value);
+  if (!choice) return null;
+  return choice.agent === "claude"
+    ? { agent: "claude", claudeModel: choice.model }
+    : { agent: "codex", codexModel: choice.model };
 }
 
 export type ReleaseReviewHostPick = { host: string } | { host: null; reason: string };
