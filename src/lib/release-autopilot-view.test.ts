@@ -116,3 +116,19 @@ describe("describeAutoPublishView: 修正が止まっている候補（#5773）"
     expect(describeAutoPublishView(input({ phase: "deploying", stalledFix }))!.mode).toBe("running");
   });
 });
+
+describe("稼働確認が止まった工程（#5765）", () => {
+  it("段階が稼働確認でも、デプロイの失敗は本番反映の工程に付ける", () => {
+    const view = describeAutoPublishView({
+      phase: "verifying_production",
+      autoPublish: { active: true, stopCode: null, stopReason: null },
+      publishApproved: true,
+      importing: false,
+      productionStopped: true,
+      productionStopReason: "deploy_failed",
+      verification: null,
+    })!;
+    expect(view.headline).toBe("本番反映が止まっています");
+    expect(view.steps.map((step) => step.state)).toEqual(["done", "done", "done", "done", "failed", "todo"]);
+  });
+});

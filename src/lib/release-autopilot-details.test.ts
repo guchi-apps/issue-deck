@@ -76,9 +76,61 @@ describe("describeAutoPublishDetails", () => {
     expect(stalled.details[2]).toMatchObject({ state: "stalled", value: "応答なし" });
   });
 
-  it("mainマージ後の工程と、停止中の公開準備には内訳を出さない", () => {
-    for (const overrides of [{ phase: "deploying" }, { phase: "verifying_production" }, { running: false }]) {
+  it("完了と、停止中の公開準備には内訳を出さない", () => {
+    for (const overrides of [{ phase: "completed" }, { phase: "preparing", running: false }]) {
       expect(describeAutoPublishDetails(input(overrides))).toMatchObject({ details: [], loading: false });
     }
+  });
+});
+
+describe("describeAutoPublishDetails（mainマージ後。#5765）", () => {
+  const production = (overrides: object = {}) =>
+    ({
+      production: {
+        mergeSha: "a1b2c3d4e5",
+        targetKind: "deploy_version_check",
+        deploySucceeded: false,
+        deployRunUrl: null,
+        waitingReason: "deploy_not_succeeded",
+        waitingLabel: "対象コミットのdeployが成功していません",
+        method: null,
+        methodLabel: null,
+        probe: null,
+        attestation: null,
+        lastObservedAt: null,
+        ...overrides,
+      },
+    }) as unknown as RcFinalizationOverview;
+  const rows = (overrides: object, stop: AutoPublishDetailInput["productionStopReason"] = null, running = true) =>
+    describeAutoPublishDetails(input({ phase: "deploying", running, productionStopReason: stop, finalization: production(overrides) })).details.map(
+      (d) => [d.label, d.state, d.value],
+    );
+
+  it("実行ログが無い未成功は起動待ち、あれば結果待ちにして実行中と決め打ちしない", () => {
+    expect(rows({}).slice(1)).toEqual([
+      ["本番デプロイ", "waiting", "起動待ち"],
+      ["稼働版の確認", "waiting", "反映後に実行"],
+    ]);
+    expect(rows({ deployRunUrl: "https://example.com/run" })[1]).toEqual(["本番デプロイ", "running", "結果待ち"]);
+  });
+
+  it("停止していても内訳を残し、失敗は停止理由で出す", () => {
+    expect(rows({ deployRunUrl: "https://example.com/run" }, "deploy_failed", false)[1]).toEqual(["本番デプロイ", "failed", "失敗"]);
+    expect(rows({}, "deploy_not_started", false)[1]).toEqual(["本番デプロイ", "failed", "未起動"]);
+  });
+
+  it("デプロイ成功後の停止は稼働版の確認の行に出す", () => {
+    expect(rows({ deploySucceeded: true, waitingReason: "version_mismatch" }, "version_mismatch", false).slice(1, 3)).toEqual([
+      ["本番デプロイ", "done", "成功"],
+      ["稼働版の確認", "failed", "旧版が応答"],
+    ]);
+  });
+
+  it("記録が未取得なら読み込み中にする", () => {
+    expect(describeAutoPublishDetails(input({ phase: "verifying_production" }))).toMatchObject({ loading: true, details: [] });
+  });
+
+  it("方式を判定できないrepoはデプロイの行を出さない", () => {
+    expect(rows({ targetKind: "unknown", waitingReason: "unknown_target" }).map((r) => r[0])).toEqual(["mainへマージ", "稼働版の確認"]);
   });
 });

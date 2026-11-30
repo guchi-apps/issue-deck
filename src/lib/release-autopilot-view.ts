@@ -3,8 +3,9 @@
  * （本番PR詳細とスマホのリリースシートが同じ結果を使う。部品ごとに条件を書くと手動操作が漏れて出る）。
  */
 import { reviewBlockOf, type AutopilotStopReason } from "@/lib/release-autopilot";
-import { describeAutoPublishDetails, type AutoPublishDetail, type AutoPublishRevision } from "@/lib/release-autopilot-details";
+import { describeAutoPublishDetails, isDeployStop, type AutoPublishDetail, type AutoPublishRevision } from "@/lib/release-autopilot-details";
 import type { RcFinalizationOverview } from "@/lib/release-finalize-run";
+import type { ProductionStopReason } from "@/lib/release-production-stop";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 export type AutoPublishViewInput = {
@@ -18,6 +19,8 @@ export type AutoPublishViewInput = {
   stalledFix?: { issueNumber: number; reason: string | null } | null;
   /** 本番の稼働確認が止まっている */
   productionStopped: boolean;
+  /** 稼働確認が止まった理由。内訳に出す */
+  productionStopReason?: ProductionStopReason | null;
   verification: ReleaseVerificationSummary | null;
   /** 現在時刻。全体レビューが進まないことの判定（#5695）に使う。nullなら判定しない */
   nowMs?: number | null;
@@ -137,14 +140,18 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     candidateCreatedAt: input.candidateCreatedAt,
     verification: input.verification,
     finalization: input.finalization,
+    productionStopReason: input.productionStopReason,
     nowMs: input.nowMs,
   });
+  // 稼働確認が止まった工程は段階ではなく理由で決める（段階は`verifying_production`から戻らないため、デプロイの再実行の失敗がずれる）
+  const deployStopped = isDeployStop(input.productionStopReason);
+  const shown = !completed && input.productionStopped && input.productionStopReason ? (deployStopped ? 4 : 5) : index;
   const steps = AUTO_PUBLISH_STEPS.map((label, i) => ({
     label,
-    state: (i < index ? "done" : i === index ? (stopped || stalledFix ? "failed" : "current") : "todo") as AutoPublishStepState,
-    details: i === index ? current.details : [],
-    loading: i === index && current.loading,
-    elapsed: i === index ? current.elapsed : null,
+    state: (i < shown ? "done" : i === shown ? (stopped || stalledFix ? "failed" : "current") : "todo") as AutoPublishStepState,
+    details: i === shown ? current.details : [],
+    loading: i === shown && current.loading,
+    elapsed: i === shown ? current.elapsed : null,
   }));
   if (completed) {
     return { mode: "completed", headline: "本番公開が完了しました", note: "本番の稼働を確かめました。", steps, hideManual: false, canStop: false, resume: null };
@@ -158,7 +165,11 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     const rerunBlocked = resume?.rerun != null && integrationPending(input.verification);
     return {
       mode: "stopped",
-      headline: preMerge ? (STOP_HEADLINE[code as AutopilotStopReason] ?? "自動公開を停止しました") : "稼働確認が止まっています",
+      headline: preMerge
+        ? (STOP_HEADLINE[code as AutopilotStopReason] ?? "自動公開を停止しました")
+        : deployStopped || (!input.productionStopReason && input.phase === "deploying")
+          ? "本番反映が止まっています"
+          : "稼働確認が止まっています",
       note: preMerge
         ? [
             auto.stopReason,

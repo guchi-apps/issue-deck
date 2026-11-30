@@ -57,6 +57,8 @@ import { getWebviewIosRepository } from "@/lib/webview-ios-repos";
 import type { Issue } from "@/types/issue";
 import type { ConnectedRepository } from "@/types/repository";
 
+const POST_MERGE_PHASES = new Set(["deploying", "verifying_production", "completed"]);
+
 type MobileReleaseSheetProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -97,8 +99,27 @@ export function MobileReleaseSheet({
   const startLoading = startMode === null;
   // リリース候補（#4495）の識別・公開準備。PCの本番PR詳細と同じ並びで出す（#4560）
   const releasePr = releaseStatus?.available && releaseStatus.phase === "release_pr_open" ? releaseStatus.releasePullRequest : null;
-  const rc = useReleaseRc(repository.fullName, releasePr?.number ?? 0, open && releasePr !== null);
-  const rcCandidate = releasePr && isRcReleaseCandidateHeadRef(releasePr.headRef ?? "") ? (rc.overview?.candidate ?? null) : null;
+  // mainマージ後はリリースPRが一覧から消える（#5765）。見ていた候補のPR番号を覚えて完了まで追い、
+  // 開き直したときは進行中の候補を読む。シートを閉じたら忘れる
+  const [tracked, setTracked] = useState<{ repository: string; prNumber: number } | null>(null);
+  const trackedPrNumber = open && tracked?.repository === repository.fullName ? tracked.prNumber : null;
+  const rc = useReleaseRc(repository.fullName, releasePr?.number ?? trackedPrNumber, open && Boolean(releaseStatus?.available));
+  const loadedCandidate = rc.overview?.candidate ?? null;
+  const rcCandidate = releasePr
+    ? isRcReleaseCandidateHeadRef(releasePr.headRef ?? "")
+      ? loadedCandidate
+      : null
+    : loadedCandidate?.autoPublish && (POST_MERGE_PHASES.has(loadedCandidate.phase) || loadedCandidate.prNumber === trackedPrNumber)
+      ? loadedCandidate
+      : null;
+  const nextTrackedPrNumber = rcCandidate?.autoPublish ? rcCandidate.prNumber : null;
+  if (!open && tracked !== null) setTracked(null);
+  else if (open && nextTrackedPrNumber !== null && nextTrackedPrNumber !== trackedPrNumber) {
+    setTracked({ repository: repository.fullName, prNumber: nextTrackedPrNumber });
+  } else if (releasePr && trackedPrNumber !== null && releasePr.number !== trackedPrNumber) {
+    // 別のリリースPRが開いたら、前の候補は忘れる
+    setTracked(null);
+  }
   // 本番公開の全自動の候補は、工程と操作をカードにまとめる（PCの本番PR詳細と同じ判定）
   const autoVerification = useReleaseVerification(repository.fullName, releasePr?.number ?? 0, open && Boolean(rcCandidate?.autoPublish), 0, isAutoPublishRunning(rcCandidate)).verification;
   const autoNow = useNow(30_000, Boolean(rcCandidate?.autoPublish));
@@ -381,7 +402,8 @@ export function MobileReleaseSheet({
               onClick={() =>
                 // 起動できなかったときは、表示後に作られた既存候補などを取り直して理由と次の操作を出す（#4628）
                 void triggerRelease(undefined, deployFailed && allowFailedDeploy).then((ok) => {
-                  if (!ok) refreshStartMode();
+                  if (ok) setTracked(null);
+                  else refreshStartMode();
                 })
               }
             >{candidateMode ? "本番公開を開始する" : "起動する"}</AlertDialogAction>
