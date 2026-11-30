@@ -98,13 +98,13 @@ jq -nc --argjson c "$(checks バッチで確認 "$files")" --argjson f "$(printf
 echo '\`\`\`'
 `;
 
-function runReview(env = {}) {
+function runReview(env = {}, { agent = "claude", claudeModel = "opus", codexModel = "x" } = {}) {
   const script = `
 set -euo pipefail
 source "${repoRoot}/scripts/run-release-review.sh"
 local_repo_resolve_path() { echo "${dir}/repo"; }
 review_report() { [[ "$1" == running ]] || { echo "$1" > "${dir}/status"; echo "\${3:-}" > "${dir}/result.json"; }; }
-main o r 7 ${base} ${head} 1 claude opus x
+main o r 7 ${base} ${head} 1 ${agent} '${claudeModel}' '${codexModel}'
 `;
   spawnSync("bash", ["-c", script], {
     env: {
@@ -743,6 +743,40 @@ batch_progress_message 全体確認 claude opus 1 0 1 13 4 5; echo`,
       expect(lines(ints)).toBe(1);
       expect(rerun.result).toMatchObject({ reusedBatches: batches, rerunBatches: 0, integrationReused: true });
       expect(rerun.result.checks.every((c) => c.status === "confirmed")).toBe(true);
+    });
+
+    it("モデルを変えて同じ対象を再実行したら最初から確認し、元のモデルへ戻しても前の結果は引き継がない（#5762）", () => {
+      const { calls, ints, env } = setup();
+      writeEvidence("passed", "2026-10-18T10:00:00Z");
+      const first = runReview(env);
+      const batches = first.result.batches;
+
+      const changed = runReview(env, { claudeModel: "sonnet" });
+      expect(changed.result).toMatchObject({ reusedBatches: 0, rerunBatches: batches, integrationReused: false });
+      expect(lines(calls)).toBe(batches * 2);
+      expect(lines(ints)).toBe(2);
+
+      // 同じ担当・モデルなら再利用する。使わない側（Codex）のモデルだけが変わっても影響しない
+      const same = runReview(env, { claudeModel: "sonnet", codexModel: "y" });
+      expect(same.result).toMatchObject({ reusedBatches: batches, rerunBatches: 0, integrationReused: true });
+
+      const back = runReview(env);
+      expect(back.result).toMatchObject({ reusedBatches: 0, rerunBatches: batches });
+    });
+
+    it("担当を変えて同じ対象を再実行したら最初から確認する（#5762）", () => {
+      const { env } = setup();
+      writeEvidence("passed", "2026-10-18T10:00:00Z");
+      const first = runReview({ ...env, ISSUE_DECK_RELEASE_REVIEW_MAX_BATCHES_PER_RUN: "2" });
+      expect(first.result.pendingBatches).toBeGreaterThan(0);
+      const [name] = batchDirs();
+      const marker = path.join(dir, "work", name, "assignee");
+      expect(readFileSync(marker, "utf8")).toBe("claude:opus");
+      // 偽のCodexは用意せず、保存の持ち主がCodexだった状態からClaudeで再実行して確かめる
+      writeFileSync(marker, "codex:opus");
+      const rerun = runReview(env);
+      expect(rerun.result).toMatchObject({ reusedBatches: 0, rerunBatches: rerun.result.batches });
+      expect(readFileSync(marker, "utf8")).toBe("claude:opus");
     });
 
     it("証跡が更新されたら、証跡に依存して未確認になったバッチと相互作用の確認だけをやり直す", () => {
