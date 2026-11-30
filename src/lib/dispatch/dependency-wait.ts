@@ -77,6 +77,66 @@ export function nextDependencyResumeRetryAt(row: {
   return delay === undefined ? null : new Date(row.resumeFailedAt.getTime() + delay);
 }
 
+/**
+ * 再開に失敗した待ちを、人が進めた作業から回収するために見直す間隔（#5758）。
+ * 失敗した行は人の「作業を再開」を待つだけで巡回が素通りしていたため、端末・Remote Control・
+ * 「セッションを復旧」で作業が進んでも待ちが残り続けた。GitHub APIを毎分は呼ばないよう間引く。
+ */
+export const DEPENDENCY_RESUME_RECOVERY_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * 失敗の後のセッションの活動を「再開された」根拠にしてよいか（#5758）。
+ *
+ * - 自動再試行が残っている行は対象外（巡回の再試行に任せる。活動で終えると再試行が消える）
+ * - 見送り理由が**作業中・承認待ち**の行は対象外。指示が一度も届かないまま、待つ前から続いていた
+ *   ターンの活動（終了時の`RESPONDED`など）で成立してしまうため、実装PRでだけ判定する
+ * - 失敗時刻の無い古い行も、比べる基準が無いので対象外
+ */
+export function canRecoverResumeByActivity(row: {
+  failureReason: string | null;
+  autoRetryCount: number;
+  resumeFailedAt: Date | null;
+}): boolean {
+  if (!row.resumeFailedAt) return false;
+  if (nextDependencyResumeRetryAt(row)) return false;
+  const kind = classifyInstructionSkip(row.failureReason).kind;
+  return kind !== "busy" && kind !== "approval";
+}
+
+export type ResumeRecoveryDecision =
+  | { kind: "closed" }
+  | { kind: "resumed"; basis: "pr" | "activity" }
+  | { kind: "none" };
+
+/**
+ * 再開に失敗した待ちを終えてよいか（#5758）。待っているIssue自体のcloseは解除、
+ * 条件成立後に作られた自分の実装PR、または（許される行だけ）失敗後のセッションの活動は再開済み。
+ */
+export function decideResumeRecovery(input: {
+  failureReason: string | null;
+  autoRetryCount: number;
+  resumeFailedAt: Date | null;
+  satisfiedAt: Date | null;
+  issueState: "open" | "closed" | null;
+  /** このIssueの実装PR（`issue-<番号>`）の作成時刻 */
+  implementationPrCreatedAt: readonly string[];
+  /** このIssueのセッションのツール実行・応答の時刻 */
+  sessionActivityTimes: readonly (string | null | undefined)[];
+}): ResumeRecoveryDecision {
+  if (input.issueState === "closed") return { kind: "closed" };
+  const since = input.satisfiedAt ?? input.resumeFailedAt;
+  if (since && input.implementationPrCreatedAt.some((t) => Date.parse(t) > since.getTime())) {
+    return { kind: "resumed", basis: "pr" };
+  }
+  if (
+    canRecoverResumeByActivity(input) &&
+    input.sessionActivityTimes.some((t) => t != null && Date.parse(t) > input.resumeFailedAt!.getTime())
+  ) {
+    return { kind: "resumed", basis: "activity" };
+  }
+  return { kind: "none" };
+}
+
 export type DependencyRef = {
   repository: string;
   number: number;
@@ -416,7 +476,10 @@ export function describeDependencyWait(view: DependencyWaitView): DependencyWait
         shortLabel: "再開済み",
         label: "実装を再開しました",
         tone: "done",
-        nextStep: "依存待ちは解消しました。",
+        // 失敗理由が残ったまま再開済みになるのは、失敗の後に人が進めた作業から回収したときだけ（#5758）
+        nextStep: view.failureReason
+          ? `自動の再開は見送られましたが（${view.failureReason}）、その後このIssueの作業が進んだため、依存待ちを終えました。`
+          : "依存待ちは解消しました。",
       };
     case "RESUME_FAILED": {
       const reason = view.failureReason ?? "理由を取得できませんでした";

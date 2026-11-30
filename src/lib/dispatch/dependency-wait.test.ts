@@ -4,6 +4,7 @@ import { parseSessionInstruction } from "@/lib/dispatch/dispatch-job";
 import {
   buildDependencyResumeInstruction,
   decideDependencyWait,
+  decideResumeRecovery,
   describeDependencyWait,
   detectLegacyHoldCandidate,
   evaluateConditions,
@@ -127,6 +128,62 @@ describe("describeDependencyWait", () => {
       (status) => describeDependencyWait({ ...base, status, failureReason: "セッションが終了しています" }).label,
     );
     expect(new Set(labels).size).toBe(4);
+  });
+  it("失敗の後に回収した再開済みは、自動の再開が見送られたことを添える（#5758）", () => {
+    const recovered = describeDependencyWait({ ...base, status: "RESUMED", failureReason: "セッションが終了しています" });
+    expect(recovered.nextStep).toContain("その後このIssueの作業が進んだ");
+    expect(describeDependencyWait({ ...base, status: "RESUMED" }).nextStep).toBe("依存待ちは解消しました。");
+  });
+});
+
+describe("decideResumeRecovery（#5758）", () => {
+  const failedAt = new Date("2026-11-29T15:36:00Z");
+  const input = {
+    failureReason: "実装セッションが終了しています",
+    autoRetryCount: 0,
+    resumeFailedAt: failedAt,
+    satisfiedAt: new Date("2026-11-29T15:00:00Z"),
+    issueState: "open" as const,
+    implementationPrCreatedAt: [] as string[],
+    sessionActivityTimes: [] as string[],
+  };
+  it("何も起きていなければ終えない", () => {
+    expect(decideResumeRecovery(input).kind).toBe("none");
+  });
+  it("Issueのcloseは解除", () => {
+    expect(decideResumeRecovery({ ...input, issueState: "closed" }).kind).toBe("closed");
+  });
+  it("条件成立後に作られた実装PRで再開済みにする", () => {
+    expect(decideResumeRecovery({ ...input, implementationPrCreatedAt: ["2026-11-30T12:09:28Z"] })).toEqual({
+      kind: "resumed",
+      basis: "pr",
+    });
+    expect(decideResumeRecovery({ ...input, implementationPrCreatedAt: ["2026-11-29T14:00:00Z"] }).kind).toBe("none");
+  });
+  it("失敗後の活動で再開済みにする（失敗前の活動は根拠にしない）", () => {
+    expect(decideResumeRecovery({ ...input, sessionActivityTimes: ["2026-11-30T12:00:00Z"] })).toEqual({
+      kind: "resumed",
+      basis: "activity",
+    });
+    expect(decideResumeRecovery({ ...input, sessionActivityTimes: ["2026-11-29T15:30:00Z"] }).kind).toBe("none");
+  });
+  it("作業中・承認待ちの見送り、再試行が残る行、失敗時刻の無い行は活動では終えない", () => {
+    const later = ["2026-11-30T12:00:00Z"];
+    for (const failureReason of [
+      "再開の指示は見送られました: セッションが作業中です",
+      "再開の指示は見送られました: 承認プロンプトまたは選択フォームの表示中です",
+    ]) {
+      expect(decideResumeRecovery({ ...input, failureReason, autoRetryCount: 3, sessionActivityTimes: later }).kind).toBe("none");
+    }
+    expect(
+      decideResumeRecovery({
+        ...input,
+        failureReason: "再開の指示は見送られました: 入力欄に未送信の文字が残っています",
+        autoRetryCount: 0,
+        sessionActivityTimes: later,
+      }).kind,
+    ).toBe("none");
+    expect(decideResumeRecovery({ ...input, resumeFailedAt: null, sessionActivityTimes: later }).kind).toBe("none");
   });
 });
 

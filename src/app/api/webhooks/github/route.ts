@@ -16,6 +16,7 @@ import {
   upsertIssueFromWebhookPayload,
 } from "@/lib/github/sync-issues";
 import { fetchLocalStartScriptSupported } from "@/lib/github/local-session-support";
+import { cancelDependencyWaitsForClosedIssue } from "@/lib/dispatch/dependency-wait-run";
 import { autoReflectPlanReview } from "@/lib/dispatch/plan-review-auto-reflect";
 import { markPlanReviewPosted } from "@/lib/dispatch/plan-review-posted";
 import { sweepCheckUserPushNotifications } from "@/lib/notifications/check-user-push";
@@ -158,6 +159,10 @@ async function handleIssuesEvent(payload: {
   // 進捗セレクトから選べる。
   if (payload.action === "closed") {
     await closeStrandedProgress(repository.id, repository.fullName, payload.issue.number);
+    // 待っているIssue自体がcloseされたら依存待ちも終える（#5758）。失敗してもWebhookは成功で返す
+    await cancelDependencyWaitsForClosedIssue(repository.fullName, payload.issue.number).catch((error) => {
+      console.error("[webhooks/github] failed to cancel dependency waits of the closed issue", error);
+    });
   }
 }
 
