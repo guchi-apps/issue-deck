@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { buildPullRequestId } from "@/lib/github-reference";
 import { notMutedWhere } from "@/lib/notifications/push-kinds";
+import { publishScreenHref } from "@/lib/publish-flow/branch";
 import { isPushConfigured, sendPushNotification, type PushNotificationPayload } from "@/lib/notifications/push";
 
 /**
@@ -38,24 +39,30 @@ export function buildReleaseCompletionStopPushPayload(stop: ReleaseCompletionSto
   };
 }
 
+/** そのリポジトリの「本番マージ待ち」を受け取る購読。リポジトリが無ければnull */
+async function findReleasePushTargets(repositoryFullName: string) {
+  const repository = await db.repository.findFirst({
+    where: { fullName: repositoryFullName },
+    select: { id: true, installationId: true },
+  });
+  if (!repository) return null;
+  return db.pushSubscription.findMany({
+    where: {
+      user: {
+        userInstallations: { some: { installationId: repository.installationId } },
+        hiddenRepositories: { none: { repositoryId: repository.id } },
+        ...notMutedWhere("release-merge"),
+      },
+    },
+    select: { id: true, endpoint: true, p256dh: true, auth: true },
+  });
+}
+
 export async function sendReleaseCompletionStopPush(stop: ReleaseCompletionStopPush, now: Date = new Date()): Promise<void> {
   try {
     if (!isPushConfigured()) return;
-    const repository = await db.repository.findFirst({
-      where: { fullName: stop.repositoryFullName },
-      select: { id: true, installationId: true },
-    });
-    if (!repository) return;
-    const targets = await db.pushSubscription.findMany({
-      where: {
-        user: {
-          userInstallations: { some: { installationId: repository.installationId } },
-          hiddenRepositories: { none: { repositoryId: repository.id } },
-          ...notMutedWhere("release-merge"),
-        },
-      },
-      select: { id: true, endpoint: true, p256dh: true, auth: true },
-    });
+    const targets = await findReleasePushTargets(stop.repositoryFullName);
+    if (!targets) return;
     const key = { repositoryFullName: stop.repositoryFullName, pullRequestNumber: stop.pullRequestNumber };
     await db.releaseMergePushNotice.upsert({
       where: { repositoryFullName_pullRequestNumber: key },
@@ -66,5 +73,27 @@ export async function sendReleaseCompletionStopPush(stop: ReleaseCompletionStopP
     await sendPushNotification(targets, buildReleaseCompletionStopPushPayload(stop));
   } catch (error) {
     console.error("[release-completion] 停止のPush通知に失敗しました", stop.repositoryFullName, stop.pullRequestNumber, error);
+  }
+}
+
+export function buildReleaseCandidateFailurePushPayload(repositoryFullName: string, reason: string): PushNotificationPayload {
+  const repositoryName = repositoryFullName.split("/")[1] ?? repositoryFullName;
+  return {
+    title: `${repositoryName} ・ リリース候補の作成に失敗`,
+    body: reason.split("\n")[0].trim(),
+    url: publishScreenHref(repositoryFullName),
+    tag: `release-candidate-failed:${repositoryFullName}`,
+  };
+}
+
+/** 候補の作成が失敗・期限切れになったときの通知（#5773）。PRがまだ無いのでリリース画面を開く。例外は投げない */
+export async function sendReleaseCandidateFailurePush(repositoryFullName: string, reason: string): Promise<void> {
+  try {
+    if (!isPushConfigured()) return;
+    const targets = await findReleasePushTargets(repositoryFullName);
+    if (!targets || targets.length === 0) return;
+    await sendPushNotification(targets, buildReleaseCandidateFailurePushPayload(repositoryFullName, reason));
+  } catch (error) {
+    console.error("[release-rc] 作成失敗のPush通知に失敗しました", repositoryFullName, error);
   }
 }

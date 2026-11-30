@@ -183,7 +183,7 @@ export function RepositoryReleaseButton({
         {isTriggering ? "起動中..." : isPending ? "リリース起動中…" : startLoading ? "開始方式を確認中" : startMode?.mode === "blocked" || startMode?.mode === "develop_sync" || blockOverride ? "開始できません" : deployFailed ? "修正リリース" : prepBlocked ? BLOCKED_BUTTON_LABEL[blockedReason] : "本番公開を開始"}
       </Button>
       {needsOverride && blockedReason && <span className="text-xs text-muted-foreground">{BLOCKED_REASON_LABEL[blockedReason]}</span>}
-      {(startUnknown || (startMode?.mode === "candidate" && (startMode.successorOf || productionKindNotice(startMode.productionKind)))) && (
+      {(startUnknown || (startMode?.mode === "candidate" && (startMode.successorOf || startMode.lastCreationFailure || productionKindNotice(startMode.productionKind)))) && (
         <ReleaseBlockNotice
           repositoryFullName={repositoryFullName}
           startMode={startMode}

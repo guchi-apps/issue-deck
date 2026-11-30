@@ -15,6 +15,8 @@ export type AutoPublishViewInput = {
   publishApproved: boolean;
   /** 修正の取り込みなど、未完了の更新要求がある */
   importing: boolean;
+  /** 候補の修正が待っても進まず止まっている（#5773） */
+  stalledFix?: { issueNumber: number; reason: string | null } | null;
   /** 本番の稼働確認が止まっている */
   productionStopped: boolean;
   /** 稼働確認が止まった理由。内訳に出す */
@@ -128,9 +130,11 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
   const completed = input.phase === "completed";
   // mainへ入った後は、全自動の停止ではなく本番反映の記録（稼働確認の停止）で表す
   const stopped = !completed && ((preMerge && !auto.active) || input.productionStopped);
+  // 自動公開は動いたままでも、修正が止まっていれば人の番。「操作は不要です」と出さず手動の操作も隠さない（#5773）
+  const stalledFix = !stopped && preMerge ? (input.stalledFix ?? null) : null;
   const current = describeAutoPublishDetails({
     phase: input.phase,
-    running: !completed && !stopped,
+    running: !completed && !stopped && !stalledFix,
     importing: input.importing,
     revisions: input.revisions,
     candidateCreatedAt: input.candidateCreatedAt,
@@ -144,7 +148,7 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
   const shown = !completed && input.productionStopped && input.productionStopReason ? (deployStopped ? 4 : 5) : index;
   const steps = AUTO_PUBLISH_STEPS.map((label, i) => ({
     label,
-    state: (i < shown ? "done" : i === shown ? (stopped ? "failed" : "current") : "todo") as AutoPublishStepState,
+    state: (i < shown ? "done" : i === shown ? (stopped || stalledFix ? "failed" : "current") : "todo") as AutoPublishStepState,
     details: i === shown ? current.details : [],
     loading: i === shown && current.loading,
     elapsed: i === shown ? current.elapsed : null,
@@ -180,6 +184,17 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
       hideManual: false,
       canStop: false,
       resume: rerunBlocked ? null : resume,
+    };
+  }
+  if (stalledFix) {
+    return {
+      mode: "stopped",
+      headline: "修正が止まっています",
+      note: [stalledFix.reason, `修正Issue #${stalledFix.issueNumber} か、下の修正の欄で確認してください。`].filter(Boolean).join(" "),
+      steps,
+      hideManual: false,
+      canStop: true,
+      resume: null,
     };
   }
   const findings = input.verification?.aiReview.state === "needs_check" ? input.verification.aiReview.findings.length : 0;

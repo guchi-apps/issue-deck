@@ -7,7 +7,7 @@ vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn(async () =
 vi.mock("@/lib/github/release-api", () => ({ fetchReleaseCaller: vi.fn(async () => ({ kind: "found", text: "caller" })) }));
 vi.mock("@/lib/release-start-mode", () => ({ decideReleaseStartMode: () => ({ mode: "candidate" }) }));
 vi.mock("@/lib/release-rc-reconcile", () => ({ reconcileActiveRcPublication: mocks.reconcile }));
-vi.mock("@/lib/release-rc-run", () => ({ loadRcBlock: mocks.block }));
+vi.mock("@/lib/release-rc-run", () => ({ loadRcBlock: mocks.block, loadLastRcCreationFailure: vi.fn(async () => null) }));
 vi.mock("@/lib/release-develop-sync-run", () => ({ observeDevelopSync: mocks.sync }));
 vi.mock("@/lib/release-develop-sync", () => ({ decideDevelopSync: (s: unknown) => s }));
 vi.mock("@/lib/release-production-stop-run", () => ({ readProductionTargetKind: mocks.contract }));
