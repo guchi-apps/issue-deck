@@ -596,6 +596,7 @@ export async function expireStaleDispatchJobs(now: Date = new Date()): Promise<n
       repositoryFullName: true,
       issueNumber: true,
       tmuxSessionName: true,
+      heartbeatAt: true,
     },
   });
 
@@ -605,10 +606,10 @@ export async function expireStaleDispatchJobs(now: Date = new Date()): Promise<n
   for (const job of stale) {
     if (job.status !== "CLAIMED" && job.status !== "RUNNING" && job.status !== "QUEUED") continue;
     const launched = launchedSessions.get(staleJobSessionKey(job));
-    // 掃いている間にpollerが報告してくる可能性があるため、状態を条件に含めて更新する。
+    // 掃いている間にpollerが報告してくる可能性があるため、状態と生存時刻を条件に含めて更新する。
     // 0件で落ちるのは「先に報告が届いた」ということなので、そのまま無視してよい。
     const result = await db.dispatchJob.updateMany({
-      where: { id: job.id, status: job.status },
+      where: { id: job.id, status: job.status, heartbeatAt: job.heartbeatAt },
       data: launched
         ? {
             status: "SUCCEEDED",
