@@ -1,5 +1,6 @@
 import type { DeployRunObservation } from "@/lib/deploy-recovery-series";
 import { hasVersionVerification } from "@/lib/deploy-recovery-series-run";
+import { isRollbackDeployRunTitle } from "@/lib/deploy-rollback-run";
 import { fetchFileTextAtRef, isAncestorCommit } from "@/lib/github/release-api";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
 import { decideSuccessorProof, type SuccessorProofResult } from "@/lib/release-production-stop";
@@ -30,9 +31,10 @@ async function fetchLatestMainDeployRun(ctx: Ctx): Promise<DeployRunObservation 
     const response = await githubFetch(`${GITHUB_API}/repos/${ctx.owner}/${ctx.repo}/actions/workflows/deploy.yml/runs?branch=main&per_page=10`, ctx.token);
     if (!response.ok) return null;
     const data: {
-      workflow_runs?: { id: number; html_url: string; created_at?: string; head_sha: string; status: string; conclusion: string | null; run_attempt?: number }[];
+      workflow_runs?: { id: number; html_url: string; created_at?: string; head_sha: string; status: string; conclusion: string | null; run_attempt?: number; display_title?: string }[];
     } = await response.json();
-    const runs = (data.workflow_runs ?? []).map((run) => ({
+    // 前の版へ戻すデプロイはmainの先端で走るが、配っているのは古い版。後続の版の証拠にしない（#5748）
+    const runs = (data.workflow_runs ?? []).filter((run) => !isRollbackDeployRunTitle(run.display_title)).map((run) => ({
       id: run.id,
       htmlUrl: run.html_url,
       createdAt: run.created_at ?? "",

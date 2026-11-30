@@ -78,6 +78,7 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
     bumpKind: isBumpKind(row.bumpKind) ? row.bumpKind : null,
     kind: row.kind === "hotfix" ? "hotfix" : "release",
     rollbackTag: row.rollbackTag,
+    rollbackUnconfirmed: row.rollbackTag !== null && open?.kind === "deploy_failed",
     contents: readContents(row.contents),
     startedAt: row.createdAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,

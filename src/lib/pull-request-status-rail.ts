@@ -134,8 +134,8 @@ export function buildPullRequestStatusRail(
     // 記録を読めたリリースPRだけ2枠を足す。それ以外は3枠のまま（行の高さを変えない）
     ...(releaseChecks
       ? [
-          releaseSlot("release-review", releaseChecks.aiReview),
           releaseSlot("release-integration", releaseChecks.integration),
+          releaseSlot("release-review", releaseChecks.aiReview),
         ]
       : []),
   ];

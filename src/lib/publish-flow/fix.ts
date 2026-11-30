@@ -4,7 +4,7 @@
  * **修正はそのままリリースブランチへ入れない。** ジョブは`release-fix/<番号>-<回>`へpushするだけで、
  * ここが差分を確かめてから取り込む。確認の要る箇所に触れていれば、取り込む前に利用者へ聞く。
  */
-import type { Prisma, Publication, PublicationFix, PublicationQuestion } from "@prisma/client";
+import { Prisma, type Publication, type PublicationFix, type PublicationQuestion } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { requestReleaseFixJob } from "@/lib/dispatch/release-fix-jobs";
@@ -422,9 +422,25 @@ export async function startDevelopFix(
   }
 }
 
+/** `applyReleaseFixReport`が保存した報告。ジョブの終了が確定してから`finishReleaseFixReportDelivery`へ渡す */
+export type SavedReleaseFixReport = {
+  fixId: string;
+  publicationId: string;
+  outcome: ReleaseFixReport["outcome"];
+  message: string | null;
+};
+
+/** 報告を受け付けるジョブの状態。`reportDispatchJob`が終了を書き込める状態と揃える */
+const REPORTABLE_JOB_STATUSES = ["CLAIMED", "RUNNING"];
+
 /**
  * 修正ジョブの終了報告を保存する。起票・質問・PRは`settleFixReport`が排他の中で行う（失敗してもやり直せる）。
- * ジョブを終了扱いにする前に呼ぶので、担当したホスト以外の報告はここで捨てる
+ * ジョブを終了扱いにする前に呼ぶので、担当したホスト以外の報告はここで捨てる。
+ *
+ * **期限切れ（`TIMEOUT`など）で終わったジョブへの遅延報告も捨てる**（#5753）。ジョブ側は
+ * `reportDispatchJob`が`already_finished`で上書きしないため、ここで保存すると、ジョブは時間切れなのに
+ * 修正は取り込まれる、という食い違いになる。期限切れのジョブの修正は`progressFix`が「結果が届かなかった」
+ * として失敗に倒す。保存とジョブの期限切れが競合した場合は、呼び出し側が`finishReleaseFixReportDelivery`で戻す
  */
 export async function applyReleaseFixReport(
   jobId: string,
@@ -432,11 +448,12 @@ export async function applyReleaseFixReport(
   status: "succeeded" | "failed" | "skipped",
   message: string | null,
   body: unknown,
-): Promise<void> {
+): Promise<SavedReleaseFixReport | null> {
   const fix = await db.publicationFix.findFirst({ where: { jobId, status: "queued" } });
-  if (!fix) return;
+  if (!fix) return null;
   const job = await db.dispatchJob.findUnique({ where: { id: jobId } });
-  if (job?.claimedByHost !== hostName) return;
+  if (job?.claimedByHost !== hostName) return null;
+  if (!REPORTABLE_JOB_STATUSES.includes(job.status)) return null;
   const report = parseReleaseFixReport(status, body);
   const stored = await db.publicationFix.updateMany({
     where: { id: fix.id, status: "queued" },
@@ -449,11 +466,30 @@ export async function applyReleaseFixReport(
       finishedAt: new Date(),
     },
   });
-  if (stored.count === 1 && (report.outcome === "no_change" || report.outcome === "failed")) {
+  if (stored.count !== 1) return null;
+  return { fixId: fix.id, publicationId: fix.publicationId, outcome: report.outcome, message };
+}
+
+/**
+ * 保存した報告を、ジョブの終了の結果に合わせて確定する。
+ *
+ * - `accepted`（ジョブの終了を書き込めた）: 結果を公開の履歴へ残す
+ * - そうでない（保存した直後にジョブが期限切れで終わっていた）: 保存を`queued`へ戻す。ジョブの記録に
+ *   合わせ、`progressFix`が「結果が届かなかった」として扱う。既に`advance`が拾って先へ進めていれば触らない
+ */
+export async function finishReleaseFixReportDelivery(saved: SavedReleaseFixReport, accepted: boolean): Promise<void> {
+  if (!accepted) {
+    await db.publicationFix.updateMany({
+      where: { id: saved.fixId, status: "reporting" },
+      data: { status: "queued", report: Prisma.DbNull, resultSha: null, summary: null, costUsd: null, finishedAt: null },
+    });
+    return;
+  }
+  if (saved.outcome === "no_change" || saved.outcome === "failed") {
     await recordPublicationEvent(
-      fix.publicationId,
+      saved.publicationId,
       "fix",
-      report.outcome === "no_change" ? "修正する変更がありませんでした" : `修正に失敗しました: ${message ?? ""}`.slice(0, 1000),
+      saved.outcome === "no_change" ? "修正する変更がありませんでした" : `修正に失敗しました: ${saved.message ?? ""}`.slice(0, 1000),
     );
   }
 }

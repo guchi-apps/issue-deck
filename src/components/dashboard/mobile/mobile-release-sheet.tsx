@@ -1,5 +1,6 @@
 "use client";
 
+import { isAutoPublishRunning } from "@/lib/release-autopilot-view";
 import { useMemo, useState } from "react";
 import { isLegacyReleaseCandidateHeadRef, isRcReleaseCandidateHeadRef } from "@/lib/release-branch";
 import { useReleaseRc } from "@/hooks/use-release-rc";
@@ -99,7 +100,7 @@ export function MobileReleaseSheet({
   const rc = useReleaseRc(repository.fullName, releasePr?.number ?? 0, open && releasePr !== null);
   const rcCandidate = releasePr && isRcReleaseCandidateHeadRef(releasePr.headRef ?? "") ? (rc.overview?.candidate ?? null) : null;
   // 本番公開の全自動の候補は、工程と操作をカードにまとめる（PCの本番PR詳細と同じ判定）
-  const autoVerification = useReleaseVerification(repository.fullName, releasePr?.number ?? 0, open && Boolean(rcCandidate?.autoPublish), 0).verification;
+  const autoVerification = useReleaseVerification(repository.fullName, releasePr?.number ?? 0, open && Boolean(rcCandidate?.autoPublish), 0, isAutoPublishRunning(rcCandidate)).verification;
   const autoNow = useNow(30_000, Boolean(rcCandidate?.autoPublish));
   const autoView = autoPublishViewOf(rcCandidate, autoVerification, autoNow);
   const hideManual = autoView?.hideManual === true;
@@ -166,7 +167,13 @@ export function MobileReleaseSheet({
               {rcCandidate && !autoView && <ReleaseRcNextStep candidate={rcCandidate} />}
               {/* 未判断の止める指摘があるときの一括判定と「おまかせで公開承認まで進める」（#5138） */}
               {rcCandidate && autoView && (
-                <ReleaseAutoPublishCard candidate={rcCandidate} repositoryFullName={repository.fullName} verification={autoVerification} onChanged={rc.reload} />
+                <ReleaseAutoPublishCard
+                  candidate={rcCandidate}
+                  repositoryFullName={repository.fullName}
+                  verification={autoVerification}
+                  finalization={rc.overview?.finalization ?? null}
+                  onChanged={rc.reload}
+                />
               )}
               {rcCandidate && !autoView && releaseStatus.phase === "release_pr_open" && releaseStatus.releasePullRequest && (
                 <ConnectedReleaseAutoProceedPanel
@@ -191,7 +198,7 @@ export function MobileReleaseSheet({
                 repoFullName={repository.fullName}
                 isDeviceBuild={deviceBuild !== null}
               />
-              {/* リリースPRの3区分（全体レビュー／統合検証／個別PRレビュー。#4238・#4277）。進捗を追うため
+              {/* リリースPRの3区分（個別PRレビュー／統合検証／全体レビュー。#4238・#4277）。進捗を追うため
                   シートのポーリングとは別に、区分の状態は部品自身が短い間隔で取り直す */}
               {releaseStatus.phase === "release_pr_open" && releaseStatus.releasePullRequest?.headRef && (
                 <ReleaseReadOnlyContext.Provider value={hideManual}>

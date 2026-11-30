@@ -26,7 +26,7 @@ import {
   recordManualStepVerificationPass,
 } from "@/lib/manual-step-verification-patrol";
 import { advanceActivePublications } from "@/lib/publish-flow/advance";
-import { applyReleaseFixReport } from "@/lib/publish-flow/fix";
+import { applyReleaseFixReport, finishReleaseFixReportDelivery, type SavedReleaseFixReport } from "@/lib/publish-flow/fix";
 
 /** メッセージは画面にそのまま出る。長文が流れ込まないよう頭で切る */
 const MAX_MESSAGE_LENGTH = 2000;
@@ -90,10 +90,11 @@ export async function POST(request: NextRequest) {
     : null;
 
   // 自動修正（#5714）の結果は、ジョブを終了扱いにする前に保存する。保存できなければ500を返し、
-  // ランナーの再送でやり直す。自動修正以外のジョブでは何もしない
+  // ランナーの再送でやり直す。自動修正以外のジョブ・期限切れで終わったジョブでは何もしない（#5753）
+  let savedReleaseFix: SavedReleaseFixReport | null = null;
   if (status !== "running") {
     try {
-      await applyReleaseFixReport(jobId, hostName, status, message, payload?.releaseFix);
+      savedReleaseFix = await applyReleaseFixReport(jobId, hostName, status, message, payload?.releaseFix);
     } catch (error) {
       console.error(`[POST /api/dispatch/report] 自動修正の結果を記録できませんでした ${jobId}:`, error);
       return NextResponse.json({ error: "release_fix_not_saved" }, { status: 500 });
@@ -116,6 +117,15 @@ export async function POST(request: NextRequest) {
     // リリース検証の工程（#4277）。形と種別はreportDispatchJobが通す
     progress: payload?.progress,
   });
+
+  // 保存した自動修正の結果を、ジョブの終了と揃える。保存の直後にジョブが期限切れになっていれば保存を戻す（#5753）
+  if (savedReleaseFix) {
+    try {
+      await finishReleaseFixReportDelivery(savedReleaseFix, result.ok);
+    } catch (error) {
+      console.error(`[POST /api/dispatch/report] 自動修正の結果をジョブの終了と揃えられませんでした ${jobId}:`, error);
+    }
+  }
 
   if (!result.ok) {
     // `already_finished`（タイムアウト済みのジョブへ遅れて報告が届いた）はpoller側の異常では

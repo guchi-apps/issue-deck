@@ -69,8 +69,8 @@ describe("resolveReleaseStageBadges", () => {
       }),
     });
     expect(badges.map((b) => [b.label, b.running])).toEqual([
-      ["全体レビュー中", true],
       ["統合検証中", true],
+      ["全体レビュー中", true],
     ]);
   });
 
@@ -97,7 +97,7 @@ describe("resolveReleaseStageBadges", () => {
         },
       }),
     });
-    expect(badges.map((b) => b.label)).toEqual(["コード確認済み・統合検証待ち", "統合検証中"]);
+    expect(badges.map((b) => b.label)).toEqual(["統合検証中", "コード確認済み・統合検証待ち"]);
   });
 
   it("開始待ちの検証は回さない", () => {

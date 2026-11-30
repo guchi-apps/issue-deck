@@ -14,8 +14,8 @@ export function ReleaseGuidancePanel({ verification, onOpenReview, onOpenIntegra
         ))}
       </ul>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" onClick={onOpenReview} className="rounded border px-3 py-2 text-xs">全体レビューの結果・判断を開く</button>
         <button type="button" onClick={onOpenIntegration} className="rounded border px-3 py-2 text-xs">統合検証の詳細を開く</button>
+        <button type="button" onClick={onOpenReview} className="rounded border px-3 py-2 text-xs">全体レビューの結果・判断を開く</button>
       </div>
     </section>
   );

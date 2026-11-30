@@ -16,6 +16,7 @@ const updateIssueApi = vi.fn();
 const reportProgressStatus = vi.fn();
 const markPlanReviewPosted = vi.fn();
 const autoReflectPlanReview = vi.fn();
+const cancelDependencyWaitsForClosedIssue = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -80,6 +81,12 @@ vi.mock("@/lib/github/sync-issues", () => ({
 vi.mock("@/lib/dispatch/plan-review-posted", () => ({
   get markPlanReviewPosted() {
     return markPlanReviewPosted;
+  },
+}));
+
+vi.mock("@/lib/dispatch/dependency-wait-run", () => ({
+  get cancelDependencyWaitsForClosedIssue() {
+    return cancelDependencyWaitsForClosedIssue;
   },
 }));
 
@@ -650,6 +657,7 @@ describe("POST /api/webhooks/github issues.closed（取り残しの終端遷移�
     upsertIssueFromWebhookPayload.mockReset().mockResolvedValue(undefined);
     findUniqueIssue.mockReset().mockResolvedValue({ projectStatus: "Implementation" });
     reportProgressStatus.mockReset().mockResolvedValue({ applied: true });
+    cancelDependencyWaitsForClosedIssue.mockReset().mockResolvedValue(0);
   });
 
   afterEach(() => {
@@ -702,10 +710,25 @@ describe("POST /api/webhooks/github issues.closed（取り残しの終端遷移�
     }
   });
 
+  it("closeされたIssueの依存待ちを、進捗の状態に関わらず解除する（#5758）", async () => {
+    findUniqueIssue.mockResolvedValue({ projectStatus: "Develop" });
+    await POST(makeRequest(closedPayload, "issues"));
+    expect(cancelDependencyWaitsForClosedIssue).toHaveBeenCalledWith("guchi-apps/issue-deck", 70);
+  });
+
+  it("依存待ちの解除に失敗してもWebhookは200を返す", async () => {
+    cancelDependencyWaitsForClosedIssue.mockRejectedValue(new Error("boom"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await POST(makeRequest(closedPayload, "issues"));
+    expect(response.status).toBe(200);
+    consoleError.mockRestore();
+  });
+
   it("close以外のactionでは報告しない", async () => {
     await POST(makeRequest({ ...closedPayload, action: "reopened" }, "issues"));
 
     expect(reportProgressStatus).not.toHaveBeenCalled();
+    expect(cancelDependencyWaitsForClosedIssue).not.toHaveBeenCalled();
     expect(upsertIssueFromWebhookPayload).toHaveBeenCalled();
   });
 

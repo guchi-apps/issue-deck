@@ -127,10 +127,10 @@ const row = (title: string) => screen.getByTestId(`release-section-${title}`);
 describe("ReleaseReviewSections", () => {
   afterEach(cleanup);
 
-  it("全体レビュー → 統合検証 → 個別PRレビューの順に並べる", () => {
+  it("個別PRレビュー → 統合検証 → 全体レビューの実行順に並べる", () => {
     renderSections(summary());
     const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(titles).toEqual(["今必要な対応", "全体レビュー", "統合検証", "個別PRレビュー"]);
+    expect(titles).toEqual(["今必要な対応", "個別PRレビュー", "統合検証", "全体レビュー"]);
   });
 
   it("相手側未実装の注記は未確認ではなく注記として別枠に出す（#5253）", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { isAutoPublishRunning } from "@/lib/release-autopilot-view";
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -61,12 +62,12 @@ const TONE_TEXT: Record<MergeCheckTone, string> = {
 };
 
 /**
- * 本番PR詳細の「現在候補の検証」（4チェック（競合・全体・統合・iOS）。#4366の判定をそのまま使う）。
+ * 本番PR詳細の「現在候補の検証」（4チェック（統合・全体・競合・iOS）。#4366の判定をそのまま使う）。
  *
  * 一覧・通常PR詳細の並び（`PullRequestMergeChecks`）とは別に、**利用できる幅で列数を変える**。
  * スマホ・狭い詳細ペインは2列×3段、中くらいは3列×2段、十分な幅では6列（コンテナ幅で判定するので、
  * PCで詳細ペインが狭いときも詰め込まない）。各項目を押すと理由・対象・根拠を開く。
- * 共通結果（全体・統合・iOS）は**このリリースPR自身**を候補として読み、別の候補の結果で代用しない。
+ * 共通結果（統合・全体・iOS）は**このリリースPR自身**を候補として読み、別の候補の結果で代用しない。
  */
 function ReleaseCandidateChecks({ pullRequest }: { pullRequest: PullRequestSummary }) {
   const source = useReleaseCandidates(pullRequest.repositoryFullName);
@@ -182,11 +183,17 @@ export function ReleasePullRequestOverview({
 }) {
   const [reloadToken, setReloadToken] = useState(0);
   const { repositoryFullName, number, headRef } = pullRequest;
-  const { verification, error, settledToken: verificationSettled } = useReleaseVerification(repositoryFullName, number, true, reloadToken);
   const changes = useReleaseChanges(repositoryFullName, true, number, reloadToken, false);
   // リリース候補（#4495）。新方式は候補ID・revision、旧方式は識別と移行の導線を出す
   const rc = useReleaseRc(repositoryFullName, number, true, reloadToken);
   const rcCandidate = isRcReleaseCandidateHeadRef(headRef) ? (rc.overview?.candidate ?? null) : null;
+  const { verification, error, settledToken: verificationSettled } = useReleaseVerification(
+    repositoryFullName,
+    number,
+    true,
+    reloadToken,
+    isAutoPublishRunning(rcCandidate),
+  );
   const legacy = rc.overview?.legacy?.prNumber === number ? rc.overview.legacy : null;
   // 新方式の候補のブランチなのに、候補の取得結果がまだ届いていない間（失敗は含めない）
   const rcPending = isRcReleaseCandidateHeadRef(headRef) && rc.overview === null && rc.error === null;
@@ -376,7 +383,13 @@ export function ReleasePullRequestOverview({
         )}
         {rcCandidate && autoView && (
           <>
-            <ReleaseAutoPublishCard candidate={rcCandidate} repositoryFullName={repositoryFullName} verification={verification} onChanged={rc.reload} />
+            <ReleaseAutoPublishCard
+              candidate={rcCandidate}
+              repositoryFullName={repositoryFullName}
+              verification={state.previousResults ? null : verification}
+              finalization={rc.overview?.finalization ?? null}
+              onChanged={rc.reload}
+            />
             <Button type="button" variant="outline" size="sm" className="w-fit" disabled={refreshing} aria-busy={refreshing} onClick={startRefresh}>
               {refreshing ? <Loader2 className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
               {refreshing ? "取得中…" : "状態を取り直す"}

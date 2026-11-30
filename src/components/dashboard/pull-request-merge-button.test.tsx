@@ -146,7 +146,7 @@ describe("PullRequestMergeButton", () => {
     );
     const button = screen.getByRole("button", { name: "検証の完了待ち" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    expect(button.title).toBe("全体レビュー（実行中）・統合検証（開始待ち）の判定が出るまでマージできません");
+    expect(button.title).toBe("統合検証（開始待ち）・全体レビュー（実行中）の判定が出るまでマージできません");
   });
 
   it("検証の結果（失敗など）ではボタンを止めない（止めるかは既存のゲートと確認画面が決める。#4390）", () => {

@@ -20,6 +20,8 @@ export function useReleaseVerification(
   pullRequestNumber: number,
   enabled: boolean,
   reloadToken = 0,
+  /** 区分が完了していても間隔を空けて取り直す（全自動の実行中。版を上げた後の新しいSHAを追う。#5759） */
+  keepPolling = false,
 ): { verification: ReleaseVerificationSummary | null; error: string | null; settledToken: number } {
   const key = `${repositoryFullName}#${pullRequestNumber}`;
   const [loaded, setLoaded] = useState<{ key: string; verification: ReleaseVerificationSummary } | null>(null);
@@ -60,6 +62,8 @@ export function useReleaseVerification(
           stage === "integration_waiting"
         ) {
           delay = ACTIVE_POLL_MS;
+        } else if (keepPolling) {
+          delay = RETRY_POLL_MS;
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -74,7 +78,7 @@ export function useReleaseVerification(
       controller.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [enabled, key, repositoryFullName, pullRequestNumber, reloadToken]);
+  }, [enabled, key, repositoryFullName, pullRequestNumber, reloadToken, keepPolling]);
 
   return {
     verification: loaded?.key === key ? loaded.verification : null,

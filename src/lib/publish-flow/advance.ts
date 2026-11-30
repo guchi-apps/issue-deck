@@ -74,10 +74,10 @@ import {
 } from "@/lib/publish-flow/fix-decide";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import { filePostRelease } from "@/lib/publish-flow/tasks";
-import { fetchCompareCommitMessages, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
+import { fetchCompareCommitMessages, fetchRollbackRuns, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
 import { sendPublishPush } from "@/lib/publish-flow/push";
 import { loadDeployFailure, planRollback } from "@/lib/publish-flow/recovery";
-import { decideRollbackStep, deployFailedQuestion, hotfixInstruction, isRollbackRun } from "@/lib/publish-flow/recovery-decide";
+import { decideRollbackStep, deployFailedQuestion, hotfixInstruction } from "@/lib/publish-flow/recovery-decide";
 import { PUBLISH_BUMP_LABELS, type PublishStatus, type PublishStep } from "@/lib/publish-flow/types";
 import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
@@ -97,6 +97,8 @@ const ACTIVE_STATUSES: PublishStatus[] = ["running", "your_turn"];
 const RESULT_GRACE_MS = 10 * 60_000;
 /** 1回の呼び出しで続けて進める回数の上限 */
 const MAX_TICKS = 8;
+/** 点検の結果が変わっても回答を待つ質問（仕様の選び方・危険な修正の確認・手作業） */
+const KEEP_ON_RECHECK = ["choice", "risky", "manual"];
 /** 戻すデプロイの起動を依頼してから、実行が現れるのを待つ時間。過ぎても無ければ起動していないとみなす */
 const ROLLBACK_LAUNCH_GRACE_MS = 5 * 60_000;
 
@@ -360,7 +362,7 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
 
   const open = await findOpenQuestion(publication.id);
   // 仕様の選び方・危険な修正の確認・手作業は、点検の結果が変わっても回答を待つ
-  if (open && ["choice", "risky", "manual"].includes(open.kind)) return stop(publication, open.question, "question");
+  if (open && KEEP_ON_RECHECK.includes(open.kind)) return stop(publication, open.question, "question");
 
   const fixes = await loadFixes(publication.id);
   const decision = decideAfterChecks({
@@ -574,15 +576,24 @@ async function askDeployFailed(
   return ask(publication, mergeSha, deployFailedQuestion({ reason: runUrl ? `${reason}（${runUrl}）` : reason, rollback }));
 }
 
-/** 前の版へ戻すデプロイを見届ける。終わったらmainをdevelopへ戻し、公開は「中止（戻した）」で閉じる */
+/**
+ * 前の版へ戻すデプロイを見届ける。終わったらmainをdevelopへ戻し、公開は「中止（戻した）」で閉じる。
+ * 戻すデプロイが失敗したか始まらなければ、記録を消して「デプロイ失敗」の質問を出し直す（#5748。
+ * 理由だけを出して止まると、画面から次の操作を選べない）
+ */
 async function runRollback(ctx: Context, publication: Publication, mergeSha: string): Promise<Tick> {
-  const runs = (await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token)).filter((r) => isRollbackRun(r, publication.id));
+  const runs = await fetchRollbackRuns(ctx.owner, ctx.repo, publication.id, ctx.token);
   const step = decideRollbackStep({ runs, requestedAt: publication.rollbackRequestedAt!, now: new Date() });
   if (step.kind === "wait") return wait(publication);
-  if (step.kind === "missing") {
-    return stop(publication, `前の版（${publication.rollbackTag}）へのデプロイが始まりません。Actionsの実行状況を確認してください`);
+  if (step.kind === "missing" || step.kind === "failed") {
+    const why = step.kind === "missing" ? `前の版（${publication.rollbackTag}）へのデプロイが始まりませんでした` : step.reason;
+    const cleared = await db.publication.update({
+      where: { id: publication.id },
+      data: { rollbackTag: null, rollbackRequestedAt: null },
+    });
+    await recordEvent(publication.id, "rollback_failed", why);
+    return askDeployFailed(ctx, cleared, mergeSha, `${why}。今回の版の本番反映も失敗したままです`, null);
   }
-  if (step.kind === "failed") return stop(publication, step.reason);
   const run = runs.find((r) => r.htmlUrl === step.run.htmlUrl);
   if (!run || !(await hasVersionVerification(ctx.owner, ctx.repo, run, ctx.token))) {
     return stop(publication, `前の版（${publication.rollbackTag}）へのデプロイは成功しましたが、稼働版の照合を確認できませんでした`);
@@ -603,10 +614,14 @@ async function runRollback(ctx: Context, publication: Publication, mergeSha: str
   return "stay";
 }
 
-/** この公開が依頼した「戻すデプロイ」の実行があるか。同じSHAの他のデプロイは数えない */
-async function rollbackLaunched(ctx: Context, mergeSha: string, publicationId: string): Promise<boolean> {
-  const runs = await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token);
-  return runs.some((run) => isRollbackRun(run, publicationId));
+/**
+ * この公開が依頼した「戻すデプロイ」の実行が、依頼の記録より後にあるか。他のデプロイと、前に依頼して
+ * 終わった戻すデプロイは数えない
+ */
+async function rollbackLaunched(ctx: Context, publication: Publication): Promise<boolean> {
+  const since = (publication.rollbackRequestedAt?.getTime() ?? 0) - 60_000;
+  const runs = await fetchRollbackRuns(ctx.owner, ctx.repo, publication.id, ctx.token);
+  return runs.some((run) => run.createdAt !== "" && new Date(run.createdAt).getTime() >= since);
 }
 
 /**
@@ -618,7 +633,7 @@ async function startRollback(ctx: Context, publication: Publication, answer: Ans
   const plan = await planRollback(ctx, { baseSha: publication.baseSha, mergeSha: publication.mergeSha });
   if (!plan.ok) return refuse(plan.reason);
   const previous = publication.rollbackRequestedAt;
-  const dispatched = previous ? await rollbackLaunched(ctx, publication.mergeSha, publication.id) : false;
+  const dispatched = previous ? await rollbackLaunched(ctx, publication) : false;
   if (!dispatched) {
     // 起動した可能性がある直前の依頼は、実行が現れるまで待つ。すぐ起動し直すと二重になる
     if (previous && Date.now() - previous.getTime() < ROLLBACK_LAUNCH_GRACE_MS) {
@@ -647,13 +662,28 @@ async function startRollback(ctx: Context, publication: Publication, answer: Ans
   return { ok: true, publicationId: publication.id };
 }
 
+/**
+ * 戻すデプロイの起動を依頼した記録が残っていて、まだ始まっているか分からない（または始まっている）とき、
+ * 直す方を選ばせない理由。起動していないと確かめられれば null
+ */
+async function rollbackInFlight(ctx: Context, publication: Publication): Promise<string | null> {
+  if (!publication.rollbackTag || !publication.rollbackRequestedAt) return null;
+  if (await rollbackLaunched(ctx, publication)) {
+    return `前の版${publication.rollbackTag}へ戻すデプロイが始まっています。見届けの結果を待ってください`;
+  }
+  if (Date.now() - publication.rollbackRequestedAt.getTime() < ROLLBACK_LAUNCH_GRACE_MS) {
+    return "前の版へ戻すデプロイの起動を確認しています。数分待ってから、もう一度回答してください";
+  }
+  return null;
+}
+
 /** マージ後: デプロイと稼働版を確かめ、mainをdevelopへ戻す */
 async function runRelease(ctx: Context, publication: Publication, mergeSha: string): Promise<Tick> {
   if (publication.rollbackTag && publication.rollbackRequestedAt) {
     const unconfirmed = await findOpenQuestion(publication.id);
     if (unconfirmed?.kind !== "deploy_failed") return runRollback(ctx, publication, mergeSha);
     // 質問が開いたままなら、起動の成否が分からず記録だけが残っている
-    if (await rollbackLaunched(ctx, mergeSha, publication.id)) {
+    if (await rollbackLaunched(ctx, publication)) {
       await supersedeQuestion(unconfirmed.id);
       await setRunning(publication);
       await recordEvent(publication.id, "rollback_requested", "前の版へ戻すデプロイが始まっていたため、続けて見届けます");
@@ -666,8 +696,8 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   const deployText = await fetchFileTextAtRef(ctx.owner, ctx.repo, ".github/workflows/deploy.yml", mergeSha, ctx.token);
   const hasVersionCheckWorkflow =
     classifyProductionTarget({ deployWorkflowText: deployText, releaseArtifactsWorkflowText: null }) === "deploy_version_check";
-  // 戻すデプロイの実行は、今回の版の本番反映の結果に数えない
-  const runs = (await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token)).filter((r) => !isRollbackRun(r, publication.id));
+  // 戻すデプロイの実行は、今回の版の本番反映の結果に数えない（`fetchDeployRunsForSha`が除く）
+  const runs = await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token);
   const run = [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)[0] ?? null;
   const versionCheckPassed =
     run?.status === "completed" && run.conclusion === "success" ? await hasVersionVerification(ctx.owner, ctx.repo, run, ctx.token) : false;
@@ -701,6 +731,18 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
     reason: null,
   });
   return "stay";
+}
+
+/**
+ * 点検の対象（base）が変わったときに、前の対象の点検結果から出した質問を閉じる（#5748）。質問はheadの
+ * SHAでしか対象を持たないため、headが同じままbaseだけ変わると、`runChecks`が古い質問を出し続ける。
+ * 仕様の選び方・危険な修正の確認・手作業は点検結果と関係なく回答を待つので残す（`runChecks`と同じ線）
+ */
+async function supersedeStaleQuestion(publication: Publication): Promise<void> {
+  const open = await findOpenQuestion(publication.id);
+  if (!open || KEEP_ON_RECHECK.includes(open.kind)) return;
+  await supersedeQuestion(open.id);
+  await recordEvent(publication.id, "question_superseded", "点検の対象が変わったため、前の質問を閉じました");
 }
 
 /** mainを取り込めないときは、競合解消のジョブを起こす。同じ対象で一度失敗していれば止まる */
@@ -775,6 +817,7 @@ async function tick(ctx: Context, publication: Publication): Promise<Tick> {
       await db.publication.update({ where: { id: publication.id }, data: shas });
       return "continue";
     }
+    if (baseMoved) await supersedeStaleQuestion(publication);
     return moveTo(publication, "check", `${head.slice(0, 7)}を点検します`, { ...shas, checkedSha: null });
   }
 
@@ -1069,6 +1112,9 @@ export async function answerPublication(
       return rolled.ok ? { ...rolled, label: result.label } : rolled;
     }
     if (result.recovery?.kind === "republish") {
+      // 戻すデプロイの起動の成否が分からない間は、直す方を始めない。両方が本番へ走りうる（#5748）
+      const busy = await rollbackInFlight(ctx, publication);
+      if (busy) return refuse(busy);
       const instruction = await buildHotfixInstruction(ctx, {
         sha: publication.mergeSha ?? publication.headSha ?? publication.frozenSha,
         reason: publication.reason ?? "本番デプロイが失敗しました",

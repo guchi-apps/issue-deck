@@ -15,6 +15,7 @@ import { ImmutableMemo, isCommitSha } from "@/lib/github/immutable-memo";
 import { classifyGithubForbidden, describeGithubStatus } from "@/lib/github/forbidden-cause";
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
+import { isRollbackDeployRunTitle } from "@/lib/deploy-rollback-run";
 import {
   buildRebuildCandidate,
   isReleaseBranch,
@@ -1285,7 +1286,7 @@ export async function fetchDeployRunForSha(
   token: string,
   sha: string,
 ): Promise<{ status: string; conclusion: string | null } | null> {
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/actions/workflows/${DEPLOY_WORKFLOW_FILE}/runs?branch=main&head_sha=${encodeURIComponent(sha)}&per_page=1`;
+  const url = `${GITHUB_API}/repos/${owner}/${repo}/actions/workflows/${DEPLOY_WORKFLOW_FILE}/runs?branch=main&head_sha=${encodeURIComponent(sha)}&per_page=10`;
   if (succeededDeployRunMemo.get(url)) return { status: "completed", conclusion: "success" };
   const run = await fetchDeployRunForShaUncached(url, token);
   if (run?.status === "completed" && run.conclusion === "success") succeededDeployRunMemo.set(url, true);
@@ -1306,10 +1307,11 @@ async function fetchDeployRunForShaUncached(
 ): Promise<{ status: string; conclusion: string | null } | null> {
   const res = await githubFetch(url, token);
   if (!res.ok) return null;
-  const data: { workflow_runs?: Array<{ status?: string; conclusion?: string | null }> } = await res
+  const data: { workflow_runs?: Array<{ status?: string; conclusion?: string | null; display_title?: string }> } = await res
     .json()
     .catch(() => ({}));
-  const run = data.workflow_runs?.[0];
+  // 前の版へ戻すデプロイは同じSHAで走るが、この版の本番反映ではない（#5748）。新しい順なので先頭が最新
+  const run = data.workflow_runs?.find((r) => !isRollbackDeployRunTitle(r.display_title));
   return run?.status ? { status: run.status, conclusion: run.conclusion ?? null } : null;
 }
 

@@ -69,7 +69,7 @@ function conflictCheck(pullRequest: PullRequestSummary): PerPullRequestCell {
  * （#3260。`PullRequestMergeVersion`。前の版は変更点と同じ取得で受け取る）。
  *
  * **凍結ブランチのリリースPR（`release-main/*`）では、確認の材料を「リリースの検証」1枚にまとめる**
- * （#4277）。全体レビュー → 統合検証 → 個別PRレビュー → CI・コンフリクトの順で、リリース詳細・
+ * （#4277）。個別PRレビュー → 統合検証 → 全体レビュー → CI・コンフリクトの実行順で（#5757）、リリース詳細・
  * スマホのリリースシートと同じ部品（`ConnectedReleaseReviewSections`）・同じ取得を使うので、判定が
  * 画面ごとに食い違わない。旧「Claudeのレビュー」行は個別PRレビューの区分へ統合し、変更一覧は
  * 個別PRレビューを開いた中に置く（スマホで閉じたまま1画面に収めるため）。旧世代のリリースPR

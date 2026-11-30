@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const world = vi.hoisted(() => ({
   publication: {} as Record<string, unknown>,
   events: [] as string[],
+  /** 修正ジョブ（`job1`）の状態。期限切れは`TIMEOUT`＋`activeKey: null` */
+  job: { status: "RUNNING", activeKey: "running", finishedAt: null } as { status: string; activeKey: string | null; finishedAt: Date | null },
   main: "",
   head: "",
   versions: {} as Record<string, string>,
@@ -96,7 +98,7 @@ vi.mock("@/lib/db", () => {
     },
     dispatchJob: {
       findMany: async () => [],
-      findUnique: async () => ({ activeKey: "running", finishedAt: null, claimedByHost: "subpc" }),
+      findUnique: async () => ({ ...world.job, claimedByHost: "subpc" }),
       updateMany: async () => ({ count: 0 }),
     },
     issue: { findMany: async () => world.labelled.map((number) => ({ number, title: "" })), findFirst: async () => null },
@@ -110,6 +112,9 @@ vi.mock("@/lib/publish-flow/push", () => ({ sendPublishPush: mocks.push }));
 vi.mock("@/lib/publish-flow/github", () => ({
   fetchCompareCommitMessages: async () => [],
   fetchWorkflowRunByTitle: async () => null,
+  // 戻すデプロイは題で引く（SHAに依らない）
+  fetchRollbackRuns: async (_o: string, _r: string, id: string) =>
+    world.deploy?.title?.startsWith("rollback ") && world.deploy.title.split(" ").includes(id) ? [world.deploy] : [],
   mergeIntoBranch: mocks.mergeIntoBranch,
   findPullRequestNumberByHead: async () => null,
   findRecentOpenIssueByMarker: async (_o: string, _r: string, marker: string) =>
@@ -169,15 +174,16 @@ vi.mock("@/lib/dispatch/release-review-start", () => ({ requestReleaseReviewAfte
 vi.mock("@/lib/release-prerequisites-run", () => ({ loadPrerequisiteBlockersForPrNumbers: async () => [] }));
 vi.mock("@/lib/release-production-verification", () => ({ classifyProductionTarget: () => "deploy_version_check" }));
 vi.mock("@/lib/deploy-recovery-series-run", () => ({
-  fetchDeployRunsForSha: async () => (world.deploy ? [world.deploy] : []),
+  // 本物と同じく、戻すデプロイは除く
+  fetchDeployRunsForSha: async () => (world.deploy && !world.deploy.title?.startsWith("rollback ") ? [world.deploy] : []),
   hasVersionVerification: async () => true,
 }));
 vi.mock("@/lib/release-develop-sync-run", () => ({ ensureDevelopSync: async () => world.sync }));
 
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { advanceActivePublications, advancePublication, answerPublication, cancelPublication } from "@/lib/publish-flow/advance";
-import { applyReleaseFixReport, progressFix } from "@/lib/publish-flow/fix";
-import { fileManualTasks, filePostRelease } from "@/lib/publish-flow/tasks";
+import { applyReleaseFixReport, finishReleaseFixReportDelivery, progressFix } from "@/lib/publish-flow/fix";
+import { fileFollowUp, fileManualTasks, filePostRelease } from "@/lib/publish-flow/tasks";
 
 const rollbackable =
   "run-name: ${{ inputs.rollback_request }}\non:\n  workflow_dispatch:\n    inputs:\n      rollback_ref:\n        type: string\n      rollback_request:\n        type: string\njobs:\n";
@@ -187,6 +193,7 @@ const verificationFor = (headSha: string, state = "passed") =>
 beforeEach(() => {
   Object.assign(world, {
     events: [],
+    job: { status: "RUNNING", activeKey: "running", finishedAt: null },
     main: "main1",
     head: "frozen",
     versions: { main1: "1.0.0", frozen: "1.0.0", bumped: "1.0.1" },
@@ -351,7 +358,9 @@ async function reportFix(sha: string, file: string) {
   const fix = world.fixes.at(-1)!;
   world.branches[fix.pushBranch as string] = sha;
   world.compare[`${fix.headSha}...${sha}`] = { aheadBy: 1, files: [{ filename: file }] };
-  await applyReleaseFixReport("job1", "subpc", "succeeded", null, { outcome: "pushed", resultSha: sha, costUsd: 1.5, summary: "直した" });
+  const saved = await applyReleaseFixReport("job1", "subpc", "succeeded", null, { outcome: "pushed", resultSha: sha, costUsd: 1.5, summary: "直した" });
+  // 受け口と同じく、ジョブの終了を書き込めたものとして確定する
+  if (saved) await finishReleaseFixReportDelivery(saved, true);
 }
 
 const SHA = (c: string) => c.repeat(40);
@@ -393,6 +402,30 @@ describe("advanceの自動修正と質問", () => {
     expect(mocks.createIssue).toHaveBeenCalledTimes(1);
     await advancePublication("p1");
     expect(world.publication).toMatchObject({ step: "version", waivedReview: true });
+  });
+
+  it("期限切れで終わったジョブへ遅れて届いた報告は保存せず、結果が届かなかった失敗として扱う（#5753）", async () => {
+    await advancePublication("p1");
+    world.job = { status: "TIMEOUT", activeKey: null, finishedAt: new Date(Date.now() - 11 * 60_000) };
+    await reportFix(SHA("a"), "src/a.ts");
+    expect(world.fixes[0]).toMatchObject({ status: "queued" });
+    expect(world.fixes[0].resultSha ?? null).toBeNull();
+
+    await advancePublication("p1");
+    expect(world.fixes[0].status).toBe("failed");
+    expect(world.events).toContain("修正の結果が届きませんでした");
+    expect(mocks.mergeIntoBranch).not.toHaveBeenCalled();
+  });
+
+  it("保存した直後にジョブが期限切れになっていたら、保存を戻してジョブの記録に揃える（#5753）", async () => {
+    await advancePublication("p1");
+    const saved = await applyReleaseFixReport("job1", "subpc", "failed", "落ちた", {});
+    expect(saved).not.toBeNull();
+    expect(world.fixes[0].status).toBe("reporting");
+
+    await finishReleaseFixReportDelivery(saved!, false);
+    expect(world.fixes[0]).toMatchObject({ status: "queued", resultSha: null, finishedAt: null });
+    expect(world.events.some((e) => e.startsWith("修正に失敗しました"))).toBe(false);
   });
 
   it("確認の要る箇所に触れた修正は、回答があるまで取り込まない", async () => {
@@ -791,5 +824,93 @@ describe("止めない改善（#5745）", () => {
     });
     expect(step).toEqual({ kind: "wait" });
     expect(world.fixes[0].status).toBe("reporting");
+  });
+});
+
+describe("止めない改善（#5748）", () => {
+  const failedDeploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01T00:00:00Z", headSha: "mergesha", htmlUrl: "run1" };
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+
+  async function deployFailed() {
+    world.deployText = rollbackable;
+    await advancePublication("p1");
+    pushVersionCommit();
+    await advancePublication("p1");
+    world.deploy = { ...failedDeploy };
+    await advancePublication("p1");
+    expect(world.questions).toHaveLength(1);
+  }
+
+  it("戻すデプロイが失敗したら、記録を消して「デプロイ失敗」の質問を出し直す", async () => {
+    await deployFailed();
+    expect((await answer("rollback")).ok).toBe(true);
+    world.deploy = { ...failedDeploy, id: 3, createdAt: new Date().toISOString(), htmlUrl: "run3", title: "rollback v1.0.0 p1" };
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "your_turn", rollbackTag: null, rollbackRequestedAt: null });
+    expect(world.questions).toHaveLength(2);
+    const again = world.questions[1];
+    expect(again.answeredAt).toBeNull();
+    expect(String(again.question)).toContain("前の版へのデプロイが失敗しました");
+    expect((again.options as { key: string }[]).map((o) => o.key)).toEqual(["republish", "rollback"]);
+  });
+
+  it("戻すデプロイが始まらないまま時間が過ぎたら、質問を出し直す", async () => {
+    await deployFailed();
+    expect((await answer("rollback")).ok).toBe(true);
+    world.publication.rollbackRequestedAt = minutesAgo(16);
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "your_turn", rollbackTag: null });
+    expect(String(world.questions[1].question)).toContain("始まりませんでした");
+  });
+
+  it("戻すデプロイの起動の成否が分からない間は、「自動で直して再公開」を受け付けない", async () => {
+    await deployFailed();
+    mocks.dispatch.mockReset().mockRejectedValueOnce(new GithubApiError(502, "bad gateway"));
+    await expect(answer("rollback")).rejects.toThrow("bad gateway");
+
+    expect(await answer("republish")).toMatchObject({ ok: false });
+    expect(world.created).toHaveLength(0);
+
+    // 起動していたなら、直す方は選ばせない
+    world.deploy = { ...failedDeploy, id: 3, status: "in_progress", createdAt: new Date().toISOString(), title: "rollback v1.0.0 p1" };
+    world.publication.rollbackRequestedAt = minutesAgo(6);
+    expect(await answer("republish")).toMatchObject({ ok: false });
+
+    // 起動していないと確かめられれば、直す方へ進める
+    world.deploy = { ...failedDeploy };
+    expect((await answer("republish")).ok).toBe(true);
+    expect(world.created).toHaveLength(1);
+  });
+
+  it("headが同じでbaseだけ変わったら、点検結果から出した古い質問を閉じる", async () => {
+    await advancePublication("p1");
+    world.questions.push({ id: "q-old", publicationId: "p1", kind: "exhausted", headSha: "frozen", question: "古い", options: [], answeredAt: null });
+    world.main = "main2";
+    await advancePublication("p1");
+    expect(world.questions.find((q) => q.id === "q-old")).toMatchObject({ answerKey: "superseded" });
+    expect(world.publication.reason).not.toBe("古い");
+  });
+
+  it("baseが変わっても、仕様の選び方の質問は残す", async () => {
+    await advancePublication("p1");
+    world.questions.push({ id: "q-choice", publicationId: "p1", kind: "choice", headSha: "frozen", question: "どちらにしますか", options: [], answeredAt: null });
+    world.main = "main2";
+    await advancePublication("p1");
+    expect(world.questions.find((q) => q.id === "q-choice")?.answeredAt).toBeNull();
+  });
+
+  it("「後で直して公開」の起票は、同じheadで内容の違う指摘を既存Issueへ追記する", async () => {
+    await advancePublication("p1");
+    const context = { owner: "guchi-apps", repo: "issue-deck", token: "token" };
+    const publication = { ...world.publication } as unknown as Parameters<typeof fileFollowUp>[1];
+    const first = await fileFollowUp(context, publication, { key: "deferred-frozen", title: "公開後に直す", body: "指摘A" });
+    const again = await fileFollowUp(context, publication, { key: "deferred-frozen", title: "公開後に直す", body: "指摘A" });
+    expect(mocks.updateIssue).not.toHaveBeenCalled();
+    const second = await fileFollowUp(context, publication, { key: "deferred-frozen", title: "公開後に直す", body: "指摘B" });
+    expect(mocks.createIssue).toHaveBeenCalledTimes(1);
+    expect(again.issueNumber).toBe(first.issueNumber);
+    expect(second.issueNumber).toBe(first.issueNumber);
+    expect(mocks.updateIssue).toHaveBeenCalledTimes(1);
+    expect(mocks.updateIssue.mock.calls[0][4].body).toMatch(/指摘A[\s\S]*指摘B/);
   });
 });

@@ -78,8 +78,8 @@ const item = (items: MergeCheckItem[], key: string) => items.find((i) => i.key =
 describe("buildMergeChecks（6項目）", () => {
   it("6項目を固定の順序で返し、計画レビューを含めない", () => {
     const items = build(changePr());
-    expect(items.map((i) => i.key)).toEqual(["ci", "code", "conflict", "all", "integration", "mac"]);
-    expect(items.filter((i) => i.common).map((i) => i.key)).toEqual(["all", "integration", "mac"]);
+    expect(items.map((i) => i.key)).toEqual(["ci", "code", "integration", "all", "conflict", "mac"]);
+    expect(items.filter((i) => i.common).map((i) => i.key)).toEqual(["integration", "all", "mac"]);
     expect(items.some((i) => (i.key as string) === "plan")).toBe(false);
   });
 

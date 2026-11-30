@@ -831,7 +831,7 @@ export function PullRequestDetail({
           <>
             {pullRequest.kind !== "release" && <PullRequestReviewRound pullRequest={pullRequest} />}
 
-            {/* リリースPRの3区分（全体レビュー／統合検証／個別PRレビュー。#4238・#4277）。並びと形式は本番マージの
+            {/* リリースPRの3区分（個別PRレビュー／統合検証／全体レビュー。#4238・#4277）。並びと形式は本番マージの
                 確認ダイアログ・スマホのリリースシートと同じ部品で揃える */}
             {pullRequest.kind === "release" &&
               !releaseCandidate &&

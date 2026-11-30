@@ -75,8 +75,9 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
 - **担当は`resolveReleaseReviewAssignee`（`src/lib/release-review-assignee.ts`）。** 設定の「アプリ内AI：原因診断・新規アプリ相談」（`appAiModelReasoning`）に従い、
   OpenAI系ならCodex、それ以外はClaude Code。AIモデル設定画面は同じ関数で実効担当を表示する。モデルは`DispatchJob.claudeModel`／`codexModel`に載り、結果の`agent`（`claude:opus`など）として記録される
 - **担当と実行ホストは設定＞AI・モデル＞「本番レビュー」カードで変えられる**（#5721。値は`AppSetting.releaseReview*`、解釈は`src/lib/release-review-execution.ts`、
-  読み書きは`/api/settings/release-review-execution`で即時保存）。担当を「Claude Code」「Codex」に明示するとアプリ内AIの設定より優先し、
-  既定の「アプリ内AI（推論）に従う」は上の動きのまま。**実行ホスト**は既定の「自動（DeskMini優先）」か`DispatchHost.name`で、統合検証
+  読み書きは`/api/settings/release-review-execution`で即時保存）。担当とモデルは**「全体レビューのモデル」の1欄で選ぶ**
+  （#5754。選んだモデルで担当が決まる。担当を変えるまでモデル欄が出ない2欄では、選べることに気づけなかった）。
+  Claude Code・Codexのモデルを選ぶとアプリ内AIの設定より優先し、既定の「アプリ内AI（推論）に従う」は上の動きのまま。**実行ホスト**は既定の「自動（DeskMini優先）」か`DispatchHost.name`で、統合検証
   （`pickReleaseVerifyHost`）が先に`requiredHosts`（リポジトリ別の許可ホスト）で絞ってから設定のホストを選ぶ。全体レビューは
   **統合検証を実行したホスト（証跡の在りか。#4763）→設定のホスト→表示順の先頭**の順（純関数`pickReleaseReviewTargetHost`）。
   自動再評価の`requiredHost`はこれより優先する。設定のホストが使えないとき、「他のホストで実行する」（既定）は先頭へ選び直し、
@@ -182,8 +183,8 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
 ## リリース画面の3区分
 
 PC（リリースPR詳細）・スマホ（リリースシート）・**本番マージの確認ダイアログ**（#4277）で、同じコンポーネント
-（`release-review-sections.tsx`の`ConnectedReleaseReviewSections`）が上から「全体レビュー／統合検証／個別PRレビュー」を並べる。
-**並びは表示の優先順位で、実行順序や依存関係ではない。** 全体レビュー（AIによるリリース差分全体の確認）と統合検証（mainへ統合した状態の
+（`release-review-sections.tsx`の`ConnectedReleaseReviewSections`）が上から「個別PRレビュー／統合検証／全体レビュー」を並べる。
+**並びは実行順**（#5757。個別PRレビューはPRごとに先に走り、全体レビューは統合検証の終了後に始まる。合否は問わない）。全体レビュー（AIによるリリース差分全体の確認）と統合検証（mainへ統合した状態の
 ビルド・自動テスト。AIではない）は互いを代替せず、個別PRレビューは既存の「今回反映する内容」（`useReleaseChanges`）の集計で、
 他の2区分の結果で置き換えない。凍結ブランチ（`release-main/*`）のリリースPRにだけ出す。
 
@@ -415,7 +416,7 @@ PC（リリースPR詳細）・スマホ（リリースシート）・**本番�
 
 ## PRの6チェック表示とMac検証の独立記録（#4366）
 
-PR詳細・PR一覧・ブランチ画面・本番マージ確認の一覧は、同じ6項目を同じ順で出す（`src/lib/pull-request-merge-checks.ts`・`src/components/dashboard/pull-request-merge-checks.tsx`）: **CI／コードレビュー／コンフリクト／全体レビュー／統合検証／Mac検証**。#4305の5項目にあった計画レビューはPRのチェックに含めない（Issue側の計画レビューは別機能として残る）。
+PR詳細・PR一覧・ブランチ画面・本番マージ確認の一覧は、同じ6項目を同じ順で出す（`src/lib/pull-request-merge-checks.ts`・`src/components/dashboard/pull-request-merge-checks.tsx`）: **CI／コードレビュー／統合検証／全体レビュー／コンフリクト／Mac検証**（#5757で実行順へ。「このPR／リリース候補」の2グループ表示ではコンフリクトは「このPR」側）。#4305の5項目にあった計画レビューはPRのチェックに含めない（Issue側の計画レビューは別機能として残る）。
 
 - **個別PRの項目**（CI・コード・コンフリクト）は`PullRequestSummary`（本番マージ一覧は`ReleaseChangePullRequest`）から作る。headが進んだレビュー判定は「無効」、取れなかったものは「取得不可」で、成功へ倒さない。
 - **共通結果の項目**（全体・統合・Mac）はリリース候補（base=main・head=`release-main/v*`のopenなPR）の結果。`GET /api/repositories/release/candidates`が候補ごとのコミット範囲に含まれるPR番号と検証要約を返し、`src/lib/release-candidate-checks.ts`が対象を決める。**含む候補が無ければ「リリース未作成」の理由付き未実施**で、無関係な最新候補の結果は使わない。複数候補に含まれるときは新しい候補が既定で、詳細から選べる。判定対象は常に候補PR・head SHAを添える。表示のために検証は起動しない（読むだけ）。

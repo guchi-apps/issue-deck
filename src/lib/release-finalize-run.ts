@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import type { RollupCiCheck } from "@/lib/github/check-rollup";
 import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-review-start";
 import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
 import { decideDeployRecoveryRelease } from "@/lib/deploy-recovery-series";
@@ -130,9 +131,14 @@ export type RcFinalizationView = {
   appliedAt: string | null;
 };
 
+/** 最終CIのジョブ1件（画面の内訳用。#5759） */
+export type RcCiCheck = Pick<RollupCiCheck, "name" | "status" | "conclusion" | "startedAt" | "completedAt" | "htmlUrl">;
+
 export type RcFinalizationChecks = {
   /** バンプ後のheadの最終CI・ビルド */
   ciState: "pending" | "success" | "failure" | "unknown";
+  /** `ciState`の元になったジョブの一覧。表示専用で判定には使わない。古い応答には無い */
+  ciChecks?: RcCiCheck[];
   draft: boolean;
   /** 再実行が必要で、まだ合格していない検証 */
   pendingReverify: FinalizeVerificationKind[];
@@ -831,6 +837,14 @@ async function evaluateChecks(ctx: Context, row: FinalizationRow, pull: PullDeta
   const reverify = describeReverifyItems(gate.views, reviewStage);
   return {
     ciState,
+    ciChecks: (ci?.ciChecks ?? []).map(({ name, status, conclusion, startedAt, completedAt, htmlUrl }) => ({
+      name,
+      status,
+      conclusion,
+      startedAt,
+      completedAt,
+      htmlUrl,
+    })),
     draft: pull.draft,
     pendingReverify,
     reverify,

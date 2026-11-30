@@ -51,13 +51,13 @@ import { cn } from "@/lib/utils";
 import type { ReleaseChangeListResponse } from "@/types/pull-request";
 
 /**
- * リリースの3区分（全体レビュー／統合検証／個別PRレビュー。#4238・#4212・#4277）。PC（リリースPR詳細）・
+ * リリースの3区分（個別PRレビュー／統合検証／全体レビュー。#4238・#4212・#4277）。PC（リリースPR詳細）・
  * スマホ（リリースシート）・本番マージの確認ダイアログで共通。**区分ごとに「何を見たか」を分けて出し、
  * どれかの結果を別の区分の代わりにしない**——AIの全体レビューはテスト実行の代わりにならず、
  * 統合検証はAIのレビューの代わりにならず、個別PRレビューの転記でもない。
  *
- * **並びは全体レビュー → 統合検証 → 個別PRレビュー**（#4277）。表示の優先順位であって、実行の順序や
- * 依存関係ではない。どの区分も「見出し＋短い説明＋状態の1行」の同じ形で、閉じたままでも状態・
+ * **並びは個別PRレビュー → 統合検証 → 全体レビュー**の実行順（#5757）。個別PRレビューはPRごとに先に走り、
+ * 全体レビューは統合検証の終了後（合否は問わない）に始まる。どの区分も「見出し＋短い説明＋状態の1行」の同じ形で、閉じたままでも状態・
  * 現在の工程・指摘の有無が分かり、総評・実施内容・PR別の結果は開いて読む。
  *
  * **未完了・取得失敗を緑や「問題なし」で出さない。** 状態は記録（`ReleaseVerification`）が正で、
@@ -1715,11 +1715,24 @@ export function ReleaseReviewSections({
           {gate.text}
         </p>
       )}
+      <IndividualReviewSection
+        changes={changes}
+        repositoryFullName={repositoryFullName}
+        renderList={renderIndividualList}
+        context={{ verification, verificationError: verificationError ?? null, nowMs }}
+        onOpenPullRequest={onOpenPullRequest}
+      />
       {verification ? (
         previousResults ? (
           <details className="border-b px-3 py-1.5" data-testid="release-previous-results">
             <summary className="cursor-pointer text-muted-foreground">修正前のリリース・検証履歴（現在の結果ではありません）</summary>
             <div className="mt-1 opacity-80">
+              <IntegrationSection
+                section={verification.integration}
+                nowMs={nowMs}
+                repositoryFullName={repositoryFullName}
+                target={verification.target}
+              />
               <AiReviewSection
                 section={verification.aiReview}
                 integration={verification.integration}
@@ -1729,16 +1742,19 @@ export function ReleaseReviewSections({
                 target={verification.target}
                 nowMs={nowMs}
               />
-              <IntegrationSection
-                section={verification.integration}
-                nowMs={nowMs}
-                repositoryFullName={repositoryFullName}
-                target={verification.target}
-              />
             </div>
           </details>
         ) : (
           <>
+            <IntegrationSection
+              section={verification.integration}
+              nowMs={nowMs}
+              repositoryFullName={repositoryFullName}
+              pullRequestNumber={pullRequestNumber}
+              target={verification.target}
+              onFixCreated={onFixCreated}
+              onReload={onReload}
+            />
             <AiReviewSection
               section={verification.aiReview}
               integration={verification.integration}
@@ -1750,21 +1766,12 @@ export function ReleaseReviewSections({
               onFixCreated={onFixCreated}
               nowMs={nowMs}
             />
-            <IntegrationSection
-              section={verification.integration}
-              nowMs={nowMs}
-              repositoryFullName={repositoryFullName}
-              pullRequestNumber={pullRequestNumber}
-              target={verification.target}
-              onFixCreated={onFixCreated}
-              onReload={onReload}
-            />
           </>
         )
       ) : (
         <>
           <SectionRow
-            title="全体レビュー"
+            title="統合検証"
             line={
               verificationError ? (
                 <Pill tone="bad" mark="■">
@@ -1778,7 +1785,7 @@ export function ReleaseReviewSections({
             reasonTone="bad"
           />
           <SectionRow
-            title="統合検証"
+            title="全体レビュー"
             line={
               verificationError ? (
                 <Pill tone="bad" mark="■">
@@ -1791,13 +1798,6 @@ export function ReleaseReviewSections({
           />
         </>
       )}
-      <IndividualReviewSection
-        changes={changes}
-        repositoryFullName={repositoryFullName}
-        renderList={renderIndividualList}
-        context={{ verification, verificationError: verificationError ?? null, nowMs }}
-        onOpenPullRequest={onOpenPullRequest}
-      />
       {extraRows}
       {verification && verificationError && (
         <p className="border-t px-3 py-1 text-[11px] text-destructive">
@@ -1883,7 +1883,7 @@ export function ConnectedReleaseReviewSections({
 }
 
 /**
- * ブランチ画面の候補に出す「全体レビュー」「統合検証」だけの枠（#4357）。個別PRレビュー・修正PR系列は
+ * ブランチ画面の候補に出す「統合検証」「全体レビュー」だけの枠（#4357）。個別PRレビュー・修正PR系列は
  * 出さず、PRのCI・レビューの表示とは別枠にする。**対象はサーバーが現在のbase・headで判定する**ので、
  * 作り直した候補（別のPR）に古いSHAの成功は出ない。進行中は既存フックが5秒ごとに取り直し、
  * 「更新」で即時に取り直す。詳細・指摘・ログ・再実行は各区分を開いて読む（PRの詳細と同じ部品）
@@ -1973,6 +1973,16 @@ export function ReleaseVerificationBrief({
       </div>
       {verification ? (
         <>
+          <IntegrationSection
+            section={verification.integration}
+            nowMs={nowMs}
+            repositoryFullName={repositoryFullName}
+            pullRequestNumber={pullRequestNumber}
+            target={verification.target}
+            onFixCreated={reload}
+            onReload={reload}
+            compact
+          />
           <AiReviewSection
             section={verification.aiReview}
             integration={verification.integration}
@@ -1986,16 +1996,6 @@ export function ReleaseVerificationBrief({
             hideRebuild
             compact
           />
-          <IntegrationSection
-            section={verification.integration}
-            nowMs={nowMs}
-            repositoryFullName={repositoryFullName}
-            pullRequestNumber={pullRequestNumber}
-            target={verification.target}
-            onFixCreated={reload}
-            onReload={reload}
-            compact
-          />
           {error && (
             <p className="border-t px-3 py-1 text-[11px] text-destructive">
               最新の状態を取得できませんでした（{error}）。表示は最後に取得できた時点のものです
@@ -2004,8 +2004,8 @@ export function ReleaseVerificationBrief({
         </>
       ) : (
         <>
-          <SectionRow title="全体レビュー" line={unavailable} />
           <SectionRow title="統合検証" line={unavailable} />
+          <SectionRow title="全体レビュー" line={unavailable} />
         </>
       )}
     </div>
