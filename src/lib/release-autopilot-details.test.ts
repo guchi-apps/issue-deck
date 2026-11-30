@@ -129,4 +129,8 @@ describe("describeAutoPublishDetails（mainマージ後。#5765）", () => {
   it("記録が未取得なら読み込み中にする", () => {
     expect(describeAutoPublishDetails(input({ phase: "verifying_production" }))).toMatchObject({ loading: true, details: [] });
   });
+
+  it("方式を判定できないrepoはデプロイの行を出さない", () => {
+    expect(rows({ targetKind: "unknown", waitingReason: "unknown_target" }).map((r) => r[0])).toEqual(["mainへマージ", "稼働版の確認"]);
+  });
 });

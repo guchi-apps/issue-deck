@@ -177,7 +177,7 @@ function approvalDetails(input: AutoPublishDetailInput): AutoPublishDetails {
   };
 }
 
-/** デプロイの段階で止まる理由。表示する値 */
+/** デプロイ（ソース配布では公開）の段階で止まる理由と、行に表示する値 */
 const DEPLOY_STOP_VALUE: Partial<Record<ProductionStopReason, string>> = {
   deploy_failed: "失敗",
   deploy_cancelled: "取消",
@@ -185,18 +185,21 @@ const DEPLOY_STOP_VALUE: Partial<Record<ProductionStopReason, string>> = {
   source_unpublished: "公開未確認",
 };
 
+export const isDeployStop = (stop: ProductionStopReason | null | undefined): boolean => Boolean(stop && DEPLOY_STOP_VALUE[stop]);
+
 type Production = NonNullable<RcFinalizationOverview["production"]>;
 
 /**
  * 本番デプロイの行。記録は成否と実行ログだけで「実行中」と「順番待ち」の区別が無いので、
  * 止まっていない未成功は「結果待ち」（実行ログがある）と「起動待ち」（まだ無い）に分けるに留める
  */
-function deployRow(production: Production, stop: ProductionStopReason | null): AutoPublishDetail {
+function deployRow(production: Production, stop: ProductionStopReason | null): AutoPublishDetail | null {
+  // 方式を判定できないrepoはデプロイを観測しないので、行を出さない（「起動待ち」のまま残さない）
+  if (production.targetKind === "unknown") return null;
   const source = production.targetKind === "source_publish_only";
   const label = source ? "ソース公開" : "本番デプロイ";
   const href = production.deployRunUrl;
   if (production.method === "publication_suspended") return { label, state: "done", value: "対象外" };
-  if (production.targetKind === "unknown") return { label: "本番反映", state: "warn", value: "方式を判定できません" };
   const stopped = stop ? DEPLOY_STOP_VALUE[stop] : undefined;
   if (stop && stopped) return { label, href, state: "failed", value: stopped, note: PRODUCTION_STOP_TEXT[stop].cause };
   if (production.method || (!source && production.deploySucceeded)) return { label, href, state: "done", value: "成功" };
@@ -224,9 +227,10 @@ function productionDetails(input: AutoPublishDetailInput): AutoPublishDetails {
   const stop = input.productionStopReason ?? null;
   const details: AutoPublishDetail[] = [
     { label: "mainへマージ", state: "done", value: production.mergeSha.slice(0, 7) },
-    deployRow(production, stop),
-    verificationRow(production, stop),
   ];
+  const deploy = deployRow(production, stop);
+  if (deploy) details.push(deploy);
+  details.push(verificationRow(production, stop));
   const probe = production.probe;
   if (probe && !production.method) {
     const value = probe.status === "match" ? "一致" : probe.status === "mismatch" ? "不一致" : "取得できません";

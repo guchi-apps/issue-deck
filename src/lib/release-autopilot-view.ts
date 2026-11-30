@@ -3,7 +3,7 @@
  * （本番PR詳細とスマホのリリースシートが同じ結果を使う。部品ごとに条件を書くと手動操作が漏れて出る）。
  */
 import { reviewBlockOf, type AutopilotStopReason } from "@/lib/release-autopilot";
-import { describeAutoPublishDetails, type AutoPublishDetail, type AutoPublishRevision } from "@/lib/release-autopilot-details";
+import { describeAutoPublishDetails, isDeployStop, type AutoPublishDetail, type AutoPublishRevision } from "@/lib/release-autopilot-details";
 import type { RcFinalizationOverview } from "@/lib/release-finalize-run";
 import type { ProductionStopReason } from "@/lib/release-production-stop";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
@@ -139,12 +139,15 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     productionStopReason: input.productionStopReason,
     nowMs: input.nowMs,
   });
+  // 稼働確認が止まった工程は段階ではなく理由で決める（段階は`verifying_production`から戻らないため、デプロイの再実行の失敗がずれる）
+  const deployStopped = isDeployStop(input.productionStopReason);
+  const shown = !completed && input.productionStopped && input.productionStopReason ? (deployStopped ? 4 : 5) : index;
   const steps = AUTO_PUBLISH_STEPS.map((label, i) => ({
     label,
-    state: (i < index ? "done" : i === index ? (stopped ? "failed" : "current") : "todo") as AutoPublishStepState,
-    details: i === index ? current.details : [],
-    loading: i === index && current.loading,
-    elapsed: i === index ? current.elapsed : null,
+    state: (i < shown ? "done" : i === shown ? (stopped ? "failed" : "current") : "todo") as AutoPublishStepState,
+    details: i === shown ? current.details : [],
+    loading: i === shown && current.loading,
+    elapsed: i === shown ? current.elapsed : null,
   }));
   if (completed) {
     return { mode: "completed", headline: "本番公開が完了しました", note: "本番の稼働を確かめました。", steps, hideManual: false, canStop: false, resume: null };
@@ -160,7 +163,7 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
       mode: "stopped",
       headline: preMerge
         ? (STOP_HEADLINE[code as AutopilotStopReason] ?? "自動公開を停止しました")
-        : input.phase === "deploying"
+        : deployStopped || (!input.productionStopReason && input.phase === "deploying")
           ? "本番反映が止まっています"
           : "稼働確認が止まっています",
       note: preMerge
