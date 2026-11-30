@@ -3,6 +3,8 @@
  * （本番PR詳細とスマホのリリースシートが同じ結果を使う。部品ごとに条件を書くと手動操作が漏れて出る）。
  */
 import { reviewBlockOf, type AutopilotStopReason } from "@/lib/release-autopilot";
+import { describeAutoPublishDetails, type AutoPublishDetail, type AutoPublishRevision } from "@/lib/release-autopilot-details";
+import type { RcFinalizationOverview } from "@/lib/release-finalize-run";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 export type AutoPublishViewInput = {
@@ -17,6 +19,10 @@ export type AutoPublishViewInput = {
   verification: ReleaseVerificationSummary | null;
   /** 現在時刻。全体レビューが進まないことの判定（#5695）に使う。nullなら判定しない */
   nowMs?: number | null;
+  /** 工程の内訳（#5759）に使う記録。省略した項目は内訳に出さない */
+  revisions?: AutoPublishRevision[];
+  candidateCreatedAt?: string | null;
+  finalization?: RcFinalizationOverview | null;
 };
 
 export type AutoPublishStepState = "done" | "current" | "failed" | "todo";
@@ -25,7 +31,14 @@ export type AutoPublishView = {
   mode: "running" | "stopped" | "completed";
   headline: string;
   note: string;
-  steps: { label: string; state: AutoPublishStepState; details: { label: string; value: string }[] }[];
+  steps: {
+    label: string;
+    state: AutoPublishStepState;
+    details: AutoPublishDetail[];
+    /** 内訳の記録を読み込み中 */
+    loading: boolean;
+    elapsed: string | null;
+  }[];
   /** 手動の操作を画面に出さないか（mainマージ前に自動で動いている間） */
   hideManual: boolean;
   canStop: boolean;
@@ -35,6 +48,13 @@ export type AutoPublishView = {
 
 export const AUTO_PUBLISH_STEPS = ["候補を作成", "検証と修正", "最終検証", "mainマージ", "本番反映", "稼働確認"] as const;
 
+/** 全自動が動いている段階（mainマージ前）。`needs_fix`・`ready_to_prepare`でも巡回が先へ進めるので画面は取り直す（#5759） */
+const AUTO_PUBLISH_PHASES = new Set(["creating", "review", "preparing", "awaiting_approval"]);
+
+export function isAutoPublishRunning(candidate: { phase: string; autoPublish?: { active: boolean } | null } | null | undefined): boolean {
+  return candidate?.autoPublish?.active === true && AUTO_PUBLISH_PHASES.has(candidate.phase);
+}
+
 const STEP_OF_PHASE: Record<string, number> = {
   creating: 0,
   review: 1,
@@ -43,14 +63,6 @@ const STEP_OF_PHASE: Record<string, number> = {
   deploying: 4,
   verifying_production: 5,
   completed: AUTO_PUBLISH_STEPS.length,
-};
-
-const CHECK_VALUE: Record<string, string> = {
-  passed: "合格",
-  failed: "失敗",
-  needs_check: "指摘あり",
-  not_applicable: "対象外",
-  running: "実行中",
 };
 
 const STOP_HEADLINE: Record<AutopilotStopReason, string> = {
@@ -104,19 +116,6 @@ function integrationPending(verification: ReleaseVerificationSummary | null): bo
   return state === "waiting" || state === "running";
 }
 
-function verificationDetails(verification: ReleaseVerificationSummary | null): { label: string; value: string }[] {
-  if (!verification) return [];
-  const value = (state: string) => CHECK_VALUE[state] ?? "待機中";
-  const findings = verification.aiReview.findings.length;
-  return [
-    { label: "統合検証", value: value(verification.integration.state) },
-    {
-      label: "全体レビュー",
-      value: verification.aiReview.state === "needs_check" && findings > 0 ? `指摘${findings}件` : value(verification.aiReview.state),
-    },
-  ];
-}
-
 /** 全自動の対象でない候補・取り消した候補はnull（従来の表示を使う） */
 export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublishView | null {
   const auto = input.autoPublish;
@@ -126,11 +125,22 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
   const completed = input.phase === "completed";
   // mainへ入った後は、全自動の停止ではなく本番反映の記録（稼働確認の停止）で表す
   const stopped = !completed && ((preMerge && !auto.active) || input.productionStopped);
-  const details = input.phase === "review" ? verificationDetails(input.verification) : [];
+  const current = describeAutoPublishDetails({
+    phase: input.phase,
+    running: !completed && !stopped,
+    importing: input.importing,
+    revisions: input.revisions,
+    candidateCreatedAt: input.candidateCreatedAt,
+    verification: input.verification,
+    finalization: input.finalization,
+    nowMs: input.nowMs,
+  });
   const steps = AUTO_PUBLISH_STEPS.map((label, i) => ({
     label,
     state: (i < index ? "done" : i === index ? (stopped ? "failed" : "current") : "todo") as AutoPublishStepState,
-    details: i === index ? details : [],
+    details: i === index ? current.details : [],
+    loading: i === index && current.loading,
+    elapsed: i === index ? current.elapsed : null,
   }));
   if (completed) {
     return { mode: "completed", headline: "本番公開が完了しました", note: "本番の稼働を確かめました。", steps, hideManual: false, canStop: false, resume: null };
