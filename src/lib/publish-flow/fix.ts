@@ -424,7 +424,8 @@ export async function startDevelopFix(
 
 /**
  * 修正ジョブの終了報告を保存する。起票・質問・PRは`settleFixReport`が排他の中で行う（失敗してもやり直せる）。
- * ジョブを終了扱いにする前に呼ぶので、担当したホスト以外の報告はここで捨てる
+ * ジョブを終了扱いにする前に呼ぶので、担当したホスト以外の報告と、期限切れ・取消で終わったジョブの
+ * 遅延報告（#5752）はここで捨てる
  */
 export async function applyReleaseFixReport(
   jobId: string,
@@ -435,19 +436,25 @@ export async function applyReleaseFixReport(
 ): Promise<void> {
   const fix = await db.publicationFix.findFirst({ where: { jobId, status: "queued" } });
   if (!fix) return;
-  const job = await db.dispatchJob.findUnique({ where: { id: jobId } });
-  if (job?.claimedByHost !== hostName) return;
   const report = parseReleaseFixReport(status, body);
-  const stored = await db.publicationFix.updateMany({
-    where: { id: fix.id, status: "queued" },
-    data: {
-      status: "reporting",
-      report: report as unknown as Prisma.InputJsonValue,
-      resultSha: report.resultSha,
-      summary: report.summary ?? message,
-      costUsd: report.costUsd ?? fix.budgetUsd,
-      finishedAt: new Date(),
-    },
+  const stored = await db.$transaction(async (tx) => {
+    // 実行中のジョブの行を更新して握る。確認だけだと、保存までの間に期限切れの掃除が割り込める
+    const held = await tx.dispatchJob.updateMany({
+      where: { id: jobId, claimedByHost: hostName, status: { in: ["CLAIMED", "RUNNING"] } },
+      data: { status: "RUNNING", heartbeatAt: new Date() },
+    });
+    if (held.count !== 1) return { count: 0 };
+    return tx.publicationFix.updateMany({
+      where: { id: fix.id, status: "queued" },
+      data: {
+        status: "reporting",
+        report: report as unknown as Prisma.InputJsonValue,
+        resultSha: report.resultSha,
+        summary: report.summary ?? message,
+        costUsd: report.costUsd ?? fix.budgetUsd,
+        finishedAt: new Date(),
+      },
+    });
   });
   if (stored.count === 1 && (report.outcome === "no_change" || report.outcome === "failed")) {
     await recordPublicationEvent(

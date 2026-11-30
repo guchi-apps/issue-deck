@@ -23,6 +23,7 @@ const world = vi.hoisted(() => ({
   deploy: null as null | { id: number; status: string; conclusion: string; createdAt: string; headSha: string; htmlUrl?: string; title?: string },
   deployText: "deploy",
   created: [] as Record<string, unknown>[],
+  jobStatus: "RUNNING",
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -97,7 +98,10 @@ vi.mock("@/lib/db", () => {
     dispatchJob: {
       findMany: async () => [],
       findUnique: async () => ({ activeKey: "running", finishedAt: null, claimedByHost: "subpc" }),
-      updateMany: async () => ({ count: 0 }),
+      // 担当ホストと状態を条件にした更新（修正の終了報告の受け付け）だけが当たる
+      updateMany: async ({ where }: { where: { claimedByHost?: string; status?: { in?: string[] } } }) => ({
+        count: where.claimedByHost === "subpc" && where.status?.in?.includes(world.jobStatus) ? 1 : 0,
+      }),
     },
     issue: { findMany: async () => world.labelled.map((number) => ({ number, title: "" })), findFirst: async () => null },
     $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(db),
@@ -198,6 +202,7 @@ beforeEach(() => {
     deploy: null,
     deployText: "deploy",
     created: [],
+    jobStatus: "RUNNING",
     fixes: [],
     questions: [],
     branches: {},
@@ -507,6 +512,14 @@ describe("advanceの自動修正と質問", () => {
     await advancePublication("p1");
     await applyReleaseFixReport("job1", "other", "succeeded", null, { outcome: "no_change" });
     expect(world.fixes[0].status).toBe("queued");
+  });
+
+  it.each(["TIMEOUT", "CANCELED"])("%sで終わったジョブの遅延報告は保存しない", async (jobStatus) => {
+    await advancePublication("p1");
+    world.jobStatus = jobStatus;
+    await reportFix(SHA("a"), "src/a.ts");
+    expect(world.fixes[0]).toMatchObject({ status: "queued", costUsd: null });
+    expect(world.fixes[0].resultSha).toBeUndefined();
   });
 
   it("回答の後の操作が失敗したら質問は開いたままで、同じ回答をやり直せる", async () => {

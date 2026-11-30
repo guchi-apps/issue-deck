@@ -1655,6 +1655,17 @@ describe("expireStaleDispatchJobs の起動ジョブ救済", () => {
     );
   });
 
+  it("読んだ後に生存報告が届いたジョブは落とさないよう、生存時刻を条件にする", async () => {
+    const heartbeatAt = new Date(NOW.getTime() - 60 * 60 * 1000);
+    dispatchJobFindMany.mockResolvedValue([staleLaunchJob({ heartbeatAt })]);
+
+    await expireStaleDispatchJobs(NOW);
+
+    expect(dispatchJobUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "job-1", status: "RUNNING", heartbeatAt } }),
+    );
+  });
+
   it("セッションが無ければ従来どおりTIMEOUTにする", async () => {
     dispatchJobFindMany.mockResolvedValue([staleLaunchJob()]);
 
