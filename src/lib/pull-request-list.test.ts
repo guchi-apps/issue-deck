@@ -1195,3 +1195,35 @@ describe("splitSnoozedPullRequests", () => {
     );
   });
 });
+
+describe("本番公開後のdevelop同期PRの一覧（#5799）", () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const sync = (overrides: Partial<PullRequestSummary> = {}) =>
+    pullRequest({
+      kind: "other",
+      headRef: "release-sync/main-1",
+      linkedIssueNumber: null,
+      ciState: "success",
+      createdAt: "2026-12-01T11:30:00Z",
+      ...overrides,
+    });
+  const count = (pr: PullRequestSummary, view: "all" | "completed" | "in-progress") =>
+    filterPullRequestsByView([pr], view, now).length;
+
+  it("自動で進んでいる間は「すべてのPR」にだけ出す", () => {
+    for (const pr of [sync(), sync({ ciState: "pending" }), sync({ developSyncAutoMerge: { status: "auto", reason: "r" } })]) {
+      expect([count(pr, "all"), count(pr, "completed"), count(pr, "in-progress")]).toEqual([1, 0, 0]);
+    }
+  });
+
+  it("停止の判定・CI失敗・競合があれば出す", () => {
+    expect(count(sync({ developSyncAutoMerge: { status: "held", reason: "r" } }), "completed")).toBe(1);
+    expect(count(sync({ ciState: "failure" }), "completed")).toBe(1);
+    expect(count(sync({ mergeable: false }), "completed")).toBe(1);
+  });
+
+  it("作成から60分を超えたら、CI実行中でもマージ待ちに出す", () => {
+    expect(count(sync({ createdAt: "2026-12-01T11:00:00Z" }), "completed")).toBe(0);
+    expect(count(sync({ createdAt: "2026-12-01T10:59:59Z", ciState: "pending" }), "completed")).toBe(1);
+  });
+});

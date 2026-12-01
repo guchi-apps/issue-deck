@@ -129,10 +129,7 @@ describe("deriveAutoMergeOutlook", () => {
     expect(outlook?.kind).toBe("manual");
   });
 
-  it("システムブランチ・バージョンバンプは対象外", () => {
-    expect(deriveAutoMergeOutlook(pr({ kind: "other", headRef: "release-sync/main-7752f9d3", linkedIssueNumber: null }))?.kind).toBe(
-      "excluded",
-    );
+  it("バージョンバンプは対象外", () => {
     expect(deriveAutoMergeOutlook(pr({ kind: "version-bump", headRef: "release/v8.76.0" }))?.kind).toBe("excluded");
   });
 
@@ -159,16 +156,22 @@ describe("derivePrimaryState と自動マージの見込み", () => {
     expect(derivePrimaryState(pr({ autoMergeEnabled: true })).label).toBe("マージ可能");
   });
 
-  it("対象外（リリース同期）は従来どおりマージ可能", () => {
-    expect(derivePrimaryState(pr({ kind: "other", headRef: "release-sync/main-1", linkedIssueNumber: null })).label).toBe(
-      "マージ可能",
-    );
-  });
 });
 
 describe("本番公開後のdevelop同期PR（#5081）", () => {
-  const sync = (developSyncAutoMerge: { status: "auto" | "held"; reason: string } | null) =>
-    pr({ kind: "other", headRef: "release-sync/main-1", linkedIssueNumber: null, developSyncAutoMerge });
+  const sync = (
+    developSyncAutoMerge: { status: "auto" | "held"; reason: string } | null,
+    overrides: Partial<PullRequestSummary> = {},
+  ) =>
+    pr({
+      kind: "other",
+      headRef: "release-sync/main-1",
+      linkedIssueNumber: null,
+      createdAt: new Date().toISOString(),
+      developSyncAutoMerge,
+      ...overrides,
+    });
+  const old = { createdAt: new Date(Date.now() - 61 * 60_000).toISOString() };
 
   it("巡回が自動でマージする判定なら「自動マージ待ち」で、人のマージ待ちに数えない", () => {
     const pullRequest = sync({ status: "auto", reason: "自動レビューの判定を待っています" });
@@ -189,8 +192,30 @@ describe("本番公開後のdevelop同期PR（#5081）", () => {
     expect(requiresUserMerge(pullRequest)).toBe(true);
   });
 
-  it("巡回の判定が無ければ従来どおり対象外", () => {
-    expect(deriveAutoMergeOutlook(sync(null))?.kind).toBe("excluded");
+  it("巡回の判定が無くても、作成から60分以内は操作不要の「自動マージ待ち」（#5799）", () => {
+    for (const ciState of ["success", "unknown"] as const) {
+      const pullRequest = sync(null, { ciState });
+      expect(deriveAutoMergeOutlook(pullRequest)?.kind).toBe("expected");
+      expect(derivePrimaryState(pullRequest)).toMatchObject({ label: "自動マージ待ち", needsAction: false });
+    }
+  });
+
+  it("60分を超えたら、判定が無くても自動予定でも「長時間未マージ」（#5799）", () => {
+    for (const decision of [null, { status: "auto" as const, reason: "自動レビューの判定を待っています" }]) {
+      const pullRequest = sync(decision, old);
+      expect(deriveAutoMergeOutlook(pullRequest)).toMatchObject({ kind: "manual", label: "要確認" });
+      expect(derivePrimaryState(pullRequest)).toMatchObject({ label: "長時間未マージ", tone: "warn", needsAction: true });
+    }
+  });
+
+  it("レビューの失敗は、60分以内でも自動の予定より優先する（#5799）", () => {
+    const base = pr().mergeJudgement;
+    const pullRequest = sync(
+      { status: "auto", reason: "自動レビューの判定を待っています" },
+      { mergeJudgement: { ...base, failedJobs: ["claude-review"] } },
+    );
+    expect(deriveAutoMergeOutlook(pullRequest)?.kind).toBe("manual");
+    expect(derivePrimaryState(pullRequest).label).toBe("手動マージ待ち");
   });
 });
 

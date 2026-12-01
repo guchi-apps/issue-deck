@@ -61,6 +61,9 @@ export type DevelopSyncPullRequest = {
   autoMergeEnabledByBot?: boolean;
 };
 
+/** CIの状態が読めないときの停止理由。一覧・詳細は作成直後の未取得を停止に見せないために照合する（#5799） */
+export const CI_UNKNOWN_REASON = "CIの状態を取得できません";
+
 /** 自動マージを止める人の確認ラベル（`22.merge-confirm-required`・`00.check-user`） */
 const HOLD_LABELS = ["00.check-user", "22.merge-confirm-required"];
 
@@ -148,7 +151,7 @@ export function decideDevelopSyncAutoMerge(
     // 次の巡回までにCIが通るとラベルを無視してマージされるため。CIの合格後に巡回が直接マージする
     return wait("CIの完了を待っています");
   }
-  if (pr.ciState !== "success") return hold(pr.ciState === "failure" ? "CIが失敗しています" : "CIの状態を取得できません");
+  if (pr.ciState !== "success") return hold(pr.ciState === "failure" ? "CIが失敗しています" : CI_UNKNOWN_REASON);
   if (pr.reviewSettled !== true) return wait("自動レビューの判定を待っています");
   return { ok: true, headSha: pr.headSha };
 }
