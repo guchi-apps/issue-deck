@@ -43,6 +43,16 @@ scripts/ios-precheck.sh run
   **ビルドの直前にロックが自分のものでなくなっていたら、ビルドを始めずに`queued`へ戻って取り直す**（以前は記録を残したまま続けていた）
 - **ジョブIDは`<repo名>-<SHA先頭12桁>-<種別>`。** 同じ依頼を再送しても1回しか走らず、2回目以降は
   今の状態を返す。やり直すときだけ`--retry`で別ID（末尾に`-r<時刻>`）にする
+- **tarの受信中に依頼が途切れたジョブは`queued`のままにしない**（#5807）。Mac側はジョブIDの
+  ディレクトリを作ってからtarを受け取り、受け取り終えてから`status.json`を書く。受信の間だけ
+  ジョブディレクトリの`receiving`へ受け手の`pid=`を書き、`status.json`が無いのに受け手が居ない
+  （PIDが死んでいる・コマンドラインに`submit`を含まない）ものを「受信中に終わった」と判定する。
+  判定したジョブは`interrupted`（`failedStage=prepare`）で決着させて書きかけの`src.tar`を消し、
+  `receive-aborted`の印を残す。**同じIDの再依頼はこの印を見て残骸を消して作り直す**ので、`--retry`
+  なしの送り直しでも実行される。判定は`status`のほか、次の依頼の受け付け時にも全ジョブへ行う
+  （誰も見に来ない残骸が残り続けないため）。`receiving`の無い前の版の受信は、書き込みが300秒
+  （`IOS_PRECHECK_RECEIVE_STALE_SECONDS`）止まってから中断とみなす。以前は受信中と区別できず、
+  `status`が`queued`を返し続け、同じIDの再依頼も重複として読み捨てていた
 - **SSHが切れても止まらない。** Mac側はnohupで切り離して走り、依頼側は再接続して読み直す
 - **止めるのは自分のジョブだけ。** 各xcodebuildを専用のプロセスグループで起こし、タイムアウト・中止の
   ときはそのグループIDへだけシグナルを送る。名前やコマンドラインで相手を選ばない
@@ -108,7 +118,7 @@ Claude Code・Codexのどちらも同じコマンドを打ち、同じJSONを受
 | `environment` | 接続先が未設定、Simulator・Xcode・schemeが無いなど | `resolve_environment` |
 | `transfer` | ソースの転送・展開の失敗、SHAの不一致 | `resolve_environment` |
 | `timeout` | ビルド／テストが上限秒数で終わらなかった（そのジョブのプロセスだけを止めた） | `retry_or_report` |
-| `interrupted` / `queue_timeout` | Mac側の実行が途中で消えた（再起動など）／キューが空かない | `retry_or_report` |
+| `interrupted` / `queue_timeout` | Mac側の実行が途中で消えた（再起動など）・tarの受信中に依頼が途切れた（#5807）／キューが空かない | `retry_or_report` |
 | `disconnected` / `wait_timeout` | 状態を取れなくなった／待つのを打ち切った（Mac側は走り続けている） | `resume` |
 | `cancelled` | 中止した | `none` |
 
