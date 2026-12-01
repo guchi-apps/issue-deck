@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AUTOPILOT_TTL_MS, decideAutopilot, type AutopilotInput } from "@/lib/release-autopilot";
+import { AUTOPILOT_TTL_MS, decideAutopilot, decideAutoResume, type AutopilotInput, type AutoResumeInput } from "@/lib/release-autopilot";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 const createdAt = new Date("2026-11-28T00:00:00Z");
@@ -100,5 +100,78 @@ describe("decideAutopilot", () => {
     const pending = verification({ state: "failed" }, { state: "waiting" });
     expect(decideAutopilot(input({ candidateRunStatus: "stopped", verification: pending }))).toMatchObject({ reason: "run_stopped" });
     expect(decideAutopilot(input({ candidateRunStatus: "stopped", verification: verification({ state: "passed" }) }))).toMatchObject({ reason: "run_stopped" });
+  });
+});
+
+// #5784: 実行先の問題で止まった自動公開
+const timedOut = { state: "failed", summary: "Test timed out in 5000ms.", reason: null };
+
+describe("系列が止まった原因が統合検証の実行先の問題のとき", () => {
+  const stopped = (over: Partial<AutopilotInput> = {}) =>
+    decideAutopilot(
+      input({
+        candidateRunStatus: "needs_attention",
+        candidateRunStopReason: "execution_failure",
+        verification: verification({ state: "passed" }, timedOut),
+        ...over,
+      }),
+    );
+
+  it("実行先の問題の停止として記録する（公開準備の系列の停止理由でも同じ）", () => {
+    expect(stopped()).toMatchObject({ reason: "integration_environment", notify: false });
+    expect(stopped({ phase: "preparing", candidateRunStopReason: "approval_checks_failed" })).toMatchObject({ reason: "integration_environment" });
+    expect(stopped({ candidateRunStopReason: "finalize_failed" })).toMatchObject({ reason: "integration_environment" });
+  });
+
+  it("利用者の停止・コードの失敗・全体レビューの指摘が原因の停止は変えない", () => {
+    expect(stopped({ candidateRunStatus: "stopped" })).toMatchObject({ reason: "run_stopped" });
+    expect(stopped({ candidateRunStopReason: "blocked_by_label" })).toMatchObject({ reason: "run_stopped" });
+    const code = { state: "failed", summary: "テストが失敗しました", reason: null };
+    expect(stopped({ verification: verification({ state: "passed" }, code) })).toMatchObject({ reason: "run_stopped" });
+    const findings = verification({ state: "needs_check", findings: [{ title: "x" }] }, timedOut);
+    expect(stopped({ verification: findings })).toMatchObject({ reason: "run_stopped" });
+  });
+});
+
+describe("decideAutoResume", () => {
+  const target = { headSha: "h1", baseSha: "m1" };
+  const resume = (over: Partial<AutoResumeInput> = {}) =>
+    decideAutoResume({
+      now: new Date(createdAt.getTime() + 60_000),
+      startedAt: createdAt,
+      phase: "review",
+      stopCode: "integration_environment",
+      stoppedTarget: target,
+      current: target,
+      mainSha: "m1",
+      hasPendingRevision: false,
+      candidateRunStatus: "needs_attention",
+      approvalStatus: null,
+      verification: verification({ state: "passed" }),
+      labels: [],
+      ...over,
+    });
+
+  it("停止前と同じ対象が合格していれば再開する", () => {
+    expect(resume()).toBe(true);
+    expect(resume({ phase: "preparing", approvalStatus: "active" })).toBe(true);
+  });
+
+  it.each<[string, Partial<AutoResumeInput>]>([
+    ["開始から24時間を過ぎた", { now: new Date(createdAt.getTime() + AUTOPILOT_TTL_MS) }],
+    ["停止後に手動で取り込んでheadが変わった", { current: { headSha: "h2", baseSha: "m1" } }],
+    ["mainが進んだ", { mainSha: "m2" }],
+    ["停止時の対象の記録が無い", { stoppedTarget: null }],
+    ["利用者が系列を止めた", { candidateRunStatus: "stopped" }],
+    ["利用者の停止", { stopCode: "stopped_by_user" }],
+    ["別の理由の停止", { stopCode: "run_stopped" }],
+    ["公開承認の取消", { approvalStatus: "revoked" }],
+    ["公開準備より後で承認が無い", { phase: "preparing" }],
+    ["人の確認ラベル", { labels: ["00.check-user"] }],
+    ["統合検証がまだ合格していない", { verification: verification({ state: "passed" }, { state: "running" }) }],
+    ["全体レビューの指摘が残る", { verification: verification({ state: "needs_check" }) }],
+    ["取り込み中", { hasPendingRevision: true }],
+  ])("%sときは再開しない", (_label, over) => {
+    expect(resume(over)).toBe(false);
   });
 });

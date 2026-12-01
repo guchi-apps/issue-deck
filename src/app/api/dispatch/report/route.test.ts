@@ -6,10 +6,14 @@ const resumePrReviewMerge = vi.fn();
 const applyReleaseFixReport = vi.fn();
 const finishReleaseFixReportDelivery = vi.fn();
 const saveReleaseVerifyReport = vi.fn();
+const retryReleaseVerifyJob = vi.fn();
 
 vi.mock("@/lib/dispatch/release-verify-jobs", () => ({
   get saveReleaseVerifyReport() {
     return saveReleaseVerifyReport;
+  },
+  get retryReleaseVerifyJob() {
+    return retryReleaseVerifyJob;
   },
 }));
 
@@ -233,5 +237,15 @@ describe("POST /api/dispatch/report の統合検証の結果（#5778）", () => 
   it("実行中の報告では保存しない", async () => {
     await POST(postRequest({ ...body, status: "running" }));
     expect(saveReleaseVerifyReport).not.toHaveBeenCalled();
+  });
+});
+
+describe("統合検証のやり直し（#5784）", () => {
+  it("元のジョブを終了させた後に積み直す", async () => {
+    const retry = { target: {}, status: "failed", message: null, body: null };
+    saveReleaseVerifyReport.mockResolvedValue(retry);
+    await POST(postRequest({ jobId: "job-1", host: "subpc", status: "failed" }));
+    expect(retryReleaseVerifyJob).toHaveBeenCalledWith(retry, true);
+    expect(reportDispatchJob.mock.invocationCallOrder[0]).toBeLessThan(retryReleaseVerifyJob.mock.invocationCallOrder[0]);
   });
 });

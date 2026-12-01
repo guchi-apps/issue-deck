@@ -11,11 +11,14 @@ const jobUpdateMany = vi.fn();
 const verificationUpdateMany = vi.fn();
 const settingFindUnique = vi.fn();
 const jobFindUnique = vi.fn();
+const jobCount = vi.fn();
+const candidateFindFirst = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
     dispatchHost: { findMany: hostFindMany },
-    dispatchJob: { findUnique: jobFindUnique, findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany },
+    dispatchJob: { findUnique: jobFindUnique, findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany, count: jobCount },
+    releaseCandidate: { findFirst: candidateFindFirst },
     releaseVerification: { updateMany: verificationUpdateMany },
     appSetting: { findUnique: settingFindUnique },
   },
@@ -24,7 +27,7 @@ vi.mock("@/lib/dispatch/jobs", () => ({ expireStaleDispatchJobs: vi.fn().mockRes
 vi.mock("@/lib/dispatch/wake-notify", () => ({ notifyDispatchHostWake: vi.fn() }));
 
 const { RELEASE_VERIFICATION_REPOS } = await import("@/lib/release-verification-config");
-const { applyReleaseVerifyReport, buildReleaseVerifyActiveKey, requestReleaseVerifyJob, saveReleaseVerifyReport } =
+const { applyReleaseVerifyReport, buildReleaseVerifyActiveKey, requestReleaseVerifyJob, retryReleaseVerifyJob, saveReleaseVerifyReport } =
   await import("./release-verify-jobs");
 
 const target = { repoFullName: "guchi-apps/issue-deck", prNumber: 9, baseSha: BASE, headSha: HEAD };
@@ -220,5 +223,62 @@ describe("saveReleaseVerifyReport（#5778）", () => {
     jobFindUnique.mockResolvedValue({ ...stored, ...overrides });
     await save();
     expect(verificationUpdateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("実行先の問題の失敗は1回だけやり直す（#5784）", () => {
+  const stored = {
+    kind: "RELEASE_VERIFY",
+    claimedByHost: "subpc",
+    status: "RUNNING",
+    repositoryFullName: target.repoFullName,
+    prNumber: 9,
+    baseSha: BASE,
+    headSha: HEAD,
+  };
+  const timedOut = { state: "failed", summary: "Test timed out in 5000ms." };
+  const save = (body: unknown = timedOut) => saveReleaseVerifyReport("job-1", "subpc", "succeeded", null, body);
+  const retry = { target, status: "succeeded" as const, message: null, body: timedOut };
+  const states = () => verificationUpdateMany.mock.calls.map(([arg]) => arg.data.state);
+
+  beforeEach(() => {
+    jobFindUnique.mockResolvedValue(stored);
+    jobCount.mockResolvedValue(1);
+    candidateFindFirst.mockResolvedValue({ id: "c1" });
+  });
+
+  it("全自動の候補の初回は失敗を記録せず、やり直す内容を返す", async () => {
+    expect(await save()).toEqual(retry);
+    expect(verificationUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["2回目の失敗", () => jobCount.mockResolvedValue(2), timedOut],
+    ["全自動でない・停止した候補", () => candidateFindFirst.mockResolvedValue(null), timedOut],
+    ["コードの失敗", () => {}, { state: "failed", summary: "テストが失敗しました" }],
+  ])("%sは従来どおり記録する", async (_label, arrange, body) => {
+    arrange();
+    expect(await save(body)).toBeNull();
+    expect(states()).toEqual(["failed"]);
+  });
+
+  it("元のジョブの終了後に積み直して、記録をwaitingへ戻す", async () => {
+    hostFindMany.mockResolvedValue([host({ lastSeenAt: new Date() })]);
+    jobCreate.mockResolvedValue({ id: "j2", targetHost: "subpc" });
+    await retryReleaseVerifyJob(retry, true);
+    expect(jobCreate).toHaveBeenCalledTimes(1);
+    expect(states()).toEqual(["waiting"]);
+  });
+
+  it("積み直せなければ元の失敗を記録する", async () => {
+    hostFindMany.mockResolvedValue([]);
+    await retryReleaseVerifyJob(retry, true);
+    expect(verificationUpdateMany.mock.calls.at(-1)![0].data).toMatchObject({ state: "failed", summary: "Test timed out in 5000ms." });
+  });
+
+  it("元のジョブを終了できなかったときも、積まずに失敗を記録する", async () => {
+    await retryReleaseVerifyJob(retry, false);
+    expect(jobCreate).not.toHaveBeenCalled();
+    expect(states()).toEqual(["failed"]);
   });
 });

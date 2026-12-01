@@ -684,6 +684,7 @@ export function ReleaseRcFinalizePanel({
   variant = "full",
   deferUntilStarted = false,
   mergeable = null,
+  resumeInCard = false,
 }: {
   candidate: RcCandidateView;
   finalization: RcFinalizationOverview;
@@ -704,6 +705,11 @@ export function ReleaseRcFinalizePanel({
    * nullは判定中・未取得で、押せる。本番マージの直前に取り直し、判定が出るまで待ってからマージする（#5361）
    */
   mergeable?: boolean | null;
+  /**
+   * 停止した自動公開の再開ボタンを進捗カードが出している（#5784）。合格済みの候補では、公開承認・再開のボタンを
+   * ここに重ねて出さない。全体レビューを承知で進む開始は、再開とは別の道なので残す
+   */
+  resumeInCard?: boolean;
 }) {
   const [bumpKind, setBumpKind] = useState<BumpKind | "auto">("auto");
   // 上げ幅は既定の自動判定で足りるため、手動で選ぶ欄はリンクを押したときだけ開く（#4858）
@@ -753,7 +759,7 @@ export function ReleaseRcFinalizePanel({
   // 承認の記録が無い既存の公開準備済み候補（推定で承認扱いしない）
   const needsLegacyApproval =
     !approvalLive && ["preparing", "awaiting_approval"].includes(candidate.phase) && current?.status === "applied" && current.finalHeadSha !== null;
-  const canResume = approval?.status === "active" && ["preparing", "awaiting_approval"].includes(candidate.phase) && approval.run?.active !== true;
+  const canResume = !resumeInCard && approval?.status === "active" && ["preparing", "awaiting_approval"].includes(candidate.phase) && approval.run?.active !== true;
   // 承認が画面へ反映されたら、送信中の表示とモーダルを片付ける（取り直した状況から判定する）。
   // 承認済みの「やり直す」は押す前から`approvalLive`が真なので、公開準備の開始は段階の変化だけで見る。
   // 反映せずに承認できる状態でなくなった（取消・失敗などで段階が動いた）ときも待つのをやめ、いまの状況を見せる
@@ -868,7 +874,7 @@ export function ReleaseRcFinalizePanel({
     )
   );
   const beforeStart = deferUntilStarted && candidate.phase === "review";
-  const startBox = canStart && (
+  const startBox = canStart && !(resumeInCard && !contract!.requiresAiReviewWaiver) && (
     <div className={cn("flex flex-col gap-2", variant === "full" && "rounded-lg border p-3", variant === "full" && contract!.requiresAiReviewWaiver && "border-amber-500/60")}>
       {contract!.requiresAiReviewWaiver ? (
         <p className="text-[12px]" data-testid="release-rc-ai-review-waiver-note">

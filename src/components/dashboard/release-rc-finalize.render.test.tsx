@@ -146,6 +146,19 @@ describe("buildFinalizeSteps", () => {
 });
 
 describe("ReleaseRcFinalizePanel", () => {
+  // #5784: 停止して合格済みのときは、進捗カードの「再開」だけを主操作にする
+  it("進捗カードが再開を出している合格済みの候補では、公開承認のボタンを重ねない", () => {
+    render(<ReleaseRcFinalizePanel mergeable candidate={candidate()} finalization={overview()} repositoryFullName="o/r" onChanged={vi.fn()} resumeInCard />);
+    expect(screen.queryByRole("button", { name: "本番公開へ進む（公開承認）" })).toBeNull();
+  });
+
+  it("全体レビューを承知で進む開始は、再開とは別の道なので残す", () => {
+    const waivable = candidate();
+    waivable.finalizeContract = { ...waivable.finalizeContract!, requiresAiReviewWaiver: true };
+    render(<ReleaseRcFinalizePanel mergeable candidate={waivable} finalization={overview()} repositoryFullName="o/r" onChanged={vi.fn()} resumeInCard />);
+    expect(screen.getByText("全体レビューの結果を承知で本番公開へ進む（公開承認）")).toBeTruthy();
+  });
+
   it("全体レビューだけが合格していない候補は、結果を承知で進む明示が無いと公開準備を始めない（#4807）", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
     vi.stubGlobal("fetch", fetchMock);

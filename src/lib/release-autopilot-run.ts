@@ -2,11 +2,14 @@ import { db } from "@/lib/db";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { createComment } from "@/lib/github/issues-api";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
+import { fetchMainHeadSha } from "@/lib/github/release-api";
 import { sendReleaseCompletionStopPush } from "@/lib/notifications/release-completion-stop-push";
 import {
   AUTOPILOT_STOP_LABEL,
+  AUTOPILOT_TTL_MS,
   buildAutopilotRequestKey,
   decideAutopilot,
+  decideAutoResume,
   type AutopilotStopReason,
 } from "@/lib/release-autopilot";
 import { autopilotGuardWhere, type AutopilotGuard } from "@/lib/release-autopilot-guard";
@@ -44,21 +47,55 @@ type Row = {
   createdAt: Date;
   autoPublishUserId: string | null;
   autoPublishStartedAt: Date | null;
+  autoPublishResumedAt: Date | null;
 };
+
+type StoppedRow = Row & {
+  autoPublishStoppedAt: Date | null;
+  autoPublishStoppedHeadSha: string | null;
+  autoPublishStoppedBaseSha: string | null;
+};
+
+const ROW_SELECT = {
+  id: true,
+  repositoryFullName: true,
+  phase: true,
+  createdAt: true,
+  autoPublishUserId: true,
+  autoPublishStartedAt: true,
+  autoPublishResumedAt: true,
+} as const;
 
 export async function runReleaseAutopilotSweep(now: Date = new Date()): Promise<{ scanned: number; actions: AutopilotSweepAction[] }> {
   const rows: Row[] = await db.releaseCandidate.findMany({
     where: { activeKey: { not: null }, phase: { in: ["review", "preparing", "awaiting_approval"] }, currentRevision: { gt: 0 }, autoPublishUserId: { not: null }, autoPublishStoppedAt: null },
-    select: { id: true, repositoryFullName: true, phase: true, createdAt: true, autoPublishUserId: true, autoPublishStartedAt: true },
+    select: ROW_SELECT,
+  });
+  // 実行先の問題で止まった候補は、合格したら自動で再開する（#5784）
+  const stoppedRows: StoppedRow[] = await db.releaseCandidate.findMany({
+    where: {
+      activeKey: { not: null },
+      phase: { in: ["review", "preparing", "awaiting_approval"] },
+      currentRevision: { gt: 0 },
+      autoPublishUserId: { not: null },
+      autoPublishStoppedAt: { not: null },
+      autoPublishStopCode: "integration_environment",
+      autoPublishStoppedHeadSha: { not: null },
+    },
+    select: { ...ROW_SELECT, autoPublishStoppedAt: true, autoPublishStoppedHeadSha: true, autoPublishStoppedBaseSha: true },
   });
   const actions: AutopilotSweepAction[] = [];
-  for (const row of rows) {
+  const targets = [
+    ...rows.map((row) => ({ row, run: () => advance(row, now) })),
+    ...stoppedRows.map((row) => ({ row, run: () => tryAutoResume(row, now) })),
+  ];
+  for (const { row, run } of targets) {
     const last = lastAttemptAt.get(row.id);
     if (running.has(row.id) || (last !== undefined && now.getTime() - last < ATTEMPT_INTERVAL_MS)) continue;
     lastAttemptAt.set(row.id, now.getTime());
     running.add(row.id);
     try {
-      const result = await advance(row, now);
+      const result = await run();
       if (result) actions.push({ candidateId: row.id, repositoryFullName: row.repositoryFullName, ...result });
     } catch (error) {
       // 1本の障害で他の候補を止めない。次の巡回で再評価する
@@ -67,12 +104,11 @@ export async function runReleaseAutopilotSweep(now: Date = new Date()): Promise<
       running.delete(row.id);
     }
   }
-  return { scanned: rows.length, actions };
+  return { scanned: targets.length, actions };
 }
 
-async function advance(row: Row, now: Date): Promise<{ action: string; detail?: string } | null> {
-  const userId = row.autoPublishUserId;
-  if (!userId) return null;
+/** 候補の今の状態。進める巡回と、止まった候補の再開の判定で同じものを読む */
+async function observe(row: Row) {
   const repository = await db.repository.findFirst({ where: { fullName: row.repositoryFullName }, include: { installation: true } });
   if (!repository) return null;
   const ctx: Context = {
@@ -89,21 +125,33 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
   const current = { baseSha: pull.base.sha, headSha: pull.head.sha };
 
   const startedAt = row.autoPublishStartedAt ?? row.createdAt;
-  // 以降の副作用はすべてこの条件付き。読み取りの後に停止・再開されていれば、確定の時点で何もしない
-  const guard: AutopilotGuard = { candidateId: row.id, userId, startedAt: row.autoPublishStartedAt };
+  // 自動で再開した後は、それより前の系列・承認を見ない（前回の停止で止まり直さない）
+  const since = row.autoPublishResumedAt ?? startedAt;
   const [activeRun, recentRuns, approval] = await Promise.all([
     db.releaseCompletionRun.findUnique({ where: { activeKey: row.repositoryFullName }, select: { id: true } }),
     db.releaseCompletionRun.findMany({
       // 再開より前に止まった系列・取り消した承認は数えない
-      where: { repositoryFullName: row.repositoryFullName, createdAt: { gte: startedAt } },
+      where: { repositoryFullName: row.repositoryFullName, createdAt: { gte: since } },
       orderBy: { createdAt: "desc" },
       select: { candidatePrNumber: true, status: true, stopReason: true, stopDetail: true },
     }),
-    db.releasePublishApproval.findFirst({ where: { candidateId: row.id, createdAt: { gte: startedAt } }, orderBy: { createdAt: "desc" }, select: { status: true } }),
+    db.releasePublishApproval.findFirst({ where: { candidateId: row.id, createdAt: { gte: since } }, orderBy: { createdAt: "desc" }, select: { status: true } }),
   ]);
   const verification = await loadReleaseVerificationSummary(row.repositoryFullName, prNumber, current);
 
   const candidateRun = recentRuns.find((run) => run.candidatePrNumber === prNumber) ?? null;
+  const labels = (pull.labels ?? []).map((label: { name?: string }) => label.name ?? "");
+  return { ctx, view, prNumber, current, startedAt, since, activeRun, candidateRun, approval, verification, labels };
+}
+
+async function advance(row: Row, now: Date): Promise<{ action: string; detail?: string } | null> {
+  const userId = row.autoPublishUserId;
+  if (!userId) return null;
+  const observed = await observe(row);
+  if (!observed) return null;
+  const { ctx, view, prNumber, current, startedAt, since, activeRun, candidateRun, approval, verification, labels } = observed;
+  // 以降の副作用はすべてこの条件付き。読み取りの後に停止・再開されていれば、確定の時点で何もしない
+  const guard: AutopilotGuard = { candidateId: row.id, userId, startedAt: row.autoPublishStartedAt, resumedAt: row.autoPublishResumedAt };
   const decision = decideAutopilot({
     now,
     startedAt,
@@ -111,15 +159,16 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
     hasPendingRevision: view.revisions.some((revision) => revision.status === "requested"),
     runActive: activeRun !== null,
     candidateRunStatus: candidateRun?.status ?? null,
+    candidateRunStopReason: candidateRun?.stopReason ?? null,
     approvalStatus: approval?.status ?? null,
     contract: view.finalizeContract,
     verification,
-    labels: (pull.labels ?? []).map((label: { name?: string }) => label.name ?? ""),
+    labels,
   });
 
   const stop = async (reason: AutopilotStopReason, notify: boolean, detail?: string) => {
     // 停止して再開された後に、古い判断で新しい実行を止めない
-    await stopAutopilot(row, ctx, prNumber, reason, notify, detail, now, guard);
+    await stopAutopilot(row, ctx, prNumber, reason, notify, detail, now, guard, current);
     return { action: `stop:${reason}`, detail };
   };
 
@@ -142,7 +191,8 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
         candidateId: row.id,
         expectedHeadSha: contract.headSha,
         bumpKind: null,
-        requestKey: buildAutopilotRequestKey(row.id, contract.headSha, startedAt),
+        // 再開の後は別のキーにする。同じキーだと前回の公開準備が「受け付け済み」で返り、何も起動しない
+        requestKey: buildAutopilotRequestKey(row.id, contract.headSha, since),
         approvePublish: true,
         autopilot: guard,
       });
@@ -212,11 +262,19 @@ async function stopAutopilot(
   now: Date,
   /** 巡回が止めるときは、判断した時点の実行に限る。利用者の停止は条件を付けない */
   guard?: AutopilotGuard,
+  /** 停止した時点の対象。自動の再開（#5784）はこれと同じ対象だけ */
+  target?: { headSha: string; baseSha: string },
 ): Promise<boolean> {
   const message = detail ? `${AUTOPILOT_STOP_LABEL[reason]}（${detail}）` : AUTOPILOT_STOP_LABEL[reason];
   const updated = await db.releaseCandidate.updateMany({
     where: { id: row.id, autoPublishUserId: { not: null }, autoPublishStoppedAt: null, ...(guard ? autopilotGuardWhere(guard) : {}) },
-    data: { autoPublishStoppedAt: now, autoPublishStopCode: reason, autoPublishStopReason: message.slice(0, 2000) },
+    data: {
+      autoPublishStoppedAt: now,
+      autoPublishStopCode: reason,
+      autoPublishStopReason: message.slice(0, 2000),
+      autoPublishStoppedHeadSha: target?.headSha ?? null,
+      autoPublishStoppedBaseSha: target?.baseSha ?? null,
+    },
   });
   if (updated.count !== 1) return false;
   if (!notify || prNumber === null) return true;
@@ -228,6 +286,58 @@ async function stopAutopilot(
     now,
   );
   return true;
+}
+
+/** 実行先の問題で止まった候補が合格していれば再開する（#5784）。期限の起点と指示者は変えない */
+async function tryAutoResume(row: StoppedRow, now: Date): Promise<{ action: string; detail?: string } | null> {
+  // 期限を過ぎた候補は再開しないので、GitHubも読まない
+  if (now.getTime() - (row.autoPublishStartedAt ?? row.createdAt).getTime() >= AUTOPILOT_TTL_MS) return null;
+  const observed = await observe(row);
+  if (!observed) return null;
+  const { ctx, view, prNumber, current, startedAt, candidateRun, approval, verification, labels } = observed;
+  const resumable = decideAutoResume({
+    now,
+    startedAt,
+    phase: view.phase,
+    stopCode: "integration_environment",
+    stoppedTarget:
+      row.autoPublishStoppedHeadSha && row.autoPublishStoppedBaseSha
+        ? { headSha: row.autoPublishStoppedHeadSha, baseSha: row.autoPublishStoppedBaseSha }
+        : null,
+    current,
+    mainSha: await fetchMainHeadSha(ctx.owner, ctx.repo, ctx.token),
+    hasPendingRevision: view.revisions.some((revision) => revision.status === "requested"),
+    candidateRunStatus: candidateRun?.status ?? null,
+    approvalStatus: approval?.status ?? null,
+    verification,
+    labels,
+  });
+  if (!resumable) return null;
+  // 読んだ後の利用者の停止・手動の再開は、停止時刻と理由の条件で弾く
+  const resumed = await db.releaseCandidate.updateMany({
+    where: { id: row.id, activeKey: { not: null }, autoPublishStoppedAt: row.autoPublishStoppedAt, autoPublishStopCode: "integration_environment" },
+    data: {
+      autoPublishResumedAt: now,
+      autoPublishStoppedAt: null,
+      autoPublishStopCode: null,
+      autoPublishStopReason: null,
+      autoPublishStoppedHeadSha: null,
+      autoPublishStoppedBaseSha: null,
+    },
+  });
+  if (resumed.count !== 1) return null;
+  if (view.phase !== "review") {
+    const active = await db.releasePublishApproval.findUnique({ where: { activeKey: row.id }, select: { id: true } });
+    const ensured = active ? await ensurePublishApprovalRun(ctx, active.id, now) : null;
+    if (!ensured?.ok) {
+      await stopAutopilot(row, ctx, prNumber, "approval_failed", true, ensured?.message, now);
+      return { action: "stop:approval_failed" };
+    }
+  }
+  await createComment(ctx.owner, ctx.repo, prNumber, ctx.token, {
+    body: ["統合検証が合格したため、本番公開の自動実行を再開しました。", "", MARKER, "<!-- issue-deck-agent:guide -->"].join("\n"),
+  }).catch((error: unknown) => console.error("[release-autopilot] コメントに失敗しました", row.id, error));
+  return { action: "resumed" };
 }
 
 export type StopAutopilotResult = { ok: true } | { ok: false; error: "not_found" | "already_publishing" };
@@ -246,6 +356,11 @@ export async function stopReleaseAutopilotByUser(input: Context & { userId: stri
   });
   if (!row) return { ok: false, error: "not_found" };
   await stopAutopilot(row, input, null, "stopped_by_user", false, undefined, now);
+  // すでに止まっていた候補も利用者の停止にして、自動で再開しない（#5784）
+  await db.releaseCandidate.updateMany({
+    where: { id: row.id, autoPublishStopCode: "integration_environment" },
+    data: { autoPublishStopCode: "stopped_by_user", autoPublishStopReason: AUTOPILOT_STOP_LABEL.stopped_by_user },
+  });
   const revoked = await revokePublishApproval({ repositoryFullName, candidateId: row.id, userId: input.userId, now });
   if (!revoked.ok && revoked.error === "already_publishing") return { ok: false, error: "already_publishing" };
   const run = await db.releaseCompletionRun.findUnique({ where: { activeKey: repositoryFullName }, select: { id: true, candidatePrNumber: true } });
@@ -277,7 +392,16 @@ export async function resumeReleaseAutopilot(input: Context & { userId: string; 
   }
   await db.releaseCandidate.updateMany({
     where: { id: row.id, autoPublishStoppedAt: { not: null } },
-    data: { autoPublishUserId: input.userId, autoPublishStartedAt: now, autoPublishStoppedAt: null, autoPublishStopCode: null, autoPublishStopReason: null },
+    data: {
+      autoPublishUserId: input.userId,
+      autoPublishStartedAt: now,
+      autoPublishResumedAt: null,
+      autoPublishStoppedAt: null,
+      autoPublishStopCode: null,
+      autoPublishStopReason: null,
+      autoPublishStoppedHeadSha: null,
+      autoPublishStoppedBaseSha: null,
+    },
   });
   if (row.phase !== "review" && approval) {
     const ensured = await ensurePublishApprovalRun(input, approval.id, now);
