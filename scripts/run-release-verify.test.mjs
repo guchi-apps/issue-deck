@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -98,5 +98,86 @@ describe("run-release-verify.sh の最終結果の送信（#5778）", { timeout:
     const r = report({ result: JSON.stringify({ state: "failed", summary }) });
     expect(r.count).toBe(1);
     expect(JSON.parse(r.sent).releaseVerification.summary).toHaveLength(300_000);
+  });
+});
+
+describe("run-release-verify.sh の二重実行防止（#5800）", { timeout: 60_000 }, () => {
+  it("同じ候補の同時実行は、mkdirが既存のディレクトリで成功を返す環境でも1件だけになる", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "verify-lock-"));
+    const bin = path.join(dir, "bin");
+    const clone = path.join(dir, "clone");
+    mkdirSync(bin);
+    const writeExecutable = (name, body) => {
+      writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
+      chmodSync(path.join(bin, name), 0o755);
+    };
+    // uutils版mkdirの競合後と同じく、`-p`なしでも対象が既にディレクトリなら成功を返す
+    const realMkdir = execFileSync("bash", ["-c", "command -v mkdir"], { encoding: "utf8" }).trim();
+    writeExecutable(
+      "mkdir",
+      `case " $* " in *" -p "*) exec "${realMkdir}" "$@" ;; esac
+[ -d "\${@: -1}" ] && exit 0
+exec "${realMkdir}" "$@"`,
+    );
+    writeExecutable("gh", "echo '[]'");
+    // 最終結果の本文をジョブごとに残す
+    writeExecutable(
+      "curl",
+      `while [[ $# -gt 0 ]]; do
+  [[ "$1" == --data-binary ]] && body="$(cat "\${2#@}")"
+  shift
+done
+[[ "$(jq -r .status <<<"$body")" == running ]] || printf '%s' "$body" >"${dir}/$(jq -r .jobId <<<"$body").json"
+printf '\\n200'`,
+    );
+
+    const git = (...args) => execFileSync("git", ["-C", clone, ...args], { encoding: "utf8" }).trim();
+    execFileSync("git", ["init", "--quiet", clone]);
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "init");
+    const sha = git("rev-parse", "HEAD");
+    writeFileSync(path.join(dir, "repos.conf"), `o/r ${clone}\n`);
+
+    const env = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      ISSUE_DECK_LOCAL_REPOS_CONFIG: path.join(dir, "repos.conf"),
+      ISSUE_DECK_RELEASE_VERIFY_ROOT: path.join(dir, "work"),
+      ISSUE_DECK_RELEASE_EVIDENCE_ROOT: path.join(dir, "evidence"),
+      ISSUE_DECK_RELEASE_VERIFY_REPORT_LOG_DIR: path.join(dir, "state"),
+      ISSUE_DECK_DISPATCH_ENV: path.join(dir, "none.env"),
+      APP_BASE_URL: "http://example.invalid",
+      DISPATCH_SECRET: "s",
+      DISPATCH_HOST_NAME: "test",
+    };
+    // 検証コマンドは合図ファイルができるまで待つ。先の1件がロックを持ったまま、後の1件を終わらせるため
+    const command = `echo run >>"${dir}/runs"; for i in $(seq 300); do [ -e "${dir}/release" ] && exit 0; sleep 0.1; done; exit 1`;
+    const done = [];
+    const jobs = ["job1", "job2"].map(
+      (jobId) =>
+        new Promise((resolve) => {
+          const child = spawn(
+            "bash",
+            [`${repoRoot}/scripts/run-release-verify.sh`, "--run", "o", "r", "1", sha, sha, jobId, JSON.stringify([command]), "false"],
+            { env, stdio: "ignore" },
+          );
+          child.on("close", (code) => {
+            done.push(jobId);
+            resolve(code);
+          });
+        }),
+    );
+
+    const runs = () => (existsSync(path.join(dir, "runs")) ? readFileSync(path.join(dir, "runs"), "utf8").trim().split("\n") : []);
+    try {
+      // 後の1件が終わる（正しい排他）か、2件とも検証コマンドへ入る（排他が破れた）まで待つ
+      await expect.poll(() => done.length > 0 || runs().length > 1, { timeout: 30_000 }).toBe(true);
+    } finally {
+      writeFileSync(path.join(dir, "release"), "");
+    }
+    expect(await Promise.all(jobs)).toEqual([0, 0]);
+
+    expect(runs()).toHaveLength(1);
+    const results = ["job1", "job2"].map((jobId) => JSON.parse(readFileSync(path.join(dir, `${jobId}.json`), "utf8")).releaseVerification);
+    expect(results.map((result) => result.failureKind ?? result.state).sort()).toEqual(["duplicate_run", "passed"]);
   });
 });
