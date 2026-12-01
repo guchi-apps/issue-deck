@@ -157,6 +157,12 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
   **バッチを1つでもやり直したら、相互作用の確認もやり直す**（保存済みの相互作用は古いバッチ結果に基づくため）。結果には`reusedBatches`（AIを呼ばずに再利用した数）・
   `rerunBatches`（今回確認した数）・`integrationReused`を載せ、画面の「確認した範囲」に「再利用N／再確認Mバッチ」と出す（旧ランナーの結果は記録なし＝表示しない）。
   同じ証跡・同じSHAの再実行はAIを1回も呼ばない（`scripts/run-release-review.test.mjs`の「完走後の再利用」で呼び出し回数を固定している）
+- **担当・モデルが違う保存は再利用せず、最初から確認する（#5762）**: 保存フォルダの`assignee`ファイルに`担当:モデル`
+  （使う側のモデルだけ。例`claude:opus`）を残し、今回の実行と違えば`reset_batches_for_assignee`がフォルダを丸ごと作り直す。
+  元の担当・モデルへ戻した場合も、途中で捨てているので引き継がない。この記録の無い保存も何で確認したか分からないので捨てる。
+  **残りバッチの自動継続（#5702）は現在の設定を読み直さず、報告したジョブの担当・モデルで積む**ため、レビューの途中で設定を変えても
+  1つの結果にモデルは混ざらない。設定の変更が効くのは、人の再実行・自動の再評価など次に積むレビューから。
+  なお、**別の対象**（前のhead）の記録を引き継ぐ再レビュー（#4559）は担当・モデルを見ない
 - **全体の未確認範囲（`unverifiedScope`）は、相互作用の確認があればその値にする（#4799）**: 以前は各バッチの未確認範囲をつないで全体の値にしていたため、
   バッチの時点で書いた「他のバッチ・相互作用は未確認」が全バッチ・相互作用の確認の完走後も残り、確認項目が全部確認済みでも要確認から抜けられなかった（RC-10）。
   相互作用の確認へ各バッチの未確認範囲を渡し、解消したものを落として残るものだけを書かせる。相互作用の確認が無い（1バッチ）ときは従来どおりバッチの値を使う
@@ -605,9 +611,13 @@ macmini（`DISPATCH_HOST_NAME=macmini`）にはnode・pnpm・jq・gh・GNU `time
 | kurashio・pi0w・signaly | `python3 -m venv`＋pip/pytest | **未確認**（macminiのPythonと依存の可否） | 未確認のまま。実走して分かったら本表を更新する |
 | 上記以外のpnpm・npm系 | `build:ci`など | DB不要のため通る見込み（実走で確認） | 指定なし |
 
+### 実プロセスを起動するテストには制限時間を指定する（#5783）
+
+統合検証がMac miniで走ると、同じテストがCIでは通っていてもvitest既定の5秒を超えることがある（単独で1.8秒のgit操作のテストが、混雑時に5.6秒かかった）。`git`・`bash`などを起動して単独で1秒以上かかるテストは、`describe`の`{ timeout }`（`describe`の無いファイルはimport直後の`vi.setConfig`）で指定する。目安は1秒以上で10秒、1.5秒以上で30秒。`vitest.config.ts`の全体の既定値は変えない。時間は`pnpm exec vitest run --reporter=json --outputFile=<ファイル>`でテストごとに測れる。
+
 ## 既存検証の棚卸し（重複実装しない）
 
-- `ci.yml`: `lint-and-build`・`docs-sync-check`・`workflow-expression-length-check`（`scripts/ci/run-required-checks.mjs`）。リリースPRのheadに対するCIは、同じSHAなら統合検証の証跡として再利用する（PR2で実装済み）
+- `ci.yml`: `lint`・`typecheck`・`unit-tests`・`build`（まとめ役が`lint-and-build`。#5786）・`docs-sync-check`・`workflow-expression-length-check`（`scripts/ci/run-required-checks.mjs`）。リリースPRのheadに対するCIは、同じSHAなら統合検証の証跡として再利用する（PR2で実装済み）
 - Mac検証: `ios/scripts/remote-build-check.sh`（#3846・PR #4214）は署名なしビルドのみ。**ビルド成功を実機確認・TestFlight配布成功と混同しない。** 同じbase/head SHAに紐づけて接続済み（PR2）
 
 ## 残作業
@@ -619,7 +629,7 @@ macmini（`DISPATCH_HOST_NAME=macmini`）にはnode・pnpm・jq・gh・GNU `time
 ## 統合ビルドの検証用環境（#4331）
 
 IssueDeckの `pnpm run build:ci` / `pnpm build:ci` は、更新済みサブPCの
-`run-required-checks.mjs --group lint-and-build --check build` を統合worktree内で実行する。
+`run-required-checks.mjs --group build` を統合worktree内で実行する。
 ビルド用envは通常CIと同じ `ci/required-checks.json` の `build.env` が正本で、
 ビルド子プロセスだけへ適用する。本番用の秘密鍵や `.env` はコピーしない。
 テスト・報告処理・他リポジトリのコマンドは従来どおりで、この設定を適用しない。

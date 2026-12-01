@@ -1055,6 +1055,25 @@ Issueを除外するため、以後どのリリースの一括遷移にも二度
 `main-pr-merged`が対象0件で成功して終わる構造そのものは残るので、この巡回は最後の受け皿として
 扱う。
 
+### 途中PRだけが本番へ出たIssueはcloseしない（#5756）
+
+PR本文が`issue-deck-pr-role:interim`の途中PRは、mainへ出てもIssueの完了ではない。#5716が文書だけの
+途中PRを出して依存待ちで保留中に巡回がcloseし、その`closed`を待っていた後続Issueの再開条件が
+成立した。**`issue-<番号>`→developの直近マージ済みPRが途中PRなら、次の経路はどれもcloseしない。**
+
+| 経路 | 扱い |
+| --- | --- |
+| 巡回（`decideMergedOpenIssue`。`Develop`・`Release`） | `open_interim_pull_request`で見送る。`main`との比較もしない |
+| `main-pr-merged`（新方式の公開`release/<番号>`もここ） | 対象から除く。ラベル・進捗にも触らない。PRを読めないときも除き、巡回に任せる |
+| `main-direct-merged` | `done`の報告もcloseもしない |
+
+- 進捗は動かさないので、`Develop`・`Release`（main直行は`Develop PR`）に残る。後続PRの作業が始まれば
+  `Implementation`へ戻り、最終PR（またはマーカーの無いPR）がマージされれば通常どおりcloseする
+- 見るのは役割のマーカーだけで、`## 未対応事項`は見ない（最終PRでもリリース後の確認などが書かれる）
+- 進捗が`Done`でopenなものと、close済みのIssueを`Done`へ回収する経路（#2690）は変えていない。
+  前者は上の経路が途中PRに`Done`を付けなくなり、後者はIssueをcloseしない
+- **配布先のワークフローは、参照タグ（`workflows/vN`）を配るまで旧挙動のまま**
+
 ### リリース候補（`release-rc/<番号>`）経由のリリースは巡回が`Done`へ進める（#5133）
 
 新方式のリリース候補（#4495）は、headが`release-rc/<番号>`のPRとしてmainへマージされる。

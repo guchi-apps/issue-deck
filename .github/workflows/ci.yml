@@ -22,7 +22,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint-and-build:
+  # 検査の中身は ci/required-checks.json が正本（#4065）。ここへ直接ステップを足さない。
+  # Lint・型チェック・単体テスト・Buildは同時に実行し、下の`lint-and-build`が結果をまとめる（#5786）。
+  lint:
     runs-on: ubuntu-latest
 
     steps:
@@ -41,10 +43,98 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # 検査の中身は ci/required-checks.json が正本（#4065）。
-      # ここへ直接ステップを足さない。
-      - name: 必須検査（lint-and-build）
-        run: node scripts/ci/run-required-checks.mjs --group lint-and-build
+      - name: 必須検査（lint）
+        run: node scripts/ci/run-required-checks.mjs --group lint
+
+  typecheck:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 必須検査（typecheck）
+        run: node scripts/ci/run-required-checks.mjs --group typecheck
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      # 1つの分割が失敗しても、残りの分割の結果を出し切る
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 必須検査（unit-tests）
+        env:
+          # 分母は直書きしない。matrixの数と食い違うと、実行されないテストが黙って出る
+          VITEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: node scripts/ci/run-required-checks.mjs --group unit-tests
+
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: 必須検査（build）
+        run: node scripts/ci/run-required-checks.mjs --group build
+
+  # ブランチ保護の必須チェック。**ジョブ名は変えないこと。** 上の4つがすべて成功したときだけ成功する。
+  # `if: always()`が要る。付けないと上が失敗したときこのジョブがskippedになり、
+  # skippedは必須チェックを通ってしまう。
+  lint-and-build:
+    needs: [lint, typecheck, unit-tests, build]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: すべての検査が成功したことを確認
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null
 
   docs-sync-check:
     runs-on: ubuntu-latest
@@ -142,7 +232,7 @@ jobs:
         run: node scripts/check-ui-design.mjs --github src
 
   notify:
-    needs: [lint-and-build]
+    needs: [lint, typecheck, unit-tests, build]
     if: always()
     runs-on: ubuntu-latest
 
@@ -153,16 +243,25 @@ jobs:
       - name: Determine workflow status
         id: status
         run: |
-          lint_and_build="${{ needs.lint-and-build.result }}"
-          if [ "$lint_and_build" = "success" ]; then
+          # まとめ役（lint-and-build）ではなく各検査の結果を見る。まとめ役は取り消しでも
+          # failureになるため、取り消しが「失敗」として通知される。
+          results=" ${{ needs.lint.result }} ${{ needs.typecheck.result }} ${{ needs.unit-tests.result }} ${{ needs.build.result }} "
+          failed=""
+          for pair in "lint=${{ needs.lint.result }}" "typecheck=${{ needs.typecheck.result }}" \
+            "unit-tests=${{ needs.unit-tests.result }}" "build=${{ needs.build.result }}"; do
+            if [ "${pair#*=}" != "success" ]; then
+              failed="$failed${failed:+・}${pair%=*}"
+            fi
+          done
+          if [ -z "$failed" ]; then
             result=success
-          elif [ "$lint_and_build" = "cancelled" ]; then
+          elif [[ "$results" != *" failure "* && "$results" == *" cancelled "* ]]; then
             result=cancelled
           else
             result=failure
           fi
           echo "result=$result" >> "$GITHUB_OUTPUT"
-          if [ "$lint_and_build" = "success" ]; then
+          if [ "$result" = "success" ]; then
             echo "jobs=lint-and-build" >> "$GITHUB_OUTPUT"
           elif [ "$result" = "failure" ] && [ "${{ github.event_name }}" = "pull_request" ] \
             && [ "${{ github.base_ref }}" = "develop" ] \
@@ -170,9 +269,9 @@ jobs:
             # develop向けの`issue-<番号>`ブランチのCI失敗は、claude-ci-fix.ymlが人の操作なしに
             # 直しにいく（docs/multi-agent/auto-repair.md）。それを通知に書かないと、受け取った
             # 側は「自分が直さないと止まったまま」と読んでしまう（#2072）。
-            echo "jobs=lint-and-build: $lint_and_build（自動修正を試みます）" >> "$GITHUB_OUTPUT"
+            echo "jobs=lint-and-build: $result [$failed]（自動修正を試みます）" >> "$GITHUB_OUTPUT"
           else
-            echo "jobs=lint-and-build: $lint_and_build" >> "$GITHUB_OUTPUT"
+            echo "jobs=lint-and-build: $result [$failed]" >> "$GITHUB_OUTPUT"
           fi
           # develop push: failure only. main PR: success, failure, and cancelled.
           if [ "$result" = "failure" ]; then

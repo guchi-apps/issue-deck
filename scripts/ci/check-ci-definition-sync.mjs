@@ -5,6 +5,10 @@
 //   `run-required-checks.mjs --group <グループ名>` を呼んでいること。定義に無いジョブは
 //   通知・情報提供だけのもの（INFORMATIONAL_JOBS）に限ること（必須検査を定義の外へ書くと、
 //   定義に基づく検査から漏れるため）
+// - `aggregates`のまとめ役ジョブ（#5786）が、挙げたグループをすべて`needs`に持ち、`if: always()`で
+//   動いて結果を確かめること（skippedは必須チェックを通ってしまうため）
+// - 分割実行（`VITEST_SHARD`を読む検査）のジョブが、1からの連番のmatrixと`strategy.job-total`で
+//   分割すること（数が食い違うと、実行されないテストが黙って出るため）
 // - 各検査の `run` が参照するスクリプトが実在すること
 //
 // 使い方: node scripts/ci/check-ci-definition-sync.mjs
@@ -50,6 +54,41 @@ export function referencedScripts(run) {
   return [...run.matchAll(/(?:^|\s)((?:scripts|\.github)\/[\w./-]+\.(?:sh|mjs|js))/g)].map((m) => m[1]);
 }
 
+/** まとめ役ジョブが、挙げたグループの結果をすべて確かめる形になっているか */
+function checkAggregate(name, members, groups, body) {
+  if (body == null) return [`ci.yml にまとめ役のジョブ ${name} がありません`];
+  const errors = [];
+  for (const member of members) {
+    if (!groups.includes(member)) errors.push(`まとめ役 ${name} の ${member} が groups にありません`);
+  }
+  const needs = (/^ {4}needs:\s*\[([^\]]*)\]\s*$/m.exec(body)?.[1] ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+  if (needs.slice().sort().join() !== members.slice().sort().join()) {
+    errors.push(`まとめ役 ${name} の needs は [${members.join(", ")}] にしてください`);
+  }
+  if (!/^ {4}if:\s*always\(\)\s*$/m.test(body)) {
+    errors.push(`まとめ役 ${name} に if: always() がありません（skippedは必須チェックを通ります）`);
+  }
+  if (!body.includes("toJSON(needs)")) errors.push(`まとめ役 ${name} が needs の結果を確かめていません`);
+  return errors;
+}
+
+/** 分割実行のジョブが、全テストを漏れなく割り当てる形になっているか */
+function checkShard(group, checks, body) {
+  const sharded = checks.some((check) => check.run?.includes("VITEST_SHARD"));
+  const matrix = /^ {6}matrix:\s*\n((?: {8}.*\n)+)/m.exec(body)?.[1];
+  if (!sharded && matrix == null) return [];
+  if (!sharded) return [`ジョブ ${group} は matrix を持ちますが、検査が VITEST_SHARD を読んでいません`];
+  const values = /^ {8}shard:\s*\[([^\]]*)\]\s*\n$/.exec(matrix ?? "")?.[1].split(",").map((v) => v.trim());
+  const errors = [];
+  if (!values || values.some((value, index) => value !== String(index + 1))) {
+    errors.push(`ジョブ ${group} の matrix は shard: [1, 2, …] の連番だけにしてください`);
+  }
+  if (!/VITEST_SHARD:\s*\$\{\{\s*matrix\.shard\s*\}\}\/\$\{\{\s*strategy\.job-total\s*\}\}/.test(body)) {
+    errors.push(`ジョブ ${group} は VITEST_SHARD に matrix.shard/strategy.job-total を渡してください`);
+  }
+  return errors;
+}
+
 export function checkSync({ manifest, ciYaml, exists }) {
   const errors = [];
   const groups = Object.keys(manifest.groups ?? {});
@@ -66,9 +105,14 @@ export function checkSync({ manifest, ciYaml, exists }) {
     if (!pattern.test(body)) {
       errors.push(`ci.yml のジョブ ${group} が run-required-checks.mjs --group ${group} を呼んでいません`);
     }
+    errors.push(...checkShard(group, manifest.groups[group].checks ?? [], body));
+  }
+  const aggregates = manifest.aggregates ?? {};
+  for (const [name, members] of Object.entries(aggregates)) {
+    errors.push(...checkAggregate(name, members, groups, jobs.get(name)));
   }
   for (const job of jobs.keys()) {
-    if (!groups.includes(job) && !INFORMATIONAL_JOBS.includes(job)) {
+    if (!groups.includes(job) && !Object.hasOwn(aggregates, job) && !INFORMATIONAL_JOBS.includes(job)) {
       errors.push(
         `ci.yml のジョブ ${job} が必須検査の定義にありません。検査なら ci/required-checks.json へ、通知だけなら INFORMATIONAL_JOBS へ足してください`,
       );

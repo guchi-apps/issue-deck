@@ -552,3 +552,46 @@ describe("新方式の公開（release/<番号>）の対象issue（#5744）", ()
     });
   }
 });
+
+describe("途中PRだけが本番へ出たissueはcloseしない（#5756）", () => {
+  const interim = "途中PR。 <!-- issue-deck-pr-role:interim -->";
+  const closing = "最終PR。 <!-- issue-deck-pr-role:closing -->";
+  const pulls = (...bodies) =>
+    JSON.stringify(
+      bodies.map((body, index) => ({ mergedAt: `2026-11-0${index + 1}T00:00:00Z`, body })),
+    );
+  const release = { HEAD_REF: "release/3", PR_BODY: "## 対象issue\n\n- #8 途中\n- #9 完了" };
+
+  it("main-pr-merged: 直近が途中PRのissueだけを除き、残りはcloseする", () => {
+    const result = runStep("issue を close する", {
+      ...release,
+      STUB_PR_8: pulls(interim),
+      STUB_PR_9: pulls(interim, closing),
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.reported).toEqual(["9"]);
+    expect(result.calls).not.toContain("gh issue close 8");
+    expect(result.calls).not.toContain("gh issue edit 8");
+    expect(result.calls).toContain("gh issue close 9");
+  });
+
+  it("main-pr-merged: 対応PRを読めないissueはcloseしない", () => {
+    const result = runStep("issue を close する", { ...release, STUB_PR_8: "fail" });
+
+    expect(result.status).toBe(0);
+    expect(result.reported).toEqual(["9"]);
+    expect(result.calls).not.toContain("gh issue close 8");
+  });
+
+  it("main-direct-merged: 途中PRは進捗の報告へissue番号を渡さない", () => {
+    const result = runStep("00.check-user を外しmainへのマージを通知する", {
+      HEAD_REF: "issue-1901",
+      PR_BODY: interim,
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.reported).toEqual([]);
+    expect(result.calls).toContain("mainへのマージが完了しました");
+  });
+});

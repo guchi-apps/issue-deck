@@ -255,7 +255,8 @@ describe("リリース状態を判定する（作り直し #3014）", () => {
   });
 });
 
-describe("バージョンをbumpしてdevelop向けPRを作成する（作り直し #3014）", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("バージョンをbumpしてdevelop向けPRを作成する（作り直し #3014）", { timeout: 10_000 }, () => {
   it("前回のバンプを取り消し、判定が同じ版なら1つ上のpatchにする", () => {
     mergePullRequest("issue-5", 10);
     const bumpMerge = mergeBump("1.1.0", 11);

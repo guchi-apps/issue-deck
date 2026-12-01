@@ -79,7 +79,8 @@ if [[ -z "$body" ]]; then printf '%s' '${context}'; else printf '%s\\n' "$body" 
 
 const result = (structured) => `printf '%s' '${JSON.stringify({ subtype: "success", total_cost_usd: 1.25, structured_output: structured })}'`;
 
-describe("run-release-fix.sh", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("run-release-fix.sh", { timeout: 10_000 }, () => {
   it("直した内容をrelease-fix/*へpushして報告し、リリースブランチは進めない", () => {
     const { origin, head, last } = run({ claude: `echo 'a + b' >add.js\n${result({ status: "fixed", summary: "直した" })}` });
     expect(last).toMatchObject({ status: "succeeded", releaseFix: { outcome: "pushed", costUsd: 1.25, summary: "直した" } });

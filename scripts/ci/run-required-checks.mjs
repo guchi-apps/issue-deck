@@ -10,7 +10,7 @@
 // 違えば合格として採用しない（PR内で定義を書き換えて検査を省く経路を塞ぐ）。
 //
 // 使い方:
-//   node scripts/ci/run-required-checks.mjs --group lint-and-build
+//   node scripts/ci/run-required-checks.mjs --group lint
 //   node scripts/ci/run-required-checks.mjs --all --result ci-result.json
 //   node scripts/ci/run-required-checks.mjs --all --manifest /trusted/required-checks.json
 //   node scripts/ci/run-required-checks.mjs --list            # 実行せず一覧を出す

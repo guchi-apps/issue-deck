@@ -12,6 +12,7 @@
 # サーバーは実績から確認済みの件数を数え、足りなければ「未確認範囲あり」として準備完了にしない。
 # バッチの結果は`*.batches`へ保存し、完走後も残す（#4767）。同じbase・headの再実行は、中断・実行予算で残ったバッチを
 # 続きから確認し、証跡に依存する結果だけを証跡の更新後にやり直す（確認済みのバッチは再利用する）。
+# **担当・モデルが保存時と違う再実行は、保存を捨てて最初から確認する**（#5762。記録のモデルと実際の確認がずれないように）。
 # **バッチは上限つきで並列に確認する**（#4769）。1本でも失敗したら新しいバッチは起動せず、実行中のものの完了を待って
 # 結果を保存してから失敗を報告する（再実行は失敗したバッチから続ける）。
 set -euo pipefail
@@ -746,6 +747,20 @@ invalidate_stale_batches() {
   fi
 }
 
+# reset_batches_for_assignee <担当:モデル>: 保存（`*.batches`）を作った担当・モデルが今回と違えば、丸ごと捨てて
+# 最初から確認する（#5762）。バッチ・相互作用・補完のすべてが対象で、前の担当・モデルの結果は引き継がない。
+# 担当の記録が無い保存（この記録を持たない版が作ったもの）は、何で確認したか分からないので同じく捨てる。
+# 捨てた結果があれば`assignee_note`へ（画面のメッセージ用）。`batch_dir`は呼び出し元（main）のローカル変数を参照する
+reset_batches_for_assignee() {
+  local assignee="$1"
+  assignee_note=""
+  [[ "$(cat "$batch_dir/assignee" 2>/dev/null || true)" == "$assignee" ]] && return 0
+  compgen -G "$batch_dir/r*.json" >/dev/null && assignee_note="（担当・モデルが保存済みの結果と違うため、最初から確認し直します）"
+  rm -rf "$batch_dir"
+  mkdir -p "$batch_dir"
+  printf '%s' "$assignee" >"$batch_dir/assignee"
+}
+
 # prune_batch_dirs: 古い保存（`*.batches`）を消す。3日より古いものと、新しい順に`KEEP_BATCH_DIRS`件を超えた分（#4767）。
 # 使用中の保存は直前に`touch`して最新にしてから呼ぶ
 prune_batch_dirs() {
@@ -1042,7 +1057,7 @@ main() {
   local -a files=() fix_files=() added_prs=() unrelated_prs=()
   local ctx_json="" ctx_mode="initial" effective_mode="initial" deny_reason="" prev_head="" fix_prs_json="[]"
   local checklist_version="" fix_diff_count=0
-  local batch_dir="" batch_count=0 input_files=0 codex_command="" evidence_fp="" host_fp="" reuse_note=""
+  local batch_dir="" batch_count=0 input_files=0 codex_command="" evidence_fp="" host_fp="" reuse_note="" assignee_note=""
 
   trap cleanup EXIT
   # 前回届かなかった完了報告があれば再送する（#5475）
@@ -1167,6 +1182,7 @@ main() {
   rm -f "$diff_list" "$diff_err"
   batch_dir="$WORK_ROOT/${repo}-${pr_number}-${base_sha:0:12}-${head_sha:0:12}-${DIFF_BUDGET_BYTES}-f${MAX_FILES_PER_BATCH}.batches"
   mkdir -p "$batch_dir"
+  reset_batches_for_assignee "$agent:$([[ "$agent" == "codex" ]] && printf '%s' "$codex_model" || printf '%s' "$claude_model")"
   touch "$batch_dir"
   prune_batch_dirs
   plan_batches
@@ -1199,6 +1215,7 @@ main() {
   fi
   host_fp="$(runner_host_fingerprint "$full_name" "$head_sha")"
   invalidate_stale_batches "$evidence_fp" "$checklist_version" "$host_fp"
+  reuse_note="${assignee_note}${reuse_note}"
   mkdir -p "$WORK_ROOT"
   local fix_files_file="$WORK_ROOT/${repo}-${pr_number}-${head_sha:0:12}.fixfiles"
   local fix_diff_file="$WORK_ROOT/${repo}-${pr_number}-${head_sha:0:12}.fixdiff"

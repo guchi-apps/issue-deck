@@ -35,7 +35,7 @@ import {
 } from "@/lib/github/progress-sweep";
 
 const NOW = new Date("2026-08-25T12:00:00Z");
-const MERGED = { url: "https://github.com/guchi-apps/issue-deck/pull/1", headSha: "aaa111" };
+const MERGED = { url: "https://github.com/guchi-apps/issue-deck/pull/1", headSha: "aaa111", body: null };
 
 /** 何分前のコミットか */
 function minutesAgo(minutes: number): string {
@@ -497,6 +497,18 @@ describe("decideMergedOpenIssue", () => {
         openFacts({ compareWithMain: { aheadBy: 2 }, importedCandidateInMain: true }),
       ),
     ).toEqual({ action: "close", pullRequestUrl: MERGED.url, reportDone: true });
+  });
+
+  it("直近のマージ済みPRが途中PRなら、本番へ出ていてもcloseしない（#5756）", () => {
+    const interim = { ...MERGED, body: "途中PR。 <!-- issue-deck-pr-role:interim -->" };
+    for (const status of ["develop", "release"] as const) {
+      expect(decideMergedOpenIssue(openFacts({ status, mergedPullRequest: interim }))).toEqual({
+        action: "skip",
+        reason: "open_interim_pull_request",
+      });
+    }
+    const closing = { ...MERGED, body: "<!-- issue-deck-pr-role:closing -->" };
+    expect(decideMergedOpenIssue(openFacts({ mergedPullRequest: closing })).action).toBe("close");
   });
 
   it("developへのマージ済みPRが無ければ見送る", () => {

@@ -98,7 +98,8 @@ afterEach(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-describe("codex_thread_name_set（#2540）", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("codex_thread_name_set（#2540）", { timeout: 10_000 }, () => {
   it("app-serverへ thread/name/set を送り、成功したら0で返す", () => {
     const stub = writeCodexStub("ok");
     const result = runBash(

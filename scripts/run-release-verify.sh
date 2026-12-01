@@ -330,7 +330,7 @@ main() {
     # 他の検証や他リポジトリへダミー設定をexportしない。
     local -a step_command=(bash -c "$step")
     if [[ "$full_name" == "guchi-apps/issue-deck" && ( "$step" == "pnpm run build:ci" || "$step" == "pnpm build:ci" ) ]]; then
-      step_command=(node "$SCRIPT_DIR/ci/run-required-checks.mjs" --group lint-and-build --check build)
+      step_command=(node "$SCRIPT_DIR/ci/run-required-checks.mjs" --group build)
     fi
     local step_code=0 step_kind=""
     (cd "$WORKTREE" && timeout "$STEP_TIMEOUT" "${step_command[@]}") >"$output_file" 2>&1 || step_code=$?

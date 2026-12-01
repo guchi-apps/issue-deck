@@ -127,7 +127,8 @@ describe("ReleaseFixOverviewPanel", () => {
   });
 });
 
-describe("ReleaseFixStartButton", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("ReleaseFixStartButton", { timeout: 10_000 }, () => {
   it("Contextが無ければ何も出さない", () => {
     const { container } = render(<ReleaseFixStartButton repositoryFullName="o/r" seriesId="s1" startState="none" />);
     expect(container.textContent).toBe("");

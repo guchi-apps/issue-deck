@@ -54,7 +54,8 @@ function post() {
   } as unknown as NextRequest);
 }
 
-describe("POST /api/pull-requests/review-rerun", () => {
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
+describe("POST /api/pull-requests/review-rerun", { timeout: 10_000 }, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireUserId.mockResolvedValue("user");

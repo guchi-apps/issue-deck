@@ -1,4 +1,5 @@
 import { readAgentId } from "@/lib/agents/registry";
+import { parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
 import { Prisma, type DispatchJob } from "@prisma/client";
 
 import { db } from "@/lib/db";
@@ -78,6 +79,11 @@ export type ReleaseReviewRequestOptions = {
    * 取り消すものが無く、false（#5706）。現候補の確認と投入の間に新しい対象が積まれても、巻き込んで取り消さない
    */
   cancelSuperseded?: boolean;
+  /**
+   * 現在の設定ではなく、この担当・モデルで積む。残りバッチの続き（#5702）が、始めたジョブのものを引き継ぐ
+   * （#5762。1回のレビューの途中で設定を変えても、モデルを混ぜない・最初からやり直しにしない）
+   */
+  assignee?: ReleaseReviewAssignee;
 };
 
 async function pickReleaseReviewHost(
@@ -203,7 +209,7 @@ export async function requestReleaseReviewJob(
       releaseReviewHostFallback: true,
     },
   });
-  const assignee = resolveReleaseReviewAssignee(setting);
+  const assignee = options.assignee ?? resolveReleaseReviewAssignee(setting);
 
   await expireStaleDispatchJobs(now);
   const activeKey = buildReleaseReviewActiveKey(target);
@@ -372,6 +378,7 @@ export async function applyReleaseReviewReport(
     const continued = await continueReleaseReviewSafely(
       target,
       job,
+      await continuationAssignee(job),
       normalized.detail.coverage,
       readContinuation({ continuation: previousContinuation }),
       {
@@ -422,6 +429,26 @@ export async function applyReleaseReviewReport(
 }
 
 /**
+ * 続きを積むときの担当・モデル。報告してきたジョブのものをそのまま使う（#5762）。ジョブから読めないときは
+ * `undefined`（現在の設定で積む。ランナーが担当・モデルの違いを検出して最初から確認する）
+ */
+async function continuationAssignee(job: {
+  agent?: string | null;
+  claudeModel?: string | null;
+  codexModel?: string | null;
+}): Promise<ReleaseReviewAssignee | undefined> {
+  const agent = readAgentId(job.agent);
+  const claudeModel = agent === "claude" ? parseClaudeLocalModel(job.claudeModel) : null;
+  const codexModel = agent === "codex" ? parseCodexLocalModel(job.codexModel) : null;
+  if (!claudeModel && !codexModel) return undefined;
+  const setting = await db.appSetting.findUnique({
+    where: { id: 1 },
+    select: { appAiModelReasoning: true, aiExecutionProvider: true },
+  });
+  return { agent, appModel: resolveReleaseReviewAssignee(setting).appModel, claudeModel, codexModel };
+}
+
+/**
  * 実行予算で残ったバッチの続きを、報告したホストへ自動で積む（#5702）。判定は`decideReleaseReviewContinuation`。
  * 保存済みのバッチはそのホストにしか無いので`requiredHost`で限定し、積めなければ（オフライン等）`null`を返して
  * 呼び出し側が部分結果をそのまま記録する（従来どおり人の再実行で続きから確認できる）。失敗しても報告の処理は止めない。
@@ -433,6 +460,7 @@ export async function applyReleaseReviewReport(
 async function continueReleaseReviewSafely(
   target: ReleaseVerificationTarget,
   job: { claimedByHost?: string | null; targetHost?: string | null },
+  assignee: ReleaseReviewAssignee | undefined,
   coverage: { pendingBatches: number; rerunBatches?: number } | null,
   previous: ReviewContinuation | null,
   partial: { state: string; summary: string | null; unverifiedScope: string | null; carried: Record<string, unknown> },
@@ -456,6 +484,7 @@ async function continueReleaseReviewSafely(
       requiredHost: decision.marker.host,
       recordNoHost: false,
       cancelSuperseded: false,
+      assignee,
     });
     if (!result.ok) return null;
     // 同じ対象の未完了ジョブが既にある（その実行が結果を報告する）。記録は`waiting`のまま触らない
