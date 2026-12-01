@@ -42,6 +42,14 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.119.3",
+    date: "2026-12-01",
+    changes: [
+      "途中段階のPRだけが本番に反映された場合に、Issueが完了扱いで自動的に閉じられてしまう問題を修正しました。",
+      "全体レビューの担当やモデルを切り替えたときに、以前の結果を使い回さず最初から確認し直すようになりました。",
+    ],
+  },
+  {
     version: "8.119.2",
     date: "2026-12-01",
     changes: [
