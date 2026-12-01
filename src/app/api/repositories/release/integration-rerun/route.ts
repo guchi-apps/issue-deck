@@ -96,6 +96,9 @@ async function handlePOST(request: NextRequest) {
     if (!result.ok) {
       return NextResponse.json({ ok: false, error: result.rejection, message: result.message }, { status: 409 });
     }
+    // 積んだあとに戻す順は意図的（#5810）。先に戻すと、積めなかった（設定不足・ホスト無し等）ときに前回の
+    // 証跡だけが失われる。画面の再開は人の操作で、ジョブの結果が届くのは検証の実行（clone・実行）を
+    // 経た後のため、この2つの間に届くことは実際には起きない。自動のやり直し（retryReleaseVerifyJob）とは前提が違う
     if (result.outcome === "queued") await resetIntegrationVerification(target);
     return NextResponse.json({ ok: true, outcome: result.outcome }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
