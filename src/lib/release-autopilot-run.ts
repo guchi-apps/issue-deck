@@ -12,7 +12,7 @@ import {
   decideAutoResume,
   type AutopilotStopReason,
 } from "@/lib/release-autopilot";
-import { autopilotGuardWhere, type AutopilotGuard } from "@/lib/release-autopilot-guard";
+import { autopilotGuardWhere, markAutopilotStoppedByUser, type AutopilotGuard } from "@/lib/release-autopilot-guard";
 import { RELEASE_COMPLETION_SCOPE_READY, releaseCompletionStopMessage } from "@/lib/release-completion";
 import { startReleaseCompletionRun, stopReleaseCompletionRun } from "@/lib/release-completion-run";
 import { requestRcFinalize } from "@/lib/release-finalize-run";
@@ -127,16 +127,25 @@ async function observe(row: Row) {
   const startedAt = row.autoPublishStartedAt ?? row.createdAt;
   // 自動で再開した後は、それより前の系列・承認を見ない（前回の停止で止まり直さない）
   const since = row.autoPublishResumedAt ?? startedAt;
-  const [activeRun, recentRuns, approval] = await Promise.all([
+  const [activeRun, recentRuns, approvalRow] = await Promise.all([
     db.releaseCompletionRun.findUnique({ where: { activeKey: row.repositoryFullName }, select: { id: true } }),
     db.releaseCompletionRun.findMany({
-      // 再開より前に止まった系列・取り消した承認は数えない
-      where: { repositoryFullName: row.repositoryFullName, createdAt: { gte: since } },
+      // 再開より前に止まった系列は数えない。利用者の停止は、系列を作った時刻ではなく止めた時刻で見る（#5809）
+      where: { repositoryFullName: row.repositoryFullName, OR: [{ createdAt: { gte: since } }, { status: "stopped", stoppedAt: { gte: since } }] },
       orderBy: { createdAt: "desc" },
       select: { candidatePrNumber: true, status: true, stopReason: true, stopDetail: true },
     }),
-    db.releasePublishApproval.findFirst({ where: { candidateId: row.id, createdAt: { gte: since } }, orderBy: { createdAt: "desc" }, select: { status: true } }),
+    // 再開より前に終わった承認は数えない。作成が前でも、有効な承認と再開より後の取消・失効は読む（#5809）
+    db.releasePublishApproval.findFirst({
+      where: {
+        candidateId: row.id,
+        OR: [{ createdAt: { gte: since } }, { status: { in: ["active", "merging"] } }, { revokedAt: { gte: since } }, { invalidatedAt: { gte: since } }],
+      },
+      orderBy: { createdAt: "desc" },
+      select: { status: true, createdAt: true },
+    }),
   ]);
+  const approval = approvalRow ? { status: approvalRow.status, carriedOver: approvalRow.createdAt < since } : null;
   const verification = await loadReleaseVerificationSummary(row.repositoryFullName, prNumber, current);
 
   const candidateRun = recentRuns.find((run) => run.candidatePrNumber === prNumber) ?? null;
@@ -160,7 +169,8 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
     runActive: activeRun !== null,
     candidateRunStatus: candidateRun?.status ?? null,
     candidateRunStopReason: candidateRun?.stopReason ?? null,
-    approvalStatus: approval?.status ?? null,
+    // 公開準備が失敗して検証へ戻った候補の前回の承認は、待つ対象にしない。出し直すと同じ承認を使い回す
+    approvalStatus: approval && !(view.phase === "review" && approval.status === "active" && approval.carriedOver) ? approval.status : null,
     contract: view.finalizeContract,
     verification,
     labels,
@@ -260,7 +270,7 @@ async function stopAutopilot(
   notify: boolean,
   detail: string | undefined,
   now: Date,
-  /** 巡回が止めるときは、判断した時点の実行に限る。利用者の停止は条件を付けない */
+  /** 判断した時点の実行に限る（利用者の停止は`markAutopilotStoppedByUser`） */
   guard?: AutopilotGuard,
   /** 停止した時点の対象。自動の再開（#5784）はこれと同じ対象だけ */
   target?: { headSha: string; baseSha: string },
@@ -355,12 +365,8 @@ export async function stopReleaseAutopilotByUser(input: Context & { userId: stri
     select: { id: true, repositoryFullName: true, revisions: { select: { prNumber: true } } },
   });
   if (!row) return { ok: false, error: "not_found" };
-  await stopAutopilot(row, input, null, "stopped_by_user", false, undefined, now);
   // すでに止まっていた候補も利用者の停止にして、自動で再開しない（#5784）
-  await db.releaseCandidate.updateMany({
-    where: { id: row.id, autoPublishStopCode: "integration_environment" },
-    data: { autoPublishStopCode: "stopped_by_user", autoPublishStopReason: AUTOPILOT_STOP_LABEL.stopped_by_user },
-  });
+  await markAutopilotStoppedByUser(repositoryFullName, row.id, now);
   const revoked = await revokePublishApproval({ repositoryFullName, candidateId: row.id, userId: input.userId, now });
   if (!revoked.ok && revoked.error === "already_publishing") return { ok: false, error: "already_publishing" };
   const run = await db.releaseCompletionRun.findUnique({ where: { activeKey: repositoryFullName }, select: { id: true, candidatePrNumber: true } });

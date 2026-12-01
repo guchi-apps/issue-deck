@@ -1,5 +1,6 @@
 import { importedRevisionByPr } from "@/lib/release-contents";
 import { db } from "@/lib/db";
+import { isAwaitingAutoResume } from "@/lib/release-autopilot";
 import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-review-start";
 import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
 import { closePullRequest, fetchWorkflowJobLogs, fetchWorkflowRunJobs } from "@/lib/github/actions-api";
@@ -137,7 +138,7 @@ export type RcCandidateView = {
   cancelledAt: string | null;
   createdAt: string;
   /** 本番公開の全自動。対象でない候補はnull */
-  autoPublish?: { active: boolean; stopCode: string | null; stopReason: string | null } | null;
+  autoPublish?: { active: boolean; stopCode: string | null; stopReason: string | null; awaitsAutoResume?: boolean } | null;
   /** この候補の修正が、待っても進まず止まっている（判断待ち・内部確認の停止）。無ければnull（#5773） */
   stalledFix?: { issueNumber: number; reason: string | null } | null;
   /** 公開準備より後の段階で、有効な公開承認が残っているか */
@@ -484,7 +485,18 @@ async function buildCandidateView(ctx: Context, row: CandidateRow): Promise<RcCa
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     autoPublish: row.autoPublishUserId
-      ? { active: row.autoPublishStoppedAt === null, stopCode: row.autoPublishStopCode, stopReason: row.autoPublishStopReason }
+      ? {
+          active: row.autoPublishStoppedAt === null,
+          stopCode: row.autoPublishStopCode,
+          stopReason: row.autoPublishStopReason,
+          awaitsAutoResume: isAwaitingAutoResume({
+            now: new Date(),
+            startedAt: row.autoPublishStartedAt ?? row.createdAt,
+            stopCode: row.autoPublishStopCode,
+            stoppedHeadSha: row.autoPublishStoppedHeadSha,
+            stoppedBaseSha: row.autoPublishStoppedBaseSha,
+          }),
+        }
       : null,
     publishApproved,
     stalledFix: fix.stalled,

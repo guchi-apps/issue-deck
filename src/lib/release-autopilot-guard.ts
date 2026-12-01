@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
+import { AUTOPILOT_STOP_LABEL } from "@/lib/release-autopilot";
 
 /**
  * 全自動の巡回が副作用（公開承認・完了系列・指摘の判断）を確定してよいかの条件。
@@ -40,4 +41,17 @@ export async function holdAutopilotGuard(tx: Pick<Prisma.TransactionClient, "rel
 export async function isAutopilotLive(guard: AutopilotGuard): Promise<boolean> {
   const row = await db.releaseCandidate.findFirst({ where: { id: guard.candidateId, ...autopilotGuardWhere(guard) }, select: { id: true } });
   return row !== null;
+}
+
+/**
+ * 利用者の操作（「自動公開を止める」・公開承認の取消）で全自動を止める。実行先の問題で止まっていた候補も
+ * 利用者の停止へ書き換えて、自動で再開しない（#5784・#5809）。全自動でない候補は何もしない
+ */
+export async function markAutopilotStoppedByUser(repositoryFullName: string, candidateId: string, now: Date): Promise<void> {
+  const data = { autoPublishStopCode: "stopped_by_user", autoPublishStopReason: AUTOPILOT_STOP_LABEL.stopped_by_user };
+  await db.releaseCandidate.updateMany({
+    where: { id: candidateId, repositoryFullName, autoPublishUserId: { not: null }, autoPublishStoppedAt: null },
+    data: { ...data, autoPublishStoppedAt: now, autoPublishStoppedHeadSha: null, autoPublishStoppedBaseSha: null },
+  });
+  await db.releaseCandidate.updateMany({ where: { id: candidateId, repositoryFullName, autoPublishStopCode: "integration_environment" }, data });
 }

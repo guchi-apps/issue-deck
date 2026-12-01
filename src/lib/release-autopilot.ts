@@ -129,6 +129,22 @@ export type AutoResumeInput = {
 };
 
 /**
+ * 統合検証が合格すれば自動で再開する対象の停止か。画面が停止中の予告と停止の操作を出すのに使う（#5809）。
+ * 検証の結果・mainの前進などは`decideAutoResume`が再開の時点で確かめる
+ */
+export function isAwaitingAutoResume(input: {
+  now: Date;
+  startedAt: Date;
+  stopCode: string | null;
+  stoppedHeadSha: string | null;
+  stoppedBaseSha: string | null;
+}): boolean {
+  if (input.stopCode !== "integration_environment") return false;
+  if (!input.stoppedHeadSha || !input.stoppedBaseSha) return false;
+  return input.now.getTime() - input.startedAt.getTime() < AUTOPILOT_TTL_MS;
+}
+
+/**
  * 実行先の問題で止まった自動公開を、人の操作なしで再開してよいか（#5784）。**停止前に検証していた対象が
  * そのまま合格したときだけ。** 利用者の停止・承認の取消・人の確認ラベル・レビューの指摘が残る場合は再開しない
  */
