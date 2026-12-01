@@ -234,7 +234,7 @@ async function shouldRetryIntegration(
 }
 
 /**
- * 元のジョブを終了させた後に、同じ対象を積み直して記録を`waiting`へ戻す（#5784）。積めなかったとき
+ * 元のジョブを終了させた後に、記録を`waiting`へ戻して同じ対象を積み直す（#5784）。積めなかったとき
  * （元のジョブを終了できなかった場合も含む）は、元の失敗をそのまま記録して従来どおり止まるようにする
  */
 export async function retryReleaseVerifyJob(retry: ReleaseVerifyRetry, jobFinished: boolean): Promise<void> {
