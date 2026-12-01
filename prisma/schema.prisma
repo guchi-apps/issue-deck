@@ -3176,6 +3176,8 @@ model ReleaseCandidateFinalization {
   // 要求した人が全体レビューの結果を承知で公開へ進むと明示したか（#4807）。trueの公開準備では、最終検証・
   // 自動公開の判定で全体レビューを止める条件にしない（統合検証・CIは必須のまま）。誰がはrequestedByUserId
   aiReviewWaived     Boolean   @default(false)
+  // 版を上げた後のCIの再実行と停止の記録（#5797。`FinalCiRecord`）。失敗が無ければnull
+  finalCi            Json?
   appliedAt          DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt

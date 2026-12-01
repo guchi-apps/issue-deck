@@ -83,7 +83,8 @@ const PHASE_TRANSITIONS: Record<RcPhase, readonly RcPhase[]> = {
   review: ["preparing", "cancelled"],
   // 公開準備の失敗は同じ候補の修正工程へ戻す（#4496）
   preparing: ["awaiting_approval", "review", "cancelled"],
-  awaiting_approval: ["deploying", "review", "cancelled"],
+  // 最終CIが後から失敗した候補は、最終検証へ戻す（#5797）
+  awaiting_approval: ["preparing", "deploying", "review", "cancelled"],
   // mainへ入った後は取り消せない。deploy失敗は既存の本番復旧（#4451）が引き継ぐ
   deploying: ["verifying_production"],
   verifying_production: ["completed"],
@@ -197,6 +198,8 @@ export type RcStatusInput = {
   fixInProgress: boolean;
   /** 全体レビューの共通の段階（#4664）。証跡待ち・確認中を「修正が必要」と取り違えないために使う。無ければ従来どおり */
   reviewStage?: ReviewEvidenceStage | null;
+  /** 版を上げた後のCIで止まっている（#5797） */
+  finalCiFailed?: boolean;
   /**
    * 有効な公開承認（#4666）があるか。承認済みの候補は最終検証の合格後に自動で本番公開するので、
    * 「本番承認待ち」ではなく「自動公開待ち」と出す。省略時はfalse（承認の記録が無い既存の候補）
@@ -277,6 +280,9 @@ function deriveRcStatusBase(input: RcStatusInput): RcStatusView {
     return input.publishApproved
       ? view("awaiting_approval", "公開承認済み。最終検証に合格したため、mainへのマージの条件を確かめて自動で本番公開します", null, "自動公開待ち")
       : view("awaiting_approval", "公開準備が済みました。この候補には公開承認の記録が無いため、内容を確かめて1回だけ承認してください", null, "公開承認待ち");
+  }
+  if (phase === "preparing" && input.finalCiFailed) {
+    return view("preparing", "版を上げた後のCIが失敗して止まっています。失敗した検査を確かめて再実行してください", null, "最終検証が失敗");
   }
   if (phase === "preparing") {
     return input.publishApproved

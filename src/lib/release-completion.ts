@@ -73,6 +73,7 @@ export type ReleaseCompletionStopReason =
   | "fix_not_started"
   | "dispatch_failed"
   | "ci_failed"
+  | "final_ci_failed"
   | "blocked_by_label"
   | "merge_failed"
   | "deploy_not_started"
@@ -100,6 +101,7 @@ export const APPROVAL_RETRYABLE_STOP_REASONS: ReadonlySet<ReleaseCompletionStopR
   "execution_failure",
   "setup_missing",
   "ci_failed",
+  "final_ci_failed",
   "blocked_by_label",
   "merge_failed",
   "approval_checks_failed",
@@ -227,6 +229,8 @@ export type CompletionFinalizationSnapshot = {
    * 照合で`applied`になるまでの間、候補のheadが記録と違って見えても止めずに取り込みを待つために使う
    */
   pending?: { preHeadSha: string } | null;
+  /** 版を上げた後のCIが、1回の自動再実行でも通らず止まっている内容（#5797）。止まっていなければnull */
+  finalCiFailure?: string | null;
   /**
    * 人が全体レビューの結果を承知で進めた公開準備（#4807）の、バンプ前後のhead。無ければnull。
    * このheadの全体レビューは、自動公開の判定で止める条件にしない（統合検証・CI・Macは必須のまま）
@@ -402,6 +406,9 @@ export function decideReleaseCompletion(
   if (candidate.headSha !== run.candidateHeadSha) {
     return { action: "stop", reason: "candidate_changed", detail: candidate.headSha.slice(0, 7) };
   }
+
+  // 版を上げた後のCIで止まった（#5797）。走り直すのは利用者の再開だけなので、待たずに理由を示して止める
+  if (finalization?.finalCiFailure) return { action: "stop", reason: "final_ci_failed", detail: finalization.finalCiFailure };
 
   // 費用の上限は、新しい作業（起動・起案・マージ）を始める前に効かせる
   const overBudget = run.costUsedUsd >= run.costLimitUsd;
@@ -756,6 +763,8 @@ export function releaseCompletionStopMessage(reason: string | null, detail: stri
       return `修正Issueの実装を起動できませんでした${suffix}。`;
     case "ci_failed":
       return "リリース候補の現在のHEADでCIが失敗しました。本番へはマージしません。";
+    case "final_ci_failed":
+      return `版を上げた後のCIが失敗したため、自動公開を止めました${suffix}。「失敗した検査を再実行して公開を続ける」を押すと、失敗した検査を走り直させます。`;
     case "blocked_by_label":
       return `リリース候補に人の確認を求めるラベルが付いているため、本番へ自動ではマージしません${suffix}。`;
     case "merge_failed":

@@ -41,6 +41,9 @@ const mocks = vi.hoisted(() => ({
   candFindUnique: vi.fn(async () => null as unknown),
   candFindFirst: vi.fn(async () => null as unknown),
   observeSuccessor: vi.fn(async () => ({ ok: false }) as unknown),
+  approvalFindUnique: vi.fn(async () => null as unknown),
+  fetchRun: vi.fn(),
+  rerunRun: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => {
@@ -56,6 +59,7 @@ vi.mock("@/lib/db", () => {
     releaseCandidate: { updateMany: mocks.candUpdateMany, findUnique: mocks.candFindUnique, findFirst: mocks.candFindFirst },
     releaseCandidateRevision: { create: mocks.revCreate, findFirst: vi.fn() },
     repository: { findFirst: mocks.repositoryFindFirst },
+    releasePublishApproval: { findUnique: mocks.approvalFindUnique },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
   };
   return { db };
@@ -84,7 +88,7 @@ vi.mock("@/lib/github/pull-requests-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/github/pull-requests-api")>()),
   fetchPullRequest: mocks.fetchPr,
 }));
-vi.mock("@/lib/github/actions-api", () => ({ markPullRequestReadyForReview: vi.fn() }));
+vi.mock("@/lib/github/actions-api", () => ({ markPullRequestReadyForReview: vi.fn(), fetchWorkflowRun: mocks.fetchRun, rerunWorkflowRun: mocks.rerunRun }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn(async () => "t") }));
 vi.mock("@/lib/release-production-verification-run", () => ({
   observeProduction: mocks.observeProduction,
@@ -698,5 +702,60 @@ describe("reconcileRcFinalization（稼働確認の停止と後続の版によ�
     const call = (mocks.candUpdateMany.mock.calls[0] as unknown as [{ where: Record<string, unknown>; data: Record<string, unknown> }])[0];
     expect(call.where).toMatchObject({ productionStopReason: { not: null } });
     expect(Object.keys(call.data).sort()).toEqual(["productionCheckStartedAt", "productionStopDetail", "productionStopReason"]);
+  });
+});
+
+describe("reconcileRcFinalization（版を上げた後のCI失敗。#5797）", () => {
+  const applied = { id: "f1", candidateId: "c1", status: "applied", prNumber: 10, preBaseSha: BASE, preHeadSha: PRE, finalBaseSha: BASE, finalHeadSha: POST, reservedVersion: "2.14.0", failureReason: null, finalCi: null, createdAt: new Date(), updatedAt: new Date() };
+  const failed = { name: "unit-tests (2)", status: "completed", conclusion: "failure", startedAt: null, completedAt: null, htmlUrl: "u", runId: 7 };
+  const finalCiWrites = () => mocks.finUpdateMany.mock.calls.map((call) => (call as unknown as [{ data: { finalCi?: { failure: unknown } } }])[0].data.finalCi).filter(Boolean);
+
+  beforeEach(() => {
+    mocks.loadCandidateRow.mockResolvedValue({ id: "c1", sequence: 3, phase: "preparing", autoPublishUserId: "u1", autoPublishStartedAt: new Date(), autoPublishStoppedAt: null, revisions: [{ revision: 3 }] });
+    mocks.finFindMany.mockResolvedValue([applied]);
+    mocks.observePr.mockResolvedValue({ number: 10, state: "open", head: { sha: POST }, base: { sha: BASE } });
+    mocks.fetchPr.mockResolvedValue({ number: 10, merged: false, draft: false, labels: [], head: { sha: POST }, base: { sha: BASE } });
+    mocks.approvalFindUnique.mockResolvedValue({ status: "active", createdAt: new Date() });
+    mocks.fetchRun.mockResolvedValue({ status: "completed", conclusion: "failure", run_attempt: 1 });
+    mocks.records.mockResolvedValue([
+      { kind: "integration", state: "passed", baseSha: BASE, headSha: POST },
+      { kind: "ai_review", state: "passed", baseSha: BASE, headSha: POST },
+    ]);
+    vi.mocked(releaseApi.fetchPullRequestCiState).mockResolvedValue({ ciState: "failure", ciChecks: [failed] } as never);
+  });
+
+  it("修正工程へ戻さず、失敗ジョブを1回再実行する", async () => {
+    await reconcileRcFinalization(ctx, "c1");
+
+    expect(mocks.rerunRun).toHaveBeenCalledWith("o", "r", 7, true, "t");
+    expect(finalCiWrites()).toEqual([expect.objectContaining({ headSha: POST, runs: [{ id: 7, attempt: 1 }], failure: null })]);
+    expect(mocks.candUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("再実行も失敗したら、失敗した検査を記録して再実行を繰り返さない", async () => {
+    mocks.finFindMany.mockResolvedValue([{ ...applied, finalCi: { headSha: POST, runs: [{ id: 7, attempt: 1 }], requestedAt: new Date().toISOString(), failure: null } }]);
+    mocks.fetchRun.mockResolvedValue({ status: "completed", conclusion: "failure", run_attempt: 2 });
+
+    await reconcileRcFinalization(ctx, "c1");
+
+    expect(mocks.rerunRun).not.toHaveBeenCalled();
+    expect(finalCiWrites()).toEqual([expect.objectContaining({ failure: { reason: "failed_again", checks: [{ name: "unit-tests (2)", url: "u" }] } })]);
+  });
+
+  it("人の確認ラベルがあれば再実行せずに止める", async () => {
+    mocks.fetchPr.mockResolvedValue({ number: 10, merged: false, draft: false, labels: [{ name: "00.check-user" }], head: { sha: POST }, base: { sha: BASE } });
+
+    await reconcileRcFinalization(ctx, "c1");
+
+    expect(mocks.rerunRun).not.toHaveBeenCalled();
+    expect(finalCiWrites()).toEqual([expect.objectContaining({ failure: expect.objectContaining({ reason: "human_check_label" }) })]);
+  });
+
+  it("合格すれば最終検証を終えて先へ進む", async () => {
+    vi.mocked(releaseApi.fetchPullRequestCiState).mockResolvedValue({ ciState: "success", ciChecks: [] } as never);
+
+    await reconcileRcFinalization(ctx, "c1");
+
+    expect(mocks.candUpdateMany).toHaveBeenCalledWith({ where: { id: "c1", phase: "preparing" }, data: { phase: "awaiting_approval" } });
   });
 });

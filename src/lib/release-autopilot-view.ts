@@ -84,6 +84,7 @@ const STOP_HEADLINE: Record<AutopilotStopReason, string> = {
   approval_failed: "公開へ進めませんでした",
   main_advanced: "mainが先に進みました",
   stopped_by_user: "自動公開を止めました",
+  final_ci_failed: "版を上げた後のCIが失敗しました",
 };
 
 /** 今の段階で再開できない理由。再開できればnull（`resumeReleaseAutopilot`が受け付ける条件と揃える） */
@@ -100,6 +101,8 @@ function resumeOf(code: string | null, integrationPassed: boolean): AutoPublishV
   // 合格済みの統合検証は再実行を受け付けない（`integration-rerun`）ので、そのまま再開する（#5784）
   if (code === "integration_environment" && !integrationPassed) return { label: "再実行して自動公開を再開する", rerun: "integration" };
   if (code === "review_unverified" || code === "review_stalled") return { label: "再実行して自動公開を再開する", rerun: "review" };
+  // 失敗した検査の再実行はサーバーの再開が行う（#5797）
+  if (code === "final_ci_failed") return { label: "失敗した検査を再実行して公開を続ける", rerun: null };
   return { label: "自動公開を再開する", rerun: null };
 }
 

@@ -201,6 +201,8 @@ export function describeFixOverview(input: {
    * 工程に合う見出し（公開準備へ進む・公開準備中など）を出す。進める・旧方式・未取得ならnullか省略
    */
   publishBlock?: { next: RcPublishNext; message: string } | null;
+  /** 自動公開が止まっている（#5797）。合格していても「公開準備へ進めます」などの先へ進む案内を出さない */
+  autoStopped?: boolean;
 }): FixOverview {
   const { series, checks, checksError, completion } = input;
   const checksLine = summarizeChecks(checks);
@@ -364,6 +366,9 @@ export function describeFixOverview(input: {
   }
   if (isBusy(checks.aiReview.state) || isBusy(checks.integration.state)) {
     return { ...base, tone: "progress", pill: "チェック中", headline: "チェックを実行しています", detail: "結果が出ると、この表示が更新されます。", action: none, autoProgress: true };
+  }
+  if (isDone(checks.aiReview.state) && isDone(checks.integration.state) && input.autoStopped) {
+    return { ...base, tone: "muted", pill: "自動公開は停止中", headline: "全体レビュー・統合検証は合格していますが、自動公開は止まっています", detail: "止まった理由と次の操作は、自動公開のカード・公開準備の欄で確かめてください。", action: none };
   }
   if (isDone(checks.aiReview.state) && isDone(checks.integration.state) && input.publishBlock && input.publishBlock.next !== "none") {
     // 合格しても、公開準備（正式バンプ・最終検証）が済むまでは公開操作待ちにしない（#4635）
