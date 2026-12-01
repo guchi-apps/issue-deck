@@ -24,6 +24,7 @@ vi.mock("@/lib/db", () => ({
     releasePublishApproval: { findFirst: approvalFindFirst },
   },
 }));
+vi.mock("@/lib/dispatch/release-verify-jobs", () => ({ recoverLostIntegrationRetries: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn().mockResolvedValue("t") }));
 vi.mock("@/lib/github/issues-api", () => ({ createComment }));
 vi.mock("@/lib/github/pull-requests-api", () => ({
