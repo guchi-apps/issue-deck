@@ -95,9 +95,10 @@ function resumeBlockOf(phase: string, publishApproved: boolean): string | null {
   return null;
 }
 
-function resumeOf(code: string | null): AutoPublishView["resume"] {
+function resumeOf(code: string | null, integrationPassed: boolean): AutoPublishView["resume"] {
   if (code === "main_advanced") return null;
-  if (code === "integration_environment") return { label: "再実行して自動公開を再開する", rerun: "integration" };
+  // 合格済みの統合検証は再実行を受け付けない（`integration-rerun`）ので、そのまま再開する（#5784）
+  if (code === "integration_environment" && !integrationPassed) return { label: "再実行して自動公開を再開する", rerun: "integration" };
   if (code === "review_unverified" || code === "review_stalled") return { label: "再実行して自動公開を再開する", rerun: "review" };
   return { label: "自動公開を再開する", rerun: null };
 }
@@ -162,7 +163,7 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     const code = preMerge ? auto.stopCode : null;
     // mainが進んだ停止は段階に関係なく作り直しだけが選べる
     const block = preMerge && code !== "main_advanced" ? resumeBlockOf(input.phase, input.publishApproved) : null;
-    const resume = preMerge && block === null ? resumeOf(code) : null;
+    const resume = preMerge && block === null ? resumeOf(code, input.verification?.integration.state === "passed") : null;
     // 再実行を伴う再開は、統合検証の結果待ちの間は押しても受け付けられない。押せる時点まで出さない
     const rerunBlocked = resume?.rerun != null && integrationPending(input.verification);
     return {

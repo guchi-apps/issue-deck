@@ -10,10 +10,21 @@ import { db } from "@/lib/db";
  * 同じ行を取り合うため、停止が先なら確定は0件になり、確定が先なら停止はその後に走って確定した承認・系列を取り消せる。
  * 開始時刻まで一致させるので、停止して再開した後に、停止前の判断が実行されることもない
  */
-export type AutopilotGuard = { candidateId: string; userId: string; startedAt: Date | null };
+export type AutopilotGuard = {
+  candidateId: string;
+  userId: string;
+  startedAt: Date | null;
+  /** 自動で再開した時刻（#5784）。再開をまたいだ古い判断を通さない */
+  resumedAt?: Date | null;
+};
 
 export function autopilotGuardWhere(guard: AutopilotGuard) {
-  return { autoPublishUserId: guard.userId, autoPublishStartedAt: guard.startedAt, autoPublishStoppedAt: null };
+  return {
+    autoPublishUserId: guard.userId,
+    autoPublishStartedAt: guard.startedAt,
+    ...(guard.resumedAt === undefined ? {} : { autoPublishResumedAt: guard.resumedAt }),
+    autoPublishStoppedAt: null,
+  };
 }
 
 /** **トランザクションの最初に呼ぶ。** 候補行を確保し、停止・再開されていればfalse */

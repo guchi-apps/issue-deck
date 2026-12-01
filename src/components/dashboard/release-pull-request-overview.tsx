@@ -489,6 +489,7 @@ export function ReleasePullRequestOverview({
           onChanged={rc.reload}
           mergeable={pullRequest.mergeable}
           deferUntilStarted={unified}
+          resumeInCard={autoView?.mode === "stopped" && autoView.resume !== null}
         />
       )}
 
