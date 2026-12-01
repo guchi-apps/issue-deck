@@ -131,8 +131,24 @@ export type AutoResumeInput = {
 };
 
 /**
+ * 全自動が見る完了系列の範囲（`releaseCompletionRun`の`OR`条件）。`since`は最後に開始・再開した時刻。
+ *
+ * 再開より前に終わった系列は数えない（前回の停止で止まり直さない）。作成が再開より前でも、再開の後に終わった
+ * 系列は読む: 利用者の停止は`stoppedAt`（#5809）、人へ渡した停止（`needs_attention`）は`stoppedAt`を持たない
+ * ので`updatedAt`で見る（#5812）。`needs_attention`は`activeKey`を外した終端で、その後は巡回も更新しない
+ */
+export function autopilotRunWindow(since: Date) {
+  return [
+    { createdAt: { gte: since } },
+    { status: "stopped", stoppedAt: { gte: since } },
+    { status: "needs_attention", updatedAt: { gte: since } },
+  ];
+}
+
+/**
  * 統合検証が合格すれば自動で再開する対象の停止か。画面が停止中の予告と停止の操作を出すのに使う（#5809）。
- * 検証の結果・mainの前進などは`decideAutoResume`が再開の時点で確かめる
+ * 検証の結果・mainの前進などは`decideAutoResume`が再開の時点で確かめる。候補のhead・baseが停止時から変わった・
+ * 系列を利用者が止めたと分かっている停止は、`decideAutoResume`が再開しないので予告しない（#5812）
  */
 export function isAwaitingAutoResume(input: {
   now: Date;
@@ -140,9 +156,16 @@ export function isAwaitingAutoResume(input: {
   stopCode: string | null;
   stoppedHeadSha: string | null;
   stoppedBaseSha: string | null;
+  /** 候補PRの今のhead・base。読めなければnull（変化を判定しない） */
+  current?: { headSha: string; baseSha: string } | null;
+  /** この候補の最新の完了系列の状態 */
+  candidateRunStatus?: string | null;
 }): boolean {
   if (input.stopCode !== "integration_environment") return false;
   if (!input.stoppedHeadSha || !input.stoppedBaseSha) return false;
+  const current = input.current;
+  if (current && (current.headSha !== input.stoppedHeadSha || current.baseSha !== input.stoppedBaseSha)) return false;
+  if (input.candidateRunStatus === "stopped") return false;
   return input.now.getTime() - input.startedAt.getTime() < AUTOPILOT_TTL_MS;
 }
 

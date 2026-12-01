@@ -45,13 +45,26 @@ export async function isAutopilotLive(guard: AutopilotGuard): Promise<boolean> {
 
 /**
  * 利用者の操作（「自動公開を止める」・公開承認の取消）で全自動を止める。実行先の問題で止まっていた候補も
- * 利用者の停止へ書き換えて、自動で再開しない（#5784・#5809）。全自動でない候補は何もしない
+ * 利用者の停止へ書き換えて、自動で再開しない（#5784・#5809）。全自動でない候補は何もしない。
+ *
+ * **1回の更新で行う**（#5812）。動いている候補と再開待ちの候補を別々に更新すると、その間に自動の再開が
+ * 割り込んだとき（再開待ち→動いている）にどちらの条件にも当たらず、全自動が動いたまま残る。再開待ちの候補の
+ * 停止時刻も今へ書き換わるが、自動の再開は停止時刻の一致を条件にしているので、読んだ後の再開も弾ける
  */
 export async function markAutopilotStoppedByUser(repositoryFullName: string, candidateId: string, now: Date): Promise<void> {
-  const data = { autoPublishStopCode: "stopped_by_user", autoPublishStopReason: AUTOPILOT_STOP_LABEL.stopped_by_user };
   await db.releaseCandidate.updateMany({
-    where: { id: candidateId, repositoryFullName, autoPublishUserId: { not: null }, autoPublishStoppedAt: null },
-    data: { ...data, autoPublishStoppedAt: now, autoPublishStoppedHeadSha: null, autoPublishStoppedBaseSha: null },
+    where: {
+      id: candidateId,
+      repositoryFullName,
+      autoPublishUserId: { not: null },
+      OR: [{ autoPublishStoppedAt: null }, { autoPublishStopCode: "integration_environment" }],
+    },
+    data: {
+      autoPublishStopCode: "stopped_by_user",
+      autoPublishStopReason: AUTOPILOT_STOP_LABEL.stopped_by_user,
+      autoPublishStoppedAt: now,
+      autoPublishStoppedHeadSha: null,
+      autoPublishStoppedBaseSha: null,
+    },
   });
-  await db.releaseCandidate.updateMany({ where: { id: candidateId, repositoryFullName, autoPublishStopCode: "integration_environment" }, data });
 }

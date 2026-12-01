@@ -8,6 +8,7 @@ import { sendReleaseCompletionStopPush } from "@/lib/notifications/release-compl
 import {
   AUTOPILOT_STOP_LABEL,
   AUTOPILOT_TTL_MS,
+  autopilotRunWindow,
   buildAutopilotRequestKey,
   decideAutopilot,
   decideAutoResume,
@@ -137,8 +138,8 @@ async function observe(row: Row) {
   const [activeRun, recentRuns, approvalRow] = await Promise.all([
     db.releaseCompletionRun.findUnique({ where: { activeKey: row.repositoryFullName }, select: { id: true } }),
     db.releaseCompletionRun.findMany({
-      // 再開より前に止まった系列は数えない。利用者の停止は、系列を作った時刻ではなく止めた時刻で見る（#5809）
-      where: { repositoryFullName: row.repositoryFullName, OR: [{ createdAt: { gte: since } }, { status: "stopped", stoppedAt: { gte: since } }] },
+      // 再開より前に終わった系列は数えない。停止は系列を作った時刻ではなく止まった時刻で見る（#5809・#5812）
+      where: { repositoryFullName: row.repositoryFullName, OR: autopilotRunWindow(since) },
       orderBy: { createdAt: "desc" },
       select: { candidatePrNumber: true, status: true, stopReason: true, stopDetail: true },
     }),

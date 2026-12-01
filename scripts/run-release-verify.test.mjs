@@ -101,6 +101,48 @@ describe("run-release-verify.sh の最終結果の送信（#5778）", { timeout:
   });
 });
 
+describe("run-release-verify.sh の後片付けと最終報告の順序（#5809・#5810）", { timeout: 30_000 }, () => {
+  it("worktreeの削除とロックの解放は、最終結果の報告より前に済ませる", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "verify-order-"));
+    const bin = path.join(dir, "bin");
+    const worktree = path.join(dir, "worktree");
+    const lock = path.join(dir, "evidence.lock");
+    mkdirSync(bin);
+    mkdirSync(worktree);
+    mkdirSync(lock);
+    writeFileSync(path.join(lock, "pid"), "PID_PLACEHOLDER");
+    // 最終結果（running以外）を受け取った時点の、worktreeとロックの有無を残す
+    writeFileSync(
+      path.join(bin, "curl"),
+      `#!/usr/bin/env bash
+while [[ $# -gt 0 ]]; do [[ "$1" == --data-binary ]] && body="$(cat "\${2#@}")"; shift; done
+if [[ "$(jq -r .status <<<"$body")" != running ]]; then
+  { [ -e "${worktree}" ] && echo worktree=present || echo worktree=gone
+    [ -e "${lock}" ] && echo lock=present || echo lock=gone; } >"${dir}/at-report"
+fi
+printf '{"ok":true,"applied":true}\\n200'`,
+    );
+    chmodSync(path.join(bin, "curl"), 0o755);
+    const script = `set -euo pipefail; source "${repoRoot}/scripts/run-release-verify.sh"
+JOB_ID=job1; WORKTREE="${worktree}"; LOCAL_PATH="${dir}"; LOCK_DIR="${lock}"; HEARTBEAT_PID=""
+printf '%s' "$$" >"$LOCK_DIR/pid"
+finish succeeded ok '{"state":"passed"}'`;
+    const run = spawnSync("bash", ["-c", script], {
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        ISSUE_DECK_RELEASE_VERIFY_REPORT_LOG_DIR: path.join(dir, "state"),
+        APP_BASE_URL: "http://example.invalid",
+        DISPATCH_SECRET: "s",
+        RELEASE_PROGRESS_FILE: path.join(dir, "none"),
+      },
+      encoding: "utf8",
+    });
+    expect(run.status).toBe(0);
+    expect(readFileSync(path.join(dir, "at-report"), "utf8")).toBe("worktree=gone\nlock=gone\n");
+  });
+});
+
 describe("run-release-verify.sh の二重実行防止（#5800）", { timeout: 60_000 }, () => {
   it("同じ候補の同時実行は、mkdirが既存のディレクトリで成功を返す環境でも1件だけになる", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "verify-lock-"));

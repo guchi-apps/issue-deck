@@ -1,6 +1,6 @@
 import { importedRevisionByPr } from "@/lib/release-contents";
 import { db } from "@/lib/db";
-import { isAwaitingAutoResume } from "@/lib/release-autopilot";
+import { autopilotRunWindow, isAwaitingAutoResume } from "@/lib/release-autopilot";
 import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-review-start";
 import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
 import { closePullRequest, fetchWorkflowJobLogs, fetchWorkflowRunJobs } from "@/lib/github/actions-api";
@@ -413,6 +413,23 @@ async function relatedFixPrNumbers(
   };
 }
 
+/**
+ * 再開待ちの停止の予告に使う、この候補の最新の完了系列の状態（#5812）。巡回（`release-autopilot-run`の`observe`）と
+ * 同じ範囲で読む。再開待ちでない候補では読まない
+ */
+async function autoResumeRunStatus(row: CandidateRow, prNumber: number | null): Promise<string | null> {
+  if (row.autoPublishStopCode !== "integration_environment" || prNumber === null) return null;
+  const since = row.autoPublishResumedAt ?? row.autoPublishStartedAt ?? row.createdAt;
+  const run = await db.releaseCompletionRun
+    .findFirst({
+      where: { repositoryFullName: row.repositoryFullName, candidatePrNumber: prNumber, OR: autopilotRunWindow(since) },
+      orderBy: { createdAt: "desc" },
+      select: { status: true },
+    })
+    .catch(() => null);
+  return run?.status ?? null;
+}
+
 /** 適用済みの最新の公開準備が、版を上げた後のCIで止まっているか（#5797） */
 async function hasFinalCiFailure(candidateId: string): Promise<boolean> {
   const row = await db.releaseCandidateFinalization.findFirst({
@@ -508,6 +525,8 @@ async function buildCandidateView(ctx: Context, row: CandidateRow): Promise<RcCa
             stopCode: row.autoPublishStopCode,
             stoppedHeadSha: row.autoPublishStoppedHeadSha,
             stoppedBaseSha: row.autoPublishStoppedBaseSha,
+            current: pullRequest ? { headSha: pullRequest.headSha, baseSha: pullRequest.baseSha } : null,
+            candidateRunStatus: await autoResumeRunStatus(row, pullRequest?.number ?? null),
           }),
         }
       : null,
