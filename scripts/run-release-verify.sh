@@ -172,6 +172,14 @@ cleanup() {
   release_progress_cleanup
 }
 
+# ディレクトリを1回のmkdir(2)で作る。**既にあれば失敗する**ので、排他（ロック）に使える。
+#
+# 外部の`mkdir`コマンドはこの用途に使わない（#5800・#5796）。uutils版（Ubuntu 26.04のcoreutils）は、
+# 存在を確かめてから作るまでの間に相手が作っていると、成功で返す。同時に来た2件が両方ともロックを取れる
+atomic_mkdir() {
+  perl -e 'exit(mkdir($ARGV[0]) ? 0 : 1)' "$1"
+}
+
 # log_excerpt <ファイル>: 要約へ載せる末尾の抜粋。xcodebuildの長い行で`jq`の引数の上限（128KiB）を超えないよう行を切る
 log_excerpt() {
   tail -n 20 "$1" | tr -d '\000' | evidence_redact | cut -c1-1000
@@ -216,7 +224,7 @@ main() {
 
   trap cleanup EXIT
   TMUX_SESSION_NAME="${TMUX_SESSION_NAME:-}"
-  for tool in git gh jq timeout; do
+  for tool in git gh jq timeout perl; do
     command -v "$tool" >/dev/null 2>&1 || { echo "Error: $tool コマンドが見つかりません。" >&2; exit 1; }
   done
   [[ "$pr_number" =~ ^[1-9][0-9]*$ && "$base_sha" =~ ^[0-9a-f]{40,64}$ && "$head_sha" =~ ^[0-9a-f]{40,64}$ ]] || {
@@ -250,9 +258,9 @@ main() {
   EVIDENCE_FILE="$(evidence_file "$full_name" "$pr_number" "$base_sha" "$head_sha")"
   mkdir -p "$(dirname "$EVIDENCE_FILE")"
   local lock="${EVIDENCE_FILE%.json}.lock" holder="" acquired=false attempt
-  # 取得は原子的な mkdir（既存なら失敗）。失敗したらPIDを確認し、持ち主が死んでいれば掃除して再取得する
+  # 取得は原子的な atomic_mkdir（既存なら失敗）。失敗したらPIDを確認し、持ち主が死んでいれば掃除して再取得する
   for attempt in 1 2 3; do
-    if mkdir "$lock" 2>/dev/null; then
+    if atomic_mkdir "$lock"; then
       printf '%s' "$$" >"$lock/pid"
       LOCK_DIR="$lock"
       acquired=true
