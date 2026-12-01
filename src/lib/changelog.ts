@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.119.7",
+    date: "2026-12-02",
+    changes: [
+      "本番公開の自動進行で、再開や停止を判断する際に誤った扱いになる場合があった問題を修正しました。",
+    ],
+  },
+  {
     version: "8.119.6",
     date: "2026-12-02",
     changes: [
