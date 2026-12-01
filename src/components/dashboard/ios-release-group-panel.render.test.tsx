@@ -152,3 +152,35 @@ describe("IosReleaseGroupPanel 先頭の要約（#4907）", () => {
     expect(screen.queryByText("iOS配布の内訳")).toBeNull();
   });
 });
+
+describe("IosReleaseGroupPanel 前の版の実行は出さない（#5788）", () => {
+  it.each(["summary", "group"] as const)("この版の実行がまだ無ければ、内訳は開けない（%s）", async (variant) => {
+    const body = {
+      available: true,
+      latestDeliveredBuild: null,
+      trackedIssue: null,
+      release: { sha: SHA, merged: true, isMainTip: true, webDeploy: "pending", deliveredBuild: null },
+      runs: [
+        {
+          id: 12,
+          htmlUrl: "https://github.com/o/r/actions/runs/12",
+          headSha: "0000000previous",
+          headBranch: "main",
+          event: "workflow_dispatch",
+          createdAt: "2026-10-02T00:00:00Z",
+          updatedAt: "2026-10-02T00:01:00Z",
+          status: "completed",
+          conclusion: "success",
+          verdict: { kind: "skipped" },
+          stages: [{ key: "detect", label: "変更判定", state: "success", startedAt: null, completedAt: null }],
+          notes: [],
+        },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
+    render(<IosReleaseGroupPanel owner="guchi-apps" repo="kurashio" prNumber={5} version="1.8.0" variant={variant} />);
+    expect(await screen.findByText(/Webの本番反映後に/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "実行の内訳を開く" })).toBeNull();
+    expect(screen.queryByText("iOS配布の内訳")).toBeNull();
+  });
+});

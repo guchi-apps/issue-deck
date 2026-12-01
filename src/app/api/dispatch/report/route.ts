@@ -11,7 +11,7 @@ import { parseDispatchHostName, parseDispatchReportStatus } from "@/lib/dispatch
 import { reportDispatchJob } from "@/lib/dispatch/jobs";
 import { parsePrReviewVerdict } from "@/lib/dispatch/pr-review";
 import { applyReleaseReviewReport } from "@/lib/dispatch/release-review-jobs";
-import { saveReleaseVerifyReport } from "@/lib/dispatch/release-verify-jobs";
+import { retryReleaseVerifyJob, saveReleaseVerifyReport, type ReleaseVerifyRetry } from "@/lib/dispatch/release-verify-jobs";
 import { applyRemoteSessionJobReport } from "@/lib/dispatch/remote-session";
 import { parseRemoteControlUrl } from "@/lib/dispatch/session-state";
 import { reevaluateReleaseReviewSafely } from "@/lib/dispatch/release-review-reevaluate";
@@ -103,9 +103,10 @@ export async function POST(request: NextRequest) {
 
   // リリースの統合検証（#4237）の結果も、ジョブを終了扱いにする前に保存する（#5778）。終了後に保存すると、
   // 失敗しても成功の応答が返り、ランナーが再送できない
+  let releaseVerifyRetry: ReleaseVerifyRetry | null = null;
   if (status !== "running") {
     try {
-      await saveReleaseVerifyReport(jobId, hostName, status, message, payload?.releaseVerification);
+      releaseVerifyRetry = await saveReleaseVerifyReport(jobId, hostName, status, message, payload?.releaseVerification);
     } catch (error) {
       console.error(`[POST /api/dispatch/report] 統合検証の結果を記録できませんでした ${jobId}:`, error);
       return NextResponse.json({ error: "release_verify_not_saved" }, { status: 500 });
@@ -135,6 +136,16 @@ export async function POST(request: NextRequest) {
       await finishReleaseFixReportDelivery(savedReleaseFix, result.ok);
     } catch (error) {
       console.error(`[POST /api/dispatch/report] 自動修正の結果をジョブの終了と揃えられませんでした ${jobId}:`, error);
+    }
+  }
+
+  // 実行先の問題の失敗は、元のジョブが`activeKey`を手放したここで積み直す（#5784）。後続の全体レビューの
+  // 開始判定より前に置き、積み直したジョブを見て待たせ続ける
+  if (releaseVerifyRetry) {
+    try {
+      await retryReleaseVerifyJob(releaseVerifyRetry, result.ok);
+    } catch (error) {
+      console.error(`[POST /api/dispatch/report] 統合検証のやり直しを反映できませんでした ${jobId}:`, error);
     }
   }
 

@@ -74,6 +74,8 @@ export type JourneyCheck = {
 export type ReleaseJourney = {
   /** 候補の名前（`RC-13`・旧方式は`v1.17.13`）。分からなければnull */
   candidateLabel: string | null;
+  /** 公開する版（`v`なし。#5788）。記録から分かるときだけ。mainマージ後は「次のリリース」の束が無いのでここを読む */
+  version: string | null;
   /** mainマージ前の候補を取り消すための宛先（#5331）。作成中（PRなし）も含む。取り消せなければnull */
   cancelTarget: { candidateId: string; phase: RcPhase } | null;
   legacy: boolean;
@@ -491,6 +493,7 @@ export function resolveReleaseJourney({
   const headline = first ? { key: first.key, label: first.status, tone: first.state, title: first.title } : null;
   return {
     candidateLabel: rc ? rcLabelOf(rc) : candidate ? candidateLabelOf(candidate.headRef) : null,
+    version: rc?.finalization?.version ?? null,
     cancelTarget: cancelTargetOf(rc, stale),
     legacy,
     steps,
@@ -596,6 +599,11 @@ function nextOf(key: JourneyStepKey, tone: JourneyTone, legacy: boolean, approva
       if (auto) return "操作は不要です。稼働版を確かめると完了します";
       return "稼働確認が止まった理由を確かめて、確認をやり直してください";
   }
+}
+
+/** 工程がmainマージまで済んでいるか（本番反映中・稼働確認中。#5788） */
+export function isReleaseJourneyMerged(journey: ReleaseJourney): boolean {
+  return journey.steps.some((step) => step.key === "merge" && step.state === "done");
 }
 
 /** 要対応件数（ヘッダー・タブ・通知）に数えるか。工程の担当が人のときだけ */

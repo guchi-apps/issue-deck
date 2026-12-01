@@ -15,6 +15,7 @@ import {
 } from "@/lib/dispatch/dispatch-job";
 import { expireStaleDispatchJobs } from "@/lib/dispatch/jobs";
 import { notifyDispatchHostWake } from "@/lib/dispatch/wake-notify";
+import { classifyIntegrationFailure } from "@/lib/release-fix-series";
 import type { ReleaseVerificationKind } from "@/lib/release-merge-gate";
 import {
   describeIntegrationNotApplicable,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/release-verification-config";
 import {
   recordReleaseVerificationResult,
+  resetIntegrationVerification,
   type ReleaseVerificationTarget,
 } from "@/lib/release-verification";
 
@@ -155,22 +157,105 @@ export async function requestReleaseVerifyJob(
   }
 }
 
+type ReleaseVerifyReportStatus = "succeeded" | "failed" | "skipped";
+
+/** 保存の段階で「やり直す」と決めた報告。積み直せなかったときは、この内容を失敗として記録する */
+export type ReleaseVerifyRetry = {
+  target: ReleaseVerificationTarget;
+  status: ReleaseVerifyReportStatus;
+  message: string | null;
+  body: unknown;
+};
+
 /**
  * 統合検証ジョブの終了報告を、**ジョブを終了扱いにする前に**保存する（#5778）。保存に失敗したら例外を
  * そのまま投げ、受け口が500を返してランナーに再送させる（ジョブは未終了のまま残る）。対象外の種別・
- * 担当ホスト以外・終了済み（時間切れなど）のジョブでは何もしない
+ * 担当ホスト以外・終了済み（時間切れなど）のジョブでは何もしない。
+ *
+ * 全自動の候補で実行先の問題による失敗は、同じ対象の初回に限り記録せず、やり直す内容を返す（#5784）。
+ * **この時点では元のジョブが`activeKey`を持つので積み直せない。** ジョブを終了させた後に`retryReleaseVerifyJob`を呼ぶ
  */
 export async function saveReleaseVerifyReport(
   jobId: string,
   hostName: string,
-  status: "succeeded" | "failed" | "skipped",
+  status: ReleaseVerifyReportStatus,
   message: string | null,
   body: unknown,
-): Promise<void> {
+): Promise<ReleaseVerifyRetry | null> {
   const job = await db.dispatchJob.findUnique({ where: { id: jobId } });
-  if (job?.kind !== "RELEASE_VERIFY" || job.claimedByHost !== hostName) return;
-  if (job.status !== "CLAIMED" && job.status !== "RUNNING") return;
+  if (job?.kind !== "RELEASE_VERIFY" || job.claimedByHost !== hostName) return null;
+  if (job.status !== "CLAIMED" && job.status !== "RUNNING") return null;
+  if (job.prNumber != null && job.baseSha && job.headSha) {
+    const target = { repoFullName: job.repositoryFullName, prNumber: job.prNumber, baseSha: job.baseSha, headSha: job.headSha };
+    if (await shouldRetryIntegration(target, status, message, body)) return { target, status, message, body };
+  }
   await applyReleaseVerifyReport(job, status, message, body);
+  return null;
+}
+
+/**
+ * 実行先の問題の失敗を自動でやり直すか（#5784）。「本番公開を開始」した全自動の候補で、止まっていないものに限る。
+ * **同じ対象（PR・base・head）で1回だけ**——この対象の統合検証ジョブが今の1件しか無いときにやり直す。
+ * コードの失敗・判断の付かない失敗は対象外
+ */
+async function shouldRetryIntegration(
+  target: ReleaseVerificationTarget,
+  status: ReleaseVerifyReportStatus,
+  message: string | null,
+  body: unknown,
+): Promise<boolean> {
+  if (status === "skipped") return false;
+  const raw = (body ?? {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  if (status === "succeeded" && raw.state !== "failed") return false;
+  const failure = [text(raw.message) || message, text(raw.summary)].filter(Boolean).join("\n");
+  if (classifyIntegrationFailure(failure) !== "execution") return false;
+  const autopilot = await db.releaseCandidate.findFirst({
+    where: {
+      repositoryFullName: target.repoFullName,
+      activeKey: { not: null },
+      autoPublishUserId: { not: null },
+      autoPublishStoppedAt: null,
+      revisions: { some: { prNumber: target.prNumber } },
+    },
+    select: { id: true },
+  });
+  if (!autopilot) return false;
+  const jobs = await db.dispatchJob.count({
+    where: {
+      kind: "RELEASE_VERIFY",
+      repositoryFullName: target.repoFullName,
+      prNumber: target.prNumber,
+      baseSha: target.baseSha,
+      headSha: target.headSha,
+    },
+  });
+  return jobs === 1;
+}
+
+/**
+ * 元のジョブを終了させた後に、記録を`waiting`へ戻して同じ対象を積み直す（#5784）。積めなかったとき
+ * （元のジョブを終了できなかった場合も含む）は、元の失敗をそのまま記録して従来どおり止まるようにする
+ */
+export async function retryReleaseVerifyJob(retry: ReleaseVerifyRetry, jobFinished: boolean): Promise<void> {
+  const { target, status, message, body } = retry;
+  if (jobFinished) {
+    try {
+      // 積んだ後に戻すと、先に届いたやり直しジョブの結果を消しうる（#5809）。元の失敗は未保存で、
+      // 積めなければ下で記録するので、証跡は失われない
+      await resetIntegrationVerification(target);
+      const result = await requestReleaseVerifyJob(target);
+      if (result.ok) return;
+    } catch (error) {
+      console.error("[retryReleaseVerifyJob] 統合検証を積み直せませんでした", target.repoFullName, target.prNumber, error);
+    }
+  }
+  await applyReleaseVerifyReport(
+    { repositoryFullName: target.repoFullName, prNumber: target.prNumber, baseSha: target.baseSha, headSha: target.headSha },
+    status,
+    message,
+    body,
+  );
 }
 
 const REPORTABLE_STATES = ["passed", "failed", "needs_check", "not_applicable"] as const;
@@ -179,7 +264,8 @@ const REPORTABLE_STATES = ["passed", "failed", "needs_check", "not_applicable"] 
  * 統合検証ジョブの終了報告を`ReleaseVerification`へ反映する（#4237）。**記録先はジョブ自身の対象
  * （PR・base・head）で、報告の本文からは決めない**——ランナーが別の対象へ書けないようにする。
  * 完走（`succeeded`）でも結果が無ければ`failed`にし、「結果の無い成功」でゲートを通さない。
- * `skipped`（同じ対象の検証が別に動いている）は、そちらが記録するので何もしない。
+ * `skipped`（pollerが同じ対象のtmuxセッションを見て起動を見送った）は、記録が`waiting`のままなら`failed`にする
+ * （#5809）。このジョブが対象の`activeKey`を持つので、結果を記録する別のジョブは無く、放置すると待ち続ける。
  */
 export async function applyReleaseVerifyReport(
   job: {
@@ -192,13 +278,24 @@ export async function applyReleaseVerifyReport(
   message: string | null,
   body: unknown,
 ): Promise<boolean> {
-  if (status === "skipped" || job.prNumber == null || !job.baseSha || !job.headSha) return false;
+  if (job.prNumber == null || !job.baseSha || !job.headSha) return false;
   const target: ReleaseVerificationTarget = {
     repoFullName: job.repositoryFullName,
     prNumber: job.prNumber,
     baseSha: job.baseSha,
     headSha: job.headSha,
   };
+  if (status === "skipped") {
+    // 結果の出ている記録は上書きしない。文面の`tmux`は実行先の問題の分類（`classifyIntegrationFailure`）に使われる
+    const updated = await db.releaseVerification.updateMany({
+      where: { ...target, kind: "integration", state: { in: ["waiting", "running"] } },
+      data: {
+        state: "failed",
+        message: `統合検証を起動できず見送られました（tmuxセッションの残り: ${message ?? "DeskMiniが起動を見送りました"}）。統合検証を再開してください。`,
+      },
+    });
+    return updated.count > 0;
+  }
   const raw = (body ?? {}) as Record<string, unknown>;
   const str = (v: unknown, max: number) => (typeof v === "string" && v !== "" ? v.slice(0, max) : null);
   const reported = (REPORTABLE_STATES as readonly unknown[]).includes(raw.state)

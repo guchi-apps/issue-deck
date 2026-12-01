@@ -2304,6 +2304,49 @@ describe("リリースのマージ待ち（releaseMergeTarget）", () => {
   });
 });
 
+describe("mainマージ後の工程の版（#5788）", () => {
+  const mergedAt = "2026-08-15T10:00:00Z";
+  const summaryOf = (title: string, headRef: string) =>
+    build({
+      pullRequests: [releasePullRequest({ number: 1600, title, headRef, state: "closed", merged: true, mergedAt })],
+      // 直前に公開した版。RCのマージ直後はまだ前の版のまま
+      branchStatuses: [
+        {
+          repositoryFullName: REPO,
+          checkedBranches: ["main", "develop"],
+          existingBranches: ["main", "develop"],
+          developVsMain: null,
+          hasReleaseWorkflow: true,
+          hasDeployWorkflow: true,
+          releasedVersion: "1.0.0",
+        },
+      ],
+      deployStatuses: [
+        {
+          repositoryFullName: REPO,
+          deployRun: {
+            id: 1,
+            status: "in_progress",
+            conclusion: null,
+            htmlUrl: `https://github.com/${REPO}/actions/runs/1`,
+            createdAt: mergedAt,
+            event: "push",
+            runAttempt: 1,
+          },
+        },
+      ],
+      now: new Date("2026-08-15T10:01:00Z").getTime(),
+    }).repositories[0].summary.releaseJourney;
+
+  it("記録が無ければ、マージしたリリースPRのタイトルの版を使う", () => {
+    expect(summaryOf("v1.1.0をmainへリリースする", "release-main/v1.1.0")?.version).toBe("1.1.0");
+  });
+
+  it("承認待ちのままマージ済みのRC（記録を引けない）は、前の版で補わない", () => {
+    expect(summaryOf("リリース候補 RC-102", "release-rc/102")?.version).toBeNull();
+  });
+});
+
 describe("着手中のIssue（startedIssues。#2386）", () => {
   it("計画検討中・実装中のopen Issueを集め、件数をサマリーへ出す", () => {
     const flow = build({

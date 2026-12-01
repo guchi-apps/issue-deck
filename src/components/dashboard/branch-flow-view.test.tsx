@@ -687,6 +687,35 @@ describe("BranchFlowView", () => {
       expect(screen.getByText("mainへ反映済み")).toBeTruthy();
     });
 
+    it.each([
+      ["8.119.2", "v8.119.2"],
+      [null, "版を確認できません"],
+    ])("mainマージ後の本番反映中は、見出しに候補の版を出す（版=%s。#5788）", (version, expected) => {
+      renderFlow({
+        branchStatuses: [
+          branchStatus({
+            releaseRc: {
+              prNumber: 5781,
+              facts: {
+                sequence: 102,
+                phase: "deploying",
+                pendingRevision: null,
+                approval: null,
+                finalization: { status: "applied", failureReason: null, updatedAt: "2026-08-10T00:00:00Z", version },
+                productionStopLabel: null,
+                predecessor: null,
+                updatedAt: "2026-08-10T00:00:00Z",
+              },
+            },
+          }),
+        ],
+      });
+
+      openRepository();
+      const candidate = screen.getByTestId("next-release-candidate");
+      expect(candidate.textContent).toContain(`RC-102${expected}`);
+    });
+
     it("既定は次のリリースの束だけを出し、リリース済みはアコーディオンで開く（#1586）", () => {
       renderFlow({
         pullRequests: [

@@ -4,6 +4,7 @@ import type {
   MergeJudgement,
   MergeJudgementStep,
 } from "@/lib/github/check-rollup";
+import { developSyncDisplayState } from "@/lib/develop-sync-display";
 import { isReleaseJourneyNeedingUser, resolvePullRequestJourney } from "@/lib/release-journey";
 import {
   needsReviewAttention,
@@ -208,10 +209,14 @@ export function sortPullRequestsByUpdated(
  *
  * **共通知識の反映PR（`isPromotionPullRequest`）は`in-progress`・`completed`のどちらからも外す**
  * （#3082）。左メニュー「共通知識」の件数で扱う別の待ちで、「すべてのPR」にだけ残す。
+ *
+ * **自動で進んでいるdevelop同期PRも両方から外す**（#5799。`developSyncDisplayState`）。作成から60分を
+ * 超えて未マージのものは、CI・判定の状態にかかわらず`completed`に出す。
  */
 export function filterPullRequestsByView(
   pullRequests: PullRequestSummary[],
   view: PullRequestViewId,
+  now: number = Date.now(),
 ): PullRequestSummary[] {
   return pullRequests.filter((pullRequest) => {
     if (pullRequest.state !== "open") return false;
@@ -222,7 +227,9 @@ export function filterPullRequestsByView(
     // 共通知識の反映PRは専用メニュー「共通知識」の件数で扱う（#3082）。実行中・マージ待ちの
     // 一覧・件数・丸・ベルはここを通るため、ここで外せば全部から消える
     if (isPromotionPullRequest(pullRequest)) return false;
-    const completed = isMergeCompleted(pullRequest);
+    const developSync = developSyncDisplayState(pullRequest, now);
+    if (developSync === "progressing") return false;
+    const completed = developSync === "stale" || isMergeCompleted(pullRequest);
     return view === "completed" ? completed : !completed;
   });
 }
@@ -382,6 +389,8 @@ export function canMergeFromDeck(pullRequest: PullRequestSummary): boolean {
  */
 export function requiresUserMerge(pullRequest: PullRequestSummary): boolean {
   if (pullRequest.state !== "open" || pullRequest.merged || pullRequest.draft) return false;
+  // 60分を超えて未マージのdevelop同期PRは、判定やCIの状態にかかわらず確認待ちに数える（#5799）
+  if (developSyncDisplayState(pullRequest) === "stale") return true;
   if (pullRequest.autoMergeEnabled) return false;
   if (pullRequest.kind === "release") {
     // 新方式の候補は、工程の担当が人のときだけ（#5076。公開承認待ち・失効・停止は数え、承認後の自動公開・検証中は数えない）。

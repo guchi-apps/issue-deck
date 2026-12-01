@@ -1,3 +1,4 @@
+import { DEVELOP_SYNC_STALE_REASON, developSyncDisplayState } from "@/lib/develop-sync-display";
 import { isReviewNotRun, reviewStoppedReason } from "@/lib/github/review-verdict-freshness";
 import { deriveMergeHold } from "@/lib/pull-request-merge-hold";
 import { isSystemBranch } from "@/lib/system-branch";
@@ -50,17 +51,24 @@ export function deriveAutoMergeOutlook(pullRequest: PullRequestSummary): AutoMer
     return outlook("manual", "develop→mainのリリースPRは、人がマージします");
   }
   if (pullRequest.baseRef !== "develop") return null;
+  // 本番公開後のdevelop同期PR（#5081・#5799）。60分を超えたら、自動の予定があっても要確認にする
+  const developSync = developSyncDisplayState(pullRequest);
+  if (developSync === "stale") {
+    return { kind: "manual", label: "要確認", reason: DEVELOP_SYNC_STALE_REASON };
+  }
   if (pullRequest.autoMergeEnabled) {
     return outlook("scheduled", "必須チェックが通るとdevelopへ自動でマージされます（操作は不要です）");
   }
-  // 本番公開後のdevelop同期PRは、巡回の判定があればそれを出す（#5081）。無ければ従来どおり対象外
   const sync = pullRequest.developSyncAutoMerge;
-  if (sync) {
-    return sync.status === "auto"
-      ? outlook("expected", `本番公開後のdevelop同期PRです。巡回が条件を確かめて自動でマージします（操作は不要です）: ${sync.reason}`)
-      : outlook("manual", `本番公開後のdevelop同期PRです。${sync.reason}。内容を確認し、問題なければマージコミットでマージします`);
+  if (sync?.status === "held") {
+    return outlook("manual", `本番公開後のdevelop同期PRです。${sync.reason}。内容を確認し、問題なければマージコミットでマージします`);
   }
-  if (pullRequest.kind === "version-bump" || isSystemBranch(pullRequest.headRef)) {
+  if (developSync === "progressing") {
+    const detail = sync ? `: ${sync.reason}` : "";
+    return outlook("expected", `本番公開後のdevelop同期PRです。巡回が条件を確かめて自動でマージします（操作は不要です）${detail}`);
+  }
+  // 確認ラベル・レビューの停止や失敗がある同期PRは、下の通常の判定でその理由を出す
+  if (developSync === null && (pullRequest.kind === "version-bump" || isSystemBranch(pullRequest.headRef))) {
     return outlook("excluded", "リリース・配布用のPRです。リリースの流れの中で専用の経路がマージします");
   }
 
@@ -77,6 +85,15 @@ export function deriveAutoMergeOutlook(pullRequest: PullRequestSummary): AutoMer
   }
   if (failed.includes("auto-merge")) {
     return outlook("manual", "自動マージの予約に失敗しました。判定ログを確認し、内容を確かめてマージします");
+  }
+
+  if (developSync !== null) {
+    const hold = deriveMergeHold(pullRequest);
+    const reason =
+      hold.status === "held"
+        ? hold.reasons.map((r) => r.text).join(" / ")
+        : "競合・CIの失敗・レビューの指摘があるため、内容を確認してください";
+    return outlook("manual", reason);
   }
 
   // 開いた直後は判定のcheck-runがまだ無い。CIが走っている間は、判定が始まる前として扱う

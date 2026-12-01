@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
+
 import { describeAutoPublishView, type AutoPublishViewInput } from "@/lib/release-autopilot-view";
 
 function input(overrides: Partial<AutoPublishViewInput> = {}): AutoPublishViewInput {
@@ -27,6 +29,22 @@ describe("describeAutoPublishView", () => {
       expect(describeAutoPublishView(input({ phase }))).toMatchObject({ mode: "running", hideManual: true, canStop: true, resume: null });
     }
     expect(describeAutoPublishView(input({ phase: "deploying" }))).toMatchObject({ hideManual: false, canStop: false });
+  });
+
+  it("統合検証が合格済みなら、再実行せずに再開する（合格済みの再実行は受け付けられない。#5784）", () => {
+    const passed = { integration: { state: "passed" }, aiReview: { state: "passed", findings: [] } } as unknown as ReleaseVerificationSummary;
+    const view = describeAutoPublishView(input({ autoPublish: stopped("integration_environment"), verification: passed }));
+    expect(view!.resume).toEqual({ label: "自動公開を再開する", rerun: null });
+  });
+
+  it("自動再開を待つ停止は、公開まで進むことを予告して止められる（#5809）", () => {
+    const autoPublish = { ...stopped("integration_environment"), awaitsAutoResume: true };
+    const view = describeAutoPublishView(input({ autoPublish }))!;
+    expect(view.canStop).toBe(true);
+    expect(view.note).toContain("自動で再開して本番へ公開します");
+    // 公開準備より後で承認が残っていなければ再開しないので出さない
+    expect(describeAutoPublishView(input({ phase: "preparing", autoPublish }))!.canStop).toBe(false);
+    expect(describeAutoPublishView(input({ autoPublish: stopped("integration_environment") }))!.canStop).toBe(false);
   });
 
   it("停止したら手動の操作を戻し、理由に応じた再開を出す", () => {

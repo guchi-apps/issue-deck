@@ -3074,6 +3074,11 @@ model ReleaseCandidate {
   autoPublishStopCode   String?   @db.VarChar(40)
   autoPublishStoppedAt  DateTime?
   autoPublishStopReason String?   @db.Text
+  // 実行先の問題の停止から自動で再開した時刻（#5784）。それより前の系列・承認を見ない。期限の起点は変えない
+  autoPublishResumedAt  DateTime?
+  // 停止した時点の候補のhead・base。自動の再開は、今の対象がこれと同じときだけ
+  autoPublishStoppedHeadSha String? @db.VarChar(64)
+  autoPublishStoppedBaseSha String? @db.VarChar(64)
   // 本番の稼働確認が止まった理由（#4712。`ProductionStopReason`）と詳細。確認中・完了ではnull。
   // 証拠そのもの・完了の方式は#4713の`ReleaseProductionCheck`が持つ
   productionStopReason String?   @db.VarChar(40)

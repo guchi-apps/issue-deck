@@ -7,6 +7,7 @@
  * **進められないときは止めて、以後この候補を自動では進めない。** 全体レビューの未合格は承知扱いにしない。
  */
 import { decideAutoProceedMode } from "@/lib/release-auto-proceed-mode";
+import { classifyIntegrationFailure } from "@/lib/release-fix-series";
 import { detectStuckReview } from "@/lib/release-review-rerun-view";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
@@ -33,7 +34,7 @@ export const AUTOPILOT_STOP_LABEL: Record<AutopilotStopReason, string> = {
   run_stopped: "自動修正・自動公開の系列が止まりました",
   approval_ended: "公開承認が取り消されたか失効しました",
   human_check_label: "人の確認ラベルが付いています",
-  integration_environment: "統合検証が実行ホストの環境不足で失敗しました",
+  integration_environment: "統合検証が実行先の問題で失敗しました",
   review_unverified: "全体レビューに、自動では解消できない未確認の範囲が残っています",
   review_stalled: "全体レビューが結果を出さないまま止まりました",
   recommendations_unavailable: "指摘の一部にAIの推奨を作れませんでした",
@@ -53,6 +54,8 @@ export type AutopilotInput = {
   runActive: boolean;
   /** この候補の最新の完了系列の状態。無ければnull */
   candidateRunStatus: string | null;
+  /** その系列の停止理由 */
+  candidateRunStopReason?: string | null;
   /** この候補の最新の公開承認の状態。無ければnull */
   approvalStatus: string | null;
   contract: { requiresAiReviewWaiver: boolean } | null;
@@ -89,11 +92,90 @@ export function reviewBlockOf(verification: ReleaseVerificationSummary | null, n
   return null;
 }
 
+/** 検証の失敗で系列が止まるときの停止理由。公開準備の系列は`execution_failure`にならない（#5784） */
+const VERIFICATION_STOP_REASONS = new Set(["execution_failure", "approval_checks_failed", "finalize_failed"]);
+
+/**
+ * 系列の停止の原因が、統合検証の実行先の問題か（#5784）。停止理由は全体レビューの実行障害にも使われるので、
+ * 現在の検証の記録を分類し、全体レビューの失敗・指摘が残っていないことも確かめる
+ */
+function stoppedByIntegrationExecution(input: AutopilotInput): boolean {
+  if (input.candidateRunStatus !== "needs_attention" || !VERIFICATION_STOP_REASONS.has(input.candidateRunStopReason ?? "")) return false;
+  const verification = input.verification;
+  if (verification === null || verification.integration.state !== "failed") return false;
+  const { reason, summary } = verification.integration;
+  if (classifyIntegrationFailure([reason, summary].filter(Boolean).join("\n")) !== "execution") return false;
+  const review = verification.aiReview;
+  if (review.state === "failed") return false;
+  return !(review.state === "needs_check" && review.findings.length > 0 && review.decisions?.cleared !== true);
+}
+
+export type AutoResumeInput = {
+  now: Date;
+  /** 「本番公開を開始」（または手動で再開）した時刻。自動の再開では延ばさない */
+  startedAt: Date;
+  phase: string;
+  stopCode: string | null;
+  /** 停止した時点の候補のhead・base。記録の無い停止は再開しない */
+  stoppedTarget: { headSha: string; baseSha: string } | null;
+  current: { headSha: string; baseSha: string };
+  mainSha: string | null;
+  hasPendingRevision: boolean;
+  /** この候補の最新の完了系列の状態。無ければnull */
+  candidateRunStatus: string | null;
+  approvalStatus: string | null;
+  verification: ReleaseVerificationSummary | null;
+  labels: readonly string[];
+};
+
+/**
+ * 統合検証が合格すれば自動で再開する対象の停止か。画面が停止中の予告と停止の操作を出すのに使う（#5809）。
+ * 検証の結果・mainの前進などは`decideAutoResume`が再開の時点で確かめる
+ */
+export function isAwaitingAutoResume(input: {
+  now: Date;
+  startedAt: Date;
+  stopCode: string | null;
+  stoppedHeadSha: string | null;
+  stoppedBaseSha: string | null;
+}): boolean {
+  if (input.stopCode !== "integration_environment") return false;
+  if (!input.stoppedHeadSha || !input.stoppedBaseSha) return false;
+  return input.now.getTime() - input.startedAt.getTime() < AUTOPILOT_TTL_MS;
+}
+
+/**
+ * 実行先の問題で止まった自動公開を、人の操作なしで再開してよいか（#5784）。**停止前に検証していた対象が
+ * そのまま合格したときだけ。** 利用者の停止・承認の取消・人の確認ラベル・レビューの指摘が残る場合は再開しない
+ */
+export function decideAutoResume(input: AutoResumeInput): boolean {
+  if (input.stopCode !== "integration_environment") return false;
+  if (!["review", "preparing", "awaiting_approval"].includes(input.phase)) return false;
+  if (input.now.getTime() - input.startedAt.getTime() >= AUTOPILOT_TTL_MS) return false;
+  const stopped = input.stoppedTarget;
+  if (!stopped || stopped.headSha !== input.current.headSha || stopped.baseSha !== input.current.baseSha) return false;
+  if (input.mainSha !== input.current.baseSha || input.hasPendingRevision) return false;
+  if (input.candidateRunStatus === "stopped") return false;
+  if (input.approvalStatus === "revoked" || input.approvalStatus === "invalidated") return false;
+  // 公開準備より後は、有効な公開承認が残っているときだけ続けられる
+  if (input.phase !== "review" && input.approvalStatus !== "active") return false;
+  if (input.labels.some((label) => (AUTOPILOT_BLOCKING_LABELS as readonly string[]).includes(label))) return false;
+  const verification = input.verification;
+  if (verification === null || verification.integration.state !== "passed") return false;
+  const review = verification.aiReview;
+  return (
+    review.state === "passed" ||
+    review.state === "not_applicable" ||
+    (review.state === "needs_check" && review.decisions?.cleared === true)
+  );
+}
+
 export function decideAutopilot(input: AutopilotInput): AutopilotDecision {
   if (input.candidateRunStatus === "stopped" || input.candidateRunStatus === "needs_attention") {
     // 系列が全体レビューの未確認・失敗で止まったなら、再開に全体レビューの再実行が要る（再実行なしでは同じ理由で止まり直す）
     const block = input.phase === "review" ? reviewBlockOf(input.verification, input.now) : null;
-    return { action: "stop", reason: block ?? "run_stopped", notify: false, fromRun: true };
+    const reason = block ?? (stoppedByIntegrationExecution(input) ? "integration_environment" : "run_stopped");
+    return { action: "stop", reason, notify: false, fromRun: true };
   }
   // 公開準備に入った後は、公開承認の系列が最後まで持つ（系列が止まったことだけを上で拾う）
   if (input.phase !== "review") return { action: "wait" };

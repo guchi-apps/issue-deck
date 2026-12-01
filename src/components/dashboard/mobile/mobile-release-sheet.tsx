@@ -250,6 +250,7 @@ export function MobileReleaseSheet({
                   finalization={rc.overview.finalization}
                   repositoryFullName={repository.fullName}
                   onChanged={rc.reload}
+                  resumeInCard={autoView?.mode === "stopped" && autoView.resume !== null}
                 />
               )}
               <ReleasePreparationAlert repositoryFullName={repository.fullName} preparation={preparation} />

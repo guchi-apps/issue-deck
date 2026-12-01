@@ -151,6 +151,8 @@ finish() {
   local status="$1" message="$2" result="${3:-}"
   [[ "$JOB_REPORTED" -eq 0 ]] || return 0
   JOB_REPORTED=1
+  # 時間の掛かる後片付けは報告の前に済ませる（#5809）。サーバーは報告を受けると同じ対象のやり直しを積むことがある
+  release_workspace
   heartbeat_stop
   release_verify_report "$status" "$message" "$result"
 }
@@ -164,12 +166,29 @@ cleanup() {
   if ((code != 0)); then
     finish failed "統合検証の実行中に失敗しました（終了コード ${code}）。DeskMiniのtmuxセッション ${TMUX_SESSION_NAME:-不明}を確認してください。"
   fi
+  release_workspace
+  release_progress_cleanup
+}
+
+# 検証用のworktreeとロックを片付ける（2回呼んでも何もしない）。失敗しても報告は止めない
+release_workspace() {
   if [[ -n "$WORKTREE" && -n "$LOCAL_PATH" ]]; then
-    clone_lock_run "$LOCAL_PATH" git -C "$LOCAL_PATH" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
+    clone_lock_run "$LOCAL_PATH" git -C "$LOCAL_PATH" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE" || true
   fi
   # ロックは所有者（自分のPID）のときだけ削除する
-  [[ -n "$LOCK_DIR" && "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" == "$$" ]] && rm -rf "$LOCK_DIR"
-  release_progress_cleanup
+  if [[ -n "$LOCK_DIR" && "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" == "$$" ]]; then
+    rm -rf "$LOCK_DIR" || true
+  fi
+  WORKTREE=""
+  LOCK_DIR=""
+}
+
+# ディレクトリを1回のmkdir(2)で作る。**既にあれば失敗する**ので、排他（ロック）に使える。
+#
+# 外部の`mkdir`コマンドはこの用途に使わない（#5800・#5796）。uutils版（Ubuntu 26.04のcoreutils）は、
+# 存在を確かめてから作るまでの間に相手が作っていると、成功で返す。同時に来た2件が両方ともロックを取れる
+atomic_mkdir() {
+  perl -e 'exit(mkdir($ARGV[0]) ? 0 : 1)' "$1"
 }
 
 # log_excerpt <ファイル>: 要約へ載せる末尾の抜粋。xcodebuildの長い行で`jq`の引数の上限（128KiB）を超えないよう行を切る
@@ -216,7 +235,7 @@ main() {
 
   trap cleanup EXIT
   TMUX_SESSION_NAME="${TMUX_SESSION_NAME:-}"
-  for tool in git gh jq timeout; do
+  for tool in git gh jq timeout perl; do
     command -v "$tool" >/dev/null 2>&1 || { echo "Error: $tool コマンドが見つかりません。" >&2; exit 1; }
   done
   [[ "$pr_number" =~ ^[1-9][0-9]*$ && "$base_sha" =~ ^[0-9a-f]{40,64}$ && "$head_sha" =~ ^[0-9a-f]{40,64}$ ]] || {
@@ -250,9 +269,9 @@ main() {
   EVIDENCE_FILE="$(evidence_file "$full_name" "$pr_number" "$base_sha" "$head_sha")"
   mkdir -p "$(dirname "$EVIDENCE_FILE")"
   local lock="${EVIDENCE_FILE%.json}.lock" holder="" acquired=false attempt
-  # 取得は原子的な mkdir（既存なら失敗）。失敗したらPIDを確認し、持ち主が死んでいれば掃除して再取得する
+  # 取得は原子的な atomic_mkdir（既存なら失敗）。失敗したらPIDを確認し、持ち主が死んでいれば掃除して再取得する
   for attempt in 1 2 3; do
-    if mkdir "$lock" 2>/dev/null; then
+    if atomic_mkdir "$lock"; then
       printf '%s' "$$" >"$lock/pid"
       LOCK_DIR="$lock"
       acquired=true

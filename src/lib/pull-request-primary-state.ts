@@ -1,3 +1,4 @@
+import { DEVELOP_SYNC_STALE_REASON, developSyncDisplayState } from "@/lib/develop-sync-display";
 import type { RepairKind } from "@/lib/github/pull-request-repair";
 import { repairKindsFor } from "@/lib/github/pull-request-repair";
 import {
@@ -232,6 +233,11 @@ export function derivePrimaryState(pullRequest: PullRequestSummary): PrimaryStat
       repairKinds,
     });
   }
+  // 60分を超えて未マージのdevelop同期PRは、CI実行中・判定中・自動予定でも要確認にする（#5799）
+  const developSync = developSyncDisplayState(pullRequest);
+  if (developSync === "stale") {
+    return state("mergeable", "長時間未マージ", "warn", DEVELOP_SYNC_STALE_REASON, { needsAction: true });
+  }
   if (pullRequest.ciState === "pending") {
     return state("ci-running", "CI実行中", "run", "CIの完了を待っています（操作は不要です）");
   }
@@ -249,7 +255,8 @@ export function derivePrimaryState(pullRequest: PullRequestSummary): PrimaryStat
       repairKinds,
     });
   }
-  if (pullRequest.ciState === "unknown") {
+  // 作成直後の同期PRはチェックがまだ無いことがある。自動で進んでいる扱いにする（#5799）
+  if (pullRequest.ciState === "unknown" && developSync !== "progressing") {
     return state("unknown", "CI状態不明", "warn", `${CI_STATE_LABEL.unknown}。成功とは扱いません`, {
       needsAction: true,
     });
@@ -278,8 +285,8 @@ export function derivePrimaryState(pullRequest: PullRequestSummary): PrimaryStat
   if (outlook?.kind === "manual") {
     return state("mergeable", "手動マージ待ち", "warn", `自動マージされません: ${outlook.reason}`, { needsAction: true });
   }
-  // 巡回が自動でマージするdevelop同期PR（#5081）は、人のマージ待ちに見せない
-  if (outlook?.kind === "expected" && pullRequest.developSyncAutoMerge) {
+  // 巡回が自動でマージするdevelop同期PR（#5081・#5799）は、人のマージ待ちに見せない
+  if (outlook?.kind === "expected" && developSync === "progressing") {
     return state("mergeable", "自動マージ待ち", "ok", outlook.reason);
   }
   return state(

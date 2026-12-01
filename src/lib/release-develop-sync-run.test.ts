@@ -342,3 +342,24 @@ describe("runDevelopSyncSweep", () => {
     expect(await runDevelopSyncSweep(1_000_000 + 60_000)).toMatchObject({ checked: 0 });
   });
 });
+
+describe("同期PRの作成と表示（#5799）", () => {
+  const opened = [{ number: 70, head: { ref: "release-sync/main-aaaaaaaaaaaa", sha: MAIN }, body: developSyncMarker(MAIN), html_url: "u70" }];
+
+  it("同時に呼ばれても同期PRは1本しか作らない", async () => {
+    mocks.createPr.mockImplementation(async () => {
+      mocks.openPrs.mockResolvedValue(opened);
+      return { number: 70, html_url: "u70" };
+    });
+    await Promise.all([ensureDevelopSync(ctx), ensureDevelopSync(ctx)]);
+    expect(mocks.createPr).toHaveBeenCalledTimes(1);
+  });
+
+  it("CIの状態が未取得なだけの停止は、表示では自動の待ちにする", async () => {
+    mocks.openPrs.mockResolvedValue(opened);
+    mocks.ciState.mockResolvedValue({ ciState: "unknown", mergeable: true });
+    const status = await ensureDevelopSync(ctx);
+    expect(status.autoMerge).toMatchObject({ ok: false, waiting: false });
+    expect(developSyncAutoMergeOutlook("o/r", 70, MAIN)?.status).toBe("auto");
+  });
+});
