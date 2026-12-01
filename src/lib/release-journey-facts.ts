@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { findStalledFix } from "@/lib/release-stalled-fix";
 import { PRODUCTION_STOP_TEXT, parseProductionStopReason } from "@/lib/release-production-stop";
 import { toPublishApprovalView } from "@/lib/release-publish-approval-run";
 import type { ReleaseRcFacts } from "@/types/pull-request";
@@ -12,6 +13,8 @@ import type { ReleaseRcFacts } from "@/types/pull-request";
  */
 
 type CandidateRow = Awaited<ReturnType<typeof findCandidates>>[number];
+
+const PRE_MERGE_PHASES = new Set(["creating", "review", "preparing", "awaiting_approval"]);
 
 function findCandidates(ids: string[]) {
   return db.releaseCandidate.findMany({
@@ -40,6 +43,19 @@ async function buildFacts(rows: CandidateRow[], options: { keyWithoutPullRequest
         select: { repositoryFullName: true, sequence: true, cancelReason: true },
       })
     : [];
+
+  // 全自動が動いたままmainマージ前の候補だけ、修正が止まっていないかを読む（#5782）
+  const stalled = new Map<string, ReleaseRcFacts["stalledFix"]>();
+  for (const row of rows) {
+    if (row.autoPublishUserId === null || row.autoPublishStoppedAt !== null || !PRE_MERGE_PHASES.has(row.phase)) continue;
+    const prNumbers = [...new Set(row.revisions.flatMap((r) => (r.status === "applied" ? (r.prNumber ?? []) : [])))];
+    if (prNumbers.length === 0) continue;
+    const series = await db.releaseFixSeries.findMany({
+      where: { repositoryFullName: row.repositoryFullName, OR: [{ releasePrNumber: { in: prNumbers } }, { successorPrNumber: { in: prNumbers } }] },
+      select: { fixPrNumber: true, status: true, issueNumber: true, sourceKind: true, stopReason: true, internalStopReason: true },
+    });
+    stalled.set(row.id, await findStalledFix(row.repositoryFullName, series));
+  }
 
   const result = new Map<string, ReleaseRcFacts>();
   for (const row of rows) {
@@ -82,6 +98,7 @@ async function buildFacts(rows: CandidateRow[], options: { keyWithoutPullRequest
       autoPublishActive: row.autoPublishUserId !== null && row.autoPublishStoppedAt === null,
       autoPublish: row.autoPublishUserId !== null,
       autoPublishStopReason: row.autoPublishStoppedAt ? row.autoPublishStopReason : null,
+      stalledFix: stalled.get(row.id) ?? null,
       predecessor: predecessor ? { sequence: predecessor.sequence, cancelReason: predecessor.cancelReason } : null,
       importedPrs: appliedRevisions.flatMap((r) =>
         (Array.isArray(r.importedPrs) ? (r.importedPrs as { number?: unknown }[]) : []).flatMap((p) =>

@@ -1799,7 +1799,7 @@ function NextReleaseCard({
           <p role="alert" className="break-words text-destructive">{rc.error}</p>
         )}
         {(releaseButton || manualSteps.length > 0) && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
             {releaseButton}
             {manualSteps.map((step) => (
               <GithubReferenceLink
@@ -2037,6 +2037,10 @@ function ReleaseFlowGraph({
       : repository.releaseBlockedReason,
     preparation.prepState,
   );
+  // 「次のリリース」の工程が自動で順調に進んでいる候補。開始ボタン側の重複表示を止めるのに使う（#5782）
+  const progressJourney = repository.summary.releaseJourney;
+  const progressCandidateLabel =
+    progressJourney?.owner === "auto" && !progressJourney.stale ? progressJourney.candidateLabel : null;
   const releaseButtonFor = (group: BranchFlowReleaseGroup) =>
     !publishFlow.hidesLegacy &&
     !publishUnknown &&
@@ -2050,6 +2054,7 @@ function ReleaseFlowGraph({
         isPending={releaseTriggerPending}
         blockedReason={releaseBlockedReason}
         onTriggered={onReleaseTriggered}
+        progressCandidateLabel={progressCandidateLabel}
       />
     ) : undefined;
 

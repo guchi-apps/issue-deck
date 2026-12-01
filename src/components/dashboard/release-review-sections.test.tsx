@@ -732,3 +732,20 @@ describe("describeReviewCoverage（#4615）", () => {
     expect(within(screen.getByTestId("review-decision-summary")).getByText(/未判断の止める指摘が1件あります/)).toBeTruthy();
   });
 });
+
+describe("結果待ちだけの「今必要な対応」（#5782）", () => {
+  afterEach(() => cleanup());
+
+  it("対応することが無ければ見出しごと出さない", () => {
+    cleanup();
+    render(
+      <ReleaseReviewSections
+        repositoryFullName="o/r"
+        headRef={HEAD}
+        verification={summary({ integration: section({ kind: "integration", state: "running" }), aiReview: section({ state: "waiting" }) })}
+        changes={{ data: null, isLoading: false, error: null } as unknown as UseReleaseChangesResult}
+      />,
+    );
+    expect(screen.queryByTestId("release-guidance")).toBeNull();
+  });
+});

@@ -28,6 +28,8 @@ export type AutoPublishViewInput = {
   revisions?: AutoPublishRevision[];
   candidateCreatedAt?: string | null;
   finalization?: RcFinalizationOverview | null;
+  /** 本番PR詳細が4つの枠の代わりに内訳へ出す行（コンフリクト・iOSのビルド確認。#5782） */
+  pullRequestDetails?: AutoPublishDetail[];
 };
 
 export type AutoPublishStepState = "done" | "current" | "failed" | "todo";
@@ -224,5 +226,8 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
             : input.phase === "deploying"
               ? ["本番へ反映しています", "操作は不要です。反映後に稼働を確かめます。"]
               : ["本番の稼働を確認しています", "操作は不要です。"];
-  return { mode: "running", headline, note, steps, hideManual: preMerge, canStop: preMerge, resume: null };
+  // 候補ができた後からmainマージ前は、今の工程の内訳へ添える（内訳は今の工程にしか出ない。#5782）
+  const extra = preMerge && index >= 1 ? (input.pullRequestDetails ?? []) : [];
+  const withExtra = extra.length > 0 ? steps.map((step, i) => (i === index ? { ...step, details: [...step.details, ...extra] } : step)) : steps;
+  return { mode: "running", headline, note, steps: withExtra, hideManual: preMerge, canStop: preMerge, resume: null };
 }

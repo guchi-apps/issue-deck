@@ -6,7 +6,7 @@ import { Check, Circle, Loader2, TriangleAlert, X, type LucideIcon } from "lucid
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useNow } from "@/hooks/use-now";
-import { describeAutoPublishView, type AutoPublishStepState, type AutoPublishView } from "@/lib/release-autopilot-view";
+import { AUTO_PUBLISH_STEPS, describeAutoPublishView, type AutoPublishStepState, type AutoPublishView } from "@/lib/release-autopilot-view";
 import type { AutoPublishDetail, AutoPublishDetailState } from "@/lib/release-autopilot-details";
 import type { RcFinalizationOverview } from "@/lib/release-finalize-run";
 import type { RcCandidateView } from "@/lib/release-rc-run";
@@ -20,6 +20,8 @@ export function autoPublishViewOf(
   nowMs: number | null = null,
   /** 公開準備の記録。未取得はnull（内訳は読み込み中になる） */
   finalization: RcFinalizationOverview | null = null,
+  /** 今の工程の内訳へ添える行（#5782） */
+  pullRequestDetails: AutoPublishDetail[] = [],
 ): AutoPublishView | null {
   if (!candidate) return null;
   return describeAutoPublishView({
@@ -35,6 +37,7 @@ export function autoPublishViewOf(
     revisions: candidate.revisions,
     candidateCreatedAt: candidate.createdAt,
     finalization,
+    pullRequestDetails,
   });
 }
 
@@ -57,6 +60,30 @@ const BAR: Record<AutoPublishStepState, string> = {
   failed: "bg-destructive",
   todo: "bg-muted-foreground/20",
 };
+
+/** 候補の記録を読むまでの表示。読み込みの前後で形式が変わらないよう、進捗カードと同じ形にする（#5782） */
+export function ReleaseAutoPublishCardSkeleton() {
+  return (
+    <section aria-label="候補の状態を読み込み中" aria-busy="true" className="flex flex-col gap-3 rounded-[10px] border-[1.5px] bg-card p-3.5 text-sm" data-testid="release-rc-loading">
+      <Skeleton className="h-5 w-24 rounded-full" />
+      <Skeleton className="h-4 w-3/5" />
+      <div className="grid grid-cols-6 gap-[3px]" aria-hidden="true">
+        {AUTO_PUBLISH_STEPS.map((label) => (
+          <span key={label} className={cn("h-1.5 rounded-sm", BAR.todo)} />
+        ))}
+      </div>
+      <div className="flex flex-col gap-2.5" aria-hidden="true">
+        {AUTO_PUBLISH_STEPS.map((label) => (
+          <Skeleton key={label} className="h-3.5 w-28" />
+        ))}
+      </div>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+        <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
+        候補の状態を読み込み中... 確認できるまで本番公開の操作は出しません。
+      </p>
+    </section>
+  );
+}
 
 const isStalled = (step: AutoPublishView["steps"][number]) => step.details.some((detail) => detail.state === "stalled");
 
@@ -95,19 +122,20 @@ function DetailList({ details, nested = false }: { details: AutoPublishDetail[];
 }
 
 /** 本番公開の全自動の状態・工程と、止める／再開する操作。本番PR詳細とスマホのリリースシートで共有する */
-export function ReleaseAutoPublishCard({ candidate, repositoryFullName, verification, finalization = null, onChanged }: {
+export function ReleaseAutoPublishCard({ candidate, repositoryFullName, verification, finalization = null, onChanged, pullRequestDetails }: {
   candidate: RcCandidateView;
   repositoryFullName: string;
   verification: ReleaseVerificationSummary | null;
   finalization?: RcFinalizationOverview | null;
   onChanged: () => void;
+  pullRequestDetails?: AutoPublishDetail[];
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 動いている間は経過時間を毎秒進める（止まっている画面と区別できるようにする）
   const ticking = candidate.autoPublish?.active === true && candidate.phase !== "completed";
   const nowMs = useNow(ticking ? 1_000 : 30_000, Boolean(candidate.autoPublish));
-  const view = autoPublishViewOf(candidate, verification, nowMs, finalization);
+  const view = autoPublishViewOf(candidate, verification, nowMs, finalization, pullRequestDetails);
   if (!view) return null;
   const [owner, repo] = repositoryFullName.split("/");
 

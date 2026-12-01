@@ -180,6 +180,21 @@ describe("resolveReleaseJourney（新方式の候補・#5076）", () => {
     expect(isReleaseJourneyNeedingUser(journey)).toBe(false);
   });
 
+  it("自動公開中でも修正が止まっていれば人の番にし、「操作は不要」と出さない（#5773・#5782）", () => {
+    const journey = run({
+      candidatePullRequest: rcCandidate(
+        facts({ autoPublish: true, autoPublishActive: true, stalledFix: { issueNumber: 5101, reason: "セッションが止まっています" } }),
+        {
+          aiReview: "needs_check",
+          fix: { status: "fix_in_progress", issueNumber: 5101, sourceKind: "review_finding", stalled: true, reason: "セッションが止まっています" },
+        },
+      ),
+    });
+    expect(journey?.headline).toMatchObject({ label: "修正が停止中", tone: "failed" });
+    expect(journey?.owner).toBe("user");
+    expect(`${journey?.headline?.title} ${journey?.next}`).not.toContain("操作は不要");
+  });
+
   it("作り直しの元の候補は注記だけにし、進捗に数えない", () => {
     const journey = run({ detached: facts({ phase: "creating", predecessor: { sequence: 12, cancelReason: "作り直し" } }) });
     expect(journey?.predecessor).toBe("RC-12は取り消し済み（作り直し）。この候補の進捗には数えません");
