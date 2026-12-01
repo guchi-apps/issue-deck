@@ -451,7 +451,14 @@ export function resolveReleaseJourney({
   // 本番公開の全自動（承認の工程は出さない）。動いている間は利用者の番にせず、止まったらいまの工程を利用者の番にする
   if (rc?.autoPublish && rank !== null && rank < 4) {
     const current = (["create", "verify", "final", "merge"] as const).find((key) => d[key].state !== "done") ?? "merge";
-    if (rc.autoPublishActive) {
+    if (rc.autoPublishActive && rc.stalledFix) {
+      // 自動公開は動いたままでも、修正が止まっていれば人の番（進捗カードと同じ判定。#5773・#5782）
+      d[current] = draft(
+        "failed",
+        "修正が停止中",
+        [`修正Issue #${rc.stalledFix.issueNumber}`, rc.stalledFix.reason].filter(Boolean).join(": "),
+      );
+    } else if (rc.autoPublishActive) {
       if (rc.phase === "review" && (d.verify.state === "user" || d.verify.state === "failed")) {
         d.verify = draft("fixing", d.verify.status, "指摘の確定と修正は自動で行います。操作は不要です");
       } else if (rc.phase === "review" && d.verify.state === "done") {

@@ -146,6 +146,7 @@ describe("ReleasePullRequestOverview の新方式候補の工程（#4635）", ()
 
   it("「状態を取り直す」は取得中を示し、終わると結果を出す（失敗は変更なしと区別する。#5478）", async () => {
     rcSettled = -1;
+    rcOverview = { caller: { supported: true, reasonLabel: null } as never, candidate: candidate("review", "ready_to_prepare"), legacy: null };
     const view = render(<ReleasePullRequestOverview pullRequest={makePullRequest(true)} onMerged={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId("release-journey-refresh")).toBeTruthy());
     expect(screen.queryByTestId("release-journey-refresh-result")).toBeNull();
@@ -232,12 +233,56 @@ describe("ReleasePullRequestOverview の新方式候補の工程（#4635）", ()
     expect(screen.queryByTestId("release-journey-more")?.textContent ?? "").not.toContain("全体レビューの結果を承知で本番公開へ進む");
   });
 
-  it("候補の状況を取得できていない間は公開操作を出さない", async () => {
+  it("候補の取得前は進捗カードと同じ形の読み込み表示だけを出し、推測の進捗は出さない（#5782）", () => {
     rcOverview = null;
     render(<ReleasePullRequestOverview pullRequest={makePullRequest(false)} onMerged={vi.fn()} />);
-    // 候補の記録が無い間は、工程の承認以降を取得不能として出し、公開操作は出さない（#5076）
-    await waitFor(() => expect(screen.getByTestId("release-pull-request-journey")).toBeTruthy());
+    expect(screen.getByTestId("release-rc-loading").textContent).toContain("候補の状態を読み込み中");
+    expect(screen.queryByTestId("release-pull-request-journey")).toBeNull();
+    expect(screen.queryByTestId("release-candidate-checks")).toBeNull();
+    expect(screen.queryByTestId("release-guidance")).toBeNull();
     expect(screen.queryByText(/本番公開へ進む/)).toBeNull();
+  });
+
+  it("取得に失敗したら理由と「もう一度取得」を出し、推測の進捗は出さない（#5782）", () => {
+    rcOverview = null;
+    rcError = "候補を取得できませんでした (502)";
+    render(<ReleasePullRequestOverview pullRequest={makePullRequest(false)} onMerged={vi.fn()} />);
+    expect(screen.getByTestId("release-rc-unavailable").textContent).toContain("候補を取得できませんでした (502)");
+    expect(screen.getByRole("button", { name: "もう一度取得" })).toBeTruthy();
+    expect(screen.queryByTestId("release-pull-request-journey")).toBeNull();
+    expect(screen.queryByTestId("release-rc-loading")).toBeNull();
+  });
+
+  const autoCandidate = (phase: string, active = true) =>
+    ({
+      ...(candidate(phase, "verifying") as object),
+      publishApproved: true,
+      autoPublish: { active, stopCode: active ? null : "stopped_by_user", stopReason: active ? null : "利用者が止めました" },
+    }) as never;
+
+  it.each(["review", "preparing", "awaiting_approval"])(
+    "自動公開が順調な間（%s）は進捗カード1つにし、コンフリクトとiOSは内訳に出す（#5782）",
+    async (phase) => {
+      verification = makeVerification(section("waiting"), section("running"));
+      rcOverview = { caller: { supported: true, reasonLabel: null } as never, candidate: autoCandidate(phase), legacy: null, finalization: finalization() };
+      render(<ReleasePullRequestOverview pullRequest={makePullRequest(true)} onMerged={vi.fn()} />);
+      await waitFor(() => expect(screen.queryByText("検証結果を読み込み中...")).toBeNull());
+      const card = screen.getByTestId("release-auto-publish-card");
+      expect(card.textContent).toContain("mainとのコンフリクト");
+      expect(card.textContent).toContain("iOSアプリのビルド確認");
+      expect(screen.queryByTestId("release-candidate-checks")).toBeNull();
+      expect(screen.queryByTestId("release-guidance")).toBeNull();
+    },
+  );
+
+  it("自動公開が止まったら、4つの枠を言い換えた名前で出す（#5782）", async () => {
+    verification = makeVerification(section("failed"), section("passed"));
+    rcOverview = { caller: { supported: true, reasonLabel: null } as never, candidate: autoCandidate("review", false), legacy: null };
+    render(<ReleasePullRequestOverview pullRequest={makePullRequest(true)} onMerged={vi.fn()} />);
+    const checks = await screen.findByTestId("release-candidate-checks");
+    expect(checks.textContent).toContain("mainとのコンフリクト");
+    expect(checks.textContent).toContain("iOSアプリのビルド確認");
+    expect(screen.getByTestId("release-guidance")).toBeTruthy();
   });
 
   it("承認待ちでもドラフトのままなら出さない", async () => {

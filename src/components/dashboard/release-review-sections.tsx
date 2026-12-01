@@ -1285,7 +1285,9 @@ function IntegrationSection({
   onFixCreated,
   onReload,
   compact = false,
+  autoRunning = false,
 }: {
+  autoRunning?: boolean;
   section: ReleaseVerificationSection;
   nowMs: number;
   repositoryFullName: string;
@@ -1303,7 +1305,7 @@ function IntegrationSection({
     (section.state === "failed" || section.state === "needs_check") && pullRequestNumber !== undefined && target !== undefined;
   const hasDetail = Boolean(section.summary) || Boolean(section.evidenceUrl) || progress !== null || canDraftFix;
   // 中断・失敗した統合検証は、詳細を開かなくても再開できる（#5020）
-  const resume = pullRequestNumber !== undefined && target ? describeIntegrationResume(section, nowMs) : ({ kind: "none" } as const);
+  const resume = pullRequestNumber !== undefined && target ? describeIntegrationResume(section, nowMs, autoRunning) : ({ kind: "none" } as const);
   return (
     <SectionRow
       title="統合検証"
@@ -1617,6 +1619,7 @@ export function ReleaseReviewSections({
   extraRows,
   hideOverview = false,
   hideGuidance = false,
+  autoRunning = false,
   previousResults: previousResultsProp,
   publishBlock,
   className,
@@ -1645,6 +1648,11 @@ export function ReleaseReviewSections({
    * 「次の操作」が同じ内容を持つため
    */
   hideGuidance?: boolean;
+  /**
+   * 本番公開の全自動が動いている（#5782）。状態は進捗カードが出すので、「今必要な対応」・合否の行・
+   * ブロック理由を重ねず、各区分（指摘・ログ）だけを残す
+   */
+  autoRunning?: boolean;
   previousResults?: boolean;
   /** 上部の要約へ渡す、公開へ進めない理由（#5774） */
   publishBlock?: { next: RcPublishNext; message: string } | null;
@@ -1714,8 +1722,8 @@ export function ReleaseReviewSections({
           headRef={headRef}
         />
       )}
-      {shownVerification && !verificationError && !previousResults && !hideGuidance && <ReleaseGuidancePanel verification={shownVerification} onOpenReview={() => openSection("全体レビュー")} onOpenIntegration={() => openSection("統合検証")} />}
-      {gate && !previousResults && (
+      {shownVerification && !verificationError && !previousResults && !hideGuidance && !autoRunning && <ReleaseGuidancePanel verification={shownVerification} onOpenReview={() => openSection("全体レビュー")} onOpenIntegration={() => openSection("統合検証")} />}
+      {gate && !previousResults && !autoRunning && (
         <p className={cn("flex items-center gap-1.5 border-b px-3 py-1.5 text-xs font-bold", TONE_CLASS[gate.tone])}>
           <span aria-hidden="true" className="text-[10px]">
             {gate.mark}
@@ -1762,6 +1770,7 @@ export function ReleaseReviewSections({
               target={shownVerification.target}
               onFixCreated={onFixCreated}
               onReload={onReload}
+              autoRunning={autoRunning}
             />
             <AiReviewSection
               section={shownVerification.aiReview}
@@ -1812,7 +1821,7 @@ export function ReleaseReviewSections({
           最新の状態を取得できませんでした（{verificationError}）。表示は最後に取得できた時点のものです
         </p>
       )}
-      {verification && !(hideGuidance && !verification.enforced) && (
+      {verification && !autoRunning && !(hideGuidance && !verification.enforced) && (
         <div className="border-t px-3 py-1.5 text-[10.5px] text-muted-foreground">
           {verification.enforced ? (
             verification.blockers.length > 0 && (
@@ -1849,7 +1858,11 @@ export function ConnectedReleaseReviewSections({
   includeMergeChecks = false,
   className,
   publishBlock,
+  hideGuidance,
+  autoRunning,
 }: {
+  hideGuidance?: boolean;
+  autoRunning?: boolean;
   publishBlock?: { next: RcPublishNext; message: string } | null;
   repositoryFullName: string;
   pullRequestNumber: number;
@@ -1879,6 +1892,8 @@ export function ConnectedReleaseReviewSections({
       pullRequestNumber={pullRequestNumber}
       headRef={headRef}
       publishBlock={publishBlock}
+      hideGuidance={hideGuidance}
+      autoRunning={autoRunning}
       verification={verification}
       verificationError={error}
       changes={changes}

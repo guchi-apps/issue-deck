@@ -37,14 +37,17 @@ export type IntegrationResumeView = { kind: "none" } | { kind: "ready"; lead: st
 export function describeIntegrationResume(
   section: { state: ReleaseVerificationState | "invalidated"; progress: ReleaseVerificationProgress | null },
   nowMs: number,
+  /** 本番公開の全自動が動いている。手動の操作は出さないので、やり直しを求める文面にしない（#5782） */
+  autoRunning = false,
 ): IntegrationResumeView {
   const decision = decideIntegrationResume({ state: section.state, progress: section.progress, nowMs });
   if (!decision.ok) return { kind: "none" };
   return {
     kind: "ready",
     buttonLabel: "統合検証を再開",
-    lead:
-      decision.reason === "failed"
+    lead: autoRunning
+      ? `${decision.reason === "failed" ? "統合検証が失敗しています。" : "検証が中断されています。"}自動公開が対応しているので、手動でやり直す必要はありません。自分でやり直す場合は、先に「自動公開を止める」を押してください。`
+      : decision.reason === "failed"
         ? "統合検証が失敗しています。実行先の問題などで失敗した場合は、同じ対象でやり直せます。コードの問題なら、修正して作り直してください。"
         : "検証が中断されています。同じ対象でやり直します。",
   };
