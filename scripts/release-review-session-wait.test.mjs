@@ -22,7 +22,7 @@ const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 
 // tmuxは偽物にする。`has-session`は、カウンタが`alive`回に達するまで「まだ動いている」と答える
-function run({ alive, waitSeconds = 10 }) {
+function run({ alive, waitSeconds = 10, kind = "review" }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "release-review-wait-"));
   tempDirs.push(dir);
   const runner = path.join(dir, "runner.sh");
@@ -31,7 +31,7 @@ function run({ alive, waitSeconds = 10 }) {
   const script = `
 set -euo pipefail
 eval "$(sed -n '/^release_review_wait_session_end() {/,/^}/p' ${JSON.stringify(poller)})"
-eval "$(sed -n '/^run_release_review_job() {/,/^}/p' ${JSON.stringify(poller)})"
+eval "$(sed -n '/^run_release_${kind}_job() {/,/^}/p' ${JSON.stringify(poller)})"
 COUNTER=${JSON.stringify(path.join(dir, "count"))}
 printf 0 >"$COUNTER"
 tmux() {
@@ -48,10 +48,11 @@ sleep() { :; }
 ensure_tmux_server_scope() { :; }
 report_job() { echo "report:$2"; }
 RELEASE_REVIEW_RUNNER=${JSON.stringify(runner)}
+RELEASE_VERIFY_RUNNER=${JSON.stringify(runner)}
 RELEASE_REVIEW_SESSION_WAIT_SECONDS=${waitSeconds}
 RELEASE_REVIEW_SESSION_WAIT_STEP=1
 DRY_RUN=0
-run_release_review_job job-1 guchi-apps issue-deck 9 ${BASE} ${HEAD} codex "" m
+run_release_${kind}_job job-1 guchi-apps issue-deck 9 ${BASE} ${HEAD} ${kind === "review" ? 'codex "" m' : "'[]' false"}
 `;
   return execFileSync("bash", ["-c", script], { encoding: "utf8" }).trim().split("\n");
 }
@@ -72,5 +73,17 @@ describe("全体レビューの起動前に、前回のセッションの終了�
 
   it("前回のセッションが無ければ待たずに起動する", () => {
     expect(run({ alive: 0 })).toContain("launched");
+  });
+});
+
+describe("統合検証の起動前にも、前回のセッションの終了を待つ（#5809）", () => {
+  it("自動のやり直しは、終了処理中の元のセッションが終われば見送らずに起動する", () => {
+    const lines = run({ alive: 3, kind: "verify" });
+    expect(lines).toContain("launched");
+    expect(lines).not.toContain("report:skipped");
+  });
+
+  it("待ちの上限を過ぎても動いていれば見送る", () => {
+    expect(run({ alive: 1000, waitSeconds: 3, kind: "verify" })).toContain("report:skipped");
   });
 });

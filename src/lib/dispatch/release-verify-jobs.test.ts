@@ -26,6 +26,7 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/dispatch/jobs", () => ({ expireStaleDispatchJobs: vi.fn().mockResolvedValue(0) }));
 vi.mock("@/lib/dispatch/wake-notify", () => ({ notifyDispatchHostWake: vi.fn() }));
 
+const { classifyIntegrationFailure } = await import("@/lib/release-fix-series");
 const { RELEASE_VERIFICATION_REPOS } = await import("@/lib/release-verification-config");
 const { applyReleaseVerifyReport, buildReleaseVerifyActiveKey, requestReleaseVerifyJob, retryReleaseVerifyJob, saveReleaseVerifyReport } =
   await import("./release-verify-jobs");
@@ -189,9 +190,12 @@ describe("applyReleaseVerifyReport", () => {
     expect(verificationUpdateMany.mock.calls[0][0].data).toMatchObject({ state: "failed", message: "落ちた" });
   });
 
-  it("skippedは何も書かない", async () => {
-    expect(await applyReleaseVerifyReport(job, "skipped", null, null)).toBe(false);
-    expect(verificationUpdateMany).not.toHaveBeenCalled();
+  it("skippedは、結果の出ていない記録だけを失敗にする（#5809）", async () => {
+    await applyReleaseVerifyReport(job, "skipped", "同じ対象の統合検証が既に動いています: s", null);
+    const [arg] = verificationUpdateMany.mock.calls[0];
+    expect(arg.where).toEqual({ ...target, kind: "integration", state: { in: ["waiting", "running"] } });
+    expect(arg.data.state).toBe("failed");
+    expect(classifyIntegrationFailure(arg.data.message)).toBe("execution");
   });
 });
 
@@ -262,17 +266,25 @@ describe("実行先の問題の失敗は1回だけやり直す（#5784）", () =
     expect(states()).toEqual(["failed"]);
   });
 
-  it("元のジョブの終了後に積み直して、記録をwaitingへ戻す", async () => {
+  it("記録をwaitingへ戻してから積み直す（#5809）", async () => {
     hostFindMany.mockResolvedValue([host({ lastSeenAt: new Date() })]);
     jobCreate.mockResolvedValue({ id: "j2", targetHost: "subpc" });
     await retryReleaseVerifyJob(retry, true);
     expect(jobCreate).toHaveBeenCalledTimes(1);
     expect(states()).toEqual(["waiting"]);
+    expect(verificationUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(jobCreate.mock.invocationCallOrder[0]);
+  });
+
+  it("やり直しジョブが見送られたら、失敗を記録して待ちを残さない（#5809）", async () => {
+    jobCount.mockResolvedValue(2);
+    expect(await saveReleaseVerifyReport("job-2", "subpc", "skipped", "見送り", undefined)).toBeNull();
+    expect(states()).toEqual(["failed"]);
   });
 
   it("積み直せなければ元の失敗を記録する", async () => {
     hostFindMany.mockResolvedValue([]);
     await retryReleaseVerifyJob(retry, true);
+    expect(jobCreate).not.toHaveBeenCalled();
     expect(verificationUpdateMany.mock.calls.at(-1)![0].data).toMatchObject({ state: "failed", summary: "Test timed out in 5000ms." });
   });
 

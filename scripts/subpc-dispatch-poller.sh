@@ -93,7 +93,8 @@
 #   DISPATCH_WAKE_MIN_GAP_SECONDS   通知で巡回を前倒しする最小間隔の秒数（省略時は5）
 #   DISPATCH_LAUNCH_TIMEOUT_SECONDS 1件の起動に掛ける上限秒数（省略時は900）
 #   RELEASE_REVIEW_SESSION_WAIT_SECONDS
-#                                   全体レビューの前回のセッションが終わるのを待つ上限秒数（省略時は60・#5707）
+#                                   全体レビュー・統合検証の前回のセッションが終わるのを待つ上限秒数
+#                                   （省略時は60・#5707・#5809）
 #   DEV_SERVER_IDLE_MINUTES         開発サーバーをアイドルとみなすまでの分数（省略時は20・0で無効）
 #   SESSION_RESUME_ENABLED          APIエラーで中断したセッションの自動再開（省略時は1・0で無効）
 #   SESSION_RESUME_STALL_MINUTES    中断とみなすまでの停滞の分数（省略時は10）
@@ -192,7 +193,8 @@ set -euo pipefail
 # 43: リモートセッションの起動時に最初の指示（`initialPrompt`）を受け取り、ランチャーへ
 #     `ISSUE_DECK_REMOTE_INITIAL_PROMPT`で渡す（#5405）。issue-deckは指示つきの起動をこの版数以上のホストにだけ配る。
 # 44: 新方式の公開の自動修正（`RELEASE_FIX`）を受け取り、`run-release-fix.sh`をtmuxで起動する（#5714）。
-DISPATCH_POLLER_VERSION="44"
+# 45: 統合検証（`RELEASE_VERIFY`）も、同じ対象の前回のセッションが終わるのを待ってから起動する（#5809）。
+DISPATCH_POLLER_VERSION="45"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -4273,6 +4275,9 @@ run_release_verify_job() {
   fi
   [[ "$mac_check" == "true" ]] || mac_check=false
   session="${repo//[^A-Za-z0-9_-]/-}-release-verify-${pr_number}-${head_sha:0:12}"
+  # 自動のやり直し（#5784）は前回の実行が結果を報告している最中に積まれる。前回のセッションは終了処理を
+  # 続けているので、すぐ見送らず終わるまで少し待つ（#5809）
+  release_review_wait_session_end "$session"
   if tmux has-session -t "=$session" 2>/dev/null &&
     [[ "$(tmux list-panes -t "=$session" -F '#{pane_dead}' 2>/dev/null | head -1)" == "1" ]]; then
     tmux kill-session -t "=$session" 2>/dev/null || true
@@ -4295,8 +4300,8 @@ run_release_verify_job() {
   report_job "$job_id" running "統合検証を起動しました（$owner/$repo#$pr_number）" "$session"
 }
 
-# release_review_wait_session_end <セッション名>: 同じ対象の全体レビューのセッションが動いていれば、終わるか
-# ペインが死ぬまで最大`RELEASE_REVIEW_SESSION_WAIT_SECONDS`秒（既定60）待つ（#5707）。終了処理中の前回の実行と
+# release_review_wait_session_end <セッション名>: 同じ対象の全体レビュー・統合検証（#5809）のセッションが動いて
+# いれば、終わるかペインが死ぬまで最大`RELEASE_REVIEW_SESSION_WAIT_SECONDS`秒（既定60）待つ（#5707）。終了処理中の前回の実行と
 # 衝突して見送るのを避けるため。待ちきれなければ呼び出し側が従来どおり見送る
 release_review_wait_session_end() {
   local session="$1" waited=0 limit="${RELEASE_REVIEW_SESSION_WAIT_SECONDS:-60}" step="${RELEASE_REVIEW_SESSION_WAIT_STEP:-2}"
