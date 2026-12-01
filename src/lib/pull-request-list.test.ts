@@ -1226,4 +1226,13 @@ describe("本番公開後のdevelop同期PRの一覧（#5799）", () => {
     expect(count(sync({ createdAt: "2026-12-01T11:00:00Z" }), "completed")).toBe(0);
     expect(count(sync({ createdAt: "2026-12-01T10:59:59Z", ciState: "pending" }), "completed")).toBe(1);
   });
+
+  it("60分を超えた同期PRは、CI未取得を待ちに変換した判定でも確認待ちに残る", () => {
+    const decision = { status: "auto" as const, reason: "CIの状態の反映を待っています" };
+    const old = new Date(Date.now() - 61 * 60_000).toISOString();
+    expect(requiresUserMerge(sync({ ciState: "unknown", developSyncAutoMerge: decision, createdAt: old }))).toBe(true);
+    expect(
+      requiresUserMerge(sync({ ciState: "unknown", developSyncAutoMerge: decision, createdAt: new Date().toISOString() })),
+    ).toBe(false);
+  });
 });

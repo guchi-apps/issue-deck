@@ -389,6 +389,8 @@ export function canMergeFromDeck(pullRequest: PullRequestSummary): boolean {
  */
 export function requiresUserMerge(pullRequest: PullRequestSummary): boolean {
   if (pullRequest.state !== "open" || pullRequest.merged || pullRequest.draft) return false;
+  // 60分を超えて未マージのdevelop同期PRは、判定やCIの状態にかかわらず確認待ちに数える（#5799）
+  if (developSyncDisplayState(pullRequest) === "stale") return true;
   if (pullRequest.autoMergeEnabled) return false;
   if (pullRequest.kind === "release") {
     // 新方式の候補は、工程の担当が人のときだけ（#5076。公開承認待ち・失効・停止は数え、承認後の自動公開・検証中は数えない）。
