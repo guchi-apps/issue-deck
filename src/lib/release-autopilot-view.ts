@@ -10,7 +10,7 @@ import type { ReleaseVerificationSummary } from "@/lib/release-verification-summ
 
 export type AutoPublishViewInput = {
   phase: string;
-  autoPublish: { active: boolean; stopCode: string | null; stopReason: string | null } | null | undefined;
+  autoPublish: { active: boolean; stopCode: string | null; stopReason: string | null; awaitsAutoResume?: boolean } | null | undefined;
   /** 有効な公開承認が残っているか（公開準備より後の再開に要る） */
   publishApproved: boolean;
   /** 修正の取り込みなど、未完了の更新要求がある */
@@ -116,6 +116,10 @@ function reviewWaiverNote(code: string | null, phase: string, verification: Rele
   return integration === "passed" || integration === "not_applicable" ? REVIEW_WAIVER_NOTE : null;
 }
 
+/** 実行先の問題の停止は合格すると自動で公開まで進む（#5784）ので、停止中でも予告して止められるようにする（#5809） */
+const AUTO_RESUME_NOTE =
+  "統合検証が合格すると、自動で再開して本番へ公開します（全体レビューの指摘が残る場合などは再開しません）。公開しない場合は「自動公開を止める」を押してください。";
+
 /** 統合検証の結果待ちの間は、再実行の受け口（`review-rerun`・`integration-rerun`）が受け付けない（#5695） */
 const INTEGRATION_PENDING_NOTE = "統合検証の完了後に、再実行して再開できます。";
 
@@ -166,6 +170,8 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     const resume = preMerge && block === null ? resumeOf(code, input.verification?.integration.state === "passed") : null;
     // 再実行を伴う再開は、統合検証の結果待ちの間は押しても受け付けられない。押せる時点まで出さない
     const rerunBlocked = resume?.rerun != null && integrationPending(input.verification);
+    // 公開準備より後は、有効な公開承認が残っていなければ再開しない（`decideAutoResume`と揃える）
+    const awaitsResume = code === "integration_environment" && auto.awaitsAutoResume === true && block === null;
     return {
       mode: "stopped",
       headline: preMerge
@@ -179,13 +185,14 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
             code === "main_advanced" ? "候補を取り消して作り直してください。" : block,
             rerunBlocked ? INTEGRATION_PENDING_NOTE : null,
             reviewWaiverNote(code, input.phase, input.verification),
+            awaitsResume ? AUTO_RESUME_NOTE : null,
           ]
             .filter(Boolean)
             .join(" ")
         : "下の公開準備の欄で原因を確かめて、確認をやり直してください。",
       steps,
       hideManual: false,
-      canStop: false,
+      canStop: awaitsResume,
       resume: rerunBlocked ? null : resume,
     };
   }
