@@ -48,8 +48,9 @@ export async function registerReleaseVerification(
 }
 
 /**
- * 統合検証の再開（#5020）で、前回の結果を消して`waiting`へ戻す。**ジョブを積めたあとにだけ呼ぶ**
- * （積めなかったときに前回の証跡だけが失われないように）。対象の行が無ければ何もしない
+ * 統合検証の再開（#5020）で、前回の結果を消して`waiting`へ戻す。画面の再開は**ジョブを積めたあとにだけ呼ぶ**
+ * （積めなかったときに前回の証跡だけが失われないように）。自動のやり直し（`retryReleaseVerifyJob`）は元の失敗を
+ * 未保存で持ち、積めなければ記録し直すので、積む前に呼ぶ（#5809）。対象の行が無ければ何もしない
  */
 export async function resetIntegrationVerification(target: ReleaseVerificationTarget): Promise<void> {
   await db.releaseVerification.updateMany({
