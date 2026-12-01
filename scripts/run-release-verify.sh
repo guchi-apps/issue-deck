@@ -151,6 +151,8 @@ finish() {
   local status="$1" message="$2" result="${3:-}"
   [[ "$JOB_REPORTED" -eq 0 ]] || return 0
   JOB_REPORTED=1
+  # 時間の掛かる後片付けは報告の前に済ませる（#5809）。サーバーは報告を受けると同じ対象のやり直しを積むことがある
+  release_workspace
   heartbeat_stop
   release_verify_report "$status" "$message" "$result"
 }
@@ -164,12 +166,21 @@ cleanup() {
   if ((code != 0)); then
     finish failed "統合検証の実行中に失敗しました（終了コード ${code}）。DeskMiniのtmuxセッション ${TMUX_SESSION_NAME:-不明}を確認してください。"
   fi
+  release_workspace
+  release_progress_cleanup
+}
+
+# 検証用のworktreeとロックを片付ける（2回呼んでも何もしない）。失敗しても報告は止めない
+release_workspace() {
   if [[ -n "$WORKTREE" && -n "$LOCAL_PATH" ]]; then
-    clone_lock_run "$LOCAL_PATH" git -C "$LOCAL_PATH" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
+    clone_lock_run "$LOCAL_PATH" git -C "$LOCAL_PATH" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE" || true
   fi
   # ロックは所有者（自分のPID）のときだけ削除する
-  [[ -n "$LOCK_DIR" && "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" == "$$" ]] && rm -rf "$LOCK_DIR"
-  release_progress_cleanup
+  if [[ -n "$LOCK_DIR" && "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" == "$$" ]]; then
+    rm -rf "$LOCK_DIR" || true
+  fi
+  WORKTREE=""
+  LOCK_DIR=""
 }
 
 # ディレクトリを1回のmkdir(2)で作る。**既にあれば失敗する**ので、排他（ロック）に使える。

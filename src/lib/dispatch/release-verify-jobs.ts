@@ -241,11 +241,11 @@ export async function retryReleaseVerifyJob(retry: ReleaseVerifyRetry, jobFinish
   const { target, status, message, body } = retry;
   if (jobFinished) {
     try {
+      // 積んだ後に戻すと、先に届いたやり直しジョブの結果を消しうる（#5809）。元の失敗は未保存で、
+      // 積めなければ下で記録するので、証跡は失われない
+      await resetIntegrationVerification(target);
       const result = await requestReleaseVerifyJob(target);
-      if (result.ok && result.outcome !== "not_applicable") {
-        if (result.outcome === "queued") await resetIntegrationVerification(target);
-        return;
-      }
+      if (result.ok) return;
     } catch (error) {
       console.error("[retryReleaseVerifyJob] 統合検証を積み直せませんでした", target.repoFullName, target.prNumber, error);
     }
@@ -264,7 +264,8 @@ const REPORTABLE_STATES = ["passed", "failed", "needs_check", "not_applicable"] 
  * 統合検証ジョブの終了報告を`ReleaseVerification`へ反映する（#4237）。**記録先はジョブ自身の対象
  * （PR・base・head）で、報告の本文からは決めない**——ランナーが別の対象へ書けないようにする。
  * 完走（`succeeded`）でも結果が無ければ`failed`にし、「結果の無い成功」でゲートを通さない。
- * `skipped`（同じ対象の検証が別に動いている）は、そちらが記録するので何もしない。
+ * `skipped`（pollerが同じ対象のtmuxセッションを見て起動を見送った）は、記録が`waiting`のままなら`failed`にする
+ * （#5809）。このジョブが対象の`activeKey`を持つので、結果を記録する別のジョブは無く、放置すると待ち続ける。
  */
 export async function applyReleaseVerifyReport(
   job: {
@@ -277,13 +278,24 @@ export async function applyReleaseVerifyReport(
   message: string | null,
   body: unknown,
 ): Promise<boolean> {
-  if (status === "skipped" || job.prNumber == null || !job.baseSha || !job.headSha) return false;
+  if (job.prNumber == null || !job.baseSha || !job.headSha) return false;
   const target: ReleaseVerificationTarget = {
     repoFullName: job.repositoryFullName,
     prNumber: job.prNumber,
     baseSha: job.baseSha,
     headSha: job.headSha,
   };
+  if (status === "skipped") {
+    // 結果の出ている記録は上書きしない。文面の`tmux`は実行先の問題の分類（`classifyIntegrationFailure`）に使われる
+    const updated = await db.releaseVerification.updateMany({
+      where: { ...target, kind: "integration", state: { in: ["waiting", "running"] } },
+      data: {
+        state: "failed",
+        message: `統合検証を起動できず見送られました（tmuxセッションの残り: ${message ?? "DeskMiniが起動を見送りました"}）。統合検証を再開してください。`,
+      },
+    });
+    return updated.count > 0;
+  }
   const raw = (body ?? {}) as Record<string, unknown>;
   const str = (v: unknown, max: number) => (typeof v === "string" && v !== "" ? v.slice(0, max) : null);
   const reported = (REPORTABLE_STATES as readonly unknown[]).includes(raw.state)
