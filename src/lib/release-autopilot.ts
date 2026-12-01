@@ -27,6 +27,7 @@ export type AutopilotStopReason =
   | "recommendations_unavailable"
   | "approval_failed"
   | "main_advanced"
+  | "final_ci_failed"
   | "stopped_by_user";
 
 export const AUTOPILOT_STOP_LABEL: Record<AutopilotStopReason, string> = {
@@ -40,6 +41,7 @@ export const AUTOPILOT_STOP_LABEL: Record<AutopilotStopReason, string> = {
   recommendations_unavailable: "指摘の一部にAIの推奨を作れませんでした",
   approval_failed: "公開承認を出せませんでした",
   main_advanced: "mainが先に進んだか、候補が変わりました",
+  final_ci_failed: "版を上げた後のCIが失敗しました",
   stopped_by_user: "利用者が停止しました",
 };
 
@@ -174,7 +176,13 @@ export function decideAutopilot(input: AutopilotInput): AutopilotDecision {
   if (input.candidateRunStatus === "stopped" || input.candidateRunStatus === "needs_attention") {
     // 系列が全体レビューの未確認・失敗で止まったなら、再開に全体レビューの再実行が要る（再実行なしでは同じ理由で止まり直す）
     const block = input.phase === "review" ? reviewBlockOf(input.verification, input.now) : null;
-    const reason = block ?? (stoppedByIntegrationExecution(input) ? "integration_environment" : "run_stopped");
+    const reason =
+      block ??
+      (input.candidateRunStopReason === "final_ci_failed"
+        ? "final_ci_failed"
+        : stoppedByIntegrationExecution(input)
+          ? "integration_environment"
+          : "run_stopped");
     return { action: "stop", reason, notify: false, fromRun: true };
   }
   // 公開準備に入った後は、公開承認の系列が最後まで持つ（系列が止まったことだけを上で拾う）

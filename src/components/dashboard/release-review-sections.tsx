@@ -1622,6 +1622,7 @@ export function ReleaseReviewSections({
   autoRunning = false,
   previousResults: previousResultsProp,
   publishBlock,
+  autoStopped,
   className,
 }: {
   repositoryFullName: string;
@@ -1656,6 +1657,7 @@ export function ReleaseReviewSections({
   previousResults?: boolean;
   /** 上部の要約へ渡す、公開へ進めない理由（#5774） */
   publishBlock?: { next: RcPublishNext; message: string } | null;
+  autoStopped?: boolean;
   className?: string;
 }) {
   const active =
@@ -1716,6 +1718,7 @@ export function ReleaseReviewSections({
           verification={verification}
           verificationError={verificationError ?? null}
           publishBlock={publishBlock}
+          autoStopped={autoStopped}
           changes={changes}
           reloadToken={fixTick}
           onPreviousResultsChange={setPreviousResults}
@@ -1858,12 +1861,14 @@ export function ConnectedReleaseReviewSections({
   includeMergeChecks = false,
   className,
   publishBlock,
+  autoStopped,
   hideGuidance,
   autoRunning,
 }: {
   hideGuidance?: boolean;
   autoRunning?: boolean;
   publishBlock?: { next: RcPublishNext; message: string } | null;
+  autoStopped?: boolean;
   repositoryFullName: string;
   pullRequestNumber: number;
   headRef: string;
@@ -1892,6 +1897,7 @@ export function ConnectedReleaseReviewSections({
       pullRequestNumber={pullRequestNumber}
       headRef={headRef}
       publishBlock={publishBlock}
+      autoStopped={autoStopped}
       hideGuidance={hideGuidance}
       autoRunning={autoRunning}
       verification={verification}

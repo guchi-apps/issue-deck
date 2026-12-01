@@ -13,8 +13,8 @@
 // - 修正の試行回数に上限があり、環境の問題ではソースの修正を促さない
 // - commit statusは成功・失敗をMacの結果からだけ出し、接続不可はpendingのままにする
 
-import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -468,6 +468,85 @@ describe("ios-precheck.sh run", { timeout: 40_000 }, () => {
     expect(json).toMatchObject({ state: "waiting", waitingReason: "queue_timeout" });
     expect(existsSync(lock)).toBe(true);
     expect(xcodeCalls()).toEqual([]);
+  });
+
+  describe("tarの受信中に終わったジョブ（#5807）", () => {
+    const jobId = () => `app-${git(path.join(work, "app"), "rev-parse", "HEAD").slice(0, 12)}-build`;
+    const jobDir = (id) => path.join(work, "mac-home", ".issue-deck", "ios-precheck", "jobs", id);
+    /** 受信の途中で切れた形を作る（status.jsonが無く、書きかけのsrc.tarだけがある） */
+    function leaveAbortedReceive(id, receiving) {
+      const dir = jobDir(id);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "src.tar"), "partial");
+      if (receiving !== null) writeFileSync(path.join(dir, "receiving"), receiving);
+      return dir;
+    }
+
+    it("受け手が居なくなったジョブはqueuedのままにせず、中断として返して書きかけのtarを消す", async () => {
+      const dir = leaveAbortedReceive(jobId(), "pid=99999999\n");
+      const { code, json } = await run(["status", "--job", jobId()]);
+      expect(code).toBe(2);
+      expect(json).toMatchObject({ state: "waiting", waitingReason: "interrupted", failedStage: "prepare" });
+      expect(json.client.nextAction).toBe("retry_or_report");
+      expect(existsSync(path.join(dir, "src.tar"))).toBe(false);
+      expect(existsSync(path.join(dir, "receive-aborted"))).toBe(true);
+    });
+
+    it("同じSHAを送り直すと、受信中に終わった残骸を作り直して1回だけ実行する", async () => {
+      leaveAbortedReceive(jobId(), "pid=99999999\n");
+      const { code, json, stderr } = await run(["run"]);
+      expect(code).toBe(0);
+      expect(json).toMatchObject({ jobId: jobId(), state: "succeeded" });
+      expect(stderr).not.toContain("同じジョブIDの依頼が既にあります");
+      expect(xcodeCalls().filter((l) => l.includes(" start "))).toHaveLength(1);
+      expect(existsSync(path.join(jobDir(jobId()), "receiving"))).toBe(false);
+      expect(existsSync(path.join(jobDir(jobId()), "receive-aborted"))).toBe(false);
+    });
+
+    it("中断として決着した後に送り直しても、作り直して実行する", async () => {
+      leaveAbortedReceive(jobId(), "pid=99999999\n");
+      await run(["status", "--job", jobId()]);
+      const { json } = await run(["run"]);
+      expect(json.state).toBe("succeeded");
+      expect(xcodeCalls().filter((l) => l.includes(" start "))).toHaveLength(1);
+    });
+
+    it("受け手が生きている間は受信中としてqueuedを返し、残骸として消さない", async () => {
+      // コマンドラインに`submit`を含む、生きているプロセスを受け手にする
+      const receiver = spawn("bash", ["-c", "sleep 30; :", "runner.sh", "submit", "id=x"], { stdio: "ignore" });
+      try {
+        const dir = leaveAbortedReceive(jobId(), `pid=${receiver.pid}\n`);
+        const { json } = await run(["status", "--job", jobId()]);
+        expect(json.state).toBe("queued");
+        expect(existsSync(path.join(dir, "src.tar"))).toBe(true);
+      } finally {
+        receiver.kill();
+      }
+    });
+
+    it("PIDが使い回されて受け手でないプロセスが居ても、受け手とは扱わない", async () => {
+      leaveAbortedReceive(jobId(), `pid=${process.pid}\n`);
+      const { json } = await run(["status", "--job", jobId()]);
+      expect(json).toMatchObject({ state: "waiting", waitingReason: "interrupted" });
+    });
+
+    it("印の無い（前の版の）受信は、書き込みが止まってから一定時間たったものだけを中断とみなす", async () => {
+      const dir = leaveAbortedReceive(jobId(), null);
+      expect((await run(["status", "--job", jobId()])).json.state).toBe("queued");
+      const old = new Date(Date.now() - 3600_000);
+      utimesSync(path.join(dir, "src.tar"), old, old);
+      utimesSync(dir, old, old);
+      const { json } = await run(["status", "--job", jobId()]);
+      expect(json).toMatchObject({ state: "waiting", waitingReason: "interrupted" });
+    });
+
+    it("別のジョブの依頼のついでに、誰も見に来ない受信中断のジョブも決着させる", async () => {
+      const dir = leaveAbortedReceive("app-000000000000-build", "pid=99999999\n");
+      const { json } = await run(["run"]);
+      expect(json.state).toBe("succeeded");
+      expect(readFileSync(path.join(dir, "status.json"), "utf8")).toContain('"waitingReason":"interrupted"');
+      expect(existsSync(path.join(dir, "src.tar"))).toBe(false);
+    });
   });
 
   it("--no-waitで依頼だけして、status --job --waitで再接続して結果を受け取れる", async () => {

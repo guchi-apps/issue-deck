@@ -445,9 +445,12 @@ export function useReleaseFixOverview({
   changes,
   reloadToken,
   publishBlock,
+  autoStopped,
   headRef,
   importedPrs,
 }: {
+  /** 自動公開が止まっている（#5797） */
+  autoStopped?: boolean;
   repositoryFullName: string;
   pullRequestNumber: number;
   /** 候補のheadブランチ。新方式の候補かの判定に使う。不明なら旧方式として扱う */
@@ -532,6 +535,7 @@ export function useReleaseFixOverview({
         checksError: verification === null && verificationError !== null,
         previousResults,
         publishBlock,
+        autoStopped,
         completion: completionRun?.active
           ? { status: completionRun.status, active: true, candidatePrNumber: completionRun.candidatePrNumber }
           : null,
@@ -1089,7 +1093,9 @@ export function ReleaseFixOverviewPanel({
   onPreviousResultsChange,
   headRef,
   publishBlock,
+  autoStopped,
 }: {
+  autoStopped?: boolean;
   /** 候補の状態が分からない間は「公開操作待ち」にしないための理由（#5774） */
   publishBlock?: { next: RcPublishNext; message: string } | null;
   repositoryFullName: string;
@@ -1105,7 +1111,7 @@ export function ReleaseFixOverviewPanel({
    */
   onPreviousResultsChange?: (previous: boolean | null) => void;
 }) {
-  const state = useReleaseFixOverview({ repositoryFullName, pullRequestNumber, verification, verificationError, changes, reloadToken, headRef, publishBlock });
+  const state = useReleaseFixOverview({ repositoryFullName, pullRequestNumber, verification, verificationError, changes, reloadToken, headRef, publishBlock, autoStopped });
   const { previousResults, seriesPending } = state;
   useEffect(() => {
     onPreviousResultsChange?.(seriesPending ? null : previousResults);

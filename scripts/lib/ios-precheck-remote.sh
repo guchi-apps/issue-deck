@@ -338,6 +338,92 @@ finish() {
   release_lock
 }
 
+# ---------------------------------------------------------------------------
+# tar受信中に終わったジョブ（#5807）
+#
+# `submit`はジョブIDのディレクトリを作ってから標準入力のtarを受け取り、受け取り終えてから
+# `status.json`を書く。受信の途中でSSHが切れる（依頼側の再起動・回線断）と、`submit`のbashは
+# SIGHUPで終わり、**`status.json`の無いディレクトリと書きかけの`src.tar`だけが残る。** 以前は
+# これを「同じIDの依頼が受信中」と区別できず、`status`は`queued`を返し続け、同じIDの再依頼も
+# 重複として読み捨てていた（依頼側はキュー待ちの上限まで待ってから諦める）。
+#
+# そこで受信の間だけ`receiving`に受け手の`pid=`を書いておき、`status.json`が無いのに受け手が
+# もう居ないものを「受信中に終わった」と判定する。判定したジョブは`interrupted`で決着させて
+# 書きかけのtarを消し、`receive-aborted`の印を残す（同じIDの再依頼はこれを見て作り直す）。
+# ---------------------------------------------------------------------------
+
+# 印の無い（この版より前に作られた）受信中のディレクトリを、受信が止まったとみなすまでの秒数
+RECEIVE_STALE_SECONDS="${IOS_PRECHECK_RECEIVE_STALE_SECONDS:-300}"
+
+path_mtime() {
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null
+}
+
+# 受け手（`submit`のbash）が今も生きているか。PIDの使い回しで別のプロセスを受け手と
+# 取り違えないよう、コマンドラインに`submit`を含むことも確かめる
+receiver_alive() {
+  local dir="$1" pid
+  pid="$(sed -n 's/^pid=//p' "$dir/receiving" 2>/dev/null | head -n 1)"
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  ps -p "$pid" -o command= 2>/dev/null | grep -qE ' submit( |$)'
+}
+
+# `status.json`が無いまま受け手が居なくなったジョブか
+receive_abandoned() {
+  local dir="$1" newest age
+  [ -d "$dir" ] || return 1
+  [ -f "$dir/status.json" ] && return 1
+  if [ -f "$dir/receiving" ]; then
+    ! receiver_alive "$dir"
+    return
+  fi
+  # 印が無いのは、ディレクトリを作ってから印を書くまでの一瞬か、この版より前の受信。
+  # どちらも最後の書き込みから一定時間たつまでは受信中として扱う
+  newest="$(path_mtime "$dir")"
+  if [ -f "$dir/src.tar" ]; then newest="$(path_mtime "$dir/src.tar")"; fi
+  [[ "$newest" =~ ^[0-9]+$ ]] || return 1
+  age=$(($(date +%s) - newest))
+  [ "$age" -ge "$RECEIVE_STALE_SECONDS" ]
+}
+
+# 受信中に終わったジョブを`interrupted`で決着させる。書きかけのtarは消す。
+# 受け手自身が受信の失敗に気付いたときだけ、2つ目の引数に`self`を渡す
+settle_abandoned_receive() {
+  local id="$1" by="${2-}" dir
+  dir="$(job_dir "$id")"
+  # 判定してからここまでの間に、同じIDの再依頼が作り直していたら触れない
+  if [ "$by" != self ]; then receive_abandoned "$dir" || return 0; fi
+  if [ -f "$dir/job.env" ]; then
+    load_job_env "$dir"
+  else
+    J_ID="$id" J_REPO="" J_SHA="" J_KIND="" J_SUBMITTED=""
+  fi
+  S_VERIFIED_SHA="" S_STAGE="prepare" S_STATE="waiting" S_REASON="interrupted"
+  S_MESSAGE="Macがソースを受け取っている途中で依頼が途切れたため、ジョブを開始していません（同じ依頼を送り直すとやり直します）"
+  S_FINISHED="$(now_iso)"
+  : >"$dir/receive-aborted"
+  write_status "$dir"
+  rm -f "$dir/src.tar" "$dir/receiving" "$dir/verified-sha"
+}
+
+# 同じIDで依頼し直してよい（受信中に終わった）ジョブか
+receive_aborted() {
+  local dir
+  dir="$(job_dir "$1")"
+  [ -f "$dir/receive-aborted" ] || receive_abandoned "$dir"
+}
+
+# 受信中に終わったジョブのディレクトリを退避して消す。**mvで退避してから消す**ので、
+# 同時に来た再依頼の片方だけが作り直せる（もう片方は重複として扱われる）
+discard_aborted_job() {
+  local id="$1" trash
+  mkdir -p "$ROOT/trash"
+  trash="$ROOT/trash/$id.$$.$(date +%s)"
+  mv "$(job_dir "$id")" "$trash" 2>/dev/null || return 1
+  rm -rf "$trash"
+}
+
 # `queued`にしてロックを待つ。取れたら0。中止・待ちの上限で終えたら、状態を書いて片付けたうえで非0
 wait_for_lock() {
   local dir="$1"
@@ -551,23 +637,18 @@ cmd_submit() {
   local dir
   dir="$(job_dir "$id")"
   # 同じジョブIDの2回目以降は、何もせず今の状態を返す（再送・同時依頼で二重に走らせない）。
-  # mkdir(2)が原子的なので、同時に2本来ても片方しか作れない（外部のmkdirは使わない。#5796）
-  if ! atomic_mkdir "$dir"; then
+  # mkdir(2)が原子的なので、同時に2本来ても片方しか作れない（外部のmkdirは使わない。#5796）。
+  # ただし前の依頼がtarの受信中に終わっていたら、その残骸を消して作り直す（#5807）
+  if ! atomic_mkdir "$dir" && ! { receive_aborted "$id" && discard_aborted_job "$id" && atomic_mkdir "$dir"; }; then
     cat >/dev/null # 送られてきたtarは読み捨てる
-    if [ -f "$dir/status.json" ]; then
-      printf 'DUPLICATE\n'
-      cat "$dir/status.json"
-    else
-      printf 'DUPLICATE\n{"jobId":%s,"state":"queued"}\n' "$(json_str "$id")"
-    fi
+    printf 'DUPLICATE\n'
+    cmd_status "$id"
     return 0
   fi
 
-  cat >"$dir/src.tar"
-  local verified
-  verified="$(git get-tar-commit-id <"$dir/src.tar" 2>/dev/null)"
-  printf '%s\n' "$verified" >"$dir/verified-sha"
-
+  # 受信の間だけ受け手を書いておく。途中で切れたら`status`がこれを見て決着させる（#5807）
+  printf 'pid=%s\n' "$$" >"$dir/receiving"
+  # job.envは受信より先に書く（受信中に終わったジョブを決着させるときに依頼内容を残すため）
   {
     printf 'J_ID=%q\n' "$id"
     printf 'J_REPO=%q\n' "$repo"
@@ -585,6 +666,16 @@ cmd_submit() {
     printf 'J_SUBMITTED=%q\n' "$(now_iso)"
   } >"$dir/job.env"
   load_job_env "$dir"
+
+  if ! cat >"$dir/src.tar"; then
+    settle_abandoned_receive "$id" self
+    printf 'SUBMITTED\n'
+    cat "$dir/status.json"
+    return 0
+  fi
+  local verified
+  verified="$(git get-tar-commit-id <"$dir/src.tar" 2>/dev/null)"
+  printf '%s\n' "$verified" >"$dir/verified-sha"
   S_VERIFIED_SHA="$verified"
 
   if [ "$verified" != "$sha" ]; then
@@ -592,7 +683,7 @@ cmd_submit() {
     S_MESSAGE="受け取ったソースのコミット（${verified:-不明}）が依頼したSHAと一致しません"
     S_FINISHED="$(now_iso)"
     write_status "$dir"
-    rm -f "$dir/src.tar"
+    rm -f "$dir/src.tar" "$dir/receiving"
     printf 'SUBMITTED\n'
     cat "$dir/status.json"
     return 0
@@ -600,6 +691,7 @@ cmd_submit() {
 
   S_STATE="queued"
   write_status "$dir"
+  rm -f "$dir/receiving"
   # SSHが切れても走り続けるよう切り離す
   nohup bash "${BASH_SOURCE[0]}" worker "$id" </dev/null >>"$dir/worker.log" 2>&1 &
   printf 'SUBMITTED\n'
@@ -613,8 +705,12 @@ cmd_status() {
   dir="$(job_dir "$id")"
   if [ ! -f "$dir/status.json" ]; then
     # ディレクトリだけがあるのは、同じジョブIDの依頼がtarを受け取っている最中（同時の再送）。
-    # 「記録が無い」と返すと、重複で待つ側が先の依頼の結果を待たずに諦めてしまう
-    if [ -d "$dir" ]; then
+    # 「記録が無い」と返すと、重複で待つ側が先の依頼の結果を待たずに諦めてしまう。
+    # ただし受け手がもう居ないなら、受信中に終わったものとして決着させる（#5807）
+    if receive_abandoned "$dir"; then
+      settle_abandoned_receive "$id"
+      cat "$dir/status.json"
+    elif [ -d "$dir" ]; then
       printf '{"jobId":%s,"state":"queued"}\n' "$(json_str "$id")"
     else
       printf '{"jobId":%s,"state":"unknown"}\n' "$(json_str "$id")"
@@ -679,10 +775,16 @@ cmd_doctor() {
   printf 'lock: %s\n' "$(if [ -d "$LOCK_DIR" ]; then sed -n 's/^job=//p' "$LOCK_DIR/owner" 2>/dev/null; else printf 'free'; fi)"
 }
 
-# 終わったジョブのうち古いものだけを消す。実行中・キュー待ちのジョブには触れない
+# 終わったジョブのうち古いものだけを消す。実行中・キュー待ちのジョブには触れない。
+# 誰も状態を見に来ない受信中断のジョブも、ここで決着させて書きかけのtarを消す（#5807）。
+# 決着させたものは他の終わったジョブと同じく、保存期間が過ぎてから消える
 prune_old_jobs() {
   local d state
   [ -d "$JOBS_DIR" ] || return 0
+  for d in "$JOBS_DIR"/*; do
+    [ -d "$d" ] || continue
+    if receive_abandoned "$d"; then settle_abandoned_receive "${d##*/}"; fi
+  done
   while IFS= read -r d; do
     state="$(read_state "$d")"
     is_terminal_state "$state" || continue

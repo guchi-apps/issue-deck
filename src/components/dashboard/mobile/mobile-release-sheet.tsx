@@ -273,6 +273,7 @@ export function MobileReleaseSheet({
                 <ConnectedReleaseReviewSections
                   hideGuidance={rcReleasePrUnknown}
                   autoRunning={autoRunning}
+                  autoStopped={autoView?.mode === "stopped"}
                   publishBlock={rcReleasePrUnknown ? { next: "recheck", message: "候補の状態を確認しています" } : null}
                   repositoryFullName={repository.fullName}
                   pullRequestNumber={releaseStatus.releasePullRequest.number}

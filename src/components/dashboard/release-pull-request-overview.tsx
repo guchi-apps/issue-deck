@@ -248,6 +248,7 @@ export function ReleasePullRequestOverview({
     changes,
     reloadToken,
     publishBlock,
+    autoStopped: rcCandidate?.autoPublish?.active === false || Boolean(rc.overview?.finalization?.current?.ciFailure),
     headRef,
     importedPrs,
   });
