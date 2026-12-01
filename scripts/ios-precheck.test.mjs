@@ -123,9 +123,26 @@ printf '%s %s end %s\\n' "$(date +%s.%N)" "$action" "$$" >> "${work}/xcodebuild-
 echo "** SUCCEEDED **"
 `,
   );
+  // mkdir: uutils版（ubuntu-26.04のcoreutils）の競合後と同じく、`-p`なしでも対象が既にディレクトリなら
+  // 成功を返す（#5796）。CIで2件が同時にロックを取れた経路を、タイミングに頼らず決定的に再現する。
+  // Mac側の実行体が外部のmkdirに排他を頼っていれば、ロックもジョブIDの重複防止も素通りになる
+  const realMkdir = execFileSync("bash", ["-c", "command -v mkdir"], { encoding: "utf8" }).trim();
+  writeExecutable(
+    path.join(bin, "mkdir"),
+    `#!/usr/bin/env bash
+case " $* " in *" -p "*) exec "${realMkdir}" "$@" ;; esac
+[ -d "\${@: -1}" ] && exit 0
+exec "${realMkdir}" "$@"
+`,
+  );
+  // xcrun: Simulatorの確認（ロックの取得後・ビルドの前に呼ばれる）で、FAKE_STEAL_LOCKがあれば
+  // ロックの持ち主を生きている別のジョブへ書き換える（ロックを失ったジョブがビルドしないことの確認用）
   writeExecutable(
     path.join(bin, "xcrun"),
     `#!/usr/bin/env bash
+if [ -n "\${FAKE_STEAL_LOCK:-}" ] && [ "$*" = "simctl list devices available" ]; then
+  printf '%s' "\${FAKE_STEAL_LOCK}" > "${macHome}/.issue-deck/ios-precheck/lock/owner"
+fi
 case "$*" in
   "simctl list devices available") printf -- '== Devices ==\\n-- iOS 27.0 --\\n    iPhone 17 (0000-1111) (Shutdown) \\n' ;;
   "simctl list runtimes") printf 'iOS 27.0 (27.0 - 24A1) - com.apple.CoreSimulator.SimRuntime.iOS-27-0\\n' ;;
@@ -407,6 +424,25 @@ describe("ios-precheck.sh run", { timeout: 40_000 }, () => {
     // CIで断続的に重なった（#5244・#5319）。失敗したときに原因を辿れるよう、xcodebuildの呼び出しと
     // 両ジョブのworker.log（ロックの取得・回収・解放の記録）を失敗メッセージへ載せる
     expect(events, `xcodebuild:\n${calls.join("\n")}\n${workerLogs()}`).toEqual(["start", "end", "start", "end"]);
+  });
+
+  it("同じSHAの同時依頼は、mkdirが既存のディレクトリで成功を返す環境でも1回だけ実行する（#5796）", async () => {
+    const [a, b] = await Promise.all([run(["run"], { FAKE_XCODE_SLEEP: "1" }), run(["run"], { FAKE_XCODE_SLEEP: "1" })]);
+    expect(a.json.jobId).toBe(b.json.jobId);
+    expect(a.json.state).toBe("succeeded");
+    expect(b.json.state).toBe("succeeded");
+    expect(xcodeCalls().filter((l) => l.includes(" start ")), workerLogs()).toHaveLength(1);
+  });
+
+  it("ビルドの前にロックを失ったジョブは、ビルドを始めずにキュー待ちへ戻る（#5796）", async () => {
+    const lock = path.join(work, "mac-home", ".issue-deck", "ios-precheck", "lock");
+    const thief = `pid=${process.pid}\njob=other-job\n`;
+    const { json } = await run(["run"], { FAKE_STEAL_LOCK: thief, IOS_PRECHECK_QUEUE_TIMEOUT: "0" });
+    expect(json).toMatchObject({ state: "waiting", waitingReason: "queue_timeout" });
+    expect(xcodeCalls()).toEqual([]);
+    expect(workerLogs()).toContain("lost the lock before build; back to the queue");
+    // 今の持ち主（別のジョブ）のロックは消さない
+    expect(readFileSync(path.join(lock, "owner"), "utf8")).toBe(thief);
   });
 
   it("持ち主が死んだロックは回収して実行し、回収したことをworker.logへ残す", async () => {

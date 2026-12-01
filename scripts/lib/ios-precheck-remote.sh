@@ -14,7 +14,8 @@
 #   `git get-tar-commit-id`で取り出したものを`verifiedSha`として記録する。依頼された文字列を
 #   そのまま書き写すと、送ったものと検証したものが一致している保証にならない
 # - **Mac単位で1件ずつ実行する。** `$ROOT/lock`（mkdirの原子性）を取れたジョブだけが走り、
-#   他は`queued`で待つ。macOSには`flock`が無いため
+#   他は`queued`で待つ。macOSには`flock`が無いため。**作成は`atomic_mkdir`（perl）で行い、
+#   外部の`mkdir`コマンドには頼らない**（#5796。下の`atomic_mkdir`の説明を参照）
 # - **ジョブIDで重複実行を防ぐ。** 同じIDの依頼が来たら、展開も実行もせず今の状態を返す
 # - **SSHが切れても止まらない。** 実行はnohupで切り離し、状態は`status.json`へ逐次書く。
 #   依頼側は再接続して`status`で読み直す
@@ -59,6 +60,16 @@ valid_job_id() {
 }
 
 job_dir() { printf '%s/%s' "$JOBS_DIR" "$1"; }
+
+# ディレクトリを1回のmkdir(2)で作る。**既にあれば失敗する**ので、排他（ロック・ジョブIDの重複防止）に使える。
+#
+# 外部の`mkdir`コマンドはこの用途に使わない（#5796）。uutils版（Ubuntu 26.04のcoreutils）は、
+# 存在を確かめてから作るまでの間に相手が作っていると、作成の失敗を「ディレクトリがある」として
+# 成功で返す。同時に来た2件が両方とも`mkdir`に成功し、2件のxcodebuildが重なって走った
+# （CIのRC-104）。GNU版・BSD版は排他になるが、実装に依存させないためperl（run_stepで必須）で作る
+atomic_mkdir() {
+  perl -e 'exit(mkdir($ARGV[0]) ? 0 : 1)' "$1"
+}
 
 # ---------------------------------------------------------------------------
 # 状態ファイル
@@ -201,7 +212,7 @@ reclaim_lock() {
 acquire_lock() {
   local dir="$1" waited=0 observed
   while :; do
-    if mkdir "$LOCK_DIR" 2>/dev/null; then
+    if atomic_mkdir "$LOCK_DIR"; then
       printf 'pid=%s\njob=%s\n' "$$" "$J_ID" >"$LOCK_DIR/owner"
       lock_log "acquired (waited ${waited}s)"
       return 0
@@ -327,6 +338,24 @@ finish() {
   release_lock
 }
 
+# `queued`にしてロックを待つ。取れたら0。中止・待ちの上限で終えたら、状態を書いて片付けたうえで非0
+wait_for_lock() {
+  local dir="$1"
+  S_STATE="queued"
+  write_status "$dir"
+  acquire_lock "$dir"
+  case $? in
+    0) return 0 ;;
+    2) S_STATE="waiting" S_REASON="cancelled" S_MESSAGE="キュー待ちの間に中止されました" ;;
+    *)
+      S_STATE="waiting" S_REASON="queue_timeout"
+      S_MESSAGE="前のジョブが${QUEUE_TIMEOUT}秒以上終わらないため開始できませんでした"
+      ;;
+  esac
+  finish "$dir"
+  return 1
+}
+
 # ---------------------------------------------------------------------------
 # worker: 切り離されて走る本体
 # ---------------------------------------------------------------------------
@@ -337,27 +366,7 @@ cmd_worker() {
   printf '%s\n' "$$" >"$dir/worker.pid"
   S_VERIFIED_SHA="$(cat "$dir/verified-sha" 2>/dev/null)"
 
-  S_STATE="queued"
-  write_status "$dir"
-  acquire_lock "$dir"
-  case $? in
-    0) ;;
-    2)
-      S_STATE="waiting" S_REASON="cancelled" S_MESSAGE="キュー待ちの間に中止されました"
-      S_FINISHED="$(now_iso)"
-      write_status "$dir"
-      rm -rf "$dir/src.tar"
-      return 0
-      ;;
-    *)
-      S_STATE="waiting" S_REASON="queue_timeout"
-      S_MESSAGE="前のジョブが${QUEUE_TIMEOUT}秒以上終わらないため開始できませんでした"
-      S_FINISHED="$(now_iso)"
-      write_status "$dir"
-      rm -rf "$dir/src.tar"
-      return 0
-      ;;
-  esac
+  wait_for_lock "$dir" || return 0
   trap 'release_lock' EXIT
 
   S_STARTED="$(now_iso)"
@@ -414,8 +423,12 @@ cmd_worker() {
   local run_tests=0
   if [ "$J_KIND" = "test" ] && [ "$J_TESTS" != "none" ]; then run_tests=1; fi
 
-  # 取ったロックがビルドの直前まで自分のものかを記録する（#5319。外れていたら原因を辿れるように）
-  lock_held || lock_log "WARNING: lost the lock before build"
+  # 取ったロックがビルドの直前まで自分のものかを確かめる。**失っていたらビルドを始めず、
+  # キュー待ちへ戻って取り直す**（#5796。以前は記録だけ残してそのまま走り、2件が重なった）
+  while ! lock_held; do
+    lock_log "WARNING: lost the lock before build; back to the queue"
+    wait_for_lock "$dir" || return 0
+  done
 
   # ビルド
   S_STATE="building"
@@ -538,8 +551,8 @@ cmd_submit() {
   local dir
   dir="$(job_dir "$id")"
   # 同じジョブIDの2回目以降は、何もせず今の状態を返す（再送・同時依頼で二重に走らせない）。
-  # mkdirが原子的なので、同時に2本来ても片方しか作れない
-  if ! mkdir "$dir" 2>/dev/null; then
+  # mkdir(2)が原子的なので、同時に2本来ても片方しか作れない（外部のmkdirは使わない。#5796）
+  if ! atomic_mkdir "$dir"; then
     cat >/dev/null # 送られてきたtarは読み捨てる
     if [ -f "$dir/status.json" ]; then
       printf 'DUPLICATE\n'
@@ -599,7 +612,13 @@ cmd_status() {
   valid_job_id "$id" || { printf 'invalid job id\n' >&2; return 64; }
   dir="$(job_dir "$id")"
   if [ ! -f "$dir/status.json" ]; then
-    printf '{"jobId":%s,"state":"unknown"}\n' "$(json_str "$id")"
+    # ディレクトリだけがあるのは、同じジョブIDの依頼がtarを受け取っている最中（同時の再送）。
+    # 「記録が無い」と返すと、重複で待つ側が先の依頼の結果を待たずに諦めてしまう
+    if [ -d "$dir" ]; then
+      printf '{"jobId":%s,"state":"queued"}\n' "$(json_str "$id")"
+    else
+      printf '{"jobId":%s,"state":"unknown"}\n' "$(json_str "$id")"
+    fi
     return 0
   fi
   # 実行中のはずなのにworkerが居ない（Macの再起動など）なら、そのことを返す
