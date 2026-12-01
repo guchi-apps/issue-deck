@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { recoverLostIntegrationRetries } from "@/lib/dispatch/release-verify-jobs";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { createComment } from "@/lib/github/issues-api";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
@@ -67,6 +68,11 @@ const ROW_SELECT = {
 } as const;
 
 export async function runReleaseAutopilotSweep(now: Date = new Date()): Promise<{ scanned: number; actions: AutopilotSweepAction[] }> {
+  // 統合検証のやり直しが元のジョブの終了後に失敗して取り残した記録を、候補を読む前に復旧する（#5808）。
+  // 放置すると統合検証が「待機中」のまま進まず、期限切れまで止まって見えない
+  await recoverLostIntegrationRetries(now).catch((error: unknown) => {
+    console.error("[runReleaseAutopilotSweep] 統合検証の取り残しを復旧できませんでした", error);
+  });
   const rows: Row[] = await db.releaseCandidate.findMany({
     where: { activeKey: { not: null }, phase: { in: ["review", "preparing", "awaiting_approval"] }, currentRevision: { gt: 0 }, autoPublishUserId: { not: null }, autoPublishStoppedAt: null },
     select: ROW_SELECT,

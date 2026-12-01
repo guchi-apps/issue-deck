@@ -210,17 +210,7 @@ async function shouldRetryIntegration(
   if (status === "succeeded" && raw.state !== "failed") return false;
   const failure = [text(raw.message) || message, text(raw.summary)].filter(Boolean).join("\n");
   if (classifyIntegrationFailure(failure) !== "execution") return false;
-  const autopilot = await db.releaseCandidate.findFirst({
-    where: {
-      repositoryFullName: target.repoFullName,
-      activeKey: { not: null },
-      autoPublishUserId: { not: null },
-      autoPublishStoppedAt: null,
-      revisions: { some: { prNumber: target.prNumber } },
-    },
-    select: { id: true },
-  });
-  if (!autopilot) return false;
+  if (!(await isAutopilotTarget(target))) return false;
   const jobs = await db.dispatchJob.count({
     where: {
       kind: "RELEASE_VERIFY",
@@ -231,6 +221,21 @@ async function shouldRetryIntegration(
     },
   });
   return jobs === 1;
+}
+
+/** 「本番公開を開始」した全自動の候補（止まっていないもの）のPRか */
+async function isAutopilotTarget(target: ReleaseVerificationTarget): Promise<boolean> {
+  const autopilot = await db.releaseCandidate.findFirst({
+    where: {
+      repositoryFullName: target.repoFullName,
+      activeKey: { not: null },
+      autoPublishUserId: { not: null },
+      autoPublishStoppedAt: null,
+      revisions: { some: { prNumber: target.prNumber } },
+    },
+    select: { id: true },
+  });
+  return autopilot !== null;
 }
 
 /**
@@ -256,6 +261,93 @@ export async function retryReleaseVerifyJob(retry: ReleaseVerifyRetry, jobFinish
     message,
     body,
   );
+}
+
+/** やり直しの処理が走り終えるまで待つ時間。これより前に終わったジョブだけを取り残しとみなす */
+export const LOST_RETRY_GRACE_MS = 5 * 60 * 1000;
+/** 古い対象まで遡らない（取り残しは巡回が数分おきに拾うので、これより古いものは作り直し済みの対象） */
+const LOST_RETRY_LOOKBACK_MS = 2 * 24 * 60 * 60 * 1000;
+
+export type LostRetryRecovery = { target: ReleaseVerificationTarget; action: "requeued" | "settled" | "failed" };
+
+/**
+ * 統合検証のやり直し（#5784）が、元のジョブの終了後に失敗して取り残した記録を復旧する（#5808）。
+ *
+ * やり直しは元の失敗を保存せずに元のジョブを終了させるので、その後の積み直し・失敗の記録が両方とも
+ * 失敗する（プロセスの停止・DBエラー）と、記録は`waiting`/`running`のまま、結果を書くジョブも無くなる。
+ * 結果の報告が届いたジョブ（`SUCCEEDED`/`FAILED`）は**終了前に記録を保存する**（#5778）ので、
+ * 「最後のジョブが報告付きで終わっているのに記録が未完了」はこの取り残しだけで起きる。
+ *
+ * やり直しの条件（全自動の候補で、この対象のジョブが1件だけ）を今も満たせば積み直し、満たさない・
+ * 積めないときは元のジョブの報告を添えて`failed`にする（画面の再開・自動公開の停止判定が働くように）。
+ * 時間切れ・取り消しで終わったジョブは対象にしない（報告が無く、従来どおりの扱い）。
+ */
+export async function recoverLostIntegrationRetries(now: Date = new Date()): Promise<LostRetryRecovery[]> {
+  const graceDeadline = new Date(now.getTime() - LOST_RETRY_GRACE_MS);
+  const records = await db.releaseVerification.findMany({
+    where: {
+      kind: "integration",
+      state: { in: ["waiting", "running"] },
+      updatedAt: { lt: graceDeadline, gte: new Date(now.getTime() - LOST_RETRY_LOOKBACK_MS) },
+    },
+    select: { repoFullName: true, prNumber: true, baseSha: true, headSha: true },
+    take: 50,
+  });
+  const recovered: LostRetryRecovery[] = [];
+  for (const record of records) {
+    const target: ReleaseVerificationTarget = record;
+    try {
+      const action = await recoverLostIntegrationRetry(target, graceDeadline);
+      if (action) recovered.push({ target, action });
+    } catch (error) {
+      // 1件の障害で他の対象を止めない。次の巡回で拾い直す
+      console.error("[recoverLostIntegrationRetries]", target.repoFullName, target.prNumber, error);
+    }
+  }
+  return recovered;
+}
+
+async function recoverLostIntegrationRetry(
+  target: ReleaseVerificationTarget,
+  graceDeadline: Date,
+): Promise<LostRetryRecovery["action"] | null> {
+  const jobs = await db.dispatchJob.findMany({
+    where: {
+      kind: "RELEASE_VERIFY",
+      repositoryFullName: target.repoFullName,
+      prNumber: target.prNumber,
+      baseSha: target.baseSha,
+      headSha: target.headSha,
+    },
+    orderBy: { createdAt: "desc" },
+    select: { status: true, activeKey: true, finishedAt: true, message: true },
+  });
+  // 未依頼・実行中（積み直し済みを含む）は触らない
+  if (jobs.length === 0 || jobs.some((job) => job.activeKey !== null)) return null;
+  const latest = jobs[0];
+  if (latest.status !== "SUCCEEDED" && latest.status !== "FAILED") return null;
+  if (!latest.finishedAt || latest.finishedAt >= graceDeadline) return null;
+
+  if (jobs.length === 1 && (await isAutopilotTarget(target))) {
+    try {
+      await resetIntegrationVerification(target);
+      const result = await requestReleaseVerifyJob(target);
+      // 対象外・設定不足・ホスト無しは、requestReleaseVerifyJobが結果の記録まで済ませている
+      return result.ok && result.outcome !== "not_applicable" ? "requeued" : "settled";
+    } catch (error) {
+      console.error("[recoverLostIntegrationRetry] 統合検証を積み直せませんでした", target.repoFullName, target.prNumber, error);
+    }
+  }
+  // 元の失敗の文面を残す（実行先の問題の分類〈classifyIntegrationFailure〉に使われる）
+  const original = latest.message?.slice(0, 2000) ?? "理由は記録されていません";
+  const updated = await db.releaseVerification.updateMany({
+    where: { ...target, kind: "integration", state: { in: ["waiting", "running"] } },
+    data: {
+      state: "failed",
+      message: `統合検証のやり直しを積めないまま終わりました（元の失敗: ${original}）。統合検証を再開してください。`,
+    },
+  });
+  return updated.count > 0 ? "failed" : null;
 }
 
 const REPORTABLE_STATES = ["passed", "failed", "needs_check", "not_applicable"] as const;
