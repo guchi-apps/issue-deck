@@ -115,7 +115,8 @@ vi.mock("@/lib/release-publish-approval-run", () => ({
 }));
 
 import * as releaseApi from "@/lib/github/release-api";
-import { recheckRcProduction, reconcileRcFinalization, recordFinalizeReport, requestRcFinalize } from "@/lib/release-finalize-run";
+import { recheckRcProduction, reconcileRcFinalization, recordFinalizeReport, requestRcFinalize, revokeRcPublish } from "@/lib/release-finalize-run";
+import { revokePublishApproval } from "@/lib/release-publish-approval-run";
 
 const CALLER = "    inputs:\n      finalize_request:\n    with:\n      finalize-request: x\n";
 const BASE = "b".repeat(40);
@@ -757,5 +758,24 @@ describe("reconcileRcFinalization（版を上げた後のCI失敗。#5797）", (
     await reconcileRcFinalization(ctx, "c1");
 
     expect(mocks.candUpdateMany).toHaveBeenCalledWith({ where: { id: "c1", phase: "preparing" }, data: { phase: "awaiting_approval" } });
+  });
+});
+
+describe("revokeRcPublish（公開承認の取消で全自動も止める。#5809・#5812）", () => {
+  it("承認を取り消す前に、全自動を利用者の停止として記録する", async () => {
+    const revoke = vi.mocked(revokePublishApproval);
+    revoke.mockResolvedValue({ ok: true });
+    expect(await revokeRcPublish({ ...ctx, userId: "u1", candidateId: "c1" })).toMatchObject({ ok: true });
+    expect(mocks.candUpdateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "c1", repositoryFullName: "o/r" }),
+      data: expect.objectContaining({ autoPublishStopCode: "stopped_by_user" }),
+    });
+    expect(mocks.candUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(revoke.mock.invocationCallOrder[0]);
+  });
+
+  it("取り消せる承認が無くても、全自動は止めたままにする", async () => {
+    vi.mocked(revokePublishApproval).mockResolvedValue({ ok: false, error: "not_found" });
+    expect(await revokeRcPublish({ ...ctx, userId: "u1", candidateId: "c1" })).toMatchObject({ ok: false, error: "not_found" });
+    expect(mocks.candUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ autoPublishStopCode: "stopped_by_user" }) }));
   });
 });

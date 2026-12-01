@@ -114,6 +114,16 @@ describe("実行先の問題で止まった候補の自動再開（#5784）", ()
     expect(await advance({ status: "active", createdAt: new Date(NOW.getTime() - 7_200_000) })).toMatchObject([{ action: "approved" }]);
   });
 
+  it("再開より前に作った系列が再開後に人へ渡して止まれば、巡回が読んで止まる（#5812）", async () => {
+    candidateFindMany.mockReset();
+    const resumedAt = new Date(NOW.getTime() - 30_000);
+    candidateFindMany.mockResolvedValueOnce([{ ...row, autoPublishStoppedAt: null, autoPublishResumedAt: resumedAt }]).mockResolvedValueOnce([]);
+    runFindMany.mockResolvedValue([{ candidatePrNumber: 12, status: "needs_attention", stopReason: "fix_failed", stopDetail: null }]);
+    expect((await sweep()).actions).toMatchObject([{ action: "stop:run_stopped" }]);
+    expect(runFindMany.mock.calls[0][0].where.OR).toContainEqual({ status: "needs_attention", updatedAt: { gte: resumedAt } });
+    expect(requestRcFinalize).not.toHaveBeenCalled();
+  });
+
   it("mainが進んでいれば再開しない", async () => {
     mainSha.mockResolvedValue("c".repeat(40));
     expect((await sweep()).actions).toEqual([]);
