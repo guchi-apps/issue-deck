@@ -15,6 +15,7 @@ import {
   fetchReleaseCallerText,
 } from "@/lib/github/release-api";
 import {
+  CI_UNKNOWN_REASON,
   decideDevelopSync,
   developSyncBranchName,
   developSyncMarker,
@@ -203,7 +204,7 @@ function rememberAutoMergeDecision(fullName: string, status: DevelopSyncStatus):
 }
 
 /**
- * 同期PRへの直近の判定。`auto`は巡回が自動でマージする（待機中を含む）、`held`は人の対応が要る。
+ * 一覧・詳細に出す同期PRへの直近の判定。`auto`は巡回が自動でマージする（待機中を含む）、`held`は人の対応が要る。
  * 判定が無い・PR番号かHEADが違うときはnull（一覧は従来の表示にする）
  */
 export function developSyncAutoMergeOutlook(
@@ -215,6 +216,8 @@ export function developSyncAutoMergeOutlook(
   if (!entry || entry.number !== pullRequestNumber || entry.headSha !== headSha) return null;
   const { decision } = entry;
   if (decision.ok) return { status: "auto", reason: "条件を満たしています。次の巡回でdevelopへ自動でマージします" };
+  // チェックがまだ無い・取得に失敗しただけの停止は、表示では待ちにする（#5799。60分の上限は表示側が掛ける）
+  if (decision.reason === CI_UNKNOWN_REASON) return { status: "auto", reason: "CIの状態の反映を待っています" };
   return decision.waiting ? { status: "auto", reason: decision.reason } : { status: "held", reason: decision.reason };
 }
 
@@ -253,11 +256,22 @@ async function syncGithubAutoMerge(ctx: Context, pr: DevelopSyncPullRequest, dec
   }
 }
 
+/** リポジトリごとの実行中の`ensureDevelopSync`。後から来た呼び出しは前の完了を待つ */
+const inFlight = new Map<string, Promise<unknown>>();
+
 /**
  * 同期を確かめ、未同期で同期PRが無ければ作る。**例外を投げない**（呼び出し元の公開処理・巡回を止めない）。
- * 同じmainへの同期PRはブランチ名が同じなので、巡回が重なっても1本にしかならない
+ * 巡回と公開処理が同時に呼んでもPRが2本にならないよう、リポジトリごとに直列で実行する（#5799。
+ * 同じheadでも1秒差の作成は両方通ることがある。本番は1プロセス）
  */
-export async function ensureDevelopSync(ctx: Context, options: { autoMerge?: boolean } = {}): Promise<DevelopSyncStatus> {
+export function ensureDevelopSync(ctx: Context, options: { autoMerge?: boolean } = {}): Promise<DevelopSyncStatus> {
+  const fullName = fullNameOf(ctx);
+  const run = (inFlight.get(fullName) ?? Promise.resolve()).then(() => runEnsureDevelopSync(ctx, options));
+  inFlight.set(fullName, run);
+  return run;
+}
+
+async function runEnsureDevelopSync(ctx: Context, options: { autoMerge?: boolean }): Promise<DevelopSyncStatus> {
   const fullName = fullNameOf(ctx);
   try {
     const observation = await observeDevelopSync(ctx);
@@ -327,4 +341,5 @@ export function resetDevelopSyncStateForTest(): void {
   createFailures.clear();
   lastSweptAt.clear();
   autoMergeDecisions.clear();
+  inFlight.clear();
 }
