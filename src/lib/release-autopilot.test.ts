@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { AUTOPILOT_TTL_MS, decideAutopilot, decideAutoResume, type AutopilotInput, type AutoResumeInput } from "@/lib/release-autopilot";
+import {
+  AUTOPILOT_TTL_MS,
+  autopilotRunWindow,
+  decideAutopilot,
+  decideAutoResume,
+  isAwaitingAutoResume,
+  type AutopilotInput,
+  type AutoResumeInput,
+} from "@/lib/release-autopilot";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 const createdAt = new Date("2026-11-28T00:00:00Z");
@@ -173,5 +181,47 @@ describe("decideAutoResume", () => {
     ["取り込み中", { hasPendingRevision: true }],
   ])("%sときは再開しない", (_label, over) => {
     expect(resume(over)).toBe(false);
+  });
+});
+
+describe("isAwaitingAutoResume（再開待ちの予告。#5812）", () => {
+  const awaiting = (over: Partial<Parameters<typeof isAwaitingAutoResume>[0]> = {}) =>
+    isAwaitingAutoResume({
+      now: new Date(createdAt.getTime() + 60_000),
+      startedAt: createdAt,
+      stopCode: "integration_environment",
+      stoppedHeadSha: "h1",
+      stoppedBaseSha: "m1",
+      current: { headSha: "h1", baseSha: "m1" },
+      candidateRunStatus: "needs_attention",
+      ...over,
+    });
+
+  it("停止時と同じ対象のままなら予告する。今の対象が読めなければ変化を判定しない", () => {
+    expect(awaiting()).toBe(true);
+    expect(awaiting({ current: null, candidateRunStatus: undefined })).toBe(true);
+  });
+
+  it.each<[string, Partial<Parameters<typeof isAwaitingAutoResume>[0]>]>([
+    ["headが変わった", { current: { headSha: "h2", baseSha: "m1" } }],
+    ["baseが変わった", { current: { headSha: "h1", baseSha: "m2" } }],
+    ["利用者が系列を止めた", { candidateRunStatus: "stopped" }],
+    ["開始から24時間を過ぎた", { now: new Date(createdAt.getTime() + AUTOPILOT_TTL_MS) }],
+    ["別の理由の停止", { stopCode: "stopped_by_user" }],
+  ])("%sときは予告しない（decideAutoResumeが再開しない）", (_label, over) => {
+    expect(awaiting(over)).toBe(false);
+  });
+});
+
+describe("autopilotRunWindow（全自動が見る完了系列の範囲。#5812）", () => {
+  const since = new Date("2026-12-01T00:00:00Z");
+
+  it("再開後に作った系列・止めた系列・人へ渡した系列を読む", () => {
+    expect(autopilotRunWindow(since)).toEqual([
+      { createdAt: { gte: since } },
+      { status: "stopped", stoppedAt: { gte: since } },
+      // needs_attentionはstoppedAtを持たないので、終端になった時刻をupdatedAtで見る
+      { status: "needs_attention", updatedAt: { gte: since } },
+    ]);
   });
 });
