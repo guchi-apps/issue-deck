@@ -8,6 +8,7 @@ import { ProductionVerificationBox } from "@/components/dashboard/release-rc-pro
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDateTime, formatMonthDayTime } from "@/lib/format-date-time";
+import { FINAL_CI_STOP_LABEL } from "@/lib/release-final-ci";
 import { decideConflictBlock, FINALIZE_STATUS_LABEL, PENDING_CONFLICT_PUBLISH_NOTE, FINALIZE_START_ERROR_LABEL, REVERIFY_PHASE_LABEL, type ReverifyPhase } from "@/lib/release-finalize";
 import type { RcFinalizationOverview, RcFinalizationView } from "@/lib/release-finalize-run";
 import type { PublishApprovalView } from "@/lib/release-publish-approval-run";
@@ -554,10 +555,12 @@ function ApprovalBox({
   canResume,
   onRevoke,
   onResume,
+  resumeLabel,
 }: {
   approval: PublishApprovalView;
   busy: boolean;
   canResume: boolean;
+  resumeLabel: string;
   onRevoke: () => void;
   onResume: () => void;
 }) {
@@ -587,7 +590,7 @@ function ApprovalBox({
         <div className="flex flex-wrap gap-2">
           {canResume && (
             <Button size="sm" onClick={onResume} disabled={busy}>
-              自動公開を再開
+              {resumeLabel}
             </Button>
           )}
           <Button size="sm" variant="outline" onClick={onRevoke} disabled={busy}>
@@ -729,6 +732,8 @@ export function ReleaseRcFinalizePanel({
   const current = finalization.current;
   const approval = finalization.approval ?? null;
   const approvalLive = approval !== null && (approval.status === "active" || approval.status === "merging");
+  // 版を上げた後のCIで止まっている内容（#5797）
+  const ciFailure = current?.ciFailure ?? null;
   const reflecting = pending?.stage === "reflecting";
 
   // 新しい応答が届いてもまだ反映されていなければ、少し待って取り直す。応答が返る前には頼まない
@@ -1003,7 +1008,7 @@ export function ReleaseRcFinalizePanel({
 
       {!beforeStart && <VersionBox finalization={current && current.status !== "superseded" ? current : null} plannedKind={plannedKind} mainVersion={finalization.mainVersion} repositoryFullName={repositoryFullName} />}
 
-      {approval && <ApprovalBox approval={approval} busy={busy} canResume={canResume} onRevoke={revoke} onResume={resume} />}
+      {approval && <ApprovalBox approval={approval} busy={busy} canResume={canResume} onRevoke={revoke} onResume={resume} resumeLabel={ciFailure ? "失敗した検査を再実行して公開を続ける" : "自動公開を再開"} />}
 
       {productionStop && ["deploying", "verifying_production"].includes(candidate.phase) && (
         <div className="flex flex-col gap-2 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-[12px]" role="alert" data-testid="release-rc-production-stopped">
@@ -1024,6 +1029,23 @@ export function ReleaseRcFinalizePanel({
         <p className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-[12px] text-destructive" role="alert">
           {current.failureReason}。同じ候補の修正工程へ戻しました。予約した版は保ち、版は増やしません。
         </p>
+      )}
+      {/* 進捗カードが再開を出している間は、同じ内容をカードが持つ */}
+      {ciFailure && !resumeInCard && (
+        <div className="flex flex-col gap-1 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-[12px]" role="alert" data-testid="release-rc-final-ci-failed">
+          <p className="font-semibold text-destructive">版を上げた後のCIが失敗して止まっています（{FINAL_CI_STOP_LABEL[ciFailure.reason]}）</p>
+          <ul className="flex flex-col gap-0.5">
+            {ciFailure.checks.map((check, i) => (
+              <li key={`${check.name}-${i}`} className="break-words">
+                {check.url ? (
+                  <a href={check.url} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline">{check.name}のログ ↗</a>
+                ) : (
+                  check.name
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {current && current.status === "applied" && current.failureReason && (
         <p className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-[12px] text-destructive" role="alert">

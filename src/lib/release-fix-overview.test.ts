@@ -258,6 +258,11 @@ describe("describeFixOverview 現在の結果と公開工程（#4635）", () => 
     expect(o.pill).toBe("公開準備中");
     expect(o.autoProgress).toBe(true);
   });
+  it("自動公開が止まっている間は、公開準備へ進めると言わない（#5797）", () => {
+    const o = describeFixOverview({ series: null, checks: checks(), publishBlock: { next: "verify", message: "公開準備がまだです" }, autoStopped: true });
+    expect(o.headline).toContain("自動公開は止まっています");
+    expect(o.headline).not.toContain("公開準備へ進めます");
+  });
   it("公開できる工程（publishBlockなし）は従来どおり公開操作待ち", () => {
     expect(describeFixOverview({ series: null, checks: checks() }).pill).toBe("公開操作待ち");
   });

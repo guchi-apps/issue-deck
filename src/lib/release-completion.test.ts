@@ -652,6 +652,17 @@ describe("公開承認（#4666）から始めた系列", () => {
     expect(decision).toEqual({ action: "stop", reason: "finalize_failed", detail: "リリースworkflowを起動できませんでした" });
   });
 
+  it("版を上げた後のCIで止まったら、理由を示して止める（#5797）", () => {
+    const decision = decideReleaseCompletion(approvalRun(), {
+      now,
+      candidate: openCandidate,
+      series: null,
+      checks: passed,
+      finalization: { phase: "preparing", applied: null, finalCiFailure: "unit-tests (2)：再実行しても失敗しました" },
+    });
+    expect(decision).toEqual({ action: "stop", reason: "final_ci_failed", detail: "unit-tests (2)：再実行しても失敗しました" });
+  });
+
   it("修正Issueを起動しない", () => {
     const decision = decideReleaseCompletion(approvalRun(), { now, candidate: openCandidate, series: series(), checks: null, finalization: preparing });
     expect(decision).toEqual({ action: "wait", status: "fixing", note: null });

@@ -3,6 +3,7 @@
  * だけから作る。**進捗率・残り時間は作らない**（数が分かるものの件数と経過時間だけを出す）。
  * mainマージ後（本番反映・稼働確認。#5765）は稼働確認の記録を出し、止まっていても内訳は残す。
  */
+import { FINAL_CI_STOP_LABEL, type FinalCiFailure } from "@/lib/release-final-ci";
 import type { RcCiCheck, RcFinalizationOverview } from "@/lib/release-finalize-run";
 import { formatTimeOfDay } from "@/lib/format-date-time";
 import { PRODUCTION_STOP_TEXT, type ProductionStopReason } from "@/lib/release-production-stop";
@@ -243,6 +244,24 @@ function productionDetails(input: AutoPublishDetailInput): AutoPublishDetails {
   return { details, loading: false, elapsed: null };
 }
 
+/** 版を上げた後のCIで止まったときの内訳。失敗した検査の名前とログへのリンクを出す（#5797） */
+function finalCiFailureDetails(version: string | null, failure: FinalCiFailure): AutoPublishDetails {
+  return {
+    loading: false,
+    elapsed: null,
+    details: [
+      { label: "版の確定", state: "done", value: version ? `v${version}` : "完了" },
+      {
+        label: "CIとビルド",
+        state: "failed",
+        value: "失敗",
+        note: FINAL_CI_STOP_LABEL[failure.reason],
+        children: failure.checks.map((check) => ({ label: check.name, href: check.url, state: "failed" as const, value: "失敗" })),
+      },
+    ],
+  };
+}
+
 export function describeAutoPublishDetails(input: AutoPublishDetailInput): AutoPublishDetails {
   const pending = input.revisions?.filter((revision) => revision.status === "requested").at(-1);
   if (input.phase === "review") {
@@ -258,6 +277,8 @@ export function describeAutoPublishDetails(input: AutoPublishDetailInput): AutoP
     return { details: rows, loading: input.running && input.verification === null, elapsed: null };
   }
   if (input.phase === "deploying" || input.phase === "verifying_production") return productionDetails(input);
+  const current = input.finalization?.current;
+  if (input.phase === "preparing" && current?.ciFailure) return finalCiFailureDetails(current.version, current.ciFailure);
   if (!input.running) return NONE;
   if (input.phase === "creating") {
     return {

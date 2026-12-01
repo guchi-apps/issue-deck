@@ -18,6 +18,8 @@ import {
   isAncestorCommit,
 } from "@/lib/github/release-api";
 import { isUniqueConstraintError } from "@/lib/prisma-error";
+import { clearFinalCiFailure, handleFinalCiFailure, rerunFinalCi } from "@/lib/release-final-ci-run";
+import { describeFinalCiFailure, parseFinalCiRecord, type FinalCiFailure } from "@/lib/release-final-ci";
 import { autopilotGuardWhere, markAutopilotStoppedByUser, type AutopilotGuard } from "@/lib/release-autopilot-guard";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
 import {
@@ -127,12 +129,14 @@ export type RcFinalizationView = {
   files: { path: string; category: string }[];
   runUrl: string | null;
   failureReason: string | null;
+  /** 版を上げた後のCIで止まっている理由と失敗した検査（#5797）。止まっていなければnull */
+  ciFailure?: FinalCiFailure | null;
   createdAt: string;
   appliedAt: string | null;
 };
 
 /** 最終CIのジョブ1件（画面の内訳用。#5759） */
-export type RcCiCheck = Pick<RollupCiCheck, "name" | "status" | "conclusion" | "startedAt" | "completedAt" | "htmlUrl">;
+export type RcCiCheck = Pick<RollupCiCheck, "name" | "status" | "conclusion" | "startedAt" | "completedAt" | "htmlUrl" | "runId">;
 
 export type RcFinalizationChecks = {
   /** バンプ後のheadの最終CI・ビルド */
@@ -166,6 +170,12 @@ export type RcFinalizationOverview = {
   production?: RcProductionView | null;
 };
 
+/** 適用済みの公開準備が、版を上げた後のCIで止まっていればその内容 */
+function finalCiFailureOf(row: { status: string; finalHeadSha: string | null; finalCi?: unknown }): FinalCiFailure | null {
+  const record = parseFinalCiRecord(row.finalCi);
+  return row.status === "applied" && record?.headSha === row.finalHeadSha ? (record?.failure ?? null) : null;
+}
+
 function toView(row: FinalizationRow, reservation: { status: string } | null): RcFinalizationView {
   const diff = Array.isArray(row.diffFiles) ? (row.diffFiles as { path: string; category: string }[]) : [];
   return {
@@ -186,6 +196,7 @@ function toView(row: FinalizationRow, reservation: { status: string } | null): R
     files: diff.filter((f) => typeof f?.path === "string"),
     runUrl: row.runUrl,
     failureReason: row.failureReason,
+    ciFailure: finalCiFailureOf(row),
     createdAt: row.createdAt.toISOString(),
     appliedAt: row.appliedAt?.toISOString() ?? null,
   };
@@ -515,6 +526,8 @@ export async function approveRcPublish(
   const active = await db.releasePublishApproval.findUnique({ where: { activeKey: candidate.id } });
   if (active && active.status === "merging") return { ok: false, error: "already_publishing" };
   if (active) {
+    const rerun = await rerunFinalCi(ctx, candidate.id);
+    if (!rerun.ok) return { ok: false, error: "pull_request_unobserved", message: rerun.message };
     const ensured = await ensurePublishApprovalRun(ctx, active.id);
     if (!ensured.ok) return { ok: false, error: ensured.error === "approval_not_active" ? "approval_invalid" : ensured.error, message: ensured.message };
     return { ok: true, finalizationId: latest?.id ?? "", existing: true, approvalId: active.id };
@@ -548,6 +561,8 @@ export async function approveRcPublish(
     now: new Date(),
   });
   if (prepared.kind === "conflict") return { ok: false, error: prepared.error, message: prepared.message };
+  const rerun = await rerunFinalCi(ctx, candidate.id);
+  if (!rerun.ok) return { ok: false, error: "pull_request_unobserved", message: rerun.message };
   let approvalId: string;
   try {
     approvalId = await db.$transaction((tx) => commitPublishApproval(tx, prepared));
@@ -839,13 +854,14 @@ async function evaluateChecks(ctx: Context, row: FinalizationRow, pull: PullDeta
   const reverify = describeReverifyItems(gate.views, reviewStage);
   return {
     ciState,
-    ciChecks: (ci?.ciChecks ?? []).map(({ name, status, conclusion, startedAt, completedAt, htmlUrl }) => ({
+    ciChecks: (ci?.ciChecks ?? []).map(({ name, status, conclusion, startedAt, completedAt, htmlUrl, runId }) => ({
       name,
       status,
       conclusion,
       startedAt,
       completedAt,
       htmlUrl,
+      runId,
     })),
     draft: pull.draft,
     pendingReverify,
@@ -933,10 +949,20 @@ export async function reconcileRcFinalization(ctx: Context, candidateId: string)
       if (nodeId) await markPullRequestReadyForReview(nodeId, ctx.token).catch((error: unknown) => console.error("[release-finalize] ready化に失敗", error));
     }
     const checks = await evaluateChecks(ctx, current, pull);
-    if (checks.ciState === "failure" || checks.pendingReverify.length > 0 && (await reverifyFailed(ctx, current))) {
+    if (checks.pendingReverify.length > 0 && (await reverifyFailed(ctx, current))) {
       await returnToReview("バンプ後の最終検証が失敗したため、同じ候補の修正工程へ戻します", "failed");
       return;
     }
+    // CIの失敗は修正工程へ戻さず、最終検証のまま失敗ジョブを1回だけ再実行する（#5797）
+    if (checks.ciState === "failure") {
+      if (phase === "awaiting_approval") await setPhase(candidate.id, "awaiting_approval", "preparing");
+      // baseが変わっていないと確かめられないときは何もしない
+      if (!mainSha) return;
+      const labels = ((pull as { labels?: { name?: string }[] }).labels ?? []).map((l) => l.name ?? "");
+      await handleFinalCiFailure(ctx, { candidate, row: current, checks: checks.ciChecks ?? [], labels });
+      return;
+    }
+    if (checks.ciState === "success") await clearFinalCiFailure(current);
     if (phase === "preparing" && checks.readiness.ready) await setPhase(candidate.id, "preparing", "awaiting_approval");
     return;
   }
@@ -1180,6 +1206,7 @@ export async function loadFinalizationSnapshot(
   applied: { preHeadSha: string; finalHeadSha: string; finalBaseSha: string } | null;
   bumps: { preHeadSha: string; finalHeadSha: string; finalBaseSha: string }[];
   latest: { status: string; failureReason: string | null } | null;
+  finalCiFailure: string | null;
   pending: { preHeadSha: string } | null;
   aiReviewWaiver: { preHeadSha: string; finalHeadSha: string | null } | null;
 } | null> {
@@ -1201,6 +1228,7 @@ export async function loadFinalizationSnapshot(
   return {
     candidateId: revision.candidate.id,
     latest: newest ? { status: newest.status, failureReason: newest.failureReason } : null,
+    finalCiFailure: ((failure) => (failure ? describeFinalCiFailure(failure) : null))(newest ? finalCiFailureOf(newest) : null),
     // バンプのpushから取り込みまでの間、完了系列が候補の変化として止めないため（#5424）
     pending: newest && newest.status === "requested" ? { preHeadSha: newest.preHeadSha } : null,
     // 全体レビューを外した公開準備（#4807）。失敗・期限切れで修正工程へ戻ったものは、次の公開準備で明示し直す

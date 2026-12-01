@@ -16,6 +16,7 @@ import {
 import { autopilotGuardWhere, markAutopilotStoppedByUser, type AutopilotGuard } from "@/lib/release-autopilot-guard";
 import { RELEASE_COMPLETION_SCOPE_READY, releaseCompletionStopMessage } from "@/lib/release-completion";
 import { startReleaseCompletionRun, stopReleaseCompletionRun } from "@/lib/release-completion-run";
+import { rerunFinalCi } from "@/lib/release-final-ci-run";
 import { requestRcFinalize } from "@/lib/release-finalize-run";
 import { ensurePublishApprovalRun, revokePublishApproval } from "@/lib/release-publish-approval-run";
 import { loadRcOverview, type Context } from "@/lib/release-rc-run";
@@ -401,6 +402,11 @@ export async function resumeReleaseAutopilot(input: Context & { userId: string; 
   const approval = await db.releasePublishApproval.findUnique({ where: { activeKey: row.id }, select: { id: true, status: true } });
   if (row.phase !== "review" && approval?.status !== "active") {
     return { ok: false, error: "not_resumable", message: "公開承認が残っていないため再開できません。改めて公開承認するか、候補を取り消して作り直してください" };
+  }
+  // 版を上げた後のCIで止まった候補は、失敗した検査を走り直させてから続ける（#5797）
+  if (row.phase !== "review") {
+    const rerun = await rerunFinalCi(input, row.id, now);
+    if (!rerun.ok) return { ok: false, error: "not_resumable", message: rerun.message };
   }
   await db.releaseCandidate.updateMany({
     where: { id: row.id, autoPublishStoppedAt: { not: null } },

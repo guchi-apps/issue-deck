@@ -31,6 +31,7 @@ import { isReleaseFixActive } from "@/lib/release-fix-series";
 import { findStalledFix } from "@/lib/release-stalled-fix";
 import { sendReleaseCandidateFailurePush } from "@/lib/notifications/release-completion-stop-push";
 import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
+import { parseFinalCiRecord } from "@/lib/release-final-ci";
 import {
   buildRcFinalizeContract,
   canCancelRc,
@@ -412,6 +413,17 @@ async function relatedFixPrNumbers(
   };
 }
 
+/** 適用済みの最新の公開準備が、版を上げた後のCIで止まっているか（#5797） */
+async function hasFinalCiFailure(candidateId: string): Promise<boolean> {
+  const row = await db.releaseCandidateFinalization.findFirst({
+    where: { candidateId, status: "applied" },
+    orderBy: { createdAt: "desc" },
+    select: { finalHeadSha: true, finalCi: true },
+  });
+  const record = parseFinalCiRecord(row?.finalCi);
+  return Boolean(record?.failure) && record?.headSha === row?.finalHeadSha;
+}
+
 async function buildCandidateView(ctx: Context, row: CandidateRow): Promise<RcCandidateView> {
   const phase = parseRcPhase(row.phase) ?? "review";
   const applied = row.revisions.filter((r) => r.status === "applied");
@@ -460,6 +472,7 @@ async function buildCandidateView(ctx: Context, row: CandidateRow): Promise<RcCa
     gate,
     fixInProgress: fix.active,
     reviewStage,
+    finalCiFailed: phase === "preparing" ? await hasFinalCiFailure(row.id).catch(() => false) : false,
   });
   const frozenPrs = jsonArray<FrozenPr>(row.frozenPrs);
   const imported = applied.flatMap((r) => jsonArray<ImportedPr>(r.importedPrs).map((p) => p.number));
