@@ -18,7 +18,7 @@ import {
   isAncestorCommit,
 } from "@/lib/github/release-api";
 import { isUniqueConstraintError } from "@/lib/prisma-error";
-import { autopilotGuardWhere, type AutopilotGuard } from "@/lib/release-autopilot-guard";
+import { autopilotGuardWhere, markAutopilotStoppedByUser, type AutopilotGuard } from "@/lib/release-autopilot-guard";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
 import {
   buildInheritanceEvidence,
@@ -565,6 +565,8 @@ export async function approveRcPublish(
 
 /** 自動公開の取消（#4666）。本番マージの確保より前だけ取り消せる */
 export async function revokeRcPublish(input: Context & { userId: string; candidateId: string }): Promise<FinalizeMutationResult> {
+  // 全自動が承認を出し直さないよう、先に利用者の停止にする（確定中の巡回とは候補行で競合する。#5809）
+  await markAutopilotStoppedByUser(fullNameOf(input), input.candidateId, new Date());
   const result = await revokePublishApproval({ repositoryFullName: fullNameOf(input), candidateId: input.candidateId, userId: input.userId });
   if (result.ok) return { ok: true, finalizationId: "", existing: true };
   if (result.error === "already_publishing") return { ok: false, error: "already_publishing" };
