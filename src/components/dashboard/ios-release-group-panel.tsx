@@ -176,10 +176,10 @@ export function IosReleaseGroupPanel({
     runs: data.runs,
     sha,
   });
-  const latestRun = data.runs[0];
   const launching = launchedAt !== null;
   const canDispatch = (state.kind === "ready" || state.kind === "failed") && !launching;
-  const canForceDispatch = state.kind === "not-needed" && !launching;
+  // サーバーはWebの本番デプロイが成功していないと起動を断るので、押せる形では出さない
+  const canForceDispatch = state.kind === "not-needed" && release.webDeploy === "success" && !launching;
 
   async function dispatch(force = false) {
     setSubmitting(true);
@@ -241,15 +241,11 @@ export function IosReleaseGroupPanel({
       label = <span>iOS未配布（更新の要否は起動後に判定されます）</span>;
   }
 
-  // 内訳に出す実行。実行中があればそれ、失敗ならその版の失敗した実行、それ以外は直近の実行
-  const detailRun =
-    (state.kind === "running"
-      ? data.runs.find((run) => run.status !== "completed")
-      : state.kind === "failed"
-        ? data.runs.find((run) => run.headSha === sha)
-        : undefined) ?? latestRun;
+  // この版の実行。内訳に出すのはこれと実行中のものだけで、前の版の結果は出さない（見出しと食い違う。#5788）
+  const shaRun = data.runs.find((run) => run.headSha === sha);
+  const detailRun = state.kind === "running" ? data.runs.find((run) => run.status !== "completed") : shaRun;
   const trackedIssue = data.trackedIssue ?? null;
-  const failedRun = state.kind === "failed" ? data.runs.find((run) => run.headSha === sha) : undefined;
+  const failedRun = state.kind === "failed" ? shaRun : undefined;
   function draftFixIssue() {
     if (!onDraftFixIssue || !failedRun) return;
     const failedStage = failedRun.stages.find((stage) => stage.state === "failure")?.label ?? null;
@@ -383,8 +379,7 @@ export function IosReleaseGroupPanel({
 
   if (summary) {
     // この版の実行（失敗・完了の時刻と、失敗時の段階・理由を読む）。実行中は版を問わず走っているもの
-    const versionRun =
-      state.kind === "running" ? data.runs.find((run) => run.status !== "completed") : data.runs.find((run) => run.headSha === sha);
+    const versionRun = detailRun;
     const headline = describeIosDistributionHeadline(
       state,
       versionRun?.stages ?? null,
@@ -532,8 +527,8 @@ export function IosReleaseGroupPanel({
       </div>
       {(error || actionError) && <p className="text-destructive">{error ?? actionError}</p>}
       {detail}
-      {state.kind === "not-needed" && latestRun && (
-        <GithubReferenceLink href={latestRun.htmlUrl} className="self-start underline underline-offset-2">
+      {state.kind === "not-needed" && shaRun && (
+        <GithubReferenceLink href={shaRun.htmlUrl} className="self-start underline underline-offset-2">
           判定の詳細を開く
         </GithubReferenceLink>
       )}

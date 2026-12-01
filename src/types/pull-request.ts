@@ -130,7 +130,13 @@ export type ReleaseRcFacts = {
     stopMessage: string | null;
   } | null;
   /** 最新の公開準備（正式バンプ・最終検証）。無ければnull */
-  finalization: { status: string; failureReason: string | null; updatedAt: string } | null;
+  finalization: {
+    status: string;
+    failureReason: string | null;
+    updatedAt: string;
+    /** この公開準備で確定した版（適用済みのときだけ。`v`なし）。古い応答には無い（#5788） */
+    version?: string | null;
+  } | null;
   /** 稼働確認が止まった理由の短い名前。止まっていなければnull */
   productionStopLabel: string | null;
   /** 本番公開の全自動が動いている。指摘の扱い・公開承認を利用者の番にしない */

@@ -150,6 +150,15 @@ describe("judgeIosReleasePanel", () => {
       kind: "not-needed",
     });
   });
+  it("この版が更新不要と判定済みなら、Webのデプロイ待ちより優先する（#5788）", () => {
+    const skipped = run({ verdict: { kind: "skipped" } });
+    expect(judgeIosReleasePanel({ ...base, webDeploy: "pending", runs: [skipped] })).toEqual({ kind: "not-needed" });
+    // 前の版の更新不要は持ち込まない
+    expect(judgeIosReleasePanel({ ...base, webDeploy: "pending", runs: [{ ...skipped, headSha: "zzz" }] })).toEqual({
+      kind: "awaiting-web",
+      failed: false,
+    });
+  });
   it("失敗は失敗段階つき。別コミットのrunは対象外", () => {
     expect(
       judgeIosReleasePanel({ ...base, runs: [run({ verdict: { kind: "failed", failedStage: "署名" } })] }),

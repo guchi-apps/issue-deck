@@ -13,7 +13,12 @@ import {
   isMergeJudgementPending,
 } from "@/lib/pull-request-list";
 import { resolveReleaseStageBadges } from "@/lib/release-stage-badges";
-import { isReleaseJourneyNeedingUser, resolveReleaseJourney, type ReleaseJourney } from "@/lib/release-journey";
+import {
+  isReleaseJourneyMerged,
+  isReleaseJourneyNeedingUser,
+  resolveReleaseJourney,
+  type ReleaseJourney,
+} from "@/lib/release-journey";
 import { summarizePullRequestHealth, type PullRequestHealthSummary } from "@/lib/pull-request-health";
 import { describeProductionSuspension } from "@/lib/release-verification-config";
 import {
@@ -655,13 +660,16 @@ function buildRepository({
   // 畳んだ行・ヘッダー件数の状態集計は本番リリース工程（バンプPR・リリースPR）だけを数える（#4540）。
   // 通常PRのCI・レビュー・コンフリクト・修正状態はPR一覧・PR詳細が持つ。
   const baseMergeTarget = resolveReleaseMergeTarget(releasePullRequest, bumpPullRequest);
-  const releaseJourney = resolveReleaseJourney({
-    bumpPullRequest,
-    candidatePullRequest: releasePullRequest,
-    mergeTarget: baseMergeTarget,
-    deploy: deployState,
-    detached: branchStatus?.releaseRc?.facts ?? null,
-  });
+  const releaseJourney = fillMergedJourneyVersion(
+    resolveReleaseJourney({
+      bumpPullRequest,
+      candidatePullRequest: releasePullRequest,
+      mergeTarget: baseMergeTarget,
+      deploy: deployState,
+      detached: branchStatus?.releaseRc?.facts ?? null,
+    }),
+    releases.at(-1)?.pullRequest ?? null,
+  );
   const summarizedPullRequests = [
     ...(releasePullRequest ? [releasePullRequest] : []),
     ...(bumpPullRequest ? [bumpPullRequest] : []),
@@ -942,6 +950,19 @@ export function latestReleaseMergedAtByRepository(
     }
   }
   return byRepository;
+}
+
+/**
+ * mainマージ後で記録から版が分からない工程へ、直近にマージしたリリースPRの**タイトルの版**を入れる（#5788）。
+ * 直近に公開した版（`releasedVersion`）で補った値は使わない——RCはタイトルに版が無く、マージ直後はまだ
+ * 前の版のままなので、分からないままにする
+ */
+function fillMergedJourneyVersion(
+  journey: ReleaseJourney | null,
+  latestMergedRelease: PullRequestSummary | null,
+): ReleaseJourney | null {
+  if (!journey || journey.version !== null || !latestMergedRelease || !isReleaseJourneyMerged(journey)) return journey;
+  return { ...journey, version: releaseVersionFromTitle(latestMergedRelease.title) };
 }
 
 /**

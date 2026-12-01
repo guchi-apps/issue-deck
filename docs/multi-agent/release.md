@@ -1405,6 +1405,12 @@ callerへの`finalize_request`の配線と実リポジトリでの通し確認�
 - ヘッダーの件数
 - 件数API（`release-pending-merges`）・通知ベル・Push通知（`release-merge-push.ts`）
 
+### mainマージ後の版とiOS配布欄（#5788）
+
+- **mainマージ後の版は`journey.version`を読む。** マージ後は「次のリリース」の束が消える（次の変更の束があれば別物）ため、束の版は使わない。値は候補の公開準備の版（`ReleaseRcFacts.finalization.version`）、記録が無ければマージしたリリースPRのタイトルの版
+- **`repository.release.latestVersion`で代用しない。** RCはタイトルに版が無く、公開した版（`consumed`の予約）で補う。段階が`deploying`へ進むまでは**直前に公開した版**のままで、その間は候補の記録も引けない（`loadDetachedRcFacts`は`preparing`・`awaiting_approval`を読まない）
+- **iOS配布の欄に出すrunは、その版（`headSha`が束のmergeコミット）のものと実行中のものだけ。** iOS配布はWebのデプロイ成功後に起動するので、デプロイ中の直近のrunは前の版のもの
+
 ### 工程の区切り
 
 区切りは**固定の7つ**: 作成→RC検証→公開承認→最終検証→mainマージ→本番反映→稼働確認。承認の前後で区切りの数・名前を変えない。
