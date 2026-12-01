@@ -92,7 +92,12 @@ async function buildFacts(rows: CandidateRow[], options: { keyWithoutPullRequest
           }
         : null,
       finalization: finalization
-        ? { status: finalization.status, failureReason: finalization.failureReason, updatedAt: finalization.updatedAt.toISOString() }
+        ? {
+            status: finalization.status,
+            failureReason: finalization.failureReason,
+            updatedAt: finalization.updatedAt.toISOString(),
+            version: finalization.status === "applied" ? finalization.reservedVersion : null,
+          }
         : null,
       productionStopLabel: stopReason ? PRODUCTION_STOP_TEXT[stopReason].label : null,
       autoPublishActive: row.autoPublishUserId !== null && row.autoPublishStoppedAt === null,

@@ -121,7 +121,7 @@ import { describeBranchFlow, type BranchFlowGuidanceKind } from "@/lib/branch-fl
 import { selectBranchViewRepositories, type BranchViewMode } from "@/lib/branch-view-visibility";
 import { useTriggerPending } from "@/hooks/use-trigger-pending";
 import { resolveReleaseStageBadges, type ReleaseStageBadge } from "@/lib/release-stage-badges";
-import { isReleaseJourneyNeedingUser, resolveReleaseJourney, type ReleaseJourney } from "@/lib/release-journey";
+import { isReleaseJourneyNeedingUser, resolveReleaseJourney, type ReleaseJourney, isReleaseJourneyMerged } from "@/lib/release-journey";
 import { resolvePullRequestHealth, type PullRequestHealthDisposition } from "@/lib/pull-request-health";
 import {
   DEVELOP_BRANCH,
@@ -1709,15 +1709,25 @@ function NextReleaseCard({
   const journey = repository.summary.releaseJourney;
 
   const unknownText = changesState === "failed" ? "取得できず" : "読み込み中...";
-  const versionText = group
-    ? group.version
-      ? `v${group.version}`
-      : rcSequence !== null
-        ? "正式版は未確定"
-        : "未作成"
-    : changesState === "ready"
-      ? "なし"
-      : unknownText;
+  // mainマージ後の工程は束（`group`）が持つ候補ではない（束が無いか、次の変更の束）ので、工程の版を出す（#5788）
+  const merged = journey !== null && isReleaseJourneyMerged(journey);
+  const versionText = merged
+    ? journey.version
+      ? `v${journey.version}`
+      : "版を確認できません"
+    : group
+      ? group.version
+        ? `v${group.version}`
+        : rcSequence !== null
+          ? "正式版は未確定"
+          : "未作成"
+      : journey
+        ? journey.version
+          ? `v${journey.version}`
+          : "正式版は未確定"
+        : changesState === "ready"
+          ? "なし"
+          : unknownText;
 
   const pullRequestLink = pullRequest ? (
     <GithubReferenceLink

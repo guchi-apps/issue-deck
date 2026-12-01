@@ -294,16 +294,17 @@ export type IosReleasePanelState =
  * - 実行中のrunがあれば、どの束のrunかを問わず「配布中」（concurrencyで直列化され二重起動もできない）
  * - mainの先端でない束は、runと束を対応づけられない（`head_sha`が起動時のmain先端になる）ため操作しない
  * - Webの本番デプロイが済むまでは操作できない。iOSの失敗とは別に扱う
- * - 更新不要はrunの判定（skipped）から。失敗ではない
+ * - 更新不要はrunの判定（skipped）から。失敗ではない。判定済みならWebのデプロイ状態より先に決まる
  */
 export function judgeIosReleasePanel(input: IosReleasePanelInput): IosReleasePanelState {
   if (input.deliveredBuild !== null) return { kind: "delivered", buildNumber: input.deliveredBuild };
   const active = input.runs.find((run) => run.status !== "completed");
   if (active) return { kind: "running", stages: active.stages };
   if (!input.isMainTip) return { kind: "stale" };
-  if (input.webDeploy !== "success") return { kind: "awaiting-web", failed: input.webDeploy === "failed" };
   const latest = input.runs.find((run) => run.headSha === input.sha);
+  // この版が更新不要と判定済みなら、同じ版の出し直しでWebのデプロイが走っていても結果は変わらない（#5788）
   if (latest?.verdict.kind === "skipped") return { kind: "not-needed" };
+  if (input.webDeploy !== "success") return { kind: "awaiting-web", failed: input.webDeploy === "failed" };
   if (latest?.verdict.kind === "failed") return { kind: "failed", failedStage: latest.verdict.failedStage };
   if (latest?.verdict.kind === "delivered") return { kind: "delivered", buildNumber: null };
   return { kind: "ready" };
