@@ -3410,17 +3410,21 @@ export function BranchFlowView({
             size="sm"
             variant="outline"
             className="h-8 shrink-0"
+            /* スマホは表示を短くする（#5835）。読み上げ名は幅によらず同じにする */
+            aria-label="表示リポジトリを編集"
             title="ブランチ画面に並べるリポジトリを設定で選びます"
             onClick={onEditBranchView}
           >
             <Settings2 className="size-3.5" />
-            表示リポジトリを編集
+            {/* 3つのボタンをスマホの1行に収めるため、`md`未満は短い文言にする（#5835） */}
+            <span className="md:hidden">表示を編集</span>
+            <span className="hidden md:inline">表示リポジトリを編集</span>
           </Button>
         )}
         {/* 更新ボタンと自動更新のメニューを1つのまとまりとして並べる（#1767）。
             間隔の選択は独立したボタンにせず更新ボタンの右端へ付ける。
             2つのボタンは1つの枠で囲む（#5452） */}
-        <div className="flex shrink-0 items-center rounded-md border">
+        <div className="ml-auto flex shrink-0 items-center rounded-md border md:ml-0">
           <Button
             size="sm"
             variant="ghost"
