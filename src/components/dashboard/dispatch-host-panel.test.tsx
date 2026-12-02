@@ -1283,3 +1283,34 @@ describe("リモートセッション（#4836）", () => {
     expect(screen.queryByText("myroom")).toBeNull();
   });
 });
+
+// 本番リリース（#5830）
+describe("DispatchHostPanel の本番リリース", () => {
+  it("そのホストのジョブを担当のモデル付きで出す", () => {
+    render(
+      <DispatchHostPanel
+        hosts={[makeHost()]}
+        sessions={[makeSession({ models: ["claude-sonnet-5-5"] })]}
+        releaseRows={[
+          {
+            jobId: "job-release",
+            repositoryFullName: "guchi-apps/issue-deck",
+            host: "subpc",
+            queued: false,
+            title: "issue-deck 公開 #31",
+            stage: "全体レビュー",
+            agent: "claude",
+            model: "opus",
+            assignee: "Claude Opus 5.5",
+            since: NOW.toISOString(),
+            prNumber: 5831,
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText("本番リリース 1")).toBeTruthy();
+    expect(screen.getByText("Claude Opus 5.5")).toBeTruthy();
+    // 実装セッションの行にもモデル名を文字で出す
+    expect(screen.getByText("Claude Sonnet 5.5")).toBeTruthy();
+  });
+});

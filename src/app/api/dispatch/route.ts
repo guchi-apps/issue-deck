@@ -3,7 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { agentModelColumns, parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
 import { requireUserId } from "@/lib/auth-user";
+import { loadDispatchReleaseState } from "@/lib/dispatch/active-releases";
 import { listDependencyWaitViews } from "@/lib/dispatch/dependency-wait-run";
+import { EMPTY_DISPATCH_RELEASE_STATE } from "@/lib/dispatch/release-activity-rows";
 import { listParentRunBadges } from "@/lib/parent-run/run";
 import { listActiveRemoteSessionViews } from "@/lib/dispatch/remote-session";
 import {
@@ -97,8 +99,17 @@ export async function GET() {
       return [];
     }),
   ]);
+  // 進行中の本番リリース（#5830）。要求者が連携しているリポジトリのぶんだけ返す（#5840）。
+  // 取得に失敗しても状態の取得は続ける
+  const releases = await loadDispatchReleaseState(
+    userId,
+    state.jobs.filter((job) => job.kind === "RELEASE_FIX").map((job) => job.id),
+  ).catch((error) => {
+    console.error("[GET /api/dispatch] 本番リリースの状態を取得できませんでした:", error);
+    return EMPTY_DISPATCH_RELEASE_STATE;
+  });
   return NextResponse.json(
-    { ...state, manualStepRuns, dependencyWaits, parentRuns, remoteSessions },
+    { ...state, manualStepRuns, dependencyWaits, parentRuns, remoteSessions, releases },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

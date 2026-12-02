@@ -24,6 +24,7 @@ export type AutopilotStopReason =
   | "integration_environment"
   | "review_unverified"
   | "review_stalled"
+  | "review_waiver_required"
   | "recommendations_unavailable"
   | "approval_failed"
   | "main_advanced"
@@ -38,6 +39,7 @@ export const AUTOPILOT_STOP_LABEL: Record<AutopilotStopReason, string> = {
   integration_environment: "統合検証が実行先の問題で失敗しました",
   review_unverified: "全体レビューに、自動では解消できない未確認の範囲が残っています",
   review_stalled: "全体レビューが結果を出さないまま止まりました",
+  review_waiver_required: "止める指摘をすべて修正しない判断にしたため、公開には人の公開承認が必要です",
   recommendations_unavailable: "指摘の一部にAIの推奨を作れませんでした",
   approval_failed: "公開承認を出せませんでした",
   main_advanced: "mainが先に進んだか、候補が変わりました",
@@ -92,6 +94,32 @@ export function reviewBlockOf(verification: ReleaseVerificationSummary | null, n
   if (detectStuckReview(verification.aiReview, now.getTime()) !== null || verification.aiReview.state === "failed") return "review_stalled";
   if (decideAutoProceedMode(verification, false) === "unresolvable") return "review_unverified";
   return null;
+}
+
+/**
+ * 指摘の判断が済んだのに、自動では先へ進めない全体レビュー（#5828）。修正する指摘も未判断の指摘も無いので
+ * 系列は始まらず、待っても何も動かない。
+ *
+ * - `review_waiver_required`: 止める指摘の全件が修正しない判断（見送り・公開後に対応・対応不要）で解除済み。
+ *   全体レビューの記録は要確認のままなので公開契約は免除を要し、全自動は免除を出さない（承知扱いは人が決める）
+ * - `review_unverified`: 止める指摘は全件が修正しない判断だが、未確認範囲が残っていて解除できない
+ *
+ * 統合検証が合格（対象外）していないとき・全体レビューの再評価が終わっていないときはnull
+ * （統合検証の失敗・要確認は系列が扱う）
+ */
+export function reviewDecisionBlockOf(verification: ReleaseVerificationSummary | null): "review_waiver_required" | "review_unverified" | null {
+  if (verification === null) return null;
+  const integration = verification.integration.state;
+  if (integration !== "passed" && integration !== "not_applicable") return null;
+  const review = verification.aiReview;
+  if (review.state !== "needs_check" || review.findings.length === 0) return null;
+  // 証跡の待ち・再評価の途中は、待てば結果が変わる
+  if (review.stage && review.stage.kind !== "needs_check") return null;
+  const decisions = review.decisions;
+  if (!decisions) return null;
+  if (decisions.cleared) return "review_waiver_required";
+  if (decisions.counts.undecidedBlocking > 0 || decisions.counts.fixNow > 0) return null;
+  return "review_unverified";
 }
 
 /** 検証の失敗で系列が止まるときの停止理由。公開準備の系列は`execution_failure`にならない（#5784） */
@@ -242,6 +270,9 @@ export function decideAutopilot(input: AutopilotInput): AutopilotDecision {
   if (mode === "unresolvable") return { action: "stop", reason: "review_unverified", notify: true };
   // 全体レビューの実行障害・統合検証の要確認は、系列が再実行か停止を判断する
   if (verification.aiReview.state === "failed" || verification.integration.state === "needs_check") return { action: "start_fix" };
+  // 指摘を判断し終えても進めない（全件見送りで免除が要る等）。待っても何も動かないので止めて人へ渡す（#5828）
+  const decisionBlock = reviewDecisionBlockOf(verification);
+  if (decisionBlock !== null) return { action: "stop", reason: decisionBlock, notify: true };
   return { action: "wait" };
 }
 
