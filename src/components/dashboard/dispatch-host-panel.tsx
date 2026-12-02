@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { DispatchIssueTitle } from "@/components/dashboard/dispatch-issue-title";
+import { ReleaseJobRowItem } from "@/components/dashboard/dispatch-release-section";
 import { ModelDot } from "@/components/dashboard/model-dot";
 import { SessionCloseDialog } from "@/components/dashboard/session-close-dialog";
 import { pickPrimaryModel } from "@/lib/agent-model-color";
@@ -79,6 +80,7 @@ import {
   selectHostSelfUpdateJob,
   selectHostSessions,
 } from "@/lib/dispatch/queue-summary";
+import { describeAgentModelText, type ReleaseJobRow } from "@/lib/dispatch/release-activity-rows";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { formatRelativeDate } from "@/lib/format-relative-date";
 import { cn } from "@/lib/utils";
@@ -152,6 +154,7 @@ export function DispatchHostPanel({
   renderHostQueue,
   queuedCounts,
   onCancelPlanReview,
+  releaseRows = [],
 }: {
   hosts: readonly DispatchHostView[];
   sessions: readonly DispatchSessionView[];
@@ -232,6 +235,8 @@ export function DispatchHostPanel({
    * （`onStopRemoteSession`と同じ形）
    */
   onCancelPlanReview?: (jobId: string) => void | Promise<unknown>;
+  /** 本番リリースの未完了ジョブ（#5830）。宛先ホストのカードに出す。`compact`では使わない */
+  releaseRows?: readonly ReleaseJobRow[];
 }) {
   if (hosts.length === 0) return null;
 
@@ -258,6 +263,7 @@ export function DispatchHostPanel({
           queueSlot={renderHostQueue?.(host) ?? null}
           queuedCount={queuedCounts?.[host.name] ?? 0}
           onCancelPlanReview={onCancelPlanReview}
+          releaseRows={releaseRows.filter((row) => row.host === host.name)}
         />
       ))}
     </div>
@@ -283,8 +289,10 @@ function HostCard({
   queueSlot,
   queuedCount,
   onCancelPlanReview,
+  releaseRows,
 }: {
   host: DispatchHostView;
+  releaseRows: readonly ReleaseJobRow[];
   /** 全ホスト（#5722）。起動待ちの計画レビューを別のホストが引き取れるかの表示に使う */
   hosts: readonly DispatchHostView[];
   queueSlot: React.ReactNode;
@@ -477,6 +485,21 @@ function HostCard({
                 onOpenIssue={onOpenIssue}
                 onCancel={onCancelPlanReview}
               />
+            ))}
+          </ul>
+        </div>
+      )}
+      {/* 本番リリースのジョブ（#5830）。tmuxの名前が実装セッションの形ではないため、
+          上の一覧と本数には入らない */}
+      {releaseRows.length > 0 && (
+        <div className="mt-2 border-t pt-2">
+          <div className="mb-1 flex items-baseline justify-between gap-2 text-[11px] text-muted-foreground">
+            <span>本番リリース {releaseRows.length}</span>
+            <span className="truncate">セッション上限には数えません</span>
+          </div>
+          <ul className="flex flex-col gap-1">
+            {releaseRows.map((row) => (
+              <ReleaseJobRowItem key={row.jobId} row={row} />
             ))}
           </ul>
         </div>
@@ -1113,6 +1136,9 @@ function SessionRow({
   // 同じ状態が、画面によって違う言い方にならないようにする）。理由の1行はここには出さない
   // （行が2倍になるので、詳しくはIssueを開いてもらう）
   const reapNotice = describeSessionReap(session);
+  // モデルは●の濃さに加えて文字でも出す（#5830）。集計前で分からなければ出さない
+  const agent = resolveIssueImplementationAgent(session);
+  const model = pickPrimaryModel(session.models);
 
   return (
     <li className="flex items-start gap-1.5 text-xs">
@@ -1120,11 +1146,7 @@ function SessionRow({
         ●はエージェントとモデルの重さ（#3075）。以前は状態（実行中・入力待ち・失敗）の色だった
         が、状態は2行目の文字色（`SESSION_TEXT_CLASS`）でも出ているのでそちらへ任せた
       */}
-      <ModelDot
-        agent={resolveIssueImplementationAgent(session)}
-        model={pickPrimaryModel(session.models)}
-        className="mt-1"
-      />
+      <ModelDot agent={agent} model={model} className="mt-1" />
       <span className="min-w-0 flex-1">
         {/*
           タイトルはそのIssueの詳細への導線（#1625）。右のアイコンがRemote Control・開発サーバー
@@ -1137,7 +1159,13 @@ function SessionRow({
           onOpenIssue={onOpenIssue}
         />
         <span className={cn("block truncate", SESSION_TEXT_CLASS[summary.tone])}>
-          {repoName}・{summary.shortLabel}・{formatRelativeDate(summary.at)}
+          {repoName}・{summary.shortLabel}
+          {model && (
+            <>
+              ・<span className="text-foreground">{describeAgentModelText(agent, model)}</span>
+            </>
+          )}
+          ・{formatRelativeDate(summary.at)}
           {reapNotice && (
             <>
               ・<span className="text-amber-700 dark:text-amber-400">{reapNotice.label}</span>

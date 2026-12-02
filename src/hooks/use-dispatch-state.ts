@@ -14,6 +14,10 @@ import {
   type DispatchJobView,
 } from "@/lib/dispatch/dispatch-job";
 import type { DependencyWaitView } from "@/lib/dispatch/dependency-wait";
+import {
+  EMPTY_DISPATCH_RELEASE_STATE,
+  type DispatchReleaseState,
+} from "@/lib/dispatch/release-activity-rows";
 import type { SessionPlanRequestView } from "@/lib/dispatch/session-plan-request";
 import type {
   SessionQuestionAnswerInput,
@@ -71,6 +75,8 @@ export type DispatchState = {
    * 押せる（#4845。起動はリモートセッション画面が持つ）。古い応答では欠けうる
    */
   remoteSessions?: RemoteSessionView[];
+  /** 進行中の本番リリース（#5830）。古い応答では欠けうる */
+  releases?: DispatchReleaseState;
   concurrency: number;
   /** エージェント別の新規実行の一時停止状態（#2994） */
   agentPause: DispatchAgentPauseState;
@@ -1160,6 +1166,7 @@ export function useDispatchState(enabled: boolean) {
     dependencyWaits: state?.dependencyWaits ?? [],
     parentRuns: state?.parentRuns ?? [],
     remoteSessions: state?.remoteSessions ?? [],
+    releases: state?.releases ?? EMPTY_DISPATCH_RELEASE_STATE,
     controlDependencyWait,
     concurrency: state?.concurrency ?? null,
     agentPause: state?.agentPause ?? { claude: null, codex: null },

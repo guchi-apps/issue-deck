@@ -95,7 +95,7 @@ export function MobileDispatchStatusButton({
         <SheetHeader className="p-0">
           <SheetTitle className="text-sm">実行状況</SheetTitle>
           <SheetDescription className="text-xs">
-            {describeDispatchQueueTitle(summary)}
+            {describeDispatchQueueTitle(summary, dispatch.releases?.active.length ?? 0)}
           </SheetDescription>
         </SheetHeader>
         <SheetBody dispatch={dispatch} onClose={() => setOpen(false)} />

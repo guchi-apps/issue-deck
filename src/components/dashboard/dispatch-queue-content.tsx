@@ -6,6 +6,7 @@ import { useState } from "react";
 import { AgentBulkControlPanel } from "@/components/dashboard/agent-bulk-control-panel";
 import { DispatchHostPanel } from "@/components/dashboard/dispatch-host-panel";
 import { DispatchIssueTitle } from "@/components/dashboard/dispatch-issue-title";
+import { DispatchReleaseSection } from "@/components/dashboard/dispatch-release-section";
 import { ModelDot, ModelDotLegend } from "@/components/dashboard/model-dot";
 import { RefreshIndicatorButton } from "@/components/dashboard/refresh-indicator-button";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,10 @@ import {
   summarizeDispatchQueue,
   type DispatchQueueSummary,
 } from "@/lib/dispatch/queue-summary";
+import {
+  EMPTY_DISPATCH_RELEASE_STATE,
+  selectReleaseJobRows,
+} from "@/lib/dispatch/release-activity-rows";
 import { formatRelativeDate } from "@/lib/format-relative-date";
 import { cn } from "@/lib/utils";
 
@@ -107,6 +112,13 @@ export function DispatchQueueContent({
   // 計画レビューは宛先ホストのカードの中に出す（#5655）。ここに残すのはカードに載らないものだけ
   const orphanPlanReviews = selectPlanReviewsWithoutHost(summary.planReviews, dispatch.hosts);
   const cancelable = cancelableDispatchJobs(summary);
+  // 本番リリース（#5830）。テストの差し込みでは欠けうる
+  const releases = dispatch.releases ?? EMPTY_DISPATCH_RELEASE_STATE;
+  const releaseRows = selectReleaseJobRows(dispatch.jobs, releases);
+  // ホストカードに載らない行（申告の無いホスト宛て）は節の側に出す
+  const orphanReleaseRows = releaseRows.filter(
+    (row) => !dispatch.hosts.some((host) => host.name === row.host),
+  );
 
   async function cancelAll() {
     // 1件ずつ順に投げる。**まとめて投げると、拒否された理由がどれのものか分からなくなる**
@@ -149,6 +161,7 @@ export function DispatchQueueContent({
         sessions={dispatch.sessions}
         remoteSessions={dispatch.remoteSessions}
         jobs={dispatch.jobs}
+        releaseRows={releaseRows}
         onOpenIssue={onOpenIssue}
         onOpenRemoteSessions={onOpenRemoteSessions}
         onStopRemoteSession={dispatch.stopRemoteSession}
@@ -209,7 +222,16 @@ export function DispatchQueueContent({
         }}
       />
 
-      {summary.activeCount === 0 &&
+      {/* ホストの稼働状況の下（#5830の承認時の指示） */}
+      <DispatchReleaseSection
+        releases={releases.active}
+        rows={releaseRows}
+        orphanRows={orphanReleaseRows}
+      />
+
+      {releases.active.length === 0 &&
+        releaseRows.length === 0 &&
+        summary.activeCount === 0 &&
         summary.planReviews.length === 0 &&
         summary.failed.length === 0 &&
         summary.controls.length === 0 && (
@@ -408,10 +430,14 @@ export function DispatchQueueBadge({ summary }: { summary: DispatchQueueSummary 
  * ようにする。続く「実行中 n/m」はジョブと同時実行数の話で、**セッションが立った時点で
  * 数から外れる**ため別の項として並べる。
  */
-export function describeDispatchQueueTitle(summary: DispatchQueueSummary): string {
+export function describeDispatchQueueTitle(
+  summary: DispatchQueueSummary,
+  releaseCount = 0,
+): string {
   return [
     describeDispatchSessionLoad(summary),
     describeDispatchQueueLoad(summary),
+    releaseCount > 0 ? `本番リリース ${releaseCount}` : null,
     summary.failed.length > 0 ? `失敗 ${summary.failed.length}` : null,
   ]
     .filter(Boolean)

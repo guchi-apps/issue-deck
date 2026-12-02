@@ -40,6 +40,9 @@ export function DispatchQueueButton({
   const [open, setOpen] = useState(false);
   const summary = summarizeDispatchQueue(dispatch.jobs, dispatch.concurrency, dispatch.hosts);
 
+  // 進行中の本番リリース（#5830）。テストの差し込みでは欠けうる
+  const releaseCount = dispatch.releases?.active.length ?? 0;
+
   // 申告しているホストが1台も無ければ、キューという概念自体が無い
   // 最初の取得が終わるまではアイコンだけ先に出し、バッジは取得後に付く（#4107）。
   // 取得後にホストが無いと分かったときだけ消す
@@ -61,7 +64,7 @@ export function DispatchQueueButton({
           className="relative flex items-center gap-1 rounded-md p-1.5 hover:bg-accent"
           aria-label="実行キュー"
           disabled={!dispatch.isLoaded}
-          title={`実行キュー（${describeDispatchQueueTitle(summary)}）`}
+          title={`実行キュー（${describeDispatchQueueTitle(summary, releaseCount)}）`}
         >
           <ListOrdered className="size-4" />
           <DispatchQueueBadge summary={summary} />
@@ -78,7 +81,10 @@ export function DispatchQueueButton({
       >
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm font-medium">実行キュー</p>
-          <p className="text-xs text-muted-foreground">{describeDispatchQueueLoad(summary)}</p>
+          <p className="text-xs text-muted-foreground">
+            {describeDispatchQueueLoad(summary)}
+            {releaseCount > 0 && `・本番リリース ${releaseCount}`}
+          </p>
         </div>
 
         <div className="mt-2">
