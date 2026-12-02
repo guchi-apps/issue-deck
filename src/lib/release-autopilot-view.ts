@@ -2,7 +2,7 @@
  * 本番公開の全自動の画面表示（#公開の全自動）。**状態・文言・出してよい操作をここ1か所で決める**
  * （本番PR詳細とスマホのリリースシートが同じ結果を使う。部品ごとに条件を書くと手動操作が漏れて出る）。
  */
-import { reviewBlockOf, type AutopilotStopReason } from "@/lib/release-autopilot";
+import { reviewBlockOf, reviewDecisionBlockOf, type AutopilotStopReason } from "@/lib/release-autopilot";
 import { describeAutoPublishDetails, isDeployStop, type AutoPublishDetail, type AutoPublishRevision } from "@/lib/release-autopilot-details";
 import type { RcFinalizationOverview } from "@/lib/release-finalize-run";
 import type { ProductionStopReason } from "@/lib/release-production-stop";
@@ -80,6 +80,7 @@ const STOP_HEADLINE: Record<AutopilotStopReason, string> = {
   integration_environment: "統合検証を実行できませんでした",
   review_unverified: "全体レビューで確認できない範囲が残りました",
   review_stalled: "全体レビューを最後まで行えませんでした",
+  review_waiver_required: "指摘をすべて修正しない判断にしました",
   recommendations_unavailable: "判断できない指摘があります",
   approval_failed: "公開へ進めませんでした",
   main_advanced: "mainが先に進みました",
@@ -113,7 +114,7 @@ function resumeOf(code: string | null, integrationPassed: boolean): AutoPublishV
 const REVIEW_WAIVER_NOTE = "全体レビューは公開の必須条件ではないため、下の公開準備の欄で結果を承知のまま公開へ進むこともできます。";
 
 function reviewWaiverNote(code: string | null, phase: string, verification: ReleaseVerificationSummary | null): string | null {
-  if (code !== "review_unverified" && code !== "review_stalled") return null;
+  if (code !== "review_unverified" && code !== "review_stalled" && code !== "review_waiver_required") return null;
   if (phase !== "review") return null;
   const integration = verification?.integration.state;
   return integration === "passed" || integration === "not_applicable" ? REVIEW_WAIVER_NOTE : null;
@@ -211,12 +212,15 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     };
   }
   const findings = input.verification?.aiReview.state === "needs_check" ? input.verification.aiReview.findings.length : 0;
+  const counts = input.verification?.aiReview.decisions?.counts ?? null;
   // 全体レビューが自動では先へ進めない状態（#5695）。巡回が次の判定（1分程度）で止めて再開の操作を出すので、
   // その間に「操作は不要です」と出し続けない。実行の失敗は修正系列が1回だけ自動で再実行するので、ここでは出さない
   const reviewBlock =
     input.phase === "review" && !input.importing && input.nowMs != null && input.verification?.aiReview.state !== "failed"
       ? reviewBlockOf(input.verification, new Date(input.nowMs))
       : null;
+  // 指摘を判断し終えても進めない状態（#5828）。修正は動いていないので「修正しています」と出さない
+  const decisionBlock = input.phase === "review" && !input.importing && reviewBlock === null ? reviewDecisionBlockOf(input.verification) : null;
   const [headline, note] =
     input.phase === "creating"
       ? ["候補を作成しています", "操作は不要です。作成できると検証が始まります。"]
@@ -227,9 +231,15 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
             ? ["全体レビューが止まっています", "結果を出さないまま止まっています。まもなく自動公開を止めて「再実行して自動公開を再開する」を出します。"]
             : reviewBlock === "review_unverified"
               ? ["全体レビューに未確認の範囲が残っています", "自動では解消できないため、まもなく自動公開を止めて「再実行して自動公開を再開する」を出します。"]
-              : findings > 0
-            ? [`指摘${findings}件を修正しています`, "操作は不要です。再検証に合格すると、そのまま本番へ公開します。"]
-            : ["候補を検証しています", "操作は不要です。合格すると、そのまま本番へ公開します。"]
+              : decisionBlock === "review_waiver_required"
+                ? ["指摘をすべて修正しない判断にしました", "全体レビューの結果を承知で公開するかは人が決めます。まもなく自動公開を止めて、公開承認の案内を出します。"]
+                : decisionBlock === "review_unverified"
+                  ? ["全体レビューに未確認の範囲が残っています", "自動では解消できないため、まもなく自動公開を止めて「再実行して自動公開を再開する」を出します。"]
+                  : findings > 0 && (counts?.undecidedBlocking ?? 0) > 0
+                    ? [`指摘${findings}件の扱いを判断しています`, "操作は不要です。AIの推奨で扱いを決め、直すものがあれば修正します。"]
+                    : findings > 0
+                      ? [`指摘${findings}件を修正しています`, "操作は不要です。再検証に合格すると、そのまま本番へ公開します。"]
+                      : ["候補を検証しています", "操作は不要です。合格すると、そのまま本番へ公開します。"]
         : input.phase === "preparing"
           ? ["最終検証をしています", "操作は不要です。合格するとmainへマージします。"]
           : input.phase === "awaiting_approval"
