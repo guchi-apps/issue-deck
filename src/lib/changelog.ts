@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.119.8",
+    date: "2026-12-03",
+    changes: [
+      "共有から作成したIssueで、AIによる要約タイトルとラベルが一時的な失敗でも付きやすくなりました。仮タイトルは長すぎないよう、40文字までに短くなりました。",
+    ],
+  },
+  {
     version: "8.119.7",
     date: "2026-12-02",
     changes: [
