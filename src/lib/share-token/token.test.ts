@@ -31,7 +31,7 @@ describe("共有トークン", () => {
 describe("仮タイトル", () => {
   it("先頭行を使い、長ければ切る", () => {
     expect(provisionalTitle("バグです\n詳細")).toBe("バグです");
-    expect(provisionalTitle("a".repeat(100))).toHaveLength(80);
+    expect(provisionalTitle("a".repeat(100))).toHaveLength(40);
   });
   it("URLだけならホスト名、画像だけなら既定", () => {
     expect(provisionalTitle("https://example.com/a/b")).toBe("共有: example.com");
