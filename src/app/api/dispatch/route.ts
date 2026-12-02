@@ -99,8 +99,10 @@ export async function GET() {
       return [];
     }),
   ]);
-  // 進行中の本番リリース（#5830）。取得に失敗しても状態の取得は続ける
+  // 進行中の本番リリース（#5830）。要求者が連携しているリポジトリのぶんだけ返す（#5840）。
+  // 取得に失敗しても状態の取得は続ける
   const releases = await loadDispatchReleaseState(
+    userId,
     state.jobs.filter((job) => job.kind === "RELEASE_FIX").map((job) => job.id),
   ).catch((error) => {
     console.error("[GET /api/dispatch] 本番リリースの状態を取得できませんでした:", error);
