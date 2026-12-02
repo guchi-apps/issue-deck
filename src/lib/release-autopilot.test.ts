@@ -60,6 +60,37 @@ describe("decideAutopilot", () => {
     expect(decideAutopilot(input({ contract: ready, hasPendingRevision: true }))).toEqual({ action: "wait" });
   });
 
+  // RC-26（guchi-apps/work-relay・#5828）の記録: 止める指摘2件を巡回がAIの推奨どおり「見送り」で確定し、
+  // 未確認範囲は無く統合検証は合格。全体レビューの記録は要確認のままなので契約は免除を要し、以前は`wait`のまま進まなかった
+  const allDeferred = verification({
+    state: "needs_check",
+    findings: [{ id: "R-639147" }, { id: "R-9e0014" }],
+    stage: { kind: "needs_check", autoReevaluated: false, items: ["findings"], cleared: true },
+    decisions: { cleared: true, counts: { undecidedBlocking: 0, fixNow: 0, postRelease: 0, deferred: 2, rejected: 0, stale: 0 } },
+  });
+
+  it("止める指摘を全件修正しない判断にした候補は、待たずに止めて公開承認を人へ渡す（#5828）", () => {
+    for (const contract of [{ requiresAiReviewWaiver: true }, null]) {
+      expect(decideAutopilot(input({ contract, verification: allDeferred }))).toEqual({ action: "stop", reason: "review_waiver_required", notify: true });
+    }
+    // 系列が動いている間は系列に任せる
+    expect(decideAutopilot(input({ contract: { requiresAiReviewWaiver: true }, verification: allDeferred, runActive: true }))).toEqual({ action: "wait" });
+  });
+
+  it("止める指摘は全件修正しない判断でも、未確認範囲が残れば未確認として止める（#5828）", () => {
+    const unverified = verification({
+      state: "needs_check",
+      findings: [{ id: "R-1" }],
+      unverifiedScope: "外部APIの応答",
+      stage: { kind: "needs_check", autoReevaluated: true, items: ["findings", "unverified"] },
+      decisions: { cleared: false, counts: { undecidedBlocking: 0, fixNow: 0, postRelease: 0, deferred: 1, rejected: 0, stale: 0 } },
+    });
+    expect(decideAutopilot(input({ verification: unverified }))).toEqual({ action: "stop", reason: "review_unverified", notify: true });
+    // 再評価の途中は待てば変わる
+    const reevaluating = verification({ ...unverified.aiReview, stage: { kind: "reevaluating" } });
+    expect(decideAutopilot(input({ verification: reevaluating }))).toEqual({ action: "wait" });
+  });
+
   it("環境不足の失敗・人の確認ラベル・期限切れでは止める", () => {
     const environment = verification({ state: "passed" }, { state: "failed", summary: "P1001", reason: null });
     expect(decideAutopilot(input({ verification: environment }))).toMatchObject({ action: "stop", reason: "integration_environment" });

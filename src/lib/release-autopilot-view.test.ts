@@ -37,6 +37,36 @@ describe("describeAutoPublishView", () => {
     expect(view!.resume).toEqual({ label: "自動公開を再開する", rerun: null });
   });
 
+  it("止める指摘を全件修正しない判断にした候補は「修正しています」「操作は不要です」と出さない（#5828）", () => {
+    const allDeferred = {
+      integration: { state: "passed" },
+      aiReview: {
+        state: "needs_check",
+        findings: [{ id: "R-639147" }, { id: "R-9e0014" }],
+        stage: { kind: "needs_check", autoReevaluated: false, items: ["findings"], cleared: true },
+        decisions: { cleared: true, counts: { undecidedBlocking: 0, fixNow: 0, postRelease: 0, deferred: 2, rejected: 0, stale: 0 } },
+      },
+    } as unknown as ReleaseVerificationSummary;
+    const running = describeAutoPublishView(input({ verification: allDeferred, nowMs: Date.now() }))!;
+    expect(running.headline).toBe("指摘をすべて修正しない判断にしました");
+    expect(running.headline).not.toContain("修正しています");
+    expect(running.note).not.toContain("操作は不要です");
+
+    const halted = describeAutoPublishView(input({ autoPublish: stopped("review_waiver_required"), verification: allDeferred }))!;
+    expect(halted).toMatchObject({ mode: "stopped", headline: "指摘をすべて修正しない判断にしました", hideManual: false });
+    expect(halted.note).toContain("結果を承知のまま公開へ進む");
+  });
+
+  it("指摘の扱いが未判断の間は「判断しています」、今回直す指摘があるときだけ「修正しています」と出す（#5828）", () => {
+    const withCounts = (counts: object) =>
+      ({
+        integration: { state: "passed" },
+        aiReview: { state: "needs_check", findings: [{ id: "R-1" }], decisions: { cleared: false, counts: { undecidedBlocking: 0, fixNow: 0, postRelease: 0, deferred: 0, rejected: 0, stale: 0, ...counts } } },
+      }) as unknown as ReleaseVerificationSummary;
+    expect(describeAutoPublishView(input({ verification: withCounts({ undecidedBlocking: 1 }), nowMs: Date.now() }))!.headline).toBe("指摘1件の扱いを判断しています");
+    expect(describeAutoPublishView(input({ verification: withCounts({ fixNow: 1 }), nowMs: Date.now() }))!.headline).toBe("指摘1件を修正しています");
+  });
+
   it("自動再開を待つ停止は、公開まで進むことを予告して止められる（#5809）", () => {
     const autoPublish = { ...stopped("integration_environment"), awaitsAutoResume: true };
     const view = describeAutoPublishView(input({ autoPublish }))!;
