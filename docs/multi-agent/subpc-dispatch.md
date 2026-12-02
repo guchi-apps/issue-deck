@@ -2414,6 +2414,21 @@ tmuxセッションが立った時点で`succeeded`になるため、**10本走�
   移し先が使えないときは、画面では押せない状態にして理由をツールチップに出す
 - 更新は`status=QUEUED`と元の`targetHost`を条件にした`updateMany`で、払い出し・取り消しと競合したら失敗を返す
 
+### 本番リリースの状態と担当（#5830）
+
+ホストの稼働状況の下に「本番リリース」の節を出し、そのホストで動くリリースのジョブはホストカードにも並べる。
+
+- `RELEASE_VERIFY`・`RELEASE_REVIEW`・`RELEASE_FIX`は`GET /api/dispatch`の`jobs`に載るが、
+  `SESSION_LAUNCH_JOB_KINDS`に無く`summarizeDispatchQueue`の集計・件数には入らない。tmux名も
+  実装セッションの形ではないので`sessions`にも出ない。**画面に出すには別に拾う**
+  （`selectReleaseJobRows`）
+- 行は**未完了のジョブが起点**。`salvage`などは公開が中止・完了した後に動くため、進行中の公開と
+  突き合わせた行だけを出すと取りこぼす
+- **ジョブの`agent`・`claudeModel`は担当の証拠にならないことがある。** 統合検証と、`RELEASE_FIX`の
+  `drop`・`reapply`・`salvage`はAIを使わないのに値が入る。種類は`PublicationFix.mode`を`jobId`で引く
+- 出すモデルは指定した値で、実際に使われた値は記録していない
+- 公開の状態（`releases`）はDBだけで引く。数秒おきに取り直すのでGitHubは呼ばない
+
 ### 順番待ちは「先頭へ上げる」だけができる（#1541）
 
 キューは`createdAt`の昇順で流れる＝**積んだ順**で、これは「順に実行してほしい」という要求
