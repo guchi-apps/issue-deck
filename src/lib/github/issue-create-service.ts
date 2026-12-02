@@ -64,6 +64,10 @@ export async function createIssueForUser(
   });
 }
 
+const TITLE_FILL_ATTEMPTS = 3;
+const GITHUB_UPDATE_ATTEMPTS = 3;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /**
  * 共有画面から作ったIssueへ、AIが判定したラベルと（空欄で作ったときは）タイトルを書き込む
  * （#4298・#5673）。**ベストエフォート**: AI未設定・失敗・GitHubへの更新失敗では何も変えず、
@@ -106,23 +110,50 @@ export async function fillSharedIssueByAi(
     let suggestion: IssueSuggestResult | null = null;
     const aiToken = fillTitle || jevLabels === null ? await getAppAiToken("issue_suggest") : null;
     if (aiToken) {
-      suggestion = await generateIssueSuggestion(aiToken, input, {
-        includeLabels: jevLabels === null,
-        images,
-      });
+      // 一時的な失敗で仮タイトルのまま残らないよう、タイトルが要るときは最大3回まで試す（#5825）
+      const attempts = fillTitle ? TITLE_FILL_ATTEMPTS : 1;
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        suggestion = await generateIssueSuggestion(aiToken, input, {
+          includeLabels: jevLabels === null,
+          images,
+        }).catch(() => null);
+        if (suggestion && (!fillTitle || suggestion.title)) break;
+        if (attempt < attempts) await sleep(1000 * attempt);
+      }
+      if (fillTitle && !suggestion?.title) {
+        console.error(`[share] 要約タイトルを生成できませんでした: ${logContext}`);
+      }
     }
 
     const labels = jevLabels ?? suggestion?.labels ?? [];
     const title = fillTitle ? (suggestion?.title ?? "") : "";
     if (labels.length === 0 && !title) return;
 
-    const updated = await withUserGithubToken(user, logContext, async (token) => {
-      // ラベルは追加だけにする（作成後に人が付けたラベルを消さない）
-      if (labels.length > 0) await addIssueLabels(owner, repo, issue.number, token, labels);
-      // 変更が無くても、画面へ反映するため付与後のIssueを受け取る
-      return updateIssue(owner, repo, issue.number, token, title ? { title } : {});
-    });
-    if ("errorResponse" in updated) return;
+    let labelsAdded = false;
+    let updated: Awaited<ReturnType<typeof withUserGithubToken<Awaited<ReturnType<typeof updateIssue>>>>> | null =
+      null;
+    for (let attempt = 1; attempt <= GITHUB_UPDATE_ATTEMPTS; attempt++) {
+      try {
+        updated = await withUserGithubToken(user, logContext, async (token) => {
+          // ラベルは追加だけにする（作成後に人が付けたラベルを消さない）
+          if (labels.length > 0 && !labelsAdded) {
+            await addIssueLabels(owner, repo, issue.number, token, labels);
+            labelsAdded = true;
+          }
+          // 変更が無くても、画面へ反映するため付与後のIssueを受け取る
+          return updateIssue(owner, repo, issue.number, token, title ? { title } : {});
+        });
+        if (!("errorResponse" in updated)) break;
+      } catch (error) {
+        console.error(`[share] GitHubへの反映に失敗しました(${attempt}回目): ${logContext}`, error);
+        updated = null;
+      }
+      if (attempt < GITHUB_UPDATE_ATTEMPTS) await sleep(1000 * attempt);
+    }
+    if (!updated || "errorResponse" in updated) {
+      console.error(`[share] タイトル・ラベルを反映できませんでした: ${logContext}`);
+      return;
+    }
     await upsertIssueAndGetDisplay(repository, updated.value);
   } catch (error) {
     console.error("[share] タイトル・ラベルの自動記入に失敗しました", error);

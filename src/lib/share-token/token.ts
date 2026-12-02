@@ -43,5 +43,5 @@ export function provisionalTitle(body: string): string {
       return "共有された内容";
     }
   }
-  return firstLine.length > 80 ? `${firstLine.slice(0, 79)}…` : firstLine;
+  return firstLine.length > 40 ? `${firstLine.slice(0, 39)}…` : firstLine;
 }
