@@ -41,9 +41,21 @@ function publicationLabel(publication: { version: string | null; sequence: numbe
     : `公開 #${publication.sequence}`;
 }
 
-async function loadPublications(): Promise<ActiveReleaseView[]> {
+/** 要求者が連携しているリポジトリ（`listActiveRemoteSessionViews`と同じ範囲。#5840） */
+async function listOwnRepositoryNames(userId: string): Promise<string[]> {
+  const rows = await db.repository.findMany({
+    where: { installation: { userInstallations: { some: { userId } } } },
+    select: { fullName: true },
+  });
+  return rows.map((row) => row.fullName);
+}
+
+async function loadPublications(repositoryNames: string[]): Promise<ActiveReleaseView[]> {
   const rows = await db.publication.findMany({
-    where: { status: { in: ["running", "your_turn"] } },
+    where: {
+      repositoryFullName: { in: repositoryNames },
+      status: { in: ["running", "your_turn"] },
+    },
     include: {
       checks: true,
       questions: { where: { answeredAt: null }, select: { id: true }, take: 1 },
@@ -81,9 +93,12 @@ async function loadPublications(): Promise<ActiveReleaseView[]> {
   });
 }
 
-async function loadCandidates(): Promise<ActiveReleaseView[]> {
+async function loadCandidates(repositoryNames: string[]): Promise<ActiveReleaseView[]> {
   const rows = await db.releaseCandidate.findMany({
-    where: { phase: { notIn: ["completed", "cancelled"] } },
+    where: {
+      repositoryFullName: { in: repositoryNames },
+      phase: { notIn: ["completed", "cancelled"] },
+    },
     orderBy: { createdAt: "asc" },
   });
   if (rows.length === 0) return [];
@@ -114,10 +129,16 @@ async function loadCandidates(): Promise<ActiveReleaseView[]> {
     });
 }
 
-async function loadFixJobs(jobIds: readonly string[]): Promise<Record<string, ReleaseFixJobInfo>> {
+async function loadFixJobs(
+  jobIds: readonly string[],
+  repositoryNames: string[],
+): Promise<Record<string, ReleaseFixJobInfo>> {
   if (jobIds.length === 0) return {};
   const fixes = await db.publicationFix.findMany({
-    where: { jobId: { in: [...jobIds] } },
+    where: {
+      jobId: { in: [...jobIds] },
+      publication: { repositoryFullName: { in: repositoryNames } },
+    },
     select: {
       jobId: true,
       mode: true,
@@ -133,14 +154,19 @@ async function loadFixJobs(jobIds: readonly string[]): Promise<Record<string, Re
   );
 }
 
-/** `releaseFixJobIds`は実行状況に載せる`RELEASE_FIX`ジョブのID */
+/**
+ * `releaseFixJobIds`は実行状況に載せる`RELEASE_FIX`ジョブのID。
+ * 公開の状態と停止理由は、`userId`が連携しているリポジトリのぶんだけ返す。
+ */
 export async function loadDispatchReleaseState(
+  userId: string,
   releaseFixJobIds: readonly string[],
 ): Promise<DispatchReleaseState> {
+  const repositoryNames = await listOwnRepositoryNames(userId);
   const [publications, candidates, fixJobs] = await Promise.all([
-    loadPublications(),
-    loadCandidates(),
-    loadFixJobs(releaseFixJobIds),
+    loadPublications(repositoryNames),
+    loadCandidates(repositoryNames),
+    loadFixJobs(releaseFixJobIds, repositoryNames),
   ]);
   return { active: [...publications, ...candidates], fixJobs };
 }
