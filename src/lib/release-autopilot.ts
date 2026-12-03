@@ -127,6 +127,14 @@ export function reviewDecisionBlockOf(verification: ReleaseVerificationSummary |
   return "review_unverified";
 }
 
+/**
+ * 全件見送り（`review_waiver_required`）で止まった候補を、判断も検証も変えずに再開すると同じ理由で止まり直すか
+ * （#5837）。巡回の`decideAutopilot`と同じ順で、先に系列を始める状態（今回直す指摘・統合検証の失敗など）を除く
+ */
+export function resumeRepeatsWaiverStop(verification: ReleaseVerificationSummary | null): boolean {
+  return decideAutoProceedMode(verification, false) === null && reviewDecisionBlockOf(verification) === "review_waiver_required";
+}
+
 /** 検証の失敗で系列が止まるときの停止理由。公開準備の系列は`execution_failure`にならない（#5784） */
 const VERIFICATION_STOP_REASONS = new Set(["execution_failure", "approval_checks_failed", "finalize_failed"]);
 
