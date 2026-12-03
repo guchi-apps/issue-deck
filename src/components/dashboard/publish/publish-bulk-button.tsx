@@ -14,24 +14,52 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { startPublications, usePublishFlow } from "@/hooks/use-publish-flow";
-import { supportsPublishFlow } from "@/lib/publish-flow/branch";
+import { publishScreenHref, supportsPublishFlow } from "@/lib/publish-flow/branch";
 import { publishPendingChanges } from "@/lib/publish-flow/pending";
 import type { BranchFlowRepository } from "@/types/branch-flow";
 
-/** ダイアログの1行。リポジトリごとに公開の状態を読み、公開前で変更があるものだけ選べる */
+/** 選べない行の理由。空欄にすると、なぜ0件なのかが分からない（#5856） */
+function rowNote({
+  failed,
+  unknown,
+  selectable,
+  state,
+  pending,
+}: {
+  failed: boolean;
+  unknown: boolean;
+  selectable: boolean;
+  state: ReturnType<typeof publishScreenState>;
+  pending: number;
+}): string {
+  if (failed) return "取得できません";
+  if (unknown) return "読み込み中...";
+  if (selectable) return `未公開 ${pending}件`;
+  if (state === "idle" && pending === 0) return "未公開なし";
+  return "";
+}
+
+/**
+ * ダイアログの1行。リポジトリごとに公開の状態を読み、新方式で公開前・変更ありのものだけ選べる。
+ * 旧方式のままのリポジトリも行を消さず、切り替えれば選べることを案内する（#5856。行を消すと、
+ * 未公開の変更があるのに一覧が空のまま「選んだ0件」だけが出て、理由が分からなかった）
+ */
 function BulkRow({
   repository,
   checked,
   onChange,
+  onNavigate,
 }: {
   repository: BranchFlowRepository;
   checked: boolean;
   onChange: (fullName: string, checked: boolean) => void;
+  onNavigate: () => void;
 }) {
   const flow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
   const pending = publishPendingChanges(repository).length;
   // ブランチ状況が無い間は未公開の件数が決まらないので、状態も選択も出さない（#5774）
   const unknown = flow.loadState !== "ready" || !repository.branchesLoaded;
+  const legacy = flow.loadState === "ready" && !flow.hidesLegacy;
   const state = publishScreenState(flow.view?.publication ?? null, pending);
   const selectable = !unknown && flow.hidesLegacy && state === "idle" && pending > 0;
   // 選べなくなった行は選択からも外す（#5743）。チェックの表示だけを消すと送信対象に残る
@@ -39,29 +67,52 @@ function BulkRow({
   useEffect(() => {
     if (stale) onChange(repository.repositoryFullName, false);
   }, [stale, onChange, repository.repositoryFullName]);
-  if (flow.loadState === "ready" && !flow.hidesLegacy) return null;
+  const name = repository.repositoryFullName.split("/").at(-1);
   return (
-    <li className="flex min-w-0 items-center gap-2 border-b py-2 last:border-b-0">
-      <input
-        type="checkbox"
-        aria-label={`${repository.repositoryFullName}を公開する`}
-        disabled={!selectable}
-        checked={selectable && checked}
-        onChange={(event) => onChange(repository.repositoryFullName, event.target.checked)}
-      />
-      <span className="min-w-0 flex-1 truncate font-semibold">{repository.repositoryFullName.split("/").at(-1)}</span>
-      <span className="shrink-0 text-muted-foreground">
-        {flow.loadState === "failed" ? "取得できません" : unknown ? "読み込み中..." : selectable ? `未公開 ${pending}件` : ""}
-      </span>
-      {!unknown && <PublishStatePill state={state} />}
+    <li className="flex min-w-0 flex-col gap-1 border-b py-2 last:border-b-0">
+      <div className="flex min-w-0 items-center gap-2">
+        <input
+          type="checkbox"
+          aria-label={`${repository.repositoryFullName}を公開する`}
+          disabled={!selectable}
+          checked={selectable && checked}
+          onChange={(event) => onChange(repository.repositoryFullName, event.target.checked)}
+        />
+        <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
+        <span className="shrink-0 text-muted-foreground">
+          {legacy
+            ? branchesNote(repository.branchesLoaded, pending)
+            : rowNote({ failed: flow.loadState === "failed", unknown, selectable, state, pending })}
+        </span>
+        {!unknown && !legacy && <PublishStatePill state={state} />}
+      </div>
+      {legacy && (
+        <p className="pl-5 text-muted-foreground">
+          旧方式のリリースを使っているため選べません。
+          <a
+            href={publishScreenHref(repository.repositoryFullName)}
+            onClick={onNavigate}
+            className="font-semibold text-primary underline-offset-2 hover:underline"
+          >
+            {name}の公開画面
+          </a>
+          で新方式の公開フローに切り替えると、ここから公開できます。
+        </p>
+      )}
     </li>
   );
+}
+
+/** 旧方式の行の件数。選べなくても、未公開の変更があることは見せる */
+function branchesNote(branchesLoaded: boolean, pending: number): string {
+  if (!branchesLoaded) return "読み込み中...";
+  return pending > 0 ? `未公開 ${pending}件` : "未公開なし";
 }
 
 /**
  * まとめて公開（#5715）。新方式に切り替えたリポジトリのうち、公開前で変更のあるものを選んで
  * 1回で「公開する」を送る。版の上げ方は各リポジトリとも自動判定（1件ずつ選ぶときはリポジトリの画面から）。
- * 新方式のリポジトリが1つも無ければ出さない。
+ * 新方式に対応できるリポジトリが1つも無ければ出さない。旧方式のままのリポジトリは行に切り替えの案内を出す。
  */
 export function PublishBulkButton({ repositories }: { repositories: BranchFlowRepository[] }) {
   const candidates = repositories.filter(
@@ -122,6 +173,7 @@ export function PublishBulkButton({ repositories }: { repositories: BranchFlowRe
                 repository={repository}
                 checked={selected.has(repository.repositoryFullName)}
                 onChange={handleChange}
+                onNavigate={() => setOpen(false)}
               />
             ))}
           </ul>

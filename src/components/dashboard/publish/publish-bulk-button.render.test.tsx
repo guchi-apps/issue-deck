@@ -7,6 +7,8 @@ import type { BranchFlowRepository } from "@/types/branch-flow";
 
 // 行ごとの公開の状態と未公開件数をテストから差し替える
 const statuses = new Map<string, string>();
+// 旧方式のまま（新方式へ切り替えていない）リポジトリ
+const legacy = new Set<string>();
 const startPublications = vi.fn(async (targets: { repositoryFullName: string }[]) => {
   void targets;
   return [];
@@ -15,6 +17,7 @@ const startPublications = vi.fn(async (targets: { repositoryFullName: string }[]
 vi.mock("@/hooks/use-publish-flow", () => ({
   usePublishFlow: (name: string) => {
     const status = statuses.get(name);
+    if (legacy.has(name)) return { hidesLegacy: false, loadState: "ready", view: { enabled: false, publication: null } };
     return { hidesLegacy: true, loadState: "ready", view: { publication: status ? { status } : null } };
   },
   startPublications: (targets: { repositoryFullName: string }[]) => startPublications(targets),
@@ -30,6 +33,7 @@ vi.mock("@/lib/publish-flow/pending", () => ({
 afterEach(() => {
   cleanup();
   statuses.clear();
+  legacy.clear();
   startPublications.mockClear();
   vi.restoreAllMocks();
 });
@@ -72,5 +76,18 @@ describe("PublishBulkButton（#5743）", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "選んだ1件を公開する" }));
     expect(startPublications).toHaveBeenCalledWith([{ repositoryFullName: "o/b", bump: null }]);
+  });
+
+  it("旧方式のままのリポジトリも行を消さず、選べない理由と切り替え先を出す（#5856）", () => {
+    legacy.add("o/a");
+    render(<PublishBulkButton repositories={[repository("o/a")]} />);
+    fireEvent.click(screen.getByRole("button", { name: "まとめて公開" }));
+
+    expect(checkbox("o/a").disabled).toBe(true);
+    expect(screen.getByText("未公開 1件")).toBeTruthy();
+    expect(screen.getByText(/旧方式のリリースを使っているため選べません/)).toBeTruthy();
+    const link = screen.getByRole<HTMLAnchorElement>("link", { name: "aの公開画面" });
+    expect(link.getAttribute("href")).toContain("repos=o%2Fa");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "選んだ0件を公開する" }).disabled).toBe(true);
   });
 });
