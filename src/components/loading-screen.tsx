@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 
+import { useDelayedFlag } from "@/hooks/use-delayed-flag";
 import { AppIconGlyph } from "@/lib/app-icon-glyph";
 import {
   SLOW_LOADING_THRESHOLD_MS,
@@ -119,6 +120,37 @@ export function LoadingStatusPill() {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * 画面の一部の取得が長引いたときだけ出す小さな表示（#5846）。`loading`が1秒以上続くまでは
+ * 何も描かないので、ふだんの速い通信では画面が動かない。
+ */
+export function DelayedLoadingNote({
+  loading,
+  label = "読み込み中",
+  className,
+}: {
+  loading: boolean;
+  label?: string;
+  className?: string;
+}) {
+  const visible = useDelayedFlag(loading);
+  if (!visible) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        "flex w-fit items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-xs text-muted-foreground",
+        className,
+      )}
+    >
+      <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+      <span>{label}</span>
     </div>
   );
 }

@@ -12,6 +12,9 @@ const NATIVE_APP_USER_AGENT_MARKER = "IssueDeckIOS";
 /** アプリが前面へ戻ったとき・設定アプリから戻ったときにSwift側が投げる合図 */
 export const NATIVE_PUSH_REFRESH_EVENT = "issue-deck:native-push-refresh";
 
+/** 認証シートを閉じてログインをやめたときにSwift側が投げる合図（#5846） */
+export const NATIVE_AUTH_CANCELLED_EVENT = "issue-deck:native-auth-cancelled";
+
 export type NativePushPermission = "notDetermined" | "denied" | "authorized";
 
 export type NativePushStatus = {

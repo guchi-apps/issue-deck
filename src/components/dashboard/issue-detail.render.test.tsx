@@ -136,7 +136,9 @@ vi.mock("@/hooks/use-issue-comment-mutations", () => ({
   useIssueCommentMutations: () => commentMutations,
 }));
 vi.mock("@/hooks/use-dispatch-state", () => ({ useDispatchState: () => dispatchState }));
-vi.mock("@/hooks/use-pull-request-link", () => ({ usePullRequestLinks: () => pullRequestLinks }));
+vi.mock("@/hooks/use-pull-request-link", () => ({
+  usePullRequestLinks: () => ({ links: pullRequestLinks, isLoading: false }),
+}));
 vi.mock("@/hooks/use-issue-pull-requests", () => ({
   useIssuePullRequests: () => pullRequestsState,
 }));

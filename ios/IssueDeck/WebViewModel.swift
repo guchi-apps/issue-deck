@@ -9,6 +9,10 @@ import WebKit
 final class WebViewModel: NSObject, ObservableObject {
     @Published private(set) var failure: LoadFailure?
     @Published private(set) var isRetrying = false
+    /// 読み込みが長引いている間だけ値を持つ（#5846）。短い読み込みではずっと`nil`
+    @Published private(set) var loadingOverlay: LoadingOverlay?
+    private var loadingTimer: Task<Void, Never>?
+    private var loadingObservation: NSKeyValueObservation?
     /// 共有メニューから受け取った素材の取り込み状況（#3847）
     @Published private(set) var shareImport: ShareImportState = .idle
     private var isImportingShare = false
@@ -49,10 +53,60 @@ final class WebViewModel: NSObject, ObservableObject {
         webView.configuration.userContentController.addScriptMessageHandler(
             self, contentWorld: .page, name: "issueDeckPush")
         PushCenter.shared.onOpenPath = { [weak self] in self?.loadAppPath($0) }
+
+        // 開始と終了は`isLoading`で見る。完了・失敗に加えて、中断（`NSURLErrorCancelled`）や
+        // 5xxで自分から止めた場合もここは必ず偽へ戻るので、読み込み画面が残り続けない（#5846）
+        loadingObservation = webView.observe(\.isLoading, options: [.new]) { [weak self] _, change in
+            guard let isLoading = change.newValue else { return }
+            Task { @MainActor in
+                if isLoading { self?.startLoadingTimer() } else { self?.finishLoading() }
+            }
+        }
     }
 
     deinit {
         pathMonitor.cancel()
+    }
+
+    /// 読み込みが`appearDelay`を超えたら読み込み画面を出し、`slowDelay`で長引いた表示へ変える
+    @MainActor
+    private func startLoadingTimer() {
+        loadingTimer?.cancel()
+        loadingTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: LoadingView.appearDelay)
+            guard !Task.isCancelled else { return }
+            self?.loadingOverlay = .loading
+            try? await Task.sleep(for: LoadingView.slowDelay - LoadingView.appearDelay)
+            guard !Task.isCancelled else { return }
+            self?.loadingOverlay = .slow
+        }
+    }
+
+    @MainActor
+    private func finishLoading() {
+        loadingTimer?.cancel()
+        loadingTimer = nil
+        loadingOverlay = nil
+    }
+
+    /// Webの画面が描けたら、読み込みの完了（`didFinish`）を待たずに読み込み画面を下ろす。
+    /// ダッシュボードはスケルトンを先に流すので、覆い続けるとそれを隠してしまう
+    @MainActor
+    private func finishLoadingAfterPaint() async {
+        // 2フレーム待つと、描画を止めるCSSが届いて最初の描画が済んでいる
+        _ = try? await webView.callAsyncJavaScript(
+            "await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));",
+            arguments: [:],
+            contentWorld: .page
+        )
+        finishLoading()
+    }
+
+    /// 読み込み画面の「再読み込み」
+    func reload() {
+        let url = lastRequestedURL ?? AppConfig.baseURL
+        webView.stopLoading()
+        load(url)
     }
 
     func startIfNeeded() {
@@ -183,6 +237,12 @@ final class WebViewModel: NSObject, ObservableObject {
     }
 }
 
+/// 読み込み画面の段階（#5846）
+enum LoadingOverlay: Equatable {
+    case loading
+    case slow
+}
+
 // MARK: - 認証シートとの往復（ログイン）
 
 extension WebViewModel {
@@ -215,7 +275,8 @@ extension WebViewModel {
             case .failed:
                 self.loadAppPath("/login?error=callback_failed")
             case .cancelled:
-                break
+                // ログイン画面は残ったままなので、押したボタンを押し直せる状態へ戻してもらう（#5846）
+                self.webView.evaluateJavaScript("window.dispatchEvent(new Event('issue-deck:native-auth-cancelled'))")
             }
         }
     }
@@ -311,6 +372,15 @@ extension WebViewModel: WKNavigationDelegate {
             return .cancel
         }
         return .allow
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        // 前の読み込みが終わる前に開き直すと`isLoading`は変わらないので、ここでも数え直す
+        Task { @MainActor in startLoadingTimer() }
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        Task { @MainActor in await finishLoadingAfterPaint() }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

@@ -31,12 +31,20 @@ struct ContentView: View {
                 }
             }
 
+            // 読み込めなかった画面（再試行中の表示を持つ）が出ている間は重ねない
+            if let overlay = model.loadingOverlay, model.failure == nil {
+                LoadingView(isSlow: overlay == .slow, reload: model.reload)
+                    .ignoresSafeArea(edges: .bottom)
+                    .transition(.opacity)
+            }
+
             if let failure = model.failure {
                 ConnectionErrorView(failure: failure, isRetrying: model.isRetrying, retry: model.retry)
                     .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.failure)
+        .animation(.easeOut(duration: 0.2), value: model.loadingOverlay)
         // 共有画面の「Issueを開く」（`issuedeck://issue?id=…`）。GitHubではなくIssueDeckのIssue詳細を開く
         .onOpenURL { url in
             // IssueDeckのHTTPSリンク（Universal Links。#5035）。Issue/PR詳細だけを開き、他は無視する
