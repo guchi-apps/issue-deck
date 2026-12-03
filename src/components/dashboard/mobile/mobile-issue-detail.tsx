@@ -18,6 +18,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { DelayedLoadingNote } from "@/components/loading-screen";
 import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
 import { ArtifactPreviewProvider } from "@/components/dashboard/artifact-preview";
 import { BodyCleanupButton } from "@/components/dashboard/body-cleanup-button";
@@ -276,7 +277,9 @@ export function MobileIssueDetail({
   const snoozeNow = useNow();
   const { comments, isLoading, error, setComments, refresh: refreshComments } =
     useIssueComments(issue);
-  const { relations: subIssueRelations } = useIssueSubIssues(issue);
+  const { relations: subIssueRelations, isLoading: isSubIssuesLoading } = useIssueSubIssues(issue);
+  // 親の実行状況は自分で取得するパネルから受け取る。関連情報の読み込み表示にまとめる（#5846）
+  const [isParentRunLoading, setIsParentRunLoading] = useState(false);
   // セッションが公開したアーティファクト（#2154）。PC版（`issue-detail.tsx`）と同じ扱い
   const {
     artifacts,
@@ -519,7 +522,7 @@ export function MobileIssueDetail({
   // 進捗ステッパーの計画フェーズをスキップ表示にするか（#2069）。コメントを持っている
   // この層でだけ判定できる
   const planningSkipped = isPlanningPhaseSkipped(issue, comments, isLoading);
-  const pullRequestLinks = usePullRequestLinks(issue.repositoryFullName, issue.number, comments);
+  const { links: pullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(issue.repositoryFullName, issue.number, comments);
   const mergeApprovalPending = isMergeApprovalPending(issue, comments);
   // 現在状態と次の操作（#4425）。一覧の行・PC詳細と同じ`resolveIssueAttention`の結果
   const attention = resolveIssueDetailAttentionFromState({
@@ -1326,7 +1329,13 @@ export function MobileIssueDetail({
             <>
               {/* 子イシューの進捗（#1340）。畳んでいても完了率は行に残す（#1646） */}
               {/* 親Issueの自動実行（#4536）。出すかどうかは計画（#4535）の有無で決まる（パネル自身が計画の無い親では何も描かない） */}
+              <DelayedLoadingNote
+                key={issue.id}
+                loading={isSubIssuesLoading || isPullRequestLinksLoading || isParentRunLoading}
+                label="関連情報を読み込み中"
+              />
               <ParentRunSection
+                onLoadingChange={setIsParentRunLoading}
                 repositoryFullName={issue.repositoryFullName}
                 issueNumber={issue.number}
                 hosts={dispatch.hosts}

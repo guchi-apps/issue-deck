@@ -4,6 +4,7 @@ import { ExternalLink, Loader2, RotateCcw, Search, Star, TerminalSquare } from "
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
+import { DelayedLoadingNote } from "@/components/loading-screen";
 import { RemoteSessionActiveList } from "@/components/dashboard/remote-session-active-list";
 import { RemoteSessionStopDialog } from "@/components/dashboard/remote-session-stop-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -206,6 +207,9 @@ export function RemoteSessionView({
         </h1>
         <p className="text-sm text-muted-foreground">{DESCRIPTION}</p>
       </header>
+
+      {/* 届くまでの一覧は仮の内容なので、長引いたら確定前だと分かるようにする（#5846） */}
+      <DelayedLoadingNote loading={active && remote.state === null && !remote.error} label="DeskMiniの状態を読み込み中" />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card md:flex-row">
         <div className="flex min-h-0 flex-col md:w-80 md:shrink-0 md:border-r">

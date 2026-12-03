@@ -1178,6 +1178,13 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   進捗率は出さない（サーバー側から分からないため、止まった数字は止まったアプリに見える）。
   **エラー画面はSSRのHTMLには出ず、クライアントで描かれる**ので、`curl`では確認できない
   （レンダリングテストか実ブラウザで見る）。
+- **画面内の取得を待つ表示は、1秒以上かかったときだけ出す**（#5846）。小さな表示は
+  `loading-screen.tsx`の`DelayedLoadingNote`、待ち時間の判定は
+  [`hooks/use-delayed-flag.ts`](../src/hooks/use-delayed-flag.ts)を使う。ポーリング・取り直しで
+  `loading`を立てない（定期的に点滅する）。`fetch`を一括で監視する仕組みは置いていない
+  - **最初の応答が届くまでの待ちはWeb側では描けない。** iOSアプリは
+    [`ios/IssueDeck/LoadingView.swift`](../ios/IssueDeck/LoadingView.swift)が受け持ち、
+    PWA・ブラウザには表示が無い（Service Workerは`fetch`を扱わない）
 - **後から届くものの場所は、実物と同じクラスで組んだスケルトンで取る**（#2090）。スマホの
   ホームのサブPCのカードは`dispatch.hosts.length > 0`で出し分けていたが、`hosts`は取得前も`[]`
   なので、届くまでカードごと消えて下のメニューがカード1枚ぶん繰り上がっていた。出し分けは

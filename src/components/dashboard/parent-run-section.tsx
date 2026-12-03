@@ -64,11 +64,14 @@ export function ParentRunSection({
   issueNumber,
   hosts,
   idPrefix = "",
+  onLoadingChange,
 }: {
   repositoryFullName: string;
   issueNumber: number;
   hosts: DispatchHostView[];
   idPrefix?: string;
+  /** 最初の取得中かどうか（#5846）。成功・失敗のどちらで終わっても偽へ戻る。参照の変わらない関数を渡す */
+  onLoadingChange?: (loading: boolean) => void;
 }) {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -89,10 +92,18 @@ export function ParentRunSection({
   }, [repositoryFullName, issueNumber]);
 
   useEffect(() => {
+    let cancelled = false;
+    onLoadingChange?.(true);
     // 取得結果を状態へ反映する（外部のAPIとの同期）
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load();
-  }, [load]);
+    void load().finally(() => {
+      if (!cancelled) onLoadingChange?.(false);
+    });
+    return () => {
+      cancelled = true;
+      onLoadingChange?.(false);
+    };
+  }, [load, onLoadingChange]);
 
   const run = data?.run ?? null;
   const active = run !== null && (run.status === "RUNNING" || run.status === "PAUSED");

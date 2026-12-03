@@ -138,6 +138,16 @@ Discord等に貼った`https://issuedeck.gucchii.com/dashboard?issue=<id>&mscree
 - **公開プレビュー**: 同じ`/dashboard?…&mscreen=`形式に載せれば同じ詳細へ遷移できる
 - **署名**: Associated Domainsはプロビジョニングプロファイルにcapabilityが要る。自動署名で通るかは配布ビルドと実機で確認する
 
+## 読み込み画面（#5846）
+
+最初の応答が届くまではWebの読み込み画面を描けないため、アプリ側の`LoadingView`が受け持つ。
+
+- 画面全体の読み込みが1秒を超えたら出し、8秒を超えたら「時間がかかっています」と再読み込みへ変える（文言はWebの`loading-screen-message.ts`と揃える）
+- **下ろすのはWebの画面が描けた時点**（`didCommit`の後に2フレーム待つ）。`didFinish`まで覆うと、先に流れてくるダッシュボードのスケルトンが隠れる
+- **開始と終了は`webView.isLoading`でも見る。** 中断（`NSURLErrorCancelled`・WebKitの102）と5xxで自分から止めた場合は失敗の処理が走らないため、これが無いと読み込み画面が残る
+- 認証シートをキャンセルすると`issue-deck:native-auth-cancelled`をWebへ投げ、ログインボタンを押し直せる状態へ戻す。合図を持たない古いビルドでは、Web側が8秒で戻す
+
+
 ## 更新と配布
 
 **Webだけの更新とiOSバイナリの更新を区別する。**

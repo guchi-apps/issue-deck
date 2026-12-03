@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { DelayedLoadingNote } from "@/components/loading-screen";
 import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
 import { ArtifactPreviewProvider } from "@/components/dashboard/artifact-preview";
 import { BodyCleanupButton } from "@/components/dashboard/body-cleanup-button";
@@ -276,7 +277,9 @@ export function IssueDetail({
   const snoozeNow = useNow();
   const { comments, isLoading, error, setComments, refresh: refreshComments } =
     useIssueComments(issue);
-  const { relations: subIssueRelations } = useIssueSubIssues(issue);
+  const { relations: subIssueRelations, isLoading: isSubIssuesLoading } = useIssueSubIssues(issue);
+  // 親の実行状況は自分で取得するパネルから受け取る。関連情報の読み込み表示にまとめる（#5846）
+  const [isParentRunLoading, setIsParentRunLoading] = useState(false);
   // セッションが公開したアーティファクト（#2154）。本文・コメント中のclaude.aiリンクを
   // アプリ内プレビューへ差し替えるためにも使うので、セクションより外側で取る
   const {
@@ -378,7 +381,7 @@ export function IssueDetail({
   // 進捗ステッパーの計画フェーズをスキップ表示にするか（#2069）。コメントを持っている
   // この層でだけ判定できる
   const planningSkipped = issue ? isPlanningPhaseSkipped(issue, comments, isLoading) : false;
-  const pullRequestLinks = usePullRequestLinks(
+  const { links: pullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(
     issue?.repositoryFullName ?? null,
     issue?.number ?? null,
     comments,
@@ -1364,7 +1367,13 @@ export function IssueDetail({
                 {/* 子イシューの進捗（#1340）。畳んでいても完了率は見えるようにする */}
                 {/* 親Issueの自動実行（#4536）。出すかどうかは計画（#4535）の有無で決まる（パネル自身が計画の無い親では何も描かない）。
                     GitHubのサブIssue未紐付けは計画登録時の警告で、開始可否の条件にはしない */}
+                <DelayedLoadingNote
+                  key={issue.id}
+                  loading={isSubIssuesLoading || isPullRequestLinksLoading || isParentRunLoading}
+                  label="関連情報を読み込み中"
+                />
                 <ParentRunSection
+                  onLoadingChange={setIsParentRunLoading}
                   repositoryFullName={issue.repositoryFullName}
                   issueNumber={issue.number}
                   hosts={dispatch.hosts}
