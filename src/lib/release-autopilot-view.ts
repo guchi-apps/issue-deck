@@ -2,7 +2,7 @@
  * 本番公開の全自動の画面表示（#公開の全自動）。**状態・文言・出してよい操作をここ1か所で決める**
  * （本番PR詳細とスマホのリリースシートが同じ結果を使う。部品ごとに条件を書くと手動操作が漏れて出る）。
  */
-import { reviewBlockOf, reviewDecisionBlockOf, type AutopilotStopReason } from "@/lib/release-autopilot";
+import { resumeRepeatsWaiverStop, reviewBlockOf, reviewDecisionBlockOf, type AutopilotStopReason } from "@/lib/release-autopilot";
 import { describeAutoPublishDetails, isDeployStop, type AutoPublishDetail, type AutoPublishRevision } from "@/lib/release-autopilot-details";
 import type { RcFinalizationOverview } from "@/lib/release-finalize-run";
 import type { ProductionStopReason } from "@/lib/release-production-stop";
@@ -120,6 +120,10 @@ function reviewWaiverNote(code: string | null, phase: string, verification: Rele
   return integration === "passed" || integration === "not_applicable" ? REVIEW_WAIVER_NOTE : null;
 }
 
+/** 全件見送りの停止で、再開しても止まり直す間は再開を出さず、先へ進める操作を案内する（#5837） */
+const WAIVER_REPEAT_NOTE =
+  "指摘の扱いを変えないまま再開しても同じ理由で止まるため、再開ボタンは出していません。公開するには、下の公開準備の欄の「全体レビューの結果を承知で本番公開へ進む（公開承認）」を押してください。指摘を直してから公開する場合は、扱いを「今回直す」に変えると自動公開を再開できます。";
+
 /** 実行先の問題の停止は合格すると自動で公開まで進む（#5784）ので、停止中でも予告して止められるようにする（#5809） */
 const AUTO_RESUME_NOTE =
   "統合検証が合格すると、自動で再開して本番へ公開します（全体レビューの指摘が残る場合などは再開しません）。公開しない場合は「自動公開を止める」を押してください。";
@@ -174,6 +178,10 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     const resume = preMerge && block === null ? resumeOf(code, input.verification?.integration.state === "passed") : null;
     // 再実行を伴う再開は、統合検証の結果待ちの間は押しても受け付けられない。押せる時点まで出さない
     const rerunBlocked = resume?.rerun != null && integrationPending(input.verification);
+    // 全件見送りの停止は、判断か検証が変わるまで再開できない（#5837）。検証を読むまでは分からないので出さない
+    const waiverStop = code === "review_waiver_required" && input.phase === "review";
+    const waiverRepeats = waiverStop && resumeRepeatsWaiverStop(input.verification);
+    const waiverHidden = waiverRepeats || (waiverStop && input.verification === null);
     // 公開準備より後は、有効な公開承認が残っていなければ再開しない（`decideAutoResume`と揃える）
     const awaitsResume = code === "integration_environment" && auto.awaitsAutoResume === true && block === null;
     return {
@@ -188,7 +196,7 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
             auto.stopReason,
             code === "main_advanced" ? "候補を取り消して作り直してください。" : block,
             rerunBlocked ? INTEGRATION_PENDING_NOTE : null,
-            reviewWaiverNote(code, input.phase, input.verification),
+            waiverRepeats ? WAIVER_REPEAT_NOTE : reviewWaiverNote(code, input.phase, input.verification),
             awaitsResume ? AUTO_RESUME_NOTE : null,
           ]
             .filter(Boolean)
@@ -197,7 +205,7 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
       steps,
       hideManual: false,
       canStop: awaitsResume,
-      resume: rerunBlocked ? null : resume,
+      resume: rerunBlocked || waiverHidden ? null : resume,
     };
   }
   if (stalledFix) {
