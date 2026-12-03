@@ -9,6 +9,7 @@ import {
   type AutopilotInput,
   type AutoResumeInput,
 } from "@/lib/release-autopilot";
+import { decideReleaseCompletion } from "@/lib/release-completion";
 import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 const createdAt = new Date("2026-11-28T00:00:00Z");
@@ -24,6 +25,7 @@ function input(overrides: Partial<AutopilotInput> = {}): AutopilotInput {
     phase: "review",
     hasPendingRevision: false,
     runActive: false,
+    runAwaitingApproval: false,
     candidateRunStatus: null,
     approvalStatus: null,
     contract: null,
@@ -75,6 +77,48 @@ describe("decideAutopilot", () => {
     }
     // 系列が動いている間は系列に任せる
     expect(decideAutopilot(input({ contract: { requiresAiReviewWaiver: true }, verification: allDeferred, runActive: true }))).toEqual({ action: "wait" });
+  });
+
+  // 修正系列を経由した後（RC-109の指摘R-af6cb3・#5838）: 再検証の指摘が全件修正しない判断になると、完了系列は
+  // 公開準備を人に任せて`awaiting_approval`のまま残る。系列と全自動が待ち合うと期限まで何も起きない
+  it("修正系列の後で全件見送りになり、系列が公開承認待ちなら、系列が進行中でも止める（#5838）", () => {
+    const run = decideReleaseCompletion(
+      {
+        status: "checking",
+        scope: "until_ready",
+        startedByUserId: "u1",
+        expiresAt: new Date(createdAt.getTime() + AUTOPILOT_TTL_MS),
+        stoppedAt: null,
+        candidatePrNumber: 12,
+        candidateHeadSha: "head",
+        candidateBaseSha: "base",
+        dispatchedSeriesId: null,
+        dispatchedAt: null,
+        costLimitUsd: 30,
+        costUsedUsd: 0,
+      },
+      {
+        now: new Date(createdAt.getTime() + 60_000),
+        candidate: { number: 12, state: "open", merged: false, headSha: "head", baseSha: "base", mergeCommitSha: null },
+        series: null,
+        checks: {
+          aiReview: "needs_check",
+          integration: "passed",
+          mac: "not_applicable",
+          findingCount: 2,
+          integrationFailureKind: null,
+          integrationSetupGap: false,
+          aiReviewClearedByDecision: true,
+        },
+        finalization: { phase: "review", applied: null },
+      },
+    );
+    expect(run).toMatchObject({ action: "wait", status: "awaiting_approval" });
+
+    const waiting = input({ contract: { requiresAiReviewWaiver: true }, verification: allDeferred, runActive: true, runAwaitingApproval: true, candidateRunStatus: "awaiting_approval" });
+    expect(decideAutopilot(waiting)).toEqual({ action: "stop", reason: "review_waiver_required", notify: true });
+    // 公開承認待ちでも、未判断の指摘があるうちは系列に任せる
+    expect(decideAutopilot({ ...waiting, verification: undecided })).toEqual({ action: "wait" });
   });
 
   it("止める指摘は全件修正しない判断でも、未確認範囲が残れば未確認として止める（#5828）", () => {

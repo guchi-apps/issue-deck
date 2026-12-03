@@ -136,7 +136,7 @@ async function observe(row: Row) {
   // 自動で再開した後は、それより前の系列・承認を見ない（前回の停止で止まり直さない）
   const since = row.autoPublishResumedAt ?? startedAt;
   const [activeRun, recentRuns, approvalRow] = await Promise.all([
-    db.releaseCompletionRun.findUnique({ where: { activeKey: row.repositoryFullName }, select: { id: true } }),
+    db.releaseCompletionRun.findUnique({ where: { activeKey: row.repositoryFullName }, select: { status: true, candidatePrNumber: true } }),
     db.releaseCompletionRun.findMany({
       // 再開より前に終わった系列は数えない。停止は系列を作った時刻ではなく止まった時刻で見る（#5809・#5812）
       where: { repositoryFullName: row.repositoryFullName, OR: autopilotRunWindow(since) },
@@ -175,6 +175,7 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
     phase: view.phase,
     hasPendingRevision: view.revisions.some((revision) => revision.status === "requested"),
     runActive: activeRun !== null,
+    runAwaitingApproval: activeRun?.status === "awaiting_approval" && activeRun.candidatePrNumber === prNumber,
     candidateRunStatus: candidateRun?.status ?? null,
     candidateRunStopReason: candidateRun?.stopReason ?? null,
     // 公開準備が失敗して検証へ戻った候補の前回の承認は、待つ対象にしない。出し直すと同じ承認を使い回す

@@ -56,6 +56,11 @@ export type AutopilotInput = {
   hasPendingRevision: boolean;
   /** このリポジトリで進行中の完了系列がある（この候補以外のものも含む） */
   runActive: boolean;
+  /**
+   * 進行中の完了系列がこの候補のもので、公開承認待ち（`awaiting_approval`）。系列に直すものは残っておらず、
+   * 人の公開準備を待っているだけ。系列を作った時期（再開の前後）は問わない（#5838）
+   */
+  runAwaitingApproval: boolean;
   /** この候補の最新の完了系列の状態。無ければnull */
   candidateRunStatus: string | null;
   /** その系列の停止理由 */
@@ -259,7 +264,13 @@ export function decideAutopilot(input: AutopilotInput): AutopilotDecision {
     return { action: "approve" };
   }
   // 系列が動いている間の修正・再検証は系列に任せる
-  if (input.runActive) return { action: "wait" };
+  if (input.runActive) {
+    // 公開承認待ちの系列は公開準備を人に任せていて、全自動も免除を出さない。待ち合うと期限まで何も起きないので止める（#5838）
+    if (input.runAwaitingApproval && reviewDecisionBlockOf(input.verification) === "review_waiver_required") {
+      return { action: "stop", reason: "review_waiver_required", notify: true };
+    }
+    return { action: "wait" };
+  }
 
   const verification = input.verification;
   if (verification === null || !SETTLED_INTEGRATION.has(verification.integration.state)) return { action: "wait" };

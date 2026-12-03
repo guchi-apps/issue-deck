@@ -12,13 +12,15 @@ const mainSha = vi.fn();
 const approvalFindFirst = vi.fn();
 const runFindMany = vi.fn();
 const requestRcFinalize = vi.fn();
+const activeRun = vi.fn();
+const rcOverview = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
     releaseCandidate: { findMany: candidateFindMany, updateMany: candidateUpdateMany },
     repository: { findFirst: vi.fn().mockResolvedValue({ ownerLogin: "o", name: "r", installation: { installationId: 1 } }) },
     releaseCompletionRun: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findUnique: activeRun,
       findMany: runFindMany,
     },
     releasePublishApproval: { findFirst: approvalFindFirst },
@@ -36,9 +38,7 @@ vi.mock("@/lib/release-completion-run", () => ({ startReleaseCompletionRun: vi.f
 vi.mock("@/lib/release-finalize-run", () => ({ requestRcFinalize }));
 vi.mock("@/lib/release-publish-approval-run", () => ({ ensurePublishApprovalRun: vi.fn(), revokePublishApproval: vi.fn() }));
 vi.mock("@/lib/release-rc-run", () => ({
-  loadRcOverview: vi.fn().mockResolvedValue({
-    candidate: { id: "c1", prNumber: 12, phase: "review", revisions: [], finalizeContract: { headSha: "a".repeat(40), requiresAiReviewWaiver: false } },
-  }),
+  loadRcOverview: rcOverview,
 }));
 vi.mock("@/lib/release-review-decision-apply", () => ({ applyReleaseReviewDecision: vi.fn(), loadDecisionContext: vi.fn() }));
 vi.mock("@/lib/release-review-recommendation-prefetch", () => ({ generateRecommendationsForTarget: vi.fn() }));
@@ -69,6 +69,10 @@ describe("実行先の問題で止まった候補の自動再開（#5784）", ()
     vi.clearAllMocks();
     candidateFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([row]);
     candidateUpdateMany.mockResolvedValue({ count: 1 });
+    activeRun.mockResolvedValue(null);
+    rcOverview.mockResolvedValue({
+      candidate: { id: "c1", prNumber: 12, phase: "review", revisions: [], finalizeContract: { headSha: HEAD, requiresAiReviewWaiver: false } },
+    });
     createComment.mockResolvedValue(undefined);
     mainSha.mockResolvedValue(BASE);
     approvalFindFirst.mockResolvedValue(null);
@@ -121,6 +125,19 @@ describe("実行先の問題で止まった候補の自動再開（#5784）", ()
     runFindMany.mockResolvedValue([{ candidatePrNumber: 12, status: "needs_attention", stopReason: "fix_failed", stopDetail: null }]);
     expect((await sweep()).actions).toMatchObject([{ action: "stop:run_stopped" }]);
     expect(runFindMany.mock.calls[0][0].where.OR).toContainEqual({ status: "needs_attention", updatedAt: { gte: resumedAt } });
+    expect(requestRcFinalize).not.toHaveBeenCalled();
+  });
+
+  it("再開より前に作った系列が公開承認待ちで残り、全件見送りなら止める（#5838）", async () => {
+    activeRun.mockResolvedValue({ status: "awaiting_approval", candidatePrNumber: 12 });
+    rcOverview.mockResolvedValue({
+      candidate: { id: "c1", prNumber: 12, phase: "review", revisions: [], finalizeContract: { headSha: HEAD, requiresAiReviewWaiver: true } },
+    });
+    verification.mockResolvedValue({
+      integration: { state: "passed" },
+      aiReview: { state: "needs_check", findings: [{ id: "R-1" }], decisions: { cleared: true, counts: { undecidedBlocking: 0, fixNow: 0 } } },
+    });
+    expect(await advance({ status: "active", createdAt: new Date(NOW.getTime() - 7_200_000) })).toMatchObject([{ action: "stop:review_waiver_required" }]);
     expect(requestRcFinalize).not.toHaveBeenCalled();
   });
 
