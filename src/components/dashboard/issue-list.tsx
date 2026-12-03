@@ -16,6 +16,7 @@ import {
   Lock,
   MessageCircleQuestion,
   MessageSquare,
+  Rocket,
   ScrollText,
   Star,
   X,
@@ -103,6 +104,7 @@ import {
 } from "@/lib/github/code-review";
 import { getWorkflowStepIndex } from "@/lib/github/workflow-status";
 import { resolveIssueHierarchyBadges } from "@/lib/issue-hierarchy";
+import { resolveReleaseOriginBadge } from "@/lib/release-origin";
 import { resolveProgressStatus } from "@/lib/issue-progress";
 import {
   isPullRequestWaitingStatus,
@@ -424,6 +426,23 @@ function QuestionStateBadge({
     >
       {waiting && <Loader2 className="size-3 animate-spin" />}
       {waiting ? "回答待ち" : "未確認"}
+    </span>
+  );
+}
+
+/**
+ * 本番リリースの処理が作ったIssueの目印（#5844）。状態ピル（「未着手」など）の右に同じ行で並べ、
+ * 行の高さを増やさない。狭い幅では文字だけを切り詰め、全文は`title`に持たせる
+ */
+function ReleaseOriginBadge({ badge }: { badge: { label: string; title: string } }) {
+  return (
+    <span
+      title={badge.title}
+      aria-label={badge.title}
+      className="inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium whitespace-nowrap bg-sky-500/10 text-sky-700 ring-1 ring-inset ring-sky-500/40 dark:text-sky-300"
+    >
+      <Rocket className="size-3 shrink-0" aria-hidden />
+      <span className="truncate">{badge.label}</span>
     </span>
   );
 }
@@ -1078,6 +1097,8 @@ export function IssueList({
     // 親Issue／子Issueの区別（#3469）。質問に答える・Remote・コメント数・時刻と同じ行には
     // 収まらないため、独立した行に出す（#3580）
     const hierarchyBadges = resolveIssueHierarchyBadges(issue);
+    // 本番リリース由来の目印（#5844）。一覧はclosedの本文を送らないので、openの行だけ
+    const releaseOrigin = resolveReleaseOriginBadge(issue);
     // 代表状態＋次の行動（#4425）。詳細（PC・スマホ）と同じ`resolveIssueAttention`の結果を読む
     const attention = resolveIssueAttention({
       permissionPending,
@@ -1243,8 +1264,15 @@ export function IssueList({
             <IssueAttentionLine
               attention={attention}
               compact
+              afterPill={releaseOrigin && <ReleaseOriginBadge badge={releaseOrigin} />}
               trailing={issueSession ? <IssueSessionRuntime session={issueSession} /> : null}
             />
+          )}
+          {/* 状態ピルが無い行だけ、目印を独立した1行に出す */}
+          {!attention && releaseOrigin && (
+            <div className="flex min-w-0 text-xs">
+              <ReleaseOriginBadge badge={releaseOrigin} />
+            </div>
           )}
           {/* 状態ピルが計画レビューを言っている行では出さない（#5667）。ピルを別の状態
               （権限待ち・計画の承認待ちなど）が占める行だけ、このバッジで補う */}
