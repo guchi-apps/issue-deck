@@ -6,6 +6,8 @@ const db = vi.hoisted(() => ({
   releaseCandidate: { findMany: vi.fn() },
   publishFlowSetting: { findMany: vi.fn() },
   publicationFix: { findMany: vi.fn() },
+  releaseCompletionRun: { findMany: vi.fn() },
+  releaseFixSeries: { findMany: vi.fn() },
 }));
 vi.mock("@/lib/db", () => ({ db }));
 
@@ -46,6 +48,31 @@ describe("loadDispatchReleaseState", () => {
     expect(db.publication.findMany.mock.calls[0][0].where.repositoryFullName).toEqual({ in: [] });
     expect(db.releaseCandidate.findMany.mock.calls[0][0].where.repositoryFullName).toEqual({
       in: [],
+    });
+  });
+
+  it("旧方式の候補に、自動公開の停止と理由を反映する（#5839）", async () => {
+    db.releaseCandidate.findMany.mockResolvedValue([
+      {
+        id: "c1",
+        repositoryFullName: "owner/mine",
+        sequence: 3,
+        phase: "review",
+        productionStopReason: null,
+        autoPublishUserId: "user-1",
+        autoPublishStoppedAt: new Date(),
+        autoPublishStopReason: "統合検証が実行先の問題で失敗しました",
+        revisions: [{ prNumber: 10 }],
+        publishApprovals: [],
+      },
+    ]);
+
+    const state = await loadDispatchReleaseState("user-1", []);
+
+    expect(state.active[0]).toMatchObject({
+      status: "your_turn",
+      statusLabel: "自動公開が停止",
+      note: "統合検証が実行先の問題で失敗しました",
     });
   });
 });

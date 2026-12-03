@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { findStalledFix } from "@/lib/release-stalled-fix";
+import { findCandidateStalledFix } from "@/lib/release-stalled-fix";
 import { PRODUCTION_STOP_TEXT, parseProductionStopReason } from "@/lib/release-production-stop";
 import { toPublishApprovalView } from "@/lib/release-publish-approval-run";
 import type { ReleaseRcFacts } from "@/types/pull-request";
@@ -49,12 +49,7 @@ async function buildFacts(rows: CandidateRow[], options: { keyWithoutPullRequest
   for (const row of rows) {
     if (row.autoPublishUserId === null || row.autoPublishStoppedAt !== null || !PRE_MERGE_PHASES.has(row.phase)) continue;
     const prNumbers = [...new Set(row.revisions.flatMap((r) => (r.status === "applied" ? (r.prNumber ?? []) : [])))];
-    if (prNumbers.length === 0) continue;
-    const series = await db.releaseFixSeries.findMany({
-      where: { repositoryFullName: row.repositoryFullName, OR: [{ releasePrNumber: { in: prNumbers } }, { successorPrNumber: { in: prNumbers } }] },
-      select: { fixPrNumber: true, status: true, issueNumber: true, sourceKind: true, stopReason: true, internalStopReason: true },
-    });
-    stalled.set(row.id, await findStalledFix(row.repositoryFullName, series));
+    stalled.set(row.id, await findCandidateStalledFix(row.repositoryFullName, prNumbers));
   }
 
   const result = new Map<string, ReleaseRcFacts>();
