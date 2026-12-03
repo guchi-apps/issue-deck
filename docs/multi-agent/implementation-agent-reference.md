@@ -53,6 +53,37 @@
   として出力され**、セッションが「ツールを呼んだつもりで呼んでいない」まま止まっています
   （直近45日で31件。詳細は[docs/multi-agent/session-notify.md](./session-notify.md)）
 
+## PR本文・見出しを含むコメントは`--body-file -`で渡す（#5847）
+
+PR作成が拒否されて`AskUserQuestion`で許可を求める形が多発していた。実装セッションには
+`Bash(gh pr create:*)`の許可規則が渡っている（`scripts/lib/agent-allowed-tools.sh`・#5082）が、
+**本文の渡し方によって規則が当たるかどうかが決まっていた。** 直近14日・全リポジトリの転記の
+`permissionDecision`（`reasonType`が`subcommandResults`なら規則で許可、`classifier`ならクラシファイア
+判定）を集計した結果は次のとおり。
+
+| 本文の渡し方 | 規則に当たった | クラシファイア判定 | うち拒否 |
+| --- | --- | --- | --- |
+| `--body "## …"`・`--body '## …'`への直書き | 0 | 約270 | 約45 |
+| `--body "$(cat <<'EOF' …)"` | 63 | 49 | 13 |
+| `--body-file - <<'EOF'` | 22 | 0 | 0 |
+| Writeで書いたファイルを`--body-file <path>` | 16 | 0 | 0 |
+| `cat > /tmp/… <<'EOF'`と`gh pr create`を1回で実行 | — | — | 書き込みごと拒否されやすい |
+
+**行頭`#`の行（Markdownの見出し）を引用符の中に含むと、静的解析できない扱いになって規則が
+当たらない。** `gh issue comment`の直書きでも、見出しの無い本文だけが規則に当たっていた。PR本文は
+必ず`## 対応Issue`で始まるので、直書きでは毎回クラシファイアの判断になり、一定の割合で拒否される。
+
+そのため実装プロンプト（`scripts/prompts/implementation-agent.md`・`generic-implementation-agent.md`）と
+PR作成の明示指示（`scripts/lib/agent-language.sh`の`AGENT_PR_SYSTEM_PROMPT`）は、PR本文と見出しを
+含むコメントを次の形で1回の`Bash`呼び出しとして渡すよう指示している。
+
+```bash
+gh pr create --base develop --head issue-123 --title "<タイトル>" --body-file - <<'EOF'
+## 対応Issue
+#123
+EOF
+```
+
 ## ユーザー自身にコマンドを実行してもらう場合
 
 権限や実行環境の都合で**あなたが実行できないコマンド**（本番デプロイの`gh workflow run`、

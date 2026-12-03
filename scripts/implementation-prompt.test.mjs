@@ -208,6 +208,13 @@ describe("実装プロンプトの生成", () => {
   });
 
   // #3021: 計画を出さないセッションに計画の書き方・計画レビュー対応を載せない
+  // #5847: 見出し入りの本文を`--body`へ直書きすると`gh pr create`の許可規則が当たらない
+  it("PR本文とコメントを`--body-file -`のヒアドキュメントで渡すよう書く", () => {
+    const prompt = render("claude");
+    expect(prompt).toContain('gh pr create --base <ベース> --head issue-2551 --title "<タイトル>" --body-file - <<\'EOF\'');
+    expect(prompt).toContain("gh issue comment 2551 --body-file - <<'EOF'");
+  });
+
   it("`21.plan-required`が無ければ計画系の節とwait-plan-review.shを載せない", () => {
     for (const agent of ["claude", "codex"]) {
       const prompt = render(agent, []);
@@ -262,6 +269,13 @@ describe("実装プロンプトの生成", () => {
 });
 
 describe("汎用ランチャーの実装プロンプトの生成（#2590）", () => {
+  // #5847: 見出し入りの本文を`--body`へ直書きすると`gh pr create`の許可規則が当たらない
+  it("PR本文とコメントを`--body-file -`のヒアドキュメントで渡すよう書く", () => {
+    const prompt = renderGeneric("claude");
+    expect(prompt).toContain("--body-file - <<'EOF'");
+    expect(prompt).toContain("--repo guchi-apps/research-desk --body-file - <<'EOF'");
+  });
+
   it("Codexでは計画を`submit-plan.sh`の絶対パスで出すよう書く", () => {
     const prompt = renderGeneric("codex");
     expect(prompt).toContain(`\`${scriptsDir}/submit-plan.sh <計画ファイル>\`を実行してください`);
