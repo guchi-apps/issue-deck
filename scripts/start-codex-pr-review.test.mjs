@@ -11,8 +11,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
-vi.setConfig({ testTimeout: 10_000 });
+// 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）。
+// `beforeEach`は実物のgitでbare repoの作成・clone・pushを行うので、負荷の高いCIのシャードでは
+// フックの既定10秒にも届き得る。テスト本体と同じ余裕を`hookTimeout`にも持たせる
+vi.setConfig({ testTimeout: 10_000, hookTimeout: 30_000 });
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let dir;

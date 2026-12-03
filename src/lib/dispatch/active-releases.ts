@@ -4,8 +4,9 @@
  */
 
 import { db } from "@/lib/db";
-import type {
-  ActiveReleaseView,
+import {
+  describeCandidateActivity,
+  type ActiveReleaseView,
   DispatchReleaseState,
   ReleaseFixJobInfo,
 } from "@/lib/dispatch/release-activity-rows";
@@ -15,24 +16,14 @@ import {
   type PublishStatus,
   type PublishStep,
 } from "@/lib/publish-flow/types";
-import { parseRcPhase, RC_STATUS_LABEL, type RcPhase } from "@/lib/release-rc";
+import type { PublishApprovalStatus } from "@/lib/release-publish-approval";
+import { parseRcPhase } from "@/lib/release-rc";
+import { findCandidateStalledFix } from "@/lib/release-stalled-fix";
 
 const CHECK_STATE_TEXT: Readonly<Record<string, string>> = {
   passed: "合格",
   waiting: "確認中",
   failed: "失敗",
-};
-
-/** 旧RC方式は検証結果まで引かず、記録している段階だけを出す */
-const CANDIDATE_PHASE_LABELS: Readonly<Record<RcPhase, string>> = {
-  creating: RC_STATUS_LABEL.creating,
-  review: "検証・修正中",
-  preparing: RC_STATUS_LABEL.preparing,
-  awaiting_approval: RC_STATUS_LABEL.awaiting_approval,
-  deploying: RC_STATUS_LABEL.deploying,
-  verifying_production: RC_STATUS_LABEL.verifying_production,
-  completed: RC_STATUS_LABEL.completed,
-  cancelled: RC_STATUS_LABEL.cancelled,
 };
 
 function publicationLabel(publication: { version: string | null; sequence: number }): string {
@@ -99,6 +90,11 @@ async function loadCandidates(repositoryNames: string[]): Promise<ActiveReleaseV
       repositoryFullName: { in: repositoryNames },
       phase: { notIn: ["completed", "cancelled"] },
     },
+    include: {
+      revisions: { where: { status: "applied" }, select: { prNumber: true } },
+      // 有効な承認（`activeKey`がある＝`active`・`merging`）だけ。候補ごとに高々1本
+      publishApprovals: { where: { activeKey: { not: null } } },
+    },
     orderBy: { createdAt: "asc" },
   });
   if (rows.length === 0) return [];
@@ -108,25 +104,53 @@ async function loadCandidates(repositoryNames: string[]): Promise<ActiveReleaseV
       (setting) => setting.repositoryFullName,
     ),
   );
-  return rows
-    .filter((row) => !switched.has(row.repositoryFullName))
-    .map((row) => {
-      const phase = parseRcPhase(row.phase) ?? "review";
-      const stopped = row.productionStopReason !== null;
-      const yourTurn = stopped || phase === "awaiting_approval";
+  const shown = rows.filter((row) => !switched.has(row.repositoryFullName));
+  const runIds = shown.flatMap((row) => row.publishApprovals[0]?.completionRunId ?? []);
+  const runs =
+    runIds.length > 0
+      ? await db.releaseCompletionRun.findMany({
+          where: { id: { in: runIds } },
+          select: { id: true, status: true },
+        })
+      : [];
+  return Promise.all(
+    shown.map(async (row) => {
+      const approval = row.publishApprovals[0] ?? null;
+      // 修正の停滞は、全自動が動いている候補だけが人の番になる
+      const stalledFix =
+        row.autoPublishUserId !== null && row.autoPublishStoppedAt === null
+          ? await findCandidateStalledFix(row.repositoryFullName, [
+              ...new Set(row.revisions.flatMap((revision) => revision.prNumber ?? [])),
+            ])
+          : null;
+      const activity = describeCandidateActivity({
+        phase: parseRcPhase(row.phase) ?? "review",
+        productionStopped: row.productionStopReason !== null,
+        autoPublish:
+          row.autoPublishUserId !== null
+            ? { stoppedAt: row.autoPublishStoppedAt, stopReason: row.autoPublishStopReason }
+            : null,
+        stalledFix,
+        approval: approval
+          ? {
+              status: approval.status as PublishApprovalStatus,
+              approvedAt: approval.approvedAt,
+              runStatus: runs.find((run) => run.id === approval.completionRunId)?.status ?? null,
+            }
+          : null,
+      });
       return {
         id: row.id,
         repositoryFullName: row.repositoryFullName,
         label: `候補 #${row.sequence}（旧方式）`,
-        source: "candidate",
-        status: yourTurn ? "your_turn" : "running",
-        statusLabel: stopped ? RC_STATUS_LABEL.production_stopped : CANDIDATE_PHASE_LABELS[phase],
+        source: "candidate" as const,
+        ...activity,
         step: null,
-        note: null,
         pullRequestNumber: null,
         checks: [],
       };
-    });
+    }),
+  );
 }
 
 async function loadFixJobs(
