@@ -110,6 +110,7 @@ describe("MobileReleaseSheet iOSへの反映欄（#3579）", () => {
     rerender(<MobileReleaseSheet {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "本番公開を開始" }));
     expect(screen.getByText("本番公開を開始しますか？")).toBeTruthy();
+    expect(screen.queryByText(/公開承認になります/)).toBeNull();
   });
 
   it("aide-iosではMacの手順を出し、リリース開始ボタンは出さない", () => {
