@@ -56,6 +56,9 @@ import { previewModeGuard } from "@/lib/preview-mode";
 /**
  * ディスパッチの状態一式（ホストの申告・未完了ジョブ・直近の終了ジョブ・同時実行数）。
  * #1180の起動先選択と状態表示がこれを読む。
+ *
+ * ホスト・ジョブ・セッションは**意図して**連携リポジトリで絞らない（#5842。理由は
+ * docs/multi-agent/subpc-dispatch.md の同番号の節）。
  */
 export async function GET() {
   const userId = await requireUserId();
