@@ -10,12 +10,18 @@ const fetchIssueStateOrThrow = vi.fn();
 const loadSummary = vi.fn();
 const saveDecision = vi.fn();
 const findRecommendation = vi.fn();
+const findDecisions = vi.fn();
+const findIssues = vi.fn();
+const fetchIssue = vi.fn();
+const updateIssue = vi.fn();
 
 vi.mock("@/lib/auth-user", () => ({ requireUserId: (...a: unknown[]) => requireUserId(...a) }));
 vi.mock("@/lib/db", () => ({
   db: {
     repository: { findFirst: (...a: unknown[]) => findRepository(...a) },
     releaseFixSeries: { count: (...a: unknown[]) => countSeries(...a) },
+    releaseReviewDecision: { findMany: (...a: unknown[]) => findDecisions(...a) },
+    issue: { findMany: (...a: unknown[]) => findIssues(...a) },
   },
 }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn(async () => "token") }));
@@ -24,6 +30,8 @@ vi.mock("@/lib/github/issues-api", () => ({
   createIssue: (...a: unknown[]) => createIssue(...a),
   createComment: (...a: unknown[]) => createComment(...a),
   fetchIssueStateOrThrow: (...a: unknown[]) => fetchIssueStateOrThrow(...a),
+  fetchIssue: (...a: unknown[]) => fetchIssue(...a),
+  updateIssue: (...a: unknown[]) => updateIssue(...a),
 }));
 vi.mock("@/lib/release-verification-load", () => ({ loadReleaseVerificationSummary: (...a: unknown[]) => loadSummary(...a) }));
 vi.mock("@/lib/release-review-decision-store", () => ({
@@ -78,6 +86,9 @@ beforeEach(() => {
   createIssue.mockResolvedValue({ number: 5000 });
   createComment.mockResolvedValue({});
   findRecommendation.mockResolvedValue(null);
+  findDecisions.mockResolvedValue([]);
+  findIssues.mockResolvedValue([]);
+  updateIssue.mockResolvedValue({});
   saveDecision.mockImplementation(async (input: Record<string, unknown>) => ({ ok: true, record: { id: "d1", ...input } }));
 });
 
@@ -153,6 +164,51 @@ describe("POST /api/repositories/release/review-decisions", () => {
     expect(res.status).toBe(200);
     expect(createIssue).toHaveBeenCalledTimes(1);
     expect(saveDecision).toHaveBeenCalledWith(expect.objectContaining({ followUp: { repo: "o/r", number: 5000 } }));
+  });
+
+  describe("公開後対応Issueの使い回し（#5844）", () => {
+    const create = { followUp: { kind: "create", title: "自動公開の再開ボタンを改善する" } };
+    const issue = (over: Record<string, unknown> = {}) => ({ state: "open", title: "自動公開の再開ボタンを改善する", body: "元の本文", ...over });
+
+    it("同じ系列に同じ題の未着手Issueがあれば、作らず本文へ指摘を書き足す", async () => {
+      findDecisions.mockResolvedValue([{ findingId: "R-other", followUpNumber: 5836 }]);
+      findIssues.mockResolvedValue([{ number: 5836, projectStatus: "Ready" }]);
+      fetchIssue.mockResolvedValue(issue({ title: "自動公開の再開ボタンを改善する。" }));
+      const res = await POST(request(create));
+      expect(res.status).toBe(200);
+      expect(findDecisions).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ scopeKey: "o/r#10", followUpRepo: "o/r" }) }));
+      expect(createIssue).not.toHaveBeenCalled();
+      expect(updateIssue).toHaveBeenCalledWith("o", "r", 5836, "token", {
+        body: expect.stringContaining(`<!-- issue-deck:release-review-followup:${finding.id} -->`),
+      });
+      expect(saveDecision).toHaveBeenCalledWith(expect.objectContaining({ followUp: { repo: "o/r", number: 5836 } }));
+    });
+
+    it("同じ題でも着手済みなら新しく作り、元のIssueへリンクする", async () => {
+      findDecisions.mockResolvedValue([{ findingId: "R-other", followUpNumber: 5836 }]);
+      findIssues.mockResolvedValue([{ number: 5836, projectStatus: "Implementation" }]);
+      fetchIssue.mockResolvedValue(issue());
+      await POST(request(create));
+      expect(updateIssue).not.toHaveBeenCalled();
+      expect(createIssue).toHaveBeenCalledWith("o", "r", "token", expect.objectContaining({ body: expect.stringContaining("#5836 は着手済み") }));
+    });
+
+    it("同じ指摘の追跡先がopenなら、題が違っても使い回し、書き足さない", async () => {
+      findDecisions.mockResolvedValue([{ findingId: finding.id, followUpNumber: 5836 }]);
+      findIssues.mockResolvedValue([{ number: 5836, projectStatus: "Implementation" }]);
+      fetchIssue.mockResolvedValue(issue({ title: "別の題" }));
+      await POST(request(create));
+      expect(createIssue).not.toHaveBeenCalled();
+      expect(updateIssue).not.toHaveBeenCalled();
+      expect(saveDecision).toHaveBeenCalledWith(expect.objectContaining({ followUp: { repo: "o/r", number: 5836 } }));
+    });
+
+    it("候補がcloseされていれば新しく作る", async () => {
+      findDecisions.mockResolvedValue([{ findingId: finding.id, followUpNumber: 5836 }]);
+      fetchIssue.mockResolvedValue(issue({ state: "closed" }));
+      await POST(request(create));
+      expect(createIssue).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("稼働中の修正系列があれば件数を返す（実行中の処理は止めない）", async () => {
