@@ -34,6 +34,12 @@ export function checkConsistency() {
   for (const path of ["/auth/v1/authorize"]) {
     if (!appConfig.includes(`"${path}"`)) problems.push(`AppConfig.swift が ${path} を横取りしていません`);
   }
+  // 認証シートのキャンセルをWebへ伝える合図（#5846）
+  const authCancelled = read("src/lib/native-push.ts").match(/NATIVE_AUTH_CANCELLED_EVENT = "([^"]+)"/)?.[1];
+  if (!authCancelled || !webViewModel.includes(authCancelled)) {
+    problems.push(`WebViewModel.swift がログイン中止の合図 ${authCancelled} を投げていません`);
+  }
+
   // 引き継ぎの経路
   for (const path of ["auth/native/start", "/auth/native/consume"]) {
     if (!webViewModel.includes(path)) problems.push(`WebViewModel.swift が ${path} を使っていません`);

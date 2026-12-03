@@ -59,6 +59,7 @@ export function IssueAttentionLine({
   className,
   compact = false,
   trailing,
+  afterPill,
 }: {
   attention: IssueAttention;
   className?: string;
@@ -66,6 +67,8 @@ export function IssueAttentionLine({
   compact?: boolean;
   /** compactのとき、説明文の代わりに右側へ出すもの（モデル・実行ホスト） */
   trailing?: React.ReactNode;
+  /** 状態バッジの直後に同じ行で並べるもの（本番リリース由来の目印など。#5844）。行の高さを増やさない */
+  afterPill?: React.ReactNode;
 }) {
   const Icon = ICONS[attention.kind];
   return (
@@ -89,6 +92,7 @@ export function IssueAttentionLine({
         />
         {attention.label}
       </span>
+      {afterPill}
       {compact ? (
         trailing && <span className="ml-auto flex min-w-0 items-center">{trailing}</span>
       ) : (

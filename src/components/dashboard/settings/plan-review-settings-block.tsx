@@ -4,6 +4,7 @@ import { useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 
 import { agentLabel } from "@/lib/agents/registry";
+import { DelayedLoadingNote } from "@/components/loading-screen";
 import { ScopeChip, SettingField } from "@/components/dashboard/settings/ai-model-layout";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -47,6 +48,8 @@ type ProcessOverrideSettingsBlockProps = {
   workflow: WorkflowModelValues;
   /** workflow専用モデルを読み込めたか。読めていない間は、既定値で上書きしないよう選べなくする */
   workflowLoaded: boolean;
+  /** workflowモデルを取得中か（#5846）。長引いたら読み込み中と表示する */
+  workflowLoading?: boolean;
   onWorkflowChange: (next: Partial<WorkflowModelValues>) => void;
   /** 保存済みの値から変えた欄のid */
   changedIds: ReadonlySet<string>;
@@ -99,7 +102,7 @@ export function PlanReviewSettingsBlock({
   fixedCount,
   agentForClaude, agentForCodex, onAgentForClaudeChange, onAgentForCodexChange,
   claudeModel, codexModel, onClaudeModelChange, onCodexModelChange,
-  workflow, workflowLoaded, onWorkflowChange, changedIds,
+  workflow, workflowLoaded, workflowLoading = false, onWorkflowChange, changedIds,
 }: ProcessOverrideSettingsBlockProps) {
   // 開閉は利用者の操作に任せる。保存で固定が外れた瞬間に閉じたりしないよう、初期値だけを件数から決める
   const [open, setOpen] = useState(fixedCount > 0);
@@ -175,6 +178,7 @@ export function PlanReviewSettingsBlock({
             PRレビューと、レビュー指摘修正・CI自動修正・コンフリクト解消・PR repairに使います。Codexの設定は、Codexで実装したIssueの
             レビュー指摘をDeskMiniのChatGPT購読認証で修正するときに使います（APIキーは不要）。「任せる」「既定」で個別指定を解除します。
           </p>
+          <DelayedLoadingNote loading={workflowLoading} label="設定を読み込み中" />
           <div className={cn("grid grid-cols-1 gap-3 sm:grid-cols-3", !workflowLoaded && "opacity-60")}>
             <SettingField id="workflow-claude-model" label="Claude" changed={changedIds.has("workflow-claude-model")}>
               <Select disabled={!workflowLoaded} value={workflow.workflowClaudeModel} onValueChange={(value) => onWorkflowChange({ workflowClaudeModel: value as ClaudeModel })}>

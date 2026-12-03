@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BranchFlowView, type BranchFlowReleaseHistory } from "@/components/dashboard/branch-flow-view";
@@ -329,6 +329,13 @@ describe("BranchFlowView", () => {
       fireEvent.click(screen.getByRole("button", { name: "表示リポジトリを編集" }));
       expect(onEditBranchView).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("button", { name: "更新" })).toBeTruthy();
+    });
+
+    it("スマホ向けの短い表示を持ち、読み上げ名は変えない（#5835）", () => {
+      renderFlow({ onEditBranchView: vi.fn() });
+
+      const button = screen.getByRole("button", { name: "表示リポジトリを編集" });
+      expect(within(button).getByText("表示を編集").className).toContain("md:hidden");
     });
 
     it("編集の導線を渡していない画面では「表示リポジトリを編集」を出さない", () => {

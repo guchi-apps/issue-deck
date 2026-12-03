@@ -13,6 +13,8 @@ vi.mock("@/lib/db", () => ({
   db: {
     repository: { findFirst: (...a: unknown[]) => findRepository(...a) },
     releaseFixSeries: { count: vi.fn(async () => 0) },
+    releaseReviewDecision: { findMany: vi.fn(async () => []) },
+    issue: { findMany: vi.fn(async () => []) },
   },
 }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn(async () => "token") }));
@@ -21,6 +23,8 @@ vi.mock("@/lib/github/issues-api", () => ({
   createIssue: (...a: unknown[]) => createIssue(...a),
   createComment: vi.fn(async () => ({})),
   fetchIssueStateOrThrow: vi.fn(async () => "open"),
+  fetchIssue: vi.fn(async () => null),
+  updateIssue: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/release-verification-load", () => ({ loadReleaseVerificationSummary: (...a: unknown[]) => loadSummary(...a) }));
 vi.mock("@/lib/release-review-decision-store", () => ({

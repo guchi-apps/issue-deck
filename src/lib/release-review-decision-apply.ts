@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { fetchPullRequest } from "@/lib/github/actions-api";
-import { createComment, createIssue, fetchIssueStateOrThrow } from "@/lib/github/issues-api";
+import { createComment, createIssue, fetchIssue, fetchIssueStateOrThrow, updateIssue } from "@/lib/github/issues-api";
 import { isAutopilotLive, type AutopilotGuard } from "@/lib/release-autopilot-guard";
 import { isReleasePullRequest } from "@/lib/release-merge-gate";
 import {
@@ -13,6 +13,12 @@ import {
   resolveReleaseDecisionChain,
   saveReleaseReviewDecision,
 } from "@/lib/release-review-decision-store";
+import {
+  appendFollowUpFinding,
+  buildFollowUpIssueBody,
+  chooseFollowUpIssue,
+  type FollowUpCandidate,
+} from "@/lib/release-review-followup";
 import { classifyReasonSource, type ReasonSource } from "@/lib/release-review-recommendation";
 import { findUsableRecommendation } from "@/lib/release-review-recommendation-store";
 import { loadReleaseVerificationSummary } from "@/lib/release-verification-load";
@@ -152,22 +158,23 @@ export async function applyReleaseReviewDecision(
     }
     followUp = { repo: repoFullName, number: input.followUp.number };
   } else if (input.followUp?.kind === "create") {
-    const created = await createIssue(owner, repo, token, {
-      title: input.followUp.title,
-      body: [
-        "## 目的",
-        `リリース候補 #${pullRequestNumber} の全体レビューの指摘 ${findingId}「${finding.title}」を、本番公開後の作業として対応する。`,
-        "",
-        "## 背景",
-        `全体レビューの指摘に対して、ユーザーが「公開後に対応する」と判断した（実施時期: ${input.timing}）。`,
-        "",
-        `判断の理由: ${input.reason}`,
-        "",
-        "## 関連",
-        `- リリース候補: #${pullRequestNumber}`,
-      ].join("\n"),
-    });
-    followUp = { repo: repoFullName, number: created.number };
+    // 同じ作業の追跡Issueが既にあれば使い回す（#5844。別の指摘に同じ題が付いて2件立っていた）
+    const followUpFinding = { prNumber: pullRequestNumber, findingId, findingTitle: finding.title, timing: input.timing, reason: input.reason };
+    const candidates = await loadFollowUpCandidates(ctx);
+    const choice = chooseFollowUpIssue(candidates, { findingIds: [findingId, ...(view?.aliasIds ?? [])], title: input.followUp.title });
+    if (choice.kind === "reuse") {
+      const target = candidates.find((c) => c.number === choice.number);
+      if (choice.append && target) {
+        await updateIssue(owner, repo, choice.number, token, { body: appendFollowUpFinding(target.body, followUpFinding) });
+      }
+      followUp = { repo: repoFullName, number: choice.number };
+    } else {
+      const created = await createIssue(owner, repo, token, {
+        title: input.followUp.title,
+        body: buildFollowUpIssueBody(followUpFinding, choice.startedSameTitle),
+      });
+      followUp = { repo: repoFullName, number: created.number };
+    }
   }
 
   const decision = input.decision;
@@ -212,6 +219,52 @@ export async function applyReleaseReviewDecision(
     }).catch((error: unknown) => console.error("[review-decisions] follow-up comment failed", error));
   }
   return { ok: true, record: saved.record };
+}
+
+/** 追跡Issueの候補を引く上限。1つの系列で「公開後に対応する」とする指摘は通常これより十分少ない */
+const FOLLOW_UP_CANDIDATE_MAX = 20;
+
+/**
+ * 同じ系列の判断記録が指す追跡Issue（#5844）。**GitHubの一覧の反映を待たずに**、同じ一括確定で直前に
+ * 起票した分も引けるよう、判断記録から番号を取り、今の題・状態・本文はGitHubから読む
+ */
+async function loadFollowUpCandidates(ctx: DecisionContext): Promise<FollowUpCandidate[]> {
+  const rows = await db.releaseReviewDecision.findMany({
+    where: { scopeKey: ctx.scopeKey, followUpRepo: ctx.repoFullName, followUpNumber: { not: null } },
+    select: { findingId: true, followUpNumber: true },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
+  const findingIdsByNumber = new Map<number, string[]>();
+  for (const row of rows) {
+    if (row.followUpNumber === null) continue;
+    const ids = findingIdsByNumber.get(row.followUpNumber) ?? [];
+    if (ids.length === 0 && findingIdsByNumber.size >= FOLLOW_UP_CANDIDATE_MAX) continue;
+    ids.push(row.findingId);
+    findingIdsByNumber.set(row.followUpNumber, ids);
+  }
+  if (findingIdsByNumber.size === 0) return [];
+  const numbers = [...findingIdsByNumber.keys()];
+  const statuses = await db.issue.findMany({
+    where: { repository: { fullName: ctx.repoFullName }, number: { in: numbers } },
+    select: { number: true, projectStatus: true },
+  });
+  const statusByNumber = new Map(statuses.map((s) => [s.number, s.projectStatus]));
+  const candidates: FollowUpCandidate[] = [];
+  for (const number of numbers) {
+    const issue = await fetchIssue(ctx.owner, ctx.repo, number, ctx.token);
+    if (!issue) continue;
+    candidates.push({
+      number,
+      findingIds: findingIdsByNumber.get(number) ?? [],
+      state: issue.state === "open" ? "open" : "closed",
+      title: issue.title ?? "",
+      body: issue.body ?? "",
+      // 直前に起票してまだDBへ同期されていない分は、未着手として扱う
+      projectStatus: statusByNumber.get(number) ?? null,
+    });
+  }
+  return candidates;
 }
 
 /** 稼働中の修正系列の数。実行中のセッション・取り込み済みの修正PRは判断で止まらないことを画面へ伝えるのに使う */

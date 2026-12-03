@@ -222,13 +222,18 @@ export function ExecutionSettingsSection({
   const [workflow, setWorkflow] = useState<WorkflowModelValues>(WORKFLOW_MODEL_DEFAULTS);
   const [savedWorkflow, setSavedWorkflow] = useState<WorkflowModelValues>(WORKFLOW_MODEL_DEFAULTS);
   const [workflowLoaded, setWorkflowLoaded] = useState(false);
+  const [workflowLoadFailed, setWorkflowLoadFailed] = useState(false);
   const showsAiSettings = mode === "ai" || mode === "all";
   useEffect(() => {
     if (!showsAiSettings || typeof fetch !== "function") return;
     let cancelled = false;
     fetch("/api/settings/claude-model")
       .then(async (response) => {
-        if (!response.ok || cancelled) return;
+        if (cancelled) return;
+        if (!response.ok) {
+          setWorkflowLoadFailed(true);
+          return;
+        }
         const loaded = await response.json();
         const next: WorkflowModelValues = {
           workflowClaudeModel: typeof loaded.workflowClaudeModel === "string" ? loaded.workflowClaudeModel : "auto",
@@ -242,7 +247,9 @@ export function ExecutionSettingsSection({
         setSavedWorkflow(next);
         setWorkflowLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setWorkflowLoadFailed(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -815,6 +822,7 @@ export function ExecutionSettingsSection({
           onCodexModelChange={setPlanReviewCodexModel}
           workflow={workflow}
           workflowLoaded={workflowLoaded}
+          workflowLoading={showsAiSettings && !workflowLoaded && !workflowLoadFailed}
           onWorkflowChange={(next) => setWorkflow((current) => ({ ...current, ...next }))}
           changedIds={changedAiFieldIds}
         />

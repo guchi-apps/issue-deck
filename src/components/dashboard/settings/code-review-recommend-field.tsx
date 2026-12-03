@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { DelayedLoadingNote } from "@/components/loading-screen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -114,6 +115,7 @@ export function CodeReviewRecommendField() {
           </span>
         </div>
       </div>
+      <DelayedLoadingNote loading={saved === null && !error} label="設定を読み込み中" />
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="flex items-center gap-3">
         <Button size="sm" onClick={handleSave} disabled={saving || !valid || !dirty}>

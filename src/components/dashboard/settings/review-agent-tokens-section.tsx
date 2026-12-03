@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 
+import { DelayedLoadingNote } from "@/components/loading-screen";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -160,6 +161,7 @@ export function ReviewAgentTokensSection() {
           <code className="mt-1 block break-all rounded bg-muted p-2">{issued.token}</code>
         </div>
       )}
+      <DelayedLoadingNote loading={tokens === null && !error} label="トークンの一覧を読み込み中" />
       {tokens && tokens.length === 0 && <p className="text-xs text-muted-foreground">発行済みのトークンはありません</p>}
       {tokens && tokens.length > 0 && (
         <ul className="flex flex-col gap-2">

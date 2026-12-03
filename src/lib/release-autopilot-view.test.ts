@@ -54,7 +54,21 @@ describe("describeAutoPublishView", () => {
 
     const halted = describeAutoPublishView(input({ autoPublish: stopped("review_waiver_required"), verification: allDeferred }))!;
     expect(halted).toMatchObject({ mode: "stopped", headline: "指摘をすべて修正しない判断にしました", hideManual: false });
-    expect(halted.note).toContain("結果を承知のまま公開へ進む");
+    // 判断を変えずに再開すると止まり直すので、再開は出さず公開承認へ案内する（#5837）
+    expect(halted.resume).toBeNull();
+    expect(halted.note).toContain("全体レビューの結果を承知で本番公開へ進む（公開承認）");
+  });
+
+  it("全件見送りで止まった後に扱いを「今回直す」へ変えたら、再開を出す（#5837）", () => {
+    const changed = {
+      integration: { state: "passed" },
+      aiReview: { state: "needs_check", findings: [{ id: "R-1" }], decisions: { cleared: false, counts: { undecidedBlocking: 0, fixNow: 1 } } },
+    } as unknown as ReleaseVerificationSummary;
+    const view = describeAutoPublishView(input({ autoPublish: stopped("review_waiver_required"), verification: changed }))!;
+    expect(view.resume).toEqual({ label: "自動公開を再開する", rerun: null });
+    expect(view.note).not.toContain("再開ボタンは出していません");
+    // 検証を読むまでは止まり直すか分からないので出さない
+    expect(describeAutoPublishView(input({ autoPublish: stopped("review_waiver_required") }))!.resume).toBeNull();
   });
 
   it("指摘の扱いが未判断の間は「判断しています」、今回直す指摘があるときだけ「修正しています」と出す（#5828）", () => {

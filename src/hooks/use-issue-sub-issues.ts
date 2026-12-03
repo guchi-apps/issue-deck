@@ -31,6 +31,7 @@ export function useIssueSubIssues(issue: Issue | null): UseIssueSubIssuesResult 
     if (!issueId || !repositoryFullName || issueNumber === null) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setRelations(EMPTY);
+      setIsLoading(false);
       return;
     }
 
@@ -51,7 +52,10 @@ export function useIssueSubIssues(issue: Issue | null): UseIssueSubIssuesResult 
         if (err instanceof DOMException && err.name === "AbortError") return;
         setRelations(EMPTY);
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        // 中断された前のIssueの取得では下ろさない。下ろすと次の取得中なのに偽になる（#5846）
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
 
     return () => controller.abort();
   }, [issueId, repositoryFullName, issueNumber]);

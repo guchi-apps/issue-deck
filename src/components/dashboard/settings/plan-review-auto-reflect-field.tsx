@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { DelayedLoadingNote } from "@/components/loading-screen";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -120,6 +121,7 @@ export function PlanReviewAutoReflectField() {
           <span className="text-sm text-muted-foreground">回</span>
         </div>
       </div>
+      <DelayedLoadingNote loading={values === null && !error} label="設定を読み込み中" />
       {error && <p className="text-sm text-destructive">{error}</p>}
     </div>
   );
