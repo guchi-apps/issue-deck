@@ -23,7 +23,7 @@ import {
   listReleaseFixSeries,
   readReleaseFixStartState,
 } from "@/lib/release-fix-series-run";
-import { resumeInternal } from "@/lib/release-fix-internal-run";
+import { acceptInternalFinding, resumeInternal, withdrawInternalAcceptance } from "@/lib/release-fix-internal-run";
 import { isReleasePullRequest } from "@/lib/release-merge-gate";
 import { loadReleaseVerificationSummary } from "@/lib/release-verification-load";
 
@@ -35,6 +35,8 @@ import { loadReleaseVerificationSummary } from "@/lib/release-verification-load"
  * - POST `action=create`: 全体レビューの指摘・統合検証の失敗から修正Issueを起案する。**対象は現在のSHAの結果だけ**
  *   （サーバーが記録から読み直し、クライアントの内容を信用しない）。同じ対象は既存の系列を返す
  * - POST `action=resume_internal`: 内部確認の一時停止を再開する（予算の追加・方針の入力。#4587）。担当の解放・引き継ぎは利用者の操作にせず、エージェント側（`claim_fix`のリース失効・`release_fix`）で完結させる（#5470）
+ * - POST `action=accept_finding` / `withdraw_finding`: 内部確認の指摘を利用者が直さずに受け入れる・取り消す（#5863。
+ *   理由は必須。エージェント向けのAPIには同じ操作を置かない）
  * - POST `action=accept_extra`: 修正と無関係なdevelopの変更を含めて作り直すことを確認する
  */
 
@@ -124,6 +126,23 @@ async function handlePOST(request: NextRequest) {
       console.error("[POST /api/repositories/release/fix-series accept_extra]", error);
       return NextResponse.json({ error: "github_api_error", message: githubApiErrorMessage(error) }, { status: 502 });
     }
+  }
+
+  if (payload.action === "accept_finding" || payload.action === "withdraw_finding") {
+    const { issueNumber, key } = payload;
+    if (!Number.isInteger(issueNumber) || issueNumber <= 0 || typeof key !== "string") return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    const user = await db.user.findUnique({ where: { id: userId }, select: { githubLogin: true } });
+    if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    const target = { repositoryFullName: `${owner}/${repo}`, issueNumber: issueNumber as number, key, by: user.githubLogin };
+    const result =
+      payload.action === "accept_finding"
+        ? await acceptInternalFinding({ ...target, reason: typeof payload.reason === "string" ? payload.reason : "", confirmSecurity: payload.confirmSecurity === true })
+        : await withdrawInternalAcceptance(target);
+    if (!result.ok) {
+      const status = result.error === "not_found" ? 404 : result.error === "input_required" ? 400 : 409;
+      return NextResponse.json({ error: result.error, message: result.message }, { status });
+    }
+    return NextResponse.json({ ok: true, commentPosted: result.commentPosted });
   }
 
   // 内部確認の再開（#4587）。状態の取得とは別の操作で、画面の主操作が呼ぶ

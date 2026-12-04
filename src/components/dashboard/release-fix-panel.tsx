@@ -21,6 +21,9 @@ import {
   type OverviewTone,
 } from "@/lib/release-fix-overview";
 import { isRcReleaseCandidateHeadRef } from "@/lib/release-branch";
+import { INTERNAL_ACCEPTABLE_SERIES_STATUSES, isInternalHoldReason } from "@/lib/release-fix-internal";
+import { formatDateTime } from "@/lib/format-date-time";
+import { RELEASE_REVIEW_SECURITY_CHECK_ID } from "@/lib/release-review-result";
 import { RELEASE_FIX_STEPS, type ReleaseFixSourceKind, type ReleaseFixStartState } from "@/lib/release-fix-series";
 import type { RebuildEpisode } from "@/lib/release-rebuild-history";
 import { isPreviousVerificationResult, type RcPublishNext } from "@/lib/release-rc-action";
@@ -726,6 +729,92 @@ function InternalControls({
   );
 }
 
+type InternalFindingItem = NonNullable<ReleaseFixSeriesView["internal"]>["findings"][number];
+
+/**
+ * 指摘1件の「受け入れて進める」と取り消し（#5863）。受け入れは理由が必須で、認証・認可の指摘は追加の確認を挟む。
+ */
+function InternalFindingAcceptance({
+  repositoryFullName,
+  issueNumber,
+  finding,
+  onChanged,
+}: {
+  repositoryFullName: string;
+  issueNumber: number;
+  finding: InternalFindingItem;
+  onChanged?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const security = finding.checkId === RELEASE_REVIEW_SECURITY_CHECK_ID;
+  const accepted = finding.status === "accepted";
+  const send = async (action: "accept_finding" | "withdraw_finding") => {
+    const [owner, repo] = repositoryFullName.split("/");
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/repositories/release/fix-series", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, owner, repo, issueNumber, key: finding.key, reason: reason || undefined, confirmSecurity: confirmed || undefined }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) setMessage(body?.message ?? "操作できませんでした");
+      else {
+        setOpen(false);
+        setReason("");
+        setConfirmed(false);
+        setMessage(body?.commentPosted === false ? "記録しましたが、修正Issueへのコメントに失敗しました" : null);
+        onChanged?.();
+      }
+    } catch {
+      setMessage("通信に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const buttonClass = "min-h-11 w-full rounded border px-3 text-[13px] hover:bg-muted disabled:opacity-50 sm:min-h-8 sm:w-fit";
+  return (
+    <div className="flex flex-col gap-1">
+      {accepted ? (
+        <button type="button" disabled={busy} onClick={() => void send("withdraw_finding")} className={buttonClass}>
+          受け入れを取り消す
+        </button>
+      ) : !open ? (
+        <button type="button" onClick={() => setOpen(true)} className={buttonClass}>
+          受け入れて進める
+        </button>
+      ) : (
+        <div className="flex flex-col gap-1 rounded border bg-background px-2 py-1.5">
+          <label className="flex flex-col gap-0.5 text-[11px]">
+            {finding.key} を直さずに受け入れる理由（必須・修正Issueにも残ります）
+            <textarea className="min-h-16 w-full rounded border bg-background px-2 py-1 text-[13px]" value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          {security && (
+            <label className="flex items-start gap-1.5 text-[11px] text-destructive">
+              <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+              認証・認可・データ境界の指摘です。影響を確かめたうえで受け入れます
+            </label>
+          )}
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" disabled={busy || reason.trim() === "" || (security && !confirmed)} onClick={() => void send("accept_finding")} className={cn(buttonClass, "font-semibold")}>
+              受け入れを記録する
+            </button>
+            <button type="button" disabled={busy} onClick={() => setOpen(false)} className={buttonClass}>
+              やめる
+            </button>
+          </div>
+        </div>
+      )}
+      {message && <p role="alert" className="break-words text-destructive">{message}</p>}
+    </div>
+  );
+}
+
 /**
  * 内部確認（#4410）。実装・独立レビュー・テストの状態と未解決の指摘、上限の消費を1つの修正作業として出す。
  * 求めない系列（旧い系列）には何も出さない。レビュー・テストの結果は確認した内容に紐付いており、
@@ -741,14 +830,19 @@ export function ReleaseFixInternalReview({
   repositoryFullName?: string;
   onChanged?: () => void;
 }) {
+  const readOnly = useReleaseReadOnly();
   const internal = current.internal;
   if (!internal || !internal.required) return null;
   const latest = internal.rounds[internal.rounds.length - 1] ?? null;
   const open = internal.findings.filter((f) => f.status === "open");
   const resolved = internal.findings.filter((f) => f.status === "resolved");
-  const reviewWord = !latest || latest.reviewVerdict === null ? "未実施" : latest.reviewVerdict === "pass" ? "指摘なし" : `指摘${open.length}件`;
+  const accepted = internal.findings.filter((f) => f.status === "accepted");
+  const reviewWord = !latest || latest.reviewVerdict === null ? "未実施" : latest.reviewVerdict === "pass" ? "指摘なし" : open.length === 0 && accepted.length > 0 ? `指摘は受け入れ済み${accepted.length}件` : `指摘${open.length}件`;
   const testWord = !latest || latest.testState === null ? "未実施" : latest.testState === "passed" ? "合格" : "失敗";
   const { limits, pause } = internal;
+  const readOnlyActions = readOnly || !repositoryFullName || !INTERNAL_ACCEPTABLE_SERIES_STATUSES.includes(current.status);
+  // 受け入れは、保留している（内部確認の保留・一時停止）ときだけ出す。取り消しは作り直しが始まるまで出す
+  const held = pause !== null || (current.status === "awaiting_decision" && isInternalHoldReason(current.stopReason));
   return (
     <div className="flex flex-col gap-1 rounded border bg-muted/30 px-2 py-1.5" data-testid="release-fix-internal">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -795,17 +889,32 @@ export function ReleaseFixInternalReview({
       {!pause && internal.stopReason && <p className="break-words text-destructive">{internal.stopReason}</p>}
       {internal.findings.length > 0 && (
         <ul className="flex flex-col gap-0.5" data-testid="release-fix-internal-findings">
-          {[...open, ...resolved].map((f) => (
-            <li key={f.key} className="flex min-w-0 gap-1.5">
-              <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">{f.key}</span>
-              <span className={cn("shrink-0 text-[10.5px] font-semibold", f.status === "open" ? "text-amber-800 dark:text-amber-300" : "text-emerald-800 dark:text-emerald-300")}>
-                {f.status === "open" ? "未解決" : "対応済み"}
-              </span>
-              <span className="min-w-0 break-words">
-                {f.title}
-                {f.status === "open" && f.reopenCount > 0 ? `（未解消のまま再指摘${f.reopenCount}回）` : ""}
-                {f.regressionCount > 0 ? `（解消後の再発${f.regressionCount}回）` : ""}
-              </span>
+          {[...open, ...accepted, ...resolved].map((f) => (
+            <li key={f.key} className="flex min-w-0 flex-col gap-0.5" data-testid="release-fix-internal-finding">
+              <div className="flex min-w-0 gap-1.5">
+                <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">{f.key}</span>
+                <span
+                  className={cn(
+                    "shrink-0 text-[10.5px] font-semibold",
+                    f.status === "open" ? "text-amber-800 dark:text-amber-300" : f.status === "accepted" ? "text-sky-800 dark:text-sky-300" : "text-emerald-800 dark:text-emerald-300",
+                  )}
+                >
+                  {f.status === "open" ? "未解決" : f.status === "accepted" ? "受け入れ（未修正）" : "対応済み"}
+                </span>
+                <span className="min-w-0 break-words">
+                  {f.title}
+                  {f.status === "open" && f.reopenCount > 0 ? `（未解消のまま再指摘${f.reopenCount}回）` : ""}
+                  {f.regressionCount > 0 ? `（解消後の再発${f.regressionCount}回）` : ""}
+                </span>
+              </div>
+              {f.acceptance && (
+                <p className="break-words text-muted-foreground">
+                  {f.acceptance.by}が受け入れ{f.acceptance.at ? `（${formatDateTime(f.acceptance.at)}）` : ""}。理由: {f.acceptance.reason}
+                </p>
+              )}
+              {!readOnlyActions && ((f.status === "open" && held) || f.status === "accepted") && (
+                <InternalFindingAcceptance repositoryFullName={repositoryFullName as string} issueNumber={current.issueNumber} finding={f} onChanged={onChanged} />
+              )}
             </li>
           ))}
         </ul>

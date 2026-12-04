@@ -27,6 +27,9 @@ import { authorizeProgressReport } from "@/lib/progress-report-auth";
  *
  * 報告（review・test・pause・release）には`assignee`と`epoch`を添える。担当が変わった後の旧担当の遅延報告は弾く。
  *
+ * 指摘の受け入れ（`accepted`。#5863）はここに無い。**エージェントは付けられず、画面でログインした利用者の操作に限る。**
+ * 受け入れ済みの指摘は`stillOpen`で報告しても未解決に戻らない。
+ *
  * **対象のSHAはクライアントから受け取らない。** サーバーが`issue-<番号>`ブランチのHEADを取り直し、
  * 進行中の内部確認つき修正系列に結び付かない報告は記録しない。
  */
@@ -91,8 +94,8 @@ export async function POST(request: NextRequest) {
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
   const newFindings = Array.isArray(payload?.newFindings)
     ? (payload.newFindings as unknown[]).flatMap((x) => {
-        const o = x as { title?: unknown; detail?: unknown } | null;
-        return o && typeof o.title === "string" && o.title.trim() !== "" ? [{ title: o.title, detail: typeof o.detail === "string" ? o.detail : null }] : [];
+        const o = x as { title?: unknown; detail?: unknown; checkId?: unknown } | null;
+        return o && typeof o.title === "string" && o.title.trim() !== "" ? [{ title: o.title, detail: typeof o.detail === "string" ? o.detail : null, ...(typeof o.checkId === "string" ? { checkId: o.checkId } : {}) }] : [];
       })
     : [];
   const resolved = Array.isArray(payload?.resolved)

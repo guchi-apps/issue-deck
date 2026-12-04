@@ -76,6 +76,7 @@ vi.mock("@/lib/github/issues-api", () => ({ createComment: store.createComment, 
 
 import type { ReviewReport } from "@/lib/release-fix-internal";
 import {
+  acceptInternalFinding,
   claimInternalSession,
   evaluateInternalGateForSweep,
   loadInternalViewForUi,
@@ -85,6 +86,7 @@ import {
   recordInternalTest,
   releaseInternalSession,
   resumeInternal,
+  withdrawInternalAcceptance,
 } from "@/lib/release-fix-internal-run";
 
 const REPO = "o/r";
@@ -422,5 +424,49 @@ describe("外部エージェントの報告の結び付け（#4588）", () => {
     });
     expect(late).toMatchObject({ ok: false, error: "stale_assignee" });
     expect(store.rounds).toHaveLength(0);
+  });
+});
+
+describe("利用者による指摘の受け入れ（#5863）", () => {
+  const target = { repositoryFullName: REPO, issueNumber: ISSUE, key: "F-001", by: "user-a" };
+  const base = { repositoryFullName: REPO, issueNumber: ISSUE, summary: null };
+
+  async function reviewAndTest(checkId?: string) {
+    await recordInternalReview({ ...base, report: { verdict: "findings", newFindings: [{ title: "検出が限定的", checkId }], stillOpen: [], resolved: [] } });
+    await recordInternalTest({ ...base, state: "passed" });
+  }
+
+  it("受け入れるとゲートが完了し、理由がIssueに残る。取り消すと保留に戻る", async () => {
+    await reviewAndTest();
+    expect((await evaluateInternalGateForSweep(store.series[0] as never, store.sha)).blocker).toBe("open_findings");
+
+    expect(await acceptInternalFinding({ ...target, reason: "利用範囲が限られる" })).toEqual({ ok: true, commentPosted: true });
+    expect((await evaluateInternalGateForSweep(store.series[0] as never, store.sha)).complete).toBe(true);
+    expect(store.findings[0]).toMatchObject({ status: "accepted", acceptedBy: "user-a", acceptedReason: "利用範囲が限られる" });
+    expect(JSON.stringify(store.createComment.mock.calls)).toContain("利用範囲が限られる");
+    // 対象が変われば、受け入れていても古いレビューは流用しない
+    expect((await evaluateInternalGateForSweep(store.series[0] as never, "b".repeat(40))).blocker).toBe("review_target_changed");
+
+    expect(await withdrawInternalAcceptance(target)).toMatchObject({ ok: true });
+    expect(store.findings[0]).toMatchObject({ status: "open", acceptedBy: null });
+    expect((await evaluateInternalGateForSweep(store.series[0] as never, store.sha)).blocker).toBe("open_findings");
+  });
+
+  it("受け入れ済みの指摘は、未解消と再報告されても未解決に戻らない", async () => {
+    await reviewAndTest();
+    await acceptInternalFinding({ ...target, reason: "許容する" });
+    const again = await recordInternalReview({ ...base, report: { verdict: "findings", newFindings: [], stillOpen: ["F-001"], resolved: [] } });
+    expect(again.ok && again.status.findings[0]).toMatchObject({ status: "accepted", reopenCount: 0, acceptance: { by: "user-a", reason: "許容する" } });
+  });
+
+  it("理由が無い・auth_boundaryで確認が無い・作り直し開始後は受け入れない", async () => {
+    await reviewAndTest("auth_boundary");
+    expect(await acceptInternalFinding({ ...target, reason: "  " })).toMatchObject({ error: "input_required" });
+    expect(await acceptInternalFinding({ ...target, reason: "許容する" })).toMatchObject({ error: "security_confirmation_required" });
+    store.series[0].status = "rebuilding";
+    expect(await acceptInternalFinding({ ...target, reason: "許容する", confirmSecurity: true })).toMatchObject({ error: "not_acceptable" });
+    store.series[0].status = "awaiting_decision";
+    expect(await acceptInternalFinding({ ...target, reason: "許容する", confirmSecurity: true })).toMatchObject({ ok: true });
+    expect(await acceptInternalFinding({ ...target, reason: "二度目", confirmSecurity: true })).toMatchObject({ error: "finding_changed" });
   });
 });

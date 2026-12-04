@@ -232,6 +232,18 @@ describe("ReleaseFixInternalReview（#4410）", () => {
     expect(screen.getByTestId("release-fix-internal-resume").textContent).toBe("再開する");
     expect(screen.queryByRole("textbox")).toBeNull();
   });
+  it("保留中は未解決の指摘に受け入れの操作を出し、受け入れ済みは解消と区別する（#5863）", () => {
+    const accepted = { key: "F-003", title: "検出が限定的", detail: null, status: "accepted", reopenCount: 0, regressionCount: 0, resolution: null, checkId: null, acceptance: { by: "user-a", at: null, reason: "利用範囲が限られる" } };
+    const held = { ...seriesRow, status: "awaiting_decision", stopReason: "内部確認: 未解決の指摘が残っています", internal: { ...internal, findings: [...internal.findings, accepted] }, continuedFromParent: false };
+    render(<ReleaseFixInternalReview current={held as never} repositoryFullName="o/r" />);
+    expect(screen.getByTestId("release-fix-internal").textContent).toContain("受け入れ（未修正）");
+    expect(screen.getByTestId("release-fix-internal").textContent).toContain("理由: 利用範囲が限られる");
+    expect(screen.getByRole("button", { name: "受け入れを取り消す" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "受け入れて進める" }));
+    expect(screen.getByRole("button", { name: "受け入れを記録する" })).toHaveProperty("disabled", true);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "許容する" } });
+    expect(screen.getByRole("button", { name: "受け入れを記録する" })).toHaveProperty("disabled", false);
+  });
   it("内部確認を求めない系列には何も出さない", () => {
     const { container } = render(<ReleaseFixInternalReview current={{ ...seriesRow, internal: null, continuedFromParent: false } as never} />);
     expect(container.textContent).toBe("");

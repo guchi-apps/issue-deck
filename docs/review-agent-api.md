@@ -44,7 +44,7 @@
 - 現行の結果と旧SHAの結果を区別する。履歴の各行の`relation`は`current`（現行revisionの対象）／`stale_sha`（旧SHA。現在の合否に使わない）／`inherited`（公開準備でバンプ前の合格を引き継いだ派生記録。`inheritedFromHeadSha`が元で、`message`に理由。根拠は`inheritance`）
 - 現行revisionが適用済みでない候補は`verification: null`と`verificationNotice`を返す（履歴のみ）
 - **黙って省略しない**: 指摘・提案は`findingsOffset`/`findingsLimit`でページングし、`total`・`truncated`・`nextOffset`を返す。revision・履歴・修正系列にも件数と`truncated`がある。修正系列の内部確認の詳細は新しい10件だけで、他は`internalIncluded: false`で示す
-- 指摘IDは#4559の安定ID（`R-xxxxxx`）。修正Issue側の指摘は内部確認のキー（`F-001`）
+- 指摘IDは#4559の安定ID（`R-xxxxxx`）。修正Issue側の指摘は内部確認のキー（`F-001`。`status: accepted`は利用者が直さずに受け入れた指摘で、このAPIからは付けられない。#5863）
 - **取得はGitHubを呼ばず、何も書かない**（監査にも記録しない）。更新時にだけブランチのHEADをサーバーが取り直す
 
 ### 更新の検証（報告が実際に検証したものへ結び付く）
