@@ -2,7 +2,18 @@
  * 本番公開の全自動の画面表示（#公開の全自動）。**状態・文言・出してよい操作をここ1か所で決める**
  * （本番PR詳細とスマホのリリースシートが同じ結果を使う。部品ごとに条件を書くと手動操作が漏れて出る）。
  */
-import { resumeRepeatsWaiverStop, reviewBlockOf, reviewDecisionBlockOf, type AutopilotStopReason } from "@/lib/release-autopilot";
+import {
+  CANDIDATE_IMPORTING_RESUME_BLOCK,
+  CANDIDATE_UNREADABLE_RESUME_BLOCK,
+  CANDIDATE_UNRECORDED_RESUME_BLOCK,
+  effectiveAutopilotStopCode,
+  MAIN_ADVANCED_RESUME_BLOCK,
+  resumeRepeatsWaiverStop,
+  reviewBlockOf,
+  reviewDecisionBlockOf,
+  type AutopilotStopReason,
+  type CandidateUpdateState,
+} from "@/lib/release-autopilot";
 import { describeAutoPublishDetails, isDeployStop, type AutoPublishDetail, type AutoPublishRevision } from "@/lib/release-autopilot-details";
 import type { RcFinalizationOverview } from "@/lib/release-finalize-run";
 import type { ProductionStopReason } from "@/lib/release-production-stop";
@@ -10,7 +21,17 @@ import type { ReleaseVerificationSummary } from "@/lib/release-verification-summ
 
 export type AutoPublishViewInput = {
   phase: string;
-  autoPublish: { active: boolean; stopCode: string | null; stopReason: string | null; awaitsAutoResume?: boolean } | null | undefined;
+  autoPublish:
+    | {
+        active: boolean;
+        stopCode: string | null;
+        stopReason: string | null;
+        awaitsAutoResume?: boolean;
+        /** 候補の更新で止まったときの照合結果（#5866） */
+        candidateUpdate?: CandidateUpdateState | null;
+      }
+    | null
+    | undefined;
   /** 有効な公開承認が残っているか（公開準備より後の再開に要る） */
   publishApproved: boolean;
   /** 修正の取り込みなど、未完了の更新要求がある */
@@ -84,6 +105,7 @@ const STOP_HEADLINE: Record<AutopilotStopReason, string> = {
   recommendations_unavailable: "判断できない指摘があります",
   approval_failed: "公開へ進めませんでした",
   main_advanced: "mainが先に進みました",
+  candidate_changed: "候補が更新されました",
   stopped_by_user: "自動公開を止めました",
   final_ci_failed: "版を上げた後のCIが失敗しました",
 };
@@ -95,6 +117,33 @@ function resumeBlockOf(phase: string, publishApproved: boolean): string | null {
     return "公開承認が残っていないため自動公開は再開できません。下の公開準備の欄で改めて公開承認するか、候補を取り消して作り直してください。";
   }
   return null;
+}
+
+/**
+ * 候補の更新で止まった停止の見出し・案内（#5866）。再開できるのは、候補が適用済みの最新revisionのままで
+ * mainも進んでいないときだけ（サーバーの再開も同じ照合で受け付ける）
+ */
+function describeCandidateChange(
+  state: CandidateUpdateState | null,
+): { headline: string; resumable: true; note: string } | { headline: string; resumable: false; block: string } {
+  switch (state?.kind) {
+    case "recorded": {
+      const prs = state.importedPrNumbers.length > 0 ? `（${state.importedPrNumbers.map((n) => `#${n}`).join("・")}を取り込み）` : "";
+      return {
+        headline: "候補が更新されました",
+        resumable: true,
+        note: `自動公開を開始した後に、候補がrevision ${state.revision}${prs}へ更新されたため止めました。mainは進んでいません。再開すると、新しいrevisionの検証に合格したあと、追加された変更も含めて本番へ公開します。`,
+      };
+    }
+    case "importing":
+      return { headline: "候補を更新しています", resumable: false, block: CANDIDATE_IMPORTING_RESUME_BLOCK };
+    case "main_advanced":
+      return { headline: "mainが先に進みました", resumable: false, block: MAIN_ADVANCED_RESUME_BLOCK };
+    case "unrecorded":
+      return { headline: "記録に無い変更で候補が更新されました", resumable: false, block: CANDIDATE_UNRECORDED_RESUME_BLOCK };
+    default:
+      return { headline: "候補が更新されました", resumable: false, block: CANDIDATE_UNREADABLE_RESUME_BLOCK };
+  }
 }
 
 function resumeOf(code: string | null, integrationPassed: boolean): AutoPublishView["resume"] {
@@ -172,9 +221,12 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     return { mode: "completed", headline: "本番公開が完了しました", note: "本番の稼働を確かめました。", steps, hideManual: false, canStop: false, resume: null };
   }
   if (stopped) {
-    const code = preMerge ? auto.stopCode : null;
-    // mainが進んだ停止は段階に関係なく作り直しだけが選べる
-    const block = preMerge && code !== "main_advanced" ? resumeBlockOf(input.phase, input.publishApproved) : null;
+    const code = preMerge ? effectiveAutopilotStopCode(auto.stopCode, auto.stopReason) : null;
+    // 候補の更新で止まった停止は、今の候補を記録済みのrevisionと照合して見出しと続け方を決める（#5866）
+    const change = code === "candidate_changed" ? describeCandidateChange(auto.candidateUpdate ?? null) : null;
+    // mainが進んだ停止・再開できない候補の更新は、段階に関係なく作り直しだけが選べる
+    const fixedBlock = code === "main_advanced" ? MAIN_ADVANCED_RESUME_BLOCK : change && !change.resumable ? change.block : null;
+    const block = !preMerge ? null : (fixedBlock ?? resumeBlockOf(input.phase, input.publishApproved));
     const resume = preMerge && block === null ? resumeOf(code, input.verification?.integration.state === "passed") : null;
     // 再実行を伴う再開は、統合検証の結果待ちの間は押しても受け付けられない。押せる時点まで出さない
     const rerunBlocked = resume?.rerun != null && integrationPending(input.verification);
@@ -187,14 +239,15 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     return {
       mode: "stopped",
       headline: preMerge
-        ? (STOP_HEADLINE[code as AutopilotStopReason] ?? "自動公開を停止しました")
+        ? (change?.headline ?? STOP_HEADLINE[code as AutopilotStopReason] ?? "自動公開を停止しました")
         : deployStopped || (!input.productionStopReason && input.phase === "deploying")
           ? "本番反映が止まっています"
           : "稼働確認が止まっています",
       note: preMerge
         ? [
-            auto.stopReason,
-            code === "main_advanced" ? "候補を取り消して作り直してください。" : block,
+            // 記録済みのrevisionへの更新は、系列の停止文（「承認した内容と違うため、自動では進めません」）より案内を優先する
+            change?.resumable ? change.note : auto.stopReason,
+            block,
             rerunBlocked ? INTEGRATION_PENDING_NOTE : null,
             waiverRepeats ? WAIVER_REPEAT_NOTE : reviewWaiverNote(code, input.phase, input.verification),
             awaitsResume ? AUTO_RESUME_NOTE : null,

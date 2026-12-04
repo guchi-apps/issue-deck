@@ -1,6 +1,12 @@
 import { importedRevisionByPr } from "@/lib/release-contents";
 import { db } from "@/lib/db";
-import { autopilotRunWindow, isAwaitingAutoResume } from "@/lib/release-autopilot";
+import {
+  autopilotRunWindow,
+  classifyCandidateUpdate,
+  effectiveAutopilotStopCode,
+  isAwaitingAutoResume,
+  type CandidateUpdateState,
+} from "@/lib/release-autopilot";
 import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-review-start";
 import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
 import { closePullRequest, fetchWorkflowJobLogs, fetchWorkflowRunJobs } from "@/lib/github/actions-api";
@@ -139,7 +145,14 @@ export type RcCandidateView = {
   cancelledAt: string | null;
   createdAt: string;
   /** 本番公開の全自動。対象でない候補はnull */
-  autoPublish?: { active: boolean; stopCode: string | null; stopReason: string | null; awaitsAutoResume?: boolean } | null;
+  autoPublish?: {
+    active: boolean;
+    stopCode: string | null;
+    stopReason: string | null;
+    awaitsAutoResume?: boolean;
+    /** 候補の更新で止まったときの、今の候補の照合結果（#5866）。それ以外の停止・照合できないときはnull */
+    candidateUpdate?: CandidateUpdateState | null;
+  } | null;
   /** この候補の修正が、待っても進まず止まっている（判断待ち・内部確認の停止）。無ければnull（#5773） */
   stalledFix?: { issueNumber: number; reason: string | null } | null;
   /** 公開準備より後の段階で、有効な公開承認が残っているか */
@@ -519,6 +532,15 @@ async function buildCandidateView(ctx: Context, row: CandidateRow): Promise<RcCa
           active: row.autoPublishStoppedAt === null,
           stopCode: row.autoPublishStopCode,
           stopReason: row.autoPublishStopReason,
+          candidateUpdate:
+            row.autoPublishStoppedAt !== null && effectiveAutopilotStopCode(row.autoPublishStopCode, row.autoPublishStopReason) === "candidate_changed"
+              ? classifyCandidateUpdate({
+                  revisions: row.revisions.map(toRevisionView),
+                  currentRevision: row.currentRevision,
+                  pullRequest: pullRequest ? { number: pullRequest.number, headSha: pullRequest.headSha, baseSha: pullRequest.baseSha } : null,
+                  stoppedBaseSha: row.autoPublishStoppedBaseSha,
+                })
+              : null,
           awaitsAutoResume: isAwaitingAutoResume({
             now: new Date(),
             startedAt: row.autoPublishStartedAt ?? row.createdAt,

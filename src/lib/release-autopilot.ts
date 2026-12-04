@@ -28,6 +28,7 @@ export type AutopilotStopReason =
   | "recommendations_unavailable"
   | "approval_failed"
   | "main_advanced"
+  | "candidate_changed"
   | "final_ci_failed"
   | "stopped_by_user";
 
@@ -42,10 +43,107 @@ export const AUTOPILOT_STOP_LABEL: Record<AutopilotStopReason, string> = {
   review_waiver_required: "止める指摘をすべて修正しない判断にしたため、公開には人の公開承認が必要です",
   recommendations_unavailable: "指摘の一部にAIの推奨を作れませんでした",
   approval_failed: "公開承認を出せませんでした",
-  main_advanced: "mainが先に進んだか、候補が変わりました",
+  main_advanced: "mainが先に進みました",
+  candidate_changed: "開始した後に候補が更新されました",
   final_ci_failed: "版を上げた後のCIが失敗しました",
   stopped_by_user: "利用者が停止しました",
 };
+
+/**
+ * 完了系列の停止を、全自動の停止コードへ読み替える（#5866）。**mainの前進と候補の更新を分ける。**
+ *
+ * - `main_advanced`: 本番マージ直前の確認でmainが進んだ・コンフリクトした（系列の`base_changed`）か、
+ *   公開承認の後にmainが進んで承認が失効した（`approval_invalidated`＋承認の`main_advanced`）
+ * - `candidate_changed`: 系列の外で候補のheadが変わった（系列の`candidate_changed`）か、公開承認の後に候補が
+ *   変わって承認が失効した。記録済みのrevisionへの更新か記録に無い変更かは、表示・再開の時点で
+ *   `classifyCandidateUpdate`が照合する（止めた時点では取り込みの記録がまだ届いていないことがある）
+ *
+ * どちらでもなければnull（呼び出し側の理由を使う）
+ */
+export function autopilotStopCodeOfRun(
+  runStopReason: string | null | undefined,
+  approvalInvalidReason: string | null | undefined,
+): "main_advanced" | "candidate_changed" | null {
+  if (runStopReason === "base_changed") return "main_advanced";
+  if (runStopReason === "candidate_changed") return "candidate_changed";
+  if (runStopReason === "approval_invalidated") return approvalStopCodeOf(approvalInvalidReason);
+  return null;
+}
+
+/** 公開承認の失効理由のうち、mainの前進・候補の更新に当たるもの */
+export function approvalStopCodeOf(invalidReason: string | null | undefined): "main_advanced" | "candidate_changed" | null {
+  if (invalidReason === "main_advanced") return "main_advanced";
+  if (invalidReason === "candidate_changed") return "candidate_changed";
+  return null;
+}
+
+/**
+ * #5866より前は、候補の更新による停止も`main_advanced`として記録していた。記録の文面（系列・承認の停止理由）で
+ * 候補の更新と分かるものは`candidate_changed`として扱う
+ */
+const LEGACY_CANDIDATE_CHANGE_TEXTS = ["リリース候補が系列の外で作り直された", "承認した後に候補が更新・置換されました"];
+
+export function effectiveAutopilotStopCode(stopCode: string | null, stopReason: string | null): string | null {
+  if (stopCode === "main_advanced" && stopReason && LEGACY_CANDIDATE_CHANGE_TEXTS.some((text) => stopReason.includes(text))) {
+    return "candidate_changed";
+  }
+  return stopCode;
+}
+
+/**
+ * 候補の更新で止まった後の、今の候補の状態（#5866）。
+ *
+ * - `recorded`: 候補PRの今のheadが、適用済みの最新revisionのheadと一致し、baseも動いていない。新しいrevisionの
+ *   検証から続けられる
+ * - `importing`: 取り込み中（`requested`のrevisionがある）。適用されれば`recorded`になりうるので、まだ決めない
+ * - `main_advanced`: 候補は記録済みのrevisionのままだが、止めた時点のbaseやmainの今の先端から進んでいる
+ * - `unrecorded`: 記録に無いpush・PR番号違いなど、記録済みのrevisionと照合できない
+ *
+ * 候補PRを読めないときはnull（分からないものを再開可能にしない）
+ */
+export type CandidateUpdateState =
+  | { kind: "recorded"; revision: number; importedPrNumbers: number[] }
+  | { kind: "importing" }
+  | { kind: "main_advanced" }
+  | { kind: "unrecorded" };
+
+export function classifyCandidateUpdate(input: {
+  revisions: readonly {
+    revision: number;
+    status: string;
+    prNumber: number | null;
+    baseSha: string | null;
+    headSha: string | null;
+    importedPrs: readonly { number: number }[];
+  }[];
+  currentRevision: number;
+  /** 候補PRの今の番号・head・base。読めなければnull */
+  pullRequest: { number: number; headSha: string; baseSha: string } | null;
+  /** 全自動を止めた時点の候補のbase。記録が無ければnull */
+  stoppedBaseSha: string | null;
+  /** mainの今の先端。読んでいなければundefined、読めなければnull */
+  mainSha?: string | null;
+}): CandidateUpdateState | null {
+  if (input.revisions.some((revision) => revision.status === "requested")) return { kind: "importing" };
+  const pr = input.pullRequest;
+  if (pr === null) return null;
+  const current = input.revisions.find((revision) => revision.status === "applied" && revision.revision === input.currentRevision);
+  if (!current || current.prNumber !== pr.number || current.headSha !== pr.headSha || current.baseSha !== pr.baseSha) {
+    return { kind: "unrecorded" };
+  }
+  if (input.stoppedBaseSha !== null && input.stoppedBaseSha !== pr.baseSha) return { kind: "main_advanced" };
+  // mainを読めないときは決めない（mainの前進とも言えない）
+  if (input.mainSha === null) return null;
+  if (input.mainSha !== undefined && input.mainSha !== current.baseSha) return { kind: "main_advanced" };
+  return { kind: "recorded", revision: current.revision, importedPrNumbers: current.importedPrs.map((p) => p.number) };
+}
+
+/** 候補の更新・mainの前進で止まった候補を再開できない理由（画面の案内とサーバーの再開で同じ文面を使う。#5866） */
+export const MAIN_ADVANCED_RESUME_BLOCK = "検証した時点からmainが進んでいるため、再開できません。候補を取り消して作り直してください。";
+export const CANDIDATE_IMPORTING_RESUME_BLOCK = "候補への取り込みが終わると、新しいrevisionで自動公開を再開できます。";
+export const CANDIDATE_UNRECORDED_RESUME_BLOCK =
+  "候補ブランチが記録に無い変更で更新されているため、再開できません。候補を取り消して作り直してください。";
+export const CANDIDATE_UNREADABLE_RESUME_BLOCK = "候補の今の状態を確かめられないため、再開できません。状態を取り直してから操作してください。";
 
 export type AutopilotInput = {
   now: Date;

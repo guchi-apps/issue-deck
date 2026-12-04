@@ -8,10 +8,18 @@ import { sendReleaseCompletionStopPush } from "@/lib/notifications/release-compl
 import {
   AUTOPILOT_STOP_LABEL,
   AUTOPILOT_TTL_MS,
+  CANDIDATE_IMPORTING_RESUME_BLOCK,
+  CANDIDATE_UNREADABLE_RESUME_BLOCK,
+  CANDIDATE_UNRECORDED_RESUME_BLOCK,
+  MAIN_ADVANCED_RESUME_BLOCK,
+  approvalStopCodeOf,
+  autopilotStopCodeOfRun,
   autopilotRunWindow,
   buildAutopilotRequestKey,
+  classifyCandidateUpdate,
   decideAutopilot,
   decideAutoResume,
+  effectiveAutopilotStopCode,
   type AutopilotStopReason,
 } from "@/lib/release-autopilot";
 import { autopilotGuardWhere, markAutopilotStoppedByUser, type AutopilotGuard } from "@/lib/release-autopilot-guard";
@@ -150,10 +158,12 @@ async function observe(row: Row) {
         OR: [{ createdAt: { gte: since } }, { status: { in: ["active", "merging"] } }, { revokedAt: { gte: since } }, { invalidatedAt: { gte: since } }],
       },
       orderBy: { createdAt: "desc" },
-      select: { status: true, createdAt: true },
+      select: { status: true, createdAt: true, invalidReason: true },
     }),
   ]);
-  const approval = approvalRow ? { status: approvalRow.status, carriedOver: approvalRow.createdAt < since } : null;
+  const approval = approvalRow
+    ? { status: approvalRow.status, carriedOver: approvalRow.createdAt < since, invalidReason: approvalRow.invalidReason }
+    : null;
   const verification = await loadReleaseVerificationSummary(row.repositoryFullName, prNumber, current);
 
   const candidateRun = recentRuns.find((run) => run.candidatePrNumber === prNumber) ?? null;
@@ -195,11 +205,15 @@ async function advance(row: Row, now: Date): Promise<{ action: string; detail?: 
     case "wait":
       return null;
     case "stop": {
-      if (!decision.fromRun) return stop(decision.reason, decision.notify);
-      const advanced = candidateRun?.stopReason === "base_changed" || candidateRun?.stopReason === "candidate_changed";
+      if (!decision.fromRun) {
+        // 公開承認の失効は、mainの前進か候補の更新かで見出しと続け方が違う（#5866）
+        const changed = decision.reason === "approval_ended" && approval?.status === "invalidated" ? approvalStopCodeOf(approval.invalidReason) : null;
+        return stop(changed ?? decision.reason, decision.notify);
+      }
+      // mainの前進と候補の更新は、全体レビューの状態に関わらずこちらを優先する。両者は分けて記録する（#5866）
+      const changed = autopilotStopCodeOfRun(candidateRun?.stopReason, approval?.invalidReason);
       const detail = releaseCompletionStopMessage(candidateRun?.stopReason ?? null, candidateRun?.stopDetail ?? null) ?? undefined;
-      // mainが進んだ停止は、全体レビューの状態に関わらず作り直しだけが選べる
-      return stop(advanced ? "main_advanced" : decision.reason, decision.notify, detail);
+      return stop(changed ?? decision.reason, decision.notify, detail);
     }
     case "approve": {
       const contract = view.finalizeContract;
@@ -396,11 +410,21 @@ export async function resumeReleaseAutopilot(input: Context & { userId: string; 
   const repositoryFullName = `${input.owner}/${input.repo}`;
   const row = await db.releaseCandidate.findFirst({
     where: { id: input.candidateId, repositoryFullName },
-    select: { id: true, phase: true, autoPublishUserId: true, autoPublishStoppedAt: true },
+    select: {
+      id: true,
+      phase: true,
+      autoPublishUserId: true,
+      autoPublishStoppedAt: true,
+      autoPublishStopCode: true,
+      autoPublishStopReason: true,
+      autoPublishStoppedBaseSha: true,
+    },
   });
   if (!row || row.autoPublishUserId === null) return { ok: false, error: "not_found" };
   if (row.autoPublishStoppedAt === null) return { ok: true };
   if (!["review", "preparing", "awaiting_approval"].includes(row.phase)) return { ok: false, error: "not_resumable" };
+  const changeBlock = await candidateChangeResumeBlock(input, row);
+  if (changeBlock) return { ok: false, error: "not_resumable", message: changeBlock };
   const approval = await db.releasePublishApproval.findUnique({ where: { activeKey: row.id }, select: { id: true, status: true } });
   if (row.phase !== "review" && approval?.status !== "active") {
     return { ok: false, error: "not_resumable", message: "公開承認が残っていないため再開できません。改めて公開承認するか、候補を取り消して作り直してください" };
@@ -429,4 +453,40 @@ export async function resumeReleaseAutopilot(input: Context & { userId: string; 
   }
   lastAttemptAt.delete(row.id);
   return { ok: true };
+}
+
+/**
+ * mainの前進・候補の更新で止まった候補を再開してよいか（#5866）。画面（`describeAutoPublishView`）と同じ照合で、
+ * 候補が適用済みの最新revisionのままで、mainも止めた時点から進んでいないときだけ受け付ける。
+ * 再開できなければ理由を返す
+ */
+async function candidateChangeResumeBlock(
+  ctx: Context,
+  row: { id: string; autoPublishStopCode: string | null; autoPublishStopReason: string | null; autoPublishStoppedBaseSha: string | null },
+): Promise<string | null> {
+  const code = effectiveAutopilotStopCode(row.autoPublishStopCode, row.autoPublishStopReason);
+  if (code === "main_advanced") return MAIN_ADVANCED_RESUME_BLOCK;
+  if (code !== "candidate_changed") return null;
+  const view = (await loadRcOverview(ctx)).candidate;
+  if (!view || view.id !== row.id) return CANDIDATE_UNREADABLE_RESUME_BLOCK;
+  const pull = view.prNumber === null ? null : await fetchPullRequest(ctx.owner, ctx.repo, view.prNumber, ctx.token).catch(() => null);
+  const state = classifyCandidateUpdate({
+    revisions: view.revisions,
+    currentRevision: view.currentRevision,
+    pullRequest: pull?.base?.sha ? { number: pull.number, headSha: pull.head.sha, baseSha: pull.base.sha } : null,
+    stoppedBaseSha: row.autoPublishStoppedBaseSha,
+    mainSha: await fetchMainHeadSha(ctx.owner, ctx.repo, ctx.token).catch(() => null),
+  });
+  switch (state?.kind) {
+    case "recorded":
+      return null;
+    case "importing":
+      return CANDIDATE_IMPORTING_RESUME_BLOCK;
+    case "main_advanced":
+      return MAIN_ADVANCED_RESUME_BLOCK;
+    case "unrecorded":
+      return CANDIDATE_UNRECORDED_RESUME_BLOCK;
+    default:
+      return CANDIDATE_UNREADABLE_RESUME_BLOCK;
+  }
 }
