@@ -31,6 +31,8 @@ describe("本番デプロイ失敗中の修正リリース", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "修正リリース" }));
+    // 例外操作の説明文は残し、ダイアログの説明として関連付ける（#5855）
+    expect(screen.getByRole("alertdialog").getAttribute("aria-describedby")).toBeTruthy();
     const action = screen.getByRole("button", { name: "起動する" });
     expect(action.hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("checkbox"));
@@ -98,6 +100,9 @@ describe("開始方式（#4604）", () => {
     fireEvent.click(screen.getByRole("button", { name: /本番公開を開始/ }));
     expect(screen.getByText("本番公開を開始しますか？")).toBeTruthy();
     expect(screen.queryByText(/上げ幅/)).toBeNull();
+    // 通常の本番公開には説明文を出さない（#5855）
+    expect(screen.getByRole("alertdialog").hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText(/公開承認になります/)).toBeNull();
   });
 
   it("判定できないrepoでは押せず、理由を出す", () => {

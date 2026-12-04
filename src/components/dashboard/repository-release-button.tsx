@@ -232,11 +232,11 @@ export function RepositoryReleaseButton({
         <AlertDialogContent className="flex flex-col gap-4 overflow-hidden">
           <AlertDialogHeader>
             <AlertDialogTitle>{candidateMode ? "本番公開を開始しますか？" : "修正リリースを起動しますか？"}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {candidateMode
-                ? `${repositoryFullName}のdevelopの先端を候補（release-rc/*）として固定し、全体レビュー・統合検証から本番mainへのマージ・稼働確認まで自動で進めます。この操作が公開承認になります。指摘はAIの推奨で確定して自動で修正し、進められないときは止めて通知します。`
-                : `${repositoryFullName}のdevelopをmainへ反映する修正リリースを起動します（本番デプロイ失敗中の例外操作）。`}
-            </AlertDialogDescription>
+            {!candidateMode && (
+              <AlertDialogDescription>
+                {`${repositoryFullName}のdevelopをmainへ反映する修正リリースを起動します（本番デプロイ失敗中の例外操作）。`}
+              </AlertDialogDescription>
+            )}
           </AlertDialogHeader>
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           {!candidateMode && (

@@ -146,13 +146,16 @@ function ReleaseChangeListContent({
   );
 }
 
-/** 読み込み前後で高さを揃え、一覧の取得で確認ボタンが移動するのを防ぐ。 */
+/**
+ * 読み込み前後で高さを揃え、一覧の取得で確認ボタンが移動するのを防ぐ。ダイアログの残り高さが
+ * 足りなければ縮んで中だけをスクロールする（`shrink-0`にすると下枠がはみ出して切れる。#5855）。
+ */
 export function ReleaseChangeList(props: ReleaseChangeListProps) {
   return (
     <section
       aria-label="今回反映する内容"
       tabIndex={0}
-      className="h-[min(40rem,55dvh)] shrink-0 overflow-y-auto rounded-md border p-2"
+      className="h-[min(40rem,55dvh)] min-h-[min(15rem,30dvh)] overflow-y-auto rounded-md border p-2"
     >
       <ReleaseChangeListContent {...props} />
     </section>
