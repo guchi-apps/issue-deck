@@ -111,7 +111,7 @@ function branchesNote(branchesLoaded: boolean, pending: number): string {
 
 /**
  * まとめて公開（#5715）。新方式に切り替えたリポジトリのうち、公開前で変更のあるものを選んで
- * 1回で「公開する」を送る。版の上げ方は各リポジトリとも自動判定（1件ずつ選ぶときはリポジトリの画面から）。
+ * 1回で「公開する」を送る。版の上げ方は各リポジトリとも自動判定。
  * 新方式に対応できるリポジトリが1つも無ければ出さない。旧方式のままのリポジトリは行に切り替えの案内を出す。
  */
 export function PublishBulkButton({ repositories }: { repositories: BranchFlowRepository[] }) {

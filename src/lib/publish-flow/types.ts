@@ -79,6 +79,10 @@ export type PublicationView = {
   finishedAt: string | null;
   checks: { kind: PublishCheckKind; state: PublishCheckState; message: string | null }[];
   events: { message: string; createdAt: string }[];
+  /** 工程ごとの完了時刻（#5867）。記録が無い工程は持たない */
+  stepTimes: Partial<Record<PublishStep, string>>;
+  /** この公開のブランチへ取り込んだ修正があるか（#5867の工程表示） */
+  fixApplied: boolean;
 };
 
 export type PublishFlowView = {
