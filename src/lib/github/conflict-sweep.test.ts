@@ -42,6 +42,13 @@ describe("decideConflictSweep", () => {
     });
   });
 
+  it("リリース候補の修正PRは起動しない（#5865）", () => {
+    expect(decideConflictSweep(pullRequest({ releaseFix: true }), { repairRun: null, now: NOW })).toEqual({
+      dispatch: false,
+      reason: "release_fix",
+    });
+  });
+
   it("コンフリクトしていなければ起動しない", () => {
     expect(
       decideConflictSweep(pullRequest({ mergeable: true }), { repairRun: null, now: NOW }),

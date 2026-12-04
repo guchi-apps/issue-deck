@@ -14,8 +14,11 @@ const fetchIssueTimeline = vi.fn();
 const removeIssueLabel = vi.fn();
 const createComment = vi.fn();
 
+const findReleaseFixSeries = vi.fn(async () => [] as { repositoryFullName: string; issueNumber: number }[]);
+
 vi.mock("@/lib/db", () => ({
   db: {
+    releaseFixSeries: { findMany: () => findReleaseFixSeries() },
     repository: {
       get findMany() {
         return findMany;

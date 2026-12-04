@@ -19,6 +19,7 @@ import {
   addIssueLabels,
   createComment,
   createIssue,
+  fetchCommentsForIssue,
   fetchIssueState,
   fetchIssueStateOrThrow,
   updateIssue,
@@ -27,13 +28,16 @@ import {
   fetchOpenPullRequestsForBase,
   fetchPullRequestForRebuild,
   isAncestorCommit,
+  fetchPullRequestCiStates,
   fetchPullRequestsByHead,
   fetchReleaseRebuildCandidate,
   type GithubApiPullRequest,
 } from "@/lib/github/release-api";
+import { pullRequestRollupKey } from "@/lib/github/check-rollup";
 import { releaseWorkflowExists } from "@/lib/github/release-workflow-cache";
 import { RELEASE_PREP_RUNNING_SERIES_STATUSES } from "@/lib/release-prep-state";
 import { isUniqueConstraintError } from "@/lib/prisma-error";
+import { buildReleaseFixConflictComment, releaseFixConflictMarker } from "@/lib/release-fix-conflict";
 import { decideInternalHold } from "@/lib/release-fix-internal";
 import { evaluateInternalGateForSweep, loadInternalViewForUi, type InternalStatusView } from "@/lib/release-fix-internal-run";
 import {
@@ -549,10 +553,11 @@ function pendingFromReason(reason: string): number[] {
 async function observeFixPullRequests(
   ctx: { owner: string; repo: string; token: string },
   rows: ReleaseFixSeries[],
-): Promise<{ rows: ReleaseFixSeries[]; closedUnmerged: Set<string>; prHeadShas: Map<string, string> }> {
+): Promise<{ rows: ReleaseFixSeries[]; closedUnmerged: Set<string>; prHeadShas: Map<string, string>; openPrs: Map<string, OpenFixPr> }> {
   const result: ReleaseFixSeries[] = [];
   const closedUnmerged = new Set<string>();
   const prHeadShas = new Map<string, string>();
+  const openPrs = new Map<string, OpenFixPr>();
   for (const row of rows) {
     // 同じ修正Issueの前の世代が使ったPR（マージ済み）は、この世代の修正PRとして拾わない（#4410）
     const used = new Set(
@@ -570,6 +575,7 @@ async function observeFixPullRequests(
     }
     if (!merged && !open) closedUnmerged.add(row.id);
     prHeadShas.set(row.id, target.head.sha);
+    if (!merged && open) openPrs.set(row.id, { number: open.number, headSha: open.head.sha, draft: open.draft === true });
     const mergedAt = merged?.merged_at ? new Date(merged.merged_at) : null;
     const nextStatus: ReleaseFixStatus | null =
       row.status === "issue_created" || row.status === "fix_in_progress"
@@ -593,7 +599,49 @@ async function observeFixPullRequests(
       }),
     );
   }
-  return { rows: result, closedUnmerged, prHeadShas };
+  return { rows: result, closedUnmerged, prHeadShas, openPrs };
+}
+
+type OpenFixPr = { number: number; headSha: string; draft: boolean };
+
+/**
+ * developとコンフリクトした修正PRを担当へ知らせる（#5865）。自動解消はしないので、ここで知らせないと止まったままになる。
+ * 担当セッションは起動ジョブで呼び戻し（`send-keys`はしない）、受け付けられなければ確認待ちにして人へ渡す。
+ * 同じ先端には1回だけ知らせる。ドラフトは解消の作業中とみなす
+ */
+async function notifyFixConflicts(ctx: SweepContext, rows: ReleaseFixSeries[], openPrs: Map<string, OpenFixPr>, hostName: string | null): Promise<void> {
+  for (const row of rows) {
+    const pr = openPrs.get(row.id);
+    if (!pr || pr.draft) continue;
+    try {
+      const states = await fetchPullRequestCiStates([{ owner: ctx.owner, repo: ctx.repo, number: pr.number }], ctx.token);
+      if (states.get(pullRequestRollupKey(ctx.owner, ctx.repo, pr.number))?.mergeable !== false) continue;
+      const marker = releaseFixConflictMarker(pr.headSha);
+      const comments = await fetchCommentsForIssue(ctx.owner, ctx.repo, row.issueNumber, ctx.token);
+      if (comments.some((comment) => comment.body?.includes(marker))) continue;
+      const recalled = await recallFixSession(row, hostName).catch(() => false);
+      await createComment(ctx.owner, ctx.repo, row.issueNumber, ctx.token, {
+        body: buildReleaseFixConflictComment({
+          issueNumber: row.issueNumber,
+          fixPrNumber: pr.number,
+          releasePrNumber: row.releasePrNumber,
+          headSha: pr.headSha,
+          internalReview: row.internalReview,
+          recalled,
+        }),
+      });
+      if (!recalled) await addIssueLabels(ctx.owner, ctx.repo, row.issueNumber, ctx.token, CHECK_USER_LABELS);
+    } catch (error) {
+      console.error("[release-fix-series] fix PR conflict notice failed", row.id, error);
+    }
+  }
+}
+
+/** 修正Issueの実装を起動する。受付済みなら、そのジョブがこれから読むので呼び戻せたとみなす */
+async function recallFixSession(row: ReleaseFixSeries, hostName: string | null): Promise<boolean> {
+  if (!hostName) return false;
+  const enqueued = await enqueueFixImplementation(row, hostName);
+  return enqueued.ok || enqueued.rejection === "already_queued";
 }
 
 /** ユーザーの判断で系列を止めるときの理由。実行中の処理・取り込み済みの変更がどうなるかも書く */
@@ -633,7 +681,7 @@ async function stopSeriesDecidedNonFix(
   return { ids, changed: await stopRows(ctx, [...ids], "stopped", DECIDED_NON_FIX_REASON, false) };
 }
 
-async function sweepGroup(repositoryFullName: string, releasePrNumber: number, rows: ReleaseFixSeries[]): Promise<{ rebuilt: boolean; changed: number }> {
+async function sweepGroup(repositoryFullName: string, releasePrNumber: number, rows: ReleaseFixSeries[], hostName: string | null): Promise<{ rebuilt: boolean; changed: number }> {
   const access = await repositoryToken(repositoryFullName);
   if (!access) return { rebuilt: false, changed: 0 };
   const ctx = access;
@@ -644,11 +692,13 @@ async function sweepGroup(repositoryFullName: string, releasePrNumber: number, r
   rows = rows.filter((row) => !decided.ids.has(row.id));
   if (rows.length === 0) return { rebuilt: false, changed: decided.changed };
 
-  const { rows: observed, closedUnmerged, prHeadShas } = await observeFixPullRequests(ctx, rows);
+  const { rows: observed, closedUnmerged, prHeadShas, openPrs } = await observeFixPullRequests(ctx, rows);
+  await notifyFixConflicts(ctx, observed, openPrs, hostName);
   // 内部確認（#4410）。PRのhead SHAを確認した内容と照合し、未完了・不一致の修正は取り込まない
   const internalHolds = new Map<string, string>();
   for (const row of observed) {
-    if (!row.internalReview || row.fixPrNumber === null) continue;
+    // ドラフトへ戻した修正PRは作業中でマージされないため、やり直しの途中を判断待ちにしない（#5865）
+    if (!row.internalReview || row.fixPrNumber === null || openPrs.get(row.id)?.draft) continue;
     const gate = await evaluateInternalGateForSweep(row, prHeadShas.get(row.id) ?? null);
     const hold = decideInternalHold({ required: true, gate });
     if (hold.hold) internalHolds.set(row.id, hold.reason);
@@ -1223,12 +1273,23 @@ async function startContinuation(ctx: SweepContext, series: ReleaseFixSeries, ho
   if (prior > 0) return;
   const issueState = await fetchIssueState(ctx.owner, ctx.repo, series.issueNumber, ctx.token).catch(() => null);
   if (issueState !== "open") return;
+  const enqueued = await enqueueFixImplementation(series, hostName);
+  if (enqueued.ok) return;
+  // 受付済み・動いているセッションがある、または一時的な拒否は、次の巡回で見直す。それ以外は人へ渡す
+  if (["already_queued", "session_alive", "agent_paused", "host_offline"].includes(enqueued.rejection)) return;
+  const reason = `修正Issueの実装を自動で起動できませんでした（${enqueued.message}）。Issue詳細の「修正を開始」から起動してください`;
+  if (series.stopReason === reason) return;
+  await stopRows(ctx, [series.id], "stopped", reason);
+}
+
+/** 修正Issueの実装を、既定のエージェント・モデルでこのホストへ積む */
+async function enqueueFixImplementation(series: ReleaseFixSeries, hostName: string) {
   const setting = await db.appSetting.findUnique({
     where: { id: 1 },
     select: { defaultDispatchAgent: true, aiExecutionProvider: true, claudeLocalModel: true, codexModel: true },
   });
-  const enqueued = await enqueueDispatchJob({
-    repositoryFullName,
+  return enqueueDispatchJob({
+    repositoryFullName: series.repositoryFullName,
     issueNumber: series.issueNumber,
     hostName,
     agent: resolveAiExecutionAgent(setting?.defaultDispatchAgent, setting?.aiExecutionProvider),
@@ -1236,12 +1297,6 @@ async function startContinuation(ctx: SweepContext, series: ReleaseFixSeries, ho
     codexModel: parseCodexLocalModel(setting?.codexModel),
     requestedByUserId: series.createdByUserId,
   });
-  if (enqueued.ok) return;
-  // 受付済み・動いているセッションがある、または一時的な拒否は、次の巡回で見直す。それ以外は人へ渡す
-  if (["already_queued", "session_alive", "agent_paused", "host_offline"].includes(enqueued.rejection)) return;
-  const reason = `修正Issueの実装を自動で起動できませんでした（${enqueued.message}）。Issue詳細の「修正を開始」から起動してください`;
-  if (series.stopReason === reason) return;
-  await stopRows(ctx, [series.id], "stopped", reason);
 }
 
 /** 進行中の系列を1回分進める。poller（`scripts/subpc-dispatch-poller.sh`）が定期的に呼ぶ */
@@ -1293,7 +1348,7 @@ export async function runReleaseFixSweep(options: { hostName?: string | null } =
 
   for (const rows of groups.values()) {
     try {
-      const outcome = await sweepGroup(rows[0].repositoryFullName, rows[0].releasePrNumber, rows);
+      const outcome = await sweepGroup(rows[0].repositoryFullName, rows[0].releasePrNumber, rows, hostName);
       result.changed += outcome.changed;
       if (outcome.rebuilt) result.rebuilt += 1;
     } catch (error) {

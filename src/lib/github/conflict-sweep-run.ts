@@ -33,6 +33,7 @@ import { fetchOpenPullRequests } from "@/lib/github/pull-requests-api";
 import { fetchPullRequestCiStates, UNKNOWN_PULL_REQUEST_CI_STATE } from "@/lib/github/release-api";
 import { fetchRepairWorkflowAvailability } from "@/lib/github/repair-workflow-cache";
 import { dispatchWorkflow } from "@/lib/github/workflow-dispatch";
+import { findReleaseFixIssueKeys, releaseFixIssueKey } from "@/lib/release-fix-lookup";
 import { checkUserIssueKey, fetchCheckUserIssueReasons } from "@/lib/pull-request-check-user";
 
 /**
@@ -334,6 +335,12 @@ export async function runConflictSweep(
     })),
   );
 
+  const releaseFixKeys = await findReleaseFixIssueKeys(
+    conflicting.flatMap((candidate) =>
+      candidate.issueNumber === null ? [] : [{ repositoryFullName: candidate.fullName, issueNumber: Number(candidate.issueNumber) }],
+    ),
+  );
+
   const dispatched: ConflictSweepDispatched[] = [];
   for (const candidate of conflicting) {
     const pullRequest: ConflictSweepPullRequest = {
@@ -344,6 +351,7 @@ export async function runConflictSweep(
       state: "open",
       draft: candidate.draft,
       mergeable: false,
+      releaseFix: candidate.issueNumber !== null && releaseFixKeys.has(releaseFixIssueKey(candidate.fullName, Number(candidate.issueNumber))),
       checkUser: candidate.checkUser || (candidate.issueNumber !== null && checkUserReasons.has(
         checkUserIssueKey(candidate.repositoryId, Number(candidate.issueNumber)),
       )),

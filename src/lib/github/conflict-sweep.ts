@@ -46,6 +46,8 @@ export type ConflictSweepSkipReason =
   | "not_conflicting"
   /** 自動検知の対象外のPR（`issue-<番号>`→developでない） */
   | "no_auto_workflow"
+  /** リリース候補の修正PR（#5865）。自動解消せず、修正系列の巡回が担当へ知らせる */
+  | "release_fix"
   /** 対応Issueが`00.check-user`。自動解消を断念した結果であることが多い */
   | "check_user"
   /** 同じPRのコンフリクト解消が既に走っている */
@@ -66,6 +68,8 @@ export type ConflictSweepPullRequest = {
   mergeable: boolean | null;
   /** 対応Issueに`00.check-user`が付いているか */
   checkUser: boolean;
+  /** 対応Issueがリリース候補の修正系列の修正Issueか（#5865） */
+  releaseFix?: boolean;
 };
 
 /** 巡回が参照する、そのPRについての直近の自動修復（`PullRequestRepairRun`の1行） */
@@ -135,6 +139,11 @@ export function decideConflictSweep(
   );
   if (!isAutoConflictTarget(pullRequest.baseRef, pullRequest.headRef)) {
     return { dispatch: false, reason: "no_auto_workflow" };
+  }
+
+  // 解消のコミットで内部確認が無効になり、候補への取り込みも失敗しうる（#5865）。
+  if (pullRequest.releaseFix) {
+    return { dispatch: false, reason: "release_fix" };
   }
 
   // 自動解消を断念したワークフローは対応Issueへ`00.check-user`と`01.check-blocked`を付けて

@@ -303,7 +303,15 @@ jobs:
 
           # detect-conflicts実行時点からタイムラグがあるため、実際に着手する前に
           # Issueのクローズ状態・PRのコンフリクト状態を再確認する。
-          ISSUE_STATE="$(gh issue view "$ISSUE_NUMBER" --json state --jq .state)"
+          ISSUE_JSON="$(gh issue view "$ISSUE_NUMBER" --json state,body)"
+          ISSUE_STATE="$(jq -r '.state' <<<"$ISSUE_JSON")"
+          # リリース候補の修正PRは自動解消しない（#5865）。解消のコミットで内部確認が無効になり、
+          # developの変更へ依存する解消は候補への取り込みも失敗させる。担当への連絡はissue-deckの巡回が持つ
+          if [[ "$(jq -r '.body // ""' <<<"$ISSUE_JSON")" == *'<!-- issue-deck-release-fix:'* ]]; then
+            echo "リリース候補の修正PRのため、コンフリクトは自動解消しません"
+            echo "should_resolve=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$ISSUE_STATE" = "CLOSED" ]; then
             echo "Issueがクローズ済みのため何もしません"
             echo "should_resolve=false" >> "$GITHUB_OUTPUT"
