@@ -428,7 +428,7 @@ const TOOLS: ToolDefinition[] = [
   },
   {
     name: "report_fix_review",
-    description: "独立レビューの結果を報告する。**実装を担当した主体（同じトークン）のレビューは独立レビューとして受理しない**。sha は実際にレビューしたコミット、解消した指摘は resolved[].resolution に根拠が必須",
+    description: "独立レビューの結果を報告する。**実装を担当した主体（同じトークン）のレビューは独立レビューとして受理しない**。sha は実際にレビューしたコミット、解消した指摘は resolved[].resolution に根拠が必須。status が accepted の指摘は利用者が受け入れ済みで、stillOpen で挙げても未解決に戻らない（受け入れは利用者だけが付けられる）",
     scope: "write",
     inputSchema: {
       type: "object",
@@ -438,7 +438,7 @@ const TOOLS: ToolDefinition[] = [
         sha: { type: "string" },
         verdict: { type: "string", enum: ["pass", "findings"] },
         summary: { type: "string" },
-        newFindings: { type: "array", items: { type: "object", properties: { title: { type: "string" }, detail: { type: "string" } }, required: ["title"] } },
+        newFindings: { type: "array", items: { type: "object", properties: { title: { type: "string" }, detail: { type: "string" }, checkId: { type: "string", description: "認証・認可・データ境界・機密の露出の指摘は auth_boundary" } }, required: ["title"] } },
         stillOpen: { type: "array", items: { type: "string" }, description: "未解消の指摘キー（F-001など）" },
         resolved: { type: "array", items: { type: "object", properties: { key: { type: "string" }, resolution: { type: "string" } }, required: ["key", "resolution"] } },
       },
@@ -452,8 +452,8 @@ const TOOLS: ToolDefinition[] = [
         if (!verdict || !sha || epoch === null) return fail(400, "invalid_request", "verdict・40桁の sha・epoch が必要です");
         const newFindings = Array.isArray(args.newFindings)
           ? (args.newFindings as unknown[]).flatMap((x) => {
-              const o = x as { title?: unknown; detail?: unknown } | null;
-              return o && typeof o.title === "string" && o.title.trim() !== "" ? [{ title: o.title, detail: typeof o.detail === "string" ? o.detail : null }] : [];
+              const o = x as { title?: unknown; detail?: unknown; checkId?: unknown } | null;
+              return o && typeof o.title === "string" && o.title.trim() !== "" ? [{ title: o.title, detail: typeof o.detail === "string" ? o.detail : null, ...(typeof o.checkId === "string" ? { checkId: o.checkId } : {}) }] : [];
             })
           : [];
         const resolved = Array.isArray(args.resolved)

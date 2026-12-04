@@ -79,7 +79,7 @@ describe("normalizeReleaseReviewDiagnostic", () => {
     expect(d).toMatchObject({ timeoutRetried: true });
     const v = describeReleaseReviewDiagnostic(d);
     expect(v.action).toContain("自動で1回やり直しても時間切れ");
-    expect(v.action).toContain("全体レビューの結果を承知で本番公開へ進む");
+    expect(v.action).toContain("結果を承知で公開へ進む操作");
     // やり直していない時間切れは従来の案内のまま。timeout以外には持ち越さない
     expect(describeReleaseReviewDiagnostic(normalizeReleaseReviewDiagnostic({ cause: "timeout" }, target)).action).toContain("時間をおいて再実行");
     expect(normalizeReleaseReviewDiagnostic({ cause: "unknown", timeoutRetried: true }, target)).toMatchObject({ timeoutRetried: false });

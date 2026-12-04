@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink, Loader2 } from "lucide-react";
-import { useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 
 import { useReleaseReadOnly } from "@/components/dashboard/release-read-only";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,6 +12,7 @@ import { ReleaseFixStartContext } from "@/components/dashboard/release-fix-start
 import { useReferenceNavigation } from "@/hooks/use-reference-navigation";
 import type { UseReleaseChangesResult } from "@/hooks/use-release-changes";
 import { classifyReleaseContents } from "@/lib/release-contents";
+import { planFixSelection } from "@/lib/release-finding-similarity";
 import {
   describeFixOverview,
   RELEASE_FIX_PHASES,
@@ -21,6 +22,10 @@ import {
   type OverviewTone,
 } from "@/lib/release-fix-overview";
 import { isRcReleaseCandidateHeadRef } from "@/lib/release-branch";
+import { INTERNAL_ACCEPTABLE_SERIES_STATUSES, isInternalHoldReason } from "@/lib/release-fix-internal";
+import { formatDateTime } from "@/lib/format-date-time";
+import { RELEASE_REVIEW_SECURITY_CHECK_ID } from "@/lib/release-review-result";
+import { decideRcFixBlocker, resumeButtonLabel, type RcBlocker } from "@/lib/release-rc-blocker";
 import { RELEASE_FIX_STEPS, type ReleaseFixSourceKind, type ReleaseFixStartState } from "@/lib/release-fix-series";
 import type { RebuildEpisode } from "@/lib/release-rebuild-history";
 import { isPreviousVerificationResult, type RcPublishNext } from "@/lib/release-rc-action";
@@ -188,6 +193,7 @@ export function ReleaseFixCreate({
   sourceKind,
   findings,
   excludedFindingIds,
+  fixNowIds,
   suggestionsFrom,
   onDone,
 }: {
@@ -198,15 +204,23 @@ export function ReleaseFixCreate({
   findings?: ReleaseReviewFinding[];
   /** ユーザーが修正しないと判断した指摘ID（#4657）。選べず、既定でも選ばない（サーバーも起案しない） */
   excludedFindingIds?: readonly string[];
+  /** ユーザーが「今回直す」と判断した指摘ID。あれば既定の選択はそれだけにする（#5864） */
+  fixNowIds?: readonly string[];
   /** `findings`のうち、この添字以降は改善提案（#5102）。「今回直す」と判断した提案だけを表示し、選べるようにする */
   suggestionsFrom?: number;
   onDone?: () => void;
 }) {
   const readOnly = useReleaseReadOnly();
   const excluded = (finding: ReleaseReviewFinding) => Boolean(finding.id && excludedFindingIds?.includes(finding.id));
-  const [selected, setSelected] = useState<number[]>(() =>
-    (findings ?? []).flatMap((finding, i) => (excluded(finding) ? [] : [i])),
-  );
+  // 言い換えの指摘はまとめ、既定では代表の1件だけを選ぶ（#5864）。利用者が触った後は選択を固定する
+  const selection = planFixSelection({
+    findings: findings ?? [],
+    isExcluded: (i) => excluded((findings ?? [])[i]),
+    fixNowIds,
+    suggestionsFrom,
+  });
+  const [picked, setSelected] = useState<number[] | null>(null);
+  const selected = picked ?? selection.selected;
   const [needsDecision, setNeedsDecision] = useState(false);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
@@ -214,54 +228,51 @@ export function ReleaseFixCreate({
   const [executionWarning, setExecutionWarning] = useState<string | null>(null);
   const [created, setCreated] = useState<ReleaseFixSeriesView | null>(null);
 
-  const submit = useCallback(
-    async (acknowledgeExecutionFailure: boolean) => {
-      setBusy(true);
-      setMessage(null);
-      try {
-        const [owner, repo] = repositoryFullName.split("/");
-        const res = await fetch("/api/repositories/release/fix-series", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "create",
-            owner,
-            repo,
-            pullRequestNumber,
-            baseSha: target.baseSha,
-            headSha: target.headSha,
-            sourceKind,
-            findingIndexes: selected,
-            causeClass: needsDecision ? "decision" : "code",
-            decisionQuestion: needsDecision ? question : null,
-            acknowledgeExecutionFailure,
-          }),
-        });
-        const body: CreateResponse = await res.json().catch(() => ({}));
-        if (res.status === 409 && body.error === "execution_failure") {
-          setExecutionWarning(body.message ?? "実行障害の可能性があります");
-        } else if (res.status === 409 && body.error === "release_pr_changed") {
-          setMessage("リリースPRが更新されています。「更新」で最新の状態を読み込んでください。");
-        } else if (!res.ok) {
-          setMessage(body.message ?? `起案できませんでした (${res.status})`);
-        } else {
-          setExecutionWarning(null);
-          setCreated(body.series ?? null);
-          setMessage(
-            body.outcome === "existing"
-              ? `すでに起案済みです（Issue #${body.series?.issueNumber}）。重複して作りません。`
-              : `修正Issue #${body.series?.issueNumber} を作成しました（実装はまだ始まっていません）。`,
-          );
-          onDone?.();
-        }
-      } catch {
-        setMessage("起案できませんでした（通信に失敗しました）。");
-      } finally {
-        setBusy(false);
+  const submit = async (acknowledgeExecutionFailure: boolean) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const [owner, repo] = repositoryFullName.split("/");
+      const res = await fetch("/api/repositories/release/fix-series", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create",
+          owner,
+          repo,
+          pullRequestNumber,
+          baseSha: target.baseSha,
+          headSha: target.headSha,
+          sourceKind,
+          findingIndexes: selected,
+          causeClass: needsDecision ? "decision" : "code",
+          decisionQuestion: needsDecision ? question : null,
+          acknowledgeExecutionFailure,
+        }),
+      });
+      const body: CreateResponse = await res.json().catch(() => ({}));
+      if (res.status === 409 && body.error === "execution_failure") {
+        setExecutionWarning(body.message ?? "実行障害の可能性があります");
+      } else if (res.status === 409 && body.error === "release_pr_changed") {
+        setMessage("リリースPRが更新されています。「更新」で最新の状態を読み込んでください。");
+      } else if (!res.ok) {
+        setMessage(body.message ?? `起案できませんでした (${res.status})`);
+      } else {
+        setExecutionWarning(null);
+        setCreated(body.series ?? null);
+        setMessage(
+          body.outcome === "existing"
+            ? `すでに起案済みです（Issue #${body.series?.issueNumber}）。重複して作りません。`
+            : `修正Issue #${body.series?.issueNumber} を作成しました（実装はまだ始まっていません）。`,
+        );
+        onDone?.();
       }
-    },
-    [needsDecision, onDone, pullRequestNumber, question, repositoryFullName, selected, sourceKind, target],
-  );
+    } catch {
+      setMessage("起案できませんでした（通信に失敗しました）。");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const canSubmit = !busy && (sourceKind === "integration_failure" || selected.length > 0) && (!needsDecision || question.trim() !== "");
   if (readOnly) return null;
@@ -270,35 +281,54 @@ export function ReleaseFixCreate({
       <p className="font-medium">修正Issueを作成（このリリースへの修正として追跡します）</p>
       {sourceKind === "review_finding" && findings && findings.length > 1 && (
         <ul className="flex flex-col gap-0.5">
-          {findings.map((finding, index) => {
-            const isSuggestion = suggestionsFrom !== undefined && index >= suggestionsFrom;
-            if (isSuggestion && excluded(finding)) return null;
+          {selection.groups.map((group) => {
+            const row = (index: number) => {
+              const finding = findings[index];
+              const isSuggestion = suggestionsFrom !== undefined && index >= suggestionsFrom;
+              return (
+                <label className="flex items-start gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(index)}
+                    disabled={excluded(finding)}
+                    onChange={(event) =>
+                      setSelected(event.target.checked ? [...selected, index] : selected.filter((n) => n !== index))
+                    }
+                    className="mt-0.5"
+                  />
+                  <span className="min-w-0 break-words">
+                    [{isSuggestion ? "改善提案・今回直す" : (SEVERITY_LABEL[finding.severity] ?? "中")}] {finding.title}
+                    {excluded(finding) && <span className="text-muted-foreground">（修正しない判断済み）</span>}
+                  </span>
+                </label>
+              );
+            };
+            const [head, ...similar] = group;
             return (
-            <li key={`${finding.title}-${index}`}>
-              <label className="flex items-start gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(index)}
-                  disabled={excluded(finding)}
-                  onChange={(event) =>
-                    setSelected((current) =>
-                      event.target.checked ? [...current, index] : current.filter((n) => n !== index),
-                    )
-                  }
-                  className="mt-0.5"
-                />
-                <span className="min-w-0 break-words">
-                  [{isSuggestion ? "改善提案・今回直す" : (SEVERITY_LABEL[finding.severity] ?? "中")}] {finding.title}
-                  {excluded(finding) && <span className="text-muted-foreground">（修正しない判断済み）</span>}
-                </span>
-              </label>
-            </li>
+              <li key={`${findings[head].title}-${head}`}>
+                {row(head)}
+                {similar.length > 0 && (
+                  <details className="ml-5">
+                    <summary className="cursor-pointer text-muted-foreground">
+                      言い換えと見られる指摘 {similar.length}件（{similar.some((i) => selected.includes(i)) ? "一部を選択中" : "既定では選びません"}）
+                    </summary>
+                    <ul className="mt-0.5 flex flex-col gap-0.5">
+                      {similar.map((index) => (
+                        <li key={`${findings[index].title}-${index}`}>{row(index)}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </li>
             );
           })}
         </ul>
       )}
       {sourceKind === "review_finding" && findings && findings.length > 1 && (
-        <p className="text-muted-foreground">選んだ指摘は1件の修正Issueにまとめます（共通の原因は分けません）。</p>
+        <p className="text-muted-foreground">
+          {selected.length}件を選んでいます。選んだ指摘は1件の修正Issueにまとめます（共通の原因は分けません）。
+          {selection.onlyFixNow && "既定では「今回直す」と判断した指摘だけを選びます。"}
+        </p>
       )}
       {suggestionsFrom !== undefined && findings && findings.length > suggestionsFrom && (
         <p className="text-muted-foreground">
@@ -570,6 +600,25 @@ export function useReleaseFixOverview({
   };
 }
 
+/** 修正系列の状態と現在の指摘から、止まっている理由と操作を決める（#5864。判定は`decideRcFixBlocker`） */
+export function rcBlockerOf(
+  state: ReleaseFixOverviewState,
+  phase: string | null,
+  verification: ReleaseVerificationSummary | null,
+): RcBlocker | null {
+  if (phase === null || state.list === null) return null;
+  const review = state.previousResults ? null : (verification?.aiReview ?? null);
+  return decideRcFixBlocker({
+    phase,
+    series: state.list.map((s) => ({
+      ...s,
+      // 内部確認の欄と再開の操作は、確認を求める系列にだけある
+      pause: s.internal?.required ? (s.internal.pause ?? null) : null,
+    })),
+    currentFindingTitles: review?.decisions ? [...review.findings, ...(review.suggestions ?? [])].map((f) => f.title) : null,
+  });
+}
+
 /**
  * 修正の工程（修正→取り込み→再検証→公開。#4428）。**修正の記録がある候補にだけ**出し、
  * 修正の無い通常リリースには架空の工程を出さない（呼び出し側は`current`が無ければ描かない）
@@ -654,7 +703,7 @@ export function ReleaseFixPrimaryAction({ state }: { state: ReleaseFixOverviewSt
 }
 
 /** 一時停止の再開と担当の引き継ぎ（#4587）。主操作は原因ごとに必要な入力だけを求める。PC・スマホで同じ部品を使う */
-function InternalControls({
+export function InternalResumeControls({
   repositoryFullName,
   issueNumber,
   internal,
@@ -717,11 +766,97 @@ function InternalControls({
       <div className="flex flex-wrap gap-1.5">
         {pause && (
           <button type="button" disabled={busy} onClick={() => void resume()} className="min-h-9 rounded bg-primary px-3 text-[13px] font-semibold text-primary-foreground disabled:opacity-60" data-testid="release-fix-internal-resume">
-            {pause.autoResumable ? "再開する" : pause.resumeNeed === "budget" ? "予算を追加して再開" : "方針を入力して再開"}
+            {resumeButtonLabel(pause)}
           </button>
         )}
       </div>
       {message && <p className="break-words text-muted-foreground">{message}</p>}
+    </div>
+  );
+}
+
+type InternalFindingItem = NonNullable<ReleaseFixSeriesView["internal"]>["findings"][number];
+
+/**
+ * 指摘1件の「受け入れて進める」と取り消し（#5863）。受け入れは理由が必須で、認証・認可の指摘は追加の確認を挟む。
+ */
+function InternalFindingAcceptance({
+  repositoryFullName,
+  issueNumber,
+  finding,
+  onChanged,
+}: {
+  repositoryFullName: string;
+  issueNumber: number;
+  finding: InternalFindingItem;
+  onChanged?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const security = finding.checkId === RELEASE_REVIEW_SECURITY_CHECK_ID;
+  const accepted = finding.status === "accepted";
+  const send = async (action: "accept_finding" | "withdraw_finding") => {
+    const [owner, repo] = repositoryFullName.split("/");
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/repositories/release/fix-series", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, owner, repo, issueNumber, key: finding.key, reason: reason || undefined, confirmSecurity: confirmed || undefined }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) setMessage(body?.message ?? "操作できませんでした");
+      else {
+        setOpen(false);
+        setReason("");
+        setConfirmed(false);
+        setMessage(body?.commentPosted === false ? "記録しましたが、修正Issueへのコメントに失敗しました" : null);
+        onChanged?.();
+      }
+    } catch {
+      setMessage("通信に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const buttonClass = "min-h-11 w-full rounded border px-3 text-[13px] hover:bg-muted disabled:opacity-50 sm:min-h-8 sm:w-fit";
+  return (
+    <div className="flex flex-col gap-1">
+      {accepted ? (
+        <button type="button" disabled={busy} onClick={() => void send("withdraw_finding")} className={buttonClass}>
+          受け入れを取り消す
+        </button>
+      ) : !open ? (
+        <button type="button" onClick={() => setOpen(true)} className={buttonClass}>
+          受け入れて進める
+        </button>
+      ) : (
+        <div className="flex flex-col gap-1 rounded border bg-background px-2 py-1.5">
+          <label className="flex flex-col gap-0.5 text-[11px]">
+            {finding.key} を直さずに受け入れる理由（必須・修正Issueにも残ります）
+            <textarea className="min-h-16 w-full rounded border bg-background px-2 py-1 text-[13px]" value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          {security && (
+            <label className="flex items-start gap-1.5 text-[11px] text-destructive">
+              <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+              認証・認可・データ境界の指摘です。影響を確かめたうえで受け入れます
+            </label>
+          )}
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" disabled={busy || reason.trim() === "" || (security && !confirmed)} onClick={() => void send("accept_finding")} className={cn(buttonClass, "font-semibold")}>
+              受け入れを記録する
+            </button>
+            <button type="button" disabled={busy} onClick={() => setOpen(false)} className={buttonClass}>
+              やめる
+            </button>
+          </div>
+        </div>
+      )}
+      {message && <p role="alert" className="break-words text-destructive">{message}</p>}
     </div>
   );
 }
@@ -735,20 +870,28 @@ export function ReleaseFixInternalReview({
   current,
   repositoryFullName,
   onChanged,
+  hideResume = false,
 }: {
   current: ReleaseFixSeriesView;
-  /** 再開・引き継ぎの操作を出すときに渡す。省くと表示だけ */
+  /** 再開・引き継ぎ・指摘の受け入れの操作を出すときに渡す。省くと表示だけ */
   repositoryFullName?: string;
   onChanged?: () => void;
+  /** 再開の操作を別の場所（`ReleaseRcBlockerCard`）が持つとき */
+  hideResume?: boolean;
 }) {
+  const readOnly = useReleaseReadOnly();
   const internal = current.internal;
   if (!internal || !internal.required) return null;
   const latest = internal.rounds[internal.rounds.length - 1] ?? null;
   const open = internal.findings.filter((f) => f.status === "open");
   const resolved = internal.findings.filter((f) => f.status === "resolved");
-  const reviewWord = !latest || latest.reviewVerdict === null ? "未実施" : latest.reviewVerdict === "pass" ? "指摘なし" : `指摘${open.length}件`;
+  const accepted = internal.findings.filter((f) => f.status === "accepted");
+  const reviewWord = !latest || latest.reviewVerdict === null ? "未実施" : latest.reviewVerdict === "pass" ? "指摘なし" : open.length === 0 && accepted.length > 0 ? `指摘は受け入れ済み${accepted.length}件` : `指摘${open.length}件`;
   const testWord = !latest || latest.testState === null ? "未実施" : latest.testState === "passed" ? "合格" : "失敗";
   const { limits, pause } = internal;
+  const readOnlyActions = readOnly || !repositoryFullName || !INTERNAL_ACCEPTABLE_SERIES_STATUSES.includes(current.status);
+  // 受け入れは、保留している（内部確認の保留・一時停止）ときだけ出す。取り消しは作り直しが始まるまで出す
+  const held = pause !== null || (current.status === "awaiting_decision" && isInternalHoldReason(current.stopReason));
   return (
     <div className="flex flex-col gap-1 rounded border bg-muted/30 px-2 py-1.5" data-testid="release-fix-internal">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -795,17 +938,32 @@ export function ReleaseFixInternalReview({
       {!pause && internal.stopReason && <p className="break-words text-destructive">{internal.stopReason}</p>}
       {internal.findings.length > 0 && (
         <ul className="flex flex-col gap-0.5" data-testid="release-fix-internal-findings">
-          {[...open, ...resolved].map((f) => (
-            <li key={f.key} className="flex min-w-0 gap-1.5">
-              <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">{f.key}</span>
-              <span className={cn("shrink-0 text-[10.5px] font-semibold", f.status === "open" ? "text-amber-800 dark:text-amber-300" : "text-emerald-800 dark:text-emerald-300")}>
-                {f.status === "open" ? "未解決" : "対応済み"}
-              </span>
-              <span className="min-w-0 break-words">
-                {f.title}
-                {f.status === "open" && f.reopenCount > 0 ? `（未解消のまま再指摘${f.reopenCount}回）` : ""}
-                {f.regressionCount > 0 ? `（解消後の再発${f.regressionCount}回）` : ""}
-              </span>
+          {[...open, ...accepted, ...resolved].map((f) => (
+            <li key={f.key} className="flex min-w-0 flex-col gap-0.5" data-testid="release-fix-internal-finding">
+              <div className="flex min-w-0 gap-1.5">
+                <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">{f.key}</span>
+                <span
+                  className={cn(
+                    "shrink-0 text-[10.5px] font-semibold",
+                    f.status === "open" ? "text-amber-800 dark:text-amber-300" : f.status === "accepted" ? "text-sky-800 dark:text-sky-300" : "text-emerald-800 dark:text-emerald-300",
+                  )}
+                >
+                  {f.status === "open" ? "未解決" : f.status === "accepted" ? "受け入れ（未修正）" : "対応済み"}
+                </span>
+                <span className="min-w-0 break-words">
+                  {f.title}
+                  {f.status === "open" && f.reopenCount > 0 ? `（未解消のまま再指摘${f.reopenCount}回）` : ""}
+                  {f.regressionCount > 0 ? `（解消後の再発${f.regressionCount}回）` : ""}
+                </span>
+              </div>
+              {f.acceptance && (
+                <p className="break-words text-muted-foreground">
+                  {f.acceptance.by}が受け入れ{f.acceptance.at ? `（${formatDateTime(f.acceptance.at)}）` : ""}。理由: {f.acceptance.reason}
+                </p>
+              )}
+              {!readOnlyActions && ((f.status === "open" && held) || f.status === "accepted") && (
+                <InternalFindingAcceptance repositoryFullName={repositoryFullName as string} issueNumber={current.issueNumber} finding={f} onChanged={onChanged} />
+              )}
             </li>
           ))}
         </ul>
@@ -816,8 +974,8 @@ export function ReleaseFixInternalReview({
       <p className="break-words text-[10.5px] text-muted-foreground" data-testid="release-fix-internal-assignee">
         担当: {internal.assignee.name ? `${internal.assignee.name}${internal.assignee.leaseActive ? "" : "（応答なし）"}` : "なし"}
       </p>
-      {repositoryFullName && (pause || internal.assignee.name) && (
-        <InternalControls repositoryFullName={repositoryFullName} issueNumber={current.issueNumber} internal={internal} onChanged={onChanged} />
+      {!hideResume && repositoryFullName && (pause || internal.assignee.name) && (
+        <InternalResumeControls repositoryFullName={repositoryFullName} issueNumber={current.issueNumber} internal={internal} onChanged={onChanged} />
       )}
     </div>
   );
@@ -832,6 +990,7 @@ export function ReleaseFixSummary({
   primaryAsSecondary = false,
   hideSummary = false,
   hideFixEntry = false,
+  blockerShown = false,
   className,
 }: {
   state: ReleaseFixOverviewState;
@@ -855,6 +1014,11 @@ export function ReleaseFixSummary({
    * 動いている系列・修正の表示は残す
    */
   hideFixEntry?: boolean;
+  /**
+   * 上部に「止まっている理由」（`ReleaseRcBlockerCard`。#5864）を出している間。状態・理由・操作はそちらが持つので出さず、
+   * 内部確認の詳細は折りたたむ
+   */
+  blockerShown?: boolean;
   /** 修正の操作が無いときに置く主操作（本番PR詳細の「本番公開へ進む」） */
   extraAction?: ReactNode;
   className?: string;
@@ -862,7 +1026,7 @@ export function ReleaseFixSummary({
   const { overview, current, error } = state;
   return (
     <div className={cn("flex flex-col gap-1.5", className)} data-testid="release-fix-summary">
-      {!hideSummary && (
+      {!hideSummary && !blockerShown && (
         <>
           <span className={cn("w-fit rounded px-1.5 py-0.5 text-[11px] font-bold", TONE_PILL[overview.tone])}>
             <span aria-hidden="true">{TONE_MARK[overview.tone]} </span>
@@ -878,21 +1042,36 @@ export function ReleaseFixSummary({
         </>
       )}
       {/* 要約を隠すときも、停止・判断の理由は残す（#5290） */}
-      {hideSummary && overview.detail && <p className="break-words text-xs text-muted-foreground">{overview.detail}</p>}
+      {hideSummary && !blockerShown && overview.detail && <p className="break-words text-xs text-muted-foreground">{overview.detail}</p>}
       {showPhases && current && current.status !== "superseded" && <ReleaseFixPhases current={current} className="mt-0.5" />}
-      {current && current.status !== "superseded" && <ReleaseFixInternalReview current={current} repositoryFullName={state.repositoryFullName} onChanged={state.reload} />}
+      {current && current.status !== "superseded" &&
+        (blockerShown ? (
+          current.internal?.required && (
+            <details data-testid="release-fix-internal-collapsed">
+              <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                内部確認の詳細{current.internal.findings.some((f) => f.status !== "resolved") ? "・指摘の受け入れ" : ""}（修正Issue #{current.issueNumber}）
+              </summary>
+              <div className="mt-1.5">
+                {/* 再開の操作は上部のカードが持つので出さない。指摘の受け入れ・取り消しはカードに無いのでここに出す */}
+                <ReleaseFixInternalReview current={current} repositoryFullName={state.repositoryFullName} onChanged={state.reload} hideResume />
+              </div>
+            </details>
+          )
+        ) : (
+          <ReleaseFixInternalReview current={current} repositoryFullName={state.repositoryFullName} onChanged={state.reload} />
+        ))}
       <ReleaseCompletionPanel
         runState={{ run: state.completionRun, setRun: state.setCompletionRun }}
         repositoryFullName={state.repositoryFullName}
         pullRequestNumber={state.pullRequestNumber}
         target={state.target}
         // 新方式の候補は、開始の入口を「おまかせで公開承認まで進める」1つにする（#5369）。系列の表示・停止は残す
-        canStart={!hideFixEntry && !state.rcCandidate && (overview.tone === "bad" || current !== null)}
+        canStart={!hideFixEntry && !blockerShown && !state.rcCandidate && (overview.tone === "bad" || current !== null)}
         rcCandidate={state.rcCandidate}
         startAsSecondary={completionAsSecondary}
       />
       {error && <p className="text-destructive">{error}</p>}
-      {overview.action.kind === "none" ? (
+      {blockerShown ? null : overview.action.kind === "none" ? (
         extraAction
       ) : hideFixEntry ? null : primaryAsSecondary ? (
         <details className="text-xs" data-testid="release-fix-primary-secondary">
@@ -1094,7 +1273,10 @@ export function ReleaseFixOverviewPanel({
   headRef,
   publishBlock,
   autoStopped,
+  blockerPhase,
 }: {
+  /** 画面の上部に「止まっている理由」を出している候補の段階（#5864）。同じ理由・操作を重ねない */
+  blockerPhase?: string;
   autoStopped?: boolean;
   /** 候補の状態が分からない間は「公開操作待ち」にしないための理由（#5774） */
   publishBlock?: { next: RcPublishNext; message: string } | null;
@@ -1119,7 +1301,7 @@ export function ReleaseFixOverviewPanel({
 
   return (
     <div className="flex flex-col text-xs" data-testid="release-fix-overview">
-      <ReleaseFixSummary state={state} className="border-b px-3 py-2.5" />
+      <ReleaseFixSummary state={state} blockerShown={rcBlockerOf(state, blockerPhase ?? null, verification) !== null} className="border-b px-3 py-2.5" />
       <ReleaseContentsList state={state} className="border-b px-3 py-2" />
       <ReleaseFixHistory state={state} />
     </div>

@@ -1,14 +1,24 @@
 "use client";
 
 import type { RcCandidateView } from "@/lib/release-rc-run";
-import { describeRcPrimaryAction } from "@/lib/release-rc-action";
+import { AI_REVIEW_WAIVER_BUTTON_LABEL, describeRcPrimaryAction, type AiReviewWaiverPlacement } from "@/lib/release-rc-action";
 
 /**
  * 候補の現在状態と次の操作を1つのカードにまとめる（#4635。スマホのリリースシート用）。
  * 主操作そのもの（公開準備・本番公開）は別の部品が持つので、ここでは**いまの工程で何をするか**を短く示す。
  * 失敗・取得不能・記録との食い違いがあるときは「操作不要・自動で進む」と言わない
  */
-export function ReleaseRcNextStep({ candidate }: { candidate: RcCandidateView }) {
+export function ReleaseRcNextStep({
+  candidate,
+  canStart = false,
+  waiverPlacement = null,
+}: {
+  candidate: RcCandidateView;
+  /** この画面に公開承認のボタンがあるか（#5864）。無ければボタン名を案内しない */
+  canStart?: boolean;
+  /** 全体レビューの結果を承知で進むボタンがあるか（`decideAiReviewWaiverPlacement`） */
+  waiverPlacement?: AiReviewWaiverPlacement | null;
+}) {
   const { status } = candidate;
   const action = describeRcPrimaryAction({ status: status.status, publishable: false });
   const stuck = status.attention !== null;
@@ -18,12 +28,14 @@ export function ReleaseRcNextStep({ candidate }: { candidate: RcCandidateView })
     next = `${status.reason}（公開準備パネルの「稼働確認をやり直す」で確かめ直せます）`;
   } else if (stuck) {
     next = "状態を確認してください。記録と実際の候補が食い違っているため、先へは進めません。";
-  } else if (action.kind === "prepare") {
+  } else if (action.kind === "prepare" && canStart) {
     next = "全体レビュー・統合検証に合格しました。「本番公開へ進む（公開承認）」を押すと、正式バンプと最終検証のあと自動で本番公開します。";
-  } else if (status.aiReviewWaivable) {
+  } else if (action.kind === "prepare") {
+    next = "全体レビュー・統合検証に合格しました。公開承認は本番PRの詳細で状態を確かめてください。";
+  } else if (status.aiReviewWaivable && waiverPlacement !== null) {
     // 止めているのが全体レビューだけ（#4807）。全体レビューは公開の必須条件ではないので、承知で進む道も示す
     next =
-      "統合検証は合格し、全体レビューだけが合格していません。結果を確認して再実行・修正するか、公開準備パネルの「全体レビューの結果を承知で本番公開へ進む（公開承認）」で進められます。";
+      `統合検証は合格し、全体レビューだけが合格していません。結果を確認して再実行・修正するか、公開準備パネルの「${AI_REVIEW_WAIVER_BUTTON_LABEL}」で進められます。`;
   } else if (action.kind === "fix" || action.kind === "rerun_review") {
     next = "検証の失敗・指摘が出ています。下の結果を確認し、再実行するか修正を取り込んでください。";
   } else if (status.status === "awaiting_approval" && status.label === "自動公開待ち") {

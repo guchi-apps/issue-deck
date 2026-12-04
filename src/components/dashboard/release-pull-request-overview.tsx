@@ -10,7 +10,8 @@ import { isRcReleaseCandidateHeadRef, isReleaseCandidateHeadRef } from "@/lib/re
 import { useReleaseRc } from "@/hooks/use-release-rc";
 import { ReleaseRcVerificationEvidence } from "@/components/dashboard/release-rc-evidence";
 import { autoPublishViewOf, ReleaseAutoPublishCard, ReleaseAutoPublishCardSkeleton } from "@/components/dashboard/release-auto-publish-card";
-import { ReleaseReadOnlyContext } from "@/components/dashboard/release-read-only";
+import { ReleaseReadOnlyContext, ReleaseWaiverPlacementContext } from "@/components/dashboard/release-read-only";
+import { ReleaseRcBlockerCard } from "@/components/dashboard/release-rc-blocker-card";
 import { ReleaseRcFinalizePanel } from "@/components/dashboard/release-rc-finalize";
 import { canShowRcCancel, ReleaseRcCancel } from "@/components/dashboard/release-rc-cancel";
 import { ReleaseDevelopSyncNotice } from "@/components/dashboard/release-develop-sync";
@@ -19,6 +20,7 @@ import { ReleaseRcIdentity, ReleaseRcLegacyNotice, ReleaseRcRevisionHistory } fr
 import { decidePublishForPullRequest, ReleasePublishAction } from "@/components/dashboard/release-publish-action";
 import { JourneyMoreActions, ReleaseJourneyNow, ReleaseJourneySteps } from "@/components/dashboard/release-journey";
 import {
+  rcBlockerOf,
   ReleaseContentsList,
   ReleaseFixHistory,
   ReleaseFixSummary,
@@ -34,7 +36,7 @@ import { useReleaseVerification } from "@/hooks/use-release-verification";
 import { buildMergeChecks, cellsFromSummary, type MergeCheckItem, type MergeCheckTone } from "@/lib/pull-request-merge-checks";
 import { buildReleaseCheckCells } from "@/lib/release-candidate-checks";
 import { resolvePullRequestJourney } from "@/lib/release-journey";
-import { shouldSurfaceAiReviewWaiver } from "@/lib/release-rc-action";
+import { decideAiReviewWaiverPlacement, shouldSurfaceAiReviewWaiver } from "@/lib/release-rc-action";
 import { importedRevisionByPr } from "@/lib/release-contents";
 import { PENDING_CONFLICT_PUBLISH_NOTE } from "@/lib/release-finalize";
 import { cn } from "@/lib/utils";
@@ -335,9 +337,67 @@ export function ReleasePullRequestOverview({
   const waiverInMore = waiverStart && !waiverSurfaced;
   const cancelInMore = unified && canShowRcCancel(rcCandidate);
   const moreCount = (manualPublish ? 1 : 0) + (waiverInMore ? 1 : 0) + (cancelInMore ? 1 : 0);
+  // 修正系列のために公開承認へ進めないときは、理由と次の操作を最上部のカード1つにする（#5864）
+  const blocker = !hideManual && !rcUnknown && !autoRunning ? rcBlockerOf(state, rcCandidate?.phase ?? null, verification) : null;
+  // 承知で公開へ進むボタンが画面のどこにあるか。無ければ全体レビュー欄でも案内しない（#5864）
+  const waiverPlacement = decideAiReviewWaiverPlacement({
+    candidate: rcCandidate,
+    finalization,
+    mergeable: pullRequest.mergeable,
+    hidden: hideManual || rcUnknown,
+    placement: waiverSurfaced && autoView === null ? "top" : waiverStart && autoView === null ? "more" : "panel",
+  });
+  const refreshControls = journey && (
+    <>
+      <Button type="button" variant="outline" size="sm" disabled={refreshing} aria-busy={refreshing} onClick={startRefresh} data-testid="release-journey-refresh">
+        {refreshing ? <Loader2 className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
+        {refreshing ? "取得中…" : refreshResult?.kind === "failed" ? "もう一度取り直す" : "状態を取り直す"}
+      </Button>
+      {refreshResult && (
+        <span
+          role="status"
+          className={cn("basis-full break-words text-[11px]", refreshResult.kind === "failed" ? "text-destructive" : "text-muted-foreground")}
+          data-testid="release-journey-refresh-result"
+        >
+          {refreshResult.kind === "failed"
+            ? `取得に失敗しました: ${refreshResult.message}。表示は前回の取得のままです`
+            : refreshResult.kind === "same"
+              ? `変更はありません${journey.updatedAt ? `（記録の更新 ${formatMonthDayTime(journey.updatedAt)}）` : ""}`
+              : `最新の状態を取得しました（${formatTimeOfDay(refreshResult.at)}）`}
+        </span>
+      )}
+    </>
+  );
+  const moreActions = (
+    <JourneyMoreActions count={moreCount}>
+      {waiverInMore && finalization && rcCandidate && (
+        <ReleaseRcFinalizePanel
+          candidate={rcCandidate}
+          finalization={finalization}
+          repositoryFullName={repositoryFullName}
+          onChanged={rc.reload}
+          mergeable={pullRequest.mergeable}
+          variant="action"
+        />
+      )}
+      {manualPublish}
+      {cancelInMore && rcCandidate && <ReleaseRcCancel candidate={rcCandidate} repositoryFullName={repositoryFullName} onChanged={rc.reload} inline />}
+    </JourneyMoreActions>
+  );
+  const autoProceedPanel = autoProceedMode !== null && currentVerification && (
+    <ReleaseAutoProceedPanel
+      repositoryFullName={repositoryFullName}
+      pullRequestNumber={number}
+      verification={currentVerification}
+      onRunStarted={state.setCompletionRun}
+      onReload={reload}
+      manualHref="#release-candidate-verification"
+    />
+  );
 
   return (
     <ReleaseReadOnlyContext.Provider value={hideManual || rcUnknown}>
+    <ReleaseWaiverPlacementContext.Provider value={waiverPlacement}>
     <div className="-mx-4 flex flex-col gap-3 border-b px-4 py-4 text-xs" data-testid="release-pull-request-overview">
       {/* 正式タイトルとリポジトリ名は共通詳細の見出しが持つ（#4463）。ここはブランチ情報だけを出す */}
       {rcCandidate ? (
@@ -359,56 +419,38 @@ export function ReleasePullRequestOverview({
       <section aria-label="現在の状態と次の操作" className="flex flex-col gap-3 rounded-[10px] border bg-card p-3.5 text-xs">
         {/* 新方式の候補は、ブランチ画面・PR一覧と同じ工程と「いま・担当・次」を先頭に出す（#5076）。主操作は1つで、
             承認を経ない手動の公開は「その他の操作」へ下げる（承認そのもののボタンは下の「公開準備」にある） */}
+        {blocker && (
+          <ReleaseRcBlockerCard
+            state={state}
+            blocker={blocker}
+            footer={
+              journey && autoView === null ? (
+                <>
+                  {refreshControls}
+                  {moreActions}
+                </>
+              ) : null
+            }
+          />
+        )}
         {journey && autoView === null && !rcUnknown && (
           <div className="flex flex-col gap-2 text-xs" data-testid="release-pull-request-journey">
             <ReleaseJourneySteps journey={journey} hideChecks={rcCandidate !== null} />
-            <ReleaseJourneyNow
-              journey={journey}
-              action={
-                <>
-                  <Button type="button" variant="outline" size="sm" disabled={refreshing} aria-busy={refreshing} onClick={startRefresh} data-testid="release-journey-refresh">
-                    {refreshing ? <Loader2 className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
-                    {refreshing ? "取得中…" : refreshResult?.kind === "failed" ? "もう一度取り直す" : "状態を取り直す"}
-                  </Button>
-                  {refreshResult && (
-                    <span
-                      role="status"
-                      className={cn("basis-full break-words text-[11px]", refreshResult.kind === "failed" ? "text-destructive" : "text-muted-foreground")}
-                      data-testid="release-journey-refresh-result"
-                    >
-                      {refreshResult.kind === "failed"
-                        ? `取得に失敗しました: ${refreshResult.message}。表示は前回の取得のままです`
-                        : refreshResult.kind === "same"
-                          ? `変更はありません${journey.updatedAt ? `（記録の更新 ${formatMonthDayTime(journey.updatedAt)}）` : ""}`
-                          : `最新の状態を取得しました（${formatTimeOfDay(refreshResult.at)}）`}
-                    </span>
-                  )}
-                </>
-              }
-              link={
-                journey.headline?.key === "approve" && journey.owner === "user" && rc.overview?.finalization ? (
-                  <a href="#release-rc-finalize" className="text-primary hover:underline">
-                    下の「公開準備」で{journey.headline.label === "公開承認待ち" ? "公開承認する" : "承認し直す"} ↓
-                  </a>
-                ) : null
-              }
-              more={
-                <JourneyMoreActions count={moreCount}>
-                  {waiverInMore && finalization && (
-                    <ReleaseRcFinalizePanel
-                      candidate={rcCandidate}
-                      finalization={finalization}
-                      repositoryFullName={repositoryFullName}
-                      onChanged={rc.reload}
-                      mergeable={pullRequest.mergeable}
-                      variant="action"
-                    />
-                  )}
-                  {manualPublish}
-                  {cancelInMore && <ReleaseRcCancel candidate={rcCandidate} repositoryFullName={repositoryFullName} onChanged={rc.reload} inline />}
-                </JourneyMoreActions>
-              }
-            />
+            {/* 止まっている間は、状態と次の手を上のカードに一本化する（#5864） */}
+            {!blocker && (
+              <ReleaseJourneyNow
+                journey={journey}
+                action={refreshControls}
+                link={
+                  journey.headline?.key === "approve" && journey.owner === "user" && rc.overview?.finalization ? (
+                    <a href="#release-rc-finalize" className="text-primary hover:underline">
+                      下の「公開準備」で{journey.headline.label === "公開承認待ち" ? "公開承認する" : "承認し直す"} ↓
+                    </a>
+                  ) : null
+                }
+                more={moreActions}
+              />
+            )}
             {waiverSurfaced && finalization && (
               // 開始できないとき（`canStart`でない）は部品がnullを返すので、枠は部品の側に持たせず空の枠を出さない
               <ReleaseRcFinalizePanel
@@ -451,22 +493,22 @@ export function ReleasePullRequestOverview({
             </Button>
           </>
         )}
-        {autoProceedMode !== null && currentVerification && (
-          <ReleaseAutoProceedPanel
-            repositoryFullName={repositoryFullName}
-            pullRequestNumber={number}
-            verification={currentVerification}
-            onRunStarted={state.setCompletionRun}
-            onReload={reload}
-            manualHref="#release-candidate-verification"
-          />
-        )}
+        {autoProceedPanel &&
+          (blocker ? (
+            <details data-testid="release-rc-blocker-auto-proceed">
+              <summary className="cursor-pointer text-muted-foreground hover:text-foreground">指摘の一括判定・自動で進める</summary>
+              <div className="mt-1.5">{autoProceedPanel}</div>
+            </details>
+          ) : (
+            autoProceedPanel
+          ))}
         {!hideManual && !rcUnknown && (
         <ReleaseFixSummary
           state={state}
           showPhases
           primaryAsSecondary={autoProceed || autoView !== null}
           hideSummary={unified}
+          blockerShown={blocker !== null}
           hideFixEntry={unified && autoProceed}
           completionAsSecondary={autoView !== null || autoProceed || (journey !== null && !(journey.headline?.key === "verify" && journey.owner === "user"))}
           extraAction={
@@ -556,6 +598,7 @@ export function ReleasePullRequestOverview({
         </section>
       )}
     </div>
+    </ReleaseWaiverPlacementContext.Provider>
     </ReleaseReadOnlyContext.Provider>
   );
 }

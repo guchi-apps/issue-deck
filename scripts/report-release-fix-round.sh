@@ -21,9 +21,12 @@
 #
 # レビュー結果JSON（独立レビュー担当の報告を実装担当が書き写す）:
 #   {"verdict":"pass|findings","summary":"…",
-#    "newFindings":[{"title":"…","detail":"…"}],
+#    "newFindings":[{"title":"…","detail":"…","checkId":"auth_boundary（認証・認可・データ境界の指摘だけ）"}],
 #    "stillOpen":["F-001"],
 #    "resolved":[{"key":"F-002","resolution":"解消を確かめた根拠"}]}
+#
+# 指摘の受け入れ（status: accepted）は利用者がリリース画面で付ける。このスクリプトからは付けられない（#5863）。
+# 受け入れ済みの指摘は stillOpen に挙げても未解決に戻らず、残りが受け入れ済みだけならverdictはpassでもfindingsでもよい。
 #
 # 確認する対象のSHAはサーバーが`issue-<番号>`ブランチのHEADから取り直す。**報告の前にブランチをpushしておく。**
 # 出力はAPIの応答（ゲート判定・指摘・上限の消費）。終了コード: 0=記録できた／1=記録されなかった。

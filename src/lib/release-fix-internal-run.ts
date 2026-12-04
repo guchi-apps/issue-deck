@@ -11,6 +11,7 @@ import {
   decideInternalResume,
   decideInternalStop,
   evaluateInternalGate,
+  INTERNAL_ACCEPTABLE_SERIES_STATUSES,
   INTERNAL_DEFAULT_BUDGET_MINUTES,
   INTERNAL_LEASE_MINUTES,
   internalNextAction,
@@ -21,6 +22,7 @@ import {
   validateReviewReport,
   type InternalAttempt,
   type InternalFindingRecord,
+  type InternalFindingStatus,
   type InternalGate,
   type InternalResumeNeed,
   type InternalRoundRecord,
@@ -29,6 +31,7 @@ import {
   type ReviewReport,
 } from "@/lib/release-fix-internal";
 import { isReleaseFixActive } from "@/lib/release-fix-series";
+import { RELEASE_REVIEW_SECURITY_CHECK_ID } from "@/lib/release-review-result";
 
 /**
  * リリース修正の内部確認（#4410）の保存と外部操作。判断は`release-fix-internal.ts`の純関数が持つ。
@@ -45,6 +48,7 @@ import { isReleaseFixActive } from "@/lib/release-fix-series";
 const CHECK_USER_LABELS = ["00.check-user", "01.check-blocked"];
 const STOP_COMMENT_MARKER = "<!-- issue-deck-release-fix-internal -->";
 const RESUME_COMMENT_MARKER = "<!-- issue-deck-release-fix-internal-resume -->";
+const ACCEPT_COMMENT_MARKER = "<!-- issue-deck-release-fix-internal-accept -->";
 
 export type InternalReportError =
   | { ok: false; error: "series_not_found"; message: string }
@@ -71,10 +75,14 @@ export type InternalFindingView = {
   key: string;
   title: string;
   detail: string | null;
-  status: "open" | "resolved";
+  status: InternalFindingStatus;
   reopenCount: number;
   regressionCount: number;
   resolution: string | null;
+  /** レビュー担当が申告した確認項目。`auth_boundary`の受け入れには追加の確認を挟む（#5863） */
+  checkId: string | null;
+  /** 利用者が受け入れた記録（`accepted`のときだけ。#5863） */
+  acceptance: { by: string; at: string | null; reason: string } | null;
 };
 export type InternalRoundView = {
   round: number;
@@ -132,10 +140,12 @@ const toRoundRecord = (row: ReleaseFixInternalRound): InternalRoundRecord => ({
   openFindingCount: row.openFindingCount,
 });
 
+const toFindingStatus = (value: string): InternalFindingStatus => (value === "resolved" || value === "accepted" ? value : "open");
+
 const toFindingRecord = (row: ReleaseFixFinding): InternalFindingRecord => ({
   key: row.key,
   title: row.title,
-  status: row.status === "resolved" ? "resolved" : "open",
+  status: toFindingStatus(row.status),
   reopenCount: row.reopenCount,
   regressionCount: row.regressionCount ?? 0,
   lastRound: row.lastRound,
@@ -269,10 +279,12 @@ function buildStatus(input: {
       key: f.key,
       title: f.title,
       detail: f.detail,
-      status: f.status === "resolved" ? "resolved" : "open",
+      status: toFindingStatus(f.status),
       reopenCount: f.reopenCount,
       regressionCount: f.regressionCount ?? 0,
       resolution: f.resolution,
+      checkId: f.checkId ?? null,
+      acceptance: f.status === "accepted" ? { by: f.acceptedBy ?? "不明なユーザー", at: f.acceptedAt ? f.acceptedAt.toISOString() : null, reason: f.acceptedReason ?? "" } : null,
     })),
     limits: {
       round: input.rounds.filter((r) => r.reviewVerdict !== null).length,
@@ -456,6 +468,8 @@ export async function recordInternalReview(input: {
   const byKey = new Map(findings.map((f) => [f.key, f]));
   for (const key of input.report.stillOpen) {
     const f = byKey.get(key)!;
+    // 利用者が受け入れた指摘は、報告で未解決へ戻さない（#5863。戻せるのは利用者の取り消しだけ）
+    if (f.status === "accepted") continue;
     // 開いたままの再指摘（未解消）と、解消後の再発を区別して数える
     const data =
       f.status === "resolved"
@@ -465,7 +479,7 @@ export async function recordInternalReview(input: {
   }
   for (const r of input.report.resolved) {
     const f = byKey.get(r.key)!;
-    await db.releaseFixFinding.update({ where: { id: f.id }, data: { status: "resolved", resolution: r.resolution.slice(0, 4000), lastRound: roundNo } });
+    await db.releaseFixFinding.update({ where: { id: f.id }, data: { status: "resolved", resolution: r.resolution.slice(0, 4000), lastRound: roundNo, acceptedBy: null, acceptedAt: null, acceptedReason: null } });
   }
   for (const item of input.report.newFindings) {
     const key = nextFindingKey(keys);
@@ -477,6 +491,7 @@ export async function recordInternalReview(input: {
         key,
         title: item.title.trim().slice(0, 255),
         detail: item.detail ? item.detail.slice(0, 4000) : null,
+        checkId: item.checkId ? item.checkId.trim().slice(0, 64) : null,
         status: "open",
         firstRound: roundNo,
         lastRound: roundNo,
@@ -702,6 +717,109 @@ export async function resumeInternal(input: {
   const lines = [`リリース修正の内部確認を再開しました（#4587）。`, need.addMinutes > 0 ? `実行予算を稼働${need.addMinutes}分追加しました（合計${session.budgetMinutes + need.addMinutes}分）。` : null, direction ? `方針: ${direction}` : null, "未解決の指摘・独立レビュー・テストの記録は引き継がれています。未完了の部分から続けてください。"].filter(Boolean);
   await createComment(access.owner, access.repo, series.issueNumber, access.token, { body: `${lines.join("\n\n")}\n\n${RESUME_COMMENT_MARKER}` }).catch(() => undefined);
   return { ok: true, status: await statusAfterWrite({ series, access, sha, session }) };
+}
+
+export type AcceptanceError =
+  | { ok: false; error: "not_found"; message: string }
+  /** 系列が終わった・候補の作り直しが始まった後 */
+  | { ok: false; error: "not_acceptable"; message: string }
+  | { ok: false; error: "input_required"; message: string }
+  /** `auth_boundary`の指摘は追加の確認が要る */
+  | { ok: false; error: "security_confirmation_required"; message: string }
+  /** 指摘がもう対象の状態ではない（二重の操作を含む） */
+  | { ok: false; error: "finding_changed"; message: string };
+
+type AcceptanceInput = { repositoryFullName: string; issueNumber: number; key: string; /** 操作した利用者（GitHubのログイン名） */ by: string };
+
+async function prepareAcceptance(input: AcceptanceInput) {
+  const series = await findActiveSeries(input.repositoryFullName, input.issueNumber);
+  if (!series) return { error: { ok: false, error: "not_found", message: "進行中の内部確認つきの修正系列がありません" } satisfies AcceptanceError };
+  if (!INTERNAL_ACCEPTABLE_SERIES_STATUSES.includes(series.status)) {
+    return { error: { ok: false, error: "not_acceptable", message: "候補の作り直しが始まっているため、指摘の受け入れは変更できません" } satisfies AcceptanceError };
+  }
+  const access = await repositoryAccess(input.repositoryFullName);
+  if (!access) return { error: { ok: false, error: "not_found", message: "リポジトリが見つかりません" } satisfies AcceptanceError };
+  const finding = await db.releaseFixFinding.findFirst({ where: { repositoryFullName: input.repositoryFullName, issueNumber: input.issueNumber, key: input.key } });
+  if (!finding) return { error: { ok: false, error: "not_found", message: `指摘 ${input.key} がありません` } satisfies AcceptanceError };
+  return { series, access, finding, session: await ensureSession(series) };
+}
+
+/** 入力した理由がコメントの印（HTMLコメント）にならないようにする */
+const quoteReason = (reason: string) => reason.replaceAll("<!--", "&lt;!--").split("\n").map((line) => `> ${line}`).join("\n");
+
+/**
+ * 未解決の指摘を、利用者が「直さずに受け入れる」（#5863）。**人の操作だけが呼ぶ**（報告API・外部レビューAPIには出さない）。
+ * 指摘の記録は残し、解消とは別の`accepted`にして、受け入れた人・時刻・理由を記録して修正Issueへコメントする。
+ * 停滞（同じ指摘の再指摘・進捗なし）による一時停止は、未解決が無くなれば原因が消えるので併せて解く。
+ */
+export async function acceptInternalFinding(
+  input: AcceptanceInput & { reason: string; confirmSecurity?: boolean },
+): Promise<{ ok: true; commentPosted: boolean } | AcceptanceError> {
+  const reason = input.reason.trim().slice(0, 2000);
+  if (reason === "") return { ok: false, error: "input_required", message: "受け入れる理由を入力してください" };
+  const prepared = await prepareAcceptance(input);
+  if ("error" in prepared) return prepared.error!;
+  const { series, access, finding, session } = prepared;
+  const security = finding.checkId === RELEASE_REVIEW_SECURITY_CHECK_ID;
+  if (security && input.confirmSecurity !== true) {
+    return { ok: false, error: "security_confirmation_required", message: "認証・認可・データ境界の指摘です。影響を確かめたうえで、確認にチェックしてください" };
+  }
+  const now = new Date();
+  const updated = await db.releaseFixFinding.updateMany({
+    where: { id: finding.id, status: "open" },
+    data: { status: "accepted", acceptedBy: input.by, acceptedAt: now, acceptedReason: reason },
+  });
+  if (updated.count === 0) return { ok: false, error: "finding_changed", message: "この指摘はもう未解決ではありません。表示を読み直してください" };
+
+  const remaining = await db.releaseFixFinding.findMany({ where: { repositoryFullName: input.repositoryFullName, issueNumber: input.issueNumber, status: "open" } });
+  const stalled = session.pauseKind === "recurring_finding" || session.pauseKind === "no_progress";
+  let unpaused = false;
+  if (stalled && remaining.length === 0) {
+    const { rounds } = await loadRecords(input.repositoryFullName, input.issueNumber);
+    const cleared = await db.releaseFixInternalSession.updateMany({
+      where: { id: session.id, pauseKind: session.pauseKind },
+      data: { pauseKind: null, pauseDetail: null, pausedAt: null, pausedSha: null, nextAction: null, resumeBaseRound: rounds[rounds.length - 1]?.round ?? 0 },
+    });
+    unpaused = cleared.count > 0;
+    if (unpaused) {
+      await db.releaseFixSeries.updateMany({ where: { id: series.id }, data: { internalStopReason: null } });
+      await removeIssueLabel(access.owner, access.repo, series.issueNumber, access.token, "00.check-user").catch(() => undefined);
+      await removeIssueLabel(access.owner, access.repo, series.issueNumber, access.token, "01.check-blocked").catch(() => undefined);
+    }
+  }
+  await appendSessionAttempt(session.id, { at: now.toISOString(), kind: "accept", by: input.by, detail: `${finding.key}: ${reason}`, sha: null });
+
+  const body = [
+    `リリース修正の内部確認の指摘 ${finding.key} を、**直さずに受け入れました**（#5863。解消ではありません）。`,
+    `- 指摘: ${finding.title}\n- 受け入れた人: ${input.by}\n- 日時: ${now.toISOString()}${security ? "\n- 認証・認可・データ境界の指摘であることを確認したうえでの受け入れ" : ""}`,
+    `理由:\n\n${quoteReason(reason)}`,
+    `残る未解決の指摘: ${remaining.length}件。${unpaused ? "停滞による一時停止は解きました。" : ""}独立レビューとテストが同じ内容で合格していれば、修正は候補へ取り込まれます。取り消すとまた保留になります。`,
+    ACCEPT_COMMENT_MARKER,
+  ].join("\n\n");
+  const commentPosted = await createComment(access.owner, access.repo, series.issueNumber, access.token, { body }).then(() => true, () => false);
+  return { ok: true, commentPosted };
+}
+
+/** 受け入れの取り消し。指摘は未解決へ戻り、次の巡回でまた保留になる（#5863） */
+export async function withdrawInternalAcceptance(input: AcceptanceInput): Promise<{ ok: true; commentPosted: boolean } | AcceptanceError> {
+  const prepared = await prepareAcceptance(input);
+  if ("error" in prepared) return prepared.error!;
+  const { series, access, finding, session } = prepared;
+  const updated = await db.releaseFixFinding.updateMany({
+    where: { id: finding.id, status: "accepted" },
+    data: { status: "open", acceptedBy: null, acceptedAt: null, acceptedReason: null },
+  });
+  if (updated.count === 0) return { ok: false, error: "finding_changed", message: "この指摘は受け入れ済みではありません。表示を読み直してください" };
+  await appendSessionAttempt(session.id, { at: new Date().toISOString(), kind: "withdraw_accept", by: input.by, detail: finding.key, sha: null });
+  const body = `指摘 ${finding.key}（${finding.title}）の受け入れを ${input.by} が取り消しました（#5863）。未解決に戻ったため、解消するか改めて受け入れるまで修正は候補へ取り込まれません。\n\n${ACCEPT_COMMENT_MARKER}`;
+  const commentPosted = await createComment(access.owner, access.repo, series.issueNumber, access.token, { body }).then(() => true, () => false);
+  return { ok: true, commentPosted };
+}
+
+async function appendSessionAttempt(sessionId: string, attempt: InternalAttempt): Promise<void> {
+  const current = await db.releaseFixInternalSession.findFirst({ where: { id: sessionId } });
+  if (!current) return;
+  await db.releaseFixInternalSession.update({ where: { id: sessionId }, data: { attempts: appendAttempt(current.attempts, attempt) as never } });
 }
 
 /**

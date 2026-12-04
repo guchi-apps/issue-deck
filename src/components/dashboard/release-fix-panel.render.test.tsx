@@ -117,6 +117,36 @@ describe("ReleaseFixOverviewPanel", () => {
     expect(summary).not.toContain("修正Issueを作成");
   });
 
+  it("停止カードの表示中も内部確認の欄で指摘を受け入れられ、再開ボタンは重ねない（#5863・#5864）", async () => {
+    stub({
+      ...seriesRow,
+      status: "awaiting_decision",
+      active: true,
+      successorPrNumber: null,
+      stopReason: "内部確認: 未解決の指摘が残っています",
+      continuedFromParent: false,
+      internal: {
+        required: true,
+        gate: { complete: false, blocker: "open_findings", message: "未解決の指摘が残っています", targetSha: null },
+        rounds: [],
+        findings: [{ key: "F-001", title: "旧pollerの互換", detail: null, status: "open", reopenCount: 0, regressionCount: 0, resolution: null }],
+        limits: { round: 1, activeMinutes: 10, budgetMinutes: 120 },
+        pause: { kind: "environment", message: "障害", nextAction: "再開する", resumeNeed: "none", pausedAt: null, pausedSha: null, autoResumable: true },
+        pendingPause: null,
+        assignee: { name: null, epoch: 0, leaseActive: false, leaseUntil: null },
+        attempts: [],
+        stopReason: "障害",
+      },
+    });
+    render(
+      <ReleaseFixOverviewPanel repositoryFullName="o/r" pullRequestNumber={4394} verification={verification} verificationError={null}
+        changes={noChanges} blockerPhase="review" />,
+    );
+    await waitFor(() => expect(screen.getByTestId("release-fix-internal-collapsed")).toBeTruthy());
+    expect(screen.getByRole("button", { name: "受け入れて進める", hidden: true })).toBeTruthy();
+    expect(screen.queryByTestId("release-fix-internal-resume")).toBeNull();
+  });
+
   it("変更の取得失敗は変更なしと表示しない", () => {
     stub();
     render(
@@ -231,6 +261,18 @@ describe("ReleaseFixInternalReview（#4410）", () => {
     render(<ReleaseFixInternalReview current={{ ...seriesRow, internal: env, continuedFromParent: false } as never} repositoryFullName="o/r" />);
     expect(screen.getByTestId("release-fix-internal-resume").textContent).toBe("再開する");
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+  it("保留中は未解決の指摘に受け入れの操作を出し、受け入れ済みは解消と区別する（#5863）", () => {
+    const accepted = { key: "F-003", title: "検出が限定的", detail: null, status: "accepted", reopenCount: 0, regressionCount: 0, resolution: null, checkId: null, acceptance: { by: "user-a", at: null, reason: "利用範囲が限られる" } };
+    const held = { ...seriesRow, status: "awaiting_decision", stopReason: "内部確認: 未解決の指摘が残っています", internal: { ...internal, findings: [...internal.findings, accepted] }, continuedFromParent: false };
+    render(<ReleaseFixInternalReview current={held as never} repositoryFullName="o/r" />);
+    expect(screen.getByTestId("release-fix-internal").textContent).toContain("受け入れ（未修正）");
+    expect(screen.getByTestId("release-fix-internal").textContent).toContain("理由: 利用範囲が限られる");
+    expect(screen.getByRole("button", { name: "受け入れを取り消す" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "受け入れて進める" }));
+    expect(screen.getByRole("button", { name: "受け入れを記録する" })).toHaveProperty("disabled", true);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "許容する" } });
+    expect(screen.getByRole("button", { name: "受け入れを記録する" })).toHaveProperty("disabled", false);
   });
   it("内部確認を求めない系列には何も出さない", () => {
     const { container } = render(<ReleaseFixInternalReview current={{ ...seriesRow, internal: null, continuedFromParent: false } as never} />);

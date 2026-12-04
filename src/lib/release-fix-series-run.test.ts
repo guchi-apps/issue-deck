@@ -71,7 +71,9 @@ const createComment = vi.fn(async () => ({}));
 const addIssueLabels = vi.fn(async () => [] as string[]);
 const createIssue = vi.fn(async () => ({ number: 999 }));
 const fetchIssueStateOrThrow = vi.fn();
+const fetchCommentsForIssue = vi.fn(async () => [] as { body: string }[]);
 vi.mock("@/lib/github/issues-api", () => ({
+  fetchCommentsForIssue: (...a: unknown[]) => (fetchCommentsForIssue as (...x: unknown[]) => unknown)(...a),
   fetchIssueStateOrThrow: (...a: unknown[]) => fetchIssueStateOrThrow(...a),
   addIssueLabels: (...a: unknown[]) => (addIssueLabels as (...x: unknown[]) => unknown)(...a),
   createComment: (...a: unknown[]) => (createComment as (...x: unknown[]) => unknown)(...a),
@@ -79,12 +81,14 @@ vi.mock("@/lib/github/issues-api", () => ({
   fetchIssueState: vi.fn(async () => "open"),
   updateIssue: vi.fn(async () => ({})),
 }));
+const fetchPullRequestsByHead = vi.fn(async () => [] as unknown[]);
 const fetchOpenPullRequestsForBase = vi.fn(async () => [] as unknown[]);
 vi.mock("@/lib/github/release-api", () => ({
   fetchOpenPullRequestsForBase: (...a: unknown[]) => (fetchOpenPullRequestsForBase as (...x: unknown[]) => unknown)(...a),
   fetchPullRequestForRebuild: vi.fn(),
   isAncestorCommit: vi.fn(),
-  fetchPullRequestsByHead: vi.fn(async () => []),
+  fetchPullRequestsByHead: (...a: unknown[]) => (fetchPullRequestsByHead as (...x: unknown[]) => unknown)(...a),
+  fetchPullRequestCiStates: vi.fn(async () => new Map([["o/r#101", { mergeable: false }]])),
   fetchReleaseRebuildCandidate: vi.fn(),
   releaseCallerSupportsSelection: vi.fn(),
 }));
@@ -572,5 +576,39 @@ describe("候補更新で系列が置き換わるとき、系列が付けた確�
     await runReleaseFixSweep({ hostName: "subpc" });
     expect(state.rows[0].status).toBe("superseded");
     expect(removeLabels).not.toHaveBeenCalled();
+  });
+});
+
+describe("修正PRのコンフリクト（#5865）", () => {
+  const openPr = (draft = false) => ({ number: 101, state: "open", merged_at: null, draft, head: { ref: "issue-100", sha: "f1" }, base: { ref: "develop", sha: "d1" } });
+
+  beforeEach(() => {
+    state.rows = [baseRow({ status: "fix_in_progress", fixPrMergedAt: null, rebuildClaimedAt: null, successorPrNumber: null, internalReview: false })];
+    fetchPullRequestsByHead.mockResolvedValue([openPr()]);
+    fetchCommentsForIssue.mockResolvedValue([]);
+    fetchOpenPullRequestsForBase.mockResolvedValue([{ number: 10, head: { ref: "release-main/v1.0.0", sha: "h0" }, base: { sha: "b0" } }]);
+  });
+
+  it("担当セッションを呼び戻し、手順をIssueへ残す", async () => {
+    await runReleaseFixSweep({ hostName: "subpc" });
+    expect(enqueueDispatchJob).toHaveBeenCalledWith(expect.objectContaining({ issueNumber: 100, hostName: "subpc" }));
+    expect(createComment).toHaveBeenCalledWith("o", "r", 100, "t", { body: expect.stringContaining("issue-deck-release-fix-conflict:f1") });
+    expect(addIssueLabels).not.toHaveBeenCalled();
+  });
+
+  it("セッションが動いていて呼び戻せないときは確認待ちにする", async () => {
+    enqueueDispatchJob.mockResolvedValue({ ok: false, rejection: "session_alive", message: "動作中" });
+    await runReleaseFixSweep({ hostName: "subpc" });
+    expect(addIssueLabels).toHaveBeenCalledWith("o", "r", 100, "t", ["00.check-user", "01.check-blocked"]);
+  });
+
+  it("同じ先端へ知らせた後と、ドラフトの間は何もしない", async () => {
+    fetchCommentsForIssue.mockResolvedValue([{ body: "<!-- issue-deck-release-fix-conflict:f1 -->" }]);
+    await runReleaseFixSweep({ hostName: "subpc" });
+    fetchCommentsForIssue.mockResolvedValue([]);
+    fetchPullRequestsByHead.mockResolvedValue([openPr(true)]);
+    await runReleaseFixSweep({ hostName: "subpc" });
+    expect(createComment).not.toHaveBeenCalled();
+    expect(enqueueDispatchJob).not.toHaveBeenCalled();
   });
 });

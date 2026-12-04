@@ -194,3 +194,55 @@ describe("稼働確認が止まった工程（#5765）", () => {
     expect(view.steps.map((step) => step.state)).toEqual(["done", "done", "done", "done", "failed", "todo"]);
   });
 });
+
+describe("describeAutoPublishView: mainの前進と候補の更新を分ける（#5866）", () => {
+  const candidateStop = (candidateUpdate: unknown, stopCode = "candidate_changed", stopReason = "開始した後に候補が更新されました") => ({
+    active: false,
+    stopCode,
+    stopReason,
+    candidateUpdate: candidateUpdate as never,
+  });
+
+  it("mainが進んだ停止は「mainが先に進みました」で、再開を出さず作り直しへ案内する", () => {
+    const view = describeAutoPublishView(input({ autoPublish: { active: false, stopCode: "main_advanced", stopReason: "mainが先に進みました（6dcc5d9 → 8911e8b）" } }))!;
+    expect(view.headline).toBe("mainが先に進みました");
+    expect(view.note).toContain("6dcc5d9 → 8911e8b");
+    expect(view.note).toContain("候補を取り消して作り直してください");
+    expect(view.resume).toBeNull();
+  });
+
+  it("記録済みのrevisionへの更新は「候補が更新されました」で、取り込んだPRを示して再開を出す", () => {
+    const view = describeAutoPublishView(input({ autoPublish: candidateStop({ kind: "recorded", revision: 4, importedPrNumbers: [1378, 1380, 1381] }) }))!;
+    expect(view.headline).toBe("候補が更新されました");
+    expect(view.note).toContain("revision 4（#1378・#1380・#1381を取り込み）");
+    expect(view.note).toContain("本番へ公開します");
+    expect(view.note).not.toContain("mainが先に進み");
+    expect(view.resume).toEqual({ label: "自動公開を再開する", rerun: null });
+  });
+
+  it("取り込み中・記録に無い変更・mainの前進・照合できないときは再開を出さない", () => {
+    const cases: [unknown, string, string][] = [
+      [{ kind: "importing" }, "候補を更新しています", "取り込みが終わると"],
+      [{ kind: "unrecorded" }, "記録に無い変更で候補が更新されました", "候補を取り消して作り直してください"],
+      [{ kind: "main_advanced" }, "mainが先に進みました", "候補を取り消して作り直してください"],
+      [null, "候補が更新されました", "状態を取り直して"],
+    ];
+    for (const [state, headline, note] of cases) {
+      const view = describeAutoPublishView(input({ autoPublish: candidateStop(state) }))!;
+      expect(view.headline).toBe(headline);
+      expect(view.note).toContain(note);
+      expect(view.resume).toBeNull();
+    }
+  });
+
+  it("#5866より前に`main_advanced`で記録した候補の更新も、照合の結果で表示する", () => {
+    const legacy = candidateStop(
+      { kind: "recorded", revision: 4, importedPrNumbers: [1381] },
+      "main_advanced",
+      "mainが先に進んだか、候補が変わりました（リリース候補が系列の外で作り直された、または変更されました（abe8321）。承認した内容と違うため、自動では進めません。）",
+    );
+    const view = describeAutoPublishView(input({ autoPublish: legacy }))!;
+    expect(view.headline).toBe("候補が更新されました");
+    expect(view.resume).not.toBeNull();
+  });
+});

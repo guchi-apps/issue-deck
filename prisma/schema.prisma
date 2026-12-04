@@ -2893,10 +2893,16 @@ model ReleaseFixFinding {
   key                String   @db.VarChar(16)
   title              String   @db.VarChar(255)
   detail             String?  @db.Text
-  // `open` / `resolved`
+  // `open` / `resolved` / `accepted`（利用者が直さずに受け入れた。#5863）
   status             String   @db.VarChar(16)
   // 解消の検証根拠（レビュー担当の確認内容）
   resolution         String?  @db.Text
+  // レビュー担当が申告した確認項目のID。`auth_boundary`の受け入れには追加の確認を挟む（#5863）
+  checkId            String?  @db.VarChar(64)
+  // 受け入れた利用者（GitHubのログイン名）・時刻・理由。人の操作だけが書く（#5863）
+  acceptedBy         String?  @db.VarChar(191)
+  acceptedAt         DateTime?
+  acceptedReason     String?  @db.Text
   firstRound         Int
   lastRound          Int
   reopenCount        Int      @default(0)

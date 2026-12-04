@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decideRcPublish, describeAiReviewWaiverHint, describeRcPrimaryAction, isPreviousVerificationResult, shouldSurfaceAiReviewWaiver } from "@/lib/release-rc-action";
+import { AI_REVIEW_WAIVER_BUTTON_LABEL, decideAiReviewWaiverPlacement, decideRcPublish, describeAiReviewWaiverHint, describeRcPrimaryAction, isPreviousVerificationResult, shouldSurfaceAiReviewWaiver } from "@/lib/release-rc-action";
 
 describe("decideRcPublish（#4635）", () => {
   const base = { phase: "awaiting_approval" as const, draft: false, headMatchesFinalization: true };
@@ -91,17 +91,43 @@ describe("shouldSurfaceAiReviewWaiver（#5709）", () => {
   });
 });
 
-describe("describeAiReviewWaiverHint（#5709）", () => {
-  it("全体レビューが未完了・要確認で統合検証が合格なら、承知で進む道を案内する", () => {
-    expect(describeAiReviewWaiverHint("failed", "passed")).toContain("全体レビューの結果を承知で本番公開へ進む");
-    expect(describeAiReviewWaiverHint("needs_check", "not_applicable")).toContain("公開の必須条件ではありません");
+describe("describeAiReviewWaiverHint（#5709・#5864）", () => {
+  it("全体レビューが未完了・要確認で統合検証が合格し、ボタンが画面にあれば、その場所を添えて案内する", () => {
+    expect(describeAiReviewWaiverHint("failed", "passed", "panel")).toContain(`「公開準備」の欄の「${AI_REVIEW_WAIVER_BUTTON_LABEL}」`);
+    expect(describeAiReviewWaiverHint("needs_check", "not_applicable", "more")).toContain("「その他の操作」");
   });
 
-  it("統合検証が合格していない・全体レビューが合格済みや実行中なら出さない", () => {
-    expect(describeAiReviewWaiverHint("failed", "failed")).toBeNull();
-    expect(describeAiReviewWaiverHint("failed", "running")).toBeNull();
-    expect(describeAiReviewWaiverHint("failed", null)).toBeNull();
-    expect(describeAiReviewWaiverHint("passed", "passed")).toBeNull();
-    expect(describeAiReviewWaiverHint("running", "passed")).toBeNull();
+  it("ボタンが画面に無ければ、状態がそろっていても案内しない", () => {
+    expect(describeAiReviewWaiverHint("needs_check", "passed", null)).toBeNull();
+  });
+
+  it("統合検証が合格していない・全体レビューが止まっていなければ案内しない", () => {
+    expect(describeAiReviewWaiverHint("failed", "failed", "panel")).toBeNull();
+    expect(describeAiReviewWaiverHint("failed", "running", "panel")).toBeNull();
+    expect(describeAiReviewWaiverHint("failed", null, "panel")).toBeNull();
+    expect(describeAiReviewWaiverHint("passed", "passed", "panel")).toBeNull();
+    expect(describeAiReviewWaiverHint("running", "passed", "panel")).toBeNull();
+  });
+});
+
+describe("decideAiReviewWaiverPlacement（#5864）", () => {
+  const input = {
+    candidate: { phase: "review", finalizeContract: { requiresAiReviewWaiver: true } },
+    finalization: { caller: { supported: true }, approval: null },
+    mergeable: true,
+    hidden: false,
+    placement: "panel" as const,
+  };
+
+  it("公開承認の契約があれば置き場所を返す", () => {
+    expect(decideAiReviewWaiverPlacement(input)).toBe("panel");
+  });
+
+  it("修正系列が進行中で契約が無い・競合中・未対応・承認済み・操作を隠している間はnull", () => {
+    expect(decideAiReviewWaiverPlacement({ ...input, candidate: { phase: "review", finalizeContract: null } })).toBeNull();
+    expect(decideAiReviewWaiverPlacement({ ...input, mergeable: false })).toBeNull();
+    expect(decideAiReviewWaiverPlacement({ ...input, finalization: { caller: { supported: false } } })).toBeNull();
+    expect(decideAiReviewWaiverPlacement({ ...input, finalization: { caller: { supported: true }, approval: { status: "active" } } })).toBeNull();
+    expect(decideAiReviewWaiverPlacement({ ...input, hidden: true })).toBeNull();
   });
 });
