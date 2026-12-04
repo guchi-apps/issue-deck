@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   AUTOPILOT_TTL_MS,
   autopilotRunWindow,
+  autopilotStopCodeOfRun,
+  classifyCandidateUpdate,
   decideAutopilot,
   decideAutoResume,
+  effectiveAutopilotStopCode,
   isAwaitingAutoResume,
   type AutopilotInput,
   type AutoResumeInput,
@@ -298,5 +301,75 @@ describe("autopilotRunWindow（全自動が見る完了系列の範囲。#5812�
       // needs_attentionはstoppedAtを持たないので、終端になった時刻をupdatedAtで見る
       { status: "needs_attention", updatedAt: { gte: since } },
     ]);
+  });
+});
+
+describe("autopilotStopCodeOfRun（mainの前進と候補の更新を分ける。#5866）", () => {
+  it("系列の停止と公開承認の失効理由から付け分ける", () => {
+    expect(autopilotStopCodeOfRun("base_changed", null)).toBe("main_advanced");
+    expect(autopilotStopCodeOfRun("candidate_changed", null)).toBe("candidate_changed");
+    // 公開承認の後にmainが進むと、系列の停止は`approval_invalidated`になる
+    expect(autopilotStopCodeOfRun("approval_invalidated", "main_advanced")).toBe("main_advanced");
+    expect(autopilotStopCodeOfRun("approval_invalidated", "candidate_changed")).toBe("candidate_changed");
+    expect(autopilotStopCodeOfRun("approval_invalidated", "expired")).toBeNull();
+    expect(autopilotStopCodeOfRun("ci_failed", "main_advanced")).toBeNull();
+    expect(autopilotStopCodeOfRun(null, null)).toBeNull();
+  });
+
+  it("旧記録の`main_advanced`は、文面が候補の更新によるものだけ読み替える", () => {
+    expect(effectiveAutopilotStopCode("main_advanced", "mainが先に進んだか、候補が変わりました（リリース候補が系列の外で作り直された、または変更されました（abe8321）。）")).toBe(
+      "candidate_changed",
+    );
+    expect(effectiveAutopilotStopCode("main_advanced", "mainが先に進んだか、候補が変わりました（公開承認が失効したため（承認した後に候補が更新・置換されました）") ).toBe("candidate_changed");
+    expect(effectiveAutopilotStopCode("main_advanced", "mainが先に進んだか、候補が変わりました（mainが進んだため（6dcc5d9 → 8911e8b））")).toBe("main_advanced");
+    expect(effectiveAutopilotStopCode("run_stopped", "リリース候補が系列の外で作り直された")).toBe("run_stopped");
+  });
+});
+
+describe("classifyCandidateUpdate（候補の更新の照合。#5866）", () => {
+  const revision = (n: number, status: string, headSha: string, baseSha = "base1", importedPrs: { number: number }[] = []) => ({
+    revision: n,
+    status,
+    prNumber: 1366,
+    baseSha,
+    headSha,
+    importedPrs,
+  });
+  const revisions = [revision(4, "applied", "head4", "base1", [{ number: 1378 }, { number: 1381 }]), revision(2, "applied", "head2")];
+  const pullRequest = { number: 1366, headSha: "head4", baseSha: "base1" };
+
+  it("今のheadが適用済みの最新revisionと一致し、baseも動いていなければ記録済みの更新", () => {
+    expect(classifyCandidateUpdate({ revisions, currentRevision: 4, pullRequest, stoppedBaseSha: "base1" })).toEqual({
+      kind: "recorded",
+      revision: 4,
+      importedPrNumbers: [1378, 1381],
+    });
+    expect(classifyCandidateUpdate({ revisions, currentRevision: 4, pullRequest, stoppedBaseSha: null, mainSha: "base1" })).toMatchObject({ kind: "recorded" });
+  });
+
+  it("取り込み中は確定しない（取り込みの記録が届く前に系列が止まることがある）", () => {
+    const pending = [revision(5, "requested", "head5"), ...revisions];
+    expect(classifyCandidateUpdate({ revisions: pending, currentRevision: 4, pullRequest: { ...pullRequest, headSha: "head5" }, stoppedBaseSha: "base1" })).toEqual({
+      kind: "importing",
+    });
+  });
+
+  it("記録に無いpush・PR番号違いは記録に無い変更", () => {
+    expect(classifyCandidateUpdate({ revisions, currentRevision: 4, pullRequest: { ...pullRequest, headSha: "pushed" }, stoppedBaseSha: "base1" })).toEqual({
+      kind: "unrecorded",
+    });
+    expect(classifyCandidateUpdate({ revisions, currentRevision: 4, pullRequest: { ...pullRequest, number: 9 }, stoppedBaseSha: "base1" })).toEqual({
+      kind: "unrecorded",
+    });
+  });
+
+  it("止めた時点のbase・mainの今の先端から進んでいればmainの前進", () => {
+    expect(classifyCandidateUpdate({ revisions, currentRevision: 4, pullRequest, stoppedBaseSha: "base0" })).toEqual({ kind: "main_advanced" });
+    expect(classifyCandidateUpdate({ revisions, currentRevision: 4, pullRequest, stoppedBaseSha: "base1", mainSha: "base2" })).toEqual({ kind: "main_advanced" });
+  });
+
+  it("候補PRを読めなければ決めない", () => {
+    expect(classifyCandidateUpdate({ revisions, currentRevision: 4, pullRequest: null, stoppedBaseSha: "base1" })).toBeNull();
+    expect(classifyCandidateUpdate({ revisions, currentRevision: 4, pullRequest, stoppedBaseSha: "base1", mainSha: null })).toBeNull();
   });
 });
