@@ -1028,6 +1028,8 @@ main起点の`deploy-recovery/*`ブランチへ取り込む。**`merges`APIは�
 
 ### 取り込みの承認範囲
 
+修正PRはdevelopとコンフリクトしても自動解消しない（#5865。[auto-repair.md](auto-repair.md)「リリース候補の修正PRは自動解消しない」）。
+
 関連修正（その候補の修正系列#4317の修正PR）だけは承認なしで取り込める。それ以外は、要求で明示的に承認した番号に限り、承認者・時刻を`approvedExtraPrs`へ記録して取り込む（`decideRcImport`）。依存PRを自動で足さない。PRごとの検証は既存の`checkRebuildPullRequest`を使う。
 
 ### 旧方式との共存と移行

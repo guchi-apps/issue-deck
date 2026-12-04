@@ -98,6 +98,27 @@ develop向けPRがdevelopとの間でコンフリクトした場合、これま�
 「計算未完了イコールコンフリクトなし」と誤判定してPRのコンフリクトを取りこぼすのを防ぐため。
 このポーリングは`workflow_run`・`schedule`トリガーの既存挙動にも同様に効く。
 
+### リリース候補の修正PRは自動解消しない（#5865）
+
+修正系列（#4317）の修正PRは対象から外す。解消のコミットでPRの先端が変わると内部確認（#4410）が
+`review_target_changed`で無効になり、系列が保留のまま公開も進まなくなる。developだけにある変更へ
+依存する解消は、候補への取り込み（`cherry-pick -m 1`）も衝突させる（morrow#1381）。
+
+| 経路 | 外し方 |
+| --- | --- |
+| `reusable-claude-conflict-resolve.yml`（GitHubのトリガー・手動dispatch） | 修正Issueの本文に`<!-- issue-deck-release-fix:`があれば何もしない。**配布先へは参照タグを上げてから効く** |
+| issue-deckの巡回（`runConflictSweep`） | `ReleaseFixSeries`に記録があれば`release_fix`で見送る |
+| 画面の「PRを自動修正」と、その自動継続 | 同じ記録を見てコンフリクト解消を起動しない |
+
+代わりに修正系列の巡回（`runReleaseFixSweep`）が、コンフリクトした修正PRを見つけて修正Issueへ手順を
+コメントし、担当セッションを起動ジョブで呼び戻す（`send-keys`は使わない）。動作中などで起動できなければ
+`00.check-user`＋`01.check-blocked`を付ける。通知は同じ先端に1回。
+
+手順（本文は`src/lib/release-fix-conflict.ts`）の要点は、PRをドラフトへ戻す→developをマージして解消→
+`git merge-tree --write-tree --merge-base=origin/develop <候補の先端> HEAD`で取り込めることを確かめる→
+内部確認をやり直す→レビュー待ちへ戻す。`merge-tree`は取り込みの`cherry-pick -m 1`と同じ3-wayマージ
+なので、ここが衝突すれば取り込みも衝突する。ドラフトの間は、内部確認の未完了を判断待ちにしない。
+
 ### issue-deckからの巡回検知（#2116）
 
 上の4つに加えて、**GitHubのイベント配送とスケジューラに依存しない5本目の検知経路**を

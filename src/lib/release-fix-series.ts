@@ -360,6 +360,7 @@ export function buildReleaseFixIssue(input: ReleaseFixIssueInput, sourceKey: str
     "",
     "- この修正PRがdevelopへマージされると、issue-deckが元リリースPRの作り直しを行い、新しいSHAで統合検証と全体レビューを自動でやり直します（リリースブランチへは直接書き込みません）。",
     "- 本番mainへのマージ・デプロイは従来どおり人が承認します。",
+    "- 修正PRがdevelopとコンフリクトしても自動解消はしません。このIssueに手順がコメントされるので、担当が解消して内部確認をやり直します。",
     "- この修正はdevelop向けのPRとして作成してください。リリース候補（`release-main/*`）のブランチは編集しません。",
   );
   return { title, body: lines.join("\n") };

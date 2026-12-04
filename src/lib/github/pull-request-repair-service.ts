@@ -15,6 +15,7 @@ import {
 import { parsePullRequestReviewVerdict } from "@/lib/github/pull-request-review-verdict";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
 import { fetchPullRequestCiState } from "@/lib/github/release-api";
+import { isReleaseFixPullRequest } from "@/lib/release-fix-lookup";
 
 /**
  * 「PRを自動修正」の本体（#1293・#3975）。
@@ -117,7 +118,7 @@ async function evaluate(
 
   // 画面に表示した時点の状態を信用せず、実行時のHEADから対象を組み立て直す。
   // これによりCIとレビューが同時にNGでも、利用者が実行順を選ぶ必要がない。
-  const kinds = repairKindsFor(
+  const repairable = repairKindsFor(
     {
       state,
       draft: pullRequest.draft,
@@ -129,6 +130,21 @@ async function evaluate(
     },
     currentState.mergeable,
   );
+  // リリース候補の修正PRはコンフリクトを自動解消しない（#5865）
+  const skipConflict =
+    repairable.includes("conflict") &&
+    (await isReleaseFixPullRequest(`${owner}/${repo}`, pullRequest.base.ref, pullRequest.head.ref));
+  const kinds = skipConflict ? repairable.filter((kind) => kind !== "conflict") : repairable;
+  if (skipConflict && kinds.length === 0) {
+    return {
+      failure: {
+        ok: false,
+        status: 409,
+        error: "not_repairable",
+        message: "リリース候補の修正PRはコンフリクトを自動解消しません。修正Issueのコメントの手順で、担当セッションが解消してください。",
+      } satisfies PullRequestRepairFailure,
+    };
+  }
   if (kinds.length === 0) {
     return {
       failure: {

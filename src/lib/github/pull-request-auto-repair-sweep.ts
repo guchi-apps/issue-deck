@@ -11,6 +11,7 @@ import { fetchPullRequest } from "@/lib/github/pull-requests-api";
 import { parsePullRequestReviewVerdict } from "@/lib/github/pull-request-review-verdict";
 import { fetchPullRequestCiState } from "@/lib/github/release-api";
 import { dispatchWorkflow } from "@/lib/github/workflow-dispatch";
+import { isReleaseFixPullRequest } from "@/lib/release-fix-lookup";
 
 /**
  * 実行中の自動修復系列を1巡する。pollerから呼び、修復後の新HEADのCIと再レビューを待ってから
@@ -137,6 +138,14 @@ export async function runPullRequestAutoRepairSweep(): Promise<{ scanned: number
         await db.pullRequestAutoRepairLoop.update({
           where: { repositoryFullName_pullRequestNumber: { repositoryFullName: stored.repositoryFullName, pullRequestNumber: stored.pullRequestNumber } },
           data: { status: "stopped", currentKind: null, headSha: pullRequest.head.sha, stopReason: decision.reason },
+        });
+        continue;
+      }
+      // リリース候補の修正PRはコンフリクトを自動解消しない（#5865）。起動せず、待ち時間の超過で系列が終わる
+      if (decision.kind === "conflict" && (await isReleaseFixPullRequest(`${owner}/${repo}`, pullRequest.base.ref, pullRequest.head.ref))) {
+        await db.pullRequestAutoRepairLoop.update({
+          where: { repositoryFullName_pullRequestNumber: { repositoryFullName: stored.repositoryFullName, pullRequestNumber: stored.pullRequestNumber } },
+          data: { waitStartedAt: stored.waitStartedAt ?? now },
         });
         continue;
       }
