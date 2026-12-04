@@ -61,9 +61,19 @@ function followUpText(record: Pick<ReleaseReviewDecisionRecord, "followUp">): st
   return record.followUp ? `${record.followUp.repo}#${record.followUp.number}` : null;
 }
 
+/** 誰が決めた判断かの見出し。全自動が確定した判断を「ユーザー判断」と呼ばない（#5864） */
+function decisionAuthorLabel(reasonSource: string | null | undefined): string {
+  if (reasonSource === "autopilot") return "自動確定（AIの推奨・あなたは未確認）";
+  if (reasonSource === "fallback") return "一括確定（推奨なしのため安全側）";
+  return "ユーザー判断";
+}
+
 /** 判断の集計と次の操作。止める指摘・改善提案の一覧より前に置く */
 export function ReviewDecisionSummaryPanel({ decisions }: { decisions: ReleaseReviewDecisionSummary }) {
   const c = decisions.counts;
+  const autoFixNow = Object.values(decisions.byFinding).filter(
+    (v) => v.current && !v.stale && v.current.decision === "fix_now" && v.current.reasonSource === "autopilot",
+  ).length;
   const tone =
     c.undecidedBlocking > 0 || c.stale > 0
       ? "border-amber-300 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/20"
@@ -72,12 +82,14 @@ export function ReviewDecisionSummaryPanel({ decisions }: { decisions: ReleaseRe
         : "border-border";
   return (
     <div className={cn("flex flex-col gap-1 rounded border px-2 py-1.5 text-[11.5px]", tone)} data-testid="review-decision-summary">
-      <p className="font-medium">ユーザー判断</p>
+      <p className="font-medium">指摘の判断</p>
       <dl className="grid grid-cols-[8rem_1fr] gap-x-2 gap-y-0.5">
         <dt className="text-muted-foreground">未判断の止める指摘</dt>
         <dd>{c.undecidedBlocking}件{c.stale > 0 && `（うち前提が変わった判断 ${c.stale}件）`}</dd>
         <dt className="text-muted-foreground">公開前に残る確認</dt>
-        <dd>今回直す {c.fixNow}件</dd>
+        <dd>
+          今回直す {c.fixNow}件{autoFixNow > 0 && `（うちAIの推奨を自動で確定 ${autoFixNow}件・あなたは未確認）`}
+        </dd>
         <dt className="text-muted-foreground">公開後作業</dt>
         <dd>
           {decisions.postReleaseWork.length === 0
@@ -99,10 +111,9 @@ export function ReviewDecisionSummaryPanel({ decisions }: { decisions: ReleaseRe
         <dd>{decisions.next}</dd>
       </dl>
       {decisions.detached.length > 0 && (
-        <div className="text-amber-700 dark:text-amber-400" data-testid="review-decision-detached">
-          <p>
-            判断が外れた可能性があります（今回の結果に同じIDの指摘がありません。解消された、またはAIが言い換えて別IDになった可能性があります）:
-          </p>
+        <details className="text-amber-700 dark:text-amber-400" data-testid="review-decision-detached">
+          <summary className="cursor-pointer">判断が外れた可能性があります（{decisions.detached.length}件）</summary>
+          <p>今回の結果に同じIDの指摘がありません。解消された、またはAIが言い換えて別IDになった可能性があります。</p>
           <ul className="list-disc pl-4">
             {decisions.detached.map((d) => (
               <li key={d.findingId}>
@@ -110,7 +121,7 @@ export function ReviewDecisionSummaryPanel({ decisions }: { decisions: ReleaseRe
               </li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
       <p className="text-[10.5px] text-muted-foreground">
         判断はAIの判定を書き換えません。AIの推奨は確定するまで保存しません。判断の保存だけでは本番へマージせず、必須の検証（統合検証・CI・iOS検証）の未完了や失敗も解除しません。
@@ -349,14 +360,16 @@ export function FindingDecisionControl({
       {current ? (
         <div className={cn("rounded border px-2 py-1", DECISION_TONE[current.decision])}>
           <p className="flex flex-wrap items-center gap-x-2">
-            <span className="font-medium">ユーザー判断: {RELEASE_REVIEW_DECISION_LABEL[current.decision]}</span>
+            <span className="font-medium" data-testid="decision-author">
+              {decisionAuthorLabel(current.reasonSource)}: {RELEASE_REVIEW_DECISION_LABEL[current.decision]}
+            </span>
             {adoption && (
               <span className={cn("rounded border px-1 text-[10.5px]", ADOPTION_TONE[adoption.tone])} data-testid="decision-adoption">
                 {adoption.label}
               </span>
             )}
             <span className="text-[11px] text-muted-foreground">
-              {current.decidedBy} · {when(current.decidedAt)} · PR #{current.prNumber}
+              {current.reasonSource === "autopilot" ? `全自動を始めた人: ${current.decidedBy}` : current.decidedBy} · {when(current.decidedAt)} · PR #{current.prNumber}
             </span>
           </p>
           <p className="whitespace-pre-wrap">
@@ -388,7 +401,7 @@ export function FindingDecisionControl({
           <ol className="mt-0.5 flex flex-col gap-0.5 text-[11px]">
             {view.history.map((h) => (
               <li key={h.id}>
-                {when(h.decidedAt)} {h.decidedBy}: {RELEASE_REVIEW_DECISION_LABEL[h.decision]} — {h.reason}
+                {when(h.decidedAt)} {h.reasonSource === "autopilot" ? "AIの推奨を自動確定" : h.decidedBy}: {RELEASE_REVIEW_DECISION_LABEL[h.decision]} — {h.reason}
                 {h.recommendation && (
                   <span className="text-muted-foreground">
                     （AI推奨: {RELEASE_REVIEW_DECISION_LABEL[h.recommendation.decision]}

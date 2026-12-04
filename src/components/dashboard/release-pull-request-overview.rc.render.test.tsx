@@ -365,3 +365,35 @@ describe("ReleasePullRequestOverview の本番公開の全自動", () => {
     expect(screen.queryByRole("button", { name: "自動公開を止める" })).toBeNull();
   });
 });
+
+describe("修正系列で公開承認へ進めない候補（#5864・RC-82）", () => {
+  const heldSeries = {
+    ...seriesRow,
+    status: "awaiting_decision",
+    statusLabel: "判断待ち",
+    stopReason: "内部確認: 独立レビューの指摘が残っています",
+    internal: null,
+  };
+  const finding = { id: "f1", title: "別の指摘", severity: "medium", file: "a.ts", line: 1, detail: null, pullRequests: [] };
+
+  beforeEach(() => {
+    verification = makeVerification(section("needs_check", [finding]), section("passed"));
+    rcOverview = { candidate: candidate("review", "fixing"), legacy: null, finalization: finalization() } as never;
+    rcError = null;
+    stubSeries([heldSeries]);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("最上部に止まっている理由と次の操作を1つ出し、画面に無い公開承認ボタンを案内しない", async () => {
+    render(<ReleasePullRequestOverview pullRequest={makePullRequest()} onMerged={vi.fn()} />);
+    const card = await waitFor(() => screen.getByTestId("release-rc-blocker"));
+    expect(card.textContent).toContain("内部確認が終わっていない");
+    expect(screen.getByTestId("release-rc-blocker-primary").querySelector("button")?.textContent).toContain("この修正系列を止める");
+    expect(screen.queryByTestId("release-journey-now")).toBeNull();
+    // 案内文もボタンも、公開承認は出ていない
+    expect(document.body.textContent).not.toContain("全体レビューの結果を承知で本番公開へ進む");
+  });
+});

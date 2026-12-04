@@ -47,6 +47,13 @@ export function isReleaseFixActive(status: string): boolean {
   return ACTIVE_STATUSES.has(status);
 }
 
+/** 人が画面から止められる状態（#5864）。作り直し・再チェック中（`rebuilding`・`reverifying`）は候補を作っている最中なので止めない */
+export const RELEASE_FIX_STOPPABLE_STATUSES = ["issue_created", "fix_in_progress", "fix_merged", "awaiting_decision"] as const;
+
+export function isReleaseFixStoppable(status: string): boolean {
+  return (RELEASE_FIX_STOPPABLE_STATUSES as readonly string[]).includes(status);
+}
+
 export function parseReleaseFixStatus(value: string): ReleaseFixStatus | null {
   return (RELEASE_FIX_STATUSES as readonly string[]).includes(value) ? (value as ReleaseFixStatus) : null;
 }
@@ -360,6 +367,7 @@ export function buildReleaseFixIssue(input: ReleaseFixIssueInput, sourceKey: str
     "",
     "- この修正PRがdevelopへマージされると、issue-deckが元リリースPRの作り直しを行い、新しいSHAで統合検証と全体レビューを自動でやり直します（リリースブランチへは直接書き込みません）。",
     "- 本番mainへのマージ・デプロイは従来どおり人が承認します。",
+    "- 修正PRがdevelopとコンフリクトしても自動解消はしません。このIssueに手順がコメントされるので、担当が解消して内部確認をやり直します。",
     "- この修正はdevelop向けのPRとして作成してください。リリース候補（`release-main/*`）のブランチは編集しません。",
   );
   return { title, body: lines.join("\n") };
@@ -533,7 +541,7 @@ export function decideReleaseFix(input: {
       status: "awaiting_decision",
       reason:
         `修正待ちの間にdevelopへ修正と無関係な変更（${unrelated.map((n) => `#${n}`).join("、")}）が入りました。` +
-        "作り直しはdevelopの最新を取り込むため、自動では作り直しません。含めてよい場合は「含めて作り直す」を、含めたくない場合は該当変更の扱いを決めてください",
+        "作り直しはdevelopの最新を取り込むため、自動では作り直しません。含めてよい場合は「無関係な変更も含めて修正をリリースに反映」を、含めたくない場合は該当変更の扱いを決めてください",
       seriesIds: ids,
     };
   }

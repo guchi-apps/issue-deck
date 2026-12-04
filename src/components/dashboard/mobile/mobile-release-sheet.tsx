@@ -10,7 +10,9 @@ import { ReleaseRcNextStep } from "@/components/dashboard/release-rc-next-step";
 import { ConnectedReleaseAutoProceedPanel } from "@/components/dashboard/release-auto-proceed-panel";
 import { ReleaseRcCancel } from "@/components/dashboard/release-rc-cancel";
 import { autoPublishViewOf, ReleaseAutoPublishCard, ReleaseAutoPublishCardSkeleton } from "@/components/dashboard/release-auto-publish-card";
-import { ReleaseReadOnlyContext } from "@/components/dashboard/release-read-only";
+import { ReleaseReadOnlyContext, ReleaseWaiverPlacementContext } from "@/components/dashboard/release-read-only";
+import { ConnectedReleaseRcBlocker } from "@/components/dashboard/release-rc-blocker-card";
+import { decideAiReviewWaiverPlacement } from "@/lib/release-rc-action";
 import { useReleaseVerification } from "@/hooks/use-release-verification";
 import { useNow } from "@/hooks/use-now";
 import { ReleaseRcFinalizePanel } from "@/components/dashboard/release-rc-finalize";
@@ -133,6 +135,16 @@ export function MobileReleaseSheet({
   const hideManual = autoView?.hideManual === true;
   // 自動公開が順調な間は、状態の表示を進捗カード1つにする（#5782。PCの本番PR詳細と同じ）
   const autoRunning = autoView?.mode === "running";
+  // 公開承認のボタンがこの画面にあるか（#5864）。無いボタンは案内しない
+  const canStartPublish =
+    !hideManual && rcCandidate?.phase === "review" && rcCandidate.finalizeContract != null && rc.overview?.finalization?.caller.supported === true;
+  const waiverPlacement = decideAiReviewWaiverPlacement({
+    candidate: rcCandidate,
+    finalization: rc.overview?.finalization ?? null,
+    mergeable: null,
+    hidden: hideManual || rcReleasePrUnknown,
+    placement: "panel",
+  });
   const rcLegacy = releasePr && rc.overview?.legacy?.prNumber === releasePr.number ? rc.overview.legacy : null;
   const deployRun = releaseStatus?.available ? releaseStatus.deployWorkflowRun : null;
   const deployFailed = deployRun?.status === "completed" &&
@@ -215,7 +227,19 @@ export function MobileReleaseSheet({
                   </p>
                 ))}
               {rcCandidate && <ReleaseRcIdentity candidate={rcCandidate} />}
-              {rcCandidate && !autoView && <ReleaseRcNextStep candidate={rcCandidate} />}
+              {rcCandidate && !autoRunning && (releasePr?.headRef ? (
+                // 修正系列のために公開承認へ進めないときは、理由と次の操作を1つだけ出す（#5864）
+                <ConnectedReleaseRcBlocker
+                  repositoryFullName={repository.fullName}
+                  pullRequestNumber={releasePr.number}
+                  headRef={releasePr.headRef}
+                  phase={rcCandidate.phase}
+                  findingsHref="#mobile-release-verification"
+                  fallback={autoView ? null : <ReleaseRcNextStep candidate={rcCandidate} canStart={canStartPublish} waiverPlacement={waiverPlacement} />}
+                />
+              ) : (
+                !autoView && <ReleaseRcNextStep candidate={rcCandidate} canStart={canStartPublish} waiverPlacement={waiverPlacement} />
+              ))}
               {/* 未判断の止める指摘があるときの一括判定と「おまかせで公開承認まで進める」（#5138） */}
               {rcCandidate && autoView && (
                 <ReleaseAutoPublishCard
@@ -270,15 +294,20 @@ export function MobileReleaseSheet({
                   シートのポーリングとは別に、区分の状態は部品自身が短い間隔で取り直す */}
               {releaseStatus.phase === "release_pr_open" && releaseStatus.releasePullRequest?.headRef && (
                 <ReleaseReadOnlyContext.Provider value={hideManual || rcReleasePrUnknown}>
+                <ReleaseWaiverPlacementContext.Provider value={waiverPlacement}>
+                <div id="mobile-release-verification">
                 <ConnectedReleaseReviewSections
                   hideGuidance={rcReleasePrUnknown}
                   autoRunning={autoRunning}
                   autoStopped={autoView?.mode === "stopped"}
+                  blockerPhase={autoRunning ? undefined : rcCandidate?.phase}
                   publishBlock={rcReleasePrUnknown ? { next: "recheck", message: "候補の状態を確認しています" } : null}
                   repositoryFullName={repository.fullName}
                   pullRequestNumber={releaseStatus.releasePullRequest.number}
                   headRef={releaseStatus.releasePullRequest.headRef}
                 />
+                </div>
+                </ReleaseWaiverPlacementContext.Provider>
                 </ReleaseReadOnlyContext.Provider>
               )}
               {rcCandidate && rcCandidate.phase !== "creating" && (

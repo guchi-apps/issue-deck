@@ -146,4 +146,30 @@ describe("実行先の問題で止まった候補の自動再開（#5784）", ()
     expect((await sweep()).actions).toEqual([]);
     expect(candidateUpdateMany).not.toHaveBeenCalled();
   });
+
+  const stopCodeOf = () => candidateUpdateMany.mock.calls.at(-1)![0].data.autoPublishStopCode;
+
+  it("系列が候補の更新で止まったら、mainの前進ではなく候補の更新として記録する（#5866）", async () => {
+    candidateFindMany.mockReset();
+    candidateFindMany.mockResolvedValueOnce([{ ...row, autoPublishStoppedAt: null, autoPublishResumedAt: new Date(NOW.getTime() - 30_000) }]).mockResolvedValueOnce([]);
+    runFindMany.mockResolvedValue([{ candidatePrNumber: 12, status: "needs_attention", stopReason: "candidate_changed", stopDetail: "abe8321" }]);
+    expect((await sweep()).actions).toMatchObject([{ action: "stop:candidate_changed" }]);
+    expect(stopCodeOf()).toBe("candidate_changed");
+  });
+
+  it("系列がmainの前進で止まったら`main_advanced`として記録する（#5866）", async () => {
+    candidateFindMany.mockReset();
+    candidateFindMany.mockResolvedValueOnce([{ ...row, autoPublishStoppedAt: null, autoPublishResumedAt: new Date(NOW.getTime() - 30_000) }]).mockResolvedValueOnce([]);
+    runFindMany.mockResolvedValue([{ candidatePrNumber: 12, status: "needs_attention", stopReason: "base_changed", stopDetail: "6dcc5d9 → 8911e8b" }]);
+    expect((await sweep()).actions).toMatchObject([{ action: "stop:main_advanced" }]);
+    expect(candidateUpdateMany.mock.calls.at(-1)![0].data.autoPublishStopReason).toContain("6dcc5d9 → 8911e8b");
+  });
+
+  it("公開承認の後にmainが進んだ失効（`approval_invalidated`）も`main_advanced`として記録する（#5866）", async () => {
+    candidateFindMany.mockReset();
+    candidateFindMany.mockResolvedValueOnce([{ ...row, autoPublishStoppedAt: null, autoPublishResumedAt: new Date(NOW.getTime() - 30_000) }]).mockResolvedValueOnce([]);
+    approvalFindFirst.mockResolvedValue({ status: "invalidated", createdAt: new Date(NOW.getTime() - 20_000), invalidReason: "main_advanced" });
+    runFindMany.mockResolvedValue([{ candidatePrNumber: 12, status: "needs_attention", stopReason: "approval_invalidated", stopDetail: null }]);
+    expect((await sweep()).actions).toMatchObject([{ action: "stop:main_advanced" }]);
+  });
 });

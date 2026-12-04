@@ -22,6 +22,7 @@ import {
   createReleaseFixSeries,
   listReleaseFixSeries,
   readReleaseFixStartState,
+  stopReleaseFixSeries,
 } from "@/lib/release-fix-series-run";
 import { acceptInternalFinding, resumeInternal, withdrawInternalAcceptance } from "@/lib/release-fix-internal-run";
 import { isReleasePullRequest } from "@/lib/release-merge-gate";
@@ -38,6 +39,7 @@ import { loadReleaseVerificationSummary } from "@/lib/release-verification-load"
  * - POST `action=accept_finding` / `withdraw_finding`: 内部確認の指摘を利用者が直さずに受け入れる・取り消す（#5863。
  *   理由は必須。エージェント向けのAPIには同じ操作を置かない）
  * - POST `action=accept_extra`: 修正と無関係なdevelopの変更を含めて作り直すことを確認する
+ * - POST `action=stop_series`: 修正系列を止める（#5864）。公開承認を出せない保留を解く。Issue・PRは閉じない
  */
 
 async function findRepository(userId: string, owner: string, repo: string) {
@@ -143,6 +145,26 @@ async function handlePOST(request: NextRequest) {
       return NextResponse.json({ error: result.error, message: result.message }, { status });
     }
     return NextResponse.json({ ok: true, commentPosted: result.commentPosted });
+  }
+
+  if (payload.action === "stop_series") {
+    const seriesId = payload.seriesId;
+    if (typeof seriesId !== "string") return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    const owned = await db.releaseFixSeries.findFirst({ where: { id: seriesId, repositoryFullName: `${owner}/${repo}` } });
+    if (!owned) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    try {
+      const result = await stopReleaseFixSeries(seriesId, userId);
+      if (!result.ok) {
+        return NextResponse.json(
+          { error: result.error, message: "この修正系列は止められる状態ではありません。状態を取り直してください" },
+          { status: result.error === "not_found" ? 404 : 409 },
+        );
+      }
+      return NextResponse.json({ ok: true });
+    } catch (error) {
+      console.error("[POST /api/repositories/release/fix-series stop_series]", error);
+      return NextResponse.json({ error: "github_api_error", message: githubApiErrorMessage(error) }, { status: 502 });
+    }
   }
 
   // 内部確認の再開（#4587）。状態の取得とは別の操作で、画面の主操作が呼ぶ
