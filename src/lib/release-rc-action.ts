@@ -164,13 +164,49 @@ export function shouldSurfaceAiReviewWaiver(aiReview: { state: string; findingsC
   return aiReview.state === "failed" || aiReview.state === "needs_check";
 }
 
+export const AI_REVIEW_WAIVER_BUTTON_LABEL = "全体レビューの結果を承知で本番公開へ進む（公開承認）";
+
+/** 承知で進むボタンが画面のどこにあるか。`top`=状態の枠、`more`=その他の操作、`panel`=公開準備の欄 */
+export type AiReviewWaiverPlacement = "top" | "more" | "panel";
+
+const WAIVER_PLACE_TEXT: Record<AiReviewWaiverPlacement, string> = {
+  top: "上の現在の状態にある",
+  more: "上の「その他の操作」にある",
+  panel: "「公開準備」の欄の",
+};
+
+/**
+ * 承知で進むボタンが押せる状態で画面にあるか。あればその場所を返す（#5864）。**案内の有無はこの結果だけで決める。**
+ * 公開承認の契約（サーバーの`decideAiReviewWaivable`）が無い・呼び出し側が未対応・承認済み・競合中は、
+ * その名前のボタンが無いか押せないのでnull
+ */
+export function decideAiReviewWaiverPlacement(input: {
+  candidate: { phase: string; finalizeContract: { requiresAiReviewWaiver: boolean } | null } | null;
+  finalization: { caller: { supported: boolean }; approval?: { status: string } | null } | null;
+  mergeable: boolean | null;
+  /** 公開の操作を出していない（自動公開の実行中・状態が未取得） */
+  hidden: boolean;
+  placement: AiReviewWaiverPlacement;
+}): AiReviewWaiverPlacement | null {
+  const { candidate, finalization } = input;
+  if (input.hidden || input.mergeable === false || candidate === null || finalization === null) return null;
+  if (candidate.phase !== "review" || candidate.finalizeContract?.requiresAiReviewWaiver !== true) return null;
+  if (!finalization.caller.supported || finalization.approval?.status === "active") return null;
+  return input.placement;
+}
+
 /**
  * 全体レビュー欄に添える「未通過でも公開へ進める」案内（#5709）。全体レビューが最後まで行えなかった（`failed`）か
- * 要確認（`needs_check`）で、統合検証が合格（または対象外）のときだけ文を返す。**案内だけで、進めるかどうかの判定は
- * サーバー（`decideAiReviewWaivable`）が持つ。** 時間切れなどで全体レビューが通らないと、待つ以外に道が無いと読まれていた
+ * 要確認（`needs_check`）で、統合検証が合格（または対象外）で、**ボタンが画面にあるときだけ**文を返す（#5864）。
+ * 進めるかどうかの判定はサーバー（`decideAiReviewWaivable`）が持つ
  */
-export function describeAiReviewWaiverHint(aiReviewState: string, integrationState: string | null): string | null {
+export function describeAiReviewWaiverHint(
+  aiReviewState: string,
+  integrationState: string | null,
+  placement: AiReviewWaiverPlacement | null,
+): string | null {
+  if (placement === null) return null;
   if (aiReviewState !== "failed" && aiReviewState !== "needs_check") return null;
   if (integrationState !== "passed" && integrationState !== "not_applicable") return null;
-  return "全体レビューは公開の必須条件ではありません。統合検証は合格しているので、結果を承知のうえで「全体レビューの結果を承知で本番公開へ進む（公開承認）」から公開へ進めます（バンプ後のCI・統合検証は引き続き必須です）。";
+  return `全体レビューは公開の必須条件ではありません。統合検証は合格しているので、結果を承知のうえで${WAIVER_PLACE_TEXT[placement]}「${AI_REVIEW_WAIVER_BUTTON_LABEL}」から公開へ進めます（バンプ後のCI・統合検証は引き続き必須です）。`;
 }

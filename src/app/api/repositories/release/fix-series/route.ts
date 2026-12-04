@@ -22,6 +22,7 @@ import {
   createReleaseFixSeries,
   listReleaseFixSeries,
   readReleaseFixStartState,
+  stopReleaseFixSeries,
 } from "@/lib/release-fix-series-run";
 import { resumeInternal } from "@/lib/release-fix-internal-run";
 import { isReleasePullRequest } from "@/lib/release-merge-gate";
@@ -36,6 +37,7 @@ import { loadReleaseVerificationSummary } from "@/lib/release-verification-load"
  *   （サーバーが記録から読み直し、クライアントの内容を信用しない）。同じ対象は既存の系列を返す
  * - POST `action=resume_internal`: 内部確認の一時停止を再開する（予算の追加・方針の入力。#4587）。担当の解放・引き継ぎは利用者の操作にせず、エージェント側（`claim_fix`のリース失効・`release_fix`）で完結させる（#5470）
  * - POST `action=accept_extra`: 修正と無関係なdevelopの変更を含めて作り直すことを確認する
+ * - POST `action=stop_series`: 修正系列を止める（#5864）。公開承認を出せない保留を解く。Issue・PRは閉じない
  */
 
 async function findRepository(userId: string, owner: string, repo: string) {
@@ -122,6 +124,26 @@ async function handlePOST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     } catch (error) {
       console.error("[POST /api/repositories/release/fix-series accept_extra]", error);
+      return NextResponse.json({ error: "github_api_error", message: githubApiErrorMessage(error) }, { status: 502 });
+    }
+  }
+
+  if (payload.action === "stop_series") {
+    const seriesId = payload.seriesId;
+    if (typeof seriesId !== "string") return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    const owned = await db.releaseFixSeries.findFirst({ where: { id: seriesId, repositoryFullName: `${owner}/${repo}` } });
+    if (!owned) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    try {
+      const result = await stopReleaseFixSeries(seriesId, userId);
+      if (!result.ok) {
+        return NextResponse.json(
+          { error: result.error, message: "この修正系列は止められる状態ではありません。状態を取り直してください" },
+          { status: result.error === "not_found" ? 404 : 409 },
+        );
+      }
+      return NextResponse.json({ ok: true });
+    } catch (error) {
+      console.error("[POST /api/repositories/release/fix-series stop_series]", error);
       return NextResponse.json({ error: "github_api_error", message: githubApiErrorMessage(error) }, { status: 502 });
     }
   }

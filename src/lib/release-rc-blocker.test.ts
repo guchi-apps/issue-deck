@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+
+import { decideRcFixBlocker, STOP_FIX_SERIES_LABEL, type RcBlockerSeries } from "@/lib/release-rc-blocker";
+
+const held: RcBlockerSeries = {
+  id: "s1",
+  status: "awaiting_decision",
+  active: true,
+  issueNumber: 1375,
+  fixPrNumber: 1381,
+  stopReason: "内部確認: 独立レビューの指摘が残っています",
+  sourceKind: "review_finding",
+  itemTitles: ["利用許可の取り消しを再確認しない"],
+  pause: null,
+};
+
+const decide = (series: RcBlockerSeries[], titles: string[] | null = ["別の指摘"]) =>
+  decideRcFixBlocker({ phase: "review", series, currentFindingTitles: titles });
+
+describe("decideRcFixBlocker（#5864）", () => {
+  it("内部確認の保留（RC-82の状態）は、理由と「系列を止める」を主操作にする", () => {
+    const blocker = decide([held]);
+    expect(blocker?.reason).toContain("内部確認が終わっていない");
+    expect(blocker?.reason).toContain("公開承認は、この修正系列が終わるか止まるまで出ません");
+    expect(blocker?.primary.label).toBe(STOP_FIX_SERIES_LABEL);
+    expect(blocker?.others).toEqual([]);
+  });
+
+  it("系列の指摘がすべて現在の結果にあるときだけ、判断で受け入れる方法を示す", () => {
+    expect(decide([held], ["利用許可の取り消しを再確認しない", "別の指摘"])?.others.map((a) => a.kind)).toEqual(["accept_findings"]);
+    expect(decide([held], null)?.others).toEqual([]);
+  });
+
+  it("一時停止は再開を、無関係な変更の判断待ちは取り込みを主操作にする", () => {
+    const pause = { message: "稼働予算を超えました", nextAction: "予算を追加してください", autoResumable: false, resumeNeed: "budget" as const };
+    expect(decide([{ ...held, status: "fix_in_progress", pause }])?.primary).toMatchObject({ kind: "resume_internal", label: "予算を追加して再開" });
+    expect(decide([{ ...held, stopReason: "developへ無関係な変更が入りました" }])?.primary.kind).toBe("accept_extra");
+  });
+
+  it("実装中は操作不要。作り直し・再チェック中、終わった系列、公開承認より後の段階では出さない", () => {
+    expect(decide([{ ...held, status: "fix_in_progress" }])).toMatchObject({ needsUser: false, primary: { kind: "view_progress" } });
+    expect(decide([{ ...held, status: "rebuilding" }])).toBeNull();
+    expect(decide([{ ...held, status: "stopped", active: false }])).toBeNull();
+    expect(decideRcFixBlocker({ phase: "preparing", series: [held], currentFindingTitles: null })).toBeNull();
+  });
+});

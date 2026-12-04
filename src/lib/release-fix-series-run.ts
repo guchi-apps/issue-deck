@@ -56,6 +56,7 @@ import {
   RC_IMPORT_FAILURE_PREFIX,
   rcImportFailureReason,
   isReleaseFixActive,
+  isReleaseFixStoppable,
   itemFromFinding,
   parseReleaseFixStatus,
   releaseFixActiveKey,
@@ -500,6 +501,8 @@ async function stopRows(
   reason: string,
   // 知らせ方（`StopAudience`）。false・"candidate"は修正Issueへ確認待ちラベルを付けない
   audience: StopAudience = true,
+  // 人の操作で止めるとき（#5864）。省略時は巡回
+  by?: { userId: string },
 ): Promise<number> {
   // すでに同じ状態・理由なら何もしない（巡回のたびにコメントを重ねない）
   const rows = await db.releaseFixSeries.findMany({ where: { id: { in: ids } } });
@@ -525,8 +528,8 @@ async function stopRows(
       originPrNumber: row.releasePrNumber,
       originHeadSha: row.originHeadSha,
       kind,
-      actor: { kind: "system" },
-      trigger: "sweep",
+      actor: by ? { kind: "user", userId: by.userId } : { kind: "system" },
+      trigger: by ? "manual" : "sweep",
       reason,
       seriesId: row.id,
       payload: {
@@ -1320,6 +1323,28 @@ export async function runReleaseFixSweep(options: { hostName?: string | null } =
     }
   }
   return result;
+}
+
+const STOPPED_BY_USER_REASON =
+  "ユーザーがこの修正系列を止めました（#5864）。この修正の候補への取り込み・候補の更新は行いません。" +
+  "実行中のセッションは止まらず、developへ取り込み済みの修正PRはそのまま残ります。不要なら修正Issueを閉じてください";
+
+/**
+ * 利用者が画面から修正系列を止める（#5864）。系列が進行中のままだと公開承認が出ないため、
+ * 保留の解き方の1つとして用意する。Issue・PRは閉じない。作り直し・再チェック中は止めない
+ */
+export async function stopReleaseFixSeries(
+  seriesId: string,
+  userId: string,
+): Promise<{ ok: true } | { ok: false; error: "not_found" | "not_stoppable" }> {
+  const row = await db.releaseFixSeries.findUnique({ where: { id: seriesId } });
+  if (!row) return { ok: false, error: "not_found" };
+  if (!isReleaseFixStoppable(row.status)) return { ok: false, error: "not_stoppable" };
+  const access = await repositoryToken(row.repositoryFullName);
+  if (!access) return { ok: false, error: "not_found" };
+  // 利用者自身の操作なので、修正Issueへ確認待ちは付けない（以前の停止で付いた札は外れる）
+  const changed = await stopRows(access, [row.id], "stopped", STOPPED_BY_USER_REASON, false, { userId });
+  return changed > 0 ? { ok: true } : { ok: false, error: "not_stoppable" };
 }
 
 /**

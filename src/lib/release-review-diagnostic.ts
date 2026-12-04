@@ -151,7 +151,7 @@ const TURN_LIMIT_REPEATED_ACTION = (maxTurns: number | null): string =>
   `上限を引き上げて${maxTurns ? `（${maxTurns}ターン）` : ""}自動でやり直しても、AIが確認を終えられませんでした。同じ差分のまま再実行しても同じ結果になりやすいです。原因は、1バッチの差分が大きすぎるか、ターン数の上限が小さすぎることです。DeskMiniの\`ISSUE_DECK_RELEASE_REVIEW_DIFF_BUDGET_BYTES\`を下げてバッチを小さくするか、\`ISSUE_DECK_RELEASE_REVIEW_MAX_TURNS\`・\`ISSUE_DECK_RELEASE_REVIEW_RETRY_MAX_TURNS\`を上げてから再実行してください。`;
 
 const TIMEOUT_REPEATED_ACTION =
-  "自動で1回やり直しても時間切れでした。完了したバッチは保存済みで、再実行すると失敗したバッチから続けます。全体レビューは公開の必須条件ではないため、統合検証が合格していれば「全体レビューの結果を承知で本番公開へ進む（公開承認）」で公開へ進めます。";
+  "自動で1回やり直しても時間切れでした。完了したバッチは保存済みで、再実行すると失敗したバッチから続けます。全体レビューは公開の必須条件ではないため、統合検証が合格し、ほかに止めるものが無ければ、結果を承知で公開へ進む操作が公開準備の側に出ます。";
 
 const STAGE_LABEL: Record<ReviewDiagnosticStage, string> = {
   prepare: "準備",
