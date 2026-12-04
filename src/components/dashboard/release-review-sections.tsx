@@ -9,8 +9,9 @@ import {
   describeStall,
   findingTags,
 } from "@/lib/release-review-contract-view";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, useContext } from "react";
 import { isReleaseCandidateHeadRef } from "@/lib/release-branch";
+import { ReleaseWaiverPlacementContext } from "@/components/dashboard/release-read-only";
 import { describeAiReviewWaiverHint } from "@/lib/release-rc-action";
 import { ChevronRight, ExternalLink, Loader2, RotateCcw } from "lucide-react";
 
@@ -721,7 +722,8 @@ function AiReviewSection({
   const stuck = recovery !== null;
   const diagnosticView = executionFailed ? describeReleaseReviewDiagnostic(section.diagnostic) : null;
   // 全体レビューは公開の必須条件ではない（#4807）。止めているのが全体レビューだけなら、承知で進む道があることを示す（#5709）
-  const waiverHint = describeAiReviewWaiverHint(section.state, integration?.state ?? null);
+  const waiverPlacement = useContext(ReleaseWaiverPlacementContext);
+  const waiverHint = describeAiReviewWaiverHint(section.state, integration?.state ?? null, waiverPlacement);
   // 統合検証の証跡から見た共通の段階（#4664）。上部バッジ・本番確認と同じ名前を見出しに出す
   const stage = section.stage;
   const stageHead: SectionHead | null =
@@ -985,10 +987,13 @@ function AiReviewSection({
             </div>
           )}
           {section.previousRun && (
-            <p className="text-muted-foreground" data-testid="review-previous-run">
-              前回の結果（履歴・現在の結果ではありません）: {clock(section.previousRun.at)}・
-              {section.previousRun.unverifiedScope ? `未確認範囲あり（${section.previousRun.unverifiedScope}）` : section.previousRun.state}
-            </p>
+            <details className="text-muted-foreground" data-testid="review-previous-run">
+              <summary className="cursor-pointer">前回の結果（履歴・現在の結果ではありません）</summary>
+              <p className="mt-0.5 break-words">
+                {clock(section.previousRun.at)}・
+                {section.previousRun.unverifiedScope ? `未確認範囲あり（${section.previousRun.unverifiedScope}）` : section.previousRun.state}
+              </p>
+            </details>
           )}
           <ReviewContractPanel
             section={section}
@@ -1164,6 +1169,7 @@ function AiReviewSection({
               sourceKind="review_finding"
               findings={fixCandidates}
               excludedFindingIds={fixExcludedIds}
+              fixNowIds={fixNowIds}
               suggestionsFrom={section.findings.length}
               onDone={onFixCreated}
             />
@@ -1217,13 +1223,13 @@ function ReviewContractPanel({
               <dd>{review.fixDiffFileCount} ファイル</dd>
             </>
           )}
-          {review.recheckScope && (
-            <>
-              <dt className="text-muted-foreground">再確認した範囲</dt>
-              <dd className="whitespace-pre-wrap">{review.recheckScope}</dd>
-            </>
-          )}
         </dl>
+      )}
+      {review.mode === "rereview" && review.recheckScope && (
+        <details data-testid="review-recheck-scope">
+          <summary className="cursor-pointer text-muted-foreground">再確認した範囲</summary>
+          <p className="mt-0.5 whitespace-pre-wrap break-words">{review.recheckScope}</p>
+        </details>
       )}
       {!review.legacy && (
         <ul className="flex flex-col gap-0.5">
@@ -1620,6 +1626,7 @@ export function ReleaseReviewSections({
   hideOverview = false,
   hideGuidance = false,
   autoRunning = false,
+  blockerPhase,
   previousResults: previousResultsProp,
   publishBlock,
   autoStopped,
@@ -1654,6 +1661,8 @@ export function ReleaseReviewSections({
    * ブロック理由を重ねず、各区分（指摘・ログ）だけを残す
    */
   autoRunning?: boolean;
+  /** 上部に「止まっている理由」を出している候補の段階（#5864） */
+  blockerPhase?: string;
   previousResults?: boolean;
   /** 上部の要約へ渡す、公開へ進めない理由（#5774） */
   publishBlock?: { next: RcPublishNext; message: string } | null;
@@ -1719,6 +1728,7 @@ export function ReleaseReviewSections({
           verificationError={verificationError ?? null}
           publishBlock={publishBlock}
           autoStopped={autoStopped}
+          blockerPhase={blockerPhase}
           changes={changes}
           reloadToken={fixTick}
           onPreviousResultsChange={setPreviousResults}
@@ -1745,6 +1755,8 @@ export function ReleaseReviewSections({
         previousResults ? (
           <details className="border-b px-3 py-1.5" data-testid="release-previous-results">
             <summary className="cursor-pointer text-muted-foreground">修正前のリリース・検証履歴（現在の結果ではありません）</summary>
+            {/* 履歴の中では、現在の操作を案内しない */}
+            <ReleaseWaiverPlacementContext.Provider value={null}>
             <div className="mt-1 opacity-80">
               <IntegrationSection
                 section={shownVerification.integration}
@@ -1762,6 +1774,7 @@ export function ReleaseReviewSections({
                 nowMs={nowMs}
               />
             </div>
+            </ReleaseWaiverPlacementContext.Provider>
           </details>
         ) : (
           <>
@@ -1864,7 +1877,9 @@ export function ConnectedReleaseReviewSections({
   autoStopped,
   hideGuidance,
   autoRunning,
+  blockerPhase,
 }: {
+  blockerPhase?: string;
   hideGuidance?: boolean;
   autoRunning?: boolean;
   publishBlock?: { next: RcPublishNext; message: string } | null;
@@ -1900,6 +1915,7 @@ export function ConnectedReleaseReviewSections({
       autoStopped={autoStopped}
       hideGuidance={hideGuidance}
       autoRunning={autoRunning}
+      blockerPhase={blockerPhase}
       verification={verification}
       verificationError={error}
       changes={changes}

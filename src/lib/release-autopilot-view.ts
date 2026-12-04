@@ -38,6 +38,8 @@ export type AutoPublishViewInput = {
   importing: boolean;
   /** 候補の修正が待っても進まず止まっている（#5773） */
   stalledFix?: { issueNumber: number; reason: string | null } | null;
+  /** 承知で公開へ進むボタンを出せる契約があるか（#5864）。falseならそのボタンを案内しない。省略時は従来どおり */
+  waiverAvailable?: boolean;
   /** 本番の稼働確認が止まっている */
   productionStopped: boolean;
   /** 稼働確認が止まった理由。内訳に出す */
@@ -173,6 +175,10 @@ function reviewWaiverNote(code: string | null, phase: string, verification: Rele
 const WAIVER_REPEAT_NOTE =
   "指摘の扱いを変えないまま再開しても同じ理由で止まるため、再開ボタンは出していません。公開するには、下の公開準備の欄の「全体レビューの結果を承知で本番公開へ進む（公開承認）」を押してください。指摘を直してから公開する場合は、扱いを「今回直す」に変えると自動公開を再開できます。";
 
+/** 上と同じ停止で、承知で進むボタンが出せない間（#5864）。画面に無いボタンを案内しない */
+const WAIVER_REPEAT_BLOCKED_NOTE =
+  "指摘の扱いを変えないまま再開しても同じ理由で止まるため、再開ボタンは出していません。指摘を直してから公開する場合は、扱いを「今回直す」に変えると自動公開を再開できます。";
+
 /** 実行先の問題の停止は合格すると自動で公開まで進む（#5784）ので、停止中でも予告して止められるようにする（#5809） */
 const AUTO_RESUME_NOTE =
   "統合検証が合格すると、自動で再開して本番へ公開します（全体レビューの指摘が残る場合などは再開しません）。公開しない場合は「自動公開を止める」を押してください。";
@@ -249,7 +255,13 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
             change?.resumable ? change.note : auto.stopReason,
             block,
             rerunBlocked ? INTEGRATION_PENDING_NOTE : null,
-            waiverRepeats ? WAIVER_REPEAT_NOTE : reviewWaiverNote(code, input.phase, input.verification),
+            waiverRepeats
+              ? input.waiverAvailable === false
+                ? WAIVER_REPEAT_BLOCKED_NOTE
+                : WAIVER_REPEAT_NOTE
+              : input.waiverAvailable === false
+                ? null
+                : reviewWaiverNote(code, input.phase, input.verification),
             awaitsResume ? AUTO_RESUME_NOTE : null,
           ]
             .filter(Boolean)
@@ -265,7 +277,7 @@ export function describeAutoPublishView(input: AutoPublishViewInput): AutoPublis
     return {
       mode: "stopped",
       headline: "修正が止まっています",
-      note: [stalledFix.reason, `修正Issue #${stalledFix.issueNumber} か、下の修正の欄で確認してください。`].filter(Boolean).join(" "),
+      note: [stalledFix.reason, `修正Issue #${stalledFix.issueNumber} か、修正の欄で確認してください。`].filter(Boolean).join(" "),
       steps,
       hideManual: false,
       canStop: true,

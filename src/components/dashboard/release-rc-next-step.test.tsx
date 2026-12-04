@@ -22,8 +22,12 @@ describe("ReleaseRcNextStep（#4635）", () => {
     expect(text()).toContain("再実行");
   });
   it("合格後は公開準備へ", () => {
-    render(<ReleaseRcNextStep candidate={candidate("ready_to_prepare")} />);
+    render(<ReleaseRcNextStep candidate={candidate("ready_to_prepare")} canStart />);
     expect(text()).toContain("本番公開へ進む（公開承認）");
+  });
+  it("公開承認のボタンが画面に無ければ、ボタン名を案内しない（#5864）", () => {
+    render(<ReleaseRcNextStep candidate={candidate("ready_to_prepare")} />);
+    expect(text()).not.toContain("本番公開へ進む（公開承認）");
   });
   it("記録との食い違いがあるときは自動で進むと言わない", () => {
     render(<ReleaseRcNextStep candidate={candidate("awaiting_verification", "候補のPRを取得できませんでした")} />);

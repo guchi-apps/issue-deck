@@ -31,6 +31,7 @@ export function autoPublishViewOf(
     importing: candidate.revisions.some((revision) => revision.status === "requested"),
     productionStopped: Boolean(candidate.production?.stopReason),
     stalledFix: candidate.stalledFix,
+    waiverAvailable: candidate.finalizeContract?.requiresAiReviewWaiver === true,
     productionStopReason: candidate.production?.stopReason ?? null,
     verification,
     nowMs,
