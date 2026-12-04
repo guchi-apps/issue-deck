@@ -33,6 +33,8 @@ function publication(extra: Partial<PublicationView> = {}): PublicationView {
     finishedAt: null,
     checks: [],
     events: [],
+    stepTimes: {},
+    fixApplied: false,
     ...extra,
   };
 }
@@ -53,7 +55,7 @@ describe("publishScreenState（#5715）", () => {
 });
 
 describe("PublishRepositoryScreen（#5715）", () => {
-  it("公開前は未公開の変更と版の上げ方を出し、選んだ上げ方で「公開する」を送る", () => {
+  it("公開前は未公開の変更を出し、版は自動のまま「公開する」を送る", () => {
     const run = vi.fn();
     vi.spyOn(window, "confirm").mockReturnValue(true);
     render(
@@ -66,9 +68,9 @@ describe("PublishRepositoryScreen（#5715）", () => {
     );
     expect(screen.getByText("公開前")).toBeTruthy();
     expect(screen.getByText("画面を直す")).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: "マイナー 1.5.0" }));
+    expect(screen.queryByRole("radiogroup")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "公開する" }));
-    expect(run).toHaveBeenCalledWith("start", { bump: "minor" });
+    expect(run).toHaveBeenCalledWith("start", { bump: null });
   });
 
   it("進行中は工程と中止を出し、「公開する」は出さない", () => {
@@ -78,6 +80,21 @@ describe("PublishRepositoryScreen（#5715）", () => {
     expect(screen.getByRole("list", { name: "公開の工程" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "中止" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "公開する" })).toBeNull();
+  });
+
+  it("確認待ちは担当（承認）の札と主操作を出す（#5867）", () => {
+    const run = vi.fn();
+    render(
+      <PublishRepositoryScreen
+        flow={flow(publication({ status: "your_turn", step: "final", needsConfirm: true, reason: "確認が必要です" }), run)}
+        productionVersion="1.4.2"
+        pendingChanges={[]}
+        titleOf={() => null}
+      />,
+    );
+    expect(screen.getByTestId("release-journey-owner").textContent).toBe("担当: あなた・承認");
+    fireEvent.click(screen.getByRole("button", { name: "確認して公開を続ける" }));
+    expect(run).toHaveBeenCalledWith("confirm");
   });
 
   it("完了は公開した版と内容・起票した作業を出す", () => {
