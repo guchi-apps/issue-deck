@@ -870,11 +870,14 @@ export function ReleaseFixInternalReview({
   current,
   repositoryFullName,
   onChanged,
+  hideResume = false,
 }: {
   current: ReleaseFixSeriesView;
-  /** 再開・引き継ぎの操作を出すときに渡す。省くと表示だけ */
+  /** 再開・引き継ぎ・指摘の受け入れの操作を出すときに渡す。省くと表示だけ */
   repositoryFullName?: string;
   onChanged?: () => void;
+  /** 再開の操作を別の場所（`ReleaseRcBlockerCard`）が持つとき */
+  hideResume?: boolean;
 }) {
   const readOnly = useReleaseReadOnly();
   const internal = current.internal;
@@ -971,7 +974,7 @@ export function ReleaseFixInternalReview({
       <p className="break-words text-[10.5px] text-muted-foreground" data-testid="release-fix-internal-assignee">
         担当: {internal.assignee.name ? `${internal.assignee.name}${internal.assignee.leaseActive ? "" : "（応答なし）"}` : "なし"}
       </p>
-      {repositoryFullName && (pause || internal.assignee.name) && (
+      {!hideResume && repositoryFullName && (pause || internal.assignee.name) && (
         <InternalResumeControls repositoryFullName={repositoryFullName} issueNumber={current.issueNumber} internal={internal} onChanged={onChanged} />
       )}
     </div>
@@ -1045,10 +1048,12 @@ export function ReleaseFixSummary({
         (blockerShown ? (
           current.internal?.required && (
             <details data-testid="release-fix-internal-collapsed">
-              <summary className="cursor-pointer text-muted-foreground hover:text-foreground">内部確認の詳細（修正Issue #{current.issueNumber}）</summary>
+              <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                内部確認の詳細{current.internal.findings.some((f) => f.status !== "resolved") ? "・指摘の受け入れ" : ""}（修正Issue #{current.issueNumber}）
+              </summary>
               <div className="mt-1.5">
-                {/* 再開の操作は上部のカードが持つので、ここは表示だけ */}
-                <ReleaseFixInternalReview current={current} />
+                {/* 再開の操作は上部のカードが持つので出さない。指摘の受け入れ・取り消しはカードに無いのでここに出す */}
+                <ReleaseFixInternalReview current={current} repositoryFullName={state.repositoryFullName} onChanged={state.reload} hideResume />
               </div>
             </details>
           )
