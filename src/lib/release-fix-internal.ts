@@ -25,7 +25,11 @@ export const INTERNAL_MAX_ATTEMPTS = 60;
 
 export type InternalReviewVerdict = "pass" | "findings";
 export type InternalTestState = "passed" | "failed";
-export type InternalFindingStatus = "open" | "resolved";
+/** `accepted`は利用者が「直さずに受け入れる」と判断した指摘（#5863）。解消（`resolved`）とは区別し、合否では未解決に数えない */
+export type InternalFindingStatus = "open" | "resolved" | "accepted";
+
+/** 受け入れ・取り消しができる系列の状態。候補の作り直しが始まった後は、取り込んだ内容を戻せないので受け付けない（#5863） */
+export const INTERNAL_ACCEPTABLE_SERIES_STATUSES: readonly string[] = ["issue_created", "fix_in_progress", "fix_merged", "awaiting_decision"];
 
 export type InternalRoundRecord = {
   round: number;
@@ -146,11 +150,14 @@ export function evaluateInternalGate(input: {
   const latest = [...input.rounds].sort((a, b) => b.round - a.round)[0];
   if (!latest || latest.reviewVerdict === null || latest.reviewTargetSha === null) return fail("no_review");
   if (input.currentSha === null || latest.reviewTargetSha !== input.currentSha) return fail("review_target_changed", latest.reviewTargetSha);
-  if (latest.reviewVerdict === "findings" || input.findings.some((f) => f.status === "open")) return fail("open_findings", latest.reviewTargetSha);
+  // 指摘ありのレビューでも、残りを利用者がすべて受け入れていれば先へ進む（#5863）。取り消せば`open`へ戻り、また不合格になる
+  const acceptedCount = input.findings.filter((f) => f.status === "accepted").length;
+  if (input.findings.some((f) => f.status === "open") || (latest.reviewVerdict === "findings" && acceptedCount === 0)) return fail("open_findings", latest.reviewTargetSha);
   if (latest.testState === null) return fail("tests_not_run", latest.reviewTargetSha);
   if (latest.testState === "failed") return fail("tests_failed", latest.reviewTargetSha);
   if (latest.testTargetSha !== input.currentSha) return fail("tests_target_changed", latest.reviewTargetSha);
-  return { complete: true, blocker: null, targetSha: input.currentSha, message: "独立レビュー・テストが同じ対象で完了しています" };
+  const note = acceptedCount > 0 ? `（利用者が受け入れた指摘${acceptedCount}件を除く）` : "";
+  return { complete: true, blocker: null, targetSha: input.currentSha, message: `独立レビュー・テストが同じ対象で完了しています${note}` };
 }
 
 /**
@@ -171,7 +178,8 @@ export function decideInternalStop(input: {
   const latest = reviewed[reviewed.length - 1];
   const overBudget = input.activeMinutes >= input.budgetMinutes;
   // 最新のレビューが合格なら停滞ではない（テスト待ち）。予算だけを見る
-  if (latest?.reviewVerdict === "pass") return overBudget ? { stop: true, reason: "budget_reached", detail: String(input.budgetMinutes) } : { stop: false };
+  const settledByAcceptance = input.findings.some((f) => f.status === "accepted") && !input.findings.some((f) => f.status === "open");
+  if (latest?.reviewVerdict === "pass" || (latest && settledByAcceptance)) return overBudget ? { stop: true, reason: "budget_reached", detail: String(input.budgetMinutes) } : { stop: false };
 
   const tailSize = INTERNAL_NO_PROGRESS_ROUNDS + 1;
   const tail = reviewed.slice(-tailSize);
@@ -201,7 +209,7 @@ export function nextFindingKey(existingKeys: readonly string[]): string {
 export type ReviewReport = {
   verdict: InternalReviewVerdict;
   /** 新しく見つかった指摘 */
-  newFindings: { title: string; detail?: string | null }[];
+  newFindings: { title: string; detail?: string | null; checkId?: string | null }[];
   /** 今回も解消していない既存の指摘（再発として数える。すでに`resolved`なら再オープン） */
   stillOpen: string[];
   /** 今回の確認で解消を確かめた指摘と、その根拠 */
@@ -211,15 +219,17 @@ export type ReviewReport = {
 /** レビュー報告の整合性。`pass`なのに指摘が残る、`findings`なのに指摘が無い報告を弾く */
 export function validateReviewReport(report: ReviewReport, current: readonly InternalFindingRecord[]): string | null {
   const open = new Set(current.filter((f) => f.status === "open").map((f) => f.key));
+  // 利用者が受け入れた指摘（#5863）は、今回も残っていると報告されても未解決に戻さない
+  const accepted = new Set(current.filter((f) => f.status === "accepted").map((f) => f.key));
   for (const r of report.resolved) open.delete(r.key);
-  for (const key of report.stillOpen) open.add(key);
+  for (const key of report.stillOpen) if (!accepted.has(key)) open.add(key);
   const known = new Set(current.map((f) => f.key));
   for (const key of [...report.stillOpen, ...report.resolved.map((r) => r.key)]) {
     if (!known.has(key)) return `未知の指摘ID ${key} です`;
   }
   const remaining = open.size + report.newFindings.length;
   if (report.verdict === "pass" && remaining > 0) return "verdictがpassですが、未解決の指摘が残っています。解消の根拠を報告するか、verdictをfindingsにしてください";
-  if (report.verdict === "findings" && remaining === 0) return "verdictがfindingsですが、未解決の指摘がありません";
+  if (report.verdict === "findings" && remaining === 0 && !report.stillOpen.some((key) => accepted.has(key))) return "verdictがfindingsですが、未解決の指摘がありません";
   if (report.resolved.some((r) => r.resolution.trim() === "")) return "解消の根拠（resolution）が空です";
   return null;
 }
@@ -256,7 +266,7 @@ export function accrueActiveSeconds(input: { activeSeconds: number; lastActivity
 
 export type InternalAttempt = {
   at: string;
-  kind: "claim" | "handover" | "release" | "pause" | "resume";
+  kind: "claim" | "handover" | "release" | "pause" | "resume" | "accept" | "withdraw_accept";
   by: string | null;
   detail: string | null;
   sha: string | null;
