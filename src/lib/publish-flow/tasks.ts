@@ -15,6 +15,8 @@ import { reviewFindingId } from "@/lib/release-review-result";
 type Context = { owner: string; repo: string; token: string };
 
 const MANUAL_STEP_LABEL = "71.manual-step";
+/** `filePostRelease`が起票するIssueの題の先頭。自動起動（`post-release-launch.ts`）の対象はこの題だけ */
+export const POST_RELEASE_TITLE_PREFIX = "公開後に対応すること";
 
 /** 本文の目印を持つopenなIssue。無ければnull */
 async function findOpenIssue(repositoryFullName: string, marker: string): Promise<number | null> {
@@ -124,7 +126,7 @@ export async function filePostRelease(
     }
   }
   if (fresh.length === 0) return null;
-  const title = `公開後に対応すること（${publication.branch}）`;
+  const title = `${POST_RELEASE_TITLE_PREFIX}（${publication.branch}）`;
   const lines = (list: typeof fresh) => list.map((f) => `${f.line} ${itemMarker(f.key)}`);
 
   const marker = followUpMarker(publication.id, "post-release");
