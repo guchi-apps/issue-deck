@@ -34,6 +34,7 @@ type AutoRepairLoop = {
 
 const STOP_REASON_LABEL: Record<string, string> = {
   user_action_required: "判断や実機確認が必要な指摘が残っています。内容を確認し、方針をコメントしてから「PRを自動修正」で再実行してください。",
+  release_fix_conflict: "リリース候補の修正PRはコンフリクトを自動解消しません。修正Issueのコメントの手順で担当セッションが解消してから、必要なら「PRを自動修正」で再実行してください。",
   max_rounds_reached: "自動修正が上限の3回に達しました。残る指摘を確認し、方針をコメントするか手動で修正してください。",
   repeated_problem: "修正後もHEADが変わらず、同じ問題が残っています。指摘内容を確認し、方針をコメントしてから再実行してください。",
   pull_request_closed: "Pull Requestがクローズされました。",

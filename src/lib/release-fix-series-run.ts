@@ -9,10 +9,8 @@ import {
   requestRcImport,
 } from "@/lib/release-rc-run";
 
-import { parseClaudeLocalModel, parseCodexLocalModel, resolveAiExecutionAgent } from "@/lib/app-settings";
 import { db } from "@/lib/db";
 import { removeCheckUserWithReason } from "@/lib/dispatch/check-user-labels";
-import { enqueueDispatchJob } from "@/lib/dispatch/jobs";
 import { fetchPullRequest } from "@/lib/github/actions-api";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import {
@@ -35,6 +33,7 @@ import {
 } from "@/lib/github/release-api";
 import { pullRequestRollupKey } from "@/lib/github/check-rollup";
 import { releaseWorkflowExists } from "@/lib/github/release-workflow-cache";
+import { enqueueFixImplementation } from "@/lib/release-fix-dispatch";
 import { RELEASE_PREP_RUNNING_SERIES_STATUSES } from "@/lib/release-prep-state";
 import { isUniqueConstraintError } from "@/lib/prisma-error";
 import { buildReleaseFixConflictComment, releaseFixConflictMarker } from "@/lib/release-fix-conflict";
@@ -67,6 +66,7 @@ import {
   releaseFixStepIndex,
   reviewFindingKey,
   RELEASE_FIX_STATUS_LABEL,
+  RELEASE_FIX_STOPPABLE_STATUSES,
   REBUILD_FAILURE_REASONS,
   type RcImportFailureStage,
   type ReleaseFixCauseClass,
@@ -510,12 +510,25 @@ async function stopRows(
 ): Promise<number> {
   // すでに同じ状態・理由なら何もしない（巡回のたびにコメントを重ねない）
   const rows = await db.releaseFixSeries.findMany({ where: { id: { in: ids } } });
-  const fresh = rows.filter((row) => row.status !== status || row.stopReason !== reason);
+  const targets = rows.filter(
+    (row) =>
+      (row.status !== status || row.stopReason !== reason) &&
+      // 利用者が止めた系列と終わった系列は、巡回の古い読み取りで上書きしない（#5875）
+      row.status !== "superseded" &&
+      !(row.status === "stopped" && row.stopReason === STOPPED_BY_USER_REASON) &&
+      // 利用者の停止は、直前に作り直しが始まっていたら効かせない
+      (!by || isReleaseFixStoppable(row.status)),
+  );
+  // 読んだ状態のままの行だけを書き換える。その間に動いた行は知らせない
+  const fresh: ReleaseFixSeries[] = [];
+  for (const row of targets) {
+    const moved = await db.releaseFixSeries.updateMany({
+      where: { id: row.id, status: row.status },
+      data: { status, stopReason: reason, ...(status === "awaiting_decision" ? {} : { activeKey: null }) },
+    });
+    if (moved.count > 0) fresh.push(row);
+  }
   if (fresh.length === 0) return 0;
-  await db.releaseFixSeries.updateMany({
-    where: { id: { in: fresh.map((row) => row.id) } },
-    data: { status, stopReason: reason, ...(status === "awaiting_decision" ? {} : { activeKey: null }) },
-  });
   await notifyStop(ctx, fresh, status, reason, audience);
   // 止まっていた系列が、利用者の手の要らない止まり方（置き換え・候補側の確認待ち・判断済み）へ移るなら、
   // 以前の停止でこの系列が付けた確認待ちを外す（#5130）。他理由の札は`removeCheckUserWithReason`のガードが残す
@@ -591,16 +604,14 @@ async function observeFixPullRequests(
       result.push({ ...row, fixPrMergedAt: row.fixPrMergedAt ?? mergedAt });
       continue;
     }
-    result.push(
-      await db.releaseFixSeries.update({
-        where: { id: row.id },
-        data: {
-          fixPrNumber: target.number,
-          ...(mergedAt ? { fixPrMergedAt: mergedAt } : {}),
-          ...(nextStatus ? { status: nextStatus } : {}),
-        },
-      }),
-    );
+    const data = {
+      fixPrNumber: target.number,
+      ...(mergedAt ? { fixPrMergedAt: mergedAt } : {}),
+      ...(nextStatus ? { status: nextStatus } : {}),
+    };
+    // 読んだ後に利用者が止めるなどして状態が動いた系列は、この巡回では扱わない（#5875）
+    const moved = await db.releaseFixSeries.updateMany({ where: { id: row.id, status: row.status }, data });
+    if (moved.count > 0) result.push({ ...row, ...data });
   }
   return { rows: result, closedUnmerged, prHeadShas, openPrs };
 }
@@ -773,12 +784,23 @@ async function sweepGroup(repositoryFullName: string, releasePrNumber: number, r
   // 二重の作り直しを止める。条件付き更新で取れた系列だけが進める（再起動・同時巡回・重複イベントに耐える）
   const claimedAt = new Date();
   const claim = await db.releaseFixSeries.updateMany({
-    where: { id: { in: decision.seriesIds }, rebuildClaimedAt: null },
+    where: {
+      id: { in: decision.seriesIds },
+      rebuildClaimedAt: null,
+      // 読んだ後に利用者が止めた系列を`rebuilding`へ戻さない（#5875）
+      OR: [{ status: { in: [...RELEASE_FIX_STOPPABLE_STATUSES] } }, { status: "stopped", stopReason: NOTHING_TO_ADD_REASON }],
+    },
     data: { status: "rebuilding", rebuildClaimedAt: claimedAt, stopReason: null },
   });
   if (claim.count !== decision.seriesIds.length) {
-    // 一部だけ取れた＝別の巡回が先に進めている。こちらは何もしない
-    return { rebuilt: false, changed: claim.count };
+    // 一部だけ取れた＝別の巡回が先に進めたか、利用者が一部を止めた。取れた分は戻して次の巡回で判断し直す
+    for (const row of observed.filter((r) => decision.seriesIds.includes(r.id))) {
+      await db.releaseFixSeries.updateMany({
+        where: { id: row.id, status: "rebuilding", rebuildClaimedAt: claimedAt },
+        data: { status: row.status, rebuildClaimedAt: null, stopReason: row.stopReason },
+      });
+    }
+    return { rebuilt: false, changed: 0 };
   }
 
   const issues = observed.map((row) => `#${row.issueNumber}`).join("、");
@@ -1283,23 +1305,6 @@ async function startContinuation(ctx: SweepContext, series: ReleaseFixSeries, ho
   const reason = `修正Issueの実装を自動で起動できませんでした（${enqueued.message}）。Issue詳細の「修正を開始」から起動してください`;
   if (series.stopReason === reason) return;
   await stopRows(ctx, [series.id], "stopped", reason);
-}
-
-/** 修正Issueの実装を、既定のエージェント・モデルでこのホストへ積む */
-async function enqueueFixImplementation(series: ReleaseFixSeries, hostName: string) {
-  const setting = await db.appSetting.findUnique({
-    where: { id: 1 },
-    select: { defaultDispatchAgent: true, aiExecutionProvider: true, claudeLocalModel: true, codexModel: true },
-  });
-  return enqueueDispatchJob({
-    repositoryFullName: series.repositoryFullName,
-    issueNumber: series.issueNumber,
-    hostName,
-    agent: resolveAiExecutionAgent(setting?.defaultDispatchAgent, setting?.aiExecutionProvider),
-    claudeModel: parseClaudeLocalModel(setting?.claudeLocalModel),
-    codexModel: parseCodexLocalModel(setting?.codexModel),
-    requestedByUserId: series.createdByUserId,
-  });
 }
 
 /** 進行中の系列を1回分進める。poller（`scripts/subpc-dispatch-poller.sh`）が定期的に呼ぶ */

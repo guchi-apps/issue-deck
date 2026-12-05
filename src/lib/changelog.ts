@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.122.2",
+    date: "2026-12-05",
+    changes: [
+      "公開画面に前の状態の表示が残る問題を直し、公開が止まったときの案内をわかりやすくしました。リリースの自動修正で、停止操作が競合したときや止まった修正の取りこぼしが起きる問題も直しました。",
+    ],
+  },
+  {
     version: "8.122.1",
     date: "2026-12-05",
     changes: [

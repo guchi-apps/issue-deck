@@ -76,7 +76,20 @@ type Current = {
 
 function currentOf(p: PublicationView): Current | null {
   if (p.status === "done" || p.status === "cancelled") return null;
-  // 開いた「デプロイ失敗」の質問がある間は、状態が進行中でも要修正。再実行がまた失敗しても進行中のまま残る
+  // 「デプロイ失敗」の質問が開いたまま進行中なのは、デプロイの再実行中（また失敗すれば「あなたの番」へ戻る）。
+  // 戻すデプロイの起動を確かめられていない間は、失敗のまま出す
+  const redeploying = p.question?.kind === "deploy_failed" && p.status === "running" && !p.rollbackUnconfirmed;
+  if (redeploying) {
+    return {
+      step: "release",
+      state: "running",
+      attention: null,
+      owner: "auto",
+      label: "本番反映を再実行中",
+      short: "再実行中",
+      next: "成功を確認すると先へ進みます。また失敗した場合は、どうするかの回答を待ちます",
+    };
+  }
   if (p.question?.kind === "deploy_failed") {
     return {
       step: "release",
@@ -144,8 +157,13 @@ function currentOf(p: PublicationView): Current | null {
     attention: null,
     label: `${labelOf(step)}で止まっています`,
     short: "停止",
-    next: p.merged ? "原因が解消すると自動で続きます" : "原因が解消すると自動で続きます。続けない場合は中止できます",
+    next: stoppedNext(p),
   };
+}
+
+function stoppedNext(p: PublicationView): string {
+  if (p.autoResume) return p.merged ? "原因が解消すると自動で続きます" : "原因が解消すると自動で続きます。続けない場合は中止できます";
+  return p.merged ? "自動では続きません。理由を確認して対応してください" : "自動では続きません。理由を確認して対応するか、中止してください";
 }
 
 function noteOf(p: PublicationView): string | null {

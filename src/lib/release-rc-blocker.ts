@@ -19,6 +19,8 @@ export type RcBlockerSeries = {
   stopReason: string | null;
   sourceKind: string;
   itemTitles: readonly string[];
+  /** 内部確認の未解決の指摘の件数。確認を求めない系列は0 */
+  openInternalFindings?: number;
   /** 内部確認の欄（再開ボタンのある場所）が画面に出るときの一時停止。無ければnull */
   pause: { message: string; nextAction: string; autoResumable: boolean; resumeNeed: InternalResumeNeed } | null;
 };
@@ -40,6 +42,8 @@ export type RcBlockerActionKind =
   | "start_fix"
   /** この修正系列を止める */
   | "stop_series"
+  /** 内部確認の指摘を直さずに受け入れる（カード内に内部確認の欄を開く） */
+  | "accept_internal"
   /** 指摘ごとの判断で受け入れる（下の全体レビュー欄へ移動する） */
   | "accept_findings"
   /** 自動で進むので、進捗を見るだけ */
@@ -95,6 +99,19 @@ export function decideRcFixBlocker(input: {
       ]
     : [];
 
+  const openInternal = series.openInternalFindings ?? 0;
+  // 内部確認の一時停止・保留は、未解決の指摘を受け入れても解ける（#5875）
+  const acceptInternal: RcBlockerAction[] =
+    openInternal > 0
+      ? [
+          {
+            kind: "accept_internal",
+            label: "内部確認の指摘を受け入れる",
+            effect: `未解決の指摘${openInternal}件を、理由を付けて直さずに受け入れます。レビューとテストが同じ内容で完了していれば取り込みます`,
+          },
+        ]
+      : [];
+
   const base = {
     seriesId: series.id,
     issueNumber: series.issueNumber,
@@ -111,7 +128,7 @@ export function decideRcFixBlocker(input: {
       reason: `修正の内部確認が一時停止しています（${issue}）。${suffix}`,
       needsUser: true,
       primary: { kind: "resume_internal", label: resumeButtonLabel(series.pause), effect: "内部確認を続けます。終わると修正を候補へ取り込みます" },
-      others: [stop, ...accept],
+      others: [stop, ...acceptInternal, ...accept],
     };
   }
   if (series.status === "awaiting_decision" && isInternalHoldReason(series.stopReason)) {
@@ -120,7 +137,7 @@ export function decideRcFixBlocker(input: {
       reason: `修正の内部確認が終わっていないため、修正を候補へ反映できずに保留しています（${issue}）。${suffix}`,
       needsUser: true,
       primary: stop,
-      others: accept,
+      others: [...acceptInternal, ...accept],
     };
   }
   if (series.status === "awaiting_decision") {

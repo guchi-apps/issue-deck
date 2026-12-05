@@ -669,7 +669,9 @@ base/headの統合状態のまま、通常CIのビルド定義は更新済み実
 進行中の修正系列（`awaiting_decision`の保留を含む）が1件でもあると、`decideAiReviewWaivable`の`fixInProgress`で公開承認の契約が作られない。全体レビューと統合検証の状態だけを見て案内を組むと、画面に無いボタンを案内する。新方式の候補では次の形にする。
 
 - 最上部に`ReleaseRcBlockerCard`（判定は`decideRcFixBlocker`。`src/lib/release-rc-blocker.ts`）を出し、止まっている理由1つ・主操作1つ・ほかの解除方法を示す。この間は工程の「いま・担当・次」と修正欄の状態・主操作を出さない
-- 解除方法は、内部確認の再開・無関係な変更の取り込み・修正の開始・**系列を止める**（`POST /api/repositories/release/fix-series`の`stop_series`。`rebuilding`・`reverifying`は不可、Issue・PRは閉じない）・指摘の判断で受け入れる（系列の指摘がすべて現在の結果にあるときだけ）
+- 解除方法は、内部確認の再開・無関係な変更の取り込み・修正の開始・**系列を止める**（`POST /api/repositories/release/fix-series`の`stop_series`。`rebuilding`・`reverifying`は不可、Issue・PRは閉じない）・指摘の判断で受け入れる（系列の指摘がすべて現在の結果にあるときだけ）・内部確認の指摘を受け入れる（一時停止か内部確認の保留で未解決があるとき。スマホのシートに下の欄が無いためカードの中に開く。#5875）
+- **巡回は、読んだ後に利用者が止めた系列を書き換えない**（#5875）。系列の状態を変える巡回の更新は、読んだときの状態を条件にした`updateMany`にする。作り直しの確保が一部しか取れなければ、取れた分を元へ戻す
+- 修正PRが未作成のまま受け入れて停滞を解いたときは、直近に実行したホストで担当を起動し直す。起動できなければ確認待ちにする（#5875）
 - **ボタン名を案内する文は、ボタンの可否と同じ値から作る。** 承知で公開へ進むボタンの有無と場所は`decideAiReviewWaiverPlacement`が決め、`ReleaseWaiverPlacementContext`（既定null＝案内しない）で全体レビュー欄へ渡す。新しい画面にこの案内を出すなら、ボタンを置く側が値を渡す
 
 「修正Issueを作成」の既定の選択は、言い換えの指摘をまとめて代表1件だけにする（`planFixSelection`。題の文字の重なりで判定し、指摘の同一性`reviewFindingKey`は変えない）。「今回直す」の判断があれば、既定はそれだけにする。全自動が確定した判断（`reasonSource: "autopilot"`）は「ユーザー判断」と表示しない。

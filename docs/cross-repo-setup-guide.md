@@ -538,7 +538,7 @@ CLAUDE.mdに**無いことを明記**しておかないと、エージェント�
 | `ci.yml` | lint・型チェック・テスト・ビルドを実行するCI本体 | 対象リポジトリごとに固有の内容のため、そのままの移植ではなく参考にする程度 |
 | `deploy.yml` | `main`へのpushをトリガーにしたPM2デプロイ | issue-deck固有の本番環境向け。不要 |
 | `release.yml` | リリースタグ関連の処理 | issue-deck固有。不要 |
-| `release-flow-version.yml` | 新方式の公開フロー（#5713）の版上げ。issue-deckが点検に合格したリリースブランチへ`workflow_dispatch`で起動し、版ファイル・更新履歴・iOSの版番号だけの1コミットを積む | issue-deck固有。不要 |
+| `release-flow-version.yml` | 新方式の公開フロー（#5713）の版上げ。issue-deckが点検に合格したリリースブランチへ`workflow_dispatch`で起動し、版ファイル・更新履歴・iOSの版番号だけの1コミットを積む。**トリガー定義のみ**で本体は`reusable-release-flow-version.yml`（#5881） | **新方式へ切り替えるリポジトリだけ**に薄いcallerを置く（`publish-flow-rollout.md`「版上げのcaller」） |
 | `load-secrets-check.yml` | シークレットの供給元（GitHub／1Password）を検証する（`workflow_dispatch`）。本番には触れず、解決できたかどうかと解決できなかった項目名だけを報告する（#1306） | **展開時に有用。** 対象リポジトリへGitHub側のsecret/variableを投入したあと、`deploy.yml`を切り替える前にこれで確認できる |
 | `ios-rebuild-notice.yml` | develop→mainのPRに、iOSアプリの入れ直しが要る変更（`ios/`の実質的な差分）が含まれるとき、PRへコメントで知らせる（#448） | issue-deck固有（iOSアプリを持つリポジトリのみ）。不要 |
 | `ios-testflight-trigger.yml` | 本番デプロイ（Deploy to Production）の成功を受けて`ios-testflight.yml`を起動する薄い起動役（#591） | issue-deck固有（iOSアプリを持つリポジトリのみ）。不要 |
