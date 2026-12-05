@@ -188,7 +188,7 @@ export function evaluateWorkflowTags(
     outdated,
     mismatched,
     updatePullRequest,
-    missingRepairWorkflows: missingRepairWorkflows(fullName, repair.files ?? []),
+    missingRepairWorkflows: missingRepairWorkflows(fullName, repair.files ?? [], refs),
     brokenRepairWorkflows: brokenRepairWorkflows(repair.contents ?? {}),
     repairPullRequest: repair.pullRequest ?? null,
     outdatedSharedFiles: shared.outdated,
@@ -355,6 +355,11 @@ export type RepairWorkflowSpec = {
   requires: readonly string[];
   /** 配るリポジトリを一覧で限る場合の`owner/repo`。省略時は限らない */
   repositories?: readonly string[];
+  /**
+   * 参照タグがこの版以上のリポジトリにだけ配る。省略時は限らない。
+   * `propagate-repair-workflows.sh`の`VERSION_MIN_TAG`と同じ値にする
+   */
+  minTagVersion?: number;
   /** 画面に出す説明 */
   label: string;
 };
@@ -437,6 +442,8 @@ export const REPAIR_WORKFLOW_SPECS: readonly RepairWorkflowSpec[] = [
     requires: [REPAIR_WORKFLOW_SOURCE, "release-develop-to-main.yml"],
     // 新方式へ切り替えられないリポジトリには版上げを起動する側が無い（#5938）
     repositories: PUBLISH_FLOW_REPOSITORIES,
+    // 呼び出す本体（reusable-release-flow-version.yml）がv57で入った。古い参照のままでは配布が飛ばすので挙げない
+    minTagVersion: 57,
     label: "新方式の公開の版上げ",
   },
 ];
@@ -457,11 +464,18 @@ export function repairWorkflowLabel(file: string): string {
  * 同じ`requires`を読むPR詳細（`resolveMissingState`）と食い違い、一覧には出ないのに
  * 「設定 › フリート運用 から配れます」と案内する行き止まりになる。
  */
-export function missingRepairWorkflows(fullName: string, files: string[]): string[] {
+export function missingRepairWorkflows(
+  fullName: string,
+  files: string[],
+  refs: readonly WorkflowTagRef[] = [],
+): string[] {
   const present = new Set(files);
+  // 配布スクリプトの`version_caller_tag`と同じく、参照しているタグの最大の版で判定する
+  const tagVersion = Math.max(0, ...refs.map((ref) => parseWorkflowTagVersion(ref.uses) ?? 0));
   return REPAIR_WORKFLOW_SPECS.filter(
     (spec) =>
       (spec.repositories?.includes(fullName) ?? true) &&
+      tagVersion >= (spec.minTagVersion ?? 0) &&
       spec.requires.every((required) => repairWorkflowRequirementAlternatives(required).some((file) => present.has(file))) &&
       !present.has(spec.file),
   ).map((spec) => spec.file);
