@@ -283,14 +283,19 @@ EOF
   export -f credit_restore_worktree
   export WORKTREE CREDIT_HEAD CREDIT_MERGE
 
-  local rc=0
-  (cd "$WORKTREE" && CLAUDE_CREDIT_BEFORE_RETRY=credit_restore_worktree \
+  local rc=0 spent_file="$WORK_DIR/credit-spent"
+  (cd "$WORKTREE" && CLAUDE_CREDIT_BEFORE_RETRY=credit_restore_worktree CLAUDE_CREDIT_SPENT_FILE="$spent_file" \
     timeout -k 60 "$TIMEOUT_SECONDS" "$SCRIPT_DIR/claude-credit-run.sh" -p --model "$model" --output-format json \
     --json-schema "$RESULT_SCHEMA" --max-budget-usd "$budget" --permission-mode acceptEdits \
     --strict-mcp-config --tools "Read,Grep,Glob,Edit,Write" <"$prompt" >"$out" 2>"$log") || rc=$?
 
   local cost result status
   cost="$(jq -r '.total_cost_usd // empty' "$out" 2>/dev/null || true)"
+  # サブスク枠でやり直した場合、出力は2回目だけなので1回目の費用を足す。2回目の費用が
+  # 読めないときは空のままにする（サーバーは予算の全額を使ったものとして数える）
+  if [[ -n "$cost" && -s "$spent_file" ]]; then
+    cost="$(awk -v a="$cost" -v b="$(cat "$spent_file")" 'BEGIN { printf "%.6g", a + b }')"
+  fi
   result="$(jq -c '.structured_output // empty' "$out" 2>/dev/null || true)"
   status="$(jq -r '.status // empty' <<<"${result:-null}" 2>/dev/null || true)"
   if ((rc != 0)) || [[ -z "$status" ]]; then

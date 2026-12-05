@@ -20,6 +20,9 @@ beforeEach(() => {
     `#!/usr/bin/env bash
 input="$(cat)"
 printf '%s|%s|%s\\n' "\${ANTHROPIC_API_KEY:-sub}" "$input" "$*" >>"${dir}/calls"
+if [[ -n "\${ANTHROPIC_API_KEY:-}" && -n "\${FAKE_COST:-}" ]]; then
+  printf '{"total_cost_usd":%s,"result":"Credit balance is too low"}\\n' "$FAKE_COST"; exit 1
+fi
 if [[ -n "\${ANTHROPIC_API_KEY:-}" && -n "\${FAKE_ERROR:-}" ]]; then echo "$FAKE_ERROR"; exit 1; fi
 echo ok
 `,
@@ -29,8 +32,8 @@ echo ok
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function run(env = {}) {
-  return spawnSync("bash", [SCRIPT, "-p"], {
+function run(env = {}, args = []) {
+  return spawnSync("bash", [SCRIPT, "-p", ...args], {
     input: "prompt",
     encoding: "utf8",
     env: {
@@ -75,6 +78,22 @@ describe("claude-credit-run.sh", () => {
     const result = run({ FAKE_ERROR: "Credit balance is too low", CLAUDE_CREDIT_BEFORE_RETRY: "false" });
     expect(result.status).toBe(1);
     expect(result.stdout).toBe("Credit balance is too low\n");
+    expect(calls()).toHaveLength(1);
+  });
+
+  it("やり直しの予算は1回目の費用を引き、費用をファイルへ残す", () => {
+    setKey();
+    const spent = path.join(dir, "spent");
+    const result = run({ FAKE_COST: "1.5", CLAUDE_CREDIT_SPENT_FILE: spent }, ["--max-budget-usd", "10"]);
+    expect(result.status).toBe(0);
+    expect(calls()[1]).toBe("sub|prompt|-p --max-budget-usd 8.5000");
+    expect(readFileSync(spent, "utf8")).toBe("1.5\n");
+  });
+
+  it("予算を使い切っていたら実行し直さない", () => {
+    setKey();
+    const result = run({ FAKE_COST: "10" }, ["--max-budget-usd", "10"]);
+    expect(result.status).toBe(1);
     expect(calls()).toHaveLength(1);
   });
 

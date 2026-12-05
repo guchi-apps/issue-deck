@@ -36,6 +36,11 @@ export const SESSION_USAGE_KINDS = [
   "plan-review",
   "code-review",
   "question",
+  // 以下4つは「その他」から切り出した種別（#5941）
+  "release-review",
+  "release-fix",
+  "manual-step",
+  "remote-session",
   "other",
 ] as const;
 export type SessionUsageKind = (typeof SESSION_USAGE_KINDS)[number];

@@ -510,7 +510,8 @@ describe("collectWorkflowTags", () => {
           "guchi-apps/car-care": [
             blob("claude-issue-dispatch.yml"),
             blob("release-develop-to-main.yml", CALLER),
-            blob("claude-ci-fix.yml", CALLER),
+            // 版上げcallerは参照タグがv57以上のリポジトリにだけ挙がる（#5945）
+            blob("claude-ci-fix.yml", CALLER.replace(/workflows\/v\d+/g, "workflows/v57")),
           ],
         },
       }),

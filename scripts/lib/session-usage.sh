@@ -201,6 +201,23 @@ OWNER_PREFIX = "guchi-apps-"
 # 計画レビュー・コードレビュー・横断質問はパスにIssue番号を持たない（対象リポジトリごとの作業場を使い回す）。
 # 番号は起動プロンプトの冒頭にしか出てこないので、そこだけを見る。
 ISSUE_IN_PROMPT = re.compile(r"Issue #([1-9][0-9]*)")
+# 「その他」から切り出した種別（#5941）。どれも起動するスクリプトが作業場所を決めているので、パスで分かる。
+# リモートセッション（`scripts/start-remote-session.sh`）: `~/apps/<repo>-worktrees/remote-<8文字>`
+REMOTE_SESSION = re.compile(r"/(?P<repo>[^/]+)-worktrees/remote-[a-z0-9]+$")
+# リリースの全体レビュー（`scripts/run-release-review.sh`）: `<作業場>/issue-deck-release-review/<repo>-<PR番号>-<SHA>`
+RELEASE_REVIEW = re.compile(r"/issue-deck-release-review/(?P<repo>[^/]+)-[1-9][0-9]*-[0-9a-f]+$")
+# リリース修正（`scripts/run-release-fix.sh`）: `<作業場>/issue-deck-release-fix/job.XXXXXX/repo`。
+# **パスにリポジトリ名が無い**ので、リポジトリは付けない（`repo`という名前が別リポジトリとして並ぶため）
+RELEASE_FIX = re.compile(r"/issue-deck-release-fix/[^/]+/repo$")
+# 手作業セッション（`scripts/start-manual-step-session.sh`）は、本体チェックアウトか
+# `.manual-steps/_session-<repo>`で動く。本体チェックアウトはパスだけでは人が開いたセッションと
+# 見分けられないので、`scripts/run-issue-session.sh`の起動プロンプトの定型文でも判定する
+MANUAL_STEP_DIR = re.compile(r"/\.manual-steps/_session-(?P<repo>[^/]+)$")
+MANUAL_STEP_PROMPT = re.compile(r"の手作業の実施を開始してください")
+# 起動プロンプトのIssue番号を付けない種別（#5941）。リリース系はパスに番号を持たず、プロンプトに
+# 出てくる`Issue #N`は対象と無関係な言及なので、付けると無関係なIssueへ金額が合算される
+# （`src/lib/release-completion-run.ts`の修正費用の合計にも入る）
+NO_PROMPT_ISSUE_KINDS = {"release-review", "release-fix"}
 # 種別の解決に使う行は転記の先頭に固まっている。全行を舐めないための上限。
 META_SCAN_LINES = 200
 
@@ -238,6 +255,10 @@ KIND_LABELS = {
     "plan-review": "計画レビュー",
     "code-review": "コードレビュー",
     "question": "横断質問",
+    "release-review": "リリース全体レビュー",
+    "release-fix": "リリース修正",
+    "manual-step": "手作業セッション",
+    "remote-session": "リモートセッション",
     "other": "その他",
 }
 
@@ -280,8 +301,11 @@ def strip_owner(target):
     return target[len(OWNER_PREFIX):] if target.startswith(OWNER_PREFIX) else target
 
 
-def classify(cwd):
-    """作業ディレクトリ → (種別, 対象リポジトリ, Issue番号)"""
+def classify(cwd, manual_step=False):
+    """作業ディレクトリ → (種別, 対象リポジトリ, Issue番号)
+
+    `manual_step`は起動プロンプトが手作業セッションの定型文だったか（#5941）。
+    """
     if not cwd:
         return ("other", None, None)
     matched = WORKTREE.search(cwd)
@@ -300,6 +324,19 @@ def classify(cwd):
         matched = pattern.search(cwd)
         if matched:
             return ("question", strip_owner(matched.group("target")), None)
+    matched = REMOTE_SESSION.search(cwd)
+    if matched:
+        return ("remote-session", matched.group("repo"), None)
+    matched = RELEASE_REVIEW.search(cwd)
+    if matched:
+        return ("release-review", matched.group("repo"), None)
+    if RELEASE_FIX.search(cwd):
+        return ("release-fix", None, None)
+    matched = MANUAL_STEP_DIR.search(cwd)
+    if matched:
+        return ("manual-step", matched.group("repo"), None)
+    if manual_step:
+        return ("manual-step", os.path.basename(cwd) or None, None)
     return ("other", os.path.basename(cwd) or None, None)
 
 
@@ -378,6 +415,7 @@ for raw_path in sys.stdin:
     model_prefix = API_CREDIT_PREFIX if session_id in CREDIT_SESSIONS else ""
     cwd = None
     prompt_issue = None
+    manual_step = False
     meta_lines = 0
     bucket = blank_bucket()
     models = set()
@@ -422,9 +460,12 @@ for raw_path in sys.stdin:
                 if prompt_issue is None and record.get("type") == "user":
                     message = record.get("message")
                     if isinstance(message, dict):
-                        found = ISSUE_IN_PROMPT.search(first_text(message.get("content")))
+                        text = first_text(message.get("content"))
+                        found = ISSUE_IN_PROMPT.search(text)
                         if found:
                             prompt_issue = int(found.group(1))
+                            # 手作業セッションの起動プロンプトは番号と同じ1文に定型文を持つ（#5941）
+                            manual_step = bool(MANUAL_STEP_PROMPT.search(text))
                 continue
 
             try:
@@ -600,8 +641,8 @@ for raw_path in sys.stdin:
         verify_cost_usd = round(phase_buckets["verify"]["costUsd"], 4)
         wrapup_cost_usd = round(phase_buckets["wrapup"]["costUsd"], 4)
 
-    kind, repository, issue = classify(cwd)
-    if issue is None:
+    kind, repository, issue = classify(cwd, manual_step)
+    if issue is None and kind not in NO_PROMPT_ISSUE_KINDS:
         issue = prompt_issue
     if ISSUE_FILTER and issue != ISSUE_FILTER:
         continue
@@ -682,7 +723,16 @@ codex_session_usage_aggregate() {
 import json, os, re, sys
 
 WORKTREE=re.compile(r"/(?P<repo>[^/]+)-worktrees/issue-(?P<issue>[1-9][0-9]*)$")
-LABELS={"implementation":"実装","plan-review":"計画レビュー","code-review":"コードレビュー","question":"横断質問","other":"その他"}
+LABELS={"implementation":"実装","plan-review":"計画レビュー","code-review":"コードレビュー","question":"横断質問",
+        "release-review":"リリース全体レビュー","release-fix":"リリース修正","manual-step":"手作業セッション",
+        "remote-session":"リモートセッション","other":"その他"}
+# 「その他」から切り出した種別（#5941）。Claude側（`session_usage_aggregate`）と同じ正規表現。**片方だけ直さない。**
+REMOTE_SESSION=re.compile(r"/(?P<repo>[^/]+)-worktrees/remote-[a-z0-9]+$")
+RELEASE_REVIEW=re.compile(r"/issue-deck-release-review/(?P<repo>[^/]+)-[1-9][0-9]*-[0-9a-f]+$")
+RELEASE_FIX=re.compile(r"/issue-deck-release-fix/[^/]+/repo$")
+MANUAL_STEP_DIR=re.compile(r"/\.manual-steps/_session-(?P<repo>[^/]+)$")
+MANUAL_STEP_PROMPT=re.compile(r"の手作業の実施を開始してください")
+NO_PROMPT_ISSUE_KINDS={"release-review","release-fix"}
 
 # `exec`の`input`（JavaScriptのソース）から、実際のシェルコマンドを取り出す。
 # `{"cmd":"..."}`はJSONとして書かれているので、取り出した中身はJSONの文字列として解く。
@@ -716,7 +766,7 @@ def number(value):
         return 0
 
 
-def classify(cwd):
+def classify(cwd, manual_step=False):
     matched = WORKTREE.search(cwd or "")
     if matched:
         return "implementation", matched.group("repo"), int(matched.group("issue"))
@@ -726,6 +776,19 @@ def classify(cwd):
         return "code-review", os.path.basename(cwd).removeprefix("guchi-apps-"), None
     if "/.questions/" in (cwd or ""):
         return "question", os.path.basename(cwd).removeprefix("guchi-apps-"), None
+    matched = REMOTE_SESSION.search(cwd or "")
+    if matched:
+        return "remote-session", matched.group("repo"), None
+    matched = RELEASE_REVIEW.search(cwd or "")
+    if matched:
+        return "release-review", matched.group("repo"), None
+    if RELEASE_FIX.search(cwd or ""):
+        return "release-fix", None, None
+    matched = MANUAL_STEP_DIR.search(cwd or "")
+    if matched:
+        return "manual-step", matched.group("repo"), None
+    if manual_step and cwd:
+        return "manual-step", os.path.basename(cwd) or None, None
     return "other", os.path.basename(cwd or "") or None, None
 
 
@@ -779,6 +842,7 @@ for raw_path in sys.stdin:
     first_write_ts = None
     first_commit_ts = None
     prompt_issue = None
+    manual_step = False
     with handle:
         for line in handle:
             if ('"token_count"' not in line and '"session_meta"' not in line
@@ -806,6 +870,7 @@ for raw_path in sys.stdin:
                         matched = ISSUE_IN_PROMPT.search(text) if isinstance(text, str) else None
                         if matched:
                             prompt_issue = int(matched.group(1))
+                            manual_step = bool(MANUAL_STEP_PROMPT.search(text))
                             break
 
             # フェーズの境界（#3169）。**印を次の応答へ持ち越す。**
@@ -929,10 +994,10 @@ for raw_path in sys.stdin:
         verify_cost_usd = round(phases["verify"], 4)
         wrapup_cost_usd = round(phases["wrapup"], 4)
 
-    kind, repo, issue = classify(cwd)
+    kind, repo, issue = classify(cwd, manual_step)
     # 実装worktreeの番号を優先する。計画レビューなど、作業場に番号を持たない種別だけへ
-    # 起動プロンプトから復元した対象Issue番号を入れる。
-    if issue is None:
+    # 起動プロンプトから復元した対象Issue番号を入れる。リリース系は入れない（#5941）。
+    if issue is None and kind not in NO_PROMPT_ISSUE_KINDS:
         issue = prompt_issue
     row = {"responses": responses, "input": uncached, "cacheCreate5m": created, "cacheCreate1h": 0,
            "cacheRead": cached, "output": output, "costUsd": round(cost, 4),

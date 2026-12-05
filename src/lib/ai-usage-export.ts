@@ -3,6 +3,7 @@ import {
   type ClaudeApiTotals,
   type ClaudeApiUsageSummary,
 } from "@/lib/claude/api-usage";
+import { stripApiCreditPrefix } from "@/lib/ai-model-pricing";
 import { resolveSharedToken } from "@/lib/shared-token-reader";
 import { authorizeBearerSecret, type SharedSecretAuthResult } from "@/lib/shared-secret-auth";
 
@@ -68,25 +69,41 @@ function toWindow(model: string, totals: ClaudeApiTotals): AiUsageWindow {
   };
 }
 
+function addWindows(a: AiUsageWindow, b: AiUsageWindow): AiUsageWindow {
+  return {
+    calls: a.calls + b.calls,
+    inputTokens: a.inputTokens + b.inputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+    cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
+  };
+}
+
 /**
  * 機能×モデルごとの集計を、全提供元（Claude・OpenAI・Jev）のままモデル別1行で返す。
  *
  * 呼び出しが無ければ`features: []`。モデルIDが空の行は単価表へ寄せられないため出さない。
+ * 課金先の印（`api-credit/`）はissue-deck内の換算用なので外し、同じモデルの行は合算する（#5945）。
  */
 export function summarizeAiUsage(summary: ClaudeApiUsageSummary): AiUsageSummary {
   const features: AiUsageFeature[] = [];
   for (const feature of summary.features) {
+    const byModel = new Map<string, AiUsageFeature>();
     for (const entry of feature.models) {
-      if (!entry.model) continue;
-      const last7d = toWindow(entry.model, entry.last7d);
+      const model = stripApiCreditPrefix(entry.model);
+      if (!model) continue;
+      const last7d = toWindow(model, entry.last7d);
       if (last7d.calls === 0) continue;
-      features.push({
-        label: feature.label,
-        model: entry.model,
-        last24h: toWindow(entry.model, entry.last24h),
-        last7d,
-      });
+      const last24h = toWindow(model, entry.last24h);
+      const row = byModel.get(model);
+      if (row) {
+        row.last24h = addWindows(row.last24h, last24h);
+        row.last7d = addWindows(row.last7d, last7d);
+      } else {
+        byModel.set(model, { label: feature.label, model, last24h, last7d });
+      }
     }
+    features.push(...byModel.values());
   }
   return { features };
 }

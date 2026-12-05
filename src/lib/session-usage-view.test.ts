@@ -377,6 +377,11 @@ describe("buildSessionUsageSummary", () => {
         entry({ sessionId: "question", kind: "question", costUsd: 50 }),
         entry({ sessionId: "actions", kind: "actions", costUsd: 2 }),
         entry({ sessionId: "code-review", kind: "code-review", costUsd: 20 }),
+        // 「その他」から切り出した種別（#5941）。流れの外で、横断質問・その他より前
+        entry({ sessionId: "remote", kind: "remote-session", costUsd: 60 }),
+        entry({ sessionId: "manual", kind: "manual-step", costUsd: 4 }),
+        entry({ sessionId: "release-fix", kind: "release-fix", costUsd: 5 }),
+        entry({ sessionId: "release-review", kind: "release-review", costUsd: 6 }),
         entry({ sessionId: "plan-review", kind: "plan-review", costUsd: 3 }),
         entry({
           sessionId: "impl",
@@ -400,6 +405,10 @@ describe("buildSessionUsageSummary", () => {
       "phase-wrapup",
       "actions",
       "code-review",
+      "release-review",
+      "release-fix",
+      "manual-step",
+      "remote-session",
       "question",
       "other",
       "new-kind-b",
@@ -409,6 +418,9 @@ describe("buildSessionUsageSummary", () => {
     expect(isUsageKindInWorkFlow("code-review")).toBe(false);
     expect(isUsageKindInWorkFlow("question")).toBe(false);
     expect(isUsageKindInWorkFlow("new-kind-a")).toBe(false);
+    expect(isUsageKindInWorkFlow("remote-session")).toBe(false);
+    expect(sessionUsageKindLabel("remote-session")).toBe("リモートセッション");
+    expect(sessionUsageKindLabel("manual-step")).toBe("手作業セッション");
   });
 
   it("合計・日別・リポジトリ別・種別別をClaudeとCodexに分けて保持する", () => {

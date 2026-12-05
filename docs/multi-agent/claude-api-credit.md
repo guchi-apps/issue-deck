@@ -27,6 +27,10 @@
 - **キーを`dispatch.env`や環境変数に置かない。** pollerが展開し、対話型のセッションにも渡る
 - **新しい非対話の呼び出しを足すときは`claude`ではなくラッパーを呼ぶ。** 副作用がある処理は
   `CLAUDE_CREDIT_BEFORE_RETRY`で再実行の可否（結果が投稿済みでないか・作業ツリーを戻せるか）を渡す
+- `CLAUDE_CREDIT_BEFORE_RETRY`は子の`bash -c`で走り、`pipefail`は引き継がれない。照会の失敗は
+  パイプに頼らず戻り値で返す（失敗を「未投稿」と読むと二重に実行する）
+- やり直しの標準出力は2回目のものだけ。1回目が費用（`total_cost_usd`）を返していれば
+  `--max-budget-usd`は残りに減らし、`CLAUDE_CREDIT_SPENT_FILE`へ1回目の費用を書く
 - 失敗後の1時間はクレジットを試さない（アプリ内AIはプロセス内、`claude -p`は
   `~/.local/state/issue-deck/claude-credit/unavailable-until`。消せばすぐ試す）
 - クレジットで実行した分は使用量のモデル名に`api-credit/`が付き、Issue別の「5時間枠の何%」の換算から除く
@@ -38,7 +42,11 @@
 2. その組織で**自動チャージをOFF**にする。専用ワークスペースを作り、支出上限を設定する
 3. そのワークスペースでAPIキーを発行する
 4. issue-deckの共有トークン画面へ`CLAUDE_CREDIT_API_KEY`の名前で登録する
-5. サブPC・Mac miniの`~/.config/issue-deck/claude-credit.env`へ書き、`chmod 600`する
+5. サブPC・Mac miniの**両方で、先にチェックアウトを更新してpollerを再起動する**（画面の「更新して再起動」）。
+   pollerは起動時に`scripts/lib/session-usage.sh`を読み込むため、再起動するまで旧い集計のまま
+   `api-credit/`が付かない。レビューなどのランチャーは新しいファイルを使うので、先にキーを置くと
+   クレジットの実行がサブスク枠の換算へ混ざる
+6. 各ホストの`~/.config/issue-deck/claude-credit.env`へ書き、`chmod 600`する
 
 外すときは共有トークンとファイルを消す（再起動は要らない。アプリ内AIは最大1分で反映）。
 
