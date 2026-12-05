@@ -218,8 +218,10 @@ export const RELEASE_VERIFICATION_REPOS: Readonly<Record<string, ReleaseVerifica
   },
   "guchi-apps/car-care": {
     enforced: false,
-    stack: "Node（npm）",
+    stack: "Node（npm）＋iOS",
     integrationCommands: [NPM_CI, "npm run lint", "npm run build:ci"],
+    macBuildCheck: true,
+    macScriptDistributed: true,
   },
   "guchi-apps/solitaire": {
     enforced: false,

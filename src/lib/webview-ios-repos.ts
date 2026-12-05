@@ -151,6 +151,23 @@ const ASSET_MANAGER: WebviewIosRepository = {
   launchUrl: "https://asset.gucchii.com/",
 };
 
+/** car-care。ios/配下のCarCareをTestFlightへ自動配信する（car-care#294）。Mac miniのチェックアウトは`~/apps/car-care` */
+const CAR_CARE: WebviewIosRepository = {
+  appLabel: "car-care",
+  xcodeProjectPath: "ios/CarCare.xcodeproj",
+  command:
+    "cd ~/apps/car-care &&\ngit status --short &&\ngit switch develop &&\ngit pull --ff-only origin develop &&\nopen ios/CarCare.xcodeproj",
+  setupReferences: [
+    { label: "car-care#296（初期設定と実機確認）", url: "https://github.com/guchi-apps/car-care/issues/296" },
+    {
+      label: "ios/README.md",
+      url: "https://github.com/guchi-apps/car-care/blob/develop/ios/README.md",
+    },
+  ],
+  // Associated Domains（AASA）は使わない（ログインの戻りは`carcare://`の独自スキーム）。ブラウザで開く
+  launchUrl: "https://car.gucchii.com/",
+};
+
 const WEBVIEW_IOS_REPOSITORIES: Readonly<Record<string, WebviewIosRepository>> = {
   "guchi-apps/work-relay": WORK_RELAY,
   "guchi-apps/kurashio": KURASHIO,
@@ -160,6 +177,7 @@ const WEBVIEW_IOS_REPOSITORIES: Readonly<Record<string, WebviewIosRepository>> =
   "guchi-apps/morrow": MORROW,
   "guchi-apps/issue-deck": ISSUE_DECK,
   "guchi-apps/asset-manager": ASSET_MANAGER,
+  "guchi-apps/car-care": CAR_CARE,
 };
 
 export function getWebviewIosRepository(repositoryFullName: string): WebviewIosRepository | null {

@@ -2997,7 +2997,7 @@ describe("iOS自動配布の印（#3759）", () => {
   }
 
   it("iOSアプリを持つリポジトリの畳んだ行にだけ、文字なしの印を出す", () => {
-    renderRepositories(["guchi-apps/yoteiflow", "guchi-apps/car-care"]);
+    renderRepositories(["guchi-apps/yoteiflow", "guchi-apps/clip-hive"]);
 
     const marks = screen.getAllByLabelText("iOS自動配布");
     expect(marks).toHaveLength(1);

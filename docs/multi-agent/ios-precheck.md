@@ -216,6 +216,7 @@ Mac側スクリプトがbash 3.2の空配列展開で落ち、依頼側は`inter
 - Issue詳細・PR欄での状態と検証SHAの表示（#4140。いまはセッションのステップ「iOS検証中」と、GitHub上のcommit statusで見る）
 - yoteiflowは`required=true`にした（#4141。無人実行のPRもサブPCの自動巡回が検証する）。**yoteiflowの`develop`の必須チェックへ`issue-deck/ios-precheck`を足す設定変更は人が行う**。足すまでは自動マージを止めない
 - yoteiflowへのテストTargetの追加（guchi-apps/yoteiflow#1159）。追加されるまでは「ビルド成功・自動テスト未設定」になる
+- car-careは登録済み（#5982。必須にはしていない）
 - kurashio・aide・morrowは未設定（`scripts/ios-precheck.conf`へ足し、1回`run`を通してから使う）
 
 
