@@ -996,13 +996,12 @@ export function MobileIssueDetail({
         />
       )}
 
-      {/* pb-20（5rem）は外さない（#1793）。下端から浮いている新規作成のFAB（bottom-4・size-14＝
-          下端から4.5rem）が、最下部までスクロールしたときにコメント入力欄の操作列へ
-          重ならないための余白 */}
+      {/* 下余白は外さない（#1793・#5990）。下端に浮いているフッターが、最下部までスクロール
+          したときにコメント入力欄の操作列へ重ならないための余白 */}
       <div
         ref={scrollContainerRef}
         data-scroll-container
-        className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 pb-20"
+        className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 pb-(--mobile-nav-space)"
       >
         <IssueDetailLayout
           title={

@@ -3699,10 +3699,8 @@ export function BranchFlowView({
             />
           ))}
 
-          {/* 画面右下に浮くFAB（新規Issue作成ボタン。高さ56px＋下端から16px）の上端より上まで
-              スクロールで逃がす空白。ボトムナビは兄弟要素なので、FABを避ける分だけ要る（#3722）。
-              IssueListの`fabSpacing`（pb-20）と同じ高さ */}
-          {footerSpacing && <div className="h-20" aria-hidden="true" />}
+          {/* 下端に浮くフッターの上端より上までスクロールで逃がす空白（#3722・#5990） */}
+          {footerSpacing && <div className="h-(--mobile-nav-space) shrink-0" aria-hidden="true" />}
         </div>
 
         {/* 右ペイン（#2157）。中身は`RepositorySection`がここへ送り込む */}

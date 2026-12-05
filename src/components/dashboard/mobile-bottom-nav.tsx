@@ -1,6 +1,6 @@
 "use client";
 
-import { Gauge, GitBranch, History, Home } from "lucide-react";
+import { Gauge, GitBranch, History, Home, Plus } from "lucide-react";
 
 import { NotificationBadge } from "@/components/dashboard/notification-content";
 import { useNotificationState } from "@/components/dashboard/notification-state";
@@ -8,6 +8,7 @@ import {
   describeReleaseNeedsUser,
   type ReleaseNeedsUserCounts,
 } from "@/lib/release-needs-user";
+import { LONG_PRESS_MS, useLongPress } from "@/hooks/use-long-press";
 import { cn } from "@/lib/utils";
 
 // タブのidは`mscreen`クエリの値そのもの（`selectTab`が`navigate({ screen: tab })`へ
@@ -74,13 +75,25 @@ type MobileBottomNavViewProps = {
    * **`null`・`0`は何も出さない**。
    */
   checkUserCount?: number | null;
+  /** 中央の「+」を短く押したとき（Issue作成。#5990） */
+  onCreateIssue?: () => void;
+  /** 中央の「+」を長押ししたとき（リモートセッション。#5990） */
+  onOpenRemoteSessions?: () => void;
+  /** 起動中のリモートセッションの本数（#4991）。0・未取得ならバッジを出さない */
+  remoteSessionCount?: number | null;
+  /** 「+」を押せなくする画面（設定・リモートセッション。#4030・#4743） */
+  createDisabled?: boolean;
 };
 
 // 「ホーム」のバッジはこれを超えたら`99+`にする。3桁になると丸が広がって隣のタブへ寄る
 const CHECK_USER_BADGE_MAX = 99;
 
 /**
- * スマホのフッター（#1436・#1638・#2724・#2811）。
+ * スマホのフッター（#1436・#1638・#2724・#2811・#5990）。
+ *
+ * **画面の下端に浮かせる半透明の丸型バー**で、通常の並びには入れず内容の上に重ねる。各画面の
+ * スクロール領域は`--mobile-nav-space`（`globals.css`）ぶんの下余白を持つこと。中央の「+」は
+ * 短押しでIssue作成、長押しでリモートセッション（右下の丸ボタンを置き換えた。#5990）。
  *
  * **反映待ちの件数はProviderから自分で読む。** フッターは`NotificationProvider`の内側に
  * 置かれており、Providerを描いている`issue-deck-shell.tsx`はその親なのでフックを呼べず、
@@ -112,6 +125,10 @@ export function MobileBottomNavView({
   releaseState = "ready",
   releaseUncheckedCount = null,
   checkUserCount = null,
+  onCreateIssue,
+  onOpenRemoteSessions,
+  remoteSessionCount = null,
+  createDisabled = false,
 }: MobileBottomNavViewProps) {
   // アイコンに重ねるのは合計だけ（#2055）。1枠に内訳2つは収まらず、収めるには
   // フッターを56px→68pxへ伸ばすことになる。内訳はタブを開いた「ブランチ」画面が持ち、
@@ -122,8 +139,11 @@ export function MobileBottomNavView({
   const waitingCount = checkUserCount ?? 0;
 
   return (
-    <nav className="flex shrink-0 border-t bg-background md:hidden">
-      {items.map(({ id, label, icon: Icon }) => {
+    <nav
+      aria-label="メインメニュー"
+      className="glass-surface absolute inset-x-3 bottom-(--mobile-nav-gap) z-20 flex h-16 items-center rounded-full p-1 md:hidden"
+    >
+      {items.map(({ id, label, icon: Icon }, index) => {
         const showsMergePendingBadge = id === "flow" && pendingCount > 0;
         // 「リリース履歴」画面の「未確認」と同じ材料（#2951）。PCの左メニュー「リリース履歴」行と揃える
         const showsUncheckedBadge = id === "release-history" && uncheckedCount > 0;
@@ -141,7 +161,7 @@ export function MobileBottomNavView({
             ? pendingLabel
             : `未確認のリリースが${uncheckedCount}件あります`;
 
-        return (
+        const tab = (
           <button
             key={id}
             type="button"
@@ -151,12 +171,11 @@ export function MobileBottomNavView({
             aria-label={showsBadge ? `${label}（${badgeLabel}）` : undefined}
             title={showsBadge ? badgeLabel : undefined}
             className={cn(
-              // **ラベルは折り返させない**（#2631）。折り返すとその枠だけ2行になり、
-              // フッターの高さ（56px）が枠ごとに食い違う。収まらない場合は横にはみ出させて、
-              // 詰まっていることが見えるようにする（#2724で3枠に戻して余裕はできたが、
-              // 枠が増えたときに静かに崩れないよう指定は残す）。
-              "flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-xs whitespace-nowrap text-muted-foreground",
-              active === id && "text-foreground",
+              // **ラベルは折り返させない**（#2631）。折り返すとその枠だけ2行になる。
+              // 幅360pxでも1枠は約65pxあり、最長の「リリース履歴」（10pxで60px）が収まる。
+              // それより狭い端末だけ9pxに下げる（#5990）
+              "flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] whitespace-nowrap text-muted-foreground max-[359px]:text-[9px]",
+              active === id && "bg-foreground/10 font-medium text-foreground",
             )}
           >
             {/* バッジはアイコンの角に重ねるので、基準になる箱をアイコンだけに絞る。
@@ -196,7 +215,70 @@ export function MobileBottomNavView({
             {label}
           </button>
         );
+
+        // 「+」は左右2枠ずつの中央に置く
+        if (index !== items.length / 2) return tab;
+        return [
+          <CreateButton
+            key="create"
+            disabled={createDisabled}
+            onCreateIssue={onCreateIssue}
+            onOpenRemoteSessions={onOpenRemoteSessions}
+            remoteSessionCount={remoteSessionCount}
+          />,
+          tab,
+        ];
       })}
     </nav>
+  );
+}
+
+function CreateButton({
+  disabled,
+  onCreateIssue,
+  onOpenRemoteSessions,
+  remoteSessionCount,
+}: {
+  disabled: boolean;
+  onCreateIssue?: () => void;
+  onOpenRemoteSessions?: () => void;
+  remoteSessionCount: number | null;
+}) {
+  const { pressing, handlers } = useLongPress({ onPress: onCreateIssue, onLongPress: onOpenRemoteSessions });
+  const sessionCount = remoteSessionCount ?? 0;
+
+  return (
+    <div className="flex w-16 shrink-0 justify-center">
+      <button
+        type="button"
+        {...handlers}
+        disabled={disabled}
+        aria-label={`新しいIssueを作成（長押しでリモートセッション${sessionCount > 0 ? `。起動中${sessionCount}件` : ""}）`}
+        // 長押しでiOSの文字選択・吹き出しが出ないようにする
+        className={cn(
+          "relative flex size-13 touch-manipulation items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform select-none [-webkit-touch-callout:none] disabled:opacity-35",
+          pressing && "scale-110",
+        )}
+      >
+        <Plus className="size-6" />
+        {pressing && (
+          <svg aria-hidden="true" viewBox="0 0 60 60" className="pointer-events-none absolute -inset-1 -rotate-90">
+            <circle
+              cx="30"
+              cy="30"
+              r="28"
+              pathLength={100}
+              className="long-press-ring fill-none stroke-emerald-500 stroke-3"
+              style={{ animationDuration: `${LONG_PRESS_MS}ms` }}
+            />
+          </svg>
+        )}
+        {sessionCount > 0 && (
+          <span className="absolute -top-1 -right-1 min-w-4.5 rounded-full bg-emerald-600 px-1 text-center text-[11px] leading-4.5 text-white">
+            {sessionCount}
+          </span>
+        )}
+      </button>
+    </div>
   );
 }

@@ -591,7 +591,7 @@ describe("GitHub Actionsが走っているIssueの起動ボタン（#2032）", (
 });
 
 /**
- * 新規作成のFABが画面下端から浮いているため、スマホはスクロール領域の下端にそのぶんの余白が
+ * フッターが画面下端に浮いているため（#5990）、スマホはスクロール領域の下端にそのぶんの余白が
  * 無いと、最下部までスクロールしたときコメント入力欄の操作列へ重なる（#1793）。
  *
  * jsdomでは実寸を測れないので、`mobile-screen-scroll-container.test.ts`（#1664）と同じく
@@ -604,9 +604,10 @@ describe("Issue詳細の下端の余白（#1793）", () => {
     return container as HTMLElement;
   }
 
-  it("スマホはスクロール領域にpb-20がある", () => {
+  // 浮かせたフッターのぶん（#5990）
+  it("スマホはスクロール領域にフッターぶんの下余白がある", () => {
     renderMobileDetail(buildIssue());
-    expect(scrollContainer().className).toContain("pb-20");
+    expect(scrollContainer().className).toContain("pb-(--mobile-nav-space)");
   });
 });
 

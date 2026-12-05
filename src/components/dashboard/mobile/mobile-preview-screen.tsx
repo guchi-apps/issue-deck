@@ -54,8 +54,8 @@ export function MobilePreviewScreen({
         <MobileNotificationButton />
       </header>
 
-      {/* ボトムナビぶんの余白を最後に足す（他のスマホ画面と同じ`pb-20`） */}
-      <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-20">
+      {/* ボトムナビぶんの余白を最後に足す（他のスマホ画面と同じ`--mobile-nav-space`） */}
+      <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-(--mobile-nav-space)">
         <PreviewPanel
           hosts={hosts}
           jobs={jobs}

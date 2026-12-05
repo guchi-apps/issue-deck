@@ -350,7 +350,9 @@ export function PullRequestList({
             </section>
           ))}
 
-          {footerSpacing && <div className="h-14" aria-hidden="true" />}
+          {footerSpacing && (
+            <div className={footer ? "h-(--mobile-bar-space)" : "h-(--mobile-nav-space)"} aria-hidden="true" />
+          )}
         </div>
       </div>
 
