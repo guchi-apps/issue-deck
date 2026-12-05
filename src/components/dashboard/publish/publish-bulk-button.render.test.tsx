@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PublishBulkButton } from "@/components/dashboard/publish/publish-bulk-button";
@@ -50,9 +50,13 @@ function openWithBothSelected() {
   return { ...view, repositories };
 }
 
+function confirmPublish() {
+  const dialog = screen.getByRole("alertdialog", { name: "1件を公開しますか？" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "公開する" }));
+}
+
 describe("PublishBulkButton（#5743）", () => {
   it("選択後に選べなくなった行は送信対象から外し、選べる状態に戻っても未選択のまま", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const { rerender, repositories } = openWithBothSelected();
 
     statuses.set("o/a", "running");
@@ -65,16 +69,36 @@ describe("PublishBulkButton（#5743）", () => {
     expect(checkbox("o/a").checked).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "選んだ1件を公開する" }));
+    confirmPublish();
+    expect(startPublications).toHaveBeenCalledWith([{ repositoryFullName: "o/b", bump: null }]);
+  });
+
+  it("確認モーダルでキャンセルすると送信せず、選択を残す（#5908）", () => {
+    openWithBothSelected();
+    fireEvent.click(screen.getByRole("button", { name: "選んだ2件を公開する" }));
+    fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(startPublications).not.toHaveBeenCalled();
+    expect(checkbox("o/a").checked).toBe(true);
+  });
+
+  it("確認モーダルを開いている間に外れた行は送らない（#5908）", () => {
+    const { rerender, repositories } = openWithBothSelected();
+    fireEvent.click(screen.getByRole("button", { name: "選んだ2件を公開する" }));
+
+    statuses.set("o/a", "running");
+    rerender(<PublishBulkButton repositories={[...repositories]} />);
+    confirmPublish();
     expect(startPublications).toHaveBeenCalledWith([{ repositoryFullName: "o/b", bump: null }]);
   });
 
   it("一覧から消えたリポジトリは送信しない", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const { rerender, repositories } = openWithBothSelected();
 
     rerender(<PublishBulkButton repositories={[repositories[1]]} />);
 
     fireEvent.click(screen.getByRole("button", { name: "選んだ1件を公開する" }));
+    confirmPublish();
     expect(startPublications).toHaveBeenCalledWith([{ repositoryFullName: "o/b", bump: null }]);
   });
 
