@@ -78,6 +78,7 @@ export const RELEASE_VERIFICATION_EXCLUSIONS: Readonly<Record<string, string>> =
  */
 export const RELEASE_PRODUCTION_SUSPENSIONS: Readonly<Record<string, string>> = {
   "guchi-apps/solitaire": "公開停止中（guchi-apps/solitaire#214）。VPSの配置を撤去済み（guchi-apps/vps#337・#339）",
+  "guchi-apps/stockly": "運用終了（guchi-apps/stockly#158）。本番デプロイを止めてリポジトリをアーカイブ済み",
 };
 
 /** 公開停止中ならその理由。公開中なら`null` */
