@@ -1614,6 +1614,12 @@ export function POST(request: NextRequest) {
     リポジトリで絞り込んだ一覧を数えるときは、`computeNavCountsForFilters`へ**絞り込み前の
     全Issue**を渡す（手作業Issueは別リポジトリのIssueを待っていることがあり、母集団から
     外れると「状態不明＝実行できる」に倒れる）。
+  - **スマホの件数と一覧は、PC側の絞り込み（URLの`q`・`repos`・`labels`など）を適用しない**
+    （#5972。土台は`UNFILTERED_ISSUE_FILTERS`）。スマホとPCは同じURLを共有し、`repos`は公開画面への
+    リンク（`publishScreenHref`）などで残るが、スマホには表示も解除する手段も無い。ホーム・下タブの
+    バッジ・リポジトリ画面・PR一覧には、`issue-deck-shell.tsx`の`mobile`で始まる集合
+    （`mobileNavCounts`・`mobilePullRequestNavCounts`など）を渡す。PC用の`navCounts`・
+    `pullRequestNavCounts`をスマホの部品へ渡さない。
   - **メニューの数（実行できる件数）と一覧の行数はわざと食い違う。** その差は一覧のヘッダー
     （`formatManualStepListCount`が作る`2件・前提待ち2件`）と、各行のアイコンで説明する。
     行のアイコンは[`issue-list.tsx`](../src/components/dashboard/issue-list.tsx)の
