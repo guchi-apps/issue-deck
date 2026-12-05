@@ -2945,7 +2945,7 @@ function RepositorySummaryRow({
       ) : null}
       {/* マージ後もデプロイが終わるまでは本番へ出ていない。開かなくても分かるようにする（#1579） */}
       {/* TestFlightへの配布が走っている間だけ（#3806）。Webのデプロイとは別の行為なので別のピルにする */}
-      {iosDistribution.running && <IosDistributingBadge />}
+      {iosDistribution.running && <IosDistributingBadge judging={iosDistribution.judging} />}
       {/* 工程が本番反映を出しているときは、同じ状態のピルを重ねない。新方式の公開の進捗も
           本番反映を含むので、動いている間は出さない（#5970） */}
       {!activePublication && !(summary.releaseJourney && !summary.releaseInProgress && !repository.deviceBuild) && (

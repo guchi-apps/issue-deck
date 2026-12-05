@@ -7,6 +7,8 @@ import {
   describeIosDistributionHeadline,
   iosDeliveryForReleases,
   iosFailuresForReleases,
+  findActiveIosRun,
+  isIosDistributionJudging,
   isIosDistributionFailed,
   isIosDistributionPending,
   isIosDistributionRunning,
@@ -284,6 +286,40 @@ describe("isIosDistributionRunning", () => {
     expect(isIosDistributionRunning({ kind: "awaiting-web", failed: false })).toBe(false);
     expect(isIosDistributionRunning({ kind: "delivered", buildNumber: 3 })).toBe(false);
     expect(isIosDistributionRunning(null)).toBe(false);
+  });
+});
+
+describe("配布するかの判定中（#5980）", () => {
+  const stages = (states: Partial<Record<IosStageStatus["key"], IosStageStatus["state"]>>): IosStageStatus[] =>
+    (["detect", "sign", "build", "upload", "processing", "distribute"] as const).map((key) => ({
+      key,
+      label: key,
+      state: states[key] ?? "unknown",
+      startedAt: null,
+      completedAt: null,
+    }));
+
+  it("後の段階が動き出すまでは判定中（順番待ち・判定中・更新不要で終わる直前）", () => {
+    expect(isIosDistributionJudging(stages({}))).toBe(true);
+    expect(isIosDistributionJudging(stages({ detect: "running" }))).toBe(true);
+    expect(isIosDistributionJudging(stages({ detect: "success", upload: "skipped", distribute: "skipped" }))).toBe(true);
+  });
+
+  it("後の段階が待ちに入ったら配布中", () => {
+    expect(isIosDistributionJudging(stages({ detect: "success", upload: "pending" }))).toBe(false);
+  });
+
+  it("判定中の見出しは灰色にする", () => {
+    const headline = describeIosDistributionHeadline({ kind: "running", stages: stages({ detect: "running" }) }, null);
+    expect(headline).toMatchObject({ tone: "idle", text: "更新の要否を判定中" });
+  });
+
+  it("順番待ちの新しいrunより、配布まで進んでいるrunを選ぶ", () => {
+    const queued = { status: "queued", stages: stages({}) };
+    const distributing = { status: "in_progress", stages: stages({ detect: "success", build: "running" }) };
+    expect(findActiveIosRun([queued, distributing])).toBe(distributing);
+    expect(findActiveIosRun([queued])).toBe(queued);
+    expect(findActiveIosRun([{ status: "completed", stages: stages({}) }])).toBeUndefined();
   });
 });
 
