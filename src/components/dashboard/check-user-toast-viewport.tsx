@@ -62,8 +62,8 @@ export function CheckUserToastViewport({
           </Toast>
         );
       })}
-      {/* スマホはボトムナビ（min-h-14）と重ならないよう底上げする */}
-      <ToastViewport className="bottom-20 md:bottom-0" />
+      {/* スマホは浮かせたフッターと重ならないよう底上げする（#5990） */}
+      <ToastViewport className="bottom-(--mobile-nav-space) md:bottom-0" />
     </ToastProvider>
   );
 }

@@ -155,8 +155,6 @@ type IssueListProps = {
   showHeader?: boolean;
   /** ヘッダー直下へ差し込む枠。PCで選択中のラベル条件を出して解除させるのに使う（#4543） */
   headerExtra?: ReactNode;
-  /** 画面右下に浮くFAB（新規Issue作成ボタン）と最後の項目が重ならないよう下部に余白を確保する */
-  fabSpacing?: boolean;
   /** スマホのボトムナビ（フッター）と最後の項目が重ならないよう、フッターと同じ高さの空白を末尾に追加する（#677） */
   footerSpacing?: boolean;
   /**
@@ -503,7 +501,6 @@ export function IssueList({
   showSearch = true,
   showHeader = true,
   headerExtra,
-  fabSpacing = false,
   footerSpacing = false,
   scrollKey = null,
   groupByRepo = false,
@@ -1126,7 +1123,7 @@ export function IssueList({
         }}
         className={cn(
           // isolateで行の中に重なり順を閉じ込める（#1945）。下のz-0/z-10は当たり判定と本文の
-          // 前後だけを決めたいもので、これが無いと一覧の外にある要素（右下の丸ボタンなど）と
+          // 前後だけを決めたいもので、これが無いと一覧の外にある要素（浮かせたフッターなど）と
           // 同じ土俵で比較され、z-indexを持たない側が一覧の後ろへ回ってしまう
           "relative isolate border-b border-l-4 border-l-transparent",
           // 選択モードでは行を押しても詳細を開かないので、押せない行にhoverの色は付けない
@@ -1633,10 +1630,7 @@ export function IssueList({
             // 影響しないため、追従は上の2つと両立する。
             <ul
               ref={listRef}
-              className={cn(
-                "relative min-h-0 flex-1 overflow-y-auto overscroll-contain",
-                fabSpacing && "pb-20",
-              )}
+              className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
             >
               {pinnedSection && <li>{pinnedSection}</li>}
 
@@ -1690,7 +1684,7 @@ export function IssueList({
                   兄弟要素で本来重ならないはずだが、実機では末尾のIssueがフッターに隠れて
                   見えない事象が報告されたため、スクロールで確実に隠れずに表示できるよう
                   保険として同じ高さの空白ボックスを追加する（#677） */}
-              {footerSpacing && <li aria-hidden className="h-14 shrink-0" />}
+              {footerSpacing && <li aria-hidden className="h-(--mobile-bar-space) shrink-0" />}
             </ul>
           )}
         </div>

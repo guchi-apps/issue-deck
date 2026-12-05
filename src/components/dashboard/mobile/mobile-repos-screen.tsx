@@ -176,7 +176,7 @@ export function MobileReposScreen({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto border-t px-4 pt-3 pb-4">
+      <div className="flex-1 overflow-y-auto border-t px-4 pt-3 pb-(--mobile-nav-space)">
         {/* バッジが無いことを「動きなし」と読ませない（#5774） */}
         {repositories.length > 0 && releaseStatuses === null && (
           releaseStatusError ? (

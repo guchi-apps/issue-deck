@@ -83,7 +83,7 @@ export function RemoteSessionView({
   /** 起動中のセッションを最下部に固定して出し、終了できるようにする（#5277） */
   pinActiveList?: boolean;
   /**
-   * URLの`rsrepo`（「リモートセッションで聞く」の指定）を読まない（#5399）。右下のボタンから開く
+   * URLの`rsrepo`（「リモートセッションで聞く」の指定）を読まない（#5399）。フッターの「+」の長押しから開く
    * モーダルは、URLに残った指定で詳細シートが勝手に開かないよう、指定に関わらず一覧から始める
    */
   ignoreRequestedRepository?: boolean;

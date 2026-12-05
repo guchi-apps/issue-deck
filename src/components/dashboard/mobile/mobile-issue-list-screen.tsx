@@ -362,7 +362,6 @@ export function MobileIssueListScreen({
         showHeader={false}
         className="flex-1"
         style={swipeFilterHandlers.style}
-        fabSpacing
         footerSpacing
         scrollKey={scrollKey}
         groupByRepo={groupByRepo}
@@ -391,16 +390,11 @@ export function MobileIssueListScreen({
       {/* 一覧の絞り込みを操作する行は画面の下端（フッタータブのすぐ上）に置く（#1645）。
           元は上部の横スクロールタブだったが、片手で持ったときに親指が届かないうえ、
           押して開くシートは下から出るため視線と指が上下に往復していた。
-          shrink-0がないと、IssueList（flex-1でflex-basisが0のため縮小分を負担しない）の
-          分まで縮小配分がこの行に集中し、表示件数が多いときに高さが潰れてしまう（#584）。
-
-          **`bg-background`を外さないこと**（#2885）。この行は塗りが無く、ビューのボタンも
-          `bg-primary/10`（10%）なので、何かがこの行と重なると背後がそのまま透けて読める。
-          はみ出しの元（引っ張って更新のtranslate）は`issue-list.tsx`側で切り抜いたが、
-          フッターに塗りがある状態を保っておく（`MobileBottomNav`も`bg-background`） */}
-      <div className="flex shrink-0 flex-col gap-1.5 border-t bg-background px-3 pt-1.5 pb-3">
+          一覧の上へ浮かせる（#5990）。**各ボタンの面（`glass-surface`）を外さないこと**（#2885）。
+          塗りが無いと背後の一覧がそのまま透けて読める */}
+      <div className="pointer-events-none absolute inset-x-3 bottom-(--mobile-nav-space) z-10 flex flex-col gap-1.5 *:pointer-events-auto">
         {/* いくつのビューの何番目にいるかを示す。左右スワイプで移動できることの合図も兼ねる */}
-        <div className="flex items-center justify-center gap-1" aria-hidden>
+        <div className="glass-surface flex items-center justify-center gap-1 self-center rounded-full px-2 py-1" aria-hidden>
           {navViewsForList.map((navView) => (
             <span
               key={navView.id}
@@ -417,7 +411,7 @@ export function MobileIssueListScreen({
             type="button"
             onClick={() => setViewSheetOpen(true)}
             aria-haspopup="dialog"
-            className="relative flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3.5 text-sm text-primary"
+            className="glass-surface relative flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full px-3.5 text-sm text-primary"
           >
             {/* スワイプ中は、隣のビューの表示へドラッグ量に応じてクロスフェードする（#924） */}
             <span
@@ -454,10 +448,10 @@ export function MobileIssueListScreen({
             onClick={() => setFilterSheetOpen(true)}
             aria-haspopup="dialog"
             className={cn(
-              "flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm",
+              "glass-surface flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm",
               // 絞り込みが効いているかどうかは、色と件数バッジの両方で示す（#1645）。
               // アイコンだけでは「件数が少ないのは絞り込んでいるからだ」と読み取れなかった。
-              activeFilterCount > 0 && "border-primary/20 bg-primary/10 text-primary",
+              activeFilterCount > 0 && "text-primary",
             )}
           >
             <SlidersHorizontal className="size-4" />
