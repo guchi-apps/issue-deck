@@ -227,7 +227,7 @@ export function selectReleaseJobRows(
     });
 }
 
-/** その公開に属するジョブの行（節のカードの「誰が何をしているか」） */
+/** その公開に属するジョブの行 */
 export function selectRowsForRelease(
   release: ActiveReleaseView,
   rows: readonly ReleaseJobRow[],
@@ -250,21 +250,31 @@ export function describeReleaseActionsStage(release: ActiveReleaseView): string 
   return null;
 }
 
-/** 工程バーの各段の状態 */
-export function releaseStepStates(
-  release: ActiveReleaseView,
-): { label: string; state: "done" | "current" | "waiting" | "todo" }[] | null {
-  if (release.step === null) return null;
-  const current = PUBLISH_STEP_LABELS.findIndex((step) => step.key === release.step);
-  return PUBLISH_STEP_LABELS.map((step, index) => ({
-    label: step.label,
-    state:
-      index < current
-        ? "done"
-        : index > current
-          ? "todo"
-          : release.status === "your_turn"
-            ? "waiting"
-            : "current",
-  }));
+/**
+ * ホストの枠だけでは伝わらないリリース（#5934）。ジョブが無いものに加え、**人の番はジョブの有無に
+ * 関係なく残す**——旧方式の候補には同じリポジトリの別のジョブが紐づくため、ジョブの有無だけで
+ * 抜くと「あなたの番・停止中」がどこにも出なくなる。
+ */
+export function selectOffHostReleases(
+  releases: readonly ActiveReleaseView[],
+  rows: readonly ReleaseJobRow[],
+): ActiveReleaseView[] {
+  return releases.filter(
+    (release) => release.status !== "running" || selectRowsForRelease(release, rows).length === 0,
+  );
+}
+
+/** ホスト以外の欄の2行。1行目は何のリリースか、2行目は何をしているか */
+export function describeOffHostRelease(release: ActiveReleaseView): { title: string; detail: string } {
+  const title = `${repositoryName(release.repositoryFullName)} ${release.label}`;
+  if (release.status !== "running") {
+    const state = release.status === "your_turn" ? "あなたの番" : null;
+    const parts = [state, release.statusLabel === state ? null : release.statusLabel, release.note];
+    return { title, detail: parts.filter(Boolean).join("・") };
+  }
+  const actionsStage = describeReleaseActionsStage(release);
+  if (actionsStage) return { title: `${title}　${actionsStage}`, detail: "GitHub Actions・AIなし" };
+  const step = PUBLISH_STEP_LABELS.find((item) => item.key === release.step);
+  const parts = [step ? `${step.label}中` : release.statusLabel, release.note];
+  return { title, detail: parts.filter(Boolean).join("・") };
 }

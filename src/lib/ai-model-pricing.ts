@@ -69,6 +69,21 @@ export const MODEL_RATES: Readonly<Record<string, ModelRate>> = {
 };
 
 /**
+ * 月次APIクレジットで実行した分のモデル名に付ける接頭辞（#5932）。サブスクの利用枠を消費しないので
+ * 5時間枠の換算から除く。`scripts/lib/session-usage.sh`と同じ語
+ */
+export const API_CREDIT_MODEL_PREFIX = "api-credit/";
+
+export function isApiCreditModel(model: string): boolean {
+  return model.startsWith(API_CREDIT_MODEL_PREFIX);
+}
+
+/** 接頭辞を外した素のモデルID。単価・段・表示名はこれで引く */
+export function stripApiCreditPrefix(model: string): string {
+  return isApiCreditModel(model) ? model.slice(API_CREDIT_MODEL_PREFIX.length) : model;
+}
+
+/**
  * モデルIDから単価を引く。**知らないモデルは`null`**（表示側は金額を出さない）。
  *
  * 日付サフィックス付き（`claude-haiku-4-5-20251001`）は前方一致で拾い、
@@ -77,6 +92,7 @@ export const MODEL_RATES: Readonly<Record<string, ModelRate>> = {
  */
 export function resolveModelRate(model: string | null | undefined): ModelRate | null {
   if (!model) return null;
+  model = stripApiCreditPrefix(model);
   const exact = MODEL_RATES[model];
   if (exact) return exact;
 

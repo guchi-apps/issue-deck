@@ -1,0 +1,49 @@
+# 月次APIクレジットを先に使う（#5932）
+
+> いつ読むか: アプリ内AI・`claude -p`の課金先を触るとき、キーを登録・外すとき。
+
+## 公式の仕様（2026-12時点）
+
+サブスクに付く月次APIクレジットはMax $100・Ultra $200・Team（席ごと）。**Pro・Free・Enterpriseは対象外**で、
+未使用分は繰り越されない。出典:
+[Monthly API credits](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans)
+
+| 使える | 使えない |
+| --- | --- |
+| Claude API・Agent SDK・自分で実行する`claude -p`（紐付けた組織のAPIキー） | 対話型のClaude Code（端末・IDE・Web）・利用上限の超過分・GitHub Action |
+
+尽きた後は、その組織に購入クレジットか自動チャージがあれば**そこから課金が続く**。無ければ失敗する。
+
+## issue-deckでの使い方
+
+キーがあれば**普段からクレジットで実行し、残高切れ・キー不備のときはサブスク枠へ戻す**。キーが無ければ従来どおり。
+
+| 経路 | キーの置き場 | 実装 |
+| --- | --- | --- |
+| アプリ内AI | 共有トークン画面の`CLAUDE_CREDIT_API_KEY` | `src/lib/claude/credit.ts` |
+| サブPC・Mac miniの`claude -p`（コードレビュー・全体レビュー・計画レビュー・公開の自動修正・iOS事前確認の修正） | `~/.config/issue-deck/claude-credit.env`（chmod 600）の`CLAUDE_CREDIT_API_KEY=...` | `scripts/claude-credit-run.sh` |
+
+- 利用枠の取得（`plan_usage`）は常にサブスク。実装・手作業セッションとGitHub Actionsは変えない
+- **キーを`dispatch.env`や環境変数に置かない。** pollerが展開し、対話型のセッションにも渡る
+- **新しい非対話の呼び出しを足すときは`claude`ではなくラッパーを呼ぶ。** 副作用がある処理は
+  `CLAUDE_CREDIT_BEFORE_RETRY`で再実行の可否（結果が投稿済みでないか・作業ツリーを戻せるか）を渡す
+- 失敗後の1時間はクレジットを試さない（アプリ内AIはプロセス内、`claude -p`は
+  `~/.local/state/issue-deck/claude-credit/unavailable-until`。消せばすぐ試す）
+- クレジットで実行した分は使用量のモデル名に`api-credit/`が付き、Issue別の「5時間枠の何%」の換算から除く
+- 残高を取得する手段は無いので、画面に残高は出ない。Consoleで確認する
+
+## 設定
+
+1. claude.aiの Settings > Billing の「API credits」でConsoleの組織を紐付ける（対象プランに入って7日以降）
+2. その組織で**自動チャージをOFF**にする。専用ワークスペースを作り、支出上限を設定する
+3. そのワークスペースでAPIキーを発行する
+4. issue-deckの共有トークン画面へ`CLAUDE_CREDIT_API_KEY`の名前で登録する
+5. サブPC・Mac miniの`~/.config/issue-deck/claude-credit.env`へ書き、`chmod 600`する
+
+外すときは共有トークンとファイルを消す（再起動は要らない。アプリ内AIは最大1分で反映）。
+
+## 注意
+
+- `claude -p`のレビューはツールを使えるため、実行中のキーを読み得る。支出上限で被害を抑える
+- 残高切れの文言は実キーで確かめていない（ラッパーの`FAILURE_PATTERN`・`classifyCreditFailure`）。
+  最初に尽きたときにログを確かめる

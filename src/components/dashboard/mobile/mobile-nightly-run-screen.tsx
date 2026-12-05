@@ -2,6 +2,7 @@
 
 import { ChevronLeft } from "lucide-react";
 
+import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { NightlyRunPanel } from "@/components/dashboard/nightly-run-panel";
@@ -34,6 +35,7 @@ export function MobileNightlyRunScreen({
           <ChevronLeft className="size-5" />
         </button>
         <h1 className="flex-1 text-base font-semibold">予約実行</h1>
+        <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />
         <MobileNotificationButton />
       </header>

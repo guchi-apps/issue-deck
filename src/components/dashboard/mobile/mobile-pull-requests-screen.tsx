@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { TouchEvent } from "react";
 import { ChevronLeft, ChevronUp } from "lucide-react";
 
+import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { MobileViewSheet } from "@/components/dashboard/mobile/mobile-view-sheet";
@@ -179,6 +180,7 @@ export function MobilePullRequestsScreen({
         }
         headerActions={
           <>
+            <ClaudeUsageGauge variant="mobile" />
             <MobileDispatchStatusButton dispatch={dispatch} />
             {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
             <MobileNotificationButton />

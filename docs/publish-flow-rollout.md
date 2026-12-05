@@ -73,8 +73,10 @@
 1. **参照タグを`workflows/v57`以上へ配る**（「新しいタグを切って配る」または既存タグの配布）。`issue-labels.yml`が
    `v56`以前だと公開PRの進捗連携が動かないので、切り替えの確認（`setPublishFlowEnabled`）が拒む
 2. **版上げcallerを配る**（「不足・破損しているワークフローを配る」。`release-flow-version.yml`が不足に挙がる）。
-   `propagate-repair-workflows.sh`が雛形`.github/templates/callers/release-flow-version.yml`から作り、参照タグは
-   既存の修復callerから、`version-file`・`version-query`・`bump-command`は`release-develop-to-main.yml`から写す。
+   `propagate-repair-workflows.sh`が雛形`.github/templates/callers/release-flow-version.yml`から作る。不足に挙がるのは
+   `PUBLISH_FLOW_REPOSITORIES`のリポジトリだけ。参照タグは旧Issue caller（`claude-issue-dispatch.yml`。タグ配布の
+   対象外で古いまま残る）を除く既存callerの最大の版で、`v57`未満なら本体が無いので作らずに警告を残す。
+   `version-file`・`version-query`・`bump-command`は`release-develop-to-main.yml`から写す。
    配布PRは自動マージされないので、各リポジトリで中身を確かめてマージする
 3. **公開画面で新方式へ切り替える**。callerと参照タグが揃っていなければ、理由を出して拒む
 4. **初回の公開を通す**。版上げは依存をインストールせずに動くので、`bump-command`が依存を読むスクリプトを呼ぶ

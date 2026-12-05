@@ -14,6 +14,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import {
   CompactHostCardSkeleton,
   DispatchHostPanel,
@@ -26,6 +27,10 @@ import { PullToRefreshIndicator } from "@/components/dashboard/pull-to-refresh-i
 import { Separator } from "@/components/ui/separator";
 import { useDispatchState } from "@/hooks/use-dispatch-state";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
+import {
+  EMPTY_DISPATCH_RELEASE_STATE,
+  selectReleaseJobRows,
+} from "@/lib/dispatch/release-activity-rows";
 import { summarizeRemoteSessionNav } from "@/lib/dispatch/remote-session-rules";
 import type { ManualStepAttention } from "@/lib/manual-step-attention";
 import {
@@ -248,6 +253,7 @@ export function MobileHomeScreenView({
       */}
       <header className="flex shrink-0 items-center gap-1 border-b py-2 pr-2 pl-4">
         <span className="flex-1 text-base font-semibold">Issue Deck</span>
+        <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton
           dispatch={dispatch}
           open={dispatchStatusOpen}
@@ -326,6 +332,10 @@ export function MobileHomeScreenView({
                     remoteSessions={dispatch.remoteSessions}
                     jobs={dispatch.jobs}
                     compact
+                    releaseRows={selectReleaseJobRows(
+                      dispatch.jobs,
+                      dispatch.releases ?? EMPTY_DISPATCH_RELEASE_STATE,
+                    )}
                     queuedCounts={countQueuedJobsByHost(
                       summarizeDispatchQueue(dispatch.jobs, dispatch.concurrency, dispatch.hosts)
                         .queued,

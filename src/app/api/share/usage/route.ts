@@ -1,10 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { fetchClaudeUsage, peekClaudeUsage } from "@/lib/claude/usage";
+import { readClaudeUsagePassively } from "@/lib/claude/usage-passive";
 import { getCodexUsage } from "@/lib/dispatch/codex-usage";
 import { authenticateShareToken } from "@/lib/share-token/auth";
 import {
-  isClaudeFiveHourWindowActive,
   toClaudeFiveHourWidgetWindow,
   toClaudeWidgetWindow,
   toCodexWidgetWindow,
@@ -23,7 +22,10 @@ export async function GET(request: NextRequest) {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const now = Date.now();
-  const [claude, chatgpt] = await Promise.all([readClaude(now), getCodexUsage().catch(() => null)]);
+  const [claude, chatgpt] = await Promise.all([
+    readClaudeUsagePassively(process.env.CLAUDE_CODE_OAUTH_TOKEN, now),
+    getCodexUsage().catch(() => null),
+  ]);
 
   const body: WidgetUsageResponse = {
     claude: toClaudeWidgetWindow(claude, now),
@@ -32,15 +34,4 @@ export async function GET(request: NextRequest) {
     generatedAt: now,
   };
   return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
-}
-
-async function readClaude(now: number) {
-  const cached = peekClaudeUsage();
-  const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  if (!token || !cached || !isClaudeFiveHourWindowActive(cached.windows, now)) return cached;
-  try {
-    return await fetchClaudeUsage(token);
-  } catch {
-    return cached;
-  }
 }

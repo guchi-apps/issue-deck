@@ -1,5 +1,6 @@
 import type { AgentId } from "@/lib/agents/registry";
 import { modelWeightTier, pickPrimaryModel } from "@/lib/agent-model-color";
+import { API_CREDIT_MODEL_PREFIX, isApiCreditModel, stripApiCreditPrefix } from "@/lib/ai-model-pricing";
 import { startOfJstDayMs, toJstParts } from "@/lib/format-date-time";
 
 /**
@@ -339,6 +340,9 @@ const CODEX_MODEL_LABELS: Readonly<Record<string, string>> = {
 };
 
 export function sessionUsageModelLabel(model: string): string {
+  if (isApiCreditModel(model)) {
+    return `${API_CREDIT_MODEL_PREFIX}${sessionUsageModelLabel(stripApiCreditPrefix(model))}`;
+  }
   for (const [pattern, label] of MODEL_LABEL_PATTERNS) {
     if (model.startsWith(pattern)) {
       const version = extractModelVersion(model, pattern);
@@ -1195,13 +1199,18 @@ export type QuotaEstimate = {
   windowCostUsd: number;
 };
 
+/** その行がサブスクの利用枠を消費したか。APIクレジットで実行した分（#5932）は消費しない */
+function consumesPlanQuota(entry: Pick<SessionUsageEntry, "agent" | "models">): boolean {
+  return entry.agent === "claude" && !entry.models.some(isApiCreditModel);
+}
+
 export function buildQuotaEstimate({
   entries,
   usedPercent,
   resetsAt,
   windowDurationMs,
 }: {
-  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "endedAt">[];
+  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "endedAt" | "models">[];
   usedPercent: number;
   /** epoch秒。取得できていなければnull。 */
   resetsAt: number | null;
@@ -1211,7 +1220,7 @@ export function buildQuotaEstimate({
 
   const windowStartMs = resetsAt * 1000 - windowDurationMs;
   const windowCostUsd = entries
-    .filter((entry) => entry.agent === "claude" && new Date(entry.endedAt).getTime() >= windowStartMs)
+    .filter((entry) => consumesPlanQuota(entry) && new Date(entry.endedAt).getTime() >= windowStartMs)
     .reduce((sum, entry) => sum + entry.costUsd, 0);
   if (!(windowCostUsd > 0)) return null;
 
@@ -1230,7 +1239,7 @@ export function buildQuotaEstimate({
  * 消費が漏れて按分が過大に出る。ここではその広げたentriesを直接畳んで漏れを無くす。
  */
 export function buildIssueQuotaPercents(
-  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "endedAt" | "repository" | "issueNumber" | "prNumber">[],
+  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "endedAt" | "models" | "repository" | "issueNumber" | "prNumber">[],
   quota: QuotaEstimate | null,
 ): Map<string, number> {
   const percentByIssueKey = new Map<string, number>();
@@ -1238,7 +1247,7 @@ export function buildIssueQuotaPercents(
 
   const costByIssueKey = new Map<string, number>();
   for (const entry of entries) {
-    if (entry.agent !== "claude") continue;
+    if (!consumesPlanQuota(entry)) continue;
     if (new Date(entry.endedAt).getTime() < quota.windowStartMs) continue;
     const key = sessionUsageIssueKey(entry);
     costByIssueKey.set(key, (costByIssueKey.get(key) ?? 0) + entry.costUsd);
@@ -1337,7 +1346,7 @@ export function buildCurrentSessionUsage({
         : matched
             .filter(
               (entry) =>
-                entry.agent === "claude" && new Date(entry.endedAt).getTime() >= quota.windowStartMs,
+                consumesPlanQuota(entry) && new Date(entry.endedAt).getTime() >= quota.windowStartMs,
             )
             .reduce((sum, entry) => sum + entry.costUsd, 0);
     const models = [...new Set(matched.flatMap((entry) => entry.models))];
