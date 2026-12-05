@@ -12,7 +12,7 @@ import {
 } from "@/lib/release-review-reuse";
 
 const assignee: ReleaseReviewAssignee = { agent: "claude", appModel: "claude-opus-5-5" as never, claudeModel: "opus", codexModel: null };
-const initialTarget = { mode: "initial" as const, decisionCount: 0 };
+const initialTarget = { mode: "initial" as const, decisionCount: 0, integrationState: "passed" };
 
 function candidate(overrides: Partial<ReuseCandidate> & { findings?: Record<string, unknown> } = {}): ReuseCandidate {
   return {
@@ -85,10 +85,23 @@ describe("decideReleaseReviewReuse", () => {
 
   it("対象PRに再レビューの文脈・ユーザー判断があれば引き継がない", () => {
     const source = candidate();
-    const rereview = decideReleaseReviewReuse({ assignee, target: { mode: "rereview", decisionCount: 0 }, candidates: [source] });
+    const rereview = decideReleaseReviewReuse({ assignee, target: { ...initialTarget, mode: "rereview" }, candidates: [source] });
     expect(rereview).toMatchObject({ action: "run", skipped: { reason: expect.stringContaining("修正の履歴") } });
-    const decided = decideReleaseReviewReuse({ assignee, target: { mode: "initial", decisionCount: 1 }, candidates: [source] });
+    const decided = decideReleaseReviewReuse({ assignee, target: { ...initialTarget, decisionCount: 1 }, candidates: [source] });
     expect(decided).toMatchObject({ action: "run", skipped: { reason: expect.stringContaining("ユーザー判断") } });
+  });
+
+  it.each([
+    ["failed", "失敗"],
+    ["needs_check", "要確認"],
+  ])("対象PRの統合検証が%sなら引き継がず、その結果をレビューに評価させる（#5973）", (integrationState, label) => {
+    const decision = decideReleaseReviewReuse({ assignee, target: { ...initialTarget, integrationState }, candidates: [candidate()] });
+    expect(decision).toMatchObject({ action: "run", skipped: { reason: expect.stringContaining(`統合検証が${label}`) } });
+  });
+
+  it("対象PRに統合検証の記録が無ければ引き継げる", () => {
+    const decision = decideReleaseReviewReuse({ assignee, target: { ...initialTarget, integrationState: null }, candidates: [candidate()] });
+    expect(decision.action).toBe("reuse");
   });
 
   it("新しい候補が使えなければ、次に新しい使える候補を選ぶ。理由は最も新しい候補のものを残す", () => {

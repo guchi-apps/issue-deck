@@ -202,11 +202,12 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
 - **同じbase・headで別PRが完了済みの全体レビューは、AIを呼ばずに引き継ぐ（#5956）**: 新方式の公開（`release/<番号>`）を閉じてRCへ切り替える（またはその逆）と、
   どちらも同じdevelopの先端から作られるため、同じbase・headのPRが2本できる（PR #5771と#5772が`eef04dc`で約10セッション重複した）。
   RCの改訂は同じPRのまま進むので、PR番号はまたがない（同じPRの同じ対象は従来どおり`activeKey`で重複しない）。
-  - 入口: 自動で全体レビューを積む`requestReleaseReviewAfterIntegration`だけ（統合検証を待つ前に見る）。判定は純関数`decideReleaseReviewReuse`（`src/lib/release-review-reuse.ts`）、
+  - 入口: 自動で全体レビューを積む`requestReleaseReviewAfterIntegration`だけ。**統合検証の待機判定の後、開始してよいときに見る**（#5973。待機中の記録へ別PRの結果を書かない）。判定は純関数`decideReleaseReviewReuse`（`src/lib/release-review-reuse.ts`）、
     記録の読み書きは`src/lib/dispatch/release-review-reuse.ts`。画面の再実行・自動の再評価・実行障害の自動再実行は、その対象で確かめ直すのが目的なので引き継がない。
   - 引き継ぐ条件: 同じリポジトリ・base・headの別PRの記録が`passed`か`needs_check`で、`担当:モデル`が今の設定と同じ、確認項目の版が現在と同じ、
     対象全体の確認（`review.mode=initial`）で残りバッチが0、統合検証の証跡・pollerの稼働に依存する未確認項目が無いこと。
     さらに、**AIへ渡す文脈が同じになる**よう、元のPRの系列にも引き継ぎ先にもユーザーの判断が無く、引き継ぎ先に修正系列の再レビューの文脈が無いこと。
+    引き継ぎ先の統合検証が`failed`・`needs_check`のときも引き継がず、その結果をAIに評価させる（#5973）。
   - 引き継ぎ先の記録（`waiting`のものだけ）へ状態・要約・指摘・未確認範囲を写し、`findings.reusedFrom`に元のPRを残す。`message`の先頭に「AIを呼んでいません」と書く。
     元のPRでの実行の印（`previousRun`・`autoRerun`・`continuation`など）は写さない。
   - 引き継がなかったときは、同じbase・headの別PRの記録があった場合に限り、理由を`findings.reuseSkipped`へ残して結果の記録まで持ち越す。

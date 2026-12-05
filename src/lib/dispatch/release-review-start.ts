@@ -72,9 +72,9 @@ async function writeAwaitingMarker(target: ReleaseVerificationTarget, marker: { 
  * 同じbase・headで別PRが完了済みの全体レビューを引き継ぐ（#5956）。引き継ぎの失敗で依頼そのものを止めない
  * （読めなければ従来どおり積む）
  */
-async function tryReuse(target: ReleaseVerificationTarget): Promise<number | null> {
+async function tryReuse(target: ReleaseVerificationTarget, integrationState: string | null): Promise<number | null> {
   try {
-    const outcome = await reuseCompletedReleaseReview(target);
+    const outcome = await reuseCompletedReleaseReview(target, { integrationState });
     return outcome.reused ? outcome.sourcePrNumber : null;
   } catch (error) {
     console.error("[release-review-start] 別PRの全体レビューの引き継ぎに失敗しました", error);
@@ -83,22 +83,23 @@ async function tryReuse(target: ReleaseVerificationTarget): Promise<number | nul
 }
 
 /**
- * 自動経路から全体レビューを依頼する。同じbase・headで別PRが完了済みの結果があれば、積まずに引き継ぐ（#5956）。
- * 統合検証が動いている間は積まずに待たせ、終わっていれば（失敗・対象外・積めなかった場合を含む）統合検証を
+ * 自動経路から全体レビューを依頼する。統合検証が動いている間は積まずに待たせる。終わっていれば（失敗・対象外・
+ * 積めなかった場合を含む）、同じbase・headで別PRが完了済みの結果があれば引き継ぎ（#5956）、無ければ統合検証を
  * 実行したホストを優先して積む
  */
 export async function requestReleaseReviewAfterIntegration(
   target: ReleaseVerificationTarget,
   now: Date = new Date(),
 ): Promise<RequestReleaseReviewAfterIntegrationResult> {
-  // 統合検証を待つ前に見る。引き継ぐ結果は元のPRの統合検証の後に出たもので、このPRの統合検証を待っても内容は変わらない
-  const reusedFrom = await tryReuse(target);
-  if (reusedFrom !== null) return { ok: true, outcome: "reused", sourcePrNumber: reusedFrom };
-  const decision = decideReleaseReviewStart({ ...(await loadStartInput(target)), now });
+  const input = await loadStartInput(target);
+  const decision = decideReleaseReviewStart({ ...input, now });
   if (decision.action === "wait") {
     await writeAwaitingMarker(target, { since: now.toISOString() });
     return { ok: true, outcome: "deferred" };
   }
+  // 引き継ぎは待機判定の後。統合検証を待っている記録に、このPRの結果が出る前に別PRの合格を書かない（#5973）
+  const reusedFrom = await tryReuse(target, input.integration?.state ?? null);
+  if (reusedFrom !== null) return { ok: true, outcome: "reused", sourcePrNumber: reusedFrom };
   const result = await requestReleaseReviewJob(target, now, { preferredHost: decision.preferredHost });
   if (result.ok) await writeAwaitingMarker(target, null);
   return result;
