@@ -42,6 +42,17 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.126.1",
+    date: "2026-12-05",
+    changes: [
+      "AI使用量の表示で、「その他」に含まれていた分が起動元ごとの種別に分かれて見えるようになりました。",
+    ],
+    usage: [
+      "1. ダッシュボードのAI使用量パネルを開きます。",
+      "2. 「その他」だった内訳が、起動元ごとの種別で表示されます。",
+    ],
+  },
+  {
     version: "8.126.0",
     date: "2026-12-05",
     changes: [
