@@ -1,4 +1,4 @@
-import { resolveModelRate } from "@/lib/ai-model-pricing";
+import { resolveModelRate, stripApiCreditPrefix } from "@/lib/ai-model-pricing";
 import { CLAUDE_ALIAS_MODEL_IDS, type ClaudeModel } from "@/lib/app-settings";
 import type { IssueImplementationAgent } from "@/lib/dispatch/issue-session";
 
@@ -61,7 +61,7 @@ export const UNRESOLVED_MODEL_TIER_COLOR = "#64748b";
  */
 export function modelWeightTier(model: string | null | undefined): ModelWeightTier | null {
   if (!model || model === "auto") return null;
-  const id = CLAUDE_ALIAS_MODEL_IDS[model as Exclude<ClaudeModel, "auto">] ?? model;
+  const id = CLAUDE_ALIAS_MODEL_IDS[model as Exclude<ClaudeModel, "auto">] ?? stripApiCreditPrefix(model);
   const rate = resolveModelRate(id);
   if (!rate) return null;
   // GPT-6.1 Terraは値下げで出力単価が軽量帯に入るが、位置づけは「標準」のまま（#5668）

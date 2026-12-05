@@ -84,6 +84,16 @@ const SESSION_USAGE_SELECT = {
   reportedAt: true,
 } as const;
 
+/** モデルの配列は報告時にJSONで入れている。壊れていても行ごと落とさず空扱いにする */
+function parseModels(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 /** DBの行（BigInt）を、そのままJSONにできる形へ落とす */
 function toEntry(row: {
   agent: string;
@@ -119,14 +129,7 @@ function toEntry(row: {
   const cacheCreateTokens = Number(row.cacheCreate5mTokens) + Number(row.cacheCreate1hTokens);
   const cacheReadTokens = Number(row.cacheReadTokens);
 
-  // モデルの配列は報告時にJSONで入れている。壊れていても行ごと落とさず空扱いにする。
-  let models: string[] = [];
-  try {
-    const parsed: unknown = JSON.parse(row.models);
-    if (Array.isArray(parsed)) models = parsed.filter((item): item is string => typeof item === "string");
-  } catch {
-    models = [];
-  }
+  const models = parseModels(row.models);
 
   const hasPhaseCosts =
     row.researchCostUsd !== null && row.codingCostUsd !== null && row.wrapupCostUsd !== null;
@@ -344,7 +347,7 @@ async function listCurrentSessionUsage(
  */
 function quotaEstimateOf(
   fiveHourWindow: ClaudeUsageWindow | null,
-  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "endedAt">[],
+  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "endedAt" | "models">[],
 ): QuotaEstimate | null {
   return fiveHourWindow
     ? buildQuotaEstimate({
@@ -366,7 +369,7 @@ async function estimateQuota(fiveHourWindow: ClaudeUsageWindow | null): Promise<
   const windowStartMs = fiveHourWindow.resetsAt * 1000 - fiveHourWindow.durationMs;
   const windowRows = await db.sessionUsage.findMany({
     where: { agent: "claude", endedAt: { gte: new Date(windowStartMs) } },
-    select: { agent: true, costUsd: true, endedAt: true },
+    select: { agent: true, costUsd: true, endedAt: true, models: true },
   });
   return quotaEstimateOf(
     fiveHourWindow,
@@ -374,6 +377,7 @@ async function estimateQuota(fiveHourWindow: ClaudeUsageWindow | null): Promise<
       agent: readAgentId(row.agent),
       costUsd: row.costUsd,
       endedAt: row.endedAt.toISOString(),
+      models: parseModels(row.models),
     })),
   );
 }

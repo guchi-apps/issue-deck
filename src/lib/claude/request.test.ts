@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getClaudeApiUsageSummary, resetClaudeApiUsage } from "@/lib/claude/api-usage";
+import { resetApiCreditState } from "@/lib/claude/credit";
 import { callClaudeMessages, getAppAiToken } from "@/lib/claude/request";
 
 const { findUnique, runAppAiOnCodex } = vi.hoisted(() => ({ findUnique: vi.fn(), runAppAiOnCodex: vi.fn() }));
@@ -15,6 +16,10 @@ vi.mock("@/lib/claude/app-ai-codex", () => ({
   CODEX_EXCLUDED_FEATURES: new Set(["plan_usage", "chat_investigation"]),
   runAppAiOnCodex,
 }));
+
+const { readSharedTokenValue } = vi.hoisted(() => ({ readSharedTokenValue: vi.fn() }));
+
+vi.mock("@/lib/shared-token-reader", () => ({ readSharedTokenValue }));
 
 const NOW = new Date(2026, 7, 4, 12, 0, 0).getTime();
 
@@ -33,6 +38,8 @@ describe("callClaudeMessages", () => {
     });
     resetClaudeApiUsage();
     runAppAiOnCodex.mockReset();
+    readSharedTokenValue.mockResolvedValue(null);
+    resetApiCreditState();
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
   });
@@ -42,6 +49,33 @@ describe("callClaudeMessages", () => {
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("クレジットのキーがあればx-api-keyで送り、api-credit/を付けて計上する", async () => {
+    readSharedTokenValue.mockResolvedValue("sk-credit");
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ model: "claude-haiku-5-5", usage: { input_tokens: 1, output_tokens: 1 } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await callClaudeMessages({ feature: "comment_summary", token: "oauth", body: { max_tokens: 1, messages: [] } });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const headers = fetchMock.mock.calls[0][1].headers;
+    expect(headers["x-api-key"]).toBe("sk-credit");
+    expect(headers.Authorization).toBeUndefined();
+    const models = getClaudeApiUsageSummary(NOW).features.flatMap((feature) => feature.models);
+    expect(models.map((entry) => entry.model)).toEqual(["api-credit/claude-haiku-5-5"]);
+  });
+
+  it("利用枠の探りはクレジットのキーがあってもサブスクで送る", async () => {
+    readSharedTokenValue.mockResolvedValue("sk-credit");
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await callClaudeMessages({ feature: "plan_usage", token: "oauth", body: { max_tokens: 1, messages: [] } });
+
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer oauth");
   });
 
   it("応答のusageを機能別の消費量として計上する", async () => {

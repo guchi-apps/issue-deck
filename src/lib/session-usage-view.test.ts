@@ -1218,3 +1218,19 @@ describe("表示基準（#4285）", () => {
     expect(buildRepositoryPieSlices(rows, "sessions").map((slice) => slice.label)).toEqual(["b", "その他"]);
   });
 });
+
+describe("buildQuotaEstimate（APIクレジットの除外。#5932）", () => {
+  it("クレジットで実行した行はサブスクの利用枠の換算に入れない", () => {
+    const row = { agent: "claude" as const, endedAt: "2026-12-05T01:00:00.000Z" };
+    const quota = buildQuotaEstimate({
+      entries: [
+        { ...row, costUsd: 1, models: ["claude-sonnet-5-5"] },
+        { ...row, costUsd: 9, models: ["api-credit/claude-opus-5-5"] },
+      ],
+      usedPercent: 10,
+      resetsAt: Date.parse("2026-12-05T03:00:00.000Z") / 1000,
+      windowDurationMs: 5 * 60 * 60_000,
+    });
+    expect(quota?.windowCostUsd).toBe(1);
+  });
+});

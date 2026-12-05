@@ -10,6 +10,7 @@ function setup(mode = 'fix') {
   const scripts = join(dir, 'scripts'), bin = join(dir, 'bin'), repoDir = join(dir, 'repo');
   mkdirSync(join(scripts, 'lib'), { recursive: true }); mkdirSync(bin); mkdirSync(repoDir);
   copyFileSync(resolve('scripts/ios-precheck-repair.sh'), join(scripts, 'ios-precheck-repair.sh'));
+  copyFileSync(resolve('scripts/claude-credit-run.sh'), join(scripts, 'claude-credit-run.sh'));
   for (const name of ['local-repo-resolve', 'agent-cli', 'review-usage']) {
     copyFileSync(resolve(`scripts/lib/${name}.sh`), join(scripts, 'lib', `${name}.sh`));
   }
