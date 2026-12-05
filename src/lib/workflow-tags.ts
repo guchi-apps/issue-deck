@@ -10,6 +10,8 @@
  * ここは文字列解析と比較だけを持つ。
  */
 
+import { PUBLISH_FLOW_REPOSITORIES } from "@/lib/publish-flow/branch";
+
 /** caller が参照している共有ワークフローのタグ（1ファイルぶん） */
 export type WorkflowTagRef = {
   /** ワークフローのファイル名（例: `claude-issue-dispatch.yml`） */
@@ -186,7 +188,7 @@ export function evaluateWorkflowTags(
     outdated,
     mismatched,
     updatePullRequest,
-    missingRepairWorkflows: missingRepairWorkflows(repair.files ?? []),
+    missingRepairWorkflows: missingRepairWorkflows(fullName, repair.files ?? []),
     brokenRepairWorkflows: brokenRepairWorkflows(repair.contents ?? {}),
     repairPullRequest: repair.pullRequest ?? null,
     outdatedSharedFiles: shared.outdated,
@@ -351,6 +353,8 @@ export type RepairWorkflowSpec = {
    * 「設定 › フリート運用 から配れます」と案内する**行き止まりになる（#1960が消したもの）。
    */
   requires: readonly string[];
+  /** 配るリポジトリを一覧で限る場合の`owner/repo`。省略時は限らない */
+  repositories?: readonly string[];
   /** 画面に出す説明 */
   label: string;
 };
@@ -431,6 +435,8 @@ export const REPAIR_WORKFLOW_SPECS: readonly RepairWorkflowSpec[] = [
     // （developからmainへのリリース経路を持たない）には配らない
     file: "release-flow-version.yml",
     requires: [REPAIR_WORKFLOW_SOURCE, "release-develop-to-main.yml"],
+    // 新方式へ切り替えられないリポジトリには版上げを起動する側が無い（#5938）
+    repositories: PUBLISH_FLOW_REPOSITORIES,
     label: "新方式の公開の版上げ",
   },
 ];
@@ -451,10 +457,13 @@ export function repairWorkflowLabel(file: string): string {
  * 同じ`requires`を読むPR詳細（`resolveMissingState`）と食い違い、一覧には出ないのに
  * 「設定 › フリート運用 から配れます」と案内する行き止まりになる。
  */
-export function missingRepairWorkflows(files: string[]): string[] {
+export function missingRepairWorkflows(fullName: string, files: string[]): string[] {
   const present = new Set(files);
   return REPAIR_WORKFLOW_SPECS.filter(
-    (spec) => spec.requires.every((required) => repairWorkflowRequirementAlternatives(required).some((file) => present.has(file))) && !present.has(spec.file),
+    (spec) =>
+      (spec.repositories?.includes(fullName) ?? true) &&
+      spec.requires.every((required) => repairWorkflowRequirementAlternatives(required).some((file) => present.has(file))) &&
+      !present.has(spec.file),
   ).map((spec) => spec.file);
 }
 

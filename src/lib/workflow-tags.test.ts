@@ -328,9 +328,16 @@ describe("タグ作成の版数計算（#1876）", () => {
 });
 
 describe("missingRepairWorkflows", () => {
+  it("版上げcallerは新方式へ切り替えられるリポジトリにだけ挙げる（#5938）", () => {
+    const files = ["claude-ci-fix.yml", "release-develop-to-main.yml"];
+
+    expect(missingRepairWorkflows("guchi-apps/aide", files)).toContain("release-flow-version.yml");
+    expect(missingRepairWorkflows("guchi-apps/dayspan", files)).not.toContain("release-flow-version.yml");
+  });
+
   it("無人実行のcallerがあれば、自動修復と自動マージ判定を不足として挙げる", () => {
     // 実測のguchi-apps/aideと同じ構成（自動修復も自動マージ判定も1つも無かった）
-    const missing = missingRepairWorkflows([
+    const missing = missingRepairWorkflows("guchi-apps/aide", [
       "ci.yml",
       "issue-labels.yml",
       "claude-issue-dispatch.yml",
@@ -345,7 +352,7 @@ describe("missingRepairWorkflows", () => {
 
   it("claude-review-develop.yml が置かれていれば不足に挙げない", () => {
     // develop向けPRの自動マージ可否を判定する唯一の経路（#1470・#1475）
-    const missing = missingRepairWorkflows([
+    const missing = missingRepairWorkflows("guchi-apps/aide", [
       "claude-issue-dispatch.yml",
       "claude-review-develop.yml",
     ]);
@@ -355,7 +362,7 @@ describe("missingRepairWorkflows", () => {
 
   it("リリースフローがあれば claude-pr-repair.yml も不足に挙げる", () => {
     // バンプPR・リリースPRを直すワークフローなので、リリースフローが無いと起動対象が無い
-    const missing = missingRepairWorkflows([
+    const missing = missingRepairWorkflows("guchi-apps/aide", [
       "claude-issue-dispatch.yml",
       "release-develop-to-main.yml",
     ]);
@@ -366,7 +373,7 @@ describe("missingRepairWorkflows", () => {
   it("無人実行のcallerが無いリポジトリには、1つも配らない", () => {
     // 参照タグも with: の値も写す先が無く、配布スクリプトが`fail`で落ちる（#2303）。
     // 挙げると画面のボタンを押した時点でそのリポジトリぶんが必ず失敗する
-    expect(missingRepairWorkflows(["ci.yml", "deploy.yml"])).toEqual([]);
+    expect(missingRepairWorkflows("guchi-apps/aide", ["ci.yml", "deploy.yml"])).toEqual([]);
   });
 
   it("参照タグの配布に加わった vps・subpc を、callerの配布の対象にはしない", () => {
@@ -375,7 +382,7 @@ describe("missingRepairWorkflows", () => {
     // `claude-issue-dispatch.yml`が無いと`claude-pr-repair.yml`・`deploy-retry.yml`が
     // 不足として挙がってしまう（配布スクリプトは写し元が無く必ず失敗する）
     expect(
-      missingRepairWorkflows([
+      missingRepairWorkflows("guchi-apps/aide", [
         "ci.yml",
         "claude-review-develop.yml",
         "deploy.yml",
@@ -388,38 +395,38 @@ describe("missingRepairWorkflows", () => {
 
   it("`requires`は全部そろって初めて配る", () => {
     // #2303で`requires`を配列にした。`deploy-retry.yml`は`deploy.yml`だけでは配れない
-    expect(missingRepairWorkflows(["claude-issue-dispatch.yml"])).not.toContain("deploy-retry.yml");
-    expect(missingRepairWorkflows(["deploy.yml"])).not.toContain("deploy-retry.yml");
-    expect(missingRepairWorkflows(["claude-issue-dispatch.yml", "deploy.yml"])).toContain(
+    expect(missingRepairWorkflows("guchi-apps/aide", ["claude-issue-dispatch.yml"])).not.toContain("deploy-retry.yml");
+    expect(missingRepairWorkflows("guchi-apps/aide", ["deploy.yml"])).not.toContain("deploy-retry.yml");
+    expect(missingRepairWorkflows("guchi-apps/aide", ["claude-issue-dispatch.yml", "deploy.yml"])).toContain(
       "deploy-retry.yml",
     );
   });
 
   // #2134。本番デプロイが一時的な失敗で落ちたときに拾う唯一の経路
   it("deploy.yml があれば deploy-retry.yml を不足に挙げる", () => {
-    expect(missingRepairWorkflows(["claude-issue-dispatch.yml", "deploy.yml"])).toContain(
+    expect(missingRepairWorkflows("guchi-apps/aide", ["claude-issue-dispatch.yml", "deploy.yml"])).toContain(
       "deploy-retry.yml",
     );
   });
 
   it("deploy.yml が無いリポジトリには deploy-retry.yml を配らない", () => {
     // 購読する対象が無く、置いても一度も発火しない
-    expect(missingRepairWorkflows(["claude-issue-dispatch.yml"])).not.toContain("deploy-retry.yml");
+    expect(missingRepairWorkflows("guchi-apps/aide", ["claude-issue-dispatch.yml"])).not.toContain("deploy-retry.yml");
   });
 
   // #3363。レビューの完了を購読するので、レビューのcallerがあるリポジトリにだけ配る
   it("claude-review-develop.yml があれば claude-review-fix.yml を不足に挙げる", () => {
     expect(
-      missingRepairWorkflows(["claude-issue-dispatch.yml", "claude-review-develop.yml"]),
+      missingRepairWorkflows("guchi-apps/aide", ["claude-issue-dispatch.yml", "claude-review-develop.yml"]),
     ).toContain("claude-review-fix.yml");
   });
 
   it("claude-review-develop.yml が無いリポジトリには claude-review-fix.yml を配らない", () => {
-    expect(missingRepairWorkflows(["claude-issue-dispatch.yml"])).not.toContain("claude-review-fix.yml");
+    expect(missingRepairWorkflows("guchi-apps/aide", ["claude-issue-dispatch.yml"])).not.toContain("claude-review-fix.yml");
   });
 
   it("既に置かれているものは不足に挙げない", () => {
-    const missing = missingRepairWorkflows([
+    const missing = missingRepairWorkflows("guchi-apps/aide", [
       "claude-issue-dispatch.yml",
       "claude-ci-fix.yml",
       "claude-conflict-resolve.yml",
@@ -820,7 +827,7 @@ describe("sharedFileLabel", () => {
 it("廃止したIssue実装callerを新しいタグへ上げない", () => { expect(extractWorkflowTagRef("claude-issue-dispatch.yml", CALLER.replace("reusable-ci-fix.yml", "reusable-issue-dispatch.yml"))).toBeNull(); });
 
 it("Issue実装callerの削除後も残る修復callerから不足分を配れる", () => {
-  const missing = missingRepairWorkflows(["claude-ci-fix.yml", "release-develop-to-main.yml"]);
+  const missing = missingRepairWorkflows("guchi-apps/aide", ["claude-ci-fix.yml", "release-develop-to-main.yml"]);
   expect(missing).toContain("claude-conflict-resolve.yml");
   expect(missing).toContain("claude-pr-repair.yml");
   expect(missing).not.toContain("claude-ci-fix.yml");

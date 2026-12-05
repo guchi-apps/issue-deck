@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -310,6 +310,30 @@ describe("callerの生成", () => {
     expect(body).toContain("run-name: release-flow-version ${{ inputs.branch }} ${{ inputs.expected_sha }}");
     expect(body).toContain("      bump-kind: ${{ inputs.bump_kind }}\n    secrets: inherit");
     expect(body).not.toContain("__");
+  });
+
+  it("版上げcallerの参照タグは、旧Issue callerを除くcallerの最大の版を使う（#5938）", () => {
+    // 旧Issue callerはタグ配布の対象外で古いまま残る。参照元の先頭なので、そのまま使うと
+    // タグを配ったあとも本体の無い版を指し続ける
+    const found = /^version_caller_tag\(\) \{\n[\s\S]*?\n\}$/m.exec(readFileSync(SCRIPT, "utf8"));
+    expect(found).toBeTruthy();
+    const dir = mkdtempSync(join(tmpdir(), "version-tag-"));
+    workspace = dir;
+    mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
+    const write = (name: string, reusable: string, tag: string) =>
+      writeFileSync(
+        join(dir, ".github", "workflows", name),
+        `jobs:\n  a:\n    uses: guchi-apps/issue-deck/.github/workflows/${reusable}@workflows/${tag}\r\n`,
+      );
+    const run = () =>
+      execFileSync("bash", ["-c", `set -uo pipefail\n${found?.[0]}\nversion_caller_tag`], { cwd: dir, encoding: "utf8" }).trim();
+
+    write("claude-issue-dispatch.yml", "reusable-issue-dispatch.yml", "v99");
+    expect(run()).toBe("");
+
+    write("claude-ci-fix.yml", "reusable-claude-ci-fix.yml", "v9");
+    write("issue-labels.yml", "reusable-issue-labels.yml", "v58");
+    expect(run()).toBe("58");
   });
 
   it("pr-repair は workflow_dispatch の入力を再利用ワークフローへ渡す", () => {

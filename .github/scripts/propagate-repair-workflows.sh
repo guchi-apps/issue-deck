@@ -73,6 +73,22 @@ done
 TAG="$(grep -oE '^\s*uses:.*@workflows/v[0-9]+' "$SOURCE_CALLER" | grep -oE 'workflows/v[0-9]+' | head -1)"
 [ -n "$TAG" ] || fail "$SOURCE_CALLER が共有ワークフローのタグを参照していません"
 
+# 版上げcaller（release-flow-version.yml）の参照タグ。**他のcallerと違い、参照元のタグをそのまま
+# 使わない**（#5938）。本体の reusable-release-flow-version.yml は v57 で入ったため、それより古い
+# タグを指すと、存在しない本体を呼ぶcallerになる。しかも参照元の先頭にある旧Issue caller
+# （claude-issue-dispatch.yml）はタグ配布の対象外（propagate-workflow-tag.sh）で古いタグのまま
+# 残るので、タグ配布が上げるcallerの中の最大の版を使う。
+VERSION_MIN_TAG=57
+
+version_caller_tag() {
+  local file
+  for file in .github/workflows/*.yml; do
+    grep -q 'reusable-issue-dispatch\.yml' "$file" && continue
+    grep -E '^\s*uses:.*@workflows/v[0-9]+' "$file"
+  done | grep -oE '@workflows/v[0-9]+' | grep -oE '[0-9]+$' | sort -n | tail -1
+  return 0 # 該当が無いときは空を返す
+}
+
 # CIのワークフローファイル。名前とジョブ名の両方をここから取る。
 # **CRLFのリポジトリがある**（asset-manager）。`tr -d '\r'`で落とさないと、名前の末尾に
 # CRが残ったまま雛形へ差し込まれ、購読先・必須チェック名として一致しなくなる。
@@ -157,7 +173,9 @@ validate_generated() {
 
 CREATED=""
 REPAIRED=""
+VERSION_TAG_USED=""
 for FILE in $WORKFLOWS; do
+  FILE_TAG="$TAG"
   case "$FILE" in
     claude-ci-fix.yml | claude-conflict-resolve.yml | claude-pr-repair.yml | claude-review-develop.yml | claude-review-fix.yml) ;;
     release-flow-version.yml)
@@ -171,6 +189,12 @@ for FILE in $WORKFLOWS; do
         echo "  $RELEASE_CALLER の版の設定が複数行のため写せません。スキップします"
         continue
       fi
+      VERSION_NUMBER="$(version_caller_tag)"
+      if [ -z "$VERSION_NUMBER" ] || [ "$VERSION_NUMBER" -lt "$VERSION_MIN_TAG" ]; then
+        echo "  ::warning::$REPO: 参照タグが workflows/v$VERSION_MIN_TAG 未満のため $FILE は配れません。先に参照タグを配ってください"
+        continue
+      fi
+      FILE_TAG="workflows/v$VERSION_NUMBER"
       ;;
     deploy-retry.yml)
       # **購読先の名前が取れないなら配らない。** 既定値で埋めると、名前の違うリポジトリで
@@ -210,7 +234,7 @@ for FILE in $WORKFLOWS; do
   insert_block '__WITH_INPUTS__' "$WITH_INPUTS" "$TEMPLATE_DIR/$FILE" > "$WORK/stage.yml" \
     || fail "$FILE の生成に失敗しました"
   insert_block '__VERSION_INPUTS__' "$VERSION_INPUTS" "$WORK/stage.yml" \
-    | sed -e "s|__TAG__|$TAG|g" -e "s|__CI_WORKFLOW__|$CI_WORKFLOW|g" \
+    | sed -e "s|__TAG__|$FILE_TAG|g" -e "s|__CI_WORKFLOW__|$CI_WORKFLOW|g" \
           -e "s|__DEPLOY_WORKFLOW__|$DEPLOY_WORKFLOW|g" -e "s|__APP_NAME__|$APP_NAME|g" > "$TARGET" \
     || fail "$FILE の生成に失敗しました"
 
@@ -223,6 +247,9 @@ for FILE in $WORKFLOWS; do
     REPAIRED="$REPAIRED $FILE"
   else
     CREATED="$CREATED $FILE"
+  fi
+  if [ "$FILE" = "release-flow-version.yml" ]; then
+    VERSION_TAG_USED="$FILE_TAG"
   fi
 done
 
@@ -319,7 +346,12 @@ if ! git push --quiet -u origin "$BRANCH"; then
     || fail "pushに失敗しました"
 fi
 
-PR_BODY="$(printf '## 実装内容\n\nこのリポジトリに置かれていなかったワークフロー（caller）を追加し、置かれてはいるが\nYAMLとして読めなくなっていたものを雛形から作り直した。\n\n%s\n参照タグ: `%s`（既存callerから継承）\nCIワークフロー名: `%s`（`workflow_run` の購読先）\n\n`with:` の `runtime-setup`・`package-manager`・`node-version` は 既存caller\nから写している（自動修復の3種のみ。`claude-review-develop.yml` はこれらの入力を宣言して\nいないため写していない）。**`verify-commands`・`build-env` は入っていない**（リポジトリごとに\n違うため）。検証を強くしたい場合は、%s 本体の同名ファイルを参考に後から足す。\n\n### 自動マージの前提（`claude-review-develop.yml`を含む場合）\n\n%s\n\n## 確認方法\n\n- このPRのCIが成功すること\n- マージ後、Actionsの一覧に追加したワークフローが出ること\n- issue-deckの画面で、詰まっているPRの「CI失敗を自動修正」「コンフリクトを自動解消」が\n  エラーにならずに起動すること（`workflow_dispatch` の受け口はデフォルトブランチの定義から\n  解決されるため、**マージするまでは起動できない**）\n- `claude-review-develop.yml` を含む場合: マージ後の次のdevelop向けPRで `Claude Code Review`\n  が走り、低リスクPRなら `00.check-user` が付かずに自動マージされること\n\n## 注意点\n\n- **`workflow_run` はワークフローの名前で購読する。** このリポジトリのCIの名前が `%s` から\n  変わったら、このファイルも直す（黙って発火しなくなる）。`deploy-retry.yml` を含む場合は\n  本番デプロイの名前（`%s`）も同じ扱い\n- **`claude-review-fix.yml` は `claude-review-develop.yml` の名前（`Claude Code Review (develop向けPR)`）で\n  購読する。** レビューのワークフロー名を変えたら、こちらも直す\n- **`deploy-retry.yml` が再実行するのは `build`・`deploy` ジョブの失敗だけ。** このリポジトリの\n  `deploy.yml` のジョブ名が違う場合は、`with:` に `retryable-jobs` を足して合わせる\n  （合っていないジョブだけが失敗したときは、安全側に倒れて再実行しない）\n- **`claude-review-develop.yml` の自動マージには `develop` のブランチ保護が要る。** 保護が\n  無いと `gh pr merge --auto` が「既にマージ可能」として断られ、毎回 `00.check-user` が付く\n  だけで終わる（上の「自動マージの前提」を参照）\n- **`release-flow-version.yml` の `version-file`・`version-query`・`bump-command` は\n  `release-develop-to-main.yml` から写している。** 版上げは依存をインストールせずに動くので、\n  `bump-command` が依存を読むスクリプトを呼ぶ場合は、新方式で初めて公開するときに確かめる\n- **自動マージしない。** 新しいワークフローの追加はGitHub Actionsの変更にあたるため、\n  内容を確認して手でマージする\n- **作り直したファイルは中身が雛形へ戻る。** このリポジトリだけで足していた `verify-commands`・\n  `build-env` などがあれば、マージ前に差分を見て入れ直すこと\n\n---\n\n%s の画面から一括作成されたPRです（対応Issueは作成していない）。\n' "$CHANGE_LINES" "$TAG" "$CI_WORKFLOW" "$SOURCE_REPO" "$PREREQ_NOTE" "$CI_WORKFLOW" "$DEPLOY_WORKFLOW" "$SOURCE_REPO")"
+TAG_NOTE=""
+if [ -n "$VERSION_TAG_USED" ]; then
+  TAG_NOTE="（release-flow-version.yml は \`$VERSION_TAG_USED\`）"
+fi
+
+PR_BODY="$(printf '## 実装内容\n\nこのリポジトリに置かれていなかったワークフロー（caller）を追加し、置かれてはいるが\nYAMLとして読めなくなっていたものを雛形から作り直した。\n\n%s\n参照タグ: `%s`（既存callerから継承）%s\nCIワークフロー名: `%s`（`workflow_run` の購読先）\n\n`with:` の `runtime-setup`・`package-manager`・`node-version` は 既存caller\nから写している（自動修復の3種のみ。`claude-review-develop.yml` はこれらの入力を宣言して\nいないため写していない）。**`verify-commands`・`build-env` は入っていない**（リポジトリごとに\n違うため）。検証を強くしたい場合は、%s 本体の同名ファイルを参考に後から足す。\n\n### 自動マージの前提（`claude-review-develop.yml`を含む場合）\n\n%s\n\n## 確認方法\n\n- このPRのCIが成功すること\n- マージ後、Actionsの一覧に追加したワークフローが出ること\n- issue-deckの画面で、詰まっているPRの「CI失敗を自動修正」「コンフリクトを自動解消」が\n  エラーにならずに起動すること（`workflow_dispatch` の受け口はデフォルトブランチの定義から\n  解決されるため、**マージするまでは起動できない**）\n- `claude-review-develop.yml` を含む場合: マージ後の次のdevelop向けPRで `Claude Code Review`\n  が走り、低リスクPRなら `00.check-user` が付かずに自動マージされること\n\n## 注意点\n\n- **`workflow_run` はワークフローの名前で購読する。** このリポジトリのCIの名前が `%s` から\n  変わったら、このファイルも直す（黙って発火しなくなる）。`deploy-retry.yml` を含む場合は\n  本番デプロイの名前（`%s`）も同じ扱い\n- **`claude-review-fix.yml` は `claude-review-develop.yml` の名前（`Claude Code Review (develop向けPR)`）で\n  購読する。** レビューのワークフロー名を変えたら、こちらも直す\n- **`deploy-retry.yml` が再実行するのは `build`・`deploy` ジョブの失敗だけ。** このリポジトリの\n  `deploy.yml` のジョブ名が違う場合は、`with:` に `retryable-jobs` を足して合わせる\n  （合っていないジョブだけが失敗したときは、安全側に倒れて再実行しない）\n- **`claude-review-develop.yml` の自動マージには `develop` のブランチ保護が要る。** 保護が\n  無いと `gh pr merge --auto` が「既にマージ可能」として断られ、毎回 `00.check-user` が付く\n  だけで終わる（上の「自動マージの前提」を参照）\n- **`release-flow-version.yml` の `version-file`・`version-query`・`bump-command` は\n  `release-develop-to-main.yml` から写している。** 版上げは依存をインストールせずに動くので、\n  `bump-command` が依存を読むスクリプトを呼ぶ場合は、新方式で初めて公開するときに確かめる\n- **自動マージしない。** 新しいワークフローの追加はGitHub Actionsの変更にあたるため、\n  内容を確認して手でマージする\n- **作り直したファイルは中身が雛形へ戻る。** このリポジトリだけで足していた `verify-commands`・\n  `build-env` などがあれば、マージ前に差分を見て入れ直すこと\n\n---\n\n%s の画面から一括作成されたPRです（対応Issueは作成していない）。\n' "$CHANGE_LINES" "$TAG" "$TAG_NOTE" "$CI_WORKFLOW" "$SOURCE_REPO" "$PREREQ_NOTE" "$CI_WORKFLOW" "$DEPLOY_WORKFLOW" "$SOURCE_REPO")"
 
 PR_URL="$(gh pr create --repo "$REPO" --base "$DEFAULT_BRANCH" --head "$BRANCH" \
   --title "不足しているワークフローを追加する" \
