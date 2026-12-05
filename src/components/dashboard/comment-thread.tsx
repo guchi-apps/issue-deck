@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   Ban,
@@ -153,10 +153,6 @@ type CommentThreadProps = {
   isRejecting?: boolean;
   isWithdrawing?: boolean;
   isRequestingContinuation?: boolean;
-  /** 「ページ下部へ移動」ボタンの1回目クリック時のスクロール先とするコメントのインデックス（0始まり） */
-  targetCommentIndex?: number;
-  /** targetCommentIndexが指すコメントの要素に設定するref */
-  targetCommentRef?: RefObject<HTMLLIElement | null>;
   /** コメントごとのAI要約の状態・生成関数。本文が長いコメントにのみ要約UIを表示する */
   commentSummary: IssueCommentSummaries;
 };
@@ -558,8 +554,6 @@ export function CommentThread({
   isRejecting,
   isWithdrawing,
   isRequestingContinuation,
-  targetCommentIndex,
-  targetCommentRef,
   commentSummary,
 }: CommentThreadProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -660,7 +654,7 @@ export function CommentThread({
   return (
     <>
       <ul className="flex flex-col gap-4">
-        {comments.map((comment, index) => {
+        {comments.map((comment) => {
           const isQuestion = isAskClaudeQuestionComment(comment);
           const isAnswer = isQaAnswerComment(comment);
           const source = resolveCommentSource(comment, comment.author.login);
@@ -683,11 +677,7 @@ export function CommentThread({
             </span>
           );
           return (
-            <li
-              key={comment.id}
-              ref={index === targetCommentIndex ? targetCommentRef : undefined}
-              className="flex flex-col gap-2"
-            >
+            <li key={comment.id} className="flex flex-col gap-2">
               <div className={cn("flex gap-2", isSelf && "flex-row-reverse")}>
                 <UserAvatar
                   login={comment.author.login}

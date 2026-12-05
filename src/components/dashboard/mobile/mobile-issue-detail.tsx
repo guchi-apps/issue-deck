@@ -53,7 +53,6 @@ import {
   moveDestinationRepositories,
   MoveIssueDialog,
 } from "@/components/dashboard/move-issue-dialog";
-import { ScrollToLatestCommentButton } from "@/components/dashboard/scroll-to-latest-comment-button";
 import { NightlyRunNotice } from "@/components/dashboard/nightly-run-marks";
 import { StartImplementationDialog } from "@/components/dashboard/start-implementation-dialog";
 import { StartSplitTrigger } from "@/components/dashboard/start-split-trigger";
@@ -164,7 +163,6 @@ import {
 import { detectInfraConfigTargets, type InfraConfigTarget } from "@/lib/infra-config-repos";
 import { resolveMergeCheckReasons } from "@/lib/merge-check-reasons";
 import { summarizeSubIssueProgress } from "@/lib/sub-issue-progress";
-import { useFirstUnreadCommentIndex } from "@/hooks/use-first-unread-comment-index";
 import { useIssueCommentSummaries } from "@/hooks/use-issue-comment-summaries";
 import { useIssueArtifacts } from "@/hooks/use-issue-artifacts";
 import { useIssueComments } from "@/hooks/use-issue-comments";
@@ -298,7 +296,6 @@ export function MobileIssueDetail({
   const hasSubIssueRelations =
     subIssueRelations.parent !== null || subIssueRelations.children.length > 0;
   const commentSummary = useIssueCommentSummaries(issue);
-  const { index: targetCommentIndex, hasUnread } = useFirstUnreadCommentIndex(issue, comments);
   const {
     run: workflowRun,
     runId: workflowRunId,
@@ -513,7 +510,6 @@ export function MobileIssueDetail({
   const [planReviewAdditional, setPlanReviewAdditional] = useState("");
   const [isImageUploading, setIsImageUploading] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const targetCommentRef = useRef<HTMLLIElement>(null);
   const issueSuggestions = useMemo(
     () => getRepoIssueSuggestions(issues, issue.repositoryFullName),
     [issues, issue.repositoryFullName],
@@ -988,10 +984,6 @@ export function MobileIssueDetail({
           紛れるため。他のモバイル画面（home/settings/repos/issue-list）はいずれもflex-1を
           付けており、この画面だけが例外だった。規約は
           mobile-screen-scroll-container.test.tsで固定している */}
-      {/* pb-20（5rem）も外さない（#1793）。この画面には下端から浮いている要素が2つあり、
-          ScrollToLatestCommentButton（bottom-4・h-11＝下端から3.75rem）と新規作成のFAB
-          （bottom-4・size-14＝下端から4.5rem）が、最下部までスクロールしたときにコメント
-          入力欄の操作列へ重ならないための余白 */}
       {/* 保留中であることと、いつ戻るか（#2398）。**スクロールの外**に置くのは、
           一覧から消えた理由を開いた瞬間に読めるようにするため */}
       {snoozeTarget && onSnooze && onUnsnooze && (
@@ -1004,6 +996,9 @@ export function MobileIssueDetail({
         />
       )}
 
+      {/* pb-20（5rem）は外さない（#1793）。下端から浮いている新規作成のFAB（bottom-4・size-14＝
+          下端から4.5rem）が、最下部までスクロールしたときにコメント入力欄の操作列へ
+          重ならないための余白 */}
       <div
         ref={scrollContainerRef}
         data-scroll-container
@@ -1407,8 +1402,6 @@ export function MobileIssueDetail({
                 isRejecting={isCommentSubmitting}
                 isWithdrawing={isSubmitting}
                 isRequestingContinuation={isCommentSubmitting}
-                targetCommentIndex={targetCommentIndex}
-                targetCommentRef={targetCommentRef}
                 commentSummary={commentSummary}
               />
 
@@ -1478,15 +1471,6 @@ export function MobileIssueDetail({
           }
         />
       </div>
-
-      <ScrollToLatestCommentButton
-        key={issue.id}
-        containerRef={scrollContainerRef}
-        targetRef={targetCommentRef}
-        visible={comments.length > 0}
-        hasUnread={hasUnread}
-        className="left-1/2 bottom-4 -translate-x-1/2"
-      />
 
       <DeleteIssueDialog
         open={isDeleteDialogOpen}

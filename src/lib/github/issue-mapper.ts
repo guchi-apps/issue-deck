@@ -120,7 +120,6 @@ export function mapIssue(repository: RepositoryRef, raw: GithubApiIssue): Issue 
     projectStatus: null,
     htmlUrl: raw.html_url,
     hasUnreadComments: false,
-    readCommentCount: 0,
   };
 }
 
@@ -174,7 +173,6 @@ export function dbIssueToDisplayIssue(
     projectStatus: row.projectStatus,
     htmlUrl: row.htmlUrl,
     hasUnreadComments: false,
-    readCommentCount: 0,
   };
 }
 

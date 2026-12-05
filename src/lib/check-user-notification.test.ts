@@ -44,7 +44,6 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
     projectStatus: null,
     htmlUrl: "https://github.com/guchi-apps/shopping-list/issues/100",
     hasUnreadComments: false,
-    readCommentCount: 0,
     ...overrides,
   };
 }

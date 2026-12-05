@@ -500,7 +500,6 @@ function isIssueContentEqual(a: Issue, b: Issue): boolean {
     a.commentCount === b.commentCount &&
     a.updatedAt === b.updatedAt &&
     a.hasUnreadComments === b.hasUnreadComments &&
-    a.readCommentCount === b.readCommentCount &&
     a.htmlUrl === b.htmlUrl &&
     a.assignee?.login === b.assignee?.login &&
     a.milestone?.name === b.milestone?.name &&
