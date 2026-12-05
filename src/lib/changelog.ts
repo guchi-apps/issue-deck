@@ -42,6 +42,15 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.128.2",
+    date: "2026-12-06",
+    changes: [
+      "公開画面のスマホ版ヘッダーの寸法を、ほかのタブと同じ大きさに揃えました。",
+      "iOS配布の判定中は「iOS配布中」ではなく「iOS判定中」と表示するようにしました。",
+      "car-careのiOSアプリが、配布状況の確認とリリース前の検証の対象に加わりました。",
+    ],
+  },
+  {
     version: "8.128.1",
     date: "2026-12-06",
     changes: [
