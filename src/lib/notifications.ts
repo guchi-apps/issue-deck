@@ -14,6 +14,7 @@ import { buildPullRequestId } from "@/lib/github-reference";
 import { computeManualStepReadiness } from "@/lib/manual-step-attention";
 import { isAutoMergingPullRequest } from "@/lib/merge-pending-attention";
 import { filterMergePendingIncludingRelease } from "@/lib/pull-request-list";
+import { isPublishPullRequest } from "@/lib/pull-request-publication";
 import { findActiveIssueSnooze, findActiveSnooze, type SnoozeMap } from "@/lib/snooze";
 import type { Issue } from "@/types/issue";
 import type { PullRequestSummary } from "@/types/pull-request";
@@ -350,6 +351,19 @@ function buildPullRequestNotifications(
       // 自動修復が走っているあいだは赤（`error`）を出さない（#2072）。CIは失敗したままだが、
       // いま人が動けるものではないため、`info`まで弱める。
       // 直せなかった場合は対応Issueに`00.check-user`が付き、確認待ちとして改めて通知される。
+      // 新方式の公開PRはあなたの番のときだけここへ来る（#5900）。集約CIは版上げ前に必ず赤くなるため見ない
+      if (isPublishPullRequest(pullRequest)) {
+        return {
+          id: `pull-request:${pullRequest.id}`,
+          group: "pull-request",
+          tone: "action",
+          title: `#${pullRequest.number} ${pullRequest.title}`,
+          badgeLabel: "公開: あなたの番",
+          repositoryFullName: pullRequest.repositoryFullName,
+          since: pullRequest.createdAt,
+          target: { kind: "pull-request", pullRequestId: pullRequest.id },
+        } satisfies NotificationItem;
+      }
       const repairRun = pullRequest.repairRun;
       const failed = pullRequest.ciState === "failure" && repairRun === null;
       return {

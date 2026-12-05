@@ -738,3 +738,18 @@ describe("buildNotifications 保留中", () => {
     expect(build({ issues: [issue], snoozes, now: NOW })).toHaveLength(1);
   });
 });
+
+describe("buildNotifications 新方式の公開PR（#5900）", () => {
+  const publish = (publication: PullRequestSummary["publication"]) =>
+    makePullRequest({ kind: "other", baseRef: "main", headRef: "release/6", ciState: "failure", linkedIssueNumber: null, publication });
+
+  it("公開が進行中なら、CIが赤くてもベルに出さない", () => {
+    expect(build({ pullRequests: [publish({ status: "running", reason: null, reasonKind: null })] })).toEqual([]);
+  });
+
+  it("あなたの番なら「公開: あなたの番」として出し、チェック失敗とは出さない", () => {
+    const items = build({ pullRequests: [publish({ status: "your_turn", reason: "止まりました", reasonKind: "stopped" })] });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ tone: "action", badgeLabel: "公開: あなたの番" });
+  });
+});

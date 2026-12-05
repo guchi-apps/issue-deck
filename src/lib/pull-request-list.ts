@@ -15,6 +15,7 @@ import { isPromotionPullRequest } from "@/lib/knowledge-promotion-pr";
 import type { CiState } from "@/lib/github/release-api";
 import { findActiveSnooze, type SnoozeMap } from "@/lib/snooze";
 import { isDeployRecoveryHeadRef, isRcReleaseCandidateHeadRef } from "@/lib/release-branch";
+import { isPublicationWaitingForUser, isPublishPullRequest } from "@/lib/pull-request-publication";
 import type {
   PullRequestKind,
   PullRequestSummary,
@@ -67,8 +68,9 @@ const MAIN_BRANCH = "main";
 
 /**
  * 本番のバージョンアップに関わるPRか（#4542）。リリースPR（→`main`。候補を含む）・バンプPR・
- * 本番復旧PR（`deploy-recovery/*`→`main`）。復旧PRは`kind`が`other`になるためheadとbaseで見る。
- * PR一覧の「PR：本番リリース」ビューだけに出し、通常の3ビューからは外す。
+ * 本番復旧PR（`deploy-recovery/*`→`main`）・新方式の公開PR（`release/<番号>`→`main`。#5900）。復旧PRと公開PRは
+ * `kind`が`other`になるためheadとbaseで見る。PR一覧の「PR：本番リリース」ビューだけに出し、通常の3ビューからは外す
+ * （公開があなたの番のときだけはマージ待ちにも出す。`filterPullRequestsByView`）。
  */
 export function isProductionReleasePullRequest(pullRequest: {
   baseRef: string;
@@ -76,6 +78,7 @@ export function isProductionReleasePullRequest(pullRequest: {
   kind: PullRequestKind;
 }): boolean {
   if (pullRequest.kind === "release" || pullRequest.kind === "version-bump") return true;
+  if (isPublishPullRequest(pullRequest)) return true;
   return pullRequest.baseRef === MAIN_BRANCH && isDeployRecoveryHeadRef(pullRequest.headRef);
 }
 
@@ -212,6 +215,9 @@ export function sortPullRequestsByUpdated(
  *
  * **自動で進んでいるdevelop同期PRも両方から外す**（#5799。`developSyncDisplayState`）。作成から60分を
  * 超えて未マージのものは、CI・判定の状態にかかわらず`completed`に出す。
+ *
+ * **新方式の公開PRは、公開があなたの番のときだけ`completed`にも出す**（#5900）。進行中は公開の工程が自動で
+ * 進めるので出さない。集約CIは版上げ前に必ず赤くなり（`version-tag-check`）、CIの状態では判断しない。
  */
 export function filterPullRequestsByView(
   pullRequests: PullRequestSummary[],
@@ -222,6 +228,7 @@ export function filterPullRequestsByView(
     if (pullRequest.state !== "open") return false;
     // 本番リリースに関わるPRは専用ビューだけに出し、通常の3ビューからは外す（#4542）
     if (view === "release") return isProductionReleasePullRequest(pullRequest);
+    if (isPublishPullRequest(pullRequest)) return view === "completed" && isPublicationWaitingForUser(pullRequest);
     if (isProductionReleasePullRequest(pullRequest)) return false;
     if (view === "all") return true;
     // 共通知識の反映PRは専用メニュー「共通知識」の件数で扱う（#3082）。実行中・マージ待ちの
@@ -266,7 +273,8 @@ export function filterMergePendingIncludingRelease(
 ): PullRequestSummary[] {
   return [
     ...filterPullRequestsByView(pullRequests, "completed"),
-    ...filterPullRequestsByView(pullRequests, "release").filter(isMergeCompleted),
+    // 公開PRはあなたの番のときだけ上の`completed`に入っている。進行中は公開の工程がマージするので足さない（#5900）
+    ...filterPullRequestsByView(pullRequests, "release").filter((pullRequest) => !isPublishPullRequest(pullRequest) && isMergeCompleted(pullRequest)),
   ];
 }
 
@@ -360,6 +368,8 @@ export function groupPullRequestsByRepository(
  * 従来どおりボタンを出す——判定前を「コンフリクトあり」として扱わないため。
  */
 export function canMergeFromDeck(pullRequest: PullRequestSummary): boolean {
+  // 新方式の公開PRは公開の工程が点検に合格したSHAを指定してマージする（#5713）。画面からは押させない（#5900）
+  if (isPublishPullRequest(pullRequest)) return false;
   return pullRequest.state === "open" && !pullRequest.draft && pullRequest.mergeable !== false;
 }
 
