@@ -80,11 +80,12 @@ export function reuseRejectionReason(candidate: ReuseCandidate, assigneeKey: str
 
 /**
  * 引き継ぐ元を選ぶ。候補は新しい順に渡す。対象側に修正系列の再レビューの文脈・ユーザーの判断があると、
- * 同じコードでもAIへ渡す内容が違うので引き継がない
+ * 同じコードでもAIへ渡す内容が違うので引き継がない。対象の統合検証が失敗・要確認のときも、その結果を
+ * レビューに評価させる（#4763）ので引き継がない（#5973）
  */
 export function decideReleaseReviewReuse(input: {
   assignee: ReleaseReviewAssignee;
-  target: { mode: "initial" | "rereview"; decisionCount: number };
+  target: { mode: "initial" | "rereview"; decisionCount: number; integrationState: string | null };
   candidates: readonly ReuseCandidate[];
 }): ReuseDecision {
   const newest = input.candidates[0];
@@ -99,6 +100,16 @@ export function decideReleaseReviewReuse(input: {
     return {
       action: "run",
       skipped: { prNumber: newest.prNumber, reason: "このPRの系列には指摘へのユーザー判断があり、別PRの結果とはAIへ渡す内容が違います" },
+    };
+  }
+  const { integrationState } = input.target;
+  if (integrationState === "failed" || integrationState === "needs_check") {
+    return {
+      action: "run",
+      skipped: {
+        prNumber: newest.prNumber,
+        reason: `このPRの統合検証が${integrationState === "failed" ? "失敗" : "要確認"}のため、その結果を含めて確かめ直します`,
+      },
     };
   }
   const key = releaseReviewAssigneeKey(input.assignee);

@@ -50,6 +50,8 @@ function sourceRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const PASSED = { integrationState: "passed" };
+
 beforeEach(() => {
   vi.clearAllMocks();
   verificationFindMany.mockResolvedValue([sourceRow()]);
@@ -64,7 +66,7 @@ beforeEach(() => {
 
 describe("reuseCompletedReleaseReview", () => {
   it("同じbase・headで別PRが完走した結果を、まだ結果の無い記録へ写す", async () => {
-    expect(await reuseCompletedReleaseReview(target)).toEqual({ reused: true, sourcePrNumber: 5771 });
+    expect(await reuseCompletedReleaseReview(target, PASSED)).toEqual({ reused: true, sourcePrNumber: 5771 });
     expect(verificationFindMany.mock.calls[0][0].where).toMatchObject({
       repoFullName: target.repoFullName,
       baseSha: BASE,
@@ -82,23 +84,23 @@ describe("reuseCompletedReleaseReview", () => {
 
   it("同じbase・headの別PRの記録が無ければ何も書かない", async () => {
     verificationFindMany.mockResolvedValue([]);
-    expect(await reuseCompletedReleaseReview(target)).toEqual({ reused: false });
+    expect(await reuseCompletedReleaseReview(target, PASSED)).toEqual({ reused: false });
     expect(verificationUpdateMany).not.toHaveBeenCalled();
   });
 
   it("対象の記録に結果があれば・対象のジョブが動いていれば触らない", async () => {
     verificationFindFirst.mockResolvedValue({ state: "passed", findings: null, updatedAt: UPDATED });
-    expect(await reuseCompletedReleaseReview(target)).toEqual({ reused: false });
+    expect(await reuseCompletedReleaseReview(target, PASSED)).toEqual({ reused: false });
     verificationFindFirst.mockResolvedValue({ state: "waiting", findings: null, updatedAt: UPDATED });
     jobFindFirst.mockResolvedValue({ id: "j1" });
-    expect(await reuseCompletedReleaseReview(target)).toEqual({ reused: false });
+    expect(await reuseCompletedReleaseReview(target, PASSED)).toEqual({ reused: false });
     expect(verificationUpdateMany).not.toHaveBeenCalled();
   });
 
   it("引き継げないときは、理由を`reuseSkipped`へ残して実行に回す", async () => {
     verificationFindMany.mockResolvedValue([sourceRow({ agent: "claude:sonnet" })]);
     verificationFindFirst.mockResolvedValue({ state: "waiting", findings: { awaitingIntegration: { since: "x" } }, updatedAt: UPDATED });
-    expect(await reuseCompletedReleaseReview(target)).toEqual({ reused: false });
+    expect(await reuseCompletedReleaseReview(target, PASSED)).toEqual({ reused: false });
     const data = verificationUpdateMany.mock.calls[0][0].data;
     expect(data.findings).toEqual({
       awaitingIntegration: { since: "x" },
@@ -111,12 +113,12 @@ describe("reuseCompletedReleaseReview", () => {
       if (t.prNumber === 5772) throw new Error("db");
       return { mode: "initial", decisions: [] };
     });
-    expect(await reuseCompletedReleaseReview(target)).toEqual({ reused: false });
+    expect(await reuseCompletedReleaseReview(target, PASSED)).toEqual({ reused: false });
     expect(verificationUpdateMany.mock.calls[0][0].data.findings).toMatchObject({ reuseSkipped: { prNumber: 5771 } });
   });
 
   it("判定の間に記録が書き換わっていれば、引き継いだことにしない", async () => {
     verificationUpdateMany.mockResolvedValue({ count: 0 });
-    expect(await reuseCompletedReleaseReview(target)).toEqual({ reused: false });
+    expect(await reuseCompletedReleaseReview(target, PASSED)).toEqual({ reused: false });
   });
 });

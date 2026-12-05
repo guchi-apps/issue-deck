@@ -4,6 +4,7 @@ import {
   computeFilterLabelSummary,
   computeLabelSummary,
   computeNavCountsForFilters,
+  UNFILTERED_ISSUE_FILTERS,
   detectNewlyCheckUserIssues,
   filterIssuesByView,
   getAssigneeOptions,
@@ -963,6 +964,11 @@ describe("time-dependent stats", () => {
     it("それ以外のビューは従来どおり絞り込まれる", () => {
       const counts = computeNavCountsForFilters(issues, filters, null);
       expect(counts.all).toBe(1);
+    });
+
+    // スマホのホームと一覧が土台にする条件。URLに残った`repos`に左右されず全件を数える
+    it("絞り込みなしの条件では全リポジトリを数える（#5972）", () => {
+      expect(computeNavCountsForFilters(issues, UNFILTERED_ISSUE_FILTERS, null).all).toBe(3);
     });
 
     it("一覧側もリポジトリ絞り込みを適用しない（件数と一致する）", () => {

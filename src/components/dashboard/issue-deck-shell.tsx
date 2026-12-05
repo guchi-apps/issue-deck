@@ -163,6 +163,7 @@ import {
   replaceMovedIssue,
   resolveFiltersForView,
   sortIssues,
+  UNFILTERED_ISSUE_FILTERS,
   upsertIssue,
 } from "@/lib/issue-stats";
 import { resolveBottomNavTab } from "@/lib/mobile-nav-tab";
@@ -1401,6 +1402,22 @@ export function IssueDeckShell({
     ],
   );
 
+  // スマホの件数（#5972）。**PC側の絞り込み（`filtersWithAiSearch`）は適用しない。** スマホの一覧は
+  // 適用せず、画面から解除もできないため、掛けるとホームの数字だけが一覧と食い違う
+  const mobileNavCounts = useMemo(
+    () =>
+      computeNavCountsForFilters(
+        issues,
+        UNFILTERED_ISSUE_FILTERS,
+        currentUserLogin,
+        issues,
+        checkUserRunningIssueIds,
+        snoozedIssueIds,
+        reservedIssueIdsToHide,
+      ),
+    [issues, currentUserLogin, checkUserRunningIssueIds, snoozedIssueIds, reservedIssueIdsToHide],
+  );
+
   const pullRequestDetail = usePullRequestDetail(filters.pr);
 
   // 一覧・左メニュー・見出しに使うPRのビュー（#5024）。一覧の外から開いた経路（ブランチ画面・
@@ -1441,6 +1458,22 @@ export function IssueDeckShell({
   const mergePendingAttention = useMemo(
     () => countMergePendingAttention(visiblePullRequests, openPullRequests.fetchedAt !== null),
     [visiblePullRequests, openPullRequests.fetchedAt],
+  );
+
+  // スマホのPRの一覧・件数・丸（#5972）。Issueと同じ理由で、リポジトリ絞り込みを掛けない集合を読む
+  const mobileFilteredPullRequests = useMemo(
+    () => filterPullRequestsByView(crossRepositoryPullRequests, effectivePullRequestView),
+    [crossRepositoryPullRequests, effectivePullRequestView],
+  );
+  const mobilePullRequestNavCounts = useMemo(
+    () =>
+      computePullRequestNavCounts(crossRepositoryPullRequests, openPullRequests.fetchedAt !== null),
+    [crossRepositoryPullRequests, openPullRequests.fetchedAt],
+  );
+  const mobileMergePendingAttention = useMemo(
+    () =>
+      countMergePendingAttention(crossRepositoryPullRequests, openPullRequests.fetchedAt !== null),
+    [crossRepositoryPullRequests, openPullRequests.fetchedAt],
   );
 
   // 「ユーザーの確認待ち」へ一緒に出すマージ待ちPR（#1613）。対応Issueが同じ一覧に並ぶものも
@@ -1517,7 +1550,7 @@ export function IssueDeckShell({
     () => mergePendingIssueKeys(crossRepositoryPullRequests),
     [crossRepositoryPullRequests],
   );
-  // スマホのホームの確認待ちタイルの件数。`navCounts`が数えているIssue（実行中・保留中を除いた
+  // スマホのホームの確認待ちタイルの件数。`mobileNavCounts`が数えているIssue（実行中・保留中を除いた
   // もの）から、外す分だけを引く。PRは足さない
   const mobileCheckUserCount = useMemo(() => {
     const excluded = checkUserIssues.filter(
@@ -1526,8 +1559,14 @@ export function IssueDeckShell({
         !checkUserRunningIssueIds.has(issue.id) &&
         !snoozedIssueIds.has(issue.id),
     ).length;
-    return Math.max(0, navCounts["check-user"] - excluded);
-  }, [checkUserIssues, mobileMergePendingIssueKeys, checkUserRunningIssueIds, snoozedIssueIds, navCounts]);
+    return Math.max(0, mobileNavCounts["check-user"] - excluded);
+  }, [
+    checkUserIssues,
+    mobileMergePendingIssueKeys,
+    checkUserRunningIssueIds,
+    snoozedIssueIds,
+    mobileNavCounts,
+  ]);
 
   // ブランチ画面のリリースの束が組み立てられる状態か（#1711）。**要求した`scope`ではなく、
   // 手元にある取得結果の母集団で判断する。** ブランチ画面を開いた直後は`open`のときの結果が
@@ -2177,10 +2216,10 @@ export function IssueDeckShell({
               {/* 設定は全画面のDialogで重ねるので、背後はホームのままにする（#3744・#5889） */}
               {(mobileScreen.kind === "home" || mobileScreen.kind === "settings") && (
                 <MobileHomeScreen
-                  navCounts={{ ...navCounts, "check-user": mobileCheckUserCount }}
+                  navCounts={{ ...mobileNavCounts, "check-user": mobileCheckUserCount }}
                   manualStepAttention={manualStepAttention}
-                  pullRequestNavCounts={pullRequestNavCounts}
-                  mergePendingAttention={mergePendingAttention}
+                  pullRequestNavCounts={mobilePullRequestNavCounts}
+                  mergePendingAttention={mobileMergePendingAttention}
                   onSelectQuickView={selectQuickView}
                   onSelectPullRequests={selectPullRequests}
                   onSelectPreview={selectPreview}
@@ -2337,11 +2376,11 @@ export function IssueDeckShell({
                 ) : (
                   <MobilePullRequestsScreen
                     view={effectivePullRequestView}
-                    navCounts={pullRequestNavCounts}
-                    mergePendingAttention={mergePendingAttention}
+                    navCounts={mobilePullRequestNavCounts}
+                    mergePendingAttention={mobileMergePendingAttention}
                     origin={mobileScreen.origin}
                     onChangeView={selectMobilePullRequestView}
-                    pullRequests={filteredPullRequests}
+                    pullRequests={mobileFilteredPullRequests}
                     failedRepositories={openPullRequests.failedRepositories}
                     fetchedAt={openPullRequests.fetchedAt}
                     isLoading={openPullRequests.isLoading}
@@ -2409,8 +2448,8 @@ export function IssueDeckShell({
                 <MobileReposScreen
                   repositories={repositories}
                   /* 検索窓の下の「すべてのリポジトリのIssue」の件数（#1951）。
-                     左メニュー・ホームと同じ数え方にするため`navCounts`から引く */
-                  allIssueCount={navCounts.all}
+                     ホームと同じ数え方にするため`mobileNavCounts`から引く */
+                  allIssueCount={mobileNavCounts.all}
                   onSelectRepository={selectRepository}
                   onSelectAllIssues={selectAllIssues}
                   onSetRepositoryFavorite={handleSetRepositoryFavorite}
@@ -2576,7 +2615,10 @@ export function IssueDeckShell({
             <MobileBottomNav
               active={activeBottomNavTab}
               onSelect={selectTab}
-              checkUserCount={computeMobileHomeBadgeCount(mobileCheckUserCount, mergePendingAttention)}
+              checkUserCount={computeMobileHomeBadgeCount(
+                mobileCheckUserCount,
+                mobileMergePendingAttention,
+              )}
             />
           </div>
 

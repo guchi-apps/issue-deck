@@ -137,6 +137,21 @@ export type IssueFilterInput = Pick<
   aiMatchedIds?: ReadonlySet<string> | null;
 };
 
+/**
+ * PC側の絞り込み（URLの`q`・`repos`・`labels`など）を何も指定していない状態（#5972）。
+ *
+ * **スマホの件数と一覧はこれを土台にする。** スマホには`repos`などを表示・解除する手段が無く、
+ * 公開画面へのリンク（`publishScreenHref`）などでURLに残った条件を適用すると、ホームの数字だけが
+ * 黙って絞られて一覧の件数と食い違う。
+ */
+export const UNFILTERED_ISSUE_FILTERS: IssueFilterInput = {
+  q: "",
+  repos: [],
+  state: "open",
+  labels: [],
+  assignee: null,
+};
+
 export function applyIssueFilters(
   issues: Issue[],
   filters: IssueFilterInput,

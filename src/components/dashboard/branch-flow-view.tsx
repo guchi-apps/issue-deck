@@ -13,6 +13,9 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { useSearchParams } from "next/navigation";
+import { useHistoryNavigation } from "@/hooks/use-history-navigation";
+import { PUBLISH_SCREEN_FOCUS_PARAM } from "@/lib/publish-flow/branch";
 import { isReleaseCandidateHeadRef, isLegacyReleaseCandidateHeadRef, rcSequenceOf } from "@/lib/release-branch";
 import { decidePublishForPullRequest, ReleasePublishAction } from "@/components/dashboard/release-publish-action";
 import { JourneyMoreActions, ReleaseJourneyInline, ReleaseJourneyNow, ReleaseJourneySteps } from "@/components/dashboard/release-journey";
@@ -295,6 +298,9 @@ const SPLIT_MIN_WIDTH = 880;
 
 /** 右ペインのid（#2157）。畳んだ1行の`aria-controls`が指す先 */
 const DETAIL_PANE_ID = "branch-flow-detail";
+
+/** リンクから開いた行（#5970）を強調しておく時間 */
+const FOCUS_HIGHLIGHT_MS = 2500;
 
 /** 左ペイン（リポジトリ一覧）の幅（#2157）。左メニュー・Issue一覧と同じくドラッグで変えられる */
 const LIST_PANE_WIDTH = {
@@ -2731,6 +2737,10 @@ function RepositorySummaryRow({
     (publishFlow.view?.publication?.status === "running" || publishFlow.view?.publication?.status === "your_turn")
       ? publishFlow.view.publication
       : null;
+  // 旧方式のリリース工程（#5076）。新方式の公開が動いている間は出さない（#5970）。工程は
+  // バンプPR・リリースPR・デプロイ追跡から組み立てるので、新方式の公開でもデプロイが走ると
+  // 「本番反映中」になり、公開の進捗と同じ状態が2本並んでいた
+  const legacyJourney = activePublication ? null : summary.releaseJourney;
   const hasBadges = activePublication !== null || hasHealthChips || (loaded && (
     verification !== null ||
     summary.releaseInProgress ||
@@ -2924,10 +2934,10 @@ function RepositorySummaryRow({
       {repository.deviceBuild && summary.releaseInProgress ? (
         // Xcodeで実機へ反映するリポジトリ（#3468）は画面でマージしないので、見出しと同じ「実機未反映」を出す
         <AttentionPill>{repository.deviceBuild.pendingLabel}</AttentionPill>
-      ) : summary.releaseJourney && !repository.deviceBuild ? (
+      ) : legacyJourney && !repository.deviceBuild ? (
         // 本番リリースの工程（#5076）。作成中・検証・公開承認・自動公開・本番反映・稼働確認を同じ7区切りで出す。
         // 人の番は琥珀、自動で進む工程は紫で、開かなくても「誰が何を待っているか」が分かる
-        <ReleaseJourneyInline journey={summary.releaseJourney} />
+        <ReleaseJourneyInline journey={legacyJourney} />
       ) : releaseLaunching ? (
         // 起動からバンプPRが現れるまでは、開いたときのボタン（「リリース起動中…」）にしか
         // 出ていなかった（#1955）。バンプPRが現れれば上の工程へ引き継がれる
@@ -2936,8 +2946,9 @@ function RepositorySummaryRow({
       {/* マージ後もデプロイが終わるまでは本番へ出ていない。開かなくても分かるようにする（#1579） */}
       {/* TestFlightへの配布が走っている間だけ（#3806）。Webのデプロイとは別の行為なので別のピルにする */}
       {iosDistribution.running && <IosDistributingBadge />}
-      {/* 工程が本番反映を出しているときは、同じ状態のピルを重ねない */}
-      {!(summary.releaseJourney && !summary.releaseInProgress && !repository.deviceBuild) && (
+      {/* 工程が本番反映を出しているときは、同じ状態のピルを重ねない。新方式の公開の進捗も
+          本番反映を含むので、動いている間は出さない（#5970） */}
+      {!activePublication && !(summary.releaseJourney && !summary.releaseInProgress && !repository.deviceBuild) && (
         <DeployStateBadge deploy={deploy} compact linkToRun={false} />
       )}
       {guidance.attention && <AttentionGuidance next={guidance.next} kind={guidance.kind} isOpen={isOpen} showSelectionMarker={showSelectionMarker} />}
@@ -3022,6 +3033,7 @@ function RepositorySection({
   rowBranchesLoaded,
   changesState,
   isOpen,
+  highlighted = false,
   selectionMode = false,
   detailHost = null,
   onToggle,
@@ -3029,6 +3041,8 @@ function RepositorySection({
   onMerged,
 }: {
   repository: BranchFlowRepository;
+  /** リンクから開いた直後の行か（#5970）。少しの間だけ背景で示す */
+  highlighted?: boolean;
   branchesFailed: boolean;
   mergedPullRequestsLoaded: boolean;
   /** 畳んだ行の件数を出してよいか（#4913。`RepositorySummaryRow`の`loaded`） */
@@ -3077,7 +3091,10 @@ function RepositorySection({
   );
 
   return (
-    <section>
+    <section
+      data-flow-repository={repository.repositoryFullName}
+      className={cn("transition-colors duration-700", highlighted && "bg-primary/5")}
+    >
       <RepositorySummaryRow
         repository={repository}
         branchesFailed={branchesFailed}
@@ -3309,16 +3326,36 @@ export function BranchFlowView({
   const listWidth = useResizableWidth(LIST_PANE_WIDTH);
   // 右に出しているリポジトリ。端末ごとに覚える（開き直しても同じものを見ている状態から始める）。
   //
-  // **URLへは持たない。** PR一覧・Issue一覧の2カラムは選択をURL（`pr`・`issue`）に置くが、
-  // あちらは通知や本文中の参照から特定の1件を開く経路があるためで、この画面には無い。
-  // 代わりに左メニューの選択（URLの`repos`）が既に「どのリポジトリを見たいか」を持っており、
-  // ここへ`flowrepo`のようなキーを足すと同じことを表すものがURLに2つ並ぶ。`repos`は
-  // 「選択が変わった瞬間にその先頭を右へ出す」きっかけとしてだけ効かせる（下のeffect）。
+  // **URLへは持たない。** 左メニューの選択（URLの`repos`）は「選択が変わった瞬間にその先頭を
+  // 右へ出す」きっかけとしてだけ効かせる（下のeffect）。PR詳細・通知などのリンクから1件を開く
+  // 経路は、一度きりの`flowrepo`で来て、読んだらURLから消す（#5970。下の`focusParam`）。
   const [selectedRepositoryFullName, setSelectedRepositoryFullName] = usePersistedState<
     string | null
   >("issue-deck:branch-flow-selected-repository", null);
 
   const [openRepositories, setOpenRepositories] = useState<Set<string>>(new Set());
+
+  // リンクから開いたリポジトリ（#5970）。「公開画面で見る」・通知は以前`repos`（左メニューの絞り込み）で
+  // 来ていたため、そのリポジトリが一覧の先頭へ寄り（#1750）、URLに残る間は並びが崩れたままだった。
+  // 今は一度きりの`flowrepo`で来るので、並び順も絞り込みも変えず、その行を開いて画面内へ送り、
+  // 少しの間だけ強調する。読んだら`flowrepo`はURLから消す（再読み込みで同じ動きを繰り返さない）
+  const searchParams = useSearchParams();
+  const { navigateParams } = useHistoryNavigation();
+  const focusParam = searchParams.get(PUBLISH_SCREEN_FOCUS_PARAM);
+  const [focusedRepositoryFullName, setFocusedRepositoryFullName] = useState<string | null>(null);
+  // 反映済みの値。URLから消えるまでの間に再描画が挟まっても、同じ指定を2回反映しない
+  const appliedFocusRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (appliedFocusRef.current === focusParam) return;
+    appliedFocusRef.current = focusParam;
+    if (!focusParam) return;
+    // 指定が変わった瞬間にだけ反映する（refで1回に抑えてある）
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOpenRepositories((prev) => new Set([...prev, focusParam]));
+    setSelectedRepositoryFullName(focusParam);
+    setFocusedRepositoryFullName(focusParam);
+    navigateParams((params) => params.delete(PUBLISH_SCREEN_FOCUS_PARAM), { history: "replace" });
+  }, [focusParam, navigateParams, setSelectedRepositoryFullName]);
 
 
   // 引っ張って更新（#1958）。タッチを受けるのはスクロール領域を包む枠で、スクロール位置は
@@ -3349,7 +3386,10 @@ export function BranchFlowView({
   // 一括リリースの対象・進捗の取得に使ったまま。動きの有無を言い切れないもの（取得に失敗した・
   // 行の数がまだ揃っていない）は並べ、重要な行を「動きなし」と断定して消さない。
   // 左メニューで選んだリポジトリは設定にかかわらず並べる（選んだのに出ない状態を作らない）
-  const expandedSet = new Set(expandedRepositoryFullNames);
+  // リンクから開いたもの（#5970）も、表示の設定にかかわらず並べる（開きに来たのに出ない状態を作らない）
+  const expandedSet = new Set(
+    focusedRepositoryFullName ? [...expandedRepositoryFullNames, focusedRepositoryFullName] : expandedRepositoryFullNames,
+  );
   const branchViewSelection = selectBranchViewRepositories(flow.repositories, {
     modeOf: (repository) =>
       expandedSet.has(repository.repositoryFullName)
@@ -3366,6 +3406,19 @@ export function BranchFlowView({
   // 全件を省いたときの本文の案内で使う。読み込み中は「設定で省略」と言い切らない（#5494）
   const branchViewHiddenCount = rowsLoaded ? branchViewSelection.hidden.length : 0;
   const shownRepositories = branchViewSelection.visible;
+  // リンクから開いた行を画面内へ送る（#5970）。行が一覧に現れた時点で1回だけ。強調は数秒で外す
+  const focusedRowShown =
+    focusedRepositoryFullName !== null &&
+    shownRepositories.some((repository) => repository.repositoryFullName === focusedRepositoryFullName);
+  useEffect(() => {
+    if (!focusedRowShown || focusedRepositoryFullName === null) return;
+    const row = Array.from(
+      layoutRef.current?.querySelectorAll<HTMLElement>("[data-flow-repository]") ?? [],
+    ).find((element) => element.dataset.flowRepository === focusedRepositoryFullName);
+    row?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    const timer = window.setTimeout(() => setFocusedRepositoryFullName(null), FOCUS_HIGHLIGHT_MS);
+    return () => window.clearTimeout(timer);
+  }, [focusedRowShown, focusedRepositoryFullName]);
   // 件数は画面に並ぶ対象と一致させる（絞った後の集合から数える）
   const attentionRepositories = shownRepositories.filter(needsAttention);
 
@@ -3629,6 +3682,7 @@ export function BranchFlowView({
               rowLoaded={rowsLoaded}
               rowBranchesLoaded={fetchedAt !== null}
               isOpen={isRepositoryOpen(repository.repositoryFullName)}
+              highlighted={repository.repositoryFullName === focusedRepositoryFullName}
               selectionMode={isSplit}
               detailHost={detailHost}
               onToggle={() => handleRowClick(repository.repositoryFullName)}

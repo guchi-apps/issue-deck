@@ -15,6 +15,7 @@ import {
   computeNavCountsForFilters,
   filterIssuesByView,
   sortIssues,
+  UNFILTERED_ISSUE_FILTERS,
 } from "@/lib/issue-stats";
 import { computeIssuePrerequisiteReadiness } from "@/lib/manual-step-attention";
 import { isIssueAwaitingMerge } from "@/lib/pull-request-list";
@@ -132,8 +133,9 @@ export function MobileIssuesScreen({
 
   // 一覧と件数の両方で使う絞り込み条件。片方だけ条件が欠けると、ビュー名の隣に出る件数と
   // 実際に並ぶ件数が食い違う（#1689）。
+  // 土台はホームの件数と同じ`UNFILTERED_ISSUE_FILTERS`（#5972）
   const listFilters = useMemo(
-    () => ({ q: "", repos: [] as string[], state, labels, assignee }),
+    () => ({ ...UNFILTERED_ISSUE_FILTERS, state, labels, assignee }),
     [state, labels, assignee],
   );
 
