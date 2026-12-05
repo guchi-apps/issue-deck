@@ -27,6 +27,8 @@ import {
 import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import { toPullRequestSummary } from "@/lib/github/pull-request-summary";
 import { fetchReleaseChecks, releaseChecksKey } from "@/lib/pull-request-release-checks";
+import { isPublishPullRequest, publicationKey } from "@/lib/pull-request-publication";
+import { fetchPullRequestPublications } from "@/lib/pull-request-publication-fetch";
 import { isReleasePullRequest } from "@/lib/release-merge-gate";
 import {
   fetchPullRequest,
@@ -208,6 +210,17 @@ async function handleGET(request: NextRequest) {
             },
           ])
         ).get(releaseChecksKey(repository.fullName, number)) ?? null;
+    }
+
+    // 新方式の公開PRの公開の記録（#5900）。一覧と同じ取得で、詳細の見出しを一覧とそろえる
+    if (isPublishPullRequest(summary)) {
+      summary.publication =
+        (
+          await fetchPullRequestPublications([summary]).catch((error: unknown) => {
+            console.error("[GET /api/pull-requests/detail] 公開の記録の取得に失敗しました", error);
+            return new Map();
+          })
+        ).get(publicationKey(repository.fullName, number)) ?? null;
     }
 
     // ユーザーのマージが必要な理由（#4088）。必要なPRでだけ、対応Issueのコメントを1回読む。

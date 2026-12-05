@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Rocket } from "lucide-react";
 
+import { PublishConfirmDialog } from "@/components/dashboard/publish/publish-confirm-dialog";
 import { PublishStatePill, publishScreenState } from "@/components/dashboard/publish/publish-repository-screen";
 import { Button } from "@/components/ui/button";
 import {
@@ -121,6 +122,7 @@ export function PublishBulkButton({ repositories }: { repositories: BranchFlowRe
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [failures, setFailures] = useState<{ repositoryFullName: string; message: string }[]>([]);
   const handleChange = useCallback((fullName: string, checked: boolean) => {
     setSelected((prev) => {
@@ -140,7 +142,6 @@ export function PublishBulkButton({ repositories }: { repositories: BranchFlowRe
     .filter((fullName) => selected.has(fullName));
 
   async function handlePublish() {
-    if (!window.confirm(`選んだ${targets.length}件を本番へ公開しますか？点検に合格すると、そのまま本番反映まで進みます。`)) return;
     setBusy(true);
     setFailures([]);
     const result = await startPublications(targets.map((repositoryFullName) => ({ repositoryFullName, bump: null })));
@@ -187,11 +188,32 @@ export function PublishBulkButton({ repositories }: { repositories: BranchFlowRe
             </ul>
           )}
           <DialogFooter>
-            <Button size="sm" disabled={busy || targets.length === 0} onClick={() => void handlePublish()}>
+            <Button size="sm" disabled={busy || targets.length === 0} onClick={() => setConfirmOpen(true)}>
               <Rocket className="size-3.5" aria-hidden />
               選んだ{targets.length}件を公開する
             </Button>
           </DialogFooter>
+          <PublishConfirmDialog
+            open={confirmOpen}
+            onOpenChange={setConfirmOpen}
+            title={`${targets.length}件を公開しますか？`}
+            description="点検に合格すると、そのまま本番反映まで進みます。"
+            rows={[
+              {
+                label: "公開するアプリ",
+                value: (
+                  <ul>
+                    {targets.map((fullName) => (
+                      <li key={fullName}>{fullName.split("/").at(-1)}</li>
+                    ))}
+                  </ul>
+                ),
+              },
+              { label: "版", value: "変更の内容から自動で決定" },
+            ]}
+            disabled={busy || targets.length === 0}
+            onConfirm={() => void handlePublish()}
+          />
         </DialogContent>
       </Dialog>
     </>

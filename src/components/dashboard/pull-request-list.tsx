@@ -24,6 +24,8 @@ import { groupPullRequestsByRepository } from "@/lib/pull-request-list";
 import { derivePrimaryState, type PrimaryStateTone } from "@/lib/pull-request-primary-state";
 import { getPullRequestView } from "@/lib/pull-request-views";
 import { resolvePullRequestJourney } from "@/lib/release-journey";
+import { isPublishPullRequest } from "@/lib/pull-request-publication";
+import { publishScreenHref } from "@/lib/publish-flow/branch";
 import { getRepoColor } from "@/lib/repo-color";
 import { cn } from "@/lib/utils";
 import type { PullRequestSummary, PullRequestViewId } from "@/types/pull-request";
@@ -101,6 +103,8 @@ function PullRequestCard({
   const primary = derivePrimaryState(pullRequest);
   // 新方式のリリース候補は、ブランチ画面と同じ工程のバーを出す（#5076）
   const journey = pullRequest.state === "open" ? resolvePullRequestJourney(pullRequest) : null;
+  // 新方式の公開PRは公開画面が正。版上げ前に必ず赤くなる集約CIのマスは出さず、公開画面へ案内する（#5900）
+  const publish = pullRequest.state === "open" && isPublishPullRequest(pullRequest);
 
   return (
     <li
@@ -145,16 +149,30 @@ function PullRequestCard({
         <span className="min-w-0 flex-1 basis-40 text-xs text-muted-foreground">{primary.reason}</span>
       </div>
       {/* 新方式のリリース候補は工程が「誰が何を待っているか」を出すので、「人がマージします」の保留表示は重ねない */}
-      {journey ? <ReleaseJourneyInline journey={journey} /> : <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
+      {publish ? null : journey ? (
+        <ReleaseJourneyInline journey={journey} />
+      ) : (
+        <PullRequestMergeHoldNotice pullRequest={pullRequest} />
+      )}
 
       {/* PR詳細・ブランチ画面と同じ6チェック（#4366）。一覧では2グループに分け、候補の版・PR番号を見出しに添える */}
-      <PullRequestChecksStrip
-        pullRequest={pullRequest}
-        onOpenPullRequest={onSelect ? () => onSelect(pullRequest) : null}
-        className="-mx-1 px-0"
-      />
+      {!publish && (
+        <PullRequestChecksStrip
+          pullRequest={pullRequest}
+          onOpenPullRequest={onSelect ? () => onSelect(pullRequest) : null}
+          className="-mx-1 px-0"
+        />
+      )}
 
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        {publish && (
+          <a
+            href={publishScreenHref(pullRequest.repositoryFullName)}
+            className="flex min-h-11 items-center text-xs font-semibold text-primary hover:underline"
+          >
+            公開画面で見る ›
+          </a>
+        )}
         {onSelect && (
           <button
             type="button"
