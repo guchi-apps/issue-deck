@@ -127,9 +127,6 @@ vi.mock("@/hooks/use-issue-task-list", () => ({ useIssueTaskList: () => taskList
 vi.mock("@/hooks/use-issue-comment-summaries", () => ({
   useIssueCommentSummaries: () => commentSummaries,
 }));
-vi.mock("@/hooks/use-first-unread-comment-index", () => ({
-  useFirstUnreadCommentIndex: () => ({ index: null, hasUnread: false }),
-}));
 vi.mock("@/hooks/use-issue-workflow-run", () => ({ useIssueWorkflowRun: () => workflowRun }));
 vi.mock("@/hooks/use-issue-mutations", () => ({ useIssueMutations: () => issueMutations }));
 vi.mock("@/hooks/use-issue-comment-mutations", () => ({
@@ -197,8 +194,7 @@ function buildIssue(overrides: Partial<Issue> = {}): Issue {
     projectStatus: null,
     htmlUrl: "https://github.com/guchi-apps/issue-deck/issues/1",
     hasUnreadComments: false,
-    readCommentCount: comments.length,
-    ...overrides,
+        ...overrides,
   };
 }
 
@@ -595,9 +591,8 @@ describe("GitHub Actionsが走っているIssueの起動ボタン（#2032）", (
 });
 
 /**
- * 「未読コメントへ移動」ボタン（ScrollToLatestCommentButton。未読時のみ表示）は画面下端から`bottom-4`で
- * 浮いているため、スクロール領域の中身の下端にそのぶんの余白が無いと、最下部まで
- * スクロールしたときコメント入力欄の操作列へ重なる（#1793）。
+ * 新規作成のFABが画面下端から浮いているため、スマホはスクロール領域の下端にそのぶんの余白が
+ * 無いと、最下部までスクロールしたときコメント入力欄の操作列へ重なる（#1793）。
  *
  * jsdomでは実寸を測れないので、`mobile-screen-scroll-container.test.ts`（#1664）と同じく
  * クラスの有無で規約を固定する。
@@ -608,13 +603,6 @@ describe("Issue詳細の下端の余白（#1793）", () => {
     if (!container) throw new Error("スクロール領域が見つからない");
     return container as HTMLElement;
   }
-
-  it("PCは中身のラッパにpb-16がある", () => {
-    renderDetail(buildIssue());
-    // 中身のラッパはヘッダーの次＝スクロール領域の最後の子
-    const content = scrollContainer().lastElementChild;
-    expect(content?.className).toContain("pb-16");
-  });
 
   it("スマホはスクロール領域にpb-20がある", () => {
     renderMobileDetail(buildIssue());

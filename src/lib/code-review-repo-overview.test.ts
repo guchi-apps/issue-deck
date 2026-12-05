@@ -38,7 +38,6 @@ function review(repositoryFullName: string, daysAgo: number, id: string): Issue 
     projectStatus: null,
     htmlUrl: `https://github.com/${repositoryFullName}/issues/1`,
     hasUnreadComments: false,
-    readCommentCount: 0,
   };
 }
 

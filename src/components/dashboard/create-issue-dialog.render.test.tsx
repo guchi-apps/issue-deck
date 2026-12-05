@@ -159,7 +159,6 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
     excludedFromIssueCreation: false,
     releaseCheckSince: null,
     hasUnreadComments: false,
-    readCommentCount: 0,
     ...overrides,
   } as Issue;
 }

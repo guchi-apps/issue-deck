@@ -79,7 +79,6 @@ export async function getIssuesForUser(
     const issue: Issue = {
       ...dbIssueToDisplayIssue(row.repository, { ...row, body: openBodies.get(row.id) ?? null }),
       hasUnreadComments: row.commentCount > readCommentCount,
-      readCommentCount,
       dispatchPendingAt: dispatchedAt?.toISOString() ?? null,
       parentRunChild: toParentRunChildMark(parentRunChild),
       manualStepVerifiedAt: verifiedAt?.toISOString() ?? null,
@@ -127,7 +126,6 @@ export async function getIssueForUser(
   return {
     ...dbIssueToDisplayIssue(row.repository, row),
     hasUnreadComments: row.commentCount > readCommentCount,
-    readCommentCount,
     dispatchPendingAt: dispatchedAt?.toISOString() ?? null,
     parentRunChild: toParentRunChildMark(parentRunChild),
     manualStepVerifiedAt: null,

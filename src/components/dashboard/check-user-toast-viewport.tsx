@@ -62,9 +62,8 @@ export function CheckUserToastViewport({
           </Toast>
         );
       })}
-      {/* スマホはボトムナビ（min-h-14）及び「未読コメントへ移動」ボタンと、PCも同ボタンと
-          重ならないよう底上げする */}
-      <ToastViewport className="bottom-20 md:bottom-16" />
+      {/* スマホはボトムナビ（min-h-14）と重ならないよう底上げする */}
+      <ToastViewport className="bottom-20 md:bottom-0" />
     </ToastProvider>
   );
 }

@@ -829,9 +829,7 @@ export function IssueDeckShell({
         if (!response.ok || cancelled) return;
         setAllIssues((prev) =>
           prev.map((item) =>
-            item.id === issue.id
-              ? { ...item, hasUnreadComments: false, readCommentCount: item.commentCount }
-              : item,
+            item.id === issue.id ? { ...item, hasUnreadComments: false } : item,
           ),
         );
       })

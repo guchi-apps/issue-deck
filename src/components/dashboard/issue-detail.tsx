@@ -52,7 +52,6 @@ import { QuestionAnswerPanel } from "@/components/dashboard/question-answer-pane
 import { SessionStallPanel } from "@/components/dashboard/session-stall-panel";
 import { PlanReviewButton } from "@/components/dashboard/plan-review-button";
 import { getRepoIssueSuggestions, MentionTextarea } from "@/components/dashboard/mention-textarea";
-import { ScrollToLatestCommentButton } from "@/components/dashboard/scroll-to-latest-comment-button";
 import { StartImplementationDialog } from "@/components/dashboard/start-implementation-dialog";
 import { StartSplitTrigger } from "@/components/dashboard/start-split-trigger";
 import { StartLocalSessionButton } from "@/components/dashboard/start-local-session-button";
@@ -106,7 +105,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { useFirstUnreadCommentIndex } from "@/hooks/use-first-unread-comment-index";
 import { useIssueCommentMutations } from "@/hooks/use-issue-comment-mutations";
 import { useIssueCommentSummaries } from "@/hooks/use-issue-comment-summaries";
 import { useCodeReviewRun } from "@/hooks/use-code-review-run";
@@ -300,7 +298,6 @@ export function IssueDetail({
   const hasSubIssueRelations =
     subIssueRelations.parent !== null || subIssueRelations.children.length > 0;
   const commentSummary = useIssueCommentSummaries(issue);
-  const { index: targetCommentIndex, hasUnread } = useFirstUnreadCommentIndex(issue, comments);
   const {
     run: workflowRun,
     runId: workflowRunId,
@@ -372,7 +369,6 @@ export function IssueDetail({
   const [isLinkCopied, setIsLinkCopied] = useState(false);
   const [isImageUploading, setIsImageUploading] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const targetCommentRef = useRef<HTMLLIElement>(null);
   const issueSuggestions = useMemo(
     () => (issue ? getRepoIssueSuggestions(issues, issue.repositoryFullName) : []),
     [issues, issue],
@@ -1103,11 +1099,7 @@ export function IssueDetail({
           />
         )}
 
-        {/* 下端はpb-16（4rem）を空ける（#1793）。画面下中央に浮いている
-            未読時に出るScrollToLatestCommentButton（未読コメントへ移動）がbottom-4・md:h-7で下端から2.75remを占めるため、
-            p-4（1rem）のままだと最下部までスクロールしたときコメント入力欄の操作列
-            （「コメント」「回答を確認してクローズ」など）へボタンが重なる */}
-        <div className="flex flex-col gap-3 p-4 pb-16">
+        <div className="flex flex-col gap-3 p-4">
           <IssueDetailLayout
             title={
               <IssueDetailTitle
@@ -1473,8 +1465,6 @@ export function IssueDetail({
                   isRejecting={isCommentSubmitting}
                   isWithdrawing={isSubmitting}
                   isRequestingContinuation={isCommentSubmitting}
-                  targetCommentIndex={targetCommentIndex}
-                  targetCommentRef={targetCommentRef}
                   commentSummary={commentSummary}
                 />
 
@@ -1564,15 +1554,6 @@ export function IssueDetail({
           />
         </div>
       </div>
-
-      <ScrollToLatestCommentButton
-        key={issue.id}
-        containerRef={scrollContainerRef}
-        targetRef={targetCommentRef}
-        visible={comments.length > 0}
-        hasUnread={hasUnread}
-        className="left-1/2 bottom-4 -translate-x-1/2"
-      />
 
       <Sheet open={isPropertiesOpen} onOpenChange={setIsPropertiesOpen}>
         <SheetContent className="w-80">
