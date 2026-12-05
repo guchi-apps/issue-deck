@@ -170,7 +170,7 @@ export function ReleaseReviewSettingsCard() {
               {hostOptions.length > 0 && (
                 <ul className="flex flex-col gap-1.5" aria-label="本番レビューができるホスト">
                   {hostOptions.map((host) => (
-                    <li key={host.name} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs">
+                    <li key={host.name} className="flex flex-wrap items-center justify-between gap-2 border-b py-1.5 text-xs last:border-b-0">
                       <span className="flex items-center gap-1.5 font-semibold">
                         <span aria-hidden className={cn("inline-block size-2 rounded-full", host.online ? "bg-emerald-500" : "bg-muted-foreground/40")} />
                         {host.label}
@@ -208,7 +208,7 @@ export function ReleaseReviewSettingsCard() {
             </div>
           </div>
 
-          <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground" data-testid="release-review-assignee">
+          <p className="text-xs text-muted-foreground" data-testid="release-review-assignee">
             いまの実効: {effective}
             （リポジトリの登録状況や、リポジトリごとの統合検証ホストの指定によって変わります）
           </p>

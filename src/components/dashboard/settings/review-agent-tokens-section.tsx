@@ -168,7 +168,7 @@ export function ReviewAgentTokensSection() {
           {tokens.map((token) => {
             const inactive = token.revokedAt !== null || (now !== null && new Date(token.expiresAt).getTime() <= now);
             return (
-              <li key={token.id} className="flex flex-col gap-1 rounded-lg border p-3">
+              <li key={token.id} className="flex flex-col gap-1 border-b py-2.5 last:border-b-0">
                 <div className="flex items-start justify-between gap-2">
                   <p className="min-w-0 truncate text-sm font-medium">
                     {token.name} <span className="text-xs text-muted-foreground">{token.tokenPrefix}…</span>
@@ -203,7 +203,7 @@ export function ReviewAgentTokensSection() {
                   {token.lastUsedAt ? ` ／ 最終更新操作 ${formatDateTimeFull(token.lastUsedAt)}` : ""}
                 </p>
                 {editingId === token.id && (
-                  <div className="mt-1 flex flex-col gap-2 rounded-md border border-primary/50 p-2">
+                  <div className="mt-1 flex flex-col gap-2 border-y border-primary/50 py-2">
                     <RepositoryPicker options={available} selected={draft} original={token.repositories} onChange={setDraft} />
                     <div className="flex flex-wrap items-center gap-2">
                       <Button size="sm" disabled={busy || draft.length === 0 || draft.length > MAX_REPOSITORIES} onClick={() => void saveRepositories(token.id)}>
@@ -221,7 +221,7 @@ export function ReviewAgentTokensSection() {
           })}
         </ul>
       )}
-      <div className="flex flex-col gap-2 rounded-lg border p-3">
+      <div className="flex flex-col gap-2 border-t pt-3">
         <Label className="text-xs">名前（用途）</Label>
         <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="例: 外部エージェントA" />
         <Label className="text-xs">アクセスさせるrepository（issue-deckが管理しているものから選択。全許可はできません）</Label>

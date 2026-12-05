@@ -22,7 +22,7 @@ type StatusSectionProps = Pick<SettingsData, "githubStatus">;
 export function StatusSection({ githubStatus }: StatusSectionProps) {
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-2 rounded-lg border p-3">
+      <div className="flex flex-col gap-2 border-b pb-4 last:border-b-0">
         <div className="flex items-baseline justify-between gap-2">
           <p className="text-xs font-medium text-muted-foreground">GitHub障害状況</p>
           <div className="flex items-baseline gap-3">

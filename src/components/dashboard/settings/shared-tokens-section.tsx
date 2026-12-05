@@ -130,7 +130,7 @@ export function SharedTokensSection({
       {data && data.length > 0 && (
         <ul className="flex flex-col gap-2">
           {data.map((token) => (
-            <li key={token.id} className="flex flex-col gap-2 rounded-lg border p-3">
+            <li key={token.id} className="flex flex-col gap-2 border-b py-2.5 last:border-b-0">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{token.name}</p>
@@ -257,7 +257,7 @@ export function SharedTokensSection({
       </Button>
       {mutationError && !deleteTarget && <p className="text-sm text-destructive">{mutationError}</p>}
       {created && (
-        <div className="flex flex-col gap-1.5 rounded-lg border p-3">
+        <div className="flex flex-col gap-1.5 border-t pt-3">
           <p className="text-xs text-muted-foreground">
             「{created.name}」の値を自動生成しました。この値が画面に出るのは今回だけです。利用側はAPIから取得するので、控えは不要です。
           </p>

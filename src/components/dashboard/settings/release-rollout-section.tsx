@@ -62,7 +62,7 @@ export function ReleaseRolloutSection() {
           全対象の必須化が終わるまで、この展開は完了していません（対象外は根拠つきで除く）。
         </p>
       ) : null}
-      {error ? <p className="rounded-md border p-2">{error}</p> : null}
+      {error ? <p className="rounded-md bg-muted p-2">{error}</p> : null}
       {!rows && !error ? <p className="text-muted-foreground">取得しています…</p> : null}
       <ul className="flex flex-col">
         {rows?.map((row) => (

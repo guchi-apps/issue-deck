@@ -508,6 +508,12 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   PCの設定ダイアログ（[`settings-dialog.tsx`](../src/components/dashboard/settings/settings-dialog.tsx)）と
   スマホの設定画面（[`mobile/mobile-settings-screen.tsx`](../src/components/dashboard/mobile/mobile-settings-screen.tsx)）が
   同じ配列と同じセクションコンポーネントを読む。**片方の画面にだけ項目を足さない。**
+- **設定画面はPC・スマホとも全画面で、区分の中は枠で囲まない**（#5889）。器は`Dialog`のままで、
+  クラスは[`settings/full-screen-settings.ts`](../src/components/dashboard/settings/full-screen-settings.ts)を共有する。
+  区分内のまとまりと一覧の行は`border-b`などの区切り線と余白で分け、`rounded-lg border`のカードを足さない
+  （枠の中に枠が重なって読みにくかった）。枠を持つのは入力欄・ボタン・注意／エラーの色付き帯だけ。
+  `github-status-list.tsx`・`knowledge-board-panel.tsx`のように`settings/`の外にある中身の部品も同じ。
+  `env(safe-area-inset-bottom)`は`viewportFit: "cover"`が無く0になり得るため、下端は固定の余白と併用している。
   **並びは、設定値系（表示・通知・実行設定）→操作系（フリート運用・画像）→読むだけの区分
   （障害状況・共通知識・更新履歴）**（#3767）。実行設定は保存ボタンの上を
   「実行の動かし方」「使うAIモデル」、下を「その場で保存される設定」で分け、フリート運用は

@@ -76,7 +76,7 @@ export function FineGrainedTokensSection({
             return (
               <li
                 key={token.id}
-                className="flex items-center justify-between gap-2 rounded-lg border p-2"
+                className="flex items-center justify-between gap-2 border-b py-2 last:border-b-0"
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{token.name}</p>

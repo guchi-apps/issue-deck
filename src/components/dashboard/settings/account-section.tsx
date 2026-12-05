@@ -20,7 +20,7 @@ export function AccountSection({ currentUser }: { currentUser: CurrentUser | nul
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3 rounded-lg border p-3">
+      <div className="flex items-center gap-3 border-b pb-4">
         <UserAvatar
           login={currentUser?.login ?? "?"}
           image={currentUser?.image}

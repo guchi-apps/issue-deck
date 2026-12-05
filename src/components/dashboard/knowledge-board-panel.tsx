@@ -119,7 +119,7 @@ export function KnowledgeBoardPanel({
       {data && stall && (
         <>
           {/* 状態の要約。数字が主役の画面ではないので、大きなタイルにはしない */}
-          <dl className="flex flex-col overflow-hidden rounded-md border bg-card sm:flex-row">
+          <dl className="flex flex-col border-y sm:flex-row">
             <Stat label="たまった共通知識" value={String(data.sections.length)} unit={`件 / ${data.fileCount}ファイル`} />
             {/* **件数は検索の総数から出す**（#2912）。一覧は300件で打ち切っているので、
                 そちらから数えると「表示範囲での下限」にしかならない。総数は本文で言及して
@@ -202,7 +202,7 @@ export function KnowledgeBoardPanel({
                 onSelect={setFilePath}
               />
               {enteredGroups.length === 0 ? (
-                <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+                <p className="rounded-md bg-muted/40 p-4 text-sm text-muted-foreground">
                   共有知識をまだ読み込めていません。
                 </p>
               ) : (
@@ -240,7 +240,7 @@ export function KnowledgeBoardPanel({
               />
 
               {visibleSections.length === 0 ? (
-                <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+                <p className="rounded-md bg-muted/40 p-4 text-sm text-muted-foreground">
                   共有知識をまだ読み込めていません。
                 </p>
               ) : (
@@ -326,7 +326,7 @@ function PromotionPullRequestsSection({ pullRequests }: { pullRequests: OpenProm
 
 function PromotionPullRequestRow({ pr }: { pr: OpenPromotionPullRequest }) {
   return (
-    <li className="rounded-md border bg-card p-2">
+    <li className="border-b py-2 last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-mono text-[11px] text-muted-foreground">docs#{pr.number}</span>
         <span className="text-xs font-semibold">{pr.title}</span>
@@ -573,7 +573,7 @@ function KnowledgeFileTree({
   }, [sections]);
 
   return (
-    <nav className="rounded-md border bg-muted/20 p-1.5" aria-label="共通知識のファイル">
+    <nav className="border-b pb-2" aria-label="共通知識のファイル">
       <FileTreeButton label={`▾ knowledge　${sections.length}件`} active={filePath === null} onClick={() => onSelect(null)} />
       <div className="ml-3 border-l pl-1">
         {files.map(([path, count]) => (
@@ -622,7 +622,7 @@ function CandidateList({ data }: { data: KnowledgeBoardData }) {
   return (
     <div className="flex flex-col gap-4">
       {data.candidates.length === 0 && (
-        <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+        <p className="rounded-md bg-muted/40 p-4 text-sm text-muted-foreground">
           知見メモがまだありません。
         </p>
       )}
@@ -661,7 +661,7 @@ function CandidateRow({ candidate }: { candidate: KnowledgeCandidate }) {
         : "border-l-border";
 
   return (
-    <li className={cn("rounded-md border border-l-[3px] bg-card p-2.5", stripe)}>
+    <li className={cn("border-b border-l-[3px] py-2.5 pl-2.5", stripe)}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span
           aria-hidden
@@ -789,8 +789,8 @@ function KnowledgeRow({
 }) {
   return (
     <li>
-      <details className="group rounded-md border bg-card">
-        <summary className="cursor-pointer list-none p-2.5 [&::-webkit-details-marker]:hidden">
+      <details className="group border-b">
+        <summary className="cursor-pointer list-none py-2.5 [&::-webkit-details-marker]:hidden">
           <div className="flex items-baseline gap-2">
             <a
               href={`${docsRepoUrl}/blob/HEAD/${section.path}`}
@@ -812,7 +812,7 @@ function KnowledgeRow({
           <span className="mt-1 inline-flex text-[11px] font-medium text-primary group-open:hidden">詳細を表示</span>
           <span className="mt-1 hidden text-[11px] font-medium text-primary group-open:inline">詳細を閉じる</span>
         </summary>
-        <div className="border-t px-2.5 py-2.5">
+        <div className="border-t py-2.5">
           {section.content && (
             <MarkdownBody content={section.content} className="text-xs leading-relaxed" repositoryFullName="guchi-apps/docs" />
           )}
