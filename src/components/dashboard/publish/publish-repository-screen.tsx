@@ -4,7 +4,15 @@ import { useState, type ReactNode } from "react";
 import { CircleCheckBig, Rocket, Loader2 } from "lucide-react";
 
 import { PublishQuestionForm } from "@/components/dashboard/publish-question-form";
-import { CheckChips, JourneyMoreActions, NowBox, StepBar } from "@/components/dashboard/release-step-parts";
+import {
+  CheckChips,
+  JourneyMoreActions,
+  NowBox,
+  segmentClass,
+  StepBar,
+  TONE_CLASS,
+  ToneIcon,
+} from "@/components/dashboard/release-step-parts";
 import { Button } from "@/components/ui/button";
 import type { PublishFlow } from "@/hooks/use-publish-flow";
 import { formatMonthDayTime } from "@/lib/format-date-time";
@@ -55,7 +63,50 @@ export function PublishStatePill({ state, className }: { state: PublishScreenSta
   );
 }
 
-const CHECK_STATE_LABEL = { passed: "合格", waiting: "実行中", failed: "失敗" } as const;
+/**
+ * 一覧の畳んだ行の2行目に出す、動いている公開の進捗（#5892）。
+ *
+ * 状態ピルを1行目に置くとスマホ幅でリポジトリ名が削られていたため、名前の行から外し、
+ * 工程の区切りバー・いまの工程・n/全工程と一緒にここへ出す。公開が動いていないときは出さない
+ */
+export function PublishProgressInline({ publication }: { publication: PublicationView }) {
+  if (publication.status !== "running" && publication.status !== "your_turn") return null;
+  const state = publishScreenState(publication, 0);
+  const journey = buildPublishJourney(publication);
+  const done = journey.steps.filter((step) => step.state === "done").length;
+  const total = journey.steps.length;
+  const { headline } = journey;
+  return (
+    <span
+      role="img"
+      aria-label={`公開 ${PUBLISH_STATE_LABEL[state]} ${done}/${total}${headline ? `：${headline.label}` : ""}`}
+      className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+      data-testid="publish-progress-inline"
+    >
+      <PublishStatePill state={state} />
+      <span
+        className="grid w-28 shrink-0 gap-[3px] sm:w-[168px]"
+        style={{ gridTemplateColumns: `repeat(${total}, minmax(0, 1fr))` }}
+        aria-hidden="true"
+      >
+        {journey.steps.map((step) => (
+          <span key={step.key} className={cn("h-1.5 rounded-sm", segmentClass(step.state, step.attention))} title={step.label} />
+        ))}
+      </span>
+      {headline && (
+        <span className={cn("inline-flex min-w-0 max-w-full items-center gap-1", TONE_CLASS[headline.tone])}>
+          <ToneIcon tone={headline.tone} attention={journey.attention} />
+          <span className="truncate">{headline.label}</span>
+        </span>
+      )}
+      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+        {done}/{total}
+      </span>
+    </span>
+  );
+}
+
+const CHECK_STATE_LABEL ={ passed: "合格", waiting: "実行中", failed: "失敗" } as const;
 
 /** 調査用の記録。進行中の点検結果は工程の下に出すので、ここには終わった公開のぶんだけ出す */
 function Details({ publication }: { publication: PublicationView }) {
