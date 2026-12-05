@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { DispatchJobView } from "@/lib/dispatch/dispatch-job";
 import {
   describeAgentModelText,
+  describeOffHostRelease,
   describeReleaseActionsStage,
-  releaseStepStates,
+  selectOffHostReleases,
   selectReleaseJobRows,
   selectRowsForRelease,
   type ActiveReleaseView,
@@ -112,13 +113,47 @@ describe("describeAgentModelText", () => {
 });
 
 describe("公開の工程", () => {
-  it("あなたの番は現在の工程を待ちにする", () => {
-    const states = releaseStepStates({ ...publication, status: "your_turn", step: "fix" });
-    expect(states?.map((s) => s.state)).toEqual(["done", "waiting", "todo", "todo", "todo"]);
-  });
-
   it("版上げと本番反映はGitHub Actionsの工程として出す", () => {
     expect(describeReleaseActionsStage({ ...publication, step: "release" })).toBe("本番反映中");
     expect(describeReleaseActionsStage(publication)).toBeNull();
+  });
+});
+
+describe("ホスト以外の本番リリース", () => {
+  const rows = selectReleaseJobRows([job({})], { active: [], fixJobs: {} });
+  const candidate: ActiveReleaseView = {
+    ...publication,
+    source: "candidate",
+    step: null,
+    pullRequestNumber: null,
+  };
+
+  it("ホストのジョブで伝わる進行中は出さない", () => {
+    expect(selectOffHostReleases([candidate], rows)).toEqual([]);
+    expect(selectOffHostReleases([candidate], [])).toEqual([candidate]);
+  });
+
+  // 旧方式の候補には同じリポジトリの別のジョブが紐づく（#5934）
+  it("あなたの番はジョブがあっても残し、理由を出す", () => {
+    const waiting: ActiveReleaseView = {
+      ...candidate,
+      status: "your_turn",
+      statusLabel: "自動公開が停止",
+      note: "CIが失敗しました",
+    };
+    expect(selectOffHostReleases([waiting], rows)).toEqual([waiting]);
+    expect(describeOffHostRelease(waiting).detail).toBe(
+      "あなたの番・自動公開が停止・CIが失敗しました",
+    );
+  });
+
+  it("本番反映はGitHub Actions、ほかの工程は工程名を出す", () => {
+    expect(describeOffHostRelease({ ...publication, step: "release" })).toEqual({
+      title: `issue-deck ${publication.label}　本番反映中`,
+      detail: "GitHub Actions・AIなし",
+    });
+    expect(describeOffHostRelease({ ...publication, step: "check", note: null }).detail).toBe(
+      "点検中",
+    );
   });
 });

@@ -235,7 +235,7 @@ export function DispatchHostPanel({
    * （`onStopRemoteSession`と同じ形）
    */
   onCancelPlanReview?: (jobId: string) => void | Promise<unknown>;
-  /** 本番リリースの未完了ジョブ（#5830）。宛先ホストのカードに出す。`compact`では使わない */
+  /** 本番リリースの未完了ジョブ（#5830）。宛先ホストのカードに出す。`compact`では件数だけ */
   releaseRows?: readonly ReleaseJobRow[];
 }) {
   if (hosts.length === 0) return null;
@@ -368,6 +368,7 @@ function HostCard({
         remoteCount={remoteSessions.length}
         queuedCount={queuedCount}
         planReviewCount={planReviewRows.length}
+        releaseCount={releaseRows.length}
         onOpenDetail={onOpenDetail}
       />
     );
@@ -850,12 +851,15 @@ function CompactHostCard({
   remoteCount,
   queuedCount,
   planReviewCount,
+  releaseCount,
   onOpenDetail,
 }: {
   host: DispatchHostView;
   queuedCount: number;
   /** そのホストの計画レビュー（起動待ち・レビュー中。#5655）の件数。0なら出さない */
   planReviewCount: number;
+  /** そのホストの本番リリースのジョブ（#5934）の件数。0なら出さない */
+  releaseCount: number;
   metrics: DispatchHostMetricRow[] | null;
   checkout: DispatchHostCheckoutRow | null;
   launchHold: string | null;
@@ -875,6 +879,11 @@ function CompactHostCard({
         compact
         badges={
           <>
+            {releaseCount > 0 && (
+              <span className="text-[11px] text-sky-700 dark:text-sky-400">
+                リリース {releaseCount}
+              </span>
+            )}
             {planReviewCount > 0 && (
               <span className="text-[11px] text-violet-700 dark:text-violet-400">
                 レビュー {planReviewCount}

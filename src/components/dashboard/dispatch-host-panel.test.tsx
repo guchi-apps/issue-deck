@@ -1313,4 +1313,31 @@ describe("DispatchHostPanel の本番リリース", () => {
     // 実装セッションの行にもモデル名を文字で出す
     expect(screen.getByText("Claude Sonnet 5.5")).toBeTruthy();
   });
+
+  it("縮めたカードは件数だけを出す", () => {
+    render(
+      <DispatchHostPanel
+        hosts={[makeHost()]}
+        sessions={[]}
+        compact
+        releaseRows={[
+          {
+            jobId: "job-release",
+            repositoryFullName: "guchi-apps/issue-deck",
+            host: "subpc",
+            queued: false,
+            title: "issue-deck 公開 #31",
+            stage: "全体レビュー",
+            agent: "claude",
+            model: "opus",
+            assignee: "Claude Opus 5.5",
+            since: new Date().toISOString(),
+            prNumber: 5831,
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText("リリース 1")).toBeTruthy();
+    expect(screen.queryByText("全体レビュー中")).toBeNull();
+  });
 });

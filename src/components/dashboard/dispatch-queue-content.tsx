@@ -115,7 +115,7 @@ export function DispatchQueueContent({
   // 本番リリース（#5830）。テストの差し込みでは欠けうる
   const releases = dispatch.releases ?? EMPTY_DISPATCH_RELEASE_STATE;
   const releaseRows = selectReleaseJobRows(dispatch.jobs, releases);
-  // ホストカードに載らない行（申告の無いホスト宛て）は節の側に出す
+  // ホストカードに載らない行（申告の無いホスト宛て）はホスト以外の欄に出す
   const orphanReleaseRows = releaseRows.filter(
     (row) => !dispatch.hosts.some((host) => host.name === row.host),
   );
@@ -222,7 +222,7 @@ export function DispatchQueueContent({
         }}
       />
 
-      {/* ホストの稼働状況の下（#5830の承認時の指示） */}
+      {/* ホストで動くぶんは各カードの中。ここはそれ以外（#5934） */}
       <DispatchReleaseSection
         releases={releases.active}
         rows={releaseRows}

@@ -27,6 +27,10 @@ import { PullToRefreshIndicator } from "@/components/dashboard/pull-to-refresh-i
 import { Separator } from "@/components/ui/separator";
 import { useDispatchState } from "@/hooks/use-dispatch-state";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
+import {
+  EMPTY_DISPATCH_RELEASE_STATE,
+  selectReleaseJobRows,
+} from "@/lib/dispatch/release-activity-rows";
 import { summarizeRemoteSessionNav } from "@/lib/dispatch/remote-session-rules";
 import type { ManualStepAttention } from "@/lib/manual-step-attention";
 import {
@@ -328,6 +332,10 @@ export function MobileHomeScreenView({
                     remoteSessions={dispatch.remoteSessions}
                     jobs={dispatch.jobs}
                     compact
+                    releaseRows={selectReleaseJobRows(
+                      dispatch.jobs,
+                      dispatch.releases ?? EMPTY_DISPATCH_RELEASE_STATE,
+                    )}
                     queuedCounts={countQueuedJobsByHost(
                       summarizeDispatchQueue(dispatch.jobs, dispatch.concurrency, dispatch.hosts)
                         .queued,
