@@ -94,6 +94,19 @@ INTEGRATION_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_EFFORT:-}"
 # 同じ候補でheadが変わるたびに約170ファイルを丸ごと読み直しており、前後で差分が同一のファイルが85〜98%あった。
 # 費用の大半（キャッシュ書き込み・読み出し）は差分の読み込みなので、読む量そのものを減らす
 CARRY_FILES="${ISSUE_DECK_RELEASE_REVIEW_CARRY_FILES:-1}"
+# 中身の軽いファイル（docs・Markdown・更新履歴・版の行だけの変更・対になる本体が変わっていないテスト）を、本体と別の
+# 「軽量バッチ」へ分け、軽いモデルで確認するか（#5958。1で分ける・0で従来どおり全ファイルを同じモデルで確認する）。
+# 振り分けはパスと差分の形だけで機械的に決める（`light_file_kind`。AIに重さを判定させる段はそれ自体に費用がかかる）
+LIGHT_FILES="${ISSUE_DECK_RELEASE_REVIEW_LIGHT_FILES:-1}"
+# 軽量バッチのモデル・推論の深さ。空は本体と同じ（`resolve_role_agent`で補完・相互作用の確認と同じく解釈する）。
+# Claudeの既定はsonnet。Codexは既定では本体と同じモデル・深さのまま（軽量バッチへ分けるだけ）
+LIGHT_CLAUDE_MODEL="${ISSUE_DECK_RELEASE_REVIEW_LIGHT_CLAUDE_MODEL-sonnet}"
+LIGHT_CODEX_MODEL="${ISSUE_DECK_RELEASE_REVIEW_LIGHT_CODEX_MODEL:-}"
+LIGHT_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_LIGHT_EFFORT:-}"
+# 更新履歴とみなすパス。`src/lib/release-finalize.ts`の`CHANGELOG_PATTERN`と揃える
+CHANGELOG_PATH_RE='(^|/)(changelog|release-notes|updates?-history)[^/]*$'
+# コードとして読み込まれる拡張子（更新履歴の名前でも軽量にしない。#5958）
+CODE_EXT_RE='\.(ts|tsx|js|jsx|mjs|cjs|py|sh|rb|go|rs|swift|kt|java|php|vue|svelte)$'
 # 引き継いだファイルの根拠の固定の接頭辞（画面・調査・テストで拾う。後ろに`<SHA7>）：`が続く）
 CARRY_EVIDENCE_PREFIX="前回の確認を引き継ぎ（差分同一・"
 # 引き継ぎの記録（`$WORK_ROOT/carry/<owner__repo>/<head12>.json`）を残す件数。期限は`*.batches`と同じ3日
@@ -120,6 +133,9 @@ BATCH_PIDS=()
 # 今回引き継いだファイル数と、引き継ぎ元のhead（#5954）。`plan_batches`が決める
 carried_files=0
 carry_src_head=""
+# 今回軽量バッチへ回したファイル数と、軽量バッチの数（#5958）。`plan_batches`が決める
+light_files=0
+light_batches=0
 
 # 実行失敗の診断（#4300）。**コードへの指摘ではなく「レビューを最後まで行えなかった理由」**で、
 # 画面に出す。原因は観測できた事実だけで決め、決められなければ unknown（原因未特定）にする。
@@ -422,17 +438,28 @@ RULES
 # 1ファイルが上限を超えるときは断片に分け、断片ごとに別バッチへ置く（黙って除外しない）。
 # 差分を取得できなかったファイルは`runner.json`へ取得不能として残す。`batch_count`・`input_files`を設定する
 plan_batches() {
-  local use_carry="${1:-1}" file file_diff size off parts k bi=1 used=0 count=0 fp
-  local -A carry_fp=()
-  local -a carried=()
+  local use_carry="${1:-1}" file file_diff size k bi=1 used=0 count=0 fp kind
+  # `src_stems`は`light_file_kind`へ名前で渡す（nameref）
+  # shellcheck disable=SC2034
+  local -A carry_fp=() src_stems=()
+  local -a carried=() light=()
   : >"$batch_dir/runner.entries"
   : >"$batch_dir/fp.tsv"
-  rm -f "$batch_dir"/b*.diff "$batch_dir"/b*.files
+  : >"$batch_dir/light.tsv"
+  rm -f "$batch_dir"/b*.diff "$batch_dir"/b*.files "$batch_dir"/b*.light
   : >"$batch_dir/b1.diff"
   : >"$batch_dir/b1.files"
   input_files=0
   carried_files=0
   carry_src_head=""
+  light_files=0
+  light_batches=0
+  # テストの対になる本体（同じ名前の、テストでない変更ファイル）を引けるようにする（#5958）
+  if [[ "$LIGHT_FILES" == "1" ]]; then
+    for file in "${files[@]}"; do
+      is_test_path "$file" || src_stems["$(path_stem "$file")"]=1
+    done
+  fi
   if ((use_carry == 1)) && [[ -s "$batch_dir/carry.json" ]]; then
     carry_src_head="$(jq -r '.headSha // ""' "$batch_dir/carry.json")"
     while IFS=$'\t' read -r file fp; do
@@ -457,38 +484,39 @@ plan_batches() {
       continue
     fi
     input_files=$((input_files + 1))
-    if ((size > DIFF_BUDGET_BYTES)); then
-      # 巨大ファイル: 断片ごとに専用のバッチを作る。全断片の確認が揃って初めて確認済みになる
-      if [[ -s "$batch_dir/b${bi}.files" ]]; then
-        bi=$((bi + 1))
-        : >"$batch_dir/b${bi}.diff"
-        : >"$batch_dir/b${bi}.files"
+    # 中身の軽いファイルは、本体のバッチの後ろへまとめて軽量バッチにする（#5958）
+    if [[ "$LIGHT_FILES" == "1" ]]; then
+      kind="$(light_file_kind "$file" "$file_diff" src_stems)"
+      if [[ -n "$kind" ]]; then
+        light+=("$file")
+        printf '%s\t%s\n' "$file" "$kind" >>"$batch_dir/light.tsv"
+        continue
       fi
-      parts=$(((size + DIFF_BUDGET_BYTES - 1) / DIFF_BUDGET_BYTES))
-      for ((k = 0; k < parts; k++)); do
-        off=$((k * DIFF_BUDGET_BYTES))
-        printf '（%s の差分を分割して載せています: %d/%d）\n%s\n' "$file" "$((k + 1))" "$parts" "${file_diff:off:DIFF_BUDGET_BYTES}" >"$batch_dir/b${bi}.diff"
-        printf '%s\t%d/%d\n' "$file" "$((k + 1))" "$parts" >"$batch_dir/b${bi}.files"
-        bi=$((bi + 1))
-        : >"$batch_dir/b${bi}.diff"
-        : >"$batch_dir/b${bi}.files"
-      done
-      used=0
-      count=0
-      continue
     fi
-    if (((used + size > DIFF_BUDGET_BYTES) || count >= MAX_FILES_PER_BATCH)) && [[ -s "$batch_dir/b${bi}.files" ]]; then
+    pack_file_diff "$file" "$file_diff"
+  done
+  # 軽量バッチは本体のバッチと混ぜない（1バッチを1つのモデルで確認するため）。印は`b<N>.light`
+  if ((${#light[@]} > 0)); then
+    if [[ -s "$batch_dir/b${bi}.files" ]]; then
       bi=$((bi + 1))
       : >"$batch_dir/b${bi}.diff"
       : >"$batch_dir/b${bi}.files"
       used=0
       count=0
     fi
-    printf '%s\n' "$file_diff" >>"$batch_dir/b${bi}.diff"
-    printf '%s\t\n' "$file" >>"$batch_dir/b${bi}.files"
-    used=$((used + size))
-    count=$((count + 1))
-  done
+    local first_light="$bi"
+    for file in "${light[@]}"; do
+      file_diff="$(git -C "$WORKTREE" diff "$base_sha...$head_sha" -- "$file" 2>/dev/null)" || file_diff=""
+      pack_file_diff "$file" "$file_diff"
+    done
+    light_files="${#light[@]}"
+    for ((k = first_light; k <= bi; k++)); do
+      if [[ -s "$batch_dir/b${k}.files" ]]; then
+        : >"$batch_dir/b${k}.light"
+        light_batches=$((light_batches + 1))
+      fi
+    done
+  fi
   # 末尾の空のバッチは捨てる
   [[ -s "$batch_dir/b${bi}.files" ]] || { rm -f "$batch_dir/b${bi}.diff" "$batch_dir/b${bi}.files"; bi=$((bi - 1)); }
   batch_count="$bi"
@@ -505,6 +533,111 @@ plan_batches() {
       | inputs | select(. != "")
       | {file: ., status: "reviewed", carried: true,
          evidence: ("\($prefix)\($sha)）：\($ev[.] // "")" | .[0:480])}' >>"$batch_dir/runner.entries"
+}
+
+# pack_file_diff <ファイル> <差分>: 1ファイルの差分を、予算・ファイル数の上限で現在のバッチへ詰める（`plan_batches`から呼ぶ）。
+# 呼び出し元のローカル変数（`bi`・`used`・`count`）を更新する。1ファイルが予算を超えるときは断片ごとに専用のバッチを作る
+pack_file_diff() {
+  local file="$1" file_diff="$2" size off parts k
+  size="${#file_diff}"
+  if ((size > DIFF_BUDGET_BYTES)); then
+    # 巨大ファイル: 断片ごとに専用のバッチを作る。全断片の確認が揃って初めて確認済みになる
+    if [[ -s "$batch_dir/b${bi}.files" ]]; then
+      bi=$((bi + 1))
+      : >"$batch_dir/b${bi}.diff"
+      : >"$batch_dir/b${bi}.files"
+    fi
+    parts=$(((size + DIFF_BUDGET_BYTES - 1) / DIFF_BUDGET_BYTES))
+    for ((k = 0; k < parts; k++)); do
+      off=$((k * DIFF_BUDGET_BYTES))
+      printf '（%s の差分を分割して載せています: %d/%d）\n%s\n' "$file" "$((k + 1))" "$parts" "${file_diff:off:DIFF_BUDGET_BYTES}" >"$batch_dir/b${bi}.diff"
+      printf '%s\t%d/%d\n' "$file" "$((k + 1))" "$parts" >"$batch_dir/b${bi}.files"
+      bi=$((bi + 1))
+      : >"$batch_dir/b${bi}.diff"
+      : >"$batch_dir/b${bi}.files"
+    done
+    used=0
+    count=0
+    return 0
+  fi
+  if (((used + size > DIFF_BUDGET_BYTES) || count >= MAX_FILES_PER_BATCH)) && [[ -s "$batch_dir/b${bi}.files" ]]; then
+    bi=$((bi + 1))
+    : >"$batch_dir/b${bi}.diff"
+    : >"$batch_dir/b${bi}.files"
+    used=0
+    count=0
+  fi
+  printf '%s\n' "$file_diff" >>"$batch_dir/b${bi}.diff"
+  printf '%s\t\n' "$file" >>"$batch_dir/b${bi}.files"
+  used=$((used + size))
+  count=$((count + 1))
+}
+
+# is_test_path <パス>: テストのファイルか（`*.test.*`・`*.spec.*`・`__tests__/`・最上位の`tests/`・`test/`・`e2e/`・
+# Pythonの`test_*.py`・`*_test.py`・Goの`*_test.go`）。スナップショット（`__snapshots__/`）は描画の変化を表すので含めない
+is_test_path() {
+  local p="${1,,}"
+  [[ "$p" == *"/__snapshots__/"* ]] && return 1
+  [[ "$p" =~ \.(test|spec)\.[a-z0-9]+$ || "$p" =~ (^|/)__tests__/ || "$p" =~ ^(tests?|e2e)/ ||
+    "$p" =~ (^|/)test_[^/]+\.py$ || "$p" =~ _test\.(py|go)$ ]]
+}
+
+# path_stem <パス>: テストと本体を対にするための名前（ファイル名の最初の`.`より前を小文字にし、`test_`・`_test`・`_spec`を除く）。
+# ディレクトリは見ない（`tests/test_foo.py`と`app/foo.py`のように置き場が違う対も拾い、取りこぼしより重く見る側へ倒す）
+path_stem() {
+  local b="${1##*/}"
+  b="${b%%.*}"
+  b="${b,,}"
+  b="${b#test_}"
+  b="${b%_test}"
+  b="${b%_spec}"
+  printf '%s' "$b"
+}
+
+# 版の行（`"version": "…"`・iOSの`MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`・TOMLの`version = "…"`）。awkの正規表現
+VERSION_LINE_RE='^[+-][[:space:]]*("version"[[:space:]]*:[[:space:]]*"[^"]*",?|(MARKETING_VERSION|CURRENT_PROJECT_VERSION)[[:space:]]*=[[:space:]]*"?[^";[:space:]]+"?;?|version[[:space:]]*=[[:space:]]*"[^"]*")[[:space:]]*$'
+
+# light_file_kind <パス> <差分> <本体の名前の連想配列の変数名>: 軽量バッチへ回すファイルなら種類（docs・changelog・version・test）を出す（#5958）。
+# 振り分けはパスと差分の形だけで決める。どれにも当たらない・判断できないものは本体のバッチ（何も出さない）。常に0で返る
+# - 除外（常に本体）: エージェントへの指示（`prompts/`・`.claude/`・`CLAUDE.md`・`AGENTS.md`・`SKILL.md`）、`.github/`（更新履歴を除く）、
+#   DBのスキーマ・マイグレーション（`prisma/`・`migrations/`）。Markdownでも挙動を決めるもの
+# - changelog: 更新履歴（`release-finalize.ts`の`CHANGELOG_PATTERN`と同じ名前）のうち、コードの拡張子でないもの
+# - docs: `docs/`配下と、Markdown（`.md`・`.mdx`・`.markdown`。`requirements.txt`のような依存の一覧と紛れる`.txt`は含めない）
+# - version: JSON・TOML・iOSの設定で、変更行がすべて版の行のもの（依存やスクリプトの変更が混ざれば本体）
+# - test: テストのファイルで、対になる本体（同じ名前のテストでない変更ファイル）がこのリリースで変わっていないもの。
+#   本体と一緒に変わったテストは、期待値の書き換えで本体の挙動の変化を隠しうるので本体と同じバッチで読む
+light_file_kind() {
+  local file="$1" diff="$2" p="${1,,}"
+  local -n stems_ref="$3"
+  if [[ "$p" =~ (^|/)prompts/ || "$p" =~ ^\.claude/ || "$p" =~ (^|/)(claude|agents|skill)\.md$ ||
+    "$p" =~ ^prisma/ || "$p" =~ (^|/)migrations?/ ]]; then
+    return 0
+  fi
+  # 更新履歴でも、コードとして読み込まれるファイル（issue-deckの`src/lib/changelog.ts`など）は本体のバッチ。
+  # 過去の候補では、ここへの指摘（文面が実装と食い違う）が軽いファイル全体への指摘の大半を占めた（#5958）
+  if [[ "$p" =~ $CHANGELOG_PATH_RE && ! "$p" =~ $CODE_EXT_RE ]]; then
+    printf 'changelog'
+    return 0
+  fi
+  [[ "$p" =~ ^\.github/ ]] && return 0
+  if [[ "$p" =~ ^docs/ || "$p" =~ \.(md|mdx|markdown)$ ]]; then
+    printf 'docs'
+    return 0
+  fi
+  if [[ "$p" =~ \.(json|toml|pbxproj)$ ]] &&
+    awk -v re="$VERSION_LINE_RE" '/^(\+\+\+|---) /{next} /^[+-]/{n++; if ($0 !~ re) bad=1} END{exit !(n > 0 && !bad)}' <<<"$diff"; then
+    printf 'version'
+    return 0
+  fi
+  if is_test_path "$file" && [[ -z "${stems_ref[$(path_stem "$file")]:-}" ]]; then
+    printf 'test'
+  fi
+  return 0
+}
+
+# is_light_batch <バッチ番号>: 軽量バッチか（#5958）
+is_light_batch() {
+  [[ -e "$batch_dir/b${1}.light" ]]
 }
 
 # diff_fingerprint <1ファイルの差分>: 差分の指紋（#5954）。`index`行（blobのSHA）は除く——同じ変更でも
@@ -613,6 +746,16 @@ batch_coverage_text() {
 このバッチ以外のファイルとの関係（呼び出し元・同じAPIの利用側など）は、作業ディレクトリのコードを読んで確認します。
 `checks`は、このバッチの差分について確認項目ごとに出力します（バッチをまたぐ相互作用は、全バッチの後に別に確認します）。
 RULES
+  is_light_batch "$idx" || return 0
+  printf '\n**このバッチは「軽量バッチ」です。** パスと差分の形から、中身の軽いファイルだけを集めています（種類: %s）。\n' \
+    "$(awk -F'\t' 'NR == FNR {k[$1] = $2; next} ($1 in k) {print k[$1]}' "$batch_dir/light.tsv" "$batch_dir/b${idx}.files" | sort -u | paste -sd, - | sed 's/,/・/g')"
+  cat <<'RULES'
+- docs・Markdown・更新履歴: 書かれた手順・仕様・設定名・コマンドが、作業ディレクトリのコードと食い違っていないかを確かめます（誤った手順は運用事故につながります）。
+- 版の行: 版の値が他の版ファイル・更新履歴と食い違っていないかを確かめます。
+- テスト（このリリースで対になる本体が変わっていないもの）: 期待値の書き換え・削除・`skip`/`only`の追加・アサーションの弱体化で、
+  既存の不具合や他のファイルの挙動の変化を通してしまっていないかを確かめます。テストが参照する本体のコードは作業ディレクトリで読めます。
+軽量バッチでも根拠の書き方・指摘の基準は他のバッチと同じです。確認しきれなかったファイルは`unreadable`にし、推測で`reviewed`にしないでください。
+RULES
 }
 
 # integration_coverage_text: 全バッチ後の相互作用確認の指示（差分は載せない）
@@ -638,7 +781,7 @@ RULES
 integration_digest_text() {
   local idx
   for ((idx = 1; idx <= batch_count; idx++)); do
-    printf '### バッチ%d/%d\n\n' "$idx" "$batch_count"
+    printf '### バッチ%d/%d%s\n\n' "$idx" "$batch_count" "$(is_light_batch "$idx" && printf '（軽量バッチ: docs・テストなど）')"
     jq -r --arg files "$(cut -f1 "$batch_dir/b${idx}.files" | sort -u | paste -sd, -)" '
       "対象: \($files)\n所見: \((.summary // "")[0:800])\n",
       "指摘:",
@@ -1055,7 +1198,9 @@ merge_batch_results() {
     --argjson fileReviews "$file_reviews" --argjson inputFiles "$input_files" --argjson batches "$batch_count" \
     --argjson reused "$reused" --argjson rerun "$rerun" --argjson intReused "$int_reused" \
     --argjson nb "${#batch_results[@]}" --argjson idxs "$idxs_json" --argjson supFindings "$sup_findings" \
-    --argjson carried "${carried_files:-0}" --arg carrySha "${carry_src_head:0:7}" '
+    --argjson carried "${carried_files:-0}" --arg carrySha "${carry_src_head:0:7}" \
+    --argjson lightIdx "$(for ((idx = 1; idx <= batch_count; idx++)); do is_light_batch "$idx" && printf '%s\n' "$idx"; done | jq -Rsc 'split("\n") | map(select(. != "") | tonumber)')" \
+    --argjson lightFiles "${light_files:-0}" '
     . as $rs
     | def uniq_by_key: group_by([((.title // "") | ascii_downcase | gsub("[\\s\\p{P}\\p{S}]"; "")), .file]) | map(sort_by(if .blocking == false then 1 else 0 end) | .[0]);
       def has_ev: (.evidence // "") | tostring | test("\\S");
@@ -1065,7 +1210,7 @@ merge_batch_results() {
     | {
       state: (if any($rs[]; .state == "needs_check") or any($rs[], {findings: $supFindings}; (.findings // []) | any(.blocking == true)) then "needs_check" else "passed" end),
       summary: ((if $carried > 0 then ["[引き継ぎ] \($carried)ファイルは前回（\($carrySha)）の確認を引き継ぎました（差分が同一）。"] else [] end)
-        + [ $rs | to_entries[] | . as $e | ($e.value.summary // "") | select(. != "") | "[\(if $e.key < $nb then "バッチ\($idxs[$e.key])" else "相互作用の確認" end)] \(.[0:1500])" ]
+        + [ $rs | to_entries[] | . as $e | ($e.value.summary // "") | select(. != "") | "[\(if $e.key < $nb then "バッチ\($idxs[$e.key])\(if ($lightIdx | index($idxs[$e.key])) != null then "（軽量）" else "" end)" else "相互作用の確認" end)] \(.[0:1500])" ]
         | join("\n") | .[0:19000]),
       checklistVersion: ([ $rs[] | .checklistVersion // empty ] | first),
       checklistVersionStamped: (if any($rs[]; .checklistVersionStamped == true) then true else null end),
@@ -1125,6 +1270,10 @@ merge_batch_results() {
       # 前回の確認を引き継いだファイル数（#5954）。サーバーの`normalizeCoverage`は読まない（ランナーの記録用）。
       # 引き継いだファイルも`fileReviews`には根拠つきの`reviewed`で載るが、`inputFiles`には数えない
       carriedFiles: (if $carried > 0 then $carried else null end),
+      # 軽量バッチ（#5958）へ回したファイル数とバッチ番号。サーバーは読まない（ランナーの記録用）。
+      # 軽量バッチの実績・指摘・確認項目は、他のバッチと同じ規則で`fileReviews`・`findings`・`checks`へ集約する
+      lightFiles: (if $lightFiles > 0 then $lightFiles else null end),
+      lightBatches: (if ($lightIdx | length) > 0 then $lightIdx else null end),
       integrationReused: (if $batches > 1 then $intReused else null end)
     }
     | with_entries(select(.value != null))' "${all_results[@]}"
@@ -1199,6 +1348,15 @@ run_batch_job() {
   # どこで終わっても`rc`を残す（親は`rc`の有無で終了を判定する。#4785）
   trap '[[ -e "$jd/rc" ]] || printf 1 >"$jd/rc"' EXIT
   local prompt="$jd/prompt" out="$jd/out" log="$jd/log"
+  # 軽量バッチは軽量のモデル・推論の深さで確認する（#5958）。このジョブは別プロセスなので、ここで上書きしても他のバッチに影響しない。
+  # Claudeは`run_agent`が`claude_model`・`claude_effort`を読み、Codexは推論の深さを引数（`base_effort`）で渡す
+  local base_effort="$CODEX_REASONING_EFFORT"
+  if is_light_batch "$idx"; then
+    case "$agent" in
+      claude) local claude_model="$light_model" claude_effort="$light_effort" ;;
+      codex) local codex_model="$light_model" && base_effort="$light_effort" ;;
+    esac
+  fi
   find "$part_dir" -maxdepth 1 -type f -exec cp {} "$jd/" \;
   batch_coverage_text "$idx" >"$jd/coverage"
   cp "$batch_dir/b${idx}.diff" "$jd/diff"
@@ -1208,7 +1366,7 @@ run_batch_job() {
     printf '1' >"$jd/rc"
     return 0
   fi
-  run_agent "$prompt" "$out" "$log" || rc=$?
+  run_agent "$prompt" "$out" "$log" "$TIMEOUT_SECONDS" "$MAX_TURNS" "$base_effort" || rc=$?
   local retried=0 used_turns="$MAX_TURNS"
   if ((rc != 0)) && [[ "$agent" == "claude" && "$(diag_ai_cause "$rc" "$log" "$out")" == turn_limit ]] && [[ "$RETRY_MAX_TURNS" =~ ^[1-9][0-9]*$ ]]; then
     # ターン数の上限で止まったバッチだけを、上限（ターン数・時間）を上げて1回だけやり直す（#4785）。
@@ -1217,13 +1375,13 @@ run_batch_job() {
     retried=1
     used_turns="$RETRY_MAX_TURNS"
     rc=0
-    run_agent "$prompt" "$out" "$log" "$RETRY_TIMEOUT_SECONDS" "$RETRY_MAX_TURNS" || rc=$?
+    run_agent "$prompt" "$out" "$log" "$RETRY_TIMEOUT_SECONDS" "$RETRY_MAX_TURNS" "$base_effort" || rc=$?
   fi
-  local timeout_retried=0 retry_effort="$CODEX_REASONING_EFFORT"
+  local timeout_retried=0 retry_effort="$base_effort"
   if ((rc == 124 || rc == 137)) && ((retried == 0)) && [[ "$TIMEOUT_RETRY" == "1" ]]; then
     # 時間切れのバッチを1回だけやり直す（#5709）。時間切れの回のログは原因を調べられるよう残してから上書きする
     save_failed_log "$idx" "$log" "$out" timeout
-    [[ "$agent" == "codex" ]] && retry_effort="$(lower_reasoning_effort "$CODEX_REASONING_EFFORT")"
+    [[ "$agent" == "codex" ]] && retry_effort="$(lower_reasoning_effort "$base_effort")"
     echo "バッチ${idx}が時間切れ（終了コード ${rc}）になったため、1回だけやり直します$([[ "$agent" == "codex" ]] && printf '（推論の深さ %s）' "$retry_effort")" >&2
     timeout_retried=1
     rc=0
@@ -1314,6 +1472,9 @@ main() {
   local claude_effort="$CLAUDE_EFFORT" sup_model sup_effort int_model int_effort
   IFS=$'\t' read -r sup_model sup_effort < <(resolve_role_agent 確認実績の補完 "$SUPPLEMENT_CLAUDE_MODEL" "$SUPPLEMENT_CODEX_MODEL" "$SUPPLEMENT_EFFORT")
   IFS=$'\t' read -r int_model int_effort < <(resolve_role_agent 相互作用の確認 "$INTEGRATION_CLAUDE_MODEL" "$INTEGRATION_CODEX_MODEL" "$INTEGRATION_EFFORT")
+  # 軽量バッチ（docs・テストなど）のモデル・推論の深さ（#5958）
+  local light_model light_effort
+  IFS=$'\t' read -r light_model light_effort < <(resolve_role_agent 軽量バッチ "$LIGHT_CLAUDE_MODEL" "$LIGHT_CODEX_MODEL" "$LIGHT_EFFORT")
 
   release_progress_init '["prepare","diff","review","finalize"]'
   release_progress_set prepare 0 "$RUNNING_MESSAGE"
@@ -1422,6 +1583,9 @@ main() {
   assignee_key="$agent:$([[ "$agent" == "codex" ]] && printf '%s' "$codex_model" || printf '%s' "$claude_model")"
   # Claudeの推論の深さを指定した回は記録にも含める（未指定は従来の記録のまま。#5957）
   [[ "$agent" == "claude" && -n "$claude_effort" ]] && assignee_key+=":$claude_effort"
+  # 軽量バッチへ分ける回は、その設定も記録に含める（#5958）。分けるかどうかでバッチの割り振りが変わり、軽量バッチの
+  # モデルが変われば結果も変わるので、保存（`*.batches`）と引き継ぎ元はこの記録が同じものだけを使う
+  [[ "$LIGHT_FILES" == "1" ]] && assignee_key+=":light=$(role_key "$light_model" "$light_effort")"
   reset_batches_for_assignee "$assignee_key"
   # 補完・相互作用の確認は、本体と別の設定で作った保存だけを捨てる（バッチの結果は残す。#5957）
   reset_role_result rsup "$(role_key "$sup_model" "$sup_effort")"
@@ -1463,6 +1627,8 @@ main() {
   reuse_note="${assignee_note}${reuse_note}"
   ((carried_files > 0)) &&
     reuse_note+="（前回から差分が変わっていない${carried_files}ファイルは前回（${carry_src_head:0:7}）の確認を引き継ぎ、${input_files}ファイルを確認します）"
+  ((light_files > 0)) &&
+    reuse_note+="（docs・テストなど${light_files}ファイルは軽量バッチ${light_batches}本で確認します・${light_model}）"
   mkdir -p "$WORK_ROOT"
   local fix_files_file="$WORK_ROOT/${repo}-${pr_number}-${head_sha:0:12}.fixfiles"
   local fix_diff_file="$WORK_ROOT/${repo}-${pr_number}-${head_sha:0:12}.fixdiff"

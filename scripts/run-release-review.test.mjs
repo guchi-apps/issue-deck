@@ -90,6 +90,11 @@ findings='[]'
 if [[ -n "\${FAKE_FINDINGS:-}" ]]; then
   findings="$(jq -c --argjson n "$batch" '.[($n - 1) % length]' <<<"$FAKE_FINDINGS")"
 fi
+# LIGHT_FINDINGS（JSONの配列）: 軽量バッチ（#5958）だけがこの指摘を返す。LIGHT_PROMPT: 軽量バッチのプロンプトを保存する
+if grep -q "このバッチは「軽量バッチ」です" <<<"$p"; then
+  [[ -n "\${LIGHT_FINDINGS:-}" ]] && findings="$LIGHT_FINDINGS"
+  [[ -n "\${LIGHT_PROMPT:-}" ]] && printf '%s' "$p" >>"$LIGHT_PROMPT"
+fi
 files="$(sed -n '/次のファイルの差分をこのバッチへ載せました/,/^$/p' <<<"$p" | grep -E '^- ' | sed -E 's/^- //; s/（分割.*//')"
 # OMIT_FILE: そのファイルの実績を報告しない／EMPTY_EV_FILE: 根拠を空で報告する／DOT_PATHS: パスを「./」付きで報告する
 # UNREADABLE_FILE: そのファイルを取得不能と報告する（#5690）
@@ -776,12 +781,13 @@ batch_progress_message 全体確認 claude opus 1 0 1 13 4 5; echo`,
       expect(first.result.pendingBatches).toBeGreaterThan(0);
       const [name] = batchDirs();
       const marker = path.join(dir, "work", name, "assignee");
-      expect(readFileSync(marker, "utf8")).toBe("claude:opus");
+      // 軽量バッチ（#5958）の設定も記録に含む
+      expect(readFileSync(marker, "utf8")).toBe("claude:opus:light=claude:sonnet:default");
       // 偽のCodexは用意せず、保存の持ち主がCodexだった状態からClaudeで再実行して確かめる
       writeFileSync(marker, "codex:opus");
       const rerun = runReview(env);
       expect(rerun.result).toMatchObject({ reusedBatches: 0, rerunBatches: rerun.result.batches });
-      expect(readFileSync(marker, "utf8")).toBe("claude:opus");
+      expect(readFileSync(marker, "utf8")).toBe("claude:opus:light=claude:sonnet:default");
     });
 
     it("証跡が更新されたら、証跡に依存して未確認になったバッチと相互作用の確認だけをやり直す", () => {
@@ -1210,5 +1216,121 @@ describe("補完・相互作用の確認のモデル（#5957）", { timeout: 60_
       ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_CLAUDE_MODEL: "sonnet",
     });
     expect([lines(calls), lines(sup), lines(int)]).toEqual([batchCalls, 2, 2]);
+  });
+});
+
+// 中身の軽いファイルを、パスと差分の形で軽量バッチへ分け、軽いモデルで確認する（#5958）
+describe("軽量バッチ（#5958）", { timeout: 60_000 }, () => {
+  const roleCalls = (file) =>
+    existsSync(file)
+      ? readFileSync(file, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => ({ role: line.split(" ")[0], args: line.slice(line.indexOf(" ") + 1) }))
+      : [];
+  const modelOf = (args) => args.match(/--model (\S+)/)?.[1];
+  const write = (rel, text) => {
+    const full = path.join(dir, "repo", rel);
+    mkdirSync(path.dirname(full), { recursive: true });
+    writeFileSync(full, text);
+  };
+  const lightKinds = () => {
+    const [name] = batchDirs();
+    const tsv = path.join(dir, "work", name, "light.tsv");
+    return Object.fromEntries(
+      readFileSync(tsv, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => l.split("\t")),
+    );
+  };
+
+  // baseに版ファイル・本体を置き、headで軽いファイルと重いファイルを混ぜて変える
+  beforeEach(() => {
+    git("reset", "-q", "--hard", base);
+    write("package.json", '{\n  "name": "x",\n  "version": "1.0.0",\n  "dependencies": {}\n}\n');
+    write("app.json", '{\n  "version": "1.0.0",\n  "deps": []\n}\n');
+    write("src/a.ts", "export const a = 1;\n");
+    write("src/b.ts", "export const b = 1;\n");
+    git("add", ".");
+    git("commit", "-qm", "base2");
+    base = git("rev-parse", "HEAD");
+    write("docs/guide.md", "# 手順\n");
+    write("README.md", "# x\n");
+    write("CHANGELOG.md", "## 1.0.1\n");
+    write("scripts/prompts/agent.md", "# 指示\n");
+    write("CLAUDE.md", "# ルール\n");
+    write("package.json", '{\n  "name": "x",\n  "version": "1.0.1",\n  "dependencies": {}\n}\n');
+    write("app.json", '{\n  "version": "1.0.1",\n  "deps": ["y"]\n}\n');
+    write("src/a.ts", "export const a = 2;\n");
+    write("src/a.test.ts", "expect(a).toBe(2);\n");
+    write("src/b.test.ts", "expect(b).toBe(1);\n");
+    write("tests/test_c.py", "def test_c(): pass\n");
+    git("add", ".");
+    git("commit", "-qm", "head2");
+    head = git("rev-parse", "HEAD");
+  });
+
+  it("パスと差分の形で振り分け、軽量バッチだけを軽いモデルで確認し、結果は他のバッチと同じ形で集約する", () => {
+    const log = path.join(dir, "roles");
+    const lightPrompt = path.join(dir, "light-prompt");
+    const { status, result } = runReview({ ROLE_ARGS_LOG: log, LIGHT_PROMPT: lightPrompt });
+    expect(status).toBe("succeeded");
+    expect(lightKinds()).toEqual({
+      "docs/guide.md": "docs",
+      "README.md": "docs",
+      "CHANGELOG.md": "changelog",
+      "package.json": "version",
+      "src/b.test.ts": "test",
+      "tests/test_c.py": "test",
+    });
+    // 本体と一緒に変わったテスト・エージェントへの指示・依存の混ざった版ファイルは本体のバッチ
+    expect(result.lightFiles).toBe(6);
+    expect(result.lightBatches).toHaveLength(1);
+    expect(result.inputFiles).toBe(11);
+    expect(result.fileReviews.filter((r) => r.status === "reviewed")).toHaveLength(11);
+    const calls = roleCalls(log).filter((c) => c.role === "batch");
+    expect(calls.map((c) => modelOf(c.args)).sort()).toEqual(["opus", "sonnet"]);
+    // 本体1バッチ＋軽量1バッチなので相互作用の確認が走り、本体のモデルで確認する
+    expect(roleCalls(log).filter((c) => c.role === "int").map((c) => modelOf(c.args))).toEqual(["opus"]);
+    expect(result.summary).toContain(`[バッチ${result.lightBatches[0]}（軽量）]`);
+    const prompt = readFileSync(lightPrompt, "utf8");
+    expect(prompt).toContain("種類: changelog・docs・test・version");
+    const listed = prompt.split("次のファイルの差分をこのバッチへ載せました:\n")[1].split("\n\n")[0].split("\n");
+    expect(listed.map((l) => l.replace(/^- /, "")).sort()).toEqual(Object.keys(lightKinds()).sort());
+  });
+
+  it("軽量バッチの指摘も他のバッチと同じく集約し、止める指摘なら要確認にする", () => {
+    const finding = { severity: "high", title: "手順のコマンドが実在しない", file: "docs/guide.md", line: 1, blocking: true };
+    const { status, result } = runReview({ LIGHT_FINDINGS: JSON.stringify([finding]) });
+    expect(status).toBe("succeeded");
+    expect(result.findings).toEqual([expect.objectContaining({ title: finding.title, file: "docs/guide.md" })]);
+    expect(result.state).toBe("needs_check");
+  });
+
+  it("軽量バッチのモデルを指定でき、0にすると従来どおり全ファイルを本体のモデルで確認する", () => {
+    const log = path.join(dir, "roles");
+    runReview({ ROLE_ARGS_LOG: log, ISSUE_DECK_RELEASE_REVIEW_LIGHT_CLAUDE_MODEL: "haiku" });
+    expect(new Set(roleCalls(log).filter((c) => c.role === "batch").map((c) => modelOf(c.args)))).toEqual(new Set(["opus", "haiku"]));
+
+    rmSync(log, { force: true });
+    rmSync(path.join(dir, "work"), { recursive: true, force: true });
+    mkdirSync(path.join(dir, "work"));
+    const { result } = runReview({ ROLE_ARGS_LOG: log, ISSUE_DECK_RELEASE_REVIEW_LIGHT_FILES: "0" });
+    expect(result).not.toHaveProperty("lightFiles");
+    expect(result.fileReviews.filter((r) => r.status === "reviewed")).toHaveLength(11);
+    expect(new Set(roleCalls(log).map((c) => modelOf(c.args)))).toEqual(new Set(["opus"]));
+  });
+
+  it("軽量バッチの設定を変えた再実行は、保存を使わず最初から確認する", () => {
+    const calls = path.join(dir, "calls");
+    runReview({ CALL_LOG: calls });
+    const first = readFileSync(calls, "utf8").trim().split("\n").length;
+    runReview({ CALL_LOG: calls });
+    expect(readFileSync(calls, "utf8").trim().split("\n").length).toBe(first);
+    const { result } = runReview({ CALL_LOG: calls, ISSUE_DECK_RELEASE_REVIEW_LIGHT_CLAUDE_MODEL: "haiku" });
+    expect(result.reusedBatches).toBe(0);
+    expect(readFileSync(calls, "utf8").trim().split("\n").length).toBe(first * 2);
   });
 });
