@@ -807,6 +807,16 @@ kurashioとyoteiflow（yoteiflow#961・#3737。kurashioと同じ契約）は`ios
 - 「iOS変更の判定結果」は起動前には出せない（判定はworkflow内のdetectジョブで、`::notice::`も出していない）。
   ダイアログでは「起動後に判定」と明示し、更新不要は`judgeIosRun`の`skipped`で「iOS更新不要」と出す（失敗にしない）
 
+### 新方式の「公開」カードにもiOS配布の状況を出す（#5960）
+
+先頭の要約（`IosReleaseGroupPanel variant="summary"`、#4907）は旧方式の「次のリリース」カードにあり、新方式の
+公開フローを使うリポジトリではそのカードごと描画されない。そのため`PublishRepositoryScreen`の`iosStatus`へ
+同じ要約を渡し、公開完了・公開前は前回の結果の下、進行中は「公開するPR」の上に出す。対象の版は最新の
+マージ済みの束（mainへ入る前は直前の版）。Webの公開の成否とは混ぜず、工程バーには足さない。
+
+公開直後はiOS配布の実行がまだ無いので、この欄だけは`pollWhileWaiting`でWebの反映待ち・未配布の間も
+60秒ごとに取り直す（実行が見えれば10秒間隔）。
+
 ### 自動化（Mac miniでの実行代行）は調査のみで見送り（#3579）
 
 VPS・サブPCへはTailscale SSH経由の代行実行基盤があるが（`71.manual-step`の代行実行）、

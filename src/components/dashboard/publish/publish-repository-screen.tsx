@@ -242,11 +242,13 @@ function ActivePublication({
   flow,
   repositoryFullName,
   titleOf,
+  iosStatus,
 }: {
   publication: PublicationView;
   flow: PublishFlow;
   repositoryFullName: string;
   titleOf: (number: number) => string | null;
+  iosStatus?: ReactNode;
 }) {
   const journey = buildPublishJourney(publication);
   const confirmable = publication.status === "your_turn" && publication.needsConfirm;
@@ -316,6 +318,7 @@ function ActivePublication({
         </p>
       )}
       {publication.tasks.length > 0 && <Tasks publication={publication} />}
+      {iosStatus}
       <PublishPullRequests
         key={publication.id}
         publication={publication}
@@ -499,6 +502,7 @@ export function PublishRepositoryScreen({
   titleOf,
   deployFailure = null,
   deployButton,
+  iosStatus,
   className,
 }: {
   flow: PublishFlow;
@@ -516,6 +520,8 @@ export function PublishRepositoryScreen({
   pendingFailed?: boolean;
   /** PR番号からタイトルを引く（「公開するPR」と完了画面の「公開した内容」） */
   titleOf: (number: number) => string | null;
+  /** 最新のマージ済みの版のiOS配布の状況（#5960）。Webの公開の成否とは別の欄にする */
+  iosStatus?: ReactNode;
   className?: string;
 }) {
   const view = flow.view;
@@ -597,6 +603,7 @@ export function PublishRepositoryScreen({
           flow={flow}
           repositoryFullName={repositoryFullName}
           titleOf={titleOf}
+          iosStatus={iosStatus}
         />
       )}
 
@@ -606,6 +613,7 @@ export function PublishRepositoryScreen({
           {publication && (publication.status === "done" || publication.status === "cancelled") && (
             <LastPublication publication={publication} titleOf={titleOf} />
           )}
+          {iosStatus}
           {pendingChanges === null ? (
             pendingFailed ? (
               <p role="alert" className="text-destructive">未公開の変更を取得できませんでした。「更新」で取り直してください。</p>
