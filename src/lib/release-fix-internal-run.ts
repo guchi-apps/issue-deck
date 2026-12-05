@@ -797,16 +797,26 @@ export async function acceptInternalFinding(
   if (needsPr && unpaused && !recalled) {
     await addIssueLabels(access.owner, access.repo, series.issueNumber, access.token, CHECK_USER_LABELS).catch(() => undefined);
   }
-  const next = !needsPr
-    ? "独立レビューとテストが同じ内容で合格していれば、修正は候補へ取り込まれます。"
-    : [
-        "修正PRはまだありません。担当が独立レビューとテストを同じ内容で完了させてPRを作り、developへマージされると、修正は候補へ取り込まれます。",
-        !unpaused
-          ? ""
-          : recalled
-            ? "担当セッションの起動を受け付けました。このコメントを読んで続きを進めてください。"
-            : `**担当セッションは自動で呼び戻せていません**（動作中、または起動できる状態にありません）。担当セッションへ「#${series.issueNumber} のコメントを読んで続けて」と伝えてください。`,
-      ].join("");
+  // 解けていない一時停止があると、合格していても取り込まれない（ゲートが`stopped`になる）。再開が要ると書く（#5894）
+  const pause = unpaused ? null : session.pauseKind;
+  const stillPaused =
+    pause !== null && isInternalStopReason(pause)
+      ? isStallPause(pause) && remaining.length > 0
+        ? "停滞による一時停止は続いています。残る指摘もすべて受け入れるか、再開するまで、修正は候補へ取り込まれません。"
+        : `一時停止は解けていないため、このままでは修正は候補へ取り込まれません。必要な操作: ${internalNextAction(pause)}。`
+      : null;
+  const next = stillPaused
+    ? `${needsPr ? "修正PRはまだありません。" : ""}${stillPaused}`
+    : !needsPr
+      ? "独立レビューとテストが同じ内容で合格していれば、修正は候補へ取り込まれます。"
+      : [
+          "修正PRはまだありません。担当が独立レビューとテストを同じ内容で完了させてPRを作り、developへマージされると、修正は候補へ取り込まれます。",
+          !unpaused
+            ? ""
+            : recalled
+              ? "担当セッションの起動を受け付けました。このコメントを読んで続きを進めてください。"
+              : `**担当セッションは自動で呼び戻せていません**（動作中、または起動できる状態にありません）。担当セッションへ「#${series.issueNumber} のコメントを読んで続けて」と伝えてください。`,
+        ].join("");
   const body = [
     `リリース修正の内部確認の指摘 ${finding.key} を、**直さずに受け入れました**（#5863。解消ではありません）。`,
     `- 指摘: ${finding.title}\n- 受け入れた人: ${input.by}\n- 日時: ${now.toISOString()}${security ? "\n- 認証・認可・データ境界の指摘であることを確認したうえでの受け入れ" : ""}`,

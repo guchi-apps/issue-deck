@@ -475,6 +475,27 @@ describe("利用者による指摘の受け入れ（#5863）", () => {
     expect(await acceptInternalFinding({ ...target, reason: "二度目", confirmSecurity: true })).toMatchObject({ error: "finding_changed" });
   });
 
+  it("解けない一時停止が残るときは、取り込まれると案内せず再開を求める（#5894）", async () => {
+    for (const [pauseKind, openOthers, expected] of [
+      ["budget_reached", 0, "実行予算を追加して再開する"],
+      ["environment", 0, "実行環境が回復していることを確かめて再開する"],
+      ["needs_decision", 0, "方針を入力して再開する"],
+      ["no_progress", 1, "残る指摘もすべて受け入れるか、再開するまで"],
+    ] as const) {
+      for (const fixPrNumber of [null, 10]) {
+        vi.clearAllMocks();
+        store.series = [{ id: "s1", repositoryFullName: REPO, issueNumber: ISSUE, internalReview: true, internalStopReason: "停止", status: "issue_created", fixPrNumber, fixPrMergedAt: null, createdAt: new Date() }];
+        store.findings = Array.from({ length: 1 + openOthers }, (_, i) => ({ id: `f${i + 1}`, repositoryFullName: REPO, issueNumber: ISSUE, key: `F-00${i + 1}`, title: "指摘", status: "open", checkId: null }));
+        store.sessions = [{ id: "se1", repositoryFullName: REPO, issueNumber: ISSUE, pauseKind, attempts: null }];
+        expect(await acceptInternalFinding({ ...target, reason: "許容する" })).toMatchObject({ ok: true });
+        const body = JSON.stringify(store.createComment.mock.calls);
+        expect(body).toContain(expected);
+        expect(body).not.toContain("候補へ取り込まれます");
+        expect(store.sessions[0].pauseKind).toBe(pauseKind);
+      }
+    }
+  });
+
   it("修正PRが未作成のまま停滞を解いたら、直近のホストで担当を呼び戻す。呼べなければ確認待ちにする（#5875）", async () => {
     for (const [lastJob, labelled] of [[{ targetHost: "subpc" }, false], [null, true]] as const) {
       vi.clearAllMocks();
