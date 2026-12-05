@@ -92,6 +92,12 @@ describe("版上げ", () => {
     expect(isVersionOnlyDiff(["src/lib/changelog.ts"], {}, "1.3.0")).toBe(false);
     expect(isVersionOnlyDiff(files, {}, "1.3.0")).toBe(false);
   });
+
+  it("版ファイルがルートに無いアプリは、callerの版ファイルで判定する（#5919）", () => {
+    const files = ["frontend/package.json", "frontend/package-lock.json", "frontend/lib/changelog.ts"];
+    expect(isVersionOnlyDiff(files, {}, "1.3.0", "frontend/package.json")).toBe(true);
+    expect(isVersionOnlyDiff(files, {}, "1.3.0")).toBe(false);
+  });
 });
 
 describe("最終確認と本番反映", () => {

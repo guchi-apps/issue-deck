@@ -2,7 +2,7 @@ name: Propagate repair workflows
 
 # 置かれていないcallerを追加するPRを、リポジトリごとに作成する（#1948・#1475）。
 # 配るのは自動修復の3種（claude-conflict-resolve.yml・claude-ci-fix.yml・
-# claude-pr-repair.yml）と、claude-review-develop.yml・deploy-retry.yml。
+# claude-pr-repair.yml）と、claude-review-develop.yml・deploy-retry.yml・release-flow-version.yml（#5919）。
 #
 # **なぜ要るか。** 自動修復はissue-deckの画面の「コンフリクトを自動解消」「CI失敗を自動修正」
 # から対象リポジトリのcallerをworkflow_dispatchで起動する。callerが無いリポジトリでは押しても
@@ -61,8 +61,8 @@ jobs:
             exit 1
           fi
 
-          # 配れるのは自動修復の3種と claude-review-develop.yml・claude-review-fix.yml・deploy-retry.yml だけ
-          # （#1475・#2134・#3363）。ここを緩めると任意のファイル名を作りにいける
+          # 配れるのは自動修復の3種と claude-review-develop.yml・claude-review-fix.yml・deploy-retry.yml・
+          # release-flow-version.yml だけ（#1475・#2134・#3363・#5919）。ここを緩めると任意のファイル名を作りにいける
           if ! printf '%s' "$TARGETS" | jq -e '
             all(.workflows | type == "array" and length > 0
                 and all(. == "claude-ci-fix.yml"
@@ -70,7 +70,8 @@ jobs:
                         or . == "claude-pr-repair.yml"
                         or . == "claude-review-develop.yml"
                         or . == "claude-review-fix.yml"
-                        or . == "deploy-retry.yml"))' >/dev/null; then
+                        or . == "deploy-retry.yml"
+                        or . == "release-flow-version.yml"))' >/dev/null; then
             echo "::error::workflows に配布対象外のファイル名が含まれています"
             exit 1
           fi

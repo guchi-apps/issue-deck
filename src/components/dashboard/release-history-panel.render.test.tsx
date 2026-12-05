@@ -55,6 +55,19 @@ afterEach(() => {
   cleanup();
 });
 
+/** 行の「⋯」を開く（Radixのメニューはpointerdownで開く） */
+function openLineMenu(text: string) {
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.setPointerCapture ??= () => {};
+  Element.prototype.releasePointerCapture ??= () => {};
+  Element.prototype.scrollIntoView ??= () => {};
+  fireEvent.pointerDown(screen.getByRole("button", { name: `「${text}」のその他の操作` }), {
+    button: 0,
+    ctrlKey: false,
+    pointerType: "mouse",
+  });
+}
+
 describe("ReleaseHistoryPanel の箇条書き表示（#3526）", () => {
   it("箇条書きは折りたたまず全行を表示し、開閉ボタンを出さない", () => {
     const body = `## What's Changed\n${[1, 2, 3, 4, 5, 6]
@@ -200,7 +213,8 @@ describe("ReleaseHistoryPanel の箇条書き行ごとの確認チェック（#2
     fireEvent.click(checkbox);
     expect(onToggleCheckedLine).toHaveBeenCalledWith(
       { repoFullName: "guchi-apps/issue-deck", tagName: "v4.78.0", lineKey: "guchi-apps/issue-deck#2919" },
-      true,
+      "checked",
+      "unchecked",
     );
   });
 
@@ -223,7 +237,8 @@ describe("ReleaseHistoryPanel の箇条書き行ごとの確認チェック（#2
     fireEvent.click(checkbox);
     expect(onToggleCheckedLine).toHaveBeenCalledWith(
       { repoFullName: "guchi-apps/issue-deck", tagName: "v4.78.0", lineKey: "guchi-apps/issue-deck#2919" },
-      false,
+      "unchecked",
+      "checked",
     );
   });
 
@@ -238,44 +253,72 @@ describe("ReleaseHistoryPanel の箇条書き行ごとの確認チェック（#2
   });
 });
 
-describe("ReleaseHistoryPanel のPR詳細への導線（#3128）", () => {
+describe("ReleaseHistoryPanel のPR詳細への導線（#3128・#5920）", () => {
   const URL_BODY =
     "## What's Changed\n* 修正を依頼する導線を足す by @m-guchi in https://github.com/guchi-apps/issue-deck/pull/3114\n";
 
-  it("箇条書きのタイトルを押すとPR idを渡して呼ばれる（自動生成本文のURL形式）", () => {
+  it("行のタイトルを押してもPR詳細は開かず、確認の切り替えになる（#5920）", () => {
+    const onOpenPullRequest = vi.fn();
+    const { onToggleCheckedLine } = renderPanel({ entries: [entry({ body: URL_BODY })], onOpenPullRequest });
+    fireEvent.click(screen.getByText("修正を依頼する導線を足す"));
+    expect(onToggleCheckedLine).toHaveBeenCalledTimes(1);
+    expect(onOpenPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("「⋯」メニューからPR詳細を開く（自動生成本文のURL形式）", () => {
     const onOpenPullRequest = vi.fn();
     renderPanel({ entries: [entry({ body: URL_BODY })], onOpenPullRequest });
-    fireEvent.click(screen.getByRole("button", { name: "修正を依頼する導線を足す" }));
+    openLineMenu("修正を依頼する導線を足す");
+    fireEvent.click(screen.getByRole("menuitem", { name: "PRの詳細を開く" }));
     expect(onOpenPullRequest).toHaveBeenCalledWith("guchi-apps/issue-deck#3114");
   });
 
-  it("owner/repo#N形式の行も押せる", () => {
-    const onOpenPullRequest = vi.fn();
-    renderPanel({ onOpenPullRequest });
-    fireEvent.click(screen.getByRole("button", { name: "修正を依頼する導線を足す" }));
-    expect(onOpenPullRequest).toHaveBeenCalledWith("guchi-apps/issue-deck#2919");
+  it("PR参照を持たない手書きの行のメニューにはPR詳細が出ない", () => {
+    renderPanel({ entries: [entry({ body: "* 手書きのメモ書き\n" })], onOpenPullRequest: vi.fn() });
+    openLineMenu("手書きのメモ書き");
+    expect(screen.queryByRole("menuitem", { name: "PRの詳細を開く" })).toBeNull();
+  });
+});
+
+describe("ReleaseHistoryPanel の「確認しない」（#5920）", () => {
+  const lineTarget = {
+    repoFullName: "guchi-apps/issue-deck",
+    tagName: "v4.78.0",
+    lineKey: "guchi-apps/issue-deck#2919",
+  };
+
+  it("メニューから「確認しないでOKにする」を選ぶとskippedで呼ばれる", () => {
+    const { onToggleCheckedLine } = renderPanel();
+    openLineMenu("修正を依頼する導線を足す");
+    fireEvent.click(screen.getByRole("menuitem", { name: "確認しないでOKにする" }));
+    expect(onToggleCheckedLine).toHaveBeenCalledWith(lineTarget, "skipped", "unchecked");
   });
 
-  it("PR参照を持たない手書きの行は押せない", () => {
-    renderPanel({
-      entries: [entry({ body: "* 手書きのメモ書き\n" })],
-      onOpenPullRequest: vi.fn(),
+  it("確認しないの行は印を出し、押すと未確認へ戻す。進捗にも数える", () => {
+    const { onToggleCheckedLine } = renderPanel({
+      checkLineRecords: [{ ...lineTarget, checkedAt: "2026-09-07T12:00:00.000Z", skipped: true }],
     });
-    expect(screen.getByText("手書きのメモ書き")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "手書きのメモ書き" })).toBeNull();
+    const row = screen.getByRole("checkbox", { name: "「修正を依頼する導線を足す」を確認済みにする（参考）" });
+    expect(row.getAttribute("aria-checked")).toBe("mixed");
+    expect(screen.getByTestId("release-line-progress").textContent).toContain("確認しない 1");
+    fireEvent.click(row);
+    expect(onToggleCheckedLine).toHaveBeenCalledWith(lineTarget, "unchecked", "skipped");
   });
 
-  it("onOpenPullRequestを渡さなければ押せないテキストのまま", () => {
-    renderPanel({ entries: [entry({ body: URL_BODY })] });
-    expect(screen.queryByRole("button", { name: "修正を依頼する導線を足す" })).toBeNull();
-  });
-
-  it("確認チェックボックスを押してもPR詳細は開かず、行の確認記録だけが呼ばれる", () => {
-    const onOpenPullRequest = vi.fn();
-    const { onToggleCheckedLine } = renderPanel({ entries: [entry({ body: URL_BODY })], onOpenPullRequest });
-    fireEvent.click(screen.getByRole("checkbox", { name: /を確認済みにする（参考）/ }));
-    expect(onToggleCheckedLine).toHaveBeenCalledTimes(1);
-    expect(onOpenPullRequest).not.toHaveBeenCalled();
+  it("リリース作業のPRはチェックを付けず折りたたみに分ける", () => {
+    renderPanel({
+      entries: [
+        entry({
+          body: [
+            "* 修正を依頼する導線を足す by @m-guchi in guchi-apps/issue-deck#2919",
+            "* リリース: release/7 by @bot in guchi-apps/issue-deck#2920",
+          ].join("\n"),
+        }),
+      ],
+    });
+    expect(screen.getByText("リリース作業のPR 1件（チェック対象外）")).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /リリース: release\/7/ })).toBeNull();
+    expect(screen.getAllByRole("checkbox", { name: /（参考）/ })).toHaveLength(1);
   });
 });
 

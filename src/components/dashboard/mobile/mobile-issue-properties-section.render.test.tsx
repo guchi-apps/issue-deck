@@ -42,7 +42,6 @@ function renderSection(overrides: Partial<Issue> = {}) {
     <MobileIssuePropertiesSection
       issue={issue(overrides)}
       isSubmitting={false}
-      onToggleLabel={vi.fn()}
       onAssigneeChange={vi.fn()}
       onIssueUpdated={vi.fn()}
     />,

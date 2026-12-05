@@ -105,3 +105,55 @@ describe("buildCheckLineRecordsFromBodies", () => {
     expect(buildCheckLineRecordsFromBodies([{ ...entry, body: "- [x] a", deployState: "failed" }], [])).toEqual([]);
   });
 });
+
+describe("「確認しない」の目印（#5920）", () => {
+  const LINE = "* 機能A by @u in https://github.com/o/r/pull/1";
+
+  it("確認しないで書くと完了の行に目印が付き、読み戻すとskippedになる", () => {
+    const result = applyReleaseBodyTaskToggle(LINE, { key: "https://github.com/o/r/pull/1", checked: true, skipped: true });
+    expect(result).toEqual({
+      ok: true,
+      changed: true,
+      body: "- [x] 機能A by @u in https://github.com/o/r/pull/1 <!-- issue-deck:skip -->",
+    });
+    if (!result.ok) return;
+    const [task] = parseReleaseBodyTasks(result.body);
+    expect(task).toMatchObject({ key: "https://github.com/o/r/pull/1", text: "機能A", checked: true, skipped: true });
+  });
+
+  it("確認済み・未確認へ変えると目印を外す", () => {
+    const skipped = "- [x] 機能A by @u in https://github.com/o/r/pull/1 <!-- issue-deck:skip -->";
+    expect(applyReleaseBodyTaskToggle(skipped, { key: "https://github.com/o/r/pull/1", checked: true })).toMatchObject({
+      body: "- [x] 機能A by @u in https://github.com/o/r/pull/1",
+      changed: true,
+    });
+    expect(applyReleaseBodyTaskToggle(skipped, { key: "https://github.com/o/r/pull/1", checked: false })).toMatchObject({
+      body: "- [ ] 機能A by @u in https://github.com/o/r/pull/1",
+    });
+    expect(
+      applyReleaseBodyTaskToggle(skipped, { key: "https://github.com/o/r/pull/1", checked: true, skipped: true }),
+    ).toMatchObject({ changed: false });
+  });
+
+  it("引き継ぎ項目ではkeyの目印の前に置き、keyは変わらない", () => {
+    const carried = "- [ ] 機能X <!-- issue-deck:key=v1:機能X -->";
+    const result = applyReleaseBodyTaskToggle(carried, { key: "v1:機能X", checked: true, skipped: true });
+    expect(result).toMatchObject({ body: "- [x] 機能X <!-- issue-deck:skip --> <!-- issue-deck:key=v1:機能X -->" });
+    if (!result.ok) return;
+    expect(parseReleaseBodyTasks(result.body)[0]).toMatchObject({ key: "v1:機能X", text: "機能X", skipped: true, carried: true });
+    const added = applyReleaseBodyTaskToggle("", { key: "v1:機能Y", checked: true, skipped: true, text: "機能Y", carriedFrom: "v1" });
+    if (!added.ok) throw new Error("not ok");
+    expect(parseReleaseBodyTasks(added.body)[0]).toMatchObject({ key: "v1:機能Y", skipped: true });
+  });
+
+  it("記録へはskippedを載せる", () => {
+    const records = buildCheckLineRecordsFromBodies(
+      [{ repoFullName: "o/r", tagName: "v2", publishedAt: "2026-01-01T00:00:00Z", body: "- [x] 機能A by @u in U1 <!-- issue-deck:skip -->\n- [x] 機能B by @u in U2" }],
+      [],
+    );
+    expect(records).toEqual([
+      { repoFullName: "o/r", tagName: "v2", lineKey: "U1", checkedAt: "2026-01-01T00:00:00Z", skipped: true },
+      { repoFullName: "o/r", tagName: "v2", lineKey: "U2", checkedAt: "2026-01-01T00:00:00Z" },
+    ]);
+  });
+});

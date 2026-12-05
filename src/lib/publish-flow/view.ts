@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { fetchOpenPullRequestsForBase, fetchRepositoryFileText } from "@/lib/github/release-api";
 import {
+  checkIssueLabelsCallerTag,
+  ISSUE_LABELS_CALLER_PATH,
   parsePublishVersionCaller,
   PUBLISH_CALLER_MISSING_MESSAGE,
   PUBLISH_CALLER_NO_REUSABLE_MESSAGE,
@@ -140,7 +142,10 @@ async function checkPublishVersionCaller(owner: string, repo: string, token: str
   const reusable = await fetchRepositoryFileText(targetOwner, targetRepo, PUBLISH_VERSION_REUSABLE_PATH, target.ref, token);
   if (reusable.kind === "missing") return publishCallerRefMissingMessage(target);
   if (reusable.kind === "error") return readFailure(reusable);
-  return null;
+  // 公開PRの進捗連携（Release・Done）は参照タグがv57以上でないと動かない（#5919）
+  const labels = await fetchRepositoryFileText(owner, repo, ISSUE_LABELS_CALLER_PATH, "develop", token);
+  if (labels.kind === "error") return readFailure(labels);
+  return checkIssueLabelsCallerTag(labels.kind === "missing" ? null : labels.text);
 }
 
 /** 切り替え。新旧を同じリポジトリで同時に動かさないよう、どちらかが進行中なら拒む */

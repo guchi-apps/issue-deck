@@ -9,7 +9,20 @@
  * 新方式へ切り替えられるリポジトリ。まずissue-deckで通してから1件ずつ広げる（#5712 決定事項4）。
  * 足す前に、版上げcaller（`release-flow-version.yml`）と版上げ後の差分の分類を確かめる（`docs/publish-flow-rollout.md`）
  */
-export const PUBLISH_FLOW_REPOSITORIES: readonly string[] = ["guchi-apps/issue-deck", "guchi-apps/morrow"];
+export const PUBLISH_FLOW_REPOSITORIES: readonly string[] = [
+  "guchi-apps/issue-deck",
+  "guchi-apps/morrow",
+  // #5919。一覧へ足しても、版上げcallerと参照タグが揃うまで切り替えはサーバーが拒む（`setPublishFlowEnabled`）
+  "guchi-apps/aide",
+  "guchi-apps/asset-manager",
+  "guchi-apps/car-care",
+  "guchi-apps/clip-hive",
+  "guchi-apps/db-console",
+  "guchi-apps/kurashio",
+  "guchi-apps/status-hub",
+  "guchi-apps/work-relay",
+  "guchi-apps/yoteiflow",
+];
 
 export function supportsPublishFlow(repositoryFullName: string): boolean {
   return PUBLISH_FLOW_REPOSITORIES.includes(repositoryFullName);
@@ -141,8 +154,50 @@ export function parsePublishVersionCaller(text: string): PublishVersionCallerTar
   return { kind: "none" };
 }
 
+/** 版ファイルの場所と版の読み方。版上げcallerの`with:`の`version-file`・`version-query`（無ければ共有workflowの既定値） */
+export type PublishVersionSettings = { versionFile: string; versionQuery: string };
+
+export const DEFAULT_PUBLISH_VERSION_SETTINGS: PublishVersionSettings = { versionFile: "package.json", versionQuery: ".version" };
+
+function readWithInput(text: string, name: string): string | null {
+  const match = new RegExp(`^\\s*${name}:\\s*(.+?)\\s*$`, "m").exec(text);
+  if (!match) return null;
+  return match[1].replace(/\s+#.*$/, "").replace(/^["']|["']$/g, "").trim() || null;
+}
+
+/**
+ * 版上げcallerから版ファイルの設定を読む（#5919）。kurashioは`frontend/package.json`のように、
+ * 版ファイルがルートの`package.json`でないアプリがある。callerを読めなければ既定値
+ */
+export function parsePublishVersionSettings(text: string | null): PublishVersionSettings {
+  if (text === null) return DEFAULT_PUBLISH_VERSION_SETTINGS;
+  return {
+    versionFile: readWithInput(text, "version-file") ?? DEFAULT_PUBLISH_VERSION_SETTINGS.versionFile,
+    versionQuery: readWithInput(text, "version-query") ?? DEFAULT_PUBLISH_VERSION_SETTINGS.versionQuery,
+  };
+}
+
+/** 公開PR（`release/<番号>`）の進捗連携に対応した`reusable-issue-labels.yml`が入った最初の参照タグ（#5744） */
+export const PUBLISH_FLOW_MIN_LABELS_TAG = 57;
+
+export const ISSUE_LABELS_CALLER_PATH = ".github/workflows/issue-labels.yml";
+
+/**
+ * `issue-labels.yml`の参照タグが公開PRに対応しているか（#5919）。古いタグのままだと、公開PRのマージで
+ * Issueが`Release`・`Done`へ進まない。問題が無ければnull、あれば利用者向けの理由。
+ * callerが無い・ローカル参照・タグ以外の参照は判定しない（null）
+ */
+export function checkIssueLabelsCallerTag(text: string | null): string | null {
+  if (text === null) return null;
+  const match = /^\s*(?:-\s*)?uses:\s*["']?[\w.-]+\/[\w.-]+\/\.github\/workflows\/reusable-issue-labels\.yml@workflows\/v(\d+)/m.exec(text);
+  if (!match) return null;
+  const version = Number(match[1]);
+  if (version >= PUBLISH_FLOW_MIN_LABELS_TAG) return null;
+  return `${ISSUE_LABELS_CALLER_PATH}がworkflows/v${version}を参照しています。公開PRの進捗連携はworkflows/v${PUBLISH_FLOW_MIN_LABELS_TAG}以上が必要です。設定＞フリート運用から参照タグを配ってから切り替えてください（docs/publish-flow-rollout.md）`;
+}
+
 export const PUBLISH_CALLER_MISSING_MESSAGE =
-  `版上げのcaller（.github/workflows/${PUBLISH_VERSION_WORKFLOW}）がdevelopにありません。callerを追加してから切り替えてください（docs/publish-flow-rollout.md）`;
+  `版上げのcaller（.github/workflows/${PUBLISH_VERSION_WORKFLOW}）がdevelopにありません。設定＞フリート運用の「不足・破損しているワークフローを配る」で配り、そのPRをマージしてから切り替えてください（docs/publish-flow-rollout.md）`;
 export const PUBLISH_CALLER_NO_REUSABLE_MESSAGE =
   `版上げのcaller（.github/workflows/${PUBLISH_VERSION_WORKFLOW}）が共有の版上げworkflowを呼んでいません。docs/publish-flow-rollout.mdの「版上げのcaller」に揃えてから切り替えてください`;
 
