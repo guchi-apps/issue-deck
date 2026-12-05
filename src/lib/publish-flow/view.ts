@@ -5,6 +5,7 @@ import { fetchOpenPullRequestsForBase } from "@/lib/github/release-api";
 import { supportsPublishFlow } from "@/lib/publish-flow/branch";
 import { autoFixRounds, FIX_COST_LIMIT_USD, MAX_AUTO_FIX_ROUNDS, spentFixCost } from "@/lib/publish-flow/fix-decide";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
+import { resolveStepTimes, STEP_EVENT_TYPES } from "@/lib/publish-flow/journey";
 import type {
   PublicationView,
   PublishCheckKind,
@@ -45,6 +46,13 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
   const checks = row.checks.filter((c) => c.headSha === row.headSha && c.baseSha === row.baseSha);
   const active = row.status === "running" || row.status === "your_turn";
   const open = active ? row.questions[0] : undefined;
+  // 画面の履歴（直近20件）とは別に、工程の移り変わりだけを読む（#5867）
+  const stepEvents = await db.publicationEvent.findMany({
+    where: { publicationId: row.id, type: { in: STEP_EVENT_TYPES } },
+    select: { type: true, createdAt: true },
+  });
+  // この公開のブランチへ取り込んだ修正だけを数える（developへの戻し・競合解消は含めない）
+  const applied = row.fixes.filter((f) => f.status === "applied" && ["fix", "merge", "drop"].includes(f.mode));
   const publication: PublicationView = {
     id: row.id,
     sequence: row.sequence,
@@ -84,6 +92,12 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
     finishedAt: row.finishedAt?.toISOString() ?? null,
     checks: checks.map((c) => ({ kind: c.kind as PublishCheckKind, state: c.state as PublishCheckState, message: c.message })),
     events: row.events.map((e) => ({ message: e.message, createdAt: e.createdAt.toISOString() })),
+    stepTimes: resolveStepTimes({
+      events: stepEvents,
+      fixFinishedAt: applied.map((f) => f.finishedAt),
+      finishedAt: row.status === "done" ? row.finishedAt : null,
+    }),
+    fixApplied: applied.length > 0,
   };
   return { available: true, enabled, publication };
 }

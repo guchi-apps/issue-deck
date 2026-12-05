@@ -4,6 +4,13 @@ import { releaseCompletionFixingLabel, resolvePullRequestReleaseVerification } f
 import { canCancelRc, parseRcPhase, type RcPhase } from "@/lib/release-rc";
 import { isReleasePullRequest } from "@/lib/release-merge-gate";
 import { resolveReleaseStageBadges, type ReleaseStageBadge } from "@/lib/release-stage-badges";
+import {
+  JOURNEY_STATE_TEXT,
+  type JourneyAttention,
+  type JourneyOwner,
+  type JourneyState,
+  type JourneyTone,
+} from "@/lib/release-step-state";
 import type { BranchFlowDeployState } from "@/types/branch-flow";
 import type { PullRequestReleaseCheckState, PullRequestSummary, ReleaseRcFacts } from "@/types/pull-request";
 
@@ -23,33 +30,8 @@ import type { PullRequestReleaseCheckState, PullRequestSummary, ReleaseRcFacts }
  */
 export type JourneyStepKey = "create" | "verify" | "approve" | "final" | "merge" | "deploy" | "prod";
 
-export type JourneyState =
-  /** 済み */
-  | "done"
-  /** 自動で動いている */
-  | "running"
-  /** 自動で始まる・条件が揃うのを待っている */
-  | "waiting"
-  /** 人の操作待ち */
-  | "user"
-  /** 指摘を直している */
-  | "fixing"
-  /** 失敗・停止。直す必要がある */
-  | "failed"
-  /** 記録・状態を取得できない。推測しない */
-  | "unknown"
-  /** まだ */
-  | "todo"
-  /** 対象外（旧方式の候補） */
-  | "skipped";
-
-export type JourneyTone = Exclude<JourneyState, "done" | "todo" | "skipped">;
-export type JourneyOwner = "auto" | "user" | "none";
-/**
- * 人の番の内訳（#5099）。`approval`＝進めてよいかを決める（公開承認・本番PRのマージ・バンプPRのマージ）、
- * `decision`＝検証で見つかった問題をどう扱うかを決める（RC検証・最終検証の要確認）。表示だけに使い、判定・件数は変えない
- */
-export type JourneyAttention = "approval" | "decision";
+export type { JourneyAttention, JourneyOwner, JourneyState, JourneyTone };
+export { JOURNEY_STATE_TEXT };
 
 export type JourneyStep = {
   key: JourneyStepKey;
@@ -112,18 +94,6 @@ export const JOURNEY_STEP_LABEL: Record<JourneyStepKey, string> = {
   merge: "mainマージ",
   deploy: "本番反映",
   prod: "稼働確認",
-};
-
-export const JOURNEY_STATE_TEXT: Record<JourneyState, string> = {
-  done: "済み",
-  running: "実行中",
-  waiting: "自動処理待ち",
-  user: "あなたの操作待ち",
-  fixing: "修正中",
-  failed: "失敗・停止",
-  unknown: "取得不能",
-  todo: "まだ",
-  skipped: "対象外",
 };
 
 const ORDER: JourneyStepKey[] = ["create", "verify", "approve", "final", "merge", "deploy", "prod"];

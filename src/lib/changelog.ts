@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.122.1",
+    date: "2026-12-05",
+    changes: [
+      "新方式の公開画面の見た目を、従来のリリース工程の表示に揃えました。公開の進み具合を同じ流れで確認できます。",
+    ],
+  },
+  {
     version: "8.122.0",
     date: "2026-12-04",
     changes: [
