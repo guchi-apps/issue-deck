@@ -53,6 +53,8 @@ export type PublicationView = {
   reason: string | null;
   /** 確認ボタンを出すか（`22.merge-confirm-required`の変更を含む） */
   needsConfirm: boolean;
+  /** 止まっている原因が解消すれば、操作なしで続くか（#5878） */
+  autoResume: boolean;
   /** mainへマージ済み（中止できない） */
   merged: boolean;
   question: PublishQuestionView | null;

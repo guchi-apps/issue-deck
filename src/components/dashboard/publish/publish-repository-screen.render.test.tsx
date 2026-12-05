@@ -19,6 +19,7 @@ function publication(extra: Partial<PublicationView> = {}): PublicationView {
     version: null,
     reason: null,
     needsConfirm: false,
+    autoResume: true,
     merged: false,
     question: null,
     fix: { rounds: 0, maxRounds: 2, costUsd: 0, costLimitUsd: 30 },

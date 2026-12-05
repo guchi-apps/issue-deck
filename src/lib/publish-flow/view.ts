@@ -63,6 +63,7 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
     version: row.version,
     reason: row.reason,
     needsConfirm: row.reasonKind === "confirm",
+    autoResume: row.reasonKind !== "no_resume",
     merged: row.mergeSha !== null,
     question: open
       ? {
