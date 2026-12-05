@@ -144,13 +144,17 @@ heartbeat_stop() {
 }
 
 # この実行の結果コメントのURLを出す（無ければ空・取得できなければ非0）。
+# `export -f`して`bash -c`の中でも呼ぶ。子のbashへ`pipefail`は引き継がれないので、
+# `gh api`の失敗はパイプに頼らず受け取る（#5945）
 find_report_comment() {
-  gh api --paginate "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" \
+  local urls
+  urls="$(gh api --paginate "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" \
     --jq ".[] | select(.body | contains(\"$REPORT_MARKER\"))
       | select(
           (\"$RUN_MARKER\" != \"\" and (.body | contains(\"$RUN_MARKER\")))
           or ((.body | contains(\"$RUN_MARKER_PREFIX\") | not) and .created_at >= \"$STARTED_AT\")
-        ) | .html_url" 2>/dev/null | tail -n 1
+        ) | .html_url" 2>/dev/null)" || return 1
+  printf '%s' "$urls" | tail -n 1
 }
 
 # 最終応答（ログ）から結果コメントの全文を取り出す。無ければ非0。

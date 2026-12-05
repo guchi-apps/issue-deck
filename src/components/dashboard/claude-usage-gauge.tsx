@@ -23,7 +23,7 @@ import { useNow } from "@/hooks/use-now";
 import { useReferenceNavigation } from "@/hooks/use-reference-navigation";
 import type { ClaudeUsageWindow } from "@/lib/claude/usage";
 import { calcElapsedTimePercent, formatResetAt, formatResetSentence } from "@/lib/format-reset";
-import { formatTimeOfDay } from "@/lib/format-date-time";
+import { formatMonthDayTime, formatTimeOfDay, isSameJstDay } from "@/lib/format-date-time";
 import { cn } from "@/lib/utils";
 
 const GAUGES = [
@@ -185,6 +185,11 @@ export function ClaudeUsageGauge({ variant }: { variant: "pc" | "mobile" }) {
   );
 }
 
+/** 「時点の値」の時刻。自動の読み取りは使っていない間は取り直さないので、今日でなければ日付を添える */
+export function formatFetchedAt(fetchedAt: number, now: number | null): string {
+  return now !== null && isSameJstDay(fetchedAt, now) ? formatTimeOfDay(fetchedAt) : formatMonthDayTime(fetchedAt);
+}
+
 /** 内訳。開いている間しか描かれないため、ルーターを要求するフックはここで呼ぶ */
 function Details({
   usage,
@@ -231,7 +236,7 @@ function Details({
 
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
-          {usage.fetchedAt !== null && `${formatTimeOfDay(usage.fetchedAt)}時点の値`}
+          {usage.fetchedAt !== null && `${formatFetchedAt(usage.fetchedAt, now)}時点の値`}
         </span>
         <Button
           type="button"

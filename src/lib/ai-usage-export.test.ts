@@ -26,6 +26,30 @@ function summary(features: ClaudeApiUsageSummary["features"]): ClaudeApiUsageSum
 }
 
 describe("summarizeAiUsage", () => {
+  it("api-credit/を外し、同じモデルの行を合算する（#5945）", () => {
+    const result = summarizeAiUsage(
+      summary([
+        {
+          key: "comment_summary",
+          label: "コメントの要約",
+          last24h: totals(0, 0),
+          last7d: totals(0, 0),
+          models: [
+            { model: "claude-opus-5", last24h: totals(1, 10), last7d: totals(2, 20) },
+            { model: "api-credit/claude-opus-5", last24h: totals(3, 30), last7d: totals(4, 40) },
+          ],
+        },
+      ]),
+    );
+
+    expect(result.features).toHaveLength(1);
+    expect(result.features[0]).toMatchObject({
+      model: "claude-opus-5",
+      last24h: { calls: 4, inputTokens: 40 },
+      last7d: { calls: 6, inputTokens: 60 },
+    });
+  });
+
   it("呼び出しが無ければ空配列を返す", () => {
     expect(summarizeAiUsage(summary([]))).toEqual({ features: [] });
   });
