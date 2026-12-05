@@ -1,20 +1,28 @@
 /**
  * 公開が完了した後の「公開後に対応すること」の実装を自動で起動する（#5896）。pollerの巡回が呼び、
  * 起動先は呼んだホスト。**一度でも起動ジョブがあるIssueは対象外**なので、状態は別に持たない。
+ * 起動できない理由と、起動しないまま期限が過ぎたことは、公開の履歴に残す（#5905）。
  */
 import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { CHECK_USER_LABEL } from "@/lib/github/approval-labels";
-import { addIssueLabels, fetchIssue, updateIssue } from "@/lib/github/issues-api";
+import { addIssueLabels, createComment, fetchIssue, updateIssue } from "@/lib/github/issues-api";
 import { LOCAL_LABEL_NAME } from "@/lib/github/project-status-dispatch";
 import { resolveProgressStatus } from "@/lib/issue-progress";
-import { loadFixContext, recordPublicationEvent } from "@/lib/publish-flow/fix";
+import { loadFixContext, recordPublicationEvent, withPublicationLock } from "@/lib/publish-flow/fix";
 import { POST_RELEASE_TITLE_PREFIX } from "@/lib/publish-flow/tasks";
 import { enqueueFixImplementation } from "@/lib/release-fix-dispatch";
 
 /** 完了からこの時間を過ぎた公開の分は起動しない（古いIssueを後から一斉に起こさない） */
 const LAUNCH_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** 期限切れを知らせるのは、完了からこの時間までの公開の分 */
+const EXPIRY_NOTICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+const FAILED_EVENT = "post_release_launch_failed";
+const EXPIRED_EVENT = "post_release_launch_expired";
+/** すでに起動が進んでいるだけの拒否。失敗として残さない */
+const IN_PROGRESS_REJECTIONS: readonly string[] = ["already_queued", "launch_awaiting_session", "session_alive"];
 
 const GUIDE_MARKER = "<!-- issue-deck:post-release-guide -->";
 const GUIDE = [
@@ -30,11 +38,8 @@ type PublicationWithTasks = Prisma.PublicationGetPayload<{ include: { tasks: tru
 type Target = { publication: PublicationWithTasks; issueNumber: number };
 
 /** 完了した公開と、その引き継ぎ元（デプロイ失敗で修正だけの公開へ移ったもの）の公開後の作業 */
-async function findTargets(now: Date): Promise<Target[]> {
-  const done = await db.publication.findMany({
-    where: { status: "done", finishedAt: { gte: new Date(now.getTime() - LAUNCH_WINDOW_MS) } },
-    include: { tasks: true },
-  });
+async function findTargets(where: Prisma.PublicationWhereInput): Promise<Target[]> {
+  const done = await db.publication.findMany({ where: { ...where, status: "done" }, include: { tasks: true } });
   const targets = new Map<string, Target>();
   for (const publication of done) {
     const seen = new Set<string>();
@@ -43,7 +48,8 @@ async function findTargets(now: Date): Promise<Target[]> {
       seen.add(current.id);
       for (const task of current.tasks) {
         if (task.kind !== "post_release" || !task.title.startsWith(POST_RELEASE_TITLE_PREFIX)) continue;
-        targets.set(`${publication.repositoryFullName}#${task.issueNumber}`, { publication, issueNumber: task.issueNumber });
+        const target = { publication, issueNumber: task.issueNumber };
+        targets.set(targetKey(target), target);
       }
       current = current.originPublicationId
         ? await db.publication.findUnique({ where: { id: current.originPublicationId }, include: { tasks: true } })
@@ -55,50 +61,130 @@ async function findTargets(now: Date): Promise<Target[]> {
 
 const isHeld = (labels: readonly string[]) => labels.includes(LOCAL_LABEL_NAME) || labels.includes(CHECK_USER_LABEL);
 
-async function launch({ publication, issueNumber }: Target, hostName: string): Promise<boolean> {
+const targetKey = ({ publication, issueNumber }: Target) => `${publication.repositoryFullName}#${issueNumber}`;
+
+/** この公開の履歴にある、このIssueについての出来事 */
+const findIssueEvent = ({ publication, issueNumber }: Target, type: string) =>
+  db.publicationEvent.findFirst({
+    where: { publicationId: publication.id, type, message: { startsWith: `#${issueNumber} ` } },
+    orderBy: { createdAt: "desc" },
+    select: { message: true },
+  });
+
+/** まだ誰も手を付けていない（自動で起動してよい）Issueと、その読み書きに使う情報。対象外はnull */
+async function loadUntouched({ publication, issueNumber }: Target) {
   const repositoryFullName = publication.repositoryFullName;
   const key = { repositoryFullName, issueNumber };
-  if (await db.dispatchJob.findFirst({ where: { ...key, kind: "LAUNCH" }, select: { id: true } })) return false;
-  if (await db.nightlyRunEntry.findFirst({ where: { ...key, status: "QUEUED" }, select: { id: true } })) return false;
+  if (await db.dispatchJob.findFirst({ where: { ...key, kind: "LAUNCH" }, select: { id: true } })) return null;
+  if (await db.nightlyRunEntry.findFirst({ where: { ...key, status: "QUEUED" }, select: { id: true } })) return null;
 
   // 手元のDBで外れるものは、GitHubを呼ばずに落とす。まだ同期されていなければ次の巡回へ回す
   const cached = await db.issue.findFirst({
     where: { repository: { fullName: repositoryFullName }, number: issueNumber },
     select: { state: true, projectStatus: true, labels: { select: { name: true } } },
   });
-  if (!cached || cached.state !== "OPEN" || resolveProgressStatus(cached) !== "ready") return false;
-  if (isHeld(cached.labels.map((l) => l.name))) return false;
+  if (!cached || cached.state !== "OPEN" || resolveProgressStatus(cached) !== "ready") return null;
+  if (isHeld(cached.labels.map((l) => l.name))) return null;
 
   const ctx = await loadFixContext(repositoryFullName);
-  if (!ctx) return false;
+  if (!ctx) return null;
   const issue = await fetchIssue(ctx.owner, ctx.repo, issueNumber, ctx.token);
-  if (!issue || issue.state !== "open") return false;
-  if (isHeld(issue.labels.map((l) => (typeof l === "string" ? l : l.name)))) return false;
+  if (!issue || issue.state !== "open") return null;
+  if (isHeld(issue.labels.map((l) => (typeof l === "string" ? l : l.name)))) return null;
+  return { ctx, issue };
+}
+
+async function launch(target: Target, hostName: string): Promise<boolean> {
+  const { publication, issueNumber } = target;
+  const repositoryFullName = publication.repositoryFullName;
+  const untouched = await loadUntouched(target);
+  if (!untouched) return false;
+  const { ctx, issue } = untouched;
 
   // セッションは起動時に本文を読むので、積む前に足す
   const body = issue.body ?? "";
   if (!body.includes(GUIDE_MARKER)) {
     await updateIssue(ctx.owner, ctx.repo, issueNumber, ctx.token, { body: `${body}\n\n${GUIDE}` });
   }
-  const enqueued = await enqueueFixImplementation({ ...key, createdByUserId: publication.startedByUserId }, hostName);
+  const enqueued = await enqueueFixImplementation(
+    { repositoryFullName, issueNumber, createdByUserId: publication.startedByUserId },
+    hostName,
+  );
   // ホストの都合などで積めなければ、次の巡回でやり直す
-  if (!enqueued.ok) return false;
+  if (!enqueued.ok) {
+    if (!IN_PROGRESS_REJECTIONS.includes(enqueued.rejection)) await recordFailure(target, enqueued.message);
+    return false;
+  }
 
-  await addIssueLabels(ctx.owner, ctx.repo, issueNumber, ctx.token, [LOCAL_LABEL_NAME]).catch((error: unknown) => {
-    console.error("[publish-flow] 11.localを付けられませんでした", repositoryFullName, issueNumber, error);
-  });
-  await recordPublicationEvent(publication.id, "post_release_launched", `#${issueNumber} の実装を自動で起動しました`);
+  // 付けられなくてもやり直さない。起動スクリプトがセッション開始時に付け直し、二重起動は起動ジョブの有無で防ぐ
+  const labelled = await addIssueLabels(ctx.owner, ctx.repo, issueNumber, ctx.token, [LOCAL_LABEL_NAME]).then(
+    () => true,
+    (error: unknown) => {
+      console.error("[publish-flow] 11.localを付けられませんでした", repositoryFullName, issueNumber, error);
+      return false;
+    },
+  );
+  const note = labelled ? "" : `（${LOCAL_LABEL_NAME}は付けられませんでした。セッションの開始時に付け直します）`;
+  await recordPublicationEvent(publication.id, "post_release_launched", `#${issueNumber} の実装を自動で起動しました${note}`);
   return true;
+}
+
+/** 起動できない理由を残す。巡回のたびに増えないよう、同じ理由は1回だけ */
+async function recordFailure({ publication, issueNumber }: Target, reason: string): Promise<void> {
+  const message = `#${issueNumber} の実装を自動で起動できませんでした。公開の完了から24時間は再試行します: ${reason}`;
+  const recorded = await db.publicationEvent.findFirst({
+    where: { publicationId: publication.id, type: FAILED_EVENT, message },
+    select: { id: true },
+  });
+  if (!recorded) await recordPublicationEvent(publication.id, FAILED_EVENT, message);
+}
+
+/** 起動に失敗したまま期限が過ぎたIssueを、Issueのコメントと公開の履歴で1回だけ知らせる */
+async function noticeExpired(target: Target): Promise<void> {
+  const { publication, issueNumber } = target;
+  const failed = await findIssueEvent(target, FAILED_EVENT);
+  if (!failed || (await findIssueEvent(target, EXPIRED_EVENT))) return;
+  const untouched = await loadUntouched(target);
+  if (!untouched) return;
+  const { ctx } = untouched;
+  await withPublicationLock(publication.id, async () => {
+    if (await findIssueEvent(target, EXPIRED_EVENT)) return;
+    const message = `#${issueNumber} の実装を自動で起動できないまま24時間が過ぎたため、再試行をやめました。画面の「実装を開始」から起動してください`;
+    await createComment(ctx.owner, ctx.repo, issueNumber, ctx.token, {
+      body: `公開後の作業の自動起動をやめました。\n\n${message}\n\n最後の失敗: ${failed.message}`,
+    });
+    await recordPublicationEvent(publication.id, EXPIRED_EVENT, message);
+  });
 }
 
 /** 起動した件数を返す。1件の失敗で残りを止めない */
 export async function launchPostReleaseTasks({ hostName, now = new Date() }: { hostName: string; now?: Date }): Promise<number> {
+  const since = (ms: number) => new Date(now.getTime() - ms);
+  const logError = (what: string, target: Target, error: unknown) =>
+    console.error(`[publish-flow] ${what}`, target.publication.repositoryFullName, target.issueNumber, error);
+
+  const targets = await findTargets({ finishedAt: { gte: since(LAUNCH_WINDOW_MS) } });
   let launched = 0;
-  for (const target of await findTargets(now)) {
+  for (const target of targets) {
     try {
       if (await launch(target, hostName)) launched += 1;
     } catch (error) {
-      console.error("[publish-flow] 公開後の作業を起動できませんでした", target.publication.repositoryFullName, target.issueNumber, error);
+      logError("公開後の作業を起動できませんでした", target, error);
+    }
+  }
+
+  const active = new Set(targets.map(targetKey));
+  // 失敗の記録がある公開だけを読む
+  const expired = await findTargets({
+    finishedAt: { gte: since(EXPIRY_NOTICE_WINDOW_MS), lt: since(LAUNCH_WINDOW_MS) },
+    events: { some: { type: FAILED_EVENT } },
+  });
+  for (const target of expired) {
+    if (active.has(targetKey(target))) continue;
+    try {
+      await noticeExpired(target);
+    } catch (error) {
+      logError("公開後の作業の期限切れを知らせられませんでした", target, error);
     }
   }
   return launched;
