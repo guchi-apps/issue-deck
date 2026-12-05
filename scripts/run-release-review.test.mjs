@@ -23,6 +23,8 @@ const git = (...args) => execFileSync("git", args, { cwd: path.join(dir, "repo")
 const FAKE_CLAUDE = `#!/usr/bin/env bash
 p="$(cat)"
 [[ -n "\${ARGS_LOG:-}" ]] && echo "$*" >>"$ARGS_LOG"
+# ROLE_ARGS_LOG: 呼び出しの種類（batch・sup・int）と引数を記録する（#5957）
+role_args() { [[ -n "\${ROLE_ARGS_LOG:-}" ]] && echo "$1 $2" >>"$ROLE_ARGS_LOG"; return 0; }
 # UNCONF: 全バッチを未確認にする／UNCONF_FILE: そのファイルを含むバッチ（と全ファイルを並べる相互作用の確認）だけを未確認にする。
 # 根拠はUNCONF_TEXT（既定は証跡待ち）。NA_FILE: そのファイルを含むバッチは非該当と報告する（#4768）
 checks() {
@@ -34,6 +36,7 @@ checks() {
 if grep -q "バッチをまたぐ相互作用の確認" <<<"$p"; then
   [[ -n "\${FAIL_INT:-}" ]] && exit 3
   [[ -n "\${INT_LOG:-}" ]] && echo call >>"$INT_LOG"
+  role_args int "$*"
   [[ -n "\${INT_PROMPT:-}" ]] && printf '%s' "$p" >"$INT_PROMPT"
   c="$(checks 統合で確認 "$p")"
   # INT_OMIT: 相互作用の確認が確認項目を報告しない／INT_CONFIRM: バッチの結果にかかわらず確認済みと報告する
@@ -49,6 +52,7 @@ fi
 # 実績の補完（#4768）。聞き直されたファイルを根拠つきで確認済みと報告する（SUP_FAILなら失敗）
 if grep -q "ファイル別の確認実績の補完です" <<<"$p"; then
   [[ -n "\${SUP_LOG:-}" ]] && echo call >>"$SUP_LOG"
+  role_args sup "$*"
   [[ -n "\${SUP_FAIL:-}" ]] && exit 3
   files="$(sed -n '/取りこぼした断片だけ）:/,/^$/p' <<<"$p" | grep -E '^- ' | sed -E 's/^- //')"
   # SUP_LIMIT: 1回の補完で先頭のN件しか報告しない（補完の繰り返しを確かめる。#5597）
@@ -64,6 +68,7 @@ if grep -q "ファイル別の確認実績の補完です" <<<"$p"; then
   exit 0
 fi
 [[ -n "\${CALL_LOG:-}" ]] && echo call >>"$CALL_LOG"
+role_args batch "$*"
 batch="$(sed -nE 's/.*これはバッチ([0-9]+)\\/.*/\\1/p' <<<"$p" | head -n 1)"
 # FAIL_BATCH: そのバッチだけ失敗する／TURN_LIMIT_BATCH: そのバッチだけターン数の上限で終わる（claudeと同じく標準出力へ書いて1で終わる）
 [[ -n "\${FAIL_BATCH:-}" && "$batch" == "$FAIL_BATCH" ]] && exit 3
@@ -1100,5 +1105,110 @@ describe("前回の確認の引き継ぎ（#5954）", { timeout: 60_000 }, () =>
     expect(resumed.result.pendingBatches).toBe(0);
     expect(resumed.result.reusedBatches).toBe(1);
     expect(resumed.result.fileReviews.filter((r) => r.status === "reviewed")).toHaveLength(13);
+  });
+});
+
+// 取りこぼしの補完・相互作用の確認だけを、本体と別のモデル・推論の深さで走らせる（#5957）
+describe("補完・相互作用の確認のモデル（#5957）", { timeout: 60_000 }, () => {
+  const roleArgs = (file) =>
+    existsSync(file)
+      ? readFileSync(file, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => ({ role: line.split(" ")[0], args: line.slice(line.indexOf(" ") + 1) }))
+      : [];
+  const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).length : 0);
+  const modelOf = (args) => args.match(/--model (\S+)/)?.[1];
+  const effortOf = (args) => args.match(/--effort (\S+)/)?.[1];
+
+  it("既定では補完・相互作用の確認も本体と同じモデルで、推論の深さを渡さない", () => {
+    const log = path.join(dir, "roles");
+    const { status } = runReview({ OMIT_FILE: "file3.txt", ROLE_ARGS_LOG: log });
+    expect(status).toBe("succeeded");
+    const calls = roleArgs(log);
+    expect(new Set(calls.map((c) => c.role))).toEqual(new Set(["batch", "sup", "int"]));
+    for (const c of calls) {
+      expect(modelOf(c.args)).toBe("opus");
+      expect(effortOf(c.args)).toBeUndefined();
+    }
+  });
+
+  it("補完だけを別のモデル・推論の深さにでき、本体・相互作用の確認は変わらない", () => {
+    const log = path.join(dir, "roles");
+    const { status, result } = runReview({
+      OMIT_FILE: "file3.txt",
+      ROLE_ARGS_LOG: log,
+      ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_CLAUDE_MODEL: "sonnet",
+      ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_EFFORT: "low",
+    });
+    expect(status).toBe("succeeded");
+    expect(result.supplementedFiles).toBe(1);
+    const calls = roleArgs(log);
+    const sup = calls.filter((c) => c.role === "sup");
+    expect(sup).toHaveLength(1);
+    expect(modelOf(sup[0].args)).toBe("sonnet");
+    expect(effortOf(sup[0].args)).toBe("low");
+    for (const c of calls.filter((c) => c.role !== "sup")) {
+      expect(modelOf(c.args)).toBe("opus");
+      expect(effortOf(c.args)).toBeUndefined();
+    }
+  });
+
+  it("相互作用の確認を別のモデルにでき、本体の推論の深さはバッチにだけ効く", () => {
+    const log = path.join(dir, "roles");
+    runReview({
+      ROLE_ARGS_LOG: log,
+      ISSUE_DECK_RELEASE_REVIEW_CLAUDE_EFFORT: "high",
+      ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_CLAUDE_MODEL: "sonnet",
+      ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_EFFORT: "medium",
+    });
+    const calls = roleArgs(log);
+    const int = calls.filter((c) => c.role === "int");
+    expect(int).toHaveLength(1);
+    expect(modelOf(int[0].args)).toBe("sonnet");
+    expect(effortOf(int[0].args)).toBe("medium");
+    for (const c of calls.filter((c) => c.role === "batch")) {
+      expect(modelOf(c.args)).toBe("opus");
+      expect(effortOf(c.args)).toBe("high");
+    }
+  });
+
+  it("不正な指定は本体と同じにし、レビューは止めない", () => {
+    const log = path.join(dir, "roles");
+    const { status } = runReview({
+      OMIT_FILE: "file3.txt",
+      ROLE_ARGS_LOG: log,
+      ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_CLAUDE_MODEL: "gpt; rm -rf /",
+      ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_EFFORT: "turbo",
+    });
+    expect(status).toBe("succeeded");
+    const sup = roleArgs(log).filter((c) => c.role === "sup");
+    expect(modelOf(sup[0].args)).toBe("opus");
+    expect(effortOf(sup[0].args)).toBeUndefined();
+  });
+
+  it("補完の設定を変えた再実行は、バッチの結果を再利用し、補完・相互作用の保存だけを作り直す", () => {
+    const calls = path.join(dir, "calls");
+    const sup = path.join(dir, "sup");
+    const int = path.join(dir, "int");
+    const env = { OMIT_FILE: "file3.txt", CALL_LOG: calls, SUP_LOG: sup, INT_LOG: int };
+    runReview(env);
+    const batchCalls = lines(calls);
+    expect(lines(sup)).toBe(1);
+    expect(lines(int)).toBe(1);
+    // 同じ設定の再実行は全部を再利用する
+    runReview(env);
+    expect([lines(calls), lines(sup), lines(int)]).toEqual([batchCalls, 1, 1]);
+    // 補完だけ変えた再実行は、補完だけを聞き直す（相互作用の保存は本体の設定のまま使える）
+    runReview({ ...env, ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_CLAUDE_MODEL: "sonnet" });
+    expect([lines(calls), lines(sup), lines(int)]).toEqual([batchCalls, 2, 1]);
+    // 相互作用の確認を変えた再実行は、相互作用だけをやり直す
+    runReview({
+      ...env,
+      ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_CLAUDE_MODEL: "sonnet",
+      ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_CLAUDE_MODEL: "sonnet",
+    });
+    expect([lines(calls), lines(sup), lines(int)]).toEqual([batchCalls, 2, 2]);
   });
 });

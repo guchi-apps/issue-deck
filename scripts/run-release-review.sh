@@ -50,6 +50,10 @@ MAX_FILES_PER_BATCH="${ISSUE_DECK_RELEASE_REVIEW_MAX_FILES_PER_BATCH:-15}"
 # バッチ・相互作用の確認・補完のすべて（`run_agent`）に効く。`default`は指定しない（CLIの既定に任せる）。Claudeには効かない
 CODEX_REASONING_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_CODEX_REASONING_EFFORT:-high}"
 case "$CODEX_REASONING_EFFORT" in default | low | medium | high | xhigh) ;; *) CODEX_REASONING_EFFORT=high ;; esac
+# 本体（バッチ）のClaudeの推論の深さ（`claude --effort`。#5957）。空（既定）は指定しない（CLIの既定に任せる）。
+# low|medium|high|xhigh|max。不正値は指定しない
+CLAUDE_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_CLAUDE_EFFORT:-}"
+case "$CLAUDE_EFFORT" in "" | low | medium | high | xhigh | max) ;; *) CLAUDE_EFFORT="" ;; esac
 # 時間切れ（終了コード124・137）で失敗したバッチを、同じ持ち時間で1回だけやり直すか（#5709。1でやり直す・0でやり直さない）。
 # 普段は数分で終わるバッチが1回だけ30分を使い切ることがあり（RC-97。同じ候補の1つ前のheadは2分で完了）、一過性の停滞を救う。
 # Codexはやり直しの回だけ推論の深さを1段下げる（`lower_reasoning_effort`）。持ち時間は延ばさない（固まった回は延ばしても終わらない）
@@ -77,6 +81,15 @@ SUPPLEMENT_MAX_FILES="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_MAX_FILES:-15}"
 SUPPLEMENT_MAX_ROUNDS="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_MAX_ROUNDS:-5}"
 [[ "$SUPPLEMENT_MAX_ROUNDS" =~ ^[0-9]+$ ]] || SUPPLEMENT_MAX_ROUNDS=5
 SUPPLEMENT_TIMEOUT_SECONDS="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_TIMEOUT_SECONDS:-600}"
+# 取りこぼしの補完（SUPPLEMENT）・バッチ間の相互作用の確認（INTEGRATION）だけを、本体（バッチ）と別のモデル・推論の深さで
+# 走らせる（#5957）。空（既定）は本体と同じ。モデルは担当（claude/codex）ごとに分け、推論の深さは担当のものとして解釈する
+# （claudeは`--effort`、codexは`model_reasoning_effort`）。不正な値は警告して本体と同じにする（`resolve_role_agent`）
+SUPPLEMENT_CLAUDE_MODEL="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_CLAUDE_MODEL:-}"
+SUPPLEMENT_CODEX_MODEL="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_CODEX_MODEL:-}"
+SUPPLEMENT_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_EFFORT:-}"
+INTEGRATION_CLAUDE_MODEL="${ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_CLAUDE_MODEL:-}"
+INTEGRATION_CODEX_MODEL="${ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_CODEX_MODEL:-}"
+INTEGRATION_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_EFFORT:-}"
 # 前回から差分が変わっていないファイルの確認を、headをまたいで引き継ぐか（#5954。1で引き継ぐ・0で毎回全ファイルを読む）。
 # 同じ候補でheadが変わるたびに約170ファイルを丸ごと読み直しており、前後で差分が同一のファイルが85〜98%あった。
 # 費用の大半（キャッシュ書き込み・読み出し）は差分の読み込みなので、読む量そのものを減らす
@@ -768,10 +781,85 @@ run_agent() {
   claude)
     local -a claude_args=(-p --model "$claude_model" --allowedTools Read Grep Glob)
     [[ "$max_turns" =~ ^[1-9][0-9]*$ ]] && claude_args+=(--max-turns "$max_turns")
+    [[ -n "${claude_effort:-}" ]] && claude_args+=(--effort "$claude_effort")
     (cd "$WORKTREE" && timeout -k 60 "$limit" "$SCRIPT_DIR/claude-credit-run.sh" "${claude_args[@]}" <"$prompt" >"$out" 2>"$log")
     ;;
   *) agent_cli_unknown_kind "$agent" 2>"$log" ;;
   esac
+}
+
+# resolve_role_agent <役割の名前> <claudeモデルの指定> <codexモデルの指定> <推論の深さの指定>:
+# 補完・相互作用の確認のモデルと推論の深さを「モデル<TAB>推論の深さ」で出す（#5957）。
+# 指定が空・不正なものは本体（`claude_model`/`codex_model`と`claude_effort`/`CODEX_REASONING_EFFORT`）と同じにする。
+# 不正な値でレビュー全体を失敗にはしない（補助の呼び出しの設定ミスで本体の確認まで止めない）
+resolve_role_agent() {
+  local label="$1" want_claude="$2" want_codex="$3" want_effort="$4" model effort
+  case "$agent" in
+  claude)
+    model="$claude_model" effort="$claude_effort"
+    if [[ -n "$want_claude" ]]; then
+      [[ "$want_claude" =~ ^(fable|opus|sonnet|haiku)$ ]] && model="$want_claude" ||
+        echo "warning: ${label}のClaudeモデルの指定が不正なため、本体と同じ${claude_model}で実行します: $want_claude" >&2
+    fi
+    if [[ -n "$want_effort" ]]; then
+      [[ "$want_effort" =~ ^(low|medium|high|xhigh|max)$ ]] && effort="$want_effort" ||
+        echo "warning: ${label}の推論の深さの指定が不正なため、本体と同じにします: $want_effort" >&2
+    fi
+    ;;
+  codex)
+    model="$codex_model" effort="$CODEX_REASONING_EFFORT"
+    if [[ -n "$want_codex" ]]; then
+      [[ "$want_codex" =~ ^[A-Za-z0-9._-]+$ ]] && model="$want_codex" ||
+        echo "warning: ${label}のCodexモデルの指定が不正なため、本体と同じ${codex_model}で実行します: $want_codex" >&2
+    fi
+    if [[ -n "$want_effort" ]]; then
+      [[ "$want_effort" =~ ^(default|low|medium|high|xhigh)$ ]] && effort="$want_effort" ||
+        echo "warning: ${label}の推論の深さの指定が不正なため、本体と同じにします: $want_effort" >&2
+    fi
+    ;;
+  esac
+  printf '%s\t%s\n' "$model" "$effort"
+}
+
+# role_key <モデル> <推論の深さ>: 補完・相互作用の保存（`rsup.json`/`rint.json`）を作った設定の記録（#5957）。
+# 本体と同じ設定は`main`（この記録を持たない版の保存も本体の設定で作られたものとして扱う）
+role_key() {
+  local main_model="$claude_model" main_effort="$claude_effort"
+  [[ "$agent" == "codex" ]] && main_model="$codex_model" main_effort="$CODEX_REASONING_EFFORT"
+  if [[ "$1" == "$main_model" && "$2" == "$main_effort" ]]; then
+    printf 'main'
+  else
+    printf '%s:%s:%s' "$agent" "$1" "${2:-default}"
+  fi
+}
+
+# reset_role_result <rsup|rint> <設定の記録>: 保存済みの補完・相互作用の結果を作った設定が今回と違えば捨てる（#5957。#5762と同じ考え）。
+# バッチの結果は本体の設定のまま変わらないので残す
+reset_role_result() {
+  local name="$1" key="$2"
+  if [[ "$(cat "$batch_dir/$name.assignee" 2>/dev/null || printf 'main')" != "$key" ]]; then
+    rm -f "$batch_dir/$name.json" "$batch_dir/$name.fp" "$batch_dir/$name.hfp"
+    [[ "$name" == "rsup" ]] && rm -f "$batch_dir/rsup.asked"
+  fi
+  printf '%s' "$key" >"$batch_dir/$name.assignee"
+}
+
+# run_agent_role <モデル> <推論の深さ> <プロンプト> <出力> <ログ> [制限秒]: 補完・相互作用の確認を、その役割のモデル・推論の深さで1回実行する（#5957）
+run_agent_role() {
+  local role_model="$1" role_effort="$2" rc=0
+  shift 2
+  case "$agent" in
+  claude)
+    local claude_model="$role_model" claude_effort="$role_effort"
+    run_agent "$@" || rc=$?
+    ;;
+  codex)
+    local codex_model="$role_model"
+    run_agent "$1" "$2" "$3" "${4:-$TIMEOUT_SECONDS}" "$MAX_TURNS" "$role_effort" || rc=$?
+    ;;
+  *) run_agent "$@" || rc=$? ;;
+  esac
+  return "$rc"
 }
 
 # runner_host_prompt_text <owner/repo> <head SHA>: 実行ホスト（このランナーを起動したサブPCのpoller）の稼働情報の節（#4665）
@@ -1222,6 +1310,10 @@ main() {
     codex) [[ "$codex_model" =~ ^[A-Za-z0-9._-]+$ ]] || { finish failed "受け取ったCodexモデルが不正です: $codex_model"; return 0; } ;;
     *) finish failed "受け取った担当が不正です: $agent"; return 0 ;;
   esac
+  # 本体のClaudeの推論の深さと、補完・相互作用の確認のモデル・推論の深さ（#5957）
+  local claude_effort="$CLAUDE_EFFORT" sup_model sup_effort int_model int_effort
+  IFS=$'\t' read -r sup_model sup_effort < <(resolve_role_agent 確認実績の補完 "$SUPPLEMENT_CLAUDE_MODEL" "$SUPPLEMENT_CODEX_MODEL" "$SUPPLEMENT_EFFORT")
+  IFS=$'\t' read -r int_model int_effort < <(resolve_role_agent 相互作用の確認 "$INTEGRATION_CLAUDE_MODEL" "$INTEGRATION_CODEX_MODEL" "$INTEGRATION_EFFORT")
 
   release_progress_init '["prepare","diff","review","finalize"]'
   release_progress_set prepare 0 "$RUNNING_MESSAGE"
@@ -1328,7 +1420,12 @@ main() {
   mkdir -p "$batch_dir"
   local assignee_key
   assignee_key="$agent:$([[ "$agent" == "codex" ]] && printf '%s' "$codex_model" || printf '%s' "$claude_model")"
+  # Claudeの推論の深さを指定した回は記録にも含める（未指定は従来の記録のまま。#5957）
+  [[ "$agent" == "claude" && -n "$claude_effort" ]] && assignee_key+=":$claude_effort"
   reset_batches_for_assignee "$assignee_key"
+  # 補完・相互作用の確認は、本体と別の設定で作った保存だけを捨てる（バッチの結果は残す。#5957）
+  reset_role_result rsup "$(role_key "$sup_model" "$sup_effort")"
+  reset_role_result rint "$(role_key "$int_model" "$int_effort")"
   touch "$batch_dir"
   prune_batch_dirs
   # バッチの割り振り（`plan_batches`）は、引き継ぎ元を確認項目の版で選ぶため、版を取得した後に行う（#5954）
@@ -1553,7 +1650,7 @@ main() {
       [[ -s "$batch_dir/sup.pairs" ]] || break
       plan_supplement
       [[ -s "$batch_dir/sup.files" ]] || break
-      RUNNING_MESSAGE="全体レビュー（${mode_label}）を実行中です（${agent}・${claude_model:-$codex_model}・確認実績の補完 ${sup_round}/${SUPPLEMENT_MAX_ROUNDS}回目 $(wc -l <"$batch_dir/sup.files" | tr -d ' ')ファイル・全${total_files}ファイル）${reuse_note}"
+      RUNNING_MESSAGE="全体レビュー（${mode_label}）を実行中です（${agent}・${sup_model}・確認実績の補完 ${sup_round}/${SUPPLEMENT_MAX_ROUNDS}回目 $(wc -l <"$batch_dir/sup.files" | tr -d ' ')ファイル・全${total_files}ファイル）${reuse_note}"
       release_progress_set review 2 "$RUNNING_MESSAGE" "" "$total_files"
       review_report running "$RUNNING_MESSAGE"
       supplement_coverage_text >"$part_dir/coverage"
@@ -1561,7 +1658,7 @@ main() {
       rc=0
       if build_prompt "$prompt_file"; then
         rm -f "$output_file" "$log_file"
-        run_agent "$prompt_file" "$output_file" "$log_file" "$SUPPLEMENT_TIMEOUT_SECONDS" || rc=$?
+        run_agent_role "$sup_model" "$sup_effort" "$prompt_file" "$output_file" "$log_file" "$SUPPLEMENT_TIMEOUT_SECONDS" || rc=$?
       else
         rc=1
       fi
@@ -1598,7 +1695,7 @@ main() {
     int_reused=true
   fi
   if ((need_integration == 1 && remaining == 0)) && ! { [[ -s "$int_file" ]] && jq -e 'type == "object"' "$int_file" >/dev/null 2>&1; }; then
-    RUNNING_MESSAGE="全体レビュー（${mode_label}）を実行中です（${agent}・${claude_model:-$codex_model}・バッチ間の相互作用を確認・全${total_files}ファイル）${reuse_note}"
+    RUNNING_MESSAGE="全体レビュー（${mode_label}）を実行中です（${agent}・${int_model}・バッチ間の相互作用を確認・全${total_files}ファイル）${reuse_note}"
     release_progress_set review 2 "$RUNNING_MESSAGE" "" "$total_files"
     review_report running "$RUNNING_MESSAGE"
     integration_coverage_text >"$part_dir/coverage"
@@ -1611,7 +1708,7 @@ main() {
     }
     rm -f "$output_file" "$log_file"
     rc=0
-    run_agent "$prompt_file" "$output_file" "$log_file" || rc=$?
+    run_agent_role "$int_model" "$int_effort" "$prompt_file" "$output_file" "$log_file" || rc=$?
     if ((rc != 0)); then
       finish failed "全体レビューを完走できませんでした（バッチ間の相互作用の確認・終了コード ${rc}）。バッチごとの結果は保存済みで、再実行すると続きから確認します" \
         "$(diag_payload "$(diag_ai_cause "$rc" "$log_file" "$output_file")" "$rc" "$([[ -s "$log_file" ]] && echo "$log_file" || echo "$output_file")" review)"
