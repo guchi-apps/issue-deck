@@ -68,8 +68,32 @@ async function authConfigRequest(method: "GET" | "PATCH", body?: string): Promis
 
 export const REDIRECT_URL_MAX_LENGTH = 500;
 
+/** 画面の案内とエラー文言で共有する、`parseRedirectUrlInput`が受け付ける形式の説明 */
+export const REDIRECT_URL_FORMAT_HINT =
+  "http(s)://から始まるURL、またはiOSアプリの戻り先（<スキーム>://auth-callback、スキームは小文字）";
+
 /**
- * APIリクエストのボディ（JSON.parse直後のunknown値）を検証する。不正な値はnullへ落とす。
+ * iOSアプリの戻り先（#5998）。独自スキームは`<スキーム>://auth-callback`の形だけを許し、
+ * パス・クエリ・ワイルドカードは付けられない（共有プロジェクトの認証全体に効く設定のため）。
+ */
+const APP_CALLBACK_PATTERN = /^([a-z][a-z0-9+.-]*):\/\/auth-callback$/;
+
+/** 形が合っていてもアプリの独自スキームではないため弾くもの */
+const FORBIDDEN_APP_SCHEMES = new Set([
+  "about",
+  "blob",
+  "data",
+  "file",
+  "ftp",
+  "javascript",
+  "vbscript",
+  "ws",
+  "wss",
+]);
+
+/**
+ * 登録する値（追加・置換後）をAPIリクエストのボディ（JSON.parse直後のunknown値）から検証する。
+ * 不正な値はnullへ落とす。
  *
  * `uri_allow_list`はカンマ区切りでエンコードされる（`writeAllowList`）ため、カンマを含む値を
  * 1件として受け付けると実質的に複数URLとして登録されてしまう（レビュー指摘）。
@@ -79,8 +103,19 @@ export function parseRedirectUrlInput(value: unknown): string | null {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > REDIRECT_URL_MAX_LENGTH) return null;
   if (trimmed.includes(",")) return null;
-  if (!/^https?:\/\//.test(trimmed)) return null;
+  if (/^https?:\/\//.test(trimmed)) return trimmed;
+  const scheme = APP_CALLBACK_PATTERN.exec(trimmed)?.[1];
+  if (!scheme || FORBIDDEN_APP_SCHEMES.has(scheme)) return null;
   return trimmed;
+}
+
+/**
+ * 削除対象・置換元を指す値。ダッシュボードなど他経路で登録された値も消せるように、形式は検証しない
+ * （一覧との完全一致でしか使わないため、ここを通った値が新しく書き込まれることはない）。
+ */
+export function parseRegisteredRedirectUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  return value.trim() || null;
 }
 
 function parseAllowList(raw: unknown): string[] {

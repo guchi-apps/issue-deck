@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { clientErrorMessage } from "@/lib/client-error-message";
+import { REDIRECT_URL_FORMAT_HINT } from "@/lib/supabase/management-api";
+
 /**
  * Supabase Redirect URLsの取得・操作（#3568）。`use-shared-tokens.ts`と同じ形。
  *
@@ -57,7 +59,7 @@ export function useSupabaseRedirectUrls(enabled: boolean) {
 function messageForStatus(status: number, fallback: string): string {
   if (status === 409) return "すでに登録されています";
   if (status === 404) return "対象のURLが見つかりません。一覧を更新してください";
-  if (status === 400) return "入力内容が不正です。http(s)://から始まるURLを入力してください";
+  if (status === 400) return `入力内容が不正です。${REDIRECT_URL_FORMAT_HINT}を入力してください`;
   return `${fallback} (${status})`;
 }
 

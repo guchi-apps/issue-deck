@@ -20,7 +20,10 @@ import {
   useSupabaseRedirectUrlMutations,
   useSupabaseRedirectUrls,
 } from "@/hooks/use-supabase-redirect-urls";
-import { REDIRECT_URL_MAX_LENGTH } from "@/lib/supabase/management-api";
+import {
+  REDIRECT_URL_FORMAT_HINT,
+  REDIRECT_URL_MAX_LENGTH,
+} from "@/lib/supabase/management-api";
 
 /**
  * Supabase Auth の Redirect URLs（`uri_allow_list`）を、Management API経由で一覧・登録・編集・
@@ -169,6 +172,7 @@ export function SupabaseRedirectUrlsSection({ open }: { open: boolean }) {
             maxLength={REDIRECT_URL_MAX_LENGTH}
             value={newUrl}
             onChange={(e) => setNewUrl(e.target.value)}
+            aria-describedby="supabase-redirect-url-format"
             className="font-mono text-xs"
           />
         </div>
@@ -176,6 +180,10 @@ export function SupabaseRedirectUrlsSection({ open }: { open: boolean }) {
           {isSubmitting ? "処理中..." : "追加"}
         </Button>
       </div>
+
+      <p id="supabase-redirect-url-format" className="text-xs text-muted-foreground">
+        入力できる形式: {REDIRECT_URL_FORMAT_HINT}
+      </p>
 
       {mutationError && <p className="text-sm text-destructive">{mutationError}</p>}
 
