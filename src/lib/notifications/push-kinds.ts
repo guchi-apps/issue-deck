@@ -20,7 +20,7 @@ export const PUSH_KIND_LABELS: Record<PushKind, { title: string; description: st
   },
   release: {
     title: "リリース完了",
-    description: "リポジトリのリリースが公開されたとき",
+    description: "公開（本番反映）が完了したとき。Discordへの投稿には影響しません",
   },
   "deploy-launch": {
     title: "デプロイ起動漏れ",
