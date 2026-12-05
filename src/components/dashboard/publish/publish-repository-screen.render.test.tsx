@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { PublishRepositoryScreen, publishScreenState } from "@/components/dashboard/publish/publish-repository-screen";
+import { PublishProgressInline, PublishRepositoryScreen, publishScreenState } from "@/components/dashboard/publish/publish-repository-screen";
 import type { PublishFlow } from "@/hooks/use-publish-flow";
 import type { PublicationView } from "@/lib/publish-flow/types";
 
@@ -52,6 +52,29 @@ describe("publishScreenState（#5715）", () => {
     expect(publishScreenState(publication({ status: "done" }), 2)).toBe("idle");
     expect(publishScreenState(publication({ status: "cancelled" }), 0)).toBe("idle");
     expect(publishScreenState(null, 0)).toBe("idle");
+  });
+});
+
+describe("PublishProgressInline（#5892）", () => {
+  it("あなたの番は状態・いまの工程・n/全工程を1つにまとめて出す", () => {
+    render(<PublishProgressInline publication={publication({ status: "your_turn", step: "final", needsConfirm: true })} />);
+    const el = screen.getByTestId("publish-progress-inline");
+    expect(el.textContent).toContain("あなたの番");
+    expect(el.textContent).toContain("マージ前の確認待ち");
+    expect(el.textContent).toContain("2/5");
+  });
+
+  it("進行中は「進行中」と動いている工程を出す", () => {
+    render(<PublishProgressInline publication={publication({ step: "version" })} />);
+    const el = screen.getByTestId("publish-progress-inline");
+    expect(el.textContent).toContain("進行中");
+    expect(el.textContent).toContain("版上げ中");
+    expect(el.textContent).toContain("1/5");
+  });
+
+  it("公開が動いていないときは何も出さない", () => {
+    render(<PublishProgressInline publication={publication({ status: "done" })} />);
+    expect(screen.queryByTestId("publish-progress-inline")).toBeNull();
   });
 });
 
