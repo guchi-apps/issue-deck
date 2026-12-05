@@ -11,6 +11,8 @@ const store = vi.hoisted(() => ({
   createComment: vi.fn(async () => undefined),
   addIssueLabels: vi.fn(async () => undefined),
   removeIssueLabel: vi.fn(async () => undefined),
+  lastJob: null as { targetHost: string } | null,
+  enqueue: vi.fn(async () => ({ ok: true })),
 }));
 
 function match(row: Row, where: Record<string, unknown> = {}) {
@@ -68,8 +70,10 @@ vi.mock("@/lib/db", () => ({
     releaseFixInternalRound: table(() => store.rounds, { reviewVerdict: null, reviewTargetSha: null, testState: null, testTargetSha: null, openFindingCount: 0 }),
     releaseFixFinding: table(() => store.findings, { reopenCount: 0, regressionCount: 0, resolution: null }),
     repository: { findFirst: async () => ({ installation: { installationId: 1 } }) },
+    dispatchJob: { findFirst: async () => store.lastJob },
   },
 }));
+vi.mock("@/lib/release-fix-dispatch", () => ({ enqueueFixImplementation: store.enqueue }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn(async () => "t") }));
 vi.mock("@/lib/github/branches-api", () => ({ fetchBranchHeadSha: vi.fn(async () => store.sha) }));
 vi.mock("@/lib/github/issues-api", () => ({ createComment: store.createComment, addIssueLabels: store.addIssueLabels, removeIssueLabel: store.removeIssueLabel }));
@@ -99,6 +103,7 @@ beforeEach(() => {
   store.findings = [];
   store.sessions = [];
   store.sha = "a".repeat(40);
+  store.lastJob = null;
 });
 
 describe("内部確認の往復（指摘A→修正後に指摘B→合格）", () => {
@@ -468,5 +473,19 @@ describe("利用者による指摘の受け入れ（#5863）", () => {
     store.series[0].status = "awaiting_decision";
     expect(await acceptInternalFinding({ ...target, reason: "許容する", confirmSecurity: true })).toMatchObject({ ok: true });
     expect(await acceptInternalFinding({ ...target, reason: "二度目", confirmSecurity: true })).toMatchObject({ error: "finding_changed" });
+  });
+
+  it("修正PRが未作成のまま停滞を解いたら、直近のホストで担当を呼び戻す。呼べなければ確認待ちにする（#5875）", async () => {
+    for (const [lastJob, labelled] of [[{ targetHost: "subpc" }, false], [null, true]] as const) {
+      vi.clearAllMocks();
+      store.series = [{ id: "s1", repositoryFullName: REPO, issueNumber: ISSUE, internalReview: true, internalStopReason: "停滞", status: "issue_created", fixPrNumber: null, fixPrMergedAt: null, createdAt: new Date() }];
+      store.findings = [{ id: "f1", repositoryFullName: REPO, issueNumber: ISSUE, key: "F-001", title: "指摘", status: "open", checkId: null }];
+      store.sessions = [{ id: "se1", repositoryFullName: REPO, issueNumber: ISSUE, pauseKind: "no_progress", attempts: null }];
+      store.lastJob = lastJob;
+      expect(await acceptInternalFinding({ ...target, reason: "許容する" })).toMatchObject({ ok: true });
+      expect(store.enqueue).toHaveBeenCalledTimes(lastJob ? 1 : 0);
+      expect(store.addIssueLabels).toHaveBeenCalledTimes(labelled ? 1 : 0);
+      expect(JSON.stringify(store.createComment.mock.calls)).toContain("修正PRはまだありません");
+    }
   });
 });

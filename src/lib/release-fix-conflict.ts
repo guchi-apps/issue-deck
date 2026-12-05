@@ -41,3 +41,16 @@ export function buildReleaseFixConflictComment(input: {
     releaseFixConflictMarker(input.headSha),
   ].join("\n\n");
 }
+
+/** 止まった・終わった系列の修正PRがコンフリクトしたときの知らせ（#5875）。取り込まないので、解消の手順ではなく扱いの判断を求める */
+export function buildInactiveReleaseFixConflictComment(input: { fixPrNumber: number; headSha: string }): string {
+  return [
+    `修正PR #${input.fixPrNumber} がdevelopとコンフリクトしています。リリース候補の修正PRは**コンフリクトを自動解消しません**（#5865）。`,
+    "このIssueの修正系列は停止・終了しているため、このPRが候補へ取り込まれることもありません。次のどちらかを判断してください。",
+    [
+      "- 変更が不要なら、PRと修正Issueを閉じる",
+      "- developへ入れたい場合は、担当セッションで`git merge origin/develop`して解消し、テストをやり直してpushする",
+    ].join("\n"),
+    releaseFixConflictMarker(input.headSha),
+  ].join("\n\n");
+}

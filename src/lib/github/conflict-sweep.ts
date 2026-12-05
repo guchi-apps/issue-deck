@@ -46,7 +46,7 @@ export type ConflictSweepSkipReason =
   | "not_conflicting"
   /** 自動検知の対象外のPR（`issue-<番号>`→developでない） */
   | "no_auto_workflow"
-  /** リリース候補の修正PR（#5865）。自動解消せず、修正系列の巡回が担当へ知らせる */
+  /** リリース候補の修正PR（#5865）。自動解消せず、担当へ知らせる（停止・終了した系列はこの巡回が知らせる。#5875） */
   | "release_fix"
   /** 対応Issueが`00.check-user`。自動解消を断念した結果であることが多い */
   | "check_user"

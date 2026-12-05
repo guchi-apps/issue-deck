@@ -115,7 +115,7 @@ vi.mock("@/lib/release-rc-run", () => ({
 }));
 
 import { buildReleaseFixSourceKey, rcImportFailureReason, REBUILD_FAILURE_REASONS, reviewFindingKey } from "@/lib/release-fix-series";
-import { closeFixSeriesForCancelledCandidate, recoverRcFixSeries, runReleaseFixSweep } from "@/lib/release-fix-series-run";
+import { closeFixSeriesForCancelledCandidate, recoverRcFixSeries, runReleaseFixSweep, stopReleaseFixSeries } from "@/lib/release-fix-series-run";
 import { summarizeReleaseReviewDecisions } from "@/lib/release-review-decision";
 import { reviewFindingId } from "@/lib/release-review-result";
 
@@ -610,5 +610,35 @@ describe("修正PRのコンフリクト（#5865）", () => {
     await runReleaseFixSweep({ hostName: "subpc" });
     expect(createComment).not.toHaveBeenCalled();
     expect(enqueueDispatchJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("利用者の停止と巡回の競合（#5875）", () => {
+  const merged = () => baseRow({ status: "fix_merged", rebuildClaimedAt: null, successorPrNumber: null, internalReview: false });
+  const frozen = { number: 10, head: { sha: "h0", ref: "release-main/v1.0.0" }, base: { sha: "b0", ref: "main" } };
+
+  it("巡回が読んだ後に止めた系列は、rebuildingへ戻さない", async () => {
+    state.rows = [merged()];
+    // 巡回が系列を読んだ後、確保する前に利用者が止める
+    fetchOpenPullRequestsForBase.mockImplementationOnce(async () => {
+      await stopReleaseFixSeries("s1", "u1");
+      return [frozen];
+    });
+    await runReleaseFixSweep({ hostName: "subpc" });
+    expect(state.rows[0]).toMatchObject({ status: "stopped", rebuildClaimedAt: null });
+    expect(state.rows[0].stopReason).toContain("ユーザーがこの修正系列を止めました");
+  });
+
+  it("作り直しが始まった系列は、利用者の停止で上書きしない", async () => {
+    state.rows = [merged()];
+    const findMany = seriesDb.findMany;
+    // 停止の受付が系列を確かめた後に、巡回が作り直しを始める
+    const spy = vi.spyOn(seriesDb, "findMany").mockImplementationOnce(async (args) => {
+      state.rows[0].status = "rebuilding";
+      return findMany(args);
+    });
+    expect(await stopReleaseFixSeries("s1", "u1")).toEqual({ ok: false, error: "not_stoppable" });
+    expect(state.rows[0].status).toBe("rebuilding");
+    spy.mockRestore();
   });
 });

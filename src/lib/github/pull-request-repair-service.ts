@@ -141,7 +141,7 @@ async function evaluate(
         ok: false,
         status: 409,
         error: "not_repairable",
-        message: "リリース候補の修正PRはコンフリクトを自動解消しません。修正Issueのコメントの手順で、担当セッションが解消してください。",
+        message: "リリース候補の修正PRはコンフリクトを自動解消しません。担当セッションが解消してください（手順や扱いは、コンフリクトを検知すると修正Issueへコメントします）。",
       } satisfies PullRequestRepairFailure,
     };
   }
