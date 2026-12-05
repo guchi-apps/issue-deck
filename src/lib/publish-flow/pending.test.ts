@@ -69,7 +69,7 @@ describe("pullRequestTitleLookup", () => {
 describe("公開画面への遷移（#5715）", () => {
   it("PC・スマホの両方で公開画面を開き、そのリポジトリを開いた状態にする", () => {
     expect(publishScreenHref("guchi-apps/issue-deck")).toBe(
-      "/dashboard?pane=flow&mscreen=flow&repos=guchi-apps%2Fissue-deck",
+      "/dashboard?pane=flow&mscreen=flow&flowrepo=guchi-apps%2Fissue-deck",
     );
   });
 

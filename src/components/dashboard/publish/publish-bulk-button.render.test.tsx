@@ -111,7 +111,7 @@ describe("PublishBulkButton（#5743）", () => {
     expect(screen.getByText("未公開 1件")).toBeTruthy();
     expect(screen.getByText(/旧方式のリリースを使っているため選べません/)).toBeTruthy();
     const link = screen.getByRole<HTMLAnchorElement>("link", { name: "aの公開画面" });
-    expect(link.getAttribute("href")).toContain("repos=o%2Fa");
+    expect(link.getAttribute("href")).toContain("flowrepo=o%2Fa");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "選んだ0件を公開する" }).disabled).toBe(true);
   });
 });
