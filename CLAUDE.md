@@ -302,7 +302,7 @@ Issueコメントとして投稿し、「なぜエージェントが実行でき
 - `claude-review`・`auto-merge`ジョブ自体が失敗した（フォールバックが`00.check-user`を付ける）
 - ブランチ名が`issue-<番号>`でない（対応Issueを持たない）PRで、自動レビューの`lgtm`が得られなかった（#4952。確認ラベルはPR自身から読み、止めたときはPRへ`00.check-user`を付ける。`release-sync/`などのシステムブランチは専用の経路がマージするため対象外。一覧の正は`src/lib/system-branch.ts`。詳細は[docs/supported-repositories.md](docs/supported-repositories.md)「対応Issueを持たないPRも自動マージする」）
 
-**`relaxed`は「レビューを省く」ことではない。** カテゴリに該当したPRでは従来どおりClaudeの自動レビューが走り、止めるかどうかだけがレビューの判定に委ねられる。したがって、マージ前に必ず自分の目で通したい変更には`22.merge-confirm-required`を明示的に付ける（詳細は[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「developへのマージ前確認要否をIssueラベルでトグルする」参照）。
+**`relaxed`は「レビューを省く」ことではない。** カテゴリに該当したPRでは従来どおりClaudeの自動レビューが走り、止めるかどうかだけがレビューの判定に委ねられる（例外は、headが`main`に含まれる公開後の同期PR`release-sync/*`で、公開済みの内容を戻すだけなのでレビューしない。#5902）。したがって、マージ前に必ず自分の目で通したい変更には`22.merge-confirm-required`を明示的に付ける（詳細は[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「developへのマージ前確認要否をIssueラベルでトグルする」参照）。
 
 **`.github/workflows/**`を変更するPRは、レビュー自体が行われない。** claude-code-actionの検証機構により、そのPRでは自動レビューがClaudeを実行しないまま`success`で終わる。以前はそのまま`relaxed`でdevelopへ入っていたが、#4144で`workflow-change-policy`（`confirm`＝既定／`allow`）を足し、**Claudeが走っていないワークフロー変更PRは`00.check-user`＋`01.check-merge`で人へ回す**ようにした（`merge-policy`とは独立。止めたくないリポジトリは`allow`）。#4149からは**代わりにサブPCのCodexレビューを依頼し、判定が出るまで自動マージを保留する**。`lgtm`なら止めず、依頼できない（配布先からIssueDeckへ届かない・サブPCが無い）・判定が得られないときは従来どおり`01.check-merge`で人へ回す（[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「ワークフローファイルを変更するPRではclaude-reviewが必ずスキップされる」）。
 
