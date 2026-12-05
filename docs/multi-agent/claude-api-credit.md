@@ -36,6 +36,18 @@
 - クレジットで実行した分は使用量のモデル名に`api-credit/`が付き、Issue別の「5時間枠の何%」の換算から除く
 - 残高を取得する手段は無いので、画面に残高は出ない。Consoleで確認する
 
+## 使った概算額のAPI（#5953）
+
+`GET /api/api-credit/usage?since=<ISO 8601>`は、`since`以降にクレジットで使った概算額を返す。
+StatusHubが残高の推定に使う。認証は`/api/ai-usage`と同じ`OPS_API_TOKEN`のBearer。
+**StatusHubは形が違うと応答全体を捨てるので、項目名・型を変えない**（型は`src/lib/api-credit-usage.ts`）。
+
+- 材料はアプリ内AIの`ClaudeApiUsageBucket`と`claude -p`の`SessionUsage`の、`api-credit/`付きの行
+- バケットは7日で消すが、クレジットの行だけ62日残す。`recordedSince`は残っている最古の記録で、
+  62日より前にはしない
+- `since`をまたぐセッションは全額を数える
+- `claude -p`がサブエージェントを使った分の転記は集計していないため、その分は少なく出る
+
 ## 設定
 
 1. claude.aiの Settings > Billing の「API credits」でConsoleの組織を紐付ける（対象プランに入って7日以降）

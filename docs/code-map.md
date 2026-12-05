@@ -708,6 +708,8 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   同じプランを共有しているので、それらは`プラン枠`のメーターに合算で表れる。
   **画面の代わりに、ops-dashboardへ`GET /api/ai-usage`で公開している**（#3263。
   [`lib/ai-usage-export.ts`](../src/lib/ai-usage-export.ts)、認証は`OPS_API_TOKEN`のBearer）。
+  月次APIクレジットで使った概算額はStatusHub向けに`GET /api/api-credit/usage`で返す
+  （[`lib/api-credit-usage.ts`](../src/lib/api-credit-usage.ts)、#5953）。
   ops-dashboardの「アプリ別のAI利用」の形に合わせ、**Claude・OpenAI・Jevすべてを機能×モデルごとの1行**で返す。
   **`inputTokens`は「キャッシュに載らなかった分」**で、OpenAIだけは記録済みの`input_tokens`が読み込み
   キャッシュを含むため公開時に差し引く（記録側は区別していない）。1行でも形が違うとops-dashboardは
