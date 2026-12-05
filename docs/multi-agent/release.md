@@ -1495,7 +1495,7 @@ GitHubのマージ事実は古いpreparing/awaiting_approvalより優先して�
 
 「公開する」の1回で本番反映と稼働確認まで終える作り直し。**旧方式は残し、切り替えはリポジトリ単位**
 （`PublishFlowSetting`。切り替えられるのは`src/lib/publish-flow/branch.ts`の一覧にあるリポジトリだけで、
-まずissue-deck）。切り替え中は旧方式の開始（画面・`/release`・`/release/preparation`・`/release/rc`の`create`）、
+issue-deckとmorrow〈#5881〉。広げ方は[publish-flow-rollout.md](../publish-flow-rollout.md)）。切り替え中は旧方式の開始（画面・`/release`・`/release/preparation`・`/release/rc`の`create`）、
 公開PRの手動マージ、公開ブランチの自動修復を拒む。進行中の公開があるとき・main向けPRが開いているときは切り替えられない。
 
 ### 記録と進め方

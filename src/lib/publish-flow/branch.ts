@@ -5,8 +5,11 @@
  * `release-main/v*`とは重ならない（旧方式の判定・巡回に拾わせないため）。
  */
 
-/** 新方式へ切り替えられるリポジトリ。まずissue-deckだけで通してから広げる（#5712 決定事項4） */
-export const PUBLISH_FLOW_REPOSITORIES: readonly string[] = ["guchi-apps/issue-deck"];
+/**
+ * 新方式へ切り替えられるリポジトリ。まずissue-deckで通してから1件ずつ広げる（#5712 決定事項4）。
+ * 足す前に、版上げcaller（`release-flow-version.yml`）と版上げ後の差分の分類を確かめる（`docs/publish-flow-rollout.md`）
+ */
+export const PUBLISH_FLOW_REPOSITORIES: readonly string[] = ["guchi-apps/issue-deck", "guchi-apps/morrow"];
 
 export function supportsPublishFlow(repositoryFullName: string): boolean {
   return PUBLISH_FLOW_REPOSITORIES.includes(repositoryFullName);
