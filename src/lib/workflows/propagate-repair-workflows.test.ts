@@ -21,6 +21,7 @@ const TEMPLATES = [
   "claude-pr-repair.yml",
   "claude-review-develop.yml",
   "claude-review-fix.yml",
+  "release-flow-version.yml",
 ] as const;
 
 /** 参照元。実際の caller（guchi-apps/aide）と同じ形にしてある */
@@ -68,25 +69,39 @@ afterEach(() => {
  * スクリプト本体から生成部分だけを取り出して実行する。
  * 参照元から写す行の抽出（grep）→ 雛形への差し込み（awk）→ プレースホルダ置換（sed）。
  */
-function render(template: string, dispatch: string, ciWorkflow = "CI"): string {
+/** スクリプト本体から `insert_block` の定義を取り出す（`validate_generated`と同じく写経しない） */
+function insertBlockFunction(): string {
+  const script = readFileSync(SCRIPT, "utf8");
+  const found = /^insert_block\(\) \{\n[\s\S]*?\n\}$/m.exec(script);
+  if (!found) throw new Error("insert_block がスクリプトに見つかりません");
+  return found[0];
+}
+
+function render(template: string, dispatch: string, ciWorkflow = "CI", releaseCaller: string | null = null): string {
   workspace = mkdtempSync(join(tmpdir(), "callers-"));
   const dispatchPath = join(workspace, "claude-issue-dispatch.yml");
+  const releasePath = join(workspace, "release-develop-to-main.yml");
   const withPath = join(workspace, "with-inputs.txt");
+  const versionPath = join(workspace, "version-inputs.txt");
+  const stagePath = join(workspace, "stage.yml");
   const outPath = join(workspace, template);
   writeFileSync(dispatchPath, dispatch);
+  if (releaseCaller !== null) writeFileSync(releasePath, releaseCaller);
 
   execFileSync(
     "bash",
     [
       "-c",
       `set -uo pipefail
+${insertBlockFunction()}
 TAG="$(grep -oE '^\\s*uses:.*@workflows/v[0-9]+' "${dispatchPath}" | grep -oE 'workflows/v[0-9]+' | head -1)"
 grep -E "^      (runtime-setup|package-manager|node-version):" "${dispatchPath}" > "${withPath}"
-awk -v marker='__WITH_INPUTS__' '
-  FNR == NR { block = block $0 "\\n"; next }
-  $0 ~ marker { printf "%s", block; next }
-  { print }
-' "${withPath}" "${join(TEMPLATE_DIR, template)}" \
+: > "${versionPath}"
+if [ -f "${releasePath}" ]; then
+  tr -d '\\r' < "${releasePath}" | grep -E "^      (version-file|version-query|bump-command):" > "${versionPath}"
+fi
+insert_block '__WITH_INPUTS__' "${withPath}" "${join(TEMPLATE_DIR, template)}" > "${stagePath}"
+insert_block '__VERSION_INPUTS__' "${versionPath}" "${stagePath}" \
   | sed -e "s|__TAG__|$TAG|g" -e "s|__CI_WORKFLOW__|${ciWorkflow}|g" > "${outPath}"`,
     ],
     { encoding: "utf8" },
@@ -263,6 +278,38 @@ describe("callerの生成", () => {
     expect(matches("package.json")).toBe(false);
     // 普通の実装PRを巻き込まない
     expect(matches("src/app/page.tsx")).toBe(false);
+  });
+
+  it("release-flow-version.yml は旧方式のリリースcallerから版の設定を写す（#5919）", () => {
+    // kurashioは版ファイルが`frontend/package.json`。写さないと版上げが別のファイルを読み書きする。
+    // CRLFのリポジトリ（asset-manager）もあるので、行末のCRは落とす
+    const release = [
+      "jobs:",
+      "  release:",
+      "    uses: guchi-apps/issue-deck/.github/workflows/reusable-release-develop-to-main.yml@workflows/v23",
+      "    with:",
+      "      bump-kind: x",
+      "      version-file: frontend/package.json\r",
+      '      bump-command: npm version "$NEW_VERSION" --no-git-tag-version --prefix frontend',
+      "    secrets: inherit",
+      "",
+    ].join("\n");
+    const body = render("release-flow-version.yml", DISPATCH, "CI", release);
+
+    expect(body).toContain("reusable-release-flow-version.yml@workflows/v23");
+    expect(body).toContain("      version-file: frontend/package.json\n");
+    expect(body).toContain('      bump-command: npm version "$NEW_VERSION" --no-git-tag-version --prefix frontend');
+    expect(body).not.toContain("bump-kind: x");
+    expect(body).not.toContain("\r");
+  });
+
+  it("写す版の設定が無くても雛形を壊さない（#5919）", () => {
+    // 以前の差し込み（awk 'FNR == NR …'）は、写す中身が空だと雛形を飲み込んで空ファイルを出していた
+    const body = render("release-flow-version.yml", DISPATCH, "CI", "jobs:\n  release:\n    with:\n      bump-kind: x\n");
+
+    expect(body).toContain("run-name: release-flow-version ${{ inputs.branch }} ${{ inputs.expected_sha }}");
+    expect(body).toContain("      bump-kind: ${{ inputs.bump_kind }}\n    secrets: inherit");
+    expect(body).not.toContain("__");
   });
 
   it("pr-repair は workflow_dispatch の入力を再利用ワークフローへ渡す", () => {

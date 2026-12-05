@@ -426,6 +426,13 @@ export const REPAIR_WORKFLOW_SPECS: readonly RepairWorkflowSpec[] = [
     requires: [REPAIR_WORKFLOW_SOURCE, "deploy.yml"],
     label: "本番デプロイの一時的な失敗の再実行",
   },
+  {
+    // 新方式の公開の版上げ（#5919）。版の設定は旧方式のリリースcallerから写すので、それが無いリポジトリ
+    // （developからmainへのリリース経路を持たない）には配らない
+    file: "release-flow-version.yml",
+    requires: [REPAIR_WORKFLOW_SOURCE, "release-develop-to-main.yml"],
+    label: "新方式の公開の版上げ",
+  },
 ];
 
 /** ファイル名から画面に出す説明を引く。未知のファイルはそのまま返す */

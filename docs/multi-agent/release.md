@@ -1497,7 +1497,7 @@ GitHubのマージ事実は古いpreparing/awaiting_approvalより優先して�
 
 「公開する」の1回で本番反映と稼働確認まで終える作り直し。**旧方式は残し、切り替えはリポジトリ単位**
 （`PublishFlowSetting`。切り替えられるのは`src/lib/publish-flow/branch.ts`の一覧にあるリポジトリだけで、
-issue-deckとmorrow〈#5881〉。広げ方は[publish-flow-rollout.md](../publish-flow-rollout.md)）。切り替え中は旧方式の開始（画面・`/release`・`/release/preparation`・`/release/rc`の`create`）、
+issue-deck・morrow〈#5881〉と、棚卸しで対象にした9件〈#5919〉。広げ方は[publish-flow-rollout.md](../publish-flow-rollout.md)）。切り替え中は旧方式の開始（画面・`/release`・`/release/preparation`・`/release/rc`の`create`）、
 公開PRの手動マージ、公開ブランチの自動修復を拒む。進行中の公開があるとき・main向けPRが開いているときは切り替えられない。
 
 ### 記録と進め方
@@ -1528,6 +1528,12 @@ issue-deckとmorrow〈#5881〉。広げ方は[publish-flow-rollout.md](../publis
 - **共有workflow（`reusable-issue-labels.yml`）は、新方式の公開PR（head=`release/<番号>`）では本文の`## 対象issue`だけを
   `Release`・`Done`の対象にする**（#5744）。空（修正だけの公開など）は対象なしで、Project Statusからは探さない
 - 稼働確認は`deploy.yml`に版照合（`app-version`）がある場合だけ対応する（他アプリへ広げるのは#5716）
+- **版ファイルの場所と読み方は、developの版上げcallerの`version-file`・`version-query`に従う**（#5919。無ければ
+  `package.json`・`.version`）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・
+  前の版の読み取り（`recovery.ts`）が同じ設定を使う。kurashioの`frontend/package.json`のため
+- **切り替えの確認**（`setPublishFlowEnabled`）は、版上げcallerと参照先の本体（#5886）に加えて、`issue-labels.yml`の
+  参照タグが`workflows/v57`以上であることを見る（#5919）。古いタグのままだと公開PR（`release/<番号>`）のマージで
+  Issueが`Release`・`Done`へ進まない
 
 ### 自動修正と質問（#5714）
 
