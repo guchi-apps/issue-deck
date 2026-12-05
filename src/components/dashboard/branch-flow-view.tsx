@@ -2122,7 +2122,7 @@ function ReleaseFlowGraph({
       )}
 
       {/* 新方式の公開（#5715）。切り替えたリポジトリでは、リリースの操作はこの画面だけで行い、
-          従来の流れ図は下の「詳細」に畳む */}
+          従来の流れ図は下の「作業中のPR・過去の版」に畳む */}
       <PublishRepositoryScreen
         repositoryFullName={repository.repositoryFullName}
         flow={publishFlow}
@@ -2146,7 +2146,12 @@ function ReleaseFlowGraph({
         className="mb-2"
       />
 
-      <LegacyFlowFold folded={publishFlow.hidesLegacy}>
+      <LegacyFlowFold
+        folded={publishFlow.hidesLegacy}
+        changesState={changesState}
+        workingCount={activeLanes.length + repository.startedIssues.length}
+        openPullRequestCount={activeLanes.filter((lane) => lane.status === "open").length}
+      >
       {/* リリース準備の失敗（#4335）。個別Issueを確認待ちにせず、ここへ1件として出す */}
       {!repository.deviceBuild && !publishFlow.hidesLegacy && !publishUnknown && (
         <ReleasePreparationAlert
@@ -2218,12 +2223,13 @@ function ReleaseFlowGraph({
 
       <ul className="relative">
         <li className="relative mb-3 rounded-md border bg-card">
-          <details open>
-            <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
-              <Play className="mr-1.5 inline size-4 align-[-2px] text-blue-600 dark:text-blue-400" aria-hidden />
+          <details open className="group/flow">
+            <FlowSummary
+              icon={<Play className="size-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden />}
+            >
               作業中
               <span className="ml-2 text-xs font-normal text-muted-foreground">{activeLanes.length + repository.startedIssues.length}件</span>
-            </summary>
+            </FlowSummary>
             <ul className="relative">
               <ReleaseRails developOnly />
         {/* 上流（まだブランチが無いIssue）から下流（リリース済み）へ、上から下に並べる（#1704） */}
@@ -2262,19 +2268,26 @@ function ReleaseFlowGraph({
             {/* 本番へ出た版は「リリース候補」と同じ見出し＋三角のアコーディオンに畳む（#4721） */}
             {hasReleasedAccordion && (
               <li className="relative mb-3 rounded-md border bg-card" data-testid="released-versions">
-                <details open={releasedOpen} onToggle={(event) => setReleasedOpen(event.currentTarget.open)}>
-                  <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
-                    {showsReleaseHeading ? (
-                      <History className="mr-1.5 inline size-4 align-[-2px] text-muted-foreground" aria-hidden />
-                    ) : (
-                      <CircleCheckBig className="mr-1.5 inline size-4 align-[-2px] text-green-600 dark:text-green-400" aria-hidden />
-                    )}
+                <details
+                  className="group/flow"
+                  open={releasedOpen}
+                  onToggle={(event) => setReleasedOpen(event.currentTarget.open)}
+                >
+                  <FlowSummary
+                    icon={
+                      showsReleaseHeading ? (
+                        <History className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                      ) : (
+                        <CircleCheckBig className="size-4 shrink-0 text-green-600 dark:text-green-400" aria-hidden />
+                      )
+                    }
+                  >
                     {showsReleaseHeading ? "過去のリリース" : "本番反映済みの変更"}
                     {/* 取得範囲の件数でしかないので、過去のリリースには件数を出さない（#4843） */}
                     {!showsReleaseHeading && (
                       <span className="ml-2 text-xs font-normal text-muted-foreground">{unassignedLanes.length}件</span>
                     )}
-                  </summary>
+                  </FlowSummary>
                   <ul className="relative">
                     <ReleaseRails />
                     {shownHiddenGroups.map((group) => renderGroup(group, true))}
@@ -2363,17 +2376,77 @@ function ReleaseFlowGraph({
 }
 
 /**
- * 新方式の公開に切り替えたリポジトリでは、従来の流れ図（作業中のPR・版ごとの束・デプロイの記録）を
- * 「詳細」に畳む（#5715）。公開の操作は上の`PublishRepositoryScreen`だけにし、旧画面を開かずに済ませる
+ * 流れ図の中の開閉カードの見出し。行全体を高さ48px以上の押せる範囲にし、右端の矢印で開閉を示す（#5925）。
+ * 親の`<details>`に`group/flow`を付けて使う
  */
-function LegacyFlowFold({ folded, children }: { folded: boolean; children: ReactNode }) {
+function FlowSummary({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold select-none group-open/flow:rounded-b-none group-open/flow:border-b group-open/flow:bg-muted/40 hover:bg-muted [&::-webkit-details-marker]:hidden">
+      {icon}
+      <span className="min-w-0 flex-1">{children}</span>
+      <ChevronDown
+        className="size-5 shrink-0 text-muted-foreground transition-transform group-open/flow:rotate-180 motion-reduce:transition-none"
+        aria-hidden
+      />
+    </summary>
+  );
+}
+
+/**
+ * 新方式の公開に切り替えたリポジトリでは、従来の流れ図（作業中のPR・版ごとの束・デプロイの記録）を
+ * 畳む（#5715）。公開の操作は上の`PublishRepositoryScreen`だけにし、旧画面を開かずに済ませる。
+ * 作業中に何が動いているかを見る入口でもあるので、枠全体を開閉の行にし、閉じたまま件数を出す（#5925）
+ */
+function LegacyFlowFold({
+  folded,
+  changesState,
+  workingCount,
+  openPullRequestCount,
+  children,
+}: {
+  folded: boolean;
+  changesState: ChangesState;
+  workingCount: number;
+  openPullRequestCount: number;
+  children: ReactNode;
+}) {
   if (!folded) return <>{children}</>;
   return (
-    <details className="mt-1" data-testid="legacy-flow-fold">
-      <summary className="cursor-pointer pb-2 text-xs text-muted-foreground">
-        詳細（developへの未マージPR・作業中のブランチ・過去の版）
+    <details className="group/fold mt-1" data-testid="legacy-flow-fold">
+      <summary className="flex min-h-16 cursor-pointer list-none items-center gap-2.5 rounded-md border bg-muted/40 px-3 py-2 select-none hover:bg-muted [&::-webkit-details-marker]:hidden">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-md border bg-background">
+          <GitBranch className="size-4 text-muted-foreground" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">作業中のPR・過去の版</span>
+          {/* 揃うまでは0件と言い切らない（#5774） */}
+          <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
+            {changesState === "loading" ? (
+              "作業の状況を読み込み中..."
+            ) : changesState === "failed" ? (
+              <span className="text-destructive">作業の状況を取得できませんでした</span>
+            ) : workingCount === 0 ? (
+              "作業中のものはありません"
+            ) : (
+              <>
+                <span className="rounded-full bg-blue-100 px-2 font-semibold whitespace-nowrap text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                  作業中 {workingCount}件
+                </span>
+                {openPullRequestCount > 0 && (
+                  <span className="rounded-full bg-amber-100 px-2 font-semibold whitespace-nowrap text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                    未マージPR {openPullRequestCount}件
+                  </span>
+                )}
+              </>
+            )}
+          </span>
+        </span>
+        <ChevronDown
+          className="size-5 shrink-0 text-muted-foreground transition-transform group-open/fold:rotate-180 motion-reduce:transition-none"
+          aria-hidden
+        />
       </summary>
-      {children}
+      <div className="pt-3">{children}</div>
     </details>
   );
 }
@@ -2455,18 +2528,21 @@ function ReleaseGroupHeaderWithLanes({
   const candidateSection = (
     <li className="relative mb-3 rounded-md border bg-card">
       {/* リリース候補が無い間は中身が見出しと操作だけなので、既定で閉じる */}
-      <details open={hasCandidate}>
-        <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
-          {released ? (
-            <CircleCheckBig className="mr-1.5 inline size-4 align-[-2px] text-green-600 dark:text-green-400" aria-hidden />
-          ) : (
-            <Rocket className="mr-1.5 inline size-4 align-[-2px] text-amber-600 dark:text-amber-400" aria-hidden />
-          )}
+      <details open={hasCandidate} className="group/flow">
+        <FlowSummary
+          icon={
+            released ? (
+              <CircleCheckBig className="size-4 shrink-0 text-green-600 dark:text-green-400" aria-hidden />
+            ) : (
+              <Rocket className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+            )
+          }
+        >
           {released ? (group.version ? `v${group.version} の変更（本番反映済み）` : "本番反映済みの変更") : "リリース候補"}
           <span className="ml-2 text-xs font-normal text-muted-foreground">
             {!released && group.version ? `v${group.version} · ` : ""}{included.length}件
           </span>
-        </summary>
+        </FlowSummary>
         <ul className="relative">
           {rails}
           {header}
@@ -2481,14 +2557,15 @@ function ReleaseGroupHeaderWithLanes({
       {/* 並びは上流から下流へ: developへ反映済み→リリース候補（#4830） */}
       {waiting.length > 0 && (
         <li className="relative mb-3 rounded-md border bg-card" data-testid="release-waiting-prs">
-          <details>
-            <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
-              <GitMerge className="mr-1.5 inline size-4 align-[-2px] text-violet-600 dark:text-violet-400" aria-hidden />
+          <details className="group/flow">
+            <FlowSummary
+              icon={<GitMerge className="size-4 shrink-0 text-violet-600 dark:text-violet-400" aria-hidden />}
+            >
               developへ反映済み
               <span className="ml-2 text-xs font-normal text-muted-foreground">
                 {waiting.length}件{hasCandidate ? "（今回のリリースには入りません・次のリリースへ回ります）" : ""}
               </span>
-            </summary>
+            </FlowSummary>
             <ul className="relative">
               {rails}
               {waiting.map((lane) => (

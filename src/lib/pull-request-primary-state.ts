@@ -19,7 +19,8 @@ import {
   requiresUserMerge,
 } from "@/lib/pull-request-list";
 import type { ReleaseCheckCells } from "@/lib/release-candidate-checks";
-import { isPublishPullRequest, publicationReasonHeadline } from "@/lib/pull-request-publication";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
+import { publicationReasonHeadline } from "@/lib/pull-request-publication";
 import { resolvePullRequestJourney, type JourneyTone } from "@/lib/release-journey";
 import type { UnmetRequiredCheck } from "@/lib/github/required-checks";
 import type { PullRequestSummary } from "@/types/pull-request";

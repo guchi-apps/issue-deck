@@ -27,7 +27,8 @@ import {
 import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import { toPullRequestSummary } from "@/lib/github/pull-request-summary";
 import { fetchReleaseChecks, releaseChecksKey } from "@/lib/pull-request-release-checks";
-import { isPublishPullRequest, publicationKey } from "@/lib/pull-request-publication";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
+import { publicationKey } from "@/lib/pull-request-publication";
 import { fetchPullRequestPublications } from "@/lib/pull-request-publication-fetch";
 import { isReleasePullRequest } from "@/lib/release-merge-gate";
 import {

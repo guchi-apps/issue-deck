@@ -18,6 +18,8 @@ import {
 import { computeManualStepReadiness } from "@/lib/manual-step-attention";
 import { describeNextWindowRunQuotaBlock, type NextWindowRunWindowView } from "@/lib/next-window-run";
 import { filterPullRequestsByView, pullRequestsAwaitingUserMerge } from "@/lib/pull-request-list";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
+import { isPublicationWaitingForUser, publicationReasonHeadline } from "@/lib/pull-request-publication";
 import { selectSnoozedIssueIds, type SnoozeMap } from "@/lib/snooze";
 import type { Issue, NavViewId } from "@/types/issue";
 import type { PullRequestSummary } from "@/types/pull-request";
@@ -458,17 +460,23 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
     const reviewWaiting = [
       ...filterPullRequestsByView(open, "in-progress"),
       ...filterPullRequestsByView(open, "release").filter((pr) => !pr.draft && pr.ciState !== "success" && pr.ciState !== "failure"),
-    ].filter((pr) => !pr.draft);
-    const mergeWaiting = pullRequestsAwaitingUserMerge(open);
+    ].filter((pr) => !pr.draft && !isPublishPullRequest(pr));
+    // 公開PR（#5713）は公開の記録で扱う。あなたの番だけを人の待ちに数える（画面の一覧・ベルと同じ。#5922）
+    const mergeWaiting = [...pullRequestsAwaitingUserMerge(open), ...open.filter((pr) => !pr.draft && isPublicationWaitingForUser(pr))];
     const awaitingSet = new Set(mergeWaiting.map((pr) => pr.id));
     for (const pr of open) {
       if (pr.draft) continue;
       if (reviewWaiting.includes(pr)) items.pullRequests.push(prItem(pr, "review-waiting", "CI・自動マージ判定の完了待ち"));
-      if (awaitingSet.has(pr.id)) items.pullRequests.push(prItem(pr, "merge-waiting", "人のマージ待ち"));
+      // 公開PRの集約CIは版上げ前に必ず赤くなるので、CIの失敗・未取得は数えない
+      const publish = isPublishPullRequest(pr);
+      if (awaitingSet.has(pr.id)) {
+        const reason = publish && pr.publication ? `公開があなたの番: ${publicationReasonHeadline(pr.publication)}` : "人のマージ待ち";
+        items.pullRequests.push(prItem(pr, "merge-waiting", reason));
+      }
       if (pr.reviewVerdict?.reviewKind === "changes-requested") items.pullRequests.push(prItem(pr, "fix-waiting", "自動レビューが要修正と判定"));
-      if (pr.ciState === "failure") items.pullRequests.push(prItem(pr, "ci-failed", "CIが失敗しています"));
+      if (!publish && pr.ciState === "failure") items.pullRequests.push(prItem(pr, "ci-failed", "CIが失敗しています"));
       if (pr.mergeable === false) items.pullRequests.push(prItem(pr, "conflict", "baseブランチとコンフリクトしています"));
-      if (pr.ciState === "unknown" || pr.mergeable === null) items.pullRequests.push(prItem(pr, "unknown", "CI状態またはコンフリクト有無が未取得です"));
+      if ((!publish && pr.ciState === "unknown") || pr.mergeable === null) items.pullRequests.push(prItem(pr, "unknown", "CI状態またはコンフリクト有無が未取得です"));
     }
     for (const pr of open.filter((p) => p.draft)) items.pullRequests.push(prItem(pr, "draft", "draftのPR"));
     const count = (code: string) => items.pullRequests.filter((i) => i.reasonCode === code).length;

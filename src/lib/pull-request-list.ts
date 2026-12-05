@@ -15,7 +15,8 @@ import { isPromotionPullRequest } from "@/lib/knowledge-promotion-pr";
 import type { CiState } from "@/lib/github/release-api";
 import { findActiveSnooze, type SnoozeMap } from "@/lib/snooze";
 import { isDeployRecoveryHeadRef, isRcReleaseCandidateHeadRef } from "@/lib/release-branch";
-import { isPublicationWaitingForUser, isPublishPullRequest } from "@/lib/pull-request-publication";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
+import { isPublicationWaitingForUser } from "@/lib/pull-request-publication";
 import type {
   PullRequestKind,
   PullRequestSummary,
@@ -73,6 +74,7 @@ const MAIN_BRANCH = "main";
  * （公開があなたの番のときだけはマージ待ちにも出す。`filterPullRequestsByView`）。
  */
 export function isProductionReleasePullRequest(pullRequest: {
+  repositoryFullName: string;
   baseRef: string;
   headRef: string;
   kind: PullRequestKind;
@@ -249,6 +251,7 @@ export function filterPullRequestsByView(
  * どちらにも出ないため、`all`より狭いビューは選ばない）。
  */
 export function resolvePullRequestViewFor(pullRequest: {
+  repositoryFullName: string;
   baseRef: string;
   headRef: string;
   kind: PullRequestKind;

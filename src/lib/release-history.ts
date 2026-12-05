@@ -98,10 +98,32 @@ const DEVELOP_SYNC_TITLE = /^(?:v\S+（main [0-9a-f]+）|main [0-9a-f]+)の公�
 const RELEASE_CANDIDATE_TITLE = /^リリース候補 RC-\d+$/;
 
 /**
- * リリース履歴に出さないPRタイトル。**表示から外すだけで、Release本文は書き換えない**
- * （本文のタスクリストは行チェックの正で、GitHub側ではそのまま見える。#4374）。
+ * 新方式の公開PR（`release/<番号>`→main）のタイトル。通常公開は`リリース: release/7`、本番の修正だけの
+ * 公開（hotfix。#5715）は`本番の修正: release/8`（`publish-flow/branch.ts`の`publishPullRequestTitle`）。
+ * 変更の中身は、それぞれ別のPRとして同じ本文に並ぶ（#5920）。
  */
-const HIDDEN_RELEASE_LINE_TITLES = [VERSION_BUMP_TITLE, DEVELOP_SYNC_TITLE, RELEASE_CANDIDATE_TITLE];
+const PUBLISH_TITLE = /^(?:リリース|本番の修正): release\/\d+$/;
+
+/** 本番デプロイの失敗から作る復旧PR（`deploy-recovery-api.ts`。`本番デプロイを復旧する（#12, #13）`） */
+const DEPLOY_RECOVERY_TITLE = /^本番デプロイを復旧する（#\d+(?:, #\d+)*）$/;
+
+/**
+ * リリースの仕組みが作ったPRのタイトル。利用者の変更ではないので行チェックの対象にせず、
+ * 画面では「リリース作業のPR」として別に並べる（#5920。以前は版上げ・同期・RCを隠していた）。
+ * **表示を分けるだけで、Release本文は書き換えない**（本文のタスクリストは行チェックの正。#4374）。
+ */
+const RELEASE_OPERATION_TITLES = [
+  VERSION_BUMP_TITLE,
+  DEVELOP_SYNC_TITLE,
+  RELEASE_CANDIDATE_TITLE,
+  PUBLISH_TITLE,
+  DEPLOY_RECOVERY_TITLE,
+];
+
+/** PRタイトルがリリースの仕組みの作ったもの（版上げ・同期・公開・復旧など）か */
+export function isReleaseOperationTitle(text: string): boolean {
+  return RELEASE_OPERATION_TITLES.some((title) => title.test(text));
+}
 
 /** 抽出した箇条書き1行。`key`は#2982の行チェックが識別子として使う（下記コメント参照） */
 export type ReleaseHighlightLine = {
@@ -124,29 +146,30 @@ export type ReleaseHighlightLine = {
  * 生の本文は`## What's Changed`の見出しと`**Full Changelog**: <compare URL>`を含み、
  * そのまま出すと「タイムラインで何がリリースされたか」を一目で追えない。**箇条書きの行
  * （`* タイトル by @user in owner/repo#123`）だけを拾い、`by @user in ...`を落として
- * タイトルだけに縮め、バージョンバンプ・develop同期・リリース候補のPRタイトルは除く。**
+ * タイトルだけに縮め、リリースの仕組みが作ったPR（版上げ・develop同期・公開・復旧など）は`operationLines`へ分ける。**
  *
  * `max`件を超えるぶんは`moreCount`に残す（画面側は「ほかN件」として出す）。
  */
 export function extractReleaseHighlights(
   body: string | null,
   max = 3,
-): { lines: ReleaseHighlightLine[]; moreCount: number } {
-  if (!body) return { lines: [], moreCount: 0 };
+): { lines: ReleaseHighlightLine[]; moreCount: number; operationLines: ReleaseHighlightLine[] } {
+  if (!body) return { lines: [], moreCount: 0, operationLines: [] };
 
   // 通常の箇条書き（`* `・`- `）とタスクリスト（`- [ ]`・`- [x]`。#4374）のどちらも拾う。
   // 引き継ぎ項目として書き足した行（目印付き）は、引き継ぎ元の節で別に出すのでここでは除く
-  const bulletLines = parseReleaseBodyTasks(body)
+  const allLines = parseReleaseBodyTasks(body)
     .filter((task) => !task.carried)
     .map((task) => ({ text: task.text, key: task.key }))
-    .filter((item) => !HIDDEN_RELEASE_LINE_TITLES.some((title) => title.test(item.text)))
     // 同じPRが本文へ複数回載ることがある（#4287。8.47.0では同じ4件が2回並んだ）。
     // 先に出たものを残し、同じ`key`の行は捨てる
     .filter((item, index, all) => all.findIndex((other) => other.key === item.key) === index);
+  const bulletLines = allLines.filter((item) => !isReleaseOperationTitle(item.text));
 
   return {
     lines: bulletLines.slice(0, max),
     moreCount: Math.max(0, bulletLines.length - max),
+    operationLines: allLines.filter((item) => isReleaseOperationTitle(item.text)),
   };
 }
 

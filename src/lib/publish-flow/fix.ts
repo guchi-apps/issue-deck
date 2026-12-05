@@ -13,6 +13,7 @@ import { compareBranches } from "@/lib/github/branches-api";
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { createPullRequest, deleteBranch, fetchBranchHeadSha, fetchComparePatches, fetchPullMergeInfo } from "@/lib/github/release-api";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
+import { publishReapplyTitle } from "@/lib/publish-flow/branch";
 import {
   choiceQuestion,
   decideAnswerEffect,
@@ -262,23 +263,24 @@ export async function progressFix(
 
 /** developへ戻すPRを作る。戻せなければ、コミットを書いたIssueを残す。何度呼んでもPRとIssueは1件 */
 async function finishDevelopFix(ctx: Context, publication: Publication, fix: PublicationFix, pushed: boolean): Promise<void> {
-  const label = fix.mode === "salvage" ? "中止した公開の修正をdevelopへ戻す" : "公開で外した変更をdevelopへ戻す";
+  const title =
+    fix.mode === "salvage" ? `中止した公開の修正をdevelopへ戻す（${publication.branch}）` : publishReapplyTitle(publication.branch);
   if (pushed) {
     const number =
       (await findPullRequestNumberByHead(ctx.owner, ctx.repo, fix.pushBranch, "develop", ctx.token)) ??
       (
         await createPullRequest(ctx.owner, ctx.repo, ctx.token, {
-          title: `${label}（${publication.branch}）`,
+          title,
           head: fix.pushBranch,
           base: "develop",
           body: [`本番リリース ${publication.branch}（PR #${publication.pullRequestNumber}）の後始末です。`, "", fix.instruction].join("\n"),
         })
       ).number;
-    await recordPublicationEvent(publication.id, "develop_pr", `${label}PR #${number} を作成しました`);
+    await recordPublicationEvent(publication.id, "develop_pr", `${title}PR #${number} を作成しました`);
   } else {
     const filed = await fileFollowUp(ctx, publication, {
       key: `${fix.mode}-${fix.sequence}`,
-      title: `${label}（${publication.branch}・手で対応）`,
+      title: title.replace(/）$/, "・手で対応）"),
       body: [fix.instruction, "", `対象のコミット: \`${fix.commits ?? ""}\``].join("\n"),
     });
     await recordPublicationEvent(publication.id, "filed", `自動で戻せないため #${filed.issueNumber} に起票しました`);

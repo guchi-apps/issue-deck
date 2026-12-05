@@ -1,10 +1,8 @@
 "use client";
 
-import { CircleAlert, Plus, X } from "lucide-react";
-
 import { IssueDetailSection } from "@/components/dashboard/issue-detail-section";
+import { IssueLabelEditor } from "@/components/dashboard/issue-label-editor";
 import { IssueProgressSelect } from "@/components/dashboard/issue-progress-select";
-import { LabelPicker } from "@/components/dashboard/label-picker";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import {
   Select,
@@ -16,17 +14,14 @@ import {
 import { useIssueRepoMeta } from "@/hooks/use-issue-repo-meta";
 import { formatDateTimeFull } from "@/lib/format-date-time";
 import { getProgressStatusDef, resolveProgressStatus } from "@/lib/issue-progress";
-import { isAttentionLabel, matchStatusStep, STATUS_STEP_MAX } from "@/lib/issue-status";
-import { getLabelBadgeStyle } from "@/lib/label-color";
 import type { Issue } from "@/types/issue";
 
 type MobileIssuePropertiesSectionProps = {
   issue: Issue;
   /** Issueの更新中か（担当者・ラベルの操作を止める） */
   isSubmitting: boolean;
-  onToggleLabel: (name: string) => void;
   onAssigneeChange: (login: string | null) => void;
-  /** 進捗を変えられたときに親の`issue`を差し替える（#1920） */
+  /** 進捗・ラベルを変えられたときに親の`issue`を差し替える（#1920） */
   onIssueUpdated: (issue: Issue) => void;
 };
 
@@ -53,7 +48,6 @@ type MobileIssuePropertiesSectionProps = {
 export function MobileIssuePropertiesSection({
   issue,
   isSubmitting,
-  onToggleLabel,
   onAssigneeChange,
   onIssueUpdated,
 }: MobileIssuePropertiesSectionProps) {
@@ -108,63 +102,14 @@ export function MobileIssuePropertiesSection({
 
         <div>
           <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">ラベル</h3>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {issue.labels.map((label) => {
-              const step = matchStatusStep(label.name);
-              const attention = isAttentionLabel(label.name);
-              return (
-                <span
-                  key={label.name}
-                  className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ring-1 ring-inset ring-border"
-                  style={getLabelBadgeStyle(label.color)}
-                  title={step ? `${label.name}（ステップ${step}/${STATUS_STEP_MAX}）` : undefined}
-                >
-                  {attention && <CircleAlert className="size-3 shrink-0" aria-hidden="true" />}
-                  {step && (
-                    <span
-                      className="h-1.5 w-5 overflow-hidden rounded-full bg-border"
-                      aria-hidden="true"
-                    >
-                      <span
-                        className="block h-full rounded-full"
-                        style={{
-                          width: `${(step / STATUS_STEP_MAX) * 100}%`,
-                          backgroundColor: label.color,
-                        }}
-                      />
-                    </span>
-                  )}
-                  {label.name}
-                  {/* 指で押せる大きさ（44px）を、チップを膨らませずに`after`の当たり判定で確保する */}
-                  <button
-                    type="button"
-                    onClick={() => onToggleLabel(label.name)}
-                    disabled={isSubmitting}
-                    aria-label={`${label.name}を削除`}
-                    className="relative -m-1.5 rounded-full p-1.5 after:absolute after:-inset-2.5 hover:opacity-70 disabled:opacity-50"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </span>
-              );
-            })}
-            <LabelPicker
-              labels={repoLabels}
-              selectedNames={issue.labels.map((label) => label.name)}
-              onToggle={onToggleLabel}
-              isLoading={isMetaLoading}
-              trigger={
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  aria-label="ラベルを追加"
-                  className="flex size-11 items-center justify-center rounded-full border text-muted-foreground disabled:opacity-50"
-                >
-                  <Plus className="size-4" />
-                </button>
-              }
-            />
-          </div>
+          <IssueLabelEditor
+            key={issue.id}
+            issue={issue}
+            repoLabels={repoLabels}
+            isLoading={isMetaLoading}
+            disabled={isSubmitting}
+            onIssueUpdated={onIssueUpdated}
+          />
         </div>
 
         <div>

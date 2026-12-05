@@ -3,12 +3,15 @@ import { db } from "@/lib/db";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { fetchOpenPullRequestsForBase, fetchRepositoryFileText } from "@/lib/github/release-api";
 import {
+  checkIssueLabelsCallerTag,
+  ISSUE_LABELS_CALLER_PATH,
   parsePublishVersionCaller,
   PUBLISH_CALLER_MISSING_MESSAGE,
   PUBLISH_CALLER_NO_REUSABLE_MESSAGE,
   PUBLISH_VERSION_REUSABLE_PATH,
   PUBLISH_VERSION_WORKFLOW,
   publishCallerRefMissingMessage,
+  readDroppedPullRequests,
   supportsPublishFlow,
 } from "@/lib/publish-flow/branch";
 import { autoFixRounds, FIX_COST_LIMIT_USD, MAX_AUTO_FIX_ROUNDS, spentFixCost } from "@/lib/publish-flow/fix-decide";
@@ -38,12 +41,6 @@ function readContents(value: unknown): Pick<PublicationView, "contents" | "syste
     contents: { pullRequests: numbers(record.pullRequests), issues: numbers(record.issues) },
     systemPullRequests: numbers(record.systemPullRequests),
   };
-}
-
-/** 取り込み済みの「変更を外す」修正の指示文（`fix.ts`が`#番号`で並べる）から、外したPRを読む */
-function readDroppedPullRequests(fixes: readonly { mode: string; status: string; instruction: string }[]): number[] {
-  const dropped = fixes.filter((f) => f.mode === "drop" && f.status === "applied");
-  return [...new Set(dropped.flatMap((f) => Array.from(f.instruction.matchAll(/#(\d+)/g), (m) => Number(m[1]))))];
 }
 
 export async function loadPublishFlowView(repositoryFullName: string): Promise<PublishFlowView> {
@@ -145,7 +142,10 @@ async function checkPublishVersionCaller(owner: string, repo: string, token: str
   const reusable = await fetchRepositoryFileText(targetOwner, targetRepo, PUBLISH_VERSION_REUSABLE_PATH, target.ref, token);
   if (reusable.kind === "missing") return publishCallerRefMissingMessage(target);
   if (reusable.kind === "error") return readFailure(reusable);
-  return null;
+  // 公開PRの進捗連携（Release・Done）は参照タグがv57以上でないと動かない（#5919）
+  const labels = await fetchRepositoryFileText(owner, repo, ISSUE_LABELS_CALLER_PATH, "develop", token);
+  if (labels.kind === "error") return readFailure(labels);
+  return checkIssueLabelsCallerTag(labels.kind === "missing" ? null : labels.text);
 }
 
 /** 切り替え。新旧を同じリポジトリで同時に動かさないよう、どちらかが進行中なら拒む */

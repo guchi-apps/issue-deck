@@ -14,7 +14,7 @@ import { buildPullRequestId } from "@/lib/github-reference";
 import { computeManualStepReadiness } from "@/lib/manual-step-attention";
 import { isAutoMergingPullRequest } from "@/lib/merge-pending-attention";
 import { filterMergePendingIncludingRelease } from "@/lib/pull-request-list";
-import { isPublishPullRequest } from "@/lib/pull-request-publication";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
 import { findActiveIssueSnooze, findActiveSnooze, type SnoozeMap } from "@/lib/snooze";
 import type { Issue } from "@/types/issue";
 import type { PullRequestSummary } from "@/types/pull-request";

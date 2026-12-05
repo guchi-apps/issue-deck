@@ -1,4 +1,4 @@
-import { isPublishBranch } from "@/lib/publish-flow/branch";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
 import type { PullRequestPublicationState } from "@/types/pull-request";
 
 /**
@@ -9,12 +9,10 @@ import type { PullRequestPublicationState } from "@/types/pull-request";
  * 公開PRは公開の記録（`Publication`）の状態だけで見せる。進行中はマージ待ちに出さず、あなたの番のときだけ
  * 止まった理由を付けて出す。
  */
-export function isPublishPullRequest(pullRequest: { baseRef: string; headRef: string }): boolean {
-  return pullRequest.baseRef === "main" && isPublishBranch(pullRequest.headRef);
-}
 
 /** 公開があなたの番で止まっているか。マージ待ち・ベルへ出す条件 */
 export function isPublicationWaitingForUser(pullRequest: {
+  repositoryFullName: string;
   baseRef: string;
   headRef: string;
   publication?: PullRequestPublicationState | null;

@@ -12,7 +12,7 @@
 |---|---|---|
 | 切り替え済みの扱い | issue-deck | 新方式を最初に作ったリポジトリ |
 | 切り替え可能（#5881） | morrow | 一覧には追加済み。**callerの追加と参照タグの更新（guchi-apps/morrow#1397）が済むまで切り替えない**（切り替えの操作もサーバーが拒む。#5886） |
-| 対象（9件） | aide・asset-manager・car-care・clip-hive・db-console・kurashio・status-hub・work-relay・yoteiflow | developからmainへのリリースがあり、`deploy.yml`が稼働版を照合する |
+| 切り替え可能（#5919） | aide・asset-manager・car-care・clip-hive・db-console・kurashio・status-hub・work-relay・yoteiflow | developからmainへのリリースがあり、`deploy.yml`が稼働版を照合する。一覧には追加済みで、下の「切り替えの手順」の①②が済むまでサーバーが切り替えを拒む |
 | 要判断 | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。今の新方式は「稼働版の照合が無い」で止まる |
 | 対象外 | solitaire | 公開停止中（guchi-apps/solitaire#214）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
 | 対象外 | vps・subpc | mainへのマージで実機へ反映する方式で、リリースPRを持たない |
@@ -54,18 +54,34 @@
 `bump-command`は旧方式の`reusable-release-develop-to-main.yml`と同じ意味で受け取る（依存はインストールしない）。
 残りは次のとおり。
 
-1. **サーバーが版ファイルの場所を読む。** `publish-flow/advance.ts`の`readVersion`と`decide.ts`の
-   `isVersionOnlyDiff`が`package.json`固定。旧方式がcallerから読んでいる`versionFile`・`versionQuery`を使う。
-   直さないとkurashioは版を読めず、pi0wは版上げ後の差分が「版以外の変更」と判定される
+1. **サーバーが版ファイルの場所を読む**（#5919で対応済み）。developの版上げcallerの`version-file`・`version-query`を
+   `readVersion`・`isVersionOnlyDiff`・前の版の読み取りに使う（無ければ`package.json`・`.version`）
 2. **版ファイル・更新履歴の分類を各アプリで確かめる。** 版上げ後の差分は`categorizeChangedFile`
    （`src/lib/release-finalize.ts`）が版・更新履歴・iOSの版番号行と認めるものだけ。各アプリの更新履歴の
    置き場所が外れると、点検と版上げを繰り返す（morrowは確認済み）
-3. **切り替えられる一覧を広げる。** `publish-flow/branch.ts`の`PUBLISH_FLOW_REPOSITORIES`。一覧へ足すと画面に
+3. **切り替えられる一覧を広げる**（#5919で9件を追加済み）。`publish-flow/branch.ts`の`PUBLISH_FLOW_REPOSITORIES`。一覧へ足すと画面に
    切り替えのボタンが出るが、**切り替えはdevelopに版上げcallerがあり、callerの`uses:`が指す参照先（タグ）に
    共有の版上げworkflowがあるときだけ受け付ける**（`setPublishFlowEnabled`。#5886）。一覧へ足すのは4より前でよい
 4. **参照タグを配る。** 版上げの共有化と、`release/<番号>`の公開PRに対応した`reusable-issue-labels.yml`は
    `workflows/v57`から使える（`v56`には含まれない）。タグは`main`の先端から切るので、
    developからmainへリリースしてから配る
+
+### 切り替えの手順（#5919）
+
+一覧にあるリポジトリは、次の順で切り替える。①②は設定＞フリート運用の画面から行い、リポジトリごとのIssueは立てない。
+
+1. **参照タグを`workflows/v57`以上へ配る**（「新しいタグを切って配る」または既存タグの配布）。`issue-labels.yml`が
+   `v56`以前だと公開PRの進捗連携が動かないので、切り替えの確認（`setPublishFlowEnabled`）が拒む
+2. **版上げcallerを配る**（「不足・破損しているワークフローを配る」。`release-flow-version.yml`が不足に挙がる）。
+   `propagate-repair-workflows.sh`が雛形`.github/templates/callers/release-flow-version.yml`から作り、参照タグは
+   既存の修復callerから、`version-file`・`version-query`・`bump-command`は`release-develop-to-main.yml`から写す。
+   配布PRは自動マージされないので、各リポジトリで中身を確かめてマージする
+3. **公開画面で新方式へ切り替える**。callerと参照タグが揃っていなければ、理由を出して拒む
+4. **初回の公開を通す**。版上げは依存をインストールせずに動くので、`bump-command`が依存を読むスクリプトを呼ぶ
+   アプリはここで確かめる。問題が出たリポジトリだけIssueにする
+
+**新しく立ち上げたアプリ**は一覧に無いので、`PUBLISH_FLOW_REPOSITORIES`へ足すPRが別途要る（固定の一覧で対象を
+決めているため。画面は`supportsPublishFlow`で切り替えのボタンを出し分ける）。callerは上の②で配れる。
 
 ### 版上げのcaller
 

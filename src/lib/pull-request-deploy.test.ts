@@ -52,6 +52,7 @@ describe("resolvePullRequestDeployStatus", () => {
   it("未マージのPRは判定しない（nullを返す）", () => {
     expect(
       resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
         pullRequest: target({ merged: false, mergedAt: null }),
         releases: [release()],
         deployRun: deployRun(),
@@ -62,6 +63,7 @@ describe("resolvePullRequestDeployStatus", () => {
 
   it("developへマージ済みで、まだ運んだリリースが無ければdevelop-only", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target({ mergedAt: "2026-08-16T11:30:00Z" }),
       releases: [release()],
       deployRun: deployRun(),
@@ -79,6 +81,7 @@ describe("resolvePullRequestDeployStatus", () => {
   // 無いのに中身はすべてmainにある。運び手が見つからないだけで「本番未反映」と言わない
   it("developの中身がmainに入りきっていれば、運び手が無くてもdeployed（版は出さない）", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target({ mergedAt: "2026-08-16T11:30:00Z" }),
       releases: [release()],
       deployRun: deployRun(),
@@ -95,6 +98,7 @@ describe("resolvePullRequestDeployStatus", () => {
 
   it("マージ後の最初のリリースが運び、そのデプロイが成功していればdeployed（版とログURL付き）", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target(),
       releases: [
         release({ number: 90, title: "v4.0.0をmainへリリースする", mergedAt: "2026-08-16T09:00:00Z" }),
@@ -115,6 +119,7 @@ describe("resolvePullRequestDeployStatus", () => {
   // 入った作業はその版には乗らない。マージ時刻で比べていたころは「本番反映」と出ていた
   it("リリースPRが開いている間にdevelopへ入ったPRは、その版で運ばれたと判定しない", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target({ mergedAt: "2026-08-16T10:30:00Z" }),
       releases: [
         release({ createdAt: "2026-08-16T10:00:00Z", mergedAt: "2026-08-16T11:00:00Z" }),
@@ -127,6 +132,7 @@ describe("resolvePullRequestDeployStatus", () => {
 
   it("headがdevelopのリリースPRは、従来どおりマージ時刻で運び手を決める", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target({ mergedAt: "2026-08-16T10:30:00Z" }),
       releases: [
         release({
@@ -143,6 +149,7 @@ describe("resolvePullRequestDeployStatus", () => {
 
   it("デプロイが実行中ならrunning", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target(),
       releases: [release()],
       deployRun: deployRun({ status: "in_progress", conclusion: null }),
@@ -154,6 +161,7 @@ describe("resolvePullRequestDeployStatus", () => {
 
   it("デプロイが失敗していればfailed（mainには入っているが本番には出ていない）", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target(),
       releases: [release()],
       deployRun: deployRun({ conclusion: "failure" }),
@@ -164,6 +172,7 @@ describe("resolvePullRequestDeployStatus", () => {
 
   it("リリースのマージより後の実行がまだ現れていなければwaiting", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target(),
       releases: [release({ mergedAt: "2026-08-16T11:55:00Z" })],
       deployRun: deployRun({ createdAt: "2026-08-16T09:00:00Z" }),
@@ -179,6 +188,7 @@ describe("resolvePullRequestDeployStatus", () => {
 
   it("待ち続けて15分を過ぎたら判定を諦める（deploy.ymlがpushで走らないリポジトリ）", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target(),
       releases: [release({ mergedAt: "2026-08-16T11:00:00Z" })],
       deployRun: deployRun({ createdAt: "2026-08-16T09:00:00Z" }),
@@ -189,6 +199,7 @@ describe("resolvePullRequestDeployStatus", () => {
 
   it("後続のリリースが既に出ている古いPRは、最新の実行を見ずにdeployedとする", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target({ mergedAt: "2026-08-15T10:00:00Z" }),
       releases: [
         release({ number: 90, title: "v4.0.0をmainへリリースする", mergedAt: "2026-08-15T12:00:00Z" }),
@@ -208,6 +219,7 @@ describe("resolvePullRequestDeployStatus", () => {
 
   it("mainをbaseとするPR（リリースPR自身）は、自分のマージをmain到達として扱う", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target({
         number: 100,
         title: "v4.1.0をmainへリリースする",
@@ -229,6 +241,7 @@ describe("resolvePullRequestDeployStatus", () => {
   it("deploy.ymlの実行を1件も取れないリポジトリでは判定しない", () => {
     expect(
       resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
         pullRequest: target(),
         releases: [release()],
         deployRun: null,
@@ -240,6 +253,7 @@ describe("resolvePullRequestDeployStatus", () => {
   it("mainへのマージを1件も取れていない場合は、develop止まりと言い切らない", () => {
     expect(
       resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
         pullRequest: target(),
         releases: [],
         deployRun: deployRun(),
@@ -250,6 +264,7 @@ describe("resolvePullRequestDeployStatus", () => {
 
   it("バージョンを読み取れないタイトルのリリースでも状態は返す", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target(),
       releases: [release({ title: "本番へ反映する" })],
       deployRun: deployRun(),
@@ -275,6 +290,7 @@ describe("isPendingPullRequestDeployStatus", () => {
 describe("新方式の公開PRを運び手として扱う（#5901）", () => {
   it("通常公開は作成時刻で凍結し、それより後にdevelopへ入った作業は運ばない", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target({ mergedAt: "2026-08-16T10:50:00Z" }),
       releases: [
         release({ title: "リリース: release/5", headRef: "release/5", createdAt: "2026-08-16T10:30:00Z", mergedAt: "2026-08-16T11:00:00Z" }),
@@ -287,6 +303,7 @@ describe("新方式の公開PRを運び手として扱う（#5901）", () => {
 
   it("hotfixの公開はdevelopの作業の運び手にしない", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target({ mergedAt: "2026-08-16T10:00:00Z" }),
       releases: [
         release({ title: "本番の修正: release/6", headRef: "release/6", createdAt: "2026-08-16T10:30:00Z", mergedAt: "2026-08-16T11:00:00Z" }),
@@ -299,6 +316,7 @@ describe("新方式の公開PRを運び手として扱う（#5901）", () => {
 
   it("通常公開の作成前にdevelopへ入った作業は、その公開が運ぶ", () => {
     const status = resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
       pullRequest: target({ mergedAt: "2026-08-16T10:00:00Z" }),
       releases: [
         release({ number: 200, title: "リリース: release/5", headRef: "release/5", createdAt: "2026-08-16T10:30:00Z", mergedAt: "2026-08-16T11:00:00Z" }),
@@ -307,5 +325,41 @@ describe("新方式の公開PRを運び手として扱う（#5901）", () => {
       now: NOW,
     });
     expect(status).toMatchObject({ kind: "deployed", releasePullRequestNumber: 200 });
+  });
+});
+
+describe("新方式の公開の版と、公開から外した変更（#5922）", () => {
+  const publish = release({ number: 200, title: "リリース: release/5", headRef: "release/5", createdAt: "2026-08-16T10:30:00Z", mergedAt: "2026-08-16T11:00:00Z" });
+  const next = release({ number: 201, title: "リリース: release/6", headRef: "release/6", createdAt: "2026-08-16T11:30:00Z", mergedAt: "2026-08-16T11:40:00Z" });
+  const publications = [
+    { pullRequestNumber: 200, version: "4.2.0", droppedPullRequests: [42] },
+    { pullRequestNumber: 201, version: "4.3.0", droppedPullRequests: [] },
+  ];
+  const resolve = (input: Partial<Parameters<typeof resolvePullRequestDeployStatus>[0]>) =>
+    resolvePullRequestDeployStatus({
+      repositoryFullName: "guchi-apps/issue-deck",
+      pullRequest: target(),
+      releases: [publish],
+      publications,
+      deployRun: deployRun(),
+      now: NOW,
+      ...input,
+    });
+
+  it("タイトルに版が無い公開PRは、公開の記録の版を出す", () => {
+    expect(resolve({ pullRequest: target({ number: 43 }) })).toMatchObject({ kind: "deployed", version: "4.2.0" });
+  });
+
+  it("公開から外した変更は、中身がmainに揃っていても本番反映にしない", () => {
+    expect(resolve({ developContentInMain: true })?.kind).toBe("develop-only");
+  });
+
+  it("developへ戻した後に凍結した公開が運ぶ", () => {
+    const developPullRequests = [{ title: "公開で外した変更をdevelopへ戻す（release/5）", mergedAt: "2026-08-16T11:10:00Z" }];
+    expect(resolve({ releases: [publish, next], developPullRequests, deployRun: deployRun({ createdAt: "2026-08-16T11:41:00Z" }) })).toMatchObject({ version: "4.3.0", releasePullRequestNumber: 201 });
+  });
+
+  it("戻した記録が無いまま次の公開が出ていれば、どちらとも言わない", () => {
+    expect(resolve({ releases: [publish, next] })).toBeNull();
   });
 });

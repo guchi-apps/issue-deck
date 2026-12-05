@@ -1497,7 +1497,7 @@ GitHubのマージ事実は古いpreparing/awaiting_approvalより優先して�
 
 「公開する」の1回で本番反映と稼働確認まで終える作り直し。**旧方式は残し、切り替えはリポジトリ単位**
 （`PublishFlowSetting`。切り替えられるのは`src/lib/publish-flow/branch.ts`の一覧にあるリポジトリだけで、
-issue-deckとmorrow〈#5881〉。広げ方は[publish-flow-rollout.md](../publish-flow-rollout.md)）。切り替え中は旧方式の開始（画面・`/release`・`/release/preparation`・`/release/rc`の`create`）、
+issue-deck・morrow〈#5881〉と、棚卸しで対象にした9件〈#5919〉。広げ方は[publish-flow-rollout.md](../publish-flow-rollout.md)）。切り替え中は旧方式の開始（画面・`/release`・`/release/preparation`・`/release/rc`の`create`）、
 公開PRの手動マージ、公開ブランチの自動修復を拒む。進行中の公開があるとき・main向けPRが開いているときは切り替えられない。
 
 ### 記録と進め方
@@ -1528,6 +1528,12 @@ issue-deckとmorrow〈#5881〉。広げ方は[publish-flow-rollout.md](../publis
 - **共有workflow（`reusable-issue-labels.yml`）は、新方式の公開PR（head=`release/<番号>`）では本文の`## 対象issue`だけを
   `Release`・`Done`の対象にする**（#5744）。空（修正だけの公開など）は対象なしで、Project Statusからは探さない
 - 稼働確認は`deploy.yml`に版照合（`app-version`）がある場合だけ対応する（他アプリへ広げるのは#5716）
+- **版ファイルの場所と読み方は、developの版上げcallerの`version-file`・`version-query`に従う**（#5919。無ければ
+  `package.json`・`.version`）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・
+  前の版の読み取り（`recovery.ts`）が同じ設定を使う。kurashioの`frontend/package.json`のため
+- **切り替えの確認**（`setPublishFlowEnabled`）は、版上げcallerと参照先の本体（#5886）に加えて、`issue-labels.yml`の
+  参照タグが`workflows/v57`以上であることを見る（#5919）。古いタグのままだと公開PR（`release/<番号>`）のマージで
+  Issueが`Release`・`Done`へ進まない
 
 ### 自動修正と質問（#5714）
 
@@ -1617,7 +1623,7 @@ issue-deckとmorrow〈#5881〉。広げ方は[publish-flow-rollout.md](../publis
 - **新方式に切り替えたリポジトリ**は、リポジトリ画面の先頭に`PublishRepositoryScreen`
   （`src/components/dashboard/publish/`）を出し、公開前（未公開の変更・「公開する」）／進行中（5工程・点検・
   中止）／あなたの番（質問と選択肢・確認）／完了（公開した版と内容・起票した作業）を同じ場所で切り替える。
-  従来の流れ図（作業中のブランチ・版ごとの束）は「詳細」に畳み、旧方式の「次のリリース」カード・準備の帯は出さない。
+  従来の流れ図（作業中のブランチ・版ごとの束）は「作業中のPR・過去の版」に畳み（閉じたまま作業中・未マージPRの件数を出す。#5925）、旧方式の「次のリリース」カード・準備の帯は出さない。
   一覧の行には同じ状態のピルが出る
 - **旧方式のリポジトリ**は従来どおりの節を出す（同じリポジトリで新旧を同時に動かさないため、混ぜない）
 - **公開するPR**（#5904）: 進行中・あなたの番は、「その他の操作」を含む枠の下・履歴の上に、この公開の対象
@@ -1651,7 +1657,16 @@ issue-deckとmorrow〈#5881〉。広げ方は[publish-flow-rollout.md](../publis
   「公開画面で確認」と出す。マージ待ち・ベルに出すのは、あなたの番のときだけ。PR一覧の集約CI（全チェックのまとめ）は見ない。
   版上げ前は`version-tag-check`が必ず落ちる（版がまだ既存タグと同じため）ので、「CI失敗」と出ると公開画面の点検
   （版上げ前はこのチェックを除く）と食い違うため。カードのCI・コード・競合のマスと、詳細の「マージする」も出さず、
-  公開画面へ案内する。判定は`src/lib/pull-request-publication.ts`
+  公開画面へ案内する。表示の判定は`src/lib/pull-request-publication.ts`
+- **公開PRかどうかの判定は`isPublishPullRequest`（`src/lib/publish-flow/branch.ts`）の1か所**（#5922）。ブランチ名に加えて
+  `supportsPublishFlow`を見るので、対象外のリポジトリの`release/<数字>`は通常のPRのまま。AIDE向け開発状況サマリも
+  同じ判定で、公開PRの集約CIは失敗に数えず、あなたの番だけを人のマージ待ちに数える
+- **「公開から外した」変更は、その版で公開済みにしない**（#5922）。ブランチ画面とPR詳細の本番反映表示は、適用済みの
+  `drop`修正にあるPR番号をその公開の運び手から除く（`findCarryingRelease`）。戻すPR（`publishReapplyTitle`のタイトル）が
+  developへマージされた後に凍結した公開が運ぶ。戻した記録が見つからないまま次の公開が出ていれば、版は言わない。
+  戻すPRを自動で作れず人が手で戻した場合もここに当たる
+- **版は公開の記録から引く**（#5922）。公開PRのタイトルには版が無い。本番の版（「本番 v…」）は、直近の通常公開より後に
+  mainへ入った修正だけの公開（hotfix）の版まで進める
 
 ### 本番復旧（#5715）
 

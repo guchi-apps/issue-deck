@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { isPublishPullRequest, publicationKey } from "@/lib/pull-request-publication";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
+import { publicationKey } from "@/lib/pull-request-publication";
 import type { PullRequestPublicationState } from "@/types/pull-request";
 
 /**

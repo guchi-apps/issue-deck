@@ -11,6 +11,7 @@ import {
   buildReleaseCheckLineIndex,
   countUncheckedReleases,
   hasReachedReleaseCheckSince,
+  resolveReleaseCheckLineState,
   resolveReleaseCheckLineStatus,
   resolveReleaseCheckStatus,
   selectUncheckedReleases,
@@ -293,9 +294,41 @@ describe("取り直しの応答への上乗せ（#3797）", () => {
     expect(
       overlayReleaseCheckLineToggles(
         [other],
-        [{ target: lineTarget, checked: true, settledSeq: null }],
+        [{ target: lineTarget, state: "checked", settledSeq: null }],
         now,
       ),
     ).toEqual([other, { ...lineTarget, checkedAt: now.toISOString() }]);
+  });
+
+  it("確認済みの行を「確認しない」へ変えた操作も上乗せする（#5920）", () => {
+    const lineTarget = { ...target, lineKey: "#12" };
+    const record = { ...lineTarget, checkedAt: "2026-10-01T00:00:00.000Z" };
+    expect(
+      overlayReleaseCheckLineToggles([record], [{ target: lineTarget, state: "skipped", settledSeq: null }], now),
+    ).toEqual([{ ...lineTarget, checkedAt: now.toISOString(), skipped: true }]);
+  });
+});
+
+describe("resolveReleaseCheckLineState（#5920）", () => {
+  const lineTarget = { repoFullName: "o/r", tagName: "v1", lineKey: "#1" };
+  it("記録が無ければ未確認、skipped付きなら確認しない、それ以外は確認済み", () => {
+    expect(resolveReleaseCheckLineState(lineTarget, buildReleaseCheckLineIndex([]))).toBe("unchecked");
+    expect(
+      resolveReleaseCheckLineState(lineTarget, buildReleaseCheckLineIndex([{ ...lineTarget, checkedAt: "x" }])),
+    ).toBe("checked");
+    expect(
+      resolveReleaseCheckLineState(
+        lineTarget,
+        buildReleaseCheckLineIndex([{ ...lineTarget, checkedAt: "x", skipped: true }]),
+      ),
+    ).toBe("skipped");
+  });
+
+  it("applyReleaseCheckLineToggleは3状態を受け、確認しないの記録にはskippedを付ける", () => {
+    const now = new Date("2026-12-05T00:00:00.000Z");
+    expect(applyReleaseCheckLineToggle([], lineTarget, "skipped", now)).toEqual([
+      { ...lineTarget, checkedAt: now.toISOString(), skipped: true },
+    ]);
+    expect(applyReleaseCheckLineToggle([{ ...lineTarget, checkedAt: "x", skipped: true }], lineTarget, "unchecked", now)).toEqual([]);
   });
 });

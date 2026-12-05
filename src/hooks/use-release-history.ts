@@ -9,8 +9,11 @@ import {
   isReleaseToggleUnsettled,
   overlayReleaseCheckLineToggles,
   overlayReleaseCheckToggles,
+  type PendingReleaseLineToggle,
   type PendingReleaseToggle,
+  type ReleaseLineCheckState,
   type ReleaseCheckLineRecord,
+  type ReleaseLineToggleHandler,
   type ReleaseLineToggleTarget,
   type ReleaseCheckRecord,
 } from "@/lib/release-check";
@@ -86,13 +89,13 @@ function lineSaveErrorMessage(code: string | undefined, status: number): string 
 function applyLineToggleToHistory(
   historyRef: { current: ReleaseHistoryState | null },
   target: CheckLineTarget,
-  checked: boolean,
+  state: ReleaseLineCheckState,
 ) {
   const current = historyRef.current;
   if (!current) return;
   historyRef.current = {
     ...current,
-    checkLineRecords: applyReleaseCheckLineToggle(current.checkLineRecords, target, checked),
+    checkLineRecords: applyReleaseCheckLineToggle(current.checkLineRecords, target, state),
   };
 }
 
@@ -122,10 +125,7 @@ type UseReleaseHistoryResult = {
     checked: boolean,
   ) => Promise<void>;
   /** 箇条書き1行を確認済み／未確認へ切り替える（#2982） */
-  setReleaseLineChecked: (
-    target: ReleaseLineToggleTarget,
-    checked: boolean,
-  ) => Promise<void>;
+  setReleaseLineChecked: ReleaseLineToggleHandler;
 };
 
 /**
@@ -175,7 +175,7 @@ export function useReleaseHistory(enabled: boolean): UseReleaseHistoryResult {
   // 取得の開始と保存の完了に振る通し番号。応答へ上乗せが要るかの判定に使う
   const seqRef = useRef(0);
   const pendingChecksRef = useRef(new Map<string, PendingReleaseToggle<CheckTarget>>());
-  const pendingLinesRef = useRef(new Map<string, PendingReleaseToggle<CheckLineTarget>>());
+  const pendingLinesRef = useRef(new Map<string, PendingReleaseLineToggle<CheckLineTarget>>());
 
   // 更新ボタン・保存の競合後の取り直しは、写しを使わず全件をGitHubから取り直す（#5392）。
   // 画面を開いただけの取得は、サーバーが鮮度内の写しを返す
@@ -358,19 +358,27 @@ export function useReleaseHistory(enabled: boolean): UseReleaseHistoryResult {
     }
   }, []);
 
-  const setReleaseLineChecked = useCallback(async (target: CheckLineTarget, checked: boolean) => {
+  const setReleaseLineChecked = useCallback(async (
+    target: CheckLineTarget,
+    stateOrChecked: ReleaseLineCheckState | boolean,
+    previous?: ReleaseLineCheckState,
+  ) => {
+    const state: ReleaseLineCheckState =
+      stateOrChecked === true ? "checked" : stateOrChecked === false ? "unchecked" : stateOrChecked;
+    // 保存に失敗したときに戻す先。呼び出し側が分からなければ従来どおり反対の状態へ戻す
+    const revertTo: ReleaseLineCheckState = previous ?? (state === "unchecked" ? "checked" : "unchecked");
     const key = checkLineKey(target);
-    const toggle: PendingReleaseToggle<CheckLineTarget> = { target, checked, settledSeq: null };
+    const toggle: PendingReleaseLineToggle<CheckLineTarget> = { target, state, settledSeq: null };
     pendingLinesRef.current.set(key, toggle);
-    setCheckLineRecords((prev) => applyReleaseCheckLineToggle(prev, target, checked));
-    applyLineToggleToHistory(historyRef, target, checked);
+    setCheckLineRecords((prev) => applyReleaseCheckLineToggle(prev, target, state));
+    applyLineToggleToHistory(historyRef, target, state);
     setError(null);
 
     try {
       const res = await fetch("/api/repositories/release-check-lines", {
-        method: checked ? "POST" : "DELETE",
+        method: state === "unchecked" ? "DELETE" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(target),
+        body: JSON.stringify(state === "unchecked" ? target : { ...target, state }),
       });
       if (!res.ok) {
         const json: { error?: string } = await res.json().catch(() => ({}));
@@ -380,8 +388,8 @@ export function useReleaseHistory(enabled: boolean): UseReleaseHistoryResult {
     } catch (err) {
       if (pendingLinesRef.current.get(key) !== toggle) return;
       pendingLinesRef.current.delete(key);
-      setCheckLineRecords((prev) => applyReleaseCheckLineToggle(prev, target, !checked));
-      applyLineToggleToHistory(historyRef, target, !checked);
+      setCheckLineRecords((prev) => applyReleaseCheckLineToggle(prev, target, revertTo));
+      applyLineToggleToHistory(historyRef, target, revertTo);
       setError(clientErrorMessage(err));
       // GitHub本文が正なので、失敗したときは本文の最新状態を取り直して画面を揃える（同時編集の反映）
       refresh();

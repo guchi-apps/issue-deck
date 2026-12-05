@@ -26,7 +26,8 @@ vi.mock("@/lib/github/release-api", () => ({
 import { loadPublishFlowView, setPublishFlowEnabled } from "@/lib/publish-flow/view";
 
 const CALLER = "guchi-apps/morrow/.github/workflows/release-flow-version.yml@develop";
-const REUSABLE = "guchi-apps/issue-deck/.github/workflows/reusable-release-flow-version.yml@workflows/v57";
+const LABELS = "guchi-apps/morrow/.github/workflows/issue-labels.yml@develop";
+const REUSABLE ="guchi-apps/issue-deck/.github/workflows/reusable-release-flow-version.yml@workflows/v57";
 const remoteCaller = { kind: "found" as const, text: "jobs:\n  bump:\n    uses: guchi-apps/issue-deck/.github/workflows/reusable-release-flow-version.yml@workflows/v57\n" };
 
 beforeEach(() => {
@@ -61,6 +62,20 @@ describe("setPublishFlowEnabled（#5886）", () => {
     store.files.clear();
     expect(await setPublishFlowEnabled("guchi-apps/morrow", false, "u1")).toEqual({ ok: true });
     expect(store.upsert).toHaveBeenCalledTimes(2);
+  });
+
+  it("issue-labels.ymlの参照タグがv57より古ければ切り替えない（#5919）", async () => {
+    store.files.set(CALLER, remoteCaller);
+    store.files.set(REUSABLE, { kind: "found", text: "on: workflow_call" });
+    const labels = (tag: string) => ({
+      kind: "found" as const,
+      text: `jobs:\n  labels:\n    uses: guchi-apps/issue-deck/.github/workflows/reusable-issue-labels.yml@workflows/${tag}\n`,
+    });
+    store.files.set(LABELS, labels("v56"));
+    expect(await setPublishFlowEnabled("guchi-apps/morrow", true, "u1")).toMatchObject({ ok: false, message: expect.stringContaining("workflows/v56") });
+    expect(store.upsert).not.toHaveBeenCalled();
+    store.files.set(LABELS, labels("v57"));
+    expect(await setPublishFlowEnabled("guchi-apps/morrow", true, "u1")).toEqual({ ok: true });
   });
 });
 
