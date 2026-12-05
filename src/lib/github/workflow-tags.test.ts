@@ -522,6 +522,8 @@ describe("collectWorkflowTags", () => {
       "claude-conflict-resolve.yml",
       "claude-pr-repair.yml",
       "claude-review-develop.yml",
+      // 旧方式のリリースcallerがあるので、新方式の版上げも不足に挙がる（#5919）
+      "release-flow-version.yml",
     ]);
   });
 

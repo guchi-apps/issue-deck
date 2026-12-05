@@ -85,10 +85,11 @@ export function isVersionOnlyDiff(
   files: readonly string[],
   patches: Readonly<Record<string, string>>,
   version: string,
+  versionFile = "package.json",
 ): boolean {
-  if (!files.includes("package.json")) return false;
+  if (!files.includes(versionFile)) return false;
   return files.every((path) => {
-    const category = categorizeChangedFile(path, { versionFile: "package.json" });
+    const category = categorizeChangedFile(path, { versionFile });
     if (category === "version" || category === "changelog") return true;
     return category === "ios_version" && isIosVersionLinesOnlyPatch(patches[path], version);
   });

@@ -32,7 +32,15 @@ import {
 } from "@/lib/github/release-api";
 import { dispatchWorkflow } from "@/lib/github/workflow-dispatch";
 import type { BumpKind } from "@/lib/semver-bump";
-import { PUBLISH_VERSION_WORKFLOW, publishBranchName, publishPullRequestTitle, publishVersionRunTitle, supportsPublishFlow } from "@/lib/publish-flow/branch";
+import {
+  parsePublishVersionSettings,
+  PUBLISH_VERSION_WORKFLOW,
+  publishBranchName,
+  publishPullRequestTitle,
+  publishVersionRunTitle,
+  type PublishVersionSettings,
+  supportsPublishFlow,
+} from "@/lib/publish-flow/branch";
 import {
   type CheckResult,
   decideDeployStep,
@@ -181,8 +189,18 @@ async function moveTo(
   return "continue";
 }
 
-async function readVersion(ctx: Context, sha: string): Promise<string | null> {
-  return readVersionFromText(await fetchFileTextAtRef(ctx.owner, ctx.repo, "package.json", sha, ctx.token), ".version");
+/**
+ * 版ファイルの設定（#5919）。developの版上げcallerの`version-file`・`version-query`を読む。
+ * 公開の前提はdevelopのcallerなので、版を読むSHA（mainなど）にcallerが無くても同じ設定を使う
+ */
+async function readVersionSettings(ctx: Context): Promise<PublishVersionSettings> {
+  const caller = await fetchFileTextAtRef(ctx.owner, ctx.repo, `.github/workflows/${PUBLISH_VERSION_WORKFLOW}`, "develop", ctx.token);
+  return parsePublishVersionSettings(caller);
+}
+
+async function readVersion(ctx: Context, sha: string, settings?: PublishVersionSettings): Promise<string | null> {
+  const { versionFile, versionQuery } = settings ?? (await readVersionSettings(ctx));
+  return readVersionFromText(await fetchFileTextAtRef(ctx.owner, ctx.repo, versionFile, sha, ctx.token), versionQuery);
 }
 
 /** リリースブランチとmain向けPRを用意する。途中で失敗しても、同じ呼び出しをやり直せる */
@@ -416,7 +434,8 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
 }
 
 async function runVersion(ctx: Context, publication: Publication, head: string, base: string): Promise<Tick> {
-  const [headVersion, mainVersion] = await Promise.all([readVersion(ctx, head), readVersion(ctx, base)]);
+  const settings = await readVersionSettings(ctx);
+  const [headVersion, mainVersion] = await Promise.all([readVersion(ctx, head, settings), readVersion(ctx, base, settings)]);
   const headTagExists = headVersion
     ? (await fetchTagRefs(ctx.owner, ctx.repo, ctx.token, `v${headVersion}`)).some((t) => t.ref === `refs/tags/v${headVersion}`)
     : false;
@@ -828,13 +847,14 @@ async function tick(ctx: Context, publication: Publication): Promise<Tick> {
     // 版ファイルと更新履歴だけが積まれた場合は最終確認へ。それ以外が混ざれば点検へ戻す。
     // baseが変わった場合はheadが同じでも別の候補なので、必ず点検し直す
     const baseMoved = publication.baseSha !== null && base !== publication.baseSha;
-    const version = !baseMoved && publication.checkedSha ? await readVersion(ctx, head) : null;
+    const settings = !baseMoved && publication.checkedSha ? await readVersionSettings(ctx) : null;
+    const version = settings ? await readVersion(ctx, head, settings) : null;
     let versionOnly = false;
     if (!baseMoved && publication.checkedSha && head !== publication.checkedSha && version) {
       const diff = await compareBranches(ctx.owner, ctx.repo, publication.checkedSha, head, ctx.token);
       if (diff?.files) {
         const patches = await fetchComparePatches(ctx.owner, ctx.repo, publication.checkedSha, head, ctx.token);
-        versionOnly = isVersionOnlyDiff(diff.files.map((f) => f.filename), patches, version);
+        versionOnly = isVersionOnlyDiff(diff.files.map((f) => f.filename), patches, version, settings?.versionFile);
       }
     }
     const shas = { headSha: head, baseSha: base };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parsePublishVersionCaller } from "@/lib/publish-flow/branch";
+import { checkIssueLabelsCallerTag, parsePublishVersionCaller, parsePublishVersionSettings } from "@/lib/publish-flow/branch";
 
 describe("parsePublishVersionCaller（#5886）", () => {
   it("同じリポジトリの本体を呼ぶcaller（issue-deck自身）", () => {
@@ -14,5 +14,33 @@ describe("parsePublishVersionCaller（#5886）", () => {
 
   it("本体を呼んでいない・コメントに書いただけのものは呼んでいない扱い", () => {
     expect(parsePublishVersionCaller("# uses: ./.github/workflows/reusable-release-flow-version.yml\njobs:\n  bump:\n    uses: ./.github/workflows/other.yml\n")).toEqual({ kind: "none" });
+  });
+});
+
+describe("parsePublishVersionSettings（#5919）", () => {
+  it("callerの`with:`から版ファイルと読み方を読む", () => {
+    const text = "    with:\n      branch: x\n      version-file: frontend/package.json\n      version-query: \".version\"\n";
+    expect(parsePublishVersionSettings(text)).toEqual({ versionFile: "frontend/package.json", versionQuery: ".version" });
+  });
+
+  it("書かれていない・読めないときは既定値", () => {
+    expect(parsePublishVersionSettings("    with:\n      branch: x\n")).toEqual({ versionFile: "package.json", versionQuery: ".version" });
+    expect(parsePublishVersionSettings(null)).toEqual({ versionFile: "package.json", versionQuery: ".version" });
+  });
+});
+
+describe("checkIssueLabelsCallerTag（#5919）", () => {
+  const caller = (ref: string) => `jobs:\n  labels:\n    uses: guchi-apps/issue-deck/.github/workflows/reusable-issue-labels.yml@${ref}\n`;
+
+  it("v57より古いタグは理由を返す", () => {
+    expect(checkIssueLabelsCallerTag(caller("workflows/v56"))).toContain("workflows/v56");
+  });
+
+  it("v57以上・タグ以外の参照・ローカル参照・callerが無いときは判定しない", () => {
+    expect(checkIssueLabelsCallerTag(caller("workflows/v57"))).toBeNull();
+    expect(checkIssueLabelsCallerTag(caller("workflows/v120"))).toBeNull();
+    expect(checkIssueLabelsCallerTag(caller("main"))).toBeNull();
+    expect(checkIssueLabelsCallerTag("    uses: ./.github/workflows/reusable-issue-labels.yml\n")).toBeNull();
+    expect(checkIssueLabelsCallerTag(null)).toBeNull();
   });
 });

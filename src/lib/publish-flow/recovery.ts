@@ -5,6 +5,7 @@ import { sanitizeDeployLog, tailDeployLog } from "@/lib/claude/deploy-failure-an
 import { fetchWorkflowJobLogs, fetchWorkflowRunJobs } from "@/lib/github/actions-api";
 import { compareBranches } from "@/lib/github/branches-api";
 import { fetchFileTextAtRef, fetchTagRefs } from "@/lib/github/release-api";
+import { parsePublishVersionSettings, PUBLISH_VERSION_WORKFLOW } from "@/lib/publish-flow/branch";
 import { decideRollback, isRollbackCapableWorkflow, type RollbackPlan } from "@/lib/publish-flow/recovery-decide";
 import { readVersionFromText } from "@/lib/release-finalize";
 
@@ -42,9 +43,13 @@ export async function planRollback(ctx: Context, input: { baseSha: string | null
   if (!capable || !input.baseSha) {
     return decideRollback({ capable, previousVersion: null, previousTagExists: false, changedFiles: null });
   }
+  // 版ファイルの場所は版上げcallerに従う（#5919）
+  const { versionFile, versionQuery } = parsePublishVersionSettings(
+    await fetchFileTextAtRef(ctx.owner, ctx.repo, `.github/workflows/${PUBLISH_VERSION_WORKFLOW}`, "develop", ctx.token),
+  );
   const previousVersion = readVersionFromText(
-    await fetchFileTextAtRef(ctx.owner, ctx.repo, "package.json", input.baseSha, ctx.token),
-    ".version",
+    await fetchFileTextAtRef(ctx.owner, ctx.repo, versionFile, input.baseSha, ctx.token),
+    versionQuery,
   );
   const tag = previousVersion ? `v${previousVersion}` : null;
   const previousTagExists = tag
