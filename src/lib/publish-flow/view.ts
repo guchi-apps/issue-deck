@@ -1,8 +1,16 @@
 /** 新方式の公開フロー（#5713）の画面用の読み出しと切り替え */
 import { db } from "@/lib/db";
 import { getInstallationToken } from "@/lib/github/app-auth";
-import { fetchOpenPullRequestsForBase } from "@/lib/github/release-api";
-import { supportsPublishFlow } from "@/lib/publish-flow/branch";
+import { fetchOpenPullRequestsForBase, fetchRepositoryFileText } from "@/lib/github/release-api";
+import {
+  parsePublishVersionCaller,
+  PUBLISH_CALLER_MISSING_MESSAGE,
+  PUBLISH_CALLER_NO_REUSABLE_MESSAGE,
+  PUBLISH_VERSION_REUSABLE_PATH,
+  PUBLISH_VERSION_WORKFLOW,
+  publishCallerRefMissingMessage,
+  supportsPublishFlow,
+} from "@/lib/publish-flow/branch";
 import { autoFixRounds, FIX_COST_LIMIT_USD, MAX_AUTO_FIX_ROUNDS, spentFixCost } from "@/lib/publish-flow/fix-decide";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import { resolveStepTimes, STEP_EVENT_TYPES } from "@/lib/publish-flow/journey";
@@ -103,6 +111,30 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
   return { available: true, enabled, publication };
 }
 
+function readFailure(fetched: { status: number | null; cause?: string }): string {
+  return `版上げのcallerを確かめられませんでした（${fetched.cause ?? `GitHub API ${fetched.status ?? "通信失敗"}`}）。時間をおいて切り替えてください`;
+}
+
+/**
+ * 版上げcaller（`release-flow-version.yml`）がdevelopにあり、参照先に共有の版上げworkflowがあるか（#5886）。
+ * 一覧（`PUBLISH_FLOW_REPOSITORIES`）へ足しただけでは、callerの追加や参照タグの配布が済んでいないことがある。
+ * 切り替えてから版上げを起動できないと、点検に合格した公開が版上げで止まるため、切り替えの時点で拒む。
+ * 問題が無ければnull、あれば利用者向けの理由
+ */
+async function checkPublishVersionCaller(owner: string, repo: string, token: string): Promise<string | null> {
+  const caller = await fetchRepositoryFileText(owner, repo, `.github/workflows/${PUBLISH_VERSION_WORKFLOW}`, "develop", token);
+  if (caller.kind === "missing") return PUBLISH_CALLER_MISSING_MESSAGE;
+  if (caller.kind === "error") return readFailure(caller);
+  const target = parsePublishVersionCaller(caller.text);
+  if (target.kind === "none") return PUBLISH_CALLER_NO_REUSABLE_MESSAGE;
+  if (target.kind === "local") return null;
+  const [targetOwner, targetRepo] = target.repository.split("/");
+  const reusable = await fetchRepositoryFileText(targetOwner, targetRepo, PUBLISH_VERSION_REUSABLE_PATH, target.ref, token);
+  if (reusable.kind === "missing") return publishCallerRefMissingMessage(target);
+  if (reusable.kind === "error") return readFailure(reusable);
+  return null;
+}
+
 /** 切り替え。新旧を同じリポジトリで同時に動かさないよう、どちらかが進行中なら拒む */
 export async function setPublishFlowEnabled(
   repositoryFullName: string,
@@ -120,6 +152,8 @@ export async function setPublishFlowEnabled(
     if (open.length > 0) {
       return { ok: false, message: `main向けのPR（#${open[0].number}）が開いています。旧方式のリリースを終えてから切り替えてください` };
     }
+    const caller = await checkPublishVersionCaller(repository.ownerLogin, repository.name, token);
+    if (caller) return { ok: false, message: caller };
   }
   await db.publishFlowSetting.upsert({
     where: { repositoryFullName },

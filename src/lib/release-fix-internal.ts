@@ -69,6 +69,14 @@ export function isInternalStopReason(value: unknown): value is InternalStopReaso
   return value === "budget_reached" || value === "recurring_finding" || value === "no_progress" || value === "environment" || value === "needs_decision";
 }
 
+/**
+ * 未解決の指摘が無くなれば原因が消える一時停止（停滞）か。指摘の受け入れ（`acceptInternalFinding`）が解くのはこれだけで、
+ * 予算・環境・判断による一時停止は再開の操作が要る（#5886）
+ */
+export function isStallPause(kind: string | null | undefined): boolean {
+  return kind === "recurring_finding" || kind === "no_progress";
+}
+
 export type InternalGateBlocker =
   | "no_review"
   | "review_target_changed"

@@ -1,4 +1,4 @@
-import { isInternalHoldReason, type InternalResumeNeed } from "@/lib/release-fix-internal";
+import { isInternalHoldReason, isStallPause, type InternalResumeNeed, type InternalStopReason } from "@/lib/release-fix-internal";
 import { isReleaseFixStoppable, normalizeFindingTitle, type ReleaseFixStatus } from "@/lib/release-fix-series";
 
 /**
@@ -22,7 +22,7 @@ export type RcBlockerSeries = {
   /** 内部確認の未解決の指摘の件数。確認を求めない系列は0 */
   openInternalFindings?: number;
   /** 内部確認の欄（再開ボタンのある場所）が画面に出るときの一時停止。無ければnull */
-  pause: { message: string; nextAction: string; autoResumable: boolean; resumeNeed: InternalResumeNeed } | null;
+  pause: { kind: InternalStopReason; message: string; nextAction: string; autoResumable: boolean; resumeNeed: InternalResumeNeed } | null;
 };
 
 /** 内部確認の再開ボタンの名前。ボタン本体（修正パネル）と案内が同じ文言を使う */
@@ -100,14 +100,18 @@ export function decideRcFixBlocker(input: {
     : [];
 
   const openInternal = series.openInternalFindings ?? 0;
-  // 内部確認の一時停止・保留は、未解決の指摘を受け入れても解ける（#5875）
+  // 内部確認の保留と、停滞（同じ指摘の再指摘・進捗なし）による一時停止は、未解決の指摘を受け入れても解ける（#5875）。
+  // 予算・環境・判断による一時停止は受け入れでは解けない（`acceptInternalFinding`）ので、再開も要ると書く（#5886）
+  const unpausedByAccept = series.pause === null || isStallPause(series.pause.kind);
   const acceptInternal: RcBlockerAction[] =
     openInternal > 0
       ? [
           {
             kind: "accept_internal",
             label: "内部確認の指摘を受け入れる",
-            effect: `未解決の指摘${openInternal}件を、理由を付けて直さずに受け入れます。レビューとテストが同じ内容で完了していれば取り込みます`,
+            effect: unpausedByAccept
+              ? `未解決の指摘${openInternal}件を、理由を付けて直さずに受け入れます。レビューとテストが同じ内容で完了していれば取り込みます`
+              : `未解決の指摘${openInternal}件を、理由を付けて直さずに受け入れます。この一時停止は受け入れでは解けないため、取り込むには「${resumeButtonLabel(series.pause!)}」も必要です`,
           },
         ]
       : [];

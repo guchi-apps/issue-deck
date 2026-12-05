@@ -19,6 +19,7 @@ import {
   internalResumeNeed,
   internalStopReasonMessage,
   isInternalStopReason,
+  isStallPause,
   nextFindingKey,
   validateReviewReport,
   type InternalAttempt,
@@ -773,7 +774,7 @@ export async function acceptInternalFinding(
   if (updated.count === 0) return { ok: false, error: "finding_changed", message: "この指摘はもう未解決ではありません。表示を読み直してください" };
 
   const remaining = await db.releaseFixFinding.findMany({ where: { repositoryFullName: input.repositoryFullName, issueNumber: input.issueNumber, status: "open" } });
-  const stalled = session.pauseKind === "recurring_finding" || session.pauseKind === "no_progress";
+  const stalled = isStallPause(session.pauseKind);
   let unpaused = false;
   if (stalled && remaining.length === 0) {
     const { rounds } = await loadRecords(input.repositoryFullName, input.issueNumber);

@@ -11,7 +11,7 @@
 | 区分 | リポジトリ | 理由 |
 |---|---|---|
 | 切り替え済みの扱い | issue-deck | 新方式を最初に作ったリポジトリ |
-| 切り替え可能（#5881） | morrow | 一覧には追加済み。**callerの追加と参照タグの更新（guchi-apps/morrow#1397）が済むまで切り替えない** |
+| 切り替え可能（#5881） | morrow | 一覧には追加済み。**callerの追加と参照タグの更新（guchi-apps/morrow#1397）が済むまで切り替えない**（切り替えの操作もサーバーが拒む。#5886） |
 | 対象（9件） | aide・asset-manager・car-care・clip-hive・db-console・kurashio・status-hub・work-relay・yoteiflow | developからmainへのリリースがあり、`deploy.yml`が稼働版を照合する |
 | 要判断 | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。今の新方式は「稼働版の照合が無い」で止まる |
 | 対象外 | solitaire | 公開停止中（guchi-apps/solitaire#214）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
@@ -60,7 +60,9 @@
 2. **版ファイル・更新履歴の分類を各アプリで確かめる。** 版上げ後の差分は`categorizeChangedFile`
    （`src/lib/release-finalize.ts`）が版・更新履歴・iOSの版番号行と認めるものだけ。各アプリの更新履歴の
    置き場所が外れると、点検と版上げを繰り返す（morrowは確認済み）
-3. **切り替えられる一覧を広げる。** `publish-flow/branch.ts`の`PUBLISH_FLOW_REPOSITORIES`
+3. **切り替えられる一覧を広げる。** `publish-flow/branch.ts`の`PUBLISH_FLOW_REPOSITORIES`。一覧へ足すと画面に
+   切り替えのボタンが出るが、**切り替えはdevelopに版上げcallerがあり、callerの`uses:`が指す参照先（タグ）に
+   共有の版上げworkflowがあるときだけ受け付ける**（`setPublishFlowEnabled`。#5886）。一覧へ足すのは4より前でよい
 4. **参照タグを配る。** 版上げの共有化と、`release/<番号>`の公開PRに対応した`reusable-issue-labels.yml`は
    `workflows/v57`から使える（`v56`には含まれない）。タグは`main`の先端から切るので、
    developからmainへリリースしてから配る

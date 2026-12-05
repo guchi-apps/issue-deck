@@ -13,7 +13,7 @@ vi.mock("@/lib/github/issues-api", () => ({
   addIssueLabels: store.addIssueLabels,
 }));
 
-import { releaseFixConflictMarker } from "@/lib/release-fix-conflict";
+import { buildInactiveReleaseFixConflictComment, buildReleaseFixConflictComment, releaseFixConflictMarker } from "@/lib/release-fix-conflict";
 import { notifyInactiveReleaseFixConflict } from "@/lib/release-fix-conflict-run";
 
 const input = { owner: "o", repo: "r", token: "t", issueNumber: 1, fixPrNumber: 2, headSha: "abc" };
@@ -29,7 +29,20 @@ describe("notifyInactiveReleaseFixConflict（#5875）", () => {
     expect(await notifyInactiveReleaseFixConflict(input)).toBe(true);
     expect(store.createComment).toHaveBeenCalledTimes(1);
     expect(store.addIssueLabels).toHaveBeenCalledTimes(1);
-    store.comments = [{ body: releaseFixConflictMarker("abc") }];
+    store.comments = [{ body: buildInactiveReleaseFixConflictComment(input) }];
+    expect(await notifyInactiveReleaseFixConflict(input)).toBe(false);
+    expect(store.createComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("進行中に担当へ知らせた先端でも、止まった後は改めて扱いの判断を求める（#5886）", async () => {
+    const active = buildReleaseFixConflictComment({ issueNumber: 1, fixPrNumber: 2, releasePrNumber: 10, headSha: "abc", internalReview: true, recalled: true });
+    store.comments = [{ body: active }];
+    expect(await notifyInactiveReleaseFixConflict(input)).toBe(true);
+    expect(store.createComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("目印を分ける前に出した止まった系列向けの知らせは、出し済みとみなす", async () => {
+    store.comments = [{ body: buildInactiveReleaseFixConflictComment(input).replace(/<!-- .* -->/, releaseFixConflictMarker("abc")) }];
     expect(await notifyInactiveReleaseFixConflict(input)).toBe(false);
   });
 

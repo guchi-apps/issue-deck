@@ -38,6 +38,39 @@ export function publishVersionRunTitle(branch: string, sha: string): string {
   return `release-flow-version ${branch} ${sha}`;
 }
 
+/** 版上げの本体（共有workflow。#5881） */
+export const PUBLISH_VERSION_REUSABLE_PATH = ".github/workflows/reusable-release-flow-version.yml";
+
+/**
+ * 版上げcallerが本体をどこから呼ぶか（#5886）。一覧に載っていても、callerが無い・参照タグが本体を
+ * 含まないうちは版上げを起動できないので、切り替えの前にこれで確かめる。
+ * - `local`: 同じリポジトリの本体（issue-deck自身）
+ * - `remote`: `owner/repo/...@ref`の本体。refに本体があるかは別に確かめる
+ * - `none`: 本体を呼んでいない
+ */
+export type PublishVersionCallerTarget = { kind: "local" } | { kind: "remote"; repository: string; ref: string } | { kind: "none" };
+
+export function parsePublishVersionCaller(text: string): PublishVersionCallerTarget {
+  const escaped = PUBLISH_VERSION_REUSABLE_PATH.replaceAll(".", "\\.");
+  for (const line of text.split("\n")) {
+    const uses = /^\s*(?:-\s*)?uses:\s*["']?([^"'\s#]+)/.exec(line)?.[1];
+    if (!uses) continue;
+    if (new RegExp(`^\\./${escaped}$`).test(uses)) return { kind: "local" };
+    const remote = new RegExp(`^([\\w.-]+/[\\w.-]+)/${escaped}@(.+)$`).exec(uses);
+    if (remote) return { kind: "remote", repository: remote[1], ref: remote[2] };
+  }
+  return { kind: "none" };
+}
+
+export const PUBLISH_CALLER_MISSING_MESSAGE =
+  `版上げのcaller（.github/workflows/${PUBLISH_VERSION_WORKFLOW}）がdevelopにありません。callerを追加してから切り替えてください（docs/publish-flow-rollout.md）`;
+export const PUBLISH_CALLER_NO_REUSABLE_MESSAGE =
+  `版上げのcaller（.github/workflows/${PUBLISH_VERSION_WORKFLOW}）が共有の版上げworkflowを呼んでいません。docs/publish-flow-rollout.mdの「版上げのcaller」に揃えてから切り替えてください`;
+
+export function publishCallerRefMissingMessage(target: { repository: string; ref: string }): string {
+  return `版上げのcallerが参照する ${target.repository}@${target.ref} に共有の版上げworkflowがありません。参照タグを配ってから切り替えてください（docs/publish-flow-rollout.md）`;
+}
+
 export const PUBLISH_FLOW_ENABLED_MESSAGE =
   "このリポジトリは新方式の公開フローを使うため、旧方式のリリースは開始できません。公開画面の「公開する」を使うか、旧方式へ戻してから実行してください";
 
