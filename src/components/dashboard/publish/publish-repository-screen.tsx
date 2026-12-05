@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { CircleCheckBig, Rocket, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleCheckBig, History, Rocket, Loader2 } from "lucide-react";
 
+import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import { PublishQuestionForm } from "@/components/dashboard/publish-question-form";
 import { PublishConfirmDialog } from "@/components/dashboard/publish/publish-confirm-dialog";
 import {
@@ -109,15 +110,42 @@ export function PublishProgressInline({ publication }: { publication: Publicatio
 
 const CHECK_STATE_LABEL ={ passed: "合格", waiting: "実行中", failed: "失敗" } as const;
 
-/** 調査用の記録。進行中の点検結果は工程の下に出すので、ここには終わった公開のぶんだけ出す */
+/** 画面が直近の出来事として受け取る上限（`loadPublishFlowView`の`take`と対） */
+const EVENT_LIMIT = 20;
+
+/**
+ * 調査用の記録。進行中の点検結果は工程の下に出すので、ここには終わった公開のぶんだけ出す。
+ * スマホで押しやすいよう、枠全体を開閉の行にし、閉じていても件数と最新の出来事が見える（#5904）
+ */
 function Details({ publication }: { publication: PublicationView }) {
   const active = publication.status === "running" || publication.status === "your_turn";
   const checks = active && !publication.merged ? [] : publication.checks;
-  if (publication.events.length === 0 && checks.length === 0) return null;
+  const { events } = publication;
+  if (events.length === 0 && checks.length === 0) return null;
+  const latest = events[0];
   return (
-    <details>
-      <summary className="cursor-pointer text-muted-foreground">詳細（{checks.length > 0 ? "点検結果・" : ""}出来事の履歴）</summary>
-      <div className="mt-1 flex flex-col gap-1.5">
+    <details className="group min-w-0 overflow-hidden rounded-md border" data-testid="publish-history">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2.5 bg-muted/40 px-3 py-2 select-none hover:bg-muted [&::-webkit-details-marker]:hidden">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-background">
+          <History className="size-4 text-muted-foreground" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold">
+            {checks.length > 0 ? "点検結果・" : ""}出来事の履歴
+            {events.length > 0 && `（${events.length >= EVENT_LIMIT ? "直近" : ""}${events.length}件）`}
+          </span>
+          {latest && (
+            <span className="block truncate text-[11px] text-muted-foreground">
+              最新: {formatMonthDayTime(latest.createdAt)} {latest.message}
+            </span>
+          )}
+        </span>
+        <ChevronDown
+          className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
+          aria-hidden
+        />
+      </summary>
+      <div className="flex flex-col gap-2.5 border-t px-3 py-2.5">
         {checks.length > 0 && (
           <ul className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground" aria-label="点検結果">
             {checks.map((c) => (
@@ -127,20 +155,99 @@ function Details({ publication }: { publication: PublicationView }) {
             ))}
           </ul>
         )}
-        <ul className="flex flex-col gap-0.5 text-muted-foreground">
-          {publication.events.map((event, index) => (
-            <li key={index} className="break-words">
-              {formatMonthDayTime(event.createdAt)} {event.message}
-            </li>
-          ))}
-        </ul>
+        {events.length > 0 && (
+          <ol className="ml-1 flex flex-col" aria-label="出来事">
+            {events.map((event, index) => (
+              <li key={index} className="relative border-l-2 pb-2.5 pl-3.5 break-words last:border-l-transparent last:pb-0">
+                <span className="absolute top-1 -left-[5px] size-2 rounded-full bg-muted-foreground/60" aria-hidden />
+                <time dateTime={event.createdAt} className="block text-[11px] tabular-nums text-muted-foreground">
+                  {formatMonthDayTime(event.createdAt)}
+                </time>
+                {event.message}
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
     </details>
   );
 }
 
+/** 最初に並べるPRの数。超えるぶんは「残りN件も表示」で出す */
+const PULL_LIST_LIMIT = 5;
+
+/**
+ * この公開で本番へ出るPR（#5904）。公開の開始時点で固定した対象（`contents`）を出すので、後から
+ * developへ入ったPRは含まない。対象がまだ無い間と修正だけの公開では何も出さない
+ */
+function PublishPullRequests({
+  publication,
+  repositoryFullName,
+  titleOf,
+}: {
+  publication: PublicationView;
+  repositoryFullName: string;
+  titleOf: (number: number) => string | null;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const system = new Set(publication.systemPullRequests);
+  const numbers = publication.contents.pullRequests.filter((n) => !system.has(n)).sort((a, b) => b - a);
+  if (numbers.length === 0) return null;
+  const dropped = new Set(publication.droppedPullRequests);
+  const shown = expanded ? numbers : numbers.slice(0, PULL_LIST_LIMIT);
+  return (
+    <div className="min-w-0 overflow-hidden rounded-md border" data-testid="publish-pull-requests">
+      <p className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2 font-semibold">
+        <span>公開するPR</span>
+        <span className="text-[11px] font-normal tabular-nums text-muted-foreground">
+          {numbers.filter((n) => !dropped.has(n)).length}件
+        </span>
+      </p>
+      <ul aria-label="公開するPR" className="flex flex-col divide-y">
+        {shown.map((number) => (
+          <li key={number} className="min-w-0">
+            <GithubReferenceLink
+              href={`https://github.com/${repositoryFullName}/pull/${number}`}
+              reference={{ repositoryFullName, number, kind: "pull" }}
+              className="flex min-h-11 min-w-0 items-center gap-2 px-3 py-1.5 hover:bg-muted/60"
+            >
+              <span className="shrink-0 tabular-nums text-muted-foreground">#{number}</span>
+              <span className={cn("min-w-0 flex-1 break-words", dropped.has(number) && "text-muted-foreground line-through")}>
+                {titleOf(number) ?? ""}
+              </span>
+              {dropped.has(number) && (
+                <span className="shrink-0 rounded-full border px-1.5 text-[10px] text-muted-foreground">公開から除外</span>
+              )}
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </GithubReferenceLink>
+          </li>
+        ))}
+      </ul>
+      {shown.length < numbers.length && (
+        <button
+          type="button"
+          className="min-h-11 w-full cursor-pointer border-t font-semibold text-primary hover:bg-muted/60"
+          onClick={() => setExpanded(true)}
+        >
+          残り{numbers.length - shown.length}件も表示
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** 進行中・あなたの番 */
-function ActivePublication({ publication, flow }: { publication: PublicationView; flow: PublishFlow }) {
+function ActivePublication({
+  publication,
+  flow,
+  repositoryFullName,
+  titleOf,
+}: {
+  publication: PublicationView;
+  flow: PublishFlow;
+  repositoryFullName: string;
+  titleOf: (number: number) => string | null;
+}) {
   const journey = buildPublishJourney(publication);
   const confirmable = publication.status === "your_turn" && publication.needsConfirm;
   const confirm = confirmable ? (
@@ -209,6 +316,12 @@ function ActivePublication({ publication, flow }: { publication: PublicationView
         </p>
       )}
       {publication.tasks.length > 0 && <Tasks publication={publication} />}
+      <PublishPullRequests
+        key={publication.id}
+        publication={publication}
+        repositoryFullName={repositoryFullName}
+        titleOf={titleOf}
+      />
     </>
   );
 }
@@ -384,6 +497,7 @@ export function PublishRepositoryScreen({
   className,
 }: {
   flow: PublishFlow;
+  /** 「公開するPR」の行を開く先（#5904） */
   repositoryFullName: string;
   /** 公開の外で起きた本番デプロイの失敗（失敗した実行のURL）。無ければnull（#5715） */
   deployFailure?: { runUrl: string | null } | null;
@@ -395,7 +509,7 @@ export function PublishRepositoryScreen({
   pendingChanges: PublishPendingChange[] | null;
   /** 未公開の変更を取得できなかったか（#5774。読み込み中と区別する） */
   pendingFailed?: boolean;
-  /** PR番号からタイトルを引く（完了画面の「公開した内容」用） */
+  /** PR番号からタイトルを引く（「公開するPR」と完了画面の「公開した内容」） */
   titleOf: (number: number) => string | null;
   className?: string;
 }) {
@@ -472,7 +586,14 @@ export function PublishRepositoryScreen({
         </span>
       </div>
 
-      {publication && active && <ActivePublication publication={publication} flow={flow} />}
+      {publication && active && (
+        <ActivePublication
+          publication={publication}
+          flow={flow}
+          repositoryFullName={repositoryFullName}
+          titleOf={titleOf}
+        />
+      )}
 
       {!active && (
         <>

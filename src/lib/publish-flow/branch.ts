@@ -31,6 +31,11 @@ export function isPublishBranch(headRef: string): boolean {
   return /^release\/\d+$/.test(headRef);
 }
 
+/** 版上げ・同期・旧候補などリリース用のブランチ。利用者の「変更」には数えない（#5904） */
+export function isReleaseHeadRef(headRef: string): boolean {
+  return /^release(-main|-rc|-sync)?\//.test(headRef);
+}
+
 /** 公開PR（`release/<番号>`→main）のタイトルの接頭辞。通常公開とhotfix（#5715）で分ける */
 export const PUBLISH_PULL_REQUEST_TITLE_PREFIX = "リリース: ";
 export const HOTFIX_PUBLISH_PULL_REQUEST_TITLE_PREFIX = "本番の修正: ";

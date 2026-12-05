@@ -30,6 +30,8 @@ function publication(extra: Partial<PublicationView> = {}): PublicationView {
     rollbackTag: null,
     rollbackUnconfirmed: false,
     contents: { pullRequests: [], issues: [] },
+    systemPullRequests: [],
+    droppedPullRequests: [],
     startedAt: "2026-11-29T00:00:00Z",
     finishedAt: null,
     checks: [],
@@ -168,5 +170,47 @@ describe("PublishRepositoryScreen（#5715）", () => {
     expect(screen.getByText("v1.5.0 を公開しました")).toBeTruthy();
     expect(screen.getByText("後で直す")).toBeTruthy();
     expect(screen.getByText("公開する変更はありません。")).toBeTruthy();
+  });
+
+  it("進行中は公開するPRを、同期PRを除き、外したPRに印を付けて出す（#5904）", () => {
+    render(
+      <PublishRepositoryScreen
+        repositoryFullName="o/r"
+        flow={flow(
+          publication({
+            contents: { pullRequests: [1, 2, 3, 4, 5, 6, 7, 8], issues: [] },
+            systemPullRequests: [8],
+            droppedPullRequests: [6],
+          }),
+        )}
+        productionVersion="1.4.2"
+        pendingChanges={[]}
+        titleOf={(n) => `変更${n}`}
+      />,
+    );
+    const box = screen.getByTestId("publish-pull-requests");
+    expect(box.textContent).toContain("6件");
+    expect(box.textContent).toContain("公開から除外");
+    expect(screen.queryByText("変更8")).toBeNull();
+    expect(screen.queryByText("変更1")).toBeNull();
+    expect(screen.getByRole("link", { name: /変更7/ }).getAttribute("href")).toBe("https://github.com/o/r/pull/7");
+    fireEvent.click(screen.getByRole("button", { name: "残り2件も表示" }));
+    expect(screen.getByText("変更1")).toBeTruthy();
+  });
+
+  it("対象が無い間は公開するPRを出さず、履歴は件数と最新の出来事を開閉の行に出す（#5904）", () => {
+    render(
+      <PublishRepositoryScreen
+        repositoryFullName="o/r"
+        flow={flow(publication({ events: [{ message: "点検に合格しました", createdAt: "2026-11-29T00:00:00Z" }] }))}
+        productionVersion="1.4.2"
+        pendingChanges={[]}
+        titleOf={() => null}
+      />,
+    );
+    expect(screen.queryByTestId("publish-pull-requests")).toBeNull();
+    const summary = screen.getByTestId("publish-history").querySelector("summary");
+    expect(summary?.textContent).toContain("出来事の履歴（1件）");
+    expect(summary?.textContent).toContain("点検に合格しました");
   });
 });

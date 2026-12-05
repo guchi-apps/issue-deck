@@ -77,6 +77,10 @@ export type PublicationView = {
   bumpKind: keyof typeof PUBLISH_BUMP_LABELS | null;
   /** 公開に含む変更（PR・Issueの番号。#5715の完了画面で出す） */
   contents: { pullRequests: number[]; issues: number[] };
+  /** `contents`のうちリリース用ブランチ（同期など）のPR。一覧と件数に出さない（#5904） */
+  systemPullRequests: number[];
+  /** 利用者の回答で公開から外したPR（取り込み済みのもの。#5904） */
+  droppedPullRequests: number[];
   startedAt: string;
   finishedAt: string | null;
   checks: { kind: PublishCheckKind; state: PublishCheckState; message: string | null }[];

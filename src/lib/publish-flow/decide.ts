@@ -4,6 +4,7 @@
  * 迷ったら公開しない: 分からない値（CI状態・mergeable・版）は待ち、失敗と確定したものは理由を付けて止める。
  */
 import { categorizeChangedFile, isIosVersionLinesOnlyPatch } from "@/lib/release-finalize";
+import { isReleaseHeadRef } from "@/lib/publish-flow/branch";
 import type { PublishCheckKind, PublishCheckState } from "@/lib/publish-flow/types";
 import type { ReleaseVerificationView } from "@/lib/release-merge-gate";
 import { compareVersions } from "@/lib/semver-bump";
@@ -166,12 +167,23 @@ export function decideDeployStep(input: {
   return input.versionCheckPassed ? { kind: "verified" } : { kind: "failed", reason: "デプロイは成功しましたが、稼働版の照合を確認できませんでした" };
 }
 
+const MERGE_SUBJECT = /^Merge pull request #(\d+) from [^/\s]+\/(\S+)/;
+
+/** 公開に含まれるが、画面の「公開するPR」には出さないリリース用ブランチのPR番号（#5904） */
+export function parseSystemPullRequests(messages: readonly string[]): number[] {
+  const numbers = messages.flatMap((message) => {
+    const merge = MERGE_SUBJECT.exec(message);
+    return merge && isReleaseHeadRef(merge[2]) ? [Number(merge[1])] : [];
+  });
+  return [...new Set(numbers)].sort((a, b) => a - b);
+}
+
 /** 公開に含む変更を、mainに無いコミットの件名から拾う。作業Issueはブランチ名`issue-<番号>`から読む */
 export function parsePublishContents(messages: readonly string[]): { pullRequests: number[]; issues: number[] } {
   const pullRequests = new Set<number>();
   const issues = new Set<number>();
   for (const message of messages) {
-    const merge = /^Merge pull request #(\d+) from [^/\s]+\/(\S+)/.exec(message);
+    const merge = MERGE_SUBJECT.exec(message);
     if (!merge) continue;
     pullRequests.add(Number(merge[1]));
     const issue = /^issue-(\d+)$/.exec(merge[2]);

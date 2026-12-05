@@ -44,6 +44,7 @@ import {
   judgePrerequisites,
   judgeVerification,
   parsePublishContents,
+  parseSystemPullRequests,
 } from "@/lib/publish-flow/decide";
 import {
   type AnswerRecord,
@@ -206,9 +207,8 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
       return onFixStep(publication, target, await progressFix(ctx, publication, fix, target));
     }
   }
-  const contents = parsePublishContents(
-    await fetchCompareCommitMessages(ctx.owner, ctx.repo, "main", publication.frozenSha, ctx.token),
-  );
+  const messages = await fetchCompareCommitMessages(ctx.owner, ctx.repo, "main", publication.frozenSha, ctx.token);
+  const contents = parsePublishContents(messages);
   const open = await fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "main", ctx.token);
   let number = open.find((pr) => pr.head.ref === publication.branch)?.number ?? null;
   if (number === null) {
@@ -231,7 +231,10 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
     });
     number = created.number;
   }
-  await db.publication.update({ where: { id: publication.id }, data: { pullRequestNumber: number, contents } });
+  await db.publication.update({
+    where: { id: publication.id },
+    data: { pullRequestNumber: number, contents: { ...contents, systemPullRequests: parseSystemPullRequests(messages) } },
+  });
   await recordEvent(publication.id, "pull_request", `${publication.branch}とmain向けPR #${number}を作成しました`);
   return "continue";
 }
