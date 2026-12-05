@@ -58,7 +58,7 @@ import { selectPullRequestReviewComment } from "@/lib/github/pull-request-review
 import { repairKindsFor } from "@/lib/github/pull-request-repair";
 import { parseReleaseVerification, type ReleaseVerificationRow } from "@/lib/github/release-verification";
 import { canMergeFromDeck, isMergeWaitingForChecks, requiresUserMerge } from "@/lib/pull-request-list";
-import { isPublishPullRequest } from "@/lib/pull-request-publication";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
 import { publishScreenHref } from "@/lib/publish-flow/branch";
 import { shouldResolveStopCause } from "@/lib/pull-request-stop-cause";
 import { resolveReviewVerdictFreshness, reviewRerunNeeded } from "@/lib/github/review-verdict-freshness";
@@ -266,6 +266,8 @@ export function PullRequestDetail({
   // 開いている本番PR（#4428）。ヘッダーを短くし、本文の先頭に現在状態・検証・今回の変更を出す。
   // 既存のバッジ・内訳・本文・コメントは、その下の「詳細・履歴」としてそのまま残す
   const releaseCandidate = isOpenReleaseCandidate(pullRequest);
+  // 新方式の公開PRは公開画面が正（#5900・#5922）
+  const publishOpen = pullRequest.state === "open" && isPublishPullRequest(pullRequest);
   const mergedReleaseCandidate = isMergedReleaseCandidate(pullRequest);
   // 取得結果が選択中PRのものか（切り替え直後に前のPRの本文を出さないための保険）
   const currentDetail = detail && detail.id === pullRequest.id ? detail : null;
@@ -558,7 +560,7 @@ export function PullRequestDetail({
                   />
                 )}
                 {/* 新方式の公開PRは公開の工程がマージする。マージボタンの代わりに公開画面へ案内する（#5900） */}
-                {pullRequest.state === "open" && isPublishPullRequest(pullRequest) && (
+                {publishOpen && (
                   <Button asChild size="sm" variant="outline" className="h-9 text-xs">
                     <a href={publishScreenHref(pullRequest.repositoryFullName)}>公開画面で見る</a>
                   </Button>
@@ -599,7 +601,7 @@ export function PullRequestDetail({
                   <p>
                     指摘への対応・判断が済むまでは、マージを主操作にしていません。修正せずにマージする場合も、マージ確認の画面で指摘を確かめてから進みます。
                   </p>
-                  <PullRequestMergeHoldNotice pullRequest={pullRequest} />
+                  {!publishOpen && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
                   {stopCauseNotice}
                   {requiresUserMerge(pullRequest) && <UserMergeRequiredBadge />}
                   {requiresUserMerge(pullRequest) && currentDetail?.userMergeReasons && (
@@ -609,7 +611,7 @@ export function PullRequestDetail({
               </details>
             ) : (
               <>
-                <PullRequestMergeHoldNotice pullRequest={pullRequest} />
+                {!publishOpen && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
                 {/* 自動マージが止まった直接原因と次の操作（#5080） */}
                 {stopCauseNotice}
 
@@ -635,7 +637,8 @@ export function PullRequestDetail({
 
           {/* チェックの根拠（#4366・#4427）。このPR（CI・コード・競合）だけを出す（#4841）。
               リリース候補の表示は個別PRには出さない。iOS事前検証は詳細の取得で引き、4項目目に出す（#4882） */}
-          {!releaseCandidate && (
+          {/* 公開PRの点検は公開画面が正。版上げ前に必ず赤くなる集約CIのマスは出さない（#5900・#5922） */}
+          {!releaseCandidate && !publishOpen && (
             <PullRequestChecksStrip
               pullRequest={pullRequest}
               onOpenPullRequest={() => selectTab("findings")}

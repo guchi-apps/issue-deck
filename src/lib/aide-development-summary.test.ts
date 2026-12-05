@@ -300,6 +300,27 @@ describe("PR", () => {
     expect(missing.warnings.length).toBeGreaterThan(0);
   });
 
+  it("公開PRはCI失敗にせず、あなたの番のときだけ人のマージ待ちに数える（#5922）", () => {
+    const publish = (status: "running" | "your_turn") =>
+      pr({
+        repositoryFullName: "guchi-apps/issue-deck",
+        baseRef: "main",
+        headRef: "release/5",
+        ciState: "failure",
+        publication: { status, reason: "点検に失敗しました", reasonKind: null },
+      });
+    const summarize = (status: "running" | "your_turn") =>
+      buildDevelopmentSummary(
+        input({
+          repositories: [{ fullName: "guchi-apps/issue-deck", archived: false, hidden: false }],
+          pullRequests: [publish(status)],
+        }),
+      ).totals.pullRequests;
+
+    expect(summarize("running")).toMatchObject({ open: 1, ciFailed: 0, mergeWaiting: 0, reviewWaiting: 0 });
+    expect(summarize("your_turn")).toMatchObject({ open: 1, ciFailed: 0, mergeWaiting: 1 });
+  });
+
   it("対応PRがCI待ちの確認待ちIssueは、エージェント稼働中として別に数える", () => {
     const summary = buildDevelopmentSummary(
       input({

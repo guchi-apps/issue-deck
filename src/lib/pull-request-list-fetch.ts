@@ -34,7 +34,8 @@ import { fetchReleaseAutoFixIssues, releaseAutoFixKey } from "@/lib/release-auto
 import { fetchRepairWorkflowAvailability } from "@/lib/github/repair-workflow-cache";
 import { fetchReleaseChecks, releaseChecksKey } from "@/lib/pull-request-release-checks";
 import { checkUserIssueKey, fetchCheckUserIssueReasons } from "@/lib/pull-request-check-user";
-import { isPublishPullRequest, publicationKey } from "@/lib/pull-request-publication";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
+import { publicationKey } from "@/lib/pull-request-publication";
 import { fetchPullRequestPublications } from "@/lib/pull-request-publication-fetch";
 import type {
   PullRequestListResponse,

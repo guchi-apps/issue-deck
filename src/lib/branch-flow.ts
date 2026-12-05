@@ -1,6 +1,12 @@
 import { getDeviceBuildRepository } from "@/lib/device-build-repos";
 import { isRcReleaseCandidateHeadRef, isReleaseCandidateHeadRef } from "@/lib/release-branch";
-import { isHotfixPublishPullRequest, isPublishBranch, isPublishPullRequest } from "@/lib/publish-flow/branch";
+import {
+  findCarryingRelease,
+  isHotfixPublishPullRequest,
+  isPublishBranch,
+  isPublishPullRequest,
+  publishReapplyTitle,
+} from "@/lib/publish-flow/branch";
 import { isDevelopSyncHeadRef } from "@/lib/release-develop-sync";
 import { CHECK_USER_LABEL, MANUAL_STEP_LABEL } from "@/lib/github/approval-labels";
 import type { ManualStepReadinessMap } from "@/lib/manual-step-attention";
@@ -621,6 +627,10 @@ function buildRepository({
       issueByNumber,
       pullRequestByNumber,
       releases,
+      drops: {
+        droppedByReleasePr: branchStatus?.droppedByReleasePr ?? null,
+        reappliedAt: (branch: string) => reappliedAt(pullRequests, branch),
+      },
       manualStepsByIssue,
       unreleasedHeadRefs,
       developContentInMain,
@@ -752,7 +762,9 @@ function buildRepository({
     release: {
       pullRequest: releasePullRequest,
       comparison: branchStatus?.developVsMain ?? null,
-      latestVersion: resolveLatestVersion(releases, branchStatus?.releasedVersion ?? null),
+      latestVersion:
+        newerHotfixVersion(pullRequests, releases, branchStatus?.releasedVersionByPr) ??
+        resolveLatestVersion(releases, branchStatus?.releasedVersion ?? null),
     },
     activeLanes,
     releaseGroups,
@@ -912,8 +924,46 @@ type MergedRelease = {
   frozenAt: number;
   version: string | null;
   pullRequestNumber: number;
+  headRef: string;
   pullRequest: PullRequestSummary;
 };
+
+/** 公開から外した変更の扱いに要る材料（#5922。`findCarryingRelease`） */
+type ReleaseDrops = {
+  droppedByReleasePr: Record<number, number[]> | null;
+  reappliedAt: (branch: string) => number | null;
+};
+
+/** 公開で外した変更がdevelopへ戻った時刻。戻すPRがまだマージされていなければnull */
+function reappliedAt(pullRequests: PullRequestSummary[], branch: string): number | null {
+  const title = publishReapplyTitle(branch);
+  const back = pullRequests.find(
+    (pullRequest) => pullRequest.baseRef === DEVELOP_BRANCH && pullRequest.mergedAt !== null && pullRequest.title === title,
+  );
+  return back?.mergedAt ? new Date(back.mergedAt).getTime() : null;
+}
+
+/**
+ * 直近の通常公開より後にmainへ入った修正だけの公開（hotfix）の版（#5922）。hotfixは作業を運ばないので
+ * `releases`に居ないが、本番の版は進む。無ければnull
+ */
+function newerHotfixVersion(
+  pullRequests: PullRequestSummary[],
+  releases: MergedRelease[],
+  versionByPr: Record<number, string> | undefined,
+): string | null {
+  let since = releases.at(-1)?.mergedAt ?? 0;
+  let version: string | null = null;
+  for (const pullRequest of pullRequests) {
+    if (!isHotfixPublishPullRequest(pullRequest) || pullRequest.mergedAt === null) continue;
+    const mergedAt = new Date(pullRequest.mergedAt).getTime();
+    const recorded = versionByPr?.[pullRequest.number];
+    if (mergedAt <= since || !recorded) continue;
+    since = mergedAt;
+    version = recorded;
+  }
+  return version;
+}
 
 /**
  * リリースPRが「何を運ぶか」を確定させた時刻（#2489）。**マージ時刻ではない。**
@@ -1015,6 +1065,7 @@ function collectReleases(
       frozenAt: new Date(releaseContentFrozenAt(pullRequest)).getTime(),
       version: releaseVersionFromTitle(pullRequest.title) ?? versionByPr?.[pullRequest.number] ?? null,
       pullRequestNumber: pullRequest.number,
+      headRef: pullRequest.headRef,
       pullRequest,
     }))
     .sort((a, b) => a.mergedAt - b.mergedAt);
@@ -1554,14 +1605,22 @@ export function extractManualStepOrigin(body: string | null): number | null {
 function resolveReleaseState(
   mergedAtIso: string | null,
   releases: MergedRelease[],
+  workNumber: number | null,
+  drops: ReleaseDrops,
 ): BranchFlowReleaseState {
   if (mergedAtIso === null || releases.length === 0) return { kind: "unknown" };
-  const mergedAt = new Date(mergedAtIso).getTime();
 
-  const carrier = releases.find((release) => release.frozenAt > mergedAt);
-  return carrier
-    ? { kind: "released", version: carrier.version, pullRequestNumber: carrier.pullRequestNumber }
-    : { kind: "pending" };
+  const found = findCarryingRelease({
+    releases,
+    workNumber: workNumber ?? 0,
+    mergedAt: new Date(mergedAtIso).getTime(),
+    ...drops,
+  });
+  if (found.release) {
+    return { kind: "released", version: found.release.version, pullRequestNumber: found.release.pullRequestNumber };
+  }
+  // 公開から外された後、戻した記録が無いまま次のリリースが出ていれば、どの版かは言えない（#5922）
+  return found.dropped && found.laterReleases ? { kind: "unknown" } : { kind: "pending" };
 }
 
 /**
@@ -1582,7 +1641,9 @@ function resolveLaneReleaseState({
   branchName,
   mergedAt,
   mergedBaseRef,
+  workNumber,
   releases,
+  drops,
   unreleasedHeadRefs,
   developContentInMain,
 }: {
@@ -1590,18 +1651,23 @@ function resolveLaneReleaseState({
   mergedAt: string;
   /** そのレーンで最後にマージされたPRのbase。`main`ならdevelopを経由していない（#2911） */
   mergedBaseRef: string | null;
+  /** そのレーンで最後にマージされたPR。公開から外されたかの突き合わせに使う */
+  workNumber: number | null;
   releases: MergedRelease[];
+  drops: ReleaseDrops;
   unreleasedHeadRefs: ReadonlySet<string>;
   developContentInMain: boolean;
 }): BranchFlowReleaseState {
   if (mergedBaseRef === MAIN_BRANCH) return { kind: "merged-to-main" };
   if (developContentInMain) {
-    const state = resolveReleaseState(mergedAt, releases);
-    return state.kind === "pending" ? { kind: "unknown" } : state;
+    const state = resolveReleaseState(mergedAt, releases, workNumber, drops);
+    // 公開から外された変更は中身がmainに無いので、`pending`のまま残す（#5922）
+    const dropped = releases.some((release) => drops.droppedByReleasePr?.[release.pullRequestNumber]?.includes(workNumber ?? 0));
+    return state.kind === "pending" && !dropped ? { kind: "unknown" } : state;
   }
   return unreleasedHeadRefs.has(branchName)
     ? { kind: "pending" }
-    : resolveReleaseState(mergedAt, releases);
+    : resolveReleaseState(mergedAt, releases, workNumber, drops);
 }
 
 function buildLane({
@@ -1610,6 +1676,7 @@ function buildLane({
   issueByNumber,
   pullRequestByNumber,
   releases,
+  drops,
   manualStepsByIssue,
   unreleasedHeadRefs,
   developContentInMain,
@@ -1621,6 +1688,7 @@ function buildLane({
   /** 同じリポジトリのPR（番号→PR）。参照先がPRかIssueかの判定に使う（#4529） */
   pullRequestByNumber: Map<number, PullRequestSummary>;
   releases: MergedRelease[];
+  drops: ReleaseDrops;
   manualStepsByIssue: Map<number, BranchFlowManualStep[]>;
   /** developとmainの差分から「まだ本番へ出ていない」と確認できたブランチ名（#2661） */
   unreleasedHeadRefs: ReadonlySet<string>;
@@ -1691,7 +1759,9 @@ function buildLane({
           branchName,
           mergedAt,
           mergedBaseRef: lastMerged?.baseRef ?? null,
+          workNumber: lastMerged?.number ?? null,
           releases,
+          drops,
           unreleasedHeadRefs,
           developContentInMain,
         });
