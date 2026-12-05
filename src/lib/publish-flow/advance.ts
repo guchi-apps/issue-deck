@@ -32,7 +32,7 @@ import {
 } from "@/lib/github/release-api";
 import { dispatchWorkflow } from "@/lib/github/workflow-dispatch";
 import type { BumpKind } from "@/lib/semver-bump";
-import { PUBLISH_VERSION_WORKFLOW, publishBranchName, publishVersionRunTitle, supportsPublishFlow } from "@/lib/publish-flow/branch";
+import { PUBLISH_VERSION_WORKFLOW, publishBranchName, publishPullRequestTitle, publishVersionRunTitle, supportsPublishFlow } from "@/lib/publish-flow/branch";
 import {
   type CheckResult,
   decideDeployStep,
@@ -44,6 +44,7 @@ import {
   judgePrerequisites,
   judgeVerification,
   parsePublishContents,
+  parseSystemPullRequests,
 } from "@/lib/publish-flow/decide";
 import {
   type AnswerRecord,
@@ -206,9 +207,8 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
       return onFixStep(publication, target, await progressFix(ctx, publication, fix, target));
     }
   }
-  const contents = parsePublishContents(
-    await fetchCompareCommitMessages(ctx.owner, ctx.repo, "main", publication.frozenSha, ctx.token),
-  );
+  const messages = await fetchCompareCommitMessages(ctx.owner, ctx.repo, "main", publication.frozenSha, ctx.token);
+  const contents = parsePublishContents(messages);
   const open = await fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "main", ctx.token);
   let number = open.find((pr) => pr.head.ref === publication.branch)?.number ?? null;
   if (number === null) {
@@ -218,7 +218,7 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
     });
     const titles = new Map(issues.map((i) => [i.number, i.title]));
     const created = await createPullRequest(ctx.owner, ctx.repo, ctx.token, {
-      title: publication.kind === "hotfix" ? `本番の修正: ${publication.branch}` : `リリース: ${publication.branch}`,
+      title: publishPullRequestTitle(publication.kind, publication.branch),
       head: publication.branch,
       base: "main",
       body: [
@@ -231,7 +231,10 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
     });
     number = created.number;
   }
-  await db.publication.update({ where: { id: publication.id }, data: { pullRequestNumber: number, contents } });
+  await db.publication.update({
+    where: { id: publication.id },
+    data: { pullRequestNumber: number, contents: { ...contents, systemPullRequests: parseSystemPullRequests(messages) } },
+  });
   await recordEvent(publication.id, "pull_request", `${publication.branch}とmain向けPR #${number}を作成しました`);
   return "continue";
 }

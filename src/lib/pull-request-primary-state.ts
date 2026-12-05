@@ -19,6 +19,7 @@ import {
   requiresUserMerge,
 } from "@/lib/pull-request-list";
 import type { ReleaseCheckCells } from "@/lib/release-candidate-checks";
+import { isPublishPullRequest, publicationReasonHeadline } from "@/lib/pull-request-publication";
 import { resolvePullRequestJourney, type JourneyTone } from "@/lib/release-journey";
 import type { UnmetRequiredCheck } from "@/lib/github/required-checks";
 import type { PullRequestSummary } from "@/types/pull-request";
@@ -185,10 +186,29 @@ function staleReviewState(pullRequest: PullRequestSummary): PrimaryState | null 
   );
 }
 
+/**
+ * 新方式の公開PR（`release/<番号>`→main）の代表状態（#5900）。CI・競合・修復は公開の工程が見て進めるため、
+ * 公開の記録の状態だけで決める。集約CIは版上げ前に必ず赤くなる（`version-tag-check`）ので使わない。
+ * 記録が引けないときは、自動で進むとも止まっているとも断定しない。
+ */
+function publicationPrimaryState(pullRequest: PullRequestSummary): PrimaryState {
+  const publication = pullRequest.publication ?? null;
+  if (publication?.status === "your_turn") {
+    return state("release-step", "公開: あなたの番", "warn", publicationReasonHeadline(publication), { needsAction: true });
+  }
+  if (publication?.status === "running") {
+    return state("release-step", "公開中", "run", "点検・版上げ・本番へのマージは公開画面で自動で進みます");
+  }
+  return state("release-step", "公開画面で確認", "muted", "このPRは公開の工程が扱います。状況は公開画面で確認してください");
+}
+
 export function derivePrimaryState(pullRequest: PullRequestSummary): PrimaryState {
   if (pullRequest.merged) return state("merged", "マージ済み", "muted", "このPRはマージされています");
   if (pullRequest.state === "closed") return state("closed", "クローズ済み", "muted", "マージされずに閉じられています");
   if (pullRequest.draft) return state("draft", "ドラフト", "muted", "ドラフトのためマージできません。詳細で「レビュー可能にする」を押すと、CI・コードレビューが始まります");
+
+  // 公開PRは修復・競合・CIより前に、公開の記録で決める（advanceが自動で解消する競合を「競合あり」と出さない）
+  if (isPublishPullRequest(pullRequest)) return publicationPrimaryState(pullRequest);
 
   const repairKinds = repairKindsFor(pullRequest, pullRequest.mergeable);
 

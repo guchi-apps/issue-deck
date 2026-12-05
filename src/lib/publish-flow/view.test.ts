@@ -5,13 +5,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const store = vi.hoisted(() => ({
   files: new Map<string, { kind: "found"; text: string } | { kind: "missing" } | { kind: "error"; status: number | null }>(),
   upsert: vi.fn(async () => ({})),
+  publication: null as Record<string, unknown> | null,
 }));
 
 vi.mock("@/lib/db", () => ({
   db: {
-    publication: { findFirst: async () => null },
+    publication: { findFirst: async () => store.publication },
+    publicationEvent: { findMany: async () => [] },
     repository: { findFirst: async () => ({ ownerLogin: "guchi-apps", name: "morrow", installation: { installationId: 1 } }) },
-    publishFlowSetting: { upsert: store.upsert },
+    publishFlowSetting: { upsert: store.upsert, findUnique: async () => ({ enabled: true }) },
   },
 }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: async () => "t" }));
@@ -21,7 +23,7 @@ vi.mock("@/lib/github/release-api", () => ({
     store.files.get(`${owner}/${repo}/${path}@${ref}`) ?? { kind: "missing" },
 }));
 
-import { setPublishFlowEnabled } from "@/lib/publish-flow/view";
+import { loadPublishFlowView, setPublishFlowEnabled } from "@/lib/publish-flow/view";
 
 const CALLER = "guchi-apps/morrow/.github/workflows/release-flow-version.yml@develop";
 const REUSABLE = "guchi-apps/issue-deck/.github/workflows/reusable-release-flow-version.yml@workflows/v57";
@@ -29,6 +31,7 @@ const remoteCaller = { kind: "found" as const, text: "jobs:\n  bump:\n    uses: 
 
 beforeEach(() => {
   store.files.clear();
+  store.publication = null;
   vi.clearAllMocks();
 });
 
@@ -58,5 +61,39 @@ describe("setPublishFlowEnabled（#5886）", () => {
     store.files.clear();
     expect(await setPublishFlowEnabled("guchi-apps/morrow", false, "u1")).toEqual({ ok: true });
     expect(store.upsert).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("loadPublishFlowViewの公開対象（#5904）", () => {
+  it("同期PRと、取り込み済みの「変更を外す」で外したPRを分けて返す", async () => {
+    const fix = (mode: string, status: string, instruction: string) => ({
+      mode,
+      status,
+      instruction,
+      userOrdered: true,
+      costUsd: 0,
+      budgetUsd: 0,
+      finishedAt: null,
+    });
+    store.publication = {
+      contents: { pullRequests: [1, 2, 3], issues: [], systemPullRequests: [3] },
+      checks: [],
+      events: [],
+      tasks: [],
+      questions: [],
+      fixes: [
+        fix("drop", "applied", "利用者の回答により、#2の変更を公開から外す"),
+        fix("drop", "failed", "利用者の回答により、#1の変更を公開から外す"),
+      ],
+      status: "running",
+      createdAt: new Date("2026-11-29T00:00:00Z"),
+      finishedAt: null,
+    };
+    const { publication } = await loadPublishFlowView("guchi-apps/morrow");
+    expect(publication).toMatchObject({
+      contents: { pullRequests: [1, 2, 3], issues: [] },
+      systemPullRequests: [3],
+      droppedPullRequests: [2],
+    });
   });
 });

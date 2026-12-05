@@ -34,9 +34,12 @@ import { fetchReleaseAutoFixIssues, releaseAutoFixKey } from "@/lib/release-auto
 import { fetchRepairWorkflowAvailability } from "@/lib/github/repair-workflow-cache";
 import { fetchReleaseChecks, releaseChecksKey } from "@/lib/pull-request-release-checks";
 import { checkUserIssueKey, fetchCheckUserIssueReasons } from "@/lib/pull-request-check-user";
+import { isPublishPullRequest, publicationKey } from "@/lib/pull-request-publication";
+import { fetchPullRequestPublications } from "@/lib/pull-request-publication-fetch";
 import type {
   PullRequestListResponse,
   PullRequestListScope,
+  PullRequestPublicationState,
   PullRequestSummary,
 } from "@/types/pull-request";
 
@@ -268,6 +271,16 @@ export async function fetchPullRequestListForUser(
   for (const pullRequest of allPullRequests) {
     if (pullRequest.state !== "open" || pullRequest.linkedIssueNumber === null) continue;
     pullRequest.releaseAutoFix = autoFixIssues.get(releaseAutoFixKey(pullRequest.repositoryFullName, pullRequest.linkedIssueNumber)) ?? null;
+  }
+
+  // 新方式の公開PRの、進行中・あなたの番の公開の記録（#5900）。DBを1クエリ引くだけ
+  const publications = await fetchPullRequestPublications(allPullRequests).catch((error: unknown) => {
+    console.error("[pull-request-list] 公開の記録の取得に失敗しました", error);
+    return new Map<string, PullRequestPublicationState>();
+  });
+  for (const pullRequest of allPullRequests) {
+    if (!isPublishPullRequest(pullRequest)) continue;
+    pullRequest.publication = publications.get(publicationKey(pullRequest.repositoryFullName, pullRequest.number)) ?? null;
   }
 
   // リリース候補PRのiOS事前検証（#4602）。通常PRには引かず、候補（リポジトリごとに高々1本）だけ

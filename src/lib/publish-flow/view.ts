@@ -27,11 +27,23 @@ import type {
 import { isBumpKind } from "@/lib/semver-bump";
 
 /** `Publication.contents`（JSON）を画面の形へ。壊れていれば空 */
-function readContents(value: unknown): { pullRequests: number[]; issues: number[] } {
+function readContents(value: unknown): Pick<PublicationView, "contents" | "systemPullRequests"> {
   const numbers = (list: unknown) => (Array.isArray(list) ? list.filter((n): n is number => Number.isInteger(n)) : []);
-  if (!value || typeof value !== "object") return { pullRequests: [], issues: [] };
-  const record = value as { pullRequests?: unknown; issues?: unknown };
-  return { pullRequests: numbers(record.pullRequests), issues: numbers(record.issues) };
+  const record = (value && typeof value === "object" ? value : {}) as {
+    pullRequests?: unknown;
+    issues?: unknown;
+    systemPullRequests?: unknown;
+  };
+  return {
+    contents: { pullRequests: numbers(record.pullRequests), issues: numbers(record.issues) },
+    systemPullRequests: numbers(record.systemPullRequests),
+  };
+}
+
+/** 取り込み済みの「変更を外す」修正の指示文（`fix.ts`が`#番号`で並べる）から、外したPRを読む */
+function readDroppedPullRequests(fixes: readonly { mode: string; status: string; instruction: string }[]): number[] {
+  const dropped = fixes.filter((f) => f.mode === "drop" && f.status === "applied");
+  return [...new Set(dropped.flatMap((f) => Array.from(f.instruction.matchAll(/#(\d+)/g), (m) => Number(m[1]))))];
 }
 
 export async function loadPublishFlowView(repositoryFullName: string): Promise<PublishFlowView> {
@@ -96,7 +108,8 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
     kind: row.kind === "hotfix" ? "hotfix" : "release",
     rollbackTag: row.rollbackTag,
     rollbackUnconfirmed: row.rollbackTag !== null && open?.kind === "deploy_failed",
-    contents: readContents(row.contents),
+    ...readContents(row.contents),
+    droppedPullRequests: readDroppedPullRequests(row.fixes),
     startedAt: row.createdAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,
     checks: checks.map((c) => ({ kind: c.kind as PublishCheckKind, state: c.state as PublishCheckState, message: c.message })),

@@ -160,6 +160,13 @@ export type ReleaseRcFacts = {
   updatedAt: string;
 };
 
+/** 公開PRに付ける公開の記録の状態（#5900）。`your_turn`の理由は公開画面に出るものと同じ */
+export type PullRequestPublicationState = {
+  status: "running" | "your_turn";
+  reason: string | null;
+  reasonKind: string | null;
+};
+
 export type PullRequestSummary = {
   /** 一覧のkey・選択状態に使う識別子（`<owner>/<repo>#<番号>`） */
   id: string;
@@ -306,6 +313,12 @@ export type PullRequestSummary = {
    * 系列が止まって付けた確認待ちが残っていても、動いている間は人の確認待ちとして見せない。一覧だけが載せる
    */
   releaseAutoFix?: { candidatePrNumber: number } | null;
+  /**
+   * 新方式の公開PR（`release/<番号>`→main。#5713）のとき、進行中の公開の記録（`Publication`）の状態（#5900）。
+   * 進行中・あなたの番の記録が無ければnull。一覧・詳細だけが載せる。表示の正は公開画面で、ここは
+   * マージ待ちへ出すか・代表状態を何と出すかの材料
+   */
+  publication?: PullRequestPublicationState | null;
   /**
    * 現在のHEADに対する、エージェント別（Codex等）のAIレビュー（`PR_REVIEW`ジョブ。#4024）。
    * ジョブが無ければ無い。**一覧だけが載せる**ので省略可能。Claudeのレビューは`reviewVerdict`・

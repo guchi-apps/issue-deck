@@ -3,13 +3,14 @@
  * developへ入ってまだmainへ届いていない作業PRを拾う。追加のGitHub APIは使わない。
  */
 import { MERGED_TO_MAIN_GROUP_KEY } from "@/lib/branch-flow";
+import { isReleaseHeadRef } from "@/lib/publish-flow/branch";
 import type { BranchFlowRepository } from "@/types/branch-flow";
 
 export type PublishPendingChange = { number: number; title: string };
 
 /** 版上げ・リリースのPRは「変更」として数えない */
 function isWorkPullRequest(pullRequest: { baseRef: string; headRef: string }): boolean {
-  return pullRequest.baseRef === "develop" && !/^release(-main|-rc|-sync)?\//.test(pullRequest.headRef);
+  return pullRequest.baseRef === "develop" && !isReleaseHeadRef(pullRequest.headRef);
 }
 
 export function publishPendingChanges(

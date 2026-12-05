@@ -10,6 +10,7 @@ import {
   judgeConflict,
   judgeVerification,
   parsePublishContents,
+  parseSystemPullRequests,
   summarizeChecks,
   VERSION_RUN_GRACE_MS,
 } from "@/lib/publish-flow/decide";
@@ -120,6 +121,16 @@ describe("公開に含む変更とブランチ名", () => {
         "issue-99の話をする普通のコミット",
       ]),
     ).toEqual({ pullRequests: [20, 21], issues: [18] });
+  });
+
+  it("リリース用ブランチのPRだけを別に拾う（#5904）", () => {
+    expect(
+      parseSystemPullRequests([
+        "Merge pull request #20 from guchi-apps/issue-18",
+        "Merge pull request #21 from guchi-apps/release-sync/main-abc",
+        "Merge pull request #22 from guchi-apps/dependabot/npm/x",
+      ]),
+    ).toEqual([21]);
   });
 
   it("release/<番号>だけを新方式のブランチとし、自動マージの対象外にする", () => {

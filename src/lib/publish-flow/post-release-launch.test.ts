@@ -63,6 +63,7 @@ beforeEach(() => {
   mocks.fetchIssue.mockResolvedValue({ state: "open", body: "本文", labels: [] });
   mocks.enqueue.mockResolvedValue({ ok: true });
   mocks.addLabels.mockResolvedValue(undefined);
+  mocks.record.mockResolvedValue(undefined);
 });
 
 describe("launchPostReleaseTasks", () => {
@@ -122,6 +123,21 @@ describe("launchPostReleaseTasks", () => {
     expect(mocks.record).toHaveBeenCalledWith("p1", "post_release_launched", expect.stringContaining("付けられませんでした"));
   });
 
+  it("例外で起動できなければ、理由を履歴に残す", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.enqueue.mockRejectedValue(new Error("boom\n詳細"));
+    expect(await run()).toBe(0);
+    expect(mocks.record).toHaveBeenCalledWith("p1", "post_release_launch_failed", expect.stringMatching(/^#10 .*エラーが起きました（boom）$/));
+    expect(mocks.event.mock.calls[0][0].where.message).toEqual({ startsWith: expect.not.stringContaining("boom") });
+  });
+
+  it("積んだ後の記録に失敗しても、起動の失敗にしない", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.record.mockRejectedValueOnce(new Error("db"));
+    expect(await run()).toBe(1);
+    expect(mocks.record).toHaveBeenCalledTimes(1);
+  });
+
   const expiredOnly = () => mocks.findMany.mockReset().mockResolvedValueOnce([]).mockResolvedValueOnce([publication()]);
 
   it("失敗したまま期限が過ぎたら、コメントと履歴で知らせる", async () => {
@@ -135,8 +151,14 @@ describe("launchPostReleaseTasks", () => {
     expect(mocks.record).toHaveBeenCalledWith("p1", "post_release_launch_expired", expect.stringMatching(/^#10 /));
   });
 
+  it("巡回が届かず失敗の記録が無くても、期限切れを知らせる", async () => {
+    expiredOnly();
+    await run();
+    expect(mocks.comment).toHaveBeenCalledWith("o", "r", 10, "t", { body: expect.stringContaining("失敗の記録はありません") });
+    expect(mocks.record).toHaveBeenCalledWith("p1", "post_release_launch_expired", expect.stringMatching(/^#10 /));
+  });
+
   it.each([
-    ["失敗の記録が無い", () => mocks.event.mockResolvedValue(null)],
     ["知らせ済み", () => mocks.event.mockResolvedValue({ message: "#10 x" })],
     [
       "その後に起動した",
