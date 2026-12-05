@@ -1,10 +1,30 @@
 "use client";
 
-import { Check, CircleAlert, ExternalLink, Loader2, RefreshCw, Settings2, Smartphone } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  CircleAlert,
+  ExternalLink,
+  Loader2,
+  Minus,
+  MoreHorizontal,
+  RefreshCw,
+  Settings2,
+  Smartphone,
+  Square,
+} from "lucide-react";
 import { createContext, useContext, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime } from "@/lib/format-date-time";
@@ -14,11 +34,13 @@ import {
   buildReleaseCheckIndex,
   buildReleaseCheckLineIndex,
   countUncheckedReleases,
-  resolveReleaseCheckLineStatus,
+  resolveReleaseCheckLineState,
   resolveReleaseCheckStatus,
   selectUncheckedReleases,
   type ReleaseCheckLineIndex,
   type ReleaseCheckLineRecord,
+  type ReleaseLineCheckState,
+  type ReleaseLineToggleHandler,
   type ReleaseLineToggleTarget,
   type ReleaseCheckRecord,
   type ReleaseCheckStatus,
@@ -116,10 +138,7 @@ export function ReleaseHistoryPanel({
     checked: boolean,
   ) => void;
   /** 箇条書き1行の確認チェックを切り替える（#2982） */
-  onToggleCheckedLine: (
-    target: ReleaseLineToggleTarget,
-    checked: boolean,
-  ) => void;
+  onToggleCheckedLine: ReleaseLineToggleHandler;
   onToggleCheckTarget: (
     repository: { id: string; fullName: string },
     targeted: boolean,
@@ -475,18 +494,16 @@ function ReleaseHistoryCard({
   ) => void;
   /** 箇条書き行ごとの確認記録の索引（#2982） */
   checkLineIndex: ReleaseCheckLineIndex;
-  onToggleCheckedLine: (
-    target: ReleaseLineToggleTarget,
-    checked: boolean,
-  ) => void;
+  onToggleCheckedLine: ReleaseLineToggleHandler;
   onOpenPullRequest?: (pullRequestId: string) => void;
   /** 失敗版・修正版の相手のカードへ移る（#4003） */
   onJumpToRelease: (target: { repoFullName: string; tagName: string }) => void;
 }) {
   const checksLocked = useContext(ChecksLockedContext);
   const repoName = entry.repoFullName.split("/")[1] ?? entry.repoFullName;
-  const { lines } = extractReleaseHighlights(entry.body, Number.POSITIVE_INFINITY);
+  const { lines, operationLines } = extractReleaseHighlights(entry.body, Number.POSITIVE_INFINITY);
   const target = { repoFullName: entry.repoFullName, tagName: entry.tagName };
+  const progress = entry.deployState === undefined ? countLineProgress(entry, checkLineIndex) : null;
   // 取り直しの間は前回の状況が重なっているので、まだ状況の無い版にだけ出す
   const iosChecking =
     iosStatusLoading &&
@@ -581,6 +598,8 @@ function ReleaseHistoryCard({
         )}
       </div>
 
+      {progress && progress.total > 0 && <LineProgress progress={progress} />}
+
       {entry.deployState !== undefined ? (
         <>
           <UnreleasedRelation entry={entry} onJumpToRelease={onJumpToRelease} />
@@ -610,6 +629,11 @@ function ReleaseHistoryCard({
               check={{ target, index: checkLineIndex, onToggle: onToggleCheckedLine }}
             />
           )}
+          <ReleaseOperationList
+            lines={operationLines}
+            repoFullName={entry.repoFullName}
+            onOpenPullRequest={onOpenPullRequest}
+          />
           {entry.carriedOver?.map((carried) => (
             <CarriedReleaseSection
               key={carried.tagName}
@@ -777,7 +801,7 @@ function ReleaseNotesView({
     target: { repoFullName: string; tagName: string };
     noteTagName: string;
     index: ReleaseCheckLineIndex;
-    onToggle: (target: ReleaseLineToggleTarget, checked: boolean) => void;
+    onToggle: ReleaseLineToggleHandler;
   };
 }) {
   const checksLocked = useContext(ChecksLockedContext);
@@ -790,7 +814,7 @@ function ReleaseNotesView({
   }
   return (
     <div className="mt-1.5 flex flex-col gap-1">
-      <ul className="flex flex-col gap-0.5">
+      <ul className={cn("flex flex-col", check ? "divide-y border-y" : "gap-0.5")}>
         {notes.changes.map((change) => {
           if (!check) {
             return (
@@ -805,18 +829,14 @@ function ReleaseNotesView({
             lineText: change,
             carriedFrom: check.noteTagName,
           };
-          const lineChecked = resolveReleaseCheckLineStatus(lineTarget, check.index) !== null;
           return (
-            <li key={change} className="flex items-start gap-1.5 text-xs leading-relaxed text-foreground/90">
-              <Checkbox
-                checked={lineChecked}
-                aria-label={`「${change}」を確認済みにする（参考）`}
-                onCheckedChange={(next) => check.onToggle(lineTarget, next === true)}
-                disabled={checksLocked}
-                className="mt-0.5 size-3.5 shrink-0"
-              />
-              <span className={cn(lineChecked && "text-muted-foreground line-through")}>{change}</span>
-            </li>
+            <CheckLineRow
+              key={change}
+              text={change}
+              state={resolveReleaseCheckLineState(lineTarget, check.index)}
+              locked={checksLocked}
+              onChange={(next, previous) => check.onToggle(lineTarget, next, previous)}
+            />
           );
         })}
       </ul>
@@ -853,7 +873,7 @@ function ReleaseLineList({
     /** 引き継ぎ元の版。あるときだけ、本文に無い項目を修正版の本文へ書き足せる（#4374） */
     carriedFrom?: string;
     index: ReleaseCheckLineIndex;
-    onToggle: (target: ReleaseLineToggleTarget, checked: boolean) => void;
+    onToggle: ReleaseLineToggleHandler;
   };
 }) {
   const checksLocked = useContext(ChecksLockedContext);
@@ -863,52 +883,224 @@ function ReleaseLineList({
       {lines.length === 0 ? (
         <p className="text-[11px] text-muted-foreground">PRはありません</p>
       ) : (
-        <ul className="flex flex-col gap-0.5">
+        <ul className={cn("flex flex-col", check ? "divide-y border-y" : "gap-0.5")}>
           {lines.map((line) => {
-            const lineTarget = check
-              ? {
-                  ...check.target,
-                  lineKey: line.key,
-                  ...(check.carriedFrom ? { lineText: line.text, carriedFrom: check.carriedFrom } : {}),
-                }
-              : null;
-            const lineChecked =
-              check && lineTarget ? resolveReleaseCheckLineStatus(lineTarget, check.index) !== null : false;
             const pullRequestId = resolveReleasePullRequestId(line.key, repoFullName);
-            return (
-              <li key={line.key} className="flex items-start gap-1.5 text-xs leading-relaxed text-foreground/90">
-                {check && lineTarget ? (
-                  <Checkbox
-                    checked={lineChecked}
-                    aria-label={`「${line.text}」を確認済みにする（参考）`}
-                    onCheckedChange={(next) => check.onToggle(lineTarget, next === true)}
-                    disabled={checksLocked}
-                    className="mt-0.5 size-3.5 shrink-0"
-                  />
-                ) : (
+            const openPullRequest =
+              pullRequestId && onOpenPullRequest ? () => onOpenPullRequest(pullRequestId) : undefined;
+            if (!check) {
+              return (
+                <li key={line.key} className="flex items-start gap-1.5 text-xs leading-relaxed text-foreground/90">
                   <span aria-hidden className="shrink-0">・</span>
-                )}
-                {pullRequestId && onOpenPullRequest ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpenPullRequest(pullRequestId)}
-                    title="Pull Requestの詳細を開く"
-                    className={cn(
-                      "cursor-pointer text-left underline-offset-2 hover:text-foreground hover:underline",
-                      lineChecked && "text-muted-foreground line-through",
-                    )}
-                  >
-                    {line.text}
-                  </button>
-                ) : (
-                  <span className={cn(lineChecked && "text-muted-foreground line-through")}>{line.text}</span>
-                )}
-              </li>
+                  <LineTitle text={line.text} onOpen={openPullRequest} />
+                </li>
+              );
+            }
+            const lineTarget: ReleaseLineToggleTarget = {
+              ...check.target,
+              lineKey: line.key,
+              ...(check.carriedFrom ? { lineText: line.text, carriedFrom: check.carriedFrom } : {}),
+            };
+            return (
+              <CheckLineRow
+                key={line.key}
+                text={line.text}
+                state={resolveReleaseCheckLineState(lineTarget, check.index)}
+                locked={checksLocked}
+                onChange={(next, previous) => check.onToggle(lineTarget, next, previous)}
+                onOpenPullRequest={openPullRequest}
+              />
             );
           })}
         </ul>
       )}
     </div>
+  );
+}
+
+/** PRタイトル。チェックの無い一覧でだけ、押すとPR詳細を開く */
+function LineTitle({ text, onOpen }: { text: string; onOpen?: () => void }) {
+  if (!onOpen) return <span>{text}</span>;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title="Pull Requestの詳細を開く"
+      className="cursor-pointer text-left underline-offset-2 hover:text-foreground hover:underline"
+    >
+      {text}
+    </button>
+  );
+}
+
+/** 行を押したときの次の状態。確認しないの行を押すと未確認へ戻す（#5920） */
+function nextStateOnTap(state: ReleaseLineCheckState): ReleaseLineCheckState {
+  return state === "unchecked" ? "checked" : "unchecked";
+}
+
+/**
+ * 確認チェックの1行（#5920）。**行全体が押せる**（指で押しやすいよう高さを取る）。押すと未確認⇄確認済み。
+ * 「確認しない（確認せずOK）」とPR詳細へは右端の「⋯」から進む。PRタイトルを押してもPR詳細へは飛ばない。
+ */
+function CheckLineRow({
+  text,
+  state,
+  locked,
+  onChange,
+  onOpenPullRequest,
+}: {
+  text: string;
+  state: ReleaseLineCheckState;
+  locked: boolean;
+  onChange: (next: ReleaseLineCheckState, previous: ReleaseLineCheckState) => void;
+  onOpenPullRequest?: () => void;
+}) {
+  const set = (next: ReleaseLineCheckState) => {
+    if (next !== state) onChange(next, state);
+  };
+  return (
+    <li className="flex items-stretch" data-line-state={state}>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={state === "checked" ? true : state === "skipped" ? "mixed" : false}
+        aria-label={`「${text}」を確認済みにする（参考）`}
+        onClick={() => set(nextStateOnTap(state))}
+        disabled={locked}
+        className="flex min-h-11 flex-1 cursor-pointer items-start gap-2 rounded-sm px-0.5 py-2 text-left text-xs leading-relaxed text-foreground/90 hover:bg-muted/60 disabled:cursor-default disabled:opacity-60 md:min-h-9 md:py-1.5"
+      >
+        <LineStateIcon state={state} />
+        <span className={cn("min-w-0 flex-1", state !== "unchecked" && "text-muted-foreground")}>
+          <span className={cn(state === "checked" && "line-through")}>{text}</span>
+          {state === "skipped" && (
+            <span className="ml-1.5 inline-flex items-center rounded-full border border-slate-400/60 px-1.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+              確認しない
+            </span>
+          )}
+        </span>
+      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`「${text}」のその他の操作`}
+            className="flex w-11 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground md:w-8"
+          >
+            <MoreHorizontal className="size-4" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuLabel className="truncate text-[11px] font-normal text-muted-foreground">{text}</DropdownMenuLabel>
+          <DropdownMenuItem disabled={locked || state === "checked"} onSelect={() => set("checked")}>
+            <Check className="size-4" aria-hidden />
+            確認済みにする
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={locked || state === "skipped"} onSelect={() => set("skipped")}>
+            <Minus className="size-4" aria-hidden />
+            確認しないでOKにする
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={locked || state === "unchecked"} onSelect={() => set("unchecked")}>
+            <Square className="size-4" aria-hidden />
+            未確認に戻す
+          </DropdownMenuItem>
+          {onOpenPullRequest && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={onOpenPullRequest}>
+                <ChevronRight className="size-4" aria-hidden />
+                PRの詳細を開く
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </li>
+  );
+}
+
+function LineStateIcon({ state }: { state: ReleaseLineCheckState }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "mt-px flex size-4 shrink-0 items-center justify-center rounded-[4px] border",
+        state === "checked" && "border-emerald-600 bg-emerald-600 text-white",
+        state === "skipped" && "border-slate-400 bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300",
+        state === "unchecked" && "border-muted-foreground/50",
+      )}
+    >
+      {state === "checked" && <Check className="size-3" strokeWidth={3} />}
+      {state === "skipped" && <Minus className="size-3" strokeWidth={3} />}
+    </span>
+  );
+}
+
+type LineProgressCounts = { checked: number; skipped: number; remaining: number; total: number };
+
+/** カード内の行チェックの数（自分の行・引き継いだ説明・引き継いだPR）。リリース作業のPRは数えない */
+function countLineProgress(entry: ReleaseHistoryItem, index: ReleaseCheckLineIndex): LineProgressCounts {
+  const counts: LineProgressCounts = { checked: 0, skipped: 0, remaining: 0, total: 0 };
+  const add = (lineKey: string) => {
+    const state = resolveReleaseCheckLineState({ repoFullName: entry.repoFullName, tagName: entry.tagName, lineKey }, index);
+    counts.total += 1;
+    if (state === "checked") counts.checked += 1;
+    else if (state === "skipped") counts.skipped += 1;
+    else counts.remaining += 1;
+  };
+  for (const line of extractReleaseHighlights(entry.body, Number.POSITIVE_INFINITY).lines) add(line.key);
+  for (const carried of entry.carriedOver ?? []) {
+    if (carried.releaseNotes?.status === "ok") {
+      for (const change of carried.releaseNotes.changes) add(carriedNoteLineKey(carried.tagName, change));
+    }
+    for (const line of extractReleaseHighlights(carried.body, Number.POSITIVE_INFINITY).lines) add(line.key);
+  }
+  return counts;
+}
+
+function LineProgress({ progress }: { progress: LineProgressCounts }) {
+  return (
+    <p className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-muted-foreground" data-testid="release-line-progress">
+      <span className="text-emerald-700 dark:text-emerald-300">{`確認済み ${progress.checked}`}</span>
+      <span className="text-slate-600 dark:text-slate-300">{`確認しない ${progress.skipped}`}</span>
+      <span className={cn(progress.remaining > 0 && "font-semibold text-amber-700 dark:text-amber-300")}>
+        {`残り ${progress.remaining}`}
+      </span>
+    </p>
+  );
+}
+
+/** リリースの仕組みが作ったPR（公開・同期・版上げ・復旧など）。チェックの対象にせず折りたたんで並べる（#5920） */
+function ReleaseOperationList({
+  lines,
+  repoFullName,
+  onOpenPullRequest,
+}: {
+  lines: ReleaseHighlightLine[];
+  repoFullName: string;
+  onOpenPullRequest?: (pullRequestId: string) => void;
+}) {
+  if (lines.length === 0) return null;
+  return (
+    <details className="group mt-1.5 text-[11px] text-muted-foreground">
+      <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3 transition-transform group-open:rotate-90" aria-hidden />
+        リリース作業のPR {lines.length}件（チェック対象外）
+      </summary>
+      <ul className="flex flex-col gap-0.5 pl-4">
+        {lines.map((line) => {
+          const pullRequestId = resolveReleasePullRequestId(line.key, repoFullName);
+          return (
+            <li key={line.key} className="flex items-start gap-1.5 leading-relaxed">
+              <span aria-hidden className="shrink-0">・</span>
+              <LineTitle
+                text={line.text}
+                onOpen={pullRequestId && onOpenPullRequest ? () => onOpenPullRequest(pullRequestId) : undefined}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 
@@ -926,10 +1118,7 @@ function CarriedReleaseSection({
   repoFullName: string;
   target: { repoFullName: string; tagName: string };
   checkLineIndex: ReleaseCheckLineIndex;
-  onToggleCheckedLine: (
-    target: ReleaseLineToggleTarget,
-    checked: boolean,
-  ) => void;
+  onToggleCheckedLine: ReleaseLineToggleHandler;
   onOpenPullRequest?: (pullRequestId: string) => void;
   onJumpToRelease: (target: { repoFullName: string; tagName: string }) => void;
 }) {

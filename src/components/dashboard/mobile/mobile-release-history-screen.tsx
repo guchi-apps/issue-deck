@@ -11,7 +11,7 @@ import type {
   ReleaseCheckLineRecord,
   ReleaseCheckRecord,
   ReleaseCheckTargetSummary,
-  ReleaseLineToggleTarget,
+  ReleaseLineToggleHandler,
 } from "@/lib/release-check";
 import type { ReleaseHistoryFreshness } from "@/lib/release-history-cache";
 
@@ -57,10 +57,7 @@ export function MobileReleaseHistoryScreen({
   checkLineRecords: ReleaseCheckLineRecord[];
   checkRepositoryOptions: ReleaseCheckRepositoryOption[];
   onToggleChecked: (target: { repoFullName: string; tagName: string }, checked: boolean) => void;
-  onToggleCheckedLine: (
-    target: ReleaseLineToggleTarget,
-    checked: boolean,
-  ) => void;
+  onToggleCheckedLine: ReleaseLineToggleHandler;
   onToggleCheckTarget: (repository: { id: string; fullName: string }, targeted: boolean) => void;
   onOpenPullRequest?: (pullRequestId: string) => void;
 }) {
