@@ -881,7 +881,7 @@ function ReleaseLineList({
     <div className="mt-1.5">
       {heading && <p className="mb-0.5 text-[10.5px] font-semibold text-muted-foreground">{heading}</p>}
       {lines.length === 0 ? (
-        <p className="text-[11px] text-muted-foreground">PRはありません</p>
+        <p className="text-[11px] text-muted-foreground">チェック対象のPRはありません</p>
       ) : (
         <ul className={cn("flex flex-col", check ? "divide-y border-y" : "gap-0.5")}>
           {lines.map((line) => {

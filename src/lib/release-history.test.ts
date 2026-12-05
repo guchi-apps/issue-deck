@@ -156,6 +156,7 @@ describe("extractReleaseHighlights", () => {
       "v8.123.0（main 66dbd11）の公開をdevelopへ同期する",
     ]);
     expect(isReleaseOperationTitle("リリース: release/7の説明を直す")).toBe(false);
+    expect(isReleaseOperationTitle("本番デプロイを復旧する（手順書を直す）")).toBe(false);
   });
 
   it("PRの参照を取り出せない手書きの行は、テキスト自体を識別子にする（#2982）", () => {
