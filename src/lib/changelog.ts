@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.127.0",
+    date: "2026-12-05",
+    changes: [
+      "全体レビューで、前回から差分が変わっていないファイルは前回の確認を引き継ぐようになり、レビューの時間と負荷が減りました。",
+    ],
+  },
+  {
     version: "8.126.1",
     date: "2026-12-05",
     changes: [
