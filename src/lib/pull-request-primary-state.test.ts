@@ -249,3 +249,38 @@ describe("レビュー未実施（#5212）", () => {
     expect(deriveAutoMergeOutlook(stoppedPr(null))?.reason).toContain("AIレビューを再実行");
   });
 });
+
+describe("新方式の公開PRの代表状態（#5900）", () => {
+  const publish = (overrides: Partial<PullRequestSummary> = {}) =>
+    pr({ kind: "other", baseRef: "main", headRef: "release/6", ciState: "failure", ...overrides });
+
+  it("公開が進行中なら、CIが赤くても「公開中」で人の対応は要らない", () => {
+    const state = derivePrimaryState(publish({ publication: { status: "running", reason: null, reasonKind: null } }));
+    expect(state).toMatchObject({ kind: "release-step", label: "公開中", tone: "run", needsAction: false });
+  });
+
+  it("あなたの番なら、止まった理由の1行目を出して人の番にする", () => {
+    const state = derivePrimaryState(
+      publish({ publication: { status: "your_turn", reason: "\n全体レビューが要修正と判定しました\n詳細", reasonKind: "question" } }),
+    );
+    expect(state).toMatchObject({ label: "公開: あなたの番", tone: "warn", needsAction: true, reason: "全体レビューが要修正と判定しました" });
+  });
+
+  it("記録が無ければ、自動で進むとは断定せず公開画面へ案内する", () => {
+    const state = derivePrimaryState(publish({ publication: null }));
+    expect(state).toMatchObject({ label: "公開画面で確認", needsAction: false });
+    expect(state.reason).not.toContain("自動");
+  });
+
+  it("競合・修復より前に判定する（公開の工程が解消する競合を「競合あり」と出さない）", () => {
+    const state = derivePrimaryState(
+      publish({ mergeable: false, publication: { status: "running", reason: null, reasonKind: null } }),
+    );
+    expect(state.kind).toBe("release-step");
+  });
+
+  it("マージ済み・ドラフトは従来どおり", () => {
+    expect(derivePrimaryState(publish({ merged: true, state: "closed" })).kind).toBe("merged");
+    expect(derivePrimaryState(publish({ draft: true })).kind).toBe("draft");
+  });
+});

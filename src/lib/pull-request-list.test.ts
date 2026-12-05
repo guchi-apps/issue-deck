@@ -24,6 +24,7 @@ import {
   requiresUserMerge,
   resolvePullRequestHeader,
   resolvePullRequestViewFor,
+  filterMergePendingIncludingRelease,
   sortOpenPullRequests,
   sortPullRequestsByUpdated,
 } from "@/lib/pull-request-list";
@@ -1234,5 +1235,44 @@ describe("本番公開後のdevelop同期PRの一覧（#5799）", () => {
     expect(
       requiresUserMerge(sync({ ciState: "unknown", developSyncAutoMerge: decision, createdAt: new Date().toISOString() })),
     ).toBe(false);
+  });
+});
+
+describe("新方式の公開PR（release/<番号>→main。#5900）", () => {
+  const publish = (overrides: Partial<PullRequestSummary> = {}) =>
+    pullRequest({ number: 10, kind: "other", baseRef: "main", headRef: "release/6", ciState: "failure", ...overrides });
+
+  it("公開が進行中なら、CIが赤くてもマージ待ち・実行中・すべてに出さず、本番リリースにだけ出す", () => {
+    const pr = publish({ publication: { status: "running", reason: null, reasonKind: null } });
+    expect(filterPullRequestsByView([pr], "completed")).toEqual([]);
+    expect(filterPullRequestsByView([pr], "in-progress")).toEqual([]);
+    expect(filterPullRequestsByView([pr], "all")).toEqual([]);
+    expect(filterPullRequestsByView([pr], "release")).toEqual([pr]);
+    expect(filterMergePendingIncludingRelease([pr])).toEqual([]);
+  });
+
+  it("公開の記録が無いときも、マージ待ち・ベルに出さない", () => {
+    const pr = publish({ publication: null });
+    expect(filterPullRequestsByView([pr], "completed")).toEqual([]);
+    expect(filterMergePendingIncludingRelease([pr])).toEqual([]);
+    expect(resolvePullRequestViewFor(pr)).toBe("release");
+  });
+
+  it("公開があなたの番なら、CIの状態にかかわらずマージ待ちとベルに1回だけ出す", () => {
+    const pr = publish({ ciState: "pending", publication: { status: "your_turn", reason: "止まりました", reasonKind: "stopped" } });
+    expect(filterPullRequestsByView([pr], "completed")).toEqual([pr]);
+    expect(filterPullRequestsByView([pr], "in-progress")).toEqual([]);
+    expect(filterPullRequestsByView([pr], "release")).toEqual([pr]);
+    expect(filterMergePendingIncludingRelease([pr])).toEqual([pr]);
+  });
+
+  it("画面からはマージさせない", () => {
+    expect(canMergeFromDeck(publish({ ciState: "success" }))).toBe(false);
+  });
+
+  it("main以外へのrelease/<番号>や、版上げPR（release/vX.Y.Z）は対象にしない", () => {
+    const toDevelop = pullRequest({ number: 11, kind: "other", baseRef: "develop", headRef: "release/6", ciState: "success" });
+    expect(filterPullRequestsByView([toDevelop], "completed")).toEqual([toDevelop]);
+    expect(canMergeFromDeck(toDevelop)).toBe(true);
   });
 });
