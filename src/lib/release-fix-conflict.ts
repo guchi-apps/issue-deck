@@ -6,9 +6,26 @@
  * 代わりに修正の担当へ、取り込めることを確かめながら解消する手順を知らせる。
  */
 
-/** 同じPRの同じ先端へ2回知らせないための目印 */
+/** 同じPRの同じ先端へ2回知らせないための目印（進行中の系列の担当へ知らせたもの） */
 export function releaseFixConflictMarker(headSha: string): string {
   return `<!-- issue-deck-release-fix-conflict:${headSha} -->`;
+}
+
+/**
+ * 止まった・終わった系列向けの知らせの目印（#5886）。進行中向けと分けないと、進行中に知らせた先端のまま系列が
+ * 止まったとき、扱いの判断を求める知らせが重複とみなされて出ない
+ */
+export function inactiveReleaseFixConflictMarker(headSha: string): string {
+  return `<!-- issue-deck-release-fix-conflict-inactive:${headSha} -->`;
+}
+
+const INACTIVE_NOTICE_TEXT = "このIssueの修正系列は停止・終了しているため";
+
+/** この先端について、止まった・終わった系列向けの知らせを出し済みか。目印を分ける前の知らせは本文で見分ける */
+export function hasInactiveReleaseFixConflictNotice(bodies: readonly (string | null | undefined)[], headSha: string): boolean {
+  const marker = inactiveReleaseFixConflictMarker(headSha);
+  const legacy = releaseFixConflictMarker(headSha);
+  return bodies.some((body) => !!body && (body.includes(marker) || (body.includes(legacy) && body.includes(INACTIVE_NOTICE_TEXT))));
 }
 
 export function buildReleaseFixConflictComment(input: {
@@ -46,11 +63,11 @@ export function buildReleaseFixConflictComment(input: {
 export function buildInactiveReleaseFixConflictComment(input: { fixPrNumber: number; headSha: string }): string {
   return [
     `修正PR #${input.fixPrNumber} がdevelopとコンフリクトしています。リリース候補の修正PRは**コンフリクトを自動解消しません**（#5865）。`,
-    "このIssueの修正系列は停止・終了しているため、このPRが候補へ取り込まれることもありません。次のどちらかを判断してください。",
+    `${INACTIVE_NOTICE_TEXT}、このPRが候補へ取り込まれることもありません。次のどちらかを判断してください。`,
     [
       "- 変更が不要なら、PRと修正Issueを閉じる",
       "- developへ入れたい場合は、担当セッションで`git merge origin/develop`して解消し、テストをやり直してpushする",
     ].join("\n"),
-    releaseFixConflictMarker(input.headSha),
+    inactiveReleaseFixConflictMarker(input.headSha),
   ].join("\n\n");
 }
