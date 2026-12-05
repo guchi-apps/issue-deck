@@ -5,7 +5,11 @@ import {
   resetClaudeApiUsage,
   USAGE_WINDOW_MS,
 } from "@/lib/claude/api-usage";
-import { flushBucketToDb, hydrateClaudeApiUsageFromDb } from "@/lib/claude/api-usage-persistence";
+import {
+  API_CREDIT_RETENTION_MS,
+  flushBucketToDb,
+  hydrateClaudeApiUsageFromDb,
+} from "@/lib/claude/api-usage-persistence";
 
 const findMany = vi.fn();
 const upsert = vi.fn();
@@ -141,7 +145,12 @@ describe("flushBucketToDb", () => {
       },
     });
     expect(deleteMany).toHaveBeenCalledWith({
-      where: { startedAt: { lt: new Date(NOW - USAGE_WINDOW_MS) } },
+      where: {
+        OR: [
+          { startedAt: { lt: new Date(NOW - USAGE_WINDOW_MS) }, NOT: { model: { startsWith: "api-credit/" } } },
+          { startedAt: { lt: new Date(NOW - API_CREDIT_RETENTION_MS) } },
+        ],
+      },
     });
     expect($transaction).toHaveBeenCalledTimes(1);
   });
