@@ -7,13 +7,19 @@ import { fetchReleaseBodyByTag, fetchUserCanWriteRepo, updateReleaseBody } from 
 import { runSerialized } from "@/lib/keyed-serial";
 import { previewModeGuard } from "@/lib/preview-mode";
 import { patchReleaseHistoryCacheBody } from "@/lib/release-history-server";
-import { applyReleaseBodyTaskToggle, parseReleaseBodyTasks } from "@/lib/release-body-tasks";
+import {
+  applyReleaseBodyTaskToggle,
+  parseReleaseBodyTasks,
+  type ReleaseLineCheckState,
+} from "@/lib/release-body-tasks";
 
 /**
  * リリース本文の箇条書き1行（1機能）ぶんの「確認した」のON/OFF（#2982・#4374）。
  *
  * **確認状態の正はGitHub Release本文のMarkdownタスクリスト**（`- [ ]` / `- [x]`）。ここは
- * 対応する行のチェックだけを書き換える（`lib/release-body-tasks.ts`）。DBの`ReleaseCheckLine`は
+ * 対応する行のチェックだけを書き換える（`lib/release-body-tasks.ts`）。POSTは本文の`state`で
+ * 「確認済み（`checked`・既定）」「確認しない（`skipped`。#5920）」「未確認（`unchecked`）」を選べ、
+ * DELETEは従来どおり未確認へ戻す。DBの`ReleaseCheckLine`は
  * 旧記録として残すだけで、もう書かない（読み取りのフォールバックにのみ使う）。
  *
  * 書く直前に本文を取り直し、書いた後にもう一度取って意図した状態になっていることを確かめる。
@@ -34,7 +40,11 @@ type ParsedBody = {
   lineText?: string;
   /** 引き継ぎ元の版 */
   carriedFrom?: string;
+  /** POSTで指定された状態。無ければ`checked` */
+  state?: ReleaseLineCheckState;
 };
+
+const LINE_STATES: readonly ReleaseLineCheckState[] = ["checked", "skipped", "unchecked"];
 
 async function parseBody(request: NextRequest): Promise<ParsedBody | null> {
   const payload = await request.json().catch(() => null);
@@ -43,6 +53,7 @@ async function parseBody(request: NextRequest): Promise<ParsedBody | null> {
   const lineKey = payload?.lineKey;
   const lineText = payload?.lineText;
   const carriedFrom = payload?.carriedFrom;
+  const state = payload?.state;
 
   if (typeof repoFullName !== "string" || !repoFullName) return null;
   if (typeof tagName !== "string" || !tagName || tagName.length > MAX_TAG_NAME_LENGTH) return null;
@@ -57,10 +68,11 @@ async function parseBody(request: NextRequest): Promise<ParsedBody | null> {
   ) {
     return null;
   }
-  return { repoFullName, tagName, lineKey, lineText, carriedFrom };
+  if (state !== undefined && !LINE_STATES.includes(state)) return null;
+  return { repoFullName, tagName, lineKey, lineText, carriedFrom, state };
 }
 
-async function handle(request: NextRequest, checked: boolean) {
+async function handle(request: NextRequest, method: "POST" | "DELETE") {
   const guard = previewModeGuard();
   if (guard) return guard;
 
@@ -74,6 +86,9 @@ async function handle(request: NextRequest, checked: boolean) {
   if (!body) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+  const state: ReleaseLineCheckState = method === "DELETE" ? "unchecked" : (body.state ?? "checked");
+  const checked = state !== "unchecked";
+  const skipped = state === "skipped";
 
   const repository = await db.repository.findFirst({
     where: {
@@ -119,6 +134,7 @@ async function handle(request: NextRequest, checked: boolean) {
       const toggled = applyReleaseBodyTaskToggle(fetched.release.body, {
         key: body.lineKey,
         checked,
+        skipped,
         text: body.lineText,
         carriedFrom: body.carriedFrom,
       });
@@ -142,7 +158,7 @@ async function handle(request: NextRequest, checked: boolean) {
           return NextResponse.json({ error: "verify_failed" }, { status: 502 });
         }
         const lineStates = parseReleaseBodyTasks(verified.release.body).filter((task) => task.key === body.lineKey);
-        if (lineStates.length === 0 || lineStates.some((task) => task.checked !== checked)) {
+        if (lineStates.length === 0 || lineStates.some((task) => task.checked !== checked || task.skipped !== skipped)) {
           return NextResponse.json({ error: "conflict" }, { status: 409 });
         }
         // 写し（リリース履歴の正。#5392）の本文も、確認した最新の本文へ揃える
@@ -158,9 +174,9 @@ async function handle(request: NextRequest, checked: boolean) {
 }
 
 export function POST(request: NextRequest) {
-  return handle(request, true);
+  return handle(request, "POST");
 }
 
 export function DELETE(request: NextRequest) {
-  return handle(request, false);
+  return handle(request, "DELETE");
 }

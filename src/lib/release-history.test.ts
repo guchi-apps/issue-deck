@@ -4,6 +4,7 @@ import type { ReleaseHistoryItem } from "@/lib/github/release-api";
 import {
   applyIosReleaseStatuses,
   extractReleaseHighlights,
+  isReleaseOperationTitle,
   groupReleaseHistoryByJstDate,
   mergeReleaseHistory,
   resolveReleasePullRequestId,
@@ -78,7 +79,7 @@ describe("extractReleaseHighlights", () => {
       "- [ ] iOSアプリのアイコンバッジと設定画面のオン・オフを追加する #5203 by @m-guchi in https://github.com/guchi-apps/issue-deck/pull/5205",
       "- [ ] リリース候補 RC-41 by @issue-deck[bot] in https://github.com/guchi-apps/issue-deck/pull/5206",
     ].join("\n");
-    expect(extractReleaseHighlights(body, 10).lines.map((line) => line.text)).toEqual([
+    expect(extractReleaseHighlights(body, 10).lines.map((line) => line.text)).toMatchObject([
       "iOSアプリのアイコンバッジと設定画面のオン・オフを追加する #5203",
     ]);
   });
@@ -91,7 +92,7 @@ describe("extractReleaseHighlights", () => {
       "RCへ後から取り込んだ修正PRをブランチ画面のリリース候補に表示する #5103",
     ];
     const body = titles.map((title, index) => `* ${title} by @u in https://github.com/o/r/pull/${index + 1}`).join("\n");
-    expect(extractReleaseHighlights(body, 10).lines.map((line) => line.text)).toEqual(titles);
+    expect(extractReleaseHighlights(body, 10).lines.map((line) => line.text)).toMatchObject(titles);
   });
 
   it("自動生成された箇条書きから、by @user in ... を落としてタイトルだけにする", () => {
@@ -102,7 +103,7 @@ describe("extractReleaseHighlights", () => {
       "",
       "**Full Changelog**: https://github.com/guchi-apps/issue-deck/compare/v4.74.0...v4.75.0",
     ].join("\n");
-    expect(extractReleaseHighlights(body)).toEqual({
+    expect(extractReleaseHighlights(body)).toMatchObject({
       lines: [
         { text: "おまかせモデル選択を追加", key: "guchi-apps/issue-deck#2712" },
         { text: "リリース通知の重複を修正", key: "guchi-apps/issue-deck#2715" },
@@ -113,7 +114,7 @@ describe("extractReleaseHighlights", () => {
 
   it("maxを超えるぶんはmoreCountへ回す", () => {
     const body = ["* A by @u in r#1", "* B by @u in r#2", "* C by @u in r#3"].join("\n");
-    expect(extractReleaseHighlights(body, 2)).toEqual({
+    expect(extractReleaseHighlights(body, 2)).toMatchObject({
       lines: [
         { text: "A", key: "r#1" },
         { text: "B", key: "r#2" },
@@ -123,7 +124,7 @@ describe("extractReleaseHighlights", () => {
   });
 
   it("本文が無ければ空を返す", () => {
-    expect(extractReleaseHighlights(null)).toEqual({ lines: [], moreCount: 0 });
+    expect(extractReleaseHighlights(null)).toMatchObject({ lines: [], moreCount: 0 });
   });
 
   it("バージョンバンプだけのPRタイトルは除外する（#2807）", () => {
@@ -132,14 +133,34 @@ describe("extractReleaseHighlights", () => {
       "* 夜間実行を追加する by @m-guchi in guchi-apps/issue-deck#2803",
       "* v4.81.0をmainへリリースする by @issue-deck[bot] in guchi-apps/issue-deck#2806",
     ].join("\n");
-    expect(extractReleaseHighlights(body)).toEqual({
+    expect(extractReleaseHighlights(body)).toMatchObject({
       lines: [{ text: "夜間実行を追加する", key: "guchi-apps/issue-deck#2803" }],
       moreCount: 0,
     });
   });
 
+  it("リリースの仕組みが作ったPRはチェック対象から外し、operationLinesへ分ける（#5920）", () => {
+    const body = [
+      "- [ ] 指摘の受け入れ後のコメントを直す by @m-guchi in https://github.com/o/r/pull/5894",
+      "- [ ] リリース: release/7 by @issue-deck[bot] in https://github.com/o/r/pull/5910",
+      "* 本番の修正: release/8 by @issue-deck[bot] in https://github.com/o/r/pull/5911",
+      "* 本番デプロイを復旧する（#12, #13） by @issue-deck[bot] in https://github.com/o/r/pull/5912",
+      "* v8.123.0（main 66dbd11）の公開をdevelopへ同期する by @issue-deck[bot] in https://github.com/o/r/pull/5914",
+    ].join("\n");
+    const result = extractReleaseHighlights(body, Number.POSITIVE_INFINITY);
+    expect(result.lines.map((line) => line.text)).toEqual(["指摘の受け入れ後のコメントを直す"]);
+    expect(result.operationLines.map((line) => line.text)).toEqual([
+      "リリース: release/7",
+      "本番の修正: release/8",
+      "本番デプロイを復旧する（#12, #13）",
+      "v8.123.0（main 66dbd11）の公開をdevelopへ同期する",
+    ]);
+    expect(isReleaseOperationTitle("リリース: release/7の説明を直す")).toBe(false);
+    expect(isReleaseOperationTitle("本番デプロイを復旧する（手順書を直す）")).toBe(false);
+  });
+
   it("PRの参照を取り出せない手書きの行は、テキスト自体を識別子にする（#2982）", () => {
-    expect(extractReleaseHighlights("* 手書きのメモ書き")).toEqual({
+    expect(extractReleaseHighlights("* 手書きのメモ書き")).toMatchObject({
       lines: [{ text: "手書きのメモ書き", key: "手書きのメモ書き" }],
       moreCount: 0,
     });

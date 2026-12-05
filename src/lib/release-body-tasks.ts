@@ -8,13 +8,21 @@ import type { ReleaseCheckLineRecord } from "@/lib/release-check";
  *   本文そのもの。**並び順の添字は使わない**ので、並べ替え・他の行の編集・文言変更の影響を受けない。
  * - 失敗版から引き継いだ変更は、修正版のRelease本文へ`<!-- issue-deck:key=... -->`付きの行として
  *   書き足す。行末の目印が`key`になるので、表示文言を手で直しても同じ行を指し続ける。
- * - 更新は**該当する行の先頭（`* ` → `- [x] `）だけ**を書き換える。ほかの行・説明・リンクは1文字も
- *   触らない。
+ * - 更新は**該当する行の先頭（`* ` → `- [x] `）と「確認しない」の目印だけ**を書き換える。ほかの行・
+ *   説明・リンクは1文字も触らない。
+ * - 「確認しない（確認せずOK）」は`- [x] ... <!-- issue-deck:skip -->`と書く（#5920）。GitHub上では
+ *   完了の行に見え、IssueDeckだけが目印で「確認済み」と見分ける。
  */
 
 const GENERATED_BULLET_CONTENT = /^(.+?)\s+by\s+@\S+\s+in\s+(\S+)\s*$/;
 const KEY_MARKER = /\s*<!--\s*issue-deck:key=(.*?)\s*-->\s*$/;
 const BULLET_LINE = /^(\s*)[*-]\s+(?:\[([ xX])\]\s+)?(.*)$/;
+/** 「確認しない」の目印。引き継ぎ項目の`key`目印より前に置くが、読むときは位置を問わない */
+const SKIP_MARKER = /\s*<!--\s*issue-deck:skip\s*-->/g;
+const SKIP_MARKER_TEXT = "<!-- issue-deck:skip -->";
+
+/** 行チェックの3状態（#5920）。`skipped`は「確認しないでOK」 */
+export type ReleaseLineCheckState = "checked" | "skipped" | "unchecked";
 
 export type ReleaseBodyTask = {
   /** 本文の何行目か（0始まり） */
@@ -23,6 +31,8 @@ export type ReleaseBodyTask = {
   key: string;
   /** タスクリストの行ならチェック状態。通常の箇条書き（`* ...`）は`null` */
   checked: boolean | null;
+  /** チェック済みの行のうち「確認しない」の目印付きのもの（#5920） */
+  skipped: boolean;
   /** 引き継ぎ項目として書き足した行（`<!-- issue-deck:key=... -->`付き） */
   carried: boolean;
 };
@@ -36,7 +46,11 @@ function parseLine(raw: string, lineIndex: number): ReleaseBodyTask | null {
   const match = BULLET_LINE.exec(core);
   if (!match) return null;
   const mark = match[2];
-  let content = match[3].trim();
+  const hasSkipMarker = SKIP_MARKER.test(match[3]);
+  SKIP_MARKER.lastIndex = 0;
+  let content = match[3].replace(SKIP_MARKER, "").trim();
+  const checked = mark === undefined ? null : mark !== " ";
+  const skipped = checked === true && hasSkipMarker;
 
   const markerMatch = KEY_MARKER.exec(content);
   if (markerMatch) {
@@ -46,7 +60,8 @@ function parseLine(raw: string, lineIndex: number): ReleaseBodyTask | null {
       lineIndex,
       text: content,
       key: markerMatch[1],
-      checked: mark === undefined ? null : mark !== " ",
+      checked,
+      skipped,
       carried: true,
     };
   }
@@ -58,7 +73,8 @@ function parseLine(raw: string, lineIndex: number): ReleaseBodyTask | null {
     lineIndex,
     text,
     key: generated ? generated[2] : text,
-    checked: mark === undefined ? null : mark !== " ",
+    checked,
+    skipped,
     carried: false,
   };
 }
@@ -74,16 +90,42 @@ export function parseReleaseBodyTasks(body: string | null): ReleaseBodyTask[] {
   return tasks;
 }
 
-function rewriteLine(raw: string, checked: boolean): string {
+function withSkipMarker(content: string, skipped: boolean): string {
+  const stripped = content.replace(SKIP_MARKER, "");
+  if (!skipped) return stripped;
+  // 引き継ぎ項目の`key`目印は行末に置く決まり（`KEY_MARKER`）なので、その前へ差し込む
+  const keyMatch = KEY_MARKER.exec(stripped);
+  if (keyMatch) {
+    return `${stripped.slice(0, keyMatch.index)} ${SKIP_MARKER_TEXT}${stripped.slice(keyMatch.index)}`;
+  }
+  return `${stripped.replace(/\s+$/, "")} ${SKIP_MARKER_TEXT}`;
+}
+
+function rewriteLine(raw: string, state: ReleaseLineCheckState): string {
   const { core, cr } = stripCr(raw);
   const match = BULLET_LINE.exec(core);
   if (!match) return raw;
-  return `${match[1]}- [${checked ? "x" : " "}] ${match[3]}${cr}`;
+  const content = withSkipMarker(match[3], state === "skipped");
+  return `${match[1]}- [${state === "unchecked" ? " " : "x"}] ${content}${cr}`;
+}
+
+function taskState(task: ReleaseBodyTask): ReleaseLineCheckState | null {
+  if (task.checked === null) return null;
+  if (!task.checked) return "unchecked";
+  return task.skipped ? "skipped" : "checked";
+}
+
+/** `checked`（真偽）と`skipped`の組を3状態へ畳む */
+export function toReleaseLineCheckState(checked: boolean, skipped?: boolean): ReleaseLineCheckState {
+  if (!checked) return "unchecked";
+  return skipped ? "skipped" : "checked";
 }
 
 export type ReleaseBodyToggleInput = {
   key: string;
   checked: boolean;
+  /** `checked`がtrueのときだけ意味を持つ。「確認しない（確認せずOK）」として書く（#5920） */
+  skipped?: boolean;
   /** 本文に行が無いとき（引き継ぎ項目の初回）に書き足す表示文言 */
   text?: string;
   /** 引き継ぎ元の版（`v1.2.3`）。指定があるときだけ行を書き足せる */
@@ -111,11 +153,13 @@ export function applyReleaseBodyTaskToggle(
   const lines = source.split("\n");
   const matches = parseReleaseBodyTasks(source).filter((task) => task.key === input.key);
 
+  const state = toReleaseLineCheckState(input.checked, input.skipped);
+
   if (matches.length > 0) {
     let changed = false;
     for (const task of matches) {
-      if (task.checked === input.checked) continue;
-      lines[task.lineIndex] = rewriteLine(lines[task.lineIndex], input.checked);
+      if (taskState(task) === state) continue;
+      lines[task.lineIndex] = rewriteLine(lines[task.lineIndex], state);
       changed = true;
     }
     return { ok: true, body: lines.join("\n"), changed };
@@ -124,7 +168,7 @@ export function applyReleaseBodyTaskToggle(
   if (!input.text || !input.carriedFrom) return { ok: false, reason: "line_not_found" };
 
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
-  const newLine = `- [${input.checked ? "x" : " "}] ${input.text.replace(/\r?\n/g, " ")} <!-- issue-deck:key=${input.key} -->`;
+  const newLine = `- [${state === "unchecked" ? " " : "x"}] ${input.text.replace(/\r?\n/g, " ")}${state === "skipped" ? ` ${SKIP_MARKER_TEXT}` : ""} <!-- issue-deck:key=${input.key} -->`;
   const heading = carriedHeading(input.carriedFrom);
   const headingIndex = lines.findIndex((line) => stripCr(line).core.trim() === heading);
 
@@ -157,7 +201,7 @@ export function convertBulletsToTasks(
   let convertedCount = 0;
   for (const task of parseReleaseBodyTasks(body)) {
     if (task.checked !== null) continue;
-    lines[task.lineIndex] = rewriteLine(lines[task.lineIndex], checkedKeys.has(task.key));
+    lines[task.lineIndex] = rewriteLine(lines[task.lineIndex], checkedKeys.has(task.key) ? "checked" : "unchecked");
     convertedCount += 1;
   }
   return { body: lines.join("\n"), convertedCount };
@@ -198,6 +242,7 @@ export function buildCheckLineRecordsFromBodies(
           tagName: entry.tagName,
           lineKey: task.key,
           checkedAt: entry.publishedAt ?? new Date(0).toISOString(),
+          ...(task.skipped ? { skipped: true as const } : {}),
         });
       }
     }
