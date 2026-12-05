@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requestReleaseReviewJob, type RequestReleaseReviewResult } from "@/lib/dispatch/release-review-jobs";
 import { isCurrentReleaseReviewTarget } from "@/lib/dispatch/release-review-reevaluate";
+import { reuseCompletedReleaseReview } from "@/lib/dispatch/release-review-reuse";
 import { decideReleaseReviewStart, readAwaitingIntegration } from "@/lib/release-review-start";
 import type { ReleaseVerificationTarget } from "@/lib/release-verification";
 
@@ -18,7 +19,9 @@ import type { ReleaseVerificationTarget } from "@/lib/release-verification";
 export type RequestReleaseReviewAfterIntegrationResult =
   | RequestReleaseReviewResult
   /** 統合検証の完了まで待たせた（記録は`waiting`のまま、`findings.awaitingIntegration`を付けた） */
-  | { ok: true; outcome: "deferred" };
+  | { ok: true; outcome: "deferred" }
+  /** 同じbase・headで別PRが完了済みの結果を引き継いだ（#5956。AIは呼んでいない） */
+  | { ok: true; outcome: "reused"; sourcePrNumber: number };
 
 async function loadStartInput(target: ReleaseVerificationTarget) {
   const [integration, lastVerifyJob] = await Promise.all([
@@ -66,13 +69,31 @@ async function writeAwaitingMarker(target: ReleaseVerificationTarget, marker: { 
 }
 
 /**
- * 自動経路から全体レビューを依頼する。統合検証が動いている間は積まずに待たせ、終わっていれば（失敗・対象外・積めなかった
- * 場合を含む）統合検証を実行したホストを優先して積む
+ * 同じbase・headで別PRが完了済みの全体レビューを引き継ぐ（#5956）。引き継ぎの失敗で依頼そのものを止めない
+ * （読めなければ従来どおり積む）
+ */
+async function tryReuse(target: ReleaseVerificationTarget): Promise<number | null> {
+  try {
+    const outcome = await reuseCompletedReleaseReview(target);
+    return outcome.reused ? outcome.sourcePrNumber : null;
+  } catch (error) {
+    console.error("[release-review-start] 別PRの全体レビューの引き継ぎに失敗しました", error);
+    return null;
+  }
+}
+
+/**
+ * 自動経路から全体レビューを依頼する。同じbase・headで別PRが完了済みの結果があれば、積まずに引き継ぐ（#5956）。
+ * 統合検証が動いている間は積まずに待たせ、終わっていれば（失敗・対象外・積めなかった場合を含む）統合検証を
+ * 実行したホストを優先して積む
  */
 export async function requestReleaseReviewAfterIntegration(
   target: ReleaseVerificationTarget,
   now: Date = new Date(),
 ): Promise<RequestReleaseReviewAfterIntegrationResult> {
+  // 統合検証を待つ前に見る。引き継ぐ結果は元のPRの統合検証の後に出たもので、このPRの統合検証を待っても内容は変わらない
+  const reusedFrom = await tryReuse(target);
+  if (reusedFrom !== null) return { ok: true, outcome: "reused", sourcePrNumber: reusedFrom };
   const decision = decideReleaseReviewStart({ ...(await loadStartInput(target)), now });
   if (decision.action === "wait") {
     await writeAwaitingMarker(target, { since: now.toISOString() });
@@ -84,7 +105,7 @@ export async function requestReleaseReviewAfterIntegration(
 }
 
 export type StartDeferredOutcome =
-  | { action: "started"; outcome: "queued" | "already_queued" }
+  | { action: "started"; outcome: "queued" | "already_queued" | "reused" }
   | { action: "skipped"; reason: "not_deferred" | "not_current" | "still_waiting" | "no_host" };
 
 /**

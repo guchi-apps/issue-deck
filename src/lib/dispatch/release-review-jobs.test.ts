@@ -179,6 +179,13 @@ describe("applyReleaseReviewReport", () => {
     expect(verificationUpdateMany.mock.calls[0][0].data.findings).toMatchObject({ previousRun });
   });
 
+  it("別PRの結果を引き継がなかった理由（#5956）も結果へ持ち越す", async () => {
+    const reuseSkipped = { prNumber: 5771, reason: "PR #5771の全体レビューは担当・モデルが違います" };
+    verificationFindFirst.mockResolvedValue({ findings: { reuseSkipped } });
+    await applyReleaseReviewReport(job, "failed", "失敗", { diagnostic: { cause: "unknown" } });
+    expect(verificationUpdateMany.mock.calls[0][0].data.findings).toMatchObject({ reuseSkipped });
+  });
+
   it("自動再評価の印（#4664）も結果へ引き継ぎ、同じ証跡で繰り返さない", async () => {
     const autoReevaluation = { integrationAt: "2026-10-16T05:25:00.000Z", requestedAt: "2026-10-16T05:25:10.000Z" };
     verificationFindFirst.mockResolvedValue({ findings: { autoReevaluation } });

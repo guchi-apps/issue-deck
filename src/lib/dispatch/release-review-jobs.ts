@@ -41,6 +41,7 @@ import {
   type ReviewOpsReevaluation,
 } from "@/lib/release-review-reevaluation";
 import { normalizeReleaseReview } from "@/lib/release-review-result";
+import { readReuseSkipped } from "@/lib/release-review-reuse";
 import {
   recordReleaseVerificationResult,
   type ReleaseVerificationTarget,
@@ -303,8 +304,11 @@ async function loadCarriedFindings(target: ReleaseVerificationTarget): Promise<R
   const opsMarker = readOpsReevaluation(findings);
   const continuation = readContinuation(findings);
   const autoRerun = readReviewAutoRerun(findings);
+  // 別PRの結果を引き継がなかった理由（#5956）。なぜAIを呼んだのかを結果の記録から読めるよう持ち越す
+  const reuseSkipped = readReuseSkipped(findings);
   return {
     ...(typeof previous === "object" && previous !== null && !Array.isArray(previous) ? { previousRun: previous } : {}),
+    ...(reuseSkipped ? { reuseSkipped } : {}),
     ...(marker ? { autoReevaluation: marker } : {}),
     ...(opsMarker ? { opsReevaluation: opsMarker } : {}),
     ...(continuation ? { continuation } : {}),
