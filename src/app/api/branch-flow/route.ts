@@ -203,7 +203,7 @@ async function loadReleasedVersionsByPr(
 ): Promise<Map<string, Record<number, string>>> {
   const byRepository = new Map<string, Record<number, string>>();
   try {
-    const [consumed, finalizations] = await Promise.all([
+    const [consumed, finalizations, publications] = await Promise.all([
       db.releaseVersionReservation.findMany({
         where: { repositoryFullName: { in: repositoryFullNames }, status: "consumed" },
         select: { repositoryFullName: true, version: true },
@@ -213,6 +213,12 @@ async function loadReleasedVersionsByPr(
         orderBy: { createdAt: "asc" },
         select: { repositoryFullName: true, prNumber: true, reservedVersion: true },
       }),
+      // 新方式の公開（#5713）は版を`Publication`に持つ。状態では絞らない——デプロイ中や、失敗して
+      // hotfixへ引き継いだ公開（`cancelled`）も、mainへ入った版は本番の版になっている（#5901）
+      db.publication.findMany({
+        where: { repositoryFullName: { in: repositoryFullNames }, pullRequestNumber: { not: null }, version: { not: null } },
+        select: { repositoryFullName: true, pullRequestNumber: true, version: true },
+      }),
     ]);
     const consumedKeys = new Set(consumed.map((row) => `${row.repositoryFullName}\u0000${row.version}`));
     for (const row of finalizations) {
@@ -220,6 +226,12 @@ async function loadReleasedVersionsByPr(
       if (!consumedKeys.has(`${row.repositoryFullName}\u0000${row.reservedVersion}`)) continue;
       const table = byRepository.get(row.repositoryFullName) ?? {};
       table[row.prNumber] = row.reservedVersion;
+      byRepository.set(row.repositoryFullName, table);
+    }
+    for (const row of publications) {
+      if (row.pullRequestNumber === null || row.version === null) continue;
+      const table = byRepository.get(row.repositoryFullName) ?? {};
+      table[row.pullRequestNumber] = row.version;
       byRepository.set(row.repositoryFullName, table);
     }
   } catch (error) {

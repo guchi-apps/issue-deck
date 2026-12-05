@@ -32,7 +32,7 @@ import {
 } from "@/lib/github/release-api";
 import { dispatchWorkflow } from "@/lib/github/workflow-dispatch";
 import type { BumpKind } from "@/lib/semver-bump";
-import { PUBLISH_VERSION_WORKFLOW, publishBranchName, publishVersionRunTitle, supportsPublishFlow } from "@/lib/publish-flow/branch";
+import { PUBLISH_VERSION_WORKFLOW, publishBranchName, publishPullRequestTitle, publishVersionRunTitle, supportsPublishFlow } from "@/lib/publish-flow/branch";
 import {
   type CheckResult,
   decideDeployStep,
@@ -218,7 +218,7 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
     });
     const titles = new Map(issues.map((i) => [i.number, i.title]));
     const created = await createPullRequest(ctx.owner, ctx.repo, ctx.token, {
-      title: publication.kind === "hotfix" ? `本番の修正: ${publication.branch}` : `リリース: ${publication.branch}`,
+      title: publishPullRequestTitle(publication.kind, publication.branch),
       head: publication.branch,
       base: "main",
       body: [

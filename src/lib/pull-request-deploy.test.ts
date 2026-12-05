@@ -271,3 +271,41 @@ describe("isPendingPullRequestDeployStatus", () => {
     expect(isPendingPullRequestDeployStatus(null)).toBe(false);
   });
 });
+
+describe("新方式の公開PRを運び手として扱う（#5901）", () => {
+  it("通常公開は作成時刻で凍結し、それより後にdevelopへ入った作業は運ばない", () => {
+    const status = resolvePullRequestDeployStatus({
+      pullRequest: target({ mergedAt: "2026-08-16T10:50:00Z" }),
+      releases: [
+        release({ title: "リリース: release/5", headRef: "release/5", createdAt: "2026-08-16T10:30:00Z", mergedAt: "2026-08-16T11:00:00Z" }),
+      ],
+      deployRun: deployRun(),
+      now: NOW,
+    });
+    expect(status?.kind).toBe("develop-only");
+  });
+
+  it("hotfixの公開はdevelopの作業の運び手にしない", () => {
+    const status = resolvePullRequestDeployStatus({
+      pullRequest: target({ mergedAt: "2026-08-16T10:00:00Z" }),
+      releases: [
+        release({ title: "本番の修正: release/6", headRef: "release/6", createdAt: "2026-08-16T10:30:00Z", mergedAt: "2026-08-16T11:00:00Z" }),
+      ],
+      deployRun: deployRun(),
+      now: NOW,
+    });
+    expect(status?.kind).toBe("develop-only");
+  });
+
+  it("通常公開の作成前にdevelopへ入った作業は、その公開が運ぶ", () => {
+    const status = resolvePullRequestDeployStatus({
+      pullRequest: target({ mergedAt: "2026-08-16T10:00:00Z" }),
+      releases: [
+        release({ number: 200, title: "リリース: release/5", headRef: "release/5", createdAt: "2026-08-16T10:30:00Z", mergedAt: "2026-08-16T11:00:00Z" }),
+      ],
+      deployRun: deployRun(),
+      now: NOW,
+    });
+    expect(status).toMatchObject({ kind: "deployed", releasePullRequestNumber: 200 });
+  });
+});
