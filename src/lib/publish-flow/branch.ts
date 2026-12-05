@@ -29,11 +29,19 @@ export function supportsPublishFlow(repositoryFullName: string): boolean {
 }
 
 /**
+ * 公開画面で1件を開く一度きりの指定（#5970）。画面が読んだらURLから消す。
+ *
+ * 左メニューの絞り込み（`repos`）は使わない。`repos`に入ったリポジトリは一覧の先頭へ寄り（#1750）、
+ * URLに残る間は並びが変わったままになるため、リンクから来ただけで名前順が崩れていた
+ */
+export const PUBLISH_SCREEN_FOCUS_PARAM = "flowrepo";
+
+/**
  * 公開画面（#5715。旧「ブランチ」画面）でこのリポジトリを開くURL。PCは`pane`、スマホは`mscreen`で
- * 同じ画面を開き、`repos`でそのリポジトリを開いた状態にする。通知の遷移先にも使う
+ * 同じ画面を開き、`flowrepo`でそのリポジトリを開いた状態にする（並び順・絞り込みは変えない）。通知の遷移先にも使う
  */
 export function publishScreenHref(repositoryFullName: string): string {
-  return `/dashboard?pane=flow&mscreen=flow&repos=${encodeURIComponent(repositoryFullName)}`;
+  return `/dashboard?pane=flow&mscreen=flow&${PUBLISH_SCREEN_FOCUS_PARAM}=${encodeURIComponent(repositoryFullName)}`;
 }
 
 export function publishBranchName(sequence: number): string {

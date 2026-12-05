@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BranchFlowView, type BranchFlowReleaseHistory } from "@/components/dashboard/branch-flow-view";
 import { buildBranchFlow, type BranchFlowIssueSource } from "@/lib/branch-flow";
 import type { BranchViewMode } from "@/lib/branch-view-visibility";
+import type { PublicationView } from "@/lib/publish-flow/types";
 import { AI_REVIEW_NONE } from "@/lib/github/check-rollup";
 import type { RepositoryBranchStatus, RepositoryDeployStatus } from "@/types/branch-flow";
 import type { PullRequestSummary } from "@/types/pull-request";
@@ -19,14 +20,16 @@ vi.mock("@/hooks/use-release-preparation", () => ({
 vi.mock("@/components/dashboard/release-rebuild-history-panel", () => ({ ReleaseRebuildHistoryPanel: () => null }));
 
 // 新方式の公開フロー（#5713）の取得は、このファイルの取得回数の確認に混ぜない
-const publishFlowMock = vi.hoisted(() => ({ hidesLegacy: false }));
+const publishFlowMock = vi.hoisted(() => ({ hidesLegacy: false, view: null as { publication: PublicationView } | null }));
 vi.mock("@/hooks/use-publish-flow", () => ({
-  usePublishFlow: () => ({ hidesLegacy: publishFlowMock.hidesLegacy, loadState: "ready", retry: () => {}, view: null, busy: false, error: null, run: async () => {} }),
+  usePublishFlow: () => ({ hidesLegacy: publishFlowMock.hidesLegacy, loadState: "ready", retry: () => {}, view: publishFlowMock.view, busy: false, error: null, run: async () => {} }),
 }));
+// リンクから1件を開く`flowrepo`（#5970）の確認で差し替える
+const searchParamsMock = vi.hoisted(() => ({ query: "" }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/dashboard",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(searchParamsMock.query),
 }));
 
 /**
@@ -222,6 +225,7 @@ describe("BranchFlowView", () => {
     window.localStorage.clear();
     vi.restoreAllMocks();
     publishFlowMock.hidesLegacy = false;
+    publishFlowMock.view = null;
   });
 
   describe("新方式の「作業中のPR・過去の版」の開閉（#5925）", () => {
@@ -1873,6 +1877,21 @@ describe("BranchFlowView", () => {
       expect(screen.queryByText("デプロイ中")).toBeNull();
     });
 
+    it("新方式の公開が動いている間は、旧方式の工程を重ねず公開の進捗だけを出す（#5970）", () => {
+      publishFlowMock.hidesLegacy = true;
+      publishFlowMock.view = { publication: runningPublication() };
+      renderFlow({
+        pullRequests: released,
+        branchStatuses: [branchStatus()],
+        deployStatuses: deployStatuses({ status: "in_progress", conclusion: null }),
+        now: NOW,
+      });
+
+      expect(screen.getByTestId("publish-progress-inline")).toBeTruthy();
+      expect(screen.queryByLabelText(/^本番リリース /)).toBeNull();
+      expect(screen.getAllByText("本番反映中")).toHaveLength(1);
+    });
+
     it("デプロイ失敗は実行ログへのリンク付きで出し、隣に内訳の開閉を置く（#2777）", () => {
       renderFlow({
         pullRequests: released,
@@ -3093,5 +3112,84 @@ describe("ブランチ画面でのリポジトリ表示（#5087）", () => {
       branchViewModes: { [REPO]: "never", [REPO2]: "never" },
     });
     expect(screen.getByText(/ブランチ画面に並べるリポジトリがありません（2件は設定で省略しています）/)).toBeTruthy();
+  });
+});
+
+/** 本番反映の工程にいる新方式の公開（#5970） */
+function runningPublication(): PublicationView {
+  return {
+    id: "p1",
+    sequence: 3,
+    status: "running",
+    step: "release",
+    branch: "release/3",
+    pullRequestNumber: 50,
+    version: "8.128.0",
+    reason: null,
+    needsConfirm: false,
+    autoResume: true,
+    merged: true,
+    question: null,
+    fix: { rounds: 0, maxRounds: 2, costUsd: 0, costLimitUsd: 30 },
+    tasks: [],
+    waivedReview: false,
+    bumpKind: null,
+    kind: "release",
+    rollbackTag: null,
+    rollbackUnconfirmed: false,
+    contents: { pullRequests: [], issues: [] },
+    systemPullRequests: [],
+    droppedPullRequests: [],
+    startedAt: "2026-08-15T09:00:00Z",
+    finishedAt: null,
+    checks: [],
+    events: [],
+    stepTimes: {},
+    fixApplied: false,
+  };
+}
+
+describe("リンクから1件を開く（#5970）", () => {
+  const OTHER = "guchi-apps/car-care";
+
+  afterEach(() => {
+    cleanup();
+    searchParamsMock.query = "";
+    vi.restoreAllMocks();
+  });
+
+  it("並び順を変えずにその行を開き、flowrepoをURLから消す", () => {
+    searchParamsMock.query = `pane=flow&flowrepo=${encodeURIComponent(REPO)}`;
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    const flow = buildBranchFlow({
+      repositories: [
+        { fullName: OTHER, private: false },
+        { fullName: REPO, private: false },
+      ].sort((a, b) => a.fullName.localeCompare(b.fullName)),
+      pullRequests: [],
+      issues: [],
+      branchStatuses: [],
+    });
+    const { container } = render(
+      <BranchFlowView
+        flow={flow}
+        fetchedAt="2026-08-15T10:30:00Z"
+        isLoading={false}
+        error={null}
+        failedRepositories={[]}
+        mergedPullRequestsLoaded
+        expandedRepositoryFullNames={[]}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const order = Array.from(container.querySelectorAll<HTMLElement>("[data-flow-repository]")).map(
+      (element) => element.dataset.flowRepository,
+    );
+    expect(order).toEqual([OTHER, REPO]);
+    // 名前順で後ろのissue-deckを開いても先頭へ寄せない（`repos`で来ていた頃は先頭へ寄っていた）
+    expect(screen.getByText(REPO_SHORT).closest("button")?.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("car-care").closest("button")?.getAttribute("aria-expanded")).toBe("false");
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/dashboard?pane=flow");
   });
 });
