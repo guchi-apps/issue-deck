@@ -15,6 +15,7 @@ describe("computeAppBadgeCount（#3433）", () => {
         checkUserPullRequestIds: [],
         mergePending: pending(["a/b#1"]),
         releaseUncheckedCount: 2,
+        includeReleaseUnchecked: true,
       }),
     ).toBe(7);
   });
@@ -26,6 +27,7 @@ describe("computeAppBadgeCount（#3433）", () => {
         checkUserPullRequestIds: ["a/b#1"],
         mergePending: pending(["a/b#1"]),
         releaseUncheckedCount: 2,
+        includeReleaseUnchecked: true,
       }),
     ).toBe(6);
   });
@@ -37,7 +39,20 @@ describe("computeAppBadgeCount（#3433）", () => {
         checkUserPullRequestIds: [],
         mergePending: null,
         releaseUncheckedCount: null,
+        includeReleaseUnchecked: true,
       }),
     ).toBe(3);
+  });
+
+  it("リリース未確認を外す設定では、確認待ちとマージ待ちだけを数える（#5961）", () => {
+    expect(
+      computeAppBadgeCount({
+        checkUserCount: 4,
+        checkUserPullRequestIds: [],
+        mergePending: pending(["a/b#1"]),
+        releaseUncheckedCount: 2,
+        includeReleaseUnchecked: false,
+      }),
+    ).toBe(5);
   });
 });

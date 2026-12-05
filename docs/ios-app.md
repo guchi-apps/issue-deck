@@ -124,7 +124,7 @@
 
 ### アプリアイコンのバッジ（#5203）
 
-WKWebViewには`navigator.setAppBadge`が無いため、`AppBadgeSync`（PWA用・#3433。ホーム＋ブランチ＋リリースの合計）はアプリ内では`issueDeckPush`の`setBadge`で件数をSwiftへ渡し、`UNUserNotificationCenter.setBadgeCount`で表示する。表示のオン・オフは設定 > 通知の「アプリアイコンのバッジ」（`use-native-badge.ts`。`badgeStatus`／`setBadgeEnabled`）で、`UserDefaults`の`appBadgeEnabled`（既定オン・端末ごと・通知の受信設定とは独立）。**Webは件数を常に送り、オフのときの消去はSwift側が持つ**（オンに戻した瞬間に最後の件数を出せる）。バッジの許可が無いときは画面に「iPhoneの設定を開く」を出す。更新はWebViewが動いている間だけで、バックグラウンドの更新（APNsの`aps.badge`）は対象外。操作を持たない古いビルドでは呼び出しが失敗するので握りつぶす。
+WKWebViewには`navigator.setAppBadge`が無いため、`AppBadgeSync`（PWA用・#3433。ホーム＋ブランチ＋リリースの合計）はアプリ内では`issueDeckPush`の`setBadge`で件数をSwiftへ渡し、`UNUserNotificationCenter.setBadgeCount`で表示する。表示のオン・オフは設定 > 通知の「アプリアイコンのバッジ」（`use-native-badge.ts`。`badgeStatus`／`setBadgeEnabled`）で、`UserDefaults`の`appBadgeEnabled`（既定オン・端末ごと・通知の受信設定とは独立）。**Webは件数を常に送り、オフのときの消去はSwift側が持つ**（オンに戻した瞬間に最後の件数を出せる）。バッジの許可が無いときは画面に「iPhoneの設定を開く」を出す。数える対象は同じ欄の「リリース未確認も数える」（`use-app-badge-include-release.ts`。localStorage・端末ごと・既定オン。#5961）で選べ、Web側で件数を計算するためアプリの再ビルドは要らない。ブラウザ・PWAの通知欄にも、`setAppBadge`があるときだけ同じスイッチを出す。更新はWebViewが動いている間だけで、バックグラウンドの更新（APNsの`aps.badge`）は対象外。操作を持たない古いビルドでは呼び出しが失敗するので握りつぶす。
 
 この変更は`ios/`に及ぶため、TestFlightの再配布後に実機で確認する。
 
