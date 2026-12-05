@@ -478,6 +478,7 @@ describe("ReleaseHistoryPanel の前回の取得結果の表示（#5230）", () 
     { freshness: "fresh" as const, isLoading: false },
     { freshness: "fresh" as const, isLoading: false, error: "取得に失敗しました (500)" },
     { freshness: "fresh" as const, isLoading: true, entries: null },
+    { freshness: "stale" as const, isLoading: false, entries: null, error: "取得に失敗しました (500)" },
   ])("どの状態でも高さ固定の状態行を1つ置く（#5994: %o）", (props) => {
     renderPanel({ fetchedAt: "2026-11-06T05:35:00.000Z", ...props });
     expect(screen.getByTestId("release-history-status-line").className).toContain("h-6");
