@@ -116,7 +116,11 @@ export async function runPullRequestAutoRepairSweep(): Promise<{ scanned: number
           data: { waitStartedAt: now },
         });
       }
+      // リリース候補の修正PRはコンフリクトを自動解消しない（#5865）
+      const conflictExcluded =
+        current.mergeable === false && (await isReleaseFixPullRequest(`${owner}/${repo}`, pullRequest.base.ref, pullRequest.head.ref));
       const decision = decideAutoRepairLoop(loop, {
+        conflictExcluded,
         state: pullRequest.state === "closed" ? "closed" : "open",
         draft: pullRequest.draft,
         reviewRequired: pullRequest.base.ref === "develop" && /^issue-(\d+)$/.test(pullRequest.head.ref),
@@ -138,14 +142,6 @@ export async function runPullRequestAutoRepairSweep(): Promise<{ scanned: number
         await db.pullRequestAutoRepairLoop.update({
           where: { repositoryFullName_pullRequestNumber: { repositoryFullName: stored.repositoryFullName, pullRequestNumber: stored.pullRequestNumber } },
           data: { status: "stopped", currentKind: null, headSha: pullRequest.head.sha, stopReason: decision.reason },
-        });
-        continue;
-      }
-      // リリース候補の修正PRはコンフリクトを自動解消しない（#5865）。起動せず、待ち時間の超過で系列が終わる
-      if (decision.kind === "conflict" && (await isReleaseFixPullRequest(`${owner}/${repo}`, pullRequest.base.ref, pullRequest.head.ref))) {
-        await db.pullRequestAutoRepairLoop.update({
-          where: { repositoryFullName_pullRequestNumber: { repositoryFullName: stored.repositoryFullName, pullRequestNumber: stored.pullRequestNumber } },
-          data: { waitStartedAt: stored.waitStartedAt ?? now },
         });
         continue;
       }

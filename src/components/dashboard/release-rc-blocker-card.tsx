@@ -3,7 +3,7 @@
 import { ExternalLink, Loader2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { InternalResumeControls, rcBlockerOf, ReleaseFixStartButton, useReleaseFixOverview, type ReleaseFixOverviewState } from "@/components/dashboard/release-fix-panel";
+import { InternalResumeControls, rcBlockerOf, ReleaseFixInternalReview, ReleaseFixStartButton, useReleaseFixOverview, type ReleaseFixOverviewState } from "@/components/dashboard/release-fix-panel";
 import { useReleaseReadOnly } from "@/components/dashboard/release-read-only";
 import { Button } from "@/components/ui/button";
 import { useReleaseChanges } from "@/hooks/use-release-changes";
@@ -32,6 +32,8 @@ export function ReleaseRcBlockerCard({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const { repositoryFullName, current } = state;
+  const [showInternal, setShowInternal] = useState(false);
+  const blockedSeries = state.list?.find((s) => s.id === blocker.seriesId) ?? null;
 
   const stop = async () => {
     if (!window.confirm(`修正Issue #${blocker.issueNumber} の修正系列を止めますか？この修正は候補へ取り込まなくなります（Issue・PRは残ります）。`)) return;
@@ -78,6 +80,20 @@ export function ReleaseRcBlockerCard({
         );
       case "accept_findings":
         return link(findingsHref, action.label, false);
+      case "accept_internal":
+        // 下の内部確認の欄はスマホのシートに無いので、カードの中に開く
+        return blockedSeries ? (
+          <>
+            <Button type="button" size="sm" variant="outline" aria-expanded={showInternal} onClick={() => setShowInternal((v) => !v)}>
+              {action.label}
+            </Button>
+            {showInternal && (
+              <div className="w-full min-w-0">
+                <ReleaseFixInternalReview current={blockedSeries} repositoryFullName={repositoryFullName} onChanged={state.reload} hideResume />
+              </div>
+            )}
+          </>
+        ) : null;
       case "resume_internal":
         return current?.internal ? (
           <InternalResumeControls repositoryFullName={repositoryFullName} issueNumber={blocker.issueNumber} internal={current.internal} onChanged={state.reload} />

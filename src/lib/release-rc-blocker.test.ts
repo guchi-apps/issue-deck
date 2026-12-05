@@ -43,4 +43,11 @@ describe("decideRcFixBlocker（#5864）", () => {
     expect(decide([{ ...held, status: "stopped", active: false }])).toBeNull();
     expect(decideRcFixBlocker({ phase: "preparing", series: [held], currentFindingTitles: null })).toBeNull();
   });
+
+  it("内部確認の保留・一時停止で未解決の指摘があれば、受け入れを解除方法に挙げる（#5875）", () => {
+    const open = { ...held, openInternalFindings: 2 };
+    expect(decide([open])?.others.map((a) => a.kind)).toEqual(["accept_internal"]);
+    const pause = { message: "進捗がありません", nextAction: "方針を入力してください", autoResumable: false, resumeNeed: "direction" as const };
+    expect(decide([{ ...open, status: "fix_in_progress", pause }])?.others.map((a) => a.kind)).toEqual(["stop_series", "accept_internal"]);
+  });
 });

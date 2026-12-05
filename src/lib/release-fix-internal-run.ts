@@ -3,6 +3,7 @@ import type { ReleaseFixFinding, ReleaseFixInternalRound, ReleaseFixInternalSess
 import { db } from "@/lib/db";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { fetchBranchHeadSha } from "@/lib/github/branches-api";
+import { enqueueFixImplementation } from "@/lib/release-fix-dispatch";
 import { addIssueLabels, createComment, removeIssueLabel } from "@/lib/github/issues-api";
 import {
   accrueActiveSeconds,
@@ -789,15 +790,43 @@ export async function acceptInternalFinding(
   }
   await appendSessionAttempt(session.id, { at: now.toISOString(), kind: "accept", by: input.by, detail: `${finding.key}: ${reason}`, sha: null });
 
+  // 修正PRが未作成のまま停滞を解いた場合、担当を呼び戻さないと取り込む対象が作られない（#5875）
+  const needsPr = series.fixPrNumber === null;
+  const recalled = needsPr && unpaused ? await recallForAcceptance(series).catch(() => false) : false;
+  if (needsPr && unpaused && !recalled) {
+    await addIssueLabels(access.owner, access.repo, series.issueNumber, access.token, CHECK_USER_LABELS).catch(() => undefined);
+  }
+  const next = !needsPr
+    ? "独立レビューとテストが同じ内容で合格していれば、修正は候補へ取り込まれます。"
+    : [
+        "修正PRはまだありません。担当が独立レビューとテストを同じ内容で完了させてPRを作り、developへマージされると、修正は候補へ取り込まれます。",
+        !unpaused
+          ? ""
+          : recalled
+            ? "担当セッションの起動を受け付けました。このコメントを読んで続きを進めてください。"
+            : `**担当セッションは自動で呼び戻せていません**（動作中、または起動できる状態にありません）。担当セッションへ「#${series.issueNumber} のコメントを読んで続けて」と伝えてください。`,
+      ].join("");
   const body = [
     `リリース修正の内部確認の指摘 ${finding.key} を、**直さずに受け入れました**（#5863。解消ではありません）。`,
     `- 指摘: ${finding.title}\n- 受け入れた人: ${input.by}\n- 日時: ${now.toISOString()}${security ? "\n- 認証・認可・データ境界の指摘であることを確認したうえでの受け入れ" : ""}`,
     `理由:\n\n${quoteReason(reason)}`,
-    `残る未解決の指摘: ${remaining.length}件。${unpaused ? "停滞による一時停止は解きました。" : ""}独立レビューとテストが同じ内容で合格していれば、修正は候補へ取り込まれます。取り消すとまた保留になります。`,
+    `残る未解決の指摘: ${remaining.length}件。${unpaused ? "停滞による一時停止は解きました。" : ""}${next}取り消すとまた保留になります。`,
     ACCEPT_COMMENT_MARKER,
   ].join("\n\n");
   const commentPosted = await createComment(access.owner, access.repo, series.issueNumber, access.token, { body }).then(() => true, () => false);
   return { ok: true, commentPosted };
+}
+
+/** この修正Issueを直近に実行したホストで担当を起動し直す。受付済みも呼び戻せたとみなす */
+async function recallForAcceptance(series: ReleaseFixSeries): Promise<boolean> {
+  const last = await db.dispatchJob.findFirst({
+    where: { repositoryFullName: series.repositoryFullName, issueNumber: series.issueNumber },
+    orderBy: { createdAt: "desc" },
+    select: { targetHost: true },
+  });
+  if (!last) return false;
+  const enqueued = await enqueueFixImplementation(series, last.targetHost);
+  return enqueued.ok || enqueued.rejection === "already_queued";
 }
 
 /** 受け入れの取り消し。指摘は未解決へ戻り、次の巡回でまた保留になる（#5863） */

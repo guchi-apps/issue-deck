@@ -18,6 +18,7 @@ export type PullRequestAutoRepairSummary = {
 
 const STOP_REASON_LABEL: Record<string, string> = {
   user_action_required: "人の判断が必要です",
+  release_fix_conflict: "リリース候補の修正PRのコンフリクトは担当の解消が必要です",
   max_rounds_reached: "修復の上限回数に達しました",
   repeated_problem: "修正後もHEADが変わらず、同じ問題が残っています",
   pull_request_closed: "PRが閉じられました",
@@ -42,7 +43,7 @@ export type AutoRepairStopKind = "intentional" | "waiting" | "problem";
 
 export function classifyAutoRepairStopReason(reason: string | null): AutoRepairStopKind {
   if (reason === "stopped_by_user" || reason === "pull_request_closed") return "intentional";
-  if (reason === "user_action_required") return "waiting";
+  if (reason === "user_action_required" || reason === "release_fix_conflict") return "waiting";
   return "problem";
 }
 

@@ -12,6 +12,8 @@ export type AutoRepairStopReason =
   | "pull_request_closed"
   | "dispatch_failed"
   | "timed_out"
+  /** リリース候補の修正PRはコンフリクトを自動解消しないため、ほかに直すものが無ければ人へ渡す（#5875） */
+  | "release_fix_conflict"
   /** 本番復旧系列（#3998）の停止に巻き込んで止めた */
   | "stopped_by_user";
 
@@ -36,6 +38,8 @@ export type AutoRepairObservation = {
   /** 現在HEADに対する判定だけを渡す。未完了ならnull。 */
   review: "lgtm" | "changes-requested" | "needs-check" | null;
   repairRunning: boolean;
+  /** コンフリクトを自動解消しないPR（リリース候補の修正PR。#5865） */
+  conflictExcluded?: boolean;
 };
 
 export type AutoRepairDecision =
@@ -57,6 +61,19 @@ export function decideAutoRepairLoop(
   // GitHubがmergeabilityをまだ計算していない間は、競合なしと決めつけて完了しない。
   if (observation.mergeable === null) return { action: "wait" };
 
+  // 自動解消しないコンフリクトは飛ばして次の種類へ進む。コンフリクト中はCI・レビューが
+  // 走らないことがあるので、そろうのは待たない
+  if (observation.conflictExcluded && observation.mergeable === false) {
+    if (observation.ciState === "pending") return { action: "wait" };
+    const next: RepairKind | null =
+      observation.ciState === "failure"
+        ? "ci"
+        : observation.reviewRequired !== false && observation.review === "changes-requested"
+          ? "review"
+          : null;
+    return next === null ? { action: "stop", reason: "release_fix_conflict" } : decideDispatch(loop, observation.headSha, next);
+  }
+
   // 修復後の新HEADでは、CIとレビューが両方そろうまで古い結果で次を起動しない。
   if (observation.ciState === "pending" || observation.ciState === "unknown" || observation.ciState === null) {
     return { action: "wait" };
@@ -76,9 +93,13 @@ export function decideAutoRepairLoop(
     if (observation.reviewRequired !== false && observation.review === "needs-check") return { action: "stop", reason: "user_action_required" };
     return { action: "complete" };
   }
+  return decideDispatch(loop, observation.headSha, kind);
+}
+
+function decideDispatch(loop: AutoRepairLoopState, headSha: string, kind: RepairKind): AutoRepairDecision {
   if (loop.round >= (loop.maxRounds ?? AUTO_REPAIR_MAX_ROUNDS)) return { action: "stop", reason: "max_rounds_reached" };
 
-  const fingerprint = `${observation.headSha}:${kind}`;
+  const fingerprint = `${headSha}:${kind}`;
   if (loop.lastFingerprint === fingerprint) return { action: "stop", reason: "repeated_problem" };
   return { action: "dispatch", kind, fingerprint };
 }

@@ -614,6 +614,7 @@ export function rcBlockerOf(
       ...s,
       // 内部確認の欄と再開の操作は、確認を求める系列にだけある
       pause: s.internal?.required ? (s.internal.pause ?? null) : null,
+      openInternalFindings: s.internal?.required ? s.internal.findings.filter((f) => f.status === "open").length : 0,
     })),
     currentFindingTitles: review?.decisions ? [...review.findings, ...(review.suggestions ?? [])].map((f) => f.title) : null,
   });
