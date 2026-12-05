@@ -512,6 +512,9 @@ model GithubApiUsageBucket {
 //
 // トークン数は推計ではなく、応答のusageが返す実測値。GitHub Actionsの無人実行や
 // ローカルセッション（Claude Code本体）の消費はここに入らない。
+//
+// 例外として、月次APIクレジットの行（modelが`api-credit/`付き）は62日残す
+// （`GET /api/api-credit/usage`が35日以上さかのぼって合算するため。#5953）。
 model ClaudeApiUsageBucket {
   id                  String   @id @default(cuid())
   startedAt           DateTime

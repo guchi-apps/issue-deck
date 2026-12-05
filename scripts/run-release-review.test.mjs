@@ -992,3 +992,113 @@ describe("run-release-review.sh の既定値とCodexの推論の深さ（#5702�
     expect(result.batches).toBe(2);
   });
 });
+
+// 前回から差分が変わっていないファイルの確認を、headをまたいで引き継ぐ（#5954）
+describe("前回の確認の引き継ぎ（#5954）", { timeout: 60_000 }, () => {
+  const CARRY_PREFIX = "前回の確認を引き継ぎ（差分同一・";
+  const countLines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).length : 0);
+  // file1.txtだけを変えた次のheadを作る（他の12ファイルの差分は前回と同一）
+  const nextHead = (content = "changed\n") => {
+    const prev = head;
+    writeFileSync(path.join(dir, "repo", "file1.txt"), content);
+    git("commit", "-qam", "next");
+    head = git("rev-parse", "HEAD");
+    return prev;
+  };
+
+  it("差分が同一のファイルはAIへ渡さず、固定の接頭辞の根拠で引き継ぎ、残り1バッチでも相互作用の確認で統合する", () => {
+    const first = runReview();
+    expect(first.status).toBe("succeeded");
+    expect(first.result.carriedFiles).toBeUndefined();
+    const prev = nextHead();
+    const calls = path.join(dir, "calls");
+    const ints = path.join(dir, "ints");
+    const intPrompt = path.join(dir, "int-prompt");
+    const second = runReview({ CALL_LOG: calls, INT_LOG: ints, INT_PROMPT: intPrompt });
+    expect(second.status).toBe("succeeded");
+    expect(second.result.carriedFiles).toBe(12);
+    // AIへ渡したのは変わったfile1.txtだけ（1バッチ）。引き継ぎ分は入力数に数えない
+    expect(second.result.inputFiles).toBe(1);
+    expect(second.result.batches).toBe(1);
+    expect(countLines(calls)).toBe(1);
+    expect(second.result.fileReviews.filter((r) => r.status === "reviewed")).toHaveLength(13);
+    const carried = second.result.fileReviews.filter((r) => r.evidence.startsWith(CARRY_PREFIX));
+    expect(carried).toHaveLength(12);
+    expect(carried.every((r) => r.evidence.startsWith(`${CARRY_PREFIX}${prev.slice(0, 7)}）：読んだ`))).toBe(true);
+    expect(carried.some((r) => r.file === "file1.txt")).toBe(false);
+    // 残り1バッチでも相互作用の確認が走り、前回の確認項目と引き継いだファイルを渡す
+    expect(countLines(ints)).toBe(1);
+    const prompt = readFileSync(intPrompt, "utf8");
+    expect(prompt).toContain("前回の確認を引き継いだファイル");
+    expect(prompt).toContain("- file2.txt");
+    expect(prompt).toContain("前回の確認項目の結果");
+    expect(second.result.checks.every((c) => c.status === "confirmed" && c.evidence.includes("統合で確認"))).toBe(true);
+    expect(second.result.summary).toContain(`[引き継ぎ] 12ファイルは前回（${prev.slice(0, 7)}）の確認を引き継ぎました`);
+
+    // 引き継いだ確認をさらに次のheadへ引き継いでも、接頭辞は積み上がらない
+    nextHead("changed again\n");
+    const third = runReview();
+    expect(third.result.carriedFiles).toBe(12);
+    const ev = third.result.fileReviews.find((r) => r.file === "file2.txt").evidence;
+    expect(ev.split(CARRY_PREFIX)).toHaveLength(2);
+  });
+
+  it("相互作用の確認が項目を報告しなければ、変更分だけの確認で確認済みにせず未確認にする", () => {
+    runReview();
+    nextHead();
+    const { result } = runReview({ INT_OMIT: "1" });
+    expect(result.carriedFiles).toBe(12);
+    expect(result.checks.length).toBeGreaterThan(0);
+    expect(result.checks.every((c) => c.status === "unconfirmed" && c.evidence.includes("引き継いだファイル分の確認が統合されていません"))).toBe(true);
+  });
+
+  it("前回指摘のあったファイルは読み直し、担当のモデルが違う記録からは引き継がない", () => {
+    runReview({ FAKE_FINDINGS: JSON.stringify([[{ severity: "high", title: "要確認", file: "file2.txt", line: 1 }]]) });
+    nextHead();
+    const second = runReview();
+    expect(second.result.carriedFiles).toBe(11);
+    expect(second.result.inputFiles).toBe(2);
+    expect(second.result.fileReviews.find((r) => r.file === "file2.txt").evidence.startsWith(CARRY_PREFIX)).toBe(false);
+
+    nextHead("changed by sonnet\n");
+    const other = runReview({}, { claudeModel: "sonnet" });
+    expect(other.result.carriedFiles).toBeUndefined();
+    expect(other.result.inputFiles).toBe(13);
+  });
+
+  it("全ファイルの差分が前回と同一なら引き継がず、全体を確認する", () => {
+    runReview();
+    git("commit", "-q", "--allow-empty", "-m", "empty");
+    head = git("rev-parse", "HEAD");
+    const { status, result } = runReview();
+    expect(status).toBe("succeeded");
+    expect(result.carriedFiles).toBeUndefined();
+    expect(result.inputFiles).toBe(13);
+  });
+
+  it("ISSUE_DECK_RELEASE_REVIEW_CARRY_FILES=0なら引き継がない", () => {
+    runReview();
+    nextHead();
+    const { result } = runReview({ ISSUE_DECK_RELEASE_REVIEW_CARRY_FILES: "0" });
+    expect(result.carriedFiles).toBeUndefined();
+    expect(result.inputFiles).toBe(13);
+  });
+
+  it("途中まで確認した保存は、後から引き継ぎ元ができても割り振りを変えない", () => {
+    nextHead("a\n");
+    const pendingHead = head;
+    // まだ記録の無い状態で、実行予算により途中で止まる
+    const partial = runReview({ ISSUE_DECK_RELEASE_REVIEW_MAX_BATCHES_PER_RUN: "1" });
+    expect(partial.result.pendingBatches).toBeGreaterThan(0);
+    // 別のheadが完走して記録ができる
+    nextHead("b\n");
+    runReview();
+    // 途中のheadへ戻って続きを確認しても、引き継ぎを足さず保存済みの続きから全ファイルを確認する
+    head = pendingHead;
+    const resumed = runReview();
+    expect(resumed.result.carriedFiles).toBeUndefined();
+    expect(resumed.result.pendingBatches).toBe(0);
+    expect(resumed.result.reusedBatches).toBe(1);
+    expect(resumed.result.fileReviews.filter((r) => r.status === "reviewed")).toHaveLength(13);
+  });
+});

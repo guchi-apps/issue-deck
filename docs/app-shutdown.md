@@ -197,6 +197,11 @@ trainrouteの撤去では、`guchi-apps/vps`と共有知識側の消し込みが
 
 ### issue-deck側で触るファイル
 
+- [`src/lib/release-verification-config.ts`](../src/lib/release-verification-config.ts) —
+  `RELEASE_PRODUCTION_SUSPENSIONS`へ「リポジトリ→根拠」を足す（#5353・#5948）。**アーカイブしても
+  リリース候補の記録は終わらない。** デプロイを止めた変更そのものをmainへ出した候補は稼働確認が永久に
+  通らず、取消もできないまま実行状況の本番リリースに残り続ける。台帳に載せると、issue-deckを本番へ
+  反映した後の巡回が稼働確認を対象外として完了させる
 - [`docs/supported-repositories.md`](supported-repositories.md) — **行は消さずステータスを`運用終了`に
   する**（#2435）。消すと「もともと載っていなかった」のか「終了して外した」のかが区別できない。
   あわせて次の3か所を直す

@@ -1,3 +1,4 @@
+import { API_CREDIT_MODEL_PREFIX } from "@/lib/ai-model-pricing";
 import {
   type ClaudeApiFeature,
   type ClaudeApiUsageBucketSnapshot,
@@ -5,6 +6,12 @@ import {
   USAGE_WINDOW_MS,
 } from "@/lib/claude/api-usage";
 import { db } from "@/lib/db";
+
+/**
+ * 月次APIクレジットで実行した行（`api-credit/`付き）だけ長く残す期間。`GET /api/api-credit/usage`が
+ * 35日以上さかのぼって合算するため（#5953）。メモリへの復元は従来どおり直近7日ぶんだけ。
+ */
+export const API_CREDIT_RETENTION_MS = 62 * 24 * 60 * 60_000;
 
 /**
  * 起動時にDBから直近7日ぶんの計測データを読み込み、`api-usage.ts`のメモリへ復元する。
@@ -42,6 +49,7 @@ export async function hydrateClaudeApiUsageFromDb(now: number = Date.now()): Pro
  * バケットの現在の中身をDBへupsertする。`onBucketUpdated`からfire-and-forgetで呼ばれる想定
  * （呼び出しのたびに走る）で、失敗してもアプリの動作へは影響させずconsole.errorのみに留める。
  * あわせて保持期間より古い行を削除し、テーブルの肥大化を防ぐ。
+ * 月次APIクレジットの行は`API_CREDIT_RETENTION_MS`まで残す。
  */
 export async function flushBucketToDb(
   bucket: ClaudeApiUsageBucketSnapshot,
@@ -75,7 +83,15 @@ export async function flushBucketToDb(
         }),
       ),
       db.claudeApiUsageBucket.deleteMany({
-        where: { startedAt: { lt: new Date(now - USAGE_WINDOW_MS) } },
+        where: {
+          OR: [
+            {
+              startedAt: { lt: new Date(now - USAGE_WINDOW_MS) },
+              NOT: { model: { startsWith: API_CREDIT_MODEL_PREFIX } },
+            },
+            { startedAt: { lt: new Date(now - API_CREDIT_RETENTION_MS) } },
+          ],
+        },
       }),
     ]);
   } catch (error) {
