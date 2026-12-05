@@ -44,6 +44,9 @@ const DISPATCH_ERROR: Record<IosDispatchBlock | string, string> = {
 /** 内訳の自動更新の間隔（#3665） */
 const AUTO_REFRESH_MS = 10_000;
 
+/** Webの本番反映待ち・未配布の間の取り直しの間隔（`pollWhileWaiting`。#5960） */
+const WAITING_REFRESH_MS = 60_000;
+
 /** 起動直後にrunが一覧へ現れるまで待つ上限（ミリ秒）。この間はボタンを押せなくする */
 const LAUNCH_WAIT_MS = 60_000;
 
@@ -89,6 +92,9 @@ const SUMMARY_TONE_CLASS: Record<IosDistributionHeadline["tone"], { box: string;
  * `variant="summary"`は、リポジトリを開いた先頭（「次のリリース」カード）に置く最新版の要約（#4907）。
  * 過去のリリースを開かなくても、止まった段階・進んでいる段階・配布済みかを段階のバーと1行の見出しで出す。
  * 操作（再実行・修正Issueの起案・手動配布）と確認ダイアログは束の欄と同じものを使う。
+ *
+ * `pollWhileWaiting`は新方式の「公開」カード用（#5960）。公開直後はiOS配布の実行がまだ無く、
+ * 実行中だけの自動更新では「反映待ち」「未配布」の表示が残るため、その間もゆっくり取り直す。
  */
 export function IosReleaseGroupPanel({
   owner,
@@ -96,6 +102,7 @@ export function IosReleaseGroupPanel({
   prNumber,
   version,
   variant = "group",
+  pollWhileWaiting = false,
   className,
 }: {
   owner: string;
@@ -103,6 +110,7 @@ export function IosReleaseGroupPanel({
   prNumber: number;
   version: string | null;
   variant?: "group" | "summary";
+  pollWhileWaiting?: boolean;
   className?: string;
 }) {
   const summary = variant === "summary";
@@ -110,9 +118,10 @@ export function IosReleaseGroupPanel({
   // null=自動（実行中・失敗のときだけ開く）。人が開閉したらその値を優先する
   const [detailToggle, setDetailToggle] = useState<boolean | null>(null);
   const [tipKnown, setTipKnown] = useState<boolean | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const { data, error, isLoading, refresh, lastFetchedAt } = useIosTestflight(owner, repo, true, prNumber, {
-    pollIntervalMs: AUTO_REFRESH_MS,
-    pollWhileActive: detailToggle === true,
+    pollIntervalMs: waiting && detailToggle !== true ? WAITING_REFRESH_MS : AUTO_REFRESH_MS,
+    pollWhileActive: detailToggle === true || (pollWhileWaiting && waiting),
     // 過去の版（mainの先端でない束）は追わない
     pollPaused: tipKnown === false,
   });
@@ -130,6 +139,21 @@ export function IosReleaseGroupPanel({
     setTipKnown(isMainTip);
   }, [isMainTip]);
   const hasRun = data?.available === true && data.runs.some((run) => run.status !== "completed");
+  const state =
+    data?.available && release?.merged && release.sha !== null
+      ? judgeIosReleasePanel({
+          webDeploy: release.webDeploy,
+          isMainTip: release.isMainTip,
+          deliveredBuild: release.deliveredBuild,
+          runs: data.runs,
+          sha: release.sha,
+        })
+      : null;
+  const isWaiting = state?.kind === "awaiting-web" || state?.kind === "ready";
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setWaiting(isWaiting);
+  }, [isWaiting]);
 
   // 起動直後はrunが一覧に出るまで数秒かかる。出るか上限に達するまで取り直し、その間は再起動できない
   useEffect(() => {
@@ -166,16 +190,9 @@ export function IosReleaseGroupPanel({
     );
   }
 
-  if (!data || !data.available || !release || !release.merged || release.sha === null) return null;
+  if (!data || !data.available || !release || !release.merged || release.sha === null || !state) return null;
 
   const sha = release.sha;
-  const state = judgeIosReleasePanel({
-    webDeploy: release.webDeploy,
-    isMainTip: release.isMainTip,
-    deliveredBuild: release.deliveredBuild,
-    runs: data.runs,
-    sha,
-  });
   const launching = launchedAt !== null;
   const canDispatch = (state.kind === "ready" || state.kind === "failed") && !launching;
   // サーバーはWebの本番デプロイが成功していないと起動を断るので、押せる形では出さない

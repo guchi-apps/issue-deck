@@ -214,3 +214,32 @@ describe("PublishRepositoryScreen（#5715）", () => {
     expect(summary?.textContent).toContain("点検に合格しました");
   });
 });
+
+describe("PublishRepositoryScreen のiOS配布の欄（#5960）", () => {
+  const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  function renderWith(pub: PublicationView) {
+    render(
+      <PublishRepositoryScreen
+        repositoryFullName="o/a"
+        flow={flow(pub)}
+        productionVersion="1.4.2"
+        pendingChanges={[{ number: 12, title: "画面を直す" }]}
+        titleOf={() => null}
+        iosStatus={<div data-testid="ios-slot" />}
+      />,
+    );
+    return screen.getByTestId("ios-slot");
+  }
+
+  it("公開完了後は、前回の公開の結果と未公開の変更の間に出す", () => {
+    const slot = renderWith(publication({ status: "done" }));
+    expect(follows(screen.getByTestId("publish-last"), slot)).toBe(true);
+    expect(follows(slot, screen.getByRole("list", { name: "未公開の変更" }))).toBe(true);
+  });
+
+  it("進行中は、いまの状況と公開するPRの間に出す", () => {
+    const slot = renderWith(publication({ contents: { pullRequests: [12], issues: [] } }));
+    expect(follows(screen.getByTestId("publish-now"), slot)).toBe(true);
+    expect(follows(slot, screen.getByTestId("publish-pull-requests"))).toBe(true);
+  });
+});

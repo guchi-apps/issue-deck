@@ -10,6 +10,7 @@ const verificationUpdateMany = vi.fn();
 const jobFindFirst = vi.fn();
 const requestJob = vi.fn();
 const isCurrent = vi.fn();
+const reuse = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -19,6 +20,7 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/dispatch/release-review-jobs", () => ({ requestReleaseReviewJob: requestJob }));
 vi.mock("@/lib/dispatch/release-review-reevaluate", () => ({ isCurrentReleaseReviewTarget: isCurrent }));
+vi.mock("@/lib/dispatch/release-review-reuse", () => ({ reuseCompletedReleaseReview: reuse }));
 
 const {
   requestReleaseReviewAfterIntegration,
@@ -49,9 +51,30 @@ beforeEach(() => {
   verificationUpdateMany.mockResolvedValue({ count: 1 });
   requestJob.mockResolvedValue({ ok: true, outcome: "queued", job: { id: "r1" } });
   isCurrent.mockResolvedValue(true);
+  reuse.mockResolvedValue({ reused: false });
 });
 
 describe("requestReleaseReviewAfterIntegration", () => {
+  it("別PRの完了済みの結果を引き継げたら、統合検証を待たず・積まずに終える（#5956）", async () => {
+    setup({
+      review: { state: "waiting", findings: null },
+      integration: { state: "waiting", createdAt: NOW },
+      verifyJob: { status: "QUEUED", targetHost: "subpc", claimedAt: null },
+    });
+    reuse.mockResolvedValue({ reused: true, sourcePrNumber: 5771 });
+    expect(await requestReleaseReviewAfterIntegration(target, NOW)).toEqual({ ok: true, outcome: "reused", sourcePrNumber: 5771 });
+    expect(requestJob).not.toHaveBeenCalled();
+    expect(verificationUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("引き継ぎの判定が失敗しても、従来どおり積む", async () => {
+    setup({ review: { state: "waiting", findings: null }, integration: null });
+    reuse.mockRejectedValue(new Error("db down"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await requestReleaseReviewAfterIntegration(target, NOW)).toMatchObject({ ok: true, outcome: "queued" });
+    spy.mockRestore();
+  });
+
   it("統合検証のジョブが動いている間は積まず、待機の印を付けて待たせる", async () => {
     setup({
       review: { state: "waiting", findings: null },

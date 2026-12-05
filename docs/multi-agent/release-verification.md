@@ -95,6 +95,18 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
 - **Codexの推論の深さ（#5702）**: Codex担当の実行は`-c model_reasoning_effort="high"`を渡す（`ISSUE_DECK_RELEASE_REVIEW_CODEX_REASONING_EFFORT`。`low|medium|high|xhigh`、
   `default`で指定しない、不正値は`high`）。指定しないとログが`reasoning effort: none`のまま早く打ち切っていた（原因かどうかは未検証で、反映後の未確認の割合で確かめる）。
   `run_agent`で付けるのでバッチ・相互作用の確認・補完のすべてに効く。Claude担当の実行は変えない。実行時間とChatGPTの利用枠の消費は増える
+- **補完・相互作用の確認のモデル（#5957）**: 担当・モデルの設定（設定＞AI・モデル＞「本番レビュー」）は1つで、既定ではバッチ・相互作用の確認・補完が同じモデルで走る。
+  補助の2つだけを、サブPCのpollerの環境変数（`~/.config/issue-deck/dispatch.env`）で本体と別にできる。空（既定）は本体と同じ
+  - 補完: `ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_CLAUDE_MODEL`（`fable|opus|sonnet|haiku`）・`ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_CODEX_MODEL`・`ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_EFFORT`
+  - 相互作用の確認: `ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_CLAUDE_MODEL`・`ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_CODEX_MODEL`・`ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_EFFORT`
+  - 本体（バッチ）のClaudeの推論の深さ: `ISSUE_DECK_RELEASE_REVIEW_CLAUDE_EFFORT`（`claude --effort`。`low|medium|high|xhigh|max`、空は指定しない）
+  - モデルは担当（claude/codex）ごとに分け、`*_EFFORT`はその回の担当のものとして解釈する（Claudeは`--effort`、Codexは`model_reasoning_effort`で`default|low|medium|high|xhigh`）。
+    不正な値は警告して本体と同じにし、レビューは止めない（補助の設定ミスで本体の確認まで止めない）
+  - **画面の設定にしなかったのは**、補助の呼び出しの調整は費用の実測を見ながら運用者が詰めるもので、利用者が案件ごとに選ぶものではないため（`CODEX_REASONING_EFFORT`などの既存の調整と揃えた）。
+    画面の進捗（「確認実績の補完」「相互作用を確認」）には、その回で実際に使ったモデルを出す
+  - 保存の扱い: 本体の設定（担当・モデル。Claudeの推論の深さを指定した回はそれも）が変わると従来どおり保存ごと捨てる（#5762）。補完・相互作用の確認の設定だけが変わった回は、
+    バッチの結果は残して`rsup.json`・`rint.json`だけを作り直す（作った設定は`rsup.assignee`・`rint.assignee`。本体と同じ設定は`main`で、記録の無い保存も`main`とみなす）
+  - 相互作用の確認はリリース全体の確認項目を判定し、#5954以降は前回分との統合も担うため、既定は本体と同じのままにする。軽くするのは補完から試す（実データでの比較はIssue #5957のコメント）
 - **時間切れのバッチは1回だけやり直す（#5709）**: バッチが時間切れ（終了コード124・137）で終わったら、同じ持ち時間（`TIMEOUT_SECONDS`）で1回だけやり直す
   （`ISSUE_DECK_RELEASE_REVIEW_TIMEOUT_RETRY`。1＝既定・0でやり直さない）。Codexはやり直しの回だけ推論の深さを1段下げる（xhigh→high→medium→low。`default`はそのまま）。
   RC-97では50KB・13ファイルの1バッチが30分を使い切ったが、同じ候補の1つ前のheadは同じ設定で2分で終わっており、一過性の停滞と見て救う。持ち時間は延ばさない
@@ -186,7 +198,19 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
   - 記録は実行ホストの`/tmp`配下にあり、3日・`ISSUE_DECK_RELEASE_REVIEW_KEEP_CARRY_RECORDS`件（既定20）で消える。別のホストで走った回は全部読み直す（安全側）。
   - **懸念**: 変わっていないファイルが、変わったファイルの影響で壊れるケースは、変わったファイルのバッチ（作業ディレクトリのコードを読める）と相互作用の確認で拾う前提になる。
     ファイル単体を読み直すよりは、見落としの余地が残る。
-  - 検討して別Issueにした案: 同じbase/headの重複レビューをまとめる、補完・相互作用の確認を軽いモデルで走らせる、docs・テストを軽いモデルのバッチへ振り分ける。
+  - 検討して別Issueにした案: 同じbase/headの重複レビューをまとめる（#5956で対応。次項）、補完・相互作用の確認を軽いモデルで走らせる、docs・テストを軽いモデルのバッチへ振り分ける。
+- **同じbase・headで別PRが完了済みの全体レビューは、AIを呼ばずに引き継ぐ（#5956）**: 新方式の公開（`release/<番号>`）を閉じてRCへ切り替える（またはその逆）と、
+  どちらも同じdevelopの先端から作られるため、同じbase・headのPRが2本できる（PR #5771と#5772が`eef04dc`で約10セッション重複した）。
+  RCの改訂は同じPRのまま進むので、PR番号はまたがない（同じPRの同じ対象は従来どおり`activeKey`で重複しない）。
+  - 入口: 自動で全体レビューを積む`requestReleaseReviewAfterIntegration`だけ（統合検証を待つ前に見る）。判定は純関数`decideReleaseReviewReuse`（`src/lib/release-review-reuse.ts`）、
+    記録の読み書きは`src/lib/dispatch/release-review-reuse.ts`。画面の再実行・自動の再評価・実行障害の自動再実行は、その対象で確かめ直すのが目的なので引き継がない。
+  - 引き継ぐ条件: 同じリポジトリ・base・headの別PRの記録が`passed`か`needs_check`で、`担当:モデル`が今の設定と同じ、確認項目の版が現在と同じ、
+    対象全体の確認（`review.mode=initial`）で残りバッチが0、統合検証の証跡・pollerの稼働に依存する未確認項目が無いこと。
+    さらに、**AIへ渡す文脈が同じになる**よう、元のPRの系列にも引き継ぎ先にもユーザーの判断が無く、引き継ぎ先に修正系列の再レビューの文脈が無いこと。
+  - 引き継ぎ先の記録（`waiting`のものだけ）へ状態・要約・指摘・未確認範囲を写し、`findings.reusedFrom`に元のPRを残す。`message`の先頭に「AIを呼んでいません」と書く。
+    元のPRでの実行の印（`previousRun`・`autoRerun`・`continuation`など）は写さない。
+  - 引き継がなかったときは、同じbase・headの別PRの記録があった場合に限り、理由を`findings.reuseSkipped`へ残して結果の記録まで持ち越す。
+  - 実行中の別PRのレビューを待ってまとめることはしない（理由は「まだ終わっていません」として残る）。
 - **全体の未確認範囲（`unverifiedScope`）は、相互作用の確認があればその値にする（#4799）**: 以前は各バッチの未確認範囲をつないで全体の値にしていたため、
   バッチの時点で書いた「他のバッチ・相互作用は未確認」が全バッチ・相互作用の確認の完走後も残り、確認項目が全部確認済みでも要確認から抜けられなかった（RC-10）。
   相互作用の確認へ各バッチの未確認範囲を渡し、解消したものを落として残るものだけを書かせる。相互作用の確認が無い（1バッチ）ときは従来どおりバッチの値を使う
