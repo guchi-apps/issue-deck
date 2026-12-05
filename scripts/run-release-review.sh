@@ -585,15 +585,17 @@ is_test_path() {
 }
 
 # path_stem <パス>: テストと本体を対にするための名前（ファイル名の最初の`.`より前を小文字にし、`test_`・`_test`・`_spec`を除く）。
-# ディレクトリは見ない（`tests/test_foo.py`と`app/foo.py`のように置き場が違う対も拾い、取りこぼしより重く見る側へ倒す）
+# ディレクトリは見ない（`tests/test_foo.py`と`app/foo.py`のように置き場が違う対も拾い、取りこぼしより重く見る側へ倒す）。
+# **空の名前は返さない**（#5996）。`.gitignore`のように先頭が`.`のファイルは最初の`.`より前が空になり、連想配列の
+# 添字に使うと`bad array subscript`で`set -e`がレビュー全体を落とす。空になるときはファイル名全体（小文字）を使う
 path_stem() {
-  local b="${1##*/}"
-  b="${b%%.*}"
-  b="${b,,}"
+  local name="${1##*/}" b
+  name="${name,,}"
+  b="${name%%.*}"
   b="${b#test_}"
   b="${b%_test}"
   b="${b%_spec}"
-  printf '%s' "$b"
+  printf '%s' "${b:-$name}"
 }
 
 # write_test_pair_index: テストと本体の対を確かめる材料を`$batch_dir`へ作る（#5981）。名前の一致だけでは、テストと本体の
