@@ -95,6 +95,18 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
 - **Codexの推論の深さ（#5702）**: Codex担当の実行は`-c model_reasoning_effort="high"`を渡す（`ISSUE_DECK_RELEASE_REVIEW_CODEX_REASONING_EFFORT`。`low|medium|high|xhigh`、
   `default`で指定しない、不正値は`high`）。指定しないとログが`reasoning effort: none`のまま早く打ち切っていた（原因かどうかは未検証で、反映後の未確認の割合で確かめる）。
   `run_agent`で付けるのでバッチ・相互作用の確認・補完のすべてに効く。Claude担当の実行は変えない。実行時間とChatGPTの利用枠の消費は増える
+- **補完・相互作用の確認のモデル（#5957）**: 担当・モデルの設定（設定＞AI・モデル＞「本番レビュー」）は1つで、既定ではバッチ・相互作用の確認・補完が同じモデルで走る。
+  補助の2つだけを、サブPCのpollerの環境変数（`~/.config/issue-deck/dispatch.env`）で本体と別にできる。空（既定）は本体と同じ
+  - 補完: `ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_CLAUDE_MODEL`（`fable|opus|sonnet|haiku`）・`ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_CODEX_MODEL`・`ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_EFFORT`
+  - 相互作用の確認: `ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_CLAUDE_MODEL`・`ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_CODEX_MODEL`・`ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_EFFORT`
+  - 本体（バッチ）のClaudeの推論の深さ: `ISSUE_DECK_RELEASE_REVIEW_CLAUDE_EFFORT`（`claude --effort`。`low|medium|high|xhigh|max`、空は指定しない）
+  - モデルは担当（claude/codex）ごとに分け、`*_EFFORT`はその回の担当のものとして解釈する（Claudeは`--effort`、Codexは`model_reasoning_effort`で`default|low|medium|high|xhigh`）。
+    不正な値は警告して本体と同じにし、レビューは止めない（補助の設定ミスで本体の確認まで止めない）
+  - **画面の設定にしなかったのは**、補助の呼び出しの調整は費用の実測を見ながら運用者が詰めるもので、利用者が案件ごとに選ぶものではないため（`CODEX_REASONING_EFFORT`などの既存の調整と揃えた）。
+    画面の進捗（「確認実績の補完」「相互作用を確認」）には、その回で実際に使ったモデルを出す
+  - 保存の扱い: 本体の設定（担当・モデル。Claudeの推論の深さを指定した回はそれも）が変わると従来どおり保存ごと捨てる（#5762）。補完・相互作用の確認の設定だけが変わった回は、
+    バッチの結果は残して`rsup.json`・`rint.json`だけを作り直す（作った設定は`rsup.assignee`・`rint.assignee`。本体と同じ設定は`main`で、記録の無い保存も`main`とみなす）
+  - 相互作用の確認はリリース全体の確認項目を判定し、#5954以降は前回分との統合も担うため、既定は本体と同じのままにする。軽くするのは補完から試す（実データでの比較はIssue #5957のコメント）
 - **時間切れのバッチは1回だけやり直す（#5709）**: バッチが時間切れ（終了コード124・137）で終わったら、同じ持ち時間（`TIMEOUT_SECONDS`）で1回だけやり直す
   （`ISSUE_DECK_RELEASE_REVIEW_TIMEOUT_RETRY`。1＝既定・0でやり直さない）。Codexはやり直しの回だけ推論の深さを1段下げる（xhigh→high→medium→low。`default`はそのまま）。
   RC-97では50KB・13ファイルの1バッチが30分を使い切ったが、同じ候補の1つ前のheadは同じ設定で2分で終わっており、一過性の停滞と見て救う。持ち時間は延ばさない
