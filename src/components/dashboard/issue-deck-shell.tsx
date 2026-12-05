@@ -83,6 +83,7 @@ import { useIssueFilters } from "@/hooks/use-issue-filters";
 import { useIssuePolling } from "@/hooks/use-issue-polling";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useMobileScreen } from "@/hooks/use-mobile-screen";
+import { FULL_SCREEN_SETTINGS_CLASS } from "@/components/dashboard/settings/full-screen-settings";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useNow } from "@/hooks/use-now";
 import { usePullRequests } from "@/hooks/use-pull-requests";
@@ -2173,7 +2174,7 @@ export function IssueDeckShell({
           {/* スマホ: 画面遷移型（4タブ + ドリルダウン） */}
           <div className="flex flex-1 flex-col overflow-hidden md:hidden">
             <div className="relative flex-1 overflow-hidden">
-              {/* 設定はモーダルなので、背後にホームを残す（#3744） */}
+              {/* 設定は全画面のDialogで重ねるので、背後はホームのままにする（#3744・#5889） */}
               {(mobileScreen.kind === "home" || mobileScreen.kind === "settings") && (
                 <MobileHomeScreen
                   navCounts={{ ...navCounts, "check-user": mobileCheckUserCount }}
@@ -2417,7 +2418,7 @@ export function IssueDeckShell({
                 />
               )}
 
-              {/* URLの`mscreen=settings`がPC幅で開かれてもモーダルを出さない（ポータルは`md:hidden`の外へ出る） */}
+              {/* URLの`mscreen=settings`がPC幅で開かれても設定を出さない（ポータルは`md:hidden`の外へ出る） */}
               <Dialog
                 open={mobileScreen.kind === "settings" && isMobileViewport}
                 onOpenChange={(open) => {
@@ -2426,7 +2427,7 @@ export function IssueDeckShell({
               >
                 <DialogContent
                   showCloseButton={false}
-                  className="flex h-[min(48rem,calc(100svh-2rem))] flex-col gap-0 overflow-hidden p-0"
+                  className={FULL_SCREEN_SETTINGS_CLASS}
                 >
                   <DialogTitle className="sr-only">設定</DialogTitle>
                   <MobileSettingsScreen

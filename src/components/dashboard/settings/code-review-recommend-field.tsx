@@ -73,7 +73,7 @@ export function CodeReviewRecommendField() {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border p-3">
+    <div className="flex flex-col gap-3 border-t pt-4">
       <div className="flex items-center gap-1.5">
         <span className="text-sm font-semibold">コードレビューの提案条件</span>
         <InfoHint label="コードレビューの提案条件">

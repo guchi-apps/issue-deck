@@ -98,7 +98,7 @@ export function SupabaseRedirectUrlsSection({ open }: { open: boolean }) {
       {data && data.length > 0 && (
         <ul className="flex flex-col gap-2">
           {data.map((url) => (
-            <li key={url} className="flex items-center justify-between gap-2 rounded-lg border p-2">
+            <li key={url} className="flex items-center justify-between gap-2 border-b py-2 last:border-b-0">
               {editingUrl === url ? (
                 <>
                   <Input

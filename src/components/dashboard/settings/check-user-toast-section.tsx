@@ -12,7 +12,7 @@ export function CheckUserToastSection() {
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-y py-3">
         <div className="min-w-0">
           <p className="text-sm font-medium">確認待ちのトースト通知</p>
           <p className="text-xs text-muted-foreground">

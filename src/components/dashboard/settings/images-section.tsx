@@ -119,7 +119,7 @@ export function ImagesSection() {
       {error && <p className="text-xs text-destructive">{error}</p>}
 
       {summary && (
-        <section className="flex flex-col gap-2.5 rounded-lg border p-3">
+        <section className="flex flex-col gap-2.5 border-b pb-4 last:border-b-0">
           <div className="flex items-baseline justify-between gap-2">
             <h3 className="text-[13px] font-semibold">使用中の容量</h3>
             <span className="text-xs tabular-nums text-muted-foreground">
@@ -193,7 +193,7 @@ export function ImagesSection() {
       )}
 
       {cleanup && scan && (
-        <section className="flex flex-col gap-2.5 rounded-lg border p-3">
+        <section className="flex flex-col gap-2.5 border-b pb-4 last:border-b-0">
           <label className="flex items-start gap-2 text-[13px] font-medium">
             <Checkbox
               checked={cleanup.enabled}
@@ -400,7 +400,7 @@ export function ImagesSection() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteTarget && (
-            <div className="grid place-items-center rounded-lg border bg-muted p-2">
+            <div className="grid place-items-center rounded-lg bg-muted p-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={deleteTarget.url}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, X } from "lucide-react";
 
 import { AccountSection } from "@/components/dashboard/settings/account-section";
 import { AppVersionButton } from "@/components/dashboard/settings/app-version-button";
@@ -28,7 +28,9 @@ import {
 } from "@/components/dashboard/settings/settings-sections";
 import { StatusSection } from "@/components/dashboard/settings/status-section";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FULL_SCREEN_SETTINGS_CLASS } from "@/components/dashboard/settings/full-screen-settings";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useSettingsData } from "@/hooks/use-settings-data";
 import { cn } from "@/lib/utils";
 import type {
@@ -90,7 +92,7 @@ type SettingsDialogProps = {
 };
 
 /**
- * PCの設定画面（#1539）。右上のアバターから開く1枚のダイアログで、左のタブで区分を切り替える。
+ * PCの設定画面（#1539）。右上のアバターから開く全画面の表示（#5889）で、左のタブで区分を切り替える。
  *
  * **なぜ1枚にしたか。** 以前は「アカウントメニュー」から「アプリ設定」をさらに開く入れ子で、
  * 戻る導線が無く、内側のダイアログが幅384pxだったためリポジトリ一覧が読めなかった。
@@ -155,14 +157,20 @@ export function SettingsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="h-[min(46rem,calc(100%-2rem))] grid-rows-[auto_1fr] gap-0 overflow-x-hidden overflow-y-hidden p-0 sm:max-w-5xl"
+        className={FULL_SCREEN_SETTINGS_CLASS}
+        showCloseButton={false}
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
-        <DialogHeader className="border-b px-4 py-3">
+        <DialogHeader className="shrink-0 flex-row items-center gap-2 border-b px-3 py-2.5">
+          <DialogClose asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="閉じる">
+              <X />
+            </Button>
+          </DialogClose>
           <DialogTitle>設定</DialogTitle>
         </DialogHeader>
 
-        <div className="grid min-h-0 grid-cols-[10rem_1fr]">
+        <div className="grid min-h-0 flex-1 grid-cols-[11rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[14rem_minmax(0,1fr)]">
           <nav className="flex flex-col gap-0.5 overflow-y-auto border-r bg-muted/30 p-2">
             {/* アカウント設定は区分の一覧に並べず、アカウント名の行から開く（#3744） */}
             <button
@@ -227,10 +235,9 @@ export function SettingsDialog({
           </nav>
 
           <div className="flex min-w-0 flex-col overflow-y-auto">
-            <div className="border-b px-5 py-2.5">
-              <p className="text-xs text-muted-foreground">{activeSection?.description}</p>
-            </div>
-            <div className="p-5">
+            {/* 全画面でも本文が横に間延びしないよう、中央寄せで幅を止める（#5889） */}
+            <div className="mx-auto w-full max-w-4xl px-5 py-5 lg:px-8">
+              <p className="mb-4 text-xs text-muted-foreground">{activeSection?.description}</p>
               {section === "account" && <AccountSection currentUser={currentUser} />}
               {section === "display" && (
                 <div className="flex flex-col gap-5">

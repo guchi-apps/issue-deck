@@ -146,6 +146,19 @@ afterEach(() => {
 });
 
 describe("SettingsDialog", () => {
+  it("全画面で開き、中央寄せの大きさ指定が残らない（#5889）", () => {
+    renderDialog();
+
+    const classes = screen.getByRole("dialog").className.split(" ");
+    for (const expected of ["top-0", "left-0", "h-dvh", "max-w-none", "rounded-none"]) {
+      expect(classes).toContain(expected);
+    }
+    for (const removed of ["top-1/2", "left-1/2", "max-w-[calc(100%-2rem)]", "sm:max-w-sm", "rounded-xl"]) {
+      expect(classes).not.toContain(removed);
+    }
+    expect(screen.getByRole("button", { name: "閉じる" })).toBeTruthy();
+  });
+
   it("目的別のグループと区分を出し、既定ではAI・モデルを開く（#3983）", () => {
     renderDialog();
 

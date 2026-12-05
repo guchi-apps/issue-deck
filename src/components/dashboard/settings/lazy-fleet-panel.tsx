@@ -55,8 +55,8 @@ export function LazyFleetPanel({
   };
 
   return (
-    <section className="rounded-lg border">
-      <div className="flex items-start gap-2 p-3">
+    <section className="border-b last:border-b-0">
+      <div className="flex items-start gap-2 py-3">
         <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
 
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -87,7 +87,7 @@ export function LazyFleetPanel({
       </div>
 
       {mounted && (
-        <div id={contentId} hidden={!open} className="border-t p-3">
+        <div id={contentId} hidden={!open} className="pb-4">
           {children}
         </div>
       )}

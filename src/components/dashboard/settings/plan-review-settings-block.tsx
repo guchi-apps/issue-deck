@@ -107,8 +107,8 @@ export function PlanReviewSettingsBlock({
   // 開閉は利用者の操作に任せる。保存で固定が外れた瞬間に閉じたりしないよう、初期値だけを件数から決める
   const [open, setOpen] = useState(fixedCount > 0);
   return (
-    <section id="process-override-settings" tabIndex={-1} aria-labelledby="process-override-settings-title" className="scroll-mt-2 rounded-lg border bg-card outline-none">
-      <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group p-4">
+    <section id="process-override-settings" tabIndex={-1} aria-labelledby="process-override-settings-title" className="scroll-mt-2 border-b outline-none">
+      <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group pb-5">
         <summary className="flex cursor-pointer list-none items-start gap-2.5 [&::-webkit-details-marker]:hidden">
           <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
             <SlidersHorizontal className="size-4" />

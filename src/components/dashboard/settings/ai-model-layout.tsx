@@ -88,7 +88,7 @@ export function ProviderCard({
 }: { provider: AiExecutionProvider; savedProvider: AiExecutionProvider; onChange: (provider: AiExecutionProvider) => void }) {
   const dirty = provider !== savedProvider;
   return (
-    <section id="ai-provider-settings" tabIndex={-1} aria-labelledby="ai-execution-provider" className="scroll-mt-2 rounded-lg border bg-card p-4 outline-none">
+    <section id="ai-provider-settings" tabIndex={-1} aria-labelledby="ai-execution-provider" className="scroll-mt-2 border-b pb-5 outline-none">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -146,7 +146,7 @@ export function SettingsCard({
 }) {
   const titleId = `${id}-title`;
   return (
-    <section id={id} tabIndex={-1} aria-labelledby={titleId} className="scroll-mt-2 rounded-lg border bg-card p-4 outline-none">
+    <section id={id} tabIndex={-1} aria-labelledby={titleId} className="scroll-mt-2 border-b pb-5 outline-none">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-2.5">
           <span aria-hidden className={cn("grid size-8 shrink-0 place-items-center rounded-md", iconClassName)}>
@@ -169,7 +169,7 @@ export function SettingsCard({
 }
 
 /**
- * 「Claudeのとき／Codexのとき」の2列。いま実際に使われる側を枠で強調し、もう一方は
+ * 「Claudeのとき／Codexのとき」の2列。いま実際に使われる側を上の色線で強調し、もう一方は
  * 「切り替えたときに使う」値として薄く見せる（値は保持されるので、切り替えて戻しても失われない）。
  * スマホでは使われる側を上にして縦に積む。
  */
@@ -181,7 +181,7 @@ export function ProviderColumns({
     { provider: "codex" as const, title: "Codex CLI のとき", body: codex },
   ];
   return (
-    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
       {columns.map((column) => {
         const isActive = column.provider === active;
         return (
@@ -189,8 +189,8 @@ export function ProviderColumns({
             key={column.provider}
             data-active={isActive}
             className={cn(
-              "flex flex-col gap-3 rounded-md border p-3",
-              isActive ? "order-first border-primary ring-1 ring-primary sm:order-none" : "bg-muted/20",
+              "flex flex-col gap-3 border-t-2 pt-3",
+              isActive && "order-first border-primary sm:order-none",
             )}
           >
             <div className="flex items-center justify-between gap-2 text-xs font-semibold">

@@ -69,7 +69,7 @@ export function ChangelogSection() {
           </ul>
 
           {entry.usage && entry.usage.length > 0 && (
-            <div className="flex flex-col gap-1 rounded-md border bg-muted/50 p-3">
+            <div className="flex flex-col gap-1 rounded-md bg-muted/50 p-3">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
                 <Lightbulb className="size-3.5" />
                 使い方

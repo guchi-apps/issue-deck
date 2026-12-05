@@ -208,7 +208,7 @@ export function RepositoryVisibilitySection({
 
   if (repositories.length === 0) {
     return (
-      <div className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
+      <div className="rounded-md bg-muted/40 p-4 text-center text-xs text-muted-foreground">
         まだリポジトリと連携していません。
         <a
           href={getGithubAppInstallUrl()}
@@ -298,7 +298,7 @@ export function RepositoryVisibilitySection({
       </div>
 
       {layout === "table" ? (
-        <div className="max-h-96 overflow-auto rounded-md border">
+        <div className="overflow-x-auto border-y">
           <div className="min-w-[640px]">
             <div className="grid grid-cols-[minmax(0,1fr)_7rem_7rem_16rem] gap-2 border-b px-2 py-1.5 text-[11px] text-muted-foreground">
               <span>リポジトリ</span>
@@ -361,7 +361,7 @@ export function RepositoryVisibilitySection({
           </div>
         </div>
       ) : (
-        <ul className="flex flex-col overflow-hidden rounded-md border">
+        <ul className="flex flex-col border-y">
           {repositories.map((repository) => {
             const open = openId === repository.id;
             const parts = controls(repository, true);

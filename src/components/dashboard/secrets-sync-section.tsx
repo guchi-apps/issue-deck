@@ -75,7 +75,7 @@ function SecretsSyncBreakdown({ run }: { run: SecretSyncRunView }) {
   const groups = secretsSyncKeyGroups(run);
 
   return (
-    <div className="mt-1 flex flex-col gap-1.5 rounded-md border bg-muted/40 p-2">
+    <div className="mt-1 flex flex-col gap-1.5 border-l-2 pl-2">
       {!hasSecretsSyncKeyNames(run) ? (
         <p className="text-[11px] text-muted-foreground">
           この実行では項目名が記録されていません。共有ワークフローの新しいタグを配ったあとの
