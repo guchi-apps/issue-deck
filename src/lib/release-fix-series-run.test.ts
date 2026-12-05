@@ -629,6 +629,23 @@ describe("利用者の停止と巡回の競合（#5875）", () => {
     expect(state.rows[0].stopReason).toContain("ユーザーがこの修正系列を止めました");
   });
 
+  it("別の巡回が進めた系列があれば、残りの系列だけで作り直しを判断しない（#5886）", async () => {
+    const pending = baseRow({ id: "s2", issueNumber: 200, sourceKey: "key2", activeKey: "o/r#10:key2", status: "issue_created", fixPrNumber: null, fixPrMergedAt: null, rebuildClaimedAt: null, successorPrNumber: null, internalReview: false });
+    state.rows = [merged(), pending];
+    const pr = (number: number, mergedAt: string | null) => ({ number, state: mergedAt ? "closed" : "open", merged_at: mergedAt, draft: false, head: { sha: `f${number}` } });
+    fetchPullRequestsByHead.mockImplementation(async (...args: unknown[]) => {
+      if (args[2] === "issue-100") return [pr(101, "2026-12-01T00:00:00Z")];
+      // この巡回が読んだ後、別の巡回がs2を作業中へ進める
+      state.rows[1].status = "fix_in_progress";
+      return [pr(201, null)];
+    });
+    fetchOpenPullRequestsForBase.mockResolvedValue([frozen]);
+    await runReleaseFixSweep({ hostName: "subpc" });
+    expect(fetchOpenPullRequestsForBase).not.toHaveBeenCalled();
+    expect(state.rows[0]).toMatchObject({ status: "fix_merged", stopReason: null, rebuildClaimedAt: null });
+    expect(state.rows[1].status).toBe("fix_in_progress");
+  });
+
   it("作り直しが始まった系列は、利用者の停止で上書きしない", async () => {
     state.rows = [merged()];
     const findMany = seriesDb.findMany;

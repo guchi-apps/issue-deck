@@ -505,8 +505,13 @@ export type ReleaseCallerFetch =
   | { kind: "error"; status: number | null; /** 403・429の原因（#5366） */ cause?: string };
 
 /** developにあるリリースworkflowのcallerの取得結果。「無い」と「読めなかった」を分ける（#5250） */
-export async function fetchReleaseCaller(owner: string, repo: string, token: string): Promise<ReleaseCallerFetch> {
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/contents/.github/workflows/${RELEASE_WORKFLOW_FILE}?ref=develop`;
+export function fetchReleaseCaller(owner: string, repo: string, token: string): Promise<ReleaseCallerFetch> {
+  return fetchRepositoryFileText(owner, repo, `.github/workflows/${RELEASE_WORKFLOW_FILE}`, "develop", token);
+}
+
+/** 指定refにあるファイルの本文。「無い」（404）と「読めなかった」を分ける */
+export async function fetchRepositoryFileText(owner: string, repo: string, path: string, ref: string, token: string): Promise<ReleaseCallerFetch> {
+  const url = `${GITHUB_API}/repos/${owner}/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`;
   let res: Response;
   try {
     res = await githubFetch(url, token);

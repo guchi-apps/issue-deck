@@ -114,6 +114,8 @@ type RouteHandlers = {
   sharedFileSource?: string | null;
   /** リポジトリごとの共有ファイルの本文（#2240）。省略すると置かれていない扱い */
   sharedFiles?: Record<string, string | null>;
+  /** GitHub上でアーカイブ済みのリポジトリ（#5884） */
+  archived?: string[];
   /**
    * `main`が最新タグより進んでいるコミット数（#2476）。省略すると取得できなかった扱い
    * （タグが無い・比較が返らない）
@@ -203,6 +205,7 @@ function route(handlers: RouteHandlers) {
       const nodes = handlers.pullRequests?.[fullName] ?? [];
       const sharedFile = handlers.sharedFiles?.[fullName] ?? null;
       data[`r${index}`] = {
+        isArchived: handlers.archived?.includes(fullName) ?? false,
         object: { entries },
         sf0: sharedFile === null ? null : { text: sharedFile },
         pullRequests: { nodes },
@@ -438,6 +441,26 @@ describe("collectWorkflowTags", () => {
     });
   });
 
+  it("DBが未更新でも、GitHubでアーカイブ済みのリポジトリは一覧から外す（#5884）", async () => {
+    repositoryFindMany.mockResolvedValue([
+      repo("guchi-apps/car-care"),
+      repo("guchi-apps/meisai-lab"),
+    ]);
+    githubFetch.mockImplementation(
+      route({ tags: ["workflows/v12"], archived: ["guchi-apps/meisai-lab"] }),
+    );
+
+    const overview = await collectWorkflowTags("user-1");
+
+    expect(overview.repositories.map((status) => status.fullName)).toEqual([
+      "guchi-apps/car-care",
+    ]);
+    // 読めなかったわけではないので、「確認できません」の扱いにはしない
+    expect(overview.unverifiedRepositories).toEqual([]);
+    const treeQuery = graphqlCalls().find((call) => call.query.includes("$owner0"));
+    expect(treeQuery?.query).toContain("isArchived");
+  });
+
   it("共有ワークフローを参照していないリポジトリは結果に含めない", async () => {
     // issue-deck自身はローカルパス参照（uses: ./...）でタグを持たないため、ここに該当する
     githubFetch.mockImplementation(
@@ -670,6 +693,18 @@ describe("dispatchPropagation", () => {
       repositories: '["guchi-apps/car-care"]',
       auto_merge: "true",
     });
+  });
+
+  it("アーカイブ済みのリポジトリは配布先に含めない（#5884）", async () => {
+    repositoryFindMany.mockResolvedValue([
+      repo("guchi-apps/car-care"),
+      repo("guchi-apps/meisai-lab"),
+    ]);
+    withDispatch({ ok: true, status: 204 }, { archived: ["guchi-apps/meisai-lab"] });
+
+    const result = await dispatchPropagation("user-1", true);
+
+    expect(result.repositories).toEqual(["guchi-apps/car-care"]);
   });
 
   it("更新が必要なリポジトリが無ければ起動しない", async () => {

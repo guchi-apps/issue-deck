@@ -569,8 +569,9 @@ function pendingFromReason(reason: string): number[] {
 async function observeFixPullRequests(
   ctx: { owner: string; repo: string; token: string },
   rows: ReleaseFixSeries[],
-): Promise<{ rows: ReleaseFixSeries[]; closedUnmerged: Set<string>; prHeadShas: Map<string, string>; openPrs: Map<string, OpenFixPr> }> {
+): Promise<{ rows: ReleaseFixSeries[]; closedUnmerged: Set<string>; prHeadShas: Map<string, string>; openPrs: Map<string, OpenFixPr>; raced: boolean }> {
   const result: ReleaseFixSeries[] = [];
+  let raced = false;
   const closedUnmerged = new Set<string>();
   const prHeadShas = new Map<string, string>();
   const openPrs = new Map<string, OpenFixPr>();
@@ -611,9 +612,16 @@ async function observeFixPullRequests(
     };
     // 読んだ後に利用者が止めるなどして状態が動いた系列は、この巡回では扱わない（#5875）
     const moved = await db.releaseFixSeries.updateMany({ where: { id: row.id, status: row.status }, data });
-    if (moved.count > 0) result.push({ ...row, ...data });
+    if (moved.count > 0) {
+      result.push({ ...row, ...data });
+      continue;
+    }
+    // 別の巡回が進めた系列（まだ進行中）を落としたまま判断すると、残りの系列だけを見て作り直しへ進みうる。
+    // この巡回では判断せず、次の巡回で全系列を読み直す（#5886）
+    const current = await db.releaseFixSeries.findUnique({ where: { id: row.id }, select: { status: true } });
+    if (current && isReleaseFixActive(current.status)) raced = true;
   }
-  return { rows: result, closedUnmerged, prHeadShas, openPrs };
+  return { rows: result, closedUnmerged, prHeadShas, openPrs, raced };
 }
 
 type OpenFixPr = { number: number; headSha: string; draft: boolean };
@@ -706,7 +714,8 @@ async function sweepGroup(repositoryFullName: string, releasePrNumber: number, r
   rows = rows.filter((row) => !decided.ids.has(row.id));
   if (rows.length === 0) return { rebuilt: false, changed: decided.changed };
 
-  const { rows: observed, closedUnmerged, prHeadShas, openPrs } = await observeFixPullRequests(ctx, rows);
+  const { rows: observed, closedUnmerged, prHeadShas, openPrs, raced } = await observeFixPullRequests(ctx, rows);
+  if (raced) return { rebuilt: false, changed: decided.changed };
   await notifyFixConflicts(ctx, observed, openPrs, hostName);
   // 内部確認（#4410）。PRのhead SHAを確認した内容と照合し、未完了・不一致の修正は取り込まない
   const internalHolds = new Map<string, string>();

@@ -42,6 +42,14 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.122.3",
+    date: "2026-12-05",
+    changes: [
+      "アーカイブ済みのリポジトリが、共有ワークフローの配布対象に含まれないようになりました。",
+      "リリース公開後の画面表示や、リリースの自動修正まわりで見つかった不具合を修正しました。",
+    ],
+  },
+  {
     version: "8.122.2",
     date: "2026-12-05",
     changes: [
