@@ -267,6 +267,11 @@ const KIND_ROW_COLORS: Record<string, string> = {
   "code-review": "#a855f7",
   actions: "#ea580c",
   question: "#a8a29e",
+  // 「その他」から切り出した種別（#5941）
+  "release-review": "#b45309",
+  "release-fix": "#e11d48",
+  "manual-step": "#06b6d4",
+  "remote-session": "#1e3a8a",
   other: "#52525b",
 };
 
