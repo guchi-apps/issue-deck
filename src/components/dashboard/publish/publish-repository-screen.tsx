@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { CircleCheckBig, Rocket, Loader2 } from "lucide-react";
 
 import { PublishQuestionForm } from "@/components/dashboard/publish-question-form";
+import { PublishConfirmDialog } from "@/components/dashboard/publish/publish-confirm-dialog";
 import {
   CheckChips,
   JourneyMoreActions,
@@ -281,6 +282,45 @@ function DeployFailureBlock({
   );
 }
 
+/** 「公開する」。押すと確認のモーダルを開き、そこで確定した時点で公開を始める（#5908） */
+function StartPublicationButton({
+  flow,
+  repositoryFullName,
+  productionVersion,
+  pendingCount,
+  variant,
+}: {
+  flow: PublishFlow;
+  repositoryFullName: string;
+  productionVersion: string | null;
+  pendingCount: number;
+  variant: "default" | "outline";
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button size="sm" variant={variant} disabled={flow.busy} onClick={() => setOpen(true)}>
+        <Rocket className="size-3.5" aria-hidden />
+        公開する
+      </Button>
+      <PublishConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="公開しますか？"
+        description="developの現在の内容を本番へ公開します。点検に合格すると、そのまま本番反映と稼働確認まで進みます。"
+        rows={[
+          { label: "リポジトリ", value: repositoryFullName },
+          { label: "いまの本番", value: productionVersion ? `v${productionVersion}` : "版を特定できません" },
+          { label: "公開する変更", value: `${pendingCount}件` },
+          { label: "版", value: "変更の内容から自動で決定" },
+        ]}
+        disabled={flow.busy}
+        onConfirm={() => void flow.run("start", { bump: null })}
+      />
+    </>
+  );
+}
+
 /** 前回の公開（完了・中止）。公開前の画面の上に結果を出す */
 function LastPublication({
   publication,
@@ -334,6 +374,7 @@ function LastPublication({
  */
 export function PublishRepositoryScreen({
   flow,
+  repositoryFullName,
   productionVersion,
   pendingChanges,
   pendingFailed = false,
@@ -343,6 +384,7 @@ export function PublishRepositoryScreen({
   className,
 }: {
   flow: PublishFlow;
+  repositoryFullName: string;
   /** 公開の外で起きた本番デプロイの失敗（失敗した実行のURL）。無ければnull（#5715） */
   deployFailure?: { runUrl: string | null } | null;
   /** 失敗の欄に並べる「本番へ再デプロイ」 */
@@ -457,23 +499,14 @@ export function PublishRepositoryScreen({
                 ))}
               </ul>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
+                <StartPublicationButton
+                  flow={flow}
+                  repositoryFullName={repositoryFullName}
+                  productionVersion={productionVersion}
+                  pendingCount={pendingCount}
                   // デプロイ失敗の間は、直す操作を主操作にする
                   variant={deployFailure ? "outline" : "default"}
-                  disabled={flow.busy}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        "developの現在の内容を本番へ公開しますか？点検に合格すると、そのまま本番反映と稼働確認まで進みます。",
-                      )
-                    )
-                      void flow.run("start", { bump: null });
-                  }}
-                >
-                  <Rocket className="size-3.5" aria-hidden />
-                  公開する
-                </Button>
+                />
                 <span className="text-muted-foreground">版は変更の内容から自動で決めます・押した時点がただ1回の承認です</span>
               </div>
             </>

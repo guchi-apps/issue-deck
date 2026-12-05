@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PublishProgressInline, PublishRepositoryScreen, publishScreenState } from "@/components/dashboard/publish/publish-repository-screen";
@@ -81,9 +81,9 @@ describe("PublishProgressInline（#5892）", () => {
 describe("PublishRepositoryScreen（#5715）", () => {
   it("公開前は未公開の変更を出し、版は自動のまま「公開する」を送る", () => {
     const run = vi.fn();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     render(
       <PublishRepositoryScreen
+        repositoryFullName="o/a"
         flow={flow(null, run)}
         productionVersion="1.4.2"
         pendingChanges={[{ number: 12, title: "画面を直す" }]}
@@ -94,12 +94,36 @@ describe("PublishRepositoryScreen（#5715）", () => {
     expect(screen.getByText("画面を直す")).toBeTruthy();
     expect(screen.queryByRole("radiogroup")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "公開する" }));
+    // 押しただけでは始めず、自作の確認モーダルを出す（#5908）
+    const dialog = screen.getByRole("alertdialog", { name: "公開しますか？" });
+    expect(dialog.textContent).toContain("o/a");
+    expect(dialog.textContent).toContain("v1.4.2");
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "公開する" }));
     expect(run).toHaveBeenCalledWith("start", { bump: null });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("確認モーダルでキャンセルすると公開しない（#5908）", () => {
+    const run = vi.fn();
+    render(
+      <PublishRepositoryScreen
+        repositoryFullName="o/a"
+        flow={flow(null, run)}
+        productionVersion="1.4.2"
+        pendingChanges={[{ number: 12, title: "画面を直す" }]}
+        titleOf={() => null}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "公開する" }));
+    fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(run).not.toHaveBeenCalled();
   });
 
   it("進行中は工程と中止を出し、「公開する」は出さない", () => {
     render(
-      <PublishRepositoryScreen flow={flow(publication())} productionVersion="1.4.2" pendingChanges={[]} titleOf={() => null} />,
+      <PublishRepositoryScreen repositoryFullName="o/a" flow={flow(publication())} productionVersion="1.4.2" pendingChanges={[]} titleOf={() => null} />,
     );
     expect(screen.getByRole("list", { name: "公開の工程" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "中止" })).toBeTruthy();
@@ -110,6 +134,7 @@ describe("PublishRepositoryScreen（#5715）", () => {
     const run = vi.fn();
     render(
       <PublishRepositoryScreen
+        repositoryFullName="o/a"
         flow={flow(publication({ status: "your_turn", step: "final", needsConfirm: true, reason: "確認が必要です" }), run)}
         productionVersion="1.4.2"
         pendingChanges={[]}
@@ -124,6 +149,7 @@ describe("PublishRepositoryScreen（#5715）", () => {
   it("完了は公開した版と内容・起票した作業を出す", () => {
     render(
       <PublishRepositoryScreen
+        repositoryFullName="o/a"
         flow={flow(
           publication({
             status: "done",

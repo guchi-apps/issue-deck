@@ -2124,6 +2124,7 @@ function ReleaseFlowGraph({
       {/* 新方式の公開（#5715）。切り替えたリポジトリでは、リリースの操作はこの画面だけで行い、
           従来の流れ図は下の「詳細」に畳む */}
       <PublishRepositoryScreen
+        repositoryFullName={repository.repositoryFullName}
         flow={publishFlow}
         productionVersion={repository.release.latestVersion}
         pendingChanges={changesState === "ready" ? publishPendingChanges(repository) : null}
