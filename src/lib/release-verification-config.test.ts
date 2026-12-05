@@ -80,6 +80,7 @@ describe("公開Piリポジトリのリリース検証", () => {
 describe("公開停止の台帳（#5353）", () => {
   it("公開停止中のリポジトリは理由を返し、公開中のリポジトリはnullを返す", () => {
     expect(describeProductionSuspension("guchi-apps/solitaire")).toContain("公開停止中");
+    expect(describeProductionSuspension("guchi-apps/stockly")).toContain("運用終了");
     expect(describeProductionSuspension("guchi-apps/issue-deck")).toBeNull();
   });
 
