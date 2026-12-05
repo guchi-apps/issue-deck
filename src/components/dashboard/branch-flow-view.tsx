@@ -2143,6 +2143,18 @@ function ReleaseFlowGraph({
             />
           ) : undefined
         }
+        iosStatus={
+          iosRelease ? (
+            <IosReleaseGroupPanel
+              owner={repository.repositoryFullName.split("/")[0]}
+              repo={repository.repositoryFullName.split("/")[1]}
+              prNumber={iosRelease.prNumber}
+              version={iosRelease.version}
+              variant="summary"
+              pollWhileWaiting
+            />
+          ) : undefined
+        }
         className="mb-2"
       />
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { IosFixIssueDraftContext, IosReleaseGroupPanel } from "@/components/dashboard/ios-release-group-panel";
@@ -182,5 +182,42 @@ describe("IosReleaseGroupPanel 前の版の実行は出さない（#5788）", ()
     expect(await screen.findByText(/Webの本番反映後に/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "実行の内訳を開く" })).toBeNull();
     expect(screen.queryByText("iOS配布の内訳")).toBeNull();
+  });
+});
+
+describe("IosReleaseGroupPanel 反映待ちの自動更新（#5960）", () => {
+  async function fetchCountAfterOneMinute(pollWhileWaiting: boolean) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const body = {
+      available: true,
+      latestDeliveredBuild: null,
+      trackedIssue: null,
+      release: { sha: SHA, merged: true, isMainTip: true, webDeploy: "pending", deliveredBuild: null },
+      runs: [],
+    };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <IosReleaseGroupPanel
+        owner="guchi-apps"
+        repo="kurashio"
+        prNumber={5}
+        version="1.8.0"
+        variant="summary"
+        pollWhileWaiting={pollWhileWaiting}
+      />,
+    );
+    await screen.findByTestId("ios-distribution-summary");
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    vi.useRealTimers();
+    return fetchMock.mock.calls.length;
+  }
+
+  it("指定すると、実行がまだ無くても60秒ごとに取り直す", async () => {
+    expect(await fetchCountAfterOneMinute(true)).toBe(2);
+  });
+
+  it("指定しなければ取り直さない", async () => {
+    expect(await fetchCountAfterOneMinute(false)).toBe(1);
   });
 });
