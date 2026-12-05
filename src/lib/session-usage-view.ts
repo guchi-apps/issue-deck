@@ -243,6 +243,11 @@ const KIND_LABELS: Record<string, string> = {
   "plan-review": "計画レビュー",
   "code-review": "コードレビュー",
   question: "横断質問",
+  // 以下4つは「その他」から切り出した種別（#5941）。起動するスクリプトの作業場所で見分ける
+  "release-review": "リリース全体レビュー",
+  "release-fix": "リリース修正",
+  "manual-step": "手作業セッション",
+  "remote-session": "リモートセッション",
   other: "その他",
   // 種別別ではCI（`claude-review`など）とレビューが中心なので、実行経路の名前ではなく
   // 何をしているかで呼ぶ（#3064）。Issue・PR別の明細は実行経路として「GitHub Actions」のまま
@@ -277,7 +282,16 @@ const USAGE_WORK_FLOW_KIND_ORDER: readonly string[] = [
  * Issueの作業の流れに属さない種別。流れの後ろに置き、画面は手前に区切りを入れる。
  * コードレビューはIssueの実装とは別に走る点検のため、流れの外へ置く（#3696）。
  */
-const USAGE_KIND_ORDER: readonly string[] = [...USAGE_WORK_FLOW_KIND_ORDER, "code-review", "question", "other"];
+const USAGE_KIND_ORDER: readonly string[] = [
+  ...USAGE_WORK_FLOW_KIND_ORDER,
+  "code-review",
+  "release-review",
+  "release-fix",
+  "manual-step",
+  "remote-session",
+  "question",
+  "other",
+];
 
 /**
  * 種別の行がIssueの作業の流れに入るか（#2954）。**未知の種別は流れの外として扱う**

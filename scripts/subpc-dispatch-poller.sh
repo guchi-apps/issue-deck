@@ -2072,6 +2072,11 @@ SESSION_USAGE_VERIFY_BACKFILL_STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/issue
 # 置かれているため、Codexの過去ぶんを埋め直すには別の印が要る（置かないと、入れ替えた時点で
 # 3日以上前に終わったCodexのセッションは30日ぶん「実装（フェーズ未集計）」のまま残る）。
 SESSION_USAGE_CODEX_PHASE_BACKFILL_STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/issue-deck/session-usage-codex-phase-backfill.stamp"
+# **#5941で「その他」からリモートセッション・リリース全体レビュー・リリース修正・手作業セッションを
+# 切り出した。** #2832と同じく、報告済みの行は「その他」と別名のリポジトリ（`remote-<8文字>`など）の
+# まま残るため、30日ぶんを一度だけ開き直して種別・リポジトリ・番号を上書きする。Claude・Codexの
+# 両方の分類を直したので、Codexの集計が落ちた巡では置かない。
+SESSION_USAGE_OTHER_SPLIT_BACKFILL_STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/issue-deck/session-usage-other-split-backfill.stamp"
 
 report_session_usage() {
   ((SESSION_USAGE_INTERVAL_MINUTES > 0)) || return 0
@@ -2097,7 +2102,8 @@ report_session_usage() {
   local days backfill=0
   if [[ -f "$SESSION_USAGE_BACKFILL_STAMP" && -f "$SESSION_USAGE_CODEX_BACKFILL_STAMP" &&
     -f "$SESSION_USAGE_PHASE_BACKFILL_STAMP" && -f "$SESSION_USAGE_CODE_REVIEW_BACKFILL_STAMP" &&
-    -f "$SESSION_USAGE_VERIFY_BACKFILL_STAMP" && -f "$SESSION_USAGE_CODEX_PHASE_BACKFILL_STAMP" ]]; then
+    -f "$SESSION_USAGE_VERIFY_BACKFILL_STAMP" && -f "$SESSION_USAGE_CODEX_PHASE_BACKFILL_STAMP" &&
+    -f "$SESSION_USAGE_OTHER_SPLIT_BACKFILL_STAMP" ]]; then
     days="$SESSION_USAGE_WINDOW_DAYS"
   else
     days="$SESSION_USAGE_BACKFILL_DAYS"
@@ -2158,6 +2164,7 @@ report_session_usage() {
     touch "$SESSION_USAGE_VERIFY_BACKFILL_STAMP" 2>/dev/null || true
     # Codexの集計が落ちた巡では置かない（Claudeの印と違い、埋め直す相手がCodexの行だけのため）。
     ((codex_backfill_ok)) && touch "$SESSION_USAGE_CODEX_PHASE_BACKFILL_STAMP" 2>/dev/null || true
+    ((codex_backfill_ok)) && touch "$SESSION_USAGE_OTHER_SPLIT_BACKFILL_STAMP" 2>/dev/null || true
     echo "トークン使用量の過去ぶん（直近${days}日・${stored}セッション）を報告しました。"
   fi
   return 0

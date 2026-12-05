@@ -280,6 +280,50 @@ describe("session_usage_aggregate", () => {
     expect(row).toMatchObject({ kind: "code-review", repository: "asset-manager", issue: 310 });
   });
 
+  it("「その他」だった起動元を、作業場所と起動プロンプトで種別へ分ける（#5941）", () => {
+    const userLine = (cwd: string, text: string) => ({
+      type: "user",
+      cwd,
+      message: { content: [{ type: "text", text }] },
+    });
+    const cases: [name: string, cwd: string, prompt: string][] = [
+      ["remote.jsonl", "/home/u/apps/morrow-worktrees/remote-a72j4x5a", "調べてほしいことがあります"],
+      // 全体レビューの本文には対象と無関係な`Issue #N`が出てくる。番号を拾うと無関係なIssueへ合算される
+      [
+        "release-review.jsonl",
+        "/tmp/issue-deck-release-review/yoteiflow-1814-e71890e93362",
+        "リリースPRを全体レビューしてください。Issue #1123 で入った変更も含みます",
+      ],
+      ["release-fix.jsonl", "/tmp/issue-deck-release-fix/job.1li1F1/repo", "リリース候補の失敗を直してください。Issue #397"],
+      [
+        "manual-main.jsonl",
+        "/home/u/apps/status-hub",
+        "Issue #658「[手作業] VPS: 設定する」の手作業の実施を開始してください。あなたへの指示は…",
+      ],
+      [
+        "manual-dir.jsonl",
+        "/home/u/apps/issue-deck-worktrees/.manual-steps/_session-vps",
+        "Issue #339「[手作業] VPS: 設定する」の手作業の実施を開始してください。",
+      ],
+      // 本体チェックアウトでも、手作業の定型文で始まらないものは「その他」のまま
+      ["plain-main.jsonl", "/home/u/apps/issue-deck", "Issue #12 について質問です"],
+    ];
+    const files = cases.map(([name, cwd, prompt], index) =>
+      writeTranscript(name, [userLine(cwd, prompt), assistantLine(`msg_${index}`, { cwd, output: 1 })]),
+    );
+
+    const rows = Object.fromEntries(
+      aggregate(files).sessions.map((s: { transcript: string }) => [path.basename(s.transcript), s]),
+    );
+    expect(rows["remote.jsonl"]).toMatchObject({ kind: "remote-session", repository: "morrow", issue: null });
+    expect(rows["release-review.jsonl"]).toMatchObject({ kind: "release-review", repository: "yoteiflow", issue: null });
+    // パスにリポジトリ名が無いので、`repo`という別リポジトリを作らない
+    expect(rows["release-fix.jsonl"]).toMatchObject({ kind: "release-fix", repository: null, issue: null });
+    expect(rows["manual-main.jsonl"]).toMatchObject({ kind: "manual-step", repository: "status-hub", issue: 658 });
+    expect(rows["manual-dir.jsonl"]).toMatchObject({ kind: "manual-step", repository: "vps", issue: 339 });
+    expect(rows["plain-main.jsonl"]).toMatchObject({ kind: "other", repository: "issue-deck", issue: 12 });
+  });
+
   it("しきい値より古い行は数えず、1行も残らない転記は行にしない", () => {
     // 2026-08-25T00:00:00Z = 1787616000
     const file = writeTranscript("old.jsonl", [
@@ -615,6 +659,31 @@ describe("codex_session_usage_aggregate", () => {
 
     const [session] = aggregateCodex([file]).sessions;
     expect(session).toMatchObject({ kind: "plan-review", repository: "issue-deck", issue: 3919 });
+  });
+
+  it("「その他」だった起動元を、Claude側と同じ規則で種別へ分ける（#5941）", () => {
+    const cases: [name: string, cwd: string, prompt: string][] = [
+      ["codex-remote.jsonl", "/home/u/apps/morrow-worktrees/remote-a72j4x5a", "調べてください"],
+      ["codex-release-review.jsonl", "/tmp/issue-deck-release-review/morrow-1331-843d240730c7", "全体レビュー。Issue #153 にも触れる"],
+      ["codex-release-fix.jsonl", "/tmp/issue-deck-release-fix/job.D12jkU/repo", "直してください。Issue #20"],
+      ["codex-manual.jsonl", "/home/u/apps/aide", "Issue #771「[手作業] 設定」の手作業の実施を開始してください。"],
+    ];
+    const files = cases.map(([name, cwd, prompt]) =>
+      writeTranscript(name, [
+        codexMeta("2026-10-03T01:00:00.000Z", cwd),
+        codexUserMessage("2026-10-03T01:00:01.000Z", prompt),
+        codexTurn("2026-10-03T01:00:02.000Z"),
+        codexTokens("2026-10-03T01:01:00.000Z", { input: 1_000, cached: 800, output: 100 }),
+      ]),
+    );
+
+    const rows = Object.fromEntries(
+      aggregateCodex(files).sessions.map((s: { transcript: string }) => [path.basename(s.transcript), s]),
+    );
+    expect(rows["codex-remote.jsonl"]).toMatchObject({ kind: "remote-session", repository: "morrow", issue: null });
+    expect(rows["codex-release-review.jsonl"]).toMatchObject({ kind: "release-review", repository: "morrow", issue: null });
+    expect(rows["codex-release-fix.jsonl"]).toMatchObject({ kind: "release-fix", repository: null, issue: null });
+    expect(rows["codex-manual.jsonl"]).toMatchObject({ kind: "manual-step", repository: "aide", issue: 771 });
   });
 
   it("最後の累積値を使い、キャッシュ入力と通常入力を分ける", () => {
