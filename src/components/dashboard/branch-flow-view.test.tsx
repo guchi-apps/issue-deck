@@ -19,8 +19,9 @@ vi.mock("@/hooks/use-release-preparation", () => ({
 vi.mock("@/components/dashboard/release-rebuild-history-panel", () => ({ ReleaseRebuildHistoryPanel: () => null }));
 
 // 新方式の公開フロー（#5713）の取得は、このファイルの取得回数の確認に混ぜない
+const publishFlowMock = vi.hoisted(() => ({ hidesLegacy: false }));
 vi.mock("@/hooks/use-publish-flow", () => ({
-  usePublishFlow: () => ({ hidesLegacy: false, loadState: "ready", retry: () => {}, view: null, busy: false, error: null, run: async () => {} }),
+  usePublishFlow: () => ({ hidesLegacy: publishFlowMock.hidesLegacy, loadState: "ready", retry: () => {}, view: null, busy: false, error: null, run: async () => {} }),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -220,6 +221,44 @@ describe("BranchFlowView", () => {
     // 消さないと後続のテストが「リリース起動中…」の状態から始まる。
     window.localStorage.clear();
     vi.restoreAllMocks();
+    publishFlowMock.hidesLegacy = false;
+  });
+
+  describe("新方式の「作業中のPR・過去の版」の開閉（#5925）", () => {
+    function foldSummary() {
+      return screen.getByTestId("legacy-flow-fold").querySelector("summary") as HTMLElement;
+    }
+    /** 公開画面の中身は新方式の取得結果を持たないモックなので、開閉の行だけを見る */
+    function renderFold(input: Parameters<typeof renderFlow>[0]) {
+      publishFlowMock.hidesLegacy = true;
+      renderFlow(input);
+      ensureRepositoryOpen();
+    }
+
+    it("閉じたまま作業中と未マージPRの件数が見える", () => {
+      renderFold({
+        pullRequests: [makePullRequest({ number: 1461, headRef: "issue-1454" })],
+        branchStatuses: [branchStatus({ checkedBranches: ["issue-1454"], existingBranches: ["issue-1454"] })],
+      });
+      expect((screen.getByTestId("legacy-flow-fold") as HTMLDetailsElement).open).toBe(false);
+      expect(foldSummary().textContent).toContain("作業中 1件");
+      expect(foldSummary().textContent).toContain("未マージPR 1件");
+    });
+
+    it("揃うまでは件数を出さない", () => {
+      renderFold({
+        pullRequests: [makePullRequest({ number: 1461, headRef: "issue-1454" })],
+        branchStatuses: [branchStatus()],
+        mergedPullRequestsLoaded: false,
+      });
+      expect(foldSummary().textContent).toContain("読み込み中");
+      expect(foldSummary().textContent).not.toContain("件");
+    });
+
+    it("取得できないときは0件と言わない", () => {
+      renderFold({ error: "取得に失敗しました", mergedPullRequestsLoaded: false });
+      expect(foldSummary().textContent).toContain("取得できませんでした");
+    });
   });
 
   describe("畳む・開く", () => {
