@@ -757,6 +757,11 @@ pushトリガーは当然`develop`のものになる。**ジョブが対象コ�
   [`lib/webview-ios-repos.ts`](../../src/lib/webview-ios-repos.ts)に固定リストで持つ
   （`device-build-repos.ts`と同じ判断。単に`ios/`フォルダがあるだけの対象外リポジトリを
   誤って拾わないため）
+- **iOSアプリのリポジトリを足すときに触る場所**（#5982）: このリスト（配布状況・手動配布・失敗の自動起票・
+  リリース通知）、`lib/ios-extensions.ts`の`IOS_EXTENSION_REPOSITORY_NAMES`（拡張の一覧）、
+  `lib/release-verification-config.ts`の`macBuildCheck`・`macScriptDistributed`（リリース検証のMacビルド）、
+  `scripts/ios-precheck.conf`（事前検証）。画面のテストには「iOSの無いリポジトリ」の例を使うものがあるため、
+  足したリポジトリが例になっていないかを`pnpm test`で確かめる
 - **Web側の変更か`ios/`側の変更かは自動判定しない。** `ReleaseStatus`には変更ファイルの情報が
   無く、判定にはGitHub compare APIの追加呼び出しが要る（1回の取得で既に7〜8回消費している）。
   「Webだけ更新（再ビルド不要）」と「アプリ本体の入れ直し（Xcode操作が要る）」の2種類の手順を

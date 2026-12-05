@@ -341,7 +341,7 @@ describe("ReleaseHistoryPanel のiOS配布バッジ（#3800）", () => {
       entries: [
         entry({ repoFullName: "guchi-apps/issue-deck", tagName: "v4.79.0" }),
         entry({ repoFullName: "guchi-apps/issue-deck", tagName: "v4.78.0", iosDeliveredBuild: 318 }),
-        entry({ repoFullName: "guchi-apps/car-care", tagName: "v1.0.0" }),
+        entry({ repoFullName: "guchi-apps/clip-hive", tagName: "v1.0.0" }),
       ],
     });
     showAllReleases();
