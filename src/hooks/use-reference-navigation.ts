@@ -96,5 +96,15 @@ export function useReferenceNavigation() {
     });
   }, [pushParams]);
 
-  return { openIssue, openPullRequest, openRemoteSessions };
+  /** 「AI使用量」画面を開く（#5927。ヘッダーの利用枠ゲージの内訳から） */
+  const openUsage = useCallback(() => {
+    pushParams((params) => {
+      params.delete("pr");
+      params.delete("prmodal");
+      params.set("pane", "usage");
+      params.set("mscreen", "usage");
+    });
+  }, [pushParams]);
+
+  return { openIssue, openPullRequest, openRemoteSessions, openUsage };
 }

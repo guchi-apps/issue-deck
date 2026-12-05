@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 
+import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { DispatchQueueButton } from "@/components/dashboard/dispatch-queue-button";
 import { NotificationButton } from "@/components/dashboard/notification-button";
 import { RemoteSessionPopover } from "@/components/dashboard/remote-session-popover";
@@ -405,6 +406,7 @@ export function TopBar({
         </Button>
       )}
 
+      <ClaudeUsageGauge variant="pc" />
       {/* DeskMiniで順に流すようにしたため、キュー全体を見る場所が要る（#1266） */}
       <DispatchQueueButton onOpenIssue={onOpenIssue} />
 

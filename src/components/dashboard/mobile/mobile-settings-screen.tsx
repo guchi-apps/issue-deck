@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, X } from "lucide-react";
 
+import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileReloadButton } from "@/components/dashboard/mobile/mobile-reload-button";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
@@ -167,6 +168,7 @@ export function MobileSettingsScreen({
           {section !== null ? <ChevronLeft className="size-5" /> : <X className="size-5" />}
         </button>
         <h1 className="flex-1 text-base font-semibold">{activeSection?.label ?? "設定"}</h1>
+        <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />
         {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
         <MobileNotificationButton />

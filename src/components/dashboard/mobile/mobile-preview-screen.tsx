@@ -2,6 +2,7 @@
 
 import { ChevronLeft } from "lucide-react";
 
+import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { PreviewPanel } from "@/components/dashboard/preview-panel";
@@ -47,6 +48,7 @@ export function MobilePreviewScreen({
           <ChevronLeft className="size-5" />
         </button>
         <h1 className="flex-1 text-base font-semibold">確認環境</h1>
+        <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />
         {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
         <MobileNotificationButton />

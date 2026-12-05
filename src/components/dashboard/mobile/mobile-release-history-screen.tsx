@@ -1,5 +1,6 @@
 "use client";
 
+import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import {
@@ -65,6 +66,7 @@ export function MobileReleaseHistoryScreen({
     <div className="flex h-full flex-col overflow-hidden">
       <header className="flex shrink-0 items-center gap-2 border-b py-2 pr-2 pl-4">
         <h1 className="flex-1 text-base font-semibold">リリース履歴</h1>
+        <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />
         <MobileNotificationButton />
       </header>

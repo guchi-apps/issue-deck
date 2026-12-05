@@ -611,6 +611,12 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   shadcnの`Progress`は`overflow-x-hidden`で端が欠けるため目盛りを重ねられず、この用途では使わない
   。
   リセットの絶対時刻は下段の幅に収まらないため画面には出さず、`title`（ツールチップ）にだけ置く。
+- **ヘッダーの利用枠ゲージは[`claude-usage-gauge.tsx`](../src/components/dashboard/claude-usage-gauge.tsx)**（#5927）。
+  全画面が定期的に読むので、`GET /api/claude/usage/indicator`は`readClaudeUsagePassively`
+  （[`lib/claude/usage-passive.ts`](../src/lib/claude/usage-passive.ts)）を通し、5時間枠が動いているか作業中の
+  Claudeセッションがある間しか取り直さない。**人の操作を伴わない読み取りで`fetchClaudeUsage`を直接呼ばない**
+  （送信が5時間枠を始める）。**ヘッダーのアイコン列に共通の部品は無い**——PC・iPadは`topbar.tsx`の1か所だが、
+  スマホは各画面が自前で並べているので、常設のアイコンを足すときは`MobileDispatchStatusButton`の利用箇所をすべて直す。
 - **設定の「障害状況」区分はGitHubの障害状況だけを出す**（#3827）。かつてあった「GitHub使用量」カード
   （`API`のレート制限・呼び出し回数と`ACTIONS`の実行時間。#2212）はStatusHubで扱うため、表示・取得フック・
   専用GET API・Actions課金の取得（`actions-billing.ts`）ごと削除した。呼び出し回数の記録（`lib/github/api-usage.ts`）と

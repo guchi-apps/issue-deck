@@ -184,9 +184,15 @@ function staleOrThrow(message: string): ClaudeUsage {
  * `count_tokens`ではこのヘッダが付かないため`/v1/messages`を使う。
  *
  * 取得のたびにわずかにプラン枠を消費するので、必ずキャッシュを介して呼ぶこと。
+ * `force`は人が「今の値を取得」を押したときだけ渡す（#5927）。
  */
-export async function fetchClaudeUsage(token: string): Promise<ClaudeUsage> {
-  if (cache && Date.now() - cache.fetchedAt < CACHE_TTL_MS && !hasFiveHourWindowReset(cache.windows)) {
+export async function fetchClaudeUsage(token: string, options?: { force?: boolean }): Promise<ClaudeUsage> {
+  if (
+    !options?.force &&
+    cache &&
+    Date.now() - cache.fetchedAt < CACHE_TTL_MS &&
+    !hasFiveHourWindowReset(cache.windows)
+  ) {
     return { windows: cache.windows, fetchedAt: cache.fetchedAt, stale: false };
   }
 
