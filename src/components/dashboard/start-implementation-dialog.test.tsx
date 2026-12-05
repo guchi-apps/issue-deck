@@ -186,7 +186,6 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
     htmlUrl: "https://github.com/guchi-apps/issue-deck/issues/1248",
     favorite: false,
     hasUnreadComments: false,
-    readCommentCount: 0,
     ...overrides,
   } as Issue;
 }

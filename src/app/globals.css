@@ -281,3 +281,49 @@ span.progress-segment-live {
     background-color: color-mix(in oklch, currentColor 55%, transparent);
   }
 }
+
+/*
+ * スマホのフッター（#5990）。画面の下端に浮かせて内容の上へ重ねるので、各画面のスクロール領域は
+ * `--mobile-nav-space`ぶんの下余白を取る。下端に切り替え行を持つ一覧は`--mobile-bar-space`。
+ * `viewportFit: "cover"`が無く安全領域が0になり得るため、固定の隙間との大きい方を取る。
+ */
+:root {
+  --mobile-nav-gap: max(1.25rem, env(safe-area-inset-bottom));
+  /* 下の隙間＋バーの高さ4rem＋上の余裕0.5rem */
+  --mobile-nav-space: calc(var(--mobile-nav-gap) + 4.5rem);
+  /* さらに切り替え行（位置の点＋高さ2.75remのボタン）のぶん */
+  --mobile-bar-space: calc(var(--mobile-nav-space) + 4.5rem);
+}
+
+/* 背面をぼかして透かす面（フッターと、その上に浮かせる切り替え行）。非対応なら不透明寄りの地 */
+.glass-surface {
+  background: color-mix(in oklch, var(--popover) 92%, transparent);
+  border: 1px solid color-mix(in oklch, var(--foreground) 12%, transparent);
+  /* design-ok: 内容の上に浮かぶ要素で、影が重なりを示す */
+  box-shadow:
+    0 10px 30px rgb(0 0 0 / 0.18),
+    inset 0 1px 0 rgb(255 255 255 / 0.12);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .glass-surface {
+    background: color-mix(in oklch, var(--popover) 55%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(1.8);
+    backdrop-filter: blur(22px) saturate(1.8);
+  }
+}
+
+/* 「+」を押している間に一周するリング。長押しが成立する時間の合図 */
+@keyframes long-press-ring {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.long-press-ring {
+  stroke-dasharray: 100;
+  animation: long-press-ring linear forwards;
+}

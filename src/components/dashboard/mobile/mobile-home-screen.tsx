@@ -280,10 +280,10 @@ export function MobileHomeScreenView({
       <div ref={pullContainerRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <PullToRefreshIndicator pull={pull} />
 
-        {/* 最終行が右下の丸ボタンの裏へ入らないよう、下に余白を足す */}
+        {/* 最終行が浮いているフッターの裏へ入らないよう、下に余白を足す（#5990） */}
         <div
           ref={pullScrollRef}
-          className="flex-1 overflow-y-auto overscroll-contain pb-20"
+          className="flex-1 overflow-y-auto overscroll-contain pb-(--mobile-nav-space)"
           style={{
             // 引っ張った量だけ中身を下げる。指の動きには追従させ、離した後の戻りだけ
             // アニメーションさせる（インジケーターの高さと同じ扱い）
@@ -397,7 +397,7 @@ export function MobileHomeScreenView({
 
           {/*
             新規アプリの立ち上げ（#2188）。PCの左メニュー（`sidebar-nav.tsx`）と同じく
-            **最下部に1行だけ**置く。丸ボタン（FAB）は「質問」「Issue作成」の2つのまま増やさない
+            **最下部に1行だけ**置く。フッターの「+」（#5990）にも載せない
           */}
           <div className="px-4 pb-4">
             <Separator className="mb-2" />

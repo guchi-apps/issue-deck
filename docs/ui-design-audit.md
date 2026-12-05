@@ -40,8 +40,6 @@
 | `src/components/dashboard/fleet-repository-row.tsx:59` | side-border | `<p className="basis-full border-l-2 border-destructive/40 pl-1.5 break-words text-destructive">` | 装飾。失敗文は赤文字で伝わるため左線を外した（#5508） |
 | `src/components/dashboard/image-annotation-dialog.tsx:842` | heavy-shadow | `className="absolute inset-x-3 top-16 mx-auto flex max-w-md flex-col gap-3 rounded-xl border border-white/15 bg-neutral-9` | 意味あり（暗いキャンバスに重なる確認パネル）。`design-ok`で除外（#5510） |
 | `src/components/dashboard/mention-textarea.tsx:562` | gradient | `<span className="absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-black/80 to-transparent px-1 pt-2 pb-0.5 text-` | 意味あり（画像上のファイル名の可読性）。`design-ok`で除外（#5508） |
-| `src/components/dashboard/mobile/mobile-screen-fab.tsx:29` | heavy-shadow | `className="relative flex size-14 items-center justify-center rounded-full border bg-background shadow-lg"` | 装飾。`shadow-sm`へ（枠線があり境界は保たれる。#5510） |
-| `src/components/dashboard/mobile/mobile-screen-fab.tsx:42` | heavy-shadow | `className="flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg"` | 装飾。`shadow-sm`へ（#5510） |
 | `src/components/dashboard/nightly-run-panel.tsx:311` | side-border | `className="inline-block h-2 w-3.5 shrink-0 border-l-2 border-amber-500"` | 意味あり（下限の境界線の凡例）。`design-ok`で除外（#5508） |
 | `src/components/dashboard/nightly-run-panel.tsx:427` | side-border | `className="absolute inset-y-0 right-0 border-l-2 border-amber-500"` | 意味あり（下限の位置を示す境界線）。`design-ok`で除外（#5508） |
 | `src/components/dashboard/plan-approval-panel.tsx:290` | gradient | `<div className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-b from-transparent to-muted pt-8 pb-2">` | 装飾。グラデーションを単色＋上罫線へ（#5508） |

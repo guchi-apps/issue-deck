@@ -6,6 +6,7 @@ import {
   addRedirectUrl,
   listRedirectUrls,
   parseRedirectUrlInput,
+  parseRegisteredRedirectUrl,
   removeRedirectUrl,
   replaceRedirectUrl,
   SupabaseManagementApiError,
@@ -83,7 +84,7 @@ export async function PATCH(request: NextRequest) {
 
   const payload = await request.json().catch(() => null);
   const body = payload as { oldUrl?: unknown; newUrl?: unknown } | null;
-  const oldUrl = parseRedirectUrlInput(body?.oldUrl);
+  const oldUrl = parseRegisteredRedirectUrl(body?.oldUrl);
   const newUrl = parseRedirectUrlInput(body?.newUrl);
   if (!oldUrl || !newUrl) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
@@ -110,7 +111,7 @@ export async function DELETE(request: NextRequest) {
   }
 
   const payload = await request.json().catch(() => null);
-  const url = parseRedirectUrlInput((payload as { url?: unknown } | null)?.url);
+  const url = parseRegisteredRedirectUrl((payload as { url?: unknown } | null)?.url);
   if (!url) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }

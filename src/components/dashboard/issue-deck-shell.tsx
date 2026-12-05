@@ -37,7 +37,6 @@ import { MobileIssueDetail } from "@/components/dashboard/mobile/mobile-issue-de
 import { MobileIssuesScreen } from "@/components/dashboard/mobile/mobile-issues-screen";
 import { MobileRepoIssuesScreen } from "@/components/dashboard/mobile/mobile-repo-issues-screen";
 import { MobileReposScreen } from "@/components/dashboard/mobile/mobile-repos-screen";
-import { MobileScreenFab } from "@/components/dashboard/mobile/mobile-screen-fab";
 import { MobilePullRequestDetailScreen } from "@/components/dashboard/mobile/mobile-pull-request-detail-screen";
 import { MobilePullRequestsScreen } from "@/components/dashboard/mobile/mobile-pull-requests-screen";
 import { MobileSettingsScreen } from "@/components/dashboard/mobile/mobile-settings-screen";
@@ -829,9 +828,7 @@ export function IssueDeckShell({
         if (!response.ok || cancelled) return;
         setAllIssues((prev) =>
           prev.map((item) =>
-            item.id === issue.id
-              ? { ...item, hasUnreadComments: false, readCommentCount: item.commentCount }
-              : item,
+            item.id === issue.id ? { ...item, hasUnreadComments: false } : item,
           ),
         );
       })
@@ -2104,20 +2101,14 @@ export function IssueDeckShell({
   // 設定画面のように、フッターに対応するタブが無い画面ではnullになる（#1638）
   const activeBottomNavTab: MobileBottomNavTab | null = resolveBottomNavTab(mobileScreen);
 
-  // 右下の操作ボタン（`MobileScreenFab`、#2660）。リポジトリ別Issue一覧・Issue詳細では
-  // そのリポジトリへの質問・作成にする（PC/一覧と同じ挙動）。それ以外はリポジトリ横断
-  const mobileFabRepositoryFullName =
+  // フッター中央の「+」（#5990）。リポジトリ別Issue一覧・Issue詳細では
+  // そのリポジトリへの作成にする（PC/一覧と同じ挙動）。それ以外はリポジトリ横断
+  const mobileCreateRepositoryFullName =
     mobileScreen.kind === "repo-detail"
       ? mobileScreen.repository.fullName
       : mobileScreen.kind === "issue-detail"
         ? mobileScreen.issue.repositoryFullName
         : undefined;
-  // 下端に絞り込み行・ビュー切り替え行がある画面は、その帯を避けてボタンを上げる（#1645）。
-  // PR一覧は`filters.pr`が無いとき（一覧そのもの）だけ帯があり、詳細ドリルダウン中は無い
-  const mobileFabRaised =
-    mobileScreen.kind === "issues" ||
-    mobileScreen.kind === "repo-detail" ||
-    (mobileScreen.kind === "pull-requests" && !filters.pr);
 
   return (
     <DeployFailureFixIssueContext.Provider value={openIssueDraftDialog}>
@@ -2211,7 +2202,7 @@ export function IssueDeckShell({
 
         <div className="flex flex-1 flex-col overflow-hidden md:flex-row">
           {/* スマホ: 画面遷移型（4タブ + ドリルダウン） */}
-          <div className="flex flex-1 flex-col overflow-hidden md:hidden">
+          <div className="relative flex flex-1 flex-col overflow-hidden md:hidden">
             <div className="relative flex-1 overflow-hidden">
               {/* 設定は全画面のDialogで重ねるので、背後はホームのままにする（#3744・#5889） */}
               {(mobileScreen.kind === "home" || mobileScreen.kind === "settings") && (
@@ -2277,19 +2268,19 @@ export function IssueDeckShell({
               )}
 
               {mobileScreen.kind === "remote-sessions" && (
-                <div className="h-full p-3">
+                <div className="h-full p-3 pb-(--mobile-nav-space)">
                   <RemoteSessionView onBack={goBack} repositories={remoteSessionRepositories} />
                 </div>
               )}
 
               {mobileScreen.kind === "ideas" && (
-                <div className="h-full overflow-y-auto p-4">
+                <div className="h-full overflow-y-auto p-4 pb-(--mobile-nav-space)">
                   <IdeasPanel onBack={goBack} onChanged={refreshIdeasCount} />
                 </div>
               )}
 
               {mobileScreen.kind === "ios-extensions" && (
-                <div className="h-full overflow-y-auto p-4">
+                <div className="h-full overflow-y-auto p-4 pb-(--mobile-nav-space)">
                   <IosExtensionsPanel onBack={goBack} onIssueCreated={handleIosExtensionIssueCreated} start={iosExtensionStartProps} />
                 </div>
               )}
@@ -2576,16 +2567,6 @@ export function IssueDeckShell({
                 />
               )}
 
-              {/* リモートセッション画面は起動ボタンを下端のシートに出し、右下のボタンが覆うため出さない（#4030・#4743） */}
-              {mobileScreen.kind !== "settings" && mobileScreen.kind !== "remote-sessions" && (
-                <MobileScreenFab
-                  raised={mobileFabRaised}
-                  onCreateIssue={() => openCreateDialog(mobileFabRepositoryFullName)}
-                  onOpenRemoteSessions={() => setRemoteSessionModalOpen(true)}
-                  remoteSessionCount={remoteSessionNav.count}
-                />
-              )}
-
               <Dialog open={remoteSessionModalOpen} onOpenChange={setRemoteSessionModalOpen}>
                 <DialogContent
                   className="flex h-[min(46rem,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-3 p-4 sm:max-w-5xl"
@@ -2619,6 +2600,11 @@ export function IssueDeckShell({
                 mobileCheckUserCount,
                 mobileMergePendingAttention,
               )}
+              onCreateIssue={() => openCreateDialog(mobileCreateRepositoryFullName)}
+              onOpenRemoteSessions={() => setRemoteSessionModalOpen(true)}
+              remoteSessionCount={remoteSessionNav.count}
+              /* リモートセッション画面は起動ボタンを下端のシートに出すため使わせない（#4030・#4743） */
+              createDisabled={mobileScreen.kind === "settings" || mobileScreen.kind === "remote-sessions"}
             />
           </div>
 

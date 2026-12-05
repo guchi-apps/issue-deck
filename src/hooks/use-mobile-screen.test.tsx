@@ -86,7 +86,7 @@ describe("useMobileScreen の履歴の積み方（#1396）", () => {
     expect(urlOf(push.mock.calls[0])).not.toContain("prmodal=");
   });
 
-  // リモートセッション画面のリポジトリ指定（`rsrepo`）が残ると、後でメニューや右下のボタンから
+  // リモートセッション画面のリポジトリ指定（`rsrepo`）が残ると、後でメニューやフッターの長押しから
   // 開いたリモートセッション画面で詳細シートが勝手に開く（#5399）。
   it("画面遷移では、リモートセッション画面のリポジトリ指定も落とす", () => {
     const { result } = renderMobileScreen(

@@ -1325,6 +1325,25 @@ describe("軽量バッチ（#5958）", { timeout: 60_000 }, () => {
     ]);
   });
 
+  // 先頭が`.`のファイルは名前が空になり、連想配列の添字で異常終了していた（#5996）
+  it("先頭が`.`のファイル（.gitignoreなど）を含むリリースでも完走する", () => {
+    write(".gitignore", "node_modules/\n");
+    write(".eslintrc.js", "module.exports = {};\n");
+    write("src/.setup.test.ts", "expect(1).toBe(1);\n");
+    git("add", ".");
+    git("commit", "-qm", "head-dotfiles");
+    head = git("rev-parse", "HEAD");
+    const { status, result } = runReview();
+    expect(status).toBe("succeeded");
+    expect(result.fileReviews.map((r) => r.file)).toEqual(
+      expect.arrayContaining([".gitignore", ".eslintrc.js", "src/.setup.test.ts"]),
+    );
+    // 本体の名前の一覧に空行を作らない（`path_stem`と同じ名前にそろえる）
+    const stems = readFileSync(path.join(dir, "work", batchDirs()[0], "repo.stems"), "utf8").split("\n");
+    expect(stems).toContain(".eslintrc.js");
+    expect(stems.slice(0, -1)).not.toContain("");
+  });
+
   it("軽量バッチの指摘も他のバッチと同じく集約し、止める指摘なら要確認にする", () => {
     const finding = { severity: "high", title: "手順のコマンドが実在しない", file: "docs/guide.md", line: 1, blocking: true };
     const { status, result } = runReview({ LIGHT_FINDINGS: JSON.stringify([finding]) });

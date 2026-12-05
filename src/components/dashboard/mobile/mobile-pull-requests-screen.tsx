@@ -145,7 +145,7 @@ export function MobilePullRequestsScreen({
 
   return (
     <div
-      className="flex h-full flex-col overflow-hidden"
+      className="relative flex h-full flex-col overflow-hidden"
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
@@ -187,11 +187,11 @@ export function MobilePullRequestsScreen({
           </>
         }
         footer={
-          /* ビューを切り替える行は画面の下端（フッタータブのすぐ上）に置く（#1691）。
-             shrink-0がないと一覧（flex-1）の縮小分がこの行に集中して高さが潰れる（#584） */
-          <div className="flex shrink-0 flex-col gap-1.5 border-t px-3 pt-1.5 pb-3">
+          /* ビューを切り替える行は画面の下端（フッタータブのすぐ上）に置き（#1691）、
+             一覧の上へ浮かせる（#5990） */
+          <div className="pointer-events-none absolute inset-x-3 bottom-(--mobile-nav-space) z-10 flex flex-col gap-1.5 *:pointer-events-auto">
             {/* いくつのビューの何番目にいるかを示す。左右スワイプで移動できることの合図も兼ねる */}
-            <div className="flex items-center justify-center gap-1" aria-hidden>
+            <div className="glass-surface flex items-center justify-center gap-1 self-center rounded-full px-2 py-1" aria-hidden>
               {pullRequestViews.map((pullRequestView) => (
                 <span
                   key={pullRequestView.id}
@@ -209,7 +209,7 @@ export function MobilePullRequestsScreen({
               type="button"
               onClick={() => setViewSheetOpen(true)}
               aria-haspopup="dialog"
-              className="relative flex h-11 w-full min-w-0 items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3.5 text-sm text-primary"
+              className="glass-surface relative flex h-11 w-full min-w-0 items-center gap-2 rounded-full px-3.5 text-sm text-primary"
             >
               {/* スワイプ中は、隣のビューの表示へドラッグ量に応じてクロスフェードする */}
               <span

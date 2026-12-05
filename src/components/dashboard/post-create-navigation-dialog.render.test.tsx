@@ -35,7 +35,6 @@ function makeIssue(): Issue {
     excludedFromIssueCreation: false,
     releaseCheckSince: null,
     hasUnreadComments: false,
-    readCommentCount: 0,
     dispatchPendingAt: null,
     manualStepVerifiedAt: null,
   } as Issue;

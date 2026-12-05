@@ -40,7 +40,7 @@ export function MobileNightlyRunScreen({
         <MobileNotificationButton />
       </header>
 
-      <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-20">
+      <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-(--mobile-nav-space)">
         <NightlyRunPanel
           state={nightlyRun.state}
           isLoading={nightlyRun.isLoading}

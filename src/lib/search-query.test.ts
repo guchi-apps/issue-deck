@@ -29,7 +29,6 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
     projectStatus: null,
     htmlUrl: "https://github.com/owner/repo/issues/1",
     hasUnreadComments: false,
-    readCommentCount: 0,
     ...overrides,
   };
 }

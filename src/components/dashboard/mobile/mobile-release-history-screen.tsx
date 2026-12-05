@@ -19,8 +19,7 @@ import type { ReleaseHistoryFreshness } from "@/lib/release-history-cache";
 /**
  * スマホの「リリース履歴」画面（#2726）。
  *
- * PC版と**同じ`ReleaseHistoryPanel`**を`compact`で縮めて使う（`mobile-preview-screen.tsx`と
- * 同じ切り分け）。動作確認のフラグ（#2930）もそのまま同じ部品が扱う。
+ * PC版と**同じ`ReleaseHistoryPanel`**を使う。動作確認のフラグ（#2930）もそのまま同じ部品が扱う。
  *
  * **#2811でボトムナビの3枠目（「リリース」）を持つようになった。** それまではホームのメニュー
  * からのドリルダウンだったのでヘッダーに戻るボタンを出していたが、タブから直接開く画面には
@@ -71,7 +70,7 @@ export function MobileReleaseHistoryScreen({
         <MobileNotificationButton />
       </header>
 
-      <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-20">
+      <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-(--mobile-nav-space)">
         <ReleaseHistoryPanel
           entries={entries}
           isLoading={isLoading}
@@ -89,7 +88,6 @@ export function MobileReleaseHistoryScreen({
           onToggleCheckedLine={onToggleCheckedLine}
           onToggleCheckTarget={onToggleCheckTarget}
           onOpenPullRequest={onOpenPullRequest}
-          compact
         />
       </div>
     </div>

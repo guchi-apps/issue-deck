@@ -43,7 +43,6 @@ function issue(overrides: Partial<Issue> & { repositoryFullName?: string; number
     projectStatus: null,
     htmlUrl: `https://github.com/${repositoryFullName}/issues/${number}`,
     hasUnreadComments: false,
-    readCommentCount: 0,
     ...overrides,
   };
 }

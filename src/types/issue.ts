@@ -169,8 +169,6 @@ export type Issue = {
   projectStatus: string | null;
   htmlUrl: string;
   hasUnreadComments: boolean;
-  /** ユーザーが最後に読んだ時点でのコメント総数。「ページ下部へ移動」ボタンで最初の未読コメントへ移動するために使う */
-  readCommentCount: number;
 };
 
 /**

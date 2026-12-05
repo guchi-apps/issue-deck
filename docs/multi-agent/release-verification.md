@@ -214,6 +214,9 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
     - 除外（常に本体）: エージェントへの指示（`prompts/`・`.claude/`・`CLAUDE.md`・`AGENTS.md`・`SKILL.md`）、`.github/`（更新履歴を除く）、DBのスキーマ・マイグレーション（`prisma/`・`migrations/`）。Markdownでも挙動を決めるため
   - **テストの懸念（期待値の書き換えで本体の不具合を通す）への対処**: 本体と一緒に変わったテストは本体のバッチに残す。期待値の書き換えが挙動の変化を隠せるのはこの組み合わせで、
     本体のバッチは両方の差分を並べて読める。軽量バッチへ回るのは本体が変わっていないと確かめられたテストだけで、プロンプトで削除・`skip`/`only`の追加・アサーションの弱体化を確かめさせる
+  - テストと本体を対にする名前（`path_stem`）は空にしない（#5996）。`.gitignore`のような先頭が`.`のファイルでは「最初の`.`より前」が空になり、
+    bashの連想配列の添字に空文字を使うと`bad array subscript`で`set -e`がレビュー全体を落とす（`fp.tsv`・`b1.files`が空のまま「やり直しても失敗」になり、
+    新方式の公開は点検に合格できず版上げまで進まない。PR上で赤い`version-tag-check`は版上げ前の想定どおりの状態）。空になるときはファイル名全体を使う
   - 割り振り: 本体のファイルを先にバッチへ詰め、軽量のファイルはその後ろの別バッチへ詰める（同じ予算・ファイル数の上限。1バッチに2つのモデルは混ぜない）。印は`b<N>.light`
   - モデル: `ISSUE_DECK_RELEASE_REVIEW_LIGHT_CLAUDE_MODEL`（既定`sonnet`。空で本体と同じ）・`ISSUE_DECK_RELEASE_REVIEW_LIGHT_CODEX_MODEL`（既定は本体と同じ）・`ISSUE_DECK_RELEASE_REVIEW_LIGHT_EFFORT`。
     解釈は補完・相互作用の確認（#5957）と同じ`resolve_role_agent`。`ISSUE_DECK_RELEASE_REVIEW_LIGHT_FILES=0`で従来どおり全ファイルを本体のモデルで確認する。

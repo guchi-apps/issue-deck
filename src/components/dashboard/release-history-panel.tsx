@@ -80,8 +80,7 @@ export type ReleaseCheckRepositoryOption = {
  * 「リリース履歴」画面（#2726）。全リポジトリのGitHub Releaseを公開日時の新しい順に
  * 1本のタイムラインへ束ね、日付ごとにグルーピングして表示する。
  *
- * **PCとスマホで同じ部品を使う**（`compact`で縮めるだけ。`preview-panel.tsx`・
- * `session-usage-panel.tsx`と同じ切り分け）。
+ * **PCとスマホで同じ部品を使う。** 画面名の見出しと説明文は持たない（#5994）。
  *
  * `entries`は呼び出し側（`issue-deck-shell.tsx`）で非表示リポジトリぶんを除いた後のものを渡す
  * （`selectVisibleReleaseHistory`。#2279の「Issueとリリース状況はクライアント側で除く」と同じ方針）。
@@ -107,7 +106,6 @@ export function ReleaseHistoryPanel({
   onToggleCheckedLine,
   onToggleCheckTarget,
   onOpenPullRequest,
-  compact = false,
   className,
 }: {
   entries: ReleaseHistoryItem[] | null;
@@ -148,8 +146,6 @@ export function ReleaseHistoryPanel({
    * （`<owner>/<repo>#<番号>`）。渡さなければタイトルは押せないテキストのまま。
    */
   onOpenPullRequest?: (pullRequestId: string) => void;
-  /** スマホ向けに縮める。見出しの説明文を落とす */
-  compact?: boolean;
   className?: string;
 }) {
   // 初期表示は未確認のリリースだけ（#3170）。確認済み・対象外も見たいときだけボタンで全件へ切り替える。
@@ -202,20 +198,6 @@ export function ReleaseHistoryPanel({
   return (
     <div className={cn("flex flex-col gap-3", className)}>
       <header className="flex flex-wrap items-center gap-2">
-        <div className="mr-auto">
-          <h2 className="text-sm font-bold">リリース履歴</h2>
-          {!compact && (
-            <p className="text-[11px] text-muted-foreground">
-              {showAll
-                ? "全リポジトリのリリース（デプロイに失敗した版を含む）を新しい順に並べたタイムラインです"
-                : "未確認のリリースを新しい順に並べています"}
-            </p>
-          )}
-          <p className="text-[11px] text-muted-foreground">
-            項目のチェックはGitHub Release本文のタスクリストと共有されます（GitHubで変更した場合は更新ボタンで反映）
-          </p>
-        </div>
-
         {uncheckedCount > 0 && (
           <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-50 px-2 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
             <CircleAlert className="size-3" aria-hidden />
@@ -256,17 +238,14 @@ export function ReleaseHistoryPanel({
         </Button>
       </header>
 
-      {error && <p className="text-xs text-destructive">{error}</p>}
-      {iosStatusError && <p className="text-[11px] text-muted-foreground">{iosStatusError}</p>}
-
-      {entries && (
-        <FreshnessNotice
-          freshness={freshness}
-          fetchedAt={fetchedAt}
-          isLoading={isLoading}
-          compact={compact}
-        />
-      )}
+      <StatusLine
+        error={error}
+        iosStatusError={iosStatusError}
+        freshness={freshness}
+        fetchedAt={fetchedAt}
+        isLoading={isLoading}
+        hasEntries={entries !== null}
+      />
 
       {isLoading && !entries && (
         <div className="flex flex-col gap-2">
@@ -345,51 +324,105 @@ export function ReleaseHistoryPanel({
 }
 
 /**
- * 一覧の鮮度の案内（#5230）。前回の取得結果を出している間と、確認対象以外がまだ届いていない間だけ
- * 目立たせ、すべて最新になったら取得時刻を控えめに出す
+ * 一覧の鮮度（#5230）と取得・保存の失敗を出す1行。**高さは常に固定**で、何も出すものが無くても
+ * 場所を残す（#5994）。取得は一覧より後に終わるので、後から行が増減すると下のチェックやボタンが
+ * ずれて押し間違える。長い失敗の理由は省略し、「詳細」で全文を出す。
  */
-function FreshnessNotice({
+function StatusLine({
+  error,
+  iosStatusError,
   freshness,
   fetchedAt,
   isLoading,
-  compact,
+  hasEntries,
+}: {
+  error: string | null;
+  iosStatusError: string | null;
+  freshness: ReleaseHistoryFreshness;
+  fetchedAt: string | null;
+  isLoading: boolean;
+  hasEntries: boolean;
+}) {
+  return (
+    <div className="flex h-6 shrink-0 items-center text-[11px]" data-testid="release-history-status-line">
+      {error || iosStatusError ? (
+        <StatusError messages={[error, iosStatusError].filter((message) => message !== null)} />
+      ) : (
+        <FreshnessText
+          freshness={freshness}
+          fetchedAt={fetchedAt}
+          isLoading={isLoading}
+          hasEntries={hasEntries}
+        />
+      )}
+    </div>
+  );
+}
+
+function StatusError({ messages }: { messages: string[] }) {
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2 text-destructive" role="alert">
+      <CircleAlert className="size-3 shrink-0" aria-hidden />
+      <span className="min-w-0 truncate">{messages[0]}</span>
+      <Popover>
+        <PopoverTrigger asChild>
+          <button type="button" className="h-6 shrink-0 font-semibold underline underline-offset-2">
+            詳細
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="flex max-h-72 w-72 flex-col gap-2 overflow-y-auto p-3">
+          {messages.map((message) => (
+            <p key={message} className="text-xs leading-relaxed break-words">
+              {message}
+            </p>
+          ))}
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+/** 前回の取得結果を出している間と、確認対象以外がまだ届いていない間だけ色を付けて目立たせる（#5230） */
+function FreshnessText({
+  freshness,
+  fetchedAt,
+  isLoading,
+  hasEntries,
 }: {
   freshness: ReleaseHistoryFreshness;
   fetchedAt: string | null;
   isLoading: boolean;
-  compact: boolean;
+  hasEntries: boolean;
 }) {
-  if (freshness === "fresh") {
-    if (!fetchedAt || isLoading) return null;
-    return <p className="text-[10.5px] text-muted-foreground">最新（{formatDateTime(fetchedAt)} 取得）</p>;
+  const when = fetchedAt ? formatDateTime(fetchedAt) : null;
+
+  if (!hasEntries) {
+    return isLoading ? <p className="text-muted-foreground">取得中…</p> : null;
   }
 
-  const spinner = isLoading ? <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden /> : null;
-  const tone = "flex items-start gap-1.5 rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300";
-
-  if (freshness === "partial") {
+  if (freshness === "fresh") {
+    if (!when) return null;
     return (
-      <p className={tone} role="status">
-        {spinner}
-        <span>
-          確認対象のリポジトリは最新です。
-          {isLoading ? "その他のリポジトリ（「確認済みも表示」で出るもの）を取得中です。" : "その他のリポジトリは最新を取得できませんでした。"}
-        </span>
+      <p className="truncate text-muted-foreground">
+        {isLoading ? `更新中…（前回 ${when} 取得）` : `最新（${when} 取得）`}
       </p>
     );
   }
 
-  const when = fetchedAt ? formatDateTime(fetchedAt) : null;
+  const previous = when ? `前回取得 ${when}` : "前回取得の内容";
+  const message =
+    freshness === "partial"
+      ? `確認対象のリポジトリは最新です・${isLoading ? "他を取得中" : "他は取得失敗"}`
+      : `${previous}・${isLoading ? "取得中はチェック不可" : "最新を取得できませんでした"}`;
+
   return (
-    <p className={tone} role="status">
-      {spinner}
-      <span>
-        <span className="font-semibold">{when ? `前回取得（${when}）の内容を表示しています。` : "前回取得の内容を表示しています。"}</span>
-        {isLoading
-          ? compact
-            ? "最新を取得中のため、チェックは押せません。"
-            : "最新を取得中です。取得が終わるまでチェックは押せません。"
-          : "最新を取得できませんでした。更新ボタンでもう一度取得できます。"}
+    <p
+      className="flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded-md bg-sky-50 px-2 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300"
+      role="status"
+    >
+      {isLoading && <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden />}
+      <span className="truncate" title={message}>
+        {message}
       </span>
     </p>
   );

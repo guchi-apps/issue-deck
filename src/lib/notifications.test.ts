@@ -42,7 +42,6 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
     projectStatus: null,
     htmlUrl: "https://github.com/guchi-apps/issue-deck/issues/1",
     hasUnreadComments: false,
-    readCommentCount: 0,
     ...overrides,
   };
 }

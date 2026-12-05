@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -16,7 +16,8 @@ describe("MobileBottomNav（#1638でブランチと設定を入れ替え、#2631
     render(<MobileBottomNav active="home" onSelect={vi.fn()} />);
 
     const labels = screen.getAllByRole("button").map((button) => button.textContent);
-    expect(labels).toEqual(["ホーム", "公開", "リリース履歴", "AI使用量"]);
+    // 中央の空文字は「+」（#5990）
+    expect(labels).toEqual(["ホーム", "公開", "", "リリース履歴", "AI使用量"]);
   });
 
   // ラベルは画面名（「リリース履歴」）ではなく「リリース」（#2811）。1枠98pxに6文字は
@@ -153,5 +154,76 @@ describe("MobileBottomNavViewの確認待ちバッジ（#3080）", () => {
     render(<MobileBottomNavView active="home" onSelect={vi.fn()} checkUserCount={2} />);
 
     expect(screen.getByText("2").className).toContain("bg-amber-500");
+  });
+});
+
+describe("中央の「+」（#5990）", () => {
+  const setup = (props: Partial<React.ComponentProps<typeof MobileBottomNavView>> = {}) => {
+    const onCreateIssue = vi.fn();
+    const onOpenRemoteSessions = vi.fn();
+    render(
+      <MobileBottomNavView onCreateIssue={onCreateIssue} onOpenRemoteSessions={onOpenRemoteSessions} {...props} />,
+    );
+    const button = screen.getByRole("button", { name: /新しいIssueを作成/ });
+    return { button, onCreateIssue, onOpenRemoteSessions };
+  };
+
+  // jsdomには`PointerEvent`が無く、`fireEvent.pointerDown`の座標とボタンが落ちる
+  const pointer = (target: Element, type: string, x = 0) =>
+    fireEvent(target, new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 0 }));
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("短く押すとIssue作成だけを呼ぶ", () => {
+    const { button, onCreateIssue, onOpenRemoteSessions } = setup();
+    pointer(button, "pointerdown");
+    pointer(button, "pointerup");
+    fireEvent.click(button);
+    expect(onCreateIssue).toHaveBeenCalledTimes(1);
+    expect(onOpenRemoteSessions).not.toHaveBeenCalled();
+  });
+
+  it("長押しするとリモートセッションを開き、直後のclickではIssue作成しない", () => {
+    vi.useFakeTimers();
+    const { button, onCreateIssue, onOpenRemoteSessions } = setup();
+    pointer(button, "pointerdown");
+    act(() => vi.advanceTimersByTime(500));
+    pointer(button, "pointerup");
+    fireEvent.click(button);
+    expect(onOpenRemoteSessions).toHaveBeenCalledTimes(1);
+    expect(onCreateIssue).not.toHaveBeenCalled();
+  });
+
+  // iOSは長く押すと`click`を合成しない。次の短押しが無視されないこと
+  it("長押しの後にclickが来なくても、次の短押しは効く", () => {
+    vi.useFakeTimers();
+    const { button, onCreateIssue } = setup();
+    pointer(button, "pointerdown");
+    act(() => vi.advanceTimersByTime(500));
+    pointer(button, "pointerdown");
+    pointer(button, "pointerup");
+    fireEvent.click(button);
+    expect(onCreateIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it("指が動いたら長押しを取り消す", () => {
+    vi.useFakeTimers();
+    const { button, onOpenRemoteSessions } = setup();
+    pointer(button, "pointerdown");
+    pointer(button, "pointermove", 40);
+    act(() => vi.advanceTimersByTime(500));
+    expect(onOpenRemoteSessions).not.toHaveBeenCalled();
+  });
+
+  it("起動中の本数をバッジに出す", () => {
+    const { button } = setup({ remoteSessionCount: 2 });
+    expect(button.textContent).toBe("2");
+  });
+
+  it("createDisabledでは押せない", () => {
+    const { button } = setup({ createDisabled: true });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
   });
 });
