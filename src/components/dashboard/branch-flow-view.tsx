@@ -2125,6 +2125,7 @@ function ReleaseFlowGraph({
           従来の流れ図は下の「詳細」に畳む */}
       <PublishRepositoryScreen
         flow={publishFlow}
+        repositoryFullName={repository.repositoryFullName}
         productionVersion={repository.release.latestVersion}
         pendingChanges={changesState === "ready" ? publishPendingChanges(repository) : null}
         pendingFailed={changesState === "failed"}

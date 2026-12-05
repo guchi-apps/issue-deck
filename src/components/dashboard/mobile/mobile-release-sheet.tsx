@@ -198,7 +198,13 @@ export function MobileReleaseSheet({
               </a>
             </p>
           ) : (
-            <PublishRepositoryScreen flow={publishFlow} productionVersion={null} pendingChanges={null} titleOf={() => null} />
+            <PublishRepositoryScreen
+              flow={publishFlow}
+              repositoryFullName={repository.fullName}
+              productionVersion={null}
+              pendingChanges={null}
+              titleOf={() => null}
+            />
           )}
           {releaseStatusLoading && <p className="text-sm text-muted-foreground">読み込み中...</p>}
           {releaseStatusError && <p className="text-sm text-destructive">{releaseStatusError}</p>}

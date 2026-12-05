@@ -31,6 +31,11 @@ export function isPublishBranch(headRef: string): boolean {
   return /^release\/\d+$/.test(headRef);
 }
 
+/** 版上げ・同期・旧候補などリリース用のブランチ。利用者の「変更」には数えない（#5904） */
+export function isReleaseHeadRef(headRef: string): boolean {
+  return /^release(-main|-rc|-sync)?\//.test(headRef);
+}
+
 /** 版上げを行うworkflow。run名は対象のブランチと前提のSHAを含み、起動した実行をここから引く */
 export const PUBLISH_VERSION_WORKFLOW = "release-flow-version.yml";
 
