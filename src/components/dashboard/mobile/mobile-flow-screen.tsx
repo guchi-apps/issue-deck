@@ -1,5 +1,6 @@
 "use client";
 
+import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { BranchFlowView, type BranchFlowReleaseHistory } from "@/components/dashboard/branch-flow-view";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
@@ -98,6 +99,7 @@ export function MobileFlowScreen({
       footerSpacing
       headerActions={
         <>
+          <ClaudeUsageGauge variant="mobile" />
           <MobileDispatchStatusButton />
           {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
           <MobileNotificationButton />

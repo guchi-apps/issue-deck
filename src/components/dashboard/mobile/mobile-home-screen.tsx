@@ -14,6 +14,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import {
   CompactHostCardSkeleton,
   DispatchHostPanel,
@@ -248,6 +249,7 @@ export function MobileHomeScreenView({
       */}
       <header className="flex shrink-0 items-center gap-1 border-b py-2 pr-2 pl-4">
         <span className="flex-1 text-base font-semibold">Issue Deck</span>
+        <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton
           dispatch={dispatch}
           open={dispatchStatusOpen}
