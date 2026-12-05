@@ -296,6 +296,9 @@ jobs:
           ISSUE_NUMBER: ${{ needs.identify-issue.outputs.number }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_REF: ${{ github.base_ref }}
+          # 公開済みの内容だけを戻す同期PRの判定に使う(#5902)
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # claude-reviewを実行する差分規模の閾値(#992)。いずれかを超えたら「大きな差分」と
           # みなしてレビューを実行する。直近のdevelop向けPRの実測(2〜5ファイル・数十〜200行が
           # 大半)をもとに、通常の機能追加PRはスキップされ、複数領域にまたがる変更だけが
@@ -343,6 +346,7 @@ jobs:
           #
           # 止めないだけで、**レビューを省くことはしない**。relaxedで拾った理由は
           # RELAXED_REASONSへ入れ、下のレビュー実行ゲートが従来と同じようにレビューを走らせる。
+          # (例外はこの下で扱う、中身がmainに含まれる同期PRだけ。#5902)
           #
           # #2790でこれをcallerを持つ全リポジトリの既定にした。カテゴリで止めたい
           # リポジトリだけがcallerに merge-policy: strict と書く(オプトアウト)。
@@ -548,7 +552,19 @@ jobs:
             add_review_reason "${LABEL_HOLDER}に \`00.check-user\` が付与されており、ユーザーが確認する際の判断材料が必要なため"
           fi
 
-          if [ "$NEEDS_REVIEW" = "true" ]; then
+          # 公開後のdevelop同期PR(release-sync/*)で、headがmainに含まれる(追いコミット・
+          # 競合解消が無い)場合は、上の理由があってもレビューしない(#5902)。中身は公開済みで、
+          # 対応Issueが無いため毎回レビューが走るだけになっていた。マージはissue-deckの巡回が行い、
+          # スキップは判定済みとして扱う。origin/mainを読めなければ従来どおりレビューする
+          SYNC_ONLY=false
+          if [[ "${HEAD_REF:-}" == release-sync/* ]] && git merge-base --is-ancestor "$HEAD_SHA" origin/main; then
+            SYNC_ONLY=true
+            NEEDS_REVIEW=false
+          fi
+
+          if [ "$SYNC_ONLY" = "true" ]; then
+            echo "mainに公開済みの内容だけを戻す同期PRのため、claude-reviewをスキップします。"
+          elif [ "$NEEDS_REVIEW" = "true" ]; then
             echo "claude-reviewを実行します。理由:"
             echo "$REVIEW_REASONS"
           else
@@ -572,6 +588,8 @@ jobs:
               echo "**実行する**"
               echo ""
               echo "$REVIEW_REASONS"
+            elif [ "$SYNC_ONLY" = "true" ]; then
+              echo "**スキップする**（mainに公開済みの内容だけを戻す同期PRのため）"
             else
               echo "**スキップする**（低リスクかつ小規模な変更のため）"
             fi
