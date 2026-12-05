@@ -129,6 +129,7 @@ type RepositoryEntry =
   | ({
       object: { entries?: TreeEntry[] | null } | null;
       pullRequests?: { nodes?: (OpenPullRequest | null)[] | null } | null;
+      isArchived?: boolean | null;
     } & Record<string, unknown>)
   | null;
 
@@ -156,6 +157,8 @@ type RepositoryRefs = {
    */
   sharedFiles: Record<string, string | null>;
   pullRequests: OpenPullRequest[];
+  /** GitHub上でいまアーカイブ済みか（#5884） */
+  archived: boolean;
   /** GraphQLの応答にリポジトリ自体が無かった（読めなかった）。ワークフローが無いだけなら偽 */
   unverified: boolean;
 };
@@ -535,6 +538,7 @@ async function fetchRefsBatch(
   const selections = targets
     .map(
       (_, index) => `  r${index}: repository(owner: $owner${index}, name: $name${index}) {
+    isArchived
     object(expression: $expression${index}) {
       ... on Tree { entries { name type object { ... on Blob { text } } } }
     }
@@ -601,6 +605,7 @@ ${SHARED_FILE_SPECS.map(
       callerContents,
       sharedFiles,
       pullRequests,
+      archived: repository?.isArchived === true,
       unverified: repository == null,
     });
   });
@@ -659,7 +664,9 @@ ${selections}
 /**
  * 対象リポジトリすべての参照状況を集める。
  *
- * 対象は**連携済みかつアーカイブ済みでない**リポジトリすべて。**共有ワークフローを参照して
+ * 対象は**連携済みかつアーカイブ済みでない**リポジトリすべて。**アーカイブの判定はDBの値だけに
+ * 頼らず、GitHubの現在の`isArchived`も見る**（#5884）。DBの`archived`はリポジトリの再同期などで
+ * しか更新されないため、アーカイブした`meisai-lab`が配布対象に残り続けた。**共有ワークフローを参照して
  * いるかどうかだけで絞る**（参照が無いものは下のループで落とす）。issue-deck 自身は
  * ローカルパス参照（`uses: ./.github/workflows/...`）でタグを持たないため結果に現れない。
  *
@@ -744,6 +751,8 @@ export async function collectWorkflowTags(userId: string): Promise<WorkflowTagOv
       unverifiedRepositories.push(repository.fullName);
       continue;
     }
+    // アーカイブ済みは読み取り専用でPRを作れない。一覧・件数・3種の配布先のすべてから外す（#5884）
+    if (result.archived) continue;
     // 共有ワークフローを参照していないリポジトリは表示しても意味がないため落とす
     if (!result || result.refs.length === 0) continue;
 

@@ -687,6 +687,12 @@ car-careだけに配られ、他9リポジトリはv9のまま残っていた（
 母集団は**連携済み・アーカイブ済みでないリポジトリすべて**で、`.github/workflows/`に
 `@workflows/vN`の参照が1つも無いものだけを落とす（`collectWorkflowTags`）。
 
+**アーカイブ済みかどうかは、DBの値に加えてGitHubの現在の`isArchived`でも判定する**（#5884）。
+DBの`Repository.archived`はリポジトリの再同期などでしか更新されず（アーカイブのWebhookは
+受けていない）、アーカイブした`meisai-lab`が配布対象に残り続けた。参照タグを読むGraphQLに
+同じ項目を足しているため、追加の往復は無い。アーカイブ済みは一覧・件数と、タグ・caller・
+共有ファイルの配布先のすべてから外れる。
+
 **`Repository.hasClaudeWorkflow`で絞ってはいけない。** あれは`claude-issue-dispatch.yml`の
 有無、つまり**無人実行に対応しているか**の列で、「共有ワークフローを参照しているか」とは
 別の軸である。絞っていた間、`issue-labels.yml`だけで共有ワークフローを参照している
