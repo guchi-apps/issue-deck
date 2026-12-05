@@ -3499,129 +3499,137 @@ export function BranchFlowView({
     <BranchFlowHistoryContext.Provider value={releaseHistory ?? null}>
     <div ref={layoutRef} className={cn("flex flex-col overflow-hidden", className)} style={style}>
       {/*
-        スマホ（`md`未満）ではヘッダーを2段にする（#1638）。1段のままだと、見出しと
-        「すべて開く」「クローズも表示」「更新」＋実行状況で幅を食い合い、見出しと
-        「◯リポジトリ・◯時点」が数文字まで潰れる。PCは従来どおり1段
+        スマホ（`md`未満）の1段目は、ほかのタブのヘッダーと同じ寸法にする（#5983）——
+        見出し`text-base`・`py-2 pr-2 pl-4`・直下に線。件数の行とボタンは線の下に置く
+        （同じ段に詰めると見出しが潰れる。#1638）。PCは従来どおり1段。
+        要素は1回だけ描き、並びの違いは`order`と`md:contents`で作る
       */}
-      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-3 md:flex-nowrap">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-2 border-b md:flex-nowrap md:px-4 md:py-3">
         {headerLeading}
-        <div className="flex min-w-0 flex-1 basis-full items-center gap-2 md:basis-auto">
-          <div className="min-w-0 flex-1">
-            <h1
-              className="truncate text-sm font-semibold"
-              title="全アプリの公開の状態と、Issue・ブランチ・Pull Requestの流れ"
-            >
-              公開
-            </h1>
-            <p className="truncate text-xs text-muted-foreground">
-              <span>{shownRepositories.length}リポジトリ</span>
-              {/* 絞り込みではなく展開で効かせていることを画面に出す（#1750）。
-                  出さないと「リポジトリを選んだのに件数が減らない」ようにしか見えない。
-                  **2ペインでは同時に1件しか出せないので言い方を変える**（#2157）。
-                  「◯件を展開」のままだと、選んだ数と右に出ているものが食い違う */}
-              {expandedRepositoryFullNames.length > 0 && (
-                <span>
-                  {isSplit
-                    ? " ・ 絞り込み中の先頭を表示"
-                    : ` ・ 絞り込み中の${expandedRepositoryFullNames.length}件を展開`}
-                </span>
-              )}
-              {attentionRepositories.length > 0 && (
-                <span>{` ・ 手が要るもの${attentionRepositories.length}件`}</span>
-              )}
-              {fetchedAt && <span>{` ・ ${formatTimeOfDay(fetchedAt)}時点`}</span>}
-              {/* 何分間隔で更新中なのかを画面に出す（#1767）。更新アイコンが回っているだけでは
-                  「いま取りに行った」ことしか分からず、次にいつ更新されるかが読めない。
-                  **自動更新していないときも黙らない**（#1797。文言はPR一覧・Issue一覧と共通） */}
-              <span>{` ・ ${describeAutoRefreshState(autoRefreshIntervalMs)}`}</span>
-              {/* 本番デプロイが動いている間だけ回っているぶん（#1797）。「手動更新のみ」と
-                  出ている裏でデプロイの表示だけが進むため、その1点だけを添える */}
-              {deployAutoRefreshIntervalMs !== null && (
-                <span>{` ・ デプロイ中は${autoRefreshIntervalLabel(deployAutoRefreshIntervalMs)}で確認`}</span>
-              )}
-            </p>
-          </div>
-          {/* 見出しと同じ段に置く（#1638）。実行状況はどの画面でも1段目の右端で揃える */}
-          {headerActions}
+        {/* スマホでは見出しと件数の行を別の段へ分けるため、`md`未満は箱を作らない */}
+        <div className="contents md:block md:min-w-0 md:flex-1">
+          <h1
+            className="order-1 min-w-0 flex-1 truncate py-2 pl-4 text-base font-semibold md:p-0 md:text-sm"
+            title="全アプリの公開の状態と、Issue・ブランチ・Pull Requestの流れ"
+          >
+            公開
+          </h1>
+          <p className="order-4 basis-full truncate px-4 pt-2 text-xs text-muted-foreground md:p-0">
+            <span>{shownRepositories.length}リポジトリ</span>
+            {/* 絞り込みではなく展開で効かせていることを画面に出す（#1750）。
+                出さないと「リポジトリを選んだのに件数が減らない」ようにしか見えない。
+                **2ペインでは同時に1件しか出せないので言い方を変える**（#2157）。
+                「◯件を展開」のままだと、選んだ数と右に出ているものが食い違う */}
+            {expandedRepositoryFullNames.length > 0 && (
+              <span>
+                {isSplit
+                  ? " ・ 絞り込み中の先頭を表示"
+                  : ` ・ 絞り込み中の${expandedRepositoryFullNames.length}件を展開`}
+              </span>
+            )}
+            {attentionRepositories.length > 0 && (
+              <span>{` ・ 手が要るもの${attentionRepositories.length}件`}</span>
+            )}
+            {fetchedAt && <span>{` ・ ${formatTimeOfDay(fetchedAt)}時点`}</span>}
+            {/* 何分間隔で更新中なのかを画面に出す（#1767）。更新アイコンが回っているだけでは
+                「いま取りに行った」ことしか分からず、次にいつ更新されるかが読めない。
+                **自動更新していないときも黙らない**（#1797。文言はPR一覧・Issue一覧と共通） */}
+            <span>{` ・ ${describeAutoRefreshState(autoRefreshIntervalMs)}`}</span>
+            {/* 本番デプロイが動いている間だけ回っているぶん（#1797）。「手動更新のみ」と
+                出ている裏でデプロイの表示だけが進むため、その1点だけを添える */}
+            {deployAutoRefreshIntervalMs !== null && (
+              <span>{` ・ デプロイ中は${autoRefreshIntervalLabel(deployAutoRefreshIntervalMs)}で確認`}</span>
+            )}
+          </p>
         </div>
+        {/* 見出しと同じ段に置く（#1638）。実行状況はどの画面でも1段目の右端で揃える */}
+        {headerActions && (
+          <div className="order-2 flex shrink-0 items-center gap-2 py-2 pr-2 md:contents">
+            {headerActions}
+          </div>
+        )}
+        {/* 1段目と下の段を分ける線（スマホのみ） */}
+        <div aria-hidden className="order-3 h-px basis-full bg-border md:hidden" />
         {/* ヘッダーのボタンは「表示リポジトリを編集」と「更新」の2つだけ（#5452）。
             ブランチ画面に並べるリポジトリは設定の「リポジトリ」で選ぶ */}
-        {/* まとめて公開（#5715）。新方式に切り替えたリポジトリがあるときだけ出る */}
-        <PublishBulkButton repositories={flow.repositories} />
-        {onEditBranchView && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 shrink-0"
-            /* スマホは表示を短くする（#5835）。読み上げ名は幅によらず同じにする */
-            aria-label="表示リポジトリを編集"
-            title="ブランチ画面に並べるリポジトリを設定で選びます"
-            onClick={onEditBranchView}
-          >
-            <Settings2 className="size-3.5" />
-            {/* 3つのボタンをスマホの1行に収めるため、`md`未満は短い文言にする（#5835） */}
-            <span className="md:hidden">表示を編集</span>
-            <span className="hidden md:inline">表示リポジトリを編集</span>
-          </Button>
-        )}
-        {/* 更新ボタンと自動更新のメニューを1つのまとまりとして並べる（#1767）。
-            間隔の選択は独立したボタンにせず更新ボタンの右端へ付ける。
-            2つのボタンは1つの枠で囲む（#5452） */}
-        <div className="ml-auto flex shrink-0 items-center rounded-md border md:ml-0">
-          <Button
-            size="sm"
-            variant="ghost"
-            /* アイコンだけにしても読み上げ用の名前は「更新」のまま（#1958） */
-            aria-label="更新"
-            /* 押すと何が起きるかと、放っておいても更新されるのかの両方を出す（#1797）。
-               通知ベル・実行キューの更新インジケーターと同じ文言 */
-            title={describeRefreshButtonHint(autoRefreshIntervalMs)}
-            className={cn(
-              "h-8 shrink-0",
-              refreshIconOnly && "px-2",
-              onChangeAutoRefreshInterval && "rounded-r-none pr-1.5",
-            )}
-            disabled={isLoading}
-            onClick={onRefresh}
-          >
-            {/* 回転させる条件は`isRefreshing`（自動更新でも回る。#1767）。ボタンを押せなく
-                するのは手動更新のときだけなので、こちらは`isLoading`のまま */}
-            <RefreshCw className={cn("size-3.5", (isRefreshing ?? isLoading) && "animate-spin")} />
-            {/* スマホは引っ張って更新できるぶん文字を出さない（#1958） */}
-            {!refreshIconOnly && "更新"}
-          </Button>
-          {onChangeAutoRefreshInterval && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-8 shrink-0 rounded-l-none px-1.5"
-                  aria-label={
-                    autoRefreshIntervalMs === null
-                      ? "自動更新の間隔（現在: 自動更新しない）"
-                      : `自動更新の間隔（現在: ${autoRefreshIntervalLabel(autoRefreshIntervalMs)}）`
-                  }
-                >
-                  <ChevronDown className="size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuRadioGroup
-                  value={String(autoRefreshIntervalMs)}
-                  onValueChange={(value) =>
-                    onChangeAutoRefreshInterval(value === "null" ? null : Number(value))
-                  }
-                >
-                  {AUTO_REFRESH_INTERVAL_OPTIONS.map((option) => (
-                    <DropdownMenuRadioItem key={String(option.value)} value={String(option.value)}>
-                      {option.label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+        <div className="order-5 flex basis-full items-center gap-2 px-4 py-2 md:contents">
+          {/* まとめて公開（#5715）。新方式に切り替えたリポジトリがあるときだけ出る */}
+          <PublishBulkButton repositories={flow.repositories} />
+          {onEditBranchView && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 shrink-0"
+              /* スマホは表示を短くする（#5835）。読み上げ名は幅によらず同じにする */
+              aria-label="表示リポジトリを編集"
+              title="ブランチ画面に並べるリポジトリを設定で選びます"
+              onClick={onEditBranchView}
+            >
+              <Settings2 className="size-3.5" />
+              {/* 3つのボタンをスマホの1行に収めるため、`md`未満は短い文言にする（#5835） */}
+              <span className="md:hidden">表示を編集</span>
+              <span className="hidden md:inline">表示リポジトリを編集</span>
+            </Button>
           )}
+          {/* 更新ボタンと自動更新のメニューを1つのまとまりとして並べる（#1767）。
+              間隔の選択は独立したボタンにせず更新ボタンの右端へ付ける。
+              2つのボタンは1つの枠で囲む（#5452） */}
+          <div className="ml-auto flex shrink-0 items-center rounded-md border md:ml-0">
+            <Button
+              size="sm"
+              variant="ghost"
+              /* アイコンだけにしても読み上げ用の名前は「更新」のまま（#1958） */
+              aria-label="更新"
+              /* 押すと何が起きるかと、放っておいても更新されるのかの両方を出す（#1797）。
+                 通知ベル・実行キューの更新インジケーターと同じ文言 */
+              title={describeRefreshButtonHint(autoRefreshIntervalMs)}
+              className={cn(
+                "h-8 shrink-0",
+                refreshIconOnly && "px-2",
+                onChangeAutoRefreshInterval && "rounded-r-none pr-1.5",
+              )}
+              disabled={isLoading}
+              onClick={onRefresh}
+            >
+              {/* 回転させる条件は`isRefreshing`（自動更新でも回る。#1767）。ボタンを押せなく
+                  するのは手動更新のときだけなので、こちらは`isLoading`のまま */}
+              <RefreshCw className={cn("size-3.5", (isRefreshing ?? isLoading) && "animate-spin")} />
+              {/* スマホは引っ張って更新できるぶん文字を出さない（#1958） */}
+              {!refreshIconOnly && "更新"}
+            </Button>
+            {onChangeAutoRefreshInterval && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 shrink-0 rounded-l-none px-1.5"
+                    aria-label={
+                      autoRefreshIntervalMs === null
+                        ? "自動更新の間隔（現在: 自動更新しない）"
+                        : `自動更新の間隔（現在: ${autoRefreshIntervalLabel(autoRefreshIntervalMs)}）`
+                    }
+                  >
+                    <ChevronDown className="size-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44">
+                  <DropdownMenuRadioGroup
+                    value={String(autoRefreshIntervalMs)}
+                    onValueChange={(value) =>
+                      onChangeAutoRefreshInterval(value === "null" ? null : Number(value))
+                    }
+                  >
+                    {AUTO_REFRESH_INTERVAL_OPTIONS.map((option) => (
+                      <DropdownMenuRadioItem key={String(option.value)} value={String(option.value)}>
+                        {option.label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
         </div>
       </header>
 
