@@ -63,7 +63,7 @@ function WebPushSettings() {
         </p>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-lg border p-3">
+      <div className="flex flex-col gap-3 border-b pb-4 last:border-b-0">
         <div className="flex items-center gap-2.5">
           <Bell
             className={`size-4 shrink-0 ${isSubscribed ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}
@@ -151,7 +151,7 @@ function WebPushSettings() {
       )}
 
       {availability === "unsupported" && (
-        <p className="rounded-md border bg-muted p-3 text-xs leading-relaxed text-muted-foreground">
+        <p className="rounded-md bg-muted p-3 text-xs leading-relaxed text-muted-foreground">
           このブラウザはPush通知に対応していません。別のブラウザで開くか、ホーム画面に追加した
           アプリから開いてください。
         </p>
@@ -179,7 +179,7 @@ function WebPushSettings() {
           <p className="text-xs text-muted-foreground">
             他の端末で登録した通知もここに並びます。使わなくなった端末はここから外せます。
           </p>
-          <ul className="mt-1.5 flex flex-col overflow-hidden rounded-lg border">
+          <ul className="mt-1.5 flex flex-col border-y">
             {subscriptions.map((subscription) => {
               const isCurrent = subscription.endpointKey === currentEndpointKey;
               const label = describePushDevice(subscription.userAgent);
@@ -187,7 +187,7 @@ function WebPushSettings() {
               return (
                 <li
                   key={subscription.id}
-                  className="flex items-center gap-2.5 border-b p-2.5 last:border-b-0"
+                  className="flex items-center gap-2.5 border-b py-2.5 last:border-b-0"
                 >
                   <Icon className="size-4 shrink-0 text-muted-foreground" />
                   <div className="min-w-0">
@@ -262,7 +262,7 @@ function NativePushSettings() {
         </p>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-lg border p-3">
+      <div className="flex flex-col gap-3 border-b pb-4 last:border-b-0">
         <div className="flex items-center gap-2.5">
           <Bell className={`size-4 shrink-0 ${isOn ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`} />
           <div className="min-w-0">
@@ -365,7 +365,7 @@ function AppBadgeSettings({ openSettings }: { openSettings: () => void }) {
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-sm font-medium">アプリアイコンのバッジ</p>
-      <div className="flex flex-col gap-2 rounded-lg border p-3">
+      <div className="flex flex-col gap-2 border-b pb-4 last:border-b-0">
         <div className="flex items-center gap-2.5">
           <div className="min-w-0">
             <p className="text-sm">確認待ちの件数を表示</p>
@@ -418,12 +418,12 @@ function PushKindPreferences() {
           オフにした種類は届きません。設定はアカウント全体に効き、登録した全端末で共通です。
           テスト通知はこの設定に関係なく届きます。
         </p>
-        <ul className="mt-1.5 flex flex-col overflow-hidden rounded-lg border">
+        <ul className="mt-1.5 flex flex-col border-y">
           {PUSH_KINDS.map((kind) => {
             const checked = kindPreferences.value?.[kind] ?? true;
             const { title, description } = PUSH_KIND_LABELS[kind];
             return (
-              <li key={kind} className="flex items-center gap-3 border-b p-2.5 last:border-b-0">
+              <li key={kind} className="flex items-center gap-3 border-b py-2.5 last:border-b-0">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm">{title}</p>
                   <p className="text-xs text-muted-foreground">{description}</p>

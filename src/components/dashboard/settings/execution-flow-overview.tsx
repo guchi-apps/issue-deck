@@ -81,7 +81,7 @@ export function ExecutionFlowOverview({
   const rows = resolveProviderFlowRows(settings, aiExecutionProvider, overrides);
 
   return (
-    <section id="execution-flow-summary" tabIndex={-1} aria-labelledby="execution-flow-summary-title" className="scroll-mt-2 rounded-lg border bg-card p-4 outline-none">
+    <section id="execution-flow-summary" tabIndex={-1} aria-labelledby="execution-flow-summary-title" className="scroll-mt-2 outline-none">
       <div className="flex flex-wrap items-center gap-2">
         <h3 id="execution-flow-summary-title" className="font-medium">いまの実行内容</h3>
         <ScopeChip tone="muted">確認用・保存前の選択も反映</ScopeChip>

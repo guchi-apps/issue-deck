@@ -31,6 +31,7 @@ import {
 } from "@/components/dashboard/settings/settings-sections";
 import { StatusSection } from "@/components/dashboard/settings/status-section";
 import { useSettingsData } from "@/hooks/use-settings-data";
+import { cn } from "@/lib/utils";
 import type {
   AppAiModel,
   ClaudeLocalModelSetting,
@@ -95,7 +96,7 @@ type MobileSettingsScreenProps = {
 /**
  * スマホの設定画面（#1539）。PCの設定ダイアログと**同じ`SETTINGS_SECTIONS`**を一覧にし、
  * タップで各区分へ入る。中身のコンポーネントもPCと共有しているため、片方だけ直して
- * 表示が食い違うことがない。器（全画面かダイアログか）だけがPCと違う。
+ * 表示が食い違うことがない。器（一覧から区分へ入るか、左タブか）だけがPCと違う。
  */
 export function MobileSettingsScreen({
   initialSection,
@@ -155,7 +156,7 @@ export function MobileSettingsScreen({
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <header className="flex shrink-0 items-center gap-2 border-b py-2 pr-2 pl-4">
-        {/* 区分の中では一覧へ戻り、一覧ではモーダルを閉じる（#1638・#3744）。
+        {/* 区分の中では一覧へ戻り、一覧では設定を閉じる（#1638・#5889）。
             戻る判定は選択中のキーで行う（見出しは全区分の定義から引く） */}
         <button
           type="button"
@@ -174,7 +175,8 @@ export function MobileSettingsScreen({
         <MobileReloadButton />
       </header>
 
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4">
+      {/* 一覧は画面の端まで線で区切るため余白を持たず、区分の中だけ余白を付ける（#5889） */}
+      <div className={cn("flex flex-1 flex-col overflow-y-auto overscroll-contain", section !== null && "gap-4 p-4")}>
         {section === null && (
           <>
             {/* アカウント設定はアカウント名のカードを押して開く（#3744） */}
@@ -182,7 +184,7 @@ export function MobileSettingsScreen({
               type="button"
               onClick={() => setSection("account")}
               aria-label="アカウント設定"
-              className="flex items-center gap-3 rounded-lg border p-3 text-left hover:bg-accent"
+              className="flex shrink-0 items-center gap-3 border-b px-4 py-3 text-left hover:bg-accent"
             >
               <UserAvatar
                 login={currentUser?.login ?? "?"}
@@ -198,10 +200,10 @@ export function MobileSettingsScreen({
               <ChevronRight className="ml-auto size-4 shrink-0 text-muted-foreground" />
             </button>
 
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col">
               {SETTINGS_SECTION_GROUPS.map((group) => <section key={group.label} aria-label={group.label}>
-                <h2 className="mb-2 px-1 text-xs font-semibold text-muted-foreground">{group.label}</h2>
-                <ul className="flex flex-col gap-2">{group.keys.map((key) => {
+                <h2 className="border-b bg-muted px-4 py-1.5 text-xs font-semibold text-muted-foreground">{group.label}</h2>
+                <ul className="flex flex-col">{group.keys.map((key) => {
                 const item = SETTINGS_LIST_SECTIONS.find((candidate) => candidate.key === key);
                 if (!item) return null;
                 const Icon = item.icon;
@@ -210,7 +212,7 @@ export function MobileSettingsScreen({
                     <button
                       type="button"
                       onClick={() => setSection(item.key)}
-                      className="flex w-full items-center gap-3 rounded-lg border p-3 text-left hover:bg-accent"
+                      className="flex w-full items-center gap-3 border-b px-4 py-3 text-left hover:bg-accent"
                     >
                       <Icon className="size-4 shrink-0 text-muted-foreground" />
                       <span className="min-w-0">
@@ -232,7 +234,7 @@ export function MobileSettingsScreen({
 
             {/* バージョンは区分の中ではなく一覧の最下部へ。設定を開けば必ず目に入り、
                 押すと更新履歴へ入る（#1764） */}
-            <div className="mt-auto border-t pt-3">
+            <div className="mt-auto px-4 py-3">
               <AppVersionButton onClick={() => setSection("changelog")} />
             </div>
           </>

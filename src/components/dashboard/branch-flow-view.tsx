@@ -83,9 +83,8 @@ import {
 } from "@/components/dashboard/ios-distribution-icon";
 import { PublishBulkButton } from "@/components/dashboard/publish/publish-bulk-button";
 import {
+  PublishProgressInline,
   PublishRepositoryScreen,
-  PublishStatePill,
-  publishScreenState,
 } from "@/components/dashboard/publish/publish-repository-screen";
 import { usePublishFlow } from "@/hooks/use-publish-flow";
 import { publishPendingChanges, pullRequestTitleLookup } from "@/lib/publish-flow/pending";
@@ -2636,7 +2635,13 @@ function RepositorySummaryRow({
   // 揃う前のバッジは途中の材料から組み立てた値なので出さない（#4913）。
   // リリースPR・バンプPRの問題チップだけはPRで決まるので、PRが届いた時点で出す（#5666）
   const hasHealthChips = pullRequestsReady && hasPullRequestHealthChips(summary.pullRequestHealth);
-  const hasBadges = hasHealthChips || (loaded && (
+  // 動いている新方式の公開（#5892）。変更の一覧が揃う前でも出してよい（#5774と同じ扱い）
+  const activePublication =
+    publishFlow.hidesLegacy &&
+    (publishFlow.view?.publication?.status === "running" || publishFlow.view?.publication?.status === "your_turn")
+      ? publishFlow.view.publication
+      : null;
+  const hasBadges = activePublication !== null || hasHealthChips || (loaded && (
     verification !== null ||
     summary.releaseInProgress ||
     summary.releaseJourney !== null ||
@@ -2690,7 +2695,8 @@ function RepositorySummaryRow({
         style={{ backgroundColor: getRepoColor(repository.repositoryFullName) }}
         aria-hidden="true"
       />
-      <span className="truncate text-xs font-semibold" title={repository.repositoryFullName}>
+      {/* 名前は縮めない（#5892）。入りきらないときは右の件数の側が折り返す */}
+      <span className="shrink-0 text-xs font-semibold" title={repository.repositoryFullName}>
         {repository.repositoryFullName.split("/").at(-1)}
       </span>
       {repository.repositoryPrivate && (
@@ -2707,20 +2713,12 @@ function RepositorySummaryRow({
           判定（`hasAnything`）にも数えない。色は配布カード・内訳（`ios-release-group-panel.tsx`）の
           青で、他の意味の色（紫＝リリース・琥珀＝手が要る・緑＝成功・赤＝失敗）とは重ねない */}
       {webviewIos && <IosDistributionIcon pending={iosDistribution.pending} failed={iosDistribution.failed} />}
-      {/* 新方式の公開の状態（#5715）。公開画面の一覧として、開かなくても「あなたの番」が分かるようにする */}
-      {/* 変更の一覧が揃うまでは、動いている公開だけを出す。「完了」「公開前」は言い切らない（#5774） */}
-      {publishFlow.hidesLegacy &&
-        (changesState === "ready" ||
-          publishFlow.view?.publication?.status === "running" ||
-          publishFlow.view?.publication?.status === "your_turn") && (
-          <PublishStatePill
-            state={publishScreenState(publishFlow.view?.publication ?? null, publishPendingChanges(repository).length)}
-          />
-        )}
+      {/* 新方式の公開の状態（#5715）は1行目に置かず、動いている間だけ2行目へ進捗と一緒に出す（#5892）。
+          1行目に置くとスマホ幅でリポジトリ名が「m」まで削られていた */}
 
       <span className="min-w-0 flex-1" />
 
-      <span className="flex shrink-0 items-center gap-2">
+      <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
       {/* 届いた材料だけで決まる件数から順に出す（#5666）。途中の材料では値が変わりうる件数と
           「動きなし」は全部揃うまで出さず（#4913）、残りがある間は左端に「読み込み中」を添える。
           一度揃った後の取り直しでは`loaded`は真のままで、件数を出したまま更新アイコンだけが回る */}
@@ -2827,6 +2825,8 @@ function RepositorySummaryRow({
       <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
       {/* 問題と進行状況を並べる（#4015）。CI失敗だけでなく、レビュー要修正・コンフリクト・
           自動修正中なども開かずに分かる。成功状態は出さず、記号と文字を常時表示してホバー不要にする */}
+      {/* 新方式の公開の進捗（#5892）。人の番かどうかを最初に読めるよう先頭に置く */}
+      {activePublication && <PublishProgressInline publication={activePublication} />}
       {hasHealthChips && <PullRequestHealthSummaryChips summary={summary.pullRequestHealth} />}
       {/* 残りの工程・導線はPRとブランチ状況の両方から組み立てるので、揃ってから出す */}
       {loaded && (

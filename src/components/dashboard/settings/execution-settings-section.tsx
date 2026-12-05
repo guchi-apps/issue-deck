@@ -659,7 +659,7 @@ export function ExecutionSettingsSection({
               </SettingField>
             }
           />
-          <p className="mt-3 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+          <p className="mt-3 text-xs text-muted-foreground">
             既定のエージェント（Claude／Codex）・使用量に応じた自動フェイルオーバー・同時実行数は「実行」区分にあります。
           </p>
         </SettingsCard>
@@ -849,7 +849,7 @@ export function ExecutionSettingsSection({
         />
       </>}
 
-      {mode === "automation" && <div id="plan-review-agent-link" className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 p-3 text-sm">
+      {mode === "automation" && <div id="plan-review-agent-link" className="flex flex-col gap-1.5 border-t pt-4 text-sm">
         <p className="text-muted-foreground">
           計画レビューの担当AI・モデルは、AI・モデル設定でまとめて変更します。ここでは有効・無効や実行条件だけを設定します。
         </p>

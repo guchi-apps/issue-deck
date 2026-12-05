@@ -88,7 +88,7 @@ export function FleetOpsSection({
       <GroupHeading>配布・同期</GroupHeading>
 
       {/* 畳まないカード。押すまで何も起こさないので、`LazyFleetPanel`にすると手数が増えるだけ */}
-      <div className="flex flex-col gap-2 rounded-lg border p-3">
+      <div className="flex flex-col gap-2 border-b pb-4 last:border-b-0">
         <div className="flex items-center gap-2">
           <RefreshCw className="size-4 shrink-0 text-muted-foreground" />
           <span className="text-sm font-medium">GitHubからの再取得</span>

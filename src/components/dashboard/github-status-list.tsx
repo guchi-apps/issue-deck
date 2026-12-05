@@ -47,7 +47,7 @@ export function GithubStatusList({ data, isLoading, error }: GithubStatusListPro
             {data.components.map((component) => (
               <li
                 key={component.id}
-                className="flex items-center justify-between gap-2 rounded-lg border p-2 text-xs"
+                className="flex items-center justify-between gap-2 border-b py-2 text-xs last:border-b-0"
               >
                 <span>{component.name}</span>
                 <Badge variant={component.status === "operational" ? "outline" : "destructive"}>
