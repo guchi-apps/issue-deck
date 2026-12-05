@@ -15,6 +15,8 @@
 # **担当・モデルが保存時と違う再実行は、保存を捨てて最初から確認する**（#5762。記録のモデルと実際の確認がずれないように）。
 # **バッチは上限つきで並列に確認する**（#4769）。1本でも失敗したら新しいバッチは起動せず、実行中のものの完了を待って
 # 結果を保存してから失敗を報告する（再実行は失敗したバッチから続ける）。
+# **前回から差分が変わっていないファイルは、headをまたいで前回の確認を引き継ぎ、AIへ渡さない**（#5954）。
+# 確認項目は前回の結果と合わせて相互作用の確認がリリース全体として判定する（`docs/multi-agent/release-verification.md`）。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -75,6 +77,14 @@ SUPPLEMENT_MAX_FILES="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_MAX_FILES:-15}"
 SUPPLEMENT_MAX_ROUNDS="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_MAX_ROUNDS:-5}"
 [[ "$SUPPLEMENT_MAX_ROUNDS" =~ ^[0-9]+$ ]] || SUPPLEMENT_MAX_ROUNDS=5
 SUPPLEMENT_TIMEOUT_SECONDS="${ISSUE_DECK_RELEASE_REVIEW_SUPPLEMENT_TIMEOUT_SECONDS:-600}"
+# 前回から差分が変わっていないファイルの確認を、headをまたいで引き継ぐか（#5954。1で引き継ぐ・0で毎回全ファイルを読む）。
+# 同じ候補でheadが変わるたびに約170ファイルを丸ごと読み直しており、前後で差分が同一のファイルが85〜98%あった。
+# 費用の大半（キャッシュ書き込み・読み出し）は差分の読み込みなので、読む量そのものを減らす
+CARRY_FILES="${ISSUE_DECK_RELEASE_REVIEW_CARRY_FILES:-1}"
+# 引き継いだファイルの根拠の固定の接頭辞（画面・調査・テストで拾う。後ろに`<SHA7>）：`が続く）
+CARRY_EVIDENCE_PREFIX="前回の確認を引き継ぎ（差分同一・"
+# 引き継ぎの記録（`$WORK_ROOT/carry/<owner__repo>/<head12>.json`）を残す件数。期限は`*.batches`と同じ3日
+KEEP_CARRY_RECORDS="${ISSUE_DECK_RELEASE_REVIEW_KEEP_CARRY_RECORDS:-20}"
 # AIが報告したパスを差分のパスへ揃える（#4768）。区切りを`/`へ、作業ディレクトリの絶対パス・先頭の`./`・`/`を除く。
 # `src/lib/release-review-result.ts`の`normalizeReviewPath`と同じ規則（作業ディレクトリの除去はランナーだけ）
 JQ_NPATH='def npath($wt): tostring | gsub("\\\\"; "/") | (if $wt != "" and startswith($wt + "/") then .[($wt | length) + 1:] else . end) | gsub("/(\\./)+"; "/") | gsub("/+"; "/") | sub("^(\\./|/)+"; "");'
@@ -94,6 +104,9 @@ ERR_FILE=""
 part_dir=""
 # 並列に起動したバッチのプロセス（#4769）。想定外の終了で`cleanup`が止める
 BATCH_PIDS=()
+# 今回引き継いだファイル数と、引き継ぎ元のhead（#5954）。`plan_batches`が決める
+carried_files=0
+carry_src_head=""
 
 # 実行失敗の診断（#4300）。**コードへの指摘ではなく「レビューを最後まで行えなかった理由」**で、
 # 画面に出す。原因は観測できた事実だけで決め、決められなければ unknown（原因未特定）にする。
@@ -396,12 +409,23 @@ RULES
 # 1ファイルが上限を超えるときは断片に分け、断片ごとに別バッチへ置く（黙って除外しない）。
 # 差分を取得できなかったファイルは`runner.json`へ取得不能として残す。`batch_count`・`input_files`を設定する
 plan_batches() {
-  local file file_diff size off parts k bi=1 used=0 count=0
+  local use_carry="${1:-1}" file file_diff size off parts k bi=1 used=0 count=0 fp
+  local -A carry_fp=()
+  local -a carried=()
   : >"$batch_dir/runner.entries"
+  : >"$batch_dir/fp.tsv"
   rm -f "$batch_dir"/b*.diff "$batch_dir"/b*.files
   : >"$batch_dir/b1.diff"
   : >"$batch_dir/b1.files"
   input_files=0
+  carried_files=0
+  carry_src_head=""
+  if ((use_carry == 1)) && [[ -s "$batch_dir/carry.json" ]]; then
+    carry_src_head="$(jq -r '.headSha // ""' "$batch_dir/carry.json")"
+    while IFS=$'\t' read -r file fp; do
+      [[ -n "$file" ]] && carry_fp["$file"]="$fp"
+    done < <(jq -r '(.files // [])[] | [.file, .fp] | @tsv' "$batch_dir/carry.json")
+  fi
   for file in "${files[@]}"; do
     if ! file_diff="$(git -C "$WORKTREE" diff "$base_sha...$head_sha" -- "$file" 2>/dev/null)"; then
       jq -nc --arg f "$file" '{file: $f, status: "unreadable", evidence: "差分を取得できませんでした（git diffが失敗）"}' >>"$batch_dir/runner.entries"
@@ -410,6 +434,13 @@ plan_batches() {
     size="${#file_diff}"
     if ((size == 0)); then
       jq -nc --arg f "$file" '{file: $f, status: "reviewed", evidence: "差分が空（内容の変更なし）をランナーが確認"}' >>"$batch_dir/runner.entries"
+      continue
+    fi
+    fp="$(diff_fingerprint "$file_diff")"
+    printf '%s\t%s\n' "$file" "$fp" >>"$batch_dir/fp.tsv"
+    # 前回の確認時と差分が同一なら、AIへ渡さず前回の確認を引き継ぐ（#5954）
+    if [[ -n "${carry_fp[$file]:-}" && "${carry_fp[$file]}" == "$fp" ]]; then
+      carried+=("$file")
       continue
     fi
     input_files=$((input_files + 1))
@@ -448,6 +479,108 @@ plan_batches() {
   # 末尾の空のバッチは捨てる
   [[ -s "$batch_dir/b${bi}.files" ]] || { rm -f "$batch_dir/b${bi}.diff" "$batch_dir/b${bi}.files"; bi=$((bi - 1)); }
   batch_count="$bi"
+  ((${#carried[@]} > 0)) || return 0
+  # 全ファイルが引き継ぎになるときは引き継がない（AIへ渡すバッチが0件になり、相互作用の確認の前提が崩れる）
+  if ((input_files == 0)); then
+    plan_batches 0
+    return 0
+  fi
+  carried_files="${#carried[@]}"
+  printf '%s\n' "${carried[@]}" | jq -Rnc --arg sha "${carry_src_head:0:7}" --arg prefix "$CARRY_EVIDENCE_PREFIX" \
+    --slurpfile rec "$batch_dir/carry.json" '
+      ($rec[0].files // [] | map({key: .file, value: .evidence}) | from_entries) as $ev
+      | inputs | select(. != "")
+      | {file: ., status: "reviewed", carried: true,
+         evidence: ("\($prefix)\($sha)）：\($ev[.] // "")" | .[0:480])}' >>"$batch_dir/runner.entries"
+}
+
+# diff_fingerprint <1ファイルの差分>: 差分の指紋（#5954）。`index`行（blobのSHA）は除く——同じ変更でも
+# 前後のコミットでblobが変わらないことはあるが、念のため内容の行だけで比べる
+diff_fingerprint() {
+  printf '%s' "$1" | sed '/^index /d' | sha256sum | cut -c1-32
+}
+
+# carry_record_dir: 引き継ぎの記録の置き場（リポジトリ単位。PR番号はまたぐ）
+carry_record_dir() {
+  printf '%s/carry/%s' "$WORK_ROOT" "${full_name//\//__}"
+}
+
+# prepare_carry <担当:モデル> <確認項目の版>: 引き継ぎ元の記録を`$batch_dir/carry.json`へ固定する（#5954）。
+# 同じ`*.batches`の再実行で引き継ぎ元が変わるとバッチの割り振りが変わり、保存済みのバッチ結果と食い違うので、
+# 一度決めた引き継ぎ元は使い続ける（担当・モデルが変われば`reset_batches_for_assignee`が保存ごと捨てる）。
+# 引き継ぎ元は、担当・モデルと確認項目の版が今回と同じで、今回と別のheadを完走した記録のうち最新のもの
+prepare_carry() {
+  local assignee="$1" ver="$2" rec
+  if [[ "$CARRY_FILES" != "1" ]]; then
+    rm -f "$batch_dir/carry.json"
+    return 0
+  fi
+  if [[ -s "$batch_dir/carry.json" ]]; then
+    jq -e --arg a "$assignee" --arg v "$ver" '.assignee == $a and ((.checklistVersion // "") | tostring) == $v' \
+      "$batch_dir/carry.json" >/dev/null 2>&1 && return 0
+    rm -f "$batch_dir/carry.json"
+  fi
+  # 引き継ぎなしで確認を始めた保存へ、後から引き継ぎ元を足さない（割り振りが変わり保存済みのバッチ結果と食い違う）
+  compgen -G "$batch_dir/r*.json" >/dev/null && return 0
+  while IFS= read -r rec; do
+    [[ -n "$rec" ]] || continue
+    if jq -e --arg a "$assignee" --arg v "$ver" --arg h "$head_sha" \
+      '.assignee == $a and ((.checklistVersion // "") | tostring) == $v and .headSha != $h and ((.files // []) | length) > 0' \
+      "$rec" >/dev/null 2>&1; then
+      cp "$rec" "$batch_dir/carry.json"
+      return 0
+    fi
+  done < <(ls -1t "$(carry_record_dir)"/*.json 2>/dev/null || true)
+}
+
+# write_carry_record <担当:モデル> <まとめた結果>: 完走した確認から、次のheadへ引き継げるファイルを記録する（#5954）。
+# 残すのは根拠つきの`reviewed`で、**そのファイルに指摘が無い**ものだけ（指摘のあったファイルは次回も読み直す）。
+# 引き継いだファイルの根拠は接頭辞を外して元の根拠を残す（引き継ぎを重ねても接頭辞が積み上がらない）
+write_carry_record() {
+  local assignee="$1" merged="$2" out d keep="$KEEP_CARRY_RECORDS" n=0
+  [[ "$CARRY_FILES" == "1" && -s "$batch_dir/fp.tsv" ]] || return 0
+  d="$(carry_record_dir)"
+  mkdir -p "$d"
+  out="$d/${head_sha:0:12}.json"
+  jq -c --arg a "$assignee" --arg v "${checklist_version:-}" --arg h "$head_sha" --arg b "$base_sha" --arg pr "$pr_number" \
+    --arg prefix "$CARRY_EVIDENCE_PREFIX" --arg wt "$WORKTREE" --rawfile fps "$batch_dir/fp.tsv" "$JQ_NPATH"'
+    ($fps | split("\n") | map(select(. != "") | split("\t") | {key: .[0], value: .[1]}) | from_entries) as $fp
+    | ([ (.findings // [])[] | (.file // "") | npath($wt) | select(. != "") ] | unique) as $flagged
+    | {assignee: $a, checklistVersion: $v, headSha: $h, baseSha: $b, prNumber: ($pr | tonumber? // null),
+       checks: (.checks // []),
+       files: [ (.fileReviews // [])[]
+         | select(.status == "reviewed" and ((.evidence // "") | tostring | test("\\S")))
+         | select($fp[.file] != null and (.file as $f | $flagged | index($f) | not))
+         | {file, fp: $fp[.file],
+            evidence: ((.evidence | tostring) | sub("^" + $prefix + "[0-9a-f]+）："; "") | .[0:480])} ]}' \
+    <<<"$merged" >"$out.tmp" 2>/dev/null && mv "$out.tmp" "$out" || rm -f "$out.tmp"
+  find "$d" -maxdepth 1 -name '*.json' -mtime +3 -delete 2>/dev/null || true
+  [[ "$keep" =~ ^[0-9]+$ ]] && ((keep >= 1)) || keep=1
+  while IFS= read -r out; do
+    [[ -n "$out" ]] || continue
+    n=$((n + 1))
+    ((n > keep)) && rm -f "$out"
+  done < <(ls -1t "$d"/*.json 2>/dev/null || true)
+  return 0
+}
+
+# carry_integration_text: 引き継ぎがある回の、相互作用の確認への追加の指示（#5954）。
+# バッチの`checks`は変更ファイル分だけの確認なので、前回の最終`checks`と合わせたリリース全体の判定をここで出させる
+carry_integration_text() {
+  ((carried_files > 0)) && [[ -s "$batch_dir/carry.json" ]] || return 0
+  printf '\n## 前回の確認を引き継いだファイル\n\n'
+  printf '次の%dファイルは、前回の確認（head %s）から差分が変わっていないため、今回のバッチへ載せず前回の確認を引き継いでいます。\n' \
+    "$carried_files" "${carry_src_head:0:7}"
+  jq -r 'select(.carried == true) | "- \(.file)"' "$batch_dir/runner.entries" | head -n 300
+  printf '\n### 前回の確認項目の結果（引き継いだファイルを含むリリース全体での判定）\n\n'
+  jq -r '(.checks // [])[] | "- `\(.id)` \(.status): \((.evidence // "") | tostring | .[0:300])"' "$batch_dir/carry.json"
+  cat <<'RULES'
+
+**バッチごとの`checks`は、今回バッチへ載せた（差分が変わった）ファイルだけの確認です。** `checks`は、上の前回の結果（引き継いだファイルの分）と
+今回のバッチの結果を合わせた**リリース全体の判定**として、確認項目すべてについて出力してください。
+今回変わったファイルが、引き継いだファイルの前提（呼び出し元・型・API・設定）を崩していないかは、作業ディレクトリのコードを読んで確かめます。
+前回が未確認だった項目は、今回確認できたときだけ確認済みにし、確認できなければ未確認のまま根拠を書きます。
+RULES
 }
 
 # batch_coverage_text <バッチ番号>: そのバッチの対象とファイル別の実績の出し方
@@ -833,7 +966,8 @@ merge_batch_results() {
   jq -sc --argjson pending "$pending" --argjson targets "$targets_json" \
     --argjson fileReviews "$file_reviews" --argjson inputFiles "$input_files" --argjson batches "$batch_count" \
     --argjson reused "$reused" --argjson rerun "$rerun" --argjson intReused "$int_reused" \
-    --argjson nb "${#batch_results[@]}" --argjson idxs "$idxs_json" --argjson supFindings "$sup_findings" '
+    --argjson nb "${#batch_results[@]}" --argjson idxs "$idxs_json" --argjson supFindings "$sup_findings" \
+    --argjson carried "${carried_files:-0}" --arg carrySha "${carry_src_head:0:7}" '
     . as $rs
     | def uniq_by_key: group_by([((.title // "") | ascii_downcase | gsub("[\\s\\p{P}\\p{S}]"; "")), .file]) | map(sort_by(if .blocking == false then 1 else 0 end) | .[0]);
       def has_ev: (.evidence // "") | tostring | test("\\S");
@@ -842,7 +976,9 @@ merge_batch_results() {
     | ($rs[$nb:]) as $ir
     | {
       state: (if any($rs[]; .state == "needs_check") or any($rs[], {findings: $supFindings}; (.findings // []) | any(.blocking == true)) then "needs_check" else "passed" end),
-      summary: ([ $rs | to_entries[] | . as $e | ($e.value.summary // "") | select(. != "") | "[\(if $e.key < $nb then "バッチ\($idxs[$e.key])" else "相互作用の確認" end)] \(.[0:1500])" ] | join("\n") | .[0:19000]),
+      summary: ((if $carried > 0 then ["[引き継ぎ] \($carried)ファイルは前回（\($carrySha)）の確認を引き継ぎました（差分が同一）。"] else [] end)
+        + [ $rs | to_entries[] | . as $e | ($e.value.summary // "") | select(. != "") | "[\(if $e.key < $nb then "バッチ\($idxs[$e.key])" else "相互作用の確認" end)] \(.[0:1500])" ]
+        | join("\n") | .[0:19000]),
       checklistVersion: ([ $rs[] | .checklistVersion // empty ] | first),
       checklistVersionStamped: (if any($rs[]; .checklistVersionStamped == true) then true else null end),
       checks: (
@@ -861,6 +997,11 @@ merge_batch_results() {
                evidence: ("[相互作用の確認] \($ic.evidence)"
                  + (if $ic.status != "unconfirmed" and ($open | length) > 0 then "／バッチ側の未確認: \($open | join(" / "))" else "" end) | .[0:1400]),
                source: ($ic.source // "current")}
+            elif $carried > 0 then
+              # 引き継ぎがある回のバッチの`checks`は変更ファイル分だけの確認。前回分と統合した判定が無ければ確認済みにしない（#5954）
+              {id: $id, status: "unconfirmed",
+               evidence: ("引き継いだファイル分の確認が統合されていません（相互作用の確認がこの項目を報告していません）"
+                 + (if ($open | length) > 0 then "／バッチ側の未確認: \($open | join(" / "))" else "" end) | .[0:1400])}
             else
               if ($open | length) > 0 then
                   {id: $id, status: "unconfirmed", evidence: ($open | join(" / ") | .[0:1400])}
@@ -893,6 +1034,9 @@ merge_batch_results() {
       pendingBatches: $pending,
       reusedBatches: $reused,
       rerunBatches: $rerun,
+      # 前回の確認を引き継いだファイル数（#5954）。サーバーの`normalizeCoverage`は読まない（ランナーの記録用）。
+      # 引き継いだファイルも`fileReviews`には根拠つきの`reviewed`で載るが、`inputFiles`には数えない
+      carriedFiles: (if $carried > 0 then $carried else null end),
       integrationReused: (if $batches > 1 then $intReused else null end)
     }
     | with_entries(select(.value != null))' "${all_results[@]}"
@@ -1182,10 +1326,12 @@ main() {
   rm -f "$diff_list" "$diff_err"
   batch_dir="$WORK_ROOT/${repo}-${pr_number}-${base_sha:0:12}-${head_sha:0:12}-${DIFF_BUDGET_BYTES}-f${MAX_FILES_PER_BATCH}.batches"
   mkdir -p "$batch_dir"
-  reset_batches_for_assignee "$agent:$([[ "$agent" == "codex" ]] && printf '%s' "$codex_model" || printf '%s' "$claude_model")"
+  local assignee_key
+  assignee_key="$agent:$([[ "$agent" == "codex" ]] && printf '%s' "$codex_model" || printf '%s' "$claude_model")"
+  reset_batches_for_assignee "$assignee_key"
   touch "$batch_dir"
   prune_batch_dirs
-  plan_batches
+  # バッチの割り振り（`plan_batches`）は、引き継ぎ元を確認項目の版で選ぶため、版を取得した後に行う（#5954）
   # 保存済みの結果は、証跡が更新されていれば証跡に依存するものだけ再評価する（#4632）。
   # 同じSHAでも、前回が統合検証の実行中に作った「未確認」を新しい証跡の下で使い続けない
   evidence_fp="$(evidence_fingerprint "$full_name" "$pr_number" "$base_sha" "$head_sha")"
@@ -1214,8 +1360,12 @@ main() {
     evidence_fp="${evidence_fp}:tok-$(shared_token_generation "$shared_matched" | sha256sum | cut -c1-16)"
   fi
   host_fp="$(runner_host_fingerprint "$full_name" "$head_sha")"
+  prepare_carry "$assignee_key" "${checklist_version:-}"
+  plan_batches
   invalidate_stale_batches "$evidence_fp" "$checklist_version" "$host_fp"
   reuse_note="${assignee_note}${reuse_note}"
+  ((carried_files > 0)) &&
+    reuse_note+="（前回から差分が変わっていない${carried_files}ファイルは前回（${carry_src_head:0:7}）の確認を引き継ぎ、${input_files}ファイルを確認します）"
   mkdir -p "$WORK_ROOT"
   local fix_files_file="$WORK_ROOT/${repo}-${pr_number}-${head_sha:0:12}.fixfiles"
   local fix_diff_file="$WORK_ROOT/${repo}-${pr_number}-${head_sha:0:12}.fixdiff"
@@ -1440,6 +1590,8 @@ main() {
   # 全バッチが済んだら、バッチをまたぐ相互作用を別に確認する（バッチごとの合格の単純集計で済ませない）
   local need_integration=0 int_file="$batch_dir/rint.json" int_reused=false
   ((batch_count > 1)) && need_integration=1
+  # 引き継ぎがある回は、残りが1バッチでも必ず確認する（バッチの`checks`は変更ファイル分だけで、前回分との統合はここで行う。#5954）
+  ((carried_files > 0)) && need_integration=1
   # バッチを1つでも今回確認したら、相互作用の確認もやり直す（保存済みの相互作用は古いバッチ結果に基づく）
   ((executed > 0)) && rm -f "$int_file" "${int_file%.json}.fp" "${int_file%.json}.hfp"
   if ((need_integration == 1)) && [[ -s "$int_file" ]] && jq -e 'type == "object"' "$int_file" >/dev/null 2>&1; then
@@ -1450,6 +1602,7 @@ main() {
     release_progress_set review 2 "$RUNNING_MESSAGE" "" "$total_files"
     review_report running "$RUNNING_MESSAGE"
     integration_coverage_text >"$part_dir/coverage"
+    carry_integration_text >>"$part_dir/coverage"
     integration_digest_text >"$part_dir/diff"
     build_prompt "$prompt_file" || {
       finish failed "レビュー用のプロンプトを準備できませんでした（AI CLIは起動していません）" \
@@ -1492,6 +1645,8 @@ main() {
       + (if $deny == "" then {} else {fullReviewReason: $deny} end)' <<<"$merged_json")" ||
     { finish failed "全体レビューの結果を整形できませんでした" "$(diag_payload parse_failed "" "" finalize)"; return 0; }
   rm -rf "$part_dir"
+  # 全バッチを確認し終えた回だけ、次のheadへ引き継げる確認を記録する（#5954）
+  ((remaining == 0)) && write_carry_record "$assignee_key" "$merged_json"
   # 保存は完走後も残す（#4767）。同じ対象の再評価・再実行が、確認済みのバッチを再利用できるようにする。
   # 掃除は次の起動の`prune_batch_dirs`（期限・件数）が行う
   finish succeeded "全体レビューを完了しました" "$ai_json"
