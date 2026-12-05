@@ -13,6 +13,10 @@
 # 再実行の前に呼び出し元が確かめたい・戻したいものは`CLAUDE_CREDIT_BEFORE_RETRY`にコマンドで渡す
 # （非0で終われば再実行せず、1回目の失敗のまま返す）。
 #
+# 1回目が`--output-format json`で費用（`total_cost_usd`）を返していたら、やり直しの`--max-budget-usd`は
+# その分を引いた残りにし（残りが無ければ再実行しない）、`CLAUDE_CREDIT_SPENT_FILE`があれば1回目の費用を
+# 書き出す。標準出力は2回目のものだけになるので、費用を記録する呼び出し元はこれを足す（#5945）。
+#
 # クレジットで実行したセッションIDは`sessions`へ残し、`scripts/lib/session-usage.sh`が
 # モデル名へ`api-credit/`を付ける（サブスクの利用枠の換算から除くため）。
 #
@@ -58,10 +62,19 @@ ANTHROPIC_API_KEY="$key" claude --session-id "$session_id" "$@" <"$tmp/in" >"$tm
 if (( rc != 0 && rc != 124 && rc != 137 && rc != 143 )) &&
   { tail -n 20 "$tmp/out"; tail -n 20 "$tmp/err"; } | grep -qiE "$FAILURE_PATTERN"; then
   printf '%s\n' "$(( $(date +%s) + COOLDOWN_SECONDS ))" >"$STATE_DIR/unavailable-until"
-  if [[ -z "${CLAUDE_CREDIT_BEFORE_RETRY:-}" ]] || bash -c "$CLAUDE_CREDIT_BEFORE_RETRY" >&2; then
+  spent="$(jq -r '.total_cost_usd | numbers' "$tmp/out" 2>/dev/null | tail -n 1)"
+  args=("$@")
+  affordable=1
+  for (( i = 0; i + 1 < ${#args[@]}; i++ )); do
+    [[ -n "$spent" && "${args[i]}" == "--max-budget-usd" ]] || continue
+    args[i + 1]="$(awk -v b="${args[i + 1]}" -v s="$spent" 'BEGIN { printf "%.4f", b - s }')"
+    awk -v r="${args[i + 1]}" 'BEGIN { exit !(r > 0) }' || affordable=0
+  done
+  if (( affordable )) && { [[ -z "${CLAUDE_CREDIT_BEFORE_RETRY:-}" ]] || bash -c "$CLAUDE_CREDIT_BEFORE_RETRY" >&2; }; then
+    [[ -z "$spent" || -z "${CLAUDE_CREDIT_SPENT_FILE:-}" ]] || printf '%s\n' "$spent" >"$CLAUDE_CREDIT_SPENT_FILE"
     echo "claude-credit: APIクレジットで実行できないためサブスク枠で実行し直します（終了コード ${rc}）" >&2
     rc=0
-    claude "$@" <"$tmp/in" || rc=$?
+    claude "${args[@]}" <"$tmp/in" || rc=$?
     exit "$rc"
   fi
   echo "claude-credit: 再実行の条件を満たさないため、このまま終了します" >&2

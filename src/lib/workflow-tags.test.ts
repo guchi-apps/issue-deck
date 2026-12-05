@@ -331,8 +331,17 @@ describe("missingRepairWorkflows", () => {
   it("版上げcallerは新方式へ切り替えられるリポジトリにだけ挙げる（#5938）", () => {
     const files = ["claude-ci-fix.yml", "release-develop-to-main.yml"];
 
-    expect(missingRepairWorkflows("guchi-apps/aide", files)).toContain("release-flow-version.yml");
-    expect(missingRepairWorkflows("guchi-apps/dayspan", files)).not.toContain("release-flow-version.yml");
+    const refs = [{ file: "claude-ci-fix.yml", uses: "workflows/v57", promptsRef: null }];
+
+    expect(missingRepairWorkflows("guchi-apps/aide", files, refs)).toContain("release-flow-version.yml");
+    expect(missingRepairWorkflows("guchi-apps/dayspan", files, refs)).not.toContain("release-flow-version.yml");
+  });
+
+  it("参照タグがv57未満なら版上げcallerを挙げない（#5945）", () => {
+    const files = ["claude-ci-fix.yml", "release-develop-to-main.yml"];
+    const refs = [{ file: "claude-ci-fix.yml", uses: "workflows/v56", promptsRef: null }];
+
+    expect(missingRepairWorkflows("guchi-apps/aide", files, refs)).not.toContain("release-flow-version.yml");
   });
 
   it("無人実行のcallerがあれば、自動修復と自動マージ判定を不足として挙げる", () => {
