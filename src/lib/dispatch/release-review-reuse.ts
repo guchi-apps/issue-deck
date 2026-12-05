@@ -39,7 +39,11 @@ async function decisionCount(target: ReleaseVerificationTarget): Promise<number 
   }
 }
 
-export async function reuseCompletedReleaseReview(target: ReleaseVerificationTarget): Promise<ReleaseReviewReuseOutcome> {
+export async function reuseCompletedReleaseReview(
+  target: ReleaseVerificationTarget,
+  /** 引き継ぎ先の統合検証の状態。記録が無ければnull */
+  { integrationState }: { integrationState: string | null },
+): Promise<ReleaseReviewReuseOutcome> {
   const rows = await db.releaseVerification.findMany({
     where: {
       repoFullName: target.repoFullName,
@@ -92,9 +96,12 @@ export async function reuseCompletedReleaseReview(target: ReleaseVerificationTar
   const decision = decideReleaseReviewReuse({
     assignee,
     // 文脈を読めないときは、判断ありとみなして引き継がない側へ倒す
-    target: targetContext
-      ? { mode: targetContext.mode, decisionCount: targetContext.decisions.length }
-      : { mode: "initial", decisionCount: 1 },
+    target: {
+      ...(targetContext
+        ? { mode: targetContext.mode, decisionCount: targetContext.decisions.length }
+        : { mode: "initial" as const, decisionCount: 1 }),
+      integrationState,
+    },
     candidates,
   });
 

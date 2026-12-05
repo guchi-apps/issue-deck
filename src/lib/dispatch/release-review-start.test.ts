@@ -55,16 +55,28 @@ beforeEach(() => {
 });
 
 describe("requestReleaseReviewAfterIntegration", () => {
-  it("別PRの完了済みの結果を引き継げたら、統合検証を待たず・積まずに終える（#5956）", async () => {
+  it("統合検証が終わっていて別PRの完了済みの結果を引き継げたら、積まずに終える（#5956）", async () => {
     setup({
-      review: { state: "waiting", findings: null },
-      integration: { state: "waiting", createdAt: NOW },
-      verifyJob: { status: "QUEUED", targetHost: "subpc", claimedAt: null },
+      review: { state: "waiting", findings: MARKER },
+      integration: { state: "passed", createdAt: NOW },
+      verifyJob: { status: "SUCCEEDED", targetHost: "subpc", claimedAt: NOW },
     });
     reuse.mockResolvedValue({ reused: true, sourcePrNumber: 5771 });
     expect(await requestReleaseReviewAfterIntegration(target, NOW)).toEqual({ ok: true, outcome: "reused", sourcePrNumber: 5771 });
+    expect(reuse).toHaveBeenCalledWith(target, { integrationState: "passed" });
     expect(requestJob).not.toHaveBeenCalled();
-    expect(verificationUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("統合検証を待つ間は引き継がない（待機の印が付いた記録へ結果を書かない。#5973）", async () => {
+    setup({
+      review: { state: "waiting", findings: MARKER },
+      integration: { state: "waiting", createdAt: NOW },
+      verifyJob: { status: "RUNNING", targetHost: "subpc", claimedAt: NOW },
+    });
+    reuse.mockResolvedValue({ reused: true, sourcePrNumber: 5771 });
+    expect(await requestReleaseReviewAfterIntegration(target, NOW)).toEqual({ ok: true, outcome: "deferred" });
+    expect(await startDeferredReleaseReview(target, NOW)).toEqual({ action: "skipped", reason: "still_waiting" });
+    expect(reuse).not.toHaveBeenCalled();
   });
 
   it("引き継ぎの判定が失敗しても、従来どおり積む", async () => {
