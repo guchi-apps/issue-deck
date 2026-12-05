@@ -3163,6 +3163,43 @@ describe("新方式の公開PR（release/<番号>）の扱い（#5901）", () =>
     expect(repository.releaseGroups.flatMap((group) => group.lanes).some((lane) => lane.key === "issue-10")).toBe(false);
   });
 
+  const laneState = (flow: ReturnType<typeof build>, key: string) =>
+    allLanes(flow.repositories[0]).find((lane) => lane.key === key)?.releaseState;
+
+  it("公開から外した変更はその版で公開済みにせず、developへ戻した後の公開が運ぶ（#5922）", () => {
+    const pullRequests = [work(10, "2026-12-05T03:00:00Z"), publish(20, 5, "2026-12-05T04:00:00Z", "2026-12-05T04:10:00Z")];
+    const status = branchStatus({ droppedByReleasePr: { 20: [10] } });
+    expect(laneState(build({ pullRequests, branchStatuses: [status] }), "issue-10")).toEqual({ kind: "pending" });
+
+    const back = pullRequest({
+      number: 22,
+      title: "公開で外した変更をdevelopへ戻す（release/5）",
+      headRef: "release-fix/5-1",
+      kind: "other",
+      linkedIssueNumber: null,
+      state: "closed",
+      merged: true,
+      mergedAt: "2026-12-05T04:20:00Z",
+    });
+    const next = publish(23, 6, "2026-12-05T05:00:00Z", "2026-12-05T05:10:00Z");
+    expect(laneState(build({ pullRequests: [...pullRequests, back, next], branchStatuses: [status] }), "issue-10")).toMatchObject({
+      kind: "released",
+      pullRequestNumber: 23,
+    });
+  });
+
+  it("本番の版は、後からmainへ入ったhotfixの版まで進める（#5922）", () => {
+    const pullRequests = [
+      publish(20, 5, "2026-12-05T04:00:00Z", "2026-12-05T04:10:00Z"),
+      publish(30, 6, "2026-12-05T05:00:00Z", "2026-12-05T05:10:00Z", true),
+    ];
+    const flow = build({
+      pullRequests,
+      branchStatuses: [branchStatus({ releasedVersionByPr: { 20: "1.2.0", 30: "1.2.1" } })],
+    });
+    expect(flow.repositories[0].release.latestVersion).toBe("1.2.1");
+  });
+
   it("開いている公開PRと同期PRの扱い: 公開PRはレーンにせず、開いた同期PRは残す", () => {
     const flow = build({
       pullRequests: [publish(40, 8, "2026-12-05T06:00:00Z", null), sync(41, null)],

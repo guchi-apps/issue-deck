@@ -443,7 +443,10 @@ function LastPublication({
   titleOf: (number: number) => string | null;
 }) {
   const done = publication.status === "done";
-  const pulls = publication.contents.pullRequests;
+  // 進行中の「公開するPR」と同じく、リリース用ブランチのPRは出さず、外したPRは件数に数えない（#5922）
+  const system = new Set(publication.systemPullRequests);
+  const pulls = publication.contents.pullRequests.filter((n) => !system.has(n));
+  const dropped = new Set(publication.droppedPullRequests);
   return (
     <div
       className={cn(
@@ -463,11 +466,13 @@ function LastPublication({
       </p>
       {done && pulls.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-muted-foreground">公開した内容（{pulls.length}件）</summary>
+          <summary className="cursor-pointer text-muted-foreground">公開した内容（{pulls.filter((n) => !dropped.has(n)).length}件）</summary>
           <ul className="mt-1 flex flex-col gap-0.5">
             {pulls.map((number) => (
               <li key={number} className="break-words">
-                <span className="text-muted-foreground">#{number}</span> {titleOf(number) ?? ""}
+                <span className="text-muted-foreground">#{number}</span>{" "}
+                <span className={cn(dropped.has(number) && "text-muted-foreground line-through")}>{titleOf(number) ?? ""}</span>
+                {dropped.has(number) && <span className="ml-1.5 text-muted-foreground">（公開から除外）</span>}
               </li>
             ))}
           </ul>

@@ -11,6 +11,7 @@ import {
   PUBLISH_VERSION_REUSABLE_PATH,
   PUBLISH_VERSION_WORKFLOW,
   publishCallerRefMissingMessage,
+  readDroppedPullRequests,
   supportsPublishFlow,
 } from "@/lib/publish-flow/branch";
 import { autoFixRounds, FIX_COST_LIMIT_USD, MAX_AUTO_FIX_ROUNDS, spentFixCost } from "@/lib/publish-flow/fix-decide";
@@ -40,12 +41,6 @@ function readContents(value: unknown): Pick<PublicationView, "contents" | "syste
     contents: { pullRequests: numbers(record.pullRequests), issues: numbers(record.issues) },
     systemPullRequests: numbers(record.systemPullRequests),
   };
-}
-
-/** 取り込み済みの「変更を外す」修正の指示文（`fix.ts`が`#番号`で並べる）から、外したPRを読む */
-function readDroppedPullRequests(fixes: readonly { mode: string; status: string; instruction: string }[]): number[] {
-  const dropped = fixes.filter((f) => f.mode === "drop" && f.status === "applied");
-  return [...new Set(dropped.flatMap((f) => Array.from(f.instruction.matchAll(/#(\d+)/g), (m) => Number(m[1]))))];
 }
 
 export async function loadPublishFlowView(repositoryFullName: string): Promise<PublishFlowView> {

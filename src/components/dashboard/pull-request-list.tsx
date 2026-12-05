@@ -24,7 +24,7 @@ import { groupPullRequestsByRepository } from "@/lib/pull-request-list";
 import { derivePrimaryState, type PrimaryStateTone } from "@/lib/pull-request-primary-state";
 import { getPullRequestView } from "@/lib/pull-request-views";
 import { resolvePullRequestJourney } from "@/lib/release-journey";
-import { isPublishPullRequest } from "@/lib/pull-request-publication";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
 import { publishScreenHref } from "@/lib/publish-flow/branch";
 import { getRepoColor } from "@/lib/repo-color";
 import { cn } from "@/lib/utils";

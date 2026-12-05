@@ -4,7 +4,7 @@ import {
   releaseVersionFromTitle,
   resolveDeployState,
 } from "@/lib/branch-flow";
-import { isHotfixPublishPullRequest } from "@/lib/publish-flow/branch";
+import { findCarryingRelease, isHotfixPublishPullRequest, publishReapplyTitle } from "@/lib/publish-flow/branch";
 import type { BranchFlowDeployRun } from "@/types/branch-flow";
 import type { PullRequestDeployStatus } from "@/types/pull-request";
 
@@ -26,6 +26,13 @@ export type MainMergedPullRequest = {
   createdAt: string;
   /** mainへマージされた時刻（ISO8601） */
   mergedAt: string;
+};
+
+/** 新方式の公開1件ぶんの記録（`Publication`） */
+export type ReleasePublication = {
+  pullRequestNumber: number;
+  version: string | null;
+  droppedPullRequests: number[];
 };
 
 /** その変更を本番へ運んだリリース。判定に使わないフィールドは持たない */
@@ -66,6 +73,9 @@ export function resolvePullRequestDeployStatus({
   releases,
   deployRun,
   developContentInMain = false,
+  repositoryFullName,
+  publications = [],
+  developPullRequests = [],
   now,
 }: {
   pullRequest: DeployTargetPullRequest;
@@ -78,6 +88,11 @@ export function resolvePullRequestDeployStatus({
    * 分からない場合はfalse（＝従来どおりの判定）。
    */
   developContentInMain?: boolean;
+  repositoryFullName: string;
+  /** 新方式の公開の記録（#5922）。公開PRのタイトルには版が無く、外した変更もここからしか分からない */
+  publications?: readonly ReleasePublication[];
+  /** developへマージ済みのPR。公開から外した変更が戻った時点を引くのに使う（外した公開がある場合だけ要る） */
+  developPullRequests?: readonly { title: string; mergedAt: string }[];
   now: number;
 }): PullRequestDeployStatus | null {
   if (!pullRequest.merged || pullRequest.mergedAt === null) return null;
@@ -87,10 +102,33 @@ export function resolvePullRequestDeployStatus({
   );
 
   // mainをbaseとするPR（リリースPR自身・main直マージ）は、自分のマージがそのままmain到達になる。
-  const carrier =
-    pullRequest.baseRef === MAIN_BRANCH
-      ? { number: pullRequest.number, title: pullRequest.title, mergedAt: pullRequest.mergedAt }
-      : findCarrier(sorted, pullRequest.mergedAt);
+  let carrier: ReleaseCarrier | null;
+  let dropped = false;
+  if (pullRequest.baseRef === MAIN_BRANCH) {
+    carrier = { number: pullRequest.number, title: pullRequest.title, mergedAt: pullRequest.mergedAt };
+  } else {
+    // hotfixの公開はmainの先端から切るのでdevelopの作業を運ばない（#5901）
+    const found = findCarryingRelease({
+      releases: sorted
+        .filter((release) => !isHotfixPublishPullRequest({ ...release, repositoryFullName, baseRef: MAIN_BRANCH }))
+        .map((release) => ({
+          ...release,
+          pullRequestNumber: release.number,
+          frozenAt: new Date(releaseContentFrozenAt(release)).getTime(),
+        })),
+      workNumber: pullRequest.number,
+      mergedAt: new Date(pullRequest.mergedAt).getTime(),
+      droppedByReleasePr: Object.fromEntries(publications.map((row) => [row.pullRequestNumber, row.droppedPullRequests])),
+      reappliedAt: (branch) => {
+        const back = developPullRequests.find((item) => item.title === publishReapplyTitle(branch));
+        return back ? new Date(back.mergedAt).getTime() : null;
+      },
+    });
+    // 外された後、戻した記録が無いまま次のリリースが出ていれば、どちらとも言わない（#5922）
+    if (!found.release && found.dropped && found.laterReleases) return null;
+    carrier = found.release;
+    dropped = !found.release && found.dropped;
+  }
 
   if (carrier === null) {
     // mainへのマージを1件も取れていない場合は、developで止まっているのか、取得範囲より
@@ -101,7 +139,7 @@ export function resolvePullRequestDeployStatus({
     // しか無いのに中身はすべてmainにある。**どの版が運んだかは言えない**ので版は出さず、
     // 本番へ届いていることだけを言う（ブランチ画面の`unknown`＝「どの版で本番へ出たか特定
     // できない変更」と同じ扱い）。
-    if (developContentInMain) {
+    if (developContentInMain && !dropped) {
       return {
         kind: "deployed",
         version: null,
@@ -117,7 +155,10 @@ export function resolvePullRequestDeployStatus({
     };
   }
 
-  const version = releaseVersionFromTitle(carrier.title);
+  const version =
+    releaseVersionFromTitle(carrier.title) ??
+    publications.find((row) => row.pullRequestNumber === carrier.number)?.version ??
+    null;
   const latest = sorted[sorted.length - 1];
 
   // 運び手より後のリリースが既にmainへ入っている場合、この変更はその時点の本番に含まれている。
@@ -147,27 +188,6 @@ export function resolvePullRequestDeployStatus({
     releasePullRequestNumber: carrier.number,
     deployRunUrl: state.htmlUrl,
   };
-}
-
-/**
- * developへ入った後、最初に内容を凍結したリリース（＝その変更を運んだリリース）を探す（#2489）。
- *
- * **マージ時刻ではなく凍結時刻で比べる。** ブランチ画面（`resolveReleaseState`）と同じ
- * `releaseContentFrozenAt`を通すので、2つの画面で結論がずれない。
- */
-function findCarrier(
-  sortedReleases: MainMergedPullRequest[],
-  mergedAtIso: string,
-): ReleaseCarrier | null {
-  const mergedAt = new Date(mergedAtIso).getTime();
-  return (
-    sortedReleases.find(
-      (release) =>
-        // hotfixの公開はmainの先端から切るのでdevelopの作業を運ばない（#5901）
-        !isHotfixPublishPullRequest({ ...release, baseRef: MAIN_BRANCH }) &&
-        new Date(releaseContentFrozenAt(release)).getTime() > mergedAt,
-    ) ?? null
-  );
 }
 
 /**

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
+import { readDroppedPullRequests } from "@/lib/publish-flow/branch";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { lookupBranchRefs } from "@/lib/github/branches-api";
@@ -108,6 +109,12 @@ async function handleGET() {
     repositories.map((repository) => repository.fullName),
   );
 
+  // 公開から外した変更（#5922）。読めなければ外していないものとして出す
+  const droppedByRepository = await loadDroppedByReleasePr(repositories.map((repository) => repository.fullName)).catch((error) => {
+    console.error("[GET /api/branch-flow] dropped pull request lookup failed", error);
+    return new Map<string, Record<number, number[]>>();
+  });
+
   // 開いたPRに載らない候補（作成中・マージ後）の記録（#5076）。PR一覧の`releaseChecks`と同じ形で渡し、
   // ブランチ画面が同じ工程として追う。読めなければ載せない（開いた候補PRの工程は`releaseChecks`から出る）
   const detachedByRepository = await loadDetachedRcFacts(repositories.map((repository) => repository.fullName)).catch((error) => {
@@ -155,6 +162,7 @@ async function handleGET() {
           developHeadOid: lookup.developHeadOid,
           releasedVersion: releasedVersionByRepository.get(repository.fullName) ?? null,
           releasedVersionByPr: releasedVersionByPrByRepository.get(repository.fullName),
+          droppedByReleasePr: droppedByRepository.get(repository.fullName),
           releaseRc: detachedByRepository.get(repository.fullName) ?? null,
         };
       } catch (error) {
@@ -236,6 +244,26 @@ async function loadReleasedVersionsByPr(
     }
   } catch (error) {
     console.error("[GET /api/branch-flow] released version by PR lookup failed", error);
+  }
+  return byRepository;
+}
+
+/** リポジトリごとに、公開PR番号→その公開から外したPR番号を返す（#5922） */
+async function loadDroppedByReleasePr(repositoryFullNames: string[]): Promise<Map<string, Record<number, number[]>>> {
+  const byRepository = new Map<string, Record<number, number[]>>();
+  const rows = await db.publication.findMany({
+    where: {
+      repositoryFullName: { in: repositoryFullNames },
+      pullRequestNumber: { not: null },
+      fixes: { some: { mode: "drop", status: "applied" } },
+    },
+    select: { repositoryFullName: true, pullRequestNumber: true, fixes: { select: { mode: true, status: true, instruction: true } } },
+  });
+  for (const row of rows) {
+    if (row.pullRequestNumber === null) continue;
+    const table = byRepository.get(row.repositoryFullName) ?? {};
+    table[row.pullRequestNumber] = readDroppedPullRequests(row.fixes);
+    byRepository.set(row.repositoryFullName, table);
   }
   return byRepository;
 }

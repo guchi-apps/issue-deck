@@ -57,17 +57,70 @@ export function publishPullRequestTitle(kind: "hotfix" | string, branch: string)
   return `${kind === "hotfix" ? HOTFIX_PUBLISH_PULL_REQUEST_TITLE_PREFIX : PUBLISH_PULL_REQUEST_TITLE_PREFIX}${branch}`;
 }
 
-/** 新方式の公開PR（`release/<番号>`→main）か。通常公開・hotfixの両方 */
-export function isPublishPullRequest(pullRequest: { baseRef: string; headRef: string }): boolean {
-  return pullRequest.baseRef === "main" && isPublishBranch(pullRequest.headRef);
+/**
+ * 新方式の公開PR（`release/<番号>`→main）か。通常公開・hotfixの両方。
+ * 対象外のリポジトリの`release/<数字>`は公開の工程が見ないので、公開PRとして扱わない（#5922）
+ */
+export function isPublishPullRequest(pullRequest: { repositoryFullName: string; baseRef: string; headRef: string }): boolean {
+  return supportsPublishFlow(pullRequest.repositoryFullName) && pullRequest.baseRef === "main" && isPublishBranch(pullRequest.headRef);
 }
 
 /**
  * 修正だけの公開（hotfix）のPRか。hotfixはmainの先端から切るのでdevelopの作業を運ばない（#5901）。
  * 判定はissue-deckが付けるタイトルの接頭辞（`publishPullRequestTitle`）で行う
  */
-export function isHotfixPublishPullRequest(pullRequest: { baseRef: string; headRef: string; title: string }): boolean {
+export function isHotfixPublishPullRequest(pullRequest: {
+  repositoryFullName: string;
+  baseRef: string;
+  headRef: string;
+  title: string;
+}): boolean {
   return isPublishPullRequest(pullRequest) && pullRequest.title.startsWith(HOTFIX_PUBLISH_PULL_REQUEST_TITLE_PREFIX);
+}
+
+/** 公開で外した変更をdevelopへ戻すPRのタイトル（`fix.ts`が作る）。戻った時点を引くのにも使う */
+export function publishReapplyTitle(branch: string): string {
+  return `公開で外した変更をdevelopへ戻す（${branch}）`;
+}
+
+/** 取り込み済みの「変更を外す」修正の指示文（`fix.ts`が`#番号`で並べる）から、外したPRを読む */
+export function readDroppedPullRequests(fixes: readonly { mode: string; status: string; instruction: string }[]): number[] {
+  const dropped = fixes.filter((f) => f.mode === "drop" && f.status === "applied");
+  return [...new Set(dropped.flatMap((f) => Array.from(f.instruction.matchAll(/#(\d+)/g), (m) => Number(m[1]))))];
+}
+
+/**
+ * developへ`mergedAt`に入った作業を本番へ運んだリリースを探す。凍結がその作業より後の最初のリリースが運ぶが、
+ * 「公開から外した」リリースは運び手にしない（#5922）。外した変更はdevelopへ戻すPRがマージされてから
+ * 凍結したリリースが運ぶ。
+ *
+ * @param releases mainへマージ済みのリリース。マージが古い順
+ * @returns 運び手が無ければ`release: null`。`dropped`は外されたまま運ばれていないこと
+ */
+export function findCarryingRelease<T extends { pullRequestNumber: number; headRef: string; frozenAt: number }>({
+  releases,
+  workNumber,
+  mergedAt,
+  droppedByReleasePr,
+  reappliedAt,
+}: {
+  releases: readonly T[];
+  workNumber: number;
+  mergedAt: number;
+  /** 公開PR番号→その公開から外したPR番号 */
+  droppedByReleasePr?: Record<number, number[]> | null;
+  /** そのリリースブランチで外した変更がdevelopへ戻った時刻。戻っていなければnull */
+  reappliedAt: (branch: string) => number | null;
+}): { release: T; dropped: false } | { release: null; dropped: boolean; laterReleases: boolean } {
+  let since = mergedAt;
+  for (const [index, release] of releases.entries()) {
+    if (release.frozenAt <= since) continue;
+    if (!droppedByReleasePr?.[release.pullRequestNumber]?.includes(workNumber)) return { release, dropped: false };
+    const back = reappliedAt(release.headRef);
+    if (back === null) return { release: null, dropped: true, laterReleases: index < releases.length - 1 };
+    since = back;
+  }
+  return { release: null, dropped: since !== mergedAt, laterReleases: false };
 }
 
 /** 版上げを行うworkflow。run名は対象のブランチと前提のSHAを含み、起動した実行をここから引く */

@@ -139,6 +139,8 @@ export type RepositoryBranchStatus = {
    * 古い応答には無い
    */
   releasedVersionByPr?: Record<number, string>;
+  /** 新方式の公開PR番号→その公開から外したPR番号（#5922）。古い応答には無い */
+  droppedByReleasePr?: Record<number, number[]>;
   /**
    * 開いたPRに載らない新方式の候補（作成を受け付けてPRができるまで・mainへマージした後の本番反映と稼働確認。#5076）。
    * 該当が無ければnull。古い応答には無い

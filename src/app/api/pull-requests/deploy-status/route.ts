@@ -15,7 +15,9 @@ import { fetchLatestDeployWorkflowRun } from "@/lib/github/release-api";
 import {
   resolvePullRequestDeployStatus,
   type MainMergedPullRequest,
+  type ReleasePublication,
 } from "@/lib/pull-request-deploy";
+import { readDroppedPullRequests } from "@/lib/publish-flow/branch";
 import type { PullRequestDeployStatusResponse } from "@/types/pull-request";
 
 export function GET(request: NextRequest) {
@@ -96,8 +98,18 @@ async function handleGET(request: NextRequest) {
       },
       releases,
       deployRun,
+      repositoryFullName: repository.fullName,
+      publications: await loadPublications(repository.fullName),
+      developPullRequests: [] as { title: string; mergedAt: string }[],
       now: Date.now(),
     };
+    // 外した変更が戻った時点は、このPRを外した公開があるときだけ取りに行く（#5922）
+    if (input.publications.some((row) => row.droppedPullRequests.includes(number))) {
+      const developPullRequests = await fetchClosedPullRequestsForBase(owner, repo, "develop", token);
+      input.developPullRequests = developPullRequests.flatMap((item) =>
+        item.merged_at === null ? [] : [{ title: item.title, mergedAt: item.merged_at }],
+      );
+    }
     let status = resolvePullRequestDeployStatus(input);
 
     // 「本番未反映」と言い切る前に、developの中身がmainに入りきっていないかだけ確かめる
@@ -122,6 +134,24 @@ async function handleGET(request: NextRequest) {
       { error: "github_api_error", message: githubApiErrorMessage(error) },
       { status: 502 },
     );
+  }
+}
+
+/** 新方式の公開の記録（版・外した変更）。読めなければ版無しで出す */
+async function loadPublications(repositoryFullName: string): Promise<ReleasePublication[]> {
+  try {
+    const rows = await db.publication.findMany({
+      where: { repositoryFullName, pullRequestNumber: { not: null } },
+      select: { pullRequestNumber: true, version: true, fixes: { select: { mode: true, status: true, instruction: true } } },
+    });
+    return rows.flatMap((row) =>
+      row.pullRequestNumber === null
+        ? []
+        : [{ pullRequestNumber: row.pullRequestNumber, version: row.version, droppedPullRequests: readDroppedPullRequests(row.fixes) }],
+    );
+  } catch (error) {
+    console.warn(`[GET /api/pull-requests/deploy-status] publications ${repositoryFullName}:`, error);
+    return [];
   }
 }
 
