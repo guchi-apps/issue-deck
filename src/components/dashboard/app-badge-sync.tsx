@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 
 import { useNotificationState } from "@/components/dashboard/notification-state";
+import { useAppBadgeIncludeRelease } from "@/hooks/use-app-badge-include-release";
 import { computeAppBadgeCount } from "@/lib/app-badge-count";
 import { isNativeApp, nativePushBridge } from "@/lib/native-push";
 
@@ -14,6 +15,7 @@ type BadgeNavigator = Navigator & {
 /**
  * PWAのアプリアイコンのバッジへ確認待ち件数を出す（#3433）。iOSアプリ内ではネイティブへ渡す（#5203）。描画はしない。
  * フッターの3タブの合計で、ホームとブランチに共通するPRは1件として数える。
+ * 「リリース」の未確認は設定で外せる（#5961）。
  * 非対応のブラウザでは何もしない。
  */
 export function AppBadgeSync({
@@ -24,11 +26,13 @@ export function AppBadgeSync({
   checkUserPullRequestIds: readonly string[];
 }) {
   const { releaseMergePending, releaseUncheckedCount } = useNotificationState();
+  const [includeReleaseUnchecked] = useAppBadgeIncludeRelease();
   const count = computeAppBadgeCount({
     checkUserCount,
     checkUserPullRequestIds,
     mergePending: releaseMergePending,
     releaseUncheckedCount,
+    includeReleaseUnchecked,
   });
 
   useEffect(() => {

@@ -9,11 +9,13 @@ export type AppBadgeCountInput = {
   mergePending: ReleaseMergePendingCounts | null;
   /** 「リリース」タブの未確認件数。未取得はnull */
   releaseUncheckedCount: number | null;
+  /** リリース未確認を数えるか（端末ごとの設定・#5961） */
+  includeReleaseUnchecked: boolean;
 };
 
 /**
  * PWAのアプリアイコンのバッジに出す件数（#3433）。フッターの「ホーム」「ブランチ」「リリース」
- * の3つのバッジの合計。
+ * の3つのバッジの合計。設定で外した場合は「リリース」を足さない（#5961）。
  *
  * リリースPR（develop→main）は「ホーム」の確認待ちにも「ブランチ」のマージ待ちにも入るので、
  * 両方に現れるPRは1件として数える（ブランチ側から引く）。
@@ -23,9 +25,12 @@ export function computeAppBadgeCount({
   checkUserPullRequestIds,
   mergePending,
   releaseUncheckedCount,
+  includeReleaseUnchecked,
 }: AppBadgeCountInput): number {
   const homePullRequestIds = new Set(checkUserPullRequestIds);
   const branchOnly = (mergePending?.pullRequestIds ?? []).filter((id) => !homePullRequestIds.has(id));
 
-  return checkUserCount + branchOnly.length + (releaseUncheckedCount ?? 0);
+  const releaseCount = includeReleaseUnchecked ? (releaseUncheckedCount ?? 0) : 0;
+
+  return checkUserCount + branchOnly.length + releaseCount;
 }

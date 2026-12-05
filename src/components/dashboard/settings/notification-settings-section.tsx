@@ -4,6 +4,7 @@ import { Bell, Laptop, Send, Smartphone } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useAppBadgeIncludeRelease } from "@/hooks/use-app-badge-include-release";
 import { useNativeBadge } from "@/hooks/use-native-badge";
 import { useNativePush } from "@/hooks/use-native-push";
 import { usePushKindPreferences } from "@/hooks/use-push-kind-preferences";
@@ -138,6 +139,8 @@ function WebPushSettings() {
         {message && <p className="text-xs text-emerald-700 dark:text-emerald-400">{message}</p>}
         {error && <p className="text-xs text-destructive">{error}</p>}
       </div>
+
+      <WebAppBadgeSettings />
 
       <PushKindPreferences />
 
@@ -357,10 +360,80 @@ function NativePushSettings() {
   );
 }
 
-/** iOSアプリのアイコンのバッジ（確認待ち件数）のオン・オフ。この端末だけに効く（#5203） */
+function describeBadgeTotal(includeRelease: boolean) {
+  return includeRelease
+    ? "確認待ち・マージ待ち・リリース未確認の合計を出します。"
+    : "確認待ち・マージ待ちの合計を出します。";
+}
+
+/** バッジに「リリース未確認」を数えるかのスイッチ（#5961）。この端末だけに効く */
+function IncludeReleaseSwitch({
+  checked,
+  onChange,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <div className="min-w-0">
+        <p className="text-sm">リリース未確認も数える</p>
+        <p className="text-xs text-muted-foreground">
+          オフにすると、確認待ち・マージ待ちだけを数えます。
+        </p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label="バッジにリリース未確認も数える"
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={`relative ml-auto h-[22px] w-[38px] shrink-0 rounded-full transition-colors disabled:opacity-50 ${
+          checked ? "bg-emerald-600" : "bg-muted-foreground/40"
+        }`}
+      >
+        <span
+          className={`absolute top-[2px] size-[18px] rounded-full bg-white transition-all ${
+            checked ? "left-[18px]" : "left-[2px]"
+          }`}
+        />
+      </button>
+    </div>
+  );
+}
+
+/** ブラウザ・PWAのアイコンのバッジ。非対応のブラウザには出さない（#5961） */
+function WebAppBadgeSettings() {
+  const isSupported = useSyncExternalStore(
+    subscribeNothing,
+    () => "setAppBadge" in navigator,
+    () => false,
+  );
+  const [includeRelease, setIncludeRelease] = useAppBadgeIncludeRelease();
+  if (!isSupported) return null;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-sm font-medium">アプリアイコンのバッジ</p>
+      <div className="flex flex-col gap-2 border-b pb-4 last:border-b-0">
+        <p className="text-xs text-muted-foreground">
+          ホーム画面やDockに追加したアプリのアイコンに、{describeBadgeTotal(includeRelease)}
+          この端末だけに効きます。
+        </p>
+        <IncludeReleaseSwitch checked={includeRelease} onChange={setIncludeRelease} />
+      </div>
+    </div>
+  );
+}
+
+/** iOSアプリのアイコンのバッジのオン・オフと数える対象。この端末だけに効く（#5203） */
 function AppBadgeSettings({ openSettings }: { openSettings: () => void }) {
   const { status, error, setEnabled } = useNativeBadge();
   const isOn = status?.enabled === true;
+  const [includeRelease, setIncludeRelease] = useAppBadgeIncludeRelease();
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -368,9 +441,9 @@ function AppBadgeSettings({ openSettings }: { openSettings: () => void }) {
       <div className="flex flex-col gap-2 border-b pb-4 last:border-b-0">
         <div className="flex items-center gap-2.5">
           <div className="min-w-0">
-            <p className="text-sm">確認待ちの件数を表示</p>
+            <p className="text-sm">件数を表示</p>
             <p className="text-xs text-muted-foreground">
-              ホーム画面のアイコンに、確認待ち・マージ待ち・リリース未確認の合計を出します。この端末だけに効きます。
+              ホーム画面のアイコンに、{describeBadgeTotal(includeRelease)}この端末だけに効きます。
             </p>
           </div>
           <button
@@ -390,6 +463,13 @@ function AppBadgeSettings({ openSettings }: { openSettings: () => void }) {
               }`}
             />
           </button>
+        </div>
+        <div className="border-l-2 pl-3">
+          <IncludeReleaseSwitch
+            checked={includeRelease}
+            onChange={setIncludeRelease}
+            disabled={!isOn}
+          />
         </div>
         {isOn && status?.permission === "denied" && (
           <div className="flex flex-wrap items-center gap-2">
