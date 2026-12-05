@@ -6,7 +6,7 @@ import { GithubReferenceLink } from "@/components/dashboard/github-reference-lin
 import { Button } from "@/components/ui/button";
 import { useIosTestflight, type IosTestflightRun } from "@/hooks/use-ios-testflight";
 import { formatDateTime } from "@/lib/format-date-time";
-import type { IosRunVerdict, IosStageState } from "@/lib/ios-testflight-status";
+import { isIosDistributionJudging, type IosRunVerdict, type IosStageState, type IosStageStatus } from "@/lib/ios-testflight-status";
 
 export const STATE_LABEL: Record<IosStageState, string> = {
   success: "成功",
@@ -26,7 +26,7 @@ export const STATE_CLASS: Record<IosStageState, string> = {
   unknown: "text-muted-foreground",
 };
 
-function verdictText(verdict: IosRunVerdict): { text: string; className: string } {
+function verdictText(verdict: IosRunVerdict, stages: readonly IosStageStatus[]): { text: string; className: string } {
   switch (verdict.kind) {
     case "delivered":
       return { text: "TestFlightへ配布済み", className: "text-green-700 dark:text-green-400" };
@@ -38,6 +38,9 @@ function verdictText(verdict: IosRunVerdict): { text: string; className: string 
         className: "text-destructive font-semibold",
       };
     case "running":
+      if (isIosDistributionJudging(stages)) {
+        return { text: "iOS更新の要否を判定中", className: "text-muted-foreground" };
+      }
       return { text: "iOS配布を実行中", className: "text-blue-700 dark:text-blue-400" };
     default:
       return { text: "結果を判定できません（実行を開くと確認できます）", className: "text-muted-foreground" };
@@ -45,7 +48,7 @@ function verdictText(verdict: IosRunVerdict): { text: string; className: string 
 }
 
 export function RunRow({ run }: { run: IosTestflightRun }) {
-  const verdict = verdictText(run.verdict);
+  const verdict = verdictText(run.verdict, run.stages);
   return (
     <div className="flex flex-col gap-1 rounded border bg-background/60 px-2 py-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">

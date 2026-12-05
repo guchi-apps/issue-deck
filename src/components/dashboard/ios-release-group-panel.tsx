@@ -23,6 +23,8 @@ import { formatMonthDayTime } from "@/lib/format-date-time";
 import { buildIosDistributionFixIssueDraft, type IosDistributionFixIssueDraft } from "@/lib/ios-distribution-failure";
 import {
   describeIosDistributionHeadline,
+  findActiveIosRun,
+  isIosDistributionJudging,
   judgeIosReleasePanel,
   type IosDispatchBlock,
   type IosDistributionHeadline,
@@ -242,7 +244,11 @@ export function IosReleaseGroupPanel({
       );
       break;
     case "running":
-      label = <span className="text-blue-700 dark:text-blue-400">TestFlightへ配布中</span>;
+      label = isIosDistributionJudging(state.stages) ? (
+        <span className="text-muted-foreground">iOS更新の要否を判定中</span>
+      ) : (
+        <span className="text-blue-700 dark:text-blue-400">TestFlightへ配布中</span>
+      );
       break;
     case "failed":
       label = (
@@ -260,7 +266,7 @@ export function IosReleaseGroupPanel({
 
   // この版の実行。内訳に出すのはこれと実行中のものだけで、前の版の結果は出さない（見出しと食い違う。#5788）
   const shaRun = data.runs.find((run) => run.headSha === sha);
-  const detailRun = state.kind === "running" ? data.runs.find((run) => run.status !== "completed") : shaRun;
+  const detailRun = state.kind === "running" ? findActiveIosRun(data.runs) : shaRun;
   const trackedIssue = data.trackedIssue ?? null;
   const failedRun = state.kind === "failed" ? shaRun : undefined;
   function draftFixIssue() {

@@ -66,6 +66,15 @@ describe("getWebviewIosRepository", () => {
     expect(repo?.launchUrl).toBe("https://asset.gucchii.com/");
   });
 
+  it("car-careもWebView型のiOSアプリを持つリポジトリとして返す（#5982）", () => {
+    const repo = getWebviewIosRepository("guchi-apps/car-care");
+    expect(repo?.appLabel).toBe("car-care");
+    expect(repo?.xcodeProjectPath).toBe("ios/CarCare.xcodeproj");
+    expect(repo?.command).toContain("cd ~/apps/car-care");
+    expect(repo?.command).toContain("open ios/CarCare.xcodeproj");
+    expect(repo?.launchUrl).toBe("https://car.gucchii.com/");
+  });
+
   it("リリース通知の起動用URLは各アプリの本番ドメイン上のHTTPS（#5049）", () => {
     expect(getWebviewIosRepository("guchi-apps/yoteiflow")?.launchUrl).toBe("https://dayspan.gucchii.com/calendar");
     for (const name of ["kurashio", "yoteiflow", "aide", "morrow", "issue-deck", "work-relay", "asset-manager"]) {

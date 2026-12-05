@@ -757,6 +757,11 @@ pushトリガーは当然`develop`のものになる。**ジョブが対象コ�
   [`lib/webview-ios-repos.ts`](../../src/lib/webview-ios-repos.ts)に固定リストで持つ
   （`device-build-repos.ts`と同じ判断。単に`ios/`フォルダがあるだけの対象外リポジトリを
   誤って拾わないため）
+- **iOSアプリのリポジトリを足すときに触る場所**（#5982）: このリスト（配布状況・手動配布・失敗の自動起票・
+  リリース通知）、`lib/ios-extensions.ts`の`IOS_EXTENSION_REPOSITORY_NAMES`（拡張の一覧）、
+  `lib/release-verification-config.ts`の`macBuildCheck`・`macScriptDistributed`（リリース検証のMacビルド）、
+  `scripts/ios-precheck.conf`（事前検証）。画面のテストには「iOSの無いリポジトリ」の例を使うものがあるため、
+  足したリポジトリが例になっていないかを`pnpm test`で確かめる
 - **Web側の変更か`ios/`側の変更かは自動判定しない。** `ReleaseStatus`には変更ファイルの情報が
   無く、判定にはGitHub compare APIの追加呼び出しが要る（1回の取得で既に7〜8回消費している）。
   「Webだけ更新（再ビルド不要）」と「アプリ本体の入れ直し（Xcode操作が要る）」の2種類の手順を
@@ -778,6 +783,9 @@ kurashioとyoteiflow（yoteiflow#961・#3737。kurashioと同じ契約）は`ios
   含まれる語（日英）で推定する**（`lib/ios-testflight-status.ts`）。ワークフローの構成は向こうが決めるため、
   当たらない段階は「—」（不明）で、成功と偽らない。ステップ名を変えるときはここの正規表現も見る
 - 更新不要でビルドを作らなかったrunは「iOS更新は不要と判定」と表示し、失敗と区別する
+- **未完了のrunは「判定中」と「配布中」を分ける**（#5980）。判定より後の段階がすべて不明かスキップの間は
+  判定中（`isIosDistributionJudging`）。署名ジョブは判定の完了までジョブ一覧に現れず、ジョブ名
+  「署名・ビルド・アップロード」は作成直後から`upload`段階の`pending`になる
 - **ステップサマリー（`$GITHUB_STEP_SUMMARY`）はGitHub REST APIで取れない**ため本文は出さず、runへのリンクで
   代える。スキップ理由を画面に出したいときは、判定ジョブが`::notice::`で理由を出力する
 - **失敗したまま止まったiOS配布は、issue-deckが巡回して`[iOS配布失敗]`Issueとして起票する**（#3745。起票のみで自動修正はしない）。仕様は[auto-repair.md](auto-repair.md)「iOS配布の失敗も同じ形で起票する」

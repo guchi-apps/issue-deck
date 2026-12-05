@@ -1253,6 +1253,11 @@ describe("軽量バッチ（#5958）", { timeout: 60_000 }, () => {
     write("app.json", '{\n  "version": "1.0.0",\n  "deps": []\n}\n');
     write("src/a.ts", "export const a = 1;\n");
     write("src/b.ts", "export const b = 1;\n");
+    write("app/c.py", "c = 1\n");
+    write("src/d.ts", "export const d = 1;\n");
+    write("src/e.ts", "export const e = 1;\n");
+    write("src/f/index.ts", "export const f = 1;\n");
+    write("src/g.ts", "export const g = 1;\n");
     git("add", ".");
     git("commit", "-qm", "base2");
     base = git("rev-parse", "HEAD");
@@ -1299,6 +1304,25 @@ describe("軽量バッチ（#5958）", { timeout: 60_000 }, () => {
     expect(prompt).toContain("種類: changelog・docs・test・version");
     const listed = prompt.split("次のファイルの差分をこのバッチへ載せました:\n")[1].split("\n\n")[0].split("\n");
     expect(listed.map((l) => l.replace(/^- /, "")).sort()).toEqual(Object.keys(lightKinds()).sort());
+  });
+
+  // テストと本体の名前が一致しない構成でも、本体が変わったテストは本体のバッチで読む（#5981）
+  it("対の本体が変わっていないと確かめられないテストは、軽量バッチへ回さない", () => {
+    write("src/f/index.ts", "export const f = 2;\n");
+    write("src/d.test.ts", 'import { a } from "./a";\n');
+    write("src/e.test.ts", 'run("bash scripts/../src/a.ts --check");\n');
+    write("src/g.test.ts", 'import { f } from "@/f";\n');
+    write("tests/test_b.py", "from app import a\n");
+    write("src/a-behavior.test.ts", "expect(1).toBe(1);\n");
+    git("add", ".");
+    git("commit", "-qm", "head3");
+    head = git("rev-parse", "HEAD");
+    const { status } = runReview();
+    expect(status).toBe("succeeded");
+    expect(Object.entries(lightKinds()).filter(([, kind]) => kind === "test").map(([file]) => file).sort()).toEqual([
+      "src/b.test.ts",
+      "tests/test_c.py",
+    ]);
   });
 
   it("軽量バッチの指摘も他のバッチと同じく集約し、止める指摘なら要確認にする", () => {

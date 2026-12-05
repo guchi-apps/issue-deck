@@ -288,6 +288,26 @@ export type IosReleasePanelState =
   | { kind: "ready" };
 
 /**
+ * 実行中のrunが、まだiOS更新の要否を判定している段階か（#5980）。判定より後の段階が動き出す
+ * （待ち・実行中・完了・失敗）までは判定中とする。更新不要で後の段階がスキップされて終わる直前も判定中。
+ * 完了済みのrunには使わない。
+ */
+export function isIosDistributionJudging(stages: readonly IosStageStatus[]): boolean {
+  return !stages.some((stage) => stage.key !== "detect" && stage.state !== "unknown" && stage.state !== "skipped");
+}
+
+/**
+ * 表示に使う実行中のrun（無ければundefined）。runはconcurrencyで直列化されるため、順番待ちの新しいrunより
+ * 配布まで進んでいるrunを優先する（#5980。配布しているのに「判定中」と出さないため）。
+ */
+export function findActiveIosRun<T extends { status: string; stages: readonly IosStageStatus[] }>(
+  runs: readonly T[],
+): T | undefined {
+  const active = runs.filter((run) => run.status !== "completed");
+  return active.find((run) => !isIosDistributionJudging(run.stages)) ?? active[0];
+}
+
+/**
  * 束のiOS配布欄の表示状態（#3644）。
  *
  * - 配布済みはタグで決まる（古い束にも効く）
@@ -298,7 +318,7 @@ export type IosReleasePanelState =
  */
 export function judgeIosReleasePanel(input: IosReleasePanelInput): IosReleasePanelState {
   if (input.deliveredBuild !== null) return { kind: "delivered", buildNumber: input.deliveredBuild };
-  const active = input.runs.find((run) => run.status !== "completed");
+  const active = findActiveIosRun(input.runs);
   if (active) return { kind: "running", stages: active.stages };
   if (!input.isMainTip) return { kind: "stale" };
   const latest = input.runs.find((run) => run.headSha === input.sha);
@@ -343,7 +363,7 @@ export function isIosDistributionPending(state: IosReleasePanelState | null): bo
   return state.kind === "running" || state.kind === "awaiting-web" || state.kind === "failed" || state.kind === "ready";
 }
 
-/** 畳んだ行に「iOS配布中」を出すか（#3806）。配布のworkflowが実行中（`running`）のときだけtrue */
+/** 畳んだ行に実行中のバッジを出すか（#3806）。配布のworkflowが実行中（`running`。判定中を含む）のときだけtrue */
 export function isIosDistributionRunning(state: IosReleasePanelState | null): boolean {
   return state?.kind === "running";
 }
@@ -386,6 +406,9 @@ export function describeIosDistributionHeadline(
         stages: runStages,
       };
     case "running": {
+      if (isIosDistributionJudging(state.stages)) {
+        return { tone: "idle", text: "更新の要否を判定中", stages: state.stages };
+      }
       const index = state.stages.findIndex((stage) => stage.state === "running");
       const current = index >= 0 ? state.stages[index] : undefined;
       return {

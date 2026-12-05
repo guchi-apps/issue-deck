@@ -94,7 +94,7 @@ INTEGRATION_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_INTEGRATION_EFFORT:-}"
 # 同じ候補でheadが変わるたびに約170ファイルを丸ごと読み直しており、前後で差分が同一のファイルが85〜98%あった。
 # 費用の大半（キャッシュ書き込み・読み出し）は差分の読み込みなので、読む量そのものを減らす
 CARRY_FILES="${ISSUE_DECK_RELEASE_REVIEW_CARRY_FILES:-1}"
-# 中身の軽いファイル（docs・Markdown・更新履歴・版の行だけの変更・対になる本体が変わっていないテスト）を、本体と別の
+# 中身の軽いファイル（docs・Markdown・更新履歴・版の行だけの変更・対になる本体が変わっていないと確かめられたテスト）を、本体と別の
 # 「軽量バッチ」へ分け、軽いモデルで確認するか（#5958。1で分ける・0で従来どおり全ファイルを同じモデルで確認する）。
 # 振り分けはパスと差分の形だけで機械的に決める（`light_file_kind`。AIに重さを判定させる段はそれ自体に費用がかかる）
 LIGHT_FILES="${ISSUE_DECK_RELEASE_REVIEW_LIGHT_FILES:-1}"
@@ -107,6 +107,8 @@ LIGHT_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_LIGHT_EFFORT:-}"
 CHANGELOG_PATH_RE='(^|/)(changelog|release-notes|updates?-history)[^/]*$'
 # コードとして読み込まれる拡張子（更新履歴の名前でも軽量にしない。#5958）
 CODE_EXT_RE='\.(ts|tsx|js|jsx|mjs|cjs|py|sh|rb|go|rs|swift|kt|java|php|vue|svelte)$'
+# テストのファイルのパス（小文字にしたパスへ当てる）。`is_test_path`と`write_test_pair_index`が使う
+TEST_PATH_RE='\.(test|spec)\.[a-z0-9]+$|(^|/)__tests__/|^(tests?|e2e)/|(^|/)test_[^/]+\.py$|_test\.(py|go)$'
 # 引き継いだファイルの根拠の固定の接頭辞（画面・調査・テストで拾う。後ろに`<SHA7>）：`が続く）
 CARRY_EVIDENCE_PREFIX="前回の確認を引き継ぎ（差分同一・"
 # 引き継ぎの記録（`$WORK_ROOT/carry/<owner__repo>/<head12>.json`）を残す件数。期限は`*.batches`と同じ3日
@@ -454,11 +456,12 @@ plan_batches() {
   carry_src_head=""
   light_files=0
   light_batches=0
-  # テストの対になる本体（同じ名前の、テストでない変更ファイル）を引けるようにする（#5958）
+  # テストの対になる本体（同じ名前の、テストでない変更ファイル）を引けるようにする（#5958・#5981）
   if [[ "$LIGHT_FILES" == "1" ]]; then
     for file in "${files[@]}"; do
       is_test_path "$file" || src_stems["$(path_stem "$file")"]=1
     done
+    write_test_pair_index
   fi
   if ((use_carry == 1)) && [[ -s "$batch_dir/carry.json" ]]; then
     carry_src_head="$(jq -r '.headSha // ""' "$batch_dir/carry.json")"
@@ -578,8 +581,7 @@ pack_file_diff() {
 is_test_path() {
   local p="${1,,}"
   [[ "$p" == *"/__snapshots__/"* ]] && return 1
-  [[ "$p" =~ \.(test|spec)\.[a-z0-9]+$ || "$p" =~ (^|/)__tests__/ || "$p" =~ ^(tests?|e2e)/ ||
-    "$p" =~ (^|/)test_[^/]+\.py$ || "$p" =~ _test\.(py|go)$ ]]
+  [[ "$p" =~ $TEST_PATH_RE ]]
 }
 
 # path_stem <パス>: テストと本体を対にするための名前（ファイル名の最初の`.`より前を小文字にし、`test_`・`_test`・`_spec`を除く）。
@@ -594,6 +596,51 @@ path_stem() {
   printf '%s' "$b"
 }
 
+# write_test_pair_index: テストと本体の対を確かめる材料を`$batch_dir`へ作る（#5981）。名前の一致だけでは、テストと本体の
+# 名前が違う構成で、本体が変わったテストが軽量バッチへ回るため。
+# - `repo.stems`: headにある本体（テストでないコードファイル）の名前。対の本体が実在すると確かめられないテストは軽くしない
+# - `changed-refs.re`: このリリースで変わった本体を、テストの中身が参照している形（import・ファイル名・パス）。
+#   `index`・`mod`・`__init__`は親ディレクトリ名でも引く
+write_test_pair_index() {
+  local file p stem key exts="${CODE_EXT_RE#'\.('}"
+  exts="${exts%')$'}"
+  git -C "$WORKTREE" ls-tree -r --name-only "$head_sha" 2>/dev/null | tr '[:upper:]' '[:lower:]' |
+    grep -E -- "$CODE_EXT_RE" | grep -vE -- "$TEST_PATH_RE" |
+    sed -e 's#.*/##' -e 's/\..*//' -e 's/^test_//' -e 's/_test$//' -e 's/_spec$//' |
+    sort -u >"$batch_dir/repo.stems" || : >"$batch_dir/repo.stems"
+  : >"$batch_dir/changed-refs.re"
+  for file in "${files[@]}"; do
+    p="${file,,}"
+    is_test_path "$file" && continue
+    [[ "$p" =~ $CODE_EXT_RE ]] || continue
+    stem="$(path_stem "$file")"
+    local -a keys=("$stem")
+    if [[ "$stem" =~ ^(index|mod|__init__)$ && "$p" == */* ]]; then
+      key="${p%/*}"
+      keys+=("${key##*/}")
+    fi
+    for key in "${keys[@]}"; do
+      key="$(sed 's/[][\.*^$+?(){}|]/\\&/g' <<<"$key")"
+      # 引用符で閉じるimport・パス／拡張子付きのファイル名／Python・複数名のimport行
+      printf '%s\n' \
+        "(/|[\"'\`])${key}(\\.[a-z0-9_-]+)*[\"'\`]" \
+        "(^|[^a-z0-9_-])${key}(\\.[a-z0-9_-]+)*\\.(${exts})([^a-z0-9_]|\$)" \
+        "^[[:space:]]*(from|import)([[:space:]]+|[[:space:]].*[ .,(])${key}([ .,)]|\$)" >>"$batch_dir/changed-refs.re"
+    done
+  done
+}
+
+# is_unchanged_pair_test <パス> <名前>: 対の本体が変わっていないと確かめられるテストか（#5981）。名前の対が変更ファイルに
+# 無いことは呼び出し元が見る。ここでは、同じ名前の本体が実在し、テストの中身（削除されたテストは変更前）が
+# 変わった本体を参照していないことを確かめる。読めないときは確かめられないので偽
+is_unchanged_pair_test() {
+  local file="$1" content
+  grep -qxF -- "$2" "$batch_dir/repo.stems" || return 1
+  content="$(git -C "$WORKTREE" show "$head_sha:$file" 2>/dev/null)" ||
+    content="$(git -C "$WORKTREE" show "$base_sha:$file" 2>/dev/null)" || return 1
+  ! grep -qiEf "$batch_dir/changed-refs.re" <<<"$content"
+}
+
 # 版の行（`"version": "…"`・iOSの`MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`・TOMLの`version = "…"`）。awkの正規表現
 VERSION_LINE_RE='^[+-][[:space:]]*("version"[[:space:]]*:[[:space:]]*"[^"]*",?|(MARKETING_VERSION|CURRENT_PROJECT_VERSION)[[:space:]]*=[[:space:]]*"?[^";[:space:]]+"?;?|version[[:space:]]*=[[:space:]]*"[^"]*")[[:space:]]*$'
 
@@ -604,8 +651,8 @@ VERSION_LINE_RE='^[+-][[:space:]]*("version"[[:space:]]*:[[:space:]]*"[^"]*",?|(
 # - changelog: 更新履歴（`release-finalize.ts`の`CHANGELOG_PATTERN`と同じ名前）のうち、コードの拡張子でないもの
 # - docs: `docs/`配下と、Markdown（`.md`・`.mdx`・`.markdown`。`requirements.txt`のような依存の一覧と紛れる`.txt`は含めない）
 # - version: JSON・TOML・iOSの設定で、変更行がすべて版の行のもの（依存やスクリプトの変更が混ざれば本体）
-# - test: テストのファイルで、対になる本体（同じ名前のテストでない変更ファイル）がこのリリースで変わっていないもの。
-#   本体と一緒に変わったテストは、期待値の書き換えで本体の挙動の変化を隠しうるので本体と同じバッチで読む
+# - test: テストのファイルで、対になる本体がこのリリースで変わっていないと確かめられるもの（同じ名前の変更ファイルが無く、
+#   同じ名前の本体が実在し、中身が変更された本体を参照しない。#5981）。確かめられないテストと、本体と一緒に変わったテストは、期待値の書き換えで本体の挙動の変化を隠しうるので本体と同じバッチで読む
 light_file_kind() {
   local file="$1" diff="$2" p="${1,,}"
   local -n stems_ref="$3"
@@ -629,8 +676,12 @@ light_file_kind() {
     printf 'version'
     return 0
   fi
-  if is_test_path "$file" && [[ -z "${stems_ref[$(path_stem "$file")]:-}" ]]; then
-    printf 'test'
+  if is_test_path "$file"; then
+    local stem
+    stem="$(path_stem "$file")"
+    if [[ -z "${stems_ref[$stem]:-}" ]] && is_unchanged_pair_test "$file" "$stem"; then
+      printf 'test'
+    fi
   fi
   return 0
 }
