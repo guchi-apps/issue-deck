@@ -608,7 +608,8 @@ write_test_pair_index() {
   exts="${exts%')$'}"
   git -C "$WORKTREE" ls-tree -r --name-only "$head_sha" 2>/dev/null | tr '[:upper:]' '[:lower:]' |
     grep -E -- "$CODE_EXT_RE" | grep -vE -- "$TEST_PATH_RE" |
-    sed -e 's#.*/##' -e 's/\..*//' -e 's/^test_//' -e 's/_test$//' -e 's/_spec$//' |
+    # `path_stem`と同じ名前にする（`.eslintrc.js`のように空になるときはファイル名全体。#5996）
+    awk '{ n = $0; sub(/.*\//, "", n); s = n; sub(/\..*/, "", s); sub(/^test_/, "", s); sub(/_test$/, "", s); sub(/_spec$/, "", s); print (s == "" ? n : s) }' |
     sort -u >"$batch_dir/repo.stems" || : >"$batch_dir/repo.stems"
   : >"$batch_dir/changed-refs.re"
   for file in "${files[@]}"; do
