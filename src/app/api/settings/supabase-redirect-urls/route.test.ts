@@ -118,6 +118,23 @@ describe("PATCH", () => {
     );
   });
 
+  it("置換元は形式を問わず、置換後にiOSアプリの戻り先を指定できる", async () => {
+    replaceRedirectUrl.mockResolvedValue(["carcare://auth-callback"]);
+    const res = await PATCH(
+      request("PATCH", { oldUrl: "carcare://old", newUrl: "carcare://auth-callback" }),
+    );
+    expect(res.status).toBe(200);
+    expect(replaceRedirectUrl).toHaveBeenCalledWith("carcare://old", "carcare://auth-callback");
+  });
+
+  it("置換後が受け付けない形式なら400", async () => {
+    const res = await PATCH(
+      request("PATCH", { oldUrl: "https://a.example.com/cb", newUrl: "javascript:alert(1)" }),
+    );
+    expect(res.status).toBe(400);
+    expect(replaceRedirectUrl).not.toHaveBeenCalled();
+  });
+
   it("対象が見つからなければ404", async () => {
     replaceRedirectUrl.mockRejectedValue(new SupabaseManagementApiError(404, "対象のURLが見つかりません"));
     const res = await PATCH(
@@ -142,6 +159,13 @@ describe("DELETE", () => {
     const res = await DELETE(request("DELETE", { url: "https://a.example.com/cb" }));
     expect(res.status).toBe(200);
     expect(removeRedirectUrl).toHaveBeenCalledWith("https://a.example.com/cb");
+  });
+
+  it("登録形式に合わない値も削除できる", async () => {
+    removeRedirectUrl.mockResolvedValue([]);
+    const res = await DELETE(request("DELETE", { url: "com.example.app://login-callback" }));
+    expect(res.status).toBe(200);
+    expect(removeRedirectUrl).toHaveBeenCalledWith("com.example.app://login-callback");
   });
 
   it("PREVIEW_MODEでは403で封じる", async () => {

@@ -4,6 +4,7 @@ import {
   addRedirectUrl,
   listRedirectUrls,
   parseRedirectUrlInput,
+  parseRegisteredRedirectUrl,
   removeRedirectUrl,
   replaceRedirectUrl,
   SupabaseManagementApiError,
@@ -60,6 +61,43 @@ describe("parseRedirectUrlInput", () => {
     );
   });
 
+  it("iOSアプリの戻り先（<スキーム>://auth-callback）を受け付ける", () => {
+    expect(parseRedirectUrlInput("carcare://auth-callback")).toBe("carcare://auth-callback");
+    expect(parseRedirectUrlInput("  com.gucchii.my-app://auth-callback  ")).toBe(
+      "com.gucchii.my-app://auth-callback",
+    );
+  });
+
+  it("auth-callback以外の形の独自スキームはnull", () => {
+    for (const value of [
+      "carcare://",
+      "carcare://other",
+      "carcare://auth-callback/extra",
+      "carcare://auth-callback?next=x",
+      "carcare://auth-callback.example.com",
+      "carcare:auth-callback",
+      "CarCare://auth-callback",
+      "1app://auth-callback",
+      "*://auth-callback",
+      "carcare://auth-callback,evil://auth-callback",
+    ]) {
+      expect(parseRedirectUrlInput(value), value).toBeNull();
+    }
+  });
+
+  it("javascript:やdata:などのスキームはnull", () => {
+    for (const value of [
+      "javascript:alert(1)",
+      "javascript://auth-callback",
+      "data:text/html,x",
+      "data://auth-callback",
+      "file://auth-callback",
+      "vbscript://auth-callback",
+    ]) {
+      expect(parseRedirectUrlInput(value), value).toBeNull();
+    }
+  });
+
   it("http(s)以外・空・文字列以外はnull", () => {
     expect(parseRedirectUrlInput("ftp://example.com")).toBeNull();
     expect(parseRedirectUrlInput("")).toBeNull();
@@ -73,6 +111,19 @@ describe("parseRedirectUrlInput", () => {
       parseRedirectUrlInput("https://a.example.com/cb,https://b.example.com/cb"),
     ).toBeNull();
     expect(parseRedirectUrlInput("https://example.com/cb,")).toBeNull();
+  });
+});
+
+describe("parseRegisteredRedirectUrl", () => {
+  it("登録形式に合わない値も、削除対象・置換元として受け付ける", () => {
+    expect(parseRegisteredRedirectUrl(" com.example.app://login-callback ")).toBe(
+      "com.example.app://login-callback",
+    );
+  });
+
+  it("空・文字列以外はnull", () => {
+    expect(parseRegisteredRedirectUrl("   ")).toBeNull();
+    expect(parseRegisteredRedirectUrl(123)).toBeNull();
   });
 });
 
