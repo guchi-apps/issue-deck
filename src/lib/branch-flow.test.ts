@@ -3094,3 +3094,87 @@ describe("デプロイ状況が分からない間（#5774）", () => {
     expect(loaded.canTriggerDeploy).toBe(true);
   });
 });
+
+describe("新方式の公開PR（release/<番号>）の扱い（#5901）", () => {
+  const work = (number: number, mergedAt: string) =>
+    pullRequest({
+      number,
+      headRef: `issue-${number}`,
+      linkedIssueNumber: number,
+      state: "closed",
+      merged: true,
+      mergedAt,
+    });
+  const publish = (number: number, sequence: number, createdAt: string, mergedAt: string | null, hotfix = false) =>
+    pullRequest({
+      number,
+      title: `${hotfix ? "本番の修正" : "リリース"}: release/${sequence}`,
+      baseRef: "main",
+      headRef: `release/${sequence}`,
+      kind: "other",
+      linkedIssueNumber: null,
+      createdAt,
+      state: mergedAt ? "closed" : "open",
+      merged: mergedAt !== null,
+      mergedAt,
+    });
+  const sync = (number: number, mergedAt: string | null) =>
+    pullRequest({
+      number,
+      title: "mainをdevelopへ戻す",
+      headRef: `release-sync/main-${number}`,
+      kind: "other",
+      linkedIssueNumber: null,
+      state: mergedAt ? "closed" : "open",
+      merged: mergedAt !== null,
+      mergedAt,
+    });
+
+  it("通常公開でmainへ出た作業は公開の束へ入り、後からdevelopへ入った作業だけが未リリースに残る", () => {
+    const flow = build({
+      pullRequests: [
+        work(10, "2026-12-05T03:00:00Z"),
+        work(11, "2026-12-05T05:00:00Z"),
+        publish(20, 5, "2026-12-05T04:27:00Z", "2026-12-05T04:39:00Z"),
+        sync(21, "2026-12-05T04:45:00Z"),
+      ],
+      branchStatuses: [branchStatus({ existingBranches: ["main", "develop", "release/5", "release-sync/main-21"] })],
+    });
+    const repository = flow.repositories[0];
+    const [pending, released] = repository.releaseGroups;
+    expect(pending.mergedAt).toBeNull();
+    expect(pending.lanes.map((lane) => lane.key)).toEqual(["issue-11"]);
+    expect(released.key).toBe("release-20");
+    expect(released.lanes.map((lane) => lane.key)).toEqual(["issue-10"]);
+    // 公開PR・同期PRは作業レーンにならない
+    expect(allLanes(repository).map((lane) => lane.key).sort()).toEqual(["issue-10", "issue-11"]);
+  });
+
+  it("hotfixの公開は作業の運び手にしない", () => {
+    const flow = build({
+      pullRequests: [
+        work(10, "2026-12-05T03:00:00Z"),
+        publish(30, 7, "2026-12-05T04:00:00Z", "2026-12-05T04:10:00Z", true),
+      ],
+    });
+    const repository = flow.repositories[0];
+    expect(repository.releaseGroups.some((group) => group.key === "release-30")).toBe(false);
+    expect(allLanes(repository).map((lane) => lane.key)).toEqual(["issue-10"]);
+    expect(repository.releaseGroups.flatMap((group) => group.lanes).some((lane) => lane.key === "issue-10")).toBe(false);
+  });
+
+  it("開いている公開PRと同期PRの扱い: 公開PRはレーンにせず、開いた同期PRは残す", () => {
+    const flow = build({
+      pullRequests: [publish(40, 8, "2026-12-05T06:00:00Z", null), sync(41, null)],
+    });
+    expect(allLanes(flow.repositories[0]).map((lane) => lane.key)).toEqual(["release-sync/main-41"]);
+  });
+
+  it("ポーリングの起点に公開PR（hotfixを含む）のマージを数える", () => {
+    const merged = latestReleaseMergedAtByRepository([
+      publish(20, 5, "2026-12-05T04:27:00Z", "2026-12-05T04:39:00Z"),
+      publish(30, 6, "2026-12-05T05:00:00Z", "2026-12-05T05:10:00Z", true),
+    ]);
+    expect(merged.get(REPO)).toBe("2026-12-05T05:10:00Z");
+  });
+});

@@ -4,6 +4,7 @@ import {
   releaseVersionFromTitle,
   resolveDeployState,
 } from "@/lib/branch-flow";
+import { isHotfixPublishPullRequest } from "@/lib/publish-flow/branch";
 import type { BranchFlowDeployRun } from "@/types/branch-flow";
 import type { PullRequestDeployStatus } from "@/types/pull-request";
 
@@ -161,7 +162,10 @@ function findCarrier(
   const mergedAt = new Date(mergedAtIso).getTime();
   return (
     sortedReleases.find(
-      (release) => new Date(releaseContentFrozenAt(release)).getTime() > mergedAt,
+      (release) =>
+        // hotfixの公開はmainの先端から切るのでdevelopの作業を運ばない（#5901）
+        !isHotfixPublishPullRequest({ ...release, baseRef: MAIN_BRANCH }) &&
+        new Date(releaseContentFrozenAt(release)).getTime() > mergedAt,
     ) ?? null
   );
 }

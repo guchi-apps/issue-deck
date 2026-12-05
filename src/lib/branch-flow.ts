@@ -1,5 +1,7 @@
 import { getDeviceBuildRepository } from "@/lib/device-build-repos";
 import { isRcReleaseCandidateHeadRef, isReleaseCandidateHeadRef } from "@/lib/release-branch";
+import { isHotfixPublishPullRequest, isPublishBranch, isPublishPullRequest } from "@/lib/publish-flow/branch";
+import { isDevelopSyncHeadRef } from "@/lib/release-develop-sync";
 import { CHECK_USER_LABEL, MANUAL_STEP_LABEL } from "@/lib/github/approval-labels";
 import type { ManualStepReadinessMap } from "@/lib/manual-step-attention";
 import { formatManualStepReference } from "@/lib/manual-step-prerequisites";
@@ -573,13 +575,24 @@ function buildRepository({
     ) ?? null;
 
   const lanePullRequests = pullRequests.filter(
-    (pullRequest) => pullRequest.kind !== "release" && pullRequest.kind !== "version-bump",
+    (pullRequest) =>
+      pullRequest.kind !== "release" &&
+      pullRequest.kind !== "version-bump" &&
+      !isReleasePlumbingPullRequest(pullRequest),
   );
 
   // 実在が確認できた作業ブランチ。PRを持たないものだけがレーンを増やす（PRを持つブランチは
   // PR側から拾えるため）。確認していないブランチについては何も言えないので触れない。
+  // 配管のPR（公開PR・マージ済みの同期PR）のブランチが残っていても、PRの無い作業ブランチとして拾わない（#5901）
+  const plumbingHeadRefs = new Set(
+    pullRequests.filter(isReleasePlumbingPullRequest).map((pullRequest) => pullRequest.headRef),
+  );
   const existingBranches = (branchStatus?.existingBranches ?? []).filter(
-    (name) => name !== MAIN_BRANCH && name !== DEVELOP_BRANCH,
+    (name) =>
+      name !== MAIN_BRANCH &&
+      name !== DEVELOP_BRANCH &&
+      !isPublishBranch(name) &&
+      !(plumbingHeadRefs.has(name) && !lanePullRequests.some((pullRequest) => pullRequest.headRef === name)),
   );
 
   const laneKeys = new Set<string>([
@@ -634,9 +647,13 @@ function buildRepository({
   );
 
   // 本番デプロイの状態は、いちばん新しくmainへ入ったリリースに対してだけ決まる（#1579）
+  // hotfixの公開（#5715）は作業を運ばないが、mainへ入ってデプロイを起こすので、待ちの判定には数える（#5901）
   const deployState = resolveDeployState({
     deployRun,
-    releaseMergedAt: releases.at(-1)?.pullRequest.mergedAt ?? null,
+    releaseMergedAt: latestMergedAt([
+      releases.at(-1)?.pullRequest.mergedAt ?? null,
+      ...pullRequests.filter(isHotfixPublishPullRequest).map((pullRequest) => pullRequest.mergedAt),
+    ]),
     now,
   });
 
@@ -926,7 +943,8 @@ export function releaseContentFrozenAt(release: {
   createdAt: string;
   mergedAt: string | null;
 }): string {
-  return isReleaseCandidateHeadRef(release.headRef)
+  // 新方式の公開ブランチ（`release/<番号>`。#5713）も「公開する」の時点でdevelopを固定している（#5901）
+  return isReleaseCandidateHeadRef(release.headRef) || isPublishBranch(release.headRef)
     ? release.createdAt
     : (release.mergedAt ?? release.createdAt);
 }
@@ -943,7 +961,8 @@ export function latestReleaseMergedAtByRepository(
 ): Map<string, string> {
   const byRepository = new Map<string, string>();
   for (const pullRequest of pullRequests) {
-    if (pullRequest.kind !== "release" || pullRequest.mergedAt === null) continue;
+    // 新方式の公開PR（hotfixを含む）もmainへ入ってデプロイを起こすので数える（#5901）
+    if ((pullRequest.kind !== "release" && !isPublishPullRequest(pullRequest)) || pullRequest.mergedAt === null) continue;
     const current = byRepository.get(pullRequest.repositoryFullName);
     if (current === undefined || current < pullRequest.mergedAt) {
       byRepository.set(pullRequest.repositoryFullName, pullRequest.mergedAt);
@@ -990,7 +1009,7 @@ function collectReleases(
   latestReleasedVersion: string | null = null,
 ): MergedRelease[] {
   const releases = pullRequests
-    .filter((pullRequest) => pullRequest.kind === "release" && pullRequest.mergedAt !== null)
+    .filter((pullRequest) => isWorkCarryingRelease(pullRequest) && pullRequest.mergedAt !== null)
     .map((pullRequest) => ({
       mergedAt: new Date(pullRequest.mergedAt as string).getTime(),
       frozenAt: new Date(releaseContentFrozenAt(pullRequest)).getTime(),
@@ -1002,6 +1021,35 @@ function collectReleases(
   const latest = releases.at(-1);
   if (latest !== undefined && latest.version === null) latest.version = latestReleasedVersion;
   return releases;
+}
+
+/**
+ * developの作業を本番へ運ぶリリースPRか。旧方式のリリースPR・RCに加え、新方式の通常公開
+ * （`release/<番号>`→main。#5713）を含む。**hotfixの公開は含めない**——mainの先端から切るので
+ * developの作業を持たず、運び手にすると未公開の作業まで「公開済み」になる（#5901）
+ */
+function isWorkCarryingRelease(pullRequest: PullRequestSummary): boolean {
+  if (pullRequest.kind === "release") return true;
+  return isPublishPullRequest(pullRequest) && !isHotfixPublishPullRequest(pullRequest);
+}
+
+/**
+ * 作業レーンに出さない、リリースの配管のPR（#5901）。
+ * - 新方式の公開PR（`release/<番号>`→main）。openもマージ済みも、作業ではない
+ * - マージ済みの同期PR（mainをdevelopへ戻す`release-sync/*`）。中身はmainにあるのに、凍結後に
+ *   developへ入るため必ず「未公開」に数えられていた。止まっているものに気付けるよう、openは残す
+ */
+function isReleasePlumbingPullRequest(pullRequest: PullRequestSummary): boolean {
+  if (isPublishPullRequest(pullRequest)) return true;
+  return pullRequest.merged && pullRequest.baseRef === DEVELOP_BRANCH && isDevelopSyncHeadRef(pullRequest.headRef);
+}
+
+function latestMergedAt(values: (string | null)[]): string | null {
+  let latest: string | null = null;
+  for (const value of values) {
+    if (value !== null && (latest === null || new Date(value).getTime() > new Date(latest).getTime())) latest = value;
+  }
+  return latest;
 }
 
 /**

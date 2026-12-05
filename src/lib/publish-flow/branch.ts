@@ -31,6 +31,27 @@ export function isPublishBranch(headRef: string): boolean {
   return /^release\/\d+$/.test(headRef);
 }
 
+/** 公開PR（`release/<番号>`→main）のタイトルの接頭辞。通常公開とhotfix（#5715）で分ける */
+export const PUBLISH_PULL_REQUEST_TITLE_PREFIX = "リリース: ";
+export const HOTFIX_PUBLISH_PULL_REQUEST_TITLE_PREFIX = "本番の修正: ";
+
+export function publishPullRequestTitle(kind: "hotfix" | string, branch: string): string {
+  return `${kind === "hotfix" ? HOTFIX_PUBLISH_PULL_REQUEST_TITLE_PREFIX : PUBLISH_PULL_REQUEST_TITLE_PREFIX}${branch}`;
+}
+
+/** 新方式の公開PR（`release/<番号>`→main）か。通常公開・hotfixの両方 */
+export function isPublishPullRequest(pullRequest: { baseRef: string; headRef: string }): boolean {
+  return pullRequest.baseRef === "main" && isPublishBranch(pullRequest.headRef);
+}
+
+/**
+ * 修正だけの公開（hotfix）のPRか。hotfixはmainの先端から切るのでdevelopの作業を運ばない（#5901）。
+ * 判定はissue-deckが付けるタイトルの接頭辞（`publishPullRequestTitle`）で行う
+ */
+export function isHotfixPublishPullRequest(pullRequest: { baseRef: string; headRef: string; title: string }): boolean {
+  return isPublishPullRequest(pullRequest) && pullRequest.title.startsWith(HOTFIX_PUBLISH_PULL_REQUEST_TITLE_PREFIX);
+}
+
 /** 版上げを行うworkflow。run名は対象のブランチと前提のSHAを含み、起動した実行をここから引く */
 export const PUBLISH_VERSION_WORKFLOW = "release-flow-version.yml";
 
