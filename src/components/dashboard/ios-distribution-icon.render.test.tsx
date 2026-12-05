@@ -10,7 +10,7 @@ import {
 
 const SHA = "abcdef1234567890";
 
-function stub(runStatus: "in_progress" | "completed") {
+function stub(runStatus: "in_progress" | "completed", signState: "running" | "unknown" = "running") {
   const body = {
     available: true,
     latestDeliveredBuild: null,
@@ -27,7 +27,7 @@ function stub(runStatus: "in_progress" | "completed") {
         status: runStatus,
         conclusion: runStatus === "completed" ? "failure" : null,
         verdict: runStatus === "completed" ? { kind: "failed", failedStage: null } : { kind: "running" },
-        stages: [],
+        stages: [{ key: "sign", label: "署名", state: signState, startedAt: null, completedAt: null }],
         notes: [],
       },
     ],
@@ -40,7 +40,7 @@ function Probe({ enabled = true }: { enabled?: boolean }) {
   return (
     <div>
       <IosDistributionIcon pending={state.pending} />
-      {state.running && <IosDistributingBadge />}
+      {state.running && <IosDistributingBadge judging={state.judging} />}
     </div>
   );
 }
@@ -55,6 +55,13 @@ describe("iOS配布中バッジ（#3806）", () => {
     stub("in_progress");
     render(<Probe />);
     expect(await screen.findByText("iOS配布中")).toBeTruthy();
+  });
+
+  it("配布するかを判定している間は「iOS判定中」にする（#5980）", async () => {
+    stub("in_progress", "unknown");
+    render(<Probe />);
+    expect(await screen.findByText("iOS判定中")).toBeTruthy();
+    expect(screen.queryByText("iOS配布中")).toBeNull();
   });
 
   it("実行中でなければバッジを出さない（失敗は斜線アイコンだけ）", async () => {
