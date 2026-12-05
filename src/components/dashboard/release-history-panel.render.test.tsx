@@ -163,7 +163,6 @@ describe("ReleaseHistoryPanel の初期表示（#3170）", () => {
     expect(screen.getByText("v4.78.0")).toBeTruthy();
     expect(screen.queryByText("v4.77.0")).toBeNull();
     expect(screen.queryByText("car-care")).toBeNull();
-    expect(screen.getByText("未確認のリリースを新しい順に並べています")).toBeTruthy();
   });
 
   it("「確認済みも表示」を押すと全件に切り替わり、もう一度押すと未確認だけに戻る", () => {
@@ -470,6 +469,25 @@ describe("ReleaseHistoryPanel の前回の取得結果の表示（#5230）", () 
     renderPanel({ freshness: "partial", fetchedAt: "2026-11-06T05:35:00.000Z", isLoading: true });
     expect(screen.getByRole("status").textContent).toContain("確認対象のリポジトリは最新です");
     expect((screen.getByRole("button", { name: "確認済みにする" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it.each([
+    { freshness: "stale" as const, isLoading: true },
+    { freshness: "partial" as const, isLoading: true },
+    { freshness: "fresh" as const, isLoading: true },
+    { freshness: "fresh" as const, isLoading: false },
+    { freshness: "fresh" as const, isLoading: false, error: "取得に失敗しました (500)" },
+    { freshness: "fresh" as const, isLoading: true, entries: null },
+  ])("どの状態でも高さ固定の状態行を1つ置く（#5994: %o）", (props) => {
+    renderPanel({ fetchedAt: "2026-11-06T05:35:00.000Z", ...props });
+    expect(screen.getByTestId("release-history-status-line").className).toContain("h-6");
+  });
+
+  it("失敗は状態行に出し、「詳細」で全文を読める（#5994）", () => {
+    renderPanel({ error: "取得に失敗しました (500)", iosStatusError: "iOS配布の状況を取得できませんでした。" });
+    expect(screen.getByRole("alert").textContent).toContain("取得に失敗しました (500)");
+    fireEvent.click(screen.getByRole("button", { name: "詳細" }));
+    expect(screen.getByText("iOS配布の状況を取得できませんでした。")).toBeTruthy();
   });
 
   it("すべて最新なら帯を出さず、取得時刻だけを出す", () => {
