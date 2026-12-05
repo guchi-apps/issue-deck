@@ -268,8 +268,24 @@ EOF
     [[ -z "$ci" ]] || printf '\n## 失敗したCIのログ（末尾）\n\n````\n%s\n````\n' "$ci"
   } >"$prompt"
 
+  # 月次APIクレジットを先に使う（#5932）。途中で残高が尽きたら、作業ツリーを開始時へ戻してから
+  # サブスク枠でやり直す（戻せなければ再実行せず失敗にする）
+  credit_restore_worktree() {
+    git -C "$WORKTREE" merge --abort >/dev/null 2>&1 || true
+    git -C "$WORKTREE" reset --quiet --hard "$CREDIT_HEAD" && git -C "$WORKTREE" clean --quiet -fd || return 1
+    [[ -n "$CREDIT_MERGE" ]] || return 0
+    git -C "$WORKTREE" -c core.hooksPath=/dev/null -c user.name="Claude Code" -c user.email="claude-code@example.com" \
+      merge --no-ff --no-commit "$CREDIT_MERGE" >/dev/null 2>&1 || true
+    git -C "$WORKTREE" rev-parse --quiet --verify MERGE_HEAD >/dev/null
+  }
+  CREDIT_HEAD="$head_sha" CREDIT_MERGE=""
+  [[ "$mode" != "merge" && "$mode" != "sync" ]] || CREDIT_MERGE="$commits"
+  export -f credit_restore_worktree
+  export WORKTREE CREDIT_HEAD CREDIT_MERGE
+
   local rc=0
-  (cd "$WORKTREE" && timeout -k 60 "$TIMEOUT_SECONDS" claude -p --model "$model" --output-format json \
+  (cd "$WORKTREE" && CLAUDE_CREDIT_BEFORE_RETRY=credit_restore_worktree \
+    timeout -k 60 "$TIMEOUT_SECONDS" "$SCRIPT_DIR/claude-credit-run.sh" -p --model "$model" --output-format json \
     --json-schema "$RESULT_SCHEMA" --max-budget-usd "$budget" --permission-mode acceptEdits \
     --strict-mcp-config --tools "Read,Grep,Glob,Edit,Write" <"$prompt" >"$out" 2>"$log") || rc=$?
 

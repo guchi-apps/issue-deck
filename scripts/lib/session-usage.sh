@@ -166,6 +166,24 @@ PRICES = {
 CACHE_WRITE_5M = 1.25
 CACHE_WRITE_1H = 2.0
 
+# 月次APIクレジットで実行したセッション（`scripts/claude-credit-run.sh`が残す。#5932）。モデル名へ
+# 接頭辞を付けて、画面がサブスクの利用枠の換算から除けるようにする
+API_CREDIT_PREFIX = "api-credit/"
+
+
+def credit_session_ids():
+    state_dir = os.environ.get("ISSUE_DECK_CLAUDE_CREDIT_STATE_DIR") or os.path.expanduser(
+        "~/.local/state/issue-deck/claude-credit"
+    )
+    try:
+        with open(os.path.join(state_dir, "sessions"), "r", encoding="utf-8") as handle:
+            return {line.strip() for line in handle if line.strip()}
+    except OSError:
+        return set()
+
+
+CREDIT_SESSIONS = credit_session_ids()
+
 # 作業ディレクトリ → セッションの種別。**転記の中身ではなくパスで決める**。
 WORKTREE = re.compile(r"/(?P<repo>[^/]+)-worktrees/issue-(?P<issue>[1-9][0-9]*)$")
 PLAN_REVIEW = re.compile(r"/\.plan-reviews/_refs/(?P<target>[^/]+)$")
@@ -356,6 +374,8 @@ for raw_path in sys.stdin:
     if not path:
         continue
 
+    session_id = os.path.splitext(os.path.basename(path))[0]
+    model_prefix = API_CREDIT_PREFIX if session_id in CREDIT_SESSIONS else ""
     cwd = None
     prompt_issue = None
     meta_lines = 0
@@ -507,11 +527,13 @@ for raw_path in sys.stdin:
             add(bucket, delta)
             responses_log.append((stamp, message_id, delta))
             if model:
-                models.add(model)
+                # `<synthetic>`はCLIが差し込む行でモデルではない
+                models.add(model if model.startswith("<") else model_prefix + model)
             if local is not None:
                 key = local.strftime("%Y-%m-%d")
                 add(by_day.setdefault(key, blank_bucket()), delta)
-            model_key = model or "(不明)"
+            model_key = model if not model or model.startswith("<") else model_prefix + model
+            model_key = model_key or "(不明)"
             add(by_model.setdefault(model_key, blank_bucket()), delta)
             if stamp:
                 if first_at is None or stamp < first_at:

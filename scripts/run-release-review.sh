@@ -635,7 +635,7 @@ run_agent() {
   claude)
     local -a claude_args=(-p --model "$claude_model" --allowedTools Read Grep Glob)
     [[ "$max_turns" =~ ^[1-9][0-9]*$ ]] && claude_args+=(--max-turns "$max_turns")
-    (cd "$WORKTREE" && timeout -k 60 "$limit" claude "${claude_args[@]}" <"$prompt" >"$out" 2>"$log")
+    (cd "$WORKTREE" && timeout -k 60 "$limit" "$SCRIPT_DIR/claude-credit-run.sh" "${claude_args[@]}" <"$prompt" >"$out" 2>"$log")
     ;;
   *) agent_cli_unknown_kind "$agent" 2>"$log" ;;
   esac

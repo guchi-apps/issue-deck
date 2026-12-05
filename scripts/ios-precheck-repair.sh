@@ -59,7 +59,9 @@ case "$agent" in
     model="$(jq -er '.workflowClaudeModel' <<<"$settings")"
     args=()
     [[ "$model" == auto ]] || args+=(--model "$model")
-    timeout -k 30 1800 claude -p "${args[@]}" --allowedTools 'Read,Edit,Write,Glob,Grep' --disallowedTools 'Bash,Task,Agent' < "$prompt_dir/prompt.md" > "$prompt_dir/output"
+    # 月次APIクレジットを先に使う（#5932）。この作業ツリーは使い捨てなので、再実行の前に開始時へ戻す
+    CLAUDE_CREDIT_BEFORE_RETRY="$(printf 'git -C %q reset --quiet --hard %q && git -C %q clean --quiet -fd' "$workdir" "$sha" "$workdir")" \
+      timeout -k 30 1800 "$SCRIPT_DIR/claude-credit-run.sh" -p "${args[@]}" --allowedTools 'Read,Edit,Write,Glob,Grep' --disallowedTools 'Bash,Task,Agent' < "$prompt_dir/prompt.md" > "$prompt_dir/output"
     ;;
   *) echo '対応していないAI実行プロバイダーです' >&2; exit 1;;
 esac

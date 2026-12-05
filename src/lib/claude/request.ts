@@ -14,6 +14,8 @@ import {
   CODEX_EXCLUDED_FEATURES,
   runAppAiOnCodex,
 } from "@/lib/claude/app-ai-codex";
+import { API_CREDIT_MODEL_PREFIX } from "@/lib/ai-model-pricing";
+import { fetchWithApiCredit } from "@/lib/claude/credit";
 import { db } from "@/lib/db";
 
 /**
@@ -210,23 +212,35 @@ export async function callClaudeMessages<T extends ClaudeMessagesResponse = Clau
     return { response: new Response(null, { status: 200 }), json: json as T, error: null };
   }
   const model = route.model;
-  const response = await fetch(`${ANTHROPIC_API}/v1/messages`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${options.token}`,
-      "anthropic-beta": OAUTH_BETA,
-      "anthropic-version": ANTHROPIC_VERSION,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      ...(model.startsWith("claude-haiku-5-5") ? { thinking: { type: "disabled" } } : {}),
-      ...options.body,
-      system: withClaudeCodeIdentity(options.body.system),
-      model,
-    }),
-    cache: "no-store",
-    ...(options.timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(options.timeoutMs) }),
-  });
+  const send = (auth: Record<string, string>, system: unknown) =>
+    fetch(`${ANTHROPIC_API}/v1/messages`, {
+      method: "POST",
+      headers: {
+        ...auth,
+        "anthropic-version": ANTHROPIC_VERSION,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        ...(model.startsWith("claude-haiku-5-5") ? { thinking: { type: "disabled" } } : {}),
+        ...options.body,
+        ...(system === undefined ? {} : { system }),
+        model,
+      }),
+      cache: "no-store",
+      ...(options.timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(options.timeoutMs) }),
+    });
+  // 月次APIクレジットを先に使い、使えなければサブスク枠へ戻す（#5932）。利用枠の探り（`plan_usage`）は
+  // サブスクのレート制限ヘッダを読むためのものなので、常にサブスクで送る
+  const credit =
+    options.feature === "plan_usage"
+      ? null
+      : await fetchWithApiCredit((key) => send({ "x-api-key": key }, options.body.system));
+  const response =
+    credit ??
+    (await send(
+      { Authorization: `Bearer ${options.token}`, "anthropic-beta": OAUTH_BETA },
+      withClaudeCodeIdentity(options.body.system),
+    ));
   const error = response.ok ? null : await readAiApiError(response);
 
   // 拒否された呼び出し（レート制限の429など）はプラン枠を消費しないため計上しない。
@@ -251,7 +265,7 @@ export async function callClaudeMessages<T extends ClaudeMessagesResponse = Clau
   recordClaudeApiCall({
     feature: options.feature,
     // モデルは応答が返す実際の値を優先する（別名を指定した場合に実体へ寄せるため）。
-    model: json?.model ?? model,
+    model: `${credit ? API_CREDIT_MODEL_PREFIX : ""}${json?.model ?? model}`,
     tokens: {
       inputTokens: readTokenCount(usage?.input_tokens),
       outputTokens: readTokenCount(usage?.output_tokens),

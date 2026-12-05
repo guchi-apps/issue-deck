@@ -685,6 +685,8 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   （[`lib/claude/api-usage.ts`](../src/lib/claude/api-usage.ts)・`ClaudeApiUsageBucket`）は残っており、
   読む画面は無い。プラン枠（5時間枠・週間枠）のメーターは`claude-usage-card.tsx`・
   [`lib/claude/usage.ts`](../src/lib/claude/usage.ts)が別に受け持つ。
+  月次APIクレジットを先に使う切替は[`lib/claude/credit.ts`](../src/lib/claude/credit.ts)、サブPC・Mac miniの`claude -p`は
+  `scripts/claude-credit-run.sh`が受け持つ（[claude-api-credit.md](multi-agent/claude-api-credit.md)、#5932）。
   **Anthropic APIを叩くのは[`lib/claude/request.ts`](../src/lib/claude/request.ts)だけにする**——
   数えられるのはそこを通った呼び出しだけで、`fetch`を各機能へ書き戻すと計上から漏れる。
   トークン数は推計ではなく応答の`usage`の実測値で、キャッシュの読み書きも合計に含める
@@ -4697,8 +4699,9 @@ Claude Code・Codex CLIそれぞれの新規実行の一時停止（`AppSetting.
 
 - **`fetchClaudeUsage`（`src/lib/claude/usage.ts`）はサブPCのローカルセッションと同じサブスク枠を
   読んでいる。** 探りリクエストの認証は`CLAUDE_CODE_OAUTH_TOKEN`（`src/lib/claude/request.ts`）で、
-  これはissue-deckの他のAI機能が使う`ANTHROPIC_API_KEY`とは別物——`claude`コマンドのOAuthトークンを
-  そのまま環境変数に入れている。したがって「issue-deckのサーバー側からClaude Code CLIのサブスク枠
+  `claude`コマンドのOAuthトークンを
+  そのまま環境変数に入れている（他のAI機能は月次APIクレジットのキーがあればそちらを先に使うが、この探りは
+  常にサブスク。[claude-api-credit.md](multi-agent/claude-api-credit.md)、#5932）。したがって「issue-deckのサーバー側からClaude Code CLIのサブスク枠
   使用率を見る」ための新しい取得経路は要らず、既存のこの関数（5分キャッシュ込み）をそのまま呼べばよい
 - **Codexの`CodexUsageSnapshot`は新しいセッションが動かない限り更新されない。** pollerが
   `~/.codex/sessions/*.jsonl`の`rate_limits`を拾って上書きするだけの表なので、新規実行を一時停止すると

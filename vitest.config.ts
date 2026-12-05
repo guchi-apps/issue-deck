@@ -36,5 +36,7 @@ export default defineConfig({
   test: {
     maxWorkers: resolveMaxWorkers(),
     execArgv: hasWebStorageFlag ? ["--no-experimental-webstorage"] : [],
+    // `scripts/claude-credit-run.sh`が実機のAPIキーを拾うと、偽の`claude`を使うスクリプトのテストが変わる（#5932）
+    env: { ISSUE_DECK_CLAUDE_CREDIT_ENV: "/dev/null/none" },
   },
 });
