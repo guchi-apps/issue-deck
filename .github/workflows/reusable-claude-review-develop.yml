@@ -160,7 +160,9 @@ on:
           relaxedでも、Issueのラベル(22.merge-confirm-required・23.preview-required)・
           .shared-context/の混入・claude-reviewの意味的判定は
           従来どおりマージを止める。**カテゴリ該当時にclaude-reviewを実行する条件は
-          relaxedでも変わらない**(止めるのをやめるだけで、レビューは省かない)。
+          relaxedでも変わらない**(止めるのをやめるだけで、カテゴリ該当を理由にレビューは省かない)。
+          例外はmerge-policyによらず、headがmainに含まれる公開後の同期PR(release-sync/*)で、
+          公開済みの内容を戻すだけなのでレビューしない(#5902)。
         required: false
         type: string
         default: relaxed
