@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.123.1",
+    date: "2026-12-05",
+    changes: [
+      "公開後の作業を自動で起動できなかったとき、その理由や期限切れを履歴とIssueに残すようにしました。",
+    ],
+  },
+  {
     version: "8.123.0",
     date: "2026-12-05",
     changes: [
