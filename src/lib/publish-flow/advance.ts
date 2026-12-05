@@ -113,9 +113,20 @@ async function setRunning(publication: Publication, data: Partial<Pick<Publicati
   await db.publication.update({ where: { id: publication.id }, data: { ...data, status: "running", reason: null, reasonKind: null } });
 }
 
-/** 「あなたの番」にする。理由が変わったときだけ履歴と通知を残す */
-async function stop(publication: Publication, reason: string, reasonKind: "stopped" | "confirm" | "question" = "stopped"): Promise<Tick> {
-  if (publication.status === "your_turn" && publication.reason === reason) return "stay";
+/**
+ * 「あなたの番」にする。理由が変わったときだけ履歴と通知を残す。`no_resume`は巡回を繰り返しても進まない
+ * 停止で、画面が「自動で続きます」と案内しないために分ける（#5878）
+ */
+async function stop(
+  publication: Publication,
+  reason: string,
+  reasonKind: "stopped" | "confirm" | "question" | "no_resume" = "stopped",
+): Promise<Tick> {
+  if (publication.status === "your_turn" && publication.reason === reason) {
+    // 理由は同じで種類だけ違うもの（種類が増える前に止まった公開）は、通知せず直す
+    if (publication.reasonKind !== reasonKind) await db.publication.update({ where: { id: publication.id }, data: { reasonKind } });
+    return "stay";
+  }
   await db.publication.update({ where: { id: publication.id }, data: { status: "your_turn", reason, reasonKind } });
   await recordEvent(publication.id, "your_turn", reason);
   await sendPublishPush({
@@ -188,7 +199,7 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
         const open = await findOpenQuestion(publication.id);
         if (open) return stop(publication, open.question, "question");
         if (await redoFixAfterManual(publication)) return "continue";
-        return stop(publication, "修正を作れませんでした。直し方を変えるには中止して、もう一度デプロイ失敗から直してください");
+        return stop(publication, "修正を作れませんでした。直し方を変えるには中止して、もう一度デプロイ失敗から直してください", "no_resume");
       }
       const target = { prNumber: await originPullRequestNumber(publication), baseSha: publication.frozenSha, headSha: head };
       await markFixStep(publication);
@@ -431,7 +442,8 @@ async function runVersion(ctx: Context, publication: Publication, head: string, 
       await recordEvent(publication.id, "version_requested", "版上げを起動しました");
       return "stay";
     case "stop":
-      return stop(publication, decision.reason);
+      // 版上げは同じheadで起動し直さない
+      return stop(publication, decision.reason, "no_resume");
     default:
       return wait(publication);
   }
@@ -503,7 +515,11 @@ async function resolveSync(ctx: Context, publication: Publication, mergeSha: str
     const open = await findOpenQuestion(publication.id);
     if (open) return stop(publication, open.question, "question");
     const step = await progressFix(ctx, publication, active, target, pr.head.ref);
-    if (step.kind === "recheck") return "continue";
+    if (step.kind === "recheck") {
+      // 解消のジョブは終わった。残るのは同期PRのCI待ちとマージなので、工程を本番反映へ戻す（#5878）
+      await db.publication.update({ where: { id: publication.id }, data: { step: "release" } });
+      return "continue";
+    }
     return onFixStep(publication, target, step);
   }
   const open = await findOpenQuestion(publication.id);
@@ -565,7 +581,10 @@ async function originPullRequestNumber(publication: Publication): Promise<number
   return origin?.pullRequestNumber ?? 0;
 }
 
-/** デプロイか稼働確認の失敗を聞く。聞き済みなら待つ */
+/**
+ * デプロイか稼働確認の失敗を聞く。聞き済みで、再実行がまた失敗した場合は「あなたの番」へ戻す
+ * （再実行中は進行中にしているため。#5878）
+ */
 async function askDeployFailed(
   ctx: Context,
   publication: Publication,
@@ -573,7 +592,8 @@ async function askDeployFailed(
   reason: string,
   runUrl: string | null,
 ): Promise<Tick> {
-  if (await findOpenQuestion(publication.id)) return "stay";
+  const open = await findOpenQuestion(publication.id);
+  if (open) return open.kind === "deploy_failed" ? stop(publication, open.question, "question") : "stay";
   const rollback = await planRollback(ctx, { baseSha: publication.baseSha, mergeSha });
   return ask(publication, mergeSha, deployFailedQuestion({ reason: runUrl ? `${reason}（${runUrl}）` : reason, rollback }));
 }
@@ -704,7 +724,8 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   const versionCheckPassed =
     run?.status === "completed" && run.conclusion === "success" ? await hasVersionVerification(ctx.owner, ctx.repo, run, ctx.token) : false;
   const decision = decideDeployStep({ hasVersionCheckWorkflow, run, versionCheckPassed });
-  if (decision.kind === "stop") return stop(publication, decision.reason);
+  // 止まるのはdeploy.ymlに版の照合が無い場合だけで、マージしたSHAの内容は変わらない
+  if (decision.kind === "stop") return stop(publication, decision.reason, "no_resume");
   if (decision.kind === "wait") return wait(publication);
   // デプロイか稼働確認の失敗は、直すか前の版へ戻すかを聞く（#5715）。聞いている間に再実行が成功すれば、
   // 質問を閉じてそのまま先へ進む
@@ -752,7 +773,7 @@ async function resolveMainConflict(publication: Publication, head: string, base:
   const open = await findOpenQuestion(publication.id);
   if (open) return stop(publication, open.question, "question");
   const tried = (await loadFixes(publication.id)).some((f) => f.mode === "merge" && f.headSha === head && f.commits === base);
-  if (tried) return stop(publication, "mainとのコンフリクトを自動で解消できませんでした。中止して、developで解消してから公開し直してください");
+  if (tried) return stop(publication, "mainとのコンフリクトを自動で解消できませんでした。中止して、developで解消してから公開し直してください", "no_resume");
   await createPendingFix(publication, {
     mode: "merge",
     commits: base,
@@ -774,7 +795,7 @@ async function tick(ctx: Context, publication: Publication): Promise<Tick> {
     if (!mergeSha) return wait(publication);
     return moveTo(publication, "release", `PR #${prNumber}はマージ済みです`, { mergeSha });
   }
-  if (pr.state === "closed") return stop(publication, `PR #${prNumber}が閉じられています。中止してください`);
+  if (pr.state === "closed") return stop(publication, `PR #${prNumber}が閉じられています。中止してください`, "no_resume");
 
   const [base, head] = await Promise.all([
     fetchMainHeadSha(ctx.owner, ctx.repo, ctx.token),

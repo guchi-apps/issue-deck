@@ -622,6 +622,8 @@ describe("advanceの自動修正と質問", () => {
     // 必須チェックのまとめ役がまだ作られていない間はマージしない（#5786）
     developUnmet = [{ name: "lint-and-build" }];
     await advancePublication("p1");
+    // 解消を取り込んだ後は、同期PRのCI待ちを「解消中」と出さない（#5878）
+    expect(world.publication.step).toBe("release");
     expect(mocks.merge).not.toHaveBeenCalledWith("guchi-apps", "issue-deck", 20, "token", synced);
     developUnmet = [];
     await advancePublication("p1");
@@ -653,6 +655,19 @@ describe("本番反映の失敗（#5715）", () => {
     await advancePublication("p1");
     expect(world.questions[0].answerKey).toBe("superseded");
     expect(world.publication).toMatchObject({ status: "done" });
+  });
+
+  it("再実行中は進行中にし、また失敗すれば「あなたの番」へ戻す（質問は増やさない。#5878）", async () => {
+    await mergeToMain();
+    world.deploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01", headSha: "mergesha" };
+    await advancePublication("p1");
+    world.deploy = { id: 1, status: "in_progress", conclusion: "", createdAt: "2026-01-01", headSha: "mergesha" };
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "running" });
+    world.deploy = { id: 1, status: "completed", conclusion: "failure", createdAt: "2026-01-01", headSha: "mergesha" };
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "your_turn", reasonKind: "question" });
+    expect(world.questions).toHaveLength(1);
   });
 
   it("「前の版へ戻す」は前の版のタグでデプロイを起動し、成功を見届けて中止（戻した）で閉じる", async () => {

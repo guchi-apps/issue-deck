@@ -70,8 +70,8 @@
 
 **#5715で増えた前提**（版の上げ方・本番復旧）。
 
-- **版の上げ方**: 画面で選んだ上げ方は版上げworkflowの入力`bump_kind`で渡す。共有化するworkflowにも同じ入力を持たせる
-  （空なら差分から判定）
+- **版の上げ方**: 画面では選ばず、版上げworkflowが差分から判定する。APIの`start`に`bump`を指定した場合だけ、
+  版上げworkflowの入力`bump_kind`で渡る。共有化するworkflowにも同じ入力を持たせる（空なら差分から判定）
 - **前の版へ戻す**: 選べるのは`deploy.yml`の`workflow_dispatch`が入力`rollback_ref`（戻す先のタグ）と`rollback_request`（依頼の識別子。`run-name`へ入れる）を持ち、全ジョブが
   その版をチェックアウトし、稼働版の照合をチェックアウトした版のSHAで行うアプリだけ（issue-deckの`deploy.yml`が実例）。
   持たないアプリでは「自動で直して再公開」だけを聞く。切り替えIssueで足すかを決める
