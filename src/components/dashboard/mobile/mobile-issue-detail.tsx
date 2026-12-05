@@ -606,19 +606,6 @@ export function MobileIssueDetail({
     pullRequestStop,
   });
 
-  async function toggleLabel(name: string) {
-    const current = issue.labels.map((label) => label.name);
-    const next = current.includes(name)
-      ? current.filter((label) => label !== name)
-      : [...current, name];
-    const updated = await updateIssue({
-      repositoryFullName: issue.repositoryFullName,
-      number: issue.number,
-      labels: next,
-    });
-    if (updated) onIssueUpdated(updated);
-  }
-
   async function handleAssigneeChange(login: string | null) {
     const updated = await updateIssue({
       repositoryFullName: issue.repositoryFullName,
@@ -1291,7 +1278,6 @@ export function MobileIssueDetail({
             <MobileIssuePropertiesSection
               issue={issue}
               isSubmitting={isSubmitting}
-              onToggleLabel={toggleLabel}
               onAssigneeChange={handleAssigneeChange}
               onIssueUpdated={onIssueUpdated}
             />
