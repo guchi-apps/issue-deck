@@ -11,7 +11,8 @@
 | 区分 | リポジトリ | 理由 |
 |---|---|---|
 | 切り替え済みの扱い | issue-deck | 新方式を最初に作ったリポジトリ |
-| 対象（10件） | aide・asset-manager・car-care・clip-hive・db-console・kurashio・morrow・status-hub・work-relay・yoteiflow | developからmainへのリリースがあり、`deploy.yml`が稼働版を照合する |
+| 切り替え可能（#5881） | morrow | 一覧には追加済み。**callerの追加と参照タグの更新（guchi-apps/morrow#1397）が済むまで切り替えない** |
+| 対象（9件） | aide・asset-manager・car-care・clip-hive・db-console・kurashio・status-hub・work-relay・yoteiflow | developからmainへのリリースがあり、`deploy.yml`が稼働版を照合する |
 | 要判断 | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。今の新方式は「稼働版の照合が無い」で止まる |
 | 対象外 | solitaire | 公開停止中（guchi-apps/solitaire#214）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
 | 対象外 | vps・subpc | mainへのマージで実機へ反映する方式で、リリースPRを持たない |
@@ -49,21 +50,32 @@
 
 ## 切り替える前に要る共通の対応
 
-今の新方式は`package.json`と`npm version`を決め打ちしている。次を直すまで、他アプリは切り替えられない。
+版上げworkflowは`reusable-release-flow-version.yml`として共有化した（#5881）。`version-file`・`version-query`・
+`bump-command`は旧方式の`reusable-release-develop-to-main.yml`と同じ意味で受け取る（依存はインストールしない）。
+残りは次のとおり。
 
-1. **版上げworkflowを共有化する。** `release-flow-version.yml`はissue-deckにしか無い。
-   `reusable-release-develop-to-main.yml`と同じ`version-file`・`version-query`・`bump-command`を受け取る
-   再利用可能workflowにして、各リポジトリへはcallerを配る。依存関係の準備など版を書き換える前の手順も、
-   旧方式の再利用可能workflowに揃える
-2. **サーバーが版ファイルの場所を読む。** `publish-flow/advance.ts`の`readVersion`と`decide.ts`の
+1. **サーバーが版ファイルの場所を読む。** `publish-flow/advance.ts`の`readVersion`と`decide.ts`の
    `isVersionOnlyDiff`が`package.json`固定。旧方式がcallerから読んでいる`versionFile`・`versionQuery`を使う。
    直さないとkurashioは版を読めず、pi0wは版上げ後の差分が「版以外の変更」と判定される
-3. **版ファイル・更新履歴の分類を各アプリで確かめる。** 版上げ後の差分は`categorizeChangedFile`
+2. **版ファイル・更新履歴の分類を各アプリで確かめる。** 版上げ後の差分は`categorizeChangedFile`
    （`src/lib/release-finalize.ts`）が版・更新履歴・iOSの版番号行と認めるものだけ。各アプリの更新履歴の
-   置き場所が外れると、点検と版上げを繰り返す
-4. **切り替えられる一覧を広げる。** `publish-flow/branch.ts`の`PUBLISH_FLOW_REPOSITORIES`
-5. **参照タグを配る。** 現在は`workflows/v56`。タグは`main`の先端から切るので、上の対応を
+   置き場所が外れると、点検と版上げを繰り返す（morrowは確認済み）
+3. **切り替えられる一覧を広げる。** `publish-flow/branch.ts`の`PUBLISH_FLOW_REPOSITORIES`
+4. **参照タグを配る。** 版上げの共有化と、`release/<番号>`の公開PRに対応した`reusable-issue-labels.yml`は
+   `workflows/v57`から使える（`v56`には含まれない）。タグは`main`の先端から切るので、
    developからmainへリリースしてから配る
+
+### 版上げのcaller
+
+各リポジトリは`.github/workflows/release-flow-version.yml`を置き、**ファイル名を変えない**（サーバーがこの名前を
+`develop`で起動する）。次はcallerが持つ。issue-deckの同名ファイルを写し、`uses:`をタグ参照にするのが早い。
+
+- `run-name: release-flow-version ${{ inputs.branch }} ${{ inputs.expected_sha }}`（呼ばれる側では効かない。
+  ずれると起動した実行を見つけられない）
+- `workflow_dispatch`の入力`branch`・`expected_sha`・`bump_kind`と、`concurrency`
+- ジョブの`permissions: contents: write・id-token: write`と`secrets: inherit`
+- `uses: guchi-apps/issue-deck/.github/workflows/reusable-release-flow-version.yml@workflows/vN`と、
+  `with:`の`branch`・`expected-sha`・`bump-kind`（版ファイルの場所が違うときは`version-file`なども）
 
 自動修正・競合解消のジョブ（`RELEASE_FIX`）は実行ホストに対象リポジトリが登録されている必要がある。
 切り替えIssueで確かめる。
@@ -81,7 +93,7 @@
 ## 進める順番
 
 1. #5715の完了（issue-deckで新方式が一通り使える）
-2. 上の共通の対応（このIssue）と、`main`へのリリース・タグ配布
+2. 上の共通の対応と、`main`へのリリース・タグ配布
 3. 切り替えIssueを**着手するときに**1リポジトリずつ起票する（[multi-repo-changes.md](multi-repo-changes.md)）。
    版の上げ方が素直でiOSの無いもの（car-care・db-console・status-hub）から始め、次に更新履歴を独自に
    持つclip-hive、iOSのあるもの、版ファイルの場所が違うkurashioの順
