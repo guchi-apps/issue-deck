@@ -14,6 +14,7 @@ import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import { createComment } from "@/lib/github/issues-api";
 import { posterMarker } from "@/lib/github/project-status-dispatch";
 import { parseRepositoryFullName } from "@/lib/local-session";
+import { canAccessRepository } from "@/lib/dispatch/repository-access";
 import { previewModeGuard } from "@/lib/preview-mode";
 
 /**
@@ -49,6 +50,11 @@ export async function POST(request: NextRequest) {
   const body = parseSessionInstruction(payload?.body);
   if (!target || !hostName || !body) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  // **操作対象のリポジトリへ連携している利用者だけ**（#6019）
+  if (!(await canAccessRepository(user.id, target.repositoryFullName))) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
   // **停滞しているかはサーバー側で確かめ直す**（画面の言い分をそのまま信じない）。

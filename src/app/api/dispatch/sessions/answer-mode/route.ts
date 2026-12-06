@@ -7,6 +7,7 @@ import {
   parseSessionAnswerInApp,
   setSessionAnswerInApp,
 } from "@/lib/dispatch/session-answer-mode";
+import { canAccessDispatchSession } from "@/lib/dispatch/repository-access";
 import { previewModeGuard } from "@/lib/preview-mode";
 
 /**
@@ -42,6 +43,11 @@ export async function POST(request: NextRequest) {
   const answerInApp = parseSessionAnswerInApp(payload?.answerInApp);
   if (!host || !tmuxSessionName || answerInApp === null) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  // **そのセッションのリポジトリへ連携している利用者だけ**（#6019）
+  if (!(await canAccessDispatchSession(user.id, host, tmuxSessionName))) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
   const result = await setSessionAnswerInApp({ host, tmuxSessionName, answerInApp });

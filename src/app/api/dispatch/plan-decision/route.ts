@@ -24,6 +24,7 @@ import {
 import { createComment } from "@/lib/github/issues-api";
 import { posterMarker } from "@/lib/github/project-status-dispatch";
 import { parseRepositoryFullName } from "@/lib/local-session";
+import { canAccessPlanRequest } from "@/lib/dispatch/repository-access";
 import { previewModeGuard } from "@/lib/preview-mode";
 import { db } from "@/lib/db";
 
@@ -51,6 +52,11 @@ export async function POST(request: NextRequest) {
   const decision = parseSessionPlanDecision(payload?.decision);
   if (!id || !decision) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  // **操作対象のリポジトリへ連携している利用者だけ**（#6019）。引けなければ存在を伝えず404
+  if (!(await canAccessPlanRequest(user.id, id))) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
   // 修正は本文が要る。**空のまま送れてしまうと、Claudeは何を直せばよいのか分からないまま
