@@ -1,5 +1,6 @@
 import { describeSection } from "@/components/dashboard/release-review-sections";
-import { MAC_STATE_DISPLAY, type ReleaseMacSection } from "@/lib/release-mac-verification";
+import { MAC_STATE_DISPLAY } from "@/lib/release-mac-display";
+import type { ReleaseMacSection } from "@/lib/release-mac-verification";
 import type { ReleaseVerificationSection, ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 /**
