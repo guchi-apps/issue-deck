@@ -35,6 +35,12 @@ describe("getWebviewIosRepository", () => {
     expect(morrow?.command).toContain("cd ~/apps/morrow");
   });
 
+  it("status-hubもWebView型のiOSアプリを持つリポジトリとして返す（#6087）", () => {
+    const repo = getWebviewIosRepository("guchi-apps/status-hub");
+    expect(repo?.xcodeProjectPath).toBe("ios/StatusHub.xcodeproj");
+    expect(repo?.command).toContain("cd ~/apps/status-hub");
+  });
+
   it("表に無いリポジトリはnull", () => {
     expect(getWebviewIosRepository("guchi-apps/vps")).toBeNull();
     expect(getWebviewIosRepository("guchi-apps/aide-ios")).toBeNull();
