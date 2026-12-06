@@ -83,7 +83,14 @@ export function IosExtensionIssueDialog({
   return (
     <>
       <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent>
+        {/* 既定では先頭のリポジトリ欄へ自動でフォーカスが当たり、iOSがその選択肢を開いてしまうため、
+            開いた直後のフォーカスはダイアログの枠へ置く（#6013） */}
+        <DialogContent
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).focus();
+          }}
+        >
           {target && (
             <DialogForm
               key={`${target.repositoryFullName}:${target.extension?.path}:${target.extension?.name}`}
