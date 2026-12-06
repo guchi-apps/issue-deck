@@ -42,6 +42,19 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.134.0",
+    date: "2026-12-06",
+    changes: [
+      "「拡張を追加」ダイアログで、Apple Watchの表示方法を種類として選べるようになりました。",
+      "macOSのサブPCで、SWAP使用率が高くても新しいセッションの起動を見送らないようになりました。",
+    ],
+    usage: [
+      "1. iOS拡張のIssueダイアログ（拡張を追加）を開きます。",
+      "2. Apple Watchの表示方法の種類を選びます。",
+      "3. 内容を確認して拡張を追加します。",
+    ],
+  },
+  {
     version: "8.133.0",
     date: "2026-12-06",
     changes: [
