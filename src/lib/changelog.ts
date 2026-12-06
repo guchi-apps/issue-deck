@@ -42,6 +42,20 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.133.0",
+    date: "2026-12-06",
+    changes: [
+      "iOSウィジェットの配置イメージ図に、Macで実際に描画したウィジェット画像が表示されるようになりました。",
+      "公開画面で、出来事の履歴がPR一覧の上に移動し、公開ボタン横の説明文を削除しました。",
+      "Watch判定の除外語が、WatchDogやWatchTowerなどの複合語にも広がりました。",
+    ],
+    usage: [
+      "1. iOS拡張のパネルを開きます。",
+      "2. ウィジェットの配置イメージ図で、実際に描画された画像を確認します。",
+      "3. 公開画面では、PR一覧の上に出来事の履歴が表示されます。",
+    ],
+  },
+  {
     version: "8.132.0",
     date: "2026-12-06",
     changes: [
