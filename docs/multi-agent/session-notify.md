@@ -465,14 +465,14 @@ Codexには`AskUserQuestion`とそのフックが無いため、#2579では同�
 手作業Issueのセッション（#2771）をアプリ側でそのまま進めたい場面では、これが
 「アプリに何も出てこない」として出る。
 
-そこで**セッション1本ごとのトグル**（Issue詳細のセッションの行の「アプリで答える」）を置き、
+そこで**セッション1本ごとのトグル**（Issue詳細のセッション詳細の「アプリで答える」。#6031。ONのあいだはカードにも注記が出る）を置き、
 ONのあいだは受け口が待ちを作らない。
 
 ```text
 セッションの起動（run-issue-session.sh）
   → POST /api/dispatch/sessions/started → answerInApp を false へ戻す（＝毎回OFFから始まる）
 
-「アプリで答える」をON（Issue詳細のセッションの行）
+「アプリで答える」をON（Issue詳細のセッション詳細）
   → POST /api/dispatch/sessions/answer-mode
        → DispatchSession.answerInApp = true（Codex・終了済みのセッションは断る）
        → いま待っている計画・質問を `defer` で畳む（＝フックがその場で降りる）

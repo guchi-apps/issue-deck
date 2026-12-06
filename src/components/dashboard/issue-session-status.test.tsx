@@ -141,14 +141,43 @@ describe("IssueSessionStatus", () => {
     expect(screen.getByText(/DeskMini・入力を待っています/)).toBeTruthy();
   });
 
-  it("様子の報告が無ければpollerが最後に見た時刻を添える", () => {
+  // #6031。走っていて報告が届いている間は時刻を出さない。途絶えたら気づけるように出す
+  it("実行中は、最終報告が新しければ時刻を出さない", () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
 
     render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
 
-    expect(screen.getByText("たった今")).toBeTruthy();
+    expect(screen.queryByText(/たった今|最終報告/)).toBeNull();
     expect(screen.getByText(/DeskMini・実行中/)).toBeTruthy();
+  });
+
+  it("実行中でも最終報告が古ければ、最終報告の時刻を出す", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+
+    render(
+      <IssueSessionStatus
+        session={session({ lastReportedAt: "2026-08-14T11:50:00.000Z" })}
+        dispatch={makeDispatch()}
+      />,
+    );
+
+    expect(screen.getByText("最終報告 10分前")).toBeTruthy();
+  });
+
+  it("応答を終えているセッションには時刻を出す", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+
+    render(
+      <IssueSessionStatus
+        session={session({ activity: "RESPONDED", activityAt: "2026-08-14T11:58:00.000Z" })}
+        dispatch={makeDispatch()}
+      />,
+    );
+
+    expect(screen.getByText("2分前")).toBeTruthy();
   });
 
   /**
@@ -216,42 +245,17 @@ describe("IssueSessionStatus", () => {
     expect(screen.getByText(/DeskMini・作業中/)).toBeTruthy();
   });
 
-  /**
-   * #2723。**起動時に指定した値ではなく、転記の集計から引いた実物を出す。**
-   * 「おまかせ」「CLIの既定」で立てたセッションが何で動いているかは、ここでしか分からない。
-   */
-  it("実際に動いているモデルを出す", () => {
+  // モデルはセッション詳細の中に置き、カードには出さない（#6031）
+  it("モデルはカードに出さず、詳細を開くと読める", () => {
     render(
       <IssueSessionStatus session={session({ models: ["claude-opus-5"] })} dispatch={makeDispatch()} />,
     );
 
-    expect(screen.getByText("モデル")).toBeTruthy();
+    expect(screen.queryByText("Opus 5")).toBeNull();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
     expect(screen.getByText("Opus 5")).toBeTruthy();
-  });
-
-  it("CodexのGPT-6モデルは世代名付きで出す", () => {
-    render(<IssueSessionStatus session={session({ models: ["gpt-6-luna"] })} dispatch={makeDispatch()} />);
-
-    expect(screen.getByText("GPT-6 Luna")).toBeTruthy();
-  });
-
-  // Claude Codeが小さな処理で別のモデルを使うと2つ以上並ぶ。どれが主かは分からないので全部出す
-  it("複数のモデルが載っていれば並べる", () => {
-    render(
-      <IssueSessionStatus
-        session={session({ models: ["claude-opus-5", "claude-haiku-4-5"] })}
-        dispatch={makeDispatch()}
-      />,
-    );
-
-    expect(screen.getByText("Opus 5・Haiku 4.5")).toBeTruthy();
-  });
-
-  // 最初の応答が集計されるまでは分からない。「不明」と出しても読み手にできることが無い
-  it("まだ分からなければ欄ごと出さない", () => {
-    render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
-
-    expect(screen.queryByText("モデル")).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it("入力待ちのあいだはステップを出さない（次にやることが読み取れなくなる）", () => {
@@ -317,7 +321,7 @@ describe("IssueSessionStatus のセッション操作", () => {
   it("hideControlsでは「操作」欄を出さず、詳細モーダルの入口は残す（#3991）", () => {
     render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} hideControls />);
     expect(screen.queryByRole("button", { name: /操作/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "セッション詳細" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /詳細/ })).toBeTruthy();
   });
 
 
@@ -347,9 +351,14 @@ describe("IssueSessionStatus のセッション操作", () => {
     expect(screen.queryByText(/セッションごと終了します/)).toBeNull();
   });
 
-  // 出口（アプリで開く・アプリで答える）と操作の間を線で分ける（#3108）
+  // 出口（アプリで開く等）と操作の間を線で分ける（#3108）
   it("出口の行があるときは、操作の上に区切り線を引く", () => {
-    render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
+    render(
+      <IssueSessionStatus
+        session={session({ remoteControlUrl: "https://claude.ai/code/session_01ABC" })}
+        dispatch={makeDispatch()}
+      />,
+    );
     openControls();
 
     const controls = screen.getByRole("button", { name: "停止" }).parentElement?.parentElement;
@@ -872,25 +881,34 @@ describe("IssueSessionStatus のCodex接続（#2537）", () => {
 });
 
 /**
- * 質問・計画をClaude Codeアプリ側で受け取るトグル（#2822）。
- *
- * **畳まない**（出口と同じ行に置く）。押した見た目を先に変えないので、状態は
- * `session.answerInApp`だけが決める。
+ * 質問・計画をClaude Codeアプリ側で受け取る設定（#2822）。切り替えはセッション詳細の中にあり、
+ * カードにはONのときの注記だけを出す（#6031）。
  */
 describe("アプリで答える（#2822）", () => {
-  it("生きているセッションでは、操作を開かなくても出る", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  function openDetail() {
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
+  }
+
+  it("OFFのときはカードに何も出さず、詳細の中で切り替えられる", () => {
     render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
 
+    expect(screen.queryByText(/アプリで答える|アプリで受け取ります/)).toBeNull();
+    openDetail();
     const toggle = screen.getByRole("button", { name: /アプリで答える/ });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    // 説明文は本文から外し（#3108）、押す前に読める分はtitleへ残している
-    expect(screen.queryByText(/この画面のパネル/)).toBeNull();
-    expect(toggle.getAttribute("title")).toContain("この画面のパネルに出ます");
   });
 
   it("押すとセッション名つきで切り替えを送る", async () => {
     render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
-
+    openDetail();
     fireEvent.click(screen.getByRole("button", { name: /アプリで答える/ }));
 
     await waitFor(() => {
@@ -904,41 +922,46 @@ describe("アプリで答える（#2822）", () => {
     });
   });
 
-  it("ONのときは、答え先がアプリであることをtitleで示す", () => {
+  it("ONのときは、カードに注記を出す", () => {
     render(
       <IssueSessionStatus session={session({ answerInApp: true })} dispatch={makeDispatch()} />,
     );
 
-    const toggle = screen.getByRole("button", { name: /アプリで答える/ });
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.queryByText(/Claude Codeアプリ（端末）に出します/)).toBeNull();
-    expect(toggle.getAttribute("title")).toContain("Claude Codeアプリ（端末）に出します");
+    expect(screen.getByText(/質問・計画の承認はアプリで受け取ります/)).toBeTruthy();
+    openDetail();
+    expect(
+      screen.getByRole("button", { name: /アプリで答える/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 
   // Codexには`AskUserQuestion`のフックもRemote Controlも無く、切り替えた先が存在しない
-  it("Codexのセッションには出さない", () => {
+  it.each([
+    ["Codexのセッション", { codexThreadKnown: true }],
+    ["終了したセッション", { state: "GONE" as const }],
+  ])("%sには出さない", (_label, overrides) => {
     render(
-      <IssueSessionStatus session={session({ codexThreadKnown: true })} dispatch={makeDispatch()} />,
+      <IssueSessionStatus
+        session={session({ ...overrides, answerInApp: true })}
+        dispatch={makeDispatch()}
+      />,
     );
 
+    expect(screen.queryByText(/アプリで受け取ります/)).toBeNull();
+    openDetail();
     expect(screen.queryByRole("button", { name: /アプリで答える/ })).toBeNull();
   });
 
-  // 終わったセッションに書いても、次に立ち上がった行では捨てられる
-  it("終了したセッションには出さない", () => {
-    render(<IssueSessionStatus session={session({ state: "GONE" })} dispatch={makeDispatch()} />);
-
-    expect(screen.queryByRole("button", { name: /アプリで答える/ })).toBeNull();
-  });
-
-  it("切り替えに失敗したら理由を押した場所に出す", async () => {
+  it("切り替えに失敗したら理由を詳細の中に出す", async () => {
     setSessionAnswerMode.mockResolvedValue({ ok: false, message: "このセッションは終了しています。" });
 
     render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
+    openDetail();
     fireEvent.click(screen.getByRole("button", { name: /アプリで答える/ }));
 
     await waitFor(() => {
-      expect(screen.getByText("このセッションは終了しています。")).toBeTruthy();
+      expect(
+        within(screen.getByRole("dialog")).getByText("このセッションは終了しています。"),
+      ).toBeTruthy();
     });
   });
 });

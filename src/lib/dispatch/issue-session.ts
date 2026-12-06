@@ -1,5 +1,6 @@
 import { getAgentDefinition, type AgentId } from "@/lib/agents/registry";
 import { formatDispatchHostName } from "@/lib/dispatch/host-label";
+import { formatRelativeDate } from "@/lib/format-relative-date";
 import type {
   DispatchSessionReapReason,
   DispatchSessionStep,
@@ -644,4 +645,25 @@ export function resolveImplementationPosition(
     default:
       return "exploring";
   }
+}
+
+/** 「実行中」「作業中」で時刻を省いてよい、最終報告の新しさ（pollerの報告は約30秒間隔） */
+const REPORT_FRESH_MS = 3 * 60 * 1000;
+
+/**
+ * Issue詳細の状態の行に添える時刻（#6031）。**走っていて報告が届いている間はnull**（作業の経過
+ * 時間だけを出す）。ただし報告が止まると`ALIVE`のまま残るため、古ければ最終報告の時刻を出して
+ * 途絶に気づけるようにする。それ以外の状態は`summary.at`の時刻をそのまま出す。
+ */
+export function describeSessionTime(
+  session: DispatchSessionView,
+  now: Date = new Date(),
+): string | null {
+  const summary = summarizeIssueSession(session);
+  if (summary.shortLabel !== "実行中" && summary.shortLabel !== "作業中") {
+    return formatRelativeDate(summary.at);
+  }
+  const reportedAt = new Date(session.lastReportedAt).getTime();
+  if (now.getTime() - reportedAt <= REPORT_FRESH_MS) return null;
+  return `最終報告 ${formatRelativeDate(session.lastReportedAt)}`;
 }

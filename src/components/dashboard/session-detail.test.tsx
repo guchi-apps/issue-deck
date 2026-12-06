@@ -73,7 +73,7 @@ afterEach(() => {
 describe("SessionDetail（#3991）", () => {
   it("押すとモーダルが開き、日本語の詳細情報と操作が並ぶ", () => {
     render(<SessionDetail session={session({ models: [] })} dispatch={dispatchHandle()} />);
-    fireEvent.click(screen.getByRole("button", { name: "セッション詳細" }));
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
 
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByText("セッションの情報")).toBeTruthy();
@@ -84,7 +84,7 @@ describe("SessionDetail（#3991）", () => {
 
   it("書いた追加指示をそのセッションのホストへ送る", async () => {
     render(<SessionDetail session={session()} dispatch={dispatchHandle()} />);
-    fireEvent.click(screen.getByRole("button", { name: "セッション詳細" }));
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
     fireEvent.change(screen.getByLabelText("追加指示の本文"), { target: { value: "続けてください" } });
     fireEvent.click(screen.getByRole("button", { name: "指示を送る" }));
 
@@ -97,7 +97,7 @@ describe("SessionDetail（#3991）", () => {
 
   it("消えたセッションには操作を出さない", () => {
     render(<SessionDetail session={session({ state: "GONE" })} dispatch={dispatchHandle()} />);
-    fireEvent.click(screen.getByRole("button", { name: "セッション詳細" }));
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
 
     expect(screen.queryByRole("button", { name: "作業を止める" })).toBeNull();
     expect(screen.queryByRole("button", { name: "セッションを終了" })).toBeNull();
@@ -107,7 +107,7 @@ describe("SessionDetail（#3991）", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     render(<SessionDetail session={session({ host: "macmini", tmuxSessionName: "aide-issue-888" })} dispatch={dispatchHandle()} />);
-    fireEvent.click(screen.getByRole("button", { name: "セッション詳細" }));
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
 
     expect(screen.getByTestId("terminal-command").textContent).toBe("tmux attach -t aide-issue-888");
     fireEvent.click(screen.getByRole("button", { name: "コピー" }));
@@ -119,7 +119,7 @@ describe("SessionDetail（#3991）", () => {
 
   it("消えたセッションには「ターミナルで開く」を出さない（#5574）", () => {
     render(<SessionDetail session={session({ state: "GONE" })} dispatch={dispatchHandle()} />);
-    fireEvent.click(screen.getByRole("button", { name: "セッション詳細" }));
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
 
     expect(screen.queryByText("ターミナルで開く")).toBeNull();
   });
@@ -138,7 +138,7 @@ describe("SessionDetail（#3991）", () => {
       }),
     );
     render(<SessionDetail session={session({ id: "session-1" })} dispatch={dispatchHandle()} />);
-    fireEvent.click(screen.getByRole("button", { name: "セッション詳細" }));
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
 
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(dialog.textContent).toContain("調査中— ファイル・コード・履歴を読んで調べています"));

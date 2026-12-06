@@ -8,7 +8,6 @@ import {
   ChevronDown,
   Copy,
   ExternalLink,
-  Hammer,
   HandHelping,
   Loader2,
   MessageSquarePlus,
@@ -42,6 +41,7 @@ import {
   describeSessionPermission,
   describeSessionReap,
   describeSessionStep,
+  describeSessionTime,
   summarizeIssueSession,
   type IssueSessionTone,
 } from "@/lib/dispatch/issue-session";
@@ -52,8 +52,6 @@ import {
 import { selectHostCodexPairingJob } from "@/lib/dispatch/queue-summary";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { formatDateTime, formatDateTimeFull } from "@/lib/format-date-time";
-import { formatRelativeDate } from "@/lib/format-relative-date";
-import { sessionUsageModelLabel } from "@/lib/session-usage-view";
 import { cn } from "@/lib/utils";
 import { ALIGN_CLASS, type Align } from "@/lib/align-class";
 
@@ -85,6 +83,8 @@ import { ALIGN_CLASS, type Align } from "@/lib/align-class";
  * **畳むのは「押す気になったときだけ要るもの」に限る。** 次のものは畳まない。
  *
  * - アプリで開く・開発環境を開く（入力待ちのときの唯一の出口。畳むと画面から承認できない）
+ * - 状態の1行（#6031）。モデル・「アプリで答える」はこの行から開くセッション詳細に置き、
+ *   「アプリで答える」がONのときだけ注記を出す
  * - Codexに繋ぐ（#2537。CodexのセッションではURLが出ないため、ここが同じ役目を果たす）
  * - セッションの補足（`summary.detail`。「`tmux attach -t …`で答えてください」など次の操作そのもの）
  * - 押した操作の結果（`controlJob`の状態・pollerが見送った理由・送信の失敗）。届くまで最大1分
@@ -92,12 +92,11 @@ import { ALIGN_CLASS, type Align } from "@/lib/align-class";
  */
 
 const TONE_CLASS: Record<IssueSessionTone, string> = {
-  running: "bg-primary/15 text-primary ring-primary",
-  waiting: "bg-amber-500/15 text-amber-700 ring-amber-500 dark:text-amber-400",
-  done: "bg-muted text-muted-foreground ring-border",
-  error: "bg-destructive/15 text-destructive ring-destructive",
+  running: "text-foreground",
+  waiting: "text-amber-700 dark:text-amber-400",
+  done: "text-muted-foreground",
+  error: "text-destructive",
 };
-
 
 /**
  * 操作の3ボタン（停止・追加指示・セッション終了）を1行に収めるための幅の割り振り（#3108）。
@@ -106,7 +105,7 @@ const TONE_CLASS: Record<IssueSessionTone, string> = {
 const CONTROL_BUTTON_CLASS = "flex-auto px-2 md:flex-none md:px-2.5";
 
 function ToneIcon({ tone }: { tone: IssueSessionTone }) {
-  const className = "size-3.5";
+  const className = "size-4 shrink-0";
   switch (tone) {
     case "running":
       return <Loader2 className={cn(className, "animate-spin")} />;
@@ -125,6 +124,7 @@ export function IssueSessionStatus({
   align = "end",
   launchJob = null,
   hideControls = false,
+  detailActions,
 }: {
   session: DispatchSessionView;
   /** 画面で1回だけ取ったディスパッチの状態（#1262）。停止・終了もこの経路で積む */
@@ -144,6 +144,8 @@ export function IssueSessionStatus({
    * 「セッション詳細」のモーダルへ一本化したため、カード側では重複させない。
    */
   hideControls?: boolean;
+  /** セッション詳細の中に足す操作（「別のAIで続ける」。#6031） */
+  detailActions?: React.ReactNode;
 }) {
   const summary = summarizeIssueSession(session);
   // 自動終了までの残り時間（#1817）。**猶予待ちのセッションでだけ返る。**
@@ -224,15 +226,6 @@ export function IssueSessionStatus({
    */
   const showCodexPairing =
     isCodexSession && session.state === "ALIVE" && host !== null;
-  /**
-   * 実際に動いているモデル（#2723）。**転記の集計（`SessionUsage.models`）から来る実物で、
-   * 起動時に指定した値ではない。** 空なら何も出さない（最初の応答が集計されるまでは分からない）。
-   *
-   * 複数あるのは、Claude Codeが小さな処理で別のモデルを使ったとき。「AI使用量」の画面と
-   * 同じく全部を並べる——どれが主かはここでは分からないので、選んで出すと嘘になりうる。
-   */
-  const modelLabel =
-    session.models.length > 0 ? session.models.map(sessionUsageModelLabel).join("・") : null;
   // 消えたセッションには操作する相手がいない。`EXITED`/`FAILED`（ペインが残っている）は
   // 「閉じる」で片付けられるため、そちらは出したままにする
   const canControl = session.state !== "GONE";
@@ -241,20 +234,13 @@ export function IssueSessionStatus({
   // ボタンは出したまま無効にし、理由を下に出す**（#1332の「停止」と同じ扱い。導線ごと
   // 消すと、なぜ送れないのかが画面から分からなくなる）
   const showInstruction = canControl && session.state === "ALIVE";
-  /**
-   * 質問・計画をClaude Codeアプリ側で受け取るトグル（#2822）。**生きているClaude Codeの
-   * セッションにだけ出す。**
-   *
-   * **Codexには出さない。** `AskUserQuestion`のフックが無く（待ちを作るのは
-   * `scripts/submit-question.sh`）、Remote Controlも無いので、切り替えた先が存在しない。
-   *
-   * **出口（「アプリで開く」）と同じ行に置き、畳まない**（#1676の「押す気に
-   * なったときだけ要るものを畳む」の例外）。押した直後に開くのがその隣のボタンで、
-   * 離すと「アプリで答えられること自体」が画面から読み取れなくなる。
-   */
-  const showAnswerModeToggle = session.state === "ALIVE" && !isCodexSession;
-  // 出口の行（アプリで開く・開発環境を開く・アプリで答える）が出ているか。操作との間の線に使う
-  const hasExitRow = Boolean(sessionOpenTarget || summary.previewUrl || showAnswerModeToggle);
+  // 出口の行（アプリで開く・開発環境を開く）が出ているか。操作との間の線に使う
+  const hasExitRow = Boolean(sessionOpenTarget || summary.previewUrl);
+  // 状態の行に添える時刻（#6031）。走っていて報告が届いている間はnull
+  const timeNotice = describeSessionTime(session);
+  // 「アプリで答える」がONのときだけ、パネルが出ない理由をカードに残す（切り替えは詳細の中）
+  const showAnswerInAppNote =
+    session.answerInApp && session.state === "ALIVE" && !isCodexSession;
   // 起動できたセッションの中身を見る唯一の手掛かり（#1468）。畳んだ行のピルはセッションの
   // 状態を表すものに変わったため、コピーは展開側の明示的なボタンにする
   const attachCommand =
@@ -286,18 +272,6 @@ export function IssueSessionStatus({
     window.setTimeout(() => setCopiedCodexResume(false), 1500);
   }
 
-  async function toggleAnswerMode() {
-    setControlError(null);
-    const result = await dispatch.setSessionAnswerMode({
-      repositoryFullName: session.repositoryFullName,
-      issueNumber: session.issueNumber,
-      hostName: session.host,
-      tmuxSessionName: session.tmuxSessionName,
-      answerInApp: !session.answerInApp,
-    });
-    if (!result.ok) setControlError(result.message);
-  }
-
   async function send(kind: "interrupt" | "kill" | "instruction", body?: string) {
     setControlError(null);
     const result = await dispatch.sendSessionControl({
@@ -319,77 +293,39 @@ export function IssueSessionStatus({
   }
 
   return (
-    <div
-      className={cn(
-        "flex w-full flex-col gap-1",
-        ALIGN_CLASS[align].items,
-        // PC幅では状態の行と出口の行を同じ行へ並べ、横幅を使う（#5165）
-        align === "responsive" && "md:flex-row md:flex-wrap md:items-center md:gap-x-3",
-      )}
-    >
-      {/* 畳んだ1行（#1676）。起動ジョブの行（「DeskMiniで起動しました」）はここへ畳んでいる。
-          文言は`compactIssueSessionLabel`＝ホスト名＋短い言い方で、起動時刻は展開側に添える */}
-      <div
-        className={cn(
-          "flex w-full flex-wrap items-center gap-x-2 gap-y-1",
-          ALIGN_CLASS[align].justify,
-          align === "responsive" && "md:w-auto",
-        )}
-      >
-        <span
-          className={cn(
-            "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs ring-1 ring-inset",
-            TONE_CLASS[summary.tone],
-          )}
-        >
-          <ToneIcon tone={summary.tone} />
-          {compactIssueSessionLabel(session)}
-          {/* 添える時刻は文言に合わせる（#1353）。pollerが1巡ごとに更新するlastReportedAtを
-              入力待ちに添えると、何時間前の入力待ちでも「たった今」に見える */}
-          <span className="opacity-70">{formatRelativeDate(summary.at)}</span>
-        </span>
-        {/* いま何をしているか（#2705）。**状態ピルと分けて出す。** 状態（実行中・入力待ち）と
-            作業の中身（実装中・Lintチェック中）は別のことを言っており、1つのピルに詰めると
-            どちらが今の話なのか読み取れない（終了予告を分けているのと同じ理由）。
-            **塗らずに輪郭だけにする**——状態ピルと同じ塗りにすると、色の意味が2通りになる */}
-        {stepNotice && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs">
-            <Hammer className="size-3.5" />
-            {stepNotice.label}
-            {stepNotice.since && (
-              <span className="tabular-nums opacity-70">{stepNotice.since}</span>
-            )}
+    <div className="flex w-full flex-col gap-1">
+      {/* 状態の1行（#6031）。押すとセッション詳細が開く。起動ジョブの行はここへ畳んでいる（#1676）。
+          モデル・「アプリで答える」は詳細の中に置く */}
+      <div className="flex w-full items-center gap-2">
+        <SessionDetail session={session} dispatch={dispatch} extraActions={detailActions}>
+          <span className={cn("flex min-w-0 items-center gap-2", TONE_CLASS[summary.tone])}>
+            <ToneIcon tone={summary.tone} />
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
+              <span className="text-sm font-semibold">{compactIssueSessionLabel(session)}</span>
+              {/* いま何をしているか（#2705） */}
+              {stepNotice && (
+                <span className="text-xs text-muted-foreground">
+                  {stepNotice.label}
+                  {stepNotice.since && <span className="ml-1 tabular-nums">{stepNotice.since}</span>}
+                </span>
+              )}
+              {timeNotice && <span className="text-xs text-muted-foreground">{timeNotice}</span>}
+              {/* 自動終了までの残り時間（#1817）。配色は入力待ちと同じ琥珀色で、押す操作は無い */}
+              {reapNotice && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 text-xs tabular-nums",
+                    TONE_CLASS.waiting,
+                    reapNotice.imminent && "font-medium",
+                  )}
+                >
+                  <TimerReset className="size-3.5" />
+                  {reapNotice.label}
+                </span>
+              )}
+            </span>
           </span>
-        )}
-        {/* 実際に動いているモデル（#2723）。**指定した値ではなく、転記の集計から引いた実物。**
-            「おまかせ」「CLIの既定」で立てたときに何で動いているのかは、これでしか分からない。
-            **最初の応答が集計されるまでは出ない**（pollerの報告は5分ごと）ので、空なら欄ごと消す
-            ——「不明」と出しても読み手にできることが無い。**塗らずに輪郭だけ**にするのは
-            ステップの印と同じ理由（状態ピルの色の意味を1つに保つ） */}
-        {modelLabel && (
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs"
-            title="このセッションが実際に使っているモデルです（起動時の指定ではありません）"
-          >
-            <span className="opacity-70">モデル</span>
-            {modelLabel}
-          </span>
-        )}
-        {/* 自動終了までの残り時間（#1817）。**状態ピルと分けて出す。** 畳むと「DeskMini・応答を
-            終えています・あと3分」と1つのピルに詰まり、状態と予定のどちらが今の話なのか
-            読み取れない。配色は入力待ち（waiting）と同じ琥珀色で、**押す操作は無い** */}
-        {reapNotice && (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs tabular-nums ring-1 ring-inset",
-              TONE_CLASS.waiting,
-              reapNotice.imminent && "font-medium",
-            )}
-          >
-            <TimerReset className="size-3.5" />
-            {reapNotice.label}
-          </span>
-        )}
+        </SessionDetail>
         {hasControls && (
           <Button
             variant="ghost"
@@ -406,23 +342,15 @@ export function IssueSessionStatus({
       {/* 理由・案内はホバーではなく本文として出す（主な用途が外出先のスマホでホバーが無い）。
           **畳まない。** 「`tmux attach -t …`で答えてください」のように、次にやることそのもの */}
       {summary.detail && (
-        <p
-          className={cn(
-            "w-full break-words text-xs text-muted-foreground",
-            ALIGN_CLASS[align].text,
-          )}
-        >
-          {summary.detail}
-        </p>
+        <p className="w-full break-words text-xs text-muted-foreground">{summary.detail}</p>
       )}
       {/* 何の許可を待っているか（#2971）。**畳まない。** 開いた先で許可してよいかを決める材料で、
           Claude Codeアプリを開く前にここで読めるようにする。対象はリンクにしない（表示専用） */}
       {permissionNotice && (
         <dl
           className={cn(
-            "grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 rounded-md px-2.5 py-1.5 text-xs",
+            "grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 rounded-md bg-amber-500/15 px-2.5 py-1.5 text-xs",
             TONE_CLASS.waiting,
-            "ring-0",
           )}
         >
           <dt className="font-medium">ツール</dt>
@@ -438,28 +366,19 @@ export function IssueSessionStatus({
       {/* なぜ終わるのか・畳まれた後どうなるか（#1817）。**畳まない。** 理由の無い終了予告は
           「勝手に消される」としか読めず、続けたい場合に何をすればよいかも分からない */}
       {reapNotice && (
-        <p
-          className={cn(
-            "w-full break-words text-xs text-muted-foreground",
-            ALIGN_CLASS[align].text,
-          )}
-        >
-          {reapNotice.detail}
+        <p className="w-full break-words text-xs text-muted-foreground">{reapNotice.detail}</p>
+      )}
+      {showAnswerInAppNote && (
+        <p className="w-full break-words text-xs text-blue-600 dark:text-blue-400">
+          質問・計画の承認はアプリで受け取ります（詳細で変更）
         </p>
       )}
       {/* 出口は畳まない（#1676）。入力待ちのときRemote Controlが唯一の答える手段で、
           畳むと画面から`00.check-user`を外せなくなる */}
-      <SessionDetail session={session} dispatch={dispatch} />
       {hasExitRow && (
-        <div
-          className={cn(
-            "flex w-full flex-wrap gap-2",
-            ALIGN_CLASS[align].justify,
-            align === "responsive" && "md:w-auto",
-          )}
-        >
+        <div className={cn("flex w-full flex-wrap gap-2 pt-1", ALIGN_CLASS[align].justify)}>
           {sessionOpenTarget && (
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="sm" className="flex-1 md:flex-none" asChild>
               <a href={sessionOpenTarget.url} target="_blank" rel="noreferrer">
                 セッションを開く
                 <ExternalLink />
@@ -477,45 +396,11 @@ export function IssueSessionStatus({
           )}
           {/* tailnet内からしか開けない（#1265）。スマホがtailnetにいれば押せる */}
           {summary.previewUrl && (
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="sm" className="flex-1 md:flex-none" asChild>
               <a href={summary.previewUrl} target="_blank" rel="noreferrer">
                 <Monitor />
                 開発環境を開く
               </a>
-            </Button>
-          )}
-          {/* 質問・計画をどちらで受け取るか（#2822）。**押した見た目を先に変えない**——
-              効いたかどうかの正はサーバー側で、次の取得で`session.answerInApp`が変わる */}
-          {showAnswerModeToggle && (
-            <Button
-              variant={session.answerInApp ? "default" : "outline"}
-              size="sm"
-              aria-pressed={session.answerInApp}
-              // 説明文を本文から外した分（#3108）。**押す前に何が起きるかはここに残す**——ONのときは
-              // 質問と計画の承認がこの画面のパネルへ出ず、Claude Codeアプリ（端末）にだけ出る
-              title={
-                session.answerInApp
-                  ? "ON: 質問と計画の承認はClaude Codeアプリ（端末）に出します。この画面にはパネルを出しません"
-                  : "OFF: 質問と計画の承認はこの画面のパネルに出ます。Claude Codeアプリで続けるならONにします"
-              }
-              disabled={dispatch.isSubmitting}
-              onClick={() => void toggleAnswerMode()}
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  "relative h-[15px] w-[26px] shrink-0 rounded-full transition-colors",
-                  session.answerInApp ? "bg-primary-foreground/60" : "bg-muted-foreground/45",
-                )}
-              >
-                <span
-                  className={cn(
-                    "absolute top-0.5 size-[11px] rounded-full transition-all",
-                    session.answerInApp ? "left-[13px] bg-primary" : "left-0.5 bg-background",
-                  )}
-                />
-              </span>
-              アプリで答える
             </Button>
           )}
         </div>
@@ -537,8 +422,8 @@ export function IssueSessionStatus({
           className={cn(
             "flex w-full flex-col gap-1",
             ALIGN_CLASS[align].items,
-            // 出口（アプリで開く・アプリで答える）と操作を線で分ける（#3108）。出口の行が無いときは
-            // すぐ上が状態のピルなので、線は引かない
+            // 出口（アプリで開く等）と操作を線で分ける（#3108）。出口の行が無いときは
+            // すぐ上が状態の行なので、線は引かない
             hasExitRow && "mt-1 border-t pt-2.5",
           )}
         >
