@@ -336,7 +336,7 @@ const WATCH_KIND_GUIDES: Record<WatchExtensionKind, string[]> = {
 };
 
 export type IosExtensionIssueDraft = {
-  mode: "add" | "edit";
+  mode: "add" | "edit" | "delete";
   repositoryFullName: string;
   /** 追加は1つ。編集は同じ機能の置き場所を複数選べる（#6014） */
   kinds: IosExtensionKind[];
@@ -357,6 +357,7 @@ export type IosExtensionIssueDraft = {
 /** 種類別テンプレートからIssueのタイトルと本文を組み立てる */
 export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: string; body: string } {
   if (draft.mode === "add" && draft.platform === "watch") return buildWatchExtensionIssue(draft);
+  if (draft.mode === "delete") return buildDeleteExtensionIssue(draft);
   const path = draft.target?.path;
   const kindLabel = [...new Set(draft.kinds.map((kind) => iosPlacementLabel(kind, path)))].join("・");
   const targetLabel = draft.target ? (draft.target.displayName ?? draft.target.name) : null;
@@ -409,6 +410,44 @@ export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: 
     "- Xcodeでの実機反映が要る場合は、反映後の確認手順をPR本文に書く",
   );
   return { title, body: lines.join("\n") };
+}
+
+/** 不要になった拡張を削除するIssue（#6056）。選んだ置き場所だけなら一部の削除、全部なら丸ごと削除 */
+function buildDeleteExtensionIssue(draft: IosExtensionIssueDraft): { title: string; body: string } {
+  const path = draft.target?.path;
+  const kindLabel = [...new Set(draft.kinds.map((kind) => iosPlacementLabel(kind, path)))].join("・");
+  const targetLabel = draft.target ? (draft.target.displayName ?? draft.target.name) : "";
+  const reason = draft.description.trim();
+  const lines = [
+    "<!-- ios-extension-request -->",
+    "## 削除したい理由",
+    "",
+    reason || "（未記入。使わなくなったため削除する）",
+    "",
+    "## 対象",
+    "",
+    `- 削除する置き場所: ${kindLabel}`,
+    `- リポジトリ: ${draft.repositoryFullName}`,
+  ];
+  if (draft.target) lines.push(`- 既存の拡張: \`${draft.target.name}\`（\`${draft.target.path}\`）`);
+  lines.push(
+    "",
+    "## 実装の目安",
+    "",
+    "- 対象の構造体（`Widget`・`ActivityConfiguration`など）と、そこからだけ使われているビュー・見本データ・テストを削除する",
+    "- `WidgetBundle`の登録から外す。置き場所の一部だけを削除する場合は、`supportedFamilies`などから該当の置き場所だけを外し、機能自体は残す",
+    "- 他から参照されていないことを確かめる（`grep`で構造体名・`kind`の文字列を探す）。使われている共通部分は消さない",
+    "- ファイルを消したら、`project.pbxproj`の参照・`membershipExceptions`・スナップショットのテスト（`ios/SnapshotTests/`）に残りが無いか確認する",
+    "",
+    "## 確認",
+    "",
+    "- 配布済みのアプリでは、次の版を入れるとホーム画面・ロック画面からこの表示が消える（利用者が置いていた場合は置き直しになる）。この影響を許容できるか、PR本文に書く",
+    "- ビルドが通ること（`ios/scripts/remote-build-check.sh`）。iOS拡張の画面の一覧から消えることは、マージ後の「更新」で確かめる",
+  );
+  return {
+    title: `iOS${kindLabel}${targetLabel ? `「${targetLabel}」` : ""}を削除する`,
+    body: lines.join("\n"),
+  };
 }
 
 /** Apple Watchの種類を追加するIssue（#6043） */

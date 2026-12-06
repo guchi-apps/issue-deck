@@ -65,4 +65,33 @@ describe("IosExtensionsPanel（#6014）", () => {
     const boxes = await screen.findAllByRole("checkbox");
     expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, true]);
   });
+
+  it("「削除を依頼」で削除用のダイアログが開き、削除のIssueを起票する（#6056）", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/issues") return Response.json({ issue: { number: 7, repositoryFullName: "guchi-apps/issue-deck" } });
+      return Response.json({
+        repositories: [
+          {
+            fullName: "guchi-apps/issue-deck",
+            htmlUrl: "https://github.com/guchi-apps/issue-deck",
+            extensions: detectExtensions([{ path: "ios/UsageWidget/UsageWidget.swift", source: SOURCE }]),
+            scannedFiles: 1,
+            truncated: false,
+            error: null,
+            incomplete: false,
+          },
+        ],
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<IosExtensionsPanel onIssueCreated={() => {}} start={start} />);
+    fireEvent.click(await screen.findByRole("button", { name: "削除を依頼" }));
+    expect(await screen.findByText(/拡張の削除を依頼/)).toBeTruthy();
+    expect(screen.getByText("削除する置き場所（複数選べます）")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "作成" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === "/api/issues")).toBe(true));
+    const call = fetchMock.mock.calls.find(([url]) => url === "/api/issues")!;
+    const body = JSON.parse((call[1] as RequestInit).body as string);
+    expect(body.title).toBe("iOSウィジェット・ロック画面「サブスク枠」を削除する");
+  });
 });
