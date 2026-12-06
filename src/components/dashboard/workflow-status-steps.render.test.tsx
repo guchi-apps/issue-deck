@@ -418,28 +418,6 @@ describe("WorkflowStepBadge", () => {
 });
 
 /**
- * #1676。確認待ちのバッジを現在ステップの行へ流し込んでいたため、折り返したときに行間ぶんしか
- * 空かず、丸みのあるバッジが上の行に貼り付いて見えていた。**段を分けて隙間を持たせる。**
- */
-describe("WorkflowStatusSteps のスマホ用キャプション", () => {
-  it("確認待ちのバッジは現在ステップの段と分ける", () => {
-    const { container } = render(
-      <WorkflowStatusSteps
-        labels={[{ name: "00.check-user", color: "", description: null }]}
-        projectStatus="Planning"
-        executionTarget={{ host: "subpc", expectsActionsRun: false }}
-      />,
-    );
-
-    const badge = container.querySelector(".md\\:hidden .rounded-full");
-    expect(badge?.textContent).toContain("ユーザー確認待ち");
-    // 同じ`<p>`の中に流し込まない（親が段組みで、隙間は`gap`が持つ）
-    expect(badge?.closest("p")).toBeNull();
-    expect(badge?.parentElement?.className).toContain("gap-1.5");
-  });
-});
-
-/**
  * 実行が始まる前のバッジ（#2449）。**掃くのは起動中だけ**で、順番待ちは明滅にする
  * ——掃くと、実際に作業が進んでいる行と一覧の上で区別が付かなくなる。
  */

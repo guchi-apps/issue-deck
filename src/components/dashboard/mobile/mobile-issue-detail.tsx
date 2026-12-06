@@ -35,7 +35,10 @@ import {
   IssuePullRequestsSection,
   IssueSubIssuesSection,
 } from "@/components/dashboard/issue-detail-layout";
-import { resolveIssueDetailAttentionFromState } from "@/lib/issue-attention-state";
+import {
+  isAttentionCoveredByCheckUserBadge,
+  resolveIssueDetailAttentionFromState,
+} from "@/lib/issue-attention-state";
 import { buildDashboardUrl } from "@/lib/share-card";
 import { IssueAttentionLine } from "@/components/dashboard/issue-attention-line";
 import { IssueStatusCard } from "@/components/dashboard/issue-status-card";
@@ -120,7 +123,10 @@ import {
   withRollbackFailureNotice,
   withRollbackNotice,
 } from "@/lib/github/approval-labels";
-import { resolveCheckUserGuidance } from "@/lib/github/check-user-guidance";
+import {
+  isCheckUserNoticeShownInStatus,
+  resolveCheckUserGuidance,
+} from "@/lib/github/check-user-guidance";
 import { CLOSE_REASON_LABELS } from "@/lib/github/issue-close";
 import { isPlanningPhaseSkipped } from "@/lib/github/planning-phase";
 import {
@@ -601,6 +607,14 @@ export function MobileIssueDetail({
     implementationAgent: issueSession ? resolveIssueImplementationAgent(issueSession) : undefined,
     pullRequestStop,
   });
+  // タイトル欄の確認待ちバッジと同じことを言う帯は出さない（#6021）
+  const attentionCovered =
+    attention !== null &&
+    isAttentionCoveredByCheckUserBadge({
+      attention,
+      badgeReason: planReviewCreating ? null : checkUserReason(issue.labels),
+      noticeShown: isCheckUserNoticeShownInStatus(checkUserGuidance),
+    });
 
   async function handleAssigneeChange(login: string | null) {
     const updated = await updateIssue({
@@ -1012,6 +1026,7 @@ export function MobileIssueDetail({
               issue={issue}
               onSelectRepository={onSelectRepository}
               planReviewCreating={planReviewCreating}
+              checkUserGuidance={checkUserGuidance}
             />
             </>
           }
@@ -1025,7 +1040,7 @@ export function MobileIssueDetail({
                 <ParentRunChildBadge mark={issue.parentRunChild} showReason />
               </div>
             )}
-            {attention && (
+            {attention && !attentionCovered && (
               <IssueAttentionLine
                 attention={attention}
                 className="rounded-lg border bg-card px-3 py-2 text-sm"

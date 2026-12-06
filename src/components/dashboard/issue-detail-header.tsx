@@ -6,7 +6,10 @@ import { Archive, Lock } from "lucide-react";
 
 import { IssueAgentBadge } from "@/components/dashboard/issue-agent-badge";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
+import { CheckUserBadge } from "@/components/dashboard/check-user-badge";
 import { Badge } from "@/components/ui/badge";
+import { isApprovalPending } from "@/lib/github/approval-labels";
+import type { CheckUserGuidance } from "@/lib/github/check-user-guidance";
 import type { IssueImplementationAgent } from "@/lib/dispatch/issue-session";
 import { formatDateTimeFull } from "@/lib/format-date-time";
 import { formatRelativeDate } from "@/lib/format-relative-date";
@@ -76,15 +79,21 @@ export function IssueDetailHeader({
 /**
  * Issue詳細の正式タイトル（#4440）。固定ヘッダーの下、本文の先頭に置き、全文を折り返して出す。
  *
- * **メタ情報は「状態・実装エージェント・作成者・更新」だけに絞る**（#1577）。担当者・作成日は
+ * **メタ情報は「状態・確認待ち・実装エージェント・作成者・更新」だけに絞る**（#1577・#6021）。担当者・作成日は
  * プロパティパネル（`IssuePropertiesPanel`）にあり、両方へ出すと重複になる。
  */
 export function IssueDetailTitle({
   issue,
   implementationAgent,
+  checkUserGuidance = null,
+  planReviewCreating = false,
 }: {
   issue: Issue;
   implementationAgent: IssueImplementationAgent | null;
+  /** 確認待ちバッジを押したときの行き先（#6021） */
+  checkUserGuidance?: CheckUserGuidance | null;
+  /** 計画レビュー待ちのあいだは確認待ちのバッジを出さない（#4304） */
+  planReviewCreating?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -95,6 +104,9 @@ export function IssueDetailTitle({
         <Badge variant={issue.state === "open" ? "default" : "secondary"}>
           {issue.state === "open" ? "Open" : closedStateLabel(issue.stateReason)}
         </Badge>
+        {isApprovalPending(issue.labels) && !planReviewCreating && (
+          <CheckUserBadge labels={issue.labels} guidance={checkUserGuidance} />
+        )}
         {implementationAgent && <IssueAgentBadge agent={implementationAgent} />}
         <span className="flex items-center gap-1.5">
           <UserAvatar login={issue.author.login} className="size-5" />
