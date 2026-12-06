@@ -5,7 +5,7 @@ import {
   detectExtensions,
   detectExtensionsInSource,
   IOS_EXTENSION_REPOSITORY_NAMES,
-  isExtensionCandidatePath,
+  isExtensionCandidatePath, countIosExtensions
 } from "./ios-extensions";
 
 const WIDGET = `
@@ -98,5 +98,23 @@ describe("buildIosExtensionIssue", () => {
 describe("IOS_EXTENSION_REPOSITORY_NAMES", () => {
   it("issue-deck自身のiOSアプリも走査の対象に含める（#4887）", () => {
     expect(IOS_EXTENSION_REPOSITORY_NAMES).toContain("guchi-apps/issue-deck");
+  });
+});
+
+describe("countIosExtensions", () => {
+  const repository = (length: number, error: string | null = null, incomplete = false) => ({
+    extensions: Array.from({ length }),
+    error,
+    incomplete,
+  });
+
+  it("全リポジトリの行数を合計する", () => {
+    expect(countIosExtensions([repository(3), repository(0), repository(2)])).toBe(5);
+    expect(countIosExtensions([])).toBe(0);
+  });
+
+  it("失敗・欠けがあるリポジトリがあれば数を出さない", () => {
+    expect(countIosExtensions([repository(3), repository(0, "失敗", true)])).toBeNull();
+    expect(countIosExtensions([repository(3, null, true)])).toBeNull();
   });
 });

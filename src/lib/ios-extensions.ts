@@ -98,6 +98,17 @@ export function detectExtensions(files: { path: string; source: string }[]): Ios
     .sort((a, b) => IOS_EXTENSION_KINDS.indexOf(a.kind) - IOS_EXTENSION_KINDS.indexOf(b.kind) || a.name.localeCompare(b.name));
 }
 
+/**
+ * ホームのカード・左メニューに出す合計件数（#6015）。一覧の行数の合計。
+ * 取得に失敗した（欠けがある）リポジトリが1つでもあれば、少ない数を出さず`null`にする。
+ */
+export function countIosExtensions(
+  repositories: { extensions: unknown[]; error: string | null; incomplete: boolean }[],
+): number | null {
+  if (repositories.some((repository) => repository.error !== null || repository.incomplete)) return null;
+  return repositories.reduce((total, repository) => total + repository.extensions.length, 0);
+}
+
 const KIND_GUIDES: Record<IosExtensionKind, string[]> = {
   widget: [
     "WidgetKitのWidget Extensionに`Widget`を追加する（Extensionが無ければターゲットから作る）",

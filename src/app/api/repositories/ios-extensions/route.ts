@@ -15,9 +15,11 @@ import {
 /**
  * iOS拡張（ウィジェット等）の一覧（#3708）。対象は`IOS_EXTENSION_REPOSITORY_NAMES`の固定リストだけ。
  * リポジトリのデフォルトブランチのツリーから拡張らしいSwiftファイルを選び、宣言から種類を推定する。
- * 結果は5分キャッシュする（`?refresh=1`で取り直す）。
+ * 結果は5分キャッシュする（`?refresh=1`で取り直す）。件数だけが要る呼び出し（`?summary=1`。
+ * アプリを開くたびに呼ぶ。#6015）は1時間までキャッシュを使う。
  */
 const CACHE_TTL_MS = 5 * 60_000;
+const SUMMARY_CACHE_TTL_MS = 60 * 60_000;
 const MAX_FILES = 40;
 
 type RepositoryResult = {
@@ -28,7 +30,12 @@ type RepositoryResult = {
   /** ツリーが大きすぎる・候補が多すぎて、走査を打ち切ったか */
   truncated: boolean;
   error: string | null;
+  /** 読めなかったSwiftファイルがあり、検出が欠けているか */
+  incomplete: boolean;
 };
+
+/** Blobの中身はSHAが同じなら変わらないため、前回の走査で読んだぶんは取り直さない（#6015） */
+const blobCache = new Map<string, Map<string, string>>();
 
 const cache = new Map<string, { at: number; value: RepositoryResult }>();
 
@@ -46,28 +53,42 @@ async function scanRepository(
   token: string,
   fullName: string,
   defaultBranch: string,
-): Promise<Pick<RepositoryResult, "extensions" | "scannedFiles" | "truncated" | "error">> {
+): Promise<Pick<RepositoryResult, "extensions" | "scannedFiles" | "truncated" | "error" | "incomplete">> {
   const base = `${GITHUB_API}/repos/${fullName}`;
   const tree = await getJson<{ truncated?: boolean; tree: { path: string; type: string; sha: string }[] }>(
     `${base}/git/trees/${encodeURIComponent(defaultBranch)}?recursive=1`,
     token,
   );
-  if (!tree) return { extensions: [], scannedFiles: 0, truncated: false, error: "ツリーを取得できませんでした" };
+  if (!tree) {
+    return { extensions: [], scannedFiles: 0, truncated: false, incomplete: true, error: "ツリーを取得できませんでした" };
+  }
 
   const candidates = tree.tree.filter((entry) => entry.type === "blob" && isExtensionCandidatePath(entry.path));
   const selected = candidates.slice(0, MAX_FILES);
+  const previous = blobCache.get(fullName);
+  // 今回の候補だけを残して作り直す（消えたファイルの中身を持ち続けない）
+  const sources = new Map<string, string>();
   const files = await Promise.all(
     selected.map(async (entry) => {
+      const known = previous?.get(entry.sha);
+      if (known !== undefined) {
+        sources.set(entry.sha, known);
+        return { path: entry.path, source: known };
+      }
       const blob = await getJson<{ content: string; encoding: string }>(`${base}/git/blobs/${entry.sha}`, token);
       if (!blob || blob.encoding !== "base64") return null;
-      return { path: entry.path, source: Buffer.from(blob.content, "base64").toString("utf8") };
+      const source = Buffer.from(blob.content, "base64").toString("utf8");
+      sources.set(entry.sha, source);
+      return { path: entry.path, source };
     }),
   );
+  blobCache.set(fullName, sources);
 
   return {
     extensions: detectExtensions(files.filter((file): file is { path: string; source: string } => file !== null)),
     scannedFiles: selected.length,
     truncated: Boolean(tree.truncated) || candidates.length > MAX_FILES,
+    incomplete: files.includes(null),
     error: null,
   };
 }
@@ -78,6 +99,7 @@ async function handleGET(request: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const refresh = request.nextUrl.searchParams.get("refresh") === "1";
+  const ttl = request.nextUrl.searchParams.get("summary") === "1" ? SUMMARY_CACHE_TTL_MS : CACHE_TTL_MS;
 
   const repositories = await db.repository.findMany({
     where: {
@@ -95,7 +117,7 @@ async function handleGET(request: NextRequest) {
   const results = await Promise.all(
     unique.map(async (repository): Promise<RepositoryResult> => {
       const cached = cache.get(repository.fullName);
-      if (!refresh && cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
+      if (!refresh && cached && Date.now() - cached.at < ttl) return cached.value;
 
       let value: RepositoryResult;
       try {
@@ -110,11 +132,13 @@ async function handleGET(request: NextRequest) {
           extensions: [],
           scannedFiles: 0,
           truncated: false,
+          incomplete: true,
           error: "拡張を取得できませんでした",
         };
       }
-      // 失敗は保持しない（次の表示で取り直す）
-      if (value.error === null) cache.set(repository.fullName, { at: Date.now(), value });
+      // 失敗・欠けは保持しない（次の表示で取り直す）
+      if (value.error === null && !value.incomplete) cache.set(repository.fullName, { at: Date.now(), value });
+      else cache.delete(repository.fullName);
       return value;
     }),
   );
