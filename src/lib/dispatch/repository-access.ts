@@ -15,25 +15,25 @@ export async function canAccessRepository(userId: string, fullName: string): Pro
   return repo !== null;
 }
 
-/** 計画要求の行のリポジトリへ連携があるか。**行が無いときは`true`**（呼び出し側の既存の「見つからない」処理に任せる） */
+/** 計画要求の行のリポジトリへ連携があるか。**行が無いときは`false`**（呼び出し側が404を返す） */
 export async function canAccessPlanRequest(userId: string, id: string): Promise<boolean> {
   const row = await db.sessionPlanRequest.findUnique({
     where: { id },
     select: { repositoryFullName: true },
   });
-  return row ? canAccessRepository(userId, row.repositoryFullName) : true;
+  return row ? canAccessRepository(userId, row.repositoryFullName) : false;
 }
 
-/** 質問要求の行のリポジトリへ連携があるか。**行が無いときは`true`**（同上） */
+/** 質問要求の行のリポジトリへ連携があるか。**行が無いときは`false`**（同上） */
 export async function canAccessQuestionRequest(userId: string, id: string): Promise<boolean> {
   const row = await db.sessionQuestionRequest.findUnique({
     where: { id },
     select: { repositoryFullName: true },
   });
-  return row ? canAccessRepository(userId, row.repositoryFullName) : true;
+  return row ? canAccessRepository(userId, row.repositoryFullName) : false;
 }
 
-/** ホスト＋tmuxセッション名で引いたセッションのリポジトリへ連携があるか。**行が無いときは`true`**（同上） */
+/** ホスト＋tmuxセッション名で引いたセッションのリポジトリへ連携があるか。**行が無いときは`false`**（同上） */
 export async function canAccessDispatchSession(
   userId: string,
   host: string,
@@ -43,5 +43,5 @@ export async function canAccessDispatchSession(
     where: { host_tmuxSessionName: { host, tmuxSessionName } },
     select: { repositoryFullName: true },
   });
-  return row ? canAccessRepository(userId, row.repositoryFullName) : true;
+  return row ? canAccessRepository(userId, row.repositoryFullName) : false;
 }
