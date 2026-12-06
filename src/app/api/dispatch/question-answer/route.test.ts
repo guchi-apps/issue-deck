@@ -56,6 +56,13 @@ vi.mock("@/lib/github/issues-api", () => ({
   },
 }));
 
+const canAccessQuestionRequest = vi.fn();
+vi.mock("@/lib/dispatch/repository-access", () => ({
+  get canAccessQuestionRequest() {
+    return canAccessQuestionRequest;
+  },
+}));
+
 const { POST } = await import("./route");
 
 function postRequest(body: unknown) {
@@ -85,6 +92,7 @@ const answerBody = {
 beforeEach(() => {
   vi.clearAllMocks();
   issueLabels.mockReturnValue([]);
+  canAccessQuestionRequest.mockResolvedValue(true);
   getCurrentUser.mockResolvedValue({ id: "user-1", githubLogin: "m-guchi" });
   findSessionQuestionRequestQuestions.mockResolvedValue(questions);
   decideSessionQuestionRequest.mockResolvedValue({ ok: true, request });
@@ -99,6 +107,15 @@ describe("POST /api/dispatch/question-answer", () => {
     const res = await POST(postRequest(answerBody));
     expect(res.status).toBe(401);
     expect(decideSessionQuestionRequest).not.toHaveBeenCalled();
+  });
+
+  // #6019。連携していないリポジトリの質問へは答えられない
+  it("リポジトリへ連携していない利用者は404で、回答を保存しない", async () => {
+    canAccessQuestionRequest.mockResolvedValue(false);
+    const res = await POST(postRequest(answerBody));
+    expect(res.status).toBe(404);
+    expect(decideSessionQuestionRequest).not.toHaveBeenCalled();
+    expect(createComment).not.toHaveBeenCalled();
   });
 
   // #2341。画面から答えた回は選択フォームが出ず、フックの「答えた合図」が飛ばない

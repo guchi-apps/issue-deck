@@ -9,15 +9,8 @@ import {
   stashExpiry,
   type InputStashView,
 } from "@/lib/dispatch/input-stash";
+import { canAccessRepository } from "@/lib/dispatch/repository-access";
 import { previewModeGuard } from "@/lib/preview-mode";
-
-async function canAccessRepository(userId: string, fullName: string): Promise<boolean> {
-  const repo = await db.repository.findFirst({
-    where: { fullName, installation: { userInstallations: { some: { userId } } } },
-    select: { id: true },
-  });
-  return repo !== null;
-}
 
 const NO_STORE = { "Cache-Control": "no-store" };
 

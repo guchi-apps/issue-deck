@@ -50,6 +50,13 @@ vi.mock("@/lib/dispatch/jobs", () => ({
   },
 }));
 
+const canAccessPlanRequest = vi.fn();
+vi.mock("@/lib/dispatch/repository-access", () => ({
+  get canAccessPlanRequest() {
+    return canAccessPlanRequest;
+  },
+}));
+
 vi.mock("@/lib/db", () => ({ db: { sessionPlanRequest: { findUnique } } }));
 
 vi.mock("@/lib/dispatch/session-plan", () => ({
@@ -87,6 +94,7 @@ const request = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  canAccessPlanRequest.mockResolvedValue(true);
   getCurrentUser.mockResolvedValue({ id: "user-1", githubLogin: "m-guchi" });
   decideSessionPlanRequest.mockResolvedValue({ ok: true, request });
   resolveSessionPlanCheckUser.mockResolvedValue(true);
@@ -104,6 +112,15 @@ beforeEach(() => {
 });
 
 describe("POST /api/dispatch/plan-decision", () => {
+  // #6019。連携していないリポジトリの計画は承認できない
+  it("リポジトリへ連携していない利用者は404で、判断を保存しない", async () => {
+    canAccessPlanRequest.mockResolvedValue(false);
+    const res = await POST(postRequest({ id: "plan-1", decision: "approve" }));
+    expect(res.status).toBe(404);
+    expect(decideSessionPlanRequest).not.toHaveBeenCalled();
+    expect(createComment).not.toHaveBeenCalled();
+  });
+
   it("ログインしていなければ401", async () => {
     getCurrentUser.mockResolvedValue(null);
     const res = await POST(postRequest({ id: "plan-1", decision: "approve" }));

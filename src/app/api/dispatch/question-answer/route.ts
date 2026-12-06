@@ -21,6 +21,7 @@ import { posterMarker } from "@/lib/github/project-status-dispatch";
 import { db } from "@/lib/db";
 import { MANUAL_STEP_LABEL } from "@/lib/github/approval-labels";
 import { parseRepositoryFullName } from "@/lib/local-session";
+import { canAccessQuestionRequest } from "@/lib/dispatch/repository-access";
 import { previewModeGuard } from "@/lib/preview-mode";
 
 /**
@@ -51,6 +52,11 @@ export async function POST(request: NextRequest) {
   const decision = parseSessionQuestionDecision(payload?.decision);
   if (!id || !decision) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  // **操作対象のリポジトリへ連携している利用者だけ**（#6019）。引けなければ存在を伝えず404
+  if (!(await canAccessQuestionRequest(user.id, id))) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
   // **質問はDBから引き直す。** 画面が送ってきた質問文を信じると、選択肢に無い文字列を
