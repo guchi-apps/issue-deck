@@ -874,11 +874,17 @@ async function sweepClosedIssue(params: {
         })
       : undefined;
 
+  const candidateImportRecorded =
+    contentInMain === "partial"
+      ? await hasCandidateImportRecord(params.repositoryFullName, merged?.number ?? 0)
+      : undefined;
+
   const decision = decideClosedStrandedIssue({
     mergedPullRequest,
     compareWithMain,
     importedCandidateInMain,
     contentInMain,
+    candidateImportRecorded,
   });
   if (decision.action === "skip") {
     countSkip(decision.reason);
@@ -974,6 +980,34 @@ async function isImportedIntoCandidateInMain(params: {
 }
 
 /**
+ * そのPRを取り込んだ候補revisionの記録がDBに1件でもあるか（#6067）。状態は問わない。
+ * 記録が無ければ候補を経由した形跡が無い。確かめられなかったときは`undefined`（人へ渡す側に倒す）。
+ */
+async function hasCandidateImportRecord(
+  repositoryFullName: string,
+  prNumber: number,
+): Promise<boolean | undefined> {
+  try {
+    const revisions = await db.releaseCandidateRevision.findMany({
+      where: { candidate: { repositoryFullName } },
+      orderBy: { createdAt: "desc" },
+      take: IMPORTING_REVISION_LOOKUP_LIMIT,
+      select: { importedPrs: true },
+    });
+    return revisions.some(
+      (revision) =>
+        Array.isArray(revision.importedPrs) &&
+        revision.importedPrs.some(
+          (pr) => (pr as { number?: unknown } | null)?.number === prNumber,
+        ),
+    );
+  } catch (error) {
+    console.warn(`[progress-sweep] ${repositoryFullName}#${prNumber}の候補取り込み記録:`, error);
+    return undefined;
+  }
+}
+
+/**
  * `main...{head}`を三点比較する（#5438）。
  *
  * `main`をブランチ名のまま渡すと先端が動きうるため`compareBranches`のSHAメモに載らず、`Develop`・`Release`に
@@ -1049,6 +1083,7 @@ async function sweepMergedOpenIssue(params: {
   let compareWithMain: MergedOpenFacts["compareWithMain"] = null;
   let importedCandidateInMain = false;
   let contentInMain: ContentInMain | undefined;
+  let prNumber: number | null = null;
   if (status !== "done") {
     const branch = `issue-${issueNumber}`;
     const closed = await fetchPullRequestsForHead(
@@ -1066,6 +1101,7 @@ async function sweepMergedOpenIssue(params: {
     mergedPullRequest = merged
       ? { url: merged.html_url, headSha: merged.head.sha, body: merged.body }
       : null;
+    prNumber = merged?.number ?? null;
     // 途中PRは本番へ出ていても閉じないので、`main`との比較もしない（#5756）
     compareWithMain =
       mergedPullRequest && parsePullRequestRole(mergedPullRequest.body) !== "interim"
@@ -1093,12 +1129,18 @@ async function sweepMergedOpenIssue(params: {
     }
   }
 
+  const candidateImportRecorded =
+    contentInMain === "partial" && prNumber !== null
+      ? await hasCandidateImportRecord(repositoryFullName, prNumber)
+      : undefined;
+
   const decision = decideMergedOpenIssue({
     status,
     mergedPullRequest,
     compareWithMain,
     importedCandidateInMain,
     contentInMain,
+    candidateImportRecorded,
   });
   if (decision.action === "skip") {
     countSkip(decision.reason);

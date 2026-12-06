@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { parseReleaseVerificationState, type ReleaseVerificationState } from "@/lib/release-merge-gate";
 import type { ReleaseVerificationTarget } from "@/lib/release-verification";
+import type { ReleaseMacState } from "@/lib/release-mac-display";
 
 /**
  * iOS検証（iOSのビルド確認）の独立した記録（#4366）。
@@ -105,18 +106,7 @@ export async function listReleaseMacRows(repoFullName: string, prNumber: number)
   });
 }
 
-/**
- * 画面に出すiOS検証の状態。`needs_setup`は「必要だが設定不足」で、成功や対象外へは置き換えない。
- * `not_recorded`は記録が無い（統合検証が先に失敗した・旧版のランナー・まだ動いていない）。
- */
-export type ReleaseMacState =
-  | "passed"
-  | "failed"
-  | "running"
-  | "not_applicable"
-  | "needs_setup"
-  | "not_recorded"
-  | "invalidated";
+export type { ReleaseMacState } from "@/lib/release-mac-display";
 
 export type ReleaseMacSection = {
   state: ReleaseMacState;
@@ -187,3 +177,5 @@ export function describeReleaseMac(input: {
       return { ...base, state: "not_recorded", reason: "iOS検証の記録がありません" };
   }
 }
+
+export { MAC_STATE_DISPLAY } from "@/lib/release-mac-display";

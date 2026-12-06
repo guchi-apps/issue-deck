@@ -265,6 +265,17 @@ describe("applyIosReleaseStatuses（#5214）", () => {
     expect(result[0].iosDistributing).toBeUndefined();
   });
 
+  it("実行中runのhead_shaが版と一致して確定した版があれば、推定では別の版へ付けない", () => {
+    const newer = { ...entry("o/a", "v3"), publishedAt: "2026-11-05T00:00:00Z" };
+    const older = { ...entry("o/a", "v2"), publishedAt: "2026-11-04T00:00:00Z" };
+    const result = applyIosReleaseStatuses(
+      [newer, older],
+      [{ repoFullName: "o/a", delivered: {}, failed: {}, hasActiveRun: true, distributingTags: ["v2"], activeRunCreatedAt: "2026-11-05T00:10:00Z" }],
+    );
+    expect(result[0].iosDistributing).toBeUndefined();
+    expect(result[1].iosDistributing).toBe(true);
+  });
+
   it("状況の届いていないリポジトリの版はそのまま返す", () => {
     const original = entry("o/b", "v1");
     const result = applyIosReleaseStatuses(

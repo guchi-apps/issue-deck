@@ -577,6 +577,12 @@ export type ClosedStrandedFacts = {
    * ないときだけIO側が確かめる。省略時は`unknown`（確かめていない・確かめられなかった）
    */
   contentInMain?: ContentInMain;
+  /**
+   * そのPRを取り込んだ候補revisionの記録がDBに1件でもあるか（#6067）。`false`は「候補を経由した
+   * 形跡が無い」＝別コミットで入った経路が追えない、を意味し、`partial`でも未反映と言える。
+   * 省略時は確かめていない扱い（従来どおり人へ渡す）
+   */
+  candidateImportRecorded?: boolean;
 };
 
 export type ClosedStrandedSkipReason =
@@ -620,7 +626,7 @@ export function decideClosedStrandedIssue(facts: ClosedStrandedFacts): ClosedStr
     if (facts.contentInMain === "all") {
       return { action: "advance_done", pullRequestUrl: merged.url };
     }
-    if (facts.contentInMain === "partial") {
+    if (facts.contentInMain === "partial" && facts.candidateImportRecorded !== false) {
       return {
         action: "notify_partial",
         pullRequestUrl: merged.url,
@@ -704,6 +710,8 @@ export type MergedOpenFacts = {
   importedCandidateInMain?: boolean;
   /** `ClosedStrandedFacts["contentInMain"]`と同じ（#5141） */
   contentInMain?: ContentInMain;
+  /** `ClosedStrandedFacts["candidateImportRecorded"]`と同じ（#6067） */
+  candidateImportRecorded?: boolean;
 };
 
 export type MergedOpenSkipReason =
@@ -780,7 +788,7 @@ export function decideMergedOpenIssue(facts: MergedOpenFacts): MergedOpenDecisio
     if (facts.contentInMain === "all") {
       return { action: "close", pullRequestUrl: merged.url, reportDone: true };
     }
-    if (facts.contentInMain === "partial") {
+    if (facts.contentInMain === "partial" && facts.candidateImportRecorded !== false) {
       return {
         action: "notify_partial",
         pullRequestUrl: merged.url,
@@ -814,7 +822,8 @@ export function buildMergedOpenClosedComment(params: {
  * PRの変更が、別コミットとして`main`に入っているか（#5141）。
  *
  * - `all` … PRが変えたすべてのファイルで、`main`の内容がPR先端と一致する（入っている）
- * - `partial` … 一部のファイルだけ一致する。自信が持てないので人へ渡す
+ * - `partial` … 一部のファイルだけ一致する。自信が持てないので人へ渡す（ただし候補を経由した
+ *   形跡が無いと確かめられたときは未反映として静かに待つ。#6067）
  * - `none` … 1つも一致しない（正しく反映待ち。developにしかないIssueはこの形）
  * - `unknown` … 確かめられなかった。次の巡回で再判定する
  */

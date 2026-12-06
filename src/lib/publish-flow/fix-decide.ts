@@ -34,12 +34,21 @@ export function autoFixRounds(fixes: readonly FixRecord[]): number {
   ).length;
 }
 
+/** 「指摘を直して再レビュー」で利用者が起こす修正の指示の書き出し。回数の集計にも使う */
+export const REVIEW_FIX_HEAD = "全体レビューの指摘を直してください。確認が足りないという指摘なら確認を実施し、不備なら修正してください。";
+/** 「指摘を直して再レビュー」を出す回数の上限（直らない指摘で回り続けないように） */
+export const MAX_REVIEW_FIX_ROUNDS = 2;
+
+export function reviewFixRounds(fixes: readonly { instruction: string }[]): number {
+  return fixes.filter((f) => (f.instruction ?? "").includes(REVIEW_FIX_HEAD)).length;
+}
+
 export type AfterChecks =
   | { kind: "pass" }
   | { kind: "wait" }
   | { kind: "stop"; reason: string }
   | { kind: "retry_review" }
-  | { kind: "ask_review_failed"; reason: string }
+  | { kind: "ask_review_failed"; reason: string; fixable: boolean }
   | { kind: "fix"; problems: string }
   | { kind: "ask_exhausted"; reason: string; overCost: boolean; canDefer: boolean };
 
@@ -57,6 +66,10 @@ export function decideAfterChecks(input: {
   reviewError: boolean;
   /** このheadで全体レビューを自動でやり直し済み */
   reviewRetried: boolean;
+  /** 全体レビューは最後まで走り、構造化された指摘は無いが理由文がある（確認不足など。再実行では直らない） */
+  reviewFixable?: boolean;
+  /** 「指摘を直して再レビュー」で直した回数 */
+  reviewFixRounds?: number;
   autoRounds: number;
   spentUsd: number;
 }): AfterChecks {
@@ -71,7 +84,10 @@ export function decideAfterChecks(input: {
   const reviewErrored = input.reviewError && failed.some((r) => r.kind === "ai_review");
   if (reviewErrored) {
     if (!input.reviewRetried) return { kind: "retry_review" };
-    if (failed.length === 1) return { kind: "ask_review_failed", reason: describeProblems(failed) };
+    if (failed.length === 1) {
+      const fixable = (input.reviewFixable ?? false) && (input.reviewFixRounds ?? 0) < MAX_REVIEW_FIX_ROUNDS;
+      return { kind: "ask_review_failed", reason: describeProblems(failed), fixable };
+    }
   }
 
   const fixable = failed.filter((r) => !(reviewErrored && r.kind === "ai_review"));
@@ -128,18 +144,27 @@ export function exhaustedQuestion(input: { problems: string; overCost: boolean; 
   };
 }
 
-export function reviewFailedQuestion(detail: string): QuestionDraft {
+export function reviewFailedQuestion(detail: string, fixable = false, macLine: string | null = null): QuestionDraft {
+  const options: PublishQuestionOption[] = [];
+  if (fixable) {
+    options.push({
+      key: "fix_review",
+      label: "指摘を直して再レビュー",
+      description: "指摘の内容を修正セッションが確認・修正し、直したあとで全体レビューをやり直します。下の欄に補足を書けます",
+    });
+  }
+  options.push(
+    { key: "rerun", label: "もう一度実行", description: "全体レビューを再実行します" },
+    { key: "skip_review", label: "レビューなしで公開", description: "CIと統合ビルドの結果だけで公開します" },
+    CANCEL,
+  );
   return {
     kind: "review_failed",
     question: "全体レビューが、やり直しても失敗しました。どうしますか？",
-    detail,
-    options: [
-      { key: "rerun", label: "もう一度実行", description: "全体レビューを再実行します" },
-      { key: "skip_review", label: "レビューなしで公開", description: "CIと統合ビルドの結果だけで公開します" },
-      CANCEL,
-    ],
-    recommendation: "rerun",
-    reason: "一時的な失敗なら、再実行で通ります",
+    detail: macLine ? `${detail}\n\n${macLine}` : detail,
+    options,
+    recommendation: fixable ? "fix_review" : "rerun",
+    reason: fixable ? "指摘の中身があり、同じレビューを再実行しても同じ理由で失敗しやすいため" : "一時的な失敗なら、再実行で通ります",
   };
 }
 
@@ -240,6 +265,8 @@ export function decideAnswerEffect(
       return { kind: "waive_review", defer: false };
     case "rerun":
       return { kind: "rerun_review" };
+    case "fix_review":
+      return instruct(REVIEW_FIX_HEAD);
     case "apply":
       return { kind: "apply_fix" };
     case "done":

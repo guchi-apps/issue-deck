@@ -145,19 +145,28 @@ export async function fetchIosReleaseStatus(
     }),
   );
   const failures = iosFailuresForReleases(releaseTagNames, versionRefs, failureStages);
+  const activeRuns = iosRuns.filter((run) => run.status !== "completed");
+  // 実行中runのhead_shaが版のタグのコミットと一致するものは、その版の配布と確定できる。
+  const distributingTags = [
+    ...new Set(
+      versionRefs
+        .filter((ref) => tagNames.has(ref.ref.replace(/^refs\/tags\//, "")))
+        .filter((ref) => activeRuns.some((run) => run.headSha === ref.sha))
+        .map((ref) => ref.ref.replace(/^refs\/tags\//, "")),
+    ),
+  ];
+  // どの版のコミットとも一致しない実行中runのうち、初回試行（再実行でない）の最新の作成時刻。
+  // 版との対応は推定になるため、リリース履歴側で確定した版を除いて使う。
+  const unmatchedFirstAttempts = activeRuns.filter(
+    (run) => run.createdAt !== null && run.runAttempt === 1 && !releaseShas.has(run.headSha),
+  );
   return {
     repoFullName: `${owner}/${repo}`,
     delivered: Object.fromEntries(delivered),
     failed: Object.fromEntries(failures),
-    // runのhead_shaは版のコミットと一致しないため、版とは突き合わせず、
-    // 配布が実行中のリポジトリでは途中の版を誤って「自動配布なし」と示さない。
-    hasActiveRun: iosRuns.some((run) => run.status !== "completed"),
-    // 実行中runのうち最も新しい作成時刻。リリース履歴が「配布中」の版を推定する材料（#6052）
-    activeRunCreatedAt:
-      iosRuns
-        .filter((run) => run.status !== "completed" && run.createdAt !== null)
-        .map((run) => run.createdAt as string)
-        .sort()
-        .at(-1) ?? null,
+    // 配布が実行中のリポジトリでは、途中の版を誤って「自動配布なし」と示さない。
+    hasActiveRun: activeRuns.length > 0,
+    distributingTags,
+    activeRunCreatedAt: unmatchedFirstAttempts.map((run) => run.createdAt as string).sort().at(-1) ?? null,
   };
 }

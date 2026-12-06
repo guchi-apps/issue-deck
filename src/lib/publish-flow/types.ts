@@ -1,4 +1,6 @@
 /** 新方式の公開フロー（#5713）の状態と、画面へ渡す形。クライアントからも読む */
+import type { ReleaseMacSection } from "@/lib/release-mac-verification";
+
 
 /** 利用者から見た状態は4つ（進行中・あなたの番・完了・中止。#5712） */
 export type PublishStatus = "running" | "your_turn" | "done" | "cancelled";
@@ -27,6 +29,9 @@ export const PUBLISH_CHECK_LABELS: Record<PublishCheckKind, string> = {
   ai_review: "全体レビュー",
   prerequisites: "公開前の前提",
 };
+
+/** Mac検証のチップのラベル（点検の5項目とは別。#6066） */
+export const PUBLISH_MAC_LABEL = "Mac検証";
 
 export type PublishQuestionKind = "choice" | "risky" | "exhausted" | "review_failed" | "manual" | "deploy_failed";
 export type PublishQuestionOption = { key: string; label: string; description: string | null };
@@ -62,6 +67,8 @@ export type PublicationView = {
   fix: { rounds: number; maxRounds: number; costUsd: number; costLimitUsd: number };
   /** この公開のために起票した作業 */
   tasks: { kind: "manual" | "post_release"; issueNumber: number; title: string }[];
+  /** Mac検証の状態（#6066）。表示専用で、点検の合否・ゲートには入らない。PRが無ければnull */
+  mac: ReleaseMacSection | null;
   /** 全体レビューの結果を使わずに公開する（利用者の回答） */
   waivedReview: boolean;
   /** `release`（developの公開）／`hotfix`（デプロイ失敗をmainから直すだけの公開。#5715） */
