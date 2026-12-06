@@ -133,6 +133,8 @@ const REASONING_FEATURES = new Set<ClaudeApiFeature>([
   "chat_investigation",
   // 全体レビューの採否の推奨（#4676）。公開前の判断を支えるため推論側。対象ごとに1回しか呼ばない
   "release_review_recommend",
+  // iOSウィジェットの見本図（#6014）。SwiftUIの表示を読み解くため推論側。ボタンを押したときだけ呼ぶ
+  "ios_widget_preview",
 ]);
 
 /** 保存済みの設定から、その機能に選ばれているモデル（GPT系もそのまま）を読む */

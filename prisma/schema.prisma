@@ -128,6 +128,7 @@ model Repository {
   releaseChecks           ReleaseCheck[]
   releaseCheckLines       ReleaseCheckLine[]
   releaseHistoryCache     ReleaseHistoryCache?
+  iosWidgetPreviews       IosWidgetPreview[]
 
   @@unique([installationId, fullName])
   @@index([installationId])
@@ -334,6 +335,24 @@ model ReleaseHistoryCache {
   fetchedAt DateTime @default(now())
 
   repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+}
+
+/// iOSウィジェットの中身の見本図（#6014）。AIの生成結果を機能ごとに1件持つ
+model IosWidgetPreview {
+  id           String @id @default(cuid())
+  repositoryId String
+  /// `パス#構造体名`のSHA-256
+  featureHash  String @db.Char(64)
+  /// 生成に使ったディレクトリのSwiftソースの版。変わると画面に「ソースが変わっています」を出す
+  sourceHash   String @db.Char(64)
+  /// `IosWidgetPreview`型（`src/lib/ios-extension-layout.ts`）
+  preview      Json
+
+  generatedAt DateTime @default(now())
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@unique([repositoryId, featureHash])
 }
 
 // --- Issueキャッシュ（M6: Webhookで差分反映） ---

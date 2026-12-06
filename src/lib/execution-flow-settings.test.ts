@@ -67,7 +67,7 @@ describe("原因診断の実行基盤表示（#4143）", () => {
     const flows = resolveExecutionFlows({ ...settings, appAiModel: "gpt-6-luna", appAiModelReasoning: "gpt-6.1-terra", modelPickEngine: "app-ai" });
     for (const name of [
       "原因診断（チャット調査）",
-      "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨",
+      "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図",
       "要約・検索・文章整理・Issue作成補助・手作業アシスタント",
     ]) {
       expect(find(flows, name)).toEqual(expect.objectContaining({ location: "DeskMini", agent: "Codex CLI（ChatGPTサブスク）" }));
@@ -83,7 +83,7 @@ describe("原因診断の実行基盤表示（#4143）", () => {
   it("Claude系はどちらもAnthropic API", () => {
     const flows = resolveExecutionFlows({ ...settings, appAiModelReasoning: "claude-sonnet-5-5" });
     expect(find(flows, "原因診断（チャット調査）").agent).toBe("Anthropic API");
-    expect(find(flows, "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨").agent).toBe("Anthropic API");
+    expect(find(flows, "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図").agent).toBe("Anthropic API");
   });
 });
 

@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+
+import { iosFeatureSlots, parseIosWidgetPreview } from "./ios-extension-layout";
+import { detectExtensions, groupIosExtensionFeatures } from "./ios-extensions";
+
+function feature(path: string, families: string) {
+  const source = `struct W: Widget {\n var body: some WidgetConfiguration { StaticConfiguration(kind: "w") {}\n ${families} }\n}`;
+  return groupIosExtensionFeatures(detectExtensions([{ path, source }]))[0];
+}
+
+describe("iosFeatureSlots", () => {
+  it("systemはホーム画面、accessoryはロック画面に置く", () => {
+    const { slots, estimated } = iosFeatureSlots(
+      feature("W/W.swift", ".supportedFamilies([.accessoryRectangular, .systemMedium, .systemSmall])"),
+    );
+    expect(slots.map((slot) => `${slot.screen}:${slot.surface}`)).toEqual([
+      "home:systemSmall",
+      "home:systemMedium",
+      "lock:accessoryRectangular",
+    ]);
+    expect(estimated).toBe(false);
+  });
+
+  it("WatchのパスはロックではなくApple Watchの図へ回す", () => {
+    const { slots } = iosFeatureSlots(feature("ios/AppWatchWidget/W.swift", ".supportedFamilies([.accessoryCircular])"));
+    expect(slots).toEqual([{ screen: "watch", surface: "accessoryCircular" }]);
+  });
+
+  it("対応サイズの指定が無ければ代表の形で描き、推定とする", () => {
+    const { slots, estimated } = iosFeatureSlots(feature("W.swift", ""));
+    expect(slots.map((slot) => slot.surface)).toEqual(["systemSmall", "systemMedium", "systemLarge"]);
+    expect(estimated).toBe(true);
+  });
+});
+
+describe("parseIosWidgetPreview", () => {
+  it("知らない形・部品を捨てて、塗りを0〜100に収める", () => {
+    const preview = parseIosWidgetPreview({
+      summary: "残量",
+      surfaces: [
+        { surface: "systemSmall", text: "残量", blocks: [{ type: "bar", percent: 140 }, { type: "html" }] },
+        { surface: "unknown", blocks: [{ type: "text" }] },
+      ],
+    });
+    expect(preview?.surfaces).toHaveLength(1);
+    expect(preview?.surfaces[0].blocks).toEqual([{ type: "bar", label: "", value: "", percent: 100 }]);
+  });
+
+  it("使える図が無ければnull", () => {
+    expect(parseIosWidgetPreview({ surfaces: [] })).toBeNull();
+    expect(parseIosWidgetPreview("x")).toBeNull();
+  });
+});
