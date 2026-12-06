@@ -242,6 +242,29 @@ describe("applyIosReleaseStatuses（#5214）", () => {
     expect(applyIosReleaseStatuses([entry("o/a", "v1")], [{ ...status, hasActiveRun: false }])[0].iosNotDistributed).toBe(true);
   });
 
+  it("実行中のrunがあれば、状況の無い最新の版だけを「配布中」にする（#6052）", () => {
+    const status = { repoFullName: "o/a", delivered: { v1: 3 }, failed: {}, hasActiveRun: true };
+    const newer = { ...entry("o/a", "v3"), publishedAt: "2026-11-05T00:00:00Z" };
+    const older = { ...entry("o/a", "v2"), publishedAt: "2026-11-04T00:00:00Z" };
+    const delivered = { ...entry("o/a", "v1"), publishedAt: "2026-11-03T00:00:00Z" };
+    const result = applyIosReleaseStatuses(
+      [newer, older, delivered],
+      [{ ...status, activeRunCreatedAt: "2026-11-05T00:10:00Z" }],
+    );
+    expect(result[0].iosDistributing).toBe(true);
+    expect(result[1].iosDistributing).toBeUndefined();
+    expect(result[2].iosDeliveredBuild).toBe(3);
+  });
+
+  it("公開より1時間以上前に作られたrunでは「配布中」にしない（#6052）", () => {
+    const e = { ...entry("o/a", "v3"), publishedAt: "2026-11-05T00:00:00Z" };
+    const result = applyIosReleaseStatuses(
+      [e],
+      [{ repoFullName: "o/a", delivered: {}, failed: {}, hasActiveRun: true, activeRunCreatedAt: "2026-11-04T00:00:00Z" }],
+    );
+    expect(result[0].iosDistributing).toBeUndefined();
+  });
+
   it("状況の届いていないリポジトリの版はそのまま返す", () => {
     const original = entry("o/b", "v1");
     const result = applyIosReleaseStatuses(

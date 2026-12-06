@@ -29,6 +29,7 @@ type IosTestflightRun = {
   status: string;
   conclusion: string | null;
   runAttempt: number;
+  createdAt: string | null;
 };
 
 /** 失敗段階を覚える上限。対象は失敗したrunだけなので、通常はここまで増えない */
@@ -69,6 +70,7 @@ async function fetchIosTestflightRuns(owner: string, repo: string, token: string
       status?: string;
       conclusion?: string | null;
       run_attempt?: number;
+      created_at?: string;
     }>;
   } = await res.json();
   const runs = (body.workflow_runs ?? []).flatMap((run) =>
@@ -80,6 +82,7 @@ async function fetchIosTestflightRuns(owner: string, repo: string, token: string
             status: run.status,
             conclusion: run.conclusion ?? null,
             runAttempt: run.run_attempt ?? 1,
+            createdAt: run.created_at ?? null,
           },
         ]
       : [],
@@ -149,5 +152,12 @@ export async function fetchIosReleaseStatus(
     // runのhead_shaは版のコミットと一致しないため、版とは突き合わせず、
     // 配布が実行中のリポジトリでは途中の版を誤って「自動配布なし」と示さない。
     hasActiveRun: iosRuns.some((run) => run.status !== "completed"),
+    // 実行中runのうち最も新しい作成時刻。リリース履歴が「配布中」の版を推定する材料（#6052）
+    activeRunCreatedAt:
+      iosRuns
+        .filter((run) => run.status !== "completed" && run.createdAt !== null)
+        .map((run) => run.createdAt as string)
+        .sort()
+        .at(-1) ?? null,
   };
 }
