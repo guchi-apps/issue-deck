@@ -827,6 +827,16 @@ describe("中身が同じ別コミットがmainにある（#5141）", () => {
         pullRequestHeadSha: MERGED.headSha,
       });
     });
+    it("partial でも候補を経由した形跡が無いと確かめられたら、人へ渡さず待つ（#6067）", () => {
+      expect(
+        decideClosedStrandedIssue({ ...base, contentInMain: "partial", candidateImportRecorded: false }),
+      ).toEqual({ action: "skip", reason: "closed_not_in_main_yet" });
+    });
+    it("partial で形跡の有無を確かめられなければ従来どおり人へ渡す（#6067）", () => {
+      expect(
+        decideClosedStrandedIssue({ ...base, contentInMain: "partial", candidateImportRecorded: true }),
+      ).toMatchObject({ action: "notify_partial" });
+    });
     it("none・unknown・未確認は進めない（developにしか無いIssue）", () => {
       for (const contentInMain of ["none", "unknown", undefined] as const) {
         expect(decideClosedStrandedIssue({ ...base, contentInMain })).toEqual({
@@ -856,6 +866,21 @@ describe("中身が同じ別コミットがmainにある（#5141）", () => {
         pullRequestUrl: MERGED.url,
         pullRequestHeadSha: MERGED.headSha,
       });
+    });
+    it("partial でも候補を経由した形跡が無いと確かめられたら、人へ渡さず待つ（#6067）", () => {
+      expect(
+        decideMergedOpenIssue({ ...base, contentInMain: "partial", candidateImportRecorded: false }),
+      ).toEqual({ action: "skip", reason: "open_not_in_main_yet" });
+    });
+    it("リリース後は祖先になり、partialでも done へ進む（#6067）", () => {
+      expect(
+        decideMergedOpenIssue({
+          ...base,
+          compareWithMain: { aheadBy: 0 },
+          contentInMain: "partial",
+          candidateImportRecorded: false,
+        }),
+      ).toEqual({ action: "close", pullRequestUrl: MERGED.url, reportDone: true });
     });
     it("none・unknown は見送る", () => {
       for (const contentInMain of ["none", "unknown", undefined] as const) {
