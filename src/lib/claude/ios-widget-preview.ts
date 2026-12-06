@@ -87,7 +87,8 @@ export async function generateIosWidgetPreview(
     feature: "ios_widget_preview",
     token,
     body: {
-      max_tokens: 6000,
+      // 推論側のモデルは思考ぶんもこの上限を使うため、JSON本体より大きく取る
+      max_tokens: 16000,
       messages: [{ role: "user", content: buildIosWidgetPreviewPrompt(input) }],
       output_config: { format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
     },
