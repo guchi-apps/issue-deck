@@ -24,6 +24,7 @@ function publication(extra: Partial<PublicationView> = {}): PublicationView {
     question: null,
     fix: { rounds: 0, maxRounds: 2, costUsd: 0, costLimitUsd: 30 },
     tasks: [],
+    mac: null,
     waivedReview: false,
     bumpKind: null,
     kind: "release",

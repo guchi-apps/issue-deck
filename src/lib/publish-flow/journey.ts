@@ -5,7 +5,8 @@
  * 工程の済み・未済は`step`の並び順だけでは決めない。修正だけの公開は自動修正から始まり、mainマージ後の
  * develop戻しの競合解消でも`step`が自動修正へ戻るため、並び順で決めると通っていない工程が済みになる。
  */
-import { PUBLISH_CHECK_LABELS, PUBLISH_STEP_LABELS, type PublicationView, type PublishCheckKind, type PublishStep } from "@/lib/publish-flow/types";
+import { MAC_STATE_DISPLAY, type ReleaseMacSection } from "@/lib/release-mac-verification";
+import { PUBLISH_CHECK_LABELS, PUBLISH_MAC_LABEL, PUBLISH_STEP_LABELS, type PublicationView, type PublishCheckKind, type PublishStep } from "@/lib/publish-flow/types";
 import type { JourneyAttention, JourneyOwner, JourneyState, JourneyTone } from "@/lib/release-step-state";
 
 export type PublishJourneyStep = {
@@ -26,7 +27,7 @@ export type PublishJourney = {
   owner: JourneyOwner;
   attention: JourneyAttention | null;
   next: string | null;
-  checks: { key: PublishCheckKind; label: string; state: JourneyState; status: string | null; title: string | null }[];
+  checks: { key: PublishCheckKind | "mac"; label: string; state: JourneyState; status: string | null; title: string | null }[];
 };
 
 /** 工程の完了を示す出来事の種類。`advance.ts`の`moveTo`が移った先の工程名で残す */
@@ -199,7 +200,7 @@ const CHECK_ORDER = Object.keys(PUBLISH_CHECK_LABELS) as PublishCheckKind[];
 function checkChips(p: PublicationView, current: Current | null): PublishJourney["checks"] {
   if (!current || p.merged) return [];
   const fixing = current.state === "fixing";
-  return [...p.checks]
+  const chips = [...p.checks]
     .sort((a, b) => CHECK_ORDER.indexOf(a.kind) - CHECK_ORDER.indexOf(b.kind))
     .map((c) => {
       const label = PUBLISH_CHECK_LABELS[c.kind];
@@ -213,6 +214,26 @@ function checkChips(p: PublicationView, current: Current | null): PublishJourney
               : ["failed", `${label}が失敗`];
       return { key: c.kind, label, state, status, title: c.message };
     });
+  return p.mac ? [...chips, macChip(p.mac)] : chips;
+}
+
+const MAC_JOURNEY_STATE: Record<ReleaseMacSection["state"], JourneyState> = {
+  passed: "done",
+  failed: "failed",
+  running: "running",
+  not_applicable: "skipped",
+  // 成功・対象外に見せない（#6066）
+  needs_setup: "unknown",
+  not_recorded: "unknown",
+  invalidated: "unknown",
+};
+
+/** Mac検証のチップ。表示専用で、点検の合否には入らない */
+function macChip(mac: ReleaseMacSection): PublishJourney["checks"][number] {
+  const state = MAC_JOURNEY_STATE[mac.state];
+  const text = MAC_STATE_DISPLAY[mac.state].state;
+  const title = [text, mac.reason].filter(Boolean).join("：");
+  return { key: "mac", label: PUBLISH_MAC_LABEL, state, status: `${PUBLISH_MAC_LABEL} ${text}`, title };
 }
 
 export function buildPublishJourney(p: PublicationView): PublishJourney {
