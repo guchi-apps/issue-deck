@@ -166,7 +166,7 @@ export function ManualStepSessionPanel({
                 <strong className="font-medium text-foreground">
                   手順の結果と質問は起動したセッションで受け取ります
                 </strong>
-                。この画面で答えたいときは「アプリで答える」をOFFに戻してください。
+                。この画面で答えたいときはセッションの「詳細」にある「アプリで答える」をOFFに戻してください。
               </>
             ) : (
               <>

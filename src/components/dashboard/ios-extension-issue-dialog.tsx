@@ -21,12 +21,16 @@ import type { Issue } from "@/types/issue";
 import type { ConnectedRepository } from "@/types/repository";
 import {
   buildIosExtensionIssue,
+  DEFAULT_IOS_WIDGET_SIZES,
   IOS_EXTENSION_KINDS,
   IOS_EXTENSION_KIND_LABELS,
+  IOS_WIDGET_SIZES,
   iosPlacementLabel,
   type IosExtensionFeature,
   type IosExtensionKind,
+  type IosWidgetSizeFamily,
 } from "@/lib/ios-extensions";
+import { cn } from "@/lib/utils";
 
 export type IosExtensionIssueTarget = {
   repositoryFullName: string;
@@ -142,6 +146,15 @@ export function IosExtensionIssueDialog({
   );
 }
 
+/** サイズの形の絵。縦横の比を実際のマスの比（2×2・2×4・4×4・4×6・4×8）に合わせる */
+const SIZE_SHAPES: Record<IosWidgetSizeFamily, string> = {
+  systemSmall: "h-3.5 w-3.5",
+  systemMedium: "h-3.5 w-[30px]",
+  systemLarge: "size-[26px]",
+  systemExtraLargePortrait: "h-[34px] w-[22px]",
+  systemExtraLarge: "h-6 w-12",
+};
+
 function DialogForm({
   target,
   repositories,
@@ -160,6 +173,9 @@ function DialogForm({
   // 追加は1つを選ぶ。編集はその機能の置き場所を複数選べる（#6014。初期状態は全選択）
   const placementKinds = [...new Set(target.feature?.placements.map((placement) => placement.kind) ?? [])];
   const [kinds, setKinds] = useState<IosExtensionKind[]>(isEdit ? placementKinds : ["widget"]);
+  // 追加でウィジェットを選んだときだけ出るサイズ欄（#6036）。複数選べて、初期は小・中・大
+  const [sizes, setSizes] = useState<IosWidgetSizeFamily[]>(DEFAULT_IOS_WIDGET_SIZES);
+  const showSizes = !isEdit && kinds.includes("widget");
   const [description, setDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -175,6 +191,7 @@ function DialogForm({
     kinds,
     target: target.feature ?? undefined,
     description,
+    sizes,
   });
 
   async function submit(startAfter: boolean) {
@@ -197,7 +214,7 @@ function DialogForm({
     }
   }
 
-  const submitDisabled = isSubmitting || isImageUploading || kinds.length === 0;
+  const submitDisabled = isSubmitting || isImageUploading || kinds.length === 0 || (showSizes && sizes.length === 0);
 
   return (
     <>
@@ -242,6 +259,46 @@ function DialogForm({
               ))}
             </div>
           </fieldset>
+          {showSizes && (
+            <fieldset className="space-y-1">
+              <legend className="text-xs text-muted-foreground">サイズ（複数選べます・縦×横）</legend>
+              <div className="grid grid-cols-3 gap-1.5">
+                {IOS_WIDGET_SIZES.map((size) => {
+                  const checked = sizes.includes(size.family);
+                  return (
+                    <label
+                      key={size.family}
+                      className={cn(
+                        "relative flex cursor-pointer flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 text-center leading-tight has-focus-visible:ring-2 has-focus-visible:ring-ring",
+                        checked ? "border-foreground bg-muted ring-1 ring-foreground" : "hover:bg-muted/50",
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        className="sr-only"
+                        checked={checked}
+                        onChange={() =>
+                          // 並びは定義の順を保つ（起票する本文の並びがぶれないように）
+                          setSizes((current) =>
+                            IOS_WIDGET_SIZES.map((item) => item.family).filter((family) =>
+                              family === size.family ? !current.includes(family) : current.includes(family),
+                            ),
+                          )
+                        }
+                      />
+                      {checked && <span aria-hidden className="absolute top-0.5 right-1.5 text-[11px] font-bold">✓</span>}
+                      <span aria-hidden className="flex h-9 items-center">
+                        <i className={cn("block rounded-[3px]", checked ? "bg-foreground/80" : "bg-muted-foreground/30", SIZE_SHAPES[size.family])} />
+                      </span>
+                      <span className="text-xs font-semibold">{size.label} {size.grid}</span>
+                      <span className="min-h-3 text-[10px] text-muted-foreground">{size.note}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              {sizes.length === 0 && <p role="alert" className="text-xs text-destructive">サイズを1つ以上選んでください</p>}
+            </fieldset>
+          )}
           <div className="space-y-1">
             <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
               <label htmlFor="ios-extension-description" className="flex h-6 items-center text-xs text-muted-foreground">

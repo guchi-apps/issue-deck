@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { iosPreviewSourceHash, selectPreviewSources } from "./ios-extension-sources";
+import { iosPreviewSourceHash, isIosPreviewStale, selectPreviewSources } from "./ios-extension-sources";
 
 describe("selectPreviewSources", () => {
   const files = [
@@ -33,5 +33,18 @@ describe("iosPreviewSourceHash", () => {
     const base = iosPreviewSourceHash(tree, "W/a.swift");
     expect(iosPreviewSourceHash([tree[0], { ...tree[1], sha: "9" }], "W/a.swift")).toBe(base);
     expect(iosPreviewSourceHash([{ ...tree[0], sha: "9" }, tree[1]], "W/a.swift")).not.toBe(base);
+  });
+});
+
+describe("isIosPreviewStale", () => {
+  const row = { sourceHash: "new", generatedAt: new Date(2000) };
+
+  it("走査より前に作った図は版が違えば古い", () => {
+    expect(isIosPreviewStale(row, { sourceHash: "changed", startedAt: 3000 })).toBe(true);
+    expect(isIosPreviewStale(row, { sourceHash: "new", startedAt: 3000 })).toBe(false);
+  });
+
+  it("走査より後に作った図は、キャッシュした版と違っても古いとしない", () => {
+    expect(isIosPreviewStale(row, { sourceHash: "old", startedAt: 1000 })).toBe(false);
   });
 });

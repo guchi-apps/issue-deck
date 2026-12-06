@@ -104,3 +104,14 @@ export function selectPreviewSources(
   }
   return selected;
 }
+
+/**
+ * 保存済みの図が古いか。一覧の走査結果はキャッシュするため、走査より後に作った図は
+ * 走査時点の版と比べられない（新しいほうを古いと誤判定する。#6033）。次の走査で判定する。
+ */
+export function isIosPreviewStale(
+  row: { sourceHash: string; generatedAt: Date },
+  scanned: { sourceHash: string | undefined; startedAt: number },
+): boolean {
+  return row.generatedAt.getTime() < scanned.startedAt && row.sourceHash !== scanned.sourceHash;
+}

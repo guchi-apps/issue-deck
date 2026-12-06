@@ -89,6 +89,7 @@ const SLOT_CLASSES: Record<IosPreviewSurface, string> = {
   systemSmall: "size-[66px] self-start rounded-xl bg-white p-1.5 text-zinc-900",
   systemMedium: "h-[66px] w-full rounded-xl bg-white p-1.5 text-zinc-900",
   systemLarge: "h-[138px] w-full rounded-xl bg-white p-1.5 text-zinc-900",
+  systemExtraLargePortrait: "h-[210px] w-full rounded-xl bg-white p-1.5 text-zinc-900",
   systemExtraLarge: "h-[138px] w-full rounded-xl bg-white p-1.5 text-zinc-900",
   accessoryInline: "w-full rounded-md bg-white/20 px-1.5 text-center",
   accessoryCircular: "size-12 justify-center rounded-full bg-white/20 p-1 text-center",
