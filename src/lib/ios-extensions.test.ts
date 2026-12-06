@@ -133,6 +133,53 @@ describe("buildIosExtensionIssue", () => {
     expect(body).toContain("ios-extension-request");
   });
 
+  it("追加のウィジェットは選んだサイズを本文と実装の目安へ書く（#6036）", () => {
+    const { body } = buildIosExtensionIssue({
+      mode: "add",
+      repositoryFullName: "guchi-apps/morrow",
+      kinds: ["widget"],
+      description: "天気を出す",
+      sizes: ["systemSmall", "systemExtraLargePortrait"],
+    });
+    expect(body).toContain("- サイズ: 小 2×2（systemSmall）、特大・縦 4×6（systemExtraLargePortrait）");
+    expect(body).toContain("対応サイズ（systemSmall / systemExtraLargePortrait）");
+    expect(body).toContain("iOS 27以降");
+    expect(body).not.toContain("systemMedium");
+  });
+
+  it("サイズ未指定の追加は従来の小・中・大、編集とロック画面にはサイズを書かない（#6036）", () => {
+    const add = buildIosExtensionIssue({ mode: "add", repositoryFullName: "a/b", kinds: ["widget"], description: "" });
+    expect(add.body).toContain("対応サイズ（systemSmall / systemMedium / systemLarge）");
+    expect(add.body).toContain("- サイズ: 小 2×2（systemSmall）、中 2×4（systemMedium）、大 4×4（systemLarge）");
+    const lock = buildIosExtensionIssue({ mode: "add", repositoryFullName: "a/b", kinds: ["lock-screen"], description: "", sizes: ["systemSmall"] });
+    expect(lock.body).not.toContain("- サイズ:");
+    const edit = buildIosExtensionIssue({
+      mode: "edit",
+      repositoryFullName: "a/b",
+      kinds: ["widget"],
+      target: { name: "W", displayName: null, path: "W.swift" },
+      description: "",
+      sizes: ["systemSmall"],
+    });
+    expect(edit.body).not.toContain("- サイズ:");
+  });
+
+  it("systemExtraLargePortrait（4×6）も対応サイズとして検出する（#6036）", () => {
+    const source =
+      "struct Tall: Widget {\n var body: some WidgetConfiguration {\n  StaticConfiguration(kind: \"T\", provider: P()) { _ in V() }\n   .supportedFamilies([.systemExtraLargePortrait, .systemExtraLarge])\n }\n}";
+    const result = detectExtensionsInSource("W/Tall.swift", source);
+    expect(result.map((e) => [e.kind, e.families])).toEqual([["widget", ["systemExtraLargePortrait", "systemExtraLarge"]]]);
+  });
+
+  it("ロック画面向けと4×6の併記は、両方の置き場所を検出する（#6036）", () => {
+    const source =
+      "struct Mixed: Widget {\n var body: some WidgetConfiguration {\n  StaticConfiguration(kind: \"M\", provider: P()) { _ in V() }\n   .supportedFamilies([.accessoryRectangular, .systemExtraLargePortrait])\n }\n}";
+    expect(detectExtensionsInSource("W/Mixed.swift", source).map((e) => [e.kind, e.families])).toEqual([
+      ["lock-screen", ["accessoryRectangular"]],
+      ["widget", ["systemExtraLargePortrait"]],
+    ]);
+  });
+
   it("編集は既存の拡張のパスを本文へ残す", () => {
     const { title, body } = buildIosExtensionIssue({
       mode: "edit",
