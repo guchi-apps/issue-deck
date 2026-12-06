@@ -187,3 +187,20 @@ export function describeReleaseMac(input: {
       return { ...base, state: "not_recorded", reason: "iOS検証の記録がありません" };
   }
 }
+
+/**
+ * 状態ごとの表示（記号・文言・色調）。PR詳細の6チェックと公開画面の点検チップが同じ表を使う（#6066）。
+ * 設定不足・未実施・古い結果は成功や対象外と見分けられる色調（warn・muted）にする。
+ */
+export const MAC_STATE_DISPLAY: Record<
+  ReleaseMacState,
+  { mark: string; state: string; tone: "ok" | "bad" | "warn" | "run" | "muted" }
+> = {
+  passed: { mark: "●", state: "成功", tone: "ok" },
+  failed: { mark: "■", state: "失敗", tone: "bad" },
+  running: { mark: "◷", state: "実行中", tone: "run" },
+  not_applicable: { mark: "⊘", state: "対象外", tone: "muted" },
+  needs_setup: { mark: "▲", state: "設定不足", tone: "warn" },
+  not_recorded: { mark: "–", state: "未実施", tone: "muted" },
+  invalidated: { mark: "⟳", state: "古い結果", tone: "warn" },
+};

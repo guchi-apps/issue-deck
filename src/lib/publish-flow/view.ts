@@ -16,6 +16,7 @@ import {
 } from "@/lib/publish-flow/branch";
 import { autoFixRounds, FIX_COST_LIMIT_USD, MAX_AUTO_FIX_ROUNDS, spentFixCost } from "@/lib/publish-flow/fix-decide";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
+import { loadPublishMac } from "@/lib/publish-flow/mac";
 import { resolveStepTimes, STEP_EVENT_TYPES } from "@/lib/publish-flow/journey";
 import type {
   PublicationView,
@@ -70,6 +71,16 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
   });
   // この公開のブランチへ取り込んだ修正だけを数える（developへの戻し・競合解消は含めない）
   const applied = row.fixes.filter((f) => f.status === "applied" && ["fix", "merge", "drop"].includes(f.mode));
+  // 表示専用。読めなくても公開の表示は止めない（成功へは倒さず、チップを出さない）
+  const mac =
+    row.pullRequestNumber !== null && row.baseSha && row.headSha
+      ? await loadPublishMac(repositoryFullName, row.pullRequestNumber, { baseSha: row.baseSha, headSha: row.headSha }).catch(
+          (error) => {
+            console.error("[publish-flow] Mac検証の記録を読めませんでした:", error);
+            return null;
+          },
+        )
+      : null;
   const publication: PublicationView = {
     id: row.id,
     sequence: row.sequence,
@@ -100,6 +111,7 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
       costLimitUsd: FIX_COST_LIMIT_USD,
     },
     tasks: row.tasks.map((t) => ({ kind: t.kind as "manual" | "post_release", issueNumber: t.issueNumber, title: t.title })),
+    mac,
     waivedReview: row.waivedReview,
     bumpKind: isBumpKind(row.bumpKind) ? row.bumpKind : null,
     kind: row.kind === "hotfix" ? "hotfix" : "release",

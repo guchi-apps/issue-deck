@@ -1,5 +1,5 @@
 import { describeSection } from "@/components/dashboard/release-review-sections";
-import type { ReleaseMacSection } from "@/lib/release-mac-verification";
+import { MAC_STATE_DISPLAY, type ReleaseMacSection } from "@/lib/release-mac-verification";
 import type { ReleaseVerificationSection, ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 /**
@@ -69,20 +69,10 @@ function fromSection(section: ReleaseVerificationSection, nowMs: number): Releas
   return { mark: head.mark, state: head.label, tone: head.tone, reason };
 }
 
-const MAC_CELL: Record<ReleaseMacSection["state"], Pick<ReleaseCheckCell, "mark" | "state" | "tone">> = {
-  passed: { mark: "●", state: "成功", tone: "ok" },
-  failed: { mark: "■", state: "失敗", tone: "bad" },
-  running: { mark: "◷", state: "実行中", tone: "run" },
-  not_applicable: { mark: "⊘", state: "対象外", tone: "muted" },
-  needs_setup: { mark: "▲", state: "設定不足", tone: "warn" },
-  not_recorded: { mark: "–", state: "未実施", tone: "muted" },
-  invalidated: { mark: "⟳", state: "古い結果", tone: "warn" },
-};
-
 function fromMac(mac: ReleaseMacSection | undefined): ReleaseCheckCell {
   // 古いサーバーの応答（`mac`が無い）は記録なし（未実施）として扱い、成功には倒さない
   const resolved = mac ?? { state: "not_recorded" as const, reason: "iOS検証の記録がありません" };
-  return { ...MAC_CELL[resolved.state], reason: resolved.reason };
+  return { ...MAC_STATE_DISPLAY[resolved.state], reason: resolved.reason };
 }
 
 const LOADING: ReleaseCheckCell = { mark: "◷", state: "取得中", tone: "muted", reason: null };

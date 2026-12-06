@@ -115,6 +115,12 @@ describe("全体レビューが失敗したとき（#6061）", () => {
     expect(q.recommendation).toBe("rerun");
   });
 
+  it("Mac検証の状態を質問の本文へ添える（#6066）", () => {
+    const q = reviewFailedQuestion("理由", false, "Mac検証: 未実施。成功とは扱いません");
+    expect(q.detail).toBe("理由\n\nMac検証: 未実施。成功とは扱いません");
+    expect(reviewFailedQuestion("理由").detail).toBe("理由");
+  });
+
   it("2回直しても残るなら選択肢に出さない", () => {
     const fixes = [{ instruction: `${REVIEW_FIX_HEAD}\n理由` }, { instruction: `${REVIEW_FIX_HEAD}\n理由` }, { instruction: "他" }];
     expect(reviewFixRounds(fixes)).toBe(2);

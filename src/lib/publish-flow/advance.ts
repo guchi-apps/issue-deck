@@ -93,6 +93,7 @@ import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
 import { readVersionFromText } from "@/lib/release-finalize";
 import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
+import { describeMacLine, loadPublishMac, mentionsMacBuild } from "@/lib/publish-flow/mac";
 import { loadPrerequisiteBlockersForPrNumbers } from "@/lib/release-prerequisites-run";
 import { classifyProductionTarget } from "@/lib/release-production-verification";
 import {
@@ -426,8 +427,12 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
       await recordEvent(publication.id, "review_retry", "全体レビューが失敗したため、1回だけやり直します");
       await rerunReleaseReviewJob(target);
       return wait(publication);
-    case "ask_review_failed":
-      return ask(publication, head, reviewFailedQuestion(decision.reason, decision.fixable));
+    case "ask_review_failed": {
+      const mac = mentionsMacBuild(decision.reason)
+        ? await loadPublishMac(publication.repositoryFullName, prNumber, { baseSha: base, headSha: head }).catch(() => null)
+        : null;
+      return ask(publication, head, reviewFailedQuestion(decision.reason, decision.fixable, mac ? describeMacLine(mac) : null));
+    }
     case "ask_exhausted":
       return ask(
         publication,

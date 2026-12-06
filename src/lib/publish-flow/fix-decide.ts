@@ -144,7 +144,7 @@ export function exhaustedQuestion(input: { problems: string; overCost: boolean; 
   };
 }
 
-export function reviewFailedQuestion(detail: string, fixable = false): QuestionDraft {
+export function reviewFailedQuestion(detail: string, fixable = false, macLine: string | null = null): QuestionDraft {
   const options: PublishQuestionOption[] = [];
   if (fixable) {
     options.push({
@@ -161,7 +161,7 @@ export function reviewFailedQuestion(detail: string, fixable = false): QuestionD
   return {
     kind: "review_failed",
     question: "全体レビューが、やり直しても失敗しました。どうしますか？",
-    detail,
+    detail: macLine ? `${detail}\n\n${macLine}` : detail,
     options,
     recommendation: fixable ? "fix_review" : "rerun",
     reason: fixable ? "指摘の中身があり、同じレビューを再実行しても同じ理由で失敗しやすいため" : "一時的な失敗なら、再実行で通ります",

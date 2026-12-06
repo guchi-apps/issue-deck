@@ -526,6 +526,7 @@ PR詳細・PR一覧・ブランチ画面・本番マージ確認の一覧は、�
 - **Mac検証は統合検証とは別の記録**。`ReleaseVerification`表へ`kind="mac"`で保存する（`src/lib/release-mac-verification.ts`。`kind`は文字列列でマイグレーション不要）。**マージゲートの種別（`RELEASE_VERIFICATION_KINDS`）には入れない表示専用**で、ゲート・待ち判定・依頼時の行作成は変わらない。ゲートへ入れるかは#4365と整合させて別途決める。
   - 統合検証ジョブ（`scripts/run-release-verify.sh`）が、結果JSONに`mac`（`state`・`summary`・`unverifiedScope`）を足して報告し、`applyReleaseVerifyReport`が統合検証とは別に記録する。**統合検証側の判定（Mac未接続の要確認・Mac失敗のfailed）は従来どおり**変えない。
   - 状態: 成功／失敗／実行中（統合検証の現在工程がMac）／対象外（`ios/`に差分なし、またはMac検証の設定が無いリポジトリ）／設定不足（スクリプト無し・Mac未接続）／未実施（記録なし。統合検証が先に失敗した場合や、`mac`を送らない旧版のランナーもここ）／古い結果（対象のSHAが違う記録）。**未実施を成功や対象外へ置き換えない。**
+  - **公開画面の点検チップにも出す**（#6066）。新方式の公開画面は`Publication`のbase・headで同じ`describeReleaseMac`を読み（`src/lib/publish-flow/mac.ts`）、状態と色は`MAC_STATE_DISPLAY`を共有する。設定不足・未実施・古い結果は琥珀の「判断」調（成功・対象外に見せない）。全体レビュー失敗の質問は、理由がMac・Xcode・iOS・Swift・ビルドに触れるとき、Mac検証の状態を1行添える。表示専用で、点検の合否・ゲートは変えず、検証も起動しない
 
 ## 修正系列：起案から修正候補の再検証まで（#4317）
 

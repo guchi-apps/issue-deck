@@ -20,7 +20,8 @@ import type { PublishFlow } from "@/hooks/use-publish-flow";
 import { formatMonthDayTime } from "@/lib/format-date-time";
 import type { PublishPendingChange } from "@/lib/publish-flow/pending";
 import { buildPublishJourney } from "@/lib/publish-flow/journey";
-import { PUBLISH_BUMP_LABELS, PUBLISH_CHECK_LABELS, type PublicationView } from "@/lib/publish-flow/types";
+import { PUBLISH_BUMP_LABELS, PUBLISH_CHECK_LABELS, PUBLISH_MAC_LABEL, type PublicationView } from "@/lib/publish-flow/types";
+import { MAC_STATE_DISPLAY } from "@/lib/release-mac-verification";
 import { cn } from "@/lib/utils";
 
 /** 利用者から見た公開の状態（#5712の4つ＋公開前） */
@@ -153,6 +154,11 @@ function Details({ publication }: { publication: PublicationView }) {
                 {PUBLISH_CHECK_LABELS[c.kind]}: {CHECK_STATE_LABEL[c.state]}
               </li>
             ))}
+            {publication.mac && (
+              <li>
+                {PUBLISH_MAC_LABEL}: {MAC_STATE_DISPLAY[publication.mac.state].state}
+              </li>
+            )}
           </ul>
         )}
         {events.length > 0 && (

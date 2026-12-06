@@ -19,6 +19,7 @@ function publication(extra: Partial<PublicationView> = {}): PublicationView {
     question: null,
     fix: { rounds: 0, maxRounds: 2, costUsd: 0, costLimitUsd: 30 },
     tasks: [],
+    mac: null,
     waivedReview: false,
     bumpKind: null,
     kind: "release",
@@ -154,5 +155,38 @@ describe("resolveStepTimes（#5867）", () => {
         finishedAt: null,
       }),
     ).toEqual({ check: at(4).toISOString(), fix: at(2).toISOString() });
+  });
+});
+
+describe("Mac検証のチップ（#6066）", () => {
+  const mac = (state: NonNullable<PublicationView["mac"]>["state"], reason: string | null = null) => ({
+    state,
+    reason,
+    summary: null,
+    evidenceUrl: null,
+    updatedAt: null,
+  });
+  const chip = (state: NonNullable<PublicationView["mac"]>["state"], reason: string | null = null) =>
+    buildPublishJourney(publication({ mac: mac(state, reason) })).checks.find((c) => c.key === "mac");
+
+  it("mac が無ければ出さない", () => {
+    expect(buildPublishJourney(publication({ mac: null })).checks.find((c) => c.key === "mac")).toBeUndefined();
+  });
+
+  it("成功・失敗・実行中・対象外は対応する状態になる", () => {
+    expect(chip("passed")?.state).toBe("done");
+    expect(chip("failed")?.state).toBe("failed");
+    expect(chip("running")?.state).toBe("running");
+    expect(chip("not_applicable", "ios/に差分がないため対象外です")?.state).toBe("skipped");
+  });
+
+  it("設定不足・未実施・古い結果は成功にも対象外にも見せない", () => {
+    for (const state of ["needs_setup", "not_recorded", "invalidated"] as const) {
+      const c = chip(state, "理由");
+      expect(c?.state).toBe("unknown");
+      expect(c?.status).toContain("Mac検証");
+      expect(c?.title).toContain("理由");
+    }
+    expect(chip("not_recorded")?.status).toBe("Mac検証 未実施");
   });
 });
