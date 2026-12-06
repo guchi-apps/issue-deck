@@ -21,7 +21,7 @@ import { formatMonthDayTime } from "@/lib/format-date-time";
 import type { PublishPendingChange } from "@/lib/publish-flow/pending";
 import { buildPublishJourney } from "@/lib/publish-flow/journey";
 import { PUBLISH_BUMP_LABELS, PUBLISH_CHECK_LABELS, PUBLISH_MAC_LABEL, type PublicationView } from "@/lib/publish-flow/types";
-import { MAC_STATE_DISPLAY } from "@/lib/release-mac-verification";
+import { MAC_STATE_DISPLAY } from "@/lib/release-mac-display";
 import { cn } from "@/lib/utils";
 
 /** 利用者から見た公開の状態（#5712の4つ＋公開前） */
