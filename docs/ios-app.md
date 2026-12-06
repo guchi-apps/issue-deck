@@ -185,3 +185,34 @@ PRのマージだけでは完了としない。次は子Issueのコメントに�
 ## Macでのビルド確認（#3846）
 
 subpcにXcodeは無いが、Tailscale SSHでMac（`guchimac-mini`）へ入れる。`ios/scripts/remote-build-check.sh`は作業ツリーの`ios/`をMacへ送り、共有スキーム`IssueDeck`を署名なしの`xcodebuild`（iOS Simulator向け）でビルドする。コンパイルが通るかの確認用で、署名・TestFlight・実機の挙動は確かめない（実機の項目は上の表のとおり本人が確認する）。
+
+## ウィジェットの実描画（#6025）
+
+「iOS拡張」画面の配置イメージ図は、**Macのシミュレータで実際に描画した画像**があるサイズはその画像で、無いサイズは#6014のAIの図で描く。画面の各アプリのカードにある「Macで実際の描画を取り込む」を押すと、そのアプリの既定ブランチの先頭コミットを描いて取り込む（数分かかる。値は見本データ）。
+
+### 流れ
+
+1. 画面が`POST /api/repositories/ios-extensions/snapshots`で`IOS_WIDGET_SNAPSHOT`ジョブを積む。実行先は申告（`iosWidgetSnapshotCapable`）のあるオンラインのホストを手作業と同じ優先順で選ぶ。描くコミットは積んだ時点の既定ブランチの先頭に固定する（`DispatchJob.headSha`）
+2. pollerがジョブを取り、`scripts/run-ios-widget-snapshot.sh`をバックグラウンドで起こす。ランナーは対象リポジトリをそのコミットで一時ディレクトリへcloneし、`ios/scripts/render-widget-snapshots.sh <出力先>`を実行する。描画中は2分おきに`running`を報告して生存を知らせる
+3. 書き出しスクリプトは`ios/`をMacへ送り（Mac自身ならその場で）、テストターゲットを`xcodebuild test`で実行する。テストが出力先へ画像と`manifest.json`を書く
+4. ランナーが`POST /api/dispatch/ios-widget-snapshots`へ送り、サーバーがリポジトリぶんの画像（`IosWidgetSnapshot`）を丸ごと置き換える。そのあと`succeeded`を報告する
+
+ジョブの状態はiOS拡張の画面にだけ出す（実行状況パネルの一覧には載せない。チャットの回答と同じ扱い）。ホストがオフライン・pollerが未更新だと`QUEUED`のまま5分で時間切れになり、画面に「実行先へ届きませんでした」と出る。
+
+### 書き出せる範囲
+
+| 置き場所 | 書き出し | 備考 |
+| --- | --- | --- |
+| ホーム画面（小・中・大・特大） | する | 既定の余白16pt・角丸・ライト外観の背景を付けて描く |
+| ロック画面（丸型・横長・日付の行） | する | ダーク外観・透過背景で白の濃淡として描く。実機の単色（vibrant）描画とは色味が少しずれる |
+| ライブアクティビティ（ロック画面の表示） | する | `ActivityConfiguration`のロック画面側のビューを描く |
+| Dynamic Island・コントロール | しない | システムが描くため。画面ではAIの図のまま |
+
+### 各アプリへの導入（取り決め）
+
+1. **ビューはサイズを引数で受ける。** `@Environment(\.widgetFamily)`は外から差し替えられないので、`Widget`の`StaticConfiguration`などの中では環境値を読んで渡し、表示のビューは`family: WidgetFamily`を引数で受ける（issue-deckは`ios/UsageWidget/UsageWidgetViews.swift`）
+2. **表示のビュー・見本データを、`Widget`・`TimelineProvider`・`@main`と別のファイルに置く。** 書き出しのテストターゲットはこのファイルだけをコンパイルする（同期フォルダの`membershipExceptions`で`@main`のあるファイルを外す）。**表示のファイルはウィジェットと同じディレクトリに置く**——画面の「古い描画」の判定は、ウィジェットのファイルと同じディレクトリのSwiftの版で行うため
+3. **Unitテストターゲット（ホストアプリ無し）と、それだけを持つ共有スキームを足す。** issue-deckは`IssueDeckSnapshotTests`と`IssueDeckSnapshots.xcscheme`。`ios/SnapshotTests/WidgetSnapshotWriter.swift`はそのまま写して使い、アプリごとのテスト（issue-deckは`UsageWidgetSnapshotTests.swift`）で、`supportedFamilies`のサイズごとに`writer.write(path:widget:surface:)`を呼ぶ。`path`はリポジトリのルートからのウィジェットのファイル、`widget`は`Widget`に準拠した構造体名（画面の機能の`パス#構造体名`と一致させる）
+4. **`ios/scripts/render-widget-snapshots.sh <出力先>`を置く。** issue-deckのものを写し、プロジェクト名・スキーム名だけ直す。この名前のファイルがあるリポジトリだけ、画面にボタンが出る
+
+`manifest.json`の形・検証は`src/lib/ios-widget-snapshots.ts`（`parseIosWidgetSnapshotManifest`）が正。ツリーに無いパス・PNGでない画像・知らないサイズは保存しない。手元で試すときは`ios/scripts/render-widget-snapshots.sh /tmp/out`を実行し、`/tmp/out`の画像を見る。

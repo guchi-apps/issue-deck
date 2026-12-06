@@ -21,6 +21,15 @@ export async function fetchRepositoryTree(token: string, fullName: string, defau
   );
 }
 
+/** ブランチの先頭のコミットSHA（#6025。実描画はこのコミットを固定して描く） */
+export async function fetchBranchHeadSha(token: string, fullName: string, branch: string): Promise<string | null> {
+  const commit = await getJson<{ sha?: unknown }>(
+    `${GITHUB_API}/repos/${fullName}/commits/${encodeURIComponent(branch)}`,
+    token,
+  );
+  return typeof commit?.sha === "string" && /^[0-9a-f]{40}$/.test(commit.sha) ? commit.sha : null;
+}
+
 /**
  * Blobを取って本文にする。読めなかったファイルは結果から除く。
  * `cache`を渡すと、SHAが同じなら`previous`の中身を使い、今回読んだぶんを`next`へ入れる（#6015）

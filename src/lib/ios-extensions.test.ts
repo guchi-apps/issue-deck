@@ -87,7 +87,7 @@ describe("対応サイズと機能ごとのまとめ（#6014）", () => {
     for (const path of ["ios/KurashioWatchWidget/C.swift", "watchOS/Widget.swift", "ios/watch-widget/C.swift"]) {
       expect(isWatchExtensionPath(path), path).toBe(true);
     }
-    for (const path of ["StopwatchWidget/C.swift", "StopWatchWidget/C.swift", "Widgets/WatchlistWidget.swift", "WatchListWidget.swift"]) {
+    for (const path of ["StopwatchWidget/C.swift", "StopWatchWidget/C.swift", "Widgets/WatchlistWidget.swift", "WatchListWidget.swift", "WatchDogWidget.swift", "Widgets/WatchTowerWidget.swift"]) {
       expect(isWatchExtensionPath(path), path).toBe(false);
     }
   });

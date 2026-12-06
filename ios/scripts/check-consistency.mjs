@@ -115,7 +115,8 @@ export function checkConsistency() {
   if (!pbxproj.includes("UsageWidget.appex in Embed Foundation Extensions */,")) {
     problems.push("ロック画面ウィジェットがアプリへ組み込まれていません");
   }
-  if (!read("ios/UsageWidget/UsageWidget.swift").includes('://usage")') || !read("ios/IssueDeck/IssueDeckApp.swift").includes('url.host == "usage"')) {
+  // 表示部分は画像書き出し（#6025）のため`UsageWidgetViews.swift`へ分けてある
+  if (!read("ios/UsageWidget/UsageWidgetViews.swift").includes('://usage")') || !read("ios/IssueDeck/IssueDeckApp.swift").includes('url.host == "usage"')) {
     problems.push("ウィジェットのタップ先（issuedeck://usage）をアプリが受けていません");
   }
 

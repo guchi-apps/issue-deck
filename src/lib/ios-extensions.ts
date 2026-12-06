@@ -66,6 +66,9 @@ export function groupIosExtensionFeatures(extensions: IosExtension[]): IosExtens
 }
 
 const WATCH_WORDS = new Set(["watch", "watchos", "applewatch"]);
+/** `Watch`の直前・直後に付くと腕時計向けではなくなる単語（`StopWatch`・`WatchList`・`WatchDog`など。#6042） */
+const NON_WATCH_PREV_WORDS = new Set(["stop"]);
+const NON_WATCH_NEXT_WORDS = new Set(["list", "dog", "man", "tower", "word", "out"]);
 
 /**
  * Apple Watch向けかどうか。ソースからは確かめられないため、パスの`Watch`で推定する（#6014）。
@@ -73,8 +76,11 @@ const WATCH_WORDS = new Set(["watch", "watchos", "applewatch"]);
  */
 export function isWatchExtensionPath(path: string): boolean {
   const words = (path.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g) ?? []).map((word) => word.toLowerCase());
-  // `StopWatch`・`WatchList`と書かれた名前は腕時計向けではない
-  return words.some((word, index) => WATCH_WORDS.has(word) && words[index - 1] !== "stop" && words[index + 1] !== "list");
+  // `StopWatch`・`WatchList`・`WatchDog`のような複合語は腕時計向けではない
+  return words.some(
+    (word, index) =>
+      WATCH_WORDS.has(word) && !NON_WATCH_PREV_WORDS.has(words[index - 1] ?? "") && !NON_WATCH_NEXT_WORDS.has(words[index + 1] ?? ""),
+  );
 }
 
 /** 置き場所の表示名。Watchのコンプリケーションは`accessory*`なのでロック画面と区別する */

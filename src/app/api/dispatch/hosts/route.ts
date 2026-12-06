@@ -159,6 +159,9 @@ export async function POST(request: NextRequest) {
     // チャット相談のCodex実行（#4109）に対応したpollerだけが送ってくる。**未申告はnull＝非対応扱い**
     chatCodexCapable: typeof payload?.chatCodex === "boolean" ? payload.chatCodex : null,
     // リモートセッション（#4743）を起こせるpollerだけが送ってくる。**未申告はnull＝非対応扱い**
+    // iOSウィジェットの実描画（#6025）を実行できるpollerだけが送ってくる。**未申告はnull＝非対応扱い**
+    iosWidgetSnapshotCapable:
+      typeof payload?.iosWidgetSnapshot === "boolean" ? payload.iosWidgetSnapshot : null,
     remoteSessionCapable:
       typeof payload?.remoteSession === "boolean" ? payload.remoteSession : null,
     selfUpdateCapable:
