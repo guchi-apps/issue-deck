@@ -219,7 +219,7 @@ function widgetSizeGuide(sizes: IosWidgetSizeFamily[]): string[] {
   const guides = [`対応サイズ（${selected.map((size) => size.family).join(" / ")}）と各サイズの表示内容を決める`];
   if (selected.some((size) => size.family === "systemExtraLargePortrait")) {
     guides.push(
-      "`systemExtraLargePortrait`はiOS 27以降（Xcode 27のSDK）。`#available(iOS 27.0, *)`で分け、それより前のOSでは`supportedFamilies`に入れない",
+      "`systemExtraLargePortrait`はiOS 27以降で、Xcode 27のSDKが要る。`#available(iOS 27.0, *)`で分け、それより前のOSでは`supportedFamilies`に入れない。Xcode 26でもビルドする経路があれば`#if compiler(>=6.4)`でも囲み、CIのXcodeの版を確認する",
     );
   }
   if (selected.some((size) => size.family === "systemExtraLarge")) {

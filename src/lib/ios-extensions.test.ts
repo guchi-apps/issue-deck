@@ -171,6 +171,15 @@ describe("buildIosExtensionIssue", () => {
     expect(result.map((e) => [e.kind, e.families])).toEqual([["widget", ["systemExtraLargePortrait", "systemExtraLarge"]]]);
   });
 
+  it("ロック画面向けと4×6の併記は、両方の置き場所を検出する（#6036）", () => {
+    const source =
+      "struct Mixed: Widget {\n var body: some WidgetConfiguration {\n  StaticConfiguration(kind: \"M\", provider: P()) { _ in V() }\n   .supportedFamilies([.accessoryRectangular, .systemExtraLargePortrait])\n }\n}";
+    expect(detectExtensionsInSource("W/Mixed.swift", source).map((e) => [e.kind, e.families])).toEqual([
+      ["lock-screen", ["accessoryRectangular"]],
+      ["widget", ["systemExtraLargePortrait"]],
+    ]);
+  });
+
   it("編集は既存の拡張のパスを本文へ残す", () => {
     const { title, body } = buildIosExtensionIssue({
       mode: "edit",
