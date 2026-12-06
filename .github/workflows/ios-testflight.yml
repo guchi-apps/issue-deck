@@ -182,7 +182,13 @@ jobs:
         continue-on-error: true
         run: |
           # このランナーのキーチェーンにある（＝自分の実行が作った）証明書だけを失効させる（#6083）
-          security find-certificate -a -c "Created via API" -p > "$RUNNER_TEMP/own-certs.pem" || true
+          # 検索に失敗した・空だったときは何も失効させない（他アプリの署名中の証明書を巻き込まないため）。
+          # 残った分は次回の署名前の掃除（発行から120分以上）が回収するので、警告だけ出して気づけるようにする
+          if ! security find-certificate -a -c "Created via API" -p > "$RUNNER_TEMP/own-certs.pem" 2>"$RUNNER_TEMP/find-cert.err" \
+            || ! grep -q "BEGIN CERTIFICATE" "$RUNNER_TEMP/own-certs.pem"; then
+            echo "::warning::キーチェーンから今回の証明書を見つけられませんでした。失効は次回の署名前の掃除に任せます（$(head -c 200 "$RUNNER_TEMP/find-cert.err" 2>/dev/null)）"
+            exit 0
+          fi
           node ios/scripts/asc-api.mjs revoke-api-dev-certs --keychain-pem "$RUNNER_TEMP/own-certs.pem"
 
       - name: APIキーを消す
