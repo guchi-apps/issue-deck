@@ -4,6 +4,7 @@
  * 一覧は**Swiftソースの宣言から推定した結果**で、Xcodeプロジェクトの正確な解析ではない。
  * 命名や書き方によっては漏れるため、画面にも「検出結果」と明記する。
  * 追加・編集は画面からSwiftを生成せず、種類別テンプレートでIssueを起票して通常の実装経路に渡す。
+ * 画面は同じ`Widget`構造体の置き場所を1つの機能にまとめて出す（#6014）。
  */
 import { splitAttachments } from "@/lib/markdown-attachments";
 
@@ -27,7 +28,53 @@ export type IosExtension = {
   name: string;
   displayName: string | null;
   path: string;
+  /** `.supportedFamilies(...)`に直書きされたファミリのうち、この置き場所のもの。読めなければ空（#6014） */
+  families: string[];
+  /** `.description("...")`の文面 */
+  description: string | null;
 };
+
+/** 1つの`Widget`構造体＝1つの機能。置き場所（`placements`）が複数あっても1行で扱う（#6014） */
+export type IosExtensionFeature = {
+  /** `path#構造体名`。リポジトリ内で一意 */
+  key: string;
+  name: string;
+  displayName: string | null;
+  description: string | null;
+  path: string;
+  placements: IosExtension[];
+};
+
+export function iosFeatureKey(path: string, name: string): string {
+  return `${path}#${name}`;
+}
+
+/** 検出結果を機能ごとにまとめる。順は検出結果の並び（種類順→名前順）で最初に現れた順 */
+export function groupIosExtensionFeatures(extensions: IosExtension[]): IosExtensionFeature[] {
+  const features = new Map<string, IosExtensionFeature>();
+  for (const extension of extensions) {
+    const key = iosFeatureKey(extension.path, extension.name);
+    const feature = features.get(key);
+    if (feature) {
+      feature.placements.push(extension);
+      continue;
+    }
+    const { name, displayName, description, path } = extension;
+    features.set(key, { key, name, displayName, description, path, placements: [extension] });
+  }
+  return [...features.values()];
+}
+
+/** Apple Watch向けかどうか。ソースからは確かめられないため、パスの`Watch`で推定する（#6014） */
+export function isWatchExtensionPath(path: string): boolean {
+  return /watch/i.test(path);
+}
+
+/** 置き場所の表示名。Watchのコンプリケーションは`accessory*`なのでロック画面と区別する */
+export function iosPlacementLabel(kind: IosExtensionKind, path?: string): string {
+  if (path && isWatchExtensionPath(path) && (kind === "lock-screen" || kind === "widget")) return "Apple Watch";
+  return IOS_EXTENSION_KIND_LABELS[kind];
+}
 
 /**
  * issue-deckが扱うiOSアプリのリポジトリ。判定は`webview-ios-repos.ts`・`device-build-repos.ts`の
@@ -55,7 +102,24 @@ export function isExtensionCandidatePath(path: string): boolean {
 
 const ACCESSORY_FAMILY = /\.accessory(Circular|Rectangular|Inline|Corner)\b/;
 const HOME_FAMILY = /\.system(Small|Medium|Large|ExtraLarge)\b/;
+const ANY_FAMILY = /\.(accessory(?:Circular|Rectangular|Inline|Corner)|system(?:Small|Medium|Large|ExtraLarge))\b/g;
 const STRUCT_DECLARATION = /^\s*(?:public\s+|private\s+|fileprivate\s+)?struct\s+(\w+)\s*:\s*([^{]*)\{/gm;
+
+/**
+ * `.supportedFamilies(`の括弧の中身。指定が無ければnull。
+ * 構造体の切り出しは次の`struct`まで続くため、`#Preview`などの指定を拾わないよう括弧内に絞る
+ */
+function supportedFamiliesArgument(body: string): string | null {
+  const marker = ".supportedFamilies(";
+  const start = body.indexOf(marker);
+  if (start < 0) return null;
+  let depth = 1;
+  for (let i = start + marker.length; i < body.length; i += 1) {
+    if (body[i] === "(") depth += 1;
+    else if (body[i] === ")" && --depth === 0) return body.slice(start + marker.length, i);
+  }
+  return body.slice(start + marker.length);
+}
 
 /** 1つのSwiftファイルから拡張を検出する */
 export function detectExtensionsInSource(path: string, source: string): IosExtension[] {
@@ -72,8 +136,16 @@ export function detectExtensionsInSource(path: string, source: string): IosExten
     const end = declarations[index + 1]?.index ?? source.length;
     const body = source.slice(start, end);
     const name = match[1];
-    const displayName = body.match(/configurationDisplayName\(\s*"([^"]+)"/)?.[1] ?? body.match(/displayName:\s*"([^"]+)"/)?.[1] ?? null;
-    const entry = (kind: IosExtensionKind): IosExtension => ({ kind, name, displayName, path });
+    const displayName = body.match(/configurationDisplayName\(\s*"([^"]+)"/)?.[1] ?? body.match(/\.?displayName(?:\(|:)\s*"([^"]+)"/)?.[1] ?? null;
+    const description = body.match(/\.description\(\s*"((?:[^"\\]|\\.)+)"/)?.[1] ?? null;
+    const entry = (kind: IosExtensionKind, families: string[] = []): IosExtension => ({
+      kind,
+      name,
+      displayName,
+      path,
+      families,
+      description,
+    });
 
     if (isControl) {
       found.push(entry("control"));
@@ -83,10 +155,15 @@ export function detectExtensionsInSource(path: string, source: string): IosExten
       found.push(entry("live-activity"));
       return;
     }
-    const hasAccessory = ACCESSORY_FAMILY.test(body);
-    if (hasAccessory) found.push(entry("lock-screen"));
-    // ファミリの指定が無いウィジェットは既定（ホーム画面向け）として扱う
-    if (!hasAccessory || HOME_FAMILY.test(body)) found.push(entry("widget"));
+    const argument = supportedFamiliesArgument(body);
+    const families = [...new Set([...(argument ?? "").matchAll(ANY_FAMILY)].map((family) => family[1]))];
+    // 変数で渡していて読めないときだけ本体全体を見る。指定そのものが無ければ既定（ホーム画面向け）
+    const scope = argument === null ? "" : families.length > 0 ? argument : body;
+    const hasAccessory = ACCESSORY_FAMILY.test(scope);
+    if (hasAccessory) found.push(entry("lock-screen", families.filter((family) => family.startsWith("accessory"))));
+    if (!hasAccessory || HOME_FAMILY.test(scope)) {
+      found.push(entry("widget", families.filter((family) => family.startsWith("system"))));
+    }
   });
 
   return found;
@@ -103,10 +180,11 @@ export function detectExtensions(files: { path: string; source: string }[]): Ios
  * 取得に失敗した（欠けがある）リポジトリが1つでもあれば、少ない数を出さず`null`にする。
  */
 export function countIosExtensions(
-  repositories: { extensions: unknown[]; error: string | null; incomplete: boolean }[],
+  repositories: { extensions: IosExtension[]; error: string | null; incomplete: boolean }[],
 ): number | null {
   if (repositories.some((repository) => repository.error !== null || repository.incomplete)) return null;
-  return repositories.reduce((total, repository) => total + repository.extensions.length, 0);
+  // 画面の行と同じく、機能の数を数える（#6014）
+  return repositories.reduce((total, repository) => total + groupIosExtensionFeatures(repository.extensions).length, 0);
 }
 
 const KIND_GUIDES: Record<IosExtensionKind, string[]> = {
@@ -132,11 +210,17 @@ const KIND_GUIDES: Record<IosExtensionKind, string[]> = {
   ],
 };
 
+const WATCH_GUIDES = [
+  "watchOSのWidget Extensionの`Widget`で、`accessoryCircular` / `accessoryRectangular` / `accessoryInline` / `accessoryCorner`のファミリを指定する",
+  "文字盤の色に合わせて描かれるため、色に頼らない表示にする",
+];
+
 export type IosExtensionIssueDraft = {
   mode: "add" | "edit";
   repositoryFullName: string;
-  kind: IosExtensionKind;
-  /** 編集時の対象（検出した拡張） */
+  /** 追加は1つ。編集は同じ機能の置き場所を複数選べる（#6014） */
+  kinds: IosExtensionKind[];
+  /** 編集時の対象（検出した機能） */
   target?: Pick<IosExtension, "name" | "displayName" | "path">;
   /** 利用者が書いた、表示したい内容・変えたい内容 */
   description: string;
@@ -144,7 +228,8 @@ export type IosExtensionIssueDraft = {
 
 /** 種類別テンプレートからIssueのタイトルと本文を組み立てる */
 export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: string; body: string } {
-  const kindLabel = IOS_EXTENSION_KIND_LABELS[draft.kind];
+  const path = draft.target?.path;
+  const kindLabel = [...new Set(draft.kinds.map((kind) => iosPlacementLabel(kind, path)))].join("・");
   const targetLabel = draft.target ? (draft.target.displayName ?? draft.target.name) : null;
   const description = draft.description.trim();
   // タイトルには文章だけを使う。画像だけを添付すると本文の1行目が画像記法になるため、
@@ -169,7 +254,10 @@ export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: 
   if (draft.target) {
     lines.push(`- 既存の拡張: \`${draft.target.name}\`（\`${draft.target.path}\`）`);
   }
-  lines.push("", "## 実装の目安", "", ...KIND_GUIDES[draft.kind].map((guide) => `- ${guide}`));
+  const guides = draft.kinds.flatMap((kind) =>
+    iosPlacementLabel(kind, path) === "Apple Watch" ? WATCH_GUIDES : KIND_GUIDES[kind],
+  );
+  lines.push("", "## 実装の目安", "", ...[...new Set(guides)].map((guide) => `- ${guide}`));
   lines.push(
     "",
     "## 確認",

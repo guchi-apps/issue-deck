@@ -763,9 +763,9 @@ export function ExecutionSettingsSection({
               id="app-ai-model-reasoning"
               label="原因診断・新規アプリ相談"
               changed={changedAiFieldIds.has("app-ai-model-reasoning")}
-              help="手作業の原因診断・新規アプリの構成相談・修正提案・全体レビューの判断の推奨。通常はSonnetが適しています。"
+              help="手作業の原因診断・新規アプリの構成相談・修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図。通常はSonnetが適しています。"
               hint={<>
-                GPT系を選ぶと、原因診断（チャット調査）・新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨を
+                GPT系を選ぶと、原因診断（チャット調査）・新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図を
                 DeskMiniのCodex CLI（ChatGPTサブスク枠）で実行します。OpenAI API（従量課金）は使わず、Codexが使えないときはClaudeへ切り替えません。
               </>}
             >

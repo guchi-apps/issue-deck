@@ -35,7 +35,7 @@ describe("IosExtensionIssueDialog", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ issue }), { status: 200 })));
     render(
       <IosExtensionIssueDialog
-        target={{ repositoryFullName: "guchi-apps/aide-ios", extension: null }}
+        target={{ repositoryFullName: "guchi-apps/aide-ios", feature: null }}
         repositories={["guchi-apps/aide-ios"]}
         start={start}
         onClose={onClose}

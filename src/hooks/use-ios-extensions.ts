@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { countIosExtensions, type IosExtension } from "@/lib/ios-extensions";
+import type { StoredIosWidgetPreview } from "@/lib/ios-extension-layout";
+import { countIosExtensions, type IosExtension, type IosExtensionFeature } from "@/lib/ios-extensions";
 
 export type IosExtensionRepository = {
   fullName: string;
@@ -12,6 +13,8 @@ export type IosExtensionRepository = {
   truncated: boolean;
   error: string | null;
   incomplete: boolean;
+  /** 保存済みの中身の図。キーは機能（`iosFeatureKey`。#6014） */
+  previews?: Record<string, StoredIosWidgetPreview>;
 };
 
 type IosExtensionsResponse = { repositories?: IosExtensionRepository[] } | null;
@@ -71,5 +74,25 @@ export function useIosExtensions(active = true, onLoaded?: (repositories: IosExt
     return () => window.clearTimeout(timer);
   }, [active, refresh]);
 
-  return { repositories, isLoading, error, refresh };
+  /** 1機能ぶんの中身の図をAIで作り、一覧へ反映する。失敗は理由を投げる */
+  const generatePreview = useCallback(async (fullName: string, feature: IosExtensionFeature) => {
+    const response = await fetch("/api/repositories/ios-extensions/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repositoryFullName: fullName, path: feature.path, name: feature.name }),
+    });
+    const json = (await response.json().catch(() => null)) as (StoredIosWidgetPreview & { message?: string }) | null;
+    if (!response.ok || !json?.preview) {
+      throw new Error(json?.message ?? `中身の図を作れませんでした (${response.status})`);
+    }
+    setRepositories((current) =>
+      current.map((repository) =>
+        repository.fullName === fullName
+          ? { ...repository, previews: { ...repository.previews, [feature.key]: json } }
+          : repository,
+      ),
+    );
+  }, []);
+
+  return { repositories, isLoading, error, refresh, generatePreview };
 }
