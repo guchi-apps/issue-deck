@@ -127,6 +127,36 @@ describe("全体レビューが失敗したとき（#6061）", () => {
     expect(decideAfterChecks({ ...reviewFailed, reviewFixable: true, reviewFixRounds: 2 })).toMatchObject({ fixable: false });
   });
 
+  it("未確認範囲だけなら「公開後に確認して公開」を足す（#6090）", () => {
+    const q = reviewFailedQuestion("【全体レビュー】未確認範囲があります: 画面の崩れ", true, null, { unverifiedOnly: true });
+    expect(q.options.map((o) => o.key)).toEqual(["fix_review", "defer", "rerun", "skip_review", "cancel"]);
+    expect(q.recommendation).toBe("fix_review");
+    expect(decideAnswerEffect(q, { choice: "defer", text: null })).toEqual({ kind: "waive_review", defer: true });
+  });
+
+  it("公開後にしか確かめられない未確認範囲は「公開後に確認して公開」をおすすめにする（#6090）", () => {
+    const detail =
+      "【全体レビュー】未確認範囲があります: Apple APIとの疎通・実ランナーでの動作は未確認（Xcode・Apple Developer環境が無い）。公開後の初回の配布実行ログで確認する。";
+    const q = reviewFailedQuestion(detail, true, null, { unverifiedOnly: true });
+    expect(q.options.map((o) => o.key)).toEqual(["defer", "fix_review", "rerun", "skip_review", "cancel"]);
+    expect(q.recommendation).toBe("defer");
+  });
+
+  it("直す回数を使い切った未確認範囲は「もう一度実行」でなく「公開後に確認して公開」がおすすめ（#6090）", () => {
+    const decision = decideAfterChecks({ ...reviewFailed, reviewFixable: true, reviewFixRounds: 2 });
+    expect(decision).toMatchObject({ kind: "ask_review_failed", fixable: false, unverifiedOnly: true, fixExhausted: true });
+    const q = reviewFailedQuestion("未確認範囲があります: 画面の崩れ", false, null, { unverifiedOnly: true, fixExhausted: true });
+    expect(q.options.map((o) => o.key)).toEqual(["defer", "rerun", "skip_review", "cancel"]);
+    expect(q.recommendation).toBe("defer");
+  });
+
+  it("実行の失敗には「公開後に確認して公開」を出さない（#6090）", () => {
+    expect(decideAfterChecks(reviewFailed)).toMatchObject({ unverifiedOnly: false });
+    const q = reviewFailedQuestion("公開後に確認するとは書いてあるが実行の失敗", false, null, { unverifiedOnly: false, fixExhausted: true });
+    expect(q.options.map((o) => o.key)).not.toContain("defer");
+    expect(q.recommendation).toBe("rerun");
+  });
+
   it("回答は理由を添えた修正の指示になる（捨てる修正は無い）", () => {
     const q = reviewFailedQuestion("curlで確認していない", true);
     expect(decideAnswerEffect(q, { choice: "fix_review", text: null })).toMatchObject({
