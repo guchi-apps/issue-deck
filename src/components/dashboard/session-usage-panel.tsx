@@ -1928,10 +1928,16 @@ function GithubRestUsageSection({ refreshSignal }: { refreshSignal: number }) {
   );
 }
 
-/** 本番公開のカード（#6073）。表示基準の切り替え対象ではないので押せない。記録が取れなければ「—」 */
-function productionReleaseTile(releases: ProductionReleaseSummary | null | undefined) {
+/** 本番公開のカード（#6073）。押すと日別欄が本番公開件数のグラフになる（#6084）。記録が取れなければ「—」で押せない */
+function productionReleaseTile(
+  releases: ProductionReleaseSummary | null | undefined,
+  selected: boolean,
+  onSelect: () => void,
+) {
   return (
     <Tile
+      selected={selected}
+      onSelect={releases ? onSelect : undefined}
       label="本番公開"
       value={releases ? `${releases.total.toLocaleString()}件` : "—"}
       sub={releases ? `今日 ${releases.today.toLocaleString()}件・${releases.repositories.toLocaleString()}リポジトリ` : "取得できませんでした"}
@@ -1995,6 +2001,13 @@ export function SessionUsagePanel({
   const [refreshCount, setRefreshCount] = useState(0);
   // 日別・リポジトリ別・種別別を何で測るか（#4285）。集計期間の下のカードで切り替える
   const [basis, setBasis] = useState<UsageBasis>("cost");
+  // 「本番公開」カードを選んでいる間は、日別欄を本番公開件数の棒グラフにする（#6084）。
+  // 件数だけで金額・トークンの軸に載らないため`UsageBasis`には入れず、別状態で持つ
+  const [showReleases, setShowReleases] = useState(false);
+  const selectBasis = (next: UsageBasis) => {
+    setBasis(next);
+    setShowReleases(false);
+  };
   // 「リポジトリ別」の全件の表（#3423）。円グラフは3%以上＋その他なので、3%未満の金額はここで読む
   const [repositoryListOpen, setRepositoryListOpen] = useState(false);
   // Issue・PRの行ごとの開閉状態。キーが無ければ既定（一番新しい行だけ開く）に従う（#2653）。
@@ -2104,31 +2117,31 @@ export function SessionUsagePanel({
         <>
           <div className={SUMMARY_GRID_CLASS_NAME}>
             <Tile
-              selected={basis === "cost"}
-              onSelect={() => setBasis("cost")}
+              selected={!showReleases && basis === "cost"}
+              onSelect={() => selectBasis("cost")}
               label="従量課金相当"
               value={formatUsageUsd(period.totalsByAgent.claude.costUsd + period.totalsByAgent.codex.costUsd)}
               sub={agentCostSub}
             />
             <Tile
-              selected={basis === "responses"}
-              onSelect={() => setBasis("responses")}
+              selected={!showReleases && basis === "responses"}
+              onSelect={() => selectBasis("responses")}
               label="応答"
               value={period.totals.responses.toLocaleString()}
               /* 入力トークンタイルのsubを内訳に使ったので、1応答あたりの平均はこちらへ寄せる */
               sub={`1応答 ${formatUsageUsd(perResponseUsd)}・平均 ${formatUsageTokens(avgContext)}`}
             />
             <Tile
-              selected={basis === "tokens"}
-              onSelect={() => setBasis("tokens")}
+              selected={!showReleases && basis === "tokens"}
+              onSelect={() => selectBasis("tokens")}
               label="入力トークン"
               value={formatUsageTokens(period.totals.contextTokens)}
               bar={<ContextBar totals={period.totals} />}
               sub={`内訳 入力 ${formatUsageTokens(period.totals.inputTokens)}・書込 ${formatUsageTokens(period.totals.cacheCreateTokens)}・読出 ${formatUsageTokens(period.totals.cacheReadTokens)}`}
             />
             <Tile
-              selected={basis === "sessions"}
-              onSelect={() => setBasis("sessions")}
+              selected={!showReleases && basis === "sessions"}
+              onSelect={() => selectBasis("sessions")}
               label="セッション"
               value={period.totals.sessions.toLocaleString()}
               /* 実装の本数は`byKind`から数えられない（フェーズごとの行へ割ってあり、
@@ -2136,28 +2149,30 @@ export function SessionUsagePanel({
               sub={`実装 ${period.implementationSessions}・計画レビュー ${planReview?.sessions ?? 0}・CI/CD・レビュー ${ciReview?.sessions ?? 0}`}
             />
             <Tile
-              selected={basis === "issues"}
-              onSelect={() => setBasis("issues")}
+              selected={!showReleases && basis === "issues"}
+              onSelect={() => selectBasis("issues")}
               label="実行したIssue"
               value={`${issueTotal.toLocaleString()}件`}
               sub={`今日 ${(dailyDays.at(-1)?.issues ?? 0).toLocaleString()}件`}
             />
-            {productionReleaseTile(period.productionReleases)}
+            {productionReleaseTile(period.productionReleases, showReleases, () => setShowReleases(true))}
           </div>
-          <section className="flex flex-col gap-2 rounded-lg border p-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-xs font-semibold">日別<BasisChip label={basisLabel} /></span>
-              {/* 棒の色と平均線の説明は下の`DailyLegend`に置く。枠線の意味（集計途中で必ず
-                  低く出る）はここにしか無いので残す */}
-              <span className="text-[11px] text-muted-foreground">
-                いちばん新しい日は集計中
-              </span>
-            </div>
-            <DailyLegend />
-            <DailyChart days={dailyDays} todayKey={todayKey} basis={basis} />
-          </section>
-
-          {period.productionReleases && <ProductionReleaseChart releases={period.productionReleases} />}
+          {showReleases && period.productionReleases ? (
+            <ProductionReleaseChart releases={period.productionReleases} />
+          ) : (
+            <section className="flex flex-col gap-2 rounded-lg border p-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xs font-semibold">日別<BasisChip label={basisLabel} /></span>
+                {/* 棒の色と平均線の説明は下の`DailyLegend`に置く。枠線の意味（集計途中で必ず
+                    低く出る）はここにしか無いので残す */}
+                <span className="text-[11px] text-muted-foreground">
+                  いちばん新しい日は集計中
+                </span>
+              </div>
+              <DailyLegend />
+              <DailyChart days={dailyDays} todayKey={todayKey} basis={basis} />
+            </section>
+          )}
 
           <div
             className={cn("grid items-start gap-2", compact ? "grid-cols-1" : "sm:grid-cols-2")}
