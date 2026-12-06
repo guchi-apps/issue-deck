@@ -128,7 +128,8 @@ export type DispatchJobKind =
   | "RELEASE_REVIEW"
   | "RELEASE_FIX"
   | "REMOTE_SESSION"
-  | "REMOTE_SESSION_KILL";
+  | "REMOTE_SESSION_KILL"
+  | "IOS_WIDGET_SNAPSHOT";
 
 /**
  * 既に立っているセッションを操作するジョブ（起動しないジョブ）。
@@ -217,6 +218,7 @@ export function parseDispatchJobKind(value: unknown): DispatchJobKind | null {
   if (value === "release_fix") return "RELEASE_FIX";
   if (value === "remote_session") return "REMOTE_SESSION";
   if (value === "remote_session_kill") return "REMOTE_SESSION_KILL";
+  if (value === "ios_widget_snapshot") return "IOS_WIDGET_SNAPSHOT";
   return null;
 }
 
@@ -463,6 +465,9 @@ export const OUT_OF_BAND_JOB_KINDS = [
   // （上限はpoller側の`REMOTE_SESSION_MAX`）。待たせて意味のある起動でもないので枠外で配る
   "REMOTE_SESSION",
   "REMOTE_SESSION_KILL",
+  // iOSウィジェットの実描画（#6025）。Macのシミュレータで数分走るだけでセッションは立てない。
+  // 人がボタンを押して待っているものなので、起動待ちの後ろに並ばせない
+  "IOS_WIDGET_SNAPSHOT",
 ] as const;
 
 export function isOutOfBandJobKind(kind: DispatchJobKind): boolean {
@@ -500,6 +505,7 @@ export const OUT_OF_BAND_JOB_KIND_CAPABILITY = {
   CHAT_TURN: "chatCodexCapable",
   REMOTE_SESSION: "remoteSessionCapable",
   REMOTE_SESSION_KILL: "remoteSessionCapable",
+  IOS_WIDGET_SNAPSHOT: "iosWidgetSnapshotCapable",
 } as const satisfies Record<OutOfBandJobKind, DispatchHostCapabilityField>;
 
 /**
@@ -868,6 +874,8 @@ export type DispatchHostView = {
   chatCodexCapable: boolean | null;
   /** Issueに紐づかないリモートセッション（#4743）を起こせるか。**`null`は「できない」** */
   remoteSessionCapable?: boolean | null;
+  /** iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`・#6025）を実行できるか。**`null`は「できない」** */
+  iosWidgetSnapshotCapable?: boolean | null;
 
   /**
    * チェックアウトの更新と自己再起動ができるか（#1875）。**`null`（未申告）は「できない」として
@@ -1293,6 +1301,8 @@ export function describeDispatchJobKind(kind: DispatchJobKind): string {
       return "リモートセッション";
     case "REMOTE_SESSION_KILL":
       return "リモートセッションの終了";
+    case "IOS_WIDGET_SNAPSHOT":
+      return "iOSウィジェットの描画";
     case "INTERRUPT":
     case "KILL":
     case "INSTRUCTION":
@@ -2113,6 +2123,7 @@ export function describeDispatchJobStatus(
   if (kind === "PR_REVIEW" || kind === "RELEASE_VERIFY" || kind === "RELEASE_REVIEW" || kind === "RELEASE_FIX") {
     return describePrReviewJobStatus(status);
   }
+  if (kind === "IOS_WIDGET_SNAPSHOT") return describeIosWidgetSnapshotJobStatus(status);
   if (kind !== "LAUNCH") return describeSessionControlJobStatus(status, kind);
   switch (status) {
     case "QUEUED":
@@ -2243,6 +2254,30 @@ function describeCodeReviewJobStatus(status: DispatchJobStatus): {
  * 実行中はpollerではなくレビューのスクリプトが生存報告を送る。判定そのもの（lgtm等）は
  * `reviewVerdict`に入り、画面は状態ラベルへ添える。
  */
+/** iOSウィジェットの実描画（#6025）。`QUEUED`のまま5分で`TIMEOUT`になるのは他の枠外ジョブと同じ */
+export function describeIosWidgetSnapshotJobStatus(status: DispatchJobStatus): {
+  label: string;
+  tone: DispatchJobTone;
+} {
+  switch (status) {
+    case "QUEUED":
+      return { label: "受け取り待ち", tone: "pending" };
+    case "CLAIMED":
+    case "RUNNING":
+      return { label: "Macで描画中", tone: "running" };
+    case "SUCCEEDED":
+      return { label: "取り込みました", tone: "success" };
+    case "FAILED":
+      return { label: "描画できませんでした", tone: "error" };
+    case "SKIPPED":
+      return { label: "見送りました", tone: "muted" };
+    case "TIMEOUT":
+      return { label: "実行先へ届きませんでした", tone: "error" };
+    case "CANCELED":
+      return { label: "取り消しました", tone: "muted" };
+  }
+}
+
 function describePrReviewJobStatus(status: DispatchJobStatus): {
   label: string;
   tone: DispatchJobTone;

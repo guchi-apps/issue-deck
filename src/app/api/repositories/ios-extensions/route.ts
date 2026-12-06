@@ -13,6 +13,12 @@ import {
   isIosPreviewStale,
 } from "@/lib/ios-extension-sources";
 import {
+  IOS_WIDGET_SNAPSHOT_SCRIPT_PATH,
+  loadIosWidgetSnapshotRuns,
+  loadIosWidgetSnapshots,
+} from "@/lib/ios-widget-snapshot-jobs";
+import type { IosWidgetSnapshotRun, StoredIosWidgetSnapshots } from "@/lib/ios-widget-snapshots";
+import {
   detectExtensions,
   groupIosExtensionFeatures,
   IOS_EXTENSION_REPOSITORY_NAMES,
@@ -25,7 +31,7 @@ import {
  * リポジトリのデフォルトブランチのツリーから拡張らしいSwiftファイルを選び、宣言から種類を推定する。
  * 結果は5分キャッシュする（`?refresh=1`で取り直す）。件数だけが要る呼び出し（`?summary=1`。
  * アプリを開くたびに呼ぶ。#6015）は1時間までキャッシュを使う。
- * 保存済みの中身の図（#6014）はキャッシュせず毎回DBから足す。
+ * 保存済みの中身の図（#6014）とMacで実際に描画した画像（#6025）はキャッシュせず毎回DBから足す。
  */
 const CACHE_TTL_MS = 5 * 60_000;
 const SUMMARY_CACHE_TTL_MS = 60 * 60_000;
@@ -45,6 +51,8 @@ type RepositoryResult = {
   sourceHashes: Record<string, string>;
   /** 走査を始めた時刻。これより後に作った図は`sourceHashes`と比べない */
   scanStartedAt: number;
+  /** 実描画の書き出しスクリプト（`ios/scripts/render-widget-snapshots.sh`）を持つか（#6025） */
+  snapshotSupported: boolean;
 };
 
 /** Blobの中身はSHAが同じなら変わらないため、前回の走査で読んだぶんは取り直さない（#6015） */
@@ -60,7 +68,9 @@ async function scanRepository(
   token: string,
   fullName: string,
   defaultBranch: string,
-): Promise<Pick<RepositoryResult, "extensions" | "scannedFiles" | "truncated" | "error" | "incomplete" | "sourceHashes">> {
+): Promise<
+  Pick<RepositoryResult, "extensions" | "scannedFiles" | "truncated" | "error" | "incomplete" | "sourceHashes" | "snapshotSupported">
+> {
   const tree = await fetchRepositoryTree(token, fullName, defaultBranch);
   if (!tree) {
     return {
@@ -70,6 +80,7 @@ async function scanRepository(
       incomplete: true,
       error: "ツリーを取得できませんでした",
       sourceHashes: {},
+      snapshotSupported: false,
     };
   }
 
@@ -90,6 +101,7 @@ async function scanRepository(
     sourceHashes: Object.fromEntries(
       groupIosExtensionFeatures(extensions).map((feature) => [feature.key, iosPreviewSourceHash(tree.tree, feature.path)]),
     ),
+    snapshotSupported: tree.tree.some((entry) => entry.type === "blob" && entry.path === IOS_WIDGET_SNAPSHOT_SCRIPT_PATH),
   };
 }
 
@@ -115,6 +127,17 @@ async function loadPreviews(
     };
   }
   return previews;
+}
+
+/** Macで実際に描画した画像（#6025）。読めなくても一覧は出す */
+async function loadSnapshots(repositoryId: string, result: RepositoryResult): Promise<Record<string, StoredIosWidgetSnapshots>> {
+  return loadIosWidgetSnapshots(repositoryId, groupIosExtensionFeatures(result.extensions), {
+    sourceHashes: result.sourceHashes,
+    startedAt: result.scanStartedAt,
+  }).catch((error) => {
+    console.error(`[GET /api/repositories/ios-extensions] snapshot ${result.fullName}:`, error);
+    return {};
+  });
 }
 
 async function handleGET(request: NextRequest) {
@@ -161,6 +184,7 @@ async function handleGET(request: NextRequest) {
           error: "拡張を取得できませんでした",
           sourceHashes: {},
           scanStartedAt,
+          snapshotSupported: false,
         };
       }
       // 失敗・欠けは保持しない（次の表示で取り直す）
@@ -170,12 +194,19 @@ async function handleGET(request: NextRequest) {
     }),
   );
 
+  const runs = await loadIosWidgetSnapshotRuns(results.map((scan) => scan.fullName)).catch((error) => {
+    console.error("[GET /api/repositories/ios-extensions] snapshot runs:", error);
+    return {} as Record<string, IosWidgetSnapshotRun>;
+  });
   const withPreviews = await Promise.all(
     results.map(async (scan, index) => {
-      const previews = await loadPreviews(unique[index].id, scan);
+      const [previews, snapshots] = await Promise.all([
+        loadPreviews(unique[index].id, scan),
+        loadSnapshots(unique[index].id, scan),
+      ]);
       // 図の判定にだけ使う値は応答へ出さない
       const { sourceHashes: _hashes, scanStartedAt: _startedAt, ...result } = scan;
-      return { ...result, previews };
+      return { ...result, previews, snapshots, snapshotRun: runs[scan.fullName] ?? null };
     }),
   );
 

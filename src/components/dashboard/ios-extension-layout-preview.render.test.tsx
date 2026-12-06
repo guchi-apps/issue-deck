@@ -39,4 +39,25 @@ describe("IosExtensionLayoutPreview", () => {
     expect(screen.getByText("38%")).toBeTruthy();
     expect(screen.getByText(/週の使用率/)).toBeTruthy();
   });
+
+  it("Macで描画した画像があるサイズは実物の比で画像を置き、無いサイズは従来の図にする（#6025）", () => {
+    render(
+      <IosExtensionLayoutPreview
+        feature={feature}
+        preview={null}
+        snapshots={{
+          images: { systemSmall: { url: "/api/repositories/ios-extensions/snapshots/abc", width: 474, height: 474 } },
+          commitSha: "a".repeat(40),
+          capturedAt: "2026-12-06T00:00:00.000Z",
+          stale: false,
+        }}
+      />,
+    );
+    const image = screen.getByRole("img", { name: "サブスク枠（小）の実際の表示" }) as HTMLImageElement;
+    expect(image.getAttribute("src")).toBe("/api/repositories/ios-extensions/snapshots/abc");
+    // 158pt × (256px / 393pt) ≒ 103px
+    expect(image.style.width).toBe("103px");
+    // ロック画面（横長）は画像が無いので名前の枠のまま
+    expect(screen.getAllByText("サブスク枠")).toHaveLength(1);
+  });
 });

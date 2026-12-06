@@ -9,16 +9,36 @@ import {
   type IosPreviewSurface,
   type IosWidgetPreview,
 } from "@/lib/ios-extension-layout";
+import type { IosWidgetSnapshotImage, StoredIosWidgetSnapshots } from "@/lib/ios-widget-snapshots";
 import { cn } from "@/lib/utils";
 
 /**
- * iOS拡張の配置イメージ図（#6014）。端末の画面を模した絵なので、色はテーマに追従させず固定する。
- * 中身の図が無いときは、置ける形の枠に名前とサイズだけを描く。
+ * 実描画の画像（#6025）を置く画面の幅。書き出しは幅393ptの端末で描いているので、画面の絵の幅との比で縮める。
+ * AIの図の端末（`w-40`）より広くとり、実物の文字が読める大きさにする
  */
-export function IosExtensionLayoutPreview({ feature, preview }: { feature: IosExtensionFeature; preview: IosWidgetPreview | null }) {
+const REAL_SCREEN_WIDTH_PX = 256;
+const DEVICE_WIDTH_PT = 393;
+/** 書き出しの倍率（`WidgetSnapshotWriter.scale`） */
+const SNAPSHOT_SCALE = 3;
+
+/**
+ * iOS拡張の配置イメージ図（#6014）。端末の画面を模した絵なので、色はテーマに追従させず固定する。
+ * Macで実際に描画した画像（#6025）があるサイズはその画像を実寸の比で置き、無いサイズはAIの図、
+ * それも無ければ置ける形の枠に名前とサイズだけを描く。
+ */
+export function IosExtensionLayoutPreview({
+  feature,
+  preview,
+  snapshots = null,
+}: {
+  feature: IosExtensionFeature;
+  preview: IosWidgetPreview | null;
+  snapshots?: StoredIosWidgetSnapshots | null;
+}) {
   const { slots, estimated } = iosFeatureSlots(feature);
   const title = feature.displayName ?? feature.name;
   const contentOf = (surface: IosPreviewSurface) => preview?.surfaces.find((entry) => entry.surface === surface);
+  const imageOf = (surface: IosPreviewSurface) => snapshots?.images[surface];
   const texts = [...new Set(slots.map((slot) => slot.surface))].flatMap((surface) => {
     const text = contentOf(surface)?.text;
     return text ? [{ surface, text }] : [];
@@ -30,13 +50,20 @@ export function IosExtensionLayoutPreview({ feature, preview }: { feature: IosEx
         {IOS_PREVIEW_SCREENS.map((screen) => {
           const surfaces = slots.filter((slot) => slot.screen === screen).map((slot) => slot.surface);
           if (surfaces.length === 0) return null;
-          const slotFor = (surface: IosPreviewSurface) => (
-            <Slot key={surface} surface={surface} title={title} blocks={contentOf(surface)?.blocks} />
-          );
+          // 実描画が1つでもある画面は、実物の比で置けるよう広い端末で描く
+          const real = surfaces.some((surface) => imageOf(surface));
+          const slotFor = (surface: IosPreviewSurface) => {
+            const image = imageOf(surface);
+            return image ? (
+              <SnapshotSlot key={surface} surface={surface} title={title} image={image} />
+            ) : (
+              <Slot key={surface} surface={surface} title={title} blocks={contentOf(surface)?.blocks} />
+            );
+          };
           // ロック画面の日付の行は時計より上に出る
           const aboveClock: IosPreviewSurface[] = screen === "lock" ? surfaces.filter((surface) => surface === "accessoryInline") : [];
           return (
-            <figure key={screen} className="w-40 shrink-0">
+            <figure key={screen} className={cn("shrink-0", real ? "w-64" : "w-40")}>
               <Screen screen={screen} aboveClock={aboveClock.map(slotFor)}>
                 {surfaces.filter((surface) => !aboveClock.includes(surface)).map(slotFor)}
               </Screen>
@@ -112,6 +139,27 @@ function Slot({ surface, title, blocks }: { surface: IosPreviewSurface; title: s
         </>
       )}
     </div>
+  );
+}
+
+/** 実描画の画像。書き出しの実寸（pt）を端末の絵の幅との比で縮めて置く */
+function SnapshotSlot({ surface, title, image }: { surface: IosPreviewSurface; title: string; image: IosWidgetSnapshotImage }) {
+  const ratio = REAL_SCREEN_WIDTH_PX / DEVICE_WIDTH_PT / SNAPSHOT_SCALE;
+  const width = Math.round(image.width * ratio);
+  const height = Math.round(image.height * ratio);
+  const alignStart = surface === "systemSmall" || surface === "accessoryCircular";
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      data-surface={surface}
+      src={image.url}
+      width={width}
+      height={height}
+      alt={`${title}（${IOS_PREVIEW_SURFACE_LABELS[surface]}）の実際の表示`}
+      loading="lazy"
+      className={cn("shrink-0", alignStart && "self-start", surface === "liveActivity" && "mt-auto")}
+      style={{ width, height }}
+    />
   );
 }
 
