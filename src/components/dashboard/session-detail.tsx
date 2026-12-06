@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Copy, ExternalLink, Loader2, SendHorizonal, Square, X } from "lucide-react";
+import { ChevronRight, Copy, ExternalLink, Loader2, SendHorizonal, Square, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { InputStashList, StashConfirmDialog } from "@/components/dashboard/input-stash";
@@ -220,8 +220,21 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
  * セッション詳細（#3991）。右から出るシートをやめ、画面中央のモーダルにした
  * （スマホは下から出るほぼ全画面）。状態・ステップ・ホスト・モデル・起動時刻などを日本語の
  * 一覧で出し、操作は下部に「指示を送る（主）／作業を止める（副）／セッションを終了（危険・右端）」で並べる。
+ * Issue詳細のカードに常時は要らないもの（モデル・「アプリで答える」・「別のAIで続ける」）もここに置く（#6031）。
  */
-export function SessionDetail({ session, dispatch }: { session: DispatchSessionView; dispatch: DispatchStateHandle }) {
+export function SessionDetail({
+  session,
+  dispatch,
+  children,
+  extraActions,
+}: {
+  session: DispatchSessionView;
+  dispatch: DispatchStateHandle;
+  /** モーダルを開く行の中身（状態の表示）。行全体が押せて、末尾に「詳細」が付く（#6031） */
+  children?: React.ReactNode;
+  /** 「アプリで開く」の並びに足す操作（「別のAIで続ける」） */
+  extraActions?: React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [instruction, setInstruction] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -265,6 +278,23 @@ export function SessionDetail({ session, dispatch }: { session: DispatchSessionV
   const canControl = session.state !== "GONE";
   const alive = session.state === "ALIVE";
   const instructionBody = parseSessionInstruction(instruction);
+  /**
+   * 質問・計画をClaude Codeアプリ側で受け取るトグル（#2822）。**生きているClaude Codeの
+   * セッションにだけ出す。** Codexには`AskUserQuestion`のフックもRemote Controlも無く、
+   * 切り替えた先が存在しない。
+   */
+  const showAnswerModeToggle = alive && session.codexThreadKnown === null;
+  const toggleAnswerMode = async () => {
+    setMessage(null);
+    const result = await dispatch.setSessionAnswerMode({
+      repositoryFullName: session.repositoryFullName,
+      issueNumber: session.issueNumber,
+      hostName: session.host,
+      tmuxSessionName: session.tmuxSessionName,
+      answerInApp: !session.answerInApp,
+    });
+    if (!result.ok) setMessage(result.message);
+  };
   const submit = async (kind: "instruction" | "interrupt" | "kill") => {
     const parsed = kind === "instruction" ? parseSessionInstruction(instruction) : null;
     if (kind === "instruction" && !parsed) {
@@ -288,9 +318,17 @@ export function SessionDetail({ session, dispatch }: { session: DispatchSessionV
 
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}>
-        セッション詳細
-      </Button>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md text-left hover:bg-muted"
+      >
+        {children}
+        <span className="ml-auto inline-flex shrink-0 items-center text-xs text-muted-foreground">
+          詳細
+          <ChevronRight className="size-4" />
+        </span>
+      </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           className={cn(
@@ -346,6 +384,38 @@ export function SessionDetail({ session, dispatch }: { session: DispatchSessionV
                   </p>
                 </div>
               )}
+              {/* **押した見た目を先に変えない**——効いたかどうかの正はサーバー側で、次の取得で
+                  `session.answerInApp`が変わる */}
+              {showAnswerModeToggle && (
+                <div className="flex flex-col items-start gap-1.5">
+                  <Button
+                    variant={session.answerInApp ? "default" : "outline"}
+                    size="sm"
+                    aria-pressed={session.answerInApp}
+                    disabled={dispatch.isSubmitting}
+                    onClick={() => void toggleAnswerMode()}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "relative h-[15px] w-[26px] shrink-0 rounded-full transition-colors",
+                        session.answerInApp ? "bg-primary-foreground/60" : "bg-muted-foreground/45",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "absolute top-0.5 size-[11px] rounded-full transition-all",
+                          session.answerInApp ? "left-[13px] bg-primary" : "left-0.5 bg-background",
+                        )}
+                      />
+                    </span>
+                    アプリで答える
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    ONにすると、質問と計画の承認はこの画面のパネルではなくClaude Codeアプリ（端末）に出ます。
+                  </p>
+                </div>
+              )}
               <div>
                 <h3 className="mb-2 text-sm font-semibold">セッションの情報</h3>
                 <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
@@ -361,7 +431,7 @@ export function SessionDetail({ session, dispatch }: { session: DispatchSessionV
                 </dl>
               </div>
               {session.state !== "GONE" && <TerminalAccess key={session.id} session={session} />}
-              {(openTarget || summary.previewUrl) && (
+              {(openTarget || summary.previewUrl || extraActions) && (
                 <div className="flex flex-wrap gap-2">
                   {openTarget && (
                     <Button variant="outline" size="sm" asChild>
@@ -379,6 +449,7 @@ export function SessionDetail({ session, dispatch }: { session: DispatchSessionV
                       </a>
                     </Button>
                   )}
+                  {extraActions}
                 </div>
               )}
             </aside>

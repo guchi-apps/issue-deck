@@ -3601,7 +3601,7 @@ export function POST(request: NextRequest) {
   文言だけを「このIssueだけでなく」から始める形に変えている。**コードは資格情報**なので、
   `DispatchJob.codexPairingCode`はログイン必須の画面にだけ出し、期限を過ぎたら
   `expireStaleDispatchJobs`が列ごと空にする。
-  **セッションの行の「別のAIで続ける」は、いまのセッションのやり取りとブランチの状態を引き継いだ新しい
+  **「別のAIで続ける」（稼働中はセッション詳細の中・#6031）は、いまのセッションのやり取りとブランチの状態を引き継いだ新しい
   セッションを別のAI・モデルで起こす**（#3496。使い方の中心はClaudeの枠切れ→Codex CLI）。ボタンとダイアログは
   `components/dashboard/session-handoff-dialog.tsx`（エージェント・モデルのチップは
   `agent-model-chips.tsx`を「実装を開始」と共有。終了したセッションでは復旧メニューの項目から開く・#3516）、枠の使い切り判定とIssueへ残す記録の文面は
@@ -3647,7 +3647,7 @@ export function POST(request: NextRequest) {
   `components/dashboard/question-answer-panel.tsx`。**画面から届いたラベルはDBの質問と
   突き合わせてから回答に載せる**——`updatedInput`はツールのスキーマ検証を通るため、質問に
   無い値を載せると回答ごと弾かれる。Issueコメントは**答えたときに1件だけ**書く）。
-  **どちらもセッション単位で降ろせる**（#2822。Issue詳細のセッションの行の「アプリで答える」
+  **どちらもセッション単位で降ろせる**（#2822。Issue詳細のセッション詳細の「アプリで答える」
   ＝`DispatchSession.answerInApp`。ONのあいだ受け口が待ちを作らないので、フックはすぐ降りて
   Claude Codeが端末へ出したフォームがClaude Codeアプリにも見える。判定と切り替えは
   `lib/dispatch/session-answer-mode.ts`、押す側は`POST /api/dispatch/sessions/answer-mode`。

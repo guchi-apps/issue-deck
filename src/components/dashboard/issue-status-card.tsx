@@ -71,7 +71,7 @@ type IssueStatusCardProps = {
   /** 計画レビューを作成中か（#4160）。作成中は進捗ステッパーを確認待ちの橙にしない */
   planReviewCreating?: boolean;
   /**
-   * 「別のAIで続ける」（#3496）に必要な材料。**渡されたときだけ、セッションの行にボタンを出す。**
+   * 「別のAIで続ける」（#3496）に必要な材料。**渡されたときだけ、導線を出す**（稼働中はセッション詳細、終了後は復旧メニュー）。
    *
    * 承認済みの計画（「おまかせ」の判定に渡す）とモデルの初期値は、親（Issue詳細）が
    * すでに持っている。このカードで取り直すと同じ取得が2本走る（`planningSkipped`と同じ形）。
@@ -204,6 +204,20 @@ export function IssueStatusCard({
               align="responsive"
               launchJob={foldedLaunchJob}
               hideControls
+              // 稼働中の「別のAIで続ける」はセッション詳細の中に置く（#6031）
+              detailActions={
+                handoff && issueSession.state === "ALIVE" ? (
+                  <SessionHandoffButton
+                    issue={issue}
+                    session={issueSession}
+                    dispatch={dispatch}
+                    comments={handoff.comments}
+                    claudeLocalModel={handoff.claudeLocalModel}
+                    codexModel={handoff.codexModel}
+                    onCommentCreated={handoff.onCommentCreated}
+                  />
+                ) : undefined
+              }
             />
           )}
           {/* 終了したセッションを呼び戻す（#1830）。**終了した行のすぐ下に置く。**
@@ -220,26 +234,21 @@ export function IssueStatusCard({
               onHandoff={handoffInMenu ? () => setHandoffOpen(true) : undefined}
             />
           )}
-          {/* 別のAIで続ける（#3496）。復旧ボタンと同じく、セッションの行のすぐ下に置く。
-              枠を使い切って止まったセッションを、押した本人が見ているのはここ。
-              **終了したセッションでは、復旧メニューの項目から開く**（#3516。同じ行に
-              「別のAIを選んで起動し直す」導線を2つ並べない）。生きているセッションには
-              復旧の導線が無いので、従来どおりボタンを出す */}
-          {issueSession && handoff && (
-            <div className="flex w-full justify-end md:justify-start">
-              <SessionHandoffButton
-                issue={issue}
-                session={issueSession}
-                dispatch={dispatch}
-                comments={handoff.comments}
-                claudeLocalModel={handoff.claudeLocalModel}
-                codexModel={handoff.codexModel}
-                onCommentCreated={handoff.onCommentCreated}
-                {...(issueSession.state === "ALIVE"
-                  ? {}
-                  : { open: handoffOpen && handoffInMenu, onOpenChange: setHandoffOpen })}
-              />
-            </div>
+          {/* 別のAIで続ける（#3496）。**終了したセッションでは、復旧メニューの項目から開く**
+              （#3516。同じ行に「別のAIを選んで起動し直す」導線を2つ並べない）。生きている
+              セッションの分はセッション詳細の中にある（上の`detailActions`） */}
+          {issueSession && handoff && handoffInMenu && (
+            <SessionHandoffButton
+              issue={issue}
+              session={issueSession}
+              dispatch={dispatch}
+              comments={handoff.comments}
+              claudeLocalModel={handoff.claudeLocalModel}
+              codexModel={handoff.codexModel}
+              onCommentCreated={handoff.onCommentCreated}
+              open={handoffOpen}
+              onOpenChange={setHandoffOpen}
+            />
           )}
           {localOnly && (
             <div className="flex w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 text-xs md:justify-start">
