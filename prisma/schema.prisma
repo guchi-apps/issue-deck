@@ -338,6 +338,20 @@ model ReleaseHistoryCache {
   repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
 }
 
+/// 本番へ公開した版の記録（#6073）。GitHub Releaseの写し（`ReleaseHistoryCache`）は1リポジトリ直近20件で
+/// 打ち切られ、AI使用量の期間（7日・30日）を数えきれないため、公開を見たときに別に残す。
+/// 記録を始めた時点より前の公開は取れない（始めた時点で写しに見えていた分だけ種として入る）
+model ProductionRelease {
+  id                 String   @id @default(cuid())
+  repositoryFullName String   @db.VarChar(191)
+  tagName            String   @db.VarChar(64)
+  publishedAt        DateTime
+  recordedAt         DateTime @default(now())
+
+  @@unique([repositoryFullName, tagName])
+  @@index([publishedAt])
+}
+
 /// iOSウィジェットの中身の見本図（#6014）。AIの生成結果を機能ごとに1件持つ
 model IosWidgetPreview {
   id           String @id @default(cuid())

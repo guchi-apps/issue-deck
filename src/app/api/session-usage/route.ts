@@ -23,6 +23,7 @@ import {
   buildSessionUsageSummary,
   sessionUsageIssueKey,
   sessionUsagePeriodStartMs,
+  summarizeProductionReleases,
   type CurrentSessionInput,
   type CurrentSessionUsage,
   type QuotaEstimate,
@@ -431,6 +432,28 @@ async function getPlanOnly(): Promise<NextResponse> {
   );
 }
 
+/** 期間内の本番公開（#6073）。記録の取得に失敗しても集計は返す */
+async function loadProductionReleases(since: string, until: string) {
+  try {
+    const [rows, oldest] = await Promise.all([
+      db.productionRelease.findMany({
+        where: { publishedAt: { gte: new Date(since), lte: new Date(until) } },
+        select: { repositoryFullName: true, publishedAt: true },
+      }),
+      db.productionRelease.aggregate({ _min: { recordedAt: true } }),
+    ]);
+    return summarizeProductionReleases(
+      rows.map((row) => ({ repositoryFullName: row.repositoryFullName, publishedAt: row.publishedAt.toISOString() })),
+      since,
+      until,
+      oldest._min.recordedAt?.toISOString() ?? null,
+    );
+  } catch (error) {
+    console.error("[session-usage] production release summary failed", error);
+    return null;
+  }
+}
+
 export async function GET(request: NextRequest) {
   const userId = await requireUserId();
   if (!userId) {
@@ -500,12 +523,14 @@ export async function GET(request: NextRequest) {
   }
 
   const currentSessions = await listCurrentSessionUsage(new Date(nowMs), quotaEstimate);
+  const productionReleases = await loadProductionReleases(summary.since, summary.until);
 
   return NextResponse.json(
     {
       ...summary,
       quotaEstimate,
       currentSessions,
+      productionReleases,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

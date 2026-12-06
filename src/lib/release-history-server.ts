@@ -144,6 +144,28 @@ export async function saveReleaseHistoryCache(
   } catch (error) {
     console.error("[release-history] cache save failed", error);
   }
+  await recordProductionReleases(rows.flatMap((row) => row.entries));
+}
+
+/**
+ * 本番へ公開した版を記録する（#6073）。写しは1リポジトリ直近20件で期間を数えきれないため、
+ * AI使用量の「本番公開」はここへ残した記録で数える。Releaseのある版だけが対象で、
+ * タグから補った版（`deployState`あり）は本番反映済みとみなさないので入れない。
+ * 同じ版は`skipDuplicates`で1回だけ。失敗しても履歴の応答は止めない。
+ */
+export async function recordProductionReleases(entries: readonly ReleaseHistoryItem[]): Promise<void> {
+  const data = entries.flatMap((entry) => {
+    if (entry.deployState !== undefined || !entry.publishedAt) return [];
+    const publishedAt = new Date(entry.publishedAt);
+    if (Number.isNaN(publishedAt.getTime())) return [];
+    return [{ repositoryFullName: entry.repoFullName, tagName: entry.tagName, publishedAt }];
+  });
+  if (data.length === 0) return;
+  try {
+    await db.productionRelease.createMany({ data, skipDuplicates: true });
+  } catch (error) {
+    console.error("[release-history] production release record failed", error);
+  }
 }
 
 /**
