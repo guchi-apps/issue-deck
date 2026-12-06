@@ -1278,6 +1278,11 @@ export function POST(request: NextRequest) {
   - 画面の「Issueを移動」（`api/issues/transfer`）はWebhookと別経路で、GraphQLの`transferIssue`の後に
     新しい番号でREST APIから取り直して書く。ここでも移動元の行は残るため、
     `deleteTransferredSourceIssue`で消している（Webhookの到着を待たない）。
+  - **移動したIssueのラベルは`transferIssue`が付け直す**（#6008）。GitHubは移動先の同名ラベルを
+    引き継ぐが、実例では移動の数秒後に全部外れて開始オプションのラベルだけになっていた。直後の
+    再取得にラベルが載らず、画面が「ラベル無し」を前提に全置換したためと推定している。移動元の
+    ラベル名を控え、移動先に同名の定義があるもの（大文字小文字は無視）を付けてから取り直す。
+    付与の失敗は移動の失敗にしない（移動は取り消せない）。
   - **画面側も同じ理由で`onIssueUpdated`（`id`で置換）では反映できない**（#3145）。「Issueを移動」の
     成功後は`issue-deck-shell.tsx`の`handleIssueMoved`が、`replaceMovedIssue`で移動元を一覧から外して
     移動先を入れ、`selectIssue(moved, { history: "replace" })`で移動先の詳細へ移る。履歴は積まない——

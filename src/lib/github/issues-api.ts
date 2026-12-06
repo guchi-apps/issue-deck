@@ -618,11 +618,62 @@ export class IssueTransferPartialError extends Error {
 }
 
 /**
+ * 移動元に付いていたラベルのうち、移動先に同名の定義があるものを移動後のIssueへ付け直す（#6008）。
+ *
+ * GitHubも同名ラベルを引き継ぐが、移動直後の再取得にはまだ載っていないことがある。
+ * 「ラベル無し」のまま画面へ返すと、次のラベル更新（全置換）で引き継がれたラベルが消える。
+ * ここで明示的に付けてから取り直し、返す値を実際の状態に揃える。
+ *
+ * 移動先に無いラベルは付けない（付与APIに渡すと新しく作られる）。GitHubのラベル名は
+ * 大文字小文字を区別しないため、突き合わせも区別しない。
+ *
+ * **失敗しても例外にしない。** 移動は取り消せず完了しているので、移動結果は必ず返す。
+ */
+async function restoreTransferredLabels(
+  owner: string,
+  repo: string,
+  issue: GithubApiIssue,
+  sourceLabelNames: string[],
+  token: string,
+): Promise<GithubApiIssue> {
+  if (sourceLabelNames.length === 0) return issue;
+
+  const issueUrl = `${GITHUB_API}/repos/${owner}/${repo}/issues/${issue.number}`;
+  try {
+    const wanted = new Set(sourceLabelNames.map((name) => name.toLowerCase()));
+    const repoLabels = await fetchAllPages<Exclude<GithubApiIssue["labels"][number], string>>(
+      `${GITHUB_API}/repos/${owner}/${repo}/labels?per_page=100`,
+      token,
+    );
+    const matched = repoLabels.filter((label) => wanted.has(label.name.toLowerCase()));
+    if (matched.length === 0) return issue;
+
+    await addIssueLabels(
+      owner,
+      repo,
+      issue.number,
+      token,
+      matched.map((label) => label.name),
+    );
+
+    // `updated_at`も新しくなった値を取る。古いままDBへ書くと、後から届くラベル無しの
+    // Webhookペイロードに上書きされうる
+    const res = await githubFetch(issueUrl, token);
+    if (res.ok) return await res.json();
+    return { ...issue, labels: matched };
+  } catch (error) {
+    console.error(`[transferIssue] failed to restore labels: ${issueUrl}`, error);
+    return issue;
+  }
+}
+
+/**
  * IssueをGitHub上で別リポジトリへ移動する。
  * REST APIにはIssue移動のエンドポイントが存在しないため、GraphQLの`transferIssue`ミューテーションを使う。
  * このミューテーションは移動元Issue・移動先リポジトリ双方のnode_id（GraphQL ID）を要求するため、
  * 事前にREST APIで両方を取得してから移動する。移動後は新しいIssue番号でREST APIから
- * 完全なIssue情報を再取得して返す。
+ * 完全なIssue情報を再取得して返す。移動元のラベルは、移動先に同名の定義があるものを付け直す
+ * （`restoreTransferredLabels`。#6008）。
  */
 export async function transferIssue(
   owner: string,
@@ -640,7 +691,11 @@ export async function transferIssue(
       `GitHub API request failed: ${issueRes.status} ${detail}`,
     );
   }
-  const { node_id: issueNodeId }: { node_id: string } = await issueRes.json();
+  const { node_id: issueNodeId, labels: sourceLabels }: GithubApiIssue & { node_id: string } =
+    await issueRes.json();
+  const sourceLabelNames = (sourceLabels ?? []).map((label) =>
+    typeof label === "string" ? label : label.name,
+  );
 
   const destinationRepoRes = await githubFetch(`${GITHUB_API}/repos/${newOwner}/${newRepo}`, token);
   if (!destinationRepoRes.ok) {
@@ -693,7 +748,8 @@ export async function transferIssue(
       token,
     );
     if (newIssueRes.ok) {
-      return newIssueRes.json();
+      const newIssue: GithubApiIssue = await newIssueRes.json();
+      return restoreTransferredLabels(newOwner, newRepo, newIssue, sourceLabelNames, token);
     }
     const detail = await newIssueRes.text().catch(() => "");
     lastError = new GithubApiError(
