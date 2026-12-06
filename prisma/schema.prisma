@@ -129,6 +129,7 @@ model Repository {
   releaseCheckLines       ReleaseCheckLine[]
   releaseHistoryCache     ReleaseHistoryCache?
   iosWidgetPreviews       IosWidgetPreview[]
+  iosWidgetSnapshots      IosWidgetSnapshot[]
 
   @@unique([installationId, fullName])
   @@index([installationId])
@@ -353,6 +354,33 @@ model IosWidgetPreview {
   repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
 
   @@unique([repositoryId, featureHash])
+}
+
+/// iOSウィジェットをMacで実際に描画した画像（#6025）。機能（`パス#構造体名`）×置き場所・サイズごとに1枚。
+/// 1回の書き出し（`IOS_WIDGET_SNAPSHOT`ジョブ）の結果でリポジトリぶんを丸ごと置き換える
+model IosWidgetSnapshot {
+  id           String @id @default(cuid())
+  repositoryId String
+  /// `パス#構造体名`のSHA-256（`IosWidgetPreview.featureHash`と同じ作り）
+  featureHash  String @db.Char(64)
+  /// `IosPreviewSurface`（`src/lib/ios-extension-layout.ts`）
+  surface      String @db.VarChar(32)
+  png          Bytes  @db.MediumBlob
+  /// 画素数（Retina 3倍で描いた実寸）
+  width        Int
+  height       Int
+  /// 描画したコミット
+  commitSha    String @db.Char(40)
+  /// 描画したコミットでの図の元ソースの版。変わると画面に「古い描画」を出す
+  sourceHash   String @db.Char(64)
+  /// 書き出したジョブ（`DispatchJob.id`）
+  jobId        String @db.VarChar(191)
+
+  capturedAt DateTime @default(now())
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@unique([repositoryId, featureHash, surface])
 }
 
 // --- Issueキャッシュ（M6: Webhookで差分反映） ---
@@ -941,6 +969,7 @@ enum DispatchJobKind {
   REMOTE_SESSION
   REMOTE_SESSION_KILL
   RELEASE_FIX
+  IOS_WIDGET_SNAPSHOT
 }
 
 // issue-deckの画面から積み、サブPCのpollerがポーリングで取りに来るジョブ（#1179）。
@@ -1330,6 +1359,9 @@ model DispatchHost {
   // Issueに紐づかないリモートセッション（`REMOTE_SESSION`・#4743）を起こせるか。
   // `null`（未申告＝古いpoller）は「できない」
   remoteSessionCapable      Boolean?
+  // iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`・#6025）を実行できるか。ランナーと`git`・`gh`・`jq`が
+  // 揃っているpollerだけが申告する。`null`（未申告＝古いpoller）は「できない」
+  iosWidgetSnapshotCapable  Boolean?
 
   // チェックアウトの更新と自己再起動ができるか（#1875）。`git pull --ff-only`のうえ
   // **自分で終了してsystemdの`Restart=always`に再起動させる**pollerだけが申告する。

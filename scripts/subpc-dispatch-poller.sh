@@ -194,7 +194,9 @@ set -euo pipefail
 #     `ISSUE_DECK_REMOTE_INITIAL_PROMPT`で渡す（#5405）。issue-deckは指示つきの起動をこの版数以上のホストにだけ配る。
 # 44: 新方式の公開の自動修正（`RELEASE_FIX`）を受け取り、`run-release-fix.sh`をtmuxで起動する（#5714）。
 # 45: 統合検証（`RELEASE_VERIFY`）も、同じ対象の前回のセッションが終わるのを待ってから起動する（#5809）。
-DISPATCH_POLLER_VERSION="45"
+# 46: iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`）を受け取り、`run-ios-widget-snapshot.sh`を
+#     バックグラウンドで起こす。実行できるかを`iosWidgetSnapshot`で申告する（#6025）。
+DISPATCH_POLLER_VERSION="46"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -316,6 +318,8 @@ RELEASE_REVIEW_RUNNER="$SCRIPT_DIR/run-release-review.sh"
 # 新方式の公開の自動修正（`RELEASE_FIX`・#5714）のランナー
 RELEASE_FIX_RUNNER="$SCRIPT_DIR/run-release-fix.sh"
 CHAT_CODEX_RUNNER="$SCRIPT_DIR/run-chat-codex.sh"
+# iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`・#6025）のランナー
+IOS_WIDGET_SNAPSHOT_RUNNER="$SCRIPT_DIR/run-ios-widget-snapshot.sh"
 CODEX_REVIEW_FIX_LAUNCHER="$SCRIPT_DIR/start-codex-review-fix.sh"
 # 確認環境（#2444）。**セッションを立てないジョブ**（`SELF_UPDATE`・`MANUAL_STEP`と同じ枠外）で、
 # developの最新をそのまま開ける開発サーバーを1本だけ起こす。
@@ -1095,6 +1099,18 @@ release_fix_capable() {
   fi
 }
 
+# iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`・#6025）を実行できるか。ランナーと`git`・`gh`・`jq`・
+# `base64`が手元にあるかで判定する。Macへの接続（SSH・Xcode）は対象リポジトリの書き出しスクリプトが持つので
+# ここでは見ない（届かなければ失敗の理由として画面へ返る）
+ios_widget_snapshot_capable() {
+  if [[ -f "$IOS_WIDGET_SNAPSHOT_RUNNER" ]] && command -v git >/dev/null 2>&1 && command -v gh >/dev/null 2>&1 &&
+    command -v jq >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1; then
+    printf 'true'
+  else
+    printf 'false'
+  fi
+}
+
 # チャット相談のモデル呼び出し（`CHAT_TURN`・#4109）を実行できるか。**実行するスクリプトと
 # Codex CLIの両方が手元にあるかで判定する**（`pr_review_capable`と同じ向き）。ログイン状態は
 # ここでは見ない（見送りの理由をチャットへ返せるよう、実行時に確かめて`not_logged_in`で返す）。
@@ -1621,6 +1637,7 @@ announce() {
     --argjson releaseReview "$(release_review_capable)" \
     --argjson releaseFix "$(release_fix_capable)" \
     --argjson chatCodex "$(chat_codex_capable)" \
+    --argjson iosWidgetSnapshot "$(ios_widget_snapshot_capable)" \
     --argjson codex "$codex_flag" \
     --argjson codexRemoteControl "$(codex_remote_control_capable)" \
     --argjson selfUpdate "$(self_update_capable)" \
@@ -1633,7 +1650,7 @@ announce() {
     --argjson launchHold "${LAUNCH_HOLD_JSON:-null}" \
     --argjson checkout "${checkout:-null}" \
     --argjson planReviewSessions "$plan_review_sessions" \
-    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
+    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
 
   if ! api_call POST /api/dispatch/hosts "$payload"; then
     report_api_failure "ホストの申告に失敗しました"
@@ -3906,6 +3923,29 @@ run_chat_turn_job() {
   echo "  チャットの回答をCodexで作成しています（ジョブ $job_id）"
 }
 
+# iOSウィジェットの実描画（#6025）。描画は数分かかるので、チャットの回答と同じくバックグラウンドで
+# 起こして待たない。生存報告・結果の報告はランナーが行う
+run_ios_widget_snapshot_job() {
+  local job_id="$1" full_name="$2" commit_sha="$3" log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/issue-deck/widget-snapshot"
+  if [[ ! -f "$IOS_WIDGET_SNAPSHOT_RUNNER" ]]; then
+    report_job "$job_id" failed "実描画のランナーがありません（$IOS_WIDGET_SNAPSHOT_RUNNER）。"
+    return 0
+  fi
+  if [[ ! "$full_name" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ || ! "$commit_sha" =~ ^[0-9a-f]{40}$ ]]; then
+    report_job "$job_id" failed "リポジトリまたはコミットが不正です: $full_name@$commit_sha"
+    return 0
+  fi
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "  --dry-run のため起動しません（iOSウィジェットの描画 $full_name）"
+    return 0
+  fi
+  mkdir -p "$log_dir"
+  find "$log_dir" -type f -name '*.log' -mtime +7 -delete 2>/dev/null || true
+  setsid nohup bash "$IOS_WIDGET_SNAPSHOT_RUNNER" "$job_id" "$full_name" "$commit_sha" "$HOST_NAME" \
+    >"$log_dir/$job_id.log" 2>&1 </dev/null &
+  echo "  iOSウィジェットを描画しています（$full_name・ジョブ $job_id）"
+}
+
 run_codex_pairing_job() {
   local job_id="$1" codex_command
   local start_rc=0 pair_rc=0 pair_out code expires attempt
@@ -4571,6 +4611,13 @@ run_job() {
   # `local_session_validate_target`（Issue番号に`^[1-9][0-9]*$`を求める）より手前に置く。
   if [[ "$kind" == "CODEX_PAIRING" ]]; then
     run_codex_pairing_job "$job_id"
+    return 0
+  fi
+
+  # iOSウィジェットの実描画（#6025）。**Issueに紐づかない**（issueNumberは埋め草の0）ため、
+  # `local_session_validate_target`より手前に置く。描くコミットは`headSha`で受け取る
+  if [[ "$kind" == "IOS_WIDGET_SNAPSHOT" ]]; then
+    run_ios_widget_snapshot_job "$job_id" "$full_name" "$(printf '%s' "$job_json" | jq -r '.headSha // ""')"
     return 0
   fi
 

@@ -47,7 +47,18 @@
 		4B52A2013061842400F8C8D5 /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		4B52A1F13061842200F8C8D5 /* IssueDeck.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = IssueDeck.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4B52A2223061842500F8C8D5 /* UsageWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = UsageWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		4B52A2413061842600F8C8D5 /* IssueDeckSnapshotTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = IssueDeckSnapshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		4B52A2433061842600F8C8D5 /* Exceptions for "UsageWidget" folder in "IssueDeckSnapshotTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				UsageWidget.swift,
+			);
+			target = 4B52A2403061842600F8C8D5 /* IssueDeckSnapshotTests */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		4B52A1F33061842200F8C8D5 /* IssueDeck */ = {
@@ -65,8 +76,16 @@
 			path = Shared;
 			sourceTree = "<group>";
 		};
+		4B52A2423061842600F8C8D5 /* SnapshotTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SnapshotTests;
+			sourceTree = "<group>";
+		};
 		4B52A2233061842500F8C8D5 /* UsageWidget */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				4B52A2433061842600F8C8D5 /* Exceptions for "UsageWidget" folder in "IssueDeckSnapshotTests" target */,
+			);
 			path = UsageWidget;
 			sourceTree = "<group>";
 		};
@@ -94,6 +113,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		4B52A2453061842600F8C8D5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -104,6 +130,7 @@
 				4B52A2023061842400F8C8D5 /* ShareExtension */,
 				4B52A2033061842400F8C8D5 /* Shared */,
 				4B52A2233061842500F8C8D5 /* UsageWidget */,
+				4B52A2423061842600F8C8D5 /* SnapshotTests */,
 				4B52A1F23061842200F8C8D5 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -114,6 +141,7 @@
 				4B52A1F13061842200F8C8D5 /* IssueDeck.app */,
 				4B52A2013061842400F8C8D5 /* ShareExtension.appex */,
 				4B52A2223061842500F8C8D5 /* UsageWidget.appex */,
+				4B52A2413061842600F8C8D5 /* IssueDeckSnapshotTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -187,6 +215,28 @@
 			productReference = 4B52A2223061842500F8C8D5 /* UsageWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		4B52A2403061842600F8C8D5 /* IssueDeckSnapshotTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4B52A2473061842600F8C8D5 /* Build configuration list for PBXNativeTarget "IssueDeckSnapshotTests" */;
+			buildPhases = (
+				4B52A2443061842600F8C8D5 /* Sources */,
+				4B52A2453061842600F8C8D5 /* Frameworks */,
+				4B52A2463061842600F8C8D5 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4B52A2423061842600F8C8D5 /* SnapshotTests */,
+				4B52A2233061842500F8C8D5 /* UsageWidget */,
+				4B52A2033061842400F8C8D5 /* Shared */,
+			);
+			name = IssueDeckSnapshotTests;
+			productName = IssueDeckSnapshotTests;
+			productReference = 4B52A2413061842600F8C8D5 /* IssueDeckSnapshotTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -220,6 +270,7 @@
 				4B52A1F03061842200F8C8D5 /* IssueDeck */,
 				4B52A20B3061842400F8C8D5 /* ShareExtension */,
 				4B52A2253061842500F8C8D5 /* UsageWidget */,
+				4B52A2403061842600F8C8D5 /* IssueDeckSnapshotTests */,
 			);
 		};
 /* End PBXProject section */
@@ -246,6 +297,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		4B52A2463061842600F8C8D5 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -264,6 +322,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		4B52A2293061842500F8C8D5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4B52A2443061842600F8C8D5 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -589,6 +654,38 @@
 			};
 			name = Release;
 		};
+		4B52A2483061842600F8C8D5 /* Debug configuration for PBXNativeTarget "IssueDeckSnapshotTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 6AA3WFTR94;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gucchii.issuedeck.SnapshotTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		4B52A2493061842600F8C8D5 /* Release configuration for PBXNativeTarget "IssueDeckSnapshotTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 6AA3WFTR94;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.gucchii.issuedeck.SnapshotTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -621,6 +718,14 @@
 			buildConfigurations = (
 				4B52A2273061842500F8C8D5 /* Debug configuration for PBXNativeTarget "UsageWidget" */,
 				4B52A2283061842500F8C8D5 /* Release configuration for PBXNativeTarget "UsageWidget" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		4B52A2473061842600F8C8D5 /* Build configuration list for PBXNativeTarget "IssueDeckSnapshotTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B52A2483061842600F8C8D5 /* Debug configuration for PBXNativeTarget "IssueDeckSnapshotTests" */,
+				4B52A2493061842600F8C8D5 /* Release configuration for PBXNativeTarget "IssueDeckSnapshotTests" */,
 			);
 			defaultConfigurationName = Release;
 		};

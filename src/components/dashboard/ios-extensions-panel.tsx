@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Plus, RefreshCw, Smartphone } from "lucide-react";
+import { Camera, ExternalLink, Plus, RefreshCw, Smartphone } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -13,16 +13,19 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIosExtensions, type IosExtensionRepository } from "@/hooks/use-ios-extensions";
+import { formatMonthDayTime } from "@/lib/format-date-time";
 import type { StoredIosWidgetPreview } from "@/lib/ios-extension-layout";
+import type { IosWidgetSnapshotRun, StoredIosWidgetSnapshots } from "@/lib/ios-widget-snapshots";
 import { groupIosExtensionFeatures, iosPlacementLabel, type IosExtensionFeature } from "@/lib/ios-extensions";
 import type { Issue } from "@/types/issue";
 
 /**
  * iOS拡張一覧（#3708）。リポジトリのSwiftソースから検出したウィジェット・ロック画面・ライブアクティビティ・コントロール。
- * 同じ機能の置き場所は1行にまとめ、配置イメージ図を添える（#6014）
+ * 同じ機能の置き場所は1行にまとめ、配置イメージ図を添える（#6014）。書き出しスクリプトを持つアプリは、
+ * Macで実際に描画した画像を図に使える（#6025）
  */
 export function IosExtensionsPanel({ active = true, onBack, onIssueCreated, onLoaded, start }: { active?: boolean; onBack?: () => void; onIssueCreated: (issue: Issue) => void; onLoaded?: (repositories: IosExtensionRepository[]) => void; start: IosExtensionStartProps }) {
-  const { repositories, isLoading, error, refresh, generatePreview } = useIosExtensions(active, onLoaded);
+  const { repositories, isLoading, error, refresh, generatePreview, requestSnapshot } = useIosExtensions(active, onLoaded);
   const [target, setTarget] = useState<IosExtensionIssueTarget | null>(null);
   const names = repositories.map((repository) => repository.fullName);
 
@@ -95,11 +98,19 @@ export function IosExtensionsPanel({ active = true, onBack, onIssueCreated, onLo
                         key={feature.key}
                         feature={feature}
                         stored={repository.previews?.[feature.key] ?? null}
+                        snapshots={repository.snapshots?.[feature.key] ?? null}
                         onEdit={() => setTarget({ repositoryFullName: repository.fullName, feature })}
                         onGenerate={() => generatePreview(repository.fullName, feature)}
                       />
                     ))}
                   </ul>
+                )}
+                {(repository.snapshotSupported || repository.snapshotRun) && !repository.error && (
+                  <SnapshotControl
+                    supported={repository.snapshotSupported === true}
+                    run={repository.snapshotRun ?? null}
+                    onRequest={() => requestSnapshot(repository.fullName)}
+                  />
                 )}
                 {repository.truncated && <p className="border-t px-4 py-2 text-xs text-muted-foreground">候補が多いため一部のファイルだけを走査しました。</p>}
               </article>
@@ -113,14 +124,60 @@ export function IosExtensionsPanel({ active = true, onBack, onIssueCreated, onLo
   );
 }
 
+const SNAPSHOT_RUN_LABELS: Record<IosWidgetSnapshotRun["status"], string> = {
+  queued: "Macでの描画を待っています…",
+  running: "Macで描画しています…（数分かかります）",
+  succeeded: "Macで描画した画像を取り込みました",
+  failed: "描画できませんでした",
+};
+
+/** アプリごとの「Macで実際の描画を取り込む」（#6025）。描画と保存はpoller側で、ここは依頼と状態の表示だけ */
+function SnapshotControl({ supported, run, onRequest }: { supported: boolean; run: IosWidgetSnapshotRun | null; onRequest: () => Promise<void> }) {
+  const [isRequesting, setIsRequesting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busy = isRequesting || run?.status === "queued" || run?.status === "running";
+
+  async function request() {
+    setIsRequesting(true);
+    setError(null);
+    try {
+      await onRequest();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "描画を依頼できませんでした");
+    } finally {
+      setIsRequesting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-1 border-t px-4 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-muted-foreground">
+          {run ? SNAPSHOT_RUN_LABELS[run.status] : "Macで実際に描画した画像を図に使えます"}
+          {run?.status === "failed" && run.message ? `: ${run.message}` : ""}
+        </p>
+        {supported && (
+          <Button variant="outline" size="sm" onClick={() => void request()} disabled={busy}>
+            {busy ? <RefreshCw className="animate-spin" /> : <Camera />}
+            {busy ? "描画中…" : "Macで実際の描画を取り込む"}
+          </Button>
+        )}
+      </div>
+      {error && <p role="alert" className="text-destructive">{error}</p>}
+    </div>
+  );
+}
+
 function FeatureRow({
   feature,
   stored,
+  snapshots,
   onEdit,
   onGenerate,
 }: {
   feature: IosExtensionFeature;
   stored: StoredIosWidgetPreview | null;
+  snapshots: StoredIosWidgetSnapshots | null;
   onEdit: () => void;
   onGenerate: () => Promise<void>;
 }) {
@@ -156,10 +213,22 @@ function FeatureRow({
         <p className="text-[13px]">{summary}（AIの要約）</p>
       ) : null}
       <p className="truncate font-mono text-xs text-muted-foreground">{feature.path}</p>
-      <IosExtensionLayoutPreview feature={feature} preview={stored?.preview ?? null} />
+      <IosExtensionLayoutPreview feature={feature} preview={stored?.preview ?? null} snapshots={snapshots} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] text-muted-foreground">
-          {!stored ? "中身の図はまだありません" : stored.stale ? "図を作った後にソースが変わっています" : "中身の図はAIによる推定です（値は見本）"}
+          {snapshots ? (
+            <>
+              {snapshots.stale ? "描画した後にソースが変わっています（古い描画）" : "Macで実際に描画した表示です（値は見本）"}
+              {`・${formatMonthDayTime(snapshots.capturedAt)}・${snapshots.commitSha.slice(0, 7)}`}
+              {stored ? "。画像の無いサイズはAIによる推定" : ""}
+            </>
+          ) : !stored ? (
+            "中身の図はまだありません"
+          ) : stored.stale ? (
+            "図を作った後にソースが変わっています"
+          ) : (
+            "中身の図はAIによる推定です（値は見本）"
+          )}
         </p>
         <Button variant={stored?.stale ? "default" : "outline"} size="sm" onClick={() => void generate()} disabled={isGenerating}>
           <RefreshCw className={isGenerating ? "animate-spin" : "hidden"} />
