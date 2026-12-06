@@ -40,8 +40,10 @@ import { cn } from "@/lib/utils";
 
 export type IosExtensionIssueTarget = {
   repositoryFullName: string;
-  /** 編集依頼のときだけ。追加のときはnull */
+  /** 編集・削除依頼のときだけ。追加のときはnull */
   feature: IosExtensionFeature | null;
+  /** 削除依頼（#6056）。未指定は、featureがあれば編集・無ければ追加 */
+  mode?: "delete";
 };
 
 /** 起票後の「実装を開始」（`StartImplementationDialog`）に渡す値。作成フォームと同じもの */
@@ -104,7 +106,7 @@ export function IosExtensionIssueDialog({
         >
           {target && (
             <DialogForm
-              key={`${target.repositoryFullName}:${target.feature?.key}`}
+              key={`${target.repositoryFullName}:${target.feature?.key}:${target.mode ?? ""}`}
               target={target}
               repositories={repositories}
               start={start}
@@ -200,6 +202,8 @@ function DialogForm({
   onClose: () => void;
   onCreatedAndStart: (issue: Issue) => void;
 }) {
+  const isDelete = target.mode === "delete" && target.feature !== null;
+  // 削除も既存の機能を対象にするため、置き場所の選択などは編集と同じ形で扱う
   const isEdit = target.feature !== null;
   const [repositoryFullName, setRepositoryFullName] = useState(target.repositoryFullName);
   // 追加は1つを選ぶ。編集はその機能の置き場所を複数選べる（#6014。初期状態は全選択）
@@ -224,7 +228,7 @@ function DialogForm({
   );
 
   const draft = buildIosExtensionIssue({
-    mode: isEdit ? "edit" : "add",
+    mode: isDelete ? "delete" : isEdit ? "edit" : "add",
     repositoryFullName,
     kinds,
     target: target.feature ?? undefined,
@@ -263,8 +267,12 @@ function DialogForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{isEdit ? "拡張の編集を依頼" : "拡張を追加"}（Issue起票）</DialogTitle>
-        <DialogDescription>種類別のテンプレートでIssueを作成します。実装は通常のIssueと同じ経路で進みます。</DialogDescription>
+        <DialogTitle>{isDelete ? "拡張の削除を依頼" : isEdit ? "拡張の編集を依頼" : "拡張を追加"}（Issue起票）</DialogTitle>
+        <DialogDescription>
+          {isDelete
+            ? "削除依頼のIssueを作成します。この場でファイルは消さず、実装は通常のIssueと同じ経路で進みます。"
+            : "種類別のテンプレートでIssueを作成します。実装は通常のIssueと同じ経路で進みます。"}
+        </DialogDescription>
       </DialogHeader>
 
         <div className="space-y-3 text-sm">
@@ -387,7 +395,7 @@ function DialogForm({
           )}
           {!isWatch && (
             <fieldset className="space-y-1">
-              <legend className="text-xs text-muted-foreground">{isEdit ? "対象の置き場所（複数選べます）" : "種類"}</legend>
+              <legend className="text-xs text-muted-foreground">{isDelete ? "削除する置き場所（複数選べます）" : isEdit ? "対象の置き場所（複数選べます）" : "種類"}</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-1">
                 {(isEdit ? placementKinds : IOS_EXTENSION_KINDS).map((value) => (
                   <label key={value} className="flex items-center gap-1.5">
@@ -408,6 +416,11 @@ function DialogForm({
                 ))}
               </div>
             </fieldset>
+          )}
+          {isDelete && (
+            <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs">
+              全ての置き場所を選ぶと、この機能を丸ごと削除します。一部だけ選ぶと、その置き場所だけを外します。
+            </p>
           )}
           {showSizes && (
             <fieldset className="space-y-1">
@@ -446,7 +459,7 @@ function DialogForm({
           <div className="space-y-1">
             <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
               <label htmlFor="ios-extension-description" className="flex h-6 items-center text-xs text-muted-foreground">
-                {isEdit ? "変えたい内容" : "表示したい内容"}
+                {isDelete ? "削除したい理由（任意）" : isEdit ? "変えたい内容" : "表示したい内容"}
               </label>
               <BodyCleanupButton value={description} onCleaned={setDescription} disabled={isSubmitting} />
               <ImageExtractButton value={description} onChange={setDescription} disabled={isSubmitting} />
@@ -458,7 +471,7 @@ function DialogForm({
               issueSuggestions={issueSuggestions}
               onUploadingChange={setIsImageUploading}
               repositoryFullName={repositoryFullName}
-              placeholder="例: 今日の予定を3件表示する（画像は貼り付け・ドラッグ&ドロップで添付できます）"
+              placeholder={isDelete ? "例: 使わなくなったため" : "例: 今日の予定を3件表示する（画像は貼り付け・ドラッグ&ドロップで添付できます）"}
               className="h-36 max-h-36 min-h-0 field-sizing-fixed leading-snug md:text-sm md:leading-normal"
               showPreviewToggle={false}
             />
@@ -474,7 +487,7 @@ function DialogForm({
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>キャンセル</Button>
         <Button variant="secondary" onClick={() => void submit(false)} disabled={submitDisabled}>{isSubmitting ? "作成中…" : "作成"}</Button>
-        <Button onClick={() => void submit(true)} disabled={submitDisabled}>{isSubmitting ? "作成中…" : "作成+実装開始"}</Button>
+        <Button variant={isDelete ? "destructive" : "default"} onClick={() => void submit(true)} disabled={submitDisabled}>{isSubmitting ? "作成中…" : "作成+実装開始"}</Button>
       </DialogFooter>
     </>
   );

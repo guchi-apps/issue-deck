@@ -100,6 +100,7 @@ export function IosExtensionsPanel({ active = true, onBack, onIssueCreated, onLo
                         stored={repository.previews?.[feature.key] ?? null}
                         snapshots={repository.snapshots?.[feature.key] ?? null}
                         onEdit={() => setTarget({ repositoryFullName: repository.fullName, feature })}
+                        onDelete={() => setTarget({ repositoryFullName: repository.fullName, feature, mode: "delete" })}
                         onGenerate={() => generatePreview(repository.fullName, feature)}
                       />
                     ))}
@@ -173,12 +174,14 @@ function FeatureRow({
   stored,
   snapshots,
   onEdit,
+  onDelete,
   onGenerate,
 }: {
   feature: IosExtensionFeature;
   stored: StoredIosWidgetPreview | null;
   snapshots: StoredIosWidgetSnapshots | null;
   onEdit: () => void;
+  onDelete: () => void;
   onGenerate: () => Promise<void>;
 }) {
   const [isGenerating, setIsGenerating] = useState(false);
@@ -205,7 +208,10 @@ function FeatureRow({
           <p className="font-medium break-words">{feature.displayName ?? feature.name}</p>
           <p className="flex flex-wrap gap-1">{labels.map((label) => <Badge key={label} variant="outline">{label}</Badge>)}</p>
         </div>
-        <Button variant="outline" size="sm" onClick={onEdit}>編集を依頼</Button>
+        <div className="flex shrink-0 gap-1.5">
+          <Button variant="outline" size="sm" onClick={onEdit}>編集を依頼</Button>
+          <Button variant="outline" size="sm" className="border-destructive/50 text-destructive hover:text-destructive" onClick={onDelete}>削除を依頼</Button>
+        </div>
       </div>
       {feature.description ? (
         <p className="text-[13px]">{feature.description}</p>

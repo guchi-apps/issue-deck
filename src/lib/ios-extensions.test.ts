@@ -120,6 +120,23 @@ describe("detectExtensions / isExtensionCandidatePath", () => {
   });
 });
 
+describe("buildIosExtensionIssue（削除 #6056）", () => {
+  it("削除は対象・置き場所・参照確認と配布済みへの影響を含む", () => {
+    const { title, body } = buildIosExtensionIssue({
+      mode: "delete",
+      repositoryFullName: "guchi-apps/aide-ios",
+      kinds: ["lock-screen"],
+      target: { name: "TodayWidget", displayName: "今日の予定", path: "W/TodayWidget.swift" },
+      description: "使わなくなった",
+    });
+    expect(title).toBe("iOSロック画面「今日の予定」を削除する");
+    expect(body).toContain("使わなくなった");
+    expect(body).toContain("`W/TodayWidget.swift`");
+    expect(body).toContain("参照されていない");
+    expect(body).toContain("配布済み");
+  });
+});
+
 describe("buildIosExtensionIssue", () => {
   it("追加は種類別の目安を含む本文を作る", () => {
     const { title, body } = buildIosExtensionIssue({
