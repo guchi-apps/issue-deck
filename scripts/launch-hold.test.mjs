@@ -101,6 +101,16 @@ describe("resolve_launch_hold（#2095）", () => {
     expect(resolve(tight, { memory: 0, swap: 0 })).toEqual({ json: "", message: "" });
   });
 
+  it("macOSの既定（SWAP閾値0）では、SWAPが高止まりしていてもメモリ・CPUに余裕があれば起動する（#6050）", () => {
+    // Mac miniの動的SWAP: 退避したページは待機中のセッションが終わるまで残り、使用率だけ高止まりする
+    const staleSwap = { ...BASE, swapUsedMb: 3900, swapTotalMb: 4096 };
+    expect(resolve(staleSwap, { swap: 0, cpu: 90 })).toEqual({ json: "", message: "" });
+    // 今の逼迫はメモリに出るので、そちらでは従来どおり見送る
+    expect(resolve({ ...staleSwap, memoryUsedMb: 12800 }, { swap: 0, cpu: 90 }).json).toContain(
+      '"reason":"MEMORY"',
+    );
+  });
+
   it("使用率が取れなかった巡は見送らない（壊れたときに倒れる向きを起動する側へ置く）", () => {
     expect(resolve(null)).toEqual({ json: "", message: "" });
     // 壊れたJSONでも同じ（jqが失敗しても呼び出し側を止めない）
