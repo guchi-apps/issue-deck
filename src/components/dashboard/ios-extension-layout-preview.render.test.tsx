@@ -40,6 +40,25 @@ describe("IosExtensionLayoutPreview", () => {
     expect(screen.getByText(/週の使用率/)).toBeTruthy();
   });
 
+  it("タップ先は3状態で出し分け、Watch向けはウォッチの画面として描く（#6057）", () => {
+    const surfaces = [{ surface: "systemSmall" as const, text: "", blocks: [{ type: "text" as const, label: "x", value: "", percent: null }] }];
+    const { rerender } = render(<IosExtensionLayoutPreview feature={feature} preview={{ summary: "", surfaces }} />);
+    expect(screen.getByText(/「作り直す」で表示されます/)).toBeTruthy();
+    expect(screen.queryByText("タップ先: 未検出")).toBeNull();
+
+    rerender(<IosExtensionLayoutPreview feature={feature} preview={{ summary: "", surfaces, tap: null }} />);
+    expect(screen.getByText("タップ先: 未検出")).toBeTruthy();
+
+    const tap = { screen: "AI使用量", url: "", blocks: [{ type: "row" as const, label: "週間", value: "38%", percent: null }] };
+    rerender(<IosExtensionLayoutPreview feature={feature} preview={{ summary: "", surfaces, tap }} />);
+    expect(screen.getByTestId("tap-destination").textContent).toContain("38%");
+    expect(screen.getByText(/アプリの画面（AIによる推定/)).toBeTruthy();
+
+    const watch = groupIosExtensionFeatures(detectExtensions([{ path: "Watch/Comp.swift", source: SOURCE }]))[0];
+    rerender(<IosExtensionLayoutPreview feature={watch} preview={{ summary: "", surfaces, tap }} />);
+    expect(screen.getByText(/ウォッチアプリの画面/)).toBeTruthy();
+  });
+
   it("Macで描画した画像があるサイズは実物の比で画像を置き、無いサイズは従来の図にする（#6025）", () => {
     render(
       <IosExtensionLayoutPreview

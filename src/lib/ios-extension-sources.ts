@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
-import { iosFeatureKey } from "@/lib/ios-extensions";
+import { iosFeatureKey, isWatchExtensionPath } from "@/lib/ios-extensions";
 
 export type IosSourceEntry = { path: string; type: string; sha: string };
 
@@ -66,6 +66,46 @@ export function siblingSwiftEntries(tree: IosSourceEntry[], path: string): IosSo
   return tree.filter(
     (entry) => entry.type === "blob" && entry.path.endsWith(".swift") && directoryOf(entry.path) === directory,
   );
+}
+
+const APP_ENTRY_NAME = /(?:App|ContentView|UniversalLink|DeepLink|Router)\.swift$/;
+const MAX_APP_FILES = 4;
+/** アプリ側ファイルの別枠の上限。ウィジェット側の枠（`MAX_SOURCE_CHARS`）とは共有しない */
+export const MAX_APP_SOURCE_CHARS = 20_000;
+
+/**
+ * タップ先を受けるアプリ側のファイル候補（`@main`の`App`・`onOpenURL`の受け口。#6057）。
+ * ウィジェットとは別ディレクトリにあるため名前で絞り、Apple Watchのパスがあれば優先する。
+ * 図の古さ判定（`iosPreviewSourceHash`）には含めない（含めると保存済みの図が全て古くなる）
+ */
+export function appEntryPointEntries(tree: IosSourceEntry[], widgetPath: string): IosSourceEntry[] {
+  const directory = directoryOf(widgetPath);
+  const watch = isWatchExtensionPath(widgetPath);
+  return tree
+    .filter(
+      (entry) =>
+        entry.type === "blob" &&
+        APP_ENTRY_NAME.test(entry.path) &&
+        directoryOf(entry.path) !== directory &&
+        !/Tests?\//i.test(entry.path) &&
+        isWatchExtensionPath(entry.path) === watch,
+    )
+    .slice(0, MAX_APP_FILES);
+}
+
+/** アプリ側ファイルを、別枠の上限（文字数）に収めて返す。タップ先に関係しそうなものを先頭に */
+export function selectAppSources(files: { path: string; source: string }[]): { path: string; source: string }[] {
+  const score = (source: string) => (/onOpenURL|widgetURL|openURL|\.onContinue|Link\(/.test(source) ? 0 : 1);
+  const ordered = [...files].sort((a, b) => score(a.source) - score(b.source));
+  const selected: { path: string; source: string }[] = [];
+  let used = 0;
+  for (const file of ordered) {
+    const source = file.source.slice(0, Math.max(0, MAX_APP_SOURCE_CHARS - used));
+    if (!source) break;
+    selected.push({ path: file.path, source });
+    used += source.length;
+  }
+  return selected;
 }
 
 /** 図の元ソースの版。ツリーのSHAだけで出せるので、一覧のたびにBlobを取り直さない */

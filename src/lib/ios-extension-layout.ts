@@ -103,7 +103,14 @@ export type IosWidgetPreview = {
   /** 何を表示する機能かの短い説明 */
   summary: string;
   surfaces: { surface: IosPreviewSurface; text: string; blocks: IosPreviewBlock[] }[];
+  /**
+   * タップしたときに開くアプリ画面（#6057）。3状態:
+   * `undefined`＝未生成（#6014以降の保存済みの図）／`null`＝調べたがタップ先が読めなかった／オブジェクト＝あり
+   */
+  tap?: IosPreviewTap | null;
 };
+
+export type IosPreviewTap = { screen: string; url: string; blocks: IosPreviewBlock[] };
 
 /** 保存した図と、その後ソースが変わったか */
 export type StoredIosWidgetPreview = { preview: IosWidgetPreview; generatedAt: string; stale: boolean };
@@ -126,10 +133,25 @@ function parseBlock(value: unknown): IosPreviewBlock | null {
   return { type, label: clip(block.label, 60), value: clip(block.value, 40), percent };
 }
 
+/** `tap`の検証。キーが無ければ未生成（undefined）、あっても使えなければ検出なし（null） */
+function parseTap(raw: Record<string, unknown>): IosPreviewTap | null | undefined {
+  if (!("tap" in raw) || raw.tap === undefined) return undefined;
+  const value = raw.tap;
+  if (!value || typeof value !== "object") return null;
+  const tap = value as Record<string, unknown>;
+  const blocks = (Array.isArray(tap.blocks) ? tap.blocks : [])
+    .map(parseBlock)
+    .filter((block): block is IosPreviewBlock => block !== null)
+    .slice(0, MAX_BLOCKS);
+  const screen = clip(tap.screen, 40);
+  if (!screen || blocks.length === 0) return null;
+  return { screen, url: clip(tap.url, 120), blocks };
+}
+
 /** AIの応答・保存値を検証して形を揃える。使える図が1つも無ければnull */
 export function parseIosWidgetPreview(value: unknown): IosWidgetPreview | null {
   if (!value || typeof value !== "object") return null;
-  const raw = value as { summary?: unknown; surfaces?: unknown };
+  const raw = value as { summary?: unknown; surfaces?: unknown; tap?: unknown };
   if (!Array.isArray(raw.surfaces)) return null;
   const surfaces: IosWidgetPreview["surfaces"] = [];
   for (const entry of raw.surfaces as Record<string, unknown>[]) {
@@ -142,5 +164,7 @@ export function parseIosWidgetPreview(value: unknown): IosWidgetPreview | null {
     if (blocks.length === 0) continue;
     surfaces.push({ surface, text: clip(entry.text, 160), blocks });
   }
-  return surfaces.length > 0 ? { summary: clip(raw.summary, 200), surfaces } : null;
+  if (surfaces.length === 0) return null;
+  const tap = parseTap(raw as Record<string, unknown>);
+  return { summary: clip(raw.summary, 200), surfaces, ...(tap !== undefined && { tap }) };
 }
