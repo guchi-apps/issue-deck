@@ -14,6 +14,7 @@ function jsonResponse(status: number, body: unknown) {
   return {
     ok: status >= 200 && status < 300,
     status,
+    headers: new Headers(),
     json: async () => body,
     text: async () => JSON.stringify(body),
   };
@@ -90,6 +91,67 @@ describe("transferIssue", () => {
 
     const error = (await promise.catch((e: unknown) => e)) as IssueTransferPartialError;
     expect(error.newNumber).toBe(5);
+  });
+
+  const label = (name: string) => ({ id: 1, name, color: "ededed", description: null });
+
+  /** 移動そのものが成功するところまでの応答を積む */
+  function transferMock(sourceLabels: string[]) {
+    return vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(200, { node_id: "issue-node", labels: sourceLabels.map(label) }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { node_id: "repo-node" }))
+      .mockResolvedValueOnce(
+        jsonResponse(200, { data: { transferIssue: { issue: { number: 5 } } } }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { id: 999, number: 5, labels: [] }));
+  }
+
+  it("移動先に同名の定義があるラベルだけを付け直して、取り直した結果を返す", async () => {
+    const restored = { id: 999, number: 5, labels: [label("Bug")] };
+    const fetchMock = transferMock(["bug", "only-source"])
+      // 移動先のラベル定義
+      .mockResolvedValueOnce(jsonResponse(200, [label("Bug"), label("only-destination")]))
+      // ラベル付与
+      .mockResolvedValueOnce(jsonResponse(200, [label("Bug")]))
+      // 付与後の再取得
+      .mockResolvedValueOnce(jsonResponse(200, restored));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await transferIssue("owner", "repo", 1, "new-owner", "new-repo", "token");
+
+    expect(result).toEqual(restored);
+    const [url, init] = fetchMock.mock.calls[5];
+    expect(url).toContain("/repos/new-owner/new-repo/issues/5/labels");
+    expect(JSON.parse(init.body)).toEqual({ labels: ["Bug"] });
+  });
+
+  it("移動先に同名のラベルが無ければ書き込まない", async () => {
+    const fetchMock = transferMock(["only-source"]).mockResolvedValueOnce(
+      jsonResponse(200, [label("only-destination")]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await transferIssue("owner", "repo", 1, "new-owner", "new-repo", "token");
+
+    expect(result).toEqual({ id: 999, number: 5, labels: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it("ラベルの付与に失敗しても移動結果を返す", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = transferMock(["bug"])
+      .mockResolvedValueOnce(jsonResponse(200, [label("bug")]))
+      .mockResolvedValueOnce(jsonResponse(403, { message: "Forbidden" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await transferIssue("owner", "repo", 1, "new-owner", "new-repo", "token");
+
+    expect(result).toEqual({ id: 999, number: 5, labels: [] });
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 });
 
