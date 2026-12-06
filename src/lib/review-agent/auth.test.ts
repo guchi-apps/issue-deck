@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const s = vi.hoisted(() => ({ tokens: [] as Array<Record<string, unknown>>, repos: ["o/r"], audit: [] as Array<Record<string, unknown>> }));
+const s = vi.hoisted(() => ({ tokens: [] as Array<Record<string, unknown>>, repos: ["o/r"], audit: [] as Array<Record<string, unknown>>, allowed: true, userExists: true }));
+vi.mock("@/lib/access/client", () => ({ decideAccess: async () => ({ allowed: s.allowed, permissions: [] }) }));
 vi.mock("@/lib/db", () => ({
   db: {
     reviewAgentToken: {
@@ -18,6 +19,7 @@ vi.mock("@/lib/db", () => ({
         return { count: hit.length };
       },
     },
+    user: { findUnique: async () => (s.userExists ? { supabaseUserId: "sb1", email: "a@example.com" } : null) },
     reviewAgentAuditLog: {
       createMany: async ({ data }: { data: Array<Record<string, unknown>> }) => {
         s.audit.push(...data);
@@ -34,6 +36,8 @@ beforeEach(() => {
   s.tokens = [];
   s.repos = ["o/r"];
   s.audit = [];
+  s.allowed = true;
+  s.userExists = true;
 });
 const issue = (over = {}) => createReviewAgentToken({ userId: "u1", name: "agent", scopes: ["read"], repositories: ["o/r"], expiresInDays: 7, ...over });
 
@@ -57,6 +61,15 @@ describe("トークン", () => {
     expect(await revokeReviewAgentToken("someone-else", r.id)).toBe(false);
     expect(await revokeReviewAgentToken("u1", r.id)).toBe(true);
     expect(await authenticateReviewAgent(`Bearer ${r.token}`)).toMatchObject({ ok: false, code: "token_revoked" });
+  });
+  it("発行者が許可リストから外れた・ユーザーが無いトークンは401（#6020）", async () => {
+    const r = await issue();
+    if (!r.ok) throw new Error("issue");
+    s.allowed = false;
+    expect(await authenticateReviewAgent(`Bearer ${r.token}`)).toMatchObject({ ok: false, code: "unauthorized" });
+    s.allowed = true;
+    s.userExists = false;
+    expect(await authenticateReviewAgent(`Bearer ${r.token}`)).toMatchObject({ ok: false, code: "unauthorized" });
   });
   it("連携していないrepository・全許可・範囲外の操作範囲では発行できない", async () => {
     expect(await issue({ repositories: ["o/other"] })).toMatchObject({ ok: false, code: "repository_not_found" });

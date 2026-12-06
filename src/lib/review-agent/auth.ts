@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import type { ReviewAgentToken } from "@prisma/client";
 
+import { decideAccess } from "@/lib/access/client";
 import { db } from "@/lib/db";
 
 /**
@@ -54,6 +55,12 @@ export async function authenticateReviewAgent(authorizationHeader: string | null
   if (!row) return { ok: false, status: 401, code: "unauthorized" };
   if (row.revokedAt) return { ok: false, status: 401, code: "token_revoked" };
   if (row.expiresAt.getTime() <= now.getTime()) return { ok: false, status: 401, code: "token_expired" };
+  // 発行者が許可リストから外れていたら、発行済みトークンでも通さない（共有トークンの`authenticateShareToken`と同じ最終防御線。#6020）。
+  // 発行は許可済みのログインセッションからしかできないため、メール確認済みであることは発行時点で満たされている。
+  const user = await db.user.findUnique({ where: { id: row.userId }, select: { supabaseUserId: true, email: true } });
+  if (!user) return { ok: false, status: 401, code: "unauthorized" };
+  const decision = await decideAccess({ sub: user.supabaseUserId, email: user.email ?? "", emailVerified: true });
+  if (!decision.allowed) return { ok: false, status: 401, code: "unauthorized" };
   return { ok: true, principal: toPrincipal(row) };
 }
 
