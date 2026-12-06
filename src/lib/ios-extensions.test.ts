@@ -202,6 +202,60 @@ describe("buildIosExtensionIssue", () => {
   });
 });
 
+describe("Apple Watchの種類（#6043）", () => {
+  const base = { mode: "add" as const, repositoryFullName: "guchi-apps/kurashio", kinds: [], description: "今日の予定" };
+
+  it("文字盤は選んだ形を定義の順で本文へ書き、Watchの目安を出す", () => {
+    const { title, body } = buildIosExtensionIssue({
+      ...base,
+      platform: "watch",
+      watchKind: "complication",
+      watchShapes: ["accessoryRectangular", "accessoryCircular"],
+    });
+    expect(title).toBe("Apple Watchの文字盤（コンプリケーション）を追加する: 今日の予定");
+    expect(body).toContain("- 種類: Apple Watchの文字盤（コンプリケーション）");
+    expect(body).toContain("- 形: 丸型（accessoryCircular）、横長（accessoryRectangular）");
+    expect(body).toContain("App GroupはApple Watchと共有されない");
+    expect(body).toContain("Apple Watch実機");
+    expect(body).not.toContain("サイズ");
+  });
+
+  it("形を指定しない文字盤は丸型・角・横長", () => {
+    const { body } = buildIosExtensionIssue({ ...base, platform: "watch", watchKind: "complication" });
+    expect(body).toContain("- 形: 丸型（accessoryCircular）、角（accessoryCorner）、横長（accessoryRectangular）");
+  });
+
+  it("文字盤以外は形を書かず、種類ごとの目安を出す", () => {
+    const cases = [
+      ["smart-stack", "RelevanceConfiguration"],
+      ["live-activity", "supplementalActivityFamilies"],
+      ["control", "watchOS 26以降のControl Widget"],
+      ["app", "Watchアプリのターゲットを追加する"],
+      ["notification", "WKUserNotificationHostingController"],
+    ] as const;
+    for (const [watchKind, guide] of cases) {
+      const { body } = buildIosExtensionIssue({ ...base, platform: "watch", watchKind, watchShapes: ["accessoryInline"] });
+      expect(body).toContain(guide);
+      expect(body).not.toContain("- 形:");
+    }
+  });
+
+  it("対象がiPhone・iPadなら従来と同じ本文", () => {
+    const draft = { ...base, kinds: ["widget" as const] };
+    expect(buildIosExtensionIssue({ ...draft, platform: "iphone", watchKind: "app" })).toEqual(buildIosExtensionIssue(draft));
+  });
+
+  it("編集ではplatformを見ない", () => {
+    const draft = {
+      ...base,
+      mode: "edit" as const,
+      kinds: ["lock-screen" as const],
+      target: { name: "W", displayName: null, path: "WatchWidget/W.swift" },
+    };
+    expect(buildIosExtensionIssue({ ...draft, platform: "watch" })).toEqual(buildIosExtensionIssue(draft));
+  });
+});
+
 describe("IOS_EXTENSION_REPOSITORY_NAMES", () => {
   it("issue-deck自身のiOSアプリも走査の対象に含める（#4887）", () => {
     expect(IOS_EXTENSION_REPOSITORY_NAMES).toContain("guchi-apps/issue-deck");
