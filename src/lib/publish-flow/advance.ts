@@ -79,6 +79,7 @@ import {
   decideAfterChecks,
   exhaustedQuestion,
   reviewFailedQuestion,
+  reviewFixRounds,
   spentFixCost,
 } from "@/lib/publish-flow/fix-decide";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
@@ -362,6 +363,7 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
   const details = await listReleaseVerificationDetails(publication.repositoryFullName, prNumber);
   const { views } = evaluateReleaseMergeGate({ current: { baseSha: base, headSha: head }, records: details, enforced: true });
   let reviewError = false;
+  let reviewFixable = false;
   const verification = async (kind: "integration" | "ai_review") => {
     const view = views.find((v) => v.kind === kind);
     const detail = details.find((d) => d.kind === kind && d.baseSha === base && d.headSha === head);
@@ -373,6 +375,8 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
     const findings = describeFindings(detail?.findings);
     // 指摘が無いのに通らないのは、レビューを最後まで行えなかった場合
     reviewError = view?.state !== "needs_check" || findings.length === 0;
+    // 最後まで走って理由を返したもの（実行の失敗ではない）は、再実行でなく直すものとして扱う
+    reviewFixable = view?.state === "needs_check" && findings.length === 0 && Boolean(result.message);
     return findings.length > 0 ? { ...result, message: [result.message, ...findings].join("\n") } : result;
   };
   const waived = publication.waivedReview && publication.waivedReviewTarget === `${base}:${head}`;
@@ -401,6 +405,8 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
     results,
     reviewError,
     reviewRetried: publication.reviewRetriedSha === head,
+    reviewFixable,
+    reviewFixRounds: reviewFixRounds(fixes),
     autoRounds: autoFixRounds(fixes),
     spentUsd: spentFixCost(fixes),
   });
@@ -421,7 +427,7 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
       await rerunReleaseReviewJob(target);
       return wait(publication);
     case "ask_review_failed":
-      return ask(publication, head, reviewFailedQuestion(decision.reason));
+      return ask(publication, head, reviewFailedQuestion(decision.reason, decision.fixable));
     case "ask_exhausted":
       return ask(
         publication,

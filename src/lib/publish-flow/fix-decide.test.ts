@@ -7,6 +7,9 @@ import {
   decideAnswerEffect,
   exhaustedQuestion,
   nextFixBudget,
+  reviewFailedQuestion,
+  reviewFixRounds,
+  REVIEW_FIX_HEAD,
   spentFixCost,
 } from "@/lib/publish-flow/fix-decide";
 import { parseReleaseFixReport } from "@/lib/publish-flow/fix-report";
@@ -91,5 +94,39 @@ describe("parseReleaseFixReport", () => {
   it("SHAの無い「push済み」と失敗の報告は失敗にする", () => {
     expect(parseReleaseFixReport("succeeded", { outcome: "pushed" }).outcome).toBe("failed");
     expect(parseReleaseFixReport("failed", { outcome: "pushed", resultSha: "a".repeat(40) }).outcome).toBe("failed");
+  });
+});
+
+describe("全体レビューが失敗したとき（#6061）", () => {
+  const reviewFailed = { ...base, reviewError: true, reviewRetried: true, results: [failed("ai_review")] };
+
+  it("理由のある指摘なら「指摘を直して再レビュー」をおすすめにする", () => {
+    const decision = decideAfterChecks({ ...reviewFailed, reviewFixable: true });
+    expect(decision).toMatchObject({ kind: "ask_review_failed", fixable: true });
+    const q = reviewFailedQuestion("理由", true);
+    expect(q.options.map((o) => o.key)).toEqual(["fix_review", "rerun", "skip_review", "cancel"]);
+    expect(q.recommendation).toBe("fix_review");
+  });
+
+  it("一時的な失敗は従来どおり「もう一度実行」がおすすめ", () => {
+    expect(decideAfterChecks(reviewFailed)).toMatchObject({ kind: "ask_review_failed", fixable: false });
+    const q = reviewFailedQuestion("理由");
+    expect(q.options.map((o) => o.key)).toEqual(["rerun", "skip_review", "cancel"]);
+    expect(q.recommendation).toBe("rerun");
+  });
+
+  it("2回直しても残るなら選択肢に出さない", () => {
+    const fixes = [{ instruction: `${REVIEW_FIX_HEAD}\n理由` }, { instruction: `${REVIEW_FIX_HEAD}\n理由` }, { instruction: "他" }];
+    expect(reviewFixRounds(fixes)).toBe(2);
+    expect(decideAfterChecks({ ...reviewFailed, reviewFixable: true, reviewFixRounds: 2 })).toMatchObject({ fixable: false });
+  });
+
+  it("回答は理由を添えた修正の指示になる（捨てる修正は無い）", () => {
+    const q = reviewFailedQuestion("curlで確認していない", true);
+    expect(decideAnswerEffect(q, { choice: "fix_review", text: null })).toMatchObject({
+      kind: "fix",
+      discardFix: false,
+      instruction: expect.stringContaining("curlで確認していない"),
+    });
   });
 });
