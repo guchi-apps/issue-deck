@@ -30,7 +30,7 @@ import {
 
 /**
  * リリースPRの統合検証（`RELEASE_VERIFY`・#4237）のDB操作。実行はサブPCのpollerが取りに来る。
- * 結果（`ReleaseVerification`）はランナーが`POST /api/dispatch/release-verify`の`report`で記録し、
+ * 結果（`ReleaseVerification`）はランナーが`POST /api/dispatch/report`の`releaseVerification`として届け、
  * ジョブの状態は`POST /api/dispatch/report`が持つ。**ジョブ側の`SUCCEEDED`は「検証を完走した」だけで、
  * 合格は`ReleaseVerification.state`が持つ。**
  */
