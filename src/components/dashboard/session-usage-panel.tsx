@@ -753,7 +753,7 @@ function DailyChart({
  * **GitHub Actionsは実行経路として単色にせず、Claudeの濃淡へ合流済み**（#3564）。
  * トークンの帯は日別では出さない（#3038）。
  */
-function DailyLegend({ basis = "cost" }: { basis?: UsageBasis }) {
+function DailyLegend() {
   const agents = [
     { key: "claude", label: "Claude" },
     { key: "codex", label: "Codex" },
@@ -783,7 +783,6 @@ function DailyLegend({ basis = "cost" }: { basis?: UsageBasis }) {
         />
         モデル未確定
       </span>
-      {basis === "issues" && <span>その日に動いたIssue・PRの件数（日をまたいだ重複は数え直す）</span>}
       <span>
         <i
           aria-hidden
@@ -1774,7 +1773,6 @@ function CurrentSessionsSkeleton() {
 
 /** 合計タイル1枚の取得待ち。見出しは実物と同じ文字を出し、値と補足だけを帯にする */
 const SUMMARY_GRID_CLASS_NAME = "grid grid-cols-2 gap-2 sm:grid-cols-5";
-const SUMMARY_BASIS_HINT = "カードを押すと、下の日別・リポジトリ別・セッション種別別の表示基準が切り替わります。";
 
 function TileSkeleton({ label, showBar = false }: { label: string; showBar?: boolean }) {
   return (
@@ -1809,11 +1807,10 @@ function PeriodSkeleton({ compact }: { compact: boolean }) {
         <TileSkeleton label="セッション" />
         <TileSkeleton label="実行したIssue" />
       </div>
-      <p className="-mt-1 text-[11px] text-muted-foreground">{SUMMARY_BASIS_HINT}</p>
 
       <section className="flex flex-col gap-2 rounded-lg border p-3">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="text-xs font-semibold">日別</span>
+          <span className="text-xs font-semibold">日別<BasisChip label={USAGE_BASIS_LABELS.cost} /></span>
         </div>
         {/* 実物の`DailyChart`は縦軸2.4〜2.9rem＋高さ`h-52`。棒は下端をそろえて並べる */}
         <div className="flex h-52 items-end gap-2 pl-[2.4rem] sm:gap-3 sm:pl-[2.9rem]">
@@ -2097,21 +2094,16 @@ export function SessionUsagePanel({
               sub={`今日 ${(dailyDays.at(-1)?.issues ?? 0).toLocaleString()}件`}
             />
           </div>
-          <p className="-mt-1 text-[11px] text-muted-foreground">
-            {SUMMARY_BASIS_HINT}
-            {basis === "issues" && "　Issue数は内訳ごとの重複除去のため、内訳の和は全体の件数と一致しません"}
-          </p>
-
           <section className="flex flex-col gap-2 rounded-lg border p-3">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="text-xs font-semibold">日別{basis !== "cost" && <BasisChip label={basisLabel} />}</span>
+              <span className="text-xs font-semibold">日別<BasisChip label={basisLabel} /></span>
               {/* 棒の色と平均線の説明は下の`DailyLegend`に置く。枠線の意味（集計途中で必ず
                   低く出る）はここにしか無いので残す */}
               <span className="text-[11px] text-muted-foreground">
                 いちばん新しい日は集計中
               </span>
             </div>
-            <DailyLegend basis={basis} />
+            <DailyLegend />
             <DailyChart days={dailyDays} todayKey={todayKey} basis={basis} />
           </section>
 
