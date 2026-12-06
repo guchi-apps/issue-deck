@@ -74,4 +74,16 @@ describe("fetchIosReleaseStatus（#5214）", () => {
     });
     await expect(fetchIosReleaseStatus("o", "r", "t", ["v1.0.0"])).resolves.toMatchObject({ hasActiveRun: true });
   });
+
+  it("実行中runの作成時刻を返す（#6052）", async () => {
+    stubGithub({
+      runs: () =>
+        json(200, {
+          workflow_runs: [{ id: 8, head_sha: "zzz", status: "in_progress", conclusion: null, created_at: "2026-11-05T00:10:00Z" }],
+        }),
+    });
+    await expect(fetchIosReleaseStatus("o", "r", "t", ["v1.0.0"])).resolves.toMatchObject({
+      activeRunCreatedAt: "2026-11-05T00:10:00Z",
+    });
+  });
 });

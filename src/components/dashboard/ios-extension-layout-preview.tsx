@@ -1,4 +1,4 @@
-import type { IosExtensionFeature } from "@/lib/ios-extensions";
+import { isWatchExtensionPath, type IosExtensionFeature } from "@/lib/ios-extensions";
 import {
   IOS_PREVIEW_SCREEN_LABELS,
   IOS_PREVIEW_SCREENS,
@@ -83,8 +83,44 @@ export function IosExtensionLayoutPreview({
           ))}
         </ul>
       )}
+      <TapDestination feature={feature} preview={preview} />
       {estimated && <p className="text-[11px] text-muted-foreground">対応サイズをソースから読めないため、代表の形で描いています。</p>}
     </div>
+  );
+}
+
+/**
+ * タップしたときに開くアプリ画面（#6057）。`tap`は3状態で、未生成（undefined）は作り直しを促し、
+ * 検出なし（null）だけを「未検出」と表示する。Apple Watch向けはウォッチ型、それ以外は端末型で描く
+ */
+function TapDestination({ feature, preview }: { feature: IosExtensionFeature; preview: IosWidgetPreview | null }) {
+  if (!preview) return null;
+  const { tap } = preview;
+  if (tap === undefined) {
+    return <p className="text-[11px] text-muted-foreground">タップ先の画面は「作り直す」で表示されます。</p>;
+  }
+  if (tap === null) return <p className="text-[11px] text-muted-foreground">タップ先: 未検出</p>;
+  const watch = isWatchExtensionPath(feature.path);
+  return (
+    <figure data-testid="tap-destination" className="flex items-center gap-3">
+      <span aria-hidden className="text-xl text-blue-600">→</span>
+      <div className="space-y-1">
+        <div
+          className={cn(
+            "flex flex-col gap-1 overflow-hidden border-4 border-zinc-700 p-2 text-[8px] leading-snug",
+            watch ? "min-h-40 w-36 rounded-[2.25rem] bg-black text-white" : "min-h-52 w-40 rounded-3xl bg-white text-zinc-900",
+          )}
+        >
+          {tap.blocks.map((block, index) => <Block key={index} block={block} />)}
+        </div>
+        <figcaption className="text-[11px] text-muted-foreground">
+          <span className="font-semibold text-blue-600">タップで開く</span>：{tap.screen}
+          {tap.url ? <span className="font-mono">（{tap.url}）</span> : null}
+          <br />
+          {watch ? "ウォッチアプリの画面" : "アプリの画面"}（AIによる推定・値は見本）
+        </figcaption>
+      </div>
+    </figure>
   );
 }
 

@@ -52,6 +52,17 @@ describe("parseIosWidgetPreview", () => {
     expect(preview?.surfaces[0].blocks).toEqual([{ type: "bar", label: "", value: "", percent: 100 }]);
   });
 
+  it("tapは未生成（キー無し）・検出なし（null）・ありの3状態を区別する（#6057）", () => {
+    const base = { surfaces: [{ surface: "systemSmall", text: "", blocks: [{ type: "text", label: "a" }] }] };
+    expect("tap" in parseIosWidgetPreview(base)!).toBe(false);
+    expect(parseIosWidgetPreview({ ...base, tap: null })?.tap).toBeNull();
+    // 画面名・部品が無ければ使えないので検出なし扱い
+    expect(parseIosWidgetPreview({ ...base, tap: { screen: "", url: "", blocks: [] } })?.tap).toBeNull();
+    expect(
+      parseIosWidgetPreview({ ...base, tap: { screen: "AI使用量", url: "issuedeck://usage", blocks: [{ type: "bar", percent: 50 }] } })?.tap,
+    ).toEqual({ screen: "AI使用量", url: "issuedeck://usage", blocks: [{ type: "bar", label: "", value: "", percent: 50 }] });
+  });
+
   it("使える図が無ければnull", () => {
     expect(parseIosWidgetPreview({ surfaces: [] })).toBeNull();
     expect(parseIosWidgetPreview("x")).toBeNull();

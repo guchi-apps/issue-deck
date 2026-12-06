@@ -543,7 +543,8 @@ function ReleaseHistoryCard({
     getWebviewIosRepository(entry.repoFullName) !== null &&
     entry.iosDeliveredBuild === undefined &&
     entry.iosFailureStage === undefined &&
-    entry.iosNotDistributed === undefined;
+    entry.iosNotDistributed === undefined &&
+    entry.iosDistributing === undefined;
 
   return (
     <li
@@ -584,6 +585,15 @@ function ReleaseHistoryCard({
           <span className="inline-flex items-center gap-1 rounded-full border border-dashed px-1.5 py-px text-[10.5px] text-muted-foreground">
             <Loader2 className="size-2.5 animate-spin" aria-hidden />
             iOS配布を確認中
+          </span>
+        )}
+        {entry.iosDistributing === true && (
+          <span
+            className="inline-flex items-center gap-1 rounded-full border border-blue-500/50 bg-blue-50 px-1.5 py-px text-[10.5px] font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
+            title="iOS配布のワークフローが実行中です（この版の配布と推定しています）"
+          >
+            <Loader2 className="size-2.5 animate-spin" aria-hidden />
+            iOS配布中
           </span>
         )}
         {entry.iosDeliveredBuild !== undefined && (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { iosPreviewSourceHash, isIosPreviewStale, selectPreviewSources } from "./ios-extension-sources";
+import { appEntryPointEntries, iosPreviewSourceHash, isIosPreviewStale, selectPreviewSources } from "./ios-extension-sources";
 
 describe("selectPreviewSources", () => {
   const files = [
@@ -46,5 +46,19 @@ describe("isIosPreviewStale", () => {
 
   it("走査より後に作った図は、キャッシュした版と違っても古いとしない", () => {
     expect(isIosPreviewStale(row, { sourceHash: "old", startedAt: 1000 })).toBe(false);
+  });
+});
+
+describe("appEntryPointEntries（#6057）", () => {
+  const blob = (path: string) => ({ path, type: "blob", sha: path });
+  it("ウィジェットと別ディレクトリのApp受け口だけを、Watch／非Watchを揃えて選ぶ", () => {
+    const tree = [
+      blob("App/IssueDeckApp.swift"),
+      blob("Watch/WatchApp.swift"),
+      blob("Watch/Comp/Comp.swift"),
+      blob("Tests/FooApp.swift"),
+    ];
+    expect(appEntryPointEntries(tree, "Watch/Comp/Comp.swift").map((e) => e.path)).toEqual(["Watch/WatchApp.swift"]);
+    expect(appEntryPointEntries(tree, "W/Usage.swift").map((e) => e.path)).toEqual(["App/IssueDeckApp.swift"]);
   });
 });
