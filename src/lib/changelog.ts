@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.138.1",
+    date: "2026-12-07",
+    changes: [
+      "セッションへの計画承認・質問回答・停滞復旧の送信時に、対象リポジトリとの連携状態を事前に確認するようになりました。また、レビューエージェント用トークンの検証と、署名後の掃除で問題があった場合の警告表示を改善しました。",
+    ],
+  },
+  {
     version: "8.138.0",
     date: "2026-12-06",
     changes: [
