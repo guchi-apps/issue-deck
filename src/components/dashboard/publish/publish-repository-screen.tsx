@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, CircleCheckBig, History, Rocket, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleCheckBig, History, Rocket, Loader2, UserRound } from "lucide-react";
 
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
+import { ATTENTION_ICONS, ATTENTION_TONE_CLASS } from "@/components/dashboard/issue-attention-line";
 import { PublishQuestionForm } from "@/components/dashboard/publish-question-form";
 import { PublishConfirmDialog } from "@/components/dashboard/publish/publish-confirm-dialog";
 import {
@@ -20,6 +21,7 @@ import type { PublishFlow } from "@/hooks/use-publish-flow";
 import { formatMonthDayTime } from "@/lib/format-date-time";
 import type { PublishPendingChange } from "@/lib/publish-flow/pending";
 import { buildPublishJourney } from "@/lib/publish-flow/journey";
+import type { PublishTaskState, PublishTaskTone } from "@/lib/publish-flow/task-state";
 import { PUBLISH_BUMP_LABELS, PUBLISH_CHECK_LABELS, PUBLISH_MAC_LABEL, type PublicationView } from "@/lib/publish-flow/types";
 import { MAC_STATE_DISPLAY } from "@/lib/release-mac-display";
 import { cn } from "@/lib/utils";
@@ -323,7 +325,7 @@ function ActivePublication({
           {publication.fix.costLimitUsd}
         </p>
       )}
-      {publication.tasks.length > 0 && <Tasks publication={publication} />}
+      {publication.tasks.length > 0 && <Tasks publication={publication} repositoryFullName={repositoryFullName} />}
       {iosStatus}
       <PublishPullRequests
         key={publication.id}
@@ -335,21 +337,64 @@ function ActivePublication({
   );
 }
 
-function Tasks({ publication }: { publication: PublicationView }) {
+const TASK_TONE_CLASS: Record<PublishTaskTone, string> = {
+  ...ATTENTION_TONE_CLASS,
+  done: "bg-green-500/10 text-green-700 dark:text-green-400",
+};
+
+function TaskStateChip({ state }: { state: PublishTaskState }) {
+  const Icon = state.kind === "done" ? CircleCheckBig : state.kind === "check-user" ? UserRound : ATTENTION_ICONS[state.kind];
+  return (
+    <span
+      data-task-state={state.kind}
+      className={cn(
+        "ml-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 align-middle text-xs font-semibold",
+        TASK_TONE_CLASS[state.tone],
+      )}
+    >
+      <Icon className={cn("size-3", state.kind === "running" && "animate-spin motion-reduce:animate-none")} aria-hidden />
+      {state.label}
+    </span>
+  );
+}
+
+/** 起票した作業。各行にIssueのいまの状態（質問待ちなど）を出し、番号からIssueを開ける（#6100） */
+function Tasks({ publication, repositoryFullName }: { publication: PublicationView; repositoryFullName: string }) {
   return (
     <div className="flex flex-col gap-0.5">
       <p className="font-semibold text-muted-foreground">起票した作業</p>
       <ul aria-label="起票した作業" className="flex flex-col gap-0.5">
         {publication.tasks.map((task) => (
           <li key={task.issueNumber} className="break-words">
-            <span className="text-muted-foreground">#{task.issueNumber}</span> {task.title}
+            <GithubReferenceLink
+              href={`https://github.com/${repositoryFullName}/issues/${task.issueNumber}`}
+              reference={{ repositoryFullName, number: task.issueNumber, kind: "issue" }}
+              className="text-muted-foreground underline-offset-2 hover:underline"
+            >
+              #{task.issueNumber}
+            </GithubReferenceLink>{" "}
+            {task.title}
             <span className="ml-1.5 text-muted-foreground">
               （{task.kind === "manual" ? "公開前の手作業" : "公開後の作業"}）
             </span>
+            {task.state && <TaskStateChip state={task.state} />}
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+/** 公開を終えた後も、起票した作業が人を待っていれば完了の枠で知らせる（#6100） */
+function TasksWaitingNotice({ publication }: { publication: PublicationView }) {
+  const waiting = publication.tasks.filter((task) => task.state?.needsUser);
+  if (waiting.length === 0) return null;
+  return (
+    <p role="status" className="flex items-start gap-1.5 font-semibold text-amber-800 dark:text-amber-300" data-testid="publish-tasks-waiting">
+      <UserRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      起票した作業があなたの対応を待っています（
+      {waiting.map((task) => `#${task.issueNumber} ${task.state?.label}`).join("・")}）
+    </p>
   );
 }
 
@@ -446,9 +491,11 @@ function StartPublicationButton({
 /** 前回の公開（完了・中止）。公開前の画面の上に結果を出す */
 function LastPublication({
   publication,
+  repositoryFullName,
   titleOf,
 }: {
   publication: PublicationView;
+  repositoryFullName: string;
   titleOf: (number: number) => string | null;
 }) {
   const done = publication.status === "done";
@@ -468,6 +515,7 @@ function LastPublication({
         {done && <CircleCheckBig className="size-3.5 text-green-600 dark:text-green-400" aria-hidden />}
         {done ? `${publication.version ? `v${publication.version} ` : ""}を公開しました` : "前回の公開は中止しました"}
       </p>
+      <TasksWaitingNotice publication={publication} />
       {done && <StepBar steps={buildPublishJourney(publication).steps} ariaLabel="公開の工程" testId="publish-steps" />}
       <p className="text-muted-foreground">
         {publication.finishedAt && formatMonthDayTime(publication.finishedAt)}
@@ -487,7 +535,7 @@ function LastPublication({
           </ul>
         </details>
       )}
-      {publication.tasks.length > 0 && <Tasks publication={publication} />}
+      {publication.tasks.length > 0 && <Tasks publication={publication} repositoryFullName={repositoryFullName} />}
     </div>
   );
 }
@@ -619,7 +667,7 @@ export function PublishRepositoryScreen({
         <>
           {deployFailure && <DeployFailureBlock flow={flow} runUrl={deployFailure.runUrl} deployButton={deployButton} />}
           {publication && (publication.status === "done" || publication.status === "cancelled") && (
-            <LastPublication publication={publication} titleOf={titleOf} />
+            <LastPublication publication={publication} repositoryFullName={repositoryFullName} titleOf={titleOf} />
           )}
           {iosStatus}
           {publication && <Details publication={publication} />}

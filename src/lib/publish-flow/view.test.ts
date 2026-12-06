@@ -6,12 +6,19 @@ const store = vi.hoisted(() => ({
   files: new Map<string, { kind: "found"; text: string } | { kind: "missing" } | { kind: "error"; status: number | null }>(),
   upsert: vi.fn(async () => ({})),
   publication: null as Record<string, unknown> | null,
+  issues: [] as Record<string, unknown>[],
+  questions: [] as Record<string, unknown>[],
+  sessions: [] as Record<string, unknown>[],
+  issueFindMany: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
   db: {
     publication: { findFirst: async () => store.publication },
     publicationEvent: { findMany: async () => [] },
+    issue: { findMany: store.issueFindMany },
+    sessionQuestionRequest: { findMany: async () => store.questions },
+    dispatchSession: { findMany: async () => store.sessions },
     repository: { findFirst: async () => ({ ownerLogin: "guchi-apps", name: "morrow", installation: { installationId: 1 } }) },
     publishFlowSetting: { upsert: store.upsert, findUnique: async () => ({ enabled: true }) },
   },
@@ -33,7 +40,11 @@ const remoteCaller = { kind: "found" as const, text: "jobs:\n  bump:\n    uses: 
 beforeEach(() => {
   store.files.clear();
   store.publication = null;
+  store.issues = [];
+  store.questions = [];
+  store.sessions = [];
   vi.clearAllMocks();
+  store.issueFindMany.mockImplementation(async () => store.issues);
 });
 
 describe("setPublishFlowEnabled（#5886）", () => {
@@ -110,5 +121,55 @@ describe("loadPublishFlowViewの公開対象（#5904）", () => {
       systemPullRequests: [3],
       droppedPullRequests: [2],
     });
+  });
+});
+
+describe("loadPublishFlowViewの起票した作業の状態（#6100）", () => {
+  const done = (tasks: { kind: string; issueNumber: number; title: string }[]) => ({
+    contents: { pullRequests: [], issues: [], systemPullRequests: [] },
+    checks: [],
+    events: [],
+    tasks,
+    questions: [],
+    fixes: [],
+    status: "done",
+    createdAt: new Date("2026-11-29T00:00:00Z"),
+    finishedAt: new Date("2026-11-29T01:00:00Z"),
+  });
+
+  it("回答待ち・生きているセッション・closeを各Issueの状態にする", async () => {
+    store.publication = done([
+      { kind: "post_release", issueNumber: 90, title: "公開後に対応すること（release/3）" },
+      { kind: "manual", issueNumber: 91, title: "[手作業] VPS: 設定を足す" },
+      { kind: "post_release", issueNumber: 92, title: "公開後に対応すること（release/2）" },
+    ]);
+    store.issues = [
+      { number: 90, state: "OPEN", projectStatus: "Implementation", labels: [{ name: "11.local" }] },
+      { number: 91, state: "CLOSED", projectStatus: "Ready", labels: [] },
+      { number: 92, state: "OPEN", projectStatus: "Implementation", labels: [] },
+    ];
+    store.questions = [{ issueNumber: 90 }];
+    // 92は古い終了済みより、生きているセッションを優先する
+    store.sessions = [
+      { issueNumber: 92, state: "EXITED", activity: null },
+      { issueNumber: 92, state: "ALIVE", activity: "WORKING" },
+    ];
+    const { publication } = await loadPublishFlowView("guchi-apps/morrow");
+    expect(publication?.tasks.map((t) => [t.issueNumber, t.state?.kind ?? null])).toEqual([
+      [90, "question"],
+      [91, "done"],
+      [92, "running"],
+    ]);
+  });
+
+  it("読めなくても公開の表示は止めず、状態を出さない", async () => {
+    store.publication = done([{ kind: "post_release", issueNumber: 90, title: "公開後に対応すること（release/3）" }]);
+    store.issueFindMany.mockRejectedValue(new Error("db down"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { publication } = await loadPublishFlowView("guchi-apps/morrow");
+    expect(publication?.tasks).toEqual([
+      { kind: "post_release", issueNumber: 90, title: "公開後に対応すること（release/3）", state: null },
+    ]);
+    spy.mockRestore();
   });
 });

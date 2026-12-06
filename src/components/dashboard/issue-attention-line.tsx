@@ -28,7 +28,7 @@ import type {
  * 判定は`resolveIssueAttention`にあり、ここは描くだけ。色だけで状態を伝えないよう、
  * アイコンと日本語を併用する。#4426〜#4428の画面でも再利用する。
  */
-const ICONS: Record<IssueAttentionKind, typeof Lock> = {
+export const ATTENTION_ICONS: Record<IssueAttentionKind, typeof Lock> = {
   permission: Lock,
   input: Keyboard,
   question: MessageCircleQuestion,
@@ -46,7 +46,7 @@ const ICONS: Record<IssueAttentionKind, typeof Lock> = {
   "not-started": CircleDashed,
 };
 
-const TONE_CLASS: Record<IssueAttentionTone, string> = {
+export const ATTENTION_TONE_CLASS: Record<IssueAttentionTone, string> = {
   "needs-user": "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
   blocked: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
   error: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
@@ -70,7 +70,7 @@ export function IssueAttentionLine({
   /** 状態バッジの直後に同じ行で並べるもの（本番リリース由来の目印など。#5844）。行の高さを増やさない */
   afterPill?: React.ReactNode;
 }) {
-  const Icon = ICONS[attention.kind];
+  const Icon = ATTENTION_ICONS[attention.kind];
   return (
     <div
       data-attention-kind={attention.kind}
@@ -79,7 +79,7 @@ export function IssueAttentionLine({
       <span
         className={cn(
           "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-semibold",
-          TONE_CLASS[attention.tone],
+          ATTENTION_TONE_CLASS[attention.tone],
         )}
       >
         <Icon
