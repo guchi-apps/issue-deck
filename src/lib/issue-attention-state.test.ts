@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isAttentionCoveredByCheckUserBadge,
   resolveIssueAttention,
   resolveIssueDetailAttention,
   resolveSessionAttentionFlags,
+  type IssueAttention,
   type IssueAttentionInput,
+  type IssueAttentionKind,
 } from "@/lib/issue-attention-state";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 
@@ -131,5 +134,43 @@ describe("resolveIssueDetailAttention: 実行状況の取得前（#5417）", () 
     expect(
       resolveIssueDetailAttention({ ...base, planReviewCreating: true, stateLoaded: true })?.kind,
     ).toBe("plan-review-creating");
+  });
+});
+
+describe("isAttentionCoveredByCheckUserBadge（#6021）", () => {
+  const attention = (kind: IssueAttentionKind): IssueAttention => ({
+    kind,
+    tone: "needs-user",
+    label: "",
+    nextAction: "",
+    needsUser: true,
+    openButtonLabel: null,
+  });
+  const covered = (
+    kind: IssueAttentionKind,
+    badgeReason: "plan" | "input" | "merge" | "blocked" | null,
+    noticeShown = false,
+  ) => isAttentionCoveredByCheckUserBadge({ attention: attention(kind), badgeReason, noticeShown });
+
+  it("バッジの理由と同じことを言う帯は隠す", () => {
+    expect(covered("plan", "plan")).toBe(true);
+    expect(covered("question", "input")).toBe(true);
+    expect(covered("merge", "merge")).toBe(true);
+  });
+
+  it("バッジが無い・理由が食い違うときは残す", () => {
+    expect(covered("plan", null)).toBe(false);
+    expect(covered("merge", "blocked")).toBe(false);
+  });
+
+  it("入力待ちは案内パネルが出ているときだけ隠す", () => {
+    expect(covered("input", "input", true)).toBe(true);
+    expect(covered("input", "input", false)).toBe(false);
+  });
+
+  it("バッジに無い情報を持つ帯は残す", () => {
+    expect(covered("permission", "input", true)).toBe(false);
+    expect(covered("stalled", "blocked", true)).toBe(false);
+    expect(covered("error", "blocked", true)).toBe(false);
   });
 });

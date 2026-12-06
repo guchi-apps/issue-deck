@@ -57,6 +57,7 @@ import { IosExtensionsPanel } from "@/components/dashboard/ios-extensions-panel"
 import type { IosFixIssueOrigin } from "@/components/dashboard/ios-release-group-panel";
 import type { IosDistributionFixIssueDraft } from "@/lib/ios-distribution-failure";
 import { useIdeasCount } from "@/hooks/use-ideas";
+import { useIosExtensionsCount } from "@/hooks/use-ios-extensions";
 import { ReleaseHistoryPanel } from "@/components/dashboard/release-history-panel";
 import {
   SESSION_USAGE_PERIODS,
@@ -1607,6 +1608,8 @@ export function IssueDeckShell({
   };
   // 左メニュー「構想」の件数（#3639）
   const { count: ideasCount, refresh: refreshIdeasCount } = useIdeasCount();
+  // 「iOS拡張」のカード・左メニューの件数（#6015）
+  const { count: iosExtensionsCount, update: updateIosExtensionsCount } = useIosExtensionsCount();
   // リモートセッション（#4743）で起動先に並べるリポジトリ。一覧と同じく見えているものだけ
   const remoteSessionRepositories = useMemo(
     () => repositories.filter((repo) => !repo.hidden && !repo.archived),
@@ -2221,6 +2224,7 @@ export function IssueDeckShell({
                   onSelectIosExtensions={selectIosExtensions}
                   nightlyRunQueuedCount={nightlyRunQueuedCount}
                   ideasCount={ideasCount}
+                  iosExtensionsCount={iosExtensionsCount}
                   onSelectRepos={selectRepos}
                   /* 「リポジトリ」の行に出す件数（#2724）。**非表示にしたリポジトリは数えない**
                      ——開いた先の一覧が既定で非表示ぶんを畳むため、含めるとホームの数字と
@@ -2281,7 +2285,7 @@ export function IssueDeckShell({
 
               {mobileScreen.kind === "ios-extensions" && (
                 <div className="h-full overflow-y-auto p-4 pb-(--mobile-nav-space)">
-                  <IosExtensionsPanel onBack={goBack} onIssueCreated={handleIosExtensionIssueCreated} start={iosExtensionStartProps} />
+                  <IosExtensionsPanel onBack={goBack} onLoaded={updateIosExtensionsCount} onIssueCreated={handleIosExtensionIssueCreated} start={iosExtensionStartProps} />
                 </div>
               )}
 
@@ -2628,6 +2632,7 @@ export function IssueDeckShell({
                 onSelectIosExtensions={selectIosExtensionsPane}
                 nightlyRunQueuedCount={nightlyRunQueuedCount}
                   ideasCount={ideasCount}
+                  iosExtensionsCount={iosExtensionsCount}
                 remoteSessionCount={remoteSessionNav.count}
                 remoteSessionStarting={remoteSessionNav.starting}
                 repoFilterApplies={
@@ -2666,7 +2671,7 @@ export function IssueDeckShell({
             </div>
           ) : filters.pane === "ios-extensions" ? (
             <div className="hidden flex-1 overflow-y-auto p-4 md:block">
-              <div className="mx-auto max-w-5xl"><IosExtensionsPanel onIssueCreated={handleIosExtensionIssueCreated} start={iosExtensionStartProps} /></div>
+              <div className="mx-auto max-w-5xl"><IosExtensionsPanel onLoaded={updateIosExtensionsCount} onIssueCreated={handleIosExtensionIssueCreated} start={iosExtensionStartProps} /></div>
             </div>
           ) : filters.pane === "ideas" ? (
             <div className="hidden flex-1 overflow-y-auto p-4 md:block">

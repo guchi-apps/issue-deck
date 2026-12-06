@@ -1,4 +1,5 @@
 import { describeSessionPermission, isSessionWaitingInput } from "@/lib/dispatch/issue-session";
+import type { CheckUserReason } from "@/lib/github/approval-labels";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { describeSessionStall } from "@/lib/dispatch/session-stall";
 import {
@@ -238,6 +239,36 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
     needsUser: false,
     openButtonLabel: null,
   };
+}
+
+/**
+ * Issue詳細で、代表状態の帯がタイトル欄の確認待ちバッジと同じことを言うか（#6021）。
+ * 真なら帯を出さない。一覧の行はバッジを持たないので使わない。
+ *
+ * **バッジの理由（`01.check-*`）と帯の種類が一致するときだけ**隠す。理由が読めない・食い違う
+ * ときは帯にしか無い情報があるので残す。権限待ち・エラー・停滞なども同じく残す。
+ */
+export function isAttentionCoveredByCheckUserBadge(params: {
+  attention: IssueAttention;
+  /** バッジに出ている理由。バッジを出していない・理由ラベルが無いならnull */
+  badgeReason: CheckUserReason | null;
+  /** 状態カードに案内パネルが出ているか（`isCheckUserNoticeShownInStatus`） */
+  noticeShown: boolean;
+}): boolean {
+  const { attention, badgeReason, noticeShown } = params;
+  switch (attention.kind) {
+    case "plan":
+      return badgeReason === "plan";
+    case "question":
+      return badgeReason === "input";
+    case "merge":
+      return badgeReason === "merge";
+    // 入力待ちの行き先は案内パネルが言う。出ていなければ帯が唯一の案内になる
+    case "input":
+      return badgeReason === "input" && noticeShown;
+    default:
+      return false;
+  }
 }
 
 /**

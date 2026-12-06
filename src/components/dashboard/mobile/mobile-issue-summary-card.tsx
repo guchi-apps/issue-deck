@@ -1,15 +1,13 @@
 "use client";
 
-import { Archive, CircleAlert, FolderGit2, Lock, MessageSquare } from "lucide-react";
+import { Archive, FolderGit2, Lock, MessageSquare } from "lucide-react";
 
+import { CheckUserBadge } from "@/components/dashboard/check-user-badge";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { formatRelativeDate } from "@/lib/format-relative-date";
-import {
-  CHECK_USER_REASON_TEXT,
-  checkUserReason,
-  isApprovalPending,
-} from "@/lib/github/approval-labels";
+import { isApprovalPending } from "@/lib/github/approval-labels";
+import type { CheckUserGuidance } from "@/lib/github/check-user-guidance";
 import { getProgressStatusDef, resolveProgressStatus } from "@/lib/issue-progress";
 import { closedStateLabel } from "@/lib/issue-state-reason";
 import { selectSummaryLabels } from "@/lib/issue-summary-labels";
@@ -21,6 +19,8 @@ type MobileIssueSummaryCardProps = {
   onSelectRepository: (repositoryFullName: string) => void;
   /** 計画レビュー待ちのあいだは確認待ちのバッジを出さない（#4304） */
   planReviewCreating?: boolean;
+  /** 確認待ちバッジを押したときの行き先（#6021） */
+  checkUserGuidance?: CheckUserGuidance | null;
 };
 
 /**
@@ -39,14 +39,13 @@ export function MobileIssueSummaryCard({
   issue,
   onSelectRepository,
   planReviewCreating = false,
+  checkUserGuidance = null,
 }: MobileIssueSummaryCardProps) {
   // Projectへ未登録（`projectStatus`がnull）は「未着手」と偽らず、進捗そのものを出さない。
   // 盤面に載っていないIssueに段階は無い（PCのプロパティパネルと同じ扱い）
   const progress = issue.projectStatus ? getProgressStatusDef(resolveProgressStatus(issue)) : null;
   const ProgressIcon = progress?.icon ?? null;
   const approvalPending = isApprovalPending(issue.labels) && !planReviewCreating;
-  // 何を求められているかまで出す（#1490）。理由ラベルが配られていないリポジトリではnullになる
-  const reason = checkUserReason(issue.labels);
   // 確認待ちのバッジを出しているあいだは、同じことを言う`00.check-user`・`01.check-*`を
   // ラベル欄から外す（#2057）。上のバッジが日本語で言っているものを機械語で繰り返すため
   const labels = selectSummaryLabels(issue.labels, { excludeAttention: approvalPending });
@@ -82,10 +81,7 @@ export function MobileIssueSummaryCard({
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
         {approvalPending ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-700 ring-1 ring-inset ring-amber-500 dark:text-amber-400">
-            <CircleAlert className="size-3" />
-            確認待ち{reason ? `・${CHECK_USER_REASON_TEXT[reason]}` : ""}
-          </span>
+          <CheckUserBadge labels={issue.labels} guidance={checkUserGuidance} />
         ) : (
           progress &&
           ProgressIcon && (

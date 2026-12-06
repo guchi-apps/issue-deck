@@ -1,6 +1,7 @@
 /**
  * 新方式の公開フロー（#5713）の通知。鳴らすのは「あなたの番」と公開完了だけ（#5712）。
- * 種類は「本番マージ待ち」（`release-merge`）に含める。例外は投げない。
+ * 種類は「あなたの番」が「本番マージ待ち」（`release-merge`）、公開完了が「リリース完了」（`release`）。
+ * 例外は投げない。
  */
 import { db } from "@/lib/db";
 import { isPushConfigured, sendPushNotification, type PushNotificationPayload } from "@/lib/notifications/push";
@@ -39,7 +40,7 @@ export async function sendPublishPush(push: PublishPush): Promise<void> {
         user: {
           userInstallations: { some: { installationId: repository.installationId } },
           hiddenRepositories: { none: { repositoryId: repository.id } },
-          ...notMutedWhere("release-merge"),
+          ...notMutedWhere(push.kind === "done" ? "release" : "release-merge"),
         },
       },
       select: { id: true, endpoint: true, p256dh: true, auth: true },

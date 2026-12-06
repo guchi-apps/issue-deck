@@ -84,6 +84,8 @@ type MobileHomeScreenProps = {
   nightlyRunQueuedCount: number | null;
   /** 構想の件数（#3639）。取得できていないときはnull */
   ideasCount?: number | null;
+  /** 「iOS拡張」の検出件数（#6015）。取得中・取得失敗は`null` */
+  iosExtensionsCount?: number | null;
   /** 新規アプリの構想一覧を開く */
   onSelectIdeas?: () => void;
   onSelectRemoteSessions?: () => void;
@@ -175,6 +177,7 @@ export function MobileHomeScreenView({
   onSelectNightlyRun,
   nightlyRunQueuedCount,
   ideasCount = null,
+  iosExtensionsCount = null,
   onSelectIdeas = () => {},
   onSelectRemoteSessions = () => {},
   onSelectIosExtensions = () => {},
@@ -210,6 +213,7 @@ export function MobileHomeScreenView({
     previewRunning,
     nightlyRunQueuedCount,
     ideasCount,
+    iosExtensionsCount,
     remoteSessionNav,
     repositoryCount,
     onSelectQuickView,
@@ -468,6 +472,7 @@ type BuildHomeTilesInput = {
   previewRunning: boolean;
   nightlyRunQueuedCount: number | null;
   ideasCount: number | null;
+  iosExtensionsCount: number | null;
   /** リモートセッションの起動数と、起動中があるか（#4948） */
   remoteSessionNav: { count: number | null; starting: boolean };
   repositoryCount: number;
@@ -618,7 +623,7 @@ function buildHomeTiles(input: BuildHomeTilesInput): HomeTile[] {
       key: "ios-extensions",
       label: "iOS拡張",
       icon: Smartphone,
-      count: null,
+      count: input.iosExtensionsCount,
       emphasis: "none",
       busy: false,
       title: "ウィジェット・ロック画面・ライブアクティビティ・コントロールを一覧する",

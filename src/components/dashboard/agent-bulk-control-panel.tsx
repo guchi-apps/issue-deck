@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Play, Square } from "lucide-react";
+import { Play, Square } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -13,6 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ApiCreditPolicySection } from "@/components/dashboard/api-credit-policy-section";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import { AGENT_BASE_COLORS } from "@/lib/agent-model-color";
@@ -21,6 +22,12 @@ import { describeDispatchAgent, DISPATCH_AGENTS, type DispatchAgent } from "@/li
 import { resolveIssueImplementationAgent } from "@/lib/dispatch/issue-session";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { cn } from "@/lib/utils";
+
+/**
+ * 一覧のカードに出す短い表示名（#6010）。横2列のカードを1行に収めるためで、
+ * 詳細ダイアログと読み上げの名前は`describeDispatchAgent`の正式名のまま。
+ */
+const AGENT_CARD_NAMES: Record<DispatchAgent, string> = { claude: "Claude", codex: "Codex" };
 
 /**
  * エージェント（Claude Code・Codex CLI）ごとに、実行中セッションの一括停止と新規実行の
@@ -37,7 +44,7 @@ import { cn } from "@/lib/utils";
  * **自動検知（サブスク枠の使い切り）は動いているセッションへ何も送らない。** サーバー側の
  * スイープ（`sweepAgentUsageLimitPause`）が一時停止のフラグを立てる／解くだけで、
  * 中断の送出は人がトグルを手動でOFFにしたときに限る。`docs/multi-agent/gates.md`の
- * 「例外は4つ」に新しい例外を足す必要が無いのはこのため。「実行中」と「停止中（自動）」は
+ * 「例外は4つ」に新しい例外を足す必要が無いのはこのため。「実行中」と「自動停止」は
  * 独立した状態で、両方同時に成立しうる——このときは状態チップを両方出す。
  *
  * **トグルの左に「停止」／「再開」ボタンを置く**（#3045）。稼働中は「停止」、停止中は「再開」で、
@@ -146,33 +153,30 @@ function AgentBulkControlRow({
         type="button"
         aria-label={`${describeDispatchAgent(agent)}の詳細を開く`}
         onClick={() => setDetailOpen(true)}
-        className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-background p-2 text-left hover:bg-muted/50"
+        className="flex min-w-0 items-center gap-1 rounded-lg border bg-background p-2 text-left hover:bg-muted/50"
       >
-        <span className="flex items-center gap-1.5">
-          {dot}
-          <span className="min-w-0 truncate text-sm font-semibold">{describeDispatchAgent(agent)}</span>
-          <ChevronRight className="ml-auto size-4 shrink-0 text-muted-foreground" aria-hidden />
-        </span>
-        <span className="flex flex-wrap items-center gap-1">
+        {dot}
+        <span className="min-w-0 truncate text-[13px] font-semibold">{AGENT_CARD_NAMES[agent]}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-1">
           {aliveSessions.length > 0 && (
-            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-primary">
+            <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-primary">
               実行中
             </span>
           )}
           {pauseReason && (
             <span
               className={cn(
-                "rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+                "rounded-full px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap",
                 pauseReason === "usage_limit"
                   ? "bg-violet-500/10 text-violet-700 dark:text-violet-300"
                   : "bg-muted text-muted-foreground",
               )}
             >
-              停止中（{pauseReason === "usage_limit" ? "自動" : "手動"}）
+              {pauseReason === "usage_limit" ? "自動停止" : "手動停止"}
             </span>
           )}
           {aliveSessions.length === 0 && !pauseReason && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground">
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-muted-foreground">
               待機
             </span>
           )}
@@ -253,6 +257,8 @@ function AgentBulkControlRow({
             </ul>
           )}
           {error && <p className="text-xs text-destructive">{error}</p>}
+          {/* APIクレジットの使いどころ（#6011）。クレジットはClaudeにしか無い */}
+          {agent === "claude" && <ApiCreditPolicySection />}
         </DialogContent>
       </Dialog>
 

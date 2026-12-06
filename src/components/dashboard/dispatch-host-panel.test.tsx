@@ -750,10 +750,18 @@ describe("DispatchHostPanel", () => {
       // 確認の段階ではまだ積まない。セッション数と「止まらない」旨を出す
       expect(onRequestSelfUpdate).not.toHaveBeenCalled();
       expect(screen.getByText(/2本/)).toBeTruthy();
+      expect(screen.getByText(/このホストに常駐し/)).toBeTruthy();
       await act(async () => {
         screen.getByRole("button", { name: "再起動する" }).click();
       });
       expect(onRequestSelfUpdate).toHaveBeenCalledWith("subpc");
+    });
+
+    it("ボタンはホスト名の行に置く（#6010）", () => {
+      render(<DispatchHostPanel hosts={[BEHIND]} sessions={[]} onRequestSelfUpdate={vi.fn()} />);
+
+      const button = screen.getByRole("button", { name: "更新して再起動" });
+      expect(button.parentElement?.textContent).toContain("セッション");
     });
 
     it("押すとホスト名を渡して更新を積む", async () => {

@@ -11,13 +11,13 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useIosExtensions } from "@/hooks/use-ios-extensions";
+import { useIosExtensions, type IosExtensionRepository } from "@/hooks/use-ios-extensions";
 import { IOS_EXTENSION_KIND_LABELS } from "@/lib/ios-extensions";
 import type { Issue } from "@/types/issue";
 
 /** iOS拡張一覧（#3708）。リポジトリのSwiftソースから検出したウィジェット・ロック画面・ライブアクティビティ・コントロール */
-export function IosExtensionsPanel({ active = true, onBack, onIssueCreated, start }: { active?: boolean; onBack?: () => void; onIssueCreated: (issue: Issue) => void; start: IosExtensionStartProps }) {
-  const { repositories, isLoading, error, refresh } = useIosExtensions(active);
+export function IosExtensionsPanel({ active = true, onBack, onIssueCreated, onLoaded, start }: { active?: boolean; onBack?: () => void; onIssueCreated: (issue: Issue) => void; onLoaded?: (repositories: IosExtensionRepository[]) => void; start: IosExtensionStartProps }) {
+  const { repositories, isLoading, error, refresh } = useIosExtensions(active, onLoaded);
   const [target, setTarget] = useState<IosExtensionIssueTarget | null>(null);
   const names = repositories.map((repository) => repository.fullName);
 

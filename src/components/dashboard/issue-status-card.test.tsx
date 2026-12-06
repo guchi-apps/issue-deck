@@ -210,9 +210,9 @@ describe("IssueStatusCard", () => {
   /**
    * #2924。行き先がこのカードのすぐ下にある本体パネル（計画パネル・対応PRセクション）を
    * 指すときは、その本体パネルが既に視界に入っているため、移動ボタンだけの案内パネルは
-   * 出さない。確認待ちであることは進捗ステップのバッジ（`WorkflowStatusSteps`）が受け持つ。
+   * 出さない。確認待ちであることはタイトル欄のバッジ（`CheckUserBadge`）が受け持つ。
    */
-  it("行き先が計画パネルなら、案内パネルは出さずバッジだけにする", () => {
+  it("行き先が計画パネルなら、案内パネルは出さない", () => {
     renderCard({
       issue: makeIssue({
         projectStatus: "Implementation",
@@ -229,11 +229,10 @@ describe("IssueStatusCard", () => {
     });
     expect(screen.queryByText("計画の承認が必要です")).toBeNull();
     expect(screen.queryByRole("button", { name: "計画へ移動" })).toBeNull();
-    // PC用・スマホ用の両方がDOMに存在し、CSSで出し分ける（`WorkflowStatusSteps`と同じ）
-    expect(screen.getAllByText(/ユーザー確認待ち/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/ユーザー確認待ち/)).toBeNull();
   });
 
-  it("行き先が対応PRなら、案内パネルは出さずバッジだけにする", () => {
+  it("行き先が対応PRなら、案内パネルは出さない", () => {
     renderCard({
       issue: makeIssue({
         projectStatus: "Implementation",
@@ -250,7 +249,7 @@ describe("IssueStatusCard", () => {
     });
     expect(screen.queryByText("Pull Requestのマージが必要です")).toBeNull();
     expect(screen.queryByRole("button", { name: "対応PRへ移動" })).toBeNull();
-    expect(screen.getAllByText(/ユーザー確認待ち/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/ユーザー確認待ち/)).toBeNull();
   });
 
   it("01.check-plan が付いていても、計画パネルの待ちが切れていれば承認欄への案内を出す", () => {

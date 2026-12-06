@@ -92,6 +92,8 @@ type SidebarNavProps = {
   nightlyRunQueuedCount?: number | null;
   /** 構想の件数（#3639）。取得できていないときはnullで、何も出さない */
   ideasCount?: number | null;
+  /** 「iOS拡張」の検出件数（#6015）。取得中・取得失敗は`null` */
+  iosExtensionsCount?: number | null;
   /**
    * リモートセッションの起動数（#4948。起動中＋稼働中）。取得できていないときはnullで、何も出さない。
    * `remoteSessionStarting`はURL待ちの1本があるときに回転アイコンを出す
@@ -192,6 +194,7 @@ export function SidebarNavView({
   onSelectIosExtensions = () => {},
   nightlyRunQueuedCount = null,
   ideasCount = null,
+  iosExtensionsCount = null,
   remoteSessionCount = null,
   remoteSessionStarting = false,
   repoFilterApplies = true,
@@ -593,6 +596,7 @@ export function SidebarNavView({
             icon: Smartphone,
             active: activePane === "ios-extensions",
             onClick: onSelectIosExtensions,
+            count: iosExtensionsCount,
             title: "ウィジェット・ロック画面・ライブアクティビティ・コントロールを一覧する",
           })}
           {sidebarCodeReviewNavViews.map((view) => codeReviewRow(view.id))}

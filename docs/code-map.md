@@ -1278,6 +1278,11 @@ export function POST(request: NextRequest) {
   - 画面の「Issueを移動」（`api/issues/transfer`）はWebhookと別経路で、GraphQLの`transferIssue`の後に
     新しい番号でREST APIから取り直して書く。ここでも移動元の行は残るため、
     `deleteTransferredSourceIssue`で消している（Webhookの到着を待たない）。
+  - **移動したIssueのラベルは`transferIssue`が付け直す**（#6008）。GitHubは移動先の同名ラベルを
+    引き継ぐが、実例では移動の数秒後に全部外れて開始オプションのラベルだけになっていた。直後の
+    再取得にラベルが載らず、画面が「ラベル無し」を前提に全置換したためと推定している。移動元の
+    ラベル名を控え、移動先に同名の定義があるもの（大文字小文字は無視）を付けてから取り直す。
+    付与の失敗は移動の失敗にしない（移動は取り消せない）。
   - **画面側も同じ理由で`onIssueUpdated`（`id`で置換）では反映できない**（#3145）。「Issueを移動」の
     成功後は`issue-deck-shell.tsx`の`handleIssueMoved`が、`replaceMovedIssue`で移動元を一覧から外して
     移動先を入れ、`selectIssue(moved, { history: "replace" })`で移動先の詳細へ移る。履歴は積まない——
@@ -4869,6 +4874,7 @@ PR一覧は引かないため、一覧の「CI」は実CIの結果のまま。
 - **対象を足したときの反映のタイミング**（#4887）: リストはコード上の定数なので、本番の画面に出るのは`develop`→`main`のリリースPRがマージされ`deploy.yml`が反映した後（`develop`へのマージだけでは本番は変わらない）。反映後は、画面を開いた時点でそのリポジトリのカードが1枚増え、「追加」の起票ダイアログのリポジトリ選択にも出る。走査はリポジトリの既定ブランチ（issue-deckは`develop`）が対象で、結果はサーバーのメモリに5分キャッシュされる（「更新」ボタンで取り直す。デプロイの再起動で消える）。共有拡張（Share Extension）は検出の種類に無いため、それしか持たないissue-deckのカードは「拡張なし」と出る
 - 一覧はSwiftソースの宣言（`: Widget`・`ActivityConfiguration`・`ControlWidget`・`.accessory*`）からの**推定**。`api/repositories/ios-extensions/route.ts`がデフォルトブランチのツリーから拡張らしい名前のSwiftを最大40件読み、5分キャッシュする。命名次第で漏れるため画面にも「検出結果」と出している
 - 起票ダイアログ（`ios-extension-issue-dialog.tsx`）は、起票後の「実装を開始」を閉じる（キャンセル含む）とIssue詳細へ移る（#4172）。計画の承認パネル・計画コメントは詳細にしか出ないため、通常の作成フォームと同じ挙動に揃えている
+- **件数表示**（#6015）: スマホのホームのカードと左メニューは、一覧の行数の合計（`countIosExtensions`）を出す。`useIosExtensionsCount`がアプリを開いたときに`?summary=1`（サーバーのキャッシュを1時間まで使う）で取り、一覧を取り直したときはその結果で置き換える。失敗・読めないファイルがあるリポジトリが1つでもあれば数字を出さない。BlobはSHAでメモリに持つので、再走査はリポジトリごとにツリー1回で済む
 - 追加・編集は画面からSwiftを生成せず、種類別テンプレート（`buildIosExtensionIssue`）でIssueを起票して通常の実装経路へ渡す（`POST /api/issues`）
 
 ### PR一覧・通常PR詳細の情報階層（#4427）

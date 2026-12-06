@@ -348,7 +348,7 @@ function HostCard({
   // ホストごと再起動できるか（#2496）。**「更新して再起動」とは別物**で、こちらはOSごと落ちる
   const reboot = describeDispatchHostReboot(host);
   const rebootResult = describeDispatchHostRebootJob(rebootJob);
-  // **出すのは「再起動が要る」ときと、押した結果がまだ読める間だけ**（`canSelfUpdate`と同じ形）。
+  // **出すのは「再起動が要る」ときと、押した結果がまだ読める間だけ**（`canSelfUpdate`と同じ考え方）。
   // 常に置くと、落とす理由が無いときにも取り返しのつかないボタンがカードに並び続ける。
   // 落とすのは`/var/run/reboot-required`があるときだけ、という#52の結論とも揃う
   const canReboot =
@@ -376,41 +376,35 @@ function HostCard({
 
   return (
     <div className="rounded-md border p-2">
-      <HostHeading host={host} atCapacity={atCapacity} hasSessionCount={hasSessionCount} />
-
-      {checkout && (
-        <div className="mt-1 flex items-baseline justify-between gap-2 text-[11px]">
-          <span className="truncate text-muted-foreground">スクリプト {checkout.version}</span>
-          <span className={cn("shrink-0", CHECKOUT_TONE_CLASS[checkout.tone])}>
-            {checkout.status}
-            {checkout.detail ? `・${checkout.detail}` : ""}
-          </span>
-        </div>
-      )}
-
       {/* **遅れているとき・pollerが古いコードのまま走っているとき（#2815）と、押した更新の
-          結果がまだ読める間だけ出す。** 常に置くと、押す意味が無い状態でも再起動だけが走り、
-          そのぶんジョブの払い出しが止まる。対応していないpollerにも出さない
-          （配っても未知の種別として失敗するだけ） */}
-      {canSelfUpdate && (
-        <SelfUpdateRow
+          結果がまだ読める間は「更新して再起動」。** それ以外でも、pollerだけは再起動できる
+          （#5557。plist・`dispatch.env`を変えた後の反映や挙動の切り分け用で、中身は同じ
+          `SELF_UPDATE`）。対応していないpollerにはどちらも出さない（配っても未知の種別として
+          失敗するだけ）。ボタンは見出し行の右端に置き、カードの上2行に収める（#6010） */}
+      {(canSelfUpdate || canRestartPoller) && onRequestSelfUpdate ? (
+        <SelfUpdateSection
           hostName={host.name}
           selfUpdate={selfUpdate}
           onRequestSelfUpdate={onRequestSelfUpdate}
-        />
-      )}
-      {/* **更新が要らないときも、pollerだけは再起動できる**（#5557）。plist・`dispatch.env`を
-          変えた後の反映や挙動の切り分けで、ターミナルから`launchctl kickstart`を打たずに済む。
-          中身は同じ`SELF_UPDATE`（最新なら「既に最新でした。再起動します。」で`exec`入れ替え）。
-          確認を1枚挟み、人が押した1回だけ積む（`send-keys`は使わない） */}
-      {!canSelfUpdate && canRestartPoller && onRequestSelfUpdate && (
-        <SelfUpdateRow
-          hostName={host.name}
-          selfUpdate={selfUpdate}
-          onRequestSelfUpdate={onRequestSelfUpdate}
-          restartOnly
+          restartOnly={!canSelfUpdate}
           liveSessions={host.liveSessions}
+          renderHeader={(button) => (
+            <>
+              <HostHeading
+                host={host}
+                atCapacity={atCapacity}
+                hasSessionCount={hasSessionCount}
+                action={button}
+              />
+              <CheckoutLine checkout={checkout} />
+            </>
+          )}
         />
+      ) : (
+        <>
+          <HostHeading host={host} atCapacity={atCapacity} hasSessionCount={hasSessionCount} />
+          <CheckoutLine checkout={checkout} />
+        </>
       )}
 
       {/* **スクリプトの版の下、使用率の上に置く。** 判断に使うのは「いつから落としていないか」と
@@ -520,6 +514,20 @@ function HostCard({
   );
 }
 
+/** カードの2行目。いま動いているスクリプトの版と、遅れの状態 */
+function CheckoutLine({ checkout }: { checkout: ReturnType<typeof describeDispatchHostCheckout> }) {
+  if (!checkout) return null;
+  return (
+    <div className="mt-1 flex items-baseline justify-between gap-2 text-[11px]">
+      <span className="truncate text-muted-foreground">スクリプト {checkout.version}</span>
+      <span className={cn("shrink-0", CHECKOUT_TONE_CLASS[checkout.tone])}>
+        {checkout.status}
+        {checkout.detail ? `・${checkout.detail}` : ""}
+      </span>
+    </div>
+  );
+}
+
 /**
  * チェックアウトの更新を積むボタンと、その結果（#1875・#1927）。
  *
@@ -531,12 +539,13 @@ function HostCard({
  * 押せない状態にするのは**届くのを待っている間だけ**。連打しても
  * `activeKey`のunique制約で弾かれるが、その拒否を見せても押した人にできることは無い。
  */
-function SelfUpdateRow({
+function SelfUpdateSection({
   hostName,
   selfUpdate,
   onRequestSelfUpdate,
   restartOnly = false,
   liveSessions = null,
+  renderHeader,
 }: {
   hostName: string;
   selfUpdate: DispatchHostSelfUpdateRow | null;
@@ -546,6 +555,8 @@ function SelfUpdateRow({
   onRequestSelfUpdate: (
     hostName: string,
   ) => Promise<{ ok: true } | { ok: false; message: string }>;
+  /** ボタンを差し込んでカードの上2行を描く。確認と結果はその下に出る（#6010） */
+  renderHeader: (button: ReactNode) => ReactNode;
 }) {
   const [sending, setSending] = useState(false);
   // 積めなかった理由（#1927）。**次に押すまで残す**（消えると押した結果が無かったことになる）
@@ -568,12 +579,28 @@ function SelfUpdateRow({
     }
   }
 
+  const button = (
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-6 shrink-0 px-2 text-[11px]"
+      // 確認を出している間も消さない（見出し行の並びが跳ねないように）
+      disabled={pending || (restartOnly && confirming)}
+      onClick={() => (restartOnly ? setConfirming(true) : void request())}
+    >
+      {pending ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}
+      {restartOnly ? "poller を再起動" : "更新して再起動"}
+    </Button>
+  );
+
   return (
-    <div className="mt-1.5 flex flex-col items-end gap-1">
-      {restartOnly && confirming ? (
-        <div className="flex w-full flex-col items-end gap-1 rounded-md border p-2">
+    <>
+      {renderHeader(button)}
+      {restartOnly && confirming && (
+        <div className="mt-1.5 flex flex-col items-end gap-1 rounded-md border p-2">
           <span className="w-full text-left text-[11px] text-muted-foreground">
-            <span className="font-medium text-foreground">{hostName}</span> のpollerを再起動します。
+            <span className="font-medium text-foreground">{hostName}</span>{" "}
+            のpoller（このホストに常駐し、画面の操作を受け取ってセッションを起動するプログラム）を再起動します。
             {liveSessions !== null ? `走っているセッション（${liveSessions}本）` : "走っているセッション"}
             は止まりません（同じプロセスのまま入れ替わります）。
           </span>
@@ -591,35 +618,20 @@ function SelfUpdateRow({
             </Button>
           </span>
         </div>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 text-[11px]"
-          disabled={pending}
-          onClick={() => (restartOnly ? setConfirming(true) : void request())}
-        >
-          {pending ? (
-            <Loader2 className="size-3 animate-spin" />
-          ) : (
-            <RefreshCw className="size-3" />
-          )}
-          {restartOnly ? "poller を再起動" : "更新して再起動"}
-        </Button>
       )}
       {notice && (
-        <span className={cn("text-right text-[11px]", CHECKOUT_TONE_CLASS[notice.tone])}>
+        <p className={cn("mt-1 text-right text-[11px]", CHECKOUT_TONE_CLASS[notice.tone])}>
           {notice.label}
-        </span>
+        </p>
       )}
-    </div>
+    </>
   );
 }
 
 /**
  * ホストごと再起動するボタンと、その状態（#2496）。
  *
- * **`SelfUpdateRow`と同じ組み立てにしてある**（右寄せのボタン＋その下に1行）。隣り合う2つの
+ * **右寄せのボタン＋その下に1行の組み立て**。隣り合う2つの
  * 「再起動」が違う顔をしていると、押す前にどちらがどちらか読み取れない。
  *
  * **違うのは押せない理由を出すこと。** 「更新して再起動」は押せるかどうかがチェックアウトの
@@ -754,6 +766,7 @@ function HostHeading({
   compact,
   badges,
   trailing,
+  action,
 }: {
   host: DispatchHostView;
   atCapacity: boolean;
@@ -763,6 +776,8 @@ function HostHeading({
   badges?: ReactNode;
   /** 右端に固定するもの（縮めた版の山括弧）。折り返しても右に残る */
   trailing?: ReactNode;
+  /** 右端に置く操作（従来の版だけ）。あるときは本数を名前の隣へ寄せる（#6010） */
+  action?: ReactNode;
 }) {
   const name = (
     <span className="flex items-center gap-1.5 text-xs font-medium">
@@ -799,6 +814,18 @@ function HostHeading({
           {badges}
         </span>
         {trailing}
+      </div>
+    );
+  }
+
+  if (action) {
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 whitespace-nowrap">
+          {name}
+          {status}
+        </span>
+        {action}
       </div>
     );
   }
