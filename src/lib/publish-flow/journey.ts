@@ -5,7 +5,8 @@
  * 工程の済み・未済は`step`の並び順だけでは決めない。修正だけの公開は自動修正から始まり、mainマージ後の
  * develop戻しの競合解消でも`step`が自動修正へ戻るため、並び順で決めると通っていない工程が済みになる。
  */
-import { MAC_STATE_DISPLAY, type ReleaseMacSection } from "@/lib/release-mac-verification";
+import { MAC_STATE_DISPLAY } from "@/lib/release-mac-display";
+import type { ReleaseMacSection } from "@/lib/release-mac-verification";
 import { PUBLISH_CHECK_LABELS, PUBLISH_MAC_LABEL, PUBLISH_STEP_LABELS, type PublicationView, type PublishCheckKind, type PublishStep } from "@/lib/publish-flow/types";
 import type { JourneyAttention, JourneyOwner, JourneyState, JourneyTone } from "@/lib/release-step-state";
 
