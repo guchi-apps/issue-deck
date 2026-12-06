@@ -13,6 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ApiCreditPolicySection } from "@/components/dashboard/api-credit-policy-section";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import { AGENT_BASE_COLORS } from "@/lib/agent-model-color";
@@ -253,6 +254,8 @@ function AgentBulkControlRow({
             </ul>
           )}
           {error && <p className="text-xs text-destructive">{error}</p>}
+          {/* APIクレジットの使いどころ（#6011）。クレジットはClaudeにしか無い */}
+          {agent === "claude" && <ApiCreditPolicySection />}
         </DialogContent>
       </Dialog>
 

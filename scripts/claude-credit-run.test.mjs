@@ -28,6 +28,18 @@ echo ok
 `,
   );
   chmodSync(fake, 0o755);
+  // 使いどころの問い合わせ（#6011）。`FAKE_POLICY`があればそれを返し、無ければ届かない扱い
+  const curl = path.join(dir, "bin", "curl");
+  writeFileSync(
+    curl,
+    `#!/usr/bin/env bash
+header="$(cat)"
+printf '%s|%s\n' "$header" "\${@: -1}" >>"${dir}/curl-calls"
+[[ -n "\${FAKE_POLICY:-}" ]] || exit 7
+printf '%s' "$FAKE_POLICY"
+`,
+  );
+  chmodSync(curl, 0o755);
 });
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -101,5 +113,54 @@ describe("claude-credit-run.sh", () => {
     setKey();
     expect(run({ FAKE_ERROR: "boom" }).status).toBe(1);
     expect(calls()).toHaveLength(1);
+  });
+
+  describe("使いどころ（#6011）", () => {
+    const server = { APP_BASE_URL: "https://deck.example/", DISPATCH_SECRET: "s3cret" };
+    const policy = (use, mode) => JSON.stringify({ use, mode, reason: "理由" });
+
+    it("issue-deckがuse: falseを返せばキーを渡さず実行し、モードを残す", () => {
+      setKey();
+      const result = run({ ...server, FAKE_POLICY: policy(false, "auto") });
+      expect(result.stdout).toBe("ok\n");
+      expect(calls()).toEqual(["sub|prompt|-p"]);
+      expect(result.stderr).toContain("理由");
+      expect(readFileSync(path.join(dir, "state", "mode"), "utf8")).toBe("auto\n");
+      // 鍵は引数ではなく標準入力のヘッダで渡す
+      expect(readFileSync(path.join(dir, "curl-calls"), "utf8")).toBe(
+        "Authorization: Bearer s3cret|https://deck.example/api/dispatch/api-credit\n",
+      );
+    });
+
+    it("use: trueならクレジットで実行する", () => {
+      setKey();
+      run({ ...server, FAKE_POLICY: policy(true, "always") });
+      expect(calls()[0]).toMatch(/^sk-test\|/);
+    });
+
+    it("dispatch.envから宛先と鍵を読む", () => {
+      setKey();
+      const envFile = path.join(dir, "dispatch.env");
+      writeFileSync(envFile, "APP_BASE_URL=https://deck.example\nDISPATCH_SECRET=s3cret\n");
+      run({ ISSUE_DECK_DISPATCH_ENV: envFile, FAKE_POLICY: policy(false, "never") });
+      expect(calls()).toEqual(["sub|prompt|-p"]);
+    });
+
+    it("届かないときは最後に聞いたモードに従う", () => {
+      setKey();
+      run({ ...server, FAKE_POLICY: policy(false, "never") });
+      run(server);
+      expect(calls()[1]).toBe("sub|prompt|-p");
+
+      run({ ...server, FAKE_POLICY: policy(true, "auto") });
+      run(server);
+      expect(calls()[3]).toMatch(/^sk-test\|/);
+    });
+
+    it("記録が無く届かないときは従来どおりクレジットで実行する", () => {
+      setKey();
+      run(server);
+      expect(calls()[0]).toMatch(/^sk-test\|/);
+    });
   });
 });

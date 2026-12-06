@@ -1,3 +1,12 @@
+import {
+  API_CREDIT_MODE_DEFAULT,
+  type ApiCreditDecision,
+  type ApiCreditMode,
+  decideApiCreditUse,
+  parseApiCreditMode,
+} from "@/lib/claude/credit-policy";
+import { peekClaudeUsage } from "@/lib/claude/usage";
+import { db } from "@/lib/db";
 import { readSharedTokenValue } from "@/lib/shared-token-reader";
 
 /**
@@ -31,9 +40,41 @@ export async function classifyCreditFailure(response: Response): Promise<"unavai
   return /credit balance|billing/i.test(body) ? "unavailable" : null;
 }
 
+/** 画面で選んだ使いどころ（#6011）。読めなければ従来どおり`always` */
+export async function readApiCreditMode(): Promise<ApiCreditMode> {
+  const setting = await db.appSetting
+    .findUnique({ where: { id: 1 }, select: { claudeCreditMode: true } })
+    .catch(() => null);
+  return parseApiCreditMode(setting?.claudeCreditMode) ?? API_CREDIT_MODE_DEFAULT;
+}
+
+export type ApiCreditPolicy = {
+  mode: ApiCreditMode;
+  /** 共有トークン画面に`CLAUDE_CREDIT_API_KEY`があるか（サブPCのキーファイルは見えない） */
+  keyRegistered: boolean;
+  decision: ApiCreditDecision;
+  /** 判定に使った枠の値を取得した時刻（epoch ms）。まだ一度も取れていなければnull */
+  usageFetchedAt: number | null;
+};
+
+/** いまの使いどころと判定（#6011）。枠の値は最後に見たものを読むだけで、探りは送らない */
+export async function readApiCreditPolicy(nowMs: number = Date.now()): Promise<ApiCreditPolicy> {
+  const [mode, key] = await Promise.all([
+    readApiCreditMode(),
+    readSharedTokenValue(CLAUDE_CREDIT_TOKEN_NAME).catch(() => null),
+  ]);
+  const usage = peekClaudeUsage();
+  return {
+    mode,
+    keyRegistered: Boolean(key?.trim()),
+    decision: decideApiCreditUse({ mode, usage, nowMs }),
+    usageFetchedAt: usage?.fetchedAt ?? null,
+  };
+}
+
 /**
  * クレジットのキーで`send`を呼ぶ。**`null`はサブスク枠で送るべきとき**（未登録・見送り中・
- * クレジットで送れなかった）。通信の失敗・時間切れは従来どおり例外のまま返す。
+ * 使いどころの判定でサブスク枠になった・クレジットで送れなかった）。通信の失敗・時間切れは従来どおり例外のまま返す。
  */
 export async function fetchWithApiCredit(
   send: (apiKey: string) => Promise<Response>,
@@ -42,6 +83,9 @@ export async function fetchWithApiCredit(
   if (now() < unavailableUntil) return null;
   const key = (await readSharedTokenValue(CLAUDE_CREDIT_TOKEN_NAME))?.trim();
   if (!key) return null;
+  // 画面で選んだ使いどころ（#6011）。サブスク枠で送るときはキーを使わない
+  const decision = decideApiCreditUse({ mode: await readApiCreditMode(), usage: peekClaudeUsage(), nowMs: now() });
+  if (!decision.use) return null;
 
   const response = await send(key);
   const failure = await classifyCreditFailure(response);
