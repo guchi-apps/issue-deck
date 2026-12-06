@@ -128,7 +128,7 @@ describe("AgentBulkControlPanel", () => {
         dispatch={makeDispatch({ agentPause: { claude: "usage_limit", codex: null } })}
       />,
     );
-    expect(screen.getByText("停止中（自動）")).not.toBeNull();
+    expect(screen.getByText("自動停止")).not.toBeNull();
   });
 
   it("手動で一時停止中なら理由付きのチップを出す", () => {
@@ -137,7 +137,7 @@ describe("AgentBulkControlPanel", () => {
         dispatch={makeDispatch({ agentPause: { claude: null, codex: "manual" } })}
       />,
     );
-    expect(screen.getByText("停止中（手動）")).not.toBeNull();
+    expect(screen.getByText("手動停止")).not.toBeNull();
   });
 
   it("稼働中にトグルを押すと確認ダイアログが出て、確定すると一時停止と対象セッションへの中断を送る", async () => {
