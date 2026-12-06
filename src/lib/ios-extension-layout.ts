@@ -1,0 +1,140 @@
+/**
+ * iOS拡張の配置イメージ図のデータ（#6014）。画面からも読む純関数だけを置く。
+ *
+ * 図の中身はAIがSwiftソースから推定した**決まった形の部品**（`IosPreviewBlock`）で受け取り、
+ * 描画はこちらのコンポーネントが行う。AIの出力をHTMLとして画面へ入れない。
+ */
+import { isWatchExtensionPath, type IosExtensionFeature } from "@/lib/ios-extensions";
+
+export const IOS_PREVIEW_SURFACES = [
+  "systemSmall",
+  "systemMedium",
+  "systemLarge",
+  "systemExtraLarge",
+  "accessoryInline",
+  "accessoryCircular",
+  "accessoryRectangular",
+  "accessoryCorner",
+  "liveActivity",
+  "dynamicIsland",
+  "control",
+] as const;
+export type IosPreviewSurface = (typeof IOS_PREVIEW_SURFACES)[number];
+
+export const IOS_PREVIEW_SURFACE_LABELS: Record<IosPreviewSurface, string> = {
+  systemSmall: "小",
+  systemMedium: "中",
+  systemLarge: "大",
+  systemExtraLarge: "特大",
+  accessoryInline: "日付の行",
+  accessoryCircular: "丸型",
+  accessoryRectangular: "横長",
+  accessoryCorner: "角",
+  liveActivity: "ライブアクティビティ",
+  dynamicIsland: "Dynamic Island",
+  control: "コントロール",
+};
+
+export const IOS_PREVIEW_SCREENS = ["home", "lock", "island", "control", "watch"] as const;
+export type IosPreviewScreen = (typeof IOS_PREVIEW_SCREENS)[number];
+
+export const IOS_PREVIEW_SCREEN_LABELS: Record<IosPreviewScreen, string> = {
+  home: "ホーム画面",
+  lock: "ロック画面",
+  island: "Dynamic Island",
+  control: "コントロールセンター",
+  watch: "Apple Watch",
+};
+
+export type IosPreviewSlot = { screen: IosPreviewScreen; surface: IosPreviewSurface };
+
+/**
+ * 1つの機能が置ける場所と形。対応サイズが読めないものは代表の形で描き、`estimated`を立てる
+ */
+export function iosFeatureSlots(feature: IosExtensionFeature): { slots: IosPreviewSlot[]; estimated: boolean } {
+  const watch = isWatchExtensionPath(feature.path);
+  const slots: IosPreviewSlot[] = [];
+  let estimated = false;
+  const add = (screen: IosPreviewScreen, surface: IosPreviewSurface) => slots.push({ screen, surface });
+
+  for (const placement of feature.placements) {
+    if (placement.kind === "control") add("control", "control");
+    else if (placement.kind === "live-activity") {
+      add("lock", "liveActivity");
+      add("island", "dynamicIsland");
+    } else {
+      let families = IOS_PREVIEW_SURFACES.filter((surface) => placement.families.includes(surface));
+      if (families.length === 0) {
+        estimated = true;
+        families = placement.kind === "widget" ? ["systemSmall", "systemMedium", "systemLarge"] : ["accessoryRectangular"];
+      }
+      for (const family of families) {
+        add(watch ? "watch" : family.startsWith("system") ? "home" : "lock", family);
+      }
+    }
+  }
+
+  slots.sort(
+    (a, b) =>
+      IOS_PREVIEW_SCREENS.indexOf(a.screen) - IOS_PREVIEW_SCREENS.indexOf(b.screen) ||
+      IOS_PREVIEW_SURFACES.indexOf(a.surface) - IOS_PREVIEW_SURFACES.indexOf(b.surface),
+  );
+  return { slots, estimated };
+}
+
+export const IOS_PREVIEW_BLOCK_TYPES = ["title", "text", "value", "row", "bar", "button", "divider"] as const;
+export type IosPreviewBlockType = (typeof IOS_PREVIEW_BLOCK_TYPES)[number];
+
+export type IosPreviewBlock = {
+  type: IosPreviewBlockType;
+  label: string;
+  value: string;
+  /** `bar`の塗り（0〜100） */
+  percent: number | null;
+};
+
+export type IosWidgetPreview = {
+  /** 何を表示する機能かの短い説明 */
+  summary: string;
+  surfaces: { surface: IosPreviewSurface; text: string; blocks: IosPreviewBlock[] }[];
+};
+
+/** 保存した図と、その後ソースが変わったか */
+export type StoredIosWidgetPreview = { preview: IosWidgetPreview; generatedAt: string; stale: boolean };
+
+const MAX_BLOCKS = 14;
+
+function clip(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function parseBlock(value: unknown): IosPreviewBlock | null {
+  if (!value || typeof value !== "object") return null;
+  const block = value as Record<string, unknown>;
+  const type = IOS_PREVIEW_BLOCK_TYPES.find((candidate) => candidate === block.type);
+  if (!type) return null;
+  const percent =
+    typeof block.percent === "number" && Number.isFinite(block.percent)
+      ? Math.min(100, Math.max(0, block.percent))
+      : null;
+  return { type, label: clip(block.label, 60), value: clip(block.value, 40), percent };
+}
+
+/** AIの応答・保存値を検証して形を揃える。使える図が1つも無ければnull */
+export function parseIosWidgetPreview(value: unknown): IosWidgetPreview | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as { summary?: unknown; surfaces?: unknown };
+  if (!Array.isArray(raw.surfaces)) return null;
+  const surfaces: IosWidgetPreview["surfaces"] = [];
+  for (const entry of raw.surfaces as Record<string, unknown>[]) {
+    const surface = IOS_PREVIEW_SURFACES.find((candidate) => candidate === entry?.surface);
+    if (!surface || surfaces.some((existing) => existing.surface === surface)) continue;
+    const blocks = (Array.isArray(entry.blocks) ? entry.blocks : [])
+      .map(parseBlock)
+      .filter((block): block is IosPreviewBlock => block !== null)
+      .slice(0, MAX_BLOCKS);
+    if (blocks.length === 0) continue;
+    surfaces.push({ surface, text: clip(entry.text, 160), blocks });
+  }
+  return surfaces.length > 0 ? { summary: clip(raw.summary, 200), surfaces } : null;
+}

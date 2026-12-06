@@ -23,14 +23,15 @@ import {
   buildIosExtensionIssue,
   IOS_EXTENSION_KINDS,
   IOS_EXTENSION_KIND_LABELS,
-  type IosExtension,
+  iosPlacementLabel,
+  type IosExtensionFeature,
   type IosExtensionKind,
 } from "@/lib/ios-extensions";
 
 export type IosExtensionIssueTarget = {
   repositoryFullName: string;
   /** 編集依頼のときだけ。追加のときはnull */
-  extension: IosExtension | null;
+  feature: IosExtensionFeature | null;
 };
 
 /** 起票後の「実装を開始」（`StartImplementationDialog`）に渡す値。作成フォームと同じもの */
@@ -93,7 +94,7 @@ export function IosExtensionIssueDialog({
         >
           {target && (
             <DialogForm
-              key={`${target.repositoryFullName}:${target.extension?.path}:${target.extension?.name}`}
+              key={`${target.repositoryFullName}:${target.feature?.key}`}
               target={target}
               repositories={repositories}
               start={start}
@@ -154,9 +155,11 @@ function DialogForm({
   onClose: () => void;
   onCreatedAndStart: (issue: Issue) => void;
 }) {
-  const isEdit = target.extension !== null;
+  const isEdit = target.feature !== null;
   const [repositoryFullName, setRepositoryFullName] = useState(target.repositoryFullName);
-  const [kind, setKind] = useState<IosExtensionKind>(target.extension?.kind ?? "widget");
+  // 追加は1つを選ぶ。編集はその機能の置き場所を複数選べる（#6014。初期状態は全選択）
+  const placementKinds = [...new Set(target.feature?.placements.map((placement) => placement.kind) ?? [])];
+  const [kinds, setKinds] = useState<IosExtensionKind[]>(isEdit ? placementKinds : ["widget"]);
   const [description, setDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -169,8 +172,8 @@ function DialogForm({
   const draft = buildIosExtensionIssue({
     mode: isEdit ? "edit" : "add",
     repositoryFullName,
-    kind,
-    target: target.extension ?? undefined,
+    kinds,
+    target: target.feature ?? undefined,
     description,
   });
 
@@ -194,7 +197,7 @@ function DialogForm({
     }
   }
 
-  const submitDisabled = isSubmitting || isImageUploading;
+  const submitDisabled = isSubmitting || isImageUploading || kinds.length === 0;
 
   return (
     <>
@@ -212,18 +215,33 @@ function DialogForm({
               </select>
             </label>
           )}
-          <fieldset className="space-y-1" disabled={isEdit}>
-            <legend className="text-xs text-muted-foreground">種類</legend>
+          {target.feature && (
+            <p className="text-xs break-all text-muted-foreground">
+              {target.feature.displayName ?? target.feature.name}（<span className="font-mono">{target.feature.path}</span>）
+            </p>
+          )}
+          <fieldset className="space-y-1">
+            <legend className="text-xs text-muted-foreground">{isEdit ? "対象の置き場所（複数選べます）" : "種類"}</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {IOS_EXTENSION_KINDS.map((value) => (
+              {(isEdit ? placementKinds : IOS_EXTENSION_KINDS).map((value) => (
                 <label key={value} className="flex items-center gap-1.5">
-                  <input type="radio" name="ios-extension-kind" checked={kind === value} onChange={() => setKind(value)} />
-                  {IOS_EXTENSION_KIND_LABELS[value]}
+                  <input
+                    type={isEdit ? "checkbox" : "radio"}
+                    name="ios-extension-kind"
+                    checked={kinds.includes(value)}
+                    onChange={() =>
+                      setKinds((current) => {
+                        if (!isEdit) return [value];
+                        // 並びは置き場所の順を保つ（起票するタイトルの並びがぶれないように）
+                        return placementKinds.filter((kind) => (kind === value ? !current.includes(kind) : current.includes(kind)));
+                      })
+                    }
+                  />
+                  {isEdit ? iosPlacementLabel(value, target.feature?.path) : IOS_EXTENSION_KIND_LABELS[value]}
                 </label>
               ))}
             </div>
           </fieldset>
-          {target.extension && <p className="font-mono text-xs text-muted-foreground">{target.extension.name}（{target.extension.path}）</p>}
           <div className="space-y-1">
             <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
               <label htmlFor="ios-extension-description" className="flex h-6 items-center text-xs text-muted-foreground">

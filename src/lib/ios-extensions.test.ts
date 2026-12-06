@@ -4,6 +4,8 @@ import {
   buildIosExtensionIssue,
   detectExtensions,
   detectExtensionsInSource,
+  groupIosExtensionFeatures,
+  iosPlacementLabel,
   IOS_EXTENSION_REPOSITORY_NAMES,
   isExtensionCandidatePath, countIosExtensions
 } from "./ios-extensions";
@@ -47,6 +49,54 @@ struct Bundle: WidgetBundle { var body: some Widget { TodayWidget() } }
   });
 });
 
+describe("対応サイズと機能ごとのまとめ（#6014）", () => {
+  it("置き場所ごとのファミリだけを持ち、説明文を読む", () => {
+    const source = WIDGET.replace(".supportedFamilies", '.description("予定を出します")\n      .supportedFamilies');
+    const result = detectExtensionsInSource("W/TodayWidget.swift", source);
+    expect(result.map((e) => [e.kind, e.families])).toEqual([
+      ["lock-screen", ["accessoryRectangular"]],
+      ["widget", ["systemSmall"]],
+    ]);
+    expect(result[0].description).toBe("予定を出します");
+  });
+
+  it("supportedFamiliesの外（#Previewなど）の指定は数えない", () => {
+    const source = `${WIDGET}\n#Preview(as: .systemLarge) { TodayWidget() }\n#Preview(as: .accessoryCircular) { TodayWidget() }\n`;
+    expect(detectExtensionsInSource("W.swift", source).flatMap((e) => e.families)).toEqual([
+      "accessoryRectangular",
+      "systemSmall",
+    ]);
+  });
+
+  it("同じ構造体は1つの機能にまとめ、別の構造体は分ける", () => {
+    const other = "struct Other: Widget {\n var body: some WidgetConfiguration { EmptyWidgetConfiguration() }\n}";
+    const features = groupIosExtensionFeatures(
+      detectExtensions([
+        { path: "W.swift", source: WIDGET },
+        { path: "O.swift", source: other },
+      ]),
+    );
+    expect(features.map((f) => [f.name, f.placements.map((p) => p.kind)])).toEqual([
+      ["Other", ["widget"]],
+      ["TodayWidget", ["widget", "lock-screen"]],
+    ]);
+  });
+
+  it("WatchのパスはApple Watchと呼び、起票は選んだ置き場所をまとめる", () => {
+    expect(iosPlacementLabel("lock-screen", "ios/AppWatchWidget/C.swift")).toBe("Apple Watch");
+    const { title, body } = buildIosExtensionIssue({
+      mode: "edit",
+      repositoryFullName: "guchi-apps/aide-ios",
+      kinds: ["widget", "lock-screen"],
+      target: { name: "TodayWidget", displayName: "今日の予定", path: "W/TodayWidget.swift" },
+      description: "3件表示にする",
+    });
+    expect(title).toBe("iOSウィジェット・ロック画面「今日の予定」を変更する");
+    expect(body).toContain("systemSmall");
+    expect(body).toContain("accessoryCircular");
+  });
+});
+
 describe("detectExtensions / isExtensionCandidatePath", () => {
   it("種類の順に並べる", () => {
     const result = detectExtensions([{ path: "W.swift", source: WIDGET }]);
@@ -65,7 +115,7 @@ describe("buildIosExtensionIssue", () => {
     const { title, body } = buildIosExtensionIssue({
       mode: "add",
       repositoryFullName: "guchi-apps/aide-ios",
-      kind: "live-activity",
+      kinds: ["live-activity"],
       description: "ビルド進捗を出す",
     });
     expect(title).toBe("iOSライブアクティビティを追加する: ビルド進捗を出す");
@@ -77,7 +127,7 @@ describe("buildIosExtensionIssue", () => {
     const { title, body } = buildIosExtensionIssue({
       mode: "edit",
       repositoryFullName: "guchi-apps/aide-ios",
-      kind: "widget",
+      kinds: ["widget"],
       target: { name: "TodayWidget", displayName: "今日の予定", path: "W/TodayWidget.swift" },
       description: "3件表示にする",
     });
@@ -87,10 +137,10 @@ describe("buildIosExtensionIssue", () => {
 
   it("画像だけを添付したときはタイトルへ画像記法を入れない", () => {
     const image = "![image.png](https://example.com/api/issues/images/a.png)";
-    const only = buildIosExtensionIssue({ mode: "add", repositoryFullName: "guchi-apps/aide-ios", kind: "widget", description: image });
+    const only = buildIosExtensionIssue({ mode: "add", repositoryFullName: "guchi-apps/aide-ios", kinds: ["widget"], description: image });
     expect(only.title).toBe("iOSウィジェットを追加する");
     expect(only.body).toContain(image);
-    const withText = buildIosExtensionIssue({ mode: "add", repositoryFullName: "guchi-apps/aide-ios", kind: "widget", description: `天気を出す\n\n${image}` });
+    const withText = buildIosExtensionIssue({ mode: "add", repositoryFullName: "guchi-apps/aide-ios", kinds: ["widget"], description: `天気を出す\n\n${image}` });
     expect(withText.title).toBe("iOSウィジェットを追加する: 天気を出す");
   });
 });
@@ -103,7 +153,14 @@ describe("IOS_EXTENSION_REPOSITORY_NAMES", () => {
 
 describe("countIosExtensions", () => {
   const repository = (length: number, error: string | null = null, incomplete = false) => ({
-    extensions: Array.from({ length }),
+    extensions: Array.from({ length }, (_, index) => ({
+      kind: "widget" as const,
+      name: `W${index}`,
+      displayName: null,
+      path: "W.swift",
+      families: [],
+      description: null,
+    })),
     error,
     incomplete,
   });

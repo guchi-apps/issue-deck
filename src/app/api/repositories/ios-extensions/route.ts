@@ -4,9 +4,16 @@ import { requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { getInstallationToken } from "@/lib/github/app-auth";
-import { GITHUB_API, githubFetch } from "@/lib/github/request";
+import { parseIosWidgetPreview, type StoredIosWidgetPreview } from "@/lib/ios-extension-layout";
+import {
+  fetchRepositoryTree,
+  fetchSources,
+  iosPreviewFeatureHash,
+  iosPreviewSourceHash,
+} from "@/lib/ios-extension-sources";
 import {
   detectExtensions,
+  groupIosExtensionFeatures,
   IOS_EXTENSION_REPOSITORY_NAMES,
   isExtensionCandidatePath,
   type IosExtension,
@@ -17,6 +24,7 @@ import {
  * リポジトリのデフォルトブランチのツリーから拡張らしいSwiftファイルを選び、宣言から種類を推定する。
  * 結果は5分キャッシュする（`?refresh=1`で取り直す）。件数だけが要る呼び出し（`?summary=1`。
  * アプリを開くたびに呼ぶ。#6015）は1時間までキャッシュを使う。
+ * 保存済みの中身の図（#6014）はキャッシュせず毎回DBから足す。
  */
 const CACHE_TTL_MS = 5 * 60_000;
 const SUMMARY_CACHE_TTL_MS = 60 * 60_000;
@@ -32,6 +40,8 @@ type RepositoryResult = {
   error: string | null;
   /** 読めなかったSwiftファイルがあり、検出が欠けているか */
   incomplete: boolean;
+  /** 機能ごとの図の元ソースの版（キーは`iosFeatureKey`） */
+  sourceHashes: Record<string, string>;
 };
 
 /** Blobの中身はSHAが同じなら変わらないため、前回の走査で読んだぶんは取り直さない（#6015） */
@@ -43,54 +53,65 @@ export function GET(request: NextRequest) {
   return withGithubApiFeature("ios_extensions", () => handleGET(request));
 }
 
-async function getJson<T>(url: string, token: string): Promise<T | null> {
-  const res = await githubFetch(url, token);
-  if (!res.ok) return null;
-  return (await res.json()) as T;
-}
-
 async function scanRepository(
   token: string,
   fullName: string,
   defaultBranch: string,
-): Promise<Pick<RepositoryResult, "extensions" | "scannedFiles" | "truncated" | "error" | "incomplete">> {
-  const base = `${GITHUB_API}/repos/${fullName}`;
-  const tree = await getJson<{ truncated?: boolean; tree: { path: string; type: string; sha: string }[] }>(
-    `${base}/git/trees/${encodeURIComponent(defaultBranch)}?recursive=1`,
-    token,
-  );
+): Promise<Pick<RepositoryResult, "extensions" | "scannedFiles" | "truncated" | "error" | "incomplete" | "sourceHashes">> {
+  const tree = await fetchRepositoryTree(token, fullName, defaultBranch);
   if (!tree) {
-    return { extensions: [], scannedFiles: 0, truncated: false, incomplete: true, error: "ツリーを取得できませんでした" };
+    return {
+      extensions: [],
+      scannedFiles: 0,
+      truncated: false,
+      incomplete: true,
+      error: "ツリーを取得できませんでした",
+      sourceHashes: {},
+    };
   }
 
   const candidates = tree.tree.filter((entry) => entry.type === "blob" && isExtensionCandidatePath(entry.path));
   const selected = candidates.slice(0, MAX_FILES);
-  const previous = blobCache.get(fullName);
   // 今回の候補だけを残して作り直す（消えたファイルの中身を持ち続けない）
   const sources = new Map<string, string>();
-  const files = await Promise.all(
-    selected.map(async (entry) => {
-      const known = previous?.get(entry.sha);
-      if (known !== undefined) {
-        sources.set(entry.sha, known);
-        return { path: entry.path, source: known };
-      }
-      const blob = await getJson<{ content: string; encoding: string }>(`${base}/git/blobs/${entry.sha}`, token);
-      if (!blob || blob.encoding !== "base64") return null;
-      const source = Buffer.from(blob.content, "base64").toString("utf8");
-      sources.set(entry.sha, source);
-      return { path: entry.path, source };
-    }),
-  );
+  const files = await fetchSources(token, fullName, selected, { previous: blobCache.get(fullName), next: sources });
   blobCache.set(fullName, sources);
+  const extensions = detectExtensions(files);
 
   return {
-    extensions: detectExtensions(files.filter((file): file is { path: string; source: string } => file !== null)),
+    extensions,
     scannedFiles: selected.length,
     truncated: Boolean(tree.truncated) || candidates.length > MAX_FILES,
-    incomplete: files.includes(null),
+    incomplete: files.length < selected.length,
     error: null,
+    sourceHashes: Object.fromEntries(
+      groupIosExtensionFeatures(extensions).map((feature) => [feature.key, iosPreviewSourceHash(tree.tree, feature.path)]),
+    ),
   };
+}
+
+/** 保存済みの図を機能のキーで引けるようにする。読めなくても一覧は出す */
+async function loadPreviews(
+  repositoryId: string,
+  result: RepositoryResult,
+): Promise<Record<string, StoredIosWidgetPreview>> {
+  const rows = await db.iosWidgetPreview.findMany({ where: { repositoryId } }).catch((error) => {
+    console.error(`[GET /api/repositories/ios-extensions] preview ${result.fullName}:`, error);
+    return [];
+  });
+  const byHash = new Map(rows.map((row) => [row.featureHash, row]));
+  const previews: Record<string, StoredIosWidgetPreview> = {};
+  for (const feature of groupIosExtensionFeatures(result.extensions)) {
+    const row = byHash.get(iosPreviewFeatureHash(feature.path, feature.name));
+    const preview = row ? parseIosWidgetPreview(row.preview) : null;
+    if (!row || !preview) continue;
+    previews[feature.key] = {
+      preview,
+      generatedAt: row.generatedAt.toISOString(),
+      stale: row.sourceHash !== result.sourceHashes[feature.key],
+    };
+  }
+  return previews;
 }
 
 async function handleGET(request: NextRequest) {
@@ -134,6 +155,7 @@ async function handleGET(request: NextRequest) {
           truncated: false,
           incomplete: true,
           error: "拡張を取得できませんでした",
+          sourceHashes: {},
         };
       }
       // 失敗・欠けは保持しない（次の表示で取り直す）
@@ -143,5 +165,12 @@ async function handleGET(request: NextRequest) {
     }),
   );
 
-  return NextResponse.json({ repositories: results });
+  const withPreviews = await Promise.all(
+    results.map(async ({ sourceHashes, ...result }, index) => ({
+      ...result,
+      previews: await loadPreviews(unique[index].id, { ...result, sourceHashes }),
+    })),
+  );
+
+  return NextResponse.json({ repositories: withPreviews });
 }
