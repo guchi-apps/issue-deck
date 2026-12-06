@@ -168,7 +168,24 @@ const CAR_CARE: WebviewIosRepository = {
   launchUrl: "https://car.gucchii.com/",
 };
 
+/** status-hub。ios/配下のStatusHubをTestFlightへ自動配信する（status-hub#764・#772）。Mac miniのチェックアウトは`~/apps/status-hub` */
+const STATUS_HUB: WebviewIosRepository = {
+  appLabel: "status-hub",
+  xcodeProjectPath: "ios/StatusHub.xcodeproj",
+  command:
+    "cd ~/apps/status-hub &&\ngit status --short &&\ngit switch develop &&\ngit pull --ff-only origin develop &&\nopen ios/StatusHub.xcodeproj",
+  setupReferences: [
+    {
+      label: "ios/README.md",
+      url: "https://github.com/guchi-apps/status-hub/blob/develop/ios/README.md",
+    },
+  ],
+  // Associated Domains（AASA）は使わない（ios/README.md）。ブラウザで開く
+  launchUrl: "https://admin.gucchii.com/",
+};
+
 const WEBVIEW_IOS_REPOSITORIES: Readonly<Record<string, WebviewIosRepository>> = {
+  "guchi-apps/status-hub": STATUS_HUB,
   "guchi-apps/work-relay": WORK_RELAY,
   "guchi-apps/kurashio": KURASHIO,
   "guchi-apps/myroom": KURASHIO,
