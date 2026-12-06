@@ -10,6 +10,7 @@ import {
   fetchSources,
   iosPreviewFeatureHash,
   iosPreviewSourceHash,
+  isIosPreviewStale,
 } from "@/lib/ios-extension-sources";
 import {
   detectExtensions,
@@ -42,6 +43,8 @@ type RepositoryResult = {
   incomplete: boolean;
   /** 機能ごとの図の元ソースの版（キーは`iosFeatureKey`） */
   sourceHashes: Record<string, string>;
+  /** 走査を始めた時刻。これより後に作った図は`sourceHashes`と比べない */
+  scanStartedAt: number;
 };
 
 /** Blobの中身はSHAが同じなら変わらないため、前回の走査で読んだぶんは取り直さない（#6015） */
@@ -108,7 +111,7 @@ async function loadPreviews(
     previews[feature.key] = {
       preview,
       generatedAt: row.generatedAt.toISOString(),
-      stale: row.sourceHash !== result.sourceHashes[feature.key],
+      stale: isIosPreviewStale(row, { sourceHash: result.sourceHashes[feature.key], startedAt: result.scanStartedAt }),
     };
   }
   return previews;
@@ -141,10 +144,11 @@ async function handleGET(request: NextRequest) {
       if (!refresh && cached && Date.now() - cached.at < ttl) return cached.value;
 
       let value: RepositoryResult;
+      const scanStartedAt = Date.now();
       try {
         const token = await getInstallationToken(repository.installation.installationId);
         const scanned = await scanRepository(token, repository.fullName, repository.defaultBranch);
-        value = { fullName: repository.fullName, htmlUrl: repository.htmlUrl, ...scanned };
+        value = { fullName: repository.fullName, htmlUrl: repository.htmlUrl, scanStartedAt, ...scanned };
       } catch (error) {
         console.error(`[GET /api/repositories/ios-extensions] ${repository.fullName}:`, error);
         value = {
@@ -156,6 +160,7 @@ async function handleGET(request: NextRequest) {
           incomplete: true,
           error: "拡張を取得できませんでした",
           sourceHashes: {},
+          scanStartedAt,
         };
       }
       // 失敗・欠けは保持しない（次の表示で取り直す）
@@ -166,10 +171,12 @@ async function handleGET(request: NextRequest) {
   );
 
   const withPreviews = await Promise.all(
-    results.map(async ({ sourceHashes, ...result }, index) => ({
-      ...result,
-      previews: await loadPreviews(unique[index].id, { ...result, sourceHashes }),
-    })),
+    results.map(async (scan, index) => {
+      const previews = await loadPreviews(unique[index].id, scan);
+      // 図の判定にだけ使う値は応答へ出さない
+      const { sourceHashes: _hashes, scanStartedAt: _startedAt, ...result } = scan;
+      return { ...result, previews };
+    }),
   );
 
   return NextResponse.json({ repositories: withPreviews });

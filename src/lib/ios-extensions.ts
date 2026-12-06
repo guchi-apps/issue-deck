@@ -65,9 +65,16 @@ export function groupIosExtensionFeatures(extensions: IosExtension[]): IosExtens
   return [...features.values()];
 }
 
-/** Apple Watch向けかどうか。ソースからは確かめられないため、パスの`Watch`で推定する（#6014） */
+const WATCH_WORDS = new Set(["watch", "watchos", "applewatch"]);
+
+/**
+ * Apple Watch向けかどうか。ソースからは確かめられないため、パスの`Watch`で推定する（#6014）。
+ * 部分一致だと`Stopwatch`・`Watchlist`まで拾うので、キャメルケースと記号で区切った単語で見る（#6033）
+ */
 export function isWatchExtensionPath(path: string): boolean {
-  return /watch/i.test(path);
+  const words = (path.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g) ?? []).map((word) => word.toLowerCase());
+  // `StopWatch`・`WatchList`と書かれた名前は腕時計向けではない
+  return words.some((word, index) => WATCH_WORDS.has(word) && words[index - 1] !== "stop" && words[index + 1] !== "list");
 }
 
 /** 置き場所の表示名。Watchのコンプリケーションは`accessory*`なのでロック画面と区別する */

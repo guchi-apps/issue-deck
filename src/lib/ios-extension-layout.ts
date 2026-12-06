@@ -55,7 +55,9 @@ export function iosFeatureSlots(feature: IosExtensionFeature): { slots: IosPrevi
   const watch = isWatchExtensionPath(feature.path);
   const slots: IosPreviewSlot[] = [];
   let estimated = false;
-  const add = (screen: IosPreviewScreen, surface: IosPreviewSurface) => slots.push({ screen, surface });
+  const add = (screen: IosPreviewScreen, surface: IosPreviewSurface) => {
+    if (!slots.some((slot) => slot.screen === screen && slot.surface === surface)) slots.push({ screen, surface });
+  };
 
   for (const placement of feature.placements) {
     if (placement.kind === "control") add("control", "control");
@@ -66,7 +68,9 @@ export function iosFeatureSlots(feature: IosExtensionFeature): { slots: IosPrevi
       let families = IOS_PREVIEW_SURFACES.filter((surface) => placement.families.includes(surface));
       if (families.length === 0) {
         estimated = true;
-        families = placement.kind === "widget" ? ["systemSmall", "systemMedium", "systemLarge"] : ["accessoryRectangular"];
+        // Apple Watchには`system*`の形が無いので、種類に関係なくaccessoryで描く（#6033）
+        families =
+          placement.kind === "widget" && !watch ? ["systemSmall", "systemMedium", "systemLarge"] : ["accessoryRectangular"];
       }
       for (const family of families) {
         add(watch ? "watch" : family.startsWith("system") ? "home" : "lock", family);

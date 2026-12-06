@@ -26,6 +26,12 @@ describe("iosFeatureSlots", () => {
     expect(slots).toEqual([{ screen: "watch", surface: "accessoryCircular" }]);
   });
 
+  it("Watchで対応サイズの指定が無ければaccessoryで描く", () => {
+    const { slots, estimated } = iosFeatureSlots(feature("ios/AppWatchWidget/W.swift", ""));
+    expect(slots).toEqual([{ screen: "watch", surface: "accessoryRectangular" }]);
+    expect(estimated).toBe(true);
+  });
+
   it("対応サイズの指定が無ければ代表の形で描き、推定とする", () => {
     const { slots, estimated } = iosFeatureSlots(feature("W.swift", ""));
     expect(slots.map((slot) => slot.surface)).toEqual(["systemSmall", "systemMedium", "systemLarge"]);
