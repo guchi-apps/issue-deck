@@ -1676,9 +1676,8 @@ pollerは1巡の入口で集めた`metrics`を見て、メモリ・SWAPの使用
 [`scripts/lib/launch-hold.sh`](../../scripts/lib/launch-hold.sh)の`resolve_launch_hold`が持つ。
 
 - **閾値は`dispatch.env`の設定値**（`DISPATCH_MEMORY_HOLD_PERCENT`・既定85、
-  `DISPATCH_SWAP_HOLD_PERCENT`・省略時はLinuxが50・macOSが80、`DISPATCH_CPU_HOLD_PERCENT`・既定90。
-  いずれも**0で無効**。#5591でCPUを足し、macOSのSWAPを緩めた。macOSのSWAPは動的ファイルで総量が
-  小さく、50%だと2GiB中1.2GiBでも止まるため）。コードに埋め込まないのは
+  `DISPATCH_SWAP_HOLD_PERCENT`・省略時はLinuxが50・macOSが0、`DISPATCH_CPU_HOLD_PERCENT`・既定90。
+  いずれも**0で無効**。#5591でCPUを足した）。コードに埋め込まないのは
   `DISPATCH_MAX_SESSIONS`と同じ理由で、ホストの搭載メモリで決まる値だから（#1176）
 - **メモリの既定85%は、画面の使用率が赤くなる境目**（`host-metrics.ts`の`CRITICAL_PERCENT`）
   に合わせてある。見た目の警告と実際の見送りを同じ線に置くためで、別の値にすると
@@ -1695,6 +1694,11 @@ pollerは1巡の入口で集めた`metrics`を見て、メモリ・SWAPの使用
 - **見送った項目は画面でメーターが赤になる**（#5591。`describeDispatchHostMetrics`が申告された
   `launchHold.reason`の行を`critical`へ上げる。閾値は持たず判定し直さない）。使用率だけの色
   （60%橙・85%赤）では、上限50%で止まっていても橙のままで理由が読めなかった
+- **macOSはSWAPでは見送らない**（#6050）。SWAPへ退避したページは、そのプロセスが終わるまで解放されない。
+  待機中のセッションは長く残るため、逼迫が解消してもSWAP使用率は高止まりし、**新規起動を止めても減らない**。
+  #5591でmacOSの既定を80%に緩めた後も、上限に届くと起動が止まり続けた。macOSのSWAPは動的ファイルで
+  総量も増減し、使用率は今の逼迫を表さない。今の逼迫はメモリ使用率（アクティブ＋Wired＋圧縮）に出るので、
+  メモリの85%で受ける。Linuxは固定サイズのSWAPで高止まりの報告が無いため50%のまま
 - **複数超えていれば理由はメモリ→CPU→SWAPの順。** SWAPが増えるのはメモリが足りなくなった結果なので、
   原因の側を出した方が読み手の次の行動（何を畳むか）に繋がる
 - **SWAPを持たないホスト（総量0）ではSWAPを見ない。** 割合を出せず、0%として扱うと
@@ -2541,7 +2545,7 @@ tmuxセッションが立った時点で`succeeded`になるため、**10本走�
 ふだんの使用は低い。2026-10-02の実測（12本稼働）は、メモリ使用5GiB・空き8GiB・load average 7。
 **本数そのものより、重い作業の重なりと開発サーバーの常駐が律速**で、本数を増やすと最悪値だけが悪化する。
 
-**動的化は、一部すでに入っている。** メモリ85%・SWAP50%以上で起動を見送る（`scripts/lib/launch-hold.sh`・#2095）。
+**動的化は、一部すでに入っている。** メモリ85%・SWAP50%（macOSはSWAPを見ない）以上で起動を見送る（`scripts/lib/launch-hold.sh`・#2095）。
 つまり現状は「天井は固定、実際の空きで蓋をする」形で、**天井を上げても、逼迫時は新規起動が止まる**ので
 最悪値の側は#2095が受ける（受けきれない分は`earlyoom`が`next-server`を落とす）。
 

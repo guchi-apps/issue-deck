@@ -22,13 +22,19 @@ import type { ConnectedRepository } from "@/types/repository";
 import {
   buildIosExtensionIssue,
   DEFAULT_IOS_WIDGET_SIZES,
+  DEFAULT_WATCH_COMPLICATION_SHAPES,
   IOS_EXTENSION_KINDS,
   IOS_EXTENSION_KIND_LABELS,
   IOS_WIDGET_SIZES,
   iosPlacementLabel,
+  WATCH_COMPLICATION_SHAPES,
+  WATCH_EXTENSION_KINDS,
   type IosExtensionFeature,
   type IosExtensionKind,
+  type IosExtensionPlatform,
   type IosWidgetSizeFamily,
+  type WatchComplicationFamily,
+  type WatchExtensionKind,
 } from "@/lib/ios-extensions";
 import { cn } from "@/lib/utils";
 
@@ -155,6 +161,32 @@ const SIZE_SHAPES: Record<IosWidgetSizeFamily, string> = {
   systemExtraLarge: "h-6 w-12",
 };
 
+/** Apple Watchの種類の絵。腕時計の枠の中に、その表示方法の形を置く（#6043） */
+const WATCH_GLYPHS: Record<WatchExtensionKind, string[]> = {
+  complication: ["left-[3px] top-[3px] size-1.5 rounded-full", "left-[3px] bottom-[3px] h-[5px] w-3.5"],
+  "smart-stack": ["left-[3px] top-1 h-2 w-3.5", "left-[3px] top-3.5 h-[5px] w-3.5 opacity-50"],
+  "live-activity": ["left-[3px] top-1 h-2.5 w-3.5 rounded-[4px]"],
+  control: ["left-[3px] top-1 size-1.5 rounded-full", "left-[11px] top-1 size-1.5 rounded-full", "left-[3px] top-3 size-1.5 rounded-full"],
+  app: ["left-[5px] top-[5px] size-1 rounded-full", "left-[11px] top-[5px] size-1 rounded-full", "left-[5px] top-3 size-1 rounded-full", "left-[11px] top-3 size-1 rounded-full"],
+  notification: ["left-[3px] top-1.5 h-[3px] w-3.5", "left-[3px] top-[11px] h-[3px] w-2.5"],
+};
+
+/** 文字盤の形の絵 */
+const WATCH_SHAPE_GLYPHS: Record<WatchComplicationFamily, string> = {
+  accessoryCircular: "size-[18px] rounded-full bg-current",
+  accessoryCorner: "size-[18px] rounded-tl-[18px] border-t-4 border-l-4 border-current",
+  accessoryRectangular: "h-3.5 w-[30px] rounded-[3px] bg-current",
+  accessoryInline: "h-1 w-[30px] rounded-sm bg-current",
+};
+
+/** 選択カード（チェックボックス・ラジオを隠してカード全体で選ぶ）の枠 */
+function choiceCardClass(checked: boolean) {
+  return cn(
+    "relative flex cursor-pointer flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 text-center leading-tight has-focus-visible:ring-2 has-focus-visible:ring-ring",
+    checked ? "border-foreground bg-muted ring-1 ring-foreground" : "hover:bg-muted/50",
+  );
+}
+
 function DialogForm({
   target,
   repositories,
@@ -175,7 +207,13 @@ function DialogForm({
   const [kinds, setKinds] = useState<IosExtensionKind[]>(isEdit ? placementKinds : ["widget"]);
   // 追加でウィジェットを選んだときだけ出るサイズ欄（#6036）。複数選べて、初期は小・中・大
   const [sizes, setSizes] = useState<IosWidgetSizeFamily[]>(DEFAULT_IOS_WIDGET_SIZES);
-  const showSizes = !isEdit && kinds.includes("widget");
+  // 追加の対象（#6043）。編集は検出した置き場所を選ぶだけなので切り替えを出さない
+  const [platform, setPlatform] = useState<IosExtensionPlatform>("iphone");
+  const isWatch = !isEdit && platform === "watch";
+  const [watchKind, setWatchKind] = useState<WatchExtensionKind>("complication");
+  const [watchShapes, setWatchShapes] = useState<WatchComplicationFamily[]>(DEFAULT_WATCH_COMPLICATION_SHAPES);
+  const showWatchShapes = isWatch && watchKind === "complication";
+  const showSizes = !isEdit && !isWatch && kinds.includes("widget");
   const [description, setDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -192,6 +230,9 @@ function DialogForm({
     target: target.feature ?? undefined,
     description,
     sizes,
+    platform: isEdit ? undefined : platform,
+    watchKind,
+    watchShapes,
   });
 
   async function submit(startAfter: boolean) {
@@ -214,7 +255,10 @@ function DialogForm({
     }
   }
 
-  const submitDisabled = isSubmitting || isImageUploading || kinds.length === 0 || (showSizes && sizes.length === 0);
+  const submitDisabled =
+    isSubmitting ||
+    isImageUploading ||
+    (isWatch ? showWatchShapes && watchShapes.length === 0 : kinds.length === 0 || (showSizes && sizes.length === 0));
 
   return (
     <>
@@ -237,28 +281,134 @@ function DialogForm({
               {target.feature.displayName ?? target.feature.name}（<span className="font-mono">{target.feature.path}</span>）
             </p>
           )}
-          <fieldset className="space-y-1">
-            <legend className="text-xs text-muted-foreground">{isEdit ? "対象の置き場所（複数選べます）" : "種類"}</legend>
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {(isEdit ? placementKinds : IOS_EXTENSION_KINDS).map((value) => (
-                <label key={value} className="flex items-center gap-1.5">
-                  <input
-                    type={isEdit ? "checkbox" : "radio"}
-                    name="ios-extension-kind"
-                    checked={kinds.includes(value)}
-                    onChange={() =>
-                      setKinds((current) => {
-                        if (!isEdit) return [value];
-                        // 並びは置き場所の順を保つ（起票するタイトルの並びがぶれないように）
-                        return placementKinds.filter((kind) => (kind === value ? !current.includes(kind) : current.includes(kind)));
-                      })
-                    }
-                  />
-                  {isEdit ? iosPlacementLabel(value, target.feature?.path) : IOS_EXTENSION_KIND_LABELS[value]}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          {!isEdit && (
+            <fieldset className="space-y-1">
+              <legend className="text-xs text-muted-foreground">対象</legend>
+              <div className="grid grid-cols-2 gap-1 rounded-lg border p-0.5">
+                {(
+                  [
+                    ["iphone", "iPhone・iPad"],
+                    ["watch", "Apple Watch"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label
+                    key={value}
+                    className={cn(
+                      "cursor-pointer rounded-md py-1 text-center text-xs has-focus-visible:ring-2 has-focus-visible:ring-ring",
+                      platform === value ? "bg-foreground font-semibold text-background" : "hover:bg-muted/50",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      className="sr-only"
+                      name="ios-extension-platform"
+                      checked={platform === value}
+                      onChange={() => setPlatform(value)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {isWatch && (
+            <fieldset className="space-y-1">
+              <legend className="text-xs text-muted-foreground">種類</legend>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {WATCH_EXTENSION_KINDS.map((item) => {
+                  const checked = watchKind === item.kind;
+                  return (
+                    <label key={item.kind} className={choiceCardClass(checked)}>
+                      <input
+                        type="radio"
+                        className="sr-only"
+                        name="ios-extension-watch-kind"
+                        checked={checked}
+                        onChange={() => setWatchKind(item.kind)}
+                      />
+                      {checked && <span aria-hidden className="absolute top-0.5 right-1.5 text-[11px] font-bold">✓</span>}
+                      <span aria-hidden className="flex h-9 items-center">
+                        <span
+                          className={cn(
+                            "relative block h-[29px] w-6 rounded-[7px] border-2",
+                            checked ? "border-foreground text-foreground/80" : "border-muted-foreground/50 text-muted-foreground/50",
+                          )}
+                        >
+                          {WATCH_GLYPHS[item.kind].map((glyph) => (
+                            <i key={glyph} className={cn("absolute rounded-[2px] bg-current", glyph)} />
+                          ))}
+                        </span>
+                      </span>
+                      <span className="text-xs font-semibold">{item.label}</span>
+                      <span className="min-h-3 text-[10px] text-muted-foreground">{item.note}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
+          {showWatchShapes && (
+            <fieldset className="space-y-1">
+              <legend className="text-xs text-muted-foreground">形（複数選べます）</legend>
+              <div className="grid grid-cols-4 gap-1.5">
+                {WATCH_COMPLICATION_SHAPES.map((shape) => {
+                  const checked = watchShapes.includes(shape.family);
+                  return (
+                    <label key={shape.family} className={choiceCardClass(checked)}>
+                      <input
+                        type="checkbox"
+                        className="sr-only"
+                        checked={checked}
+                        onChange={() =>
+                          // 並びは定義の順を保つ（起票する本文の並びがぶれないように）
+                          setWatchShapes((current) =>
+                            WATCH_COMPLICATION_SHAPES.map((item) => item.family).filter((family) =>
+                              family === shape.family ? !current.includes(family) : current.includes(family),
+                            ),
+                          )
+                        }
+                      />
+                      {checked && <span aria-hidden className="absolute top-0.5 right-1.5 text-[11px] font-bold">✓</span>}
+                      <span aria-hidden className={cn("flex h-9 items-center", checked ? "text-foreground/80" : "text-muted-foreground/30")}>
+                        <i className={cn("block", WATCH_SHAPE_GLYPHS[shape.family])} />
+                      </span>
+                      <span className="text-xs font-semibold">{shape.label}</span>
+                      <span className="text-[10px] text-muted-foreground">{shape.english}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              {watchShapes.length === 0 ? (
+                <p role="alert" className="text-xs text-destructive">形を1つ以上選んでください</p>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">文字盤ごとに置ける形が違います。選んだ形はIssue本文に書かれます。</p>
+              )}
+            </fieldset>
+          )}
+          {!isWatch && (
+            <fieldset className="space-y-1">
+              <legend className="text-xs text-muted-foreground">{isEdit ? "対象の置き場所（複数選べます）" : "種類"}</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {(isEdit ? placementKinds : IOS_EXTENSION_KINDS).map((value) => (
+                  <label key={value} className="flex items-center gap-1.5">
+                    <input
+                      type={isEdit ? "checkbox" : "radio"}
+                      name="ios-extension-kind"
+                      checked={kinds.includes(value)}
+                      onChange={() =>
+                        setKinds((current) => {
+                          if (!isEdit) return [value];
+                          // 並びは置き場所の順を保つ（起票するタイトルの並びがぶれないように）
+                          return placementKinds.filter((kind) => (kind === value ? !current.includes(kind) : current.includes(kind)));
+                        })
+                      }
+                    />
+                    {isEdit ? iosPlacementLabel(value, target.feature?.path) : IOS_EXTENSION_KIND_LABELS[value]}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {showSizes && (
             <fieldset className="space-y-1">
               <legend className="text-xs text-muted-foreground">サイズ（複数選べます・縦×横）</legend>
@@ -266,13 +416,7 @@ function DialogForm({
                 {IOS_WIDGET_SIZES.map((size) => {
                   const checked = sizes.includes(size.family);
                   return (
-                    <label
-                      key={size.family}
-                      className={cn(
-                        "relative flex cursor-pointer flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 text-center leading-tight has-focus-visible:ring-2 has-focus-visible:ring-ring",
-                        checked ? "border-foreground bg-muted ring-1 ring-foreground" : "hover:bg-muted/50",
-                      )}
-                    >
+                    <label key={size.family} className={choiceCardClass(checked)}>
                       <input
                         type="checkbox"
                         className="sr-only"
