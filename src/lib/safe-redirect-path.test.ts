@@ -8,7 +8,7 @@ describe("toSafeRedirectPath", () => {
     expect(toSafeRedirectPath("/github/setup?installation_id=1")).toBe("/github/setup?installation_id=1");
   });
 
-  it.each(["@evil.example/x", ".evil.example", "//evil.example", "/\\evil.example", "https://evil.example", "evil"])(
+  it.each(["@evil.example/x", ".evil.example", "//evil.example", "/\\evil.example", "https://evil.example", "evil", "/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/a\\b", "/a\u007Fb"])(
     "%s は /dashboard へ倒す",
     (value) => {
       expect(toSafeRedirectPath(value)).toBe("/dashboard");
