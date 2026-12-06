@@ -106,6 +106,7 @@ export const IOS_EXTENSION_REPOSITORY_NAMES = [
   "guchi-apps/work-relay",
   "guchi-apps/asset-manager",
   "guchi-apps/car-care",
+  "guchi-apps/status-hub",
 ] as const;
 
 /** 走査するSwiftファイルのパス。拡張が置かれる名前だけに絞り、取得するBlobの数を抑える */
