@@ -108,8 +108,10 @@ export function isExtensionCandidatePath(path: string): boolean {
 }
 
 const ACCESSORY_FAMILY = /\.accessory(Circular|Rectangular|Inline|Corner)\b/;
-const HOME_FAMILY = /\.system(Small|Medium|Large|ExtraLarge)\b/;
-const ANY_FAMILY = /\.(accessory(?:Circular|Rectangular|Inline|Corner)|system(?:Small|Medium|Large|ExtraLarge))\b/g;
+// `ExtraLargePortrait`（iOS 27の4×6）は`ExtraLarge`の後ろに文字が続くので、別に並べる（#6036）
+const HOME_FAMILY = /\.system(Small|Medium|Large|ExtraLargePortrait|ExtraLarge)\b/;
+const ANY_FAMILY =
+  /\.(accessory(?:Circular|Rectangular|Inline|Corner)|system(?:Small|Medium|Large|ExtraLargePortrait|ExtraLarge))\b/g;
 const STRUCT_DECLARATION = /^\s*(?:public\s+|private\s+|fileprivate\s+)?struct\s+(\w+)\s*:\s*([^{]*)\{/gm;
 
 /**
@@ -194,10 +196,42 @@ export function countIosExtensions(
   return repositories.reduce((total, repository) => total + groupIosExtensionFeatures(repository.extensions).length, 0);
 }
 
+/**
+ * ウィジェットを追加するときに選べるサイズ（#6036）。`grid`はホーム画面のマス（縦×横。「2×2・2×4・4×4・4×6」の呼び方）。
+ * `systemExtraLarge`はiPad向け、`systemExtraLargePortrait`はiOS 27以降（iPhoneの1ページ分の縦長）
+ */
+export const IOS_WIDGET_SIZES = [
+  { family: "systemSmall", label: "小", grid: "2×2", note: null },
+  { family: "systemMedium", label: "中", grid: "2×4", note: null },
+  { family: "systemLarge", label: "大", grid: "4×4", note: null },
+  { family: "systemExtraLargePortrait", label: "特大・縦", grid: "4×6", note: "iOS 27以降" },
+  { family: "systemExtraLarge", label: "特大・横", grid: "4×8", note: "iPad" },
+] as const;
+export type IosWidgetSizeFamily = (typeof IOS_WIDGET_SIZES)[number]["family"];
+
+/** 追加ダイアログの初期選択。従来のテンプレートが書いていた小・中・大 */
+export const DEFAULT_IOS_WIDGET_SIZES: IosWidgetSizeFamily[] = ["systemSmall", "systemMedium", "systemLarge"];
+
+const WIDGET_SIZE_GUIDE_DEFAULT = "対応サイズ（systemSmall / systemMedium / systemLarge）と各サイズの表示内容を決める";
+
+function widgetSizeGuide(sizes: IosWidgetSizeFamily[]): string[] {
+  const selected = IOS_WIDGET_SIZES.filter((size) => sizes.includes(size.family));
+  const guides = [`対応サイズ（${selected.map((size) => size.family).join(" / ")}）と各サイズの表示内容を決める`];
+  if (selected.some((size) => size.family === "systemExtraLargePortrait")) {
+    guides.push(
+      "`systemExtraLargePortrait`はiOS 27以降（Xcode 27のSDK）。`#available(iOS 27.0, *)`で分け、それより前のOSでは`supportedFamilies`に入れない",
+    );
+  }
+  if (selected.some((size) => size.family === "systemExtraLarge")) {
+    guides.push("`systemExtraLarge`はiPad向け。iPhoneでは表示されない");
+  }
+  return guides;
+}
+
 const KIND_GUIDES: Record<IosExtensionKind, string[]> = {
   widget: [
     "WidgetKitのWidget Extensionに`Widget`を追加する（Extensionが無ければターゲットから作る）",
-    "対応サイズ（systemSmall / systemMedium / systemLarge）と各サイズの表示内容を決める",
+    WIDGET_SIZE_GUIDE_DEFAULT,
     "データはApp Groupの共有コンテナ経由で本体アプリと受け渡し、`TimelineProvider`の更新間隔を決める",
   ],
   "lock-screen": [
@@ -231,6 +265,8 @@ export type IosExtensionIssueDraft = {
   target?: Pick<IosExtension, "name" | "displayName" | "path">;
   /** 利用者が書いた、表示したい内容・変えたい内容 */
   description: string;
+  /** 追加するウィジェットの対応サイズ（#6036）。追加でウィジェットを選んだときだけ使う。未指定は従来の小・中・大 */
+  sizes?: IosWidgetSizeFamily[];
 };
 
 /** 種類別テンプレートからIssueのタイトルと本文を組み立てる */
@@ -261,9 +297,23 @@ export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: 
   if (draft.target) {
     lines.push(`- 既存の拡張: \`${draft.target.name}\`（\`${draft.target.path}\`）`);
   }
-  const guides = draft.kinds.flatMap((kind) =>
-    iosPlacementLabel(kind, path) === "Apple Watch" ? WATCH_GUIDES : KIND_GUIDES[kind],
-  );
+  // サイズを選べるのは、追加でウィジェットを選んだときだけ（編集・ロック画面などは変えない）
+  const sizes =
+    draft.mode === "add" && draft.kinds.includes("widget")
+      ? IOS_WIDGET_SIZES.filter((size) => (draft.sizes ?? DEFAULT_IOS_WIDGET_SIZES).includes(size.family))
+      : [];
+  if (sizes.length > 0) {
+    lines.push(`- サイズ: ${sizes.map((size) => `${size.label} ${size.grid}（${size.family}）`).join("、")}`);
+  }
+  const guides = draft.kinds.flatMap((kind) => {
+    if (iosPlacementLabel(kind, path) === "Apple Watch") return WATCH_GUIDES;
+    if (kind === "widget" && sizes.length > 0) {
+      return KIND_GUIDES.widget.flatMap((guide) =>
+        guide === WIDGET_SIZE_GUIDE_DEFAULT ? widgetSizeGuide(sizes.map((size) => size.family)) : [guide],
+      );
+    }
+    return KIND_GUIDES[kind];
+  });
   lines.push("", "## 実装の目安", "", ...[...new Set(guides)].map((guide) => `- ${guide}`));
   lines.push(
     "",
