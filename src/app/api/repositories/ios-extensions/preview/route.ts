@@ -8,6 +8,8 @@ import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { iosFeatureSlots } from "@/lib/ios-extension-layout";
 import {
+  appEntryPointEntries,
+  selectAppSources,
   fetchRepositoryTree,
   fetchSources,
   iosPreviewFeatureHash,
@@ -80,10 +82,14 @@ async function handlePOST(request: NextRequest) {
     );
     if (!feature) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
+    // タップ先を受けるアプリ側のファイルは、ウィジェット側とは別枠で足す（#6057）
+    const appFiles = selectAppSources(await fetchSources(token, repository.fullName, appEntryPointEntries(tree.tree, path)));
+
     const preview = await generateIosWidgetPreview(aiToken, {
       widgetName: feature.name,
       surfaces: [...new Set(iosFeatureSlots(feature).slots.map((slot) => slot.surface))],
       files: selectPreviewSources(files, path),
+      appFiles,
     });
 
     const featureHash = iosPreviewFeatureHash(path, name);
