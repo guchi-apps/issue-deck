@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, ExternalLink, Plus, RefreshCw, Smartphone } from "lucide-react";
+import { Camera, ChevronRight, ExternalLink, Plus, RefreshCw, Smartphone } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -74,54 +74,96 @@ export function IosExtensionsPanel({ active = true, onBack, onIssueCreated, onLo
         <div className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">iOSアプリのリポジトリが接続されていません。</div>
       ) : (
         <div className="space-y-3">
-          {repositories.map((repository) => {
-            const features = groupIosExtensionFeatures(repository.extensions);
-            return (
-              <article key={repository.fullName} className="min-w-0 rounded-xl border bg-card shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
-                  <a href={repository.htmlUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] font-semibold hover:underline">
-                    {repository.fullName}<ExternalLink className="size-3" />
-                  </a>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="secondary">{repository.error ? "取得失敗" : features.length > 0 ? `拡張 ${features.length}件を検出` : "拡張なし"}</Badge>
-                    <Button variant="outline" size="sm" onClick={() => setTarget({ repositoryFullName: repository.fullName, feature: null })}><Plus />追加</Button>
-                  </div>
-                </div>
-                {repository.error ? (
-                  <p className="px-4 py-3 text-sm text-destructive">{repository.error}</p>
-                ) : features.length === 0 ? (
-                  <p className="px-4 py-3 text-sm text-muted-foreground">Swiftソースから拡張を検出できませんでした（{repository.scannedFiles}ファイルを走査）。</p>
-                ) : (
-                  <ul className="divide-y">
-                    {features.map((feature) => (
-                      <FeatureRow
-                        key={feature.key}
-                        feature={feature}
-                        stored={repository.previews?.[feature.key] ?? null}
-                        snapshots={repository.snapshots?.[feature.key] ?? null}
-                        onEdit={() => setTarget({ repositoryFullName: repository.fullName, feature })}
-                        onDelete={() => setTarget({ repositoryFullName: repository.fullName, feature, mode: "delete" })}
-                        onGenerate={() => generatePreview(repository.fullName, feature)}
-                      />
-                    ))}
-                  </ul>
-                )}
-                {(repository.snapshotSupported || repository.snapshotRun) && !repository.error && (
-                  <SnapshotControl
-                    supported={repository.snapshotSupported === true}
-                    run={repository.snapshotRun ?? null}
-                    onRequest={() => requestSnapshot(repository.fullName)}
-                  />
-                )}
-                {repository.truncated && <p className="border-t px-4 py-2 text-xs text-muted-foreground">候補が多いため一部のファイルだけを走査しました。</p>}
-              </article>
-            );
-          })}
+          {repositories.map((repository) => (
+            <RepositoryCard
+              key={repository.fullName}
+              repository={repository}
+              onAdd={() => setTarget({ repositoryFullName: repository.fullName, feature: null })}
+              onEdit={(feature) => setTarget({ repositoryFullName: repository.fullName, feature })}
+              onDelete={(feature) => setTarget({ repositoryFullName: repository.fullName, feature, mode: "delete" })}
+              onGenerate={(feature) => generatePreview(repository.fullName, feature)}
+              onRequestSnapshot={() => requestSnapshot(repository.fullName)}
+            />
+          ))}
         </div>
       )}
 
       <IosExtensionIssueDialog target={target} repositories={names} start={start} onClose={() => setTarget(null)} onCreated={onIssueCreated} />
     </section>
+  );
+}
+
+/** リポジトリごとのアコーディオン（#6077）。初期は閉じ、取得失敗のカードだけは気付けるよう開いておく */
+function RepositoryCard({
+  repository,
+  onAdd,
+  onEdit,
+  onDelete,
+  onGenerate,
+  onRequestSnapshot,
+}: {
+  repository: IosExtensionRepository;
+  onAdd: () => void;
+  onEdit: (feature: IosExtensionFeature) => void;
+  onDelete: (feature: IosExtensionFeature) => void;
+  onGenerate: (feature: IosExtensionFeature) => Promise<void>;
+  onRequestSnapshot: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(Boolean(repository.error));
+  const features = groupIosExtensionFeatures(repository.extensions);
+  const bodyId = `ios-repo-${repository.fullName.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+
+  return (
+    <article className="min-w-0 rounded-xl border bg-card shadow-sm">
+      <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 ${open ? "border-b" : ""}`}>
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={() => setOpen((value) => !value)}
+            className="inline-flex min-w-0 items-center gap-1 text-left text-[13px] font-semibold hover:underline"
+          >
+            <ChevronRight className={`size-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
+            <span className="break-all">{repository.fullName}</span>
+          </button>
+          <a href={repository.htmlUrl} target="_blank" rel="noreferrer" aria-label={`${repository.fullName}をGitHubで開く`} className="text-muted-foreground hover:text-foreground">
+            <ExternalLink className="size-3" />
+          </a>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary">{repository.error ? "取得失敗" : features.length > 0 ? `拡張 ${features.length}件を検出` : "拡張なし"}</Badge>
+          <Button variant="outline" size="sm" onClick={onAdd}><Plus />追加</Button>
+        </div>
+      </div>
+      {open && (
+        <div id={bodyId}>
+          {repository.error ? (
+            <p className="px-4 py-3 text-sm text-destructive">{repository.error}</p>
+          ) : features.length === 0 ? (
+            <p className="px-4 py-3 text-sm text-muted-foreground">Swiftソースから拡張を検出できませんでした（{repository.scannedFiles}ファイルを走査）。</p>
+          ) : (
+            <ul className="divide-y">
+              {features.map((feature) => (
+                <FeatureRow
+                  key={feature.key}
+                  feature={feature}
+                  stored={repository.previews?.[feature.key] ?? null}
+                  snapshots={repository.snapshots?.[feature.key] ?? null}
+                  onEdit={() => onEdit(feature)}
+                  onDelete={() => onDelete(feature)}
+                  onGenerate={() => onGenerate(feature)}
+                />
+              ))}
+            </ul>
+          )}
+          {(repository.snapshotSupported || repository.snapshotRun) && !repository.error && (
+            <SnapshotControl supported={repository.snapshotSupported === true} run={repository.snapshotRun ?? null} onRequest={onRequestSnapshot} />
+          )}
+          {repository.truncated && <p className="border-t px-4 py-2 text-xs text-muted-foreground">候補が多いため一部のファイルだけを走査しました。</p>}
+        </div>
+      )}
+    </article>
   );
 }
 

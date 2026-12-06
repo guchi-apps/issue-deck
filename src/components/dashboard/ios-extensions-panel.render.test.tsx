@@ -54,6 +54,8 @@ describe("IosExtensionsPanel（#6014）", () => {
     render(<IosExtensionsPanel onIssueCreated={() => {}} start={start} />);
 
     expect(await screen.findByText("拡張 1件を検出")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "編集を依頼" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /guchi-apps\/issue-deck/ }));
     expect(screen.getByText("週間枠を表示します")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "編集を依頼" })).toHaveLength(1);
 
@@ -85,6 +87,7 @@ describe("IosExtensionsPanel（#6014）", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<IosExtensionsPanel onIssueCreated={() => {}} start={start} />);
+    fireEvent.click(await screen.findByRole("button", { name: /guchi-apps\/issue-deck/ }));
     fireEvent.click(await screen.findByRole("button", { name: "削除を依頼" }));
     expect(await screen.findByText(/拡張の削除を依頼/)).toBeTruthy();
     expect(screen.getByText("削除する置き場所（複数選べます）")).toBeTruthy();
@@ -93,5 +96,13 @@ describe("IosExtensionsPanel（#6014）", () => {
     const call = fetchMock.mock.calls.find(([url]) => url === "/api/issues")!;
     const body = JSON.parse(((call as unknown[])[1] as RequestInit).body as string);
     expect(body.title).toBe("iOSウィジェット・ロック画面「サブスク枠」を削除する");
+  });
+
+  it("取得失敗のリポジトリは初期から開き、エラーが見える（#6077）", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      repositories: [{ fullName: "guchi-apps/x", htmlUrl: "https://github.com/guchi-apps/x", extensions: [], scannedFiles: 0, truncated: false, error: "取得に失敗", incomplete: false }],
+    })));
+    render(<IosExtensionsPanel onIssueCreated={() => {}} start={start} />);
+    expect(await screen.findByText("取得に失敗")).toBeTruthy();
   });
 });
