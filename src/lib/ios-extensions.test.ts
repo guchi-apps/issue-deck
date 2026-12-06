@@ -6,6 +6,7 @@ import {
   detectExtensionsInSource,
   groupIosExtensionFeatures,
   iosPlacementLabel,
+  isWatchExtensionPath,
   IOS_EXTENSION_REPOSITORY_NAMES,
   isExtensionCandidatePath, countIosExtensions
 } from "./ios-extensions";
@@ -80,6 +81,15 @@ describe("対応サイズと機能ごとのまとめ（#6014）", () => {
       ["Other", ["widget"]],
       ["TodayWidget", ["widget", "lock-screen"]],
     ]);
+  });
+
+  it("Watchは単語として含むパスだけをApple Watch向けとする", () => {
+    for (const path of ["ios/KurashioWatchWidget/C.swift", "watchOS/Widget.swift", "ios/watch-widget/C.swift"]) {
+      expect(isWatchExtensionPath(path), path).toBe(true);
+    }
+    for (const path of ["StopwatchWidget/C.swift", "StopWatchWidget/C.swift", "Widgets/WatchlistWidget.swift", "WatchListWidget.swift"]) {
+      expect(isWatchExtensionPath(path), path).toBe(false);
+    }
   });
 
   it("WatchのパスはApple Watchと呼び、起票は選んだ置き場所をまとめる", () => {
