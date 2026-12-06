@@ -20,12 +20,18 @@
 # クレジットで実行したセッションIDは`sessions`へ残し、`scripts/lib/session-usage.sh`が
 # モデル名へ`api-credit/`を付ける（サブスクの利用枠の換算から除くため）。
 #
+# **キーがあっても、使うかどうかは画面で選んだ使いどころに従う**（#6011）。実行のたびに
+# issue-deckの`GET /api/dispatch/api-credit`へ問い合わせ（`dispatch.env`の`APP_BASE_URL`・
+# `DISPATCH_SECRET`）、`use: false`ならキーを渡さずに実行する。応答の`mode`は`STATE_DIR/mode`へ残し、
+# 届かないとき・旧いissue-deckのときはそれに従う（`never`ならキーを使わず、それ以外・記録なしは従来どおり）。
+#
 # 仕様は docs/multi-agent/claude-api-credit.md
 set -uo pipefail
 
 KEY_FILE="${ISSUE_DECK_CLAUDE_CREDIT_ENV:-$HOME/.config/issue-deck/claude-credit.env}"
 STATE_DIR="${ISSUE_DECK_CLAUDE_CREDIT_STATE_DIR:-$HOME/.local/state/issue-deck/claude-credit}"
 COOLDOWN_SECONDS=3600
+DISPATCH_ENV_FILE="${ISSUE_DECK_DISPATCH_ENV:-$HOME/.config/issue-deck/dispatch.env}"
 FAILURE_PATTERN='credit balance is too low|invalid x-api-key|invalid api key|authentication_error|permission_error|billing_error|rate_limit_error|API Error: (401|402|403|429)'
 
 key=""
@@ -37,6 +43,42 @@ until="$(cat "$STATE_DIR/unavailable-until" 2>/dev/null || true)"
 [[ "$until" =~ ^[0-9]+$ ]] || until=0
 
 if [[ -z "$key" ]] || (( $(date +%s) < until )); then
+  exec claude "$@"
+fi
+
+dispatch_env_value() {
+  local name="$1"
+  if [[ -n "${!name:-}" ]]; then printf '%s' "${!name}"; return 0; fi
+  [[ -f "$DISPATCH_ENV_FILE" ]] || return 0
+  # shellcheck disable=SC1090
+  (set +eu; source "$DISPATCH_ENV_FILE" >/dev/null 2>&1; printf '%s' "${!name:-}")
+}
+
+# 画面で選んだ使いどころ（#6011）で、今回クレジットを使うか。0＝使う
+POLICY_REASON="最後に聞いた設定が「使わない」"
+credit_policy_allows() {
+  local base secret body mode use
+  base="$(dispatch_env_value APP_BASE_URL)"
+  secret="$(dispatch_env_value DISPATCH_SECRET)"
+  if [[ -n "$base" && -n "$secret" ]]; then
+    # 鍵はコマンドライン引数に載せない（`ps`から見えるため）
+    body="$(printf 'Authorization: Bearer %s\n' "$secret" |
+      curl --silent --fail --max-time 5 --header @- "${base%/}/api/dispatch/api-credit" 2>/dev/null)" || body=""
+    mode="$(jq -r '.mode // empty' <<<"$body" 2>/dev/null)"
+    use="$(jq -r '.use | if type == "boolean" then tostring else empty end' <<<"$body" 2>/dev/null)"
+    if [[ "$mode" =~ ^(always|auto|never)$ && -n "$use" ]]; then
+      mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s\n' "$mode" >"$STATE_DIR/mode" 2>/dev/null
+      POLICY_REASON="$(jq -r '.reason // ""' <<<"$body" 2>/dev/null)"
+      [[ "$use" == "true" ]]
+      return
+    fi
+  fi
+  # 届かない・旧いissue-deck。最後に聞いたモードが「使わない」なら使わない
+  [[ "$(cat "$STATE_DIR/mode" 2>/dev/null)" != "never" ]]
+}
+
+if ! credit_policy_allows; then
+  echo "claude-credit: 使いどころの設定によりサブスク枠で実行します（${POLICY_REASON}）" >&2
   exec claude "$@"
 fi
 
