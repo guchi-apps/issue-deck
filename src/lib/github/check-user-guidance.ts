@@ -451,3 +451,15 @@ export function resolveCheckUserGuidance({
     cause: stopCause?.cause ?? null,
   };
 }
+
+/**
+ * Issue詳細上部の状態カードが案内パネル（`CheckUserReasonNotice`）を出すか（#2924）。
+ *
+ * 行き先が承認欄（コメント欄末尾）かRemote Controlのときだけ出す。計画・質問・対応PRは
+ * 本体パネルが上部にあるので出さない。確認待ちの帯を隠すかの判定（#6021）も同じものを使う。
+ */
+export function isCheckUserNoticeShownInStatus(guidance: CheckUserGuidance | null): boolean {
+  if (guidance === null) return false;
+  const target = guidance.action?.kind === "scroll" ? guidance.action.target : null;
+  return target !== "plan" && target !== "question" && target !== "pull-requests";
+}

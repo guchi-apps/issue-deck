@@ -54,18 +54,6 @@ type WorkflowStatusStepsProps = ProgressProps & {
   /** このIssueがどこで走っているか（#1262）。着手後もPC・スマホの詳細から実行先が分かるようにする */
   executionTarget?: IssueExecutionTarget;
   /**
-   * 確認待ちのバッジ（「ユーザー確認待ち・PRのマージ」）を出すか（#2057）。
-   *
-   * **直下に案内パネル（`CheckUserReasonNotice`）が出ているときはfalseにする。**
-   * あちらの見出し（「Pull Requestのマージが必要です」）が同じ用件を書いており、バッジは
-   * その1行上で同じことを繰り返すだけになる。理由ラベル（`01.check-*`）が配られておらず
-   * 案内パネルを出せないリポジトリ、**および案内パネルの行き先が本体パネル（計画・質問・
-   * 対応PR）を指すため出していないとき**（#2924）は、従来どおりバッジが唯一の表示になる。
-   *
-   * **バッジを消しても現在ステップの琥珀色は残す**——確認待ちであること自体は形で読めるようにする。
-   */
-  showApprovalBadge?: boolean;
-  /**
    * 実行先（「サブPCで実行中」）を出すか（#2057）。
    *
    * **セッションの行（`IssueSessionStatus`）が出ているときはfalseにする。** 同じホスト名を
@@ -605,7 +593,6 @@ export function WorkflowStatusSteps({
   labels,
   projectStatus = null,
   executionTarget,
-  showApprovalBadge = true,
   showExecutionTarget = true,
   planningSkipped = false,
   pullRequestProgress = null,
@@ -616,21 +603,18 @@ export function WorkflowStatusSteps({
 
   // 計画レビューの作成中は橙にしない（#4160）
   const approvalPending = isApprovalPending(labels) && !planReviewCreating;
-  // 何を求められているかをバッジへ添える（#1490）。理由ラベルが配られていないリポジトリでは
-  // nullになり、従来どおり「ユーザー確認待ち」だけを出す
+  // 確認待ちの文言はIssue詳細のタイトル欄のバッジが言うので、ここは色だけで示す（#6021）
   const reason = checkUserReason(labels);
-  const approvalPendingText = reason
-    ? `ユーザー確認待ち・${CHECK_USER_REASON_TEXT[reason]}`
-    : "ユーザー確認待ち";
-  // バッジを出すかどうか（#2057）。状態そのもの（`approvalPending`）は色の判定に使い続ける
-  const showBadge = approvalPending && showApprovalBadge;
   const currentStep = DISPLAY_PHASES[currentIndex];
   const progressStatus = resolveProgressStatus({ projectStatus });
   // 現在フェーズの詳細状態（#4128）。developへマージ・mainへマージ・デプロイは独立フェーズにせずここで言う
-  const detail = resolvePhaseDetail(progressStatus, {
-    pullRequestProgress: prProgressSource(progressStatus, pullRequestProgress),
-    planApprovalPending: approvalPending && reason === "plan",
-  });
+  // 計画の承認待ちは言い直しになるので出さない（#6021）
+  const detail =
+    progressStatus === "planning" && approvalPending && reason === "plan"
+      ? null
+      : resolvePhaseDetail(progressStatus, {
+          pullRequestProgress: prProgressSource(progressStatus, pullRequestProgress),
+        });
   const detailClass =
     detail?.tone === "attention"
       ? "text-destructive"
@@ -668,7 +652,6 @@ export function WorkflowStatusSteps({
             // Issueと見分けが付かなくなる（#2069）
             const isDone = index < currentIndex && !isSkipped;
             const isCurrent = index === currentIndex;
-            const showApprovalPending = isCurrent && showBadge;
             const StepIcon = step.icon;
             // 接続線も、スキップした段の前後だけ破線にする。実線のままだと進捗が計画から
             // 続いてきたように読める
@@ -738,11 +721,6 @@ export function WorkflowStatusSteps({
                 >
                   {isSkipped ? SKIPPED_STEP_LABEL : step.label}
                 </span>
-                {showApprovalPending && (
-                  <span className="hidden whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-500 md:inline-block dark:text-amber-400">
-                    {approvalPendingText}
-                  </span>
-                )}
               </div>
             );
           })}
@@ -761,31 +739,22 @@ export function WorkflowStatusSteps({
           {targetLabel}で実行中
         </p>
       )}
-      {/* 確認待ちのバッジは行に流し込まず、段を分けて隙間を取る（#1676）。同じ`<p>`に並べると
-          折り返したときに行間ぶんしか空かず、丸みのあるバッジが上の行に貼り付いて見えていた */}
-      <div className="mt-1.5 flex flex-col items-center gap-1.5 text-center text-[11px] md:hidden">
-        <p>
-          <span
-            className={cn(
-              "font-medium",
-              prStopped
-                ? "text-destructive"
-                : approvalPending
-                  ? "text-amber-700 dark:text-amber-400"
-                  : "text-foreground",
-            )}
-          >
-            {currentStep.label}（{currentIndex + 1}/{DISPLAY_PHASES.length}）
-          </span>
-          {detail && <span className={cn("ml-1.5", detailClass)}>{detail.text}</span>}
-          {captionSuffix && <span className="ml-1.5 text-muted-foreground">{captionSuffix}</span>}
-        </p>
-        {showBadge && (
-          <span className="whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-500 dark:text-amber-400">
-            {approvalPendingText}
-          </span>
-        )}
-      </div>
+      <p className="mt-1.5 text-center text-[11px] md:hidden">
+        <span
+          className={cn(
+            "font-medium",
+            prStopped
+              ? "text-destructive"
+              : approvalPending
+                ? "text-amber-700 dark:text-amber-400"
+                : "text-foreground",
+          )}
+        >
+          {currentStep.label}（{currentIndex + 1}/{DISPLAY_PHASES.length}）
+        </span>
+        {detail && <span className={cn("ml-1.5", detailClass)}>{detail.text}</span>}
+        {captionSuffix && <span className="ml-1.5 text-muted-foreground">{captionSuffix}</span>}
+      </p>
     </div>
   );
 }

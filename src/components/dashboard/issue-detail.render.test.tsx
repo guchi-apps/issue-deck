@@ -714,14 +714,13 @@ describe("確認待ちの案内が出るタイミング（#1810）", () => {
     }
   });
 
-  /**
-   * #2057。案内パネルの見出しが同じ用件を書いているので、その1行上のバッジは重複になる。
-   * 確認待ちであること自体は現在ステップの琥珀色で読める。
-   */
-  it("案内パネルが出ているとき、ステッパーの確認待ちバッジは出さない（#2057）", () => {
+  /** #6021。確認待ちはタイトル欄のバッジ1か所で言い、状態の帯とステッパーでは言い直さない */
+  it("PCは、確認待ちをタイトル欄のバッジで出し、重複する帯を出さない", () => {
     withSessions([waitingSession], true, () => {
-      renderDetail(checkUserIssue());
+      const { container } = renderDetail(checkUserIssue());
+      expect(screen.getByText("確認待ち・質問への回答")).toBeTruthy();
       expect(screen.getByText("質問への回答が必要です")).toBeTruthy();
+      expect(container.querySelector('[data-attention-kind="input"]')).toBeNull();
       expect(screen.queryByText(/^ユーザー確認待ち/)).toBeNull();
     });
   });

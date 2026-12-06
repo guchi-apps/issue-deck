@@ -24,38 +24,27 @@ describe("WorkflowStatusSteps", () => {
     expect(screen.getByText("実装（2/5）")).not.toBeNull();
   });
 
-  it("ユーザー確認待ちの場合はキャプション付近にも確認待ち表示を出す", () => {
-    render(<WorkflowStatusSteps labels={labels("00.check-user")} projectStatus="Implementation" />);
-    expect(screen.getAllByText("ユーザー確認待ち").length).toBeGreaterThan(0);
+  // 確認待ちの文言はIssue詳細のタイトル欄のバッジが言う（#6021）
+  it("確認待ちの文言は出さず、現在ステップの琥珀色で示す", () => {
+    render(
+      <WorkflowStatusSteps
+        labels={labels("00.check-user", "01.check-merge")}
+        projectStatus="Develop PR"
+      />,
+    );
+    expect(screen.queryByText(/ユーザー確認待ち/)).toBeNull();
+    expect(screen.getByText("レビュー（3/5）").className).toContain("amber");
   });
 
-  it("理由ラベルが付いていれば、何を求められているかを添える（#1490）", () => {
+  it("計画の承認待ちでは「計画承認待ち」を言い直さない（#6021）", () => {
     render(
       <WorkflowStatusSteps
         labels={labels("00.check-user", "01.check-plan")}
         projectStatus="Planning"
       />,
     );
-    expect(screen.getAllByText("ユーザー確認待ち・計画の承認").length).toBeGreaterThan(0);
-    // 理由が付いた場合は従来の文言だけの表示に戻さない
-    expect(screen.queryByText("ユーザー確認待ち")).toBeNull();
-  });
-
-  /**
-   * #2057。バッジの真下に案内パネル（`CheckUserReasonNotice`）が出ているときは、その見出しが
-   * 同じ用件を書いている。**状態そのものは残す**ので、現在ステップの琥珀色は消えない。
-   */
-  it("showApprovalBadge=falseなら確認待ちのバッジを出さない（#2057）", () => {
-    render(
-      <WorkflowStatusSteps
-        labels={labels("00.check-user", "01.check-merge")}
-        projectStatus="Develop PR"
-        showApprovalBadge={false}
-      />,
-    );
-    expect(screen.queryByText(/ユーザー確認待ち/)).toBeNull();
-    // 段階のキャプションは残り、確認待ちであることは色（amber）で読める
-    expect(screen.getByText("レビュー（3/5）").className).toContain("amber");
+    expect(screen.queryByText(/計画承認待ち/)).toBeNull();
+    expect(screen.queryByText(/計画を作成中/)).toBeNull();
   });
 
   it("showExecutionTarget=falseなら「DeskMiniで実行中」を出さない（#2057）", () => {
@@ -71,15 +60,14 @@ describe("WorkflowStatusSteps", () => {
     expect(screen.getByText("実装（2/5）")).not.toBeNull();
   });
 
-  it("既定では従来どおりバッジも実行先も出す", () => {
+  it("既定では実行先を出す", () => {
     render(
       <WorkflowStatusSteps
-        labels={labels("00.check-user")}
+        labels={labels()}
         projectStatus="Implementation"
         executionTarget={{ host: "subpc", expectsActionsRun: false }}
       />,
     );
-    expect(screen.getAllByText("ユーザー確認待ち").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/で実行中/).length).toBeGreaterThan(0);
   });
 

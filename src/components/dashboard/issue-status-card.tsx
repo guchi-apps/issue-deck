@@ -18,7 +18,10 @@ import { findDispatchJobForIssue } from "@/lib/dispatch/dispatch-job";
 import type { IssueExecutionTarget } from "@/lib/dispatch/issue-execution-target";
 import { describeDispatchJobWaitReason } from "@/lib/dispatch/queue-summary";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
-import type { CheckUserGuidance } from "@/lib/github/check-user-guidance";
+import {
+  isCheckUserNoticeShownInStatus,
+  type CheckUserGuidance,
+} from "@/lib/github/check-user-guidance";
 import { getWorkflowStepIndex } from "@/lib/github/workflow-status";
 import type { IssuePullRequestProgress } from "@/lib/issue-pull-request-progress";
 import type { ClaudeLocalModelSetting, CodexModelSetting } from "@/lib/app-settings";
@@ -44,7 +47,7 @@ type IssueStatusCardProps = {
    *
    * 解決を親（Issue詳細）に任せているのは、行き先の判定に**このカードが持っていない材料**
    * （マージ待ちかどうか・対応PRのセクションが描かれているか）が要るため。理由ラベルが
-   * 読めないリポジトリではnullで、従来どおり進捗ステッパーのバッジだけになる。
+   * 読めないリポジトリではnullで、案内パネルは出ず、タイトル欄のバッジだけになる。
    *
    * **表示するのは行き先が「承認欄」（コメント欄末尾）のときだけ**（#2924）。行き先が
    * このカードのすぐ下にある本体パネル（計画パネル・質問パネル・対応PRセクション）を
@@ -147,37 +150,21 @@ export function IssueStatusCard({
    */
   const foldedLaunchJob =
     issueSession !== null && dispatchJob?.status === "SUCCEEDED" ? dispatchJob : null;
-  /**
-   * 案内パネル（`CheckUserReasonNotice`）を出すか（#2924）。
-   *
-   * 行き先が「承認欄」（コメント欄末尾）のときだけ出す。行き先がこのカードのすぐ下にある
-   * 本体パネル（計画パネル・質問パネル・対応PRセクション）を指す場合は、その本体パネルが
-   * 既に視界に入っているので、そこへの移動ボタンだけの案内は「もう1段上から下を指す」
-   * だけになる。**Remote Controlへ誘導するケース（`action.kind === "remote-control"`）は
-   * このカードが唯一の出口なので出す。**
-   *
-   * `checkUserGuidance.action`がplacement="status"から来る限りnullにはならない
-   * （`resolveCheckUserGuidance`のnull分岐は`placement === "approval"`のときだけ）。
-   */
-  const guidanceTarget =
-    checkUserGuidance?.action?.kind === "scroll" ? checkUserGuidance.action.target : null;
-  const showGuidanceNotice =
-    checkUserGuidance !== null && guidanceTarget !== "plan" && guidanceTarget !== "question" &&
-    guidanceTarget !== "pull-requests";
+  // 案内パネル（`CheckUserReasonNotice`）を出すか（#2924）
+  const showGuidanceNotice = isCheckUserNoticeShownInStatus(checkUserGuidance);
 
   if (!hasSteps && !hasActivity && !showGuidanceNotice) return null;
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3">
-      {/* 同じことを2回言わせない（#2057）。確認待ちのバッジは真下の案内パネルが見出しで
-          言い、実行先（「DeskMiniで実行中」）は下のセッションの行が言う。どちらも出ないときだけ
-          ステッパーが受け持つ */}
+      {/* 同じことを2回言わせない（#2057）。実行先（「DeskMiniで実行中」）は下のセッションの行が
+          言うので、行が出ないときだけステッパーが受け持つ。確認待ちの文言はタイトル欄の
+          バッジが受け持つ（#6021） */}
       {hasSteps && (
         <WorkflowStatusSteps
           labels={issue.labels}
           projectStatus={issue.projectStatus}
           executionTarget={executionTarget}
-          showApprovalBadge={!showGuidanceNotice}
           showExecutionTarget={issueSession === null}
           planningSkipped={planningSkipped}
           pullRequestProgress={pullRequestProgress}

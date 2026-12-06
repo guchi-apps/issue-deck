@@ -35,7 +35,10 @@ import {
   IssueSubIssuesSection,
 } from "@/components/dashboard/issue-detail-layout";
 import { IssuePropertiesPanel } from "@/components/dashboard/issue-properties-panel";
-import { resolveIssueDetailAttentionFromState } from "@/lib/issue-attention-state";
+import {
+  isAttentionCoveredByCheckUserBadge,
+  resolveIssueDetailAttentionFromState,
+} from "@/lib/issue-attention-state";
 import { IssueAttentionLine } from "@/components/dashboard/issue-attention-line";
 import { IssueStatusCard } from "@/components/dashboard/issue-status-card";
 import { IssueBodyPending } from "@/components/dashboard/issue-body-pending";
@@ -139,7 +142,10 @@ import {
   withRollbackFailureNotice,
   withRollbackNotice,
 } from "@/lib/github/approval-labels";
-import { resolveCheckUserGuidance } from "@/lib/github/check-user-guidance";
+import {
+  isCheckUserNoticeShownInStatus,
+  resolveCheckUserGuidance,
+} from "@/lib/github/check-user-guidance";
 import { CLOSE_REASON_LABELS } from "@/lib/github/issue-close";
 import { isPlanningPhaseSkipped } from "@/lib/github/planning-phase";
 import {
@@ -852,6 +858,14 @@ export function IssueDetail({
     implementationAgent: issueSession ? resolveIssueImplementationAgent(issueSession) : undefined,
     pullRequestStop,
   });
+  // タイトル欄の確認待ちバッジと同じことを言う帯は出さない（#6021）
+  const attentionCovered =
+    attention !== null &&
+    isAttentionCoveredByCheckUserBadge({
+      attention,
+      badgeReason: planReviewJobCreating ? null : checkUserReason(issue.labels),
+      noticeShown: isCheckUserNoticeShownInStatus(checkUserGuidance),
+    });
 
   return (
     // 本文・コメントの中のclaude.aiリンクもプレビューへ差し替えるので、詳細の全体を包む（#2154）
@@ -1107,6 +1121,8 @@ export function IssueDetail({
                 implementationAgent={
                   issueSession ? resolveIssueImplementationAgent(issueSession) : null
                 }
+                checkUserGuidance={checkUserGuidance}
+                planReviewCreating={planReviewJobCreating}
               />
             }
             status={
@@ -1118,7 +1134,7 @@ export function IssueDetail({
                   <ParentRunChildBadge mark={issue.parentRunChild} showReason />
                 </div>
               )}
-              {attention && <IssueAttentionLine attention={attention} className="rounded-lg border bg-card px-3 py-2 text-sm" />}
+              {attention && !attentionCovered && <IssueAttentionLine attention={attention} className="rounded-lg border bg-card px-3 py-2 text-sm" />}
               <IssueStatusCard
                 issue={issue}
                 onIssueUpdated={onIssueUpdated}
