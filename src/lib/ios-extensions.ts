@@ -256,11 +256,90 @@ const WATCH_GUIDES = [
   "文字盤の色に合わせて描かれるため、色に頼らない表示にする",
 ];
 
+/**
+ * 追加ダイアログの「対象」（#6043）。Apple Watchの種類は検出側の`IosExtensionKind`とは別に持つ
+ * （検出・一覧・件数・配置図は従来どおり`IosExtensionKind`とパスの推定で扱う）
+ */
+export type IosExtensionPlatform = "iphone" | "watch";
+
+/**
+ * Apple Watchの表示方法（#6043。watchOS 26/27時点の調査）。
+ * `label`は画面のカード、`issueLabel`は起票するタイトル・本文の呼び方、`note`はカードの注記
+ */
+export const WATCH_EXTENSION_KINDS = [
+  { kind: "complication", label: "文字盤", note: "コンプリケーション", issueLabel: "文字盤（コンプリケーション）" },
+  { kind: "smart-stack", label: "スマートスタック", note: "watchOS 10以降", issueLabel: "スマートスタックのウィジェット" },
+  { kind: "live-activity", label: "ライブアクティビティ", note: "iPhoneから表示", issueLabel: "ライブアクティビティ" },
+  { kind: "control", label: "コントロール", note: "watchOS 26以降", issueLabel: "コントロール" },
+  { kind: "app", label: "Watchアプリ", note: "アプリ本体", issueLabel: "アプリ" },
+  { kind: "notification", label: "通知", note: "カスタム通知画面", issueLabel: "通知" },
+] as const;
+export type WatchExtensionKind = (typeof WATCH_EXTENSION_KINDS)[number]["kind"];
+
+/** 文字盤（コンプリケーション）の形。文字盤ごとに置ける形が違うため複数選ばせる */
+export const WATCH_COMPLICATION_SHAPES = [
+  { family: "accessoryCircular", label: "丸型", english: "Circular" },
+  { family: "accessoryCorner", label: "角", english: "Corner" },
+  { family: "accessoryRectangular", label: "横長", english: "Rectangular" },
+  { family: "accessoryInline", label: "1行", english: "Inline" },
+] as const;
+export type WatchComplicationFamily = (typeof WATCH_COMPLICATION_SHAPES)[number]["family"];
+
+export const DEFAULT_WATCH_COMPLICATION_SHAPES: WatchComplicationFamily[] = [
+  "accessoryCircular",
+  "accessoryCorner",
+  "accessoryRectangular",
+];
+
+// iPhoneのApp Groupの共有コンテナはApple Watchから読めない
+const WATCH_DATA_GUIDE =
+  "データの受け渡し方を決める（iPhoneのApp GroupはApple Watchと共有されない。WatchConnectivityでiPhoneから受け取るか、Watchから直接サーバーへ問い合わせる）";
+
+const WATCH_KIND_GUIDES: Record<WatchExtensionKind, string[]> = {
+  complication: [
+    "Watchアプリのターゲットに属するwatchOSのWidget Extensionへ`Widget`を追加し、選んだ形のファミリを`supportedFamilies`に指定する（Watchアプリが無ければ先にターゲットを作る）",
+    "文字盤の色に合わせて単色で描かれることがあるため、色に頼らない表示にする（`widgetRenderingMode`で分岐できる）",
+    WATCH_DATA_GUIDE,
+    "更新回数には予算があるため、`TimelineProvider`の更新間隔を決める",
+  ],
+  "smart-stack": [
+    "watchOSのWidget Extensionに`accessoryRectangular`の`Widget`を追加する（スマートスタックはこの形で並ぶ）",
+    "時刻・場所などに応じて上へ出したい場合は、watchOS 26以降の`RelevanceConfiguration`（またはエントリの`relevance`）を使う",
+    WATCH_DATA_GUIDE,
+  ],
+  "live-activity": [
+    "iPhoneのライブアクティビティは、watchOS 11以降ペアリングしたApple Watchのスマートスタックへ自動で表示される（iOS側にActivityKitの実装が要る。無ければ先にiOSのライブアクティビティを作る）",
+    "Watch向けに描き分けるときは`ActivityConfiguration`に`.supplementalActivityFamilies([.small])`を付け、`activityFamily`で分岐する",
+    "更新の通知（alert）は本当に知らせるべき変化だけに絞る",
+  ],
+  control: [
+    "watchOS 26以降のControl Widget（`ControlWidget`）をwatchOSのWidget Extensionに追加する。ボタン（`ControlWidgetButton`）かトグル（`ControlWidgetToggle`）かを決める",
+    "実行する処理は`AppIntent`で実装し、Watch上で完結させるかアプリを開くかを決める",
+    "コントロールセンター・スマートスタック・アクションボタン（Apple Watch Ultra）に置けることを確認する",
+  ],
+  app: [
+    "XcodeでWatchアプリのターゲットを追加する（SwiftUI。単体で動くか、iPhoneのアプリに依存するかを決める）",
+    "ログイン状態の引き継ぎとデータの取得方法を決める（WatchConnectivityでiPhoneから受け取るか、Watchから直接サーバーへ問い合わせる）",
+    "WatchアプリはiOSアプリに同梱して配布される。Bundle ID・署名・TestFlight配布の設定を確認する",
+  ],
+  notification: [
+    "iPhoneの通知は何もしなくてもApple Watchへ転送される。Watchで追加で見せたい内容・操作を決める",
+    "Watchアプリがある場合は、通知カテゴリごとのカスタム通知画面（`WKUserNotificationHostingController`）や操作ボタン（`UNNotificationAction`）を付けられる",
+    "Watchアプリが無い場合は、iPhone側の通知の文面・操作ボタンの見直しで足りるかを先に確かめる",
+  ],
+};
+
 export type IosExtensionIssueDraft = {
   mode: "add" | "edit";
   repositoryFullName: string;
   /** 追加は1つ。編集は同じ機能の置き場所を複数選べる（#6014） */
   kinds: IosExtensionKind[];
+  /** 追加の対象（#6043）。未指定はiPhone・iPad。`watch`のときは`kinds`・`sizes`を使わない */
+  platform?: IosExtensionPlatform;
+  /** 追加でApple Watchを選んだときの種類 */
+  watchKind?: WatchExtensionKind;
+  /** 文字盤（コンプリケーション）の形。未指定は丸型・角・横長 */
+  watchShapes?: WatchComplicationFamily[];
   /** 編集時の対象（検出した機能） */
   target?: Pick<IosExtension, "name" | "displayName" | "path">;
   /** 利用者が書いた、表示したい内容・変えたい内容 */
@@ -271,6 +350,7 @@ export type IosExtensionIssueDraft = {
 
 /** 種類別テンプレートからIssueのタイトルと本文を組み立てる */
 export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: string; body: string } {
+  if (draft.mode === "add" && draft.platform === "watch") return buildWatchExtensionIssue(draft);
   const path = draft.target?.path;
   const kindLabel = [...new Set(draft.kinds.map((kind) => iosPlacementLabel(kind, path)))].join("・");
   const targetLabel = draft.target ? (draft.target.displayName ?? draft.target.name) : null;
@@ -320,6 +400,45 @@ export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: 
     "## 確認",
     "",
     "- 実機（またはシミュレータ）でホーム画面・ロック画面に追加して表示を確認する",
+    "- Xcodeでの実機反映が要る場合は、反映後の確認手順をPR本文に書く",
+  );
+  return { title, body: lines.join("\n") };
+}
+
+/** Apple Watchの種類を追加するIssue（#6043） */
+function buildWatchExtensionIssue(draft: IosExtensionIssueDraft): { title: string; body: string } {
+  const kind = WATCH_EXTENSION_KINDS.find((item) => item.kind === draft.watchKind) ?? WATCH_EXTENSION_KINDS[0];
+  const description = draft.description.trim();
+  const titleSource = splitAttachments(description).body.trim();
+  const title = `Apple Watchの${kind.issueLabel}を追加する${titleSource ? `: ${firstLine(titleSource, 40)}` : ""}`;
+
+  const lines = [
+    "<!-- ios-extension-request -->",
+    "## 表示したい内容",
+    "",
+    description || "（未記入。実装前に内容を決める）",
+    "",
+    "## 対象",
+    "",
+    `- 種類: Apple Watchの${kind.issueLabel}`,
+    `- リポジトリ: ${draft.repositoryFullName}`,
+  ];
+  if (kind.kind === "complication") {
+    const shapes = WATCH_COMPLICATION_SHAPES.filter((shape) =>
+      (draft.watchShapes ?? DEFAULT_WATCH_COMPLICATION_SHAPES).includes(shape.family),
+    );
+    if (shapes.length > 0) lines.push(`- 形: ${shapes.map((shape) => `${shape.label}（${shape.family}）`).join("、")}`);
+  }
+  lines.push(
+    "",
+    "## 実装の目安",
+    "",
+    ...WATCH_KIND_GUIDES[kind.kind].map((guide) => `- ${guide}`),
+    "- 対応するwatchOSの版は実装時にAppleのドキュメントで確かめる（この目安はwatchOS 26/27時点の情報）",
+    "",
+    "## 確認",
+    "",
+    "- Apple Watch実機（またはwatchOSのシミュレータ）で、文字盤・スマートスタックなど該当する場所に出して表示を確認する",
     "- Xcodeでの実機反映が要る場合は、反映後の確認手順をPR本文に書く",
   );
   return { title, body: lines.join("\n") };

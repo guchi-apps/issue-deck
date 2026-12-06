@@ -81,4 +81,26 @@ describe("IosExtensionIssueDialog", () => {
     fireEvent.click(await screen.findByRole("button", { name: /実行先ダイアログを閉じる/, hidden: true }));
     expect(onCreated).toHaveBeenCalledWith(issue);
   });
+
+  it("対象をApple Watchにすると、Watchの種類と文字盤の形を出して本文へ反映する（#6043）", async () => {
+    setup();
+    expect(screen.getByLabelText("ウィジェット")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Apple Watch"));
+    expect(screen.queryByLabelText("ウィジェット")).toBeNull();
+    expect(screen.queryByText(/小 2×2/)).toBeNull();
+    expect(screen.getByText("形（複数選べます）")).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText(/横長/));
+    fireEvent.click(screen.getByLabelText(/角/));
+    fireEvent.click(screen.getByLabelText(/丸型/));
+    expect(screen.getByText("形を1つ以上選んでください")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "作成" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByLabelText(/Watchアプリ/));
+    expect(screen.queryByText("形（複数選べます）")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "作成" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.title).toBe("Apple Watchのアプリを追加する");
+  });
 });
