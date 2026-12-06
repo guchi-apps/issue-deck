@@ -51,7 +51,7 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
 
 ## API（`POST /api/dispatch/release-verify`）
 
-認証は`POST /api/progress`と同じ共有シークレット。`action`は`request`（行を作り、統合検証のジョブも積む。#4237。全体レビューは統合検証の完了後に開始し、検証中は応答の`aiReview`が`deferred`になる。#4763）・`report`（結果を記録。依頼の無い対象には書かない）・`status`（現在のSHAでのゲート判定）。
+認証は`POST /api/progress`と同じ共有シークレット。**結果の書き込み口は無い**（#6017。全リポジトリが読めるシークレットで合格を書けてしまうため、`report`は404。結果は`/api/dispatch/report`だけが、ジョブIDと担当ホストの照合つきで記録する）。`action`は`request`（行を作り、統合検証のジョブも積む。#4237。全体レビューは統合検証の完了後に開始し、検証中は応答の`aiReview`が`deferred`になる。#4763）・`status`（現在のSHAでのゲート判定）。
 
 ## 統合検証の実行（#4237・PR2）
 
