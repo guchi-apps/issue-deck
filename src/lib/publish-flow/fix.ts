@@ -589,12 +589,27 @@ export async function answerPublicationQuestion(input: {
   // 先に外部の操作を済ませる
   const filed: string[] = [];
   if (effect.kind === "waive_review" && effect.defer) {
-    const issue = await fileFollowUp(ctx, publication, {
-      key: `deferred-${row.headSha.slice(0, 7)}`,
-      title: `公開後に直す: 全体レビューの指摘（${publication.branch}）`,
-      body: `直さずに公開すると判断した指摘です。\n\n${row.detail ?? ""}`,
-    });
-    filed.push(`残る指摘を #${issue.issueNumber} に起票しました`);
+    // 全体レビューが未確認範囲で止まった質問（#6090）は、指摘の見送りではなく公開後の確認として起票する
+    const issue = await fileFollowUp(
+      ctx,
+      publication,
+      question.kind === "review_failed"
+        ? {
+            key: `post-release-check-${row.headSha.slice(0, 7)}`,
+            title: `公開後に確認する: 全体レビューの未確認範囲（${publication.branch}）`,
+            body: `全体レビューが公開前に確かめられなかった範囲です。公開後に確認すると判断して公開を続けました。確認できたらcloseしてください。\n\n${row.detail ?? ""}`,
+          }
+        : {
+            key: `deferred-${row.headSha.slice(0, 7)}`,
+            title: `公開後に直す: 全体レビューの指摘（${publication.branch}）`,
+            body: `直さずに公開すると判断した指摘です。\n\n${row.detail ?? ""}`,
+          },
+    );
+    filed.push(
+      question.kind === "review_failed"
+        ? `公開後に確認する範囲を #${issue.issueNumber} に起票しました`
+        : `残る指摘を #${issue.issueNumber} に起票しました`,
+    );
   }
   if (effect.kind === "drop") {
     const numbers = effect.pullRequests.map((n) => `#${n}`).join("・");

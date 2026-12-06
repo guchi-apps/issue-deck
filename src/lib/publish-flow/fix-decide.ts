@@ -48,7 +48,11 @@ export type AfterChecks =
   | { kind: "wait" }
   | { kind: "stop"; reason: string }
   | { kind: "retry_review" }
-  | { kind: "ask_review_failed"; reason: string; fixable: boolean }
+  /**
+   * `unverifiedOnly`は指摘0件で未確認範囲（確認不足）だけが理由のもの。`fixExhausted`は「指摘を直して再レビュー」を
+   * 使い切ったもの（`fixable`が偽になる理由を区別する）
+   */
+  | { kind: "ask_review_failed"; reason: string; fixable: boolean; unverifiedOnly: boolean; fixExhausted: boolean }
   | { kind: "fix"; problems: string }
   | { kind: "ask_exhausted"; reason: string; overCost: boolean; canDefer: boolean };
 
@@ -85,8 +89,15 @@ export function decideAfterChecks(input: {
   if (reviewErrored) {
     if (!input.reviewRetried) return { kind: "retry_review" };
     if (failed.length === 1) {
-      const fixable = (input.reviewFixable ?? false) && (input.reviewFixRounds ?? 0) < MAX_REVIEW_FIX_ROUNDS;
-      return { kind: "ask_review_failed", reason: describeProblems(failed), fixable };
+      const unverifiedOnly = input.reviewFixable ?? false;
+      const fixExhausted = (input.reviewFixRounds ?? 0) >= MAX_REVIEW_FIX_ROUNDS;
+      return {
+        kind: "ask_review_failed",
+        reason: describeProblems(failed),
+        fixable: unverifiedOnly && !fixExhausted,
+        unverifiedOnly,
+        fixExhausted,
+      };
     }
   }
 
@@ -144,27 +155,57 @@ export function exhaustedQuestion(input: { problems: string; overCost: boolean; 
   };
 }
 
-export function reviewFailedQuestion(detail: string, fixable = false, macLine: string | null = null): QuestionDraft {
-  const options: PublishQuestionOption[] = [];
+/** 未確認範囲の理由文が、公開後にしか確かめられない確認だと書いているか（おすすめの切替だけに使い、合否には使わない） */
+export function mentionsPostReleaseCheck(detail: string): boolean {
+  return /公開後|リリース後|本番(反映|公開)後|配布後|デプロイ後/.test(detail);
+}
+
+/** 未確認範囲だけで止まったときに出す「公開後に確認して公開」（#6090）。回答は`defer`と同じく起票して免除する */
+const DEFER_UNVERIFIED: PublishQuestionOption = {
+  key: "defer",
+  label: "公開後に確認して公開",
+  description: "確認できていない範囲をIssueにして、この候補に限り全体レビューを使わずに公開を続けます",
+};
+
+export function reviewFailedQuestion(
+  detail: string,
+  fixable = false,
+  macLine: string | null = null,
+  options: { unverifiedOnly?: boolean; fixExhausted?: boolean } = {},
+): QuestionDraft {
+  const unverifiedOnly = options.unverifiedOnly ?? false;
+  // レビュー環境に無いもの（実機・本番の外部サービスなど）は、再実行しても直しても同じ理由で止まる（#6090）
+  const preferDefer = unverifiedOnly && (mentionsPostReleaseCheck(detail) || (options.fixExhausted ?? false));
+  const choices: PublishQuestionOption[] = [];
+  if (preferDefer) choices.push(DEFER_UNVERIFIED);
   if (fixable) {
-    options.push({
+    choices.push({
       key: "fix_review",
       label: "指摘を直して再レビュー",
       description: "指摘の内容を修正セッションが確認・修正し、直したあとで全体レビューをやり直します。下の欄に補足を書けます",
     });
   }
-  options.push(
+  if (unverifiedOnly && !preferDefer) choices.push(DEFER_UNVERIFIED);
+  choices.push(
     { key: "rerun", label: "もう一度実行", description: "全体レビューを再実行します" },
     { key: "skip_review", label: "レビューなしで公開", description: "CIと統合ビルドの結果だけで公開します" },
     CANCEL,
   );
+  const [recommendation, reason] = preferDefer
+    ? [
+        "defer",
+        "公開前の環境では確かめられない範囲で、再実行しても直しても同じ理由で止まるため。確認事項はIssueに残ります",
+      ]
+    : fixable
+      ? ["fix_review", "指摘の中身があり、同じレビューを再実行しても同じ理由で失敗しやすいため"]
+      : ["rerun", "一時的な失敗なら、再実行で通ります"];
   return {
     kind: "review_failed",
     question: "全体レビューが、やり直しても失敗しました。どうしますか？",
     detail: macLine ? `${detail}\n\n${macLine}` : detail,
-    options,
-    recommendation: fixable ? "fix_review" : "rerun",
-    reason: fixable ? "指摘の中身があり、同じレビューを再実行しても同じ理由で失敗しやすいため" : "一時的な失敗なら、再実行で通ります",
+    options: choices,
+    recommendation,
+    reason,
   };
 }
 

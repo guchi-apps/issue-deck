@@ -431,7 +431,14 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
       const mac = mentionsMacBuild(decision.reason)
         ? await loadPublishMac(publication.repositoryFullName, prNumber, { baseSha: base, headSha: head }).catch(() => null)
         : null;
-      return ask(publication, head, reviewFailedQuestion(decision.reason, decision.fixable, mac ? describeMacLine(mac) : null));
+      return ask(
+        publication,
+        head,
+        reviewFailedQuestion(decision.reason, decision.fixable, mac ? describeMacLine(mac) : null, {
+          unverifiedOnly: decision.unverifiedOnly,
+          fixExhausted: decision.fixExhausted,
+        }),
+      );
     }
     case "ask_exhausted":
       return ask(
