@@ -91,7 +91,7 @@ describe("IosExtensionsPanel（#6014）", () => {
     fireEvent.click(screen.getByRole("button", { name: "作成" }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === "/api/issues")).toBe(true));
     const call = fetchMock.mock.calls.find(([url]) => url === "/api/issues")!;
-    const body = JSON.parse((call[1] as RequestInit).body as string);
+    const body = JSON.parse(((call as unknown[])[1] as RequestInit).body as string);
     expect(body.title).toBe("iOSウィジェット・ロック画面「サブスク枠」を削除する");
   });
 });
