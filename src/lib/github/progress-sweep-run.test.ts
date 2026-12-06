@@ -1306,8 +1306,23 @@ describe("runProgressSweep", () => {
       expect(fetchPullRequestFiles.mock.calls.length).toBe(calls);
     });
 
+    it("一部だけ一致で、候補を経由した形跡が無ければ通知せず待つ（#6067）", async () => {
+      mockBlobs({ "a.ts": "x", "b.ts": "y" }, { "a.ts": "x", "b.ts": "other" });
+      releaseCandidateRevisionFindMany.mockResolvedValue([]);
+
+      const result = await runProgressSweep({ now: NOW });
+
+      expect(reportProgressStatus).not.toHaveBeenCalled();
+      expect(addCheckUserWithReason).not.toHaveBeenCalled();
+      expect(result.skipped).toMatchObject({ closed_not_in_main_yet: 1, open_not_in_main_yet: 1 });
+    });
+
     it("一部だけ一致なら進めず、00.check-user＋01.check-blockedで通知し、重ねない", async () => {
       mockBlobs({ "a.ts": "x", "b.ts": "y" }, { "a.ts": "x", "b.ts": "other" });
+      // 候補を経由した形跡がある（#6067）
+      releaseCandidateRevisionFindMany.mockResolvedValue([
+        { headSha: "rc-head", importedPrs: [{ number: 900 }] },
+      ]);
 
       const result = await runProgressSweep({ now: NOW });
 
