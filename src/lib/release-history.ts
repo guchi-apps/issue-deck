@@ -55,7 +55,12 @@ export type IosReleaseStatus = {
   failed: Record<string, string | null>;
   /** 配布が実行中か。実行中は途中の版を「自動配布なし」と示さない */
   hasActiveRun: boolean;
+  /** 実行中の配布runのうち最も新しい作成時刻（ISO8601）。取れなければ`null`・未定義 */
+  activeRunCreatedAt?: string | null;
 };
+
+/** 配布runが版の公開より少し前に作られていても、その版の配布とみなす幅 */
+const IOS_DISTRIBUTING_SLACK_MS = 60 * 60 * 1000;
 
 /**
  * iOS配布の状況をリリース履歴へ重ねる。状況の届いていないリポジトリの版はそのまま返す。
@@ -67,9 +72,29 @@ export function applyIosReleaseStatuses(
 ): ReleaseHistoryItem[] {
   if (statuses.length === 0) return [...entries];
   const byRepository = new Map(statuses.map((status) => [status.repoFullName, status]));
+  // 配布runのhead_shaは版のコミットと一致しないため、実行中runは「状況の無い最新の版」の配布とみなす（#6052）。
+  // 古い手動実行などで誤って付かないよう、runが版の公開の1時間前以降に作られている場合に限る。
+  const distributingKeys = new Set<string>();
+  for (const status of statuses) {
+    const runMs = status.activeRunCreatedAt ? Date.parse(status.activeRunCreatedAt) : Number.NaN;
+    if (!status.hasActiveRun || Number.isNaN(runMs)) continue;
+    const latest = entries
+      .filter(
+        (entry) =>
+          entry.repoFullName === status.repoFullName &&
+          entry.publishedAt !== null &&
+          status.delivered[entry.tagName] === undefined &&
+          status.failed[entry.tagName] === undefined,
+      )
+      .sort((a, b) => Date.parse(b.publishedAt as string) - Date.parse(a.publishedAt as string))[0];
+    if (latest && runMs >= Date.parse(latest.publishedAt as string) - IOS_DISTRIBUTING_SLACK_MS) {
+      distributingKeys.add(`${latest.repoFullName}\u0000${latest.tagName}`);
+    }
+  }
   return entries.map((entry) => {
     const status = byRepository.get(entry.repoFullName);
     if (!status) return entry;
+    if (distributingKeys.has(`${entry.repoFullName}\u0000${entry.tagName}`)) return { ...entry, iosDistributing: true };
     const build = status.delivered[entry.tagName];
     if (build !== undefined) return { ...entry, iosDeliveredBuild: build };
     const failedStage = status.failed[entry.tagName];
