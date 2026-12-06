@@ -45,6 +45,12 @@ describe("IosExtensionIssueDialog", () => {
     return onClose;
   }
 
+  // iOSはselectへのフォーカスで選択肢を開くため、開いた直後はダイアログの枠に置く（#6013）
+  it("開いた直後はリポジトリ欄ではなくダイアログの枠にフォーカスする", () => {
+    setup();
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+  });
+
   it("内容欄にAI整理・画像抽出ボタンが出る", () => {
     setup();
     expect(screen.getByRole("button", { name: /音声入力を整理/ })).toBeTruthy();
