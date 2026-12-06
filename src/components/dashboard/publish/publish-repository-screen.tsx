@@ -607,6 +607,8 @@ export function PublishRepositoryScreen({
         />
       )}
 
+      {publication && active && <Details publication={publication} />}
+
       {!active && (
         <>
           {deployFailure && <DeployFailureBlock flow={flow} runUrl={deployFailure.runUrl} deployButton={deployButton} />}
@@ -614,6 +616,7 @@ export function PublishRepositoryScreen({
             <LastPublication publication={publication} titleOf={titleOf} />
           )}
           {iosStatus}
+          {publication && <Details publication={publication} />}
           {pendingChanges === null ? (
             pendingFailed ? (
               <p role="alert" className="text-destructive">未公開の変更を取得できませんでした。「更新」で取り直してください。</p>
@@ -641,7 +644,6 @@ export function PublishRepositoryScreen({
                   // デプロイ失敗の間は、直す操作を主操作にする
                   variant={deployFailure ? "outline" : "default"}
                 />
-                <span className="text-muted-foreground">版は変更の内容から自動で決めます・押した時点がただ1回の承認です</span>
               </div>
             </>
           )}
@@ -649,8 +651,6 @@ export function PublishRepositoryScreen({
       )}
 
       {flow.error && <p role="alert" className="text-destructive">{flow.error}</p>}
-
-      {publication && <Details publication={publication} />}
 
       <JourneyMoreActions count={active ? 0 : 1}>
         <Button
