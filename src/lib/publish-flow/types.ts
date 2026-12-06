@@ -1,4 +1,5 @@
 /** 新方式の公開フロー（#5713）の状態と、画面へ渡す形。クライアントからも読む */
+import type { PublishTaskState } from "@/lib/publish-flow/task-state";
 import type { ReleaseMacSection } from "@/lib/release-mac-verification";
 
 
@@ -65,8 +66,11 @@ export type PublicationView = {
   question: PublishQuestionView | null;
   /** 自動修正の往復回数と、修正に使った費用（#5714） */
   fix: { rounds: number; maxRounds: number; costUsd: number; costLimitUsd: number };
-  /** この公開のために起票した作業 */
-  tasks: { kind: "manual" | "post_release"; issueNumber: number; title: string }[];
+  /**
+   * この公開のために起票した作業。`state`はIssueのいまの状態（質問待ちなど。#6100）で、
+   * 読めなかった・言うことが無いときはnull
+   */
+  tasks: { kind: "manual" | "post_release"; issueNumber: number; title: string; state: PublishTaskState | null }[];
   /** Mac検証の状態（#6066）。表示専用で、点検の合否・ゲートには入らない。PRが無ければnull */
   mac: ReleaseMacSection | null;
   /** 全体レビューの結果を使わずに公開する（利用者の回答） */

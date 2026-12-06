@@ -18,6 +18,7 @@ import { autoFixRounds, FIX_COST_LIMIT_USD, MAX_AUTO_FIX_ROUNDS, spentFixCost } 
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import { loadPublishMac } from "@/lib/publish-flow/mac";
 import { resolveStepTimes, STEP_EVENT_TYPES } from "@/lib/publish-flow/journey";
+import { resolvePublishTaskState, type PublishTaskState } from "@/lib/publish-flow/task-state";
 import type {
   PublicationView,
   PublishCheckKind,
@@ -42,6 +43,47 @@ function readContents(value: unknown): Pick<PublicationView, "contents" | "syste
     contents: { pullRequests: numbers(record.pullRequests), issues: numbers(record.issues) },
     systemPullRequests: numbers(record.systemPullRequests),
   };
+}
+
+/**
+ * 起票した作業のIssueごとの状態（#6100）。Issue・回答待ち・セッションをそれぞれ1回でまとめて引く。
+ * 表示専用なので、読めなければ空を返して公開の表示は止めない（チップを出さないだけ）
+ */
+async function loadTaskStates(repositoryFullName: string, issueNumbers: number[]): Promise<Map<number, PublishTaskState | null>> {
+  const states = new Map<number, PublishTaskState | null>();
+  if (issueNumbers.length === 0) return states;
+  const key = { repositoryFullName, issueNumber: { in: issueNumbers } };
+  try {
+    const [issues, questions, sessions] = await Promise.all([
+      db.issue.findMany({
+        where: { repository: { fullName: repositoryFullName }, number: { in: issueNumbers } },
+        select: { number: true, state: true, projectStatus: true, labels: { select: { name: true } } },
+      }),
+      db.sessionQuestionRequest.findMany({ where: { ...key, status: "WAITING" }, select: { issueNumber: true } }),
+      db.dispatchSession.findMany({
+        where: key,
+        orderBy: { updatedAt: "desc" },
+        select: { issueNumber: true, state: true, activity: true },
+      }),
+    ]);
+    const waiting = new Set(questions.map((q) => q.issueNumber));
+    for (const issue of issues) {
+      const mine = sessions.filter((s) => s.issueNumber === issue.number);
+      // 生きているセッションを優先し、無ければ最後に更新されたもの
+      const session = mine.find((s) => s.state === "ALIVE") ?? mine[0] ?? null;
+      states.set(
+        issue.number,
+        resolvePublishTaskState({
+          issue: { state: issue.state, projectStatus: issue.projectStatus, labels: issue.labels.map((l) => l.name) },
+          questionWaiting: waiting.has(issue.number),
+          session,
+        }),
+      );
+    }
+  } catch (error) {
+    console.error("[publish-flow] 起票した作業の状態を読めませんでした:", error);
+  }
+  return states;
 }
 
 export async function loadPublishFlowView(repositoryFullName: string): Promise<PublishFlowView> {
@@ -81,6 +123,10 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
           },
         )
       : null;
+  const taskStates = await loadTaskStates(
+    repositoryFullName,
+    row.tasks.map((t) => t.issueNumber),
+  );
   const publication: PublicationView = {
     id: row.id,
     sequence: row.sequence,
@@ -110,7 +156,12 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
       costUsd: spentFixCost(row.fixes),
       costLimitUsd: FIX_COST_LIMIT_USD,
     },
-    tasks: row.tasks.map((t) => ({ kind: t.kind as "manual" | "post_release", issueNumber: t.issueNumber, title: t.title })),
+    tasks: row.tasks.map((t) => ({
+      kind: t.kind as "manual" | "post_release",
+      issueNumber: t.issueNumber,
+      title: t.title,
+      state: taskStates.get(t.issueNumber) ?? null,
+    })),
     mac,
     waivedReview: row.waivedReview,
     bumpKind: isBumpKind(row.bumpKind) ? row.bumpKind : null,
