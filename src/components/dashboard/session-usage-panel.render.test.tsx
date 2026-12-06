@@ -930,7 +930,7 @@ describe("SessionUsagePanel", () => {
 
   it("金額は従量課金相当として表示し、API換算の注意書きを表示しない", () => {
     const { container } = renderPanel(response([entry()]));
-    expect(within(container).getByText("従量課金相当")).toBeTruthy();
+    expect(within(container).getAllByText("従量課金相当").length).toBeGreaterThan(0);
     expect(within(container).queryByText(/金額はAPI換算の目安です/)).toBeNull();
     expect(within(container).queryByText(/サブスクの実費ではありません/)).toBeNull();
   });
@@ -1017,7 +1017,8 @@ describe("SessionUsagePanel", () => {
         "セッション種別別",
         "Issue・PR別",
       ]) {
-        expect(screen.getByText(label)).toBeTruthy();
+        // 従量課金相当は、タイルと日別見出しのチップの両方に出る
+        expect(screen.getAllByText(label).length).toBeGreaterThan(0);
       }
       expect(screen.getByText("集計を読み込み中")).toBeTruthy();
       expect(screen.getByText("実行中のセッションを読み込み中")).toBeTruthy();
@@ -1040,7 +1041,7 @@ describe("SessionUsagePanel", () => {
         { plan: { data: null, error: null } },
       );
 
-      expect(screen.getByText("従量課金相当")).toBeTruthy();
+      expect(screen.getAllByText("従量課金相当").length).toBeGreaterThan(0);
       expect(screen.queryByText("集計を読み込み中")).toBeNull();
       expect(screen.queryByText("実行中のセッションを読み込み中")).toBeNull();
       expect(screen.getByText("いま実行中のセッションはありません")).toBeTruthy();
