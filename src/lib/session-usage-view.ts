@@ -653,6 +653,58 @@ export function fillUsageDays(days: UsageDay[], since: string, until: string): U
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** 本番公開の集計（#6073）。`recordedSince`は記録を始めた時刻（ISO。最古の記録の保存時刻。記録が無ければnull） */
+export type ProductionReleaseSummary = {
+  total: number;
+  today: number;
+  repositories: number;
+  /** 期間の全日（日本時間）。公開の無い日は0 */
+  byDay: { date: string; count: number }[];
+  recordedSince: string | null;
+};
+
+/**
+ * 期間内の公開（`publishedAt`）を数える。`nowMs`は日別の今日の判定に使う。
+ * 日別は`since`〜`until`の全日を0で埋める（日別グラフが日をまたいで抜けないように）。
+ */
+export function summarizeProductionReleases(
+  releases: readonly { repositoryFullName: string; publishedAt: string }[],
+  since: string,
+  until: string,
+  recordedSince: string | null,
+): ProductionReleaseSummary {
+  const sinceMs = Date.parse(since);
+  const untilMs = Date.parse(until);
+  const counts = new Map<string, number>();
+  const repositories = new Set<string>();
+  let total = 0;
+  for (const release of releases) {
+    const ms = Date.parse(release.publishedAt);
+    if (Number.isNaN(ms) || ms < sinceMs || ms > untilMs) continue;
+    const date = jstDateKey(release.publishedAt);
+    if (!date) continue;
+    counts.set(date, (counts.get(date) ?? 0) + 1);
+    repositories.add(release.repositoryFullName);
+    total += 1;
+  }
+  const startMs = startOfJstDayMs(since);
+  const endMs = startOfJstDayMs(until);
+  const byDay: { date: string; count: number }[] = [];
+  if (startMs !== null && endMs !== null) {
+    for (let ms = startMs; ms <= endMs; ms += DAY_MS) {
+      const date = jstDateKey(new Date(ms).toISOString());
+      byDay.push({ date, count: counts.get(date) ?? 0 });
+    }
+  }
+  return {
+    total,
+    today: byDay.at(-1)?.count ?? 0,
+    repositories: repositories.size,
+    byDay,
+    recordedSince,
+  };
+}
+
 /**
  * 縦軸の目盛り（#3038）。**最大値を含む「切りの良い」上限と間隔を返す**。目盛りは4本前後
  * （0を含めて5本以下）で、間隔は1・2・5の10のべき乗倍から選ぶ。最大が0（全日が0）のときは

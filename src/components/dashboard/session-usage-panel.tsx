@@ -12,6 +12,7 @@ import { RepositoryUsageTable } from "@/components/dashboard/repository-usage-ta
 import { RepositoryPieChart } from "@/components/dashboard/repository-pie-chart";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { ProductionReleaseSummary } from "@/lib/session-usage-view";
 import type { SessionUsagePlan, SessionUsagePlanState, SessionUsageResponse } from "@/hooks/use-session-usage";
 import { useNow } from "@/hooks/use-now";
 import { formatCompactTime, formatDateTime, formatMonthDay, formatMonthDayTime } from "@/lib/format-date-time";
@@ -1772,7 +1773,7 @@ function CurrentSessionsSkeleton() {
 }
 
 /** 合計タイル1枚の取得待ち。見出しは実物と同じ文字を出し、値と補足だけを帯にする */
-const SUMMARY_GRID_CLASS_NAME = "grid grid-cols-2 gap-2 sm:grid-cols-5";
+const SUMMARY_GRID_CLASS_NAME = "grid grid-cols-2 gap-2 sm:grid-cols-3";
 
 function TileSkeleton({ label, showBar = false }: { label: string; showBar?: boolean }) {
   return (
@@ -1806,6 +1807,7 @@ function PeriodSkeleton({ compact }: { compact: boolean }) {
         <TileSkeleton label="入力トークン" showBar />
         <TileSkeleton label="セッション" />
         <TileSkeleton label="実行したIssue" />
+        <TileSkeleton label="本番公開" />
       </div>
 
       <section className="flex flex-col gap-2 rounded-lg border p-3">
@@ -1922,6 +1924,53 @@ function GithubRestUsageSection({ refreshSignal }: { refreshSignal: number }) {
     <section className="rounded-lg border p-3">
       <p className="mb-1 text-xs font-semibold">GitHub REST（GitHub App）</p>
       <GithubRestUsageCard data={data} isLoading={isLoading} error={error} />
+    </section>
+  );
+}
+
+/** 本番公開のカード（#6073）。表示基準の切り替え対象ではないので押せない。記録が取れなければ「—」 */
+function productionReleaseTile(releases: ProductionReleaseSummary | null | undefined) {
+  return (
+    <Tile
+      label="本番公開"
+      value={releases ? `${releases.total.toLocaleString()}件` : "—"}
+      sub={releases ? `今日 ${releases.today.toLocaleString()}件・${releases.repositories.toLocaleString()}リポジトリ` : "取得できませんでした"}
+    />
+  );
+}
+
+/**
+ * 日別の本番公開件数（#6073）。件数だけの単純な縦棒で、日別チャートの基準切り替えとは独立。
+ * 記録を始める前の公開は取れないため、記録開始日を添えて断る。
+ */
+function ProductionReleaseChart({ releases }: { releases: ProductionReleaseSummary }) {
+  const max = Math.max(1, ...releases.byDay.map((day) => day.count));
+  const todayKey = releases.byDay.at(-1)?.date;
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border p-3" aria-label="日別の本番公開">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-xs font-semibold">日別 本番公開</span>
+        <span className="text-[11px] text-muted-foreground">
+          {releases.recordedSince ? `${formatMonthDay(releases.recordedSince)}から記録` : "まだ記録がありません"}
+        </span>
+      </div>
+      <div className="flex h-24 items-end gap-0.5" role="img" aria-label={`期間の本番公開は合計${releases.total}件`}>
+        {releases.byDay.map((day) => (
+          <div
+            key={day.date}
+            className="flex h-full min-w-0 flex-1 flex-col justify-end"
+            title={`${day.date} ${day.count}件`}
+          >
+            <div
+              className={cn("w-full rounded-t-sm bg-emerald-500", day.date === todayKey && "opacity-60")}
+              style={{ height: day.count > 0 ? `${Math.max(4, (day.count / max) * 100)}%` : "1px" }}
+            />
+          </div>
+        ))}
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        最大 {max.toLocaleString()}件／日。記録を始める前の公開は数えられません
+      </p>
     </section>
   );
 }
@@ -2093,6 +2142,7 @@ export function SessionUsagePanel({
               value={`${issueTotal.toLocaleString()}件`}
               sub={`今日 ${(dailyDays.at(-1)?.issues ?? 0).toLocaleString()}件`}
             />
+            {productionReleaseTile(period.productionReleases)}
           </div>
           <section className="flex flex-col gap-2 rounded-lg border p-3">
             <div className="flex items-baseline justify-between gap-2">
@@ -2106,6 +2156,8 @@ export function SessionUsagePanel({
             <DailyLegend />
             <DailyChart days={dailyDays} todayKey={todayKey} basis={basis} />
           </section>
+
+          {period.productionReleases && <ProductionReleaseChart releases={period.productionReleases} />}
 
           <div
             className={cn("grid items-start gap-2", compact ? "grid-cols-1" : "sm:grid-cols-2")}

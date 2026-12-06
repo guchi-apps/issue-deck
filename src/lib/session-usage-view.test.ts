@@ -7,6 +7,7 @@ import {
   buildRepositoryPieSlices,
   buildSessionUsageSummary,
   fillUsageDays,
+  summarizeProductionReleases,
   formatSessionElapsed,
   formatUsageBasisValue,
   formatUsageTokens,
@@ -1244,5 +1245,40 @@ describe("buildQuotaEstimate（APIクレジットの除外。#5932）", () => {
       windowDurationMs: 5 * 60 * 60_000,
     });
     expect(quota?.windowCostUsd).toBe(1);
+  });
+});
+
+describe("summarizeProductionReleases（#6073）", () => {
+  const since = "2026-12-03T15:00:00.000Z"; // 日本時間 12/4 0:00
+  const until = "2026-12-06T06:00:00.000Z"; // 日本時間 12/6 15:00
+
+  it("期間内の公開を日本時間の日付で数え、公開の無い日は0で埋める", () => {
+    const result = summarizeProductionReleases(
+      [
+        { repositoryFullName: "a/x", publishedAt: "2026-12-04T01:00:00.000Z" },
+        { repositoryFullName: "a/y", publishedAt: "2026-12-04T02:00:00.000Z" },
+        { repositoryFullName: "a/x", publishedAt: "2026-12-06T01:00:00.000Z" },
+        // 期間の外
+        { repositoryFullName: "a/z", publishedAt: "2026-12-03T14:59:00.000Z" },
+      ],
+      since,
+      until,
+      "2026-12-05T00:00:00.000Z",
+    );
+    expect(result.total).toBe(3);
+    expect(result.today).toBe(1);
+    expect(result.repositories).toBe(2);
+    expect(result.byDay).toEqual([
+      { date: "2026-12-04", count: 2 },
+      { date: "2026-12-05", count: 0 },
+      { date: "2026-12-06", count: 1 },
+    ]);
+  });
+
+  it("記録が無ければ0件", () => {
+    const result = summarizeProductionReleases([], since, until, null);
+    expect(result.total).toBe(0);
+    expect(result.byDay).toHaveLength(3);
+    expect(result.recordedSince).toBeNull();
   });
 });

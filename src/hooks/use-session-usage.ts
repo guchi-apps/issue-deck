@@ -7,6 +7,7 @@ import type { ClaudeUsage } from "@/lib/claude/usage";
 import type { CodexUsage } from "@/lib/dispatch/codex-usage";
 import type {
   CurrentSessionUsage,
+  ProductionReleaseSummary,
   QuotaEstimate,
   SessionUsageSummary,
 } from "@/lib/session-usage-view";
@@ -24,6 +25,8 @@ export type SessionUsageResponse = SessionUsageSummary & {
    * 古いサーバーの応答では無いことがあるので、画面は無ければ空として扱う
    */
   currentSessions?: CurrentSessionUsage[];
+  /** 期間内の本番公開（#6073）。古いサーバーの応答や取得失敗では無い */
+  productionReleases?: ProductionReleaseSummary | null;
 };
 
 /**
