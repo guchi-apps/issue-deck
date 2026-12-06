@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { agentModelColumns, parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
 import { requireUserId } from "@/lib/auth-user";
+import { canAccessRepository } from "@/lib/dispatch/repository-access";
 import { loadDispatchReleaseState } from "@/lib/dispatch/active-releases";
 import { listDependencyWaitViews } from "@/lib/dispatch/dependency-wait-run";
 import { EMPTY_DISPATCH_RELEASE_STATE } from "@/lib/dispatch/release-activity-rows";
@@ -201,6 +202,9 @@ export async function POST(request: NextRequest) {
     if (parseRepositoryFullName(repositoryFullName) === null || !action) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
+    if (!(await canAccessRepository(userId, repositoryFullName))) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
     const previewResult = await enqueuePreviewJob({
       hostName,
       repositoryFullName,
@@ -218,6 +222,10 @@ export async function POST(request: NextRequest) {
 
   if (!target) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+  // **操作対象のリポジトリへ連携している利用者だけ**（#6019）
+  if (!(await canAccessRepository(userId, target.repositoryFullName))) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
   // 手作業セッション（#2771）。`enqueueDispatchJob`とは別の判定（対象が手作業Issueで
