@@ -802,6 +802,7 @@ SSHも同じ理由で、無人実行からは確かめられません。
 - [ ] \`ci.yml\` が1回以上成功し、\`main\` のBranch protectionが設定済み
 - [ ] \`dig +short ${host} A\` がVPSのIPを返す
 - [ ] VPSに \`/apps/${spec.repositoryName}/\` があり、\`${host}\` のVirtualHostが実機へ反映済み${dbCheck}${processCheck}
+- [ ] \`${NEW_APP_PARENT_REPOSITORY}\` のリリース検証の導入台帳（\`src/lib/release-verification-config.ts\`）に \`${repo}\` があり、本番へ反映済み。無いと初回のリリース候補の統合検証が「未導入」で失敗する（${NEW_APP_PARENT_REPOSITORY}#6103）。無ければ、このリポジトリの \`ci.yml\` の検証コマンドを添えて \`${NEW_APP_PARENT_REPOSITORY}\` へ登録のIssueを起票する
 
 ## やること（初回デプロイ）
 
