@@ -35,7 +35,9 @@ const GUIDE = [
   "",
   "- 各項目を最新の`develop`で確かめ、直すべきものは直す",
   "- 直さない項目（対応済み・指摘が当たらないなど）は、理由をIssueコメントに残す",
-  "- 人の操作が要る項目（タグの配布・本番の設定など）は、質問するか別のIssueに起票して追えるようにする",
+  "- 人の操作が要る項目（タグの配布・本番の設定など）は、別のIssueに起票して追えるようにする",
+  "- 人の判断を待つときは`AskUserQuestion`で質問する。選択肢で聞けない相談は、Issueコメントに書いたうえで`00.check-user`と`01.check-blocked`を付けて止まる",
+  "- 文章で問いかけたり、「残りは人の操作が必要」と書いたりするだけで終えない（画面に質問待ちとして出ず、誰にも気付かれない）",
 ].join("\n");
 
 type PublicationWithTasks = Prisma.PublicationGetPayload<{ include: { tasks: true } }>;

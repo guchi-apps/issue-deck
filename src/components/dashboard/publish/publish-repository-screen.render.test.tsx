@@ -159,7 +159,7 @@ describe("PublishRepositoryScreen（#5715）", () => {
             version: "1.5.0",
             finishedAt: "2026-11-29T10:00:00Z",
             contents: { pullRequests: [12], issues: [] },
-            tasks: [{ kind: "post_release", issueNumber: 90, title: "後で直す" }],
+            tasks: [{ kind: "post_release", issueNumber: 90, title: "後で直す", state: null }],
           }),
         )}
         productionVersion="1.5.0"
@@ -171,6 +171,72 @@ describe("PublishRepositoryScreen（#5715）", () => {
     expect(screen.getByText("v1.5.0 を公開しました")).toBeTruthy();
     expect(screen.getByText("後で直す")).toBeTruthy();
     expect(screen.getByText("公開する変更はありません。")).toBeTruthy();
+  });
+
+  it("完了後も、起票した作業が質問待ちなら状態と注記を出す（#6100）", () => {
+    render(
+      <PublishRepositoryScreen
+        repositoryFullName="o/a"
+        flow={flow(
+          publication({
+            status: "done",
+            version: "1.5.0",
+            finishedAt: "2026-11-29T10:00:00Z",
+            tasks: [
+              {
+                kind: "post_release",
+                issueNumber: 90,
+                title: "公開後に対応すること（release/3）",
+                state: { kind: "question", label: "質問への回答待ち", tone: "needs-user", needsUser: true },
+              },
+              {
+                kind: "manual",
+                issueNumber: 91,
+                title: "[手作業] VPS: 設定を足す",
+                state: { kind: "done", label: "完了", tone: "done", needsUser: false },
+              },
+            ],
+          }),
+        )}
+        productionVersion="1.5.0"
+        pendingChanges={[]}
+        titleOf={() => null}
+      />,
+    );
+    const notice = screen.getByTestId("publish-tasks-waiting");
+    expect(notice.textContent).toContain("#90 質問への回答待ち");
+    expect(notice.textContent).not.toContain("#91");
+    const list = screen.getByRole("list", { name: "起票した作業" });
+    expect(list.querySelector('[data-task-state="question"]')?.textContent).toBe("質問への回答待ち");
+    expect(list.querySelector('[data-task-state="done"]')?.textContent).toBe("完了");
+    expect(within(list).getByRole("link", { name: "#90" }).getAttribute("href")).toBe("https://github.com/o/a/issues/90");
+  });
+
+  it("人を待っている作業が無ければ注記を出さない（#6100）", () => {
+    render(
+      <PublishRepositoryScreen
+        repositoryFullName="o/a"
+        flow={flow(
+          publication({
+            status: "done",
+            finishedAt: "2026-11-29T10:00:00Z",
+            tasks: [
+              {
+                kind: "post_release",
+                issueNumber: 90,
+                title: "公開後に対応すること（release/3）",
+                state: { kind: "running", label: "実行中", tone: "running", needsUser: false },
+              },
+            ],
+          }),
+        )}
+        productionVersion="1.5.0"
+        pendingChanges={[]}
+        titleOf={() => null}
+      />,
+    );
+    expect(screen.queryByTestId("publish-tasks-waiting")).toBeNull();
+    expect(screen.getByText("実行中")).toBeTruthy();
   });
 
   it("進行中は公開するPRを、同期PRを除き、外したPRに印を付けて出す（#5904）", () => {
