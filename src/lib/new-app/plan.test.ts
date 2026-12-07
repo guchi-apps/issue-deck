@@ -335,6 +335,12 @@ describe("buildDeployCheckIssueBody（#2252）", () => {
     expect(body).toContain("無人実行からは読めません");
   });
 
+  it("リリース検証の導入台帳の確認を初回デプロイの前に入れる（#6103）", () => {
+    const before = body.slice(body.indexOf("## やること（初回デプロイの前）"), body.indexOf("## やること（初回デプロイ）"));
+    expect(before).toContain("src/lib/release-verification-config.ts");
+    expect(before).toContain("「未導入」で失敗する");
+  });
+
   it("完了の確認方法を公開URLのcurlにする", () => {
     expect(body).toContain("## 完了の確認方法");
     expect(body).toContain("curl -I https://kakei-report.gucchii.com/");
