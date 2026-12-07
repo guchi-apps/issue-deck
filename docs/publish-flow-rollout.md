@@ -13,6 +13,7 @@
 | 切り替え済みの扱い | issue-deck | 新方式を最初に作ったリポジトリ |
 | 切り替え可能（#5881） | morrow | 一覧には追加済み。**callerの追加と参照タグの更新（guchi-apps/morrow#1397）が済むまで切り替えない**（切り替えの操作もサーバーが拒む。#5886） |
 | 切り替え可能（#5919） | aide・asset-manager・car-care・clip-hive・db-console・kurashio・status-hub・work-relay・yoteiflow | developからmainへのリリースがあり、`deploy.yml`が稼働版を照合する。一覧には追加済みで、下の「切り替えの手順」の①②が済むまでサーバーが切り替えを拒む |
+| 切り替え可能（#6109） | quiz-live | 棚卸しの後に立ち上げたアプリ。一覧には追加済みで、版上げcallerと`deploy.yml`の戻し対応はguchi-apps/quiz-live#15。リリース検証の導入台帳への登録（#6103）も本番へ反映されている必要がある |
 | 要判断 | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。今の新方式は「稼働版の照合が無い」で止まる |
 | 対象外 | solitaire | 公開停止中（guchi-apps/solitaire#214）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
 | 対象外 | vps・subpc | mainへのマージで実機へ反映する方式で、リリースPRを持たない |
@@ -26,7 +27,7 @@
 ## アプリごとの個別事情
 
 稼働版の照合は、公開フローが使う`hasVersionCheck`（`src/lib/deploy-version-check.ts`）を各`deploy.yml`へ
-当てた結果。**対象の10件はすべて合格**する。
+当てた結果。**棚卸しで対象にした10件はすべて合格**する（後から足したquiz-liveは#6109で別に確認した）。
 
 | リポジトリ | 版ファイル | 版の上げ方（callerの`bump-command`と`version`スクリプト） | iOS配布 | Mac検証の設定 |
 |---|---|---|---|---|
@@ -37,6 +38,7 @@
 | db-console | `package.json` | `version`スクリプトで更新履歴 | なし | — |
 | kurashio | **`frontend/package.json`** | `version-file`と`bump-command`（`--prefix frontend`・更新履歴・iOS同期） | あり | あり |
 | morrow | `package.json` | `version`スクリプトでiOSを同期 | あり | あり |
+| quiz-live | `package.json` | `version`スクリプトで更新履歴 | なし | — |
 | status-hub | `package.json` | `version`スクリプトで更新履歴 | なし | — |
 | work-relay | `package.json` | `version`スクリプトで更新履歴とiOS同期 | あり | **なし** |
 | yoteiflow | `package.json` | `version`スクリプトでiOSの同期と更新履歴 | あり | あり |
@@ -46,7 +48,7 @@
   設定が無い。切り替えIssueで、Macでのビルド確認を足すかを決める
 - iOSのTestFlight配布（`ios-testflight-trigger.yml`）は**mainのデプロイ成功**（`workflow_run`）で起動するので、
   ブランチ名が`release/<番号>`に変わっても影響しない
-- 統合検証のコマンドは、対象の10件とも`release-verification-config.ts`に登録済み
+- 統合検証のコマンドは、棚卸しで対象にした10件とquiz-live（#6103）が`release-verification-config.ts`に登録済み
 
 ## 切り替える前に要る共通の対応
 
@@ -59,7 +61,7 @@
 2. **版ファイル・更新履歴の分類を各アプリで確かめる。** 版上げ後の差分は`categorizeChangedFile`
    （`src/lib/release-finalize.ts`）が版・更新履歴・iOSの版番号行と認めるものだけ。各アプリの更新履歴の
    置き場所が外れると、点検と版上げを繰り返す（morrowは確認済み）
-3. **切り替えられる一覧を広げる**（#5919で9件を追加済み）。`publish-flow/branch.ts`の`PUBLISH_FLOW_REPOSITORIES`。一覧へ足すと画面に
+3. **切り替えられる一覧を広げる**（#5919で9件、#6109でquiz-liveを追加済み）。`publish-flow/branch.ts`の`PUBLISH_FLOW_REPOSITORIES`。一覧へ足すと画面に
    切り替えのボタンが出るが、**切り替えはdevelopに版上げcallerがあり、callerの`uses:`が指す参照先（タグ）に
    共有の版上げworkflowがあるときだけ受け付ける**（`setPublishFlowEnabled`。#5886）。一覧へ足すのは4より前でよい
 4. **参照タグを配る。** 版上げの共有化と、`release/<番号>`の公開PRに対応した`reusable-issue-labels.yml`は
