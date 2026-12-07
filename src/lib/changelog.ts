@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.138.3",
+    date: "2026-12-08",
+    changes: [
+      "新しい公開フローを使えるリポジトリの一覧にquiz-liveを追加し、リリース前の検証にも対応しました。新規アプリの立ち上げ手順にも、リリース検証の登録確認を追加しました。",
+    ],
+  },
+  {
     version: "8.138.2",
     date: "2026-12-07",
     changes: [

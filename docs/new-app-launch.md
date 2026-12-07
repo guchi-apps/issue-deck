@@ -122,6 +122,13 @@
 ここで作られるものが、そのままアプリを終了させるときに片付ける対象になる。逆順の手順は
 [app-shutdown.md](app-shutdown.md)を参照する。
 
+## リリース検証の導入台帳への登録は、立ち上げが自動化しない（#6103）
+
+台帳（`src/lib/release-verification-config.ts`）に無いリポジトリは、初回のリリース候補の統合検証が
+「未導入」で失敗する（`guchi-apps/quiz-live#13`）。検証コマンドは雛形を作った後のアプリの`ci.yml`で
+決まるため、立ち上げの時点では登録せず、**初回デプロイ前チェックのIssueの確認項目にする**。
+登録の手順は[release-verification.md](multi-agent/release-verification.md)「新規リポジトリを足すとき」。
+
 ## 空振りの手順を出さない（#2246）
 
 `aide-bot`の立ち上げ（#2213）では、手作業Issue 3件がそれぞれ人の着手を待つ形になっていた。

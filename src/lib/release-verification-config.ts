@@ -228,6 +228,11 @@ export const RELEASE_VERIFICATION_REPOS: Readonly<Record<string, ReleaseVerifica
     stack: "Node（npm・lockfileなし）",
     integrationCommands: ["npm test", "npm run build"],
   },
+  "guchi-apps/quiz-live": {
+    enforced: false,
+    stack: "Cloudflare Workers（npm）",
+    integrationCommands: [NPM_CI, "npm run typecheck", "npm test", "npm run build:ci"],
+  },
 };
 
 /**

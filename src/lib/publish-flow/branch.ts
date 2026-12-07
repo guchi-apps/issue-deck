@@ -19,6 +19,7 @@ export const PUBLISH_FLOW_REPOSITORIES: readonly string[] = [
   "guchi-apps/clip-hive",
   "guchi-apps/db-console",
   "guchi-apps/kurashio",
+  "guchi-apps/quiz-live", // #6109
   "guchi-apps/status-hub",
   "guchi-apps/work-relay",
   "guchi-apps/yoteiflow",
