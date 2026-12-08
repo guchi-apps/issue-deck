@@ -13,6 +13,8 @@ type GithubReferenceLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "h
    * どのPRかは分かっている」場所では明示的に渡す。
    */
   reference?: GithubReference | null;
+  /** PRを、画面を移動せず重ね表示で開く（#6120）。重ね表示の受け口が無ければ通常の遷移になる */
+  overlay?: boolean;
   children: ReactNode;
 };
 
@@ -30,6 +32,7 @@ type GithubReferenceLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "h
 export function GithubReferenceLink({
   href,
   reference,
+  overlay = false,
   children,
   onClick,
   target = "_blank",
@@ -47,6 +50,10 @@ export function GithubReferenceLink({
       return;
     }
     event.preventDefault();
+    if (overlay && resolved.kind === "pull" && navigation.openPullRequestOverlay) {
+      navigation.openPullRequestOverlay(resolved);
+      return;
+    }
     navigation.openReference(resolved);
   }
 

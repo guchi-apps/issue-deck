@@ -71,26 +71,31 @@ describe("decideApiCreditUse", () => {
     expect(decision.windows).toHaveLength(2);
   });
 
-  it("どちらかの使用が時間より10ポイント以上先行していればクレジット", () => {
+  it("どちらかの使用率が時間の経過を超えていればクレジット", () => {
     const decision = decideApiCreditUse({
       mode: "auto",
       usage: usage(window("5h", 12, 0.3), window("7d", 78, 0.56)),
       nowMs: NOW,
     });
     expect(decision.use).toBe(true);
-    expect(decision.reason).toBe("週間枠の使用が時間より22ポイント先行");
+    expect(decision.reason).toBe("週間枠の使用が時間の経過を超過");
   });
 
-  it("先行が10ポイント未満ならサブスク枠のまま", () => {
-    expect(
-      decideApiCreditUse({ mode: "auto", usage: usage(window("7d", 59, 0.5)), nowMs: NOW }).use,
-    ).toBe(false);
+  it("わずかな超過でもクレジット、経過と同じ使用率ならサブスク枠", () => {
+    expect(decideApiCreditUse({ mode: "auto", usage: usage(window("7d", 51, 0.5)), nowMs: NOW }).use).toBe(true);
+    expect(decideApiCreditUse({ mode: "auto", usage: usage(window("7d", 50, 0.5)), nowMs: NOW }).use).toBe(false);
   });
 
-  it("残りが10%未満ならクレジット", () => {
-    const decision = decideApiCreditUse({ mode: "auto", usage: usage(window("7d", 95, 0.99)), nowMs: NOW });
-    expect(decision.use).toBe(true);
-    expect(decision.reason).toBe("週間枠の残りが5%");
+  it.each([
+    ["5h", 80, true, "5時間枠の残りが20%"],
+    ["5h", 79, false, null],
+    ["7d", 90, true, "週間枠の残りが10%"],
+    ["7d", 89, false, null],
+  ] as const)("%s枠の使用%i%%は、残りの閾値で切り替える（%s）", (key, used, use, reason) => {
+    // 経過99%にして、時間の超過では切り替わらない状態で残りだけを見る
+    const decision = decideApiCreditUse({ mode: "auto", usage: usage(window(key, used, 0.99)), nowMs: NOW });
+    expect(decision.use).toBe(use);
+    if (reason) expect(decision.reason).toBe(reason);
   });
 
   it("5時間枠がリセット済みなら、その古い値では切り替えず週間枠で判断する", () => {

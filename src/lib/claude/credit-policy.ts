@@ -6,9 +6,9 @@ import type { ClaudeUsageWindow } from "@/lib/claude/usage";
  * `GET /api/dispatch/api-credit`で問い合わせる）の両方がこれに従う。
  *
  * - `always`: キーがあれば常にクレジット（#5932の従来の動き。既定）
- * - `auto`: 5時間枠・週間枠の「使用率」と「時間の経過率」を比べ、どちらかの使用が時間より
- *   {@link API_CREDIT_AHEAD_POINTS}ポイント以上先行している（このままだと枠が先に尽きる）か、
- *   残りが{@link API_CREDIT_LOW_REMAINING_PERCENT}%未満ならクレジット。両方余裕があればサブスク枠
+ * - `auto`: 5時間枠・週間枠の「使用率」と「時間の経過率」を比べ、どちらかの使用率が経過率を
+ *   超えている（このままだと枠が先に尽きる）か、残りが枠ごとの
+ *   {@link API_CREDIT_LOW_REMAINING_PERCENT}%以下ならクレジット。両方余裕があればサブスク枠
  * - `never`: 使わない（キーを消さずに止める）
  *
  * 仕様は`docs/multi-agent/claude-api-credit.md`。
@@ -20,11 +20,11 @@ export const API_CREDIT_MODES = ["always", "auto", "never"] as const;
 export type ApiCreditMode = (typeof API_CREDIT_MODES)[number];
 export const API_CREDIT_MODE_DEFAULT: ApiCreditMode = "always";
 
-/** 残りがこれを下回ったら`auto`でクレジットへ切り替える（%）。使用量メーターの`CLAUDE_LOW_REMAINING_PERCENT`と同じ値 */
-export const API_CREDIT_LOW_REMAINING_PERCENT = 10;
-
-/** 使用が時間の経過よりこれだけ先行したら、`auto`でクレジットへ切り替える（ポイント） */
-export const API_CREDIT_AHEAD_POINTS = 10;
+/** 残りがこれ以下になったら`auto`でクレジットへ切り替える（%）。枠ごとに違う（#6121） */
+export const API_CREDIT_LOW_REMAINING_PERCENT: Record<"5h" | "7d", number> = {
+  "5h": 20,
+  "7d": 10,
+};
 
 /**
  * `auto`の判定に使う枠の値の古さの上限。値は`sweepAgentUsageLimitPause`がpollerの巡回ごとに
@@ -117,19 +117,18 @@ export function decideApiCreditUse(params: {
   if (!usage || nowMs - usage.fetchedAt > API_CREDIT_USAGE_MAX_AGE_MS || windows.length === 0) {
     return { use: true, reason: "枠の状況が取れていないため、従来どおりクレジットを使います", windows };
   }
-  const low = windows.find((pace) => !pace.reset && 100 - pace.usedPercent < API_CREDIT_LOW_REMAINING_PERCENT);
+  const low = windows.find((pace) => {
+    const threshold = API_CREDIT_LOW_REMAINING_PERCENT[pace.key === "5h" ? "5h" : "7d"];
+    return !pace.reset && 100 - pace.usedPercent <= threshold;
+  });
   if (low) {
     return { use: true, reason: `${low.label}枠の残りが${Math.round(100 - low.usedPercent)}%`, windows };
   }
   const ahead = windows
-    .filter((pace) => pace.aheadPoints >= API_CREDIT_AHEAD_POINTS)
+    .filter((pace) => pace.aheadPoints > 0)
     .sort((a, b) => b.aheadPoints - a.aheadPoints)[0];
   if (ahead) {
-    return {
-      use: true,
-      reason: `${ahead.label}枠の使用が時間より${Math.round(ahead.aheadPoints)}ポイント先行`,
-      windows,
-    };
+    return { use: true, reason: `${ahead.label}枠の使用が時間の経過を超過`, windows };
   }
   return { use: false, reason: "どの枠も時間に対して使い方に余裕があります", windows };
 }
