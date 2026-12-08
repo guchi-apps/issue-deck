@@ -343,6 +343,24 @@ develop→mainのリリースPR（head=`develop`）のCI失敗はこのワーク
 プロンプト（`.github/prompts/`）にも同じ前提を書いている。シェルの`&`は環境変数では塞げないため。
 配布先へは参照タグ（`@workflows/vN`）を上げてから効く。
 
+上の4設定は、`claude-code-action@v1`（Claude Code 2.1.337）の実ログで効くことを確認した（#6140、
+[実行ログ](https://github.com/guchi-apps/issue-deck/actions/runs/48184367791)）。`init`の`tools`から
+`Monitor`・`ScheduleWakeup`が消え、`timeout`を省いた150秒と、`timeout: 1800000`を指定した630秒の
+コマンドがどちらも前面で完走する。
+
+### `claude-code-action`の設定をマージ前に実ログで確かめる
+
+ワークフローを変えるPRでは自動レビューがClaudeを実行しないため、効果はレビューでは分からない。
+修復の実行を待たずに確かめるには、同じ`env`・`claude_args`を持つ一時ワークフローを走らせる。
+
+- 起動は`pull_request`にする。**`push`は`Unsupported event type: push`で落ち、Claudeは起動しない**
+- 宛先は使い捨てのbaseブランチにして下書きPRを作る。develop・main向けの自動レビュー・自動マージ・
+  進捗の遷移が動かない
+- `github_token: ${{ github.token }}`を渡し、`show_full_output: true`で`init`のログを出す
+- ツールが外れたかは`init`の`tools`を見る。その手前の`SDK options`には`disallowedTools`として
+  同じ名前が出るので、検索の一致だけで「残っている」と読まない
+- 確認後はPRをcloseし、2つのブランチを削除する（developへは入れない）
+
 ## Issueに紐づかないPRの自動修復（#1293）
 
 バージョンバンプPR（`release/vX.Y.Z` → develop）とdevelop→mainのリリースPRは、上記2つの
