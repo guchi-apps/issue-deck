@@ -57,11 +57,24 @@ const findSession = vi.fn();
 vi.mock("@/lib/dispatch/sessions", () => ({ findDispatchSessionForIssue: (...a: unknown[]) => findSession(...a) }));
 vi.mock("@/lib/dispatch/installation-token", () => ({ resolveInstallationToken: async () => "tok" }));
 const createComment = vi.fn(async () => ({}));
-vi.mock("@/lib/github/issues-api", () => ({ createComment: () => createComment(), fetchIssueState: vi.fn() }));
+const fetchTimeline = vi.fn();
+vi.mock("@/lib/github/issues-api", () => ({
+  createComment: () => createComment(),
+  fetchIssueState: vi.fn(),
+  fetchIssueTimeline: (...a: unknown[]) => fetchTimeline(...a),
+}));
+const rerunAutoMerge = vi.fn(async (..._args: unknown[]) => 117 as number | null);
+vi.mock("@/lib/github/pull-request-auto-merge-rerun-for-issue", () => ({
+  rerunAutoMergeForIssue: (...a: unknown[]) => rerunAutoMerge(...a),
+}));
 vi.mock("@/lib/github/pull-requests-api", () => ({ fetchPullRequest: vi.fn() }));
 const reportProgress = vi.fn(async (..._args: unknown[]) => ({ applied: true }));
 vi.mock("@/lib/github/report-progress", () => ({ reportProgressStatus: (...a: unknown[]) => reportProgress(...a) }));
-vi.mock("@/lib/dispatch/check-user-labels", () => ({ addCheckUserWithReason: vi.fn(async () => []) }));
+const removeCheckUser = vi.fn(async (..._args: unknown[]) => true);
+vi.mock("@/lib/dispatch/check-user-labels", () => ({
+  addCheckUserWithReason: vi.fn(async () => []),
+  removeCheckUserWithReason: (...a: unknown[]) => removeCheckUser(...a),
+}));
 
 import {
   advanceDependencyWait,
@@ -73,6 +86,7 @@ import {
 } from "@/lib/dispatch/dependency-wait-run";
 import { addCheckUserWithReason } from "@/lib/dispatch/check-user-labels";
 import type { DependencyObservation, DependencyRef } from "@/lib/dispatch/dependency-wait";
+import { DEPENDENCY_RESUME_FAILED_MARKER } from "@/lib/dispatch/dependency-wait-check-user";
 
 const issueDep: DependencyRef = { repository: "guchi-apps/aide", number: 614, kind: "issue" };
 const target = { repositoryFullName: "guchi-apps/asset-manager", issueNumber: 687 };
@@ -94,6 +108,10 @@ beforeEach(() => {
   jobs.clear();
   seq = 0;
   enqueue.mockReset();
+  fetchTimeline.mockReset();
+  fetchTimeline.mockResolvedValue([]);
+  rerunAutoMerge.mockClear();
+  removeCheckUser.mockClear();
   createComment.mockClear();
   reportProgress.mockClear();
   vi.mocked(addCheckUserWithReason).mockClear();
@@ -529,6 +547,43 @@ describe("再開に失敗した待ちの回収（#5758）", () => {
     expect(reportProgress).toHaveBeenCalledWith({ ...target, status: "implementation", onlyFrom: ["ready"] });
     expect(createComment).toHaveBeenCalledTimes(1);
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  /** quiz-live#74の並び。失敗の後に、別のセッションの引き継ぎメモがある */
+  const resumeFailureTimeline = [
+    { event: "commented", actor: { login: "issue-deck[bot]" }, body: DEPENDENCY_RESUME_FAILED_MARKER },
+    { event: "labeled", actor: { login: "issue-deck[bot]" }, label: { name: "00.check-user" } },
+    { event: "labeled", actor: { login: "issue-deck[bot]" }, label: { name: "01.check-blocked" } },
+    { event: "commented", actor: { login: "m-guchi" }, body: "引き継ぎ\n<!-- issue-deck-agent:implementer -->" },
+  ];
+  const working = { host: "subpc", state: "ALIVE", activity: "WORKING", activityAt: at(3).toISOString(), stepSeenAt: null };
+
+  it("回収したら再開失敗の確認待ちを外し、PRの自動マージをやり直す（#6133）", async () => {
+    await failedBySessionEnd();
+    fetchTimeline.mockResolvedValue(resumeFailureTimeline);
+    findSession.mockResolvedValue(working);
+    await runDependencyWaitSweep(depsAt(6));
+    expect(removeCheckUser).toHaveBeenCalledWith("guchi-apps", "asset-manager", 687, "tok", { onlyReasons: ["blocked"] });
+    expect(rerunAutoMerge).toHaveBeenCalledTimes(1);
+  });
+
+  it("起点が再開失敗でなければ確認待ちを外さない（#6133）", async () => {
+    await failedBySessionEnd();
+    fetchTimeline.mockResolvedValue(resumeFailureTimeline.slice(1));
+    findSession.mockResolvedValue(working);
+    await runDependencyWaitSweep(depsAt(6));
+    expect(rows[0].status).toBe("RESUMED");
+    expect(removeCheckUser).not.toHaveBeenCalled();
+    expect(rerunAutoMerge).not.toHaveBeenCalled();
+  });
+
+  it("応答を終えて止まったセッションで実装PRも無ければ、確認待ちを残す（#6133）", async () => {
+    await failedBySessionEnd();
+    fetchTimeline.mockResolvedValue(resumeFailureTimeline);
+    findSession.mockResolvedValue({ ...working, activity: "RESPONDED" });
+    await runDependencyWaitSweep(depsAt(6));
+    expect(rows[0].status).toBe("RESUMED");
+    expect(removeCheckUser).not.toHaveBeenCalled();
   });
 
   it("見直しは間引き、失敗の直後は観測しない", async () => {

@@ -4,8 +4,7 @@ import {
 } from "@/lib/dispatch/check-user-labels";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
 import { createComment } from "@/lib/github/issues-api";
-import { rerunPullRequestAutoMerge } from "@/lib/github/pull-request-auto-merge-rerun";
-import { fetchPullRequestsForHead } from "@/lib/github/pull-requests-api";
+import { rerunAutoMergeForIssue } from "@/lib/github/pull-request-auto-merge-rerun-for-issue";
 import { parseRepositoryFullName } from "@/lib/local-session";
 import type { SessionInterruptedReason } from "@/lib/dispatch/session-state";
 
@@ -564,23 +563,13 @@ export async function resolveInterruptedSession(params: {
   if (!removed) return none;
 
   try {
-    const pullRequests = await fetchPullRequestsForHead(
-      parsed.owner,
-      parsed.repo,
-      "develop",
-      `issue-${params.issueNumber}`,
-      "open",
-      token,
-    );
-    const pullRequest = pullRequests[0];
-    if (!pullRequest) return { removed, rerunPullRequest: null };
-    const outcome = await rerunPullRequestAutoMerge({
+    const rerunPullRequest = await rerunAutoMergeForIssue({
       owner: parsed.owner,
       repo: parsed.repo,
-      number: pullRequest.number,
+      issueNumber: params.issueNumber,
       token,
     });
-    return { removed, rerunPullRequest: outcome.ok ? pullRequest.number : null };
+    return { removed, rerunPullRequest };
   } catch (error) {
     console.error(
       `[dispatch] 停滞から動き出したIssueのPRの自動マージ判定をやり直せませんでした（${params.repositoryFullName}#${params.issueNumber}）`,

@@ -29,6 +29,7 @@ import {
   repairRunKey,
   settleResolvedConflictRepairRuns,
 } from "@/lib/github/pull-request-repair-run";
+import { rerunPullRequestAutoMerge } from "@/lib/github/pull-request-auto-merge-rerun";
 import { fetchOpenPullRequests } from "@/lib/github/pull-requests-api";
 import { fetchPullRequestCiStates, UNKNOWN_PULL_REQUEST_CI_STATE } from "@/lib/github/release-api";
 import { fetchRepairWorkflowAvailability } from "@/lib/github/repair-workflow-cache";
@@ -560,6 +561,15 @@ async function clearResolvedConflictCheckUsers(
         ),
       }).catch((error: unknown) => {
         console.warn(`[conflict-sweep] ${candidate.fullName}#${issueNumber} への報告:`, error);
+      });
+      // `auto-merge`は確認待ちを見て見送ったまま終わっているので、判定をやり直す（#6133）
+      await rerunPullRequestAutoMerge({
+        owner: candidate.ownerLogin,
+        repo: candidate.name,
+        number: candidate.number,
+        token,
+      }).catch((error: unknown) => {
+        console.warn(`[conflict-sweep] ${candidate.fullName}#${candidate.number} の自動マージ判定のやり直し:`, error);
       });
       checkUserClearCheckedAt.delete(checkKey);
       cleared.push({
