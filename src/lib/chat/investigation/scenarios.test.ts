@@ -89,7 +89,7 @@ describe("会話シナリオ", () => {
     expect(reply.nextContext.investigation?.evidence[0].ref).toBe("HEAD abc1234");
   });
 
-  it("「確認して直して」は調査後に、最新HEAD・合意方針つきの修正依頼カードを出す", async () => {
+  it("「確認して直して」は確認カードを出さず、合意方針つきの依頼文と「Issueのセッションで直す」への案内を返す（#6127）", async () => {
     const reply = await run("#12を確認して直して", {
       deps: {
         callModel: model(
@@ -105,10 +105,11 @@ describe("会話シナリオ", () => {
         tool: toolOk,
       },
     });
-    const card = reply.cards.find((c) => c.type === "confirm_fix_request");
-    expect(reply.needsConfirm).toBe(true);
-    expect(card).toMatchObject({ number: 12, issueNumber: 100, headSha: "abc1234ffff" });
-    expect(card && "instruction" in card && card.instruction).toContain("指摘1だけ直す");
+    expect(reply.needsConfirm).toBe(false);
+    expect(reply.cards.some((c) => c.type === "confirm_fix_request")).toBe(false);
+    expect(reply.text).toContain("Issueのセッションで直す");
+    expect(reply.text).toContain("Issue #100");
+    expect(reply.text).toContain("> - 指摘1だけ直す");
   });
 
   it("調査後にHEADが進んでいたら依頼カードを作らない", async () => {

@@ -24,8 +24,7 @@ import type {
 import { db } from "@/lib/db";
 import { findRepositoryByFullName } from "@/lib/github/issue-create-service";
 import { getInstallationToken } from "@/lib/github/app-auth";
-import { bodyHash } from "@/lib/github/pull-request-fix-request-service";
-import { parsePullRequestReviewVerdict } from "@/lib/github/pull-request-review-verdict";
+import { REVIEW_FIX_NOTE_MAX_LENGTH } from "@/lib/dispatch/review-fix-session";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
 
 /**
@@ -376,20 +375,10 @@ export async function replyWithInvestigation(params: {
           ]
             .filter(Boolean)
             .join("\n\n");
-          cards.push({
-            type: "confirm_fix_request",
-            repo: repoFull,
-            number,
-            title: pr.title,
-            headSha: pr.head.sha,
-            issueNumber,
-            instruction,
-            scope: proposal.scope,
-            ...(proposal.scope === "metadata" ? { prBodyHash: bodyHash(pr.body) } : {}),
-            reviewKindBefore: parsePullRequestReviewVerdict(pr.body)?.reviewKind ?? null,
-          });
-          needsConfirm = true;
-          text += `\n\nPR #${number}（HEAD ${pr.head.sha.slice(0, 7)}）の修正依頼を用意しました。依頼内容を確認して「依頼する」を押すと、Issue #${issueNumber} へ渡して同じPRのブランチで修正します。`;
+          // チャットからは依頼しない（#6127）。Actions経由の修正を#4680で廃止してから、確認カードの
+          // 実行先（`requestPullRequestFix`）は常に失敗を返す。依頼はPR詳細の「Issueのセッションで直す」
+          // （`/api/pull-requests/review-fix-session`）に一本化し、ここでは依頼文の下書きと案内だけ返す
+          text += `\n\n${fixRequestGuidance({ number, headSha: pr.head.sha, issueNumber, instruction })}`;
         }
       } catch {
         text += "\n\nPRの最新状態を取得できなかったため、修正依頼カードは作りませんでした（未確認）。";
@@ -431,4 +420,21 @@ export async function replyWithInvestigation(params: {
     },
     unavailable: false,
   };
+}
+
+/**
+ * 修正依頼の案内（#6127）。チャットからは依頼せず、PR詳細の「Issueのセッションで直す」へ案内する。
+ * 合意した依頼内容は、そのボタンの方針メモ（上限`REVIEW_FIX_NOTE_MAX_LENGTH`字）へ貼れる形で添える。
+ */
+export function fixRequestGuidance(params: { number: number; headSha: string; issueNumber: number; instruction: string }): string {
+  const note =
+    params.instruction.length > REVIEW_FIX_NOTE_MAX_LENGTH
+      ? `${params.instruction.slice(0, REVIEW_FIX_NOTE_MAX_LENGTH - 1)}…`
+      : params.instruction;
+  return [
+    `PR #${params.number}（HEAD ${params.headSha.slice(0, 7)}）の修正は、チャットからは依頼できません。PR詳細（またはIssue #${params.issueNumber} の詳細）の「Issueのセッションで直す」から依頼してください。Issue #${params.issueNumber} のセッションへ渡り、同じPRのブランチで修正されます。このボタンはいまのコミットのレビューが要修正・要確認のときに出ます。出ていなければ、Issue #${params.issueNumber} の詳細の「追加指示」（セッションが動いているとき）か「実装を開始」から依頼してください。`,
+    note ? `依頼の方針メモには、次の内容を貼れます。\n\n${note.split("\n").map((line) => `> ${line}`).join("\n")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

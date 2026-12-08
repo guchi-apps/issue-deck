@@ -9,7 +9,7 @@ import { fetchCommentsForIssue } from "@/lib/github/issues-api";
 import { buildIssueDraft } from "@/lib/chat/issue-draft";
 import { latestFixRequest, loadFixProgress } from "@/lib/chat/fix-progress-loader";
 import type { ModelMessage } from "@/lib/chat/investigation/agent";
-import { replyWithInvestigation, type InvestigationDeps } from "@/lib/chat/investigation/reply";
+import { fixRequestGuidance, replyWithInvestigation, type InvestigationDeps } from "@/lib/chat/investigation/reply";
 import {
   buildIssueStatusCard,
   buildPullRequestStatusCard,
@@ -40,7 +40,6 @@ import {
   planPullRequestRepair,
   startPullRequestRepair,
 } from "@/lib/github/pull-request-repair-service";
-import { requestPullRequestFix } from "@/lib/github/pull-request-fix-request-service";
 import { fetchActivePullRequestRepairRun } from "@/lib/github/pull-request-repair-run";
 import { parsePullRequestReviewVerdict } from "@/lib/github/pull-request-review-verdict";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
@@ -442,44 +441,15 @@ export async function executeConfirmedCard(
   }
 
   if (card.type === "confirm_fix_request") {
-    const [owner, repo] = card.repo.split("/");
-    const repository = await findRepositoryByFullName(user.id, card.repo);
-    if (!repository || !owner || !repo) {
-      return failure("fix_request", card.repo, card.number, "リポジトリにアクセスできません。", at);
-    }
-    const result = await requestPullRequestFix(user, repository, {
-      owner,
-      repo,
+    // 新しくは出さない（#6127）。会話に残っている古いカードが押されたときだけここへ来る。
+    // Actions経由の修正は#4680で廃止済みのため、依頼はせず「Issueのセッションで直す」へ案内する
+    const message = fixRequestGuidance({
       number: card.number,
-      expectedHeadSha: card.headSha,
+      headSha: card.headSha,
+      issueNumber: card.issueNumber,
       instruction: card.instruction,
-      scope: card.scope,
-      expectedBodyHash: card.prBodyHash,
     });
-    if (!result.ok) return failure("fix_request", card.repo, card.number, result.message, at);
-    const message = result.duplicate
-      ? `PR #${card.number} への同じ修正依頼は既に渡してあります（再送しませんでした）。「進み具合は？」で状況を確認できます。`
-      : `PR #${card.number} の修正依頼をIssue #${result.issueNumber} へ渡しました。${card.scope === "metadata" ? "実行先が起動するとPR本文・Issue本文の追跡情報だけを更新します（pushはしません）。" : "実行先が起動すると同じPRのブランチへpushされます。"}CI・レビューを待ち、検証できたら結果をお知らせします（「進み具合は？」で確認できます）。`;
-    return {
-      ok: true,
-      text: message,
-      card: { type: "result", ok: true, title: "修正依頼を渡しました（まだ完了ではありません）", detail: message, htmlUrl: result.commentUrl },
-      action: {
-        type: "fix_request",
-        status: "started",
-        repo: card.repo,
-        number: card.number,
-        at,
-        message,
-        fixRequest: {
-          headSha: result.headSha,
-          commentUrl: result.commentUrl,
-          issueNumber: result.issueNumber,
-          scope: card.scope ?? "code",
-          reviewKindBefore: card.reviewKindBefore ?? null,
-        },
-      },
-    };
+    return failure("fix_request", card.repo, card.number, message, at);
   }
 
   if (card.type === "confirm_epic") return executeEpic(user, card, overrides, at);
