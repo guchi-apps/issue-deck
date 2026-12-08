@@ -181,6 +181,38 @@ function Details({ publication }: { publication: PublicationView }) {
   );
 }
 
+/** 公開画面のPR一覧の1行。押すとPR詳細を重ねて開き、公開画面は移動しない（#6120） */
+function PullRequestRow({
+  repositoryFullName,
+  number,
+  title,
+  dropped = false,
+}: {
+  repositoryFullName: string;
+  number: number;
+  title: string;
+  /** 公開から外したPRか */
+  dropped?: boolean;
+}) {
+  return (
+    <li className="min-w-0">
+      <GithubReferenceLink
+        href={`https://github.com/${repositoryFullName}/pull/${number}`}
+        reference={{ repositoryFullName, number, kind: "pull" }}
+        overlay
+        className="flex min-h-11 min-w-0 items-center gap-2 px-3 py-1.5 hover:bg-muted/60"
+      >
+        <span className="shrink-0 tabular-nums text-muted-foreground">#{number}</span>
+        <span className={cn("min-w-0 flex-1 break-words", dropped && "text-muted-foreground line-through")}>{title}</span>
+        {dropped && (
+          <span className="shrink-0 rounded-full border px-1.5 text-[10px] text-muted-foreground">公開から除外</span>
+        )}
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      </GithubReferenceLink>
+    </li>
+  );
+}
+
 /** 最初に並べるPRの数。超えるぶんは「残りN件も表示」で出す */
 const PULL_LIST_LIMIT = 5;
 
@@ -213,22 +245,13 @@ function PublishPullRequests({
       </p>
       <ul aria-label="公開するPR" className="flex flex-col divide-y">
         {shown.map((number) => (
-          <li key={number} className="min-w-0">
-            <GithubReferenceLink
-              href={`https://github.com/${repositoryFullName}/pull/${number}`}
-              reference={{ repositoryFullName, number, kind: "pull" }}
-              className="flex min-h-11 min-w-0 items-center gap-2 px-3 py-1.5 hover:bg-muted/60"
-            >
-              <span className="shrink-0 tabular-nums text-muted-foreground">#{number}</span>
-              <span className={cn("min-w-0 flex-1 break-words", dropped.has(number) && "text-muted-foreground line-through")}>
-                {titleOf(number) ?? ""}
-              </span>
-              {dropped.has(number) && (
-                <span className="shrink-0 rounded-full border px-1.5 text-[10px] text-muted-foreground">公開から除外</span>
-              )}
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            </GithubReferenceLink>
-          </li>
+          <PullRequestRow
+            key={number}
+            repositoryFullName={repositoryFullName}
+            number={number}
+            title={titleOf(number) ?? ""}
+            dropped={dropped.has(number)}
+          />
         ))}
       </ul>
       {shown.length < numbers.length && (
@@ -524,13 +547,15 @@ function LastPublication({
       {done && pulls.length > 0 && (
         <details>
           <summary className="cursor-pointer text-muted-foreground">公開した内容（{pulls.filter((n) => !dropped.has(n)).length}件）</summary>
-          <ul className="mt-1 flex flex-col gap-0.5">
+          <ul aria-label="公開した内容" className="mt-1 flex flex-col divide-y overflow-hidden rounded-md border">
             {pulls.map((number) => (
-              <li key={number} className="break-words">
-                <span className="text-muted-foreground">#{number}</span>{" "}
-                <span className={cn(dropped.has(number) && "text-muted-foreground line-through")}>{titleOf(number) ?? ""}</span>
-                {dropped.has(number) && <span className="ml-1.5 text-muted-foreground">（公開から除外）</span>}
-              </li>
+              <PullRequestRow
+                key={number}
+                repositoryFullName={repositoryFullName}
+                number={number}
+                title={titleOf(number) ?? ""}
+                dropped={dropped.has(number)}
+              />
             ))}
           </ul>
         </details>
@@ -560,7 +585,7 @@ export function PublishRepositoryScreen({
   className,
 }: {
   flow: PublishFlow;
-  /** 「公開するPR」の行を開く先（#5904） */
+  /** PR一覧の行を開く先（#5904・#6120） */
   repositoryFullName: string;
   /** 公開の外で起きた本番デプロイの失敗（失敗した実行のURL）。無ければnull（#5715） */
   deployFailure?: { runUrl: string | null } | null;
@@ -681,12 +706,14 @@ export function PublishRepositoryScreen({
             <p className="text-muted-foreground">公開する変更はありません。</p>
           ) : (
             <>
-              <ul aria-label="未公開の変更" className="flex flex-col divide-y rounded-md border">
+              <ul aria-label="未公開の変更" className="flex flex-col divide-y overflow-hidden rounded-md border">
                 {pendingChanges.map((change) => (
-                  <li key={change.number} className="flex min-w-0 gap-2 px-2.5 py-1.5">
-                    <span className="shrink-0 text-muted-foreground">#{change.number}</span>
-                    <span className="min-w-0 break-words">{change.title}</span>
-                  </li>
+                  <PullRequestRow
+                    key={change.number}
+                    repositoryFullName={repositoryFullName}
+                    number={change.number}
+                    title={change.title}
+                  />
                 ))}
               </ul>
               <div className="flex min-w-0 flex-wrap items-center gap-2">

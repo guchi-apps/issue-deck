@@ -7,6 +7,8 @@ import type { GithubReference } from "@/lib/github-reference";
 type GithubReferenceNavigation = {
   /** Issue・PRの参照をIssueDeckの画面内で開く */
   openReference: (reference: GithubReference) => void;
+  /** PRの詳細を、今の画面を移動せずに重ねて開く（#6120） */
+  openPullRequestOverlay?: (reference: GithubReference) => void;
 };
 
 const GithubReferenceNavigationContext = createContext<GithubReferenceNavigation | null>(null);
@@ -23,13 +25,13 @@ const GithubReferenceNavigationContext = createContext<GithubReferenceNavigation
  */
 export function GithubReferenceNavigationProvider({
   openReference,
+  openPullRequestOverlay,
   children,
-}: {
-  openReference: (reference: GithubReference) => void;
+}: GithubReferenceNavigation & {
   children: ReactNode;
 }) {
   return (
-    <GithubReferenceNavigationContext.Provider value={{ openReference }}>
+    <GithubReferenceNavigationContext.Provider value={{ openReference, openPullRequestOverlay }}>
       {children}
     </GithubReferenceNavigationContext.Provider>
   );
