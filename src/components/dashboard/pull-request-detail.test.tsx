@@ -748,6 +748,38 @@ describe("PullRequestDetail", () => {
     expect(screen.queryByText("◷ 修正を依頼済みです")).toBeNull();
   });
 
+  it("要修正で「変更不要」と回答されたら、上部は自動修正を下げてマージを主操作にする（#6117）", () => {
+    const pullRequest = makePullRequest({
+      mergeable: true,
+      reviewVerdict: {
+        reviewKind: "changes-requested",
+        reviewLabel: "要修正",
+        riskKind: "none",
+        riskLabel: "該当なし",
+        riskReasons: [],
+        confirmLabel: null,
+        reviewedSha: null,
+      },
+    });
+    renderDetail({
+      pullRequest,
+      detail: makeDetail({
+        summary: pullRequest,
+        reviewResponse: {
+          issueNumber: 1087,
+          linkedIssueLocal: false,
+          currentFixRequest: null,
+          noChangeFixReply: { replyUrl: "https://github.com/x#reply", createdAt: "2026-08-01T03:00:00Z" },
+          fetchFailed: false,
+        },
+      }),
+    });
+
+    const primary = within(screen.getByTestId("pull-request-primary-action"));
+    expect(primary.queryByRole("button", { name: "PRを自動修正" })).toBeNull();
+    expect(primary.getByRole("button", { name: /マージ/ }).getAttribute("data-variant")).toBe("default");
+  });
+
   it("CI失敗とレビュー要修正が同時でも、修復入口は1つだけで、マージ操作は主要CTAにしない", () => {
     renderDetail({
       pullRequest: makePullRequest({

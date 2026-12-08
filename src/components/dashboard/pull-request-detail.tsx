@@ -343,6 +343,9 @@ export function PullRequestDetail({
     reviewAction.kind === "repairing" ||
     reviewAction.kind === "not-run";
   const reviewRespond = reviewAction.kind === "respond" ? reviewAction : null;
+  // 「変更不要」と回答されたら、上部からは指摘の自動修正を下げる（指摘タブの対応パネルからは起動できる。#6117）。
+  // CI失敗・コンフリクトの修復は残す
+  const headerRepairKinds = reviewRespond?.noChange ? repairKinds.filter((kind) => kind !== "review") : repairKinds;
   // 「Issueのセッションで直す」を主ボタンにするか（#5493）。要修正で自動修正が使えるうちは
   // 「PRを自動修正」を先に試してもらい、使えない・止まった・要確認のときだけ主にする
   const reviewFixSessionPrimary =
@@ -500,7 +503,7 @@ export function PullRequestDetail({
                 <PullRequestRepairButtons
                   repositoryFullName={pullRequest.repositoryFullName}
                   pullRequestNumber={pullRequest.number}
-                  kinds={repairKinds}
+                  kinds={headerRepairKinds}
                   availability={pullRequest.repairWorkflowAvailability}
                   runningKind={pullRequest.repairRun?.kind ?? null}
                   // 隣の「最新のbaseを取り込む」「マージ」と同じ高さにそろえる（#5388）
@@ -542,7 +545,7 @@ export function PullRequestDetail({
                   <Button
                     size="sm"
                     variant={
-                      reviewRespond.noChange || reviewRespond.autoRepair || repairKinds.length > 0 || reviewRespond.request.available
+                      reviewRespond.noChange || reviewRespond.autoRepair || headerRepairKinds.length > 0 || reviewRespond.request.available
                         ? "outline"
                         : "default"
                     }
@@ -589,7 +592,7 @@ export function PullRequestDetail({
                     // CI・レビュー・判定の完了待ちのあいだは押してよい状態に見せないため強調しない（#4783）
                     // 「変更不要」と回答されたら利用者がマージを判断する番なので主操作にする（#6113）
                     variant={
-                      repairKinds.length === 0 &&
+                      headerRepairKinds.length === 0 &&
                       (!reviewUnresolved || reviewRespond?.noChange) &&
                       !isMergeWaitingForChecks(pullRequest)
                         ? "default"

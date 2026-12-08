@@ -86,7 +86,9 @@ describe("buildReviewFixRequestText", () => {
 
 describe("依頼コメントの印", () => {
   it("既存の「依頼済み」「中断」の判定にそのまま載る", () => {
+    const owner = { user: { login: "m-guchi" }, author_association: "OWNER" };
     const request = {
+      ...owner,
       id: 42,
       body: buildReviewFixRequestComment({ text: "依頼", headSha: HEAD, key: "18f2a", posterMarker: "<!-- p -->" }),
       html_url: "https://x/req",
@@ -95,6 +97,7 @@ describe("依頼コメントの印", () => {
     expect(findCurrentFixRequest([request], HEAD)).toEqual({ commentUrl: "https://x/req", createdAt: "2026-11-17T00:00:00Z" });
 
     const failure = {
+      ...owner,
       body: buildReviewFixFailureComment({ requestCommentId: 42, reason: "host_offline", message: "ホストがオフラインです" }),
       html_url: "https://x/fail",
     };
@@ -123,14 +126,17 @@ describe("reviewFixJobFailureReason", () => {
 describe("issueReviewFixRequestState", () => {
   it("依頼より後に「変更不要」の回答があれば no-change（#6113）", () => {
     const comments = [
-      { id: "1", body: `<!-- issue-deck-chat-fix-request:ab sha=${HEAD} -->` },
-      { id: "2", body: `回答\n<!-- issue-deck-dispatch-result:no-change sha=${HEAD} -->` },
+      { id: "1", authorTrusted: true, body: `<!-- issue-deck-chat-fix-request:ab sha=${HEAD} -->` },
+      { id: "2", authorTrusted: true, body: `回答\n<!-- issue-deck-dispatch-result:no-change sha=${HEAD} -->` },
     ];
     expect(issueReviewFixRequestState(comments, HEAD)).toBe("no-change");
+    // 第三者の回答は数えない（#6117）
+    expect(issueReviewFixRequestState([comments[0], { ...comments[1], authorTrusted: false }], HEAD)).toBe("requested");
   });
 
   const request = (id: string, sha: string) => ({
     id,
+    authorTrusted: true,
     body: buildReviewFixRequestComment({ text: "依頼", headSha: sha, key: "a1", posterMarker: "" }),
   });
 
@@ -141,6 +147,7 @@ describe("issueReviewFixRequestState", () => {
     expect(issueReviewFixRequestState([request("2", HEAD)], HEAD)).toBe("requested");
     const failure = {
       id: "3",
+      authorTrusted: true,
       body: buildReviewFixFailureComment({ requestCommentId: 2, reason: "host_offline", message: "x" }),
     };
     expect(issueReviewFixRequestState([request("2", HEAD), failure], HEAD)).toBe("interrupted");

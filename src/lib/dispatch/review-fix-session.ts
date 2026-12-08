@@ -214,11 +214,13 @@ const DISPATCH_RESULT_PATTERN = /<!-- issue-deck-dispatch-result:(?:aborted|fail
  * Issue詳細の帯（#5493）が、そのHEADへの依頼の状態をIssueのコメントから読む。
  * `findCurrentFixRequest`はサーバー専用（`node:crypto`を読む）なので、画面用に同じ印を読む。
  * 投入後にジョブが届かなかった場合は分からない（PR詳細が`dispatchJob`まで見て「中断」を出す）。
+ * 印は信頼できる投稿者（`authorTrusted`）のコメントからしか読まない（#6117）。
  */
 export function issueReviewFixRequestState(
-  comments: readonly { id: string; body: string }[],
+  allComments: readonly { id: string; body: string; authorTrusted?: boolean }[],
   headSha: string,
 ): "none" | "requested" | "interrupted" | "no-change" {
+  const comments = allComments.filter((comment) => comment.authorTrusted === true);
   const pattern = new RegExp(`<!-- issue-deck-chat-fix-request:[0-9a-f]+ sha=${headSha} -->`);
   const request = comments.filter((comment) => pattern.test(comment.body)).at(-1);
   if (!request) return "none";
