@@ -82,6 +82,10 @@ export function IssueReviewFixBand({
         <p className="text-xs text-muted-foreground">
           このコミット（{pullRequest.headSha.slice(0, 7)}）への修正を、このIssueのセッションへ依頼済みです。pushされるとCI・再レビューが自動で走ります（操作は不要です）。
         </p>
+      ) : requestState === "no-change" ? (
+        <p className="text-xs text-muted-foreground">
+          このコミット（{pullRequest.headSha.slice(0, 7)}）への修正依頼には、変更不要と回答されました（pushはありません）。回答を確かめ、PRの画面でマージするかを決めてください。
+        </p>
       ) : (
         <p className="text-xs text-muted-foreground">
           {requestState === "interrupted" && "前回の依頼はセッションへ届いていません。"}

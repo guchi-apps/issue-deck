@@ -35,6 +35,7 @@ export const REVIEW_RESPONSE_ANCHOR_ID = "pull-request-review-response";
  * - 「修正せずにマージ」は既存のマージ確認（#4377）を必ず通る
  * - 要確認（人の確認待ち）は要修正（不具合）と色・文言・並びを分ける（#5158）。要確認ではマージ確認を先頭に置く
  * - 指摘の前提をコード以外で解消したときのため、現在のコミットのままAIレビューを再実行できる（#5158）
+ * - 依頼に「変更不要」と回答されたら、回答へのリンクを出してマージ確認を先頭に置く（#6113）
  * - 依頼できないときは理由と代わりの操作を出す（ボタンも案内も消える状態にしない）
  */
 export function PullRequestReviewResponse({
@@ -200,7 +201,15 @@ export function PullRequestReviewResponse({
   // 要確認は「人の確認が要る」の意味で、不具合の指摘ではない（#5158）。要修正と同じ琥珀色の枠・
   // 「対応を選んでください」で出すと失敗に見えるため、色と文言を分け、マージ確認を先に並べる
   const mergeOption = canMergeFromDeck(pullRequest) && (
-    <Option title={needsCheck ? "確認して問題なければマージへ進む" : "修正せずにマージへ進む"}>
+    <Option
+      title={
+        action.noChange
+          ? "回答を確かめて問題なければマージへ進む"
+          : needsCheck
+            ? "確認して問題なければマージへ進む"
+            : "修正せずにマージへ進む"
+      }
+    >
       <p className="text-xs text-muted-foreground">
         {needsCheck
           ? "指摘の点を確かめ、このままでよいと判断した場合。マージ確認の画面で指摘を確かめてから進みます。"
@@ -223,7 +232,11 @@ export function PullRequestReviewResponse({
       )}
     >
       <h3 className={cn("text-sm font-bold", needsCheck ? "text-sky-800 dark:text-sky-300" : "text-amber-800 dark:text-amber-300")}>
-        {needsCheck ? (
+        {action.noChange ? (
+          <>
+            <span aria-hidden="true">◇</span> 変更不要と回答されました
+          </>
+        ) : needsCheck ? (
           <>
             <span aria-hidden="true">◇</span> 人の確認を待っています
           </>
@@ -233,7 +246,24 @@ export function PullRequestReviewResponse({
           </>
         )}
       </h3>
-      {needsCheck && (
+      {action.noChange && (
+        <p className="text-xs text-muted-foreground">
+          {action.noChange.createdAt ? `${formatRelativeDate(action.noChange.createdAt)}に、` : ""}
+          修正依頼へコードの変更は不要と回答されました（pushはありません）。指摘は解消済みにはしていません。回答を確かめて、マージするかを決めてください。
+          {action.noChange.replyUrl && (
+            <a
+              href={action.noChange.replyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ml-1 inline-flex items-center gap-1 text-foreground underline-offset-2 hover:underline"
+            >
+              回答コメントを開く
+              <ExternalLink aria-hidden className="size-3" />
+            </a>
+          )}
+        </p>
+      )}
+      {needsCheck && !action.noChange && (
         <p className="text-xs text-muted-foreground">
           要確認は不具合の指摘ではなく、AIが自分では確かめられない点（仕様の判断・外部設定・手作業の実施など）を人に確かめてほしいという意味です。CIの結果とは別です。
         </p>
@@ -262,7 +292,7 @@ export function PullRequestReviewResponse({
         </div>
       )}
 
-      {needsCheck && mergeOption}
+      {(needsCheck || action.noChange) && mergeOption}
 
       {action.verdict === "changes-requested" && (
         <Option title="指摘を自動で直す（PRを自動修正）">
@@ -337,7 +367,7 @@ export function PullRequestReviewResponse({
                 verdictLabel={needsCheck ? "要確認" : "要修正"}
                 concerns={action.concerns}
                 reviewUrl={reviewUrl}
-                variant={action.autoRepair ? "outline" : "default"}
+                variant={action.autoRepair || action.noChange ? "outline" : "default"}
                 onRequested={onRefresh}
               />
             </div>
@@ -383,7 +413,7 @@ export function PullRequestReviewResponse({
         )}
       </Option>
 
-      {!needsCheck && mergeOption}
+      {!needsCheck && !action.noChange && mergeOption}
 
       {onAcknowledge && <AcknowledgeOption onAcknowledge={onAcknowledge} />}
     </section>

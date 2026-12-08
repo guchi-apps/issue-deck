@@ -121,6 +121,14 @@ describe("reviewFixJobFailureReason", () => {
 });
 
 describe("issueReviewFixRequestState", () => {
+  it("依頼より後に「変更不要」の回答があれば no-change（#6113）", () => {
+    const comments = [
+      { id: "1", body: `<!-- issue-deck-chat-fix-request:ab sha=${HEAD} -->` },
+      { id: "2", body: `回答\n<!-- issue-deck-dispatch-result:no-change sha=${HEAD} -->` },
+    ];
+    expect(issueReviewFixRequestState(comments, HEAD)).toBe("no-change");
+  });
+
   const request = (id: string, sha: string) => ({
     id,
     body: buildReviewFixRequestComment({ text: "依頼", headSha: sha, key: "a1", posterMarker: "" }),
