@@ -2,9 +2,10 @@ name: 一時検証 (#6140)
 
 # 検証後に削除する。developへは入れない。
 on:
-  push:
-    branches: [issue-6140]
-    paths: [.github/workflows/tmp-verify-6140.yml]
+  # claude-code-actionはpushを受け付けないため、使い捨てのbaseへの下書きPRで起こす
+  pull_request:
+    types: [opened]
+    branches: [verify-6140-base]
 
 permissions:
   contents: read
