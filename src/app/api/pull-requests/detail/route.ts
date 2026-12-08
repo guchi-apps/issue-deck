@@ -11,7 +11,11 @@ import { mapComment } from "@/lib/github/issue-mapper";
 import { fetchCommentsForIssue, fetchIssueTimeline } from "@/lib/github/issues-api";
 import { githubApiErrorMessage } from "@/lib/github/network-error";
 import { buildPullRequestEvents } from "@/lib/github/pull-request-events";
-import { findCurrentFixRequest, findInterruptedFixRequest } from "@/lib/github/pull-request-fix-request-service";
+import {
+  findCurrentFixRequest,
+  findInterruptedFixRequest,
+  findNoChangeFixReply,
+} from "@/lib/github/pull-request-fix-request-service";
 import { repairKindsFor } from "@/lib/github/pull-request-repair";
 import { currentAcknowledgement } from "@/lib/github/review-acknowledgement";
 import {
@@ -390,6 +394,7 @@ async function resolveReviewResponseContext(params: {
       linkedIssueClosed: closed,
       currentFixRequest,
       interruptedFixRequest,
+      noChangeFixReply: findNoChangeFixReply(comments, params.headSha),
       fetchFailed: false,
       reviewFixRoute,
     };

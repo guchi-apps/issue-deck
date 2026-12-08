@@ -619,6 +619,8 @@ export type PullRequestReviewResponseContext = {
     requestUrl: string | null;
     resultUrl: string | null;
   } | null;
+  /** 現在のHEADへの依頼に、pushせず「変更不要」と回答された場合（#6113） */
+  noChangeFixReply?: { replyUrl: string | null; createdAt: string } | null;
   /** Issueのコメントを読めず、依頼済みかを確かめられなかった */
   fetchFailed: boolean;
   /**
