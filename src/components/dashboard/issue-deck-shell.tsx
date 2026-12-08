@@ -2124,7 +2124,12 @@ export function IssueDeckShell({
         onRequestPreview: dispatch.requestPreview,
       }}
     >
-    <GithubReferenceNavigationProvider openReference={openReference}>
+    <GithubReferenceNavigationProvider
+      openReference={openReference}
+      openPullRequestOverlay={(reference) =>
+        selectPullRequestModal(buildPullRequestId(reference.repositoryFullName, reference.number))
+      }
+    >
       {/* 通知ベルの材料（#1772）。PCのトップバーとスマホの各画面のヘッダーが同じものを読む。
           リリース状況の取得を1本に保つため、ここで1回だけ用意して配る。
           ベルを開いている間の取り直し（#1909）もここが持つ取得口を使い回す——ベル専用の

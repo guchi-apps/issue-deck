@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { GithubReferenceNavigationProvider } from "@/components/dashboard/github-reference-navigation";
 import { PublishProgressInline, PublishRepositoryScreen, publishScreenState } from "@/components/dashboard/publish/publish-repository-screen";
 import type { PublishFlow } from "@/hooks/use-publish-flow";
 import type { PublicationView } from "@/lib/publish-flow/types";
@@ -279,6 +280,32 @@ describe("PublishRepositoryScreen（#5715）", () => {
     const summary = screen.getByTestId("publish-history").querySelector("summary");
     expect(summary?.textContent).toContain("出来事の履歴（1件）");
     expect(summary?.textContent).toContain("点検に合格しました");
+  });
+});
+
+describe("PublishRepositoryScreen のPR一覧（#6120）", () => {
+  it.each([
+    ["未公開の変更", publication({ status: "cancelled" })],
+    ["公開した内容", publication({ status: "done", contents: { pullRequests: [12], issues: [] } })],
+    ["公開するPR", publication({ contents: { pullRequests: [12], issues: [] } })],
+  ])("「%s」の行を押すと、画面を移動せずPR詳細を重ねて開く", (name, pub) => {
+    const openReference = vi.fn();
+    const openPullRequestOverlay = vi.fn();
+    render(
+      <GithubReferenceNavigationProvider openReference={openReference} openPullRequestOverlay={openPullRequestOverlay}>
+        <PublishRepositoryScreen
+          repositoryFullName="o/a"
+          flow={flow(pub)}
+          productionVersion="1.4.2"
+          pendingChanges={name === "未公開の変更" ? [{ number: 12, title: "画面を直す" }] : []}
+          titleOf={() => "画面を直す"}
+        />
+      </GithubReferenceNavigationProvider>,
+    );
+    const list = screen.getByRole("list", { name, hidden: true });
+    fireEvent.click(within(list).getByRole("link", { name: /画面を直す/, hidden: true }));
+    expect(openPullRequestOverlay).toHaveBeenCalledWith({ repositoryFullName: "o/a", number: 12, kind: "pull" });
+    expect(openReference).not.toHaveBeenCalled();
   });
 });
 
