@@ -42,6 +42,14 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.139.2",
+    date: "2026-12-09",
+    changes: [
+      "前提待ちで付いた確認待ちの印が自動で外れたあと、自動マージが再び進むようになりました。",
+      "自動修復の処理が、テストの終了を待ったまま応答を終えない問題を直しました。",
+    ],
+  },
+  {
     version: "8.139.1",
     date: "2026-12-09",
     changes: [
