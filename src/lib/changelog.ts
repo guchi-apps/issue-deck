@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.138.4",
+    date: "2026-12-08",
+    changes: [
+      "PRのレビュー指摘への修正依頼に対して「変更不要」と回答された場合、「依頼済み」の表示が解除され、改めて対応を判断できるようになりました。",
+    ],
+  },
+  {
     version: "8.138.3",
     date: "2026-12-08",
     changes: [
