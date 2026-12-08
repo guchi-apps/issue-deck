@@ -42,6 +42,18 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.139.1",
+    date: "2026-12-09",
+    changes: [
+      "チャットでPRの修正を相談したとき、依頼ボタン付きのカードは出なくなりました。代わりに、PR詳細の「Issueのセッションで直す」から依頼する案内と、方針メモに貼れる依頼文が表示されます。",
+    ],
+    usage: [
+      "1. チャットでPRの修正内容を相談する",
+      "2. 返信に表示された案内と依頼文（方針メモ用）を確認する",
+      "3. PR詳細またはIssue詳細の「Issueのセッションで直す」を押し、方針メモに依頼文を貼って依頼する",
+    ],
+  },
+  {
     version: "8.139.0",
     date: "2026-12-08",
     changes: [
