@@ -1,0 +1,42 @@
+name: 一時検証 (#6140)
+
+# 検証後に削除する。developへは入れない。
+on:
+  push:
+    branches: [issue-6140]
+    paths: [.github/workflows/tmp-verify-6140.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Claude Code（検証）
+        uses: anthropics/claude-code-action@v1
+        env:
+          # reusable-claude-ci-fix.yml の修復ステップと同じ値
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
+          BASH_DEFAULT_TIMEOUT_MS: "600000"
+          BASH_MAX_TIMEOUT_MS: "1800000"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          show_full_output: true
+          claude_args: >-
+            --model haiku
+            --allowedTools "Read,Bash(node:*)"
+            --disallowedTools "Monitor,ScheduleWakeup"
+          prompt: |
+            これはCLIの設定を確かめる検証です。ファイルは変更せず、次を順に1回ずつ実行してください。
+            各コマンドは前面で実行し、失敗しても再実行せず次へ進んでください。
+
+            1. Bash: node -e "for (const k of ['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS','BASH_DEFAULT_TIMEOUT_MS','BASH_MAX_TIMEOUT_MS']) console.log(k + '=' + process.env[k])"
+            2. Bash（timeoutは指定しない）: node -e "setTimeout(() => console.log('DEFAULT_OK_150s'), 150000)"
+            3. Bash（timeoutに1800000を指定する）: node -e "setTimeout(() => console.log('MAX_OK_630s'), 630000)"
+
+            最後に、各コマンドの出力と、Bashツールの入力にrun_in_backgroundがあるかを日本語で報告してください。
