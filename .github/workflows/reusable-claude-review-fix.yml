@@ -567,6 +567,13 @@ jobs:
         if: steps.state.outputs.should_fix == 'true' && steps.provider.outputs.agent == 'claude'
         uses: anthropics/claude-code-action@v1
         env:
+          # 無人実行は応答の終了が実行の終了になる。テストをバックグラウンドへ回して通知を
+          # 待つつもりで応答を終えると、コミット・push・報告をしないままsuccessになる(#6134)。
+          # バックグラウンド実行を無効にし(Monitor・ScheduleWakeupは下のclaude_argsで禁止)、
+          # 前面で待ち切れるようBashのタイムアウトを延ばす(既定は2分で打ち切られる)。
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
+          BASH_DEFAULT_TIMEOUT_MS: "600000"
+          BASH_MAX_TIMEOUT_MS: "1800000"
           # .github/workflows/配下を含むgit pushの認証は、前段の「pushの認証をワークフロー用トークンに
           # 固定する」ステップが設定するremote.origin.pushurlで別途完結しており、このステップの
           # GH_TOKENには依存しない（claude-conflict-resolve.ymlと同じ理由）。
@@ -618,6 +625,7 @@ jobs:
           claude_args: >-
             ${{ steps.workflow_model.outputs.claude_args }}
             --allowedTools "Edit,Write,Read,Grep,Glob,Bash(git:*),Bash(gh:*),${{ inputs.package-manager == 'pnpm' && 'Bash(pnpm:*)' || 'Bash(npm:*)' }},Bash(npx:*),Bash(node:*),Bash(python:*),Bash(python3:*),Bash(pip:*),Bash(pip3:*),Bash(pytest:*),Bash(curl:*),Bash(grep:*),Bash(find:*),Bash(ls:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(wc:*)"
+            --disallowedTools "Monitor,ScheduleWakeup"
           prompt: ${{ env.PROMPT_REVIEW_FIX }}
 
       - name: Claude使用量をJob Summaryに出力する（Claude Code（レビュー指摘修正））

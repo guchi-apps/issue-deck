@@ -322,6 +322,26 @@ develop→mainのリリースPR（head=`develop`）のCI失敗はこのワーク
 失敗しているテストの無効化・削除等）は明示的に禁止しており、テスト失敗がロジックの不具合を
 示している場合はロジック側を直すようプロンプトで指示している。
 
+## 修復ワークフローはコマンドを前面で実行させる（#6134）
+
+`claude-code-action`の無人実行は、**エージェントが応答を終えた時点で実行が終わる。** テストを
+バックグラウンドへ回して「通知が来たら続きを進めます」と応答を終えると、`terminal_reason`は
+`completed`、ステップは`success`のまま、コミット・push・報告が行われず、報告コメントの有無を見る
+フォールバックが確認待ちを付ける（guchi-apps/quiz-liveのコンフリクト解消で2回起きた）。
+
+検証コマンドを走らせる4つ（コンフリクト解消・CI修正・レビュー指摘修正・PR自動修復）は、Claudeの
+ステップに次を揃える（`src/lib/workflows/foreground-execution.test.ts`が固定する）。**同じ形の
+ワークフローを足すときも入れる。**
+
+| 設定 | 役割 |
+|---|---|
+| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` | Bashの`run_in_background`・サブエージェントのバックグラウンド実行・自動バックグラウンド化を無効にする |
+| `--disallowedTools "Monitor,ScheduleWakeup"` | 上の環境変数では消えない「待つ」ためのツールを外す |
+| `BASH_DEFAULT_TIMEOUT_MS=600000`・`BASH_MAX_TIMEOUT_MS=1800000` | 前面実行の打ち切りを延ばす（既定は2分・最長10分）。バックグラウンドを無効にするだけだと、長いテストが途中で打ち切られる |
+
+プロンプト（`.github/prompts/`）にも同じ前提を書いている。シェルの`&`は環境変数では塞げないため。
+配布先へは参照タグ（`@workflows/vN`）を上げてから効く。
+
 ## Issueに紐づかないPRの自動修復（#1293）
 
 バージョンバンプPR（`release/vX.Y.Z` → develop）とdevelop→mainのリリースPRは、上記2つの
