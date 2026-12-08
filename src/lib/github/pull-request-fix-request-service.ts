@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { findReviewFixNoChangeReply } from "@/lib/dispatch/review-fix-session";
+
 /** 旧Actions修正依頼の履歴を読む。新しい依頼はIssue詳細のホスト実行から行う。 */
 export const FIX_REQUEST_MARKER = "issue-deck-chat-fix-request";
 
@@ -19,11 +21,21 @@ export type CurrentFixRequest = { commentUrl: string | null; createdAt: string }
  * Issueのコメントから、`headSha`に対する修正依頼（どの経路から出したものでも）を探す。
  * 依頼コメントの末尾の印は`<!-- issue-deck-chat-fix-request:<key> sha=<HEAD> -->`。
  * HEADが進めば前の依頼は「現在の依頼」ではない（新しいHEADのCI・再レビューの結果で判断する）。
+ * 中止・失敗した依頼と、「変更不要」と回答された依頼（#6113）も現在の依頼ではない。
  */
 export function findCurrentFixRequest(comments: FixRequestComment[], headSha: string): CurrentFixRequest | null {
   const latest = latestRequestFor(comments, headSha);
-  if (!latest || findDispatchResult(comments, latest)) return null;
+  if (!latest || findDispatchResult(comments, latest) || findReviewFixNoChangeReply(comments, latest, headSha)) return null;
   return { commentUrl: latest.html_url ?? null, createdAt: latest.created_at ?? "" };
+}
+
+/** 現在のHEADへの依頼に「変更不要」と回答された（#6113）。画面は回答を出してマージ判断へ進ませる */
+export type NoChangeFixReply = { replyUrl: string | null; createdAt: string };
+
+export function findNoChangeFixReply(comments: FixRequestComment[], headSha: string): NoChangeFixReply | null {
+  const latest = latestRequestFor(comments, headSha);
+  const reply = latest ? findReviewFixNoChangeReply(comments, latest, headSha) : null;
+  return reply ? { replyUrl: reply.html_url ?? null, createdAt: reply.created_at ?? "" } : null;
 }
 
 /** 中止・失敗した現在の依頼（#4639）。画面が理由を出し、同じ依頼の再送を勧めるのに使う */
@@ -36,7 +48,8 @@ export type InterruptedFixRequest = {
 
 export function findInterruptedFixRequest(comments: FixRequestComment[], headSha: string): InterruptedFixRequest | null {
   const latest = latestRequestFor(comments, headSha);
-  if (!latest) return null;
+  // 回答があれば依頼は届いているので、中断としては扱わない
+  if (!latest || findReviewFixNoChangeReply(comments, latest, headSha)) return null;
   const result = findDispatchResult(comments, latest);
   if (!result) return null;
   return { ...result.parsed, requestUrl: latest.html_url ?? null, resultUrl: result.comment.html_url ?? null };

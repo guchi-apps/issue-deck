@@ -90,6 +90,30 @@ export type ReviewFixRequestInput = {
 };
 
 /**
+ * 「依頼を確かめたが、コードの変更は不要だった」という回答の印（#6113）。pushが起きないと
+ * HEADが進まず依頼が外れないため、回答する側（実装エージェント）がコメントに付ける。
+ */
+export function reviewFixNoChangeMarker(headSha: string): string {
+  return `<!-- issue-deck-dispatch-result:no-change sha=${headSha} -->`;
+}
+
+/**
+ * 依頼より後の「変更不要」の回答を探す（#6113）。コメントは投稿順で渡す。
+ * - 依頼コメントのidではなく順序で結び付ける（回答する側はidを知らなくてよい）。送り直した依頼より
+ *   前の回答は数えない
+ * - 印は**行全体**のときだけ読む。依頼文はインラインコードで印を案内するので、依頼自身は当たらない
+ */
+export function findReviewFixNoChangeReply<T extends { body?: string | null }>(
+  comments: readonly T[],
+  request: T,
+  headSha: string,
+): T | null {
+  const marker = reviewFixNoChangeMarker(headSha);
+  const after = comments.slice(comments.indexOf(request) + 1);
+  return after.filter((comment) => comment.body?.split("\n").some((line) => line.trim() === marker)).at(-1) ?? null;
+}
+
+/**
  * Issueへ投稿する修正依頼の本文（見える部分）。**確認ダイアログはこれをそのまま全文出す**ので、
  * 画面とサーバーで同じ関数を使う。マーカーはサーバーが`buildReviewFixRequestComment`で足す。
  */
@@ -113,6 +137,7 @@ export function buildReviewFixRequestText(input: ReviewFixRequestInput): string 
     "進め方:",
     `- 同じブランチ \`${input.headRef}\` で修正してpushしてください。新しいIssue・PRは作りません（pushするとCI・再レビューが自動で走ります）`,
     "- 仕様の選択や実機での確認が要る指摘は、推測で直さずIssueで確認してください",
+    `- コードの変更が要らないと判断してpushしない場合は、理由をこのIssueへコメントし、そのコメントに次の印を1行でそのまま付けてください（付けないとPR詳細が「依頼済み」のまま進みません）: \`${reviewFixNoChangeMarker(input.headSha)}\``,
   );
   return lines.join("\n");
 }
@@ -193,10 +218,11 @@ const DISPATCH_RESULT_PATTERN = /<!-- issue-deck-dispatch-result:(?:aborted|fail
 export function issueReviewFixRequestState(
   comments: readonly { id: string; body: string }[],
   headSha: string,
-): "none" | "requested" | "interrupted" {
+): "none" | "requested" | "interrupted" | "no-change" {
   const pattern = new RegExp(`<!-- issue-deck-chat-fix-request:[0-9a-f]+ sha=${headSha} -->`);
   const request = comments.filter((comment) => pattern.test(comment.body)).at(-1);
   if (!request) return "none";
+  if (findReviewFixNoChangeReply(comments, request, headSha)) return "no-change";
   const failed = comments.some((comment) => DISPATCH_RESULT_PATTERN.exec(comment.body)?.[1] === request.id);
   return failed ? "interrupted" : "requested";
 }

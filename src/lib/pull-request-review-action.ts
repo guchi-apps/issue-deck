@@ -32,7 +32,8 @@ import type {
  * - `acknowledged` … 人が「対応済み」と記録済み（#5159）。未対応扱いをやめ、取り消すまでマージ確認へ進める
  * - `requested` … 現在のHEADへ修正を依頼済み。pushされるとCI・再レビューが走る。操作は不要
  * - `respond` … 利用者が対応を選ぶ。要修正で自動修正が使えれば`autoRepair`、元Issueのセッションへ
- *   渡せれば`request.available=true`と送り先（#5493）。渡せなければ理由・代わりの操作を返す
+ *   渡せれば`request.available=true`と送り先（#5493）。渡せなければ理由・代わりの操作を返す。
+ *   依頼に「変更不要」と回答されてpushが無いときもここへ戻し、`noChange`に回答を持つ（#6113）
  */
 export type ReviewAction =
   | { kind: "none" }
@@ -57,6 +58,8 @@ export type ReviewAction =
       requestLookupFailed: boolean;
       /** 直前の依頼が中止・失敗した（#4639）。同じ画面から再送できる */
       interrupted: PullRequestReviewResponseContext["interruptedFixRequest"];
+      /** 依頼に「変更不要」と回答された（#6113）。指摘は解消済みにせず、マージするかを人が決める */
+      noChange: PullRequestReviewResponseContext["noChangeFixReply"];
     };
 
 export type ReviewAttentionKind = "changes-requested" | "needs-check";
@@ -157,6 +160,7 @@ export function deriveReviewAction(params: {
     request: resolveRequestAvailability(pullRequest, context),
     requestLookupFailed: context?.fetchFailed ?? false,
     interrupted: context?.interruptedFixRequest ?? null,
+    noChange: context?.noChangeFixReply ?? null,
   };
 }
 
@@ -204,6 +208,16 @@ export function applyReviewAction(primary: PrimaryState, action: ReviewAction): 
       mark: "●",
       reason: `自動レビューの指摘を${action.recordedBy ? `${action.recordedBy}が` : ""}対応済みと記録しました。新しいコミットで再レビューされると記録は引き継がれません`,
       needsAction: false,
+      repairKinds: [],
+    };
+  }
+  // 「変更不要」の回答（#6113）。利用者の番なので`needsAction`と色は判定のまま残し、
+  // 自動修正は主操作から下げる（指摘タブの対応パネルからは引き続き起動できる）
+  if (primary.kind === "review-findings" && action.kind === "respond" && action.noChange) {
+    return {
+      ...primary,
+      label: "変更不要と回答されました",
+      reason: "修正依頼に、コードの変更は不要と回答されました（pushはありません）。回答を確かめて、マージするかを選びます",
       repairKinds: [],
     };
   }

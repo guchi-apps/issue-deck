@@ -712,6 +712,42 @@ describe("PullRequestDetail", () => {
     expect(screen.getByText("◷ 修正を依頼済みです")).toBeTruthy();
   });
 
+  it("修正依頼に「変更不要」と回答されたら、回答へのリンクとマージ確認を出す（#6113）", () => {
+    const pullRequest = makePullRequest({
+      mergeable: true,
+      reviewVerdict: {
+        reviewKind: "needs-check",
+        reviewLabel: "要確認",
+        riskKind: "none",
+        riskLabel: "",
+        riskReasons: [],
+        confirmLabel: null,
+        reviewedSha: "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
+      },
+    });
+    renderDetail({
+      pullRequest,
+      detail: makeDetail({
+        summary: pullRequest,
+        reviewResponse: {
+          issueNumber: 1087,
+          linkedIssueLocal: false,
+          currentFixRequest: null,
+          noChangeFixReply: { replyUrl: "https://github.com/x#reply", createdAt: "2026-08-01T03:00:00Z" },
+          fetchFailed: false,
+        },
+      }),
+    });
+    const primary = within(screen.getByTestId("pull-request-primary-action"));
+    expect(primary.getByText("変更不要と回答されました")).toBeTruthy();
+    expect(primary.getByRole("link", { name: "回答コメントを開く" }).getAttribute("href")).toBe("https://github.com/x#reply");
+    openTab("指摘");
+    const panel = within(screen.getByTestId("pull-request-review-response"));
+    expect(panel.getByRole("button", { name: "マージ確認へ進む" })).toBeTruthy();
+    expect(panel.getByRole("link", { name: "回答コメントを開く" })).toBeTruthy();
+    expect(screen.queryByText("◷ 修正を依頼済みです")).toBeNull();
+  });
+
   it("CI失敗とレビュー要修正が同時でも、修復入口は1つだけで、マージ操作は主要CTAにしない", () => {
     renderDetail({
       pullRequest: makePullRequest({

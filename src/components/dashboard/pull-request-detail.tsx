@@ -347,6 +347,7 @@ export function PullRequestDetail({
   // 「PRを自動修正」を先に試してもらい、使えない・止まった・要確認のときだけ主にする
   const reviewFixSessionPrimary =
     reviewRespond !== null &&
+    !reviewRespond.noChange &&
     (reviewRespond.verdict === "needs-check" || !reviewRespond.autoRepair || repairLoopStatus === "stopped");
   const showsReviewCommit =
     pullRequest.state === "open" &&
@@ -472,6 +473,17 @@ export function PullRequestDetail({
                     reviewProgress={pullRequest.mergeJudgement.reviewProgress}
                   />
                 )}
+                {reviewRespond?.noChange?.replyUrl && (
+                  <a
+                    href={reviewRespond.noChange.replyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1 inline-flex items-center gap-1 text-xs text-foreground underline underline-offset-2"
+                  >
+                    回答コメントを開く
+                    <ExternalLink aria-hidden className="size-3" />
+                  </a>
+                )}
                 {reviewRespond && reviewRespond.concerns.length > 0 && (
                   <ul aria-label="レビューの指摘の要点" className="mt-1 list-disc pl-4 text-xs">
                     {reviewRespond.concerns.map((concern) => (
@@ -530,7 +542,7 @@ export function PullRequestDetail({
                   <Button
                     size="sm"
                     variant={
-                      reviewRespond.autoRepair || repairKinds.length > 0 || reviewRespond.request.available
+                      reviewRespond.noChange || reviewRespond.autoRepair || repairKinds.length > 0 || reviewRespond.request.available
                         ? "outline"
                         : "default"
                     }
@@ -575,7 +587,14 @@ export function PullRequestDetail({
                     failureLayout="block"
                     reviewAcknowledgement={reviewAction.kind === "acknowledged" ? { recordedBy: reviewAction.recordedBy } : null}
                     // CI・レビュー・判定の完了待ちのあいだは押してよい状態に見せないため強調しない（#4783）
-                    variant={repairKinds.length === 0 && !reviewUnresolved && !isMergeWaitingForChecks(pullRequest) ? "default" : "outline"}
+                    // 「変更不要」と回答されたら利用者がマージを判断する番なので主操作にする（#6113）
+                    variant={
+                      repairKinds.length === 0 &&
+                      (!reviewUnresolved || reviewRespond?.noChange) &&
+                      !isMergeWaitingForChecks(pullRequest)
+                        ? "default"
+                        : "outline"
+                    }
                   />
                 )}
                 {onDraftFixIssue && showsPullRequestFixIssueButton(pullRequest) && (
