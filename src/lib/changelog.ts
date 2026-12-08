@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.138.5",
+    date: "2026-12-08",
+    changes: [
+      "PRの詳細画面で、レビュー指摘に「変更不要」と回答された場合は、上部の自動修正ボタンを出さず、マージの判断に進みやすくしました。また、修正依頼や回答として扱うコメントを、信頼できる投稿者のものだけに限定しました。",
+    ],
+  },
+  {
     version: "8.138.4",
     date: "2026-12-08",
     changes: [
