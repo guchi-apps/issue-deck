@@ -93,6 +93,9 @@ vi.mock("@/lib/github/issues-api", () => ({
   },
 }));
 
+const rerunPullRequestAutoMerge = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
+vi.mock("@/lib/github/pull-request-auto-merge-rerun", () => ({ rerunPullRequestAutoMerge }));
+
 vi.mock("@/lib/github/workflow-dispatch", () => ({
   get dispatchWorkflow() {
     return dispatchWorkflow;
@@ -368,6 +371,8 @@ describe("runConflictSweep", () => {
       expect(removeIssueLabel).toHaveBeenNthCalledWith(2, "guchi-apps", "myroom", 109, "token", "01.check-blocked");
       expect(removeIssueLabel).toHaveBeenCalledTimes(2);
       expect(createComment).toHaveBeenCalledTimes(1);
+      // 見送ったまま終わっているauto-mergeをやり直す（#6133）
+      expect(rerunPullRequestAutoMerge).toHaveBeenCalledWith({ owner: "guchi-apps", repo: "myroom", number: 191, token: "token" });
       expect(result.clearedCheckUser).toEqual([
         { repositoryFullName: "guchi-apps/myroom", pullRequestNumber: 191, issueNumber: "109" },
       ]);
@@ -377,8 +382,10 @@ describe("runConflictSweep", () => {
     it("確認待ちの後に別のコメントがあれば外さず、間隔内は取り直さない", async () => {
       fetchIssueTimeline.mockResolvedValue([CONFLICT_COMMENT, CHECK_USER_LABELED, HUMAN_COMMENT]);
 
+      rerunPullRequestAutoMerge.mockClear();
       expect((await runConflictSweep()).clearedCheckUser).toEqual([]);
       expect(removeIssueLabel).not.toHaveBeenCalled();
+      expect(rerunPullRequestAutoMerge).not.toHaveBeenCalled();
 
       await runConflictSweep({ force: true });
       expect(fetchIssueTimeline).toHaveBeenCalledTimes(1);
