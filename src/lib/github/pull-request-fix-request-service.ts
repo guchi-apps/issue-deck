@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { findReviewFixNoChangeReply } from "@/lib/dispatch/review-fix-session";
+import { isTrustedGithubAuthor } from "@/lib/github/trusted-author";
 
 /** 旧Actions修正依頼の履歴を読む。新しい依頼はIssue詳細のホスト実行から行う。 */
 export const FIX_REQUEST_MARKER = "issue-deck-chat-fix-request";
@@ -22,8 +23,10 @@ export type CurrentFixRequest = { commentUrl: string | null; createdAt: string }
  * 依頼コメントの末尾の印は`<!-- issue-deck-chat-fix-request:<key> sha=<HEAD> -->`。
  * HEADが進めば前の依頼は「現在の依頼」ではない（新しいHEADのCI・再レビューの結果で判断する）。
  * 中止・失敗した依頼と、「変更不要」と回答された依頼（#6113）も現在の依頼ではない。
+ * 依頼・結果・回答のどの印も、信頼できる投稿者のコメントからしか読まない（`trustedComments`。#6117）。
  */
-export function findCurrentFixRequest(comments: FixRequestComment[], headSha: string): CurrentFixRequest | null {
+export function findCurrentFixRequest(allComments: FixRequestComment[], headSha: string): CurrentFixRequest | null {
+  const comments = trustedComments(allComments);
   const latest = latestRequestFor(comments, headSha);
   if (!latest || findDispatchResult(comments, latest) || findReviewFixNoChangeReply(comments, latest, headSha)) return null;
   return { commentUrl: latest.html_url ?? null, createdAt: latest.created_at ?? "" };
@@ -32,7 +35,8 @@ export function findCurrentFixRequest(comments: FixRequestComment[], headSha: st
 /** 現在のHEADへの依頼に「変更不要」と回答された（#6113）。画面は回答を出してマージ判断へ進ませる */
 export type NoChangeFixReply = { replyUrl: string | null; createdAt: string };
 
-export function findNoChangeFixReply(comments: FixRequestComment[], headSha: string): NoChangeFixReply | null {
+export function findNoChangeFixReply(allComments: FixRequestComment[], headSha: string): NoChangeFixReply | null {
+  const comments = trustedComments(allComments);
   const latest = latestRequestFor(comments, headSha);
   const reply = latest ? findReviewFixNoChangeReply(comments, latest, headSha) : null;
   return reply ? { replyUrl: reply.html_url ?? null, createdAt: reply.created_at ?? "" } : null;
@@ -46,7 +50,8 @@ export type InterruptedFixRequest = {
   resultUrl: string | null;
 };
 
-export function findInterruptedFixRequest(comments: FixRequestComment[], headSha: string): InterruptedFixRequest | null {
+export function findInterruptedFixRequest(allComments: FixRequestComment[], headSha: string): InterruptedFixRequest | null {
+  const comments = trustedComments(allComments);
   const latest = latestRequestFor(comments, headSha);
   // 回答があれば依頼は届いているので、中断としては扱わない
   if (!latest || findReviewFixNoChangeReply(comments, latest, headSha)) return null;
@@ -55,7 +60,21 @@ export function findInterruptedFixRequest(comments: FixRequestComment[], headSha
   return { ...result.parsed, requestUrl: latest.html_url ?? null, resultUrl: result.comment.html_url ?? null };
 }
 
-export type FixRequestComment = { id?: number; body?: string | null; html_url?: string | null; created_at?: string | null };
+export type FixRequestComment = {
+  id?: number;
+  body?: string | null;
+  html_url?: string | null;
+  created_at?: string | null;
+  user?: { login: string } | null;
+  author_association?: string;
+};
+
+/** PUBLICリポジトリでは印を誰でも書けるため、信頼できる投稿者のコメントだけを残す（#6117） */
+function trustedComments(comments: FixRequestComment[]): FixRequestComment[] {
+  return comments.filter((comment) =>
+    isTrustedGithubAuthor({ login: comment.user?.login ?? "", association: comment.author_association ?? null }),
+  );
+}
 
 function latestRequestFor(comments: FixRequestComment[], headSha: string): FixRequestComment | undefined {
   const pattern = new RegExp(`<!-- ${FIX_REQUEST_MARKER}:[0-9a-f]+ sha=${headSha} -->`);
