@@ -148,8 +148,19 @@ yoteiflow#1347では、依存先のマージ後に再開の指示が未送信入
 - `RESUMED`へ回収したら、進捗が`Ready`なら`Implementation`へ進め、Issueへ1回コメントする。失敗理由
   （`failureReason`）は消さずに残し、待機パネルの「再開済み」に「自動の再開は見送られたが、その後作業が
   進んだ」と出す（通常の再開は`requestResume`が失敗理由を消すので区別できる）
-- **再開失敗で付けた`00.check-user`は外さない**（他の確認理由と共有するため。上の「既存の確認待ちラベルは
-  一括解除しない」と同じ線）。回収のコメントで、残っていれば外すよう案内する
+- **再開失敗が付けた`00.check-user`は、起点がそれだと言えるときだけ外す**（#6133）。残したままだと、
+  その後に作ったPRの`auto-merge`が確認待ちを見て見送り、手動マージ待ちになる（quiz-live#117）。外すのは
+  回収のときと、失敗の後の「作業を再開」で動き出したと確認できたとき。条件は
+  `dependency-wait-check-user.ts`の`shouldClearResumeFailureCheckUser`
+  - 最後に`00.check-user`を付けたイベントの直前のコメントが再開失敗の報告（隠しマーカー
+    `issue-deck-dependency-wait:resume-failed`）で、投稿者と付与者が同じ
+  - その後に外されておらず、理由は`01.check-blocked`が1回付いただけ。後のコメントは`implementer`の
+    ものだけ（人・ワークフロー・引き上げのコメントがあれば残す。他セッションの引き継ぎメモは許す）
+  - 条件成立後の実装PRがあるか、セッションがいま作業中（`isSessionWorking`）。応答を終えて止まった
+    セッションは、同じラベルのまま別の相談をしていることがあり、timelineでは区別できない
+  - 外せたら、openな`issue-<番号>`→developのPRの`auto-merge`を再実行する。外せなければ回収の
+    コメントで従来どおり案内する
+  - マーカーを足す前に投稿された失敗の報告は対象外
 - 待っているIssueのcloseは、GitHubの`issues.closed`のWebhookでも状態を問わず即時に解除する
   （`cancelDependencyWaitsForClosedIssue`）。上の見直しは取りこぼしの回収
 - 「失敗後に質問へ答えただけ」でも活動として再開済みになる。手で進めたら印がすぐ消えることを優先した

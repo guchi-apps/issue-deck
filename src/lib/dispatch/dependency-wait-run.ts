@@ -29,7 +29,12 @@ import {
   type DependencyWaitStatus,
   type DependencyWaitView,
 } from "@/lib/dispatch/dependency-wait";
-import { addCheckUserWithReason } from "@/lib/dispatch/check-user-labels";
+import { addCheckUserWithReason, removeCheckUserWithReason } from "@/lib/dispatch/check-user-labels";
+import {
+  DEPENDENCY_RESUME_FAILED_MARKER,
+  isSessionWorking,
+  shouldClearResumeFailureCheckUser,
+} from "@/lib/dispatch/dependency-wait-check-user";
 import { describeInstructionJobFailure } from "@/lib/dispatch/input-stash";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
 import { enqueueSessionControlJob } from "@/lib/dispatch/jobs";
@@ -37,7 +42,9 @@ import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import { defaultVerifyDeps } from "@/lib/execution-plan/register";
 import { fetchBranchHeadSha } from "@/lib/github/branches-api";
 import { GithubApiError } from "@/lib/github/github-api-error";
-import { createComment, fetchIssueState } from "@/lib/github/issues-api";
+import type { ConflictCheckUserTimelineEvent } from "@/lib/github/conflict-check-user-clear";
+import { createComment, fetchIssueState, fetchIssueTimeline } from "@/lib/github/issues-api";
+import { rerunAutoMergeForIssue } from "@/lib/github/pull-request-auto-merge-rerun-for-issue";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
 import { reportProgressStatus } from "@/lib/github/report-progress";
@@ -266,6 +273,33 @@ async function raiseCheckUser(repositoryFullName: string, issueNumber: number, r
 }
 
 /**
+ * 待ちが終わったので、再開の失敗が付けた確認待ちを外し、先に作られていたPRの自動マージの判定を
+ * やり直す（#6133）。外してよいかは`dependency-wait-check-user.ts`。失敗しても待ちの処理は止めない。
+ */
+async function clearResumeFailureCheckUser(
+  row: SessionDependencyWait,
+  inProgress: boolean,
+): Promise<{ cleared: boolean; rerunPullRequest: number | null }> {
+  const result = { cleared: false, rerunPullRequest: null as number | null };
+  // 確認待ちを付けた失敗の行だけを見る（通常の再開ではGitHubを読まない）
+  const parsed = parseRepositoryFullName(row.repositoryFullName);
+  if (!parsed || !inProgress || !row.notifiedKey?.startsWith("failed:")) return result;
+  const { owner, repo } = parsed;
+  const issueNumber = row.issueNumber;
+  try {
+    const token = await resolveInstallationToken(row.repositoryFullName);
+    if (!token) return result;
+    const timeline = await fetchIssueTimeline<ConflictCheckUserTimelineEvent>(owner, repo, issueNumber, token);
+    if (!shouldClearResumeFailureCheckUser(timeline)) return result;
+    result.cleared = await removeCheckUserWithReason(owner, repo, issueNumber, token, { onlyReasons: ["blocked"] });
+    if (result.cleared) result.rerunPullRequest = await rerunAutoMergeForIssue({ owner, repo, issueNumber, token });
+  } catch (error) {
+    console.error(`[dependency-wait] 再開失敗の確認待ちを片付けられませんでした（${row.repositoryFullName}#${issueNumber}）`, error);
+  }
+  return result;
+}
+
+/**
  * 通知は状態の変わり目ごとに1回だけ。`notifiedKey`を`updateMany where notifiedKey != key`で
  * 席取りするので、同じ理由では巡回・手動操作が重なっても繰り返さない。
  */
@@ -451,7 +485,7 @@ async function failResume(row: SessionDependencyWait, reason: string, now: Date)
       row.issueNumber,
       `依存先 ${dep} の再開条件は成立しましたが、${
         exhausted ? `自動の再試行（${updated.autoRetryCount}回）でも` : ""
-      }実装を再開できませんでした。\n\n- 理由: ${reason}\n\nIssueDeckのIssue詳細から「作業を再開」で再試行できます。`,
+      }実装を再開できませんでした。\n\n- 理由: ${reason}\n\nIssueDeckのIssue詳細から「作業を再開」で再試行できます。\n\n${DEPENDENCY_RESUME_FAILED_MARKER}`,
     );
     await raiseCheckUser(row.repositoryFullName, row.issueNumber, "blocked");
   });
@@ -655,6 +689,8 @@ async function trackSent(row: SessionDependencyWait, now: Date): Promise<Session
     const result = await updateObservedWait(row, { status: "RESUMED", resumedAt: now, activeKey: null });
     if (!result.applied || result.row.status !== "RESUMED") return result.row;
     await reportWaitProgress(row.repositoryFullName, row.issueNumber, "implementation", ["ready"]);
+    // 先の失敗で確認待ちが付いたまま、人の「作業を再開」で動き出した場合
+    await clearResumeFailureCheckUser(row, isSessionWorking(session));
     await notifyOnce(result.row, "resumed", () =>
       postIssueComment(
         row.repositoryFullName,
@@ -675,7 +711,7 @@ async function trackSent(row: SessionDependencyWait, now: Date): Promise<Session
  *
  * 失敗した待ちは人の「作業を再開」でしか終わらなかったため、端末・Remote Control・「セッションを復旧」で
  * 作業を進めると、実装PRがマージされても「依存待ち」が残り続けた（morrow#1312）。判定は
- * `decideResumeRecovery`。**再開失敗で付けた`00.check-user`は他の確認理由と共有するため外さない。**
+ * `decideResumeRecovery`。再開失敗で付けた`00.check-user`は、起点がそれだと言えるときだけ外す（#6133）。
  */
 async function recoverFailedResume(
   row: SessionDependencyWait,
@@ -726,13 +762,19 @@ async function recoverFailedResume(
   });
   if (!result.applied || result.row.status !== "RESUMED") return result.row;
   await reportWaitProgress(row.repositoryFullName, row.issueNumber, "implementation", ["ready"]);
+  const checkUser = await clearResumeFailureCheckUser(row, decision.basis === "pr" || isSessionWorking(session));
+  const checkUserNote = checkUser.cleared
+    ? `再開の失敗で付いた確認待ち（\`00.check-user\`）は外しました。${
+        checkUser.rerunPullRequest ? `PR #${checkUser.rerunPullRequest} の自動マージの判定をやり直します。` : ""
+      }`
+    : "再開の失敗で付いた確認待ち（`00.check-user`）が残っていて、ほかに確認することが無ければ外してください。";
   await notifyOnce(result.row, "recovered", () =>
     postIssueComment(
       row.repositoryFullName,
       row.issueNumber,
       `依存先 ${row.depRepository}#${row.depNumber} の待機は再開に失敗したままでしたが、その後${
         decision.basis === "pr" ? "このIssueの実装PRが作られた" : "このIssueのセッションが動き出した"
-      }ため、依存待ちを終えました。\n\n再開の失敗で付いた確認待ち（\`00.check-user\`）が残っていて、ほかに確認することが無ければ外してください。`,
+      }ため、依存待ちを終えました。\n\n${checkUserNote}`,
     ),
   );
   return result.row;

@@ -170,7 +170,8 @@ develop向け`issue-<番号>`PRを見て、コンフリクトしていれば
   「ユーザーの確認待ち」に残っていた。巡回は`mergeable === true`・解消が実行中でない・理由が
   `01.check-blocked`・**最後に`00.check-user`を付けたイベントの直前のコメントと、それ以降の
   コメントがすべて`issue-deck-source:claude-conflict-resolve`で、そのコメントの投稿者がラベルを
-  付けた者と同じ**ときだけ、`00.check-user`と理由ラベルを外してIssueへ報告する（判定は
+  付けた者と同じ**ときだけ、`00.check-user`と理由ラベルを外してIssueへ報告し、そのPRの`auto-merge`ジョブを再実行する
+  （#6133。見送ったまま終わっていて、ラベルを外すだけでは走り直さない）（判定は
   `src/lib/github/conflict-check-user-clear.ts`）。同じマーカーは着手・成功報告にも付くため最新
   コメントだけでは起点にならず、CI修正などが付けた確認待ちを外さないよう付与の直前のコメントで起点を
   確かめる。後から人や別の実行体が書いていれば外さない。**付与の時点はIssueのtimeline（`labeled`
