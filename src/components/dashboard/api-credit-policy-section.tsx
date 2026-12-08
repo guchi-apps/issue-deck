@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { ApiCreditPolicy } from "@/lib/claude/credit";
 import {
-  API_CREDIT_AHEAD_POINTS,
   API_CREDIT_LOW_REMAINING_PERCENT,
   API_CREDIT_MODES,
   type ApiCreditMode,
@@ -138,8 +137,9 @@ export function ApiCreditPolicySection({ nowMs }: { nowMs?: number } = {}) {
             </div>
           )}
           <p className="mt-2 text-[11px] text-muted-foreground">
-            「枠の進みで判断」は、使用が時間より{API_CREDIT_AHEAD_POINTS}
-            ポイント以上先行した枠があるか、残りが{API_CREDIT_LOW_REMAINING_PERCENT}%未満になるとクレジットへ切り替えます。対話型の実装セッションは対象外です。
+            「枠の進みで判断」は、使用率が時間の経過を超えた枠があるか、残りが5時間枠で
+            {API_CREDIT_LOW_REMAINING_PERCENT["5h"]}%以下・週間枠で{API_CREDIT_LOW_REMAINING_PERCENT["7d"]}
+            %以下になるとクレジットへ切り替えます。対話型の実装セッションは対象外です。
           </p>
         </>
       )}
@@ -158,7 +158,7 @@ function formatRemaining(ms: number): string {
 }
 
 function WindowPaceMeter({ pace, nowMs }: { pace: ApiCreditWindowPace; nowMs: number }) {
-  const ahead = pace.aheadPoints >= API_CREDIT_AHEAD_POINTS;
+  const ahead = pace.aheadPoints > 0;
   return (
     <div className="mt-2.5 text-xs">
       <div className="flex flex-wrap justify-between gap-x-2 text-muted-foreground">
