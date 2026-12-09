@@ -82,6 +82,15 @@ describe("IosExtensionIssueDialog", () => {
     expect(onCreated).toHaveBeenCalledWith(issue);
   });
 
+  it("追加依頼は「デザインを提示」のラベルを付けて起票し、その旨を表示する（#6150）", async () => {
+    setup();
+    expect(screen.getByText(/「デザインを提示」付きで作成します/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "作成" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    const body = JSON.parse((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body as string);
+    expect(body.labels).toEqual(["50.feature", "25.artifact-required"]);
+  });
+
   it("対象をApple Watchにすると、Watchの種類と文字盤の形を出して本文へ反映する（#6043）", async () => {
     setup();
     expect(screen.getByLabelText("ウィジェット")).toBeTruthy();
