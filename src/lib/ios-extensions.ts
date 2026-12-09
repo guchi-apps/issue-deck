@@ -6,6 +6,7 @@
  * 追加・編集は画面からSwiftを生成せず、種類別テンプレートでIssueを起票して通常の実装経路に渡す。
  * 画面は同じ`Widget`構造体の置き場所を1つの機能にまとめて出す（#6014）。
  */
+import { ARTIFACT_REQUIRED_LABEL } from "@/lib/github/start-implementation";
 import { splitAttachments } from "@/lib/markdown-attachments";
 
 export const IOS_EXTENSION_KINDS = ["widget", "lock-screen", "live-activity", "control"] as const;
@@ -355,6 +356,18 @@ export type IosExtensionIssueDraft = {
   sizes?: IosWidgetSizeFamily[];
 };
 
+// 実装セッションの共通指示はPC・iPad・スマホの3画面前提なので、拡張で見たい枠を本文で指定する（#6150）
+const ARTIFACT_FRAME_GUIDE =
+  "- 見た目案は、「対象」に書いた置き場所や形の枠で出す（PC画面など該当しないものは、理由を書いて省いてよい）";
+
+/**
+ * 依頼の種類ごとの起票ラベル。追加は新しい画面を作るので「デザインを提示」を必須にする（#6150）。
+ * 実装開始ダイアログの既定に任せず起票時に付け、後から実装を始めてもONになるようにする
+ */
+export function iosExtensionIssueLabels(mode: IosExtensionIssueDraft["mode"]): string[] {
+  return mode === "add" ? ["50.feature", ARTIFACT_REQUIRED_LABEL] : ["50.feature"];
+}
+
 /** 種類別テンプレートからIssueのタイトルと本文を組み立てる */
 export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: string; body: string } {
   if (draft.mode === "add" && draft.platform === "watch") return buildWatchExtensionIssue(draft);
@@ -410,6 +423,7 @@ export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: 
     "- 実機（またはシミュレータ）でホーム画面・ロック画面に追加して表示を確認する",
     "- Xcodeでの実機反映が要る場合は、反映後の確認手順をPR本文に書く",
   );
+  if (draft.mode === "add") lines.push(ARTIFACT_FRAME_GUIDE);
   return { title, body: lines.join("\n") };
 }
 
@@ -486,6 +500,7 @@ function buildWatchExtensionIssue(draft: IosExtensionIssueDraft): { title: strin
     "",
     "- Apple Watch実機（またはwatchOSのシミュレータ）で、文字盤・スマートスタックなど該当する場所に出して表示を確認する",
     "- Xcodeでの実機反映が要る場合は、反映後の確認手順をPR本文に書く",
+    ARTIFACT_FRAME_GUIDE,
   );
   return { title, body: lines.join("\n") };
 }

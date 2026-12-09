@@ -869,7 +869,8 @@ Claude Codeのアーティファクト（claude.aiにホストされる自己完
 - **チップの初期値はIssueの種別ラベルから決める**（#1956・`artifactRequiredDefaultForLabels`）。
   `62.design`が付いていれば既定でONで、それ以外の種別（未選択も含む）はOFF。判定は
   「実装を開始」ダイアログを開いた時点のラベルに対して行う（`startImplementationOptionsFromLabels`）
-  ため、**起票時に`25.artifact-required`を付けておく必要は無い**。**あくまで初期値で、
+  ため、**起票時に`25.artifact-required`を付けておく必要は無い**（例外は「iOS拡張」の追加依頼で、
+  新しい画面を作るので起票時にラベルを付ける。`iosExtensionIssueLabels`・#6150）。**あくまで初期値で、
   自分で押した後は上書きしない。** `21.plan-required`の既定（`62.design`を含む）と重なるので、
   デザインのIssueは計画とアーティファクトの2つにチェックが入った状態で開き、上述の「併用するのが
   基本形」がそのまま既定になる。

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildIosExtensionIssue,
+  iosExtensionIssueLabels,
   detectExtensions,
   detectExtensionsInSource,
   groupIosExtensionFeatures,
@@ -270,6 +271,22 @@ describe("Apple Watchの種類（#6043）", () => {
       target: { name: "W", displayName: null, path: "WatchWidget/W.swift" },
     };
     expect(buildIosExtensionIssue({ ...draft, platform: "watch" })).toEqual(buildIosExtensionIssue(draft));
+  });
+});
+
+describe("iosExtensionIssueLabels", () => {
+  it("追加だけ「デザインを提示」を付ける（#6150）", () => {
+    expect(iosExtensionIssueLabels("add")).toEqual(["50.feature", "25.artifact-required"]);
+    expect(iosExtensionIssueLabels("edit")).toEqual(["50.feature"]);
+    expect(iosExtensionIssueLabels("delete")).toEqual(["50.feature"]);
+  });
+
+  it("追加依頼の本文にだけ、見た目案の枠を指定する", () => {
+    const base = { repositoryFullName: "guchi-apps/aide-ios", kinds: ["widget" as const], description: "" };
+    expect(buildIosExtensionIssue({ ...base, mode: "add" }).body).toContain("見た目案は");
+    expect(buildIosExtensionIssue({ ...base, mode: "add", platform: "watch" }).body).toContain("見た目案は");
+    expect(buildIosExtensionIssue({ ...base, mode: "edit" }).body).not.toContain("見た目案は");
+    expect(buildIosExtensionIssue({ ...base, mode: "delete" }).body).not.toContain("見た目案は");
   });
 });
 

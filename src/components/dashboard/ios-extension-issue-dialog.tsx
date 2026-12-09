@@ -26,6 +26,7 @@ import {
   IOS_EXTENSION_KINDS,
   IOS_EXTENSION_KIND_LABELS,
   IOS_WIDGET_SIZES,
+  iosExtensionIssueLabels,
   iosPlacementLabel,
   WATCH_COMPLICATION_SHAPES,
   WATCH_EXTENSION_KINDS,
@@ -227,8 +228,9 @@ function DialogForm({
     [start.issues, repositoryFullName],
   );
 
+  const mode = isDelete ? "delete" : isEdit ? "edit" : "add";
   const draft = buildIosExtensionIssue({
-    mode: isDelete ? "delete" : isEdit ? "edit" : "add",
+    mode,
     repositoryFullName,
     kinds,
     target: target.feature ?? undefined,
@@ -246,7 +248,7 @@ function DialogForm({
       const response = await fetch("/api/issues", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repositoryFullName, title: draft.title, body: draft.body, labels: ["50.feature"] }),
+        body: JSON.stringify({ repositoryFullName, title: draft.title, body: draft.body, labels: iosExtensionIssueLabels(mode) }),
       });
       const json = (await response.json().catch(() => null)) as { issue?: Issue } | null;
       if (!response.ok || !json?.issue) throw new Error(`Issueを起票できませんでした (${response.status})`);
@@ -481,6 +483,11 @@ function DialogForm({
             <p className="mt-2 font-semibold text-foreground">{draft.title}</p>
             <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/30 p-2">{draft.body}</pre>
           </details>
+          {mode === "add" && (
+            <p className="text-xs text-muted-foreground">
+              このIssueは「デザインを提示」付きで作成します。実装前に見た目のアーティファクトを確認します。
+            </p>
+          )}
           {error && <p role="alert" className="text-destructive">{error}</p>}
         </div>
 
