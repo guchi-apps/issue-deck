@@ -355,7 +355,10 @@ develop→mainのリリースPR（head=`develop`）のCI失敗はこのワーク
 
 - 起動は`pull_request`にする。**`push`は`Unsupported event type: push`で落ち、Claudeは起動しない**
 - 宛先は使い捨てのbaseブランチにして下書きPRを作る。develop・main向けの自動レビュー・自動マージ・
-  進捗の遷移が動かない
+  PRイベントによる進捗の遷移が動かない
+- **使い捨てのブランチ名は、head・baseとも`issue-<番号>`にしない**（`verify/…`などにする）。
+  `issue-labels.yml`の`wip-on-push`はpushで起動するのでPRの宛先に関係なく走り、そのIssueの進捗を
+  `Implementation`にする
 - `github_token: ${{ github.token }}`を渡し、`show_full_output: true`で`init`のログを出す
 - ツールが外れたかは`init`の`tools`を見る。その手前の`SDK options`には`disallowedTools`として
   同じ名前が出るので、検索の一致だけで「残っている」と読まない
