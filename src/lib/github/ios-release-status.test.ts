@@ -59,6 +59,8 @@ describe("fetchIosReleaseStatus（#5214）", () => {
     await expect(fetchIosReleaseStatus("o", "r", "t", ["v1.0.0"])).resolves.toMatchObject({
       failed: {},
       hasActiveRun: false,
+      // 調べた版を返す。含まれない版には「自動配布なし」を付けない（#6156）
+      judgedTags: ["v1.0.0"],
     });
   });
 

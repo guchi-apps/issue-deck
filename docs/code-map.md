@@ -4471,6 +4471,10 @@ GitHubが自動生成した「マージ済みPRタイトルの箇条書き＋Ful
 - `GET /api/repositories/release-history`はReleaseとタグだけを返し、画面はこの応答で一覧を描く
 - 続けて`GET /api/repositories/release-history/ios-status`を呼び、`applyIosReleaseStatuses`で重ねる。
   取得中は状況の無いカードに「iOS配布を確認中」を出し、取り直しの間は前回の状況を残す
+- **前回の状況を重ねるときは、その状況が調べていない版（`judgedTags`に無い版）を否定しない**（#6156）。
+  否定すると、状況を取った後に公開されて配布中の版が「iOS自動配布なし」になる
+- 状況は配布の実行中と公開直後30分の未確定の版がある間だけ、約1分ごとに取り直す
+  （`needsIosStatusPolling`。裏タブでは止める）
 - run一覧はワークフロー未導入（404）だけを空として扱い、他の失敗は「取得できなかった」と出す
   （空にすると全部の版に「iOS自動配布なし」が付く）
 - 確認対象リポジトリの2ページ目以降は並列に取る（`fetchReleasesBackTo`）。基準時刻はリポジトリを
