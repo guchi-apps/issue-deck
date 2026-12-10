@@ -25,6 +25,10 @@ final class UsageWidgetSnapshotTests: XCTestCase {
                 UsageWidgetView(entry: entry, family: family)
             }
         }
+        // 確認待ちウィジェット（#6151）。`manifest.json`は1回で書くため、同じwriterへ続けて書き出す
+        try writer.write(path: "ios/UsageWidget/CheckUserWidget.swift", widget: "CheckUserWidget", surface: .systemSmall) {
+            CheckUserWidgetView(entry: CheckUserEntry(date: Date(), state: .loaded(.sample())))
+        }
         try writer.finish()
     }
 }

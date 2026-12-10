@@ -57,6 +57,11 @@ struct ContentView: View {
                 PushCenter.shared.open(path: "/dashboard?pane=usage&mscreen=usage")
                 return
             }
+            // 確認待ちウィジェット（`issuedeck://home`。#6151）はホームを開く
+            if url.scheme == AppConfig.authCallbackScheme, url.host == "home" {
+                PushCenter.shared.open(path: "/dashboard")
+                return
+            }
             guard url.scheme == AppConfig.authCallbackScheme, url.host == "issue",
                   let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                     .queryItems?.first(where: { $0.name == "id" })?.value,

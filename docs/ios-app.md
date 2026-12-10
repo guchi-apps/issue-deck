@@ -95,6 +95,21 @@
 
 署名: 拡張のApp ID（`com.gucchii.issuedeck.UsageWidget`）はDeveloperサイトで登録し、App Group（`group.com.gucchii.issuedeck`）を付けてある（#4899）。**クラウド署名（`-allowProvisioningUpdates`＋APIキー）はApp IDへApp Groupを割り当てられない**ため、拡張を足すときは共有メニュー（#4267）と同じく、リリース前に本人がDeveloperサイトで登録する。Keychain共有はApp ID側の設定が要らず、entitlementsの`keychain-access-groups`だけで通る。登録の有無はApp Store Connect APIの`GET /v1/bundleIds?filter[identifier]=…&include=bundleIdCapabilities`で読み取りのみで確かめられる（手順の例は#4899の「完了の確認方法」）。v8.71.0（build 701）でTestFlightへ配布し、実機で表示・タップ・見た目を確認済み（#4893）。
 
+## 確認待ちウィジェット（#6151）
+
+ホーム画面の小（`systemSmall`）に、対応を待っているものの合計件数と上位3件を出す（`ios/UsageWidget/CheckUserWidget*.swift`）。**使用量ウィジェットと同じ拡張に同居させる**（拡張を増やすとApp IDの登録が手作業になるため）。
+
+| 項目 | 方針 |
+| --- | --- |
+| 値の出どころ | `GET /api/share/check-user`（`src/lib/widget-check-user.ts`）。材料と「何が人の番か」の判定はAIDE向けサマリ（`buildDevelopmentSummary`）と同じで、読み取りのみ |
+| 出すもの | 本番公開 → マージ待ちのPR → Issueの確認待ち（それぞれ待っている時間が長い順）。PRとして出す案件の対応Issueは重ねて数えない。保留中のIssue・PRと、エージェント稼働中のIssueは出さない。**件数は画面の「確認待ち」タイルとは一致しないことがある** |
+| 認証 | 使用量ウィジェットと同じ共有トークン。この追加で、トークンから非公開リポジトリのIssue・PRの件名も読める |
+| 打ち切り | サーバーはPRの取得を10秒で打ち切って「PRは未取得」を返し、端末は25秒待つ |
+| 更新 | 30分おきを頼む（実際の間隔はiOSが決める）。通信できないときはApp Groupの前回の値（取得した利用者が同じ場合だけ）を出し、2時間以上古ければ薄く出す |
+| タップ | `issuedeck://home`でアプリのホームを開く（小サイズはタップ先が1つで、確認待ち・マージ待ち・本番リリースがそろう画面にする） |
+
+小サイズはiPhoneのロック画面には置けない（ロック画面向けのサイズは追加していない）。
+
 ## ネイティブ通知（#4250）
 
 既存のPush通知（確認待ち・リリース関連）を、iOSアプリへAPNsで届ける。**送信の呼び出し側は変えず**、送信口`sendPushNotification`（`src/lib/notifications/push.ts`）が宛先で振り分ける。
@@ -223,7 +238,7 @@ subpcにXcodeは無いが、Tailscale SSHでMac（`guchimac-mini`）へ入れる
 
 1. **ビューはサイズを引数で受ける。** `@Environment(\.widgetFamily)`は外から差し替えられないので、`Widget`の`StaticConfiguration`などの中では環境値を読んで渡し、表示のビューは`family: WidgetFamily`を引数で受ける（issue-deckは`ios/UsageWidget/UsageWidgetViews.swift`）
 2. **表示のビュー・見本データを、`Widget`・`TimelineProvider`・`@main`と別のファイルに置く。** 書き出しのテストターゲットはこのファイルだけをコンパイルする（同期フォルダの`membershipExceptions`で`@main`のあるファイルを外す）。**表示のファイルはウィジェットと同じディレクトリに置く**——画面の「古い描画」の判定は、ウィジェットのファイルと同じディレクトリのSwiftの版で行うため
-3. **Unitテストターゲット（ホストアプリ無し）と、それだけを持つ共有スキームを足す。** issue-deckは`IssueDeckSnapshotTests`と`IssueDeckSnapshots.xcscheme`。`ios/SnapshotTests/WidgetSnapshotWriter.swift`はそのまま写して使い、アプリごとのテスト（issue-deckは`UsageWidgetSnapshotTests.swift`）で、`supportedFamilies`のサイズごとに`writer.write(path:widget:surface:)`を呼ぶ。`path`はリポジトリのルートからのウィジェットのファイル、`widget`は`Widget`に準拠した構造体名（画面の機能の`パス#構造体名`と一致させる）
+3. **Unitテストターゲット（ホストアプリ無し）と、それだけを持つ共有スキームを足す。** issue-deckは`IssueDeckSnapshotTests`と`IssueDeckSnapshots.xcscheme`。`ios/SnapshotTests/WidgetSnapshotWriter.swift`はそのまま写して使い、アプリごとのテスト（issue-deckは`UsageWidgetSnapshotTests.swift`）で、`supportedFamilies`のサイズごとに`writer.write(path:widget:surface:)`を呼ぶ。`path`はリポジトリのルートからのウィジェットのファイル、`widget`は`Widget`に準拠した構造体名（画面の機能の`パス#構造体名`と一致させる）。**ウィジェットが複数あっても書き出すテストは1つにする**（`finish()`が`manifest.json`を丸ごと書くため、テストを分けると後のテストが前の分を消す。#6151）
 4. **`ios/scripts/render-widget-snapshots.sh <出力先>`を置く。** issue-deckのものを写し、プロジェクト名・スキーム名だけ直す。この名前のファイルがあるリポジトリだけ、画面にボタンが出る
 
 `manifest.json`の形・検証は`src/lib/ios-widget-snapshots.ts`（`parseIosWidgetSnapshotManifest`）が正。ツリーに無いパス・PNGでない画像・知らないサイズは保存しない。手元で試すときは`ios/scripts/render-widget-snapshots.sh /tmp/out`を実行し、`/tmp/out`の画像を見る。

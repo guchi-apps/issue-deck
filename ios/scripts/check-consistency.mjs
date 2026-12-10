@@ -120,6 +120,18 @@ export function checkConsistency() {
     problems.push("ウィジェットのタップ先（issuedeck://usage）をアプリが受けていません");
   }
 
+  // 確認待ちウィジェット（#6151）。呼ぶAPIとタップ先が本体と揃い、Bundleに登録されている
+  if (!read("ios/Shared/CheckUserSnapshot.swift").includes('"api/share/check-user"')) {
+    problems.push("CheckUserSnapshot.swift が api/share/check-user を呼んでいません");
+  }
+  read("src/app/api/share/check-user/route.ts");
+  if (!read("ios/UsageWidget/UsageWidget.swift").includes("CheckUserWidget()")) {
+    problems.push("確認待ちウィジェットがWidgetBundleに登録されていません");
+  }
+  if (!read("ios/UsageWidget/CheckUserWidgetViews.swift").includes('://home")') || !read("ios/IssueDeck/IssueDeckApp.swift").includes('url.host == "home"')) {
+    problems.push("確認待ちウィジェットのタップ先（issuedeck://home）をアプリが受けていません");
+  }
+
   // 開発用のURLをコミットしていない
   if (!/baseURL = URL\(string: "https:\/\/issuedeck\.gucchii\.com\/"\)!/.test(appConfig)) {
     problems.push("AppConfig.baseURL が本番URLではありません（開発用のまま？）");

@@ -54,6 +54,7 @@
 		4B52A2433061842600F8C8D5 /* Exceptions for "UsageWidget" folder in "IssueDeckSnapshotTests" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				CheckUserWidget.swift,
 				UsageWidget.swift,
 			);
 			target = 4B52A2403061842600F8C8D5 /* IssueDeckSnapshotTests */;
