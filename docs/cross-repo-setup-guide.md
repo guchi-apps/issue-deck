@@ -38,7 +38,7 @@ issue #723 に対応する実務向けガイド。issue-deckの「Issueごとの
 9. 必要に応じて[ラベル差分チェック](#7-ラベル差分チェック)・[ワークフロー同期のずれ検知](#8-ワークフロー同期のずれ検知)の
    スクリプトを利用する
 10. [共有知識リポジトリの参照設定](#10-共有知識リポジトリの参照設定)を行う（任意）
-11. [盤面へ載せる](#11-盤面へ載せるリポジトリを再同期)（issue-deckの画面で「リポジトリを再同期」）
+11. [盤面へ載せる](#11-盤面へ載せるissueを再同期)（issue-deckの画面で「Issueを再同期」）
 12. 控えておいた進捗を[書き戻す](#進捗ラベルが唯一の状態記録になっている重要)（旧世代のラベルがあった場合）
 13. [動作を確認する](#12-導入後の動作確認)
 14. [docs/supported-repositories.md](supported-repositories.md)に導入状況を記録する
@@ -1567,7 +1567,7 @@ rm -rf .shared-context .shared-prompts
 - **デフォルトブランチは`develop`にする。** 単なる作法ではなく、無人実行が動く条件そのもの。
   `issues`・`issue_comment`イベントはデフォルトブランチのワークフローしか起動しないため、
   `main`のままだと`claude-issue-dispatch.yml`が`@claude`コメントに永久に反応しない
-  （詳細は「[盤面へ載せる](#11-盤面へ載せるリポジトリを再同期)」の同名の項）
+  （詳細は「[盤面へ載せる](#11-盤面へ載せるissueを再同期)」の同名の項）
 - Issue専用ブランチは`develop`から作成し、ブランチ名は`issue-<Issue番号>`とする
   （`issue-labels.yml`等のIssue番号特定処理がこの命名規則に依存しており、従わないブランチは
   全ワークフローの対象外になる）
@@ -1836,7 +1836,9 @@ scripts/check-cross-repo-guide-sync.sh
 callerを置いただけでは、そのリポジトリのIssueはカンバンに載らない。**載せる条件は、ホストが
 そのリポジトリを実行できると申告していること**（[`addMissingProjectItems`](../src/lib/github/sync-project-status.ts)）。
 ホストへ登録したあと、画面の「Issueを再同期」を押すと残りのopenなIssueが載る（ログインセッションを
-要求するため、共有シークレットでは叩けない）。廃止した`claude-issue-dispatch.yml`の有無は使わない
+要求するため、共有シークレットでは叩けない）。**作ったばかりのリポジトリは、先に「リポジトリを再同期」を
+押すまでissue-deckのDBに現れないことがある**（画面の立ち上げから作った場合は自動で取り込む。
+[new-app-launch.md](new-app-launch.md)「新しいリポジトリのIssueは、立ち上げ自身が取り込む」）。廃止した`claude-issue-dispatch.yml`の有無は使わない
 （[actions-implementation-retirement.md](actions-implementation-retirement.md)）。
 
 ### 対象リポジトリのデフォルトブランチは`develop`にする

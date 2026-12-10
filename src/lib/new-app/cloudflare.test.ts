@@ -89,6 +89,12 @@ describe("配置先がCloudflare Workersの立ち上げ（#6155）", () => {
     expect(manifest).not.toContain("SSH_PRIVATE_KEY");
   });
 
+  it("manifestとアイコンは選んだテーマカラーを使う（#6171）", () => {
+    const colored = { ...spec, pwa: true, themeColor: "#7c3aed" };
+    expect(JSON.parse(file(colored, "public/manifest.webmanifest")).theme_color).toBe("#7c3aed");
+    expect(file(colored, "public/icon.svg")).toContain('fill="#7c3aed"');
+  });
+
   it("デプロイは稼働版を照合する", () => {
     expect(hasVersionCheck(file(spec, ".github/workflows/deploy.yml"))).toBe(true);
   });

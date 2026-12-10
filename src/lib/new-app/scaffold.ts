@@ -63,8 +63,7 @@ export type ScaffoldCopy = {
   rewrite?: { anchor: string; replacement: (spec: NewAppSpec) => string };
 };
 
-/** 立ち上げが決めきれない値の暫定値。#2254 で決定項目に上がるまではこれで始める。 */
-export const SCAFFOLD_THEME_COLOR = "#0f766e";
+/** 立ち上げが決めきれない値の暫定値。テーマカラーは画面で決めた`spec.themeColor`を使う。 */
 export const SCAFFOLD_BACKGROUND_COLOR = "#0b1120";
 
 /** Next.js系（`src/`を持ち、PWA・更新履歴の雛形が意味を持つ種別）か。 */
@@ -586,7 +585,7 @@ function manifestModule(spec: NewAppSpec): string {
  * PWAのmanifest。新規Webアプリは基本的にPWA対応とする（\`guchi-apps/docs\` の
  * \`standards/tech-stack.md\`）。
  *
- * **アイコンとテーマカラーは暫定値**（guchi-apps/issue-deck#2254）。\`public/icon.svg\` は
+ * **アイコンは暫定で、テーマカラーは立ち上げ時に選んだ値**（guchi-apps/issue-deck#2254）。\`public/icon.svg\` は
  * 差し替え前提のプレースホルダで、192/512のPNGと \`apple-icon.png\` はまだ無い。デザインを
  * 決めたらPNGを足し、\`icons\` と \`theme_color\` を更新する。
  */
@@ -598,7 +597,7 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     display: "standalone",
     background_color: "${SCAFFOLD_BACKGROUND_COLOR}",
-    theme_color: "${SCAFFOLD_THEME_COLOR}",
+    theme_color: "${spec.themeColor}",
     lang: "ja",
     icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
   };
@@ -616,7 +615,7 @@ function webManifest(spec: NewAppSpec): string {
       start_url: "/",
       display: "standalone",
       background_color: SCAFFOLD_BACKGROUND_COLOR,
-      theme_color: SCAFFOLD_THEME_COLOR,
+      theme_color: spec.themeColor,
       lang: "ja",
       icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
     },
@@ -630,7 +629,7 @@ function placeholderIcon(spec: NewAppSpec): string {
   const initial = (spec.repositoryName[0] ?? "a").toUpperCase();
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="${spec.displayName}">
   <!-- guchi-apps/issue-deck#2247 が置いたプレースホルダ。デザインが決まったら差し替える。 -->
-  <rect width="512" height="512" rx="96" fill="${SCAFFOLD_THEME_COLOR}" />
+  <rect width="512" height="512" rx="96" fill="${spec.themeColor}" />
   <text x="256" y="256" fill="#ffffff" font-family="system-ui, sans-serif" font-size="256"
         font-weight="700" text-anchor="middle" dominant-baseline="central">${initial}</text>
 </svg>
