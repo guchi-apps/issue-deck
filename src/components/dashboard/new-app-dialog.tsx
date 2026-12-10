@@ -57,19 +57,24 @@ import {
   NEW_APP_BASE_DOMAIN,
   NEW_APP_KINDS,
   NEW_APP_ORG,
+  NEW_APP_TARGETS,
+  NEW_APP_TARGET_LABELS,
   NEW_APP_THEME_COLOR_PRESETS,
   appearanceSummary,
+  applyNewAppTarget,
   databaseNameFor,
   emptyNewAppSpec,
   hostnameFor,
   isAppearanceDefault,
   newAppKindProfile,
+  newAppProfile,
   publicUrlFor,
   validateNewAppSpec,
   NEW_APP_SPEC_ERROR_MESSAGES,
   type NewAppAuth,
   type NewAppKind,
   type NewAppSpec,
+  type NewAppTarget,
 } from "@/lib/new-app/spec";
 import { cn } from "@/lib/utils";
 
@@ -200,9 +205,13 @@ export function NewAppDialog({ open, onOpenChange }: NewAppDialogProps) {
       const repositoryName = draft.repositoryName ?? current.repositoryName;
       const kind: NewAppKind =
         draft.kind ?? (draft.usesDatabase === false ? "next" : current.kind);
-      const profile = newAppKindProfile(kind);
-      return {
+      const target = draft.target ?? current.target;
+      const profile = newAppProfile({ target, kind });
+      return applyNewAppTarget({
         ...current,
+        target,
+        durableObjects:
+          target === "cloudflare" ? (draft.usesDatabase ?? current.durableObjects) : current.durableObjects,
         displayName: draft.displayName ?? current.displayName,
         repositoryName,
         summary: draft.summary ?? current.summary,
@@ -211,7 +220,7 @@ export function NewAppDialog({ open, onOpenChange }: NewAppDialogProps) {
         auth: draft.auth ?? current.auth,
         databaseName:
           profile.usesDatabase && repositoryName ? databaseNameFor(repositoryName) : null,
-      };
+      });
     });
     setStep("basic");
   };
@@ -221,8 +230,10 @@ export function NewAppDialog({ open, onOpenChange }: NewAppDialogProps) {
     async (target: NewAppSpec) => {
       const result = await runPreflight({
         repositoryName: target.repositoryName,
-        hostname: target.urlMode === "subdomain" ? hostnameFor(target) : "",
+        hostname:
+          target.target === "vps" && target.urlMode === "subdomain" ? hostnameFor(target) : "",
         kind: target.kind,
+        target: target.target,
       });
       if (!result) return;
       setPreflight(result);
@@ -251,6 +262,7 @@ export function NewAppDialog({ open, onOpenChange }: NewAppDialogProps) {
   const specErrors = validateNewAppSpec(spec);
   const repositoryTaken = preflight?.repository.taken === true && preflight.repository.name === spec.repositoryName;
   const hostnameTaken =
+    spec.target === "vps" &&
     spec.urlMode === "subdomain" &&
     preflight?.hostname.taken === true &&
     preflight.hostname.value === hostnameFor(spec);
@@ -730,9 +742,15 @@ function DraftCard({ draft }: { draft: NewAppDraft }) {
   const candidates: [string, string | null][] = [
     ["アプリ名", draft.displayName],
     ["リポジトリ", draft.repositoryName],
-    ["種別", draft.kind ? newAppKindProfile(draft.kind).label : null],
-    ["公開URL", draft.subdomain ? `${draft.subdomain}.${NEW_APP_BASE_DOMAIN}` : null],
-    ["認証", draft.auth ? NEW_APP_AUTH_LABELS[draft.auth] : null],
+    ["配置先", draft.target ? NEW_APP_TARGET_LABELS[draft.target] : null],
+    // Cloudflareでは種別・サブドメイン・認証を使わないので出さない
+    ...(draft.target === "cloudflare"
+      ? []
+      : ([
+          ["種別", draft.kind ? newAppKindProfile(draft.kind).label : null],
+          ["公開URL", draft.subdomain ? `${draft.subdomain}.${NEW_APP_BASE_DOMAIN}` : null],
+          ["認証", draft.auth ? NEW_APP_AUTH_LABELS[draft.auth] : null],
+        ] as [string, string | null][])),
   ];
   const rows = candidates.filter((row): row is [string, string] => row[1] !== null);
 
@@ -803,7 +821,7 @@ function BasicStep({
                 ...current,
                 repositoryName: event.target.value.trim(),
                 subdomain: current.subdomain || event.target.value.trim(),
-                databaseName: newAppKindProfile(current.kind).usesDatabase
+                databaseName: newAppProfile(current).usesDatabase
                   ? databaseNameFor(event.target.value.trim())
                   : null,
               }))
@@ -862,7 +880,9 @@ function BasicStep({
           placeholder="家計の月次推移をZaimのデータから作る"
         />
         <p className="text-xs text-muted-foreground">
-          リポジトリの説明と、vpsのアプリ一覧に載る説明にもなります。
+          {spec.target === "vps"
+            ? "リポジトリの説明と、vpsのアプリ一覧に載る説明にもなります。"
+            : "リポジトリの説明にもなります。"}
         </p>
       </div>
     </div>
@@ -884,7 +904,8 @@ function PlacementStep({
   onRecheck: (next: NewAppSpec) => void;
   idea: IdeaImportResult | null;
 }) {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
+  const cloudflare = spec.target === "cloudflare";
   const hostname = hostnameFor(spec);
   const hostTaken = preflight?.hostname.taken === true && preflight.hostname.value === hostname;
   const hostFree = preflight?.hostname.taken === false && preflight.hostname.value === hostname;
@@ -919,6 +940,64 @@ function PlacementStep({
         ]}
       />
 
+      <TargetCards
+        label="配置先"
+        value={spec.target}
+        options={NEW_APP_TARGETS.map((target) => ({
+          value: target,
+          title: NEW_APP_TARGET_LABELS[target],
+          note: TARGET_NOTES[target],
+        }))}
+        onSelect={(target) =>
+          update(
+            (current) =>
+              applyNewAppTarget({
+                ...current,
+                target,
+                port: null,
+                databaseName:
+                  newAppProfile({ target, kind: current.kind }).usesDatabase &&
+                  current.repositoryName
+                    ? databaseNameFor(current.repositoryName)
+                    : null,
+              }),
+            true,
+          )
+        }
+      />
+
+      {cloudflare ? (
+        <>
+          <TargetCards
+            label="データの保存"
+            value={spec.durableObjects ? "durable-objects" : "none"}
+            options={[
+              {
+                value: "durable-objects",
+                title: "Durable Objects",
+                note: "SQLite。WebSocketの共有状態にも使える",
+              },
+              { value: "none", title: "保存しない", note: "静的ファイルとAPIだけ" },
+            ]}
+            onSelect={(value) =>
+              onChange((current) => ({ ...current, durableObjects: value === "durable-objects" }))
+            }
+          />
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold">公開URL</span>
+            <p className="rounded-md border bg-muted/40 px-2.5 py-2 font-mono text-xs break-all">
+              {publicUrlFor(spec)}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              リポジトリ名がそのままWorker名になります。独自ドメインは使いません。
+            </p>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            TypeScript・npmで作ります。ポート・MariaDB・VPSのVirtualHostは要りません。ログインが必要な場合は、立ち上げ後にアプリ側で実装します。
+          </p>
+        </>
+      ) : (
+        <>
       <div className="flex flex-col gap-1.5">
         <Label>種別</Label>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1098,6 +1177,8 @@ function PlacementStep({
           ))}
         </select>
       </div>
+        </>
+      )}
 
       <label className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3">
         <input
@@ -1116,6 +1197,47 @@ function PlacementStep({
       </label>
 
       <AppearancePanel spec={spec} onChange={onChange} />
+    </div>
+  );
+}
+
+const TARGET_NOTES: Record<NewAppTarget, string> = {
+  vps: "gucchii.comで公開。常駐プロセスとMariaDB",
+  cloudflare: "workers.devで公開。サーバーの準備が不要",
+};
+
+/** 2〜3個の選択肢をカードで選ぶ（配置先・データの保存）。 */
+function TargetCards<T extends string>({
+  label,
+  value,
+  options,
+  onSelect,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; title: string; note: string }[];
+  onSelect: (value: T) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5" role="group" aria-label={label}>
+      <span className="text-xs font-semibold">{label}</span>
+      <div className="grid grid-cols-2 gap-2">
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={value === option.value}
+            onClick={() => onSelect(option.value)}
+            className={cn(
+              "flex flex-col items-start gap-0.5 rounded-lg border px-2.5 py-2 text-left",
+              value === option.value ? "border-foreground ring-1 ring-foreground" : "hover:bg-muted",
+            )}
+          >
+            <span className="text-xs font-semibold">{option.title}</span>
+            <span className="text-[10px] text-muted-foreground">{option.note}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

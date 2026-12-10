@@ -25,8 +25,14 @@ import {
   versionTagCheckCaller,
 } from "@/lib/new-app/scaffold-workflows";
 import {
+  cloudflareCiWorkflow,
+  cloudflareDeployWorkflow,
+  cloudflarePreviewWorkflow,
+  wranglerConfig,
+} from "@/lib/new-app/cloudflare-scaffold";
+import {
   NEW_APP_ORG,
-  newAppKindProfile,
+  newAppProfile,
   publicUrlFor,
   type NewAppSpec,
 } from "@/lib/new-app/spec";
@@ -63,7 +69,16 @@ export const SCAFFOLD_BACKGROUND_COLOR = "#0b1120";
 
 /** Next.js系（`src/`を持ち、PWA・更新履歴の雛形が意味を持つ種別）か。 */
 function isNextKind(spec: NewAppSpec): boolean {
-  return spec.kind === "next" || spec.kind === "next-db";
+  return spec.target === "vps" && (spec.kind === "next" || spec.kind === "next-db");
+}
+
+function isCloudflare(spec: NewAppSpec): boolean {
+  return spec.target === "cloudflare";
+}
+
+/** ルートの`package.json`に`version`を持つ構成か（リリースと版の確認の前提）。 */
+function hasPackageVersion(spec: NewAppSpec): boolean {
+  return isNextKind(spec) || isCloudflare(spec);
 }
 
 /**
@@ -73,7 +88,7 @@ function isNextKind(spec: NewAppSpec): boolean {
  * **雛形に含めないと初回デプロイがその場で落ちる**ので、種別に応じて必ず入れる。
  */
 export function scaffoldCopies(spec: NewAppSpec): ScaffoldCopy[] {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
   const copies: ScaffoldCopy[] = [
     { source: ".github/scripts/discord-alert.sh", path: ".github/scripts/discord-alert.sh", executable: true },
     {
@@ -92,6 +107,9 @@ export function scaffoldCopies(spec: NewAppSpec): ScaffoldCopy[] {
     },
   ];
 
+  if (isCloudflare(spec)) {
+    copies.push({ source: "scripts/version-changelog.mjs", path: "scripts/version-changelog.mjs" });
+  }
   if (!isNextKind(spec)) return copies;
 
   copies.push({ source: "scripts/update-env-file.sh", path: "scripts/update-env-file.sh", executable: true });
@@ -123,7 +141,7 @@ export type ScaffoldOptions = {
  * `PROGRESS_REPORT_SECRET`未設定のまま毎回起動するだけになる）。
  */
 export function buildScaffoldFiles(spec: NewAppSpec, options: ScaffoldOptions): ScaffoldFile[] {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
   const files: ScaffoldFile[] = [];
   const tag = options.workflowTag;
 
@@ -137,7 +155,7 @@ export function buildScaffoldFiles(spec: NewAppSpec, options: ScaffoldOptions): 
   // （`guchi-apps/trainroute`が実際にこれに当たった）。雛形の`CLAUDE.md`も両方が存在する前提で
   // ワークフロー一覧に載せている。**Next.js系だけ`multiAgent`から外す**——fastapi・静的サイトは
   // `version-file`の既定値（`package.json`）がそのままでは合わず、別に直す必要がある。
-  if (tag && (spec.multiAgent || isNextKind(spec))) {
+  if (tag && (spec.multiAgent || hasPackageVersion(spec))) {
     files.push({
       path: ".github/workflows/release-develop-to-main.yml",
       content: releaseDevelopToMainCaller(spec, tag),
@@ -160,6 +178,18 @@ export function buildScaffoldFiles(spec: NewAppSpec, options: ScaffoldOptions): 
     files.push({ path: "src/app/manifest.ts", content: manifestModule(spec) });
     files.push({ path: "src/app/api/app-version/route.ts", content: appVersionRoute() });
     files.push({ path: "public/icon.svg", content: placeholderIcon(spec) });
+  }
+
+  if (isCloudflare(spec)) {
+    files.push({ path: ".github/workflows/ci.yml", content: cloudflareCiWorkflow(spec) });
+    files.push({ path: ".github/workflows/deploy.yml", content: cloudflareDeployWorkflow(spec) });
+    files.push({ path: ".github/workflows/preview.yml", content: cloudflarePreviewWorkflow() });
+    files.push({ path: "wrangler.jsonc", content: wranglerConfig(spec) });
+    files.push({ path: "src/lib/changelog.ts", content: changelogModule() });
+    if (spec.pwa) {
+      files.push({ path: "public/manifest.webmanifest", content: webManifest(spec) });
+      files.push({ path: "public/icon.svg", content: placeholderIcon(spec) });
+    }
   }
 
   files.push({ path: ".github/secrets-manifest.tsv", content: secretsManifest(spec) });
@@ -194,9 +224,9 @@ export function scaffoldPathList(spec: NewAppSpec, options: ScaffoldOptions): st
  * 参照が空で通る（`guchi-apps/aide-bot#5`）。
  */
 function secretsManifest(spec: NewAppSpec): string {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
   const item = `op://apps/${spec.repositoryName}`;
-  const rows: string[] = [
+  const vpsRows: string[] = [
     "# --- VPSへの接続 ---",
     "# SSH_PRIVATE_KEYはこのアプリ専用の鍵（forced commandで「このアプリのデプロイ」だけに絞る。",
     "# guchi-apps/vps#275・guchi-apps/issue-deck#3348）。organization共通の鍵は使わない。",
@@ -207,6 +237,14 @@ function secretsManifest(spec: NewAppSpec): string {
     "SSH_PORT\tinherit\tsecret\tSERVER_SSH_PORT\t-",
     "#",
   ];
+  const rows: string[] = isCloudflare(spec)
+    ? [
+        "# --- Cloudflare（アカウントの値はCloudflareを使うアプリで共通） ---",
+        "CLOUDFLARE_API_TOKEN\trepo\tsecret\tCLOUDFLARE_API_TOKEN\top://apps/Cloudflare/api-token",
+        "CLOUDFLARE_ACCOUNT_ID\trepo\tsecret\tCLOUDFLARE_ACCOUNT_ID\top://apps/Cloudflare/account-id",
+        "#",
+      ]
+    : vpsRows;
   if (profile.usesDatabase) {
     rows.push(
       "# --- 共有MariaDB（接続情報はorganization、DB名はアプリ固有） ---",
@@ -230,6 +268,9 @@ function secretsManifest(spec: NewAppSpec): string {
   rows.push(
     `# --- ${spec.repositoryName}固有 ---`,
   );
+  if (isCloudflare(spec)) {
+    rows.push(`# WorkerのSecretを足すときは、ここへ行を足す（例: ${item}/admin-key）。`);
+  }
   if (profile.usesDatabase) {
     rows.push(`DB_NAME\trepo\tsecret\tDB_NAME\t${item}/db-name`);
   }
@@ -261,10 +302,14 @@ function secretsManifest(spec: NewAppSpec): string {
 # 1Passwordに置かない値は行ごと消し、コメントだけを残す。
 #
 ${rows.join("\n")}
-#
+${
+    isCloudflare(spec)
+      ? ""
+      : `#
 # PORTは1Passwordでもマニフェストでも管理しない。deploy.ymlに平文で持つ
 # （guchi-apps/docs の standards/ports.md）。
-`;
+`
+  }`;
 }
 
 /**
@@ -287,7 +332,7 @@ ${rows.join("\n")}
  * 宣言するためだけに置いている）。
  */
 function pnpmWorkspace(spec: NewAppSpec): string {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
   const entries = [
     ...(profile.usesDatabase
       ? ["'@prisma/client': true", "'@prisma/engines': true", "prisma: true"]
@@ -377,7 +422,7 @@ module.exports = {
 
 /** `.env.example`（変数名だけ。実値は置かない）。 */
 function envExample(spec: NewAppSpec): string {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
   const blocks: string[] = [
     "# アプリ実行時に参照する環境変数（値は空。ローカル開発の記入例は .env.local.example を参照）",
   ];
@@ -425,6 +470,16 @@ function gitignore(spec: NewAppSpec): string {
 /build
 `
     : "";
+  const wrangler = isCloudflare(spec)
+    ? `
+# wrangler（ローカルのDurable Objectsの保存先 .wrangler/state はworktreeごとに持つ）
+/.wrangler/
+/dist/
+/worker-configuration.d.ts
+.dev.vars*
+!.dev.vars.example
+`
+    : "";
   const typescript = isNextKind(spec)
     ? `
 # typescript
@@ -438,7 +493,7 @@ next-env.d.ts
 /node_modules
 /.pnp
 .pnp.*
-${next}
+${next}${wrangler}
 # misc
 .DS_Store
 *.pem
@@ -551,6 +606,25 @@ export default function manifest(): MetadataRoute.Manifest {
 `;
 }
 
+/** Cloudflare向けの`public/manifest.webmanifest`（静的ファイルとして配る）。 */
+function webManifest(spec: NewAppSpec): string {
+  return `${JSON.stringify(
+    {
+      name: spec.displayName,
+      short_name: spec.displayName,
+      description: spec.summary.trim() || spec.displayName,
+      start_url: "/",
+      display: "standalone",
+      background_color: SCAFFOLD_BACKGROUND_COLOR,
+      theme_color: SCAFFOLD_THEME_COLOR,
+      lang: "ja",
+      icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
+    },
+    null,
+    2,
+  )}\n`;
+}
+
 /** `public/icon.svg`（差し替え前提のプレースホルダ）。 */
 function placeholderIcon(spec: NewAppSpec): string {
   const initial = (spec.repositoryName[0] ?? "a").toUpperCase();
@@ -565,13 +639,13 @@ function placeholderIcon(spec: NewAppSpec): string {
 
 /** `README.md`（`auto_init`が入れた空のREADMEを上書きする）。 */
 function readme(spec: NewAppSpec): string {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
   return `# ${spec.displayName}
 
 ${spec.summary.trim() || spec.displayName}
 
 - 公開URL: ${publicUrlFor(spec)}
-- 種別: ${profile.label}${spec.port === null ? "" : `（本番ポート \`${spec.port}\`・${profile.processManager}）`}
+- 種別: ${profile.label}${isCloudflare(spec) && spec.durableObjects ? "・Durable Objects（SQLite）" : ""}${spec.port === null ? "" : `（本番ポート \`${spec.port}\`・${profile.processManager}）`}
 ${spec.databaseName ? `- データベース: \`${spec.databaseName}\`（共有MariaDB）\n` : ""}
 このリポジトリは issue-deck の「新規アプリを立ち上げる」が作成し、CI・デプロイ・
 マルチエージェント運用の雛形をコミットした状態で始まっています。中身の実装は
@@ -581,13 +655,13 @@ ${spec.databaseName ? `- データベース: \`${spec.databaseName}\`（共有Ma
 
 \`\`\`bash
 ${profile.packageManager} install
-${profile.packageManager} dev
+${isCloudflare(spec) ? "npm run dev" : `${profile.packageManager} dev`}
 \`\`\`
 
 ## 運用
 
 - 日常の開発ブランチは \`develop\`。\`main\` は本番と一致するリリース用ブランチ
-- \`main\` へのpushで \`.github/workflows/deploy.yml\` がVPSへ配る
+- \`main\` へのpushで \`.github/workflows/deploy.yml\` が${isCloudflare(spec) ? "Cloudflare Workers" : "VPS"}へ配る
 - エージェント運用のルールは [CLAUDE.md](CLAUDE.md)
 `;
 }
@@ -601,7 +675,7 @@ ${profile.packageManager} dev
  * 共有知識（`.shared-context/`）とissue-deckの`docs/`にある。
  */
 function claudeMd(spec: NewAppSpec): string {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
   const repo = `${NEW_APP_ORG}/${spec.repositoryName}`;
   const verify = isNextKind(spec)
     ? `\`\`\`bash
@@ -620,7 +694,25 @@ pnpm 10系は依存のビルドスクリプトを既定で実行せず、警告�
 
 **型チェック・Lintが通ることと、実際の動作が正しいことは別。** 振る舞いが変わる変更では
 両方を確かめる。`
-    : "検証コマンドは初期化時に決めてここへ書く（何も書かないと、エージェントは毎回推測する）。";
+    : isCloudflare(spec)
+      ? `\`\`\`bash
+npm run typecheck
+npm test
+npm run build:ci
+\`\`\`
+
+\`npm run dev\` は \`PORT\`（未設定なら8787）で起動する。**型チェック・テストが通ることと、
+実際の動作が正しいことは別。** 振る舞いが変わる変更では両方を確かめる。
+
+## Cloudflare Workersの決まり
+
+- **無料枠を守る**（1日10万リクエスト）。短い間隔の定期確認を作らない
+- Workerを先に通すのは \`/api/*\` だけ（\`assets.run_worker_first\`）。静的ファイルは無料枠を消費しない
+- \`GET /api/app-version\` は \`version\` と \`APP_COMMIT_SHA\` を返し続ける（デプロイの照合に使う）
+- Durable Objectsの \`migrations\` は追記のみ。適用済みのタグは書き換えない
+- bindingを足したら \`wrangler.jsonc\` の **\`previews\` にも同じものを書く**（本番の設定は引き継がれない）
+- プレビューのURLは公開される。WorkerのSecretを渡すときは本番と別の値にする`
+      : "検証コマンドは初期化時に決めてここへ書く（何も書かないと、エージェントは毎回推測する）。";
 
   // **実際に置いたcallerだけを並べる。** 置いていないファイルを載せると、エージェントが
   // 「あるはずのものが消された」と判断して作り直す（判定は`buildScaffoldFiles`と同じ条件）。
@@ -631,7 +723,10 @@ pnpm 10系は依存のビルドスクリプトを既定で実行せず、警告�
 
         ]
       : []),
-    ...(spec.multiAgent || isNextKind(spec)
+    ...(isCloudflare(spec)
+      ? ["- `preview.yml` … develop宛PRごとのプレビューを作り、閉じると消す"]
+      : []),
+    ...(spec.multiAgent || hasPackageVersion(spec)
       ? [
           "- `release-develop-to-main.yml` … バージョンbump PRと develop→main のPR作成",
           `- \`version-tag-check.yml\` … バージョンの上げ忘れをmain宛PRで落とす。**消さないこと**——
@@ -663,7 +758,7 @@ pnpm 10系は依存のビルドスクリプトを既定で実行せず、警告�
 | 種別 | ${profile.label} |
 | 本番ポート | ${spec.port === null ? "なし（常駐プロセスを持たない）" : `\`${spec.port}\``} |
 | プロセス管理 | ${profile.processManager} |
-| データベース | ${spec.databaseName ? `\`${spec.databaseName}\`（共有MariaDB）` : "使わない"} |
+| データベース | ${spec.databaseName ? `\`${spec.databaseName}\`（共有MariaDB）` : isCloudflare(spec) && spec.durableObjects ? "Durable ObjectsのSQLite" : "使わない"} |
 
 ${spec.summary.trim() ? `${spec.summary.trim()}\n\n` : ""}## 出力言語
 
@@ -687,7 +782,7 @@ GitHub Actions上の無人実行では、その場で確認を取る相手がい
 ## シークレットの扱い
 
 - APIキー・トークン・パスワード等の実シークレットをコミットしない。コミットしてよいのは、
-  値を空にしたサンプル（\`.env.example\`）と、1Passwordの\`op://vault/item/field\`形式の
+  値を空にしたサンプル（\`${isCloudflare(spec) ? ".dev.vars.example" : ".env.example"}\`）と、1Passwordの\`op://vault/item/field\`形式の
   参照だけを書いた対応表（\`.github/secrets-manifest.tsv\`）に限る
 - **1Passwordは「人が管理する唯一の正」だが、GitHub Actionsの実行時の取得先ではない。**
   1Passwordサービスアカウントには日次レート制限（アカウント全体で1,000リクエスト/日）が
@@ -697,8 +792,12 @@ GitHub Actions上の無人実行では、その場で確認を取る相手がい
 - \`.github/secrets-manifest.tsv\`で**\`scope\`が\`repo\`の行に\`SOURCE\`が\`-\`のものを
   作らない。** 同期スクリプトが\`op read -\`を実行して必ず失敗し、GitHub側に値が
   作られないままワークフローの参照が空で通る（\`${NEW_APP_ORG}/aide-bot#5\`）
-- **待受ポートは1Passwordでもマニフェストでも管理しない。** \`deploy.yml\`に平文で持つ
-  （\`guchi-apps/docs\`の\`standards/ports.md\`）
+${
+    isCloudflare(spec)
+      ? "- ローカルの値は`.dev.vars`に置く（コミットしない）"
+      : `- **待受ポートは1Passwordでもマニフェストでも管理しない。** \`deploy.yml\`に平文で持つ
+  （\`guchi-apps/docs\`の\`standards/ports.md\`）`
+  }
 
 ## 全アプリ共通の共有知識（shared context）
 

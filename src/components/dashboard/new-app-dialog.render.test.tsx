@@ -346,3 +346,31 @@ describe("NewAppDialog", () => {
     expect(link.getAttribute("href")).toBe("https://github.com/guchi-apps/kakei-report");
   });
 });
+
+describe("NewAppDialog の配置先（#6155）", () => {
+  it("Cloudflare Workersを選ぶとVPSの欄が消え、VPSの2件を作らないまま確認へ進める", async () => {
+    mockFetch({ "/api/new-app/preflight": () => PREFLIGHT_OK });
+    await advanceToPlacement();
+
+    fireEvent.click(screen.getByRole("button", { name: /Cloudflare Workers/ }));
+
+    expect(screen.queryByText("種別")).toBeNull();
+    expect(screen.queryByText("本番ポート")).toBeNull();
+    expect(screen.getByText("https://kakei-report.guchi-apps.workers.dev/")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Durable Objects/ })).toBeTruthy();
+    await waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({
+        url: "/api/new-app/preflight",
+        body: { target: "cloudflare", hostname: "" },
+      }),
+    );
+
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: /次へ/ }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /次へ/ }));
+
+    await waitFor(() => expect(screen.getByText(/ローカル準備とシークレット投入/)).toBeTruthy());
+    expect(screen.queryByText(/VirtualHost/)).toBeNull();
+  });
+});

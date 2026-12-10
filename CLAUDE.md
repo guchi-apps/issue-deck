@@ -255,6 +255,7 @@ Issueコメントとして投稿し、「なぜエージェントが実行でき
 
 新しい個人アプリの立ち上げ（#2188）は、画面から相談 → 設定 → 確認と進めると、GitHubリポジトリの作成と残りの作業のIssue一式（初期化・`guchi-apps/vps`のVirtualHost・手作業3件）までを起票する。**手順の正は共有知識（`guchi-apps/docs`の`guides/new-app-checklist.md`）で、issue-deck側に手順を複製しない。**
 
+- **配置先はVPSかCloudflare Workersを選ぶ**（#6155）。Cloudflareは`workers.dev`で公開し、VPS向けのIssueは作らない（[docs/new-app-launch.md](docs/new-app-launch.md)「配置先」）。以下のポート・ホスト名とVPSの話はVPSを選んだ場合
 - **ポートとホスト名は`guchi-apps/vps`の実物から決める。** READMEの2つの表（アプリ一覧・予約済みポート）と、vhostの`ServerName`／`ServerAlias`を読む。**READMEの散文の「空きは〜」とvhostのファイル名は読まない**（どちらも実態とずれる）
 - **リポジトリを作った直後に雛形一式（ワークフローのcaller・CI・デプロイ・`CLAUDE.md`など）をコミットする**（#2247）。初期化Issueの実行にはホストへのリポジトリ登録が必要。IssueのActions実装callerは配らない。雛形の宣言は[`src/lib/new-app/scaffold.ts`](src/lib/new-app/scaffold.ts)にあり、**issue-deck自身が実物を持つファイル（`discord-alert.sh`など）は写しを作らず`main`からそのまま配る**
 - **自動化できないものは自動化したように見せない。** DNSのAレコードはVPS管理画面にAPIが無く、VPS実機の操作（`/apps/<name>/`・DB作成・PM2・certbot）は`guchi-apps/vps`の`deploy.yml`が配る受け口ではないため、どちらも手作業Issueとして残す

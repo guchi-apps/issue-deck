@@ -190,9 +190,13 @@ async function launchNewApp(
   if (await repositoryExists(NEW_APP_ORG, spec.repositoryName, token)) {
     return { step: "repository", reason: "repository_taken" };
   }
-  const usage = await fetchVpsUsage(token);
-  if (usage && spec.urlMode === "subdomain" && isHostnameTaken(hostnameFor(spec), usage.hostnames)) {
-    return { step: "vps-issue", reason: "hostname_taken" };
+  // Cloudflareは`guchi-apps/vps`を使わないので、読みもIssueの起票もしない（#6155）
+  const onVps = spec.target === "vps";
+  if (onVps && spec.urlMode === "subdomain") {
+    const usage = await fetchVpsUsage(token);
+    if (usage && isHostnameTaken(hostnameFor(spec), usage.hostnames)) {
+      return { step: "vps-issue", reason: "hostname_taken" };
+    }
   }
 
   const repo = repositoryFullName(spec);
@@ -251,7 +255,7 @@ async function launchNewApp(
     withNewAppMarker(body, {
       app: spec.repositoryName,
       repo,
-      host: spec.urlMode === "subdomain" ? hostnameFor(spec) : "",
+      host: !onVps || spec.urlMode === "subdomain" ? hostnameFor(spec) : "",
       kind,
       parent,
     });
@@ -353,64 +357,67 @@ async function launchNewApp(
     children.push(browser.id);
   }
 
-  // 6. vpsのVirtualHost（VPSの手作業Issueがこれを指す）。**同じ対象のopenなIssueが
-  //    あれば起票せず、そちらへコメントする**（#2250）
-  const existingVps = await findExistingVpsLaunchIssue(token, {
-    appName: spec.repositoryName,
-    hostname: spec.urlMode === "subdomain" ? hostnameFor(spec) : null,
-  });
-  if (existingVps) {
-    refs.vps = existingVps.reference;
-    try {
-      await createComment(vpsOwner, vpsRepo, existingVps.number, token, {
-        body: buildExistingLaunchIssueComment({
-          displayName: spec.displayName,
-          repositoryFullName: repo,
-          hostname: hostnameFor(spec),
-          parent: refs.parent,
-          reason: existingVps.reason,
-        }),
-      });
-    } catch (error) {
-      // 401は`handlePOST`が判断する（#2442）
-      if (error instanceof GithubApiError && error.status === 401) throw error;
-      console.warn("[POST /api/new-app] 既存Issueへコメントできませんでした", error);
-    }
-    // **サブIssueとしては紐付けない。** 既存Issueには別の親が付いていることがあり、
-    // 付け替えると元の追跡が外れる。つながりはコメントのリンクで残す
-    created.push({
-      kind: "vps-issue",
-      title: existingVps.title,
-      reference: existingVps.reference,
-      url: existingVps.url,
-      existing: true,
+  // 6・7. VPSのVirtualHostと受け入れ。Cloudflareには要らない（#6155）
+  if (onVps) {
+    // 6. vpsのVirtualHost（VPSの手作業Issueがこれを指す）。**同じ対象のopenなIssueが
+    //    あれば起票せず、そちらへコメントする**（#2250）
+    const existingVps = await findExistingVpsLaunchIssue(token, {
+      appName: spec.repositoryName,
+      hostname: spec.urlMode === "subdomain" ? hostnameFor(spec) : null,
     });
-    warnings.push(
-      `${NEW_APP_VPS_REPOSITORY} には同じ対象のIssue（${existingVps.reference}）が開いていたため、新しく作らずコメントを書き足しました。`,
-    );
-  } else {
-    const vps = await createIn(
-      vpsOwner,
-      vpsRepo,
-      "vps-issue",
-      buildVpsIssueTitle(spec),
-      buildVpsIssueBody(spec, refs),
-    );
-    refs.vps = vps.reference;
-    children.push(vps.id);
-  }
+    if (existingVps) {
+      refs.vps = existingVps.reference;
+      try {
+        await createComment(vpsOwner, vpsRepo, existingVps.number, token, {
+          body: buildExistingLaunchIssueComment({
+            displayName: spec.displayName,
+            repositoryFullName: repo,
+            hostname: hostnameFor(spec),
+            parent: refs.parent,
+            reason: existingVps.reason,
+          }),
+        });
+      } catch (error) {
+        // 401は`handlePOST`が判断する（#2442）
+        if (error instanceof GithubApiError && error.status === 401) throw error;
+        console.warn("[POST /api/new-app] 既存Issueへコメントできませんでした", error);
+      }
+      // **サブIssueとしては紐付けない。** 既存Issueには別の親が付いていることがあり、
+      // 付け替えると元の追跡が外れる。つながりはコメントのリンクで残す
+      created.push({
+        kind: "vps-issue",
+        title: existingVps.title,
+        reference: existingVps.reference,
+        url: existingVps.url,
+        existing: true,
+      });
+      warnings.push(
+        `${NEW_APP_VPS_REPOSITORY} には同じ対象のIssue（${existingVps.reference}）が開いていたため、新しく作らずコメントを書き足しました。`,
+      );
+    } else {
+      const vps = await createIn(
+        vpsOwner,
+        vpsRepo,
+        "vps-issue",
+        buildVpsIssueTitle(spec),
+        buildVpsIssueBody(spec, refs),
+      );
+      refs.vps = vps.reference;
+      children.push(vps.id);
+    }
 
-  // 7. VPSの手作業
-  const vpsManual = await createIn(
-    parentOwner,
-    parentRepo,
-    "manual-vps",
-    buildVpsManualIssueTitle(spec),
-    buildVpsManualIssueBody(spec, refs),
-    [MANUAL_STEP_LABEL],
-  );
-  refs.vpsManual = vpsManual.reference;
-  children.push(vpsManual.id);
+    // 7. VPSの手作業
+    const vpsManual = await createIn(
+      parentOwner,
+      parentRepo,
+      "manual-vps",
+      buildVpsManualIssueTitle(spec),
+      buildVpsManualIssueBody(spec, refs),
+      [MANUAL_STEP_LABEL],
+    );
+    refs.vpsManual = vpsManual.reference;
+    children.push(vpsManual.id);
+  }
 
   // 8. 新しいリポジトリの初期化
   const init = await createIn(

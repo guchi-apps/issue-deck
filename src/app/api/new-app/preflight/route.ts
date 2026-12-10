@@ -53,6 +53,9 @@ async function handlePOST(request: NextRequest) {
   const hostname = typeof payload?.hostname === "string" ? payload.hostname : "";
   const kind: NewAppKind = KINDS.has(payload?.kind) ? payload.kind : "next-db";
 
+  // Cloudflareは`guchi-apps/vps`を使わないので、リポジトリ名とポート帯だけを確かめる（#6155）
+  const cloudflare = payload?.target === "cloudflare";
+
   if (!repositoryName && !hostname) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
@@ -64,6 +67,17 @@ async function handlePOST(request: NextRequest) {
 
     const localPortBand = await describeLocalPortBand(token, repositoryName);
     const githubApp = await resolveNewAppInstallationScope(user.id);
+    if (cloudflare) {
+      return {
+        repository: { name: repositoryName, taken: repositoryTaken },
+        hostname: { value: "", taken: null },
+        port: { suggested: null, note: null },
+        localPortBand,
+        githubApp,
+        existingVpsIssue: null,
+        vpsRead: true,
+      };
+    }
     // ホスト名を確かめないとき（パス配下）は共有ホスト名で照合しない
     const existingVpsIssue = await findExistingVpsLaunchIssue(token, {
       appName: repositoryName,

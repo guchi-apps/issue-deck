@@ -17,6 +17,12 @@ export const NEW_APP_ORG = "guchi-apps";
 /** 公開URLのベースドメイン。 */
 export const NEW_APP_BASE_DOMAIN = "gucchii.com";
 
+/**
+ * Cloudflare Workersの公開先（`<Worker名>.<これ>`。#6155）。
+ * アカウントの`workers.dev`サブドメインは1つで、`guchi-apps/quiz-live#2`で設定した。
+ */
+export const NEW_APP_WORKERS_DOMAIN = "guchi-apps.workers.dev";
+
 /** 立ち上げの決めごとを1本のIssueへまとめる先。 */
 export const NEW_APP_PARENT_REPOSITORY = "guchi-apps/issue-deck";
 
@@ -27,6 +33,19 @@ export const NEW_APP_VPS_REPOSITORY = "guchi-apps/vps";
  * アプリの種別。共有ワークフローの`runtime-setup`とほぼ1対1で対応する。
  */
 export type NewAppKind = "next-db" | "next" | "fastapi" | "static";
+
+/**
+ * 配置先（#6155）。`cloudflare`では種別・公開URLの取り方・ポート・DB・認証を持たない
+ * （`guchi-apps/quiz-live`と同じ Workers + 静的ファイルの1構成だけ）。
+ */
+export type NewAppTarget = "vps" | "cloudflare";
+
+export const NEW_APP_TARGETS: NewAppTarget[] = ["vps", "cloudflare"];
+
+export const NEW_APP_TARGET_LABELS: Record<NewAppTarget, string> = {
+  vps: "VPS",
+  cloudflare: "Cloudflare Workers",
+};
 
 /** ログインの方式。 */
 export type NewAppAuth = "none" | "supabase-google" | "fastapi-google";
@@ -63,6 +82,11 @@ export type NewAppSpec = {
   visibility: "public" | "private";
   /** 1行の概要。リポジトリのdescriptionにもなる */
   summary: string;
+  /** 配置先（#6155） */
+  target: NewAppTarget;
+  /** Cloudflareでデータを保存するか（Durable ObjectsのSQLite）。VPSでは読まない */
+  durableObjects: boolean;
+  /** VPSの種別。Cloudflareでは読まないので、種別を見るときは`newAppProfile`を通す */
   kind: NewAppKind;
   urlMode: NewAppUrlMode;
   /** `urlMode`が`subdomain`のときのホスト名の先頭（`kakei-report` → `kakei-report.gucchii.com`） */
@@ -161,6 +185,30 @@ export function newAppKindProfile(kind: NewAppKind): NewAppKindProfile {
   return KIND_PROFILES[kind];
 }
 
+const CLOUDFLARE_PROFILE: NewAppKindProfile = {
+  label: "Cloudflare Workers（TypeScript）",
+  runtimeSetup: "node",
+  packageManager: "npm",
+  usesDatabase: false,
+  usesPort: false,
+  portRange: null,
+  processManager: "Cloudflare Workers",
+};
+
+/** 配置先まで含めた、そのアプリの種別ごとの値。 */
+export function newAppProfile(spec: Pick<NewAppSpec, "target" | "kind">): NewAppKindProfile {
+  return spec.target === "cloudflare" ? CLOUDFLARE_PROFILE : newAppKindProfile(spec.kind);
+}
+
+/**
+ * 配置先で意味を持たない値を落とす。画面では欄ごと隠れるので、選び直す前の値が残っていても
+ * 作るものに混ざらないようにする。
+ */
+export function applyNewAppTarget(spec: NewAppSpec): NewAppSpec {
+  if (spec.target !== "cloudflare") return spec;
+  return { ...spec, port: null, databaseName: null, auth: "none" };
+}
+
 export const NEW_APP_KINDS: NewAppKind[] = ["next-db", "next", "fastapi", "static"];
 
 export const NEW_APP_AUTH_LABELS: Record<NewAppAuth, string> = {
@@ -206,21 +254,24 @@ export function databaseNameFor(repositoryName: string): string {
   return `app_${repositoryName.replace(/-/g, "_")}`;
 }
 
+type NewAppHostSpec = Pick<NewAppSpec, "target" | "repositoryName" | "urlMode" | "subdomain">;
+
 /** 公開するホスト名（`urlMode`が`path`のときはベースドメインそのもの）。 */
-export function hostnameFor(spec: Pick<NewAppSpec, "urlMode" | "subdomain">): string {
+export function hostnameFor(spec: NewAppHostSpec): string {
+  if (spec.target === "cloudflare") return `${spec.repositoryName}.${NEW_APP_WORKERS_DOMAIN}`;
   if (spec.urlMode === "path") return NEW_APP_BASE_DOMAIN;
   return `${spec.subdomain}.${NEW_APP_BASE_DOMAIN}`;
 }
 
 /** 画面とIssue本文に出す公開URL。 */
-export function publicUrlFor(spec: Pick<NewAppSpec, "urlMode" | "subdomain" | "basePath">): string {
-  if (spec.urlMode === "path") return `https://${NEW_APP_BASE_DOMAIN}/${spec.basePath}`;
+export function publicUrlFor(spec: NewAppHostSpec & Pick<NewAppSpec, "basePath">): string {
+  if (spec.target === "vps" && spec.urlMode === "path") return `https://${NEW_APP_BASE_DOMAIN}/${spec.basePath}`;
   return `https://${hostnameFor(spec)}/`;
 }
 
 /** vps READMEのアプリ一覧に書く「ドメイン / ポート」欄の値。 */
 export function vpsAppListLocation(
-  spec: Pick<NewAppSpec, "urlMode" | "subdomain" | "basePath" | "port">,
+  spec: NewAppHostSpec & Pick<NewAppSpec, "basePath" | "port">,
 ): string {
   const place =
     spec.urlMode === "path"
@@ -343,14 +394,17 @@ export const NEW_APP_SPEC_ERROR_MESSAGES: Record<NewAppSpecError, string> = {
  */
 export function validateNewAppSpec(spec: NewAppSpec): NewAppSpecError[] {
   const errors: NewAppSpecError[] = [];
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
 
   if (!spec.displayName.trim()) errors.push("display_name_required");
 
   if (!spec.repositoryName) errors.push("repository_name_required");
   else if (!isValidRepositoryName(spec.repositoryName)) errors.push("repository_name_invalid");
 
-  if (spec.urlMode === "subdomain") {
+  // CloudflareのURLはリポジトリ名から決まるので、入力させる欄が無い
+  if (spec.target === "cloudflare") {
+    // 何も見ない
+  } else if (spec.urlMode === "subdomain") {
     if (!spec.subdomain) errors.push("subdomain_required");
     else if (!isValidSubdomain(spec.subdomain)) errors.push("subdomain_invalid");
   } else if (!spec.basePath.trim()) {
@@ -382,6 +436,8 @@ export function emptyNewAppSpec(): NewAppSpec {
     repositoryName: "",
     visibility: "private",
     summary: "",
+    target: "vps",
+    durableObjects: true,
     kind: "next-db",
     urlMode: "subdomain",
     subdomain: "",

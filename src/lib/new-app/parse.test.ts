@@ -7,6 +7,8 @@ const VALID = {
   repositoryName: "kakei-report",
   visibility: "private",
   summary: "家計の月次推移",
+  target: "vps",
+  durableObjects: true,
   kind: "next-db",
   urlMode: "subdomain",
   subdomain: "kakei-report",
