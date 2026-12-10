@@ -111,6 +111,14 @@ describe("resolve_launch_hold（#2095）", () => {
     );
   });
 
+  it("Linuxの既定（SWAP閾値0）でも、メモリが空いた後に残ったSWAPでは起動を止めない（#6163）", () => {
+    // DeskMiniの実例: メモリ33%・CPU1%なのに固定4GiBのSWAPが53%のまま残り、上限50%で止まり続けた
+    const deskMini = { ...BASE, cpuPercent: 1, memoryUsedMb: 4600, swapUsedMb: 2170, swapTotalMb: 4095 };
+    expect(resolve(deskMini, { swap: 0, cpu: 90 })).toEqual({ json: "", message: "" });
+    // 閾値を明示したホストだけは従来どおりSWAPで見送る
+    expect(resolve(deskMini, { swap: 50, cpu: 90 }).json).toContain('"reason":"SWAP"');
+  });
+
   it("使用率が取れなかった巡は見送らない（壊れたときに倒れる向きを起動する側へ置く）", () => {
     expect(resolve(null)).toEqual({ json: "", message: "" });
     // 壊れたJSONでも同じ（jqが失敗しても呼び出し側を止めない）
