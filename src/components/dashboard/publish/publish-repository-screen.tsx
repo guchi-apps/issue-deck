@@ -182,7 +182,7 @@ function Details({ publication }: { publication: PublicationView }) {
 }
 
 /** 公開画面のPR一覧の1行。押すとPR詳細を重ねて開き、公開画面は移動しない（#6120） */
-function PullRequestRow({
+export function PullRequestRow({
   repositoryFullName,
   number,
   title,
