@@ -278,4 +278,23 @@ describe("useReleaseHistory のiOS配布の状況（#5214）", () => {
     expect(result.current.iosStatusLoading).toBe(false);
     expect(result.current.iosStatusError).toContain("iOS配布の状況");
   });
+
+  it("配布の実行中は約1分ごとに取り直し、終わったら止める（#6156）", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { respond, count } = stubFetch();
+    const { result } = renderHook(() => useReleaseHistory(true));
+    await respond(TARGETS, { ...emptyResponse, repositories: ["o/a"], entries: [release("o/a", "v1.0.0")] });
+    await respond(OTHERS, { ...emptyResponse, repositories: [] });
+    const running = { repoFullName: "o/a", delivered: {}, failed: {}, hasActiveRun: true, distributingTags: ["v1.0.0"] };
+    await respond(IOS, { statuses: [running] });
+    expect(result.current.entries?.[0].iosDistributing).toBe(true);
+
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    await respond(IOS, { statuses: [{ ...running, delivered: { "v1.0.0": 12 }, hasActiveRun: false, distributingTags: [] }] }, 1);
+    expect(result.current.entries?.[0].iosDeliveredBuild).toBe(12);
+
+    await act(async () => vi.advanceTimersByTimeAsync(180_000));
+    expect(count(IOS)).toBe(2);
+    vi.useRealTimers();
+  });
 });

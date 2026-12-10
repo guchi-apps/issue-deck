@@ -17,7 +17,7 @@ import {
   type ReleaseLineToggleTarget,
   type ReleaseCheckRecord,
 } from "@/lib/release-check";
-import { applyIosReleaseStatuses, type IosReleaseStatus } from "@/lib/release-history";
+import { applyIosReleaseStatuses, needsIosStatusPolling, type IosReleaseStatus } from "@/lib/release-history";
 import {
   mergeReleaseHistoryByRepository,
   type ReleaseHistoryFreshness,
@@ -49,6 +49,9 @@ const RELEASE_FETCH_PARTIAL_ERROR =
   "一部のリポジトリのリリース履歴を取得できませんでした。取得できるまで確認操作はできません。更新ボタンでもう一度取得できます。";
 
 const IOS_STATUS_ERROR = "iOS配布の状況を取得できませんでした。更新ボタンでもう一度取得できます。";
+
+/** iOS配布の状況を取り直す間隔（#6156）。ブランチ一覧の未配布の間（`use-ios-testflight.ts`）と同じ */
+const IOS_STATUS_POLL_INTERVAL_MS = 60_000;
 
 /** 失敗したリポジトリの原因（#5366）を案内文へ添える。原因が無ければ案内文のまま */
 function withReasons(message: string, reasons: Record<string, string> | undefined): string {
@@ -131,8 +134,9 @@ type UseReleaseHistoryResult = {
 /**
  * 「リリース履歴」画面（#2726）のデータ取得。
  *
- * **自動更新は持たない。** リリースは1日に何度も増えるものではないため、`use-session-usage.ts`
- * と同じく画面を開いたときと更新ボタンを押したときにだけ取得する。
+ * **一覧の自動更新は持たない。** リリースは1日に何度も増えるものではないため、`use-session-usage.ts`
+ * と同じく画面を開いたときと更新ボタンを押したときにだけ取得する。例外はiOS配布の状況で、配布は
+ * 公開の後に進むため、`needsIosStatusPolling`が真の間だけ約1分ごとに取り直す（#6156）。
  *
  * `enabled`がfalseの間は取得しない（ペインを開いていないときにフェッチしない）。
  *
@@ -169,6 +173,13 @@ export function useReleaseHistory(enabled: boolean): UseReleaseHistoryResult {
   const [reloadKey, setReloadKey] = useState(0);
   const [freshness, setFreshness] = useState<ReleaseHistoryFreshness>("stale");
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
+  // iOS配布の状況の取得中の数と通し番号。定期の取り直しを重ねず、古い応答で上書きしないために持つ
+  const iosBusyRef = useRef(0);
+  const iosRequestRef = useRef(0);
+  const iosPollTargetRef = useRef<{ entries: ReleaseHistoryItem[]; statuses: IosReleaseStatus[] }>({
+    entries: [],
+    statuses: [],
+  });
   // 段階ごとの応答を重ねる元（#5230）。描画用の状態とは別に持ち、応答の到着順に依らず最新から合成する
   const historyRef = useRef<ReleaseHistoryState | null>(null);
 
@@ -183,6 +194,29 @@ export function useReleaseHistory(enabled: boolean): UseReleaseHistoryResult {
   const refresh = useCallback(() => {
     forceRefreshRef.current = true;
     setReloadKey((prev) => prev + 1);
+  }, []);
+
+  const loadIosStatuses = useCallback(async (signal: AbortSignal) => {
+    const request = ++iosRequestRef.current;
+    const outdated = () => signal.aborted || request !== iosRequestRef.current;
+    iosBusyRef.current += 1;
+    try {
+      const res = await fetch("/api/repositories/release-history/ios-status", { signal });
+      if (!res.ok) throw new Error(`取得に失敗しました (${res.status})`);
+      const ios = (await res.json()) as IosStatusResponse;
+      if (outdated()) return;
+      const failed = new Set(ios.failedRepositories ?? []);
+      // 取れなかったリポジトリは前回の状況を残す
+      setIosStatuses((prev) => [
+        ...prev.filter((status) => failed.has(status.repoFullName)),
+        ...(ios.statuses ?? []),
+      ]);
+      setIosStatusError(failed.size > 0 ? withReasons(IOS_STATUS_ERROR, ios.failedReasons) : null);
+    } catch {
+      if (!outdated()) setIosStatusError(IOS_STATUS_ERROR);
+    } finally {
+      iosBusyRef.current -= 1;
+    }
   }, []);
 
   useEffect(() => {
@@ -299,35 +333,40 @@ export function useReleaseHistory(enabled: boolean): UseReleaseHistoryResult {
 
       // 一覧の表示を待たせないよう、一覧が揃ってから取りに行く
       setIosStatusLoading(true);
-      void fetch("/api/repositories/release-history/ios-status", { signal: controller.signal })
-        .then(async (res) => {
-          if (!res.ok) throw new Error(`取得に失敗しました (${res.status})`);
-          return (await res.json()) as IosStatusResponse;
-        })
-        .then((ios) => {
-          if (cancelled) return;
-          const failed = new Set(ios.failedRepositories ?? []);
-          // 取れなかったリポジトリは前回の状況を残す
-          setIosStatuses((prev) => [
-            ...prev.filter((status) => failed.has(status.repoFullName)),
-            ...(ios.statuses ?? []),
-          ]);
-          setIosStatusError(failed.size > 0 ? withReasons(IOS_STATUS_ERROR, ios.failedReasons) : null);
-        })
-        .catch(() => {
-          if (cancelled || controller.signal.aborted) return;
-          setIosStatusError(IOS_STATUS_ERROR);
-        })
-        .finally(() => {
-          if (!cancelled) setIosStatusLoading(false);
-        });
+      void loadIosStatuses(controller.signal).finally(() => {
+        if (!cancelled) setIosStatusLoading(false);
+      });
     });
 
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [enabled, reloadKey]);
+  }, [enabled, reloadKey, loadIosStatuses]);
+
+  useEffect(() => {
+    iosPollTargetRef.current = { entries: listedEntries ?? [], statuses: iosStatuses };
+  }, [listedEntries, iosStatuses]);
+
+  // 裏に回っている間は取り直さず、戻った時点でまとめて1回取る
+  useEffect(() => {
+    if (!enabled) return;
+
+    const controller = new AbortController();
+    function poll() {
+      if (document.visibilityState !== "visible" || iosBusyRef.current > 0) return;
+      const { entries, statuses } = iosPollTargetRef.current;
+      if (!needsIosStatusPolling(entries, statuses, Date.now())) return;
+      void loadIosStatuses(controller.signal);
+    }
+    const timer = setInterval(poll, IOS_STATUS_POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [enabled, loadIosStatuses]);
 
   const entries = useMemo(
     () => (listedEntries ? applyIosReleaseStatuses(listedEntries, iosStatuses) : null),
