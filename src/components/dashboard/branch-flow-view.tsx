@@ -36,6 +36,7 @@ import {
   Clock,
   ExternalLink,
   GitBranch,
+  Hourglass,
   GitMerge,
   History,
   Loader2,
@@ -86,11 +87,18 @@ import {
 } from "@/components/dashboard/ios-distribution-icon";
 import { PublishBulkButton } from "@/components/dashboard/publish/publish-bulk-button";
 import {
+  PullRequestRow,
   PublishProgressInline,
   PublishRepositoryScreen,
 } from "@/components/dashboard/publish/publish-repository-screen";
 import { usePublishFlow } from "@/hooks/use-publish-flow";
-import { publishPendingChanges, pullRequestTitleLookup } from "@/lib/publish-flow/pending";
+import {
+  describeLiveVersion,
+  publishPendingChanges,
+  publishWaitingChanges,
+  pullRequestTitleLookup,
+  splitLiveReleaseGroups,
+} from "@/lib/publish-flow/pending";
 import { useReleasePreparation } from "@/hooks/use-release-preparation";
 import { applyReleasePrepState } from "@/lib/release-prep-state";
 import { ReleasePreparationAlert } from "@/components/dashboard/release-preparation-alert";
@@ -768,15 +776,17 @@ function ManualStepLine({
 function RemainingManualSteps({
   repositoryFullName,
   manualSteps,
+  title = "リリース済みの変更に残っている手作業",
 }: {
   repositoryFullName: string;
   manualSteps: { manualStep: BranchFlowManualStep; branchName: string }[];
+  title?: string;
 }) {
   return (
     <div className="mt-3 rounded-md border border-dashed border-amber-500/60 bg-amber-500/5 p-3">
       <p className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
         <Wrench className="size-3.5" aria-hidden="true" />
-        リリース済みの変更に残っている手作業
+        {title}
       </p>
       <ul className="mt-1.5 flex flex-col gap-1">
         {manualSteps.map(({ manualStep, branchName }) => (
@@ -1943,6 +1953,9 @@ function ReleaseFlowGraph({
 }) {
   // 「過去のリリース」アコーディオンの開閉。既定は閉じる（#4721）
   const [releasedOpen, setReleasedOpen] = useState(false);
+  // 新方式の「作業中のPR」「公開中のバージョン」の開閉（#6160）。閉じている間の手作業を下に出すのに使う
+  const [workingOpen, setWorkingOpen] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
   // その中で出している版の数。直前の版だけを出し、「さらに表示」で1版ずつ過去へ続ける（#4830）
   const [releasedShownCount, setReleasedShownCount] = useState(1);
   // クローズ（未マージ）のレーンは常に隠す（#5452。以前は「クローズも表示」で出せた）
@@ -1957,7 +1970,13 @@ function ReleaseFlowGraph({
   const pendingGroups = repository.releaseGroups.filter((group) => group.mergedAt === null);
   const visibleGroups =
     pendingGroups.length > 0 ? pendingGroups : repository.releaseGroups.slice(0, 1);
-  const hiddenGroups = repository.releaseGroups.slice(visibleGroups.length);
+  // 新方式の公開フロー（#5713）を使うリポジトリでは、旧方式の開始操作を出さない
+  const publishFlow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
+  // 新方式は版の束を「公開中のバージョン」と「過去のバージョン」に分けて出す（#6160）
+  const liveSplit = publishFlow.hidesLegacy
+    ? splitLiveReleaseGroups(repository.releaseGroups, repository.release.latestVersion)
+    : null;
+  const hiddenGroups = liveSplit ? liveSplit.past : repository.releaseGroups.slice(visibleGroups.length);
   // iOS配布のパネルは最新のマージ済みの束にだけ出す（#3808。見出しのアイコンと同じ基準）
   const latestMergedGroup = repository.releaseGroups.find(
     (group) => group.mergedAt !== null && group.pullRequest?.merged,
@@ -1989,12 +2008,21 @@ function ReleaseFlowGraph({
   // 画面に出ていない変更に残っている手作業だけは別枠で出す（#1586）。出ている変更では
   // レーンにぶら下がって出るので、ここでは出さない（二重に出さないため）。アコーディオンを
   // 開いていても「さらに表示」の先にある版・特定できない変更はまだ出ていない（#4830）
-  const hiddenLanes = releasedOpen
+  const foldedReleasedLanes = releasedOpen
     ? [
         ...hiddenGroups.slice(shownHiddenGroups.length).flatMap((group) => group.lanes),
         ...(hiddenGroupsLeft > 0 ? unassignedLanes : []),
       ]
     : [...hiddenGroups.flatMap((group) => group.lanes), ...unassignedLanes];
+  // 新方式（#6160）は未公開の束を並べないので、その手作業はいつも下へ出す。閉じた枠の中身も同じ
+  const hiddenLanes = liveSplit
+    ? [
+        ...(workingOpen ? [] : activeLanes),
+        ...pendingGroups.flatMap((group) => group.lanes),
+        ...(liveOpen ? [] : (liveSplit.live?.lanes ?? [])),
+        ...foldedReleasedLanes,
+      ]
+    : foldedReleasedLanes;
   const remainingManualSteps = hiddenLanes
     .flatMap((lane) =>
       lane.manualSteps
@@ -2042,8 +2070,6 @@ function ReleaseFlowGraph({
      押せる操作の隣に押せない操作が並ぶだけになる */
   // 修正を取り込んだリリースの準備中・準備の失敗は、PRが0件の間も押せないようにする（#4421）
   const preparation = useReleasePreparation(repository.repositoryFullName, !repository.deviceBuild);
-  // 新方式の公開フロー（#5713）を使うリポジトリでは、旧方式の開始操作を出さない
-  const publishFlow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
   // 公開方式（新旧）が分かるまでは、旧方式の操作を出さない（#5774）
   const publishUnknown = publishFlow.loadState !== "ready";
   const releaseBlockedReason = applyReleasePrepState(
@@ -2110,6 +2136,188 @@ function ReleaseFlowGraph({
     />
   );
 
+  // 「過去のリリース」（新方式は「過去のバージョン」）の中身
+  const releasedList = (
+    <ul className="relative">
+      <ReleaseRails />
+      {shownHiddenGroups.map((group) => renderGroup(group, true))}
+      {hiddenGroupsLeft > 0 && (
+        <li className="pt-2 pb-2 pl-[3.35rem] max-sm:pl-[2.6rem]">
+          <Button type="button" variant="outline" size="sm" onClick={() => setReleasedShownCount((count) => count + 1)}>
+            さらに表示
+          </Button>
+        </li>
+      )}
+      {hiddenGroupsLeft === 0 && unassignedLanes.length > 0 && (
+        <>
+          <li className="pt-3 pb-0.5 pl-[3.35rem] text-xs text-muted-foreground max-sm:pl-[2.6rem]">
+            どの版で本番へ出たか特定できない変更 {unassignedLanes.length}件
+            （取得したPRの範囲より古いもの）
+          </li>
+          {unassignedLanes.map((lane) => (
+            <LaneRow key={lane.key} repositoryFullName={repository.repositoryFullName} lane={lane} onMerged={onMerged} />
+          ))}
+        </>
+      )}
+      {hiddenGroupsLeft === 0 && historyStatus && releaseHistory && (
+        <OlderReleasesLoader
+          status={historyStatus}
+          onLoad={() => {
+            // 取れた古い版の最初の1つまでを出す。2つ目以降は従来の「さらに表示」で続ける
+            setReleasedShownCount(hiddenGroups.length + 1);
+            releaseHistory.loadMore(repository.repositoryFullName);
+          }}
+        />
+      )}
+    </ul>
+  );
+
+  // 新方式の公開（#5715）では、公開の操作は上の`PublishRepositoryScreen`だけにし、下は
+  // 「公開待ちのPR」「作業中のPR」「公開中のバージョン」「過去のバージョン」を別々に開ける（#6160）
+  const publishSections = () => {
+    if (!liveSplit) return null;
+    const { live, noWork } = liveSplit;
+    const publication = publishFlow.view?.publication ?? null;
+    const waiting =
+      changesState === "ready" ? publishWaitingChanges(publishPendingChanges(repository), publication) : [];
+    const workingCount = activeLanes.length + repository.startedIssues.length;
+    const openPullRequestCount = activeLanes.filter((lane) => lane.status === "open").length;
+    // 揃うまでは「無い」と言い切らない（#5774）
+    const unavailable =
+      changesState === "failed" ? (
+        <span className="text-destructive">作業の状況を取得できませんでした</span>
+      ) : changesState === "loading" || !mergedPullRequestsLoaded ? (
+        "作業の状況を読み込み中..."
+      ) : null;
+    const version = repository.release.latestVersion ?? live?.version ?? null;
+    const liveState = describeLiveVersion({ version, publication, deployFailed: deployFailure !== null });
+    const liveCount = live?.lanes.length ?? 0;
+    const liveSummary =
+      unavailable ??
+      [
+        liveState.note,
+        noWork ? "含まれる作業PRはありません" : null,
+        live ? `${liveCount}件` : null,
+        live?.mergedAt ? `${formatMonthDayTime(live.mergedAt)} にmainへ反映` : null,
+        !live && !noWork ? (version ? "含まれる作業PRを特定できません" : "公開した版はありません") : null,
+      ]
+        .filter(Boolean)
+        .join("・");
+    const pastVersion = hiddenGroups.find((group) => group.version)?.version;
+    const pastSummary =
+      unavailable ??
+      (pastVersion
+        ? `v${pastVersion} 以前`
+        : unassignedLanes.length > 0
+          ? `版を特定できない変更 ${unassignedLanes.length}件`
+          : hiddenGroups.length > 0 || historyStatus
+            ? "以前に本番へ反映した変更"
+            : "ありません");
+
+    return (
+      <div className="flex flex-col gap-2">
+        {waiting.length > 0 && (
+          <PublishSectionCard
+            testId="publish-waiting-prs"
+            icon={<Hourglass className="size-4 text-amber-600 dark:text-amber-400" aria-hidden />}
+            title="公開待ちのPR"
+            summary={
+              <>
+                <SectionChip tone="amber">{waiting.length}件</SectionChip>
+                今回の公開には入りません・次の公開で出ます
+              </>
+            }
+          >
+            <ul aria-label="公開待ちのPR" className="flex flex-col divide-y text-xs">
+              {waiting.map((change) => (
+                <PullRequestRow
+                  key={change.number}
+                  repositoryFullName={repository.repositoryFullName}
+                  number={change.number}
+                  title={change.title}
+                />
+              ))}
+            </ul>
+          </PublishSectionCard>
+        )}
+        <PublishSectionCard
+          testId="publish-working-prs"
+          icon={<GitBranch className="size-4 text-muted-foreground" aria-hidden />}
+          title="作業中のPR"
+          open={workingOpen}
+          onOpenChange={setWorkingOpen}
+          summary={
+            unavailable ??
+            (workingCount === 0 ? (
+              "作業中のものはありません"
+            ) : (
+              <>
+                <SectionChip tone="blue">作業中 {workingCount}件</SectionChip>
+                {openPullRequestCount > 0 && <SectionChip tone="amber">未マージPR {openPullRequestCount}件</SectionChip>}
+              </>
+            ))
+          }
+        >
+          {workingCount === 0 ? (
+            <p className="px-3 py-2 text-xs text-muted-foreground">developへ向かっている作業はありません。</p>
+          ) : (
+            <ul className="relative">
+              <ReleaseRails developOnly />
+              <StartedIssues repositoryFullName={repository.repositoryFullName} issues={repository.startedIssues} />
+              {activeLanes.map((lane) => (
+                <LaneRow key={lane.key} repositoryFullName={repository.repositoryFullName} lane={lane} onMerged={onMerged} />
+              ))}
+            </ul>
+          )}
+        </PublishSectionCard>
+        <PublishSectionCard
+          testId="publish-live-version"
+          icon={
+            liveState.failed ? (
+              <TriangleAlert className="size-4 text-destructive" aria-hidden />
+            ) : (
+              <CircleCheckBig className="size-4 text-green-600 dark:text-green-400" aria-hidden />
+            )
+          }
+          title={
+            <>
+              {liveState.title}
+              {version && <span className="ml-2 text-xs font-normal text-muted-foreground">v{version}</span>}
+            </>
+          }
+          open={liveOpen}
+          onOpenChange={setLiveOpen}
+          summary={liveState.failed && !unavailable ? <span className="text-destructive">{liveSummary}</span> : liveSummary}
+        >
+          {live ? (
+            <ul className="relative">
+              <ReleaseRails />
+              {renderGroup(live, true)}
+            </ul>
+          ) : (
+            <p className="px-3 py-2 text-xs text-muted-foreground">
+              {noWork ? "この版に含まれる作業PRはありません（修正だけの公開など）。" : "表示できる変更はありません。"}
+            </p>
+          )}
+        </PublishSectionCard>
+        <PublishSectionCard
+          testId="released-versions"
+          icon={<History className="size-4 text-muted-foreground" aria-hidden />}
+          title="過去のバージョン"
+          open={releasedOpen}
+          onOpenChange={setReleasedOpen}
+          summary={pastSummary}
+        >
+          {mergedPullRequestsLoaded && hasReleasedAccordion ? (
+            releasedList
+          ) : (
+            <p className="px-3 py-2 text-xs text-muted-foreground">{unavailable ?? "過去のバージョンはありません。"}</p>
+          )}
+        </PublishSectionCard>
+      </div>
+    );
+  };
+
   return (
     <div className="relative px-4 py-3">
       {/* 本番デプロイの失敗・リリース準備の失敗は現在止まっている理由なので、要約より先に出す */}
@@ -2127,8 +2335,7 @@ function ReleaseFlowGraph({
         />
       )}
 
-      {/* 新方式の公開（#5715）。切り替えたリポジトリでは、リリースの操作はこの画面だけで行い、
-          従来の流れ図は下の「作業中のPR・過去の版」に畳む */}
+      {/* 新方式の公開（#5715）。切り替えたリポジトリでは、リリースの操作はこの画面だけで行う */}
       <PublishRepositoryScreen
         repositoryFullName={repository.repositoryFullName}
         flow={publishFlow}
@@ -2164,209 +2371,169 @@ function ReleaseFlowGraph({
         className="mb-2"
       />
 
-      <LegacyFlowFold
-        folded={publishFlow.hidesLegacy}
-        changesState={changesState}
-        workingCount={activeLanes.length + repository.startedIssues.length}
-        openPullRequestCount={activeLanes.filter((lane) => lane.status === "open").length}
-      >
-      {/* リリース準備の失敗（#4335）。個別Issueを確認待ちにせず、ここへ1件として出す */}
-      {!repository.deviceBuild && !publishFlow.hidesLegacy && !publishUnknown && (
-        <ReleasePreparationAlert
-          repositoryFullName={repository.repositoryFullName}
-          onResumed={onReleaseTriggered}
-          preparation={preparation}
-          className="mb-2"
-        />
-      )}
-
-      {!repository.deviceBuild && !publishFlow.hidesLegacy && !publishUnknown && (
-        <NextReleaseCard
-          changesState={changesState}
-          repository={repository}
-          group={nextGroup}
-          latestReleaseMergedAt={latestReleaseMergedAt}
-          iosRelease={iosRelease}
-          releaseButton={nextGroup ? releaseButtonFor(nextGroup) : undefined}
-          deployButton={
-            repository.canTriggerDeploy && !deployFailure ? (
-              <RepositoryDeployButton
-                repositoryFullName={repository.repositoryFullName}
-                currentVersion={repository.release.latestVersion}
-                deployedAt={latestReleaseMergedAt}
-                unreleased={unreleased}
-                isPending={deployTriggerPending}
-                onTriggered={onDeployTriggered}
-              />
-            ) : undefined
-          }
-          onMerged={onMerged}
-        />
-      )}
-
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="inline-block h-0.5 w-3 rounded bg-purple-500" />
-          {MAIN_BRANCH}
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="inline-block h-0.5 w-3 rounded bg-primary" />
-          {DEVELOP_BRANCH}
-        </span>
-        {unreleased.count > 0 && (
-          <span>
-            未リリース {formatUnreleasedSummary(unreleased)}
-            {legendSplit.hasCandidate && `（候補外 ${legendSplit.outsideCount}・候補 ${legendSplit.insideCount}）`}
-          </span>
-        )}
-        {/* 「次のリリース」カードを出さないリポジトリ（Xcodeで実機へ反映するもの）だけは、
-            従来どおりこの行に置く。カードを出す場合は「本番稼働中」カードの中にある（#4532）。
-            失敗しているあいだは失敗の帯（#2236）が同じボタンを持つので出さない */}
-        {repository.deviceBuild && repository.canTriggerDeploy && !deployFailure && (
-          <>
-            <span className="flex-1" />
-            <RepositoryDeployButton
+      {liveSplit ? (
+        publishSections()
+      ) : (
+        <>
+          {/* リリース準備の失敗（#4335）。個別Issueを確認待ちにせず、ここへ1件として出す */}
+          {!repository.deviceBuild && !publishFlow.hidesLegacy && !publishUnknown && (
+            <ReleasePreparationAlert
               repositoryFullName={repository.repositoryFullName}
-              currentVersion={repository.release.latestVersion}
-              deployedAt={latestReleaseMergedAt}
-              unreleased={unreleased}
-              isPending={deployTriggerPending}
-              onTriggered={onDeployTriggered}
+              onResumed={onReleaseTriggered}
+              preparation={preparation}
+              className="mb-2"
             />
-          </>
-        )}
-      </div>
+          )}
 
-      {repository.deviceBuild && <DeviceBuildInstalledBand deviceBuild={repository.deviceBuild} />}
+          {!repository.deviceBuild && !publishFlow.hidesLegacy && !publishUnknown && (
+            <NextReleaseCard
+              changesState={changesState}
+              repository={repository}
+              group={nextGroup}
+              latestReleaseMergedAt={latestReleaseMergedAt}
+              iosRelease={iosRelease}
+              releaseButton={nextGroup ? releaseButtonFor(nextGroup) : undefined}
+              deployButton={
+                repository.canTriggerDeploy && !deployFailure ? (
+                  <RepositoryDeployButton
+                    repositoryFullName={repository.repositoryFullName}
+                    currentVersion={repository.release.latestVersion}
+                    deployedAt={latestReleaseMergedAt}
+                    unreleased={unreleased}
+                    isPending={deployTriggerPending}
+                    onTriggered={onDeployTriggered}
+                  />
+                ) : undefined
+              }
+              onMerged={onMerged}
+            />
+          )}
 
-      <ul className="relative">
-        <li className="relative mb-3 rounded-md border bg-card">
-          <details open className="group/flow">
-            <FlowSummary
-              icon={<Play className="size-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden />}
-            >
-              作業中
-              <span className="ml-2 text-xs font-normal text-muted-foreground">{activeLanes.length + repository.startedIssues.length}件</span>
-            </FlowSummary>
-            <ul className="relative">
-              <ReleaseRails developOnly />
-        {/* 上流（まだブランチが無いIssue）から下流（リリース済み）へ、上から下に並べる（#1704） */}
-        <StartedIssues
-          repositoryFullName={repository.repositoryFullName}
-          issues={repository.startedIssues}
-        />
-
-        {activeLanes.map((lane) => (
-          <LaneRow
-            key={lane.key}
-            repositoryFullName={repository.repositoryFullName}
-            lane={lane}
-            onMerged={onMerged}
-          />
-        ))}
-
-            </ul>
-          </details>
-        </li>
-        {visibleGroups.map((group) => renderGroup(group))}
-
-        {/* **マージ済みのPRが揃うまでは、リリース済みについて何も言い切らない**（#1711）。
-            この段階で「リリース済みのバージョンは無い」「作業はありません」と描くと、
-            本番デプロイ直後（＝進行中の作業も無い）に画面が空になり、開く場所も消える */}
-        {changesState === "failed" && visibleGroups.length === 0 && activeLanes.length === 0 ? (
-          <li className="py-2 pl-[3.35rem] text-xs text-destructive max-sm:pl-[2.6rem]">
-            作業とリリースの状況を取得できませんでした。「更新」で取り直してください。
-          </li>
-        ) : !mergedPullRequestsLoaded ? (
-          <li className="py-2 pl-[3.35rem] text-xs text-muted-foreground max-sm:pl-[2.6rem]">
-            リリース済みのバージョンを読み込み中...
-          </li>
-        ) : (
-          <>
-            {/* 本番へ出た版は「リリース候補」と同じ見出し＋三角のアコーディオンに畳む（#4721） */}
-            {hasReleasedAccordion && (
-              <li className="relative mb-3 rounded-md border bg-card" data-testid="released-versions">
-                <details
-                  className="group/flow"
-                  open={releasedOpen}
-                  onToggle={(event) => setReleasedOpen(event.currentTarget.open)}
-                >
-                  <FlowSummary
-                    icon={
-                      showsReleaseHeading ? (
-                        <History className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                      ) : (
-                        <CircleCheckBig className="size-4 shrink-0 text-green-600 dark:text-green-400" aria-hidden />
-                      )
-                    }
-                  >
-                    {showsReleaseHeading ? "過去のリリース" : "本番反映済みの変更"}
-                    {/* 取得範囲の件数でしかないので、過去のリリースには件数を出さない（#4843） */}
-                    {!showsReleaseHeading && (
-                      <span className="ml-2 text-xs font-normal text-muted-foreground">{unassignedLanes.length}件</span>
-                    )}
-                  </FlowSummary>
-                  <ul className="relative">
-                    <ReleaseRails />
-                    {shownHiddenGroups.map((group) => renderGroup(group, true))}
-                    {hiddenGroupsLeft > 0 && (
-                      <li className="pt-2 pb-2 pl-[3.35rem] max-sm:pl-[2.6rem]">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setReleasedShownCount((count) => count + 1)}
-                        >
-                          さらに表示
-                        </Button>
-                      </li>
-                    )}
-                    {hiddenGroupsLeft === 0 && unassignedLanes.length > 0 && (
-                      <>
-                        <li className="pt-3 pb-0.5 pl-[3.35rem] text-xs text-muted-foreground max-sm:pl-[2.6rem]">
-                          どの版で本番へ出たか特定できない変更 {unassignedLanes.length}件
-                          （取得したPRの範囲より古いもの）
-                        </li>
-                        {unassignedLanes.map((lane) => (
-                          <LaneRow
-                            key={lane.key}
-                            repositoryFullName={repository.repositoryFullName}
-                            lane={lane}
-                            onMerged={onMerged}
-                          />
-                        ))}
-                      </>
-                    )}
-                    {hiddenGroupsLeft === 0 && historyStatus && releaseHistory && (
-                      <OlderReleasesLoader
-                        status={historyStatus}
-                        onLoad={() => {
-                          // 取れた古い版の最初の1つまでを出す。2つ目以降は従来の「さらに表示」で続ける
-                          setReleasedShownCount(hiddenGroups.length + 1);
-                          releaseHistory.loadMore(repository.repositoryFullName);
-                        }}
-                      />
-                    )}
-                  </ul>
-                </details>
-              </li>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="inline-block h-0.5 w-3 rounded bg-purple-500" />
+              {MAIN_BRANCH}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="inline-block h-0.5 w-3 rounded bg-primary" />
+              {DEVELOP_BRANCH}
+            </span>
+            {unreleased.count > 0 && (
+              <span>
+                未リリース {formatUnreleasedSummary(unreleased)}
+                {legendSplit.hasCandidate && `（候補外 ${legendSplit.outsideCount}・候補 ${legendSplit.insideCount}）`}
+              </span>
             )}
+            {/* 「次のリリース」カードを出さないリポジトリ（Xcodeで実機へ反映するもの）だけは、
+                従来どおりこの行に置く。カードを出す場合は「本番稼働中」カードの中にある（#4532）。
+                失敗しているあいだは失敗の帯（#2236）が同じボタンを持つので出さない */}
+            {repository.deviceBuild && repository.canTriggerDeploy && !deployFailure && (
+              <>
+                <span className="flex-1" />
+                <RepositoryDeployButton
+                  repositoryFullName={repository.repositoryFullName}
+                  currentVersion={repository.release.latestVersion}
+                  deployedAt={latestReleaseMergedAt}
+                  unreleased={unreleased}
+                  isPending={deployTriggerPending}
+                  onTriggered={onDeployTriggered}
+                />
+              </>
+            )}
+          </div>
 
-            {activeLanes.length === 0 &&
-              visibleGroups.length === 0 &&
-              unassignedLanes.length === 0 && (
-                <li className="py-2 pl-[3.35rem] text-xs text-muted-foreground max-sm:pl-[2.6rem]">
-                  developへ向かっている作業はありません。
-                </li>
-              )}
-          </>
-        )}
-      </ul>
+          {repository.deviceBuild && <DeviceBuildInstalledBand deviceBuild={repository.deviceBuild} />}
+
+          <ul className="relative">
+            <li className="relative mb-3 rounded-md border bg-card">
+              <details open className="group/flow">
+                <FlowSummary
+                  icon={<Play className="size-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden />}
+                >
+                  作業中
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">{activeLanes.length + repository.startedIssues.length}件</span>
+                </FlowSummary>
+                <ul className="relative">
+                  <ReleaseRails developOnly />
+            {/* 上流（まだブランチが無いIssue）から下流（リリース済み）へ、上から下に並べる（#1704） */}
+            <StartedIssues
+              repositoryFullName={repository.repositoryFullName}
+              issues={repository.startedIssues}
+            />
+
+            {activeLanes.map((lane) => (
+              <LaneRow
+                key={lane.key}
+                repositoryFullName={repository.repositoryFullName}
+                lane={lane}
+                onMerged={onMerged}
+              />
+            ))}
+
+                </ul>
+              </details>
+            </li>
+            {visibleGroups.map((group) => renderGroup(group))}
+
+            {/* **マージ済みのPRが揃うまでは、リリース済みについて何も言い切らない**（#1711）。
+                この段階で「リリース済みのバージョンは無い」「作業はありません」と描くと、
+                本番デプロイ直後（＝進行中の作業も無い）に画面が空になり、開く場所も消える */}
+            {changesState === "failed" && visibleGroups.length === 0 && activeLanes.length === 0 ? (
+              <li className="py-2 pl-[3.35rem] text-xs text-destructive max-sm:pl-[2.6rem]">
+                作業とリリースの状況を取得できませんでした。「更新」で取り直してください。
+              </li>
+            ) : !mergedPullRequestsLoaded ? (
+              <li className="py-2 pl-[3.35rem] text-xs text-muted-foreground max-sm:pl-[2.6rem]">
+                リリース済みのバージョンを読み込み中...
+              </li>
+            ) : (
+              <>
+                {/* 本番へ出た版は「リリース候補」と同じ見出し＋三角のアコーディオンに畳む（#4721） */}
+                {hasReleasedAccordion && (
+                  <li className="relative mb-3 rounded-md border bg-card" data-testid="released-versions">
+                    <details
+                      className="group/flow"
+                      open={releasedOpen}
+                      onToggle={(event) => setReleasedOpen(event.currentTarget.open)}
+                    >
+                      <FlowSummary
+                        icon={
+                          showsReleaseHeading ? (
+                            <History className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                          ) : (
+                            <CircleCheckBig className="size-4 shrink-0 text-green-600 dark:text-green-400" aria-hidden />
+                          )
+                        }
+                      >
+                        {showsReleaseHeading ? "過去のリリース" : "本番反映済みの変更"}
+                        {/* 取得範囲の件数でしかないので、過去のリリースには件数を出さない（#4843） */}
+                        {!showsReleaseHeading && (
+                          <span className="ml-2 text-xs font-normal text-muted-foreground">{unassignedLanes.length}件</span>
+                        )}
+                      </FlowSummary>
+                      {releasedList}
+                    </details>
+                  </li>
+                )}
+
+                {activeLanes.length === 0 &&
+                  visibleGroups.length === 0 &&
+                  unassignedLanes.length === 0 && (
+                    <li className="py-2 pl-[3.35rem] text-xs text-muted-foreground max-sm:pl-[2.6rem]">
+                      developへ向かっている作業はありません。
+                    </li>
+                  )}
+              </>
+            )}
+          </ul>
+        </>
+      )}
 
       {remainingManualSteps.length > 0 && (
         <RemainingManualSteps
           repositoryFullName={repository.repositoryFullName}
           manualSteps={remainingManualSteps}
+          title={liveSplit ? "残っている手作業" : undefined}
         />
       )}
 
@@ -2388,7 +2555,6 @@ function ReleaseFlowGraph({
           </ul>
         </div>
       )}
-      </LegacyFlowFold>
     </div>
   );
 }
@@ -2411,61 +2577,62 @@ function FlowSummary({ icon, children }: { icon: ReactNode; children: ReactNode 
 }
 
 /**
- * 新方式の公開に切り替えたリポジトリでは、従来の流れ図（作業中のPR・版ごとの束・デプロイの記録）を
- * 畳む（#5715）。公開の操作は上の`PublishRepositoryScreen`だけにし、旧画面を開かずに済ませる。
- * 作業中に何が動いているかを見る入口でもあるので、枠全体を開閉の行にし、閉じたまま件数を出す（#5925）
+ * 新方式の公開画面の下に並べる開閉カード（#6160）。枠の見出し全体を押せる範囲にし、閉じたまま
+ * 件数などの要約を出す（#5925）。`onOpenChange`を渡すと開閉を親が持つ
  */
-function LegacyFlowFold({
-  folded,
-  changesState,
-  workingCount,
-  openPullRequestCount,
+function PublishSectionCard({
+  testId,
+  icon,
+  title,
+  summary,
+  open,
+  onOpenChange,
   children,
 }: {
-  folded: boolean;
-  changesState: ChangesState;
-  workingCount: number;
-  openPullRequestCount: number;
+  testId: string;
+  icon: ReactNode;
+  title: ReactNode;
+  summary: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }) {
-  if (!folded) return <>{children}</>;
   return (
-    <details className="group/fold mt-1" data-testid="legacy-flow-fold">
-      <summary className="flex min-h-16 cursor-pointer list-none items-center gap-2.5 rounded-md border bg-muted/40 px-3 py-2 select-none hover:bg-muted [&::-webkit-details-marker]:hidden">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-md border bg-background">
-          <GitBranch className="size-4 text-muted-foreground" aria-hidden />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">作業中のPR・過去の版</span>
-          {/* 揃うまでは0件と言い切らない（#5774） */}
-          <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
-            {changesState === "loading" ? (
-              "作業の状況を読み込み中..."
-            ) : changesState === "failed" ? (
-              <span className="text-destructive">作業の状況を取得できませんでした</span>
-            ) : workingCount === 0 ? (
-              "作業中のものはありません"
-            ) : (
-              <>
-                <span className="rounded-full bg-blue-100 px-2 font-semibold whitespace-nowrap text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                  作業中 {workingCount}件
-                </span>
-                {openPullRequestCount > 0 && (
-                  <span className="rounded-full bg-amber-100 px-2 font-semibold whitespace-nowrap text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                    未マージPR {openPullRequestCount}件
-                  </span>
-                )}
-              </>
-            )}
+    <div className="min-w-0 rounded-md border bg-card" data-testid={testId}>
+      <details
+        className="group/fold"
+        open={open}
+        onToggle={onOpenChange ? (event) => onOpenChange(event.currentTarget.open) : undefined}
+      >
+        <summary className="flex min-h-16 cursor-pointer list-none items-center gap-2.5 rounded-md bg-muted/40 px-3 py-2 select-none group-open/fold:rounded-b-none group-open/fold:border-b hover:bg-muted [&::-webkit-details-marker]:hidden">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-md border bg-background">{icon}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">{title}</span>
+            <span className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">{summary}</span>
           </span>
-        </span>
-        <ChevronDown
-          className="size-5 shrink-0 text-muted-foreground transition-transform group-open/fold:rotate-180 motion-reduce:transition-none"
-          aria-hidden
-        />
-      </summary>
-      <div className="pt-3">{children}</div>
-    </details>
+          <ChevronDown
+            className="size-5 shrink-0 text-muted-foreground transition-transform group-open/fold:rotate-180 motion-reduce:transition-none"
+            aria-hidden
+          />
+        </summary>
+        {children}
+      </details>
+    </div>
+  );
+}
+
+function SectionChip({ tone, children }: { tone: "blue" | "amber"; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "rounded-full px-2 font-semibold whitespace-nowrap",
+        tone === "blue"
+          ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+          : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+      )}
+    >
+      {children}
+    </span>
   );
 }
 

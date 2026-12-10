@@ -228,40 +228,79 @@ describe("BranchFlowView", () => {
     publishFlowMock.view = null;
   });
 
-  describe("新方式の「作業中のPR・過去の版」の開閉（#5925）", () => {
-    function foldSummary() {
-      return screen.getByTestId("legacy-flow-fold").querySelector("summary") as HTMLElement;
+  describe("新方式の公開画面のアコーディオン（#5925・#6160）", () => {
+    function summaryOf(testId: string) {
+      return screen.getByTestId(testId).querySelector("summary") as HTMLElement;
     }
-    /** 公開画面の中身は新方式の取得結果を持たないモックなので、開閉の行だけを見る */
-    function renderFold(input: Parameters<typeof renderFlow>[0]) {
+    /** 公開画面の中身は新方式の取得結果を持たないモックなので、下のアコーディオンだけを見る */
+    function renderSections(input: Parameters<typeof renderFlow>[0]) {
       publishFlowMock.hidesLegacy = true;
       renderFlow(input);
       ensureRepositoryOpen();
     }
 
     it("閉じたまま作業中と未マージPRの件数が見える", () => {
-      renderFold({
+      renderSections({
         pullRequests: [makePullRequest({ number: 1461, headRef: "issue-1454" })],
         branchStatuses: [branchStatus({ checkedBranches: ["issue-1454"], existingBranches: ["issue-1454"] })],
       });
-      expect((screen.getByTestId("legacy-flow-fold") as HTMLDetailsElement).open).toBe(false);
-      expect(foldSummary().textContent).toContain("作業中 1件");
-      expect(foldSummary().textContent).toContain("未マージPR 1件");
+      expect(summaryOf("publish-working-prs").closest("details")?.open).toBe(false);
+      expect(summaryOf("publish-working-prs").textContent).toContain("作業中 1件");
+      expect(summaryOf("publish-working-prs").textContent).toContain("未マージPR 1件");
+      expect(summaryOf("publish-live-version").textContent).toContain("公開中のバージョン");
+      expect(summaryOf("released-versions").textContent).toContain("過去のバージョン");
+      expect(screen.queryByTestId("publish-waiting-prs")).toBeNull();
+    });
+
+    it("公開作業中にdevelopへ入ったPRは「公開待ちのPR」に出す", () => {
+      publishFlowMock.view = {
+        publication: {
+          status: "running",
+          step: "check",
+          kind: "release",
+          startedAt: "2026-08-10T00:00:00Z",
+          contents: { pullRequests: [], issues: [] },
+          systemPullRequests: [],
+          droppedPullRequests: [],
+          merged: false,
+          version: null,
+          rollbackTag: null,
+          fix: { rounds: 0, maxRounds: 2, costUsd: 0, costLimitUsd: 30 },
+          tasks: [],
+          checks: [],
+          events: [],
+          stepTimes: {},
+          mac: null,
+          question: null,
+        } as unknown as PublicationView,
+      };
+      renderSections({
+        pullRequests: [
+          makePullRequest({ number: 1461, title: "開始後の変更", state: "closed", merged: true, mergedAt: "2026-08-11T00:00:00Z" }),
+        ],
+        branchStatuses: [
+          branchStatus({
+            developVsMain: { aheadBy: 1, behindBy: 0, sameContent: false, units: { mergeCount: 1, directCount: 0, versionBumpCount: 0, mergedHeadRefs: ["issue-1461"] } },
+          }),
+        ],
+      });
+      expect(summaryOf("publish-waiting-prs").textContent).toContain("1件");
+      expect(within(screen.getByTestId("publish-waiting-prs")).getByText("開始後の変更")).toBeTruthy();
     });
 
     it("揃うまでは件数を出さない", () => {
-      renderFold({
+      renderSections({
         pullRequests: [makePullRequest({ number: 1461, headRef: "issue-1454" })],
         branchStatuses: [branchStatus()],
         mergedPullRequestsLoaded: false,
       });
-      expect(foldSummary().textContent).toContain("読み込み中");
-      expect(foldSummary().textContent).not.toContain("件");
+      expect(summaryOf("publish-working-prs").textContent).toContain("読み込み中");
+      expect(summaryOf("publish-working-prs").textContent).not.toContain("件");
     });
 
     it("取得できないときは0件と言わない", () => {
-      renderFold({ error: "取得に失敗しました", mergedPullRequestsLoaded: false });
-      expect(foldSummary().textContent).toContain("取得できませんでした");
+      renderSections({ error: "取得に失敗しました", mergedPullRequestsLoaded: false });
+      expect(summaryOf("publish-working-prs").textContent).toContain("取得できませんでした");
     });
   });
 
