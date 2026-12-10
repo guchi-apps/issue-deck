@@ -4,6 +4,7 @@ import { requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { GithubApiError } from "@/lib/github/github-api-error";
+import { filterSecretsSyncRepositories } from "@/lib/github/secrets-sync-repositories";
 import { dispatchWorkflow } from "@/lib/github/workflow-dispatch";
 import { previewModeGuard } from "@/lib/preview-mode";
 import {
@@ -47,15 +48,20 @@ async function handleGET() {
   // 報告が来ないまま固まった実行をここで倒す。定期実行を持たない遅延評価
   await expireStaleSecretSyncRuns();
 
-  const repositories = await db.repository.findMany({
+  const connected = await db.repository.findMany({
     where: {
-      hasClaudeWorkflow: true,
       archived: false,
       installation: { userInstallations: { some: { userId } } },
     },
-    select: { fullName: true },
+    select: {
+      fullName: true,
+      ownerLogin: true,
+      name: true,
+      installation: { select: { installationId: true } },
+    },
     orderBy: { fullName: "asc" },
   });
+  const repositories = await filterSecretsSyncRepositories(connected);
 
   const latest = await findLatestSecretSyncRuns(repositories.map((r) => r.fullName));
   const result: RepositoryStatus[] = repositories.map((repository) => ({
@@ -134,9 +140,9 @@ async function handlePOST(request: NextRequest) {
   });
 
   try {
-    // **GitHub Appの認証はPOSTのときだけ読み込む。** `lib/github/app-auth.ts`は読み込み時点で
-    // `GITHUB_APP_PRIVATE_KEY_BASE64`を要求するため、静的にimportすると同じファイルにある
-    // GETまで資格情報を要求することになる（DBを読むだけの一覧に、起動用の資格情報は要らない）。
+    // **GitHub Appの認証は使う直前に読み込む。** `lib/github/app-auth.ts`は読み込み時点で
+    // `GITHUB_APP_PRIVATE_KEY_BASE64`を要求するため、静的にimportすると資格情報が無い環境では
+    // 同じファイルにあるGETの一覧まで開けなくなる。
     // `lib/dispatch/pending-dispatch.ts`をIssue一覧から分けているのと同じ理由。
     const { getInstallationToken } = await import("@/lib/github/app-auth");
     const token = await getInstallationToken(repository.installation.installationId);
