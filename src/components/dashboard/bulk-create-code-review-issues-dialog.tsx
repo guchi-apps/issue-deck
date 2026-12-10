@@ -1,5 +1,6 @@
 "use client";
 
+import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
@@ -14,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
 import { mergeSuggestedLabels } from "@/components/dashboard/create-issue-dialog";
 import { useIssueMutations } from "@/hooks/use-issue-mutations";
 import { useIssueRepoMeta } from "@/hooks/use-issue-repo-meta";
@@ -78,6 +80,64 @@ async function reserveOnNextWindow(params: {
 }
 
 /**
+ * 1回の「作成」の進み（#6168）。母数は押した時点の対象で固定する。
+ * 予約もする場合は「作成」と「予約」を1歩ずつ数える。
+ */
+type RunProgress = {
+  withReserve: boolean;
+  totalItems: number;
+  doneItems: number;
+  totalSteps: number;
+  doneSteps: number;
+  reserveFailed: number;
+  current: { index: number; phase: "create" | "reserve" } | null;
+  status: "running" | "stopped" | "done";
+};
+
+function BulkCreateProgress({ progress }: { progress: RunProgress }) {
+  const { status, current, totalItems, doneItems, reserveFailed } = progress;
+  const percent = Math.floor((progress.doneSteps / progress.totalSteps) * 100);
+  const stopped = status === "stopped";
+  const title = stopped
+    ? "途中で停止しました"
+    : status === "running"
+      ? progress.withReserve
+        ? "作成して予約しています"
+        : "Issueを作成しています"
+      : reserveFailed > 0
+        ? "予約できなかったものがあります"
+        : "完了しました";
+  const detail = stopped
+    ? `残り${totalItems - doneItems}件`
+    : current
+      ? `${doneItems + 1}件目を${current.phase === "create" ? "作成中" : "予約中"}`
+      : reserveFailed > 0
+        ? `予約できなかったもの ${reserveFailed}件`
+        : "";
+
+  return (
+    <div className={cn("flex flex-col gap-1.5 rounded-md border p-3", stopped && "border-destructive/50")}>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm font-medium">{title}</span>
+        <span className="text-xl font-bold tabular-nums">{percent}%</span>
+      </div>
+      <Progress
+        value={percent}
+        aria-label="Issue作成の進捗"
+        className="h-2.5"
+        indicatorClassName={stopped ? "bg-destructive" : "bg-indigo-500"}
+      />
+      <div aria-live="polite" className="flex justify-between gap-2 text-xs text-muted-foreground">
+        <span>
+          {totalItems}件中 {doneItems}件が完了
+        </span>
+        <span>{detail}</span>
+      </div>
+    </div>
+  );
+}
+
+/**
  * コードレビューの指摘から、選んだ分だけ直列でIssueを作成する確認ダイアログ（#2859）。
  *
  * **個別のタイトル・本文は編集できない。** 埋めた新規作成ダイアログ（`CreateIssueDialog`）を
@@ -120,6 +180,12 @@ export function BulkCreateCodeReviewIssuesDialog({
   const [createdIssues, setCreatedIssues] = useState<Map<number, Issue>>(new Map());
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [createdIndices, setCreatedIndices] = useState<Set<number>>(new Set());
+  const [progress, setProgress] = useState<RunProgress | null>(null);
+
+  /** 閉じて開き直したあとに前の実行が進んでも、進捗の枠は復活させない */
+  function updateProgress(update: (prev: RunProgress) => Partial<RunProgress>) {
+    setProgress((prev) => (prev ? { ...prev, ...update(prev) } : prev));
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -132,6 +198,7 @@ export function BulkCreateCodeReviewIssuesDialog({
     setReserveFailures(new Map());
     setReserve(false);
     setModel(null);
+    setProgress(null);
     setError(null);
     // findingsは呼び出し側で毎レンダー新しい配列参照になり得るため、依存配列には含めず
     // open変化時のみ初期化する（move-issue-dialog.tsxと同じ考え方）。
@@ -171,11 +238,24 @@ export function BulkCreateCodeReviewIssuesDialog({
     if (targets.length === 0) return;
 
     setIsRunning(true);
+    const withReserve = reserve && reserveHost !== null;
+    const createCount = targets.filter(({ index }) => !createdIssues.has(index)).length;
+    setProgress({
+      withReserve,
+      totalItems: targets.length,
+      doneItems: 0,
+      totalSteps: createCount + (withReserve ? targets.length : 0),
+      doneSteps: 0,
+      reserveFailed: 0,
+      current: null,
+      status: "running",
+    });
     try {
       const failures = new Map(reserveFailures);
       for (const { finding, index } of targets) {
         let issue = createdIssues.get(index) ?? null;
         if (!issue) {
+          updateProgress(() => ({ current: { index, phase: "create" } }));
           const draft = buildCodeReviewFindingIssueDraft({ finding, repositoryFullName, reviewNumber });
           issue = await createIssue({
             repositoryFullName: draft.repositoryFullName,
@@ -191,8 +271,10 @@ export function BulkCreateCodeReviewIssuesDialog({
           setCreatedIndices((prev) => new Set(prev).add(index));
           setCreatedIssues((prev) => new Map(prev).set(index, created));
           onCreated(issue);
+          updateProgress((prev) => ({ doneSteps: prev.doneSteps + 1 }));
         }
         if (reserve && reserveHost) {
+          updateProgress(() => ({ current: { index, phase: "reserve" } }));
           const message = await reserveOnNextWindow({
             repositoryFullName,
             number: issue.number,
@@ -205,13 +287,19 @@ export function BulkCreateCodeReviewIssuesDialog({
             onNightlyRunQueued?.();
           } else {
             failures.set(index, message);
+            updateProgress((prev) => ({ reserveFailed: prev.reserveFailed + 1 }));
           }
+          updateProgress((prev) => ({ doneSteps: prev.doneSteps + 1 }));
         }
+        updateProgress((prev) => ({ doneItems: prev.doneItems + 1 }));
       }
+      updateProgress(() => ({ status: "done", current: null }));
       setReserveFailures(failures);
       // 予約に積めなかったものがあれば開いたままにし、理由を見せて押し直せるようにする
       if (failures.size === 0) onOpenChange(false);
     } finally {
+      // 最後まで回らずに抜けた（作成の失敗）ときは、止まった位置を残す
+      updateProgress((prev) => (prev.status === "running" ? { status: "stopped", current: null } : {}));
       setIsRunning(false);
     }
   }
@@ -270,10 +358,17 @@ export function BulkCreateCodeReviewIssuesDialog({
                     )}
                   </div>
                   <p className="text-xs leading-relaxed font-medium">{finding.title}</p>
-                  {created && (
-                    <span className="text-[11px] text-muted-foreground">
-                      作成済み{reservedIndices.has(index) ? "・予約済み" : ""}
+                  {progress?.current?.index === index ? (
+                    <span className="flex items-center gap-1 text-[11px] font-semibold">
+                      <Loader2 className="size-3 animate-spin" aria-hidden />
+                      {progress.current.phase === "create" ? "作成中…" : "予約中…"}
                     </span>
+                  ) : (
+                    created && (
+                      <span className="text-[11px] text-muted-foreground">
+                        作成済み{reservedIndices.has(index) ? "・予約済み" : ""}
+                      </span>
+                    )
                   )}
                   {reserveFailure && (
                     <span className="text-[11px] text-destructive">予約できませんでした: {reserveFailure}</span>
@@ -319,6 +414,8 @@ export function BulkCreateCodeReviewIssuesDialog({
             )}
           </div>
         )}
+
+        {progress && <BulkCreateProgress progress={progress} />}
 
         <ApiErrorMessage message={error} />
 
