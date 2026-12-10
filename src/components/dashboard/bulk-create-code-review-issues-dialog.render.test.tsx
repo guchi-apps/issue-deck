@@ -207,6 +207,66 @@ describe("BulkCreateCodeReviewIssuesDialog（#2859）", () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
+  it("作成中は進捗の％と処理中の指摘を出し、失敗したら止まった位置を残す（#6168）", async () => {
+    let finishSecond: (issue: Issue | null) => void = () => {};
+    createIssue
+      .mockResolvedValueOnce(makeIssue({ id: "1", number: 3001 }))
+      .mockImplementationOnce(() => new Promise<Issue | null>((resolve) => (finishSecond = resolve)));
+
+    render(
+      <BulkCreateCodeReviewIssuesDialog
+        open
+        onOpenChange={vi.fn()}
+        findings={findings()}
+        repositoryFullName={REPOSITORY_FULL_NAME}
+        reviewNumber={370}
+        onCreated={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    fireEvent.click(screen.getByText("分岐が読みにくい"));
+    fireEvent.click(screen.getByRole("button", { name: "2件のIssueを作成" }));
+
+    await waitFor(() => expect(screen.getByText("2件目を作成中")).toBeTruthy());
+    const bar = screen.getByRole("progressbar", { name: "Issue作成の進捗" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("50");
+    expect(screen.getByText("作成中…")).toBeTruthy();
+
+    finishSecond(null);
+    await waitFor(() => expect(screen.getByText("途中で停止しました")).toBeTruthy());
+    expect(screen.getByText("残り1件")).toBeTruthy();
+    expect(bar.getAttribute("aria-valuenow")).toBe("50");
+    expect(screen.queryByText("作成中…")).toBeNull();
+  });
+
+  it("予約だけ失敗した場合は100%にして、積めなかった件数を出す（#6168）", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: false, status: 409, json: async () => ({ message: "予約済みです" }) }),
+    );
+    createIssue.mockResolvedValueOnce(makeIssue({ id: "1", number: 3001 }));
+
+    render(
+      <BulkCreateCodeReviewIssuesDialog
+        open
+        onOpenChange={vi.fn()}
+        findings={findings().slice(0, 1)}
+        repositoryFullName={REPOSITORY_FULL_NAME}
+        reviewNumber={370}
+        onCreated={vi.fn()}
+        hosts={[{ name: "subpc", repositories: [REPOSITORY_FULL_NAME] }]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /次の5時間枠/ }));
+    fireEvent.click(screen.getByRole("button", { name: "1件を作成して予約" }));
+
+    await waitFor(() => expect(screen.getByText("予約できなかったもの 1件")).toBeTruthy());
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
+    vi.unstubAllGlobals();
+  });
+
   it("担当ホストがあり予約をONにすると、作成したIssueをモデル付きで次の5時間枠へ積む", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
     vi.stubGlobal("fetch", fetchMock);
