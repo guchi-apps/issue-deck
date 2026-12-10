@@ -12,6 +12,7 @@
 | 認証シートの戻り先 | `issuedeck://auth-callback` |
 | 共有メニュー（Share Extension） | `ios/ShareExtension/`。Bundle ID `com.gucchii.issuedeck.ShareExtension`。App Group `group.com.gucchii.issuedeck`（下書きの受け渡し。方式は [docs/ios-app.md](../docs/ios-app.md)「共有メニューからの起案」） |
 | ロック画面・ホーム画面ウィジェット | `ios/UsageWidget/`。Bundle ID `com.gucchii.issuedeck.UsageWidget`。ClaudeとChatGPTの週間枠を表示（ホーム画面は小・中・大。#5460。方式は [docs/ios-app.md](../docs/ios-app.md)「ロック画面ウィジェット」） |
+| 確認待ちウィジェット | `ios/UsageWidget/CheckUserWidget*.swift`（使用量と同じ拡張）。ホーム画面の小に、本番公開・マージ待ち・Issueの確認待ちを表示（#6151。方式は [docs/ios-app.md](../docs/ios-app.md)「確認待ちウィジェット」） |
 | Associated Domains | 使う（#5035）。`applinks:issuedeck.gucchii.com`。IssueDeckのIssue/PR詳細のHTTPSリンクをアプリで開く。AASAは`src/lib/ios-universal-links.ts`が正で、`/.well-known/apple-app-site-association`から認証なしで配る |
 | Push通知（APNs） | 使う（#4250）。`aps-environment`は`development`と書いてあり、配布の書き出しで本番へ置き換わる。方式は [docs/ios-app.md](../docs/ios-app.md)「ネイティブ通知」 |
 
@@ -157,3 +158,5 @@ PRのマージとTestFlight確認は別です。**この表が埋まるまで #3
 | ロック画面の横長枠へ「サブスク枠」を追加でき、Claude・ChatGPTの2行に使用率・あと◯日・経過の目盛りが出る（#4890） | 確認済み（v8.71.0・build 701。#4893） |
 | ロック画面ウィジェットのタップで「AI使用量」が開く（#4890） | 確認済み（v8.71.0・build 701。#4893） |
 | ロック画面ウィジェットの目盛りの切り欠き・斜線・薄い表示が読める（#4890） | 確認済み（v8.71.0・build 701。#4893） |
+| ホーム画面へ小サイズの「確認待ち」を追加でき、件数と上位3件が画面の内容と合う。保留したPRは出ない（#6151） | 未確認 |
+| 「確認待ち」のタップでアプリのホームが開く（#6151） | 未確認 |

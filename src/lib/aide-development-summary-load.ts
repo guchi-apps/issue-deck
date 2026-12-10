@@ -50,6 +50,10 @@ export type LoadedSummary = {
   summary: DevelopmentSummary;
   source: SummarySourceStatus;
   issues: Issue[];
+  /** 取得したopenなPR（取れなければnull）と、取得に失敗したリポジトリ。確認待ちウィジェット（#6151）が使う */
+  pullRequests: PullRequestSummary[] | null;
+  failedPullRequestRepositories: string[];
+  pullRequestSnoozes: SnoozeEntry[];
 };
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -93,6 +97,8 @@ export async function loadDevelopmentSummary(params: {
   period: { from: Date; to: Date };
   includePullRequests: boolean;
   includeDeployEvidence: boolean;
+  /** PR一覧の取得を打ち切るまでの時間。端末側が短く待つ呼び出し元だけが指定する */
+  pullRequestTimeoutMs?: number;
 }): Promise<LoadedSummary> {
   const { userId, now } = params;
   const unavailable: string[] = [];
@@ -106,7 +112,7 @@ export async function loadDevelopmentSummary(params: {
       db.hiddenRepository.findMany({ where: { userId }, select: { repository: { select: { fullName: true } } } }),
       getIssuesForUser(userId, { bodies: "none" }),
       db.snoozedItem.findMany({
-        where: { userId, kind: "ISSUE" },
+        where: { userId },
         include: { repository: { select: { fullName: true } } },
       }),
       db.nightlyRunEntry.findMany({
@@ -125,12 +131,16 @@ export async function loadDevelopmentSummary(params: {
   }));
   const visibleRows = repositoryRows.filter((row) => !row.archived && !hidden.has(row.fullName));
 
-  const snoozes: SnoozeEntry[] = snoozeRows.map((row) => ({
-    kind: "issue",
-    repositoryFullName: row.repository.fullName,
-    number: row.number,
-    until: row.until?.toISOString() ?? null,
-  }));
+  const toSnoozeEntries = (kind: "ISSUE" | "PULL_REQUEST"): SnoozeEntry[] =>
+    snoozeRows
+      .filter((row) => row.kind === kind)
+      .map((row) => ({
+        kind: kind === "ISSUE" ? "issue" : "pull-request",
+        repositoryFullName: row.repository.fullName,
+        number: row.number,
+        until: row.until?.toISOString() ?? null,
+      }));
+  const snoozes = toSnoozeEntries("ISSUE");
 
   const reservations: ReservationRow[] = queuedRows.map((row) => ({
     id: row.id,
@@ -176,7 +186,7 @@ export async function loadDevelopmentSummary(params: {
     try {
       const list = await withTimeout(
         withGithubApiFeature("pull_request_list", () => fetchPullRequestListForUser(userId, "open")),
-        EXTERNAL_TIMEOUT_MS,
+        params.pullRequestTimeoutMs ?? EXTERNAL_TIMEOUT_MS,
       );
       pullRequests = list.pullRequests;
       failedPullRequestRepositories = list.failedRepositories;
@@ -270,6 +280,9 @@ export async function loadDevelopmentSummary(params: {
   return {
     summary,
     issues,
+    pullRequests,
+    failedPullRequestRepositories,
+    pullRequestSnoozes: toSnoozeEntries("PULL_REQUEST"),
     source: {
       generatedAt: now.toISOString(),
       sourceUpdatedAt,
