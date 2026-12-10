@@ -90,7 +90,7 @@ describe("PublishRepositoryScreen（#5715）", () => {
         repositoryFullName="o/a"
         flow={flow(null, run)}
         productionVersion="1.4.2"
-        pendingChanges={[{ number: 12, title: "画面を直す" }]}
+        pendingChanges={[{ number: 12, title: "画面を直す", mergedAt: null }]}
         titleOf={() => null}
       />,
     );
@@ -115,7 +115,7 @@ describe("PublishRepositoryScreen（#5715）", () => {
         repositoryFullName="o/a"
         flow={flow(null, run)}
         productionVersion="1.4.2"
-        pendingChanges={[{ number: 12, title: "画面を直す" }]}
+        pendingChanges={[{ number: 12, title: "画面を直す", mergedAt: null }]}
         titleOf={() => null}
       />,
     );
@@ -297,7 +297,7 @@ describe("PublishRepositoryScreen のPR一覧（#6120）", () => {
           repositoryFullName="o/a"
           flow={flow(pub)}
           productionVersion="1.4.2"
-          pendingChanges={name === "未公開の変更" ? [{ number: 12, title: "画面を直す" }] : []}
+          pendingChanges={name === "未公開の変更" ? [{ number: 12, title: "画面を直す", mergedAt: null }] : []}
           titleOf={() => "画面を直す"}
         />
       </GithubReferenceNavigationProvider>,
@@ -317,7 +317,7 @@ describe("PublishRepositoryScreen のiOS配布の欄（#5960）", () => {
         repositoryFullName="o/a"
         flow={flow(pub)}
         productionVersion="1.4.2"
-        pendingChanges={[{ number: 12, title: "画面を直す" }]}
+        pendingChanges={[{ number: 12, title: "画面を直す", mergedAt: null }]}
         titleOf={() => null}
         iosStatus={<div data-testid="ios-slot" />}
       />,

@@ -746,11 +746,11 @@ ${scaffold.workflowTag ? `共有ワークフローの参照タグは \`${scaffol
     appleWebApp: { capable: true, title: "${spec.displayName}", statusBarStyle: "default" },
     icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }] },
   };
-  export const viewport: Viewport = { themeColor: "#0f766e", viewportFit: "cover" };
+  export const viewport: Viewport = { themeColor: "${spec.themeColor}", viewportFit: "cover" };
   \`\`\`
 
 - [ ] アイコン（\`public/icon-192.png\`・\`icon-512.png\`・\`apple-icon.png\`）とテーマカラーを決めて差し替える。
-      雛形の \`public/icon.svg\` と \`#0f766e\` は暫定値（${NEW_APP_PARENT_REPOSITORY}#2254）
+      雛形の \`public/icon.svg\` と \`${spec.themeColor}\` は暫定値（${NEW_APP_PARENT_REPOSITORY}#2254）
 - [ ] \`package.json\` の scripts へ \`"version": "node scripts/version-changelog.mjs"\` を足す（更新履歴の受け皿は \`src/lib/changelog.ts\`）`
     : "";
 

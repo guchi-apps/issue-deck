@@ -106,7 +106,8 @@ Worker。保存はDurable ObjectsのSQLiteか、なし）だけを扱う。
 | サブPCの手作業 | clone・対応表・フォルダ信頼・`CLOUDFLARE_API_TOKEN`／`CLOUDFLARE_ACCOUNT_ID`の同期 |
 
 - Cloudflareの2つの値は1Passwordの`op://apps/Cloudflare/…`をアプリごとのrepo secretへ同期する。
-  organization secretへは移していない
+  organization secretへは移していない。`apps`ボールトの`Cloudflare`アイテムに`api-token`・`account-id`が
+  あることは確認済み（#6171）
 - 同期には`provision-app-secrets.sh`を使えない（アプリ自身のアイテム`op://apps/<アプリ名>/…`しか同期しない）。
   新しいリポジトリの`sync-github-secrets.sh --only`を使い、代行実行は`op`にサインインしていないので
   `~/.config/issue-deck/op-writer.env`をサブシェルで読み込む
