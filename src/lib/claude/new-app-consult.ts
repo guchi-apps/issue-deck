@@ -25,11 +25,13 @@ import {
 } from "@/lib/claude/limits";
 import { callClaudeMessages } from "@/lib/claude/request";
 import {
+  NEW_APP_TARGETS,
   NEW_APP_BASE_DOMAIN,
   isValidRepositoryName,
   isValidSubdomain,
   type NewAppAuth,
   type NewAppKind,
+  type NewAppTarget,
 } from "@/lib/new-app/spec";
 
 /** 相談に使うモデル。`lib/claude/`の他の機能と同じ軽量モデルに揃える。 */
@@ -51,6 +53,7 @@ export type NewAppDraft = {
   subdomain: string | null;
   auth: NewAppAuth | null;
   usesDatabase: boolean | null;
+  target: NewAppTarget | null;
 };
 
 export type ConsultResult = {
@@ -75,12 +78,13 @@ const SYSTEM_PROMPT = `あなたは個人開発のアプリ立ち上げを手伝
   - APIやバックエンド処理が主なら FastAPI（種別 fastapi）
   - HTMLとJSだけで完結するなら 静的サイト（種別 static）
 - 公開URLは ${NEW_APP_BASE_DOMAIN} のサブドメイン直下を既定とする
+- 配置先はVPSが既定。相手がCloudflare（Workers）で作ると言ったときだけ target を "cloudflare" にする。そのときの公開URLは workers.dev で、kind と auth は使わない
 - リポジトリ名は英小文字・数字・ハイフンのみ。日本語のアプリ名からは自分で英語名を考えて提案する
 - 相手が「これで進めたい」と言ったとき、または主要な点（何を作るか・データを保存するか・主な利用端末）が出そろったときに ready を true にする
 
 出力は前置きや説明・コードフェンスを一切付けず、次の形のJSONだけを出力してください。
 
-{"reply": "相手への返事（日本語。2〜4文）", "ready": false, "draft": {"displayName": null, "repositoryName": null, "summary": null, "kind": null, "subdomain": null, "auth": null, "usesDatabase": null}}
+{"reply": "相手への返事（日本語。2〜4文）", "ready": false, "draft": {"displayName": null, "repositoryName": null, "summary": null, "kind": null, "subdomain": null, "auth": null, "usesDatabase": null, "target": null}}
 
 draft の各項目:
 - displayName: 日本語のアプリ名
@@ -89,7 +93,8 @@ draft の各項目:
 - kind: "next-db" | "next" | "fastapi" | "static"
 - subdomain: 公開するサブドメインの先頭（例 kakei-report）。既定は repositoryName と同じ
 - auth: "none" | "supabase-google" | "fastapi-google"
-- usesDatabase: true | false`;
+- usesDatabase: true | false
+- target: "vps" | "cloudflare"`;
 
 /** `draft`の各項目のスキーマ。**決まっていない項目はnull**を返せるようにする。 */
 function nullableSchema(type: "string" | "boolean", values?: readonly string[]) {
@@ -121,6 +126,7 @@ export const CONSULT_RESPONSE_SCHEMA = {
             subdomain: nullableSchema("string"),
             auth: nullableSchema("string", ["none", "supabase-google", "fastapi-google"]),
             usesDatabase: nullableSchema("boolean"),
+            target: nullableSchema("string", NEW_APP_TARGETS),
           },
           required: [
             "displayName",
@@ -130,6 +136,7 @@ export const CONSULT_RESPONSE_SCHEMA = {
             "subdomain",
             "auth",
             "usesDatabase",
+            "target",
           ],
           additionalProperties: false,
         },
@@ -201,6 +208,7 @@ export function normalizeDraft(value: unknown): NewAppDraft | null {
     subdomain: subdomain && isValidSubdomain(subdomain) ? subdomain : null,
     auth,
     usesDatabase: typeof raw.usesDatabase === "boolean" ? raw.usesDatabase : null,
+    target: NEW_APP_TARGETS.find((target) => target === raw.target) ?? null,
   };
 
   const hasAnything = Object.values(draft).some((entry) => entry !== null);

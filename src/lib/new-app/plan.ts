@@ -26,6 +26,10 @@
  */
 
 import {
+  CLOUDFLARE_DURABLE_OBJECT_BINDING,
+  CLOUDFLARE_DURABLE_OBJECT_CLASS,
+} from "@/lib/new-app/cloudflare-scaffold";
+import {
   LOCAL_PORT_BAND_CONF_PATH,
   formatLocalPortBandLine,
 } from "@/lib/new-app/local-port-bands";
@@ -37,7 +41,7 @@ import {
   appTitleFor,
   devLoginBypassEnabled,
   hostnameFor,
-  newAppKindProfile,
+  newAppProfile,
   offlineEnabled,
   publicUrlFor,
   vpsAppListLocation,
@@ -178,6 +182,7 @@ export function buildNewAppPlan(
 ): NewAppArtifact[] {
   const repo = repositoryFullName(spec);
   const host = hostnameFor(spec);
+  const cloudflare = spec.target === "cloudflare";
   const localPortBase = options.localPortBase ?? null;
   const githubAppNeedsRepositoryAdd = options.githubAppNeedsRepositoryAdd ?? false;
 
@@ -187,7 +192,7 @@ export function buildNewAppPlan(
       automation: "auto",
       title: repo,
       target: null,
-      description: `リポジトリを${spec.visibility === "private" ? "private" : "public"}で作り、既定ブランチを develop にしてラベル一式を写す。CI・デプロイ・無人実行の雛形一式もこの時点でコミットする`,
+      description: `リポジトリを${spec.visibility === "private" ? "private" : "public"}で作り、既定ブランチを develop にしてラベル一式を写す。${cloudflare ? "wrangler.jsonc・CI・デプロイ・PRプレビューの" : "CI・デプロイ・無人実行の"}雛形一式もこの時点でコミットする`,
     },
     {
       kind: "port-band",
@@ -250,12 +255,27 @@ export function buildNewAppPlan(
     },
   ];
 
+  const listed = cloudflare
+    ? artifacts
+        .filter((artifact) => artifact.kind !== "vps-issue" && artifact.kind !== "manual-vps")
+        .map((artifact) =>
+          artifact.kind === "manual-subpc"
+            ? {
+                ...artifact,
+                title: buildSubpcManualIssueTitle(spec),
+                description:
+                  "cloneと対応表への登録、CloudflareのAPIトークン・アカウントIDのGitHub secretへの同期（既存の1Passwordの値を使う）",
+              }
+            : artifact,
+        )
+    : artifacts;
+
   // ブラウザの手作業は、残る手順があるときだけ作る（#2246）。DNSのAレコードは
   // `*.gucchii.com`のワイルドカードで済み（`guchi-apps/vps#131`）、Actions secretsは
   // organizationに`visibility=all`で登録済み（#2255）。`aide-bot`の立ち上げでは、
   // 中身が全部空振りのIssueが人の着手を待ち続けた（#2215）
   if (githubAppNeedsRepositoryAdd) {
-    artifacts.push({
+    listed.push({
       kind: "manual-browser",
       automation: "manual",
       title: buildBrowserManualIssueTitle(spec),
@@ -265,7 +285,7 @@ export function buildNewAppPlan(
     });
   }
 
-  return artifacts;
+  return listed;
 }
 
 export type SpecTableOptions = {
@@ -277,9 +297,16 @@ export type SpecTableOptions = {
   appearance?: boolean;
 };
 
+/** 表示名を書く場所。Next.js以外のCloudflareでは静的なHTMLに書く。 */
+function titleFields(spec: Pick<NewAppSpec, "target">): string {
+  return spec.target === "cloudflare"
+    ? "HTMLの `<title>` と `manifest.webmanifest`"
+    : "`title` / `applicationName` / `appleWebApp.title`";
+}
+
 /** 立ち上げの決めごとを、どのIssueにも同じ形で載せるための表。 */
 export function specTable(spec: NewAppSpec, options: SpecTableOptions = {}): string {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
   const rows: [string, string][] = [
     ["アプリ名", spec.displayName],
     ["リポジトリ", `\`${repositoryFullName(spec)}\`（${spec.visibility}）`],
@@ -292,9 +319,22 @@ export function specTable(spec: NewAppSpec, options: SpecTableOptions = {}): str
     ["マルチエージェント運用", spec.multiAgent ? "対応させる" : "対応させない"],
   ];
 
+  if (spec.target === "cloudflare") {
+    rows.splice(
+      2,
+      rows.length - 2,
+      ["配置先", "Cloudflare Workers"],
+      ["種別", "TypeScript（npm）+ 静的ファイル（`runtime-setup: node`）"],
+      ["公開URL", publicUrlFor(spec)],
+      ["データの保存", spec.durableObjects ? "Durable Objects（SQLite）" : "しない"],
+      ["認証", "なし（必要ならアプリ側で実装する）"],
+      ["マルチエージェント運用", spec.multiAgent ? "対応させる" : "対応させない"],
+    );
+  }
+
   if (options.appearance !== false) {
     rows.push(
-      ["表示名", `${appTitleFor(spec)}（\`title\` / \`applicationName\` / \`appleWebApp.title\`）`],
+      ["表示名", `${appTitleFor(spec)}（${titleFields(spec)}）`],
       [
         "アイコン・テーマカラー",
         spec.pwa
@@ -378,6 +418,7 @@ export function buildParentIssueBody(
   options: NewAppPlanOptions = {},
 ): string {
   const repo = repositoryFullName(spec);
+  const cloudflare = spec.target === "cloudflare";
   const localPortBase = options.localPortBase ?? null;
   const portBandLine =
     localPortBase === null
@@ -398,6 +439,15 @@ export function buildParentIssueBody(
       : "VPSで置き場とTLSを用意して初回デプロイ",
     `初回デプロイ前チェックを行い、公開URLが開けることを確かめる（\`${repo}\` の「初回デプロイ前チェックと公開確認」Issue）`,
   ];
+  if (cloudflare) {
+    steps.splice(
+      steps.length - 5,
+      5,
+      "DeskMiniでclone・対応表への登録・Cloudflareのシークレットの同期を済ませる（初期化Issueの前提）",
+      `\`${repo}\` の初期化と、developへのマージ（ホストの準備後にIssueDeckから開始します）`,
+      `初回デプロイ前チェックのあと \`develop\` → \`main\` のリリースで本番へ出し、公開URLが開けることを確かめる（\`${repo}\` の「初回デプロイ前チェックと公開確認」Issue）`,
+    );
+  }
   // **暫定で始めたものだけを書く**（#2254）。`aide-bot`ではテーマカラー`#0f766e`が誰にも
   // 決められないまま入り、暫定だったことがどこにも残らなかった。
   const pending: string[] = [];
@@ -428,10 +478,16 @@ ${spec.summary.trim() ? `${spec.summary.trim()}\n` : ""}
 
 ${steps.map((line, index) => `${index + 1}. ${line}`).join("\n")}
 
-**DNSのAレコードとActions secretsの登録は要りません**（#2246）。\`*.gucchii.com\` はワイルドカードで
+${
+    cloudflare
+      ? `**DNS・VPS・CloudflareのAPIトークン発行の作業はありません。** 公開先は \`workers.dev\` で、
+Cloudflareの値は1Passwordの \`apps/Cloudflare\` にある既存のものを同期します。**同じ名前のWorkerが
+Cloudflareに既にあると、初回デプロイで上書きされます。**`
+      : `**DNSのAレコードとActions secretsの登録は要りません**（#2246）。\`*.gucchii.com\` はワイルドカードで
 登録済みで（\`guchi-apps/vps#131\`）、共通のsecretはorganizationに \`visibility=all\` で入っています（#2255）。
 **VPSへSSHする手順もありません**——実機の操作は ${NEW_APP_VPS_REPOSITORY} の「アプリをプロビジョニングする」
-ワークフローが行います（\`guchi-apps/vps#132\`）。
+ワークフローが行います（\`guchi-apps/vps#132\`）。`
+  }
 
 **ポート帯のPull Requestは、developへマージしただけでは効きません。**
 \`${LOCAL_PORT_BAND_CONF_PATH}\` はDeskMiniの本体チェックアウトから読まれるため、
@@ -444,16 +500,19 @@ issue-deckの画面のホスト一覧で「更新して再起動」を押すま�
 
 - [ ] \`curl -I ${publicUrlFor(spec)}\` が 200 か 3xx を返す
 - [ ] \`${repo}\` の「初回デプロイ前チェックと公開確認」Issueが閉じている
-- [ ] \`${NEW_APP_VPS_REPOSITORY}\` のREADMEのアプリ一覧へ追記した
-- [ ] issue-deckの \`docs/supported-repositories.md\` へ追記した${spec.multiAgent ? "" : "（マルチエージェント運用に対応させないため、対象外なら不要）"}
+${cloudflare ? "" : `- [ ] \`${NEW_APP_VPS_REPOSITORY}\` のREADMEのアプリ一覧へ追記した\n`}- [ ] issue-deckの \`docs/supported-repositories.md\` へ追記した${spec.multiAgent ? "" : "（マルチエージェント運用に対応させないため、対象外なら不要）"}
 - [ ] 共有知識（\`guchi-apps/docs\`）の \`standards/tech-stack.md\` のスタック一覧へ追記した
 
-**\`deploy.yml\` の deploy ジョブが成功しても、公開できたことにはなりません。**
+${
+    cloudflare
+      ? ""
+      : `**\`deploy.yml\` の deploy ジョブが成功しても、公開できたことにはなりません。**
 ヘルスチェックが叩くのはVPS内の \`http://127.0.0.1:<ポート>/\` で、ApacheのVirtualHostが
 無くても成功します（\`aide-bot\` では公開できていないことに気づくのが \`${NEW_APP_VPS_REPOSITORY}#128\` の
 調査まで遅れました）。上の \`curl\` だけが、DNS・Apache・TLS・アプリのすべてを通した確認になります。
 
-${pendingSection}## 参考
+`
+  }${pendingSection}## 参考
 
 - 新規アプリ作成チェックリスト: \`guchi-apps/docs\` の \`guides/new-app-checklist.md\`
 - マルチエージェント運用の導入手順: issue-deckの \`docs/cross-repo-setup-guide.md\`
@@ -480,9 +539,9 @@ function appearanceSteps(
   refs: NewAppIssueRefs,
   options: AppearanceStepsOptions = {},
 ): string {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
   const steps: string[] = [
-    `- [ ] 表示名を \`${appTitleFor(spec)}\` にする（\`title\` / \`applicationName\` / \`appleWebApp.title\`）`,
+    `- [ ] 表示名を \`${appTitleFor(spec)}\` にする（${titleFields(spec)}）`,
   ];
 
   if (spec.pwa && !options.pwaAndChangelogScaffolded) {
@@ -544,9 +603,10 @@ export function buildInitIssueBody(
   refs: NewAppIssueRefs,
   scaffold: ScaffoldOutcome | null = null,
 ): string {
-  const profile = newAppKindProfile(spec.kind);
+  const profile = newAppProfile(spec);
   const repo = repositoryFullName(spec);
-  const isNext = spec.kind === "next" || spec.kind === "next-db";
+  const cloudflare = spec.target === "cloudflare";
+  const isNext = !cloudflare && (spec.kind === "next" || spec.kind === "next-db");
   const scaffolded = scaffold !== null && scaffold.paths.length > 0;
   const has = (path: string) => scaffolded && scaffold.paths.includes(path);
   const prerequisites = `- 先に完了している必要があるIssue・PR: ${[refs.subpc ?? "（DeskMiniの手作業Issue）", refs.portBandPullRequest ?? "（ローカルセッションのポート帯を足すPull Request）"].join("・")}
@@ -565,10 +625,14 @@ IssueDeckの「実装を開始」で実行先を選んでください。`;
 
 ${scaffold.paths.map((path) => `- \`${path}\``).join("\n")}
 
-${scaffold.workflowTag ? `共有ワークフローの参照タグは \`${scaffold.workflowTag}\`（\`uses:\` と \`prompts-ref\` は同じ値）。\n` : ""}**アプリの雛形（\`create-next-app\` など）は空のディレクトリを前提にするものが多く、
+${scaffold.workflowTag ? `共有ワークフローの参照タグは \`${scaffold.workflowTag}\`（\`uses:\` と \`prompts-ref\` は同じ値）。\n` : ""}${
+        cloudflare
+          ? ""
+          : `**アプリの雛形（\`create-next-app\` など）は空のディレクトリを前提にするものが多く、
 このリポジトリの上では実行できません。** 一時ディレクトリで作ってから、必要なファイルだけを
 取り込んでください。
 `
+      }`
     : "";
 
   const dbTasks = profile.usesDatabase
@@ -644,13 +708,21 @@ ${scaffold.workflowTag ? `共有ワークフローの参照タグは \`${scaffol
   \`\`\``
     : "";
 
-  const ciTasks = has(".github/workflows/ci.yml")
+  const cloudflareTasks = cloudflare ? `\n${cloudflareInitTasks(spec)}` : "";
+
+  const ciTasks = cloudflare
+    ? has(".github/workflows/ci.yml")
+      ? ""
+      : `\n- [ ] \`.github/workflows/ci.yml\`・\`deploy.yml\`・\`preview.yml\` と \`wrangler.jsonc\` を作る（参照実装は \`${NEW_APP_ORG}/quiz-live\`）`
+    : has(".github/workflows/ci.yml")
     ? `\n- [ ] \`.github/workflows/ci.yml\` が呼ぶ \`lint\`・\`typecheck\`・\`build:ci\` のnpm scriptsを用意する${typecheckScript}`
     : `\n- [ ] \`.github/workflows/ci.yml\` を作る（必須）
 - [ ] \`.github/workflows/deploy.yml\` を作る（\`main\` へのpushでVPSへ配る。配布先は \`${serverAppDir(spec)}/\`）`;
 
   const secretTasks = has(".github/secrets-manifest.tsv")
     ? ""
+    : cloudflare
+    ? `\n- [ ] \`.github/secrets-manifest.tsv\` を作り、\`CLOUDFLARE_API_TOKEN\`・\`CLOUDFLARE_ACCOUNT_ID\`（\`op://apps/Cloudflare/…\`）をGitHubのsecretへ同期する`
     : `\n- [ ] \`.github/secrets-manifest.tsv\` を作る（\`op://apps/${spec.repositoryName}/…\` を読む行。これが無いとGitHubのsecretへ同期できない）
 - [ ] 1Passwordの値をGitHubのsecretへ同期する（マニフェストをpushした後、そのブランチを指定して実行する）
 
@@ -682,7 +754,9 @@ ${scaffold.workflowTag ? `共有ワークフローの参照タグは \`${scaffol
 - [ ] \`package.json\` の scripts へ \`"version": "node scripts/version-changelog.mjs"\` を足す（更新履歴の受け皿は \`src/lib/changelog.ts\`）`
     : "";
 
-  const appearance = `\n${appearanceSteps(spec, refs, { pwaAndChangelogScaffolded })}`;
+  const appearance = `\n${appearanceSteps(spec, refs, {
+    pwaAndChangelogScaffolded: pwaAndChangelogScaffolded || (cloudflare && has("wrangler.jsonc")),
+  })}`;
 
   const multiAgent =
     spec.multiAgent && !has(".github/workflows/issue-labels.yml")
@@ -720,9 +794,9 @@ ${prerequisites}
 ${alreadyThere}
 ## やること
 
-- [ ] アプリの雛形を作る（${profile.label}）${nextConfigTask}${authTasks}
+- [ ] アプリの雛形を作る（${profile.label}）${cloudflareTasks}${nextConfigTask}${authTasks}
 - [ ] バージョン管理を \`package.json\` の \`version\` に載せる${packageManagerTask}${buildApprovalTask}
-- [ ] \`.env.local.example\`（ローカル開発の記入例）を作る${has(".env.example") ? "" : "。あわせて \`.env.example\`（変数名のみ）も作る"}${ciTasks}${secretTasks}
+- [ ] ${cloudflare ? "\`.dev.vars.example\`（ローカル開発の記入例）を作る" : `\`.env.local.example\`（ローカル開発の記入例）を作る${has(".env.example") ? "" : "。あわせて \`.env.example\`（変数名のみ）も作る"}`}${ciTasks}${secretTasks}
 - [ ] \`main\` のBranch protectionを設定する${has("deploy/ecosystem.config.js") || spec.port === null ? "" : `\n- [ ] \`deploy/ecosystem.config.js\` を作る（ポート \`${spec.port}\`）`}${dbTasks}${pwaTasks}${appearance}
 ${multiAgent}
 ## 参考
@@ -732,6 +806,32 @@ ${multiAgent}
 - 立ち上げ全体: ${refs.parent}
 - リポジトリ: \`${repo}\`
 `;
+}
+
+/** 初期化Issueの、Cloudflare Workersのアプリ本体を作る項目（#6155。参照実装はquiz-live）。 */
+function cloudflareInitTasks(spec: NewAppSpec): string {
+  const storage = spec.durableObjects
+    ? `
+- [ ] Durable Objectsのクラス \`${CLOUDFLARE_DURABLE_OBJECT_CLASS}\`（binding \`${CLOUDFLARE_DURABLE_OBJECT_BINDING}\`）を実装して \`src/index.ts\` からexportする。
+      名前を変えるなら初回デプロイの前に、\`wrangler.jsonc\` の \`bindings\`・\`migrations\`・\`previews\` を揃えて直す`
+    : "";
+  const pwa = spec.pwa
+    ? `
+- [ ] \`public/index.html\` から \`manifest.webmanifest\` を読み、\`theme-color\` を \`${spec.themeColor}\` にする（\`public/icon.svg\` は暫定）`
+    : "";
+  return `- [ ] \`package.json\` を作る（npm・\`"type": "module"\`・\`version\` は \`0.1.0\`）。開発依存は \`wrangler\`・\`typescript\`・
+      \`vitest\`・\`@cloudflare/vitest-plugin\`。\`package-lock.json\` もコミットする（CIは \`npm ci\`）
+
+  \`\`\`json
+  "dev": "wrangler dev --port \${PORT:-8787} --inspector-port $((\${PORT:-8787} + 500))",
+  "typecheck": "wrangler types && tsc --noEmit",
+  "test": "vitest run",
+  "build:ci": "wrangler deploy --dry-run --outdir dist",
+  "version": "node scripts/version-changelog.mjs"
+  \`\`\`
+
+- [ ] \`src/index.ts\` と \`public/index.html\` を作る。\`GET /api/app-version\` が
+      \`{ "version": …, "sha": env.APP_COMMIT_SHA }\` を返すこと（**返さないと本番デプロイが失敗する**）${storage}${pwa}`;
 }
 
 export function buildDeployCheckIssueTitle(spec: NewAppSpec): string {
@@ -754,6 +854,7 @@ export function buildDeployCheckIssueTitle(spec: NewAppSpec): string {
  * VPSへのSSHも同じ理由でローカルからしか確かめられない。
  */
 export function buildDeployCheckIssueBody(spec: NewAppSpec, refs: NewAppIssueRefs): string {
+  if (spec.target === "cloudflare") return buildCloudflareDeployCheckIssueBody(spec, refs);
   const repo = repositoryFullName(spec);
   const host = hostnameFor(spec);
   const url = publicUrlFor(spec);
@@ -844,6 +945,54 @@ curl -I ${url}
 `;
 }
 
+function buildCloudflareDeployCheckIssueBody(spec: NewAppSpec, refs: NewAppIssueRefs): string {
+  const repo = repositoryFullName(spec);
+  const url = publicUrlFor(spec);
+  const initRef = refs.init ?? "このリポジトリの初期化Issue";
+
+  return `${origin(refs.parent)}
+
+## このIssueで確かめること
+
+初回デプロイの前にCloudflareへ配る準備ができていることを確かめ、デプロイの後に
+**${url} が開けること**まで見届けます。
+
+${specTable(spec, { appearance: false })}
+
+## 前提条件
+
+- 実行するデバイス: DeskMini（ローカルセッション）
+- 先に完了している必要があるIssue・PR: ${[initRef, refs.subpc ?? "（DeskMiniの手作業Issue）"].join("・")}
+
+## やること（初回デプロイの前）
+
+- [ ] \`gh secret list --repo ${repo}\` に \`CLOUDFLARE_API_TOKEN\`・\`CLOUDFLARE_ACCOUNT_ID\` が並ぶ
+- [ ] \`ci.yml\` が1回以上成功し、\`main\` のBranch protectionが設定済み
+- [ ] Cloudflareに \`${spec.repositoryName}\` という別のWorkerが無い（あると上書きされる）
+- [ ] \`${NEW_APP_PARENT_REPOSITORY}\` のリリース検証の導入台帳（\`src/lib/release-verification-config.ts\`）に \`${repo}\` があり、本番へ反映済み。無いと初回のリリース候補の統合検証が「未導入」で失敗する（${NEW_APP_PARENT_REPOSITORY}#6103）。無ければ、このリポジトリの \`ci.yml\` の検証コマンドを添えて \`${NEW_APP_PARENT_REPOSITORY}\` へ登録のIssueを起票する
+
+## やること（初回デプロイ）
+
+- [ ] \`develop\` → \`main\` のリリースPRを、**\`release-develop-to-main.yml\` から作る**
+      （issue-deckの画面のリリースボタン、または \`gh workflow run release-develop-to-main.yml --repo ${repo} -f bump_kind=auto\`）
+- [ ] **人がマージする**（\`develop\` → \`main\` は自動マージ不可カテゴリ）
+- [ ] \`deploy.yml\` の成功を確認する（公開URLの \`/api/app-version\` がそのコミットを返すところまで見る）
+
+## 完了の確認方法
+
+\`\`\`bash
+curl -fsS ${url}api/app-version
+\`\`\`
+
+\`version\` と \`sha\` が返れば完了です。これが立ち上げの完了条件です（${refs.parent}）。
+
+## 関連
+
+- 立ち上げ全体: ${refs.parent}
+- 初期化: ${initRef}
+`;
+}
+
 export function buildVpsIssueTitle(spec: NewAppSpec): string {
   const host = hostnameFor(spec);
   return spec.urlMode === "subdomain"
@@ -912,7 +1061,7 @@ ${vhost}
 - [ ] READMEのアプリ一覧へ次の行を足す
 
 \`\`\`
-| ${spec.repositoryName} | ${spec.summary.trim() || spec.displayName} | ${vpsAppListLocation(spec)} | ${newAppKindProfile(spec.kind).processManager} | [${repositoryFullName(spec)}](https://github.com/${repositoryFullName(spec)}) の \`deploy/ecosystem.config.js\` |
+| ${spec.repositoryName} | ${spec.summary.trim() || spec.displayName} | ${vpsAppListLocation(spec)} | ${newAppProfile(spec).processManager} | [${repositoryFullName(spec)}](https://github.com/${repositoryFullName(spec)}) の \`deploy/ecosystem.config.js\` |
 \`\`\`
 
 ## やること（2段目・certbotの後）
@@ -1077,9 +1226,39 @@ export function buildSubpcManualIssueTitle(spec: NewAppSpec): string {
 export function buildSubpcManualIssueBody(spec: NewAppSpec, refs: NewAppIssueRefs): string {
   const repo = repositoryFullName(spec);
   const path = `/home/guchi/apps/${spec.repositoryName}`;
+  const cloudflare = spec.target === "cloudflare";
+  // 代行実行はopにサインインしていないので、書き込み用トークンをサブシェルの中だけで読む
+  const secretStep = cloudflare
+    ? `- [ ] （DeskMini）CloudflareのAPIトークンとアカウントIDをGitHubのsecretへ同期する
+
+  \`\`\`bash
+  ( set -a; . "$HOME/.config/issue-deck/op-writer.env"; set +a; ${path}/scripts/sync-github-secrets.sh --only CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID )
+  \`\`\``
+    : `- [ ] （DeskMini）1Passwordのアイテムを作り、機械的に定まる値を投入する
+
+  \`\`\`bash
+  ${provisionCommand(spec)}
+  \`\`\``;
+  const secretCheck = cloudflare
+    ? `- GitHubのsecretにCloudflareの2件がある
+
+  \`\`\`bash
+  gh secret list --repo ${repo} --json name --jq '.[].name' | grep -cE '^CLOUDFLARE_(API_TOKEN|ACCOUNT_ID)$' | grep -x 2
+  \`\`\`
+
+  \`2\` が出れば完了です。`
+    : `- 1Passwordのアイテムに値が入っている
+
+  \`\`\`bash
+  ${provisionCommand(spec, { check: true })}
+  \`\`\`
+
+  「すべて値が入っています」が出れば完了です。**未登録が1つでもあれば終了コード1で終わります**（\`aide-bot\` では投入が未実施のままIssueがcloseされ、初回デプロイが \`DB_NAME is required\` で落ちました）。`;
   return manualStepBody({
-    benefit: `1Passwordに \`${spec.repositoryName}\` の値（配置先${spec.databaseName ? "・DB名" : ""}${spec.auth === "none" ? "" : "・許可メール"}）が入り、GitHubのsecretへ同期される。あわせてDeskMiniでフォルダ信頼確認に止まらず、\`${spec.repositoryName}\` のローカルセッションを起こせるようになる`,
-    blocked: `シークレットが未登録のままで、初回の本番デプロイが値の不足で失敗する（\`guchi-apps/aide-bot#4\`）。\`${repo}\` のIssueをローカルセッションで実装することもできない（初期化Issueもホスト準備の完了を待ちます）`,
+    benefit: cloudflare
+      ? `\`${repo}\` にCloudflareへ配るためのsecretが入り、DeskMiniで \`${spec.repositoryName}\` のローカルセッションを起こせるようになる`
+      : `1Passwordに \`${spec.repositoryName}\` の値（配置先${spec.databaseName ? "・DB名" : ""}${spec.auth === "none" ? "" : "・許可メール"}）が入り、GitHubのsecretへ同期される。あわせてDeskMiniでフォルダ信頼確認に止まらず、\`${spec.repositoryName}\` のローカルセッションを起こせるようになる`,
+    blocked: `シークレットが未登録のままで、初回の本番デプロイが値の不足で失敗する${cloudflare ? "" : "（\`guchi-apps/aide-bot#4\`）"}。\`${repo}\` のIssueをローカルセッションで実装することもできない（初期化Issueもホスト準備の完了を待ちます）`,
     urgency: "初期化Issueを開始する前",
     device: "**DeskMini**（メインPCからなら `ssh subpc`）",
     cwd: "`/home/guchi/apps`",
@@ -1106,11 +1285,7 @@ export function buildSubpcManualIssueBody(spec: NewAppSpec, refs: NewAppIssueRef
   cd ${path} && claude
   \`\`\`
 
-- [ ] （DeskMini）1Passwordのアイテムを作り、機械的に定まる値を投入する
-
-  \`\`\`bash
-  ${provisionCommand(spec)}
-  \`\`\``,
+${secretStep}`,
     verification: `**手順ごとに1つずつ確かめます**（#2256）。上から順に流し、すべてが成功すれば完了です。
 
 - リポジトリがcloneできている
@@ -1137,14 +1312,8 @@ export function buildSubpcManualIssueBody(spec: NewAppSpec, refs: NewAppIssueRef
 
   \`trusted\` が出れば完了です。信頼確認そのものは自動化せず、人が対象リポジトリを確認して答えます。
 
-- 1Passwordのアイテムに値が入っている
-
-  \`\`\`bash
-  ${provisionCommand(spec, { check: true })}
-  \`\`\`
-
-  「すべて値が入っています」が出れば完了です。**未登録が1つでもあれば終了コード1で終わります**（\`aide-bot\` では投入が未実施のままIssueがcloseされ、初回デプロイが \`DB_NAME is required\` で落ちました）。
-${sharedSecretCheck(spec)}${wildcardDnsCheck(spec)}
+${secretCheck}
+${sharedSecretCheck(spec)}${cloudflare ? "" : wildcardDnsCheck(spec)}
 **GitHubのsecretへの同期もこの時点で終わります**——同期に要る \`.github/secrets-manifest.tsv\` は
 リポジトリの作成時に雛形としてコミット済みだからです（#2247）。`,
     why: "DeskMiniのファイルシステムと個人設定（`~/.config/issue-deck/local-repos.conf`）への書き込みで、GitHubからは行えないためです。フォルダ信頼は対象を人が確認して答える必要があるため自動化せず、その手順だけDeskMiniの端末で実行します。ほかの手順と`## 完了の確認方法`のコマンドは、手作業アシスタントの代行実行で流せます。",

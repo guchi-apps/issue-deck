@@ -150,6 +150,7 @@ export function useNewAppLaunch() {
       repositoryName: string;
       hostname: string;
       kind: NewAppSpec["kind"];
+      target: NewAppSpec["target"];
     }): Promise<PreflightResult | null> => {
       setIsChecking(true);
       setError(null);
