@@ -54,13 +54,13 @@ for ARG in "$@"; do
   esac
 done
 
-# 対象を指定しなければ、`claude-issue-dispatch.yml`を持ちデフォルトブランチが`develop`の
-# リポジトリを全部見る（無人実行を入れてある＝develop向けPRがIssue駆動で作られる範囲）
+# 対象を指定しなければ、`claude-review-develop.yml`を持ちデフォルトブランチが`develop`の
+# リポジトリを全部見る（develop向けPRの自動マージ判定を入れてある範囲）
 if [ "${#TARGETS[@]}" -eq 0 ]; then
   while read -r NAME; do
     [ -n "$NAME" ] || continue
     [ "$(api "repos/$OWNER/$NAME" --jq .default_branch)" = "develop" ] || continue
-    api "repos/$OWNER/$NAME/contents/.github/workflows/claude-issue-dispatch.yml" \
+    api "repos/$OWNER/$NAME/contents/.github/workflows/claude-review-develop.yml" \
       --jq .name >/dev/null || continue
     TARGETS+=("$NAME")
   done < <(gh repo list "$OWNER" --limit 100 --json name --jq '.[].name' | sort)

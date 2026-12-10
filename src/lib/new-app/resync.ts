@@ -15,10 +15,8 @@ import { syncRepositoryIssues } from "@/lib/github/sync-issues";
  * 回すが、ここで欲しいのは今作ったものだけで、20以上のリポジトリを回すとGitHub APIの
  * 消費と待ち時間だけが増える。
  *
- * **Projectへの追加（`addMissingProjectItems`）は呼ばない。** 対象は
- * `claude-issue-dispatch.yml`を持つリポジトリに限られ、それを作るのが初期化Issue自身なので、
- * この時点で呼んでも何も載らない（`docs/new-app-launch.md`「新しいリポジトリのIssueは、
- * 作った直後には盤面に載らない」）。
+ * **Projectへの追加（`addMissingProjectItems`）は呼ばない。** 対象はホストが実行できると
+ * 申告したリポジトリに限られ、作った直後はまだ登録されていないので、呼んでも何も載らない。
  */
 
 export type NewAppResyncResult =

@@ -1611,7 +1611,7 @@ PRが既にマージ可能な状態だと**「既にマージ可能」として�
 （既定はdry-run）。
 
 ```bash
-# 確認だけ（対象は claude-issue-dispatch.yml を持ちデフォルトブランチが develop のリポジトリ）
+# 確認だけ（対象は claude-review-develop.yml を持ちデフォルトブランチが develop のリポジトリ）
 scripts/setup-develop-auto-merge.sh
 
 # 適用（Allow auto-merge の有効化と develop のブランチ保護作成）
@@ -1831,37 +1831,19 @@ scripts/check-cross-repo-guide-sync.sh
 「知見は自リポジトリの`docs/`へ書き、同じ内容を知見メモとしてIssueへ残す」「格上げの判定は
 しない」を記載する（[shared-knowledge.md](shared-knowledge.md)「9. 共有知識更新フロー」）。
 
-## 11. 盤面へ載せる（リポジトリを再同期）
+## 11. 盤面へ載せる（Issueを再同期）
 
-callerを置いただけでは、そのリポジトリのIssueはカンバンに載らない。**載せる条件は
-`hasClaudeWorkflow`が真であること**で、この実体は`claude-issue-dispatch.yml`が存在するか
-どうかそのものである（[`workflow-support.ts`](../src/lib/github/workflow-support.ts)）。
-
-```
-hasClaudeWorkflow = GET /repos/{owner}/{repo}/actions/workflows/claude-issue-dispatch.yml が 404 でない
-```
-
-### 再同期は2つあり、両方を順に押す
-
-**役割が分かれている。片方だけでは載らない。**
-
-| ボタン | 実体 | すること |
-|---|---|---|
-| リポジトリを再同期 | `POST /api/sync/repositories` → `syncInstallationRepositories` | **`hasClaudeWorkflow`を更新するだけ** |
-| Issueを再同期 | `POST /api/sync/issues` → `addMissingProjectItems` | **実際に盤面へ載せる**（`hasClaudeWorkflow`が真のリポジトリが対象） |
-
-フラグを更新するのは前者だけ、載せるのは後者だけなので、**「リポジトリを再同期」→「Issueを再同期」
-の順に押す。** どちらもログインセッションを要求するため、共有シークレットでは叩けない。
-画面のボタンから実行する。
+callerを置いただけでは、そのリポジトリのIssueはカンバンに載らない。**載せる条件は、ホストが
+そのリポジトリを実行できると申告していること**（[`addMissingProjectItems`](../src/lib/github/sync-project-status.ts)）。
+ホストへ登録したあと、画面の「Issueを再同期」を押すと残りのopenなIssueが載る（ログインセッションを
+要求するため、共有シークレットでは叩けない）。廃止した`claude-issue-dispatch.yml`の有無は使わない
+（[actions-implementation-retirement.md](actions-implementation-retirement.md)）。
 
 ### 対象リポジトリのデフォルトブランチは`develop`にする
 
-**`claude-issue-dispatch.yml`は、デフォルトブランチに無いと登録されない。**
-そして`hasClaudeWorkflow`はこの登録の有無を見るため、`develop`へマージしただけでは真にならない。
-
-さらに致命的なのは、**`issues`・`issue_comment`イベントはデフォルトブランチのワークフローしか
-起動しない**というGitHubの仕様である。デフォルトが`main`のままだと、callerを`develop`へ入れても
-`@claude`コメントに永久に反応しない。
+**`workflow_dispatch`を持つワークフローは、デフォルトブランチに無いと登録されない**
+（画面のボタンから起動できず、シークレット同期の一覧にも出ない）。さらに**`issues`・
+`issue_comment`イベントはデフォルトブランチのワークフローしか起動しない**というGitHubの仕様がある。
 
 ```bash
 # 確認

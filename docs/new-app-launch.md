@@ -347,15 +347,13 @@ Worker。保存はDurable ObjectsのSQLiteか、なし）だけを扱う。
 - **初期化Issueを作ったあとに置く。** 先に回すと取り込むIssueがまだ無い。
 - **Issueの再同期は作ったリポジトリ1つだけに絞る。** 画面のボタンは接続中の全リポジトリを
   回すが、ここで欲しいのは今作ったものだけ。
-- **Projectへの追加（`addMissingProjectItems`）は呼ばない。** 対象は
-  `claude-issue-dispatch.yml`を持つリポジトリに限られ、それを作るのが初期化Issue自身なので、
-  この時点では何も載らない。
+- **Projectへの追加（`addMissingProjectItems`）は呼ばない。** 対象はホストが実行できると
+  申告したリポジトリに限られ、作った直後はまだ登録されていないので、この時点では何も載らない。
 - **失敗しても止めない。** `warnings`で「設定で2つを押してください」と画面へ返す
   （ポート帯のPull Requestと同じ扱い）。
 
-**カンバンの盤面へ載る条件は別で、`claude-issue-dispatch.yml`がデフォルトブランチにあること**
-（[cross-repo-setup-guide.md](cross-repo-setup-guide.md)）。これは次の節の雛形コミットで
-作成時点から満たしている。
+**カンバンの盤面へ載る条件は別で、ホストがそのリポジトリを実行できること**
+（[cross-repo-setup-guide.md](cross-repo-setup-guide.md)）。
 
 ### リポジトリを作った直後に、雛形一式をコミットする
 

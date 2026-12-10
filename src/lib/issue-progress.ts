@@ -191,7 +191,7 @@ export function matchProjectStatus(projectStatus: string): ProgressStatusKey | n
  * Statusに未知の名前が入っていた場合（Project側で選択肢を増やした等）も`ready`になる。
  * Phase 4までは進捗ラベルへフォールバックしていたが、Phase 5（#1010）でラベルを廃止した
  * ため復元元が無い。**Projectへ載っていないリポジトリのIssueは一律「未着手」に見える。**
- * 盤面へ載せる条件は`hasClaudeWorkflow`（docs/progress-status-architecture.md）。
+ * 盤面へ補完登録するのは、ホストが実行できるリポジトリ（`addMissingProjectItems`）。
  */
 export function resolveProgressStatus(issue: ProgressSource): ProgressStatusKey {
   if (!issue.projectStatus) return "ready";

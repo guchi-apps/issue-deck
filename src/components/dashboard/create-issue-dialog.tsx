@@ -68,8 +68,8 @@ import type { Issue } from "@/types/issue";
 import type { ConnectedRepository } from "@/types/repository";
 
 /**
- * リポジトリ選択欄で、claude-issue-dispatch.ymlが導入済み（IssueDeckの自動化に対応済み）の
- * リポジトリを先頭に、未導入のリポジトリをその下にまとめる。各グループ内の順序は維持する。
+ * リポジトリ選択欄で、実行できるホストが登録されているリポジトリを先頭に、未登録の
+ * リポジトリをその下にまとめる。各グループ内の順序は維持する。
  */
 export function groupRepositoriesByWorkflowStatus(
   repositories: ConnectedRepository[],
