@@ -167,6 +167,7 @@ export async function fetchIosReleaseStatus(
     // 配布が実行中のリポジトリでは、途中の版を誤って「自動配布なし」と示さない。
     hasActiveRun: activeRuns.length > 0,
     distributingTags,
+    judgedTags: [...releaseTagNames],
     activeRunCreatedAt: unmatchedFirstAttempts.map((run) => run.createdAt as string).sort().at(-1) ?? null,
   };
 }

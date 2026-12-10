@@ -45,6 +45,20 @@ describe("手作業セッションの自律実行プロンプト（#3870）", ()
   });
 });
 
+describe("公開とcloseの待ち合い（guchi-apps/aide#993）", () => {
+  it("closeを待つ側の後にしか確かめられない条件は、確認なしで分けてからcloseする", () => {
+    expect(prompt).toContain("このIssueのcloseを待つ側の後にしか確かめられない条件は、分けてからcloseする");
+    expect(prompt).toContain("**ユーザーに確認せずに**");
+    expect(prompt).toContain("移した条件は「未実施（#番号へ移動）」");
+    expect(prompt).toContain("失敗した確認・権限不足・オフラインのホスト");
+  });
+
+  it("公開の自動修正は、公開後の確認を公開前の手作業に入れない", () => {
+    const runner = readFileSync(path.join(repoRoot, "scripts/run-release-fix.sh"), "utf8");
+    expect(runner).toContain("その確認は postRelease へ分けて書く");
+  });
+});
+
 describe("実行手段の選択と本人操作の依頼（#4522）", () => {
   // 手作業・汎用の両プロンプトが同じ判断規約を持つ（Claude/Codex双方で共通）
   const rules = [

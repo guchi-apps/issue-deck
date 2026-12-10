@@ -15,6 +15,9 @@ import { reviewFindingId } from "@/lib/release-review-result";
 type Context = { owner: string; repo: string; token: string };
 
 const MANUAL_STEP_LABEL = "71.manual-step";
+/** 公開前の手作業の本文へ必ず足す断り。公開後の確認が混ざると、公開とIssueのcloseが待ち合う */
+const MANUAL_TASK_NOTE =
+  "公開はこのIssueのcloseを待っています。公開した後にしか確かめられない確認は完了条件に含めず、別のIssueへ分けてからcloseしてください。";
 /** `filePostRelease`が起票するIssueの題の先頭。自動起動（`post-release-launch.ts`）の対象はこの題だけ */
 export const POST_RELEASE_TITLE_PREFIX = "公開後に対応すること";
 
@@ -65,7 +68,7 @@ export async function fileManualTasks(ctx: Context, publication: Publication, ta
   for (const task of tasks) {
     const title = `[手作業] ${task.title}`;
     const marker = `<!-- issue-deck:publication-manual:${taskKey(task)} -->`;
-    filed.push(await file(ctx, publication, { kind: "manual", title, body: task.body, marker, labels: [MANUAL_STEP_LABEL] }));
+    filed.push(await file(ctx, publication, { kind: "manual", title, body: `${task.body}\n\n${MANUAL_TASK_NOTE}`, marker, labels: [MANUAL_STEP_LABEL] }));
   }
   return filed;
 }

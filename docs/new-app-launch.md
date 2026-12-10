@@ -91,6 +91,31 @@
 - **それでも地の文が返ってきたら、それを返事として扱って会話を続ける。** 詰まるのは会話の
   途中で、止めても利用者にできることが無い（仕様案が進まないだけで、設定ステップへは進める）
 
+## 配置先（VPS／Cloudflare Workers。#6155）
+
+「2. 配置」の先頭で選ぶ。既定はVPSで、下の「作られるもの」はVPSの内訳。
+Cloudflare Workersは`guchi-apps/quiz-live`と同じ1構成（TypeScript・npm・静的ファイル＋`/api/*`の
+Worker。保存はDurable ObjectsのSQLiteか、なし）だけを扱う。
+
+| 違い | Cloudflare Workers |
+|---|---|
+| 聞かない項目 | 種別・公開URLの取り方・本番ポート・DB名・認証（`applyNewAppTarget`が落とす） |
+| 公開URL | `https://<リポジトリ名>.guchi-apps.workers.dev/`（独自ドメインは`gucchii.com`のDNSがCloudflareに無いため扱わない） |
+| 作らないもの | `guchi-apps/vps`のIssue、VPS受け入れの手作業 |
+| 雛形（[`cloudflare-scaffold.ts`](../src/lib/new-app/cloudflare-scaffold.ts)） | `wrangler.jsonc`・`ci.yml`・`deploy.yml`・`preview.yml` |
+| サブPCの手作業 | clone・対応表・フォルダ信頼・`CLOUDFLARE_API_TOKEN`／`CLOUDFLARE_ACCOUNT_ID`の同期 |
+
+- Cloudflareの2つの値は1Passwordの`op://apps/Cloudflare/…`をアプリごとのrepo secretへ同期する。
+  organization secretへは移していない
+- 同期には`provision-app-secrets.sh`を使えない（アプリ自身のアイテム`op://apps/<アプリ名>/…`しか同期しない）。
+  新しいリポジトリの`sync-github-secrets.sh --only`を使い、代行実行は`op`にサインインしていないので
+  `~/.config/issue-deck/op-writer.env`をサブシェルで読み込む
+- **同じ名前のWorkerがあると初回デプロイで上書きされる。** issue-deckはCloudflareを読めないので、
+  防げるのはGitHubのリポジトリ名の重複確認まで。初回デプロイ前チェックの項目にしている
+- ローカルセッションのポート帯は配置先に関わらず払い出す（`wrangler dev`が`PORT`で使う）
+- 雛形の`deploy.yml`は公開URLの`/api/app-version`を照合するので、初期化Issueはこの応答の実装を必須にしている
+- 構想メモ（`guchi-apps/ideas`）からは配置先を読まない。相談では「Cloudflareで」と言えば反映する
+
 ## 作られるもの（8件）
 
 | 作られるもの | 場所 | 自動化 |
@@ -322,15 +347,13 @@
 - **初期化Issueを作ったあとに置く。** 先に回すと取り込むIssueがまだ無い。
 - **Issueの再同期は作ったリポジトリ1つだけに絞る。** 画面のボタンは接続中の全リポジトリを
   回すが、ここで欲しいのは今作ったものだけ。
-- **Projectへの追加（`addMissingProjectItems`）は呼ばない。** 対象は
-  `claude-issue-dispatch.yml`を持つリポジトリに限られ、それを作るのが初期化Issue自身なので、
-  この時点では何も載らない。
+- **Projectへの追加（`addMissingProjectItems`）は呼ばない。** 対象はホストが実行できると
+  申告したリポジトリに限られ、作った直後はまだ登録されていないので、この時点では何も載らない。
 - **失敗しても止めない。** `warnings`で「設定で2つを押してください」と画面へ返す
   （ポート帯のPull Requestと同じ扱い）。
 
-**カンバンの盤面へ載る条件は別で、`claude-issue-dispatch.yml`がデフォルトブランチにあること**
-（[cross-repo-setup-guide.md](cross-repo-setup-guide.md)）。これは次の節の雛形コミットで
-作成時点から満たしている。
+**カンバンの盤面へ載る条件は別で、ホストがそのリポジトリを実行できること**
+（[cross-repo-setup-guide.md](cross-repo-setup-guide.md)）。
 
 ### リポジトリを作った直後に、雛形一式をコミットする
 

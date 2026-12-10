@@ -62,6 +62,11 @@ export type IosReleaseStatus = {
    * 版との対応は推定になる。取れなければ`null`・未定義
    */
   activeRunCreatedAt?: string | null;
+  /**
+   * この状況を作るときに調べた版のタグ（#6156）。含まれない版（状況を取った後に公開された版）には
+   * 「自動配布なし」を付けない
+   */
+  judgedTags?: string[];
 };
 
 /** 配布runが版の公開より少し前に作られていても、その版の配布とみなす幅 */
@@ -107,8 +112,34 @@ export function applyIosReleaseStatuses(
     if (build !== undefined) return { ...entry, iosDeliveredBuild: build };
     const failedStage = status.failed[entry.tagName];
     if (failedStage !== undefined) return { ...entry, iosFailureStage: failedStage };
-    return status.hasActiveRun ? entry : { ...entry, iosNotDistributed: true };
+    // 取り直しの間は前回の状況が重なる。そこで調べていない版は未確定のままにする（#6156）
+    const unjudged = status.judgedTags !== undefined && !status.judgedTags.includes(entry.tagName);
+    return status.hasActiveRun || unjudged ? entry : { ...entry, iosNotDistributed: true };
   });
+}
+
+/** 公開直後は配布runがまだ作られていないことがあるので、この間は状況を取り直す（#6156） */
+const IOS_STATUS_RECENT_RELEASE_MS = 30 * 60 * 1000;
+
+/**
+ * iOS配布の状況を定期的に取り直す必要があるか（#6156）。配布の実行中か、状況のあるリポジトリに
+ * 公開直後で配布の成否が決まっていない版があるときだけ。
+ */
+export function needsIosStatusPolling(
+  entries: readonly ReleaseHistoryItem[],
+  statuses: readonly IosReleaseStatus[],
+  nowMs: number,
+): boolean {
+  if (statuses.some((status) => status.hasActiveRun)) return true;
+  const repositories = new Set(statuses.map((status) => status.repoFullName));
+  return applyIosReleaseStatuses(entries, statuses).some(
+    (entry) =>
+      repositories.has(entry.repoFullName) &&
+      entry.publishedAt !== null &&
+      nowMs - Date.parse(entry.publishedAt) < IOS_STATUS_RECENT_RELEASE_MS &&
+      entry.iosDeliveredBuild === undefined &&
+      entry.iosFailureStage === undefined,
+  );
 }
 
 /**

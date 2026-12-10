@@ -75,6 +75,7 @@ describe("normalizeDraft", () => {
       subdomain: "kakei-report",
       auth: "supabase-google",
       usesDatabase: true,
+      target: null,
     });
   });
 
@@ -143,7 +144,7 @@ describe("CONSULT_RESPONSE_SCHEMA", () => {
     expect(draft.additionalProperties).toBe(false);
     // `draft`の項目とスキーマの項目がずれると、決めた値が設定ステップへ渡らない
     expect([...draft.required].sort()).toEqual(
-      ["auth", "displayName", "kind", "repositoryName", "subdomain", "summary", "usesDatabase"],
+      ["auth", "displayName", "kind", "repositoryName", "subdomain", "summary", "target", "usesDatabase"],
     );
   });
 });

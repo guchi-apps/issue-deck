@@ -84,7 +84,7 @@
 #   DISPATCH_SESSION_MEMORY_RESERVE_MB
 #                                   上の見積りで常に残しておく余白MB（省略時は2048）
 #   DISPATCH_MEMORY_HOLD_PERCENT    起動を見送るメモリ使用率（省略時は85・0で無効）
-#   DISPATCH_SWAP_HOLD_PERCENT      起動を見送るSWAP使用率（省略時はLinuxが50・macOSが0〈見送らない〉・0で無効）
+#   DISPATCH_SWAP_HOLD_PERCENT      起動を見送るSWAP使用率（省略時0〈SWAPでは見送らない。#6163〉・0で無効）
 #   DISPATCH_CPU_HOLD_PERCENT       起動を見送るCPU使用率（省略時は90・0で無効）
 #   DISPATCH_POLL_INTERVAL_SECONDS  ポーリング間隔の秒数（省略時は30）
 #   DISPATCH_FAST_POLL_INTERVAL_SECONDS
@@ -510,16 +510,15 @@ require_percent() {
 # 既定の85%は画面の使用率が赤くなる境目（`src/lib/dispatch/host-metrics.ts`の
 # `CRITICAL_PERCENT`）に合わせてある。**見た目の警告と実際の見送りを同じ線に置く**ためで、
 # 別の値にすると「赤いのに起動する」「赤くないのに止まっている」が起きる。
-# SWAPの50%は、平常時（実装セッション6本前後）の実測が20%程度であることから取った値。
 MEMORY_HOLD_PERCENT="$(require_percent DISPATCH_MEMORY_HOLD_PERCENT "${DISPATCH_MEMORY_HOLD_PERCENT:-}" 85)"
-# SWAPの省略時既定はOSで分ける（#5591・#6050）。Linuxは固定サイズのSWAPファイルで平常時20%程度のため50。
-# **macOSは0（SWAPでは見送らない）。** SWAPへ退避したページは、そのプロセスが終わるまで解放されない。
-# 待機中のセッションは長く残るため、SWAP使用率は「過去の逼迫の名残」として高止まりする。
-# 新規起動を止めてもSWAPは減らず、起動だけが止まり続けていた（#5591で80へ緩めた後も、上限に届けば
-# 同じだった。#6050）。macOSのSWAPは動的ファイルで総量も使用量に合わせて増減し、使用率は今の逼迫を
-# 表さない。今の逼迫はメモリ使用率（アクティブ＋Wired＋圧縮）に出るので、そちらの85%で見送る。
-if os_compat_is_darwin; then SWAP_HOLD_DEFAULT=0; else SWAP_HOLD_DEFAULT=50; fi
-SWAP_HOLD_PERCENT="$(require_percent DISPATCH_SWAP_HOLD_PERCENT "${DISPATCH_SWAP_HOLD_PERCENT:-}" "$SWAP_HOLD_DEFAULT")"
+# **SWAPの省略時既定はOSによらず0（SWAPでは見送らない）**（#6050でmacOS・#6163でLinux）。
+# SWAPへ退避したページは、そのプロセスが触るか終わるまで戻らない。メモリが空いてもSWAP使用率は
+# 下がらず、待機中のセッションは長く残るため「過去の逼迫の名残」として高止まりする。新規起動を
+# 止めてもSWAPは減らず、起動だけが止まり続けていた（macOSは#5591で80へ緩めた後も同じ。#6050。
+# Linuxでも、DeskMiniがメモリ33%・CPU1%なのにSWAP 53%で上限50%に掛かり止まっていた。#6163）。
+# 今の逼迫はメモリ使用率（LinuxはMemTotal−MemAvailable、macOSはアクティブ＋Wired＋圧縮）に出るので、
+# そちらの85%で見送る。SWAPでも止めたいホストだけ`dispatch.env`で明示する。
+SWAP_HOLD_PERCENT="$(require_percent DISPATCH_SWAP_HOLD_PERCENT "${DISPATCH_SWAP_HOLD_PERCENT:-}" 0)"
 # CPUの上限（#5591）。90%以上で起動を見送る。瞬間値で揺れるが、見送りは1巡だけで次の巡に自動再開し、
 # 実行中のセッションは落とさない。常時高いホストは0で無効にできる。
 CPU_HOLD_PERCENT="$(require_percent DISPATCH_CPU_HOLD_PERCENT "${DISPATCH_CPU_HOLD_PERCENT:-}" 90)"

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ReleaseHistoryItem } from "@/lib/github/release-api";
 import {
   applyIosReleaseStatuses,
+  needsIosStatusPolling,
   extractReleaseHighlights,
   isReleaseOperationTitle,
   groupReleaseHistoryByJstDate,
@@ -274,6 +275,24 @@ describe("applyIosReleaseStatuses（#5214）", () => {
     );
     expect(result[0].iosDistributing).toBeUndefined();
     expect(result[1].iosDistributing).toBe(true);
+  });
+
+  it("状況を取った後に公開された版には「自動配布なし」を付けない（#6156）", () => {
+    const status = { repoFullName: "o/a", delivered: {}, failed: {}, hasActiveRun: false, judgedTags: ["v1"] };
+    const result = applyIosReleaseStatuses([entry("o/a", "v2"), entry("o/a", "v1")], [status]);
+    expect(result[0].iosNotDistributed).toBeUndefined();
+    expect(result[1].iosNotDistributed).toBe(true);
+  });
+
+  it("取り直しが要るのは、実行中か公開直後の未確定の版があるときだけ（#6156）", () => {
+    const published = Date.parse("2026-11-04T00:00:00Z");
+    const status = { repoFullName: "o/a", delivered: {}, failed: {}, hasActiveRun: false, judgedTags: ["v1"] };
+    const entries = [entry("o/a", "v1")];
+    expect(needsIosStatusPolling(entries, [{ ...status, hasActiveRun: true }], published + 3_600_000)).toBe(true);
+    expect(needsIosStatusPolling(entries, [status], published + 60_000)).toBe(true);
+    expect(needsIosStatusPolling(entries, [status], published + 31 * 60_000)).toBe(false);
+    expect(needsIosStatusPolling(entries, [{ ...status, delivered: { v1: 3 } }], published + 60_000)).toBe(false);
+    expect(needsIosStatusPolling([entry("o/b", "v1")], [status], published + 60_000)).toBe(false);
   });
 
   it("状況の届いていないリポジトリの版はそのまま返す", () => {

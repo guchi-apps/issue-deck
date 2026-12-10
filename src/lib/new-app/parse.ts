@@ -10,12 +10,15 @@
 
 import {
   NEW_APP_KINDS,
+  NEW_APP_TARGETS,
+  applyNewAppTarget,
   emptyNewAppSpec,
   isValidThemeColor,
   type NewAppAuth,
   type NewAppIconPlan,
   type NewAppKind,
   type NewAppSpec,
+  type NewAppTarget,
   type NewAppUrlMode,
 } from "@/lib/new-app/spec";
 
@@ -43,6 +46,10 @@ export function parseNewAppSpec(value: unknown): NewAppSpec | null {
   if (subdomain === null || basePath === null) return null;
 
   if (raw.visibility !== "public" && raw.visibility !== "private") return null;
+  if (typeof raw.target !== "string" || !NEW_APP_TARGETS.includes(raw.target as NewAppTarget)) {
+    return null;
+  }
+  if (typeof raw.durableObjects !== "boolean") return null;
   if (typeof raw.kind !== "string" || !KINDS.has(raw.kind as NewAppKind)) return null;
   if (typeof raw.urlMode !== "string" || !URL_MODES.has(raw.urlMode as NewAppUrlMode)) return null;
   if (typeof raw.auth !== "string" || !AUTHS.has(raw.auth as NewAppAuth)) return null;
@@ -71,12 +78,14 @@ export function parseNewAppSpec(value: unknown): NewAppSpec | null {
     return null;
   }
 
-  return {
+  return applyNewAppTarget({
     ...emptyNewAppSpec(),
     displayName,
     repositoryName,
     visibility: raw.visibility,
     summary,
+    target: raw.target as NewAppTarget,
+    durableObjects: raw.durableObjects,
     kind: raw.kind as NewAppKind,
     urlMode: raw.urlMode as NewAppUrlMode,
     subdomain,
@@ -92,5 +101,5 @@ export function parseNewAppSpec(value: unknown): NewAppSpec | null {
     themeColor: raw.themeColor,
     changelog: raw.changelog,
     devLoginBypass: raw.devLoginBypass,
-  };
+  });
 }
