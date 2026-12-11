@@ -27,6 +27,14 @@ const apiError = record("assistant", {
 const turnDuration = record("system", { subtype: "turn_duration" });
 const assistantText = record("assistant", { message: { role: "assistant", content: [{ type: "text", text: "ok" }] } });
 
+const stampedLoginError = (secondsAgo) =>
+  record("assistant", {
+    isApiErrorMessage: true,
+    error: "authentication_failed",
+    timestamp: new Date(Date.now() - secondsAgo * 1000).toISOString(),
+    message: { role: "assistant", content: [{ type: "text", text: "Please run /login" }] },
+  });
+
 function ago(file, seconds) {
   const at = new Date(Date.now() - seconds * 1000);
   utimesSync(file, at, at);
@@ -102,6 +110,16 @@ describe("login_expiry_session_expired", () => {
     writeTranscript([loginError], 3600);
     writeCredentials(60);
     expect(runBash("login_expiry_session_expired s-issue-1").status).not.toBe(0);
+  });
+  it("再ログインより前のエラーは、転記のmtimeが後から進んでも数えない（#6181）", () => {
+    writeCredentials(600);
+    writeTranscript([stampedLoginError(3600)], 120);
+    expect(runBash("login_expiry_session_expired s-issue-1").status).not.toBe(0);
+  });
+  it("再ログインより後のエラーは、timestampがあっても切れている", () => {
+    writeCredentials(3600);
+    writeTranscript([stampedLoginError(600)], 120);
+    expect(runBash("login_expiry_session_expired s-issue-1").status).toBe(0);
   });
   it("書いている最中（直後）は見送る", () => {
     writeCredentials(3600);
