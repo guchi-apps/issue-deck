@@ -91,6 +91,7 @@ export function BulkReserveDock({
   onSubmit,
   onDismissSummary,
   onOpenNightlyRun,
+  className,
 }: {
   active: boolean;
   selectedCount: number;
@@ -108,6 +109,7 @@ export function BulkReserveDock({
   onSubmit: () => void;
   onDismissSummary: () => void;
   onOpenNightlyRun?: () => void;
+  className?: string;
 }) {
   const submitting = progress !== null;
   // 結果を伝えている間（選択モードを閉じた後の全件成功を含む）
@@ -122,12 +124,18 @@ export function BulkReserveDock({
     <div
       role="region"
       aria-label="予約実行への登録"
+      // スマホの一覧は、このバーがある間だけ下端の切り替え行を隠す（`MobileIssueListScreen`）
+      data-bulk-dock
       // 一覧の列の下端に固定する（`IssueList`のルートは縦flexで、これは最後の子）。
-      // スマホはこの下にボトムナビが並ぶので、ナビの上に乗る
-      className="shrink-0 border-t border-indigo-200 bg-background px-4 py-2.5 shadow-[0_-6px_18px_rgba(20,20,40,0.10)] dark:border-indigo-800"
+      // スマホはフッターが画面の上に重なるので、呼び出し側が下余白を足す（#6182）
+      className={cn(
+        "shrink-0 border-t border-indigo-200 bg-background px-4 py-2 shadow-[0_-6px_18px_rgba(20,20,40,0.10)] dark:border-indigo-800",
+        className,
+      )}
     >
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+      {/* 一覧の見える行を減らさないよう、2段（結果だけなら1段）に収める（#6182） */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-2">
           <span
             className={cn(
               "text-sm font-bold tabular-nums",
@@ -139,19 +147,39 @@ export function BulkReserveDock({
               ? `${progress.total}件中 ${progress.done}件を登録中…`
               : (summaryText ?? `${selectedCount}件を選択中`)}
           </span>
-          <span className="text-[11px] text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
             {submitting
               ? "閉じずにお待ちください"
               : active
-                ? `実行先 ${hostNames.length > 0 ? hostNames.join("・") : "―"} ・ 選べるのは${selectableCount}件`
-                : "予約実行の画面で確認できます"}
+                ? `${hostNames.length > 0 ? hostNames.join("・") : "実行先 ―"}・選べる${selectableCount}件`
+                : !onOpenNightlyRun && "予約実行の画面で確認できます"}
           </span>
+          {active && !submitting && (
+            <>
+              <Button size="xs" variant="outline" onClick={onSelectAll} disabled={selectableCount === 0}>
+                全選択
+              </Button>
+              <Button size="xs" variant="ghost" onClick={onClear} disabled={selectedCount === 0}>
+                解除
+              </Button>
+            </>
+          )}
+          {!active && !submitting && (
+            <>
+              {onOpenNightlyRun && (
+                <Button size="xs" variant="outline" onClick={onOpenNightlyRun}>
+                  予約実行を見る
+                </Button>
+              )}
+              <Button size="xs" variant="ghost" onClick={onDismissSummary}>
+                閉じる
+              </Button>
+            </>
+          )}
         </div>
         {active && !submitting && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
-            <span className="text-muted-foreground">
-              使用モデル（{selectedCount}件すべてに適用）
-            </span>
+          <div className="flex items-center gap-2">
+            {/* 選んだモデルは予約する全件に適用される */}
             <Select
               value={model ? encodeBulkReserveModel(model) : FOLLOW_SETTINGS}
               onValueChange={(next) =>
@@ -160,7 +188,7 @@ export function BulkReserveDock({
                 )
               }
             >
-              <SelectTrigger size="sm" className="w-56" aria-label="使用モデル">
+              <SelectTrigger size="sm" className="w-36 shrink-0" aria-label="使用モデル">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -177,48 +205,17 @@ export function BulkReserveDock({
                 ))}
               </SelectContent>
             </Select>
+            <Button size="sm" className="min-w-0 flex-1" onClick={onSubmit} disabled={selectedCount === 0}>
+              {selectedCount === 0 ? "Issueを選んでください" : `次の5時間枠に${selectedCount}件を予約`}
+            </Button>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          {active && !submitting && (
-            <>
-              <Button size="xs" variant="outline" onClick={onSelectAll} disabled={selectableCount === 0}>
-                全選択
-              </Button>
-              <Button size="xs" variant="ghost" onClick={onClear} disabled={selectedCount === 0}>
-                解除
-              </Button>
-              <Button
-                size="sm"
-                className="min-w-0 flex-1"
-                onClick={onSubmit}
-                disabled={selectedCount === 0}
-              >
-                {selectedCount === 0
-                  ? "Issueを選んでください"
-                  : `次の5時間枠に${selectedCount}件を予約`}
-              </Button>
-            </>
-          )}
-          {submitting && (
-            <Button size="sm" className="min-w-0 flex-1" disabled>
-              <Loader2 className="animate-spin" />
-              登録中…
-            </Button>
-          )}
-          {!active && !submitting && (
-            <>
-              {onOpenNightlyRun && (
-                <Button size="xs" variant="outline" onClick={onOpenNightlyRun}>
-                  予約実行を見る
-                </Button>
-              )}
-              <Button size="xs" variant="ghost" onClick={onDismissSummary}>
-                閉じる
-              </Button>
-            </>
-          )}
-        </div>
+        {submitting && (
+          <Button size="sm" className="w-full" disabled>
+            <Loader2 className="animate-spin" />
+            登録中…
+          </Button>
+        )}
       </div>
     </div>
   );

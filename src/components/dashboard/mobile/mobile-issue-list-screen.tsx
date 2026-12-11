@@ -301,7 +301,7 @@ export function MobileIssueListScreen({
 
   return (
     <div
-      className="relative flex h-full flex-col overflow-hidden"
+      className="group/issue-list relative flex h-full flex-col overflow-hidden"
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
@@ -391,8 +391,9 @@ export function MobileIssueListScreen({
           元は上部の横スクロールタブだったが、片手で持ったときに親指が届かないうえ、
           押して開くシートは下から出るため視線と指が上下に往復していた。
           一覧の上へ浮かせる（#5990）。**各ボタンの面（`glass-surface`）を外さないこと**（#2885）。
-          塗りが無いと背後の一覧がそのまま透けて読める */}
-      <div className="pointer-events-none absolute inset-x-3 bottom-(--mobile-nav-space) z-10 flex flex-col gap-1.5 *:pointer-events-auto">
+          塗りが無いと背後の一覧がそのまま透けて読める。
+          一括予約のバーが出ている間は隠す（#6182）。重ねるとバーのボタンが押せなくなる */}
+      <div className="pointer-events-none absolute inset-x-3 bottom-(--mobile-nav-space) z-10 flex flex-col gap-1.5 *:pointer-events-auto group-has-[[data-bulk-dock]]/issue-list:hidden">
         {/* いくつのビューの何番目にいるかを示す。左右スワイプで移動できることの合図も兼ねる */}
         <div className="glass-surface flex items-center justify-center gap-1 self-center rounded-full px-2 py-1" aria-hidden>
           {navViewsForList.map((navView) => (

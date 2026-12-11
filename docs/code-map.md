@@ -295,6 +295,9 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   チェック・理由・行押下の切り替えだけを持つ。** 入口バーは`COUNT_BAR_*`と同じ折り返しの作り
   （`flex-wrap`＋`basis-48`＋`ml-auto`）。登録バーは**スクロール領域（`<ul>`を包む枠）の外＝
   ルートの最後の子**に置く——中に入れると引っ張って更新の`translateY`に引きずられる。
+  **スマホではフッターと切り替え行が下端に重なる**（#6182）。スクロール領域の余白だけでは外の固定
+  バーが隠れて押せないので、`footerSpacing`のときは登録バー自身が`pb-(--mobile-nav-space)`を持ち、
+  切り替え行はバーの目印`data-bulk-dock`を`group-has`で見て隠す。バーは2段（結果だけなら1段）に収める。
   選択モードでは行を包む選択用`<button>`が`role="checkbox"`になり、押しても詳細は開かない。
   **選べるかの判定は`nightly-run.ts`の`resolveBulkReserveRejection`**で、行の状態を読める
   `issue-list.tsx`が材料を渡す。積む口は「実装を開始」と同じ`POST /api/nightly-run`
