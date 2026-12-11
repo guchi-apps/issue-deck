@@ -15,7 +15,7 @@
 # 本文の文言（`Please run /login`）でも拾う。APIの一時エラー（529等）とは分けて判定する。
 #
 # **「ログインが直った」は資格情報ファイルの更新時刻で判定する。** `/login`は
-# `~/.claude/.credentials.json`を書き直すので、その時刻より古いエラーは「直る前の失敗」として
+# `~/.claude/.credentials.json`を書き直すので、その時刻より古い（エラーレコードの`timestamp`で比べる。#6181）エラーは「直る前の失敗」として
 # 数えない。止まったままのセッション（人が再開するまで転記の末尾がエラーのまま）が、ログインが
 # 直ったあともホールドを続けさせない。状態を持たず毎巡この比較をするだけなので、取りこぼしても
 # 次の巡で自然に解ける。
@@ -55,9 +55,27 @@ login_expiry_transcript_auth_failed() {
   printf '%s' "$last" | grep -qE '"error":"authentication_failed"|Please run /login'
 }
 
+# 転記の末尾のエラーレコードが記録された時刻（epoch秒）。取れなければ空。
+# **転記ファイルのmtimeは使わない**（#6181）。追記が無くてもmtimeは進みうる（原因は未特定）ため、
+# 再ログインで解消済みの古いエラーが新しいエラーに見えてしまう。レコード自身の`timestamp`が正。
+login_expiry_error_time() {
+  local transcript="$1" last stamp epoch
+  last="$(tail -c "$LOGIN_EXPIRY_TAIL_BYTES" "$transcript" 2>/dev/null |
+    grep -E '"type":"(assistant|user|queue-operation)"' | tail -1 || true)"
+  [[ -n "$last" ]] || return 0
+  stamp="$(printf '%s' "$last" | grep -oE '"timestamp":"[^"]+"' | head -1 | sed -E 's/"timestamp":"([^"]+)"/\1/' || true)"
+  [[ -n "$stamp" ]] || return 0
+  epoch="$(date -d "$stamp" +%s 2>/dev/null || true)"
+  [[ "$epoch" =~ ^[0-9]+$ ]] && printf '%s' "$epoch"
+  return 0
+}
+
 # そのセッションが、**今のログインより後に**ログイン切れで止まっているか。
+#
+# 資格情報ファイルはトークンの自動更新でも書き換わりうるが、その場合も「更新より前のエラー」は
+# 更新後に使えていたトークンで解消済みとして扱ってよい（本当の切れは更新後に起きたエラーとして残る）。
 login_expiry_session_expired() {
-  local session="$1" transcript mtime now cred
+  local session="$1" transcript mtime now cred error_at
   [[ -n "$session" ]] || return 1
   transcript="$(session_transcript_path "$session" 2>/dev/null || true)"
   [[ -n "$transcript" && -f "$transcript" ]] || return 1
@@ -67,7 +85,10 @@ login_expiry_session_expired() {
   now="$(date +%s)"
   ((now - mtime >= LOGIN_EXPIRY_MIN_AGE_SECONDS)) || return 1
   cred="$(login_expiry_credentials_mtime)"
-  ((mtime > cred))
+  # エラー自身の時刻で比べる。レコードに時刻が無い形は従来どおりmtimeで代用する
+  error_at="$(login_expiry_error_time "$transcript")"
+  [[ "$error_at" =~ ^[0-9]+$ ]] || error_at="$mtime"
+  ((error_at > cred))
 }
 
 # 実装セッション（`<repo>-issue-<n>`）を走査し、ログイン切れで止まっているものを集める。

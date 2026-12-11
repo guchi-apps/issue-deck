@@ -324,6 +324,9 @@ export function describeDispatchQueueStall(
     const names = holding
       .map(({ name, hold }) => `${formatDispatchHostName(name)}（${formatLaunchHoldMetric(hold)}）`)
       .join("・");
+    if (holding.every(({ hold }) => hold.reason === "LOGIN")) {
+      return `${names}のため、順番待ちは進みません。そのホストで /login し直すと自動で再開します。`;
+    }
     return `${names}のメモリ・SWAPが逼迫しているため、順番待ちは進みません。走っている作業が終わって余力が戻ると自動で再開します。`;
   }
 
@@ -352,6 +355,9 @@ export function describeDispatchJobWaitReason(
   }
   // 本数に空きがあっても、メモリ・SWAPが逼迫している間は取りに来ない（#2095）。
   // **待っている人にできることが違う**ので、本数の上限とは別の文で説明する
+  if (host.launchHold !== null && host.launchHold.reason === "LOGIN") {
+    return `${formatDispatchHostName(host.name)}の${formatLaunchHoldMetric(host.launchHold)}のため、まだ起動できません。そのホストで /login し直すと順に起動します。`;
+  }
   if (host.launchHold !== null) {
     return `${formatDispatchHostName(host.name)}の${formatLaunchHoldMetric(host.launchHold)}のため、まだ起動できません。走っている作業が終わって余力が戻ると順に起動します。`;
   }

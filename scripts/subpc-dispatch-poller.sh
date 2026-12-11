@@ -1544,6 +1544,11 @@ announce() {
   # 集めた使用率から「この巡は起動ジョブを見送るか」を決める（#2095）。**申告と判定を同じ
   # 場所で行う**ので、画面に出る理由と実際の動きが必ず一致する。取れなかった巡は見送らない
   resolve_launch_hold "$metrics" "$MEMORY_HOLD_PERCENT" "$SWAP_HOLD_PERCENT" "$CPU_HOLD_PERCENT"
+  # ログイン切れで起動を見送っている間も理由を申告する（#6181）。メトリクスの見送りが先
+  if [[ -z "$LAUNCH_HOLD_JSON" && -n "$LOGIN_EXPIRY_MESSAGE" ]]; then
+    LAUNCH_HOLD_JSON="$(printf '%s\n' "${LOGIN_EXPIRED_SESSIONS[@]}" | jq -Rn -c \
+      '{reason: "LOGIN", percent: 0, thresholdPercent: 0, sessions: [inputs | select(length > 0)]}' 2>/dev/null)" || LAUNCH_HOLD_JSON=""
+  fi
 
   # 空きメモリから本数の上限を絞る（#3780）。**申告する`maxSessions`も実効上限にする**ので、
   # 絞って見送った巡は画面の既存の「上限に達している」表示で理由が出る（issue-deck側は変えない）
