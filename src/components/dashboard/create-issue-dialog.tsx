@@ -45,6 +45,7 @@ import {
 } from "@/hooks/use-issue-draft";
 import { useIssueMutations } from "@/hooks/use-issue-mutations";
 import { useIssueRepoMeta } from "@/hooks/use-issue-repo-meta";
+import { RECONNECTING_MESSAGE } from "@/lib/client-error-message";
 import { setRemoteSessionHandoff } from "@/lib/dispatch/remote-session-handoff";
 import { buildRemoteSessionPromptFromDraft } from "@/lib/dispatch/remote-session-rules";
 import { useIssueSuggest } from "@/hooks/use-issue-suggest";
@@ -337,7 +338,13 @@ export function CreateIssueDialog({
 }: CreateIssueDialogProps) {
   const isWindow = presentation === "window";
   const Chrome = isWindow ? WINDOW_CHROME : DIALOG_CHROME;
-  const { createIssue, isSubmitting: isCreatingIssue, error, setError } = useIssueMutations();
+  const {
+    createIssue,
+    isSubmitting: isCreatingIssue,
+    isReconnecting: isReconnectingCreate,
+    error,
+    setError,
+  } = useIssueMutations();
   /**
    * 画面に出ている値のうち、Claudeが入れたまま人が触っていないもの（#1605）。
    * `自動`バッジを出す対象で、ユーザーが直した時点でその項目は外れる。
@@ -370,6 +377,8 @@ export function CreateIssueDialog({
    * `block: "nearest"`なので、すでに見えているときは動かない。
    */
   const questionHintRef = useRef<HTMLDivElement>(null);
+  /** 閉じたあとに送り直し・作成を続けないための打ち切り（#6180） */
+  const submitAbortRef = useRef<AbortController | null>(null);
   /**
    * いま開いている回のぶんの初期化を済ませたか（#2354）。
    *
@@ -436,6 +445,7 @@ export function CreateIssueDialog({
   );
   const {
     isGenerating: isSuggesting,
+    isReconnecting: isReconnectingSuggest,
     error: suggestError,
     notConfigured: suggestNotConfigured,
     generate: generateSuggestion,
@@ -510,6 +520,15 @@ export function CreateIssueDialog({
     continueRepositoryFullName,
     setError,
   ]);
+
+  // 閉じる・キャンセル・画面の破棄で、再接続の待機と次の送り直しを止める（#6180）
+  useEffect(() => {
+    if (!open) return;
+    return () => {
+      submitAbortRef.current?.abort();
+      submitAbortRef.current = null;
+    };
+  }, [open]);
 
   // 担当者は画面の状態として持たない（#1929）。下書きにも入れない——開いて何も書かずに
   // 閉じただけの下書きが「空ではない」と判定され、次に開いたとき「復元する」が出てしまう
@@ -630,6 +649,12 @@ export function CreateIssueDialog({
     setTitle(value);
   }
 
+  /** いま開いている画面の打ち切り信号。閉じるまで同じものを使う。 */
+  function submitSignal(): AbortSignal {
+    submitAbortRef.current ??= new AbortController();
+    return submitAbortRef.current.signal;
+  }
+
   /**
    * AI判定を実行し、結果を画面へ反映する（#2773で「タイトル・ラベルを付与」の専用ボタンを
    * 廃止した後の共通処理）。**画面は切り替わらず、同じ欄が埋まるだけ。**
@@ -649,6 +674,7 @@ export function CreateIssueDialog({
     const result = await generateSuggestion(
       body,
       labels.map((label) => ({ name: label.name, description: label.description })),
+      { signal: submitSignal() },
     );
     if (!result) return null;
     const mergedLabels = mergeSuggestedLabels(selectedLabels, result.labels);
@@ -738,15 +764,19 @@ export function CreateIssueDialog({
 
   async function handleSubmit() {
     if (!repositoryFullName) return;
+    const signal = submitSignal();
     const resolved = await ensureTitleAndLabels();
-    if (!resolved) return;
-    const issue = await createIssue({
-      repositoryFullName,
-      title: composeIssueTitle(effectiveTitlePrefix, resolved.title),
-      body: composeIssueBody(effectiveBodyPrefix, body),
-      labels: resolved.labels,
-      assignee: DEFAULT_ASSIGNEE,
-    });
+    if (!resolved || signal.aborted) return;
+    const issue = await createIssue(
+      {
+        repositoryFullName,
+        title: composeIssueTitle(effectiveTitlePrefix, resolved.title),
+        body: composeIssueBody(effectiveBodyPrefix, body),
+        labels: resolved.labels,
+        assignee: DEFAULT_ASSIGNEE,
+      },
+      { signal },
+    );
     if (issue) {
       resetForm();
       clearIssueDraft();
@@ -771,15 +801,19 @@ export function CreateIssueDialog({
    */
   async function handleCreateAndStart() {
     if (!repositoryFullName) return;
+    const signal = submitSignal();
     const resolved = await ensureTitleAndLabels();
-    if (!resolved) return;
-    const issue = await createIssue({
-      repositoryFullName,
-      title: composeIssueTitle(effectiveTitlePrefix, resolved.title),
-      body: composeIssueBody(effectiveBodyPrefix, body),
-      labels: resolved.labels,
-      assignee: DEFAULT_ASSIGNEE,
-    });
+    if (!resolved || signal.aborted) return;
+    const issue = await createIssue(
+      {
+        repositoryFullName,
+        title: composeIssueTitle(effectiveTitlePrefix, resolved.title),
+        body: composeIssueBody(effectiveBodyPrefix, body),
+        labels: resolved.labels,
+        assignee: DEFAULT_ASSIGNEE,
+      },
+      { signal },
+    );
     if (!issue) return;
 
     resetForm();
@@ -1051,6 +1085,12 @@ export function CreateIssueDialog({
         {popOutBlocked && (
           <p className="text-xs text-destructive">
             ブラウザが別ウィンドウを止めました。このサイトのポップアップを許可してください。
+          </p>
+        )}
+
+        {(isReconnectingCreate || isReconnectingSuggest) && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {RECONNECTING_MESSAGE}
           </p>
         )}
 

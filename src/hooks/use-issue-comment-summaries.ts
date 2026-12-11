@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { Issue } from "@/types/issue";
 
-import { clientErrorMessage, fetchWithRetry } from "@/lib/client-error-message";
+import { clientErrorMessage } from "@/lib/client-error-message";
 export type CommentSummaryState = {
   summary: string;
   generatedAt: string;
@@ -38,7 +38,7 @@ export function useIssueCommentSummaries(issue: Issue | null) {
     const [owner, repo] = repositoryFullName.split("/");
     const controller = new AbortController();
 
-    fetchWithRetry(`/api/issues/comments/summary?owner=${owner}&repo=${repo}&number=${issueNumber}`, {
+    fetch(`/api/issues/comments/summary?owner=${owner}&repo=${repo}&number=${issueNumber}`, {
       signal: controller.signal,
     })
       .then(async (res) => {

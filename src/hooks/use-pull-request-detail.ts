@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { parsePullRequestId } from "@/lib/github-reference";
 import type { PullRequestDetail } from "@/types/pull-request";
 
-import { clientErrorMessage, fetchWithRetry } from "@/lib/client-error-message";
+import { clientErrorMessage } from "@/lib/client-error-message";
 type UsePullRequestDetailResult = {
   detail: PullRequestDetail | null;
   isLoading: boolean;
@@ -52,7 +52,7 @@ export function usePullRequestDetail(pullRequestId: string | null): UsePullReque
           repo,
           number: String(parsed.number),
         });
-        const res = await fetchWithRetry(`/api/pull-requests/detail?${params.toString()}`, {
+        const res = await fetch(`/api/pull-requests/detail?${params.toString()}`, {
           signal: controller.signal,
         });
         if (!res.ok) {
