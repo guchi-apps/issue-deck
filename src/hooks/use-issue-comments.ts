@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 
 import type { Issue, IssueComment } from "@/types/issue";
 
-import { clientErrorMessage, fetchWithRetry } from "@/lib/client-error-message";
+import { clientErrorMessage } from "@/lib/client-error-message";
 type UseIssueCommentsResult = {
   comments: IssueComment[];
   isLoading: boolean;
@@ -43,7 +43,7 @@ export function useIssueComments(issue: Issue | null): UseIssueCommentsResult {
     setIsLoading(true);
     setError(null);
 
-    fetchWithRetry(`/api/issues/comments?owner=${owner}&repo=${repo}&number=${issueNumber}`, {
+    fetch(`/api/issues/comments?owner=${owner}&repo=${repo}&number=${issueNumber}`, {
       signal: controller.signal,
     })
       .then(async (res) => {
@@ -93,7 +93,7 @@ export function useIssueComments(issue: Issue | null): UseIssueCommentsResult {
     const [owner, repo] = repositoryFullName.split("/");
     const controller = new AbortController();
 
-    fetchWithRetry(`/api/issues/comments?owner=${owner}&repo=${repo}&number=${issueNumber}`, {
+    fetch(`/api/issues/comments?owner=${owner}&repo=${repo}&number=${issueNumber}`, {
       signal: controller.signal,
     })
       .then(async (res) => {
@@ -110,7 +110,7 @@ export function useIssueComments(issue: Issue | null): UseIssueCommentsResult {
   const refresh = useCallback(() => {
     if (!repositoryFullName || issueNumber === null) return;
     const [owner, repo] = repositoryFullName.split("/");
-    fetchWithRetry(`/api/issues/comments?owner=${owner}&repo=${repo}&number=${issueNumber}`)
+    fetch(`/api/issues/comments?owner=${owner}&repo=${repo}&number=${issueNumber}`)
       .then(async (res) => {
         if (!res.ok) return;
         const data: { comments: IssueComment[] } = await res.json();

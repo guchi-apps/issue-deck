@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   clientErrorMessage,
-  fetchWithRetry,
   isNetworkFailure,
   NETWORK_FAILURE_MESSAGE,
+  retryOnNetworkFailure,
 } from "./client-error-message";
 
 describe("clientErrorMessage", () => {
@@ -23,28 +23,39 @@ describe("clientErrorMessage", () => {
   });
 });
 
-describe("fetchWithRetry", () => {
-  afterEach(() => vi.unstubAllGlobals());
+describe("retryOnNetworkFailure", () => {
+  const delaysMs = [0, 0, 0];
+  const failure = () => new TypeError("Load failed");
 
-  it("通信失敗なら1回だけ再取得する", async () => {
-    const ok = new Response("ok");
-    const fetchMock = vi.fn().mockRejectedValueOnce(new TypeError("Load failed")).mockResolvedValueOnce(ok);
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(fetchWithRetry("/x", undefined, 0)).resolves.toBe(ok);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+  it("通信が戻れば結果を返し、送り直すたびに知らせる", async () => {
+    const run = vi.fn().mockRejectedValueOnce(failure()).mockRejectedValueOnce(failure()).mockResolvedValueOnce("ok");
+    const onRetry = vi.fn();
+    await expect(retryOnNetworkFailure(run, { delaysMs, onRetry })).resolves.toBe("ok");
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
-  it("2回続けて失敗したら例外を返す", async () => {
-    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Load failed"));
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(fetchWithRetry("/x", undefined, 0)).rejects.toThrow("Load failed");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+  it("3回送り直しても失敗したら例外を返す", async () => {
+    const run = vi.fn().mockRejectedValue(failure());
+    await expect(retryOnNetworkFailure(run, { delaysMs })).rejects.toThrow("Load failed");
+    expect(run).toHaveBeenCalledTimes(4);
   });
 
-  it("通信失敗以外は再取得しない", async () => {
-    const fetchMock = vi.fn().mockRejectedValue(new Error("boom"));
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(fetchWithRetry("/x", undefined, 0)).rejects.toThrow("boom");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+  it("通信失敗以外は送り直さない", async () => {
+    const run = vi.fn().mockRejectedValue(new Error("boom"));
+    await expect(retryOnNetworkFailure(run, { delaysMs })).rejects.toThrow("boom");
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("待っている間に打ち切ったら送り直さない", async () => {
+    const run = vi.fn().mockRejectedValue(failure());
+    const controller = new AbortController();
+    const result = retryOnNetworkFailure(run, {
+      delaysMs: [60_000],
+      signal: controller.signal,
+      onRetry: () => queueMicrotask(() => controller.abort()),
+    });
+    await expect(result).rejects.toThrow("Load failed");
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

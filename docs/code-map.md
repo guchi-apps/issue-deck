@@ -87,6 +87,13 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   `issue-mapper.ts`の時点で捨てられている。**他のデータとの前後比較はできない**ので、
   「このコメントは質問より前か」のような判定は諦めて**取得順（古い→新しい）**で代用するか、
   必要なら`issue-mapper.ts`とその型から足すこと。
+- **画面の`/api/`への読み込みは、通信失敗を自動でつなぎ直す**（#6180）。
+  [`instrumentation-client.ts`](../src/instrumentation-client.ts)が描画前に`window.fetch`を包むので
+  （[`lib/install-fetch-retry.ts`](../src/lib/install-fetch-retry.ts)）、フック側は素の`fetch`を書く。
+  `useEffect`で包むと子の部品のeffectが先に動き、開いた直後の読み込みに掛からない。
+  **書き込みは送り直さない。** 何度実行しても同じ結果になるもの（冪等キーを持つIssue作成・AI判定）だけ
+  `retryOnNetworkFailure`を個別に掛け、待つ再試行は打ち切り信号を渡せる画面に限る（キャンセル後に
+  後続の処理まで進むのを防ぐ）。
 - **画面に出す絶対時刻の整形は
   [`lib/format-date-time.ts`](../src/lib/format-date-time.ts)だけを通し、日本時間で出す**（#1977）。
   `toLocaleString("ja-JP")`や`getHours()`は**実行環境のタイムゾーン**で整形するため、UTCで動く
@@ -288,6 +295,9 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   チェック・理由・行押下の切り替えだけを持つ。** 入口バーは`COUNT_BAR_*`と同じ折り返しの作り
   （`flex-wrap`＋`basis-48`＋`ml-auto`）。登録バーは**スクロール領域（`<ul>`を包む枠）の外＝
   ルートの最後の子**に置く——中に入れると引っ張って更新の`translateY`に引きずられる。
+  **スマホではフッターと切り替え行が下端に重なる**（#6182）。スクロール領域の余白だけでは外の固定
+  バーが隠れて押せないので、`footerSpacing`のときは登録バー自身が`pb-(--mobile-nav-space)`を持ち、
+  切り替え行はバーの目印`data-bulk-dock`を`group-has`で見て隠す。バーは2段（結果だけなら1段）に収める。
   選択モードでは行を包む選択用`<button>`が`role="checkbox"`になり、押しても詳細は開かない。
   **選べるかの判定は`nightly-run.ts`の`resolveBulkReserveRejection`**で、行の状態を読める
   `issue-list.tsx`が材料を渡す。積む口は「実装を開始」と同じ`POST /api/nightly-run`

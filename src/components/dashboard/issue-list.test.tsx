@@ -1381,6 +1381,26 @@ describe("IssueListの一括予約（#3284）", () => {
     expect(selectButtonOf(3).getAttribute("aria-checked")).toBe("false");
   });
 
+  // スマホはフッターが一覧の下端に重なる（#6182）
+  it("フッターがある画面では予約バーが下余白を持ち、一覧末尾の空白は出さない", async () => {
+    useHost();
+    const { container } = renderList({
+      issues: bulkIssues,
+      view: "not-started",
+      onNightlyRunQueued: vi.fn(),
+      footerSpacing: true,
+    });
+    const spacer = () => container.querySelector("li[aria-hidden].shrink-0");
+    expect(spacer()).toBeTruthy();
+
+    await startBulk();
+
+    const dock = screen.getByRole("region", { name: "予約実行への登録" });
+    expect(dock.hasAttribute("data-bulk-dock")).toBe(true);
+    expect(dock.className).toContain("pb-(--mobile-nav-space)");
+    expect(spacer()).toBeNull();
+  });
+
   it("全選択で選べる行だけを選び、登録すると次枠実行として1件ずつ積む", async () => {
     useHost();
     const onNightlyRunQueued = vi.fn();
