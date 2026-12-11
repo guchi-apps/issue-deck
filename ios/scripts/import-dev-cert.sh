@@ -40,16 +40,26 @@ fi
 
 KC="$RUNNER_TEMP/ios-signing.keychain-db"
 KC_PASS="$(uuidgen)"
-security create-keychain -p "$KC_PASS" "$KC"
-security set-keychain-settings -lut 21600 "$KC"
-security unlock-keychain -p "$KC_PASS" "$KC"
-security import "$P12" -k "$KC" -P "$IOS_DEV_CERT_PASSWORD" -A -t cert -f pkcs12
-# codesign がパスワード入力なしで鍵を使えるようにする
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" >/dev/null
-# 既存の検索リストの先頭へ足す
-EXISTING=$(security list-keychains -d user | sed 's/"//g' | tr -d '\n')
-# shellcheck disable=SC2086
-security list-keychains -d user -s "$KC" $EXISTING
-security find-identity -v -p codesigning "$KC" | sed 's/^/  /'
-out "imported=true"
+# 取り込みに失敗（パスワード誤り・.p12破損など）しても配布は止めず、従来のクラウド署名へフォールバックする
+import_cert() {
+  security create-keychain -p "$KC_PASS" "$KC"
+  security set-keychain-settings -lut 21600 "$KC"
+  security unlock-keychain -p "$KC_PASS" "$KC"
+  security import "$P12" -k "$KC" -P "$IOS_DEV_CERT_PASSWORD" -A -t cert -f pkcs12
+  # codesign がパスワード入力なしで鍵を使えるようにする
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" >/dev/null
+  # 既存の検索リストの先頭へ足す
+  local existing
+  existing=$(security list-keychains -d user | sed 's/"//g' | tr -d '\n')
+  # shellcheck disable=SC2086
+  security list-keychains -d user -s "$KC" $existing
+  security find-identity -v -p codesigning "$KC" | sed 's/^/  /'
+}
+if import_cert; then
+  out "imported=true"
+else
+  echo "::warning::開発用証明書の取り込みに失敗しました（パスワードや.p12を確認してください）。従来どおり配布のたびに証明書を作成します"
+  security delete-keychain "$KC" 2>/dev/null || true
+  out "imported=false"
+fi
 rm -f "$P12"
