@@ -1489,6 +1489,10 @@ export function IssueList({
     );
   }
 
+  // 予約実行へ登録する固定バーを出すかどうか（選択中と、登録の結果を伝えているあいだ）
+  const bulkDockVisible =
+    bulkAvailable && (bulk.active || bulk.summary !== null || bulk.isSubmitting);
+
   return (
     // min-h-0が無いと、この要素を`flex-1`で縦に並べたとき（スマホのIssue一覧）に
     // Issue件数ぶんの高さまで縮まなくなる（#1665）。flexアイテムの`min-height: auto`は
@@ -1684,7 +1688,10 @@ export function IssueList({
                   兄弟要素で本来重ならないはずだが、実機では末尾のIssueがフッターに隠れて
                   見えない事象が報告されたため、スクロールで確実に隠れずに表示できるよう
                   保険として同じ高さの空白ボックスを追加する（#677） */}
-              {footerSpacing && <li aria-hidden className="h-(--mobile-bar-space) shrink-0" />}
+              {/* 予約バーがある間は切り替え行が隠れ、フッターぶんの余白はバーが持つ（#6182） */}
+              {footerSpacing && !bulkDockVisible && (
+                <li aria-hidden className="h-(--mobile-bar-space) shrink-0" />
+              )}
             </ul>
           )}
         </div>
@@ -1692,8 +1699,10 @@ export function IssueList({
 
       {/* 予約実行へ登録する固定バー（#3284）。一覧の列の下端に貼り付く。選択中と、登録の結果を
           伝えているあいだだけ出す。**スクロール領域の外**（ルートの最後の子）に置く */}
-      {bulkAvailable && (bulk.active || bulk.summary !== null || bulk.isSubmitting) && (
+      {bulkDockVisible && (
         <BulkReserveDock
+          // スマホはフッターが画面の下端に重なる（#5990）。そのぶん下を空けて押せるようにする（#6182）
+          className={footerSpacing ? "pb-(--mobile-nav-space)" : undefined}
           active={bulkActive}
           selectedCount={bulkSelectedTargets.length}
           selectableCount={bulkSelectableIssues.length}
