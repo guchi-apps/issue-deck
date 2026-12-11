@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.141.3",
+    date: "2026-12-12",
+    changes: [
+      "リリース確認の全項目が済むまで「確認済みにする」を押せないようにしました。ログイン切れの判定を改善し、実行を見送っている理由が画面に表示されるようになりました。再接続待ちの途中で中断したときの動作も修正しました。",
+    ],
+  },
+  {
     version: "8.141.2",
     date: "2026-12-12",
     changes: [
