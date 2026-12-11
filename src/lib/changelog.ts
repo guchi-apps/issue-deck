@@ -42,6 +42,14 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.141.2",
+    date: "2026-12-12",
+    changes: [
+      "通信が一時的に失敗しても、画面の読み込みは自動でつなぎ直してからエラーを表示するようになりました。",
+      "スマホで、一括予約のバーがフッターに隠れて押せない不具合を直し、バーの高さも低くしました。",
+    ],
+  },
+  {
     version: "8.141.0",
     date: "2026-12-10",
     changes: [
