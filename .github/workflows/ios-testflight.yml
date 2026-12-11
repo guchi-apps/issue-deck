@@ -95,10 +95,15 @@ jobs:
     # xcode-27 イメージ（プレビュー）は既定が Xcode 27.0。GA後に macos-27 等へ移るときはここを直す
     runs-on: xcode-27
     timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      IOS_DEV_CERT_P12: ${{ secrets.IOS_DEV_CERT_P12 }}
+      IOS_DEV_CERT_PASSWORD: ${{ secrets.IOS_DEV_CERT_PASSWORD }}
       VERSION: ${{ needs.detect.outputs.version }}
       BUILD: ${{ needs.detect.outputs.build }}
     steps:
@@ -132,6 +137,40 @@ jobs:
       - name: 溜まった Development 証明書を失効させる（署名の前）
         # 同じチームを共用する他アプリの署名中の証明書を消さないよう、発行から120分以上たったものだけにする（#6083）
         run: node ios/scripts/asc-api.mjs revoke-api-dev-certs --min-age-minutes 120
+
+      # 固定の開発用証明書（1Password管理・#6192）を一時キーチェーンへ取り込む。Xcodeが取り込んだ証明書を使うので、
+      # 配布のたびの「Created via API」証明書の作成・失効（Appleの失効メール）が要らなくなる。
+      # 未登録なら従来のクラウド署名にフォールバックする。表示名が「Created via API」ではないので自動失効の対象外
+      - name: 固定の開発用証明書を取り込む
+        id: devcert
+        run: bash ios/scripts/import-dev-cert.sh
+
+      - name: 証明書の期限が近いことをIssueで知らせる
+        if: steps.devcert.outputs.expiring == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPIRES: ${{ steps.devcert.outputs.expires }}
+        run: |
+          TITLE="[手作業] iOS開発用証明書の更新: 有効期限が近づいています"
+          if [ -n "$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')" ]; then
+            echo "既に起票済みです"; exit 0
+          fi
+          gh issue create --title "$TITLE" --label "71.manual-step" --body-file - <<EOF2
+          ## この作業でできるようになること
+
+          iOS配布の署名に使う固定の開発用証明書（有効期限: ${EXPIRES}）を更新します。期限が切れると、配布のたびに証明書が作られて失効する従来の動きに戻り、Appleから失効メールが届きます（配布自体は止まりません）。
+
+          ## やること
+
+          \`ios/README.md\` の「開発用証明書の年次更新」に従い、新しい \`.p12\` を作って 1Password（\`IOS_DEV_CERT_P12\`・\`IOS_DEV_CERT_PASSWORD\`）とGitHub secretを更新する。
+
+          ## 完了の確認方法
+
+          iOS配布を1回流し、ログの「開発用証明書の有効期限」が1年先になっていること。
+
+          <!-- issue-deck-agent:implementer -->
+          EOF2
 
       - name: 署名・アーカイブ
         run: |
