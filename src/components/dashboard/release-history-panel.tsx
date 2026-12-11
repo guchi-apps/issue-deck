@@ -537,6 +537,8 @@ function ReleaseHistoryCard({
   const { lines, operationLines } = extractReleaseHighlights(entry.body, Number.POSITIVE_INFINITY);
   const target = { repoFullName: entry.repoFullName, tagName: entry.tagName };
   const progress = entry.deployState === undefined ? countLineProgress(entry, checkLineIndex) : null;
+  // 全項目が「確認済み」か「確認しない」になるまで、リリース全体の確認は押せない（#6190）
+  const remainingLines = progress?.remaining ?? 0;
   // 取り直しの間は前回の状況が重なっているので、まだ状況の無い版にだけ出す
   const iosChecking =
     iosStatusLoading &&
@@ -717,7 +719,8 @@ function ReleaseHistoryCard({
             variant="outline"
             className="ml-auto h-6 shrink-0 gap-1 border-amber-500/50 px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
             onClick={() => onToggleChecked(target, true)}
-            disabled={checksLocked}
+            disabled={checksLocked || remainingLines > 0}
+            title={remainingLines > 0 ? `残り${remainingLines}件の項目を確認済み、または確認しないにしてください` : undefined}
           >
             <Check className="size-3" aria-hidden />
             確認済みにする
