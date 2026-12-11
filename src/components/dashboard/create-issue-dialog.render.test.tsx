@@ -556,7 +556,7 @@ describe("CreateIssueDialog の1画面フォーム", () => {
     fireEvent.click(screen.getByRole("button", { name: "作成" }));
 
     await waitFor(() =>
-      expect(createIssue).toHaveBeenCalledWith(expect.objectContaining({ assignee: "m-guchi" })),
+      expect(createIssue).toHaveBeenCalledWith(expect.objectContaining({ assignee: "m-guchi" }), expect.anything()),
     );
   });
 
@@ -572,6 +572,7 @@ describe("CreateIssueDialog の1画面フォーム", () => {
     await waitFor(() =>
       expect(createIssue).toHaveBeenCalledWith(
         expect.objectContaining({ title: "修正 #5623: 一覧を直す" }),
+        expect.anything(),
       ),
     );
   });
@@ -594,7 +595,7 @@ describe("CreateIssueDialog の1画面フォーム", () => {
     fireEvent.click(screen.getByRole("button", { name: "作成" }));
 
     await waitFor(() =>
-      expect(createIssue).toHaveBeenCalledWith(expect.objectContaining({ assignee: "m-guchi" })),
+      expect(createIssue).toHaveBeenCalledWith(expect.objectContaining({ assignee: "m-guchi" }), expect.anything()),
     );
   });
 
@@ -745,6 +746,7 @@ describe("CreateIssueDialog の1画面フォーム", () => {
     await waitFor(() => expect(createIssue).toHaveBeenCalledTimes(1));
     expect(createIssue).toHaveBeenCalledWith(
       expect.objectContaining({ title: "タイトル案", labels: ["51.improvement"] }),
+      expect.anything(),
     );
   });
 
@@ -768,6 +770,7 @@ describe("CreateIssueDialog の1画面フォーム", () => {
     expect(suggestGenerate).toHaveBeenCalledTimes(1);
     expect(createIssue).toHaveBeenCalledWith(
       expect.objectContaining({ title: "自分で書いた", labels: ["51.improvement"] }),
+      expect.anything(),
     );
   });
 
@@ -782,7 +785,25 @@ describe("CreateIssueDialog の1画面フォーム", () => {
     expect(suggestGenerate).not.toHaveBeenCalled();
     expect(createIssue).toHaveBeenCalledWith(
       expect.objectContaining({ title: "自分で書いた", labels: ["40.investigation"] }),
+      expect.anything(),
     );
+  });
+
+  /** #6180。再接続を待っている間に閉じたら、判定が返ってきても作成へ進まない */
+  it("自動判定の途中で閉じたら、打ち切って作成しない", async () => {
+    let finish: (value: { title: string; labels: string[] }) => void = () => {};
+    suggestGenerate.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    render(<Harness onCreated={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("内容"), { target: { value: "本文" } });
+    fireEvent.click(screen.getByRole("button", { name: "作成" }));
+    fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+    finish({ title: "タイトル案", labels: [] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const options = suggestGenerate.mock.calls[0][2] as { signal: AbortSignal };
+    expect(options.signal.aborted).toBe(true);
+    expect(createIssue).not.toHaveBeenCalled();
   });
 
   it("「付け直す」でも同じ生成を呼ぶ", async () => {
@@ -849,6 +870,7 @@ describe("CreateIssueDialog の1画面フォーム", () => {
     await waitFor(() => expect(createIssue).toHaveBeenCalledTimes(1));
     expect(createIssue).toHaveBeenCalledWith(
       expect.objectContaining({ title: "自分で書いた", repositoryFullName: REPOSITORY_FULL_NAME }),
+      expect.anything(),
     );
   });
 });

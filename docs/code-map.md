@@ -87,6 +87,13 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   `issue-mapper.ts`の時点で捨てられている。**他のデータとの前後比較はできない**ので、
   「このコメントは質問より前か」のような判定は諦めて**取得順（古い→新しい）**で代用するか、
   必要なら`issue-mapper.ts`とその型から足すこと。
+- **画面の`/api/`への読み込みは、通信失敗を自動でつなぎ直す**（#6180）。
+  [`instrumentation-client.ts`](../src/instrumentation-client.ts)が描画前に`window.fetch`を包むので
+  （[`lib/install-fetch-retry.ts`](../src/lib/install-fetch-retry.ts)）、フック側は素の`fetch`を書く。
+  `useEffect`で包むと子の部品のeffectが先に動き、開いた直後の読み込みに掛からない。
+  **書き込みは送り直さない。** 何度実行しても同じ結果になるもの（冪等キーを持つIssue作成・AI判定）だけ
+  `retryOnNetworkFailure`を個別に掛け、待つ再試行は打ち切り信号を渡せる画面に限る（キャンセル後に
+  後続の処理まで進むのを防ぐ）。
 - **画面に出す絶対時刻の整形は
   [`lib/format-date-time.ts`](../src/lib/format-date-time.ts)だけを通し、日本時間で出す**（#1977）。
   `toLocaleString("ja-JP")`や`getHours()`は**実行環境のタイムゾーン**で整形するため、UTCで動く
