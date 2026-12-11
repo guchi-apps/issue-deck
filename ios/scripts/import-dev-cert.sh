@@ -6,7 +6,7 @@
 # 必要な環境変数: IOS_DEV_CERT_P12（.p12をbase64した1行）・IOS_DEV_CERT_PASSWORD・RUNNER_TEMP
 # 未登録のときは何もせず終了コード0（従来のクラウド署名にフォールバックする）。
 # 出力（GITHUB_OUTPUT）: imported=true|false
-# 期限が EXPIRY_WARN_DAYS（既定30）日以内なら ::warning:: を出し、expiring=true を出力する。
+# 期限が EXPIRY_WARN_DAYS（既定30）日以内、または期限を読み取れないときは ::warning:: を出し、expiring=true を出力する。
 set -euo pipefail
 
 out() { if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >> "$GITHUB_OUTPUT"; fi; }
@@ -35,7 +35,10 @@ if END=$(openssl pkcs12 -in "$P12" -passin env:IOS_DEV_CERT_PASSWORD -nokeys -cl
   fi
   out "expires=${END}"
 else
-  echo "::warning::開発用証明書の有効期限を読み取れませんでした"
+  # 読めないまま黙ると期限切れに気づけないので、期限が近い場合と同じく通知（Issue起票）へ回す
+  echo "::warning::開発用証明書の有効期限を読み取れませんでした。.p12とパスワードを確認してください（ios/README.md「開発用証明書の年次更新」）"
+  out "expiring=true"
+  out "expires=不明（読み取れませんでした）"
 fi
 
 KC="$RUNNER_TEMP/ios-signing.keychain-db"
