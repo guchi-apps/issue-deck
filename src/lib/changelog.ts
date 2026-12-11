@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.141.4",
+    date: "2026-12-12",
+    changes: [
+      "iOS配布の署名処理を安定させました。証明書の取り込みに失敗した場合も、配布が止まらず自動で代替の署名方式に切り替わります。",
+    ],
+  },
+  {
     version: "8.141.3",
     date: "2026-12-12",
     changes: [

@@ -55,6 +55,23 @@
 3. 未登録のままでも Web のデプロイは失敗せず、iOS配布のジョブだけが認証エラーで止まる
 4. APIキーが失効したら、App Store Connect で新しいキーを作って 1Password を更新し、同期し直す
 
+### 固定の開発用証明書（#6192）
+
+配布のたびに「Created via API」の証明書を作って失効させると、Appleから「Your Certificate Has Been Revoked」のメールが届く。これを避けるため、固定の Apple Development 証明書（`.p12`・秘密鍵つき）を 1Password（`apps/AppStoreConnect` の `dev-cert-p12`〔base64の1行〕・`dev-cert-password`）で管理し、`ios/scripts/import-dev-cert.sh` が署名の前に一時キーチェーンへ取り込む（GitHub secret は `IOS_DEV_CERT_P12`・`IOS_DEV_CERT_PASSWORD`）。署名の仕組み（自動署名・entitlements・App Group）は変えない。
+
+- 表示名が「Created via API」ではない（利用者名の証明書）ため、既存の自動失効（`revoke-api-dev-certs`）の対象外
+- 未登録なら従来のクラウド署名にフォールバックする。期限切れでも同様で、配布は止まらず失効メールが再開するだけ
+- 有効期限が30日以内になると、ワークフローが警告を出し「[手作業] iOS開発用証明書の更新」Issueを起票する
+- 取り込んだ証明書をXcodeが再利用するかは実配布で確認する。実行ログの「…失効させる対象は M 件」で、署名後に「Created via API」が新規に作られていなければ再利用できている。作られるなら方針を見直す
+- 同じチームを共用する他アプリが同じ方式でない限り、他アプリ分の失効メールは残る
+
+### 開発用証明書の年次更新
+
+1. （メインPC）Keychain Access の証明書支援、またはApple Developer の Certificates から Apple Development 証明書を新規作成し、秘密鍵つきで `.p12` に書き出す（パスワードを設定）
+2. （メインPC）`base64 -i dev.p12 | tr -d '\n'` の出力を 1Password `apps/AppStoreConnect` の `dev-cert-p12`、パスワードを `dev-cert-password` に登録する
+3. （メインPC）`scripts/sync-github-secrets.sh` で GitHub secret へ同期する（値を変えたときだけ）
+4. iOS配布を1回流し、ログの「開発用証明書の有効期限」が1年先になっていることを確認する。古い証明書は Apple Developer で失効させてよい
+
 ### 手動で上げる（予備）
 
 **この経路のビルドとアップロードは Mac でしかできません。**
