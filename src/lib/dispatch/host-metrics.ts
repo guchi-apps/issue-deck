@@ -247,7 +247,7 @@ export function formatHostMetricPercent(percent: number): string {
  * **どちらも超えている場合、pollerはメモリを出す。** SWAPが増えるのはメモリが足りなくなった
  * 結果なので、原因の側を出した方が「何を畳めばよいか」に繋がる。
  */
-export type DispatchHostLaunchHoldReason = "MEMORY" | "CPU" | "SWAP";
+export type DispatchHostLaunchHoldReason = "MEMORY" | "CPU" | "SWAP" | "LOGIN";
 
 /**
  * メモリ・SWAPが逼迫しているため、pollerが新しいセッションの起動ジョブを見送っている（#2095）。
@@ -269,6 +269,11 @@ export type DispatchHostLaunchHold = {
   percent: number;
   /** 超えた閾値（0〜100） */
   thresholdPercent: number;
+  /**
+   * `LOGIN`（Claude Codeのログイン切れ。#6181）のときだけ入る、止まっているセッション名。
+   * このとき`percent`・`thresholdPercent`は意味を持たず0（使用率ではない）。
+   */
+  sessions?: readonly string[];
 };
 
 /**
@@ -282,6 +287,12 @@ export function parseDispatchHostLaunchHold(value: unknown): DispatchHostLaunchH
   const input = value as Record<string, unknown>;
 
   const reason = input.reason;
+  if (reason === "LOGIN") {
+    const sessions = Array.isArray(input.sessions)
+      ? input.sessions.filter((v): v is string => typeof v === "string" && v.length > 0).slice(0, 20)
+      : [];
+    return { reason, percent: 0, thresholdPercent: 0, sessions };
+  }
   if (reason !== "MEMORY" && reason !== "CPU" && reason !== "SWAP") return null;
 
   const percent = parseFinite(input.percent, 100);
@@ -294,12 +305,22 @@ export function parseDispatchHostLaunchHold(value: unknown): DispatchHostLaunchH
 /** 見送りの理由に出す名前。使用率のメーターのラベル（`describeDispatchHostMetrics`）と揃える */
 function formatLaunchHoldReason(reason: DispatchHostLaunchHoldReason): string {
   if (reason === "MEMORY") return "メモリ";
+  if (reason === "LOGIN") return "ログイン切れ";
   return reason === "CPU" ? "CPU" : "SWAP";
 }
 
 /** 「メモリ 92%（上限 85%）」。見送りを説明する文のどこでも同じ形で出す */
 export function formatLaunchHoldMetric(hold: DispatchHostLaunchHold): string {
+  if (hold.reason === "LOGIN") return formatLoginHold(hold);
   return `${formatLaunchHoldReason(hold.reason)} ${formatHostMetricPercent(hold.percent)}（上限 ${formatHostMetricPercent(hold.thresholdPercent)}）`;
+}
+
+/** 「Claude Codeのログイン切れ（止まっているセッション: a, b）」（#6181） */
+function formatLoginHold(hold: DispatchHostLaunchHold): string {
+  const sessions = hold.sessions ?? [];
+  return sessions.length > 0
+    ? `Claude Codeのログイン切れ（止まっているセッション: ${sessions.join(", ")}）`
+    : "Claude Codeのログイン切れ";
 }
 
 /**
@@ -311,5 +332,8 @@ export function formatLaunchHoldMetric(hold: DispatchHostLaunchHold): string {
  */
 export function describeDispatchHostLaunchHold(host: DispatchHostView): string | null {
   if (!host.launchHold || !host.online) return null;
+  if (host.launchHold.reason === "LOGIN") {
+    return `${formatLaunchHoldMetric(host.launchHold)}のため、新しいセッションの起動を見送っています。DeskMiniで /login してください`;
+  }
   return `${formatLaunchHoldMetric(host.launchHold)}のため、新しいセッションの起動を見送っています`;
 }

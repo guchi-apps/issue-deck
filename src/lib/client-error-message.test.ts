@@ -47,7 +47,7 @@ describe("retryOnNetworkFailure", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it("待っている間に打ち切ったら送り直さない", async () => {
+  it("待っている間に打ち切ったら送り直さず、AbortErrorを返す", async () => {
     const run = vi.fn().mockRejectedValue(failure());
     const controller = new AbortController();
     const result = retryOnNetworkFailure(run, {
@@ -55,7 +55,7 @@ describe("retryOnNetworkFailure", () => {
       signal: controller.signal,
       onRetry: () => queueMicrotask(() => controller.abort()),
     });
-    await expect(result).rejects.toThrow("Load failed");
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
     expect(run).toHaveBeenCalledTimes(1);
   });
 });

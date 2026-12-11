@@ -464,6 +464,28 @@ describe("describeDispatchQueueStall", () => {
   });
 });
 
+describe("ログイン切れによる見送り（#6181）", () => {
+  const LOGIN_HOLD = {
+    reason: "LOGIN",
+    percent: 0,
+    thresholdPercent: 0,
+    sessions: ["kurashio-issue-919"],
+  } as const;
+
+  it("順番待ちが進まない理由に、ログイン切れと対象セッションを出す", () => {
+    const queued = summarizeDispatchQueue([job()], 2);
+    const reason = describeDispatchQueueStall(queued, [host({ launchHold: LOGIN_HOLD })]);
+    expect(reason).toContain("ログイン切れ");
+    expect(reason).toContain("kurashio-issue-919");
+    expect(reason).toContain("/login");
+  });
+
+  it("ジョブ単位の待ち理由にも出す", () => {
+    const reason = describeDispatchJobWaitReason(job(), [host({ launchHold: LOGIN_HOLD })]);
+    expect(reason).toContain("kurashio-issue-919");
+  });
+});
+
 describe("describeDispatchJobWaitReason", () => {
   it("順番待ちのジョブに、上限で止まっている理由を添える", () => {
     const reason = describeDispatchJobWaitReason(job(), [host({ liveSessions: 12 })]);

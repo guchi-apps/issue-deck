@@ -89,8 +89,25 @@ describe("ReleaseHistoryPanel の動作確認フラグ（#2930）", () => {
     expect(screen.getByRole("button", { name: "確認済みにする" })).toBeTruthy();
   });
 
-  it("「確認済みにする」を押すとリポジトリとタグを渡して呼ばれる", () => {
+  it("行の確認が残っているあいだは「確認済みにする」を押せない（#6190）", () => {
     const { onToggleChecked } = renderPanel();
+    const button = screen.getByRole("button", { name: "確認済みにする" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(onToggleChecked).not.toHaveBeenCalled();
+  });
+
+  it("「確認済みにする」を押すとリポジトリとタグを渡して呼ばれる（全行が確認済み）", () => {
+    const { onToggleChecked } = renderPanel({
+      checkLineRecords: [
+        {
+          repoFullName: "guchi-apps/issue-deck",
+          tagName: "v4.78.0",
+          lineKey: "guchi-apps/issue-deck#2919",
+          checkedAt: "2026-09-07T12:00:00.000Z",
+        },
+      ],
+    });
     fireEvent.click(screen.getByRole("button", { name: "確認済みにする" }));
     expect(onToggleChecked).toHaveBeenCalledWith(
       { repoFullName: "guchi-apps/issue-deck", tagName: "v4.78.0" },
@@ -466,7 +483,19 @@ describe("ReleaseHistoryPanel の前回の取得結果の表示（#5230）", () 
   });
 
   it("確認対象が最新になったら押せるようになり、その他を取得中だと案内する", () => {
-    renderPanel({ freshness: "partial", fetchedAt: "2026-11-06T05:35:00.000Z", isLoading: true });
+    renderPanel({
+      freshness: "partial",
+      fetchedAt: "2026-11-06T05:35:00.000Z",
+      isLoading: true,
+      checkLineRecords: [
+        {
+          repoFullName: "guchi-apps/issue-deck",
+          tagName: "v4.78.0",
+          lineKey: "guchi-apps/issue-deck#2919",
+          checkedAt: "2026-09-07T12:00:00.000Z",
+        },
+      ],
+    });
     expect(screen.getByRole("status").textContent).toContain("確認対象のリポジトリは最新です");
     expect((screen.getByRole("button", { name: "確認済みにする" }) as HTMLButtonElement).disabled).toBe(false);
   });
