@@ -104,7 +104,8 @@ export async function retryOnNetworkFailure<T>(
       onRetry?.();
       await sleep(delaysMs[attempt], signal);
       recoveryBudgetMs -= await waitUntilReachable(recoveryBudgetMs, signal);
-      if (signal?.aborted) throw error;
+      // 素の`fetch`と同じく中断理由（既定は`AbortError`）を投げる。呼び出し側はこれで中断を見分ける
+      if (signal?.aborted) throw signal.reason;
     }
   }
 }
