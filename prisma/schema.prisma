@@ -1473,6 +1473,8 @@ model DispatchHost {
   launchHoldReason           String?
   launchHoldPercent          Float?
   launchHoldThresholdPercent Float?
+  // `LOGIN`見送り（#6181）で止まっているセッション名のJSON配列。他の理由・申告なしはnull
+  launchHoldSessions         String?  @db.Text
   // pollerが動かしているチェックアウトの鮮度（#1612）。**`agentVersion`とは別物**で、
   // あちらは約束を変えたときに手で上げるプロトコル版数、こちらは実際に走っているスクリプトが
   // どのコミットのものかという事実。

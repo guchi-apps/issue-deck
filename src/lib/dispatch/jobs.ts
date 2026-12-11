@@ -147,6 +147,17 @@ import { parseManualStepGuide, resolveManualStepDevice } from "@/lib/manual-step
  * それ自体の死活監視が要るようになる。ポーリングが60秒間隔で来るぶん、掃く機会は十分にある。
  */
 
+/** `launchHoldSessions`列（JSON配列）を読み戻す。壊れていれば空配列 */
+function parseLaunchHoldSessions(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 // 画面へ返す形（`DispatchJobView`・`DispatchHostView`）の定義は`dispatch-job.ts`にある。
 // このモジュールはPrismaクライアントを読み込むため、クライアントコンポーネント（#1180）から
 // importできない。型だけを再輸出して、サーバー側の呼び出し元が経路を意識せずに使えるようにする。
@@ -326,6 +337,7 @@ function toHostView(host: DispatchHost, now: Date): DispatchHostView {
       reason: host.launchHoldReason,
       percent: host.launchHoldPercent,
       thresholdPercent: host.launchHoldThresholdPercent,
+      sessions: parseLaunchHoldSessions(host.launchHoldSessions),
     }),
     // チェックアウトの版（#1612）。**`commit`が無ければ申告そのものが無かった扱い**で、
     // 残りの4列は「取れなかった項目」として個別にnullになりうる（`parseDispatchHostCheckout`
@@ -2943,6 +2955,9 @@ export async function announceDispatchHost(params: {
     launchHoldReason: params.launchHold?.reason ?? null,
     launchHoldPercent: params.launchHold?.percent ?? null,
     launchHoldThresholdPercent: params.launchHold?.thresholdPercent ?? null,
+    launchHoldSessions: params.launchHold?.sessions?.length
+      ? JSON.stringify(params.launchHold.sessions)
+      : null,
     // チェックアウトの版も毎回上書きする（#1612）。**前回の値を残さない。**
     // 残すと、取り込む前の版が現在の版として出続ける（この仕組みが防ぎたいことそのもの）
     checkoutCommit: params.checkout?.commit ?? null,
