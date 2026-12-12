@@ -274,6 +274,21 @@ struct ShareRepository: Decodable, Identifiable, Equatable {
     var id: String { fullName }
 }
 
+/// 起票前の点検の結果（`POST /api/share/privacy-check`。#6214）。抜粋は書き手自身の文章で、本人の端末にだけ出す
+struct SharePrivacyWarning: Decodable, Equatable {
+    struct Match: Decodable, Equatable {
+        var termId: String
+        var categoryLabel: String
+        var excerpt: String
+    }
+
+    var isPublic: Bool
+    var hit: Bool
+    var termMatches: [Match]
+    /// AIの判定（判定しなかったらnil）
+    var aiProbability: Double?
+}
+
 struct ShareCreatedIssue: Equatable {
     var repositoryFullName: String
     var number: Int
@@ -329,6 +344,28 @@ enum ShareAPI {
             return body.repositories
         case 401: throw ShareAPIError.unauthorized
         default: throw ShareAPIError.rejected("リポジトリの一覧を取得できませんでした")
+        }
+    }
+
+    /// 起票前の点検（#6214）。公開リポジトリで伏せたい情報が載りそうなら警告を返し、無ければnil。
+    /// **点検が使えないときもnilではなくエラーを投げる**（呼び出し側は失敗を「該当なし」と同じに扱い、作成を止めない）
+    static func privacyCheck(token: String, repositoryFullName: String, text: String) async throws -> SharePrivacyWarning? {
+        var urlRequest = request("api/share/privacy-check", token: token, method: "POST")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "repositoryFullName": repositoryFullName, "text": text,
+        ])
+        let (data, response): (Data, URLResponse)
+        do { (data, response) = try await URLSession.shared.data(for: urlRequest) }
+        catch { throw ShareAPIError.network }
+        switch (response as? HTTPURLResponse)?.statusCode {
+        case 200:
+            guard let body = try? JSONDecoder().decode(SharePrivacyWarning.self, from: data) else {
+                throw ShareAPIError.rejected("点検の結果を読み取れませんでした")
+            }
+            return body.isPublic && body.hit ? body : nil
+        case 401: throw ShareAPIError.unauthorized
+        default: throw ShareAPIError.rejected("点検できませんでした")
         }
     }
 
