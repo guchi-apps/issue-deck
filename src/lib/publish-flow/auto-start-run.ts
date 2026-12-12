@@ -17,7 +17,12 @@ import { publishWorkPullRequests } from "@/lib/publish-flow/decide";
 import { loadFixContext } from "@/lib/publish-flow/fix";
 import { fetchCompareCommits } from "@/lib/publish-flow/github";
 import { readAutoPublishSettings } from "@/lib/publish-flow/auto-settings";
-import { decideAutoPublish, type AutoPublishResult, type AutoPublishSettings } from "@/lib/publish-flow/auto-start";
+import {
+  decideAutoPublish,
+  sessionLastMovedAt,
+  type AutoPublishResult,
+  type AutoPublishSettings,
+} from "@/lib/publish-flow/auto-start";
 import { decidePublishIntent, type PublishIntent } from "@/lib/publish-flow/publish-intent";
 import { isSystemBranch } from "@/lib/system-branch";
 
@@ -33,13 +38,36 @@ async function starterHasAccess(userId: string, repositoryFullName: string): Pro
   return repository !== null;
 }
 
-/** 最後の作業の時刻。developの最新コミット・実装の開始・セッションの最後の報告のうち最も新しいもの */
-async function loadLastWorkAt(repositoryFullName: string, developCommittedAt: string | null): Promise<Date | null> {
-  const [run, session] = await Promise.all([
+/** セッションの最後の動きを求めるのに読む列（`sessionLastMovedAt`） */
+const SESSION_MOVEMENT_SELECT = {
+  issueNumber: true,
+  state: true,
+  activity: true,
+  activityAt: true,
+  stepSeenAt: true,
+  interruptedAt: true,
+  firstSeenAt: true,
+} as const;
+
+/** 最後の動きを見るセッションの件数。報告の新しい順に見るので、古い行まで全部は読まない */
+const LAST_WORK_SESSION_LIMIT = 50;
+
+/**
+ * 最後の作業の時刻。developの最新コミット・実装の開始・セッションの最後の動きのうち最も新しいもの。
+ * セッションは`lastReportedAt`ではなく最後の動きを見る（#6267。起動したままだと定期報告で常に新しくなるため）
+ */
+async function loadLastWorkAt(repositoryFullName: string, developCommittedAt: string | null, now: Date): Promise<Date | null> {
+  const [run, sessions] = await Promise.all([
     db.implementationRun.findFirst({ where: { repositoryFullName }, orderBy: { startedAt: "desc" }, select: { startedAt: true } }),
-    db.dispatchSession.findFirst({ where: { repositoryFullName }, orderBy: { lastReportedAt: "desc" }, select: { lastReportedAt: true } }),
+    db.dispatchSession.findMany({
+      where: { repositoryFullName },
+      orderBy: { lastReportedAt: "desc" },
+      take: LAST_WORK_SESSION_LIMIT,
+      select: SESSION_MOVEMENT_SELECT,
+    }),
   ]);
-  const times = [run?.startedAt ?? null, session?.lastReportedAt ?? null, developCommittedAt ? new Date(developCommittedAt) : null]
+  const sessionTimes = sessions.map((session) => sessionLastMovedAt(session, now));
+  const times = [run?.startedAt ?? null, ...sessionTimes, developCommittedAt ? new Date(developCommittedAt) : null]
     .filter((time): time is Date => time !== null && Number.isFinite(time.getTime()));
   return times.length > 0 ? new Date(Math.max(...times.map((time) => time.getTime()))) : null;
 }
@@ -134,7 +162,7 @@ async function evaluateRepository(
     db.publication.findFirst({ where: { activeKey: repositoryFullName }, select: { id: true } }),
     fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "main", ctx.token),
     fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "develop", ctx.token),
-    db.dispatchSession.findMany({ where: { repositoryFullName, state: "ALIVE" }, select: { issueNumber: true, lastReportedAt: true } }),
+    db.dispatchSession.findMany({ where: { repositoryFullName, state: "ALIVE" }, select: SESSION_MOVEMENT_SELECT }),
     settings.enabledByUserId ? starterHasAccess(settings.enabledByUserId, repositoryFullName) : Promise.resolve(false),
   ]);
   if (!developSha) throw new Error("developの先端を取得できません");
@@ -149,11 +177,11 @@ async function evaluateRepository(
   const decision = decideAutoPublish(settings, {
     developSha,
     workPullRequests,
-    lastWorkAt: await loadLastWorkAt(repositoryFullName, developCommittedAt),
+    lastWorkAt: await loadLastWorkAt(repositoryFullName, developCommittedAt, now),
     openWorkPullRequests: openDevelop
       .filter((pr) => !isReleaseHeadRef(pr.head.ref) && !isSystemBranch(pr.head.ref))
       .map((pr) => ({ number: pr.number, updatedAt: pr.updated_at ?? null })),
-    aliveSessions,
+    aliveSessions: aliveSessions.map((session) => ({ issueNumber: session.issueNumber, lastMovedAt: sessionLastMovedAt(session, now) })),
     activePublication: active !== null,
     openMainPullRequest: openMain[0]?.number ?? null,
     lastTriedSha,
