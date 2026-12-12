@@ -11,13 +11,13 @@ afterEach(() => {
   cleanup();
 });
 
-describe("MobileBottomNav（#1638でブランチと設定を入れ替え、#2631でAI使用量を足し、#2724でIssueとPRを外し、#2811でリリースを足した）", () => {
-  it("フッターはホーム・ブランチ・リリース・AI使用量の4つで、設定は出さない", () => {
+describe("MobileBottomNav（#1638でブランチと設定を入れ替え、#2631でAI使用量を足し、#2724でIssueとPRを外し、#2811でリリースを足し、#6249でAI使用量をリモートへ替えた）", () => {
+  it("フッターはホーム・公開・リリース履歴・リモートの4つで、設定は出さない", () => {
     render(<MobileBottomNav active="home" onSelect={vi.fn()} />);
 
     const labels = screen.getAllByRole("button").map((button) => button.textContent);
     // 中央の空文字は「+」（#5990）
-    expect(labels).toEqual(["ホーム", "公開", "", "リリース履歴", "AI使用量"]);
+    expect(labels).toEqual(["ホーム", "公開", "", "リリース履歴", "リモート"]);
   });
 
   // ラベルは画面名（「リリース履歴」）ではなく「リリース」（#2811）。1枠98pxに6文字は
@@ -28,6 +28,14 @@ describe("MobileBottomNav（#1638でブランチと設定を入れ替え、#2631
 
     screen.getByRole("button", { name: "リリース履歴" }).click();
     expect(onSelect).toHaveBeenCalledWith("release-history");
+  });
+
+  it("「リモート」タブを押すとリモートセッション画面のidを返す", () => {
+    const onSelect = vi.fn();
+    render(<MobileBottomNav active="home" onSelect={onSelect} />);
+
+    screen.getByRole("button", { name: "リモート" }).click();
+    expect(onSelect).toHaveBeenCalledWith("remote-sessions");
   });
 
   // 外した2つはホームのメニューから開く（`mobile-home-screen.tsx`）。ここへ戻すと、
@@ -79,7 +87,7 @@ describe("MobileBottomNavViewの手が要る件数バッジ（#5423）", () => {
     expect(branchTab.textContent).toContain("3");
     expect(screen.getByText("3").className).toContain("bg-amber-500");
     // 他のタブには付けない
-    expect(screen.getByRole("button", { name: "AI使用量" }).textContent).toBe("AI使用量");
+    expect(screen.getByRole("button", { name: "リモート" }).textContent).toBe("リモート");
   });
 
   it("未取得（null）・0件のときは数字を出さない", () => {
@@ -110,7 +118,7 @@ describe("MobileBottomNavViewの未確認リリースバッジ（#2951）", () =
     const badge = screen.getByText("4");
     expect(badge.className).toContain("bg-amber-500");
     // 他のタブには付けない
-    expect(screen.getByRole("button", { name: "AI使用量" }).textContent).toBe("AI使用量");
+    expect(screen.getByRole("button", { name: "リモート" }).textContent).toBe("リモート");
   });
 
   it("未取得（null）・0件のときは数字を出さない", () => {
@@ -217,9 +225,12 @@ describe("中央の「+」（#5990）", () => {
     expect(onOpenRemoteSessions).not.toHaveBeenCalled();
   });
 
-  it("起動中の本数をバッジに出す", () => {
+  it("起動中の本数は「+」ではなく「リモート」タブに出す（#6249）", () => {
     const { button } = setup({ remoteSessionCount: 2 });
-    expect(button.textContent).toBe("2");
+    expect(button.textContent).toBe("");
+    const tab = screen.getByRole("button", { name: "リモート（起動中のリモートセッションが2件あります）" });
+    expect(tab.textContent).toContain("2");
+    expect(screen.getByText("2").className).toContain("bg-emerald-600");
   });
 
   it("createDisabledでは押せない", () => {
