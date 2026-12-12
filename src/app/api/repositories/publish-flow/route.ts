@@ -85,7 +85,7 @@ async function handlePOST(request: NextRequest) {
                 text: typeof payload.text === "string" && payload.text.trim() !== "" ? payload.text.trim().slice(0, 2000) : null,
                 userId,
               })
-            : await confirmPublication(publicationId);
+            : await confirmPublication(publicationId, userId);
     if (!result.ok) return NextResponse.json({ error: "refused", message: result.message }, { status: result.status });
     // ブランチ作成や点検の依頼は応答を返してから進める
     if (action !== "cancel") after(() => withGithubApiFeature("publish_flow", () => advancePublication(result.publicationId)));

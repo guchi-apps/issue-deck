@@ -732,6 +732,22 @@ model AppSetting {
   // 15分に1回だけ走らせる。複数のpollerが同時に叩くため、条件付き更新で1台だけが取る
   privacyCommitWatchRanAt DateTime?
 
+  // 条件付きの自動公開（#6229）。新方式の公開フローへ切り替えた全リポジトリに共通の条件で、
+  // 巡回が「公開する」と同じ`startPublication`を呼ぶ。**ONにした人がその後の自動公開の承認者**になり、
+  // 開始した公開の`startedByUserId`もこの人にする。判定は`src/lib/publish-flow/auto-start.ts`
+  autoPublishEnabled          Boolean   @default(false)
+  // 未公開の作業PRがこの件数以上になったら公開する
+  autoPublishMinPending       Int       @default(5)
+  // 件数に満たなくても、最古の未公開PRのマージからこの時間が経てば公開する。0は使わない
+  autoPublishMaxWaitHours     Int       @default(24)
+  // 最後の作業（developへのマージ・実装の開始・セッションの報告）からこの時間は待つ。0は待たない
+  autoPublishIdleHours        Int       @default(3)
+  // develop向けのopenなPR・動いているセッションがある間は公開しない
+  autoPublishRequireNoWork    Boolean   @default(true)
+  // ONにした人と時刻（承認の根拠）。OFFにしたら両方null
+  autoPublishEnabledByUserId  String?   @db.VarChar(40)
+  autoPublishEnabledAt        DateTime?
+
   updatedAt DateTime @updatedAt
 }
 
@@ -3698,6 +3714,12 @@ model PublishFlowSetting {
   repositoryFullName String   @id @db.VarChar(191)
   enabled            Boolean  @default(false)
   updatedByUserId    String   @db.VarChar(40)
+  /// 自動公開（#6229）が最後に判定した時刻。巡回の間引きと排他に使う
+  autoLastSweepAt    DateTime?
+  /// 自動公開が最後に開始した公開のdevelopの先端。同じ先端からは開始し直さない
+  autoLastTriedSha   String?  @db.VarChar(40)
+  /// 直近の判定（`AutoPublishResult`のJSON）。公開画面の1行に出す
+  autoLastResult     Json?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 }
@@ -3751,6 +3773,8 @@ model Publication {
   waivedReviewTarget  String?   @db.VarChar(81)
   /// 全体レビューの失敗を自動でやり直した対象のhead（1回だけ）
   reviewRetriedSha    String?   @db.VarChar(40)
+  /// 自動公開（#6229）で開始したときの根拠（ONにした人と時刻・条件・判定時の件数と経過時間）。手動はnull
+  autoTrigger         Json?
   /// `advance`の排他
   lockedUntil         DateTime?
   createdAt           DateTime  @default(now())

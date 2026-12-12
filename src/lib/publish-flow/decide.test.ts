@@ -11,6 +11,7 @@ import {
   judgeVerification,
   parsePublishContents,
   parseSystemPullRequests,
+  publishWorkPullRequests,
   summarizeChecks,
   VERSION_RUN_GRACE_MS,
 } from "@/lib/publish-flow/decide";
@@ -137,6 +138,24 @@ describe("公開に含む変更とブランチ名", () => {
         "Merge pull request #22 from guchi-apps/dependabot/npm/x",
       ]),
     ).toEqual([21]);
+  });
+
+  it("自動公開の件数は「公開するPR」と同じ集合で数え、マージ時刻を添える（#6229）", () => {
+    const commits = [
+      { message: "Merge pull request #22 from guchi-apps/issue-20", committedAt: "2026-12-12T03:00:00Z" },
+      { message: "コミット", committedAt: "2026-12-12T02:30:00Z" },
+      { message: "Merge pull request #21 from guchi-apps/release-sync/main-abc", committedAt: "2026-12-12T02:00:00Z" },
+      { message: "Merge pull request #20 from guchi-apps/issue-18", committedAt: null },
+    ];
+    const messages = commits.map((c) => c.message);
+    const system = new Set(parseSystemPullRequests(messages));
+    const expected = parsePublishContents(messages).pullRequests.filter((n) => !system.has(n));
+    const work = publishWorkPullRequests(commits);
+    expect(work.map((w) => w.number)).toEqual(expected);
+    expect(work).toEqual([
+      { number: 20, mergedAt: null },
+      { number: 22, mergedAt: "2026-12-12T03:00:00Z" },
+    ]);
   });
 
   it("release/<番号>だけを新方式のブランチとし、自動マージの対象外にする", () => {

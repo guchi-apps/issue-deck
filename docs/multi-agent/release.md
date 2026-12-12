@@ -1750,6 +1750,19 @@ URLから消す。以前は左メニューの絞り込みと同じ`repos`で来�
   旧方式の本番復旧系列（デプロイ失敗の帯の「リリース完了まで進める」・既存PRからの復旧）を出さず、
   `POST /api/repositories/deploy-recovery-series`も拒む。再デプロイのボタンは残す
 
+### 条件付きの自動公開（#6229）
+
+本番反映待ちのPRが溜まっても、人が「公開する」を押すまで本番へ出ないため、**全リポジトリ共通の条件**で巡回が公開を開始できるようにした。設定は歯車の設定「自動化」の「自動公開」だけにあり（`AppSetting.autoPublish*`・`/api/settings/auto-publish`）、リポジトリごとの条件は持たない。対象は新方式へ切り替えたリポジトリ全部。
+
+- **発火の式**: 「(未公開の作業PRがN件以上 または 最古の未公開からH時間) かつ 最後の作業からM時間 かつ 作業中なし」。H・Mは0で「使わない／待たない」、「作業中なし」は設定で外せる。判定は純関数`decideAutoPublish`（`src/lib/publish-flow/auto-start.ts`）、材料の収集と開始は`runAutoPublishSweep`（`auto-start-run.ts`）で、`deploy-recovery-series/sweep`の`advance`の前に相乗りする
+- **件数の定義は公開の「公開するPR」と同じ**: `compare main...develop`の件名から`publishWorkPullRequests`（`decide.ts`。`parsePublishContents`から`parseSystemPullRequests`を除いたもの）で数える。公開画面の「未公開の変更」（`publishPendingChanges`）はブランチ画面の材料から作るため、取り込みの途中などで数がずれることがある。発火はサーバー側の数で決まり、公開画面の1行にもその数を出す
+- **作業中・最後の作業**: 作業中は、develop向けのopenなPR（リリース用・システムブランチを除く）と、`DispatchSession`がALIVEのセッション。最後の作業は、developの最新コミット（mainに無いもの）・`ImplementationRun.startedAt`・`DispatchSession.lastReportedAt`のうち最も新しい時刻。人の手元の作業は拾えない
+- **承認の根拠**: 自動公開をONにした人が承認者になり、開始した公開の`startedByUserId`もこの人にする。ONにした人と時刻は`autoPublishEnabledByUserId`・`autoPublishEnabledAt`に残し、条件の変更では書き換えない（OFF→ONでだけ書き換える）。開始した公開の`Publication.autoTrigger`に、根拠（ONにした人と時刻・条件・判定時の件数と経過時間・発火した条件・developの先端）を残す。開始の直前に、ONにした人がそのリポジトリへ今もアクセスできるかを確かめ、できなければ開始しない
+- **失効**: 自動公開がOFFになった、またはONにした人が変わったら、自動で始めた公開はmainへのマージ前に「あなたの番」（`confirm`）で止まる（`isAutoTriggerRevoked`。`tick`の冒頭と`runFinal`のマージ直前の2か所で見る）。「確認して公開を続ける」を押すと、押した人と時刻を`autoTrigger.confirmedAt`・`confirmedByUserId`に残して以後は失効を問わない。mainへマージした後の工程は止めない
+- **同じ内容では開始し直さない**: 開始したdevelopの先端を`PublishFlowSetting.autoLastTriedSha`に残す。中止・停止した公開と同じ先端では、developへ新しい変更が入るまで待つ
+- **間引きと結果**: 判定はリポジトリごとに10分に1回（`autoLastSweepAt`の条件付き更新で排他）。結果は`autoLastResult`に保存して公開画面に1行で出す。`wait`は条件を満たすのを待つ状態で、人の対応は要らない。`blocked`は人の対応が要る状態（ONにした人が不明・アクセスを失った・main向けPRが開いている・GitHubから取得できない）。一時的な取得の失敗は保存せず、次の判定でやり直す
+- 時間帯の制限（深夜は公開しない等）とリポジトリ単位の除外は持たない
+
 ## 読み込み中・取得失敗の表示（#5774）
 
 リリース関連の画面は、データが揃う前に完了後の状態を推測して出さない。取得に失敗したときは

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /** GitHubと記録を差し替えて、`advance`を最後まで通す。DBは1件の公開だけを持つ簡易な実装 */
 const world = vi.hoisted(() => ({
   publication: {} as Record<string, unknown>,
+  appSetting: null as Record<string, unknown> | null,
   events: [] as string[],
   /** 修正ジョブ（`job1`）の状態。期限切れは`TIMEOUT`＋`activeKey: null` */
   job: { status: "RUNNING", activeKey: "running", finishedAt: null } as { status: string; activeKey: string | null; finishedAt: Date | null },
@@ -90,6 +91,7 @@ vi.mock("@/lib/db", () => {
         return row;
       },
     },
+    appSetting: { findUnique: async () => world.appSetting },
     publicationEvent: { create: async ({ data }: { data: { message: string } }) => world.events.push(data.message) },
     publicationCheck: {
       findFirst: async () => null,
@@ -184,7 +186,7 @@ vi.mock("@/lib/deploy-recovery-series-run", () => ({
 vi.mock("@/lib/release-develop-sync-run", () => ({ ensureDevelopSync: async () => world.sync }));
 
 import { GithubApiError } from "@/lib/github/github-api-error";
-import { advanceActivePublications, advancePublication, answerPublication, cancelPublication } from "@/lib/publish-flow/advance";
+import { advanceActivePublications, advancePublication, answerPublication, cancelPublication, confirmPublication } from "@/lib/publish-flow/advance";
 import { applyReleaseFixReport, finishReleaseFixReportDelivery, progressFix } from "@/lib/publish-flow/fix";
 import { fileFollowUp, fileManualTasks, filePostRelease } from "@/lib/publish-flow/tasks";
 
@@ -213,6 +215,7 @@ beforeEach(() => {
     branches: {},
     tasks: [],
     issueState: "open",
+    appSetting: null,
     sync: { state: "synced" },
     openPrs: [],
     mergeable: true,
@@ -329,6 +332,24 @@ describe("advance", () => {
     expect(mocks.merge).not.toHaveBeenCalled();
 
     world.publication.confirmedIssues = "8";
+    await advancePublication("p1");
+    expect(mocks.merge).toHaveBeenCalledTimes(1);
+  });
+
+  it("自動で開始した公開は、自動公開がOFFになるとマージ前に止まり、確認すれば続く（#6229）", async () => {
+    world.publication.autoTrigger = { enabledByUserId: "u1", reason: "count" };
+    world.appSetting = { autoPublishEnabled: true, autoPublishEnabledByUserId: "u1" };
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ step: "version", status: "running" });
+
+    world.appSetting = { autoPublishEnabled: false, autoPublishEnabledByUserId: null };
+    pushVersionCommit();
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "your_turn", reasonKind: "confirm" });
+    expect(mocks.merge).not.toHaveBeenCalled();
+
+    expect(await confirmPublication("p1", "u2")).toMatchObject({ ok: true });
+    expect(world.publication.autoTrigger).toMatchObject({ confirmedByUserId: "u2" });
     await advancePublication("p1");
     expect(mocks.merge).toHaveBeenCalledTimes(1);
   });

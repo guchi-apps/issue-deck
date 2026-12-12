@@ -82,6 +82,8 @@ import {
   reviewFixRounds,
   spentFixCost,
 } from "@/lib/publish-flow/fix-decide";
+import { AUTO_TRIGGER_REVOKED_REASON, isAutoTriggerRevoked, readAutoTrigger, type AutoPublishTrigger } from "@/lib/publish-flow/auto-start";
+import { readAutoPublishSettings } from "@/lib/publish-flow/auto-settings";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import { filePostRelease } from "@/lib/publish-flow/tasks";
 import { fetchCompareCommitMessages, fetchRollbackRuns, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
@@ -523,6 +525,12 @@ async function runFinal(ctx: Context, publication: Publication, head: string, ba
   // マージの直前にmainが動いていないことを確かめる。GitHubはhead側しかSHAで守らない
   if ((await fetchMainHeadSha(ctx.owner, ctx.repo, ctx.token)) !== base) return "continue";
   if (!(await isPublishFlowEnabled(publication.repositoryFullName))) return stop(publication, "新方式が無効になったため、マージしません");
+  if (publication.autoTrigger != null) {
+    const latest = await db.publication.findUnique({ where: { id: publication.id }, select: { autoTrigger: true } });
+    if (isAutoTriggerRevoked(latest?.autoTrigger ?? null, await readAutoPublishSettings())) {
+      return stop(publication, AUTO_TRIGGER_REVOKED_REASON, "confirm");
+    }
+  }
   const merged = await mergePullRequest(ctx.owner, ctx.repo, prNumber, ctx.token, head);
   if (!merged.sha) return wait(publication);
   await recordDeployLaunchWatch({
@@ -825,6 +833,10 @@ async function resolveMainConflict(publication: Publication, head: string, base:
 
 async function tick(ctx: Context, publication: Publication): Promise<Tick> {
   if (publication.mergeSha) return runRelease(ctx, publication, publication.mergeSha);
+  // 自動で開始した公開（#6229）は、自動公開がOFFになったらmainへのマージ前に止めて人の確認を待つ
+  if (publication.autoTrigger != null && isAutoTriggerRevoked(publication.autoTrigger, await readAutoPublishSettings())) {
+    return stop(publication, AUTO_TRIGGER_REVOKED_REASON, "confirm");
+  }
   const prNumber = publication.pullRequestNumber;
   if (prNumber === null) return ensureBranchAndPullRequest(ctx, publication);
 
@@ -930,6 +942,15 @@ export type PublishActionResult = { ok: true; publicationId: string } | { ok: fa
 
 const refuse = (message: string, status = 409): PublishActionResult => ({ ok: false, status, message });
 
+/** 自動公開の根拠の要約（出来事の1行） */
+function describeAutoTrigger(trigger: AutoPublishTrigger): string {
+  const reason =
+    trigger.reason === "count"
+      ? `未公開 ${trigger.pending}件（${trigger.minPending}件以上）`
+      : `最古の未公開から ${Math.floor(trigger.oldestHours ?? 0)}時間（${trigger.maxWaitHours}時間以上）`;
+  return trigger.idleHours > 0 ? `${reason}・最後の作業から ${trigger.idleHours}時間以上` : reason;
+}
+
 /** 「公開する」。developの先端を固定して記録を作る（唯一の承認）。進めるのは呼び出し側が`advancePublication`で行う */
 /**
  * 「公開する」（唯一の承認）。`bump`は利用者が選んだ版の上げ方で、nullなら版上げworkflowが
@@ -939,6 +960,8 @@ export async function startPublication(
   repositoryFullName: string,
   userId: string,
   bump: BumpKind | null = null,
+  /** 自動公開（#6229）で開始するときの根拠。手動の「公開する」はnull */
+  autoTrigger: AutoPublishTrigger | null = null,
 ): Promise<PublishActionResult> {
   if (!supportsPublishFlow(repositoryFullName) || !(await isPublishFlowEnabled(repositoryFullName))) {
     return refuse("このリポジトリは新方式の公開フローが無効です");
@@ -970,12 +993,15 @@ export async function startPublication(
         frozenSha: develop,
         startedByUserId: userId,
         bumpKind: bump,
+        ...(autoTrigger ? { autoTrigger } : {}),
       },
     });
     await recordEvent(
       publication.id,
       "started",
-      `公開を開始しました（develop ${develop.slice(0, 7)}${bump ? `・版は${PUBLISH_BUMP_LABELS[bump]}` : ""}）`,
+      autoTrigger
+        ? `自動公開の条件を満たしたため公開を開始しました（develop ${develop.slice(0, 7)}・${describeAutoTrigger(autoTrigger)}）`
+        : `公開を開始しました（develop ${develop.slice(0, 7)}${bump ? `・版は${PUBLISH_BUMP_LABELS[bump]}` : ""}）`,
     );
     return { ok: true, publicationId: publication.id };
   } catch (error) {
@@ -1128,16 +1154,28 @@ export async function cancelPublication(publicationId: string, answer?: AnswerRe
 }
 
 /** `22.merge-confirm-required`を含む変更の確認。確認した時点で付いているIssueを記録する */
-export async function confirmPublication(publicationId: string): Promise<PublishActionResult> {
+export async function confirmPublication(publicationId: string, userId: string | null = null): Promise<PublishActionResult> {
   const publication = await db.publication.findUnique({ where: { id: publicationId } });
   if (!publication || publication.status !== "your_turn" || publication.reasonKind !== "confirm") {
     return refuse("確認を待っている公開がありません");
   }
   const targets = await loadConfirmTargets(publication);
+  // 自動公開の失効で止めた公開（#6229）は、確認した人と時刻を根拠に残して以後は失効を問わない
+  const trigger = publication.reason === AUTO_TRIGGER_REVOKED_REASON ? readAutoTrigger(publication.autoTrigger) : null;
   await db.publication.update({
     where: { id: publicationId },
-    data: { confirmedIssues: targets.join(","), status: "running", reason: null, reasonKind: null },
+    data: {
+      confirmedIssues: targets.join(","),
+      status: "running",
+      reason: null,
+      reasonKind: null,
+      ...(trigger ? { autoTrigger: { ...trigger, confirmedAt: new Date().toISOString(), confirmedByUserId: userId } } : {}),
+    },
   });
+  if (trigger) {
+    await recordEvent(publicationId, "confirmed", "自動公開がOFFになった後、確認して公開を続けます");
+    return { ok: true, publicationId };
+  }
   await recordEvent(publicationId, "confirmed", `確認して公開を続けます: ${targets.map((n) => `#${n}`).join("・")}`);
   return { ok: true, publicationId };
 }
