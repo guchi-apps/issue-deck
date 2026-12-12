@@ -6,6 +6,7 @@
 import { db } from "@/lib/db";
 import { isPushConfigured, sendPushNotification, type PushNotificationPayload } from "@/lib/notifications/push";
 import { notMutedWhere } from "@/lib/notifications/push-kinds";
+import { PUBLISH_DONE_TAG_PREFIX, PUBLISH_TAG_PREFIX } from "@/lib/notifications/stale-push";
 import { publishScreenHref } from "@/lib/publish-flow/branch";
 
 export type PublishPush = {
@@ -23,7 +24,14 @@ export function buildPublishPushPayload(push: PublishPush): PushNotificationPayl
     title: `${name}${version} ・ ${push.kind === "done" ? "公開が完了しました" : "あなたの番です"}`,
     body: push.kind === "done" ? "本番の稼働版を確認しました" : (push.reason?.split("\n")[0] ?? "公開の画面で理由を確認してください"),
     url: publishScreenHref(push.repositoryFullName),
-    tag: `publish:${push.publicationId}`,
+    // 公開完了は「あなたの番」とタグを分け、リリース履歴を開いたら閉じられるようにする（#6241）。
+    // `replaces`を添えて、完了の通知が同じ公開の「あなたの番」を置き換える動きは保つ
+    ...(push.kind === "done"
+      ? {
+          tag: `${PUBLISH_DONE_TAG_PREFIX}${push.publicationId}`,
+          replaces: `${PUBLISH_TAG_PREFIX}${push.publicationId}`,
+        }
+      : { tag: `${PUBLISH_TAG_PREFIX}${push.publicationId}` }),
   };
 }
 

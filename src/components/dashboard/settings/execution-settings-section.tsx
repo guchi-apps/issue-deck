@@ -24,6 +24,7 @@ import {
   StickySaveBar,
 } from "@/components/dashboard/settings/ai-model-layout";
 import { ReleaseReviewSettingsCard } from "@/components/dashboard/settings/release-review-settings-card";
+import { AutoPublishSettingsField } from "@/components/dashboard/settings/auto-publish-settings-field";
 import { PlanReviewAutoReflectField } from "@/components/dashboard/settings/plan-review-auto-reflect-field";
 import { CodeReviewRecommendField } from "@/components/dashboard/settings/code-review-recommend-field";
 import { ExecutionFlowOverview } from "@/components/dashboard/settings/execution-flow-overview";
@@ -1001,6 +1002,8 @@ export function ExecutionSettingsSection({
       <CodeReviewRecommendField />
 
       <PlanReviewAutoReflectField />
+
+      <AutoPublishSettingsField />
       </>}
     </div>
   );

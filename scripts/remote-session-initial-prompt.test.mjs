@@ -215,3 +215,16 @@ it('共通の指示を1本の`--append-system-prompt`で渡し、指示の受け
     rmSync(ctx.dir, { recursive: true, force: true });
   }
 });
+
+it('起票前の点検（#6225）のPreToolUseフックだけを--settingsで渡す', () => {
+  const ctx = setup();
+  try {
+    const r = launch(ctx);
+    const settings = JSON.parse(r.argv[r.argv.indexOf('--settings') + 1]);
+    expect(Object.keys(settings.hooks)).toEqual(['PreToolUse']);
+    expect(settings.hooks.PreToolUse[0].matcher).toBe('Bash');
+    expect(settings.hooks.PreToolUse[0].hooks[0].command).toMatch(/scripts\/privacy-gh-precheck-hook\.sh$/);
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+  }
+});

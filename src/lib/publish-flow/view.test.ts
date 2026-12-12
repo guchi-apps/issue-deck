@@ -6,6 +6,7 @@ const store = vi.hoisted(() => ({
   files: new Map<string, { kind: "found"; text: string } | { kind: "missing" } | { kind: "error"; status: number | null }>(),
   upsert: vi.fn(async () => ({})),
   publication: null as Record<string, unknown> | null,
+  appSetting: null as Record<string, unknown> | null,
   issues: [] as Record<string, unknown>[],
   questions: [] as Record<string, unknown>[],
   sessions: [] as Record<string, unknown>[],
@@ -21,6 +22,7 @@ vi.mock("@/lib/db", () => ({
     dispatchSession: { findMany: async () => store.sessions },
     repository: { findFirst: async () => ({ ownerLogin: "guchi-apps", name: "morrow", installation: { installationId: 1 } }) },
     publishFlowSetting: { upsert: store.upsert, findUnique: async () => ({ enabled: true }) },
+    appSetting: { findUnique: async () => store.appSetting },
   },
 }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: async () => "t" }));

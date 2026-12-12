@@ -179,6 +179,27 @@ export function parseSystemPullRequests(messages: readonly string[]): number[] {
   return [...new Set(numbers)].sort((a, b) => a - b);
 }
 
+/**
+ * 公開の「公開するPR」に出る作業PR（#6229）。`parsePublishContents`の`pullRequests`から
+ * `parseSystemPullRequests`を除いたものと同じ集合で、自動公開の件数もこれで数える（画面と発火の数を揃える）。
+ * `mergedAt`はマージコミットの時刻（取れなければnull）
+ */
+export function publishWorkPullRequests(
+  commits: readonly { message: string; committedAt: string | null }[],
+): { number: number; mergedAt: string | null }[] {
+  const messages = commits.map((commit) => commit.message);
+  const system = new Set(parseSystemPullRequests(messages));
+  const work = new Set(parsePublishContents(messages).pullRequests.filter((number) => !system.has(number)));
+  const mergedAt = new Map<number, string | null>();
+  for (const commit of commits) {
+    const merge = MERGE_SUBJECT.exec(commit.message);
+    if (!merge) continue;
+    const number = Number(merge[1]);
+    if (work.has(number) && !mergedAt.has(number)) mergedAt.set(number, commit.committedAt);
+  }
+  return [...work].sort((a, b) => a - b).map((number) => ({ number, mergedAt: mergedAt.get(number) ?? null }));
+}
+
 /** 公開に含む変更を、mainに無いコミットの件名から拾う。作業Issueはブランチ名`issue-<番号>`から読む */
 export function parsePublishContents(messages: readonly string[]): { pullRequests: number[]; issues: number[] } {
   const pullRequests = new Set<number>();

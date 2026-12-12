@@ -113,6 +113,57 @@ describe("usePushNotificationCleanup", () => {
     await waitFor(() => expect(done.close.mock.calls.length).toBeGreaterThan(beforeReturn));
   });
 
+  describe("リリース履歴を開いたとき（#6241）", () => {
+    it("公開完了の通知を閉じ、「あなたの番」は残す", async () => {
+      const done = makeNotification("publish-done:p1");
+      const yourTurn = makeNotification("publish:p2");
+      setupServiceWorker([done, yourTurn]);
+
+      renderHook(() =>
+        usePushNotificationCleanup({ issues: [], pullRequests: [], releaseHistoryViewed: true }),
+      );
+
+      await waitFor(() => expect(done.close).toHaveBeenCalled());
+      expect(yourTurn.close).not.toHaveBeenCalled();
+    });
+
+    it("開いたまま届いた通知は、Issue一覧の再取得では閉じない", async () => {
+      const notifications: ReturnType<typeof makeNotification>[] = [];
+      setupServiceWorker(notifications);
+      const getNotifications = vi.spyOn(notifications, "map");
+
+      const { rerender } = renderHook(
+        ({ issues }) =>
+          usePushNotificationCleanup({ issues, pullRequests: [], releaseHistoryViewed: true }),
+        { initialProps: { issues: [makeIssue()] } },
+      );
+      await waitFor(() => expect(getNotifications).toHaveBeenCalled());
+
+      const arrived = makeNotification("publish-done:p1");
+      notifications.push(arrived);
+      const before = getNotifications.mock.calls.length;
+      rerender({ issues: [makeIssue()] });
+      await waitFor(() => expect(getNotifications.mock.calls.length).toBeGreaterThan(before));
+      expect(arrived.close).not.toHaveBeenCalled();
+    });
+
+    it("裏に回っているあいだは閉じず、表に戻ったら閉じる", async () => {
+      const done = makeNotification("publish-done:p1");
+      setupServiceWorker([done]);
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+
+      renderHook(() =>
+        usePushNotificationCleanup({ issues: null, pullRequests: null, releaseHistoryViewed: true }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(done.close).not.toHaveBeenCalled();
+
+      visibility.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(done.close).toHaveBeenCalled());
+    });
+  });
+
   describe("iOSアプリ内", () => {
     it("確認待ちが解けた通知だけをネイティブの通知センターから消す", async () => {
       const postMessage = setupNativeApp(["check-user:2195", "check-user:2196", "test"]);

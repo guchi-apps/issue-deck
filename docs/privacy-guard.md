@@ -9,6 +9,7 @@
 | --- | --- | --- |
 | 起票前の点検 | Issue作成ダイアログで入力が止まってから1.2秒後（公開リポジトリのみ） | ダイアログ内の警告。**作成は止めない** |
 | 起票前の点検（共有画面。#6214） | iOSの共有画面で「作成」を押したとき（公開リポジトリのみ。`POST /api/share/privacy-check`） | 該当すれば作らずに警告を出し、ボタンを「このまま作成」に変える。直して押すと点検し直す。点検に失敗したときはそのまま作る |
+| 起票前の点検（リモートセッション。#6225） | Claude Codeが`gh issue`/`gh pr`の`create`・`comment`・`edit`を実行する直前（`PreToolUse`フック。公開リポジトリのみ。`POST /api/dispatch/privacy/precheck`） | 該当すれば承認プロンプトで会話している本人に確認を求める（許可すれば作る）。点検に失敗したときはそのまま通す |
 | 投稿時の点検 | Webhook（`issues`の`opened`/`edited`、`issue_comment`の`created`/`edited`） | `PrivacyFinding`に記録し、新しく要確認になったらPush通知（種類`privacy`） |
 | 一括点検 | 設定画面の「点検を始める」 | 同じ一覧に出す（Push通知はしない） |
 
@@ -68,6 +69,7 @@ Issue・コメントと同じ語で、**コミットメッセージと差分の�
 - **「問題なし」はコミットを作り直しても効く。** 該当のキーはリポジトリ×場所（パスか`message`）×語×正規化した該当行で、SHAを含めない。誤検知を「問題なし」にすれば次からpushを止めない。`--no-verify`は案内しない（常用されると点検の意味が無くなる）
 - 照合は追加行だけ（削除行・文脈行は公開内容を増やさない）。マージは`--diff-merges=dense-combined`で、競合解消でだけ入った行も拾う（`git log -p`の既定はマージの差分を出さない）
 - 履歴の一括点検は一時ディレクトリへ`git clone --mirror`する。PRのコミット（`refs/pull/*`）とタグはGitHub上で公開されたままなので対象に含める。**履歴は書き換えない**（報告だけ）
+- 1コミットの差分が受け口の上限（16MB）を超える場合（依存ライブラリ一式のコミットなど）は、ファイルの区切りで分けて送る（`scripts/lib/privacy-split-patch.awk`）。一時的な接続失敗は再試行する（#6218）
 - 公開済みのコミットは追いコミットでは消えない。直すには履歴の書き換えが要り、それは本人が判断する
 - Jevの判定はコミットには掛けない（コードの差分で誤検知が多く、回数も膨らむ）
 - issue-deckへ届かない・未登録・非公開のリポジトリではpushを止めない（警告だけ）。点検自体の不具合でpushできないときは`ISSUE_DECK_PRIVACY_HOOK=off`で飛ばせる
@@ -82,6 +84,8 @@ cd ~/apps/issue-deck && scripts/install-privacy-git-hook.sh --check   # 未設�
 ```
 
 pre-pushの点検には`jq`と`~/.config/issue-deck/dispatch.env`が要る（`jq`が無いと点検せずに通す）。履歴の一括点検はさらに`gh`とbash 4以降（`mapfile`）が要るので、macOSの`/bin/bash`（3.2）では動かない。1台で流せば足りるため、サブPCで実行する。
+
+Mac miniでもPATHが短いとmacOS標準のbash 3.2が選ばれる。3.2は`$x）`の全角文字まで変数名と解釈し、`set -u`のもとでは`unbound variable`で落ちるため、点検のスクリプトでは全角文字の直前の変数を`${x}）`と書く（`scripts/privacy-git-hook.test.mjs`が確かめる。#6218）。
 
 `git config --global core.hooksPath`を`~/.config/issue-deck/git-hooks`へ向け、gitの全種類のフックの中継を置く。`core.hooksPath`を設定すると各リポジトリの`.git/hooks/`が読まれなくなるため、中継が`.git/hooks/<名前>`（git-lfsなどが入れるもの）を呼び直す。別の場所へ`core.hooksPath`が設定済みなら上書きせずに止まる。
 
@@ -118,4 +122,15 @@ pre-pushの点検には`jq`と`~/.config/issue-deck/dispatch.env`が要る（`jq
 - 新着の点検で見落とすもの（上の「新着の点検」）
 - PR本文（Webhookの`pull_request`を受けていない）。PRの会話のコメントは`issue_comment`で届くので点検する
 - Slack起案（Chatの確認カード`confirm_issue`・`confirm_epic`の唯一の利用者。アプリ内チャットは#4743で廃止）の起票前の警告。使っていないため点検を足さず、廃止する（#6224）。作成後の投稿時の点検では拾える
-- リモートセッション（Claude Codeアプリでの会話からの`gh issue create`）の起票前の警告（#6225）。作成後の投稿時の点検では拾える
+- 実装セッション（Issueごとのセッション）の`gh issue create`・`gh issue comment`の起票前の点検。人が会話していないため、承認プロンプトで止めると作業が止まる。作成後の投稿時の点検で拾う
+- `gh api`での投稿（リモートセッションのフックは`gh issue`/`gh pr`だけを見る）
+
+## リモートセッションの起票前の点検（#6225）
+
+リモートセッション（Claude Codeアプリでの会話。`scripts/start-remote-session.sh`が起こす）には、`--settings`で`PreToolUse`（matcher: `Bash`）のフック`scripts/privacy-gh-precheck-hook.sh`だけを渡す。
+
+- 対象は`gh issue`/`gh pr`の`create`・`comment`・`edit`。リポジトリは`--repo`/`-R`、無ければ作業ディレクトリのoriginから引く
+- 送るのは**コマンド文字列そのもの**（`--body-file -`のヒアドキュメントもここに入る）と、`--body-file <パス>`の中身。本文だけを切り出さないのは、シェルの引用を解く処理をホストに持たせないため（タイトルも一緒に点検できる）
+- 照合はサーバー内（`POST /api/dispatch/privacy/precheck`。`DISPATCH_SECRET`）。**返すのは分類・件数・AIの確率だけ**で、語・抜粋は返さない（フックの出力はClaude Codeの転記に残る）。`PrivacyFinding`には記録しない（作られればWebhookが記録する）
+- 該当すれば`permissionDecision: "ask"`を返す。auto modeでも承認プロンプトが出て、Remote Controlならアプリ側で本人が許可・拒否する。**止めきらない**のは誤検知で作業が止まらないようにするため。拒否すればエージェントは書き直して出し直す
+- issue-deckへ届かない・未登録・非公開のリポジトリ・`jq`が無いときは通す。`ISSUE_DECK_PRIVACY_HOOK=off`で飛ばせる（pre-pushと共通）

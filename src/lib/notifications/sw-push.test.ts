@@ -24,6 +24,8 @@ async function dispatchPush(options: {
   payload: unknown | "unreadable";
   /** 表示中のウィンドウがあるか */
   visible: boolean;
+  /** `getNotifications()`の差し替え */
+  getNotifications?: ShowNotification;
 }): Promise<ShowNotification> {
   const showNotification = vi.fn(async () => {});
   const listeners = new Map<string, (event: unknown) => void>();
@@ -34,7 +36,7 @@ async function dispatchPush(options: {
     },
     skipWaiting: () => {},
     location: { origin: "https://example.test" },
-    registration: { showNotification },
+    registration: { showNotification, getNotifications: options.getNotifications },
     clients: {
       claim: async () => {},
       matchAll: async () => [
@@ -104,6 +106,19 @@ describe("public/sw.js のpushハンドラ", () => {
     expect(showNotification).toHaveBeenCalledTimes(1);
     expect(showNotification.mock.calls[0][0]).toBe("IssueDeckのテスト通知");
     expect(showNotification.mock.calls[0][1]).toMatchObject({ tag: "test" });
+  });
+
+  it("replacesがあれば、そのタグの通知を閉じる（#6241）", async () => {
+    const old = { close: vi.fn() };
+    const getNotifications = vi.fn(async () => [old]);
+    const showNotification = await dispatchPush({
+      payload: { title: "公開が完了しました", tag: "publish-done:p1", replaces: "publish:p1" },
+      visible: false,
+      getNotifications,
+    });
+    expect(showNotification).toHaveBeenCalledTimes(1);
+    expect(getNotifications).toHaveBeenCalledWith({ tag: "publish:p1" });
+    expect(old.close).toHaveBeenCalled();
   });
 
   it("中身を読めない通知でも、既定の文面で出す（無言で捨てない）", async () => {

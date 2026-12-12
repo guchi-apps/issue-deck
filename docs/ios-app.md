@@ -124,6 +124,8 @@
 
 **済んだ通知は、アプリでダッシュボードを開いたとき・前面へ戻ったときに通知センターから消す**（#4921）。APNsの通知はService Workerを通らないため、Web Push用の掃除（`registration.getNotifications()`。#2407）では消えず、確認待ちを片付けても残り続けていた。`src/hooks/use-push-notification-cleanup.ts`がアプリ内（UAに`IssueDeckIOS`）では`issueDeckPush`の`deliveredTags`／`removeDelivered`を使い、済みかどうかは同じ`selectStalePushTags`で判定する。照合の鍵は`aps.thread-id`（＝Web Pushのタグ）で、Swift側は`threadIdentifier`が一致する通知を`removeDeliveredNotifications`で消す。この操作を持たない古いビルドでは失敗するので、何もしない（従来どおり残る）。
 
+公開完了の通知（`thread-id`は`publish-done:<公開ID>`）は、「リリース履歴」を開いたときに消す（#6241）。完了の通知が「あなたの番」を置き換えられるよう、`apns-collapse-id`は`publish:<公開ID>`のままにしてある。
+
 `isPushConfigured()`はVAPIDまたはAPNsのどちらかが設定済みで真。Apple Developerでの鍵発行・App IDのPush Notifications有効化・`.env`への登録は本人の手作業（`71.manual-step`）。
 
 ### 設定 > 通知からのオン・オフ（#4275）

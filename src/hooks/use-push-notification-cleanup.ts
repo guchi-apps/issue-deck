@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 import { isNativeApp, NATIVE_PUSH_REFRESH_EVENT, nativePushBridge } from "@/lib/native-push";
-import { selectStalePushTags } from "@/lib/notifications/stale-push";
+import { selectStalePushTags, selectViewedReleaseTags } from "@/lib/notifications/stale-push";
 import { SERVICE_WORKER_PATH } from "@/lib/push-client";
 import type { Issue } from "@/types/issue";
 import type { PullRequestSummary } from "@/types/pull-request";
@@ -22,6 +22,10 @@ import type { PullRequestSummary } from "@/types/pull-request";
  * **`register`はしない。** Service Workerを登録するのは設定画面だけで（`use-push-delivery.ts`と
  * 同じ作法）、通知を使わない人にも常駐するものを増やさない。登録が無ければ表示中の通知も
  * 無いので、そのまま何もせずに終わる。
+ *
+ * **公開完了の通知は、リリース履歴を開いたら閉じる**（#6241）。開いた時点と表示に戻った時点
+ * だけで見る。Issue一覧の再取得に合わせると、開きっぱなしの画面で届いた知らせが
+ * 読む前に消える。
  *
  * **閉じられるのはこの端末の通知だけ。** 他の端末に出ているものは、その端末で画面を開くまで
  * 残る——Web Pushの購読は`userVisibleOnly: true`で作っており、「閉じるだけのpush」は
@@ -82,10 +86,39 @@ export type UsePushNotificationCleanupInput = {
   pullRequests: readonly PullRequestSummary[] | null;
   /** PR一覧の取得に失敗したリポジトリ。そこのPRは判断材料が無いので触らない */
   failedRepositories?: readonly string[];
+  /** 「リリース履歴」画面を表示していて、一覧を取得できている */
+  releaseHistoryViewed?: boolean;
 };
 
 export function usePushNotificationCleanup(input: UsePushNotificationCleanupInput): void {
-  const { issues, pullRequests, failedRepositories } = input;
+  const { issues, pullRequests, failedRepositories, releaseHistoryViewed = false } = input;
+
+  useEffect(() => {
+    if (!releaseHistoryViewed) return;
+    let cancelled = false;
+
+    const sweep = async () => {
+      // 裏に回っているタブ・アプリでは、まだ見ていない
+      if (document.visibilityState !== "visible") return;
+      const displayed = await readDisplayedNotifications();
+      if (cancelled || displayed === null) return;
+      const viewed = new Set(selectViewedReleaseTags(displayed.tags));
+      if (viewed.size > 0) await displayed.close(viewed);
+    };
+    const run = () => {
+      void sweep().catch(() => {});
+    };
+
+    run();
+    document.addEventListener("visibilitychange", run);
+    window.addEventListener(NATIVE_PUSH_REFRESH_EVENT, run);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", run);
+      window.removeEventListener(NATIVE_PUSH_REFRESH_EVENT, run);
+    };
+  }, [releaseHistoryViewed]);
 
   useEffect(() => {
     let cancelled = false;

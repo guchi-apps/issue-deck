@@ -40,7 +40,6 @@ model User {
   releaseCheckTargets               ReleaseCheckTarget[]
   releaseChecks                     ReleaseCheck[]
   releaseCheckLines                 ReleaseCheckLine[]
-  chatConversations                 ChatConversation[]
 }
 
 // --- GitHub App 連携 ---
@@ -731,6 +730,22 @@ model AppSetting {
   // 公開リポジトリの新着コミットの点検（#6219）を最後に始めた時刻。pollerの`claim`に相乗りして
   // 15分に1回だけ走らせる。複数のpollerが同時に叩くため、条件付き更新で1台だけが取る
   privacyCommitWatchRanAt DateTime?
+
+  // 条件付きの自動公開（#6229）。新方式の公開フローへ切り替えた全リポジトリに共通の条件で、
+  // 巡回が「公開する」と同じ`startPublication`を呼ぶ。**ONにした人がその後の自動公開の承認者**になり、
+  // 開始した公開の`startedByUserId`もこの人にする。判定は`src/lib/publish-flow/auto-start.ts`
+  autoPublishEnabled          Boolean   @default(false)
+  // 未公開の作業PRがこの件数以上になったら公開する
+  autoPublishMinPending       Int       @default(5)
+  // 件数に満たなくても、最古の未公開PRのマージからこの時間が経てば公開する。0は使わない
+  autoPublishMaxWaitHours     Int       @default(24)
+  // 最後の作業（developへのマージ・実装の開始・セッションの報告）からこの時間は待つ。0は待たない
+  autoPublishIdleHours        Int       @default(3)
+  // develop向けのopenなPR・動いているセッションがある間は公開しない
+  autoPublishRequireNoWork    Boolean   @default(true)
+  // ONにした人と時刻（承認の根拠）。OFFにしたら両方null
+  autoPublishEnabledByUserId  String?   @db.VarChar(40)
+  autoPublishEnabledAt        DateTime?
 
   updatedAt DateTime @updatedAt
 }
@@ -2498,91 +2513,8 @@ model DeployLaunchWatch {
   @@index([state, mergedAt])
 }
 
-// --- IssueDeck Chat（#3975） ---
-
-/// 会話型の操作入口の1会話。`context`は「それ」「直して」を解釈する直前の対象と、実行した操作の記録
-/// （`src/lib/chat/types.ts`の`ChatContext`）。クライアントの申告ではなくサーバー側のこの値を信用する。
-model ChatConversation {
-  id         String    @id @default(cuid())
-  userId     String
-  title      String    @db.VarChar(120)
-  repo       String?   @db.VarChar(200)
-  context    Json      @default("{}")
-  /// 合意・未解決の質問・調査時点の状態（`ChatMemory`）。許可範囲の根拠には使わない（#4047）
-  memory     Json      @default("{}")
-  /// 検索用の「owner/repo#番号 」の連結（対象・実行記録・発言に出た番号）
-  refsText   String    @default("") @db.Text
-  /// 複数端末・再送での上書き消失を防ぐ楽観ロック。更新のたびに増やす
-  version    Int       @default(0)
-  /// アーカイブ済みの時刻。削除でも実行停止でもなく、一覧から外すだけ
-  archivedAt DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-
-  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  messages ChatMessage[]
-  runs     ChatRun[]
-
-  @@index([userId, archivedAt, updatedAt])
-}
-
-/// 会話の1発言。`cards`は状態・確認・結果カードのJSON、`confirmState`は確認カードを含む発言だけが持つ
-/// （`pending`→`done`/`cancelled`）。**実行は`pending`→`done`へ更新できた1回だけ**で、二重実行を防ぐ。
-model ChatMessage {
-  id              String   @id @default(cuid())
-  conversationId  String
-  role            String   @db.VarChar(16)
-  text            String   @db.Text
-  cards           Json     @default("[]")
-  confirmState    String?  @db.VarChar(16)
-  /// クライアントが発言ごとに振るID。再送・複数端末の重複送信で二重登録しないための冪等キー（ユーザー発言だけ）
-  clientMessageId String?  @db.VarChar(64)
-  createdAt       DateTime @default(now())
-
-  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-
-  @@unique([conversationId, clientMessageId])
-  @@index([conversationId, createdAt])
-}
-
-/// サブPCのCodex CLIで回答を作っている途中の発言（#4109）。発言の保存と回答の生成を分け、
-/// 画面の再読込後も「回答中」を戻せるようにする。**状態の正はこの行**で、モデル1回ぶんの呼び出しは
-/// `DispatchJob`（`CHAT_TURN`）として積み、その本文（`stepRequest`）と結果（`stepResult`）をここで受け渡す。
-model ChatRun {
-  id                 String    @id @default(cuid())
-  conversationId     String
-  /// 回答を待っている発言。1発言につき1回まで
-  userMessageId      String    @unique
-  /// `running` / `succeeded` / `failed` / `interrupted`
-  status             String    @db.VarChar(16)
-  /// 画面に出す途中経過（「サブPCの受け取り待ち」「Codexで回答中（2手目）」など）
-  phase              String    @default("") @db.VarChar(200)
-  /// 実際に使った実行先（`codex-cli`）。OpenAI APIの利用と区別するために残す
-  provider           String    @db.VarChar(32)
-  model              String?   @db.VarChar(64)
-  /// 失敗の種別（`describeUnavailable`のkind）。成功時はnull
-  failureKind        String?   @db.VarChar(32)
-  /// いま待っている`CHAT_TURN`ジョブ
-  currentJobId       String?   @db.VarChar(32)
-  /// そのジョブで渡すプロンプト（system・messages・schema・model）。結果を受け取ったら消す
-  stepRequest        Json?
-  /// サブPCが返した最終メッセージ（構造化出力のJSON文字列）
-  stepResult         String?   @db.Text
-  /// サブPCが返した失敗の種別（`not_logged_in`・`usage_limit`など）
-  stepError          String?   @db.VarChar(32)
-  assistantMessageId String?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-
-  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-
-  @@index([conversationId, status])
-  @@index([currentJobId])
-}
-
 /// アプリ内AI（要約・検索・文章整理など）をサブPCのCodex CLIで動かしている途中の1回ぶん（#5067）。
-/// 受け渡しはチャット調査と同じ`CHAT_TURN`ジョブで行い、プロンプトと結果だけをここに置く
-/// （`ChatRun`は会話への外部キーが必須なため流用しない）。結果を受け取ったら行ごと消す。
+/// 受け渡しは`CHAT_TURN`ジョブで行い、プロンプトと結果だけをここに置く。結果を受け取ったら行ごと消す。
 model AppAiCodexRun {
   id           String   @id @default(cuid())
   /// 呼び出した機能（`ClaudeApiFeature`）。使用量を機能別に記録するために持つ
@@ -3467,53 +3399,6 @@ model SessionInputStash {
   @@index([expiresAt])
 }
 
-/// Slackの`#アプリissue起案`への依頼（#4454）。依頼単位は親投稿の`teamId + channelId + parentTs`で一意。
-/// 対象リポジトリ（`selectedRepo`）が確定するまでIssueは作らない。確認カード（`proposal`）の実行は
-/// `confirmState`を`pending`→`done`へ条件付きで更新できた1回だけ。
-model SlackIntakeRequest {
-  id             String   @id @default(cuid())
-  teamId         String   @db.VarChar(32)
-  channelId      String   @db.VarChar(32)
-  parentTs       String   @db.VarChar(32)
-  /// 依頼者のSlackユーザーID。bot返信の宛先（`<@ID>`）
-  slackUserId    String   @db.VarChar(32)
-  /// 対応するIssueDeckのユーザー
-  userId         String
-  /// 元投稿のpermalink。起案したIssue本文へ入れ、重複確認の検索語にも使う
-  permalink      String?  @db.Text
-  /// 正規化した依頼本文（添付名を含む）
-  text           String   @db.Text
-  /// 選択UIで確定した`owner/repo`。**処理の正本**
-  selectedRepo   String?  @db.VarChar(200)
-  /// `received`（受付・ack前に保存）/ `resuming`（「再開」受付）/ `awaiting_repo` / `investigating` / `awaiting_confirm` / `done` / `failed`
-  status         String   @db.VarChar(24)
-  /// 失敗した段階と理由（再開方法の案内用）
-  failure        String?  @db.Text
-  conversationId String?
-  /// 調査が返したIssue案（`confirm_issue`カード）
-  proposal       Json?
-  /// `pending` / `queued` / `processing` / `reply_pending`（Issue作成済み・Slack結果返信だけ未送信。#4527）/ `done` / `cancelled`
-  confirmState   String?  @db.VarChar(16)
-  /// 起案・再利用したIssue（先頭が元のIssue）。`[{repo, number, role}]`
-  issues         Json     @default("[]")
-  /// 選択UIを出したBot投稿のts（対象確認の質問を出したBot投稿のts）
-  selectorTs     String?  @db.VarChar(32)
-  /// 対象リポジトリの判定根拠（明示・名称一致・AI判別・利用者の回答。#4527）。処理記録として残す
-  targetBasis    String?  @db.Text
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  @@unique([teamId, channelId, parentTs])
-}
-
-/// 処理済みのSlackイベント／操作の鍵。再送・連打・併存での二重処理を防ぐ（#4454）。
-model SlackProcessedEvent {
-  eventKey  String   @id @db.VarChar(160)
-  /// スレッド返信などイベント自身の`message_ts`
-  messageTs String?  @db.VarChar(32)
-  createdAt DateTime @default(now())
-}
-
 // 親子Issueの実行計画（#4535）。
 //
 // **計画の正はここで、Issue本文は人向けの写し。** 版ごとの内容は`ExecutionPlanVersion`の
@@ -3698,6 +3583,12 @@ model PublishFlowSetting {
   repositoryFullName String   @id @db.VarChar(191)
   enabled            Boolean  @default(false)
   updatedByUserId    String   @db.VarChar(40)
+  /// 自動公開（#6229）が最後に判定した時刻。巡回の間引きと排他に使う
+  autoLastSweepAt    DateTime?
+  /// 自動公開が最後に開始した公開のdevelopの先端。同じ先端からは開始し直さない
+  autoLastTriedSha   String?  @db.VarChar(40)
+  /// 直近の判定（`AutoPublishResult`のJSON）。公開画面の1行に出す
+  autoLastResult     Json?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 }
@@ -3751,6 +3642,8 @@ model Publication {
   waivedReviewTarget  String?   @db.VarChar(81)
   /// 全体レビューの失敗を自動でやり直した対象のhead（1回だけ）
   reviewRetriedSha    String?   @db.VarChar(40)
+  /// 自動公開（#6229）で開始したときの根拠（ONにした人と時刻・条件・判定時の件数と経過時間）。手動はnull
+  autoTrigger         Json?
   /// `advance`の排他
   lockedUntil         DateTime?
   createdAt           DateTime  @default(now())

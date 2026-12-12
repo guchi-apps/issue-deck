@@ -22,8 +22,8 @@ import { notifyDispatchHostWake } from "@/lib/dispatch/wake-notify";
  * サブPC側は`mode`を付けない単発実行（#4109から対応済み）で、画像があるときだけ`--image`で添付する（#5068）。
  *
  * **画像はDBに書かない**（#5068）。待っているこのプロセスのメモリ（実行IDごとのMap）に置き、サブPCが
- * `GET /api/dispatch/chat-turn`で取りに来たときだけ渡す。実行が終われば必ず消す。チャット調査のセッション
- * （`findChatCodexSession`）と同じく、待ち手と受け口が同じプロセスにいる前提。
+ * `GET /api/dispatch/chat-turn`で取りに来たときだけ渡す。実行が終われば必ず消す。
+ * 待ち手と受け口が同じプロセスにいる前提。
  *
  * 失敗は`AppAiCodexError`として投げ、**どの失敗でもClaudeへ戻さない**。呼び出し元の`catch`が
  * `error.message`をそのまま画面へ返すので、原因（オフライン・未ログイン・枠超過など）が利用者に見える。

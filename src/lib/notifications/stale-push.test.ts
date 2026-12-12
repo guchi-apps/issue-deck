@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { selectStalePushTags } from "@/lib/notifications/stale-push";
+import { selectStalePushTags, selectViewedReleaseTags } from "@/lib/notifications/stale-push";
 import type { Issue } from "@/types/issue";
 import type { PullRequestSummary } from "@/types/pull-request";
 
@@ -144,5 +144,19 @@ describe("selectStalePushTags", () => {
         pullRequests: [makePullRequest()],
       }),
     ).toEqual(["check-user:2196", "release-merge:guchi-apps/issue-deck#901"]);
+  });
+});
+
+describe("selectViewedReleaseTags", () => {
+  it("公開完了と、同じ公開に残った「あなたの番」だけを返す（#6241）", () => {
+    expect(
+      selectViewedReleaseTags([
+        "publish-done:p1",
+        "publish:p1",
+        "publish:p2",
+        "check-user:2195",
+        "release-merge:guchi-apps/issue-deck#900",
+      ]),
+    ).toEqual(["publish-done:p1", "publish:p1"]);
   });
 });
