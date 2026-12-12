@@ -23,6 +23,7 @@ import {
   type AutoPublishResult,
   type AutoPublishSettings,
 } from "@/lib/publish-flow/auto-start";
+import { checksAutoPublishUsage, describeAutoPublishUsageBlock, loadAutoPublishUsage } from "@/lib/publish-flow/auto-start-usage";
 import { decidePublishIntent, type PublishIntent } from "@/lib/publish-flow/publish-intent";
 import { isSystemBranch } from "@/lib/system-branch";
 
@@ -191,6 +192,12 @@ async function evaluateRepository(
   if (!decision) return { result: { kind: "wait", message: "自動公開はOFFです", at: now.toISOString(), pending: 0, oldestHours: null, idleForHours: null }, startedId: null, triedSha: null };
   const { trigger, ...result } = decision;
   if (decision.kind !== "start" || !trigger || !settings.enabledByUserId) return { result, startedId: null, triedSha: null };
+
+  // 使用枠は開始する直前にだけ確かめる（取得が推論を1回送るため）。見送りは試した内容に数えず、次の判定でやり直す
+  if (checksAutoPublishUsage(settings)) {
+    const block = describeAutoPublishUsageBlock(settings, await loadAutoPublishUsage(), now);
+    if (block) return { result: { ...result, kind: "wait", message: `待機中 — ${block}` }, startedId: null, triedSha: null };
+  }
 
   const started = await startPublication(repositoryFullName, settings.enabledByUserId, null, trigger);
   if (!started.ok) {
