@@ -44,6 +44,8 @@
 #                                       （既定 ~/apps/issue-deck-worktrees/.plan-reviews）
 #   ISSUE_DECK_PLAN_REVIEW_TIMEOUT_SECONDS
 #                                       1本のレビューに被せる上限秒数（既定1800・0で無効）
+#   ISSUE_DECK_PLAN_REVIEW_JOB_ID       ジョブID（pollerが渡す）。レビューが異常終了したら
+#                                       `report-plan-review-failure.sh`がこのジョブを失敗にする（#6293）
 #   ISSUE_DECK_SHARED_CONTEXT_DIR       共有知識リポジトリ（既定は ~/apps/_docs）
 #   ISSUE_DECK_LAUNCHER_REEXEC          1なら同期コピーからの再実行を行わない（内部用・#1583）
 
@@ -367,6 +369,15 @@ codex)
   ;;
 esac
 SESSION_CMD+=" 2>&1 | tee $(printf '%q' "$LOG_FILE")"
+
+# **ジョブはセッションが立った時点で成功になる**ので、直後に落ちても画面は「作成中」のままになる。
+# 異常終了はセッション自身が失敗として報告する（#6293）。終了コードは変えない（ペインを残すため）。
+PLAN_REVIEW_JOB_ID="${ISSUE_DECK_PLAN_REVIEW_JOB_ID:-}"
+if [[ "$PLAN_REVIEW_JOB_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then
+  SESSION_CMD+="$(printf '; rc=$?; [ "$rc" -eq 0 ] || bash %q %q %q %q %q "$rc" %q; exit "$rc"' \
+    "$SCRIPT_DIR/report-plan-review-failure.sh" "$PLAN_REVIEW_JOB_ID" "$FULL_NAME" "$ISSUE_NUMBER" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$LOG_FILE")"
+fi
 
 if ! command -v tmux >/dev/null 2>&1; then
   echo "警告: tmux が見つからないため、このターミナルで実行します。" >&2

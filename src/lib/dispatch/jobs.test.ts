@@ -701,6 +701,53 @@ describe("reportDispatchJob の skipped", () => {
   });
 });
 
+describe("reportDispatchJob の計画レビューの異常終了（#6293）", () => {
+  beforeEach(() => {
+    dispatchJobFindUnique.mockResolvedValue({
+      id: "job-1",
+      repositoryFullName: REPOSITORY,
+      issueNumber: 6293,
+      targetHost: "subpc",
+      agent: "claude",
+      kind: "PLAN_REVIEW",
+      status: "SUCCEEDED",
+      claimedByHost: "subpc",
+      message: null,
+      tmuxSessionName: null,
+      createdAt: NOW,
+      claimedAt: NOW,
+      startedAt: null,
+      finishedAt: NOW,
+    });
+    dispatchJobUpdateMany.mockResolvedValue({ count: 1 });
+  });
+
+  const report = (exitCode: number | null) =>
+    reportDispatchJob({ jobId: "job-1", hostName: "subpc", status: "failed", exitCode, now: NOW });
+
+  it("指摘が届いていない成功済みのジョブを失敗にする", async () => {
+    await report(1);
+
+    expect(dispatchJobUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: "job-1",
+          OR: [{ status: { in: ["CLAIMED", "RUNNING"] } }, { status: "SUCCEEDED", reviewPostedAt: null }],
+        },
+        data: expect.objectContaining({ status: "FAILED", exitCode: 1 }),
+      }),
+    );
+  });
+
+  it("終了コードの無い報告では成功済みを上書きしない", async () => {
+    await report(null);
+
+    expect(dispatchJobUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "job-1", status: { in: ["CLAIMED", "RUNNING"] } } }),
+    );
+  });
+});
+
 /**
  * #1332。走っているセッションへの操作を同じキューに載せる。**起動ジョブとは通す条件が違う**
  * （cloneの有無は問わない代わりに、対象のセッションとpollerの対応が要る）。

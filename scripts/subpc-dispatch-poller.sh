@@ -4744,7 +4744,8 @@ run_job() {
     # `timeout: failed to run command ‘ISSUE_DECK_CLAUDE_MODEL=sonnet’`で失敗する。
     # `env`を先頭に置けば、timeout配下でもモデル指定を環境変数として渡せる。
     # `auto`はCLIの既定に委ねる値なので、通常の実装・手作業セッションと同じく渡さない。
-    local -a plan_review_env=(env)
+    # ジョブIDは、起動後にレビューが異常終了したことをセッション自身が報告する宛先（#6293）
+    local -a plan_review_env=(env "ISSUE_DECK_PLAN_REVIEW_JOB_ID=$job_id")
     local model_env
     model_env="$(agent_model_env_assignment "$agent" "$claude_local_model" "$codex_model")" || {
       report_job "$job_id" failed "受け取ったエージェントが不正です: $agent"
@@ -5044,6 +5045,17 @@ run_remote_session_job() {
   fi
 }
 
+# 生きているペインが1つも無いセッションを、最後の出力をログへ残して畳む。無い・動いているなら何もしない。
+discard_dead_tmux_session() {
+  local session="$1" alive
+  tmux has-session -t "=$session" 2>/dev/null || return 0
+  alive="$(tmux list-panes -s -t "=$session" -F '#{pane_dead}' 2>/dev/null | grep -cv '^1$' || true)"
+  [[ "${alive:-0}" -eq 0 ]] || return 0
+  echo "  前回のtmuxセッション「$session」は終了したまま残っていたので畳みます。最後の出力:"
+  tmux capture-pane -p -t "$session:" 2>/dev/null | grep -v '^$' | tail -n 15 | sed 's/^/    /' || true
+  tmux kill-session -t "=$session" >/dev/null 2>&1 || true
+}
+
 # この巡でセッションを1つ以上起動できたか（#5656）。`run_once`がジョブの処理後に見て、
 # 立ったばかりのセッションをその場で報告し直す。報告は巡の冒頭（取得より前）にしか無いため、
 # 立てただけだと次の巡まで（実測で約1分）画面にセッションが出ず、「起動しました」なのに
@@ -5070,6 +5082,10 @@ launch_and_report() {
   # 番号の衝突はほぼ確実に起きる。セッション名の規約は`<リポジトリ名>-issue-<番号>`
   # （docs/multi-agent/local-quick-start.md「セッション名」）。
   local before after new_sessions
+  # 前回の失敗で`remain-on-exit`の死んだペインだけが残ったセッションは先に畳む（#6293）。残すと
+  # 「既に動いています」で見送られ、二度と起動しない。起動の成否は一覧の増分で見るので、
+  # `before`を取る前に畳む（ランチャーが同じ名前で作り直すと増分に出ない）
+  [[ "$DRY_RUN" -eq 1 ]] || discard_dead_tmux_session "$expected_session"
   before="$(tmux_session_names)"
   if printf '%s\n' "$before" | grep -qxF "$expected_session"; then
     # **失敗ではなく見送り（#1229）。** ガードが正常に働いた結果で、何も壊れていない。

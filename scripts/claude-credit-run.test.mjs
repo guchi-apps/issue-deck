@@ -28,7 +28,9 @@ fi
 if [[ -n "\${ANTHROPIC_API_KEY:-}" && -n "\${FAKE_COST:-}" ]]; then
   printf '{"total_cost_usd":%s,"result":"Credit balance is too low"}\\n' "$FAKE_COST"; exit 1
 fi
-if [[ -n "\${ANTHROPIC_API_KEY:-}" && -n "\${FAKE_ERROR:-}" ]]; then echo "$FAKE_ERROR"; exit 1; fi
+if [[ -n "\${ANTHROPIC_API_KEY:-}" && -n "\${FAKE_ERROR:-}" ]]; then
+  echo "$FAKE_ERROR"; [[ -z "\${FAKE_WARNING:-}" ]] || echo "$FAKE_WARNING" >&2; exit 1
+fi
 echo ok
 `,
   );
@@ -88,6 +90,15 @@ describe("claude-credit-run.sh", () => {
     expect(calls()[1]).toBe("sub|prompt|-p");
     run();
     expect(calls()[2]).toBe("sub|prompt|-p");
+  });
+
+  // `claude`は残高切れを標準出力へ、接続機能の警告を標準エラーへ出す。パイプで`grep -q`へ渡すと
+  // `pipefail`でほぼ毎回見落とした（#6293）
+  it("標準出力にエラー文、標準エラーに警告があっても残高切れを検知する", () => {
+    setKey();
+    const result = run({ FAKE_ERROR: "Credit balance is too low", FAKE_WARNING: "warning: connectors disabled" });
+    expect(result.status).toBe(0);
+    expect(calls()[1]).toBe("sub|prompt|-p");
   });
 
   it("再実行の条件が通らなければ、1回目の失敗を返す", () => {

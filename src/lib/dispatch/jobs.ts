@@ -2352,6 +2352,14 @@ export async function reportDispatchJob(params: {
     reportStatus !== "skipped" &&
     params.exitCode !== null &&
     params.exitCode !== undefined;
+  // **もう1つの例外は計画レビューの異常終了**（#6293）。ジョブはセッションが立った時点で
+  // `SUCCEEDED`になるため、直後に落ちたレビューは画面で「作成中」のままになる。指摘が届いて
+  // いないジョブに限り、セッションからの失敗報告（`exitCode`付き）で上書きする
+  const latePlanReviewFailure =
+    job.kind === "PLAN_REVIEW" &&
+    reportStatus === "failed" &&
+    params.exitCode !== null &&
+    params.exitCode !== undefined;
   const result = await db.dispatchJob.updateMany({
     where: lateCodeReviewOutcome
       ? {
@@ -2361,7 +2369,15 @@ export async function reportDispatchJob(params: {
             { status: { in: ["TIMEOUT", "SUCCEEDED"] }, exitCode: null },
           ],
         }
-      : { id: job.id, status: { in: ["CLAIMED", "RUNNING"] } },
+      : latePlanReviewFailure
+        ? {
+            id: job.id,
+            OR: [
+              { status: { in: ["CLAIMED", "RUNNING"] } },
+              { status: "SUCCEEDED", reviewPostedAt: null },
+            ],
+          }
+        : { id: job.id, status: { in: ["CLAIMED", "RUNNING"] } },
     data,
   });
   if (result.count === 0) return { ok: false, reason: "already_finished" };
