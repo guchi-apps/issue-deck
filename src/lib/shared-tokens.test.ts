@@ -78,6 +78,8 @@ describe("共有トークンの表示用変換", () => {
       createdAt: "2026-09-01T00:00:00.000Z",
       updatedAt: "2026-09-01T00:00:00.000Z",
       lastUsedAt: "2026-09-02T00:00:00.000Z",
+      lastReadAt: null,
+      inspection: null,
       consumers: ["aide"],
     });
     expect(JSON.stringify(result)).not.toContain("encrypted-secret-value");
@@ -120,6 +122,8 @@ describe("一覧の絞り込み（#6272）", () => {
     createdAt: "2026-10-01T00:00:00.000Z",
     updatedAt: "2026-10-01T00:00:00.000Z",
     lastUsedAt: null,
+    lastReadAt: null,
+    inspection: null,
     consumers: [],
   };
   const tokens: SharedToken[] = [

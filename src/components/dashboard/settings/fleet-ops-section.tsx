@@ -168,6 +168,7 @@ export function FleetOpsSection({
         isLoading={sharedTokens.isLoading}
         error={sharedTokens.error}
         onChanged={sharedTokens.refetch}
+        check={sharedTokens.check}
       />
 
       <LazyFleetPanel

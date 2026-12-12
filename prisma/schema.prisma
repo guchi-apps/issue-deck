@@ -911,6 +911,22 @@ model SharedToken {
   updatedAt       DateTime           @updatedAt
   usages          SharedTokenUsage[]
   consumerAlerts  SharedTokenConsumerAlert[]
+  inspection      SharedTokenInspection?
+}
+
+// 使用状況チェックの結果（#6294）。**`SharedToken`本体へは書かない**。`updatedAt`は全体レビューが
+// 設定の世代として読むため、チェックのたびに全トークンが「変わった」扱いになる。
+model SharedTokenInspection {
+  sharedTokenId    String   @id
+  // コード検索で見つけた参照（[{repository, path, url, kind}]）。該当行は持たない
+  references       Json
+  // 調べ切れなかった理由。null は最後まで調べられた
+  incompleteReason String?  @db.Text
+  // アプリ内AIが推定した用途。説明欄には書かず、表示のときに補う
+  purpose          String?  @db.Text
+  checkedAt        DateTime
+
+  sharedToken SharedToken @relation(fields: [sharedTokenId], references: [id], onDelete: Cascade)
 }
 
 // 想定外の利用元を通知した記録（#4998）。同じトークン×利用元の組を一定時間に1回へ絞る。
