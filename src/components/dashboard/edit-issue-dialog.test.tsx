@@ -104,7 +104,7 @@ describe("EditIssueDialog", () => {
 
     await waitFor(() => {
       // ラベルは使わないので空で呼ぶ（Jevを選んでいても判定を呼ばせない。#3245）
-      expect(suggestGenerate).toHaveBeenCalledWith("元の本文", []);
+      expect(suggestGenerate).toHaveBeenCalledWith("元の本文", [], { repository: "guchi-apps/issue-deck" });
       expect((screen.getByLabelText("タイトル") as HTMLInputElement).value).toBe(
         "生成されたタイトル",
       );

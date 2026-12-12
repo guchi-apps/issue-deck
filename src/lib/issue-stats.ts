@@ -519,6 +519,8 @@ function isIssueContentEqual(a: Issue, b: Issue): boolean {
     a.projectStatus === b.projectStatus &&
     // 順番待ちの開始・終了でビューの振り分けが変わるため同様に含める（#1347）
     a.dispatchPendingAt === b.dispatchPendingAt &&
+    // 外れたときに保留中の通知を出し直すため含める（#6284）
+    Boolean(a.planReviewPending) === Boolean(b.planReviewPending) &&
     // 公開済み・残作業の振り分けが変わるため含める（#6257）
     a.releaseLeftover === b.releaseLeftover &&
     // 親の自動実行の印が変わると行の表示が変わるため含める（#4953）

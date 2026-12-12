@@ -174,6 +174,27 @@ describe("isMergeAwaitingCi", () => {
   });
 });
 
+describe("resolveCheckUserToasts（計画レビュー待ちの保留・#6284）", () => {
+  const planLabels = [label("00.check-user"), label("01.check-plan")];
+
+  it("レビュー待ちの間は、保留の上限を過ぎても出さない", () => {
+    const issue = makeIssue({ labels: planLabels, planReviewPending: true });
+    const { ready, held } = resolve([makePending({ issue })], {
+      now: DETECTED_AT + CHECK_USER_TOAST_MAX_HOLD_MS,
+    });
+    expect(ready).toHaveLength(0);
+    expect(held).toHaveLength(1);
+  });
+
+  it("最新の一覧で印が外れたら出す", () => {
+    const issue = makeIssue({ labels: planLabels, planReviewPending: true });
+    const { ready } = resolve([makePending({ issue })], {
+      issues: [{ ...issue, planReviewPending: false }],
+    });
+    expect(ready).toHaveLength(1);
+  });
+});
+
 describe("resolveCheckUserToasts（実行中の保留・#2174）", () => {
   it("エージェントが実行中の間は出さずに持つ", () => {
     const pending = makePending();

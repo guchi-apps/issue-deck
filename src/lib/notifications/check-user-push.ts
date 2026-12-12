@@ -223,14 +223,19 @@ export const PLAN_REVIEW_REFLECT_PUSH_HOLD_MS = 2 * 60 * 1000;
  * **3つとも理由ラベルで絞らない**（#3726。作成中も絞らない）。`00.check-user`は理由ラベルより先に付く
  * （`dispatch/check-user-labels.ts`）ので、付与直後の巡回では理由がまだ`plan`と読めない。
  * 計画待ちがあれば理由は計画と確定している
+ *
+ * アプリ内下部の通知も同じ判定で保留する（#6284。`lib/issues-for-user.ts`が結果をIssueへ載せる）。
  */
-async function selectPlanReviewHoldKeys(
-  targets: readonly {
-    repositoryFullName: string;
-    issueNumber: number;
-    labels: readonly { name: string }[];
-  }[],
+export async function selectPlanReviewHoldKeys(
+  targets: readonly { repositoryFullName: string; issueNumber: number }[],
   now: Date,
+  options: {
+    /**
+     * 画面から答えられる計画待ちが無くても、レビューが作成中なら保留する（#6284。アプリ内通知用。
+     * 一覧・ベルと揃える）。ジョブを積んでから`PLAN_REVIEW_PUSH_HOLD_MAX_MS`以内に限る
+     */
+    holdWithoutPlanRequest?: boolean;
+  } = {},
 ): Promise<Set<string>> {
   const keys = new Set<string>();
   if (targets.length === 0) return keys;
@@ -293,6 +298,24 @@ async function selectPlanReviewHoldKeys(
     if (!latestJob.has(key)) latestJob.set(key, job);
   }
 
+  const isCreating = (job: (typeof jobs)[number]) =>
+    isPlanReviewJobCreating(
+      {
+        status: job.status as DispatchJobStatus,
+        createdAt: job.createdAt.toISOString(),
+        finishedAt: job.finishedAt?.toISOString() ?? null,
+        planReviewDecidedAt: job.planReviewDecidedAt?.toISOString() ?? null,
+      },
+      now,
+    );
+
+  if (options.holdWithoutPlanRequest) {
+    for (const [key, job] of latestJob) {
+      const withinMax = now.getTime() - job.createdAt.getTime() < PLAN_REVIEW_PUSH_HOLD_MAX_MS;
+      if (!waitingCreatedAt.has(key) && withinMax && isCreating(job)) keys.add(key);
+    }
+  }
+
   for (const [key, planCreatedAt] of waitingCreatedAt) {
     // **今の計画より前に積まれたジョブのレビューは待たない**（#3648）。出し直した計画のレビューが
     // 積まれなかったときに、前の周の成功済みジョブで保留し続けない。**計画待ちはレビューのジョブより
@@ -305,16 +328,7 @@ async function selectPlanReviewHoldKeys(
       if (now.getTime() - planCreatedAt.getTime() < PLAN_REVIEW_JOB_ENQUEUE_WAIT_MS) keys.add(key);
       continue;
     }
-    const creating = isPlanReviewJobCreating(
-      {
-        status: current.status as DispatchJobStatus,
-        createdAt: current.createdAt.toISOString(),
-        finishedAt: current.finishedAt?.toISOString() ?? null,
-        planReviewDecidedAt: current.planReviewDecidedAt?.toISOString() ?? null,
-      },
-      now,
-    );
-    if (creating) keys.add(key);
+    if (isCreating(current)) keys.add(key);
   }
   return keys;
 }
@@ -384,7 +398,6 @@ export async function sweepCheckUserPushNotifications(now: Date = new Date()): P
     candidates.map((issue) => ({
       repositoryFullName: issue.repository.fullName,
       issueNumber: issue.number,
-      labels: issue.labels,
     })),
     now,
   );

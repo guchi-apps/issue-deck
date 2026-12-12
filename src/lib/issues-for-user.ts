@@ -4,6 +4,7 @@ import { MANUAL_STEP_LABEL } from "@/lib/github/approval-labels";
 import { getPendingDispatchAt, getPendingDispatchAtByIssue } from "@/lib/dispatch/pending-dispatch";
 import { listManualStepHostApplications } from "@/lib/manual-step-host-application";
 import { listManualStepVerifiedAtByIssue } from "@/lib/manual-step-verification-patrol";
+import { selectPlanReviewHoldKeys } from "@/lib/notifications/check-user-push";
 import { dbIssueToDisplayIssue } from "@/lib/github/issue-mapper";
 import { getParentRunChildMarksByIssue, toParentRunChildMark } from "@/lib/parent-run/child-state-query";
 import type { Issue } from "@/types/issue";
@@ -68,6 +69,19 @@ export async function getIssuesForUser(
         )
       : new Map();
 
+  // アプリ内下部の確認待ち通知を、計画レビューが終わるまで保留させる印（#6284）。判定はPush通知と同じ。
+  // **取得に失敗しても一覧は返す**（通知が早く出るだけで、一覧を止める理由にしない）
+  const planReviewPendingKeys = await selectPlanReviewHoldKeys(
+    issueRows
+      .filter((row) => row.state === "OPEN" && row.checkUserLabeledAt !== null)
+      .map((row) => ({ repositoryFullName: row.repository.fullName, issueNumber: row.number })),
+    new Date(),
+    { holdWithoutPlanRequest: true },
+  ).catch((error) => {
+    console.error("[getIssuesForUser] 計画レビュー待ちを判定できませんでした:", error);
+    return new Set<string>();
+  });
+
   return issueRows.map((row) => {
     const readCommentCount = row.commentReadBy[0]?.readCommentCount ?? 0;
     const activeKey = buildDispatchActiveKey(row.repository.fullName, row.number);
@@ -83,6 +97,7 @@ export async function getIssuesForUser(
       parentRunChild: toParentRunChildMark(parentRunChild),
       manualStepVerifiedAt: verifiedAt?.toISOString() ?? null,
       manualStepHostApplications: hostApplications.get(`${row.repository.fullName}#${row.number}`) ?? null,
+      planReviewPending: planReviewPendingKeys.has(`${row.repository.fullName}#${row.number}`),
     };
     return shouldOmitBody(issue, options.bodies) ? omitIssueBody(issue) : issue;
   });

@@ -7,6 +7,8 @@ import {
   CHECK_USER_PUSH_DELAY_MS,
   CHECK_USER_PUSH_MAX_AGE_MS,
   decideCheckUserPush,
+  PLAN_REVIEW_PUSH_HOLD_MAX_MS,
+  selectPlanReviewHoldKeys,
   sweepCheckUserPushNotifications,
 } from "@/lib/notifications/check-user-push";
 import { isPushConfigured, sendPushNotification } from "@/lib/notifications/push";
@@ -400,6 +402,23 @@ describe("sweepCheckUserPushNotifications", () => {
       mockDb({ planReviewJobs: [runningJob], subscriptions: sub });
       await sweepCheckUserPushNotifications(NOW);
       expect(sendPushNotification).toHaveBeenCalledTimes(1);
+    });
+
+    describe("アプリ内通知向けの判定（holdWithoutPlanRequest・#6284）", () => {
+      const target = [{ repositoryFullName: "guchi-apps/issue-deck", issueNumber: 12 }];
+      const options = { holdWithoutPlanRequest: true };
+
+      it("計画待ちが無くても、レビューが作成中なら保留する", async () => {
+        mockDb({ planReviewJobs: [runningJob] });
+        await expect(selectPlanReviewHoldKeys(target, NOW, options)).resolves.toEqual(
+          new Set(["guchi-apps/issue-deck#12"]),
+        );
+      });
+
+      it("ジョブを積んでから上限を過ぎたら、作成中でも保留しない", async () => {
+        mockDb({ planReviewJobs: [{ ...runningJob, createdAt: at(PLAN_REVIEW_PUSH_HOLD_MAX_MS) }] });
+        await expect(selectPlanReviewHoldKeys(target, NOW, options)).resolves.toEqual(new Set());
+      });
     });
   });
 

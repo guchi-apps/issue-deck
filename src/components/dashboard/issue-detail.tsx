@@ -1507,7 +1507,7 @@ export function IssueDetail({
                       }
                     }}
                   />
-                  <BodyCleanupButton value={newCommentBody} onCleaned={setNewCommentBody} />
+                  <BodyCleanupButton value={newCommentBody} onCleaned={setNewCommentBody} repository={issue.repositoryFullName} />
                   <div className="flex flex-wrap items-center justify-end gap-2">
                     {/* Ctrl+Enterの宛先は常に「コメント」（クローズには割り当てない・#2345） */}
                     <span className="mr-auto text-xs text-muted-foreground">

@@ -13,9 +13,11 @@
 # 再実行の前に呼び出し元が確かめたい・戻したいものは`CLAUDE_CREDIT_BEFORE_RETRY`にコマンドで渡す
 # （非0で終われば再実行せず、1回目の失敗のまま返す）。
 #
-# 1回目が`--output-format json`で費用（`total_cost_usd`）を返していたら、やり直しの`--max-budget-usd`は
-# その分を引いた残りにし（残りが無ければ再実行しない）、`CLAUDE_CREDIT_SPENT_FILE`があれば1回目の費用を
-# 書き出す。標準出力は2回目のものだけになるので、費用を記録する呼び出し元はこれを足す（#5945）。
+# 1回目が`--output-format json`で費用（`total_cost_usd`）を返していたら、2回目の`--max-budget-usd`は
+# その分を引いた残りにする（残りが無ければ再実行しない）。最初からやり直すときは`CLAUDE_CREDIT_SPENT_FILE`が
+# あれば1回目の費用を書き出す。標準出力は2回目のものだけになるので、費用を記録する呼び出し元はこれを足す（#5945）。
+# `--resume`で続けるときは書き出さない（#6286）。CLI 2.1.346の実測で、`--resume`の`total_cost_usd`は
+# 再開前を含む累計、`--max-budget-usd`はその回に使う分だけの上限だった。
 #
 # **途中まで進んだセッションは最初からやり直さない**（#6277）。プロンプトを標準入力で受けていて
 # 転記に応答が残っていれば、`claude --resume <id>`で同じセッションをサブスク枠で続ける。
@@ -103,14 +105,16 @@ trap ':' TERM INT
 if [[ -t 0 ]]; then : >"$tmp/in"; else cat >"$tmp/in"; fi
 
 # 1回目が途中まで進んでいたか（#6277）。プロンプトを標準入力で受け、転記に応答が1つでも
-# 残っていれば、最初からやり直さず`--resume`で続ける。プロンプトを引数で受けたときは
+# 残っていれば、最初からやり直さず`--resume`で続ける。APIエラーも`assistant`の行
+# （`isApiErrorMessage`）として残るため、それは応答に数えない（#6286）。プロンプトを引数で受けたときは
 # 続きの指示と元のプロンプトが二重に渡るので、従来どおり最初からやり直す
 can_resume() {
   local projects transcript
   [[ -s "$tmp/in" ]] || return 1
   projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
   transcript="$(find "$projects" -mindepth 2 -maxdepth 2 -name "$session_id.jsonl" -print -quit 2>/dev/null)"
-  [[ -n "$transcript" ]] && grep -q '"type":"assistant"' "$transcript"
+  [[ -n "$transcript" ]] &&
+    awk '/"type":"assistant"/ && !/"isApiErrorMessage":true/ { found = 1; exit } END { exit !found }' "$transcript"
 }
 RESUME_PROMPT="APIクレジットの残高が尽きたため、このセッションをサブスク枠で再開しました。中断した時点から作業を続けて最初の指示を最後まで進め、最初の指示が求める形式で最終出力を返してください。"
 
@@ -132,7 +136,6 @@ if (( rc != 0 && rc != 124 && rc != 137 && rc != 143 )) &&
   if (( affordable )) && can_resume; then
     # 途中まで進んだセッションは捨てず、同じセッションをサブスク枠で続ける（#6277）
     if [[ -z "${CLAUDE_CREDIT_BEFORE_RESUME:-}" ]] || bash -c "$CLAUDE_CREDIT_BEFORE_RESUME" >&2; then
-      [[ -z "$spent" || -z "${CLAUDE_CREDIT_SPENT_FILE:-}" ]] || printf '%s\n' "$spent" >"$CLAUDE_CREDIT_SPENT_FILE"
       # 切替時刻より後の応答はサブスク枠として数える（`scripts/lib/session-usage.sh`）
       printf '%s %s\n' "$session_id" "$(date +%s)" >>"$STATE_DIR/sessions"
       echo "claude-credit: APIクレジットが尽きたため、同じセッションをサブスク枠で続きから実行します（終了コード ${rc}）" >&2

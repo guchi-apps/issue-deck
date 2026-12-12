@@ -1246,6 +1246,24 @@ describe("buildQuotaEstimate（APIクレジットの除外。#5932）", () => {
     });
     expect(quota?.windowCostUsd).toBe(1);
   });
+
+  it("途中でサブスク枠へ切り替えた行は、クレジット分を引いた額を換算に入れる（#6286）", () => {
+    const quota = buildQuotaEstimate({
+      entries: [
+        {
+          agent: "claude" as const,
+          endedAt: "2026-12-05T01:00:00.000Z",
+          costUsd: 9,
+          apiCreditCostUsd: 6,
+          models: ["api-credit/claude-opus-5-5", "claude-opus-5-5"],
+        },
+      ],
+      usedPercent: 10,
+      resetsAt: Date.parse("2026-12-05T03:00:00.000Z") / 1000,
+      windowDurationMs: 5 * 60 * 60_000,
+    });
+    expect(quota?.windowCostUsd).toBe(3);
+  });
 });
 
 describe("summarizeProductionReleases（#6073）", () => {

@@ -209,6 +209,15 @@ describe("session_usage_aggregate", () => {
       JSON.parse(output).byModel.map((row: { model: string; output: number }) => [row.model, row.output]),
     );
     expect(byModel).toEqual({ "api-credit/claude-opus-5": 100, "claude-opus-5": 60 });
+    // 1行に両方が混ざるので、クレジット分を別に数える（#6286）
+    const rows: { costUsd: number; apiCreditCostUsd: number; apiCreditResponses: number; responses: number }[] =
+      JSON.parse(output).sessions;
+    const resumed = rows.find((row) => row.responses === 2)!;
+    const subscription = rows.find((row) => row.responses === 1)!;
+    expect(resumed.apiCreditResponses).toBe(1);
+    expect(resumed.apiCreditCostUsd).toBeGreaterThan(0);
+    expect(resumed.apiCreditCostUsd).toBeLessThan(resumed.costUsd);
+    expect(subscription).toMatchObject({ apiCreditCostUsd: 0, apiCreditResponses: 0 });
   });
 
   it("キャッシュ書き込みはTTLごとの単価で計算する（5分1.25倍・1時間2.0倍）", () => {
@@ -944,6 +953,8 @@ describe("session_usage_report_payload", () => {
     expect(Object.keys(payload.sessions[0]).sort()).toEqual(
       [
         "agent",
+        "apiCreditCostUsd",
+        "apiCreditResponses",
         "cacheCreate1h",
         "cacheCreate5m",
         "cacheRead",

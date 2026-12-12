@@ -15,6 +15,8 @@ type BodyCleanupButtonProps = {
   disabled?: boolean;
   /** 外側のラッパーに付与するクラス */
   className?: string;
+  /** 書いている先の`owner/repo`。DeepSeekを選んでいるときの公開判定に使う（#6283） */
+  repository?: string;
 };
 
 /**
@@ -27,11 +29,12 @@ export function BodyCleanupButton({
   onCleaned,
   disabled,
   className,
+  repository,
 }: BodyCleanupButtonProps) {
   const { isGenerating, error, notConfigured, generate } = useIssueBodyCleanup();
 
   async function handleCleanup() {
-    const result = await generate(value);
+    const result = await generate(value, repository);
     if (!result) return;
     onCleaned(result.text);
   }

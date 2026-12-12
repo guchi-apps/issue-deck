@@ -145,6 +145,14 @@ export function resolveCheckUserToasts(
     const resolved = latest ? { ...item, issue: latest } : item;
     const { issue } = resolved;
 
+    // 計画レビューの採否が決まるまでは出さない（#6284）。下の上限より前に見るのは、レビューと
+    // 反映が10分を超えることがあるため（保留の上限はサーバー側の判定が持つ）。一覧から
+    // 消えたIssueは古い印を信じない
+    if (latest?.planReviewPending) {
+      held.push(resolved);
+      continue;
+    }
+
     // 上限を過ぎたら、判定できていなくても出す
     if (now - item.detectedAt >= CHECK_USER_TOAST_MAX_HOLD_MS) {
       ready.push(resolved);

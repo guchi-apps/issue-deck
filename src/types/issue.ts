@@ -144,6 +144,11 @@ export type Issue = {
    */
   dispatchPendingAt: string | null;
   /**
+   * 計画レビューの採否が決まるのを待っている確認待ちか（#6284）。真の間はアプリ内下部の通知を出さない。
+   * 判定はPush通知の保留（`selectPlanReviewHoldKeys`）と同じで、値を入れるのは`@/lib/issues-for-user`
+   */
+  planReviewPending?: boolean;
+  /**
    * 本番へ反映済みなのにopenで残っている理由（#6257）。該当しなければnull。
    * 表示に使うときは進捗と状態も見る`resolveReleaseLeftover`（`@/lib/issue-progress`）を通す
    */

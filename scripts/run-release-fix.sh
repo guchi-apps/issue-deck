@@ -296,7 +296,8 @@ EOF
 
   local cost result status
   cost="$(jq -r '.total_cost_usd // empty' "$out" 2>/dev/null || true)"
-  # サブスク枠でやり直した場合、出力は2回目だけなので1回目の費用を足す。2回目の費用が
+  # サブスク枠で最初からやり直した場合、出力は2回目だけなので1回目の費用を足す
+  # （`--resume`で続けた場合は累計が返るため、ラッパーはファイルを書かない）。2回目の費用が
   # 読めないときは空のままにする（サーバーは予算の全額を使ったものとして数える）
   if [[ -n "$cost" && -s "$spent_file" ]]; then
     cost="$(awk -v a="$cost" -v b="$(cat "$spent_file")" 'BEGIN { printf "%.6g", a + b }')"

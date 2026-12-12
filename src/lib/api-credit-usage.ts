@@ -44,6 +44,8 @@ export async function getApiCreditUsage(since: Date, now: Date = new Date()): Pr
         models: true,
         responses: true,
         costUsd: true,
+        apiCreditCostUsd: true,
+        apiCreditResponses: true,
         inputTokens: true,
         cacheCreate5mTokens: true,
         cacheCreate1hTokens: true,
@@ -70,17 +72,20 @@ export async function getApiCreditUsage(since: Date, now: Date = new Date()): Pr
     else spentUsd += cost;
   }
 
-  // `SessionUsage.costUsd`は集計側（`scripts/lib/session-usage.sh`）が出した金額で、単価の無いモデルは0
+  // `SessionUsage.costUsd`は集計側（`scripts/lib/session-usage.sh`）が出した金額で、単価の無いモデルは0。
+  // 途中でサブスク枠へ切り替えた行は、クレジット分の内訳（#6286）だけを数える。内訳の無い行は全額
   for (const session of sessions) {
-    calls += session.responses;
-    spentUsd += session.costUsd;
+    const sessionCalls = session.apiCreditResponses ?? session.responses;
+    const sessionCost = session.apiCreditCostUsd ?? session.costUsd;
+    calls += sessionCalls;
+    spentUsd += sessionCost;
     const tokens =
       session.inputTokens +
       session.cacheCreate5mTokens +
       session.cacheCreate1hTokens +
       session.cacheReadTokens +
       session.outputTokens;
-    if (session.costUsd === 0 && tokens > 0) unpricedCalls += session.responses;
+    if (session.costUsd === 0 && tokens > 0) unpricedCalls += sessionCalls;
     // 一部のモデルだけ単価が無い場合は応答ごとの内訳が無いので、1件として数える
     else if (hasUnpricedModel(session.models)) unpricedCalls += 1;
   }

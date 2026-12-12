@@ -33,6 +33,7 @@ const CLAUDE_ALIASES: Readonly<Record<string, ClaudeLocalModel>> = {
   "claude-fable-5-2": "fable",
   "claude-opus-5-5": "opus",
   "claude-sonnet-5-5": "sonnet",
+  // レビューはまだDeepSeekで動かせないので、DeepSeek系を選んでいるときは下の既定（Sonnet）になる
   // Haikuはローカルセッションのauto modeで動かないため、全体レビューではSonnetへ読み替える
   "claude-haiku-5-5": "sonnet",
 };

@@ -718,6 +718,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   [`lib/ai-usage-export.ts`](../src/lib/ai-usage-export.ts)、認証は`OPS_API_TOKEN`のBearer）。
   月次APIクレジットで使った概算額はStatusHub向けに`GET /api/api-credit/usage`で返す
   （[`lib/api-credit-usage.ts`](../src/lib/api-credit-usage.ts)、#5953）。
+  DeepSeekの残高と使用額の概算は`GET /api/deepseek/usage`（[`docs/deepseek.md`](deepseek.md)、#6283）。
   ops-dashboardの「アプリ別のAI利用」の形に合わせ、**Claude・OpenAI・Jevすべてを機能×モデルごとの1行**で返す。
   **`inputTokens`は「キャッシュに載らなかった分」**で、OpenAIだけは記録済みの`input_tokens`が読み込み
   キャッシュを含むため公開時に差し引く（記録側は区別していない）。1行でも形が違うとops-dashboardは
@@ -3431,6 +3432,11 @@ export function POST(request: NextRequest) {
     入力待ちのセッションを実行中と数えない）なので、残るのは「`00.check-user`を付けたあとも
     セッションが作業を続けている」場合。**揃えるなら保留の判定をサーバー側（巡回）へ寄せる**
     ことになるため、必要になってから行う。
+  - **計画レビュー待ちの保留は、トーストもOSの通知もサーバー側の同じ判定を使う**（#6284）。
+    `getIssuesForUser`が`selectPlanReviewHoldKeys`の結果を`Issue.planReviewPending`として載せ、
+    `resolveCheckUserToasts`は真の間（10分の上限より優先して）出さずに持つ。画面の別間隔の取得
+    （`useDispatchState`のジョブ）で判定しないのは、ラベルを検知した時点で古いと先に出るため。
+    トーストは計画の返事待ちが無い場合もレビュー作成中なら持つ（ジョブを積んでから15分まで）。
   - **失効（ブラウザには購読が残っているのにサーバー側の行が無い）を「オフ」と混ぜない**（#2196）。
     送信時の404/410で消された状態で、ユーザーがやることは「登録し直す」。設定画面はこれを専用の
     文言とバッジで出し、`subscribe`は**サーバー側に行が無い購読を`unsubscribe()`してから取り直す**

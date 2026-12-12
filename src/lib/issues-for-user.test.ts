@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const issueFindMany = vi.fn();
+const selectPlanReviewHoldKeys = vi.fn();
+
+vi.mock("@/lib/notifications/check-user-push", () => ({
+  selectPlanReviewHoldKeys: (...args: unknown[]) => selectPlanReviewHoldKeys(...args),
+}));
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -59,6 +64,7 @@ function row(number: number, state: "OPEN" | "CLOSED") {
 
 describe("getIssuesForUser の本文（#3390）", () => {
   beforeEach(() => {
+    selectPlanReviewHoldKeys.mockReset().mockResolvedValue(new Set());
     issueFindMany.mockReset().mockImplementation(async (args: { select?: unknown }) =>
       args.select ? [{ id: "id-1", body: "本文 1" }] : [row(1, "OPEN"), row(2, "CLOSED")],
     );
@@ -91,5 +97,24 @@ describe("getIssuesForUser の本文（#3390）", () => {
       ["", true],
       ["", true],
     ]);
+  });
+});
+
+describe("getIssuesForUser の計画レビュー待ちの印（#6284）", () => {
+  it("openの確認待ちだけを判定にかけ、当たったIssueへ印を付ける", async () => {
+    const checkUser = { checkUserLabeledAt: new Date("2026-01-01T00:00:00.000Z") };
+    issueFindMany.mockReset().mockImplementation(async (args: { select?: unknown }) =>
+      args.select
+        ? []
+        : [{ ...row(1, "OPEN"), ...checkUser }, row(2, "OPEN"), { ...row(3, "CLOSED"), ...checkUser }],
+    );
+    selectPlanReviewHoldKeys.mockReset().mockResolvedValue(new Set(["owner/repo#1"]));
+
+    const issues = await getIssuesForUser("user-1");
+
+    expect(selectPlanReviewHoldKeys.mock.calls[0][0]).toEqual([
+      { repositoryFullName: "owner/repo", issueNumber: 1 },
+    ]);
+    expect(issues.map((issue) => issue.planReviewPending)).toEqual([true, false, false]);
   });
 });
