@@ -7,6 +7,7 @@ import {
 import {
   AI_PROVIDER_INHERIT,
   APP_AI_MODEL_OPTIONS,
+  APP_AI_MODEL_REASONING_DEFAULT,
   CODEX_MODEL_DEFAULT,
   CODEX_REASONING_EFFORT_DEFAULT,
   appAiProvider,
@@ -176,6 +177,10 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
     sourceId: "github-actions-settings",
   });
 
+  // 推論の機能はどれもDeepSeekへ送らない（#6298）ので、実際に動くClaudeの既定モデルを表示する
+  const reasoningIsDeepSeek = appAiProvider(settings.appAiModelReasoning) === "deepseek";
+  const reasoningModel = reasoningIsDeepSeek ? APP_AI_MODEL_REASONING_DEFAULT : settings.appAiModelReasoning;
+
   return [
     actionFlow("計画作成（無人実行）"),
     {
@@ -234,11 +239,11 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
         : appAiRuntime(settings.appAiModel).note,
     },
     {
-      group: "アプリ内AI", name: "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図", location: appAiRuntime(settings.appAiModelReasoning).location,
-      agent: appAiRuntime(settings.appAiModelReasoning).agent, model: appAiModelLabel(settings.appAiModelReasoning), source: "アプリ内AI（推論）設定", sourceId: "app-ai-settings",
-      note: appAiProvider(settings.appAiModelReasoning) === "deepseek"
-        ? "DeepSeekへ送れるのは全体レビューの判断の推奨（公開リポジトリ）だけです。ほかはClaudeの既定モデルで実行します。"
-        : appAiRuntime(settings.appAiModelReasoning).note,
+      group: "アプリ内AI", name: "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図", location: appAiRuntime(reasoningModel).location,
+      agent: appAiRuntime(reasoningModel).agent, model: appAiModelLabel(reasoningModel), source: "アプリ内AI（推論）設定", sourceId: "app-ai-settings",
+      note: reasoningIsDeepSeek
+        ? "これらの機能は非公開の情報を含みうるためDeepSeekへは送らず、Claudeの既定モデルで実行します。"
+        : appAiRuntime(reasoningModel).note,
     },
     {
       group: "判定", name: "おまかせのモデル選択・Issueラベル判定", location: settings.modelPickEngine === "jev" ? "TypeSafe" : appAiRuntime(settings.appAiModel).location,

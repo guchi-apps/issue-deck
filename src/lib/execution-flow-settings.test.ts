@@ -83,6 +83,13 @@ describe("アプリ内AIの実行基盤表示（#4143）", () => {
     const flows = resolveExecutionFlows({ ...settings, appAiModelReasoning: "claude-sonnet-5-5" });
     expect(find(flows, "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図").agent).toBe("Anthropic API");
   });
+
+  it("推論の機能はDeepSeekを選んでもClaudeの既定モデルと表示する（#6298）", () => {
+    const flows = resolveExecutionFlows({ ...settings, appAiModelReasoning: "deepseek-v4-pro" });
+    const flow = find(flows, "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図");
+    expect(flow.agent).toBe("Anthropic API");
+    expect(flow.note).toContain("DeepSeekへは送らず");
+  });
 });
 
 describe("resolveProviderFlowRows", () => {

@@ -775,7 +775,7 @@ export function ExecutionSettingsSection({
                 <SelectTrigger id="app-ai-model-reasoning" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{APP_AI_MODEL_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
               </Select>
-              <AppAiRuntimeNote model={appAiModelReasoning} />
+              <AppAiRuntimeNote model={appAiModelReasoning} reasoning />
               {/* 全体レビューの担当・実行ホストは「本番レビュー」カード（#5721）。既定ではこの設定に従う */}
             </SettingField>
 
@@ -1017,10 +1017,14 @@ const APP_AI_RUNTIME_NOTES: Record<AppAiProvider, string> = {
 };
 
 /** 選んだモデルの実際の実行先（#5067）。GPT系を「Claudeで動く代替」と誤認させない */
-function AppAiRuntimeNote({ model }: { model: AppAiModel }) {
+function AppAiRuntimeNote({ model, reasoning = false }: { model: AppAiModel; reasoning?: boolean }) {
+  const provider = appAiProvider(model);
   return (
     <p className="text-xs text-muted-foreground" data-testid="app-ai-runtime">
-      実行先: {APP_AI_RUNTIME_NOTES[appAiProvider(model)]}
+      実行先:{" "}
+      {reasoning && provider === "deepseek"
+        ? "IssueDeckサーバーからAnthropic API。推論の機能はDeepSeekへ送らず、Claudeの既定モデルで実行します"
+        : APP_AI_RUNTIME_NOTES[provider]}
     </p>
   );
 }

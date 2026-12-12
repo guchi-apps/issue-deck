@@ -82,6 +82,20 @@ describe("DeepSeekへの振り分け（callClaudeMessages）", () => {
     expect(JSON.parse(String(init?.body)).model).toBe("claude-haiku-5-5");
   });
 
+  it("全体レビューの判断の推奨は公開リポジトリが対象でもDeepSeekへ送らない（#6298）", async () => {
+    const fetchMock = stubFetch();
+    await callClaudeMessages({
+      feature: "release_review_recommend",
+      token: "oauth",
+      repositories: ["example/public"],
+      body: { max_tokens: 10, messages: [{ role: "user", content: "本文" }] },
+    });
+
+    const [url, init] = sentTo(fetchMock)[0];
+    expect(url).toBe("https://api.anthropic.com/v1/messages");
+    expect(JSON.parse(String(init?.body)).model).toBe("claude-sonnet-5-5");
+  });
+
   it("キーが未登録ならClaudeへ戻さず失敗する", async () => {
     readSharedTokenValue.mockResolvedValue(null);
     const fetchMock = stubFetch();
