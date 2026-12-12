@@ -678,6 +678,7 @@ fi
 # 置く（#2377。組み立ては後段）。プロンプト本文側の「## 出力言語」と二層で持つ構図は変わらない。
 if [[ "$AGENT_KIND" == "claude" ]]; then
   append_language_system_prompt "#$ISSUE_NUMBER: "
+  append_privacy_system_prompt "#$ISSUE_NUMBER: "
 fi
 
 # PR作成の明示指示（#3752）。個人設定の「明示的な指示があるまでPRを作らない」に負けて、PRを
@@ -1118,7 +1119,7 @@ if [[ "$AGENT_KIND" != "claude" ]]; then
   if [[ "$SEND_PR_INSTRUCTION" == "1" ]]; then
     KICKOFF_PROMPT="$AGENT_PR_SYSTEM_PROMPT"$'\n\n'"$KICKOFF_PROMPT"
   fi
-  KICKOFF_PROMPT="$AGENT_LANGUAGE_SYSTEM_PROMPT"$'\n\n'"$KICKOFF_PROMPT"
+  KICKOFF_PROMPT="$AGENT_LANGUAGE_SYSTEM_PROMPT"$'\n\n'"$AGENT_PRIVACY_SYSTEM_PROMPT"$'\n\n'"$KICKOFF_PROMPT"
 fi
 
 # 貼り直し用に、渡すプロンプトを起動前に必ず表示しておく。起動直後のセッションが何も始めない
