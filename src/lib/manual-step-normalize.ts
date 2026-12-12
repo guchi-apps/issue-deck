@@ -155,7 +155,7 @@ async function normalize(params: {
     title: issue.title,
     body,
     findings: findings.map((finding) => finding.message),
-  });
+  }, [repositoryFullName]);
   if (normalized === null) return { status: "unchanged", reason: "generation_failed" };
 
   if (!isSafeNormalization(body, normalized)) return { status: "unchanged", reason: "unsafe" };

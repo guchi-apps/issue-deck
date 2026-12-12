@@ -36,6 +36,7 @@ import {
   AUTO_RETRY_LIMIT_MIN,
   APP_AI_MODEL_OPTIONS,
   appAiProvider,
+  type AppAiProvider,
   CLAUDE_LOCAL_MODEL_SETTING_OPTIONS,
   CLAUDE_MODEL_OPTIONS,
   CODEX_MODEL_SETTING_OPTIONS,
@@ -1009,15 +1010,17 @@ export function ExecutionSettingsSection({
   );
 }
 
+const APP_AI_RUNTIME_NOTES: Record<AppAiProvider, string> = {
+  anthropic: "IssueDeckサーバーからAnthropic API（Claudeのサブスク枠）",
+  openai: "DeskMiniのCodex CLI（ChatGPTサブスク枠）。Claudeが止まっていても動きます。DeskMiniがオフライン・未ログイン・枠超過のときはエラーになります",
+  deepseek: "IssueDeckサーバーからDeepSeek API（従量課金）。公開リポジトリが対象の呼び出しだけを送り、それ以外はClaudeの既定モデルで実行します",
+};
+
 /** 選んだモデルの実際の実行先（#5067）。GPT系を「Claudeで動く代替」と誤認させない */
 function AppAiRuntimeNote({ model }: { model: AppAiModel }) {
-  const codex = appAiProvider(model) === "openai";
   return (
     <p className="text-xs text-muted-foreground" data-testid="app-ai-runtime">
-      実行先:{" "}
-      {codex
-        ? "DeskMiniのCodex CLI（ChatGPTサブスク枠）。Claudeが止まっていても動きます。DeskMiniがオフライン・未ログイン・枠超過のときはエラーになります"
-        : "IssueDeckサーバーからAnthropic API（Claudeのサブスク枠）"}
+      実行先: {APP_AI_RUNTIME_NOTES[appAiProvider(model)]}
     </p>
   );
 }

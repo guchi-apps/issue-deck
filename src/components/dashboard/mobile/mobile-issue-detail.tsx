@@ -1441,7 +1441,7 @@ export function MobileIssueDetail({
                     }
                   }}
                 />
-                <BodyCleanupButton value={newCommentBody} onCleaned={setNewCommentBody} />
+                <BodyCleanupButton value={newCommentBody} onCleaned={setNewCommentBody} repository={issue.repositoryFullName} />
                 <div className="flex flex-wrap justify-end gap-2">
                   {canCreateFollowupFromComment(issue) && (
                     <Button variant="outline" onClick={() => onCreateFollowupIssue(issue)}>

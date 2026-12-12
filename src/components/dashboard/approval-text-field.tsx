@@ -38,7 +38,7 @@ export function ApprovalTextField({
         onUploadingChange={onUploadingChange}
         disabled={disabled}
       />
-      <BodyCleanupButton value={value} onCleaned={onChange} disabled={disabled} />
+      <BodyCleanupButton value={value} onCleaned={onChange} disabled={disabled} repository={repositoryFullName} />
     </div>
   );
 }

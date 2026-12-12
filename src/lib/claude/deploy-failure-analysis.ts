@@ -124,6 +124,7 @@ export async function analyzeDeployFailure(
 ): Promise<DeployFailureAnalysis> {
   const { response, json } = await callClaudeMessages<AnthropicMessageResponse>({
     feature: "deploy_failure_analysis",
+    repositories: [input.repositoryFullName],
     token,
     body: {
       max_tokens: 1024,

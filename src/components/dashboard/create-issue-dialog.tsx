@@ -678,7 +678,7 @@ export function CreateIssueDialog({
     const result = await generateSuggestion(
       body,
       labels.map((label) => ({ name: label.name, description: label.description })),
-      { signal: submitSignal() },
+      { signal: submitSignal(), repository: repositoryFullName || undefined },
     );
     if (!result) return null;
     const mergedLabels = mergeSuggestedLabels(selectedLabels, result.labels);
@@ -974,7 +974,7 @@ export function CreateIssueDialog({
             <Label htmlFor="create-issue-body" className="h-8 md:h-6">
               内容
             </Label>
-            <BodyCleanupButton value={body} onCleaned={setBody} disabled={isSubmitting} />
+            <BodyCleanupButton value={body} onCleaned={setBody} disabled={isSubmitting} repository={repositoryFullName || undefined} />
             {/* 書き込み済みの画像から変更内容を読み取って本文の末尾へ足す（#3243）。状態の文は
                 この行の次の段へ全幅で出る（`flex-wrap`と`basis-full`） */}
             <ImageExtractButton value={body} onChange={setBody} disabled={isSubmitting} />

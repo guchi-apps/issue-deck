@@ -17,13 +17,15 @@ export async function POST(request: NextRequest) {
 
   const payload = await request.json().catch(() => null);
   const body = payload?.body;
+  // 本文を書いている先（`owner/repo`）。DeepSeekを選んでいるとき、公開かどうかの判定に使う
+  const repository = typeof payload?.repository === "string" ? payload.repository : undefined;
 
   if (typeof body !== "string") {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
   try {
-    const result = await generateIssueBodyCleanup(token, body);
+    const result = await generateIssueBodyCleanup(token, body, repository ? [repository] : undefined);
     return NextResponse.json(result);
   } catch (error) {
     console.error("[POST /api/issues/body-cleanup]", error);

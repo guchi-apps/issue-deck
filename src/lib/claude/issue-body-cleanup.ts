@@ -43,11 +43,13 @@ type AnthropicMessageResponse = {
 export async function generateIssueBodyCleanup(
   token: string,
   body: string,
+  repositories?: readonly string[],
 ): Promise<IssueBodyCleanupResult> {
   const prompt = buildIssueBodyCleanupPrompt(body);
 
   const { response: res, json } = await callClaudeMessages<AnthropicMessageResponse>({
     feature: "issue_body_cleanup",
+    repositories: repositories,
     token,
     body: {
       max_tokens: MAX_TOKENS,

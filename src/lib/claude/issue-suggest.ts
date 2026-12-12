@@ -156,7 +156,7 @@ function suggestionGenerationError(status: number, code: string | null | undefin
 export async function generateIssueSuggestion(
   token: string,
   input: IssueSuggestInput,
-  options: IssueSuggestPromptOptions = {},
+  options: IssueSuggestPromptOptions & { repositories?: readonly string[] } = {},
 ): Promise<IssueSuggestResult> {
   const includeLabels = options.includeLabels ?? true;
   const images = options.images ?? [];
@@ -173,6 +173,7 @@ export async function generateIssueSuggestion(
 
   const { response: res, json, error } = await callClaudeMessages<AnthropicMessageResponse>({
     feature: "issue_suggest",
+    repositories: options.repositories,
     token,
     body: {
       max_tokens: 1024,

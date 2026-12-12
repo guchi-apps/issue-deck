@@ -116,6 +116,7 @@ export async function fillSharedIssueByAi(
         suggestion = await generateIssueSuggestion(aiToken, input, {
           includeLabels: jevLabels === null,
           images,
+          repositories: [repository.fullName],
         }).catch(() => null);
         if (suggestion && (!fillTitle || suggestion.title)) break;
         if (attempt < attempts) await sleep(1000 * attempt);
