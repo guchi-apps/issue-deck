@@ -13,7 +13,7 @@ vi.mock("@/lib/db", () => ({
 // Codex経路の中身（ジョブ投入・待ち）は app-ai-codex.test.ts で確かめる。ここでは振り分けだけを見る
 vi.mock("@/lib/claude/app-ai-codex", () => ({
   CODEX_APP_AI_TOKEN: "codex-cli",
-  CODEX_EXCLUDED_FEATURES: new Set(["plan_usage", "chat_investigation"]),
+  CODEX_EXCLUDED_FEATURES: new Set(["plan_usage"]),
   runAppAiOnCodex,
 }));
 

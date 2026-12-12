@@ -51,7 +51,6 @@ vi.mock("@/lib/db", () => ({
         return { count: row ? 1 : 0 };
       },
     },
-    chatRun: { findFirst: async () => null },
     appAiCodexRun: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         const row = { currentJobId: null, stepResult: null, stepError: null, ...data, id: `run${state.runs.size + 1}` };

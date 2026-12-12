@@ -2732,8 +2732,8 @@ export async function listDispatchState(
           // 画面から消した失敗（#1479）は返さない。**未完了のジョブには入らない**ので、
           // ここで落ちるのは終了済みのものだけ（`dismissDispatchJob`）
           dismissedAt: null,
-          // チャット相談のモデル呼び出し（#4109）は実行状況・Issueのジョブ表示に出さない。
-          // 発言1回で数件積まれ、状態はチャット側（`ChatRun`）が持つ。リモートセッション（#4743）も
+          // アプリ内AIのCodex実行（`CHAT_TURN`）は実行状況・Issueのジョブ表示に出さない。
+          // 画面の操作のたびに積まれ、状態は待ち手（`AppAiCodexRun`）が持つ。リモートセッション（#4743）も
           // Issueに紐づかず、状態は`RemoteSession`とその画面が持つため同じく出さない。iOSウィジェットの
           // 実描画（#6025）もIssueに紐づかず、状態はiOS拡張の画面に出す
           kind: { notIn: ["CHAT_TURN", "REMOTE_SESSION", "REMOTE_SESSION_KILL", "IOS_WIDGET_SNAPSHOT"] },

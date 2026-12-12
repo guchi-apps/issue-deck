@@ -8,7 +8,6 @@ import {
   parseChatTurnErrorKind,
   pickChatCodexHost,
   type ChatTurnErrorKind,
-  type ChatTurnRequest,
 } from "@/lib/chat/codex-turn-common";
 import { db } from "@/lib/db";
 import { buildChatTurnActiveKey, CHAT_TURN_ISSUE_NUMBER, CHAT_TURN_REPOSITORY } from "@/lib/dispatch/dispatch-job";
@@ -18,7 +17,7 @@ import { notifyDispatchHostWake } from "@/lib/dispatch/wake-notify";
  * アプリ内AIの定型処理（要約・検索・文章整理・Issue作成補助など）を、サブPCのログイン済みCodex CLI
  * （ChatGPTサブスク枠）で動かす（#5067）。設定でGPT系を選んだときだけ、共通入口`callClaudeMessages`から呼ばれる。
  *
- * **Claude APIもOpenAI APIも呼ばない。** 受け渡しはチャット調査と同じ`CHAT_TURN`ジョブと
+ * **Claude APIもOpenAI APIも呼ばない。** 受け渡しは`CHAT_TURN`ジョブと
  * `scripts/run-chat-codex.sh`（スキーマ付きの単発実行）を使い、プロンプトと結果は`AppAiCodexRun`に置く。
  * サブPC側は`mode`を付けない単発実行（#4109から対応済み）で、画像があるときだけ`--image`で添付する（#5068）。
  *
@@ -38,7 +37,7 @@ export const APP_AI_CODEX_DEFAULT_TIMEOUT_MS = 180_000;
 
 const POLL_INTERVAL_MS = 1_000;
 /**
- * サブPCがジョブを受け取るまでの待ち（#5268）。チャット調査（`CHAT_TURN_CLAIM_WAIT_MS`＝30秒）より長くする。
+ * サブPCがジョブを受け取るまでの待ち（#5268）。以前は30秒だった。
  * pollerは重い巡回の途中にも軽い巡回を挟むが、起動ジョブの実行中（1件10秒以上）などは取得が空くため、
  * 30秒では「サブPCがジョブを受け取りませんでした」で失敗していた（本番のAI推奨の失敗はすべてこれだった）。
  * 受け取られないまま待つだけなので、延ばしても利用枠は消費しない
@@ -89,8 +88,6 @@ export function describeAppAiCodexError(kind: AppAiCodexErrorKind): string {
 export const CODEX_EXCLUDED_FEATURES: ReadonlySet<ClaudeApiFeature> = new Set<ClaudeApiFeature>([
   // Claudeのプラン枠（5時間・週間）そのものを測る探り。Codexで代わりにできるものではない
   "plan_usage",
-  // チャット調査は既存のCodex経路（`createCodexSession`）を持ち、ここへは来ない
-  "chat_investigation",
 ]);
 
 /**
@@ -185,7 +182,11 @@ function allowNull(schema: unknown): unknown {
   return { anyOf: [s, { type: "null" }] };
 }
 
-export type AppAiCodexRequest = ChatTurnRequest & {
+export type AppAiCodexRequest = {
+  model: string;
+  system: string;
+  messages: { role: "user" | "assistant"; content: string }[];
+  schema: unknown;
   /** 自由文の機能を`{text}`で包んだか（受け取った後に外す） */
   textWrapped: boolean;
   /** 添付する画像の枚数。画像そのものはDBへ書かず、`AppAiCodexImage`としてメモリに持つ（#5068） */
@@ -233,7 +234,7 @@ export function findAppAiCodexImages(runId: string): AppAiCodexImage[] | null {
 }
 
 /**
- * Codexへ渡すプロンプト。チャット調査用（`buildCodexPrompt`）とは約束が違う（ツールの指定も無い）ので分ける
+ * Codexへ渡すプロンプト。`codex exec`は会話の配列を受け取らないため、system・履歴・今回の依頼を1本の文章へ畳む
  */
 export function buildAppAiCodexPrompt(
   request: Pick<AppAiCodexRequest, "system" | "messages" | "textWrapped" | "imageCount">,
