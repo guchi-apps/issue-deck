@@ -20,10 +20,26 @@
 
 ## 守っていること
 
-- **登録した語をリポジトリ・GitHub・ログへ出さない。** 語はDBに暗号化して保存する（`secret-cipher.ts`。鍵は`GITHUB_USER_TOKEN_ENCRYPTION_KEY`）。API・画面には伏せ字（先頭1文字＋●を最大8個）だけを返す。そのため、CIやgitleaksの設定に語を書く方式は採っていない（公開リポジトリでは設定ファイルとActionsのログから語が漏れる）
+- **登録した語をリポジトリ・GitHub・ログへ出さない。** 語の表（`PrivacyTerm`）は暗号化して保存する（`secret-cipher.ts`。鍵は`GITHUB_USER_TOKEN_ENCRYPTION_KEY`）。ただし該当の記録に残す抜粋（`PrivacyFinding.termMatches`・`PrivacyCommitFinding.excerpt`）は本文の一部なので、**該当した語を含む文が平文で残る**。API・画面には伏せ字（先頭1文字＋●を最大8個）だけを返す。そのため、CIやgitleaksの設定に語を書く方式は採っていない（公開リポジトリでは設定ファイルとActionsのログから語が漏れる）
 - **GitHubへは何も書かない。** 「この語が個人情報です」とコメントすれば、それ自体が漏えいになる。Push通知の本文にも、語や抜粋は入れない（ロック画面に出るため）
-- **Webhookの応答を遅らせない。** 点検は`after()`で応答の後に走らせる。Jevを待つとGitHubがWebhookを再送し、Issueの取り込みが二重に走る。`PrivacyFinding`は対象（リポジトリ×Issue番号×コメントID）ごとに1行で、本文のハッシュが同じなら更新しない。再送されても行は増えず、「問題なし」にした行が開き直ることもない
+- **Webhookの応答を遅らせない。** 点検は`after()`で応答の後に走らせる。Jevを待つとGitHubがWebhookを再送し、Issueの取り込みが二重に走る。記録の扱いは下の「該当の状態」
 - 非公開リポジトリは点検しない（`Repository.private`）
+
+## 該当の状態
+
+`PrivacyFinding`は対象（リポジトリ×Issue番号×コメントID）ごとに1行で、再送・再点検で行は増えない（`check.ts`の`recordPrivacyFinding`）。状態は`open`（要確認）・`dismissed`（問題なし）・`resolved`（解消）。
+
+| 点検の結果 | いまの行 | 扱い |
+| --- | --- | --- |
+| 該当 | 無し | `open`で作る |
+| 該当・同じ本文 | `open`／`dismissed` | 状態は変えない（「問題なし」は開き直らない）。一括点検だけ`termMatches`・`aiProbability`を更新する |
+| 該当・本文が変わった | `open`／`dismissed` | 中身を更新して`open`にする |
+| 該当（同じ本文でも） | `resolved` | `open`へ戻す |
+| 非該当 | `open` | `resolved`にする（同じ本文でも。語を削除した後の一括点検など） |
+| 非該当 | `dismissed`／`resolved`／無し | 何もしない |
+
+- Push通知は、投稿時の点検で新しく`open`になったとき（新規の行と、`dismissed`・`resolved`から戻ったとき）だけ送る
+- Jevの判定に失敗したときは、Jevが該当とした`open`の行を`resolved`にしない。行を更新するときも、前に得た確率は消さない
 
 ## 一括点検の読み方
 

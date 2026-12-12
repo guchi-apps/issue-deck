@@ -18,6 +18,14 @@ describe("findPrivacyTermMatches", () => {
     expect(matches[0].excerpt).toContain("ＥＸＡＭＰＬＥ");
   });
 
+  it("半角カナの濁点・半濁点と、分解された濁点を全角の表記に当てる", () => {
+    const terms = [term("t1", "グループ"), term("t2", "ﾊﾟﾝ工房")];
+    const matches = findPrivacyTermMatches("ｸﾞﾙｰﾌﾟの近くのパン工房", terms);
+    expect(matches.map((m) => m.termId)).toEqual(["t1", "t2"]);
+    expect(matches[0].excerpt).toContain("ｸﾞﾙｰﾌﾟ");
+    expect(findPrivacyTermMatches("グループ".normalize("NFD"), terms)).toHaveLength(1);
+  });
+
   it("英数字だけの語は単語の境界でだけ当てる", () => {
     const terms = [term("t1", "acme")];
     expect(findPrivacyTermMatches("const acmeCount = 1", terms)).toEqual([]);
