@@ -4934,3 +4934,11 @@ Discordに貼るURLは従来の`/dashboard?issue=…`・`?pr=…`のまま（#50
 - カード画像のルートは`force-dynamic`。既定だと初回の結果がキャッシュされ、公開→非公開へ切り替えた後も古い画像を返し得る
 - **公開リポジトリ（`Repository.private=false`）のIssue・PRだけがカードになる**（#5054）。非公開リポジトリは、未存在・不正IDと同じ汎用カードを返し、リポジトリ名・番号を匿名の相手へ開示しない（IssueのIDは列挙できるため）。非公開リポジトリのリンクはプレビューが出ない
 - Discordはカードを長くキャッシュする。更新を確かめるときはURLに`&v=<任意>`を付ける
+
+## 公開情報の点検（#6212）
+
+公開リポジトリのIssue・コメントへ勤務先などの伏せたい情報が載っていないかを、起票前・投稿時（Webhook）・一括で点検する。設計と守っていることは[privacy-guard.md](privacy-guard.md)。
+
+- `src/lib/privacy/match.ts`: 語の照合・伏せ字・手掛かり語（純関数）。`check.ts`: 語の復号・Jevの判定・`PrivacyFinding`への記録・Push通知。`scan.ts`: 一括点検を1歩ずつ進める
+- API: `/api/privacy/terms`（語のCRUD。一覧は伏せ字だけ）・`/api/privacy/check`（起票前）・`/api/privacy/findings`（一覧・問題なし）・`/api/privacy/scan`（一括点検）
+- Webhook（`src/app/api/webhooks/github/route.ts`）は取り込みの後に`after()`で点検する。**登録した語はGitHub・ログ・通知の本文へ出さない**

@@ -11,6 +11,7 @@ import {
 
 import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
 import { BodyCleanupButton } from "@/components/dashboard/body-cleanup-button";
+import { PrivacyPrecheckWarning } from "@/components/dashboard/privacy-precheck-warning";
 import { ImageExtractButton } from "@/components/dashboard/image-extract-button";
 import { LabelPicker } from "@/components/dashboard/label-picker";
 import { getRepoIssueSuggestions, MentionTextarea } from "@/components/dashboard/mention-textarea";
@@ -44,6 +45,7 @@ import {
   type IssueDraft,
 } from "@/hooks/use-issue-draft";
 import { useIssueMutations } from "@/hooks/use-issue-mutations";
+import { usePrivacyPrecheck } from "@/hooks/use-privacy-precheck";
 import { useIssueRepoMeta } from "@/hooks/use-issue-repo-meta";
 import { RECONNECTING_MESSAGE } from "@/lib/client-error-message";
 import { setRemoteSessionHandoff } from "@/lib/dispatch/remote-session-handoff";
@@ -456,6 +458,8 @@ export function CreateIssueDialog({
   /** AI判定（自動判定・「付け直す」共通）を実行できるか。材料（本文）と付け先（リポジトリのラベル一覧）が要る */
   const canSuggest =
     Boolean(body.trim()) && Boolean(repositoryFullName) && !isMetaLoading && !isSuggesting;
+  // 公開リポジトリへ伏せたい情報が載りそうなら、作成前に知らせる（#6212。作成は止めない）
+  const privacyPrecheck = usePrivacyPrecheck(repositoryFullName, [title, body].join("\n\n"), open);
 
   useEffect(() => {
     if (!open) {
@@ -1008,6 +1012,8 @@ export function CreateIssueDialog({
             autoFocus
           />
         </div>
+
+        <PrivacyPrecheckWarning result={privacyPrecheck} />
 
         {/* ラベル（#1929）。見出し・選ぶ口・選んだ結果を同じ行にまとめる。
             数が増えれば折り返るので、選んだぶんだけ縦に伸びる */}

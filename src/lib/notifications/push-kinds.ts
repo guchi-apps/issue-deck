@@ -5,7 +5,7 @@
  * OFFは`PushMutedKind`の行で表す（行があればOFF）。既定は全ON。
  */
 
-export const PUSH_KINDS = ["check-user", "release-merge", "release", "deploy-launch", "review-stalled", "token-expiry"] as const;
+export const PUSH_KINDS = ["check-user", "release-merge", "release", "deploy-launch", "review-stalled", "token-expiry", "privacy"] as const;
 
 export type PushKind = (typeof PUSH_KINDS)[number];
 
@@ -33,6 +33,10 @@ export const PUSH_KIND_LABELS: Record<PushKind, { title: string; description: st
   "token-expiry": {
     title: "外部エージェント用トークンの期限",
     description: "外部エージェント用トークン（MCP）の期限が14日以内に迫ったとき・切れたとき",
+  },
+  privacy: {
+    title: "公開情報の点検",
+    description: "公開リポジトリのIssue・コメントに、伏せたい語や勤務先を連想させる記述が見つかったとき",
   },
 };
 

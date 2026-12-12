@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 
 import { db } from "@/lib/db";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
@@ -20,6 +20,7 @@ import { cancelDependencyWaitsForClosedIssue } from "@/lib/dispatch/dependency-w
 import { autoReflectPlanReview } from "@/lib/dispatch/plan-review-auto-reflect";
 import { markPlanReviewPosted } from "@/lib/dispatch/plan-review-posted";
 import { sweepCheckUserPushNotifications } from "@/lib/notifications/check-user-push";
+import { inspectWebhookContent, issuePrivacyText, resolveDeletedPrivacyTarget } from "@/lib/privacy/check";
 import { refreshReleaseHistoryForRepository } from "@/lib/release-history-server";
 import { recordRepositoryRename } from "@/lib/repository-alias";
 import { fetchClaudeWorkflowExists } from "@/lib/github/workflow-support";
@@ -92,6 +93,19 @@ async function handleIssuesEvent(payload: {
 }) {
   if (payload.action === "deleted") {
     await deleteIssueByGithubId(payload.issue.id);
+    const deletedRepository = await db.repository.findUnique({
+      where: { githubRepositoryId: payload.repository.id },
+      select: { fullName: true },
+    });
+    if (deletedRepository) {
+      after(() =>
+        resolveDeletedPrivacyTarget({
+          repositoryFullName: deletedRepository.fullName,
+          issueNumber: payload.issue.number,
+          commentId: null,
+        }),
+      );
+    }
     return;
   }
 
@@ -151,6 +165,20 @@ async function handleIssuesEvent(payload: {
   if (!repository) return;
 
   await upsertIssueFromWebhookPayload(repository.id, payload.issue);
+
+  // 公開リポジトリへ伏せたい情報が載っていないかを点検する（#6212）。作成・編集のときだけ。
+  // **応答を返した後に走らせる**——Jev（外部API）を待つとWebhookの応答が遅れ、GitHubの再送で
+  // 上の取り込みが二重に走る。点検は例外を投げない
+  if (payload.action === "opened" || payload.action === "edited") {
+    const issue = payload.issue;
+    after(() =>
+      inspectWebhookContent(
+        repository,
+        { issueNumber: issue.number, commentId: null, htmlUrl: issue.html_url },
+        issuePrivacyText(issue),
+      ),
+    );
+  }
 
   // **closeを進捗の終端への遷移として扱う（#1856）。** DBのstateをclosedにした後に行う。
   //
@@ -213,10 +241,35 @@ async function closeStrandedProgress(
   }
 }
 
+/** コメントの作成・編集を応答の後に点検し、削除なら該当を閉じる（#6212） */
+function schedulePrivacyCommentCheck(
+  repository: { fullName: string; private: boolean },
+  payload: {
+    action: string;
+    issue: GithubApiIssue;
+    comment: { id?: number; html_url?: string; body: string };
+  },
+) {
+  if (typeof payload.comment.id !== "number") return;
+  const target = {
+    issueNumber: payload.issue.number,
+    commentId: String(payload.comment.id),
+    htmlUrl: payload.comment.html_url ?? payload.issue.html_url,
+  };
+  if (payload.action === "created" || payload.action === "edited") {
+    const text = payload.comment.body ?? "";
+    after(() => inspectWebhookContent(repository, target, text));
+  } else if (payload.action === "deleted") {
+    after(() => resolveDeletedPrivacyTarget({ ...target, repositoryFullName: repository.fullName }));
+  }
+}
+
 async function handleIssueCommentEvent(payload: {
   action: string;
   issue: GithubApiIssue;
   comment: {
+    id?: number;
+    html_url?: string;
     body: string;
     created_at: string;
     user?: { login: string } | null;
@@ -224,14 +277,18 @@ async function handleIssueCommentEvent(payload: {
   };
   repository: { id: number };
 }) {
-  // issue_commentイベントはPRへのコメントでも発火する（GitHub内部ではPRもissueの一種のため）。
-  // PRはissue一覧の対象外なので、pull_requestキーを持つペイロードは無視する。
-  if (payload.issue.pull_request) return;
-
   const repository = await db.repository.findUnique({
     where: { githubRepositoryId: payload.repository.id },
   });
   if (!repository) return;
+
+  // 公開リポジトリのコメントを点検する（#6212。理由は`handleIssuesEvent`と同じ）。
+  // PRの会話のコメントも公開されるので、下のPRの除外より前に行う
+  schedulePrivacyCommentCheck(repository, payload);
+
+  // issue_commentイベントはPRへのコメントでも発火する（GitHub内部ではPRもissueの一種のため）。
+  // PRはissue一覧の対象外なので、pull_requestキーを持つペイロードは無視する。
+  if (payload.issue.pull_request) return;
 
   // lastCommentAt（確認待ちフィルターのソート基準）は新規コメントの実際の投稿日時を
   // 反映したいため、action=createdの場合のみ渡す。edited/deletedではcomment.created_at自体が
@@ -239,6 +296,7 @@ async function handleIssueCommentEvent(payload: {
   const commentCreatedAt =
     payload.action === "created" ? new Date(payload.comment.created_at) : undefined;
   await upsertIssueFromWebhookPayload(repository.id, payload.issue, commentCreatedAt);
+
 
   // 編集・削除は対象外とし、新規投稿のみを回答待ち状態の判定に使う
   if (payload.action === "created") {
