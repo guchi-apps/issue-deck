@@ -62,13 +62,81 @@ async function file(
   return { issueNumber: number, title: input.title };
 }
 
-/** 公開前の手作業を起票する */
+/** 既にある手作業Issue（#6205）。自動修正へ渡し、同じ作業を起票し直させない */
+export type KnownManualTask = { issueNumber: number; title: string; closed: boolean };
+
+/** 一覧に載せる、この公開と関係なく開いている手作業Issueの上限 */
+const KNOWN_OPEN_LIMIT = 20;
+
+/**
+ * 既にある手作業Issue。この公開で起票したもの（closeされたものも含む）と、リポジトリで開いている
+ * `71.manual-step`のIssue。自動修正は公開のたびに作業を言い換えて報告するので、本文の目印だけでは
+ * 同じ作業を見分けられない（#6205）
+ */
+export async function listKnownManualTasks(repositoryFullName: string, publicationId: string): Promise<KnownManualTask[]> {
+  const tasks = await db.publicationTask.findMany({ where: { publicationId, kind: "manual" }, orderBy: { issueNumber: "asc" } });
+  const numbers = tasks.map((t) => t.issueNumber);
+  const [filed, open] = await Promise.all([
+    numbers.length === 0
+      ? Promise.resolve([])
+      : db.issue.findMany({
+          where: { repository: { fullName: repositoryFullName }, number: { in: numbers } },
+          select: { number: true, title: true, state: true },
+        }),
+    db.issue.findMany({
+      where: { repository: { fullName: repositoryFullName }, state: "OPEN", labels: { some: { name: MANUAL_STEP_LABEL } } },
+      select: { number: true, title: true, state: true },
+      orderBy: { number: "desc" },
+      take: KNOWN_OPEN_LIMIT,
+    }),
+  ]);
+  const known = new Map<number, KnownManualTask>();
+  for (const task of tasks) {
+    const row = filed.find((r) => r.number === task.issueNumber);
+    known.set(task.issueNumber, { issueNumber: task.issueNumber, title: row?.title ?? task.title, closed: row?.state === "CLOSED" });
+  }
+  for (const row of open) {
+    if (!known.has(row.number)) known.set(row.number, { issueNumber: row.number, title: row.title, closed: false });
+  }
+  return [...known.values()].sort((a, b) => a.issueNumber - b.issueNumber);
+}
+
+/** 自動修正への依頼に足す、起票済みの手作業の一覧。無ければ空文字 */
+export function formatKnownManualTasks(known: readonly KnownManualTask[]): string {
+  if (known.length === 0) return "";
+  return [
+    "## 起票済みの手作業",
+    "",
+    "次の作業は既にIssueがあります。同じ目的の作業が要るときは、言い換えて新しく書かず、manualSteps の項目の issue にその番号を入れてください。",
+    "完了したもの（close済み）で足りているなら、同じ作業を manualSteps に書かないでください。",
+    "",
+    ...known.map((k) => `- #${k.issueNumber} ${k.title}${k.closed ? "（完了）" : ""}`),
+  ].join("\n");
+}
+
+/**
+ * 既にあるIssueで足りる作業なら、そのIssue。**題では照合しない**（#5744。題が同じでも手順が違えば別の作業）。
+ * 自動修正が一覧から選んだ番号だけを使い、一覧に無い番号は信じない
+ */
+function findKnownTask(task: ReportedTask, known: readonly KnownManualTask[]): KnownManualTask | null {
+  return task.issue === undefined ? null : (known.find((k) => k.issueNumber === task.issue) ?? null);
+}
+
+/** 公開前の手作業を起票する。既にあるIssueで足りる作業は起票せず、そのIssueをこの公開の作業として記録する */
 export async function fileManualTasks(ctx: Context, publication: Publication, tasks: readonly ReportedTask[]) {
+  const known = await listKnownManualTasks(publication.repositoryFullName, publication.id);
   const filed: { issueNumber: number; title: string }[] = [];
   for (const task of tasks) {
+    const existing = findKnownTask(task, known);
+    if (existing) {
+      await record(publication.id, "manual", existing.issueNumber, existing.title);
+      if (!filed.some((f) => f.issueNumber === existing.issueNumber)) filed.push({ issueNumber: existing.issueNumber, title: existing.title });
+      continue;
+    }
     const title = `[手作業] ${task.title}`;
     const marker = `<!-- issue-deck:publication-manual:${taskKey(task)} -->`;
-    filed.push(await file(ctx, publication, { kind: "manual", title, body: `${task.body}\n\n${MANUAL_TASK_NOTE}`, marker, labels: [MANUAL_STEP_LABEL] }));
+    const created = await file(ctx, publication, { kind: "manual", title, body: `${task.body}\n\n${MANUAL_TASK_NOTE}`, marker, labels: [MANUAL_STEP_LABEL] });
+    if (!filed.some((f) => f.issueNumber === created.issueNumber)) filed.push(created);
   }
   return filed;
 }
