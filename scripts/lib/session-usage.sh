@@ -172,14 +172,30 @@ API_CREDIT_PREFIX = "api-credit/"
 
 
 def credit_session_ids():
+    """セッションID → サブスク枠へ切り替えた時刻（epoch秒。切り替えていなければNone）。
+
+    `<id>`の行はクレジットで始めたセッション、`<id> <epoch>`の行は残高切れのあと同じセッションを
+    サブスク枠で再開した時刻（#6277）。その時刻より後の応答はサブスク枠として数える。
+    """
     state_dir = os.environ.get("ISSUE_DECK_CLAUDE_CREDIT_STATE_DIR") or os.path.expanduser(
         "~/.local/state/issue-deck/claude-credit"
     )
+    sessions = {}
     try:
         with open(os.path.join(state_dir, "sessions"), "r", encoding="utf-8") as handle:
-            return {line.strip() for line in handle if line.strip()}
+            for line in handle:
+                parts = line.split()
+                if not parts:
+                    continue
+                switched = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+                previous = sessions.get(parts[0])
+                if switched is None:
+                    sessions.setdefault(parts[0], None)
+                elif previous is None or switched < previous:
+                    sessions[parts[0]] = switched
     except OSError:
-        return set()
+        pass
+    return sessions
 
 
 CREDIT_SESSIONS = credit_session_ids()
@@ -412,7 +428,8 @@ for raw_path in sys.stdin:
         continue
 
     session_id = os.path.splitext(os.path.basename(path))[0]
-    model_prefix = API_CREDIT_PREFIX if session_id in CREDIT_SESSIONS else ""
+    credit_session = session_id in CREDIT_SESSIONS
+    credit_switched_at = CREDIT_SESSIONS.get(session_id)
     cwd = None
     prompt_issue = None
     manual_step = False
@@ -567,6 +584,13 @@ for raw_path in sys.stdin:
 
             add(bucket, delta)
             responses_log.append((stamp, message_id, delta))
+            # 残高切れでサブスク枠へ切り替えたセッション（#6277）は、切替より前の応答だけがクレジット
+            model_prefix = (
+                API_CREDIT_PREFIX
+                if credit_session
+                and (credit_switched_at is None or (epoch is not None and epoch < credit_switched_at))
+                else ""
+            )
             if model:
                 # `<synthetic>`はCLIが差し込む行でモデルではない
                 models.add(model if model.startswith("<") else model_prefix + model)

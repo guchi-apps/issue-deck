@@ -17,6 +17,11 @@
 # その分を引いた残りにし（残りが無ければ再実行しない）、`CLAUDE_CREDIT_SPENT_FILE`があれば1回目の費用を
 # 書き出す。標準出力は2回目のものだけになるので、費用を記録する呼び出し元はこれを足す（#5945）。
 #
+# **途中まで進んだセッションは最初からやり直さない**（#6277）。プロンプトを標準入力で受けていて
+# 転記に応答が残っていれば、`claude --resume <id>`で同じセッションをサブスク枠で続ける。
+# その前に呼び出し元が確かめたいものは`CLAUDE_CREDIT_BEFORE_RESUME`に渡す（作業ツリーは戻さない
+# ので、`CLAUDE_CREDIT_BEFORE_RETRY`とは分けてある）。続けられないときは従来どおり最初からやり直す。
+#
 # クレジットで実行したセッションIDは`sessions`へ残し、`scripts/lib/session-usage.sh`が
 # モデル名へ`api-credit/`を付ける（サブスクの利用枠の換算から除くため）。
 #
@@ -97,6 +102,18 @@ trap ':' TERM INT
 # 再実行で同じ入力を渡せるように保存する
 if [[ -t 0 ]]; then : >"$tmp/in"; else cat >"$tmp/in"; fi
 
+# 1回目が途中まで進んでいたか（#6277）。プロンプトを標準入力で受け、転記に応答が1つでも
+# 残っていれば、最初からやり直さず`--resume`で続ける。プロンプトを引数で受けたときは
+# 続きの指示と元のプロンプトが二重に渡るので、従来どおり最初からやり直す
+can_resume() {
+  local projects transcript
+  [[ -s "$tmp/in" ]] || return 1
+  projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+  transcript="$(find "$projects" -mindepth 2 -maxdepth 2 -name "$session_id.jsonl" -print -quit 2>/dev/null)"
+  [[ -n "$transcript" ]] && grep -q '"type":"assistant"' "$transcript"
+}
+RESUME_PROMPT="APIクレジットの残高が尽きたため、このセッションをサブスク枠で再開しました。中断した時点から作業を続けて最初の指示を最後まで進め、最初の指示が求める形式で最終出力を返してください。"
+
 rc=0
 ANTHROPIC_API_KEY="$key" claude --session-id "$session_id" "$@" <"$tmp/in" >"$tmp/out" 2>"$tmp/err" || rc=$?
 
@@ -112,14 +129,27 @@ if (( rc != 0 && rc != 124 && rc != 137 && rc != 143 )) &&
     args[i + 1]="$(awk -v b="${args[i + 1]}" -v s="$spent" 'BEGIN { printf "%.4f", b - s }')"
     awk -v r="${args[i + 1]}" 'BEGIN { exit !(r > 0) }' || affordable=0
   done
-  if (( affordable )) && { [[ -z "${CLAUDE_CREDIT_BEFORE_RETRY:-}" ]] || bash -c "$CLAUDE_CREDIT_BEFORE_RETRY" >&2; }; then
+  if (( affordable )) && can_resume; then
+    # 途中まで進んだセッションは捨てず、同じセッションをサブスク枠で続ける（#6277）
+    if [[ -z "${CLAUDE_CREDIT_BEFORE_RESUME:-}" ]] || bash -c "$CLAUDE_CREDIT_BEFORE_RESUME" >&2; then
+      [[ -z "$spent" || -z "${CLAUDE_CREDIT_SPENT_FILE:-}" ]] || printf '%s\n' "$spent" >"$CLAUDE_CREDIT_SPENT_FILE"
+      # 切替時刻より後の応答はサブスク枠として数える（`scripts/lib/session-usage.sh`）
+      printf '%s %s\n' "$session_id" "$(date +%s)" >>"$STATE_DIR/sessions"
+      echo "claude-credit: APIクレジットが尽きたため、同じセッションをサブスク枠で続きから実行します（終了コード ${rc}）" >&2
+      rc=0
+      printf '%s\n' "$RESUME_PROMPT" | claude --resume "$session_id" "${args[@]}" || rc=$?
+      exit "$rc"
+    fi
+    echo "claude-credit: 再開の条件を満たさないため、このまま終了します" >&2
+  elif (( affordable )) && { [[ -z "${CLAUDE_CREDIT_BEFORE_RETRY:-}" ]] || bash -c "$CLAUDE_CREDIT_BEFORE_RETRY" >&2; }; then
     [[ -z "$spent" || -z "${CLAUDE_CREDIT_SPENT_FILE:-}" ]] || printf '%s\n' "$spent" >"$CLAUDE_CREDIT_SPENT_FILE"
     echo "claude-credit: APIクレジットで実行できないためサブスク枠で実行し直します（終了コード ${rc}）" >&2
     rc=0
     claude "${args[@]}" <"$tmp/in" || rc=$?
     exit "$rc"
+  else
+    echo "claude-credit: 再実行の条件を満たさないため、このまま終了します" >&2
   fi
-  echo "claude-credit: 再実行の条件を満たさないため、このまま終了します" >&2
 fi
 
 # 警告（stderr）を先に出す。`2>&1`で受ける呼び出し元は、最終応答より後ろの行も結果として拾う

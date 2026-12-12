@@ -20,6 +20,11 @@ beforeEach(() => {
     `#!/usr/bin/env bash
 input="$(cat)"
 printf '%s|%s|%s\\n' "\${ANTHROPIC_API_KEY:-sub}" "$input" "$*" >>"${dir}/calls"
+# 途中まで進んだ転記を残す（#6277）
+if [[ -n "\${FAKE_TRANSCRIPT:-}" && "$1" == "--session-id" ]]; then
+  mkdir -p "${dir}/.claude/projects/-work"
+  printf '%s\\n' "$FAKE_TRANSCRIPT" >"${dir}/.claude/projects/-work/$2.jsonl"
+fi
 if [[ -n "\${ANTHROPIC_API_KEY:-}" && -n "\${FAKE_COST:-}" ]]; then
   printf '{"total_cost_usd":%s,"result":"Credit balance is too low"}\\n' "$FAKE_COST"; exit 1
 fi
@@ -113,6 +118,58 @@ describe("claude-credit-run.sh", () => {
     setKey();
     expect(run({ FAKE_ERROR: "boom" }).status).toBe(1);
     expect(calls()).toHaveLength(1);
+  });
+
+  describe("途中まで進んだセッションの再開（#6277）", () => {
+    const progressed = '{"type":"assistant","message":{"id":"msg_1"}}';
+    const sessionLines = () => readFileSync(path.join(dir, "state", "sessions"), "utf8").trim().split("\n");
+
+    it("残高切れでも転記に応答があれば、同じセッションをサブスク枠で続きから実行する", () => {
+      setKey();
+      const result = run({ FAKE_ERROR: "Credit balance is too low", FAKE_TRANSCRIPT: progressed });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe("ok\n");
+      const [id, switched] = sessionLines();
+      expect(switched).toMatch(new RegExp(`^${id} [0-9]+$`));
+      const [, resumed] = calls();
+      expect(resumed).toMatch(new RegExp(`^sub\\|APIクレジットの残高が尽きたため.*\\|--resume ${id} -p$`));
+    });
+
+    it("再開の条件が通らなければ、最初からやり直さず1回目の失敗を返す", () => {
+      setKey();
+      const result = run({
+        FAKE_ERROR: "Credit balance is too low",
+        FAKE_TRANSCRIPT: progressed,
+        CLAUDE_CREDIT_BEFORE_RESUME: "false",
+      });
+      expect(result.status).toBe(1);
+      expect(calls()).toHaveLength(1);
+    });
+
+    it("再開では作業ツリーを戻すCLAUDE_CREDIT_BEFORE_RETRYを呼ばない", () => {
+      setKey();
+      const result = run({
+        FAKE_ERROR: "Credit balance is too low",
+        FAKE_TRANSCRIPT: progressed,
+        CLAUDE_CREDIT_BEFORE_RETRY: `touch ${path.join(dir, "restored")}`,
+      });
+      expect(result.status).toBe(0);
+      expect(existsSync(path.join(dir, "restored"))).toBe(false);
+    });
+
+    it("応答が1つも無い転記なら従来どおり最初からやり直す", () => {
+      setKey();
+      run({ FAKE_ERROR: "Credit balance is too low", FAKE_TRANSCRIPT: '{"type":"user"}' });
+      expect(calls()[1]).toBe("sub|prompt|-p");
+      expect(sessionLines()).toHaveLength(1);
+    });
+
+    it("再開の予算も1回目の費用を引く", () => {
+      setKey();
+      const result = run({ FAKE_COST: "1.5", FAKE_TRANSCRIPT: progressed }, ["--max-budget-usd", "10"]);
+      expect(result.status).toBe(0);
+      expect(calls()[1]).toMatch(/--resume \S+ -p --max-budget-usd 8\.5000$/);
+    });
   });
 
   describe("使いどころ（#6011）", () => {
