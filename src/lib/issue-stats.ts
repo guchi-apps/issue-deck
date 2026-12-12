@@ -3,7 +3,7 @@ import type { IssueFilters, IssueSort } from "@/hooks/use-issue-filters";
 import { isAskRepoQuestionIssue } from "@/lib/github/ask-claude";
 import { isCodeReviewIssue } from "@/lib/github/code-review";
 import { isSameParentRunChildMark } from "@/lib/parent-run/child-state";
-import { resolveProgressStatus } from "@/lib/issue-progress";
+import { resolveProgressStatus, resolveReleaseLeftover } from "@/lib/issue-progress";
 import { computeManualStepAttention } from "@/lib/manual-step-attention";
 import {
   getNavView,
@@ -57,6 +57,9 @@ export function filterIssuesByView(
   currentUserLogin: string | null,
   // 「最新リリース」の基準時刻を求めるための、絞り込み前の集合（省略時はissuesと同じ）
   referenceIssues: Issue[] = issues,
+  // 依存待ち中のIssueのid（#6254。`selectDependencyWaitingIssueIds`）。省略すると「依存待ち」は
+  // 空になり、「未着手」は待ち中も含む
+  dependencyWaitingIssueIds?: ReadonlySet<string>,
 ): Issue[] {
   switch (view) {
     case "recently-added":
@@ -80,7 +83,9 @@ export function filterIssuesByView(
         (!viewStatuses || viewStatuses.length === 0) &&
         !navView.excludeQuestions &&
         !navView.codeReviewOnly &&
-        !navView.excludeCodeReviews;
+        !navView.excludeCodeReviews &&
+        !navView.dependencyWait &&
+        !navView.releaseLeftover;
       if (hasNoCondition) return issues;
 
       const matchesView = (issue: Issue) => {
@@ -102,7 +107,17 @@ export function filterIssuesByView(
         // `Ready`のまま。押した直後のIssueが「未着手」に居座ると、そこから同じIssueを
         // もう一度選んでしまうため、「実行中」へ移す（#1347）。
         if (view === "in-progress" && issue.dispatchPendingAt) return true;
-        if (view === "not-started" && issue.dispatchPendingAt) return false;
+        if ((view === "not-started" || view === "dependency-wait") && issue.dispatchPendingAt) {
+          return false;
+        }
+        if (navView.dependencyWait) {
+          const waiting = dependencyWaitingIssueIds?.has(issue.id) ?? false;
+          if (waiting !== (navView.dependencyWait === "only")) return false;
+        }
+        if (navView.releaseLeftover) {
+          const leftover = resolveReleaseLeftover(issue) !== null;
+          if (leftover !== (navView.releaseLeftover === "only")) return false;
+        }
         if (viewStatuses && viewStatuses.length > 0) {
           if (!viewStatuses.includes(resolveProgressStatus(issue))) return false;
         }
@@ -368,6 +383,8 @@ export function getAssigneeOptions(issues: Issue[]): string[] {
  * @param notStartedHiddenIssueIds 「未着手」の件数からだけ引くIssueのid（#3822。予約実行に積まれた
  *   Issue。`selectReservedIssueIdsToHide`）。一覧も同じ集合で伏せるので、数と行数は食い違わない。
  *   省略時は従来どおり全件を数える。
+ * @param dependencyWaitingIssueIds 依存待ち中のIssueのid（#6254）。「未着手」から引いて
+ *   「依存待ち」に数える。省略時は「依存待ち」が0件になる。
  */
 export function computeNavCountsForFilters(
   issues: Issue[],
@@ -377,6 +394,7 @@ export function computeNavCountsForFilters(
   checkUserRunningIssueIds?: ReadonlySet<string>,
   snoozedIssueIds?: ReadonlySet<string>,
   notStartedHiddenIssueIds?: ReadonlySet<string>,
+  dependencyWaitingIssueIds?: ReadonlySet<string>,
 ): Record<NavViewId, number> {
   const counts = {} as Record<NavViewId, number>;
   for (const view of navViews) {
@@ -388,6 +406,7 @@ export function computeNavCountsForFilters(
       referenceIssues,
       snoozedIssueIds,
       notStartedHiddenIssueIds,
+      dependencyWaitingIssueIds,
     );
     counts[view.id] =
       view.id === "manual-step"
@@ -412,6 +431,7 @@ export function selectNavViewIssues(
   referenceIssues: Issue[] = issues,
   snoozedIssueIds?: ReadonlySet<string>,
   notStartedHiddenIssueIds?: ReadonlySet<string>,
+  dependencyWaitingIssueIds?: ReadonlySet<string>,
 ): Issue[] {
   const view = getNavView(viewId);
   const viewFilters = resolveFiltersForView(filters, view.id);
@@ -419,7 +439,13 @@ export function selectNavViewIssues(
     issues,
     view.defaultState === "all" ? { ...viewFilters, state: "all" } : viewFilters,
   );
-  const all = filterIssuesByView(base, view.id, currentUserLogin, referenceIssues);
+  const all = filterIssuesByView(
+    base,
+    view.id,
+    currentUserLogin,
+    referenceIssues,
+    dependencyWaitingIssueIds,
+  );
   // 保留中はどのビューの件数からも引く（#2456。#2398では要対応の2ビューだけだった）。
   // 一覧の側も同じ集合で伏せる（`issue-list.tsx`の`snoozeEnabled`）ので、メニューの数と
   // 並んでいる行数は食い違わない
@@ -493,6 +519,8 @@ function isIssueContentEqual(a: Issue, b: Issue): boolean {
     a.projectStatus === b.projectStatus &&
     // 順番待ちの開始・終了でビューの振り分けが変わるため同様に含める（#1347）
     a.dispatchPendingAt === b.dispatchPendingAt &&
+    // 公開済み・残作業の振り分けが変わるため含める（#6257）
+    a.releaseLeftover === b.releaseLeftover &&
     // 親の自動実行の印が変わると行の表示が変わるため含める（#4953）
     isSameParentRunChildMark(a.parentRunChild ?? null, b.parentRunChild ?? null) &&
     // 完了確認の巡回が通ると一覧の印が変わるため含める（#2008）

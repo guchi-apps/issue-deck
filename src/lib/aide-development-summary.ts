@@ -1,4 +1,5 @@
 import { checkUserReason, CHECK_USER_REASON_TEXT, type CheckUserReason } from "@/lib/github/approval-labels";
+import { selectDependencyWaitingIssueIds, type DependencyWaitView } from "@/lib/dispatch/dependency-wait";
 import { selectCheckUserRunningIssueIds } from "@/lib/check-user-attention";
 import {
   DISPATCH_CLAIM_TIMEOUT_MS,
@@ -9,7 +10,7 @@ import {
 import type { SessionPlanRequestView } from "@/lib/dispatch/session-plan-request";
 import type { SessionQuestionRequestView } from "@/lib/dispatch/session-question-request";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
-import { resolveProgressStatus, type ProgressStatusKey } from "@/lib/issue-progress";
+import { resolveProgressStatus, type ProgressStatusKey, RELEASE_LEFTOVER_REASON } from "@/lib/issue-progress";
 import {
   computeNavCountsForFilters,
   selectNavViewIssues,
@@ -40,6 +41,8 @@ export const AIDE_SUMMARY_SCHEMA_VERSION = 1;
 /** 集計の区分。1つの項目（Issue・PR・ジョブ・予約）が複数の区分へ載ることがある */
 export const SUMMARY_CATEGORIES = [
   "notStarted",
+  "dependencyWait",
+  "releaseLeftover",
   "inProgress",
   "reserved",
   "checkUser",
@@ -112,6 +115,8 @@ export type SummaryInput = {
   /** 実行中ジョブの最終heartbeat（ISO8601）。ビューには含まれないため別に渡す */
   jobHeartbeats: Record<string, string | null>;
   sessions: DispatchSessionView[];
+  /** 実装セッションの依存待ち（#4321）。待ち中のIssueは未着手から分けて数える（#6254） */
+  dependencyWaits: DependencyWaitView[];
   planRequests: SessionPlanRequestView[];
   questionRequests: SessionQuestionRequestView[];
   /** PR一覧。取得していない・取れなかったときはnull（0件で代用しない） */
@@ -194,6 +199,8 @@ export type CountBlock = { issues: number };
 
 export type RepositorySummaryCounts = {
   notStarted: { issues: number };
+  dependencyWait: { issues: number };
+  releaseLeftover: { issues: number };
   inProgress: { issues: number; byProgress: Record<string, number> };
   reserved: { reservations: number; issues: number };
   checkUser: {
@@ -230,6 +237,8 @@ export type PullRequestCounts = {
 function emptyCounts(): RepositorySummaryCounts {
   return {
     notStarted: { issues: 0 },
+    dependencyWait: { issues: 0 },
+    releaseLeftover: { issues: 0 },
     inProgress: { issues: 0, byProgress: {} },
     reserved: { reservations: 0, issues: 0 },
     checkUser: { issues: 0, pullRequests: null, byReason: {}, excludedRunning: 0 },
@@ -366,8 +375,18 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
   }
 
   // 画面と同じ数え方でIssueのビューごとの集合を求める
+  const dependencyWaitingIds = selectDependencyWaitingIssueIds(issues, input.dependencyWaits);
   const selectView = (view: NavViewId) =>
-    selectNavViewIssues(view, issues, DEFAULT_FILTERS, input.currentUserLogin, issues, snoozedIds, reservedIssueIds);
+    selectNavViewIssues(
+      view,
+      issues,
+      DEFAULT_FILTERS,
+      input.currentUserLogin,
+      issues,
+      snoozedIds,
+      reservedIssueIds,
+      dependencyWaitingIds,
+    );
 
   const pullRequests = input.pullRequests?.filter((pr) => visibleSet.has(pr.repositoryFullName)) ?? null;
   const checkUserMatched = selectView("check-user");
@@ -387,6 +406,9 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
 
   for (const issue of selectView("not-started")) {
     items.notStarted.push(issueItem(issue, "notStarted", "ready", "未着手（予約済み・保留中は除外）"));
+  }
+  for (const issue of selectView("dependency-wait")) {
+    items.dependencyWait.push(issueItem(issue, "dependencyWait", "ready", "依存待ち（前提の完了を待っている）"));
   }
   for (const issue of selectView("in-progress")) {
     const progress = resolveProgressStatus(issue);
@@ -505,6 +527,14 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
     });
   }
 
+  // 本番へ反映済みでopenのまま残っているもの（#6257）。公開待ちには数えない
+  for (const issue of selectView("release-leftover")) {
+    const reason = issue.releaseLeftover ?? "interim";
+    items.releaseLeftover.push(
+      issueItem(issue, "releaseLeftover", reason, `公開済み・残作業（${RELEASE_LEFTOVER_REASON[reason]}）`),
+    );
+  }
+
   // 最近の完了。期間は半開区間 [from, to)
   const evidenceByRepo = new Map((input.deployEvidence ?? []).map((e) => [e.repositoryFullName, e] as const));
   const completed = issues.filter((issue) => {
@@ -553,6 +583,8 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
   const targets = (repo: string) => [totals, byRepository[repo]].filter((x): x is RepositorySummaryCounts => Boolean(x));
 
   for (const item of items.notStarted) for (const c of targets(item.repositoryFullName)) c.notStarted.issues += 1;
+  for (const item of items.dependencyWait) for (const c of targets(item.repositoryFullName)) c.dependencyWait.issues += 1;
+  for (const item of items.releaseLeftover) for (const c of targets(item.repositoryFullName)) c.releaseLeftover.issues += 1;
   for (const item of items.inProgress) for (const c of targets(item.repositoryFullName)) { c.inProgress.issues += 1; bump(c.inProgress.byProgress, item.reasonCode); }
   for (const item of items.reserved) for (const c of targets(item.repositoryFullName)) c.reserved.reservations += 1;
   const reservedIssueKeys = new Set<string>();
@@ -676,7 +708,10 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
 
 /** 画面の左メニューと同じ数え方で求めた件数。集計の一致検証（テスト）に使う */
 export function computeScreenNavCounts(
-  input: Pick<SummaryInput, "issues" | "repositories" | "currentUserLogin" | "snoozes" | "now">,
+  input: Pick<
+    SummaryInput,
+    "issues" | "repositories" | "currentUserLogin" | "snoozes" | "now" | "dependencyWaits"
+  >,
   reservedIssueIds: ReadonlySet<string>,
   runningIds: ReadonlySet<string>,
 ): Record<NavViewId, number> {
@@ -690,5 +725,6 @@ export function computeScreenNavCounts(
     runningIds,
     selectSnoozedIssueIds(issues, input.snoozes, input.now.getTime()),
     reservedIssueIds,
+    selectDependencyWaitingIssueIds(issues, input.dependencyWaits),
   );
 }

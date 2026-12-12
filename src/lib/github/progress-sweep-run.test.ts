@@ -4,6 +4,7 @@ const repositoryFindMany = vi.fn();
 const issueFindMany = vi.fn();
 const issueFindFirst = vi.fn();
 const issueCount = vi.fn();
+const issueUpdateMany = vi.fn();
 const dispatchSessionFindMany = vi.fn();
 const releaseCandidateRevisionFindMany = vi.fn();
 const getInstallationToken = vi.fn();
@@ -41,6 +42,9 @@ vi.mock("@/lib/db", () => ({
       },
       get count() {
         return issueCount;
+      },
+      get updateMany() {
+        return issueUpdateMany;
       },
     },
     dispatchSession: {
@@ -256,6 +260,8 @@ describe("runProgressSweep", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetProgressSweepIntervalForTest();
+    issueUpdateMany.mockReset();
+    issueUpdateMany.mockResolvedValue({ count: 0 });
     resetContentCheckCacheForTest();
     fetchPullRequestFiles.mockResolvedValue([]);
     delete process.env.PROGRESS_SWEEP_INTERVAL_MINUTES;
@@ -1089,19 +1095,40 @@ describe("runProgressSweep", () => {
       });
     });
 
-    it("直近のマージ済みPRが途中PRなら、mainと比べず進捗もIssueも動かさない（#5756）", async () => {
-      fetchPullRequestsForHead.mockImplementation(
-        pullRequestsForHead([
-          mergedPullRequest({ body: "<!-- issue-deck-pr-role:interim -->" }),
-        ]),
+    /** 「公開済み・残作業」の理由として書いた値（冒頭の掃除を除く。#6257） */
+    function recordedLeftovers() {
+      return issueUpdateMany.mock.calls
+        .filter(([args]) => args.where.number !== undefined)
+        .map(([args]) => args.data.releaseLeftover);
+    }
+
+    const interimPullRequest = () =>
+      pullRequestsForHead([mergedPullRequest({ body: "<!-- issue-deck-pr-role:interim -->" })]);
+
+    it("途中PRが本番へ出ていれば、閉じずに「途中PRのみ反映」と記録する（#5756・#6257）", async () => {
+      fetchPullRequestsForHead.mockImplementation(interimPullRequest());
+
+      const result = await runProgressSweep({ now: NOW });
+
+      expect(reportProgressStatus).not.toHaveBeenCalled();
+      expect(updateIssue).not.toHaveBeenCalled();
+      expect(hasReopenedEvent).not.toHaveBeenCalled();
+      expect(result.skipped.open_interim_released).toBe(1);
+      expect(recordedLeftovers()).toEqual(["interim"]);
+    });
+
+    it("途中PRがまだmainへ入っていなければ、記録を消して本番反映待ちに残す（#6257）", async () => {
+      fetchPullRequestsForHead.mockImplementation(interimPullRequest());
+      compareBranches.mockResolvedValue({ aheadBy: 2, changedFiles: 3, lastCommitAt: null });
+      fetchPullRequestFiles.mockResolvedValue([{ filename: "a.ts", status: "modified" }]);
+      fetchBlobShasAtRef.mockImplementation(async (_o: string, _r: string, ref: string) =>
+        new Map([["a.ts", ref === "main" ? "old" : "new"]]),
       );
 
       const result = await runProgressSweep({ now: NOW });
 
-      expect(compareBranches).not.toHaveBeenCalled();
-      expect(reportProgressStatus).not.toHaveBeenCalled();
-      expect(updateIssue).not.toHaveBeenCalled();
       expect(result.skipped.open_interim_pull_request).toBe(1);
+      expect(recordedLeftovers()).toEqual([null]);
     });
 
     it("報告はcloseより先に行う（closeが先だと終端Closedへ落ちうる）", async () => {
@@ -1182,6 +1209,7 @@ describe("runProgressSweep", () => {
       const result = await runProgressSweep({ now: NOW });
 
       expect(result.skipped).toMatchObject({ open_reopened: 1 });
+      expect(recordedLeftovers()).toEqual(["reopened"]);
       expect(reportProgressStatus).not.toHaveBeenCalled();
       expect(updateIssue).not.toHaveBeenCalled();
     });
@@ -1211,8 +1239,18 @@ describe("runProgressSweep", () => {
       const result = await runProgressSweep({ now: NOW });
 
       expect(result.skipped).toMatchObject({ open_session_alive: 1 });
-      expect(fetchPullRequestsForHead).not.toHaveBeenCalled();
       expect(updateIssue).not.toHaveBeenCalled();
+    });
+
+    it("セッションが走っていても、途中PRの反映は記録する（#6257）", async () => {
+      dispatchSessionFindMany.mockResolvedValue([
+        { repositoryFullName: "guchi-apps/issue-deck", issueNumber: 2700 },
+      ]);
+      fetchPullRequestsForHead.mockImplementation(interimPullRequest());
+
+      await runProgressSweep({ now: NOW });
+
+      expect(recordedLeftovers()).toEqual(["interim"]);
     });
 
     it("closeに失敗したらコメントは残さない", async () => {

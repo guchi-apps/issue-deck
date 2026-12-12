@@ -77,6 +77,12 @@ export type ReleaseCheckRepositoryOption = {
 };
 
 /**
+ * スマホで上部のボタンの押せる範囲を、見た目より上下に広げて約44pxにする（#6260）。
+ * 見た目の高さは公開画面のボタンと同じ32px。`md`以上は共通ボタンの寸法のまま
+ */
+const HEADER_BUTTON_HIT_AREA = "relative after:absolute after:inset-x-0 after:-inset-y-[7px] md:after:hidden";
+
+/**
  * 「リリース履歴」画面（#2726）。全リポジトリのGitHub Releaseを公開日時の新しい順に
  * 1本のタイムラインへ束ね、日付ごとにグルーピングして表示する。
  *
@@ -199,7 +205,7 @@ export function ReleaseHistoryPanel({
     <div className={cn("flex flex-col gap-3", className)}>
       <header className="flex flex-wrap items-center gap-2">
         {uncheckedCount > 0 && (
-          <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-50 px-2 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+          <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-50 px-2 text-sm font-semibold md:h-7 md:text-[11px] text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
             <CircleAlert className="size-3" aria-hidden />
             未確認 {uncheckedCount}件
           </span>
@@ -208,7 +214,7 @@ export function ReleaseHistoryPanel({
         <Button
           variant={showAll ? "secondary" : "outline"}
           size="sm"
-          className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+          className={cn("h-8 shrink-0", HEADER_BUTTON_HIT_AREA)}
           aria-pressed={showAll}
           onClick={() => setShowAll((prev) => !prev)}
         >
@@ -225,7 +231,7 @@ export function ReleaseHistoryPanel({
         <Button
           variant="outline"
           size="icon"
-          className="size-7 shrink-0"
+          className={cn("size-8 shrink-0", HEADER_BUTTON_HIT_AREA)}
           onClick={onRefresh}
           title="更新"
         >
@@ -449,7 +455,7 @@ function CheckTargetPicker({
         <Button
           variant="outline"
           size="icon"
-          className="size-7 shrink-0"
+          className={cn("size-8 shrink-0", HEADER_BUTTON_HIT_AREA)}
           title="確認の対象リポジトリ"
         >
           <Settings2 className="size-3.5" />

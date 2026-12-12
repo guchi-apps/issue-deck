@@ -68,6 +68,8 @@ type MobileRepoIssuesScreenProps = {
    * 予約実行に積まれているIssueの引き当て表（#2866）。`IssueList`へそのまま渡す
    */
   nightlyRunQueued?: ScheduledRunQueuedMap;
+  /** 依存待ち中のIssueのid（#6254）。「未着手」から除いて「依存待ち」へ出す */
+  dependencyWaitingIssueIds?: ReadonlySet<string>;
   /** 一覧からの一括予約（#3284）。積めたら予約実行の件数・印を取り直す。渡した画面だけ入口を出す */
   onNightlyRunQueued?: () => void;
   /** 一括予約の結果バーの「予約実行を見る」 */
@@ -95,6 +97,7 @@ export function MobileRepoIssuesScreen({
   onSnooze,
   onUnsnooze,
   nightlyRunQueued,
+  dependencyWaitingIssueIds,
   onNightlyRunQueued,
   onOpenNightlyRun,
 }: MobileRepoIssuesScreenProps) {
@@ -142,13 +145,27 @@ export function MobileRepoIssuesScreen({
   );
 
   const displayedIssues = useMemo(() => {
-    const byView = filterIssuesByView(repoIssues, view, currentUserLogin);
+    const byView = filterIssuesByView(
+      repoIssues,
+      view,
+      currentUserLogin,
+      undefined,
+      dependencyWaitingIssueIds,
+    );
     const scoped =
       view === "not-started" && reservedIssueIdsToHide
         ? byView.filter((issue) => !reservedIssueIdsToHide.has(issue.id))
         : byView;
     return sortIssues(applyIssueFilters(scoped, listFilters), sort, view);
-  }, [repoIssues, view, currentUserLogin, listFilters, sort, reservedIssueIdsToHide]);
+  }, [
+    repoIssues,
+    view,
+    currentUserLogin,
+    listFilters,
+    sort,
+    reservedIssueIdsToHide,
+    dependencyWaitingIssueIds,
+  ]);
 
   // 保留中のIssue（#2398・#2456）。件数と一覧が同じ集合を読むよう、ここで1回だけ求める
   const now = useNow();
@@ -175,8 +192,17 @@ export function MobileRepoIssuesScreen({
         undefined,
         snoozedIssueIds,
         reservedIssueIdsToHide,
+        dependencyWaitingIssueIds,
       ),
-    [repoIssues, listFilters, currentUserLogin, issues, snoozedIssueIds, reservedIssueIdsToHide],
+    [
+      repoIssues,
+      listFilters,
+      currentUserLogin,
+      issues,
+      snoozedIssueIds,
+      reservedIssueIdsToHide,
+      dependencyWaitingIssueIds,
+    ],
   );
 
   // 手作業Issueの前提条件がそろっているか（#1763）。判定の母集団も全Issue

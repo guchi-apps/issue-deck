@@ -64,6 +64,8 @@ type MobileIssuesScreenProps = {
    * 予約実行に積まれているIssueの引き当て表（#2866）。`IssueList`へそのまま渡す
    */
   nightlyRunQueued?: ScheduledRunQueuedMap;
+  /** 依存待ち中のIssueのid（#6254）。「未着手」から除いて「依存待ち」へ出す */
+  dependencyWaitingIssueIds?: ReadonlySet<string>;
   /** 一覧からの一括予約（#3284）。積めたら予約実行の件数・印を取り直す。渡した画面だけ入口を出す */
   onNightlyRunQueued?: () => void;
   /** 一括予約の結果バーの「予約実行を見る」 */
@@ -109,6 +111,7 @@ export function MobileIssuesScreen({
   onSnooze,
   onUnsnooze,
   nightlyRunQueued,
+  dependencyWaitingIssueIds,
   onNightlyRunQueued,
   onOpenNightlyRun,
   pullRequests,
@@ -160,7 +163,13 @@ export function MobileIssuesScreen({
   }, [issues, mergePendingIssueKeys, planReviewCreatingIssueIds]);
 
   const displayedIssues = useMemo(() => {
-    const byView = filterIssuesByView(issues, view, currentUserLogin);
+    const byView = filterIssuesByView(
+      issues,
+      view,
+      currentUserLogin,
+      undefined,
+      dependencyWaitingIssueIds,
+    );
     const scoped =
       view === "not-started" && reservedIssueIdsToHide
         ? byView.filter((issue) => !reservedIssueIdsToHide.has(issue.id))
@@ -178,6 +187,7 @@ export function MobileIssuesScreen({
     sort,
     awaitingMergeIssueIds,
     reservedIssueIdsToHide,
+    dependencyWaitingIssueIds,
   ]);
 
   // タブごとの該当Issue件数（#880）。「ユーザーの確認待ち」のみだった件数バッジを
@@ -194,6 +204,7 @@ export function MobileIssuesScreen({
         // どのビューからも保留中を外す（#2398・#2456。同上、PCと同じ数え方）
         snoozedIssueIds,
         reservedIssueIdsToHide,
+        dependencyWaitingIssueIds,
       );
     const counts = count(issues);
     if (!awaitingMergeIssueIds) return counts;
@@ -208,6 +219,7 @@ export function MobileIssuesScreen({
     snoozedIssueIds,
     awaitingMergeIssueIds,
     reservedIssueIdsToHide,
+    dependencyWaitingIssueIds,
   ]);
 
   // 手作業Issueの前提条件がそろっているか（#1763）。母集団は絞り込み前の全Issue——

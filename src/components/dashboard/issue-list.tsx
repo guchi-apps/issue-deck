@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { isActiveDependencyWait } from "@/lib/dispatch/dependency-wait";
 import type { CSSProperties, ReactNode } from "react";
 import {
   Archive,
@@ -105,7 +106,7 @@ import {
 import { getWorkflowStepIndex } from "@/lib/github/workflow-status";
 import { resolveIssueHierarchyBadges } from "@/lib/issue-hierarchy";
 import { resolveReleaseOriginBadge } from "@/lib/release-origin";
-import { resolveProgressStatus } from "@/lib/issue-progress";
+import { RELEASE_LEFTOVER_REASON, resolveProgressStatus, resolveReleaseLeftover } from "@/lib/issue-progress";
 import {
   isPullRequestWaitingStatus,
   resolveIssuePullRequestProgress,
@@ -995,8 +996,7 @@ export function IssueList({
         (w) =>
           w.repositoryFullName === issue.repositoryFullName &&
           w.issueNumber === issue.number &&
-          w.status !== "RESUMED" &&
-          w.status !== "CANCELLED",
+          isActiveDependencyWait(w),
       ) ?? null;
     // 親Issueの自動実行（#4536）。進行中・一時停止中・要対応を、親の行に1つの印で出す
     const parentRun =
@@ -1082,8 +1082,10 @@ export function IssueList({
     // 承認ダイアログで許可を待っているか（#2971）。出口のボタンの言い方を「許可待ち」に変える
     // ——「Remote」だけだと、確認待ちの理由が質問なのかアクセスの許可なのかが行から読めない
     const permissionPending = issueSession ? describeSessionPermission(issueSession) !== null : false;
-    // 種類ラベルを出すのは未着手ビューだけ（#3285）
-    const showKindLabels = view === "not-started";
+    // 本番へ反映済みで残作業があるIssue（#6257）。進捗バーは「本番反映待ち」を指すので置き換える
+    const releaseLeftover = resolveReleaseLeftover(issue);
+    // 種類ラベルを出すのは未着手と、そこから分けた依存待ちのビューだけ（#3285・#6254）
+    const showKindLabels = view === "not-started" || view === "dependency-wait";
     const emphasizeRemoteControl =
       !planReviewHolding &&
       shouldEmphasizeRemoteControl({
@@ -1198,25 +1200,31 @@ export function IssueList({
                   なる。バーの右（保留ボタン・アバターの側）は押せるものの並びなので、
                   押せない目印はバーより外へ出さない */}
               {nightlyRunMark && <NightlyRunChip mark={nightlyRunMark} />}
-              <WorkflowStepBadge
-                labels={issue.labels}
-                projectStatus={issue.projectStatus}
-                running={runningByIssueId[issue.id]}
-                qaAnswerPending={Boolean(issue.qaAnswerPendingAt)}
-                executionTarget={executionTargetByIssueId.get(issue.id)}
-                session={issueSession}
-                now={now}
-                // 確認待ちでもエージェントが動いている間は回し続ける（#2358）。判定は
-                // 左メニュー・ヘッダーの件数と同じ集合（#2174）を使い、材料を増やさない
-                checkUserRunning={checkUserRunningIssueIds?.has(issue.id) ?? false}
-                queue={queueState}
-                queueWaitReason={queueWaitReason}
-                // 「developへマージ」の中で何を待っているか（#2816）。PR一覧を渡していない
-                // 画面ではundefinedのままで、従来どおり段の名前だけが出る
-                pullRequestProgress={pullRequestProgressByIssueId.get(issue.id) ?? null}
-                // 一覧で解決した計画レビュー状態を、Planning中の詳細状態文言へ渡す（#3941）
-                planReviewState={planReviewState}
-              />
+              {releaseLeftover ? (
+                <span className="shrink-0 rounded-full bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 ring-1 ring-teal-200 ring-inset dark:bg-teal-950 dark:text-teal-300 dark:ring-teal-800">
+                  公開済み・残作業
+                </span>
+              ) : (
+                <WorkflowStepBadge
+                  labels={issue.labels}
+                  projectStatus={issue.projectStatus}
+                  running={runningByIssueId[issue.id]}
+                  qaAnswerPending={Boolean(issue.qaAnswerPendingAt)}
+                  executionTarget={executionTargetByIssueId.get(issue.id)}
+                  session={issueSession}
+                  now={now}
+                  // 確認待ちでもエージェントが動いている間は回し続ける（#2358）。判定は
+                  // 左メニュー・ヘッダーの件数と同じ集合（#2174）を使い、材料を増やさない
+                  checkUserRunning={checkUserRunningIssueIds?.has(issue.id) ?? false}
+                  queue={queueState}
+                  queueWaitReason={queueWaitReason}
+                  // 「developへマージ」の中で何を待っているか（#2816）。PR一覧を渡していない
+                  // 画面ではundefinedのままで、従来どおり段の名前だけが出る
+                  pullRequestProgress={pullRequestProgressByIssueId.get(issue.id) ?? null}
+                  // 一覧で解決した計画レビュー状態を、Planning中の詳細状態文言へ渡す（#3941）
+                  planReviewState={planReviewState}
+                />
+              )}
               {/* 進捗バーが描かれない行（積んだ直後のStatusが`Ready`のまま）だけ、
                   実行が始まる前の状態を同じ位置・同じ寸法のバーで出す（#2449） */}
               {!stepBadgeVisible && queueState && (
@@ -1257,6 +1265,9 @@ export function IssueList({
               #{issue.number} {issue.title}
             </span>
           </p>
+          {releaseLeftover && (
+            <p className="text-xs text-muted-foreground">{RELEASE_LEFTOVER_REASON[releaseLeftover]}</p>
+          )}
           {attention && (
             <IssueAttentionLine
               attention={attention}

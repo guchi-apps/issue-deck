@@ -13,10 +13,10 @@ const values = {
   enabled: true,
   minPending: 5,
   maxWaitHours: 24,
-  idleHours: 3,
+  idleMinutes: 180,
   requireNoWork: true,
   featureTrigger: true,
-  stallHours: 1,
+  stallMinutes: 60,
   enabledBy: "someone",
   enabledAt: "2026-12-01T00:00:00Z",
 };
@@ -36,9 +36,9 @@ describe("AutoPublishSettingsField（#6252）", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/settings/auto-publish", expect.objectContaining({ method: "PATCH" })));
     expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual({ featureTrigger: false });
 
-    const stall = screen.getByLabelText(/時間以上動きの無いものは作業中に数えない/);
-    fireEvent.change(stall, { target: { value: "2" } });
+    const stall = screen.getByLabelText(/分以上動きの無いものは作業中に数えない/);
+    fireEvent.change(stall, { target: { value: "15" } });
     fireEvent.blur(stall);
-    await waitFor(() => expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual({ stallHours: 2 }));
+    await waitFor(() => expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual({ stallMinutes: 15 }));
   });
 });

@@ -9,6 +9,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import type { ReleaseLeftover } from "@/types/issue";
+
 /**
  * Issueの進捗状態。**GitHub Projects v2のStatusが唯一の正**で、このキーへ正規化する。
  * 画面・判定ロジックはStatus名を直接見ず、必ずここを通す。
@@ -225,6 +227,24 @@ export function isReleasePendingIssue(issue: ReleaseIssueSource): boolean {
   if (issue.state !== "open") return false;
   const status = resolveProgressStatus(issue);
   return status === "develop" || status === "release";
+}
+
+/** 公開済み・残作業の行と詳細に添える理由（#6257） */
+export const RELEASE_LEFTOVER_REASON: Record<ReleaseLeftover, string> = {
+  interim: "途中PRのみ反映",
+  reopened: "再openされている",
+};
+
+/**
+ * 本番へ反映済みで残作業があるIssueなら理由を返す（#6257）。**進捗が本番反映待ち・本番反映済みの
+ * openなIssueに限る**——巡回が記録を消す前に、追加対応で実装中へ戻ったIssueを拾わないため。
+ */
+export function resolveReleaseLeftover(
+  issue: ReleaseIssueSource & { releaseLeftover?: ReleaseLeftover | null },
+): ReleaseLeftover | null {
+  if (issue.state !== "open" || !issue.releaseLeftover) return null;
+  const status = resolveProgressStatus(issue);
+  return status === "develop" || status === "release" || status === "done" ? issue.releaseLeftover : null;
 }
 
 /** 進捗状態の遷移順における位置。比較に使う */

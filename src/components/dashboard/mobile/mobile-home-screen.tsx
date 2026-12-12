@@ -438,8 +438,9 @@ const HOME_TILE_GROUPS: { id: HomeTileGroupId; label: string }[] = [
  * 出なくなることはない（PCと同じ並びに揃える約束は#3650で外した）。
  */
 const HOME_TILE_LAYOUT: Record<HomeTileGroupId, string[]> = {
-  attention: ["check-user", "manual-step", "pr:completed"],
-  progress: ["not-started", "nightly-run", "in-progress", "pr:in-progress", "release-pending", "pr:release"],
+  // 「公開済み・残作業」は人の確認や後続を待つので「要確認」に置く（#6257）
+  attention: ["check-user", "manual-step", "pr:completed", "release-leftover"],
+  progress: ["not-started", "dependency-wait", "nightly-run", "in-progress", "pr:in-progress", "release-pending", "pr:release"],
   list: ["all", "pr:all", "repos", "code-review", "remote-sessions", "ideas", "ios-extensions", "preview"],
 };
 

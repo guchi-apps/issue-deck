@@ -32,11 +32,11 @@ import {
   type ProductionTrackerState,
   type ProgressSegmentView,
 } from "@/lib/github/workflow-status";
-import { PROGRESS_SEGMENTS, resolveProgressStatus } from "@/lib/issue-progress";
+import { PROGRESS_SEGMENTS, RELEASE_LEFTOVER_REASON, resolveProgressStatus } from "@/lib/issue-progress";
 import { isPullRequestWaitingStatus, type IssuePullRequestProgress } from "@/lib/issue-pull-request-progress";
 import { cn } from "@/lib/utils";
 import { isWorkflowBadgeSpinning } from "@/lib/workflow-badge-activity";
-import type { IssueLabel } from "@/types/issue";
+import type { IssueLabel, ReleaseLeftover } from "@/types/issue";
 
 /**
  * 進捗状態の判定に使う値。判定材料はProject Statusだけ（@/lib/issue-progress）。
@@ -77,6 +77,8 @@ type WorkflowStatusStepsProps = ProgressProps & {
    * 対応PRなので、PRがまだ無い段・マージが済んだ段では意味を持たない。
    */
   pullRequestProgress?: IssuePullRequestProgress | null;
+  /** 本番へ反映済みで残作業がある理由（#6257。`resolveReleaseLeftover`） */
+  releaseLeftover?: ReleaseLeftover | null;
 };
 
 type WorkflowStepBadgeProps = ProgressProps & {
@@ -597,9 +599,12 @@ export function WorkflowStatusSteps({
   planningSkipped = false,
   pullRequestProgress = null,
   planReviewCreating = false,
+  releaseLeftover = null,
 }: WorkflowStatusStepsProps) {
-  const currentIndex = getDisplayPhaseIndex({ projectStatus });
-  if (currentIndex === null) return null;
+  const phaseIndex = getDisplayPhaseIndex({ projectStatus });
+  if (phaseIndex === null) return null;
+  // 本番へ反映済みで残作業があるIssueは、進捗がDevelop・Releaseでも「本番反映済み」の段を指す（#6257）
+  const currentIndex = releaseLeftover ? DISPLAY_PHASES.length - 1 : phaseIndex;
 
   // 計画レビューの作成中は橙にしない（#4160）
   const approvalPending = isApprovalPending(labels) && !planReviewCreating;
@@ -609,8 +614,9 @@ export function WorkflowStatusSteps({
   const progressStatus = resolveProgressStatus({ projectStatus });
   // 現在フェーズの詳細状態（#4128）。developへマージ・mainへマージ・デプロイは独立フェーズにせずここで言う
   // 計画の承認待ちは言い直しになるので出さない（#6021）
-  const detail =
-    progressStatus === "planning" && approvalPending && reason === "plan"
+  const detail = releaseLeftover
+    ? { text: `公開済み・残作業あり（${RELEASE_LEFTOVER_REASON[releaseLeftover]}）`, tone: "idle" as const }
+    : progressStatus === "planning" && approvalPending && reason === "plan"
       ? null
       : resolvePhaseDetail(progressStatus, {
           pullRequestProgress: prProgressSource(progressStatus, pullRequestProgress),

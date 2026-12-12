@@ -745,8 +745,10 @@ describe("time-dependent stats", () => {
         "manual-step": 0,
         "code-review": 0,
         "not-started": 1,
+        "dependency-wait": 0,
         "in-progress": 0,
         "release-pending": 0,
+        "release-leftover": 0,
         "recently-merged": 0,
       });
     });
@@ -1049,5 +1051,60 @@ describe("コードレビュービュー（#3141）", () => {
         "code-review"
       ],
     ).toBe(1);
+  });
+});
+
+describe("依存待ちのビュー（#6254）", () => {
+  const ready = makeIssue({ id: "ready" });
+  const waiting = makeIssue({ id: "waiting" });
+  const waitingIds = new Set(["waiting"]);
+
+  it("依存待ちは「未着手」から除き「依存待ち」へ出す", () => {
+    const issues = [ready, waiting];
+    const ids = (view: "not-started" | "dependency-wait") =>
+      filterIssuesByView(issues, view, null, undefined, waitingIds).map((i) => i.id);
+
+    expect(ids("not-started")).toEqual(["ready"]);
+    expect(ids("dependency-wait")).toEqual(["waiting"]);
+  });
+
+  it("件数も二重に数えない", () => {
+    const counts = computeNavCountsForFilters(
+      [ready, waiting],
+      UNFILTERED_ISSUE_FILTERS,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      waitingIds,
+    );
+
+    expect(counts["not-started"]).toBe(1);
+    expect(counts["dependency-wait"]).toBe(1);
+  });
+
+  it("確認待ちの依存待ちは「依存待ち」に出さない", () => {
+    const needsConfirm = makeIssue({
+      id: "waiting",
+      labels: [{ name: "00.check-user", color: "000000", description: null }],
+    });
+
+    expect(filterIssuesByView([needsConfirm], "dependency-wait", null, undefined, waitingIds)).toEqual([]);
+  });
+});
+
+describe("公開済み・残作業のビュー（#6257）", () => {
+  const pending = makeIssue({ id: "pending", projectStatus: "Develop" });
+  const leftover = makeIssue({ id: "leftover", projectStatus: "Develop", releaseLeftover: "interim" });
+  // 追加対応で実装中へ戻ったものは、記録が残っていても出さない
+  const working = makeIssue({ id: "working", projectStatus: "Implementation", releaseLeftover: "interim" });
+
+  it("本番反映待ちから除いて「公開済み・残作業」へ出す", () => {
+    const ids = (view: "release-pending" | "release-leftover") =>
+      filterIssuesByView([pending, leftover, working], view, null).map((i) => i.id);
+
+    expect(ids("release-pending")).toEqual(["pending"]);
+    expect(ids("release-leftover")).toEqual(["leftover"]);
   });
 });

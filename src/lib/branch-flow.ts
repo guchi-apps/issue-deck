@@ -408,6 +408,8 @@ export type BranchFlowIssueSource = {
   labels?: string[];
   /** サブPCへ積んだジョブが未完了の間の時刻。未着手の件数から外すために使う（#3163） */
   dispatchPendingAt?: string | null;
+  /** 依存待ち中。「依存待ち」は別に数えるので、未着手の件数から外す（#6254） */
+  dependencyWaiting?: boolean;
 };
 
 export type BuildBranchFlowInput = {
@@ -899,6 +901,7 @@ function countReadyIssues(
     (issue) =>
       issue.state === "open" &&
       !issue.dispatchPendingAt &&
+      !issue.dependencyWaiting &&
       !isManualStepIssue(issue) &&
       !isAskRepoQuestionIssue(issue) &&
       !isCodeReviewIssue(issue) &&

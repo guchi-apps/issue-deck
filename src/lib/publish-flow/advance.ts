@@ -82,7 +82,7 @@ import {
   reviewFixRounds,
   spentFixCost,
 } from "@/lib/publish-flow/fix-decide";
-import { AUTO_TRIGGER_REVOKED_REASON, isAutoTriggerRevoked, readAutoTrigger, type AutoPublishTrigger } from "@/lib/publish-flow/auto-start";
+import { AUTO_TRIGGER_REVOKED_REASON, formatMinutes, isAutoTriggerRevoked, readAutoTrigger, type AutoPublishTrigger } from "@/lib/publish-flow/auto-start";
 import { readAutoPublishSettings } from "@/lib/publish-flow/auto-settings";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import { filePostRelease } from "@/lib/publish-flow/tasks";
@@ -948,7 +948,7 @@ function describeAutoTrigger(trigger: AutoPublishTrigger): string {
     trigger.reason === "count"
       ? `未公開 ${trigger.pending}件（${trigger.minPending}件以上）`
       : `最古の未公開から ${Math.floor(trigger.oldestHours ?? 0)}時間（${trigger.maxWaitHours}時間以上）`;
-  return trigger.idleHours > 0 ? `${reason}・最後の作業から ${trigger.idleHours}時間以上` : reason;
+  return trigger.idleMinutes > 0 ? `${reason}・最後の作業から ${formatMinutes(trigger.idleMinutes)}以上` : reason;
 }
 
 /** 「公開する」。developの先端を固定して記録を作る（唯一の承認）。進めるのは呼び出し側が`advancePublication`で行う */

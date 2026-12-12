@@ -83,6 +83,9 @@ export type IssueHierarchy = {
   parent: { repositoryFullName: string; number: number } | null;
 };
 
+/** 本番へ反映済みで残作業がある理由（#6257）。`interim`＝途中PRのみ反映、`reopened`＝再openされている */
+export type ReleaseLeftover = "interim" | "reopened";
+
 export type Issue = {
   id: string;
   number: number;
@@ -141,6 +144,11 @@ export type Issue = {
    */
   dispatchPendingAt: string | null;
   /**
+   * 本番へ反映済みなのにopenで残っている理由（#6257）。該当しなければnull。
+   * 表示に使うときは進捗と状態も見る`resolveReleaseLeftover`（`@/lib/issue-progress`）を通す
+   */
+  releaseLeftover?: ReleaseLeftover | null;
+  /**
    * 親Issueの自動実行（#4536）の対象になっている子の印（#4953）。対象外・実行が終了した親の子はnull。
    * `running`の子は`dispatchPendingAt`にも合流して「実行中」へ振り分ける。値を入れるのは
    * ジョブを引く側（@/lib/issues-for-user・@/lib/github/sync-issues）で、マッパーの既定はnull
@@ -185,8 +193,10 @@ export const LABEL_NAV_VIEW_IDS = [
   "manual-step",
   "code-review",
   "not-started",
+  "dependency-wait",
   "in-progress",
   "release-pending",
+  "release-leftover",
   "recently-merged",
 ] as const;
 
