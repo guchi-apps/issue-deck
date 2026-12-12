@@ -16,6 +16,8 @@ import {
 } from "@/lib/publish-flow/branch";
 import { autoFixRounds, FIX_COST_LIMIT_USD, MAX_AUTO_FIX_ROUNDS, spentFixCost } from "@/lib/publish-flow/fix-decide";
 import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
+import { readAutoPublishResult, type AutoPublishResult } from "@/lib/publish-flow/auto-start";
+import { readAutoPublishSettings } from "@/lib/publish-flow/auto-settings";
 import { loadPublishMac } from "@/lib/publish-flow/mac";
 import { resolveStepTimes, STEP_EVENT_TYPES } from "@/lib/publish-flow/journey";
 import { resolvePublishTaskState, type PublishTaskState } from "@/lib/publish-flow/task-state";
@@ -86,6 +88,13 @@ async function loadTaskStates(repositoryFullName: string, issueNumbers: number[]
   return states;
 }
 
+/** 自動公開（#6229）の直近の判定。自動公開がOFFなら出さない（古い判定を見せない） */
+async function loadAutoPublishLine(repositoryFullName: string): Promise<AutoPublishResult | null> {
+  if (!(await readAutoPublishSettings()).enabled) return null;
+  const setting = await db.publishFlowSetting.findUnique({ where: { repositoryFullName }, select: { autoLastResult: true } });
+  return readAutoPublishResult(setting?.autoLastResult ?? null);
+}
+
 export async function loadPublishFlowView(repositoryFullName: string): Promise<PublishFlowView> {
   if (!supportsPublishFlow(repositoryFullName)) return { available: false, enabled: false, publication: null };
   const enabled = await isPublishFlowEnabled(repositoryFullName);
@@ -100,7 +109,8 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
       questions: { where: { answeredAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
     },
   });
-  if (!row) return { available: true, enabled, publication: null };
+  const autoPublish = enabled ? await loadAutoPublishLine(repositoryFullName) : null;
+  if (!row) return { available: true, enabled, publication: null, autoPublish };
 
   // 現在の対象（head・base）の点検結果だけを出す
   const checks = row.checks.filter((c) => c.headSha === row.headSha && c.baseSha === row.baseSha);
@@ -181,7 +191,7 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
     }),
     fixApplied: applied.length > 0,
   };
-  return { available: true, enabled, publication };
+  return { available: true, enabled, publication, autoPublish };
 }
 
 function readFailure(fetched: { status: number | null; cause?: string }): string {

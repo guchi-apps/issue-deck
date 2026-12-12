@@ -1,4 +1,5 @@
 /** 新方式の公開フロー（#5713）の状態と、画面へ渡す形。クライアントからも読む */
+import type { AutoPublishResult } from "@/lib/publish-flow/auto-start";
 import type { PublishTaskState } from "@/lib/publish-flow/task-state";
 import type { ReleaseMacSection } from "@/lib/release-mac-verification";
 
@@ -107,4 +108,6 @@ export type PublishFlowView = {
   available: boolean;
   enabled: boolean;
   publication: PublicationView | null;
+  /** 自動公開（#6229）の直近の判定。自動公開がOFF・このリポジトリが新方式でない・まだ判定していないときは出さない */
+  autoPublish?: AutoPublishResult | null;
 };

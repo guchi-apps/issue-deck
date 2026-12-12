@@ -19,6 +19,8 @@ import {
 import { Button } from "@/components/ui/button";
 import type { PublishFlow } from "@/hooks/use-publish-flow";
 import { formatMonthDayTime } from "@/lib/format-date-time";
+import { formatTimeOfDay } from "@/lib/format-date-time";
+import type { AutoPublishResult } from "@/lib/publish-flow/auto-start";
 import type { PublishPendingChange } from "@/lib/publish-flow/pending";
 import { buildPublishJourney } from "@/lib/publish-flow/journey";
 import type { PublishTaskState, PublishTaskTone } from "@/lib/publish-flow/task-state";
@@ -572,6 +574,20 @@ function LastPublication({
  * 新方式に切り替えていないリポジトリでは切り替えのボタンだけを出し、従来のブランチ画面の節は
  * 呼び出し側がそのまま出す。
  */
+/** 自動公開（#6229）の直近の判定。設定は歯車の「自動化」にだけ置き、ここは表示だけ */
+export function AutoPublishLine({ result }: { result: AutoPublishResult }) {
+  const time = formatTimeOfDay(result.at);
+  return (
+    <p
+      className={cn("text-xs", result.kind === "blocked" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}
+      data-testid="auto-publish-line"
+      {...(result.kind === "blocked" ? { role: "status" } : {})}
+    >
+      自動公開の判定（{time}）: {result.message}
+    </p>
+  );
+}
+
 export function PublishRepositoryScreen({
   flow,
   repositoryFullName,
@@ -675,6 +691,8 @@ export function PublishRepositoryScreen({
           {!active && pendingChanges !== null && `・未公開の変更 ${pendingCount}件`}
         </span>
       </div>
+
+      {view.autoPublish && !active && <AutoPublishLine result={view.autoPublish} />}
 
       {publication && active && (
         <ActivePublication

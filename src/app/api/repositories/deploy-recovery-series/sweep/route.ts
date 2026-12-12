@@ -5,6 +5,7 @@ import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { previewModeGuard } from "@/lib/preview-mode";
 import { advanceActivePublications } from "@/lib/publish-flow/advance";
+import { runAutoPublishSweep } from "@/lib/publish-flow/auto-start-run";
 import { launchPostReleaseTasks } from "@/lib/publish-flow/post-release-launch";
 import { runReleaseAutopilotSweep } from "@/lib/release-autopilot-run";
 import { runReleaseCompletionSweep } from "@/lib/release-completion-run";
@@ -28,6 +29,7 @@ const AUTOPILOT_WAIT_MS = 5 * 1000;
  * 「本番公開を開始」した候補の全自動（指摘の確定・自動修正・公開承認）も相乗りする。
  * mainへ出た候補の本番反映・稼働確認（#5404）も相乗りする（完了系列が閉じた後・人が手でマージした後も追う）。
  * 新方式の公開フロー（#5713）の`advance`も相乗りする。
+ * 条件付きの自動公開（#6229）の判定・開始も、`advance`の前に相乗りする（開始した公開を同じ巡回で進めるため）。
  * 公開が完了した後の「公開後に対応すること」の実装の自動起動（#5896）も相乗りする（起動先に`host`が要るため）。
  */
 export async function POST(request: NextRequest) {
@@ -62,6 +64,13 @@ export async function POST(request: NextRequest) {
       console.error("[POST /api/repositories/deploy-recovery-series/sweep] rc production", error);
       return null;
     });
+    const autoPublish = await settleWithin(
+      withGithubApiFeature("publish_flow", () => runAutoPublishSweep()).catch((error: unknown) => {
+        console.error("[POST /api/repositories/deploy-recovery-series/sweep] auto publish", error);
+        return null;
+      }),
+      AUTOPILOT_WAIT_MS,
+    );
     const publications = await settleWithin(
       withGithubApiFeature("publish_flow", () => advanceActivePublications()).catch((error: unknown) => {
         console.error("[POST /api/repositories/deploy-recovery-series/sweep] publish flow", error);
@@ -77,7 +86,7 @@ export async function POST(request: NextRequest) {
       AUTOPILOT_WAIT_MS,
     );
     return NextResponse.json(
-      { ok: true, ...recovery, releaseAutopilot: autopilot, releaseCompletion: completion, developSync, rcProduction, publications, postRelease },
+      { ok: true, ...recovery, releaseAutopilot: autopilot, releaseCompletion: completion, developSync, rcProduction, autoPublish, publications, postRelease },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

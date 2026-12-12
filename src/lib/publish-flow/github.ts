@@ -11,17 +11,24 @@ async function failure(res: Response, url: string): Promise<GithubApiError> {
 
 /** `base`に無く`head`にあるコミットの件名・本文。1000件を超える分は読まない */
 export async function fetchCompareCommitMessages(owner: string, repo: string, base: string, head: string, token: string): Promise<string[]> {
-  const messages: string[] = [];
+  return (await fetchCompareCommits(owner, repo, base, head, token)).map((commit) => commit.message);
+}
+
+export type CompareCommit = { message: string; committedAt: string | null };
+
+/** `fetchCompareCommitMessages`にコミット時刻を添えたもの（自動公開の「最古の未公開」に使う。#6229） */
+export async function fetchCompareCommits(owner: string, repo: string, base: string, head: string, token: string): Promise<CompareCommit[]> {
+  const commits: CompareCommit[] = [];
   for (let page = 1; page <= 10; page += 1) {
     const url = `${GITHUB_API}/repos/${owner}/${repo}/compare/${base}...${head}?per_page=100&page=${page}`;
     const res = await githubFetch(url, token);
     if (!res.ok) throw await failure(res, url);
-    const body: { commits?: { commit?: { message?: string } }[] } = await res.json();
-    const commits = body.commits ?? [];
-    messages.push(...commits.map((c) => c.commit?.message ?? ""));
-    if (commits.length < 100) break;
+    const body: { commits?: { commit?: { message?: string; committer?: { date?: string } } }[] } = await res.json();
+    const rows = body.commits ?? [];
+    commits.push(...rows.map((c) => ({ message: c.commit?.message ?? "", committedAt: c.commit?.committer?.date ?? null })));
+    if (rows.length < 100) break;
   }
-  return messages;
+  return commits;
 }
 
 /** `head`のSHAを`base`ブランチへマージコミットで取り込む。取り込み済みなら`up_to_date`、競合は`conflict`。force pushはしない */
