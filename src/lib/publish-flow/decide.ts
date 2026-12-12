@@ -186,18 +186,24 @@ export function parseSystemPullRequests(messages: readonly string[]): number[] {
  */
 export function publishWorkPullRequests(
   commits: readonly { message: string; committedAt: string | null }[],
-): { number: number; mergedAt: string | null }[] {
+): { number: number; mergedAt: string | null; issueNumber: number | null }[] {
   const messages = commits.map((commit) => commit.message);
   const system = new Set(parseSystemPullRequests(messages));
   const work = new Set(parsePublishContents(messages).pullRequests.filter((number) => !system.has(number)));
   const mergedAt = new Map<number, string | null>();
+  const issueNumber = new Map<number, number>();
   for (const commit of commits) {
     const merge = MERGE_SUBJECT.exec(commit.message);
     if (!merge) continue;
     const number = Number(merge[1]);
     if (work.has(number) && !mergedAt.has(number)) mergedAt.set(number, commit.committedAt);
+    // 作業Issueはブランチ名`issue-<番号>`から読む（自動公開の「公開を進める」判定のラベル引き。#6252）
+    const issue = /^issue-(\d+)$/.exec(merge[2]);
+    if (work.has(number) && issue && !issueNumber.has(number)) issueNumber.set(number, Number(issue[1]));
   }
-  return [...work].sort((a, b) => a - b).map((number) => ({ number, mergedAt: mergedAt.get(number) ?? null }));
+  return [...work]
+    .sort((a, b) => a - b)
+    .map((number) => ({ number, mergedAt: mergedAt.get(number) ?? null, issueNumber: issueNumber.get(number) ?? null }));
 }
 
 /** 公開に含む変更を、mainに無いコミットの件名から拾う。作業Issueはブランチ名`issue-<番号>`から読む */

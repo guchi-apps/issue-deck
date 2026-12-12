@@ -124,6 +124,12 @@ import { MANUAL_STEP_LABEL } from "@/lib/github/approval-labels";
 import { HIGH_PRIORITY_LABEL } from "@/lib/branch-flow";
 import { parseReleaseProgress } from "@/lib/release-verification-progress";
 import {
+  hasActiveReleaseVerify,
+  releaseVerifyBusyHosts,
+  selectControlCandidates,
+  yieldIfNotFirstVerify,
+} from "@/lib/dispatch/release-verify-serial";
+import {
   extractRunnableManualStepCommands,
   fillManualStepPlaceholders,
   findInteractiveCommand,
@@ -614,10 +620,15 @@ export async function expireStaleDispatchJobs(now: Date = new Date()): Promise<n
   });
 
   const launchedSessions = await findSessionsForStaleLaunchJobs(stale, now);
+  // 統合ビルドの順番待ち（#6252）は、同じホストで統合ビルドが動いている間・終わった直後は切らない
+  const verifyBusyHosts = stale.some((job) => job.status === "QUEUED" && job.kind === "RELEASE_VERIFY")
+    ? await releaseVerifyBusyHosts(controlDeadline)
+    : new Set<string>();
 
   let expired = 0;
   for (const job of stale) {
     if (job.status !== "CLAIMED" && job.status !== "RUNNING" && job.status !== "QUEUED") continue;
+    if (job.status === "QUEUED" && job.kind === "RELEASE_VERIFY" && job.targetHost && verifyBusyHosts.has(job.targetHost)) continue;
     const launched = launchedSessions.get(staleJobSessionKey(job));
     // 掃いている間にpollerが報告してくる可能性があるため、状態と生存時刻を条件に含めて更新する。
     // 0件で落ちるのは「先に報告が届いた」ということなので、そのまま無視してよい。
@@ -2039,7 +2050,13 @@ export async function claimDispatchJobs(params: {
       orderBy: { createdAt: "asc" },
       take: MAX_CONTROL_JOBS_PER_CLAIM,
     });
-    claimed.push(...(await claimCandidates(controls, params.hostName, now)));
+    // 統合ビルドは1ホスト1本ずつ（#6252）。実行中があれば払い出さず、無ければ1件だけ
+    const verifyRunning = controls.some((job) => job.kind === "RELEASE_VERIFY") && (await hasActiveReleaseVerify(params.hostName));
+    const picked = await claimCandidates(selectControlCandidates(controls, verifyRunning), params.hostName, now);
+    for (const job of picked) {
+      if (job.kind === "RELEASE_VERIFY" && (await yieldIfNotFirstVerify(job.id, params.hostName))) continue;
+      claimed.push(job);
+    }
   }
 
   // **tmuxセッションを立てるジョブは起動ジョブと同じ枠で扱う。** 制御ジョブのように枠外へ出すと

@@ -153,8 +153,8 @@ describe("公開に含む変更とブランチ名", () => {
     const work = publishWorkPullRequests(commits);
     expect(work.map((w) => w.number)).toEqual(expected);
     expect(work).toEqual([
-      { number: 20, mergedAt: null },
-      { number: 22, mergedAt: "2026-12-12T03:00:00Z" },
+      { number: 20, mergedAt: null, issueNumber: 18 },
+      { number: 22, mergedAt: "2026-12-12T03:00:00Z", issueNumber: 20 },
     ]);
   });
 
