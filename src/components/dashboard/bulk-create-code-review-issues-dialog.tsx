@@ -220,6 +220,7 @@ export function BulkCreateCodeReviewIssuesDialog({
     const suggestion = await suggestLabels(
       body,
       repoLabels.map((label) => ({ name: label.name, description: label.description })),
+      { repository: repositoryFullName ?? undefined },
     );
     // 判定に失敗しても作成は止めない。種別は既定へ倒れる
     const kinds = mergeSuggestedLabels([], suggestion?.labels ?? []);

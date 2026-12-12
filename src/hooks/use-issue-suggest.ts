@@ -15,7 +15,7 @@ export function useIssueSuggest() {
     async (
       body: string,
       labels: IssueSuggestLabelInput[],
-      { signal }: { signal?: AbortSignal } = {},
+      { signal, repository }: { signal?: AbortSignal; repository?: string } = {},
     ): Promise<IssueSuggestResult | null> => {
       setIsGenerating(true);
       setError(null);
@@ -28,7 +28,7 @@ export function useIssueSuggest() {
             fetch("/api/issues/suggest", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ body, labels }),
+              body: JSON.stringify({ body, labels, repository }),
             }),
           // 打ち切れる呼び出し元だけが送り直す（判定の後に作成が続くため）
           signal ? { signal, onRetry: () => setIsReconnecting(true) } : { delaysMs: [] },

@@ -14,9 +14,17 @@ import {
   CODEX_EXCLUDED_FEATURES,
   runAppAiOnCodex,
 } from "@/lib/claude/app-ai-codex";
+import {
+  areAllRepositoriesPublic,
+  DEEPSEEK_FEATURES,
+  DEEPSEEK_TOKEN_NAME,
+  hasImageBlock,
+  sendToDeepSeek,
+} from "@/lib/claude/deepseek";
 import { API_CREDIT_MODEL_PREFIX } from "@/lib/ai-model-pricing";
 import { fetchWithApiCredit } from "@/lib/claude/credit";
 import { db } from "@/lib/db";
+import { readSharedTokenValue } from "@/lib/shared-token-reader";
 
 /**
  * アプリ内AIからAnthropic APIを呼ぶ唯一の入口（#2347・#2568）。
@@ -24,7 +32,8 @@ import { db } from "@/lib/db";
  * **OpenAI API（従量課金）は呼ばない**（#4147）。設定でGPT系を選んだ機能は、サブPCのログイン済み
  * Codex CLI（ChatGPTサブスク枠）で実行する（#5067。`app-ai-codex.ts`）。Codex経路の失敗は
  * `AppAiCodexError`として投げ、Claudeへは戻さない。Codexへ回さない機能（`CODEX_EXCLUDED_FEATURES`）だけは
- * 従来どおりClaude系の既定モデルで実行する。機能ごとの実行先は設定画面の実行フロー（`execution-flow-settings.ts`）に表示する
+ * 従来どおりClaude系の既定モデルで実行する。DeepSeek系を選んだ場合は、公開リポジトリが対象だと確かめられた
+ * 呼び出しだけをDeepSeek APIへ送り、それ以外はClaude系の既定モデルで実行する（#6283。`deepseek.ts`）。機能ごとの実行先は設定画面の実行フロー（`execution-flow-settings.ts`）に表示する
  *
  * 以前は`lib/claude/`の各機能がそれぞれ`fetch`を書いており、エンドポイント・ヘッダ・
  * ベータ指定が9か所に写っていた。消費量を数えるには**すべての呼び出しが1か所を通る**必要が
@@ -152,16 +161,30 @@ async function getSelectedAppAiModel(feature: ClaudeApiFeature): Promise<AppAiMo
   }
 }
 
-/** 実際の実行先。GPT系が選ばれた機能はCodex CLI、それ以外はAnthropic API（#5067） */
-export type AppAiRoute = { runtime: "codex"; model: AppAiModel } | { runtime: "claude"; model: AppAiModel };
+/** 実際の実行先。GPT系はCodex CLI（#5067）、DeepSeek系はDeepSeek API（#6283）、それ以外はAnthropic API */
+export type AppAiRoute = { runtime: "codex" | "deepseek" | "claude"; model: AppAiModel };
 
+/** 選んだ先へ回せないときに使うClaude系の既定モデル */
+function claudeFallbackRoute(feature: ClaudeApiFeature): AppAiRoute {
+  return { runtime: "claude", model: REASONING_FEATURES.has(feature) ? APP_AI_MODEL_REASONING_DEFAULT : APP_AI_MODEL_DEFAULT };
+}
+
+/** DeepSeek系の公開判定はここでは行わない（呼び出しごとの対象リポジトリが要るため`callClaudeMessages`が見る） */
 export function routeAppAi(feature: ClaudeApiFeature, selected: AppAiModel): AppAiRoute {
-  if (appAiProvider(selected) === "anthropic") return { runtime: "claude", model: selected };
-  if (CODEX_EXCLUDED_FEATURES.has(feature)) {
-    // Codexへ回さない機能は、OpenAI APIへは送らずClaude系の既定モデルへ固定する（#4147）
-    return { runtime: "claude", model: REASONING_FEATURES.has(feature) ? APP_AI_MODEL_REASONING_DEFAULT : APP_AI_MODEL_DEFAULT };
+  const provider = appAiProvider(selected);
+  switch (provider) {
+    case "anthropic":
+      return { runtime: "claude", model: selected };
+    case "openai":
+      // Codexへ回さない機能は、OpenAI APIへは送らずClaude系の既定モデルへ固定する（#4147）
+      return CODEX_EXCLUDED_FEATURES.has(feature) ? claudeFallbackRoute(feature) : { runtime: "codex", model: selected };
+    case "deepseek":
+      return DEEPSEEK_FEATURES.has(feature) ? { runtime: "deepseek", model: selected } : claudeFallbackRoute(feature);
+    default: {
+      const unknown: never = provider;
+      throw new Error(`unknown app AI provider: ${String(unknown)}`);
+    }
   }
-  return { runtime: "codex", model: selected };
 }
 
 async function resolveAppAiRoute(feature: ClaudeApiFeature): Promise<AppAiRoute> {
@@ -175,7 +198,10 @@ async function resolveAppAiRoute(feature: ClaudeApiFeature): Promise<AppAiRoute>
 export async function getAppAiToken(feature: ClaudeApiFeature): Promise<string | null> {
   const route = await resolveAppAiRoute(feature);
   if (route.runtime === "codex") return CODEX_APP_AI_TOKEN;
-  return process.env.CLAUDE_CODE_OAUTH_TOKEN ?? null;
+  const oauth = process.env.CLAUDE_CODE_OAUTH_TOKEN ?? null;
+  // DeepSeek系でも、非公開が対象の呼び出しはClaudeで動くのでOAuthトークンを優先して返す
+  if (route.runtime !== "deepseek" || oauth) return oauth;
+  return (await readSharedTokenValue(DEEPSEEK_TOKEN_NAME)) ? DEEPSEEK_TOKEN_NAME : null;
 }
 
 /**
@@ -198,9 +224,20 @@ export async function callClaudeMessages<T extends ClaudeMessagesResponse = Clau
      * 払い出しごと待たされる。省略時は待ち続ける（画面から呼ぶ長い生成のため）
      */
     timeoutMs?: number;
+    /**
+     * この呼び出しで送る内容が属するリポジトリ（`owner/repo`）。DeepSeek系を選んでいるとき、
+     * **すべて公開だと確かめられた場合だけ**DeepSeekへ送る。省略はClaudeで実行する（#6283）
+     */
+    repositories?: readonly string[];
   },
 ): Promise<ClaudeMessagesResult<T>> {
-  const route = await resolveAppAiRoute(options.feature);
+  let route = await resolveAppAiRoute(options.feature);
+  if (
+    route.runtime === "deepseek" &&
+    (hasImageBlock(options.body) || !(await areAllRepositoriesPublic(options.repositories)))
+  ) {
+    route = claudeFallbackRoute(options.feature);
+  }
   if (route.runtime === "codex") {
     // 失敗は`AppAiCodexError`として投げる（Claudeへは戻さない）。使用量は受け口が`codex-cli/<model>`で記録する
     const result = await runAppAiOnCodex({
@@ -232,12 +269,13 @@ export async function callClaudeMessages<T extends ClaudeMessagesResponse = Clau
     });
   // 月次APIクレジットを先に使い、使えなければサブスク枠へ戻す（#5932）。利用枠の探り（`plan_usage`）は
   // サブスクのレート制限ヘッダを読むためのものなので、常にサブスクで送る
+  const deepSeek = route.runtime === "deepseek";
   const credit =
-    options.feature === "plan_usage"
+    deepSeek || options.feature === "plan_usage"
       ? null
       : await fetchWithApiCredit((key) => send({ "x-api-key": key }, options.body.system));
   const response =
-    credit ??
+    (deepSeek ? await sendToDeepSeek(model, options.body, options.timeoutMs) : credit) ??
     (await send(
       { Authorization: `Bearer ${options.token}`, "anthropic-beta": OAUTH_BETA },
       withClaudeCodeIdentity(options.body.system),
@@ -266,7 +304,8 @@ export async function callClaudeMessages<T extends ClaudeMessagesResponse = Clau
   recordClaudeApiCall({
     feature: options.feature,
     // モデルは応答が返す実際の値を優先する（別名を指定した場合に実体へ寄せるため）。
-    model: `${credit ? API_CREDIT_MODEL_PREFIX : ""}${json?.model ?? model}`,
+    // DeepSeekは指定したIDで記録する（応答の版名は単価表に無く、金額が出なくなる）
+    model: deepSeek ? model : `${credit ? API_CREDIT_MODEL_PREFIX : ""}${json?.model ?? model}`,
     tokens: {
       inputTokens: readTokenCount(usage?.input_tokens),
       outputTokens: readTokenCount(usage?.output_tokens),

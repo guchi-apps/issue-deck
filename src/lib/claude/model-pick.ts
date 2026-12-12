@@ -365,6 +365,7 @@ export async function pickModelForIssue(
   token: string,
   input: ModelPickInput,
   agent: ModelPickAgent = "claude",
+  repositories?: readonly string[],
 ): Promise<ModelPickResult> {
   const fallback = (): ModelPickResult => ({ ...pickModelByRule(input, agent), source: "rule" });
 
@@ -372,6 +373,7 @@ export async function pickModelForIssue(
   try {
     const { response: res, json } = await callClaudeMessages<AnthropicMessageResponse>({
       feature: "model_pick",
+      repositories: repositories,
       token,
       body: {
         max_tokens: 512,

@@ -95,10 +95,12 @@ type MessageResponse = { content?: { type: string; text?: string }[] };
 export async function generateManualStepNormalization(
   token: string,
   params: { title: string; body: string; findings: string[] },
+  repositories?: readonly string[],
 ): Promise<string | null> {
   try {
     const { response, json } = await callClaudeMessages<MessageResponse>({
       feature: "manual_step_normalize",
+      repositories: repositories,
       token,
       timeoutMs: MANUAL_STEP_NORMALIZE_TIMEOUT_MS,
       body: {

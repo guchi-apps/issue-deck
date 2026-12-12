@@ -95,7 +95,7 @@ async function handlePOST(request: NextRequest) {
     const githubToken = await getInstallationToken(repository.installation.installationId);
     const rawComment = await fetchComment(owner, repo, commentId, githubToken);
 
-    const summary = await generateCommentSummary(token, rawComment.body ?? "");
+    const summary = await generateCommentSummary(token, rawComment.body ?? "", [repository.fullName]);
     const generatedAt = new Date();
 
     await db.issueCommentSummary.upsert({

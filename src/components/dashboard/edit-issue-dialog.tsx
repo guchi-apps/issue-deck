@@ -84,7 +84,7 @@ export function EditIssueDialog({ open, onOpenChange, issue, issues, onUpdated }
    */
   async function handleRegenerateTitle() {
     // 使うのはタイトルだけ。ラベルを渡すと、Jevを選んでいるときに使わない判定を呼んでしまう（#3245）
-    const result = await generateSuggestion(body, []);
+    const result = await generateSuggestion(body, [], { repository: issue?.repositoryFullName });
     if (!result) return;
     setTitle(result.title);
   }
@@ -153,7 +153,7 @@ export function EditIssueDialog({ open, onOpenChange, issue, issues, onUpdated }
                   }}
                   className="min-h-32"
                 />
-                <BodyCleanupButton value={body} onCleaned={setBody} />
+                <BodyCleanupButton value={body} onCleaned={setBody} repository={issue.repositoryFullName} />
               </>
             )}
           </div>

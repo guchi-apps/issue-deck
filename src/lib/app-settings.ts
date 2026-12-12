@@ -525,7 +525,8 @@ export function resolveCodexInitialModel(
 // アプリ内の要約・検索・文章整理などで使うモデル（#2562）。
 // スナップショット日付を固定せず、同じモデル系列の更新を自動で受けられるエイリアスを使う。
 // **選択肢名に実際の実行先を出す**（#5067）。Claude系はAnthropic API、GPT系はサブPCのCodex CLI
-// （ChatGPTサブスク枠）で動き、OpenAI API（従量課金）は使わない。`request.ts`の`routeAppAi`が正。
+// （ChatGPTサブスク枠）で動き、OpenAI API（従量課金）は使わない。DeepSeek系はDeepSeek API（従量課金）で
+// 動くが、公開リポジトリが対象の呼び出しだけ（#6283。`docs/deepseek.md`）。`request.ts`の`routeAppAi`が正。
 export const APP_AI_MODEL_OPTIONS = [
   { value: "claude-haiku-5-5", label: "Claude Haiku 5.5（高速）・Anthropic API" },
   { value: "claude-sonnet-5-5", label: "Claude Sonnet 5.5（標準）・Anthropic API" },
@@ -537,6 +538,8 @@ export const APP_AI_MODEL_OPTIONS = [
   { value: "gpt-6.2-sol", label: "GPT-6.2 Sol（最高精度）・DeskMiniのCodex CLI" },
   { value: "gpt-6.1-terra", label: "GPT-6.1 Terra（標準）・DeskMiniのCodex CLI" },
   { value: "gpt-6-luna", label: "GPT-6 Luna（高速）・DeskMiniのCodex CLI" },
+  { value: "deepseek-flash", label: "DeepSeek Flash（公開リポジトリのみ）・DeepSeek API" },
+  { value: "deepseek-v4-pro", label: "DeepSeek V4 Pro（公開リポジトリのみ）・DeepSeek API" },
 ] as const;
 
 export const APP_AI_MODEL_DEFAULT = APP_AI_MODEL_OPTIONS[0].value;
@@ -544,7 +547,7 @@ export const APP_AI_MODEL_REASONING_DEFAULT = "claude-sonnet-5-5" as const;
 export const APP_AI_MODEL_CODEX_DEFAULT = "gpt-6.1-terra" as const;
 export const APP_AI_MODEL_VALUES = APP_AI_MODEL_OPTIONS.map((option) => option.value);
 export type AppAiModel = (typeof APP_AI_MODEL_VALUES)[number];
-export type AppAiProvider = "anthropic" | "openai";
+export type AppAiProvider = "anthropic" | "openai" | "deepseek";
 
 /** 提供元の世代交代で候補から外したID → 後継。保存済みの値を黙って「主系に従う」へ落とさない */
 const LEGACY_APP_AI_MODELS: Readonly<Record<string, AppAiModel>> = {
@@ -556,7 +559,8 @@ const LEGACY_APP_AI_MODELS: Readonly<Record<string, AppAiModel>> = {
 };
 
 export function appAiProvider(model: AppAiModel): AppAiProvider {
-  return model.startsWith("gpt-") ? "openai" : "anthropic";
+  if (model.startsWith("gpt-")) return "openai";
+  return model.startsWith("deepseek-") ? "deepseek" : "anthropic";
 }
 
 export function parseAppAiModel(value: unknown): AppAiModel | null {

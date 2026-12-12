@@ -42,6 +42,7 @@ export async function generateReleaseReviewRecommendations(
 ): Promise<GeneratedRecommendations> {
   const { response, json, error } = await callClaudeMessages<AnthropicMessageResponse>({
     feature: "release_review_recommend",
+    repositories: [input.repoFullName],
     token,
     timeoutMs: RECOMMEND_TIMEOUT_MS,
     body: {
