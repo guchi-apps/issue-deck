@@ -107,3 +107,60 @@ export function toSharedToken(row: SharedTokenWithUsages): SharedToken {
     consumers: [...new Set(usages.map((usage) => usage.consumer))],
   };
 }
+
+/** 取得した利用元のうち、想定外のものが1つでもあるか（#6272） */
+export function hasUnexpectedConsumer(token: Pick<SharedToken, "consumers" | "expectedConsumers">): boolean {
+  return token.consumers.some((consumer) => isUnexpectedConsumer(token.expectedConsumers, consumer));
+}
+
+/**
+ * 一覧の絞り込み（#6272）。トークンはリポジトリに紐付いていないため、利用元（取得したアプリ名）と
+ * 想定される利用元をリポジトリ（アプリ）別の代わりに使う。
+ */
+export type SharedTokenFilter =
+  | { kind: "all" }
+  | { kind: "consumer"; consumer: string }
+  | { kind: "unexpected" }
+  | { kind: "unused" };
+
+/** トークンに関わる利用元（取得した利用元と想定される利用元）を小文字・重複なしで返す */
+function relatedConsumers(token: Pick<SharedToken, "consumers" | "expectedConsumers">): string[] {
+  return [...new Set([...token.consumers, ...token.expectedConsumers].map((c) => c.trim().toLowerCase()).filter(Boolean))];
+}
+
+/** 絞り込みの候補にする利用元と、それぞれに関わるトークンの件数。件数の多い順、同数は名前順 */
+export function summarizeSharedTokenConsumers(
+  tokens: readonly Pick<SharedToken, "consumers" | "expectedConsumers">[],
+): { consumer: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const token of tokens) {
+    for (const consumer of relatedConsumers(token)) counts.set(consumer, (counts.get(consumer) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([consumer, count]) => ({ consumer, count }))
+    .sort((a, b) => b.count - a.count || a.consumer.localeCompare(b.consumer));
+}
+
+export function matchesSharedTokenFilter(token: SharedToken, filter: SharedTokenFilter): boolean {
+  switch (filter.kind) {
+    case "all":
+      return true;
+    case "consumer":
+      return relatedConsumers(token).includes(filter.consumer.trim().toLowerCase());
+    case "unexpected":
+      return hasUnexpectedConsumer(token);
+    case "unused":
+      return token.lastUsedAt === null;
+  }
+}
+
+/** 絞り込みと検索（名前・説明・移行元。大文字小文字を区別しない）を合わせて適用する */
+export function filterSharedTokens(tokens: readonly SharedToken[], filter: SharedTokenFilter, query: string): SharedToken[] {
+  const needle = query.trim().toLowerCase();
+  return tokens.filter(
+    (token) =>
+      matchesSharedTokenFilter(token, filter) &&
+      (!needle ||
+        [token.name, token.description ?? "", token.sourceReference ?? ""].some((text) => text.toLowerCase().includes(needle))),
+  );
+}

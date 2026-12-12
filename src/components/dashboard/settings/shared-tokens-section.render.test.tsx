@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SharedTokensSection } from "@/components/dashboard/settings/shared-tokens-section";
@@ -31,8 +31,11 @@ const token: SharedToken = {
   consumers: [],
 };
 
-function renderSection() {
-  return render(<SharedTokensSection data={[token]} isLoading={false} error={null} onChanged={vi.fn()} />);
+function renderSection(data: SharedToken[] = [token], onChanged = vi.fn()) {
+  const result = render(<SharedTokensSection data={data} isLoading={false} error={null} onChanged={onChanged} />);
+  // 一覧・登録フォームは「管理」で開くモーダルの中にある（#6272）
+  fireEvent.click(screen.getByRole("button", { name: "管理" }));
+  return result;
 }
 
 afterEach(() => {
@@ -76,31 +79,58 @@ describe("SharedTokensSection", () => {
       }),
     );
     expect((await screen.findByLabelText("自動生成した値") as HTMLInputElement).value).toBe("generated-once");
-    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "閉じる" }).at(-1)!);
     expect(screen.queryByLabelText("自動生成した値")).toBeNull();
   });
 
   it("想定される利用元に無い利用元を「想定外」と表示する（#4998）", () => {
-    render(
-      <SharedTokensSection
-        data={[{ ...token, consumers: ["aide", "hermes-agent"], expectedConsumers: ["aide", "myroom"] }]}
-        isLoading={false}
-        error={null}
-        onChanged={vi.fn()}
-      />,
-    );
+    renderSection([{ ...token, consumers: ["aide", "hermes-agent"], expectedConsumers: ["aide", "myroom"] }]);
     expect(screen.getByText("想定外: hermes-agent")).toBeTruthy();
     expect(screen.queryByText("想定外: aide")).toBeNull();
   });
 
   it("想定される利用元を編集すると正規化した配列で保存する", async () => {
     const onChanged = vi.fn();
-    render(<SharedTokensSection data={[token]} isLoading={false} error={null} onChanged={onChanged} />);
+    renderSection([token], onChanged);
+    // 想定される利用元は行を押して開く詳細にある
+    fireEvent.click(screen.getByRole("button", { name: /EXTERNAL_API_TOKEN/, expanded: false }));
     expect(screen.getByText("未設定（想定外の取得を通知しません）")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "EXTERNAL_API_TOKENの想定される利用元を編集" }));
     fireEvent.change(screen.getByLabelText(/想定される利用元（カンマ区切り/), { target: { value: "Aide, myroom" } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(mutations.updateExpectedConsumers).toHaveBeenCalledWith("t1", ["aide", "myroom"]));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it("行に件数と想定外の取得の件数を出す（#6272）", () => {
+    render(
+      <SharedTokensSection
+        data={[token, { ...token, id: "t2", name: "OTHER", consumers: ["x"], expectedConsumers: ["y"] }]}
+        isLoading={false}
+        error={null}
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/2件/)).toBeTruthy();
+    expect(screen.getByText(/想定外の取得 1件/)).toBeTruthy();
+  });
+
+  it("利用元のチップと検索で一覧を絞り込む（#6272）", () => {
+    renderSection([
+      { ...token, id: "a", name: "APP_ONE_TOKEN", consumers: ["app-one"], lastUsedAt: "2026-12-01T00:00:00.000Z" },
+      { ...token, id: "b", name: "APP_TWO_TOKEN", consumers: ["app-two"], lastUsedAt: "2026-12-01T00:00:00.000Z" },
+      { ...token, id: "c", name: "UNUSED_TOKEN" },
+    ]);
+    const group = screen.getByRole("group", { name: "利用元で絞り込む" });
+    fireEvent.click(within(group).getByRole("button", { name: /app-two/ }));
+    expect(screen.queryByText("APP_ONE_TOKEN")).toBeNull();
+    expect(screen.getByText("APP_TWO_TOKEN")).toBeTruthy();
+    fireEvent.click(within(group).getByRole("button", { name: /未使用/ }));
+    expect(screen.getByText("UNUSED_TOKEN")).toBeTruthy();
+    expect(screen.queryByText("APP_TWO_TOKEN")).toBeNull();
+    fireEvent.click(within(group).getByRole("button", { name: /すべて/ }));
+    fireEvent.change(screen.getByLabelText("トークンを検索"), { target: { value: "one" } });
+    expect(screen.getByText("APP_ONE_TOKEN")).toBeTruthy();
+    expect(screen.queryByText("UNUSED_TOKEN")).toBeNull();
   });
 });
