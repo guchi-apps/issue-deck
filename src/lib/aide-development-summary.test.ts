@@ -6,6 +6,7 @@ import {
   type SummaryInput,
 } from "@/lib/aide-development-summary";
 import type { DispatchJobView } from "@/lib/dispatch/dispatch-job";
+import type { DependencyWaitView } from "@/lib/dispatch/dependency-wait";
 import { buildSnoozeMap } from "@/lib/snooze";
 import type { Issue } from "@/types/issue";
 import type { PullRequestSummary } from "@/types/pull-request";
@@ -64,6 +65,7 @@ function input(overrides: Partial<SummaryInput> = {}): SummaryInput {
     jobs: [],
     jobHeartbeats: {},
     sessions: [],
+    dependencyWaits: [],
     planRequests: [],
     questionRequests: [],
     pullRequests: [],
@@ -113,6 +115,21 @@ describe("buildDevelopmentSummary: 画面の件数との一致", () => {
       screen["release-pending"],
     );
     expect(summary.totals.checkUser.byReason).toEqual({ plan: 1 });
+  });
+
+  it("依存待ちは未着手から分けて数え、画面の件数と一致する（#6254）", () => {
+    const issues = [issue({ number: 1 }), issue({ number: 2 })];
+    const i = input({
+      issues,
+      dependencyWaits: [{ repositoryFullName: "o/a", issueNumber: 2, status: "WAITING" } as DependencyWaitView],
+    });
+    const summary = buildDevelopmentSummary(i);
+    const screen = computeScreenNavCounts(i, new Set(), new Set());
+
+    expect(summary.totals.notStarted.issues).toBe(1);
+    expect(summary.totals.dependencyWait.issues).toBe(1);
+    expect(screen["not-started"]).toBe(1);
+    expect(screen["dependency-wait"]).toBe(1);
   });
 
   it("リポジトリ別の合計が全体と一致し、確認待ちのリポジトリ絞り込みで全体を重複させない", () => {

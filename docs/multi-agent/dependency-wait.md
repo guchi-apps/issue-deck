@@ -68,6 +68,17 @@
 パネルの案内に「進捗は未着手へ戻しています」を添える。実装プロンプトには、本文の`## 前提条件`が未達で
 実装を進めないと判断したときも同じ保留報告をするよう明記した。
 
+## 「未着手」と分けて表示する（#6254）
+
+待ちが続いているもの（`RESUMED`・`CANCELLED`以外。`isActiveDependencyWait`）は、進捗が`Ready`でも
+「未着手」に数えず、ビュー「依存待ち」（`view=dependency-wait`）へ出す。GitHub ProjectsのStatusは増やさない。
+
+- 条件は「未着手」と同じで待ちの扱いだけが逆。`00.check-user`の付いた要確認の待ちは「確認待ち」にだけ出る
+- 対象は待ちを**登録した**Issueだけ。本文の`## 前提条件`が未完了なだけのものは「未着手」のまま
+- 待ちは`Issue`本体ではなく`GET /api/dispatch`の`dependencyWaits`で届く。件数と一覧は
+  `selectDependencyWaitingIssueIds`で作ったidの集合を引数で受ける。**新しい数え方を足すときは
+  この集合を渡す**（省略すると依存待ちが「未着手」に混ざる）。AIDE向け集計も同じ集合を使う
+
 ## 二重起動の防止
 
 - 同じIssueの待ちは`activeKey`（`repo#issue`）で1行

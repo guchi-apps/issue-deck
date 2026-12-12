@@ -185,6 +185,7 @@ export const LABEL_NAV_VIEW_IDS = [
   "manual-step",
   "code-review",
   "not-started",
+  "dependency-wait",
   "in-progress",
   "release-pending",
   "recently-merged",

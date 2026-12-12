@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { isActiveDependencyWait } from "@/lib/dispatch/dependency-wait";
 import type { CSSProperties, ReactNode } from "react";
 import {
   Archive,
@@ -995,8 +996,7 @@ export function IssueList({
         (w) =>
           w.repositoryFullName === issue.repositoryFullName &&
           w.issueNumber === issue.number &&
-          w.status !== "RESUMED" &&
-          w.status !== "CANCELLED",
+          isActiveDependencyWait(w),
       ) ?? null;
     // 親Issueの自動実行（#4536）。進行中・一時停止中・要対応を、親の行に1つの印で出す
     const parentRun =
@@ -1082,8 +1082,8 @@ export function IssueList({
     // 承認ダイアログで許可を待っているか（#2971）。出口のボタンの言い方を「許可待ち」に変える
     // ——「Remote」だけだと、確認待ちの理由が質問なのかアクセスの許可なのかが行から読めない
     const permissionPending = issueSession ? describeSessionPermission(issueSession) !== null : false;
-    // 種類ラベルを出すのは未着手ビューだけ（#3285）
-    const showKindLabels = view === "not-started";
+    // 種類ラベルを出すのは未着手と、そこから分けた依存待ちのビューだけ（#3285・#6254）
+    const showKindLabels = view === "not-started" || view === "dependency-wait";
     const emphasizeRemoteControl =
       !planReviewHolding &&
       shouldEmphasizeRemoteControl({

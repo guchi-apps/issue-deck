@@ -607,6 +607,7 @@ export function SidebarNavView({
         <h2 className="mb-1 px-2 text-xs font-semibold text-muted-foreground">起案・準備</h2>
         <ul className="flex flex-col gap-0.5">
           {issueViewRow("not-started")}
+          {issueViewRow("dependency-wait")}
           {navRow({
             key: "nightly",
             label: "予約実行",

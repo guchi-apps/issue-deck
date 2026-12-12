@@ -2,6 +2,7 @@ import {
   Clock,
   Code2,
   GitMerge,
+  Hourglass,
   Inbox,
   ListChecks,
   PlayCircle,
@@ -43,6 +44,8 @@ export type NavView = {
   codeReviewOnly?: boolean;
   /** コードレビューIssueを除外するビューかどうか（#698） */
   excludeCodeReviews?: boolean;
+  /** 依存待ちのIssueだけに絞る／除くビューかどうか（#6254。`LabelFilterPreset.dependencyWait`） */
+  dependencyWait?: "only" | "exclude";
   /**
    * このビューが要求する状態フィルター。stateクエリ未指定時の既定値になるほか、
    * ビュー切り替え時には明示的に選ばれていたstateも上書きして自動で適用する（#475）。
@@ -97,6 +100,7 @@ const LABEL_NAV_VIEW_ICONS: Record<LabelNavViewId, LucideIcon> = {
   // 「すべてのIssue」（ListChecks）と並ぶため、同じ線画に見えるListTodoは使わない（#1613）。
   // 受け皿の絵（Inbox）なら「まだ手を付けていないものが溜まっている場所」としても読める。
   "not-started": Inbox,
+  "dependency-wait": Hourglass,
   "in-progress": PlayCircle,
   "release-pending": Rocket,
   "recently-merged": GitMerge,
@@ -146,6 +150,7 @@ export const labelNavViews: NavView[] = LABEL_FILTER_PRESETS.map((preset) => ({
   excludeQuestions: preset.excludeQuestions,
   codeReviewOnly: preset.codeReviewOnly,
   excludeCodeReviews: preset.excludeCodeReviews,
+  dependencyWait: preset.dependencyWait,
   defaultState: preset.state,
   latestReleaseOnly: preset.key === "recently-merged",
   groupByRepoDefault: GROUP_BY_REPO_DEFAULT_VIEWS.includes(preset.key),
@@ -203,6 +208,7 @@ export const sidebarCodeReviewNavViews: NavView[] = labelNavViews.filter((view) 
 export const mobileListNavViews: NavView[] = [
   "all",
   "not-started",
+  "dependency-wait",
   "in-progress",
   "release-pending",
   "check-user",
@@ -227,7 +233,7 @@ export function resolveMobileListNavViews(view: NavViewId): NavView[] {
 
 /**
  * 左メニュー「Issue」セクション。並びは広い順→絞った順（#1613）で、絞ったものどうしは
- * 進捗の順（未着手 → 実行中 → 本番反映待ち）に並べる。
+ * 進捗の順（未着手 → 依存待ち → 実行中 → 本番反映待ち）に並べる。
  *
  * 「本番反映待ち」は#1613でここから外していたが、#1743で戻した。developまで来て本番へ
  * 出ていないIssueはリリース操作の起点として日常的に見るもので、PCではカードのような
@@ -243,6 +249,7 @@ export function resolveMobileListNavViews(view: NavViewId): NavView[] {
 export const sidebarIssueNavViews: NavView[] = [
   "all",
   "not-started",
+  "dependency-wait",
   "in-progress",
   "release-pending",
 ]
@@ -276,6 +283,7 @@ const PC_LABELS: Partial<Record<NavViewId, string>> = {
   "check-user": "確認待ち",
   "manual-step": "作業待ち",
   "not-started": "Issue：未着手",
+  "dependency-wait": "Issue：依存待ち",
   "in-progress": "Issue：実行中",
   "release-pending": "Issue：本番反映待ち",
 };
