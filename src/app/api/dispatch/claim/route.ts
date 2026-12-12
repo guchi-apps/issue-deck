@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 
 import { keepClaudeWindowOpen } from "@/lib/claude-window-keepalive-run";
 import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
@@ -6,6 +6,7 @@ import { parseDispatchHostName } from "@/lib/dispatch/dispatch-job";
 import { claimDispatchJobs, sweepAgentUsageLimitPause } from "@/lib/dispatch/jobs";
 import { sweepReleaseReviewReevaluation } from "@/lib/dispatch/release-review-reevaluate";
 import { sweepDeferredReleaseReviews } from "@/lib/dispatch/release-review-start";
+import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { launchNextWindowRunEntries } from "@/lib/next-window-run-launch";
 import {
   cancelManuallyStartedScheduledRuns,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/nightly-run-launch";
 import { pruneOldSharedTokenUsages } from "@/lib/shared-token-usage-prune";
 import { sweepCheckUserPushNotifications } from "@/lib/notifications/check-user-push";
+import { runPrivacyCommitWatch } from "@/lib/privacy/commit-watch";
 import {
   CLAUDE_LOCAL_MODEL_DEFAULT,
   CODEX_MODEL_DEFAULT,
@@ -156,6 +158,21 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       console.error("[POST /api/dispatch/claim] 確認待ちのPush通知を送れませんでした:", error);
     }
+    // 公開リポジトリの新着コミットの点検（#6219）。間隔（15分）が来たときだけ1台が取る。
+    // GitHub APIを何十回も呼びうるので、**払い出しの応答を待たせないよう`after()`で走らせる**
+    after(() =>
+      withGithubApiFeature("privacy_scan", () => runPrivacyCommitWatch())
+        .then((summary) => {
+          if (summary && (summary.scannedCommits > 0 || summary.opened > 0)) {
+            console.info(
+              `[privacy] 新着コミットの点検: ${summary.repositories}リポジトリ・${summary.scannedCommits}コミット・要確認${summary.opened}件`,
+            );
+          }
+        })
+        .catch((error) => {
+          console.error("[POST /api/dispatch/claim] 新着コミットの点検に失敗しました:", error);
+        }),
+    );
     // 統合検証の完了まで待たせた全体レビュー（#4763）の開始の再照合。報告の反映に失敗した・統合検証を積めなかった対象を拾う。
     // 積んだ`RELEASE_REVIEW`は、下の`claimDispatchJobs`で同じ回に受け取られうる
     try {

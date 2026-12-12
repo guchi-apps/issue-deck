@@ -60,6 +60,7 @@ Issue・コメントと同じ語で、**コミットメッセージと差分の�
 | --- | --- | --- |
 | pushの前 | ホストのpre-push（`scripts/git-hooks/privacy-pre-push.sh`） | **pushを止める**（終了コード1）。`PrivacyCommitFinding`に記録し、Push通知（種類`privacy`） |
 | 履歴の一括点検 | 手で`scripts/privacy-scan-git-history.sh <owner/repo>…`（`--owner <owner>`で公開・非アーカイブの全リポジトリ） | 同じ一覧に「履歴の点検」として出す（Push通知はしない） |
+| 新着の点検（#6219） | 15分に1回、issue-deckがGitHub APIで公開リポジトリの新着コミットを取る | 同じ一覧に「新着の点検」として出し、新しく要確認になったらPush通知（種類`privacy`） |
 
 - **語の受け渡しはしない。** ホストは`git log -p`の出力をそのまま`POST /api/dispatch/privacy/inspect-commits`（`DISPATCH_SECRET`）へ送り、照合はサーバー内で行う。ホストへ返すのはコミット・場所・行・分類・伏せ字だけ。`match.ts`の正規化（NFKC・かなの畳み込み）をホスト側で再現しなくて済み、語がホストのプロセスへ出ない
 - **端末には該当行の中身を出さない。** pushするのはエージェントのことが多く、端末の出力はClaude Codeの転記に残る。抜粋はDB（本人の画面）にだけ置く。pushを止めたことはPush通知で本人へ知らせる（端末の表示は本人に届かない）
@@ -87,10 +88,30 @@ cd ~/apps/issue-deck && scripts/install-privacy-git-hook.sh --check   # 未設�
 - `git -c core.hooksPath=/dev/null`でpushするもの（`scripts/run-release-fix.sh`の`release-fix/*`）
 - リポジトリ側で`core.hooksPath`を設定しているもの（huskyなど。そちらが優先される）と、`git push --no-verify`
 
-これらは履歴の一括点検でだけ拾える。新着コミットの定期走査は別Issueで扱う。
+これらは公開された後に、下の「新着の点検」で拾う。
+
+### 新着の点検（#6219）
+
+ホストを通らないコミットを、公開後に拾う（`src/lib/privacy/commit-watch.ts`）。**GitHubへは何も書かない。**
+
+- 契機はpollerの`POST /api/dispatch/claim`への相乗りで、15分に1回だけ`after()`で走る（`AppSetting.privacyCommitWatchRanAt`の条件付き更新で1台だけが取る）。Webhook（`push`）にしなかったのは、App設定の手作業が要り、取りこぼした配信を拾う巡回が結局要るため
+- 公開・非アーカイブのリポジトリのブランチごとに、最後に点検し終えた先端を`PrivacyCommitWatch`に持ち、前回..今回を`compare`で取る。**リポジトリを初めて見たときは先端を記録するだけ**（それまでの履歴は一括点検で見る）。語が1つも無い間は何もしない
+- 新しいブランチと、force pushで前回の先端が消えた（`compare`が404の）ブランチは、既定ブランチとの差を見る
+- 照合し終えたSHAを`PrivacyScannedCommit`に90日持ち、取得の前に除く。1つのコミットは作業ブランチ→develop→release→mainと流れるたびに「新着」になるため
+- 照合は`inspectCommitPatch`の`mode=watch`。pre-pushと同じ行に記録する。新着の点検での扱いは次の2つが違う
+  - pre-pushで止めた要確認の行（`source=push`）が見つかったら、公開されたとみなして知らせる（`source`を`watch`へ移すので1回だけ）
+  - 「直した」にした行は、同じコミットでは開き直さない（公開済みのコミットは履歴を書き換えない限り残る）
+- 1回に取る単一コミットは300件まで。`compare`を追い切れない・上限に達したブランチは先端を進めず、次の巡回で続きから見る
+- API回数は計上区分`privacy_scan`。リポジトリごとのブランチ一覧1回＋先端が進んだブランチの`compare`＋未照合のコミット1件ずつ
+
+見落とすもの:
+
+- **マージコミットの差分。** メッセージだけを照合する（単一コミットAPIの差分は第1親との差で、取り込んだコミットの行が全部入る。それらは個別に照合される）。Web画面やActions（`conflict-resolve`）での競合解消でだけ入った行は拾えない
+- 単一コミットAPIが`patch`を省く大きいファイル
+- ブランチ以外の参照（フォークからのPRの`refs/pull/*`、タグだけが指すコミット）
 
 ## まだ見ていないもの
 
-- 上の「コミットで通らない経路」の新着コミット（定期走査は別Issue）
+- 新着の点検で見落とすもの（上の「新着の点検」）
 - PR本文（Webhookの`pull_request`を受けていない）。PRの会話のコメントは`issue_comment`で届くので点検する
 - Chatの確認カード・共有画面・iOS拡張での起票前の警告（作成後の投稿時の点検では拾える）

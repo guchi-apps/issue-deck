@@ -728,6 +728,10 @@ model AppSetting {
   claudeDispatchPauseReason String?
   codexDispatchPauseReason  String?
 
+  // 公開リポジトリの新着コミットの点検（#6219）を最後に始めた時刻。pollerの`claim`に相乗りして
+  // 15分に1回だけ走らせる。複数のpollerが同時に叩くため、条件付き更新で1台だけが取る
+  privacyCommitWatchRanAt DateTime?
+
   updatedAt DateTime @updatedAt
 }
 
@@ -3932,7 +3936,7 @@ model PrivacyCommitFinding {
   excerpt            String    @db.Text
   // open（要確認）/ dismissed（問題なしとした）/ resolved（直した）
   status             String    @default("open") @db.VarChar(16)
-  // push（pre-pushで止めた）/ history（履歴の一括点検）
+  // push（pre-pushで止めた）/ history（履歴の一括点検）/ watch（公開後の新着の点検。#6219）
   source             String    @db.VarChar(16)
   detectedAt         DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -3940,4 +3944,29 @@ model PrivacyCommitFinding {
 
   @@unique([repositoryFullName, findingKey])
   @@index([status, detectedAt])
+}
+
+// 公開リポジトリの新着コミットの点検（#6219）で、ブランチごとに最後に点検し終えた先端。
+// ホストのpre-pushを通らないコミット（Actions・Web画面・`release-fix/*`・`--no-verify`）を公開後に拾う。
+// 前回の先端から今の先端までをGitHubの`compare`で取り、新着だけを照合する
+model PrivacyCommitWatch {
+  id                 String   @id @default(cuid())
+  repositoryFullName String   @db.VarChar(255)
+  branch             String   @db.VarChar(255)
+  sha                String   @db.VarChar(64)
+  updatedAt          DateTime @updatedAt
+
+  @@unique([repositoryFullName, branch])
+}
+
+// 新着の点検（#6219）で照合し終えたコミット。1つのコミットは作業ブランチ→develop→release→mainと
+// 複数のブランチで「新着」になるため、巡回をまたいでSHAで重複を除く（取得もしない）。90日で消す
+model PrivacyScannedCommit {
+  id                 String   @id @default(cuid())
+  repositoryFullName String   @db.VarChar(255)
+  sha                String   @db.VarChar(64)
+  scannedAt          DateTime @default(now())
+
+  @@unique([repositoryFullName, sha])
+  @@index([scannedAt])
 }

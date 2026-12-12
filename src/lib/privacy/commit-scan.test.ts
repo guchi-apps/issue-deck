@@ -123,6 +123,44 @@ describe("inspectCommitPatch", () => {
     expect(sendPushNotification).not.toHaveBeenCalled();
   });
 
+  // #6219: pre-pushで止めた行が、--no-verifyなどで実際に公開された
+  it("watchでは、pre-pushで止めた要確認の行が公開済みのコミットで見つかったら数え、sourceをwatchへ移す", async () => {
+    const key = commitFindingKey("src/x.ts", "t1", "例示商事向け");
+    findMany.mockResolvedValue([{ id: "f1", findingKey: key, status: "open", source: "push", commitSha: SHA }]);
+    const result = await inspectCommitPatch(repository, patch("修正", ["例示商事向け"]), "watch", { terms });
+    expect(result.opened).toBe(1);
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "f1" },
+      data: expect.objectContaining({ status: "open", source: "watch" }),
+    });
+    // watchの通知は呼び出し側がまとめて送る
+    expect(sendPushNotification).not.toHaveBeenCalled();
+  });
+
+  it("watchでは、既にwatchで要確認の行は数え直さない（通知は1回だけ）", async () => {
+    const key = commitFindingKey("src/x.ts", "t1", "例示商事向け");
+    findMany.mockResolvedValue([{ id: "f1", findingKey: key, status: "open", source: "watch", commitSha: SHA }]);
+    const result = await inspectCommitPatch(repository, patch("修正", ["例示商事向け"]), "watch", { terms });
+    expect(result.opened).toBe(0);
+  });
+
+  it("watchでは、直した（resolved）行を同じコミットで開き直さない", async () => {
+    const key = commitFindingKey("src/x.ts", "t1", "例示商事向け");
+    findMany.mockResolvedValue([{ id: "f1", findingKey: key, status: "resolved", source: "watch", commitSha: SHA }]);
+    const result = await inspectCommitPatch(repository, patch("修正", ["例示商事向け"]), "watch", { terms });
+    expect(result.opened).toBe(0);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("watchでも、直した行が別のコミットでまた入ってきたら要確認へ戻す", async () => {
+    const key = commitFindingKey("src/x.ts", "t1", "例示商事向け");
+    findMany.mockResolvedValue([
+      { id: "f1", findingKey: key, status: "resolved", source: "watch", commitSha: "b".repeat(40) },
+    ]);
+    const result = await inspectCommitPatch(repository, patch("修正", ["例示商事向け"]), "watch", { terms });
+    expect(result.opened).toBe(1);
+  });
+
   it("該当が無ければ何も書かない", async () => {
     const result = await inspectCommitPatch(repository, patch("修正", ["const a = 1;"]), "push", { terms });
     expect(result).toEqual({ hits: [], opened: 0, scannedLines: 2 });
