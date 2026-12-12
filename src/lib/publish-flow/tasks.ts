@@ -118,8 +118,16 @@ export function formatKnownManualTasks(known: readonly KnownManualTask[]): strin
  * 既にあるIssueで足りる作業なら、そのIssue。**題では照合しない**（#5744。題が同じでも手順が違えば別の作業）。
  * 自動修正が一覧から選んだ番号だけを使い、一覧に無い番号は信じない
  */
-function findKnownTask(task: ReportedTask, known: readonly KnownManualTask[]): KnownManualTask | null {
-  return task.issue === undefined ? null : (known.find((k) => k.issueNumber === task.issue) ?? null);
+async function findKnownTask(repositoryFullName: string, task: ReportedTask, known: readonly KnownManualTask[]): Promise<KnownManualTask | null> {
+  if (task.issue === undefined) return null;
+  const listed = known.find((k) => k.issueNumber === task.issue);
+  if (listed) return listed;
+  // 一覧は上限件数で切るので、漏れた古いIssueはDBで開いている手作業Issueかを確かめる（#6210）
+  const row = await db.issue.findFirst({
+    where: { repository: { fullName: repositoryFullName }, number: task.issue, state: "OPEN", labels: { some: { name: MANUAL_STEP_LABEL } } },
+    select: { number: true, title: true },
+  });
+  return row ? { issueNumber: row.number, title: row.title, closed: false } : null;
 }
 
 /** 公開前の手作業を起票する。既にあるIssueで足りる作業は起票せず、そのIssueをこの公開の作業として記録する */
@@ -127,7 +135,7 @@ export async function fileManualTasks(ctx: Context, publication: Publication, ta
   const known = await listKnownManualTasks(publication.repositoryFullName, publication.id);
   const filed: { issueNumber: number; title: string }[] = [];
   for (const task of tasks) {
-    const existing = findKnownTask(task, known);
+    const existing = await findKnownTask(publication.repositoryFullName, task, known);
     if (existing) {
       await record(publication.id, "manual", existing.issueNumber, existing.title);
       if (!filed.some((f) => f.issueNumber === existing.issueNumber)) filed.push({ issueNumber: existing.issueNumber, title: existing.title });

@@ -18,11 +18,16 @@ vi.mock("@/lib/db", () => ({
       },
     },
     issue: {
-      findMany: async ({ where }: { where: { number?: { in: number[] }; state?: string } }) =>
+      findMany: async ({ where, take }: { where: { number?: { in: number[] }; state?: string }; take?: number }) =>
         world.issues
           .filter((i) => (where.number ? where.number.in.includes(i.number) : i.state === where.state && i.manualStep))
+          .sort((a, b) => b.number - a.number)
+          .slice(0, take)
           .map(({ number, title, state }) => ({ number, title, state })),
-      findFirst: async () => null,
+      findFirst: async ({ where }: { where: { number?: number } }) => {
+        const i = world.issues.find((r) => r.number === where.number && r.state === "OPEN" && r.manualStep);
+        return i ? { number: i.number, title: i.title } : null;
+      },
     },
   },
 }));
@@ -63,6 +68,15 @@ describe("fileManualTasks（#6205）", () => {
     world.issues = [{ number: 50, title: "[手作業] 登録する", state: "OPEN", manualStep: true }];
     await fileManualTasks(ctx, publication, [{ title: "登録する", body: "別の手順" }]);
     expect(mocks.createIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it("一覧の上限（20件）から漏れた古い開いている手作業Issueも、番号を指されたら使い回す（#6210）", async () => {
+    world.issues = Array.from({ length: 25 }, (_, i) => ({ number: i + 1, title: `[手作業] ${i + 1}`, state: "OPEN" as const, manualStep: true }));
+    const known = await listKnownManualTasks("guchi-apps/asset-manager", "p1");
+    expect(known.some((k) => k.issueNumber === 1)).toBe(false);
+    const filed = await fileManualTasks(ctx, publication, [{ title: "古い作業", body: "", issue: 1 }]);
+    expect(mocks.createIssue).not.toHaveBeenCalled();
+    expect(filed.map((f) => f.issueNumber)).toEqual([1]);
   });
 
   it("一覧に無い番号は信じず、新しく起票する", async () => {
