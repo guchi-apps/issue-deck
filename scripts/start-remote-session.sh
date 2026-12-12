@@ -21,8 +21,8 @@
 #                   （`~/apps/<repo>-worktrees/remote-<8文字>`）。本体チェックアウトは使わない
 #                   （pollerの自己更新・他セッションと作業ツリーを取り合うため）。フォルダの信頼確認は
 #                   本体チェックアウトで判定され、worktreeでは出ない（scripts/lib/claude-trust.sh）
-#   フック          渡さない（`--settings`を付けない）。issue-deckの実装セッション向けの報告が
-#                   飛ぶと、Issueに紐づかないセッションが`DispatchSession`へ混ざるため
+#   フック          実装セッション向けの報告は渡さない。飛ぶと、Issueに紐づかないセッションが
+#                   `DispatchSession`へ混ざるため。渡すのは起票前の点検（#6225）の`PreToolUse`だけ
 #   権限モード      `ISSUE_DECK_CLAUDE_PERMISSION_MODE`（既定auto。実装セッションと同じ）
 #   開発サーバー    起動しない（要ればセッションの中で起こす）
 #
@@ -271,6 +271,15 @@ if ((RESUME)); then
 fi
 if [[ -n "${ISSUE_DECK_CLAUDE_MODEL:-}" && "${ISSUE_DECK_CLAUDE_MODEL}" != "auto" ]]; then
   CLAUDE_ARGS+=(--model "$ISSUE_DECK_CLAUDE_MODEL")
+fi
+
+# 起票前の点検（#6225）。**このフックだけを`--settings`で渡す**（実装セッション向けの報告のフックは
+# 渡さない。上の「フック」を参照）。`gh issue create`・`gh issue comment`などの本文に伏せたい情報が
+# あれば、承認プロンプトで会話している本人に確認を求める。`--settings`はユーザー設定に加算される
+if command -v jq >/dev/null 2>&1; then
+  PRIVACY_HOOK_SETTINGS="$(jq -nc --arg command "$SCRIPT_DIR/privacy-gh-precheck-hook.sh" \
+    '{hooks: {PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: $command, timeout: 30}]}]}}')"
+  CLAUDE_ARGS+=(--settings "$PRIVACY_HOOK_SETTINGS")
 fi
 
 # 添付画像（#5637）。指示に`/api/issues/images/<UUID>`のURLがあれば、`fetch-issue-images.sh`（#2967）で
