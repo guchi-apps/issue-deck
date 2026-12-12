@@ -10,6 +10,8 @@ export const AUTO_PUBLISH_DEFAULTS: AutoPublishSettings = {
   requireNoWork: true,
   featureTrigger: true,
   stallMinutes: 60,
+  maxFiveHourUsagePercent: 80,
+  maxWeeklyUsagePercent: 90,
   enabledByUserId: null,
   enabledAt: null,
 };
@@ -22,6 +24,8 @@ export const AUTO_PUBLISH_SELECT = {
   autoPublishRequireNoWork: true,
   autoPublishFeatureTrigger: true,
   autoPublishStallMinutes: true,
+  autoPublishMaxFiveHourPercent: true,
+  autoPublishMaxWeeklyPercent: true,
   autoPublishEnabledByUserId: true,
   autoPublishEnabledAt: true,
 } as const;
@@ -34,6 +38,8 @@ type Row = {
   autoPublishRequireNoWork: boolean;
   autoPublishFeatureTrigger: boolean;
   autoPublishStallMinutes: number;
+  autoPublishMaxFiveHourPercent: number;
+  autoPublishMaxWeeklyPercent: number;
   autoPublishEnabledByUserId: string | null;
   autoPublishEnabledAt: Date | null;
 };
@@ -48,6 +54,8 @@ export function toAutoPublishSettings(row: Row | null): AutoPublishSettings {
     requireNoWork: row.autoPublishRequireNoWork,
     featureTrigger: row.autoPublishFeatureTrigger,
     stallMinutes: row.autoPublishStallMinutes,
+    maxFiveHourUsagePercent: row.autoPublishMaxFiveHourPercent,
+    maxWeeklyUsagePercent: row.autoPublishMaxWeeklyPercent,
     enabledByUserId: row.autoPublishEnabledByUserId,
     enabledAt: row.autoPublishEnabledAt,
   };

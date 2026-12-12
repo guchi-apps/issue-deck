@@ -752,6 +752,9 @@ model AppSetting {
   autoPublishFeatureTrigger   Boolean   @default(true)
   // 「作業中なし」の判定で、この分数以上動きの無いopenなPR・セッションは作業中に数えない（#6252）。0は常に数える
   autoPublishStallMinutes     Int       @default(60)
+  // AIの使用率がこの値（%）以上の間は自動で開始しない（#6278。`auto-start-usage.ts`）。0は確認しない
+  autoPublishMaxFiveHourPercent Int     @default(80)
+  autoPublishMaxWeeklyPercent Int       @default(90)
   // ONにした人と時刻（承認の根拠）。OFFにしたら両方null
   autoPublishEnabledByUserId  String?   @db.VarChar(40)
   autoPublishEnabledAt        DateTime?

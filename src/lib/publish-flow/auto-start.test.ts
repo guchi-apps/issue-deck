@@ -21,6 +21,8 @@ const settings: AutoPublishSettings = {
   requireNoWork: true,
   featureTrigger: true,
   stallMinutes: 60,
+  maxFiveHourUsagePercent: 80,
+  maxWeeklyUsagePercent: 90,
   enabledByUserId: "user-1",
   enabledAt: new Date("2026-12-01T00:00:00Z"),
 };

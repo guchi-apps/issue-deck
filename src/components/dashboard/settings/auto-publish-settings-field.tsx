@@ -17,11 +17,13 @@ type Values = {
   requireNoWork: boolean;
   featureTrigger: boolean;
   stallMinutes: number;
+  maxFiveHourUsagePercent: number;
+  maxWeeklyUsagePercent: number;
   enabledBy: string | null;
   enabledAt: string | null;
 };
 
-type NumberKey = "minPending" | "maxWaitHours" | "idleMinutes" | "stallMinutes";
+type NumberKey = keyof typeof AUTO_PUBLISH_LIMITS;
 
 const ENDPOINT = "/api/settings/auto-publish";
 
@@ -32,6 +34,8 @@ const FIELDS: Record<NumberKey, NumberField> = {
   maxWaitHours: { key: "maxWaitHours", prefix: "または最古の未公開から", suffix: "時間", hint: "0で使わない" },
   idleMinutes: { key: "idleMinutes", prefix: "最後の作業から", suffix: "分", hint: "0で待たない" },
   stallMinutes: { key: "stallMinutes", prefix: "ただし", suffix: "分以上動きの無いものは作業中に数えない", hint: "0で常に数える" },
+  maxFiveHourUsagePercent: { key: "maxFiveHourUsagePercent", prefix: "AIの5時間枠の使用率が", suffix: "%未満", hint: "0で確認しない" },
+  maxWeeklyUsagePercent: { key: "maxWeeklyUsagePercent", prefix: "AIの週間枠の使用率が", suffix: "%未満", hint: "0で確認しない" },
 };
 
 function formatEnabledAt(iso: string | null): string {
@@ -185,6 +189,11 @@ export function AutoPublishSettingsField() {
           作業中のPR・セッションが無い
         </label>
         {values?.requireNoWork !== false && numberField(FIELDS.stallMinutes)}
+        {numberField(FIELDS.maxFiveHourUsagePercent)}
+        {numberField(FIELDS.maxWeeklyUsagePercent)}
+        <p className="text-xs text-muted-foreground">
+          使用率はClaudeと、本番レビューの担当がCodexならCodexも確認します。取得できないときも開始しません。APIの残高は確認しません。
+        </p>
       </fieldset>
       <p className="text-xs text-muted-foreground">
         「公開を進める」はPR本文の印（<code>issue-deck-publish:now</code>／<code>batch</code>）、無ければ対応Issueの種別ラベル

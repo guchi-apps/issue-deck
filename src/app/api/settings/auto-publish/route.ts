@@ -26,6 +26,8 @@ async function toResponse(settings: AutoPublishSettings) {
     requireNoWork: settings.requireNoWork,
     featureTrigger: settings.featureTrigger,
     stallMinutes: settings.stallMinutes,
+    maxFiveHourUsagePercent: settings.maxFiveHourUsagePercent,
+    maxWeeklyUsagePercent: settings.maxWeeklyUsagePercent,
     enabledBy: settings.enabledByUserId ? (user?.githubLogin ?? user?.name ?? "不明なユーザー") : null,
     enabledAt: settings.enabledAt?.toISOString() ?? null,
   };
@@ -61,6 +63,8 @@ export async function PATCH(request: NextRequest) {
     ["maxWaitHours", "autoPublishMaxWaitHours"],
     ["idleMinutes", "autoPublishIdleMinutes"],
     ["stallMinutes", "autoPublishStallMinutes"],
+    ["maxFiveHourUsagePercent", "autoPublishMaxFiveHourPercent"],
+    ["maxWeeklyUsagePercent", "autoPublishMaxWeeklyPercent"],
   ] as const) {
     if (!(key in body)) continue;
     const value = clampAutoPublishNumber(key, body[key]);
