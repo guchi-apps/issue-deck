@@ -171,6 +171,8 @@ export function dbIssueToDisplayIssue(
     // 完了確認の巡回の結果も別テーブル。合流するのは呼び出し側（#2008）
     manualStepVerifiedAt: null,
     projectStatus: row.projectStatus,
+    releaseLeftover:
+      row.releaseLeftover === "interim" || row.releaseLeftover === "reopened" ? row.releaseLeftover : null,
     htmlUrl: row.htmlUrl,
     hasUnreadComments: false,
   };

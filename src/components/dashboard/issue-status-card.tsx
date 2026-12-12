@@ -23,6 +23,7 @@ import {
   type CheckUserGuidance,
 } from "@/lib/github/check-user-guidance";
 import { getWorkflowStepIndex } from "@/lib/github/workflow-status";
+import { resolveReleaseLeftover } from "@/lib/issue-progress";
 import type { IssuePullRequestProgress } from "@/lib/issue-pull-request-progress";
 import type { ClaudeLocalModelSetting, CodexModelSetting } from "@/lib/app-settings";
 import type { Issue, IssueComment } from "@/types/issue";
@@ -169,6 +170,7 @@ export function IssueStatusCard({
           planningSkipped={planningSkipped}
           pullRequestProgress={pullRequestProgress}
           planReviewCreating={planReviewCreating}
+          releaseLeftover={resolveReleaseLeftover(issue)}
         />
       )}
 

@@ -4,6 +4,7 @@ import {
   GitMerge,
   Hourglass,
   Inbox,
+  PackageCheck,
   ListChecks,
   PlayCircle,
   Rocket,
@@ -46,6 +47,8 @@ export type NavView = {
   excludeCodeReviews?: boolean;
   /** 依存待ちのIssueだけに絞る／除くビューかどうか（#6254。`LabelFilterPreset.dependencyWait`） */
   dependencyWait?: "only" | "exclude";
+  /** 本番へ反映済みで残作業があるIssueだけに絞る／除くビューかどうか（#6257） */
+  releaseLeftover?: "only" | "exclude";
   /**
    * このビューが要求する状態フィルター。stateクエリ未指定時の既定値になるほか、
    * ビュー切り替え時には明示的に選ばれていたstateも上書きして自動で適用する（#475）。
@@ -103,6 +106,7 @@ const LABEL_NAV_VIEW_ICONS: Record<LabelNavViewId, LucideIcon> = {
   "dependency-wait": Hourglass,
   "in-progress": PlayCircle,
   "release-pending": Rocket,
+  "release-leftover": PackageCheck,
   "recently-merged": GitMerge,
 };
 
@@ -119,6 +123,7 @@ export const baseNavViews: NavView[] = [
 const GROUP_BY_REPO_DEFAULT_VIEWS: readonly LabelNavViewId[] = [
   "in-progress",
   "release-pending",
+  "release-leftover",
   "recently-merged",
 ];
 
@@ -151,6 +156,7 @@ export const labelNavViews: NavView[] = LABEL_FILTER_PRESETS.map((preset) => ({
   codeReviewOnly: preset.codeReviewOnly,
   excludeCodeReviews: preset.excludeCodeReviews,
   dependencyWait: preset.dependencyWait,
+  releaseLeftover: preset.releaseLeftover,
   defaultState: preset.state,
   latestReleaseOnly: preset.key === "recently-merged",
   groupByRepoDefault: GROUP_BY_REPO_DEFAULT_VIEWS.includes(preset.key),
@@ -211,6 +217,7 @@ export const mobileListNavViews: NavView[] = [
   "dependency-wait",
   "in-progress",
   "release-pending",
+  "release-leftover",
   "check-user",
   "manual-step",
   "code-review",
@@ -252,6 +259,7 @@ export const sidebarIssueNavViews: NavView[] = [
   "dependency-wait",
   "in-progress",
   "release-pending",
+  "release-leftover",
 ]
   .map((id) => navViews.find((view) => view.id === id))
   .filter((view): view is NavView => view !== undefined);
@@ -286,6 +294,7 @@ const PC_LABELS: Partial<Record<NavViewId, string>> = {
   "dependency-wait": "Issue：依存待ち",
   "in-progress": "Issue：実行中",
   "release-pending": "Issue：本番反映待ち",
+  "release-leftover": "Issue：公開済み・残作業",
 };
 
 export function getNavViewPcLabel(id: NavViewId): string {

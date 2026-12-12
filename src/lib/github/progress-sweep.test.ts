@@ -10,6 +10,7 @@ import {
   decideContentInMain,
   hasPartialInMainNotice,
   decideMergedOpenIssue,
+  releaseLeftoverForSkip,
   decidePostMergeCheckUser,
   decideProgressSweep,
   decideStaleCheckUser,
@@ -504,9 +505,20 @@ describe("decideMergedOpenIssue", () => {
     for (const status of ["develop", "release"] as const) {
       expect(decideMergedOpenIssue(openFacts({ status, mergedPullRequest: interim }))).toEqual({
         action: "skip",
-        reason: "open_interim_pull_request",
+        reason: "open_interim_released",
       });
     }
+    // 候補経由・内容一致で出た途中PRも「反映済み」（#6257）
+    for (const extra of [{ importedCandidateInMain: true }, { contentInMain: "all" as const }]) {
+      expect(
+        decideMergedOpenIssue(
+          openFacts({ mergedPullRequest: interim, compareWithMain: { aheadBy: 2 }, ...extra }),
+        ),
+      ).toEqual({ action: "skip", reason: "open_interim_released" });
+    }
+    expect(
+      decideMergedOpenIssue(openFacts({ mergedPullRequest: interim, compareWithMain: { aheadBy: 2 } })),
+    ).toEqual({ action: "skip", reason: "open_interim_pull_request" });
     const closing = { ...MERGED, body: "<!-- issue-deck-pr-role:closing -->" };
     expect(decideMergedOpenIssue(openFacts({ mergedPullRequest: closing })).action).toBe("close");
   });
@@ -901,5 +913,15 @@ describe("中身が同じ別コミットがmainにある（#5141）", () => {
     expect(hasPartialInMainNotice([body], 7, "abc")).toBe(true);
     expect(hasPartialInMainNotice([body], 7, "def")).toBe(false);
     expect(hasPartialInMainNotice([body], 8, "abc")).toBe(false);
+  });
+});
+
+describe("releaseLeftoverForSkip（#6257）", () => {
+  it("反映済みの途中PRはinterim、未反映は消し、確かめられないものは前の値を保つ", () => {
+    expect(releaseLeftoverForSkip("open_interim_released", undefined)).toBe("interim");
+    expect(releaseLeftoverForSkip("open_interim_pull_request", "none")).toBeNull();
+    expect(releaseLeftoverForSkip("open_interim_pull_request", "partial")).toBeUndefined();
+    expect(releaseLeftoverForSkip("open_not_in_main_yet", "unknown")).toBeUndefined();
+    expect(releaseLeftoverForSkip("open_compare_unavailable", undefined)).toBeUndefined();
   });
 });

@@ -53,6 +53,7 @@ import {
   type MergedOpenSkipReason,
   type ProgressSweepCompare,
   type ProgressSweepSkipReason,
+  releaseLeftoverForSkip,
 } from "@/lib/github/progress-sweep";
 import {
   PULL_REQUEST_FILES_PER_PAGE,
@@ -67,6 +68,7 @@ import {
   type ProgressStatusKey,
 } from "@/lib/issue-progress";
 import { extractManualStepReferences } from "@/lib/manual-step-prerequisites";
+import type { ReleaseLeftover } from "@/types/issue";
 
 /**
  * developへのマージ後に取り残された進捗を巡回して回収する（#2294）。
@@ -331,6 +333,12 @@ export async function runProgressSweep(
 
   const actions: ProgressSweepAction[] = [];
   const failedRepositories: string[] = [];
+
+  try {
+    await clearOutdatedReleaseLeftover();
+  } catch (error) {
+    console.error("[progress-sweep] 公開済み・残作業の記録の掃除:", error);
+  }
 
   const { openCandidates, closedCandidates, mergedOpenCandidates, boardRead } =
     await collectCandidates({
@@ -1030,6 +1038,42 @@ async function compareAgainstMain(
   return compareBranches(owner, repo, mainSha || MAIN_BRANCH, head, token);
 }
 
+/** 「公開済み・残作業」の理由をIssueへ記録する（#6257）。値が変わる行だけ書く */
+async function recordReleaseLeftover(
+  repositoryFullName: string,
+  issueNumber: number,
+  value: ReleaseLeftover | null,
+): Promise<void> {
+  await db.issue.updateMany({
+    where: {
+      repository: { fullName: repositoryFullName },
+      number: issueNumber,
+      ...(value === null
+        ? { releaseLeftover: { not: null } }
+        : { OR: [{ releaseLeftover: null }, { releaseLeftover: { not: value } }] }),
+    },
+    data: { releaseLeftover: value },
+  });
+}
+
+/**
+ * closeされた・本番反映待ちより前の進捗へ戻ったIssueから記録を消す（#6257）。追加対応の変更が
+ * developへ入った直後に、前の記録で「公開済み」と出さないため。DBだけで済む。
+ */
+async function clearOutdatedReleaseLeftover(): Promise<void> {
+  await db.issue.updateMany({
+    where: {
+      releaseLeftover: { not: null },
+      OR: [
+        { state: "CLOSED" },
+        { projectStatus: null },
+        { projectStatus: { notIn: projectStatusNames(MERGED_OPEN_TARGET_STATUSES) } },
+      ],
+    },
+    data: { releaseLeftover: null },
+  });
+}
+
 /** 生きているローカルセッションが担当しているIssueの`<repo>#<番号>`（#2715） */
 async function fetchLiveSessionKeys(): Promise<ReadonlySet<string>> {
   const sessions = await db.dispatchSession.findMany({
@@ -1071,13 +1115,6 @@ async function sweepMergedOpenIssue(params: {
 }): Promise<ProgressSweepAction | null> {
   const { repositoryFullName, ownerLogin, name, issueNumber, token, status, countSkip } = params;
 
-  // 進捗が`Done`のままopenなIssueから追加対応を始めることがある。走っているセッションの
-  // 担当Issueを巡回が閉じると、画面のセッション表示と噛み合わなくなるので触らない。
-  if (params.liveSessions.has(`${repositoryFullName}#${issueNumber}`)) {
-    countSkip("open_session_alive");
-    return null;
-  }
-
   // `Done`は「本番反映済み」の定義そのものなので、確かめるための問い合わせを一切行わない。
   let mergedPullRequest: MergedOpenFacts["mergedPullRequest"] = null;
   let compareWithMain: MergedOpenFacts["compareWithMain"] = null;
@@ -1102,11 +1139,10 @@ async function sweepMergedOpenIssue(params: {
       ? { url: merged.html_url, headSha: merged.head.sha, body: merged.body }
       : null;
     prNumber = merged?.number ?? null;
-    // 途中PRは本番へ出ていても閉じないので、`main`との比較もしない（#5756）
-    compareWithMain =
-      mergedPullRequest && parsePullRequestRole(mergedPullRequest.body) !== "interim"
-        ? await compareAgainstMain(ownerLogin, name, mergedPullRequest.headSha, token)
-        : null;
+    // 途中PRは閉じないが、本番へ出たかは「公開済み・残作業」の区別に要るので同じ経路で確かめる（#6257）
+    compareWithMain = mergedPullRequest
+      ? await compareAgainstMain(ownerLogin, name, mergedPullRequest.headSha, token)
+      : null;
     if (merged && compareWithMain && compareWithMain.aheadBy !== 0) {
       importedCandidateInMain = await isImportedIntoCandidateInMain({
         repositoryFullName,
@@ -1124,6 +1160,8 @@ async function sweepMergedOpenIssue(params: {
           prNumber: merged.number,
           prHeadSha: merged.head.sha,
           token,
+          // 途中PRは通知しない代わりに、前回の「一部だけ一致」を保つためそのまま受け取る
+          keepCachedResult: parsePullRequestRole(merged.body) === "interim",
         });
       }
     }
@@ -1143,10 +1181,22 @@ async function sweepMergedOpenIssue(params: {
     candidateImportRecorded,
   });
   if (decision.action === "skip") {
+    const leftover = releaseLeftoverForSkip(decision.reason, contentInMain);
+    if (leftover !== undefined) {
+      await recordReleaseLeftover(repositoryFullName, issueNumber, leftover);
+    }
     countSkip(decision.reason);
     return null;
   }
+  // 進捗が`Done`のままopenなIssueから追加対応を始めることがある。走っているセッションの
+  // 担当Issueを巡回が閉じると、画面のセッション表示と噛み合わなくなるので触らない。
+  // 上の記録は画面の振り分けだけなので、セッションがあっても行う（#6257）。
+  const sessionAlive = params.liveSessions.has(`${repositoryFullName}#${issueNumber}`);
   if (decision.action === "notify_partial") {
+    if (sessionAlive) {
+      countSkip("open_session_alive");
+      return null;
+    }
     return notifyPartialInMain({
       repositoryFullName,
       ownerLogin,
@@ -1166,7 +1216,12 @@ async function sweepMergedOpenIssue(params: {
     return null;
   }
   if (reopened) {
+    await recordReleaseLeftover(repositoryFullName, issueNumber, "reopened");
     countSkip("open_reopened");
+    return null;
+  }
+  if (sessionAlive) {
+    countSkip("open_session_alive");
     return null;
   }
 
@@ -1224,7 +1279,7 @@ async function sweepMergedOpenIssue(params: {
  * `main`もPRの先端も変わらなければ結果は変わらないので、次の巡回ではGitHubへ問い合わせない。
  * プロセス内にしか持たない（再起動で忘れても1回余分に引くだけ）。
  */
-const contentCheckCache = new Map<string, string>();
+const contentCheckCache = new Map<string, { stamp: string; result: ContentInMain }>();
 
 /** テスト用 */
 export function resetContentCheckCacheForTest(): void {
@@ -1247,6 +1302,8 @@ async function checkContentInMain(params: {
   prNumber: number;
   prHeadSha: string;
   token: string;
+  /** 同じ組み合わせを確かめ済みのとき、通知を繰り返さないための`none`ではなく前回の結果を返す */
+  keepCachedResult?: boolean;
 }): Promise<ContentInMain> {
   const { ownerLogin, name, token } = params;
   const key = `${params.repositoryFullName}#${params.issueNumber}`;
@@ -1254,7 +1311,8 @@ async function checkContentInMain(params: {
     const mainSha = await fetchBranchHeadSha(ownerLogin, name, MAIN_BRANCH, token);
     if (!mainSha) return "unknown";
     const stamp = `${mainSha}:${params.prHeadSha}`;
-    if (contentCheckCache.get(key) === stamp) return "none";
+    const cached = contentCheckCache.get(key);
+    if (cached?.stamp === stamp) return params.keepCachedResult ? cached.result : "none";
 
     const files = await fetchPullRequestFiles(ownerLogin, name, params.prNumber, token);
     // 1ページに収まらないPRは全ファイルを見られないので判定しない
@@ -1263,7 +1321,7 @@ async function checkContentInMain(params: {
     const headBlobs = await fetchBlobShasAtRef(ownerLogin, name, params.prHeadSha, paths, token);
     const mainBlobs = await fetchBlobShasAtRef(ownerLogin, name, MAIN_BRANCH, paths, token);
     const result = decideContentInMain(files, headBlobs, mainBlobs);
-    if (result === "none" || result === "partial") contentCheckCache.set(key, stamp);
+    if (result === "none" || result === "partial") contentCheckCache.set(key, { stamp, result });
     return result;
   } catch (error) {
     console.warn(`[progress-sweep] ${key}の中身の一致確認:`, error);

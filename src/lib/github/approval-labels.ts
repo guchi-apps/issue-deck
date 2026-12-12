@@ -267,6 +267,11 @@ export type LabelFilterPreset = {
    */
   dependencyWait?: "only" | "exclude";
   /**
+   * 本番へ反映済みで残作業があるIssue（`resolveReleaseLeftover`。#6257）の扱い。`only`は
+   * それだけに絞り、`exclude`は除く。進捗は`Develop`・`Release`のままなので専用の条件にしている。
+   */
+  releaseLeftover?: "only" | "exclude";
+  /**
    * プリセット選択時に適用するstateフィルター（省略時はstateを変更しない）。
    * `Done`（本番反映済）はマージ完了と同時にissueをcloseする運用（CLAUDE.md）のため、
    * 「直近main反映済み」プリセットはデフォルトのopen絞り込みのままだと該当issueが
@@ -340,6 +345,15 @@ export const LABEL_FILTER_PRESETS: readonly LabelFilterPreset[] = [
     label: "本番反映待ち",
     labels: [],
     statuses: ["develop", "release"],
+    // 公開を待っていないものは「公開済み・残作業」へ分ける（#6257）
+    releaseLeftover: "exclude",
+  },
+  {
+    key: "release-leftover",
+    label: "公開済み・残作業",
+    labels: [],
+    statuses: ["develop", "release", "done"],
+    releaseLeftover: "only",
   },
   {
     key: "recently-merged",

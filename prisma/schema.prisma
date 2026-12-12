@@ -468,6 +468,10 @@ model Issue {
   // 対応する ProjectV2Item の node ID。Statusを更新する際の対象指定に使う
   projectItemId String?
 
+  // 本番（main）へ反映済みなのにopenで残っている理由（#6257）。`interim`（途中PRのみ反映）・
+  // `reopened`（再openされている）。進捗の定期巡回が書き、null なら該当しない
+  releaseLeftover String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

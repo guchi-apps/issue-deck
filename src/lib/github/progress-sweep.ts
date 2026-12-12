@@ -62,6 +62,7 @@
 
 import type { CompareFile } from "@/lib/github/branches-api";
 import { parsePullRequestRole } from "@/lib/github/pull-request-role";
+import type { ReleaseLeftover } from "@/types/issue";
 
 /** 巡回の間隔（分）の既定値。`PROGRESS_SWEEP_INTERVAL_MINUTES`で変えられる */
 export const PROGRESS_SWEEP_DEFAULT_INTERVAL_MINUTES = 5;
@@ -722,6 +723,8 @@ export type MergedOpenSkipReason =
    * いないので閉じない（#5756）
    */
   | "open_interim_pull_request"
+  /** 途中PRが本番へ反映済み。閉じずに「公開済み・残作業」として記録する（#6257） */
+  | "open_interim_released"
   /** `main`との比較を取得できなかった。次の巡回で再判定する */
   | "open_compare_unavailable"
   /** developへは入っているが、まだ`main`の祖先になっていない（次のリリース待ち＝正常） */
@@ -752,6 +755,8 @@ export type MergedOpenDecision =
  * **直近のマージ済みPRが途中PRなら、本番へ出ていても閉じない**（#5756。#5716が棚卸しの文書だけの
  * 途中PRで閉じられ、その`closed`を待っていた後続Issueの再開条件が成立した）。進捗も動かさない。
  * 後続の最終PR（またはマーカーの無いPR）がマージされれば、そちらが直近になって通常どおり判定する。
+ * 途中PRでも本番へ出たかは最終PRと同じ3経路（祖先・候補経由の取り込み・内容一致）で確かめ、
+ * 出ていれば`open_interim_released`にする（#6257）。
  *
  * `develop`・`release`の判定は`decideClosedStrandedIssue`と同じ
  * 「`issue-<番号>`ブランチの直近マージ済みPRのheadが`main`の祖先か」
@@ -777,12 +782,14 @@ export function decideMergedOpenIssue(facts: MergedOpenFacts): MergedOpenDecisio
 
   const merged = facts.mergedPullRequest;
   if (!merged) return { action: "skip", reason: "open_no_merged_pr" };
-  if (parsePullRequestRole(merged.body) === "interim") {
-    return { action: "skip", reason: "open_interim_pull_request" };
-  }
-
   const compare = facts.compareWithMain;
   if (!compare) return { action: "skip", reason: "open_compare_unavailable" };
+
+  if (parsePullRequestRole(merged.body) === "interim") {
+    const released =
+      compare.aheadBy === 0 || facts.importedCandidateInMain === true || facts.contentInMain === "all";
+    return { action: "skip", reason: released ? "open_interim_released" : "open_interim_pull_request" };
+  }
 
   if (compare.aheadBy !== 0 && !facts.importedCandidateInMain) {
     if (facts.contentInMain === "all") {
@@ -799,6 +806,32 @@ export function decideMergedOpenIssue(facts: MergedOpenFacts): MergedOpenDecisio
   }
 
   return { action: "close", pullRequestUrl: merged.url, reportDone: true };
+}
+
+/**
+ * closeしなかったIssueに、「公開済み・残作業」の理由（`Issue.releaseLeftover`）として何を
+ * 記録するかを決める（#6257）。`null`は記録を消す（本番反映待ちへ戻す）、`undefined`は
+ * 前の値を保つ（確かめられなかった・一部だけ一致した）。
+ *
+ * 再openされたIssueの`reopened`は、IO側がreopenを確かめたところで記録する。途中PRかつ再openは
+ * `interim`を優先する（途中PRは先に`skip`で抜けるので、reopenを問い合わせない）。
+ */
+export function releaseLeftoverForSkip(
+  reason: MergedOpenSkipReason,
+  contentInMain: ContentInMain | undefined,
+): ReleaseLeftover | null | undefined {
+  const uncertain = contentInMain === "partial" || contentInMain === "unknown";
+  switch (reason) {
+    case "open_interim_released":
+      return "interim";
+    case "open_interim_pull_request":
+    case "open_not_in_main_yet":
+      return uncertain ? undefined : null;
+    case "open_no_merged_pr":
+      return null;
+    default:
+      return undefined;
+  }
 }
 
 /** 本番反映済みのIssueをcloseしたことを伝えるコメント本文（#2715） */
