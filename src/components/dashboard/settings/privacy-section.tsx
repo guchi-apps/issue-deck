@@ -180,28 +180,33 @@ export function PrivacySection({
       let issues = 0;
       let comments = 0;
       setScan({ index, total: publicRepositories.length, repository: repository.fullName, issues, comments });
-      while (!cancelScanRef.current) {
-        const res = await fetch("/api/privacy/scan", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ repositoryFullName: repository.fullName, cursor }),
-        });
-        if (!res.ok) {
-          failed += 1;
-          break;
+      // 通信例外・壊れた応答でも抜けないと、点検中の表示が戻らなくなる（#6222）
+      try {
+        while (!cancelScanRef.current) {
+          const res = await fetch("/api/privacy/scan", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ repositoryFullName: repository.fullName, cursor }),
+          });
+          if (!res.ok) {
+            failed += 1;
+            break;
+          }
+          const step = (await res.json()) as {
+            scannedIssues: number;
+            scannedComments: number;
+            opened: number;
+            next: unknown;
+          };
+          issues += step.scannedIssues;
+          comments += step.scannedComments;
+          opened += step.opened;
+          setScan({ index, total: publicRepositories.length, repository: repository.fullName, issues, comments });
+          if (!step.next) break;
+          cursor = step.next;
         }
-        const step = (await res.json()) as {
-          scannedIssues: number;
-          scannedComments: number;
-          opened: number;
-          next: unknown;
-        };
-        issues += step.scannedIssues;
-        comments += step.scannedComments;
-        opened += step.opened;
-        setScan({ index, total: publicRepositories.length, repository: repository.fullName, issues, comments });
-        if (!step.next) break;
-        cursor = step.next;
+      } catch {
+        failed += 1;
       }
       if (cancelScanRef.current) break;
     }
