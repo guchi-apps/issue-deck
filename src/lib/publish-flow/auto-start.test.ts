@@ -4,7 +4,9 @@ import {
   decideAutoPublish,
   isAutoTriggerRevoked,
   readAutoPublishResult,
+  sessionLastMovedAt,
   type AutoPublishFacts,
+  type AutoPublishSessionRow,
   type AutoPublishSettings,
 } from "@/lib/publish-flow/auto-start";
 
@@ -92,7 +94,7 @@ describe("decideAutoPublish（#6229）", () => {
   it("作業中のPR・セッションがあれば待ち、設定で外せば開始する", () => {
     const busy = facts({
       openWorkPullRequests: [{ number: 9, updatedAt: hoursAgo(0.2) }],
-      aliveSessions: [{ issueNumber: 8, lastReportedAt: new Date(hoursAgo(0.1)) }],
+      aliveSessions: [{ issueNumber: 8, lastMovedAt: new Date(hoursAgo(0.1)) }],
     });
     expect(decideAutoPublish(settings, busy)?.message).toContain("作業中のPR 1件・作業中のセッション 1件");
     expect(decideAutoPublish({ ...settings, requireNoWork: false }, busy)?.kind).toBe("start");
@@ -101,7 +103,7 @@ describe("decideAutoPublish（#6229）", () => {
   it("動きが止まって停滞時間を過ぎたPR・セッションは作業中に数えない（#6252）", () => {
     const stalled = facts({
       openWorkPullRequests: [{ number: 9, updatedAt: hoursAgo(1.5) }],
-      aliveSessions: [{ issueNumber: 8, lastReportedAt: new Date(hoursAgo(2)) }],
+      aliveSessions: [{ issueNumber: 8, lastMovedAt: new Date(hoursAgo(2)) }],
     });
     expect(decideAutoPublish(settings, stalled)?.kind).toBe("start");
     // 停滞時間0は常に数える
@@ -142,7 +144,7 @@ describe("decideAutoPublish（#6229）", () => {
     it("最後の作業からの待ち時間と作業中なしの関門は迂回しない", () => {
       const recent = { ...featureOnly, lastWorkAt: new Date(hoursAgo(0.5)) };
       expect(decideAutoPublish(settings, recent)?.kind).toBe("wait");
-      const busy = { ...featureOnly, aliveSessions: [{ issueNumber: 8, lastReportedAt: new Date(hoursAgo(0.1)) }] };
+      const busy = { ...featureOnly, aliveSessions: [{ issueNumber: 8, lastMovedAt: new Date(hoursAgo(0.1)) }] };
       const decision = decideAutoPublish(settings, busy);
       expect(decision?.kind).toBe("wait");
       expect(decision?.message).toContain("公開を進めるPR 1件");
@@ -185,5 +187,50 @@ describe("isAutoTriggerRevoked（#6229）", () => {
 
   it("人が確認した後は失効を問わない", () => {
     expect(isAutoTriggerRevoked({ ...trigger, confirmedAt: "2026-12-12T00:00:00Z" }, { enabled: false, enabledByUserId: null })).toBe(false);
+  });
+});
+
+describe("sessionLastMovedAt（#6267）", () => {
+  const at = (hours: number) => new Date(hoursAgo(hours));
+  const row = (overrides: Partial<AutoPublishSessionRow> = {}): AutoPublishSessionRow => ({
+    state: "ALIVE",
+    activity: "RESPONDED",
+    activityAt: at(2),
+    stepSeenAt: at(3),
+    interruptedAt: null,
+    firstSeenAt: at(5),
+    ...overrides,
+  });
+
+  it("応答を終えたままなら、pollerの報告ではなく様子・ツールの最後の時刻を返す", () => {
+    expect(sessionLastMovedAt(row(), NOW)).toEqual(at(2));
+    expect(sessionLastMovedAt(row({ activity: "WAITING_INPUT", activityAt: at(1.5), stepSeenAt: at(1.6) }), NOW)).toEqual(at(1.5));
+  });
+
+  it("様子・ツールの記録が無ければセッションの開始を返す", () => {
+    expect(sessionLastMovedAt(row({ activity: "NOT_STARTED", activityAt: null, stepSeenAt: null }), NOW)).toEqual(at(5));
+  });
+
+  it("ターンの途中（長いコマンドの実行中を含む）は今動いているとみなす", () => {
+    // RESPONDEDの後にツールが走り、そのまま長いコマンドで止まっている
+    expect(sessionLastMovedAt(row({ activityAt: at(3), stepSeenAt: at(2) }), NOW)).toEqual(NOW);
+    expect(sessionLastMovedAt(row({ activity: "WORKING" }), NOW)).toEqual(NOW);
+    expect(sessionLastMovedAt(row({ activity: null, activityAt: null }), NOW)).toEqual(NOW);
+  });
+
+  it("停滞の引き上げが動きより新しければ、途中に見えても最後の動きを返す", () => {
+    expect(sessionLastMovedAt(row({ activityAt: at(3), stepSeenAt: at(2), interruptedAt: at(1.8) }), NOW)).toEqual(at(2));
+    // 引き上げの後に動き出したら途中に戻る
+    expect(sessionLastMovedAt(row({ activityAt: at(3), stepSeenAt: at(0.5), interruptedAt: at(1.8) }), NOW)).toEqual(NOW);
+  });
+
+  it("終わったセッションは途中とみなさない", () => {
+    expect(sessionLastMovedAt(row({ state: "EXITED", activity: "WORKING" }), NOW)).toEqual(at(2));
+  });
+
+  it("質問待ちで止まったセッションは停滞時間を過ぎると作業中から外れる", () => {
+    const waiting = sessionLastMovedAt(row({ activity: "WAITING_INPUT", activityAt: at(2) }), NOW);
+    const decision = decideAutoPublish(settings, facts({ aliveSessions: [{ issueNumber: 8, lastMovedAt: waiting }] }));
+    expect(decision?.kind).toBe("start");
   });
 });

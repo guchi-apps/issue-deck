@@ -30,12 +30,12 @@ export type AutoPublishFacts = {
   developSha: string;
   /** mainに無い作業PR（`publishWorkPullRequests`）。`mergedAt`はマージコミットの時刻 */
   workPullRequests: readonly { number: number; mergedAt: string | null; intent: PublishIntent }[];
-  /** 最後の作業の時刻（developの最新コミット・実装の開始・セッションの報告のうち最も新しいもの） */
+  /** 最後の作業の時刻（developの最新コミット・実装の開始・セッションの最後の動きのうち最も新しいもの） */
   lastWorkAt: Date | null;
   /** develop向けのopenな作業PR（システムブランチを除く）。`updatedAt`は最後の動き */
   openWorkPullRequests: readonly { number: number; updatedAt: string | null }[];
-  /** 動いているセッション。`lastReportedAt`は最後の報告 */
-  aliveSessions: readonly { issueNumber: number; lastReportedAt: Date | null }[];
+  /** 動いているセッション。`lastMovedAt`は最後の動き（`sessionLastMovedAt`。pollerの定期報告の時刻ではない） */
+  aliveSessions: readonly { issueNumber: number; lastMovedAt: Date | null }[];
   /** 進行中・あなたの番の公開がある */
   activePublication: boolean;
   /** main向けのopenなPR（あれば番号） */
@@ -87,6 +87,42 @@ export type AutoPublishResult = {
 export type AutoPublishDecision = AutoPublishResult & { trigger: AutoPublishTrigger | null };
 
 const HOUR_MS = 60 * 60 * 1000;
+
+/** `sessionLastMovedAt`が読むセッションの列 */
+export type AutoPublishSessionRow = {
+  state: "ALIVE" | "EXITED" | "FAILED" | "GONE";
+  activity: "WAITING_INPUT" | "WORKING" | "RESPONDED" | "NOT_STARTED" | null;
+  activityAt: Date | null;
+  stepSeenAt: Date | null;
+  interruptedAt: Date | null;
+  firstSeenAt: Date;
+};
+
+/**
+ * セッションの最後の動き（#6267）。「最後の作業から」と「動きの無いものは作業中に数えない」の両方がこれを見る。
+ *
+ * `lastReportedAt`はpollerの約60秒ごとの報告で必ず動くため使わない。動きは、フックが報告する様子の変化
+ * （`activityAt`）とツールの実行（`stepSeenAt`）のうち新しい方で、どちらも無ければセッションの開始（`firstSeenAt`）。
+ *
+ * ただし**ターンの途中なら`now`を返す**（いま動いているとみなす）。長いコマンドの実行中はフックが飛ばず
+ * どちらの時刻も止まるため、時刻だけで見ると停滞と区別できない。ターンの途中かは`isSessionBusy`と同じ見分けで、
+ * 様子が`WORKING`か未申告、または`RESPONDED`の後にツールが走っている。質問・承認待ち（`WAITING_INPUT`）や
+ * 応答を終えたまま（`RESPONDED`）は途中ではない。APIエラーの中断はStopフックが飛ばず途中に見えたままになるので、
+ * 停滞の引き上げ（`interruptedAt`）が動きより新しければ途中とみなさない。終わったセッションは途中とみなさない。
+ */
+export function sessionLastMovedAt(row: AutoPublishSessionRow, now: Date): Date {
+  const activityAt = row.activityAt?.getTime() ?? null;
+  const stepSeenAt = row.stepSeenAt?.getTime() ?? null;
+  const moved = Math.max(activityAt ?? 0, stepSeenAt ?? 0, row.firstSeenAt.getTime());
+  const midTurn =
+    row.state === "ALIVE" &&
+    (row.activity === null ||
+    row.activity === "WORKING" ||
+    (row.activity === "RESPONDED" && stepSeenAt !== null && (activityAt === null || stepSeenAt >= activityAt)));
+  const interrupted = row.interruptedAt !== null && row.interruptedAt.getTime() >= moved;
+  if (midTurn && !interrupted) return now;
+  return new Date(Math.min(moved, now.getTime()));
+}
 
 function hoursSince(time: string | Date | null, now: Date): number | null {
   if (time === null) return null;
@@ -156,7 +192,7 @@ export function decideAutoPublish(settings: AutoPublishSettings, facts: AutoPubl
     };
     const openPullRequests = facts.openWorkPullRequests.filter((pr) => moving(pr.updatedAt));
     const sessionIssues = [
-      ...new Set(facts.aliveSessions.filter((session) => moving(session.lastReportedAt)).map((session) => session.issueNumber)),
+      ...new Set(facts.aliveSessions.filter((session) => moving(session.lastMovedAt)).map((session) => session.issueNumber)),
     ];
     const work = [
       ...(openPullRequests.length > 0 ? [`作業中のPR ${openPullRequests.length}件`] : []),
