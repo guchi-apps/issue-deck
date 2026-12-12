@@ -79,6 +79,37 @@ describe("recordPrivacyFinding", () => {
     expect(update).toHaveBeenCalledWith({ where: { id: "f1" }, data: expect.objectContaining({ status: "resolved" }) });
   });
 
+  it("解消した行は、同じ本文で再び該当したら要確認へ戻す", async () => {
+    findUnique.mockResolvedValue({ id: "f1", status: "resolved", contentHash: privacyContentHash("本文") });
+    expect(await recordPrivacyFinding(target, "本文", hit, "webhook")).toBe("opened");
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "f1" },
+      data: expect.objectContaining({ status: "open", detectedAt: expect.any(Date) }),
+    });
+  });
+
+  it("Jevの判定に失敗したら、Jevが該当とした行は解消にしない", async () => {
+    findUnique.mockResolvedValue({ id: "f1", status: "open", contentHash: privacyContentHash("前"), aiProbability: 0.9 });
+    const failed: PrivacyInspection = { termMatches: [], aiProbability: null, aiFailed: true };
+    expect(await recordPrivacyFinding(target, "後", failed, "webhook")).toBe("unchanged");
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("Jevの判定に失敗しても、語だけで該当した行は語が消えれば解消にする", async () => {
+    findUnique.mockResolvedValue({ id: "f1", status: "open", contentHash: privacyContentHash("前"), aiProbability: null });
+    const failed: PrivacyInspection = { termMatches: [], aiProbability: null, aiFailed: true };
+    expect(await recordPrivacyFinding(target, "後", failed, "webhook")).toBe("resolved");
+  });
+
+  it("Jevの判定に失敗した一括点検では、前の確率を消さない", async () => {
+    findUnique.mockResolvedValue({ id: "f1", status: "open", contentHash: privacyContentHash("本文"), aiProbability: 0.9 });
+    await recordPrivacyFinding(target, "本文", { ...hit, aiFailed: true }, "scan");
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "f1" },
+      data: { termMatches: hit.termMatches, aiProbability: undefined },
+    });
+  });
+
   it("該当せず行も無ければ何もしない", async () => {
     findUnique.mockResolvedValue(null);
     expect(await recordPrivacyFinding(target, "本文", miss, "webhook")).toBe("none");
@@ -112,6 +143,12 @@ describe("inspectPrivacy", () => {
     });
     expect(result.aiProbability).toBe(0.8);
     expect(JSON.stringify(askSystemOne.mock.calls[0][0])).not.toContain("秘密の社名");
+  });
+
+  it("Jevの判定が得られなければ、非該当ではなく判定失敗にする", async () => {
+    askSystemOne.mockResolvedValue(null);
+    const result = await inspectPrivacy("職場の在庫表", { ai: "hint", terms: [] });
+    expect(result).toEqual({ termMatches: [], aiProbability: null, aiFailed: true });
   });
 
   it("ai: neverなら送らない", async () => {
