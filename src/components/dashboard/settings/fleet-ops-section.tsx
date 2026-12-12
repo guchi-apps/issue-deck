@@ -162,18 +162,13 @@ export function FleetOpsSection({
         <SecretsSyncSection open />
       </LazyFleetPanel>
 
-      <LazyFleetPanel
-        icon={KeyRound}
-        title="アプリ間共有トークン"
-        description="1Passwordから移した認証値と利用状況を管理"
-      >
-        <SharedTokensSection
-          data={sharedTokens.data}
-          isLoading={sharedTokens.isLoading}
-          error={sharedTokens.error}
-          onChanged={sharedTokens.refetch}
-        />
-      </LazyFleetPanel>
+      {/* 件数が多く、その場で展開すると扱いにくいため、この区画だけ専用のモーダルで開く（#6272） */}
+      <SharedTokensSection
+        data={sharedTokens.data}
+        isLoading={sharedTokens.isLoading}
+        error={sharedTokens.error}
+        onChanged={sharedTokens.refetch}
+      />
 
       <LazyFleetPanel
         icon={KeyRound}
