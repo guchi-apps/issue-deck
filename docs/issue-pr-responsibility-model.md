@@ -191,6 +191,7 @@ Issueの種類に応じたテンプレート差分は、既にある実例をそ
 
 - 対応Issue
 - Issueを閉じるPRか、途中PRか（`issue-deck-pr-role`マーカー。上記「Refs／Closesの使い分け」参照）
+- 本番公開の扱い（`issue-deck-publish:now`／`batch`マーカー。自動公開が件数を待たずに公開するかを決める。#6252）
 - 実装内容
 - 実装上の判断と採用理由
 - テスト結果（このリポジトリでは「テスト内容」の見出しで書く）
@@ -211,7 +212,9 @@ Issueの種類に応じたテンプレート差分は、既にある実例をそ
 
 **`scripts/prompts/generic-implementation-agent.md`（他リポジトリ向け汎用ランチャー）は対象外。**
 `{{PR_POLICY_INSTRUCTIONS}}`は`src/lib/prompts/pr-policy.ts`が生成する、対象リポジトリを問わない
-最小構成（対応Issue・実装内容・テスト内容・確認方法・注意点）のままにする。`issue-deck-pr-role`
+最小構成（対応Issue・実装内容・テスト内容・確認方法・注意点）のままにする。例外は本番公開の扱いの
+`issue-deck-publish`マーカーで、issue-deckの自動公開が新方式の公開フローへ切り替えた**他リポジトリのPR本文も読む**
+ため、汎用の指示にも1行入れている（#6252）。`issue-deck-pr-role`
 マーカーはissue-deck自身の`parsePullRequestRole`しか読まないため、issue-deckのコードを
 持たない他リポジトリへこの指示を配ると、書いても誰も読まないマーカーを増やすだけになる
 （このIssueの対象外「各リポジトリ固有の例外を、このIssueだけで完全に統一すること」に該当）。

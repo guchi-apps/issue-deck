@@ -8,6 +8,8 @@ export const AUTO_PUBLISH_DEFAULTS: AutoPublishSettings = {
   maxWaitHours: 24,
   idleHours: 3,
   requireNoWork: true,
+  featureTrigger: true,
+  stallHours: 1,
   enabledByUserId: null,
   enabledAt: null,
 };
@@ -18,6 +20,8 @@ export const AUTO_PUBLISH_SELECT = {
   autoPublishMaxWaitHours: true,
   autoPublishIdleHours: true,
   autoPublishRequireNoWork: true,
+  autoPublishFeatureTrigger: true,
+  autoPublishStallHours: true,
   autoPublishEnabledByUserId: true,
   autoPublishEnabledAt: true,
 } as const;
@@ -28,6 +32,8 @@ type Row = {
   autoPublishMaxWaitHours: number;
   autoPublishIdleHours: number;
   autoPublishRequireNoWork: boolean;
+  autoPublishFeatureTrigger: boolean;
+  autoPublishStallHours: number;
   autoPublishEnabledByUserId: string | null;
   autoPublishEnabledAt: Date | null;
 };
@@ -40,6 +46,8 @@ export function toAutoPublishSettings(row: Row | null): AutoPublishSettings {
     maxWaitHours: row.autoPublishMaxWaitHours,
     idleHours: row.autoPublishIdleHours,
     requireNoWork: row.autoPublishRequireNoWork,
+    featureTrigger: row.autoPublishFeatureTrigger,
+    stallHours: row.autoPublishStallHours,
     enabledByUserId: row.autoPublishEnabledByUserId,
     enabledAt: row.autoPublishEnabledAt,
   };

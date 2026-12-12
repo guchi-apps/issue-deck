@@ -15,19 +15,24 @@ type Values = {
   maxWaitHours: number;
   idleHours: number;
   requireNoWork: boolean;
+  featureTrigger: boolean;
+  stallHours: number;
   enabledBy: string | null;
   enabledAt: string | null;
 };
 
-type NumberKey = "minPending" | "maxWaitHours" | "idleHours";
+type NumberKey = "minPending" | "maxWaitHours" | "idleHours" | "stallHours";
 
 const ENDPOINT = "/api/settings/auto-publish";
 
-const NUMBER_FIELDS: { key: NumberKey; prefix: string; suffix: string; hint: string }[] = [
-  { key: "minPending", prefix: "未公開の作業PRが", suffix: "件以上", hint: "" },
-  { key: "maxWaitHours", prefix: "または最古の未公開から", suffix: "時間", hint: "0で使わない" },
-  { key: "idleHours", prefix: "かつ最後の作業から", suffix: "時間", hint: "0で待たない" },
-];
+type NumberField = { key: NumberKey; prefix: string; suffix: string; hint: string };
+
+const FIELDS: Record<NumberKey, NumberField> = {
+  minPending: { key: "minPending", prefix: "まとめて公開のPRも、未公開の作業PRが", suffix: "件以上", hint: "" },
+  maxWaitHours: { key: "maxWaitHours", prefix: "または最古の未公開から", suffix: "時間", hint: "0で使わない" },
+  idleHours: { key: "idleHours", prefix: "最後の作業から", suffix: "時間", hint: "0で待たない" },
+  stallHours: { key: "stallHours", prefix: "ただし", suffix: "時間以上動きの無いものは作業中に数えない", hint: "0で常に数える" },
+};
 
 function formatEnabledAt(iso: string | null): string {
   return iso ? formatMonthDayTime(iso) : "";
@@ -89,6 +94,31 @@ export function AutoPublishSettingsField() {
     if (value !== values[key]) void save({ [key]: value });
   }
 
+  function numberField(field: NumberField) {
+    return (
+      <label key={field.key} className="flex flex-wrap items-center gap-1.5 text-sm" htmlFor={`auto-publish-${field.key}`}>
+        {field.prefix}
+        <Input
+          id={`auto-publish-${field.key}`}
+          type="number"
+          inputMode="numeric"
+          min={AUTO_PUBLISH_LIMITS[field.key].min}
+          max={AUTO_PUBLISH_LIMITS[field.key].max}
+          value={drafts[field.key] ?? (values ? String(values[field.key]) : "")}
+          disabled={values === null}
+          onChange={(event) => setDrafts((current) => ({ ...current, [field.key]: event.target.value }))}
+          onBlur={() => commitNumber(field.key)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") commitNumber(field.key);
+          }}
+          className="h-8 w-20"
+        />
+        {field.suffix}
+        {field.hint && <span className="text-xs text-muted-foreground">（{field.hint}）</span>}
+      </label>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-3 border-t pt-4" data-testid="auto-publish-settings">
       <div className="flex items-center gap-1.5">
@@ -126,29 +156,24 @@ export function AutoPublishSettingsField() {
           ONにした人: {values.enabledBy}（{formatEnabledAt(values.enabledAt)}）。この人の名義で公開を開始します。
         </p>
       )}
-      <div className="grid gap-2 sm:grid-cols-2">
-        {NUMBER_FIELDS.map((field) => (
-          <label key={field.key} className="flex flex-wrap items-center gap-1.5 text-sm" htmlFor={`auto-publish-${field.key}`}>
-            {field.prefix}
-            <Input
-              id={`auto-publish-${field.key}`}
-              type="number"
-              inputMode="numeric"
-              min={AUTO_PUBLISH_LIMITS[field.key].min}
-              max={AUTO_PUBLISH_LIMITS[field.key].max}
-              value={drafts[field.key] ?? (values ? String(values[field.key]) : "")}
-              disabled={values === null}
-              onChange={(event) => setDrafts((current) => ({ ...current, [field.key]: event.target.value }))}
-              onBlur={() => commitNumber(field.key)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") commitNumber(field.key);
-              }}
-              className="h-8 w-20"
-            />
-            {field.suffix}
-            {field.hint && <span className="text-xs text-muted-foreground">（{field.hint}）</span>}
-          </label>
-        ))}
+      <fieldset className="flex flex-col gap-1.5 border-t pt-3">
+        <legend className="text-xs font-semibold">いつ公開するか（どれか1つを満たしたら）</legend>
+        <label className="flex items-center gap-2 text-sm" htmlFor="auto-publish-feature-trigger">
+          <input
+            id="auto-publish-feature-trigger"
+            type="checkbox"
+            checked={values?.featureTrigger ?? true}
+            disabled={values === null}
+            onChange={(event) => void save({ featureTrigger: event.target.checked })}
+          />
+          「公開を進める」PRがあれば、件数を待たずに公開する
+        </label>
+        {numberField(FIELDS.minPending)}
+        {numberField(FIELDS.maxWaitHours)}
+      </fieldset>
+      <fieldset className="flex flex-col gap-1.5 border-t pt-3">
+        <legend className="text-xs font-semibold">開始を待つ条件（すべて満たしたら）</legend>
+        {numberField(FIELDS.idleHours)}
         <label className="flex items-center gap-2 text-sm" htmlFor="auto-publish-require-no-work">
           <input
             id="auto-publish-require-no-work"
@@ -157,11 +182,17 @@ export function AutoPublishSettingsField() {
             disabled={values === null}
             onChange={(event) => void save({ requireNoWork: event.target.checked })}
           />
-          かつ作業中のPR・セッションが無い
+          作業中のPR・セッションが無い
         </label>
-      </div>
+        {values?.requireNoWork !== false && numberField(FIELDS.stallHours)}
+      </fieldset>
       <p className="text-xs text-muted-foreground">
-        「作業中」はdevelop向けのopenなPRと動いているセッション、「最後の作業」はdevelopへの最新のコミット・実装の開始・
+        「公開を進める」はPR本文の印（<code>issue-deck-publish:now</code>／<code>batch</code>）、無ければ対応Issueの種別ラベル
+        （機能追加・改善・性能・アクセシビリティ・セキュリティ）で決めます。不具合修正やドキュメントなどはまとめて公開に回り、
+        件数か待ち時間の条件で公開します。
+      </p>
+      <p className="text-xs text-muted-foreground">
+        「作業中」はdevelop向けのopenなPR（動きはPRの最後の更新）と動いているセッション（動きは最後の報告）、「最後の作業」はdevelopへの最新のコミット・実装の開始・
         セッションの最後の報告のうち最も新しい時刻です。判定は約10分ごとで、各リポジトリの公開画面に直近の判定が出ます。
       </p>
       {error && (

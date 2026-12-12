@@ -3313,6 +3313,48 @@ describe("PRレビュー（PR_REVIEW・#3990）", () => {
 });
 
 
+describe("統合ビルドの払い出しは1ホスト1本ずつ（#6252）", () => {
+  const verifyJob = (id: string) => ({
+    id,
+    kind: "RELEASE_VERIFY",
+    status: "QUEUED",
+    repositoryFullName: REPOSITORY,
+    issueNumber: 0,
+    targetHost: "subpc",
+    createdAt: NOW,
+  });
+
+  function setup(active: { id: string } | null) {
+    dispatchJobCount.mockResolvedValue(0);
+    dispatchHostFindUnique.mockResolvedValue(host({ releaseVerifyCapable: true }));
+    dispatchJobFindMany.mockImplementation(async (args: { where?: Record<string, unknown> }) => {
+      const kind = args.where?.kind as { in?: string[] } | undefined;
+      return kind?.in?.includes("RELEASE_VERIFY") ? [verifyJob("v1"), verifyJob("v2")] : [];
+    });
+    dispatchJobUpdateMany.mockResolvedValue({ count: 1 });
+    // 実行中の確認（払い出し前）と、払い出し後の「最も早く取ったもの」の確認
+    dispatchJobFindFirst.mockResolvedValueOnce(active).mockResolvedValue({ id: "v1" });
+  }
+  const claimedIds = () =>
+    dispatchJobUpdateMany.mock.calls
+      .map(([args]) => args as { where: { id?: string }; data: { status?: string } })
+      .filter((args) => args.data.status === "CLAIMED")
+      .map((args) => args.where.id);
+
+  it("実行中が無ければ、QUEUEDが2件あっても1件だけ払い出す", async () => {
+    setup(null);
+    const jobs = await claimDispatchJobs({ hostName: "subpc", maxJobs: 0, now: NOW });
+    expect(claimedIds()).toEqual(["v1"]);
+    expect(jobs.filter((job) => job.kind === "RELEASE_VERIFY").map((job) => job.id)).toEqual(["v1"]);
+  });
+
+  it("同じホストで実行中なら払い出さない", async () => {
+    setup({ id: "running" });
+    await claimDispatchJobs({ hostName: "subpc", maxJobs: 0, now: NOW });
+    expect(claimedIds()).toEqual([]);
+  });
+});
+
 describe("レビュー指摘修正の払い出し（#4043）", () => {
   it("対応を申告したCodexホストだけにセッション枠内で配る", async () => {
     dispatchJobCount.mockResolvedValue(0);

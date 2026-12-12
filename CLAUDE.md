@@ -350,6 +350,9 @@ Issue／PRの状態モデル、担当ごとの責任は[docs/issue-pr-responsibi
 - Issueを閉じるPRか、途中PRか（このIssueに対応する最後のPRなら`<!-- issue-deck-pr-role:closing -->`、
   後続PRが必要ならまだ`<!-- issue-deck-pr-role:interim -->`をこの項目の末尾へ書く。Issue詳細の対応PR
   一覧に「最終PR」「途中PR」のバッジとして表示される）
+- 本番公開の扱い（利用者が使える機能の追加・使い勝手の改善なら`<!-- issue-deck-publish:now -->`、不具合修正・
+  ドキュメント・内部の変更なら`<!-- issue-deck-publish:batch -->`をこの項目の末尾へ書く。自動公開が件数を待たずに
+  本番公開を始めるかを決めるのに読む。#6252、[docs/multi-agent/release.md](docs/multi-agent/release.md)「条件付きの自動公開」）
 - 実装内容
 - 実装上の判断と採用理由（複数の実装方針を検討した場合・Issue本文の指示から外れた判断をした場合）
 - テスト内容
