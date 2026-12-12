@@ -51,6 +51,9 @@ import { MobileReleaseHistoryScreen } from "@/components/dashboard/mobile/mobile
 import { PreviewOpenProvider } from "@/components/dashboard/preview-open-button";
 import { PreviewPanel } from "@/components/dashboard/preview-panel";
 import { NightlyRunPanel } from "@/components/dashboard/nightly-run-panel";
+import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
+import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
+import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { RemoteSessionView } from "@/components/dashboard/remote-session-view";
 import { IdeasPanel } from "@/components/dashboard/ideas-panel";
 import { IosExtensionsPanel } from "@/components/dashboard/ios-extensions-panel";
@@ -2284,7 +2287,18 @@ export function IssueDeckShell({
 
               {mobileScreen.kind === "remote-sessions" && (
                 <div className="h-full p-3 pb-(--mobile-nav-space)">
-                  <RemoteSessionView onBack={goBack} repositories={remoteSessionRepositories} />
+                  <RemoteSessionView
+                    onBack={goBack}
+                    repositories={remoteSessionRepositories}
+                    pinActiveList
+                    headerActions={
+                      <>
+                        <ClaudeUsageGauge variant="mobile" />
+                        <MobileDispatchStatusButton />
+                        <MobileNotificationButton />
+                      </>
+                    }
+                  />
                 </div>
               )}
 
@@ -2320,6 +2334,7 @@ export function IssueDeckShell({
                   onChangeDays={setUsageDays}
                   onRefresh={sessionUsage.refresh}
                   onOpenIssue={openUsageIssue}
+                  onBack={goBack}
                 />
               )}
 
@@ -2618,8 +2633,7 @@ export function IssueDeckShell({
               onCreateIssue={() => openCreateDialog(mobileCreateRepositoryFullName)}
               onOpenRemoteSessions={() => setRemoteSessionModalOpen(true)}
               remoteSessionCount={remoteSessionNav.count}
-              /* リモートセッション画面は起動ボタンを下端のシートに出すため使わせない（#4030・#4743） */
-              createDisabled={mobileScreen.kind === "settings" || mobileScreen.kind === "remote-sessions"}
+              createDisabled={mobileScreen.kind === "settings"}
             />
           </div>
 

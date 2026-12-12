@@ -2,7 +2,7 @@
 
 import { ExternalLink, Loader2, RotateCcw, Search, Star, TerminalSquare } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { DelayedLoadingNote } from "@/components/loading-screen";
 import { RemoteSessionActiveList } from "@/components/dashboard/remote-session-active-list";
@@ -73,11 +73,18 @@ export function RemoteSessionView({
   hideHeader = false,
   pinActiveList = false,
   ignoreRequestedRepository = false,
+  headerActions,
 }: {
   /** 一覧に並べるリポジトリ（アーカイブ済み・非表示は呼び出し側で除く） */
   repositories: ConnectedRepository[];
   active?: boolean;
+  /**
+   * 「戻る」の行き先。出すのはIssueの「リモートセッションで聞く」からリポジトリ指定で開いたときだけ。
+   * スマホでは下部メニューのタブから直接開く画面なので、ふだんは戻り先が無い（#6249）
+   */
   onBack?: () => void;
+  /** 見出しの右に並べるボタン（スマホのタブ画面の使用量・実行状況・通知。#6249） */
+  headerActions?: ReactNode;
   /** モーダル（#4835）では見出しをダイアログ側が持つため出さない */
   hideHeader?: boolean;
   /** 起動中のセッションを最下部に固定して出し、終了できるようにする（#5277） */
@@ -196,15 +203,18 @@ export function RemoteSessionView({
   return (
     <section className="flex h-full min-h-0 flex-col gap-3">
       <header className={cn(hideHeader && "pr-8")}>
-        {onBack && (
+        {onBack && requested !== null && (
           <Button variant="ghost" size="sm" className="-ml-2 mb-1" onClick={onBack}>
             ← 戻る
           </Button>
         )}
-        <h1 className="flex items-center gap-2 text-lg font-semibold" aria-hidden={hideHeader || undefined}>
-          <TerminalSquare className="size-5" />
-          リモートセッション
-        </h1>
+        <div className="flex items-center gap-2">
+          <h1 className="flex flex-1 items-center gap-2 text-lg font-semibold" aria-hidden={hideHeader || undefined}>
+            <TerminalSquare className="size-5" />
+            リモートセッション
+          </h1>
+          {headerActions}
+        </div>
         <p className="text-sm text-muted-foreground">{DESCRIPTION}</p>
       </header>
 

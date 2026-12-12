@@ -58,15 +58,14 @@ export type MobileScreen =
   // 確認環境（#2444）。ホームのメニューからのドリルダウンだけで開く（設定と同じ形。
   // 戻る導線はヘッダーの戻るボタンが受け持つ）
   | { kind: "preview" }
-  // AI使用量（#2504）。当初は確認環境と同じくホームのメニューからのドリルダウンだけで開く
-  // 画面だったが、#2631でボトムナビの5枠目を持ち、タブから直接開く画面になった
+  // AI使用量（#2504）。ヘッダーの使用量メーターから開く（#2631で持ったフッターのタブは#6249で外した）
   | { kind: "usage" }
   // リリース履歴（#2726）。確認環境と同じくホームのメニューからのドリルダウンだけで開く
   | { kind: "release-history" }
   // 予約実行（#2995）。確認環境と同じくホームのメニューからのドリルダウンだけで開く
   | { kind: "nightly-run" }
   | { kind: "ideas" }
-  // リモートセッション（#4743。アプリ内チャットを置き換えた）。構想と同じくホームのメニューからのドリルダウンだけで開く
+  // リモートセッション（#4743。アプリ内チャットを置き換えた）。フッターのタブ（#6249）とホームのメニューから開く
   | { kind: "remote-sessions" }
   // iOS拡張（#3708）。構想と同じくホームのメニューからのドリルダウンだけで開く
   | { kind: "ios-extensions" }
@@ -233,11 +232,10 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
         // `issues`（全リポジトリ横断のIssue一覧）はフッターのタブから外れたが、ホームからの
         // ドリルダウン先としては残るため、タブの集合とは別に列挙する（#1436）。
         // `settings`も#1638でタブから外れ、ホームのヘッダーから開く画面になった
-        // （`usage`は逆に#2631でタブになったので、`MobileBottomNavTab`の側に含まれる）。
+        // （`remote-sessions`は逆に#6249でタブになったので、`MobileBottomNavTab`の側に含まれる）。
         // `repos`（リポジトリ一覧）と`pull-requests`は#2724でタブから外れ、同じくホームの
         // メニューからのドリルダウンになったため、ここへ移した。
-        // `release-history`は逆に#2811でタブになったので、`usage`と同じく
-        // `MobileBottomNavTab`の側に含まれる。
+        // `release-history`も#2811でタブになったので`MobileBottomNavTab`の側に含まれる。
         screen:
           | MobileBottomNavTab
           | "issues"
@@ -247,9 +245,9 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
           | "pull-requests"
           | "settings"
           | "preview"
+          | "usage"
           | "nightly-run"
           | "ideas"
-          | "remote-sessions"
           | "ios-extensions";
         repo?: string | null;
         issue?: string | null;

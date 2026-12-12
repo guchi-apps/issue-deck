@@ -22,15 +22,18 @@ export function resolveBottomNavTab(screen: MobileScreen): MobileBottomNavTab | 
     case "pull-requests":
     case "issues":
       return "home";
+    // AI使用量は#6249でフッターのタブを「リモート」に譲り、ヘッダーの使用量メーターから開く
+    // ドリルダウンになった
+    case "usage":
+      return "home";
     // 「ブランチ」画面は#1455ではホームからのドリルダウンだったが、#1638でタブになった
     case "flow":
       return "flow";
-    // AI使用量は#2504ではホームのメニューからのドリルダウンだったが、#2631でフッターの
-    // 5枠目を持つようになった
-    case "usage":
-      return "usage";
+    // リモートセッションは#6249でフッターの4枠目を持った
+    case "remote-sessions":
+      return screen.kind;
     // リリース履歴は#2726ではホームのメニューからのドリルダウンだったが、#2811でフッターの
-    // 3枠目（「リリース」）を持つようになった。AI使用量（#2631）と同じ経緯・同じ形
+    // 3枠目（「リリース」）を持つようになった
     case "release-history":
       return screen.kind;
     // 設定はフッターから外し、ホームのヘッダー右上から開く画面になった（#1638）。
@@ -40,7 +43,6 @@ export function resolveBottomNavTab(screen: MobileScreen): MobileBottomNavTab | 
     case "preview":
     case "nightly-run":
     case "ideas":
-    case "remote-sessions":
     case "ios-extensions":
       return null;
     case "issue-detail":

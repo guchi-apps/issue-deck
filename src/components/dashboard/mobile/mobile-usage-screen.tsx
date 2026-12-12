@@ -1,9 +1,12 @@
 "use client";
 
+import { ArrowLeft } from "lucide-react";
+
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { SessionUsagePanel } from "@/components/dashboard/session-usage-panel";
+import { Button } from "@/components/ui/button";
 import type { SessionUsagePlanState, SessionUsageResponse } from "@/hooks/use-session-usage";
 
 /**
@@ -12,9 +15,8 @@ import type { SessionUsagePlanState, SessionUsageResponse } from "@/hooks/use-se
  * PC版と**同じ`SessionUsagePanel`**を`compact`で縮めて使う（`mobile-preview-screen.tsx`と
  * 同じ切り分け）。器（全画面かペインか）だけがPCと違う。
  *
- * **#2631でボトムナビの5枠目を持つようになった。** それまではホームのメニューからの
- * ドリルダウンだったのでヘッダーに戻るボタンを出していたが、タブから直接開く画面には
- * 戻り先が無い（「ブランチ」画面と同じ）ため外した。
+ * **下部メニューのタブは持たず、ヘッダーの使用量メーターから開く（#6249）。** 戻り先が
+ * あるので、ヘッダーに戻るボタンを出す。
  */
 export function MobileUsageScreen({
   data,
@@ -25,6 +27,7 @@ export function MobileUsageScreen({
   onChangeDays,
   onRefresh,
   onOpenIssue,
+  onBack,
 }: {
   data: SessionUsageResponse | null;
   plan: SessionUsagePlanState;
@@ -34,10 +37,14 @@ export function MobileUsageScreen({
   onChangeDays: (days: number) => void;
   onRefresh: () => void;
   onOpenIssue?: (repository: string, issueNumber: number | null, prNumber: number | null) => void;
+  onBack: () => void;
 }) {
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center gap-2 border-b py-2 pr-2 pl-4">
+      <header className="flex shrink-0 items-center gap-2 border-b py-2 pr-2 pl-2">
+        <Button variant="ghost" size="icon" onClick={onBack} aria-label="戻る">
+          <ArrowLeft className="size-5" />
+        </Button>
         <h1 className="flex-1 text-base font-semibold">AI使用量</h1>
         <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />

@@ -45,9 +45,13 @@ describe("resolveBottomNavTab", () => {
     expect(resolveBottomNavTab({ kind: "preview" })).toBeNull();
   });
 
-  // AI使用量は#2504ではドリルダウンだったが、#2631でフッターの5枠目になった
-  it("AI使用量では「AI使用量」タブを点灯させる", () => {
-    expect(resolveBottomNavTab({ kind: "usage" })).toBe("usage");
+  // AI使用量は#6249でフッターのタブを「リモート」に譲り、使用量メーターから開く画面になった
+  it("AI使用量ではホームタブを点灯させる", () => {
+    expect(resolveBottomNavTab({ kind: "usage" })).toBe("home");
+  });
+
+  it("リモートセッションでは「リモート」タブを点灯させる", () => {
+    expect(resolveBottomNavTab({ kind: "remote-sessions" })).toBe("remote-sessions");
   });
 
   // リリース履歴は#2726ではドリルダウンだったが、#2811でフッターの3枠目になった
