@@ -954,17 +954,6 @@ export function IssueDeckShell({
       : null,
   );
 
-  // 用の済んだPush通知を、この端末の通知センターから閉じる（#2407）。`public/sw.js`が
-  // 通知を閉じるのはタップされたときだけなので、片付いたぶんはここで閉じる。
-  // **渡すのは絞り込み前の全Issue**——ベルと同じく、いま見ているリポジトリに関係なく
-  // 届いた通知を対象にする。Issue一覧はサーバー側の取得結果から始まるので常にあるが、
-  // PR一覧はマウント後の取得を待つ（`fetchedAt`がnullのうちは判断させない）
-  usePushNotificationCleanup({
-    issues: allIssues,
-    pullRequests: openPullRequests.fetchedAt === null ? null : openPullRequests.pullRequests,
-    failedRepositories: openPullRequests.failedRepositories,
-  });
-
   // サブPCのディスパッチ状態（#1262の取り決めどおり**親で1回だけ呼んで配る**）。
   // ここで持つのは「確認待ちのIssueでエージェントがまだ動いているか」を判定するため（#2174）で、
   // 同じものをIssue一覧へも渡す——一覧が自前で持つと、同じ画面のために取得が2本走る。
@@ -1589,6 +1578,23 @@ export function IssueDeckShell({
   // リリース履歴（#2726）。取得はこの画面を開いている間だけ。非表示リポジトリぶんは
   // クライアント側で除く（#2279「Issueとリリース状況はクライアント側で除く」と同じ方針）。
   const releaseHistory = useReleaseHistory(isReleaseHistoryPaneActive);
+
+  // 用の済んだPush通知を、この端末の通知センターから閉じる（#2407）。`public/sw.js`が
+  // 通知を閉じるのはタップされたときだけなので、片付いたぶんはここで閉じる。
+  // **渡すのは絞り込み前の全Issue**——ベルと同じく、いま見ているリポジトリに関係なく
+  // 届いた通知を対象にする。Issue一覧はサーバー側の取得結果から始まるので常にあるが、
+  // PR一覧はマウント後の取得を待つ（`fetchedAt`がnullのうちは判断させない）
+  usePushNotificationCleanup({
+    issues: allIssues,
+    pullRequests: openPullRequests.fetchedAt === null ? null : openPullRequests.pullRequests,
+    failedRepositories: openPullRequests.failedRepositories,
+    // 公開完了の通知はリリース履歴を見たら閉じる（#6241）。`pane`はスマホで別の画面へ移っても
+    // 残りうるので、画面幅で実際に見えている側を見る
+    releaseHistoryViewed:
+      releaseHistory.entries !== null &&
+      (isMobileViewport ? mobileScreen.kind === "release-history" : filters.pane === "releases"),
+  });
+
 
   // iOS拡張ダイアログの起票後「実装を開始」へ渡す値（作成フォームと同じ）。更新の反映先は
   // 画面を移さない`registerCreatedIssue`（詳細を開く`handleIosExtensionIssueCreated`ではない）

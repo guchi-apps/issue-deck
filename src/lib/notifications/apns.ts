@@ -93,6 +93,8 @@ export type ApnsPayload = {
   url: string;
   /** 同じ鍵の通知を置き換える・スレッドでまとめる */
   tag: string;
+  /** `tag`が違っても置き換えたい、古い通知のタグ（#6241） */
+  replaces?: string;
 };
 
 export type ApnsSendOutcome =
@@ -111,9 +113,12 @@ export function classifyApnsResponse(status: number | null, reason: string | nul
   return { kind: "failed", status, reason };
 }
 
-/** `apns-collapse-id`は64バイトまで。超える鍵は切り詰める */
-function collapseId(tag: string): string {
-  return Buffer.from(tag).subarray(0, 64).toString("utf8").replace(/�/g, "");
+/**
+ * `apns-collapse-id`は64バイトまで。超える鍵は切り詰める。
+ * 置き換えたい古い通知があればそのタグを使う（`thread-id`は`tag`のまま。#6241）
+ */
+export function apnsCollapseId(payload: Pick<ApnsPayload, "tag" | "replaces">): string {
+  return Buffer.from(payload.replaces ?? payload.tag).subarray(0, 64).toString("utf8").replace(/�/g, "");
 }
 
 function host(environment: ApnsEnvironment): string {
@@ -161,7 +166,7 @@ export async function sendApnsNotifications(
             "apns-topic": APNS_TOPIC,
             "apns-push-type": "alert",
             "apns-priority": "10",
-            "apns-collapse-id": collapseId(payload.tag),
+            "apns-collapse-id": apnsCollapseId(payload),
             // 確認待ちは半日残ることもあるので、Web Pushと同じく24時間配送を試みる
             "apns-expiration": String(Math.floor(Date.now() / 1000) + 60 * 60 * 24),
           });

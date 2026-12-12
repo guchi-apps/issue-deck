@@ -27,6 +27,28 @@ const CHECK_USER_TAG_PREFIX = "check-user:";
 /** 本番へのマージ待ちの通知のタグ。`release-merge-push.ts`が組み立てるもの */
 const RELEASE_MERGE_TAG_PREFIX = "release-merge:";
 
+/**
+ * 新方式の公開の通知のタグ（`publish-flow/push.ts`が組み立てる）。「あなたの番」が`publish:`、
+ * 公開完了が`publish-done:`で、後ろはどちらも公開のID（#6241）
+ */
+export const PUBLISH_TAG_PREFIX = "publish:";
+export const PUBLISH_DONE_TAG_PREFIX = "publish-done:";
+
+/**
+ * リリース履歴を開いた人に向けて閉じるタグ（#6241）。公開完了は結果の知らせなので、
+ * 履歴を見た時点で済みになる。「あなたの番」は対応が要るので閉じない。
+ *
+ * ただし同じ公開が完了済みの「あなたの番」は閉じる。通常は完了の通知が置き換えるが、
+ * 更新前のService Workerが残っている端末では両方が並ぶ。
+ */
+export function selectViewedReleaseTags(tags: readonly string[]): string[] {
+  const done = tags.filter((tag) => tag.startsWith(PUBLISH_DONE_TAG_PREFIX));
+  const superseded = new Set(
+    done.map((tag) => `${PUBLISH_TAG_PREFIX}${tag.slice(PUBLISH_DONE_TAG_PREFIX.length)}`),
+  );
+  return [...done, ...tags.filter((tag) => superseded.has(tag))];
+}
+
 export type SelectStalePushTagsInput = {
   /** いま端末に表示されている通知のタグ（`registration.getNotifications()`から） */
   tags: readonly string[];

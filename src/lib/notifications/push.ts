@@ -47,6 +47,11 @@ export type PushNotificationPayload = {
    */
   tag: string;
   /**
+   * `tag`が違っても置き換えたい、古い通知のタグ（#6241）。Web Pushは`public/sw.js`が
+   * そのタグの通知を閉じ、APNsは`apns-collapse-id`に使う
+   */
+  replaces?: string;
+  /**
    * 表示中のウィンドウがあっても、OSの通知として必ず出すか（#2195）。
    *
    * **新しい`public/sw.js`はこれを読まない**（#2196で、表示中かどうかによる抑止ごと
