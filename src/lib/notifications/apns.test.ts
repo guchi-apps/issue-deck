@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   APNS_DEVICE_TOKEN_PATTERN,
   apnsEndpoint,
+  apnsCollapseId,
   classifyApnsResponse,
   createApnsJwt,
   getApnsConfig,
@@ -85,5 +86,12 @@ describe("createApnsJwt", () => {
       .update(`${header}.${claims}`)
       .verify({ key: publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "base64url"));
     expect(ok).toBe(true);
+  });
+});
+
+describe("apnsCollapseId", () => {
+  it("置き換えたい通知があればそのタグ、無ければ自分のタグ（#6241）", () => {
+    expect(apnsCollapseId({ tag: "publish-done:p1", replaces: "publish:p1" })).toBe("publish:p1");
+    expect(apnsCollapseId({ tag: "publish:p1" })).toBe("publish:p1");
   });
 });

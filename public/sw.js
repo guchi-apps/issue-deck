@@ -37,7 +37,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
-      /** @type {{title?: string, body?: string, url?: string, tag?: string}} */
+      /** @type {{title?: string, body?: string, url?: string, tag?: string, replaces?: string}} */
       let payload = {};
       try {
         payload = event.data ? event.data.json() : {};
@@ -57,6 +57,13 @@ self.addEventListener("push", (event) => {
         renotify: Boolean(payload.tag),
         data: { url: payload.url || "/dashboard" },
       });
+
+      // タグは違うが用が済んだ通知を閉じる（#6241。公開完了が「あなたの番」を置き換える）。
+      // 出したあとに閉じる——先に閉じて表示に失敗すると、知らせが1件も残らない
+      if (payload.replaces) {
+        const replaced = await self.registration.getNotifications({ tag: payload.replaces });
+        for (const notification of replaced) notification.close();
+      }
     })(),
   );
 });

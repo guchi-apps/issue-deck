@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { db } from "@/lib/db";
-import { sendPublishPush, type PublishPush } from "@/lib/publish-flow/push";
+import { buildPublishPushPayload, sendPublishPush, type PublishPush } from "@/lib/publish-flow/push";
 
 vi.mock("@/lib/db", () => ({
   db: { repository: { findFirst: vi.fn() }, pushSubscription: { findMany: vi.fn() } },
@@ -41,5 +41,20 @@ describe("sendPublishPush", () => {
     expect(await mutedKindCondition("your_turn")).toMatchObject({
       pushMutedKinds: { none: { kind: "release-merge" } },
     });
+  });
+});
+
+describe("buildPublishPushPayload", () => {
+  it("公開完了はタグを分け、同じ公開の「あなたの番」を置き換える（#6241）", () => {
+    expect(buildPublishPushPayload({ ...PUSH, kind: "done" })).toMatchObject({
+      tag: "publish-done:p1",
+      replaces: "publish:p1",
+    });
+  });
+
+  it("「あなたの番」は何も置き換えない", () => {
+    const payload = buildPublishPushPayload({ ...PUSH, kind: "your_turn" });
+    expect(payload.tag).toBe("publish:p1");
+    expect(payload.replaces).toBeUndefined();
   });
 });

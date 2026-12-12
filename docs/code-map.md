@@ -3521,6 +3521,11 @@ export function POST(request: NextRequest) {
     PR一覧の取得に失敗したリポジトリ（`failedRepositories`）のものは触らない。消しすぎると
     知らせが黙って消え、ユーザーには何も起きていないように見える。知らない`tag`（テスト通知の
     `test`など）も対象外。
+  - **公開完了の通知は「リリース履歴」を開いたら閉じる**（#6241）。タグは`publish-done:<公開ID>`で、
+    判定は`selectViewedReleaseTags`。開いた時点と表示に戻った時点だけで見る（Issue一覧の再取得に
+    合わせると、開きっぱなしの画面で届いた知らせが読む前に消える）。「あなたの番」（`publish:<公開ID>`）は
+    対応が要るので残す。完了の通知が同じ公開の「あなたの番」を置き換える動きは、送信内容の`replaces`で
+    保つ（`public/sw.js`が閉じ、APNsは`apns-collapse-id`に使う）。
   - **閉じられるのは画面を開いた端末の通知だけ。** 他の端末に出ているものはその端末で開くまで
     残る——購読は`userVisibleOnly: true`で作っており、**「閉じるだけのpush」は送れない**（#2196）。
     送信するpayloadへ「いま鳴っているべきタグの一覧」を載せてService Worker側で閉じる案もあるが、
