@@ -352,6 +352,28 @@ describe("PublishRepositoryScreen のPR一覧（#6120）", () => {
   });
 });
 
+describe("PublishRepositoryScreen の状態欄（#6261）", () => {
+  function renderNow(pub: PublicationView, openPullRequestOverlay = vi.fn()) {
+    render(
+      <GithubReferenceNavigationProvider openReference={vi.fn()} openPullRequestOverlay={openPullRequestOverlay}>
+        <PublishRepositoryScreen repositoryFullName="o/a" flow={flow(pub)} productionVersion="1.4.2" pendingChanges={[]} titleOf={() => null} />
+      </GithubReferenceNavigationProvider>,
+    );
+    return within(screen.getByTestId("publish-now"));
+  }
+
+  it("「いま・担当・次」を押すと本番PRの詳細を重ねて開く", () => {
+    const openPullRequestOverlay = vi.fn();
+    const now = renderNow(publication(), openPullRequestOverlay);
+    fireEvent.click(now.getByRole("link", { name: /本番PR #50の詳細を開く/ }));
+    expect(openPullRequestOverlay).toHaveBeenCalledWith({ repositoryFullName: "o/a", number: 50, kind: "pull" });
+  });
+
+  it("本番PRがまだ無い間はリンクにしない", () => {
+    expect(renderNow(publication({ pullRequestNumber: null })).queryByRole("link")).toBeNull();
+  });
+});
+
 describe("PublishRepositoryScreen のiOS配布の欄（#5960）", () => {
   const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
   function renderWith(pub: PublicationView) {
