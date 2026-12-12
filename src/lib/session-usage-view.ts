@@ -46,6 +46,11 @@ export type SessionUsageEntry = {
   inputCostUsd?: number | null;
   outputCostUsd?: number | null;
   /**
+   * `costUsd`のうち月次APIクレジットで実行した分（#6286）。null／undefinedは内訳を持たない行で、
+   * `models`に`api-credit/`があれば全額がクレジット。
+   */
+  apiCreditCostUsd?: number | null;
+  /**
    * `costUsd`の計画（Plan mode）・実装の内訳（#2646）。転記に残る`ExitPlanMode`の最後の
    * 呼び出し時刻を境に、集計側（`scripts/lib/session-usage.sh`）が振り分けたもの。
    * 計画を1度も出していないセッションはnull（`sessionUsagePhaseSplit`が「区分なし」として
@@ -1265,9 +1270,13 @@ export type QuotaEstimate = {
   windowCostUsd: number;
 };
 
-/** その行がサブスクの利用枠を消費したか。APIクレジットで実行した分（#5932）は消費しない */
-function consumesPlanQuota(entry: Pick<SessionUsageEntry, "agent" | "models">): boolean {
-  return entry.agent === "claude" && !entry.models.some(isApiCreditModel);
+/** その行がサブスクの利用枠を消費した金額。APIクレジットで実行した分（#5932）は消費しない */
+function planQuotaCostUsd(
+  entry: Pick<SessionUsageEntry, "agent" | "models" | "costUsd" | "apiCreditCostUsd">,
+): number {
+  if (entry.agent !== "claude") return 0;
+  if (entry.apiCreditCostUsd != null) return Math.max(0, entry.costUsd - entry.apiCreditCostUsd);
+  return entry.models.some(isApiCreditModel) ? 0 : entry.costUsd;
 }
 
 export function buildQuotaEstimate({
@@ -1276,7 +1285,7 @@ export function buildQuotaEstimate({
   resetsAt,
   windowDurationMs,
 }: {
-  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "endedAt" | "models">[];
+  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "apiCreditCostUsd" | "endedAt" | "models">[];
   usedPercent: number;
   /** epoch秒。取得できていなければnull。 */
   resetsAt: number | null;
@@ -1286,8 +1295,8 @@ export function buildQuotaEstimate({
 
   const windowStartMs = resetsAt * 1000 - windowDurationMs;
   const windowCostUsd = entries
-    .filter((entry) => consumesPlanQuota(entry) && new Date(entry.endedAt).getTime() >= windowStartMs)
-    .reduce((sum, entry) => sum + entry.costUsd, 0);
+    .filter((entry) => new Date(entry.endedAt).getTime() >= windowStartMs)
+    .reduce((sum, entry) => sum + planQuotaCostUsd(entry), 0);
   if (!(windowCostUsd > 0)) return null;
 
   return { usdPerPercent: windowCostUsd / usedPercent, windowStartMs, windowCostUsd };
@@ -1305,7 +1314,10 @@ export function buildQuotaEstimate({
  * 消費が漏れて按分が過大に出る。ここではその広げたentriesを直接畳んで漏れを無くす。
  */
 export function buildIssueQuotaPercents(
-  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "endedAt" | "models" | "repository" | "issueNumber" | "prNumber">[],
+  entries: Pick<
+    SessionUsageEntry,
+    "agent" | "costUsd" | "apiCreditCostUsd" | "endedAt" | "models" | "repository" | "issueNumber" | "prNumber"
+  >[],
   quota: QuotaEstimate | null,
 ): Map<string, number> {
   const percentByIssueKey = new Map<string, number>();
@@ -1313,10 +1325,9 @@ export function buildIssueQuotaPercents(
 
   const costByIssueKey = new Map<string, number>();
   for (const entry of entries) {
-    if (!consumesPlanQuota(entry)) continue;
     if (new Date(entry.endedAt).getTime() < quota.windowStartMs) continue;
     const key = sessionUsageIssueKey(entry);
-    costByIssueKey.set(key, (costByIssueKey.get(key) ?? 0) + entry.costUsd);
+    costByIssueKey.set(key, (costByIssueKey.get(key) ?? 0) + planQuotaCostUsd(entry));
   }
 
   for (const [key, costUsd] of costByIssueKey) {
@@ -1410,11 +1421,8 @@ export function buildCurrentSessionUsage({
       quota === null
         ? 0
         : matched
-            .filter(
-              (entry) =>
-                consumesPlanQuota(entry) && new Date(entry.endedAt).getTime() >= quota.windowStartMs,
-            )
-            .reduce((sum, entry) => sum + entry.costUsd, 0);
+            .filter((entry) => new Date(entry.endedAt).getTime() >= quota.windowStartMs)
+            .reduce((sum, entry) => sum + planQuotaCostUsd(entry), 0);
     const models = [...new Set(matched.flatMap((entry) => entry.models))];
 
     return {

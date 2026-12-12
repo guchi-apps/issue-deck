@@ -438,6 +438,10 @@ for raw_path in sys.stdin:
     models = set()
     first_at = None
     last_at = None
+    # `bucket`のうちAPIクレジットで実行した分（#6286）。残高切れのあとサブスク枠で再開した
+    # セッションは両方が混ざるので、画面が金額を分けられるように別に数える
+    api_credit_cost_usd = 0.0
+    api_credit_responses = 0
     # 計画（Plan mode）と実装の境界（#2646）。**最後の`ExitPlanMode`呼び出しの時刻**を境に、
     # それ以前を「計画」、以降を「実装」とする。計画の修正で複数回呼ばれても、最後の1回だけを
     # 境に使う（それより前の往復はやり取りごと「計画」に含める）。1度も呼ばれていなければ
@@ -591,6 +595,9 @@ for raw_path in sys.stdin:
                 and (credit_switched_at is None or (epoch is not None and epoch < credit_switched_at))
                 else ""
             )
+            if model_prefix:
+                api_credit_cost_usd += delta["costUsd"]
+                api_credit_responses += 1
             if model:
                 # `<synthetic>`はCLIが差し込む行でモデルではない
                 models.add(model if model.startswith("<") else model_prefix + model)
@@ -686,6 +693,8 @@ for raw_path in sys.stdin:
             cwd=cwd,
             transcript=path,
             models=sorted(models),
+            apiCreditCostUsd=round(api_credit_cost_usd, 4),
+            apiCreditResponses=api_credit_responses,
             firstAt=first_at,
             lastAt=last_at,
             planCostUsd=plan_cost_usd,
@@ -1421,6 +1430,9 @@ for row in data.get("sessions") or []:
             # 画面がトークン比で按分し直さずに済むよう金額のまま送る。
             "inputCostUsd": row.get("inputCostUsd"),
             "outputCostUsd": row.get("outputCostUsd"),
+            # `costUsd`・`responses`のうちAPIクレジットの分（#6286）。Codexの行には無い
+            "apiCreditCostUsd": row.get("apiCreditCostUsd"),
+            "apiCreditResponses": row.get("apiCreditResponses"),
             # 計画/実装の内訳（#2646・#3169）。計画を1度も出していないセッションには無いので、
             # `.get`はNoneのまま送る（画面は「区分なし」として扱う）。
             "planCostUsd": row.get("planCostUsd"),

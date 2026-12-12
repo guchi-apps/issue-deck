@@ -85,6 +85,12 @@ export type SessionUsageReport = {
   inputCostUsd: number | null;
   outputCostUsd: number | null;
   /**
+   * `costUsd`・`responses`のうち月次APIクレジットで実行した分（#6286）。**片方でも欠けたら両方null**
+   * （古いpollerとCodexの行。クレジットの行はモデル名の`api-credit/`で全額と判断する）
+   */
+  apiCreditCostUsd: number | null;
+  apiCreditResponses: number | null;
+  /**
    * `costUsd`の計画（Plan mode）・実装の内訳（#2646）。**片方でも欠けたら両方nullにする**
    * （上のinputCostUsd/outputCostUsdと同じ理由）。計画を1度も出していないセッションはnull。
    * **Codexの行にも入る**（#3169。あちらの境は`scripts/submit-plan.sh`の実行）
@@ -199,6 +205,12 @@ export function parseSessionUsageReport(value: unknown): SessionUsageReport | nu
   const inputCostUsd = hasCostSplit ? parsedInputCostUsd : null;
   const outputCostUsd = hasCostSplit ? parsedOutputCostUsd : null;
 
+  const parsedApiCreditCostUsd = parseNonNegativeNumber(input.apiCreditCostUsd);
+  const parsedApiCreditResponses = parseNonNegativeInteger(input.apiCreditResponses);
+  const hasApiCredit = parsedApiCreditCostUsd !== null && parsedApiCreditResponses !== null;
+  const apiCreditCostUsd = hasApiCredit ? parsedApiCreditCostUsd : null;
+  const apiCreditResponses = hasApiCredit ? parsedApiCreditResponses : null;
+
   // 計画/実装の内訳（#2646）。Plan modeを使っていないセッションは両方nullで届く。
   const parsedPlanCostUsd = parseNonNegativeNumber(input.planCostUsd);
   const parsedImplementationCostUsd = parseNonNegativeNumber(input.implementationCostUsd);
@@ -241,6 +253,8 @@ export function parseSessionUsageReport(value: unknown): SessionUsageReport | nu
     costUsd,
     inputCostUsd,
     outputCostUsd,
+    apiCreditCostUsd,
+    apiCreditResponses,
     planCostUsd,
     implementationCostUsd,
     researchCostUsd,
@@ -313,6 +327,8 @@ export async function storeSessionUsage({
       costUsd: session.costUsd,
       inputCostUsd: session.inputCostUsd,
       outputCostUsd: session.outputCostUsd,
+      apiCreditCostUsd: session.apiCreditCostUsd,
+      apiCreditResponses: session.apiCreditResponses,
       planCostUsd: session.planCostUsd,
       implementationCostUsd: session.implementationCostUsd,
       researchCostUsd: session.researchCostUsd,

@@ -71,6 +71,7 @@ const SESSION_USAGE_SELECT = {
   costUsd: true,
   inputCostUsd: true,
   outputCostUsd: true,
+  apiCreditCostUsd: true,
   planCostUsd: true,
   implementationCostUsd: true,
   models: true,
@@ -114,6 +115,7 @@ function toEntry(row: {
   costUsd: number;
   inputCostUsd: number | null;
   outputCostUsd: number | null;
+  apiCreditCostUsd: number | null;
   planCostUsd: number | null;
   implementationCostUsd: number | null;
   researchCostUsd: number | null;
@@ -154,6 +156,7 @@ function toEntry(row: {
     // 内訳は集計側が単価から割ったものをそのまま渡す（#2626）。片方だけの行は内訳なしとして扱う。
     inputCostUsd: row.inputCostUsd !== null && row.outputCostUsd !== null ? row.inputCostUsd : null,
     outputCostUsd: row.inputCostUsd !== null && row.outputCostUsd !== null ? row.outputCostUsd : null,
+    apiCreditCostUsd: row.apiCreditCostUsd,
     // 計画/実装の内訳（#2646）。片方だけの行は区分なしとして扱う。
     planCostUsd:
       row.planCostUsd !== null && row.implementationCostUsd !== null ? row.planCostUsd : null,
@@ -348,7 +351,7 @@ async function listCurrentSessionUsage(
  */
 function quotaEstimateOf(
   fiveHourWindow: ClaudeUsageWindow | null,
-  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "endedAt" | "models">[],
+  entries: Pick<SessionUsageEntry, "agent" | "costUsd" | "apiCreditCostUsd" | "endedAt" | "models">[],
 ): QuotaEstimate | null {
   return fiveHourWindow
     ? buildQuotaEstimate({
@@ -370,13 +373,14 @@ async function estimateQuota(fiveHourWindow: ClaudeUsageWindow | null): Promise<
   const windowStartMs = fiveHourWindow.resetsAt * 1000 - fiveHourWindow.durationMs;
   const windowRows = await db.sessionUsage.findMany({
     where: { agent: "claude", endedAt: { gte: new Date(windowStartMs) } },
-    select: { agent: true, costUsd: true, endedAt: true, models: true },
+    select: { agent: true, costUsd: true, apiCreditCostUsd: true, endedAt: true, models: true },
   });
   return quotaEstimateOf(
     fiveHourWindow,
     windowRows.map((row) => ({
       agent: readAgentId(row.agent),
       costUsd: row.costUsd,
+      apiCreditCostUsd: row.apiCreditCostUsd,
       endedAt: row.endedAt.toISOString(),
       models: parseModels(row.models),
     })),

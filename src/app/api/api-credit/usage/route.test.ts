@@ -181,6 +181,24 @@ describe("GET /api/api-credit/usage", () => {
     });
   });
 
+  it("途中でサブスク枠へ切り替えたセッションは、クレジット分だけを数える（#6286）", async () => {
+    store.sessions = [
+      session(1, {
+        models: JSON.stringify(["api-credit/claude-opus-5", "claude-opus-5"]),
+        responses: 10,
+        costUsd: 9,
+        apiCreditCostUsd: 6,
+        apiCreditResponses: 4,
+      }),
+    ];
+
+    await expect((await get(daysAgo(2).toISOString())).json()).resolves.toMatchObject({
+      spentUsd: 6,
+      calls: 4,
+      unpricedCalls: 0,
+    });
+  });
+
   it("recordedSinceはアプリ内AIの保持期間より前へさかのぼらない", async () => {
     store.sessions = [session(100)];
 

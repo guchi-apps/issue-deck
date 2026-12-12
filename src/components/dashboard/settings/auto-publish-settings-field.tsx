@@ -201,8 +201,8 @@ export function AutoPublishSettingsField() {
         件数か待ち時間の条件で公開します。
       </p>
       <p className="text-xs text-muted-foreground">
-        「作業中」はdevelop向けのopenなPR（動きはPRの最後の更新）と動いているセッション（動きは最後の報告）、「最後の作業」はdevelopへの最新のコミット・実装の開始・
-        セッションの最後の報告のうち最も新しい時刻です。判定は約10分ごとで、各リポジトリの公開画面に直近の判定が出ます。
+        「作業中」はdevelop向けのopenなPR（動きはPRの最後の更新）と動いているセッション（動きは最後の様子の変化かツールの実行。ターンの途中は動いているとみなす）、「最後の作業」はdevelopへの最新のコミット・実装の開始・
+        セッションの最後の動きのうち最も新しい時刻です。判定は約10分ごとで、各リポジトリの公開画面に直近の判定が出ます。
       </p>
       {error && (
         <p role="alert" className="text-xs text-destructive">
