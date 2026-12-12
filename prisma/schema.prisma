@@ -739,15 +739,15 @@ model AppSetting {
   autoPublishMinPending       Int       @default(5)
   // 件数に満たなくても、最古の未公開PRのマージからこの時間が経てば公開する。0は使わない
   autoPublishMaxWaitHours     Int       @default(24)
-  // 最後の作業（developへのマージ・実装の開始・セッションの報告）からこの時間は待つ。0は待たない
-  autoPublishIdleHours        Int       @default(3)
+  // 最後の作業（developへのマージ・実装の開始・セッションの報告）からこの分数は待つ。0は待たない
+  autoPublishIdleMinutes      Int       @default(180)
   // develop向けのopenなPR・動いているセッションがある間は公開しない
   autoPublishRequireNoWork    Boolean   @default(true)
   // 「公開を進める」PR（#6252。PR本文の印、無ければIssueの種別ラベルで決める）があれば、件数・最古の待ち時間を
   // 待たずに公開する。「最後の作業から」「作業中なし」の関門は従来どおり通す
   autoPublishFeatureTrigger   Boolean   @default(true)
-  // 「作業中なし」の判定で、この時間以上動きの無いopenなPR・セッションは作業中に数えない（#6252）。0は常に数える
-  autoPublishStallHours       Int       @default(1)
+  // 「作業中なし」の判定で、この分数以上動きの無いopenなPR・セッションは作業中に数えない（#6252）。0は常に数える
+  autoPublishStallMinutes     Int       @default(60)
   // ONにした人と時刻（承認の根拠）。OFFにしたら両方null
   autoPublishEnabledByUserId  String?   @db.VarChar(40)
   autoPublishEnabledAt        DateTime?

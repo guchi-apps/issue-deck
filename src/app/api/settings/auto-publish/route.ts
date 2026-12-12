@@ -22,10 +22,10 @@ async function toResponse(settings: AutoPublishSettings) {
     enabled: settings.enabled,
     minPending: settings.minPending,
     maxWaitHours: settings.maxWaitHours,
-    idleHours: settings.idleHours,
+    idleMinutes: settings.idleMinutes,
     requireNoWork: settings.requireNoWork,
     featureTrigger: settings.featureTrigger,
-    stallHours: settings.stallHours,
+    stallMinutes: settings.stallMinutes,
     enabledBy: settings.enabledByUserId ? (user?.githubLogin ?? user?.name ?? "不明なユーザー") : null,
     enabledAt: settings.enabledAt?.toISOString() ?? null,
   };
@@ -59,8 +59,8 @@ export async function PATCH(request: NextRequest) {
   for (const [key, column] of [
     ["minPending", "autoPublishMinPending"],
     ["maxWaitHours", "autoPublishMaxWaitHours"],
-    ["idleHours", "autoPublishIdleHours"],
-    ["stallHours", "autoPublishStallHours"],
+    ["idleMinutes", "autoPublishIdleMinutes"],
+    ["stallMinutes", "autoPublishStallMinutes"],
   ] as const) {
     if (!(key in body)) continue;
     const value = clampAutoPublishNumber(key, body[key]);

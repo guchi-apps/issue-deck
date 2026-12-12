@@ -15,10 +15,10 @@ const settings: AutoPublishSettings = {
   enabled: true,
   minPending: 3,
   maxWaitHours: 24,
-  idleHours: 2,
+  idleMinutes: 120,
   requireNoWork: true,
   featureTrigger: true,
-  stallHours: 1,
+  stallMinutes: 60,
   enabledByUserId: "user-1",
   enabledAt: new Date("2026-12-01T00:00:00Z"),
 };
@@ -79,6 +79,16 @@ describe("decideAutoPublish（#6229）", () => {
     expect(decision?.message).toContain("最後の作業から 30分");
   });
 
+  it("待つ時間は分で判定する（#6265）", () => {
+    const after = (minutes: number) =>
+      decideAutoPublish({ ...settings, idleMinutes: 15 }, facts({ lastWorkAt: new Date(hoursAgo(minutes / 60)) }));
+    expect(after(14)?.message).toContain("最後の作業から 14分（15分待ちます）");
+    expect(after(15)?.kind).toBe("start");
+    expect(decideAutoPublish({ ...settings, idleMinutes: 90 }, facts({ lastWorkAt: new Date(hoursAgo(1)) }))?.message).toContain(
+      "最後の作業から 1時間（1時間30分待ちます）",
+    );
+  });
+
   it("作業中のPR・セッションがあれば待ち、設定で外せば開始する", () => {
     const busy = facts({
       openWorkPullRequests: [{ number: 9, updatedAt: hoursAgo(0.2) }],
@@ -95,7 +105,7 @@ describe("decideAutoPublish（#6229）", () => {
     });
     expect(decideAutoPublish(settings, stalled)?.kind).toBe("start");
     // 停滞時間0は常に数える
-    expect(decideAutoPublish({ ...settings, stallHours: 0 }, stalled)?.message).toContain("作業中のPR 1件・作業中のセッション 1件");
+    expect(decideAutoPublish({ ...settings, stallMinutes: 0 }, stalled)?.message).toContain("作業中のPR 1件・作業中のセッション 1件");
   });
 
   describe("公開を進めるPR（#6252）", () => {

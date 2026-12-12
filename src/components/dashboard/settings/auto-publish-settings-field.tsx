@@ -13,15 +13,15 @@ type Values = {
   enabled: boolean;
   minPending: number;
   maxWaitHours: number;
-  idleHours: number;
+  idleMinutes: number;
   requireNoWork: boolean;
   featureTrigger: boolean;
-  stallHours: number;
+  stallMinutes: number;
   enabledBy: string | null;
   enabledAt: string | null;
 };
 
-type NumberKey = "minPending" | "maxWaitHours" | "idleHours" | "stallHours";
+type NumberKey = "minPending" | "maxWaitHours" | "idleMinutes" | "stallMinutes";
 
 const ENDPOINT = "/api/settings/auto-publish";
 
@@ -30,8 +30,8 @@ type NumberField = { key: NumberKey; prefix: string; suffix: string; hint: strin
 const FIELDS: Record<NumberKey, NumberField> = {
   minPending: { key: "minPending", prefix: "まとめて公開のPRも、未公開の作業PRが", suffix: "件以上", hint: "" },
   maxWaitHours: { key: "maxWaitHours", prefix: "または最古の未公開から", suffix: "時間", hint: "0で使わない" },
-  idleHours: { key: "idleHours", prefix: "最後の作業から", suffix: "時間", hint: "0で待たない" },
-  stallHours: { key: "stallHours", prefix: "ただし", suffix: "時間以上動きの無いものは作業中に数えない", hint: "0で常に数える" },
+  idleMinutes: { key: "idleMinutes", prefix: "最後の作業から", suffix: "分", hint: "0で待たない" },
+  stallMinutes: { key: "stallMinutes", prefix: "ただし", suffix: "分以上動きの無いものは作業中に数えない", hint: "0で常に数える" },
 };
 
 function formatEnabledAt(iso: string | null): string {
@@ -173,7 +173,7 @@ export function AutoPublishSettingsField() {
       </fieldset>
       <fieldset className="flex flex-col gap-1.5 border-t pt-3">
         <legend className="text-xs font-semibold">開始を待つ条件（すべて満たしたら）</legend>
-        {numberField(FIELDS.idleHours)}
+        {numberField(FIELDS.idleMinutes)}
         <label className="flex items-center gap-2 text-sm" htmlFor="auto-publish-require-no-work">
           <input
             id="auto-publish-require-no-work"
@@ -184,7 +184,7 @@ export function AutoPublishSettingsField() {
           />
           作業中のPR・セッションが無い
         </label>
-        {values?.requireNoWork !== false && numberField(FIELDS.stallHours)}
+        {values?.requireNoWork !== false && numberField(FIELDS.stallMinutes)}
       </fieldset>
       <p className="text-xs text-muted-foreground">
         「公開を進める」はPR本文の印（<code>issue-deck-publish:now</code>／<code>batch</code>）、無ければ対応Issueの種別ラベル
