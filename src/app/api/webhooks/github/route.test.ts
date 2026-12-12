@@ -96,6 +96,26 @@ vi.mock("@/lib/dispatch/plan-review-auto-reflect", () => ({
   },
 }));
 
+const afterCallbacks: (() => unknown)[] = [];
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (callback: () => unknown) => {
+    afterCallbacks.push(callback);
+  },
+}));
+
+const inspectWebhookContent = vi.fn();
+const resolveDeletedPrivacyTarget = vi.fn();
+vi.mock("@/lib/privacy/check", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/privacy/check")>()),
+  get inspectWebhookContent() {
+    return inspectWebhookContent;
+  },
+  get resolveDeletedPrivacyTarget() {
+    return resolveDeletedPrivacyTarget;
+  },
+}));
+
 vi.mock("@/lib/github/app-auth", () => ({
   getInstallationToken: vi.fn(),
 }));
@@ -369,7 +389,7 @@ describe("POST /api/webhooks/github issue_comment", () => {
     expect(response.status).toBe(200);
     expect(upsertIssueFromWebhookPayload).not.toHaveBeenCalled();
     expect(updateQaAnswerPendingState).not.toHaveBeenCalled();
-    expect(findUniqueRepository).not.toHaveBeenCalled();
+    // リポジトリは引く（PRの会話のコメントも公開情報の点検の対象のため。#6212）が、Issueとしては取り込まない
   });
 });
 
@@ -740,5 +760,127 @@ describe("POST /api/webhooks/github issues.closed（取り残しの終端遷移�
 
     expect(response.status).toBe(200);
     consoleError.mockRestore();
+  });
+});
+
+describe("POST /api/webhooks/github 公開情報の点検（#6212）", () => {
+  const repository = { id: "repo-1", fullName: "o/r", private: false };
+
+  beforeEach(() => {
+    process.env.GITHUB_WEBHOOK_SECRET = SECRET;
+    afterCallbacks.length = 0;
+    findUniqueRepository.mockReset().mockResolvedValue(repository);
+    upsertIssueFromWebhookPayload.mockReset().mockResolvedValue(undefined);
+    updateQaAnswerPendingState.mockReset().mockResolvedValue(undefined);
+    deleteIssueByGithubId.mockReset().mockResolvedValue(undefined);
+    inspectWebhookContent.mockReset().mockResolvedValue(undefined);
+    resolveDeletedPrivacyTarget.mockReset().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    delete process.env.GITHUB_WEBHOOK_SECRET;
+    vi.clearAllMocks();
+  });
+
+  async function runAfter() {
+    for (const callback of afterCallbacks) await callback();
+  }
+
+  it("Issueの作成では、応答の後にタイトルと本文を点検する", async () => {
+    const response = await POST(
+      makeRequest({
+        action: "opened",
+        issue: { id: 1, number: 7, title: "題", body: "本文", html_url: "https://github.com/o/r/issues/7" },
+        repository: { id: 555 },
+      }),
+    );
+    expect(response.status).toBe(200);
+    // 応答までは点検を呼ばない（Jevを待って再送させないため）
+    expect(inspectWebhookContent).not.toHaveBeenCalled();
+    await runAfter();
+    expect(inspectWebhookContent).toHaveBeenCalledWith(
+      repository,
+      { issueNumber: 7, commentId: null, htmlUrl: "https://github.com/o/r/issues/7" },
+      "題\n\n本文",
+    );
+  });
+
+  it("ラベルの付け外しでは点検しない", async () => {
+    await POST(makeRequest({ action: "labeled", issue: { id: 1, number: 7, labels: [] }, repository: { id: 555 } }));
+    await runAfter();
+    expect(inspectWebhookContent).not.toHaveBeenCalled();
+  });
+
+  it("コメントの作成ではコメントIDで点検する", async () => {
+    await POST(
+      makeRequest(
+        {
+          action: "created",
+          issue: { id: 1, number: 7, html_url: "https://github.com/o/r/issues/7" },
+          comment: {
+            id: 9876543210,
+            html_url: "https://github.com/o/r/issues/7#issuecomment-9876543210",
+            body: "コメント",
+            created_at: "2026-12-12T00:00:00.000Z",
+            user: { login: "someone" },
+          },
+          repository: { id: 555 },
+        },
+        "issue_comment",
+      ),
+    );
+    await runAfter();
+    expect(inspectWebhookContent).toHaveBeenCalledWith(
+      repository,
+      {
+        issueNumber: 7,
+        commentId: "9876543210",
+        htmlUrl: "https://github.com/o/r/issues/7#issuecomment-9876543210",
+      },
+      "コメント",
+    );
+  });
+
+  it("PRの会話のコメントも点検する（Issueの取り込みはしない）", async () => {
+    await POST(
+      makeRequest(
+        {
+          action: "created",
+          issue: { id: 1, number: 8, html_url: "https://github.com/o/r/pull/8", pull_request: {} },
+          comment: { id: 11, body: "PRのコメント", created_at: "2026-12-12T00:00:00.000Z" },
+          repository: { id: 555 },
+        },
+        "issue_comment",
+      ),
+    );
+    await runAfter();
+    expect(upsertIssueFromWebhookPayload).not.toHaveBeenCalled();
+    expect(inspectWebhookContent).toHaveBeenCalledWith(
+      repository,
+      { issueNumber: 8, commentId: "11", htmlUrl: "https://github.com/o/r/pull/8" },
+      "PRのコメント",
+    );
+  });
+
+  it("コメントが削除されたら該当を閉じる", async () => {
+    await POST(
+      makeRequest(
+        {
+          action: "deleted",
+          issue: { id: 1, number: 7, html_url: "u" },
+          comment: { id: 5, body: "", created_at: "2026-12-12T00:00:00.000Z" },
+          repository: { id: 555 },
+        },
+        "issue_comment",
+      ),
+    );
+    await runAfter();
+    expect(inspectWebhookContent).not.toHaveBeenCalled();
+    expect(resolveDeletedPrivacyTarget).toHaveBeenCalledWith({
+      issueNumber: 7,
+      commentId: "5",
+      htmlUrl: "u",
+      repositoryFullName: "o/r",
+    });
   });
 });
