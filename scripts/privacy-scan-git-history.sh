@@ -15,6 +15,9 @@
 set -euo pipefail
 
 BATCH="${PRIVACY_SCAN_BATCH:-30}"
+# 1コミットで受け口の上限（16MB）を超えるとき、分けて送る1区切りの目安
+PART_BYTES=$((8 * 1024 * 1024))
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 repositories=()
 owners=()
@@ -61,10 +64,15 @@ for repository in "${repositories[@]}"; do
     git -C "$mirror" -c core.quotePath=false log -p --unified=0 --no-color --no-ext-diff --no-textconv \
       --diff-merges=dense-combined --no-walk=unsorted --format='format:%x01%H%n%B%x02' "$@" \
       >"$work/patch" 2>/dev/null || true
-    http_status="$(curl -sS --max-time 300 -o "$work/response" -w '%{http_code}' \
+    post "$work/patch"
+  }
+  # post <ファイル>: 一時的な接続失敗は再試行する
+  post() {
+    http_status="$(curl -sS --connect-timeout 20 --max-time 300 --retry 3 --retry-all-errors --retry-delay 10 \
+      -o "$work/response" -w '%{http_code}' \
       -H "Authorization: Bearer $DISPATCH_SECRET" \
       -H "Content-Type: text/plain; charset=utf-8" \
-      --data-binary @"$work/patch" \
+      --data-binary @"$1" \
       "${APP_BASE_URL%/}/api/dispatch/privacy/inspect-commits?repository=${repository}&mode=history")" || http_status="000"
     [[ "$http_status" == "200" ]]
   }
@@ -86,19 +94,33 @@ for repository in "${repositories[@]}"; do
       tally || break
       continue
     fi
-    if [[ "$http_status" == "413" && ${#batch[@]} -gt 1 ]]; then
+    if [[ "$http_status" == "413" ]]; then
       # 大きすぎる区切りは1コミットずつ送り直す
       for sha in "${batch[@]}"; do
         if send "$sha"; then
           tally || break 2
+        elif [[ "$http_status" == "413" ]]; then
+          # 1コミットでも大きすぎる場合は、ファイルの区切りで分けて送る
+          rm -rf "$work/parts"
+          mkdir "$work/parts"
+          LC_ALL=C awk -v dir="$work/parts" -v max="$PART_BYTES" \
+            -f "$script_dir/lib/privacy-split-patch.awk" "$work/patch"
+          for part in "$work/parts"/*; do
+            if post "$part"; then
+              tally || break 3
+            else
+              echo "  ${sha:0:7} の一部を照合できませんでした（HTTP ${http_status}）" >&2
+              failed=$((failed + 1))
+            fi
+          done
         else
-          echo "  ${sha:0:7} を照合できませんでした（HTTP $http_status）" >&2
+          echo "  ${sha:0:7} を照合できませんでした（HTTP ${http_status}）" >&2
           failed=$((failed + 1))
         fi
       done
       continue
     fi
-    echo "  ${i}件目からの区切りを照合できませんでした（HTTP $http_status）" >&2
+    echo "  ${i}件目からの区切りを照合できませんでした（HTTP ${http_status}）" >&2
     failed=$((failed + 1))
   done
   if [[ -n "$skipped" ]]; then

@@ -28,7 +28,7 @@ warn() { echo "[公開情報の点検] $*" >&2; }
 
 env_file="${ISSUE_DECK_DISPATCH_ENV:-$HOME/.config/issue-deck/dispatch.env}"
 if [[ ! -f "$env_file" ]]; then
-  warn "dispatch.envが無いため点検しませんでした（$env_file）"
+  warn "dispatch.envが無いため点検しませんでした（${env_file}）"
   exit 0
 fi
 # shellcheck disable=SC1090
@@ -82,7 +82,7 @@ status="$(curl -sS --max-time 60 -o "$response_file" -w '%{http_code}' \
   "${APP_BASE_URL%/}/api/dispatch/privacy/inspect-commits?repository=${repository}&mode=push" 2>/dev/null)" || status="000"
 
 if [[ "$status" != "200" ]]; then
-  warn "issue-deckへ問い合わせられなかったため点検しませんでした（HTTP $status）"
+  warn "issue-deckへ問い合わせられなかったため点検しませんでした（HTTP ${status}）"
   exit 0
 fi
 

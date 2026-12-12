@@ -69,6 +69,7 @@ Issue・コメントと同じ語で、**コミットメッセージと差分の�
 - **「問題なし」はコミットを作り直しても効く。** 該当のキーはリポジトリ×場所（パスか`message`）×語×正規化した該当行で、SHAを含めない。誤検知を「問題なし」にすれば次からpushを止めない。`--no-verify`は案内しない（常用されると点検の意味が無くなる）
 - 照合は追加行だけ（削除行・文脈行は公開内容を増やさない）。マージは`--diff-merges=dense-combined`で、競合解消でだけ入った行も拾う（`git log -p`の既定はマージの差分を出さない）
 - 履歴の一括点検は一時ディレクトリへ`git clone --mirror`する。PRのコミット（`refs/pull/*`）とタグはGitHub上で公開されたままなので対象に含める。**履歴は書き換えない**（報告だけ）
+- 1コミットの差分が受け口の上限（16MB）を超える場合（依存ライブラリ一式のコミットなど）は、ファイルの区切りで分けて送る（`scripts/lib/privacy-split-patch.awk`）。一時的な接続失敗は再試行する（#6218）
 - 公開済みのコミットは追いコミットでは消えない。直すには履歴の書き換えが要り、それは本人が判断する
 - Jevの判定はコミットには掛けない（コードの差分で誤検知が多く、回数も膨らむ）
 - issue-deckへ届かない・未登録・非公開のリポジトリではpushを止めない（警告だけ）。点検自体の不具合でpushできないときは`ISSUE_DECK_PRIVACY_HOOK=off`で飛ばせる
@@ -83,6 +84,8 @@ cd ~/apps/issue-deck && scripts/install-privacy-git-hook.sh --check   # 未設�
 ```
 
 pre-pushの点検には`jq`と`~/.config/issue-deck/dispatch.env`が要る（`jq`が無いと点検せずに通す）。履歴の一括点検はさらに`gh`とbash 4以降（`mapfile`）が要るので、macOSの`/bin/bash`（3.2）では動かない。1台で流せば足りるため、サブPCで実行する。
+
+Mac miniでもPATHが短いとmacOS標準のbash 3.2が選ばれる。3.2は`$x）`の全角文字まで変数名と解釈し、`set -u`のもとでは`unbound variable`で落ちるため、点検のスクリプトでは全角文字の直前の変数を`${x}）`と書く（`scripts/privacy-git-hook.test.mjs`が確かめる。#6218）。
 
 `git config --global core.hooksPath`を`~/.config/issue-deck/git-hooks`へ向け、gitの全種類のフックの中継を置く。`core.hooksPath`を設定すると各リポジトリの`.git/hooks/`が読まれなくなるため、中継が`.git/hooks/<名前>`（git-lfsなどが入れるもの）を呼び直す。別の場所へ`core.hooksPath`が設定済みなら上書きせずに止まる。
 
