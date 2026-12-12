@@ -332,13 +332,13 @@ fi
 case "$AGENT_CLI_KIND" in
 claude)
   claude_export_max_retries
-  # 月次APIクレジットを先に使う（#5932）。途中で残高が尽きても、指摘が投稿済みなら再実行しない
+  # 月次APIクレジットを先に使う（#5932）。途中で残高が尽きても、指摘が投稿済みなら再実行・再開しない（#6277）
   CREDIT_JQ="$(printf '.[] | select((.body | contains("<!-- supervisor:plan-review -->")) and .created_at >= "%s") | .id' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
   CREDIT_RETRY_CHECK="$(printf 'found="$(gh api --paginate %q --jq %q)" && [ -z "$found" ]' \
     "repos/$OWNER/$REPO/issues/$ISSUE_NUMBER/comments?per_page=100" "$CREDIT_JQ")"
-  SESSION_CMD="$(printf 'set -o pipefail; cd %q && cat %q | CLAUDE_CODE_MAX_RETRIES=%q CLAUDE_CREDIT_BEFORE_RETRY=%q %s%q' \
-    "$WORKDIR" "$PROMPT_FILE" "$CLAUDE_CODE_MAX_RETRIES" "$CREDIT_RETRY_CHECK" "$RUNNER" "$SCRIPT_DIR/claude-credit-run.sh")"
+  SESSION_CMD="$(printf 'set -o pipefail; cd %q && cat %q | CLAUDE_CODE_MAX_RETRIES=%q CLAUDE_CREDIT_BEFORE_RETRY=%q CLAUDE_CREDIT_BEFORE_RESUME=%q %s%q' \
+    "$WORKDIR" "$PROMPT_FILE" "$CLAUDE_CODE_MAX_RETRIES" "$CREDIT_RETRY_CHECK" "$CREDIT_RETRY_CHECK" "$RUNNER" "$SCRIPT_DIR/claude-credit-run.sh")"
   for arg in "${CLAUDE_ARGS[@]}"; do
     SESSION_CMD+=" $(printf '%q' "$arg")"
   done

@@ -195,12 +195,12 @@ fi
 report_status running "コードレビューを実行中です（開始 ${STARTED_AT}）" || true
 heartbeat_start
 
-# 月次APIクレジットを先に使う（#5932）。途中で残高が尽きても、結果コメントが届いていれば再実行しない
+# 月次APIクレジットを先に使う（#5932）。途中で残高が尽きても、結果コメントが届いていれば再実行・再開しない（#6277）
 credit_retry_allowed() { local url; url="$(find_report_comment)" && [[ -z "$url" ]]; }
 export -f find_report_comment credit_retry_allowed
 export REPOSITORY ISSUE_NUMBER REPORT_MARKER RUN_MARKER RUN_MARKER_PREFIX STARTED_AT
 
-cat "$PROMPT_FILE" | CLAUDE_CREDIT_BEFORE_RETRY=credit_retry_allowed \
+cat "$PROMPT_FILE" | CLAUDE_CREDIT_BEFORE_RETRY=credit_retry_allowed CLAUDE_CREDIT_BEFORE_RESUME=credit_retry_allowed \
   timeout -k 60 "$TIMEOUT_SECONDS" "$SCRIPT_DIR/claude-credit-run.sh" "${CLAUDE_ARGS[@]}" 2>&1 | tee "$LOG_FILE"
 CLAUDE_STATUS="${PIPESTATUS[1]}"
 
