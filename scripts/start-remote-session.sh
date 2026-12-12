@@ -289,10 +289,15 @@ if [[ -n "$INITIAL_PROMPT" && "$INITIAL_PROMPT" == *"/api/issues/images/"* ]]; t
   fi
 fi
 
-SESSION_CMD="cd $(printf '%q' "$WORKTREE_DIR") && exec claude"
+# 出力言語（#1395）と公開リポジトリへ書かない情報（#6215）。プロンプト本文を持たないセッションなので、
+# ここが唯一の経路。**文面はコマンド文字列へ埋めず、tmux内のシェルがライブラリから組み立てる**
+# （日本語を`%q`で2重に引用すると、tmuxのコマンド長の上限（約16KB）に近づくため）。
+SESSION_CMD="cd $(printf '%q' "$WORKTREE_DIR") && source $(printf '%q' "$SCRIPT_DIR/lib/agent-language.sh")"
+SESSION_CMD+=' && CLAUDE_EXTRA_ARGS=() && append_language_system_prompt && append_privacy_system_prompt && exec claude'
 for arg in "${CLAUDE_ARGS[@]}"; do
   SESSION_CMD+=" $(printf '%q' "$arg")"
 done
+SESSION_CMD+=' ${CLAUDE_EXTRA_ARGS[@]+"${CLAUDE_EXTRA_ARGS[@]}"}'
 # `--`のあとの位置引数がClaude Codeの最初のプロンプトになる（先頭が`-`の文面をオプションと取り違えない）。
 # **指示そのものはコマンド文字列へ埋めず、0600の一時ファイルで渡す**。tmuxのコマンド長の上限
 # （約16KB）を超えうるうえ、`ps`にも出さないため。読んだらすぐ消す

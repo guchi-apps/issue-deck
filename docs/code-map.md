@@ -3895,10 +3895,12 @@ export function POST(request: NextRequest) {
   画面（`src/lib/github/start-implementation.ts`の`START_IMPLEMENTATION_OPTIONS`）と同じもので、
   ずれは`src/lib/prompts/kickoff-prompt.test.ts`が検出する。設計は
   [multi-agent/local-quick-start.md](multi-agent/local-quick-start.md)。
-- **エージェントの出力を日本語に揃える指示は、起動フラグとプロンプト本文の二層で持つ**（#1395）。
-  文面の正は`scripts/lib/agent-language.sh`で、`run-issue-session.sh`・`start-reviewer.sh`が
-  `--append-system-prompt`で渡す。そこを通らない無人実行のために、同じ文面を`.github/prompts/`・
-  `scripts/prompts/`の「## 出力言語」にも置いている。**片方だけ変えない。** 設計は
+- **エージェントの出力を日本語に揃える指示と、公開リポジトリへ勤務先・業務の情報を書かない指示は、
+  起動フラグとプロンプト本文の二層で持つ**（#1395・#6215）。文面の正は`scripts/lib/agent-language.sh`で、
+  `run-issue-session.sh`・`start-reviewer.sh`・`start-remote-session.sh`が1本の
+  `--append-system-prompt`にまとめて渡す（2回渡すと後勝ち）。そこを通らない無人実行のために、同じ文面を
+  `.github/prompts/`・`scripts/prompts/`の「## 出力言語」「## 公開リポジトリへ書かない情報」にも置いている。
+  **片方だけ変えない。** 設計は
   [multi-agent/prompts-and-models.md](multi-agent/prompts-and-models.md)。
 - **セッションと一緒に動くスクリプト（`run-issue-session.sh`・`session-notify.sh`・
   `scripts/lib/`・`scripts/prompts/`）は、`origin/develop`から取り出した同期コピーから走る**

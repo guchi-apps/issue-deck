@@ -105,8 +105,18 @@ Actionsの一覧にはワークフロー名の代わりに`.github/workflows/<�
 
 | 層 | 正の所在 | 効く範囲 |
 |---|---|---|
-| 起動フラグ | [scripts/lib/agent-language.sh](../../scripts/lib/agent-language.sh) の`AGENT_LANGUAGE_SYSTEM_PROMPT`を`--append-system-prompt`で渡す | サブPCのローカルセッション（`run-issue-session.sh`・`start-reviewer.sh`から起こしたもの） |
+| 起動フラグ | [scripts/lib/agent-language.sh](../../scripts/lib/agent-language.sh) の`AGENT_LANGUAGE_SYSTEM_PROMPT`を`--append-system-prompt`で渡す | サブPCのローカルセッション（`run-issue-session.sh`・`start-reviewer.sh`・`start-remote-session.sh`から起こしたもの） |
 | プロンプト本文 | 各プロンプトの「## 出力言語」（`.github/prompts/`・`scripts/prompts/`） | 無人実行を含む全経路 |
+
+**`--append-system-prompt`は1本にまとめて渡す（#6215）。** 2回渡すと後勝ちで、先に渡した指示が
+消える（claude 2.1.346で確認。実装セッションではPR作成の指示が出力言語の指示を消していた）。
+指示を足すときは`CLAUDE_EXTRA_ARGS`へ直接足さず、`agent-language.sh`の`append_system_prompt_text`を通す。
+
+**公開リポジトリへ書かない情報（#6215）も同じ二層。** 正は同ファイルの`AGENT_PRIVACY_SYSTEM_PROMPT`で、
+各プロンプトの「## 公開リポジトリへ書かない情報」に同じ文面を置く。伏せたい語は書かず種類で示す。
+Codexはキックオフ本文の先頭で受ける。**リモートセッションはプロンプト本文を持たないため起動フラグだけ**で、
+コマンド長の上限を避けてtmux内のシェルがライブラリから組み立てる。本文をスクリプトやワークフロー内に
+持つ自動修正・リリースノート生成には入れていない（会話を受け取らないため）。
 
 **PR作成の明示指示（#3752）は言語指示と別枠。** 個人設定の「明示的な指示があるまでPRを作らない」が
 プロンプトの「PRを作成する」に勝ってPR未作成のまま止まる事象への対策で、`AGENT_PR_SYSTEM_PROMPT`

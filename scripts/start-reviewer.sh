@@ -216,6 +216,8 @@ fi
 
 # 出力言語（#1395）。実装セッションと同じ文面・同じ扱い（scripts/lib/agent-language.sh）。
 append_language_system_prompt
+# 公開リポジトリへ書かない情報（#6215）。
+append_privacy_system_prompt
 
 # 権限モード（#1205）。既定は `auto`。実装セッション（run-issue-session.sh）と同じ理由・同じ
 # 環境変数で切り替える。レビュー・統合エージェントも`gh pr view`・`gh pr merge`等のBashコマンドを

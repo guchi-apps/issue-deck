@@ -11,7 +11,7 @@ vi.setConfig({ testTimeout: 10_000 });
 // git・tmux・claudeは一時ディレクトリ上の本物のリポジトリと差し替えで用意する
 const SESSION = 'issue-deck-remote-abcd1234';
 
-function setup() {
+function setup({ help = '--remote-control' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'remote-session-initial-prompt-test-'));
   const home = join(dir, 'home');
   const bin = join(dir, 'bin');
@@ -42,7 +42,7 @@ function setup() {
   );
   writeFileSync(
     join(bin, 'claude'),
-    `#!/bin/bash\nif [[ "$1" == "--help" ]]; then echo "--remote-control"; exit 0; fi\nprintf '%s\\0' "$@" >> "${tmuxLog}"\n`,
+    `#!/bin/bash\nif [[ "$1" == "--help" ]]; then echo "${help}"; exit 0; fi\nprintf '%s\\0' "$@" >> "${tmuxLog}"\n`,
   );
   chmodSync(join(bin, 'tmux'), 0o755);
   chmodSync(join(bin, 'claude'), 0o755);
@@ -194,6 +194,23 @@ it('画像URLを取得できなくても起動し、取得できなかった旨�
     expect(r.argv.at(-1)).toContain(url);
     expect(r.argv.at(-1)).toContain('取得できませんでした');
     expect(r.argv).not.toContain('--allowedTools');
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+  }
+});
+
+// 出力言語と公開情報の指示（#6215）。プロンプト本文を持たないので、起動フラグが唯一の経路
+it('共通の指示を1本の`--append-system-prompt`で渡し、指示の受け渡しは変わらない（#6215）', () => {
+  const ctx = setup({ help: '--remote-control --append-system-prompt' });
+  try {
+    const r = launch(ctx, { ISSUE_DECK_REMOTE_INITIAL_PROMPT: '調べて' });
+    expect(r.status).toBe(0);
+    expect(r.argv.filter((a) => a === '--append-system-prompt')).toHaveLength(1);
+    const text = r.argv[r.argv.indexOf('--append-system-prompt') + 1];
+    expect(text).toContain('出力言語は日本語です');
+    expect(text).toContain('勤務先');
+    expect(text).not.toContain('gh pr create');
+    expect(r.argv.slice(-2)).toEqual(['--', '調べて']);
   } finally {
     rmSync(ctx.dir, { recursive: true, force: true });
   }

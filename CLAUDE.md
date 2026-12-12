@@ -16,6 +16,12 @@
 
 指示文の正は`scripts/lib/agent-language.sh`にあり、ローカルセッションは起動時に`--append-system-prompt`で受け取る（`scripts/run-issue-session.sh`・`scripts/start-reviewer.sh`）。無人実行はそこを通らないため、同じ文面を各プロンプトの「## 出力言語」にも置いている（`.github/prompts/`・`scripts/prompts/`）。**文面を変えるときは両方を揃える**（#1395、[docs/multi-agent/prompts-and-models.md](docs/multi-agent/prompts-and-models.md)）。
 
+### 公開リポジトリへ書かない情報
+
+公開リポジトリへ出る文章（Issue・コメント・PR・コミット・コード・テストデータ・`docs/`・知見メモ）には、書き手の勤務先・業務内容・扱う商品やサービス・取引先・勤務地・職種など、書き手の仕事や個人を推測できる情報を書かない（#6215）。必要なら一般的な言い方に置き換え、例やテストデータは架空のものにする。レビューで見つけた場合は指摘し、指摘でも該当の語は引用せず、場所と種類だけを書く。**伏せたい語そのものは、このリポジトリのどこにも書かない**（語の登録と点検は[docs/privacy-guard.md](docs/privacy-guard.md)）。
+
+指示文の置き場所は出力言語と同じ二層で、正は`scripts/lib/agent-language.sh`の`AGENT_PRIVACY_SYSTEM_PROMPT`、各プロンプトの「## 公開リポジトリへ書かない情報」に同じ文面を置く。**変えるときは両方を揃える**（ずれは`scripts/agent-system-prompt.test.mjs`が落とす）。
+
 ### 依存関係の追加
 
 新しい依存関係（パッケージ・ライブラリ・ツール）を追加する前には、必ずユーザーに確認を取る。`package.json`への追記や`pnpm add`等の実行は、確認が取れてから行う。
