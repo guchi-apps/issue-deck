@@ -366,7 +366,8 @@ export type GithubApiPullRequest = {
   /** GraphQLのNode ID。同期PRのAuto-mergeの有効化・解除（#5146）に使う */
   node_id?: string;
   /** Auto-mergeが有効ならオブジェクト、無効ならnull（#5146）。誰が有効にしたかを`enabled_by`で見る */
-  auto_merge?: { enabled_by?: { login?: string; type?: string } | null } | null;  /** 最後に更新された時刻。一覧応答は常に返す（自動公開が止まった作業PRを作業中から外すのに使う。#6252） */
+  auto_merge?: { enabled_by?: { login?: string; type?: string } | null } | null;
+  /** 最後に更新された時刻。一覧応答は常に返す（自動公開が止まった作業PRを作業中から外すのに使う。#6252） */
   updated_at?: string;
 };
 
