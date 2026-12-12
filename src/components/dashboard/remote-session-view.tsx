@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Loader2, RotateCcw, Search, Star, TerminalSquare } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, RotateCcw, Star } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
@@ -9,7 +9,6 @@ import { RemoteSessionActiveList } from "@/components/dashboard/remote-session-a
 import { RemoteSessionStopDialog } from "@/components/dashboard/remote-session-stop-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { MentionTextarea } from "@/components/dashboard/mention-textarea";
@@ -33,8 +32,6 @@ import type { ConnectedRepository } from "@/types/repository";
 
 /** 「終了したセッション」に並べる件数。古いものは一覧（7日）から自然に落ちる */
 const HISTORY_LIMIT = 5;
-
-const DESCRIPTION = "リポジトリを選ぶと、DeskMiniでClaude Codeのセッションを立ち上げてClaude Codeアプリで開きます。";
 
 /** 起動先として選べるリポジトリ。ホストの申告が読めるまでは`dispatchRunnable`で代える */
 export function runnableRepositories(state: RemoteSessionState | null, repositories: ConnectedRepository[]): Set<string> {
@@ -97,7 +94,6 @@ export function RemoteSessionView({
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const remote = useRemoteSessions({ active });
-  const [query, setQuery] = useState("");
   // Issue詳細の「リモートセッションで聞く」（#5047）から開いたときは、そのリポジトリを選んでおく。
   // 読むのは開いた時点だけで、あとは画面での選択に従う
   const searchParams = useSearchParams();
@@ -110,17 +106,16 @@ export function RemoteSessionView({
   const [sheetOpen, setSheetOpen] = useState(requested !== null);
 
   const runnable = useMemo(() => runnableRepositories(remote.state, repositories), [remote.state, repositories]);
-  const sorted = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return repositories
-      .filter((repo) => !needle || repo.fullName.toLowerCase().includes(needle))
-      .sort(
+  const sorted = useMemo(
+    () =>
+      [...repositories].sort(
         (a, b) =>
           Number(runnable.has(b.fullName)) - Number(runnable.has(a.fullName)) ||
           Number(b.favorite) - Number(a.favorite) ||
           a.name.localeCompare(b.name),
-      );
-  }, [repositories, query, runnable]);
+      ),
+    [repositories, runnable],
+  );
 
   const sessionsByRepo = useMemo(() => {
     const map = new Map<string, RemoteSession[]>();
@@ -141,24 +136,28 @@ export function RemoteSessionView({
   };
 
   const list = (
-    <ul className="flex flex-col gap-0.5" aria-label="リポジトリ">
+    <ul aria-label="リポジトリ">
       {sorted.map((repo) => {
         const sessions = (sessionsByRepo.get(repo.fullName) ?? []).filter(isActive);
         const enabled = runnable.has(repo.fullName);
         return (
-          <li key={repo.fullName}>
+          <li key={repo.fullName} className="border-b">
             <button
               type="button"
               onClick={() => choose(repo.fullName)}
               disabled={!enabled}
               className={cn(
-                "flex w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent",
+                "flex min-h-11 w-full min-w-0 items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent",
                 isDesktop && repo.fullName === current && "bg-muted font-medium",
               )}
             >
-              {repo.favorite ? <Star className="size-3.5 shrink-0 fill-amber-400 text-amber-400" /> : <span className="size-3.5 shrink-0" />}
-              <span className="min-w-0 flex-1 truncate">
-                {repo.name} <span className="text-xs text-muted-foreground">{repo.fullName.split("/")[0]}</span>
+              <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                <span className="min-w-0 truncate">
+                  {repo.name} <span className="text-xs text-muted-foreground">{repo.fullName.split("/")[0]}</span>
+                </span>
+                {repo.favorite && (
+                  <Star className="size-3.5 shrink-0 fill-amber-400 text-amber-400" aria-label="お気に入り" />
+                )}
               </span>
               {!enabled ? (
                 <Badge variant="outline" className="shrink-0 text-[11px] text-muted-foreground">DeskMini未登録</Badge>
@@ -167,11 +166,12 @@ export function RemoteSessionView({
                   {sessions.length}件稼働
                 </Badge>
               ) : null}
+              {!isDesktop && <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
             </button>
           </li>
         );
       })}
-      {sorted.length === 0 && <li className="px-2.5 py-2 text-sm text-muted-foreground">該当するリポジトリがありません。</li>}
+      {sorted.length === 0 && <li className="px-4 py-3 text-sm text-muted-foreground">接続しているリポジトリがありません。</li>}
     </ul>
   );
 
@@ -201,40 +201,34 @@ export function RemoteSessionView({
   );
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-3">
-      <header className={cn(hideHeader && "pr-8")}>
+    <section className="flex h-full min-h-0 flex-col">
+      {/* 見出しはほかの画面と同じ形にする（#6271）。モーダルでは右上の閉じるボタンの分を空ける */}
+      <header className={cn("flex min-h-12 shrink-0 items-center gap-2 border-b py-2 pr-2 pl-4", hideHeader && "pr-12")}>
         {onBack && requested !== null && (
-          <Button variant="ghost" size="sm" className="-ml-2 mb-1" onClick={onBack}>
-            ← 戻る
-          </Button>
+          <button
+            type="button"
+            onClick={onBack}
+            className="-ml-2 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent"
+            aria-label="戻る"
+          >
+            <ChevronLeft className="size-5" />
+          </button>
         )}
-        <div className="flex items-center gap-2">
-          <h1 className="flex flex-1 items-center gap-2 text-lg font-semibold" aria-hidden={hideHeader || undefined}>
-            <TerminalSquare className="size-5" />
-            リモートセッション
-          </h1>
-          {headerActions}
-        </div>
-        <p className="text-sm text-muted-foreground">{DESCRIPTION}</p>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold" aria-hidden={hideHeader || undefined}>
+          リモートセッション
+        </h1>
+        {headerActions}
       </header>
 
       {/* 届くまでの一覧は仮の内容なので、長引いたら確定前だと分かるようにする（#5846） */}
-      <DelayedLoadingNote loading={active && remote.state === null && !remote.error} label="DeskMiniの状態を読み込み中" />
+      <DelayedLoadingNote
+        loading={active && remote.state === null && !remote.error}
+        label="DeskMiniの状態を読み込み中"
+        className="mx-4 my-2"
+      />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card md:flex-row">
-        <div className="flex min-h-0 flex-col md:w-80 md:shrink-0 md:border-r">
-          <div className="relative p-3">
-            <Search className="pointer-events-none absolute top-1/2 left-5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id="remote-session-repo-search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="リポジトリを検索"
-              className="pl-8"
-            />
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">{list}</div>
-        </div>
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <div className="min-h-0 flex-1 overflow-y-auto md:w-80 md:flex-none md:border-r">{list}</div>
         {isDesktop && <div className="min-w-0 flex-1 overflow-y-auto p-5">{detail}</div>}
       </div>
 
@@ -242,7 +236,7 @@ export function RemoteSessionView({
         <RemoteSessionActiveList
           sessions={remote.state?.sessions ?? []}
           onStop={(id) => void remote.stop(id)}
-          className="max-h-40 shrink-0 overflow-y-auto border-t pt-2"
+          className="max-h-40 shrink-0 overflow-y-auto border-t px-3 py-2"
         />
       )}
 

@@ -8,6 +8,7 @@
  * 「公開を進めるPR」（#6252）はPR本文の印かIssueの種別ラベルで決まり（`publish-intent.ts`）、設定でOFFにできる。
  * 「作業中なし」は設定でOFFにでき、S分以上動きの無いPR・セッションは作業中に数えない（Sは0で常に数える）。
  * H・Mは0で「使わない／待たない」。
+ * 「開始する」と決まった後に、AIの使用枠が足りなければ見送る（#6278・`auto-start-usage.ts`）。
  */
 import type { PublishIntent } from "@/lib/publish-flow/publish-intent";
 
@@ -21,6 +22,10 @@ export type AutoPublishSettings = {
   featureTrigger: boolean;
   /** この分数以上動きの無いPR・セッションは作業中に数えない。0は常に数える（#6252） */
   stallMinutes: number;
+  /** Claude・Codexの5時間枠の使用率がこの値以上なら開始しない（#6278）。0は確認しない */
+  maxFiveHourUsagePercent: number;
+  /** 同じく週間枠 */
+  maxWeeklyUsagePercent: number;
   enabledByUserId: string | null;
   enabledAt: Date | null;
 };
@@ -58,6 +63,9 @@ export type AutoPublishTrigger = {
   requireNoWork: boolean;
   featureTrigger?: boolean;
   stallMinutes?: number;
+  /** 開始時の使用率の上限（#6278） */
+  maxFiveHourUsagePercent?: number;
+  maxWeeklyUsagePercent?: number;
   /** 発火の根拠になった公開を進めるPR（#6252） */
   nowPullRequests?: number[];
   pending: number;
@@ -220,6 +228,8 @@ export function decideAutoPublish(settings: AutoPublishSettings, facts: AutoPubl
       requireNoWork: settings.requireNoWork,
       featureTrigger: settings.featureTrigger,
       stallMinutes: settings.stallMinutes,
+      maxFiveHourUsagePercent: settings.maxFiveHourUsagePercent,
+      maxWeeklyUsagePercent: settings.maxWeeklyUsagePercent,
       nowPullRequests,
       pending,
       oldestHours,
@@ -260,6 +270,8 @@ export const AUTO_PUBLISH_LIMITS = {
   maxWaitHours: { min: 0, max: 24 * 14 },
   idleMinutes: { min: 0, max: 60 * 24 * 7 },
   stallMinutes: { min: 0, max: 60 * 24 * 7 },
+  maxFiveHourUsagePercent: { min: 0, max: 100 },
+  maxWeeklyUsagePercent: { min: 0, max: 100 },
 } as const;
 
 export function clampAutoPublishNumber(key: keyof typeof AUTO_PUBLISH_LIMITS, value: unknown): number | null {

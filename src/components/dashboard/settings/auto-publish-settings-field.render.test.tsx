@@ -17,6 +17,8 @@ const values = {
   requireNoWork: true,
   featureTrigger: true,
   stallMinutes: 60,
+  maxFiveHourUsagePercent: 80,
+  maxWeeklyUsagePercent: 90,
   enabledBy: "someone",
   enabledAt: "2026-12-01T00:00:00Z",
 };
@@ -40,5 +42,10 @@ describe("AutoPublishSettingsField（#6252）", () => {
     fireEvent.change(stall, { target: { value: "15" } });
     fireEvent.blur(stall);
     await waitFor(() => expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual({ stallMinutes: 15 }));
+
+    const usage = screen.getByLabelText(/AIの5時間枠の使用率が/);
+    fireEvent.change(usage, { target: { value: "70" } });
+    fireEvent.blur(usage);
+    await waitFor(() => expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual({ maxFiveHourUsagePercent: 70 }));
   });
 });

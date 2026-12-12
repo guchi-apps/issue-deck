@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  filterSharedTokens,
+  hasUnexpectedConsumer,
   isUnexpectedConsumer,
   parseExpectedConsumers,
   parseSharedTokenConsumer,
   parseSharedTokenInput,
+  summarizeSharedTokenConsumers,
   toSharedToken,
 } from "@/lib/shared-tokens";
+import type { SharedToken } from "@/types/shared-token";
 
 describe("parseSharedTokenInput", () => {
   it("トークン値を含む妥当な入力を受け付ける", () => {
@@ -103,5 +107,50 @@ describe("想定される利用元（#4998）", () => {
     expect(isUnexpectedConsumer([], "hermes-agent")).toBe(false);
     expect(isUnexpectedConsumer(["aide", "myroom"], "AIDE")).toBe(false);
     expect(isUnexpectedConsumer(["aide", "myroom"], "hermes-agent")).toBe(true);
+  });
+});
+
+describe("一覧の絞り込み（#6272）", () => {
+  const base: SharedToken = {
+    id: "",
+    name: "",
+    description: null,
+    sourceReference: null,
+    expectedConsumers: [],
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    lastUsedAt: null,
+    consumers: [],
+  };
+  const tokens: SharedToken[] = [
+    { ...base, id: "a", name: "APP_ONE_TOKEN", description: "Sample one", consumers: ["app-one", "App-Two"], lastUsedAt: "2026-12-01T00:00:00.000Z" },
+    { ...base, id: "b", name: "APP_TWO_TOKEN", consumers: ["app-two", "intruder"], expectedConsumers: ["app-two"], lastUsedAt: "2026-12-02T00:00:00.000Z" },
+    { ...base, id: "c", name: "UNUSED_TOKEN", sourceReference: "op://apps/x/y", expectedConsumers: ["app-three"] },
+  ];
+
+  it("利用元と想定される利用元を小文字でまとめ、件数の多い順に並べる", () => {
+    expect(summarizeSharedTokenConsumers(tokens)).toEqual([
+      { consumer: "app-two", count: 2 },
+      { consumer: "app-one", count: 1 },
+      { consumer: "app-three", count: 1 },
+      { consumer: "intruder", count: 1 },
+    ]);
+  });
+
+  it("利用元で絞り込むと、取得した利用元か想定される利用元に含むトークンだけを返す", () => {
+    expect(filterSharedTokens(tokens, { kind: "consumer", consumer: "app-two" }, "").map((t) => t.id)).toEqual(["a", "b"]);
+    expect(filterSharedTokens(tokens, { kind: "consumer", consumer: "app-three" }, "").map((t) => t.id)).toEqual(["c"]);
+  });
+
+  it("想定外あり・未使用で絞り込める", () => {
+    expect(hasUnexpectedConsumer(tokens[1])).toBe(true);
+    expect(filterSharedTokens(tokens, { kind: "unexpected" }, "").map((t) => t.id)).toEqual(["b"]);
+    expect(filterSharedTokens(tokens, { kind: "unused" }, "").map((t) => t.id)).toEqual(["c"]);
+  });
+
+  it("検索は名前・説明・移行元を大文字小文字を区別せずに見て、絞り込みと併用する", () => {
+    expect(filterSharedTokens(tokens, { kind: "all" }, "sample").map((t) => t.id)).toEqual(["a"]);
+    expect(filterSharedTokens(tokens, { kind: "all" }, "OP://APPS").map((t) => t.id)).toEqual(["c"]);
+    expect(filterSharedTokens(tokens, { kind: "consumer", consumer: "app-two" }, "two").map((t) => t.id)).toEqual(["b"]);
   });
 });

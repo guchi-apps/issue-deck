@@ -186,6 +186,31 @@ describe("session_usage_aggregate", () => {
     expect(byIssue).toEqual({ 2350: 100, 9999: 50 });
   });
 
+  it("サブスク枠で再開したクレジットのセッションは、切替より後の応答をサブスク枠として数える（#6277）", () => {
+    const credit = writeTranscript("11111111-1111-4111-8111-111111111111.jsonl", [
+      assistantLine("msg_c1", { output: 100, timestamp: "2026-08-25T03:00:00.000Z" }),
+      assistantLine("msg_c2", { output: 50, timestamp: "2026-08-25T03:10:00.000Z" }),
+    ]);
+    const plain = writeTranscript("22222222-2222-4222-8222-222222222222.jsonl", [
+      assistantLine("msg_p1", { output: 10, timestamp: "2026-08-25T03:00:00.000Z" }),
+    ]);
+    const stateDir = path.dirname(credit);
+    const switchedAt = Date.parse("2026-08-25T03:05:00.000Z") / 1000;
+    fs.writeFileSync(
+      path.join(stateDir, "sessions"),
+      `11111111-1111-4111-8111-111111111111\n11111111-1111-4111-8111-111111111111 ${switchedAt}\n`,
+    );
+    const output = execFileSync("bash", ["-c", `source "$0"; session_usage_aggregate`, SCRIPT_PATH], {
+      encoding: "utf-8",
+      input: `${credit}\n${plain}\n`,
+      env: { ...process.env, ISSUE_DECK_CLAUDE_CREDIT_STATE_DIR: stateDir },
+    });
+    const byModel = Object.fromEntries(
+      JSON.parse(output).byModel.map((row: { model: string; output: number }) => [row.model, row.output]),
+    );
+    expect(byModel).toEqual({ "api-credit/claude-opus-5": 100, "claude-opus-5": 60 });
+  });
+
   it("キャッシュ書き込みはTTLごとの単価で計算する（5分1.25倍・1時間2.0倍）", () => {
     // Opus 5 は入力 $5/1M。1Mトークンぶんずつ書いたときの差が単価差そのものになる。
     const fiveMinutes = writeTranscript("5m.jsonl", [assistantLine("msg_1", { cache5m: 1_000_000 })]);
