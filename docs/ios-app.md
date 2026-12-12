@@ -223,7 +223,7 @@ subpcにXcodeは無いが、Tailscale SSHでMac（`guchimac-mini`）へ入れる
 3. 書き出しスクリプトは`ios/`をMacへ送り（Mac自身ならその場で）、テストターゲットを`xcodebuild test`で実行する。テストが出力先へ画像と`manifest.json`を書く
 4. ランナーが`POST /api/dispatch/ios-widget-snapshots`へ送り、サーバーがリポジトリぶんの画像（`IosWidgetSnapshot`）を丸ごと置き換える。そのあと`succeeded`を報告する
 
-ジョブの状態はiOS拡張の画面にだけ出す（実行状況パネルの一覧には載せない。チャットの回答と同じ扱い）。ホストがオフライン・pollerが未更新だと`QUEUED`のまま5分で時間切れになり、画面に「実行先へ届きませんでした」と出る。
+ジョブの状態はiOS拡張の画面にだけ出す（実行状況パネルの一覧には載せない。アプリ内AIのCodex実行と同じ扱い）。ホストがオフライン・pollerが未更新だと`QUEUED`のまま5分で時間切れになり、画面に「実行先へ届きませんでした」と出る。
 
 ### 書き出せる範囲
 

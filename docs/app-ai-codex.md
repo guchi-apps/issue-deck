@@ -16,16 +16,15 @@ GPT系へ切り替える。Claudeのトークンが無くても動く。
 - 振り分けの正は`src/lib/claude/request.ts`の`routeAppAi`。共通入口`callClaudeMessages`がGPT系を見たら
   `src/lib/claude/app-ai-codex.ts`の`runAppAiOnCodex`へ渡し、呼び出し元にはClaude形の応答（`content[0].text`）を返す。
   呼び出し元（各機能）はどちらの経路かを意識しない
-- 受け渡しはチャット調査と同じ`CHAT_TURN`ジョブ（[chat.md](chat.md)）。プロンプトと結果は`AppAiCodexRun`に置き、
-  受け口（`src/lib/chat/codex-turn-report.ts`）がジョブIDから`ChatRun`か`AppAiCodexRun`のどちらかを引く。
-  サブPC側は`scripts/run-chat-codex.sh`の単発実行（`mode`無し）で動く
+- 受け渡しは`CHAT_TURN`ジョブ（名前は撤去したチャットの名残。[chat.md](chat.md)）。プロンプトと結果は`AppAiCodexRun`に置き、
+  受け口（`src/lib/chat/codex-turn-report.ts`）がジョブIDから引く。サブPC側は`scripts/run-chat-codex.sh`の単発実行で動く
 - 自由文の機能は`{"text": ...}`1欄のスキーマで包んで受け取り、外してから返す。`output_config`のjson_schemaを
   使う機能はそのスキーマを渡す（Codexの制約に合わせ、全項目required・`additionalProperties: false`へ正規化する。
   任意だった項目はnullを許す）
 - サーバーはDBを1秒おきに見て待つ。上限は呼び出し元の`timeoutMs`（無ければ180秒）。60秒受け取られない
   （`APP_AI_CODEX_CLAIM_WAIT_MS`。`timeoutMs`の方が短ければそちら）・上限を過ぎたときはジョブを取り消し、
   遅れて届いた結果は捨てる
-- **受け取り待ちはチャット調査（30秒）より長い**（#5268）。pollerは重い巡回の途中にも枠外ジョブを取りに行くが、
+- **受け取り待ちは60秒**（#5268。以前は30秒）。pollerは重い巡回の途中にも枠外ジョブを取りに行くが、
   セッションの起動を前景で待つあいだは取れない。30秒では全体レビューのAI推奨が「サブPCがジョブを受け取りません
   でした」で失敗し続けていた（[subpc-dispatch.md](multi-agent/subpc-dispatch.md)「枠外のジョブだけは軽い巡回で取りに行く」）。
   全体レビューのAI推奨は、この失敗と時間切れを記録に固定せず、次に画面を開いたときに作り直す
@@ -46,7 +45,7 @@ GPT系へ切り替える。Claudeのトークンが無くても動く。
    `stepError=image_host_outdated`を書いてジョブを閉じ、画面には「サブPCのチェックアウトを更新してください」が出る。
    能力申告の列は足していない（取得のクエリで判別でき、マイグレーションが要らないため）
 
-メモリに置くのは、チャット調査のセッション（`findChatCodexSession`）と同じく**待ち手と受け口が同じプロセスにいる前提**。
+メモリに置くのは、**待ち手と受け口が同じプロセスにいる前提**。
 再起動でMapが消えたときは待ち手も消えているので、受け口は`request_missing`で断る。サイズの上限は
 `src/lib/claude/image-extract.ts`のもの（1枚5MB・元画像を足した合計base64 20MB）がそのまま効く。
 
@@ -73,7 +72,6 @@ PDFなどの文書入力は未対応
 | 新規アプリの相談（推論側） | Codex CLI | 使える |
 | 全体レビューの判断の推奨（推論側） | Codex CLI（上限90秒） | 使える |
 | iOSウィジェットの見本図（推論側。#6014） | Codex CLI（上限120秒） | 使える |
-| 原因診断（チャット調査） | 既存のCodex経路（#4143） | 使える |
 | 画像からの変更内容の抽出 | Codex CLI（画像は`--image`で添付。#5068） | 使える |
 | モデルの自動選択 | Codexを呼ばずルールで判定（起動ダイアログを待たせないため） | ルール判定で動く |
 | プラン枠メーター（5時間・週間） | Claude固定（Claudeの枠そのものを測るため） | 測れない |

@@ -77,6 +77,6 @@
   取得の仕組みは種別ごとに違うため、`pickAgentUsage`（`start-implementation-dialog.tsx`）のような
   網羅分岐で選ぶ
 
-**アプリ内AI（チャット・Slack・`src/lib/claude/request.ts`の`runtime`）は別の軸**で、ここで言う
+**アプリ内AI（`src/lib/claude/request.ts`の`runtime`）は別の軸**で、ここで言う
 ローカルセッションのエージェントとは独立している（`mode`・`runtime`の`"codex"`は、アプリ内AIを
 サブPCのCodex CLIで動かすかどうか）。

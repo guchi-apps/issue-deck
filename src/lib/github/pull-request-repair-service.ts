@@ -47,12 +47,6 @@ export type PullRequestRepairStarted = {
   maxRounds: number;
 };
 
-export type PullRequestRepairPlan = {
-  ok: true;
-  /** 実行時に先頭から起動する順（conflict → ci → review） */
-  kinds: RepairKind[];
-};
-
 export async function findRepositoryForUser(userId: string, owner: string, repo: string) {
   return db.repository.findFirst({
     where: {
@@ -176,22 +170,6 @@ function toFailure(error: unknown): PullRequestRepairFailure {
     error: "github_api_error",
     message: error instanceof Error ? error.message : String(error),
   };
-}
-
-/** 実行はせず、いま起動したらどの種類が走るかだけを返す（Chatの確認カード用） */
-export async function planPullRequestRepair(
-  repository: Repository,
-  owner: string,
-  repo: string,
-  number: number,
-): Promise<PullRequestRepairPlan | PullRequestRepairFailure> {
-  try {
-    const result = await evaluate(repository, owner, repo, number);
-    if (result.failure) return result.failure;
-    return { ok: true, kinds: result.kinds };
-  } catch (error) {
-    return toFailure(error);
-  }
 }
 
 export async function startPullRequestRepair(

@@ -5,7 +5,7 @@ import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchHostName } from "@/lib/dispatch/dispatch-job";
 
 /**
- * チャット相談のモデル呼び出し（`CHAT_TURN`・#4109）の受け渡し。呼ぶのはサブPCの
+ * アプリ内AIのCodex実行（`CHAT_TURN`・#5067）の受け渡し。呼ぶのはサブPCの
  * `scripts/run-chat-codex.sh`だけで、認証はpollerと同じ`DISPATCH_SECRET`。
  */
 function json(body: unknown, init?: ResponseInit) {
@@ -52,7 +52,6 @@ export async function POST(request: NextRequest) {
     output: typeof payload?.output === "string" ? payload.output : null,
     errorKind: payload?.errorKind,
     usage: payload?.usage,
-    timing: payload?.timing,
   });
   if (!result.ok) return json({ error: result.error }, { status: result.status });
   return json({ ok: true });

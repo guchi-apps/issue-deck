@@ -226,11 +226,6 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
         : undefined,
     },
     {
-      group: "アプリ内AI", name: "原因診断（チャット調査）", location: appAiLocation(settings.appAiModelReasoning),
-      agent: appAiAgent(settings.appAiModelReasoning), model: appAiModelLabel(settings.appAiModelReasoning), source: "アプリ内AI（推論）設定", sourceId: "app-ai-settings",
-      note: appAiProvider(settings.appAiModelReasoning) === "openai" ? "GPT系はOpenAI APIを使わず、DeskMiniのCodex CLI（ChatGPTサブスク枠）で実行します。" : undefined,
-    },
-    {
       group: "アプリ内AI", name: "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図", location: appAiLocation(settings.appAiModelReasoning),
       agent: appAiAgent(settings.appAiModelReasoning), model: appAiModelLabel(settings.appAiModelReasoning), source: "アプリ内AI（推論）設定", sourceId: "app-ai-settings",
       note: appAiProvider(settings.appAiModelReasoning) === "openai" ? CODEX_APP_AI_NOTE : undefined,
@@ -435,7 +430,6 @@ export function resolveProviderFlowRows(
       step: "アプリ内AI",
       entries: [
         entry(find("要約・検索・文章整理・Issue作成補助・手作業アシスタント"), overrides.appAiModel ? "override" : "provider", "要約・検索・文章整理"),
-        entry(find("原因診断（チャット調査）"), overrides.appAiModelReasoning ? "override" : "provider", "原因診断（チャット）"),
         entry(find("新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図"), overrides.appAiModelReasoning ? "override" : "provider", "新規アプリ相談・修正提案・判断の推奨・見本図"),
       ],
       sourceId: "app-ai-settings",

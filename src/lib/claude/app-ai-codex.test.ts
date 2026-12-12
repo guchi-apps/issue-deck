@@ -67,7 +67,6 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-import { CHAT_TURN_CLAIM_WAIT_MS } from "@/lib/chat/codex-turn-common";
 import {
   APP_AI_CODEX_CLAIM_WAIT_MS,
   AppAiCodexError,
@@ -246,7 +245,7 @@ describe("CHAT_TURNジョブでDeskMiniのCodex CLIへ投げる（#5067）", () 
     expect(state.jobs.get("job1")?.status).toBe("CANCELED");
   });
 
-  it("受け取り待ちはチャット調査の30秒より長く、45秒後に受け取られても結果を返す（#5268）", async () => {
+  it("受け取り待ちは30秒より長く、45秒後に受け取られても結果を返す（#5268）", async () => {
     const startedAt = clockNow;
     state.onPoll = (jobId, run) => {
       const job = state.jobs.get(jobId);
@@ -257,7 +256,7 @@ describe("CHAT_TURNジョブでDeskMiniのCodex CLIへ投げる（#5067）", () 
     };
     const result = await runAppAiOnCodex({ feature: "release_review_recommend", model: "gpt-6-luna", body: summaryBody, sleep, clock });
     expect(result.text).toBe("受け取りました");
-    expect(APP_AI_CODEX_CLAIM_WAIT_MS).toBeGreaterThan(CHAT_TURN_CLAIM_WAIT_MS);
+    expect(APP_AI_CODEX_CLAIM_WAIT_MS).toBeGreaterThan(30_000);
   });
 
   it("受け取り待ちは全体の上限を超えない", async () => {

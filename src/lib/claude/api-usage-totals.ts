@@ -23,6 +23,7 @@ export const CLAUDE_API_FEATURES = [
   { key: "model_pick", label: "モデルの自動選択" },
   { key: "plan_review_pick", label: "計画レビューの採否判定" },
   { key: "new_app_consult", label: "新規アプリの相談" },
+  // チャットは撤去した（#6224）。過去の利用実績の表示に残す
   { key: "chat_investigation", label: "チャットの調査" },
   { key: "privacy_check", label: "公開情報の点検" },
   // プラン枠の取得（`usage.ts`）自体もわずかにプラン枠を消費する。見えないところで減るのを

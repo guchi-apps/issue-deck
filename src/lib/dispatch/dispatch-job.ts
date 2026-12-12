@@ -868,7 +868,7 @@ export type DispatchHostView = {
   releaseReviewCapable?: boolean | null;
   releaseFixCapable?: boolean | null;
   /**
-   * チャット相談のモデル呼び出し（`CHAT_TURN`・#4109）をCodex CLIで実行できるか。
+   * アプリ内AIのCodex実行（`CHAT_TURN`・#4109・#5067）ができるか。
    * **`null`は「できない」**（古いpollerへ配ると未知の種別として`failed`になり、回答が必ず失敗する）
    */
   chatCodexCapable: boolean | null;
@@ -1062,9 +1062,9 @@ export const SELF_UPDATE_REPOSITORY = "guchi-apps/issue-deck";
 export const SELF_UPDATE_ISSUE_NUMBER = 0;
 
 /**
- * チャット相談のモデル呼び出し（`CHAT_TURN`・#4109）が使う埋め草。**Issueに紐づかない**
+ * アプリ内AIのCodex実行（`CHAT_TURN`・#4109・#5067）が使う埋め草。**Issueに紐づかない**
  * （番号の無い相談もある）ので、`SELF_UPDATE`と同じくissue-deck自身と0を置く。
- * 活性キーは`chat-turn:<ChatRun.id>`で、1つの回答待ちにつき未完了のジョブは1件まで。
+ * 活性キーは`chat-turn:<AppAiCodexRun.id>`で、1つの回答待ちにつき未完了のジョブは1件まで。
  */
 export const CHAT_TURN_REPOSITORY = SELF_UPDATE_REPOSITORY;
 export const CHAT_TURN_ISSUE_NUMBER = 0;
@@ -1296,7 +1296,7 @@ export function describeDispatchJobKind(kind: DispatchJobKind): string {
     case "RELEASE_FIX":
       return "リリース自動修正";
     case "CHAT_TURN":
-      return "チャットの回答";
+      return "アプリ内AI";
     case "REMOTE_SESSION":
       return "リモートセッション";
     case "REMOTE_SESSION_KILL":
