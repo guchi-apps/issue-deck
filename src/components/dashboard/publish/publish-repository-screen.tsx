@@ -339,6 +339,15 @@ function ActivePublication({
         owner={journey.owner}
         attention={journey.attention}
         next={journey.next}
+        link={
+          publication.pullRequestNumber === null
+            ? undefined
+            : {
+                href: `https://github.com/${repositoryFullName}/pull/${publication.pullRequestNumber}`,
+                reference: { repositoryFullName, number: publication.pullRequestNumber, kind: "pull" },
+                label: `本番PR #${publication.pullRequestNumber}の詳細を開く`,
+              }
+        }
         actions={
           (confirm || !publication.merged) && (
             <>

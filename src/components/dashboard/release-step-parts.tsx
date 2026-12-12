@@ -1,6 +1,8 @@
-import { CircleHelp, Loader2, Stamp } from "lucide-react";
+import { ChevronRight, CircleHelp, Loader2, Stamp } from "lucide-react";
 import type React from "react";
+import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import { formatMonthDayTime } from "@/lib/format-date-time";
+import type { GithubReference } from "@/lib/github-reference";
 import {
   JOURNEY_STATE_TEXT,
   type JourneyAttention,
@@ -207,8 +209,11 @@ export function NowBox({
   stale = false,
   actions,
   footer,
+  link,
   testId,
 }: {
+  /** 指定すると「いま・担当・次」の部分を押してPRの詳細を重ねて開ける（#6261）。操作ボタンは含めない */
+  link?: { href: string; reference: GithubReference; label: string };
   headline: { label: string; tone: JourneyTone } | null;
   /** 見出しの下の補足 */
   note?: string | null;
@@ -223,6 +228,37 @@ export function NowBox({
   footer?: React.ReactNode;
   testId: string;
 }) {
+  const summary = (
+    <dl className="grid min-w-0 grid-cols-[3.6em_minmax(0,1fr)] gap-x-2 gap-y-0.5">
+      <dt className="text-muted-foreground">いま</dt>
+      <dd className="min-w-0">
+        {headline ? (
+          <span className={cn("inline-flex min-w-0 items-start gap-1 break-words", TONE_CLASS[headline.tone])}>
+            <span className="pt-[3px]">
+              <ToneIcon tone={headline.tone} attention={attention} />
+            </span>
+            <span>{headline.label}</span>
+          </span>
+        ) : (
+          <span className="text-muted-foreground">動いている工程はありません</span>
+        )}
+        {note && (
+          <span role={noteRole} className="block whitespace-pre-wrap break-words text-muted-foreground">
+            {note}
+          </span>
+        )}
+        {others.length > 0 && <span className="block break-words text-muted-foreground">並行して: {others.join("・")}</span>}
+      </dd>
+      <dt className="text-muted-foreground">担当</dt>
+      <dd>{owner === "none" ? <span className="text-muted-foreground">—</span> : <JourneyOwnerChip owner={owner} attention={attention} />}</dd>
+      {next && (
+        <>
+          <dt className="text-muted-foreground">次</dt>
+          <dd className="min-w-0 break-words">{next}</dd>
+        </>
+      )}
+    </dl>
+  );
   return (
     <div
       className={cn(
@@ -231,35 +267,20 @@ export function NowBox({
       )}
       data-testid={testId}
     >
-      <dl className="grid min-w-0 grid-cols-[3.6em_minmax(0,1fr)] gap-x-2 gap-y-0.5">
-        <dt className="text-muted-foreground">いま</dt>
-        <dd className="min-w-0">
-          {headline ? (
-            <span className={cn("inline-flex min-w-0 items-start gap-1 break-words", TONE_CLASS[headline.tone])}>
-              <span className="pt-[3px]">
-                <ToneIcon tone={headline.tone} attention={attention} />
-              </span>
-              <span>{headline.label}</span>
-            </span>
-          ) : (
-            <span className="text-muted-foreground">動いている工程はありません</span>
-          )}
-          {note && (
-            <span role={noteRole} className="block whitespace-pre-wrap break-words text-muted-foreground">
-              {note}
-            </span>
-          )}
-          {others.length > 0 && <span className="block break-words text-muted-foreground">並行して: {others.join("・")}</span>}
-        </dd>
-        <dt className="text-muted-foreground">担当</dt>
-        <dd>{owner === "none" ? <span className="text-muted-foreground">—</span> : <JourneyOwnerChip owner={owner} attention={attention} />}</dd>
-        {next && (
-          <>
-            <dt className="text-muted-foreground">次</dt>
-            <dd className="min-w-0 break-words">{next}</dd>
-          </>
-        )}
-      </dl>
+      {link ? (
+        <GithubReferenceLink
+          href={link.href}
+          reference={link.reference}
+          overlay
+          className="-mx-1 flex min-w-0 items-center gap-2 rounded px-1 hover:bg-muted/60"
+        >
+          <span className="sr-only">{link.label}</span>
+          <div className="min-w-0 flex-1">{summary}</div>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </GithubReferenceLink>
+      ) : (
+        summary
+      )}
       {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
       {footer}
     </div>
