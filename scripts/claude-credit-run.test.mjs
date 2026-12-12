@@ -164,11 +164,25 @@ describe("claude-credit-run.sh", () => {
       expect(sessionLines()).toHaveLength(1);
     });
 
-    it("再開の予算も1回目の費用を引く", () => {
+    it("再開の予算は1回目の費用を引き、累計に含まれる費用はファイルへ残さない", () => {
       setKey();
-      const result = run({ FAKE_COST: "1.5", FAKE_TRANSCRIPT: progressed }, ["--max-budget-usd", "10"]);
+      const spent = path.join(dir, "spent");
+      const result = run(
+        { FAKE_COST: "1.5", FAKE_TRANSCRIPT: progressed, CLAUDE_CREDIT_SPENT_FILE: spent },
+        ["--max-budget-usd", "10"],
+      );
       expect(result.status).toBe(0);
       expect(calls()[1]).toMatch(/--resume \S+ -p --max-budget-usd 8\.5000$/);
+      expect(existsSync(spent)).toBe(false);
+    });
+
+    it("APIエラーの行しか無い転記は、進捗が無いので最初からやり直す", () => {
+      setKey();
+      run({
+        FAKE_ERROR: "Credit balance is too low",
+        FAKE_TRANSCRIPT: '{"type":"assistant","isApiErrorMessage":true,"message":{"model":"<synthetic>"}}',
+      });
+      expect(calls()[1]).toBe("sub|prompt|-p");
     });
   });
 
