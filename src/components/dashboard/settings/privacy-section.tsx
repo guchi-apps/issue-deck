@@ -39,6 +39,22 @@ type Finding = {
   detectedAt: string;
 };
 
+/** コミットで見つかった該当（#6213） */
+type CommitFinding = {
+  id: string;
+  repositoryFullName: string;
+  commitSha: string;
+  location: string;
+  line: number;
+  category: string;
+  excerpt: string;
+  status: FindingStatus;
+  source: string;
+  detectedAt: string;
+};
+
+const COMMIT_MESSAGE_LOCATION = "message";
+
 const STATUS_TABS: { key: FindingStatus; label: string }[] = [
   { key: "open", label: "要確認" },
   { key: "dismissed", label: "問題なし" },
@@ -58,6 +74,8 @@ const TERM_ERRORS: Record<string, string> = {
  *   一覧には伏せ字（先頭1文字＋●）だけを返す
  * - **一括点検**: 公開リポジトリの既存のIssue・コメントを、リポジトリごとに区切りながら点検する
  * - **見つかったもの**: Webhook（新規・編集）と一括点検で見つかった該当。GitHubへは何も書かない
+ * - **コミット**: ホストのpre-pushフックで止めたものと、履歴の一括点検（ホストのスクリプト）で
+ *   見つかったもの（#6213）。「問題なし」にすると、作り直したコミットでもpushを止めなくなる
  */
 export function PrivacySection({
   repositories,
@@ -74,6 +92,7 @@ export function PrivacySection({
 
   const [tab, setTab] = useState<FindingStatus>("open");
   const [findings, setFindings] = useState<Finding[] | null>(null);
+  const [commitFindings, setCommitFindings] = useState<CommitFinding[]>([]);
   const [counts, setCounts] = useState<Partial<Record<FindingStatus, number>>>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -94,8 +113,13 @@ export function PrivacySection({
       setError("一覧を読み込めませんでした");
       return;
     }
-    const data = (await res.json()) as { findings: Finding[]; counts: Partial<Record<FindingStatus, number>> };
+    const data = (await res.json()) as {
+      findings: Finding[];
+      commitFindings?: CommitFinding[];
+      counts: Partial<Record<FindingStatus, number>>;
+    };
     setFindings(data.findings);
+    setCommitFindings(data.commitFindings ?? []);
     setCounts(data.counts);
     setError(null);
   }, []);
@@ -137,11 +161,11 @@ export function PrivacySection({
     if (res.ok) await loadTerms();
   }
 
-  async function setFindingStatus(id: string, status: "open" | "dismissed") {
+  async function setFindingStatus(id: string, status: FindingStatus, kind?: "commit") {
     const res = await fetch("/api/privacy/findings", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id, status }),
+      body: JSON.stringify({ id, status, kind }),
     });
     if (res.ok) await loadFindings(tab);
   }
@@ -156,28 +180,33 @@ export function PrivacySection({
       let issues = 0;
       let comments = 0;
       setScan({ index, total: publicRepositories.length, repository: repository.fullName, issues, comments });
-      while (!cancelScanRef.current) {
-        const res = await fetch("/api/privacy/scan", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ repositoryFullName: repository.fullName, cursor }),
-        });
-        if (!res.ok) {
-          failed += 1;
-          break;
+      // 通信例外・壊れた応答でも抜けないと、点検中の表示が戻らなくなる（#6222）
+      try {
+        while (!cancelScanRef.current) {
+          const res = await fetch("/api/privacy/scan", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ repositoryFullName: repository.fullName, cursor }),
+          });
+          if (!res.ok) {
+            failed += 1;
+            break;
+          }
+          const step = (await res.json()) as {
+            scannedIssues: number;
+            scannedComments: number;
+            opened: number;
+            next: unknown;
+          };
+          issues += step.scannedIssues;
+          comments += step.scannedComments;
+          opened += step.opened;
+          setScan({ index, total: publicRepositories.length, repository: repository.fullName, issues, comments });
+          if (!step.next) break;
+          cursor = step.next;
         }
-        const step = (await res.json()) as {
-          scannedIssues: number;
-          scannedComments: number;
-          opened: number;
-          next: unknown;
-        };
-        issues += step.scannedIssues;
-        comments += step.scannedComments;
-        opened += step.opened;
-        setScan({ index, total: publicRepositories.length, repository: repository.fullName, issues, comments });
-        if (!step.next) break;
-        cursor = step.next;
+      } catch {
+        failed += 1;
       }
       if (cancelScanRef.current) break;
     }
@@ -287,6 +316,9 @@ export function PrivacySection({
         <p className="text-xs text-muted-foreground">
           GitHubは編集前の本文を「編集履歴」として公開し続けます。本文を直したあとは、GitHubのIssueで「edited」から該当の版を削除するか、Issueごと削除してください。
         </p>
+        <p className="text-xs text-muted-foreground">
+          コミットは、ホストのpushの前の点検（止めたもの）と履歴の一括点検で見つかったものです。pushしていないコミットは作り直せば公開されません。公開済みのコミットは追いコミットでは消えません。誤検知は「問題なし」にすると、次からpushを止めません。
+        </p>
         <div className="flex gap-1" role="tablist">
           {STATUS_TABS.map((item) => (
             <button
@@ -306,7 +338,7 @@ export function PrivacySection({
           ))}
         </div>
         {error && <p className="text-xs text-destructive">{error}</p>}
-        {findings !== null && findings.length === 0 && (
+        {findings !== null && findings.length === 0 && commitFindings.length === 0 && (
           <p className="text-xs text-muted-foreground">ありません</p>
         )}
         <ul className="flex flex-col gap-2">
@@ -352,6 +384,51 @@ export function PrivacySection({
                       要確認へ戻す
                     </Button>
                   )
+                )}
+              </div>
+            </li>
+          ))}
+          {commitFindings.map((finding) => (
+            <li key={finding.id} className="flex flex-col gap-1.5 rounded-md border p-2.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                <a
+                  href={`https://github.com/${finding.repositoryFullName}/commit/${finding.commitSha}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-medium hover:underline"
+                >
+                  {finding.repositoryFullName}@{finding.commitSha.slice(0, 7)}
+                  <ExternalLink className="size-3" />
+                </a>
+                <span className="break-all text-muted-foreground">
+                  {finding.location === COMMIT_MESSAGE_LOCATION
+                    ? `コミットメッセージ ${finding.line}行目`
+                    : `${finding.location}:${finding.line}`}
+                </span>
+                <span className="text-muted-foreground">
+                  {formatDateTime(finding.detectedAt)}・{finding.source === "push" ? "pushを止めた" : "履歴の点検"}
+                </span>
+              </div>
+              <p className="text-xs break-all">
+                <span className="mr-1.5 rounded bg-amber-100 px-1 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
+                  {privacyTermCategoryLabel(finding.category)}
+                </span>
+                {finding.excerpt}
+              </p>
+              <div className="flex gap-2">
+                {finding.status === "open" ? (
+                  <>
+                    <Button size="sm" variant="outline" onClick={() => void setFindingStatus(finding.id, "dismissed", "commit")}>
+                      問題なし
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => void setFindingStatus(finding.id, "resolved", "commit")}>
+                      直した
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={() => void setFindingStatus(finding.id, "open", "commit")}>
+                    要確認へ戻す
+                  </Button>
                 )}
               </div>
             </li>

@@ -55,8 +55,8 @@ type Normalized = {
   ends: number[];
 };
 
-function normalizeChar(char: string): string {
-  const folded = char.normalize("NFKC").toLowerCase();
+function normalizeChar(cluster: string): string {
+  const folded = cluster.normalize("NFKC").toLowerCase();
   let out = "";
   for (const c of folded) {
     const code = c.codePointAt(0) ?? 0;
@@ -66,14 +66,26 @@ function normalizeChar(char: string): string {
   return out;
 }
 
+/**
+ * 直前の文字とまとめて正規化するもの（半角の濁点・半濁点と結合文字）。
+ * 1文字ずつNFKCをかけると「ｸﾞ」が「く」＋結合濁点の2文字になり、全角の「ぐ」に当たらない
+ */
+const TRAILING_MARK = /[\p{M}ﾞﾟ]/u;
+
 function normalizeWithMap(text: string): Normalized {
   const result: Normalized = { text: "", starts: [], ends: [] };
+  const chars = [...text];
   let index = 0;
-  for (const char of text) {
+  for (let i = 0; i < chars.length; i++) {
     const start = index;
-    index += char.length;
-    if (SKIP_CHARS.test(char)) continue;
-    for (const c of normalizeChar(char)) {
+    let cluster = chars[i];
+    index += cluster.length;
+    if (SKIP_CHARS.test(cluster)) continue;
+    while (i + 1 < chars.length && TRAILING_MARK.test(chars[i + 1])) {
+      cluster += chars[++i];
+      index += chars[i].length;
+    }
+    for (const c of normalizeChar(cluster)) {
       if (SKIP_CHARS.test(c)) continue;
       result.text += c;
       result.starts.push(start);
