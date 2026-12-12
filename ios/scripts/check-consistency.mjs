@@ -91,13 +91,13 @@ export function checkConsistency() {
       problems.push(`${file} にKeychain共有グループがありません`);
     }
   }
-  for (const path of ["api/share/repositories", "api/share/issues", "api/issues/images"]) {
+  for (const path of ["api/share/repositories", "api/share/issues", "api/share/privacy-check", "api/issues/images"]) {
     if (!shareDraft.includes(`"${path}"`)) problems.push(`ShareDraft.swift が ${path} を呼んでいません`);
   }
   if (!read("ios/IssueDeck/ShareSessionIssuer.swift").includes("/api/share/token")) {
     problems.push("ShareSessionIssuer.swift が /api/share/token を呼んでいません");
   }
-  for (const route of ["token", "repositories", "issues"]) {
+  for (const route of ["token", "repositories", "issues", "privacy-check"]) {
     read(`src/app/api/share/${route}/route.ts`);
   }
 

@@ -8,6 +8,7 @@
 | 経路 | いつ | 結果の出し方 |
 | --- | --- | --- |
 | 起票前の点検 | Issue作成ダイアログで入力が止まってから1.2秒後（公開リポジトリのみ） | ダイアログ内の警告。**作成は止めない** |
+| 起票前の点検（共有画面。#6214） | iOSの共有画面で「作成」を押したとき（公開リポジトリのみ。`POST /api/share/privacy-check`） | 該当すれば作らずに警告を出し、ボタンを「このまま作成」に変える。直して押すと点検し直す。点検に失敗したときはそのまま作る |
 | 投稿時の点検 | Webhook（`issues`の`opened`/`edited`、`issue_comment`の`created`/`edited`） | `PrivacyFinding`に記録し、新しく要確認になったらPush通知（種類`privacy`） |
 | 一括点検 | 設定画面の「点検を始める」 | 同じ一覧に出す（Push通知はしない） |
 
@@ -77,4 +78,5 @@ cd ~/apps/issue-deck && scripts/install-privacy-git-hook.sh --check   # 未設�
 
 - 上の「コミットで通らない経路」の新着コミット（定期走査は別Issue）
 - PR本文（Webhookの`pull_request`を受けていない）。PRの会話のコメントは`issue_comment`で届くので点検する
-- Chatの確認カード・共有画面・iOS拡張での起票前の警告（作成後の投稿時の点検では拾える）
+- Slack起案（Chatの確認カード`confirm_issue`・`confirm_epic`の唯一の利用者。アプリ内チャットは#4743で廃止）の起票前の警告。使っていないため点検を足さず、廃止する（#6224）。作成後の投稿時の点検では拾える
+- リモートセッション（Claude Codeアプリでの会話からの`gh issue create`）の起票前の警告（#6225）。作成後の投稿時の点検では拾える

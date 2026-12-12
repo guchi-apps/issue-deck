@@ -4939,7 +4939,7 @@ Discordに貼るURLは従来の`/dashboard?issue=…`・`?pr=…`のまま（#50
 
 公開リポジトリのIssue・コメントへ勤務先などの伏せたい情報が載っていないかを、起票前・投稿時（Webhook）・一括で点検する。設計と守っていることは[privacy-guard.md](privacy-guard.md)。
 
-- `src/lib/privacy/match.ts`: 語の照合・伏せ字・手掛かり語（純関数）。`check.ts`: 語の復号・Jevの判定・`PrivacyFinding`への記録・Push通知。`scan.ts`: 一括点検を1歩ずつ進める
-- API: `/api/privacy/terms`（語のCRUD。一覧は伏せ字だけ）・`/api/privacy/check`（起票前）・`/api/privacy/findings`（一覧・問題なし）・`/api/privacy/scan`（一括点検）
+- `src/lib/privacy/match.ts`: 語の照合・伏せ字・手掛かり語（純関数）。`check.ts`: 語の復号・Jevの判定・`PrivacyFinding`への記録・Push通知。`scan.ts`: 一括点検を1歩ずつ進める。`precheck.ts`: 起票前の点検の共通部分（対象リポジトリの公開判定＋点検）
+- API: `/api/privacy/terms`（語のCRUD。一覧は伏せ字だけ）・`/api/privacy/check`（起票前）・`/api/share/privacy-check`（iOSの共有画面の起票前。共有トークン。#6214）・`/api/privacy/findings`（一覧・問題なし）・`/api/privacy/scan`（一括点検）
 - Webhook（`src/app/api/webhooks/github/route.ts`）は取り込みの後に`after()`で点検する。**登録した語はGitHub・ログ・通知の本文へ出さない**
 - コミット（#6213）: ホストのpre-push（`scripts/git-hooks/privacy-pre-push.sh`。`scripts/install-privacy-git-hook.sh`が`core.hooksPath`で全リポジトリへ効かせる）と履歴の一括点検（`scripts/privacy-scan-git-history.sh`）が`git log -p`を`/api/dispatch/privacy/inspect-commits`（`DISPATCH_SECRET`）へ送る。解析は`git-log.ts`、照合・`PrivacyCommitFinding`への記録・通知は`commit-scan.ts`。**語はホストへ返さない**（場所と伏せ字だけ）
