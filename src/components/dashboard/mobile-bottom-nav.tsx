@@ -1,6 +1,6 @@
 "use client";
 
-import { Gauge, GitBranch, History, Home, Plus } from "lucide-react";
+import { GitBranch, History, Home, Plus, TerminalSquare } from "lucide-react";
 
 import { NotificationBadge } from "@/components/dashboard/notification-content";
 import { useNotificationState } from "@/components/dashboard/notification-state";
@@ -19,10 +19,9 @@ import { cn } from "@/lib/utils";
 // 設定はホームのヘッダー右上（`mobile-home-screen.tsx`の歯車）へ移した。
 // `mscreen=settings`のURLはそのまま生きている。
 //
-// **「AI使用量」は#2631で足した。** AI使用量はスマホで一番見たいものが、ホームのメニューから
-// 1段掘らないと開けない状態だった。あわせてホームのメニューからは外し（#2504で置いた行）、
-// 押す場所を1か所に保っている——2か所に置くと、どちらを押しても同じ画面が開くのに導線だけが
-// 増える。
+// **4枠目は「リモート」（リモートセッション。#6249）。** #2631からあった「AI使用量」と入れ替えた。
+// AI使用量はヘッダーの使用量メーター（`claude-usage-gauge.tsx`）から開く。ラベルは画面名
+// （「リモートセッション」）だと枠に収まらないので短くしている。
 //
 // **「Issue」（id=`repos`。リポジトリ一覧）と「PR」は#2724で外した。** どちらも押す頻度が
 // 低く、5枠で1枠78pxまで詰まっていた枠を3枠＝131pxへ戻す。**開く先の画面は消していない**——
@@ -36,13 +35,13 @@ import { cn } from "@/lib/utils";
 // で、developへのマージ待ち→本番へ出た結果、というリリース周りの導線を隣り合わせにする。
 // **ラベルは画面名（「リリース履歴」）ではなく「リリース」**——4枠になって1枠98pxまで詰まり、
 // 6文字だと枠いっぱいで隣と接する。画面のタイトルとPCの左メニューは「リリース履歴」のまま。
-// AI使用量と同じく、ホームのメニューからは外して押す場所を1か所に保っている
+// ホームのメニューからは外して押す場所を1か所に保っている
 // （`mobile-home-screen.tsx`）。
 const items = [
   { id: "home", label: "ホーム", icon: Home },
   { id: "flow", label: "公開", icon: GitBranch },
   { id: "release-history", label: "リリース履歴", icon: History },
-  { id: "usage", label: "AI使用量", icon: Gauge },
+  { id: "remote-sessions", label: "リモート", icon: TerminalSquare },
 ] as const;
 
 export type MobileBottomNavTab = (typeof items)[number]["id"];
@@ -79,9 +78,9 @@ type MobileBottomNavViewProps = {
   onCreateIssue?: () => void;
   /** 中央の「+」を長押ししたとき（リモートセッション。#5990） */
   onOpenRemoteSessions?: () => void;
-  /** 起動中のリモートセッションの本数（#4991）。0・未取得ならバッジを出さない */
+  /** 起動中のリモートセッションの本数（#4991）。「リモート」タブに重ねる（#6249）。0・未取得ならバッジを出さない */
   remoteSessionCount?: number | null;
-  /** 「+」を押せなくする画面（設定・リモートセッション。#4030・#4743） */
+  /** 「+」を押せなくする画面（設定） */
   createDisabled?: boolean;
 };
 
@@ -137,6 +136,7 @@ export function MobileBottomNavView({
   const pendingLabel = `手が要るもの: ${describeReleaseNeedsUser(needsUser)}`;
   const uncheckedCount = releaseUncheckedCount ?? 0;
   const waitingCount = checkUserCount ?? 0;
+  const sessionCount = remoteSessionCount ?? 0;
 
   return (
     <nav
@@ -150,7 +150,9 @@ export function MobileBottomNavView({
         // ホーム画面の「要確認」と同じ数（#3080・#5434）。どの画面にいても見落とさないため
         const showsCheckUserBadge = id === "home" && waitingCount > 0;
         const showsStateMark = id === "flow" && releaseState !== "ready";
-        const showsBadge = showsMergePendingBadge || showsUncheckedBadge || showsCheckUserBadge || showsStateMark;
+        const showsSessionBadge = id === "remote-sessions" && sessionCount > 0;
+        const showsBadge =
+          showsMergePendingBadge || showsUncheckedBadge || showsCheckUserBadge || showsStateMark || showsSessionBadge;
         const badgeLabel = showsStateMark
           ? releaseState === "failed"
             ? "リリース状況を取得できません"
@@ -159,6 +161,8 @@ export function MobileBottomNavView({
           ? `要確認が${waitingCount}件あります`
           : showsMergePendingBadge
             ? pendingLabel
+            : showsSessionBadge
+              ? `起動中のリモートセッションが${sessionCount}件あります`
             : `未確認のリリースが${uncheckedCount}件あります`;
 
         const tab = (
@@ -211,6 +215,12 @@ export function MobileBottomNavView({
               {showsUncheckedBadge && (
                 <NotificationBadge count={uncheckedCount} hasError={false} className="-top-1.5 -right-2.5" />
               )}
+              {/* 人の対応を待つ件数（橙）と分けて、稼働中の本数は緑にする */}
+              {showsSessionBadge && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-4.5 rounded-full bg-emerald-600 px-1 text-center text-[11px] leading-4.5 text-white">
+                  {sessionCount}
+                </span>
+              )}
             </span>
             {label}
           </button>
@@ -224,7 +234,6 @@ export function MobileBottomNavView({
             disabled={createDisabled}
             onCreateIssue={onCreateIssue}
             onOpenRemoteSessions={onOpenRemoteSessions}
-            remoteSessionCount={remoteSessionCount}
           />,
           tab,
         ];
@@ -237,15 +246,12 @@ function CreateButton({
   disabled,
   onCreateIssue,
   onOpenRemoteSessions,
-  remoteSessionCount,
 }: {
   disabled: boolean;
   onCreateIssue?: () => void;
   onOpenRemoteSessions?: () => void;
-  remoteSessionCount: number | null;
 }) {
   const { pressing, handlers } = useLongPress({ onPress: onCreateIssue, onLongPress: onOpenRemoteSessions });
-  const sessionCount = remoteSessionCount ?? 0;
 
   return (
     <div className="flex w-16 shrink-0 justify-center">
@@ -253,7 +259,7 @@ function CreateButton({
         type="button"
         {...handlers}
         disabled={disabled}
-        aria-label={`新しいIssueを作成（長押しでリモートセッション${sessionCount > 0 ? `。起動中${sessionCount}件` : ""}）`}
+        aria-label="新しいIssueを作成（長押しでリモートセッション）"
         // 長押しでiOSの文字選択・吹き出しが出ないようにする
         className={cn(
           "relative flex size-13 touch-manipulation items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform select-none [-webkit-touch-callout:none] disabled:opacity-35",
@@ -272,11 +278,6 @@ function CreateButton({
               style={{ animationDuration: `${LONG_PRESS_MS}ms` }}
             />
           </svg>
-        )}
-        {sessionCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-4.5 rounded-full bg-emerald-600 px-1 text-center text-[11px] leading-4.5 text-white">
-            {sessionCount}
-          </span>
         )}
       </button>
     </div>
