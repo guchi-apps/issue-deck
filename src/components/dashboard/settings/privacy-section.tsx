@@ -406,7 +406,7 @@ export function PrivacySection({
                     : `${finding.location}:${finding.line}`}
                 </span>
                 <span className="text-muted-foreground">
-                  {formatDateTime(finding.detectedAt)}・{finding.source === "push" ? "pushを止めた" : "履歴の点検"}
+                  {formatDateTime(finding.detectedAt)}・{finding.source === "push" ? "pushを止めた" : finding.source === "watch" ? "新着の点検" : "履歴の点検"}
                 </span>
               </div>
               <p className="text-xs break-all">
