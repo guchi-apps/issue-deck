@@ -380,6 +380,7 @@ describe("SidebarNav", () => {
       "iOS拡張",
       "コードレビュー",
       "Issue：未着手",
+      "Issue：依存待ち",
       "予約実行",
       "Issue：実行中",
       "PR：検証中",

@@ -11,6 +11,7 @@ import {
 } from "@/components/dashboard/check-user-toast-viewport";
 import { CreateIssueDialog } from "@/components/dashboard/create-issue-dialog";
 import { BulkCreateCodeReviewIssuesDialog } from "@/components/dashboard/bulk-create-code-review-issues-dialog";
+import { selectDependencyWaitingIssueIds } from "@/lib/dispatch/dependency-wait";
 import type { AppSettingsValues } from "@/components/dashboard/settings/execution-settings-section";
 import { SettingsDialog } from "@/components/dashboard/settings/settings-dialog";
 import type { SettingsSectionKey } from "@/components/dashboard/settings/settings-sections";
@@ -966,6 +967,12 @@ export function IssueDeckShell({
    * 押し忘れて置きっぱなしになっているのは自動で片付かない（60分は動き続け、その間
    * サブPCのメモリを占める）ので、確認環境の画面を開いていなくても気付けるようにする。
    */
+  // 依存待ち中のIssue（#6254）。件数と一覧が同じ集合を読み、「未着手」から除いて
+  // 「依存待ち」へ出す。非表示リポジトリの一覧からも引くので全Issueから求める
+  const dependencyWaitingIssueIds = useMemo(
+    () => selectDependencyWaitingIssueIds(allIssues, dispatch.dependencyWaits),
+    [allIssues, dispatch.dependencyWaits],
+  );
   const previewRunning = dispatch.hosts.some((host) => host.preview !== null);
   // セッションの報告がどれだけ古いかを見るための現在時刻（`isSessionActivelyWorking`）。
   // **間隔は既定より粗い1分**——判定の境目は5分（`SESSION_ACTIVITY_STALE_MS`）なので分解能は
@@ -1114,7 +1121,13 @@ export function IssueDeckShell({
   );
 
   const filteredIssues = useMemo(() => {
-    const byView = filterIssuesByView(viewFilteredIssues, filters.view, currentUserLogin, issues);
+    const byView = filterIssuesByView(
+      viewFilteredIssues,
+      filters.view,
+      currentUserLogin,
+      issues,
+      dependencyWaitingIssueIds,
+    );
     const scoped =
       filters.view === "not-started" && reservedIssueIdsToHide
         ? byView.filter((issue) => !reservedIssueIdsToHide.has(issue.id))
@@ -1136,6 +1149,7 @@ export function IssueDeckShell({
     currentUserLogin,
     planReviewCreatingIssueIds,
     reservedIssueIdsToHide,
+    dependencyWaitingIssueIds,
   ]);
 
   // AI検索へ渡す自由語（`label:`等のトークンを除いた残り）。これが空ならボタンを出さない。
@@ -1156,6 +1170,7 @@ export function IssueDeckShell({
         filters.view,
         currentUserLogin,
         issues,
+        dependencyWaitingIssueIds,
       ),
       filters.sort,
       filters.view,
@@ -1169,7 +1184,14 @@ export function IssueDeckShell({
       issueIds,
       droppedCandidateCount: candidates.length - targets.length,
     });
-  }, [aiSearchKeyword, filters, issues, currentUserLogin, requestAiSearch]);
+  }, [
+    aiSearchKeyword,
+    filters,
+    issues,
+    currentUserLogin,
+    requestAiSearch,
+    dependencyWaitingIssueIds,
+  ]);
 
   const clearAiSearch = useCallback(() => {
     setAiSearchResult(null);
@@ -1381,6 +1403,7 @@ export function IssueDeckShell({
         checkUserRunningIssueIds,
         snoozedIssueIds,
         reservedIssueIdsToHide,
+        dependencyWaitingIssueIds,
       ),
     [
       issues,
@@ -1389,6 +1412,7 @@ export function IssueDeckShell({
       checkUserRunningIssueIds,
       snoozedIssueIds,
       reservedIssueIdsToHide,
+      dependencyWaitingIssueIds,
     ],
   );
 
@@ -1404,8 +1428,16 @@ export function IssueDeckShell({
         checkUserRunningIssueIds,
         snoozedIssueIds,
         reservedIssueIdsToHide,
+        dependencyWaitingIssueIds,
       ),
-    [issues, currentUserLogin, checkUserRunningIssueIds, snoozedIssueIds, reservedIssueIdsToHide],
+    [
+      issues,
+      currentUserLogin,
+      checkUserRunningIssueIds,
+      snoozedIssueIds,
+      reservedIssueIdsToHide,
+      dependencyWaitingIssueIds,
+    ],
   );
 
   const pullRequestDetail = usePullRequestDetail(filters.pr);
@@ -1747,6 +1779,7 @@ export function IssueDeckShell({
         issues: issues.map((issue) => ({
           ...issue,
           labels: issue.labels.map((label) => label.name),
+          dependencyWaiting: dependencyWaitingIssueIds.has(issue.id),
         })),
         branchStatuses: branchFlowStatus.branchStatuses,
         deployStatuses: deployStatus.deployStatuses,
@@ -1771,6 +1804,7 @@ export function IssueDeckShell({
       deployStatus.hasFailed,
       deployStatus.failedRepositories,
       prerequisiteReadiness,
+      dependencyWaitingIssueIds,
     ],
   );
 
@@ -2420,6 +2454,7 @@ export function IssueDeckShell({
 
               {mobileScreen.kind === "issues" && (
                 <MobileIssuesScreen
+                  dependencyWaitingIssueIds={dependencyWaitingIssueIds}
                   issues={issues}
                   currentUserLogin={currentUserLogin}
                   labelSummary={labelSummary}
@@ -2533,6 +2568,7 @@ export function IssueDeckShell({
 
               {mobileScreen.kind === "repo-detail" && (
                 <MobileRepoIssuesScreen
+                  dependencyWaitingIssueIds={dependencyWaitingIssueIds}
                   repository={mobileScreen.repository}
                   /* リポジトリ画面はそのリポジトリで絞った一覧なので、非表示にしていても
                      開いた以上は出す（#2279。PCの左メニューで選んだときと同じ扱い） */

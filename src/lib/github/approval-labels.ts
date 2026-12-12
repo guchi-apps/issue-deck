@@ -262,6 +262,11 @@ export type LabelFilterPreset = {
    */
   excludeCodeReviews?: boolean;
   /**
+   * 依存待ち（`SessionDependencyWait`が待ち中のIssue。#6254）の扱い。`only`は待ち中だけに絞り、
+   * `exclude`は待ち中を除く。進捗は`Ready`のままでラベルにも現れないため、専用の条件にしている。
+   */
+  dependencyWait?: "only" | "exclude";
+  /**
    * プリセット選択時に適用するstateフィルター（省略時はstateを変更しない）。
    * `Done`（本番反映済）はマージ完了と同時にissueをcloseする運用（CLAUDE.md）のため、
    * 「直近main反映済み」プリセットはデフォルトのopen絞り込みのままだと該当issueが
@@ -306,6 +311,19 @@ export const LABEL_FILTER_PRESETS: readonly LabelFilterPreset[] = [
     // レビューIssueも同じ理由で除外する（#698）
     excludeCodeReviews: true,
     statuses: ["ready"],
+    // 待っていて手を付けなくてよいものは「依存待ち」へ分ける（#6254）
+    dependencyWait: "exclude",
+  },
+  // 条件は「未着手」と同じで、依存待ちの扱いだけが逆。2つを足すと分ける前の「未着手」になる（#6254）
+  {
+    key: "dependency-wait",
+    label: "依存待ち",
+    labels: [],
+    excludeLabels: [CHECK_USER_LABEL, MANUAL_STEP_LABEL],
+    excludeQuestions: true,
+    excludeCodeReviews: true,
+    statuses: ["ready"],
+    dependencyWait: "only",
   },
   {
     key: "in-progress",

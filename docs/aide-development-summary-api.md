@@ -55,7 +55,8 @@
 
 | 区分 | 件数の単位 | 定義 |
 | --- | --- | --- |
-| `notStarted` | Issue | 画面の「未着手」。保留中・**予約実行に積まれたIssueは除外**（#3822） |
+| `notStarted` | Issue | 画面の「未着手」。保留中・**予約実行に積まれたIssueは除外**（#3822）。依存待ちは`dependencyWait`に分ける（#6254） |
+| `dependencyWait` | Issue | 画面の「依存待ち」。条件は「未着手」と同じで、実装セッションの依存待ち（#4321）が続いているもの |
 | `inProgress` | Issue | 画面の「実行中」（計画・実装・developPR対応）。`byProgress`に進捗別。実際の稼働ジョブ数ではない |
 | `reserved` | 予約・Issue | 未起動（`QUEUED`）の次枠実行の予約。`reservations`とユニークな`issues`、エージェント別は`reservation.byAgent`。`reservation`に有効/無効・5時間枠の状態・起動を妨げる条件（`blockers`）。**枠はメモリ上の最後の値を読むだけで、取得しに行かない** |
 | `checkUser` | Issue・PR | 画面の「ユーザーの確認待ち」。`issues`は**今対応できる数**、`byReason`は`01.check-*`の理由別、`excludedRunning`はエージェント稼働中で除外した数（項目の`reasonCode`は`agent-running`）。`pullRequests`は人のマージ待ちPR。保留中は除外 |
@@ -91,7 +92,7 @@ Issue・PR・ジョブ・予約は別の単位で、区分間で足し合わせ�
 ## 結合試験の確認項目（AIDE#569）
 
 1. 鍵なし401・誤った鍵401・未設定503。`userId`クエリを付けても対象利用者が変わらない。
-2. `totals`が画面の左メニューの件数（未着手・実行中・確認待ち・作業待ち・本番反映待ち）と一致する。
+2. `totals`が画面の左メニューの件数（未着手・依存待ち・実行中・確認待ち・作業待ち・本番反映待ち）と一致する。
 3. `attention.total`と`attentionLimit`の関係（`truncated`・`nextCursor`で続きを引ける）。
 4. PRを取得できないとき`totals.pullRequests`が`null`、`unavailable`に`pullRequests`が出る。
 5. 期間の境界（`to`ちょうどのcloseは含まれず、`from`ちょうどは含まれる）と`timezone`、完了履歴が不足するときの`complete: false`。

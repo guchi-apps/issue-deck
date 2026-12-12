@@ -423,6 +423,29 @@ export function isClosedWaitReviewCandidate(view: Pick<DependencyWaitView, "cond
   );
 }
 
+/** 待ちがまだ続いているか。一覧のバッジ・「依存待ち」ビュー（#6254）が同じ判定を使う */
+export function isActiveDependencyWait(wait: Pick<DependencyWaitView, "status">): boolean {
+  return wait.status !== "RESUMED" && wait.status !== "CANCELLED";
+}
+
+/**
+ * 依存待ち中のIssueのid（#6254）。件数と一覧がこの集合を読み、「未着手」から除いて
+ * 「依存待ち」へ出す。
+ */
+export function selectDependencyWaitingIssueIds(
+  issues: readonly { id: string; repositoryFullName: string; number: number }[],
+  waits: readonly Pick<DependencyWaitView, "repositoryFullName" | "issueNumber" | "status">[],
+): Set<string> {
+  const keys = new Set(
+    waits.filter(isActiveDependencyWait).map((w) => `${w.repositoryFullName}#${w.issueNumber}`),
+  );
+  return new Set(
+    issues
+      .filter((issue) => keys.has(`${issue.repositoryFullName}#${issue.number}`))
+      .map((issue) => issue.id),
+  );
+}
+
 export type DependencyWaitNotice = {
   /** 一覧のバッジ用の短い文言 */
   shortLabel: string;

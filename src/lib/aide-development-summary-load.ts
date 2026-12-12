@@ -5,6 +5,7 @@ import {
   type ReservationRow,
 } from "@/lib/aide-development-summary";
 import { db } from "@/lib/db";
+import { listDependencyWaitViews } from "@/lib/dispatch/dependency-wait-run";
 import { listDispatchState } from "@/lib/dispatch/jobs";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
@@ -103,8 +104,16 @@ export async function loadDevelopmentSummary(params: {
   const { userId, now } = params;
   const unavailable: string[] = [];
 
-  const [repositoryRows, hiddenRows, issues, snoozeRows, queuedRows, dispatch, nextWindowSettings] =
-    await Promise.all([
+  const [
+    repositoryRows,
+    hiddenRows,
+    issues,
+    snoozeRows,
+    queuedRows,
+    dispatch,
+    nextWindowSettings,
+    dependencyWaits,
+  ] = await Promise.all([
       db.repository.findMany({
         where: { installation: { userInstallations: { some: { userId } } } },
         select: { fullName: true, archived: true, lastSyncedAt: true, installation: { select: { installationId: true } } },
@@ -121,6 +130,7 @@ export async function loadDevelopmentSummary(params: {
       }),
       listDispatchState(now, { sweepExpired: false }),
       readNextWindowRunSettings(),
+      listDependencyWaitViews(now),
     ]);
 
   const hidden = new Set(hiddenRows.map((row) => row.repository.fullName));
@@ -256,6 +266,7 @@ export async function loadDevelopmentSummary(params: {
     jobs: dispatch.jobs,
     jobHeartbeats,
     sessions: dispatch.sessions,
+    dependencyWaits,
     planRequests: dispatch.planRequests,
     questionRequests: dispatch.questionRequests,
     pullRequests,
