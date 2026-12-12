@@ -38,6 +38,15 @@ export type CommitTermHit = {
 /** 長い行（圧縮されたJS・ロックファイルなど）は先頭だけを照合する */
 const MAX_LINE_LENGTH = 4000;
 
+/** `PrivacyCommitFinding.location`列（VarChar(1000)）の上限 */
+const MAX_LOCATION_LENGTH = 1000;
+
+/** 列に収まらないパスは、ファイル名が残るように先頭を落とす。キーは切り詰める前のパスから作る */
+function fitLocation(location: string): string {
+  const chars = Array.from(location);
+  return chars.length <= MAX_LOCATION_LENGTH ? location : `…${chars.slice(1 - MAX_LOCATION_LENGTH).join("")}`;
+}
+
 export function commitFindingKey(location: string, termId: string, text: string): string {
   return createHash("sha256")
     .update(`${location}\n${termId}\n${normalizePrivacyTerm(text)}`)
@@ -106,7 +115,7 @@ async function recordCommitHits(
     const row = byKey.get(hit.key);
     const data = {
       commitSha: hit.commit,
-      location: hit.location,
+      location: fitLocation(hit.location),
       line: hit.line,
       termId: hit.termId,
       category: hit.category,
@@ -114,10 +123,13 @@ async function recordCommitHits(
       source: mode,
     };
     if (!row) {
-      await db.privacyCommitFinding.create({
-        data: { repositoryFullName, findingKey: hit.key, ...data, status: "open", detectedAt: now },
+      // 別のpush・点検が先に同じキーを登録していたら飛ばす（`create`だと一意制約違反で500になる）。
+      // 件数は登録した側だけが数える
+      const { count } = await db.privacyCommitFinding.createMany({
+        data: [{ repositoryFullName, findingKey: hit.key, ...data, status: "open", detectedAt: now }],
+        skipDuplicates: true,
       });
-      opened += 1;
+      opened += count;
       continue;
     }
     if (row.status === "dismissed") {
