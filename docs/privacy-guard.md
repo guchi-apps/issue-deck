@@ -36,8 +36,45 @@
 **GitHubは、編集前の本文を「編集履歴」として公開し続ける。** 本文を書き換えただけでは消えない。
 Issueの「edited」から該当の版を削除するか、Issueごと削除する。issue-deckから本文を自動で書き換えることはしない。
 
+## コミットの点検（#6213）
+
+Issue・コメントと同じ語で、**コミットメッセージと差分の追加行**を点検する。リポジトリ内のファイルは、いずれかのコミットで追加された行なので、履歴を点検すれば今のファイルも含まれる。
+
+| 経路 | いつ | 結果の出し方 |
+| --- | --- | --- |
+| pushの前 | ホストのpre-push（`scripts/git-hooks/privacy-pre-push.sh`） | **pushを止める**（終了コード1）。`PrivacyCommitFinding`に記録し、Push通知（種類`privacy`） |
+| 履歴の一括点検 | 手で`scripts/privacy-scan-git-history.sh <owner/repo>…`（`--owner <owner>`で公開・非アーカイブの全リポジトリ） | 同じ一覧に「履歴の点検」として出す（Push通知はしない） |
+
+- **語の受け渡しはしない。** ホストは`git log -p`の出力をそのまま`POST /api/dispatch/privacy/inspect-commits`（`DISPATCH_SECRET`）へ送り、照合はサーバー内で行う。ホストへ返すのはコミット・場所・行・分類・伏せ字だけ。`match.ts`の正規化（NFKC・かなの畳み込み）をホスト側で再現しなくて済み、語がホストのプロセスへ出ない
+- **端末には該当行の中身を出さない。** pushするのはエージェントのことが多く、端末の出力はClaude Codeの転記に残る。抜粋はDB（本人の画面）にだけ置く。pushを止めたことはPush通知で本人へ知らせる（端末の表示は本人に届かない）
+- **「問題なし」はコミットを作り直しても効く。** 該当のキーはリポジトリ×場所（パスか`message`）×語×正規化した該当行で、SHAを含めない。誤検知を「問題なし」にすれば次からpushを止めない。`--no-verify`は案内しない（常用されると点検の意味が無くなる）
+- 照合は追加行だけ（削除行・文脈行は公開内容を増やさない）。マージは`--diff-merges=dense-combined`で、競合解消でだけ入った行も拾う（`git log -p`の既定はマージの差分を出さない）
+- 履歴の一括点検は一時ディレクトリへ`git clone --mirror`する。PRのコミット（`refs/pull/*`）とタグはGitHub上で公開されたままなので対象に含める。**履歴は書き換えない**（報告だけ）
+- 公開済みのコミットは追いコミットでは消えない。直すには履歴の書き換えが要り、それは本人が判断する
+- Jevの判定はコミットには掛けない（コードの差分で誤検知が多く、回数も膨らむ）
+- issue-deckへ届かない・未登録・非公開のリポジトリではpushを止めない（警告だけ）。点検自体の不具合でpushできないときは`ISSUE_DECK_PRIVACY_HOOK=off`で飛ばせる
+
+### ホストで有効にする
+
+各ホスト（サブPC・Mac mini）で、issue-deckの**本体のチェックアウト**から1回実行する（worktreeは消えるので拒否する）。何度実行しても同じ結果になる。
+
+```bash
+cd ~/apps/issue-deck && scripts/install-privacy-git-hook.sh
+cd ~/apps/issue-deck && scripts/install-privacy-git-hook.sh --check   # 未設定なら終了コード1
+```
+
+`git config --global core.hooksPath`を`~/.config/issue-deck/git-hooks`へ向け、gitの全種類のフックの中継を置く。`core.hooksPath`を設定すると各リポジトリの`.git/hooks/`が読まれなくなるため、中継が`.git/hooks/<名前>`（git-lfsなどが入れるもの）を呼び直す。別の場所へ`core.hooksPath`が設定済みなら上書きせずに止まる。
+
+### コミットで通らない経路
+
+- GitHub Actions・GitHubのWeb画面で作られたコミット（ホストを通らない）
+- `git -c core.hooksPath=/dev/null`でpushするもの（`scripts/run-release-fix.sh`の`release-fix/*`）
+- リポジトリ側で`core.hooksPath`を設定しているもの（huskyなど。そちらが優先される）と、`git push --no-verify`
+
+これらは履歴の一括点検でだけ拾える。新着コミットの定期走査は別Issueで扱う。
+
 ## まだ見ていないもの
 
-- コミット・リポジトリ内のファイル（gitフックと履歴の走査は別Issueで扱う）
+- 上の「コミットで通らない経路」の新着コミット（定期走査は別Issue）
 - PR本文（Webhookの`pull_request`を受けていない）。PRの会話のコメントは`issue_comment`で届くので点検する
 - Chatの確認カード・共有画面・iOS拡張での起票前の警告（作成後の投稿時の点検では拾える）

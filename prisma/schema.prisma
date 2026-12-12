@@ -3911,3 +3911,33 @@ model PrivacyFinding {
   @@unique([repositoryFullName, issueNumber, commentId])
   @@index([status, detectedAt])
 }
+
+// コミット（メッセージ・差分の追加行）で、伏せたい語が見つかったもの（#6213）。
+// ホストのpre-pushフックと履歴の一括点検が`git log -p`を送り、サーバー内で照合する（語はホストへ渡さない）。
+// キーはリポジトリ×場所×語×該当行の中身（`findingKey`）で**SHAを含めない**——コミットを作り直しても
+// 「問題なし」が効き続け、同じ行がまた見つかっても行を増やさない。GitHubへは何も書かない。
+model PrivacyCommitFinding {
+  id                 String    @id @default(cuid())
+  repositoryFullName String    @db.VarChar(255)
+  // sha256(場所 + 語のID + 正規化した該当行)
+  findingKey         String    @db.VarChar(64)
+  // 最後に見つかったコミット
+  commitSha          String    @db.VarChar(64)
+  // `message`（コミットメッセージ）か、ファイルのパス
+  location           String    @db.VarChar(1000)
+  line               Int
+  termId             String    @db.VarChar(191)
+  category           String    @db.VarChar(32)
+  // 該当行の前後の文。本人の画面にだけ出す（pre-pushの出力には入れない）
+  excerpt            String    @db.Text
+  // open（要確認）/ dismissed（問題なしとした）/ resolved（直した）
+  status             String    @default("open") @db.VarChar(16)
+  // push（pre-pushで止めた）/ history（履歴の一括点検）
+  source             String    @db.VarChar(16)
+  detectedAt         DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  dismissedAt        DateTime?
+
+  @@unique([repositoryFullName, findingKey])
+  @@index([status, detectedAt])
+}
