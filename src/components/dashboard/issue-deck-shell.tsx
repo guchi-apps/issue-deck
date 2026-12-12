@@ -2320,7 +2320,7 @@ export function IssueDeckShell({
               )}
 
               {mobileScreen.kind === "remote-sessions" && (
-                <div className="h-full p-3 pb-(--mobile-nav-space)">
+                <div className="h-full pb-(--mobile-nav-space)">
                   <RemoteSessionView
                     onBack={goBack}
                     repositories={remoteSessionRepositories}
@@ -2635,7 +2635,7 @@ export function IssueDeckShell({
 
               <Dialog open={remoteSessionModalOpen} onOpenChange={setRemoteSessionModalOpen}>
                 <DialogContent
-                  className="flex h-[min(46rem,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-3 p-4 sm:max-w-5xl"
+                  className="flex h-[min(46rem,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
                   // 開いた直後に検索欄へフォーカスが当たるとスマホでキーボードが勝手に出るため止める（#5345）
                   onOpenAutoFocus={(event) => event.preventDefault()}
                 >
@@ -2720,8 +2720,8 @@ export function IssueDeckShell({
           )}
 
           {filters.pane === "remote-sessions" ? (
-            <div className="hidden flex-1 overflow-hidden p-4 md:block">
-              <div className="mx-auto h-full max-w-6xl">
+            <div className="hidden min-w-0 flex-1 overflow-hidden md:block">
+              <div className="h-full">
                 {/* スマホ幅では描かない（#5399）。この欄は`hidden`でもマウントされ、スマホ幅ではリポジトリの
                     詳細を下端のシート（ポータル）で開くため、`pane`と`rsrepo`がURLに残っている間は
                     スマホの画面へ戻った後もシートだけが画面の上に出続けていた */}
