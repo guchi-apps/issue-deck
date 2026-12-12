@@ -98,10 +98,9 @@ scripts/report-cross-repo-issue.sh guchi-apps/issue-deck {{ISSUE_NUMBER}} <起�
 
 - **推測で決めず、`develop`の最新コードで確かめる。** 根拠として該当ファイルのパスと行番号、および対応したPR・コミット・Issue番号のいずれかを示す。満たされているのが一部だけなら、残りは実装する（計画段階で気づいた場合も、計画は出さずこの手順に進む）
 - **自動closeするのは、要求（「◯◯の手作業を省く」種類は目的）が全体として満たされていると、上の根拠で言い切れるときだけ。** 一部だけ・根拠を示せない・確かめきれない・判断に迷うときは、closeせず`AskUserQuestion`で続け方（close／別の要件として作り直す／それでも実装する）を確認し、同じ内容をIssueコメントにも残して待つ
-- 自動closeの手順は、次を1操作ずつ別の`Bash`呼び出しで行う
+- 自動closeの手順は、次の2つを1操作ずつ別の`Bash`呼び出しで行う（`11.local`は手で外さない。closeすれば回収経路が外す）
   1. `gh issue comment {{ISSUE_NUMBER}} --body-file - <<'EOF'`で、判断の理由・根拠・「対応不要と判断したため自動でcloseします。誤りなら再openしてください」を残す（末尾に`<!-- issue-deck-agent:implementer -->`）
   2. `gh issue close {{ISSUE_NUMBER}} --reason "not planned"`
-  3. `gh issue edit {{ISSUE_NUMBER}} --remove-label 11.local`（付いている場合）
 
 ## 進め方
 
