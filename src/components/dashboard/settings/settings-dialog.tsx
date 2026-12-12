@@ -15,6 +15,7 @@ import { ExecutionControlSettingsSection } from "@/components/dashboard/settings
 import { FleetOpsSection } from "@/components/dashboard/settings/fleet-ops-section";
 import { ImagesSection } from "@/components/dashboard/settings/images-section";
 import { KnowledgeSection } from "@/components/dashboard/settings/knowledge-section";
+import { PrivacySection } from "@/components/dashboard/settings/privacy-section";
 import { NotificationSettingsSection } from "@/components/dashboard/settings/notification-settings-section";
 import { CheckUserToastSection } from "@/components/dashboard/settings/check-user-toast-section";
 import { PostCreateDestinationSection } from "@/components/dashboard/settings/post-create-destination-section";
@@ -260,6 +261,7 @@ export function SettingsDialog({
                   creatableRepositoryNames={creatableRepositoryNames}
                 />
               )}
+              {section === "privacy" && <PrivacySection repositories={repositories} />}
               {section === "images" && <ImagesSection />}
               {section === "knowledge" && <KnowledgeSection />}
         {section === "status" && (

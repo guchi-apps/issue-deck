@@ -3871,3 +3871,43 @@ model PublicationEvent {
 
   @@index([publicationId, createdAt])
 }
+
+// 公開リポジトリへ載せたくない語（勤務先・扱う商品・取引先など。#6212）。
+// **語そのものはリポジトリ・GitHub・ログへ出さない**ため、DBにも暗号化して置く（`lib/crypto/secret-cipher.ts`）。
+// 画面には伏せ字（先頭1文字＋●）だけを返す。
+model PrivacyTerm {
+  id             String   @id @default(cuid())
+  encryptedValue String   @db.Text
+  // 伏せ字の表示用。語の先頭1文字と文字数から作る（復号せずに一覧を出すため）
+  maskedValue    String   @db.VarChar(100)
+  category       String   @db.VarChar(32)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// 公開リポジトリのIssue・コメントで、伏せたい語・勤務先を連想させる記述が見つかったもの（#6212）。
+// 対象（リポジトリ×Issue番号×コメントID。Issue本文は`commentId`が空文字）ごとに1行で、
+// 本文のハッシュが同じなら再送・再点検で行を増やさない。**GitHubへは何も書かない。**
+model PrivacyFinding {
+  id                 String    @id @default(cuid())
+  repositoryFullName String    @db.VarChar(255)
+  issueNumber        Int
+  // GitHubのコメントIDは32bitを超えるため文字列で持つ。Issue本文（タイトル含む）は空文字
+  commentId          String    @default("") @db.VarChar(32)
+  htmlUrl            String    @db.VarChar(500)
+  contentHash        String    @db.VarChar(64)
+  // 該当した語のID（`PrivacyTerm.id`）と、本文から切り出した前後の文。`{ termId, category, excerpt }[]`
+  termMatches        Json
+  // Jevが「勤務先・個人を特定できる記述」と判定した確率（判定していなければnull）
+  aiProbability      Float?
+  // open（要確認）/ dismissed（問題なしとした）/ resolved（本文から消えた）
+  status             String    @default("open") @db.VarChar(16)
+  // webhook / scan
+  source             String    @db.VarChar(16)
+  detectedAt         DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  dismissedAt        DateTime?
+
+  @@unique([repositoryFullName, issueNumber, commentId])
+  @@index([status, detectedAt])
+}

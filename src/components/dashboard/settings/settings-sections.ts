@@ -10,6 +10,7 @@ import {
   Play,
   Repeat2,
   Database,
+  ShieldAlert,
   UserRound,
 } from "lucide-react";
 
@@ -77,6 +78,12 @@ export const SETTINGS_SECTIONS = [
     description: "GitHubへの再取得・配布・同期と、認証情報の管理",
   },
   {
+    key: "privacy",
+    label: "公開情報の点検",
+    icon: ShieldAlert,
+    description: "公開リポジトリのIssue・コメントに、勤務先や扱う商品などの伏せたい情報が載っていないかの点検",
+  },
+  {
     key: "images",
     label: "ストレージ",
     icon: ImageIcon,
@@ -107,7 +114,7 @@ export type SettingsSectionKey = (typeof SETTINGS_SECTIONS)[number]["key"];
 export const SETTINGS_SECTION_GROUPS = [
   { label: "一般", keys: ["display", "notification"] },
   { label: "AI・実行", keys: ["ai-models", "execution", "automation"] },
-  { label: "管理", keys: ["repositories", "fleet", "images", "knowledge"] },
+  { label: "管理", keys: ["repositories", "fleet", "privacy", "images", "knowledge"] },
   { label: "情報", keys: ["status", "changelog"] },
 ] as const satisfies ReadonlyArray<{ label: string; keys: readonly SettingsSectionKey[] }>;
 
