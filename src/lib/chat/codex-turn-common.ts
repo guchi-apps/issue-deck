@@ -6,16 +6,12 @@ import { isDispatchHostOnline } from "@/lib/dispatch/dispatch-job";
 /**
  * `CHAT_TURN`ジョブ（サブPCのCodex CLIへの1回の依頼）の共通部分（#4109・#5067）。
  *
- * チャット調査（`investigation/codex-model.ts`）とアプリ内AIの定型処理（`claude/app-ai-codex.ts`）の
- * 両方が使う。チャット調査側は読み取りツール群（GitHub App認証など）を読み込むため、アプリ内AIの
- * 共通入口（`claude/request.ts`）からそれを辿らないよう、軽い部分だけをここへ切り出してある。
+ * 使うのはアプリ内AIの定型処理（`claude/app-ai-codex.ts`）と受け口（`codex-turn-report.ts`）。
+ * ディレクトリ名の`chat`は、撤去したチャット（#3975・#6224。docs/chat.md）の名残。
  */
 
 /** 実行先の表記。利用状況・診断に残す（OpenAI APIの`gpt-*`と混ぜない） */
 export const CODEX_CLI_PROVIDER = "codex-cli";
-
-/** 積んだジョブがこの時間内に受け取られなければ、サブPCへ届いていないと判断する */
-export const CHAT_TURN_CLAIM_WAIT_MS = 30_000;
 
 /** サブPC側（`scripts/run-chat-codex.sh`）が返す失敗の種別。受け口で既知の語だけを通す */
 export const CHAT_TURN_ERROR_KINDS = [
@@ -38,18 +34,6 @@ export function parseChatTurnErrorKind(value: unknown): ChatTurnErrorKind | null
 export function isCodexCliModel(model: string): boolean {
   return (CODEX_LOCAL_MODEL_VALUES as readonly string[]).includes(model);
 }
-
-/** ジョブの本文。pollerは`GET /api/dispatch/chat-turn`でこれを受け取る */
-export type ChatTurnRequest = {
-  model: string;
-  system: string;
-  messages: { role: "user" | "assistant"; content: string }[];
-  schema: unknown;
-  /** `session`＝1回の起動でMCPブリッジ経由のツールを使って最終回答まで進める（#4199） */
-  mode?: "session";
-  /** セッション型でCodexへ見せる読み取りツール（名前と説明だけ。引数の形はブリッジ側が持つ） */
-  tools?: { name: string; description: string }[];
-};
 
 type HostCheck = { ok: true; hostName: string } | { ok: false; reason: string };
 
@@ -79,7 +63,7 @@ export async function abandonChatTurnJob(jobId: string, message: string): Promis
  * サブPCの`codex exec --json`が返した使用量を、OpenAI APIとは別の実行先として計上する。
  * アプリ内AIの定型処理（#5067）も同じ経路なので、呼び出した機能を渡せるようにしてある
  */
-export function recordCodexChatUsage(model: string, usage: unknown, feature: ClaudeApiFeature = "chat_investigation"): void {
+export function recordCodexChatUsage(model: string, usage: unknown, feature: ClaudeApiFeature): void {
   const u = (usage && typeof usage === "object" ? usage : {}) as Record<string, unknown>;
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
   recordClaudeApiCall({

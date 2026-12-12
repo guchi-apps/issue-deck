@@ -11,12 +11,10 @@
 - GitHub上の操作が誰の名義になるか: [attribution.md](attribution.md)
 - Actions側のトークンと自己ループ防止: [actions-token-model.md](actions-token-model.md)
 - 無人実行フローの全体像: [multi-agent-workflow.md](multi-agent-workflow.md)・[multi-agent/](multi-agent/)
-- 会話型の操作入口（IssueDeck Chat。意図解釈・確認カード・共通サービスの切り出し）: [chat.md](chat.md)。**アプリ内の画面は#4743で廃止**し、処理部分はSlack起案が使う
+- IssueDeck Chat・Slack起案（どちらも撤去済み。残るのはアプリ内AIのCodex実行が使う`src/lib/chat/codex-turn-*.ts`とDBのテーブル）: [chat.md](chat.md)（#6224）
 - アプリ内AI（要約・検索・文章整理など）をGPT系選択時にサブPCのCodex CLIで動かす経路と、機能ごとのClaude停止時の可否: [app-ai-codex.md](app-ai-codex.md)
 - UIの不適切なデザイン（左端の色付き帯・グラデーション・絵文字アイコン・大きな影）の静的検出（`scripts/check-ui-design.mjs`、CIの`ui-design-notice`は警告のみ）: [ui-design-lint.md](ui-design-lint.md)（#5465）
 - リポジトリだけを指定してサブPCにClaude Codeのセッションを立て、Claude Codeアプリへ移動する「リモートセッション」（`src/lib/dispatch/remote-session*.ts`・`src/app/api/remote-sessions/`・`scripts/start-remote-session.sh`）: [remote-session.md](remote-session.md)（#4743）
-- Slackの`#アプリissue起案`からのIssue起案（Events受信・対象選択UI・Bot返信。`src/lib/slack/`・`src/app/api/slack/`）: [slack-intake.md](slack-intake.md)（#4454）
-- 親子Issue・依存関係・実行計画をまとめて起案する共通サービス（Slack・Chat共通。`src/lib/epic-draft/`）: [epic-draft.md](epic-draft.md)（#4537）
 - 親子Issueの実行計画（構造化計画の登録・検証・版管理。`src/lib/execution-plan/`・`src/app/api/execution-plans/`）: [execution-plan.md](execution-plan.md)（#4535）
 - IssueDeckのiOSアプリ（方式・認証・配布）: [ios-app.md](ios-app.md)。実装は`ios/`（SwiftUI＋WKWebView）、サーバー側の引き継ぎは`src/app/auth/native/`・`src/lib/native-auth/`（#3846）
 
@@ -3895,10 +3893,12 @@ export function POST(request: NextRequest) {
   画面（`src/lib/github/start-implementation.ts`の`START_IMPLEMENTATION_OPTIONS`）と同じもので、
   ずれは`src/lib/prompts/kickoff-prompt.test.ts`が検出する。設計は
   [multi-agent/local-quick-start.md](multi-agent/local-quick-start.md)。
-- **エージェントの出力を日本語に揃える指示は、起動フラグとプロンプト本文の二層で持つ**（#1395）。
-  文面の正は`scripts/lib/agent-language.sh`で、`run-issue-session.sh`・`start-reviewer.sh`が
-  `--append-system-prompt`で渡す。そこを通らない無人実行のために、同じ文面を`.github/prompts/`・
-  `scripts/prompts/`の「## 出力言語」にも置いている。**片方だけ変えない。** 設計は
+- **エージェントの出力を日本語に揃える指示と、公開リポジトリへ勤務先・業務の情報を書かない指示は、
+  起動フラグとプロンプト本文の二層で持つ**（#1395・#6215）。文面の正は`scripts/lib/agent-language.sh`で、
+  `run-issue-session.sh`・`start-reviewer.sh`・`start-remote-session.sh`が1本の
+  `--append-system-prompt`にまとめて渡す（2回渡すと後勝ち）。そこを通らない無人実行のために、同じ文面を
+  `.github/prompts/`・`scripts/prompts/`の「## 出力言語」「## 公開リポジトリへ書かない情報」にも置いている。
+  **片方だけ変えない。** 設計は
   [multi-agent/prompts-and-models.md](multi-agent/prompts-and-models.md)。
 - **セッションと一緒に動くスクリプト（`run-issue-session.sh`・`session-notify.sh`・
   `scripts/lib/`・`scripts/prompts/`）は、`origin/develop`から取り出した同期コピーから走る**
@@ -4939,7 +4939,7 @@ Discordに貼るURLは従来の`/dashboard?issue=…`・`?pr=…`のまま（#50
 
 公開リポジトリのIssue・コメントへ勤務先などの伏せたい情報が載っていないかを、起票前・投稿時（Webhook）・一括で点検する。設計と守っていることは[privacy-guard.md](privacy-guard.md)。
 
-- `src/lib/privacy/match.ts`: 語の照合・伏せ字・手掛かり語（純関数）。`check.ts`: 語の復号・Jevの判定・`PrivacyFinding`への記録・Push通知。`scan.ts`: 一括点検を1歩ずつ進める
-- API: `/api/privacy/terms`（語のCRUD。一覧は伏せ字だけ）・`/api/privacy/check`（起票前）・`/api/privacy/findings`（一覧・問題なし）・`/api/privacy/scan`（一括点検）
+- `src/lib/privacy/match.ts`: 語の照合・伏せ字・手掛かり語（純関数）。`check.ts`: 語の復号・Jevの判定・`PrivacyFinding`への記録・Push通知。`scan.ts`: 一括点検を1歩ずつ進める。`precheck.ts`: 起票前の点検の共通部分（対象リポジトリの公開判定＋点検）
+- API: `/api/privacy/terms`（語のCRUD。一覧は伏せ字だけ）・`/api/privacy/check`（起票前）・`/api/share/privacy-check`（iOSの共有画面の起票前。共有トークン。#6214）・`/api/privacy/findings`（一覧・問題なし）・`/api/privacy/scan`（一括点検）
 - Webhook（`src/app/api/webhooks/github/route.ts`）は取り込みの後に`after()`で点検する。**登録した語はGitHub・ログ・通知の本文へ出さない**
 - コミット（#6213）: ホストのpre-push（`scripts/git-hooks/privacy-pre-push.sh`。`scripts/install-privacy-git-hook.sh`が`core.hooksPath`で全リポジトリへ効かせる）と履歴の一括点検（`scripts/privacy-scan-git-history.sh`）が`git log -p`を`/api/dispatch/privacy/inspect-commits`（`DISPATCH_SECRET`）へ送る。解析は`git-log.ts`、照合・`PrivacyCommitFinding`への記録・通知は`commit-scan.ts`。**語はホストへ返さない**（場所と伏せ字だけ）

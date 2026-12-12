@@ -20,6 +20,22 @@ vi.mock("@/lib/notifications/check-user-push", () => ({
   },
 }));
 
+const runPrivacyCommitWatch = vi.fn();
+const afterCallbacks: (() => unknown)[] = [];
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (callback: () => unknown) => {
+    afterCallbacks.push(callback);
+  },
+}));
+
+vi.mock("@/lib/privacy/commit-watch", () => ({
+  get runPrivacyCommitWatch() {
+    return runPrivacyCommitWatch;
+  },
+}));
+
 vi.mock("@/lib/db", () => ({
   db: {
     appSetting: {
@@ -56,6 +72,8 @@ beforeEach(() => {
   appSettingFindUnique.mockResolvedValue({ claudeLocalModel: "sonnet", codexModel: "auto" });
   jobFindMany.mockResolvedValue([]);
   jobUpdateMany.mockResolvedValue({ count: 0 });
+  runPrivacyCommitWatch.mockResolvedValue(null);
+  afterCallbacks.length = 0;
 });
 
 describe("POST /api/dispatch/claim", () => {
@@ -86,6 +104,23 @@ describe("POST /api/dispatch/claim", () => {
     expect(claimDispatchJobs).toHaveBeenCalledWith({ hostName: "subpc", maxJobs: 1 });
   });
 
+  // 新着コミットの点検（#6219）はGitHub APIを何十回も呼びうるので、応答の後に回す
+  it("通常の巡回では新着コミットの点検を応答の後に回す", async () => {
+    await POST(postRequest({ host: "subpc", maxJobs: 1 }));
+    expect(runPrivacyCommitWatch).not.toHaveBeenCalled();
+    expect(afterCallbacks).toHaveLength(1);
+    await afterCallbacks[0]();
+    expect(runPrivacyCommitWatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("新着コミットの点検が失敗しても例外を外へ出さない", async () => {
+    runPrivacyCommitWatch.mockRejectedValue(new Error("boom"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await POST(postRequest({ host: "subpc", maxJobs: 1 }));
+    await expect(afterCallbacks[0]()).resolves.toBeUndefined();
+    error.mockRestore();
+  });
+
   // 軽い巡回（#2413）は数秒間隔で来る。30秒に1回来る前提で相乗りさせた処理を、
   // そのまま10倍回さない
   it("fast: true では相乗りの巡回を省き、払い出しはそのまま行う", async () => {
@@ -93,6 +128,7 @@ describe("POST /api/dispatch/claim", () => {
     expect(res.status).toBe(200);
     expect(sweepCheckUserPushNotifications).not.toHaveBeenCalled();
     expect(claimDispatchJobs).toHaveBeenCalledWith({ hostName: "subpc", maxJobs: 0 });
+    expect(afterCallbacks).toHaveLength(0);
     expect(appSettingFindUnique).not.toHaveBeenCalled();
   });
 

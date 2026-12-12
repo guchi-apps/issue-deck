@@ -60,13 +60,12 @@ describe("resolveExecutionFlows", () => {
   });
 });
 
-describe("原因診断の実行基盤表示（#4143）", () => {
+describe("アプリ内AIの実行基盤表示（#4143）", () => {
   const find = (flows: ReturnType<typeof resolveExecutionFlows>, name: string) => flows.find((flow) => flow.name === name)!;
 
   it("GPT系はアプリ内AIの各機能をDeskMiniのCodex CLIで実行すると表示する（#5067）", () => {
     const flows = resolveExecutionFlows({ ...settings, appAiModel: "gpt-6-luna", appAiModelReasoning: "gpt-6.1-terra", modelPickEngine: "app-ai" });
     for (const name of [
-      "原因診断（チャット調査）",
       "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図",
       "要約・検索・文章整理・Issue作成補助・手作業アシスタント",
     ]) {
@@ -80,9 +79,8 @@ describe("原因診断の実行基盤表示（#4143）", () => {
     expect(find(flows, "おまかせのモデル選択・Issueラベル判定").note).toContain("ルール");
   });
 
-  it("Claude系はどちらもAnthropic API", () => {
+  it("Claude系はAnthropic API", () => {
     const flows = resolveExecutionFlows({ ...settings, appAiModelReasoning: "claude-sonnet-5-5" });
-    expect(find(flows, "原因診断（チャット調査）").agent).toBe("Anthropic API");
     expect(find(flows, "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図").agent).toBe("Anthropic API");
   });
 });
@@ -122,7 +120,6 @@ describe("resolveProviderFlowRows", () => {
     );
     const appAi = rows.find((row) => row.step === "アプリ内AI")!.entries;
     expect(appAi[1]).toEqual(expect.objectContaining({ agent: "Codex CLI（ChatGPTサブスク）", binding: "provider" }));
-    expect(appAi[2]).toEqual(expect.objectContaining({ agent: "Codex CLI（ChatGPTサブスク）", binding: "provider" }));
   });
 
   it("個別設定した項目はプロバイダーを切り替えても変わらない", () => {

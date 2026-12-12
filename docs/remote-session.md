@@ -3,7 +3,7 @@
 左メニュー「構想・相談」・スマホホームの「リモートセッション」（`?pane=remote-sessions`／
 `?mscreen=remote-sessions`）から、**リポジトリだけを指定してサブPCにClaude Codeのセッションを立て、
 Claude Codeアプリへ移動する**。会話そのものはIssueDeckではなくClaude Codeアプリ（claude.ai/code・
-モバイルアプリ）で行う。アプリ内チャット（#3975・[chat.md](chat.md)）はこれに置き換えた。
+モバイルアプリ）で行う。アプリ内チャット（#3975）はこれに置き換えた（撤去の記録は[chat.md](chat.md)）。
 
 ## 入口（#4991）
 

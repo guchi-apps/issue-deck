@@ -3,6 +3,8 @@
  *
  * 呼ぶのはホストのpre-pushフックと履歴の一括点検で、どちらも`git log -p`の出力を
  * `POST /api/dispatch/privacy/inspect-commits`へ送ってくる（解析は`git-log.ts`）。
+ * 公開後の新着の点検（#6219。`commit-watch.ts`）は、GitHub APIで取ったコミットを同じ形へ
+ * 組み直してここへ通す（`mode=watch`）。
  *
  * **語はサーバーの外へ出さない。** ホストへ返すのは場所（コミット・パス・行）・分類・伏せ字だけで、
  * 該当行の抜粋はDB（本人の画面）にだけ置く——pre-pushの出力はClaude Codeの転記に残るため。
@@ -21,7 +23,7 @@ import { loadPrivacyTermValues } from "@/lib/privacy/check";
 import { parseGitLogPatch, type GitLogLine } from "@/lib/privacy/git-log";
 import { findPrivacyTermMatches, normalizePrivacyTerm, type PrivacyTermValue } from "@/lib/privacy/match";
 
-export type CommitScanMode = "push" | "history";
+export type CommitScanMode = "push" | "history" | "watch";
 
 export type CommitTermHit = {
   commit: string;
@@ -35,6 +37,15 @@ export type CommitTermHit = {
 
 /** 長い行（圧縮されたJS・ロックファイルなど）は先頭だけを照合する */
 const MAX_LINE_LENGTH = 4000;
+
+/** `PrivacyCommitFinding.location`列（VarChar(1000)）の上限 */
+const MAX_LOCATION_LENGTH = 1000;
+
+/** 列に収まらないパスは、ファイル名が残るように先頭を落とす。キーは切り詰める前のパスから作る */
+function fitLocation(location: string): string {
+  const chars = Array.from(location);
+  return chars.length <= MAX_LOCATION_LENGTH ? location : `…${chars.slice(1 - MAX_LOCATION_LENGTH).join("")}`;
+}
 
 export function commitFindingKey(location: string, termId: string, text: string): string {
   return createHash("sha256")
@@ -78,7 +89,10 @@ export type CommitHitReport = {
 
 export type CommitInspectionResult = {
   hits: CommitHitReport[];
-  /** 新しく要確認になった件数 */
+  /**
+   * 新しく要確認になった件数。`watch`では、pre-pushで止めた要確認の行（`source=push`）が
+   * 公開済みのコミットで見つかったものも数える（止めた後に`--no-verify`などで公開された）
+   */
   opened: number;
   scannedLines: number;
 };
@@ -93,7 +107,7 @@ async function recordCommitHits(
   if (hits.length === 0) return { dismissedKeys, opened: 0 };
   const existing = await db.privacyCommitFinding.findMany({
     where: { repositoryFullName, findingKey: { in: hits.map((hit) => hit.key) } },
-    select: { id: true, findingKey: true, status: true },
+    select: { id: true, findingKey: true, status: true, source: true, commitSha: true },
   });
   const byKey = new Map(existing.map((row) => [row.findingKey, row]));
   let opened = 0;
@@ -101,7 +115,7 @@ async function recordCommitHits(
     const row = byKey.get(hit.key);
     const data = {
       commitSha: hit.commit,
-      location: hit.location,
+      location: fitLocation(hit.location),
       line: hit.line,
       termId: hit.termId,
       category: hit.category,
@@ -109,23 +123,32 @@ async function recordCommitHits(
       source: mode,
     };
     if (!row) {
-      await db.privacyCommitFinding.create({
-        data: { repositoryFullName, findingKey: hit.key, ...data, status: "open", detectedAt: now },
+      // 別のpush・点検が先に同じキーを登録していたら飛ばす（`create`だと一意制約違反で500になる）。
+      // 件数は登録した側だけが数える
+      const { count } = await db.privacyCommitFinding.createMany({
+        data: [{ repositoryFullName, findingKey: hit.key, ...data, status: "open", detectedAt: now }],
+        skipDuplicates: true,
       });
-      opened += 1;
+      opened += count;
       continue;
     }
     if (row.status === "dismissed") {
       dismissedKeys.add(hit.key);
       continue;
     }
+    // 新着の点検では、「直した」にした行を同じコミットで開き直さない。公開済みのコミットは
+    // 履歴を書き換えない限り残り、ブランチを流れるたびに同じ行が見つかるため
+    if (mode === "watch" && row.status === "resolved" && row.commitSha === hit.commit) continue;
     // 解消済みにした行がまた入ってきたら要確認へ戻す
     const reopened = row.status !== "open";
+    // pre-pushで止めた（未公開のはずの）行が公開済みのコミットで見つかった。`source`を`watch`へ
+    // 書き換えるので、知らせるのは1回だけ
+    const published = mode === "watch" && row.status === "open" && row.source === "push";
     await db.privacyCommitFinding.update({
       where: { id: row.id },
       data: { ...data, status: "open", ...(reopened ? { detectedAt: now } : {}) },
     });
-    if (reopened) opened += 1;
+    if (reopened || published) opened += 1;
   }
   return { dismissedKeys, opened };
 }
@@ -134,7 +157,11 @@ async function recordCommitHits(
  * pushを止めたことを本人へ知らせる。pushするのはエージェントのことが多く、端末の表示は
  * 本人に届かないため。**本文に語も抜粋も入れない**（ロック画面に出るため）。
  */
-export async function notifyCommitFinding(repository: { fullName: string; installationId: string }, count: number) {
+export async function notifyCommitFinding(
+  repository: { fullName: string; installationId: string },
+  count: number,
+  mode: "push" | "watch" = "push",
+) {
   try {
     if (!isPushConfigured()) return;
     const targets = await db.pushSubscription.findMany({
@@ -147,12 +174,22 @@ export async function notifyCommitFinding(repository: { fullName: string; instal
       select: { id: true, endpoint: true, p256dh: true, auth: true },
     });
     if (targets.length === 0) return;
-    await sendPushNotification(targets, {
-      title: "伏せたい語を含むpushを止めました",
-      body: `${repository.fullName}へのコミットに${count}件。設定＞公開情報の点検で確認してください`,
-      url: "/dashboard",
-      tag: `privacy-commit:${repository.fullName}`,
-    });
+    await sendPushNotification(
+      targets,
+      mode === "push"
+        ? {
+            title: "伏せたい語を含むpushを止めました",
+            body: `${repository.fullName}へのコミットに${count}件。設定＞公開情報の点検で確認してください`,
+            url: "/dashboard",
+            tag: `privacy-commit:${repository.fullName}`,
+          }
+        : {
+            title: "公開済みのコミットに伏せたい語が見つかりました",
+            body: `${repository.fullName}の新しいコミットに${count}件。設定＞公開情報の点検で確認してください`,
+            url: "/dashboard",
+            tag: `privacy-commit-watch:${repository.fullName}`,
+          },
+    );
   } catch (error) {
     console.error("[privacy] コミットの点検のPush通知に失敗しました", repository.fullName, error);
   }
@@ -187,6 +224,7 @@ export async function inspectCommitPatch(
   }));
 
   const blocking = reports.filter((report) => !report.dismissed).length;
+  // `watch`の通知は呼び出し側がリポジトリ単位にまとめて送る（`opened`を足し合わせる）
   if (mode === "push" && blocking > 0) await notifyCommitFinding(repository, blocking);
   return { hits: reports, opened, scannedLines: lines.length };
 }

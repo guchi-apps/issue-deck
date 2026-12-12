@@ -71,6 +71,11 @@ final class ShareModel: ObservableObject {
     @Published private(set) var images: [(Data, ShareImageKind)] = []
     /// 受け取れなかった素材の案内（形式・サイズ・枚数）
     @Published private(set) var warnings: [String] = []
+    /// 起票前の点検で該当したときの警告（#6214）と、その点検をした内容（リポジトリ・タイトル・本文）
+    @Published private(set) var privacyWarning: SharePrivacyWarning?
+    @Published private(set) var privacyWarningKey: String?
+    /// 点検を済ませた内容。同じ内容で押し直したら点検せずに作る（警告を見たうえでの「このまま作成」）
+    private var checkedPrivacyKey: String?
 
     var onFinish: () -> Void = {}
     var onCancel: () -> Void = {}
@@ -106,6 +111,23 @@ final class ShareModel: ObservableObject {
         default: return false
         }
     }
+
+    /// 点検に送る文（サーバーの`issuePrivacyText`と同じくタイトル＋本文）
+    private var privacyText: String {
+        [title, bodyText].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
+    }
+
+    private func privacyKey(repository: String) -> String { "\(repository)\u{0}\(privacyText)" }
+
+    /// 今の内容に対して出ている警告。内容を直したら消え、「作成」で点検し直す
+    var visiblePrivacyWarning: SharePrivacyWarning? {
+        guard let warning = privacyWarning, let repository = selectedRepository,
+              privacyWarningKey == privacyKey(repository: repository) else { return nil }
+        return warning
+    }
+
+    var createButtonTitle: String { visiblePrivacyWarning == nil ? "作成" : "このまま作成" }
 
     var filteredRepositories: [ShareRepository] {
         let query = repositoryQuery.trimmingCharacters(in: .whitespaces).lowercased()
@@ -202,8 +224,32 @@ final class ShareModel: ObservableObject {
         Task { await run(session: session, repository: repository) }
     }
 
+    /// 公開リポジトリなら作る前に点検する（#6214）。該当したら作らずに警告を出してtrueを返す。
+    /// 警告を見たうえで同じ内容のまま押し直したら点検しない。**点検の失敗では作成を止めない**
+    private func stopForPrivacyWarning(session: ShareSession, repository: String) async throws -> Bool {
+        let key = privacyKey(repository: repository)
+        let isPublic = repositories.first(where: { $0.fullName == repository }).map { !$0.private } ?? false
+        guard isPublic, checkedPrivacyKey != key, !privacyText.isEmpty else { return false }
+        phase = .creating("公開情報を点検しています")
+        let warning: SharePrivacyWarning?
+        do {
+            warning = try await ShareAPI.privacyCheck(token: session.token, repositoryFullName: repository, text: privacyText)
+        } catch ShareAPIError.unauthorized {
+            throw ShareAPIError.unauthorized
+        } catch {
+            return false
+        }
+        checkedPrivacyKey = key
+        privacyWarning = warning
+        privacyWarningKey = warning == nil ? nil : key
+        guard warning != nil else { return false }
+        phase = .ready
+        return true
+    }
+
     private func run(session: ShareSession, repository: String) async {
         do {
+            if try await stopForPrivacyWarning(session: session, repository: repository) { return }
             for index in images.indices where uploadedURLs[index] == nil {
                 phase = .creating("画像をアップロード中（\(index + 1)/\(images.count)）")
                 uploadedURLs[index] = try await ShareAPI.uploadImage(
@@ -326,9 +372,9 @@ struct ShareView: View {
         if case .succeeded = model.phase {
             Button("完了") { model.onFinish() }
         } else if case .ready = model.phase {
-            Button("作成") { model.create() }.disabled(!model.canCreate)
+            Button(model.createButtonTitle) { model.create() }.disabled(!model.canCreate)
         } else if case .failed = model.phase {
-            Button("作成") { model.create() }.disabled(!model.canCreate)
+            Button(model.createButtonTitle) { model.create() }.disabled(!model.canCreate)
         } else {
             EmptyView()
         }
@@ -389,14 +435,40 @@ private struct FormView: View {
             if !model.warnings.isEmpty {
                 Section { ForEach(model.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) } }
             }
+            if let warning = model.visiblePrivacyWarning {
+                PrivacyWarningSection(warning: warning)
+            }
             Section {
                 if let reason = model.blockedReason {
                     Text(reason).font(.footnote).foregroundStyle(.secondary)
                 } else {
                     Text("「作成」を押すまでIssueは作られません。ラベルは作成後に自動で付きます。").font(.footnote).foregroundStyle(.secondary)
                 }
-                Button("Issueを作成") { model.create() }.disabled(!model.canCreate).fontWeight(.semibold)
+                Button(model.visiblePrivacyWarning == nil ? "Issueを作成" : "このまま作成") { model.create() }
+                    .disabled(!model.canCreate).fontWeight(.semibold)
             }
+        }
+    }
+}
+
+/// 起票前の点検で該当したときの警告（#6214。Issue作成画面の`PrivacyPrecheckWarning`と同じ内容）。
+/// **作成は止めない**——直して押し直すと点検し直し、そのまま押せば作る
+private struct PrivacyWarningSection: View {
+    let warning: SharePrivacyWarning
+
+    var body: some View {
+        Section {
+            Label("公開リポジトリです。勤務先など伏せたい情報が含まれていないか確認してください", systemImage: "exclamationmark.shield")
+                .font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+            ForEach(warning.termMatches, id: \.termId) { match in
+                Text("\(match.categoryLabel): \(match.excerpt)").font(.footnote)
+            }
+            if warning.termMatches.isEmpty, let probability = warning.aiProbability {
+                Text("勤務先や個人を推測できる記述がある可能性があります（AIの判定 \(Int((probability * 100).rounded()))%）")
+                    .font(.footnote)
+            }
+            Text("直してから「作成」を押すと点検し直します。このままでよければ「このまま作成」を押してください。")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
