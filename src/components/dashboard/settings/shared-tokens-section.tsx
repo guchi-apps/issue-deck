@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, Eye, EyeOff, KeyRound, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, KeyRound, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -18,12 +18,19 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  SharedTokenUsagePanel,
+  SharedTokenVerdictBadge,
+  sharedTokenEvidence,
+} from "@/components/dashboard/settings/shared-token-usage";
 import { useSharedTokenMutations } from "@/hooks/use-shared-tokens";
 import { formatDateTimeFull } from "@/lib/format-date-time";
 import {
   filterSharedTokens,
   hasUnexpectedConsumer,
   isUnexpectedConsumer,
+  judgeSharedToken,
   parseExpectedConsumers,
   SHARED_TOKEN_DESCRIPTION_MAX_LENGTH,
   SHARED_TOKEN_NAME_MAX_LENGTH,
@@ -31,18 +38,20 @@ import {
   summarizeSharedTokenConsumers,
   type SharedTokenFilter,
 } from "@/lib/shared-tokens";
-import type { SharedToken } from "@/types/shared-token";
+import type { SharedToken, SharedTokenCheckProgress } from "@/types/shared-token";
 
 type SharedTokensSectionProps = {
   data: SharedToken[] | null;
   isLoading: boolean;
   error: string | null;
   onChanged: () => void;
+  check?: SharedTokenCheckProgress | null;
 };
 
 /** 絞り込みのチップ。同じ種類・同じ利用元なら同じ選択とみなす */
 function sameFilter(a: SharedTokenFilter, b: SharedTokenFilter): boolean {
   if (a.kind === "consumer" && b.kind === "consumer") return a.consumer === b.consumer;
+  if (a.kind === "verdict" && b.kind === "verdict") return a.verdict === b.verdict;
   return a.kind === b.kind;
 }
 
@@ -60,11 +69,14 @@ export function SharedTokensSection({
   isLoading,
   error,
   onChanged,
+  check = null,
 }: SharedTokensSectionProps) {
   const {
     createSharedToken,
     revealSharedToken,
-    updateExpectedConsumers,
+    updateSharedToken,
+    checkUsage,
+    checkingId,
     deleteSharedToken,
     isSubmitting,
     error: mutationError,
@@ -84,14 +96,27 @@ export function SharedTokensSection({
   // 自動生成した値は作成直後の1回だけ表示する（#4121）。
   const [created, setCreated] = useState<{ name: string; value: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SharedToken | null>(null);
-  // 想定される利用元の編集中の入力（#4998）
-  const [editingConsumers, setEditingConsumers] = useState<{ id: string; text: string } | null>(null);
-  const [consumersError, setConsumersError] = useState<string | null>(null);
+  // 説明・1Password参照先・想定される利用元の編集中の入力（#4998・#6294）
+  const [editing, setEditing] = useState<{ id: string; description: string; sourceReference: string; consumers: string } | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const tokens = useMemo(() => data ?? [], [data]);
   const consumerOptions = useMemo(() => summarizeSharedTokenConsumers(tokens), [tokens]);
   const unexpectedCount = useMemo(() => tokens.filter(hasUnexpectedConsumer).length, [tokens]);
   const unusedCount = useMemo(() => tokens.filter((token) => token.lastUsedAt === null).length, [tokens]);
+  const verdictCounts = useMemo(() => {
+    const counts = { unused_candidate: 0, review: 0 };
+    for (const token of tokens) {
+      const verdict = judgeSharedToken(token);
+      if (verdict === "unused_candidate" || verdict === "review") counts[verdict] += 1;
+    }
+    return counts;
+  }, [tokens]);
+  const lastCheckedAt = useMemo(
+    () => tokens.flatMap((token) => (token.inspection ? [token.inspection.checkedAt] : [])).sort().at(-1) ?? null,
+    [tokens],
+  );
+  const checkRunning = check?.running === true || checkingId === "all";
   const visibleTokens = useMemo(() => filterSharedTokens(tokens, filter, query), [tokens, filter, query]);
 
   function handleOpenChange(next: boolean) {
@@ -106,6 +131,7 @@ export function SharedTokensSection({
       setQuery("");
       setExpandedId(null);
       setFormOpen(false);
+      setEditing(null);
     }
   }
 
@@ -141,18 +167,40 @@ export function SharedTokensSection({
     if (tokenValue !== null) setRevealed((current) => ({ ...current, [id]: tokenValue }));
   }
 
-  async function handleSaveExpectedConsumers() {
-    if (!editingConsumers) return;
-    const expectedConsumers = parseExpectedConsumers(editingConsumers.text);
+  function startEditing(token: SharedToken) {
+    setEditError(null);
+    setEditing({
+      id: token.id,
+      description: token.description ?? "",
+      sourceReference: token.sourceReference ?? "",
+      consumers: token.expectedConsumers.join(", "),
+    });
+  }
+
+  async function handleSaveDetails() {
+    if (!editing) return;
+    const expectedConsumers = parseExpectedConsumers(editing.consumers);
     if (!expectedConsumers) {
-      setConsumersError("利用元の数か名前の長さが上限を超えています");
+      setEditError("利用元の数か名前の長さが上限を超えています");
       return;
     }
-    const ok = await updateExpectedConsumers(editingConsumers.id, expectedConsumers);
+    const ok = await updateSharedToken(editing.id, {
+      description: editing.description.trim() || null,
+      sourceReference: editing.sourceReference.trim() || null,
+      expectedConsumers,
+    });
     if (!ok) return;
-    setConsumersError(null);
-    setEditingConsumers(null);
+    setEditError(null);
+    setEditing(null);
     onChanged();
+  }
+
+  async function handleCheck(id?: string) {
+    if (await checkUsage(id)) onChanged();
+  }
+
+  async function handleUsePurpose(id: string, purpose: string) {
+    if (await updateSharedToken(id, { description: purpose })) onChanged();
   }
 
   async function handleDelete(id: string) {
@@ -169,6 +217,12 @@ export function SharedTokensSection({
 
   const filterChips: { key: string; label: string; count: number; filter: SharedTokenFilter; warn?: boolean }[] = [
     { key: "all", label: "すべて", count: tokens.length, filter: { kind: "all" } },
+    ...(verdictCounts.unused_candidate > 0
+      ? [{ key: "candidate", label: "削除候補", count: verdictCounts.unused_candidate, filter: { kind: "verdict", verdict: "unused_candidate" } as SharedTokenFilter, warn: true }]
+      : []),
+    ...(verdictCounts.review > 0
+      ? [{ key: "review", label: "要確認", count: verdictCounts.review, filter: { kind: "verdict", verdict: "review" } as SharedTokenFilter, warn: true }]
+      : []),
     ...consumerOptions.map(({ consumer, count }) => ({
       key: `consumer:${consumer}`,
       label: consumer,
@@ -271,9 +325,9 @@ export function SharedTokensSection({
               </div>
             </div>
 
-            {(created || (mutationError && !deleteTarget)) && (
+            {(created || (mutationError && !deleteTarget && !editing)) && (
               <div className="flex flex-col gap-1.5 border-b px-4 py-3 md:px-5">
-                {mutationError && !deleteTarget && <p className="text-sm text-destructive">{mutationError}</p>}
+                {mutationError && !deleteTarget && !editing && <p className="text-sm text-destructive">{mutationError}</p>}
                 {created && (
                   <>
                     <p className="text-xs text-muted-foreground">
@@ -327,10 +381,29 @@ export function SharedTokensSection({
                   })}
                 </div>
               )}
+              {tokens.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <Button type="button" variant="outline" size="sm" disabled={checkRunning || checkingId !== null} onClick={() => void handleCheck()}>
+                    <RefreshCw className={`size-3.5 ${checkRunning ? "animate-spin" : ""}`} />
+                    使用状況をチェック
+                  </Button>
+                  {check?.running ? (
+                    <span role="status" className="flex items-center gap-2 tabular-nums">
+                      チェック中 {check.done} / {check.total || tokens.length}
+                      <progress aria-label="チェックの進み具合" className="h-1.5 w-32" value={check.done} max={check.total || tokens.length} />
+                    </span>
+                  ) : (
+                    <span>
+                      {lastCheckedAt ? `前回: ${formatDateTimeFull(lastCheckedAt)}` : "未チェック"}
+                      {check?.error && <span className="text-destructive"> ・ {check.error}</span>}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="px-4 md:px-5">
-              {isLoading && <p className="py-3 text-xs text-muted-foreground">読み込み中...</p>}
+              {isLoading && !data && <p className="py-3 text-xs text-muted-foreground">読み込み中...</p>}
               {error && <p className="py-3 text-xs text-destructive">{error}</p>}
               {data && data.length === 0 && (
                 <p className="py-3 text-xs text-muted-foreground">移行済みの共有トークンはありません</p>
@@ -357,11 +430,15 @@ export function SharedTokensSection({
                               <span className="truncate">{token.name}</span>
                               <ChevronDown className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`} />
                             </span>
-                            {token.description && (
-                              <span className={`max-w-full text-xs text-muted-foreground ${expanded ? "" : "truncate"}`}>{token.description}</span>
+                            {(token.description || token.inspection?.purpose) && (
+                              <span className={`max-w-full text-xs text-muted-foreground ${expanded ? "" : "truncate"}`}>
+                                {!token.description && <span className="mr-1 rounded border px-1">AI推定</span>}
+                                {token.description ?? token.inspection?.purpose}
+                              </span>
                             )}
                           </button>
                           <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-1 text-xs md:col-span-1 md:row-start-auto">
+                            <SharedTokenVerdictBadge token={token} />
                             <Badge variant={token.lastUsedAt ? "secondary" : "outline"}>
                               {token.lastUsedAt ? `最終利用: ${formatDateTimeFull(token.lastUsedAt)}` : "未使用"}
                             </Badge>
@@ -401,56 +478,69 @@ export function SharedTokensSection({
                           <Input value={revealed[token.id]} readOnly aria-label={`${token.name}の値`} />
                         )}
                         {expanded && (
-                          <div id={detailId} className="flex flex-col gap-1.5 rounded-md bg-muted/40 px-3 py-2">
-                            {editingConsumers?.id === token.id ? (
-                              <div className="flex flex-col gap-1.5">
+                          <div id={detailId} className="grid gap-4 rounded-md bg-muted/40 px-3 py-2 md:grid-cols-2">
+                            {editing?.id === token.id ? (
+                              <div className="flex min-w-0 flex-col gap-1.5">
+                                <Label htmlFor={`shared-token-edit-description-${token.id}`} className="text-xs">説明</Label>
+                                <Textarea
+                                  id={`shared-token-edit-description-${token.id}`}
+                                  maxLength={SHARED_TOKEN_DESCRIPTION_MAX_LENGTH}
+                                  value={editing.description}
+                                  onChange={(event) => setEditing({ ...editing, description: event.target.value })}
+                                />
+                                <Label htmlFor={`shared-token-edit-source-${token.id}`} className="text-xs">1Password参照先（空欄で消す）</Label>
+                                <Input
+                                  id={`shared-token-edit-source-${token.id}`}
+                                  placeholder="op://apps/..."
+                                  maxLength={SHARED_TOKEN_SOURCE_REFERENCE_MAX_LENGTH}
+                                  value={editing.sourceReference}
+                                  onChange={(event) => setEditing({ ...editing, sourceReference: event.target.value })}
+                                />
                                 <Label htmlFor={`shared-token-expected-${token.id}`} className="text-xs">
                                   想定される利用元（カンマ区切り。空欄で未設定に戻す）
                                 </Label>
+                                <Input
+                                  id={`shared-token-expected-${token.id}`}
+                                  placeholder="例: aide, myroom"
+                                  value={editing.consumers}
+                                  onChange={(event) => setEditing({ ...editing, consumers: event.target.value })}
+                                />
+                                {(editError || mutationError) && <p className="text-xs text-destructive">{editError ?? mutationError}</p>}
                                 <div className="flex gap-2">
-                                  <Input
-                                    id={`shared-token-expected-${token.id}`}
-                                    placeholder="例: aide, myroom"
-                                    value={editingConsumers.text}
-                                    onChange={(event) => setEditingConsumers({ id: token.id, text: event.target.value })}
-                                  />
-                                  <Button type="button" size="sm" className="shrink-0" disabled={isSubmitting} onClick={() => void handleSaveExpectedConsumers()}>
-                                    保存
-                                  </Button>
-                                  <Button type="button" variant="outline" size="sm" className="shrink-0" disabled={isSubmitting} onClick={() => { setEditingConsumers(null); setConsumersError(null); }}>
-                                    取消
-                                  </Button>
+                                  <Button type="button" size="sm" disabled={isSubmitting} onClick={() => void handleSaveDetails()}>保存</Button>
+                                  <Button type="button" variant="outline" size="sm" disabled={isSubmitting} onClick={() => { setEditing(null); setEditError(null); }}>取消</Button>
                                 </div>
-                                {consumersError && <p className="text-xs text-destructive">{consumersError}</p>}
+                                <p className="text-xs text-muted-foreground">トークン名と値は、アプリが名前で取得するため変更できません。</p>
                               </div>
                             ) : (
-                              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                                <span>想定される利用元:</span>
-                                {token.expectedConsumers.length > 0 ? (
-                                  token.expectedConsumers.map((consumer) => (
-                                    <Badge key={consumer} variant="secondary">{consumer}</Badge>
-                                  ))
-                                ) : (
-                                  <span>未設定（想定外の取得を通知しません）</span>
-                                )}
-                                <Button
-                                  type="button"
-                                  variant="link"
-                                  size="sm"
-                                  className="h-auto p-0 text-xs"
-                                  aria-label={`${token.name}の想定される利用元を編集`}
-                                  onClick={() => {
-                                    setConsumersError(null);
-                                    setEditingConsumers({ id: token.id, text: token.expectedConsumers.join(", ") });
-                                  }}
-                                >
-                                  {token.expectedConsumers.length > 0 ? "編集" : "設定"}
-                                </Button>
+                              <div className="flex min-w-0 flex-col gap-1 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-medium">登録内容</span>
+                                  <Button type="button" variant="outline" size="sm" aria-label={`${token.name}を編集`} onClick={() => startEditing(token)}>編集</Button>
+                                </div>
+                                <span className="text-muted-foreground">説明</span>
+                                <span className="break-words">{token.description ?? "（未入力）"}</span>
+                                <span className="text-muted-foreground">1Password参照先</span>
+                                <span className="break-all">{token.sourceReference ?? "（未入力）"}</span>
+                                <span className="text-muted-foreground">想定される利用元</span>
+                                <span className="flex flex-wrap gap-1">
+                                  {token.expectedConsumers.length > 0 ? (
+                                    token.expectedConsumers.map((consumer) => (
+                                      <Badge key={consumer} variant="secondary">{consumer}</Badge>
+                                    ))
+                                  ) : (
+                                    "未設定（想定外の取得を通知しません）"
+                                  )}
+                                </span>
                               </div>
                             )}
-                            {token.sourceReference && (
-                              <p className="break-all text-xs text-muted-foreground">移行元: {token.sourceReference}</p>
-                            )}
+                            <SharedTokenUsagePanel
+                              token={token}
+                              busy={checkingId === token.id}
+                              disabled={checkRunning || checkingId !== null || isSubmitting}
+                              onCheck={() => void handleCheck(token.id)}
+                              onUsePurpose={(purpose) => void handleUsePurpose(token.id, purpose)}
+                            />
                           </div>
                         )}
                       </li>
@@ -472,6 +562,11 @@ export function SharedTokensSection({
                   「{deleteTarget?.name}」を削除します。このトークンを使っているアプリは、次の取得から認証に失敗します。元に戻せません。
                 </AlertDialogDescription>
               </AlertDialogHeader>
+              {deleteTarget && (
+                <ul className="rounded-md bg-muted px-3 py-2 text-xs">
+                  {sharedTokenEvidence(deleteTarget).map((line) => <li key={line}>{line}</li>)}
+                </ul>
+              )}
               {mutationError && <p className="text-sm text-destructive">{mutationError}</p>}
               <AlertDialogFooter>
                 <AlertDialogCancel disabled={isSubmitting}>キャンセル</AlertDialogCancel>

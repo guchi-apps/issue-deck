@@ -41,6 +41,7 @@ export const GITHUB_API_FEATURES = [
   { key: "ios_testflight", label: "iOS配布結果の取得" },
   // ブランチ画面のリリース束からのiOS配布の起動（#3644）。押したときだけ数リクエストを消費する
   { key: "ios_testflight_dispatch", label: "iOS配布の起動" },
+  { key: "shared_token_check", label: "共有トークンの使用状況チェック" },
   // iOS拡張一覧（#3708）。画面を開いたときと、件数表示のためアプリを開いたとき（キャッシュ1時間。#6015）に、1リポジトリにつきツリー1回＋拡張らしいSwiftファイルのBlob（最大40。SHAが同じなら取り直さない）を取る。画面の結果は5分キャッシュする
   { key: "ios_extensions", label: "iOS拡張一覧の取得" },
   // 左メニュー・スマホのフッタータブに出す未確認件数（#2951）。**常時5分間隔でポーリング**

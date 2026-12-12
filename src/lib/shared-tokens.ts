@@ -1,6 +1,15 @@
-import type { SharedToken as SharedTokenRow, SharedTokenUsage } from "@prisma/client";
+import type {
+  SharedToken as SharedTokenRow,
+  SharedTokenInspection as SharedTokenInspectionRow,
+  SharedTokenUsage,
+} from "@prisma/client";
 
-import type { SharedToken, SharedTokenInput } from "@/types/shared-token";
+import type {
+  SharedToken,
+  SharedTokenInput,
+  SharedTokenInspection,
+  SharedTokenReference,
+} from "@/types/shared-token";
 
 export const SHARED_TOKEN_NAME_MAX_LENGTH = 100;
 export const SHARED_TOKEN_VALUE_MAX_LENGTH = 16_384;
@@ -13,7 +22,15 @@ export const SHARED_TOKEN_EXPECTED_CONSUMERS_MAX = 20;
 /** 一覧の表示に要る利用記録の要約（利用元ごとの最終利用日時）。全行は読まない（#4165） */
 export type SharedTokenUsageSummary = Pick<SharedTokenUsage, "consumer" | "usedAt">;
 
-type SharedTokenWithUsages = SharedTokenRow & { usages: SharedTokenUsageSummary[] };
+type SharedTokenWithUsages = SharedTokenRow & {
+  usages: SharedTokenUsageSummary[];
+  /** `action: "read"`の最終日時。省略は記録なし */
+  lastReadAt?: Date | null;
+  inspection?: SharedTokenInspectionRow | null;
+};
+
+/** この期間内に取得があれば使用中とみなす。登録からこの期間内のトークンも削除候補にしない */
+export const SHARED_TOKEN_RECENT_DAYS = 60;
 
 function optionalText(value: unknown, maxLength: number): string | null | undefined {
   // 画面は空欄を null で送るため、undefined（キー省略）と同じく未入力として扱う（#3547）。
@@ -105,7 +122,80 @@ export function toSharedToken(row: SharedTokenWithUsages): SharedToken {
     updatedAt: row.updatedAt.toISOString(),
     lastUsedAt: usages[0]?.usedAt.toISOString() ?? null,
     consumers: [...new Set(usages.map((usage) => usage.consumer))],
+    lastReadAt: row.lastReadAt?.toISOString() ?? null,
+    inspection: row.inspection ? toSharedTokenInspection(row.inspection) : null,
   };
+}
+
+function isReference(value: unknown): value is SharedTokenReference {
+  if (!value || typeof value !== "object") return false;
+  const ref = value as Record<string, unknown>;
+  return (
+    typeof ref.repository === "string" &&
+    typeof ref.path === "string" &&
+    typeof ref.url === "string" &&
+    (ref.kind === "code" || ref.kind === "doc" || ref.kind === "loose")
+  );
+}
+
+export function toSharedTokenInspection(row: SharedTokenInspectionRow): SharedTokenInspection {
+  const stored: unknown = row.references;
+  const references = Array.isArray(stored) ? stored.filter(isReference) : [];
+  return {
+    checkedAt: row.checkedAt.toISOString(),
+    references,
+    // 参照の記録が壊れていたら「参照なし」とは扱わない
+    incompleteReason: Array.isArray(stored) ? row.incompleteReason : "参照の記録を読めませんでした",
+    purpose: row.purpose,
+  };
+}
+
+export type SharedTokenVerdict = "in_use" | "review" | "unused_candidate";
+
+/**
+ * 使用状況の判定（#6294）。チェックしておらず最近の取得も無いトークンは null（判定しない）。
+ * **削除候補は「調べ切れて、取得もコードも文書も参照が無い」ときだけ**。判断に迷う材料があれば要確認へ倒す。
+ */
+export function judgeSharedToken(
+  token: Pick<SharedToken, "createdAt" | "lastReadAt" | "inspection">,
+  now: number = Date.now(),
+): SharedTokenVerdict | null {
+  const since = now - SHARED_TOKEN_RECENT_DAYS * 24 * 60 * 60 * 1000;
+  if (token.lastReadAt && Date.parse(token.lastReadAt) >= since) return "in_use";
+  const inspection = token.inspection;
+  if (!inspection) return null;
+  if (inspection.references.some((ref) => ref.kind === "code")) return "in_use";
+  if (inspection.incompleteReason || inspection.references.length > 0) return "review";
+  return Date.parse(token.createdAt) >= since ? "review" : "unused_candidate";
+}
+
+export type SharedTokenDetails = {
+  description?: string | null;
+  sourceReference?: string | null;
+  expectedConsumers?: string[];
+};
+
+/** 後から直せる項目（#6294）。指定されたキーだけを返し、不正・指定なしは null。空欄は null（消す） */
+export function parseSharedTokenDetails(payload: unknown): SharedTokenDetails | null {
+  if (!payload || typeof payload !== "object") return null;
+  const body = payload as Record<string, unknown>;
+  const details: SharedTokenDetails = {};
+  if (body.description !== undefined) {
+    const description = optionalText(body.description, SHARED_TOKEN_DESCRIPTION_MAX_LENGTH);
+    if (description === undefined) return null;
+    details.description = description;
+  }
+  if (body.sourceReference !== undefined) {
+    const sourceReference = optionalText(body.sourceReference, SHARED_TOKEN_SOURCE_REFERENCE_MAX_LENGTH);
+    if (sourceReference === undefined) return null;
+    details.sourceReference = sourceReference;
+  }
+  if (body.expectedConsumers !== undefined) {
+    const expectedConsumers = parseExpectedConsumers(body.expectedConsumers);
+    if (!expectedConsumers) return null;
+    details.expectedConsumers = expectedConsumers;
+  }
+  return Object.keys(details).length > 0 ? details : null;
 }
 
 /** 取得した利用元のうち、想定外のものが1つでもあるか（#6272） */
@@ -121,7 +211,8 @@ export type SharedTokenFilter =
   | { kind: "all" }
   | { kind: "consumer"; consumer: string }
   | { kind: "unexpected" }
-  | { kind: "unused" };
+  | { kind: "unused" }
+  | { kind: "verdict"; verdict: SharedTokenVerdict };
 
 /** トークンに関わる利用元（取得した利用元と想定される利用元）を小文字・重複なしで返す */
 function relatedConsumers(token: Pick<SharedToken, "consumers" | "expectedConsumers">): string[] {
@@ -151,6 +242,8 @@ export function matchesSharedTokenFilter(token: SharedToken, filter: SharedToken
       return hasUnexpectedConsumer(token);
     case "unused":
       return token.lastUsedAt === null;
+    case "verdict":
+      return judgeSharedToken(token) === filter.verdict;
   }
 }
 
@@ -161,6 +254,6 @@ export function filterSharedTokens(tokens: readonly SharedToken[], filter: Share
     (token) =>
       matchesSharedTokenFilter(token, filter) &&
       (!needle ||
-        [token.name, token.description ?? "", token.sourceReference ?? ""].some((text) => text.toLowerCase().includes(needle))),
+        [token.name, token.description ?? token.inspection?.purpose ?? "", token.sourceReference ?? ""].some((text) => text.toLowerCase().includes(needle))),
   );
 }
