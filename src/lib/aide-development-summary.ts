@@ -10,7 +10,7 @@ import {
 import type { SessionPlanRequestView } from "@/lib/dispatch/session-plan-request";
 import type { SessionQuestionRequestView } from "@/lib/dispatch/session-question-request";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
-import { resolveProgressStatus, type ProgressStatusKey } from "@/lib/issue-progress";
+import { resolveProgressStatus, type ProgressStatusKey, RELEASE_LEFTOVER_REASON } from "@/lib/issue-progress";
 import {
   computeNavCountsForFilters,
   selectNavViewIssues,
@@ -42,6 +42,7 @@ export const AIDE_SUMMARY_SCHEMA_VERSION = 1;
 export const SUMMARY_CATEGORIES = [
   "notStarted",
   "dependencyWait",
+  "releaseLeftover",
   "inProgress",
   "reserved",
   "checkUser",
@@ -199,6 +200,7 @@ export type CountBlock = { issues: number };
 export type RepositorySummaryCounts = {
   notStarted: { issues: number };
   dependencyWait: { issues: number };
+  releaseLeftover: { issues: number };
   inProgress: { issues: number; byProgress: Record<string, number> };
   reserved: { reservations: number; issues: number };
   checkUser: {
@@ -236,6 +238,7 @@ function emptyCounts(): RepositorySummaryCounts {
   return {
     notStarted: { issues: 0 },
     dependencyWait: { issues: 0 },
+    releaseLeftover: { issues: 0 },
     inProgress: { issues: 0, byProgress: {} },
     reserved: { reservations: 0, issues: 0 },
     checkUser: { issues: 0, pullRequests: null, byReason: {}, excludedRunning: 0 },
@@ -524,6 +527,14 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
     });
   }
 
+  // 本番へ反映済みでopenのまま残っているもの（#6257）。公開待ちには数えない
+  for (const issue of selectView("release-leftover")) {
+    const reason = issue.releaseLeftover ?? "interim";
+    items.releaseLeftover.push(
+      issueItem(issue, "releaseLeftover", reason, `公開済み・残作業（${RELEASE_LEFTOVER_REASON[reason]}）`),
+    );
+  }
+
   // 最近の完了。期間は半開区間 [from, to)
   const evidenceByRepo = new Map((input.deployEvidence ?? []).map((e) => [e.repositoryFullName, e] as const));
   const completed = issues.filter((issue) => {
@@ -573,6 +584,7 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
 
   for (const item of items.notStarted) for (const c of targets(item.repositoryFullName)) c.notStarted.issues += 1;
   for (const item of items.dependencyWait) for (const c of targets(item.repositoryFullName)) c.dependencyWait.issues += 1;
+  for (const item of items.releaseLeftover) for (const c of targets(item.repositoryFullName)) c.releaseLeftover.issues += 1;
   for (const item of items.inProgress) for (const c of targets(item.repositoryFullName)) { c.inProgress.issues += 1; bump(c.inProgress.byProgress, item.reasonCode); }
   for (const item of items.reserved) for (const c of targets(item.repositoryFullName)) c.reserved.reservations += 1;
   const reservedIssueKeys = new Set<string>();

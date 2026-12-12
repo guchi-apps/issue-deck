@@ -629,6 +629,7 @@ export function SidebarNavView({
           {pullRequestRow("completed")}
           {pullRequestRow("release")}
           {issueViewRow("release-pending")}
+          {issueViewRow("release-leftover")}
           {navRow({
             key: "flow",
             label: releaseStatusState === "failed" ? "公開（取得失敗）" : "公開",

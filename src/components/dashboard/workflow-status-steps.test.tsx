@@ -157,3 +157,13 @@ describe("WorkflowStatusSteps", () => {
     expect(render(<WorkflowStatusSteps labels={labels()} projectStatus="Closed" />).container.firstChild).toBeNull();
   });
 });
+
+describe("公開済み・残作業（#6257）", () => {
+  it("進捗がDevelopでも本番反映済みの段を指し、理由を出す", () => {
+    render(<WorkflowStatusSteps labels={[]} projectStatus="Develop" releaseLeftover="interim" />);
+
+    expect(screen.getByTestId("phase-detail").textContent).toBe(
+      "本番反映済み：公開済み・残作業あり（途中PRのみ反映）",
+    );
+  });
+});

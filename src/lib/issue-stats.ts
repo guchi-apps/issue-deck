@@ -3,7 +3,7 @@ import type { IssueFilters, IssueSort } from "@/hooks/use-issue-filters";
 import { isAskRepoQuestionIssue } from "@/lib/github/ask-claude";
 import { isCodeReviewIssue } from "@/lib/github/code-review";
 import { isSameParentRunChildMark } from "@/lib/parent-run/child-state";
-import { resolveProgressStatus } from "@/lib/issue-progress";
+import { resolveProgressStatus, resolveReleaseLeftover } from "@/lib/issue-progress";
 import { computeManualStepAttention } from "@/lib/manual-step-attention";
 import {
   getNavView,
@@ -84,7 +84,8 @@ export function filterIssuesByView(
         !navView.excludeQuestions &&
         !navView.codeReviewOnly &&
         !navView.excludeCodeReviews &&
-        !navView.dependencyWait;
+        !navView.dependencyWait &&
+        !navView.releaseLeftover;
       if (hasNoCondition) return issues;
 
       const matchesView = (issue: Issue) => {
@@ -112,6 +113,10 @@ export function filterIssuesByView(
         if (navView.dependencyWait) {
           const waiting = dependencyWaitingIssueIds?.has(issue.id) ?? false;
           if (waiting !== (navView.dependencyWait === "only")) return false;
+        }
+        if (navView.releaseLeftover) {
+          const leftover = resolveReleaseLeftover(issue) !== null;
+          if (leftover !== (navView.releaseLeftover === "only")) return false;
         }
         if (viewStatuses && viewStatuses.length > 0) {
           if (!viewStatuses.includes(resolveProgressStatus(issue))) return false;
@@ -514,6 +519,8 @@ function isIssueContentEqual(a: Issue, b: Issue): boolean {
     a.projectStatus === b.projectStatus &&
     // 順番待ちの開始・終了でビューの振り分けが変わるため同様に含める（#1347）
     a.dispatchPendingAt === b.dispatchPendingAt &&
+    // 公開済み・残作業の振り分けが変わるため含める（#6257）
+    a.releaseLeftover === b.releaseLeftover &&
     // 親の自動実行の印が変わると行の表示が変わるため含める（#4953）
     isSameParentRunChildMark(a.parentRunChild ?? null, b.parentRunChild ?? null) &&
     // 完了確認の巡回が通ると一覧の印が変わるため含める（#2008）

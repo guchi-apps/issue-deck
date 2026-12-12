@@ -35,6 +35,7 @@ describe("スマホの一覧に並べるビュー（#1645）", () => {
       "dependency-wait",
       "in-progress",
       "release-pending",
+      "release-leftover",
       "check-user",
       "manual-step",
       "code-review",
@@ -75,13 +76,14 @@ describe("左メニューのグループ（#1613）", () => {
   });
 
   // 絞ったものどうしは進捗の順（未着手 → 実行中 → 本番反映待ち、#1743）
-  it("Issueは広い順に5つ", () => {
+  it("Issueは広い順に6つ", () => {
     expect(sidebarIssueNavViews.map((view) => view.id)).toEqual([
       "all",
       "not-started",
       "dependency-wait",
       "in-progress",
       "release-pending",
+      "release-leftover",
     ]);
   });
 

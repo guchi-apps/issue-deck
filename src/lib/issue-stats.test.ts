@@ -748,6 +748,7 @@ describe("time-dependent stats", () => {
         "dependency-wait": 0,
         "in-progress": 0,
         "release-pending": 0,
+        "release-leftover": 0,
         "recently-merged": 0,
       });
     });
@@ -1090,5 +1091,20 @@ describe("依存待ちのビュー（#6254）", () => {
     });
 
     expect(filterIssuesByView([needsConfirm], "dependency-wait", null, undefined, waitingIds)).toEqual([]);
+  });
+});
+
+describe("公開済み・残作業のビュー（#6257）", () => {
+  const pending = makeIssue({ id: "pending", projectStatus: "Develop" });
+  const leftover = makeIssue({ id: "leftover", projectStatus: "Develop", releaseLeftover: "interim" });
+  // 追加対応で実装中へ戻ったものは、記録が残っていても出さない
+  const working = makeIssue({ id: "working", projectStatus: "Implementation", releaseLeftover: "interim" });
+
+  it("本番反映待ちから除いて「公開済み・残作業」へ出す", () => {
+    const ids = (view: "release-pending" | "release-leftover") =>
+      filterIssuesByView([pending, leftover, working], view, null).map((i) => i.id);
+
+    expect(ids("release-pending")).toEqual(["pending"]);
+    expect(ids("release-leftover")).toEqual(["leftover"]);
   });
 });

@@ -63,7 +63,8 @@
 | `manualStep` | Issue | 画面の「ユーザーの作業待ち」。`actionableIssues`は前提を満たすもの、`waitingForPrerequisitesIssues`は前提待ち |
 | `problems` | ジョブ・予約 | **最新の実行ジョブ1件**が`failed`/`timeout`/`stalled`（`CLAIMED`10分・`RUNNING`のheartbeat10分超）のIssue。閉じたIssue・後続ジョブがあるIssueは数えない（解消済みの過去失敗は混ぜない）。予約の起動を妨げる条件は`reservation-blocked` |
 | `pullRequests` | PR | open PRの内訳。`open`が総数、`draft`、`reviewWaiting`（CI・自動マージ判定の完了待ち）、`mergeWaiting`（人のマージ待ち）、`fixWaiting`（自動レビューが要修正）、`ciFailed`、`conflict`、`unknown`（CI状態・コンフリクト有無が未取得）。**区分は重複しうる** |
-| `deployment` | Issue | 画面の「本番反映待ち」。`awaitingMainIssues`（developに反映済み・main未反映）と`mainMergeInProgressIssues`（mainへのリリース中） |
+| `releaseLeftover` | Issue | 画面の「公開済み・残作業」（#6257）。本番へ反映済みでopenのもの。`reasonCode`は`interim`（途中PRのみ反映）・`reopened` |
+| `deployment` | Issue | 画面の「本番反映待ち」（公開済みは`releaseLeftover`に分ける）。`awaitingMainIssues`（developに反映済み・main未反映）と`mainMergeInProgressIssues`（mainへのリリース中） |
 | `recentCompletions` | Issue | `[from,to)`にcloseされたIssue。`reachedMain`（Status=Done）と`closed-*`（main未到達のclose・`not_planned`）を区別し、**単なるcloseを実装完了としない**。`deploySucceededIssues`は証拠があるときだけ |
 
 ### デプロイ状態の注意

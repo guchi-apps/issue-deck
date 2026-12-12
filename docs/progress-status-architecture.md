@@ -1063,7 +1063,7 @@ PR本文が`issue-deck-pr-role:interim`の途中PRは、mainへ出てもIssueの
 
 | 経路 | 扱い |
 | --- | --- |
-| 巡回（`decideMergedOpenIssue`。`Develop`・`Release`） | `open_interim_pull_request`で見送る。`main`との比較もしない |
+| 巡回（`decideMergedOpenIssue`。`Develop`・`Release`） | closeしない。`main`へ出たかは確かめて記録する（下の「公開済み・残作業」） |
 | `main-pr-merged`（新方式の公開`release/<番号>`もここ） | 対象から除く。ラベル・進捗にも触らない。PRを読めないときも除き、巡回に任せる |
 | `main-direct-merged` | `done`の報告もcloseもしない |
 
@@ -1073,6 +1073,19 @@ PR本文が`issue-deck-pr-role:interim`の途中PRは、mainへ出てもIssueの
 - 進捗が`Done`でopenなものと、close済みのIssueを`Done`へ回収する経路（#2690）は変えていない。
   前者は上の経路が途中PRに`Done`を付けなくなり、後者はIssueをcloseしない
 - **配布先のワークフローは、参照タグ（`workflows/vN`）を配るまで旧挙動のまま**
+
+### 公開済み・残作業は「本番反映待ち」と分けて表示する（#6257）
+
+`main`へ出てもopenのまま残るIssueは、進捗が`Develop`・`Release`なので公開待ちに見える。進捗は増やさず、
+巡回が`Issue.releaseLeftover`へ理由を記録し、画面は`resolveReleaseLeftover`（openで`Develop`・`Release`・
+`Done`のものに限る）を通して「公開済み・残作業」へ分ける。
+
+- `interim`: 直近のマージ済みPRが途中PRで、`main`へ反映済み（祖先・候補経由の取り込み・内容一致）。
+  一部だけ一致・比較できないときは前の値を保つ。途中PRは通知もcloseもしない
+- `reopened`: 反映済みと決まった後にreopenを確かめて記録する。途中PRかつ再openは`interim`を優先する
+- 稼働中のセッションがあっても記録はする（抑えるのはcloseと通知だけ）
+- closeされたもの・`Develop`より前へ戻ったものは、巡回の先頭でDBだけを見て消す
+- 公開直後から次の巡回までは「本番反映待ち」に残る
 
 ### リリース候補（`release-rc/<番号>`）経由のリリースは巡回が`Done`へ進める（#5133）
 
