@@ -79,6 +79,8 @@ export type PrivacyInspection = {
   termMatches: PrivacyTermMatch[];
   /** Jevの判定（判定しなかった・使えなかったらnull） */
   aiProbability: number | null;
+  /** Jevに聞いたが判定が得られなかった（非該当とは区別する） */
+  aiFailed?: boolean;
 };
 
 /** 該当とみなすか（語に当たった、またはJevが下限以上の確率で「はい」と言った） */
@@ -100,7 +102,7 @@ export async function inspectPrivacy(
   const termMatches = findPrivacyTermMatches(text, terms);
   const askAi = options.ai === "hint" && text.trim() !== "" && (termMatches.length > 0 || hasWorkHint(text));
   const aiProbability = askAi ? await judgePrivacyByAi(text) : null;
-  return { termMatches, aiProbability };
+  return { termMatches, aiProbability, ...(askAi && aiProbability === null ? { aiFailed: true } : {}) };
 }
 
 export type PrivacyTarget = {
@@ -120,7 +122,8 @@ export type RecordOutcome = "opened" | "updated" | "unchanged" | "resolved" | "n
 /**
  * 点検の結果を`PrivacyFinding`へ書く。**同じ本文（ハッシュ）なら何も変えない**——
  * Webhookの再送・一括点検のやり直しで行が増えたり、「問題なし」にした行が開き直したりしないように。
- * 該当しなくなった（本文から消した）行は`resolved`へ送る。
+ * 該当しなくなった（本文から消した）行は`resolved`へ送る。ただし`resolved`の行がまた該当したら、
+ * 同じ本文でも要確認へ戻す。Jevの判定に失敗したときは、Jevが該当とした行を`resolved`にしない。
  */
 export async function recordPrivacyFinding(
   target: PrivacyTarget,
@@ -141,18 +144,23 @@ export async function recordPrivacyFinding(
 
   if (!isPrivacyHit(inspection)) {
     if (existing && existing.status === "open") {
+      const openedByAi = existing.aiProbability !== null && existing.aiProbability >= PRIVACY_AI_THRESHOLD;
+      if (inspection.aiFailed && openedByAi) return "unchanged";
       await db.privacyFinding.update({ where: { id: existing.id }, data: { status: "resolved", contentHash: hash } });
       return "resolved";
     }
     return "none";
   }
 
-  if (existing && existing.contentHash === hash) {
+  // 判定に失敗したときは、前に得たJevの確率を消さない（`undefined`の列は更新されない）
+  const aiProbability = inspection.aiFailed ? undefined : inspection.aiProbability;
+
+  if (existing && existing.contentHash === hash && existing.status !== "resolved") {
     // 一括点検は語を足した後にやり直すことがあるので、該当の中身だけは新しくする（状態は変えない）
     if (source === "scan") {
       await db.privacyFinding.update({
         where: { id: existing.id },
-        data: { termMatches: inspection.termMatches, aiProbability: inspection.aiProbability },
+        data: { termMatches: inspection.termMatches, aiProbability },
       });
     }
     return "unchanged";
@@ -162,7 +170,7 @@ export async function recordPrivacyFinding(
     htmlUrl: target.htmlUrl,
     contentHash: hash,
     termMatches: inspection.termMatches,
-    aiProbability: inspection.aiProbability,
+    aiProbability,
     source,
     status: "open",
     dismissedAt: null,
