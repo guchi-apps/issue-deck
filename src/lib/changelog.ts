@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.141.6",
+    date: "2026-12-12",
+    changes: [
+      "対応不要と判断された Issue を、実装セッションが根拠つきで自動的にクローズするようになりました。公開時の自動修正では、すでにある手作業の Issue を踏まえるようになり、同じ手作業の Issue が重複して作られなくなりました。",
+    ],
+  },
+  {
     version: "8.141.4",
     date: "2026-12-12",
     changes: [

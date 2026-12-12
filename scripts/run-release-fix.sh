@@ -33,7 +33,7 @@ RESULT_SCHEMA='{"type":"object","properties":{
   "question":{"type":"string"},"reason":{"type":"string"},"recommended":{"type":"integer"},
   "options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"description":{"type":"string"}},"required":["label"]}}},
   "required":["question","options"]},
-"manualSteps":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}},"required":["title","body"]}},
+"manualSteps":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"},"issue":{"type":"integer"}},"required":["title","body"]}},
 "postRelease":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}},"required":["title","body"]}}},
 "required":["status","summary"]}'
 
@@ -253,6 +253,8 @@ main() {
 - 直せないときは何も変えずに status=cannot で理由を返す
 - 外部サービスの設定やSecretsの登録など、公開の前に人にしかできない作業が要るときは status=manual とし、
   manualSteps に作業ごとの題と本文（目的・手順・完了の確認方法）を書く
+- 「起票済みの手作業」に同じ目的の作業があれば、新しく書かずにその番号を manualSteps の issue に入れる。
+  完了済みのもので足りているなら manualSteps に書かない
 - manualSteps は公開の前に終えて確かめられることだけにする。公開は起票したIssueのcloseを待つので、
   公開した後にしか確かめられない確認（本番で機能を呼ぶ、など）を本文や完了の確認方法に入れると、
   互いに待ち合って公開できなくなる。その確認は postRelease へ分けて書く

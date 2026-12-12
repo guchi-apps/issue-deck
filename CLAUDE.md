@@ -118,16 +118,17 @@ gh issue list --repo guchi-apps/vps --state open --search "aide-bot" --json numb
   トークンは実行中のリポジトリにスコープされる」）
 - 判断基準の詳細は[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「他リポジトリへ起票するときも、先に探す」を参照
 
-### すでに実装済み・対応不要のIssueは実装せず、報告して止まる
+### すでに実装済み・対応不要のIssueは実装せず、根拠を残して自動closeする
 
-起票から時間が経ったIssueは、**別のIssue・PRで先に対応されていたり、前提の変更で問題自体が消えていることがある**（#1601）。その場合は無理にファイルを変更せず、根拠を添えて報告し、続け方の指示を待つ。既に満たされている要求へ重ねて実装すると、既存の実装と競合し、レビューの手間だけが増える。
+起票から時間が経ったIssueは、**別のIssue・PRで先に対応されていたり、前提の変更で問題自体が消えていることがある**（#1601）。その場合は無理にファイルを変更せず、根拠を添えて報告し、**Issueを自動でcloseする**（#6203。以前は続け方の指示を待って止まり、openのまま残っていた）。既に満たされている要求へ重ねて実装すると、既存の実装と競合し、レビューの手間だけが増える。
 
 - **推測で決めない。** `develop`の最新コードを実際に読み、要求が満たされていることを確かめる。根拠として**該当ファイルのパスと行番号**、および対応したPull Request・コミット・Issue番号のいずれかを示せること
-- **満たされているのが要求の一部だけなら、残りは実装する。** 全体として満たされている場合だけ止まる
-- **「◯◯の手作業を省く」種類のIssueは、要求ではなく目的が満たされていないかを確かめる**（#1002）。要求（Organizationのデフォルトラベルの登録）が未実施でも、目的（新規リポジトリへのラベル初期投入）が起票後に入った別経路で満たされていれば、実装しても効果はゼロになる。**その手作業が今も発生しているのか**をコードで確認してから着手し、消えていれば根拠を添えて報告して続け方の指示を待つ
-- **コミット・push・PR作成をしない。** 空コミットも、辻褄合わせの変更も入れない。**Issueもcloseしない**（closeするか別の要件として作り直すかはユーザーが決める）
-- 止まり方は実行経路で違う。無人実行は`gh issue comment`で報告したうえで`00.check-user`＋`01.check-blocked`を付けて停止する（`.github/prompts/implement.md`・`plan.md`）。ローカル実行は端末でユーザーへ確認しつつ、同じ内容をIssueコメントにも残す（`scripts/prompts/implementation-agent.md`・`generic-implementation-agent.md`）
-- 理由ラベルが`01.check-plan`でなく`01.check-blocked`なのは、ユーザーがやることが「計画の承認」ではなく「続け方の指示」だから（[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「理由を表す`01.check-*`ラベル」）
+- **満たされているのが要求の一部だけなら、残りは実装する。** 全体として満たされている場合だけこの節に従う
+- **「◯◯の手作業を省く」種類のIssueは、要求ではなく目的が満たされていないかを確かめる**（#1002）。要求（Organizationのデフォルトラベルの登録）が未実施でも、目的（新規リポジトリへのラベル初期投入）が起票後に入った別経路で満たされていれば、実装しても効果はゼロになる。**その手作業が今も発生しているのか**をコードで確認してから判断する
+- **コミット・push・PR作成をしない。** 空コミットも、辻褄合わせの変更も入れない
+- **自動closeの条件は、根拠（パス・行番号と、PR・コミット・Issue番号のいずれか）を示して全体が満たされていると言い切れること。** 満たすなら、根拠と「誤りなら再openしてください」を`gh issue comment`で残してから`gh issue close --reason "not planned"`する。closeは進捗`Closed`への遷移とセッション回収の契機になる（#1856）。**一部だけ・根拠を示せない・判断に迷うときはcloseせず**、従来どおり続け方を人に聞く（ローカル実行は`AskUserQuestion`、`00.check-user`＋`01.check-blocked`）。誤ってcloseしても再openで戻せる
+- 実装は`scripts/prompts/implementation-agent.md`・`generic-implementation-agent.md`に書いてある（無人実行のActions実装は#4680で廃止済み）
+- 理由ラベルが`01.check-plan`でなく`01.check-blocked`なのは、ユーザーがやることが「計画の承認」ではなく「続け方の指示」だから（[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「理由を表す`01.check-*`ラベル」）。この止まり方は自動closeできない場合に限る
 
 ### レビュー・統合エージェントの禁止事項
 
@@ -193,7 +194,7 @@ gh issue list --repo guchi-apps/vps --state open --search "aide-bot" --json numb
 6. `Release` — mainへPR作成・マージ中
 7. `Done` — mainへマージ完了。**この時点でissueをclose**する
 
-これとは別に、**本流から外れた終端`Closed`（対応終了）がある**（#1856）。他ブランチ・他PRへ反映して完了した、「すでに実装済み・対応不要」と判断して止まった、成果が別リポジトリのPRや`71.manual-step` Issueの起票だった、重複・見送りでcloseした——といった**PRを作らずに終わったIssue**は、`issue-<番号>`ブランチをheadとするPRが無いため`Develop PR`以降を誰も報告せず、`Implementation`に取り残される。そこでissue-deckがIssueのcloseを受け取った時点で、Statusが`Planning`・`Implementation`・`Develop PR`のときに限り`Closed`へ送る。`Done`（本番反映済）とは別の状態にしてあるので、リリース関連の一覧に混ざることはない（設計は[docs/progress-status-architecture.md](docs/progress-status-architecture.md)「closeは終端`Closed`への遷移として扱う」）。
+これとは別に、**本流から外れた終端`Closed`（対応終了）がある**（#1856）。他ブランチ・他PRへ反映して完了した、「すでに実装済み・対応不要」と判断して自動closeした、成果が別リポジトリのPRや`71.manual-step` Issueの起票だった、重複・見送りでcloseした——といった**PRを作らずに終わったIssue**は、`issue-<番号>`ブランチをheadとするPRが無いため`Develop PR`以降を誰も報告せず、`Implementation`に取り残される。そこでissue-deckがIssueのcloseを受け取った時点で、Statusが`Planning`・`Implementation`・`Develop PR`のときに限り`Closed`へ送る。`Done`（本番反映済）とは別の状態にしてあるので、リリース関連の一覧に混ざることはない（設計は[docs/progress-status-architecture.md](docs/progress-status-architecture.md)「closeは終端`Closed`への遷移として扱う」）。
 
 Statusを進めるのはissue-deckだけで、各ワークフロー・ローカルセッションは進捗報告API（`POST /api/progress`）へ報告する。**`gh issue edit`で進捗を付け替えることはできない。** 人が動かす場合はカンバンのカードをドラッグするか、issue-deckの画面のボタン、またはIssue詳細の右パネル（プロパティ）の「進捗」セレクトを使う。**右パネルのセレクトは状態を書き換えるだけで実行を起動しない**（起動を伴うのはカンバンのドラッグと「実装を開始」ボタン）。
 
