@@ -22,7 +22,7 @@ hooks_dir="${ISSUE_DECK_GIT_HOOKS_DIR:-$HOME/.config/issue-deck/git-hooks}"
 if [[ "${1:-}" == "--check" ]]; then
   current="$(git config --global --get core.hooksPath || true)"
   if [[ "$current" == "$hooks_dir" && -x "$hooks_dir/pre-push" ]] && grep -qF "$hook_script" "$hooks_dir/pre-push" && [[ -x "$hook_script" ]]; then
-    echo "ok: core.hooksPath=$hooks_dir（pre-push → $hook_script）"
+    echo "ok: core.hooksPath=${hooks_dir}（pre-push → ${hook_script}）"
     exit 0
   fi
   echo "未設定: core.hooksPath=${current:-（なし）}" >&2
@@ -36,7 +36,7 @@ fi
 
 current="$(git config --global --get core.hooksPath || true)"
 if [[ -n "$current" && "$current" != "$hooks_dir" ]]; then
-  echo "core.hooksPathが別の場所（$current）に設定済みです。上書きしないので、確かめてから外してください。" >&2
+  echo "core.hooksPathが別の場所（${current}）に設定済みです。上書きしないので、確かめてから外してください。" >&2
   exit 1
 fi
 

@@ -92,13 +92,13 @@ for repository in "${repositories[@]}"; do
         if send "$sha"; then
           tally || break 2
         else
-          echo "  ${sha:0:7} を照合できませんでした（HTTP $http_status）" >&2
+          echo "  ${sha:0:7} を照合できませんでした（HTTP ${http_status}）" >&2
           failed=$((failed + 1))
         fi
       done
       continue
     fi
-    echo "  ${i}件目からの区切りを照合できませんでした（HTTP $http_status）" >&2
+    echo "  ${i}件目からの区切りを照合できませんでした（HTTP ${http_status}）" >&2
     failed=$((failed + 1))
   done
   if [[ -n "$skipped" ]]; then

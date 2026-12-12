@@ -83,6 +83,8 @@ cd ~/apps/issue-deck && scripts/install-privacy-git-hook.sh --check   # 未設�
 
 pre-pushの点検には`jq`と`~/.config/issue-deck/dispatch.env`が要る（`jq`が無いと点検せずに通す）。履歴の一括点検はさらに`gh`とbash 4以降（`mapfile`）が要るので、macOSの`/bin/bash`（3.2）では動かない。1台で流せば足りるため、サブPCで実行する。
 
+Mac miniでもPATHが短いとmacOS標準のbash 3.2が選ばれる。3.2は`$x）`の全角文字まで変数名と解釈し、`set -u`のもとでは`unbound variable`で落ちるため、点検のスクリプトでは全角文字の直前の変数を`${x}）`と書く（`scripts/privacy-git-hook.test.mjs`が確かめる。#6218）。
+
 `git config --global core.hooksPath`を`~/.config/issue-deck/git-hooks`へ向け、gitの全種類のフックの中継を置く。`core.hooksPath`を設定すると各リポジトリの`.git/hooks/`が読まれなくなるため、中継が`.git/hooks/<名前>`（git-lfsなどが入れるもの）を呼び直す。別の場所へ`core.hooksPath`が設定済みなら上書きせずに止まる。
 
 ### コミットで通らない経路
