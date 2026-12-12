@@ -24,6 +24,8 @@ async function toResponse(settings: AutoPublishSettings) {
     maxWaitHours: settings.maxWaitHours,
     idleHours: settings.idleHours,
     requireNoWork: settings.requireNoWork,
+    featureTrigger: settings.featureTrigger,
+    stallHours: settings.stallHours,
     enabledBy: settings.enabledByUserId ? (user?.githubLogin ?? user?.name ?? "不明なユーザー") : null,
     enabledAt: settings.enabledAt?.toISOString() ?? null,
   };
@@ -58,6 +60,7 @@ export async function PATCH(request: NextRequest) {
     ["minPending", "autoPublishMinPending"],
     ["maxWaitHours", "autoPublishMaxWaitHours"],
     ["idleHours", "autoPublishIdleHours"],
+    ["stallHours", "autoPublishStallHours"],
   ] as const) {
     if (!(key in body)) continue;
     const value = clampAutoPublishNumber(key, body[key]);
@@ -67,6 +70,10 @@ export async function PATCH(request: NextRequest) {
   if ("requireNoWork" in body) {
     if (typeof body.requireNoWork !== "boolean") return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     data.autoPublishRequireNoWork = body.requireNoWork;
+  }
+  if ("featureTrigger" in body) {
+    if (typeof body.featureTrigger !== "boolean") return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    data.autoPublishFeatureTrigger = body.featureTrigger;
   }
   if (Object.keys(data).length === 0 && !("enabled" in body)) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });

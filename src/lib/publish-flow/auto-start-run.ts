@@ -9,6 +9,7 @@
  */
 import { db } from "@/lib/db";
 import { GithubApiError } from "@/lib/github/github-api-error";
+import { fetchPullRequest } from "@/lib/github/pull-requests-api";
 import { fetchBranchHeadSha, fetchOpenPullRequestsForBase } from "@/lib/github/release-api";
 import { advancePublication, startPublication } from "@/lib/publish-flow/advance";
 import { isReleaseHeadRef, supportsPublishFlow } from "@/lib/publish-flow/branch";
@@ -17,6 +18,7 @@ import { loadFixContext } from "@/lib/publish-flow/fix";
 import { fetchCompareCommits } from "@/lib/publish-flow/github";
 import { readAutoPublishSettings } from "@/lib/publish-flow/auto-settings";
 import { decideAutoPublish, type AutoPublishResult, type AutoPublishSettings } from "@/lib/publish-flow/auto-start";
+import { decidePublishIntent, type PublishIntent } from "@/lib/publish-flow/publish-intent";
 import { isSystemBranch } from "@/lib/system-branch";
 
 export const AUTO_PUBLISH_SWEEP_INTERVAL_MS = 10 * 60_000;
@@ -42,6 +44,76 @@ async function loadLastWorkAt(repositoryFullName: string, developCommittedAt: st
   return times.length > 0 ? new Date(Math.max(...times.map((time) => time.getTime()))) : null;
 }
 
+/**
+ * マージ済みPRの本文の控え（#6252）。本文の印を読むため未公開の作業PRを毎回1件ずつ取ると、判定のたびに
+ * 件数ぶんのAPIを使う。マージ後の本文はまず変わらないので1時間だけ控え、印を書き換えた場合も1時間で効く
+ */
+const PULL_REQUEST_BODY_TTL_MS = 60 * 60_000;
+const pullRequestBodyCache = new Map<string, { body: string | null; at: number }>();
+/** 1回の判定で本文を取りに行く上限。超えた分は印なしとして扱う（Issueのラベルで決まる） */
+const MAX_BODY_FETCHES = 30;
+
+async function loadPullRequestBodies(
+  ctx: { owner: string; repo: string; token: string },
+  repositoryFullName: string,
+  numbers: readonly number[],
+  now: number,
+): Promise<Map<number, string | null>> {
+  const bodies = new Map<number, string | null>();
+  let fetched = 0;
+  for (const number of numbers) {
+    const key = `${repositoryFullName}#${number}`;
+    const cached = pullRequestBodyCache.get(key);
+    if (cached && now - cached.at < PULL_REQUEST_BODY_TTL_MS) {
+      bodies.set(number, cached.body);
+      continue;
+    }
+    if (fetched >= MAX_BODY_FETCHES) continue;
+    fetched += 1;
+    try {
+      const pullRequest = await fetchPullRequest(ctx.owner, ctx.repo, number, ctx.token);
+      pullRequestBodyCache.set(key, { body: pullRequest.body ?? null, at: now });
+      bodies.set(number, pullRequest.body ?? null);
+    } catch (error) {
+      // 1件取れなくても判定は止めない（印なしとして扱い、Issueのラベルで決まる）
+      console.error("[publish-flow] PR本文を取得できませんでした", key, error);
+    }
+  }
+  return bodies;
+}
+
+/** 作業Issueの種別ラベル（DBの同期済みラベル） */
+async function loadIssueLabels(repositoryFullName: string, issueNumbers: readonly number[]): Promise<Map<number, string[]>> {
+  if (issueNumbers.length === 0) return new Map();
+  const issues = await db.issue.findMany({
+    where: { repository: { fullName: repositoryFullName }, number: { in: [...issueNumbers] } },
+    select: { number: true, labels: { select: { name: true } } },
+  });
+  return new Map(issues.map((issue) => [issue.number, issue.labels.map((label) => label.name)]));
+}
+
+/** 未公開の作業PRごとの公開の扱い（#6252） */
+async function classifyWorkPullRequests(
+  ctx: { owner: string; repo: string; token: string },
+  repositoryFullName: string,
+  work: readonly { number: number; mergedAt: string | null; issueNumber: number | null }[],
+  now: Date,
+): Promise<{ number: number; mergedAt: string | null; intent: PublishIntent }[]> {
+  if (work.length === 0) return [];
+  const [bodies, labels] = await Promise.all([
+    loadPullRequestBodies(ctx, repositoryFullName, work.map((pr) => pr.number), now.getTime()),
+    loadIssueLabels(repositoryFullName, work.flatMap((pr) => (pr.issueNumber !== null ? [pr.issueNumber] : []))),
+  ]);
+  return work.map((pr) => ({
+    number: pr.number,
+    mergedAt: pr.mergedAt,
+    intent: decidePublishIntent({
+      body: bodies.get(pr.number),
+      issueLabels: pr.issueNumber !== null ? (labels.get(pr.issueNumber) ?? []) : [],
+    }).intent,
+  }));
+}
+
 /** 1リポジトリぶん。開始したら公開のIDを返す */
 async function evaluateRepository(
   repositoryFullName: string,
@@ -62,7 +134,7 @@ async function evaluateRepository(
     db.publication.findFirst({ where: { activeKey: repositoryFullName }, select: { id: true } }),
     fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "main", ctx.token),
     fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "develop", ctx.token),
-    db.dispatchSession.findMany({ where: { repositoryFullName, state: "ALIVE" }, select: { issueNumber: true } }),
+    db.dispatchSession.findMany({ where: { repositoryFullName, state: "ALIVE" }, select: { issueNumber: true, lastReportedAt: true } }),
     settings.enabledByUserId ? starterHasAccess(settings.enabledByUserId, repositoryFullName) : Promise.resolve(false),
   ]);
   if (!developSha) throw new Error("developの先端を取得できません");
@@ -71,14 +143,17 @@ async function evaluateRepository(
     (latest, commit) => (commit.committedAt && (!latest || Date.parse(commit.committedAt) > Date.parse(latest)) ? commit.committedAt : latest),
     null,
   );
+  const workPullRequests = settings.featureTrigger
+    ? await classifyWorkPullRequests(ctx, repositoryFullName, publishWorkPullRequests(commits), now)
+    : publishWorkPullRequests(commits).map((pr) => ({ ...pr, intent: "batch" as const }));
   const decision = decideAutoPublish(settings, {
     developSha,
-    workPullRequests: publishWorkPullRequests(commits),
+    workPullRequests,
     lastWorkAt: await loadLastWorkAt(repositoryFullName, developCommittedAt),
     openWorkPullRequests: openDevelop
       .filter((pr) => !isReleaseHeadRef(pr.head.ref) && !isSystemBranch(pr.head.ref))
-      .map((pr) => pr.number),
-    aliveSessionIssues: [...new Set(aliveSessions.map((session) => session.issueNumber))],
+      .map((pr) => ({ number: pr.number, updatedAt: pr.updated_at ?? null })),
+    aliveSessions,
     activePublication: active !== null,
     openMainPullRequest: openMain[0]?.number ?? null,
     lastTriedSha,
@@ -94,7 +169,11 @@ async function evaluateRepository(
     // 判定と開始の間に状況が変わった（進行中の公開・main向けPR・変更なし）。次の判定まで静かに待つ
     return { result: { ...result, kind: "wait", message: `開始を見送りました: ${started.message}` }, startedId: null, triedSha: null };
   }
-  return { result: { ...result, message: "条件を満たしたため公開を開始しました" }, startedId: started.publicationId, triedSha: developSha };
+  const startedMessage =
+    trigger.reason === "feature" && trigger.nowPullRequests?.length
+      ? `条件を満たしたため公開を開始しました — 公開を進めるPR ${trigger.nowPullRequests.map((number) => `#${number}`).join("・")}`
+      : "条件を満たしたため公開を開始しました";
+  return { result: { ...result, message: startedMessage }, startedId: started.publicationId, triedSha: developSha };
 }
 
 export async function runAutoPublishSweep(now = new Date()): Promise<AutoPublishSweepSummary> {

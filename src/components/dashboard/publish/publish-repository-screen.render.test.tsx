@@ -108,6 +108,49 @@ describe("PublishRepositoryScreen（#5715）", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("自動公開の判定があれば、未公開のPRごとに公開の扱いを出す（#6252）", () => {
+    const base = flow(null);
+    const withAuto: PublishFlow = {
+      ...base,
+      view: {
+        available: true,
+        enabled: true,
+        publication: null,
+        autoPublish: {
+          kind: "wait",
+          message: "待機中 — 公開を進めるPR 1件・未公開 2/5件",
+          at: "2026-12-12T03:00:00Z",
+          pending: 2,
+          oldestHours: 1,
+          idleForHours: 1,
+          intents: [
+            { number: 12, intent: "now" },
+            { number: 13, intent: "batch" },
+          ],
+        },
+      },
+    };
+    render(
+      <PublishRepositoryScreen
+        repositoryFullName="o/a"
+        flow={withAuto}
+        productionVersion="1.4.2"
+        pendingChanges={[
+          { number: 13, title: "不具合を直す", mergedAt: null },
+          { number: 12, title: "機能を足す", mergedAt: null },
+          { number: 11, title: "判定より後に入ったPR", mergedAt: null },
+        ]}
+        titleOf={() => null}
+      />,
+    );
+    expect(screen.getByTestId("auto-publish-line").textContent).toContain("公開を進めるPR 1件");
+    const list = screen.getByRole("list", { name: "未公開の変更" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows[0].textContent).toContain("まとめて公開");
+    expect(rows[1].textContent).toContain("公開を進める");
+    expect(within(rows[2]).queryByTestId("publish-intent-badge")).toBeNull();
+  });
+
   it("確認モーダルでキャンセルすると公開しない（#5908）", () => {
     const run = vi.fn();
     render(

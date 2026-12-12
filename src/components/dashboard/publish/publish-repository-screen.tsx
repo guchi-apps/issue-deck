@@ -21,6 +21,7 @@ import type { PublishFlow } from "@/hooks/use-publish-flow";
 import { formatMonthDayTime } from "@/lib/format-date-time";
 import { formatTimeOfDay } from "@/lib/format-date-time";
 import type { AutoPublishResult } from "@/lib/publish-flow/auto-start";
+import type { PublishIntent } from "@/lib/publish-flow/publish-intent";
 import type { PublishPendingChange } from "@/lib/publish-flow/pending";
 import { buildPublishJourney } from "@/lib/publish-flow/journey";
 import type { PublishTaskState, PublishTaskTone } from "@/lib/publish-flow/task-state";
@@ -189,12 +190,15 @@ export function PullRequestRow({
   number,
   title,
   dropped = false,
+  intent = null,
 }: {
   repositoryFullName: string;
   number: number;
   title: string;
   /** 公開から外したPRか */
   dropped?: boolean;
+  /** 自動公開の判定による公開の扱い（#6252）。判定が無ければnull */
+  intent?: PublishIntent | null;
 }) {
   return (
     <li className="min-w-0">
@@ -209,6 +213,7 @@ export function PullRequestRow({
         {dropped && (
           <span className="shrink-0 rounded-full border px-1.5 text-[10px] text-muted-foreground">公開から除外</span>
         )}
+        {intent && <PublishIntentBadge intent={intent} />}
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       </GithubReferenceLink>
     </li>
@@ -574,6 +579,25 @@ function LastPublication({
  * 新方式に切り替えていないリポジトリでは切り替えのボタンだけを出し、従来のブランチ画面の節は
  * 呼び出し側がそのまま出す。
  */
+/**
+ * 自動公開の判定によるPRの公開の扱い（#6252）。「公開を進める」は件数を待たずに自動公開を始められるPR、
+ * 「まとめて公開」は件数・待ち時間の条件で他とまとめて公開するPR
+ */
+export function PublishIntentBadge({ intent }: { intent: PublishIntent }) {
+  return intent === "now" ? (
+    <span
+      className="shrink-0 rounded px-1.5 text-[10px] bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
+      data-testid="publish-intent-badge"
+    >
+      公開を進める
+    </span>
+  ) : (
+    <span className="shrink-0 rounded bg-muted px-1.5 text-[10px] text-muted-foreground" data-testid="publish-intent-badge">
+      まとめて公開
+    </span>
+  );
+}
+
 /** 自動公開（#6229）の直近の判定。設定は歯車の「自動化」にだけ置き、ここは表示だけ */
 export function AutoPublishLine({ result }: { result: AutoPublishResult }) {
   const time = formatTimeOfDay(result.at);
@@ -669,6 +693,9 @@ export function PublishRepositoryScreen({
   const active = publication?.status === "running" || publication?.status === "your_turn";
   const pendingCount = pendingChanges?.length ?? 0;
   const state = publishScreenState(publication, pendingCount);
+  // 自動公開がONで判定が残っているときだけ、PRごとの公開の扱いを出す（#6252）
+  const intents = new Map((view.autoPublish?.intents ?? []).map((item) => [item.number, item.intent]));
+  const intentOf = (number: number) => intents.get(number) ?? null;
 
   return (
     <section
@@ -731,6 +758,7 @@ export function PublishRepositoryScreen({
                     repositoryFullName={repositoryFullName}
                     number={change.number}
                     title={change.title}
+                    intent={intentOf(change.number)}
                   />
                 ))}
               </ul>
