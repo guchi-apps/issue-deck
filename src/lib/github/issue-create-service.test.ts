@@ -64,7 +64,7 @@ describe("fillSharedIssueByAi", () => {
     expect(mocks.generateIssueSuggestion).toHaveBeenCalledWith(
       "ai-token",
       { body: "", availableLabels: [{ name: "30.bug", description: null }] },
-      { includeLabels: true, images: [image] },
+      { includeLabels: true, images: [image], repositories: ["owner/repo"] },
     );
     expect(mocks.addIssueLabels).toHaveBeenCalledWith("owner", "repo", 7, "gh-token", ["30.bug"]);
     expect(mocks.updateIssue).toHaveBeenCalledWith("owner", "repo", 7, "gh-token", { title: "AIの件名" });

@@ -86,5 +86,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ...pickModelByRule(input, agent), source: "rule" });
   }
 
-  return NextResponse.json(await pickModelForIssue(token, input, agent));
+  return NextResponse.json(await pickModelForIssue(token, input, agent, [repository.fullName]));
 }

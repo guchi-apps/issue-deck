@@ -114,6 +114,7 @@ export async function searchIssues(token: string, input: IssueSearchInput): Prom
 
   const { response: res, json } = await callClaudeMessages<AnthropicMessageResponse>({
     feature: "issue_search",
+    repositories: candidates.map((candidate) => candidate.key.split("#")[0]),
     token,
     body: {
       max_tokens: 1024,

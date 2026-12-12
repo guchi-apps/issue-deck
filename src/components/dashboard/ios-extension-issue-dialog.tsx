@@ -463,7 +463,7 @@ function DialogForm({
               <label htmlFor="ios-extension-description" className="flex h-6 items-center text-xs text-muted-foreground">
                 {isDelete ? "削除したい理由（任意）" : isEdit ? "変えたい内容" : "表示したい内容"}
               </label>
-              <BodyCleanupButton value={description} onCleaned={setDescription} disabled={isSubmitting} />
+              <BodyCleanupButton value={description} onCleaned={setDescription} disabled={isSubmitting} repository={repositoryFullName} />
               <ImageExtractButton value={description} onChange={setDescription} disabled={isSubmitting} />
             </div>
             <MentionTextarea

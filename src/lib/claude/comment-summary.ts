@@ -34,10 +34,15 @@ type AnthropicMessageResponse = {
  * `/v1/messages`を呼び出す（送信は`request.ts`が担う）。呼び出しごとにプラン枠を消費するため、
  * 呼び出し元でボタン操作等の明示的なトリガーに限定すること。
  */
-export async function generateCommentSummary(token: string, body: string): Promise<string> {
+export async function generateCommentSummary(
+  token: string,
+  body: string,
+  repositories?: readonly string[],
+): Promise<string> {
   const prompt = buildCommentSummaryPrompt(body);
 
   const { response: res, json } = await callClaudeMessages<AnthropicMessageResponse>({
+    repositories,
     feature: "comment_summary",
     token,
     body: {

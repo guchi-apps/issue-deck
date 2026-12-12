@@ -32,6 +32,8 @@ export async function POST(request: NextRequest) {
   const payload = await request.json().catch(() => null);
   const body = payload?.body;
   const labels = payload?.labels;
+  // 起票先（`owner/repo`）。DeepSeekを選んでいるとき、公開かどうかの判定に使う
+  const repository = typeof payload?.repository === "string" ? payload.repository : undefined;
 
   if (
     typeof body !== "string" ||
@@ -54,6 +56,7 @@ export async function POST(request: NextRequest) {
     const jevLabels = engine === "jev" ? await suggestLabelsByJev(input) : null;
     const result = await generateIssueSuggestion(token, input, {
       includeLabels: jevLabels === null,
+      repositories: repository ? [repository] : undefined,
     });
     return NextResponse.json(jevLabels === null ? result : { ...result, labels: jevLabels });
   } catch (error) {

@@ -10,6 +10,7 @@ import {
   CODEX_MODEL_DEFAULT,
   CODEX_REASONING_EFFORT_DEFAULT,
   appAiProvider,
+  type AppAiProvider,
   parseAppAiModel,
   parseDefaultDispatchAgent,
   resolveAppAiModel,
@@ -134,16 +135,23 @@ function planReviewModel(settings: ExecutionFlowSettings, agent: PlanReviewAgent
  * アプリ内AIはGPT系を選ぶとサブPCのCodex CLI（ChatGPTサブスク枠）で動く（#4143・#5067）。
  * OpenAI API（従量課金）は使わず、Codexが失敗してもClaudeへは戻さない。
  */
-function appAiAgent(model: AppAiModel) {
-  return appAiProvider(model) === "openai" ? "Codex CLI（ChatGPTサブスク）" : "Anthropic API";
-}
+const APP_AI_RUNTIMES: Record<AppAiProvider, { agent: string; location: string; note?: string }> = {
+  anthropic: { agent: "Anthropic API", location: "IssueDeckサーバー" },
+  openai: {
+    agent: "Codex CLI（ChatGPTサブスク）",
+    location: "DeskMini",
+    note: "GPT系はOpenAI APIを使わず、DeskMiniのCodex CLI（ChatGPTサブスク枠）で実行します。Codexが使えないときはエラーを表示し、Claudeへは切り替えません。",
+  },
+  deepseek: {
+    agent: "DeepSeek API",
+    location: "IssueDeckサーバー",
+    note: "DeepSeekへ送るのは、公開リポジトリが対象だと確かめられた呼び出しだけです。それ以外はClaudeの既定モデルで実行します。",
+  },
+};
 
-function appAiLocation(model: AppAiModel) {
-  return appAiProvider(model) === "openai" ? "DeskMini" : "IssueDeckサーバー";
+function appAiRuntime(model: AppAiModel) {
+  return APP_AI_RUNTIMES[appAiProvider(model)];
 }
-
-const CODEX_APP_AI_NOTE =
-  "GPT系はOpenAI APIを使わず、DeskMiniのCodex CLI（ChatGPTサブスク枠）で実行します。Codexが使えないときはエラーを表示し、Claudeへは切り替えません。";
 /**
  * 画面専用の文言を各フォームへ散らさず、保存前の値から現在の実効設定を組み立てる。
  * Actions の修復系はモデル入力を受け取らないため、CLI の既定と明示して推測表示を避ける。
@@ -219,26 +227,28 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
       model: describeCodexModel(workflowCodexModel), source: "PRレビュー・修復設定", setting: workflowCodexModel === "auto" ? "デフォルト継承" : describeCodexModel(workflowCodexModel), reasoningEffort: workflowCodexReasoningEffort === "default" ? "デフォルト継承" : workflowCodexReasoningEffort, sourceId: "workflow-model-settings", note: "Codexで実装したIssueのレビュー指摘を、DeskMiniのChatGPT購読認証で修正します。APIキーは不要です。",
     },
     {
-      group: "アプリ内AI", name: "要約・検索・文章整理・Issue作成補助・手作業アシスタント", location: appAiLocation(settings.appAiModel),
-      agent: appAiAgent(settings.appAiModel), model: appAiModelLabel(settings.appAiModel), source: "アプリ内AI設定", sourceId: "app-ai-settings",
+      group: "アプリ内AI", name: "要約・検索・文章整理・Issue作成補助・手作業アシスタント", location: appAiRuntime(settings.appAiModel).location,
+      agent: appAiRuntime(settings.appAiModel).agent, model: appAiModelLabel(settings.appAiModel), source: "アプリ内AI設定", sourceId: "app-ai-settings",
       note: appAiProvider(settings.appAiModel) === "openai"
-        ? `${CODEX_APP_AI_NOTE}画像からの変更内容の抽出も、画像をDeskMiniへ渡してCodex CLIで読み取ります（画像は処理が終われば消えます）。`
-        : undefined,
+        ? `${appAiRuntime(settings.appAiModel).note}画像からの変更内容の抽出も、画像をDeskMiniへ渡してCodex CLIで読み取ります（画像は処理が終われば消えます）。`
+        : appAiRuntime(settings.appAiModel).note,
     },
     {
-      group: "アプリ内AI", name: "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図", location: appAiLocation(settings.appAiModelReasoning),
-      agent: appAiAgent(settings.appAiModelReasoning), model: appAiModelLabel(settings.appAiModelReasoning), source: "アプリ内AI（推論）設定", sourceId: "app-ai-settings",
-      note: appAiProvider(settings.appAiModelReasoning) === "openai" ? CODEX_APP_AI_NOTE : undefined,
+      group: "アプリ内AI", name: "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図", location: appAiRuntime(settings.appAiModelReasoning).location,
+      agent: appAiRuntime(settings.appAiModelReasoning).agent, model: appAiModelLabel(settings.appAiModelReasoning), source: "アプリ内AI（推論）設定", sourceId: "app-ai-settings",
+      note: appAiProvider(settings.appAiModelReasoning) === "deepseek"
+        ? "DeepSeekへ送れるのは全体レビューの判断の推奨（公開リポジトリ）だけです。ほかはClaudeの既定モデルで実行します。"
+        : appAiRuntime(settings.appAiModelReasoning).note,
     },
     {
-      group: "判定", name: "おまかせのモデル選択・Issueラベル判定", location: settings.modelPickEngine === "jev" ? "TypeSafe" : appAiLocation(settings.appAiModel),
-      agent: settings.modelPickEngine === "jev" ? "Jev" : appAiAgent(settings.appAiModel), model: settings.modelPickEngine === "jev" ? "Jev（候補から判定）" : appAiModelLabel(settings.appAiModel),
+      group: "判定", name: "おまかせのモデル選択・Issueラベル判定", location: settings.modelPickEngine === "jev" ? "TypeSafe" : appAiRuntime(settings.appAiModel).location,
+      agent: settings.modelPickEngine === "jev" ? "Jev" : appAiRuntime(settings.appAiModel).agent, model: settings.modelPickEngine === "jev" ? "Jev（候補から判定）" : appAiModelLabel(settings.appAiModel),
       source: "判定に使うAI設定", sourceId: "model-pick-settings",
       note: settings.modelPickEngine === "jev"
         ? "Jevが利用できない場合はアプリ内AIで判定します。"
         : appAiProvider(settings.appAiModel) === "openai"
           ? "GPT系ではラベル判定をCodex CLIで行います。モデル選択は起動を待たせないよう、Codexを呼ばずにルール（Issueの内容から規則で選ぶ）で判定します。"
-          : undefined,
+          : appAiRuntime(settings.appAiModel).note,
     },
   ];
 }

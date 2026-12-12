@@ -10,7 +10,7 @@ export function useIssueBodyCleanup() {
   const [error, setError] = useState<string | null>(null);
   const [notConfigured, setNotConfigured] = useState(false);
 
-  const generate = useCallback(async (body: string): Promise<IssueBodyCleanupResult | null> => {
+  const generate = useCallback(async (body: string, repository?: string): Promise<IssueBodyCleanupResult | null> => {
     setIsGenerating(true);
     setError(null);
     setNotConfigured(false);
@@ -19,7 +19,7 @@ export function useIssueBodyCleanup() {
       const res = await fetch("/api/issues/body-cleanup", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ body }),
+        body: JSON.stringify({ body, repository }),
       });
       if (res.status === 501) {
         setNotConfigured(true);
