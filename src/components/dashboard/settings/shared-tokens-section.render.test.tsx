@@ -133,4 +133,14 @@ describe("SharedTokensSection", () => {
     expect(screen.getByText("APP_ONE_TOKEN")).toBeTruthy();
     expect(screen.queryByText("UNUSED_TOKEN")).toBeNull();
   });
+
+  it("閉じたら表示中の値と自動生成した値を消す（#6272）", async () => {
+    mutations.revealSharedToken.mockResolvedValueOnce("plain-value");
+    renderSection();
+    fireEvent.click(screen.getByRole("button", { name: "トークンを表示" }));
+    expect(((await screen.findByLabelText("EXTERNAL_API_TOKENの値")) as HTMLInputElement).value).toBe("plain-value");
+    fireEvent.click(screen.getAllByRole("button", { name: "閉じる" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "管理" }));
+    expect(screen.queryByLabelText("EXTERNAL_API_TOKENの値")).toBeNull();
+  });
 });

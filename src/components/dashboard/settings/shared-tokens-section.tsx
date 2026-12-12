@@ -96,8 +96,12 @@ export function SharedTokensSection({
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
-    // 絞り込みは保存しない。開き直したら「すべて」から見る
+    // 絞り込みは保存しない。開き直したら「すべて」から見る。
+    // 閉じても部品はマウントされたままなので、平文の値（表示中の値・自動生成した値）はここで消す。
+    // どちらも👁で再表示でき、利用側はAPIから取得するため、消しても失うものは無い
     if (!next) {
+      setRevealed({});
+      setCreated(null);
       setFilter({ kind: "all" });
       setQuery("");
       setExpandedId(null);
