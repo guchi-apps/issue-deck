@@ -166,7 +166,7 @@ describe("parseClaudeLocalModel", () => {
     expect(parseClaudeLocalModel("fable")).toBe("fable");
   });
 
-  it("haikuはnullを返す（auto modeで動作しないため）", () => {
+  it("haikuはnullを返す（起動専用のモデルのため）", () => {
     expect(parseClaudeLocalModel("haiku")).toBeNull();
   });
 
@@ -217,6 +217,9 @@ describe("DeepSeekのローカルモデル", () => {
   it("起動・予約の明示指定とジョブの列では受け付ける", () => {
     expect(parseLaunchClaudeModel("deepseek-v4-pro")).toBe("deepseek-v4-pro");
     expect(parseLaunchClaudeModel("opus")).toBe("opus");
+    // 起動専用。共用の`parseClaudeLocalModel`は弾いたまま（#6315）
+    expect(parseLaunchClaudeModel("haiku")).toBe("haiku");
+    expect(parseClaudeLocalModel("haiku")).toBeNull();
     expect(parseLaunchClaudeModel("deepseek-unknown")).toBeNull();
     expect(parseJobClaudeModel("deepseek-flash")).toBe("deepseek-flash");
     expect(launchModelColumns("claude", "deepseek-flash")).toEqual({

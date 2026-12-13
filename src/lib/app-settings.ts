@@ -299,7 +299,7 @@ export const CLAUDE_MODEL_FIT_LABELS: Readonly<Record<ClaudeModel, string>> = {
   fable: "難しい調査・設計から",
   opus: "調査・設計判断あり",
   sonnet: "仕様が決まった実装",
-  haiku: "文言修正・定型作業",
+  haiku: "文言・文書・設定の修正",
 };
 
 // APIリクエストのボディ（JSON.parse直後のunknown値）を検証し、DB保存用の値へ変換する。
@@ -313,12 +313,9 @@ export function parseClaudeModel(value: unknown): ClaudeModel | null {
  * ローカルセッション（サブPCで新しく起動するClaude Codeセッション）で使えるモデルの候補（#2756・#2776）。
  * **`haiku`と`auto`を含まない。**
  *
- * - `haiku`: ローカルセッションは`--permission-mode auto`で起動しており
- *   （`run-issue-session.sh`・`start-issue.sh`）、Haikuはauto modeで動作しないため選ばせない
- *   （https://github.com/anthropics/claude-code/issues/43235）。**#3248でClaude Code 2.1.278と
- *   して再検証し、状況は変わっていない**（上流のIssueは重複・無活動でcloseされたまま）。auto mode
- *   を外して`acceptEdits`で起動する案も、Bashが1件ずつ承認待ちになるため採らない
- *   （`docs/multi-agent/prompts-and-models.md`「auto modeを外してHaikuを使う形は採らない」）。
+ * - `haiku`: Haiku 5.5はauto modeで動くが、用途を文言・文書・設定の修正に絞るため、
+ *   この共用の許可リストには入れない（#6315）。**「実装を開始」と予約で明示指定したときだけ**使える
+ *   （`parseLaunchClaudeModel`）。既定モデル・「おまかせ」・計画レビュー・全体レビューには出ない。
  * - `auto`（CLIの既定。`--model`を付けずClaude Code側の設定・アカウントの既定に委ねる）は
  *   #2776で選択肢から外した。「どのモデルで動くか分からない」まま起動できる方式自体が不要
  *   というIssueの要求に加え、`auto`を選べる状態を残すと、`scripts/run-issue-session.sh`の
@@ -328,7 +325,7 @@ export function parseClaudeModel(value: unknown): ClaudeModel | null {
  *   （その処理自体は今回変更していない）。
  *
  * GitHub Actions向け（`claudeModel`・`claudeModelAssist`）は`--allowedTools`での許可制で
- * auto modeを使わないため対象外——`CLAUDE_MODEL_OPTIONS`のまま`auto`・`haiku`を選べる。
+ * 対象外——`CLAUDE_MODEL_OPTIONS`のまま`auto`・`haiku`を選べる。
  */
 export const CLAUDE_LOCAL_MODEL_OPTIONS = CLAUDE_MODEL_OPTIONS.filter(
   (option) => option.value !== "haiku" && option.value !== "auto",
@@ -343,8 +340,8 @@ export type ClaudeLocalModel = (typeof CLAUDE_LOCAL_MODEL_VALUES)[number];
 export const PLAN_REVIEW_CLAUDE_MODEL_DEFAULT = CLAUDE_LOCAL_MODEL_DEFAULT;
 
 // APIリクエストのボディ（JSON.parse直後のunknown値）を検証し、DB保存用の値へ変換する。
-// `claudeLocalModel`設定・Issueごとのローカル起動モデル指定（`POST /api/dispatch`）の
-// バリデーションに使う。`haiku`はここで弾かれ、既存にHaikuが保存されていてもnullへ落ちて
+// `claudeLocalModel`設定や、起動専用の指定を受けない経路のバリデーションに使う。
+// `haiku`はここで弾かれ、設定にHaikuが保存されていてもnullへ落ちて
 // 呼び出し側の既定（`CLAUDE_LOCAL_MODEL_DEFAULT`）へフォールバックする。
 export function parseClaudeLocalModel(value: unknown): ClaudeLocalModel | null {
   if (typeof value !== "string") return null;
@@ -398,8 +395,11 @@ export const DEEPSEEK_LOCAL_MODEL_VALUES = DEEPSEEK_LOCAL_MODEL_OPTIONS.map((opt
 
 export type DeepSeekLocalModel = (typeof DEEPSEEK_LOCAL_MODEL_VALUES)[number];
 
-/** 「実装を開始」・予約で明示指定できるClaude Codeのモデル（Claude系＋DeepSeek） */
-export type LaunchClaudeModel = ClaudeLocalModel | DeepSeekLocalModel;
+/** 「実装を開始」・予約の明示指定だけで使えるClaudeのモデル（#6315）。共用の許可リストには入れない */
+export const LAUNCH_ONLY_CLAUDE_MODEL = "haiku" as const;
+
+/** 「実装を開始」・予約で明示指定できるClaude Codeのモデル（Claude系＋Haiku＋DeepSeek） */
+export type LaunchClaudeModel = ClaudeLocalModel | typeof LAUNCH_ONLY_CLAUDE_MODEL | DeepSeekLocalModel;
 
 export const DEEPSEEK_LOCAL_MODEL_SHORT_LABELS: Readonly<Record<DeepSeekLocalModel, string>> = {
   "deepseek-v4-pro": "DeepSeek V4 Pro",
@@ -417,7 +417,8 @@ export function isDeepSeekLocalModel(value: unknown): value is DeepSeekLocalMode
 
 /** 起動・予約の明示指定（とジョブに記録した値）を読む。共用の`parseClaudeLocalModel`は変えない */
 export function parseLaunchClaudeModel(value: unknown): LaunchClaudeModel | null {
-  return isDeepSeekLocalModel(value) ? value : parseClaudeLocalModel(value);
+  if (isDeepSeekLocalModel(value) || value === LAUNCH_ONLY_CLAUDE_MODEL) return value;
+  return parseClaudeLocalModel(value);
 }
 
 /** ジョブ（`DispatchJob.claudeModel`）に載りうるモデル。従来のClaude系に、明示指定のDeepSeekを足したもの */
@@ -765,12 +766,12 @@ export type LaunchModelColumns = {
 };
 
 /**
- * `agentModelColumns`に、Claude CodeでDeepSeekのモデルを受け付ける分を足したもの（#6289）。
+ * `agentModelColumns`に、Claude Codeの起動専用モデル（DeepSeek #6289・Haiku #6315）を受け付ける分を足したもの。
  * **「実装を開始」（`POST /api/dispatch`のLAUNCH）と予約（`POST /api/nightly-run`）だけが使う。**
  * 公開リポジトリかどうかは呼び出し側が`areAllRepositoriesPublic`で確かめる。
  */
 export function launchModelColumns(agent: AgentId, model: unknown): LaunchModelColumns | null {
-  if (agent === "claude" && isDeepSeekLocalModel(model)) {
+  if (agent === "claude" && (isDeepSeekLocalModel(model) || model === LAUNCH_ONLY_CLAUDE_MODEL)) {
     return { claudeModel: model, codexModel: null };
   }
   return agentModelColumns(agent, model);

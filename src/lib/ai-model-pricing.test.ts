@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { estimateCostUsd, formatCostUsd, resolveModelRate } from "@/lib/ai-model-pricing";
+import {
+  estimateCostUsd,
+  formatCostUsd,
+  pricingModelName,
+  resolveModelRate,
+} from "@/lib/ai-model-pricing";
 import { APP_AI_MODEL_OPTIONS, CLAUDE_ALIAS_MODEL_IDS } from "@/lib/app-settings";
 
 describe("resolveModelRate", () => {
@@ -123,5 +128,32 @@ describe("formatCostUsd", () => {
   it("金額が無ければnull", () => {
     expect(formatCostUsd(null)).toBeNull();
     expect(formatCostUsd(Number.NaN)).toBeNull();
+  });
+});
+
+describe("pricingModelName", () => {
+  const tokens = (inputTokens: number, cacheReadTokens = 0, cacheCreationTokens = 0) => ({
+    inputTokens,
+    outputTokens: 0,
+    cacheReadTokens,
+    cacheCreationTokens,
+  });
+
+  it("Haiku 5.5はキャッシュ込みの入力が10万を超えた呼び出しだけ、割増の行へ振り分ける", () => {
+    expect(pricingModelName("claude-haiku-5-5", tokens(100_000))).toBe("claude-haiku-5-5");
+    const long = pricingModelName("claude-haiku-5-5", tokens(1, 60_000, 40_000));
+    expect(long).toBe("claude-haiku-5-5-long-prompt");
+    expect(resolveModelRate(long)).toEqual({ input: 0.5, output: 2.5, cacheRead: 0.05 });
+  });
+
+  it("日付付きのIDも割増の行に当たり、APIクレジットの接頭辞は残す", () => {
+    expect(pricingModelName("claude-haiku-5-5-20251001", tokens(200_000))).toBe("claude-haiku-5-5-long-prompt");
+    expect(pricingModelName("api-credit/claude-haiku-5-5", tokens(200_000))).toBe(
+      "api-credit/claude-haiku-5-5-long-prompt",
+    );
+  });
+
+  it("他のモデルはそのまま返す", () => {
+    expect(pricingModelName("claude-sonnet-5-5", tokens(900_000))).toBe("claude-sonnet-5-5");
   });
 });

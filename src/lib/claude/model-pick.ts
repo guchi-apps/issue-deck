@@ -25,9 +25,7 @@ import {
  * 自動選択が選べるモデル。`auto`（CLIの既定）は「選ばない」という選択なのでここには入れない。
  * **値は`ClaudeModel`の部分集合**なので、選ばれたものはそのままジョブへ積める。
  *
- * **`haiku`は入れない**（#2756）。ここで選んだモデルはサブPCのローカルセッション
- * （`--permission-mode auto`で起動）にしか使われず、Haikuはauto modeで動作しない
- * （https://github.com/anthropics/claude-code/issues/43235）。
+ * **`haiku`は入れない**（#6315）。用途を文言・文書・設定の修正に絞り、人が手で選んだときだけ使う。
  */
 export const MODEL_PICK_CANDIDATES = ["sonnet", "opus", "fable"] as const;
 

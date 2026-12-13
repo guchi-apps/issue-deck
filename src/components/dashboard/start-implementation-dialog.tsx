@@ -21,6 +21,7 @@ import {
   CODEX_MODEL_FIT_LABELS,
   DEEPSEEK_LOCAL_MODEL_FIT_LABELS,
   DEEPSEEK_LOCAL_MODEL_VALUES,
+  LAUNCH_ONLY_CLAUDE_MODEL,
   describeClaudeModel,
   describeCodexModel,
   describeLaunchClaudeModel,
@@ -202,7 +203,7 @@ export const AUTO_PICK = MODEL_PICK_SETTING;
  * どのモデルで立つのか画面から分からないため選択肢ごと削除した。開いた時点の選択は
  * 設定（設定 ＞ 実行）の値で、選ぶものは常に4つのどれか。
  */
-type ModelChoice = ClaudeLocalModelSetting | DeepSeekLocalModel;
+type ModelChoice = ClaudeLocalModelSetting | typeof LAUNCH_ONLY_CLAUDE_MODEL | DeepSeekLocalModel;
 
 /** Codexで選んでいるモデル（#3192）。Claude Codeの`ModelChoice`と同じく`null`は無い */
 type CodexModelChoice = CodexLocalModel | typeof AUTO_PICK;
@@ -227,9 +228,8 @@ export type ModelEntry<M extends string = ClaudeLocalModel | CodexLocalModel> = 
  * `CLAUDE_LOCAL_MODEL_OPTIONS`（`src/lib/app-settings.ts`）からも同時に外した。
  * 「設定に従う」（#2717）も#3106で削除した——設定の値は、この欄の最初の選択になった。
  *
- * **`haiku`も入れない**（#2756）。ここで選んだモデルはサブPCのローカルセッション
- * （`--permission-mode auto`で起動）にしか使われず、Haikuはauto modeで動作しない
- * （https://github.com/anthropics/claude-code/issues/43235）。
+ * **`haiku`はここに入れない**（#6315）。復旧・引き継ぎのメニューもこの一覧を使うため、
+ * 「実装を開始」だけに`HAIKU_MODEL_ENTRY`を後ろへ足す。
  */
 export const MODEL_ENTRIES: readonly ModelEntry[] = (["fable", "opus", "sonnet"] as const).map(
   (model) => ({
@@ -239,8 +239,15 @@ export const MODEL_ENTRIES: readonly ModelEntry[] = (["fable", "opus", "sonnet"]
   }),
 );
 
+/** Haikuの選択肢（#6315）。文言・文書・設定の修正向けで、「おまかせ」の候補には入れない */
+export const HAIKU_MODEL_ENTRY: ModelEntry<typeof LAUNCH_ONLY_CLAUDE_MODEL> = {
+  model: LAUNCH_ONLY_CLAUDE_MODEL,
+  label: describeClaudeModel(LAUNCH_ONLY_CLAUDE_MODEL),
+  fit: CLAUDE_MODEL_FIT_LABELS[LAUNCH_ONLY_CLAUDE_MODEL],
+};
+
 /**
- * DeepSeekの選択肢（#6289。`docs/deepseek.md`）。**公開リポジトリのIssueでだけ`MODEL_ENTRIES`の後ろに足す。**
+ * DeepSeekの選択肢（#6289。`docs/deepseek.md`）。**公開リポジトリのIssueでだけClaudeの選択肢の後ろに足す。**
  * 「おまかせ」の候補には入れない（判定は従来どおりClaudeの3つから選ぶ）。起動APIと払い出しでも公開かどうかを
  * 確かめ直すので、ここは出し分けだけ
  */
@@ -679,7 +686,11 @@ export function StartImplementationDialog({
       pick: claudeModelPick,
       choice: model,
       isInitialAutoPick: claudeLocalModel === AUTO_PICK && model === AUTO_PICK,
-      entries: issue.repositoryPrivate ? MODEL_ENTRIES : [...MODEL_ENTRIES, ...DEEPSEEK_MODEL_ENTRIES],
+      entries: [
+        ...MODEL_ENTRIES,
+        HAIKU_MODEL_ENTRY,
+        ...(issue.repositoryPrivate ? [] : DEEPSEEK_MODEL_ENTRIES),
+      ],
       parse: parseClaudeLocalModel,
       setChoice: (next) => setModel(next as ModelChoice),
     },
@@ -1182,8 +1193,8 @@ export function StartImplementationDialog({
                   selected={modelChoice === AUTO_PICK}
                   onSelect={() => selectModel(AUTO_PICK)}
                 />
-                {/* スマホでは件数で列数を変える（#3252）。3件（Claude Code）は横3つ、
-                    4件（Codex）は3＋1に折り返っていたのを横2×縦2にする。PC・iPad幅
+                {/* スマホでは件数で列数を変える（#3252）。4件（Codex・非公開リポジトリのClaude Code）は
+                    3＋1に折り返さず横2×縦2にし、それ以外は横3つ。PC・iPad幅
                     （`sm`以上）は元々の3列固定のまま変更しない */}
                 <div
                   className={cn(
