@@ -532,12 +532,10 @@ async function fillReleaseIssues(
   for (const sum of sums) {
     if (!sum.repository) continue;
     const name = resolveRepositoryName ? resolveRepositoryName(sum.repository) : sum.repository;
-    // ownerまで特定でき、公開行と同じリポジトリの記録だけを足す
-    const repository = scope.repositoryByName.get(name);
-    if (!repository || scope.identify({ repository: name, runUrl: sum.runUrl }) !== repository.fullName) {
-      continue;
-    }
-    const key = `${name}#${sum.issueNumber}`;
+    // ownerまで特定できる記録だけを足す。キーは公開行と同じ名前（同名の登録があればowner付き）
+    const fullName = scope.identify({ repository: name, runUrl: sum.runUrl });
+    if (!fullName || !scope.accessible.has(fullName)) continue;
+    const key = `${scope.label(fullName)}#${sum.issueNumber}`;
     costs.set(key, (costs.get(key) ?? 0) + (sum._sum.costUsd ?? 0));
   }
   applyIncludedIssueCosts(releaseRows, costs);
