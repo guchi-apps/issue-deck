@@ -719,6 +719,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   月次APIクレジットで使った概算額はStatusHub向けに`GET /api/api-credit/usage`で返す
   （[`lib/api-credit-usage.ts`](../src/lib/api-credit-usage.ts)、#5953）。
   DeepSeekの残高と使用額の概算は`GET /api/deepseek/usage`（[`docs/deepseek.md`](deepseek.md)、#6283）。
+  公開リポジトリの計画・コード・全体レビューをDeepSeekで動かす設定と判定は[`lib/review-deepseek.ts`](../src/lib/review-deepseek.ts)・[`-server.ts`](../src/lib/review-deepseek-server.ts)、サブPCが鍵を受け取る口は`GET /api/dispatch/deepseek-key`、隔離した起動は`scripts/deepseek-claude-run.sh`（#6290。[`docs/deepseek.md`](deepseek.md)「公開リポジトリのレビュー」）。
   ops-dashboardの「アプリ別のAI利用」の形に合わせ、**Claude・OpenAI・Jevすべてを機能×モデルごとの1行**で返す。
   **`inputTokens`は「キャッシュに載らなかった分」**で、OpenAIだけは記録済みの`input_tokens`が読み込み
   キャッシュを含むため公開時に差し引く（記録側は区別していない）。1行でも形が違うとops-dashboardは

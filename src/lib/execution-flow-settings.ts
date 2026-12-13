@@ -5,6 +5,12 @@ import {
   type AgentId,
 } from "@/lib/agents/registry";
 import {
+  REVIEW_DEEPSEEK_OFF,
+  REVIEW_DEEPSEEK_TARGET_OPTIONS,
+  describeReviewDeepSeekModel,
+  type ReviewDeepSeekSetting,
+} from "@/lib/review-deepseek";
+import {
   AI_PROVIDER_INHERIT,
   APP_AI_MODEL_OPTIONS,
   CODEX_MODEL_DEFAULT,
@@ -63,7 +69,23 @@ export type ExecutionFlowSettings = {
   appAiModel: AppAiModel;
   appAiModelReasoning: AppAiModel;
   modelPickEngine: ModelPickEngine;
+  /** 公開リポジトリのレビューをDeepSeekで実行する設定（#6290）。読み込み前・未指定は行を出さない */
+  reviewDeepSeek?: ReviewDeepSeekSetting;
 };
+
+/** 公開リポジトリのレビューをDeepSeekで実行する設定が有効なときだけ1行出す（#6290） */
+function reviewDeepSeekFlows(setting: ReviewDeepSeekSetting | undefined) {
+  if (!setting || setting.model === REVIEW_DEEPSEEK_OFF || setting.targets.length === 0) return [];
+  const targets = REVIEW_DEEPSEEK_TARGET_OPTIONS.filter((option) => setting.targets.includes(option.value))
+    .map((option) => option.label)
+    .join("・");
+  return [{
+    group: "レビュー" as const, name: `公開リポジトリの${targets}`, location: "DeskMini",
+    agent: "Claude Code（DeepSeek API）", model: describeReviewDeepSeekModel(setting.model),
+    source: "公開リポジトリのレビュー設定", sourceId: "review-deepseek-settings",
+    note: "公開と確かめられたリポジトリだけをDeepSeekで実行します。非公開リポジトリと、全体レビューで非公開の連携資料がある回は、それぞれのレビューの設定どおりClaudeで実行します。",
+  }];
+}
 
 function appAiModelLabel(model: AppAiModel) {
   return APP_AI_MODEL_OPTIONS.find((option) => option.value === model)?.label ?? model;
@@ -210,6 +232,7 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
       group: "実装", name: "質問回答・Issue分割", location: "GitHub Actions", agent: actionsAgent(settings),
       ...actionsAssist(settings), sourceId: "github-actions-settings",
     },
+    ...reviewDeepSeekFlows(settings.reviewDeepSeek),
     {
       group: "レビュー", name: "PRコードレビュー（Claude）", location: "GitHub Actions", agent: "Claude Code",
       model: describeClaudeModel(workflowClaudeModel), source: "PRレビュー・修復設定", setting: workflowClaudeModel === "auto" ? "デフォルト継承" : describeClaudeModel(workflowClaudeModel), sourceId: "workflow-model-settings",

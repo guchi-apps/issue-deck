@@ -93,7 +93,7 @@ export function hasImageBlock(body: Record<string, unknown>): boolean {
   );
 }
 
-async function readDeepSeekKey(): Promise<string | null> {
+export async function readDeepSeekKey(): Promise<string | null> {
   return (await readSharedTokenValue(DEEPSEEK_TOKEN_NAME))?.trim() || null;
 }
 

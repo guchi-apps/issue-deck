@@ -24,6 +24,8 @@ import {
   StickySaveBar,
 } from "@/components/dashboard/settings/ai-model-layout";
 import { ReleaseReviewSettingsCard } from "@/components/dashboard/settings/release-review-settings-card";
+import { ReviewDeepSeekSettingsCard } from "@/components/dashboard/settings/review-deepseek-settings-card";
+import type { ReviewDeepSeekSetting } from "@/lib/review-deepseek";
 import { AutoPublishSettingsField } from "@/components/dashboard/settings/auto-publish-settings-field";
 import { PlanReviewAutoReflectField } from "@/components/dashboard/settings/plan-review-auto-reflect-field";
 import { CodeReviewRecommendField } from "@/components/dashboard/settings/code-review-recommend-field";
@@ -130,7 +132,7 @@ export type ExecutionSettingsSectionProps = {
 // 「設定へ」で移動できる欄。計画レビュー・PRレビュー修復は「工程ごとの個別設定」にある（#4139・#5643）
 const FLOW_SOURCE_IDS_AI = [
   "subpc-model-settings", "github-actions-settings", "app-ai-settings", "model-pick-settings",
-  "plan-review-settings", "workflow-model-settings",
+  "plan-review-settings", "workflow-model-settings", "review-deepseek-settings",
 ] as const;
 
 const AI_SECTION_NAV = [
@@ -139,6 +141,7 @@ const AI_SECTION_NAV = [
   { id: "github-actions-settings", label: "② GitHub Actions" },
   { id: "app-ai-settings", label: "② アプリ内AI" },
   { id: "release-review-settings", label: "② 本番レビュー" },
+  { id: "review-deepseek-settings", label: "② 公開リポジトリのレビュー" },
   { id: "process-override-settings", label: "③ 個別設定" },
   { id: "execution-flow-summary", label: "いまの実行内容" },
 ] as const;
@@ -184,6 +187,8 @@ export function ExecutionSettingsSection({
   const { updateAutoRetryLimit, updateClaudeModel, updateDispatchConcurrency, isSubmitting, error } =
     useAppSettingsMutations();
   const [autoRetryLimit, setAutoRetryLimit] = useState(initialAutoRetryLimit);
+  // 公開リポジトリのレビュー（#6290）。値はカードが専用APIで読み書きし、ここは実行内容の表へ渡すだけ
+  const [reviewDeepSeek, setReviewDeepSeek] = useState<ReviewDeepSeekSetting | undefined>(undefined);
   const [aiExecutionProvider, setAiExecutionProvider] = useState<AiExecutionProvider>(initialAiExecutionProvider);
   const [claudeModel, setClaudeModel] = useState<ClaudeModel>(initialClaudeModel);
   const [githubActionsAgent, setGithubActionsAgent] = useState<GithubActionsAgent>(initialGithubActionsAgent);
@@ -811,6 +816,8 @@ export function ExecutionSettingsSection({
 
         <ReleaseReviewSettingsCard />
 
+        <ReviewDeepSeekSettingsCard onLoaded={setReviewDeepSeek} />
+
         <PlanReviewSettingsBlock
           aiExecutionProvider={aiExecutionProvider}
           fixedCount={processOverrideCount}
@@ -847,6 +854,7 @@ export function ExecutionSettingsSection({
           appAiModel={appAiModel}
           appAiModelReasoning={appAiModelReasoning}
           modelPickEngine={modelPickEngine}
+          reviewDeepSeek={reviewDeepSeek}
           {...workflow}
         />
       </>}

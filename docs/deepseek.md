@@ -1,11 +1,12 @@
 # DeepSeekのモデルを使う（#6283）
 
-**いつ読むか**: アプリ内AIでDeepSeekを使う機能を足す・直すとき。DeepSeekへ何を送ってよいかを判断するとき。
+**いつ読むか**: アプリ内AI・サブPCのレビューでDeepSeekを使う機能を足す・直すとき。DeepSeekへ何を送ってよいかを判断するとき。
 
 ## いま使える範囲
 
 設定＞AI・モデルの「アプリ内AI」（通常・推論）で`deepseek-flash`・`deepseek-v4-pro`を選べる。
-ローカルの実装セッションとレビューでは、まだ使えない。
+公開リポジトリの計画・コード・全体レビュー（サブPC）は、「公開リポジトリのレビュー」で選べる
+（#6290。下の「公開リポジトリのレビュー」）。ローカルの実装セッションでは使えない。
 
 ## 送ってよいのは公開リポジトリの内容だけ
 
@@ -31,6 +32,56 @@
 - キーは共有トークン画面に`DEEPSEEK_API_KEY`の名前で登録する。再デプロイは要らない
 - 単価は`src/lib/ai-model-pricing.ts`。ピーク時間帯は倍額だが、安い側で換算するので表示は概算
 - 学習利用・保持期間は、公式の料金・互換APIのページに記載が無い（2026-12時点）
+
+## 公開リポジトリのレビュー（#6290）
+
+設定＞AI・モデルの「公開リポジトリのレビュー」でモデル（使わない／V4 Pro／Flash）と対象（計画レビュー・
+コードレビュー・本番の全体レビュー）を選ぶ。既定は「使わない」。**非公開リポジトリは設定にかかわらず
+従来の担当・モデルで動く。** Claude Code CLIの接続先をDeepSeekのAnthropic互換API
+（`https://api.deepseek.com/anthropic`）へ替えて動かす。
+
+### どこで決まるか
+
+| 段 | 何を確かめるか | 場所 |
+| --- | --- | --- |
+| ジョブを積む | 設定の対象か・対象リポジトリが公開か。DeepSeekなら担当をClaude Codeに固定し、モデルを`DispatchJob.deepSeekModel`へ載せる（`claudeModel`は戻し先として残す） | `src/lib/review-deepseek-server.ts`・`src/lib/dispatch/jobs.ts`・`release-review-jobs.ts` |
+| サブPCで起動する | 公開を`gh api repos/<repo> --jq .private`で確かめ直し、`GET /api/dispatch/deepseek-key`から鍵を受け取る（サーバーも同じ確認をして、公開でなければ鍵を返さない） | `scripts/lib/deepseek-review.sh` |
+| 全体レビューの資料 | 連携資料に入るリポジトリ（連携先Issue/PR・API契約・連携リポジトリ）もすべて公開か。Secrets／Variablesの名前の照合・共有トークンの登録状況・利用者の判断理由が資料に入る回、連携資料を取れなかった回はDeepSeekへ回さない | `scripts/run-release-review.sh`の`release_review_decide_deepseek` |
+
+公開と確かめられない回・設定が途中で「使わない」に変わった回は、**Claudeの従来モデル（ジョブの
+`claudeModel`）で実行する**。鍵が未登録・鍵の取得や呼び出しの失敗はエラーにし、Claudeへは戻さない
+（アプリ内AIと同じ扱い）。全体レビューの保存（`*.batches`）は担当の記録にDeepSeekかどうかを含め、
+Claudeで確認した結果と混ぜない。
+
+### 何を送らないか（隔離した起動）
+
+DeepSeekで動かすときは`claude-credit-run.sh`ではなく`scripts/deepseek-claude-run.sh`を呼ぶ。
+**送らないものはこの1か所で決め、呼び出し元の引数を信用しない。**
+
+- `claude-credit-run.sh`を通さない。あちらは`ANTHROPIC_API_KEY`へAnthropicのクレジット用キーを入れるので、
+  接続先がDeepSeekのままだとそのキーがDeepSeekへ渡る
+- `env -i`で起動する（OAuthトークン・Anthropicのキー・GitHubのトークンを引き継がない）。`--bare`
+  （CLAUDE.mdの自動読み込み・自動メモリ・フック・プラグインを切る）、空の`CLAUDE_CONFIG_DIR`、
+  `--strict-mcp-config`。共有知識の`--add-dir`は捨てる
+- 許可するのは作業フォルダ内の`Read`と`git log`・`git show`・`git ls-files`・`git grep`だけ。`gh`
+  （URL指定で他のリポジトリへ届く）・`cat`など（どこでも読める）・`git diff`（`--no-index`で外を読める）は
+  持たせない。`--bare`ではGrep・Globのツールが無いので、`git grep`・`git ls-files`を使うよう伝える
+- 対象リポジトリの`CLAUDE.md`（公開ファイル）だけは`--append-system-prompt-file`で明示的に渡す
+- 鍵は`~/.local/state/issue-deck/deepseek/`（モデルから読めない場所）に置き、使い終わったら消す
+
+`gh`を持たせないので、計画レビューはランチャーがIssueの本文とコメントを取得してプロンプトへ入れ、
+最終応答（`<!-- supervisor:plan-review -->`必須）を`scripts/run-deepseek-plan-review.sh`が投稿する。
+コードレビューは`run-code-review.sh`の投稿し直し（最終応答から結果コメントを取り出す）を使う。
+モデルへの読み替えの指示は`scripts/prompts/deepseek-review-supplement.md`。
+
+### 送信内容を確かめる
+
+起動の形を変えたら、`ISSUE_DECK_DEEPSEEK_BASE_URL`をローカルの捕捉サーバー（Anthropic互換の
+SSEを返し、受け取ったリクエストを記録するもの）へ向けて実際に起動し、個人の`~/.claude/CLAUDE.md`・
+メモリ・共有知識の文字列、Anthropicのキー、作業フォルダ外のファイルの中身がリクエストに含まれない
+ことを確かめる。#6290の時点（Claude Code 2.1.346）では、作業フォルダ外の`Read`は権限なし、`cat`・
+`git diff --no-index`は拒否され、送られたのは作業フォルダ内の内容と対象リポジトリの`CLAUDE.md`だけだった。
+起動の引数・環境の組み立ては`scripts/deepseek-review.test.mjs`が固定している。
 
 ## StatusHub向けのAPI
 

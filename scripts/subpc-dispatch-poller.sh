@@ -4373,8 +4373,9 @@ release_review_wait_session_end() {
 # 起動後はランナーが生存報告と結果の報告を引き継ぐ（`run_release_verify_job`と同じ形）。
 #
 #   $1 ジョブID / $2 owner / $3 repo / $4 PR番号 / $5 base SHA / $6 head SHA / $7 agent / $8 Claudeモデル / $9 Codexモデル
+#   ${10} DeepSeekのモデル（#6290。空はDeepSeekを使わない）
 run_release_review_job() {
-  local job_id="$1" owner="$2" repo="$3" pr_number="$4" base_sha="$5" head_sha="$6" agent="$7" claude_model="$8" codex_model="$9"
+  local job_id="$1" owner="$2" repo="$3" pr_number="$4" base_sha="$5" head_sha="$6" agent="$7" claude_model="$8" codex_model="$9" deepseek_model="${10:-}"
   local session
   if [[ ! -f "$RELEASE_REVIEW_RUNNER" ]]; then
     report_job "$job_id" failed "全体レビューのランナーがありません（$RELEASE_REVIEW_RUNNER）。"
@@ -4402,7 +4403,7 @@ run_release_review_job() {
   fi
   ensure_tmux_server_scope
   if ! tmux new-session -d -s "$session" -c "$HOME" \
-    "TMUX_SESSION_NAME=$(printf '%q' "$session") bash $(printf '%q' "$RELEASE_REVIEW_RUNNER") --run $(printf '%q' "$owner") $(printf '%q' "$repo") $(printf '%q' "$pr_number") $(printf '%q' "$base_sha") $(printf '%q' "$head_sha") $(printf '%q' "$job_id") $(printf '%q' "$agent") $(printf '%q' "$claude_model") $(printf '%q' "$codex_model")"; then
+    "TMUX_SESSION_NAME=$(printf '%q' "$session") bash $(printf '%q' "$RELEASE_REVIEW_RUNNER") --run $(printf '%q' "$owner") $(printf '%q' "$repo") $(printf '%q' "$pr_number") $(printf '%q' "$base_sha") $(printf '%q' "$head_sha") $(printf '%q' "$job_id") $(printf '%q' "$agent") $(printf '%q' "$claude_model") $(printf '%q' "$codex_model") $(printf '%q' "$deepseek_model")"; then
     report_job "$job_id" failed "全体レビューのtmuxセッションを起動できませんでした: $session"
     return 0
   fi
@@ -4448,7 +4449,7 @@ run_release_fix_job() {
 #
 #   $1 ジョブID / $2 owner / $3 repo / $4 Issue番号
 run_code_review_job() {
-  local job_id="$1" owner="$2" repo="$3" issue_number="$4"
+  local job_id="$1" owner="$2" repo="$3" issue_number="$4" deepseek_model="${5:-}"
   local session output_file launch_status message
   session="$(code_review_session_name "$repo" "$issue_number")"
 
@@ -4473,7 +4474,7 @@ run_code_review_job() {
 
   output_file="$(mktemp)"
   set +e
-  ISSUE_DECK_CODE_REVIEW_JOB_ID="$job_id" \
+  ISSUE_DECK_CODE_REVIEW_JOB_ID="$job_id" ISSUE_DECK_DEEPSEEK_MODEL="$deepseek_model" \
     timeout "$LAUNCH_TIMEOUT" bash "$CODE_REVIEW_LAUNCHER" "$owner" "$repo" "$issue_number" \
     </dev/null >"$output_file" 2>&1
   launch_status=$?
@@ -4487,6 +4488,17 @@ run_code_review_job() {
     report_job "$job_id" failed "コードレビューを起動できませんでした（終了コード $launch_status）: $message"
   fi
   rm -f "$output_file"
+}
+
+# 公開リポジトリのレビューをDeepSeekで実行するときのモデル（#6290）。既知の語だけを通し、それ以外は空
+# （ランチャーはClaudeの従来モデルで実行する）。担当がClaude以外のジョブには付けない
+#   $1 ジョブのJSON / $2 エージェント
+deepseek_review_model_of() {
+  local model
+  [[ "$2" == claude ]] || return 0
+  model="$(printf '%s' "$1" | jq -r '.deepSeekModel // ""' 2>/dev/null)"
+  [[ "$model" =~ ^deepseek-(v4-pro|flash)$ ]] && printf '%s' "$model"
+  return 0
 }
 
 # ジョブのモデル指定を、ランチャーへ渡す環境変数1つ（`名前=値`）にする。`auto`はCLIの既定に
@@ -4670,7 +4682,8 @@ run_job() {
       "$(printf '%s' "$job_json" | jq -r '.headSha // ""')" \
       "$agent" \
       "$(printf '%s' "$job_json" | jq -r '.claudeModel // ""')" \
-      "$(printf '%s' "$job_json" | jq -r '.codexModel // ""')"
+      "$(printf '%s' "$job_json" | jq -r '.codexModel // ""')" \
+      "$(deepseek_review_model_of "$job_json" "$agent")"
     return 0
   fi
   if [[ "$kind" == "RELEASE_FIX" ]]; then
@@ -4754,6 +4767,10 @@ run_job() {
     if [[ -n "$model_env" ]]; then
       plan_review_env+=("$model_env")
     fi
+    # 公開リポジトリのレビューをDeepSeekで実行する（#6290）。`ISSUE_DECK_CLAUDE_MODEL`は戻し先として残す
+    local deepseek_model
+    deepseek_model="$(deepseek_review_model_of "$job_json" "$agent")"
+    [[ -z "$deepseek_model" ]] || plan_review_env+=("ISSUE_DECK_DEEPSEEK_MODEL=$deepseek_model")
     launch_and_report "$job_id" "$(plan_review_session_name "$repo" "$issue_number")" \
       "計画レビュー（G1）を起動しています" \
       "${plan_review_env[@]}" \
@@ -4781,7 +4798,8 @@ run_job() {
         "コードレビューのセッションが上限（$MAX_CODE_REVIEWS本）に達しているため起動しませんでした（現在 $live_code_reviews 本）。"
       return 0
     fi
-    run_code_review_job "$job_id" "$owner" "$repo" "$issue_number"
+    # コードレビューは常にClaude Codeで動く（DeepSeekはその接続先を替えたもの。#6290）
+    run_code_review_job "$job_id" "$owner" "$repo" "$issue_number" "$(deepseek_review_model_of "$job_json" claude)"
     return 0
   fi
 

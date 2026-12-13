@@ -985,6 +985,57 @@ describe("enqueuePlanReviewJob", () => {
     expect(dispatchJobCreate).not.toHaveBeenCalled();
   });
 
+  // #6290。公開リポジトリのレビューをDeepSeekで実行する設定のとき
+  it("DeepSeekの回はClaude Codeに固定し、モデルは別欄に載せてclaudeModelを戻し先として残す", async () => {
+    dispatchHostFindUnique.mockResolvedValue(
+      host({ codexCapable: true, planReviewAgentCapable: true }),
+    );
+    const resolveDeepSeekModel = vi.fn().mockResolvedValue("deepseek-flash");
+
+    await enqueuePlanReviewJob({
+      repositoryFullName: REPOSITORY,
+      issueNumber: 1855,
+      hostName: "subpc",
+      agent: "codex",
+      fallbackAgent: "claude",
+      claudeModel: "opus",
+      codexModel: "gpt-6.2-sol",
+      requestedByUserId: null,
+      now: NOW,
+      resolveDeepSeekModel,
+    });
+
+    expect(resolveDeepSeekModel).toHaveBeenCalledWith(REPOSITORY);
+    expect(dispatchJobCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          agent: "claude",
+          claudeModel: "opus",
+          codexModel: null,
+          deepSeekModel: "deepseek-flash",
+        }),
+      }),
+    );
+  });
+
+  it("DeepSeekを使わない回（非公開・設定オフ）は従来どおり", async () => {
+    await enqueuePlanReviewJob({
+      repositoryFullName: REPOSITORY,
+      issueNumber: 1855,
+      hostName: "subpc",
+      claudeModel: "sonnet",
+      requestedByUserId: null,
+      now: NOW,
+      resolveDeepSeekModel: async () => null,
+    });
+
+    expect(dispatchJobCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ agent: "claude", claudeModel: "sonnet", deepSeekModel: null }),
+      }),
+    );
+  });
+
   it("計画レビューに対応していないpollerへは積まない", async () => {
     dispatchHostFindUnique.mockResolvedValue(host({ planReviewCapable: null }));
 
@@ -1055,6 +1106,23 @@ describe("enqueueCodeReviewJob", () => {
           kind: "CODE_REVIEW",
           activeKey: "code_review:guchi-apps/issue-deck#698",
         }),
+      }),
+    );
+  });
+
+  it("公開リポジトリでDeepSeekを使う設定なら、モデルを載せて積む（#6290）", async () => {
+    await enqueueCodeReviewJob({
+      repositoryFullName: REPOSITORY,
+      issueNumber: 698,
+      hostName: "subpc",
+      requestedByUserId: null,
+      now: NOW,
+      resolveDeepSeekModel: async () => "deepseek-v4-pro",
+    });
+
+    expect(dispatchJobCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ kind: "CODE_REVIEW", deepSeekModel: "deepseek-v4-pro" }),
       }),
     );
   });
