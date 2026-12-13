@@ -351,7 +351,8 @@ describe("agent_deepseek_allowed_tools", () => {
       "Bash(npm run build:*)",
       "Bash(scripts/wait-plan-review.sh 42)",
       "Bash(/opt/issue-deck/scripts/wait-plan-review.sh 42 --repo owner/repo)",
-      "Bash(/opt/issue-deck/scripts/submit-plan.sh:*)",
+      "Bash(/opt/issue-deck/scripts/submit-plan.sh -:*)",
+      "Bash(/opt/issue-deck/scripts/submit-plan.sh --wait:*)",
     ]);
   });
 
@@ -363,8 +364,10 @@ describe("agent_deepseek_allowed_tools", () => {
       );
     }
     expect(deepseekAllowedTools("42", "issue-42", "", "/opt/s", "/home/u/wt")).toContain(
-      "Bash(/opt/s/submit-plan.sh:*)",
+      "Bash(/opt/s/submit-plan.sh -:*)",
     );
+    // ファイル引数まで通す前方一致にしない
+    expect(deepseekAllowedTools("42", "issue-42", "", "/opt/s", "/home/u/wt")).not.toContain("submit-plan.sh:*");
   });
 
   it("他のセッションが使う基本の規則には入らない", () => {
