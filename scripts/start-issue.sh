@@ -771,7 +771,41 @@ else:
 # 「フックが自動で投稿します／無ければ手で投稿します」に従ったCodexのセッションが計画を
 # `gh issue comment`で自分で投稿し、画面に承認パネルが出ないまま実装へ進んでいた（#2550）。
 # **矛盾する指示を残さないことが要点**で、43KBの本文を分岐させるわけではない。
-if agent_kind == "codex":
+# DeepSeekのセッション（#6317）はPlan modeを使わず、Codexと同じ`submit-plan.sh`で計画を出す。計画モードに
+# 入ると起動時の`dontAsk`が置き換わり、規則に無い操作が端末の承認待ちになるため（`EnterPlanMode`は
+# 起動時に使わせないようにしてある）。計画は標準入力で渡し（作業ツリーの外へは書けない）、1回の待ちが
+# 区切られたら`--wait`で待ち直す
+import os as _plan_os
+deepseek_session = agent_kind == "claude" and _plan_os.environ.get("ISSUE_DECK_CLAUDE_MODEL", "").startswith("deepseek-")
+if deepseek_session:
+    plan_instructions = (
+        "ラベルに `21.plan-required` が含まれる場合は、**Plan modeを使わずに**（このセッションでは使えません）"
+        "実装前にアプローチ・変更範囲・懸念点をまとめ、次の形で計画を標準入力から"
+        f"`{scripts_dir}/submit-plan.sh`へ渡してください"
+        "（書き方は後述の「計画は要約から書き、30〜40行に収める」に従います）。\n\n"
+        "```bash\n"
+        f"{scripts_dir}/submit-plan.sh - <<'EOF'\n"
+        "<計画の本文>\n"
+        "EOF\n"
+        "```\n\n"
+        "このコマンドが計画コメントの投稿・`00.check-user`の付与・issue-deckの画面への"
+        "承認パネルの表示までを行い、判断を待ちます。"
+        "**計画を`gh issue comment`で自分で投稿しないでください**——画面に承認パネルが出ず、"
+        "ユーザーは承認も修正もできません。\n\n"
+        "- 終了コード`0`: 出力が承認なら実装へ進みます。修正依頼なら表示された内容を反映し、同じ形で出し直します\n"
+        "- 終了コード`4`: まだ判断が出ていません。**実装へ進まず、計画も出し直さず**、出力の最後の行にある"
+        "`submit-plan.sh --wait <ID>`をそのまま実行して待ち続けます\n"
+        "- 終了コード`3`: 期限切れ・通信失敗です。実装へ進まず、`AskUserQuestion`で続け方を確認します\n\n"
+        "含まれない場合はそのまま実装に進んでよいです。"
+    )
+    plan_comment_note = (
+        f"**`{scripts_dir}/submit-plan.sh`が、計画コメントの投稿（`plan-base`のSHA付き）と"
+        "`00.check-user`＋`01.check-plan`の付与まで行います**（#2545）。"
+        "同じ計画を`gh issue comment`で投稿し直さないでください。"
+        f"`gh issue view {issue['number']} --comments`で投稿されていることを確かめ、"
+        "**コマンドが失敗して投稿されていないときだけ**上記のとおり手で投稿します"
+    )
+elif agent_kind == "codex":
     plan_instructions = (
         "ラベルに `21.plan-required` が含まれる場合は、実装前に計画を一時的なMarkdownファイルへ"
         f"書き、`{scripts_dir}/submit-plan.sh <計画ファイル>`を実行してください"

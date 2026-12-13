@@ -75,7 +75,7 @@ const artifactPublished = [
   toolResult("toolu_art", "Published: https://claude.ai/artifact/XxWDfT8h7LawipKxDoz8nd"),
 ];
 
-function runHook(toolName, toolInput, { gates = "plan,artifact", transcript } = {}) {
+function runHook(toolName, toolInput, { gates = "plan,artifact", transcript, env = {} } = {}) {
   const transcriptPath = transcript ?? writeTranscript("current.jsonl", []);
   const hook = {
     hook_event_name: "PreToolUse",
@@ -99,6 +99,7 @@ function runHook(toolName, toolInput, { gates = "plan,artifact", transcript } = 
       ISSUE_DECK_DISPATCH_ENV: path.join(workDir, "dispatch.env"),
       ISSUE_DECK_NOTIFY_ENV: path.join(workDir, "notify.env"),
       ISSUE_DECK_REQUIRED_GATES: gates,
+      ...env,
     },
   });
   child.stdout.on("data", (chunk) => {
@@ -237,6 +238,31 @@ describe("計画・デザイン提示の関門（#4944）", () => {
   it("登録スクリプトの実行そのものは止めない", async () => {
     const stdout = await runHook("Bash", { command: "scripts/lib/issue-artifact.sh /tmp/scratch/design.html" });
     expect(denial(stdout)).toBeNull();
+  });
+
+  // #6317: DeepSeekのセッションはPlan modeを使わず`submit-plan.sh`で計画を出す
+  it("`submit-plan.sh`で承認された計画も提示済みにする", async () => {
+    const transcript = writeTranscript("current.jsonl", [
+      toolUse("toolu_submit", "Bash", { command: "/opt/issue-deck/scripts/submit-plan.sh - <<'EOF'\n計画\nEOF" }),
+      toolResult("toolu_submit", "計画がissue-deckの画面で承認されました。実装へ進んでください。"),
+    ]);
+    expect(denial(await runHook("Edit", { file_path: "src/a.ts" }, { gates: "plan", transcript }))).toBeNull();
+  });
+
+  it("`submit-plan.sh`の修正依頼・区切りでの返りは提示済みにしない", async () => {
+    const transcript = writeTranscript("current.jsonl", [
+      toolUse("toolu_submit", "Bash", { command: "/opt/issue-deck/scripts/submit-plan.sh - <<'EOF'\n計画\nEOF" }),
+      toolResult("toolu_submit", "計画の修正が求められました。次の内容を反映して計画を再送してください。"),
+      toolUse("toolu_wait", "Bash", { command: "/opt/issue-deck/scripts/submit-plan.sh --wait request-1" }),
+      toolResult("toolu_wait", "計画はまだ承認も修正もされていません（ID: request-1）。", true),
+    ]);
+    expect(denial(await runHook("Edit", { file_path: "src/a.ts" }, { gates: "plan", transcript }))).not.toBeNull();
+  });
+
+  it("計画を`submit-plan.sh`で出すセッションには、そちらを案内して拒否する", async () => {
+    const result = denial(await runHook("Edit", { file_path: "src/a.ts" }, { gates: "plan", env: { ISSUE_DECK_PLAN_VIA: "submit-plan" } }));
+    expect(result.permissionDecisionReason).toContain("`submit-plan.sh`で計画を提示");
+    expect(result.permissionDecisionReason).not.toContain("EnterPlanMode");
   });
 
   it("計画だけ承認済みなら、アーティファクトの理由だけで拒否する", async () => {
