@@ -51,14 +51,15 @@ DeepSeekを選んでもClaudeの既定モデルで実行する。
 
 | 段 | 何を確かめるか | 場所 |
 | --- | --- | --- |
-| ジョブを積む | 設定の対象か・対象リポジトリが公開か。DeepSeekなら担当をClaude Codeに固定し、モデルを`DispatchJob.deepSeekModel`へ載せる（戻し先として、担当がCodexなら`codexModel`、Claude Codeなら`claudeModel`を残す） | `src/lib/review-deepseek-server.ts`・`src/lib/dispatch/jobs.ts`・`release-review-jobs.ts` |
+| ジョブを積む | 設定の対象か・対象リポジトリが公開か。DeepSeekなら担当をClaude Codeに固定し、モデルを`DispatchJob.deepSeekModel`へ載せる（戻し先は、全体レビューでは担当がCodexなら`codexModel`、Claude Codeなら`claudeModel`。計画レビューは`codexModel`を残さないので、担当がCodexでも戻し先はClaude。コードレビューはもともとClaude Code） | `src/lib/review-deepseek-server.ts`・`src/lib/dispatch/jobs.ts`・`release-review-jobs.ts` |
 | サブPCで起動する | 公開を`gh api repos/<repo> --jq .private`で確かめ直し、`GET /api/dispatch/deepseek-key`から鍵を受け取る（サーバーも同じ確認をして、公開でなければ鍵を返さない） | `scripts/lib/deepseek-review.sh` |
 | 全体レビューの資料 | 連携資料に入るリポジトリ（連携先Issue/PR・API契約・連携リポジトリ）もすべて公開か。Secrets／Variablesの名前の照合・共有トークンの登録状況・利用者の判断理由が資料に入る回、連携資料を取れなかった回はDeepSeekへ回さない | `scripts/run-release-review.sh`の`release_review_decide_deepseek` |
 
 公開と確かめられない回・設定が途中で「使わない」に変わった回は、**Claudeの従来モデル（ジョブの
 `claudeModel`）で実行する**。全体レビューは担当がCodexならCodexで実行する（#6305。払い出しの
 `releaseReviewFallbackCodexModel`。Codexを実行できるホストにだけ積み、結果の担当はCodexで記録する。
-実行中の一覧の表示はClaude Codeのまま）。鍵が未登録・鍵の取得や呼び出しの失敗はエラーにし、Claudeへは戻さない
+全体レビューの進捗は、実行側がCodexへ戻したと報告した時点からCodexで出す。
+ジョブの担当を読むほかの一覧はClaude Codeのまま）。鍵が未登録・鍵の取得や呼び出しの失敗はエラーにし、Claudeへは戻さない
 （アプリ内AIと同じ扱い）。全体レビューの保存（`*.batches`）は担当の記録にDeepSeekかどうかを含め、
 Claudeで確認した結果と混ぜない。
 

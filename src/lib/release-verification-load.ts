@@ -246,6 +246,7 @@ export async function loadReleaseVerificationProgress(
       agent: true,
       claudeModel: true,
       codexModel: true,
+      deepSeekModel: true,
     },
   });
   const latest = new Map<ReleaseVerificationKind, (typeof jobs)[number]>();

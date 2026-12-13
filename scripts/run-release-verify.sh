@@ -197,12 +197,13 @@ atomic_mkdir() {
 # `FAIL`の行とそれに続くエラー内容（合わせて最大40行）を先に置き、末尾20行を添える
 log_excerpt() {
   local plain failures
-  plain="$(tr -d '\000' <"$1" | sed -E $'s/\x1b\\[[0-9;]*m//g; s#/(Users|home)/[^/[:space:]]+#~#g')"
+  # 伏せ字は切り詰めの前に全文へ掛ける（切れ目をまたいだ値は形に一致しなくなる・#6321）
+  plain="$(tr -d '\000' <"$1" | sed -E $'s/\x1b\\[[0-9;]*m//g; s#/(Users|home)/[^/[:space:]]+#~#g' | evidence_redact)"
   failures="$(awk '/^[[:space:]]*FAIL[[:space:]]/ { n = 8 } n > 0 && c < 40 { print; n--; c++ }' <<<"$plain")"
   {
     [[ -z "$failures" ]] || printf '失敗したテスト:\n%s\n…\n出力の末尾:\n' "$failures" | cut -c1-300
     tail -n 20 <<<"$plain" | cut -c1-1000
-  } | evidence_redact
+  }
 }
 
 # 検証結果のJSON。state=passed|failed|needs_check|not_applicable

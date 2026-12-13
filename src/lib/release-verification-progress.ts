@@ -54,6 +54,8 @@ export type ReleaseProgressReport = {
   command: string | null;
   /** 全体レビューの差分のファイル数（処理済み数ではない） */
   files: number | null;
+  /** ジョブの担当と違う担当で実行している回だけ入る（DeepSeekの回をCodexへ戻した全体レビュー） */
+  executedAgent?: "codex";
 };
 
 /**
@@ -88,7 +90,8 @@ export function parseReleaseProgress(
     kind === "ai_review" && typeof value.files === "number" && Number.isInteger(value.files) && value.files >= 0
       ? value.files
       : null;
-  return { step: value.step, plan, index, command, files };
+  const executedAgent = kind === "ai_review" && value.executedAgent === "codex" ? ("codex" as const) : null;
+  return { step: value.step, plan, index, command, files, ...(executedAgent ? { executedAgent } : {}) };
 }
 
 export type ReleaseProgressJobStatus =
@@ -143,6 +146,7 @@ export type ReleaseProgressJobSource = {
   agent?: string | null;
   claudeModel?: string | null;
   codexModel?: string | null;
+  deepSeekModel?: string | null;
 };
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
@@ -167,6 +171,9 @@ export function buildReleaseVerificationProgress(input: {
       ? { index: commandSlots.indexOf(currentIndex) + 1, total: commandSlots.length }
       : null;
 
+  // 戻し先へ切り替えた回は、結果の記録（`executedAgent`・#6305）と同じ担当を実行中にも出す
+  const fellBackToCodex = report?.executedAgent === "codex" && !!job.deepSeekModel && !!job.codexModel;
+  const reviewAgent = fellBackToCodex ? "codex" : job.agent;
   const ended = !["queued", "claimed", "running"].includes(jobStatus);
   return {
     jobStatus,
@@ -184,8 +191,8 @@ export function buildReleaseVerificationProgress(input: {
     command: report?.command ?? null,
     files: report?.files ?? null,
     agent:
-      kind === "ai_review" && job.agent
-        ? `${job.agent}:${dispatchJobAgentModel({ ...job, agent: readAgentId(job.agent) }) ?? ""}`
+      kind === "ai_review" && reviewAgent
+        ? `${reviewAgent}:${dispatchJobAgentModel({ ...job, agent: readAgentId(reviewAgent) }) ?? ""}`
         : null,
     stalledAfterMs: input.stalledAfterMs,
   };
