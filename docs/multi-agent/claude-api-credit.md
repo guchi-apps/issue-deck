@@ -85,6 +85,15 @@
   （記録が無ければ従来どおりクレジット）。ラッパーは呼ばれるたびに読み直されるので、pollerの再起動は要らない
 - 残りの閾値（5時間枠20%・週間枠10%）は定数。画面からは変えられない。時間の超過には余裕幅を持たせないため、枠の開始直後はわずかな使用でも切り替わる
 
+## `GET /api/ai-usage`の行の統合と利用側の集計（#6330）
+
+応答は`api-credit/`と`-long-prompt`を外し、機能ごとに同じモデルの行を合算して返す。利用側のops-dashboard
+（`src/lib/ai-app-usage/summarize.ts`）は、`callsByModel`が`canonicalModelId`ごとに`calls`を加算し、
+`summarizeApps`が`features`を合計する。どちらも加算なので、Haiku 5.5の行をまとめてもモデル別の回数と
+アプリの合計は変わらず、変わるのは機能×モデルの行数だけ（`ai-usage-export.test.ts`で統合前後の合計を比べている）。
+
+この照合は上記の実装内容の申告に基づく。ops-dashboardのコードの読み合わせと画面表示の確認はしていない。
+
 ## 使った概算額のAPI（#5953）
 
 `GET /api/api-credit/usage?since=<ISO 8601>`は、`since`以降にクレジットで使った概算額を返す。
