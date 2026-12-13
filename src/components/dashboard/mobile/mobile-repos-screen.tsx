@@ -15,6 +15,7 @@ import {
 
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
+import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { NavCount } from "@/components/dashboard/nav-count";
 import { Input } from "@/components/ui/input";
@@ -127,7 +128,7 @@ export function MobileReposScreen({
         {/* 見出しは押した行のラベルに揃える（#1436の考え方のまま）。#2724でフッターの
             「Issue」タブを外し、ホームの「リポジトリ」の行が入口になったので「リポジトリ」。
             中身はリポジトリ一覧のままで、リポジトリを選ぶとそのIssue一覧へ進む */}
-        <h1 className="flex-1 text-base font-semibold">リポジトリ</h1>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">リポジトリ</h1>
         {/* リポジトリの表示・非表示を切り替える口は設定画面に同じものがあるため、
             ここのアイコンは置かない（#1685） */}
         <ClaudeUsageGauge variant="mobile" />
@@ -135,6 +136,7 @@ export function MobileReposScreen({
         <MobileDispatchStatusButton />
         {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
         <MobileNotificationButton />
+          <MobileSettingsButton />
       </header>
 
       <div className="shrink-0 p-4">

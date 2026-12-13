@@ -1,5 +1,7 @@
 "use client";
 
+import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
+
 import { ExternalLink, Lightbulb, RefreshCw, Rocket, Trash2 } from "lucide-react";
 import { useState } from "react";
 
@@ -49,6 +51,7 @@ export function IdeasPanel({
           <p className="text-[11px] text-muted-foreground">立ち上げ前のアイデアを確認・整理します</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <MobileSettingsButton />
           {onLaunchNewApp && (
             <Button size="sm" onClick={onLaunchNewApp} title="リポジトリの作成と、残りの作業のIssue起票までを行う">
               <Rocket />新規アプリ

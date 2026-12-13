@@ -49,6 +49,7 @@ import { QuestionAnswerPanel } from "@/components/dashboard/question-answer-pane
 import { IssueSummaryDialog } from "@/components/dashboard/issue-summary-dialog";
 import { IssueBodyPending } from "@/components/dashboard/issue-body-pending";
 import { MarkdownBody } from "@/components/dashboard/markdown-body";
+import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileIssuePropertiesSection } from "@/components/dashboard/mobile/mobile-issue-properties-section";
 import { MobileIssueSummaryCard } from "@/components/dashboard/mobile/mobile-issue-summary-card";
 import { getRepoIssueSuggestions, MentionTextarea } from "@/components/dashboard/mention-textarea";
@@ -986,6 +987,7 @@ export function MobileIssueDetail({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <MobileSettingsButton />
       </header>
 
       {/* flex-1を外さない（#1664）。付けないと`flex: 0 1 auto`のまま＝この領域の高さが

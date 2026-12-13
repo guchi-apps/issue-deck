@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useMobileScreen } from "@/hooks/use-mobile-screen";
 import { recordHistoryPush, resetHistoryStack } from "@/lib/history-stack";
@@ -107,6 +108,41 @@ describe("useMobileScreen の履歴の積み方（#1396）", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("一覧から設定を開いて戻ると元の履歴に戻る", () => {
+    const { result } = renderMobileScreen("mscreen=issues&mview=all&mstate=closed");
+
+    act(() => result.current.selectSettings());
+    expect(urlOf(push.mock.calls[0])).toContain("mscreen=issues");
+    expect(urlOf(push.mock.calls[0])).toContain("msettings=1");
+    expect(urlOf(push.mock.calls[0])).toContain("mstate=closed");
+    act(() => result.current.goBack());
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("設定を重ねてもIssue詳細とその選択を維持し、直接開いたURLも閉じられる", () => {
+    const { result } = renderMobileScreen("mscreen=issue-detail&missue=1001&issue=1001&msettings=1");
+    expect(result.current.isSettingsOpen).toBe(true);
+    expect(result.current.mobileScreen.kind).toBe("issue-detail");
+    act(() => result.current.goBack());
+    const url = urlOf(replace.mock.calls[0]);
+    expect(url).toContain("missue=1001");
+    expect(url).not.toContain("msettings=");
+  });
+
+  it("PR詳細の選択を保ったまま設定を開く", () => {
+    const { result } = renderMobileScreen("mscreen=pull-requests&pr=123&prview=all");
+    act(() => result.current.selectSettings());
+    const url = urlOf(push.mock.calls[0]);
+    expect(url).toContain("mscreen=pull-requests");
+    expect(url).toContain("pr=123");
+    expect(url).toContain("msettings=1");
+  });
+
+  it("旧設定URLも設定画面として扱う", () => {
+    const { result } = renderMobileScreen("mscreen=settings");
+    expect(result.current.isSettingsOpen).toBe(true);
+  });
+
   it("戻る操作は、自分が積んだ履歴があれば巻き戻す", () => {
     const { result } = renderMobileScreen("mscreen=issue-detail&missue=1001");
     recordHistoryPush();
@@ -207,5 +243,31 @@ describe("画面遷移で選択中のPRを畳む（#2700）", () => {
     const url = urlOf(push.mock.calls[0]);
     expect(url).toContain("prview=in-progress");
     expect(url).not.toContain("pr=owner");
+  });
+});
+
+
+describe("設定を重ねたときの入力", () => {
+  afterEach(cleanup);
+
+  it("Issue詳細の入力は設定を開いて閉じても残る", () => {
+    function IssueDetail() {
+      const [draft, setDraft] = useState("");
+      return <textarea aria-label="コメント" value={draft} onChange={(event) => setDraft(event.target.value)} />;
+    }
+    function Screen() {
+      const { mobileScreen, isSettingsOpen } = useMobileScreen(issues, repositories);
+      return <>{mobileScreen.kind === "issue-detail" && <IssueDetail />}{isSettingsOpen && <div>設定画面</div>}</>;
+    }
+
+    currentSearchParams = new URLSearchParams("mscreen=issue-detail&missue=1001&issue=1001");
+    const view = render(<Screen />);
+    fireEvent.change(screen.getByRole("textbox", { name: "コメント" }), { target: { value: "入力途中" } });
+    currentSearchParams = new URLSearchParams("mscreen=issue-detail&missue=1001&issue=1001&msettings=1");
+    view.rerender(<Screen />);
+    expect(screen.getByText("設定画面")).toBeTruthy();
+    currentSearchParams = new URLSearchParams("mscreen=issue-detail&missue=1001&issue=1001");
+    view.rerender(<Screen />);
+    expect((screen.getByRole("textbox", { name: "コメント" }) as HTMLTextAreaElement).value).toBe("入力途中");
   });
 });

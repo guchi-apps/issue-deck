@@ -3,6 +3,7 @@
 import { ChevronLeft } from "lucide-react";
 
 import type { IssueSuggestion } from "@/components/dashboard/mention-textarea";
+import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { PullRequestDetail } from "@/components/dashboard/pull-request-detail";
 import type { ReleaseVerificationRow } from "@/lib/github/release-verification";
 import type { PullRequestSummary, PullRequestDetail as PullRequestDetailData } from "@/types/pull-request";
@@ -58,6 +59,7 @@ export function MobilePullRequestDetailScreen({
       issueSuggestions={issueSuggestions}
       className="h-full"
       footerSpacing
+      headerTrailing={<MobileSettingsButton />}
       headerLeading={
         <button
           type="button"
