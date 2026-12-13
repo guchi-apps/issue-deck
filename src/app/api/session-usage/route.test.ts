@@ -476,6 +476,24 @@ describe("GET /api/session-usage", () => {
     expect(body.planNotConfigured.claude).toBe(true);
   });
 
+  it("公開の記録は、利用者がアクセスできるリポジトリに限って取得する", async () => {
+    sessionUsageFindMany.mockResolvedValue([]);
+    repositoryFindMany.mockResolvedValue([{ fullName: "guchi-apps/issue-deck" }]);
+
+    await GET(request(7));
+
+    expect(repositoryFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { installation: { userInstallations: { some: { userId: "user-1" } } } },
+      }),
+    );
+    expect(publicationFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { repositoryFullName: { in: ["guchi-apps/issue-deck"] } },
+      }),
+    );
+  });
+
   it("全体レビューは公開PRの行になり、含まれるIssueの実装は合計へ足さない（#6334）", async () => {
     sessionUsageFindMany.mockResolvedValue([
       sessionUsageRow({
