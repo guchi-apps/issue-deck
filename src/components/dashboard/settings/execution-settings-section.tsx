@@ -631,11 +631,7 @@ export function ExecutionSettingsSection({
                 help="「実装を開始」の最初の選択。おまかせはIssueの内容から選び、モデルを選ばずに起動する経路ではSonnetで起動します。"
                 hint={<>
                   「おまかせ」が効くのは「実装を開始」だけで、「ローカルで開始」・PR修正依頼の呼び戻し・一括停止からの再開など、
-                  モデルを選ばずに起動する経路ではSonnetで起動します。Haikuはauto modeが動作しないため選べません（
-                  <a href="https://github.com/anthropics/claude-code/issues/43235" target="_blank" rel="noreferrer" className="underline">
-                    anthropics/claude-code#43235
-                  </a>
-                  ）。「Claude Codeに任せる」（`--model`を付けない起動）も、実際に動くモデルが分からなくなるため選べません（#2776）。
+                  モデルを選ばずに起動する経路ではSonnetで起動します。Haikuは文言・文書・設定の修正向けで、「実装を開始」と予約で手動で選んだときだけ使えます。「Claude Codeに任せる」（`--model`を付けない起動）も、実際に動くモデルが分からなくなるため選べません（#2776）。
                 </>}
               >
                 <Select value={claudeLocalModel} onValueChange={(value) => setClaudeLocalModel(value as ClaudeLocalModelSetting)}>
