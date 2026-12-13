@@ -199,9 +199,12 @@ function toEntry(row: {
  * **リポジトリの突き合わせは`SessionUsage.repository`が持つ「ownerを除いた短い名前」でしか
  * 行えない**（`issue-deck-shell.tsx`の`openUsageIssue`と同じ前提）。取得できなかった行は
  * `title`をnullのままにし、画面は番号のみの表示にフォールバックする。
+ *
+ * `accessibleBy`を渡すと、その利用者がアクセスできるリポジトリからだけ引く。
  */
 async function resolveIssueTitles(
   issues: Pick<UsageIssue, "repository" | "issueNumber" | "prNumber" | "title">[],
+  accessibleBy?: string,
 ): Promise<void> {
   const repositoryNames = [
     ...new Set(issues.flatMap((issue) => (issue.repository ? [issue.repository] : []))),
@@ -209,7 +212,10 @@ async function resolveIssueTitles(
   if (repositoryNames.length === 0) return;
 
   const repositories = await db.repository.findMany({
-    where: { name: { in: repositoryNames } },
+    where: {
+      name: { in: repositoryNames },
+      ...(accessibleBy ? { installation: { userInstallations: { some: { userId: accessibleBy } } } } : {}),
+    },
     select: {
       id: true,
       name: true,
@@ -445,10 +451,18 @@ async function getPlanOnly(): Promise<NextResponse> {
   );
 }
 
-/** 公開PRの行に使う公開の記録（#6334）。新しい順。失敗しても集計は返す */
-async function loadReleaseRecords(): Promise<ReleaseRecord[]> {
+/**
+ * 公開PRの行に使う公開の記録（#6334）。新しい順。失敗しても集計は返す。
+ * **利用者がアクセスできるリポジトリの公開だけを返す。**
+ */
+async function loadReleaseRecords(userId: string): Promise<ReleaseRecord[]> {
   try {
+    const repositories = await db.repository.findMany({
+      where: { installation: { userInstallations: { some: { userId } } } },
+      select: { fullName: true },
+    });
     return await db.publication.findMany({
+      where: { repositoryFullName: { in: repositories.map((repository) => repository.fullName) } },
       orderBy: { createdAt: "desc" },
       take: 500,
       select: {
@@ -476,6 +490,7 @@ async function loadReleaseRecords(): Promise<ReleaseRecord[]> {
 async function fillReleaseIssues(
   rows: UsageIssue[],
   resolveRepositoryName: ((name: string) => string) | null,
+  userId: string,
 ): Promise<void> {
   const releaseRows = rows.filter((row) => row.release);
   const numbers = [
@@ -506,7 +521,7 @@ async function fillReleaseIssues(
       included,
     })),
   );
-  await resolveIssueTitles(targets);
+  await resolveIssueTitles(targets, userId);
   for (const target of targets) target.included.title = target.title;
 }
 
@@ -571,7 +586,7 @@ export async function GET(request: NextRequest) {
 
   // 改名前の行を現在の名前へ寄せる（#3613）。失敗しても集計は旧名のまま出す。
   const resolveRepositoryName = await loadRepositoryNameResolver().catch(() => null);
-  const releaseRecords = await loadReleaseRecords();
+  const releaseRecords = await loadReleaseRecords(userId);
   const entries = rows.map((row) => {
     const entry = attributeReleaseEntry(toEntry(row), row.transcript, releaseRecords);
     return resolveRepositoryName && entry.repository
@@ -594,7 +609,7 @@ export async function GET(request: NextRequest) {
 
   summary.byIssue = mergeReleaseRows(summary.byIssue, releaseRecords, periodStartMs);
   await resolveIssueTitles(summary.byIssue);
-  await fillReleaseIssues(summary.byIssue, resolveRepositoryName);
+  await fillReleaseIssues(summary.byIssue, resolveRepositoryName, userId);
 
   // 5時間枠の実測換算（#2988）。`entries`は取得範囲を広げてあるぶん、期間の外（だがウィンドウ内）
   // の行も含む——`buildQuotaEstimate`・`buildIssueQuotaPercents`はどちらもそれを前提にしている。
