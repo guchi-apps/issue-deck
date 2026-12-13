@@ -306,7 +306,8 @@ describe("IssueSessionStatus", () => {
     expect(screen.getByRole("link", { name: /セッションを開く/ }).getAttribute("href")).toBe(
       "codex://threads/a0b1c2d3-1234-4abc-9def-0123456789ab",
     );
-    expect(screen.getByText(/DeskMini上のCodexセッション/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /再開コマンドをコピー/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
     expect(screen.getByRole("button", { name: /再開コマンドをコピー/ })).toBeTruthy();
   });
 });
@@ -773,6 +774,29 @@ describe("IssueSessionStatus のCodex接続（#2537）", () => {
     };
   }
 
+  it("送信済みの追加指示はカードに表示せず詳細で確認できる", () => {
+    const job = pairingJob({
+      kind: "INSTRUCTION", issueNumber: 1353, status: "SUCCEEDED",
+      instruction: "表示を確認してください", message: "送信が完了しました",
+    });
+    render(<IssueSessionStatus session={session({ codexThreadKnown: true })} dispatch={makeDispatch({ jobs: [job] })} />);
+    expect(screen.queryByText(/表示を確認してください/)).toBeNull();
+    expect(screen.queryByText(/送信が完了しました/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
+    expect(screen.getByText(/表示を確認してください/)).toBeTruthy();
+    expect(screen.getByText(/送信が完了しました/)).toBeTruthy();
+  });
+
+  it.each(["QUEUED", "FAILED"] as const)("追加指示が%sの場合はカードで内容を確認できる", (status) => {
+    const job = pairingJob({
+      kind: "INSTRUCTION", issueNumber: 1353, status,
+      instruction: "表示を確認してください", message: status === "FAILED" ? "送信できませんでした" : null,
+    });
+    render(<IssueSessionStatus session={session({ codexThreadKnown: true })} dispatch={makeDispatch({ jobs: [job] })} />);
+    expect(screen.getByText(/表示を確認してください/)).toBeTruthy();
+    if (status === "FAILED") expect(screen.getByText(/送信できませんでした/)).toBeTruthy();
+  });
+
   // Claude Codeのセッションには`アプリで開く`があり、ペアリングコードは使わない
   it("Claude Codeのセッションには出さない", () => {
     render(
@@ -793,6 +817,8 @@ describe("IssueSessionStatus のCodex接続（#2537）", () => {
       />,
     );
 
+    expect(screen.queryByRole("button", { name: "接続" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
     const button = screen.getByRole("button", { name: "接続" });
     expect(button.hasAttribute("disabled")).toBe(false);
     // **繋がる先はホスト単位。** 押したIssueだけに繋がると誤解させない
@@ -816,6 +842,7 @@ describe("IssueSessionStatus のCodex接続（#2537）", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
     expect(screen.getByRole("button", { name: "接続" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByText(/standalone installのCodexが要ります/)).not.toBeNull();
   });
@@ -852,6 +879,7 @@ describe("IssueSessionStatus のCodex接続（#2537）", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
     expect(screen.getByText("A1B2-C3D4")).not.toBeNull();
     expect(screen.getByText("あと 9分00秒")).not.toBeNull();
   });
@@ -876,6 +904,7 @@ describe("IssueSessionStatus のCodex接続（#2537）", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
     expect(screen.queryByText("A1B2-C3D4")).toBeNull();
   });
 });
