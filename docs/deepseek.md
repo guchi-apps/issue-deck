@@ -118,4 +118,5 @@ tailnetのホスト名が含まれないことをgrepで見る。比べるため
 それらが含まれることを先に確かめておく。**tmuxの環境に本番の`APP_BASE_URL`・`DISPATCH_SECRET`が入っていることがある**ので、
 起動コマンドで明示して上書きする。
 
-使用額は`scripts/lib/session-usage.sh`の単価表（`deepseek-v4-pro`・`deepseek-flash`）で集計する。
+使用額は`scripts/lib/session-usage.sh`の単価表（`deepseek-v4-pro`・`deepseek-flash`）で、セッションの転記から集計する。
+この分は上の「StatusHub向けのAPI」の使用額（issue-deckがDeepSeek APIを直接呼んだ分）には入らない。
