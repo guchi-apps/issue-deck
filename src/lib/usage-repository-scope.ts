@@ -42,6 +42,8 @@ export async function loadUsageRepositoryScope(
   /** 行のリポジトリをownerまで特定する。特定できなければnull */
   function identify(row: UsageRepositoryRow): string | null {
     if (!row.repository) return null;
+    // `label`がownerを残した行は、そのまま特定できている
+    if (row.repository.includes("/")) return row.repository;
     const run = row.runUrl ? RUN_URL.exec(row.runUrl) : null;
     if (run) {
       return `${run[1]}/${resolveRepositoryName ? resolveRepositoryName(run[2]) : run[2]}`;
@@ -50,9 +52,16 @@ export async function loadUsageRepositoryScope(
     return fullNames?.size === 1 ? [...fullNames][0] : null;
   }
 
+  /** 行に載せる名前。同じ短い名前の登録が複数あるときはownerを残し、合算しない */
+  function label(fullName: string): string {
+    const name = fullName.slice(fullName.indexOf("/") + 1);
+    return (fullNamesByName.get(name)?.size ?? 0) > 1 ? fullName : name;
+  }
+
   return {
     accessible,
     identify,
+    label,
     /**
      * 利用者に見せてよい行か。ownerを特定できない行は、同じ名前の登録すべてに
      * アクセスできる場合だけ見せる。登録の無い名前は見せない。
@@ -64,14 +73,11 @@ export async function loadUsageRepositoryScope(
       const candidates = [...(fullNamesByName.get(row.repository) ?? [])];
       return candidates.length > 0 && candidates.every((candidate) => accessible.has(candidate));
     },
-    /** 短い名前から、アクセスできる唯一のリポジトリを引く（題名の解決用） */
+    /** 行に載せる名前（`label`）から、アクセスできるリポジトリを引く（題名の解決用） */
     repositoryByName: new Map(
       registered
-        .filter(
-          (repository) =>
-            fullNamesByName.get(repository.name)?.size === 1 && accessible.has(repository.fullName),
-        )
-        .map((repository) => [repository.name, repository]),
+        .filter((repository) => accessible.has(repository.fullName))
+        .map((repository) => [label(repository.fullName), repository]),
     ),
   };
 }

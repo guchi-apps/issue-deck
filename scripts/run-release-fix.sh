@@ -247,7 +247,10 @@ main() {
 
   local prompt="$WORK_DIR/prompt.md" out="$WORK_DIR/out.json" log="$WORK_DIR/claude.log"
   {
+    # 1行目は使用量の帰属先。集計（`lib/session-usage.sh`）が先頭だけを読む
     cat <<EOF
+使用量の帰属: repository=${FULL_NAME} publication=${branch#release/}
+
 あなたは本番リリース（ブランチ ${branch}）の自動修正の担当です。作業ディレクトリはそのブランチの内容です。
 下の「直す内容」を、必要な最小限の変更で直してください。コミットとpushは呼び出し元が行います。
 

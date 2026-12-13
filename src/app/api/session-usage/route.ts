@@ -17,6 +17,8 @@ import {
   applyIncludedIssueCosts,
   attributeReleaseEntry,
   mergeReleaseRows,
+  parseReleaseTranscript,
+  type ReleaseIdentity,
   type ReleaseRecord,
 } from "@/lib/release-usage";
 import { loadRepositoryNameResolver } from "@/lib/repository-alias";
@@ -86,6 +88,8 @@ const SESSION_USAGE_SELECT = {
   endedAt: true,
   workflowName: true,
   transcript: true,
+  releaseRepository: true,
+  releaseSequence: true,
   researchCostUsd: true,
   codingCostUsd: true,
   verifyCostUsd: true,
@@ -478,6 +482,32 @@ async function loadReleaseRecords(scope: UsageRepositoryScope): Promise<ReleaseR
 }
 
 /**
+ * 自動修正の帰属先を特定するための公開の列。**閲覧範囲で絞らない**——旧い行は、見えない
+ * リポジトリも含めて候補が1つのときだけ結び付ける。見せるかどうかは呼び出し側が`canView`で決める。
+ */
+async function loadReleaseIdentities(
+  rows: { kind: string; transcript: string; releaseSequence: number | null }[],
+): Promise<ReleaseIdentity[]> {
+  const sequences = new Set<number>();
+  for (const row of rows) {
+    if (row.kind !== "release-fix") continue;
+    const parsed = parseReleaseTranscript(row.transcript ?? "");
+    const sequence = row.releaseSequence ?? (parsed?.kind === "fix" ? parsed.sequence : null);
+    if (sequence !== null) sequences.add(sequence);
+  }
+  if (sequences.size === 0) return [];
+  try {
+    return await db.publication.findMany({
+      where: { sequence: { in: [...sequences] } },
+      select: { repositoryFullName: true, sequence: true, pullRequestNumber: true },
+    });
+  } catch (error) {
+    console.error("[session-usage] release identities failed", error);
+    return [];
+  }
+}
+
+/**
  * 公開PRの行へ、含まれるIssueの実装の使用量と題名を詰める（#6334）。
  * **期間で切らない**——実装は公開より前で、期間の外にあることが多い。
  */
@@ -588,14 +618,20 @@ export async function GET(request: NextRequest) {
   const resolveRepositoryName = await loadRepositoryNameResolver().catch(() => null);
   const scope = await loadUsageRepositoryScope(userId, resolveRepositoryName);
   const releaseRecords = await loadReleaseRecords(scope);
-  const allEntries = rows.map((row) => {
-    const entry = attributeReleaseEntry(toEntry(row), row.transcript, releaseRecords);
-    return resolveRepositoryName && entry.repository
+  const releaseIdentities = await loadReleaseIdentities(rows);
+  const resolved = (entry: SessionUsageEntry) =>
+    resolveRepositoryName && entry.repository
       ? { ...entry, repository: resolveRepositoryName(entry.repository) }
       : entry;
+  const attributed = rows.map((row) => {
+    const raw = toEntry(row);
+    const entry = attributeReleaseEntry(raw, row, releaseIdentities, scope.label);
+    return { raw: resolved(raw), entry: entry && resolved(entry) };
   });
-  // 集計・一覧に出すのは、利用者がアクセスできるリポジトリの行だけ
-  const entries = allEntries.filter((entry) => scope.canView(entry));
+  // 換算レート用。帰属先を特定できない行も、プラン枠を消費した分には含める
+  const allEntries = attributed.map(({ raw, entry }) => entry ?? raw);
+  // 集計・一覧に出すのは、利用者がアクセスできるリポジトリの行だけ。特定できない自動修正は外す
+  const entries = attributed.flatMap(({ entry }) => (entry && scope.canView(entry) ? [entry] : []));
   // **「いちばん新しい報告」は期間内の行だけで見る。** `rows`は5時間枠のウィンドウぶん
   // 期間の外まで広げて取得しているため、そのまま最大値を取ると期間の意味とずれる。
   const reportedAt = rows.reduce<Date | null>((latest, row) => {
@@ -610,7 +646,7 @@ export async function GET(request: NextRequest) {
     reportedAt: reportedAt?.toISOString() ?? null,
   });
 
-  summary.byIssue = mergeReleaseRows(summary.byIssue, releaseRecords, periodStartMs);
+  summary.byIssue = mergeReleaseRows(summary.byIssue, releaseRecords, periodStartMs, scope.label);
   await resolveIssueTitles(summary.byIssue, scope);
   await fillReleaseIssues(summary.byIssue, resolveRepositoryName, scope);
 

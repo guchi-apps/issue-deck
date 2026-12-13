@@ -45,23 +45,51 @@ describe("parseReleaseTranscript", () => {
 });
 
 describe("attributeReleaseEntry", () => {
-  it("自動修正は公開の番号から公開PRとリポジトリを補う", () => {
-    expect(attributeReleaseEntry(entry({}), FIX, [record()])).toMatchObject({
+  const saved = (releaseRepository: string) => ({ transcript: FIX, releaseRepository, releaseSequence: 12 });
+  const label = (fullName: string) => fullName;
+
+  it("旧い行は、候補が1つなら公開PRとリポジトリを補う", () => {
+    expect(attributeReleaseEntry(entry({}), { transcript: FIX }, [record()])).toMatchObject({
       repository: "sample-app",
       prNumber: 1210,
     });
   });
 
-  it("全体レビューはPR番号を補う", () => {
-    const review = entry({ kind: "release-review", repository: "sample-app" });
-    expect(attributeReleaseEntry(review, REVIEW, [])).toMatchObject({ prNumber: 1210 });
+  it("ownerが違う同名リポジトリは、保存したowner/repoの公開にだけ結び付ける", () => {
+    const records = [record(), record({ repositoryFullName: "other/sample-app", pullRequestNumber: 7 })];
+    expect(attributeReleaseEntry(entry({}), saved("other/sample-app"), records, label)).toMatchObject({
+      repository: "other/sample-app",
+      prNumber: 7,
+    });
+    expect(attributeReleaseEntry(entry({}), saved("example/sample-app"), records, label)).toMatchObject({
+      repository: "example/sample-app",
+      prNumber: 1210,
+    });
+    expect(attributeReleaseEntry(entry({}), { transcript: FIX }, records)).toBeNull();
   });
 
-  it("ほかの種別と、記録に無い公開は変えない", () => {
+  it("パス上で同じ文字列になるリポジトリも混ぜない", () => {
+    const records = [record(), record({ repositoryFullName: "example/sample.app", pullRequestNumber: 8 })];
+    expect(attributeReleaseEntry(entry({}), saved("example/sample.app"), records)).toMatchObject({
+      repository: "sample.app",
+      prNumber: 8,
+    });
+    expect(attributeReleaseEntry(entry({}), { transcript: FIX }, records)).toBeNull();
+  });
+
+  it("保存したowner/repoと公開番号の両方が一致しなければ外す", () => {
+    expect(attributeReleaseEntry(entry({}), saved("other/sample-app"), [record()])).toBeNull();
+    expect(attributeReleaseEntry(entry({}), saved("example/sample-app"), [record({ sequence: 3 })])).toBeNull();
+  });
+
+  it("全体レビューはPR番号を補う", () => {
+    const review = entry({ kind: "release-review", repository: "sample-app" });
+    expect(attributeReleaseEntry(review, { transcript: REVIEW }, [])).toMatchObject({ prNumber: 1210 });
+  });
+
+  it("ほかの種別は変えない", () => {
     const other = entry({ kind: "other" });
-    expect(attributeReleaseEntry(other, FIX, [record()])).toBe(other);
-    const fix = entry({});
-    expect(attributeReleaseEntry(fix, FIX, [record({ sequence: 3 })])).toBe(fix);
+    expect(attributeReleaseEntry(other, { transcript: FIX }, [record()])).toBe(other);
   });
 });
 
