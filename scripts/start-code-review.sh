@@ -190,13 +190,16 @@ echo "#$ISSUE_NUMBER: $FULL_NAME を最新化しています..."
 question_refs_fetch_all "$REPO_PATH"
 
 SNAPSHOT_DIR="$(question_refs_base_dir)/$(question_refs_safe_name "$FULL_NAME")"
+SNAPSHOT_READY=0 # DeepSeekはスナップショットを読むときだけ使う（本体チェックアウトには.env等がある）
 if [[ -d "$SNAPSHOT_DIR" ]] && code_review_sessions_alive_for "$SAFE_REPO"; then
+  [[ ! -e "$SNAPSHOT_DIR/.git" ]] || SNAPSHOT_READY=1
   WORKDIR="$SNAPSHOT_DIR"
   CHECKOUT_LABEL="$(git -C "$SNAPSHOT_DIR" log -1 --format='%h・%cs' 2>/dev/null || printf '不明')（別のコードレビューが読んでいるため貼り替えていません）"
 else
   question_ref_prepare "$FULL_NAME" "$REPO_PATH"
   WORKDIR="$QUESTION_REF_DIR"
   CHECKOUT_LABEL="$QUESTION_REF_LABEL"
+  [[ "$QUESTION_REF_SNAPSHOT" -ne 1 ]] || SNAPSHOT_READY=1
   if [[ "$QUESTION_REF_SNAPSHOT" -ne 1 ]]; then
     # スナップショットを用意できなかった場合は本体チェックアウトを読む。**それでもレビューは
     # 行う** — 参照先が1つ古いことより、レビューが1本も出ないことのほうが困る。どれくらい
@@ -278,7 +281,9 @@ DEEPSEEK_MODEL=""
 DEEPSEEK_KEY_DIR=""
 DEEPSEEK_SESSION_STARTED=0
 trap 'rm -f "${ISSUE_JSON_FILE:-}"; [[ "$DEEPSEEK_SESSION_STARTED" -eq 1 || -z "$DEEPSEEK_KEY_DIR" ]] || rm -rf "$DEEPSEEK_KEY_DIR"' EXIT
-if [[ -n "${ISSUE_DECK_DEEPSEEK_MODEL:-}" ]]; then
+if [[ -n "${ISSUE_DECK_DEEPSEEK_MODEL:-}" && "$SNAPSHOT_READY" -ne 1 ]]; then
+  echo "情報: DeepSeekでは実行せず、従来どおりClaudeで実行します（スナップショットを用意できませんでした）。"
+elif [[ -n "${ISSUE_DECK_DEEPSEEK_MODEL:-}" ]]; then
   # shellcheck source=scripts/lib/deepseek-review.sh
   source "$SCRIPT_DIR/lib/deepseek-review.sh"
   deepseek_rc=0

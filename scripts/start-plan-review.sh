@@ -212,13 +212,16 @@ question_refs_fetch_all "$REPO_PATH"
 # 変わる方が、こちらが数コミット古いものを読むより害が大きい（指摘の根拠が壊れる）。
 # 鮮度はプロンプトに載るので、読む側は割り引いて読める。
 SNAPSHOT_DIR="$(question_refs_base_dir)/$(question_refs_safe_name "$FULL_NAME")"
+SNAPSHOT_READY=0 # DeepSeekはスナップショットを読むときだけ使う（本体チェックアウトには.env等がある）
 if [[ -d "$SNAPSHOT_DIR" ]] && plan_review_sessions_alive_for "$SAFE_REPO"; then
+  [[ ! -e "$SNAPSHOT_DIR/.git" ]] || SNAPSHOT_READY=1
   WORKDIR="$SNAPSHOT_DIR"
   CHECKOUT_LABEL="$(git -C "$SNAPSHOT_DIR" log -1 --format='%h・%cs' 2>/dev/null || printf '不明')（別の計画レビューが読んでいるため貼り替えていません）"
 else
   question_ref_prepare "$FULL_NAME" "$REPO_PATH"
   WORKDIR="$QUESTION_REF_DIR"
   CHECKOUT_LABEL="$QUESTION_REF_LABEL"
+  [[ "$QUESTION_REF_SNAPSHOT" -ne 1 ]] || SNAPSHOT_READY=1
   if [[ "$QUESTION_REF_SNAPSHOT" -ne 1 ]]; then
     # スナップショットを用意できなかった場合は本体チェックアウトを読む（`question_ref_prepare`の
     # フォールバック）。**それでもレビューは行う** — 参照先が1つ古いことより、計画が誰にも
@@ -249,8 +252,46 @@ mkdir -p "$PROMPT_DIR"
 # detachedで、未マージPRやブランチの分岐を見るための情報を持たない）。
 FLEET_STATUS_FILE="$(mktemp)"
 trap 'rm -f "${FLEET_STATUS_FILE:-}"' EXIT
-plan_review_fleet_status "$LAUNCHER_SCRIPTS_DIR/fleet-status.sh" "$REPO_PATH" "$FULL_NAME" \
-  >"$FLEET_STATUS_FILE"
+
+# --- DeepSeekでの実行（#6290。docs/deepseek.md）--------------------------------
+# 公開リポジトリのレビューをDeepSeekで実行する設定のとき、pollerが`ISSUE_DECK_DEEPSEEK_MODEL`を渡す
+# （`ISSUE_DECK_CLAUDE_MODEL`は戻し先として残っている）。公開を確かめ直して鍵を受け取れたときだけ
+# DeepSeekで動かし、確かめられなければClaudeの従来モデルで実行する。鍵の取得の失敗はエラーにする。
+# **プロンプトを組み立てる前に決める**（DeepSeekへ送るプロンプトには他リポジトリの情報を入れないため）。
+DEEPSEEK_MODEL=""
+DEEPSEEK_KEY_DIR=""
+# 鍵はセッションのランナーが使い終わったら消す。セッションを立てずに終わったときはここで消す
+DEEPSEEK_SESSION_STARTED=0
+trap 'rm -f "${FLEET_STATUS_FILE:-}"; [[ "$DEEPSEEK_SESSION_STARTED" -eq 1 || -z "$DEEPSEEK_KEY_DIR" ]] || rm -rf "$DEEPSEEK_KEY_DIR"' EXIT
+if [[ "$PREPARE_ONLY" -eq 0 && "$AGENT_CLI_KIND" == "claude" && -n "${ISSUE_DECK_DEEPSEEK_MODEL:-}" ]]; then
+  if [[ "$SNAPSHOT_READY" -ne 1 ]]; then
+    echo "情報: DeepSeekでは実行せず、Claudeの従来モデルで実行します（スナップショットを用意できませんでした）。"
+  else
+    # shellcheck source=scripts/lib/deepseek-review.sh
+    source "$SCRIPT_DIR/lib/deepseek-review.sh"
+    deepseek_rc=0
+    deepseek_review_prepare "$ISSUE_DECK_DEEPSEEK_MODEL" "$FULL_NAME" || deepseek_rc=$?
+    case "$deepseek_rc" in
+      0)
+        DEEPSEEK_MODEL="$ISSUE_DECK_DEEPSEEK_MODEL"
+        DEEPSEEK_KEY_DIR="$DEEPSEEK_REVIEW_KEY_DIR"
+        ;;
+      2) echo "情報: DeepSeekでは実行せず、Claudeの従来モデルで実行します（$DEEPSEEK_REVIEW_REASON）。" ;;
+      *)
+        echo "Error: DeepSeekで実行できませんでした: $DEEPSEEK_REVIEW_REASON" >&2
+        exit 1
+        ;;
+    esac
+  fi
+fi
+
+if [[ -n "$DEEPSEEK_MODEL" ]]; then
+  # 一覧には他リポジトリ（非公開を含みうる）のセッション名が載るので、まるごと省く
+  printf '%s' "（DeepSeekで実行するため、並行状況の一覧は載せていません）" >"$FLEET_STATUS_FILE"
+else
+  plan_review_fleet_status "$LAUNCHER_SCRIPTS_DIR/fleet-status.sh" "$REPO_PATH" "$FULL_NAME" \
+    >"$FLEET_STATUS_FILE"
+fi
 
 echo "#$ISSUE_NUMBER: 起動用プロンプトを生成しています（$PROMPT_TEMPLATE_SOURCE）..."
 plan_review_render_prompt "$PROMPT_TEMPLATE" "$ISSUE_NUMBER" "$FULL_NAME" "$WORKDIR" \
@@ -272,37 +313,11 @@ if [[ "$PREPARE_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
-# --- DeepSeekでの実行（#6290。docs/deepseek.md）--------------------------------
-# 公開リポジトリのレビューをDeepSeekで実行する設定のとき、pollerが`ISSUE_DECK_DEEPSEEK_MODEL`を渡す
-# （`ISSUE_DECK_CLAUDE_MODEL`は戻し先として残っている）。公開を確かめ直して鍵を受け取れたときだけ
-# DeepSeekで動かし、確かめられなければClaudeの従来モデルで実行する。鍵の取得の失敗はエラーにする。
-DEEPSEEK_MODEL=""
-DEEPSEEK_KEY_DIR=""
-# 鍵はセッションのランナーが使い終わったら消す。セッションを立てずに終わったときはここで消す
-DEEPSEEK_SESSION_STARTED=0
-trap 'rm -f "${FLEET_STATUS_FILE:-}"; [[ "$DEEPSEEK_SESSION_STARTED" -eq 1 || -z "$DEEPSEEK_KEY_DIR" ]] || rm -rf "$DEEPSEEK_KEY_DIR"' EXIT
-if [[ "$AGENT_CLI_KIND" == "claude" && -n "${ISSUE_DECK_DEEPSEEK_MODEL:-}" ]]; then
-  # shellcheck source=scripts/lib/deepseek-review.sh
-  source "$SCRIPT_DIR/lib/deepseek-review.sh"
-  deepseek_rc=0
-  deepseek_review_prepare "$ISSUE_DECK_DEEPSEEK_MODEL" "$FULL_NAME" || deepseek_rc=$?
-  case "$deepseek_rc" in
-    0)
-      DEEPSEEK_MODEL="$ISSUE_DECK_DEEPSEEK_MODEL"
-      DEEPSEEK_KEY_DIR="$DEEPSEEK_REVIEW_KEY_DIR"
-      ;;
-    2) echo "情報: DeepSeekでは実行せず、Claudeの従来モデルで実行します（$DEEPSEEK_REVIEW_REASON）。" ;;
-    *)
-      echo "Error: DeepSeekで実行できませんでした: $DEEPSEEK_REVIEW_REASON" >&2
-      exit 1
-      ;;
-  esac
-fi
 if [[ -n "$DEEPSEEK_MODEL" ]]; then
   # モデルに`gh`を持たせないので、Issueの本文とコメントはここで取得してプロンプトへ入れる
   DEEPSEEK_SUPPLEMENT="$LAUNCHER_SCRIPTS_DIR/prompts/deepseek-review-supplement.md"
   [[ -f "$DEEPSEEK_SUPPLEMENT" ]] || DEEPSEEK_SUPPLEMENT="$SCRIPT_DIR/prompts/deepseek-review-supplement.md"
-  if ! ISSUE_TEXT="$(gh issue view "$ISSUE_NUMBER" --repo "$FULL_NAME" --comments 2>/dev/null)" ||
+  if ! ISSUE_TEXT="$(deepseek_review_issue_text "$FULL_NAME" "$ISSUE_NUMBER")" ||
     [[ ! -f "$DEEPSEEK_SUPPLEMENT" ]]; then
     rm -rf "$DEEPSEEK_KEY_DIR"
     echo "Error: DeepSeek用のプロンプト（補足・Issueの本文）を用意できませんでした。" >&2

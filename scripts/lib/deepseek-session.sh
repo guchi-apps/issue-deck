@@ -63,16 +63,17 @@ deepseek_session_fetch_key() {
 #   **`plans/`は入れない**（Plan modeの計画ファイルを読み書きできなくなる）
 # - `fetch-issue-images.sh`: Issueに貼られた画像は認証付きで、公開されていない
 deepseek_session_disallowed_tools() {
-  local home="${HOME%/}"
+  # **ホーム配下は`~/`で書く。** 権限規則の先頭`/`1つはファイルシステムの根ではなく起点ディレクトリからの
+  # 相対なので、`$HOME`を展開した`/home/...`はどのファイルにも当たらない
   local rules=(
     "Read(**/.env*)"
-    "Read($home/apps/_docs/**)"
-    "Read($home/.claude/CLAUDE.md)"
-    "Read($home/.claude/projects/**)"
-    "Read($home/.claude/skills/**)"
-    "Read($home/.claude/agents/**)"
-    "Read($home/.claude/commands/**)"
-    "Read($home/.claude/plugins/**)"
+    "Read(~/apps/_docs/**)"
+    "Read(~/.claude/CLAUDE.md)"
+    "Read(~/.claude/projects/**)"
+    "Read(~/.claude/skills/**)"
+    "Read(~/.claude/agents/**)"
+    "Read(~/.claude/commands/**)"
+    "Read(~/.claude/plugins/**)"
     "Bash(*fetch-issue-images.sh*)"
   )
   local IFS=,

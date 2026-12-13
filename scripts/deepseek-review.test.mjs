@@ -97,14 +97,16 @@ describe("deepseek-claude-run.sh", () => {
     expect(args[args.indexOf("--model") + 1]).toBe("deepseek-v4-pro");
     expect(args.filter((a) => a === "--model")).toHaveLength(1);
     const allowed = args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"));
-    expect(allowed).toEqual(["Read(./**)", "Grep(./**)", "Glob(./**)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git ls-files:*)", "Bash(git grep:*)"]);
-    expect(args).toEqual(expect.arrayContaining(["Bash(gh:*)", "Bash(git diff:*)", "Read(~/.claude/**)", "Read(~/apps/_docs/**)"]));
+    expect(allowed).toEqual(["Read(./**)", "Grep(./**)", "Glob(./**)", `Bash(bash ${path.join(SCRIPTS, "deepseek-read-git.sh")}:*)`]);
+    expect(args).toEqual(
+      expect.arrayContaining(["Bash(gh:*)", "Bash(git:*)", "Read(**/.env*)", "Read(~/.claude/**)", "Read(~/apps/_docs/**)"]),
+    );
   });
 
   it("対象リポジトリのCLAUDE.mdと道具の読み替えをシステムプロンプトへ渡し、使い終わった設定は消す", () => {
     const { called } = runRunner(["-p"]);
     expect(called.system).toContain("PUBLIC_REPO_RULE");
-    expect(called.system).toContain("git grep");
+    expect(called.system).toContain("deepseek-read-git.sh grep");
     expect(existsSync(called.env.CLAUDE_CONFIG_DIR)).toBe(false);
   });
 
@@ -181,6 +183,54 @@ describe("lib/deepseek-review.sh", () => {
     // 失敗した回は鍵のディレクトリを残さない
     const stateDir = path.join(dir, ".local", "state", "issue-deck", "deepseek");
     expect(existsSync(stateDir) ? readdirSync(stateDir) : []).toEqual([]);
+  });
+});
+
+describe("deepseek-read-git.sh", () => {
+  const READ_GIT = path.join(SCRIPTS, "deepseek-read-git.sh");
+  const run = (...args) => spawnSync("bash", [READ_GIT, ...args], { cwd: path.join(dir, "work"), encoding: "utf8" });
+
+  beforeEach(() => {
+    const git = (...args) =>
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+        cwd: path.join(dir, "work"),
+      });
+    git("init", "-q");
+    git("add", "CLAUDE.md");
+    git("commit", "-qm", "init");
+  });
+
+  it("検索・一覧・履歴は読める", () => {
+    expect(run("grep", "PUBLIC_REPO", "--", "CLAUDE.md").stdout).toContain("PUBLIC_REPO_RULE");
+    expect(run("ls-files").stdout).toContain("CLAUDE.md");
+    expect(run("log", "-p", "-n", "1", "HEAD").stdout).toContain("PUBLIC_REPO_RULE");
+    expect(run("show", "HEAD:CLAUDE.md").stdout).toContain("PUBLIC_REPO_RULE");
+  });
+
+  it("コマンドの実行・書き込み・追跡外の読み取りになるオプションは断る", () => {
+    const marker = path.join(dir, "marker");
+    for (const args of [
+      ["grep", `-Otouch ${marker}`, "PUBLIC"],
+      ["grep", "--open-files-in-pager=touch", "PUBLIC"],
+      ["grep", "--no-index", "PUBLIC"],
+      ["log", `--output=${marker}`],
+      ["show", `--output=${marker}`, "HEAD"],
+      ["diff", "HEAD"],
+    ]) {
+      expect(run(...args).status).toBe(2);
+    }
+    expect(existsSync(marker)).toBe(false);
+  });
+});
+
+describe("deepseek_review_issue_text", () => {
+  it("題名・本文・コメントを出し、題名が取れなければ失敗する", () => {
+    const json = '{"title":"TITLE","body":"BODY","comments":[{"author":{"login":"u"},"createdAt":"2026-01-01","body":"NOTE"}]}';
+    writeExec("gh", `printf '%s' "$FAKE_ISSUE"`);
+    const out = runLib("deepseek_review_issue_text o/a 1", { FAKE_ISSUE: json });
+    expect(out.status).toBe(0);
+    for (const text of ["TITLE", "BODY", "NOTE"]) expect(out.stdout).toContain(text);
+    expect(runLib("deepseek_review_issue_text o/a 1", { FAKE_ISSUE: "{}" }).status).not.toBe(0);
   });
 });
 
