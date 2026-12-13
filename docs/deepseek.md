@@ -70,13 +70,18 @@ DeepSeekで動かすときは`claude-credit-run.sh`ではなく`scripts/deepseek
 - `env -i`で起動する（OAuthトークン・Anthropicのキー・GitHubのトークンを引き継がない）。`--bare`
   （CLAUDE.mdの自動読み込み・自動メモリ・フック・プラグインを切る）、空の`CLAUDE_CONFIG_DIR`、
   `--strict-mcp-config`。共有知識の`--add-dir`は捨てる
-- 許可するのは作業フォルダ内の`Read`と`git log`・`git show`・`git ls-files`・`git grep`だけ。`gh`
-  （URL指定で他のリポジトリへ届く）・`cat`など（どこでも読める）・`git diff`（`--no-index`で外を読める）は
-  持たせない。`--bare`ではGrep・Globのツールが無いので、`git grep`・`git ls-files`を使うよう伝える
+- 許可するのは作業フォルダ内の`Read`と、`scripts/deepseek-read-git.sh`（`grep`・`ls-files`・`log`・
+  `show`。挙げたオプション以外は断る）だけ。`git`そのものは持たせない（`git grep -O`はコマンドを実行し、
+  `git log`・`git show`の`--output`はファイルを書けるため、前方一致の許可では塞げない）。`gh`
+  （URL指定で他のリポジトリへ届く）・`cat`など（どこでも読める）も持たせない。`.env*`の`Read`は拒否する。
+  `--bare`ではGrep・Globのツールが無いので、このスクリプトを使うよう伝える
+- `origin/develop`のスナップショットを用意できず本体チェックアウトを読む回は、DeepSeekを使わない
+  （追跡していないファイルがある）。計画レビューのプロンプトには並行状況の一覧（他リポジトリの
+  セッション名が載る）を入れない
 - 対象リポジトリの`CLAUDE.md`（公開ファイル）だけは`--append-system-prompt-file`で明示的に渡す
 - 鍵は`~/.local/state/issue-deck/deepseek/`（モデルから読めない場所）に置き、使い終わったら消す
 
-`gh`を持たせないので、計画レビューはランチャーがIssueの本文とコメントを取得してプロンプトへ入れ、
+`gh`を持たせないので、計画レビューはランチャーがIssueの題名・本文・コメントを取得してプロンプトへ入れ、
 最終応答（`<!-- supervisor:plan-review -->`必須）を`scripts/run-deepseek-plan-review.sh`が投稿する。
 コードレビューは`run-code-review.sh`の投稿し直し（最終応答から結果コメントを取り出す）を使う。
 モデルへの読み替えの指示は`scripts/prompts/deepseek-review-supplement.md`。
@@ -143,7 +148,9 @@ DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を�
    ランチャーが外し、「DeepSeekのセッションについて」の節で読まないよう明示する。DeepSeekでないときは印の行だけを消す
 3. **エージェントが自分から読みに行く経路**は`--disallowedTools`で抑える。対象は`.env*`・`~/apps/_docs/**`・
    `~/.claude/`配下（`CLAUDE.md`・`projects/`・`skills/`・`agents/`・`commands/`・`plugins/`）・
-   `fetch-issue-images.sh`。`~/.claude/plans/`は計画ファイルの置き場なので塞がない
+   `fetch-issue-images.sh`。`~/.claude/plans/`は計画ファイルの置き場なので塞がない。ホーム配下の規則は
+   `~/`で書く（先頭`/`1つは相対扱いで当たらない）。起動プロンプトには、同じホストの他セッション名と、
+   公開を確かめられない別リポジトリの親子Issueを載せない（`scripts/lib/prompt-context.sh`）
 
 **残る抜け道**（#6289の計画レビューで、指示と規則で抑える方針にした）:
 

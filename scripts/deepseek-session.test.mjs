@@ -42,15 +42,17 @@ describe("deepseek-session.sh", () => {
     expect(rules).toEqual(
       expect.arrayContaining([
         "Read(**/.env*)",
-        "Read(/home/tester/apps/_docs/**)",
-        "Read(/home/tester/.claude/CLAUDE.md)",
-        "Read(/home/tester/.claude/projects/**)",
-        "Read(/home/tester/.claude/skills/**)",
+        "Read(~/apps/_docs/**)",
+        "Read(~/.claude/CLAUDE.md)",
+        "Read(~/.claude/projects/**)",
+        "Read(~/.claude/skills/**)",
         "Bash(*fetch-issue-images.sh*)",
       ]),
     );
     expect(rules.some((rule) => rule.includes(".claude/plans"))).toBe(false);
-    expect(rules).not.toContain("Read(/home/tester/.claude/**)");
+    expect(rules).not.toContain("Read(~/.claude/**)");
+    // 先頭`/`1つの絶対パスは相対扱いになって当たらない
+    expect(rules.some((rule) => /^Read\(\/[^/]/.test(rule))).toBe(false);
   });
 
   it("ユーザー設定とMCPを読み込まない起動引数を返す", () => {
