@@ -241,6 +241,11 @@ MANUAL_STEP_PROMPT = re.compile(r"の手作業の実施を開始してくださ�
 # 出てくる`Issue #N`は対象と無関係な言及なので、付けると無関係なIssueへ金額が合算される
 # （`src/lib/release-completion-run.ts`の修正費用の合計にも入る）
 NO_PROMPT_ISSUE_KINDS = {"release-review", "release-fix"}
+# 自動修正の帰属先。`scripts/run-release-fix.sh`がプロンプトの1行目に書く。
+# **最初のユーザー発言の先頭だけを見る**（後ろの指摘文やCIログは、リポジトリの内容に由来するため）
+RELEASE_ATTRIBUTION = re.compile(
+    r"使用量の帰属: repository=([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+) publication=([1-9][0-9]*)\n"
+)
 # 種別の解決に使う行は転記の先頭に固まっている。全行を舐めないための上限。
 META_SCAN_LINES = 200
 
@@ -454,6 +459,8 @@ for raw_path in sys.stdin:
     cwd = None
     prompt_issue = None
     manual_step = False
+    first_user_seen = False
+    attribution = None
     meta_lines = 0
     bucket = blank_bucket()
     models = set()
@@ -503,6 +510,9 @@ for raw_path in sys.stdin:
                     message = record.get("message")
                     if isinstance(message, dict):
                         text = first_text(message.get("content"))
+                        if not first_user_seen:
+                            first_user_seen = True
+                            attribution = RELEASE_ATTRIBUTION.match(text)
                         found = ISSUE_IN_PROMPT.search(text)
                         if found:
                             prompt_issue = int(found.group(1))
@@ -713,6 +723,8 @@ for raw_path in sys.stdin:
             repository=repository,
             issue=issue,
             pr=release_pr(cwd),
+            releaseRepository=attribution.group(1) if attribution and kind == "release-fix" else None,
+            releaseSequence=int(attribution.group(2)) if attribution and kind == "release-fix" else None,
             cwd=cwd,
             transcript=path,
             models=sorted(models),
@@ -1440,8 +1452,16 @@ for row in data.get("sessions") or []:
     # 時刻が1つも無いセッションは期間の絞り込みに載せられないので送らない。
     if not row.get("firstAt") or not row.get("lastAt"):
         continue
+    # 自動修正の帰属先。持つ行だけに付ける
+    attribution = {}
+    if row.get("releaseRepository") and row.get("releaseSequence"):
+        attribution = {
+            "releaseRepository": row["releaseRepository"],
+            "releaseSequence": row["releaseSequence"],
+        }
     sessions.append(
         {
+            **attribution,
             "sessionId": session_id,
             "agent": AGENT,
             "transcript": transcript,

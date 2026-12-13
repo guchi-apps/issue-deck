@@ -554,6 +554,49 @@ describe("GET /api/session-usage", () => {
     expect(fetchPullRequest).not.toHaveBeenCalled();
   });
 
+  it("同名リポジトリの自動修正は、ownerごとの行に分ける", async () => {
+    const both = [repositoryRow(), repositoryRow("other-org", "issue-deck", "repo-2")];
+    mockRepositories(both, both);
+    const fix = (sessionId: string, releaseRepository: string | null, costUsd: number) =>
+      sessionUsageRow({
+        sessionId,
+        kind: "release-fix",
+        repository: null,
+        issueNumber: null,
+        costUsd,
+        releaseRepository,
+        releaseSequence: releaseRepository ? 56 : null,
+        transcript: "/p/-tmp-issue-deck-release-fix-issue-deck-release-56-AbC123-repo/s.jsonl",
+      });
+    // 3件目は帰属先の無い旧い行で、候補が2つあるため数えない
+    sessionUsageFindMany.mockResolvedValue([
+      fix("a", "guchi-apps/issue-deck", 2),
+      fix("b", "other-org/issue-deck", 3),
+      fix("c", null, 100),
+    ]);
+    publicationFindMany.mockResolvedValue(
+      ["guchi-apps/issue-deck", "other-org/issue-deck"].map((repositoryFullName) => ({
+        repositoryFullName,
+        sequence: 56,
+        pullRequestNumber: 6336,
+        version: null,
+        branch: "release/56",
+        status: "done",
+        contents: { issues: [] },
+        createdAt: new Date("2026-08-30T00:00:00.000Z"),
+        finishedAt: new Date("2026-08-30T01:00:00.000Z"),
+      })),
+    );
+    getInstallationToken.mockResolvedValue("token-1");
+
+    const body = await (await GET(request(7))).json();
+
+    expect(body.totals.costUsd).toBe(5);
+    expect(
+      Object.fromEntries(body.byIssue.map((row: { repository: string; costUsd: number }) => [row.repository, row.costUsd])),
+    ).toEqual({ "guchi-apps/issue-deck": 2, "other-org/issue-deck": 3 });
+  });
+
   it("同名リポジトリがあるとき、含まれるIssueの金額はownerを特定できる記録だけを足す", async () => {
     mockRepositories(
       [repositoryRow(), repositoryRow("other-org", "issue-deck", "repo-2")],

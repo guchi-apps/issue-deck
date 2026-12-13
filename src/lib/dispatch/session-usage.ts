@@ -72,6 +72,9 @@ export type SessionUsageReport = {
   issueNumber: number | null;
   /** 全体レビューの対象PR（#6334）。送ってこない報告はnull */
   prNumber: number | null;
+  /** 自動修正の対象の`owner/repo`と公開の番号。**片方でも欠けたら両方null** */
+  releaseRepository: string | null;
+  releaseSequence: number | null;
   responses: number;
   inputTokens: number;
   cacheCreate5mTokens: number;
@@ -182,6 +185,18 @@ export function parseSessionUsageReport(value: unknown): SessionUsageReport | nu
   const rawPr = input.pr;
   const prNumber = typeof rawPr === "number" && Number.isSafeInteger(rawPr) && rawPr > 0 ? rawPr : null;
 
+  const rawReleaseRepository = input.releaseRepository;
+  const rawReleaseSequence = input.releaseSequence;
+  const hasRelease =
+    typeof rawReleaseRepository === "string" &&
+    rawReleaseRepository.length <= 191 &&
+    /^[^/\s]+\/[^/\s]+$/.test(rawReleaseRepository) &&
+    typeof rawReleaseSequence === "number" &&
+    Number.isSafeInteger(rawReleaseSequence) &&
+    rawReleaseSequence > 0;
+  const releaseRepository = hasRelease ? (rawReleaseRepository as string) : null;
+  const releaseSequence = hasRelease ? (rawReleaseSequence as number) : null;
+
   const responses = parseNonNegativeInteger(input.responses);
   const inputTokens = parseNonNegativeInteger(input.input);
   const cacheCreate5mTokens = parseNonNegativeInteger(input.cacheCreate5m);
@@ -251,6 +266,8 @@ export function parseSessionUsageReport(value: unknown): SessionUsageReport | nu
     repository,
     issueNumber,
     prNumber,
+    releaseRepository,
+    releaseSequence,
     responses,
     inputTokens,
     cacheCreate5mTokens,
@@ -327,6 +344,9 @@ export async function storeSessionUsage({
       issueNumber: session.issueNumber,
       // 送ってこない報告で、保存済みの番号を消さない
       ...(session.prNumber === null ? {} : { prNumber: session.prNumber }),
+      ...(session.releaseRepository === null
+        ? {}
+        : { releaseRepository: session.releaseRepository, releaseSequence: session.releaseSequence }),
       responses: session.responses,
       inputTokens: BigInt(session.inputTokens),
       cacheCreate5mTokens: BigInt(session.cacheCreate5mTokens),
