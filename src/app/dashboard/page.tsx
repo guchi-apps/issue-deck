@@ -1,18 +1,15 @@
 import { IssueDeckShell } from "@/components/dashboard/issue-deck-shell";
 import {
+  MODEL_PICK_SETTING,
   AUTO_RETRY_LIMIT_MIN,
   MODEL_PICK_ENGINE_DEFAULT,
   PLAN_REVIEW_CLAUDE_MODEL_DEFAULT,
   PLAN_REVIEW_CODEX_MODEL_DEFAULT,
-  CLAUDE_LOCAL_MODEL_DEFAULT,
-  CODEX_MODEL_DEFAULT,
   GITHUB_ACTIONS_CODEX_MODEL_DEFAULT,
   DISPATCH_FAILOVER_THRESHOLD_PERCENT_DEFAULT,
   DISPATCH_CONCURRENCY_DEFAULT,
-  parseClaudeLocalModelSetting,
   parseClaudeLocalModel,
   parseClaudeModel,
-  parseCodexModelSetting,
   parseCodexLocalModel,
   parseDefaultDispatchAgent,
   parseDispatchFailoverThresholdPercent,
@@ -94,12 +91,10 @@ export default async function DashboardPage() {
   const githubActionsCodexModel =
     parseCodexLocalModel(appSetting?.githubActionsCodexModel) ?? GITHUB_ACTIONS_CODEX_MODEL_DEFAULT;
   const claudeModelAssist = parseClaudeModel(appSetting?.claudeModelAssist) ?? "auto";
-  // `claudeLocalModel`は#2776で`auto`を選べなくした。既存値が`auto`のまま残っていても
-  // `parseClaudeLocalModelSetting`が弾いて既定（sonnet）へ倒す（`parseClaudeModel`だと`auto`を
-  // 通してしまい、選べないはずの値がshellのstateへ入ってしまう）。#3106で「おまかせ」（`pick`）は通す
-  const claudeLocalModel =
-    parseClaudeLocalModelSetting(appSetting?.claudeLocalModel) ?? CLAUDE_LOCAL_MODEL_DEFAULT;
-  const codexModel = parseCodexModelSetting(appSetting?.codexModel) ?? CODEX_MODEL_DEFAULT;
+  // ローカルのモデルは設定画面から選ばせず、「実装を開始」ダイアログで都度選ぶ（既定はおまかせ）。
+  // 保存済みの値は読まない（#6332）。ダイアログを通らない起動の予備値は払い出し側が固定で持つ
+  const claudeLocalModel = MODEL_PICK_SETTING;
+  const codexModel = MODEL_PICK_SETTING;
   const defaultDispatchAgent =
     resolveAiExecutionAgent(appSetting?.defaultDispatchAgent, aiExecutionProvider);
   const planReviewAgentForClaude = resolvePlanReviewAgent(appSetting?.planReviewAgentForClaude, "claude");

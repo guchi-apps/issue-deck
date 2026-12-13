@@ -1,7 +1,7 @@
 import { hasVersionCheck } from "@/lib/deploy-version-check";
 import type { DeployRecoverySeries } from "@prisma/client";
 
-import { parseClaudeLocalModel, parseCodexLocalModel, resolveAiExecutionAgent } from "@/lib/app-settings";
+import { resolveAiExecutionAgent } from "@/lib/app-settings";
 import { sanitizeDeployLog, tailDeployLog } from "@/lib/claude/deploy-failure-analysis";
 import {
   classifyDeployFailureLog,
@@ -1284,8 +1284,8 @@ async function prepareSeries(
     issueNumber,
     hostName,
     agent: resolveAiExecutionAgent(setting?.defaultDispatchAgent, setting?.aiExecutionProvider),
-    claudeModel: parseClaudeLocalModel(setting?.claudeLocalModel),
-    codexModel: parseCodexLocalModel(setting?.codexModel),
+    claudeModel: null,
+    codexModel: null,
     requestedByUserId: series.startedByUserId,
     now,
   });

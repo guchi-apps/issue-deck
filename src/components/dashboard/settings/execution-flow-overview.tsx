@@ -108,8 +108,10 @@ export function ExecutionFlowOverview({
                 ))}
               </div>
               <div className="sm:pt-0.5">
-                {linkableSourceIds.includes(row.sourceId) ? (
-                  <Button type="button" variant="link" className="h-auto px-0 text-xs" onClick={() => scrollToSetting(row.sourceId)}>
+                {row.sourceId === undefined ? (
+                  <span className="text-xs text-muted-foreground">「実装を開始」で選択</span>
+                ) : linkableSourceIds.includes(row.sourceId) ? (
+                  <Button type="button" variant="link" className="h-auto px-0 text-xs" onClick={() => scrollToSetting(row.sourceId!)}>
                     設定へ
                   </Button>
                 ) : (

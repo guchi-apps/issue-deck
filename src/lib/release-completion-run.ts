@@ -1,7 +1,7 @@
 import type { ReleaseCompletionRun } from "@prisma/client";
 import { legacyReleaseVersionOf } from "@/lib/release-branch";
 
-import { parseClaudeLocalModel, parseCodexLocalModel, resolveAiExecutionAgent } from "@/lib/app-settings";
+import { resolveAiExecutionAgent } from "@/lib/app-settings";
 import { db } from "@/lib/db";
 import {
   decideDeployRecoveryRelease,
@@ -676,8 +676,8 @@ async function dispatchFix(run: RunRow, seriesId: string, issueNumber: number, c
     issueNumber,
     hostName,
     agent: resolveAiExecutionAgent(setting?.defaultDispatchAgent, setting?.aiExecutionProvider),
-    claudeModel: parseClaudeLocalModel(setting?.claudeLocalModel),
-    codexModel: parseCodexLocalModel(setting?.codexModel),
+    claudeModel: null,
+    codexModel: null,
     requestedByUserId: run.startedByUserId,
     now,
   });
