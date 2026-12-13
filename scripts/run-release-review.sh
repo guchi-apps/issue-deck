@@ -1746,6 +1746,10 @@ main() {
     # 担当がCodexのジョブをDeepSeekへ回せない回は、Codexで確認する（#6305）。役割ごとのモデルも解き直す
     if [[ "$DEEPSEEK_ACTIVE" -eq 0 && -n "$codex_fallback" ]]; then
       agent=codex codex_model="$codex_fallback" CODEX_FALLBACK_USED=1
+      # 実行中の担当表示もCodexにする（#6321）
+      RELEASE_PROGRESS_EXECUTED_AGENT=codex
+      release_progress_set diff 1 "$DEEPSEEK_NOTE"
+      review_report running "$RUNNING_MESSAGE"
       IFS=$'\t' read -r sup_model sup_effort < <(resolve_role_agent 確認実績の補完 "$SUPPLEMENT_CLAUDE_MODEL" "$SUPPLEMENT_CODEX_MODEL" "$SUPPLEMENT_EFFORT")
       IFS=$'\t' read -r int_model int_effort < <(resolve_role_agent 相互作用の確認 "$INTEGRATION_CLAUDE_MODEL" "$INTEGRATION_CODEX_MODEL" "$INTEGRATION_EFFORT")
       IFS=$'\t' read -r light_model light_effort < <(resolve_role_agent 軽量バッチ "$LIGHT_CLAUDE_MODEL" "$LIGHT_CODEX_MODEL" "$LIGHT_EFFORT")
@@ -1886,7 +1890,7 @@ main() {
       changed=1
     done
     if ((changed == 1)); then
-      RUNNING_MESSAGE="$(batch_progress_message "$mode_label" "$agent" "${claude_model:-$codex_model}" "$executed" "$reused_batches" "${#failed_idxs[@]}" "$total_files" "${run_idxs[@]}")${reuse_note}"
+      RUNNING_MESSAGE="$(batch_progress_message "$mode_label" "$agent" "$([[ "$agent" == "codex" ]] && printf '%s' "$codex_model" || printf '%s' "$claude_model")" "$executed" "$reused_batches" "${#failed_idxs[@]}" "$total_files" "${run_idxs[@]}")${reuse_note}"
       release_progress_set review 2 "$RUNNING_MESSAGE" "" "$total_files"
       review_report running "$RUNNING_MESSAGE"
       changed=0

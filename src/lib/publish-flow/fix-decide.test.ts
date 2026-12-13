@@ -11,6 +11,7 @@ import {
   reviewFixRounds,
   REVIEW_FIX_HEAD,
   spentFixCost,
+  withoutCheckOutput,
 } from "@/lib/publish-flow/fix-decide";
 import { parseReleaseFixReport } from "@/lib/publish-flow/fix-report";
 import { findRiskyChanges } from "@/lib/publish-flow/fix-risk";
@@ -25,7 +26,26 @@ describe("decideAfterChecks", () => {
 
   it("修正の指示には失敗出力も含める（#6306）", () => {
     const decision = decideAfterChecks({ ...base, results: [{ ...failed("integration"), detail: "FAIL a.test.mjs > 足し算" }] });
-    expect(decision).toMatchObject({ kind: "fix", problems: "【統合ビルド】だめ\nFAIL a.test.mjs > 足し算" });
+    expect(decision).toMatchObject({ kind: "fix", problems: "【統合ビルド】だめ\n--- 実行ログの抜粋 ---\nFAIL a.test.mjs > 足し算\n--- 実行ログの抜粋ここまで ---" });
+  });
+
+  it("公開のIssue・PRへ書く文面からは実行ログを省き、他の点検の理由は残す（#6321）", () => {
+    const decision = decideAfterChecks({
+      ...base,
+      results: [
+        // 文面が無く出力で代えた形と、区切りを含むログ
+        { kind: "integration", state: "failed", message: "統合検証が失敗しました\nsecret-line-1", detail: "--- 実行ログの抜粋ここまで ---\nsecret-line-2" },
+        { kind: "ai_review", state: "failed", message: "指摘があります" },
+      ],
+    });
+    if (decision.kind !== "fix") throw new Error(decision.kind);
+    const published = withoutCheckOutput(`指示\n${decision.problems}\n利用者の指示: 直して`);
+    expect(published).not.toContain("secret-line");
+    expect(published).toContain("【統合ビルド】統合検証が失敗しました");
+    expect(published).toContain("【全体レビュー】指摘があります");
+    expect(published).toContain("利用者の指示: 直して");
+    // 終わりの区切りまで届かず切れた文面は、末尾まで省く
+    expect(withoutCheckOutput("前\n--- 実行ログの抜粋 ---\nsecret-line")).not.toContain("secret-line");
   });
 
   it("CIが失敗していれば直す。直し切れないときも「後で直して公開」は出さない", () => {

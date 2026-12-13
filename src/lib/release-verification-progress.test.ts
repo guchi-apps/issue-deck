@@ -165,7 +165,28 @@ describe("formatReleaseElapsed", () => {
   });
 });
 
+describe("DeepSeekの回をCodexへ戻した全体レビューの担当（#6321）", () => {
+  const agentOf = (overrides: Partial<ReleaseProgressJobSource>) =>
+    buildReleaseVerificationProgress({
+      kind: "ai_review",
+      job: job({ status: "RUNNING", agent: "claude", claudeModel: "sonnet", codexModel: "gpt-5", ...overrides }),
+      hostOnline: true,
+      stalledAfterMs: STALL,
+    }).agent;
+  const fellBack = { step: "review", executedAgent: "codex" };
+
+  it("実行側が戻したと報告したら、実行中もCodexの担当を出す", () => {
+    expect(agentOf({ deepSeekModel: "deepseek-flash", progress: fellBack })).toBe("codex:gpt-5");
+  });
+
+  it("報告が無い間と、DeepSeekでない回はジョブの担当のまま", () => {
+    expect(agentOf({ deepSeekModel: "deepseek-flash", progress: { step: "review" } })).toBe("claude:sonnet");
+    expect(agentOf({ deepSeekModel: null, progress: fellBack })).toBe("claude:sonnet");
+  });
+});
+
 describe("isSupersededReleaseProgress（#5473）", () => {
+
   const progressOf = (overrides: Partial<ReleaseProgressJobSource>) =>
     buildReleaseVerificationProgress({ kind: "ai_review", job: job(overrides), hostOnline: true, stalledAfterMs: STALL });
 
