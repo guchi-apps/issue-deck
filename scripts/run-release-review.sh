@@ -299,6 +299,10 @@ finish() {
   [[ "$JOB_REPORTED" -eq 0 ]] || return 0
   JOB_REPORTED=1
   heartbeat_stop
+  # 担当をCodexへ戻した回は、実際に確認した担当を結果に添える（#6305）
+  if [[ "$CODEX_FALLBACK_USED" -eq 1 ]]; then
+    result="$(jq -c '. + {executedAgent: "codex"}' <<<"${result:-{\}}" 2>/dev/null || printf '%s' "$result")"
+  fi
   review_report "$status" "$message" "$result"
 }
 
@@ -974,10 +978,14 @@ DEEPSEEK_MODEL=""
 DEEPSEEK_KEY_DIR=""
 DEEPSEEK_NOTE=""
 DEEPSEEK_REVIEW_REASON=""
+# DeepSeekへ回せないときに確認する担当の表示。空はClaudeの従来モデル（担当がCodexのジョブは`main`が入れる。#6305）
+DEEPSEEK_FALLBACK_LABEL=""
+# DeepSeekの回をCodexへ戻したか（結果に`executedAgent`を添える）
+CODEX_FALLBACK_USED=0
 
 # release_review_decide_deepseek <モデル> <owner/repo> <連携資料のディレクトリ> <共有トークンの照合結果> <文脈JSON>:
 # 全体レビューに渡す資料がすべて公開と確かめられたときだけDeepSeekで実行する（判断1＝A: 非公開の資料がある回は
-# Claudeの従来モデルで実行する）。Claudeへ戻すときは0を返して`DEEPSEEK_NOTE`に理由を残す。鍵を取得できないなど
+# ジョブの戻し先の担当で実行する）。戻すときは0を返して`DEEPSEEK_NOTE`に理由を残す。鍵を取得できないなど
 # エラーにするときだけ非0（`DEEPSEEK_REVIEW_REASON`）。
 #
 # Claudeへ戻す回: 連携資料の取得に失敗した・Secrets/Variables名の照合結果がある・共有トークンの登録状況
@@ -1006,7 +1014,7 @@ release_review_decide_deepseek() {
     fi
   fi
   if [[ -n "$reason" ]]; then
-    DEEPSEEK_NOTE="（${reason}ため、DeepSeekではなくClaude（${claude_model}）で確認します）"
+    DEEPSEEK_NOTE="（${reason}ため、DeepSeekではなく${DEEPSEEK_FALLBACK_LABEL:-Claude（${claude_model}）}で確認します）"
     return 0
   fi
   deepseek_review_prepare "$model" "${repos[@]}" || rc=$?
@@ -1019,7 +1027,7 @@ release_review_decide_deepseek() {
       return 0
       ;;
     2)
-      DEEPSEEK_NOTE="（${DEEPSEEK_REVIEW_REASON}ため、DeepSeekではなくClaude（${claude_model}）で確認します）"
+      DEEPSEEK_NOTE="（${DEEPSEEK_REVIEW_REASON}ため、DeepSeekではなく${DEEPSEEK_FALLBACK_LABEL:-Claude（${claude_model}）}で確認します）"
       return 0
       ;;
     *) return 1 ;;
@@ -1561,7 +1569,8 @@ retry_sleep() { sleep "${RELEASE_REVIEW_RETRY_DELAY:-2}"; }
 main() {
   local owner="$1" repo="$2" pr_number="$3" base_sha="$4" head_sha="$5"
   JOB_ID="$6"
-  local agent="$7" claude_model="${8:-}" codex_model="${9:-}" deepseek_model="${10:-}"
+  local agent="$7" claude_model="${8:-}" codex_model="${9:-}" deepseek_model="${10:-}" codex_fallback="${11:-}"
+  [[ "$codex_fallback" =~ ^[A-Za-z0-9._-]+$ ]] || codex_fallback=""
   local full_name="$owner/$repo" prompt_file output_file log_file ai_json
   local total_files=0 prs_text=""
   local -a files=() fix_files=() added_prs=() unrelated_prs=()
@@ -1729,9 +1738,17 @@ main() {
   fi
   # 公開リポジトリの全体レビューをDeepSeekで実行するか（#6290）。資料がすべて公開と確かめられた回だけ
   if [[ -n "$deepseek_model" && "$agent" == claude ]]; then
+    DEEPSEEK_FALLBACK_LABEL="${codex_fallback:+Codex（${codex_fallback}）}"
     if ! release_review_decide_deepseek "$deepseek_model" "$full_name" "$integration_dir" "$shared_matched" "${ctx_json:-}"; then
       finish failed "DeepSeekで全体レビューを実行できませんでした: $DEEPSEEK_REVIEW_REASON" "$(diag_payload prepare_failed "" "" prepare)"
       return 0
+    fi
+    # 担当がCodexのジョブをDeepSeekへ回せない回は、Codexで確認する（#6305）。役割ごとのモデルも解き直す
+    if [[ "$DEEPSEEK_ACTIVE" -eq 0 && -n "$codex_fallback" ]]; then
+      agent=codex codex_model="$codex_fallback" CODEX_FALLBACK_USED=1
+      IFS=$'\t' read -r sup_model sup_effort < <(resolve_role_agent 確認実績の補完 "$SUPPLEMENT_CLAUDE_MODEL" "$SUPPLEMENT_CODEX_MODEL" "$SUPPLEMENT_EFFORT")
+      IFS=$'\t' read -r int_model int_effort < <(resolve_role_agent 相互作用の確認 "$INTEGRATION_CLAUDE_MODEL" "$INTEGRATION_CODEX_MODEL" "$INTEGRATION_EFFORT")
+      IFS=$'\t' read -r light_model light_effort < <(resolve_role_agent 軽量バッチ "$LIGHT_CLAUDE_MODEL" "$LIGHT_CODEX_MODEL" "$LIGHT_EFFORT")
     fi
   fi
   local assignee_key
