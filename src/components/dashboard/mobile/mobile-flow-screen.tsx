@@ -3,6 +3,7 @@
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { BranchFlowView, type BranchFlowReleaseHistory } from "@/components/dashboard/branch-flow-view";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
+import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import type { IosFixIssueOrigin } from "@/components/dashboard/ios-release-group-panel";
 import type { IosDistributionFixIssueDraft } from "@/lib/ios-distribution-failure";
@@ -103,6 +104,7 @@ export function MobileFlowScreen({
           <MobileDispatchStatusButton />
           {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
           <MobileNotificationButton />
+          <MobileSettingsButton />
         </>
       }
     />

@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
+import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { SessionUsagePanel } from "@/components/dashboard/session-usage-panel";
 import { Button } from "@/components/ui/button";
@@ -45,10 +46,11 @@ export function MobileUsageScreen({
         <Button variant="ghost" size="icon" onClick={onBack} aria-label="戻る">
           <ArrowLeft className="size-5" />
         </Button>
-        <h1 className="flex-1 text-base font-semibold">AI使用量</h1>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">AI使用量</h1>
         <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />
         <MobileNotificationButton />
+          <MobileSettingsButton />
       </header>
 
       {/* ボトムナビぶんの余白を最後に足す（他のスマホ画面と同じ`--mobile-nav-space`） */}

@@ -54,6 +54,7 @@ import { PreviewPanel } from "@/components/dashboard/preview-panel";
 import { NightlyRunPanel } from "@/components/dashboard/nightly-run-panel";
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
+import { MobileSettingsButton, MobileSettingsContext } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { RemoteSessionView } from "@/components/dashboard/remote-session-view";
 import { IdeasPanel } from "@/components/dashboard/ideas-panel";
@@ -2253,6 +2254,7 @@ export function IssueDeckShell({
 
         <div className="flex flex-1 flex-col overflow-hidden md:flex-row">
           {/* スマホ: 画面遷移型（4タブ + ドリルダウン） */}
+          <MobileSettingsContext.Provider value={() => { prepareSettings(); selectMobileSettings(); }}>
           <div className="relative flex flex-1 flex-col overflow-hidden md:hidden">
             <div className="relative flex-1 overflow-hidden">
               {/* 設定は全画面のDialogで重ねるので、背後はホームのままにする（#3744・#5889） */}
@@ -2330,6 +2332,7 @@ export function IssueDeckShell({
                         <ClaudeUsageGauge variant="mobile" />
                         <MobileDispatchStatusButton />
                         <MobileNotificationButton />
+                        <MobileSettingsButton />
                       </>
                     }
                   />
@@ -2672,6 +2675,8 @@ export function IssueDeckShell({
               createDisabled={mobileScreen.kind === "settings"}
             />
           </div>
+
+          </MobileSettingsContext.Provider>
 
           {/* PC: 左カラム（ナビゲーション）。手動で開閉・幅調整ができる（#381） */}
           {!isSidebarCollapsed && (

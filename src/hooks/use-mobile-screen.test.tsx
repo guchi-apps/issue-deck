@@ -107,6 +107,15 @@ describe("useMobileScreen の履歴の積み方（#1396）", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("一覧から設定を開いて戻ると元の履歴に戻る", () => {
+    const { result } = renderMobileScreen("mscreen=issues&mview=all&mstate=closed");
+
+    act(() => result.current.selectSettings());
+    expect(urlOf(push.mock.calls[0])).toContain("mscreen=settings");
+    act(() => result.current.goBack());
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
   it("戻る操作は、自分が積んだ履歴があれば巻き戻す", () => {
     const { result } = renderMobileScreen("mscreen=issue-detail&missue=1001");
     recordHistoryPush();

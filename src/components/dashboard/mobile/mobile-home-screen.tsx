@@ -8,7 +8,6 @@ import {
   Smartphone,
   MonitorPlay,
   Rocket,
-  Settings,
   TerminalSquare,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -20,6 +19,7 @@ import {
   DispatchHostPanel,
 } from "@/components/dashboard/dispatch-host-panel";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
+import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import type { NavCountEmphasis } from "@/components/dashboard/nav-count";
 import { useNotificationState } from "@/components/dashboard/notification-state";
@@ -250,11 +250,7 @@ export function MobileHomeScreenView({
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
-      {/*
-        ヘッダー右上に実行状況と設定を置く（#1638）。実行状況はどの画面のヘッダーにも同じ
-        位置で出すが、**設定はホームだけ**——毎日押すものではないぶんをフッターの1枠から
-        降ろした側なので、他の画面のヘッダーまで占領させない
-      */}
+      {/* 各画面と同じ順序で通知と設定を配置する。 */}
       <header className="flex shrink-0 items-center gap-1 border-b py-2 pr-2 pl-4">
         <span className="flex-1 text-base font-semibold">Issue Deck</span>
         <ClaudeUsageGauge variant="mobile" />
@@ -264,17 +260,9 @@ export function MobileHomeScreenView({
           onOpenChange={setDispatchStatusOpen}
         />
         {/* 通知ベル（#1772）。実行状況の右隣＝PCのトップバー（実行キュー → ベル → アバター）
-            と同じ順序。**設定より左**なのは、設定がこの画面だけの右端の常設だから */}
+            と同じ順序。設定はその右隣に置く */}
         <MobileNotificationButton />
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          title="設定"
-          aria-label="設定"
-          className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <Settings className="size-5" />
-        </button>
+        <MobileSettingsButton onClick={onOpenSettings} />
       </header>
 
       {/* 引っ張って更新（#2182）のタッチを受ける枠。スクロールするのは中の要素で、この枠は
