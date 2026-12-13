@@ -597,6 +597,44 @@ describe("GET /api/session-usage", () => {
     ).toEqual({ "guchi-apps/issue-deck": 2, "other-org/issue-deck": 3 });
   });
 
+  it("同名リポジトリがあっても、実行URLでownerを特定できる記録は公開行へ足す", async () => {
+    const both = [repositoryRow(), repositoryRow("other-org", "issue-deck", "repo-2")];
+    mockRepositories(both, both);
+    sessionUsageFindMany.mockResolvedValue([]);
+    publicationFindMany.mockResolvedValue([
+      {
+        repositoryFullName: "guchi-apps/issue-deck",
+        sequence: 56,
+        pullRequestNumber: 6336,
+        version: "8.153.1",
+        branch: "release/56",
+        status: "done",
+        contents: { issues: [6000] },
+        createdAt: new Date("2026-08-30T00:00:00.000Z"),
+        finishedAt: new Date("2026-08-30T01:00:00.000Z"),
+      },
+    ]);
+    sessionUsageGroupBy.mockResolvedValue([
+      {
+        repository: "issue-deck",
+        issueNumber: 6000,
+        runUrl: "https://github.com/guchi-apps/issue-deck/actions/runs/1",
+        _sum: { costUsd: 5 },
+      },
+      {
+        repository: "issue-deck",
+        issueNumber: 6000,
+        runUrl: "https://github.com/other-org/issue-deck/actions/runs/2",
+        _sum: { costUsd: 7 },
+      },
+    ]);
+
+    const body = await (await GET(request(7))).json();
+
+    expect(body.byIssue[0].release.includedIssues).toMatchObject([{ issueNumber: 6000, costUsd: 5 }]);
+    expect(body.byIssue[0].release.includedCostUsd).toBe(5);
+  });
+
   it("同名リポジトリがあるとき、含まれるIssueの金額はownerを特定できる記録だけを足す", async () => {
     mockRepositories(
       [repositoryRow(), repositoryRow("other-org", "issue-deck", "repo-2")],
