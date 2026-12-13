@@ -106,6 +106,8 @@ async function pickReleaseReviewHost(
       isDispatchHostOnline(host.lastSeenAt, now) &&
       host.releaseReviewCapable === true &&
       hostSupportsAgent(host, assignee.agent) &&
+      // DeepSeekの回の戻し先がCodexなら、Codexを実行できるホストに限る（#6305）
+      (!assignee.codexModel || hostSupportsAgent(host, "codex")) &&
       parseDispatchHostRepositories(host.repositories).includes(repositoryFullName),
   );
   if (requiredHost !== undefined) {
@@ -190,13 +192,16 @@ function buildPreviousRun(run: { state: string; at: Date; unverifiedScope: strin
   };
 }
 
-/** DeepSeekで実行する回は担当をClaude Codeへ固定する。Claudeのモデルは担当がClaudeならその値、そうでなければ既定 */
+/**
+ * DeepSeekで実行する回は担当をClaude Codeへ固定する。担当がCodexなら`codexModel`を残し、実行側が
+ * DeepSeekへ回せない回はそのCodexで確認する（#6305）
+ */
 export function withDeepSeekReviewer(
   assignee: ReleaseReviewAssignee,
   deepSeekModel: ReviewDeepSeekModel | null,
 ): ReleaseReviewAssignee {
   if (!deepSeekModel || assignee.agent === "claude") return assignee;
-  return { ...assignee, agent: "claude", claudeModel: CLAUDE_LOCAL_MODEL_DEFAULT, codexModel: null };
+  return { ...assignee, agent: "claude", claudeModel: CLAUDE_LOCAL_MODEL_DEFAULT };
 }
 
 /**
@@ -222,7 +227,8 @@ export async function requestReleaseReviewJob(
     },
   });
   // 公開リポジトリの全体レビューをDeepSeekで実行する設定（#6290）。DeepSeekはClaude Code CLIの接続先を替えて
-  // 動かすので担当はClaude Codeへ固定し、`claudeModel`は戻し先（連携資料に非公開の内容が入る回はこちらで実行）として残す
+  // 動かすので担当はClaude Codeへ固定し、戻し先（連携資料に非公開の内容が入る回に使う担当）として、担当がCodexなら
+  // `codexModel`、Claude Codeなら`claudeModel`を残す
   const deepSeekModel = await resolveReviewDeepSeekModel("release_review", target.repoFullName);
   const assignee = withDeepSeekReviewer(options.assignee ?? resolveReleaseReviewAssignee(setting), deepSeekModel);
 
@@ -362,6 +368,7 @@ export async function applyReleaseReviewReport(
     agent?: string | null;
     claudeModel?: string | null;
     codexModel?: string | null;
+    deepSeekModel?: string | null;
     claimedByHost?: string | null;
     targetHost?: string | null;
   },
@@ -381,7 +388,12 @@ export async function applyReleaseReviewReport(
     return false;
   }
   const jobAgent = readAgentId(job.agent);
-  const agent = `${jobAgent}:${dispatchJobAgentModel({ ...job, agent: jobAgent }) ?? ""}`;
+  // DeepSeekの回を実行側がCodexへ戻したときは、実際に確認した担当を記録する（#6305）。モデルはジョブの値を使う
+  const executedByFallbackCodex =
+    !!job.deepSeekModel && !!job.codexModel && (body as { executedAgent?: unknown } | null)?.executedAgent === "codex";
+  const agent = executedByFallbackCodex
+    ? `codex:${job.codexModel}`
+    : `${jobAgent}:${dispatchJobAgentModel({ ...job, agent: jobAgent }) ?? ""}`;
   // 再レビューへ引き継げるかは、ランナーの申告ではなくサーバーが記録から取り直した文脈で決める（#4559）。
   // 文脈を読めないときは履歴不明として全体確認の扱いにする（引き継ぎを認めない側へ倒す）
   const context = status === "succeeded" ? await loadReleaseReviewContext(target).catch(() => null) : null;
@@ -455,8 +467,10 @@ async function continuationAssignee(job: {
   agent?: string | null;
   claudeModel?: string | null;
   codexModel?: string | null;
+  deepSeekModel?: string | null;
 }): Promise<ReleaseReviewAssignee | undefined> {
-  const agent = readAgentId(job.agent);
+  // DeepSeekの回で戻し先がCodexのジョブは、Codexの担当として積み直す（DeepSeekの指定は積むときに重ね直す・#6305）
+  const agent = job.deepSeekModel && job.codexModel ? "codex" : readAgentId(job.agent);
   const claudeModel = agent === "claude" ? parseClaudeLocalModel(job.claudeModel) : null;
   const codexModel = agent === "codex" ? parseCodexLocalModel(job.codexModel) : null;
   if (!claudeModel && !codexModel) return undefined;

@@ -75,11 +75,11 @@ describe("resolveReviewDeepSeekModel", () => {
 describe("withDeepSeekReviewer（全体レビュー）", () => {
   const codex = { agent: "codex" as const, appModel: "gpt-6.2-sol" as never, claudeModel: null, codexModel: "gpt-6.2-sol" as never };
 
-  it("DeepSeekの回は担当をClaude Codeにし、戻し先のClaudeモデルを持たせる", () => {
+  it("DeepSeekの回は担当をClaude Codeにし、戻し先のCodexのモデルを残す", () => {
     expect(withDeepSeekReviewer(codex, "deepseek-flash")).toMatchObject({
       agent: "claude",
       claudeModel: "sonnet",
-      codexModel: null,
+      codexModel: "gpt-6.2-sol",
     });
   });
 

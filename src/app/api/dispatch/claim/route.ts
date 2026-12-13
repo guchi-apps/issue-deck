@@ -235,6 +235,11 @@ export async function POST(request: NextRequest) {
           ...job,
           ...(initialPrompts.has(job.id) ? { initialPrompt: initialPrompts.get(job.id) } : {}),
           claudeLocalModel: job.claudeModel ?? claudeLocalModel,
+          // DeepSeekの全体レビューを実行側が戻すときのCodex（#6305）。下の`codexModel`はClaude担当の
+          // ジョブにも設定の既定が載るので、戻し先の指定は別の項目で渡す
+          ...(job.kind === "RELEASE_REVIEW" && job.agent === "claude" && job.deepSeekModel && job.codexModel
+            ? { releaseReviewFallbackCodexModel: parseCodexLocalModel(job.codexModel) }
+            : {}),
           codexModel: needsPreGpt61
             ? toPreGpt61CodexModel(requestedCodexModel)
             : requestedCodexModel,

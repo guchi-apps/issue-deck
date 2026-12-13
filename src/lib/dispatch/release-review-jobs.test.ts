@@ -352,6 +352,31 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
   });
 });
 
+describe("DeepSeekの回の戻し先がCodexのジョブ（#6305）", () => {
+  const job = {
+    repositoryFullName: target.repoFullName,
+    prNumber: 9,
+    baseSha: BASE,
+    headSha: HEAD,
+    agent: "claude",
+    claudeModel: "sonnet",
+    codexModel: "gpt-6.1-terra",
+    deepSeekModel: "deepseek-flash",
+  };
+  const body = { state: "passed", findings: [], totalFiles: 0, targetFiles: [], fileReviews: [] };
+  const recordedAgent = () => verificationUpdateMany.mock.calls[0][0].data.agent;
+
+  it("実行側がCodexへ戻した回は、担当をCodexで記録する", async () => {
+    await applyReleaseReviewReport(job, "succeeded", null, { ...body, executedAgent: "codex" });
+    expect(recordedAgent()).toBe("codex:gpt-6.1-terra");
+  });
+
+  it("戻していない回は、ジョブの担当で記録する", async () => {
+    await applyReleaseReviewReport(job, "succeeded", null, body);
+    expect(recordedAgent()).toBe("claude:sonnet");
+  });
+});
+
 describe("rerunReleaseReviewJob", () => {
   it("積めたときだけai_reviewをwaitingへ戻し、旧診断・指摘を消す", async () => {
     hostFindMany.mockResolvedValue([host()]);

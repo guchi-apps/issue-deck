@@ -12,6 +12,8 @@ export function useSharedTokens(enabled: boolean) {
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [check, setCheck] = useState<SharedTokenCheckProgress | null>(null);
+  // 取得が終わった回数（失敗を含む）。失敗すると`check`が変わらないので、次の取り直しはこちらで予約し直す
+  const [settledCount, setSettledCount] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
@@ -34,7 +36,9 @@ export function useSharedTokens(enabled: boolean) {
         if (!cancelled) setError(clientErrorMessage(err));
       })
       .finally(() => {
-        if (!cancelled) setIsLoading(false);
+        if (cancelled) return;
+        setIsLoading(false);
+        setSettledCount((count) => count + 1);
       });
     return () => {
       cancelled = true;
@@ -47,7 +51,7 @@ export function useSharedTokens(enabled: boolean) {
     if (!enabled || !check?.running) return;
     const timer = setTimeout(refetch, 5_000);
     return () => clearTimeout(timer);
-  }, [enabled, check, refetch]);
+  }, [enabled, check, settledCount, refetch]);
 
   return { data, isLoading, error, refetch, check };
 }
