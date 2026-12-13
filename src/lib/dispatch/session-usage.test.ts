@@ -177,3 +177,11 @@ describe("parseSessionUsagePayload", () => {
     expect(parsed?.reportedAt.getTime()).toBeGreaterThanOrEqual(before);
   });
 });
+
+describe("parseSessionUsageReport の対象PR（#6334）", () => {
+  it("prを受け取り、送ってこない報告はnullにする", () => {
+    expect(parseSessionUsageReport(reportInput({ pr: 6336 }))?.prNumber).toBe(6336);
+    expect(parseSessionUsageReport(reportInput())?.prNumber).toBeNull();
+    expect(parseSessionUsageReport(reportInput({ pr: -1 }))?.prNumber).toBeNull();
+  });
+});

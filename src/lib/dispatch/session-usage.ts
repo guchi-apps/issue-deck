@@ -70,6 +70,8 @@ export type SessionUsageReport = {
   kind: string;
   repository: string | null;
   issueNumber: number | null;
+  /** 全体レビューの対象PR（#6334）。送ってこない報告はnull */
+  prNumber: number | null;
   responses: number;
   inputTokens: number;
   cacheCreate5mTokens: number;
@@ -176,6 +178,10 @@ export function parseSessionUsageReport(value: unknown): SessionUsageReport | nu
     issueNumber = rawIssue;
   }
 
+  // 無くても行は受ける（古いpollerは送らない）
+  const rawPr = input.pr;
+  const prNumber = typeof rawPr === "number" && Number.isSafeInteger(rawPr) && rawPr > 0 ? rawPr : null;
+
   const responses = parseNonNegativeInteger(input.responses);
   const inputTokens = parseNonNegativeInteger(input.input);
   const cacheCreate5mTokens = parseNonNegativeInteger(input.cacheCreate5m);
@@ -244,6 +250,7 @@ export function parseSessionUsageReport(value: unknown): SessionUsageReport | nu
     kind,
     repository,
     issueNumber,
+    prNumber,
     responses,
     inputTokens,
     cacheCreate5mTokens,
@@ -318,6 +325,8 @@ export async function storeSessionUsage({
       kind: session.kind,
       repository: session.repository,
       issueNumber: session.issueNumber,
+      // 送ってこない報告で、保存済みの番号を消さない
+      ...(session.prNumber === null ? {} : { prNumber: session.prNumber }),
       responses: session.responses,
       inputTokens: BigInt(session.inputTokens),
       cacheCreate5mTokens: BigInt(session.cacheCreate5mTokens),

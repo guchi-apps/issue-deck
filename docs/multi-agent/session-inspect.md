@@ -444,6 +444,25 @@ Claude Codeのセッションはトークンの大半がキャッシュ読み出
 - **実測の枠の消費そのものは、同じ画面の上に置いた「プラン枠」のメーターで見る**
   （設定 →「AI使用量」画面と同じ`ClaudeUsageCard`）。逆算した%と混同しないよう並べてある
 
+### 公開の作業は公開PRの行にまとめる（#6334）
+
+全体レビュー・自動修正はIssue番号を持たないので、「Issue・PR別」では**公開PRの行**にする。番号は
+作業フォルダ名から読み、DBの列は足していない（[`lib/release-usage.ts`](../../src/lib/release-usage.ts)）。
+
+| 作業 | 番号の入り口 |
+| --- | --- |
+| 全体レビュー（Claude・DeepSeek） | 転記パスの`issue-deck-release-review-<repo>-<PR番号>-<SHA>` |
+| 全体レビュー（Codex） | 転記パスに作業フォルダが入らないので、サブPCが`pr`で送り`prNumber`へ保存する |
+| 自動修正 | 転記パスの`<repo>-release-<公開の番号>`を`Publication`と突き合わせてPR番号にする |
+
+- **転記が残らないと行に出ない。** 全体レビューのCodexは`--ephemeral`を付けず、DeepSeekは
+  `ISSUE_DECK_DEEPSEEK_KEEP_TRANSCRIPT=1`のときだけ使い捨ての設定フォルダから
+  `~/.claude/projects`へ転記を移す。版上げworkflowは使用量の記録自体が無い
+- **自動修正の作業フォルダは`<作業場>/<1階層>/repo`のまま名前だけを変える。** 種別の判定がこの形を見ている
+- 行の金額は公開作業ぶんだけで、含まれるIssue（`Publication.contents.issues`）の実装は別に出す。
+  画面の合計へは足さない（実装ぶんはそれぞれのIssueの行に入っている）。実装の金額は期間で切らず全期間
+- DeepSeekの実行はClaudeの利用枠を使わないので、枠%の換算から外す
+
 ## 見た内容をどう扱うか
 
 ### 出力は端末に留める

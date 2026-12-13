@@ -1211,6 +1211,70 @@ function issueRunSpanLabel(entries: Pick<SessionUsageEntry, "startedAt" | "ended
   return endLabel ? `${startLabel}〜${endLabel}` : startLabel;
 }
 
+/**
+ * 公開に含まれるIssueの実装の使用量（#6334）。行の金額（公開作業）とは別に出し、画面の合計へは足さない。
+ */
+function ReleaseIncludedIssues({
+  issue,
+  onOpenIssue,
+}: {
+  issue: UsageIssue;
+  onOpenIssue?: (repository: string, issueNumber: number | null, prNumber: number | null) => void;
+}) {
+  const release = issue.release;
+  if (!release) return null;
+  const repository = issue.repository;
+
+  return (
+    <div className="mt-2 rounded-lg border px-2.5 py-2 text-[11px]">
+      <div className="flex justify-between gap-2 font-semibold">
+        <span>この公開に含まれるIssueの実装</span>
+        <span className="tabular-nums">{formatUsageUsd(release.includedCostUsd)}</span>
+      </div>
+      {release.includedIssues.length === 0 ? (
+        <p className="mt-1 text-muted-foreground">含まれるIssueはありません</p>
+      ) : (
+        <ul className="mt-1">
+          {release.includedIssues.map((included) => (
+            <li key={included.issueNumber} className="flex items-center gap-2 border-t py-0.5">
+              <span className="min-w-0 flex-1 truncate" title={included.title ?? undefined}>
+                <b>#{included.issueNumber}</b> {included.title}
+              </span>
+              {included.costUsd === null ? (
+                <span className="shrink-0 text-muted-foreground">記録なし</span>
+              ) : (
+                <span className="shrink-0 font-semibold tabular-nums">{formatUsageUsd(included.costUsd)}</span>
+              )}
+              {onOpenIssue && repository && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-5 shrink-0"
+                  title="Issueを開く"
+                  onClick={() => onOpenIssue(repository, included.issueNumber, null)}
+                >
+                  <ExternalLink className="size-3" />
+                  <span className="sr-only">#{included.issueNumber}を開く</span>
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-1 text-[10px] text-muted-foreground">
+        実装の金額は、期間の指定に関係なくそのIssueの全期間の合計です。
+      </p>
+      <div className="mt-1.5 flex flex-wrap justify-end gap-x-3 text-muted-foreground tabular-nums">
+        <span>公開作業 {formatUsageUsd(issue.costUsd)}</span>
+        <span>＋ 実装 {formatUsageUsd(release.includedCostUsd)}</span>
+        <span>
+          ＝ <b className="text-xs text-foreground">{formatUsageUsd(issue.costUsd + release.includedCostUsd)}</b>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function IssueGroupRow({
   issue,
   maxCost,
@@ -1265,6 +1329,11 @@ function IssueGroupRow({
             <div className="flex items-baseline gap-1.5 text-[11px]">
               <span className="shrink-0 font-semibold text-foreground">{issueGroupLabel(issue)}</span>
               <span className="min-w-0 truncate text-muted-foreground">{repository}</span>
+              {issue.release && (
+                <span className="shrink-0 rounded-full border border-indigo-600/45 px-1.5 text-[10px] font-semibold leading-4 text-indigo-700 dark:text-indigo-300">
+                  公開
+                </span>
+              )}
               {liveSession && (
                 <span
                   data-testid="issue-live-pill"
@@ -1311,7 +1380,11 @@ function IssueGroupRow({
                   <CostBar row={issue} widthPercent={maxCost > 0 ? (issue.costUsd / maxCost) * 100 : 0} />
                 </div>
                 <span className="w-12 shrink-0 text-right text-xs font-semibold tabular-nums">
-                  {formatUsageUsd(issue.costUsd)}
+                  {issue.release && issue.entries.length === 0 ? (
+                    <span className="text-[10px] font-normal text-muted-foreground">記録なし</span>
+                  ) : (
+                    formatUsageUsd(issue.costUsd)
+                  )}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -1323,6 +1396,20 @@ function IssueGroupRow({
                 </span>
               </div>
             </div>
+            {issue.release && issue.release.includedIssues.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-x-2.5 text-[11px] text-muted-foreground">
+                <span>
+                  含むIssueの実装 {issue.release.includedIssues.length}件{" "}
+                  <b className="text-foreground tabular-nums">{formatUsageUsd(issue.release.includedCostUsd)}</b>
+                </span>
+                <span>
+                  合わせて{" "}
+                  <b className="text-foreground tabular-nums">
+                    {formatUsageUsd(issue.costUsd + issue.release.includedCostUsd)}
+                  </b>
+                </span>
+              </div>
+            )}
           </div>
         </button>
         {/* 開けない行（Issue番号もPR番号も無い「Issue未特定」）でも同じ寸法で描き、
@@ -1351,6 +1438,7 @@ function IssueGroupRow({
             onOpenIssue={onOpenIssue}
             hideIssueLabel
           />
+          {issue.release && <ReleaseIncludedIssues issue={issue} onOpenIssue={onOpenIssue} />}
         </div>
       )}
     </li>

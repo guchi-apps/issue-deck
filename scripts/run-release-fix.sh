@@ -199,7 +199,9 @@ main() {
 
   LOCAL_PATH="$(local_repo_resolve_path "$FULL_NAME")"
   mkdir -p "$WORK_ROOT"
-  WORK_DIR="$(mktemp -d "$WORK_ROOT/job.XXXXXX")"
+  # 名前にリポジトリと公開の番号を入れる（使用量を公開PRへ結び付ける。#6334）。
+  # **階層は増やさない**——使用量の種別判定が`<作業場>/<1階層>/repo`の形を見ている
+  WORK_DIR="$(mktemp -d "$WORK_ROOT/${FULL_NAME##*/}-release-${branch#release/}.XXXXXX")"
   WORKTREE="$WORK_DIR/repo"
   prepare_clone() {
     git -C "$LOCAL_PATH" worktree prune || true
