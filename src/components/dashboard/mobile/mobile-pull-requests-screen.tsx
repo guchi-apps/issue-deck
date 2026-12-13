@@ -185,7 +185,7 @@ export function MobilePullRequestsScreen({
             <MobileDispatchStatusButton dispatch={dispatch} />
             {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
             <MobileNotificationButton />
-          <MobileSettingsButton />
+            <MobileSettingsButton />
           </>
         }
         footer={
