@@ -410,6 +410,7 @@ export function IssueDeckShell({
   const isMobileViewport = !useMediaQuery("(min-width: 768px)");
   const {
     mobileScreen,
+    isSettingsOpen: isMobileSettingsOpen,
     selectTab,
     selectRepos,
     selectPullRequests,
@@ -2257,7 +2258,7 @@ export function IssueDeckShell({
           <MobileSettingsContext.Provider value={() => { prepareSettings(); selectMobileSettings(); }}>
           <div className="relative flex flex-1 flex-col overflow-hidden md:hidden">
             <div className="relative flex-1 overflow-hidden">
-              {/* 設定は全画面のDialogで重ねるので、背後はホームのままにする（#3744・#5889） */}
+              {/* 旧設定URLではホームを背後に表示する。通常は現在の画面に設定を重ねる。 */}
               {(mobileScreen.kind === "home" || mobileScreen.kind === "settings") && (
                 <MobileHomeScreen
                   navCounts={{ ...mobileNavCounts, "check-user": mobileCheckUserCount }}
@@ -2518,7 +2519,7 @@ export function IssueDeckShell({
 
               {/* URLの`mscreen=settings`がPC幅で開かれても設定を出さない（ポータルは`md:hidden`の外へ出る） */}
               <Dialog
-                open={mobileScreen.kind === "settings" && isMobileViewport}
+                open={isMobileSettingsOpen && isMobileViewport}
                 onOpenChange={(open) => {
                   if (!open) goBack();
                 }}
@@ -2672,7 +2673,7 @@ export function IssueDeckShell({
               onCreateIssue={() => openCreateDialog(mobileCreateRepositoryFullName)}
               onOpenRemoteSessions={() => setRemoteSessionModalOpen(true)}
               remoteSessionCount={remoteSessionNav.count}
-              createDisabled={mobileScreen.kind === "settings"}
+              createDisabled={isMobileSettingsOpen}
             />
           </div>
 

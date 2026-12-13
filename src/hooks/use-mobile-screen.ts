@@ -96,6 +96,7 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
   const { navigateParams, goBackOrFallback } = useHistoryNavigation();
 
   const screenParam = searchParams.get("mscreen");
+  const isSettingsOpen = screenParam === "settings" || searchParams.get("msettings") === "1";
   const repoParam = searchParams.get("mrepo");
   const issueParam = searchParams.get("missue");
   const viewParam = searchParams.get("mview");
@@ -263,6 +264,7 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
       options?: { silent?: boolean; history?: HistoryMode },
     ) => {
       const mutate = (params: URLSearchParams) => {
+        params.delete("msettings");
         if (next.screen === "home") {
           params.delete("mscreen");
         } else {
@@ -402,9 +404,10 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
     [navigate, mobileScreen],
   );
 
-  // ホームのヘッダーから設定画面へ遷移する（#1638）。フッターのタブから外したため、
-  // `selectTab`ではなくこちらを使う。戻る導線はヘッダーの戻るボタン（goBack）が受け持つ。
-  const selectSettings = useCallback(() => navigate({ screen: "settings" }), [navigate]);
+  // 背後の画面と入力状態を保つため、現在地を変えずに設定を重ねる。
+  const selectSettings = useCallback(() => {
+    navigateParams((params) => params.set("msettings", "1"), { history: "push" });
+  }, [navigateParams]);
 
   // ホームのメニューから確認環境の画面へ遷移する（#2444）。設定と同じくフッターにタブが
   // 無いため`selectTab`ではなくこちらを使い、戻る導線はヘッダーの戻るボタン（goBack）が持つ。
@@ -542,6 +545,10 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
   // なので履歴を積まない（積むと戻る操作のたびに履歴が伸びていく）。
   const goBack = useCallback(() => {
     goBackOrFallback(() => {
+      if (searchParams.get("msettings") === "1") {
+        navigateParams((params) => params.delete("msettings"), { history: "replace" });
+        return;
+      }
       if (mobileScreen.kind !== "issue-detail" && mobileScreen.kind !== "repo-detail") {
         // リポジトリ一覧から開いた横断Issue一覧はリポジトリ一覧へ戻す（#1951）。
         // 巻き戻せる履歴が無い（共有URLで直接開いた）ときだけここを通る
@@ -585,10 +592,11 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
         navigate({ screen: back.kind }, { history: "replace" });
       }
     });
-  }, [mobileScreen, navigate, goBackOrFallback]);
+  }, [mobileScreen, navigate, goBackOrFallback, searchParams, navigateParams]);
 
   return {
     mobileScreen,
+    isSettingsOpen,
     selectTab,
     selectRepos,
     selectPullRequests,
