@@ -20,7 +20,6 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CodexPairingControl } from "@/components/dashboard/codex-pairing-control";
 import { SessionCloseDialog } from "@/components/dashboard/session-close-dialog";
 import { SESSION_INSTRUCTION_PRESETS, SessionDetail } from "@/components/dashboard/session-detail";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
@@ -35,7 +34,6 @@ import {
   SESSION_INSTRUCTION_MAX_LENGTH,
   type DispatchJobView,
 } from "@/lib/dispatch/dispatch-job";
-import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 import {
   compactIssueSessionLabel,
   describeSessionPermission,
@@ -45,11 +43,7 @@ import {
   summarizeIssueSession,
   type IssueSessionTone,
 } from "@/lib/dispatch/issue-session";
-import {
-  buildCodexResumeCommand,
-  buildSessionOpenTarget,
-} from "@/lib/dispatch/session-open-target";
-import { selectHostCodexPairingJob } from "@/lib/dispatch/queue-summary";
+import { buildSessionOpenTarget } from "@/lib/dispatch/session-open-target";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { formatDateTime, formatDateTimeFull } from "@/lib/format-date-time";
 import { cn } from "@/lib/utils";
@@ -85,10 +79,9 @@ import { ALIGN_CLASS, type Align } from "@/lib/align-class";
  * - アプリで開く・開発環境を開く（入力待ちのときの唯一の出口。畳むと画面から承認できない）
  * - 状態の1行（#6031）。モデル・「アプリで答える」はこの行から開くセッション詳細に置き、
  *   「アプリで答える」がONのときだけ注記を出す
- * - Codexに繋ぐ（#2537。CodexのセッションではURLが出ないため、ここが同じ役目を果たす）
  * - セッションの補足（`summary.detail`。「`tmux attach -t …`で答えてください」など次の操作そのもの）
  * - 押した操作の結果（`controlJob`の状態・pollerが見送った理由・送信の失敗）。届くまで最大1分
- *   あり、送り直してよいかの判断がここにしかない
+ *   あり、送り直してよいかの判断に必要。Codexの送信済みの追加指示は詳細に置く
  */
 
 const TONE_CLASS: Record<IssueSessionTone, string> = {
@@ -171,7 +164,6 @@ export function IssueSessionStatus({
   const [controlsOpen, setControlsOpen] = useState<boolean | null>(null);
   const controlsId = useId();
   const [copiedAttach, setCopiedAttach] = useState(false);
-  const [copiedCodexResume, setCopiedCodexResume] = useState(false);
 
   const host = dispatch.hosts.find((candidate) => candidate.name === session.host) ?? null;
   const controlJob = findSessionControlJobForIssue(
@@ -180,6 +172,7 @@ export function IssueSessionStatus({
     session.issueNumber,
   );
   const hasActiveControlJob = controlJob !== null && isActiveDispatchJobStatus(controlJob.status);
+  const showControlJob = !(session.codexThreadKnown !== null && controlJob?.kind === "INSTRUCTION" && controlJob.status === "SUCCEEDED");
   const interruptRejection = resolveSessionControlRejection({
     host,
     session,
@@ -203,29 +196,9 @@ export function IssueSessionStatus({
   // `codex queue`で積むので、承認プロンプト・選択フォームの表示中かどうかに左右されない
   const isCodexSession = session.codexThreadKnown !== null;
   const sessionOpenTarget = buildSessionOpenTarget(session);
-  const codexResumeCommand =
-    sessionOpenTarget?.kind === "codex"
-      ? buildCodexResumeCommand(sessionOpenTarget.threadId)
-      : null;
   // 送れる本文かどうかは受け口（`POST /api/dispatch`）と同じ関数で判定する。
   // 画面だけ緩いと、押せたのに400で弾かれる
   const instructionBody = parseSessionInstruction(instruction);
-  /**
-   * CodexのRemote Control相当（#2537）。**Codexのセッションでは`remoteControlUrl`が
-   * 空になる**——Claude Codeは`--remote-control`がURLを出すのに対し、Codexが出すのは
-   * 10分で切れるペアリングコードだけで、セッションの報告には載らない（#2524）。そのため
-   * ここが空欄になり、入力待ちのときに画面から答える出口が1つも無いように見えていた。
-   *
-   * **出すのは走っているCodexのセッションだけ。** 終わったセッションはCodexのデーモンにも
-   * 載っておらず、繋いでも見る相手がいない。
-   *
-   * **押せないホストでもボタンごと消さない**（ホストのカードとはここが違う）。あちらは
-   * Codexと関係の無いホストにも並ぶため申告のあるホストにだけ出すが、ここは既にCodexで
-   * 動いていると分かっている行で、押せない理由（standalone installのCodexが要る）を
-   * 出さずに消すと「Codexだけ対応していない」としか読めない（#1332の「停止」と同じ扱い）。
-   */
-  const showCodexPairing =
-    isCodexSession && session.state === "ALIVE" && host !== null;
   // 消えたセッションには操作する相手がいない。`EXITED`/`FAILED`（ペインが残っている）は
   // 「閉じる」で片付けられるため、そちらは出したままにする
   const canControl = session.state !== "GONE";
@@ -259,17 +232,6 @@ export function IssueSessionStatus({
     }
     setCopiedAttach(true);
     window.setTimeout(() => setCopiedAttach(false), 1500);
-  }
-
-  async function handleCopyCodexResumeCommand() {
-    if (!codexResumeCommand) return;
-    try {
-      await navigator.clipboard.writeText(codexResumeCommand);
-    } catch {
-      return;
-    }
-    setCopiedCodexResume(true);
-    window.setTimeout(() => setCopiedCodexResume(false), 1500);
   }
 
   async function send(kind: "interrupt" | "kill" | "instruction", body?: string) {
@@ -385,15 +347,6 @@ export function IssueSessionStatus({
               </a>
             </Button>
           )}
-          {sessionOpenTarget?.kind === "codex" && codexResumeCommand && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <span>{formatDispatchHostName(sessionOpenTarget.host)}上のCodexセッションです。</span>
-              <Button variant="ghost" size="sm" onClick={() => void handleCopyCodexResumeCommand()}>
-                <Copy />
-                {copiedCodexResume ? "コピーしました" : "再開コマンドをコピー"}
-              </Button>
-            </div>
-          )}
           {/* tailnet内からしか開けない（#1265）。スマホがtailnetにいれば押せる */}
           {summary.previewUrl && (
             <Button variant="outline" size="sm" className="flex-1 md:flex-none" asChild>
@@ -404,17 +357,6 @@ export function IssueSessionStatus({
             </Button>
           )}
         </div>
-      )}
-      {/* CodexのRemote Control相当（#2537）。**出口は畳まない**——入力待ちのCodexの
-          セッションでは、これが画面から答えるための唯一の出口になる */}
-      {showCodexPairing && host && (
-        <CodexPairingControl
-          host={host}
-          job={selectHostCodexPairingJob(dispatch.jobs, session.host)}
-          onRequestCodexPairing={dispatch.requestCodexPairing}
-          context="issue"
-          align={align}
-        />
       )}
       {hasControls && controlsExpanded && (
         <div
@@ -590,8 +532,8 @@ export function IssueSessionStatus({
         </div>
       )}
       {/* 押した操作がどこまで進んだか。pull型なので届くまで最大1分ほど何も起きない。
-          **畳まない**（#1676）。届くまで最大1分あり、送り直してよいかの判断がここにしかない */}
-      {controlJob && (
+          届くまで最大1分あり、送り直してよいかの判断に必要。Codexの送信済みの指示は詳細に置く */}
+      {controlJob && showControlJob && (
         <p
           className={cn(
             "w-full break-words text-xs",
@@ -611,7 +553,7 @@ export function IssueSessionStatus({
       {/* poller側が返した理由（#1012）。追加指示の見送りは「なぜ送らなかったか」がここにしか
           残らない（承認プロンプト表示中・作業中・入力欄に打ちかけがある、など）。
           終わったジョブにだけ出す（送信中に前回の理由が残っていると読み違える） */}
-      {controlJob?.message && !isActiveDispatchJobStatus(controlJob.status) && (
+      {showControlJob && controlJob?.message && !isActiveDispatchJobStatus(controlJob.status) && (
         <p
           className={cn(
             "w-full break-words text-xs text-muted-foreground",
