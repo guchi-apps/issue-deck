@@ -12,6 +12,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const runScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "run-issue-session.sh");
 
+// 実シェルの起動スクリプトを動かすため、並列実行で負荷が高いCIでは既定の5秒を超えうる。
+// execFileSyncのtimeoutと同じ60秒にそろえる。
+const TEST_TIMEOUT_MS = 60_000;
+
 let workDir;
 
 beforeEach(() => {
@@ -61,9 +65,9 @@ describe("DeepSeekで起こし直すときの起動指示", () => {
     expect(output).toContain("FAKE-CLAUDE-ARGS:");
     expect(output).toContain("済んでいる作業はやり直さず");
     expect(output).not.toContain("--continue");
-  });
+  }, TEST_TIMEOUT_MS);
 
   it("worktreeを新規に作った起動では足さない", () => {
     expect(runLauncher("0")).not.toContain("済んでいる作業はやり直さず");
-  });
+  }, TEST_TIMEOUT_MS);
 });
