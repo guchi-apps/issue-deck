@@ -124,7 +124,19 @@ function sessionUsageRow(overrides: Partial<Record<string, unknown>> = {}) {
   };
 }
 
-const ORIGINAL_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+/** `Repository`テーブルの1行 */
+function repositoryRow(ownerLogin = "guchi-apps", name = "issue-deck", id = "repo-1") {
+  return { id, name, fullName: `${ownerLogin}/${name}`, ownerLogin, installation: { installationId: 1 } };
+}
+
+/** 全登録と、利用者がアクセスできる登録を別々に返す */
+function mockRepositories(registered: ReturnType<typeof repositoryRow>[], accessible: typeof registered) {
+  repositoryFindMany.mockImplementation(async (args?: { where?: unknown }) =>
+    args?.where ? accessible : registered,
+  );
+}
+
+const ORIGINAL_TOKEN= process.env.CLAUDE_CODE_OAUTH_TOKEN;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -134,7 +146,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-08-30T03:00:00.000Z"));
   requireUserId.mockResolvedValue("user-1");
-  repositoryFindMany.mockResolvedValue([]);
+  repositoryFindMany.mockResolvedValue([repositoryRow()]);
   issueFindMany.mockResolvedValue([]);
   fetchClaudeUsage.mockResolvedValue(null);
   peekClaudeUsageWindows.mockReturnValue(null);
@@ -291,9 +303,6 @@ describe("GET /api/session-usage", () => {
 
   it("issueNumberを持つ行は、DBのIssueテーブルからタイトルを引く（GitHub APIは呼ばない）", async () => {
     sessionUsageFindMany.mockResolvedValue([sessionUsageRow()]);
-    repositoryFindMany.mockResolvedValue([
-      { id: "repo-1", name: "issue-deck", ownerLogin: "guchi-apps", installation: { installationId: 1 } },
-    ]);
     issueFindMany.mockResolvedValue([
       { repositoryId: "repo-1", number: 2686, title: "AI使用量画面にissue・PR別のタイトル表示機能を追加" },
     ]);
@@ -310,9 +319,6 @@ describe("GET /api/session-usage", () => {
     sessionUsageFindMany.mockResolvedValue([
       sessionUsageRow({ sessionId: "pr", issueNumber: null, prNumber: 2691 }),
     ]);
-    repositoryFindMany.mockResolvedValue([
-      { id: "repo-1", name: "issue-deck", ownerLogin: "guchi-apps", installation: { installationId: 1 } },
-    ]);
     getInstallationToken.mockResolvedValue("token-1");
     fetchPullRequest.mockResolvedValue({ title: "developへのPRレビュー" });
 
@@ -326,9 +332,6 @@ describe("GET /api/session-usage", () => {
   it("タイトルの取得に失敗しても、使用量本体はそのまま返す", async () => {
     sessionUsageFindMany.mockResolvedValue([
       sessionUsageRow({ sessionId: "pr", issueNumber: null, prNumber: 2691 }),
-    ]);
-    repositoryFindMany.mockResolvedValue([
-      { id: "repo-1", name: "issue-deck", ownerLogin: "guchi-apps", installation: { installationId: 1 } },
     ]);
     getInstallationToken.mockResolvedValue("token-1");
     fetchPullRequest.mockRejectedValue(new Error("404"));
@@ -476,6 +479,23 @@ describe("GET /api/session-usage", () => {
     expect(body.planNotConfigured.claude).toBe(true);
   });
 
+  it("公開の記録は、利用者がアクセスできるリポジトリに限って取得する", async () => {
+    sessionUsageFindMany.mockResolvedValue([]);
+
+    await GET(request(7));
+
+    expect(repositoryFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { installation: { userInstallations: { some: { userId: "user-1" } } } },
+      }),
+    );
+    expect(publicationFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { repositoryFullName: { in: ["guchi-apps/issue-deck"] } },
+      }),
+    );
+  });
+
   it("全体レビューは公開PRの行になり、含まれるIssueの実装は合計へ足さない（#6334）", async () => {
     sessionUsageFindMany.mockResolvedValue([
       sessionUsageRow({
@@ -513,5 +533,102 @@ describe("GET /api/session-usage", () => {
     });
     expect(body.totals.costUsd).toBe(2);
     expect(fetchPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("アクセス権の無いリポジトリの公開レビューの行は、出さず題名も取得しない", async () => {
+    const hidden = repositoryRow("other-org", "secret-app", "repo-2");
+    mockRepositories([repositoryRow(), hidden], [repositoryRow()]);
+    sessionUsageFindMany.mockResolvedValue([
+      sessionUsageRow({
+        kind: "release-review",
+        repository: "secret-app",
+        issueNumber: null,
+        transcript: "/p/-tmp-issue-deck-release-review-secret-app-12-6866f051d51d/s.jsonl",
+      }),
+    ]);
+
+    const body = await (await GET(request(7))).json();
+
+    expect(body.byIssue).toEqual([]);
+    expect(body.totals.costUsd).toBe(0);
+    expect(fetchPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("同名リポジトリの自動修正は、ownerごとの行に分ける", async () => {
+    const both = [repositoryRow(), repositoryRow("other-org", "issue-deck", "repo-2")];
+    mockRepositories(both, both);
+    const fix = (sessionId: string, releaseRepository: string | null, costUsd: number) =>
+      sessionUsageRow({
+        sessionId,
+        kind: "release-fix",
+        repository: null,
+        issueNumber: null,
+        costUsd,
+        releaseRepository,
+        releaseSequence: releaseRepository ? 56 : null,
+        transcript: "/p/-tmp-issue-deck-release-fix-issue-deck-release-56-AbC123-repo/s.jsonl",
+      });
+    // 3件目は帰属先の無い旧い行で、候補が2つあるため数えない
+    sessionUsageFindMany.mockResolvedValue([
+      fix("a", "guchi-apps/issue-deck", 2),
+      fix("b", "other-org/issue-deck", 3),
+      fix("c", null, 100),
+    ]);
+    publicationFindMany.mockResolvedValue(
+      ["guchi-apps/issue-deck", "other-org/issue-deck"].map((repositoryFullName) => ({
+        repositoryFullName,
+        sequence: 56,
+        pullRequestNumber: 6336,
+        version: null,
+        branch: "release/56",
+        status: "done",
+        contents: { issues: [] },
+        createdAt: new Date("2026-08-30T00:00:00.000Z"),
+        finishedAt: new Date("2026-08-30T01:00:00.000Z"),
+      })),
+    );
+    getInstallationToken.mockResolvedValue("token-1");
+
+    const body = await (await GET(request(7))).json();
+
+    expect(body.totals.costUsd).toBe(5);
+    expect(
+      Object.fromEntries(body.byIssue.map((row: { repository: string; costUsd: number }) => [row.repository, row.costUsd])),
+    ).toEqual({ "guchi-apps/issue-deck": 2, "other-org/issue-deck": 3 });
+  });
+
+  it("同名リポジトリがあるとき、含まれるIssueの金額はownerを特定できる記録だけを足す", async () => {
+    mockRepositories(
+      [repositoryRow(), repositoryRow("other-org", "issue-deck", "repo-2")],
+      [repositoryRow()],
+    );
+    sessionUsageFindMany.mockResolvedValue([]);
+    publicationFindMany.mockResolvedValue([
+      {
+        repositoryFullName: "guchi-apps/issue-deck",
+        sequence: 56,
+        pullRequestNumber: 6336,
+        version: "8.153.1",
+        branch: "release/56",
+        status: "done",
+        contents: { issues: [6000] },
+        createdAt: new Date("2026-08-30T00:00:00.000Z"),
+        finishedAt: new Date("2026-08-30T01:00:00.000Z"),
+      },
+    ]);
+    sessionUsageGroupBy.mockResolvedValue([
+      { repository: "issue-deck", issueNumber: 6000, runUrl: null, _sum: { costUsd: 5 } },
+      {
+        repository: "issue-deck",
+        issueNumber: 6000,
+        runUrl: "https://github.com/other-org/issue-deck/actions/runs/1",
+        _sum: { costUsd: 7 },
+      },
+    ]);
+
+    const body = await (await GET(request(7))).json();
+
+    expect(body.byIssue[0].release.includedIssues).toMatchObject([{ issueNumber: 6000, costUsd: null }]);
+    expect(body.byIssue[0].release.includedCostUsd).toBe(0);
   });
 });

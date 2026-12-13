@@ -17,6 +17,8 @@ import {
   applyIncludedIssueCosts,
   attributeReleaseEntry,
   mergeReleaseRows,
+  parseReleaseTranscript,
+  type ReleaseIdentity,
   type ReleaseRecord,
 } from "@/lib/release-usage";
 import { loadRepositoryNameResolver } from "@/lib/repository-alias";
@@ -36,6 +38,7 @@ import {
   type SessionUsageEntry,
   type UsageIssue,
 } from "@/lib/session-usage-view";
+import { loadUsageRepositoryScope, type UsageRepositoryScope } from "@/lib/usage-repository-scope";
 
 /**
  * 「AI使用量」画面（#2504）が読む集計。
@@ -85,6 +88,8 @@ const SESSION_USAGE_SELECT = {
   endedAt: true,
   workflowName: true,
   transcript: true,
+  releaseRepository: true,
+  releaseSequence: true,
   researchCostUsd: true,
   codingCostUsd: true,
   verifyCostUsd: true,
@@ -196,31 +201,26 @@ function toEntry(row: {
  * なので、都度取得でもレート制限への影響は小さい。20秒おきに取り直す実行中のセッション（#3135）は
  * 必ずissueNumberを持つため、この経路でGitHub APIを呼ばない。
  *
- * **リポジトリの突き合わせは`SessionUsage.repository`が持つ「ownerを除いた短い名前」でしか
- * 行えない**（`issue-deck-shell.tsx`の`openUsageIssue`と同じ前提）。取得できなかった行は
- * `title`をnullのままにし、画面は番号のみの表示にフォールバックする。
+ * **題名を引くのは、短い名前からownerまで一意に決まり、利用者がアクセスできるリポジトリだけ**
+ * （`usage-repository-scope.ts`）。取得できなかった行は`title`をnullのままにし、画面は番号のみの
+ * 表示にフォールバックする。
  */
 async function resolveIssueTitles(
   issues: Pick<UsageIssue, "repository" | "issueNumber" | "prNumber" | "title">[],
+  scope: UsageRepositoryScope,
 ): Promise<void> {
-  const repositoryNames = [
-    ...new Set(issues.flatMap((issue) => (issue.repository ? [issue.repository] : []))),
+  const { repositoryByName } = scope;
+  const repositoryIds = [
+    ...new Set(
+      issues.flatMap((issue) => {
+        const repository = issue.repository ? repositoryByName.get(issue.repository) : undefined;
+        return repository ? [repository.id] : [];
+      }),
+    ),
   ];
-  if (repositoryNames.length === 0) return;
-
-  const repositories = await db.repository.findMany({
-    where: { name: { in: repositoryNames } },
-    select: {
-      id: true,
-      name: true,
-      ownerLogin: true,
-      installation: { select: { installationId: true } },
-    },
-  });
-  const repositoryByName = new Map(repositories.map((repository) => [repository.name, repository]));
+  if (repositoryIds.length === 0) return;
 
   // issueNumberを持つ行はDBの同期済みIssueテーブルから引く（追加のAPI消費なし）。
-  const repositoryIds = repositories.map((repository) => repository.id);
   const issueNumbers = issues.flatMap((issue) => (issue.issueNumber !== null ? [issue.issueNumber] : []));
   const dbIssues =
     repositoryIds.length > 0 && issueNumbers.length > 0
@@ -318,9 +318,12 @@ function toCurrentSessionInput(session: DispatchSessionView, now: Date): Current
 async function listCurrentSessionUsage(
   now: Date,
   quota: QuotaEstimate | null,
+  scope: UsageRepositoryScope,
 ): Promise<CurrentSessionUsage[]> {
   try {
-    const alive = (await listDispatchSessions(now)).filter((session) => session.state === "ALIVE");
+    const alive = (await listDispatchSessions(now)).filter(
+      (session) => session.state === "ALIVE" && scope.accessible.has(session.repositoryFullName),
+    );
     if (alive.length === 0) return [];
 
     const earliest = alive.reduce(
@@ -343,10 +346,14 @@ async function listCurrentSessionUsage(
 
     const current = buildCurrentSessionUsage({
       sessions: alive.map((session) => toCurrentSessionInput(session, now)),
-      entries: rows.map(toEntry),
+      // ownerを特定できない行は、同名の別リポジトリのぶんを混ぜないため使わない
+      entries: rows.map(toEntry).filter((entry) => {
+        const fullName = scope.identify(entry);
+        return fullName !== null && scope.accessible.has(fullName);
+      }),
       quota,
     });
-    await resolveIssueTitles(current);
+    await resolveIssueTitles(current, scope);
     return current;
   } catch (error) {
     console.error("[session-usage] 実行中のセッションの集計に失敗", error);
@@ -404,11 +411,12 @@ async function estimateQuota(fiveHourWindow: ClaudeUsageWindow | null): Promise<
  * （`lib/claude/usage.ts`）。5時間枠の換算には、画面を開いたときの取得が残したキャッシュを
  * 読むだけにする（無ければ換算なし＝割合を出さない）。期間の集計・Issue別の一覧も作らない。
  */
-async function getCurrentOnly(): Promise<NextResponse> {
+async function getCurrentOnly(userId: string): Promise<NextResponse> {
   const now = new Date();
   const fiveHourWindow = peekClaudeUsageWindows()?.find((w) => w.key === "5h") ?? null;
   const quotaEstimate = await estimateQuota(fiveHourWindow);
-  const currentSessions = await listCurrentSessionUsage(now, quotaEstimate);
+  const scope = await loadUsageRepositoryScope(userId);
+  const currentSessions = await listCurrentSessionUsage(now, quotaEstimate, scope);
   return NextResponse.json({ currentSessions }, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -445,10 +453,14 @@ async function getPlanOnly(): Promise<NextResponse> {
   );
 }
 
-/** 公開PRの行に使う公開の記録（#6334）。新しい順。失敗しても集計は返す */
-async function loadReleaseRecords(): Promise<ReleaseRecord[]> {
+/**
+ * 公開PRの行に使う公開の記録（#6334）。新しい順。失敗しても集計は返す。
+ * **利用者がアクセスできるリポジトリの公開だけを返す。**
+ */
+async function loadReleaseRecords(scope: UsageRepositoryScope): Promise<ReleaseRecord[]> {
   try {
     return await db.publication.findMany({
+      where: { repositoryFullName: { in: [...scope.accessible] } },
       orderBy: { createdAt: "desc" },
       take: 500,
       select: {
@@ -470,12 +482,39 @@ async function loadReleaseRecords(): Promise<ReleaseRecord[]> {
 }
 
 /**
+ * 自動修正の帰属先を特定するための公開の列。**閲覧範囲で絞らない**——旧い行は、見えない
+ * リポジトリも含めて候補が1つのときだけ結び付ける。見せるかどうかは呼び出し側が`canView`で決める。
+ */
+async function loadReleaseIdentities(
+  rows: { kind: string; transcript: string; releaseSequence: number | null }[],
+): Promise<ReleaseIdentity[]> {
+  const sequences = new Set<number>();
+  for (const row of rows) {
+    if (row.kind !== "release-fix") continue;
+    const parsed = parseReleaseTranscript(row.transcript ?? "");
+    const sequence = row.releaseSequence ?? (parsed?.kind === "fix" ? parsed.sequence : null);
+    if (sequence !== null) sequences.add(sequence);
+  }
+  if (sequences.size === 0) return [];
+  try {
+    return await db.publication.findMany({
+      where: { sequence: { in: [...sequences] } },
+      select: { repositoryFullName: true, sequence: true, pullRequestNumber: true },
+    });
+  } catch (error) {
+    console.error("[session-usage] release identities failed", error);
+    return [];
+  }
+}
+
+/**
  * 公開PRの行へ、含まれるIssueの実装の使用量と題名を詰める（#6334）。
  * **期間で切らない**——実装は公開より前で、期間の外にあることが多い。
  */
 async function fillReleaseIssues(
   rows: UsageIssue[],
   resolveRepositoryName: ((name: string) => string) | null,
+  scope: UsageRepositoryScope,
 ): Promise<void> {
   const releaseRows = rows.filter((row) => row.release);
   const numbers = [
@@ -484,7 +523,8 @@ async function fillReleaseIssues(
   if (numbers.length === 0) return;
 
   const sums = await db.sessionUsage.groupBy({
-    by: ["repository", "issueNumber"],
+    // Actionsの行はownerが実行URLにしか無いので、URLごとに分けて受け取る
+    by: ["repository", "issueNumber", "runUrl"],
     where: { issueNumber: { in: numbers }, kind: { notIn: ["release-review", "release-fix"] } },
     _sum: { costUsd: true },
   });
@@ -492,6 +532,11 @@ async function fillReleaseIssues(
   for (const sum of sums) {
     if (!sum.repository) continue;
     const name = resolveRepositoryName ? resolveRepositoryName(sum.repository) : sum.repository;
+    // ownerまで特定でき、公開行と同じリポジトリの記録だけを足す
+    const repository = scope.repositoryByName.get(name);
+    if (!repository || scope.identify({ repository: name, runUrl: sum.runUrl }) !== repository.fullName) {
+      continue;
+    }
     const key = `${name}#${sum.issueNumber}`;
     costs.set(key, (costs.get(key) ?? 0) + (sum._sum.costUsd ?? 0));
   }
@@ -506,7 +551,7 @@ async function fillReleaseIssues(
       included,
     })),
   );
-  await resolveIssueTitles(targets);
+  await resolveIssueTitles(targets, scope);
   for (const target of targets) target.included.title = target.title;
 }
 
@@ -539,7 +584,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (request.nextUrl.searchParams.get("current") === "1") {
-    return getCurrentOnly();
+    return getCurrentOnly(userId);
   }
   if (request.nextUrl.searchParams.get("plan") === "1") {
     return getPlanOnly();
@@ -571,13 +616,22 @@ export async function GET(request: NextRequest) {
 
   // 改名前の行を現在の名前へ寄せる（#3613）。失敗しても集計は旧名のまま出す。
   const resolveRepositoryName = await loadRepositoryNameResolver().catch(() => null);
-  const releaseRecords = await loadReleaseRecords();
-  const entries = rows.map((row) => {
-    const entry = attributeReleaseEntry(toEntry(row), row.transcript, releaseRecords);
-    return resolveRepositoryName && entry.repository
+  const scope = await loadUsageRepositoryScope(userId, resolveRepositoryName);
+  const releaseRecords = await loadReleaseRecords(scope);
+  const releaseIdentities = await loadReleaseIdentities(rows);
+  const resolved = (entry: SessionUsageEntry) =>
+    resolveRepositoryName && entry.repository
       ? { ...entry, repository: resolveRepositoryName(entry.repository) }
       : entry;
+  const attributed = rows.map((row) => {
+    const raw = toEntry(row);
+    const entry = attributeReleaseEntry(raw, row, releaseIdentities, scope.label);
+    return { raw: resolved(raw), entry: entry && resolved(entry) };
   });
+  // 換算レート用。帰属先を特定できない行も、プラン枠を消費した分には含める
+  const allEntries = attributed.map(({ raw, entry }) => entry ?? raw);
+  // 集計・一覧に出すのは、利用者がアクセスできるリポジトリの行だけ。特定できない自動修正は外す
+  const entries = attributed.flatMap(({ entry }) => (entry && scope.canView(entry) ? [entry] : []));
   // **「いちばん新しい報告」は期間内の行だけで見る。** `rows`は5時間枠のウィンドウぶん
   // 期間の外まで広げて取得しているため、そのまま最大値を取ると期間の意味とずれる。
   const reportedAt = rows.reduce<Date | null>((latest, row) => {
@@ -592,19 +646,20 @@ export async function GET(request: NextRequest) {
     reportedAt: reportedAt?.toISOString() ?? null,
   });
 
-  summary.byIssue = mergeReleaseRows(summary.byIssue, releaseRecords, periodStartMs);
-  await resolveIssueTitles(summary.byIssue);
-  await fillReleaseIssues(summary.byIssue, resolveRepositoryName);
+  summary.byIssue = mergeReleaseRows(summary.byIssue, releaseRecords, periodStartMs, scope.label);
+  await resolveIssueTitles(summary.byIssue, scope);
+  await fillReleaseIssues(summary.byIssue, resolveRepositoryName, scope);
 
   // 5時間枠の実測換算（#2988）。`entries`は取得範囲を広げてあるぶん、期間の外（だがウィンドウ内）
   // の行も含む——`buildQuotaEstimate`・`buildIssueQuotaPercents`はどちらもそれを前提にしている。
-  const quotaEstimate = quotaEstimateOf(fiveHourWindow, entries);
+  // 換算レートはプラン枠全体の消費から出すので、絞り込む前の行を使う
+  const quotaEstimate = quotaEstimateOf(fiveHourWindow, allEntries);
   const quotaPercentByIssueKey = buildIssueQuotaPercents(entries, quotaEstimate);
   for (const issue of summary.byIssue) {
     issue.quotaPercent = quotaPercentByIssueKey.get(sessionUsageIssueKey(issue)) ?? null;
   }
 
-  const currentSessions = await listCurrentSessionUsage(new Date(nowMs), quotaEstimate);
+  const currentSessions = await listCurrentSessionUsage(new Date(nowMs), quotaEstimate, scope);
   const productionReleases = await loadProductionReleases(summary.since, summary.until);
 
   return NextResponse.json(
