@@ -3,6 +3,16 @@
 #
 # **Codex（`ISSUE_DECK_AGENT=codex`）では登録だけして返る**（#3218）。判断はpollerが
 # `codex queue`で次のターンとして届ける。それ以外では、従来どおり判断が出るまでここで待つ。
+#
+# **DeepSeekのセッションもPlan modeの代わりにこれを使う**（#6317）。計画モードに入ると
+# 起動時の`dontAsk`が置き換わり、規則に無い操作が端末の承認待ちになるため。DeepSeekのセッションは
+# 次の2つを使う。
+#
+#   - 計画ファイルの代わりに`-`を渡し、標準入力（ヒアドキュメント）で計画を渡す。`dontAsk`の
+#     セッションは作業ツリーの外へ書けず、作業ツリーの中に書くとコミットに紛れうる
+#   - `SESSION_PLAN_CALL_WAIT_SECONDS`で1回の待ちを区切る。Claude Codeの`Bash`は前面実行を
+#     既定2分・最長10分で打ち切るので、12時間の待ちを1回では持てない。区切りまでに判断が
+#     出なければ終了コード4で返り、`--wait <ID>`で同じ計画の判断を待ち直す（計画は出し直さない）
 
 set -euo pipefail
 
@@ -13,11 +23,14 @@ POLL_GRACE_SECONDS="${SESSION_PLAN_POLL_GRACE_SECONDS:-60}"
 
 usage() {
   cat >&2 <<'EOF'
-Usage: scripts/submit-plan.sh <plan-file>
+Usage: scripts/submit-plan.sh <plan-file | ->
+       scripts/submit-plan.sh --wait <計画のID>
 
-計画をissue-deckへ登録します。Codexでは登録だけして返り、判断は次のターンとして届きます。
-それ以外では画面からの承認または修正を待ちます。
-終了コード: 0=登録（Codex）／承認または修正依頼、3=期限切れ・通信失敗
+計画をissue-deckへ登録します（`-`なら標準入力から読みます）。Codexでは登録だけして返り、
+判断は次のターンとして届きます。それ以外では画面からの承認または修正を待ちます。
+`--wait`は、区切りで返った計画の判断を待ち直します（計画を出し直しません）。
+終了コード: 0=登録（Codex）／承認または修正依頼、3=期限切れ・通信失敗、
+            4=区切り（SESSION_PLAN_CALL_WAIT_SECONDS）までに判断が出なかった
 EOF
 }
 
@@ -30,9 +43,30 @@ case "${ISSUE_DECK_AGENT:-claude}" in
     ;;
 esac
 
-[[ $# -eq 1 ]] || { usage; exit 1; }
-PLAN_FILE="$1"
-[[ -s "$PLAN_FILE" ]] || { echo "Error: 計画ファイルが無いか空です: $PLAN_FILE" >&2; exit 1; }
+CALL_WAIT_SECONDS="${SESSION_PLAN_CALL_WAIT_SECONDS:-}"
+RESUME_REQUEST_ID=""
+PLAN_FILE=""
+if [[ $# -eq 2 && "$1" == "--wait" ]]; then
+  RESUME_REQUEST_ID="$2"
+  [[ "$RESUME_REQUEST_ID" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Error: 計画のIDの形式が違います: $RESUME_REQUEST_ID" >&2; exit 1; }
+elif [[ $# -eq 1 && "$1" != -?* ]]; then
+  PLAN_FILE="$1"
+else
+  usage
+  exit 1
+fi
+if [[ "$PLAN_FILE" == "-" ]]; then
+  # 標準入力の計画は一時ファイルへ移してから、ファイルと同じ経路で送る
+  STDIN_PLAN_FILE="$(mktemp)"
+  trap 'rm -f "$STDIN_PLAN_FILE"' EXIT
+  cat >"$STDIN_PLAN_FILE"
+  PLAN_FILE="$STDIN_PLAN_FILE"
+  [[ -n "$(tr -d '[:space:]' <"$PLAN_FILE")" ]] || { echo "Error: 標準入力の計画が空です" >&2; exit 1; }
+fi
+if [[ -z "$RESUME_REQUEST_ID" ]]; then
+  [[ -s "$PLAN_FILE" ]] || { echo "Error: 計画ファイルが無いか空です: $PLAN_FILE" >&2; exit 1; }
+fi
+[[ -z "$CALL_WAIT_SECONDS" || "$CALL_WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || { echo "Error: SESSION_PLAN_CALL_WAIT_SECONDSは1以上の整数にしてください" >&2; exit 1; }
 [[ "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || { echo "Error: SESSION_PLAN_WAIT_SECONDSは1以上の整数にしてください" >&2; exit 1; }
 [[ "$POLL_INTERVAL" =~ ^[1-9][0-9]*$ ]] || { echo "Error: SESSION_PLAN_POLL_INTERVAL_SECONDSは1以上の整数にしてください" >&2; exit 1; }
 [[ "$POLL_GRACE_SECONDS" =~ ^[0-9]+$ ]] || { echo "Error: SESSION_PLAN_POLL_GRACE_SECONDSは0以上の整数にしてください" >&2; exit 1; }
@@ -186,15 +220,19 @@ handle_decision() {
   esac
 }
 
-if ! RESPONSE="$(build_payload | post_json /api/dispatch/sessions/plan)"; then
-  echo "Error: 計画をissue-deckへ登録できませんでした" >&2
-  exit 3
+if [[ -n "$RESUME_REQUEST_ID" ]]; then
+  REQUEST_ID="$RESUME_REQUEST_ID"
+else
+  if ! RESPONSE="$(build_payload | post_json /api/dispatch/sessions/plan)"; then
+    echo "Error: 計画をissue-deckへ登録できませんでした" >&2
+    exit 3
+  fi
+  REQUEST_ID="$(json_field "$RESPONSE" planRequestId)"
+  [[ "$REQUEST_ID" =~ ^[A-Za-z0-9_-]+$ ]] || {
+    echo "Error: 計画の返事待ちを作れませんでした" >&2
+    exit 3
+  }
 fi
-REQUEST_ID="$(json_field "$RESPONSE" planRequestId)"
-[[ "$REQUEST_ID" =~ ^[A-Za-z0-9_-]+$ ]] || {
-  echo "Error: 計画の返事待ちを作れませんでした" >&2
-  exit 3
-}
 
 # **Codexでは待たない**（#3218）。
 #
@@ -214,10 +252,24 @@ if [[ "${ISSUE_DECK_AGENT:-}" == "codex" ]]; then
   exit 0
 fi
 
-echo "計画をissue-deckへ登録しました。Issue詳細からの承認・修正を待っています。" >&2
+if [[ -n "$RESUME_REQUEST_ID" ]]; then
+  echo "登録済みの計画（ID: $REQUEST_ID）について、Issue詳細からの承認・修正を待っています。" >&2
+else
+  echo "計画をissue-deckへ登録しました。Issue詳細からの承認・修正を待っています。" >&2
+fi
 DEADLINE=$((SECONDS + WAIT_SECONDS))
+# 1回の呼び出しの区切り（#6317）。**ここで返しても返事待ちは解除しない**（`--wait`で待ち直すため）。
+# 全体の期限は登録時に送った`waitSeconds`でissue-deckが持ち、切れれば`EXPIRED`が返る
+CALL_DEADLINE=-1
+[[ -z "$CALL_WAIT_SECONDS" ]] || CALL_DEADLINE=$((SECONDS + CALL_WAIT_SECONDS))
 FAILED_SINCE=-1
 while ((SECONDS < DEADLINE)); do
+  if ((CALL_DEADLINE >= 0 && SECONDS >= CALL_DEADLINE)); then
+    echo "計画はまだ承認も修正もされていません（ID: $REQUEST_ID）。**実装へ進まず、計画を出し直さず**、"
+    echo "次のコマンドを実行して判断を待ち続けてください。"
+    echo "$0 --wait $REQUEST_ID"
+    exit 4
+  fi
   if RESPONSE="$(get_json "/api/dispatch/sessions/plan/decision?id=$REQUEST_ID")"; then
     FAILED_SINCE=-1
     set +e

@@ -78,6 +78,26 @@ function run(env = {}) {
   });
 }
 
+/** 引数と標準入力を指定して走らせる（#6317。DeepSeekのセッションの呼び方） */
+function runWith(args, env = {}, input = "") {
+  return new Promise((resolve) => {
+    const child = execFile("bash", [script, ...args], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        ISSUE_DECK_DISPATCH_ENV: configFile,
+        ISSUE_SESSION_REPOSITORY: "guchi-apps/issue-deck",
+        ISSUE_SESSION_ISSUE_NUMBER: "2545",
+        DISPATCH_HOST_NAME: "test-host",
+        SESSION_PLAN_WAIT_SECONDS: "3",
+        SESSION_PLAN_POLL_INTERVAL_SECONDS: "1",
+        ...env,
+      },
+    }, (error, stdout, stderr) => resolve({ code: error ? (error.code ?? 1) : 0, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+
 // 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
 describe("submit-plan.sh", { timeout: 10_000 }, () => {
   it("計画と対象を送信し、画面の承認を終了コード0で返す", async () => {
@@ -180,6 +200,43 @@ describe("submit-plan.sh", { timeout: 10_000 }, () => {
     });
     expect(result.code).toBe(0);
     expect(requests[0].authorization).toBe("Bearer env-secret");
+  });
+
+  // #6317: DeepSeekのセッションは作業ツリーの外へ書けないので、計画を標準入力で渡す
+  it("`-`なら計画を標準入力から読んで送る", async () => {
+    const result = await runWith(["-"], {}, "## 要約\n\n**標準入力の計画**\n");
+    expect(result.code).toBe(0);
+    expect(JSON.parse(requests[0].body)).toMatchObject({ plan: "## 要約\n\n**標準入力の計画**\n" });
+  });
+
+  it("標準入力の計画が空なら送らない", async () => {
+    const result = await runWith(["-"], {}, "  \n");
+    expect(result.code).toBe(1);
+    expect(requests).toHaveLength(0);
+  });
+
+  // #6317: Claude Codeの前面`Bash`は最長10分で打ち切られるので、1回の待ちを区切って待ち直させる
+  it("区切りまでに判断が出なければ、返事待ちを解除せず待ち直しのコマンドを出して終了コード4で返る", async () => {
+    decisions = [];
+    const result = await runWith([planFile], { SESSION_PLAN_CALL_WAIT_SECONDS: "1", SESSION_PLAN_WAIT_SECONDS: "60" });
+    expect(result.code).toBe(4);
+    expect(result.stdout).toContain(`${script} --wait request-1`);
+    expect(requests.some((request) => request.method === "POST" && request.url.endsWith("/decision"))).toBe(false);
+    expect(requests.some((request) => request.url.endsWith("/delivery"))).toBe(false);
+  });
+
+  it("`--wait`は計画を登録し直さず、同じIDの判断を待つ", async () => {
+    const result = await runWith(["--wait", "request-1"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("承認されました");
+    expect(requests.some((request) => request.url === "/api/dispatch/sessions/plan")).toBe(false);
+    expect(requests[0].url).toBe("/api/dispatch/sessions/plan/decision?id=request-1");
+  });
+
+  it("`--wait`のIDが不正なら問い合わせない", async () => {
+    const result = await runWith(["--wait", "a/b"]);
+    expect(result.code).toBe(1);
+    expect(requests).toHaveLength(0);
   });
 
   it("宛先も鍵も見つからなければ送信しない", async () => {

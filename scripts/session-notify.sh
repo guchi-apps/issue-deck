@@ -808,6 +808,11 @@ def mcp_html_publish(name, given):
 ISSUE_ARTIFACT_COMMAND = re.compile(r"(^|[\s/])(issue|codex)-artifact\.sh(\s|$)")
 ISSUE_ARTIFACT_URL = re.compile(r"https?://[^\s\"']+/artifacts/[A-Za-z0-9_-]+")
 
+# `submit-plan.sh`での計画の提示（#6317。DeepSeekのセッションはPlan modeを使わない）と、
+# 承認されたときにだけ出る1行。修正依頼・区切りでの返り（終了コード4）は承認ではない
+SUBMIT_PLAN_COMMAND = re.compile(r"(^|[\s/])submit-plan\.sh(\s|$)")
+SUBMIT_PLAN_APPROVED = "計画がissue-deckの画面で承認されました"
+
 
 def satisfied_gates():
     """同じworktreeの転記から、計画の承認とアーティファクトの公開を探す。"""
@@ -818,6 +823,7 @@ def satisfied_gates():
     files = sorted(glob.glob(os.path.join(os.path.dirname(transcript), "*.jsonl")), key=os.path.getmtime, reverse=True)
     for path in files[:30]:
         plan_ids, artifact_ids, mcp_artifact_ids, script_artifact_ids = set(), set(), set(), set()
+        submit_plan_ids = set()
         try:
             handle = open(path, encoding="utf-8", errors="replace")
         except OSError:
@@ -831,6 +837,7 @@ def satisfied_gates():
                     and "Artifact" not in line
                     and "claude-artifacts" not in line
                     and "-artifact.sh" not in line
+                    and "submit-plan.sh" not in line
                     and "tool_result" not in line
                 ):
                     continue
@@ -863,8 +870,14 @@ def satisfied_gates():
                             mcp_artifact_ids.add(block.get("id"))
                         elif name == "Bash" and ISSUE_ARTIFACT_COMMAND.search(str(given.get("command") or "")):
                             script_artifact_ids.add(block.get("id"))
+                        elif name == "Bash" and SUBMIT_PLAN_COMMAND.search(str(given.get("command") or "")):
+                            submit_plan_ids.add(block.get("id"))
                     elif block.get("type") == "tool_result" and not block.get("is_error"):
                         if block.get("tool_use_id") in plan_ids:
+                            found.add("plan")
+                        if block.get("tool_use_id") in submit_plan_ids and SUBMIT_PLAN_APPROVED in json.dumps(
+                            block.get("content"), ensure_ascii=False
+                        ):
                             found.add("plan")
                         if block.get("tool_use_id") in artifact_ids:
                             found.add("artifact")
@@ -914,10 +927,17 @@ if "artifact" in missing:
         "`scripts/lib/issue-artifact.sh <HTMLファイル>`でIssueDeckへ登録してください（claude.aiの`Artifact`ツールは使いません。#5237）。"
     )
 if "plan" in missing:
-    reasons.append(
-        "このIssueには`21.plan-required`（計画を立案）が付いていますが、計画がまだ承認されていません。"
-        "実装の前に`EnterPlanMode`でPlan modeに入り、計画を`ExitPlanMode`で提示して承認を得てください。"
-    )
+    if os.environ.get("ISSUE_DECK_PLAN_VIA") == "submit-plan":
+        # DeepSeekのセッション（#6317）。Plan modeは使わせていない
+        reasons.append(
+            "このIssueには`21.plan-required`（計画を立案）が付いていますが、計画がまだ承認されていません。"
+            "実装の前に、指示ファイルのとおり`submit-plan.sh`で計画を提示して承認を得てください（Plan modeは使いません）。"
+        )
+    else:
+        reasons.append(
+            "このIssueには`21.plan-required`（計画を立案）が付いていますが、計画がまだ承認されていません。"
+            "実装の前に`EnterPlanMode`でPlan modeに入り、計画を`ExitPlanMode`で提示して承認を得てください。"
+        )
 reasons.append(
     "提示と承認が済むまで、worktree内のファイル変更と`git commit`・`git push`・`gh pr create`はこのフックが止めます。"
     "承認済みなのにこの拒否が出る場合は、ユーザーにIssueから該当ラベルを外してもらってください。"

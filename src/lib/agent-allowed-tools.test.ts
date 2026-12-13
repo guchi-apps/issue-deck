@@ -351,7 +351,20 @@ describe("agent_deepseek_allowed_tools", () => {
       "Bash(npm run build:*)",
       "Bash(scripts/wait-plan-review.sh 42)",
       "Bash(/opt/issue-deck/scripts/wait-plan-review.sh 42 --repo owner/repo)",
+      "Bash(/opt/issue-deck/scripts/submit-plan.sh:*)",
     ]);
+  });
+
+  // #6317: 作業ツリーの`scripts/`はこのセッションが書き換えられるので、相対パスでは計画の提示を通さない
+  it("計画の提示はissue-deckのスクリプトの絶対パスだけを通す", () => {
+    for (const dir of ["", "relative", "/opt/a b", "/opt/*"]) {
+      expect(deepseekAllowedTools("42", "issue-42", "owner/repo", dir, "/home/u/wt"), dir).not.toContain(
+        "submit-plan.sh",
+      );
+    }
+    expect(deepseekAllowedTools("42", "issue-42", "", "/opt/s", "/home/u/wt")).toContain(
+      "Bash(/opt/s/submit-plan.sh:*)",
+    );
   });
 
   it("他のセッションが使う基本の規則には入らない", () => {

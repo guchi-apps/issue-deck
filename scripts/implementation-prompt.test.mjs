@@ -216,6 +216,21 @@ describe("実装プロンプトの生成", () => {
     }
   });
 
+  // #6317: 計画モードに入ると`dontAsk`が置き換わり承認待ちになるので、DeepSeekはPlan modeを使わない
+  it("DeepSeekでは計画をPlan modeでなく`submit-plan.sh`の標準入力で出すよう書く", () => {
+    for (const renderPrompt of [render, renderGeneric]) {
+      const prompt = renderPrompt("claude", ["21.plan-required"], "deepseek-flash");
+      expect(prompt).toContain(`${scriptsDir}/submit-plan.sh - <<'EOF'`);
+      expect(prompt).toContain("submit-plan.sh --wait <ID>");
+      expect(prompt).toContain("**Plan modeを使わずに**");
+      expect(prompt).not.toContain("実装前にPlan modeで");
+      expect(prompt).not.toContain("Plan modeの`ExitPlanMode`で計画を提示した場合");
+      expect(prompt).not.toMatch(/\{\{[A-Z_]+\}\}/);
+      // 計画が要らないIssueでは案内しない
+      expect(renderPrompt("claude", [], "deepseek-flash")).not.toContain("submit-plan.sh");
+    }
+  });
+
   it("どちらのエージェントでも未置換のプレースホルダを残さない", () => {
     for (const agent of ["claude", "codex"]) {
       expect(render(agent)).not.toMatch(/\{\{[A-Z_]+\}\}/);
