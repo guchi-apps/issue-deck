@@ -209,6 +209,25 @@ describe("submit-plan.sh", { timeout: 10_000 }, () => {
     expect(JSON.parse(requests[0].body)).toMatchObject({ plan: "## 要約\n\n**標準入力の計画**\n" });
   });
 
+  it("標準入力限定のセッションでは、ファイル引数もファイルのリダイレクトも送らない", async () => {
+    const env = { ISSUE_DECK_PLAN_STDIN_ONLY: "1" };
+    const byArgument = await runWith([planFile], env);
+    const byRedirect = await new Promise((resolve) => {
+      execFile("bash", ["-c", 'exec bash "$0" - <"$1"', script, planFile], {
+        cwd: repoRoot,
+        env: { ...process.env, ISSUE_DECK_DISPATCH_ENV: configFile, ...env },
+      }, (error) => resolve({ code: error ? (error.code ?? 1) : 0 }));
+    });
+    expect([byArgument.code, byRedirect.code]).toEqual([1, 1]);
+    expect(requests).toHaveLength(0);
+  });
+
+  it("標準入力限定のセッションでも、標準入力の計画は送る", async () => {
+    const result = await runWith(["-"], { ISSUE_DECK_PLAN_STDIN_ONLY: "1" }, "## 要約\n");
+    expect(result.code).toBe(0);
+    expect(JSON.parse(requests[0].body)).toMatchObject({ plan: "## 要約\n" });
+  });
+
   it("標準入力の計画が空なら送らない", async () => {
     const result = await runWith(["-"], {}, "  \n");
     expect(result.code).toBe(1);

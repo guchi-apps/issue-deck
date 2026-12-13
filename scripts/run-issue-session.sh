@@ -968,6 +968,16 @@ elif [[ -x "$NOTIFY_SCRIPT" ]]; then
     HOOK_PERMISSIONS_JSON+=$'\n'"$(deepseek_session_settings_fields "$PWD")"
     HOOK_PERMISSIONS_JSON="${HOOK_PERMISSIONS_JSON#$'\n'}"
   fi
+  # DeepSeekのセッションは環境変数にAPIキーを持つので、シェルの展開を含むコマンドを拒否する
+  # （引用符なしのヒアドキュメントで公開の本文へ値が出ないようにする。docs/deepseek.md）
+  DEEPSEEK_GUARD_HOOK_ENTRY=""
+  if [[ -n "$DEEPSEEK_MODEL" ]]; then
+    DEEPSEEK_GUARD_HOOK_ENTRY=",
+      {
+        \"matcher\": \"Bash|Monitor\",
+        \"hooks\": [{ \"type\": \"command\", \"command\": \"python3 '$SCRIPT_DIR/deepseek-bash-guard-hook.py'\" }]
+      }"
+  fi
   cat >"$HOOK_SETTINGS_FILE" <<JSON
 {
 ${HOOK_PERMISSIONS_JSON:+$HOOK_PERMISSIONS_JSON
@@ -986,7 +996,7 @@ ${HOOK_PERMISSIONS_JSON:+$HOOK_PERMISSIONS_JSON
       {
         "matcher": "Bash",
         "hooks": [{ "type": "command", "command": "$GATE_HOOK_COMMAND" }]
-      }$GATE_HOOK_ENTRY
+      }$GATE_HOOK_ENTRY$DEEPSEEK_GUARD_HOOK_ENTRY
     ],
     "PostToolUse": [
       { "hooks": [{ "type": "command", "command": "$HOOK_COMMAND" }] }

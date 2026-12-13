@@ -198,7 +198,7 @@ DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を�
 | `git commit` | 前方一致 |
 | `pnpm typecheck`・`npm test`・`npm run typecheck`・`npm run lint`・`npm run build` | 前方一致 |
 | `wait-plan-review.sh` | 担当Issueの番号まで完全一致 |
-| `submit-plan.sh` | issue-deckのスクリプトの絶対パスだけ（作業ツリーの`scripts/`は`Edit`で書き換えられるので相対は入れない）。標準入力（`-`）と`--wait`を通すため前方一致 |
+| `submit-plan.sh` | issue-deckのスクリプトの絶対パスだけ（作業ツリーの`scripts/`は`Edit`で書き換えられるので相対は入れない）。通すのは標準入力（`-`）と`--wait`の2つの形だけ。ファイル引数と`< ファイル`は`submit-plan.sh`も断る（`ISSUE_DECK_PLAN_STDIN_ONLY`。任意のファイルを公開Issueへ送れないようにする） |
 
 規則を足すだけ（`auto`のまま）では足りなかった。通し確認で、モデルが`node --test --test-reporter=dot`や
 `git --no-pager diff`のように少し違う形で呼び、そのたびに止まった。承認待ちの直前に`PermissionRequest`フックで
@@ -224,6 +224,18 @@ DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を�
   - 計画・デザインの関門（`session-notify.sh`の`enforce_required_gates`）は、`submit-plan.sh`の結果に
     承認の1行が出ていれば計画を提示済みとみなす。差し戻しの文面も`submit-plan.sh`を案内する
 - **コミットとpushは安全確認なしで進むので、防御はPRの後段（自動レビュー・自動マージ不可カテゴリ）が持つ。**
+
+### シェルの展開を含むコマンドは拒否する
+
+セッションの環境変数にはDeepSeekのAPIキー（`ANTHROPIC_AUTH_TOKEN`）があり、コミット・Issueコメント・計画の本文は
+公開リポジトリへ出る。引用符なしのヒアドキュメント（`<<EOF`）や二重引用符の中の`$VAR`は、受け取るコマンドが
+動く前にシェルが値へ置き換えるので、`submit-plan.sh`側の検査では防げない。そこでDeepSeekのセッションには
+`PreToolUse`フック`scripts/deepseek-bash-guard-hook.py`を足し、単一引用符と引用符付きヒアドキュメント（`<<'EOF'`）の
+外に`$`・バッククォートがあるコマンドと、区切り語を引用符で囲まないヒアドキュメントを拒否する。
+
+**Claude Codeの許可判定が引用符なしヒアドキュメント内の展開を拒否するかは、実測していない**（#6313の
+「ヒアドキュメント」は`<<'EOF'`の形）。このフックは許可規則の照合結果に関係なく拒否するためのもの。
+判定の拒否・通過は架空の値で`scripts/deepseek-bash-guard-hook.test.mjs`に置いてある。
 
 ### 確かめ方
 

@@ -150,4 +150,6 @@ deepseek_session_export_env() {
   export BASH_DEFAULT_TIMEOUT_MS=600000
   export BASH_MAX_TIMEOUT_MS=600000
   export SESSION_PLAN_CALL_WAIT_SECONDS=540
+  # 計画にファイルを指定させない（公開Issueへ任意のファイルを送れないようにする）
+  export ISSUE_DECK_PLAN_STDIN_ONLY=1
 }
