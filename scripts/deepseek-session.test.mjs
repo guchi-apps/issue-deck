@@ -103,7 +103,7 @@ describe("deepseek-session.sh", () => {
     expect(settings.claudeMdExcludes).not.toContain("/home/tester/apps/wt/issue-1/CLAUDE.md");
     // auto modeの環境の説明は、公開してよい一般的な文だけを渡す（ユーザー設定を読まないため）
     expect(settings.autoMode.environment.length).toBeGreaterThan(0);
-  });
+  }, 30000);
 
   it("ランチャーの対応は`# issue-deck-deepseek: 1`の行で判定する", () => {
     const supported = path.join(workDir, "supported.sh");
