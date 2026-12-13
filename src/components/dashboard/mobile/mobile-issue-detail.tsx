@@ -808,7 +808,7 @@ export function MobileIssueDetail({
     // 本文・コメントの中のclaude.aiリンクもプレビューへ差し替えるので、詳細の全体を包む（#2154）
     <ArtifactPreviewProvider artifacts={artifacts}>
     <div className="relative flex h-full flex-col overflow-hidden" {...swipeBackHandlers}>
-      <header className="flex shrink-0 items-center gap-3 border-b p-4">
+      <header className="flex shrink-0 items-center gap-3 border-b py-4 pr-2 pl-4">
         <button
           type="button"
           onClick={onBack}

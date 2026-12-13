@@ -136,7 +136,7 @@ export function MobileReposScreen({
         <MobileDispatchStatusButton />
         {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
         <MobileNotificationButton />
-          <MobileSettingsButton />
+        <MobileSettingsButton />
       </header>
 
       <div className="shrink-0 p-4">

@@ -3711,7 +3711,7 @@ export function BranchFlowView({
         </div>
         {/* 見出しと同じ段に置く（#1638）。実行状況はどの画面でも1段目の右端で揃える */}
         {headerActions && (
-          <div className="order-2 flex shrink-0 items-center gap-2 py-2 pr-2 md:contents">
+          <div className="order-2 flex shrink-0 items-center gap-1 py-2 pr-2 md:contents">
             {headerActions}
           </div>
         )}

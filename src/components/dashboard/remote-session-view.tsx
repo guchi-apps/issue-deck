@@ -217,7 +217,7 @@ export function RemoteSessionView({
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold" aria-hidden={hideHeader || undefined}>
           リモートセッション
         </h1>
-        {headerActions}
+        {headerActions && <div className="flex shrink-0 items-center gap-1">{headerActions}</div>}
       </header>
 
       {/* 届くまでの一覧は仮の内容なので、長引いたら確定前だと分かるようにする（#5846） */}

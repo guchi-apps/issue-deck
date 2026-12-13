@@ -42,7 +42,7 @@ export function MobileUsageScreen({
 }) {
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center gap-2 border-b py-2 pr-2 pl-2">
+      <header className="flex shrink-0 items-center gap-1 border-b py-2 pr-2 pl-2">
         <Button variant="ghost" size="icon" onClick={onBack} aria-label="戻る">
           <ArrowLeft className="size-5" />
         </Button>
@@ -50,7 +50,7 @@ export function MobileUsageScreen({
         <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />
         <MobileNotificationButton />
-          <MobileSettingsButton />
+        <MobileSettingsButton />
       </header>
 
       {/* ボトムナビぶんの余白を最後に足す（他のスマホ画面と同じ`--mobile-nav-space`） */}

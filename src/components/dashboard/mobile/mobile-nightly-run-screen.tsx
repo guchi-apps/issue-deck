@@ -26,7 +26,7 @@ export function MobileNightlyRunScreen({
 }) {
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center gap-2 border-b py-2 pr-2 pl-4">
+      <header className="flex shrink-0 items-center gap-1 border-b py-2 pr-2 pl-4">
         <button
           type="button"
           onClick={onBack}
@@ -39,7 +39,7 @@ export function MobileNightlyRunScreen({
         <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />
         <MobileNotificationButton />
-          <MobileSettingsButton />
+        <MobileSettingsButton />
       </header>
 
       <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-(--mobile-nav-space)">
