@@ -272,6 +272,48 @@ if [[ "$PREPARE_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
+# --- DeepSeekでの実行（#6290。docs/deepseek.md）--------------------------------
+# 公開リポジトリのレビューをDeepSeekで実行する設定のとき、pollerが`ISSUE_DECK_DEEPSEEK_MODEL`を渡す
+# （`ISSUE_DECK_CLAUDE_MODEL`は戻し先として残っている）。公開を確かめ直して鍵を受け取れたときだけ
+# DeepSeekで動かし、確かめられなければClaudeの従来モデルで実行する。鍵の取得の失敗はエラーにする。
+DEEPSEEK_MODEL=""
+DEEPSEEK_KEY_DIR=""
+# 鍵はセッションのランナーが使い終わったら消す。セッションを立てずに終わったときはここで消す
+DEEPSEEK_SESSION_STARTED=0
+trap 'rm -f "${FLEET_STATUS_FILE:-}"; [[ "$DEEPSEEK_SESSION_STARTED" -eq 1 || -z "$DEEPSEEK_KEY_DIR" ]] || rm -rf "$DEEPSEEK_KEY_DIR"' EXIT
+if [[ "$AGENT_CLI_KIND" == "claude" && -n "${ISSUE_DECK_DEEPSEEK_MODEL:-}" ]]; then
+  # shellcheck source=scripts/lib/deepseek-review.sh
+  source "$SCRIPT_DIR/lib/deepseek-review.sh"
+  deepseek_rc=0
+  deepseek_review_prepare "$ISSUE_DECK_DEEPSEEK_MODEL" "$FULL_NAME" || deepseek_rc=$?
+  case "$deepseek_rc" in
+    0)
+      DEEPSEEK_MODEL="$ISSUE_DECK_DEEPSEEK_MODEL"
+      DEEPSEEK_KEY_DIR="$DEEPSEEK_REVIEW_KEY_DIR"
+      ;;
+    2) echo "情報: DeepSeekでは実行せず、Claudeの従来モデルで実行します（$DEEPSEEK_REVIEW_REASON）。" ;;
+    *)
+      echo "Error: DeepSeekで実行できませんでした: $DEEPSEEK_REVIEW_REASON" >&2
+      exit 1
+      ;;
+  esac
+fi
+if [[ -n "$DEEPSEEK_MODEL" ]]; then
+  # モデルに`gh`を持たせないので、Issueの本文とコメントはここで取得してプロンプトへ入れる
+  DEEPSEEK_SUPPLEMENT="$LAUNCHER_SCRIPTS_DIR/prompts/deepseek-review-supplement.md"
+  [[ -f "$DEEPSEEK_SUPPLEMENT" ]] || DEEPSEEK_SUPPLEMENT="$SCRIPT_DIR/prompts/deepseek-review-supplement.md"
+  if ! ISSUE_TEXT="$(gh issue view "$ISSUE_NUMBER" --repo "$FULL_NAME" --comments 2>/dev/null)" ||
+    [[ ! -f "$DEEPSEEK_SUPPLEMENT" ]]; then
+    rm -rf "$DEEPSEEK_KEY_DIR"
+    echo "Error: DeepSeek用のプロンプト（補足・Issueの本文）を用意できませんでした。" >&2
+    exit 1
+  fi
+  {
+    cat "$DEEPSEEK_SUPPLEMENT"
+    printf '\n## Issueの本文とコメント（%s#%s）\n\n```text\n%s\n```\n' "$FULL_NAME" "$ISSUE_NUMBER" "$ISSUE_TEXT"
+  } >>"$PROMPT_FILE"
+fi
+
 # --- セッションの起動 ---------------------------------------------------------
 # Claude Codeでは、許可するツールをActionsの計画レビュー（reusable-issue-dispatch.ymlの
 # 「Claude Code（計画レビュー）」）と揃える。`gh pr merge`・`gh pr edit`（G2との兼務＝自己承認）と
@@ -334,16 +376,24 @@ fi
 case "$AGENT_CLI_KIND" in
 claude)
   claude_export_max_retries
-  # 月次APIクレジットを先に使う（#5932）。途中で残高が尽きても、指摘が投稿済みなら再実行・再開しない（#6277）
-  CREDIT_JQ="$(printf '.[] | select((.body | contains("<!-- supervisor:plan-review -->")) and .created_at >= "%s") | .id' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
-  CREDIT_RETRY_CHECK="$(printf 'found="$(gh api --paginate %q --jq %q)" && [ -z "$found" ]' \
-    "repos/$OWNER/$REPO/issues/$ISSUE_NUMBER/comments?per_page=100" "$CREDIT_JQ")"
-  SESSION_CMD="$(printf 'set -o pipefail; cd %q && cat %q | CLAUDE_CODE_MAX_RETRIES=%q CLAUDE_CREDIT_BEFORE_RETRY=%q CLAUDE_CREDIT_BEFORE_RESUME=%q %s%q' \
-    "$WORKDIR" "$PROMPT_FILE" "$CLAUDE_CODE_MAX_RETRIES" "$CREDIT_RETRY_CHECK" "$CREDIT_RETRY_CHECK" "$RUNNER" "$SCRIPT_DIR/claude-credit-run.sh")"
-  for arg in "${CLAUDE_ARGS[@]}"; do
-    SESSION_CMD+=" $(printf '%q' "$arg")"
-  done
+  if [[ -n "$DEEPSEEK_MODEL" ]]; then
+    # DeepSeekは`claude-credit-run.sh`を通さない（クレジット用キーをDeepSeekへ渡さないため）。
+    # 投稿・鍵の後始末はランナーが行う（`timeout`もランナーが被せる）
+    SESSION_CMD="$(printf 'set -o pipefail; cd %q && CLAUDE_CODE_MAX_RETRIES=%q bash %q --repo %q --issue %q --prompt %q --timeout %q --model %q --key-dir %q' \
+      "$WORKDIR" "$CLAUDE_CODE_MAX_RETRIES" "$SCRIPT_DIR/run-deepseek-plan-review.sh" "$FULL_NAME" "$ISSUE_NUMBER" \
+      "$PROMPT_FILE" "$PLAN_REVIEW_TIMEOUT" "$DEEPSEEK_MODEL" "$DEEPSEEK_KEY_DIR")"
+  else
+    # 月次APIクレジットを先に使う（#5932）。途中で残高が尽きても、指摘が投稿済みなら再実行・再開しない（#6277）
+    CREDIT_JQ="$(printf '.[] | select((.body | contains("<!-- supervisor:plan-review -->")) and .created_at >= "%s") | .id' \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
+    CREDIT_RETRY_CHECK="$(printf 'found="$(gh api --paginate %q --jq %q)" && [ -z "$found" ]' \
+      "repos/$OWNER/$REPO/issues/$ISSUE_NUMBER/comments?per_page=100" "$CREDIT_JQ")"
+    SESSION_CMD="$(printf 'set -o pipefail; cd %q && cat %q | CLAUDE_CODE_MAX_RETRIES=%q CLAUDE_CREDIT_BEFORE_RETRY=%q CLAUDE_CREDIT_BEFORE_RESUME=%q %s%q' \
+      "$WORKDIR" "$PROMPT_FILE" "$CLAUDE_CODE_MAX_RETRIES" "$CREDIT_RETRY_CHECK" "$CREDIT_RETRY_CHECK" "$RUNNER" "$SCRIPT_DIR/claude-credit-run.sh")"
+    for arg in "${CLAUDE_ARGS[@]}"; do
+      SESSION_CMD+=" $(printf '%q' "$arg")"
+    done
+  fi
   ;;
 codex)
   # `codex exec`は標準入力の`-`でプロンプトを受け取る。G1の成果物である`gh issue comment`には
@@ -403,6 +453,7 @@ if ! tmux new-session -d -s "$SESSION_NAME" -c "$WORKDIR" "bash -lc $(printf '%q
   echo "Error: tmuxセッション「$SESSION_NAME」の起動に失敗しました。" >&2
   exit 1
 fi
+DEEPSEEK_SESSION_STARTED=1
 
 # 異常終了時だけペインを残す。**正常に終わったらセッションごと消える**のが期待する動きで、
 # 残るのは失敗したときの手掛かりとして読むため。
