@@ -113,6 +113,17 @@ export function resolveModelRate(model: string | null | undefined): ModelRate | 
 }
 
 const HAIKU_MODEL_ID = "claude-haiku-5-5";
+/** 割増分を分けて数えるための行名の末尾。単価を引くためだけの名前で、実在するモデルIDではない */
+const LONG_PROMPT_SUFFIX = "-long-prompt";
+
+/**
+ * 集計の行名を、実在するモデルIDへ戻す。issue-deckの外へ使用量を出すときに使う（#6330）。
+ * 課金先の印（`api-credit/`）と割増の印（`-long-prompt`）はどちらも金額の換算用なので外す。
+ */
+export function baseModelId(model: string): string {
+  const bare = stripApiCreditPrefix(model);
+  return bare === `${HAIKU_MODEL_ID}${LONG_PROMPT_SUFFIX}` ? HAIKU_MODEL_ID : bare;
+}
 /** 入力（キャッシュ読み書きを含む）がこれを超えるリクエストは、全項目が割増になる */
 const HAIKU_LONG_PROMPT_TOKENS = 100_000;
 
@@ -128,7 +139,7 @@ export function pricingModelName(model: string, tokens: ModelTokenCounts): strin
   const prompt = tokens.inputTokens + tokens.cacheReadTokens + tokens.cacheCreationTokens;
   if (prompt <= HAIKU_LONG_PROMPT_TOKENS) return model;
   const prefix = isApiCreditModel(model) ? API_CREDIT_MODEL_PREFIX : "";
-  return `${prefix}${HAIKU_MODEL_ID}-long-prompt`;
+  return `${prefix}${HAIKU_MODEL_ID}${LONG_PROMPT_SUFFIX}`;
 }
 
 /** 概算コストの入力。`usage`が返す実測のトークン数をそのまま渡す */
