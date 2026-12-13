@@ -60,3 +60,25 @@ describe("DeepSeekの鍵の受け渡し（#6290）", () => {
     expect(await (await get("repositories=o/a")).json()).toEqual({ allowed: false, reason: "no_key" });
   });
 });
+
+describe("実装セッション向けの単一リポジトリ指定（#6289）", () => {
+  it("公開なら、レビュー設定が「使わない」でも鍵だけを返す", async () => {
+    loadSetting.mockResolvedValue({ model: "off", targets: [] });
+    const res = await get("repository=o/public");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ key: "sk-test" });
+    expect(isPublic).toHaveBeenCalledWith(["o/public"]);
+  });
+
+  it("非公開は403で、鍵を読まない", async () => {
+    isPublic.mockResolvedValue(false);
+    expect((await get("repository=o/private")).status).toBe(403);
+    expect(readKey).not.toHaveBeenCalled();
+  });
+
+  it("形が不正なら400、鍵が未登録なら503", async () => {
+    expect((await get("repository=not-a-repo")).status).toBe(400);
+    readKey.mockResolvedValue(null);
+    expect((await get("repository=o/public")).status).toBe(503);
+  });
+});

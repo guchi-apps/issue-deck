@@ -1,4 +1,4 @@
-import type { ClaudeModel, CodexLocalModel } from "@/lib/app-settings";
+import type { CodexLocalModel, JobClaudeModel } from "@/lib/app-settings";
 import type { ReviewDeepSeekModel } from "@/lib/review-deepseek";
 import {
   AGENT_IDS,
@@ -605,7 +605,7 @@ export type DispatchJobView = {
    * **画面へ出すために返す。** 起動してからどのモデルで立ったのかが分からないと、
    * 金額の見積りと突き合わせられない。
    */
-  claudeModel: ClaudeModel | null;
+  claudeModel: JobClaudeModel | null;
   /**
    * このIssueだけに使うCodexのモデル（#3192。`kind`が`LAUNCH`・`agent`が`codex`のときだけ）。
    *

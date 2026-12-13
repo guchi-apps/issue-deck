@@ -3,10 +3,10 @@ import { Prisma, type DispatchHost, type DispatchJob } from "@prisma/client";
 import { sortDispatchHosts } from "@/lib/dispatch/host-label";
 import {
   DISPATCH_CONCURRENCY_DEFAULT,
-  parseClaudeModel,
+  parseJobClaudeModel,
   parseCodexLocalModel,
   type ClaudeLocalModel,
-  type ClaudeModel,
+  type JobClaudeModel,
   type CodexLocalModel,
 } from "@/lib/app-settings";
 import type { ModelPickRecord } from "@/lib/claude/model-pick-record";
@@ -203,7 +203,7 @@ function toJobView(
     // DBの値も信用せず、既知の語だけを通す（#2717。未知の語・null はどちらも
     // 「設定の既定に従う」= null になる。`agent`と同じ作法だが、既定へ落とすのではなく
     // **落とし先が「指定なし」**である点だけが違う）
-    claudeModel: parseClaudeModel(job.claudeModel),
+    claudeModel: parseJobClaudeModel(job.claudeModel),
     // 同じ作法（#3192）。既知の語だけを通し、未知の語・nullは「設定の既定に従う」
     codexModel: parseCodexLocalModel(job.codexModel),
     // 既知のDeepSeekモデルだけを通す（#6290。未知の語・nullはDeepSeekを使わない）
@@ -912,7 +912,7 @@ export async function enqueueDispatchJob(params: {
    * 受け付ける引数で、古いpollerに当たった場合はジョブの値が読まれず設定の既定で立つだけ
    * ——選んだのに別のCLIが立つ`agent`と違い、黙って壊れる方向が無い。
    */
-  claudeModel?: ClaudeModel | null;
+  claudeModel?: JobClaudeModel | null;
   /**
    * このIssueだけに使うCodexのモデル（#3192。`agent`が`codex`のときだけ意味がある）。
    * `claudeModel`と同じく**省略・`null`は「設定の既定に従う」**で、ホストの申告では塞がない

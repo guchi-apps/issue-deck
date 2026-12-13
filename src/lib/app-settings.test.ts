@@ -21,6 +21,11 @@ import {
   resolveCodexInitialModel,
   resolveAiExecutionAgent,
   resolveAppAiModel,
+  agentModelColumns,
+  launchModelColumns,
+  parseAgentLocalModel,
+  parseJobClaudeModel,
+  parseLaunchClaudeModel,
 } from "@/lib/app-settings";
 
 describe("parseAutoRetryLimit", () => {
@@ -197,6 +202,31 @@ describe("parseClaudeLocalModelSetting", () => {
     expect(parseClaudeLocalModelSetting("auto")).toBeNull();
     expect(parseClaudeLocalModelSetting("")).toBeNull();
     expect(parseClaudeLocalModelSetting(undefined)).toBeNull();
+  });
+});
+
+// #6289。DeepSeekは「実装を開始」・予約の明示指定でだけ受け付け、共用の許可リストには入れない
+describe("DeepSeekのローカルモデル", () => {
+  it("共用の許可リスト（既定モデル・計画レビュー・一括予約・手作業）では受け付けない", () => {
+    expect(parseClaudeLocalModel("deepseek-v4-pro")).toBeNull();
+    expect(parseClaudeLocalModelSetting("deepseek-flash")).toBeNull();
+    expect(parseAgentLocalModel("claude", "deepseek-v4-pro")).toBeNull();
+    expect(agentModelColumns("claude", "deepseek-v4-pro")).toBeNull();
+  });
+
+  it("起動・予約の明示指定とジョブの列では受け付ける", () => {
+    expect(parseLaunchClaudeModel("deepseek-v4-pro")).toBe("deepseek-v4-pro");
+    expect(parseLaunchClaudeModel("opus")).toBe("opus");
+    expect(parseLaunchClaudeModel("deepseek-unknown")).toBeNull();
+    expect(parseJobClaudeModel("deepseek-flash")).toBe("deepseek-flash");
+    expect(launchModelColumns("claude", "deepseek-flash")).toEqual({
+      claudeModel: "deepseek-flash",
+      codexModel: null,
+    });
+  });
+
+  it("Codexの語としては受け付けない", () => {
+    expect(launchModelColumns("codex", "deepseek-flash")).toBeNull();
   });
 });
 

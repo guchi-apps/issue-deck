@@ -4,7 +4,7 @@ import type { ParentRunBadge } from "@/lib/parent-run/run";
 import { useCallback, useEffect, useState } from "react";
 
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout";
-import type { ClaudeLocalModel, ClaudeModel, CodexLocalModel } from "@/lib/app-settings";
+import type { ClaudeLocalModel, CodexLocalModel, JobClaudeModel } from "@/lib/app-settings";
 import type { ModelPickRecord } from "@/lib/claude/model-pick-record";
 import {
   isActiveDispatchJobStatus,
@@ -306,7 +306,7 @@ export function useDispatchState(enabled: boolean) {
        * **実装セッション（`LAUNCH`）でだけ意味があり、`agent`に合う語（Claudeなら
        * `fable`・`opus`・`sonnet`、Codexなら`CODEX_LOCAL_MODEL_VALUES`）でなければAPIが400で断る。**
        */
-      model?: ClaudeModel | CodexLocalModel | null;
+      model?: JobClaudeModel | CodexLocalModel | null;
       /**
        * 「おまかせ」の判定の記録（#4853）。「実装を開始」ダイアログだけが渡す。
        * 省略・`null`は送らない（記録しない）。`model`を送らない起動ではAPIが読まない。
