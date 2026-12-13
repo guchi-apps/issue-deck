@@ -23,6 +23,7 @@ def find_expansion(command):
     variable = "`$`かバッククォートが、展開される位置にあります"
     pending = []  # 本文をまだ読んでいないヒアドキュメント: (区切り語, <<-か)
     quote = ""
+    escaped_end = -1  # 直前のエスケープが終わる位置。そこの`#`は単語の途中
     i = 0
     while i < len(command):
         char = command[i]
@@ -43,6 +44,7 @@ def find_expansion(command):
             command = command[:i] + command[i + 2 :]
         elif char == "\\":
             i += 2
+            escaped_end = i
         elif char == "'":
             end = command.find("'", i + 1)
             i = len(command) if end < 0 else end + 1
@@ -51,7 +53,7 @@ def find_expansion(command):
             i += 1
         elif char in "$`":
             return variable
-        elif char == "#" and (i == 0 or command[i - 1] in WORD_BREAK):
+        elif char == "#" and (i == 0 or (i != escaped_end and command[i - 1] in WORD_BREAK)):
             end = command.find("\n", i)
             i = len(command) if end < 0 else end
         elif command.startswith("<<<", i):

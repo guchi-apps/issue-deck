@@ -28,6 +28,9 @@ describe("deepseek-bash-guard-hook.py", () => {
     "git commit -F - <\\\n<EOF\n$ANTHROPIC_AUTH_TOKEN\nEOF",
     "# it's a comment\ngit commit -m \"$ANTHROPIC_AUTH_TOKEN\"",
     "git commit -F - <<'EOF'\n本文\nEOF\ngit commit -m \"$ANTHROPIC_AUTH_TOKEN\"",
+    "echo \\ #$ANTHROPIC_AUTH_TOKEN",
+    "echo \\;#$ANTHROPIC_AUTH_TOKEN",
+    "echo \\ \\\n#$ANTHROPIC_AUTH_TOKEN",
   ])("拒否する: %s", (command) => {
     expect(decide(command)).toBe("deny");
   });
@@ -38,6 +41,7 @@ describe("deepseek-bash-guard-hook.py", () => {
     "gh pr create --title '修正' --body-file - <<\"EOF\"\n## $x\nEOF",
     "git log --grep='fix$' --oneline",
     "gh issue view 1 \\\n  --json title",
+    "echo \\  # $HOME はコメント",
   ])("通す: %s", (command) => {
     expect(decide(command)).toBe("pass");
   });
