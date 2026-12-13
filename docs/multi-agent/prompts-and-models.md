@@ -389,11 +389,8 @@ GitHub Actionsのように計画用と補助用には分けない。
 払い出しAPIが`claudeLocalModel`をジョブへ付け、pollerが`ISSUE_DECK_CLAUDE_MODEL`として
 ランチャーへ渡し、`run-issue-session.sh`が`claude --model <値>`へ反映する。
 
-**選べる候補にHaiku・`auto`（CLIの既定）は無い**（#2756・#2776）。ローカルセッションは
-前述のとおりauto mode（`--permission-mode auto`）で起動しており、Haikuはauto modeで
-動作しない（[anthropics/claude-code#43235](https://github.com/anthropics/claude-code/issues/43235)）。
-これは**メインセッションのモデル（`--model`）の制約**で、サブエージェントをHaikuで動かすのは
-問題ない（後掲「サブエージェントは既定でSonnetにする」。#3121）。
+**共用の候補にHaiku・`auto`（CLIの既定）は無い**（#2756・#2776・#6315）。Haikuは
+「実装を開始」と予約で明示指定したときだけ使える（後掲「Haikuは起動専用のモデルとして選べる」）。
 `auto`（`--model`を付けずClaude Code側の設定・アカウントの既定に委ねる方式）は、
 「どのモデルで動くか分からないまま起動できる方式」自体が不要というIssueの要求により外した。
 候補の一覧は`CLAUDE_MODEL_OPTIONS`から`haiku`・`auto`を除いた`CLAUDE_LOCAL_MODEL_OPTIONS`
@@ -401,41 +398,32 @@ GitHub Actionsのように計画用と補助用には分けない。
 足した`CLAUDE_LOCAL_MODEL_SETTING_OPTIONS`。#3106）と、「おまかせ」の判定候補
 （`MODEL_PICK_CANDIDATES`）が参照する。**「実装を開始」ダイアログのモデル欄（次項）は
 `start-implementation-dialog.tsx`の`MODEL_ENTRIES`に直書きしている**。両者は`haiku`・`auto`を
-含まない、という制約だけを共有する。値の検証も`parseClaudeLocalModel`に分け、既存の値が
+含まない、という制約を共有し、ダイアログはHaikuだけを後ろへ足す。値の検証も`parseClaudeLocalModel`に分け、設定の値が
 Haiku・`auto`のままでも既定（Sonnet）へフォールバックする。**GitHub Actions向け
 （`claudeModel`・`claudeModelAssist`）は許可リスト方式でauto modeを使わないため対象外**——
 引き続きHaiku・`auto`を選べる（前掲「使用するモデルの設定」）。
 
-#### auto modeを外してHaikuを使う形は採らない（#3248）
+#### Haikuは起動専用のモデルとして選べる（#6315）
 
-「auto modeが要らない軽い作業ならHaikuでもよいのでは」という案は成り立たない。
-**auto modeを外すと、ファイル編集は通るがBashが1件ずつ承認待ちになる。** ローカルセッションは
-`git add`・`git commit`・`git push`・`gh pr create`・`rg`を使うが、許可リスト
-（[scripts/lib/agent-allowed-tools.sh](../../scripts/lib/agent-allowed-tools.sh)）にあるのは
-読み取りと検証のコマンドだけで、書き込み系は意図的に入れていない。通そうとすると許可リストを
-書き込み系まで広げることになり、**auto modeの権限クラシファイアを外したうえで無条件に通す範囲を
-増やす**という、いちばん避けたい形になる。広げても承認プロンプトは消えない（コマンド置換を含む形は
-静的解析できず規則の対象外。前掲のとおり#2017で実測）。
+直し方が決まっている軽い作業（文言・文書・設定の修正）をHaiku 5.5に任せ、Claudeの利用枠を
+長持ちさせる。**認証・認可やDBに関わる作業には使わない。** サブスクの同じ枠を使うので、枠を使い切った
+後の代替にはならない。
 
-Claude Code 2.1.278（2026-09-21）で実際に確かめた結果は次のとおり。`--print`での1往復に
-Write・Bashを1件ずつ行わせ、結果JSONの`permission_denials`を見た。
-
-| 起動 | Write | Bash（`touch … && git init`） |
-|---|---|---|
-| `--model haiku --permission-mode auto` | 拒否 | — |
-| `--model sonnet --permission-mode auto` | 成功 | — |
-| `--model haiku --permission-mode acceptEdits` | 成功 | 拒否 |
-| `--model haiku --permission-mode dontAsk` | — | 拒否 |
-
-上流の[anthropics/claude-code#43235](https://github.com/anthropics/claude-code/issues/43235)は
-重複としてclose、統合先の
-[#42648](https://github.com/anthropics/claude-code/issues/42648)も無活動でcloseされており、
-**Haikuでauto modeが動かない状態は直っていない。** 直ったかどうかは上の1行目
-（Haiku＋auto modeでWriteが通るか）で確かめられる。
-
-なお**Codexは最も軽いモデル（Luna）を選べる**ため、「実装を開始」ダイアログはCodexが4択・
-Claudeが3択の非対称になっている。Codexは`--ask-for-approval never`で走らせ権限モードの制約が
-無いためで（#2377）、Claude側だけ候補が1つ少ないのはこの章の制約による。
+- **選べるのは「実装を開始」と予約の明示指定だけ**（`LAUNCH_ONLY_CLAUDE_MODEL`・`parseLaunchClaudeModel`）。
+  既定モデル・「おまかせ」・計画レビュー・全体レビュー・手作業セッション・復旧／引き継ぎのメニューには出ない。
+  Haikuのセッションを「セッションを復旧」で起こし直すと、設定の既定モデルになる
+- **用途を絞る理由**: 過去の3件を同じ指示で直させた比較（各1回）で、Sonnet 5.5は3件とも合格か
+  おおむね良好だったが、Haiku 5.5は1件が不合格（不要な列とマイグレーションを足し、発行済みの
+  トークンがすべて使えなくなる変更。当時のテストは通る）、1件が難ありだった
+- **auto modeに対応した。** 以前は`--permission-mode auto`で書き込みが拒否され、候補から外していた
+  （#2756・#3248）。Haiku 5.5は[公式の仕様](https://code.claude.com/docs/en/permission-modes)で対応し、
+  Claude Code 2.1.346で`--model haiku`が`claude-haiku-5-5`に解決されて、書き込みが拒否なしで通ることを
+  確認した。**古いCLIのホストでは拒否されうる**
+- **料金は入力の長さで2段階。** キャッシュ読み書きを含む入力が10万トークンを超えるリクエストは、
+  全項目が5倍になる（[料金表](https://platform.claude.com/docs/en/about-claude/pricing)）。
+  `scripts/lib/session-usage.sh`は応答ごとに、アプリ内AIは呼び出しごと（`pricingModelName`が
+  `claude-haiku-5-5-long-prompt`へ振り分ける）に数える
+- サブエージェント（Explore等）は他のモデルと同じく既定のSonnetのまま
 
 削減効果と品質の両方を見ながら割り当てを調整できるよう、実際のコストは#903のJob Summaryで確認する。
 品質は自動では測れないため、倒すステップは保守的に選び、問題があれば個別に戻す。
@@ -729,9 +717,7 @@ general-purpose）は、メインのモデルに関わらずSonnetで動かす�
   呼び出しの`model`指定を無視させる（呼び出しで`inherit`を指定した場合だけは親を引き継ぐ）
 - **forkは対象外。** forkは常に親のモデルで動く（Claude Codeの仕様）ため、作業を丸ごと委ねる
   用途の品質は変わらない（そもそも実装そのものを委ねることは禁じている。#2896）
-- **既定をHaikuにしない**（#3121）。**Haikuでも動く**——「Haikuはauto modeで動作しない」
-  （前掲「サブPCのClaude Codeモデル」）は**メインセッションのモデル**の制約で、サブエージェントには
-  当てはまらない。Claude Code 2.1.278で`--permission-mode auto`・メインSonnet・
+- **既定をHaikuにしない**（#3121）。**Haikuでも動く**。Claude Code 2.1.278で`--permission-mode auto`・メインSonnet・
   `CLAUDE_CODE_SUBAGENT_MODEL=haiku`＋`_FORCE`としてExploreを起こすと、`claude-haiku-4-5`で
   Bash・Read・Grepが通り、権限モードも`auto`のままだった（#3118の時点ではここを誤って書いていた）。
   確かめたのは読み取り専用のExploreだけで、general-purposeが書き込み系のツールを使うときの挙動は未確認

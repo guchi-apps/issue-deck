@@ -171,7 +171,7 @@ CLIまで替える場合は、計画承認ではなく既存の「別のAIで続
 | | Claude Code | Codex |
 |---|---|---|
 | ジョブの列 | `DispatchJob.claudeModel` | `DispatchJob.codexModel` |
-| ダイアログの候補 | `CLAUDE_LOCAL_MODEL_OPTIONS`（fable・opus・sonnet） | `CODEX_LOCAL_MODEL_VALUES`（astra・sol・terra・luna） |
+| ダイアログの候補 | `CLAUDE_LOCAL_MODEL_OPTIONS`（fable・opus・sonnet）と起動専用のhaiku（#6315） | `CODEX_LOCAL_MODEL_VALUES`（astra・sol・terra・luna） |
 | 設定の値 | `AppSetting.claudeLocalModel`（`pick`あり） | `AppSetting.codexModel`（`pick`あり。旧世代・`auto`も残る） |
 | 払い出しで`pick`のとき | Sonnet | Terra |
 

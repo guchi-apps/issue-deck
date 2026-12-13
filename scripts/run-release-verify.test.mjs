@@ -108,6 +108,18 @@ describe("run-release-verify.sh の最終結果の送信（#5778）", { timeout:
     expect(excerpt).toContain("Tests  1 failed | 10 passed");
   });
 
+  it("切り詰めの境目をまたぐ値も伏せる（#6321）", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "verify-redact-"));
+    const log = path.join(dir, "test.out");
+    const value = "dummyvalue ".repeat(200);
+    writeFileSync(log, ` FAIL  sample.test.mjs password="${value}"\npassword="${value}"\n`);
+    const excerpt = execFileSync("bash", ["-c", `set -euo pipefail; source "${repoRoot}/scripts/run-release-verify.sh"; log_excerpt "${log}"`], {
+      encoding: "utf8",
+    });
+    expect(excerpt).toContain("[除去]");
+    expect(excerpt).not.toContain("dummyvalue");
+  });
+
   it("実行中の報告は再送も記録もしない", () => {
     const r = report({ failTimes: 99, status: "running" });
     expect(r.count).toBe(1);

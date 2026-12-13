@@ -27,7 +27,8 @@ export const CACHE_WRITE_1H_MULTIPLIER = 2.0;
 
 /**
  * モデルID → 単価。AnthropicとOpenAIの公式料金表（2026-11時点）による。
- * 長文の割増料金（Haiku 5.5は10万トークン超、GPTは27.2万超）は持たず、安い側の単価で換算する。
+ * Haiku 5.5の長い入力（10万トークン超）は別名の行で持ち、呼び出し1件ごとに`pricingModelName`で
+ * 振り分ける（#6315）。GPTの長文割増（27.2万超）は持たず、安い側の単価で換算する。
  *
  * 日付サフィックス付きのID（`claude-haiku-4-5-20251001`）は前方一致で拾う（`resolveModelRate`）。
  */
@@ -48,6 +49,7 @@ export const MODEL_RATES: Readonly<Record<string, ModelRate>> = {
   "claude-sonnet-4-6": { input: 3.0, output: 15.0, cacheRead: 0.3 },
   "claude-sonnet-4-5": { input: 3.0, output: 15.0, cacheRead: 0.3 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01 },
+  "claude-haiku-5-5-long-prompt": { input: 0.5, output: 2.5, cacheRead: 0.05 },
   "claude-haiku-4-5": { input: 1.0, output: 5.0, cacheRead: 0.1 },
   "gpt-6.2-astra": { input: 8.0, output: 40.0, cacheRead: 0.4 },
   "gpt-6.2-sol": { input: 2.0, output: 10.0, cacheRead: 0.1 },
@@ -108,6 +110,25 @@ export function resolveModelRate(model: string | null | undefined): ModelRate | 
     if (bestKey === null || key.length > bestKey.length) bestKey = key;
   }
   return bestKey === null ? null : MODEL_RATES[bestKey];
+}
+
+const HAIKU_MODEL_ID = "claude-haiku-5-5";
+/** 入力（キャッシュ読み書きを含む）がこれを超えるリクエストは、全項目が割増になる */
+const HAIKU_LONG_PROMPT_TOKENS = 100_000;
+
+/**
+ * 呼び出し**1件ぶん**のトークン数から、単価を引くモデル名を決める（#6315）。
+ * 合算した後のトークン数を渡してはいけない（短い呼び出しの合計が10万を超える）。
+ *
+ * 日付サフィックス付きのIDも固定の別名へ寄せる（末尾へ足すと前方一致で安い行に当たる）。
+ */
+export function pricingModelName(model: string, tokens: ModelTokenCounts): string {
+  const bare = stripApiCreditPrefix(model);
+  if (bare !== HAIKU_MODEL_ID && !bare.startsWith(`${HAIKU_MODEL_ID}-`)) return model;
+  const prompt = tokens.inputTokens + tokens.cacheReadTokens + tokens.cacheCreationTokens;
+  if (prompt <= HAIKU_LONG_PROMPT_TOKENS) return model;
+  const prefix = isApiCreditModel(model) ? API_CREDIT_MODEL_PREFIX : "";
+  return `${prefix}${HAIKU_MODEL_ID}-long-prompt`;
 }
 
 /** 概算コストの入力。`usage`が返す実測のトークン数をそのまま渡す */

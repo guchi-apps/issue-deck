@@ -117,7 +117,7 @@ set -euo pipefail
 source "${repoRoot}/scripts/run-release-review.sh"
 local_repo_resolve_path() { echo "${dir}/repo"; }
 agent_cli_codex_command() { echo "${dir}/bin/fake-codex"; }
-review_report() { [[ "$1" == running ]] || { echo "$1" > "${dir}/status"; echo "\${3:-}" > "${dir}/result.json"; }; }
+review_report() { if [[ "$1" == running ]]; then echo "$2 $(release_progress_json)" >> "${dir}/running"; else echo "$1" > "${dir}/status"; echo "\${3:-}" > "${dir}/result.json"; fi; }
 main o r 7 ${base} ${head} 1 ${agent} '${claudeModel}' '${codexModel}' '${deepSeekModel}' '${codexFallback}'
 `;
   spawnSync("bash", ["-c", script], {
@@ -884,6 +884,11 @@ describe("DeepSeekへ回せない回の戻し先（#6305）", { timeout: 30_000 
       { claudeModel: "sonnet", deepSeekModel: "deepseek-flash", codexFallback: "gpt-6.1-terra" },
     );
     expect(readFileSync(path.join(dir, "codex-args"), "utf8")).toContain("gpt-6.1-terra");
+    // 実行中の報告も戻し先の担当とモデルを出す（#6321）
+    const sent = readFileSync(path.join(dir, "running"), "utf8");
+    expect(sent).toContain('"executedAgent":"codex"');
+    expect(sent).toContain("codex・gpt-6.1-terra");
+    expect(sent).not.toContain("codex・sonnet");
     expect(existsSync(callLog)).toBe(false);
     expect(result.executedAgent).toBe("codex");
   });

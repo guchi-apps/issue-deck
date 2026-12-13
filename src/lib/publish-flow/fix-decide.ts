@@ -56,10 +56,34 @@ export type AfterChecks =
   | { kind: "fix"; problems: string }
   | { kind: "ask_exhausted"; reason: string; overCost: boolean; canDefer: boolean };
 
+const CHECK_OUTPUT_START = "--- 実行ログの抜粋 ---";
+const CHECK_OUTPUT_END = "--- 実行ログの抜粋ここまで ---";
+
 function describeProblems(results: readonly CheckResult[]): string {
   return results
-    .map((r) => `【${PUBLISH_CHECK_LABELS[r.kind]}】${r.message ?? "失敗しました"}${r.detail ? `\n${r.detail}` : ""}`)
+    .map((r) => {
+      const head = `【${PUBLISH_CHECK_LABELS[r.kind]}】`;
+      const message = r.message ?? "失敗しました";
+      if (r.kind !== "integration") return `${head}${message}${r.detail ? `\n${r.detail}` : ""}`;
+      // 統合ビルドの出力は公開の場へ載せないので、区切って持つ（`withoutCheckOutput`）。文面が無く出力で代えた場合も同じ
+      const [first, ...rest] = message.split("\n");
+      const output = [rest.join("\n"), r.detail ?? ""].filter(Boolean).join("\n");
+      return `${head}${first}${output ? `\n${CHECK_OUTPUT_START}\n${output}\n${CHECK_OUTPUT_END}` : ""}`;
+    })
     .join("\n");
+}
+
+/**
+ * GitHubのIssue・PR本文へ書く前に、統合ビルドの実行ログを省く（#6321）。リポジトリは公開で、伏せ字は
+ * 形の一致でしかないため、サブPCで取った出力は載せない。終わりの区切りが無ければ末尾まで省く。
+ * ログ自身が区切りを含んでも漏れないよう、最後の区切りまでを1つと数える
+ */
+export function withoutCheckOutput(text: string): string {
+  const start = text.indexOf(CHECK_OUTPUT_START);
+  if (start < 0) return text;
+  const end = text.lastIndexOf(CHECK_OUTPUT_END);
+  const tail = end > start ? text.slice(end + CHECK_OUTPUT_END.length) : "";
+  return `${text.slice(0, start)}（実行ログは公開のIssue・PRへ載せないため省きました）${tail}`;
 }
 
 /**

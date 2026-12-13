@@ -166,6 +166,9 @@ PRICES = {
     "deepseek-flash": (0.15, 0.6, 0.003),
 }
 
+# 入力（キャッシュ読み書きを含む）がしきい値を超えるリクエストの単価（#6315）。Haiku 5.5だけ
+LONG_PROMPT_PRICES = {"claude-haiku-5-5": (100_000, (0.5, 2.5, 0.05))}
+
 # キャッシュ書き込みの倍率（入力単価に対して）。TTLで違う（5分1.25倍・1時間2.0倍）。
 CACHE_WRITE_5M = 1.25
 CACHE_WRITE_1H = 2.0
@@ -315,6 +318,14 @@ def price_for(model):
         if model.startswith(known + "-") and (best is None or len(known) > len(best[0])):
             best = (known, price)
     return best[1] if best else None
+
+
+def long_price_for(model, prompt_tokens):
+    """長いリクエストの割増単価。当てはまらなければNone"""
+    for known, (threshold, price) in LONG_PROMPT_PRICES.items():
+        if (model == known or model.startswith(known + "-")) and prompt_tokens > threshold:
+            return price
+    return None
 
 
 def strip_owner(target):
@@ -580,7 +591,8 @@ for raw_path in sys.stdin:
                 "outputCostUsd": 0.0,
             }
             if price:
-                in_price, out_price, read_price = price
+                prompt_tokens = delta["input"] + delta["cacheCreate5m"] + delta["cacheCreate1h"] + delta["cacheRead"]
+                in_price, out_price, read_price = long_price_for(model, prompt_tokens) or price
                 delta["inputCostUsd"] = (
                     delta["input"] * in_price
                     + delta["cacheCreate5m"] * in_price * CACHE_WRITE_5M

@@ -8,6 +8,8 @@
 
 RELEASE_PROGRESS_FILE=""
 RELEASE_PROGRESS_PLAN="[]"
+# ジョブの担当と違う担当で実行している回だけ入れる（DeepSeekの回をCodexへ戻したとき・#6321）。進捗の担当表示に使う
+RELEASE_PROGRESS_EXECUTED_AGENT=""
 
 # release_progress_init <計画のJSON配列>。heartbeatを起こす前に呼ぶ
 release_progress_init() {
@@ -25,10 +27,11 @@ release_progress_set() {
   local step="$1" index="$2" message="$3" command="${4:-}" files="${5:-}"
   [[ -n "$RELEASE_PROGRESS_FILE" ]] || return 0
   jq -nc --arg step "$step" --argjson index "$index" --argjson plan "$RELEASE_PROGRESS_PLAN" \
-    --arg message "$message" --arg command "$command" --arg files "$files" \
+    --arg message "$message" --arg command "$command" --arg files "$files" --arg agent "$RELEASE_PROGRESS_EXECUTED_AGENT" \
     '{message: $message, progress: ({step: $step, index: $index, plan: $plan}
       + (if $command == "" then {} else {command: $command} end)
-      + (if $files == "" then {} else {files: ($files | tonumber)} end))}' \
+      + (if $files == "" then {} else {files: ($files | tonumber)} end)
+      + (if $agent == "" then {} else {executedAgent: $agent} end))}' \
     >"$RELEASE_PROGRESS_FILE" 2>/dev/null || true
 }
 

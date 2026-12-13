@@ -25,8 +25,8 @@ import {
   NEXT_WINDOW_RUN_FLOOR_PERCENT_OPTIONS,
   NEXT_WINDOW_RUN_INTERVAL_MINUTES_OPTIONS,
   NEXT_WINDOW_RUN_LEAD_MINUTES_OPTIONS,
-  describeClaudeModel,
-  parseClaudeLocalModel,
+  describeLaunchClaudeModel,
+  parseJobClaudeModel,
 } from "@/lib/app-settings";
 import {
   describeClaudeWindowKeepAlive,
@@ -839,8 +839,8 @@ function QueuedRow({
 
 /** 予定の行に出すClaudeのモデル名。未知の値は生の値のまま出す */
 function claudeModelLabel(model: string): string {
-  const parsed = parseClaudeLocalModel(model);
-  return parsed ? describeClaudeModel(parsed) : model;
+  const parsed = parseJobClaudeModel(model);
+  return parsed ? describeLaunchClaudeModel(parsed) : model;
 }
 
 /** 予定の行に添える、起動した後どうなるかの見込み */

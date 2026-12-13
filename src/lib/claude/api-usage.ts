@@ -1,3 +1,4 @@
+import { pricingModelName } from "@/lib/ai-model-pricing";
 import {
   addTotals,
   type ClaudeApiFeature,
@@ -164,7 +165,8 @@ export function recordClaudeApiCall(options: {
   now?: number;
 }): void {
   const now = options.now ?? Date.now();
-  const key = `${options.feature}\t${options.model}`;
+  // 長い入力の割増は呼び出し1件ごとにしか判定できないので、合算する前に単価の行を分ける（#6315）
+  const key = `${options.feature}\t${pricingModelName(options.model, options.tokens)}`;
   const bucket = bucketFor(now);
 
   const totals = bucket.totals.get(key) ?? emptyTotals();

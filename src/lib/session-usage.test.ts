@@ -244,6 +244,20 @@ describe("session_usage_aggregate", () => {
     expect(aggregate([file]).totals.costUsd).toBeCloseTo(30.5, 4);
   });
 
+  it("Haiku 5.5は入力（キャッシュ込み）が10万を超えた応答だけ割増単価で数える（#6315）", () => {
+    const model = "claude-haiku-5-5";
+    // ちょうど10万は安い側: 10万 × $0.10 + 出力1M × $0.50
+    const short = writeTranscript("haiku-short.jsonl", [
+      assistantLine("msg_s", { model, input: 100_000, output: 1_000_000 }),
+    ]);
+    // 超えると全項目が5倍: 入力1 × $0.50 + 読み出し10万 × $0.05 + 出力1M × $2.50
+    const long = writeTranscript("haiku-long.jsonl", [
+      assistantLine("msg_l", { model, input: 1, cacheRead: 100_000, output: 1_000_000 }),
+    ]);
+    expect(aggregate([short]).totals.costUsd).toBeCloseTo(0.51, 4);
+    expect(aggregate([long]).totals.costUsd).toBeCloseTo(2.505, 4);
+  });
+
   it("入力側・出力側の内訳を単価から割って出す（トークン比ではない・#2626）", () => {
     // Opus 5。入力20k($0.1) + キャッシュ書き込み1h 1M($10) + キャッシュ読み出し20M($10) = $20.1、
     // 出力200k = $5.0。トークン比で按分すると入力$24.86 / 出力$0.24になってしまう組み合わせ。

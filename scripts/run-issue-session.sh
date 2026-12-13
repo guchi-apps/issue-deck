@@ -683,6 +683,20 @@ if [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" == "implementation" ]] &&
   if [[ -n "$SESSION_PUSH_ALLOWED_TOOLS" ]]; then
     SESSION_ALLOWED_TOOLS+=",$SESSION_PUSH_ALLOWED_TOOLS"
   fi
+  # DeepSeekはauto modeの安全確認が通らず、規則に無い操作は承認待ちになる。PR作成までに要る
+  # 操作を足し、規則に無いものは聞かずに拒否する`dontAsk`で起こす（#6313。中身は
+  # `lib/agent-allowed-tools.sh`の`agent_deepseek_allowed_tools`）。規則を渡せないセッションと、
+  # 人が権限モードを選んでいるときは変えない
+  if [[ -n "$DEEPSEEK_MODEL" ]]; then
+    SESSION_DEEPSEEK_ALLOWED_TOOLS="$(agent_deepseek_allowed_tools "$ISSUE_NUMBER" \
+      "$(git branch --show-current 2>/dev/null || true)" "$(current_repo_slug)" "$SCRIPT_DIR" "$PWD")"
+    if [[ -n "$SESSION_DEEPSEEK_ALLOWED_TOOLS" ]]; then
+      SESSION_ALLOWED_TOOLS+=",$SESSION_DEEPSEEK_ALLOWED_TOOLS"
+      if [[ "${ISSUE_DECK_CLAUDE_PERMISSION_MODE:-auto}" == "auto" ]]; then
+        ISSUE_DECK_CLAUDE_PERMISSION_MODE=dontAsk
+      fi
+    fi
+  fi
 fi
 
 if [[ "$AGENT_KIND" == "claude" ]]; then
@@ -1238,8 +1252,8 @@ claude)
   # **`CLAUDE_CODE_SUBAGENT_MODEL`だけでは効かない。** 組み込みのExplore・Planは定義側で
   # `model: inherit`を明示しており、定義の指定が環境変数より優先されるため、`_FORCE`を併用して
   # 定義とAgent呼び出しの`model`指定を無視させる。forkは常に親のモデルのままで、ここの影響を受けない。
-  # `haiku`も指定できる（auto modeで動かないのはメインのモデルだけ。既定にしない理由は#3121・
-  # prompts-and-models.md）。`ISSUE_DECK_CLAUDE_SUBAGENT_MODEL=inherit`で従来どおり親を引き継ぐ。人が
+  # `haiku`も指定できる（既定にしない理由は#3121・prompts-and-models.md）。
+  # `ISSUE_DECK_CLAUDE_SUBAGENT_MODEL=inherit`で従来どおり親を引き継ぐ。人が
   # `CLAUDE_CODE_SUBAGENT_MODEL`を自分で渡しているときはそちらを尊重して触らない。
   SUBAGENT_MODEL="${ISSUE_DECK_CLAUDE_SUBAGENT_MODEL:-sonnet}"
   if [[ -z "${CLAUDE_CODE_SUBAGENT_MODEL:-}" && "$SUBAGENT_MODEL" != "inherit" ]]; then

@@ -22,6 +22,7 @@ import {
   type QuestionDraft,
   riskyQuestion,
   spentFixCost,
+  withoutCheckOutput,
 } from "@/lib/publish-flow/fix-decide";
 import { parseReleaseFixReport, type ReleaseFixReport } from "@/lib/publish-flow/fix-report";
 import { findRiskyChanges } from "@/lib/publish-flow/fix-risk";
@@ -273,7 +274,7 @@ async function finishDevelopFix(ctx: Context, publication: Publication, fix: Pub
           title,
           head: fix.pushBranch,
           base: "develop",
-          body: [`本番リリース ${publication.branch}（PR #${publication.pullRequestNumber}）の後始末です。`, "", fix.instruction].join("\n"),
+          body: [`本番リリース ${publication.branch}（PR #${publication.pullRequestNumber}）の後始末です。`, "", withoutCheckOutput(fix.instruction)].join("\n"),
         })
       ).number;
     await recordPublicationEvent(publication.id, "develop_pr", `${title}PR #${number} を作成しました`);
@@ -281,7 +282,7 @@ async function finishDevelopFix(ctx: Context, publication: Publication, fix: Pub
     const filed = await fileFollowUp(ctx, publication, {
       key: `${fix.mode}-${fix.sequence}`,
       title: title.replace(/）$/, "・手で対応）"),
-      body: [fix.instruction, "", `対象のコミット: \`${fix.commits ?? ""}\``].join("\n"),
+      body: [withoutCheckOutput(fix.instruction), "", `対象のコミット: \`${fix.commits ?? ""}\``].join("\n"),
     });
     await recordPublicationEvent(publication.id, "filed", `自動で戻せないため #${filed.issueNumber} に起票しました`);
   }
@@ -597,12 +598,12 @@ export async function answerPublicationQuestion(input: {
         ? {
             key: `post-release-check-${row.headSha.slice(0, 7)}`,
             title: `公開後に確認する: 全体レビューの未確認範囲（${publication.branch}）`,
-            body: `全体レビューが公開前に確かめられなかった範囲です。公開後に確認すると判断して公開を続けました。確認できたらcloseしてください。\n\n${row.detail ?? ""}`,
+            body: `全体レビューが公開前に確かめられなかった範囲です。公開後に確認すると判断して公開を続けました。確認できたらcloseしてください。\n\n${withoutCheckOutput(row.detail ?? "")}`,
           }
         : {
             key: `deferred-${row.headSha.slice(0, 7)}`,
             title: `公開後に直す: 全体レビューの指摘（${publication.branch}）`,
-            body: `直さずに公開すると判断した指摘です。\n\n${row.detail ?? ""}`,
+            body: `直さずに公開すると判断した指摘です。\n\n${withoutCheckOutput(row.detail ?? "")}`,
           },
     );
     filed.push(
@@ -616,7 +617,7 @@ export async function answerPublicationQuestion(input: {
     const issue = await fileFollowUp(ctx, publication, {
       key: `drop-${effect.pullRequests.join("-")}`,
       title: `公開から外した変更を直す: ${numbers}`,
-      body: `${numbers}は公開から外すと回答しました。developには残るので、直してから次の公開に含めます。\n\n${row.detail ?? ""}`,
+      body: `${numbers}は公開から外すと回答しました。developには残るので、直してから次の公開に含めます。\n\n${withoutCheckOutput(row.detail ?? "")}`,
     });
     filed.push(`外す変更を直すIssue #${issue.issueNumber} を起票しました`);
   }

@@ -206,6 +206,16 @@ describe("実装プロンプトの生成", () => {
     expect(prompt).not.toContain("submit-plan.sh");
   });
 
+  // #6313: DeepSeekは許可規則に無い形が承認待ちになるので、当たる呼び方を書く
+  it("DeepSeekのときだけ、許可規則に当たる呼び方を書く", () => {
+    for (const renderPrompt of [render, renderGeneric]) {
+      const prompt = renderPrompt("claude", [], "deepseek-flash");
+      expect(prompt).toContain("`git add -- <パス>`");
+      expect(prompt).toContain("-F - <<'EOF'");
+      expect(renderPrompt("claude", [])).not.toContain("`git add -- <パス>`");
+    }
+  });
+
   it("どちらのエージェントでも未置換のプレースホルダを残さない", () => {
     for (const agent of ["claude", "codex"]) {
       expect(render(agent)).not.toMatch(/\{\{[A-Z_]+\}\}/);
@@ -310,7 +320,7 @@ describe("汎用ランチャーの実装プロンプトの生成（#2590）", ()
       const prompt = renderGeneric(agent, []);
       expect(prompt).not.toContain("計画は要約から書き、30〜40行に収める");
       expect(prompt).not.toContain("計画へのレビュー指摘を受けた場合");
-      expect(prompt).not.toContain("seq 1 12");
+      expect(prompt).not.toContain("wait-plan-review.sh");
       expect(prompt).not.toContain("if:plan-required");
       expect(prompt).toContain("計画の提示は不要です");
       expect(prompt).not.toMatch(/\{\{[A-Z_]+\}\}/);
@@ -322,7 +332,8 @@ describe("汎用ランチャーの実装プロンプトの生成（#2590）", ()
       const prompt = renderGeneric(agent);
       expect(prompt).toContain("計画は要約から書き、30〜40行に収める");
       expect(prompt).toContain("計画へのレビュー指摘を受けた場合");
-      expect(prompt).toContain("seq 1 12");
+      // #6313: ループと`$(…)`は許可規則に当たらないので、1コマンドで待たせる
+      expect(prompt).toContain(`\n${scriptsDir}/wait-plan-review.sh 2551 --repo guchi-apps/research-desk\n`);
       expect(prompt).not.toContain("plan-required -->");
     }
     // 計画コメントの注記は箇条書きではなく段落として続く
