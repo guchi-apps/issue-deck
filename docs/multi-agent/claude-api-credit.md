@@ -87,12 +87,18 @@
 
 ## `GET /api/ai-usage`の行の統合と利用側の集計（#6330）
 
-応答は`api-credit/`と`-long-prompt`を外し、機能ごとに同じモデルの行を合算して返す。利用側のops-dashboard
-（`src/lib/ai-app-usage/summarize.ts`）は、`callsByModel`が`canonicalModelId`ごとに`calls`を加算し、
-`summarizeApps`が`features`を合計する。どちらも加算なので、Haiku 5.5の行をまとめてもモデル別の回数と
-アプリの合計は変わらず、変わるのは機能×モデルの行数だけ（`ai-usage-export.test.ts`で統合前後の合計を比べている）。
+応答は`api-credit/`と`-long-prompt`を外し、機能ごとに同じモデルの行を合算して返す。
 
-この照合は上記の実装内容の申告に基づく。ops-dashboardのコードの読み合わせと画面表示の確認はしていない。
+**行の統合は、利用側のops-dashboardの表示に影響しない。このAPIを読んでいないため**（#6337でops-dashboardの
+`main`を確認）。連携先の一覧`src/lib/ai-app-usage/sources.json`にissue-deckは無く、「アプリ別のAI利用」の
+issue-deckの行は`/api/typesafe/usage`から補ったJevだけ。
+
+連携先に足す場合に確かめること。
+
+- 回数の合計は変わらない。`callsByModel`が`canonicalModelId`ごとに`calls`を足し、`summarizeApps`が
+  `features`を合計する（`src/lib/ai-app-usage/summarize.ts`。どちらも加算）
+- `claude-haiku-5-5`はops-dashboardの単価表（`src/lib/ai-app-usage/models.ts`）の組み込み一覧に無く、
+  画面から足していなければ名前がIDのままになり、金額は「不明」になる
 
 ## 使った概算額のAPI（#5953）
 
