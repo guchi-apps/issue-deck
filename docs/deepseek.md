@@ -179,9 +179,37 @@ DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を�
 ユーザー設定を読まないので、auto modeの環境の説明（`autoMode.environment`）は公開してよい一般的な文だけを
 `--settings`で渡す（渡さないと起動直後に「Teach auto mode about your environment?」の選択フォームで止まる）。
 
-**auto modeの分類器はClaudeのモデルが前提になる予定。** Claude Code 2.1.346は、接続先がゲートウェイのとき
-「分類器の呼び出しは2027-02-16で終わり、その後は確認が要る操作を承認待ちにするか実行しない」と表示する。
-それ以降はDeepSeekのセッションで承認待ちが増えうる。
+**DeepSeekではauto modeの安全確認（分類器）が通らない**（#6302の通し確認。2026-12）。安全確認は接続先の側で
+動くため、`api.deepseek.com`を経由すると実行されず、画面に「Auto mode can't check actions in this session」と
+出て、**許可規則に無い`Bash`の操作はすべて端末の承認待ちになる**。作業フォルダ内の`Read`・`Edit`・`Write`は
+承認なしで通る。DeepSeekのセッションはRemote Controlを使えないので、承認は端末でしか答えられない。
+
+そこでDeepSeekの実装セッションは、`scripts/lib/agent-allowed-tools.sh`の規則（Claudeと共通の分）に
+`agent_deepseek_allowed_tools`の規則を足し、**`--permission-mode dontAsk`で起動する**（#6313）。規則に無い
+操作は聞かずに拒否され、モデルに理由が返るので、別の形で呼び直せる。条件はPRを自動で作るリポジトリで、
+ブランチが`issue-<番号>`（満たさないセッションと、`ISSUE_DECK_CLAUDE_PERMISSION_MODE`を指定した起動は変えない）。
+
+| 足す操作 | 範囲の絞り方 |
+| --- | --- |
+| `Edit`・`Write` | 作業ツリーの中だけ。`.git/`・`.claude/`はこの規則があっても拒否される |
+| `git add --`・`git rm --`・`git mv --` | `--`まで一致させる。後ろはオプションとして解釈されないので、`git add -f`で`.env`を載せられない |
+| `git commit` | 前方一致 |
+| `pnpm typecheck`・`npm test`・`npm run typecheck`・`npm run lint`・`npm run build` | 前方一致 |
+| `wait-plan-review.sh` | 担当Issueの番号まで完全一致 |
+
+規則を足すだけ（`auto`のまま）では足りなかった。通し確認で、モデルが`node --test --test-reporter=dot`や
+`git --no-pager diff`のように少し違う形で呼び、そのたびに止まった。承認待ちの直前に`PermissionRequest`フックで
+拒否する案も使えない（安全確認の失敗を知らせる画面が先に出て、フックは呼ばれない）。
+
+`dontAsk`で変わること・残ること:
+
+- 質問（`AskUserQuestion`）と計画の承認は、issue-deckの画面から答える（`session-notify.sh`の`PreToolUse`
+  フックが許可を返すので通る）。**端末では答えられない**——画面の待ち時間が切れると拒否される
+- 依存の導入・`git restore`・`gh issue close`・`report-dependency-wait.sh`・`report-cross-repo-issue.sh`など、
+  表と共通の規則に無い操作は実行できない。指示ファイルは、拒否されたままの操作をIssueコメントに残すよう書いている
+- **`21.plan-required`の計画段階は別。** 計画モードが権限モードを置き換えるため、規則に無いコマンドは
+  承認待ちになる（指定の計画ファイルの書き込みは通る）
+- **コミットとpushは安全確認なしで進むので、防御はPRの後段（自動レビュー・自動マージ不可カテゴリ）が持つ。**
 
 ### 確かめ方
 
@@ -191,6 +219,10 @@ tmuxの中で起動する。保存した本文に、個人の`CLAUDE.md`・`MEMO
 tailnetのホスト名が含まれないことをgrepで見る。比べるため、通常の構成（`--add-dir`あり）でも同じことをして
 それらが含まれることを先に確かめておく。**tmuxの環境に本番の`APP_BASE_URL`・`DISPATCH_SECRET`が入っていることがある**ので、
 起動コマンドで明示して上書きする。
+
+許可規則で通るかは、受信サーバーに`tool_use`を返させて`claude -p --permission-mode dontAsk`（`auto`との比較も可）を起こすと確かめられる。
+本体以外の呼び出し（`tools`に`Bash`が無いもの）へ400を返すと、上の「安全確認が通らない」状態も再現できる
+（#6313。Claude Code 2.1.346）。
 
 権限の判定は、#6305の時点（同上）で、`~/apps/_docs/`と`~/.claude/CLAUDE.md`の`Read`が拒否され、拒否規則を
 外すと読めた。`~/.claude/CLAUDE.md`がシンボリックリンクの場合は、リンク先のパスを指定しても拒否された。

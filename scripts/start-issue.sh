@@ -872,6 +872,13 @@ if agent_kind == "claude" and _os.environ.get("ISSUE_DECK_CLAUDE_MODEL", "").sta
         "共有知識（`~/apps/_docs`）・`~/.claude`の個人設定やメモリ・他の非公開リポジトリ・Issueに貼られた画像"
         "（公開されていません）・`.env`の値です。画像の内容が必要なときは、読めないことをIssueコメントに残して"
         "進めてください。\n"
+        "\nDeepSeekのセッションでは、**許可されていない形の操作は実行されません**（拒否されます）。拒否されたら、"
+        "次の形で呼び直してください。`Bash`は1操作ずつ呼び、ステージは`git add -- <パス>`（削除・改名は`git rm --`・"
+        "`git mv --`）、コミットは`git commit --author=\"Claude Code <claude-code@example.com>\" -F - <<'EOF'`です"
+        "（`--`を省いた`git add`、`git --no-pager`、`$(...)`を含むコマンドは拒否されます）。ファイルの作成・変更は"
+        "`Write`・`Edit`で作業ツリーの中だけに行えます。テストと型チェックは`npm test`・`pnpm typecheck`のような"
+        "用意されたスクリプトで実行し、出力が大きいときは`2>&1 | tail -n 40`で絞ってください。`~/.claude`に保存された"
+        "出力は読めません。必要な操作がどの形でも拒否されるときは、何が拒否されたかをIssueコメントに残してください。\n"
         "\n## 最初にやること\n",
         1,
     )

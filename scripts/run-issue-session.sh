@@ -683,6 +683,20 @@ if [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" == "implementation" ]] &&
   if [[ -n "$SESSION_PUSH_ALLOWED_TOOLS" ]]; then
     SESSION_ALLOWED_TOOLS+=",$SESSION_PUSH_ALLOWED_TOOLS"
   fi
+  # DeepSeekはauto modeの安全確認が通らず、規則に無い操作は承認待ちになる。PR作成までに要る
+  # 操作を足し、規則に無いものは聞かずに拒否する`dontAsk`で起こす（#6313。中身は
+  # `lib/agent-allowed-tools.sh`の`agent_deepseek_allowed_tools`）。規則を渡せないセッションと、
+  # 人が権限モードを選んでいるときは変えない
+  if [[ -n "$DEEPSEEK_MODEL" ]]; then
+    SESSION_DEEPSEEK_ALLOWED_TOOLS="$(agent_deepseek_allowed_tools "$ISSUE_NUMBER" \
+      "$(git branch --show-current 2>/dev/null || true)" "$(current_repo_slug)" "$SCRIPT_DIR" "$PWD")"
+    if [[ -n "$SESSION_DEEPSEEK_ALLOWED_TOOLS" ]]; then
+      SESSION_ALLOWED_TOOLS+=",$SESSION_DEEPSEEK_ALLOWED_TOOLS"
+      if [[ "${ISSUE_DECK_CLAUDE_PERMISSION_MODE:-auto}" == "auto" ]]; then
+        ISSUE_DECK_CLAUDE_PERMISSION_MODE=dontAsk
+      fi
+    fi
+  fi
 fi
 
 if [[ "$AGENT_KIND" == "claude" ]]; then
