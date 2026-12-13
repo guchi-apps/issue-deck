@@ -168,43 +168,6 @@ export function SettingsCard({
   );
 }
 
-/**
- * 「Claudeのとき／Codexのとき」の2列。いま実際に使われる側を上の色線で強調し、もう一方は
- * 「切り替えたときに使う」値として薄く見せる（値は保持されるので、切り替えて戻しても失われない）。
- * スマホでは使われる側を上にして縦に積む。
- */
-export function ProviderColumns({
-  active, claude, codex,
-}: { active: AiExecutionProvider; claude: ReactNode; codex: ReactNode }) {
-  const columns = [
-    { provider: "claude" as const, title: "Claude Code のとき", body: claude },
-    { provider: "codex" as const, title: "Codex CLI のとき", body: codex },
-  ];
-  return (
-    <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
-      {columns.map((column) => {
-        const isActive = column.provider === active;
-        return (
-          <div
-            key={column.provider}
-            data-active={isActive}
-            className={cn(
-              "flex flex-col gap-3 border-t-2 pt-3",
-              isActive && "order-first border-primary sm:order-none",
-            )}
-          >
-            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-              <span>{column.title}</span>
-              {isActive ? <ScopeChip tone="primary">いま使用中</ScopeChip> : <ScopeChip tone="muted">切替時に使用</ScopeChip>}
-            </div>
-            {column.body}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /** ラベル・常時表示の短い説明・入力欄の組。変更した欄は橙の枠で示す */
 export function SettingField({
   id, label, hint, help, changed, badge, children, className,

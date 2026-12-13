@@ -20,9 +20,7 @@ import { runPrivacyCommitWatch } from "@/lib/privacy/commit-watch";
 import {
   CLAUDE_LOCAL_MODEL_DEFAULT,
   CODEX_MODEL_DEFAULT,
-  parseClaudeLocalModel,
   parseCodexLocalModel,
-  parseCodexModel,
   toPreGpt61CodexModel,
 } from "@/lib/app-settings";
 import { db } from "@/lib/db";
@@ -194,25 +192,17 @@ export async function POST(request: NextRequest) {
   const claimedJobs = await claimDispatchJobs({ hostName, maxJobs, planReviewMaxJobs });
   // DeepSeekは公開リポジトリでだけ起動する（#6289。`docs/deepseek.md`）。積んだ後に非公開へ
   // 切り替えた場合に備え、払い出す直前にもGitHubへ確かめ直し、通らなければ失敗にして渡さない。
-  // 既定モデル（`claudeLocalModel`）は`parseClaudeLocalModel`を通すのでDeepSeekにならず、
+  // 既定モデル（`claudeLocalModel`）は固定の既定（Sonnet）で、DeepSeekにならず、
   // 載るモデルがDeepSeekになるのはジョブに明示指定があるときだけ。そのためジョブの値で判定すれば足りる
   const jobs = await dropPrivateDeepSeekJobs(claimedJobs, hostName);
   if (jobs.length === 0) {
     return NextResponse.json({ ok: true, jobs }, { headers: { "Cache-Control": "no-store" } });
   }
-  const setting = (await db.appSetting.findUnique({ where: { id: 1 } })) as
-    | { claudeLocalModel?: string; codexModel?: string }
-    | null;
-  // **設定が「おまかせ」（`pick`）のときは`parseClaudeLocalModel`が弾いて既定（Sonnet）になる**（#3106）。
-  // 判定は「実装を開始」ダイアログが済ませて具体的なモデル名を積むので、ここへ届くのは
-  // ダイアログを経由しない起動（「ローカルで開始」・PR修正依頼の呼び戻し・
-  // 一括停止からの再開）だけで、それらは判定せずSonnetで立てる。
-  const claudeLocalModel =
-    parseClaudeLocalModel(setting?.claudeLocalModel) ?? CLAUDE_LOCAL_MODEL_DEFAULT;
-  // **設定が「おまかせ」（`pick`）のときは`parseCodexModel`が弾いて既定（Terra）になる**（#3192。
-  // Claudeの`claudeLocalModel`と同じ）。判定は「実装を開始」ダイアログが済ませて具体的なモデル名を
-  // 積むので、ここへ届くのはダイアログを経由しない起動だけで、それらは判定せずTerraで立てる。
-  const codexModel = parseCodexModel(setting?.codexModel) ?? CODEX_MODEL_DEFAULT;
+  // ローカルのモデルは「実装を開始」ダイアログが具体的なモデル名を積む。ここへ届くのは
+  // ダイアログを経由しない起動（「ローカルで開始」・PR修正依頼の呼び戻し・一括停止からの再開）だけで、
+  // それらは判定せず固定の既定で立てる（設定画面からは選ばせない）
+  const claudeLocalModel = CLAUDE_LOCAL_MODEL_DEFAULT;
+  const codexModel = CODEX_MODEL_DEFAULT;
   // リモートセッションの最初の指示（#5405）。**画面向けの`DispatchJobView`には載せず、この応答にだけ付ける**
   // （実行キューの表示へ平文の利用者入力を配らないため）。払い出した時点で列を空にするので、以降
   // どの終端状態でも残らない。pollerは受け取った値をメモリで持ち、起こし直しにも使う

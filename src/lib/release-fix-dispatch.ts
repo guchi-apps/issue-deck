@@ -1,6 +1,6 @@
 import type { ReleaseFixSeries } from "@prisma/client";
 
-import { parseClaudeLocalModel, parseCodexLocalModel, resolveAiExecutionAgent } from "@/lib/app-settings";
+import { resolveAiExecutionAgent } from "@/lib/app-settings";
 import { db } from "@/lib/db";
 import { enqueueDispatchJob } from "@/lib/dispatch/jobs";
 
@@ -18,8 +18,8 @@ export async function enqueueFixImplementation(
     issueNumber: series.issueNumber,
     hostName,
     agent: resolveAiExecutionAgent(setting?.defaultDispatchAgent, setting?.aiExecutionProvider),
-    claudeModel: parseClaudeLocalModel(setting?.claudeLocalModel),
-    codexModel: parseCodexLocalModel(setting?.codexModel),
+    claudeModel: null,
+    codexModel: null,
     requestedByUserId: series.createdByUserId,
   });
 }

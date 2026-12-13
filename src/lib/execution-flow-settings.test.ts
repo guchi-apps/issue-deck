@@ -30,10 +30,9 @@ describe("resolveExecutionFlows", () => {
 
     expect(flows).toEqual(expect.arrayContaining([
       expect.objectContaining({
-        name: "通常実装・追加修正（無人実行）",
+        name: "PRコードレビュー（Claude）",
         location: "GitHub Actions",
         agent: "Claude Code",
-        model: "Sonnet 5.5",
       }),
       expect.objectContaining({
         name: "自動計画レビュー（Claude Codeで開始後）",
@@ -117,9 +116,9 @@ describe("resolveProviderFlowRows", () => {
     const rows = resolveProviderFlowRows(resolved, "codex", NO_AI_PROVIDER_OVERRIDES);
     const plan = rows.find((row) => row.step === "計画")!;
 
+    // ローカルの計画だけが残る（GitHub Actionsのエージェント設定は画面から外した・#6332）
     expect(plan.entries).toEqual([
-      expect.objectContaining({ label: "DeskMini", agent: "Codex CLI", model: "GPT-6.1 Terra", binding: "provider" }),
-      expect.objectContaining({ label: "GitHub Actions", agent: "Codex Action", model: "GPT-6.1 Terra", binding: "provider" }),
+      expect.objectContaining({ label: "DeskMini", agent: "Codex CLI", model: "おまかせ（実装開始時に判定）", binding: "provider" }),
     ]);
     expect(rows.find((row) => row.step === "計画レビュー")!.entries[0]).toEqual(
       // 計画レビューは全体プロバイダーに追従せず、開始元（Claude Code）の反対側になる（#5648）
