@@ -2,12 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { CreateIssueWindow } from "@/components/dashboard/create-issue-window";
-import {
-  CLAUDE_LOCAL_MODEL_DEFAULT,
-  CODEX_MODEL_DEFAULT,
-  parseClaudeLocalModelSetting,
-  parseCodexModelSetting,
-} from "@/lib/app-settings";
+import { MODEL_PICK_SETTING } from "@/lib/app-settings";
 import { getCurrentUser } from "@/lib/auth-user";
 import { db } from "@/lib/db";
 import { listDispatchRunnableRepositories } from "@/lib/dispatch/runnable-repositories";
@@ -38,7 +33,6 @@ export default async function NewIssuePage() {
     issueCreationExcludedRepositories,
     issues,
     dispatchRunnableRepositories,
-    appSetting,
   ] = await Promise.all([
     db.repository.findMany({
       where: { installation: { userInstallations: { some: { userId: currentUser.id } } } },
@@ -56,16 +50,10 @@ export default async function NewIssuePage() {
     getIssuesForUser(currentUser.id, { bodies: "none" }),
     // 一覧の印（#1888）はデッキ本体（`/dashboard`）と同じ材料で決める
     listDispatchRunnableRepositories(),
-    // 「作成+実装開始」のモデル欄の最初の選択を設定の値にするため（#2776・#3106）。
-    // デッキ本体（`/dashboard`）と同じ取得・パース
-    db.appSetting.findUnique({ where: { id: 1 } }) as Promise<{
-      claudeLocalModel?: string;
-      codexModel?: string;
-    } | null>,
   ]);
-  const claudeLocalModel =
-    parseClaudeLocalModelSetting(appSetting?.claudeLocalModel) ?? CLAUDE_LOCAL_MODEL_DEFAULT;
-  const codexModel = parseCodexModelSetting(appSetting?.codexModel) ?? CODEX_MODEL_DEFAULT;
+  // ローカルのモデルは「実装を開始」ダイアログで都度選ぶ（既定はおまかせ・#6332）
+  const claudeLocalModel = MODEL_PICK_SETTING;
+  const codexModel = MODEL_PICK_SETTING;
 
   const hiddenRepositoryIds = new Set(hiddenRepositories.map((row) => row.repositoryId));
   const issueCreationExcludedRepositoryIds = new Set(

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Copy, ExternalLink, Loader2, SendHorizonal, Square, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { CodexPairingControl } from "@/components/dashboard/codex-pairing-control";
 import { InputStashList, StashConfirmDialog } from "@/components/dashboard/input-stash";
 import { SessionCloseDialog } from "@/components/dashboard/session-close-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -28,7 +29,8 @@ import {
   summarizeIssueSession,
   type IssueSessionTone,
 } from "@/lib/dispatch/issue-session";
-import { buildSessionOpenTarget } from "@/lib/dispatch/session-open-target";
+import { buildCodexResumeCommand, buildSessionOpenTarget } from "@/lib/dispatch/session-open-target";
+import { selectHostCodexPairingJob } from "@/lib/dispatch/queue-summary";
 import { buildSessionTerminalCommands } from "@/lib/dispatch/session-terminal-command";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import type { SessionTimelineEventView } from "@/lib/dispatch/session-timeline";
@@ -240,6 +242,7 @@ export function SessionDetail({
   const [message, setMessage] = useState<string | null>(null);
   const [confirmingKill, setConfirmingKill] = useState(false);
   const [confirmingStash, setConfirmingStash] = useState(false);
+  const [resumeNote, setResumeNote] = useState<string | null>(null);
   const summary = summarizeIssueSession(session);
   const controlJob = findSessionControlJobForIssue(
     dispatch.jobs,
@@ -264,6 +267,7 @@ export function SessionDetail({
   const reap = describeSessionReap(session);
   const permission = describeSessionPermission(session);
   const openTarget = buildSessionOpenTarget(session);
+  const resumeCommand = openTarget?.kind === "codex" ? buildCodexResumeCommand(openTarget.threadId) : null;
   const modelLabel =
     session.models.length > 0 ? session.models.map(sessionUsageModelLabel).join("・") : null;
   const host = dispatch.hosts.find((candidate) => candidate.name === session.host) ?? null;
@@ -431,6 +435,31 @@ export function SessionDetail({
                 </dl>
               </div>
               {session.state !== "GONE" && <TerminalAccess key={session.id} session={session} />}
+              {resumeCommand && (
+                <div>
+                  <Button variant="outline" size="sm" onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(resumeCommand);
+                      setResumeNote("コピーしました。");
+                    } catch {
+                      setResumeNote("コピーできませんでした。");
+                    }
+                  }}>
+                    <Copy />
+                    再開コマンドをコピー
+                  </Button>
+                  {resumeNote && <p className="mt-1 text-xs text-muted-foreground" role="status">{resumeNote}</p>}
+                </div>
+              )}
+              {session.codexThreadKnown !== null && alive && host && (
+                <CodexPairingControl
+                  host={host}
+                  job={selectHostCodexPairingJob(dispatch.jobs, session.host)}
+                  onRequestCodexPairing={dispatch.requestCodexPairing}
+                  context="issue"
+                  align="start"
+                />
+              )}
               {(openTarget || summary.previewUrl || extraActions) && (
                 <div className="flex flex-wrap gap-2">
                   {openTarget && (

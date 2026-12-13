@@ -1,5 +1,7 @@
 "use client";
 
+import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
+
 import { Camera, ChevronRight, ExternalLink, Plus, RefreshCw, Smartphone } from "lucide-react";
 import { useState } from "react";
 
@@ -41,6 +43,7 @@ export function IosExtensionsPanel({ active = true, onBack, onIssueCreated, onLo
           <p className="text-[11px] text-muted-foreground">ソースから検出したウィジェット・ロック画面・ライブアクティビティ・コントロール（検出結果のため漏れることがあります）</p>
         </div>
         <div className="flex gap-2">
+          <MobileSettingsButton />
           <Button variant="outline" size="sm" onClick={() => void refresh(true)} disabled={isLoading}>
             <RefreshCw className={isLoading ? "animate-spin" : ""} />更新
           </Button>

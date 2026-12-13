@@ -92,45 +92,6 @@ function appAiModelLabel(model: AppAiModel) {
   return APP_AI_MODEL_OPTIONS.find((option) => option.value === model)?.label ?? model;
 }
 
-// 種別ごとの設定列を読み分ける関数は`switch`＋`assertNeverAgent`で書く（#5720）。種別を足すと
-// ここが型エラーになり、表示する列を決める場所が漏れない
-function actionsAgent(settings: ExecutionFlowSettings) {
-  const agent = settings.githubActionsAgent;
-  switch (agent) {
-    case "claude":
-      return "Claude Code";
-    case "codex":
-      return "Codex Action";
-    default:
-      return assertNeverAgent(agent);
-  }
-}
-
-function actionsModel(settings: ExecutionFlowSettings) {
-  const agent = settings.githubActionsAgent;
-  switch (agent) {
-    case "claude":
-      return describeClaudeModel(settings.claudeModel);
-    case "codex":
-      return describeCodexModel(settings.githubActionsCodexModel);
-    default:
-      return assertNeverAgent(agent);
-  }
-}
-
-/** 質問回答・Issue分割のモデルと設定元。Claudeだけ専用の設定（`claudeModelAssist`）を持つ */
-function actionsAssist(settings: ExecutionFlowSettings): { model: string; source: string } {
-  const agent = settings.githubActionsAgent;
-  switch (agent) {
-    case "claude":
-      return { model: describeClaudeModel(settings.claudeModelAssist), source: "質問・Issue分割設定" };
-    case "codex":
-      return { model: actionsModel(settings), source: "GitHub Actions 共通設定" };
-    default:
-      return assertNeverAgent(agent);
-  }
-}
-
 function localModel(setting: ClaudeLocalModelSetting | CodexModelSetting, agent: AgentId) {
   if (setting === MODEL_PICK_SETTING) return "おまかせ（実装開始時に判定）";
   switch (agent) {
@@ -183,35 +144,21 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
   const workflowClaudeModel = settings.workflowClaudeModel ?? "auto";
   const workflowCodexModel = settings.workflowCodexModel ?? "auto";
   const workflowCodexReasoningEffort = settings.workflowCodexReasoningEffort ?? "default";
-  const localClaudeNote = settings.claudeLocalModel === MODEL_PICK_SETTING
-    ? `候補: Sonnet 5.5 / Opus 5.5 / Fable 5.2。ダイアログを経由しない起動は ${describeClaudeModel("sonnet")} にフォールバックします。`
-    : undefined;
-  const localCodexNote = settings.codexModel === MODEL_PICK_SETTING
-    ? `候補: GPT-6.2 Astra / GPT-6.2 Sol / GPT-6.1 Terra / GPT-6 Luna。ダイアログを経由しない起動は ${describeCodexModel(CODEX_MODEL_DEFAULT)} にフォールバックします。`
-    : undefined;
-  const actionFlow = (name: string): ExecutionFlow => ({
-    group: "計画",
-    name,
-    location: "GitHub Actions",
-    agent: actionsAgent(settings),
-    model: actionsModel(settings),
-    source: "GitHub Actions 共通設定",
-    sourceId: "github-actions-settings",
-  });
-
+  // ローカルのモデルは「実装を開始」で都度選ぶ（既定はおまかせ）。ダイアログを通らない起動の予備値だけ固定で示す
+  const localClaudeNote = `候補: Sonnet 5.5 / Opus 5.5 / Fable 5.2。ダイアログを経由しない起動は ${describeClaudeModel("sonnet")} にフォールバックします。`;
+  const localCodexNote = `候補: GPT-6.2 Astra / GPT-6.2 Sol / GPT-6.1 Terra / GPT-6 Luna。ダイアログを経由しない起動は ${describeCodexModel(CODEX_MODEL_DEFAULT)} にフォールバックします。`;
   // 推論の機能はどれもDeepSeekへ送らない（#6298）ので、実際に動くClaudeの既定モデルを表示する
   const reasoningIsDeepSeek = appAiProvider(settings.appAiModelReasoning) === "deepseek";
   const reasoningModel = reasoningIsDeepSeek ? APP_AI_MODEL_REASONING_DEFAULT : settings.appAiModelReasoning;
 
   return [
-    actionFlow("計画作成（無人実行）"),
     {
       group: "計画", name: "計画作成（DeskMini）", location: "DeskMini", agent: "Claude Code",
-      model: localModel(settings.claudeLocalModel, "claude"), source: "DeskMini Claude 設定", sourceId: "subpc-model-settings", note: localClaudeNote,
+      model: localModel(MODEL_PICK_SETTING, "claude"), source: "実装開始で選択", note: localClaudeNote,
     },
     {
       group: "計画", name: "計画作成（DeskMini）", location: "DeskMini", agent: "Codex CLI",
-      model: localModel(settings.codexModel, "codex"), source: "DeskMini Codex 設定", sourceId: "subpc-model-settings", note: localCodexNote,
+      model: localModel(MODEL_PICK_SETTING, "codex"), source: "実装開始で選択", note: localCodexNote,
     },
     ...(["Claude Codeで開始後", "Codex CLIで開始後"] as const).map((name, index) => {
       const agent = index === 0 ? settings.planReviewAgentForClaude : settings.planReviewAgentForCodex;
@@ -222,20 +169,12 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
       };
     }),
     {
-      group: "実装", name: "通常実装・追加修正（無人実行）", location: "GitHub Actions",
-      agent: actionsAgent(settings), model: actionsModel(settings), source: "GitHub Actions 共通設定", sourceId: "github-actions-settings",
-    },
-    {
       group: "実装", name: "通常実装・セッション継続（Claude）", location: "DeskMini", agent: "Claude Code",
-      model: localModel(settings.claudeLocalModel, "claude"), source: "DeskMini Claude 設定", sourceId: "subpc-model-settings", note: localClaudeNote,
+      model: localModel(MODEL_PICK_SETTING, "claude"), source: "実装開始で選択", note: localClaudeNote,
     },
     {
       group: "実装", name: "通常実装・セッション継続（Codex）", location: "DeskMini", agent: "Codex CLI",
-      model: localModel(settings.codexModel, "codex"), source: "DeskMini Codex 設定", sourceId: "subpc-model-settings", note: localCodexNote,
-    },
-    {
-      group: "実装", name: "質問回答・Issue分割", location: "GitHub Actions", agent: actionsAgent(settings),
-      ...actionsAssist(settings), sourceId: "github-actions-settings",
+      model: localModel(MODEL_PICK_SETTING, "codex"), source: "実装開始で選択", note: localCodexNote,
     },
     ...reviewDeepSeekFlows(settings.reviewDeepSeek),
     {
@@ -348,8 +287,8 @@ export type ProviderFlowStep = "計画" | "実装" | "計画レビュー" | "PR�
 export type ProviderFlowRow = {
   step: ProviderFlowStep;
   entries: ProviderFlowEntry[];
-  /** 「設定へ」で移動する設定欄のid */
-  sourceId: string;
+  /** 「設定へ」で移動する設定欄のid。設定欄を持たない行（実装開始で選ぶ）は無い */
+  sourceId?: string;
 };
 
 export type ProviderFlowSettings = ExecutionFlowSettings & {
@@ -412,7 +351,6 @@ export function resolveProviderFlowRows(
     ...(flow.note ? { note: flow.note } : {}),
   });
   const subBinding: ProviderFlowBinding = overrides.defaultDispatchAgent ? "override" : "provider";
-  const actionsBinding: ProviderFlowBinding = overrides.githubActionsAgent ? "override" : "provider";
   // PRレビュー・修復は実装したCLIの側で走る。サブPCとActionsで実装エージェントが違えば両方を出す
   const implementationAgents = [...new Set([subAgent, actionsAgentValue])];
   const reviewFlows = (prefix: "PRコードレビュー" | "レビュー指摘修正") =>
@@ -445,17 +383,13 @@ export function resolveProviderFlowRows(
       step: "計画",
       entries: [
         entry(find("計画作成（DeskMini）", agentLabel(subAgent)), subBinding),
-        entry(find("計画作成（無人実行）"), actionsBinding),
       ],
-      sourceId: "subpc-model-settings",
     },
     {
       step: "実装",
       entries: [
         entry(find(`通常実装・セッション継続（${agentShortLabel(subAgent)}）`), subBinding),
-        entry(find("通常実装・追加修正（無人実行）"), actionsBinding),
       ],
-      sourceId: "subpc-model-settings",
     },
     {
       step: "計画レビュー",

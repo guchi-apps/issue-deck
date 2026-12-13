@@ -4,6 +4,7 @@ import { ChevronLeft } from "lucide-react";
 
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
+import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { PreviewPanel } from "@/components/dashboard/preview-panel";
 import type { DispatchHostView, DispatchJobView, PreviewAction } from "@/lib/dispatch/dispatch-job";
@@ -47,11 +48,12 @@ export function MobilePreviewScreen({
         >
           <ChevronLeft className="size-5" />
         </button>
-        <h1 className="flex-1 text-base font-semibold">確認環境</h1>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">確認環境</h1>
         <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />
         {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
         <MobileNotificationButton />
+          <MobileSettingsButton />
       </header>
 
       {/* ボトムナビぶんの余白を最後に足す（他のスマホ画面と同じ`--mobile-nav-space`） */}

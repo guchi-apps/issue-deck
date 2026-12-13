@@ -154,6 +154,37 @@ test("構造で伏せる: X-API-Key・JSON・引用符/空白つき値・未知�
   expect(sh(`evidence_redact < '${input}' | evidence_redact`, root)).toBe(out);
 });
 
+test("秘密鍵の除去は、1行の鍵やBEGINだけの出力で後続の行を消さない（#6330）", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "evidence-"));
+  const input = path.join(root, "in.txt");
+  const begin = "-----BEGIN PRIVATE KEY-----";
+  const end = "-----END PRIVATE KEY-----";
+  const body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj";
+  writeFileSync(
+    input,
+    [
+      `value="${begin}\\nMIIoneLine\\n${end}\\n" trailing-text`,
+      "after one-line key",
+      `expected header ${begin}`,
+      "Tests: 2 failed",
+      `${begin}`,
+      body,
+      "AssertionError: truncated output",
+      `stdout | ${begin}`,
+      `stdout | ${body}`,
+      `stdout | ${end}`,
+      "after terminated block",
+    ].join("\n"),
+  );
+  const out = sh(`evidence_redact < '${input}'`, root);
+  expect(out).not.toContain("MIIoneLine");
+  expect(out).not.toContain("MIIEvQ");
+  for (const kept of ["trailing-text", "after one-line key", "Tests: 2 failed", "AssertionError: truncated output", "after terminated block"]) {
+    expect(out).toContain(kept);
+  }
+  expect(sh(`evidence_redact < '${input}' | evidence_redact`, root)).toBe(out);
+});
+
 test("pollerは伏せ処理を持たない古いチェックアウトへ統合検証・全体レビューを配らない（#4629）", async () => {
   const { readFileSync } = await import("node:fs");
   const poller = readFileSync(path.resolve(import.meta.dirname, "subpc-dispatch-poller.sh"), "utf8");

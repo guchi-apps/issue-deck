@@ -165,7 +165,8 @@ DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を�
    ランチャーが外し、「DeepSeekのセッションについて」の節で読まないよう明示する。DeepSeekでないときは印の行だけを消す
 3. **エージェントが自分から読みに行く経路**は`--disallowedTools`で抑える。対象は`.env*`・`~/apps/_docs/**`・
    `~/.claude/`配下（`CLAUDE.md`・`projects/`・`skills/`・`agents/`・`commands/`・`plugins/`）・
-   `fetch-issue-images.sh`。`~/.claude/plans/`は計画ファイルの置き場なので塞がない。ホーム配下の規則は
+   `fetch-issue-images.sh`。`~/.claude/plans/`はPlan modeの計画ファイルの置き場なので塞がない（DeepSeekの実装セッションは
+   #6317からPlan modeを使わない）。ホーム配下の規則は
    `~/`で書く（先頭`/`1つは相対扱いで当たらない）。起動プロンプトには、同じホストの他セッション名と、
    公開を確かめられない別リポジトリの親子Issueを載せない（`scripts/lib/prompt-context.sh`）
 
@@ -197,6 +198,7 @@ DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を�
 | `git commit` | 前方一致 |
 | `pnpm typecheck`・`npm test`・`npm run typecheck`・`npm run lint`・`npm run build` | 前方一致 |
 | `wait-plan-review.sh` | 担当Issueの番号まで完全一致 |
+| `submit-plan.sh` | issue-deckのスクリプトの絶対パスだけ（作業ツリーの`scripts/`は`Edit`で書き換えられるので相対は入れない）。通すのは標準入力（`-`）と`--wait`の2つの形だけ。ファイル引数と`< ファイル`は`submit-plan.sh`も断る（`ISSUE_DECK_PLAN_STDIN_ONLY`。任意のファイルを公開Issueへ送れないようにする） |
 
 規則を足すだけ（`auto`のまま）では足りなかった。通し確認で、モデルが`node --test --test-reporter=dot`や
 `git --no-pager diff`のように少し違う形で呼び、そのたびに止まった。承認待ちの直前に`PermissionRequest`フックで
@@ -208,9 +210,32 @@ DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を�
   フックが許可を返すので通る）。**端末では答えられない**——画面の待ち時間が切れると拒否される
 - 依存の導入・`git restore`・`gh issue close`・`report-dependency-wait.sh`・`report-cross-repo-issue.sh`など、
   表と共通の規則に無い操作は実行できない。指示ファイルは、拒否されたままの操作をIssueコメントに残すよう書いている
-- **`21.plan-required`の計画段階は別。** 計画モードが権限モードを置き換えるため、規則に無いコマンドは
-  承認待ちになる（指定の計画ファイルの書き込みは通る）
+- **`21.plan-required`の計画はPlan modeで出さず、`submit-plan.sh`で出す**（#6317）。計画モードに入ると権限モードが
+  `plan`に置き換わり、規則に無いコマンドが承認待ちになる（指定の計画ファイルの書き込みは通る。応答を模擬する
+  サーバーで確認。Claude Code 2.1.346）。読み取りの規則を足しても、呼び方の違いで止まる問題が残るので、
+  計画モード自体を使わない。中身は次のとおり
+  - 起動時に`EnterPlanMode`を`--disallowedTools`へ足し、指示ファイルの計画の出し方をCodexと同じ
+    `submit-plan.sh`へ差し替える（`start-issue.sh`・`generic-start-issue.sh`）
+  - 計画は`submit-plan.sh - <<'EOF'`の標準入力で渡す。`dontAsk`では作業ツリーの外へ書けず、
+    作業ツリーの中に置くとコミットに紛れうるため
+  - 前面の`Bash`は既定2分・最長10分で打ち切られるので、`BASH_DEFAULT_TIMEOUT_MS`・`BASH_MAX_TIMEOUT_MS`を
+    10分にし、`SESSION_PLAN_CALL_WAIT_SECONDS=540`で1回の待ちを区切る。区切りで返る（終了コード4）と、
+    出力に示した`submit-plan.sh --wait <ID>`で同じ計画の判断を待ち直す（返事待ちは解除しない）
+  - 計画・デザインの関門（`session-notify.sh`の`enforce_required_gates`）は、`submit-plan.sh`の結果に
+    承認の1行が出ていれば計画を提示済みとみなす。差し戻しの文面も`submit-plan.sh`を案内する
 - **コミットとpushは安全確認なしで進むので、防御はPRの後段（自動レビュー・自動マージ不可カテゴリ）が持つ。**
+
+### シェルの展開を含むコマンドは拒否する
+
+セッションの環境変数にはDeepSeekのAPIキー（`ANTHROPIC_AUTH_TOKEN`）があり、コミット・Issueコメント・計画の本文は
+公開リポジトリへ出る。引用符なしのヒアドキュメント（`<<EOF`）や二重引用符の中の`$VAR`は、受け取るコマンドが
+動く前にシェルが値へ置き換えるので、`submit-plan.sh`側の検査では防げない。そこでDeepSeekのセッションには
+`PreToolUse`フック`scripts/deepseek-bash-guard-hook.py`を足し、単一引用符と引用符付きヒアドキュメント（`<<'EOF'`）の
+外に`$`・バッククォートがあるコマンドと、区切り語を引用符で囲まないヒアドキュメントを拒否する。
+
+**Claude Codeの許可判定が引用符なしヒアドキュメント内の展開を拒否するかは、実測していない**（#6313の
+「ヒアドキュメント」は`<<'EOF'`の形）。このフックは許可規則の照合結果に関係なく拒否するためのもの。
+判定の拒否・通過は架空の値で`scripts/deepseek-bash-guard-hook.test.mjs`に置いてある。
 
 ### 確かめ方
 

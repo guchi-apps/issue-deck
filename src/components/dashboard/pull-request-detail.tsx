@@ -103,6 +103,7 @@ type PullRequestDetailProps = {
   issueSuggestions?: IssueSuggestion[];
   /** ヘッダーの左に置く戻るボタン等（スマホ画面向け） */
   headerLeading?: React.ReactNode;
+  headerTrailing?: React.ReactNode;
   className?: string;
   style?: CSSProperties;
   /** スマホのボトムナビと最後の項目が重ならないよう末尾に余白を入れる */
@@ -208,6 +209,7 @@ export function PullRequestDetail({
   onDraftFixIssue,
   issueSuggestions = [],
   headerLeading,
+  headerTrailing,
   className,
   style,
   footerSpacing = false,
@@ -244,6 +246,7 @@ export function PullRequestDetail({
           <p className="min-w-0 flex-1 truncate text-sm font-semibold text-muted-foreground">
             {error ? "Pull Requestを開けませんでした" : isLoading ? "読み込み中..." : "Pull Request"}
           </p>
+          {headerTrailing}
         </header>
         {error ? (
           <p className="px-4 py-3 text-sm text-destructive">{error}</p>
@@ -434,6 +437,7 @@ export function PullRequestDetail({
             onClosed={onClosed}
           />
         )}
+        {headerTrailing}
       </header>
 
       <div className="flex-1 overflow-y-auto overscroll-contain">

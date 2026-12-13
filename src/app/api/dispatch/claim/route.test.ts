@@ -173,23 +173,24 @@ describe("POST /api/dispatch/claim", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       ok: true,
-      jobs: [{ id: "job-1", claudeLocalModel: "sonnet", codexModel: "auto" }],
+      jobs: [{ id: "job-1", claudeLocalModel: "sonnet", codexModel: "gpt-6.1-terra" }],
     });
     consoleError.mockRestore();
   });
 
-  it("保存済みのCodexモデルを払い出すジョブへ付ける", async () => {
+  // #6332。ローカルの既定モデルは設定画面から外したので、保存済みの値（ここではOpus）は読まず固定の既定で払い出す
+  it("保存済みのモデルは読まず、モデル指定の無いジョブへ固定の既定を付ける", async () => {
     claimDispatchJobs.mockResolvedValue([{ id: "job-1" }]);
     appSettingFindUnique.mockResolvedValue({
       claudeLocalModel: "opus",
-      codexModel: "gpt-6.1-terra",
+      codexModel: "gpt-6.2-sol",
     });
 
     const res = await POST(postRequest({ host: "subpc", maxJobs: 1 }));
 
     expect(await res.json()).toEqual({
       ok: true,
-      jobs: [{ id: "job-1", claudeLocalModel: "opus", codexModel: "gpt-6.1-terra" }],
+      jobs: [{ id: "job-1", claudeLocalModel: "sonnet", codexModel: "gpt-6.1-terra" }],
     });
   });
 
@@ -282,7 +283,7 @@ describe("POST /api/dispatch/claim", () => {
     const body = await res.json();
     expect(body.jobs.map((job: { codexModel: string }) => job.codexModel)).toEqual([
       "gpt-6.2-astra",
-      "gpt-6.2-sol",
+      "gpt-6.1-terra",
     ]);
   });
 
@@ -297,13 +298,13 @@ describe("POST /api/dispatch/claim", () => {
   });
 
   // ジョブの列を手で書き換えられても、pollerへ届く語は既知のものだけ
-  it("ジョブのCodexモデルが未知の語なら、設定の既定へ倒す", async () => {
+  it("ジョブのCodexモデルが未知の語なら、固定の既定へ倒す", async () => {
     claimDispatchJobs.mockResolvedValue([{ id: "job-1", agent: "codex", codexModel: "opus" }]);
     appSettingFindUnique.mockResolvedValue({ claudeLocalModel: "sonnet", codexModel: "gpt-6-luna" });
 
     const res = await POST(postRequest({ host: "subpc", maxJobs: 1 }));
 
-    expect((await res.json()).jobs[0].codexModel).toBe("gpt-6-luna");
+    expect((await res.json()).jobs[0].codexModel).toBe("gpt-6.1-terra");
   });
 });
 

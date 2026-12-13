@@ -144,4 +144,12 @@ deepseek_session_export_env() {
   export CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
   # 自動更新の確認・テレメトリなど、作業に要らない通信を止める
   export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+  # 計画はPlan modeではなく`submit-plan.sh`で出す（#6317）。前面の`Bash`は既定2分で打ち切られるので
+  # 10分まで延ばし、`submit-plan.sh`の1回の待ちをその手前（9分）で区切らせる。区切りで返ったら
+  # `--wait <ID>`で待ち直す
+  export BASH_DEFAULT_TIMEOUT_MS=600000
+  export BASH_MAX_TIMEOUT_MS=600000
+  export SESSION_PLAN_CALL_WAIT_SECONDS=540
+  # 計画にファイルを指定させない（公開Issueへ任意のファイルを送れないようにする）
+  export ISSUE_DECK_PLAN_STDIN_ONLY=1
 }

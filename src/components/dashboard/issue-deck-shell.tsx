@@ -54,6 +54,7 @@ import { PreviewPanel } from "@/components/dashboard/preview-panel";
 import { NightlyRunPanel } from "@/components/dashboard/nightly-run-panel";
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
+import { MobileSettingsButton, MobileSettingsContext } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { RemoteSessionView } from "@/components/dashboard/remote-session-view";
 import { IdeasPanel } from "@/components/dashboard/ideas-panel";
@@ -409,6 +410,7 @@ export function IssueDeckShell({
   const isMobileViewport = !useMediaQuery("(min-width: 768px)");
   const {
     mobileScreen,
+    isSettingsOpen: isMobileSettingsOpen,
     selectTab,
     selectRepos,
     selectPullRequests,
@@ -2253,9 +2255,10 @@ export function IssueDeckShell({
 
         <div className="flex flex-1 flex-col overflow-hidden md:flex-row">
           {/* スマホ: 画面遷移型（4タブ + ドリルダウン） */}
+          <MobileSettingsContext.Provider value={() => { prepareSettings(); selectMobileSettings(); }}>
           <div className="relative flex flex-1 flex-col overflow-hidden md:hidden">
             <div className="relative flex-1 overflow-hidden">
-              {/* 設定は全画面のDialogで重ねるので、背後はホームのままにする（#3744・#5889） */}
+              {/* 旧設定URLではホームを背後に表示する。通常は現在の画面に設定を重ねる。 */}
               {(mobileScreen.kind === "home" || mobileScreen.kind === "settings") && (
                 <MobileHomeScreen
                   navCounts={{ ...mobileNavCounts, "check-user": mobileCheckUserCount }}
@@ -2330,6 +2333,7 @@ export function IssueDeckShell({
                         <ClaudeUsageGauge variant="mobile" />
                         <MobileDispatchStatusButton />
                         <MobileNotificationButton />
+                        <MobileSettingsButton />
                       </>
                     }
                   />
@@ -2515,7 +2519,7 @@ export function IssueDeckShell({
 
               {/* URLの`mscreen=settings`がPC幅で開かれても設定を出さない（ポータルは`md:hidden`の外へ出る） */}
               <Dialog
-                open={mobileScreen.kind === "settings" && isMobileViewport}
+                open={isMobileSettingsOpen && isMobileViewport}
                 onOpenChange={(open) => {
                   if (!open) goBack();
                 }}
@@ -2669,9 +2673,11 @@ export function IssueDeckShell({
               onCreateIssue={() => openCreateDialog(mobileCreateRepositoryFullName)}
               onOpenRemoteSessions={() => setRemoteSessionModalOpen(true)}
               remoteSessionCount={remoteSessionNav.count}
-              createDisabled={mobileScreen.kind === "settings"}
+              createDisabled={isMobileSettingsOpen}
             />
           </div>
+
+          </MobileSettingsContext.Provider>
 
           {/* PC: 左カラム（ナビゲーション）。手動で開閉・幅調整ができる（#381） */}
           {!isSidebarCollapsed && (

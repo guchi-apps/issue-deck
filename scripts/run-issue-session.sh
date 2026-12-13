@@ -597,6 +597,10 @@ if [[ "$AGENT_KIND" == "claude" ]]; then
   # DeepSeekのセッションでは、非公開の情報を読みに行く経路も塞ぐ（#6289）
   if [[ -n "$DEEPSEEK_MODEL" ]]; then
     SESSION_DISALLOWED_TOOLS+=",$(deepseek_session_disallowed_tools)"
+    # DeepSeekのセッションはPlan modeに入らない（#6317）。計画モードに入ると権限モードが`plan`へ
+    # 置き換わり、起動時の`dontAsk`が効かなくなって規則に無い操作が端末の承認待ちになる。計画は
+    # `submit-plan.sh`で出す（指示ファイルの文面も差し替えてある）
+    SESSION_DISALLOWED_TOOLS+=",EnterPlanMode"
   fi
   CLAUDE_EXTRA_ARGS+=(--disallowedTools "$SESSION_DISALLOWED_TOOLS")
   echo "#$ISSUE_NUMBER: 次のツールを使わせずに起動します: $SESSION_DISALLOWED_TOOLS"
@@ -943,6 +947,8 @@ elif [[ -x "$NOTIFY_SCRIPT" ]]; then
   GATE_HOOK_ENTRY=""
   if [[ -n "$REQUIRED_GATES" ]]; then
     GATE_HOOK_COMMAND="ISSUE_DECK_REQUIRED_GATES=$REQUIRED_GATES $HOOK_COMMAND"
+    # DeepSeekのセッションは計画を`submit-plan.sh`で出すので、差し戻しの文面もそちらを案内する（#6317）
+    [[ -z "$DEEPSEEK_MODEL" ]] || GATE_HOOK_COMMAND="ISSUE_DECK_PLAN_VIA=submit-plan $GATE_HOOK_COMMAND"
     GATE_HOOK_ENTRY=",
       {
         \"matcher\": \"Edit|Write|NotebookEdit\",
@@ -962,6 +968,16 @@ elif [[ -x "$NOTIFY_SCRIPT" ]]; then
     HOOK_PERMISSIONS_JSON+=$'\n'"$(deepseek_session_settings_fields "$PWD")"
     HOOK_PERMISSIONS_JSON="${HOOK_PERMISSIONS_JSON#$'\n'}"
   fi
+  # DeepSeekのセッションは環境変数にAPIキーを持つので、シェルの展開を含むコマンドを拒否する
+  # （引用符なしのヒアドキュメントで公開の本文へ値が出ないようにする。docs/deepseek.md）
+  DEEPSEEK_GUARD_HOOK_ENTRY=""
+  if [[ -n "$DEEPSEEK_MODEL" ]]; then
+    DEEPSEEK_GUARD_HOOK_ENTRY=",
+      {
+        \"matcher\": \"Bash|Monitor\",
+        \"hooks\": [{ \"type\": \"command\", \"command\": \"python3 '$SCRIPT_DIR/deepseek-bash-guard-hook.py'\" }]
+      }"
+  fi
   cat >"$HOOK_SETTINGS_FILE" <<JSON
 {
 ${HOOK_PERMISSIONS_JSON:+$HOOK_PERMISSIONS_JSON
@@ -980,7 +996,7 @@ ${HOOK_PERMISSIONS_JSON:+$HOOK_PERMISSIONS_JSON
       {
         "matcher": "Bash",
         "hooks": [{ "type": "command", "command": "$GATE_HOOK_COMMAND" }]
-      }$GATE_HOOK_ENTRY
+      }$GATE_HOOK_ENTRY$DEEPSEEK_GUARD_HOOK_ENTRY
     ],
     "PostToolUse": [
       { "hooks": [{ "type": "command", "command": "$HOOK_COMMAND" }] }

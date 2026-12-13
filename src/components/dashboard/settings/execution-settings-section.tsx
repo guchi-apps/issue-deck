@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { GitBranch, Laptop, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,6 @@ import { PlanReviewSettingsBlock, type WorkflowModelValues } from "@/components/
 import {
   AiSectionNav,
   ProviderCard,
-  ProviderColumns,
   ScopeChip,
   SettingField,
   SettingsCard,
@@ -39,10 +38,6 @@ import {
   APP_AI_MODEL_OPTIONS,
   appAiProvider,
   type AppAiProvider,
-  CLAUDE_LOCAL_MODEL_SETTING_OPTIONS,
-  CLAUDE_MODEL_OPTIONS,
-  CODEX_MODEL_SETTING_OPTIONS,
-  CODEX_LOCAL_MODEL_OPTIONS,
   CODEX_REASONING_EFFORT_DEFAULT,
   DISPATCH_AGENT_OPTIONS,
   DISPATCH_CONCURRENCY_MAX,
@@ -131,14 +126,12 @@ export type ExecutionSettingsSectionProps = {
  */
 // 「設定へ」で移動できる欄。計画レビュー・PRレビュー修復は「工程ごとの個別設定」にある（#4139・#5643）
 const FLOW_SOURCE_IDS_AI = [
-  "subpc-model-settings", "github-actions-settings", "app-ai-settings", "model-pick-settings",
+  "app-ai-settings", "model-pick-settings",
   "plan-review-settings", "workflow-model-settings", "review-deepseek-settings",
 ] as const;
 
 const AI_SECTION_NAV = [
   { id: "ai-provider-settings", label: "① 共通" },
-  { id: "subpc-model-settings", label: "② ローカル" },
-  { id: "github-actions-settings", label: "② GitHub Actions" },
   { id: "app-ai-settings", label: "② アプリ内AI" },
   { id: "release-review-settings", label: "② 本番レビュー" },
   { id: "review-deepseek-settings", label: "② 公開リポジトリのレビュー" },
@@ -351,12 +344,6 @@ export function ExecutionSettingsSection({
     autoRetryLimit !== initialAutoRetryLimit ||
     aiExecutionProvider !== initialAiExecutionProvider ||
     aiExecutionProvider !== initialAiExecutionProvider ||
-    claudeModel !== initialClaudeModel ||
-    githubActionsAgent !== initialGithubActionsAgent ||
-    githubActionsCodexModel !== initialGithubActionsCodexModel ||
-    claudeModelAssist !== initialClaudeModelAssist ||
-    claudeLocalModel !== initialClaudeLocalModel ||
-    codexModel !== initialCodexModel ||
     defaultDispatchAgent !== initialDefaultDispatchAgent ||
     planReviewAgentForClaude !== initialPlanReviewAgentForClaude ||
     planReviewAgentForCodex !== initialPlanReviewAgentForCodex ||
@@ -379,12 +366,6 @@ export function ExecutionSettingsSection({
   const aiDirty =
     workflowDirty ||
     aiExecutionProvider !== initialAiExecutionProvider ||
-    claudeModel !== initialClaudeModel ||
-    githubActionsAgent !== initialGithubActionsAgent ||
-    githubActionsCodexModel !== initialGithubActionsCodexModel ||
-    claudeModelAssist !== initialClaudeModelAssist ||
-    claudeLocalModel !== initialClaudeLocalModel ||
-    codexModel !== initialCodexModel ||
     appAiModel !== initialAppAiModel ||
     appAiModelReasoning !== initialAppAiModelReasoning ||
     modelPickEngine !== initialModelPickEngine ||
@@ -422,12 +403,6 @@ export function ExecutionSettingsSection({
     const onlyAiExecutionProviderChanged =
       mode === "ai" &&
       aiExecutionProvider !== initialAiExecutionProvider &&
-      claudeModel === initialClaudeModel &&
-      githubActionsAgent === initialGithubActionsAgent &&
-      githubActionsCodexModel === initialGithubActionsCodexModel &&
-      claudeModelAssist === initialClaudeModelAssist &&
-      claudeLocalModel === initialClaudeLocalModel &&
-      codexModel === initialCodexModel &&
       appAiModel === initialAppAiModel &&
       appAiModelReasoning === initialAppAiModelReasoning &&
       modelPickEngine === initialModelPickEngine &&
@@ -452,13 +427,7 @@ export function ExecutionSettingsSection({
         :
       mode === "ai"
         ? {
-            claudeModel,
             aiExecutionProvider,
-            githubActionsAgent,
-            githubActionsCodexModel,
-            claudeModelAssist,
-            claudeLocalModel,
-            codexModel,
             appAiModel,
             appAiModelReasoning,
             modelPickEngine,
@@ -474,13 +443,7 @@ export function ExecutionSettingsSection({
           : mode === "automation"
             ? {}
             : {
-                claudeModel,
                 aiExecutionProvider,
-                githubActionsAgent,
-                githubActionsCodexModel,
-                claudeModelAssist,
-                claudeLocalModel,
-                codexModel,
                 appAiModel,
                 appAiModelReasoning,
                 modelPickEngine,
@@ -558,12 +521,6 @@ export function ExecutionSettingsSection({
   // AI・モデル区分で保存済みの値から変えた欄。欄の橙枠と、保存バーの「未保存の項目名」に使う（#5643）
   const aiFieldChanges = [
     { id: "ai-provider", label: "AI実行プロバイダー", changed: aiExecutionProvider !== initialAiExecutionProvider },
-    { id: "claude-local-model", label: "ローカル：Claude Code", changed: claudeLocalModel !== initialClaudeLocalModel },
-    { id: "codex-model", label: "ローカル：Codex CLI", changed: codexModel !== initialCodexModel },
-    { id: "github-actions-agent", label: "GitHub Actions：エージェント", changed: githubActionsAgent !== initialGithubActionsAgent },
-    { id: "claude-model", label: "GitHub Actions：計画・実装・レビュー", changed: claudeModel !== initialClaudeModel },
-    { id: "claude-model-assist", label: "GitHub Actions：質問回答・Issue分割", changed: claudeModelAssist !== initialClaudeModelAssist },
-    { id: "github-actions-codex-model", label: "GitHub Actions：Codex CLI", changed: githubActionsCodexModel !== initialGithubActionsCodexModel },
     { id: "app-ai-model", label: "アプリ内AI：要約・検索・文章整理", changed: appAiModel !== initialAppAiModel },
     { id: "app-ai-model-reasoning", label: "アプリ内AI：原因診断・新規アプリ相談", changed: appAiModelReasoning !== initialAppAiModelReasoning },
     { id: "model-pick-engine", label: "判定に使うAI", changed: modelPickEngine !== initialModelPickEngine },
@@ -597,8 +554,6 @@ export function ExecutionSettingsSection({
   }
 
   // 各実行場所で「いま実際に使われる」エージェント。個別に固定していなければプロバイダー（保存前の選択を含む）に従う
-  const localAgent: AiExecutionProvider = displayOverrides.defaultDispatchAgent ? defaultDispatchAgent : aiExecutionProvider;
-  const actionsAgent: AiExecutionProvider = displayOverrides.githubActionsAgent ? githubActionsAgent : aiExecutionProvider;
   const processOverrideCount = countProcessOverrides({ planReviewAgentForClaude, planReviewAgentForCodex, ...workflow });
 
   return (
@@ -611,128 +566,6 @@ export function ExecutionSettingsSection({
           savedProvider={initialAiExecutionProvider}
           onChange={setAiExecutionProvider}
         />
-
-        <SettingsCard
-          id="subpc-model-settings"
-          step="2"
-          icon={Laptop}
-          iconClassName="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-          title="ローカル実行"
-          scope={<ScopeChip tone="green">DeskMini・Mac mini 共通</ScopeChip>}
-          description="「実装を開始」でホストに起動するセッションのモデルです。どのホストで起動しても同じ値を使います（ホストごとには分けられません）。全リポジトリ共通です。"
-        >
-          <ProviderColumns
-            active={localAgent}
-            claude={
-              <SettingField
-                id="claude-local-model"
-                label="計画・実装"
-                changed={changedAiFieldIds.has("claude-local-model")}
-                help="「実装を開始」の最初の選択。おまかせはIssueの内容から選び、モデルを選ばずに起動する経路ではSonnetで起動します。"
-                hint={<>
-                  「おまかせ」が効くのは「実装を開始」だけで、「ローカルで開始」・PR修正依頼の呼び戻し・一括停止からの再開など、
-                  モデルを選ばずに起動する経路ではSonnetで起動します。Haikuは文言・文書・設定の修正向けで、「実装を開始」と予約で手動で選んだときだけ使えます。「Claude Codeに任せる」（`--model`を付けない起動）も、実際に動くモデルが分からなくなるため選べません（#2776）。
-                </>}
-              >
-                <Select value={claudeLocalModel} onValueChange={(value) => setClaudeLocalModel(value as ClaudeLocalModelSetting)}>
-                  <SelectTrigger id="claude-local-model" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {CLAUDE_LOCAL_MODEL_SETTING_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </SettingField>
-            }
-            codex={
-              <SettingField
-                id="codex-model"
-                label="計画・実装"
-                changed={changedAiFieldIds.has("codex-model")}
-                help="おまかせはSol・Terra・Lunaから選び、モデルを選ばずに起動する経路ではTerraで起動します。"
-                hint={<>
-                  通常はTerra、難しいIssueはSol、単純な修正を優先する場合はLunaが適しています。
-                  「Codexに任せる」は、この設定でだけ選べます（「実装を開始」の初期選択はTerraになります）。
-                </>}
-              >
-                <Select value={codexModel} onValueChange={(value) => setCodexModel(value as CodexModelSetting)}>
-                  <SelectTrigger id="codex-model" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {CODEX_MODEL_SETTING_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </SettingField>
-            }
-          />
-          <p className="mt-3 text-xs text-muted-foreground">
-            既定のエージェント（Claude／Codex）・使用量に応じた自動フェイルオーバー・同時実行数は「実行」区分にあります。
-          </p>
-        </SettingsCard>
-
-        <SettingsCard
-          id="github-actions-settings"
-          step="2"
-          icon={GitBranch}
-          iconClassName="bg-primary/10 text-primary"
-          title="GitHub Actions"
-          scope={<ScopeChip tone="primary">無人実行・ローカルとは別に保存</ScopeChip>}
-          description="GitHub Actionsでの計画・実装・レビューに使います。全リポジトリ共通です。"
-          aside={
-            <SettingField
-              id="github-actions-agent"
-              label="エージェント"
-              changed={changedAiFieldIds.has("github-actions-agent")}
-              badge={displayOverrides.githubActionsAgent ? <ScopeChip tone="amber">個別設定</ScopeChip> : <ScopeChip tone="primary">追従</ScopeChip>}
-            >
-              <Select
-                value={actionsAgent}
-                onValueChange={(value) => setGithubActionsAgent(value as GithubActionsAgent)}
-              >
-                <SelectTrigger id="github-actions-agent" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{DISPATCH_AGENT_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-              </Select>
-            </SettingField>
-          }
-        >
-          <ProviderColumns
-            active={actionsAgent}
-            claude={<>
-              <SettingField
-                id="claude-model"
-                label="計画・実装・レビュー"
-                changed={changedAiFieldIds.has("claude-model")}
-                help="計画作成・計画レビュー・実装とPR作成。通常はSonnet、難しい設計を優先する場合はOpus。"
-              >
-                <Select value={claudeModel} onValueChange={(value) => setClaudeModel(value as ClaudeModel)}>
-                  <SelectTrigger id="claude-model" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{CLAUDE_MODEL_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-                </Select>
-              </SettingField>
-              <SettingField
-                id="claude-model-assist"
-                label="質問回答・Issue分割"
-                changed={changedAiFieldIds.has("claude-model-assist")}
-                help="質問への回答と大きなIssueの分割。通常はHaikuで十分です。"
-              >
-                <Select value={claudeModelAssist} onValueChange={(value) => setClaudeModelAssist(value as ClaudeModel)}>
-                  <SelectTrigger id="claude-model-assist" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{CLAUDE_MODEL_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-                </Select>
-              </SettingField>
-            </>}
-            codex={
-              <SettingField
-                id="github-actions-codex-model"
-                label="計画・実装・レビュー"
-                changed={changedAiFieldIds.has("github-actions-codex-model")}
-                help="エージェントをCodex CLIにしたときのモデルです。"
-              >
-                <Select value={githubActionsCodexModel} onValueChange={(value) => setGithubActionsCodexModel(value as CodexLocalModel)}>
-                  <SelectTrigger id="github-actions-codex-model" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{CODEX_LOCAL_MODEL_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-                </Select>
-              </SettingField>
-            }
-          />
-        </SettingsCard>
 
         <SettingsCard
           id="app-ai-settings"
