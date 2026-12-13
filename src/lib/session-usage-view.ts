@@ -182,6 +182,22 @@ export type UsageIssue = UsageTotals & {
    * プラン枠APIも読まないため、デフォルトはnullのまま）。
    */
   quotaPercent: number | null;
+  /**
+   * 公開PRの行だけが持つ公開の情報（#6334）。行の金額は公開作業ぶんで、含まれるIssueの実装は
+   * ここに別に持ち、合計へは足さない。`/api/session-usage`が`lib/release-usage.ts`で詰める
+   */
+  release: UsageReleaseInfo | null;
+};
+
+/** 公開に含まれるIssue1件の実装の使用量（#6334）。`costUsd`がnullは記録なし */
+export type UsageReleaseIssue = { issueNumber: number; title: string | null; costUsd: number | null };
+
+export type UsageReleaseInfo = {
+  /** 公開の番号（`release/<番号>`） */
+  sequence: number;
+  includedIssues: UsageReleaseIssue[];
+  /** 含まれるIssueの実装の合計。期間の指定に関係なく全期間ぶん */
+  includedCostUsd: number;
 };
 
 export type SessionUsageSummary = {
@@ -613,6 +629,25 @@ function jstDateKey(iso: string): string {
   return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
 }
 
+/** 「Issue・PR別」の空の行。作業の記録が無い公開PRの行もこれで作る（#6334） */
+export function createUsageIssue(
+  base: Pick<UsageIssue, "repository" | "issueNumber" | "prNumber" | "latestStartedAt">,
+): UsageIssue {
+  return {
+    ...base,
+    title: null,
+    kinds: [],
+    entries: [],
+    byAgent: emptyByAgent(),
+    bySource: emptyBySource(),
+    modelTiers: emptyModelTiers(),
+    byKind: [],
+    quotaPercent: null,
+    release: null,
+    ...emptyTotals(),
+  };
+}
+
 /**
  * 期間の開始（epoch ms）。**今日を含む`days`日**で、日本時間のその日の0:00に切る。
  * `days`が1なら今日の0:00から。
@@ -850,21 +885,12 @@ export function buildSessionUsageSummary({
     const issueKey = sessionUsageIssueKey(entry);
     const issue =
       byIssue.get(issueKey) ??
-      ({
+      createUsageIssue({
         repository: entry.repository,
         issueNumber: entry.issueNumber,
         prNumber: entry.prNumber,
-        title: null,
-        kinds: [],
         latestStartedAt: entry.startedAt,
-        entries: [],
-        byAgent: emptyByAgent(),
-        bySource: emptyBySource(),
-        modelTiers: emptyModelTiers(),
-        byKind: [],
-        quotaPercent: null,
-        ...emptyTotals(),
-      } satisfies UsageIssue);
+      });
     addEntryWithAgent(issue, entry);
     addEntryWithSource(issue, entry);
     addEntryModelTier(issue.modelTiers, entry, issueKey);
@@ -1275,6 +1301,8 @@ function planQuotaCostUsd(
   entry: Pick<SessionUsageEntry, "agent" | "models" | "costUsd" | "apiCreditCostUsd">,
 ): number {
   if (entry.agent !== "claude") return 0;
+  // DeepSeekの実行はClaude Codeを通るが、Claudeの利用枠は使わない（#6334）
+  if (entry.models.some((model) => model.startsWith("deepseek-"))) return 0;
   if (entry.apiCreditCostUsd != null) return Math.max(0, entry.costUsd - entry.apiCreditCostUsd);
   return entry.models.some(isApiCreditModel) ? 0 : entry.costUsd;
 }

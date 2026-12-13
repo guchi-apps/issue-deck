@@ -94,6 +94,10 @@ function runWith(args, env = {}, input = "") {
         ...env,
       },
     }, (error, stdout, stderr) => resolve({ code: error ? (error.code ?? 1) : 0, stdout, stderr }));
+    // 標準入力を読まずに終了する場合があり、そのときの書き込みはEPIPEになる
+    child.stdin.on("error", (error) => {
+      if (error.code !== "EPIPE") throw error;
+    });
     child.stdin.end(input);
   });
 }

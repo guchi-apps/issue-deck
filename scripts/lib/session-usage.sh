@@ -228,7 +228,7 @@ ISSUE_IN_PROMPT = re.compile(r"Issue #([1-9][0-9]*)")
 # リモートセッション（`scripts/start-remote-session.sh`）: `~/apps/<repo>-worktrees/remote-<8文字>`
 REMOTE_SESSION = re.compile(r"/(?P<repo>[^/]+)-worktrees/remote-[a-z0-9]+$")
 # リリースの全体レビュー（`scripts/run-release-review.sh`）: `<作業場>/issue-deck-release-review/<repo>-<PR番号>-<SHA>`
-RELEASE_REVIEW = re.compile(r"/issue-deck-release-review/(?P<repo>[^/]+)-[1-9][0-9]*-[0-9a-f]+$")
+RELEASE_REVIEW = re.compile(r"/issue-deck-release-review/(?P<repo>[^/]+)-(?P<pr>[1-9][0-9]*)-[0-9a-f]+$")
 # リリース修正（`scripts/run-release-fix.sh`）: `<作業場>/issue-deck-release-fix/job.XXXXXX/repo`。
 # **パスにリポジトリ名が無い**ので、リポジトリは付けない（`repo`という名前が別リポジトリとして並ぶため）
 RELEASE_FIX = re.compile(r"/issue-deck-release-fix/[^/]+/repo$")
@@ -241,6 +241,11 @@ MANUAL_STEP_PROMPT = re.compile(r"の手作業の実施を開始してくださ�
 # 出てくる`Issue #N`は対象と無関係な言及なので、付けると無関係なIssueへ金額が合算される
 # （`src/lib/release-completion-run.ts`の修正費用の合計にも入る）
 NO_PROMPT_ISSUE_KINDS = {"release-review", "release-fix"}
+# 自動修正の帰属先。`scripts/run-release-fix.sh`がプロンプトの1行目に書く。
+# **最初のユーザー発言の先頭だけを見る**（後ろの指摘文やCIログは、リポジトリの内容に由来するため）
+RELEASE_ATTRIBUTION = re.compile(
+    r"使用量の帰属: repository=([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+) publication=([1-9][0-9]*)\n"
+)
 # 種別の解決に使う行は転記の先頭に固まっている。全行を舐めないための上限。
 META_SCAN_LINES = 200
 
@@ -330,6 +335,12 @@ def long_price_for(model, prompt_tokens):
 
 def strip_owner(target):
     return target[len(OWNER_PREFIX):] if target.startswith(OWNER_PREFIX) else target
+
+
+def release_pr(cwd):
+    """全体レビューの対象PR番号（#6334）。それ以外はNone"""
+    matched = RELEASE_REVIEW.search(cwd or "")
+    return int(matched.group("pr")) if matched else None
 
 
 def classify(cwd, manual_step=False):
@@ -448,6 +459,8 @@ for raw_path in sys.stdin:
     cwd = None
     prompt_issue = None
     manual_step = False
+    first_user_seen = False
+    attribution = None
     meta_lines = 0
     bucket = blank_bucket()
     models = set()
@@ -497,6 +510,9 @@ for raw_path in sys.stdin:
                     message = record.get("message")
                     if isinstance(message, dict):
                         text = first_text(message.get("content"))
+                        if not first_user_seen:
+                            first_user_seen = True
+                            attribution = RELEASE_ATTRIBUTION.match(text)
                         found = ISSUE_IN_PROMPT.search(text)
                         if found:
                             prompt_issue = int(found.group(1))
@@ -706,6 +722,9 @@ for raw_path in sys.stdin:
             kindLabel=KIND_LABELS.get(kind, kind),
             repository=repository,
             issue=issue,
+            pr=release_pr(cwd),
+            releaseRepository=attribution.group(1) if attribution and kind == "release-fix" else None,
+            releaseSequence=int(attribution.group(2)) if attribution and kind == "release-fix" else None,
             cwd=cwd,
             transcript=path,
             models=sorted(models),
@@ -777,11 +796,16 @@ LABELS={"implementation":"実装","plan-review":"計画レビュー","code-revie
         "remote-session":"リモートセッション","other":"その他"}
 # 「その他」から切り出した種別（#5941）。Claude側（`session_usage_aggregate`）と同じ正規表現。**片方だけ直さない。**
 REMOTE_SESSION=re.compile(r"/(?P<repo>[^/]+)-worktrees/remote-[a-z0-9]+$")
-RELEASE_REVIEW=re.compile(r"/issue-deck-release-review/(?P<repo>[^/]+)-[1-9][0-9]*-[0-9a-f]+$")
+RELEASE_REVIEW=re.compile(r"/issue-deck-release-review/(?P<repo>[^/]+)-(?P<pr>[1-9][0-9]*)-[0-9a-f]+$")
 RELEASE_FIX=re.compile(r"/issue-deck-release-fix/[^/]+/repo$")
 MANUAL_STEP_DIR=re.compile(r"/\.manual-steps/_session-(?P<repo>[^/]+)$")
 MANUAL_STEP_PROMPT=re.compile(r"の手作業の実施を開始してください")
 NO_PROMPT_ISSUE_KINDS={"release-review","release-fix"}
+
+def release_pr(cwd):
+    matched = RELEASE_REVIEW.search(cwd or "")
+    return int(matched.group("pr")) if matched else None
+
 
 # `exec`の`input`（JavaScriptのソース）から、実際のシェルコマンドを取り出す。
 # `{"cmd":"..."}`はJSONとして書かれているので、取り出した中身はJSONの文字列として解く。
@@ -1053,6 +1077,7 @@ for raw_path in sys.stdin:
            "inputCostUsd": round(in_cost, 4), "outputCostUsd": round(out_cost, 4),
            "contextTokens": total_input, "avgContext": round(total_input / responses) if responses else 0,
            "kind": kind, "kindLabel": LABELS[kind], "repository": repo, "issue": issue, "cwd": cwd,
+           "pr": release_pr(cwd),
            "transcript": path, "models": [model] if model else [], "firstAt": first_at, "lastAt": last_at,
            "planCostUsd": plan_cost_usd, "implementationCostUsd": implementation_cost_usd,
            "researchCostUsd": research_cost_usd, "codingCostUsd": coding_cost_usd,
@@ -1427,14 +1452,23 @@ for row in data.get("sessions") or []:
     # 時刻が1つも無いセッションは期間の絞り込みに載せられないので送らない。
     if not row.get("firstAt") or not row.get("lastAt"):
         continue
+    # 自動修正の帰属先。持つ行だけに付ける
+    attribution = {}
+    if row.get("releaseRepository") and row.get("releaseSequence"):
+        attribution = {
+            "releaseRepository": row["releaseRepository"],
+            "releaseSequence": row["releaseSequence"],
+        }
     sessions.append(
         {
+            **attribution,
             "sessionId": session_id,
             "agent": AGENT,
             "transcript": transcript,
             "kind": row.get("kind") or "other",
             "repository": row.get("repository"),
             "issue": row.get("issue"),
+            "pr": row.get("pr"),
             "responses": row.get("responses") or 0,
             "input": row.get("input") or 0,
             "cacheCreate5m": row.get("cacheCreate5m") or 0,

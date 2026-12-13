@@ -199,7 +199,9 @@ main() {
 
   LOCAL_PATH="$(local_repo_resolve_path "$FULL_NAME")"
   mkdir -p "$WORK_ROOT"
-  WORK_DIR="$(mktemp -d "$WORK_ROOT/job.XXXXXX")"
+  # 名前にリポジトリと公開の番号を入れる（使用量を公開PRへ結び付ける。#6334）。
+  # **階層は増やさない**——使用量の種別判定が`<作業場>/<1階層>/repo`の形を見ている
+  WORK_DIR="$(mktemp -d "$WORK_ROOT/${FULL_NAME##*/}-release-${branch#release/}.XXXXXX")"
   WORKTREE="$WORK_DIR/repo"
   prepare_clone() {
     git -C "$LOCAL_PATH" worktree prune || true
@@ -245,7 +247,10 @@ main() {
 
   local prompt="$WORK_DIR/prompt.md" out="$WORK_DIR/out.json" log="$WORK_DIR/claude.log"
   {
+    # 1行目は使用量の帰属先。集計（`lib/session-usage.sh`）が先頭だけを読む
     cat <<EOF
+使用量の帰属: repository=${FULL_NAME} publication=${branch#release/}
+
 あなたは本番リリース（ブランチ ${branch}）の自動修正の担当です。作業ディレクトリはそのブランチの内容です。
 下の「直す内容」を、必要な最小限の変更で直してください。コミットとpushは呼び出し元が行います。
 

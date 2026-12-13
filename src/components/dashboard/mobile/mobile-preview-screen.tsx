@@ -39,7 +39,7 @@ export function MobilePreviewScreen({
 }) {
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center gap-2 border-b py-2 pr-2 pl-4">
+      <header className="flex shrink-0 items-center gap-1 border-b py-2 pr-2 pl-4">
         <button
           type="button"
           onClick={onBack}
@@ -53,7 +53,7 @@ export function MobilePreviewScreen({
         <MobileDispatchStatusButton />
         {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
         <MobileNotificationButton />
-          <MobileSettingsButton />
+        <MobileSettingsButton />
       </header>
 
       {/* ボトムナビぶんの余白を最後に足す（他のスマホ画面と同じ`--mobile-nav-space`） */}

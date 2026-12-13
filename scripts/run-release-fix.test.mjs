@@ -91,6 +91,11 @@ describe("run-release-fix.sh", { timeout: 10_000 }, () => {
     expect(git(origin, "rev-parse", "release/3")).toBe(head);
   });
 
+  it("プロンプトの1行目に使用量の帰属先を書く", () => {
+    const { prompt } = run({ claude: result({ status: "cannot", summary: "確認のみ" }) });
+    expect(prompt.startsWith("使用量の帰属: repository=guchi-apps/issue-deck publication=3\n")).toBe(true);
+  });
+
   it("版上げ前に必ず失敗するversion-tag-checkのログは添付しない（#6306）", () => {
     const { prompt } = run({
       claude: result({ status: "cannot", summary: "確認のみ" }),

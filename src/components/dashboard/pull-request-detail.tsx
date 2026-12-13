@@ -241,7 +241,7 @@ export function PullRequestDetail({
   if (!pullRequest) {
     return (
       <div className={cn("flex flex-col overflow-hidden", className)} style={style}>
-        <header className="flex shrink-0 items-center gap-2 border-b px-4 py-3">
+        <header className={cn("flex shrink-0 items-center gap-2 border-b px-4 py-3", headerTrailing && "pr-2")}>
           {headerLeading}
           <p className="min-w-0 flex-1 truncate text-sm font-semibold text-muted-foreground">
             {error ? "Pull Requestを開けませんでした" : isLoading ? "読み込み中..." : "Pull Request"}
@@ -398,7 +398,7 @@ export function PullRequestDetail({
   return (
     <div className={cn("flex flex-col overflow-hidden", className)} style={style}>
       {/* 短い固定ヘッダー（#4427）。戻る・画面種別・番号・更新・その他だけを置き、長い正式タイトルは本文側で全文を出す */}
-      <header className="flex min-h-12 shrink-0 items-center gap-2 border-b px-4 py-1.5">
+      <header className={cn("flex min-h-12 shrink-0 items-center gap-2 border-b px-4 py-1.5", headerTrailing && "pr-2")}>
         {headerLeading}
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <PullRequestStateIcon pullRequest={pullRequest} className="size-4 shrink-0" />

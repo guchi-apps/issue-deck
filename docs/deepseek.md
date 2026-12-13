@@ -73,6 +73,8 @@ DeepSeekで動かすときは`claude-credit-run.sh`ではなく`scripts/deepseek
 - `env -i`で起動する（OAuthトークン・Anthropicのキー・GitHubのトークンを引き継がない）。`--bare`
   （CLAUDE.mdの自動読み込み・自動メモリ・フック・プラグインを切る）、空の`CLAUDE_CONFIG_DIR`、
   `--strict-mcp-config`。共有知識の`--add-dir`は捨てる
+- 設定フォルダは終了時に削除する。**全体レビューだけ**は`ISSUE_DECK_DEEPSEEK_KEEP_TRANSCRIPT=1`で、削除の
+  前に転記を`~/.claude/projects`へ移す（使用量を公開PRの行に出すため。#6334）
 - 許可するのは作業フォルダ内の`Read`と、`scripts/deepseek-read-git.sh`（`grep`・`ls-files`・`log`・
   `show`。挙げたオプション以外は断る）だけ。`git`そのものは持たせない（`git grep -O`はコマンドを実行し、
   `git log`・`git show`の`--output`はファイルを書けるため、前方一致の許可では塞げない）。`gh`
@@ -233,9 +235,27 @@ DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を�
 `PreToolUse`フック`scripts/deepseek-bash-guard-hook.py`を足し、単一引用符と引用符付きヒアドキュメント（`<<'EOF'`）の
 外に`$`・バッククォートがあるコマンドと、区切り語を引用符で囲まないヒアドキュメントを拒否する。
 
-**Claude Codeの許可判定が引用符なしヒアドキュメント内の展開を拒否するかは、実測していない**（#6313の
-「ヒアドキュメント」は`<<'EOF'`の形）。このフックは許可規則の照合結果に関係なく拒否するためのもの。
-判定の拒否・通過は架空の値で`scripts/deepseek-bash-guard-hook.test.mjs`に置いてある。
+このフックは許可規則の照合結果に関係なく拒否するためのもの。判定の拒否・通過は架空の値で
+`scripts/deepseek-bash-guard-hook.test.mjs`に置いてある。
+
+#### 許可規則だけでの判定（#6337の実測）
+
+このフックが無いセッションでも、**引用符なしヒアドキュメントは許可規則に当たらない**。下の「確かめ方」の形で、
+実装セッションの許可規則（`agent_allowed_tools`・`agent_pr_allowed_tools`・`agent_push_allowed_tools`）を渡し、
+`--permission-mode dontAsk`で測った（Claude Code 2.1.346・Linux。`gh`は呼び出しを記録するだけの代役、値は架空）。
+
+| 渡したコマンド | 結果 |
+| --- | --- |
+| `gh issue comment … --body-file - <<'EOF'`（本文に`$VAR`の文字。対照） | 許可。値は展開されない |
+| 同じコマンドを許可規則なしで実行（対照） | 拒否 |
+| `<<EOF`で本文が固定の文字だけ | 拒否 |
+| `<<EOF`・`<<-EOF`で本文に`$VAR`・`${VAR}`・`$(…)`・バッククォート | 拒否 |
+| `gh issue create`・`gh pr create`に`<<EOF`と`$VAR` | 拒否 |
+| `--body "$VAR"`・`--body $VAR`・`cat <<EOF`と`$VAR` | 拒否 |
+
+拒否した回は、代役の`gh`が呼ばれていない。測ったのは許可規則の照合だけで、**`auto`で起動するClaudeのセッションでは、
+規則に当たらないコマンドは安全確認（分類器）の判定へ回る**。そこでの判定は測っていない（受信サーバーでは
+分類器を再現できない）。
 
 ### 確かめ方
 

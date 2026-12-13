@@ -1111,4 +1111,27 @@ describe("SessionUsagePanel: GitHub REST枠（#5391）", () => {
     expect(await screen.findByText("取得に失敗しました (500)")).toBeTruthy();
     expect(screen.getByText("Codex プラン枠")).toBeTruthy();
   });
+
+  it("公開PRの行は公開作業の金額と、含まれるIssueの実装を分けて出す（#6334）", () => {
+    const data = response([entry()]);
+    const row = data.byIssue[0];
+    row.issueNumber = null;
+    row.prNumber = 6336;
+    row.release = {
+      sequence: 56,
+      includedCostUsd: 5,
+      includedIssues: [
+        { issueNumber: 6000, title: "サンプルの題名", costUsd: 5 },
+        { issueNumber: 6001, title: null, costUsd: null },
+      ],
+    };
+    renderPanel(data);
+
+    expect(screen.getByText("公開")).toBeTruthy();
+    expect(screen.getByText(/含むIssueの実装 2件/)).toBeTruthy();
+    const detail = screen.getByText("PR #6336").closest("li") as HTMLElement;
+    openIssueGroup(detail, "PR #6336");
+    expect(within(detail).getByText("この公開に含まれるIssueの実装")).toBeTruthy();
+    expect(within(detail).getByText("記録なし")).toBeTruthy();
+  });
 });

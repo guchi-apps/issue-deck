@@ -252,7 +252,7 @@ export function MobileHomeScreenView({
     <div className="relative flex h-full flex-col overflow-hidden">
       {/* 各画面と同じ順序で通知と設定を配置する。 */}
       <header className="flex shrink-0 items-center gap-1 border-b py-2 pr-2 pl-4">
-        <span className="flex-1 text-base font-semibold">Issue Deck</span>
+        <span className="min-w-0 flex-1 truncate text-base font-semibold">Issue Deck</span>
         <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton
           dispatch={dispatch}

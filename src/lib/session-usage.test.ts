@@ -372,6 +372,26 @@ describe("session_usage_aggregate", () => {
     expect(rows["plain-main.jsonl"]).toMatchObject({ kind: "other", repository: "issue-deck", issue: 12 });
   });
 
+  it("自動修正は、プロンプトの先頭にある帰属先だけを読む", () => {
+    const marker = "使用量の帰属: repository=example/sample.app publication=12\n";
+    const files = [marker, `直す内容\n${marker}`].map((text, index) => {
+      const cwd = "/tmp/issue-deck-release-fix/sample-app-release-12.AbC123/repo";
+      return writeTranscript(`attribution-${index}.jsonl`, [
+        { type: "user", cwd, message: { content: text } },
+        assistantLine(`msg_attr_${index}`, { cwd, output: 1 }),
+      ]);
+    });
+
+    const rows = Object.fromEntries(
+      aggregate(files).sessions.map((s: { transcript: string }) => [path.basename(s.transcript), s]),
+    );
+    expect(rows["attribution-0.jsonl"]).toMatchObject({
+      releaseRepository: "example/sample.app",
+      releaseSequence: 12,
+    });
+    expect(rows["attribution-1.jsonl"]).toMatchObject({ releaseRepository: null, releaseSequence: null });
+  });
+
   it("しきい値より古い行は数えず、1行も残らない転記は行にしない", () => {
     // 2026-08-25T00:00:00Z = 1787616000
     const file = writeTranscript("old.jsonl", [
@@ -984,6 +1004,7 @@ describe("session_usage_report_payload", () => {
         "output",
         "outputCostUsd",
         "planCostUsd",
+        "pr",
         "repository",
         "researchCostUsd",
         "responses",

@@ -261,7 +261,7 @@ export function PullRequestList({
 
   return (
     <div className={cn("flex flex-col overflow-hidden", className)} style={style}>
-      <header className="flex shrink-0 items-center gap-2 border-b px-4 py-3">
+      <header className={cn("flex shrink-0 items-center gap-2 border-b px-4 py-3", headerActions && "pr-2")}>
         {headerLeading}
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-semibold" title={description}>
@@ -278,7 +278,7 @@ export function PullRequestList({
         </div>
         {/* ヘッダーに「更新」ボタンは置かない（#1947）。取り直しは自動更新（この画面を開いて
             いる間は10秒間隔）と、スマホの引っ張って更新が担う。Issue一覧のヘッダーと同じ形 */}
-        {headerActions}
+        {headerActions && <div className="flex shrink-0 items-center gap-1">{headerActions}</div>}
       </header>
 
       {/* 引っ張って更新（#1947）のタッチを受ける枠。**左右スワイプ（`listStyle`）は外側の枠、
