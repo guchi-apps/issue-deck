@@ -373,7 +373,11 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
     const stalled =
       (view?.state === "waiting" || view?.state === "running") &&
       (await isStalled(target, kind === "integration" ? "RELEASE_VERIFY" : "RELEASE_REVIEW"));
-    const result = judgeVerification(kind, view, { message: detail?.message ?? detail?.summary ?? null, stalled });
+    const result = judgeVerification(kind, view, {
+      message: detail?.message ?? detail?.summary ?? null,
+      output: kind === "integration" ? detail?.summary : null,
+      stalled,
+    });
     if (kind !== "ai_review" || result.state !== "failed") return result;
     const findings = describeFindings(detail?.findings);
     // 指摘が無いのに通らないのは、レビューを最後まで行えなかった場合

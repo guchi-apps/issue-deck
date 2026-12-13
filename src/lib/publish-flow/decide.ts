@@ -9,7 +9,13 @@ import type { PublishCheckKind, PublishCheckState } from "@/lib/publish-flow/typ
 import type { ReleaseVerificationView } from "@/lib/release-merge-gate";
 import { compareVersions } from "@/lib/semver-bump";
 
-export type CheckResult = { kind: PublishCheckKind; state: PublishCheckState; message: string | null };
+export type CheckResult = {
+  kind: PublishCheckKind;
+  state: PublishCheckState;
+  message: string | null;
+  /** 失敗の出力。画面の点検結果には出さず、自動修正の指示と質問の本文にだけ添える（#6306） */
+  detail?: string;
+};
 
 const passed = (kind: PublishCheckKind): CheckResult => ({ kind, state: "passed", message: null });
 const waiting = (kind: PublishCheckKind, message: string | null = null): CheckResult => ({ kind, state: "waiting", message });
@@ -46,25 +52,33 @@ export function judgeCi(
 
 /**
  * 統合検証・全体レビューの記録を点検結果へ読み替える。`stalled`はジョブが終わったのに記録が待ちのままの状態
- * （期限切れなど）で、待ち続けずに止める。要確認（止める指摘・未確認範囲）は指摘ありとして止める
+ * （期限切れなど）で、待ち続けずに止める。要確認（止める指摘・未確認範囲）は指摘ありとして止める。
+ * `output`は失敗の出力で、`message`（失敗したコマンド名）だけでは直せないので`detail`に残す（#6306）
  */
 export function judgeVerification(
   kind: "integration" | "ai_review",
   view: ReleaseVerificationView | undefined,
-  input: { message: string | null; stalled: boolean },
+  input: { message: string | null; stalled: boolean; output?: string | null },
 ): CheckResult {
   const label = kind === "integration" ? "統合ビルド" : "全体レビュー";
+  const withOutput = (result: CheckResult): CheckResult =>
+    input.output && input.output !== result.message ? { ...result, detail: clipOutput(input.output) } : result;
   switch (view?.state) {
     case "passed":
     case "not_applicable":
       return passed(kind);
     case "failed":
-      return failed(kind, input.message ?? `${label}が失敗しました`);
+      return withOutput(failed(kind, input.message ?? `${label}が失敗しました`));
     case "needs_check":
-      return failed(kind, view.reason ?? input.message ?? `${label}に指摘があります`);
+      return withOutput(failed(kind, view.reason ?? input.message ?? `${label}に指摘があります`));
     default:
       return input.stalled ? failed(kind, `${label}の結果が届きませんでした（ジョブが終了しています）`) : waiting(kind);
   }
+}
+
+/** DBの`TEXT`列（64KiB）に収まるよう中ほどを省く。失敗は先頭（失敗テスト）と末尾に出るので両端を残す */
+function clipOutput(output: string): string {
+  return output.length <= 8000 ? output : `${output.slice(0, 5000)}\n…（中略）…\n${output.slice(-3000)}`;
 }
 
 export function judgePrerequisites(reasons: readonly string[]): CheckResult {

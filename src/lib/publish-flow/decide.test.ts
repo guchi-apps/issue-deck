@@ -53,6 +53,16 @@ describe("点検の判定", () => {
     expect(judgeVerification("ai_review", { kind: "ai_review", state: "waiting" }, { message: null, stalled: true }).state).toBe("failed");
   });
 
+  it("統合ビルドの失敗は、失敗出力をdetailに残す。長ければ両端を残して省く（#6306）", () => {
+    const view = { kind: "integration" as const, state: "failed" as const };
+    const output = `先頭の失敗${"x".repeat(20_000)}末尾のエラー`;
+    const result = judgeVerification("integration", view, { message: "統合検証が失敗しました: pnpm test", output, stalled: false });
+    expect(result.message).toBe("統合検証が失敗しました: pnpm test");
+    expect(result.detail).toContain("先頭の失敗");
+    expect(result.detail).toContain("末尾のエラー");
+    expect(result.detail!.length).toBeLessThan(8_100);
+  });
+
   it("1つでも失敗すれば、他を待たずに止める", () => {
     expect(
       summarizeChecks([
