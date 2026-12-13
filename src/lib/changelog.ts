@@ -42,6 +42,19 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.153.2",
+    date: "2026-12-13",
+    changes: [
+      "AI使用量の「Issue・PR別」に、公開用のPRの行が表示されるようになりました。",
+      "スマートフォンで、ヘッダーのアイコンの位置が揃うよう修正しました。",
+    ],
+    usage: [
+      "1. AI使用量の画面を開きます。",
+      "2. 「Issue・PR別」の表示に切り替えます。",
+      "3. 公開用のPRの行で使用量を確認します。",
+    ],
+  },
+  {
     version: "8.153.1",
     date: "2026-12-13",
     changes: [
