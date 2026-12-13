@@ -15,10 +15,11 @@
 # - `--bare`（CLAUDE.mdの自動読み込み・自動メモリ・フック・プラグインを切る）、空の`CLAUDE_CONFIG_DIR`
 #   （個人設定・スキル・メモリ・認証情報を読まない）、`--strict-mcp-config`（MCPを読まない）
 # - `--add-dir`（共有知識など）・`--model`・許可ツールの指定は捨てる。許可するのは作業フォルダ内の
-#   読み取りと`git log`・`git show`・`git ls-files`だけ。`gh`（URL指定で他のリポジトリへ届く）・
-#   `cat`等（どこでも読める）・`git diff`（`--no-index`で外を読める）は持たせない
+#   読み取りと、引数を検証する`deepseek-read-git.sh`（grep・ls-files・log・show）だけ。`git`そのものは
+#   持たせない（`git grep -O`はコマンドを実行し、`--output`はファイルを書ける）。`gh`（URL指定で他の
+#   リポジトリへ届く）・`cat`等（どこでも読める）も持たせない
 # - 対象リポジトリ（作業フォルダ）の`CLAUDE.md`は公開ファイルなので、`--append-system-prompt-file`で明示的に渡す
-#   （`--bare`ではGrep・Globが無いので、`git grep`・`git ls-files`への読み替えも同じファイルで伝える）
+#   （`--bare`ではGrep・Globが無いので、`deepseek-read-git.sh`への読み替えも同じファイルで伝える）
 #
 # 通すのは`-p`・`--max-turns`・`--effort`・`--output-format`・`--max-budget-usd`・`--verbose`だけ。
 # それ以外の引数は捨てて警告する（知らない引数で隔離を緩めない）。
@@ -70,15 +71,16 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+READ_GIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/deepseek-read-git.sh"
 ALLOWED_TOOLS=(
   "Read(./**)" "Grep(./**)" "Glob(./**)"
-  "Bash(git log:*)" "Bash(git show:*)" "Bash(git ls-files:*)" "Bash(git grep:*)"
+  "Bash(bash $READ_GIT:*)"
 )
 # 許可していないものは`-p`では拒否されるが、作業フォルダの外にある機微な場所は明示的にも塞ぐ
 DISALLOWED_TOOLS=(
   Task Agent WebFetch WebSearch Edit Write NotebookEdit
-  "Bash(git diff:*)" "Bash(gh:*)"
-  "Read(~/.claude/**)" "Read(~/.config/**)" "Read(~/.ssh/**)" "Read(~/.codex/**)" "Read(~/.local/**)"
+  "Bash(git:*)" "Bash(git diff:*)" "Bash(gh:*)"
+  "Read(**/.env*)" "Read(~/.claude/**)" "Read(~/.config/**)" "Read(~/.ssh/**)" "Read(~/.codex/**)" "Read(~/.local/**)"
   "Read(~/apps/_docs/**)" "Read(//etc/**)"
 )
 
@@ -93,8 +95,8 @@ chmod 700 "$config_dir"
 system_file="$config_dir/system.md"
 {
   printf '%s\n' "## この実行で使える道具" \
-    "- ファイルを読むのは Read（作業フォルダの中だけ）。検索は \`git grep\`、ファイルの一覧は \`git ls-files\`、履歴・差分は \`git log\`・\`git show\` を使う。" \
-    "- Grep・Glob・gh・cat・git diff と、作業フォルダの外のファイルは使えない。読めなかったものは推測で埋めず、確認できなかったと書く。"
+    "- ファイルを読むのは Read（作業フォルダの中だけ）。検索は \`bash $READ_GIT grep <パターン> -- <パス>\`、ファイルの一覧は \`bash $READ_GIT ls-files\`、履歴・差分は \`bash $READ_GIT log -p\`・\`bash $READ_GIT show <rev>\` を使う。" \
+    "- Grep・Glob・gh・cat・git と、作業フォルダの外のファイルは使えない。読めなかったものは推測で埋めず、確認できなかったと書く。"
   if [[ -f ./CLAUDE.md ]]; then
     printf '\n## このリポジトリのCLAUDE.md\n\n'
     cat ./CLAUDE.md

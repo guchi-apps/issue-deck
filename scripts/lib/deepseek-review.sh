@@ -46,6 +46,18 @@ deepseek_review_repos_public() {
   return 0
 }
 
+# deepseek_review_issue_text <owner/repo> <番号>: Issueの題名・本文・コメントを出力する。
+# `gh issue view --comments`は端末でない出力だとコメントしか返さないので、`--json`で取って整形する。
+# 題名が取れなければ非0
+deepseek_review_issue_text() {
+  local json
+  json="$(gh issue view "$2" --repo "$1" --json title,body,comments 2>/dev/null)" || return 1
+  jq -er 'select((.title // "") != "") |
+    "題名: \(.title)\n\n本文:\n\(.body // "")" +
+    ([(.comments // [])[] | "\n\n--- コメント（\(.author.login // "不明")・\(.createdAt // "")）---\n\(.body // "")"] | join(""))' \
+    <<<"$json" 2>/dev/null
+}
+
 deepseek_review_dispatch_env() {
   local name="$1" file="${ISSUE_DECK_DISPATCH_ENV:-$HOME/.config/issue-deck/dispatch.env}"
   if [[ -n "${!name:-}" ]]; then

@@ -55,10 +55,29 @@ query($owner: String!, $repo: String!, $number: Int!) {
   fi
   rm -f "$err_file"
 
-  printf '%s' "$json" | REPO_FULL_NAME="$repo" python3 -c '
-import json, os, sys
+  # DeepSeekのセッション（#6289）へは、公開と確かめた別リポジトリの親子Issueだけを載せる
+  local public_only=0
+  [[ "${ISSUE_DECK_CLAUDE_MODEL:-}" != deepseek-* ]] || public_only=1
+
+  printf '%s' "$json" | REPO_FULL_NAME="$repo" PUBLIC_ONLY="$public_only" python3 -c '
+import json, os, subprocess, sys
 
 self_repo = os.environ.get("REPO_FULL_NAME", "")
+public_only = os.environ.get("PUBLIC_ONLY") == "1"
+visibility = {}
+
+
+def allowed(node):
+    full_name = ((node.get("repository") or {}).get("nameWithOwner")) or self_repo
+    if not public_only or full_name == self_repo:
+        return True
+    if full_name not in visibility:
+        try:
+            r = subprocess.run(["gh", "api", f"repos/{full_name}", "--jq", ".private"], capture_output=True, text=True)
+            visibility[full_name] = r.returncode == 0 and r.stdout.strip() == "false"
+        except OSError:
+            visibility[full_name] = False
+    return visibility[full_name]
 
 try:
     d = json.load(sys.stdin)
@@ -86,13 +105,13 @@ def line(label, node):
 
 lines = []
 parent = issue.get("parent")
-if isinstance(parent, dict) and parent.get("number"):
+if isinstance(parent, dict) and parent.get("number") and allowed(parent):
     lines.append(line("親", parent))
 
 subs = issue.get("subIssues") or {}
 nodes = subs.get("nodes") or []
 for sub in nodes:
-    if isinstance(sub, dict) and sub.get("number"):
+    if isinstance(sub, dict) and sub.get("number") and allowed(sub):
         lines.append(line("子", sub))
 
 total = subs.get("totalCount") or 0
@@ -144,7 +163,10 @@ for pr in rows:
   sessions="$(tmux list-sessions -F '#S' 2>/dev/null |
     grep -v -x "$(tmux display-message -p '#S' 2>/dev/null || echo '')" |
     grep -E -- '-issue-[0-9]+$' || true)"
-  if [[ -n "$sessions" ]]; then
+  if [[ "${ISSUE_DECK_CLAUDE_MODEL:-}" == deepseek-* ]]; then
+    # セッション名には他リポジトリ（非公開を含みうる）の名前が入るので、DeepSeekへは載せない
+    out+="- 同じホストの他セッション: （DeepSeekのセッションでは載せません）"$'\n'
+  elif [[ -n "$sessions" ]]; then
     while IFS= read -r name; do
       [[ -n "$name" ]] && out+="- 他セッション: \`$name\`"$'\n'
     done <<<"$sessions"
