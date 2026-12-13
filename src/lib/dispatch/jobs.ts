@@ -13,6 +13,8 @@ import type { ModelPickRecord } from "@/lib/claude/model-pick-record";
 import { fetchClaudeUsage } from "@/lib/claude/usage";
 import { buildIntegrationCommands, getReleaseVerificationConfig } from "@/lib/release-verification-config";
 import { db } from "@/lib/db";
+import { parseReviewDeepSeekModel, type ReviewDeepSeekModel } from "@/lib/review-deepseek";
+import { resolveReviewDeepSeekModel } from "@/lib/review-deepseek-server";
 import {
   buildCodexPairingActiveKey,
   CODEX_PAIRING_ISSUE_NUMBER,
@@ -204,6 +206,8 @@ function toJobView(
     claudeModel: parseJobClaudeModel(job.claudeModel),
     // 同じ作法（#3192）。既知の語だけを通し、未知の語・nullは「設定の既定に従う」
     codexModel: parseCodexLocalModel(job.codexModel),
+    // 既知のDeepSeekモデルだけを通す（#6290。未知の語・nullはDeepSeekを使わない）
+    deepSeekModel: parseReviewDeepSeekModel(job.deepSeekModel),
     // 既知の語だけを通す（#3496。未知の語・nullは通常の起動＝null）
     handoffFrom: parseDispatchAgent(job.handoffFrom),
     handoffTranscript: job.handoffTranscript === true,
@@ -1147,9 +1151,15 @@ export async function enqueuePlanReviewJob(params: {
   codexModel?: CodexLocalModel;
   requestedByUserId: string | null;
   now?: Date;
+  /** テスト用。省略時は設定と対象リポジトリの公開状態から決める（#6290） */
+  resolveDeepSeekModel?: (repositoryFullName: string) => Promise<ReviewDeepSeekModel | null>;
 }): Promise<EnqueuePlanReviewJobResult> {
   const now = params.now ?? new Date();
   await expireStaleDispatchJobs(now);
+  // 公開リポジトリのレビューをDeepSeekで実行する設定（#6290）。DeepSeekはClaude Code CLIの接続先を
+  // 替えて動かすので、担当はClaude Codeへ固定する（ホストの判定もClaude基準）。`claudeModel`は戻し先として残す
+  const deepSeekModel = await (params.resolveDeepSeekModel ??
+    ((repo: string) => resolveReviewDeepSeekModel("plan_review", repo)))(params.repositoryFullName);
 
   const reject = (rejection: PlanReviewRejection): EnqueuePlanReviewJobResult => ({
     ok: false,
@@ -1179,9 +1189,10 @@ export async function enqueuePlanReviewJob(params: {
       hasActiveJob: false,
       agent,
     });
-  let agent = params.agent;
+  let agent: DispatchAgent | undefined = deepSeekModel ? "claude" : params.agent;
   let rejection = judge(agent);
   if (
+    !deepSeekModel &&
     rejection === "agent_not_capable" &&
     params.fallbackAgent &&
     params.fallbackAgent !== agent
@@ -1200,7 +1211,8 @@ export async function enqueuePlanReviewJob(params: {
         kind: "PLAN_REVIEW",
         agent: agent ?? DEFAULT_DISPATCH_AGENT,
         claudeModel: params.claudeModel ?? null,
-        codexModel: params.codexModel ?? null,
+        codexModel: deepSeekModel ? null : (params.codexModel ?? null),
+        deepSeekModel,
         status: "QUEUED",
         activeKey: buildDispatchActiveKey(
           params.repositoryFullName,
@@ -1236,9 +1248,14 @@ export async function enqueueCodeReviewJob(params: {
   hostName: string;
   requestedByUserId: string | null;
   now?: Date;
+  /** テスト用。省略時は設定と対象リポジトリの公開状態から決める（#6290） */
+  resolveDeepSeekModel?: (repositoryFullName: string) => Promise<ReviewDeepSeekModel | null>;
 }): Promise<EnqueueCodeReviewJobResult> {
   const now = params.now ?? new Date();
   await expireStaleDispatchJobs(now);
+  // 公開リポジトリのレビューをDeepSeekで実行する設定（#6290）。コードレビューは常にClaude Codeで動く
+  const deepSeekModel = await (params.resolveDeepSeekModel ??
+    ((repo: string) => resolveReviewDeepSeekModel("code_review", repo)))(params.repositoryFullName);
 
   const reject = (rejection: CodeReviewRejection): EnqueueCodeReviewJobResult => ({
     ok: false,
@@ -1273,6 +1290,7 @@ export async function enqueueCodeReviewJob(params: {
         issueNumber: params.issueNumber,
         targetHost: params.hostName,
         kind: "CODE_REVIEW",
+        deepSeekModel,
         status: "QUEUED",
         activeKey: buildDispatchActiveKey(
           params.repositoryFullName,
