@@ -113,6 +113,16 @@ APIが無いため、使用額はissue-deckを通った分だけになる。記�
 Claude Codeの接続先を`https://api.deepseek.com/anthropic`へ切り替えて起動する。部品は
 `scripts/lib/deepseek-session.sh`、起動の分岐は`scripts/run-issue-session.sh`の`DEEPSEEK_MODEL`。
 
+### 終了したセッションを起こし直す（#6311）
+
+公開リポジトリのIssueでは、「セッションを復旧」の▼メニューにV4 Pro・Flashが出る（非公開と手作業Issueには出ない）。
+過去の会話は再開せず、新しい会話になる。使い回すworktreeで立てるときは、起動指示に「前の作業を確かめてから
+続ける」の1段落を足す（`run-issue-session.sh`）。
+
+本体の「セッションを復旧」はモデルを指定しないので、設定の既定のClaudeで立ち、DeepSeekの会話を`--continue`
+する（Claude Code 2.1.346で、DeepSeekの転記の写しをSonnetで再開できることを確認）。直前がDeepSeekだけだった
+かは転記の集計（`DispatchSessionView.models`）で見て、その旨をボタンの下に出す。
+
 ### 公開かどうかを確かめる場所
 
 選べるのは公開リポジトリのIssueだけ。次の4か所で確かめ、どこかで通らなければ起動しない。
