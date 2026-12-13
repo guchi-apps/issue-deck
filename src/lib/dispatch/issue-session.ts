@@ -573,10 +573,27 @@ export function describeSessionRecovery(
       detail: `${formatDispatchHostName(session.host)}で前回の会話の続きから再開します（会話の記録が残っていない場合は、本文のチェック状況を読み直した新しい会話で始まります）`,
     };
   }
+  const host = formatDispatchHostName(session.host);
+  // DeepSeekで動かしたセッション（#6311）。モデルを指定しない復旧は設定の既定のClaudeで立ち、
+  // 同じworktreeの会話（DeepSeekでのもの）を`--continue`する。DeepSeekのまま続くと思わせないように言う
+  if (ranOnlyOnDeepSeek(session.models)) {
+    return {
+      primary: session.activity === "WAITING_INPUT",
+      detail: `${host}で、DeepSeekでの会話の続きから設定の既定のClaudeで再開します（worktreeはそのまま・${LOCAL_LABEL_NAME}を付け直します）。DeepSeekで続けるには▼から選んでください（新しい会話になります）`,
+    };
+  }
   return {
     primary: session.activity === "WAITING_INPUT",
-    detail: `${formatDispatchHostName(session.host)}で前回の会話の続きから再開します（worktreeはそのまま・${LOCAL_LABEL_NAME}を付け直します）`,
+    detail: `${host}で前回の会話の続きから再開します（worktreeはそのまま・${LOCAL_LABEL_NAME}を付け直します）`,
   };
+}
+
+/** 転記の集計にDeepSeekだけが載っている（Claudeへ切り替えて続けた会話は両方が並ぶ） */
+function ranOnlyOnDeepSeek(models: readonly string[]): boolean {
+  return (
+    models.some((model) => model.startsWith("deepseek-")) &&
+    !models.some((model) => model.startsWith("claude-"))
+  );
 }
 
 /**

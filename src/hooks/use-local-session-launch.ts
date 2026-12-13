@@ -2,7 +2,7 @@
 
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import { useIssueMutations } from "@/hooks/use-issue-mutations";
-import type { ClaudeModel, CodexLocalModel } from "@/lib/app-settings";
+import type { CodexLocalModel, JobClaudeModel } from "@/lib/app-settings";
 import type { DispatchAgent } from "@/lib/dispatch/dispatch-job";
 import { LOCAL_LABEL_NAME } from "@/lib/github/project-status-dispatch";
 import type { Issue } from "@/types/issue";
@@ -58,7 +58,7 @@ export function useLocalSessionLaunch({
   async function launch(
     hostName: string,
     agent?: DispatchAgent,
-    model?: ClaudeModel | CodexLocalModel | null,
+    model?: JobClaudeModel | CodexLocalModel | null,
   ): Promise<boolean> {
     const enqueued = await dispatch.enqueue({
       repositoryFullName: issue.repositoryFullName,
