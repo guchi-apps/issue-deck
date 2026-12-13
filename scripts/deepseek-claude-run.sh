@@ -88,7 +88,13 @@ DISALLOWED_TOOLS=(
 STATE_DIR="${ISSUE_DECK_DEEPSEEK_STATE_DIR:-$HOME/.local/state/issue-deck/deepseek}"
 mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" || exit 2
 config_dir="$(mktemp -d "$STATE_DIR/config.XXXXXX")" || exit 2
-trap 'rm -rf "$config_dir"' EXIT
+# 使用量の集計（#6334）に使う回だけ、消す前に転記をいつもの置き場へ移す。失敗しても本体の結果は変えない
+keep_transcript() {
+  [[ "${ISSUE_DECK_DEEPSEEK_KEEP_TRANSCRIPT:-}" == 1 && -d "$config_dir/projects" ]] || return 0
+  local dest="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+  mkdir -p "$dest" && cp -R "$config_dir/projects/." "$dest/" 2>/dev/null || true
+}
+trap 'keep_transcript; rm -rf "$config_dir"' EXIT
 chmod 700 "$config_dir"
 
 # 道具の読み替え（`--bare`ではGrep・Globが無い）と、対象リポジトリのCLAUDE.md（公開ファイル）を1つにして渡す

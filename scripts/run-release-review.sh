@@ -1037,9 +1037,11 @@ release_review_decide_deepseek() {
 # run_agent <プロンプト> <出力> <ログ> [制限秒] [ターン数の上限] [Codexの推論の深さ]: AI CLIを読み取り専用で1回実行する。終了コードを返す
 run_agent() {
   local prompt="$1" out="$2" log="$3" limit="${4:-$TIMEOUT_SECONDS}" max_turns="${5:-$MAX_TURNS}" effort="${6:-$CODEX_REASONING_EFFORT}"
+  # **転記は残す**（#6334）。公開PRの行の使用量は転記から集計するため、Codexに`--ephemeral`を付けず、
+  # DeepSeekは使い捨ての設定フォルダから転記を移させる
   case "$agent" in
   codex)
-    local -a codex_args=(exec --sandbox read-only --ephemeral -m "$codex_model" --output-schema "$SCRIPT_DIR/prompts/release-review-result.schema.json" --output-last-message "$out" -C "$WORKTREE")
+    local -a codex_args=(exec --sandbox read-only -m "$codex_model" --output-schema "$SCRIPT_DIR/prompts/release-review-result.schema.json" --output-last-message "$out" -C "$WORKTREE")
     [[ "$effort" == "default" ]] || codex_args+=(-c "model_reasoning_effort=\"$effort\"")
     (cd "$WORKTREE" && timeout -k 60 "$limit" "$codex_command" "${codex_args[@]}" <"$prompt" >"$log" 2>&1)
     ;;
@@ -1050,6 +1052,7 @@ run_agent() {
     if [[ "$DEEPSEEK_ACTIVE" -eq 1 ]]; then
       # DeepSeek（#6290）は`claude-credit-run.sh`を通さない。モデルの指定・許可ツールはラッパーが決め直す
       (cd "$WORKTREE" && ISSUE_DECK_DEEPSEEK_MODEL="$DEEPSEEK_MODEL" ISSUE_DECK_DEEPSEEK_KEY_FILE="$DEEPSEEK_KEY_DIR/key" \
+        ISSUE_DECK_DEEPSEEK_KEEP_TRANSCRIPT=1 \
         timeout -k 60 "$limit" "$SCRIPT_DIR/deepseek-claude-run.sh" "${claude_args[@]}" <"$prompt" >"$out" 2>"$log")
     else
       (cd "$WORKTREE" && timeout -k 60 "$limit" "$SCRIPT_DIR/claude-credit-run.sh" "${claude_args[@]}" <"$prompt" >"$out" 2>"$log")

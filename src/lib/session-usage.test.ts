@@ -984,6 +984,7 @@ describe("session_usage_report_payload", () => {
         "output",
         "outputCostUsd",
         "planCostUsd",
+        "pr",
         "repository",
         "researchCostUsd",
         "responses",

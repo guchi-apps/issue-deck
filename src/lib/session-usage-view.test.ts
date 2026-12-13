@@ -1159,6 +1159,7 @@ describe("indexCurrentSessionsByIssueKey（#3435）", () => {
     outputTokens: 0,
     costUsd: 0,
     quotaPercent: null,
+    release: null,
   };
 
   it("同じIssueに複数あるときは強い状態を残す", () => {

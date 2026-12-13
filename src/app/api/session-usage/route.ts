@@ -13,6 +13,12 @@ import {
 } from "@/lib/dispatch/issue-session";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { listDispatchSessions } from "@/lib/dispatch/sessions";
+import {
+  applyIncludedIssueCosts,
+  attributeReleaseEntry,
+  mergeReleaseRows,
+  type ReleaseRecord,
+} from "@/lib/release-usage";
 import { loadRepositoryNameResolver } from "@/lib/repository-alias";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
@@ -78,6 +84,7 @@ const SESSION_USAGE_SELECT = {
   startedAt: true,
   endedAt: true,
   workflowName: true,
+  transcript: true,
   researchCostUsd: true,
   codingCostUsd: true,
   verifyCostUsd: true,
@@ -246,7 +253,9 @@ async function resolveIssueTitles(
   }
 
   const prIssues = issues.filter(
-    (issue) => issue.issueNumber === null && issue.prNumber !== null && issue.repository,
+    // 公開PRの行は版の題名を付けてあるので問い合わせない（#6334）
+    (issue) =>
+      issue.issueNumber === null && issue.prNumber !== null && issue.repository && issue.title === null,
   );
   await Promise.all(
     prIssues.map(async (issue) => {
@@ -436,6 +445,71 @@ async function getPlanOnly(): Promise<NextResponse> {
   );
 }
 
+/** 公開PRの行に使う公開の記録（#6334）。新しい順。失敗しても集計は返す */
+async function loadReleaseRecords(): Promise<ReleaseRecord[]> {
+  try {
+    return await db.publication.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 500,
+      select: {
+        repositoryFullName: true,
+        sequence: true,
+        pullRequestNumber: true,
+        version: true,
+        branch: true,
+        status: true,
+        contents: true,
+        createdAt: true,
+        finishedAt: true,
+      },
+    });
+  } catch (error) {
+    console.error("[session-usage] release records failed", error);
+    return [];
+  }
+}
+
+/**
+ * 公開PRの行へ、含まれるIssueの実装の使用量と題名を詰める（#6334）。
+ * **期間で切らない**——実装は公開より前で、期間の外にあることが多い。
+ */
+async function fillReleaseIssues(
+  rows: UsageIssue[],
+  resolveRepositoryName: ((name: string) => string) | null,
+): Promise<void> {
+  const releaseRows = rows.filter((row) => row.release);
+  const numbers = [
+    ...new Set(releaseRows.flatMap((row) => row.release?.includedIssues.map((i) => i.issueNumber) ?? [])),
+  ];
+  if (numbers.length === 0) return;
+
+  const sums = await db.sessionUsage.groupBy({
+    by: ["repository", "issueNumber"],
+    where: { issueNumber: { in: numbers }, kind: { notIn: ["release-review", "release-fix"] } },
+    _sum: { costUsd: true },
+  });
+  const costs = new Map<string, number>();
+  for (const sum of sums) {
+    if (!sum.repository) continue;
+    const name = resolveRepositoryName ? resolveRepositoryName(sum.repository) : sum.repository;
+    const key = `${name}#${sum.issueNumber}`;
+    costs.set(key, (costs.get(key) ?? 0) + (sum._sum.costUsd ?? 0));
+  }
+  applyIncludedIssueCosts(releaseRows, costs);
+
+  const targets = releaseRows.flatMap((row) =>
+    (row.release?.includedIssues ?? []).map((included) => ({
+      repository: row.repository,
+      issueNumber: included.issueNumber,
+      prNumber: null,
+      title: null as string | null,
+      included,
+    })),
+  );
+  await resolveIssueTitles(targets);
+  for (const target of targets) target.included.title = target.title;
+}
+
 /** 期間内の本番公開（#6073）。記録の取得に失敗しても集計は返す */
 async function loadProductionReleases(since: string, until: string) {
   try {
@@ -497,11 +571,13 @@ export async function GET(request: NextRequest) {
 
   // 改名前の行を現在の名前へ寄せる（#3613）。失敗しても集計は旧名のまま出す。
   const resolveRepositoryName = await loadRepositoryNameResolver().catch(() => null);
-  const entries = rows.map(toEntry).map((entry) =>
-    resolveRepositoryName && entry.repository
+  const releaseRecords = await loadReleaseRecords();
+  const entries = rows.map((row) => {
+    const entry = attributeReleaseEntry(toEntry(row), row.transcript, releaseRecords);
+    return resolveRepositoryName && entry.repository
       ? { ...entry, repository: resolveRepositoryName(entry.repository) }
-      : entry,
-  );
+      : entry;
+  });
   // **「いちばん新しい報告」は期間内の行だけで見る。** `rows`は5時間枠のウィンドウぶん
   // 期間の外まで広げて取得しているため、そのまま最大値を取ると期間の意味とずれる。
   const reportedAt = rows.reduce<Date | null>((latest, row) => {
@@ -516,7 +592,9 @@ export async function GET(request: NextRequest) {
     reportedAt: reportedAt?.toISOString() ?? null,
   });
 
+  summary.byIssue = mergeReleaseRows(summary.byIssue, releaseRecords, periodStartMs);
   await resolveIssueTitles(summary.byIssue);
+  await fillReleaseIssues(summary.byIssue, resolveRepositoryName);
 
   // 5時間枠の実測換算（#2988）。`entries`は取得範囲を広げてあるぶん、期間の外（だがウィンドウ内）
   // の行も含む——`buildQuotaEstimate`・`buildIssueQuotaPercents`はどちらもそれを前提にしている。

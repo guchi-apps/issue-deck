@@ -4,6 +4,8 @@ const requireUserId = vi.fn();
 const sessionUsageFindMany = vi.fn();
 const repositoryFindMany = vi.fn();
 const issueFindMany = vi.fn();
+const publicationFindMany = vi.fn();
+const sessionUsageGroupBy = vi.fn();
 const getInstallationToken = vi.fn();
 const fetchPullRequest = vi.fn();
 const listDispatchSessions = vi.fn();
@@ -20,10 +22,18 @@ vi.mock("@/lib/db", () => ({
       get findMany() {
         return sessionUsageFindMany;
       },
+      get groupBy() {
+        return sessionUsageGroupBy;
+      },
     },
     repository: {
       get findMany() {
         return repositoryFindMany;
+      },
+    },
+    publication: {
+      get findMany() {
+        return publicationFindMany;
       },
     },
     issue: {
@@ -129,6 +139,8 @@ beforeEach(() => {
   fetchClaudeUsage.mockResolvedValue(null);
   peekClaudeUsageWindows.mockReturnValue(null);
   listDispatchSessions.mockResolvedValue([]);
+  publicationFindMany.mockResolvedValue([]);
+  sessionUsageGroupBy.mockResolvedValue([]);
   process.env.CLAUDE_CODE_OAUTH_TOKEN = "test-token";
 });
 
@@ -462,5 +474,44 @@ describe("GET /api/session-usage", () => {
 
     expect(fetchClaudeUsage).not.toHaveBeenCalled();
     expect(body.planNotConfigured.claude).toBe(true);
+  });
+
+  it("全体レビューは公開PRの行になり、含まれるIssueの実装は合計へ足さない（#6334）", async () => {
+    sessionUsageFindMany.mockResolvedValue([
+      sessionUsageRow({
+        kind: "release-review",
+        issueNumber: null,
+        costUsd: 2,
+        transcript: "/p/-tmp-issue-deck-release-review-issue-deck-6336-6866f051d51d/s.jsonl",
+      }),
+    ]);
+    publicationFindMany.mockResolvedValue([
+      {
+        repositoryFullName: "guchi-apps/issue-deck",
+        sequence: 56,
+        pullRequestNumber: 6336,
+        version: "8.153.1",
+        branch: "release/56",
+        status: "done",
+        contents: { issues: [6000] },
+        createdAt: new Date("2026-08-30T00:00:00.000Z"),
+        finishedAt: new Date("2026-08-30T01:00:00.000Z"),
+      },
+    ]);
+    sessionUsageGroupBy.mockResolvedValue([
+      { repository: "issue-deck", issueNumber: 6000, _sum: { costUsd: 5 } },
+    ]);
+
+    const body = await (await GET(request(7))).json();
+
+    expect(body.byIssue).toHaveLength(1);
+    expect(body.byIssue[0]).toMatchObject({
+      prNumber: 6336,
+      title: "v8.153.1 の公開（release/56）",
+      costUsd: 2,
+      release: { includedCostUsd: 5, includedIssues: [{ issueNumber: 6000, costUsd: 5 }] },
+    });
+    expect(body.totals.costUsd).toBe(2);
+    expect(fetchPullRequest).not.toHaveBeenCalled();
   });
 });

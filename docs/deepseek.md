@@ -73,6 +73,8 @@ DeepSeekで動かすときは`claude-credit-run.sh`ではなく`scripts/deepseek
 - `env -i`で起動する（OAuthトークン・Anthropicのキー・GitHubのトークンを引き継がない）。`--bare`
   （CLAUDE.mdの自動読み込み・自動メモリ・フック・プラグインを切る）、空の`CLAUDE_CONFIG_DIR`、
   `--strict-mcp-config`。共有知識の`--add-dir`は捨てる
+- 設定フォルダは終了時に削除する。**全体レビューだけ**は`ISSUE_DECK_DEEPSEEK_KEEP_TRANSCRIPT=1`で、削除の
+  前に転記を`~/.claude/projects`へ移す（使用量を公開PRの行に出すため。#6334）
 - 許可するのは作業フォルダ内の`Read`と、`scripts/deepseek-read-git.sh`（`grep`・`ls-files`・`log`・
   `show`。挙げたオプション以外は断る）だけ。`git`そのものは持たせない（`git grep -O`はコマンドを実行し、
   `git log`・`git show`の`--output`はファイルを書けるため、前方一致の許可では塞げない）。`gh`
