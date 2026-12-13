@@ -315,8 +315,9 @@ agent_push_allowed_tools() {
 #   - 計画の提示（`submit-plan.sh`。#6317）。DeepSeekのセッションはPlan modeを使わない（計画モードに
 #     入ると`dontAsk`が置き換わり、規則に無い操作が承認待ちになる）。**issue-deckのスクリプトの
 #     絶対パスだけ**を入れる。作業ツリーの`scripts/`はこのセッションが`Edit`で書き換えられるので、
-#     相対パスの前方一致にすると任意のコマンドを通す穴になる。標準入力（`-`）と待ち直し（`--wait`）を
-#     通すため前方一致にする
+#     相対パスの前方一致にすると任意のコマンドを通す穴になる。**標準入力（`-`）と待ち直し（`--wait`）の
+#     2つの形だけを通す**（ファイル引数を通すと、任意のファイルを公開Issueへ送れる）。`-`はヒアドキュメントが
+#     後ろに続くので前方一致にする。`< ファイル`は規則では分けられないので、`submit-plan.sh`側で断る
 #
 # `agent_pr_allowed_tools`と同じ条件で、担当ブランチに居るセッションにだけ渡す（呼び出し元の
 # `run-issue-session.sh`が判定する）。
@@ -357,7 +358,7 @@ agent_deepseek_allowed_tools() {
     rules+=("Bash($scripts_dir/wait-plan-review.sh $issue_number --repo $repo_slug)")
   fi
   if [[ "$scripts_dir" == /* && "$scripts_dir" != *[[:space:],*]* ]]; then
-    rules+=("Bash($scripts_dir/submit-plan.sh:*)")
+    rules+=("Bash($scripts_dir/submit-plan.sh -:*)" "Bash($scripts_dir/submit-plan.sh --wait:*)")
   fi
   local IFS=,
   printf '%s' "${rules[*]}"

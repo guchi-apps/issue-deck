@@ -55,6 +55,21 @@ else
   usage
   exit 1
 fi
+# **DeepSeekのセッションでは、計画をヒアドキュメント（かパイプ）でだけ受け取る。** このスクリプトは
+# 許可規則で無条件に通り、本文は公開Issueへ出るので、ファイルのパスや`< ファイル`を受けると、
+# 読み取りを禁じたファイルまで投稿できてしまう。ヒアドキュメントの一時ファイルは名前が消えている
+# （リンク数0）ので、名前の残る通常のファイル（リダイレクト元）と区別できる
+if [[ -n "${ISSUE_DECK_PLAN_STDIN_ONLY:-}" && -z "$RESUME_REQUEST_ID" ]]; then
+  if [[ "$PLAN_FILE" != "-" ]] || ! python3 -c '
+import os, stat, sys
+info = os.fstat(0)
+piped = stat.S_ISFIFO(info.st_mode) or stat.S_ISSOCK(info.st_mode)
+sys.exit(0 if piped or (stat.S_ISREG(info.st_mode) and info.st_nlink == 0) else 1)
+'; then
+    echo "Error: このセッションの計画は、ファイルを指定せず標準入力（ヒアドキュメント）で渡してください: $0 - <<'EOF'" >&2
+    exit 1
+  fi
+fi
 if [[ "$PLAN_FILE" == "-" ]]; then
   # 標準入力の計画は一時ファイルへ移してから、ファイルと同じ経路で送る
   STDIN_PLAN_FILE="$(mktemp)"

@@ -198,7 +198,7 @@ DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を�
 | `git commit` | 前方一致 |
 | `pnpm typecheck`・`npm test`・`npm run typecheck`・`npm run lint`・`npm run build` | 前方一致 |
 | `wait-plan-review.sh` | 担当Issueの番号まで完全一致 |
-| `submit-plan.sh` | issue-deckのスクリプトの絶対パスだけ（作業ツリーの`scripts/`は`Edit`で書き換えられるので相対は入れない）。標準入力（`-`）と`--wait`を通すため前方一致 |
+| `submit-plan.sh` | issue-deckのスクリプトの絶対パスだけ（作業ツリーの`scripts/`は`Edit`で書き換えられるので相対は入れない）。通すのは標準入力（`-`）と`--wait`の2つの形だけ。ファイル引数と`< ファイル`は`submit-plan.sh`も断る（`ISSUE_DECK_PLAN_STDIN_ONLY`。任意のファイルを公開Issueへ送れないようにする） |
 
 規則を足すだけ（`auto`のまま）では足りなかった。通し確認で、モデルが`node --test --test-reporter=dot`や
 `git --no-pager diff`のように少し違う形で呼び、そのたびに止まった。承認待ちの直前に`PermissionRequest`フックで
