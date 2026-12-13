@@ -30,6 +30,7 @@
 
 {{ISSUE_COMMENTS}}
 
+<!-- private-context:start -->
 ### 本文・コメントに画像が貼られている場合
 
 issue-deckから貼られた画像は`.../api/issues/images/<UUID>.<拡張子>`形式（例: `….png`）のURLになっています。**この文面には
@@ -47,6 +48,7 @@ scripts/fetch-issue-images.sh "<画像URL>"
 リポジトリの本文に載るため、本人とAI以外には見せない作りにしてあります。#2967）。このスクリプトは
 DeskMiniの`~/.config/issue-deck/dispatch.env`にある鍵で取得します。鍵が無い環境（`画像の取得先（APP_BASE_URL）か鍵（DISPATCH_SECRET）が見つかりません`と出る）
 だけは、画像を読めないものとして進めてください（鍵を探したり、別の方法で取得を試みたりしないでください）。
+<!-- private-context:end -->
 
 ### 並行して動いているもの
 
@@ -181,7 +183,9 @@ scripts/report-cross-repo-issue.sh guchi-apps/issue-deck {{ISSUE_NUMBER}} <起�
 - 実装の結果、ユーザー自身の操作（`.env`の書き換え・権限追加・外部サービスの設定など）が残る → 「実装後にユーザーの手作業が残る場合」（目的と完了条件を書いたIssueとして起票する。手順や担当の事前記載は不要。旧`71.manual-step`の雛形は互換用）
 - 権限や環境の都合で自分では実行できず、ユーザーに実行してもらいたいコマンドがある → 「ユーザー自身にコマンドを実行してもらう場合」（端末で待つだけにしない）
 - 次に同じ領域を触る人に役立つ非自明な知見を得た、またはメモリへ書いた → 「実装中に得た知見の記録」（`docs/`と知見メモの両方へ残す）
+<!-- private-context:start -->
 - 全アプリ共通の共有知識（`~/apps/_docs`）を参照したい → 「全アプリ共通の共有知識」（読み取り専用）
+<!-- private-context:end -->
 
 ## 実装完了直前にやること
 
@@ -211,6 +215,8 @@ scripts/wait-plan-review.sh {{ISSUE_NUMBER}}
 - **`pkill`・`killall`のような、名前やコマンドラインで相手を選ぶプロセスの停止**（#2744）。同じホストで走る別セッションのClaude Code本体まで落とします。自分の開発サーバーを止めるときは`lsof -ti :<ポート>`でPIDを引き、そのPIDだけを止めてください
 - **担当Issue以外の実装。** 別件を起票するのはよいが、このセッション・このブランチでは実装しない（進捗の遷移・`11.local`・画面のセッション表示が起動時のIssue番号にしか付かないため。[docs/multi-agent/branching.md](../../docs/multi-agent/branching.md)）
 - **PRを作った直後の`00.check-user`＋`01.check-merge`の自己付与**（#1709）。マージしてよいかは自動レビュー側が判定します。作業を止めて相談する場合の`00.check-user`＋`01.check-blocked`は付けてよい
+<!-- private-context:start -->
 - 共有知識リポジトリ（`~/apps/_docs`）の編集・コミット
+<!-- private-context:end -->
 
 コミットメッセージ・PR・issueコメントの書き方やラベル運用の詳細は、このworktreeの`CLAUDE.md`とgit-github-jaスキルに従ってください。

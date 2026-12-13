@@ -33,6 +33,7 @@
 
 {{ISSUE_COMMENTS}}
 
+<!-- private-context:start -->
 ### 本文・コメントに画像が貼られている場合
 
 issue-deckから貼られた画像は`.../api/issues/images/<UUID>.<拡張子>`形式（例: `….png`）のURLになっています。**この文面には
@@ -50,6 +51,7 @@ issue-deckから貼られた画像は`.../api/issues/images/<UUID>.<拡張子>`�
 リポジトリの本文に載るため、本人とAI以外には見せない作りにしてあります。#2967）。このスクリプトは
 DeskMiniの`~/.config/issue-deck/dispatch.env`にある鍵で取得します。鍵が無い環境（`画像の取得先（APP_BASE_URL）か鍵（DISPATCH_SECRET）が見つかりません`と出る）
 だけは、画像を読めないものとして進めてください（鍵を探したり、別の方法で取得を試みたりしないでください）。
+<!-- private-context:end -->
 
 ### 並行して動いているもの
 
@@ -84,10 +86,12 @@ DeskMiniの`~/.config/issue-deck/dispatch.env`にある鍵で取得します。�
 
 `11.local`ラベルの付与と進捗（Project Status）の報告は、このセッションの起動時に汎用ランチャーが済ませています。起動ログに報告をスキップした旨が出ていた場合だけ、issue-deckの画面（カンバンのカードを動かす・「実装を開始」ボタン）から進捗を進めてください。**`gh issue edit`で進捗を進めることはできません**（進捗の唯一の正はissue-deckのProject Statusです）。
 
+<!-- private-context:start -->
 ## 全アプリ共通の共有知識
 
 {{SHARED_CONTEXT_INSTRUCTIONS}}
 
+<!-- private-context:end -->
 ## 他のIssue・PRの完了を待って保留する場合
 
 依存先（別のIssue・PR）の完了が実装の前提で、**今は進められない**と判断したら、自由文の最終回答やIssueコメントだけで止まらず、次のスクリプトで保留を構造化して報告します（#4321）。IssueDeckが依存先を監視し、条件が成立したらこのセッションへ再開の指示を送ります。待つ必要がない作業まで止めないでください。本文の`## 前提条件`に挙げたIssue・PRが未完了で、実装を進めない判断をしたときも同じ報告をします。報告するとIssueDeckが進捗を「未着手」へ戻し、再開時に「実装中」へ進めます（自分では進捗を動かさない。#5118）。

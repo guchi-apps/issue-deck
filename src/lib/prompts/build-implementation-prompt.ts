@@ -327,5 +327,9 @@ export function buildImplementationPrompt(params: {
     applyPlanRequiredBlocks(GENERIC_IMPLEMENTATION_AGENT_TEMPLATE, planRequired),
   );
 
-  return `${preamble(repositoryFullName, issueNumber)}\n${filled}`;
+  // 非公開の情報を読む節の印（#6289）。DeepSeekのセッションでだけランチャーが節ごと外す。
+  // この経路（Claude系で貼る前提）は節を残し、印の行だけを消す
+  const withoutMarkers = filled.replace(/^<!-- private-context:(?:start|end) -->\n/gm, "");
+
+  return `${preamble(repositoryFullName, issueNumber)}\n${withoutMarkers}`;
 }

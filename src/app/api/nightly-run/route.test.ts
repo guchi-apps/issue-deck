@@ -6,6 +6,13 @@ const findUniqueHost = vi.fn();
 const findFirstIssue = vi.fn();
 const createEntry = vi.fn();
 const listNightlyRunState = vi.fn();
+const areAllRepositoriesPublic = vi.fn();
+
+vi.mock("@/lib/claude/deepseek", () => ({
+  get areAllRepositoriesPublic() {
+    return areAllRepositoriesPublic;
+  },
+}));
 
 vi.mock("@/lib/auth-user", () => ({
   get requireUserId() {
@@ -129,6 +136,20 @@ describe("/api/nightly-run", () => {
       modelPickModel: "opus",
       modelPickProbabilities: { opus: 0.55, sonnet: 0.45 },
     });
+  });
+
+  // #6289。DeepSeekは公開リポジトリでだけ積める（起動時にも確かめ直す）
+  it("DeepSeekのモデルは公開リポジトリなら積み、非公開なら400で断る", async () => {
+    areAllRepositoriesPublic.mockResolvedValueOnce(true);
+    const ok = await POST(request({ ...VALID_BODY, model: "deepseek-v4-pro" }));
+    expect(ok.status).toBe(201);
+    expect(createEntry.mock.calls[0][0].data).toMatchObject({ claudeModel: "deepseek-v4-pro" });
+
+    areAllRepositoriesPublic.mockResolvedValueOnce(false);
+    const rejected = await POST(request({ ...VALID_BODY, model: "deepseek-v4-pro" }));
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toMatchObject({ error: "deepseek_private_repository" });
+    expect(createEntry).toHaveBeenCalledTimes(1);
   });
 
   it("モデルを指定しない予定には判定の記録を残さない", async () => {

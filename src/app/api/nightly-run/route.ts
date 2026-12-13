@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { agentModelColumns, parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
+import {
+  isDeepSeekLocalModel,
+  launchModelColumns,
+  parseCodexLocalModel,
+  type LaunchClaudeModel,
+} from "@/lib/app-settings";
+import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { requireUserId } from "@/lib/auth-user";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
 import { db } from "@/lib/db";
@@ -87,14 +93,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
   // `model`の語は`agent`で決まる（`POST /api/dispatch`と同じ。#3192）
-  let claudeModel: ReturnType<typeof parseClaudeLocalModel> = null;
+  let claudeModel: LaunchClaudeModel | null = null;
   let codexModel: ReturnType<typeof parseCodexLocalModel> = null;
   if (payload?.model !== undefined) {
-    const columns = agentModelColumns(agent, payload.model);
+    // DeepSeekも選べる（#6289）。公開リポジトリかどうかは下で確かめ、起動時にも確かめ直す
+    const columns = launchModelColumns(agent, payload.model);
     if (!columns) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
     ({ claudeModel, codexModel } = columns);
+  }
+  if (isDeepSeekLocalModel(claudeModel) && !(await areAllRepositoriesPublic([target.repositoryFullName]))) {
+    return NextResponse.json(
+      { error: "deepseek_private_repository", message: "DeepSeekは公開リポジトリでだけ使えます" },
+      { status: 400 },
+    );
   }
   // 「おまかせ」の判定の記録（#4853。`POST /api/dispatch`と同じ扱い）。起動時にジョブへ写す
   const modelPick =

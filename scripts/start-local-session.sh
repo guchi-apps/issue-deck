@@ -180,6 +180,27 @@ if [[ -n "${ISSUE_DECK_HANDOFF_FILE:-}" && "$LAUNCH_MODE" != "generic" ]]; then
   fi
 fi
 
+# DeepSeekのモデル（#6289。docs/deepseek.md）で起こすときも、実際に走るファイルを見て確かめる。
+# **DeepSeekの構成（接続先の切り替えと、非公開の情報を読み込まない起動）を持つのは
+# `scripts/run-issue-session.sh`だけ**で、そこを通るランチャーは`# issue-deck-deepseek: 1`の行で宣言する。
+# 宣言の無いランチャー（独自に`claude`を起動するもの）は、選んだのに黙ってClaudeで立つか、共有知識などを
+# 読み込んだまま立つので止める。汎用ランチャーも同じ行で判定する（契約型かどうかでは分けない）
+#
+# 判定は`lib/deepseek-session.sh`の`deepseek_session_launcher_supported`と同じ。**ここではsourceしない**
+# （受け口は複製されて置かれることがあり、`lib/`に新しいファイルが無い古い複製だと起動全体が落ちるため）
+if [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_CLAUDE_MODEL:-}" == deepseek-* ]]; then
+  if ! grep -qE '^# issue-deck-deepseek: 1$' "$LAUNCHER"; then
+    echo "Error: $FULL_NAME のランチャー（$LAUNCHER）はDeepSeekでの起動に対応していません。" >&2
+    echo "  DeepSeekの構成を持たないまま起動すると、非公開の情報が送られうるため、ここで止めます。" >&2
+    echo "  Claudeのモデルを選んで起動し直してください（対応の条件は docs/deepseek.md）。" >&2
+    exit 1
+  fi
+  if [[ -n "${ISSUE_DECK_HANDOFF_FILE:-}" ]]; then
+    echo "Error: DeepSeekへの引き継ぎはできません（元のセッションの会話には非公開の情報が含まれうるため）。" >&2
+    exit 1
+  fi
+fi
+
 # フォルダの信頼確認が済んでいるか（#1838）。**worktreeを作る前にここで止める。**
 #
 # 初めてClaude Codeを開くリポジトリでは、`claude`の起動直後に信頼確認が出て、答えるまで

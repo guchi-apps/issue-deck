@@ -1,6 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { agentModelColumns, parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
+import {
+  agentModelColumns,
+  isDeepSeekLocalModel,
+  launchModelColumns,
+  parseCodexLocalModel,
+  type ClaudeLocalModel,
+  type LaunchClaudeModel,
+} from "@/lib/app-settings";
+import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
 import { requireUserId } from "@/lib/auth-user";
 import { canAccessRepository } from "@/lib/dispatch/repository-access";
@@ -238,7 +246,7 @@ export async function POST(request: NextRequest) {
     if (!agent) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
-    let claudeModel: ReturnType<typeof parseClaudeLocalModel> = null;
+    let claudeModel: ClaudeLocalModel | null = null;
     let codexModel: ReturnType<typeof parseCodexLocalModel> = null;
     if (payload?.model !== undefined) {
       const columns = agentModelColumns(agent, payload.model);
@@ -458,10 +466,11 @@ export async function POST(request: NextRequest) {
   // **`model`の語は`agent`で決まる**（#3192）。Claude Codeなら`fable`・`opus`・`sonnet`、Codexなら
   // `CODEX_LOCAL_MODEL_VALUES`の語で、もう一方の語（Codexへ`opus`を送る等）は選んだつもりのないモデルで立つより
   // その場で断る方がよいので400にする
-  let claudeModel: ReturnType<typeof parseClaudeLocalModel> = null;
+  let claudeModel: LaunchClaudeModel | null = null;
   let codexModel: ReturnType<typeof parseCodexLocalModel> = null;
   if (payload?.model !== undefined) {
-    const columns = agentModelColumns(agent, payload.model);
+    // DeepSeekのモデルを受け付けるのは、この「実装を開始」と予約だけ（#6289）
+    const columns = launchModelColumns(agent, payload.model);
     if (!columns) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
@@ -476,6 +485,24 @@ export async function POST(request: NextRequest) {
     handoffFrom = parseDispatchAgent(payload.handoffFrom);
     if (!handoffFrom) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    }
+  }
+
+  // DeepSeekへ送ってよいのは公開リポジトリの内容だけ（#6289。`docs/deepseek.md`）。画面の
+  // `repositoryPrivate`は同期時点の値なので、ここでGitHubにも確かめ直す。別のAIからの引き継ぎは、
+  // 元のセッションの会話（非公開の設定・メモリを読んだもの）を渡すことになるので断る
+  if (isDeepSeekLocalModel(claudeModel)) {
+    if (handoffFrom) {
+      return NextResponse.json(
+        { error: "deepseek_handoff_unsupported", message: "DeepSeekへの引き継ぎはできません" },
+        { status: 400 },
+      );
+    }
+    if (!(await areAllRepositoriesPublic([target.repositoryFullName]))) {
+      return NextResponse.json(
+        { error: "deepseek_private_repository", message: "DeepSeekは公開リポジトリでだけ使えます" },
+        { status: 400 },
+      );
     }
   }
 

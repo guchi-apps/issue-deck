@@ -58,16 +58,21 @@ function writeIssueJson(labels) {
   );
 }
 
-function render(agent, labels = ["21.plan-required"]) {
+/** 起動モデル（`ISSUE_DECK_CLAUDE_MODEL`）。既定は空（DeepSeekでない）で、外の環境の値に左右されない */
+function renderEnv(model = "") {
+  return { ...process.env, ISSUE_DECK_CLAUDE_MODEL: model };
+}
+
+function render(agent, labels = ["21.plan-required"], model = "") {
   writeIssueJson(labels);
   return execFileSync(
     "python3",
     [renderScript, issueJson, template, "4552", "", "/tmp/dev.log", "0", "/tmp/wt", "rel", "cw", agent, scriptsDir],
-    { cwd: repoRoot, encoding: "utf8" },
+    { cwd: repoRoot, encoding: "utf8", env: renderEnv(model) },
   );
 }
 
-function renderGeneric(agent, labels = ["21.plan-required"]) {
+function renderGeneric(agent, labels = ["21.plan-required"], model = "") {
   writeIssueJson(labels);
   return execFileSync(
     "python3",
@@ -89,7 +94,7 @@ function renderGeneric(agent, labels = ["21.plan-required"]) {
       agent,
       scriptsDir,
     ],
-    { cwd: repoRoot, encoding: "utf8" },
+    { cwd: repoRoot, encoding: "utf8", env: renderEnv(model) },
   );
 }
 
@@ -342,6 +347,32 @@ describe("汎用ランチャーの実装プロンプトの生成（#2590）", ()
       expect(reference).toContain(heading);
       expect(prompt).toContain(`「${heading.slice(3)}」`);
     }
+  });
+
+  // #6289: DeepSeekのセッションには、非公開の情報（添付画像・共有知識）を読むよう促す節を渡さない
+  it("DeepSeekのときは非公開の情報を読む節を外し、読まないよう明示する", () => {
+    for (const prompt of [
+      render("claude", [], "deepseek-v4-pro"),
+      renderGeneric("claude", [], "deepseek-v4-pro"),
+    ]) {
+      expect(prompt).not.toContain("fetch-issue-images.sh");
+      expect(prompt).not.toContain("### 本文・コメントに画像が貼られている場合");
+      expect(prompt).not.toContain("全アプリ共通の共有知識（`~/apps/_docs`）を参照したい");
+      expect(prompt).not.toContain("## 全アプリ共通の共有知識");
+      expect(prompt).not.toContain("/tmp/_docs");
+      expect(prompt).not.toContain("private-context");
+      expect(prompt).toContain("## DeepSeekのセッションについて");
+    }
+  });
+
+  it("DeepSeekでないときは節を残し、印の行だけを消す", () => {
+    for (const prompt of [render("claude", []), renderGeneric("claude", [])]) {
+      expect(prompt).toContain("fetch-issue-images.sh");
+      expect(prompt).not.toContain("private-context");
+      expect(prompt).not.toContain("## DeepSeekのセッションについて");
+    }
+    expect(render("claude", [])).toContain("~/apps/_docs");
+    expect(renderGeneric("claude", [])).toContain("## 全アプリ共通の共有知識");
   });
 
   // 参照文書は描画されずそのまま読まれるので、プレースホルダを残すと指示として読めてしまう
