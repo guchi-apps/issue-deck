@@ -106,11 +106,15 @@ result_payload() {
 }
 
 # ci_failure_log <head SHA>: 失敗したworkflowのログの末尾（読めなければ空）
+#
+# `version-tag-check`ジョブの行は除く。版を上げる前は必ず失敗し、版番号は担当が変えないので、
+# 本当の失敗の手がかりを紛らわせるだけになる（#6306）。同じworkflowの他のジョブは残す
 ci_failure_log() {
   command -v gh >/dev/null 2>&1 || return 0
   local id
   for id in $(gh run list --repo "$FULL_NAME" --commit "$1" --status failure --limit 3 --json databaseId --jq '.[].databaseId' 2>/dev/null || true); do
-    gh run view "$id" --repo "$FULL_NAME" --log-failed 2>/dev/null | tail -c 8000 || true
+    gh run view "$id" --repo "$FULL_NAME" --log-failed 2>/dev/null |
+      awk -F'\t' '$1 !~ /(^|\/ )version-tag-check$/' | tail -c 8000 || true
   done
 }
 

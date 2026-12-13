@@ -352,6 +352,31 @@ describe("SessionRecoveryButton", () => {
       });
     });
 
+    it("公開リポジトリではDeepSeekを選べ、そのモデルで起動する（#6311）", async () => {
+      renderButton();
+      openModelMenu();
+      expect(await screen.findByText("DeepSeek（新しい会話で始まります）")).not.toBeNull();
+      expect(screen.getByRole("menuitem", { name: /DeepSeek Flash/ })).not.toBeNull();
+
+      fireEvent.click(screen.getByRole("menuitem", { name: /DeepSeek V4 Pro/ }));
+      await waitFor(() => {
+        expect(enqueue).toHaveBeenCalledWith({
+          repositoryFullName: "guchi-apps/issue-deck",
+          issueNumber: 1830,
+          hostName: "subpc",
+          agent: "claude",
+          model: "deepseek-v4-pro",
+        });
+      });
+    });
+
+    it("非公開リポジトリではDeepSeekを出さない", async () => {
+      renderButton({ issue: makeIssue({ repositoryPrivate: true }) });
+      openModelMenu();
+      expect(await screen.findByRole("menuitem", { name: /Sonnet 5/ })).not.toBeNull();
+      expect(screen.queryByRole("menuitem", { name: /DeepSeek/ })).toBeNull();
+    });
+
     it("Codex対応ホストでは、Codexのモデルも選べる", async () => {
       renderButton({ dispatch: makeDispatch({ hosts: [makeHost({ codexCapable: true })] }) });
       openModelMenu();

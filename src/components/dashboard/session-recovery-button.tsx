@@ -4,6 +4,7 @@ import { ArrowRightLeft, ChevronDown, Loader2, RotateCcw } from "lucide-react";
 
 import {
   CODEX_MODEL_ENTRIES,
+  DEEPSEEK_MODEL_ENTRIES,
   MODEL_ENTRIES,
 } from "@/components/dashboard/start-implementation-dialog";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import { useLocalSessionLaunch } from "@/hooks/use-local-session-launch";
-import type { ClaudeLocalModel, CodexLocalModel } from "@/lib/app-settings";
+import type {
+  ClaudeLocalModel,
+  CodexLocalModel,
+  DeepSeekLocalModel,
+} from "@/lib/app-settings";
 import {
   ACTIONS_RUNNING_ENQUEUE_REASON,
   describeDispatchEnqueueRejection,
@@ -204,6 +209,17 @@ export function SessionRecoveryButton({
     void launch(session.host, agentChoice, model);
   }
 
+  /**
+   * DeepSeekで起こし直す（#6311）。**会話は引き継がない**（`docs/deepseek.md`。同じworktreeの
+   * 過去の会話は、個人の設定を読んだClaudeのものでありうる）。手作業セッションでは使えない
+   */
+  function recoverWithDeepSeek(model: DeepSeekLocalModel) {
+    void launch(session.host, "claude", model);
+  }
+
+  // DeepSeekは公開リポジトリのIssueだけ（`repositoryPrivate`は出し分けで、起動APIと払い出しが確かめ直す）
+  const canUseDeepSeek = !isManualStep && !issue.repositoryPrivate;
+
   // そのホストがCodexに対応していると申告している場合だけCodexの選択肢も並べる
   // （`isDispatchAgentSelectable`と同じ判定。#2505）
   const canSelectAgent = isDispatchAgentSelectable(host);
@@ -241,7 +257,8 @@ export function SessionRecoveryButton({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64">
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-              別のエージェント・モデルで復旧（会話の続きから。別のエージェントは新しい会話）
+              別のエージェント・モデルで復旧（会話の続きから。別のエージェント
+              {canUseDeepSeek && "とDeepSeek"}は新しい会話）
             </DropdownMenuLabel>
             {canSelectAgent && (
               <DropdownMenuLabel className="text-xs">
@@ -258,6 +275,24 @@ export function SessionRecoveryButton({
                 <span className="text-xs text-muted-foreground">{entry.fit}</span>
               </DropdownMenuItem>
             ))}
+            {canUseDeepSeek && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs">
+                  DeepSeek（新しい会話で始まります）
+                </DropdownMenuLabel>
+                {DEEPSEEK_MODEL_ENTRIES.map((entry) => (
+                  <DropdownMenuItem
+                    key={entry.model}
+                    className="flex-col items-start gap-0.5"
+                    onSelect={() => recoverWithDeepSeek(entry.model)}
+                  >
+                    <span className="font-medium">{entry.label}</span>
+                    <span className="text-xs text-muted-foreground">{entry.fit}・新しい会話</span>
+                  </DropdownMenuItem>
+                ))}
+              </>
+            )}
             {canSelectAgent && (
               <>
                 <DropdownMenuSeparator />

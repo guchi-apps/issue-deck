@@ -108,13 +108,17 @@ jq -nc --argjson c "$(checks バッチで確認 "$files")" --argjson f "$(printf
 echo '\`\`\`'
 `;
 
-function runReview(env = {}, { agent = "claude", claudeModel = "opus", codexModel = "x" } = {}) {
+function runReview(
+  env = {},
+  { agent = "claude", claudeModel = "opus", codexModel = "x", deepSeekModel = "", codexFallback = "" } = {},
+) {
   const script = `
 set -euo pipefail
 source "${repoRoot}/scripts/run-release-review.sh"
 local_repo_resolve_path() { echo "${dir}/repo"; }
+agent_cli_codex_command() { echo "${dir}/bin/fake-codex"; }
 review_report() { [[ "$1" == running ]] || { echo "$1" > "${dir}/status"; echo "\${3:-}" > "${dir}/result.json"; }; }
-main o r 7 ${base} ${head} 1 ${agent} '${claudeModel}' '${codexModel}'
+main o r 7 ${base} ${head} 1 ${agent} '${claudeModel}' '${codexModel}' '${deepSeekModel}' '${codexFallback}'
 `;
   spawnSync("bash", ["-c", script], {
     env: {
@@ -866,6 +870,25 @@ batch_progress_message 全体確認 claude opus 1 0 1 13 4 5; echo`,
 });
 
 // 完了報告の再送と保存（#5475）。偽のcurlが指定回数だけ失敗（000）または指定コードを返す
+describe("DeepSeekへ回せない回の戻し先（#6305）", { timeout: 30_000 }, () => {
+  it("担当がCodexのジョブは、Claudeではなく戻し先のCodexで確認する", () => {
+    // Codexは呼ばれたことだけを記録して失敗する（結果の中身は他のテストが見る）
+    writeFileSync(path.join(dir, "bin", "fake-codex"), `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >>"${dir}/codex-args"\nexit 3\n`);
+    chmodSync(path.join(dir, "bin", "fake-codex"), 0o755);
+    const callLog = path.join(dir, "claude-calls");
+    // `gh`は公開と確かめられない（失敗する）ので、DeepSeekを使わず戻し先になる
+    writeFileSync(path.join(dir, "bin", "gh"), "#!/usr/bin/env bash\nexit 1\n");
+    chmodSync(path.join(dir, "bin", "gh"), 0o755);
+    const { result } = runReview(
+      { CALL_LOG: callLog },
+      { claudeModel: "sonnet", deepSeekModel: "deepseek-flash", codexFallback: "gpt-6.1-terra" },
+    );
+    expect(readFileSync(path.join(dir, "codex-args"), "utf8")).toContain("gpt-6.1-terra");
+    expect(existsSync(callLog)).toBe(false);
+    expect(result.executedAgent).toBe("codex");
+  });
+});
+
 describe("完了報告の再送", () => {
   const callReport = (failTimes, failCode = "000") => {
     const calls = path.join(dir, "curl-calls");

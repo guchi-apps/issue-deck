@@ -51,12 +51,14 @@ DeepSeekを選んでもClaudeの既定モデルで実行する。
 
 | 段 | 何を確かめるか | 場所 |
 | --- | --- | --- |
-| ジョブを積む | 設定の対象か・対象リポジトリが公開か。DeepSeekなら担当をClaude Codeに固定し、モデルを`DispatchJob.deepSeekModel`へ載せる（`claudeModel`は戻し先として残す） | `src/lib/review-deepseek-server.ts`・`src/lib/dispatch/jobs.ts`・`release-review-jobs.ts` |
+| ジョブを積む | 設定の対象か・対象リポジトリが公開か。DeepSeekなら担当をClaude Codeに固定し、モデルを`DispatchJob.deepSeekModel`へ載せる（戻し先として、担当がCodexなら`codexModel`、Claude Codeなら`claudeModel`を残す） | `src/lib/review-deepseek-server.ts`・`src/lib/dispatch/jobs.ts`・`release-review-jobs.ts` |
 | サブPCで起動する | 公開を`gh api repos/<repo> --jq .private`で確かめ直し、`GET /api/dispatch/deepseek-key`から鍵を受け取る（サーバーも同じ確認をして、公開でなければ鍵を返さない） | `scripts/lib/deepseek-review.sh` |
 | 全体レビューの資料 | 連携資料に入るリポジトリ（連携先Issue/PR・API契約・連携リポジトリ）もすべて公開か。Secrets／Variablesの名前の照合・共有トークンの登録状況・利用者の判断理由が資料に入る回、連携資料を取れなかった回はDeepSeekへ回さない | `scripts/run-release-review.sh`の`release_review_decide_deepseek` |
 
 公開と確かめられない回・設定が途中で「使わない」に変わった回は、**Claudeの従来モデル（ジョブの
-`claudeModel`）で実行する**。鍵が未登録・鍵の取得や呼び出しの失敗はエラーにし、Claudeへは戻さない
+`claudeModel`）で実行する**。全体レビューは担当がCodexならCodexで実行する（#6305。払い出しの
+`releaseReviewFallbackCodexModel`。Codexを実行できるホストにだけ積み、結果の担当はCodexで記録する。
+実行中の一覧の表示はClaude Codeのまま）。鍵が未登録・鍵の取得や呼び出しの失敗はエラーにし、Claudeへは戻さない
 （アプリ内AIと同じ扱い）。全体レビューの保存（`*.batches`）は担当の記録にDeepSeekかどうかを含め、
 Claudeで確認した結果と混ぜない。
 
@@ -95,6 +97,10 @@ SSEを返し、受け取ったリクエストを記録するもの）へ向け�
 `git diff --no-index`は拒否され、送られたのは作業フォルダ内の内容と対象リポジトリの`CLAUDE.md`だけだった。
 起動の引数・環境の組み立ては`scripts/deepseek-review.test.mjs`が固定している。
 
+権限の判定だけを確かめるなら、上のサーバーにツール呼び出し（`tool_use`）を返させ、次の要求の`tool_result`を
+見る。#6305の時点（Claude Code 2.1.346・macOS）では、レビューの起動で`bash deepseek-read-git.sh grep …`は
+実行でき、`git grep -O…`と、許可した呼び出しへ`&&`で`git grep -O…`を続けたものは拒否された。
+
 ## StatusHub向けのAPI
 
 `GET /api/deepseek/usage?since=<ISO 8601>`（`OPS_API_TOKEN`のBearer）が、残高（DeepSeekの
@@ -106,6 +112,16 @@ APIが無いため、使用額はissue-deckを通った分だけになる。記�
 「実装を開始」（とその予約）でDeepSeekのモデルを選ぶと、サブPC・Mac miniのローカルセッションが
 Claude Codeの接続先を`https://api.deepseek.com/anthropic`へ切り替えて起動する。部品は
 `scripts/lib/deepseek-session.sh`、起動の分岐は`scripts/run-issue-session.sh`の`DEEPSEEK_MODEL`。
+
+### 終了したセッションを起こし直す（#6311）
+
+公開リポジトリのIssueでは、「セッションを復旧」の▼メニューにV4 Pro・Flashが出る（非公開と手作業Issueには出ない）。
+過去の会話は再開せず、新しい会話になる。使い回すworktreeで立てるときは、起動指示に「前の作業を確かめてから
+続ける」の1段落を足す（`run-issue-session.sh`）。
+
+本体の「セッションを復旧」はモデルを指定しないので、設定の既定のClaudeで立ち、DeepSeekの会話を`--continue`
+する（Claude Code 2.1.346で、DeepSeekの転記の写しをSonnetで再開できることを確認）。直前がDeepSeekだけだった
+かは転記の集計（`DispatchSessionView.models`）で見て、その旨をボタンの下に出す。
 
 ### 公開かどうかを確かめる場所
 
@@ -175,6 +191,9 @@ tmuxの中で起動する。保存した本文に、個人の`CLAUDE.md`・`MEMO
 tailnetのホスト名が含まれないことをgrepで見る。比べるため、通常の構成（`--add-dir`あり）でも同じことをして
 それらが含まれることを先に確かめておく。**tmuxの環境に本番の`APP_BASE_URL`・`DISPATCH_SECRET`が入っていることがある**ので、
 起動コマンドで明示して上書きする。
+
+権限の判定は、#6305の時点（同上）で、`~/apps/_docs/`と`~/.claude/CLAUDE.md`の`Read`が拒否され、拒否規則を
+外すと読めた。`~/.claude/CLAUDE.md`がシンボリックリンクの場合は、リンク先のパスを指定しても拒否された。
 
 使用額は`scripts/lib/session-usage.sh`の単価表（`deepseek-v4-pro`・`deepseek-flash`）で、セッションの転記から集計する。
 この分は上の「StatusHub向けのAPI」の使用額（issue-deckがDeepSeek APIを直接呼んだ分）には入らない。

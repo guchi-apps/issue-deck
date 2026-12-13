@@ -23,6 +23,11 @@ describe("decideAfterChecks", () => {
     expect(decideAfterChecks({ ...base, results: [failed("ci"), { kind: "ai_review", state: "waiting", message: null }] }).kind).toBe("wait");
   });
 
+  it("修正の指示には失敗出力も含める（#6306）", () => {
+    const decision = decideAfterChecks({ ...base, results: [{ ...failed("integration"), detail: "FAIL a.test.mjs > 足し算" }] });
+    expect(decision).toMatchObject({ kind: "fix", problems: "【統合ビルド】だめ\nFAIL a.test.mjs > 足し算" });
+  });
+
   it("CIが失敗していれば直す。直し切れないときも「後で直して公開」は出さない", () => {
     expect(decideAfterChecks({ ...base, results: [failed("ci")] }).kind).toBe("fix");
     expect(decideAfterChecks({ ...base, autoRounds: 2, results: [failed("ci"), failed("ai_review")] })).toMatchObject({

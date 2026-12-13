@@ -1144,6 +1144,13 @@ else
   fi
 fi
 
+# DeepSeekは過去の会話を再開しないので、使い回すworktreeに前の作業が残っていても知らない（#6311。
+# 終了したセッションを「セッションを復旧」からDeepSeekで起こし直す経路）。worktreeを新規に作った
+# 起動は`ISSUE_DECK_CLAUDE_RESUME=0`が渡るので足さない
+if [[ -n "$DEEPSEEK_MODEL" && "${ISSUE_DECK_CLAUDE_RESUME:-1}" != "0" ]]; then
+  KICKOFF_PROMPT+=$'\n\n'"このworktreeには前のセッションの作業が残っていることがあります。会話は引き継いでいないので、着手する前に git status、git log origin/develop..HEAD、gh issue view $ISSUE_NUMBER --comments、このブランチのPull Requestの有無を確認し、済んでいる作業はやり直さず残りを続けてください。"
+fi
+
 # **丸投げを禁じる1文を必ず足す**（#2896）。ここが「ツールを呼んだつもりで呼んでいないまま
 # 停滞する」現象の予防にあたる。
 #

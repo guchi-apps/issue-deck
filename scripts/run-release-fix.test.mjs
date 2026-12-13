@@ -20,7 +20,7 @@ afterEach(() => {
 
 const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
 
-function run({ claude, pushBranch = "release-fix/3-1", prepare }) {
+function run({ claude, pushBranch = "release-fix/3-1", prepare, gh = "exit 0" }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "release-fix-"));
   tempDirs.push(dir);
   const origin = path.join(dir, "origin.git");
@@ -56,8 +56,9 @@ body=""
 while (($#)); do [[ "$1" == "--data-binary" ]] && body="$2"; shift; done
 if [[ -z "$body" ]]; then printf '%s' '${context}'; else printf '%s\\n' "$body" >>'${reports}'; fi`,
   );
-  stub("claude", `cat >/dev/null\n${claude}`);
-  stub("gh", "exit 0");
+  const promptFile = path.join(dir, "prompt.txt");
+  stub("claude", `cat >'${promptFile}'\n${claude}`);
+  stub("gh", gh);
   const repos = path.join(dir, "repos.conf");
   writeFileSync(repos, `guchi-apps/issue-deck ${clone}\n`);
 
@@ -74,7 +75,8 @@ if [[ -z "$body" ]]; then printf '%s' '${context}'; else printf '%s\\n' "$body" 
     stdio: "pipe",
   });
   const sent = existsSync(reports) ? readFileSync(reports, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
-  return { origin, head, last: sent.at(-1) };
+  const prompt = existsSync(promptFile) ? readFileSync(promptFile, "utf8") : "";
+  return { origin, head, last: sent.at(-1), prompt };
 }
 
 const result = (structured) => `printf '%s' '${JSON.stringify({ subtype: "success", total_cost_usd: 1.25, structured_output: structured })}'`;
@@ -87,6 +89,18 @@ describe("run-release-fix.sh", { timeout: 10_000 }, () => {
     expect(git(origin, "rev-parse", "release-fix/3-1")).toBe(last.releaseFix.resultSha);
     expect(git(origin, "rev-parse", "release-fix/3-1^")).toBe(head);
     expect(git(origin, "rev-parse", "release/3")).toBe(head);
+  });
+
+  it("版上げ前に必ず失敗するversion-tag-checkのログは添付しない（#6306）", () => {
+    const { prompt } = run({
+      claude: result({ status: "cannot", summary: "確認のみ" }),
+      gh: `if [[ "$2" == list ]]; then echo 1; else
+  printf 'version-tag-check / version-tag-check\\tstep\\tタグが重複\\n'
+  printf 'version-tag-check / deploy-config-check\\tstep\\t設定の不足\\n'
+fi`,
+    });
+    expect(prompt).toContain("設定の不足");
+    expect(prompt).not.toContain("タグが重複");
   });
 
   it("変更が無ければpushしない", () => {

@@ -4375,7 +4375,7 @@ release_review_wait_session_end() {
 #   $1 ジョブID / $2 owner / $3 repo / $4 PR番号 / $5 base SHA / $6 head SHA / $7 agent / $8 Claudeモデル / $9 Codexモデル
 #   ${10} DeepSeekのモデル（#6290。空はDeepSeekを使わない）
 run_release_review_job() {
-  local job_id="$1" owner="$2" repo="$3" pr_number="$4" base_sha="$5" head_sha="$6" agent="$7" claude_model="$8" codex_model="$9" deepseek_model="${10:-}"
+  local job_id="$1" owner="$2" repo="$3" pr_number="$4" base_sha="$5" head_sha="$6" agent="$7" claude_model="$8" codex_model="$9" deepseek_model="${10:-}" codex_fallback="${11:-}"
   local session
   if [[ ! -f "$RELEASE_REVIEW_RUNNER" ]]; then
     report_job "$job_id" failed "全体レビューのランナーがありません（$RELEASE_REVIEW_RUNNER）。"
@@ -4403,7 +4403,7 @@ run_release_review_job() {
   fi
   ensure_tmux_server_scope
   if ! tmux new-session -d -s "$session" -c "$HOME" \
-    "TMUX_SESSION_NAME=$(printf '%q' "$session") bash $(printf '%q' "$RELEASE_REVIEW_RUNNER") --run $(printf '%q' "$owner") $(printf '%q' "$repo") $(printf '%q' "$pr_number") $(printf '%q' "$base_sha") $(printf '%q' "$head_sha") $(printf '%q' "$job_id") $(printf '%q' "$agent") $(printf '%q' "$claude_model") $(printf '%q' "$codex_model") $(printf '%q' "$deepseek_model")"; then
+    "TMUX_SESSION_NAME=$(printf '%q' "$session") bash $(printf '%q' "$RELEASE_REVIEW_RUNNER") --run $(printf '%q' "$owner") $(printf '%q' "$repo") $(printf '%q' "$pr_number") $(printf '%q' "$base_sha") $(printf '%q' "$head_sha") $(printf '%q' "$job_id") $(printf '%q' "$agent") $(printf '%q' "$claude_model") $(printf '%q' "$codex_model") $(printf '%q' "$deepseek_model") $(printf '%q' "$codex_fallback")"; then
     report_job "$job_id" failed "全体レビューのtmuxセッションを起動できませんでした: $session"
     return 0
   fi
@@ -4683,7 +4683,8 @@ run_job() {
       "$agent" \
       "$(printf '%s' "$job_json" | jq -r '.claudeModel // ""')" \
       "$(printf '%s' "$job_json" | jq -r '.codexModel // ""')" \
-      "$(deepseek_review_model_of "$job_json" "$agent")"
+      "$(deepseek_review_model_of "$job_json" "$agent")" \
+      "$(printf '%s' "$job_json" | jq -r '.releaseReviewFallbackCodexModel // ""')"
     return 0
   fi
   if [[ "$kind" == "RELEASE_FIX" ]]; then

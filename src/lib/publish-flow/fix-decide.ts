@@ -57,7 +57,9 @@ export type AfterChecks =
   | { kind: "ask_exhausted"; reason: string; overCost: boolean; canDefer: boolean };
 
 function describeProblems(results: readonly CheckResult[]): string {
-  return results.map((r) => `【${PUBLISH_CHECK_LABELS[r.kind]}】${r.message ?? "失敗しました"}`).join("\n");
+  return results
+    .map((r) => `【${PUBLISH_CHECK_LABELS[r.kind]}】${r.message ?? "失敗しました"}${r.detail ? `\n${r.detail}` : ""}`)
+    .join("\n");
 }
 
 /**

@@ -191,9 +191,18 @@ atomic_mkdir() {
   perl -e 'exit(mkdir($ARGV[0]) ? 0 : 1)' "$1"
 }
 
-# log_excerpt <ファイル>: 要約へ載せる末尾の抜粋。xcodebuildの長い行で`jq`の引数の上限（128KiB）を超えないよう行を切る
+# log_excerpt <ファイル>: 要約へ載せる抜粋。xcodebuildの長い行で`jq`の引数の上限（128KiB）を超えないよう行を切る
+#
+# vitestは失敗したテスト名の後に件数・所要時間が続き、末尾だけでは名前が残らないことがある（#6306）。
+# `FAIL`の行とそれに続くエラー内容（合わせて最大40行）を先に置き、末尾20行を添える
 log_excerpt() {
-  tail -n 20 "$1" | tr -d '\000' | evidence_redact | cut -c1-1000
+  local plain failures
+  plain="$(tr -d '\000' <"$1" | sed -E $'s/\x1b\\[[0-9;]*m//g; s#/(Users|home)/[^/[:space:]]+#~#g')"
+  failures="$(awk '/^[[:space:]]*FAIL[[:space:]]/ { n = 8 } n > 0 && c < 40 { print; n--; c++ }' <<<"$plain")"
+  {
+    [[ -z "$failures" ]] || printf '失敗したテスト:\n%s\n…\n出力の末尾:\n' "$failures" | cut -c1-300
+    tail -n 20 <<<"$plain" | cut -c1-1000
+  } | evidence_redact
 }
 
 # 検証結果のJSON。state=passed|failed|needs_check|not_applicable

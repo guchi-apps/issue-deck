@@ -207,6 +207,21 @@ describe("summarizeIssueSession", () => {
       expect(describeSessionRecovery(session({ state: "ALIVE" }))).toBeNull();
     });
 
+    it("DeepSeekだけで動いたセッションは、Claudeで続くことと、DeepSeekは新しい会話になることを言う（#6311）", () => {
+      const recovery = describeSessionRecovery(
+        session({ state: "GONE", models: ["<synthetic>", "deepseek-v4-pro", "deepseek-flash"] }),
+      );
+      expect(recovery?.detail).toContain("設定の既定のClaude");
+      expect(recovery?.detail).toContain("新しい会話になります");
+    });
+
+    it("Claudeへ切り替えて続けた会話は、通常の説明にする", () => {
+      const recovery = describeSessionRecovery(
+        session({ state: "GONE", models: ["deepseek-v4-pro", "claude-sonnet-5-5"] }),
+      );
+      expect(recovery?.detail).not.toContain("DeepSeek");
+    });
+
     it("終了したセッションには、押すと何が起きるかを添えて返す", () => {
       const recovery = describeSessionRecovery(session({ state: "GONE", activity: "RESPONDED" }));
       expect(recovery).not.toBeNull();

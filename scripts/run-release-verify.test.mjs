@@ -87,6 +87,27 @@ describe("run-release-verify.sh の最終結果の送信（#5778）", { timeout:
     expect(JSON.parse(run.stdout).summary.length).toBeLessThan(25_000);
   });
 
+  it("vitestの失敗したテスト名が末尾20行より前でも、抜粋に残る（#6306）", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "verify-vitest-"));
+    const log = path.join(dir, "test.out");
+    const lines = [
+      " RUN  v4.0.0 /Users/someone/work",
+      "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯",
+      "",
+      " \u001b[41m FAIL \u001b[0m scripts/sample.test.mjs > サンプル > 時間内に終わる",
+      "Error: Test timed out in 5000ms.",
+      ...Array.from({ length: 25 }, (_, i) => `trailing line ${i}`),
+      "      Tests  1 failed | 10 passed (11)",
+    ];
+    writeFileSync(log, `${lines.join("\n")}\n`);
+    const excerpt = execFileSync("bash", ["-c", `set -euo pipefail; source "${repoRoot}/scripts/run-release-verify.sh"; log_excerpt "${log}"`], {
+      encoding: "utf8",
+    });
+    expect(excerpt).toContain("FAIL  scripts/sample.test.mjs > サンプル > 時間内に終わる");
+    expect(excerpt).toContain("Error: Test timed out in 5000ms.");
+    expect(excerpt).toContain("Tests  1 failed | 10 passed");
+  });
+
   it("実行中の報告は再送も記録もしない", () => {
     const r = report({ failTimes: 99, status: "running" });
     expect(r.count).toBe(1);
