@@ -683,6 +683,15 @@ if [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" == "implementation" ]] &&
   if [[ -n "$SESSION_PUSH_ALLOWED_TOOLS" ]]; then
     SESSION_ALLOWED_TOOLS+=",$SESSION_PUSH_ALLOWED_TOOLS"
   fi
+  # DeepSeekはauto modeの安全確認が通らず、規則に無い操作は承認待ちになる。PR作成までに要る
+  # コマンドを足す（#6313。中身は`lib/agent-allowed-tools.sh`の`agent_deepseek_allowed_tools`）
+  if [[ -n "$DEEPSEEK_MODEL" ]]; then
+    SESSION_DEEPSEEK_ALLOWED_TOOLS="$(agent_deepseek_allowed_tools "$ISSUE_NUMBER" \
+      "$(git branch --show-current 2>/dev/null || true)" "$(current_repo_slug)" "$SCRIPT_DIR")"
+    if [[ -n "$SESSION_DEEPSEEK_ALLOWED_TOOLS" ]]; then
+      SESSION_ALLOWED_TOOLS+=",$SESSION_DEEPSEEK_ALLOWED_TOOLS"
+    fi
+  fi
 fi
 
 if [[ "$AGENT_KIND" == "claude" ]]; then

@@ -872,6 +872,10 @@ if agent_kind == "claude" and _os.environ.get("ISSUE_DECK_CLAUDE_MODEL", "").sta
         "共有知識（`~/apps/_docs`）・`~/.claude`の個人設定やメモリ・他の非公開リポジトリ・Issueに貼られた画像"
         "（公開されていません）・`.env`の値です。画像の内容が必要なときは、読めないことをIssueコメントに残して"
         "進めてください。\n"
+        "\nDeepSeekのセッションではauto modeの安全確認が通らず、**許可されていない形のコマンドは端末の承認待ちになって"
+        "止まります。** `Bash`は1操作ずつ呼び、ステージは`git add -- <パス>`（削除・改名は`git rm --`・`git mv --`）、"
+        "コミットは`git commit --author=\"Claude Code <claude-code@example.com>\" -F - <<'EOF'`の形にしてください"
+        "（`--`を省いた`git add`や`$(...)`を含むコマンドは止まります）。ファイルの作成・変更は`Write`・`Edit`で行います。\n"
         "\n## 最初にやること\n",
         1,
     )

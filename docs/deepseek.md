@@ -169,9 +169,25 @@ DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を�
 ユーザー設定を読まないので、auto modeの環境の説明（`autoMode.environment`）は公開してよい一般的な文だけを
 `--settings`で渡す（渡さないと起動直後に「Teach auto mode about your environment?」の選択フォームで止まる）。
 
-**auto modeの分類器はClaudeのモデルが前提になる予定。** Claude Code 2.1.346は、接続先がゲートウェイのとき
-「分類器の呼び出しは2027-02-16で終わり、その後は確認が要る操作を承認待ちにするか実行しない」と表示する。
-それ以降はDeepSeekのセッションで承認待ちが増えうる。
+**DeepSeekではauto modeの安全確認（分類器）が通らない**（#6302の通し確認。2026-12）。安全確認は接続先の側で
+動くため、`api.deepseek.com`を経由すると実行されず、画面に「Auto mode can't check actions in this session」と
+出て、**許可規則に無い`Bash`の操作はすべて端末の承認待ちになる**。作業フォルダ内の`Read`・`Edit`・`Write`は
+承認なしで通る。DeepSeekのセッションはRemote Controlを使えないので、承認は端末でしか答えられない。
+
+そこで`scripts/lib/agent-allowed-tools.sh`の規則（Claudeと共通の分）に加えて、DeepSeekの実装セッションにだけ
+`agent_deepseek_allowed_tools`の規則を渡す（#6313）。条件はPRを自動で作るリポジトリで、ブランチが`issue-<番号>`。
+
+| 足す操作 | 範囲の絞り方 |
+| --- | --- |
+| `git add --`・`git rm --`・`git mv --` | `--`まで一致させる。後ろはオプションとして解釈されないので、`git add -f`で`.env`を載せられない |
+| `git commit` | 前方一致 |
+| `pnpm typecheck`・`npm test`・`npm run typecheck`・`npm run lint`・`npm run build` | 前方一致 |
+| `wait-plan-review.sh` | 担当Issueの番号まで完全一致 |
+
+モデルが規則に当たらない形（`--`の無い`git add`、`$(...)`を含むコマンド）で呼ぶと止まるので、指示ファイルの
+「DeepSeekのセッションについて」の節に呼び方を書いている。依存の導入や`git restore`など、表に無い操作は
+承認待ちになる。**コミットとpushは安全確認なしで進むので、防御はPRの後段（自動レビュー・自動マージ不可
+カテゴリ）が持つ。**
 
 ### 確かめ方
 
@@ -181,6 +197,10 @@ tmuxの中で起動する。保存した本文に、個人の`CLAUDE.md`・`MEMO
 tailnetのホスト名が含まれないことをgrepで見る。比べるため、通常の構成（`--add-dir`あり）でも同じことをして
 それらが含まれることを先に確かめておく。**tmuxの環境に本番の`APP_BASE_URL`・`DISPATCH_SECRET`が入っていることがある**ので、
 起動コマンドで明示して上書きする。
+
+許可規則で通るかは、受信サーバーに`tool_use`を返させて`claude -p --permission-mode auto`を起こすと確かめられる。
+本体以外の呼び出し（`tools`に`Bash`が無いもの）へ400を返すと、上の「安全確認が通らない」状態も再現できる
+（#6313。Claude Code 2.1.346）。
 
 権限の判定は、#6305の時点（同上）で、`~/apps/_docs/`と`~/.claude/CLAUDE.md`の`Read`が拒否され、拒否規則を
 外すと読めた。`~/.claude/CLAUDE.md`がシンボリックリンクの場合は、リンク先のパスを指定しても拒否された。

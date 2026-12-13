@@ -266,18 +266,13 @@ APIキー・トークン・パスワード等の実シークレットを、コ�
 ## 実装完了直前にやること
 <!-- if:plan-required -->
 
-**`gh pr create`の直前に、計画レビュー（`<!-- supervisor:plan-review -->`マーカー付きのコメント）が届いているかを必ず確かめてください。** develop向けPRは作成から**約90秒**で自動マージされるため、出してから気付いても同じPRには入れられず、指摘の反映だけの2本目のPRになります。次のコマンドで、届いていれば本文が出て、届いていなければ最大6分待ちます。
+**`gh pr create`の直前に、計画レビュー（`<!-- supervisor:plan-review -->`マーカー付きのコメント）が届いているかを必ず確かめてください。** develop向けPRは作成から**約90秒**で自動マージされるため、出してから気付いても同じPRには入れられず、指摘の反映だけの2本目のPRになります。次のコマンドを、この形のまま単独の`Bash`呼び出しで実行してください（届いていれば本文が出て、届いていなければ最大6分待ちます）。
 
 ```bash
-for i in $(seq 1 12); do
-  body=$(gh issue view {{ISSUE_NUMBER}} --repo {{REPOSITORY}} --json comments \
-    --jq '[.comments[] | select(.body | contains("<!-- supervisor:plan-review -->")) | .body] | last // ""')
-  [ -n "$body" ] && { printf '%s\n' "$body"; break; }
-  sleep 30
-done
+{{ISSUE_DECK_SCRIPTS_DIR}}/wait-plan-review.sh {{ISSUE_NUMBER}} --repo {{REPOSITORY}}
 ```
 
-届いていれば、上の「計画へのレビュー指摘を受けた場合」に従って判断し、応答をIssueへ残してからPRを作ります。**待っても届かなければそのまま進んでかまいません**——計画レビューは積まれても見送られることがあり、Issueの側から「来ない」と「まだ来ていない」は区別できないためです。
+出力の1行目が結果です。`found`なら、上の「計画へのレビュー指摘を受けた場合」に従って続く本文の指摘を判断し、応答をIssueへ残してからPRを作ります。`skipped`と`timeout`はそのまま進んでかまいません——計画レビューは積まれても見送られることがあり、Issueの側から「来ない」と「まだ来ていない」は区別できないためです。
 <!-- endif:plan-required -->
 
 `gh issue view {{ISSUE_NUMBER}} --repo {{REPOSITORY}} --comments` を実行し、作業中に新規コメントが追加されていないか確認してください。追加の指示や懸念があれば、実装内容やPRに反映してください。

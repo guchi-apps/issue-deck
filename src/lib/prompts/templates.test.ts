@@ -97,7 +97,7 @@ describe("buildImplementationPrompt", () => {
     const prompt = buildImplementationPrompt(BASE);
     expect(prompt).not.toContain("計画は要約から書き、30〜40行に収める");
     expect(prompt).not.toContain("計画へのレビュー指摘を受けた場合");
-    expect(prompt).not.toContain("seq 1 12");
+    expect(prompt).not.toContain("wait-plan-review.sh");
     expect(prompt).not.toContain("if:plan-required");
     expect(prompt).toContain("計画の提示は不要です");
   });
@@ -109,7 +109,7 @@ describe("buildImplementationPrompt", () => {
     });
     expect(prompt).toContain("計画は要約から書き、30〜40行に収める");
     expect(prompt).toContain("計画へのレビュー指摘を受けた場合");
-    expect(prompt).toContain("seq 1 12");
+    expect(prompt).toContain("~/apps/issue-deck/scripts/wait-plan-review.sh ");
     expect(prompt).toContain("**Plan modeの`ExitPlanMode`で計画を提示した場合");
     expect(prompt).not.toContain("plan-required -->");
     expect(prompt).not.toMatch(/\{\{[A-Z_]+\}\}/);

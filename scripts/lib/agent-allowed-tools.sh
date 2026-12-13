@@ -291,3 +291,57 @@ agent_push_allowed_tools() {
   local IFS=,
   printf '%s' "${rules[*]}"
 }
+
+# DeepSeekの実装セッションにだけ足す許可規則を出す（#6313。docs/deepseek.md）。
+#
+# ## なぜ要るか
+#
+# 接続先が`api.deepseek.com`だと**auto modeの安全確認が通らず**（#6302の通し確認）、許可規則に無い
+# Bashの操作はすべて承認待ちになる。DeepSeekのセッションはRemote Controlを使えないので、端末の前に
+# 居ないと進まない。そこでPR作成までに要る定型のコマンドを足す。**Claudeのセッションには渡さない**
+# （あちらは規則に無い操作もクラシファイアが判断できる）。
+#
+# ## 何を入れるか
+#
+#   - `git add --`・`git rm --`・`git mv --`——**`--`まで前方一致させる。** `--`の後はオプションとして
+#     解釈されないので、`git add -f`で無視ファイル（`.env`など）を公開リポジトリへ載せる形が通らない。
+#     `--`の無い`git add <パス>`は規則に当たらないので、指示の側で`--`を付けるよう書いてある
+#   - `git commit`
+#   - 検証コマンドのうち、上の`agent_allowed_tools`に無いもの（`pnpm typecheck`とnpmのリポジトリの分）
+#   - 計画レビュー待ち（`wait-plan-review.sh`）。指示が示す2つの形だけを`:*`を付けない完全一致で入れる
+#
+# `agent_pr_allowed_tools`と同じ条件で、担当ブランチに居るセッションにだけ渡す（呼び出し元の
+# `run-issue-session.sh`が判定する）。
+#
+# 引数:
+#   $1  担当Issueの番号。数字でなければ何も出さない
+#   $2  起動時の作業ツリーのブランチ名。`issue-$1`でなければ何も出さない
+#   $3  このセッションのリポジトリ（`owner/repo`）。形式が違えば絶対パスの計画レビュー待ちを足さない
+#   $4  issue-deckのスクリプトの絶対パス（`run-issue-session.sh`の`SCRIPT_DIR`）。省略可
+agent_deepseek_allowed_tools() {
+  local issue_number="${1:-}"
+  local branch="${2:-}"
+  local repo_slug="${3:-}"
+  local scripts_dir="${4:-}"
+  scripts_dir="${scripts_dir%/}"
+  [[ "$issue_number" =~ ^[1-9][0-9]*$ ]] || return 0
+  [[ "$branch" == "issue-$issue_number" ]] || return 0
+  local rules=(
+    "Bash(git add --:*)"
+    "Bash(git rm --:*)"
+    "Bash(git mv --:*)"
+    "Bash(git commit:*)"
+    "Bash(pnpm typecheck:*)"
+    "Bash(npm test:*)"
+    "Bash(npm run typecheck:*)"
+    "Bash(npm run lint:*)"
+    "Bash(npm run build:*)"
+    "Bash(scripts/wait-plan-review.sh $issue_number)"
+  )
+  if [[ "$repo_slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ &&
+    "$scripts_dir" == /* && "$scripts_dir" != *[[:space:],*]* ]]; then
+    rules+=("Bash($scripts_dir/wait-plan-review.sh $issue_number --repo $repo_slug)")
+  fi
+  local IFS=,
+  printf '%s' "${rules[*]}"
+}

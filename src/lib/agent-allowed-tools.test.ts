@@ -324,3 +324,62 @@ describe("agent_allowed_tools", () => {
     });
   });
 });
+
+describe("agent_deepseek_allowed_tools", () => {
+  function deepseekAllowedTools(...args: string[]): string {
+    return execFileSync(
+      "bash",
+      ["-c", 'source "$0"; agent_deepseek_allowed_tools "$@"', SCRIPT_PATH, ...args],
+      { encoding: "utf-8" },
+    );
+  }
+
+  // #6313: ここを広げると、安全確認の無いセッションで無条件に通る操作が増える。内容を丸ごと固定する
+  it("PR作成までに要る定型コマンドだけを足す", () => {
+    expect(
+      deepseekAllowedTools("42", "issue-42", "owner/repo", "/opt/issue-deck/scripts").split(","),
+    ).toEqual([
+      "Bash(git add --:*)",
+      "Bash(git rm --:*)",
+      "Bash(git mv --:*)",
+      "Bash(git commit:*)",
+      "Bash(pnpm typecheck:*)",
+      "Bash(npm test:*)",
+      "Bash(npm run typecheck:*)",
+      "Bash(npm run lint:*)",
+      "Bash(npm run build:*)",
+      "Bash(scripts/wait-plan-review.sh 42)",
+      "Bash(/opt/issue-deck/scripts/wait-plan-review.sh 42 --repo owner/repo)",
+    ]);
+  });
+
+  it("他のセッションが使う基本の規則には入らない", () => {
+    for (const rule of deepseekAllowedTools("42", "issue-42").split(",")) {
+      expect(rules).not.toContain(rule);
+    }
+  });
+
+  it("担当Issueのブランチでなければ何も足さない", () => {
+    for (const [issue, branch] of [
+      ["42", "develop"],
+      ["42", "issue-43"],
+      ["", "issue-"],
+      ["1,2", "issue-1,2"],
+    ]) {
+      expect(deepseekAllowedTools(issue, branch, "owner/repo", "/opt/s"), branch).toBe("");
+    }
+  });
+
+  it("リポジトリ名やパスが規則を壊す形なら、絶対パスの規則だけを落とす", () => {
+    for (const [repo, dir] of [
+      ["owner/*", "/opt/s"],
+      ["owner/repo", "/opt/a b"],
+      ["owner/repo", "relative"],
+      ["", "/opt/s"],
+    ]) {
+      const output = deepseekAllowedTools("42", "issue-42", repo, dir);
+      expect(output, `${repo} ${dir}`).not.toContain("--repo");
+      expect(output).toContain("Bash(git commit:*)");
+    }
+  });
+});
