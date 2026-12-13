@@ -147,7 +147,10 @@ describe("flushBucketToDb", () => {
     expect(deleteMany).toHaveBeenCalledWith({
       where: {
         OR: [
-          { startedAt: { lt: new Date(NOW - USAGE_WINDOW_MS) }, NOT: { model: { startsWith: "api-credit/" } } },
+          {
+            startedAt: { lt: new Date(NOW - USAGE_WINDOW_MS) },
+            NOT: { OR: [{ model: { startsWith: "api-credit/" } }, { model: { startsWith: "deepseek-" } }] },
+          },
           { startedAt: { lt: new Date(NOW - API_CREDIT_RETENTION_MS) } },
         ],
       },

@@ -315,6 +315,8 @@ cleanup() {
   done
   [[ -n "$ERR_FILE" ]] && rm -f "$ERR_FILE"
   [[ -n "${part_dir:-}" ]] && rm -rf "$part_dir"
+  # DeepSeekの鍵（#6290）は使い終わったら消す
+  [[ -n "${DEEPSEEK_KEY_DIR:-}" ]] && rm -rf "$DEEPSEEK_KEY_DIR"
   if [[ -n "$WORKTREE" && -n "$LOCAL_PATH" ]]; then
     clone_lock_run "$LOCAL_PATH" git -C "$LOCAL_PATH" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
   fi
@@ -966,6 +968,64 @@ lower_reasoning_effort() {
   esac
 }
 
+# DeepSeekで実行するか（#6290。docs/deepseek.md）。`release_review_decide_deepseek`が決める
+DEEPSEEK_ACTIVE=0
+DEEPSEEK_MODEL=""
+DEEPSEEK_KEY_DIR=""
+DEEPSEEK_NOTE=""
+DEEPSEEK_REVIEW_REASON=""
+
+# release_review_decide_deepseek <モデル> <owner/repo> <連携資料のディレクトリ> <共有トークンの照合結果> <文脈JSON>:
+# 全体レビューに渡す資料がすべて公開と確かめられたときだけDeepSeekで実行する（判断1＝A: 非公開の資料がある回は
+# Claudeの従来モデルで実行する）。Claudeへ戻すときは0を返して`DEEPSEEK_NOTE`に理由を残す。鍵を取得できないなど
+# エラーにするときだけ非0（`DEEPSEEK_REVIEW_REASON`）。
+#
+# Claudeへ戻す回: 連携資料の取得に失敗した・Secrets/Variables名の照合結果がある・共有トークンの登録状況
+# （利用元・更新日時）がある・利用者の判断理由（`decisions`）がある・資料に出るリポジトリを公開と確かめられない
+release_review_decide_deepseek() {
+  local model="$1" full_name="$2" dir="$3" shared="$4" ctx="$5" manifest="$3/manifest.json" rc=0 reason=""
+  local -a repos=("$full_name" "guchi-apps/issue-deck")
+  # shellcheck source=scripts/lib/deepseek-review.sh
+  source "$SCRIPT_DIR/lib/deepseek-review.sh"
+  if [[ "$(cat "$dir/fingerprint" 2>/dev/null)" == script-failed ]]; then
+    reason="連携資料を取得できなかった"
+  elif [[ -n "$shared" && "$shared" != "[]" && "$shared" != "null" ]]; then
+    reason="共有トークンの登録状況を資料に含む"
+  elif [[ -n "$ctx" ]] && jq -e '(.decisions // []) | length > 0' <<<"$ctx" >/dev/null 2>&1; then
+    reason="利用者の判断理由を資料に含む"
+  elif [[ -f "$manifest" ]] && jq -e '(.secretRegistrations // []) | length > 0' "$manifest" >/dev/null 2>&1; then
+    reason="Secrets／Variablesの名前の照合結果を資料に含む"
+  fi
+  if [[ -z "$reason" && -f "$manifest" ]]; then
+    local more
+    if ! more="$(jq -r '[(.resolved // [])[]?.repository, (.apiContracts // [])[]?.provider,
+        ((.linkedRepos // [])[]? | (.provider // .consumer))] | map(select(type == "string" and . != "")) | unique[]' "$manifest" 2>/dev/null)"; then
+      reason="連携資料の一覧を読めなかった"
+    else
+      [[ -z "$more" ]] || mapfile -t -O "${#repos[@]}" repos <<<"$more"
+    fi
+  fi
+  if [[ -n "$reason" ]]; then
+    DEEPSEEK_NOTE="（${reason}ため、DeepSeekではなくClaude（${claude_model}）で確認します）"
+    return 0
+  fi
+  deepseek_review_prepare "$model" "${repos[@]}" || rc=$?
+  case "$rc" in
+    0)
+      DEEPSEEK_ACTIVE=1
+      DEEPSEEK_MODEL="$model"
+      DEEPSEEK_KEY_DIR="$DEEPSEEK_REVIEW_KEY_DIR"
+      DEEPSEEK_NOTE="（公開リポジトリのため、DeepSeek（${model}）で確認します）"
+      return 0
+      ;;
+    2)
+      DEEPSEEK_NOTE="（${DEEPSEEK_REVIEW_REASON}ため、DeepSeekではなくClaude（${claude_model}）で確認します）"
+      return 0
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 # run_agent <プロンプト> <出力> <ログ> [制限秒] [ターン数の上限] [Codexの推論の深さ]: AI CLIを読み取り専用で1回実行する。終了コードを返す
 run_agent() {
   local prompt="$1" out="$2" log="$3" limit="${4:-$TIMEOUT_SECONDS}" max_turns="${5:-$MAX_TURNS}" effort="${6:-$CODEX_REASONING_EFFORT}"
@@ -979,7 +1039,13 @@ run_agent() {
     local -a claude_args=(-p --model "$claude_model" --allowedTools Read Grep Glob)
     [[ "$max_turns" =~ ^[1-9][0-9]*$ ]] && claude_args+=(--max-turns "$max_turns")
     [[ -n "${claude_effort:-}" ]] && claude_args+=(--effort "$claude_effort")
-    (cd "$WORKTREE" && timeout -k 60 "$limit" "$SCRIPT_DIR/claude-credit-run.sh" "${claude_args[@]}" <"$prompt" >"$out" 2>"$log")
+    if [[ "$DEEPSEEK_ACTIVE" -eq 1 ]]; then
+      # DeepSeek（#6290）は`claude-credit-run.sh`を通さない。モデルの指定・許可ツールはラッパーが決め直す
+      (cd "$WORKTREE" && ISSUE_DECK_DEEPSEEK_MODEL="$DEEPSEEK_MODEL" ISSUE_DECK_DEEPSEEK_KEY_FILE="$DEEPSEEK_KEY_DIR/key" \
+        timeout -k 60 "$limit" "$SCRIPT_DIR/deepseek-claude-run.sh" "${claude_args[@]}" <"$prompt" >"$out" 2>"$log")
+    else
+      (cd "$WORKTREE" && timeout -k 60 "$limit" "$SCRIPT_DIR/claude-credit-run.sh" "${claude_args[@]}" <"$prompt" >"$out" 2>"$log")
+    fi
     ;;
   *) agent_cli_unknown_kind "$agent" 2>"$log" ;;
   esac
@@ -1495,7 +1561,7 @@ retry_sleep() { sleep "${RELEASE_REVIEW_RETRY_DELAY:-2}"; }
 main() {
   local owner="$1" repo="$2" pr_number="$3" base_sha="$4" head_sha="$5"
   JOB_ID="$6"
-  local agent="$7" claude_model="${8:-}" codex_model="${9:-}"
+  local agent="$7" claude_model="${8:-}" codex_model="${9:-}" deepseek_model="${10:-}"
   local full_name="$owner/$repo" prompt_file output_file log_file ai_json
   local total_files=0 prs_text=""
   local -a files=() fix_files=() added_prs=() unrelated_prs=()
@@ -1633,19 +1699,6 @@ main() {
   rm -f "$diff_list" "$diff_err"
   batch_dir="$WORK_ROOT/${repo}-${pr_number}-${base_sha:0:12}-${head_sha:0:12}-${DIFF_BUDGET_BYTES}-f${MAX_FILES_PER_BATCH}.batches"
   mkdir -p "$batch_dir"
-  local assignee_key
-  assignee_key="$agent:$([[ "$agent" == "codex" ]] && printf '%s' "$codex_model" || printf '%s' "$claude_model")"
-  # Claudeの推論の深さを指定した回は記録にも含める（未指定は従来の記録のまま。#5957）
-  [[ "$agent" == "claude" && -n "$claude_effort" ]] && assignee_key+=":$claude_effort"
-  # 軽量バッチへ分ける回は、その設定も記録に含める（#5958）。分けるかどうかでバッチの割り振りが変わり、軽量バッチの
-  # モデルが変われば結果も変わるので、保存（`*.batches`）と引き継ぎ元はこの記録が同じものだけを使う
-  [[ "$LIGHT_FILES" == "1" ]] && assignee_key+=":light=$(role_key "$light_model" "$light_effort")"
-  reset_batches_for_assignee "$assignee_key"
-  # 補完・相互作用の確認は、本体と別の設定で作った保存だけを捨てる（バッチの結果は残す。#5957）
-  reset_role_result rsup "$(role_key "$sup_model" "$sup_effort")"
-  reset_role_result rint "$(role_key "$int_model" "$int_effort")"
-  touch "$batch_dir"
-  prune_batch_dirs
   # バッチの割り振り（`plan_batches`）は、引き継ぎ元を確認項目の版で選ぶため、版を取得した後に行う（#5954）
   # 保存済みの結果は、証跡が更新されていれば証跡に依存するものだけ再評価する（#4632）。
   # 同じSHAでも、前回が統合検証の実行中に作った「未確認」を新しい証跡の下で使い続けない
@@ -1674,6 +1727,29 @@ main() {
   if [[ -n "$evidence_fp" ]]; then
     evidence_fp="${evidence_fp}:tok-$(shared_token_generation "$shared_matched" | sha256sum | cut -c1-16)"
   fi
+  # 公開リポジトリの全体レビューをDeepSeekで実行するか（#6290）。資料がすべて公開と確かめられた回だけ
+  if [[ -n "$deepseek_model" && "$agent" == claude ]]; then
+    if ! release_review_decide_deepseek "$deepseek_model" "$full_name" "$integration_dir" "$shared_matched" "${ctx_json:-}"; then
+      finish failed "DeepSeekで全体レビューを実行できませんでした: $DEEPSEEK_REVIEW_REASON" "$(diag_payload prepare_failed "" "" prepare)"
+      return 0
+    fi
+  fi
+  local assignee_key
+  assignee_key="$agent:$([[ "$agent" == "codex" ]] && printf '%s' "$codex_model" || printf '%s' "$claude_model")"
+  # Claudeの推論の深さを指定した回は記録にも含める（未指定は従来の記録のまま。#5957）
+  [[ "$agent" == "claude" && -n "$claude_effort" ]] && assignee_key+=":$claude_effort"
+  # 軽量バッチへ分ける回は、その設定も記録に含める（#5958）。分けるかどうかでバッチの割り振りが変わり、軽量バッチの
+  # モデルが変われば結果も変わるので、保存（`*.batches`）と引き継ぎ元はこの記録が同じものだけを使う
+  [[ "$LIGHT_FILES" == "1" ]] && assignee_key+=":light=$(role_key "$light_model" "$light_effort")"
+  # DeepSeekで確認する回は記録にも含める（#6290）。Claudeで確認した保存と混ぜない
+  [[ "$DEEPSEEK_ACTIVE" -eq 1 ]] && assignee_key+=":deepseek=$DEEPSEEK_MODEL"
+  reset_batches_for_assignee "$assignee_key"
+  # 補完・相互作用の確認は、本体と別の設定で作った保存だけを捨てる（バッチの結果は残す。#5957）
+  reset_role_result rsup "$(role_key "$sup_model" "$sup_effort")"
+  reset_role_result rint "$(role_key "$int_model" "$int_effort")"
+  touch "$batch_dir"
+  prune_batch_dirs
+  assignee_note+="$DEEPSEEK_NOTE"
   host_fp="$(runner_host_fingerprint "$full_name" "$head_sha")"
   prepare_carry "$assignee_key" "${checklist_version:-}"
   plan_batches
@@ -1972,7 +2048,7 @@ main() {
 if [[ "${1:-}" == "--run" ]]; then
   shift
   [[ $# -ge 9 ]] || {
-    echo "Usage: scripts/run-release-review.sh --run <owner> <repo> <PR番号> <base SHA> <head SHA> <ジョブID> <agent> <claudeモデル> <codexモデル>" >&2
+    echo "Usage: scripts/run-release-review.sh --run <owner> <repo> <PR番号> <base SHA> <head SHA> <ジョブID> <agent> <claudeモデル> <codexモデル> [DeepSeekのモデル]" >&2
     exit 1
   }
   main "$@"

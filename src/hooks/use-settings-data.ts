@@ -36,6 +36,7 @@ export function useSettingsData(enabled: boolean) {
     isLoading: sharedTokensLoading,
     error: sharedTokensError,
     refetch: refetchSharedTokens,
+    check: sharedTokenCheck,
   } = useSharedTokens(enabled);
   const now = useNow();
 
@@ -68,6 +69,7 @@ export function useSettingsData(enabled: boolean) {
       isLoading: sharedTokensLoading,
       error: sharedTokensError,
       refetch: refetchSharedTokens,
+      check: sharedTokenCheck,
     },
     hasExpiringFineGrainedToken,
     expiringFineGrainedTokenCount,

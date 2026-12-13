@@ -584,17 +584,38 @@ describe("StartImplementationDialog", () => {
   describe("モデルの選択（#2717・#3106）", () => {
     it("DeskMiniを選ぶと、おまかせ・Fable・Opus・Sonnetの4つを出し、設定の値が選ばれている", () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true, claudeLocalModel: "opus" });
+      renderDialog({
+        includeDispatchTargets: true,
+        claudeLocalModel: "opus",
+        issue: makeIssue({ repositoryPrivate: true }),
+      });
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       const group = screen.getByRole("radiogroup", { name: "モデル" });
       expect(within(group).getAllByRole("radio")).toHaveLength(4);
+      // 非公開リポジトリではDeepSeekを出さない（#6289）
+      expect(screen.queryByRole("radio", { name: /DeepSeek/ })).toBeNull();
       expect(screen.queryByRole("radio", { name: /設定に従う/ })).toBeNull();
       const checked = (name: RegExp) =>
         screen.getByRole("radio", { name }).getAttribute("aria-checked");
       expect(checked(/^Opus/)).toBe("true");
       expect(checked(/^Sonnet/)).toBe("false");
       expect(checked(/^おまかせ/)).toBe("false");
+    });
+
+    // #6289。公開リポジトリのIssueでだけ、DeepSeekのモデルを足して出し、選べば積む値になる
+    it("公開リポジトリならDeepSeekの2つも出し、選ぶとそのモデルで積む", async () => {
+      dispatchState.hosts = [makeHost()];
+      renderDialog({ includeDispatchTargets: true, claudeLocalModel: "opus" });
+
+      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
+      const group = screen.getByRole("radiogroup", { name: "モデル" });
+      expect(within(group).getAllByRole("radio")).toHaveLength(6);
+      fireEvent.click(screen.getByRole("radio", { name: /^DeepSeek V4 Pro/ }));
+
+      clickStart();
+      await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+      expect(enqueue.mock.calls[0][0].model).toBe("deepseek-v4-pro");
     });
 
     // #2776。「どのモデルで動くか分からないまま起動できる方式」自体が不要というIssueの要求により削除

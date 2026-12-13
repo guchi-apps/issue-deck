@@ -19,8 +19,11 @@ import {
   CLAUDE_MODEL_FIT_LABELS,
   CODEX_LOCAL_MODEL_VALUES,
   CODEX_MODEL_FIT_LABELS,
+  DEEPSEEK_LOCAL_MODEL_FIT_LABELS,
+  DEEPSEEK_LOCAL_MODEL_VALUES,
   describeClaudeModel,
   describeCodexModel,
+  describeLaunchClaudeModel,
   MODEL_PICK_SETTING,
   parseClaudeLocalModel,
   parseCodexLocalModel,
@@ -30,7 +33,9 @@ import {
   type ClaudeLocalModelSetting,
   type CodexLocalModel,
   type CodexModelSetting,
+  type DeepSeekLocalModel,
   type DefaultDispatchAgent,
+  type LaunchClaudeModel,
 } from "@/lib/app-settings";
 import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
 import {
@@ -197,14 +202,14 @@ export const AUTO_PICK = MODEL_PICK_SETTING;
  * どのモデルで立つのか画面から分からないため選択肢ごと削除した。開いた時点の選択は
  * 設定（設定 ＞ 実行）の値で、選ぶものは常に4つのどれか。
  */
-type ModelChoice = ClaudeLocalModelSetting;
+type ModelChoice = ClaudeLocalModelSetting | DeepSeekLocalModel;
 
 /** Codexで選んでいるモデル（#3192）。Claude Codeの`ModelChoice`と同じく`null`は無い */
 type CodexModelChoice = CodexLocalModel | typeof AUTO_PICK;
 
 /** チップ1枚ぶん。エージェントごとの選択肢（`MODEL_ENTRIES`・`CODEX_MODEL_ENTRIES`）の共通の形 */
-export type ModelEntry = {
-  model: ClaudeLocalModel | CodexLocalModel;
+export type ModelEntry<M extends string = ClaudeLocalModel | CodexLocalModel> = {
+  model: M;
   label: string;
   fit: string;
 };
@@ -233,6 +238,17 @@ export const MODEL_ENTRIES: readonly ModelEntry[] = (["fable", "opus", "sonnet"]
     fit: CLAUDE_MODEL_FIT_LABELS[model],
   }),
 );
+
+/**
+ * DeepSeekの選択肢（#6289。`docs/deepseek.md`）。**公開リポジトリのIssueでだけ`MODEL_ENTRIES`の後ろに足す。**
+ * 「おまかせ」の候補には入れない（判定は従来どおりClaudeの3つから選ぶ）。起動APIと払い出しでも公開かどうかを
+ * 確かめ直すので、ここは出し分けだけ
+ */
+export const DEEPSEEK_MODEL_ENTRIES: readonly ModelEntry<DeepSeekLocalModel>[] = DEEPSEEK_LOCAL_MODEL_VALUES.map((model) => ({
+  model,
+  label: describeLaunchClaudeModel(model),
+  fit: DEEPSEEK_LOCAL_MODEL_FIT_LABELS[model],
+}));
 
 /**
  * Codexの選択肢（#3192）。**Claude Codeと同じ形・同じ並び順（重い順）で、選ぶ3つだけ。**
@@ -654,7 +670,7 @@ export function StartImplementationDialog({
       choice: ModelChoice | CodexModelChoice;
       /** 設定の既定が「おまかせ」で、まだ別のモデルへ選び直していない */
       isInitialAutoPick: boolean;
-      entries: readonly ModelEntry[];
+      entries: readonly ModelEntry<LaunchClaudeModel | CodexLocalModel>[];
       parse: (value: unknown) => ClaudeLocalModel | CodexLocalModel | null;
       setChoice: (next: ModelChoice | CodexModelChoice) => void;
     }
@@ -663,7 +679,7 @@ export function StartImplementationDialog({
       pick: claudeModelPick,
       choice: model,
       isInitialAutoPick: claudeLocalModel === AUTO_PICK && model === AUTO_PICK,
-      entries: MODEL_ENTRIES,
+      entries: issue.repositoryPrivate ? MODEL_ENTRIES : [...MODEL_ENTRIES, ...DEEPSEEK_MODEL_ENTRIES],
       parse: parseClaudeLocalModel,
       setChoice: (next) => setModel(next as ModelChoice),
     },
@@ -693,7 +709,7 @@ export function StartImplementationDialog({
   const modelChoice: ModelChoice | CodexModelChoice = modelSlot.choice;
   const modelEntries = modelSlot.entries;
   const pickedModel: ClaudeLocalModel | CodexLocalModel | null = modelSlot.parse(modelPick.result?.model);
-  const effectiveModel: ClaudeLocalModel | CodexLocalModel | null = !showModels
+  const effectiveModel: LaunchClaudeModel | CodexLocalModel | null = !showModels
     ? null
     : modelChoice === AUTO_PICK
       ? pickedModel

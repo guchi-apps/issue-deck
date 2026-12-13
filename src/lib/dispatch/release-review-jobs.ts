@@ -1,5 +1,7 @@
 import { readAgentId } from "@/lib/agents/registry";
-import { parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
+import { CLAUDE_LOCAL_MODEL_DEFAULT, parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
+import type { ReviewDeepSeekModel } from "@/lib/review-deepseek";
+import { resolveReviewDeepSeekModel } from "@/lib/review-deepseek-server";
 import { Prisma, type DispatchJob } from "@prisma/client";
 
 import { db } from "@/lib/db";
@@ -188,6 +190,15 @@ function buildPreviousRun(run: { state: string; at: Date; unverifiedScope: strin
   };
 }
 
+/** DeepSeekで実行する回は担当をClaude Codeへ固定する。Claudeのモデルは担当がClaudeならその値、そうでなければ既定 */
+export function withDeepSeekReviewer(
+  assignee: ReleaseReviewAssignee,
+  deepSeekModel: ReviewDeepSeekModel | null,
+): ReleaseReviewAssignee {
+  if (!deepSeekModel || assignee.agent === "claude") return assignee;
+  return { ...assignee, agent: "claude", claudeModel: CLAUDE_LOCAL_MODEL_DEFAULT, codexModel: null };
+}
+
 /**
  * 全体レビューを積む（冪等）。同じ対象（PR・base・head）に未完了のジョブがあればそれを返し、
  * 新しい対象が積まれたら同じPRの古い待機中ジョブは取り消す（`cancelSuperseded: false`を除く）。**積めない理由は`ai_review`の
@@ -210,7 +221,10 @@ export async function requestReleaseReviewJob(
       releaseReviewHostFallback: true,
     },
   });
-  const assignee = options.assignee ?? resolveReleaseReviewAssignee(setting);
+  // 公開リポジトリの全体レビューをDeepSeekで実行する設定（#6290）。DeepSeekはClaude Code CLIの接続先を替えて
+  // 動かすので担当はClaude Codeへ固定し、`claudeModel`は戻し先（連携資料に非公開の内容が入る回はこちらで実行）として残す
+  const deepSeekModel = await resolveReviewDeepSeekModel("release_review", target.repoFullName);
+  const assignee = withDeepSeekReviewer(options.assignee ?? resolveReleaseReviewAssignee(setting), deepSeekModel);
 
   await expireStaleDispatchJobs(now);
   const activeKey = buildReleaseReviewActiveKey(target);
@@ -273,6 +287,7 @@ export async function requestReleaseReviewJob(
         agent: assignee.agent,
         claudeModel: assignee.claudeModel,
         codexModel: assignee.codexModel,
+        deepSeekModel,
         status: "QUEUED",
         activeKey,
         prNumber: target.prNumber,

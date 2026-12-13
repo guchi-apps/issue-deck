@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# issue-deck-deepseek: 1
 # 汎用ランチャー（#1224）。**対象リポジトリに何も追加せずに**、Issueごとの専用ブランチ・
 # git worktreeを作り、実装エージェントのセッションを起動する（既定はClaude Code。
 # `ISSUE_DECK_AGENT=codex`でCodex CLIも選べる。#2590）。
@@ -883,6 +884,24 @@ replacements = {
 result = template
 for placeholder, value in replacements.items():
     result = result.replace(placeholder, value)
+# DeepSeekのセッション（#6289。docs/deepseek.md）では、非公開の情報を読むよう促す節
+# （`<!-- private-context:start -->`〜`end`で囲んだ範囲。添付画像の取得・共有知識）を外し、
+# 読まないよう明示する節を足す。DeepSeekでないときはマーカーの行だけを消す
+import os as _os
+if agent_kind == "claude" and _os.environ.get("ISSUE_DECK_CLAUDE_MODEL", "").startswith("deepseek-"):
+    result = re.sub(r"<!-- private-context:start -->\n.*?<!-- private-context:end -->\n", "", result, flags=re.S)
+    result = result.replace(
+        "\n## 最初にやること\n",
+        "\n## DeepSeekのセッションについて\n\n"
+        "このセッションはDeepSeekのモデルで動いており、読んだ内容はDeepSeekへ送られます（公開リポジトリが"
+        "対象のときだけ選べます）。**リポジトリの外にある非公開の情報は読まないでください。** 対象は、"
+        "共有知識（`~/apps/_docs`）・`~/.claude`の個人設定やメモリ・他の非公開リポジトリ・Issueに貼られた画像"
+        "（公開されていません）・`.env`の値です。画像の内容が必要なときは、読めないことをIssueコメントに残して"
+        "進めてください。\n"
+        "\n## 最初にやること\n",
+        1,
+    )
+result = re.sub(r"^<!-- private-context:(?:start|end) -->\n", "", result, flags=re.M)
 sys.stdout.write(result)
 PY
 # prompt-render:end

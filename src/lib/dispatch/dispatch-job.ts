@@ -1,4 +1,5 @@
-import type { ClaudeModel, CodexLocalModel } from "@/lib/app-settings";
+import type { CodexLocalModel, JobClaudeModel } from "@/lib/app-settings";
+import type { ReviewDeepSeekModel } from "@/lib/review-deepseek";
 import {
   AGENT_IDS,
   DEFAULT_AGENT_ID,
@@ -604,7 +605,7 @@ export type DispatchJobView = {
    * **画面へ出すために返す。** 起動してからどのモデルで立ったのかが分からないと、
    * 金額の見積りと突き合わせられない。
    */
-  claudeModel: ClaudeModel | null;
+  claudeModel: JobClaudeModel | null;
   /**
    * このIssueだけに使うCodexのモデル（#3192。`kind`が`LAUNCH`・`agent`が`codex`のときだけ）。
    *
@@ -613,6 +614,12 @@ export type DispatchJobView = {
    * 時点の呼び出し元・テストの値を壊さないため（`toJobView`は常に返す）。
    */
   codexModel?: CodexLocalModel | null;
+  /**
+   * 公開リポジトリのレビューをDeepSeekで実行するときのモデル（#6290。`PLAN_REVIEW`・`CODE_REVIEW`・
+   * `RELEASE_REVIEW`だけ）。**`claudeModel`は上書きしない**——実行側が公開を確かめられないときは
+   * `claudeModel`のClaudeへ戻す。省略可にしているのは`codexModel`と同じ理由
+   */
+  deepSeekModel?: ReviewDeepSeekModel | null;
   /**
    * 引き継ぎ元のエージェント（#3496。`kind`が`LAUNCH`のときだけ）。**`null`は通常の起動。**
    *

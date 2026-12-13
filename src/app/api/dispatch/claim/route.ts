@@ -3,7 +3,9 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { keepClaudeWindowOpen } from "@/lib/claude-window-keepalive-run";
 import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchHostName } from "@/lib/dispatch/dispatch-job";
-import { claimDispatchJobs, sweepAgentUsageLimitPause } from "@/lib/dispatch/jobs";
+import { claimDispatchJobs, reportDispatchJob, sweepAgentUsageLimitPause } from "@/lib/dispatch/jobs";
+import { isDeepSeekLocalModel } from "@/lib/app-settings";
+import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { sweepReleaseReviewReevaluation } from "@/lib/dispatch/release-review-reevaluate";
 import { sweepDeferredReleaseReviews } from "@/lib/dispatch/release-review-start";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
@@ -189,7 +191,12 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const jobs = await claimDispatchJobs({ hostName, maxJobs, planReviewMaxJobs });
+  const claimedJobs = await claimDispatchJobs({ hostName, maxJobs, planReviewMaxJobs });
+  // DeepSeekは公開リポジトリでだけ起動する（#6289。`docs/deepseek.md`）。積んだ後に非公開へ
+  // 切り替えた場合に備え、払い出す直前にもGitHubへ確かめ直し、通らなければ失敗にして渡さない。
+  // 既定モデル（`claudeLocalModel`）は`parseClaudeLocalModel`を通すのでDeepSeekにならず、
+  // 載るモデルがDeepSeekになるのはジョブに明示指定があるときだけ。そのためジョブの値で判定すれば足りる
+  const jobs = await dropPrivateDeepSeekJobs(claimedJobs, hostName);
   if (jobs.length === 0) {
     return NextResponse.json({ ok: true, jobs }, { headers: { "Cache-Control": "no-store" } });
   }
@@ -259,4 +266,26 @@ async function takeRemoteSessionInitialPrompts(
     await db.dispatchJob.updateMany({ where: { id: { in: [...prompts.keys()] } }, data: { initialPrompt: null } });
   }
   return prompts;
+}
+
+type ClaimedJob = Awaited<ReturnType<typeof claimDispatchJobs>>[number];
+
+async function dropPrivateDeepSeekJobs(jobs: ClaimedJob[], hostName: string): Promise<ClaimedJob[]> {
+  const kept: ClaimedJob[] = [];
+  for (const job of jobs) {
+    if (
+      isDeepSeekLocalModel(job.claudeModel) &&
+      !(await areAllRepositoriesPublic([job.repositoryFullName]))
+    ) {
+      await reportDispatchJob({
+        jobId: job.id,
+        hostName,
+        status: "failed",
+        message: "DeepSeekは公開リポジトリでだけ使えます（非公開か、公開かどうかを確かめられませんでした）",
+      });
+      continue;
+    }
+    kept.push(job);
+  }
+  return kept;
 }

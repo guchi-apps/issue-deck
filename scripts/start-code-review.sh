@@ -190,13 +190,16 @@ echo "#$ISSUE_NUMBER: $FULL_NAME を最新化しています..."
 question_refs_fetch_all "$REPO_PATH"
 
 SNAPSHOT_DIR="$(question_refs_base_dir)/$(question_refs_safe_name "$FULL_NAME")"
+SNAPSHOT_READY=0 # DeepSeekはスナップショットを読むときだけ使う（本体チェックアウトには.env等がある）
 if [[ -d "$SNAPSHOT_DIR" ]] && code_review_sessions_alive_for "$SAFE_REPO"; then
+  [[ ! -e "$SNAPSHOT_DIR/.git" ]] || SNAPSHOT_READY=1
   WORKDIR="$SNAPSHOT_DIR"
   CHECKOUT_LABEL="$(git -C "$SNAPSHOT_DIR" log -1 --format='%h・%cs' 2>/dev/null || printf '不明')（別のコードレビューが読んでいるため貼り替えていません）"
 else
   question_ref_prepare "$FULL_NAME" "$REPO_PATH"
   WORKDIR="$QUESTION_REF_DIR"
   CHECKOUT_LABEL="$QUESTION_REF_LABEL"
+  [[ "$QUESTION_REF_SNAPSHOT" -ne 1 ]] || SNAPSHOT_READY=1
   if [[ "$QUESTION_REF_SNAPSHOT" -ne 1 ]]; then
     # スナップショットを用意できなかった場合は本体チェックアウトを読む。**それでもレビューは
     # 行う** — 参照先が1つ古いことより、レビューが1本も出ないことのほうが困る。どれくらい
@@ -269,6 +272,45 @@ if [[ "$PREPARE_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
+# --- DeepSeekでの実行（#6290。docs/deepseek.md）--------------------------------
+# 公開リポジトリのレビューをDeepSeekで実行する設定のとき、pollerが`ISSUE_DECK_DEEPSEEK_MODEL`を渡す。
+# 公開を確かめ直して鍵を受け取れたときだけDeepSeekで動かし、確かめられなければ従来どおりClaudeで実行する。
+# DeepSeekでは`claude-credit-run.sh`の代わりに`deepseek-claude-run.sh`を呼び、結果の投稿はランナーの
+# 投稿し直し（最終応答から結果コメントを取り出す）に任せる（モデルに`gh`を持たせないため）。
+DEEPSEEK_MODEL=""
+DEEPSEEK_KEY_DIR=""
+DEEPSEEK_SESSION_STARTED=0
+trap 'rm -f "${ISSUE_JSON_FILE:-}"; [[ "$DEEPSEEK_SESSION_STARTED" -eq 1 || -z "$DEEPSEEK_KEY_DIR" ]] || rm -rf "$DEEPSEEK_KEY_DIR"' EXIT
+if [[ -n "${ISSUE_DECK_DEEPSEEK_MODEL:-}" && "$SNAPSHOT_READY" -ne 1 ]]; then
+  echo "情報: DeepSeekでは実行せず、従来どおりClaudeで実行します（スナップショットを用意できませんでした）。"
+elif [[ -n "${ISSUE_DECK_DEEPSEEK_MODEL:-}" ]]; then
+  # shellcheck source=scripts/lib/deepseek-review.sh
+  source "$SCRIPT_DIR/lib/deepseek-review.sh"
+  deepseek_rc=0
+  deepseek_review_prepare "$ISSUE_DECK_DEEPSEEK_MODEL" "$FULL_NAME" || deepseek_rc=$?
+  case "$deepseek_rc" in
+    0)
+      DEEPSEEK_MODEL="$ISSUE_DECK_DEEPSEEK_MODEL"
+      DEEPSEEK_KEY_DIR="$DEEPSEEK_REVIEW_KEY_DIR"
+      ;;
+    2) echo "情報: DeepSeekでは実行せず、従来どおりClaudeで実行します（$DEEPSEEK_REVIEW_REASON）。" ;;
+    *)
+      echo "Error: DeepSeekで実行できませんでした: $DEEPSEEK_REVIEW_REASON" >&2
+      exit 1
+      ;;
+  esac
+fi
+if [[ -n "$DEEPSEEK_MODEL" ]]; then
+  DEEPSEEK_SUPPLEMENT="$LAUNCHER_SCRIPTS_DIR/prompts/deepseek-review-supplement.md"
+  [[ -f "$DEEPSEEK_SUPPLEMENT" ]] || DEEPSEEK_SUPPLEMENT="$SCRIPT_DIR/prompts/deepseek-review-supplement.md"
+  if [[ ! -f "$DEEPSEEK_SUPPLEMENT" ]]; then
+    echo "Error: DeepSeek用の補足プロンプトがありません（$DEEPSEEK_SUPPLEMENT）。" >&2
+    exit 1
+  fi
+  # レビューIssueの本文は上でプロンプトへ差し込み済み
+  cat "$DEEPSEEK_SUPPLEMENT" >>"$PROMPT_FILE"
+fi
+
 # --- セッションの起動 ---------------------------------------------------------
 # **書けるのはレビューIssueへのコメントだけ。** `gh issue create`は入れない（指摘をIssueに
 # するかどうかは、画面で読んだ人が決める。数十件のIssueが自動で立つと盤面のほうが壊れる）。
@@ -293,12 +335,21 @@ RUNNER_SCRIPT="$LAUNCHER_SCRIPTS_DIR/run-code-review.sh"
 if [[ ! -f "$RUNNER_SCRIPT" ]]; then
   RUNNER_SCRIPT="$SCRIPT_DIR/run-code-review.sh"
 fi
-SESSION_CMD="$(printf 'cd %q && CLAUDE_CODE_MAX_RETRIES=%q bash %q --repo %q --issue %q --workdir %q --prompt %q --log %q --timeout %q --job-id %q --session %q --' \
-  "$WORKDIR" "$CLAUDE_CODE_MAX_RETRIES" "$RUNNER_SCRIPT" "$FULL_NAME" "$ISSUE_NUMBER" "$WORKDIR" \
+DEEPSEEK_ENV=""
+if [[ -n "$DEEPSEEK_MODEL" ]]; then
+  DEEPSEEK_ENV="$(printf 'ISSUE_DECK_REVIEW_CLAUDE_RUNNER=%q ISSUE_DECK_DEEPSEEK_MODEL=%q ISSUE_DECK_DEEPSEEK_KEY_FILE=%q ' \
+    "$SCRIPT_DIR/deepseek-claude-run.sh" "$DEEPSEEK_MODEL" "$DEEPSEEK_KEY_DIR/key")"
+fi
+SESSION_CMD="$(printf 'cd %q && %sCLAUDE_CODE_MAX_RETRIES=%q bash %q --repo %q --issue %q --workdir %q --prompt %q --log %q --timeout %q --job-id %q --session %q --' \
+  "$WORKDIR" "$DEEPSEEK_ENV" "$CLAUDE_CODE_MAX_RETRIES" "$RUNNER_SCRIPT" "$FULL_NAME" "$ISSUE_NUMBER" "$WORKDIR" \
   "$PROMPT_FILE" "$LOG_FILE" "$CODE_REVIEW_TIMEOUT" "$JOB_ID" "$SESSION_NAME")"
 for arg in "${CLAUDE_ARGS[@]}"; do
   SESSION_CMD+=" $(printf '%q' "$arg")"
 done
+# 鍵は使い終わったら消す（終了コードは変えない。`remain-on-exit failed`のため）
+if [[ -n "$DEEPSEEK_KEY_DIR" ]]; then
+  SESSION_CMD+="$(printf '; rc=$?; rm -rf %q; exit "$rc"' "$DEEPSEEK_KEY_DIR")"
+fi
 
 if ! command -v tmux >/dev/null 2>&1; then
   echo "警告: tmux が見つからないため、このターミナルで実行します。" >&2
@@ -323,6 +374,7 @@ if ! tmux new-session -d -s "$SESSION_NAME" -c "$WORKDIR" "bash -lc $(printf '%q
   echo "Error: tmuxセッション「$SESSION_NAME」の起動に失敗しました。" >&2
   exit 1
 fi
+DEEPSEEK_SESSION_STARTED=1
 
 # 異常終了時だけペインを残す（計画レビューと同じ）。
 tmux set-option -t "$SESSION_NAME:" -w remain-on-exit failed >/dev/null 2>&1 ||

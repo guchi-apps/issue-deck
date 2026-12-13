@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # issue-deck-local-session: v2
+# issue-deck-deepseek: 1
 #
 # Issueごとに専用ブランチ・git worktreeを作成し、実装エージェント用のClaude Codeセッションを起動する
 #
@@ -7,6 +8,8 @@
 # ワンクリック起動の受け口（scripts/start-local-session.sh）と画面がこの行を見て、対応可否を
 # 判定する。issue-deck自身もこの契約に従う側なので、他リポジトリと同じように宣言する。
 # 約束の内容は docs/multi-agent/local-quick-start.md を参照。
+# `issue-deck-deepseek: 1` は、DeepSeekのモデルでの起動に対応している印（#6289。
+# scripts/start-local-session.sh が見る。docs/deepseek.md）。
 #
 # 使い方:
 #   scripts/start-issue.sh <issue番号> [issue番号...]
@@ -855,6 +858,24 @@ result = (
     .replace("{{PLAN_INSTRUCTIONS}}", plan_instructions)
     .replace("{{PLAN_COMMENT_NOTE}}", plan_comment_note)
 )
+# DeepSeekのセッション（#6289。docs/deepseek.md）では、非公開の情報を読むよう促す節
+# （`<!-- private-context:start -->`〜`end`で囲んだ範囲。添付画像の取得・共有知識）を外し、
+# 読まないよう明示する節を足す。DeepSeekでないときはマーカーの行だけを消す
+import os as _os
+if agent_kind == "claude" and _os.environ.get("ISSUE_DECK_CLAUDE_MODEL", "").startswith("deepseek-"):
+    result = re.sub(r"<!-- private-context:start -->\n.*?<!-- private-context:end -->\n", "", result, flags=re.S)
+    result = result.replace(
+        "\n## 最初にやること\n",
+        "\n## DeepSeekのセッションについて\n\n"
+        "このセッションはDeepSeekのモデルで動いており、読んだ内容はDeepSeekへ送られます（公開リポジトリが"
+        "対象のときだけ選べます）。**リポジトリの外にある非公開の情報は読まないでください。** 対象は、"
+        "共有知識（`~/apps/_docs`）・`~/.claude`の個人設定やメモリ・他の非公開リポジトリ・Issueに貼られた画像"
+        "（公開されていません）・`.env`の値です。画像の内容が必要なときは、読めないことをIssueコメントに残して"
+        "進めてください。\n"
+        "\n## 最初にやること\n",
+        1,
+    )
+result = re.sub(r"^<!-- private-context:(?:start|end) -->\n", "", result, flags=re.M)
 sys.stdout.write(result)
 PY
   # prompt-render:end

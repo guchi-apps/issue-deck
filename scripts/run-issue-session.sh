@@ -87,6 +87,9 @@ source "$SCRIPT_DIR/lib/agent-cli.sh"
 # shellcheck source=scripts/lib/agent-allowed-tools.sh
 source "$SCRIPT_DIR/lib/agent-allowed-tools.sh"
 
+# shellcheck source=scripts/lib/deepseek-session.sh
+source "$SCRIPT_DIR/lib/deepseek-session.sh"
+
 # **不正な値はここで止める。** 起動直前まで進んでから落ちると、開発サーバーだけが立った状態で
 # セッションが無いという分かりにくい形になる。
 agent_cli_resolve_kind "${ISSUE_DECK_AGENT:-}" || exit 1
@@ -95,6 +98,18 @@ AGENT_KIND="$AGENT_CLI_KIND"
 export ISSUE_DECK_AGENT="$AGENT_KIND"
 AGENT_COMMAND="$(agent_cli_command_name "$AGENT_KIND")"
 AGENT_DISPLAY_NAME="$(agent_cli_display_name "$AGENT_KIND")"
+
+# DeepSeekのモデルで起動するか（#6289。docs/deepseek.md）。**空でなければ、以降の各所で
+# リポジトリの外にある非公開の情報を読み込まない構成にする**（`lib/deepseek-session.sh`）。
+# 受け付けるのは「実装を開始」と予約から起こす実装セッションだけ（画面・APIも同じ範囲に絞っている）
+DEEPSEEK_MODEL=""
+if [[ "$AGENT_KIND" == "claude" ]] && deepseek_session_is_model "${ISSUE_DECK_CLAUDE_MODEL:-}"; then
+  if [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" != "implementation" ]]; then
+    echo "Error: #$ISSUE_NUMBER: DeepSeekのモデル（$ISSUE_DECK_CLAUDE_MODEL）は実装セッションでだけ使えます。" >&2
+    exit 1
+  fi
+  DEEPSEEK_MODEL="$ISSUE_DECK_CLAUDE_MODEL"
+fi
 
 # start-issue.sh・generic-start-issue.sh も同じ警告を出しているが、そちらは呼び出し元プロセスの
 # 標準出力に出るだけで、tmux経由（`tmux new-session -d`）で起動した場合はそのまま誰にも見られずに
@@ -538,6 +553,9 @@ HOOKS_ENABLED=0
 if [[ "${ISSUE_DECK_SKIP_SHARED_CONTEXT:-0}" == "1" ]]; then
   echo "#$ISSUE_NUMBER: 共有知識リポジトリ（$SHARED_CONTEXT_DIR）は、このセッションの実装対象そのもののため参照に加えません。"
   echo "     編集するのはworktree側です（本体チェックアウトは他のセッションが読む共有物なので触らないでください）。"
+elif [[ -n "$DEEPSEEK_MODEL" ]]; then
+  # 共有知識は非公開リポジトリなので、DeepSeekのセッションには渡さない（#6289）
+  echo "#$ISSUE_NUMBER: DeepSeekのセッションのため、共有知識リポジトリ（$SHARED_CONTEXT_DIR）は参照に加えません。"
 elif [[ -d "$SHARED_CONTEXT_DIR" ]]; then
   # **Codexには`--add-dir`を渡さない**（#2377）。あちらの`--add-dir`は「書き込み可能なディレクトリを
   # 増やす」もので、読むだけならサンドボックスの外でもできる。共有知識リポジトリは読み取り専用として
@@ -575,6 +593,10 @@ if [[ "$AGENT_KIND" == "claude" ]]; then
   SESSION_DISALLOWED_TOOLS="$SESSION_BASE_DISALLOWED_TOOLS"
   if [[ -n "${ISSUE_DECK_DISALLOWED_TOOLS:-}" ]]; then
     SESSION_DISALLOWED_TOOLS+=",${ISSUE_DECK_DISALLOWED_TOOLS}"
+  fi
+  # DeepSeekのセッションでは、非公開の情報を読みに行く経路も塞ぐ（#6289）
+  if [[ -n "$DEEPSEEK_MODEL" ]]; then
+    SESSION_DISALLOWED_TOOLS+=",$(deepseek_session_disallowed_tools)"
   fi
   CLAUDE_EXTRA_ARGS+=(--disallowedTools "$SESSION_DISALLOWED_TOOLS")
   echo "#$ISSUE_NUMBER: 次のツールを使わせずに起動します: $SESSION_DISALLOWED_TOOLS"
@@ -720,6 +742,28 @@ fi
 # 写して持っていたため、#1454でcwdがgitリポジトリでない経路を足したときにフォールバックが
 # ここにしか入らず、報告用の2つの関数が取り残された（#1530）。
 REPO_SLUG="$(current_repo_slug)"
+
+# DeepSeekの接続（#6289）。**起動直前にGitHubへ公開かどうかを確かめ直す**（画面・起動API・払い出しでも
+# 確かめているが、ここが最後の関門）。キーはissue-deckから受け取り、このセッションの環境変数にだけ渡す
+if [[ -n "$DEEPSEEK_MODEL" ]]; then
+  # 読み込みの除外（`claudeMdExcludes`）は下の`--settings`のファイルに載る。作れないなら起動しない
+  if [[ ! -f "$SCRIPT_DIR/session-notify.sh" ]]; then
+    echo "Error: #$ISSUE_NUMBER: $SCRIPT_DIR/session-notify.sh が無いため、DeepSeekのセッションに要る設定を作れません。" >&2
+    exit 1
+  fi
+  if ! deepseek_session_repository_is_public "$REPO_SLUG"; then
+    echo "Error: #$ISSUE_NUMBER: DeepSeekは公開リポジトリでだけ使えます（${REPO_SLUG:-リポジトリ不明}は非公開か、公開かどうかを確かめられませんでした）。" >&2
+    exit 1
+  fi
+  if ! DEEPSEEK_KEY="$(deepseek_session_fetch_key "$REPO_SLUG")"; then
+    echo "Error: #$ISSUE_NUMBER: DeepSeekのAPIキーをissue-deckから受け取れませんでした（共有トークン DEEPSEEK_API_KEY の登録と dispatch.env を確かめてください）。" >&2
+    exit 1
+  fi
+  deepseek_session_export_env "$DEEPSEEK_MODEL" "$DEEPSEEK_KEY"
+  unset DEEPSEEK_KEY
+  while IFS= read -r arg; do CLAUDE_EXTRA_ARGS+=("$arg"); done < <(deepseek_session_claude_args)
+  echo "#$ISSUE_NUMBER: DeepSeek（$DEEPSEEK_MODEL）で起動します。個人設定・メモリ・MCP・共有知識は読み込みません。"
+fi
 
 # Codexが見た目案をIssueDeck配下へ登録するための接続情報（#2597）。**共有シークレットは
 # プロンプト本文・Issueコメント・標準出力へ書かない。** 子プロセスの環境変数としてだけ渡し、
@@ -898,6 +942,12 @@ elif [[ -x "$NOTIFY_SCRIPT" ]]; then
   if [[ "${ISSUE_DECK_CLAUDE_PERMISSION_MODE:-auto}" == "auto" ]]; then
     HOOK_PERMISSIONS_JSON='  "permissions": { "defaultMode": "auto" },'
   fi
+  # DeepSeekのセッションは、自動メモリと、worktreeより上のディレクトリの`CLAUDE.md`類（個人の
+  # `~/.claude/CLAUDE.md`を含む）を読み込まない（#6289。`deepseek_session_settings_fields`）
+  if [[ -n "$DEEPSEEK_MODEL" ]]; then
+    HOOK_PERMISSIONS_JSON+=$'\n'"$(deepseek_session_settings_fields "$PWD")"
+    HOOK_PERMISSIONS_JSON="${HOOK_PERMISSIONS_JSON#$'\n'}"
+  fi
   cat >"$HOOK_SETTINGS_FILE" <<JSON
 {
 ${HOOK_PERMISSIONS_JSON:+$HOOK_PERMISSIONS_JSON
@@ -950,7 +1000,10 @@ fi
 # Claude Codeが表示するURL（`session-notify.sh`が`~/.claude/sessions/<pid>.json`から拾う）で、
 # **フックを繋いだ後（#2509）もそこへは載らない**——Codexのremote-controlは別の仕組みで、
 # 対応するIDの置き場が無い。
-if [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_CLAUDE_REMOTE_CONTROL:-1}" != "0" ]]; then
+if [[ -n "$DEEPSEEK_MODEL" ]]; then
+  # Remote Controlはclaude.aiのログインが前提で、DeepSeekのセッションでは使えない（#6289）
+  echo "#$ISSUE_NUMBER: 情報: DeepSeekのセッションのため、Remote Controlは使えません（端末から操作してください）。"
+elif [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_CLAUDE_REMOTE_CONTROL:-1}" != "0" ]]; then
   if claude --help 2>/dev/null | grep -q -- "--remote-control"; then
     CLAUDE_EXTRA_ARGS+=(--remote-control "$SESSION_NAME")
   else
@@ -988,8 +1041,11 @@ fi
 # **本文は全文を載せない。** `ps`にIssue本文が丸ごと出るのを避けるという#1405の理由は残るため、
 # 概要は先頭150文字までの抜粋に限る（`scripts/lib/kickoff-prompt.sh`）。全文が要るときは
 # プロンプトファイルを読む、という前提は変えない。
+# DeepSeekのセッションにはtailnetのURL（ホスト名を含む）を渡さない（#6289）
+KICKOFF_PREVIEW_URL="$PREVIEW_URL"
+[[ -z "$DEEPSEEK_MODEL" ]] || KICKOFF_PREVIEW_URL=""
 KICKOFF_CONTEXT="$(kickoff_prompt_context_block \
-  "$PROMPT_FILE" "$DEV_PORT" "$PREVIEW_URL" "$DEV_SERVER_STARTED" || true)"
+  "$PROMPT_FILE" "$DEV_PORT" "$KICKOFF_PREVIEW_URL" "$DEV_SERVER_STARTED" || true)"
 
 # 畳んだセッションを前回の続きから再開する（#1541）。
 #
@@ -1015,7 +1071,11 @@ KICKOFF_CONTEXT="$(kickoff_prompt_context_block \
 RESUME_CONVERSATION=0
 CODEX_RESUME_THREAD=""
 CLAUDE_RESUME_FLAG="--continue"
-if [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_SESSION_KIND:-implementation}" == "manual-step" &&
+if [[ -n "$DEEPSEEK_MODEL" ]]; then
+  # **DeepSeekのセッションは過去の会話を再開しない**（#6289）。同じworktreeで前にClaudeが動いていれば、
+  # その会話は個人の設定・メモリ・共有知識を読んだもので、再開すると丸ごとDeepSeekへ送られる
+  echo "#$ISSUE_NUMBER: DeepSeekのセッションのため、過去の会話は再開せず新しい会話で始めます。"
+elif [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_SESSION_KIND:-implementation}" == "manual-step" &&
   "${ISSUE_DECK_CLAUDE_RESUME:-1}" != "0" && -n "$TMUX_SESSION_NAME" ]]; then
   # 手作業セッション（#4231。仕組みは横断質問セッション〈#3033・#5051で撤去〉から引き継いだ）。
   # **`--continue`は使わない。** cwdはIssueごとではなくリポジトリごとに固定されているため、

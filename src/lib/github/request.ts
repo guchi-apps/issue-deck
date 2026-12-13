@@ -20,6 +20,8 @@ type GithubFetchOptions = {
    * `Authorization`・`Accept`・`Content-Type`はここで上書きしない。
    */
   headers?: Record<string, string>;
+  /** `Accept`の差し替え。コード検索の該当行（text-match）のように別の表現が要るときだけ指定する */
+  accept?: string;
 };
 
 /** GETの試行回数（初回を含む）。再試行の待ち時間は下の配列（ミリ秒） */
@@ -69,7 +71,7 @@ export async function githubFetch(
   token: string,
   options: GithubFetchOptions = {},
 ): Promise<Response> {
-  const { method = "GET", body, record = true, headers: extraHeaders } = options;
+  const { method = "GET", body, record = true, headers: extraHeaders, accept = "application/vnd.github+json" } = options;
 
   if (record) {
     recordGithubApiCall(url);
@@ -84,7 +86,7 @@ export async function githubFetch(
         headers: {
           ...extraHeaders,
           Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
+          Accept: accept,
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),

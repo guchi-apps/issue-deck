@@ -20,13 +20,13 @@ afterEach(() => {
   }
 });
 
-function runPlanReview({ agent, claudeLocalModel = "auto", codexModel = "auto" }) {
+function runPlanReview({ agent, claudeLocalModel = "auto", codexModel = "auto", deepSeekModel = null }) {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "plan-review-launch-"));
   tempDirs.push(tempDir);
   const launcher = path.join(tempDir, "launcher.sh");
   writeFileSync(
     launcher,
-    '#!/usr/bin/env bash\nprintf "%s|%s|%s\\n" "${ISSUE_DECK_CLAUDE_MODEL:-}" "${ISSUE_DECK_CODEX_MODEL:-}" "$1"\n',
+    '#!/usr/bin/env bash\nprintf "%s|%s|%s%s\\n" "${ISSUE_DECK_CLAUDE_MODEL:-}" "${ISSUE_DECK_CODEX_MODEL:-}" "$1" "${ISSUE_DECK_DEEPSEEK_MODEL:+|$ISSUE_DECK_DEEPSEEK_MODEL}"\n',
   );
   chmodSync(launcher, 0o755);
 
@@ -38,11 +38,13 @@ function runPlanReview({ agent, claudeLocalModel = "auto", codexModel = "auto" }
     agent,
     claudeLocalModel,
     codexModel,
+    deepSeekModel,
   });
   const script = `
 set -euo pipefail
 eval "$(sed -n '/^run_job() {/,/^}/p' ${JSON.stringify(poller)})"
 eval "$(sed -n '/^agent_model_env_assignment() {/,/^}/p' ${JSON.stringify(poller)})"
+eval "$(sed -n '/^deepseek_review_model_of() {/,/^}/p' ${JSON.stringify(poller)})"
 local_session_validate_target() { return 0; }
 count_plan_review_sessions() { printf '0'; }
 plan_review_session_name() { printf 'issue-deck-plan-review-3896'; }
@@ -60,6 +62,8 @@ run_job ${JSON.stringify(job)}
       "ISSUE_DECK_CLAUDE_MODEL",
       "-u",
       "ISSUE_DECK_CODEX_MODEL",
+      "-u",
+      "ISSUE_DECK_DEEPSEEK_MODEL",
       "bash",
       "-c",
       script,
@@ -82,5 +86,14 @@ describe("PLAN_REVIEWのモデル付き起動", () => {
 
   it("autoはCLIの既定に委ね、環境変数を渡さない", () => {
     expect(runPlanReview({ agent: "codex" })).toBe("||--agent");
+  });
+
+  // #6290。DeepSeekのモデルは戻し先のClaudeモデルと並べて渡す。担当がClaude以外・知らない語は渡さない
+  it("DeepSeekのモデルはClaudeの担当のときだけ渡す", () => {
+    expect(runPlanReview({ agent: "claude", claudeLocalModel: "sonnet", deepSeekModel: "deepseek-flash" })).toBe(
+      "sonnet||--agent|deepseek-flash",
+    );
+    expect(runPlanReview({ agent: "codex", deepSeekModel: "deepseek-flash" })).toBe("||--agent");
+    expect(runPlanReview({ agent: "claude", deepSeekModel: "deepseek-chat" })).toBe("||--agent");
   });
 });

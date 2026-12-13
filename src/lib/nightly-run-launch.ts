@@ -1,4 +1,5 @@
-import { parseClaudeLocalModel, parseCodexLocalModel } from "@/lib/app-settings";
+import { isDeepSeekLocalModel, parseCodexLocalModel, parseLaunchClaudeModel } from "@/lib/app-settings";
+import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
 import { db } from "@/lib/db";
 import { readDispatchAgent } from "@/lib/dispatch/dispatch-job";
@@ -248,12 +249,20 @@ export async function launchScheduledRunEntry(params: {
     return { reserved: true, action, stop: false };
   }
 
+  // DeepSeekは公開リポジトリでだけ起動する（#6289）。積んだ後に非公開へ切り替えた場合に備えて確かめ直す
+  const claudeModel = parseLaunchClaudeModel(entry.claudeModel);
+  if (isDeepSeekLocalModel(claudeModel) && !(await areAllRepositoriesPublic([entry.repositoryFullName]))) {
+    action.detail = "DeepSeekは公開リポジトリでだけ使えます";
+    await markScheduledRunSkipped(entry.id, runKey, action.detail, now);
+    return { reserved: true, action, stop: false };
+  }
+
   const enqueued = await enqueueDispatchJob({
     repositoryFullName: entry.repositoryFullName,
     issueNumber: entry.issueNumber,
     hostName,
     agent: readDispatchAgent(entry.agent),
-    claudeModel: parseClaudeLocalModel(entry.claudeModel),
+    claudeModel,
     codexModel: parseCodexLocalModel(entry.codexModel),
     // 積んだ時点で検証済みだが、列を手で書き換えられても既知の語だけを写す（`claudeModel`と同じ作法）
     modelPick: parseModelPickRecord(

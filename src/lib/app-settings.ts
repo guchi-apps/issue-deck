@@ -380,6 +380,58 @@ export function parseClaudeLocalModelSetting(value: unknown): ClaudeLocalModelSe
   return value === MODEL_PICK_SETTING ? MODEL_PICK_SETTING : parseClaudeLocalModel(value);
 }
 
+/**
+ * ローカルの実装セッションで使えるDeepSeekのモデル（#6289。`docs/deepseek.md`）。Claude Codeの
+ * 接続先を`https://api.deepseek.com/anthropic`へ切り替えて動かす（`scripts/run-issue-session.sh`）。
+ *
+ * **`CLAUDE_LOCAL_MODEL_VALUES`（共用の許可リスト）には入れない。** あちらは既定モデルの設定・計画レビュー・
+ * 全体レビュー・一括予約・手作業セッションも読んでおり、足すとそこでもDeepSeekを選べてしまう。
+ * 既定モデルがDeepSeekになれば、モデル指定の無いジョブ（非公開リポジトリを含む）にも載る。
+ * 受け付けるのは「実装を開始」と予約の明示指定だけで、`parseLaunchClaudeModel`が読む。
+ */
+export const DEEPSEEK_LOCAL_MODEL_OPTIONS = [
+  { value: "deepseek-v4-pro", label: "DeepSeek V4 Pro（公開リポジトリのみ）" },
+  { value: "deepseek-flash", label: "DeepSeek Flash（公開リポジトリのみ）" },
+] as const;
+
+export const DEEPSEEK_LOCAL_MODEL_VALUES = DEEPSEEK_LOCAL_MODEL_OPTIONS.map((option) => option.value);
+
+export type DeepSeekLocalModel = (typeof DEEPSEEK_LOCAL_MODEL_VALUES)[number];
+
+/** 「実装を開始」・予約で明示指定できるClaude Codeのモデル（Claude系＋DeepSeek） */
+export type LaunchClaudeModel = ClaudeLocalModel | DeepSeekLocalModel;
+
+export const DEEPSEEK_LOCAL_MODEL_SHORT_LABELS: Readonly<Record<DeepSeekLocalModel, string>> = {
+  "deepseek-v4-pro": "DeepSeek V4 Pro",
+  "deepseek-flash": "DeepSeek Flash",
+};
+
+export const DEEPSEEK_LOCAL_MODEL_FIT_LABELS: Readonly<Record<DeepSeekLocalModel, string>> = {
+  "deepseek-v4-pro": "公開リポジトリのみ",
+  "deepseek-flash": "公開リポジトリのみ",
+};
+
+export function isDeepSeekLocalModel(value: unknown): value is DeepSeekLocalModel {
+  return typeof value === "string" && (DEEPSEEK_LOCAL_MODEL_VALUES as readonly string[]).includes(value);
+}
+
+/** 起動・予約の明示指定（とジョブに記録した値）を読む。共用の`parseClaudeLocalModel`は変えない */
+export function parseLaunchClaudeModel(value: unknown): LaunchClaudeModel | null {
+  return isDeepSeekLocalModel(value) ? value : parseClaudeLocalModel(value);
+}
+
+/** ジョブ（`DispatchJob.claudeModel`）に載りうるモデル。従来のClaude系に、明示指定のDeepSeekを足したもの */
+export type JobClaudeModel = ClaudeModel | DeepSeekLocalModel;
+
+/** ジョブの列を読む。既知の語だけを通し、それ以外は`null`（設定の既定に従う） */
+export function parseJobClaudeModel(value: unknown): JobClaudeModel | null {
+  return isDeepSeekLocalModel(value) ? value : parseClaudeModel(value);
+}
+
+export function describeLaunchClaudeModel(model: JobClaudeModel): string {
+  return isDeepSeekLocalModel(model) ? DEEPSEEK_LOCAL_MODEL_SHORT_LABELS[model] : describeClaudeModel(model);
+}
+
 // Codex CLI起動時の`-m`へ渡す候補（#2550）。"auto"は`-m`を付与しない特別な値。
 export const CODEX_MODEL_OPTIONS = [
   { value: "auto", label: "Codexに任せる" },
@@ -704,6 +756,24 @@ export function agentModelColumns(agent: AgentId, model: unknown): AgentModelCol
     default:
       return assertNeverAgent(agent);
   }
+}
+
+/** `launchModelColumns`の戻り値。Claudeの列にDeepSeekのモデルも入りうる */
+export type LaunchModelColumns = {
+  claudeModel: LaunchClaudeModel | null;
+  codexModel: CodexLocalModel | null;
+};
+
+/**
+ * `agentModelColumns`に、Claude CodeでDeepSeekのモデルを受け付ける分を足したもの（#6289）。
+ * **「実装を開始」（`POST /api/dispatch`のLAUNCH）と予約（`POST /api/nightly-run`）だけが使う。**
+ * 公開リポジトリかどうかは呼び出し側が`areAllRepositoriesPublic`で確かめる。
+ */
+export function launchModelColumns(agent: AgentId, model: unknown): LaunchModelColumns | null {
+  if (agent === "claude" && isDeepSeekLocalModel(model)) {
+    return { claudeModel: model, codexModel: null };
+  }
+  return agentModelColumns(agent, model);
 }
 
 export type BulkReserveModelChoice = { [A in AgentId]: { agent: A; model: AgentLocalModelMap[A] } }[AgentId];

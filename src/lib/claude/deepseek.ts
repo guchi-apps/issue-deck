@@ -22,7 +22,8 @@ const BALANCE_TIMEOUT_MS = 10_000;
  *
  * 外しているもの: `plan_usage`（Claudeの利用枠の探り）、`new_app_consult`・`issue_image_extract`
  * （対象リポジトリが無い）、`ios_widget_preview`（構造化出力にDeepSeekが対応しない）、
- * `manual_step_fix`（ホストで実行した出力を含み、公開情報ではない）
+ * `manual_step_fix`（ホストで実行した出力を含み、公開情報ではない）、`release_review_recommend`
+ * （指摘の本文が非公開の連携先の資料を引用しうるうえ、利用者が書いた判断理由も含む。#6298）
  */
 export const DEEPSEEK_FEATURES: ReadonlySet<ClaudeApiFeature> = new Set<ClaudeApiFeature>([
   "comment_summary",
@@ -31,7 +32,6 @@ export const DEEPSEEK_FEATURES: ReadonlySet<ClaudeApiFeature> = new Set<ClaudeAp
   "issue_search",
   "manual_step_normalize",
   "deploy_failure_analysis",
-  "release_review_recommend",
   "model_pick",
 ]);
 
@@ -93,7 +93,7 @@ export function hasImageBlock(body: Record<string, unknown>): boolean {
   );
 }
 
-async function readDeepSeekKey(): Promise<string | null> {
+export async function readDeepSeekKey(): Promise<string | null> {
   return (await readSharedTokenValue(DEEPSEEK_TOKEN_NAME))?.trim() || null;
 }
 

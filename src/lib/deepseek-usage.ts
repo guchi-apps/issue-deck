@@ -1,4 +1,4 @@
-import { estimateCostUsd } from "@/lib/ai-model-pricing";
+import { DEEPSEEK_MODEL_PREFIX, estimateCostUsd } from "@/lib/ai-model-pricing";
 import { API_CREDIT_RETENTION_MS } from "@/lib/claude/api-usage-persistence";
 import { type DeepSeekBalanceResult, readDeepSeekBalance } from "@/lib/claude/deepseek";
 import { db } from "@/lib/db";
@@ -18,11 +18,10 @@ export type DeepSeekUsage = DeepSeekBalanceResult & {
   recordedSince: string | null;
 };
 
-const MODEL_PREFIX = "deepseek-";
 const BUCKET_MS = 5 * 60_000;
 
 export async function getDeepSeekUsage(since: Date, now: Date = new Date()): Promise<DeepSeekUsage> {
-  const where = { model: { startsWith: MODEL_PREFIX } };
+  const where = { model: { startsWith: DEEPSEEK_MODEL_PREFIX } };
   const [buckets, oldest, balance] = await Promise.all([
     db.claudeApiUsageBucket.findMany({
       where: { ...where, startedAt: { gte: new Date(Math.floor(since.getTime() / BUCKET_MS) * BUCKET_MS) } },

@@ -122,8 +122,10 @@ rc=0
 ANTHROPIC_API_KEY="$key" claude --session-id "$session_id" "$@" <"$tmp/in" >"$tmp/out" 2>"$tmp/err" || rc=$?
 
 # 成功・打ち切り（124・137・143）・クレジットが原因でない失敗は、そのまま返す
+# **パイプで`grep -q`へ渡さない**（#6293）。`grep -q`が先に終了すると後ろの`tail`がSIGPIPEで落ち、
+# `pipefail`でパイプライン全体が失敗＝一致していないことになる
 if (( rc != 0 && rc != 124 && rc != 137 && rc != 143 )) &&
-  { tail -n 20 "$tmp/out"; tail -n 20 "$tmp/err"; } | grep -qiE "$FAILURE_PATTERN"; then
+  grep -qiE "$FAILURE_PATTERN" <<<"$(tail -n 20 "$tmp/out"; tail -n 20 "$tmp/err")"; then
   printf '%s\n' "$(( $(date +%s) + COOLDOWN_SECONDS ))" >"$STATE_DIR/unavailable-until"
   spent="$(jq -r '.total_cost_usd | numbers' "$tmp/out" 2>/dev/null | tail -n 1)"
   args=("$@")

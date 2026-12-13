@@ -7,10 +7,21 @@ const sweepCheckUserPushNotifications = vi.fn();
 const appSettingFindUnique = vi.fn();
 const jobFindMany = vi.fn();
 const jobUpdateMany = vi.fn();
+const reportDispatchJob = vi.fn();
+const areAllRepositoriesPublic = vi.fn();
 
 vi.mock("@/lib/dispatch/jobs", () => ({
   get claimDispatchJobs() {
     return claimDispatchJobs;
+  },
+  get reportDispatchJob() {
+    return reportDispatchJob;
+  },
+}));
+
+vi.mock("@/lib/claude/deepseek", () => ({
+  get areAllRepositoriesPublic() {
+    return areAllRepositoriesPublic;
   },
 }));
 
@@ -74,6 +85,8 @@ beforeEach(() => {
   jobUpdateMany.mockResolvedValue({ count: 0 });
   runPrivacyCommitWatch.mockResolvedValue(null);
   afterCallbacks.length = 0;
+  reportDispatchJob.mockResolvedValue({ ok: true });
+  areAllRepositoriesPublic.mockResolvedValue(true);
 });
 
 describe("POST /api/dispatch/claim", () => {
@@ -196,6 +209,28 @@ describe("POST /api/dispatch/claim", () => {
       "sonnet",
       "opus",
     ]);
+  });
+
+  // #6289。DeepSeekのジョブは、払い出す直前にも公開リポジトリかを確かめ、通らなければ失敗にして渡さない
+  it("DeepSeekのジョブは、非公開リポジトリなら失敗にして払い出さない", async () => {
+    claimDispatchJobs.mockResolvedValue([
+      { id: "job-1", repositoryFullName: "o/private", claudeModel: "deepseek-v4-pro" },
+      { id: "job-2", repositoryFullName: "o/public", claudeModel: "deepseek-flash" },
+      { id: "job-3", repositoryFullName: "o/private", claudeModel: "opus" },
+    ]);
+    areAllRepositoriesPublic.mockImplementation(async (repos: string[]) => repos[0] === "o/public");
+
+    const res = await POST(postRequest({ host: "subpc", maxJobs: 3 }));
+
+    const body = await res.json();
+    expect(body.jobs.map((job: { id: string; claudeLocalModel: string }) => [job.id, job.claudeLocalModel])).toEqual([
+      ["job-2", "deepseek-flash"],
+      ["job-3", "opus"],
+    ]);
+    expect(reportDispatchJob).toHaveBeenCalledTimes(1);
+    expect(reportDispatchJob.mock.calls[0][0]).toMatchObject({ jobId: "job-1", hostName: "subpc", status: "failed" });
+    // Claudeのジョブは公開かどうかを問わない（判定も呼ばない）
+    expect(areAllRepositoriesPublic).toHaveBeenCalledTimes(2);
   });
 
   // #2717。**pollerは`claudeLocalModel`しか読まない**ので、Issueごとの指定はここで

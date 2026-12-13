@@ -701,6 +701,53 @@ describe("reportDispatchJob の skipped", () => {
   });
 });
 
+describe("reportDispatchJob の計画レビューの異常終了（#6293）", () => {
+  beforeEach(() => {
+    dispatchJobFindUnique.mockResolvedValue({
+      id: "job-1",
+      repositoryFullName: REPOSITORY,
+      issueNumber: 6293,
+      targetHost: "subpc",
+      agent: "claude",
+      kind: "PLAN_REVIEW",
+      status: "SUCCEEDED",
+      claimedByHost: "subpc",
+      message: null,
+      tmuxSessionName: null,
+      createdAt: NOW,
+      claimedAt: NOW,
+      startedAt: null,
+      finishedAt: NOW,
+    });
+    dispatchJobUpdateMany.mockResolvedValue({ count: 1 });
+  });
+
+  const report = (exitCode: number | null) =>
+    reportDispatchJob({ jobId: "job-1", hostName: "subpc", status: "failed", exitCode, now: NOW });
+
+  it("指摘が届いていない成功済みのジョブを失敗にする", async () => {
+    await report(1);
+
+    expect(dispatchJobUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: "job-1",
+          OR: [{ status: { in: ["CLAIMED", "RUNNING"] } }, { status: "SUCCEEDED", reviewPostedAt: null }],
+        },
+        data: expect.objectContaining({ status: "FAILED", exitCode: 1 }),
+      }),
+    );
+  });
+
+  it("終了コードの無い報告では成功済みを上書きしない", async () => {
+    await report(null);
+
+    expect(dispatchJobUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "job-1", status: { in: ["CLAIMED", "RUNNING"] } } }),
+    );
+  });
+});
+
 /**
  * #1332。走っているセッションへの操作を同じキューに載せる。**起動ジョブとは通す条件が違う**
  * （cloneの有無は問わない代わりに、対象のセッションとpollerの対応が要る）。
@@ -938,6 +985,57 @@ describe("enqueuePlanReviewJob", () => {
     expect(dispatchJobCreate).not.toHaveBeenCalled();
   });
 
+  // #6290。公開リポジトリのレビューをDeepSeekで実行する設定のとき
+  it("DeepSeekの回はClaude Codeに固定し、モデルは別欄に載せてclaudeModelを戻し先として残す", async () => {
+    dispatchHostFindUnique.mockResolvedValue(
+      host({ codexCapable: true, planReviewAgentCapable: true }),
+    );
+    const resolveDeepSeekModel = vi.fn().mockResolvedValue("deepseek-flash");
+
+    await enqueuePlanReviewJob({
+      repositoryFullName: REPOSITORY,
+      issueNumber: 1855,
+      hostName: "subpc",
+      agent: "codex",
+      fallbackAgent: "claude",
+      claudeModel: "opus",
+      codexModel: "gpt-6.2-sol",
+      requestedByUserId: null,
+      now: NOW,
+      resolveDeepSeekModel,
+    });
+
+    expect(resolveDeepSeekModel).toHaveBeenCalledWith(REPOSITORY);
+    expect(dispatchJobCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          agent: "claude",
+          claudeModel: "opus",
+          codexModel: null,
+          deepSeekModel: "deepseek-flash",
+        }),
+      }),
+    );
+  });
+
+  it("DeepSeekを使わない回（非公開・設定オフ）は従来どおり", async () => {
+    await enqueuePlanReviewJob({
+      repositoryFullName: REPOSITORY,
+      issueNumber: 1855,
+      hostName: "subpc",
+      claudeModel: "sonnet",
+      requestedByUserId: null,
+      now: NOW,
+      resolveDeepSeekModel: async () => null,
+    });
+
+    expect(dispatchJobCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ agent: "claude", claudeModel: "sonnet", deepSeekModel: null }),
+      }),
+    );
+  });
+
   it("計画レビューに対応していないpollerへは積まない", async () => {
     dispatchHostFindUnique.mockResolvedValue(host({ planReviewCapable: null }));
 
@@ -1008,6 +1106,23 @@ describe("enqueueCodeReviewJob", () => {
           kind: "CODE_REVIEW",
           activeKey: "code_review:guchi-apps/issue-deck#698",
         }),
+      }),
+    );
+  });
+
+  it("公開リポジトリでDeepSeekを使う設定なら、モデルを載せて積む（#6290）", async () => {
+    await enqueueCodeReviewJob({
+      repositoryFullName: REPOSITORY,
+      issueNumber: 698,
+      hostName: "subpc",
+      requestedByUserId: null,
+      now: NOW,
+      resolveDeepSeekModel: async () => "deepseek-v4-pro",
+    });
+
+    expect(dispatchJobCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ kind: "CODE_REVIEW", deepSeekModel: "deepseek-v4-pro" }),
       }),
     );
   });

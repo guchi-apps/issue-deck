@@ -49,6 +49,9 @@ HEARTBEAT_SECONDS="${ISSUE_DECK_CODE_REVIEW_HEARTBEAT_SECONDS:-60}"
 FINAL_REPORT_ATTEMPTS="${ISSUE_DECK_CODE_REVIEW_REPORT_ATTEMPTS:-20}"
 FINAL_REPORT_INTERVAL="${ISSUE_DECK_CODE_REVIEW_REPORT_INTERVAL_SECONDS:-30}"
 POST_ATTEMPTS=3
+# `claude -p`の代わりに呼ぶもの。既定は月次APIクレジットを先に使うラッパー（#5932）。公開リポジトリを
+# DeepSeekで実行するとき（#6290）は、start-code-review.shが`deepseek-claude-run.sh`を指定する
+CLAUDE_RUNNER="${ISSUE_DECK_REVIEW_CLAUDE_RUNNER:-$SCRIPT_DIR/claude-credit-run.sh}"
 
 REPOSITORY="" ISSUE_NUMBER="" WORKDIR="" PROMPT_FILE="" LOG_FILE="" TIMEOUT_SECONDS="" JOB_ID="" SESSION=""
 while [[ $# -gt 0 ]]; do
@@ -201,7 +204,7 @@ export -f find_report_comment credit_retry_allowed
 export REPOSITORY ISSUE_NUMBER REPORT_MARKER RUN_MARKER RUN_MARKER_PREFIX STARTED_AT
 
 cat "$PROMPT_FILE" | CLAUDE_CREDIT_BEFORE_RETRY=credit_retry_allowed CLAUDE_CREDIT_BEFORE_RESUME=credit_retry_allowed \
-  timeout -k 60 "$TIMEOUT_SECONDS" "$SCRIPT_DIR/claude-credit-run.sh" "${CLAUDE_ARGS[@]}" 2>&1 | tee "$LOG_FILE"
+  timeout -k 60 "$TIMEOUT_SECONDS" "$CLAUDE_RUNNER" "${CLAUDE_ARGS[@]}" 2>&1 | tee "$LOG_FILE"
 CLAUDE_STATUS="${PIPESTATUS[1]}"
 
 # --- 結果の到達を確かめる ------------------------------------------------------

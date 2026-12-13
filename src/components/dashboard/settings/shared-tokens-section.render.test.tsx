@@ -9,7 +9,9 @@ const deleteSharedToken = vi.fn().mockResolvedValue(true);
 const mutations = {
   createSharedToken: vi.fn().mockResolvedValue({ generatedValue: "generated-once" }),
   revealSharedToken: vi.fn().mockResolvedValue(null),
-  updateExpectedConsumers: vi.fn().mockResolvedValue(true),
+  updateSharedToken: vi.fn().mockResolvedValue(true),
+  checkUsage: vi.fn().mockResolvedValue(true),
+  checkingId: null,
   deleteSharedToken,
   isSubmitting: false,
   error: null,
@@ -29,6 +31,15 @@ const token: SharedToken = {
   updatedAt: "2026-10-01T00:00:00.000Z",
   lastUsedAt: null,
   consumers: [],
+  lastReadAt: null,
+  inspection: null,
+};
+
+const inspected = {
+  checkedAt: "2026-12-01T00:00:00.000Z",
+  references: [],
+  incompleteReason: null,
+  purpose: "app-aがapp-bを呼ぶ鍵",
 };
 
 function renderSection(data: SharedToken[] = [token], onChanged = vi.fn()) {
@@ -89,17 +100,48 @@ describe("SharedTokensSection", () => {
     expect(screen.queryByText("想定外: aide")).toBeNull();
   });
 
-  it("想定される利用元を編集すると正規化した配列で保存する", async () => {
+  it("説明・参照先・想定される利用元を編集して保存する（#6294）", async () => {
     const onChanged = vi.fn();
     renderSection([token], onChanged);
-    // 想定される利用元は行を押して開く詳細にある
+    // 編集は行を押して開く詳細にある
     fireEvent.click(screen.getByRole("button", { name: /EXTERNAL_API_TOKEN/, expanded: false }));
     expect(screen.getByText("未設定（想定外の取得を通知しません）")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "EXTERNAL_API_TOKENの想定される利用元を編集" }));
+    fireEvent.click(screen.getByRole("button", { name: "EXTERNAL_API_TOKENを編集" }));
+    fireEvent.change(screen.getByLabelText("説明"), { target: { value: " 外部APIの鍵 " } });
     fireEvent.change(screen.getByLabelText(/想定される利用元（カンマ区切り/), { target: { value: "Aide, myroom" } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(mutations.updateExpectedConsumers).toHaveBeenCalledWith("t1", ["aide", "myroom"]));
+    await waitFor(() =>
+      expect(mutations.updateSharedToken).toHaveBeenCalledWith("t1", {
+        description: "外部APIの鍵",
+        sourceReference: null,
+        expectedConsumers: ["aide", "myroom"],
+      }),
+    );
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it("参照も取得も無いトークンを削除候補にし、削除の確認に根拠を出す（#6294）", () => {
+    renderSection([{ ...token, inspection: inspected }]);
+    expect(screen.getByText("削除候補", { selector: "[data-slot=badge]" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "EXTERNAL_API_TOKENを削除" }));
+    expect(screen.getByText("判定: 削除候補")).toBeTruthy();
+    expect(screen.getByText(/コード内の参照: なし/)).toBeTruthy();
+  });
+
+  it("説明が空ならAIの推定を印付きで出し、押すと説明へ保存する（#6294）", async () => {
+    renderSection([{ ...token, inspection: inspected }]);
+    expect(screen.getByText("AI推定")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /EXTERNAL_API_TOKEN/, expanded: false }));
+    fireEvent.click(screen.getByRole("button", { name: "この説明を使う" }));
+    await waitFor(() =>
+      expect(mutations.updateSharedToken).toHaveBeenCalledWith("t1", { description: inspected.purpose }),
+    );
+  });
+
+  it("「使用状況をチェック」で全件のチェックを始める（#6294）", async () => {
+    renderSection();
+    fireEvent.click(screen.getByRole("button", { name: "使用状況をチェック" }));
+    await waitFor(() => expect(mutations.checkUsage).toHaveBeenCalledWith(undefined));
   });
 
   it("行に件数と想定外の取得の件数を出す（#6272）", () => {

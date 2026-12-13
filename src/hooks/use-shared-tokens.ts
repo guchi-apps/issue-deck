@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import type { SharedToken, SharedTokenInput } from "@/types/shared-token";
+import type { SharedTokenDetails } from "@/lib/shared-tokens";
+import type { SharedToken, SharedTokenCheckProgress, SharedTokenInput } from "@/types/shared-token";
 
 import { clientErrorMessage } from "@/lib/client-error-message";
 export function useSharedTokens(enabled: boolean) {
@@ -10,6 +11,7 @@ export function useSharedTokens(enabled: boolean) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [check, setCheck] = useState<SharedTokenCheckProgress | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -21,10 +23,12 @@ export function useSharedTokens(enabled: boolean) {
     fetch("/api/settings/shared-tokens")
       .then((res) => {
         if (!res.ok) throw new Error(`取得に失敗しました (${res.status})`);
-        return res.json() as Promise<{ sharedTokens: SharedToken[] }>;
+        return res.json() as Promise<{ sharedTokens: SharedToken[]; check?: SharedTokenCheckProgress }>;
       })
       .then((json) => {
-        if (!cancelled) setData(json.sharedTokens);
+        if (cancelled) return;
+        setData(json.sharedTokens);
+        setCheck(json.check ?? null);
       })
       .catch((err) => {
         if (!cancelled) setError(clientErrorMessage(err));
@@ -38,11 +42,19 @@ export function useSharedTokens(enabled: boolean) {
   }, [enabled, reloadKey]);
 
   const refetch = useCallback(() => setReloadKey((key) => key + 1), []);
-  return { data, isLoading, error, refetch };
+  // 全件チェック中は、進み具合と済んだ結果を取り直す（#6294）
+  useEffect(() => {
+    if (!enabled || !check?.running) return;
+    const timer = setTimeout(refetch, 5_000);
+    return () => clearTimeout(timer);
+  }, [enabled, check, refetch]);
+
+  return { data, isLoading, error, refetch, check };
 }
 
 export function useSharedTokenMutations() {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   /** 成功時は自動生成した値（値を指定した場合は null）を返し、失敗時は undefined を返す。 */
@@ -83,17 +95,17 @@ export function useSharedTokenMutations() {
     }
   }
 
-  async function updateExpectedConsumers(id: string, expectedConsumers: string[]): Promise<boolean> {
+  async function updateSharedToken(id: string, details: SharedTokenDetails): Promise<boolean> {
     setIsSubmitting(true);
     setError(null);
     try {
       const res = await fetch(`/api/settings/shared-tokens/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedConsumers }),
+        body: JSON.stringify(details),
       });
       if (!res.ok) {
-        if (res.status === 400) throw new Error("想定される利用元が不正です。数と各名前の文字数を確認してください");
+        if (res.status === 400) throw new Error("入力内容が不正です。文字数と利用元の数を確認してください");
         throw new Error(`更新に失敗しました (${res.status})`);
       }
       return true;
@@ -102,6 +114,26 @@ export function useSharedTokenMutations() {
       return false;
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  /** `id`を省略すると全件。全件は開始だけして返り、進み具合は一覧の取得で分かる */
+  async function checkUsage(id?: string): Promise<boolean> {
+    setCheckingId(id ?? "all");
+    setError(null);
+    try {
+      const path = id ? `/api/settings/shared-tokens/${id}/check` : "/api/settings/shared-tokens/check";
+      const res = await fetch(path, { method: "POST" });
+      if (!res.ok) {
+        if (res.status === 409) throw new Error("全件チェックを実行中です。終わってからもう一度押してください");
+        throw new Error(`使用状況のチェックに失敗しました (${res.status})`);
+      }
+      return true;
+    } catch (err) {
+      setError(clientErrorMessage(err));
+      return false;
+    } finally {
+      setCheckingId(null);
     }
   }
 
@@ -120,5 +152,5 @@ export function useSharedTokenMutations() {
     }
   }
 
-  return { createSharedToken, revealSharedToken, updateExpectedConsumers, deleteSharedToken, isSubmitting, error };
+  return { createSharedToken, revealSharedToken, updateSharedToken, checkUsage, checkingId, deleteSharedToken, isSubmitting, error };
 }

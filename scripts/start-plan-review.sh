@@ -44,6 +44,8 @@
 #                                       （既定 ~/apps/issue-deck-worktrees/.plan-reviews）
 #   ISSUE_DECK_PLAN_REVIEW_TIMEOUT_SECONDS
 #                                       1本のレビューに被せる上限秒数（既定1800・0で無効）
+#   ISSUE_DECK_PLAN_REVIEW_JOB_ID       ジョブID（pollerが渡す）。レビューが異常終了したら
+#                                       `report-plan-review-failure.sh`がこのジョブを失敗にする（#6293）
 #   ISSUE_DECK_SHARED_CONTEXT_DIR       共有知識リポジトリ（既定は ~/apps/_docs）
 #   ISSUE_DECK_LAUNCHER_REEXEC          1なら同期コピーからの再実行を行わない（内部用・#1583）
 
@@ -210,13 +212,16 @@ question_refs_fetch_all "$REPO_PATH"
 # 変わる方が、こちらが数コミット古いものを読むより害が大きい（指摘の根拠が壊れる）。
 # 鮮度はプロンプトに載るので、読む側は割り引いて読める。
 SNAPSHOT_DIR="$(question_refs_base_dir)/$(question_refs_safe_name "$FULL_NAME")"
+SNAPSHOT_READY=0 # DeepSeekはスナップショットを読むときだけ使う（本体チェックアウトには.env等がある）
 if [[ -d "$SNAPSHOT_DIR" ]] && plan_review_sessions_alive_for "$SAFE_REPO"; then
+  [[ ! -e "$SNAPSHOT_DIR/.git" ]] || SNAPSHOT_READY=1
   WORKDIR="$SNAPSHOT_DIR"
   CHECKOUT_LABEL="$(git -C "$SNAPSHOT_DIR" log -1 --format='%h・%cs' 2>/dev/null || printf '不明')（別の計画レビューが読んでいるため貼り替えていません）"
 else
   question_ref_prepare "$FULL_NAME" "$REPO_PATH"
   WORKDIR="$QUESTION_REF_DIR"
   CHECKOUT_LABEL="$QUESTION_REF_LABEL"
+  [[ "$QUESTION_REF_SNAPSHOT" -ne 1 ]] || SNAPSHOT_READY=1
   if [[ "$QUESTION_REF_SNAPSHOT" -ne 1 ]]; then
     # スナップショットを用意できなかった場合は本体チェックアウトを読む（`question_ref_prepare`の
     # フォールバック）。**それでもレビューは行う** — 参照先が1つ古いことより、計画が誰にも
@@ -247,8 +252,46 @@ mkdir -p "$PROMPT_DIR"
 # detachedで、未マージPRやブランチの分岐を見るための情報を持たない）。
 FLEET_STATUS_FILE="$(mktemp)"
 trap 'rm -f "${FLEET_STATUS_FILE:-}"' EXIT
-plan_review_fleet_status "$LAUNCHER_SCRIPTS_DIR/fleet-status.sh" "$REPO_PATH" "$FULL_NAME" \
-  >"$FLEET_STATUS_FILE"
+
+# --- DeepSeekでの実行（#6290。docs/deepseek.md）--------------------------------
+# 公開リポジトリのレビューをDeepSeekで実行する設定のとき、pollerが`ISSUE_DECK_DEEPSEEK_MODEL`を渡す
+# （`ISSUE_DECK_CLAUDE_MODEL`は戻し先として残っている）。公開を確かめ直して鍵を受け取れたときだけ
+# DeepSeekで動かし、確かめられなければClaudeの従来モデルで実行する。鍵の取得の失敗はエラーにする。
+# **プロンプトを組み立てる前に決める**（DeepSeekへ送るプロンプトには他リポジトリの情報を入れないため）。
+DEEPSEEK_MODEL=""
+DEEPSEEK_KEY_DIR=""
+# 鍵はセッションのランナーが使い終わったら消す。セッションを立てずに終わったときはここで消す
+DEEPSEEK_SESSION_STARTED=0
+trap 'rm -f "${FLEET_STATUS_FILE:-}"; [[ "$DEEPSEEK_SESSION_STARTED" -eq 1 || -z "$DEEPSEEK_KEY_DIR" ]] || rm -rf "$DEEPSEEK_KEY_DIR"' EXIT
+if [[ "$PREPARE_ONLY" -eq 0 && "$AGENT_CLI_KIND" == "claude" && -n "${ISSUE_DECK_DEEPSEEK_MODEL:-}" ]]; then
+  if [[ "$SNAPSHOT_READY" -ne 1 ]]; then
+    echo "情報: DeepSeekでは実行せず、Claudeの従来モデルで実行します（スナップショットを用意できませんでした）。"
+  else
+    # shellcheck source=scripts/lib/deepseek-review.sh
+    source "$SCRIPT_DIR/lib/deepseek-review.sh"
+    deepseek_rc=0
+    deepseek_review_prepare "$ISSUE_DECK_DEEPSEEK_MODEL" "$FULL_NAME" || deepseek_rc=$?
+    case "$deepseek_rc" in
+      0)
+        DEEPSEEK_MODEL="$ISSUE_DECK_DEEPSEEK_MODEL"
+        DEEPSEEK_KEY_DIR="$DEEPSEEK_REVIEW_KEY_DIR"
+        ;;
+      2) echo "情報: DeepSeekでは実行せず、Claudeの従来モデルで実行します（$DEEPSEEK_REVIEW_REASON）。" ;;
+      *)
+        echo "Error: DeepSeekで実行できませんでした: $DEEPSEEK_REVIEW_REASON" >&2
+        exit 1
+        ;;
+    esac
+  fi
+fi
+
+if [[ -n "$DEEPSEEK_MODEL" ]]; then
+  # 一覧には他リポジトリ（非公開を含みうる）のセッション名が載るので、まるごと省く
+  printf '%s' "（DeepSeekで実行するため、並行状況の一覧は載せていません）" >"$FLEET_STATUS_FILE"
+else
+  plan_review_fleet_status "$LAUNCHER_SCRIPTS_DIR/fleet-status.sh" "$REPO_PATH" "$FULL_NAME" \
+    >"$FLEET_STATUS_FILE"
+fi
 
 echo "#$ISSUE_NUMBER: 起動用プロンプトを生成しています（$PROMPT_TEMPLATE_SOURCE）..."
 plan_review_render_prompt "$PROMPT_TEMPLATE" "$ISSUE_NUMBER" "$FULL_NAME" "$WORKDIR" \
@@ -268,6 +311,22 @@ if [[ "$PREPARE_ONLY" -eq 1 ]]; then
   echo "  作業ディレクトリ: $WORKDIR（$CHECKOUT_LABEL）"
   echo "  プロンプト: $PROMPT_FILE"
   exit 0
+fi
+
+if [[ -n "$DEEPSEEK_MODEL" ]]; then
+  # モデルに`gh`を持たせないので、Issueの本文とコメントはここで取得してプロンプトへ入れる
+  DEEPSEEK_SUPPLEMENT="$LAUNCHER_SCRIPTS_DIR/prompts/deepseek-review-supplement.md"
+  [[ -f "$DEEPSEEK_SUPPLEMENT" ]] || DEEPSEEK_SUPPLEMENT="$SCRIPT_DIR/prompts/deepseek-review-supplement.md"
+  if ! ISSUE_TEXT="$(deepseek_review_issue_text "$FULL_NAME" "$ISSUE_NUMBER")" ||
+    [[ ! -f "$DEEPSEEK_SUPPLEMENT" ]]; then
+    rm -rf "$DEEPSEEK_KEY_DIR"
+    echo "Error: DeepSeek用のプロンプト（補足・Issueの本文）を用意できませんでした。" >&2
+    exit 1
+  fi
+  {
+    cat "$DEEPSEEK_SUPPLEMENT"
+    printf '\n## Issueの本文とコメント（%s#%s）\n\n```text\n%s\n```\n' "$FULL_NAME" "$ISSUE_NUMBER" "$ISSUE_TEXT"
+  } >>"$PROMPT_FILE"
 fi
 
 # --- セッションの起動 ---------------------------------------------------------
@@ -332,16 +391,24 @@ fi
 case "$AGENT_CLI_KIND" in
 claude)
   claude_export_max_retries
-  # 月次APIクレジットを先に使う（#5932）。途中で残高が尽きても、指摘が投稿済みなら再実行・再開しない（#6277）
-  CREDIT_JQ="$(printf '.[] | select((.body | contains("<!-- supervisor:plan-review -->")) and .created_at >= "%s") | .id' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
-  CREDIT_RETRY_CHECK="$(printf 'found="$(gh api --paginate %q --jq %q)" && [ -z "$found" ]' \
-    "repos/$OWNER/$REPO/issues/$ISSUE_NUMBER/comments?per_page=100" "$CREDIT_JQ")"
-  SESSION_CMD="$(printf 'set -o pipefail; cd %q && cat %q | CLAUDE_CODE_MAX_RETRIES=%q CLAUDE_CREDIT_BEFORE_RETRY=%q CLAUDE_CREDIT_BEFORE_RESUME=%q %s%q' \
-    "$WORKDIR" "$PROMPT_FILE" "$CLAUDE_CODE_MAX_RETRIES" "$CREDIT_RETRY_CHECK" "$CREDIT_RETRY_CHECK" "$RUNNER" "$SCRIPT_DIR/claude-credit-run.sh")"
-  for arg in "${CLAUDE_ARGS[@]}"; do
-    SESSION_CMD+=" $(printf '%q' "$arg")"
-  done
+  if [[ -n "$DEEPSEEK_MODEL" ]]; then
+    # DeepSeekは`claude-credit-run.sh`を通さない（クレジット用キーをDeepSeekへ渡さないため）。
+    # 投稿・鍵の後始末はランナーが行う（`timeout`もランナーが被せる）
+    SESSION_CMD="$(printf 'set -o pipefail; cd %q && CLAUDE_CODE_MAX_RETRIES=%q bash %q --repo %q --issue %q --prompt %q --timeout %q --model %q --key-dir %q' \
+      "$WORKDIR" "$CLAUDE_CODE_MAX_RETRIES" "$SCRIPT_DIR/run-deepseek-plan-review.sh" "$FULL_NAME" "$ISSUE_NUMBER" \
+      "$PROMPT_FILE" "$PLAN_REVIEW_TIMEOUT" "$DEEPSEEK_MODEL" "$DEEPSEEK_KEY_DIR")"
+  else
+    # 月次APIクレジットを先に使う（#5932）。途中で残高が尽きても、指摘が投稿済みなら再実行・再開しない（#6277）
+    CREDIT_JQ="$(printf '.[] | select((.body | contains("<!-- supervisor:plan-review -->")) and .created_at >= "%s") | .id' \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
+    CREDIT_RETRY_CHECK="$(printf 'found="$(gh api --paginate %q --jq %q)" && [ -z "$found" ]' \
+      "repos/$OWNER/$REPO/issues/$ISSUE_NUMBER/comments?per_page=100" "$CREDIT_JQ")"
+    SESSION_CMD="$(printf 'set -o pipefail; cd %q && cat %q | CLAUDE_CODE_MAX_RETRIES=%q CLAUDE_CREDIT_BEFORE_RETRY=%q CLAUDE_CREDIT_BEFORE_RESUME=%q %s%q' \
+      "$WORKDIR" "$PROMPT_FILE" "$CLAUDE_CODE_MAX_RETRIES" "$CREDIT_RETRY_CHECK" "$CREDIT_RETRY_CHECK" "$RUNNER" "$SCRIPT_DIR/claude-credit-run.sh")"
+    for arg in "${CLAUDE_ARGS[@]}"; do
+      SESSION_CMD+=" $(printf '%q' "$arg")"
+    done
+  fi
   ;;
 codex)
   # `codex exec`は標準入力の`-`でプロンプトを受け取る。G1の成果物である`gh issue comment`には
@@ -368,6 +435,15 @@ codex)
 esac
 SESSION_CMD+=" 2>&1 | tee $(printf '%q' "$LOG_FILE")"
 
+# **ジョブはセッションが立った時点で成功になる**ので、直後に落ちても画面は「作成中」のままになる。
+# 異常終了はセッション自身が失敗として報告する（#6293）。終了コードは変えない（ペインを残すため）。
+PLAN_REVIEW_JOB_ID="${ISSUE_DECK_PLAN_REVIEW_JOB_ID:-}"
+if [[ "$PLAN_REVIEW_JOB_ID" =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then
+  SESSION_CMD+="$(printf '; rc=$?; [ "$rc" -eq 0 ] || bash %q %q %q %q %q "$rc" %q; exit "$rc"' \
+    "$SCRIPT_DIR/report-plan-review-failure.sh" "$PLAN_REVIEW_JOB_ID" "$FULL_NAME" "$ISSUE_NUMBER" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$LOG_FILE")"
+fi
+
 if ! command -v tmux >/dev/null 2>&1; then
   echo "警告: tmux が見つからないため、このターミナルで実行します。" >&2
   exec bash -lc "$SESSION_CMD"
@@ -392,6 +468,7 @@ if ! tmux new-session -d -s "$SESSION_NAME" -c "$WORKDIR" "bash -lc $(printf '%q
   echo "Error: tmuxセッション「$SESSION_NAME」の起動に失敗しました。" >&2
   exit 1
 fi
+DEEPSEEK_SESSION_STARTED=1
 
 # 異常終了時だけペインを残す。**正常に終わったらセッションごと消える**のが期待する動きで、
 # 残るのは失敗したときの手掛かりとして読むため。

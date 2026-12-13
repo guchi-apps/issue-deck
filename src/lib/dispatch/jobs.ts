@@ -3,16 +3,18 @@ import { Prisma, type DispatchHost, type DispatchJob } from "@prisma/client";
 import { sortDispatchHosts } from "@/lib/dispatch/host-label";
 import {
   DISPATCH_CONCURRENCY_DEFAULT,
-  parseClaudeModel,
+  parseJobClaudeModel,
   parseCodexLocalModel,
   type ClaudeLocalModel,
-  type ClaudeModel,
+  type JobClaudeModel,
   type CodexLocalModel,
 } from "@/lib/app-settings";
 import type { ModelPickRecord } from "@/lib/claude/model-pick-record";
 import { fetchClaudeUsage } from "@/lib/claude/usage";
 import { buildIntegrationCommands, getReleaseVerificationConfig } from "@/lib/release-verification-config";
 import { db } from "@/lib/db";
+import { parseReviewDeepSeekModel, type ReviewDeepSeekModel } from "@/lib/review-deepseek";
+import { resolveReviewDeepSeekModel } from "@/lib/review-deepseek-server";
 import {
   buildCodexPairingActiveKey,
   CODEX_PAIRING_ISSUE_NUMBER,
@@ -201,9 +203,11 @@ function toJobView(
     // DBの値も信用せず、既知の語だけを通す（#2717。未知の語・null はどちらも
     // 「設定の既定に従う」= null になる。`agent`と同じ作法だが、既定へ落とすのではなく
     // **落とし先が「指定なし」**である点だけが違う）
-    claudeModel: parseClaudeModel(job.claudeModel),
+    claudeModel: parseJobClaudeModel(job.claudeModel),
     // 同じ作法（#3192）。既知の語だけを通し、未知の語・nullは「設定の既定に従う」
     codexModel: parseCodexLocalModel(job.codexModel),
+    // 既知のDeepSeekモデルだけを通す（#6290。未知の語・nullはDeepSeekを使わない）
+    deepSeekModel: parseReviewDeepSeekModel(job.deepSeekModel),
     // 既知の語だけを通す（#3496。未知の語・nullは通常の起動＝null）
     handoffFrom: parseDispatchAgent(job.handoffFrom),
     handoffTranscript: job.handoffTranscript === true,
@@ -908,7 +912,7 @@ export async function enqueueDispatchJob(params: {
    * 受け付ける引数で、古いpollerに当たった場合はジョブの値が読まれず設定の既定で立つだけ
    * ——選んだのに別のCLIが立つ`agent`と違い、黙って壊れる方向が無い。
    */
-  claudeModel?: ClaudeModel | null;
+  claudeModel?: JobClaudeModel | null;
   /**
    * このIssueだけに使うCodexのモデル（#3192。`agent`が`codex`のときだけ意味がある）。
    * `claudeModel`と同じく**省略・`null`は「設定の既定に従う」**で、ホストの申告では塞がない
@@ -1147,9 +1151,15 @@ export async function enqueuePlanReviewJob(params: {
   codexModel?: CodexLocalModel;
   requestedByUserId: string | null;
   now?: Date;
+  /** テスト用。省略時は設定と対象リポジトリの公開状態から決める（#6290） */
+  resolveDeepSeekModel?: (repositoryFullName: string) => Promise<ReviewDeepSeekModel | null>;
 }): Promise<EnqueuePlanReviewJobResult> {
   const now = params.now ?? new Date();
   await expireStaleDispatchJobs(now);
+  // 公開リポジトリのレビューをDeepSeekで実行する設定（#6290）。DeepSeekはClaude Code CLIの接続先を
+  // 替えて動かすので、担当はClaude Codeへ固定する（ホストの判定もClaude基準）。`claudeModel`は戻し先として残す
+  const deepSeekModel = await (params.resolveDeepSeekModel ??
+    ((repo: string) => resolveReviewDeepSeekModel("plan_review", repo)))(params.repositoryFullName);
 
   const reject = (rejection: PlanReviewRejection): EnqueuePlanReviewJobResult => ({
     ok: false,
@@ -1179,9 +1189,10 @@ export async function enqueuePlanReviewJob(params: {
       hasActiveJob: false,
       agent,
     });
-  let agent = params.agent;
+  let agent: DispatchAgent | undefined = deepSeekModel ? "claude" : params.agent;
   let rejection = judge(agent);
   if (
+    !deepSeekModel &&
     rejection === "agent_not_capable" &&
     params.fallbackAgent &&
     params.fallbackAgent !== agent
@@ -1200,7 +1211,8 @@ export async function enqueuePlanReviewJob(params: {
         kind: "PLAN_REVIEW",
         agent: agent ?? DEFAULT_DISPATCH_AGENT,
         claudeModel: params.claudeModel ?? null,
-        codexModel: params.codexModel ?? null,
+        codexModel: deepSeekModel ? null : (params.codexModel ?? null),
+        deepSeekModel,
         status: "QUEUED",
         activeKey: buildDispatchActiveKey(
           params.repositoryFullName,
@@ -1236,9 +1248,14 @@ export async function enqueueCodeReviewJob(params: {
   hostName: string;
   requestedByUserId: string | null;
   now?: Date;
+  /** テスト用。省略時は設定と対象リポジトリの公開状態から決める（#6290） */
+  resolveDeepSeekModel?: (repositoryFullName: string) => Promise<ReviewDeepSeekModel | null>;
 }): Promise<EnqueueCodeReviewJobResult> {
   const now = params.now ?? new Date();
   await expireStaleDispatchJobs(now);
+  // 公開リポジトリのレビューをDeepSeekで実行する設定（#6290）。コードレビューは常にClaude Codeで動く
+  const deepSeekModel = await (params.resolveDeepSeekModel ??
+    ((repo: string) => resolveReviewDeepSeekModel("code_review", repo)))(params.repositoryFullName);
 
   const reject = (rejection: CodeReviewRejection): EnqueueCodeReviewJobResult => ({
     ok: false,
@@ -1273,6 +1290,7 @@ export async function enqueueCodeReviewJob(params: {
         issueNumber: params.issueNumber,
         targetHost: params.hostName,
         kind: "CODE_REVIEW",
+        deepSeekModel,
         status: "QUEUED",
         activeKey: buildDispatchActiveKey(
           params.repositoryFullName,
@@ -2352,6 +2370,14 @@ export async function reportDispatchJob(params: {
     reportStatus !== "skipped" &&
     params.exitCode !== null &&
     params.exitCode !== undefined;
+  // **もう1つの例外は計画レビューの異常終了**（#6293）。ジョブはセッションが立った時点で
+  // `SUCCEEDED`になるため、直後に落ちたレビューは画面で「作成中」のままになる。指摘が届いて
+  // いないジョブに限り、セッションからの失敗報告（`exitCode`付き）で上書きする
+  const latePlanReviewFailure =
+    job.kind === "PLAN_REVIEW" &&
+    reportStatus === "failed" &&
+    params.exitCode !== null &&
+    params.exitCode !== undefined;
   const result = await db.dispatchJob.updateMany({
     where: lateCodeReviewOutcome
       ? {
@@ -2361,7 +2387,15 @@ export async function reportDispatchJob(params: {
             { status: { in: ["TIMEOUT", "SUCCEEDED"] }, exitCode: null },
           ],
         }
-      : { id: job.id, status: { in: ["CLAIMED", "RUNNING"] } },
+      : latePlanReviewFailure
+        ? {
+            id: job.id,
+            OR: [
+              { status: { in: ["CLAIMED", "RUNNING"] } },
+              { status: "SUCCEEDED", reviewPostedAt: null },
+            ],
+          }
+        : { id: job.id, status: { in: ["CLAIMED", "RUNNING"] } },
     data,
   });
   if (result.count === 0) return { ok: false, reason: "already_finished" };
