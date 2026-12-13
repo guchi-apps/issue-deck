@@ -42,11 +42,7 @@ evidence_fingerprint() {
 evidence_redact() {
   local s='token|tkn|secret|passwor?d|passphrase|phrase|pwd|[_-]pass|pass[_-]|key|auth|cred|cookie|signature|dsn|bearer|jwt|otp|session[-_]?id|[_-]sid|sid[_-]|database[-_]?url|connection[-_]?string'
   local q='("([^"\\]|\\.)*"|'"'"'([^'"'"'\\]|\\.)*'"'"')'
-  sed -E \
-    -e '/-----BEGIN [A-Z ]*PRIVATE KEY-----/,/-----END [A-Z ]*PRIVATE KEY-----/{' \
-    -e '/-----END [A-Z ]*PRIVATE KEY-----/!d' \
-    -e 's/.*/[秘密鍵を除去]/' \
-    -e '}' \
+  evidence_redact_key_blocks | sed -E \
     -e 's#^-----END [A-Z ]*PRIVATE KEY-----$#[秘密鍵を除去]#' \
     -e 's/(Bearer|Basic)[[:space:]]+[A-Za-z0-9._~+\/=-]{8,}/\1 [除去]/Ig' \
     -e 's#op://[^[:space:]]+#op://[除去]#g' \
@@ -60,6 +56,65 @@ evidence_redact() {
     -e "s/(--?[A-Za-z0-9_-]*($s)[A-Za-z0-9_-]*)[[:space:]]+[^[:space:]=:[-][^[:space:]]*/\1 [除去]/Ig" \
     -e 's/([A-Z][A-Z0-9_]{2,}=)[^[:space:]]{12,}/\1[除去]/g' |
     evidence_redact_shape
+}
+
+# 秘密鍵ブロックを伏せる（#6330）。sedの行範囲は終了行を開始行の次の行から探すので、1行に収まる鍵
+# （改行を`\n`で表した値など）やBEGINだけの出力で、末尾まで全行が消えていた。
+#   - 1行にBEGINとENDがあれば、その範囲だけを伏せる
+#   - ENDが後の行にあれば、そこまでの行をすべて落とす（行頭にログの接頭辞があっても残さない）
+#   - ENDが無ければ、BEGINより後に続く鍵本文らしい行だけを落とし、そうでない行から先は残す
+# mawkに無い`{n,}`は使わない
+evidence_redact_key_blocks() {
+  LC_ALL=C awk '
+    function keyish(s,   t, n, i, part) {
+      t = s
+      gsub(/^[[:space:]"]+|[[:space:]",]+$/, "", t)
+      if (t == "" || t ~ /^(Proc-Type|DEK-Info|Version|Comment):/) return 1
+      if (length(t) >= 16 && t ~ /^[A-Za-z0-9+\/=]+$/) return 1
+      n = split(s, part, /[^A-Za-z0-9+\/=]+/)
+      for (i = 1; i <= n; i++) if (length(part[i]) >= 40) return 1
+      return 0
+    }
+    function scan(line,   out, rest) {
+      out = ""
+      while (match(line, begin_re)) {
+        out = out substr(line, 1, RSTART - 1) mark
+        rest = substr(line, RSTART + RLENGTH)
+        if (!match(rest, end_re)) { print out; open_block = 1; return }
+        line = substr(rest, RSTART + RLENGTH)
+      }
+      print out line
+    }
+    function flush_unterminated(   i, body) {
+      body = 1
+      for (i = 1; i <= held; i++) {
+        if (body && keyish(buf[i])) continue
+        body = 0
+        print buf[i]
+      }
+      held = 0
+      open_block = 0
+    }
+    BEGIN {
+      begin_re = "-----BEGIN [A-Z ]*PRIVATE KEY-----"
+      end_re = "-----END [A-Z ]*PRIVATE KEY-----"
+      mark = "[秘密鍵を除去]"
+    }
+    open_block {
+      b = match($0, begin_re) ? RSTART : 0
+      if (match($0, end_re) && (b == 0 || RSTART < b)) {
+        rest = substr($0, RSTART + RLENGTH)
+        held = 0
+        open_block = 0
+        if (rest != "") scan(rest)
+        next
+      }
+      if (b == 0) { buf[++held] = $0; next }
+      flush_unterminated()
+    }
+    { scan($0) }
+    END { if (open_block) flush_unterminated() }
+  '
 }
 
 # 名前に頼らない最後の砦: 大文字・小文字・数字をすべて含む32文字以上の不透明な値（API鍵・トークン）を伏せる。

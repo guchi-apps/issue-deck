@@ -50,6 +50,31 @@ describe("summarizeAiUsage", () => {
     });
   });
 
+  it("長い入力の割増の行は、実在するモデルIDの行へ合算する（#6330）", () => {
+    const result = summarizeAiUsage(
+      summary([
+        {
+          key: "comment_summary",
+          label: "コメントの要約",
+          last24h: totals(0, 0),
+          last7d: totals(0, 0),
+          models: [
+            { model: "claude-haiku-5-5-long-prompt", last24h: totals(1, 200_000), last7d: totals(1, 200_000) },
+            { model: "claude-haiku-5-5", last24h: totals(1, 10), last7d: totals(2, 20) },
+            { model: "api-credit/claude-haiku-5-5-long-prompt", last24h: totals(0, 0), last7d: totals(1, 150_000) },
+          ],
+        },
+      ]),
+    );
+
+    expect(result.features).toHaveLength(1);
+    expect(result.features[0]).toMatchObject({
+      model: "claude-haiku-5-5",
+      last24h: { calls: 2, inputTokens: 200_010 },
+      last7d: { calls: 4, inputTokens: 350_020 },
+    });
+  });
+
   it("呼び出しが無ければ空配列を返す", () => {
     expect(summarizeAiUsage(summary([]))).toEqual({ features: [] });
   });
