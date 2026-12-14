@@ -128,6 +128,29 @@ jobs:
             実装の詳細やファイル名には触れない。画面に導線が無い変更は書かない）と、利用者向けの使い方
             （usage。画面で辿れる操作だけを番号付きの箇条書き3〜5行で。画面で使える変化が無ければ空文字）も返してください。
 
+      - name: 版上げのClaude使用量を報告する
+        if: always() && steps.decision.outputs.execution_file != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.WORKFLOW_PAT }}
+          BRANCH: ${{ inputs.branch }}
+          EXECUTION_FILE: ${{ steps.decision.outputs.execution_file }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          AI_USAGE_REPORT_URL: ${{ vars.APP_BASE_URL }}/api/dispatch/actions-usage
+          PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
+        run: |
+          # 配布先にスクリプトが無くても、実行中の共有ワークフローと同じ版から取得する。
+          USAGE="$RUNNER_TEMP/summarize-claude-usage.sh"
+          if ! gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/guchi-apps/issue-deck/contents/.github/scripts/summarize-claude-usage.sh?ref=$WORKFLOW_SHA" > "$USAGE"; then
+            echo '::warning::使用量集計スクリプトを取得できませんでした'
+            exit 0
+          fi
+          # 公開PRに結び付けられない場合も、使用量そのものは記録する。
+          PR_NUMBER="$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)"
+          export PR_NUMBER
+          bash "$USAGE" 'コード変更内容からバージョンの上げ幅と更新履歴を判定する' "$EXECUTION_FILE" || true
+
       - name: 版を書き換えてリリースブランチへ積む
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.WORKFLOW_PAT }}

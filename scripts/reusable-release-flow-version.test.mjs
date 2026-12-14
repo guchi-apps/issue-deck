@@ -74,6 +74,32 @@ writeFileSync(file, readFileSync(file, "utf8").replace(/MARKETING_VERSION = [^;]
 }
 
 describe("版上げworkflow", () => {
+  it("共有元から集計スクリプトを取得し、公開PRに使用量を結び付ける", () => {
+    workDir = mkdtempSync(path.join(tmpdir(), "release-flow-usage-"));
+    const bin = path.join(workDir, "bin");
+    mkdirSync(bin);
+    const usage = path.join(repoRoot, ".github/scripts/summarize-claude-usage.sh");
+    writeFileSync(path.join(bin, "gh"), `#!/bin/bash\nif [ "$1" = api ]; then\n  printf '%s\\n' "$*" > "$TEST_DIR/api-args"\n  cat "$USAGE_SCRIPT"\nelif [ "$1" = pr ]; then\n  printf '%s\\n' "$*" > "$TEST_DIR/pr-args"\n  echo 42\nfi\n`, { mode: 0o755 });
+    writeFileSync(path.join(bin, "curl"), '#!/bin/bash\nprintf "%s\\n" "$@" > "$TEST_DIR/curl-args"\n', { mode: 0o755 });
+    const execution = path.join(workDir, "execution.json");
+    writeFileSync(execution, JSON.stringify([{ type: "result", total_cost_usd: 1.5, num_turns: 2 }]));
+    const workflow = read("reusable-release-flow-version.yml");
+    expect(workflow).toContain("if: always() && steps.decision.outputs.execution_file != ''");
+    expect(workflow).toContain("WORKFLOW_SHA: ${{ job.workflow_sha }}");
+    const script = extractRunScript(workflow, "版上げのClaude使用量を報告する");
+    execFileSync("bash", ["-c", script], { env: {
+      ...process.env, PATH: `${bin}:${process.env.PATH}`, TEST_DIR: workDir, USAGE_SCRIPT: usage,
+      RUNNER_TEMP: workDir, BRANCH: "release/7", WORKFLOW_SHA: "abc123", EXECUTION_FILE: execution,
+      AI_USAGE_REPORT_URL: "https://example.test/usage", PROGRESS_REPORT_SECRET: "dummy",
+      GITHUB_REPOSITORY: "example/project", GITHUB_RUN_ID: "123", GITHUB_STEP_SUMMARY: path.join(workDir, "summary"),
+    } });
+    expect(readFileSync(path.join(workDir, "api-args"), "utf8")).toContain("ref=abc123");
+    expect(readFileSync(path.join(workDir, "pr-args"), "utf8")).toContain("--head release/7 --base main --state open");
+    const args = readFileSync(path.join(workDir, "curl-args"), "utf8").split("\n");
+    const payload = JSON.parse(args[args.indexOf("--data-binary") + 1]);
+    expect(payload.reports[0]).toMatchObject({ prNumber: 42, repository: "example/project", costUsd: 1.5 });
+  });
+
   it("版ファイル・更新履歴・iOSの版番号だけの1コミットを積み、点検の許可範囲に収まる", () => {
     const { repo, env, git } = setup();
     const before = git("rev-parse", "HEAD").trim();
