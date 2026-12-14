@@ -4765,6 +4765,9 @@ Claude Code・Codex CLIそれぞれの新規実行の一時停止（`AppSetting.
   週間枠は時計の境界で始まらず他端末での使用も転記に載らないため、実際と食い違った。**`OPS_API_TOKEN`が
   issue-deckのGitHub secretに無いと`deploy.yml`が空値を書き、黙って転記へ戻る**（#3052の原因）。
   自動一時停止（上の`sweepAgentUsageLimitPause`）は今もスナップショットを直接読んでいる
+- **AI使用量画面ではCodexを「GPT」と表示し、週間・5時間の両方の枠を出す**（#6350）。表示名の差し替えは
+  この画面だけで（`session-usage-panel.tsx`の`USAGE_AGENT_LABELS`）、`agents/registry.ts`の`label`は`Codex`のまま。
+  5時間枠（`primary`）は取得元が返したときだけ週間枠（`secondary`）の下に出る。iOSウィジェットは週間枠だけ
 - **Claudeの自動検知は5時間枠（`5h`）と週間枠（`7d`）の両方を見る**（#3013）。片方でも`rejected`
   （または残り0%）なら`usage_limit`で止め、**両方**が戻ったときだけ解除する。週間枠を使い切った場合は
   5時間枠側が`allowed`のままのことがあり、`5h`だけを見ると自動一時停止が発火しない

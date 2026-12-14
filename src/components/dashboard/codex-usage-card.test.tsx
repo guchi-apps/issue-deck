@@ -9,7 +9,7 @@ vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.parse("2026-08-30T07:00:0
 afterEach(cleanup);
 
 describe("CodexUsageCard", () => {
-  it("5時間枠は表示せず週間枠だけを表示する", () => {
+  it("週間枠の下に5時間枠も表示する（#6350）", () => {
     render(
       <CodexUsageCard
         data={{
@@ -28,9 +28,10 @@ describe("CodexUsageCard", () => {
         notConfigured={false}
       />,
     );
-    expect(screen.getByText("週間")).toBeTruthy();
-    expect(screen.queryByText("5時間")).toBeNull();
-    expect(screen.queryByRole("meter", { name: "5時間の使用量" })).toBeNull();
+    expect(screen.getAllByRole("meter").map((meter) => meter.getAttribute("aria-label"))).toEqual([
+      "週間の使用量",
+      "5時間の使用量",
+    ]);
     expect(screen.queryByText("最新の報告から15分以上経過しています")).toBeNull();
     expect(
       screen.getByText("ops-dashboardから取得できないため、DeskMiniの転記（最終観測 8/30 15:00）を表示しています"),
@@ -103,6 +104,6 @@ describe("CodexUsageCard", () => {
 
   it("未報告を説明する", () => {
     render(<CodexUsageCard data={null} isLoading={false} error={null} notConfigured />);
-    expect(screen.getByText("Codex使用量の報告がまだありません")).toBeTruthy();
+    expect(screen.getByText("GPT使用量の報告がまだありません")).toBeTruthy();
   });
 });
