@@ -53,8 +53,6 @@ export function useBranchFlow(
   // 自動更新から呼ぶ取得処理。取得effectの中で作った関数をここへ預け、ポーリングのeffectが
   // 取得effectを再実行させずに（＝`isLoading`を立て直さずに）呼べるようにする。
   const backgroundLoadRef = useRef<(() => Promise<void>) | null>(null);
-  // 前の取得が飛んでいる間は次を投げない。遅い応答が重なるとGitHub APIを無駄に消費する。
-  const inFlightRef = useRef(false);
 
   const refresh = useCallback(() => setReloadKey((prev) => prev + 1), []);
 
@@ -63,6 +61,14 @@ export function useBranchFlow(
 
     let cancelled = false;
     const controller = new AbortController();
+    // 前の取得が飛んでいる間は次を投げない。遅い応答が重なるとGitHub APIを無駄に消費する。
+    //
+    // **ガードはeffectの1回ぶんごとに持つ**（#6354）。refで持つと、取得中に`refresh`（引っ張って
+    // 更新・更新ボタン・マージ後の取り直し）でeffectが張り直されたとき、中断した古い取得の
+    // `finally`がまだ走っていないため新しい初回取得がガードに弾かれ、何も取らないまま終わる。
+    // 古い取得は`cancelled`で結果を捨てるので、`fetchedAt`が届かず公開画面の行が
+    // 「読み込み中」のまま止まっていた（`isLoading`も立ったままで、更新ボタンも効かなくなる）
+    let inFlight = false;
 
     /**
      * `background`が真なのは自動更新からの呼び出し（#1767）。読み込み表示を出さず、失敗も
@@ -70,8 +76,8 @@ export function useBranchFlow(
      * 画面を見ている側にとって邪魔で、瞬断は次の周期で回復するため（PR一覧と同じ扱い）。
      */
     async function load(background: boolean) {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
+      if (inFlight) return;
+      inFlight = true;
       // 更新アイコンの回転は自動更新でも出す（#1767）
       setIsRefreshing(true);
       if (!background) {
@@ -79,7 +85,7 @@ export function useBranchFlow(
         setError(null);
       }
       try {
-        // 応答が返らないまま決着しないと`inFlightRef`が立ったままになり、以後の自動更新が
+        // 応答が返らないまま決着しないと`inFlight`が立ったままになり、以後の自動更新が
         // 全部見送られる（#3387）。打ち切って失敗にし、次の周期で取り直させる
         const res = await fetchWithTimeout("/api/branch-flow", {
           signal: controller.signal,
@@ -104,7 +110,7 @@ export function useBranchFlow(
         if (cancelled || background) return;
         setError(clientErrorMessage(err));
       } finally {
-        inFlightRef.current = false;
+        inFlight = false;
         if (!cancelled) {
           setIsRefreshing(false);
           if (!background) setIsLoading(false);
