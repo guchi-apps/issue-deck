@@ -26,6 +26,7 @@ export function AgentChip({
   onSelect,
   hint,
   disabled = false,
+  compact = false,
 }: {
   icon: LucideIcon;
   label: string;
@@ -40,6 +41,8 @@ export function AgentChip({
   hint?: string | null;
   /** 選べないときはtrue（枠を使い切っているエージェントなど）。押せず、薄く出す */
   disabled?: boolean;
+  /** 3つ横並びで幅が狭いとき（#6353）。中央寄せで詰め、「既定」と補足は出さない */
+  compact?: boolean;
 }) {
   return (
     <button
@@ -50,7 +53,8 @@ export function AgentChip({
       disabled={disabled}
       onClick={onSelect}
       className={cn(
-        "flex min-h-[46px] items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-left",
+        "flex min-h-[46px] items-center rounded-full border py-1.5",
+        compact ? "min-w-0 justify-center gap-1 px-1" : "gap-1.5 px-2.5 text-left",
         selected ? "border-primary bg-accent" : "hover:bg-accent",
         disabled && "cursor-not-allowed opacity-55 hover:bg-transparent",
       )}
@@ -58,8 +62,10 @@ export function AgentChip({
       <Icon
         className={cn("size-4 shrink-0", selected ? "text-foreground" : "text-muted-foreground")}
       />
-      <span className="text-xs font-medium leading-tight">{label}</span>
-      {hint ? (
+      <span className={cn("font-medium leading-tight", compact ? "text-[11px] whitespace-nowrap" : "text-xs")}>
+        {label}
+      </span>
+      {compact ? null : hint ? (
         <span className="ml-auto text-[11px] text-muted-foreground">{hint}</span>
       ) : (
         isDefault &&
@@ -76,7 +82,7 @@ export function AgentChip({
  * FableとOpusがほぼ同額のため見比べても選べなかった（#2723）。**押す理由は用途**なので
  * そちらを出し、幅を確保するために3列→2列にした（1枚110px→172px前後）。「設定に従う」を
  * 削除した#3106で選ぶ3つが残り、**再び3列**に戻した（スマホでは2行目が折り返す）。
- * Codexは4つ選べるため、スマホ幅だけ横2×縦2に変える（#3252。列数の分岐はグリッド側のclassNameで行う）。
+ * 4つ選べるClaude Code・Codexは、どの画面幅でも横2×縦2にする（#3252・#6353。列数はグリッド側で決める）。
  *
  * 角を`rounded-full`にしないのは2行になったため。先頭のアイコン（`icon`）を取るのは「おまかせ」
  * （全幅）だけで、ここが**issue-deckが選ぶ唯一の選択肢**であることを他の3枚と見分けるために付ける。

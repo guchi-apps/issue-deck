@@ -112,6 +112,9 @@ APIが無いため、使用額はissue-deckを通った分だけになる。記�
 
 ## ローカルの実装セッション（#6289）
 
+画面では「実装を開始」のエージェント欄で、Claude Code・Codex CLIと並ぶ「DeepSeek」を選んでからモデルを選ぶ（#6353。
+公開リポジトリのIssueだけに出る。`DispatchAgent`は増やさず、積む値は`claude`＋DeepSeekのモデル）。
+
 「実装を開始」（とその予約）でDeepSeekのモデルを選ぶと、サブPC・Mac miniのローカルセッションが
 Claude Codeの接続先を`https://api.deepseek.com/anthropic`へ切り替えて起動する。部品は
 `scripts/lib/deepseek-session.sh`、起動の分岐は`scripts/run-issue-session.sh`の`DEEPSEEK_MODEL`。

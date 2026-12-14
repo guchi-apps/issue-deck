@@ -3,6 +3,7 @@
 import {
   Asterisk,
   ClipboardCopy,
+  Diamond,
   Hourglass,
   Server,
   Sparkles,
@@ -203,7 +204,7 @@ export const AUTO_PICK = MODEL_PICK_SETTING;
  * どのモデルで立つのか画面から分からないため選択肢ごと削除した。開いた時点の選択は
  * 設定（設定 ＞ 実行）の値で、選ぶものは常に4つのどれか。
  */
-type ModelChoice = ClaudeLocalModelSetting | typeof LAUNCH_ONLY_CLAUDE_MODEL | DeepSeekLocalModel;
+type ModelChoice = ClaudeLocalModelSetting | typeof LAUNCH_ONLY_CLAUDE_MODEL;
 
 /** Codexで選んでいるモデル（#3192）。Claude Codeの`ModelChoice`と同じく`null`は無い */
 type CodexModelChoice = CodexLocalModel | typeof AUTO_PICK;
@@ -247,9 +248,9 @@ export const HAIKU_MODEL_ENTRY: ModelEntry<typeof LAUNCH_ONLY_CLAUDE_MODEL> = {
 };
 
 /**
- * DeepSeekの選択肢（#6289。`docs/deepseek.md`）。**公開リポジトリのIssueでだけClaudeの選択肢の後ろに足す。**
- * 「おまかせ」の候補には入れない（判定は従来どおりClaudeの3つから選ぶ）。起動APIと払い出しでも公開かどうかを
- * 確かめ直すので、ここは出し分けだけ
+ * DeepSeekの選択肢（#6289。`docs/deepseek.md`）。**公開リポジトリのIssueでだけ出す。** 「実装を開始」では
+ * エージェント欄の「DeepSeek」を選ぶとモデル欄に並ぶ（#6353。内部の起動はClaude Code＋このモデル）。
+ * 「おまかせ」は無い。起動APIと払い出しでも公開かどうかを確かめ直すので、ここは出し分けだけ
  */
 export const DEEPSEEK_MODEL_ENTRIES: readonly ModelEntry<DeepSeekLocalModel>[] = DEEPSEEK_LOCAL_MODEL_VALUES.map((model) => ({
   model,
@@ -387,6 +388,12 @@ export function StartImplementationDialog({
    */
   const [agent, setAgent] = useState<DispatchAgent>(defaultDispatchAgent);
   /**
+   * エージェント欄で「DeepSeek」を選んでいるか（#6353）。**画面だけの選択肢で、`DispatchAgent`は増やさない**
+   * ——積むときはClaude Code（`claude`）＋DeepSeekのモデルになる（`docs/deepseek.md`）。
+   */
+  const [isDeepSeekSelected, setIsDeepSeekSelected] = useState(false);
+  const [deepSeekModel, setDeepSeekModel] = useState<DeepSeekLocalModel>(DEEPSEEK_LOCAL_MODEL_VALUES[0]);
+  /**
    * このIssueだけに使うモデル（#2717）。**最初は設定（設定 ＞ 実行）の値**（#3106）。
    *
    * エージェントと同じく、このダイアログを開いている間だけ持つ（次に開いたときは設定の値へ戻す）。
@@ -493,6 +500,8 @@ export function StartImplementationDialog({
     setStartedTarget(null);
     agentTouchedRef.current = false;
     setAgent(defaultDispatchAgent);
+    setIsDeepSeekSelected(false);
+    setDeepSeekModel(DEEPSEEK_LOCAL_MODEL_VALUES[0]);
     setModel(claudeLocalModelRef.current);
     setCodexModel(resolveCodexInitialModel(codexModelSettingRef.current));
     autoPickedRef.current = { claude: false, codex: false };
@@ -607,6 +616,10 @@ export function StartImplementationDialog({
     targetHostName !== null
       ? (dispatch.hosts.find((host) => host.name === targetHostName) ?? null)
       : null;
+  // DeepSeekは公開リポジトリだけ（#6289）。一時停止などの判定では、起こすCLIであるClaude Codeとして扱う
+  const canUseDeepSeek = !issue.repositoryPrivate;
+  const usesDeepSeek = isDeepSeekSelected && canUseDeepSeek;
+  const chosenAgent: DispatchAgent = usesDeepSeek ? "claude" : agent;
   const selectedRejection: DispatchEnqueueRejection | null =
     effectiveTarget.kind === "host"
       ? resolveDispatchTargetRejection({
@@ -617,7 +630,7 @@ export function StartImplementationDialog({
           // 選択欄を出していないホストでは既定へ落とす（`effectiveAgent`と同じ扱い。#2994）
           agentPauseReason:
             dispatch.agentPause[
-              isDispatchAgentSelectable(selectedHost) ? agent : DEFAULT_DISPATCH_AGENT
+              isDispatchAgentSelectable(selectedHost) ? chosenAgent : DEFAULT_DISPATCH_AGENT
             ],
         })
       : null;
@@ -660,7 +673,7 @@ export function StartImplementationDialog({
    * 実際に積むエージェント。**選択欄を出していない実行先では既定へ落とす。**
    * サブPCでCodexを選んだ後にGitHub Actionsへ切り替えても、選択が残ったまま付いていかない。
    */
-  const effectiveAgent: DispatchAgent = showAgents ? agent : DEFAULT_DISPATCH_AGENT;
+  const effectiveAgent: DispatchAgent = showAgents ? chosenAgent : DEFAULT_DISPATCH_AGENT;
   /**
    * モデルを選ばせるか（#2717・#3192）。**サブPCを選んでいるとき。** Claude Codeでも
    * Codexでも出し、欄の中身（候補・「おまかせ」の判定）だけがエージェントで変わる。
@@ -669,6 +682,10 @@ export function StartImplementationDialog({
    * 積んだ値は届かない。「コピー」の2つは起動そのものを人が行うため、選ばせても反映しようがない。
    */
   const showModels = effectiveTarget.kind === "host" || isScheduledTarget;
+  // Codexを選べないホストでも、DeepSeekを選べるならエージェント欄を出す（#6353）
+  const showAgentRow = showAgents || (showModels && canUseDeepSeek);
+  const agentEntries = showAgents ? AGENT_ENTRIES : AGENT_ENTRIES.filter((entry) => entry.agent === DEFAULT_DISPATCH_AGENT);
+  const isCompactAgentRow = canUseDeepSeek && agentEntries.length === 2;
   // 種別ごとのモデル選択（#5720）。**種別を足したら1件足す**（`Record`なので漏れは型エラーになる）
   const modelSlots: Record<
     DispatchAgent,
@@ -677,7 +694,7 @@ export function StartImplementationDialog({
       choice: ModelChoice | CodexModelChoice;
       /** 設定の既定が「おまかせ」で、まだ別のモデルへ選び直していない */
       isInitialAutoPick: boolean;
-      entries: readonly ModelEntry<LaunchClaudeModel | CodexLocalModel>[];
+      entries: readonly ModelEntry<ClaudeLocalModel | typeof LAUNCH_ONLY_CLAUDE_MODEL | CodexLocalModel>[];
       parse: (value: unknown) => ClaudeLocalModel | CodexLocalModel | null;
       setChoice: (next: ModelChoice | CodexModelChoice) => void;
     }
@@ -686,11 +703,7 @@ export function StartImplementationDialog({
       pick: claudeModelPick,
       choice: model,
       isInitialAutoPick: claudeLocalModel === AUTO_PICK && model === AUTO_PICK,
-      entries: [
-        ...MODEL_ENTRIES,
-        HAIKU_MODEL_ENTRY,
-        ...(issue.repositoryPrivate ? [] : DEEPSEEK_MODEL_ENTRIES),
-      ],
+      entries: [...MODEL_ENTRIES, HAIKU_MODEL_ENTRY],
       parse: parseClaudeLocalModel,
       setChoice: (next) => setModel(next as ModelChoice),
     },
@@ -722,11 +735,13 @@ export function StartImplementationDialog({
   const pickedModel: ClaudeLocalModel | CodexLocalModel | null = modelSlot.parse(modelPick.result?.model);
   const effectiveModel: LaunchClaudeModel | CodexLocalModel | null = !showModels
     ? null
-    : modelChoice === AUTO_PICK
-      ? pickedModel
-      : modelChoice;
+    : usesDeepSeek
+      ? deepSeekModel
+      : modelChoice === AUTO_PICK
+        ? pickedModel
+        : modelChoice;
   /** 「おまかせ」を選んだのに、まだ何で立つか決まっていない状態 */
-  const isPickPending = showModels && modelChoice === AUTO_PICK && pickedModel === null;
+  const isPickPending = showModels && !usesDeepSeek && modelChoice === AUTO_PICK && pickedModel === null;
   /**
    * 起動ジョブへ一緒に残す判定の記録（#4853）。判定が出ていれば、別のチップへ切り替えた後も
    * その判定（経路・判定が出したモデル・Jevの確率）を残し、出ていなければ人が選んだ（`manual`）とする
@@ -734,7 +749,7 @@ export function StartImplementationDialog({
   const modelPickRecord = buildModelPickRecord({
     result: modelPick.result,
     pickedModel,
-    isAutoPick: modelChoice === AUTO_PICK,
+    isAutoPick: !usesDeepSeek && modelChoice === AUTO_PICK,
     effectiveModel,
   });
   // 「マージ前に確認」「開発環境を起動」は画面から外した（#5291）。ラベル定義と、既にラベルが付いている
@@ -756,7 +771,7 @@ export function StartImplementationDialog({
             hasActiveJob: blocksByActiveJob,
             blockingSession,
             agentPauseReason:
-              dispatch.agentPause[isDispatchAgentSelectable(host) ? agent : DEFAULT_DISPATCH_AGENT],
+              dispatch.agentPause[isDispatchAgentSelectable(host) ? chosenAgent : DEFAULT_DISPATCH_AGENT],
           });
           const name = formatDispatchHostName(host.name);
           return {
@@ -773,7 +788,7 @@ export function StartImplementationDialog({
                   session: blockingSession,
                   agentPauseReason:
                     dispatch.agentPause[
-                      isDispatchAgentSelectable(host) ? agent : DEFAULT_DISPATCH_AGENT
+                      isDispatchAgentSelectable(host) ? chosenAgent : DEFAULT_DISPATCH_AGENT
                     ],
                 })
               : null,
@@ -885,7 +900,7 @@ export function StartImplementationDialog({
    * 繰り返さない。やり直すときは「おまかせ」を押し直す）。
    */
   useEffect(() => {
-    if (!open || !showModels || autoPickedRef.current[effectiveAgent]) return;
+    if (!open || !showModels || usesDeepSeek || autoPickedRef.current[effectiveAgent]) return;
     // Codexも同じ（#3192）。設定が「おまかせ」で、まだ別のモデルへ選び直していないときだけ
     if (!isInitialAutoPick) return;
     autoPickedRef.current[effectiveAgent] = true;
@@ -897,6 +912,7 @@ export function StartImplementationDialog({
   }, [
     open,
     showModels,
+    usesDeepSeek,
     effectiveAgent,
     isInitialAutoPick,
     runModelPick,
@@ -1147,23 +1163,42 @@ export function StartImplementationDialog({
           {/* エージェント（#2505）。**実行先とオプションの間に置く。** どのCLIで立てるかは
               実行先（DeskMini）の性質で、オプション（Issueにラベルとして残る選択）とは別の軸。
               対応を申告していないホストでは欄ごと出さない */}
-          {!isTargetPending && showAgents && (
+          {!isTargetPending && showAgentRow && (
             <div className="flex flex-col gap-2">
               <p className="text-sm font-medium">エージェント</p>
-              <div role="radiogroup" aria-label="エージェント" className="grid grid-cols-2 gap-2">
-                {AGENT_ENTRIES.map((entry) => (
+              <div
+                role="radiogroup"
+                aria-label="エージェント"
+                className={cn("grid gap-2", isCompactAgentRow ? "grid-cols-3" : "grid-cols-2")}
+              >
+                {agentEntries.map((entry) => (
                   <AgentChip
                     key={entry.agent}
                     icon={entry.icon}
                     label={describeDispatchAgent(entry.agent)}
                     isDefault={entry.agent === DEFAULT_DISPATCH_AGENT}
-                    selected={agent === entry.agent}
+                    compact={isCompactAgentRow}
+                    selected={!usesDeepSeek && effectiveAgent === entry.agent}
                     onSelect={() => {
                       agentTouchedRef.current = true;
+                      setIsDeepSeekSelected(false);
                       setAgent(entry.agent);
                     }}
                   />
                 ))}
+                {canUseDeepSeek && (
+                  <AgentChip
+                    icon={Diamond}
+                    label="DeepSeek"
+                    isDefault={false}
+                    compact={isCompactAgentRow}
+                    selected={usesDeepSeek}
+                    onSelect={() => {
+                      agentTouchedRef.current = true;
+                      setIsDeepSeekSelected(true);
+                    }}
+                  />
+                )}
               </div>
               {/* **選んだ時点で出す**（#2505）。Codexでは入力待ちの通知・質問への回答・
                   Remote Controlが動かない（#2509で停止の通知、#2545で計画の承認パネルは動く
@@ -1172,7 +1207,7 @@ export function StartImplementationDialog({
                   正は`CODEX_LIMITATIONS`。配色は確認待ちの表示（`CheckUserReasonNotice`）に
                   合わせてamberで揃える。**Claude Codeでは何も出さない**（#3119。通知・承認・
                   Remote Controlが使えるのは既定の動作で、毎回読ませる文ではない） */}
-              {agent === "codex" && <CodexLimitationsNotice />}
+              {effectiveAgent === "codex" && <CodexLimitationsNotice />}
             </div>
           )}
           {/* モデル（#2717）。**エージェントとオプションの間に置く。** どのモデルで立てるかは
@@ -1184,45 +1219,50 @@ export function StartImplementationDialog({
             <div className="flex flex-col gap-2">
               <p className="text-sm font-medium">モデル</p>
               <div role="radiogroup" aria-label="モデル" className="flex flex-col gap-2">
-                {/* 「おまかせ」は全幅（#2723）。**issue-deckが選ぶ唯一の選択肢**で、他の3枚
-                    （自分で決める）とは性質が違う。並びの都合としても外に出す */}
-                <ModelChip
-                  icon={Sparkles}
-                  label="おまかせ"
-                  fit="Issueの内容から選ぶ"
-                  selected={modelChoice === AUTO_PICK}
-                  onSelect={() => selectModel(AUTO_PICK)}
-                />
-                {/* スマホでは件数で列数を変える（#3252）。4件（Codex・非公開リポジトリのClaude Code）は
-                    3＋1に折り返さず横2×縦2にし、それ以外は横3つ。PC・iPad幅
-                    （`sm`以上）は元々の3列固定のまま変更しない */}
-                <div
-                  className={cn(
-                    "grid gap-2",
-                    modelEntries.length === 4 ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-3",
-                  )}
-                >
-                  {modelEntries.map((entry) => (
-                    <ModelChip
-                      key={entry.model}
-                      label={entry.label}
-                      fit={entry.fit}
-                      selected={modelChoice === entry.model}
-                      picked={modelChoice === AUTO_PICK && pickedModel === entry.model}
-                      probability={
-                        modelChoice === AUTO_PICK && modelPick.result?.source === "jev"
-                          ? modelPick.result.probabilities?.[entry.model]
-                          : undefined
-                      }
-                      onSelect={() => selectModel(entry.model)}
-                    />
-                  ))}
+                {/* 「おまかせ」は全幅（#2723）。**issue-deckが選ぶ唯一の選択肢**で、他の
+                    （自分で決める）とは性質が違う。並びの都合としても外に出す。DeepSeekには無い */}
+                {!usesDeepSeek && (
+                  <ModelChip
+                    icon={Sparkles}
+                    label="おまかせ"
+                    fit="Issueの内容から選ぶ"
+                    selected={modelChoice === AUTO_PICK}
+                    onSelect={() => selectModel(AUTO_PICK)}
+                  />
+                )}
+                {/* どの画面幅でも2列（#6353）。Claude Code・Codexの4件は横2×縦2、DeepSeekの2件は1行 */}
+                <div className="grid grid-cols-2 gap-2">
+                  {usesDeepSeek
+                    ? DEEPSEEK_MODEL_ENTRIES.map((entry) => (
+                        <ModelChip
+                          key={entry.model}
+                          label={entry.label}
+                          fit={entry.fit}
+                          selected={deepSeekModel === entry.model}
+                          onSelect={() => setDeepSeekModel(entry.model)}
+                        />
+                      ))
+                    : modelEntries.map((entry) => (
+                        <ModelChip
+                          key={entry.model}
+                          label={entry.label}
+                          fit={entry.fit}
+                          selected={modelChoice === entry.model}
+                          picked={modelChoice === AUTO_PICK && pickedModel === entry.model}
+                          probability={
+                            modelChoice === AUTO_PICK && modelPick.result?.source === "jev"
+                              ? modelPick.result.probabilities?.[entry.model]
+                              : undefined
+                          }
+                          onSelect={() => selectModel(entry.model)}
+                        />
+                      ))}
                 </div>
               </div>
               {/* 「おまかせ」のときは判定の結果（と理由）を出す。**理由を必ず添える**——
                   当たり外れのある判定なので、納得できなければ別のチップを押せることが前提 */}
               {/* 手動で選んだときの説明は出さない（#3119。チップの2行目と重複する） */}
-              {modelChoice === AUTO_PICK && (
+              {!usesDeepSeek && modelChoice === AUTO_PICK && (
                 <ModelPickNotice
                   agent={effectiveAgent}
                   isPicking={modelPick.isPicking}

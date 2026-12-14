@@ -275,24 +275,6 @@ export function SessionRecoveryButton({
                 <span className="text-xs text-muted-foreground">{entry.fit}</span>
               </DropdownMenuItem>
             ))}
-            {canUseDeepSeek && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-xs">
-                  DeepSeek（新しい会話で始まります）
-                </DropdownMenuLabel>
-                {DEEPSEEK_MODEL_ENTRIES.map((entry) => (
-                  <DropdownMenuItem
-                    key={entry.model}
-                    className="flex-col items-start gap-0.5"
-                    onSelect={() => recoverWithDeepSeek(entry.model)}
-                  >
-                    <span className="font-medium">{entry.label}</span>
-                    <span className="text-xs text-muted-foreground">{entry.fit}・新しい会話</span>
-                  </DropdownMenuItem>
-                ))}
-              </>
-            )}
             {canSelectAgent && (
               <>
                 <DropdownMenuSeparator />
@@ -307,6 +289,24 @@ export function SessionRecoveryButton({
                   >
                     <span className="font-medium">{entry.label}</span>
                     <span className="text-xs text-muted-foreground">{entry.fit}</span>
+                  </DropdownMenuItem>
+                ))}
+              </>
+            )}
+            {canUseDeepSeek && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs">
+                  DeepSeek（新しい会話で始まります）
+                </DropdownMenuLabel>
+                {DEEPSEEK_MODEL_ENTRIES.map((entry) => (
+                  <DropdownMenuItem
+                    key={entry.model}
+                    className="flex-col items-start gap-0.5"
+                    onSelect={() => recoverWithDeepSeek(entry.model)}
+                  >
+                    <span className="font-medium">{entry.label}</span>
+                    <span className="text-xs text-muted-foreground">{entry.fit}・新しい会話</span>
                   </DropdownMenuItem>
                 ))}
               </>
