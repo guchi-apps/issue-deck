@@ -3,7 +3,7 @@
 import { Fragment, memo, type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { ChevronRight, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 
-import { AGENT_IDS, agentLabel } from "@/lib/agents/registry";
+import { AGENT_IDS, agentLabel, type AgentId } from "@/lib/agents/registry";
 import { ClaudeUsageCard } from "@/components/dashboard/claude-usage-card";
 import { CodexUsageCard } from "@/components/dashboard/codex-usage-card";
 import { GithubRestUsageCard } from "@/components/dashboard/github-rest-usage-card";
@@ -83,6 +83,20 @@ export const SESSION_USAGE_PERIODS = [
   { days: 7, label: "7日" },
   { days: 30, label: "30日" },
 ] as const;
+
+/**
+ * この画面でのエージェントの表示名。**Codexはこの画面だけ「GPT」と呼ぶ**（#6350）。
+ * ほかの画面の表示名（`agents/registry.ts`の`label`）は変えない。
+ */
+const USAGE_AGENT_LABELS: Record<AgentId, string> = {
+  claude: agentLabel("claude"),
+  codex: "GPT",
+};
+
+/** 記録側が持つ名前（ワークフロー名の「Codex PRレビュー」）も、表示だけ画面の呼び方へ揃える */
+function toUsageScreenName(name: string): string {
+  return name.replaceAll("Codex", USAGE_AGENT_LABELS.codex);
+}
 
 type SessionUsagePanelProps = {
   data: SessionUsageResponse | null;
@@ -383,7 +397,7 @@ function TokenLegend() {
                 />
               ))}
             </span>
-            <span className="text-foreground">{agentLabel(agent)}</span>
+            <span className="text-foreground">{USAGE_AGENT_LABELS[agent]}</span>
           </span>
         ))}
         <span>濃いほど重いモデル</span>
@@ -505,7 +519,7 @@ function CostBar({
   const toPercent = (value: number) => (partsTotal > 0 ? (value / partsTotal) * 100 : 0);
   const title = [
     { label: "Claude", value: row.byAgent.claude.costUsd },
-    { label: "Codex", value: row.byAgent.codex.costUsd },
+    { label: USAGE_AGENT_LABELS.codex, value: row.byAgent.codex.costUsd },
   ]
     .map((part) => `${part.label} ${formatUsageUsd(part.value)}`)
     .join(" / ");
@@ -668,7 +682,7 @@ function DailyChart({
             const dayTitle =
               basis === "cost"
                 ? `${day.date}　${formatUsageUsd(day.costUsd)}　${day.responses.toLocaleString()}応答　・　` +
-                  `Claude ${formatUsageUsd(day.byAgent.claude.costUsd)} / Codex ${formatUsageUsd(day.byAgent.codex.costUsd)}` +
+                  `Claude ${formatUsageUsd(day.byAgent.claude.costUsd)} / ${USAGE_AGENT_LABELS.codex} ${formatUsageUsd(day.byAgent.codex.costUsd)}` +
                   `${modelNote}`
                 : `${day.date}　${USAGE_BASIS_LABELS[basis]} ${formatUsageBasisValue(dayValue, basis)}　・　${formatUsageUsd(day.costUsd)}`;
             return (
@@ -757,7 +771,7 @@ function DailyChart({
 function DailyLegend() {
   const agents = [
     { key: "claude", label: "Claude" },
-    { key: "codex", label: "Codex" },
+    { key: "codex", label: USAGE_AGENT_LABELS.codex },
   ] as const;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
@@ -946,8 +960,8 @@ function SessionName({
             {entry.source === "github-actions" || entry.kind === "actions"
               ? sessionUsageLocationLabel(entry)
               : sessionUsageKindLabel(isPlan ? usagePhaseKindKey("plan") : entry.kind)}{" "}
-            ・ {agentLabel(entry.agent)}
-            {entry.workflowName ? ` ・ ${entry.workflowName}` : ""}
+            ・ {USAGE_AGENT_LABELS[entry.agent]}
+            {entry.workflowName ? ` ・ ${toUsageScreenName(entry.workflowName)}` : ""}
           </span>
           {/* 使ったモデル（#2646）。集計側は`models`を持っているが、これまで画面に出していなかった */}
           {entry.models.map((model) => (
@@ -996,11 +1010,11 @@ function UsageCoverageNote({ gaps }: { gaps: SessionUsageSummary["usageGaps"] })
   return (
     <div className="flex flex-col gap-1 text-[10px] text-muted-foreground">
       <p>
-        「CI/CD・レビュー」は、GitHub ActionsでのClaude Codeの実行と、DeskMiniで走るCodex PRレビューの使用量です。
+        「CI/CD・レビュー」は、GitHub ActionsでのClaude Codeの実行と、DeskMiniで走るGPT PRレビューの使用量です。
         build・test・lintなどAIを使わないCIは含みません。実行場所・エージェントは明細の各行に出ます。
       </p>
       <p>
-        Codex PRレビューは使用量の報告を始めた後の実行だけが記録されます（それより前の実行は使用量が残っておらず、復元できません）。
+        GPT PRレビューは使用量の報告を始めた後の実行だけが記録されます（それより前の実行は使用量が残っておらず、復元できません）。
         記録が無いことは、実行していないことを意味しません。反映に時間がかかる場合があり、料金はAPI換算の目安でサブスクの実請求額ではありません。
       </p>
       {(gaps.missing > 0 || gaps.unpriced > 0) && (
@@ -1584,7 +1598,7 @@ function CurrentSessionHeading({ session, elapsed }: { session: CurrentSessionUs
           aria-hidden
           className="size-[7px] shrink-0 self-center rounded-[2px]"
           style={{ backgroundColor: AGENT_BASE_COLORS[session.agent] }}
-          title={agentLabel(session.agent)}
+          title={USAGE_AGENT_LABELS[session.agent]}
         />
         <span className="shrink-0 font-semibold">#{session.issueNumber}</span>
         <span className="min-w-0 truncate text-muted-foreground">{session.repository}</span>
@@ -1954,7 +1968,7 @@ function PeriodSkeleton({ compact }: { compact: boolean }) {
 }
 
 /**
- * プラン枠そのもの。**実測のメーター**で、Claude・Codexを並べて置く。
+ * プラン枠そのもの。**実測のメーター**で、Claude・GPTを並べて置く。
  *
  * **期間の切り替えでは描き直さない**（#3257）。受け取るのは期間に連動しない値だけで、
  * `use-session-usage.ts`がプラン枠を集計と別の状態として持つので、`memo`が効いて再描画されない。
@@ -1986,7 +2000,7 @@ const PlanUsageSection = memo(function PlanUsageSection({
         />
       </div>
       <div>
-        <p className="mb-1 text-xs font-semibold">Codex プラン枠</p>
+        <p className="mb-1 text-xs font-semibold">GPT プラン枠</p>
         <CodexUsageCard
           data={codex}
           isLoading={isLoading}
@@ -2121,7 +2135,7 @@ export function SessionUsagePanel({
   const issueTotal = period ? period.byIssue.length + period.omittedIssues : 0;
   const basisLabel = USAGE_BASIS_LABELS[basis];
   const agentCostSub = period
-    ? `Claude ${formatUsageUsd(period.totalsByAgent.claude.costUsd)}・Codex ${formatUsageUsd(period.totalsByAgent.codex.costUsd)}・Actions ${formatUsageUsd(period.totalsBySource["github-actions"].costUsd)}`
+    ? `Claude ${formatUsageUsd(period.totalsByAgent.claude.costUsd)}・${USAGE_AGENT_LABELS.codex} ${formatUsageUsd(period.totalsByAgent.codex.costUsd)}・Actions ${formatUsageUsd(period.totalsBySource["github-actions"].costUsd)}`
     : "";
 
   return (

@@ -401,10 +401,10 @@ describe("StartImplementationDialog", () => {
   });
 
   describe("エージェントの選択（#2505）", () => {
-    it("Codexに対応していないホストでは選択欄を出さない", () => {
+    it("Codexに対応していないホストでは、非公開リポジトリに選択欄を出さない", () => {
       // **未申告（古いpoller）も出さない。** 配ると`agent`ごと無視されてClaude Codeが黙って立つ
       dispatchState.hosts = [makeHost({ codexCapable: null })];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog({ includeDispatchTargets: true, issue: makeIssue({ repositoryPrivate: true }) });
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       expect(screen.queryByRole("radiogroup", { name: "エージェント" })).toBeNull();
@@ -603,19 +603,41 @@ describe("StartImplementationDialog", () => {
       expect(checked(/^おまかせ/)).toBe("false");
     });
 
-    // #6289。公開リポジトリのIssueでだけ、DeepSeekのモデルを足して出し、選べば積む値になる
-    it("公開リポジトリならDeepSeekの2つも出し、選ぶとそのモデルで積む", async () => {
+    // #6289・#6353。公開リポジトリのIssueでだけ、エージェント欄にDeepSeekを出す
+    it("DeepSeekはエージェント欄で選び、選んだモデルをClaude Codeとして積む", async () => {
       dispatchState.hosts = [makeHost()];
       renderDialog({ includeDispatchTargets: true, claudeLocalModel: "opus" });
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      const group = screen.getByRole("radiogroup", { name: "モデル" });
-      expect(within(group).getAllByRole("radio")).toHaveLength(7);
-      fireEvent.click(screen.getByRole("radio", { name: /^DeepSeek V4 Pro/ }));
+      // Codexに対応していないホストでは、Claude CodeとDeepSeekの2つ
+      const agents = screen.getByRole("radiogroup", { name: "エージェント" });
+      expect(within(agents).getAllByRole("radio")).toHaveLength(2);
+      const models = screen.getByRole("radiogroup", { name: "モデル" });
+      expect(within(models).queryByRole("radio", { name: /DeepSeek/ })).toBeNull();
+
+      fireEvent.click(within(agents).getByRole("radio", { name: "DeepSeek" }));
+      expect(within(models).getAllByRole("radio")).toHaveLength(2);
+      expect(screen.queryByRole("radio", { name: /^おまかせ/ })).toBeNull();
+      fireEvent.click(screen.getByRole("radio", { name: /^DeepSeek Flash/ }));
 
       clickStart();
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
-      expect(enqueue.mock.calls[0][0].model).toBe("deepseek-v4-pro");
+      expect(enqueue.mock.calls[0][0]).toMatchObject({ agent: "claude", model: "deepseek-flash" });
+    });
+
+    it("Codexに対応するホストでは3つ並び、Claude Codeへ戻すと元のモデルで積む", async () => {
+      dispatchState.hosts = [makeHost({ codexCapable: true })];
+      renderDialog({ includeDispatchTargets: true, claudeLocalModel: "opus" });
+
+      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
+      const agents = screen.getByRole("radiogroup", { name: "エージェント" });
+      expect(within(agents).getAllByRole("radio")).toHaveLength(3);
+      fireEvent.click(within(agents).getByRole("radio", { name: "DeepSeek" }));
+      fireEvent.click(within(agents).getByRole("radio", { name: /^Claude Code/ }));
+
+      clickStart();
+      await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+      expect(enqueue.mock.calls[0][0]).toMatchObject({ agent: "claude", model: "opus" });
     });
 
     // #6315。手で選んだときだけHaikuで積む

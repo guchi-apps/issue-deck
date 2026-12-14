@@ -23,26 +23,33 @@ function formatObservedAt(ms: number): string {
   }).format(ms);
 }
 
+function weeklyFirst(windows: CodexUsage["windows"]): CodexUsage["windows"] {
+  return [...windows].sort((a, b) => Number(a.key === "primary") - Number(b.key === "primary"));
+}
+
 export function CodexUsageCard({ data, isLoading, error, notConfigured }: Props) {
   const now = useNow();
   return (
     <>
       {isLoading && (
-        // Codexが出すのは週間枠の1行だけ（#3195）。同じ形の枠を先に描く（#3304）
+        // 実物と同じ週間・5時間の2行を先に描く（#3304・#6350）
         <ul className="flex flex-col gap-2">
           <li className="rounded-lg border p-2">
             <UsageMeterSkeleton label="週間" />
+          </li>
+          <li className="rounded-lg border p-2">
+            <UsageMeterSkeleton label="5時間" />
           </li>
         </ul>
       )}
       {error && <p className="text-xs text-destructive">{error}</p>}
       {notConfigured && (
-        <p className="text-xs text-muted-foreground">Codex使用量の報告がまだありません</p>
+        <p className="text-xs text-muted-foreground">GPT使用量の報告がまだありません</p>
       )}
       {data && (
         <ul className="flex flex-col gap-2">
-          {/* Claudeの週間枠と同じ先頭行に置く（#3195）。 */}
-          {data.windows.filter((window) => window.key === "secondary").map((window) => {
+          {/* Claudeと同じく週間（secondary）→5時間（primary）の順に並べる（#3195・#6350）。 */}
+          {weeklyFirst(data.windows).map((window) => {
             // リセット後の使用量が分からない枠は、推定の0%を出さずにそう書く（#3052）
             if (window.expired) {
               return (

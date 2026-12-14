@@ -133,3 +133,28 @@ describe("useBranchFlow の自動更新（#1767）", () => {
     expect(result.current.error).toBeNull();
   });
 });
+
+describe("useBranchFlow の取り直し（#6354）", () => {
+  it("初回取得の最中に`refresh`しても、取り直した結果が届いて読み込み中で止まらない", async () => {
+    // 初回の取得は応答を返さず、中断（abort）されたときだけ決着させる
+    fetchMock.mockImplementationOnce(
+      (_input: unknown, init?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    const { result } = renderHook(() => useBranchFlow(true));
+    await advance(0);
+    expect(result.current.fetchedAt).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+
+    act(() => result.current.refresh());
+    await advance(0);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.current.fetchedAt).not.toBeNull();
+    expect(result.current.isLoading).toBe(false);
+  });
+});
