@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.153.3",
+    date: "2026-12-14",
+    changes: [
+      "同じ名前のリポジトリが複数登録されている場合でも、公開の行に含まれるIssueの費用が正しく集計されるようになりました。",
+    ],
+  },
+  {
     version: "8.153.2",
     date: "2026-12-13",
     changes: [
