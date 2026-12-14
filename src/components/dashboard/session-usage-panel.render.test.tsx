@@ -249,7 +249,7 @@ describe("SessionUsagePanel", () => {
     );
 
     const breakdown = screen.getByText("セッション種別別").closest("section") as HTMLElement;
-    const bar = within(breakdown).getByTitle("Claude $10.00 / Codex $0.00");
+    const bar = within(breakdown).getByTitle("Claude $10.00 / GPT $0.00");
     const segments = bar.querySelectorAll(":scope > div > span");
     // 単色の1本ではなく、モデルの重さ（tier1・tier2）で色の異なる2区分に分かれる。
     expect(segments.length).toBe(2);
@@ -274,7 +274,7 @@ describe("SessionUsagePanel", () => {
     );
 
     const breakdown = screen.getByText("セッション種別別").closest("section") as HTMLElement;
-    const bar = within(breakdown).getByTitle("Claude $10.00 / Codex $0.00");
+    const bar = within(breakdown).getByTitle("Claude $10.00 / GPT $0.00");
     const colors = [...bar.querySelectorAll(":scope > div > span")].map(
       (segment) => (segment as HTMLElement).style.backgroundColor,
     );
@@ -350,7 +350,7 @@ describe("SessionUsagePanel", () => {
   it("ClaudeとCodexを切り替えずに同じ画面へ表示する", () => {
     renderPanel(response([]));
     expect(screen.getByText("Claude プラン枠")).toBeTruthy();
-    expect(screen.getByText("Codex プラン枠")).toBeTruthy();
+    expect(screen.getByText("GPT プラン枠")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "表示するエージェント" })).toBeNull();
   });
 
@@ -393,7 +393,7 @@ describe("SessionUsagePanel", () => {
     openIssueGroup(screen.getByText("Issue・PR別").closest("section") as HTMLElement);
     expect(screen.getAllByText("ローカル（subpc）", { exact: false }).length).toBe(2);
     expect(screen.queryByText("GitHub Actions ・", { exact: false })).toBeNull();
-    expect(screen.getByText("Codex PRレビュー（タイムアウト）", { exact: false })).toBeTruthy();
+    expect(screen.getByText("GPT PRレビュー（タイムアウト）", { exact: false })).toBeTruthy();
     expect(screen.getByText("使用量の記録なし")).toBeTruthy();
     expect(screen.getByText(/使用量の記録なし 1件/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "レビュー結果を開く" }).getAttribute("href")).toContain("issuecomment-1");
@@ -436,7 +436,7 @@ describe("SessionUsagePanel", () => {
     expect(within(detail).getAllByText("実装", { exact: false }).length).toBeGreaterThan(0);
     expect(within(detail).getAllByText("計画レビュー", { exact: false }).length).toBeGreaterThan(0);
     expect(within(detail).getByText("Claude", { exact: false })).toBeTruthy();
-    expect(within(detail).getByText("Codex", { exact: false })).toBeTruthy();
+    expect(within(detail).getByText(/・ GPT/)).toBeTruthy();
     expect(within(detail).getAllByText("100%")).toHaveLength(1);
     expect(within(detail).getByText("1%")).toBeTruthy();
   });
@@ -736,7 +736,7 @@ describe("SessionUsagePanel", () => {
 
     const card = screen.getByText("リポジトリ別").closest("section") as HTMLElement;
     expect(within(card).queryByTitle("入力 1k / 書込 2k / 読出 7k / 出力 500")).toBeNull();
-    expect(within(card).queryByTitle("Claude $20.00 / Codex $0.00 / GitHub Actions $0.00")).toBeNull();
+    expect(within(card).queryByTitle("Claude $20.00 / GPT $0.00 / GitHub Actions $0.00")).toBeNull();
   });
 
   it("明細の棒を、素の入力・キャッシュ書込・キャッシュ読出・出力の4つへ塗り分ける（#2628）", () => {
@@ -775,7 +775,7 @@ describe("SessionUsagePanel", () => {
     // タイトルの区切りは全角空白。テスト側の照合が空白を畳むので正規表現で受ける。
     expect(
       within(daily).getByTitle(
-        /^2026-08-30\s+\$20\.00\s+100応答\s+・\s+Claude \$20\.00 \/ Codex \$0\.00\s+・\s+モデル: Opus 5$/,
+        /^2026-08-30\s+\$20\.00\s+100応答\s+・\s+Claude \$20\.00 \/ GPT \$0\.00\s+・\s+モデル: Opus 5$/,
       ),
     ).toBeTruthy();
     // トークンの細い帯は日別では出さない。
@@ -800,7 +800,7 @@ describe("SessionUsagePanel", () => {
     expect(screen.getAllByText("濃いほど重いモデル")).toHaveLength(2);
     const legend = screen.getByText("太い棒＝金額").closest("div") as HTMLElement;
     expect(within(legend).getByText("Claude")).toBeTruthy();
-    expect(within(legend).getByText("Codex")).toBeTruthy();
+    expect(within(legend).getByText("GPT")).toBeTruthy();
     // GitHub Actions専用の表示は無い（#3564でClaude・Codexの濃淡へ合流させたため）。
     expect(within(legend).queryByText("GitHub Actions")).toBeNull();
   });
@@ -816,7 +816,7 @@ describe("SessionUsagePanel", () => {
     expect(within(daily).getAllByTitle(/応答/)).toHaveLength(7);
     // タイトルの区切りは全角空白。テスト側の照合が空白を畳むので正規表現で受ける。
     expect(
-      within(daily).getByTitle(/^2026-08-29\s+\$0\.00\s+0応答\s+・\s+Claude \$0\.00 \/ Codex \$0\.00$/),
+      within(daily).getByTitle(/^2026-08-29\s+\$0\.00\s+0応答\s+・\s+Claude \$0\.00 \/ GPT \$0\.00$/),
     ).toBeTruthy();
     // 縦軸は金額（$0と、最大を含む目盛り）。
     expect(within(daily).getByText("$0")).toBeTruthy();
@@ -837,7 +837,7 @@ describe("SessionUsagePanel", () => {
 
     const daily = screen.getByText("日別").closest("section") as HTMLElement;
     expect(within(daily).getByText("Claude")).toBeTruthy();
-    expect(within(daily).getByText("Codex")).toBeTruthy();
+    expect(within(daily).getByText("GPT")).toBeTruthy();
     expect(within(daily).getByText("濃いほど重いモデル")).toBeTruthy();
     // GitHub Actions専用の表示は無い（#3564でClaude・Codexの濃淡へ合流させたため）。
     expect(within(daily).queryByText("GitHub Actions")).toBeNull();
@@ -858,7 +858,7 @@ describe("SessionUsagePanel", () => {
     // タイトルの区切りは全角空白。テスト側の照合が空白を畳むので正規表現で受ける。
     // local-claude($10)とactions($20)は同じモデル（claude-opus-5）のため、Claude欄は合計$30になる。
     const dayCell = within(daily).getByTitle(
-      /^2026-08-30\s+\$40\.00\s+300応答\s+・\s+Claude \$30\.00 \/ Codex \$10\.00\s+・\s+モデル: Opus 5$/,
+      /^2026-08-30\s+\$40\.00\s+300応答\s+・\s+Claude \$30\.00 \/ GPT \$10\.00\s+・\s+モデル: Opus 5$/,
     );
     const bar = dayCell.querySelector(".flex-col-reverse") as HTMLElement;
     // 縦棒なので、積み上げの割合は高さで持つ。Claude($30・tier1)とCodex($10・tier1)の2区分のみ。
@@ -1010,7 +1010,7 @@ describe("SessionUsagePanel", () => {
       expect(screen.getByRole("region", { name: "実行中のセッション" })).toBeTruthy();
       for (const label of [
         "Claude プラン枠",
-        "Codex プラン枠",
+        "GPT プラン枠",
         "従量課金相当",
         "日別",
         "リポジトリ別",
@@ -1022,9 +1022,9 @@ describe("SessionUsagePanel", () => {
       }
       expect(screen.getByText("集計を読み込み中")).toBeTruthy();
       expect(screen.getByText("実行中のセッションを読み込み中")).toBeTruthy();
-      // Claudeは週間・5時間の2行、Codexは週間の1行
+      // Claude・GPTとも週間・5時間の2行
       expect(screen.getAllByText("週間を読み込み中")).toHaveLength(2);
-      expect(screen.getAllByText("5時間を読み込み中")).toHaveLength(1);
+      expect(screen.getAllByText("5時間を読み込み中")).toHaveLength(2);
       expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(10);
     });
 
@@ -1047,7 +1047,7 @@ describe("SessionUsagePanel", () => {
       expect(screen.getByText("いま実行中のセッションはありません")).toBeTruthy();
       // プラン枠は届くまでメーターの形で待つ
       expect(screen.getAllByText("週間を読み込み中")).toHaveLength(2);
-      expect(screen.getByText("5時間を読み込み中")).toBeTruthy();
+      expect(screen.getAllByText("5時間を読み込み中")).toHaveLength(2);
     });
 
     it("プラン枠の取得に失敗したら、スケルトンのまま止めずエラーを出す", () => {
@@ -1109,7 +1109,7 @@ describe("SessionUsagePanel: GitHub REST枠（#5391）", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
     renderPanel(response([entry()]));
     expect(await screen.findByText("取得に失敗しました (500)")).toBeTruthy();
-    expect(screen.getByText("Codex プラン枠")).toBeTruthy();
+    expect(screen.getByText("GPT プラン枠")).toBeTruthy();
   });
 
   it("公開PRの行は公開作業の金額と、含まれるIssueの実装を分けて出す（#6334）", () => {
