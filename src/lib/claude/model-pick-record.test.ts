@@ -88,3 +88,15 @@ describe("parseModelPickRecord（#4853）", () => {
     });
   });
 });
+
+describe("haikuの判定記録（#6360）", () => {
+  it("claudeのhaikuを記録として読め、確率のキーも残る", () => {
+    expect(
+      parseModelPickRecord({ source: "jev", model: "haiku", probabilities: { haiku: 0.7, sonnet: 0.3 } }, "claude"),
+    ).toEqual({ source: "jev", model: "haiku", probabilities: { haiku: 0.7, sonnet: 0.3 } });
+  });
+
+  it("DeepSeekは記録の候補外", () => {
+    expect(parseModelPickRecord({ source: "ai", model: "deepseek-flash" }, "claude")).toBeNull();
+  });
+});
