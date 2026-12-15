@@ -42,6 +42,19 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.155.0",
+    date: "2026-12-15",
+    changes: [
+      "実装開始時のモデル「おまかせ」で、文言変更や配置変更などの簡単な作業に限り、軽量モデル（Haiku）も自動で選ばれるようになりました。",
+    ],
+    usage: [
+      "1. Issueの「実装を開始」を開きます。",
+      "2. モデルの選択を「おまかせ」のままにします。",
+      "3. 簡単な作業のIssueでは、判定結果としてHaikuが選ばれることがあります。",
+      "4. 別のモデルを使いたいときは、一覧から選び直します。",
+    ],
+  },
+  {
     version: "8.154.0",
     date: "2026-12-15",
     changes: [
