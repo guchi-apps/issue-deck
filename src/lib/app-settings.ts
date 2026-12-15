@@ -648,7 +648,7 @@ export function resolveAppAiModel(
  * 「タイトル自動」で付くラベルの判定の両方に効く（列名は`modelPickEngine`のまま）。
  *
  * **モデルを選ぶ側のAIであって、選ばれる側ではない。** 選ばれるのは今までどおり
- * `MODEL_PICK_CANDIDATES`（sonnet・opus・fable）で、ここはその判定を誰にさせるかの設定。
+ * `MODEL_PICK_CANDIDATES`（haiku・sonnet・opus・fable）で、ここはその判定を誰にさせるかの設定。
  * ラベル付与ではタイトルと種別は常にアプリ内AIで、ラベルだけがこの設定に従う。
  *
  * `jev`はTypeSafeのSystem Oneモデルで、**文章を書かず候補から1つと確率だけを返す**。

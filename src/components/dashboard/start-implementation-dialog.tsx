@@ -27,7 +27,8 @@ import {
   describeCodexModel,
   describeLaunchClaudeModel,
   MODEL_PICK_SETTING,
-  parseClaudeLocalModel,
+  isDeepSeekLocalModel,
+  parseLaunchClaudeModel,
   parseCodexLocalModel,
   resolveCodexInitialModel,
   isDispatchUsageAtOrAboveThreshold,
@@ -695,7 +696,7 @@ export function StartImplementationDialog({
       /** 設定の既定が「おまかせ」で、まだ別のモデルへ選び直していない */
       isInitialAutoPick: boolean;
       entries: readonly ModelEntry<ClaudeLocalModel | typeof LAUNCH_ONLY_CLAUDE_MODEL | CodexLocalModel>[];
-      parse: (value: unknown) => ClaudeLocalModel | CodexLocalModel | null;
+      parse: (value: unknown) => LaunchClaudeModel | CodexLocalModel | null;
       setChoice: (next: ModelChoice | CodexModelChoice) => void;
     }
   > = {
@@ -704,7 +705,11 @@ export function StartImplementationDialog({
       choice: model,
       isInitialAutoPick: claudeLocalModel === AUTO_PICK && model === AUTO_PICK,
       entries: [...MODEL_ENTRIES, HAIKU_MODEL_ENTRY],
-      parse: parseClaudeLocalModel,
+      // 「おまかせ」はhaikuも選ぶ（#6360）。DeepSeekは「おまかせ」の候補外
+      parse: (value) => {
+        const parsed = parseLaunchClaudeModel(value);
+        return parsed && !isDeepSeekLocalModel(parsed) ? parsed : null;
+      },
       setChoice: (next) => setModel(next as ModelChoice),
     },
     codex: {
@@ -732,7 +737,7 @@ export function StartImplementationDialog({
   const modelPick = modelSlot.pick;
   const modelChoice: ModelChoice | CodexModelChoice = modelSlot.choice;
   const modelEntries = modelSlot.entries;
-  const pickedModel: ClaudeLocalModel | CodexLocalModel | null = modelSlot.parse(modelPick.result?.model);
+  const pickedModel: LaunchClaudeModel | CodexLocalModel | null = modelSlot.parse(modelPick.result?.model);
   const effectiveModel: LaunchClaudeModel | CodexLocalModel | null = !showModels
     ? null
     : usesDeepSeek
