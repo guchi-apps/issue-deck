@@ -41,10 +41,9 @@ describe("parseModelPick", () => {
     expect(parseModelPick('{"model":"auto","reason":"任せます。"}')).toBeNull();
   });
 
-  // haikuはauto mode（--permission-mode auto）で動作しないため候補から外している
-  // （#2756・https://github.com/anthropics/claude-code/issues/43235）
-  it("haikuは採らない", () => {
-    expect(parseModelPick('{"model":"haiku","reason":"短いためです。"}')).toBeNull();
+  // 文言変更・配置変更などの簡単な作業に限って候補に入れる（#6360）
+  it("haikuを採る", () => {
+    expect(parseModelPick('{"model":"haiku","reason":"文言だけの変更です。"}')?.model).toBe("haiku");
   });
 
   it("JSONとして読めなければnull", () => {
@@ -90,8 +89,7 @@ describe("pickModelByRule", () => {
     );
   });
 
-  // Haikuはauto mode（--permission-mode auto）で動作しないため候補から外している
-  // （#2756・https://github.com/anthropics/claude-code/issues/43235）。既定はSonnet（#4946）
+  // ルールはHaikuへ倒さない（#6360。Haikuは判定が出せたときだけ）。既定はSonnet（#4946）
   it("短く書かれた改善はSonnet", () => {
     expect(pickModelByRule(input()).model).toBe("sonnet");
   });
@@ -287,6 +285,7 @@ describe("buildModelPickState / buildModelPickQuestions", () => {
     const questions = buildModelPickQuestions();
     expect(questions.model.type).toBe("choice");
     expect(Object.keys((questions.model as { criteria: Record<string, unknown> }).criteria)).toEqual([
+      "haiku",
       "sonnet",
       "opus",
       "fable",
@@ -405,7 +404,7 @@ describe("pickModelByJev", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        jevResponse({ answers: { model: { type: "choice", choice: "haiku", confidence: 1 } } }),
+        jevResponse({ answers: { model: { type: "choice", choice: "gpt-6-luna", confidence: 1 } } }),
       ),
     );
     expect(await pickModelByJev(input())).toBeNull();
@@ -462,5 +461,33 @@ describe("pickModelByJev", () => {
   it("APIキーが無ければnull（呼び出し元がアプリ内AIへ倒す）", async () => {
     delete process.env.TYPESAFE_API_KEY;
     expect(await pickModelByJev(input())).toBeNull();
+  });
+});
+
+describe("haikuの扱い（#6360）", () => {
+  it("文言変更でもルールはhaikuへ倒さない", () => {
+    expect(pickModelByRule(input({ title: "文言を直す", body: "ボタンの文言を変更する" })).model).toBe("sonnet");
+  });
+
+  it("判定プロンプトにhaikuの基準が入り、迷ったらsonnetと書く", () => {
+    const prompt = buildModelPickPrompt(input());
+    expect(prompt).toContain("`haiku`");
+    expect(prompt).toContain("迷ったら`sonnet`");
+  });
+
+  it("Jevがhaikuを選べる", async () => {
+    process.env.TYPESAFE_API_KEY = "test-key";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        jevResponse({ answers: { model: { type: "choice", choice: "haiku", confidence: 1 } } }),
+      ),
+    );
+    try {
+      expect((await pickModelByJev(input()))?.model).toBe("haiku");
+    } finally {
+      delete process.env.TYPESAFE_API_KEY;
+      vi.unstubAllGlobals();
+    }
   });
 });
