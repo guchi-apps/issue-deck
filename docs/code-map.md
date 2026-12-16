@@ -2342,7 +2342,8 @@ export function POST(request: NextRequest) {
   ここで数え直さない限り件数と中身はずれない）。
   **2枠目は#1638で「設定」から「ブランチ」へ入れ替えた。** ブランチは日常的に開くのにホームから
   1段掘る必要があり（#1455）、設定は毎日押すものではない。設定はホームのヘッダー右上
-  （`mobile-home-screen.tsx`の歯車→`selectSettings`）へ移した。`mscreen=settings`のURLはそのまま
+  （`mobile-home-screen.tsx`の歯車→`selectSettings`）へ移した。歯車はその後、他の画面のヘッダー
+  にも`MobileSettingsButton`で出したが、**Issue詳細には置かない**（#6374）。`mscreen=settings`のURLはそのまま
   生きており、その画面では`resolveBottomNavTab`が`null`を返して**どのタブも点灯させない**。
   **フッターから外した画面には戻るボタンを置く**（設定・確認環境・リポジトリ一覧）。逆にタブへ
   昇格させた画面では外す——タブから直接開く画面には戻り先が無い。
