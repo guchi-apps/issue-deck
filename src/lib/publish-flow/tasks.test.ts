@@ -6,7 +6,7 @@ const world = vi.hoisted(() => ({
   tasks: [] as { publicationId: string; kind: string; issueNumber: number; title: string }[],
   issues: [] as Row[],
 }));
-const mocks = vi.hoisted(() => ({ createIssue: vi.fn() }));
+const mocks = vi.hoisted(() => ({ createIssue: vi.fn(), fetchIssue: vi.fn(), updateIssue: vi.fn() }));
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -31,7 +31,7 @@ vi.mock("@/lib/db", () => ({
     },
   },
 }));
-vi.mock("@/lib/github/issues-api", () => ({ createIssue: mocks.createIssue, fetchIssue: vi.fn(), updateIssue: vi.fn() }));
+vi.mock("@/lib/github/issues-api", () => ({ createIssue: mocks.createIssue, fetchIssue: mocks.fetchIssue, updateIssue: mocks.updateIssue }));
 vi.mock("@/lib/publish-flow/github", () => ({ findRecentOpenIssueByMarker: async () => null }));
 
 import { fileManualTasks, formatKnownManualTasks, listKnownManualTasks } from "@/lib/publish-flow/tasks";
@@ -43,6 +43,8 @@ beforeEach(() => {
   world.tasks = [];
   world.issues = [];
   mocks.createIssue.mockReset();
+  mocks.fetchIssue.mockReset();
+  mocks.updateIssue.mockReset();
   let next = 100;
   mocks.createIssue.mockImplementation(async () => ({ number: next++ }));
 });
@@ -62,6 +64,19 @@ describe("fileManualTasks（#6205）", () => {
     expect(mocks.createIssue).not.toHaveBeenCalled();
     expect(filed.map((f) => f.issueNumber)).toEqual([50]);
     expect(world.tasks.map((t) => t.issueNumber)).toEqual([50]);
+  });
+
+  it("使い回す開いたIssueへ、公開が待っている目印を1回だけ足す（#6370）", async () => {
+    world.issues = [{ number: 50, title: "[手作業] A", state: "OPEN", manualStep: true }];
+    mocks.fetchIssue.mockResolvedValue({ state: "open", body: "手順" });
+    await fileManualTasks(ctx, publication, [{ title: "A", body: "", issue: 50 }]);
+    expect(mocks.updateIssue).toHaveBeenCalledWith("guchi-apps", "asset-manager", 50, "token", {
+      body: "手順\n\n<!-- issue-deck:publication-manual:reused -->",
+    });
+    mocks.updateIssue.mockClear();
+    mocks.fetchIssue.mockResolvedValue({ state: "open", body: "手順\n\n<!-- issue-deck:publication-manual:reused -->" });
+    await fileManualTasks(ctx, publication, [{ title: "A", body: "", issue: 50 }]);
+    expect(mocks.updateIssue).not.toHaveBeenCalled();
   });
 
   it("番号の無い報告は、題が同じでも題では照合しない（#5744）", async () => {

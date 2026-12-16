@@ -8,6 +8,7 @@ import type { Publication } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { createIssue, fetchIssue, updateIssue } from "@/lib/github/issues-api";
+import { PUBLICATION_MANUAL_TASK_MARKER_PREFIX } from "@/lib/manual-step-prerequisites";
 import type { ReportedTask } from "@/lib/publish-flow/fix-report";
 import { findRecentOpenIssueByMarker } from "@/lib/publish-flow/github";
 import { reviewFindingId } from "@/lib/release-review-result";
@@ -130,6 +131,24 @@ async function findKnownTask(repositoryFullName: string, task: ReportedTask, kno
   return row ? { issueNumber: row.number, title: row.title, closed: false } : null;
 }
 
+/**
+ * 使い回すIssueへ、公開が待っている目印を足す（#6370）。目印が無いと、画面はこのIssueを
+ * 起点のmain反映待ちと読み、公開と待ち合う。足せなくても公開は続ける
+ */
+async function markAsPublicationTask(ctx: Context, issueNumber: number): Promise<void> {
+  try {
+    const issue = await fetchIssue(ctx.owner, ctx.repo, issueNumber, ctx.token);
+    if (issue?.state !== "open") return;
+    const body = issue.body ?? "";
+    if (body.includes(PUBLICATION_MANUAL_TASK_MARKER_PREFIX)) return;
+    await updateIssue(ctx.owner, ctx.repo, issueNumber, ctx.token, {
+      body: `${body}\n\n${PUBLICATION_MANUAL_TASK_MARKER_PREFIX}reused -->`,
+    });
+  } catch (error) {
+    console.warn(`[publish-flow] 手作業Issue #${issueNumber} へ目印を足せませんでした`, error);
+  }
+}
+
 /** 公開前の手作業を起票する。既にあるIssueで足りる作業は起票せず、そのIssueをこの公開の作業として記録する */
 export async function fileManualTasks(ctx: Context, publication: Publication, tasks: readonly ReportedTask[]) {
   const known = await listKnownManualTasks(publication.repositoryFullName, publication.id);
@@ -138,11 +157,12 @@ export async function fileManualTasks(ctx: Context, publication: Publication, ta
     const existing = await findKnownTask(publication.repositoryFullName, task, known);
     if (existing) {
       await record(publication.id, "manual", existing.issueNumber, existing.title);
+      if (!existing.closed) await markAsPublicationTask(ctx, existing.issueNumber);
       if (!filed.some((f) => f.issueNumber === existing.issueNumber)) filed.push({ issueNumber: existing.issueNumber, title: existing.title });
       continue;
     }
     const title = `[手作業] ${task.title}`;
-    const marker = `<!-- issue-deck:publication-manual:${taskKey(task)} -->`;
+    const marker = `${PUBLICATION_MANUAL_TASK_MARKER_PREFIX}${taskKey(task)} -->`;
     const created = await file(ctx, publication, { kind: "manual", title, body: `${task.body}\n\n${MANUAL_TASK_NOTE}`, marker, labels: [MANUAL_STEP_LABEL] });
     if (!filed.some((f) => f.issueNumber === created.issueNumber)) filed.push(created);
   }

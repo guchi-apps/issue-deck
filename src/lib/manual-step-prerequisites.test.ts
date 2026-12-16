@@ -10,6 +10,7 @@ import {
   resolveManualStepPrerequisites,
   summarizeManualStepPrerequisites,
 } from "@/lib/manual-step-prerequisites";
+import { computeManualStepAttention } from "@/lib/manual-step-attention";
 import { AI_REVIEW_NONE } from "@/lib/github/check-rollup";
 import type { Issue } from "@/types/issue";
 import type { IssuePullRequest } from "@/types/pull-request";
@@ -516,5 +517,88 @@ describe("appendPrerequisiteReference", () => {
       (reference) => `${reference.repositoryFullName}#${reference.number}`,
     );
     expect(references).toEqual(["guchi-apps/issue-deck#1461", "guchi-apps/vps#103"]);
+  });
+});
+
+// #6370: 公開前の手作業が起点のmain反映を待つと、公開と待ち合う
+describe("developへのマージで足りる前提（#6370）", () => {
+  const body = (line: string) =>
+    `## 前提条件\n\n- 先に完了している必要があるIssue・PR: ${line}\n\n## 関連\n\n- 起点Issue: #412\n`;
+  const origin = makeIssue({ number: 412, projectStatus: "Develop" });
+  const manual = (text: string) => makeIssue({ number: 413, labels: [MANUAL_STEP_LABEL], body: text });
+  const resolve = (text: string, issues: Issue[] = [origin]) => {
+    const issue = manual(text);
+    return resolveManualStepPrerequisites(
+      collectPrerequisiteReferences(issue, [...issues, issue]),
+      issues,
+      [],
+      REPO,
+    );
+  };
+
+  it.each([
+    "#412 の実装PRがdevelopへマージ済み",
+    "#412 がdevelopにマージされていること",
+    "#412 の実装PRがdevelopへマージ済み（mainへの反映は待たない）",
+  ])("「%s」はdevelopまで進んでいれば実行できる（起点にも条件を引き継ぐ）", (line) => {
+    const prerequisites = resolve(body(line));
+    expect(prerequisites).toMatchObject([{ number: 412, origin: true, stage: "develop", satisfied: true }]);
+    expect(summarizeManualStepPrerequisites(prerequisites, REPO).message).toBe(
+      "前提はすべて満たされています。いま実行できます。",
+    );
+  });
+
+  it.each([
+    "#412 がmainへ反映済み",
+    "#412",
+    "#412 がdevelopへマージされ、本番へデプロイ済み",
+    "#412 がdevelopへマージ済み。#412 がmainへ反映された後",
+  ])("「%s」はmainへの反映まで待つ", (line) => {
+    expect(resolve(body(line))).toMatchObject([{ number: 412, stage: "develop", satisfied: false }]);
+  });
+
+  it("developへ入る前は待つ", () => {
+    const implementing = makeIssue({ number: 412, projectStatus: "Implementation" });
+    expect(resolve(body("#412 がdevelopへマージ済み"), [implementing])).toMatchObject([
+      { number: 412, satisfied: false },
+    ]);
+  });
+
+  it("条件は書かれた参照にだけ付き、区切りで並べた参照は共有する", () => {
+    expect(
+      extractManualStepReferences(body("#10、#11 がdevelopへマージ済み、#12 がmainへ反映済み"), REPO, 413).map(
+        (reference) => [reference.number, reference.readyAt],
+      ),
+    ).toEqual([
+      [10, "develop"],
+      [11, "develop"],
+      [12, undefined],
+      [412, undefined],
+    ]);
+  });
+
+  it("developへマージしたPRも、developで足りると書かれていれば待たない", () => {
+    const pullRequests = [makePullRequest({ number: 500, state: "closed", merged: true, baseRef: "develop" })];
+    const references = extractManualStepReferences(
+      "## 前提条件\n\n- #500 がdevelopへマージ済み\n",
+      REPO,
+      413,
+    );
+    expect(resolveManualStepPrerequisites(references, [], pullRequests, REPO)).toMatchObject([
+      { stage: "develop", satisfied: true },
+    ]);
+  });
+
+  it("公開が待っている手作業は、前提に何も書かれていなくても起点のmain反映を待たない", () => {
+    const text = `${body("なし")}\n<!-- issue-deck:publication-manual:0123456789abcdef -->\n`;
+    expect(resolve(text)).toMatchObject([{ number: 412, origin: true, stage: "develop", satisfied: true }]);
+    expect(resolve(body("なし"))).toMatchObject([{ number: 412, satisfied: false }]);
+  });
+
+  it("一覧・左メニューの判定も一致する", () => {
+    const ready = manual(body("#412 の実装PRがdevelopへマージ済み"));
+    const waiting = manual(body("#412 がmainへ反映済み"));
+    expect(computeManualStepAttention([ready], [origin, ready]).actionable).toBe(1);
+    expect(computeManualStepAttention([waiting], [origin, waiting]).actionable).toBe(0);
   });
 });

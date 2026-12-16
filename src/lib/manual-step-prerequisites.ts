@@ -43,7 +43,19 @@ export type ManualStepReference = {
    * 挙げていれば取り消す（`collectPrerequisiteReferences`）。
    */
   explicit: boolean;
+  /**
+   * `develop`なら、参照先がdevelopまで進んだ時点で満たした扱いにする（#6370）。前提の行に
+   * 「developへマージ済み」と書かれた参照と、公開が待っている手作業の参照に付く。
+   * 無ければ従来どおりmainへの反映まで待つ（#4223）。
+   */
+  readyAt?: "develop";
 };
+
+/**
+ * 公開前の手作業Issueの本文に入る目印の先頭（`publish-flow/tasks.ts`）。公開はこのIssueのcloseを
+ * 待つため、このIssueが同じ公開で運ばれるIssueのmain反映を待つと輪になる（#6370）。
+ */
+export const PUBLICATION_MANUAL_TASK_MARKER_PREFIX = "<!-- issue-deck:publication-manual:";
 
 /**
  * 参照先がどこまで進んだか。
@@ -114,6 +126,30 @@ const REFERENCE_PATTERN = /(?:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+))?#(\d+)/g;
 const PREREQUISITE_HEADING_PATTERN = /^#{2,3}\s*前提条件\s*$/;
 const HEADING_PATTERN = /^#{2,3}\s/;
 const FENCE_PATTERN = /^\s*(`{3,}|~{3,})/;
+/** 2つの参照の間がこれだけなら、後ろの参照に書かれた条件を共有する（`#12、#13 がdevelopへマージ済み`） */
+const REFERENCE_SEPARATOR_PATTERN = /^[\s、,，・と&＆/]*$/;
+const DEVELOP_READY_PATTERN = /develop(?:ブランチ)?(?:へ|に)の?(?:マージ|入っ|取り込)/;
+const MAIN_NOT_WAITED_PATTERN = /(?:main|本番)[^、。（）()]*待たな[^、。（）()]*/g;
+const MAIN_WAIT_PATTERN = /main|本番/;
+
+/**
+ * 1行の中の参照ごとに、「developへマージ済みで足りる」と書かれているかを返す（#6370）。
+ * 条件は参照の後ろから次の参照までに書かれたものだけを読み、mainか本番にも触れていれば
+ * （「待たない」と書かれている場合を除き）mainまで待つ側に倒す。
+ */
+function developReadyFlags(line: string, matches: RegExpExecArray[]): boolean[] {
+  const flags: boolean[] = new Array(matches.length).fill(false);
+  for (let index = matches.length - 1; index >= 0; index -= 1) {
+    const next = matches[index + 1];
+    const text = line.slice(matches[index].index + matches[index][0].length, next?.index);
+    flags[index] =
+      next !== undefined && REFERENCE_SEPARATOR_PATTERN.test(text)
+        ? flags[index + 1]
+        : DEVELOP_READY_PATTERN.test(text) &&
+          !MAIN_WAIT_PATTERN.test(text.replace(MAIN_NOT_WAITED_PATTERN, ""));
+  }
+  return flags;
+}
 
 /**
  * 本文の`## 前提条件`と`## 関連`から参照を拾う。
@@ -146,20 +182,32 @@ export function extractManualStepReferences(
       return;
     }
     const key = `${reference.repositoryFullName}#${reference.number}`;
-    if (seen.has(key)) return;
+    if (seen.has(key)) {
+      // 同じ番号が複数回書かれ、どれかがmainまで待つ書き方なら、待つ側に倒す
+      if (reference.readyAt === undefined) {
+        const existing = references.find(
+          (candidate) => `${candidate.repositoryFullName}#${candidate.number}` === key,
+        );
+        if (existing) delete existing.readyAt;
+      }
+      return;
+    }
     seen.add(key);
     references.push(reference);
   }
 
   for (const line of prerequisiteSectionLines(body)) {
-    for (const match of line.matchAll(REFERENCE_PATTERN)) {
+    const matches = [...line.matchAll(REFERENCE_PATTERN)];
+    const developReady = developReadyFlags(line, matches);
+    matches.forEach((match, index) => {
       add({
         repositoryFullName: match[1] ?? repositoryFullName,
         number: Number(match[2]),
         origin: false,
         explicit: true,
+        ...(developReady[index] ? { readyAt: "develop" as const } : {}),
       });
-    }
+    });
   }
 
   // 起点Issue（`## 関連`）も待つ相手として扱う。多くの手作業は起点の変更が本番へ出た後で
@@ -206,7 +254,13 @@ export function collectPrerequisiteReferences(issue: Issue, issues: Issue[]): Ma
   );
   if (!includeOrigin) return references;
 
-  return references.filter((reference) => {
+  // 公開が待っている手作業は、書き方によらずdevelopまでで足りる（#6370）
+  const publicationWaits = issue.body?.includes(PUBLICATION_MANUAL_TASK_MARKER_PREFIX) ?? false;
+  const resolved = publicationWaits
+    ? references.map((reference) => ({ ...reference, readyAt: "develop" as const }))
+    : references;
+
+  return resolved.filter((reference) => {
     if (reference.explicit) return true;
     const other = issues.find(
       (candidate) =>
@@ -392,12 +446,14 @@ export function describeIssueStage(
 }
 
 function fromIssue(reference: ManualStepReference, issue: Issue): ManualStepPrerequisite {
+  const described = describeIssueStage(issue);
   return {
     ...reference,
     kind: "issue" as const,
     title: issue.title,
     htmlUrl: issue.htmlUrl,
-    ...describeIssueStage(issue),
+    ...described,
+    satisfied: described.satisfied || (reference.readyAt === "develop" && described.stage === "develop"),
   };
 }
 
@@ -421,7 +477,12 @@ function fromPullRequest(
     if (pullRequest.baseRef === "develop") {
       const released = linkedIssue !== undefined && resolveProgressStatus(linkedIssue) === "done";
       if (!released) {
-        return { ...base, stage: "develop", label: "developへマージ済み・本番未反映", satisfied: false };
+        return {
+          ...base,
+          stage: "develop",
+          label: "developへマージ済み・本番未反映",
+          satisfied: reference.readyAt === "develop",
+        };
       }
     }
     return { ...base, stage: "merged", label: "マージ済み", satisfied: true };
