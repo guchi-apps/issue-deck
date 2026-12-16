@@ -468,7 +468,9 @@ describe("pickModelByJev", () => {
 // （#2756・https://github.com/anthropics/claude-code/issues/43235）。Haiku 5.5はauto modeに対応し、
 // 人が選んで起動する経路（#6315）と「おまかせ」が選んだ場合は同じ起動経路を通る
 // （docs/multi-agent/prompts-and-models.md「Haikuは起動専用のモデルとして選べる」）。
-// 古いCLIのホストでは拒否されうるため、判定は迷ったらsonnetへ倒す。
+// ただし過去の作業を使った比較でHaikuには不合格・難ありの結果があるため（同節「用途を絞る理由」）、
+// 選ぶのは簡単な作業に限り、判定は迷ったらsonnetへ倒す。これとは別に、古いCLIのホストでは
+// auto modeの書き込みが今も拒否されうる。
 describe("haikuの扱い（#6360）", () => {
   it("文言変更でもルールはhaikuへ倒さない", () => {
     expect(pickModelByRule(input({ title: "文言を直す", body: "ボタンの文言を変更する" })).model).toBe("sonnet");
