@@ -6,6 +6,11 @@
  * 詳細を開いて本文が埋め戻されたclosedの行にだけ後から出る、という食い違いを作らない。
  */
 
+import {
+  PUBLICATION_MANUAL_TASK_MARKER_PREFIX,
+  PUBLICATION_MANUAL_TASK_REUSED_MARKER,
+} from "@/lib/manual-step-prerequisites";
+
 export type ReleaseOriginKind = "post_release" | "fix" | "manual" | "deploy_recovery";
 
 export type ReleaseOrigin = {
@@ -49,7 +54,9 @@ export function resolveReleaseOrigin(body: string | null | undefined): ReleaseOr
   }
   // 新方式の公開フロー（`publish-flow/tasks.ts`）。公開前の手作業と、公開後の作業
   const publicationPr = number(/本番リリース \S+（PR #(\d+)）で起票しました/.exec(body));
-  if (body.includes("<!-- issue-deck:publication-manual:")) return { kind: "manual", releasePrNumber: publicationPr };
+  // 使い回した既存のIssueに足した目印は、公開が作ったIssueの印ではない（#6378）
+  const filedManual = body.replaceAll(PUBLICATION_MANUAL_TASK_REUSED_MARKER, "").includes(PUBLICATION_MANUAL_TASK_MARKER_PREFIX);
+  if (filedManual) return { kind: "manual", releasePrNumber: publicationPr };
   if (body.includes("<!-- issue-deck:publication-followup:")) return { kind: "post_release", releasePrNumber: publicationPr };
   // 本番デプロイの失敗から起案した復旧（`deployRecoverySeriesMarker`）
   if (body.includes("<!-- issue-deck-deploy-recovery-series:")) return { kind: "deploy_recovery", releasePrNumber: null };
