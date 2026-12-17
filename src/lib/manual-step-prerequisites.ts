@@ -56,6 +56,8 @@ export type ManualStepReference = {
  * 待つため、このIssueが同じ公開で運ばれるIssueのmain反映を待つと輪になる（#6370）。
  */
 export const PUBLICATION_MANUAL_TASK_MARKER_PREFIX = "<!-- issue-deck:publication-manual:";
+/** 公開が既存の手作業Issueを使い回すときに足す目印（`publish-flow/tasks.ts`）。起票元の印ではない */
+export const PUBLICATION_MANUAL_TASK_REUSED_MARKER = `${PUBLICATION_MANUAL_TASK_MARKER_PREFIX}reused -->`;
 
 /**
  * 参照先がどこまで進んだか。
@@ -128,9 +130,11 @@ const HEADING_PATTERN = /^#{2,3}\s/;
 const FENCE_PATTERN = /^\s*(`{3,}|~{3,})/;
 /** 2つの参照の間がこれだけなら、後ろの参照に書かれた条件を共有する（`#12、#13 がdevelopへマージ済み`） */
 const REFERENCE_SEPARATOR_PATTERN = /^[\s、,，・と&＆/]*$/;
-const DEVELOP_READY_PATTERN = /develop(?:ブランチ)?(?:へ|に)の?(?:マージ|入っ|取り込)/;
+const DEVELOP_READY_PATTERN = /develop\s*(?:ブランチ)?\s*(?:へ|に)の?(?:マージ|入っ|取り込)/;
 const MAIN_NOT_WAITED_PATTERN = /(?:main|本番)[^、。（）()]*待たな[^、。（）()]*/g;
 const MAIN_WAIT_PATTERN = /main|本番/;
+/** 条件を読む前に外す装飾。「`develop`へマージ」「**develop**へマージ」も同じ意味に読む（#6378） */
+const INLINE_MARKUP_PATTERN = /[`*]/g;
 
 /**
  * 1行の中の参照ごとに、「developへマージ済みで足りる」と書かれているかを返す（#6370）。
@@ -141,7 +145,9 @@ function developReadyFlags(line: string, matches: RegExpExecArray[]): boolean[] 
   const flags: boolean[] = new Array(matches.length).fill(false);
   for (let index = matches.length - 1; index >= 0; index -= 1) {
     const next = matches[index + 1];
-    const text = line.slice(matches[index].index + matches[index][0].length, next?.index);
+    const text = line
+      .slice(matches[index].index + matches[index][0].length, next?.index)
+      .replace(INLINE_MARKUP_PATTERN, "");
     flags[index] =
       next !== undefined && REFERENCE_SEPARATOR_PATTERN.test(text)
         ? flags[index + 1]
@@ -149,6 +155,33 @@ function developReadyFlags(line: string, matches: RegExpExecArray[]): boolean[] 
           !MAIN_WAIT_PATTERN.test(text.replace(MAIN_NOT_WAITED_PATTERN, ""));
   }
   return flags;
+}
+
+/** 参照ごとに、前提の行でmainか本番の反映を待つと書かれているかを返す（#6378） */
+function mainWaitFlags(line: string, matches: RegExpExecArray[]): boolean[] {
+  const flags: boolean[] = new Array(matches.length).fill(false);
+  for (let index = matches.length - 1; index >= 0; index -= 1) {
+    const next = matches[index + 1];
+    const text = line.slice(matches[index].index + matches[index][0].length, next?.index);
+    flags[index] =
+      next !== undefined && REFERENCE_SEPARATOR_PATTERN.test(text)
+        ? flags[index + 1]
+        : MAIN_WAIT_PATTERN.test(text.replace(MAIN_NOT_WAITED_PATTERN, ""));
+  }
+  return flags;
+}
+
+/** 前提の節でmainか本番の反映を待つと明記された参照（`owner/repo#123`） */
+function explicitMainWaitKeys(body: string | null, repositoryFullName: string): Set<string> {
+  const keys = new Set<string>();
+  for (const line of prerequisiteSectionLines(body)) {
+    const matches = [...line.matchAll(REFERENCE_PATTERN)];
+    const mainWait = mainWaitFlags(line, matches);
+    matches.forEach((match, index) => {
+      if (mainWait[index]) keys.add(`${match[1] ?? repositoryFullName}#${match[2]}`);
+    });
+  }
+  return keys;
 }
 
 /**
@@ -254,10 +287,20 @@ export function collectPrerequisiteReferences(issue: Issue, issues: Issue[]): Ma
   );
   if (!includeOrigin) return references;
 
-  // 公開が待っている手作業は、書き方によらずdevelopまでで足りる（#6370）
+  // 公開が待っている手作業は、何も書かれていなくてもdevelopまでで足りる（#6370）。ただし
+  // この公開で運ばれない別リポジトリの参照は上書きしない。使い回した既存のIssueは、人がmain・本番を
+  // 待つと書いた参照も上書きしない。公開が起票したものは、mainを待つと公開と待ち合うので上書きする（#6378）
   const publicationWaits = issue.body?.includes(PUBLICATION_MANUAL_TASK_MARKER_PREFIX) ?? false;
+  const mainWaits = issue.body?.includes(PUBLICATION_MANUAL_TASK_REUSED_MARKER)
+    ? explicitMainWaitKeys(issue.body, issue.repositoryFullName)
+    : new Set<string>();
   const resolved = publicationWaits
-    ? references.map((reference) => ({ ...reference, readyAt: "develop" as const }))
+    ? references.map((reference) =>
+        reference.repositoryFullName === issue.repositoryFullName &&
+        !mainWaits.has(`${reference.repositoryFullName}#${reference.number}`)
+          ? { ...reference, readyAt: "develop" as const }
+          : reference,
+      )
     : references;
 
   return resolved.filter((reference) => {

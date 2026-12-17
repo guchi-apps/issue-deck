@@ -540,6 +540,9 @@ describe("developへのマージで足りる前提（#6370）", () => {
     "#412 の実装PRがdevelopへマージ済み",
     "#412 がdevelopにマージされていること",
     "#412 の実装PRがdevelopへマージ済み（mainへの反映は待たない）",
+    "#412 の実装PRが`develop`へマージ済み",
+    "#412 の実装PRが `develop` へマージ済み",
+    "#412 が **develop** ブランチへマージ済み",
   ])("「%s」はdevelopまで進んでいれば実行できる（起点にも条件を引き継ぐ）", (line) => {
     const prerequisites = resolve(body(line));
     expect(prerequisites).toMatchObject([{ number: 412, origin: true, stage: "develop", satisfied: true }]);
@@ -593,6 +596,31 @@ describe("developへのマージで足りる前提（#6370）", () => {
     const text = `${body("なし")}\n<!-- issue-deck:publication-manual:0123456789abcdef -->\n`;
     expect(resolve(text)).toMatchObject([{ number: 412, origin: true, stage: "develop", satisfied: true }]);
     expect(resolve(body("なし"))).toMatchObject([{ number: 412, satisfied: false }]);
+  });
+
+  it("使い回した既存のIssueは、main・本番を待つと書かれた参照を待つ（#6378）", () => {
+    const marker = "<!-- issue-deck:publication-manual:reused -->";
+    for (const line of ["#412 がmainへ反映済み", "#412 が`develop`へマージされた後（本番で使うには`main`まで）"]) {
+      expect(resolve(`${body(line)}\n${marker}\n`)).toMatchObject([{ number: 412, satisfied: false }]);
+    }
+  });
+
+  it("公開が起票した手作業は、mainと書かれていても公開と待ち合わない（#6378）", () => {
+    const text = `${body("#412 がmainへ反映済み")}\n<!-- issue-deck:publication-manual:aa -->\n`;
+    expect(resolve(text)).toMatchObject([{ number: 412, satisfied: true }]);
+  });
+
+  it("公開の目印があっても、別リポジトリの参照はmainへの反映まで待つ（#6378）", () => {
+    const issue = manual(`${body("guchi-apps/vps#10")}\n<!-- issue-deck:publication-manual:aa -->\n`);
+    expect(
+      collectPrerequisiteReferences(issue, [origin, issue]).map((reference) => [
+        reference.repositoryFullName,
+        reference.readyAt,
+      ]),
+    ).toEqual([
+      ["guchi-apps/vps", undefined],
+      [REPO, "develop"],
+    ]);
   });
 
   it("一覧・左メニューの判定も一致する", () => {

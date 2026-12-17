@@ -33,6 +33,10 @@ describe("resolveReleaseOrigin", () => {
     });
   });
 
+  it("使い回した既存のIssueに足した目印では、公開が作ったIssueにしない（#6378）", () => {
+    expect(resolveReleaseOrigin("手順\n\n<!-- issue-deck:publication-manual:reused -->")).toBeNull();
+  });
+
   it("本番復旧と、由来の無い本文", () => {
     expect(resolveReleaseOrigin("<!-- issue-deck-deploy-recovery-series:s1 -->")).toEqual({ kind: "deploy_recovery", releasePrNumber: null });
     expect(resolveReleaseOrigin("普通のIssue。リリース候補 #3 について")).toBeNull();

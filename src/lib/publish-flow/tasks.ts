@@ -8,7 +8,10 @@ import type { Publication } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { createIssue, fetchIssue, updateIssue } from "@/lib/github/issues-api";
-import { PUBLICATION_MANUAL_TASK_MARKER_PREFIX } from "@/lib/manual-step-prerequisites";
+import {
+  PUBLICATION_MANUAL_TASK_MARKER_PREFIX,
+  PUBLICATION_MANUAL_TASK_REUSED_MARKER,
+} from "@/lib/manual-step-prerequisites";
 import type { ReportedTask } from "@/lib/publish-flow/fix-report";
 import { findRecentOpenIssueByMarker } from "@/lib/publish-flow/github";
 import { reviewFindingId } from "@/lib/release-review-result";
@@ -142,7 +145,7 @@ async function markAsPublicationTask(ctx: Context, issueNumber: number): Promise
     const body = issue.body ?? "";
     if (body.includes(PUBLICATION_MANUAL_TASK_MARKER_PREFIX)) return;
     await updateIssue(ctx.owner, ctx.repo, issueNumber, ctx.token, {
-      body: `${body}\n\n${PUBLICATION_MANUAL_TASK_MARKER_PREFIX}reused -->`,
+      body: `${body}\n\n${PUBLICATION_MANUAL_TASK_REUSED_MARKER}`,
     });
   } catch (error) {
     console.warn(`[publish-flow] 手作業Issue #${issueNumber} へ目印を足せませんでした`, error);
