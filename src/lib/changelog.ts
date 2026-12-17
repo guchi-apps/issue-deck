@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.155.4",
+    date: "2026-12-18",
+    changes: [
+      "公開の目印が付いた手作業Issueが正しく判定され、由来のバッジも正しく表示されるようになりました。",
+    ],
+  },
+  {
     version: "8.155.3",
     date: "2026-12-17",
     changes: [
