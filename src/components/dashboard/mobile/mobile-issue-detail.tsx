@@ -49,7 +49,6 @@ import { QuestionAnswerPanel } from "@/components/dashboard/question-answer-pane
 import { IssueSummaryDialog } from "@/components/dashboard/issue-summary-dialog";
 import { IssueBodyPending } from "@/components/dashboard/issue-body-pending";
 import { MarkdownBody } from "@/components/dashboard/markdown-body";
-import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileIssuePropertiesSection } from "@/components/dashboard/mobile/mobile-issue-properties-section";
 import { MobileIssueSummaryCard } from "@/components/dashboard/mobile/mobile-issue-summary-card";
 import { getRepoIssueSuggestions, MentionTextarea } from "@/components/dashboard/mention-textarea";
@@ -808,7 +807,8 @@ export function MobileIssueDetail({
     // 本文・コメントの中のclaude.aiリンクもプレビューへ差し替えるので、詳細の全体を包む（#2154）
     <ArtifactPreviewProvider artifacts={artifacts}>
     <div className="relative flex h-full flex-col overflow-hidden" {...swipeBackHandlers}>
-      <header className="flex shrink-0 items-center gap-3 border-b py-4 pr-2 pl-4">
+      {/* 設定の歯車はこの画面には置かない（#6374） */}
+      <header className="flex shrink-0 items-center gap-3 border-b px-4 py-4">
         <button
           type="button"
           onClick={onBack}
@@ -987,7 +987,6 @@ export function MobileIssueDetail({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <MobileSettingsButton />
       </header>
 
       {/* flex-1を外さない（#1664）。付けないと`flex: 0 1 auto`のまま＝この領域の高さが
