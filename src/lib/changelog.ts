@@ -42,6 +42,14 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.155.3",
+    date: "2026-12-17",
+    changes: [
+      "公開前の手作業が、起点Issueがmainに反映されるのを待ってしまい進まなくなる問題を修正しました。",
+      "Issue詳細のヘッダーから設定アイコンを外し、表示をすっきりさせました。",
+    ],
+  },
+  {
     version: "8.155.0",
     date: "2026-12-15",
     changes: [
