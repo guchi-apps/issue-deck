@@ -1,4 +1,4 @@
-import { API_CREDIT_MODEL_PREFIX, DEEPSEEK_MODEL_PREFIX, JEV_MODEL_PREFIX } from "@/lib/ai-model-pricing";
+import { API_CREDIT_MODEL_PREFIX, DEEPSEEK_MODEL_PREFIX, JEV_MODEL_CONDITIONS } from "@/lib/ai-model-pricing";
 import {
   type ClaudeApiFeature,
   type ClaudeApiUsageBucketSnapshot,
@@ -8,7 +8,7 @@ import {
 import { db } from "@/lib/db";
 
 /**
- * 後から合算する行（月次APIクレジットの`api-credit/`付き・DeepSeekの`deepseek-`・Jevの`jev`）だけ長く残す期間。
+ * 後から合算する行（月次APIクレジットの`api-credit/`付き・DeepSeekの`deepseek-`・Jevの`jev`・`jev-`）だけ長く残す期間。
  * `GET /api/api-credit/usage`（#5953）と`GET /api/deepseek/usage`（#6298）が月初からを合算し、
  * `/api/deepseek/usage`・`/api/typesafe/usage`が直近62日の日ごとの内訳を返すため（#6382）。
  * メモリへの復元は従来どおり直近7日ぶんだけ。
@@ -93,7 +93,7 @@ export async function flushBucketToDb(
                 OR: [
                   { model: { startsWith: API_CREDIT_MODEL_PREFIX } },
                   { model: { startsWith: DEEPSEEK_MODEL_PREFIX } },
-                  { model: { startsWith: JEV_MODEL_PREFIX } },
+                  ...JEV_MODEL_CONDITIONS,
                 ],
               },
             },

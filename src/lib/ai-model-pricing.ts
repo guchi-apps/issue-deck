@@ -82,8 +82,11 @@ export const API_CREDIT_MODEL_PREFIX = "api-credit/";
 /** DeepSeek APIのモデル名の接頭辞。使用額の集計と、使用量の記録を長く残す対象の判定に使う（#6298） */
 export const DEEPSEEK_MODEL_PREFIX = "deepseek-";
 
-/** TypeSafeのJevのモデル名の接頭辞（`jev`・`jev-1.13.0`など）。使用量の記録を長く残す対象の判定に使う（#6382） */
-export const JEV_MODEL_PREFIX = "jev";
+/**
+ * TypeSafeのJevの行（`jev`・`jev-1.13.0`など）を引くDBの条件。`jev`で始まるだけの別モデルは含めない（#6386）。
+ * 使用量の記録を長く残す対象の判定と、日ごとの内訳の読み出しに使う（#6382）
+ */
+export const JEV_MODEL_CONDITIONS = [{ model: "jev" }, { model: { startsWith: "jev-" } }];
 
 export function isApiCreditModel(model: string): boolean {
   return model.startsWith(API_CREDIT_MODEL_PREFIX);

@@ -1,4 +1,4 @@
-import { JEV_MODEL_PREFIX } from "@/lib/ai-model-pricing";
+import { JEV_MODEL_CONDITIONS } from "@/lib/ai-model-pricing";
 import {
   getClaudeApiUsageSummary,
   type ClaudeApiFeature,
@@ -121,7 +121,7 @@ export async function getTypeSafeTotalInputTokens(): Promise<number | undefined>
  * DBから読む。読めなければ`undefined`。
  */
 export async function getTypeSafeDailyUsage(now: Date = new Date()): Promise<TypeSafeDailyUsage | undefined> {
-  const where = { model: { startsWith: JEV_MODEL_PREFIX } };
+  const where = { OR: JEV_MODEL_CONDITIONS };
   try {
     const [rows, oldest] = await Promise.all([
       db.claudeApiUsageBucket.findMany({ where: { ...where, startedAt: { gte: dailyUsageStart(now) } } }),
