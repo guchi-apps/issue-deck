@@ -1,7 +1,7 @@
 import { DEEPSEEK_MODEL_PREFIX, estimateCostUsd } from "@/lib/ai-model-pricing";
-import { API_CREDIT_RETENTION_MS } from "@/lib/claude/api-usage-persistence";
 import { type DeepSeekBalanceResult, readDeepSeekBalance } from "@/lib/claude/deepseek";
 import { db } from "@/lib/db";
+import { buildDailyUsage, type DailyUsage, dailyUsageStart, usageRecordedSince } from "@/lib/usage-daily";
 
 /**
  * StatusHubへ渡すDeepSeekの残高と使用額（#6283）。
@@ -16,16 +16,20 @@ export type DeepSeekUsage = DeepSeekBalanceResult & {
   unpricedCalls: number;
   asOf: string;
   recordedSince: string | null;
+  dailyRecordedSince: string | null;
+  /** `since`に関係なく直近62日ぶん（#6382） */
+  daily: DailyUsage[];
 };
 
 const BUCKET_MS = 5 * 60_000;
 
 export async function getDeepSeekUsage(since: Date, now: Date = new Date()): Promise<DeepSeekUsage> {
   const where = { model: { startsWith: DEEPSEEK_MODEL_PREFIX } };
-  const [buckets, oldest, balance] = await Promise.all([
+  const [buckets, dailyBuckets, oldest, balance] = await Promise.all([
     db.claudeApiUsageBucket.findMany({
       where: { ...where, startedAt: { gte: new Date(Math.floor(since.getTime() / BUCKET_MS) * BUCKET_MS) } },
     }),
+    db.claudeApiUsageBucket.findMany({ where: { ...where, startedAt: { gte: dailyUsageStart(now) } } }),
     db.claudeApiUsageBucket.findFirst({ where, orderBy: { startedAt: "asc" }, select: { startedAt: true } }),
     readDeepSeekBalance(),
   ]);
@@ -40,6 +44,8 @@ export async function getDeepSeekUsage(since: Date, now: Date = new Date()): Pro
     else spentUsd += cost;
   }
 
+  const recordedSince = usageRecordedSince(oldest, now);
+
   return {
     ...balance,
     since: since.toISOString(),
@@ -47,9 +53,14 @@ export async function getDeepSeekUsage(since: Date, now: Date = new Date()): Pro
     calls,
     unpricedCalls,
     asOf: now.toISOString(),
-    // 古い行は保持期間で消える
-    recordedSince: oldest
-      ? new Date(Math.max(oldest.startedAt.getTime(), now.getTime() - API_CREDIT_RETENTION_MS)).toISOString()
-      : null,
+    recordedSince,
+    dailyRecordedSince: recordedSince,
+    daily: buildDailyUsage(dailyBuckets, (bucket) => ({
+      key: bucket.model,
+      label: bucket.model,
+      calls: bucket.calls,
+      inputTokens: bucket.inputTokens,
+      costUsd: estimateCostUsd(bucket.model, bucket),
+    })),
   };
 }

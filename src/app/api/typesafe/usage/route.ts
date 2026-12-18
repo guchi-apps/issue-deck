@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { authorizeTypeSafeUsage } from "@/lib/typesafe/usage-auth";
-import { getTypeSafeTotalInputTokens, getTypeSafeUsageSummary } from "@/lib/typesafe/usage";
+import {
+  getTypeSafeDailyUsage,
+  getTypeSafeTotalInputTokens,
+  getTypeSafeUsageSummary,
+} from "@/lib/typesafe/usage";
 
 /** ops-dashboardへ、Jevだけの実測呼出回数・入力トークン数を公開する。 */
 export async function GET(request: NextRequest) {
@@ -13,9 +17,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const totalInputTokens = await getTypeSafeTotalInputTokens();
+  const [totalInputTokens, daily] = await Promise.all([
+    getTypeSafeTotalInputTokens(),
+    getTypeSafeDailyUsage(),
+  ]);
   const summary = getTypeSafeUsageSummary();
-  return NextResponse.json(totalInputTokens === undefined ? summary : { ...summary, totalInputTokens }, {
-    headers: { "Cache-Control": "no-store" },
-  });
+  // DBから読めなかった項目は載せない
+  return NextResponse.json(
+    { ...summary, ...(totalInputTokens === undefined ? {} : { totalInputTokens }), ...daily },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

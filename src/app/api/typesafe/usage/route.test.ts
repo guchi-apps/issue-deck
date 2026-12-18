@@ -10,10 +10,12 @@ vi.mock("@/lib/db", () => ({
 
 const getTypeSafeUsageSummary = vi.fn();
 const getTypeSafeTotalInputTokens = vi.fn();
+const getTypeSafeDailyUsage = vi.fn();
 
 vi.mock("@/lib/typesafe/usage", () => ({
   getTypeSafeUsageSummary,
   getTypeSafeTotalInputTokens,
+  getTypeSafeDailyUsage,
 }));
 
 const { GET } = await import("./route");
@@ -57,20 +59,26 @@ describe("GET /api/typesafe/usage", () => {
     };
     getTypeSafeUsageSummary.mockReturnValue(usage);
     getTypeSafeTotalInputTokens.mockResolvedValue(12345);
+    const daily = {
+      dailyRecordedSince: "2026-01-01T00:00:00.000Z",
+      daily: [{ date: "2026-01-02", series: [{ key: "model_pick", label: "モデルの自動選択", calls: 1, inputTokens: 10 }] }],
+    };
+    getTypeSafeDailyUsage.mockResolvedValue(daily);
 
     const response = await GET(request("Bearer expected-token"));
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    await expect(response.json()).resolves.toEqual({ ...usage, totalInputTokens: 12345 });
+    await expect(response.json()).resolves.toEqual({ ...usage, ...daily, totalInputTokens: 12345 });
     expect(getTypeSafeUsageSummary).toHaveBeenCalledOnce();
   });
 
-  it("累計を読めないときはtotalInputTokensを載せずに返す", async () => {
+  it("DBから読めない項目は載せずに返す", async () => {
     vi.stubEnv("OPS_API_TOKEN", "expected-token");
     const usage = { last24h: { calls: 0, inputTokens: 0 }, last7d: { calls: 0, inputTokens: 0 }, features: [] };
     getTypeSafeUsageSummary.mockReturnValue(usage);
     getTypeSafeTotalInputTokens.mockResolvedValue(undefined);
+    getTypeSafeDailyUsage.mockResolvedValue(undefined);
 
     const response = await GET(request("Bearer expected-token"));
 

@@ -1,4 +1,4 @@
-import { API_CREDIT_MODEL_PREFIX, DEEPSEEK_MODEL_PREFIX } from "@/lib/ai-model-pricing";
+import { API_CREDIT_MODEL_PREFIX, DEEPSEEK_MODEL_PREFIX, JEV_MODEL_PREFIX } from "@/lib/ai-model-pricing";
 import {
   type ClaudeApiFeature,
   type ClaudeApiUsageBucketSnapshot,
@@ -8,8 +8,9 @@ import {
 import { db } from "@/lib/db";
 
 /**
- * 費用を後から合算する行（月次APIクレジットの`api-credit/`付きと、DeepSeekの`deepseek-`）だけ長く残す期間。
- * `GET /api/api-credit/usage`（#5953）と`GET /api/deepseek/usage`（#6298）が月初からを合算するため。
+ * 後から合算する行（月次APIクレジットの`api-credit/`付き・DeepSeekの`deepseek-`・Jevの`jev`）だけ長く残す期間。
+ * `GET /api/api-credit/usage`（#5953）と`GET /api/deepseek/usage`（#6298）が月初からを合算し、
+ * `/api/deepseek/usage`・`/api/typesafe/usage`が直近62日の日ごとの内訳を返すため（#6382）。
  * メモリへの復元は従来どおり直近7日ぶんだけ。
  */
 export const API_CREDIT_RETENTION_MS = 62 * 24 * 60 * 60_000;
@@ -50,7 +51,7 @@ export async function hydrateClaudeApiUsageFromDb(now: number = Date.now()): Pro
  * バケットの現在の中身をDBへupsertする。`onBucketUpdated`からfire-and-forgetで呼ばれる想定
  * （呼び出しのたびに走る）で、失敗してもアプリの動作へは影響させずconsole.errorのみに留める。
  * あわせて保持期間より古い行を削除し、テーブルの肥大化を防ぐ。
- * 月次APIクレジットとDeepSeekの行は`API_CREDIT_RETENTION_MS`まで残す。
+ * 月次APIクレジット・DeepSeek・Jevの行は`API_CREDIT_RETENTION_MS`まで残す。
  */
 export async function flushBucketToDb(
   bucket: ClaudeApiUsageBucketSnapshot,
@@ -92,6 +93,7 @@ export async function flushBucketToDb(
                 OR: [
                   { model: { startsWith: API_CREDIT_MODEL_PREFIX } },
                   { model: { startsWith: DEEPSEEK_MODEL_PREFIX } },
+                  { model: { startsWith: JEV_MODEL_PREFIX } },
                 ],
               },
             },
