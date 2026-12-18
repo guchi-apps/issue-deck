@@ -149,7 +149,7 @@ describe("flushBucketToDb", () => {
         OR: [
           {
             startedAt: { lt: new Date(NOW - USAGE_WINDOW_MS) },
-            NOT: { OR: [{ model: { startsWith: "api-credit/" } }, { model: { startsWith: "deepseek-" } }] },
+            NOT: { OR: [{ model: { startsWith: "api-credit/" } }, { model: { startsWith: "deepseek-" } }, { model: { startsWith: "jev" } }] },
           },
           { startedAt: { lt: new Date(NOW - API_CREDIT_RETENTION_MS) } },
         ],

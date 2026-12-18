@@ -108,7 +108,12 @@ SSEを返し、受け取ったリクエストを記録するもの）へ向け�
 
 `GET /api/deepseek/usage?since=<ISO 8601>`（`OPS_API_TOKEN`のBearer）が、残高（DeepSeekの
 `/user/balance`）と、`since`以降にissue-deckが記録した呼び出しの概算額を返す。DeepSeekには使用履歴の
-APIが無いため、使用額はissue-deckを通った分だけになる。記録は62日残る（他のモデルの行は7日で消える）。
+APIが無いため、使用額はissue-deckを通った分だけになる。記録は62日残る（Jevと月次APIクレジット以外の行は7日で消える）。
+
+`daily`は`since`に関係なく直近62日（日本時間の暦日・古い順）のモデル別の内訳で、`dailyRecordedSince`より
+前は記録が無い（#6382）。`inputTokens`は応答の`input_tokens`で、キャッシュ読み出し分は含まない
+（`costUsd`には含む）。`GET /api/typesafe/usage`も同じ形で、Jevの機能別の内訳を金額なしで返す
+（組み立ては`src/lib/usage-daily.ts`）。
 
 ## ローカルの実装セッション（#6289）
 
