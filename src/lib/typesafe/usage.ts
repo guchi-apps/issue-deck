@@ -1,10 +1,14 @@
+import { JEV_MODEL_PREFIX } from "@/lib/ai-model-pricing";
 import {
   getClaudeApiUsageSummary,
   type ClaudeApiFeature,
   type ClaudeApiTotals,
   type ClaudeApiUsageSummary,
 } from "@/lib/claude/api-usage";
+import { featureLabel } from "@/lib/claude/api-usage-totals";
 import { readCumulativeInputTokens } from "@/lib/claude/api-usage-persistence";
+import { db } from "@/lib/db";
+import { buildDailyUsage, type DailyUsage, dailyUsageStart, usageRecordedSince } from "@/lib/usage-daily";
 
 /** ops-dashboardへ公開するJevの使用量は、呼出回数と入力トークン数だけに限定する。 */
 export type TypeSafeUsageTotals = {
@@ -50,6 +54,11 @@ function addTotals(
   target.calls += source.calls;
   target.inputTokens += source.inputTokens;
 }
+
+export type TypeSafeDailyUsage = {
+  dailyRecordedSince: string | null;
+  daily: DailyUsage[];
+};
 
 /** TypeSafe System Oneの実体モデル名。Claude/OpenAIの同居するバケットを公開しないために使う。 */
 export function isJevModel(model: string): boolean {
@@ -105,4 +114,33 @@ export async function getTypeSafeTotalInputTokens(): Promise<number | undefined>
     if (isJevModel(model)) total += inputTokens;
   }
   return Number.isSafeInteger(total) && total >= 0 ? total : undefined;
+}
+
+/**
+ * 直近62日ぶんのJevの日ごと・機能ごとの内訳（#6382）。5分バケットのメモリは7日ぶんしか持たないので
+ * DBから読む。読めなければ`undefined`。
+ */
+export async function getTypeSafeDailyUsage(now: Date = new Date()): Promise<TypeSafeDailyUsage | undefined> {
+  const where = { model: { startsWith: JEV_MODEL_PREFIX } };
+  try {
+    const [rows, oldest] = await Promise.all([
+      db.claudeApiUsageBucket.findMany({ where: { ...where, startedAt: { gte: dailyUsageStart(now) } } }),
+      db.claudeApiUsageBucket.findFirst({ where, orderBy: { startedAt: "asc" }, select: { startedAt: true } }),
+    ]);
+    return {
+      dailyRecordedSince: usageRecordedSince(oldest, now),
+      daily: buildDailyUsage(
+        rows.filter((row) => isJevModel(row.model)),
+        (row) => ({
+          key: row.feature,
+          label: JEV_FEATURE_LABELS[row.feature as ClaudeApiFeature] ?? featureLabel(row.feature),
+          calls: row.calls,
+          inputTokens: row.inputTokens,
+        }),
+      ),
+    };
+  } catch (error) {
+    console.error("[typesafe/usage] failed to read daily usage", error);
+    return undefined;
+  }
 }
