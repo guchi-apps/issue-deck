@@ -104,7 +104,7 @@ describe("decideDevelopSyncAutoMerge（#4669・#5081）", () => {
     expect(decideDevelopSyncAutoMerge(ready({ reviewSettled: false }), main())).toMatchObject({ ok: false, waiting: true });
     expect(decideDevelopSyncAutoMerge(ready({ ciState: "failure" }), main())).toMatchObject({ ok: false, waiting: false });
     expect(decideDevelopSyncAutoMerge(ready({ mergeable: false }), main())).toMatchObject({ ok: false, waiting: false });
-    expect(decideDevelopSyncAutoMerge(ready({ labels: ["22.merge-confirm-required"] }), main())).toMatchObject({ ok: false, waiting: false });
+    expect(decideDevelopSyncAutoMerge(ready({ labels: ["00.check-user"] }), main())).toMatchObject({ ok: false, waiting: false });
     expect(decideDevelopSyncAutoMerge(ready({ headSha: "h".repeat(40) }), main())).toMatchObject({ ok: false, waiting: false });
     expect(decideDevelopSyncAutoMerge(ready({ mainSha: "c".repeat(40), headSha: "c".repeat(40) }), main())).toMatchObject({ ok: false, waiting: false });
   });

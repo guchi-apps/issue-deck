@@ -1134,8 +1134,6 @@ describe("StartImplementationDialog", () => {
       renderDialog({ includeDispatchTargets: true });
 
       expect(screen.queryByRole("checkbox", { name: /スクリーンショットが必要/ })).toBeNull();
-      expect(screen.queryByRole("checkbox", { name: /開発環境を起動/ })).toBeNull();
-      expect(screen.queryByRole("checkbox", { name: /マージ前に確認/ })).toBeNull();
     });
 
     it("新機能のIssueでは「計画を立案」にチェックが入った状態で開き、そのままラベルが付く", async () => {

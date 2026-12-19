@@ -416,7 +416,7 @@ CI失敗の判定では、ワークフロー名を`CI`に決め打ちせず「�
 だけで済む**ので、迷ったら付けない側へ倒してある。
 
 `auto-merge`ジョブは、止めた理由がレビューの「要修正」**だけ**で（機械的リスク判定に該当して
-いない＝`22.merge-confirm-required`・`.shared-context/`の混入・`strict`のカテゴリで止まって
+いない＝`.shared-context/`の混入・`strict`のカテゴリで止まって
 いない）、次をすべて満たすときに渡す。
 
 - 印がいまのheadに付いている
@@ -848,7 +848,7 @@ kurashio・yoteiflowの`ios-testflight.yml`が失敗したまま止まったと�
 - **重複させない。** 開始は失敗の組で一意、進行中はリポジトリごとに1本（`activeKey`）。巡回は
   `lastSweepAt`の条件付き更新で実行権を取る。修正Issueは本文のマーカーで探し直し、dispatchは
   `DispatchJob.activeKey`の二重起動防止に任せる（記録に失敗したやり直しでも増えない）
-- **停止**は以後の新しい修復を始めず、修正Issueへ`22.merge-confirm-required`を付けてdevelopへの
+- **停止**は以後の新しい修復を始めず、修正Issueへ`00.check-user`を付けてdevelopへの
   自動マージも止める。すでに動いている実装セッションやworkflowは取り消せないので、その旨を画面に出す
 - 人へ渡すときは修正Issueへコメントし、`00.check-user`＋`01.check-blocked`で通知する（状態が
   変わった1回だけ）

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  areIssueMergeChecksRunning,
   formatCheckUserListCount,
   isCheckUserWaitingForAgent,
+  isMergeCheckRunning,
   selectCheckUserRunningIssueIds,
 } from "@/lib/check-user-attention";
 import { AI_REVIEW_NONE } from "@/lib/github/check-rollup";
@@ -412,5 +414,50 @@ describe("formatCheckUserListCount", () => {
 
   it("保留中も実行中も無ければ今までどおりnull", () => {
     expect(formatCheckUserListCount(3, 0, 0)).toBeNull();
+  });
+});
+
+describe("isMergeCheckRunning（#6398）", () => {
+  const pendingJudgement = {
+    state: "pending" as const,
+    step: null,
+    runUrl: null,
+    aiReview: AI_REVIEW_NONE,
+  };
+
+  it("CI実行中・自動マージ判定中は実行中", () => {
+    expect(isMergeCheckRunning(makePullRequest({ ciState: "pending" }))).toBe(true);
+    expect(isMergeCheckRunning(makePullRequest({ mergeJudgement: pendingJudgement }))).toBe(true);
+  });
+
+  it("CIが失敗していれば、判定中でも実行中にしない", () => {
+    const pullRequest = makePullRequest({ ciState: "failure", mergeJudgement: pendingJudgement });
+    expect(isMergeCheckRunning(pullRequest)).toBe(false);
+  });
+
+  it("コンフリクトは実行中にしないが、自動解消中は実行中", () => {
+    const conflicted = { ciState: "pending" as const, mergeable: false };
+    expect(isMergeCheckRunning(makePullRequest(conflicted))).toBe(false);
+    const repairing = makePullRequest({
+      ...conflicted,
+      repairRun: { kind: "conflict" } as PullRequestSummary["repairRun"],
+    });
+    expect(isMergeCheckRunning(repairing)).toBe(true);
+  });
+
+  it("Issue詳細は、失敗したPRが1件でもあれば実行中にしない", () => {
+    const pr = {
+      state: "open" as const,
+      draft: false,
+      merged: false,
+      mergeable: null,
+      repairRun: null,
+      mergeJudgement: makePullRequest().mergeJudgement,
+    };
+    const labels = makeIssue().labels;
+    const running = { ...pr, ciStatus: "in_progress" as const };
+    expect(areIssueMergeChecksRunning(labels, [running])).toBe(true);
+    expect(areIssueMergeChecksRunning(labels, [running, { ...pr, ciStatus: "failure" }])).toBe(false);
+    expect(areIssueMergeChecksRunning([label("00.check-user")], [running])).toBe(false);
   });
 });

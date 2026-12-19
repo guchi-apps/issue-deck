@@ -35,6 +35,7 @@ import {
   IssueSubIssuesSection,
 } from "@/components/dashboard/issue-detail-layout";
 import { IssuePropertiesPanel } from "@/components/dashboard/issue-properties-panel";
+import { areIssueMergeChecksRunning } from "@/lib/check-user-attention";
 import {
   isAttentionCoveredByCheckUserBadge,
   resolveIssueDetailAttentionFromState,
@@ -612,7 +613,10 @@ export function IssueDetail({
   }
 
   const currentRepository = repositories.find((repo) => repo.fullName === issue.repositoryFullName);
-  const mergeApprovalPending = isMergeApprovalPending(issue, comments);
+  // CI・自動マージの判定中は、確認待ちの色・案内を出さない（#6398）。ラベルの操作は`issue`のまま
+  const mergeChecksRunning = areIssueMergeChecksRunning(issue.labels, pullRequests);
+  const stateLabels = mergeChecksRunning ? withoutCheckUserLabels(issue.labels) : issue.labels;
+  const mergeApprovalPending = !mergeChecksRunning && isMergeApprovalPending(issue, comments);
   // 「developへマージ」段の内訳（#2816）。取得済みの対応PRから導くだけなのでGitHub APIは
   // 増えない。**PRを待っている段でだけ**作る（`WorkflowStatusSteps`も同じ確かめ方をするが、
   // 材料を組み立てる手間そのものをここで省く）
@@ -627,7 +631,7 @@ export function IssueDetail({
     : null;
   // 自動マージされなかった理由（#1631）。マージ待ちのときしか描かないので、ここで常に
   // 解決しておいて上の対応PRセクションとコメント欄のマージ待ちカードへ同じ値を渡す
-  const mergeCheckReasons = resolveMergeCheckReasons(issue.labels, comments);
+  const mergeCheckReasons = resolveMergeCheckReasons(comments);
   // 質問Issueをワンボタンで終える導線の表示条件（#1770）。ヘッダーとコメント欄の下の
   // 2か所で同じ値を使い、片方だけ出る状態を作らない
   const canCloseQuestion = canCloseAskRepoQuestion(issue, comments);
@@ -843,7 +847,7 @@ export function IssueDetail({
   // 確認待ちのときに、次にどこの何を押せばよいかを上部から案内する（#1663）。行き先の判定に
   // マージ待ちかどうかと対応PRセクションの有無が要るため、解決はここで行う
   const checkUserGuidance = resolveCheckUserGuidance({
-    reason: checkUserReason(issue.labels),
+    reason: checkUserReason(stateLabels),
     placement: "status",
     sessionWaitingInput,
     // ローカルが担当しているIssueでは「内容がエージェントへ渡ります」と案内しない（#1903）
@@ -863,7 +867,7 @@ export function IssueDetail({
     attention !== null &&
     isAttentionCoveredByCheckUserBadge({
       attention,
-      badgeReason: planReviewJobCreating ? null : checkUserReason(issue.labels),
+      badgeReason: planReviewJobCreating ? null : checkUserReason(stateLabels),
       noticeShown: isCheckUserNoticeShownInStatus(checkUserGuidance),
     });
 
@@ -1117,6 +1121,7 @@ export function IssueDetail({
           <IssueDetailLayout
             title={
               <IssueDetailTitle
+                mergeChecksRunning={mergeChecksRunning}
                 issue={issue}
                 implementationAgent={
                   issueSession ? resolveIssueImplementationAgent(issueSession) : null
@@ -1136,6 +1141,7 @@ export function IssueDetail({
               )}
               {attention && !attentionCovered && <IssueAttentionLine attention={attention} className="rounded-lg border bg-card px-3 py-2 text-sm" />}
               <IssueStatusCard
+                mergeChecksRunning={mergeChecksRunning}
                 issue={issue}
                 onIssueUpdated={onIssueUpdated}
                 dispatch={dispatch}
@@ -1408,6 +1414,7 @@ export function IssueDetail({
                 <IssuePullRequestsSection
                   summary={pullRequestSummary}
                   mergeApprovalPending={mergeApprovalPending}
+                  mergeChecksRunning={mergeChecksRunning}
                   hasFailingPullRequest={hasFailingPullRequest}
                   mergeCheckReasons={mergeCheckReasons}
                   links={pullRequestLinks}
@@ -1415,7 +1422,7 @@ export function IssueDetail({
                 />
               ) : null
             }
-            promotePullRequests={mergeApprovalPending || hasFailingPullRequest}
+            promotePullRequests={mergeApprovalPending || mergeChecksRunning || hasFailingPullRequest}
             activity={
               <>
               <div>
@@ -1434,8 +1441,8 @@ export function IssueDetail({
                   onUpdate={handleUpdateComment}
                   onDelete={handleDeleteComment}
                   isUpdating={isCommentSubmitting}
-                  approvalPending={isApprovalPending(issue.labels)}
-                  checkUserReason={checkUserReason(issue.labels)}
+                  approvalPending={isApprovalPending(stateLabels)}
+                  checkUserReason={checkUserReason(stateLabels)}
                   localSessionNotice={
                     executionTarget.expectsActionsRun ? undefined : sessionWaitingInput ? (
                       <LocalSessionWaitingInputNotice

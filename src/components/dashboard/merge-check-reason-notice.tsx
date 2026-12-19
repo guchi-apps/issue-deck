@@ -20,7 +20,7 @@ function renderEmphasis(text: string) {
 
 /**
  * 理由の本文にはラベル名がバックティック付きで入り（ワークフローが書く
- * 「Issueに `22.merge-confirm-required` ラベルが付与されているため」など）、レビュー
+ * 「Issueに `00.check-user` が付与されているため」など）、レビュー
  * エージェントが自由文で書く二次判定には`**GitHub Actionsやデプロイ設定**: …`のように
  * 該当カテゴリの強調が入る（#2062）。そのまま描くと記号が生で出るため、この2つだけを解釈する。
  * **Markdown全体は解釈しない** — ここに来るのは箇条書き1行ぶんの文で、見出しやリンクは入らない。
@@ -45,7 +45,6 @@ export function InlineReasonText({ text }: { text: string }) {
 /** 理由の出所を表す1行。`unknown`は出所が無いので何も出さない */
 const SOURCE_LABEL: Record<MergeCheckReasons["source"], string | null> = {
   review: "自動レビューの判定",
-  label: "Issueのラベルから判定",
   unknown: null,
 };
 

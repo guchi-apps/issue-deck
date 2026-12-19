@@ -565,7 +565,9 @@ export function pullRequestsCountedAsCheckUser(
  * #1433がリリースボタンの「要操作」判定で取った倒し方と同じで、状態が取れないことを理由に
  * マージの導線まで消さない。
  */
-export function isMergeWaitingForChecks(pullRequest: PullRequestSummary): boolean {
+export function isMergeWaitingForChecks(
+  pullRequest: Pick<PullRequestSummary, "ciState" | "mergeJudgement">,
+): boolean {
   return pullRequest.ciState === "pending" || isMergeJudgementPending(pullRequest.mergeJudgement);
 }
 

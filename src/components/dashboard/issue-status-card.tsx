@@ -18,6 +18,7 @@ import { findDispatchJobForIssue } from "@/lib/dispatch/dispatch-job";
 import type { IssueExecutionTarget } from "@/lib/dispatch/issue-execution-target";
 import { describeDispatchJobWaitReason } from "@/lib/dispatch/queue-summary";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
+import { withoutCheckUserLabels } from "@/lib/github/approval-labels";
 import {
   isCheckUserNoticeShownInStatus,
   type CheckUserGuidance,
@@ -71,6 +72,8 @@ type IssueStatusCardProps = {
   pullRequestProgress?: IssuePullRequestProgress | null;
   /** 計画レビューを作成中か（#4160）。作成中は進捗ステッパーを確認待ちの橙にしない */
   planReviewCreating?: boolean;
+  /** マージ前のチェックが動いている間は確認待ちにしない（#6398） */
+  mergeChecksRunning?: boolean;
   /**
    * 「別のAIで続ける」（#3496）に必要な材料。**渡されたときだけ、導線を出す**（稼働中はセッション詳細、終了後は復旧メニュー）。
    *
@@ -108,6 +111,7 @@ export function IssueStatusCard({
   planningSkipped = false,
   pullRequestProgress = null,
   planReviewCreating = false,
+  mergeChecksRunning = false,
   handoff,
 }: IssueStatusCardProps) {
   // 「別のAIで続ける」を復旧メニューの項目から開くための状態（#3516）。終了したセッションだけが使う
@@ -163,7 +167,7 @@ export function IssueStatusCard({
           バッジが受け持つ（#6021） */}
       {hasSteps && (
         <WorkflowStatusSteps
-          labels={issue.labels}
+          labels={mergeChecksRunning ? withoutCheckUserLabels(issue.labels) : issue.labels}
           projectStatus={issue.projectStatus}
           executionTarget={executionTarget}
           showExecutionTarget={issueSession === null}

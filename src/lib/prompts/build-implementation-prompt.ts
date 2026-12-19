@@ -1,4 +1,4 @@
-import { ARTIFACT_REQUIRED_LABEL, PREVIEW_REQUIRED_LABEL } from "@/lib/github/start-implementation";
+import { ARTIFACT_REQUIRED_LABEL } from "@/lib/github/start-implementation";
 import { prPolicyInstructions } from "@/lib/prompts/pr-policy";
 import { GENERIC_IMPLEMENTATION_AGENT_TEMPLATE } from "@/lib/prompts/templates.generated";
 
@@ -143,16 +143,7 @@ function planCommentNote(repositoryFullName: string, issueNumber: number): strin
   ].join("");
 }
 
-function previewInstructions(labelNames: ReadonlySet<string>): string {
-  if (labelNames.has(PREVIEW_REQUIRED_LABEL)) {
-    return [
-      `このIssueには\`${PREVIEW_REQUIRED_LABEL}\`ラベルが付いています。実装・テストが完了したら、PRを作成する**前**に次の手順を行ってください。`,
-      "",
-      "1. 開発サーバーを起動し、実際の画面を確認する",
-      "2. 確認した画面・操作手順をユーザーに提示し、問題ないか明示的な承認を得る",
-      "3. 承認が得られてから初めてPRを作成する",
-    ].join("\n");
-  }
+function previewInstructions(): string {
   return [
     "画面に関わる変更を行った場合、PR本文の「確認方法」に次の情報を含めてください。",
     "",
@@ -168,7 +159,7 @@ function previewInstructions(labelNames: ReadonlySet<string>): string {
  *
  * **出すのは実装着手前**（#1540）。実装・テストが済んでから見せる形だと、見た目がNGだったときに
  * 実装がまるごとやり直しになる。アーティファクトの効きどころは「作る前に見た目を合意する」ことなので、
- * ゲートをPR作成前から実装着手前へ移した。実装後の見た目は`23.preview-required`（実物）が受け持つ。
+ * ゲートをPR作成前から実装着手前へ移した。実装後の見た目は開発サーバー（実物）が受け持つ。
  *
  * **画面デザインはPC・iPad（横）・スマホ（iPhone 15）の3画面を並べて出す**（#1632・#2460）。PCの見た目
  * だけを承認してもスマホ幅での崩れは実装後の実画面まで分からず、「作る前に見た目を合意する」効きどころが
@@ -217,7 +208,7 @@ function artifactInstructions(labelNames: ReadonlySet<string>): string {
       "- 承認の直後、コードを書く前に**最初と同じファイルパス**へそのHTMLを書き、登録コマンドを再実行してください。カードは計画を出し直した時点で先に差し替わっていますが、手元のHTMLファイルは古いままなので書き戻します。パスが同じなら同じURLのまま新しい見た目になり、計画コメントに残ったリンクもそのまま使えます。**パスが1文字でも違うとカードが2枚に増えます**",
       "- **見た目の直しだけを再承認させるゲートは足しません**（#1745）。直しは計画の「修正を送る」の1往復に相乗りさせ、承認は1回に保ちます",
       "- `21.plan-required`が付いていない場合は、アーティファクトの提示そのものが承認ゲートです。承認可否は`AskUserQuestion`で尋ね（フックが自動で`00.check-user`を付け、答えた時点で外れます。#1417）、URLはIssueコメントにも残してください",
-      "- 実装後にPR本文へURLを貼る必要はありません。出来上がった画面の確認は開発サーバー（`23.preview-required`）の役割です",
+      "- 実装後にPR本文へURLを貼る必要はありません。出来上がった画面の確認は開発サーバーの役割です",
       "- 登録したアーティファクトはIssueDeckのログインの内側にあり、外部へは公開されません",
       "- 開発サーバーのURLと違い、セッションが終了した後も残ります。スマホなど別端末からの確認に向きます",
       "- アーティファクトを作れるのはローカルセッションだけです（無人実行では作成できません）",
@@ -305,7 +296,7 @@ export function buildImplementationPrompt(params: {
     "{{PACKAGE_MANAGER}}": PROVIDED_BY_SESSION,
     "{{DEV_COMMAND}}": PROVIDED_BY_SESSION,
     "{{DEV_PORT}}": PROVIDED_BY_SESSION,
-    "{{PREVIEW_INSTRUCTIONS}}": previewInstructions(labelNames),
+    "{{PREVIEW_INSTRUCTIONS}}": previewInstructions(),
     "{{ARTIFACT_INSTRUCTIONS}}": artifactInstructions(labelNames),
     "{{PLAN_INSTRUCTIONS}}": planRequired ? PLAN_INSTRUCTIONS : PLAN_NOT_REQUIRED_INSTRUCTIONS,
     "{{PLAN_COMMENT_NOTE}}": planRequired ? planCommentNote(repositoryFullName, issueNumber) : "",

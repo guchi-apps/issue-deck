@@ -144,22 +144,12 @@ export function decideVersionStep(input: VersionStepInput): VersionStep {
   return expired ? { kind: "stop", reason: "版上げは成功しましたが、リリースブランチに版のコミットがありません" } : { kind: "wait" };
 }
 
-export type FinalStep = { kind: "merge" } | { kind: "wait" } | { kind: "stop"; reason: string } | { kind: "confirm"; reason: string };
+export type FinalStep = { kind: "merge" } | { kind: "wait" } | { kind: "stop"; reason: string };
 
-/** 最終確認はコンフリクトとCIだけ（#5712）。確認が要る変更は、確認が済むまでマージしない */
-export function decideFinalStep(input: {
-  results: readonly CheckResult[];
-  /** `22.merge-confirm-required`が付いた、まだ確認していないIssue番号 */
-  unconfirmed: readonly number[];
-}): FinalStep {
+/** 最終確認はコンフリクトとCIだけ（#5712） */
+export function decideFinalStep(input: { results: readonly CheckResult[] }): FinalStep {
   const verdict = summarizeChecks(input.results);
   if (verdict.kind !== "pass") return verdict;
-  if (input.unconfirmed.length > 0) {
-    return {
-      kind: "confirm",
-      reason: `マージ前の確認が必要な変更（22.merge-confirm-required）を含みます: ${input.unconfirmed.map((n) => `#${n}`).join("・")}`,
-    };
-  }
   return { kind: "merge" };
 }
 

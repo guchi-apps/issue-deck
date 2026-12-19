@@ -35,6 +35,7 @@ import {
   IssuePullRequestsSection,
   IssueSubIssuesSection,
 } from "@/components/dashboard/issue-detail-layout";
+import { areIssueMergeChecksRunning } from "@/lib/check-user-attention";
 import {
   isAttentionCoveredByCheckUserBadge,
   resolveIssueDetailAttentionFromState,
@@ -525,7 +526,20 @@ export function MobileIssueDetail({
   // この層でだけ判定できる
   const planningSkipped = isPlanningPhaseSkipped(issue, comments, isLoading);
   const { links: pullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(issue.repositoryFullName, issue.number, comments);
-  const mergeApprovalPending = isMergeApprovalPending(issue, comments);
+  const {
+    pullRequests,
+  } = useIssuePullRequests(
+    issue.repositoryFullName,
+    issue.number,
+    pullRequestLinks,
+    // PCの詳細と同じ条件（#2816）。PRを待っている段のあいだは取り直しを続け、CIと
+    // Claudeのレビューの進み具合が開いた時点で固まらないようにする
+    isMergeApprovalPending(issue, comments) || isPullRequestWaitingStatus(resolveProgressStatus(issue)),
+  );
+  // CI・自動マージの判定中は、確認待ちの色・案内を出さない（#6398）。ラベルの操作は`issue`のまま
+  const mergeChecksRunning = areIssueMergeChecksRunning(issue.labels, pullRequests);
+  const stateLabels = mergeChecksRunning ? withoutCheckUserLabels(issue.labels) : issue.labels;
+  const mergeApprovalPending = !mergeChecksRunning && isMergeApprovalPending(issue, comments);
   // 現在状態と次の操作（#4425）。一覧の行・PC詳細と同じ`resolveIssueAttention`の結果
   const attention = resolveIssueDetailAttentionFromState({
     issue,
@@ -539,7 +553,7 @@ export function MobileIssueDetail({
     reserved: nightlyRunMark !== null,
   });
   // 自動マージされなかった理由（#1631）。対応PR一覧とコメント欄のマージ待ちカードへ同じ値を渡す
-  const mergeCheckReasons = resolveMergeCheckReasons(issue.labels, comments);
+  const mergeCheckReasons = resolveMergeCheckReasons(comments);
   // 質問Issueをワンボタンで終える導線の表示条件（#1770）。⋯メニューとコメント欄の下の
   // 2か所で同じ値を使い、片方だけ出る状態を作らない
   const canCloseQuestion = canCloseAskRepoQuestion(issue, comments);
@@ -558,16 +572,6 @@ export function MobileIssueDetail({
         createdFindingIssues: buildCodeReviewFindingIssueIndex(issues, issue.repositoryFullName),
       }
     : null;
-  const {
-    pullRequests,
-  } = useIssuePullRequests(
-    issue.repositoryFullName,
-    issue.number,
-    pullRequestLinks,
-    // PCの詳細と同じ条件（#2816）。PRを待っている段のあいだは取り直しを続け、CIと
-    // Claudeのレビューの進み具合が開いた時点で固まらないようにする
-    mergeApprovalPending || isPullRequestWaitingStatus(resolveProgressStatus(issue)),
-  );
   // 「developへマージ」段の内訳（#2816）。PCの詳細と同じく、取得済みの対応PRから導くだけ
   const pullRequestProgress = isPullRequestWaitingStatus(resolveProgressStatus(issue))
     ? resolveIssuePullRequestProgress(pullRequests.map(toIssuePullRequestProgressSource))
@@ -592,7 +596,7 @@ export function MobileIssueDetail({
   const subIssueSummary = summarizeSubIssueProgress(subIssueRelations.children);
   // 確認待ちのときに、次にどこの何を押せばよいかを上部から案内する（#1663）。PCの詳細と同じ
   const checkUserGuidance = resolveCheckUserGuidance({
-    reason: checkUserReason(issue.labels),
+    reason: checkUserReason(stateLabels),
     placement: "status",
     sessionWaitingInput,
     // ローカルが担当しているIssueでは「内容がエージェントへ渡ります」と案内しない（#1903）
@@ -612,7 +616,7 @@ export function MobileIssueDetail({
     attention !== null &&
     isAttentionCoveredByCheckUserBadge({
       attention,
-      badgeReason: planReviewCreating ? null : checkUserReason(issue.labels),
+      badgeReason: planReviewCreating ? null : checkUserReason(stateLabels),
       noticeShown: isCheckUserNoticeShownInStatus(checkUserGuidance),
     });
 
@@ -1024,6 +1028,7 @@ export function MobileIssueDetail({
             {/* リポジトリ・タイトル・状態・進捗・担当者・コメント数・更新・ラベルを1枚へ畳む（#1646）。
                 以前はこれらが独立した6ブロックとして縦に並び、説明が初期表示から押し出されていた */}
             <MobileIssueSummaryCard
+              mergeChecksRunning={mergeChecksRunning}
               issue={issue}
               onSelectRepository={onSelectRepository}
               planReviewCreating={planReviewCreating}
@@ -1048,6 +1053,7 @@ export function MobileIssueDetail({
               />
             )}
             <IssueStatusCard
+              mergeChecksRunning={mergeChecksRunning}
               issue={issue}
               onIssueUpdated={onIssueUpdated}
               dispatch={dispatch}
@@ -1359,6 +1365,7 @@ export function MobileIssueDetail({
               <IssuePullRequestsSection
                 summary={pullRequestSummary}
                 mergeApprovalPending={mergeApprovalPending}
+                mergeChecksRunning={mergeChecksRunning}
                 hasFailingPullRequest={hasFailingPullRequest}
                 mergeCheckReasons={mergeCheckReasons}
                 links={pullRequestLinks}
@@ -1366,7 +1373,7 @@ export function MobileIssueDetail({
               />
             ) : null
           }
-          promotePullRequests={mergeApprovalPending || hasFailingPullRequest}
+          promotePullRequests={mergeApprovalPending || mergeChecksRunning || hasFailingPullRequest}
           activity={
             <>
             <div>
@@ -1383,8 +1390,8 @@ export function MobileIssueDetail({
                 onUpdate={handleUpdateComment}
                 onDelete={handleDeleteComment}
                 isUpdating={isCommentSubmitting}
-                approvalPending={isApprovalPending(issue.labels)}
-                checkUserReason={checkUserReason(issue.labels)}
+                approvalPending={isApprovalPending(stateLabels)}
+                checkUserReason={checkUserReason(stateLabels)}
                 localSessionNotice={
                   executionTarget.expectsActionsRun ? undefined : sessionWaitingInput ? (
                     <LocalSessionWaitingInputNotice

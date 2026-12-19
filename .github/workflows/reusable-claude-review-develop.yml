@@ -11,16 +11,14 @@ name: Reusable Claude Code Review (develop向けPR)
 #   目的(#810)だが、その付与を行うのは既にauto-mergeジョブだけ(#1406)なので、
 #   判定とレビューまで直列に並べる必要は無くなっている。ポーリングがタイムアウトした
 #   場合もジョブ自体は失敗させず後続へ進める(fail-open)
-# - risk-check: パスパターンによる機械的リスク判定、および対応Issueへの
-#   22.merge-confirm-required・23.preview-requiredラベル
-#   付与の有無を確認する(#94, #366)。**判定するだけで、00.check-userの付与と理由コメントの
+# - risk-check: パスパターンによる機械的リスク判定を行う(#94, #366)。**判定するだけで、00.check-userの付与と理由コメントの
 #   投稿は行わない**(#1406。実際に反映するのは最後のauto-mergeジョブ)。判定結果は
 #   risky・reasons・already-check-userの各outputで渡す。
 #   あわせて、後続のclaude-reviewを実行するかどうかのゲート判定(needs-review出力)も行う(#992)。
 #   **変更カテゴリ(パス・依存関係)でマージを止めるかどうかはmerge-policy入力で切り替わる**
 #   (#2775。relaxed=既定・止めない / strict=止める。既定の反転は#2790)。relaxedでも該当自体は検出し、
 #   needs-reviewの側にだけ反映するため、レビューの実行条件は変わらない。
-#   ラベルによる明示的指定と.shared-context/の混入は、relaxedでも従来どおり止める
+#   .shared-context/の混入は、relaxedでも従来どおり止める
 # - claude-review: Claude Codeによる意味的なレビュー・自動マージ不可カテゴリ判定。
 #   該当時は判定理由をissueにコメント投稿する(#94)。**00.check-userの付与はここでは
 #   行わない**(#2136)。理由コメントの末尾に
@@ -157,8 +155,7 @@ on:
           (自動マージ不可カテゴリのまま・人がマージする)をもう1回通るため、
           develop向けPRの側で毎回「確認待ち」の札を積む価値が薄い。
           カテゴリで止めたいリポジトリだけが caller に strict と書く(オプトアウト)。
-          relaxedでも、Issueのラベル(22.merge-confirm-required・23.preview-required)・
-          .shared-context/の混入・claude-reviewの意味的判定は
+          relaxedでも、.shared-context/の混入・claude-reviewの意味的判定は
           従来どおりマージを止める。**カテゴリ該当時にclaude-reviewを実行する条件は
           relaxedでも変わらない**(止めるのをやめるだけで、カテゴリ該当を理由にレビューは省かない)。
           例外はmerge-policyによらず、headがmainに含まれる公開後の同期PR(release-sync/*)で、
@@ -454,12 +451,6 @@ jobs:
           else
             ISSUE_LABELS="$(gh pr view "$PR_NUMBER" --json labels --jq '.labels[].name')"
             LABEL_HOLDER="PR"
-          fi
-          if echo "$ISSUE_LABELS" | grep -qx "22.merge-confirm-required"; then
-            add_reason "${LABEL_HOLDER}に \`22.merge-confirm-required\` ラベルが付与されているため（developへのマージ前に必ずユーザー確認を行う設定）"
-          fi
-          if echo "$ISSUE_LABELS" | grep -qx "23.preview-required"; then
-            add_reason "${LABEL_HOLDER}に \`23.preview-required\` ラベルが付与されているため（画面プレビュー確認のため、developへのマージ前に必ずユーザー確認を行う設定）"
           fi
 
           # ここでは判定するだけで、00.check-userの付与と理由コメントの投稿は行わない(#1406)。

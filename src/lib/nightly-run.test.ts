@@ -23,14 +23,8 @@ describe("resolveNightlyRunLabelRejection", () => {
       resolveNightlyRunLabelRejection([{ name: "21.plan-required" }], "NEXT_WINDOW"),
     ).toBeNull();
     expect(
-      resolveNightlyRunLabelRejection([{ name: "22.merge-confirm-required" }], "NEXT_WINDOW"),
-    ).toBeNull();
-    expect(
       resolveNightlyRunLabelRejection([{ name: "25.artifact-required" }], "NEXT_WINDOW"),
     ).toContain("デザインを提示");
-    expect(
-      resolveNightlyRunLabelRejection([{ name: "23.preview-required" }], "NEXT_WINDOW"),
-    ).toContain("開発環境を起動");
   });
 });
 

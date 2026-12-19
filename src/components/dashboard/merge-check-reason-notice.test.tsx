@@ -29,13 +29,13 @@ describe("MergeCheckReasonNotice", () => {
       <MergeCheckReasonNotice
         reasons={{
           source: "review",
-          items: ["Issueに `22.merge-confirm-required` ラベルが付与されているため"],
+          items: ["Issueに `00.check-user` ラベルが付与されているため"],
           postedAtLabel: null,
         }}
       />,
     );
     const code = container.querySelector("code");
-    expect(code?.textContent).toBe("22.merge-confirm-required");
+    expect(code?.textContent).toBe("00.check-user");
     expect(container.textContent).not.toContain("`");
   });
 
@@ -57,19 +57,6 @@ describe("MergeCheckReasonNotice", () => {
     expect(container.textContent).not.toContain("`");
   });
 
-  it("ラベル由来のときは投稿時刻を持たないので、出所だけを出す", () => {
-    render(
-      <MergeCheckReasonNotice
-        reasons={{
-          source: "label",
-          items: ["マージ前の確認が必要な設定（`22.merge-confirm-required`）が付いています"],
-          postedAtLabel: null,
-        }}
-      />,
-    );
-    expect(screen.getByText("Issueのラベルから判定")).not.toBeNull();
-  });
-
   it("出所が不明なときは出所の行を出さない", () => {
     render(
       <MergeCheckReasonNotice
@@ -81,7 +68,6 @@ describe("MergeCheckReasonNotice", () => {
       />,
     );
     expect(screen.queryByText("自動レビューの判定")).toBeNull();
-    expect(screen.queryByText("Issueのラベルから判定")).toBeNull();
     expect(
       screen.getByText("理由の記録が見つかりませんでした。PRのレビューコメントを確認してください。"),
     ).not.toBeNull();

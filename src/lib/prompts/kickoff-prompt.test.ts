@@ -123,8 +123,8 @@ describe("kickoff_prompt_summary", () => {
 describe("kickoff_prompt_options", () => {
   it("オプションのラベルだけを日本語名にして並べる", () => {
     expect(callShell("kickoff_prompt_options", "11.local, 21.plan-required, 50.feature")).toBe("計画を立案");
-    expect(callShell("kickoff_prompt_options", "23.preview-required, 21.plan-required")).toBe(
-      "計画を立案 / 開発環境を起動",
+    expect(callShell("kickoff_prompt_options", "25.artifact-required, 21.plan-required")).toBe(
+      "計画を立案 / デザインを提示",
     );
   });
 

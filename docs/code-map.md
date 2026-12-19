@@ -1607,12 +1607,17 @@ export function POST(request: NextRequest) {
   エージェントが止まるのを待たないため、develop向けPRを作った直後（`01.check-merge`＋CI実行中・
   自動マージ判定中）やサブPCのセッションが作業を続けている間も確認待ちとして数えられ、開いても
   押せる操作が無いのにオレンジの丸が点いていた。上のPR側（#2081）と同じ扱いをIssue側へ広げたもの。
-  - **判定材料は画面が既に持っているものだけ**——対応PRの`isMergeWaitingForChecks`（#2081と同じ関数）と、
+  - **判定材料は画面が既に持っているものだけ**——対応PRの`isMergeCheckRunning`（#2081の
+    `isMergeWaitingForChecks`から、CI失敗・コンフリクトを除いたもの。自動解消中のコンフリクトは実行中）と、
     セッションの`isSessionActivelyWorking`（一覧のバッジの回転と同じ関数。
     [`lib/workflow-badge-activity.ts`](../src/lib/workflow-badge-activity.ts)）。GitHub APIの消費は増えない。
   - **GitHub Actionsの実行そのものは見ていない。** `useIssuesWorkflowRunning`は確認待ちのIssueを
     最初からポーリング対象から外しているため、確認待ちの間はActions側の材料が無い。無人実行で
     確認待ちになる場面はPRを伴うものが大半で、そちらはPR側の材料で拾える。
+  - **実行中は色も付けない**（#6398）。一覧の行・Issue詳細は同じ`isMergeCheckRunning`を読み、
+    表示には確認待ちラベルを除いたもの（`withoutCheckUserLabels`）を渡す。「PRを確認」は通常の枠で残し、
+    ラベル操作・取り直しの条件には元の`issue.labels`を使う。PR詳細・ブランチ画面の
+    「ユーザーのマージが必要です」と自動マージの帯も実行中は灰色にする。
   - **一覧には今までどおり並べる**（PR側と違うのはここ）。差はヘッダーの`formatCheckUserListCount`
     （`2件・実行中1件`）で説明する。集合（`selectCheckUserRunningIssueIds`）は`IssueDeckShell`が
     1回だけ作り、左メニューの件数・一覧のヘッダー・ベル・確認待ちトーストへ配る——判定を
@@ -3704,7 +3709,7 @@ export function POST(request: NextRequest) {
   巡回の両方から呼ばれるが、**自分のマーカーを「記録あり」に数えるので投稿は1回**。
   `00.check-user`は付けない）。インストールトークンの取得は
   `lib/dispatch/installation-token.ts`に寄せてある。
-  `23.preview-required`のセッションは開発サーバーを`tailscale serve`でtailnetへ出し、そのURLも
+  開発サーバーを起動するセッションは開発サーバーを`tailscale serve`でtailnetへ出し、そのURLも
   同じ経路で報告する（#1265。**出すのはFQDNのみ。serveはHostヘッダーで振り分けるため生IPは404**）。
   かつては複数リポジトリ横断の質問（#1454。`kind`は`CROSS_REPO_QUESTION`）もこのキューで流していたが、
   #5051で撤去した。読み取り用のスナップショット（`scripts/lib/question-refs.sh`）は計画レビュー・

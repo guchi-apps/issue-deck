@@ -83,7 +83,6 @@ const DEPLOY_WORKFLOW_PATH = ".github/workflows/deploy.yml";
 const SWEEP_INTERVAL_MS = 30 * 1000;
 const LOG_EXCERPT_MAX_LENGTH = 3000;
 const CHECK_USER_LABELS = ["00.check-user", "01.check-blocked"];
-const MERGE_CONFIRM_LABEL = "22.merge-confirm-required";
 
 type SeriesRow = DeployRecoverySeries;
 
@@ -309,7 +308,7 @@ export async function beginDeployRecoveryRelease(params: {
  * 停止（#3998）。**以後この系列から新しい修復・マージ・デプロイを始めない。**
  *
  * 動いている実装セッションやworkflowは取り消せないので、画面にはその旨を出す。修正PRがdevelopへ
- * 自動マージされないよう修正Issueへ`22.merge-confirm-required`を付け、PRの自動修復系列も止める。
+ * 自動マージされないよう修正Issueへ`00.check-user`を付け、PRの自動修復系列も止める。
  */
 export async function stopDeployRecoverySeries(params: {
   repositoryFullName: string;
@@ -346,8 +345,8 @@ export async function stopDeployRecoverySeries(params: {
   }
   if (row.issueNumber !== null) {
     const [owner, repo] = splitFullName(row.repositoryFullName);
-    await addIssueLabels(owner, repo, row.issueNumber, params.token, [MERGE_CONFIRM_LABEL]).catch((error: unknown) => {
-      console.error("[stopDeployRecoverySeries] マージ前確認ラベルを付けられませんでした", row.id, error);
+    await addIssueLabels(owner, repo, row.issueNumber, params.token, CHECK_USER_LABELS).catch((error: unknown) => {
+      console.error("[stopDeployRecoverySeries] 確認待ちラベルを付けられませんでした", row.id, error);
     });
   }
   const updated = await db.deployRecoverySeries.findUnique({ where: { id: row.id } });

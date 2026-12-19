@@ -37,7 +37,7 @@ import { previewModeGuard } from "@/lib/preview-mode";
  * 積めない組み合わせはここで弾いて理由を返す（`POST /api/dispatch`と同じ考え方）。
  * オプションのラベル（`21.plan-required`等）は**呼び出し側（ダイアログ）が積む前に付ける**
  * （「実装を開始」と同じ順）。ここでは付いている実ラベルを見て、人が居ないと進まないもの
- * （`23.preview-required`・`25.artifact-required`）が付いていれば積ませない（G1の指摘1）。
+ * （`25.artifact-required`）が付いていれば積ませない（G1の指摘1）。
  * すでに`11.local`が付いているIssue（別セッションで着手済み）も同様に断る（#3366）。断らずに
  * 積むと、直後の巡回で`cancelManuallyStartedScheduledRuns`が「積んだ後に手動着手された」と
  * 誤認して黙って`CANCELED`にしてしまう。

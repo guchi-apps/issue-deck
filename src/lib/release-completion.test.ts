@@ -336,7 +336,7 @@ describe("decideCompletionMerge", () => {
   });
 
   it("人の確認を求めるラベル・コンフリクトでは止める", () => {
-    expect(decideCompletionMerge(merging, { ...base, pullRequest: { ...base.pullRequest!, labels: ["22.merge-confirm-required"] } })).toMatchObject({
+    expect(decideCompletionMerge(merging, { ...base, pullRequest: { ...base.pullRequest!, labels: ["00.check-user"] } })).toMatchObject({
       action: "stop",
       reason: "blocked_by_label",
     });
@@ -685,7 +685,7 @@ describe("公開承認（#4666）から始めた系列", () => {
     // 保護・必須チェック・人の確認ラベルは承認があっても迂回しない
     expect(decideCompletionMerge(merging, { ...observation, publishApprovalValid: true, ciState: "pending" })).toMatchObject({ action: "wait" });
     expect(
-      decideCompletionMerge(merging, { ...observation, publishApprovalValid: true, pullRequest: { ...observation.pullRequest!, labels: ["22.merge-confirm-required"] } }),
+      decideCompletionMerge(merging, { ...observation, publishApprovalValid: true, pullRequest: { ...observation.pullRequest!, labels: ["00.check-user"] } }),
     ).toMatchObject({ action: "stop", reason: "blocked_by_label" });
   });
 });

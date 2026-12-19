@@ -197,17 +197,6 @@ describe("merge-policy: relaxed（#2775）", () => {
     expect(result.reasons).toContain(".shared-context");
   });
 
-  it("`22.merge-confirm-required`が付いていれば従来どおり止める", () => {
-    const result = runRiskCheck({
-      mergePolicy: "relaxed",
-      changedFiles: "src/app/page.tsx",
-      labels: "51.improvement\n22.merge-confirm-required",
-    });
-
-    expect(result.risky).toBe("true");
-    expect(result.reasons).toContain("22.merge-confirm-required");
-  });
-
   it("どのカテゴリにも当たらない小さな差分は、従来どおりレビューもスキップする", () => {
     const result = runRiskCheck({ mergePolicy: "relaxed", changedFiles: "src/app/page.tsx" });
 

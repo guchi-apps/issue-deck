@@ -27,7 +27,7 @@ export function allowsMainMerge(scope: string): boolean {
 }
 
 /** 復旧PRに付いていたら自動マージしないラベル（人がマージ前に見るための既存の合図）。 */
-export const DEPLOY_RECOVERY_MAIN_MERGE_BLOCKING_LABELS = ["22.merge-confirm-required", "00.check-user"] as const;
+export const DEPLOY_RECOVERY_MAIN_MERGE_BLOCKING_LABELS = ["00.check-user"] as const;
 
 /** 復旧PRの変更ファイル数をこの件数以上で打ち切る（GitHubのAPIは300件までしか返さない）。 */
 export const DEPLOY_RECOVERY_PULL_FILES_LIMIT = 300;

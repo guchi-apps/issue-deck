@@ -240,8 +240,7 @@ async function autoMergeSyncPullRequest(ctx: Context, pr: DevelopSyncPullRequest
 
 /**
  * IssueDeck（GitHub App）が有効にしたGitHubのAuto-mergeを解除する（#5151）。**例外を投げない**。
- * #5146ではCIの実行中にAuto-mergeを有効にしていたが、有効化後に付いた確認ラベル（`00.check-user`・
- * `22.merge-confirm-required`）をWebhookで受けて即時に解除する経路が無く、次の巡回までにCIが通るとラベルを
+ * #5146ではCIの実行中にAuto-mergeを有効にしていたが、有効化後に付いた確認ラベル（`00.check-user`）をWebhookで受けて即時に解除する経路が無く、次の巡回までにCIが通るとラベルを
  * 無視してマージされるため、今は有効にしない。**既に有効になっているものを巡回が見つけたら、`ok`でない限り解除する**
  * （`ok`のときは巡回が直接マージする）。人が自分で有効にしたものは人の判断として残す
  */

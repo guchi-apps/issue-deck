@@ -106,7 +106,7 @@ issue-deck本体チェックアウトの`.env.local`だけから読むと、**�
 `ISSUE_SESSION_MAIN_CHECKOUT`・`ISSUE_SESSION_DEV_PORT`・`ISSUE_SESSION_PACKAGE_MANAGER`が渡る。
 **フックの失敗は警告に留めて起動を続ける**（フックが原因でセッションごと立たない方が困る）。
 
-## 開発サーバーは既定で起動しない（`23.preview-required`のときだけ起こす）
+## 開発サーバーは起動しない
 
 サブPCの実効RAMは13Giで、**リポジトリ数ぶんのdevサーバーを常駐させる前提が置けない。**
 実際#1523では、誰も見ていない開発サーバー9本が5〜6GiBを握ったままOOM Killerを招いている。
@@ -117,13 +117,8 @@ issue-deck本体チェックアウトの`.env.local`だけから読むと、**�
 Ryzen 5 PRO 4650G（6C/12T）へ載せ替え済みで、常駐の制約になっているのは載せ替えで変わらない
 メモリの方（#1791）。
 
-**ただし`23.preview-required`が付いている場合は起動する**（#1265）。あのラベルは「PR作成前に
-画面を確認する」ためのもので、起動していなければ確認そのものが成立しない。あわせて
-`tailscale serve`でtailnetへ出し、**スマホから開けるURL**をプロンプト・
-issue-deckの画面へ渡す（`localhost`のURLでは外出先から届かない）。
-
-実装は`run-issue-session.sh`の`ISSUE_DECK_DEV_SERVER`で、汎用ランチャーがラベルを見て
-`0`か`1`を渡す。issue-deck自身の経路（`start-issue.sh`）はこれまでどおり常に起動する。
+実装は`run-issue-session.sh`の`ISSUE_DECK_DEV_SERVER`で、汎用ランチャーは常に`0`を渡す。issue-deck自身の経路
+（`start-issue.sh`）は常に起動する。
 
 ## エージェントは受け口から渡ってくる（Claude Code / Codex）
 

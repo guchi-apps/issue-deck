@@ -19,7 +19,7 @@ guchi-apps配下の全リポジトリで共通利用するGitHubラベルの、*
 
 | 帯 | ラベル | 意味 |
 |---|---|---|
-| `00.`・`01.`・`11.`・`21.`〜`25.` | `00.check-user`・`01.check-*`・`11.local`・`21.plan-required`・`22.merge-confirm-required`・`23.preview-required`・`25.artifact-required` | 自動実行・確認フロー用（**名前・挙動とも不変**） |
+| `00.`・`01.`・`11.`・`21.`〜`25.` | `00.check-user`・`01.check-*`・`11.local`・`21.plan-required`・`25.artifact-required` | 自動実行・確認フロー用（**名前・挙動とも不変**） |
 | `30.`〜`49.` 問題・調査 | `30.bug`・`31.security`・`40.investigation`・`41.cannot-reproduce` | 不具合・セキュリティ・調査・再現待ち |
 | `50.`〜`59.` 機能変更 | `50.feature`・`51.improvement`・`52.performance`・`53.accessibility`・`54.data-migration`・`55.integration` | 追加・改善・性能・操作性・移行・外部連携 |
 | `60.`〜`69.` 保守・開発基盤 | `60.chore`・`61.ops`・`62.design`・`63.refactor`・`64.test`・`65.docs`・`66.dependencies` | 保守作業 |
