@@ -486,7 +486,15 @@ export function AiReviewStatusButton({
  * （`manual-step-panel.tsx`のコメント・`issue-pull-request-list.tsx`）。CI状態やAuto-mergeの
  * バッジと同じ灰色にすると、待っていれば片付く状態と区別が付かない。
  */
-export function UserMergeRequiredBadge() {
+export function UserMergeRequiredBadge({ checksRunning = false }: { checksRunning?: boolean }) {
+  // CI・判定の実行中は待つだけなので、確認待ちの色にしない（#6398）
+  if (checksRunning) {
+    return (
+      <span className="inline-flex w-fit items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-inset ring-border">
+        チェック後にユーザーのマージが必要です
+      </span>
+    );
+  }
   return (
     <span className="inline-flex w-fit items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-500 dark:text-amber-400">
       ユーザーのマージが必要です

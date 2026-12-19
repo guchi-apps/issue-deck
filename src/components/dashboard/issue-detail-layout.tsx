@@ -93,6 +93,7 @@ export function IssueDetailLayout({
 export function IssuePullRequestsSection({
   summary,
   mergeApprovalPending,
+  mergeChecksRunning = false,
   hasFailingPullRequest,
   mergeCheckReasons,
   links,
@@ -100,6 +101,8 @@ export function IssuePullRequestsSection({
 }: {
   summary: IssuePullRequestSummary;
   mergeApprovalPending: boolean;
+  /** マージ前のチェックが動いている（#6398）。色は付けず、開いたままにする */
+  mergeChecksRunning?: boolean;
   hasFailingPullRequest: boolean;
   mergeCheckReasons: MergeCheckReasons;
   links: ComponentProps<typeof IssuePullRequestList>["links"];
@@ -112,7 +115,7 @@ export function IssuePullRequestsSection({
       targetProps={checkUserTargetProps("pull-requests")}
       title={mergeApprovalPending ? "対応PR・マージ待ち" : "対応PR"}
       count={summary.total}
-      forceOpen={mergeApprovalPending || hasFailingPullRequest}
+      forceOpen={mergeApprovalPending || mergeChecksRunning || hasFailingPullRequest}
       tone={hasFailingPullRequest ? "danger" : mergeApprovalPending ? "attention" : "default"}
       summary={<IssuePullRequestStateCounts buckets={summary.buckets} />}
     >

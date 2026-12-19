@@ -14,7 +14,9 @@ import {
   type SessionQuestionRequestView,
 } from "@/lib/dispatch/session-question-request";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
-import { isApprovalPending } from "@/lib/github/approval-labels";
+import { checkUserReason, isApprovalPending } from "@/lib/github/approval-labels";
+import type { PullRequestCiStatus } from "@/lib/github/pull-request-ci";
+import { ciStateFromPullRequestCiStatus } from "@/lib/issue-pull-request-progress";
 import { isMergeWaitingForChecks } from "@/lib/pull-request-list";
 import { isSessionActivelyWorking } from "@/lib/workflow-badge-activity";
 import type { Issue } from "@/types/issue";
@@ -37,7 +39,7 @@ import type { PullRequestSummary } from "@/types/pull-request";
  * | 材料 | 実行中とみなす条件 |
  * |---|---|
  * | 計画・質問の待ち（#2238） | `WAITING`が1件でもあれば**実行中ではない**（他の材料より優先） |
- * | 対応PR（`linkedIssueNumber`） | `isMergeWaitingForChecks`（CI実行中・自動マージ判定中） |
+ * | 対応PR（`linkedIssueNumber`） | `isMergeCheckRunning`（CI実行中・自動マージ判定中。CI失敗・コンフリクトは除く） |
  * | 対応PRのコンフリクト自動解消（#4924） | `repairRun.kind === "conflict"`（解消中） |
  * | サブPCのセッション | `isSessionActivelyWorking`（`ALIVE`かつ入力待ち・未開始でなく、報告が新しい） |
  *
@@ -83,6 +85,49 @@ export type CheckUserAgentContext = {
   /** 現在時刻(epoch ms)。マウント前などで未取得(null)のときは報告の古さを見ない */
   now: number | null;
 };
+
+type MergeCheckSource = Pick<
+  PullRequestSummary,
+  "ciState" | "mergeJudgement" | "mergeable" | "repairRun"
+>;
+
+/** 失敗・コンフリクトで、待っていても解消しないか（自動解消中のコンフリクトは除く） */
+function isMergeBlocked(pullRequest: MergeCheckSource): boolean {
+  if (pullRequest.repairRun?.kind === "conflict") return false;
+  return pullRequest.ciState === "failure" || pullRequest.mergeable === false;
+}
+
+/**
+ * そのPRのマージ前のチェックがまだ動いていて、人が押せるものが無いか（#6398）。
+ * **件数（`isCheckUserWaitingForAgent`）と画面の色が同じ判定を読む。**
+ *
+ * `isMergeWaitingForChecks`はCI失敗もコンフリクトも除かないため、ここで先に除く——失敗したPRは
+ * 自動マージの判定が動いていても人の番。コンフリクトの自動解消中（#4924）は実行中に含める。
+ */
+export function isMergeCheckRunning(pullRequest: MergeCheckSource): boolean {
+  if (pullRequest.repairRun?.kind === "conflict") return true;
+  return !isMergeBlocked(pullRequest) && isMergeWaitingForChecks(pullRequest);
+}
+
+/**
+ * Issue詳細向け: マージ待ち（`01.check-merge`）で、対応PRのチェックがまだ動いているか（#6398）。
+ * 1件でも失敗・コンフリクトしたopenなPRがあれば、人の番として扱う。
+ */
+export function areIssueMergeChecksRunning(
+  labels: Issue["labels"],
+  pullRequests: readonly (Omit<MergeCheckSource, "ciState"> & {
+    ciStatus: PullRequestCiStatus | null;
+    state: "open" | "closed";
+    draft: boolean;
+    merged: boolean;
+  })[],
+): boolean {
+  if (checkUserReason(labels) !== "merge") return false;
+  const open = pullRequests
+    .filter((pr) => pr.state === "open" && !pr.draft && !pr.merged)
+    .map((pr) => ({ ...pr, ciState: ciStateFromPullRequestCiStatus(pr.ciStatus) }));
+  return open.some(isMergeCheckRunning) && !open.some(isMergeBlocked);
+}
 
 /**
  * そのIssueが、画面から答えられる待ち（計画の承認・質問の回答）を抱えているか（#2238）。
@@ -131,11 +176,10 @@ export function isCheckUserWaitingForAgent(
   // 画面から答えられる待ちがあるなら、セッションの様子によらず「人の番」（#2238）
   if (hasPendingSessionRequest(issue, context)) return false;
   const pullRequest = findLinkedPullRequest(context.pullRequests, issue);
-  if (pullRequest !== null && isMergeWaitingForChecks(pullRequest)) return true;
-  // 断念・フォールバックで確認待ちになった後に、コンフリクト解消が走り直している（#4924）。
-  // 解消できれば巡回（`clearResolvedConflictCheckUsers`）が確認待ちごと外すので、その間は人の番に
-  // しない。`repairRun`はサーバー側で`visibleRepairRun`済み（コンフリクトが消えたPRでは落ちている）
-  if (pullRequest?.repairRun?.kind === "conflict") return true;
+  // CI・自動マージの判定中と、コンフリクトの自動解消中（#4924。解消できれば巡回
+  // `clearResolvedConflictCheckUsers`が確認待ちごと外す）。CI失敗・コンフリクトは含めない（#6398）。
+  // `repairRun`はサーバー側で`visibleRepairRun`済み（コンフリクトが消えたPRでは落ちている）
+  if (pullRequest !== null && isMergeCheckRunning(pullRequest)) return true;
   const session = findSessionForIssue(context.sessions, issue.repositoryFullName, issue.number);
   return isSessionActivelyWorking(session, context.now);
 }

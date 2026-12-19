@@ -87,6 +87,7 @@ export function IssueDetailTitle({
   implementationAgent,
   checkUserGuidance = null,
   planReviewCreating = false,
+  mergeChecksRunning = false,
 }: {
   issue: Issue;
   implementationAgent: IssueImplementationAgent | null;
@@ -94,6 +95,8 @@ export function IssueDetailTitle({
   checkUserGuidance?: CheckUserGuidance | null;
   /** 計画レビュー待ちのあいだは確認待ちのバッジを出さない（#4304） */
   planReviewCreating?: boolean;
+  /** マージ前のチェックが動いている間は確認待ちにしない（#6398） */
+  mergeChecksRunning?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -104,7 +107,7 @@ export function IssueDetailTitle({
         <Badge variant={issue.state === "open" ? "default" : "secondary"}>
           {issue.state === "open" ? "Open" : closedStateLabel(issue.stateReason)}
         </Badge>
-        {isApprovalPending(issue.labels) && !planReviewCreating && (
+        {isApprovalPending(issue.labels) && !planReviewCreating && !mergeChecksRunning && (
           <CheckUserBadge labels={issue.labels} guidance={checkUserGuidance} />
         )}
         {implementationAgent && <IssueAgentBadge agent={implementationAgent} />}

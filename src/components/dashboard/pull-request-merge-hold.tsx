@@ -1,3 +1,5 @@
+import { isMergeCheckRunning } from "@/lib/check-user-attention";
+import { developSyncDisplayState } from "@/lib/develop-sync-display";
 import { cn } from "@/lib/utils";
 import {
   deriveAutoMergeOutlook,
@@ -65,13 +67,22 @@ const OUTLOOK_MARK: Record<AutoMergeOutlookKind, string> = {
  * 自動マージされるかの帯（#4952）。「予約済み／予定／されません／対象外」を、色に頼らず記号と見出しで出す。
  * 対象外の画面（closed・draft・develop以外へのPR）では何も出さない。
  */
-export function AutoMergeOutlookNotice({ outlook, className }: { outlook: AutoMergeOutlook | null; className?: string }) {
+export function AutoMergeOutlookNotice({
+  outlook,
+  checksRunning = false,
+  className,
+}: {
+  outlook: AutoMergeOutlook | null;
+  /** CI・判定の実行中は、「されません」でも確認待ちの色にしない（#6398） */
+  checksRunning?: boolean;
+  className?: string;
+}) {
   if (!outlook) return null;
   return (
     <p
       data-testid="merge-hold"
       data-outlook={outlook.kind}
-      className={cn("flex min-w-0 items-start gap-2 rounded-md border px-2 py-1 text-xs", OUTLOOK_CLASS[outlook.kind], className)}
+      className={cn("flex min-w-0 items-start gap-2 rounded-md border px-2 py-1 text-xs", OUTLOOK_CLASS[checksRunning && outlook.kind === "manual" ? "excluded" : outlook.kind], className)}
     >
       <span className="shrink-0 font-semibold whitespace-nowrap">
         <span aria-hidden="true">{OUTLOOK_MARK[outlook.kind]}</span> 自動マージ {outlook.label}
@@ -88,5 +99,12 @@ export function PullRequestMergeHoldNotice({
   pullRequest: PullRequestSummary;
   className?: string;
 }) {
-  return <AutoMergeOutlookNotice outlook={deriveAutoMergeOutlook(pullRequest)} className={className} />;
+  return (
+    <AutoMergeOutlookNotice
+      outlook={deriveAutoMergeOutlook(pullRequest)}
+      // 60分を超えたdevelop同期PRは、CIの状態によらず要確認のまま（#5799）
+      checksRunning={isMergeCheckRunning(pullRequest) && developSyncDisplayState(pullRequest) !== "stale"}
+      className={className}
+    />
+  );
 }

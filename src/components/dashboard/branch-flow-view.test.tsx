@@ -1691,7 +1691,8 @@ describe("BranchFlowView", () => {
       renderFlow({ pullRequests: [userMergePullRequest({ ciState: "pending" })] });
 
       ensureRepositoryOpen();
-      expect(screen.getByText("ユーザーのマージが必要です")).toBeTruthy();
+      // 実行中は確認待ちの色にせず、文言も「チェック後に」と言う（#6398）
+      expect(screen.getByText("チェック後にユーザーのマージが必要です")).toBeTruthy();
       expect(screen.queryByText("マージする")).toBeNull();
     });
 

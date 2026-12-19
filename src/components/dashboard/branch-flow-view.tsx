@@ -15,6 +15,7 @@ import {
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { useHistoryNavigation } from "@/hooks/use-history-navigation";
+import { isMergeCheckRunning } from "@/lib/check-user-attention";
 import { PUBLISH_SCREEN_FOCUS_PARAM } from "@/lib/publish-flow/branch";
 import { isReleaseCandidateHeadRef, isLegacyReleaseCandidateHeadRef, rcSequenceOf } from "@/lib/release-branch";
 import { decidePublishForPullRequest, ReleasePublishAction } from "@/components/dashboard/release-publish-action";
@@ -878,7 +879,7 @@ function PullRequestLine({
       )}
       {/* ボタンだけを置くと「なぜ自動で入らないのか」が分からないので、理由のバッジも添える。
           コンフリクト等でボタンを出せない場合もバッジは出す——押せないこととは別の事実 */}
-      {userMerge && <UserMergeRequiredBadge />}
+      {userMerge && <UserMergeRequiredBadge checksRunning={isMergeCheckRunning(pullRequest)} />}
       {canMerge && (
         <PullRequestMergeButton
           pullRequest={pullRequest}
