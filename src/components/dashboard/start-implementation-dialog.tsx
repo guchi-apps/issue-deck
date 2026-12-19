@@ -149,16 +149,9 @@ function describeNextWindowTarget(
   return `いまの5時間枠の残りが${lead}を切ってから${where}で起動します（いまは起動しません）。${tail}`;
 }
 
-/** 「実装を開始」ダイアログに出さないオプション（#5291） */
-const HIDDEN_OPTION_KEYS: readonly StartImplementationOptionKey[] = [
-  "mergeConfirmRequired",
-  "previewRequired",
-];
-
 /** 予約実行では選べないオプション（承認・確認を待つ人がいない）。判定の正は`NIGHTLY_RUN_BLOCKING_LABELS` */
 const NIGHTLY_UNAVAILABLE_OPTION_KEYS: readonly StartImplementationOptionKey[] = [
   "artifactRequired",
-  "previewRequired",
 ];
 
 /**
@@ -587,7 +580,7 @@ export function StartImplementationDialog({
   const nightlyHost =
     dispatch.hosts.find((host) => host.repositories.includes(issue.repositoryFullName))?.name ?? null;
   /**
-   * 次枠実行へ積めない理由。**Issueの実ラベルで判定する**（G1の指摘1）。`23.preview-required`・
+   * 次枠実行へ積めない理由。**Issueの実ラベルで判定する**（G1の指摘1）。
    * `25.artifact-required`は承認・確認を待つ人がいないと進まないので、付いているうちは積ませない。
    *
    * ただし**チェックを外して外れる予定のラベルは、外れた後の状態で判定する**
@@ -757,12 +750,6 @@ export function StartImplementationDialog({
     isAutoPick: !usesDeepSeek && modelChoice === AUTO_PICK,
     effectiveModel,
   });
-  // 「マージ前に確認」「開発環境を起動」は画面から外した（#5291）。ラベル定義と、既にラベルが付いている
-  // Issueの状態（オプションの初期値）は残す
-  const visibleOptions = START_IMPLEMENTATION_OPTIONS.filter(
-    (option) => !HIDDEN_OPTION_KEYS.includes(option.key),
-  );
-
   /**
    * 実行先のタイル（#1623）。**選べない理由の判定と文言は従来どおりAPI側と同じものを使う。**
    * 出す場所がタイルの中からグリッドの下へ移っただけで、内容は変えていない。
@@ -846,7 +833,7 @@ export function StartImplementationDialog({
    * OFFなら選べない理由を出す。
    */
   const optionHints = isScheduledTarget
-    ? visibleOptions
+    ? START_IMPLEMENTATION_OPTIONS
         .filter((option) => NIGHTLY_UNAVAILABLE_OPTION_KEYS.includes(option.key))
         .map((option) => ({
           key: option.key,
@@ -1282,7 +1269,7 @@ export function StartImplementationDialog({
             <div className="flex flex-col gap-2">
               <p className="text-sm font-medium">オプション</p>
               <div className="grid grid-cols-2 gap-2">
-                {visibleOptions.map((option) => {
+                {START_IMPLEMENTATION_OPTIONS.map((option) => {
                   // 予約実行では承認・確認を待つ人がいないものを選ばせない（#2995）。
                   // **既に付いているものは外せるよう、チェック済みなら塞がない**
                   const nightlyUnavailable =

@@ -481,7 +481,8 @@ async function resolvePullRequestStopCause(params: {
 
 /** リリースPR（develop→main）はIssueの判定と無関係に、常にユーザーがマージする */
 const RELEASE_MERGE_REASON: MergeCheckReasons = {
-  source: "label",
+  // 固定文で出所が無いので、出所の行を出さない
+  source: "unknown",
   items: ["develop→mainのリリースPRは、自動マージ不可カテゴリとして常にユーザーがマージします"],
   postedAtLabel: null,
 };
@@ -495,14 +496,7 @@ async function resolveUserMergeReasons(params: {
   token: string;
 }): Promise<MergeCheckReasons> {
   if (params.kind === "release") return RELEASE_MERGE_REASON;
-  if (params.linkedIssueNumber === null) return resolveMergeCheckReasons([], []);
-  const [issue, rawComments] = await Promise.all([
-    db.issue.findFirst({
-      where: { repositoryId: params.repositoryId, number: params.linkedIssueNumber },
-      select: { labels: { select: { name: true } } },
-    }),
-    fetchCommentsForIssue(params.owner, params.repo, params.linkedIssueNumber, params.token),
-  ]);
-  const labels = (issue?.labels ?? []).map((label) => ({ name: label.name, color: "", description: null }));
-  return resolveMergeCheckReasons(labels, rawComments.map(mapComment));
+  if (params.linkedIssueNumber === null) return resolveMergeCheckReasons([]);
+  const rawComments = await fetchCommentsForIssue(params.owner, params.repo, params.linkedIssueNumber, params.token);
+  return resolveMergeCheckReasons(rawComments.map(mapComment));
 }

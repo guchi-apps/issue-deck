@@ -159,7 +159,7 @@ gh issue list --repo guchi-apps/vps --state open --search "aide-bot" --json numb
 - **計画の承認。** 計画のレビューは根拠付きの指摘と承認可否の推奨までとし、承認コメントの投稿は人が行う
 - **権限の恒久的な拡大**（承認プロンプトの「今後聞かない」を選ばせない）
 - **見覚えのないプロンプト・想定外の画面への応答。** 必ず人へ引き上げる
-- **developへのマージ操作。** developへの自動マージ自体は許可するが、マージ操作を持つのはレビュー・統合エージェント（と`claude-review-develop.yml`）だけにする。2か所に置くと自動マージ不可カテゴリと`22.merge-confirm-required`の判定を両方で守り続ける必要が生まれ、片方が緩んだ時点でそこが単独の穴になる
+- **developへのマージ操作。** developへの自動マージ自体は許可するが、マージ操作を持つのはレビュー・統合エージェント（と`claude-review-develop.yml`）だけにする。2か所に置くと自動マージ不可カテゴリと`00.check-user`の判定を両方で守り続ける必要が生まれ、片方が緩んだ時点でそこが単独の穴になる
 
 ### 実装前の計画フェーズ（`21.plan-required`ラベル）
 
@@ -184,7 +184,7 @@ gh issue list --repo guchi-apps/vps --state open --search "aide-bot" --json numb
 - **次枠実行**はClaudeのプラン枠で決まる窓（既定OFF）。**いまの5時間枠の残りが既定60分を切ってから、既定10分おきに1件ずつ**起動する。5時間枠は時計の境界ではなく**最初のリクエストで始まる**ので、終わり際に起こすと枠の使い残しを消費しつつ、セッションが枠をまたいで走り、**次の枠のカウントがそこから始まる**（使われないまま消える枠が減る）。枠が動いていないときは待たずに起動する。**5時間枠・週間枠の残りが設定した下限（既定は制限なし）を下回っている間は起動を見送る**（#3100。予定は残り、上回れば再開する。判定は同じ純関数）
 - **枠の状況を取れるのはAPIのレスポンスヘッダだけ**（`src/lib/claude/usage.ts`）。Claude Codeの転記JSONLには使用率もリセット時刻も入っていない。取得は最小の推論リクエスト1本で、**送信そのものが5時間枠を開始する**ため、**次枠実行としては、予定が1件も無いとき・OFFのときは呼ばない**。例外は下の「5時間枠を開けておく」で、ONかつ時間帯の中で枠が止まっているときだけ**意図して1本送る**（画面のメーターはその設定の都合だけでは送信せず、最後に見た値を読む）
 - **承認・回答を代わりに押す経路は作らない。** 「計画を立案」のIssueは計画の投稿で止まり、人が承認する（上の「監視・計画レビューを行う実行体の禁止事項」と同じ線）
-- **人が居ないと進まないオプション（`23.preview-required`・`25.artifact-required`）が付いたIssueは積めない。** 判定は積む時点と起動する時点の両方で、Issueの実ラベルを見る（起動が深夜になるか昼になるかを積む時点では決められないため）
+- **人が居ないと進まないオプション（`25.artifact-required`）が付いたIssueは積めない。** 判定は積む時点と起動する時点の両方で、Issueの実ラベルを見る（起動が深夜になるか昼になるかを積む時点では決められないため）
 - **確認待ちPushは止めない**（昼に起動することがあり、伏せる理由が無い）
 - **5時間枠を開けておく**（#3032・既定OFF）: 同じ画面の設定で、指定した時間帯（既定7:00〜23:00）のあいだ枠が止まっていれば、pollerの巡回ついでに最小の探りを1本送って枠を開ける。作業前に枠を始めておくとリセットが早く来る（週間枠の総量は増えない）。**枠が動いている間は送らない**（最後に見たリセット時刻を過ぎるまで待つ）。判定は`src/lib/claude-window-keepalive.ts`
 
@@ -281,7 +281,7 @@ Issueコメントとして投稿し、「なぜエージェントが実行でき
 
 - 書くのは**待つ側だけ**でよい。待たれる側のIssue詳細には「このIssueの完了を待っているIssue」が自動で出る
 - 画面に出るのはIssue詳細の「実施順序」セクションと、Issue一覧の行の印（前提待ちなら橙の時計）
-- **自動マージは止まらない。** マージ前に人の確認を挟みたい場合は`22.merge-confirm-required`を併用する
+- **自動マージは止まらない。** マージ前に人の確認を挟みたい場合は`00.check-user`を付ける
 
 詳細は[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「実施順序は`## 前提条件`に書く」を参照。
 
@@ -304,14 +304,13 @@ Issueコメントとして投稿し、「なぜエージェントが実行でき
 
 `relaxed`でもdevelop向けPRのマージが止まるのは次のとおり。
 
-- Issueに`22.merge-confirm-required`・`23.preview-required`のいずれかが付いている
 - `.shared-context/`（共有知識リポジトリのcheckout先）が差分に混入している
 - Claudeの自動レビューが「実際に直すべき問題がある」と判定した
 - Claudeが走っていない`.github/workflows/**`変更PRで、代わりのCodexレビューが`lgtm`を出せなかった（`workflow-change-policy: confirm`。#4144・#4149）
 - `claude-review`・`auto-merge`ジョブ自体が失敗した（フォールバックが`00.check-user`を付ける）
 - ブランチ名が`issue-<番号>`でない（対応Issueを持たない）PRで、自動レビューの`lgtm`が得られなかった（#4952。確認ラベルはPR自身から読み、止めたときはPRへ`00.check-user`を付ける。`release-sync/`などのシステムブランチは専用の経路がマージするため対象外。一覧の正は`src/lib/system-branch.ts`。詳細は[docs/supported-repositories.md](docs/supported-repositories.md)「対応Issueを持たないPRも自動マージする」）
 
-**`relaxed`は「レビューを省く」ことではない。** カテゴリに該当したPRでは従来どおりClaudeの自動レビューが走り、止めるかどうかだけがレビューの判定に委ねられる（例外は、headが`main`に含まれる公開後の同期PR`release-sync/*`で、公開済みの内容を戻すだけなのでレビューしない。#5902）。したがって、マージ前に必ず自分の目で通したい変更には`22.merge-confirm-required`を明示的に付ける（詳細は[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「developへのマージ前確認要否をIssueラベルでトグルする」参照）。
+**`relaxed`は「レビューを省く」ことではない。** カテゴリに該当したPRでは従来どおりClaudeの自動レビューが走り、止めるかどうかだけがレビューの判定に委ねられる（例外は、headが`main`に含まれる公開後の同期PR`release-sync/*`で、公開済みの内容を戻すだけなのでレビューしない。#5902）。したがって、マージ前に必ず自分の目で通したい変更には`00.check-user`を手で付ける。
 
 **`.github/workflows/**`を変更するPRは、レビュー自体が行われない。** claude-code-actionの検証機構により、そのPRでは自動レビューがClaudeを実行しないまま`success`で終わる。以前はそのまま`relaxed`でdevelopへ入っていたが、#4144で`workflow-change-policy`（`confirm`＝既定／`allow`）を足し、**Claudeが走っていないワークフロー変更PRは`00.check-user`＋`01.check-merge`で人へ回す**ようにした（`merge-policy`とは独立。止めたくないリポジトリは`allow`）。#4149からは**代わりにサブPCのCodexレビューを依頼し、判定が出るまで自動マージを保留する**。`lgtm`なら止めず、依頼できない（配布先からIssueDeckへ届かない・サブPCが無い）・判定が得られないときは従来どおり`01.check-merge`で人へ回す（[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「ワークフローファイルを変更するPRではclaude-reviewが必ずスキップされる」）。
 
@@ -319,15 +318,15 @@ Issueコメントとして投稿し、「なぜエージェントが実行でき
 
 **`develop`→`main`は人がマージする原則の限定例外は、ユーザーが開始した次の3種類が記録した1本のPRに限る**（#4006・#3998・#4480・#5713）。系列の外のリリースPR・人が作った復旧PR・他の系列のPRには及ばない。
 
-- **新方式の公開のmain向けPR**（#5713。切り替えたリポジトリだけ）: 利用者が「公開する」を押して作られた`Publication`の記録が持つ`release/<番号>`→mainのPR1本を、issue-deckの`advance`が自動マージする。**「公開する」が唯一の承認**で、根拠はサーバーの記録だけ（ラベル・PR本文は使わない）。マージするのは、点検（コンフリクト・CI・統合ビルド・全体レビュー・公開前の前提。要確認も不可）に合格したSHAに、版ファイル・更新履歴・iOSの版番号行だけが積まれ、そのheadのCIと必須チェックが成功し、mainがheadに取り込まれているときだけで、SHAを指定して1回マージする。mainが先に進めば承認し直さず取り込んで点検へ戻る。点検で失敗したらissue-deckの自動修正がリリースブランチへコミットを足すことがあり（#5714）、取り込んだ後は点検をやり直す。認証・課金・Secrets・本番設定・データ削除を伴いうるDB変更に触れる修正は、利用者が答えるまで取り込まない。利用者が答えた場合に限り全体レビューを条件から外せる（CI・統合ビルドは外さない）。mainの取り込みの競合は同じ仕組みで解消し、公開後のdevelop戻しの競合を解消した同期PRも、CIの合格後にSHAを指定して`advance`がマージする。`22.merge-confirm-required`の変更を含むときは、利用者が確認するまでマージしない。**条件付きの自動公開**（#6229）では、歯車の設定「自動化」で自動公開をONにした操作を、条件（件数・最古の待ち時間・無作業時間・作業中なし）を満たした公開への承認とみなす。開始者はONにした人で、根拠を`Publication.autoTrigger`に残す。自動公開がOFFになるかONにした人が変わったら、自動で始めた公開はmainへのマージ前に止まり、人が確認するまでマージしない（[docs/multi-agent/release.md](docs/multi-agent/release.md)「条件付きの自動公開」）。本番デプロイの失敗を直す**修正だけの公開**（#5715。`Publication.kind=hotfix`）は、利用者が「自動で直して再公開」と答えるか「自動で直して公開」を押したことが承認で、同じ条件でマージする（[docs/multi-agent/release.md](docs/multi-agent/release.md)「新方式の公開フロー」「本番復旧」）
+- **新方式の公開のmain向けPR**（#5713。切り替えたリポジトリだけ）: 利用者が「公開する」を押して作られた`Publication`の記録が持つ`release/<番号>`→mainのPR1本を、issue-deckの`advance`が自動マージする。**「公開する」が唯一の承認**で、根拠はサーバーの記録だけ（ラベル・PR本文は使わない）。マージするのは、点検（コンフリクト・CI・統合ビルド・全体レビュー・公開前の前提。要確認も不可）に合格したSHAに、版ファイル・更新履歴・iOSの版番号行だけが積まれ、そのheadのCIと必須チェックが成功し、mainがheadに取り込まれているときだけで、SHAを指定して1回マージする。mainが先に進めば承認し直さず取り込んで点検へ戻る。点検で失敗したらissue-deckの自動修正がリリースブランチへコミットを足すことがあり（#5714）、取り込んだ後は点検をやり直す。認証・課金・Secrets・本番設定・データ削除を伴いうるDB変更に触れる修正は、利用者が答えるまで取り込まない。利用者が答えた場合に限り全体レビューを条件から外せる（CI・統合ビルドは外さない）。mainの取り込みの競合は同じ仕組みで解消し、公開後のdevelop戻しの競合を解消した同期PRも、CIの合格後にSHAを指定して`advance`がマージする。**条件付きの自動公開**（#6229）では、歯車の設定「自動化」で自動公開をONにした操作を、条件（件数・最古の待ち時間・無作業時間・作業中なし）を満たした公開への承認とみなす。開始者はONにした人で、根拠を`Publication.autoTrigger`に残す。自動公開がOFFになるかONにした人が変わったら、自動で始めた公開はmainへのマージ前に止まり、人が確認するまでマージしない（[docs/multi-agent/release.md](docs/multi-agent/release.md)「条件付きの自動公開」）。本番デプロイの失敗を直す**修正だけの公開**（#5715。`Publication.kind=hotfix`）は、利用者が「自動で直して再公開」と答えるか「自動で直して公開」を押したことが承認で、同じ条件でマージする（[docs/multi-agent/release.md](docs/multi-agent/release.md)「新方式の公開フロー」「本番復旧」）
 
 - **本番復旧系列のmain向け復旧PR**: デプロイ失敗の帯の「リリース完了まで進める」（旧「AIに修正を依頼」）で開始者が「mainへのマージまで自動で進める」を選んだ系列に限り、issue-deckの巡回が、その系列が作った復旧PR（`deploy-recovery/*`）を自動マージする
-- **リリース完了系列のリリース候補**（#4480・#4666）: リリース候補の失敗から「修正を自動で続ける」を開始し、開始者が「本番反映・稼働確認まで」を選んだ旧方式の候補の系列（`ReleaseCompletionRun.scope=until_production`）か、新方式RCで利用者が公開を承認した系列（`publishApprovalId`付き。承認は「本番公開を開始」の操作そのもの〈開始者が`ReleaseCandidate.autoPublishUserId`に記録され、検証に合格したら巡回が開始者の名義で承認する。全体レビューの担当は問わないが、未合格を承知扱いにはしない。開始から24時間以内で、止めた・取り消した候補は対象外。ただし統合検証の実行先の問題で止まった候補は、停止時と同じhead・base（mainも不変）が統合検証・全体レビューに合格し、利用者の停止・承認の取消・`22.merge-confirm-required`・`00.check-user`が無ければ、開始から24時間以内に限り巡回が自動で再開する。#5784。[docs/multi-agent/release.md](docs/multi-agent/release.md)「本番公開の全自動」〉か、手動の「本番公開へ進む（公開承認）」。承認の範囲・失効・取消は`ReleasePublishApproval`が持ち、マージ直前に承認を`merging`へ確保できたときだけ。[docs/multi-agent/release.md](docs/multi-agent/release.md)「公開承認」）に限り、巡回が、その系列が記録した候補（起点の候補か、修正系列が作り直した後継）1本を本番mainへマージする。**現在のmain・候補先端に対する全体レビューと統合検証が合格**（要確認も不可。`evaluateReleaseMergeGate`を強制ありで評価。ただし公開準備の開始時に人が「全体レビューの結果を承知で進む」と明示した候補は、全体レビューを条件から外す。統合検証は外さない。#4807、[docs/multi-agent/release.md](docs/multi-agent/release.md)「全体レビューは公開の必須条件ではない」）、Mac検証が合格か対象外、候補のCIが成功、候補のHEAD・baseが記録と一致しmainが進んでいない、人の確認ラベルが無い、期限・費用上限内のときだけで、判定は純関数`decideCompletionMerge`（`src/lib/release-completion.ts`）が持つ。「チェック通過まで」の系列は従来どおり人がマージする
+- **リリース完了系列のリリース候補**（#4480・#4666）: リリース候補の失敗から「修正を自動で続ける」を開始し、開始者が「本番反映・稼働確認まで」を選んだ旧方式の候補の系列（`ReleaseCompletionRun.scope=until_production`）か、新方式RCで利用者が公開を承認した系列（`publishApprovalId`付き。承認は「本番公開を開始」の操作そのもの〈開始者が`ReleaseCandidate.autoPublishUserId`に記録され、検証に合格したら巡回が開始者の名義で承認する。全体レビューの担当は問わないが、未合格を承知扱いにはしない。開始から24時間以内で、止めた・取り消した候補は対象外。ただし統合検証の実行先の問題で止まった候補は、停止時と同じhead・base（mainも不変）が統合検証・全体レビューに合格し、利用者の停止・承認の取消・`00.check-user`が無ければ、開始から24時間以内に限り巡回が自動で再開する。#5784。[docs/multi-agent/release.md](docs/multi-agent/release.md)「本番公開の全自動」〉か、手動の「本番公開へ進む（公開承認）」。承認の範囲・失効・取消は`ReleasePublishApproval`が持ち、マージ直前に承認を`merging`へ確保できたときだけ。[docs/multi-agent/release.md](docs/multi-agent/release.md)「公開承認」）に限り、巡回が、その系列が記録した候補（起点の候補か、修正系列が作り直した後継）1本を本番mainへマージする。**現在のmain・候補先端に対する全体レビューと統合検証が合格**（要確認も不可。`evaluateReleaseMergeGate`を強制ありで評価。ただし公開準備の開始時に人が「全体レビューの結果を承知で進む」と明示した候補は、全体レビューを条件から外す。統合検証は外さない。#4807、[docs/multi-agent/release.md](docs/multi-agent/release.md)「全体レビューは公開の必須条件ではない」）、Mac検証が合格か対象外、候補のCIが成功、候補のHEAD・baseが記録と一致しmainが進んでいない、人の確認ラベルが無い、期限・費用上限内のときだけで、判定は純関数`decideCompletionMerge`（`src/lib/release-completion.ts`）が持つ。「チェック通過まで」の系列は従来どおり人がマージする
 
 - **権限の根拠はサーバー側の系列記録だけ**（`DeployRecoverySeries`の開始者・許可範囲`scope`・期限・停止・復旧PRの番号／ブランチ／HEAD／base／差分。リリース完了系列は`ReleaseCompletionRun`の開始者・`scope`・期限・停止・候補の番号／HEAD／base、公開承認の系列はそれに加えて`ReleasePublishApproval`の承認者・対象・状態）。ラベル・PR本文のマーカー・PRの作者は権限にしない
 - 判定は純関数`src/lib/deploy-recovery-main-merge.ts`の`decideRecoveryMainMerge`が1か所で持ち、画面（開始ダイアログの範囲選択）・API（`POST /api/repositories/deploy-recovery-series`が範囲を検証）・巡回（`runDeployRecoverySweep`）はこれに揃える。ワークフローはmainへのマージを持たない
 - **マージ直前に、復旧PRの現在のHEADとmainの現在の先端に対して観測し直す。** CIは復旧PRの現在のHEADのものを見て、develop上の合格は流用しない。PRの現在の差分が復旧PR作成時に記録した範囲（選んだ修正＋`package.json`）に収まることも確かめ、マージAPIにも記録したHEADのSHAを渡す
-- mainが進んだ・HEADが変わった・差分が範囲を超えた・コンフリクトした・CIが失敗した・`22.merge-confirm-required`が付いた場合はマージせず`needs_attention`で止め、修正が別のリリースで既にmainへ入っていれば置換済みとして止める
+- mainが進んだ・HEADが変わった・差分が範囲を超えた・コンフリクトした・CIが失敗した・`00.check-user`が付いた場合はマージせず`needs_attention`で止め、修正が別のリリースで既にmainへ入っていれば置換済みとして止める
 - main向けPRにはClaudeの自動レビュー（`claude-review-develop.yml`はdevelop向けのみ）が走らないため、レビューに相当する関門は上の機械検証（差分の範囲・HEADの一致）。レビューを人の目で通したい失敗では、開始ダイアログで「mainへのマージまで自動で進める」を外す
 - 範囲外の自動化（稼働版の確認・復旧完了の判定）は#4007で足す。それまでマージ後の状態`releasing`は人へ渡す終端として扱う
 

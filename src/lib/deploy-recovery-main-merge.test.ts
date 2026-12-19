@@ -81,7 +81,7 @@ describe("decideRecoveryMainMerge", () => {
     expect(decideRecoveryMainMerge(series(), observed({ ciState: "pending" }))).toMatchObject({ action: "wait" });
     expect(decideRecoveryMainMerge(series(), observed({ ciState: "unknown" }))).toMatchObject({ action: "wait" });
     expect(decideRecoveryMainMerge(series(), observed({ ciState: "failure" }))).toMatchObject({ reason: "ci_failed" });
-    expect(decideRecoveryMainMerge(series(), observed({ pullRequest: pull({ labels: ["22.merge-confirm-required"] }) }))).toMatchObject({
+    expect(decideRecoveryMainMerge(series(), observed({ pullRequest: pull({ labels: ["00.check-user"] }) }))).toMatchObject({
       reason: "blocked_by_label",
     });
   });

@@ -58,7 +58,7 @@ export type PublicationView = {
   pullRequestNumber: number | null;
   version: string | null;
   reason: string | null;
-  /** 確認ボタンを出すか（`22.merge-confirm-required`の変更を含む） */
+  /** 確認ボタンを出すか（自動公開の失効で止まっている） */
   needsConfirm: boolean;
   /** 止まっている原因が解消すれば、操作なしで続くか（#5878） */
   autoResume: boolean;

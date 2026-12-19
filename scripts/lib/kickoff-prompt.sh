@@ -23,8 +23,6 @@ KICKOFF_PROMPT_SUMMARY_MAX_CHARS=150
 KICKOFF_PROMPT_OPTION_LABELS=(
   "21.plan-required=計画を立案"
   "25.artifact-required=デザインを提示"
-  "22.merge-confirm-required=マージ前に確認"
-  "23.preview-required=開発環境を起動"
 )
 
 # プロンプトファイルの `- <キー>: <値>` 行を1つ読む。無ければ空を返す。

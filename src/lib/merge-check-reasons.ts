@@ -1,15 +1,13 @@
 import { extractCommentSourceId } from "@/lib/github/comment-source";
-import { MERGE_CONFIRM_REQUIRED_LABEL, PREVIEW_REQUIRED_LABEL } from "@/lib/github/start-implementation";
-import type { IssueComment, IssueLabel } from "@/types/issue";
+import type { IssueComment } from "@/types/issue";
 
 /**
  * 「なぜ自動マージされず、ユーザーのマージ操作が要るのか」の出所（#1631）。
  *
  * - `review` … 自動レビュー（`reusable-claude-review-develop.yml`）が投稿した理由コメント
- * - `label` … Issueのラベルから導いた理由（理由コメントが投稿されなかった場合のフォールバック）
  * - `unknown` … どちらも見つからなかった。**理由を作らずに「見つからない」と出す**
  */
-export type MergeCheckReasonSource = "review" | "label" | "unknown";
+export type MergeCheckReasonSource = "review" | "unknown";
 
 export type MergeCheckReasons = {
   source: MergeCheckReasonSource;
@@ -26,7 +24,7 @@ export type MergeCheckReasons = {
  * が書く。**この形のコメントに続く箇条書きは、理由だけが並んでいる。**
  *
  * **絵文字と読点の位置は将来変わりうるので、変わりにくい中核だけを見る。** それでも文面が
- * 変わればここは黙って`label`／`unknown`へ落ちるため、ワークフロー側・プロンプト側の文言を
+ * 変わればここは黙って`unknown`へ落ちるため、ワークフロー側・プロンプト側の文言を
  * 変えるときは`merge-check-reasons.test.ts`の固定文面もあわせて更新する。
  */
 const TEMPLATE_LEADS = [
@@ -50,18 +48,6 @@ const BULLET_PATTERN = /^\s*[-*]\s+(.+?)\s*$/;
 
 /** Markdownの見出し行。理由の範囲は次の見出しの手前で打ち切る */
 const HEADING_PATTERN = /^\s{0,3}#{1,6}\s/;
-
-/** ラベルから導ける理由。ワークフローが理由コメントを省いた場合（#594）のフォールバック */
-const LABEL_REASONS: readonly { label: string; text: string }[] = [
-  {
-    label: MERGE_CONFIRM_REQUIRED_LABEL,
-    text: `マージ前の確認が必要な設定（\`${MERGE_CONFIRM_REQUIRED_LABEL}\`）が付いています`,
-  },
-  {
-    label: PREVIEW_REQUIRED_LABEL,
-    text: `開発環境での確認待ちです（\`${PREVIEW_REQUIRED_LABEL}\`）`,
-  },
-];
 
 /** 出所が1つも見つからなかったときに出す案内 */
 const UNKNOWN_REASON_TEXT =
@@ -131,7 +117,6 @@ function findReasonComment(
  * @param comments 古い順に並んだIssueコメント。理由コメントが複数あれば最新のものを採る
  */
 export function resolveMergeCheckReasons(
-  labels: IssueLabel[],
   comments: Pick<IssueComment, "body" | "author" | "createdAtLabel">[],
 ): MergeCheckReasons {
   // 定型文を先に全件見てから、1件も無いときだけ自由文へ落とす（#2062）。
@@ -140,14 +125,6 @@ export function resolveMergeCheckReasons(
   if (fromTemplate) return fromTemplate;
   const fromFreeform = findReasonComment(comments, FREEFORM_LEADS);
   if (fromFreeform) return fromFreeform;
-
-  const names = new Set(labels.map((label) => label.name));
-  const labelItems = LABEL_REASONS.filter((reason) => names.has(reason.label)).map(
-    (reason) => reason.text,
-  );
-  if (labelItems.length > 0) {
-    return { source: "label", items: labelItems, postedAtLabel: null };
-  }
 
   return { source: "unknown", items: [UNKNOWN_REASON_TEXT], postedAtLabel: null };
 }

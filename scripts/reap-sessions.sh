@@ -487,9 +487,6 @@ reap_one() {
   # **この2経路は`11.local`を見ない**（#2474）。理由コードは従来どおり`ISSUE_CLOSED`・
   # `PR_MERGED`なので、画面（`describeSessionReap`）側に増やすものは無い。
   #
-  # **`22.merge-confirm-required`の特別扱いは要らない。** 人がマージするまでPRはopenのままなので、
-  # マージ済みの経路では自動的に残る（ラベルを見る箇所を増やさない）。
-  #
   # **この2経路（CLOSED・マージ済み）が見るのは`IDLE_MINUTES`**（#1649）。上の足切りは短い方の
   # 猶予で通しているため、ここで改めて共通猶予を確かめる。
   if [[ "$issue_state" == "CLOSED" ]]; then

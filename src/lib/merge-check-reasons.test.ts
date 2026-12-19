@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resolveMergeCheckReasons } from "@/lib/merge-check-reasons";
-import type { IssueComment, IssueLabel } from "@/types/issue";
-
-function labels(...names: string[]): IssueLabel[] {
-  return names.map((name) => ({ name, color: "64748b", description: null }));
-}
+import type { IssueComment } from "@/types/issue";
 
 function comment(body: string, overrides: Partial<IssueComment> = {}): IssueComment {
   return {
@@ -25,7 +21,7 @@ function comment(body: string, overrides: Partial<IssueComment> = {}): IssueComm
 const REVIEW_REASON_COMMENT = `⚠️ 以下の理由により、developへのマージ前にユーザーの確認が必要と判定しました。
 
 - GitHub Actionsワークフローの変更 (.github/workflows/**)
-- Issueに \`22.merge-confirm-required\` ラベルが付与されているため（developへのマージ前に必ずユーザー確認を行う設定）
+- 認証・認可に関わる変更 (src/lib/auth/**)
 
 <!-- issue-deck-source:claude-review-develop -->`;
 
@@ -67,12 +63,12 @@ const FULL_REVIEW_COMMENT = `## PR #1850 自動レビュー結果
 
 describe("resolveMergeCheckReasons", () => {
   it("自動レビューの理由コメントから箇条書きを取り出す", () => {
-    expect(resolveMergeCheckReasons(labels(), [comment(REVIEW_REASON_COMMENT)])).toEqual({
+    expect(resolveMergeCheckReasons([comment(REVIEW_REASON_COMMENT)])).toEqual({
       source: "review",
       items: [
         "GitHub Actionsワークフローの変更 (.github/workflows/**)",
-        "Issueに `22.merge-confirm-required` ラベルが付与されているため（developへのマージ前に必ずユーザー確認を行う設定）",
-        ],
+        "認証・認可に関わる変更 (src/lib/auth/**)",
+      ],
       postedAtLabel: "3分前",
     });
   });
@@ -86,7 +82,7 @@ describe("resolveMergeCheckReasons", () => {
 <!-- issue-deck-source:claude-review-develop -->`,
       { id: "old", createdAtLabel: "2日前" },
     );
-    const result = resolveMergeCheckReasons(labels(), [
+    const result = resolveMergeCheckReasons([
       older,
       comment(REVIEW_REASON_COMMENT, { id: "new", createdAtLabel: "5分前" }),
     ]);
@@ -96,7 +92,7 @@ describe("resolveMergeCheckReasons", () => {
   });
 
   it("レビューエージェントが自由文で書いた二次判定からも理由を取り出す（#1849）", () => {
-    expect(resolveMergeCheckReasons(labels(), [comment(FREEFORM_REASON_COMMENT)])).toEqual({
+    expect(resolveMergeCheckReasons([comment(FREEFORM_REASON_COMMENT)])).toEqual({
       source: "review",
       items: [
         "**GitHub Actionsやデプロイ設定**: `.github/workflows/deploy.yml` の本番デプロイジョブを変更している",
@@ -107,7 +103,7 @@ describe("resolveMergeCheckReasons", () => {
   });
 
   it("レビュー本文の箇条書き（総評・内容確認）は理由として拾わない", () => {
-    expect(resolveMergeCheckReasons(labels(), [comment(FULL_REVIEW_COMMENT)]).source).toBe(
+    expect(resolveMergeCheckReasons([comment(FULL_REVIEW_COMMENT)]).source).toBe(
       "unknown",
     );
   });
@@ -126,7 +122,7 @@ PR #2043 は \`.github/workflows/reusable-release-develop-to-main.yml\` を変�
 <!-- issue-deck-source:claude-review-develop -->`,
       { id: "freeform", createdAtLabel: "10分前" },
     );
-    const result = resolveMergeCheckReasons(labels(), [
+    const result = resolveMergeCheckReasons([
       comment(REVIEW_REASON_COMMENT, { id: "template", createdAtLabel: "20分前" }),
       freeform,
     ]);
@@ -146,13 +142,13 @@ PR #2043 は \`.github/workflows/reusable-release-develop-to-main.yml\` を変�
 <!-- issue-deck-agent:reviewer -->`,
       { author: { login: "m-guchi" } },
     );
-    expect(resolveMergeCheckReasons(labels(), [fromLocalReviewer]).items).toEqual([
+    expect(resolveMergeCheckReasons([fromLocalReviewer]).items).toEqual([
       "認証・認可関連ファイルの変更 (**/auth/**)",
     ]);
   });
 
   it("レビュー本文が後から投稿されても、理由コメントの方を採る（#1849の並び）", () => {
-    const result = resolveMergeCheckReasons(labels(), [
+    const result = resolveMergeCheckReasons([
       comment(FREEFORM_REASON_COMMENT, { id: "reason", createdAtLabel: "2時間前" }),
       comment(FULL_REVIEW_COMMENT, { id: "review", createdAtLabel: "3分前" }),
     ]);
@@ -169,7 +165,7 @@ PR #2043 は \`.github/workflows/reusable-release-develop-to-main.yml\` を変�
 実行ログ: https://github.com/guchi-apps/issue-deck/actions/runs/1
 
 <!-- issue-deck-source:claude-review-develop -->`);
-    expect(resolveMergeCheckReasons(labels(), [fallback]).items).toEqual([
+    expect(resolveMergeCheckReasons([fallback]).items).toEqual([
       "自動マージ（auto-merge）の有効化に失敗したため、ユーザーのマージ操作が必要です",
       "GitHub Actionsワークフローの変更 (.github/workflows/**)",
     ]);
@@ -181,7 +177,7 @@ PR #2043 は \`.github/workflows/reusable-release-develop-to-main.yml\` を変�
 - DBマイグレーションの変更 (prisma/migrations/**)
 
 <!-- issue-deck-source:claude-review-develop -->`);
-    expect(resolveMergeCheckReasons(labels(), [merged]).items).toEqual([
+    expect(resolveMergeCheckReasons([merged]).items).toEqual([
       "DBマイグレーションの変更 (prisma/migrations/**)",
     ]);
   });
@@ -193,7 +189,7 @@ PR #2043 は \`.github/workflows/reusable-release-develop-to-main.yml\` を変�
 - 手で書いた引用`,
       { author: { login: "m-guchi" } },
     );
-    expect(resolveMergeCheckReasons(labels(), [withoutMarker]).source).toBe("unknown");
+    expect(resolveMergeCheckReasons([withoutMarker]).source).toBe("unknown");
   });
 
   it("定型文はあるが箇条書きが無いコメントは飛ばして、次の候補を見る", () => {
@@ -203,35 +199,13 @@ PR #2043 は \`.github/workflows/reusable-release-develop-to-main.yml\` を変�
 <!-- issue-deck-source:claude-review-develop -->`,
       { id: "empty", createdAtLabel: "1分前" },
     );
-    const result = resolveMergeCheckReasons(labels(), [comment(REVIEW_REASON_COMMENT), empty]);
+    const result = resolveMergeCheckReasons([comment(REVIEW_REASON_COMMENT), empty]);
     expect(result.source).toBe("review");
     expect(result.postedAtLabel).toBe("3分前");
   });
 
-  it("理由コメントが無ければ、ラベルから理由を組み立てる（#594で投稿が省かれた場合）", () => {
-    const result = resolveMergeCheckReasons(
-      labels("00.check-user", "22.merge-confirm-required", "23.preview-required"),
-      [],
-    );
-    expect(result).toEqual({
-      source: "label",
-      items: [
-        "マージ前の確認が必要な設定（`22.merge-confirm-required`）が付いています",
-        "開発環境での確認待ちです（`23.preview-required`）",
-      ],
-      postedAtLabel: null,
-    });
-  });
-
-  it("理由コメントがあればラベルより優先する", () => {
-    const result = resolveMergeCheckReasons(labels("23.preview-required"), [
-      comment(REVIEW_REASON_COMMENT),
-    ]);
-    expect(result.source).toBe("review");
-  });
-
   it("どちらも無ければ、理由を作らず記録が無いことを伝える", () => {
-    const result = resolveMergeCheckReasons(labels("00.check-user", "01.check-merge"), [
+    const result = resolveMergeCheckReasons([
       comment("✅ developへのマージが完了しました\n\n<!-- issue-deck-source:issue-labels -->"),
     ]);
     expect(result).toEqual({

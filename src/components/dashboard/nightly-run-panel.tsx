@@ -848,9 +848,6 @@ function QueuedHint({ entry }: { entry: NightlyRunEntryView }) {
   if (entry.optionLabels.includes("21.plan-required")) {
     return <span>→ 計画の投稿で止まり、承認は人が行う</span>;
   }
-  if (entry.optionLabels.includes("22.merge-confirm-required")) {
-    return <span>→ 「確認が必要」で止まる予定</span>;
-  }
   return <span>→ PR作成・自動レビュー・developマージまで進む</span>;
 }
 

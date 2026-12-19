@@ -86,8 +86,6 @@ main   （直接push禁止、develop→mainのPRのみ、CI必須）
 
 手動セットアップ項目:
 - GitHubラベル`21.plan-required`の新規作成
-- GitHubラベル`23.preview-required`の新規作成
-- GitHubラベル`22.merge-confirm-required`の新規作成（#366、作成済み）
 - `main`のBranch protection設定（未設定のため）
 - リポジトリ設定でAuto-merge機能を有効化（Phase4、`gh repo edit --enable-auto-merge`で設定済み）
 - `develop`のBranch protectionに`required_status_checks`（`lint-and-build`）を設定（Phase4）

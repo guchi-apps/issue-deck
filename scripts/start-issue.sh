@@ -643,32 +643,18 @@ else:
         "起こし直せばtailnetのURLからも再び見える。停止した理由はログの末尾に残っている）"
     ).format(dev_log=dev_log, worktree=worktree_dir)
 
-if "23.preview-required" in label_names:
-    preview_instructions = (
-        "このIssueには`23.preview-required`ラベルが付いています。実装・テストが完了したら、"
-        "PRを作成する**前**に次の手順を行ってください。\n\n"
-        "1. `http://localhost:{port}` で実際の画面を確認する"
-        "（{dev_server_state}）{sslip_note}\n"
-        "2. 確認した画面・操作手順と**別端末から開けるURL**をユーザーに提示し、問題ないか"
-        "明示的な承認を得る（ユーザーは外出先のスマホから開くため、`localhost`のURLでは届かない）。"
-        "**承認可否は`AskUserQuestion`で尋ねること。** そうするとフックが自動で`00.check-user`を付け、"
-        "issue-deckの画面の「ユーザーの確認待ち」に出ます（答えた時点で自動的に外れます。#1417）\n"
-        "3. 承認が得られてから初めてPRを作成する（ローカル実行では、承認が得られるまで応答を止めて待つ。"
-        "無人実行の場合は`00.check-user`を付与して停止し、承認後に再開する）"
-    ).format(port=dev_port, sslip_note=sslip_note, dev_server_state=dev_server_state)
-else:
-    preview_instructions = (
-        "このworktreeの開発サーバー（`pnpm dev`）はポート`{port}`を使います"
-        "（他Issueのworktreeと同時に起動しても衝突しません）。{dev_server_state}。"
-        "画面に関わる変更を行った場合、PR本文の「確認方法」に次の情報を含めてください。\n\n"
-        "- アクセスURL（`http://localhost:{port}`）{sslip_note}\n"
-        "- 実際に確認すべき画面・操作手順\n\n"
-        "承認待ちで止まる必要はなく、そのままPR作成まで進めてよいです。"
-    ).format(port=dev_port, sslip_note=sslip_note, dev_server_state=dev_server_state)
+preview_instructions = (
+    "このworktreeの開発サーバー（`pnpm dev`）はポート`{port}`を使います"
+    "（他Issueのworktreeと同時に起動しても衝突しません）。{dev_server_state}。"
+    "画面に関わる変更を行った場合、PR本文の「確認方法」に次の情報を含めてください。\n\n"
+    "- アクセスURL（`http://localhost:{port}`）{sslip_note}\n"
+    "- 実際に確認すべき画面・操作手順\n\n"
+    "承認待ちで止まる必要はなく、そのままPR作成まで進めてよいです。"
+).format(port=dev_port, sslip_note=sslip_note, dev_server_state=dev_server_state)
 
 # 見た目のアーティファクト（#1473・#1540）。**出すのは実装着手前**（#1540）。実装が済んでから
 # 見せる形だと、見た目がNGだったときに実装がまるごとやり直しになるため、ゲートをPR作成前から
-# 実装着手前へ移した。実装後の見た目は23.preview-required（実物）が受け持つ。
+# 実装着手前へ移した。実装後の見た目は開発サーバー（実物）が受け持つ。
 # **計画レビューで見た目が変わったときの差し替え手順もここに書く**（#2110）。手順そのものは#1745で
 # 決めてdocs/multi-agent/labels.mdに書いてあるが、汎用ランチャーで起動した他リポジトリのセッションから
 # issue-deckのdocs/は読めず、実際に手順が届かずに止まった（guchi-apps/myroom#109）。
@@ -740,7 +726,7 @@ if "25.artifact-required" in label_names:
         "承認可否は`AskUserQuestion`で尋ね（フックが自動で`00.check-user`を付け、答えた時点で"
         "外れます。#1417）、URLはIssueコメントにも残してください\n"
         "- 実装後にPR本文へURLを貼る必要はありません。出来上がった画面の確認は開発サーバー"
-        "（`23.preview-required`）の役割です\n"
+        "の役割です\n"
         "- 登録したアーティファクトはIssueDeckのログインの内側にあり、外部へは公開されません\n"
         "- 開発サーバーのURLと違い、セッションが終了した後も残ります。スマホなど別端末からの確認に向きます\n"
         "- アーティファクトを作れるのはローカルセッションだけです（無人実行では作成できません）"

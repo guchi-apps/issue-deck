@@ -1115,7 +1115,7 @@ mode ends, never during it」と言う）。そのため計画の承認を待っ
 
 `POST /api/dispatch/sessions/activity`へ載せるのは、リポジトリ・Issue番号・様子（`activity`）・
 Remote ControlのURL（取れたときだけ）・`00.check-user`を付けるか外すかだけ。開発環境のURL
-（#1265。`23.preview-required`のセッションで`tailscale serve`が通っているとき）は、セッションの
+（#1265。`tailscale serve`が通っているとき）は、セッションの
 起動時に`run-issue-session.sh`が同じ受け口へ別途送る。
 
 **応答テキスト（`Stop`フックの`last_assistant_message`）・計画本文・質問の選択肢は、Push通知に

@@ -103,8 +103,6 @@ describe("isAutoAssignableLabelName（ラベル自動付与の対象範囲。#16
       "02.wip",
       "11.local",
       "21.plan-required",
-      "22.merge-confirm-required",
-      "23.preview-required",
       "25.artifact-required",
       "91.Close: duplicate",
       "99.something",

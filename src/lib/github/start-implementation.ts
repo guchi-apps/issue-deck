@@ -3,28 +3,16 @@ import { getWorkflowStepIndex } from "@/lib/github/workflow-status";
 import { isProgressLabel } from "@/lib/issue-status";
 import type { Issue, IssueLabel } from "@/types/issue";
 
-/** 実装前にPlan modeでの計画提示・承認を必須にするラベル */
-export const PREVIEW_REQUIRED_LABEL = "23.preview-required";
-
 /** 実装着手前に見た目のアーティファクト（自己完結HTML）を公開させるラベル（#1473・#1540） */
 export const ARTIFACT_REQUIRED_LABEL = "25.artifact-required";
 
-/** developへのマージ前に必ずユーザー確認を必須にするラベル */
-export const MERGE_CONFIRM_REQUIRED_LABEL = "22.merge-confirm-required";
-
-export type StartImplementationOptionKey =
-  | "planRequired"
-  | "previewRequired"
-  | "artifactRequired"
-  | "mergeConfirmRequired";
+export type StartImplementationOptionKey = "planRequired" | "artifactRequired";
 
 export type StartImplementationOptions = Record<StartImplementationOptionKey, boolean>;
 
 export const START_IMPLEMENTATION_DEFAULT_OPTIONS: StartImplementationOptions = {
   planRequired: false,
-  previewRequired: false,
   artifactRequired: false,
-  mergeConfirmRequired: false,
 };
 
 /**
@@ -52,20 +40,6 @@ export const START_IMPLEMENTATION_OPTIONS: {
     description:
       "コードを書き始める前に見た目をPC・iPad（横）・スマホ（iPhone 15）の3画面で自己完結HTMLのアーティファクトとして公開し、承認を得てから実装に入ります（実物ではなく実装前の見た目案です。デザインのIssueでは既定でON。「計画を立案」と併用すると計画と一緒に承認できます）",
     githubLabel: ARTIFACT_REQUIRED_LABEL,
-  },
-  {
-    key: "mergeConfirmRequired",
-    label: "マージ前に確認",
-    description:
-      "developへのマージ前に必ず自分で差分を確認します（認証・DB・Actions・Secretsといった変更の種類では止まらないので、自分の目で通したいときはここで指定します）",
-    githubLabel: MERGE_CONFIRM_REQUIRED_LABEL,
-  },
-  {
-    key: "previewRequired",
-    label: "開発環境を起動",
-    description:
-      "PR作成前に開発サーバーを起動し、画面を確認してもらってから実装を進めます（DeskMini実行ならtailnet経由でスマホからも開けます）",
-    githubLabel: PREVIEW_REQUIRED_LABEL,
   },
 ];
 
@@ -198,12 +172,10 @@ export function startImplementationOptionsFromLabels(
   return START_IMPLEMENTATION_OPTIONS.reduce((options, option) => {
     if (option.key === "planRequired") {
       options[option.key] = attached.has(PLAN_REQUIRED_LABEL) || planRequiredDefaultForLabels(labelNames);
-    } else if (option.key === "artifactRequired") {
+    } else {
       options[option.key] =
         attached.has(ARTIFACT_REQUIRED_LABEL) ||
         artifactRequiredDefaultForLabels({ issueLabelNames: labelNames, repositoryLabelNames });
-    } else {
-      options[option.key] = attached.has(option.githubLabel);
     }
     return options;
   }, {} as StartImplementationOptions);

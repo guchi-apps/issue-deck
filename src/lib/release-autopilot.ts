@@ -14,7 +14,7 @@ import type { ReleaseVerificationSummary } from "@/lib/release-verification-summ
 /** 開始から自動で進めてよい期間。過ぎたら、開始時の指示を今の公開の承認とみなさない */
 export const AUTOPILOT_TTL_MS = 24 * 60 * 60 * 1000;
 
-export const AUTOPILOT_BLOCKING_LABELS = ["22.merge-confirm-required", "00.check-user"] as const;
+export const AUTOPILOT_BLOCKING_LABELS = ["00.check-user"] as const;
 
 export type AutopilotStopReason =
   | "expired"

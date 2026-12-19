@@ -75,7 +75,7 @@ describe("findFinalCiRerunBlock", () => {
     [{ approvalActive: false }, "not_approved"],
     [{ startedAt: new Date(NOW.getTime() - 24 * 60 * 60 * 1000) }, "expired"],
     [{ labels: ["00.check-user"] }, "human_check_label"],
-    [{ labels: ["22.merge-confirm-required"] }, "human_check_label"],
+    [{ labels: ["00.check-user"] }, "human_check_label"],
   ])("%oなら%s", (over, reason) => {
     expect(findFinalCiRerunBlock({ ...base, ...over })).toBe(reason);
   });

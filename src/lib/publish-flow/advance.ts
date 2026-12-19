@@ -104,7 +104,6 @@ import {
   type ReleaseVerificationTarget,
 } from "@/lib/release-verification";
 
-export const MERGE_CONFIRM_LABEL = "22.merge-confirm-required";
 const ACTIVE_STATUSES: PublishStatus[] = ["running", "your_turn"];
 /** ジョブが終わってから結果の記録を待つ時間。過ぎたら届かなかったものとして止める */
 const RESULT_GRACE_MS = 10 * 60_000;
@@ -495,35 +494,12 @@ async function runVersion(ctx: Context, publication: Publication, head: string, 
   }
 }
 
-/** 公開に含む作業Issueのうち、マージ前の確認ラベルが付いているもの */
-async function loadConfirmTargets(publication: Publication): Promise<number[]> {
-  const issues = contentsOf(publication).issues;
-  if (issues.length === 0) return [];
-  const rows = await db.issue.findMany({
-    where: {
-      repository: { fullName: publication.repositoryFullName },
-      number: { in: issues },
-      labels: { some: { name: MERGE_CONFIRM_LABEL } },
-    },
-    select: { number: true },
-    orderBy: { number: "asc" },
-  });
-  return rows.map((r) => r.number);
-}
-
-function confirmedOf(publication: Publication): Set<number> {
-  return new Set((publication.confirmedIssues ?? "").split(",").filter(Boolean).map(Number));
-}
-
 async function runFinal(ctx: Context, publication: Publication, head: string, base: string, prNumber: number): Promise<Tick> {
   const ci = await observeCi(ctx, prNumber, head, false);
   const results = [judgeConflict(ci.mergeable), ci.result];
   await saveChecks(publication, head, base, results);
-  const confirmed = confirmedOf(publication);
-  const unconfirmed = (await loadConfirmTargets(publication)).filter((n) => !confirmed.has(n));
-  const decision = decideFinalStep({ results, unconfirmed });
+  const decision = decideFinalStep({ results });
   if (decision.kind === "stop") return stop(publication, decision.reason);
-  if (decision.kind === "confirm") return stop(publication, decision.reason, "confirm");
   if (decision.kind === "wait") return wait(publication);
 
   // マージの直前にmainが動いていないことを確かめる。GitHubはhead側しかSHAで守らない
@@ -547,7 +523,7 @@ async function runFinal(ctx: Context, publication: Publication, head: string, ba
   return moveTo(publication, "release", `mainへマージしました（${merged.sha.slice(0, 7)}）`, { mergeSha: merged.sha });
 }
 
-const SYNC_HOLD_LABELS = ["00.check-user", "22.merge-confirm-required"];
+const SYNC_HOLD_LABELS = ["00.check-user"];
 
 /**
  * develop戻しが自動で進まないとき。競合していれば解消のジョブを起こし、解消済みならCIの合格を待って
@@ -1157,19 +1133,17 @@ export async function cancelPublication(publicationId: string, answer?: AnswerRe
   return done?.value ?? refuse("処理中です。少し待ってもう一度押してください");
 }
 
-/** `22.merge-confirm-required`を含む変更の確認。確認した時点で付いているIssueを記録する */
+/** 確認を待って止まった公開（自動公開の失効・#6229）を、利用者の確認で再開する */
 export async function confirmPublication(publicationId: string, userId: string | null = null): Promise<PublishActionResult> {
   const publication = await db.publication.findUnique({ where: { id: publicationId } });
   if (!publication || publication.status !== "your_turn" || publication.reasonKind !== "confirm") {
     return refuse("確認を待っている公開がありません");
   }
-  const targets = await loadConfirmTargets(publication);
   // 自動公開の失効で止めた公開（#6229）は、確認した人と時刻を根拠に残して以後は失効を問わない
   const trigger = publication.reason === AUTO_TRIGGER_REVOKED_REASON ? readAutoTrigger(publication.autoTrigger) : null;
   await db.publication.update({
     where: { id: publicationId },
     data: {
-      confirmedIssues: targets.join(","),
       status: "running",
       reason: null,
       reasonKind: null,
@@ -1180,7 +1154,7 @@ export async function confirmPublication(publicationId: string, userId: string |
     await recordEvent(publicationId, "confirmed", "自動公開がOFFになった後、確認して公開を続けます");
     return { ok: true, publicationId };
   }
-  await recordEvent(publicationId, "confirmed", `確認して公開を続けます: ${targets.map((n) => `#${n}`).join("・")}`);
+  await recordEvent(publicationId, "confirmed", "確認して公開を続けます");
   return { ok: true, publicationId };
 }
 
