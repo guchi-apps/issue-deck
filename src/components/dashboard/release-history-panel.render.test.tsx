@@ -289,6 +289,19 @@ describe("ReleaseHistoryPanel のPR詳細への導線（#3128・#5920）", () =>
     expect(onOpenPullRequest).toHaveBeenCalledWith("guchi-apps/issue-deck#3114");
   });
 
+  it("「⋯」メニューから、行の下書きを渡して修正Issueの起案を開く（#6388）", () => {
+    const onCreateFixIssue = vi.fn();
+    renderPanel({ entries: [entry({ body: URL_BODY })], onCreateFixIssue });
+    openLineMenu("修正を依頼する導線を足す");
+    fireEvent.click(screen.getByRole("menuitem", { name: "修正のIssueを作成する" }));
+    expect(onCreateFixIssue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repositoryFullName: "guchi-apps/issue-deck",
+        title: "#3114 の修正: 修正を依頼する導線を足す",
+      }),
+    );
+  });
+
   it("PR参照を持たない手書きの行のメニューにはPR詳細が出ない", () => {
     renderPanel({ entries: [entry({ body: "* 手書きのメモ書き\n" })], onOpenPullRequest: vi.fn() });
     openLineMenu("手書きのメモ書き");

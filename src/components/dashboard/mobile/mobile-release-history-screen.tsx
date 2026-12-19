@@ -6,6 +6,7 @@ import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-setti
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import {
   ReleaseHistoryPanel,
+  type CreateFixIssueHandler,
   type ReleaseCheckRepositoryOption,
 } from "@/components/dashboard/release-history-panel";
 import type { ReleaseHistoryItem } from "@/lib/github/release-api";
@@ -43,6 +44,7 @@ export function MobileReleaseHistoryScreen({
   onToggleCheckedLine,
   onToggleCheckTarget,
   onOpenPullRequest,
+  onCreateFixIssue,
 }: {
   entries: ReleaseHistoryItem[] | null;
   isLoading: boolean;
@@ -61,6 +63,7 @@ export function MobileReleaseHistoryScreen({
   onToggleCheckedLine: ReleaseLineToggleHandler;
   onToggleCheckTarget: (repository: { id: string; fullName: string }, targeted: boolean) => void;
   onOpenPullRequest?: (pullRequestId: string) => void;
+  onCreateFixIssue?: CreateFixIssueHandler;
 }) {
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -90,6 +93,7 @@ export function MobileReleaseHistoryScreen({
           onToggleCheckedLine={onToggleCheckedLine}
           onToggleCheckTarget={onToggleCheckTarget}
           onOpenPullRequest={onOpenPullRequest}
+          onCreateFixIssue={onCreateFixIssue}
         />
       </div>
     </div>

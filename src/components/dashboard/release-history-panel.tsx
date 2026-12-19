@@ -4,6 +4,7 @@ import {
   Check,
   ChevronRight,
   CircleAlert,
+  CirclePlus,
   ExternalLink,
   Loader2,
   Minus,
@@ -52,6 +53,7 @@ import {
   resolveReleasePullRequestId,
   type ReleaseHighlightLine,
 } from "@/lib/release-history";
+import { buildReleaseLineFixIssueDraft } from "@/lib/release-fix-issue";
 import {
   carriedNoteLineKey,
   type CarriedRelease,
@@ -68,6 +70,11 @@ import { getWebviewIosRepository } from "@/lib/webview-ios-repos";
  * カードの部品は入れ子が深いので、propsで配らず文脈で渡す
  */
 const ChecksLockedContext = createContext(false);
+
+/** 行の「⋯」の「修正のIssueを作成する」（#6388）。行の部品は深いので文脈で渡す。渡さなければ項目を出さない */
+const CreateFixIssueContext = createContext<CreateFixIssueHandler | undefined>(undefined);
+
+export type CreateFixIssueHandler = (draft: ReturnType<typeof buildReleaseLineFixIssueDraft>) => void;
 
 /** 対象リポジトリの選択欄に出す1件 */
 export type ReleaseCheckRepositoryOption = {
@@ -112,6 +119,7 @@ export function ReleaseHistoryPanel({
   onToggleCheckedLine,
   onToggleCheckTarget,
   onOpenPullRequest,
+  onCreateFixIssue,
   className,
 }: {
   entries: ReleaseHistoryItem[] | null;
@@ -152,6 +160,8 @@ export function ReleaseHistoryPanel({
    * （`<owner>/<repo>#<番号>`）。渡さなければタイトルは押せないテキストのまま。
    */
   onOpenPullRequest?: (pullRequestId: string) => void;
+  /** 行の下書きで起票画面を開く（#6388）。ここでは起票しない */
+  onCreateFixIssue?: CreateFixIssueHandler;
   className?: string;
 }) {
   // 初期表示は未確認のリリースだけ（#3170）。確認済み・対象外も見たいときだけボタンで全件へ切り替える。
@@ -283,6 +293,7 @@ export function ReleaseHistoryPanel({
 
       {groups.length > 0 && (
         <ChecksLockedContext.Provider value={freshness === "stale"}>
+        <CreateFixIssueContext.Provider value={onCreateFixIssue}>
         <div className="flex flex-col gap-5">
           {groups.map((group) => (
             <section key={group.dateKey}>
@@ -323,6 +334,7 @@ export function ReleaseHistoryPanel({
             </section>
           ))}
         </div>
+        </CreateFixIssueContext.Provider>
         </ChecksLockedContext.Provider>
       )}
     </div>
@@ -888,6 +900,7 @@ function ReleaseNotesView({
               state={resolveReleaseCheckLineState(lineTarget, check.index)}
               locked={checksLocked}
               onChange={(next, previous) => check.onToggle(lineTarget, next, previous)}
+              fixIssueSource={{ ...lineTarget, text: change }}
             />
           );
         })}
@@ -961,6 +974,7 @@ function ReleaseLineList({
                 locked={checksLocked}
                 onChange={(next, previous) => check.onToggle(lineTarget, next, previous)}
                 onOpenPullRequest={openPullRequest}
+                fixIssueSource={{ ...lineTarget, carriedFrom: check.carriedFrom, text: line.text }}
               />
             );
           })}
@@ -992,7 +1006,7 @@ function nextStateOnTap(state: ReleaseLineCheckState): ReleaseLineCheckState {
 
 /**
  * 確認チェックの1行（#5920）。**行全体が押せる**（指で押しやすいよう高さを取る）。押すと未確認⇄確認済み。
- * 「確認しない（確認せずOK）」とPR詳細へは右端の「⋯」から進む。PRタイトルを押してもPR詳細へは飛ばない。
+ * 「確認しない（確認せずOK）」とPR詳細・修正Issueの起案へは右端の「⋯」から進む。PRタイトルを押してもPR詳細へは飛ばない。
  */
 function CheckLineRow({
   text,
@@ -1000,13 +1014,17 @@ function CheckLineRow({
   locked,
   onChange,
   onOpenPullRequest,
+  fixIssueSource,
 }: {
   text: string;
   state: ReleaseLineCheckState;
   locked: boolean;
   onChange: (next: ReleaseLineCheckState, previous: ReleaseLineCheckState) => void;
   onOpenPullRequest?: () => void;
+  /** 「修正のIssueを作成する」の下書きの材料（#6388） */
+  fixIssueSource: Parameters<typeof buildReleaseLineFixIssueDraft>[0];
 }) {
+  const onCreateFixIssue = useContext(CreateFixIssueContext);
   const set = (next: ReleaseLineCheckState) => {
     if (next !== state) onChange(next, state);
   };
@@ -1055,14 +1073,18 @@ function CheckLineRow({
             <Square className="size-4" aria-hidden />
             未確認に戻す
           </DropdownMenuItem>
+          {(onOpenPullRequest || onCreateFixIssue) && <DropdownMenuSeparator />}
           {onOpenPullRequest && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={onOpenPullRequest}>
-                <ChevronRight className="size-4" aria-hidden />
-                PRの詳細を開く
-              </DropdownMenuItem>
-            </>
+            <DropdownMenuItem onSelect={onOpenPullRequest}>
+              <ChevronRight className="size-4" aria-hidden />
+              PRの詳細を開く
+            </DropdownMenuItem>
+          )}
+          {onCreateFixIssue && (
+            <DropdownMenuItem onSelect={() => onCreateFixIssue(buildReleaseLineFixIssueDraft(fixIssueSource))}>
+              <CirclePlus className="size-4" aria-hidden />
+              修正のIssueを作成する
+            </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
