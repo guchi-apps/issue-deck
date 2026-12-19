@@ -218,6 +218,30 @@ describe("Management APIがエラーを返したとき", () => {
       "fetch",
       vi.fn(async () => new Response("token invalid", { status: 401 })),
     );
-    await expect(listRedirectUrls()).rejects.toMatchObject({ status: 401 });
+    await expect(listRedirectUrls()).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("その他の失敗はステータスを引き継ぐ", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("oops", { status: 500 })));
+    await expect(listRedirectUrls()).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("403は不足している権限名を文言に含め、502へ寄せる（#6400）", async () => {
+    const body = JSON.stringify({
+      message: "Missing required permission(s): project_admin_write",
+      error: { missing_permissions: ["project_admin_write", "<script>"] },
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 403 })));
+    const error = await listRedirectUrls().catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 502 });
+    expect((error as Error).message).toContain("（不足: project_admin_write）");
+    expect((error as Error).message).not.toContain("<script>");
+  });
+
+  it("403の本文が読めなくても権限不足として扱う", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("forbidden", { status: 403 })));
+    const error = await listRedirectUrls().catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 502 });
+    expect((error as Error).message).toContain("必要な権限がありません。");
   });
 });
