@@ -48,11 +48,16 @@
 #   - ブランチ issue-<番号> を開いていて、gitの作業ツリーとして壊れていない
 #   - このスクリプトを実行しているworktreeでない
 #
-# **「PRがマージ済みか」は判定に使わない**（#1192）。消して失われるものが無いことは上の2つで
+# **例外はPRが終わったworktree**（#6392）。そのブランチにOPENのPRが無く、マージ・クローズから
+# 24時間以上経っていれば、次の2つは残す理由にしない。
+#   - PRのheadに含まれるコミット（squashマージの元コミット。閉じた後に足したコミットは残す）
+#   - lockfile（package-lock.json・pnpm-lock.yaml等）と `.artifacts/` 配下だけの変更
+#
+# 上の例外を除き、**「PRがマージ済みか」は判定に使わない**（#1192）。消して失われるものが無いことは上の2つで
 # 決まり、PRの有無はそこへ何も足さない（マージ先に入っていないコミットが1つでもあれば必ず残る）。
 # 逆にPRを条件にすると、PRが最初から作られないworktree（起動確認だけして終わった・実作業が
 # 別リポジトリだった・セッションが途中で落ちた・Issueが取り下げられた）が永久に消せなくなる。
-# マージ済みPRの番号は削除理由の表示にだけ使う。
+# 上の例外以外では、マージ済みPRの番号は削除理由の表示にだけ使う。
 #
 # それでも消せないもの（未コミットの変更が残っている等）は `--issue <番号> --force` で消す。
 # 何が失われるかを表示してから削除する。ただしセッションが動いている・別ブランチを開いている
@@ -82,6 +87,7 @@
 #   ISSUE_DECK_WORKTREE_BASE           issue-deckのworktreeの置き場所（既定: ~/apps/issue-deck-worktrees）
 #   ISSUE_DECK_GH_TIMEOUT              gh の1回の呼び出しに被せる制限時間・秒（既定: 60）
 #   ISSUE_DECK_CLEANUP_MIN_AGE_MINUTES --min-age-minutes の既定値（既定: 30）
+#   ISSUE_DECK_CLEANUP_PR_CLOSED_HOURS PRのマージ・クローズから例外を効かせるまでの時間（既定: 24）
 #   ISSUE_DECK_CLEANUP_FETCH_TIMEOUT   1リポジトリのfetchに被せる制限時間・秒（既定: 60）
 
 set -euo pipefail
@@ -131,6 +137,7 @@ PRUNE_NEXT=1
 TARGET_ISSUE=""
 TARGET_REPO=""
 ALL_REPOS=0
+PR_CLOSED_HOURS="${ISSUE_DECK_CLEANUP_PR_CLOSED_HOURS:-24}"
 MIN_AGE_MINUTES="${ISSUE_DECK_CLEANUP_MIN_AGE_MINUTES:-30}"
 
 while [[ $# -gt 0 ]]; do
@@ -161,6 +168,11 @@ fi
 
 if [[ -n "$TARGET_REPO" && ! "$TARGET_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
   echo "Error: --repo は owner/repo の形式で指定してください: $TARGET_REPO" >&2
+  exit 1
+fi
+
+if [[ ! "$PR_CLOSED_HOURS" =~ ^(0|[1-9][0-9]*)$ ]]; then
+  echo "Error: ISSUE_DECK_CLEANUP_PR_CLOSED_HOURS は0以上の整数で指定してください: $PR_CLOSED_HOURS" >&2
   exit 1
 fi
 
@@ -387,6 +399,8 @@ target_numbers=()
 target_notes=()
 # 対象ごとの強制削除フラグ。`git worktree remove` に `--force` を付けるかどうかに使う。
 target_forced=()
+# PRが終わった例外で消す対象（#6392）の、走査時点のブランチ先端。空なら例外ではない。
+target_finished_tips=()
 # 残すworktreeは理由（notes）と、消したいときの対処（hints）を対で持つ（#1192）。理由だけだと
 # 「じゃあどうすれば消えるのか」が分からず、結局 git worktree remove を手で打つことになる。
 keep_notes=()
@@ -547,8 +561,37 @@ for scan_index in "${!managed_dirs[@]}"; do
     target_dirs+=("$dir")
     target_numbers+=("$n")
     target_forced+=(1)
+    target_finished_tips+=("")
     target_notes+=("--force 指定 / $loss_text")
     continue
+  fi
+
+  # PRが終わって一定時間経ったworktreeの例外（#6392）。**従来の判定では残るものにだけ**
+  # 確かめる。ローカルで済む変更の判定を先にして、APIは候補にしか呼ばない。
+  if [[ -n "$unpushed" ]] && { [[ "$dirty_count" -gt 0 ]] || [[ "$unpushed" -gt 0 ]]; } &&
+    ignored="$(worktree_ignorable_changes "$dir")" &&
+    finished="$(worktree_finished_pr "$n" "$TARGET_REPO" "$PR_CLOSED_HOURS")"; then
+    IFS=$'\t' read -r finished_pr finished_state finished_oid <<<"$finished"
+    if [[ "$unpushed" -eq 0 ]] ||
+      worktree_branch_in_pr_head "$REPO_ROOT" "issue-$n" "$finished_pr" "$finished_oid"; then
+      ignored_commits=""
+      if [[ "$unpushed" -gt 0 ]]; then
+        if [[ "$finished_state" == "MERGED" ]]; then
+          ignored_commits="squash分のコミット${unpushed}件"
+        else
+          ignored_commits="PRに含まれるコミット${unpushed}件"
+        fi
+      fi
+      ignored_text="$ignored_commits${ignored_commits:+${ignored:+・}}${ignored:+${ignored}の変更}"
+      state_label="マージ済み"
+      [[ "$finished_state" == "MERGED" ]] || state_label="クローズ済み"
+      target_dirs+=("$dir")
+      target_numbers+=("$n")
+      target_forced+=(0)
+      target_finished_tips+=("$(git -C "$REPO_ROOT" rev-parse "refs/heads/issue-$n")")
+      target_notes+=("PR #$finished_pr $state_label・${PR_CLOSED_HOURS}時間経過（${ignored_text}を無視）")
+      continue
+    fi
   fi
 
   # ここから下の「残す」3つは、**セッションも開発サーバーも動いておらず、起動の準備からも
@@ -585,6 +628,7 @@ for scan_index in "${!managed_dirs[@]}"; do
   target_dirs+=("$dir")
   target_numbers+=("$n")
   target_forced+=(0)
+  target_finished_tips+=("")
   target_notes+=("$reason")
 done
 progress_clear
@@ -719,6 +763,18 @@ for ((i = 0; i < ${#target_dirs[@]}; i++)); do
     dev_server_stop_by_port "$dev_port" "$dir" "$DEV_SERVER_DIR/issue-$n.log" "worktreeの削除" ||
       echo "警告: #$n: ポート $dev_port を掴んでいた開発サーバーを停止できませんでした。" >&2
   fi
+  # PRが終わった例外（#6392）の対象は、走査後に変わっていないことを確かめてから、無視する
+  # 変更だけを戻す。`--force` は付けないので、想定外の変更があれば次の remove が拒否する。
+  finished_tip="${target_finished_tips[$i]}"
+  if [[ -n "$finished_tip" ]]; then
+    if [[ "$(git -C "$REPO_ROOT" rev-parse "refs/heads/issue-$n" 2>/dev/null)" != "$finished_tip" ]] ||
+      ! worktree_ignorable_changes "$dir" >/dev/null ||
+      ! worktree_discard_ignorable_changes "$dir"; then
+      echo "警告: #$n は走査の後に状態が変わったため残します。" >&2
+      failed=$((failed + 1))
+      continue
+    fi
+  fi
   # `git worktree remove` は未コミットの変更があると失敗する。--force を指定した対象だけ
   # そこを越える（#1192）。通常の対象には付けない。判定を1つ取りこぼしたときに、そのまま
   # 消してしまうのを止める最後の砦になっている。
@@ -731,7 +787,7 @@ for ((i = 0; i < ${#target_dirs[@]}; i++)); do
     failed=$((failed + 1))
     continue
   fi
-  # コミットがすべて origin/develop に入っていることを確認済みなので -D でよい。-d は
+  # コミットがすべてマージ先かPRのheadに入っていることを確認済みなので -D でよい。-d は
   # 「現在のHEADにマージ済みか」を見るため、本体チェックアウトが別のIssueブランチを
   # 開いていると消せない。--force の対象は develop に入っていないコミットごと消すため、
   # ここは -D でなければ消せない。
