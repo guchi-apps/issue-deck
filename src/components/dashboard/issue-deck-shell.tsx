@@ -2319,6 +2319,7 @@ export function IssueDeckShell({
                   onToggleCheckedLine={releaseHistory.setReleaseLineChecked}
                   onToggleCheckTarget={handleSetReleaseCheckTarget}
                   onOpenPullRequest={selectPullRequestModal}
+                  onCreateFixIssue={openIssueDraftDialog}
                 />
               )}
 
@@ -2799,6 +2800,7 @@ export function IssueDeckShell({
                   onToggleCheckedLine={releaseHistory.setReleaseLineChecked}
                   onToggleCheckTarget={handleSetReleaseCheckTarget}
                   onOpenPullRequest={selectPullRequestModal}
+                  onCreateFixIssue={openIssueDraftDialog}
                 />
               </div>
             </div>

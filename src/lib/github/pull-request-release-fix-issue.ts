@@ -3,6 +3,11 @@ import type { PullRequestSummary } from "@/types/pull-request";
 /** 実機確認の結果を書く欄の見出し。下書きに入れ、起案した人が埋める */
 export const RELEASE_FIX_ISSUE_OBSERVATION_HEADING = "## 実機で確認した内容";
 
+/** 下書きの「対象PR」の行。リリース履歴の行からの起案（`release-fix-issue.ts`）と書式を揃える */
+export function formatFixIssueTargetPullRequestLine(reference: string, title: string): string {
+  return `- 対象PR: ${reference} ${title}`;
+}
+
 /**
  * PR詳細の「修正Issueを起案」の対象か。マージ済みで、リリースPR（develop→main）以外のPR。
  * リリースPRの指摘は検証結果パネルの行ごとの「修正をIssueにする」が受け持つ。
@@ -31,7 +36,7 @@ export function buildPullRequestFixIssueDraft(
     `${pullRequest.repositoryFullName} の #${pullRequest.number} をリリース後に実機で確認したところ、` +
       "意図どおりに反映されていませんでした。",
     "",
-    `- 対象PR: #${pullRequest.number} ${pullRequest.title}`,
+    formatFixIssueTargetPullRequestLine(`#${pullRequest.number}`, pullRequest.title),
     ...(pullRequest.linkedIssueNumber !== null ? [`- 元Issue: #${pullRequest.linkedIssueNumber}`] : []),
     ...(pullRequest.mergedAt ? [`- マージ日時: ${pullRequest.mergedAt}`] : []),
     "",
