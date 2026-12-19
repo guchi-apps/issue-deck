@@ -848,8 +848,8 @@ kurashio・yoteiflowの`ios-testflight.yml`が失敗したまま止まったと�
 - **重複させない。** 開始は失敗の組で一意、進行中はリポジトリごとに1本（`activeKey`）。巡回は
   `lastSweepAt`の条件付き更新で実行権を取る。修正Issueは本文のマーカーで探し直し、dispatchは
   `DispatchJob.activeKey`の二重起動防止に任せる（記録に失敗したやり直しでも増えない）
-- **停止**は以後の新しい修復を始めず、修正Issueへ`00.check-user`を付けてdevelopへの
-  自動マージも止める。すでに動いている実装セッションやworkflowは取り消せないので、その旨を画面に出す
+- **停止**は以後の新しい修復を始めず、修正Issueへ`00.check-user`＋`01.check-merge`を付けて
+  developへの自動マージも止める（`merge`はセッションが外せない理由。#6405）。すでに動いている実装セッションやworkflowは取り消せないので、その旨を画面に出す
 - 人へ渡すときは修正Issueへコメントし、`00.check-user`＋`01.check-blocked`で通知する（状態が
   変わった1回だけ）
 

@@ -963,6 +963,8 @@ build_env_prefix() {
   # 前提にできない。画面確認が要るときはエージェントがプロンプトの手順で起動する
   prefix+="export ISSUE_DECK_DEV_SERVER=0; "
   prefix+="export ISSUE_DECK_WORKTREE_BASE=$(printf '%q' "$WORKTREE_BASE"); "
+  # 起動しない場合も要る。run-issue-session.shはこの値で起こし方を案内し、未指定だと`pnpm dev`になる
+  prefix+="export ISSUE_DECK_DEV_COMMAND=$(printf '%q' "$DEV_COMMAND"); "
   # ISSUE_DECK_SESSION_REAPABLE / ISSUE_DECK_SESSION_STATE_DIR はセッションの自動回収（#1256）用。
   # 前者はpollerがジョブとして起動した経路でだけ渡ってくる印で、tmuxの中まで届かないと
   # 記述子に載らず、回収の対象にならない。
