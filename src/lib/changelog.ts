@@ -42,6 +42,19 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.157.0",
+    date: "2026-12-19",
+    changes: [
+      "リリース履歴の各項目の「⋯」メニューから「修正のIssueを作成する」を選べるようになりました。対象の項目をもとにした下書きで、Issueの起案画面がすぐ開きます。",
+    ],
+    usage: [
+      "1. 左メニューから「リリース履歴」を開く",
+      "2. 修正したい項目の行の「⋯」を押す",
+      "3. 「修正のIssueを作成する」を選ぶ",
+      "4. 下書きが入った起案画面で内容を確認して作成する",
+    ],
+  },
+  {
     version: "8.155.4",
     date: "2026-12-18",
     changes: [
