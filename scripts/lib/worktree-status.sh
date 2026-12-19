@@ -63,7 +63,8 @@ worktree_merged_pr_map() {
 # node_modules・.env.local は含まれない）。
 worktree_dirty_count() {
   local dir="$1"
-  git -C "$dir" status --porcelain | wc -l
+  # BSD（macOS）の`wc`は件数を空白で桁揃えするので取り除く。
+  git -C "$dir" status --porcelain | wc -l | tr -d '[:space:]'
 }
 
 # --- PRが終わったworktreeの判定（#6392）----------------------------------------

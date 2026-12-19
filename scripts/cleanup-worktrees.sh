@@ -136,15 +136,18 @@ worktree_base_for_repo() {
 # 返すパスのうち、現在の置き場か`~/apps/*-worktrees`の直下にある`issue-<番号>`を拾う。
 # そのチェックアウト自身のworktreeしか並ばないので、他リポジトリのものは混ざらない。
 list_managed_worktrees() {
-  local root="$1" base line dir parent
+  local root="$1" base apps line dir parent
+  # gitはシンボリックリンクを解決したパスを返すので、比べる側も解決する（macOSの/var等）。
   base="$(worktree_base_for_repo "$2")"
+  base="$(cd "$base" 2>/dev/null && pwd -P || printf '%s' "$base")"
+  apps="$(cd "$HOME/apps" 2>/dev/null && pwd -P || printf '%s' "$HOME/apps")"
   while IFS= read -r line; do
     [[ "$line" == worktree\ * ]] || continue
     dir="${line#worktree }"
     [[ "${dir##*/}" =~ ^issue-[0-9]+$ ]] || continue
     parent="${dir%/*}"
     if [[ "$parent" != "$base" ]]; then
-      [[ "${parent%/*}" == "$HOME/apps" && "$parent" == *-worktrees ]] || continue
+      [[ "${parent%/*}" == "$apps" && "$parent" == *-worktrees ]] || continue
     fi
     printf '%s\n' "$dir"
   done < <(git -C "$root" worktree list --porcelain)
