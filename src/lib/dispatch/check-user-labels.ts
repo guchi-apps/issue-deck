@@ -37,6 +37,10 @@ import {
  * （#1905）。計画を出した直後に承認プロンプトの`Notification`が飛び、9秒後に
  * `01.check-plan`が`01.check-input`へ落ちていた——画面の見出しが「計画の承認が必要です」
  * から「質問への回答が必要です」に変わり、何を待たれているのかが読めなくなる。
+ *
+ * **付いている`01.check-merge`は、指定が無くても付け替えない**（#6405）。developへのマージを
+ * 止めている印で、セッションが外せる理由（質問など）へ付け替えると、回答した時点で
+ * `00.check-user`ごと外れて止めるものが無くなる。
  */
 export async function addCheckUserWithReason(
   owner: string,
@@ -48,9 +52,9 @@ export async function addCheckUserWithReason(
 ): Promise<string[] | null> {
   const currentNames = await addIssueLabels(owner, repo, issueNumber, token, [CHECK_USER_LABEL]);
 
-  const keptLabels = (options?.keepExistingReasons ?? []).map(
-    (kept) => CHECK_USER_REASON_LABELS[kept],
-  );
+  const keptReasons: CheckUserReason[] = [...(options?.keepExistingReasons ?? [])];
+  if (reason !== "merge") keptReasons.push("merge");
+  const keptLabels = keptReasons.map((kept) => CHECK_USER_REASON_LABELS[kept]);
   // 既に付いている理由の方が具体的なら、そのままにする（#1905）
   if (keptLabels.some((label) => currentNames.includes(label))) return currentNames;
 

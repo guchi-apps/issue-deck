@@ -417,3 +417,18 @@ describe("汎用ランチャーの実装プロンプトの生成（#2590）", ()
     );
   });
 });
+
+describe("汎用ランチャーがセッションへ渡す環境変数", () => {
+  it("開発サーバーを起動しなくても、起こし方の案内に使うコマンドを渡す（#6405）", () => {
+    const launcher = readFileSync(path.join(repoRoot, "scripts/generic-start-issue.sh"), "utf8");
+    const fn = /^build_env_prefix\(\) \{\n[\s\S]*?^\}$/m.exec(launcher)?.[0];
+    expect(fn).toBeDefined();
+    const prefix = execFileSync(
+      "bash",
+      ["-c", `${fn}\nWORKTREE_BASE=/tmp/w DEV_COMMAND="npm run dev" LAUNCHER_SCRIPTS_SHA=""\nbuild_env_prefix`],
+      { encoding: "utf8" },
+    );
+    const output = execFileSync("bash", ["-c", `${prefix} printf '%s' "$ISSUE_DECK_DEV_COMMAND"`], { encoding: "utf8" });
+    expect(output).toBe("npm run dev");
+  });
+});
