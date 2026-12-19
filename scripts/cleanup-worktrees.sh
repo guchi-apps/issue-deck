@@ -32,7 +32,8 @@
 # 同じなので、**リポジトリごとに変わるものだけを引数と設定から解決する**。
 #
 #   チェックアウト先    scripts/lib/local-repo-resolve.sh（`local-repos.conf`）
-#   worktreeの置き場    ~/apps/<repo>-worktrees（汎用ランチャーと同じ規約）
+#   worktreeの置き場    ~/apps/<repo>-worktrees（汎用ランチャーと同じ規約）。改名前の
+#                       ~/apps/<旧名>-worktrees に残ったものも対象（#6393）
 #   マージ先のブランチ  実在する origin/develop・origin/main・origin/master（worktree_base_refs）
 #   マージ済みPRの取得  gh pr list --repo <owner/repo>
 #   開発サーバーのポート帯  scripts/local-repo-ports.conf
@@ -126,6 +127,27 @@ worktree_base_for_repo() {
     return 0
   fi
   printf '%s' "$HOME/apps/$repo-worktrees"
+}
+
+# 掃除の対象になるworktreeのパスを1行ずつ出力する。$1はチェックアウト、$2は`owner/repo`。
+#
+# **置き場を現在のリポジトリ名だけで決め打ちしない**（#6393）。改名すると旧名の置き場
+# （~/apps/<旧名>-worktrees）に残ったworktreeが永久に走査から外れるため、`git worktree list`が
+# 返すパスのうち、現在の置き場か`~/apps/*-worktrees`の直下にある`issue-<番号>`を拾う。
+# そのチェックアウト自身のworktreeしか並ばないので、他リポジトリのものは混ざらない。
+list_managed_worktrees() {
+  local root="$1" base line dir parent
+  base="$(worktree_base_for_repo "$2")"
+  while IFS= read -r line; do
+    [[ "$line" == worktree\ * ]] || continue
+    dir="${line#worktree }"
+    [[ "${dir##*/}" =~ ^issue-[0-9]+$ ]] || continue
+    parent="${dir%/*}"
+    if [[ "$parent" != "$base" ]]; then
+      [[ "${parent%/*}" == "$HOME/apps" && "$parent" == *-worktrees ]] || continue
+    fi
+    printf '%s\n' "$dir"
+  done < <(git -C "$root" worktree list --porcelain)
 }
 
 DRY_RUN=0
@@ -243,7 +265,7 @@ if [[ "$ALL_REPOS" -eq 1 ]]; then
       continue
     fi
     repo_base="$(worktree_base_for_repo "$repo_name")"
-    if [[ ! -d "$repo_base" ]]; then
+    if [[ ! -d "$repo_base" && -z "$(list_managed_worktrees "$repo_path" "$repo_name")" ]]; then
       # worktreeを1本も作ったことがないリポジトリ。掃除するものが無い。
       all_skipped=$((all_skipped + 1))
       continue
@@ -283,9 +305,9 @@ if ! git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   exit 1
 fi
 
+# 起動用プロンプト・PIDファイル・ログの置き場は、改名前のworktreeもあるため
+# worktreeごとに親ディレクトリから決める（#6393）。
 WORKTREE_BASE="$(worktree_base_for_repo "$TARGET_REPO")"
-PROMPT_DIR="$WORKTREE_BASE/.prompts"
-DEV_SERVER_DIR="$WORKTREE_BASE/.dev-servers"
 SAFE_REPO="${TARGET_REPO#*/}"
 SAFE_REPO="${SAFE_REPO//[^A-Za-z0-9_-]/-}"
 
@@ -446,9 +468,15 @@ force_hint() {
 # 起動側の変更に追随できないため、実際に動いているセッション名をtmuxから引く。
 # セッション名は`<リポジトリ名>-issue-<番号>`なので、**対象リポジトリのものだけを引く**
 # （#2123。番号だけで引くと、別リポジトリの同じ番号のセッションを止めるよう案内してしまう）。
+# 改名前の置き場のworktreeは、旧名のセッション名でも引く（#6393）。
 session_stop_hint() {
-  local n="$1" name
-  name="$(tmux ls -F '#S' 2>/dev/null | grep -Fx -- "$SAFE_REPO-issue-$n" | head -n 1 || true)"
+  local n="$1" dir="$2" name old_name
+  old_name="${dir%/*}"
+  old_name="${old_name##*/}"
+  old_name="${old_name%-worktrees}"
+  old_name="${old_name//[^A-Za-z0-9_-]/-}"
+  name="$(tmux ls -F '#S' 2>/dev/null |
+    grep -Fx -e "$SAFE_REPO-issue-$n" -e "$old_name-issue-$n" | head -n 1 || true)"
   if [[ -n "$name" ]]; then
     echo "先にセッションを終える: tmux kill-session -t $name"
   else
@@ -458,23 +486,15 @@ session_stop_hint() {
 
 # 先に対象のworktreeだけを集める。全体の件数が分からないと進捗を「N/M」で出せないため、
 # 判定と同じループで読み進めない（#1680）。
+# 管理対象は置き場の issue-<番号> だけ。本体チェックアウトや手作りのworktreeは触らない。
 managed_dirs=()
-while IFS= read -r line; do
-  [[ "$line" == worktree\ * ]] || continue
-  dir="${line#worktree }"
-
-  # 管理対象は $WORKTREE_BASE/issue-<番号> だけ。本体チェックアウトや手作りのworktreeは触らない。
-  case "$dir" in
-    "$WORKTREE_BASE"/issue-*) ;;
-    *) continue ;;
-  esac
-  n="${dir#"$WORKTREE_BASE"/issue-}"
-  [[ "$n" =~ ^[0-9]+$ ]] || continue
-  if [[ -n "$TARGET_ISSUE" && "$n" != "$TARGET_ISSUE" ]]; then
+while IFS= read -r dir; do
+  [[ -n "$dir" ]] || continue
+  if [[ -n "$TARGET_ISSUE" && "${dir##*/issue-}" != "$TARGET_ISSUE" ]]; then
     continue
   fi
   managed_dirs+=("$dir")
-done < <(git -C "$REPO_ROOT" worktree list --porcelain)
+done < <(list_managed_worktrees "$REPO_ROOT" "$TARGET_REPO")
 
 scan_total="${#managed_dirs[@]}"
 
@@ -489,7 +509,8 @@ fi
 
 for scan_index in "${!managed_dirs[@]}"; do
   dir="${managed_dirs[$scan_index]}"
-  n="${dir#"$WORKTREE_BASE"/issue-}"
+  n="${dir##*/issue-}"
+  base="${dir%/*}"
   progress_update "$((scan_index + 1))" "$scan_total" "#$n"
 
   # ここから下の3つ（実行中のworktree・壊れている・別ブランチ）と、その次のセッション稼働中は
@@ -520,8 +541,8 @@ for scan_index in "${!managed_dirs[@]}"; do
     continue
   fi
 
-  if worktree_session_running "$n" "$WORKTREE_BASE"; then
-    keep_worktree "#$n セッションまたは開発サーバーが動いている" "$(session_stop_hint "$n")"
+  if worktree_session_running "$n" "$base"; then
+    keep_worktree "#$n セッションまたは開発サーバーが動いている" "$(session_stop_hint "$n" "$dir")"
     continue
   fi
 
@@ -529,7 +550,7 @@ for scan_index in "${!managed_dirs[@]}"; do
   # 動いているか」を見ておらず、worktreeを作ってからセッションのプロセスが立つまでの数分間は
   # 削除対象の条件をすべて満たしてしまう。**判定できない（空）ときも消さない側へ倒す。**
   if [[ "$MIN_AGE_MINUTES" -gt 0 ]]; then
-    prepared_minutes="$(worktree_prepared_minutes "$dir" "$PROMPT_DIR/issue-$n.md")"
+    prepared_minutes="$(worktree_prepared_minutes "$dir" "$base/.prompts/issue-$n.md")"
     if [[ -z "$prepared_minutes" ]]; then
       keep_worktree "#$n 起動の準備からの経過時間を判定できない" \
         "対象だと分かっているなら: $(self_command) --issue $n"
@@ -755,12 +776,13 @@ for ((i = 0; i < ${#target_dirs[@]}; i++)); do
   # よらず止まる。
   # ポート帯が引けないリポジトリでは**止めに行かない**（#2123）。既定値へ落ちると、他リポジトリの
   # 掃除でissue-deckのポートを撃ちに行くことになる。
+  base="${dir%/*}"
   dev_port=""
   if [[ -n "$DEV_PORT_BASE" || "$TARGET_REPO" == "$DEFAULT_REPO" ]]; then
     dev_port="$(dev_server_port_for_issue "$n" ${DEV_PORT_BASE:+"$DEV_PORT_BASE"} ${DEV_PORT_WIDTH:+"$DEV_PORT_WIDTH"} || true)"
   fi
   if [[ -n "$dev_port" ]]; then
-    dev_server_stop_by_port "$dev_port" "$dir" "$DEV_SERVER_DIR/issue-$n.log" "worktreeの削除" ||
+    dev_server_stop_by_port "$dev_port" "$dir" "$base/.dev-servers/issue-$n.log" "worktreeの削除" ||
       echo "警告: #$n: ポート $dev_port を掴んでいた開発サーバーを停止できませんでした。" >&2
   fi
   # PRが終わった例外（#6392）の対象は、走査後に変わっていないことを確かめてから、無視する
@@ -795,7 +817,7 @@ for ((i = 0; i < ${#target_dirs[@]}; i++)); do
     echo "警告: #$n のブランチ削除に失敗しました。" >&2
     failed=$((failed + 1))
   fi
-  rm -f "$PROMPT_DIR/issue-$n.md" "$DEV_SERVER_DIR/issue-$n.log" "$DEV_SERVER_DIR/issue-$n.pid"
+  rm -f "$base/.prompts/issue-$n.md" "$base/.dev-servers/issue-$n.log" "$base/.dev-servers/issue-$n.pid"
 done
 
 git -C "$REPO_ROOT" worktree prune
