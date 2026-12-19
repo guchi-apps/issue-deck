@@ -66,6 +66,103 @@ worktree_dirty_count() {
   git -C "$dir" status --porcelain | wc -l
 }
 
+# --- PRが終わったworktreeの判定（#6392）----------------------------------------
+# PRがマージ・クローズから一定時間経ったworktreeは、掃除に限り「PRに含まれるコミット」と
+# 「lockfile・`.artifacts/`だけの変更」を失われる作業と数えない。**緩める方向にしか使わない**
+# （PRが無い・OPEN・判定できない場合は従来の判定のまま残す）。start-issue.sh は使わない。
+
+# ブランチ issue-<番号> のPRが終わってから $3 時間以上経っていれば、直近に閉じたPRを
+# `番号<TAB>状態(MERGED|CLOSED)<TAB>head SHA` で出力する。OPENのPRがある・PRが無い・
+# 経過時間が足りない・gh が失敗した場合は1を返す。forkからのPRは数えない。
+#
+# worktreeごとに1回APIを呼ぶため、**従来の判定では残る候補にだけ**呼ぶこと（#1680）。
+# まとめて引くと件数の上限から古いPRが漏れ、そのworktreeが永久に残る。
+worktree_finished_pr() {
+  local n="$1" repo="$2" min_hours="$3" out number state closed oid
+  local best_number="" best_state="" best_oid="" best_closed=0
+  out="$(worktree_gh_run gh pr list --repo "$repo" --head "issue-$n" --state all --limit 30 \
+    --json number,state,closedAt,headRefOid,isCrossRepository \
+    --jq '.[] | select(.isCrossRepository | not) | [.number, .state, ((.closedAt // "1970-01-01T00:00:00Z") | fromdateiso8601), .headRefOid] | @tsv' \
+    2>/dev/null)" || return 1
+  while IFS=$'\t' read -r number state closed oid; do
+    [[ -n "$number" ]] || continue
+    case "$state" in
+      MERGED | CLOSED) ;;
+      *) return 1 ;;
+    esac
+    [[ "$closed" =~ ^[1-9][0-9]*$ ]] || return 1
+    if ((closed > best_closed)); then
+      best_closed="$closed" best_number="$number" best_state="$state" best_oid="$oid"
+    fi
+  done <<<"$out"
+  [[ -n "$best_number" ]] || return 1
+  (($(date +%s) - best_closed >= min_hours * 3600)) || return 1
+  printf '%s\t%s\t%s' "$best_number" "$best_state" "$best_oid"
+}
+
+# ブランチのコミットがすべてPRのhead（$4）に含まれるか。PRが閉じた後にローカルで足した
+# コミットがあれば1を返す。headがローカルに無ければ `pull/<番号>/head` を取りに行き、
+# 取れなければ1を返す。
+worktree_branch_in_pr_head() {
+  local root="$1" branch="$2" pr="$3" oid="$4" count
+  [[ "$oid" =~ ^[0-9a-f]{40,64}$ ]] || return 1
+  if ! git -C "$root" cat-file -e "$oid^{commit}" 2>/dev/null; then
+    worktree_gh_run git -C "$root" fetch --quiet origin "pull/$pr/head" >/dev/null 2>&1 || return 1
+  fi
+  count="$(git -C "$root" rev-list --count "$oid..$branch" 2>/dev/null)" || return 1
+  [[ "$count" == "0" ]]
+}
+
+# 消しても惜しくない変更のパスか（lockfileと`.artifacts/`配下）。
+worktree_ignorable_path() {
+  local path="$1"
+  # 末尾`/`は入れ子のgitリポジトリ。中身を確かめられないので対象にしない。
+  [[ "$path" != */ ]] || return 1
+  case "$path" in
+    .artifacts/* | */.artifacts/*) return 0 ;;
+  esac
+  case "${path##*/}" in
+    package-lock.json | npm-shrinkwrap.json | pnpm-lock.yaml | yarn.lock | bun.lock | bun.lockb | uv.lock | poetry.lock) return 0 ;;
+  esac
+  return 1
+}
+
+# 未コミットの変更がすべて無視できるものなら、何を無視したか（`lockfile`・`.artifacts/`）を
+# 出力する。それ以外の変更・競合・renameが1件でもある、または status が取れなければ1を返す。
+worktree_ignorable_changes() {
+  local dir="$1" entry xy path lock="" artifacts=""
+  git -C "$dir" status --porcelain >/dev/null 2>&1 || return 1
+  while IFS= read -r -d '' entry; do
+    xy="${entry:0:2}" path="${entry:3}"
+    case "$xy" in
+      *U* | AA | DD | *R* | *C*) return 1 ;;
+    esac
+    worktree_ignorable_path "$path" || return 1
+    case "$path" in
+      .artifacts/* | */.artifacts/*) artifacts=".artifacts/" ;;
+      *) lock="lockfile" ;;
+    esac
+  done < <(git -C "$dir" status --porcelain -z --untracked-files=all 2>/dev/null)
+  printf '%s' "$lock${lock:+${artifacts:+・}}$artifacts"
+}
+
+# 無視できる変更だけを元へ戻す。`git worktree remove --force` を使わないためで、ここで
+# 戻しきれない変更があれば remove 側が拒否する。先に worktree_ignorable_changes を通すこと。
+worktree_discard_ignorable_changes() {
+  local dir="$1" entry xy path
+  while IFS= read -r -d '' entry; do
+    xy="${entry:0:2}" path="${entry:3}"
+    worktree_ignorable_path "$path" || return 1
+    if [[ "$xy" == "??" ]]; then
+      rm -f -- "$dir/$path" || return 1
+    elif git -C "$dir" cat-file -e "HEAD:$path" 2>/dev/null; then
+      git -C "$dir" checkout -q HEAD -- ":(literal)$path" || return 1
+    else
+      git -C "$dir" rm -q -f -- ":(literal)$path" || return 1
+    fi
+  done < <(git -C "$dir" status --porcelain -z --untracked-files=all 2>/dev/null)
+}
+
 # ブランチのコミットがすべて origin/develop に入っているか（＝worktreeを消しても失われないか）。
 # 呼ぶ前に origin/develop を最新化しておくこと。古いままだと「入っていない」と判定され、
 # 削除しない側（安全側）に倒れる。

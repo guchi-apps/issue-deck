@@ -2428,6 +2428,10 @@ bash ~/apps/issue-deck/scripts/cleanup-worktrees.sh --min-age-minutes 0  # 直�
 走査中は`走査中 N/M`が出る。169件で20秒ほどかかり、`--size`を付けるとさらに40秒ほど増える（#1680）。
 `--all-repos`は19リポジトリ・166本で42秒（`--dry-run`の実測）。
 
+PRがマージ・クローズから24時間経ったworktreeは、PRに含まれるコミット（squashマージの元コミット）と
+lockfile・`.artifacts/`だけの変更が残っていても削除対象になる（#6392。条件は[branching.md](branching.md)
+の「ブランチ・worktree運用」）。一覧には「PR #123 マージ済み・24時間経過（…を無視）」と出る。
+
 「残すworktree」の各行には**どうすれば消せるか**が1行で出る（#1192）。未コミットの変更や未pushの
 コミットが残っているものは`--issue <番号> --force`で消せる（何が失われるかを表示してから消す）。
 セッションが動いているものは`--force`でも消さないので、先にセッションを終える。
