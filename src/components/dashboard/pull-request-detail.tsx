@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
+import { isMergeCheckRunning } from "@/lib/check-user-attention";
 import { isReleaseCandidateHeadRef } from "@/lib/release-branch";
 import { CheckCircle2, ExternalLink, MessageSquareText, RefreshCw, Wrench } from "lucide-react";
 import { showsPullRequestFixIssueButton } from "@/lib/github/pull-request-release-fix-issue";
@@ -629,8 +630,10 @@ export function PullRequestDetail({
                   </p>
                   {!publishOpen && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
                   {stopCauseNotice}
-                  {requiresUserMerge(pullRequest) && <UserMergeRequiredBadge />}
-                  {requiresUserMerge(pullRequest) && currentDetail?.userMergeReasons && (
+                  {requiresUserMerge(pullRequest) && (
+<UserMergeRequiredBadge checksRunning={isMergeCheckRunning(pullRequest)} />
+)}
+                  {requiresUserMerge(pullRequest) && !isMergeCheckRunning(pullRequest) && currentDetail?.userMergeReasons && (
                     <MergeCheckReasonNotice reasons={currentDetail.userMergeReasons} />
                   )}
                 </div>
@@ -641,9 +644,11 @@ export function PullRequestDetail({
                 {/* 自動マージが止まった直接原因と次の操作（#5080） */}
                 {stopCauseNotice}
 
-                {requiresUserMerge(pullRequest) && <UserMergeRequiredBadge />}
+                {requiresUserMerge(pullRequest) && (
+<UserMergeRequiredBadge checksRunning={isMergeCheckRunning(pullRequest)} />
+)}
                 {/* ユーザーのマージが必要な理由（#4088）。押す前に読めるようにする */}
-                {requiresUserMerge(pullRequest) && currentDetail?.userMergeReasons && (
+                {requiresUserMerge(pullRequest) && !isMergeCheckRunning(pullRequest) && currentDetail?.userMergeReasons && (
                   <MergeCheckReasonNotice reasons={currentDetail.userMergeReasons} />
                 )}
               </>

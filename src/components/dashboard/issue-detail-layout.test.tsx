@@ -83,7 +83,9 @@ describe.each([
 
   it("並びを`IssueDetailLayout`へ渡し、対応PRの昇格条件をマージ待ち・PR失敗にしている", () => {
     expect(source).toContain("<IssueDetailLayout");
-    expect(source).toContain("promotePullRequests={mergeApprovalPending || hasFailingPullRequest}");
+    expect(source).toContain(
+      "promotePullRequests={mergeApprovalPending || mergeChecksRunning || hasFailingPullRequest}",
+    );
   });
 
   it("対応PR・子Issueのセクションを自前で描かない", () => {

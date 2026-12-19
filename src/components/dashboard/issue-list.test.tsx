@@ -654,6 +654,24 @@ describe("計画レビュー中の詳細状態（#3941）", () => {
 describe("PRのマージへの入口（#3083）", () => {
   const mergeLabels = [{ name: "00.check-user" }, { name: "01.check-merge" }] as IssueLabel[];
 
+  it("CI実行中は「PRを確認」を通常の枠で出し、「マージの確認待ち」を出さない（#6398）", () => {
+    const issue = makeIssue({ number: 1, labels: mergeLabels });
+    const pullRequest = {
+      state: "open",
+      repositoryFullName: issue.repositoryFullName,
+      linkedIssueNumber: 1,
+      ciState: "pending",
+      mergeable: null,
+      repairRun: null,
+      mergeJudgement: { state: "unknown" },
+    } as unknown as NonNullable<React.ComponentProps<typeof IssueList>["pullRequests"]>[number];
+    renderList({ issues: [issue], pullRequests: [pullRequest] });
+
+    const button = screen.getByRole("button", { name: "#1のPRを確認する" });
+    expect(button.className).not.toContain("amber");
+    expect(screen.queryByText("マージの確認待ち")).toBeNull();
+  });
+
   it("理由が01.check-mergeの行に「PRを確認」を出し、押すとそのIssueを開く", () => {
     const onSelectIssue = vi.fn();
     renderList({

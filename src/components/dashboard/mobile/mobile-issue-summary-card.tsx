@@ -19,6 +19,8 @@ type MobileIssueSummaryCardProps = {
   onSelectRepository: (repositoryFullName: string) => void;
   /** 計画レビュー待ちのあいだは確認待ちのバッジを出さない（#4304） */
   planReviewCreating?: boolean;
+  /** マージ前のチェックが動いている間は確認待ちにしない（#6398） */
+  mergeChecksRunning?: boolean;
   /** 確認待ちバッジを押したときの行き先（#6021） */
   checkUserGuidance?: CheckUserGuidance | null;
 };
@@ -39,13 +41,15 @@ export function MobileIssueSummaryCard({
   issue,
   onSelectRepository,
   planReviewCreating = false,
+  mergeChecksRunning = false,
   checkUserGuidance = null,
 }: MobileIssueSummaryCardProps) {
   // Projectへ未登録（`projectStatus`がnull）は「未着手」と偽らず、進捗そのものを出さない。
   // 盤面に載っていないIssueに段階は無い（PCのプロパティパネルと同じ扱い）
   const progress = issue.projectStatus ? getProgressStatusDef(resolveProgressStatus(issue)) : null;
   const ProgressIcon = progress?.icon ?? null;
-  const approvalPending = isApprovalPending(issue.labels) && !planReviewCreating;
+  const approvalPending =
+    isApprovalPending(issue.labels) && !planReviewCreating && !mergeChecksRunning;
   // 確認待ちのバッジを出しているあいだは、同じことを言う`00.check-user`・`01.check-*`を
   // ラベル欄から外す（#2057）。上のバッジが日本語で言っているものを機械語で繰り返すため
   const labels = selectSummaryLabels(issue.labels, { excludeAttention: approvalPending });

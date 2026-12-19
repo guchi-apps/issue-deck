@@ -1,6 +1,8 @@
 "use client";
 
+import { isMergeCheckRunning } from "@/lib/check-user-attention";
 import { useMemo, useRef, useState } from "react";
+import { findLinkedPullRequest } from "@/lib/check-user-notification";
 import { isActiveDependencyWait } from "@/lib/dispatch/dependency-wait";
 import type { CSSProperties, ReactNode } from "react";
 import {
@@ -98,7 +100,11 @@ import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { formatDateTime, formatTimeOfDay } from "@/lib/format-date-time";
 import { formatRelativeDate } from "@/lib/format-relative-date";
 import { closedStateLabel } from "@/lib/issue-state-reason";
-import { checkUserReason, isApprovalPending } from "@/lib/github/approval-labels";
+import {
+  checkUserReason,
+  isApprovalPending,
+  withoutCheckUserLabels,
+} from "@/lib/github/approval-labels";
 import {
   summarizeCodeReviewFindingProgress,
   type CodeReviewFindingProgress,
@@ -1043,8 +1049,16 @@ export function IssueList({
     // 自動マージされずPRのマージを待っている行（#3083）。「Remote」しか出ないと、なぜ確認が
     // 要るのかが一覧から読めなかった。押した先はIssue詳細（「自動マージされなかった理由」と
     // マージボタンがある）で、計画・質問の返事待ちがあればそちらを優先して橙を1つに保つ
-    const mergePending =
+    const mergeRequested =
       checkUserReason(issue.labels) === "merge" && !planPending && !questionPending;
+    // CI・自動マージの判定中は押せるものが無いので、橙（確認待ち）にしない（#6398）。「PRを確認」は
+    // 通常の枠で残し、代表状態と進捗バーは確認待ちラベルが無いものとして解決する
+    const linkedPullRequest = mergeRequested
+      ? findLinkedPullRequest(pullRequests ?? [], issue)
+      : null;
+    const mergeChecksRunning = linkedPullRequest !== null && isMergeCheckRunning(linkedPullRequest);
+    const mergePending = mergeRequested && !mergeChecksRunning;
+    const stateLabels = mergeChecksRunning ? withoutCheckUserLabels(issue.labels) : issue.labels;
     /**
      * 右上の進捗バッジ（`WorkflowStepBadge`）が回答待ちを言うか（#2309）。**言うなら
      * `QuestionStateBadge`の「回答待ち」は出さない**——同じ行の左右で同じことを2回言わせない
@@ -1206,7 +1220,7 @@ export function IssueList({
                 </span>
               ) : (
                 <WorkflowStepBadge
-                  labels={issue.labels}
+                  labels={stateLabels}
                   projectStatus={issue.projectStatus}
                   running={runningByIssueId[issue.id]}
                   qaAnswerPending={Boolean(issue.qaAnswerPendingAt)}
@@ -1398,12 +1412,20 @@ export function IssueList({
                   計画を確認
                 </Button>
               )}
-              {mergePending && (
+              {mergeRequested && (
                 <Button
                   variant="outline"
                   size="xs"
-                  className="pointer-events-auto border-amber-500 text-amber-700 hover:text-amber-700 dark:border-amber-500 dark:text-amber-400 dark:hover:text-amber-400"
-                  title="自動マージされなかったPRを確認する（詳細を開きます）"
+                  className={cn(
+                    "pointer-events-auto",
+                    mergePending &&
+                      "border-amber-500 text-amber-700 hover:text-amber-700 dark:border-amber-500 dark:text-amber-400 dark:hover:text-amber-400",
+                  )}
+                  title={
+                    mergePending
+                      ? "自動マージされなかったPRを確認する（詳細を開きます）"
+                      : "チェック中のPRを確認する（詳細を開きます）"
+                  }
                   aria-label={`#${issue.number}のPRを確認する`}
                   onClick={(event) => {
                     event.stopPropagation();
