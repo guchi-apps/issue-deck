@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ClipboardList, Loader2, GitMerge, MonitorPlay, Palette, type LucideIcon } from "lucide-react";
+import { Check, ClipboardList, Loader2, Palette, type LucideIcon } from "lucide-react";
 
 import type { StartImplementationOptionKey } from "@/lib/github/start-implementation";
 import { cn } from "@/lib/utils";
@@ -12,8 +12,6 @@ import { cn } from "@/lib/utils";
 export const START_OPTION_ICONS: Record<StartImplementationOptionKey, LucideIcon> = {
   planRequired: ClipboardList,
   artifactRequired: Palette,
-  mergeConfirmRequired: GitMerge,
-  previewRequired: MonitorPlay,
 };
 
 /**

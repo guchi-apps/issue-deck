@@ -22,9 +22,7 @@ describe("startImplementationLabelsToAdd", () => {
     expect(
       startImplementationLabelsToAdd({
         planRequired: false,
-        previewRequired: false,
         artifactRequired: false,
-        mergeConfirmRequired: false,
       }),
     ).toEqual([]);
   });
@@ -33,9 +31,7 @@ describe("startImplementationLabelsToAdd", () => {
     expect(
       startImplementationLabelsToAdd({
         planRequired: true,
-        previewRequired: false,
         artifactRequired: false,
-        mergeConfirmRequired: false,
       }),
     ).toEqual([PLAN_REQUIRED_LABEL]);
   });
@@ -47,9 +43,7 @@ describe("startImplementationLabelsToRemove", () => {
     expect(
       startImplementationLabelsToRemove({
         planRequired: true,
-        previewRequired: true,
         artifactRequired: true,
-        mergeConfirmRequired: true,
       }),
     ).toEqual([]);
   });
@@ -58,9 +52,7 @@ describe("startImplementationLabelsToRemove", () => {
     expect(
       startImplementationLabelsToRemove({
         planRequired: false,
-        previewRequired: true,
         artifactRequired: true,
-        mergeConfirmRequired: true,
       }),
     ).toEqual([PLAN_REQUIRED_LABEL]);
   });
@@ -144,9 +136,9 @@ describe("startImplementationOptionsFromLabels", () => {
   }
 
   it("付与済みのオプションラベルをそのまま初期選択にする", () => {
-    expect(startImplementationOptionsFromLabels(makeLabels(["23.preview-required"]))).toEqual({
+    expect(startImplementationOptionsFromLabels(makeLabels([ARTIFACT_REQUIRED_LABEL]))).toEqual({
       ...START_IMPLEMENTATION_DEFAULT_OPTIONS,
-      previewRequired: true,
+      artifactRequired: true,
     });
   });
 
@@ -212,8 +204,7 @@ describe("isSelectableLabelName", () => {
 
   it("実装フロー制御ラベル（21.plan-required等）は選択不可と判定する（#887: 質問Issue作成時に選べてしまう不具合の直接原因）", () => {
     expect(isSelectableLabelName("21.plan-required")).toBe(false);
-    expect(isSelectableLabelName("22.merge-confirm-required")).toBe(false);
-    expect(isSelectableLabelName("23.preview-required")).toBe(false);
+    expect(isSelectableLabelName("25.artifact-required")).toBe(false);
   });
 
   it("進捗管理用ラベル（00〜09番台）は選択不可と判定する", () => {
@@ -255,8 +246,6 @@ describe("canStartImplementation", () => {
 describe("isStartImplementationOptionLabel", () => {
   it("実装オプションが付けるラベルを判定する", () => {
     expect(isStartImplementationOptionLabel("21.plan-required")).toBe(true);
-    expect(isStartImplementationOptionLabel("22.merge-confirm-required")).toBe(true);
-    expect(isStartImplementationOptionLabel("23.preview-required")).toBe(true);
     expect(isStartImplementationOptionLabel("25.artifact-required")).toBe(true);
   });
 

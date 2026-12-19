@@ -539,7 +539,7 @@ export function MobileIssueDetail({
     reserved: nightlyRunMark !== null,
   });
   // 自動マージされなかった理由（#1631）。対応PR一覧とコメント欄のマージ待ちカードへ同じ値を渡す
-  const mergeCheckReasons = resolveMergeCheckReasons(issue.labels, comments);
+  const mergeCheckReasons = resolveMergeCheckReasons(comments);
   // 質問Issueをワンボタンで終える導線の表示条件（#1770）。⋯メニューとコメント欄の下の
   // 2か所で同じ値を使い、片方だけ出る状態を作らない
   const canCloseQuestion = canCloseAskRepoQuestion(issue, comments);

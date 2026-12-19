@@ -1634,7 +1634,7 @@ model DispatchSession {
   // 取れないこともある（Claude Codeの内部ファイル依存）
   remoteControlUrl String?                  @db.Text
   // tailscale serveでtailnetへ出した開発サーバーのURL（#1265）。スマホから画面を見る唯一の
-  // 出口なので画面へ出す。`23.preview-required`が付いたセッションでだけ埋まる
+  // 出口なので画面へ出す。開発サーバーを公開したセッションでだけ埋まる
   previewUrl       String?                  @db.Text
 
   // 質問・計画の返事をClaude Codeアプリ（端末）側で受け取るか（#2822）。**既定はfalse**で、
@@ -3665,7 +3665,7 @@ model Publication {
   /// 公開に含む変更（{pullRequests:number[], issues:number[]}）
   contents            Json?
   startedByUserId     String    @db.VarChar(40)
-  /// `22.merge-confirm-required`の確認を済ませたIssue番号（カンマ区切り）。対象が増えたら取り直す
+  /// 未使用（#6396でマージ前確認ラベルを廃止した。列の削除にはマイグレーションが要るため残している）
   confirmedIssues     String?   @db.VarChar(512)
   /// 「あなたの番」の理由
   reason              String?   @db.Text

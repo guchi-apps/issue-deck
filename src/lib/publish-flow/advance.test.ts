@@ -21,7 +21,6 @@ const world = vi.hoisted(() => ({
   sync: { state: "synced" } as Record<string, unknown>,
   openPrs: [] as unknown[],
   mergeable: true,
-  labelled: [] as number[],
   merged: false,
   deploy: null as null | { id: number; status: string; conclusion: string; createdAt: string; headSha: string; htmlUrl?: string; title?: string },
   deployText: "deploy",
@@ -103,7 +102,7 @@ vi.mock("@/lib/db", () => {
       findUnique: async () => ({ ...world.job, claimedByHost: "subpc" }),
       updateMany: async () => ({ count: 0 }),
     },
-    issue: { findMany: async () => world.labelled.map((number) => ({ number, title: "" })), findFirst: async () => null },
+    issue: { findMany: async () => [], findFirst: async () => null },
     $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(db),
   };
   return { db };
@@ -205,7 +204,6 @@ beforeEach(() => {
     compare: {},
     ci: [{ name: "ci", status: "completed", conclusion: "success" }],
     records: verificationFor("frozen"),
-    labelled: [],
     merged: false,
     deploy: null,
     deployText: "deploy",
@@ -321,19 +319,6 @@ describe("advance", () => {
     expect(mocks.mergeIntoBranch).toHaveBeenCalledTimes(1);
     expect(world.publication).toMatchObject({ status: "running", step: "check", baseSha: "main2", headSha: "with-main" });
     expect(mocks.merge).not.toHaveBeenCalled();
-  });
-
-  it("22.merge-confirm-requiredを含むときは、確認するまでマージしない", async () => {
-    world.labelled = [8];
-    await advancePublication("p1");
-    pushVersionCommit();
-    await advancePublication("p1");
-    expect(world.publication).toMatchObject({ status: "your_turn", reasonKind: "confirm" });
-    expect(mocks.merge).not.toHaveBeenCalled();
-
-    world.publication.confirmedIssues = "8";
-    await advancePublication("p1");
-    expect(mocks.merge).toHaveBeenCalledTimes(1);
   });
 
   it("自動で開始した公開は、自動公開がOFFになるとマージ前に止まり、確認すれば続く（#6229）", async () => {

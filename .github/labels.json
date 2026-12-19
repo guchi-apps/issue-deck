@@ -50,18 +50,6 @@
       "category": "automation"
     },
     {
-      "name": "22.merge-confirm-required",
-      "color": "d4c5f9",
-      "description": "developへのマージ前に人間の確認・承認が必要",
-      "category": "automation"
-    },
-    {
-      "name": "23.preview-required",
-      "color": "d4c5f9",
-      "description": "画面プレビューでの確認・承認が必要",
-      "category": "automation"
-    },
-    {
       "name": "25.artifact-required",
       "color": "d4c5f9",
       "description": "アーティファクトでの視覚確認・承認が必要",

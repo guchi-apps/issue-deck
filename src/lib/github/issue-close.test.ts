@@ -18,7 +18,6 @@ describe("isLabelClearedOnClose", () => {
   it("実装オプション・種別・クローズ理由は対象にしない", () => {
     // `21.plan-required`は再オープンしたときも計画提示が要るため残す
     expect(isLabelClearedOnClose("21.plan-required")).toBe(false);
-    expect(isLabelClearedOnClose("22.merge-confirm-required")).toBe(false);
     expect(isLabelClearedOnClose("50.feature")).toBe(false);
     expect(isLabelClearedOnClose("71.manual-step")).toBe(false);
     expect(isLabelClearedOnClose("91.Close: duplicate")).toBe(false);

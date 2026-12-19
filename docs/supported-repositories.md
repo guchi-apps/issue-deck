@@ -347,7 +347,7 @@ develop向けPRを「自動マージしてよい」「ユーザーのマージ�
 
 - 対応Issueを持たないPRは、**ClaudeかCodexのどちらかが今のHEADに`lgtm`を出したときだけ**自動マージする
   （`hold`ステップ。総評マーカーが無い・`lgtm`以外なら止める）。規模にかかわらずレビューを実行し、確認ラベル
-  （`22.merge-confirm-required`・`23.preview-required`・`00.check-user`）は**PR自身**から読む。止めたときは
+  （`00.check-user`）は**PR自身**から読む。止めたときは
   PRへ`00.check-user`＋`01.check-merge`と理由コメントを付ける
 - **判定の根拠は偽造できない出所に限る**（#4969）。PRコメントは外部ユーザーも書けるため、ClaudeのLGTMは
   Bot投稿の総評マーカーだけ、CodexのLGTMは**DispatchJobの完了結果（`source=job`）だけ**を数える。

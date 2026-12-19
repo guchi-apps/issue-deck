@@ -110,8 +110,6 @@ describe("共通ラベルの正本（.github/labels.json）", () => {
       "01.check-answered",
       "11.local",
       "21.plan-required",
-      "22.merge-confirm-required",
-      "23.preview-required",
       "25.artifact-required",
     ]) {
       expect(labelNames.has(name), name).toBe(true);

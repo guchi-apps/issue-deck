@@ -30,7 +30,7 @@ Projects v2を読み書きできるようになったため前提が整った（
    セッションの保持
 4. **privateアプリを統合する段階でGitHub Team（$4/月）へ上げる**
 
-`00.check-user`・`21.plan-required`・`22.merge-confirm-required`・`23.preview-required`・
+`00.check-user`・`21.plan-required`・
 `70.needs-decision`・`11.local`・Priority系は**ラベルのまま残す**。
 Status = 今どこにいるか、Label = どんな性質・条件があるか、という役割分担にする。
 
@@ -754,7 +754,7 @@ Webhookの再配信・同時配信に対しては、**遷移前のStatusを条�
 二重運用で、ラベルが「Statusが壊れても表示を失わない」安全網になっていた。Phase 5はその保険を
 外し、Statusだけを判断材料にする段階である。
 
-`00.check-user`・`21.plan-required`・`22.merge-confirm-required`・`23.preview-required`・
+`00.check-user`・`21.plan-required`・
 `70.needs-decision`・`11.local`・Priority系は**ラベルのまま残る**。
 Status = 今どこにいるか、Label = どんな性質・条件があるか、という役割分担は変わらない。
 

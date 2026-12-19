@@ -3704,7 +3704,7 @@ export function POST(request: NextRequest) {
   巡回の両方から呼ばれるが、**自分のマーカーを「記録あり」に数えるので投稿は1回**。
   `00.check-user`は付けない）。インストールトークンの取得は
   `lib/dispatch/installation-token.ts`に寄せてある。
-  `23.preview-required`のセッションは開発サーバーを`tailscale serve`でtailnetへ出し、そのURLも
+  開発サーバーを起動するセッションは開発サーバーを`tailscale serve`でtailnetへ出し、そのURLも
   同じ経路で報告する（#1265。**出すのはFQDNのみ。serveはHostヘッダーで振り分けるため生IPは404**）。
   かつては複数リポジトリ横断の質問（#1454。`kind`は`CROSS_REPO_QUESTION`）もこのキューで流していたが、
   #5051で撤去した。読み取り用のスナップショット（`scripts/lib/question-refs.sh`）は計画レビュー・

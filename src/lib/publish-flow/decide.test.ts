@@ -114,9 +114,8 @@ describe("版上げ", () => {
 describe("最終確認と本番反映", () => {
   const ok = [{ kind: "ci" as const, state: "passed" as const, message: null }];
 
-  it("確認が要る変更は、確認が済むまでマージしない", () => {
-    expect(decideFinalStep({ results: ok, unconfirmed: [12] }).kind).toBe("confirm");
-    expect(decideFinalStep({ results: ok, unconfirmed: [] })).toEqual({ kind: "merge" });
+  it("CIが通れば、そのままマージする", () => {
+    expect(decideFinalStep({ results: ok })).toEqual({ kind: "merge" });
   });
 
   it("稼働版の照合が通ったときだけ確認済み", () => {

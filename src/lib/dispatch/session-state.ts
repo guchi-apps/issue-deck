@@ -442,7 +442,7 @@ export type DispatchSessionView = {
   activity: DispatchSessionActivity | null;
   activityAt: string | null;
   remoteControlUrl: string | null;
-  /** tailnetへ出した開発サーバーのURL（#1265）。`23.preview-required`のセッションでだけ埋まる */
+  /** tailnetへ出した開発サーバーのURL（#1265）。開発サーバーを公開したセッションでだけ埋まる */
   previewUrl: string | null;
   /**
    * 質問・計画の返事をClaude Codeアプリ（端末）側で受け取るか（#2822）。**既定は`false`**で、

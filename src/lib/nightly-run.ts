@@ -13,7 +13,6 @@ import {
 import { LOCAL_LABEL_NAME } from "@/lib/github/project-status-dispatch";
 import {
   ARTIFACT_REQUIRED_LABEL,
-  PREVIEW_REQUIRED_LABEL,
   START_IMPLEMENTATION_OPTIONS,
 } from "@/lib/github/start-implementation";
 import { matchProjectStatus } from "@/lib/issue-progress";
@@ -54,15 +53,11 @@ export const SCHEDULED_RUN_KIND_NAMES: Record<ScheduledRunKind, string> = {
 /**
  * 予約実行では進められないオプションのラベル。**人がその場にいないと止まるもの**に限る。
  *
- * - `23.preview-required`: 開発サーバーを起こして画面を確認してもらう工程で止まる。
- *   `merge-policy: relaxed`でも自動マージが止まる
  * - `25.artifact-required`: 見た目の承認を待つ工程で止まる
  *
- * `22.merge-confirm-required`（自分の目で通すための札）は入れない。`21.plan-required`も
- * 入れない——計画の投稿で止まって後から承認する、という使い方は予約実行の想定に含まれる。
+ * `21.plan-required`は入れない——計画の投稿で止まって後から承認する、という使い方は予約実行の想定に含まれる。
  */
 export const NIGHTLY_RUN_BLOCKING_LABELS: readonly string[] = [
-  PREVIEW_REQUIRED_LABEL,
   ARTIFACT_REQUIRED_LABEL,
 ];
 
@@ -209,7 +204,7 @@ export type NightlyRunOutcome = { kind: NightlyRunOutcomeKind; detail: string };
  *
  * 材料はDBにあるものだけ（Issueの同期済みの状態・ジョブ・セッション）。GitHubへは問い合わせない。
  * **判定の順は「確定したものから」**——見送り → closeされた → 確認待ち → 進捗Status → セッション・
- * ジョブの状態。確認待ちを進捗より先に見るのは、`Develop PR`で`22.merge-confirm-required`により
+ * ジョブの状態。確認待ちを進捗より先に見るのは、`Develop PR`で`00.check-user`により
  * 止まっているものを「実行中」ではなく「確認が必要」に出すため。
  */
 export function classifyNightlyRunOutcome(input: {

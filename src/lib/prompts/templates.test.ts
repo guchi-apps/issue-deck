@@ -83,15 +83,6 @@ describe("buildImplementationPrompt", () => {
     expect(buildImplementationPrompt(BASE)).toContain("(コメントなし)");
   });
 
-  it("23.preview-requiredが付いていれば承認ゲートの手順を出す", () => {
-    const prompt = buildImplementationPrompt({
-      ...BASE,
-      labels: [{ name: "23.preview-required" }],
-    });
-    expect(prompt).toContain("PRを作成する**前**に次の手順");
-    expect(prompt).toContain("明示的な承認を得る");
-  });
-
   // #3023: 計画を出さないセッションに計画の書き方・計画レビュー対応を載せない（ランチャーと同じ整理）
   it("21.plan-requiredが無ければ計画系の節を載せない", () => {
     const prompt = buildImplementationPrompt(BASE);

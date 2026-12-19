@@ -1350,7 +1350,7 @@ kill <PID>                             # 引けたPIDだけを止める
 
 条件6は「IssueがCLOSED **or** `issue-<番号>`のPRがマージ済み」だったため、**PRを作って
 レビューへ引き渡した直後のセッションが、マージされるまで残り続けていた**。人の確認待ちのPR
-（`00.check-user`・`22.merge-confirm-required`）を抱えたセッションが本数の上限（#1361）を埋めると、
+（`00.check-user`）を抱えたセッションが本数の上限（#1361）を埋めると、
 夜にまとめて積んだ後続のジョブがそのぶん流れなくなる。
 
 そこで第3の経路として、**`issue-<番号>`のPRがopenで存在する**場合も畳む。これは条件5
@@ -1361,7 +1361,7 @@ kill <PID>                             # 引けたPIDだけを止める
   **`SESSION_IDLE_MINUTES`とは独立**（#1649。この経路ではこちらだけを見る）
 - **畳んでも失うものは無い。** worktreeはcleanでpush済み（条件7）、worktreeそのものは残り、
   呼び戻せば**前回の会話の続きから再開する**（前述の「[session idは持たず、`--continue`で再開する](#session-idは持たず--continueで再開する1541)」）
-- **`22.merge-confirm-required`の特別扱いは引き続き持たない。** マージ済みの経路では人がマージする
+- **人の確認待ちの特別扱いは引き続き持たない。** マージ済みの経路では人がマージする
   まで残り、こちらの経路では猶予を過ぎたら畳まれる。どちらもラベルを見ていない
 
 #### `11.local`を外し忘れて最終PRを作り終えたセッションも畳む（#4880）
@@ -2614,7 +2614,7 @@ poller の POST /api/dispatch/claim（非fast） → launchNextWindowRunEntries�
   選んで、画面下部に固定した登録バーの「次の5時間枠にN件を予約」を押す。**新しい積み方は作らず、
   「実装を開始」と同じ`POST /api/nightly-run`を1件ずつ順に呼ぶ**（`useBulkReserve`・
   `reserveIssuesSequentially`）。行ごとの「選べない理由」（closed・予約済み・`11.local`・実行中・
-  確認待ち・`23.preview-required`/`25.artifact-required`・実行できるホスト無し）は
+  確認待ち・`25.artifact-required`・実行できるホスト無し）は
   `resolveBulkReserveRejection`（`nightly-run.ts`）が決め、ラベルの塞ぎ方は
   `resolveNightlyRunLabelRejection`をそのまま通す。**ダイアログのオプション（計画を立案等）は
   足さず、各Issueに付いているラベルに従う**。エージェントは既定・モデルは指定なし・起動先は
@@ -2676,11 +2676,10 @@ poller の POST /api/dispatch/claim（非fast） → launchNextWindowRunEntries�
     「起動を見送り中」と出し、理由（どの枠が残り何%で下限何%）を1行で出す
 - **承認・回答を代わりに押す経路は持たない**（[gates.md](gates.md)）。「計画を立案」のIssueは
   計画の投稿で止まり、人が承認する
-- **人が居ないと進まないオプションは積ませない**（計画レビューG1の指摘）。`23.preview-required`・
+- **人が居ないと進まないオプションは積ませない**（計画レビューG1の指摘）。
   `25.artifact-required`が付いているIssueは、積む時点（ダイアログ・API）と起動する時点（窓が開くまでに
   付いたもの）の両方で弾く。判定は**Issueの実ラベル**で、ダイアログのチェックの状態ではない
-  （`applyOptionLabels`は足すだけで、外しても残るため）。`22.merge-confirm-required`（自分の目で
-  通す札）は積める
+  （`applyOptionLabels`は足すだけで、外しても残るため）。`21.plan-required`は積める
 - **確認待ちPushは止めない。** 枠のリセット時刻は時計と無関係で、昼に起動することもあり、
   伏せる理由が無い
 - **GitHubへの読み書きは積んだ人のトークン**（`withUserGithubToken`）。ラベルの付与を人の操作として

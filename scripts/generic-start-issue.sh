@@ -571,30 +571,9 @@ preview_instructions = (
     "承認待ちで止まる必要はなく、そのままPR作成まで進めてよいです。"
 )
 
-if "23.preview-required" in label_names:
-    # このラベルが付いたセッションでは、ランチャーが開発サーバーを起動し tailscale serve で
-    # tailnetへ出している（#1265）。**起動URLは起動ログに出ている実際の値を使うこと。**
-    # ここでホスト名を決め打ちすると、別ホストで起こしたときに嘘になる。
-    preview_instructions = (
-        "このIssueには`23.preview-required`ラベルが付いています。**開発サーバーは"
-        "このセッションの起動時に自動で立ち上がっており、tailnet内から見られるよう"
-        "公開されています**（起動ログの「開発サーバーをtailnetへ公開しました」の行にURLが"
-        "出ています。公開できなかった場合はその旨が出ています）。\n\n"
-        "実装・テストが完了したら、PRを作成する**前**に次の手順を行ってください。\n\n"
-        "1. 起動ログに出ているtailnetのURL（`http://<ホスト名>.ts.net:"
-        f"{dev_port}`）で実際の画面を確認する。公開されていない場合は "
-        f"`http://localhost:{dev_port}` を使う\n"
-        "2. 確認した画面・操作手順と**そのURLをそのまま**ユーザーに提示し、問題ないか"
-        "明示的な承認を得る（ユーザーは外出先のスマホから開くため、`localhost`のURLでは"
-        "届かない）。**承認可否は`AskUserQuestion`で尋ねること。** そうするとフックが自動で"
-        "`00.check-user`を付け、issue-deckの画面の「ユーザーの確認待ち」に出ます"
-        "（答えた時点で自動的に外れます。#1417）\n"
-        "3. 承認が得られてから初めてPRを作成する。PR本文の「確認方法」にも同じURLを書く"
-    )
-
 # 見た目のアーティファクト（#1473・#1540）。**出すのは実装着手前**（#1540）。実装が済んでから
 # 見せる形だと、見た目がNGだったときに実装がまるごとやり直しになるため、ゲートをPR作成前から
-# 実装着手前へ移した。実装後の見た目は23.preview-required（実物）が受け持つ。
+# 実装着手前へ移した。実装後の見た目は開発サーバー（実物）が受け持つ。
 # **計画レビューで見た目が変わったときの差し替え手順もここに書く**（#2110）。手順そのものは#1745で
 # 決めてdocs/multi-agent/labels.mdに書いてあるが、汎用ランチャーで起動した他リポジトリのセッションから
 # issue-deckのdocs/は読めず、実際に手順が届かずに止まった（guchi-apps/myroom#109）。
@@ -666,7 +645,7 @@ if "25.artifact-required" in label_names:
         "承認可否は`AskUserQuestion`で尋ね（フックが自動で`00.check-user`を付け、答えた時点で"
         "外れます。#1417）、URLはIssueコメントにも残してください\n"
         "- 実装後にPR本文へURLを貼る必要はありません。出来上がった画面の確認は開発サーバー"
-        "（`23.preview-required`）の役割です\n"
+        "の役割です\n"
         "- 登録したアーティファクトはIssueDeckのログインの内側にあり、外部へは公開されません\n"
         "- 開発サーバーのURLと違い、セッションが終了した後も残ります。スマホなど別端末からの確認に向きます\n"
         "- アーティファクトを作れるのはローカルセッションだけです（無人実行では作成できません）"
@@ -976,26 +955,14 @@ fi
 SAFE_REPO="${REPO//[^A-Za-z0-9_-]/-}"
 SESSION_NAME="$SAFE_REPO-issue-$ISSUE_NUMBER"
 
-# 開発サーバーを起動するか（#1224・#1265）。
-#
-# **既定は起動しない。** サブPCの実効RAMは13Giで、リポジトリ数ぶんのdevサーバーを常駐させる
-# 前提が置けない（#1523。CPUの載せ替えでは変わらない・#1791）。ただし`23.preview-required`は
-# 「PR作成前に画面を確認する」ラベルで、
-# 起動していなければ確認そのものが成立しない。**そのラベルが付いたセッションだけ起動し、
-# tailnetへも出す**（#1265）。
-DEV_SERVER_FLAG=0
-if printf '%s\n' "$ISSUE_LABELS" | grep -Fxq "23.preview-required"; then
-  DEV_SERVER_FLAG=1
-  echo "#$ISSUE_NUMBER: 23.preview-required が付いているため開発サーバーを起動します（tailnetへも公開します）。"
-fi
-
 # tmuxのセッションはtmuxサーバー側の環境を引き継ぐため、このプロセスのexportが届くとは限らない。
 # 値は%qでクォートして埋める。
 build_env_prefix() {
   local var value prefix=""
-  prefix+="export ISSUE_DECK_DEV_SERVER=$DEV_SERVER_FLAG; "
+  # 開発サーバーは起動しない（#1224）。サブPCの実効RAMは13Giで、リポジトリ数ぶんの常駐を
+  # 前提にできない。画面確認が要るときはエージェントがプロンプトの手順で起動する
+  prefix+="export ISSUE_DECK_DEV_SERVER=0; "
   prefix+="export ISSUE_DECK_WORKTREE_BASE=$(printf '%q' "$WORKTREE_BASE"); "
-  prefix+="export ISSUE_DECK_DEV_COMMAND=$(printf '%q' "$DEV_COMMAND"); "
   # ISSUE_DECK_SESSION_REAPABLE / ISSUE_DECK_SESSION_STATE_DIR はセッションの自動回収（#1256）用。
   # 前者はpollerがジョブとして起動した経路でだけ渡ってくる印で、tmuxの中まで届かないと
   # 記述子に載らず、回収の対象にならない。

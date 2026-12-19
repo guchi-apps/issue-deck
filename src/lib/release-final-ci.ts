@@ -84,7 +84,7 @@ export function findFinalCiRerunBlock(input: {
   if (input.autoPublishStopped) return "stopped";
   if (!input.approvalActive || input.startedAt === null) return "not_approved";
   if (input.now.getTime() - input.startedAt.getTime() >= FINAL_CI_AUTO_RERUN_TTL_MS) return "expired";
-  if (input.labels.some((label) => label === "22.merge-confirm-required" || label === "00.check-user")) return "human_check_label";
+  if (input.labels.some((label) => label === "00.check-user")) return "human_check_label";
   return null;
 }
 

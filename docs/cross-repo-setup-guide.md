@@ -416,7 +416,6 @@ CLAUDE.mdに**無いことを明記**しておかないと、エージェント�
   | `ISSUE_NUMBER` | 対象Issue番号 |
   | `BRANCH` | 実装ブランチ名（`issue-<番号>`） |
   | `MODE` | `implement` / `additional` |
-  | `PREVIEW_REQUIRED` | `23.preview-required` の有無 |
   | `GH_TOKEN` / `GH_REPO` | `gh` コマンド用 |
 
 ワークフロー側の `if:` に用途固有の条件を書いていないのは、そうするとこのフックが特定用途専用になり、他の後処理に使えなくなるため。絞り込みはスクリプト側に委ねる。
@@ -655,8 +654,6 @@ curl -sS -X POST "$APP_BASE_URL/api/progress" \
 | `01.check-*` | `fef2c0` | `00.check-user`が付いた理由（`01.check-plan`・`01.check-input`・`01.check-merge`・`01.check-blocked`・`01.check-answered`の5枚。#1490） | `00.check-user`とのANDでしか読まれず、単独では意味を持たない。未配布のリポジトリでは付与が黙ってスキップされる |
 | `11.local` | `e99695` | ローカル(VSCode等)で対応中。無人実行ワークフローを起動しない | 付いている間`claude-issue-dispatch.yml`が計画・実装・分割・追加対応を行わない（読み取り専用の質問応答のみ例外）。ローカルセッションとの二重起動防止 |
 | `21.plan-required` | `d4c5f9` | 計画の確認・承認が必要 | 実装前にPlan modeでの計画提示を必須にする |
-| `22.merge-confirm-required` | `d4c5f9` | developへのマージ前に人間の確認・承認が必要 | 内容によらず常に`00.check-user`を付与させる |
-| `23.preview-required` | `d4c5f9` | 画面プレビューでの確認・承認が必要 | PR作成前に開発サーバーURLでの確認を必須にする |
 | `25.artifact-required` | `d4c5f9` | アーティファクトでの視覚確認・承認が必要 | **実装着手前**に見た目のアーティファクト公開・承認を必須にする（ローカル実行専用。#1473・#1540。配布先は限られる。**配っていないリポジトリでは`62.design`による既定ONも効かない**——存在しないラベル名を付与するとその場で作られてしまうため。#1956） |
 | `70.needs-decision` | `5319e7` | 実施方針や仕様について判断が必要 | 計画提示ステップ・質問応答ステップが関連Issueを自発的に起票する際に付与し、実装フローへ自動で乗らないようにする（#735・#1528） |
 | `71.manual-step` | `5319e7` | ユーザー自身の操作・認証・購入などが必要 | デプロイ後に残る手作業を単独Issueとして起票する際に付与し、issue-deckの「ユーザーの作業待ち」ビューへ載せる（[multi-agent/labels.md](multi-agent/labels.md)） |
@@ -1037,8 +1034,6 @@ gh label create "01.check-blocked" --color fef2c0 --description "続け方の指
 gh label edit "00.qa-answered" --name "01.check-answered" --color fef2c0 --description "回答済み。読むだけで実装は再開しない（00.check-userの理由）"
 gh label create "11.local" --color e99695 --description "ローカル(VSCode等)で対応中。無人実行ワークフローを起動しない"
 gh label create "21.plan-required" --color d4c5f9 --description "計画の確認・承認が必要"
-gh label create "22.merge-confirm-required" --color d4c5f9 --description "developへのマージ前に人間の確認・承認が必要"
-gh label create "23.preview-required" --color d4c5f9 --description "画面プレビューでの確認・承認が必要"
 # 24.screenshot-requiredはスクリーンショット撮影機能の廃止（#2883）により削除済み。番号は欠番のまま。
 # 25.artifact-requiredはローカルセッション専用（無人実行では作れない）のため、他リポジトリへはまだ配っていない（#1473）
 gh label create "25.artifact-required" --color d4c5f9 --description "アーティファクトでの視覚確認・承認が必要"

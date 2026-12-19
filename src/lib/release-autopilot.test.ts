@@ -141,7 +141,7 @@ describe("decideAutopilot", () => {
   it("環境不足の失敗・人の確認ラベル・期限切れでは止める", () => {
     const environment = verification({ state: "passed" }, { state: "failed", summary: "P1001", reason: null });
     expect(decideAutopilot(input({ verification: environment }))).toMatchObject({ action: "stop", reason: "integration_environment" });
-    expect(decideAutopilot(input({ contract: ready, labels: ["22.merge-confirm-required"] }))).toMatchObject({ action: "stop", reason: "human_check_label" });
+    expect(decideAutopilot(input({ contract: ready, labels: ["00.check-user"] }))).toMatchObject({ action: "stop", reason: "human_check_label" });
     expect(decideAutopilot(input({ contract: ready, now: new Date(createdAt.getTime() + AUTOPILOT_TTL_MS) }))).toMatchObject({ action: "stop", reason: "expired" });
   });
 

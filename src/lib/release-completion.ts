@@ -596,7 +596,7 @@ export type CompletionMergeObservation = {
 };
 
 /** 自動マージしないラベル（人がマージ前に見るための既存の合図） */
-export const RELEASE_COMPLETION_BLOCKING_LABELS = ["22.merge-confirm-required", "00.check-user"] as const;
+export const RELEASE_COMPLETION_BLOCKING_LABELS = ["00.check-user"] as const;
 
 export type CompletionMergeDecision =
   | { action: "wait"; reason: string }
