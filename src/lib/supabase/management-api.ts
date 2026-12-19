@@ -57,13 +57,48 @@ async function authConfigRequest(method: "GET" | "PATCH", body?: string): Promis
   });
 
   if (!res.ok) {
-    throw new SupabaseManagementApiError(
-      res.status,
-      `Supabase Management APIの呼び出しに失敗しました (${res.status})`,
-    );
+    throw await upstreamError(res);
   }
 
   return res.json();
+}
+
+/**
+ * Supabase側のエラーを、画面がそのまま表示できる例外へ変換する（#6400）。
+ *
+ * 401・403はトークンの問題で、利用者の操作やissue-deckの認可とは関係が無い。そのまま403を返すと
+ * プレビュー環境の書き込み拒否（`previewModeGuard`）と見分けが付かないため、502へ寄せて
+ * 原因（不足している権限名）を文言に含める。権限名はSupabaseが返す識別子で秘密ではないが、
+ * 想定外の文字列を画面へ流さないよう英小文字と`_`だけのものに限る。
+ */
+async function upstreamError(res: Response): Promise<SupabaseManagementApiError> {
+  if (res.status === 403) {
+    const missing = await missingPermissions(res);
+    const detail = missing.length > 0 ? `（不足: ${missing.join(", ")}）` : "";
+    return new SupabaseManagementApiError(
+      502,
+      `Supabase Management APIのトークンに必要な権限がありません${detail}。権限を足したトークンを発行し直してください`,
+    );
+  }
+  if (res.status === 401) {
+    return new SupabaseManagementApiError(
+      502,
+      "Supabase Management APIのトークンが無効か期限切れです。トークンを発行し直してください",
+    );
+  }
+  return new SupabaseManagementApiError(
+    res.status,
+    `Supabase Management APIの呼び出しに失敗しました (${res.status})`,
+  );
+}
+
+async function missingPermissions(res: Response): Promise<string[]> {
+  const body = (await res.json().catch(() => null)) as {
+    error?: { missing_permissions?: unknown };
+  } | null;
+  const raw = body?.error?.missing_permissions;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((value): value is string => typeof value === "string" && /^[a-z_]+$/.test(value));
 }
 
 export const REDIRECT_URL_MAX_LENGTH = 500;
