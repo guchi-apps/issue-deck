@@ -35,12 +35,12 @@ function git(cwd, ...args) {
 }
 
 /** developに未反映のコミットを1件持つworktreeを作る（squashマージ後の状態）。 */
-function setup() {
+function setup({ baseName = "demo-worktrees" } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "cleanup-worktrees-test-"));
   tempDirs.push(root);
   const origin = path.join(root, "origin.git");
   const clone = path.join(root, "apps/demo");
-  const worktree = path.join(root, `apps/demo-worktrees/issue-${ISSUE}`);
+  const worktree = path.join(root, `apps/${baseName}/issue-${ISSUE}`);
   const binDir = path.join(root, "bin");
   const config = path.join(root, "local-repos.conf");
   const prFile = path.join(root, "prs.tsv");
@@ -68,10 +68,10 @@ function setup() {
   const head = git(worktree, "rev-parse", "HEAD");
   const setPrs = (...rows) =>
     fs.writeFileSync(prFile, rows.map((row) => row.join("\t")).join("\n") + "\n");
-  const run = () =>
+  const run = (target = ["--repo", "test/demo"]) =>
     execFileSync(
       "bash",
-      [script, "--repo", "test/demo", "--yes", "--no-fetch", "--min-age-minutes", "0"],
+      [script, ...target, "--yes", "--no-fetch", "--min-age-minutes", "0"],
       {
         encoding: "utf8",
         stdio: "pipe",
@@ -83,7 +83,7 @@ function setup() {
         },
       },
     );
-  return { clone, worktree, head, setPrs, run };
+  return { root, clone, worktree, head, setPrs, run };
 }
 
 describe("PRが終わったworktreeの掃除", () => {
@@ -151,5 +151,33 @@ describe("PRが終わったworktreeの掃除", () => {
 
     expect(run()).toContain("未コミットの変更が 2 件ある");
     expect(fs.readFileSync(path.join(worktree, "package-lock.json"), "utf8")).toContain("changed");
+  });
+});
+
+describe("改名前の置き場に残ったworktreeの掃除", () => {
+  it.each([
+    ["--repo", ["--repo", "test/demo"]],
+    // 現在の名前の置き場が無くても、対象外にしない。
+    ["--all-repos", ["--all-repos"]],
+  ])("%sで、旧名の置き場の生成物ごと消す", (_label, target) => {
+    const { root, worktree, head, setPrs, run } = setup({ baseName: "old-demo-worktrees" });
+    const prompt = path.join(root, `apps/old-demo-worktrees/.prompts/issue-${ISSUE}.md`);
+    fs.mkdirSync(path.dirname(prompt));
+    fs.writeFileSync(prompt, "prompt\n");
+    setPrs([12, "MERGED", HOURS_AGO(25), head]);
+
+    run(target);
+
+    expect(fs.existsSync(worktree)).toBe(false);
+    expect(fs.existsSync(prompt)).toBe(false);
+  });
+
+  it("*-worktrees でない場所のworktreeは触らない", () => {
+    const { worktree, head, setPrs, run } = setup({ baseName: "manual" });
+    setPrs([12, "MERGED", HOURS_AGO(25), head]);
+
+    run();
+
+    expect(fs.existsSync(worktree)).toBe(true);
   });
 });
