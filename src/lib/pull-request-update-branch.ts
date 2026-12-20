@@ -1,4 +1,5 @@
 import { classifyPullRequest } from "@/lib/pull-request-list";
+import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
 
 /**
  * 通常PRのheadブランチへ、最新のbase（マージ先）を取り込む操作の判定と文言（#4626）。
@@ -12,6 +13,7 @@ export type UpdateBranchErrorCode =
   | "pull_request_not_open"
   | "head_changed"
   | "release_pull_request"
+  | "sync_pull_request"
   | "fork_not_updatable"
   | "conflict"
   | "already_up_to_date"
@@ -24,9 +26,17 @@ export type UpdateBranchDecision =
       action: "reject";
       code: Extract<
         UpdateBranchErrorCode,
-        "pull_request_not_open" | "head_changed" | "release_pull_request" | "fork_not_updatable" | "conflict"
+        "pull_request_not_open" | "head_changed" | "release_pull_request" | "sync_pull_request" | "fork_not_updatable" | "conflict"
       >;
     };
+
+/**
+ * 本番公開後のdevelop同期PRは、HEADがmainの先端のまま自動マージするので取り込みは要らない（#6434）。
+ * ブランチ保護が最新化を必須にしている（`behind`）ときだけ取り込む
+ */
+export function isDevelopSyncUpdateUnneeded(pr: { baseRef: string; headRef: string; mergeableState?: string | null }): boolean {
+  return pr.baseRef === "develop" && pr.headRef.startsWith(DEVELOP_SYNC_BRANCH_PREFIX) && pr.mergeableState !== "behind";
+}
 
 export function decideUpdateBranch(
   current: {
@@ -48,6 +58,7 @@ export function decideUpdateBranch(
   if (kind === "release" || kind === "version-bump") return { action: "reject", code: "release_pull_request" };
   if (current.headRepoFullName !== current.baseRepoFullName) return { action: "reject", code: "fork_not_updatable" };
   if (current.mergeableState === "dirty") return { action: "reject", code: "conflict" };
+  if (isDevelopSyncUpdateUnneeded(current)) return { action: "reject", code: "sync_pull_request" };
   return { action: "update" };
 }
 
@@ -61,6 +72,8 @@ export function updateBranchErrorMessage(code: string | undefined, baseRef?: str
       return "PRのコミットが更新されています。「更新」を押して最新の状態を確認してから、もう一度押してください。";
     case "release_pull_request":
       return "リリースPR・バージョンバンプPRには使えません。リリース候補の修正は、リリースの画面から作り直してください。";
+    case "sync_pull_request":
+      return `このPRは公開した内容を${base}へ戻す同期PRで、${base}を取り込まなくても自動でマージされます。`;
     case "fork_not_updatable":
       return "フォークからのPRのため、IssueDeckからは更新できません。フォーク側でブランチを更新してください。";
     case "conflict":

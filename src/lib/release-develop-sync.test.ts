@@ -89,6 +89,15 @@ describe("decideDevelopSync", () => {
 });
 
 describe("decideDevelopSyncAutoMerge（#4669・#5081）", () => {
+  it("HEADがmainと違っても、developを取り込んだだけなら自動マージし、確認前は待つ（#6434）", () => {
+    const head = "h".repeat(40);
+    expect(decideDevelopSyncAutoMerge(ready({ headSha: head, developUpdateOnly: true }), main())).toEqual({ ok: true, headSha: head });
+    expect(decideDevelopSyncAutoMerge(ready({ headSha: head, developUpdateOnly: false }), main())).toMatchObject({ ok: false, waiting: false });
+    expect(decideDevelopSyncAutoMerge(ready({ headSha: head, developUpdateOnly: null }), main())).toMatchObject({ ok: false, waiting: true });
+    // mainが進んでいれば、取り込みだけでも止める
+    expect(decideDevelopSyncAutoMerge(ready({ mainSha: "c".repeat(40), headSha: head, developUpdateOnly: true }), main()).ok).toBe(false);
+  });
+
   const ready = (over: Parameters<typeof pr>[0] = {}) =>
     pr({ headSha: MAIN, body: "", labels: [], reviewSettled: true, ...over });
   const main = (files = ["package.json", "src/a.ts"]) => ({ sha: MAIN, files });

@@ -65,6 +65,7 @@ import { shouldResolveStopCause } from "@/lib/pull-request-stop-cause";
 import { resolveReviewVerdictFreshness, reviewRerunNeeded } from "@/lib/github/review-verdict-freshness";
 import { derivePrimaryState, describeUnmetRequiredChecks, type PrimaryStateTone } from "@/lib/pull-request-primary-state";
 import { applyReviewAction, deriveReviewAction } from "@/lib/pull-request-review-action";
+import { isDevelopSyncUpdateUnneeded } from "@/lib/pull-request-update-branch";
 import { cn } from "@/lib/utils";
 import type {
   PullRequestSummary,
@@ -570,7 +571,7 @@ export function PullRequestDetail({
                     }}
                   />
                 )}
-                {canUpdateBranch && (
+                {canUpdateBranch && !isDevelopSyncUpdateUnneeded(pullRequest) && (
                   <PullRequestUpdateBranchButton
                     pullRequest={pullRequest}
                     onChanged={() => {

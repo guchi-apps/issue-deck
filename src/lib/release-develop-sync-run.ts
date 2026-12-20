@@ -6,6 +6,7 @@ import {
   createBranchRef,
   createPullRequest,
   fetchBranchHeadSha,
+  fetchCommitProvenance,
   fetchCommitSummary,
   fetchFileTextAtRef,
   fetchMainHeadSha,
@@ -20,6 +21,7 @@ import {
   developSyncBranchName,
   developSyncMarker,
   developSyncNeedsPublishEvidence,
+  DEVELOP_SYNC_BRANCH_PREFIX,
   isDevelopSyncHeadRef,
   parseDevelopSyncMarker,
   type DevelopSyncAutoMergeDecision,
@@ -112,6 +114,38 @@ async function collectPublishEvidence(ctx: Context, mainSha: string): Promise<De
   return { publishedMergeSha: check.mergeSha, mergeChangedFiles };
 }
 
+/** 取り込みを重ねた場合にさかのぼる上限 */
+const MAX_DEVELOP_UPDATES = 5;
+
+/**
+ * 同期PRのHEADが、元のmainへdevelopを取り込んだだけのものか（#6434）。先頭の親をmainまでさかのぼり、
+ * すべてが次を満たすときだけtrue。確かめられなければnull。
+ * - このGitHub AppがAPIで作り、GitHubが署名したマージコミット。APIのマージは競合すると失敗するので、手で中身を書けない
+ * - 2番目の親がdevelopの履歴にある
+ */
+async function isDevelopUpdateOnly(ctx: Context, headSha: string, mainSha: string, developSha: string): Promise<boolean | null> {
+  const slug = process.env.NEXT_PUBLIC_GITHUB_APP_SLUG;
+  if (!slug) return false;
+  try {
+    let sha = headSha;
+    for (let i = 0; i < MAX_DEVELOP_UPDATES; i += 1) {
+      const commit = await fetchCommitProvenance(ctx.owner, ctx.repo, sha, ctx.token);
+      const byApp = commit.authorLogin === `${slug}[bot]` && commit.committerLogin === "web-flow" && commit.verified;
+      if (!byApp || commit.parents.length !== 2) return false;
+      const [previous, merged] = commit.parents;
+      const fromDevelop = await compareBranches(ctx.owner, ctx.repo, developSha, merged, ctx.token);
+      if (fromDevelop === null) return null;
+      if (fromDevelop.aheadBy !== 0) return false;
+      if (previous === mainSha) return true;
+      sha = previous;
+    }
+    return false;
+  } catch (error) {
+    console.error("[release-develop-sync] 同期PRの追加コミットを確認できませんでした", fullNameOf(ctx), headSha, error);
+    return null;
+  }
+}
+
 /** 実際のGit履歴から同期の状況を観測する。**取得できなかったものは同期済みと推定せず`unreadable`にする** */
 export async function observeDevelopSync(ctx: Context): Promise<DevelopSyncObservation> {
   let mainSha: string | null;
@@ -149,6 +183,14 @@ export async function observeDevelopSync(ctx: Context): Promise<DevelopSyncObser
     const squashCoveredBy = await findSquashCoveredSync(ctx, mainSha);
     if (squashCoveredBy !== null) return { ...observed, squashCoveredBy };
     const openPullRequest = await findOpenSyncPullRequest(ctx);
+    if (
+      openPullRequest?.headSha &&
+      openPullRequest.headRef.startsWith(DEVELOP_SYNC_BRANCH_PREFIX) &&
+      openPullRequest.mainSha === mainSha &&
+      openPullRequest.headSha !== mainSha
+    ) {
+      openPullRequest.developUpdateOnly = await isDevelopUpdateOnly(ctx, openPullRequest.headSha, mainSha, developSha);
+    }
     const publishEvidence =
       openPullRequest !== null && developSyncNeedsPublishEvidence(mainOnlyFiles) ? await collectPublishEvidence(ctx, mainSha) : null;
     return { ...observed, openPullRequest, publishEvidence };
@@ -180,7 +222,7 @@ async function createSyncPullRequest(ctx: Context, mainSha: string, files: strin
       ...listed,
       ...(files.length > 20 ? [`  - ほか${files.length - 20}件`] : []),
       "- リリース候補上の修正・競合解消・正式バンプ・更新履歴・iOSの版情報を含みます。通常のマージで取り込むため、developの後続の開発は保持されます",
-      "- **マージコミットでマージしてください。** 競合したら、このブランチへdevelopを取り込んで解消します（mainへは直接pushしません）",
+      "- **マージコミットでマージしてください。** 競合したら、このブランチへdevelopを取り込んで解消します（mainへは直接pushしません）。競合していなければ取り込みは不要です",
       "- このPRがマージされ、mainの公開内容がdevelopへ戻るまで、次のリリース候補は作れません",
       "",
       developSyncMarker(mainSha),
