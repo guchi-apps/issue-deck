@@ -167,7 +167,7 @@ export function buildScaffoldFiles(spec: NewAppSpec, options: ScaffoldOptions): 
   if (tag && (spec.multiAgent || hasPackageVersion(spec))) {
     files.push({
       path: ".github/workflows/release-develop-to-main.yml",
-      content: releaseDevelopToMainCaller(spec, tag),
+      content: releaseDevelopToMainCaller(spec, tag, { publishFlow: startsWithPublishFlow(spec) }),
     });
     files.push({
       path: ".github/workflows/version-tag-check.yml",
