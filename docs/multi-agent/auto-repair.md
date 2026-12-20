@@ -849,7 +849,9 @@ kurashio・yoteiflowの`ios-testflight.yml`が失敗したまま止まったと�
   `lastSweepAt`の条件付き更新で実行権を取る。修正Issueは本文のマーカーで探し直し、dispatchは
   `DispatchJob.activeKey`の二重起動防止に任せる（記録に失敗したやり直しでも増えない）
 - **停止**は以後の新しい修復を始めず、修正Issueへ`00.check-user`＋`01.check-merge`を付けて
-  developへの自動マージも止める（`merge`はセッションが外せない理由。#6405）。すでに動いている実装セッションやworkflowは取り消せないので、その旨を画面に出す
+  developへの自動マージも止める（`merge`はセッションが外せない理由。#6405）。PRがまだ無くても付け、
+  画面は対応PRが表示できないときに「マージが必要」ではなく「自動マージを止めています」と案内する。修正が
+  developへマージされた後（`awaiting_main_merge`以降）の停止は`01.check-blocked`にする（#6414）。すでに動いている実装セッションやworkflowは取り消せないので、その旨を画面に出す
 - 人へ渡すときは修正Issueへコメントし、`00.check-user`＋`01.check-blocked`で通知する（状態が
   変わった1回だけ）
 

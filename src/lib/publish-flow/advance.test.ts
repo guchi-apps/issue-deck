@@ -24,6 +24,8 @@ const world = vi.hoisted(() => ({
   merged: false,
   deploy: null as null | { id: number; status: string; conclusion: string; createdAt: string; headSha: string; htmlUrl?: string; title?: string },
   deployText: "deploy",
+  /** deploy.ymlが稼働版を照合するか（#6416） */
+  versionChecked: true,
   created: [] as Record<string, unknown>[],
 }));
 
@@ -176,7 +178,9 @@ vi.mock("@/lib/github/issues-api", () => ({
 vi.mock("@/lib/dispatch/release-verify-jobs", () => ({ requestReleaseVerifyJob: mocks.verify }));
 vi.mock("@/lib/dispatch/release-review-start", () => ({ requestReleaseReviewAfterIntegration: vi.fn() }));
 vi.mock("@/lib/release-prerequisites-run", () => ({ loadPrerequisiteBlockersForPrNumbers: async () => [] }));
-vi.mock("@/lib/release-production-verification", () => ({ classifyProductionTarget: () => "deploy_version_check" }));
+vi.mock("@/lib/release-production-verification", () => ({
+  classifyProductionTarget: () => (world.versionChecked ? "deploy_version_check" : "deploy_without_version_check"),
+}));
 vi.mock("@/lib/deploy-recovery-series-run", () => ({
   // 本物と同じく、戻すデプロイは除く
   fetchDeployRunsForSha: async () => (world.deploy && !world.deploy.title?.startsWith("rollback ") ? [world.deploy] : []),
@@ -207,6 +211,7 @@ beforeEach(() => {
     merged: false,
     deploy: null,
     deployText: "deploy",
+    versionChecked: true,
     created: [],
     fixes: [],
     questions: [],
@@ -728,6 +733,82 @@ describe("本番反映の失敗（#5715）", () => {
     expect(fix).toMatchObject({ status: "pending", userOrdered: true });
     expect(String(fix.instruction)).toContain("失敗したジョブ: build");
     expect(String(fix.instruction)).toContain("利用者の指示: ビルドだけ直して");
+  });
+});
+
+describe("稼働版の照合が無いrepoの本番反映（#6416）", () => {
+  const success = { id: 1, status: "completed", conclusion: "success", createdAt: "2026-01-01T00:00:00Z", headSha: "mergesha", htmlUrl: "run1" };
+
+  async function mergeToMain() {
+    world.versionChecked = false;
+    await advancePublication("p1");
+    pushVersionCommit();
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ step: "release", mergeSha: "mergesha" });
+  }
+
+  it("デプロイの成功後に稼働を聞き、「確認した」で完了する（理由だけで止まらない）", async () => {
+    await mergeToMain();
+    world.deploy = success;
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "your_turn", reasonKind: "question" });
+    expect(world.questions).toHaveLength(1);
+    expect(world.questions[0]).toMatchObject({ kind: "verify_production", headSha: "mergesha" });
+
+    // 何度巡回しても質問は増えず、完了もしない
+    await advancePublication("p1");
+    expect(world.questions).toHaveLength(1);
+    expect(world.publication.status).toBe("your_turn");
+
+    const result = await answerPublication("p1", { questionId: world.questions[0].id as string, choice: "confirmed", text: null, userId: "u1" });
+    expect(result.ok).toBe(true);
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "done", activeKey: null });
+    expect(world.events).toContain("利用者の確認で稼働を確かめ、mainをdevelopへ戻しました");
+    expect(mocks.push).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "done", confirmedByUser: true }));
+  });
+
+  it("確認の質問が開いている間にデプロイが再実行・失敗したら、質問を失敗の側へ切り替える", async () => {
+    world.deployText = rollbackable;
+    await mergeToMain();
+    world.deploy = success;
+    await advancePublication("p1");
+
+    world.deploy = { ...success, status: "in_progress", conclusion: "" };
+    await advancePublication("p1");
+    expect(world.questions[0].answerKey).toBe("superseded");
+    expect(world.publication.status).toBe("running");
+
+    world.deploy = { ...success, conclusion: "failure" };
+    await advancePublication("p1");
+    expect(world.questions.at(-1)).toMatchObject({ kind: "deploy_failed", answeredAt: null });
+    // 照合が無いと戻した版も確かめられないので、戻す選択肢は出さない
+    expect((world.questions.at(-1)!.options as { key: string }[]).map((o) => o.key)).toEqual(["republish"]);
+
+    world.deploy = { ...success, id: 2 };
+    await advancePublication("p1");
+    expect(world.questions.filter((q) => q.kind === "deploy_failed").at(-1)!.answerKey).toBe("superseded");
+    expect(world.questions.at(-1)).toMatchObject({ kind: "verify_production", answeredAt: null });
+    expect(world.publication.status).toBe("your_turn");
+  });
+
+  it("「動いていない」は症状を必須にし、症状を渡して修正だけの公開を作る", async () => {
+    await mergeToMain();
+    world.deploy = success;
+    await advancePublication("p1");
+    const id = world.questions[0].id as string;
+
+    expect((await answerPublication("p1", { questionId: id, choice: "republish", text: null, userId: "u1" })).ok).toBe(false);
+    expect((await answerPublication("p1", { questionId: id, choice: null, text: "動いていました", userId: "u1" })).ok).toBe(false);
+    expect(world.questions[0].answeredAt).toBeNull();
+
+    const result = await answerPublication("p1", { questionId: id, choice: "republish", text: "トップが500になる", userId: "u1" });
+    expect(result.ok).toBe(true);
+    expect(world.created[0]).toMatchObject({ kind: "hotfix", originPublicationId: "p1" });
+    const instruction = String(world.fixes.at(-1)!.instruction);
+    expect(instruction).toContain("利用者が本番で正しく動いていないと報告しました");
+    expect(instruction).toContain("利用者が報告した症状: トップが500になる");
+    expect(instruction).not.toContain("失敗したジョブ");
   });
 });
 

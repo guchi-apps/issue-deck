@@ -525,7 +525,7 @@ export type AnswerResult =
       ok: true;
       cancel: boolean;
       /** デプロイ失敗への回答（#5715）。実行は呼び出し側（`advance.ts`）が持つ */
-      recovery?: { kind: "republish"; text: string | null } | { kind: "rollback" };
+      recovery?: { kind: "republish"; text: string | null; reported?: boolean } | { kind: "rollback" };
       /** 実行を呼び出し側が持つ回答（中止・復旧）は、成功した時点で呼び出し側がこれを記録する */
       record?: AnswerRecord;
       label?: string;

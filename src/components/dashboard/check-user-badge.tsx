@@ -28,7 +28,8 @@ export function CheckUserBadge({
   guidance?: CheckUserGuidance | null;
 }) {
   const reason = checkUserReason(labels);
-  const text = `確認待ち${reason ? `・${CHECK_USER_REASON_TEXT[reason]}` : ""}`;
+  const reasonText = guidance?.badgeText ?? (reason ? CHECK_USER_REASON_TEXT[reason] : null);
+  const text = `確認待ち${reasonText ? `・${reasonText}` : ""}`;
   const action = guidance?.action?.kind === "scroll" ? guidance.action : null;
 
   if (!action) {

@@ -84,6 +84,8 @@ const DEPLOY_WORKFLOW_PATH = ".github/workflows/deploy.yml";
 const SWEEP_INTERVAL_MS = 30 * 1000;
 const LOG_EXCERPT_MAX_LENGTH = 3000;
 const CHECK_USER_LABELS = ["00.check-user", "01.check-blocked"];
+/** 修正がdevelopへマージされた後の状態。停止してもdevelopへの自動マージを止める対象が無い */
+const DEVELOP_MERGED_STATUSES: readonly string[] = ["awaiting_main_merge", "awaiting_release", "releasing", "verifying"];
 
 type SeriesRow = DeployRecoverySeries;
 
@@ -311,7 +313,9 @@ export async function beginDeployRecoveryRelease(params: {
  * 動いている実装セッションやworkflowは取り消せないので、画面にはその旨を出す。修正PRがdevelopへ
  * 自動マージされないよう修正Issueへ`00.check-user`を付け、PRの自動修復系列も止める。
  * 理由は`01.check-merge`にする。`01.check-blocked`はセッションが外せるため、動いている修正
- * セッションが質問して回答を受けると`00.check-user`ごと外れる（#6405）。
+ * セッションが質問して回答を受けると`00.check-user`ごと外れる（#6405）。PRがまだ無くても付ける
+ * （あとからできる。画面の文言は`check-user-guidance.ts`が出し分ける）。修正がdevelopへ
+ * マージされた後は止める対象が無いので`01.check-blocked`にする（#6414）。
  */
 export async function stopDeployRecoverySeries(params: {
   repositoryFullName: string;
@@ -326,6 +330,7 @@ export async function stopDeployRecoverySeries(params: {
   });
   if (!row) return null;
   if (!isDeployRecoveryActive(row.status)) return toDeployRecoverySeriesView(row);
+  const reason = DEVELOP_MERGED_STATUSES.includes(row.status) ? "blocked" : "merge";
   await db.deployRecoverySeries.updateMany({
     where: { id: row.id, status: row.status },
     data: {
@@ -348,7 +353,7 @@ export async function stopDeployRecoverySeries(params: {
   }
   if (row.issueNumber !== null) {
     const [owner, repo] = splitFullName(row.repositoryFullName);
-    await addCheckUserWithReason(owner, repo, row.issueNumber, params.token, "merge").catch((error: unknown) => {
+    await addCheckUserWithReason(owner, repo, row.issueNumber, params.token, reason).catch((error: unknown) => {
       console.error("[stopDeployRecoverySeries] 確認待ちラベルを付けられませんでした", row.id, error);
     });
   }

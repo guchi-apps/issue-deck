@@ -35,7 +35,7 @@ export const PUBLISH_CHECK_LABELS: Record<PublishCheckKind, string> = {
 /** Mac検証のチップのラベル（点検の5項目とは別。#6066） */
 export const PUBLISH_MAC_LABEL = "Mac検証";
 
-export type PublishQuestionKind = "choice" | "risky" | "exhausted" | "review_failed" | "manual" | "deploy_failed";
+export type PublishQuestionKind = "choice" | "risky" | "exhausted" | "review_failed" | "manual" | "deploy_failed" | "verify_production";
 export type PublishQuestionOption = { key: string; label: string; description: string | null };
 
 /** 回答を待っている質問（#5714） */
