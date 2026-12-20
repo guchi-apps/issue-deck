@@ -187,7 +187,8 @@ function runBump({ bumpKind, rebuildFrom, devVersion, bumpCommand }) {
   return readFileSync(path.join(workDir, "release-pr-body.md"), "utf8");
 }
 
-describe("リリース状態を判定する（作り直し #3014）", () => {
+// gitとbashを何度も起動するため、負荷の高い統合検証では既定の5秒を超える
+describe("リリース状態を判定する（作り直し #3014）", { timeout: 30_000 }, () => {
   it("mainをdevelopへ同期したpushでは未公開差分があっても新規バンプを作らない（#4650）", () => {
     git("branch", "main");
     mergePullRequest("issue-unpublished", 40);

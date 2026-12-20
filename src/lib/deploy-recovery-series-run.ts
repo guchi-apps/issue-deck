@@ -10,6 +10,7 @@ import {
   type DeployFailureClassification,
 } from "@/lib/deploy-failure-kind";
 import { db } from "@/lib/db";
+import { addCheckUserWithReason } from "@/lib/dispatch/check-user-labels";
 import { isRollbackDeployRunTitle } from "@/lib/deploy-rollback-run";
 import { enqueueDispatchJob } from "@/lib/dispatch/jobs";
 import { buildDeployRecoveryIssueSection, DEPLOY_FAILURE_FIX_TITLE_PREFIX } from "@/lib/deploy-failure";
@@ -309,6 +310,8 @@ export async function beginDeployRecoveryRelease(params: {
  *
  * 動いている実装セッションやworkflowは取り消せないので、画面にはその旨を出す。修正PRがdevelopへ
  * 自動マージされないよう修正Issueへ`00.check-user`を付け、PRの自動修復系列も止める。
+ * 理由は`01.check-merge`にする。`01.check-blocked`はセッションが外せるため、動いている修正
+ * セッションが質問して回答を受けると`00.check-user`ごと外れる（#6405）。
  */
 export async function stopDeployRecoverySeries(params: {
   repositoryFullName: string;
@@ -345,7 +348,7 @@ export async function stopDeployRecoverySeries(params: {
   }
   if (row.issueNumber !== null) {
     const [owner, repo] = splitFullName(row.repositoryFullName);
-    await addIssueLabels(owner, repo, row.issueNumber, params.token, CHECK_USER_LABELS).catch((error: unknown) => {
+    await addCheckUserWithReason(owner, repo, row.issueNumber, params.token, "merge").catch((error: unknown) => {
       console.error("[stopDeployRecoverySeries] 確認待ちラベルを付けられませんでした", row.id, error);
     });
   }

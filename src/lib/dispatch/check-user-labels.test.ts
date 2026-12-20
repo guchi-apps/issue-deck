@@ -107,6 +107,15 @@ describe("addCheckUserWithReason", () => {
     expect(removeIssueLabel.mock.calls.map((call) => call[4])).toEqual(["01.check-answered"]);
   });
 
+  it("付いている01.check-mergeは、質問などの理由で付け替えない（#6405）", async () => {
+    addIssueLabels.mockResolvedValue(["00.check-user", "01.check-merge"]);
+
+    await addCheckUserWithReason("guchi-apps", "issue-deck", 12, "token", "input");
+
+    expect(addIssueLabels).toHaveBeenCalledTimes(1);
+    expect(removeIssueLabel).not.toHaveBeenCalled();
+  });
+
   it("ラベル一覧の取得に失敗しても、00.check-userの付与は巻き添えにしない", async () => {
     addIssueLabels.mockResolvedValue(["00.check-user"]);
     fetchRepositoryLabelNames.mockRejectedValue(new Error("boom"));
