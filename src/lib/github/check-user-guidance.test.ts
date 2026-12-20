@@ -97,6 +97,15 @@ describe("resolveCheckUserGuidance", () => {
     expect(guidance?.buttons).not.toContain("下の「マージ」");
   });
 
+  it("対応PRが無ければ、マージが必要とは言わず自動マージを止めていると案内する（#6414）", () => {
+    for (const placement of ["status", "approval"] as const) {
+      const guidance = resolveCheckUserGuidance({ reason: "merge", placement, hasPullRequestSection: false });
+      expect(guidance?.heading).toBe("developへの自動マージを止めています");
+      expect(guidance?.badgeText).toBe("自動マージ停止中");
+    }
+    expect(resolveCheckUserGuidance({ reason: "merge", placement: "status" })?.badgeText).toBeUndefined();
+  });
+
   it("対応PRのセクションが無いときは、押しても何も起きない移動先を出さない", () => {
     const guidance = resolveCheckUserGuidance({
       reason: "merge",

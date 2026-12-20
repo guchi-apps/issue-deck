@@ -66,6 +66,8 @@ export type CheckUserGuidance = {
   agentState: string;
   /** PRが止まっていることが原因のとき。停止パネルの色を赤にし、原因へのリンクを添える（#3144） */
   cause: CheckUserCause | null;
+  /** タイトル欄のバッジに出す理由。指定が無ければ`CHECK_USER_REASON_TEXT` */
+  badgeText?: string;
 };
 
 export type CheckUserImplementationAgent = AgentId;
@@ -108,11 +110,9 @@ const REASON_GUIDE: Record<CheckUserReason, ReasonGuide> = {
     // **マージも修正依頼もPR詳細で行う**（#3333）。Issue詳細の対応PRの行にはPR詳細への
     // 導線（「PR詳細でマージ・修正依頼」）だけがあり、マージボタンも修正依頼欄も置かない
     buttonsAway: "対応PRの「PR詳細でマージ・修正依頼」から、PR詳細でマージするか修正を依頼します。",
-    // **`buttonsHere`が出るのは、対応PRの行を1件も読み取れていないときだけ**（#2914。
-    // `hasPullRequestSection`がfalseのときにここが目的地になる）。その状態では
-    // `IssuePullRequestList`が`null`を返すため、画面のどこにもPR詳細への導線が無い
-    buttonsHere:
-      "対応PRを読み取れていないため、マージや修正の依頼はGitHub上で行ってください。",
+    // 対応PRの行が無いとき（目的地がここになる場合）は`MERGE_WITHOUT_PULL_REQUEST_COPY`に
+    // 差し替わるため、これは表示されない
+    buttonsHere: "対応PRの「PR詳細でマージ・修正依頼」から、PR詳細でマージするか修正を依頼します。",
     agentState: "待機中",
   },
   blocked: {
@@ -166,6 +166,22 @@ const PULL_REQUEST_STOP_COPY: Record<
     linkLabel: "レビューの実行結果を開く",
     linkPath: "/checks",
   },
+};
+
+/**
+ * マージ待ちの札はあるのに、対応PRを表示できないときの案内（#6414）。
+ *
+ * `01.check-merge`は「developへの自動マージを止める印」でもあり、本番復旧の系列の停止は
+ * PRができる前にも付ける（#6405）。そこで「マージが必要」と言うと、押せるものが無い。
+ * 対応PRの読み取りに失敗した場合もここに来るため、どちらでも成り立つ言い方にする。
+ */
+const MERGE_WITHOUT_PULL_REQUEST_COPY = {
+  heading: "developへの自動マージを止めています",
+  badgeText: "自動マージ停止中",
+  description:
+    "このIssueの変更は、developへ自動マージされないようにしてあります。対応PRは、まだ無いか読み取れていません。",
+  buttons:
+    "対応PRができたら、PR詳細で内容を確認してマージします。PRがあるのに表示されないときは、GitHub上で確認してください。",
 };
 
 const PULL_REQUEST_STOP_FOOTNOTE = "エージェントが作業を止めた理由は、直近のコメントにあります。";
@@ -402,8 +418,20 @@ export function resolveCheckUserGuidance({
     };
   }
 
-  const target: CheckUserScrollTarget =
-    reason === "merge" && hasPullRequestSection ? "pull-requests" : "approval";
+  if (reason === "merge" && !hasPullRequestSection) {
+    return {
+      reason,
+      heading: MERGE_WITHOUT_PULL_REQUEST_COPY.heading,
+      badgeText: MERGE_WITHOUT_PULL_REQUEST_COPY.badgeText,
+      description: MERGE_WITHOUT_PULL_REQUEST_COPY.description,
+      buttons: MERGE_WITHOUT_PULL_REQUEST_COPY.buttons,
+      action: placement === "approval" ? null : { kind: "scroll", target: "approval", direction },
+      agentState: guide.agentState,
+      cause: null,
+    };
+  }
+
+  const target: CheckUserScrollTarget = reason === "merge" ? "pull-requests" : "approval";
   // 止まっているPRが原因のとき（#3144）。**入力待ち・計画・質問の分岐（上）は差し替えない**
   const stopCause = resolvePullRequestStopCause(reason, pullRequestStop, {
     direction,

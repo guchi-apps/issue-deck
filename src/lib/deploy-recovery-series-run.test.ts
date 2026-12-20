@@ -110,7 +110,7 @@ vi.mock("@/lib/github/issues-api", () => ({
   fetchOpenIssuesForRepo: (...args: unknown[]) => fetchOpenIssuesForRepo(...args),
   fetchCommentsForIssue: (...args: unknown[]) => fetchCommentsForIssue(...args),
   addIssueLabels: (...args: unknown[]) => addIssueLabels(...(args as [])),
-  fetchRepositoryLabelNames: vi.fn(async () => new Set(["00.check-user", "01.check-merge"])),
+  fetchRepositoryLabelNames: vi.fn(async () => new Set(["00.check-user", "01.check-merge", "01.check-blocked"])),
 }));
 const enqueueDispatchJob = vi.fn();
 vi.mock("@/lib/dispatch/jobs", () => ({ enqueueDispatchJob: (...args: unknown[]) => enqueueDispatchJob(...args) }));
@@ -359,11 +359,18 @@ describe("本番反映後のdeploy失敗（#4451）", () => {
     const { stopDeployRecoverySeries } = await import("@/lib/deploy-recovery-series-run");
     await stopDeployRecoverySeries({ repositoryFullName: "o/r", seriesId: rows[0].id, userId: "u1", token: "t" });
     expect(rows[0]).toMatchObject({ status: "stopped", activeKey: null, stopReason: "stopped_by_user" });
-    // セッションが外せない理由で付ける（#6405）
-    expect(addIssueLabels).toHaveBeenCalledWith("o", "r", rows[0].issueNumber, "t", ["01.check-merge"]);
+    // developへのマージは済んでいるので、マージ待ちとは案内しない（#6414）
+    expect(addIssueLabels).toHaveBeenCalledWith("o", "r", rows[0].issueNumber, "t", ["01.check-blocked"]);
     deployRuns("failure");
     await runDeployRecoverySweep({ hostName: "subpc" });
     expect(rows[0]).toMatchObject({ status: "stopped" });
+  });
+
+  it("修正がdevelopへ入る前の停止は、PRが無くてもマージを止める理由で付ける（#6405・#6414）", async () => {
+    await releasingSeries({ status: "investigating", pullRequestNumber: null });
+    const { stopDeployRecoverySeries } = await import("@/lib/deploy-recovery-series-run");
+    await stopDeployRecoverySeries({ repositoryFullName: "o/r", seriesId: rows[0].id, userId: "u1", token: "t" });
+    expect(addIssueLabels).toHaveBeenCalledWith("o", "r", rows[0].issueNumber, "t", ["01.check-merge"]);
   });
 });
 
