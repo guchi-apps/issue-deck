@@ -191,7 +191,13 @@ diag_ai_cause() {
       return
     fi
   done
-  if [[ -s "$log" ]] && tail -n 60 "$log" | grep -qiE 'not logged in|please (log ?in|run .*login)|unauthorized|authentication (failed|error)|invalid (api key|token)|\b401\b|expired (token|session)'; then
+  if [[ -s "$log" ]] && tail -n 60 "$log" | grep -qiE 'not logged in|please (log ?in|run .*login)|unauthorized|authentication (failed|error)|failed to authenticate|login reached its time limit|invalid (api key|token)|\b401\b|expired (token|session)'; then
+    printf 'auth_failed'
+    return
+  fi
+  # 最終応答（標準出力）へ出る認証エラー（#6436）。レビュー本文の引用で誤判定しないよう、
+  # 最後の非空行が行頭から`Failed to authenticate`で始まる形だけを見る
+  if [[ -n "$out" && -s "$out" ]] && [[ "$(grep -v '^[[:space:]]*$' "$out" | tail -n 1)" =~ ^(Failed\ to\ authenticate|Invalid\ API\ key|Please\ run\ /login|OAuth\ token\ has\ expired) ]]; then
     printf 'auth_failed'
     return
   fi
