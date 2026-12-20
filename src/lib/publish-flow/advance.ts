@@ -468,14 +468,18 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
 
 async function runVersion(ctx: Context, publication: Publication, head: string, base: string): Promise<Tick> {
   const settings = await readVersionSettings(ctx);
-  const [headVersion, mainVersion] = await Promise.all([readVersion(ctx, head, settings), readVersion(ctx, base, settings)]);
+  const [headVersion, mainText] = await Promise.all([
+    readVersion(ctx, head, settings),
+    fetchFileTextAtRef(ctx.owner, ctx.repo, settings.versionFile, base, ctx.token),
+  ]);
+  const mainVersion = readVersionFromText(mainText, settings.versionQuery);
   const headTagExists = headVersion
     ? (await fetchTagRefs(ctx.owner, ctx.repo, ctx.token, `v${headVersion}`)).some((t) => t.ref === `refs/tags/v${headVersion}`)
     : false;
   const requestedAt = publication.versionRequestedSha === head ? publication.versionRequestedAt : null;
   const title = publishVersionRunTitle(publication.branch, head);
   const run = requestedAt ? await fetchWorkflowRunByTitle(ctx.owner, ctx.repo, PUBLISH_VERSION_WORKFLOW, title, ctx.token) : null;
-  const decision = decideVersionStep({ headVersion, mainVersion, headTagExists, requestedAt, run, now: new Date() });
+  const decision = decideVersionStep({ headVersion, mainVersion, mainVersionFileMissing: mainText === null, headTagExists, requestedAt, run, now: new Date() });
 
   switch (decision.kind) {
     case "already_bumped":

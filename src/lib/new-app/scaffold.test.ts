@@ -130,7 +130,7 @@ describe("buildScaffoldFiles", () => {
       .map(([path, file]) => extractWorkflowTagRef(path, file.content))
       .filter((ref) => ref !== null);
     // ci.yml・deploy.yml は共有ワークフローを参照しないので出てこない
-    expect(refs.length).toBe(4);
+    expect(refs.length).toBe(5);
     for (const ref of refs) {
       expect(ref!.uses).toBe(TAG);
       if (ref!.promptsRef !== null) expect(ref!.promptsRef).toBe(TAG);
@@ -392,5 +392,23 @@ describe("稼働確認の契約（#4712）", () => {
   it("gateが稼働版SHAを照合する（vps#298）ので、雛形のdeploy.ymlは照合付き（稼働確認の証拠）と判定される", () => {
     const deploy = content(spec(), ".github/workflows/deploy.yml");
     expect(classifyProductionTarget({ deployWorkflowText: deploy, releaseArtifactsWorkflowText: null })).toBe("deploy_version_check");
+  });
+});
+
+describe("版上げcaller（#6427）", () => {
+  const PATH = ".github/workflows/release-flow-version.yml";
+
+  it("配布用の雛形と、コメントを除いて同じ内容になる", () => {
+    const strip = (text: string) =>
+      text
+        .split("\n")
+        .filter((line) => line.trim() !== "" && !line.trim().startsWith("#") && !line.includes("__VERSION_INPUTS__"))
+        .join("\n");
+    const template = readFileSync(join(process.cwd(), ".github/templates/callers/release-flow-version.yml"), "utf8");
+    expect(strip(content(spec(), PATH))).toBe(strip(template.replaceAll("__TAG__", TAG)));
+  });
+
+  it("ルートにpackage.jsonを持たない構成には置かない", () => {
+    expect([...filesOf(spec({ kind: "fastapi" })).keys()]).not.toContain(PATH);
   });
 });

@@ -1550,7 +1550,8 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
   無いため、稼働確認ができません」とだけ出して`no_resume`で止まり、マージ済みで中止も無いため画面から先へ進めなかった。
   デプロイ成功だけで完了にはしない（#4007・#4673）。詳細は下の「本番復旧」。照合を足すのは各repoのIssueで行う
 - **版ファイルの場所と読み方は、developの版上げcallerの`version-file`・`version-query`に従う**（#5919。無ければ
-  `package.json`・`.version`）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・
+  `package.json`・`.version`）。`main`に版ファイルが無い初回公開は`develop`の版をそのまま使い、版上げを起動しない（#6427。
+  版が読めないときは待たずに止める）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・
   前の版の読み取り（`recovery.ts`）が同じ設定を使う。kurashioの`frontend/package.json`のため
 - **切り替えの確認**（`setPublishFlowEnabled`）は、版上げcallerと参照先の本体（#5886）に加えて、`issue-labels.yml`の
   参照タグが`workflows/v57`以上であることを見る（#5919）。古いタグのままだと公開PR（`release/<番号>`）のマージで

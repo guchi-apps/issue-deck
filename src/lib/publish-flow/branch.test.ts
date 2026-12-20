@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checkIssueLabelsCallerTag, isPublishPullRequest, parsePublishVersionCaller, parsePublishVersionSettings } from "@/lib/publish-flow/branch";
+import { checkIssueLabelsCallerTag, isPublishPullRequest, parsePublishVersionCaller, parsePublishVersionSettings, supportsPublishFlow } from "@/lib/publish-flow/branch";
 describe("parsePublishVersionCaller（#5886）", () => {
   it("同じリポジトリの本体を呼ぶcaller（issue-deck自身）", () => {
     expect(parsePublishVersionCaller("jobs:\n  bump:\n    uses: ./.github/workflows/reusable-release-flow-version.yml\n")).toEqual({ kind: "local" });
@@ -21,7 +21,7 @@ describe("isPublishPullRequest（#5922）", () => {
 
   it("新方式の対象でないリポジトリの release/<番号> は公開PRにしない", () => {
     expect(isPublishPullRequest(pr("guchi-apps/issue-deck"))).toBe(true);
-    expect(isPublishPullRequest(pr("guchi-apps/other"))).toBe(false);
+    expect(isPublishPullRequest(pr("guchi-apps/vps"))).toBe(false);
   });
 });
 
@@ -50,5 +50,17 @@ describe("checkIssueLabelsCallerTag（#5919）", () => {
     expect(checkIssueLabelsCallerTag(caller("main"))).toBeNull();
     expect(checkIssueLabelsCallerTag("    uses: ./.github/workflows/reusable-issue-labels.yml\n")).toBeNull();
     expect(checkIssueLabelsCallerTag(null)).toBeNull();
+  });
+});
+
+describe("supportsPublishFlow（#6427）", () => {
+  it("一覧へ足さなくても、新しく立ち上げたリポジトリは対象", () => {
+    expect(supportsPublishFlow("guchi-apps/brand-new-app")).toBe(true);
+  });
+
+  it("リリース経路の無いもの・稼働確認できないもの・公開停止中・他のownerは対象外", () => {
+    for (const name of ["guchi-apps/vps", "guchi-apps/docs", "guchi-apps/kakitori", "guchi-apps/pi0w", "guchi-apps/solitaire", "someone/app"]) {
+      expect(supportsPublishFlow(name)).toBe(false);
+    }
   });
 });

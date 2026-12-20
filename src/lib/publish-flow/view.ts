@@ -200,7 +200,7 @@ function readFailure(fetched: { status: number | null; cause?: string }): string
 
 /**
  * 版上げcaller（`release-flow-version.yml`）がdevelopにあり、参照先に共有の版上げworkflowがあるか（#5886）。
- * 一覧（`PUBLISH_FLOW_REPOSITORIES`）へ足しただけでは、callerの追加や参照タグの配布が済んでいないことがある。
+ * 対象（`supportsPublishFlow`）であっても、callerの追加や参照タグの配布が済んでいないことがある。
  * 切り替えてから版上げを起動できないと、点検に合格した公開が版上げで止まるため、切り替えの時点で拒む。
  * 問題が無ければnull、あれば利用者向けの理由
  */

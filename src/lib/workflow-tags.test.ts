@@ -334,7 +334,7 @@ describe("missingRepairWorkflows", () => {
     const refs = [{ file: "claude-ci-fix.yml", uses: "workflows/v57", promptsRef: null }];
 
     expect(missingRepairWorkflows("guchi-apps/aide", files, refs)).toContain("release-flow-version.yml");
-    expect(missingRepairWorkflows("guchi-apps/dayspan", files, refs)).not.toContain("release-flow-version.yml");
+    expect(missingRepairWorkflows("guchi-apps/vps", files, refs)).not.toContain("release-flow-version.yml");
   });
 
   it("参照タグがv57未満なら版上げcallerを挙げない（#5945）", () => {

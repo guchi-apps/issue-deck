@@ -1,32 +1,30 @@
 /**
- * 新方式の公開フロー（#5713）の名前と対象。画面・サーバーの両方から読むので依存を持たない。
+ * 新方式の公開フロー（#5713）の名前と対象。画面・サーバーの両方から読むので、依存は定数だけのモジュールに限る。
  *
  * リリースブランチは`release/<番号>`。バンプPRの`release/vX.Y.Z`・旧候補の`release-rc/<番号>`・
  * `release-main/v*`とは重ならない（旧方式の判定・巡回に拾わせないため）。
  */
 
+import { RELEASE_VERIFICATION_EXCLUSIONS } from "@/lib/release-verification-config";
+
 /**
- * 新方式へ切り替えられるリポジトリ。まずissue-deckで通してから1件ずつ広げる（#5712 決定事項4）。
- * 足す前に、版上げcaller（`release-flow-version.yml`）と版上げ後の差分の分類を確かめる（`docs/publish-flow-rollout.md`）
+ * 新方式の対象外にするリポジトリ（#6427）。**対象は列挙せず、対象外だけを持つ**——新しく立ち上げた
+ * リポジトリは一覧へ足さなくても切り替えられる。切り替えには版上げcaller（`release-flow-version.yml`）と
+ * 参照タグが要り、揃っていなければサーバーが拒む（`setPublishFlowEnabled`）。
+ *
+ * リリース経路の無いリポジトリはリリース検証の台帳の除外（`RELEASE_VERIFICATION_EXCLUSIONS`）をそのまま使う
  */
-export const PUBLISH_FLOW_REPOSITORIES: readonly string[] = [
-  "guchi-apps/issue-deck",
-  "guchi-apps/morrow",
-  // #5919。一覧へ足しても、版上げcallerと参照タグが揃うまで切り替えはサーバーが拒む（`setPublishFlowEnabled`）
-  "guchi-apps/aide",
-  "guchi-apps/asset-manager",
-  "guchi-apps/car-care",
-  "guchi-apps/clip-hive",
-  "guchi-apps/db-console",
-  "guchi-apps/kurashio",
-  "guchi-apps/quiz-live", // #6109
-  "guchi-apps/status-hub",
-  "guchi-apps/work-relay",
-  "guchi-apps/yoteiflow",
+const PUBLISH_FLOW_UNSUPPORTED_REPOSITORIES: readonly string[] = [
+  ...Object.keys(RELEASE_VERIFICATION_EXCLUSIONS),
+  // `deploy.yml`が無く稼働確認で止まる（#6426で対応する）
+  "guchi-apps/kakitori",
+  "guchi-apps/pi0w",
+  // 公開停止中
+  "guchi-apps/solitaire",
 ];
 
 export function supportsPublishFlow(repositoryFullName: string): boolean {
-  return PUBLISH_FLOW_REPOSITORIES.includes(repositoryFullName);
+  return repositoryFullName.startsWith("guchi-apps/") && !PUBLISH_FLOW_UNSUPPORTED_REPOSITORIES.includes(repositoryFullName);
 }
 
 /**
@@ -143,7 +141,7 @@ export function publishVersionRunTitle(branch: string, sha: string): string {
 export const PUBLISH_VERSION_REUSABLE_PATH = ".github/workflows/reusable-release-flow-version.yml";
 
 /**
- * 版上げcallerが本体をどこから呼ぶか（#5886）。一覧に載っていても、callerが無い・参照タグが本体を
+ * 版上げcallerが本体をどこから呼ぶか（#5886）。対象であっても、callerが無い・参照タグが本体を
  * 含まないうちは版上げを起動できないので、切り替えの前にこれで確かめる。
  * - `local`: 同じリポジトリの本体（issue-deck自身）
  * - `remote`: `owner/repo/...@ref`の本体。refに本体があるかは別に確かめる

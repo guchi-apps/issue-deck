@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth-user";
+import { db } from "@/lib/db";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { addSubIssue, createComment, createIssue } from "@/lib/github/issues-api";
@@ -24,7 +25,7 @@ import { resolveNewAppInstallationScope } from "@/lib/new-app/installation-scope
 import { decideLaunchError, type NewAppLaunchFailure } from "@/lib/new-app/launch-failure";
 import { buildExistingLaunchIssueComment, withNewAppMarker } from "@/lib/new-app/launch-marker";
 import { parseNewAppSpec } from "@/lib/new-app/parse";
-import { buildScaffoldFiles, scaffoldCopies } from "@/lib/new-app/scaffold";
+import { RELEASE_FLOW_VERSION_CALLER_PATH, buildScaffoldFiles, scaffoldCopies } from "@/lib/new-app/scaffold";
 import {
   MANUAL_STEP_LABEL,
   buildBrowserManualIssueBody,
@@ -230,6 +231,19 @@ async function launchNewApp(
   const scaffold = await commitScaffold(token, spec, repository.defaultBranch, warnings);
 
   await setupDevelopBranch(NEW_APP_ORG, spec.repositoryName, token, repository.defaultBranch);
+  // 版上げcallerを置けたら、最初の公開から新方式にする（#6427）。失敗しても公開画面から切り替えられる
+  if (scaffold?.paths.includes(RELEASE_FLOW_VERSION_CALLER_PATH)) {
+    try {
+      await db.publishFlowSetting.upsert({
+        where: { repositoryFullName: repo },
+        create: { repositoryFullName: repo, enabled: true, updatedByUserId: userId },
+        update: { enabled: true, updatedByUserId: userId },
+      });
+    } catch (error) {
+      console.error("[POST /api/new-app] 新方式の公開を有効にできませんでした", error);
+      warnings.push("新方式の公開を有効にできませんでした。公開画面で切り替えてください。");
+    }
+  }
   await cloneRepositoryLabels(
     { owner: parentOwner, repo: parentRepo },
     { owner: NEW_APP_ORG, repo: spec.repositoryName },

@@ -21,7 +21,10 @@ vi.mock("@/lib/preview-mode", () => ({ previewModeGuard: () => null }));
 vi.mock("@/lib/release-finalize-run", () => ({ loadFinalizationSnapshot: (...a: unknown[]) => loadFinalizationSnapshot(...a) }));
 vi.mock("@/lib/release-verification", () => ({ listReleaseVerificationRecords: (...a: unknown[]) => listReleaseVerificationRecords(...a) }));
 vi.mock("@/lib/release-prerequisites-run", () => ({ loadReleasePrerequisiteBlockers: async () => [] }));
-vi.mock("@/lib/release-verification-config", () => ({ getReleaseVerificationConfig: () => ({ enforced: false }) }));
+vi.mock("@/lib/release-verification-config", () => ({
+  getReleaseVerificationConfig: () => ({ enforced: false }),
+  RELEASE_VERIFICATION_EXCLUSIONS: {},
+}));
 const fetchMergeFailureCheck = vi.fn();
 vi.mock("@/lib/github/merge-failure-check", () => ({ fetchMergeFailureCheck: (...a: unknown[]) => fetchMergeFailureCheck(...a) }));
 
