@@ -157,6 +157,66 @@ jobs:
 `;
 }
 
+/**
+ * `.github/workflows/release-flow-version.yml`（新方式の公開の版上げ。#6427）。
+ * 中身は配布用の雛形`.github/templates/callers/release-flow-version.yml`と揃える（テストで照合する）
+ */
+export function releaseFlowVersionCaller(_spec: NewAppSpec, tag: string): string {
+  return `name: Release flow version
+
+# 新方式の公開フロー（「公開する」の1回で本番反映まで）の版上げ。issue-deckのサーバーが点検に合格した
+# リリースブランチ（release/<番号>）へ起動し、版ファイル・更新履歴・iOSの版番号だけの1コミットを積む。
+# **本体は guchi-apps/issue-deck にあり、ここはトリガー定義だけの薄いcaller**。
+#
+# **このファイルはissue-deckの画面の「新規アプリを立ち上げる」が置いた雛形である**
+# （guchi-apps/issue-deck#6427）。
+#
+# **次の4つはサーバーとの対応なので変えない**（issue-deckの docs/publish-flow-rollout.md「版上げのcaller」）。
+#   - ファイル名（サーバーがこの名前を develop で起動する）
+#   - run-name（起動した実行をこの名前で引く。呼ばれる側に書いても効かない）
+#   - 入力 branch・expected_sha・bump_kind
+#   - permissions と secrets: inherit
+#
+# **依存はインストールされない**ので、\`npm version\`が呼ぶ\`version\` lifecycleは
+# Node標準モジュールだけで動く必要がある。
+run-name: release-flow-version \${{ inputs.branch }} \${{ inputs.expected_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "対象のリリースブランチ（release/<番号>。issue-deckが指定する）"
+        required: true
+        type: string
+      expected_sha:
+        description: "点検に合格したブランチの先端（issue-deckが指定する）"
+        required: true
+        type: string
+      bump_kind:
+        description: "利用者が選んだ版の上げ方（major/minor/patch）。空なら差分から判定する"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: release-flow-version-\${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    uses: ${reusable("reusable-release-flow-version.yml", tag)}
+    with:
+      branch: \${{ inputs.branch }}
+      expected-sha: \${{ inputs.expected_sha }}
+      bump-kind: \${{ inputs.bump_kind }}
+    secrets: inherit
+    # 呼ばれる側の権限はcallerの付与範囲を超えられない（超えると startup_failure になる）
+    permissions:
+      contents: write
+      id-token: write
+`;
+}
+
 /** `.github/workflows/version-tag-check.yml` */
 export function versionTagCheckCaller(_spec: NewAppSpec, tag: string): string {
   return `name: Version tag check

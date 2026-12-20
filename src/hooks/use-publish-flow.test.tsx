@@ -11,7 +11,7 @@ afterEach(() => {
 
 describe("usePublishFlow の切り替え判定（#5774）", () => {
   it("対象外のリポジトリは取得せず、判定済みとして扱う", () => {
-    const { result } = renderHook(() => usePublishFlow("guchi-apps/other"));
+    const { result } = renderHook(() => usePublishFlow("guchi-apps/vps"));
     expect(result.current.loadState).toBe("ready");
   });
 

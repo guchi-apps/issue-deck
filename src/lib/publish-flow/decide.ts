@@ -114,6 +114,8 @@ export type VersionRun = { status: string; conclusion: string | null } | null;
 export type VersionStepInput = {
   headVersion: string | null;
   mainVersion: string | null;
+  /** mainに版ファイル自体が無い（初回公開。#6427）。あるのに読めない場合はfalse */
+  mainVersionFileMissing: boolean;
   /** `headVersion`のタグが既にあるか */
   headTagExists: boolean;
   /** このheadに対して版上げを起動した時刻。未起動はnull */
@@ -133,7 +135,12 @@ export const VERSION_RUN_GRACE_MS = 10 * 60_000;
 
 export function decideVersionStep(input: VersionStepInput): VersionStep {
   const { headVersion, mainVersion } = input;
-  if (!headVersion || !mainVersion) return { kind: "wait" };
+  if (!headVersion) return { kind: "stop", reason: "developの版を読めません。版ファイルにx.y.z形式の版を入れてから公開し直してください" };
+  if (!mainVersion) {
+    // mainに版ファイルが無いのは初回公開だけ。developの版をそのまま最初の版にする（版上げworkflowはmainの版が要る。#6424）
+    if (input.mainVersionFileMissing && !input.headTagExists) return { kind: "already_bumped", version: headVersion };
+    return { kind: "stop", reason: "mainの版を読めません。版ファイルの版をx.y.z形式にしてから公開し直してください" };
+  }
   // mainの版より新しく未公開の版なら、そのまま使う（mainを取り込んで点検し直した後など）
   if ((compareVersions(headVersion, mainVersion) ?? 0) > 0 && !input.headTagExists) return { kind: "already_bumped", version: headVersion };
   if (!input.requestedAt) return { kind: "dispatch" };
