@@ -15,6 +15,8 @@ export type PublishPush = {
   kind: "your_turn" | "done";
   version: string | null;
   reason: string | null;
+  /** 稼働版の照合が無く、利用者の確認で完了した（#6416）。機械で照合したように書かない */
+  confirmedByUser?: boolean;
 };
 
 export function buildPublishPushPayload(push: PublishPush): PushNotificationPayload {
@@ -22,7 +24,12 @@ export function buildPublishPushPayload(push: PublishPush): PushNotificationPayl
   const version = push.version ? ` v${push.version}` : "";
   return {
     title: `${name}${version} ・ ${push.kind === "done" ? "公開が完了しました" : "あなたの番です"}`,
-    body: push.kind === "done" ? "本番の稼働版を確認しました" : (push.reason?.split("\n")[0] ?? "公開の画面で理由を確認してください"),
+    body:
+      push.kind === "done"
+        ? push.confirmedByUser
+          ? "利用者の確認で公開を完了しました"
+          : "本番の稼働版を確認しました"
+        : (push.reason?.split("\n")[0] ?? "公開の画面で理由を確認してください"),
     url: publishScreenHref(push.repositoryFullName),
     // 公開完了は「あなたの番」とタグを分け、リリース履歴を開いたら閉じられるようにする（#6241）。
     // `replaces`を添えて、完了の通知が同じ公開の「あなたの番」を置き換える動きは保つ

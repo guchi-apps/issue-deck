@@ -89,7 +89,13 @@ import { filePostRelease } from "@/lib/publish-flow/tasks";
 import { fetchCompareCommitMessages, fetchRollbackRuns, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
 import { sendPublishPush } from "@/lib/publish-flow/push";
 import { loadDeployFailure, planRollback } from "@/lib/publish-flow/recovery";
-import { decideRollbackStep, deployFailedQuestion, hotfixInstruction } from "@/lib/publish-flow/recovery-decide";
+import {
+  CONFIRMED_OPTION_KEY,
+  decideRollbackStep,
+  deployFailedQuestion,
+  hotfixInstruction,
+  verifyProductionQuestion,
+} from "@/lib/publish-flow/recovery-decide";
 import { PUBLISH_BUMP_LABELS, type PublishStatus, type PublishStep } from "@/lib/publish-flow/types";
 import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
@@ -750,16 +756,28 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   const runs = await fetchDeployRunsForSha(ctx.owner, ctx.repo, mergeSha, ctx.token);
   const run = [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)[0] ?? null;
   const versionCheckPassed =
-    run?.status === "completed" && run.conclusion === "success" ? await hasVersionVerification(ctx.owner, ctx.repo, run, ctx.token) : false;
-  const decision = decideDeployStep({ hasVersionCheckWorkflow, run, versionCheckPassed });
-  // 止まるのはdeploy.ymlに版の照合が無い場合だけで、マージしたSHAの内容は変わらない
+    run?.status === "completed" && run.conclusion === "success" && hasVersionCheckWorkflow
+      ? await hasVersionVerification(ctx.owner, ctx.repo, run, ctx.token)
+      : false;
+  const decision = decideDeployStep({ hasDeployWorkflow: deployText !== null, hasVersionCheckWorkflow, run, versionCheckPassed });
+  // 止まるのはdeploy.ymlが無い場合だけで、マージしたSHAの内容は変わらない
   if (decision.kind === "stop") return stop(publication, decision.reason, "no_resume");
+  const open = await findOpenQuestion(publication.id);
+  // 稼働確認の質問は、最新のデプロイが成功している間だけ開いておく。再実行中・失敗に変わったら閉じる（#6416）
+  if (decision.kind !== "ask_verify" && open?.kind === "verify_production") {
+    await supersedeQuestion(open.id);
+    await recordEvent(publication.id, "question_superseded", "デプロイが再実行されたため、稼働確認の質問を閉じました");
+  }
   if (decision.kind === "wait") return wait(publication);
   // デプロイか稼働確認の失敗は、直すか前の版へ戻すかを聞く（#5715）。聞いている間に再実行が成功すれば、
   // 質問を閉じてそのまま先へ進む
   if (decision.kind === "failed") return askDeployFailed(ctx, publication, mergeSha, decision.reason, run?.htmlUrl ?? null);
-  const open = await findOpenQuestion(publication.id);
   if (open?.kind === "deploy_failed") await supersedeQuestion(open.id);
+  // 照合の無いrepoは、利用者が稼働を確かめるまで完了にしない（#6416）
+  const confirmedByUser = decision.kind === "ask_verify";
+  if (confirmedByUser && !(await isProductionConfirmed(publication.id, mergeSha))) {
+    return askVerifyProduction(publication, mergeSha, run?.htmlUrl ?? null);
+  }
 
   const sync = await ensureDevelopSync(ctx, { autoMerge: true });
   if (sync.state !== "synced") {
@@ -772,7 +790,11 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
     where: { id: publication.id },
     data: { status: "done", activeKey: null, reason: null, reasonKind: null, finishedAt: new Date() },
   });
-  await recordEvent(publication.id, "done", "稼働版を確認し、mainをdevelopへ戻しました");
+  await recordEvent(
+    publication.id,
+    "done",
+    confirmedByUser ? "利用者の確認で稼働を確かめ、mainをdevelopへ戻しました" : "稼働版を確認し、mainをdevelopへ戻しました",
+  );
   await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
   await sendPublishPush({
     repositoryFullName: publication.repositoryFullName,
@@ -780,8 +802,25 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
     kind: "done",
     version: publication.version,
     reason: null,
+    confirmedByUser,
   });
   return "stay";
+}
+
+/** このマージSHAについて、利用者が本番の稼働を「確認した」と答えたか（#6416） */
+async function isProductionConfirmed(publicationId: string, mergeSha: string): Promise<boolean> {
+  const answered = await db.publicationQuestion.findFirst({
+    where: { publicationId, kind: "verify_production", headSha: mergeSha, answerKey: CONFIRMED_OPTION_KEY },
+    select: { id: true },
+  });
+  return answered !== null;
+}
+
+/** 照合の無いrepoで、本番で動いているかを聞く（#6416）。聞き済みなら「あなたの番」のまま */
+async function askVerifyProduction(publication: Publication, mergeSha: string, runUrl: string | null): Promise<Tick> {
+  const open = await findOpenQuestion(publication.id);
+  if (open) return open.kind === "verify_production" ? stop(publication, open.question, "question") : "stay";
+  return ask(publication, mergeSha, verifyProductionQuestion({ runUrl }));
 }
 
 /**
@@ -1195,11 +1234,21 @@ export async function answerPublication(
       // 戻すデプロイの起動の成否が分からない間は、直す方を始めない。両方が本番へ走りうる（#5748）
       const busy = await rollbackInFlight(ctx, publication);
       if (busy) return refuse(busy);
-      const instruction = await buildHotfixInstruction(ctx, {
-        sha: publication.mergeSha ?? publication.headSha ?? publication.frozenSha,
-        reason: publication.reason ?? "本番デプロイが失敗しました",
-        userText: result.recovery.text,
-      });
+      // 稼働確認で「動いていない」と答えた場合（#6416）は失敗した実行が無いので、症状だけを渡す
+      const instruction = result.recovery.reported
+        ? hotfixInstruction({
+            reason: "本番デプロイは成功しましたが、本番で正しく動いていません",
+            runUrl: null,
+            failedJobs: [],
+            logExcerpt: null,
+            userText: result.recovery.text,
+            reported: true,
+          })
+        : await buildHotfixInstruction(ctx, {
+            sha: publication.mergeSha ?? publication.headSha ?? publication.frozenSha,
+            reason: publication.reason ?? "本番デプロイが失敗しました",
+            userText: result.recovery.text,
+          });
       return { ok: true, publicationId, hotfix: { instruction, record: result.record! }, label: result.label };
     }
     return { ok: true, publicationId, cancel: result.cancel ? result.record : undefined, label: result.label };

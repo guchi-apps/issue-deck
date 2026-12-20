@@ -158,17 +158,24 @@ export type ReleaseStep =
   | { kind: "wait" }
   | { kind: "stop"; reason: string }
   /** デプロイか稼働確認が失敗した。直すか前の版へ戻すかを聞く（#5715） */
-  | { kind: "failed"; reason: string };
+  | { kind: "failed"; reason: string }
+  /** デプロイは成功したが、deploy.ymlに稼働版の照合が無い。本番で動いているかを利用者に聞く（#6416） */
+  | { kind: "ask_verify" };
 
-/** 稼働確認はdeploy.ymlの版照合ステップの成功で行う。照合を持たないworkflowは確認済みにしない */
+/**
+ * 稼働確認はdeploy.ymlの版照合ステップの成功で行う。照合を持たないworkflowは確認済みにせず、デプロイの
+ * 成功を見届けてから利用者に聞く（#6416。以前は理由だけを出して止まり、画面から次へ進めなかった）
+ */
 export function decideDeployStep(input: {
+  hasDeployWorkflow: boolean;
   hasVersionCheckWorkflow: boolean;
   run: { status: string; conclusion: string | null } | null;
   versionCheckPassed: boolean;
 }): ReleaseStep {
-  if (!input.hasVersionCheckWorkflow) return { kind: "stop", reason: "deploy.ymlに稼働版の照合が無いため、稼働確認ができません" };
+  if (!input.hasDeployWorkflow) return { kind: "stop", reason: "deploy.ymlが無いため、稼働確認ができません" };
   if (!input.run || input.run.status !== "completed") return { kind: "wait" };
   if (input.run.conclusion !== "success") return { kind: "failed", reason: "本番デプロイが失敗しました" };
+  if (!input.hasVersionCheckWorkflow) return { kind: "ask_verify" };
   return input.versionCheckPassed ? { kind: "verified" } : { kind: "failed", reason: "デプロイは成功しましたが、稼働版の照合を確認できませんでした" };
 }
 

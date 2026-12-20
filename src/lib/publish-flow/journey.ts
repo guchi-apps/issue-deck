@@ -103,6 +103,18 @@ function currentOf(p: PublicationView): Current | null {
       next: "回答すると、その内容で続けます",
     };
   }
+  // 照合の無いrepoで、本番の稼働を利用者に確かめてもらう（#6416）
+  if (p.question?.kind === "verify_production" && p.status === "your_turn") {
+    return {
+      step: "release",
+      state: "user",
+      attention: "decision",
+      owner: "user",
+      label: "本番の稼働確認待ち",
+      short: "確認待ち",
+      next: "本番で動いていると回答すると、公開を完了します",
+    };
+  }
   const step: PublishStep = p.merged ? "release" : p.step;
   const syncing = p.merged && p.step === "fix";
 

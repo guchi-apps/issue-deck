@@ -29,12 +29,18 @@ export type RollbackPlan = { ok: true; tag: string; version: string } | { ok: fa
  */
 export function decideRollback(input: {
   capable: boolean;
+  /**
+   * deploy.ymlが稼働版を照合するか。照合しないと戻した版も確かめられず、戻した後に止まるため戻さない（#6416）。
+   * 省略時は照合する扱い
+   */
+  versionChecked?: boolean;
   previousVersion: string | null;
   previousTagExists: boolean;
   /** 前の版のタグから今回のマージまでに変わったファイル。取れなければnull */
   changedFiles: readonly string[] | null;
 }): RollbackPlan {
   if (!input.capable) return { ok: false, reason: "このアプリのdeploy.ymlは前の版へのデプロイに対応していません" };
+  if (input.versionChecked === false) return { ok: false, reason: "このアプリのdeploy.ymlは稼働版を照合しないため、戻した版を確かめられません" };
   if (!input.previousVersion) return { ok: false, reason: "前の版を特定できません" };
   const tag = `v${input.previousVersion}`;
   if (!input.previousTagExists) return { ok: false, reason: `前の版のタグ${tag}が見つかりません` };
@@ -76,6 +82,35 @@ export function deployFailedQuestion(input: { reason: string; rollback: Rollback
   };
 }
 
+export const CONFIRMED_OPTION_KEY = "confirmed";
+
+/**
+ * deploy.ymlに稼働版の照合が無いrepoで、デプロイの成功後に本番で動いているかを聞く質問（#6416）。
+ * 照合が無いと戻した版も確かめられないため、「前の版へ戻す」は出さない（`decideRollback`）
+ */
+export function verifyProductionQuestion(input: { runUrl: string | null }): QuestionDraft {
+  return {
+    kind: "verify_production",
+    question: "本番デプロイは成功しました。本番で新しい版が動いているかを確認してください",
+    detail: [
+      "このアプリのdeploy.ymlは稼働版を照合しないため、自動では確認できません。",
+      input.runUrl ? `デプロイの実行: ${input.runUrl}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    options: [
+      { key: CONFIRMED_OPTION_KEY, label: "確認した", description: "本番で新しい版が動いていることを確かめました。developへ戻して公開を完了します" },
+      {
+        key: REPUBLISH_OPTION_KEY,
+        label: "動いていない: 自動で直して再公開",
+        description: "どう動いていないかを入力してください。その症状を渡して修正だけの公開を作り、点検から本番反映まで出し直します",
+      },
+    ],
+    recommendation: null,
+    reason: null,
+  };
+}
+
 /** 修正だけの公開に渡す指示。ログは修正セッションがネットワークを使えないため、ここで渡す */
 export function hotfixInstruction(input: {
   reason: string;
@@ -83,14 +118,18 @@ export function hotfixInstruction(input: {
   failedJobs: readonly string[];
   logExcerpt: string | null;
   userText?: string | null;
+  /** デプロイは成功したが、利用者が本番で動いていないと報告した（#6416）。失敗ログは無い */
+  reported?: boolean;
 }): string {
   return [
-    "本番デプロイ（または稼働確認）が失敗しました。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。",
+    input.reported
+      ? "本番デプロイは成功しましたが、利用者が本番で正しく動いていないと報告しました。報告された症状の原因を直してください。直すのは原因だけにし、他の変更は入れないでください。"
+      : "本番デプロイ（または稼働確認）が失敗しました。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。",
     `状況: ${input.reason}`,
     input.runUrl ? `失敗した実行: ${input.runUrl}` : "",
     input.failedJobs.length > 0 ? `失敗したジョブ: ${input.failedJobs.join("・")}` : "",
     input.logExcerpt ? `ログの末尾（秘密値は伏せてあります）:\n${input.logExcerpt}` : "",
-    input.userText ? `利用者の指示: ${input.userText}` : "",
+    input.userText ? `${input.reported ? "利用者が報告した症状" : "利用者の指示"}: ${input.userText}` : "",
   ]
     .filter(Boolean)
     .join("\n");

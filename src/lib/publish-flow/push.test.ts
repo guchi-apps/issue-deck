@@ -52,6 +52,11 @@ describe("buildPublishPushPayload", () => {
     });
   });
 
+  it("利用者の確認で完了したときは、機械で照合したように書かない（#6416）", () => {
+    expect(buildPublishPushPayload({ ...PUSH, kind: "done" }).body).toBe("本番の稼働版を確認しました");
+    expect(buildPublishPushPayload({ ...PUSH, kind: "done", confirmedByUser: true }).body).toBe("利用者の確認で公開を完了しました");
+  });
+
   it("「あなたの番」は何も置き換えない", () => {
     const payload = buildPublishPushPayload({ ...PUSH, kind: "your_turn" });
     expect(payload.tag).toBe("publish:p1");

@@ -8,6 +8,7 @@ import { fetchFileTextAtRef, fetchTagRefs } from "@/lib/github/release-api";
 import { parsePublishVersionSettings, PUBLISH_VERSION_WORKFLOW } from "@/lib/publish-flow/branch";
 import { decideRollback, isRollbackCapableWorkflow, type RollbackPlan } from "@/lib/publish-flow/recovery-decide";
 import { readVersionFromText } from "@/lib/release-finalize";
+import { classifyProductionTarget } from "@/lib/release-production-verification";
 
 type Context = { owner: string; repo: string; token: string };
 
@@ -40,8 +41,9 @@ export async function loadDeployFailure(
 export async function planRollback(ctx: Context, input: { baseSha: string | null; mergeSha: string }): Promise<RollbackPlan> {
   const deployText = await fetchFileTextAtRef(ctx.owner, ctx.repo, ".github/workflows/deploy.yml", input.mergeSha, ctx.token);
   const capable = isRollbackCapableWorkflow(deployText);
-  if (!capable || !input.baseSha) {
-    return decideRollback({ capable, previousVersion: null, previousTagExists: false, changedFiles: null });
+  const versionChecked = classifyProductionTarget({ deployWorkflowText: deployText, releaseArtifactsWorkflowText: null }) === "deploy_version_check";
+  if (!capable || !versionChecked || !input.baseSha) {
+    return decideRollback({ capable, versionChecked, previousVersion: null, previousTagExists: false, changedFiles: null });
   }
   // 版ファイルの場所は版上げcallerに従う（#5919）
   const { versionFile, versionQuery } = parsePublishVersionSettings(
@@ -58,6 +60,7 @@ export async function planRollback(ctx: Context, input: { baseSha: string | null
   const diff = tag && previousTagExists ? await compareBranches(ctx.owner, ctx.repo, tag, input.mergeSha, ctx.token) : null;
   return decideRollback({
     capable,
+    versionChecked,
     previousVersion,
     previousTagExists,
     changedFiles: diff?.files ? diff.files.map((f) => f.filename) : null,
