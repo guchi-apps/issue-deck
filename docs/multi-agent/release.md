@@ -1181,7 +1181,7 @@ main起点の`deploy-recovery/*`ブランチへ取り込む。**`merges`APIは�
 
 1. 画面の「本番公開へ進む（公開承認）」（`POST /api/repositories/release/finalize`の`action=start`・`approvePublish: true`）。**これが唯一の公開承認**（#4666。下の「公開承認」）。押した時点の候補のhead・mainの先端・合格した契約（`buildRcFinalizeContract`）が全て一致するときだけ受け付ける（`decideFinalizeStart`）。要求の時点で段階を`review`→`preparing`へ条件付きで進める
 2. 上げ幅は手動指定（patch/minor/major）か自動判定。**手動指定は要求の時点で版を予約**し、**自動判定はworkflowが差分から判定してバンプしたあと、サーバーが版から上げ幅を逆算して予約**する。予定の版は点線、確定した版は実線で出し、確定前の値を確定済みと混同しない
-3. `finalize-request`（`reusable-release-develop-to-main.yml`の`finalize`ジョブ。`release`ジョブは動かない）が、候補ブランチへ版の書き換え・更新履歴だけの**1コミットを早送りで積む**。最新developの変更は取り込まず、force pushもしない。`version-file`・`version-query`・`bump-command`・`RELEASE_CHANGELOG`/`RELEASE_USAGE`は旧方式と同じ契約で、リポジトリ差異はcallerの設定を読む（`parseFinalizeCallerSupport`）
+3. `finalize-request`（`reusable-release-develop-to-main.yml`の`finalize`ジョブ。`release`ジョブは動かない）が、候補ブランチへ版の書き換え・更新履歴だけの**1コミットを早送りで積む**。最新developの変更は取り込まず、force pushもしない。`version-file`・`version-query`・`bump-command`・`RELEASE_CHANGELOG`/`RELEASE_USAGE`は旧方式と同じ契約で、リポジトリ差異はcallerの設定を読む（`parseFinalizeCallerSupport`）`main`の版が`x.y.z`形式で読めない（版ファイルが無いなど）ときは、版を計算する前に失敗する（#6424。旧方式のbumpと`reusable-release-flow-version.yml`の版上げも同じ）。
 4. 報告（`POST /api/dispatch/release-finalize`）は要求キーと結果の種別だけを信じ、早送り・版ファイルの版・変更ファイルをGitHubから取り直して照合する（`decideFinalizeReport`）。届かなくても画面の読み込みで同じ照合をする
 5. 適用したら、バンプ後のheadを`finalize_bump`のrevisionとして記録し（修正工程へ戻っても候補の履歴が途切れない）、候補PRのdraftを解除する。**バンプ後のheadで最終CI・ビルド（`version-tag-check`を含む）が成功し、再実行が必要な検証が全て合格したとき**だけ段階が`awaiting_approval`へ進む（`decideFinalizeReadiness`）
 6. mainマージは、承認者を開始者とした`until_production`のリリース完了系列（#4480）が既存のPR保護・`release-merge-gate`・必須チェックを通して行う（二度目の本番承認は求めない）。バンプ差分だけで合格・保護を迂回しない
