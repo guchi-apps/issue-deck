@@ -69,6 +69,12 @@ describe("buildScaffoldFiles", () => {
     expect(paths).toContain(".github/workflows/release-develop-to-main.yml");
   });
 
+  it("新方式で始める構成のリリースcallerはpushで起動しない（初回公開を旧方式のPRで塞がない）", () => {
+    const path = ".github/workflows/release-develop-to-main.yml";
+    expect(content(spec(), path)).not.toContain("\n  push:");
+    expect(content(spec({ kind: "fastapi" }), path)).toContain("\n  push:\n    branches: [develop]");
+  });
+
   it("fastapiではリリース衛生のcallerをマルチエージェント運用の有無に従わせる（version-fileの既定値が合わないため）", () => {
     const paths = [...filesOf(spec({ kind: "fastapi", multiAgent: false })).keys()];
     expect(paths).not.toContain(".github/workflows/version-tag-check.yml");

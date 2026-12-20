@@ -77,8 +77,29 @@ jobs:
 `;
 }
 
-/** `.github/workflows/release-develop-to-main.yml` */
-export function releaseDevelopToMainCaller(spec: NewAppSpec, tag: string): string {
+/**
+ * `.github/workflows/release-develop-to-main.yml`
+ *
+ * 新方式で始める構成（`publishFlow`）はpushトリガーを持たない。mainに版ファイルが無いうちに
+ * 初期化PRの`package.json`で起動すると、旧方式がmain向けPRを作り、初回公開を塞ぐ。
+ */
+export function releaseDevelopToMainCaller(
+  spec: NewAppSpec,
+  tag: string,
+  { publishFlow = false }: { publishFlow?: boolean } = {},
+): string {
+  const pushNote = publishFlow
+    ? `# このアプリは公開画面の「公開する」（新方式）で公開するため、pushでは起動しない。
+# 旧方式へ戻して使うときは、バンプPRのマージ後にもう一度手動で起動すると develop→main のPRを作る。`
+    : `# バンプPRはCI通過後にdevelopへ自動マージする。バンプPRがdevelopへマージされてバージョンが
+# 変わると、push(develop, paths)で本ワークフローが再度起動し、develop→mainのPRを自動作成する。`;
+  const pushTrigger = publishFlow
+    ? ""
+    : `  push:
+    branches: [develop]
+    paths:
+      - package.json
+`;
   return `name: Release develop to main
 
 # develop→mainのリリース（バージョンbump PR・develop→mainのPR作成）を行う。
@@ -89,8 +110,7 @@ export function releaseDevelopToMainCaller(spec: NewAppSpec, tag: string): strin
 # **このファイルはissue-deckの画面の「新規アプリを立ち上げる」が置いた雛形である**
 # （guchi-apps/issue-deck#2247）。
 #
-# バンプPRはCI通過後にdevelopへ自動マージする。バンプPRがdevelopへマージされてバージョンが
-# 変わると、push(develop, paths)で本ワークフローが再度起動し、develop→mainのPRを自動作成する。
+${pushNote}
 # **develop→mainの実際のマージは自動マージ不可カテゴリに該当するため人間が手動で行う。**
 #
 # バンプPRの作成は人間の確認なしに走るため、scheduleでの自動起動はしない。
@@ -123,11 +143,7 @@ on:
         required: false
         type: string
         default: ""
-  push:
-    branches: [develop]
-    paths:
-      - package.json
-
+${pushTrigger}
 concurrency:
   group: release-develop-to-main
   cancel-in-progress: false
