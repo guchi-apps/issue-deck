@@ -42,6 +42,15 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.158.1",
+    date: "2026-12-21",
+    changes: [
+      "develop同期用のPRに、不要なdevelopの取り込みが入らないようにしました。取り込まれてしまった場合も自動マージが続くようになりました。",
+      "全体レビューで、AI CLIの認証切れが最終応答に出たときも、認証失敗として正しく判定されるようになりました。",
+      "新規アプリを立ち上げるときの雛形を、新しい公開方式の構成に合わせて直しました。",
+    ],
+  },
+  {
     version: "8.158.0",
     date: "2026-12-20",
     changes: [
