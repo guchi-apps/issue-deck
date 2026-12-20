@@ -92,6 +92,15 @@ describe("buildPublishJourney（#5867）", () => {
     expect(journey.owner).toBe("auto");
   });
 
+  it("稼働確認の質問は、本番反映で利用者の確認待ちとして出す（#6416）", () => {
+    const journey = buildPublishJourney(
+      publication({ status: "your_turn", step: "release", merged: true, autoResume: false, question: question("verify_production") }),
+    );
+    expect(journey.headline?.label).toBe("本番の稼働確認待ち");
+    expect(journey.owner).toBe("user");
+    expect(journey.next).not.toContain("自動では続きません");
+  });
+
   it("自動で続かない停止には、自動で続くと出さない", () => {
     const next = (autoResume: boolean) => buildPublishJourney(publication({ status: "your_turn", reason: "止まりました", autoResume })).next;
     expect(next(true)).toContain("自動で続きます");

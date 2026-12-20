@@ -9,6 +9,7 @@ import {
   deployFailedQuestion,
   hotfixInstruction,
   isRollbackCapableWorkflow,
+  verifyProductionQuestion,
 } from "@/lib/publish-flow/recovery-decide";
 
 const WORKFLOW = `name: Deploy
@@ -48,6 +49,34 @@ describe("decideRollback（#5715）", () => {
     expect(decideRollback({ ...base, previousTagExists: false }).ok).toBe(false);
     expect(decideRollback({ ...base, capable: false }).ok).toBe(false);
     expect(decideRollback({ ...base, changedFiles: null }).ok).toBe(false);
+  });
+  it("稼働版を照合しないdeploy.ymlは、戻した版を確かめられないので戻さない（#6416）", () => {
+    expect(decideRollback({ ...base, versionChecked: false })).toEqual({
+      ok: false,
+      reason: "このアプリのdeploy.ymlは稼働版を照合しないため、戻した版を確かめられません",
+    });
+    expect(decideRollback({ ...base, versionChecked: true }).ok).toBe(true);
+  });
+});
+
+describe("本番の稼働確認（#6416）", () => {
+  const question = verifyProductionQuestion({ runUrl: "https://example.test/run/2" });
+  it("「確認した」と「動いていない: 再公開」だけを出し、前の版へ戻すは出さない", () => {
+    expect(question.kind).toBe("verify_production");
+    expect(question.options.map((o) => o.key)).toEqual(["confirmed", "republish"]);
+    expect(question.detail).toContain("https://example.test/run/2");
+  });
+  it("「確認した」は完了、「動いていない」は症状を必須にして出し直す", () => {
+    expect(decideAnswerEffect(question, { choice: "confirmed", text: null })).toEqual({ kind: "production_confirmed" });
+    expect(decideAnswerEffect(question, { choice: "republish", text: "トップが500になる" })).toEqual({
+      kind: "republish",
+      text: "トップが500になる",
+      reported: true,
+    });
+    expect(decideAnswerEffect(question, { choice: "republish", text: " " }).kind).toBe("invalid");
+  });
+  it("自由記述だけの回答は受け付けない（「動いていました」で出し直しを始めない）", () => {
+    expect(decideAnswerEffect(question, { choice: null, text: "動いていました" }).kind).toBe("invalid");
   });
 });
 
@@ -92,6 +121,19 @@ describe("hotfixInstruction", () => {
     expect(text).toContain("失敗したジョブ: build");
     expect(text).toContain("Error: x");
     expect(text).toContain("利用者の指示: 依存だけ直して");
+  });
+  it("利用者の報告からの出し直しは、成功したデプロイと報告された症状で書き出す（#6416）", () => {
+    const text = hotfixInstruction({
+      reason: "本番で正しく動いていません",
+      runUrl: null,
+      failedJobs: [],
+      logExcerpt: null,
+      userText: "ログイン後に白い画面になる",
+      reported: true,
+    });
+    expect(text).toContain("本番デプロイは成功しましたが、利用者が本番で正しく動いていないと報告しました");
+    expect(text).toContain("利用者が報告した症状: ログイン後に白い画面になる");
+    expect(text).not.toContain("失敗しました。原因を直してください");
   });
 });
 

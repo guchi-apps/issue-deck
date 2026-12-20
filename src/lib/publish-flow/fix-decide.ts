@@ -294,8 +294,13 @@ export type AnswerEffect =
   | { kind: "apply_fix" }
   | { kind: "manual_done" }
   | { kind: "drop"; pullRequests: number[] }
-  /** デプロイ失敗から、修正だけの公開を作って出し直す（#5715） */
-  | { kind: "republish"; text: string | null }
+  /**
+   * デプロイ失敗から、修正だけの公開を作って出し直す（#5715）。`reported`は、デプロイは成功したが利用者が
+   * 本番で動いていないと報告したもの（#6416。`text`が症状）
+   */
+  | { kind: "republish"; text: string | null; reported?: boolean }
+  /** 照合の無いrepoで、利用者が本番の稼働を確かめた（#6416） */
+  | { kind: "production_confirmed" }
   /** デプロイ失敗から、前の版へ戻す（#5715） */
   | { kind: "rollback" }
   /** 指示を足して直し直す（`discardFix`なら待たせている修正は捨てる） */
@@ -321,6 +326,15 @@ export function decideAnswerEffect(
   if (question.kind === "deploy_failed") {
     if (option?.key === "rollback") return { kind: "rollback" };
     return { kind: "republish", text };
+  }
+
+  // 本番の稼働確認（#6416）。完了か、症状を添えた出し直しのどちらか。自由記述だけでは決めない
+  if (question.kind === "verify_production") {
+    if (option?.key === "confirmed") return { kind: "production_confirmed" };
+    if (option?.key === "republish") {
+      return text ? { kind: "republish", text, reported: true } : { kind: "invalid", message: "どう動いていないかを入力してください" };
+    }
+    return { kind: "invalid", message: "選択肢を選んでください" };
   }
 
   switch (option?.key) {
