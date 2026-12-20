@@ -5,19 +5,19 @@
  * `release-main/v*`とは重ならない（旧方式の判定・巡回に拾わせないため）。
  */
 
-import { RELEASE_VERIFICATION_EXCLUSIONS } from "@/lib/release-verification-config";
+import { RELEASE_PRODUCTION_SUSPENSIONS, RELEASE_VERIFICATION_EXCLUSIONS } from "@/lib/release-verification-config";
 
 /**
  * 新方式の対象外にするリポジトリ（#6427）。**対象は列挙せず、対象外だけを持つ**——新しく立ち上げた
  * リポジトリは一覧へ足さなくても切り替えられる。切り替えには版上げcaller（`release-flow-version.yml`）と
  * 参照タグが要り、揃っていなければサーバーが拒む（`setPublishFlowEnabled`）。
  *
- * リリース経路の無いリポジトリはリリース検証の台帳の除外（`RELEASE_VERIFICATION_EXCLUSIONS`）をそのまま使う
+ * リリース経路の無いリポジトリはリリース検証の台帳の除外（`RELEASE_VERIFICATION_EXCLUSIONS`）、公開を停止した
+ * リポジトリは公開停止の台帳（`RELEASE_PRODUCTION_SUSPENSIONS`）をそのまま使う
  */
 const PUBLISH_FLOW_UNSUPPORTED_REPOSITORIES: readonly string[] = [
   ...Object.keys(RELEASE_VERIFICATION_EXCLUSIONS),
-  // 公開停止中
-  "guchi-apps/solitaire",
+  ...Object.keys(RELEASE_PRODUCTION_SUSPENSIONS),
 ];
 
 export function supportsPublishFlow(repositoryFullName: string): boolean {
