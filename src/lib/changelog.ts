@@ -42,6 +42,14 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.157.3",
+    date: "2026-12-20",
+    changes: [
+      "稼働版の照合ができないリポジトリでも、本番反映の段階で利用者が確認すれば公開を先へ進められるようになりました。",
+      "復旧を停止したあと、対応するPRが無いのに「マージが必要」と案内されてしまう問題を直しました。",
+    ],
+  },
+  {
     version: "8.157.2",
     date: "2026-12-20",
     changes: [
