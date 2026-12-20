@@ -227,7 +227,11 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
         const open = await findOpenQuestion(publication.id);
         if (open) return stop(publication, open.question, "question");
         if (await redoFixAfterManual(publication)) return "continue";
-        return stop(publication, "修正を作れませんでした。直し方を変えるには中止して、もう一度デプロイ失敗から直してください", "no_resume");
+        // 稼働確認の報告から出し直した公開はデプロイが成功しているので、デプロイ失敗の入口は使えない
+        const next = (await startedFromReport(publication))
+          ? "中止して、症状をIssueにして直し、developへ入れてから「公開する」で出してください"
+          : "直し方を変えるには中止して、もう一度デプロイ失敗から直してください";
+        return stop(publication, `修正を作れませんでした。${next}`, "no_resume");
       }
       const target = { prNumber: await originPullRequestNumber(publication), baseSha: publication.frozenSha, headSha: head };
       await markFixStep(publication);
@@ -1029,14 +1033,29 @@ export async function startPublication(
   }
 }
 
+/** 稼働確認で「動いていない」と答えて作った公開か。起点の公開に残る質問で見分ける（#6422） */
+async function startedFromReport(publication: Publication): Promise<boolean> {
+  if (!publication.originPublicationId) return false;
+  const reported = await db.publicationQuestion.findFirst({
+    where: { publicationId: publication.originPublicationId, kind: "verify_production", answerKey: "republish" },
+  });
+  return reported !== null;
+}
+
 /**
- * 修正だけの公開（#5715）。本番デプロイの失敗を、mainの先端から直して同じ5工程で出し直す。
+ * 修正だけの公開（#5715）。本番デプロイの失敗か稼働確認の報告を、mainの先端から直して同じ5工程で出し直す。
  * 失敗した公開から始めるとき（`origin`）は、その公開を「修正だけの公開へ引き継いだ」として閉じる
  */
 export async function startHotfixPublication(
   repositoryFullName: string,
   userId: string,
-  input: { instruction: string; origin: Publication | null; answer?: AnswerRecord },
+  input: {
+    instruction: string;
+    origin: Publication | null;
+    answer?: AnswerRecord;
+    /** 稼働確認の「動いていない」から出し直す（#6422）。デプロイは成功しているので、履歴の文言を分ける */
+    reported?: boolean;
+  },
 ): Promise<PublishActionResult> {
   if (!supportsPublishFlow(repositoryFullName) || !(await isPublishFlowEnabled(repositoryFullName))) {
     return refuse("このリポジトリは新方式の公開フローが無効です");
@@ -1063,7 +1082,7 @@ export async function startHotfixPublication(
           data: {
             status: "cancelled",
             activeKey: null,
-            reason: `本番反映に失敗したため、修正だけの公開（${publishBranchName(sequence)}）へ引き継ぎました`,
+            reason: `${input.reported ? "本番で正しく動いていないと報告された" : "本番反映に失敗した"}ため、修正だけの公開（${publishBranchName(sequence)}）へ引き継ぎました`,
             reasonKind: null,
             finishedAt: new Date(),
           },
@@ -1088,7 +1107,8 @@ export async function startHotfixPublication(
     });
     if (!publication) return refuse("この質問は回答済みです");
     if (input.origin) await recordEvent(input.origin.id, "handed_off", `修正だけの公開 ${publication.branch} へ引き継ぎました`);
-    await recordEvent(publication.id, "started", `本番デプロイの失敗を直す公開を開始しました（main ${main.slice(0, 7)}）`);
+    const cause = input.reported ? "本番で正しく動いていない症状" : "本番デプロイの失敗";
+    await recordEvent(publication.id, "started", `${cause}を直す公開を開始しました（main ${main.slice(0, 7)}）`);
     return { ok: true, publicationId: publication.id };
   } catch (error) {
     if ((error as { code?: string }).code === "P2002") return refuse("進行中の公開があります");
@@ -1202,7 +1222,7 @@ export async function answerPublication(
   publicationId: string,
   answer: { questionId: string; choice: string | null; text: string | null; userId: string },
 ): Promise<PublishActionResult> {
-  type Handled = PublishActionResult & { cancel?: AnswerRecord; hotfix?: { instruction: string; record: AnswerRecord }; label?: string };
+  type Handled = PublishActionResult & { cancel?: AnswerRecord; hotfix?: { instruction: string; record: AnswerRecord; reported?: boolean }; label?: string };
   const done = await withLock(publicationId, async (): Promise<Handled> => {
     const publication = await db.publication.findUnique({ where: { id: publicationId } });
     if (!publication || !ACTIVE_STATUSES.includes(publication.status as PublishStatus)) return refuse("回答できる公開がありません");
@@ -1249,7 +1269,7 @@ export async function answerPublication(
             reason: publication.reason ?? "本番デプロイが失敗しました",
             userText: result.recovery.text,
           });
-      return { ok: true, publicationId, hotfix: { instruction, record: result.record! }, label: result.label };
+      return { ok: true, publicationId, hotfix: { instruction, record: result.record!, reported: result.recovery.reported }, label: result.label };
     }
     return { ok: true, publicationId, cancel: result.cancel ? result.record : undefined, label: result.label };
   });
@@ -1265,6 +1285,7 @@ export async function answerPublication(
       instruction: value.hotfix.instruction,
       origin,
       answer: value.hotfix.record,
+      reported: value.hotfix.reported,
     });
   } else if (value.cancel) {
     result = await cancelPublication(publicationId, value.cancel);
