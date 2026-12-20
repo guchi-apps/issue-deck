@@ -40,6 +40,9 @@ export async function loadDeployFailure(
  */
 export async function planRollback(ctx: Context, input: { baseSha: string | null; mergeSha: string }): Promise<RollbackPlan> {
   const deployText = await fetchFileTextAtRef(ctx.owner, ctx.repo, ".github/workflows/deploy.yml", input.mergeSha, ctx.token);
+  if (deployText === null) {
+    return decideRollback({ capable: false, noDeployWorkflow: true, previousVersion: null, previousTagExists: false, changedFiles: null });
+  }
   const capable = isRollbackCapableWorkflow(deployText);
   const versionChecked = classifyProductionTarget({ deployWorkflowText: deployText, releaseArtifactsWorkflowText: null }) === "deploy_version_check";
   if (!capable || !versionChecked || !input.baseSha) {

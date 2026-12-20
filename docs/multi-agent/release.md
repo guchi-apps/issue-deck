@@ -1549,6 +1549,14 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
   利用者に「本番で動いているか」を聞く**（#6416。質問の種類`verify_production`）。以前は「deploy.ymlに稼働版の照合が
   無いため、稼働確認ができません」とだけ出して`no_resume`で止まり、マージ済みで中止も無いため画面から先へ進めなかった。
   デプロイ成功だけで完了にはしない（#4007・#4673）。詳細は下の「本番復旧」。照合を足すのは各repoのIssueで行う
+- **`deploy.yml`の無いアプリは、登録した確かめ方で本番反映を確かめる**（#6426。`publish-flow/manual-release.ts`）。
+  以前は「deploy.ymlが無いため、稼働確認ができません」で止まった。**登録の無いリポジトリは今も止まる**
+  （ファイルの消し忘れ・消失を完了扱いにしないため）。前の版へ戻す選択肢は出さない
+  - `user_confirm`（kakitori）: mainへのマージの直後に`verify_production`で聞く。質問の画面は実行する端末と
+    コマンドをコピーできる形で出す。「確認した」で完了、「動いていない」は症状を渡して修正だけの公開を作る
+  - `source_release`（pi0w）: `release-artifacts.yml`の成功と、版のタグのReleaseがマージSHAを指して公開されて
+    いることを確かめて完了する（実機への配備は対象外）。候補用の記録`ReleaseProductionCheck`は作らない。
+    404以外のAPI失敗は「未公開」にせず次の巡回でやり直す。直しの指示に添えるログもこの実行から取る
 - **版ファイルの場所と読み方は、developの版上げcallerの`version-file`・`version-query`に従う**（#5919。無ければ
   `package.json`・`.version`）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・
   前の版の読み取り（`recovery.ts`）が同じ設定を使う。kurashioの`frontend/package.json`のため

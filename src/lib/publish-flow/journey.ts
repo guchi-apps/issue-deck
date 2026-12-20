@@ -138,7 +138,7 @@ function currentOf(p: PublicationView): Current | null {
       check: ["点検中", "点検に合格すると版上げへ進みます"],
       version: ["版上げ中", "版が上がると最終確認へ進みます"],
       final: ["最終確認中", "確認が通るとmainへマージし、本番反映へ進みます"],
-      release: ["本番反映中", "稼働版を確認すると完了です"],
+      release: ["本番反映中", "本番反映を確認すると完了です"],
     }[step];
     return { ...base, state: "running", label: running[0], short: "実行中", next: running[1] };
   }

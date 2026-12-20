@@ -33,7 +33,7 @@ import type { Context } from "@/lib/release-rc-run";
 
 const DEPLOY_WORKFLOW_PATH = ".github/workflows/deploy.yml";
 // deploy.ymlを持たずソースをReleaseで配るrepo（pi0w）のworkflow。実機配備はこのworkflowの外（pi0w#9）
-const SOURCE_PUBLISH_WORKFLOW = "release-artifacts.yml";
+export const SOURCE_PUBLISH_WORKFLOW = "release-artifacts.yml";
 const PROBE_TIMEOUT_MS = 8_000;
 const PROBE_BODY_LIMIT = 64 * 1024;
 
@@ -63,15 +63,33 @@ async function fetchVersionEndpoint(url: string): Promise<{ httpStatus: number |
   }
 }
 
-/** 正式版のReleaseが公開済み（下書きでない）で、タグが対象コミットを指しているか */
-async function fetchPublishedRelease(ctx: Context, version: string | null, mergeSha: string): Promise<{ published: boolean; url: string | null }> {
+/**
+ * 正式版のReleaseが公開済み（下書きでない）で、タグが対象コミットを指しているか。GitHubを読むだけで
+ * DBへは書かないので、候補を持たない新方式の公開（#6426）からも使う。`throwOnError`は404以外の
+ * API失敗を「未公開」にせず例外にする（一時的な失敗を公開の失敗として聞かないため）
+ */
+export async function fetchPublishedRelease(
+  ctx: Context,
+  version: string | null,
+  mergeSha: string,
+  options: { throwOnError?: boolean } = {},
+): Promise<{ published: boolean; url: string | null }> {
+  const failed = (status: number) => {
+    if (options.throwOnError && status !== 404) throw new Error(`Releaseを確認できません（GitHub API ${status}）`);
+  };
   if (version === null) return { published: false, url: null };
   const res = await githubFetch(`${GITHUB_API}/repos/${ctx.owner}/${ctx.repo}/releases/tags/${encodeURIComponent(`v${version}`)}`, ctx.token);
-  if (!res.ok) return { published: false, url: null };
+  if (!res.ok) {
+    failed(res.status);
+    return { published: false, url: null };
+  }
   const release: { draft?: boolean; html_url?: string; target_commitish?: string } = await res.json();
   if (release.draft !== false) return { published: false, url: release.html_url ?? null };
   const ref = await githubFetch(`${GITHUB_API}/repos/${ctx.owner}/${ctx.repo}/commits/${encodeURIComponent(`v${version}`)}`, ctx.token);
-  if (!ref.ok) return { published: false, url: release.html_url ?? null };
+  if (!ref.ok) {
+    failed(ref.status);
+    return { published: false, url: release.html_url ?? null };
+  }
   const commit: { sha?: string } = await ref.json();
   return { published: commit.sha === mergeSha, url: release.html_url ?? null };
 }
