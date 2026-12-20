@@ -699,6 +699,20 @@ exec "${realGit}" "$@"
       expect(lines(args).some((x) => x.includes("--max-turns 500"))).toBe(false);
     });
 
+    it("最終応答（標準出力）へ出た認証切れは auth_failed にし、本文の引用では判定しない（#6436）", () => {
+      const run = (outText) => {
+        const o = path.join(dir, "auth-out");
+        writeFileSync(o, outText);
+        return execFileSync(
+          "bash",
+          ["-c", `source "${repoRoot}/scripts/run-release-review.sh"; diag_ai_cause 1 /nonexistent "${o}"`],
+          { encoding: "utf8" },
+        );
+      };
+      expect(run("Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login`\n")).toBe("auth_failed");
+      expect(run("レビュー本文\nFailed to authenticate は引用\nまとめ\n")).toBe("unknown");
+    });
+
     it("進捗の分母は全バッチ数に揃え、失敗後は実行中の完了を待っている旨を出す（#4785）", () => {
       const out = execFileSync(
         "bash",
