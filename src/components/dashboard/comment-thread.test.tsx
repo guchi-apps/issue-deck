@@ -338,7 +338,7 @@ describe("CommentThread PRマージ待ちの表示", () => {
     renderMergePending({ hasPullRequestSection: false, checkUserReason: "merge" });
     expect(screen.queryByRole("button", { name: /マージする/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /対応PRへ移動/ })).toBeNull();
-    expect(screen.getByText(/GitHub上で行ってください/)).not.toBeNull();
+    expect(screen.getByText(/GitHub上で確認してください/)).not.toBeNull();
   });
 
   /** 理由ラベルが読めないリポジトリ（`guidance`がnull）でも、押す場所の名指しは実態に合わせる */
