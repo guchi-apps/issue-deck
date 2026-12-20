@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { classifyUpdateBranch422, decideUpdateBranch, updateBranchErrorMessage } from "@/lib/pull-request-update-branch";
+import { classifyUpdateBranch422, decideUpdateBranch, updateBranchErrorMessage, isDevelopSyncUpdateUnneeded } from "@/lib/pull-request-update-branch";
 
 const base = {
   state: "open",
@@ -44,5 +44,15 @@ describe("classifyUpdateBranch422", () => {
   });
   it("それ以外の422は分類しない（取り込み済みと誤表示しない）", () => {
     expect(classifyUpdateBranch422("Protected branch update failed")).toBeNull();
+  });
+});
+
+describe("develop同期PR（#6434）", () => {
+  const sync = { baseRef: "develop", headRef: "release-sync/main-aaaaaaaaaaaa" };
+
+  it("最新化が必須のとき以外は取り込まない", () => {
+    expect(isDevelopSyncUpdateUnneeded({ ...sync, mergeableState: "clean" })).toBe(true);
+    expect(isDevelopSyncUpdateUnneeded({ ...sync, mergeableState: "behind" })).toBe(false);
+    expect(isDevelopSyncUpdateUnneeded({ baseRef: "develop", headRef: "issue-1", mergeableState: "clean" })).toBe(false);
   });
 });
