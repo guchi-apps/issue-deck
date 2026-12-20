@@ -555,7 +555,7 @@ function ReleaseHistoryCard({
   const { lines, operationLines } = extractReleaseHighlights(entry.body, Number.POSITIVE_INFINITY);
   const target = { repoFullName: entry.repoFullName, tagName: entry.tagName };
   const progress = entry.deployState === undefined ? countLineProgress(entry, checkLineIndex) : null;
-  // 全項目が「確認済み」か「確認しない」になるまで、リリース全体の確認は押せない（#6190）
+  // 全項目が「確認済み」か「確認不要」になるまで、リリース全体の確認は押せない（#6190）
   const remainingLines = progress?.remaining ?? 0;
   // 取り直しの間は前回の状況が重なっているので、まだ状況の無い版にだけ出す
   const iosChecking =
@@ -738,7 +738,7 @@ function ReleaseHistoryCard({
             className="ml-auto h-6 shrink-0 gap-1 border-amber-500/50 px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
             onClick={() => onToggleChecked(target, true)}
             disabled={checksLocked || remainingLines > 0}
-            title={remainingLines > 0 ? `残り${remainingLines}件の項目を確認済み、または確認しないにしてください` : undefined}
+            title={remainingLines > 0 ? `残り${remainingLines}件の項目を確認済み、または確認不要にしてください` : undefined}
           >
             <Check className="size-3" aria-hidden />
             確認済みにする
@@ -1044,7 +1044,7 @@ function CheckLineRow({
           <span className={cn(state === "checked" && "line-through")}>{text}</span>
           {state === "skipped" && (
             <span className="ml-1.5 inline-flex items-center rounded-full border border-slate-400/60 px-1.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-              確認しない
+              確認不要
             </span>
           )}
         </span>
@@ -1067,7 +1067,7 @@ function CheckLineRow({
           </DropdownMenuItem>
           <DropdownMenuItem disabled={locked || state === "skipped"} onSelect={() => set("skipped")}>
             <Minus className="size-4" aria-hidden />
-            確認しないでOKにする
+            確認不要にする（確認しなくてOK）
           </DropdownMenuItem>
           <DropdownMenuItem disabled={locked || state === "unchecked"} onSelect={() => set("unchecked")}>
             <Square className="size-4" aria-hidden />
@@ -1083,7 +1083,7 @@ function CheckLineRow({
           {onCreateFixIssue && (
             <DropdownMenuItem onSelect={() => onCreateFixIssue(buildReleaseLineFixIssueDraft(fixIssueSource))}>
               <CirclePlus className="size-4" aria-hidden />
-              修正のIssueを作成する
+              確認してダメだった・修正を依頼する
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
@@ -1135,7 +1135,7 @@ function LineProgress({ progress }: { progress: LineProgressCounts }) {
   return (
     <p className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-muted-foreground" data-testid="release-line-progress">
       <span className="text-emerald-700 dark:text-emerald-300">{`確認済み ${progress.checked}`}</span>
-      <span className="text-slate-600 dark:text-slate-300">{`確認しない ${progress.skipped}`}</span>
+      <span className="text-slate-600 dark:text-slate-300">{`確認不要 ${progress.skipped}`}</span>
       <span className={cn(progress.remaining > 0 && "font-semibold text-amber-700 dark:text-amber-300")}>
         {`残り ${progress.remaining}`}
       </span>

@@ -293,7 +293,7 @@ describe("ReleaseHistoryPanel のPR詳細への導線（#3128・#5920）", () =>
     const onCreateFixIssue = vi.fn();
     renderPanel({ entries: [entry({ body: URL_BODY })], onCreateFixIssue });
     openLineMenu("修正を依頼する導線を足す");
-    fireEvent.click(screen.getByRole("menuitem", { name: "修正のIssueを作成する" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "確認してダメだった・修正を依頼する" }));
     expect(onCreateFixIssue).toHaveBeenCalledWith(
       expect.objectContaining({
         repositoryFullName: "guchi-apps/issue-deck",
@@ -309,7 +309,7 @@ describe("ReleaseHistoryPanel のPR詳細への導線（#3128・#5920）", () =>
   });
 });
 
-describe("ReleaseHistoryPanel の「確認しない」（#5920）", () => {
+describe("ReleaseHistoryPanel の「確認不要」（#5920）", () => {
   const lineTarget = {
     repoFullName: "guchi-apps/issue-deck",
     tagName: "v4.78.0",
@@ -319,7 +319,7 @@ describe("ReleaseHistoryPanel の「確認しない」（#5920）", () => {
   it("メニューから「確認しないでOKにする」を選ぶとskippedで呼ばれる", () => {
     const { onToggleCheckedLine } = renderPanel();
     openLineMenu("修正を依頼する導線を足す");
-    fireEvent.click(screen.getByRole("menuitem", { name: "確認しないでOKにする" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "確認不要にする（確認しなくてOK）" }));
     expect(onToggleCheckedLine).toHaveBeenCalledWith(lineTarget, "skipped", "unchecked");
   });
 
@@ -329,7 +329,7 @@ describe("ReleaseHistoryPanel の「確認しない」（#5920）", () => {
     });
     const row = screen.getByRole("checkbox", { name: "「修正を依頼する導線を足す」を確認済みにする（参考）" });
     expect(row.getAttribute("aria-checked")).toBe("mixed");
-    expect(screen.getByTestId("release-line-progress").textContent).toContain("確認しない 1");
+    expect(screen.getByTestId("release-line-progress").textContent).toContain("確認不要 1");
     fireEvent.click(row);
     expect(onToggleCheckedLine).toHaveBeenCalledWith(lineTarget, "unchecked", "skipped");
   });
