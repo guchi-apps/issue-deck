@@ -59,6 +59,11 @@ export type DevelopSyncPullRequest = {
   /** GitHubのAuto-mergeが有効か。`autoMergeEnabledByBot`はIssueDeck（GitHub App）など人以外が有効にしたか（#5146） */
   autoMergeEnabled?: boolean;
   autoMergeEnabledByBot?: boolean;
+  /**
+   * HEADがmainの先端と違うときだけ観測する（#6434）。`true`はHEADが元のmainへdevelopを取り込んだだけのもの
+   * （IssueDeckのupdate-branchが作った競合なしのマージコミット）、`false`はそれ以外、`null`は確かめられなかった
+   */
+  developUpdateOnly?: boolean | null;
 };
 
 /** CIの状態が読めないときの停止理由。一覧・詳細は作成直後の未取得を停止に見せないために照合する（#5799） */
@@ -104,7 +109,8 @@ const hold = (reason: string): DevelopSyncAutoMergeDecision => ({ ok: false, rea
 /**
  * 同期PRを自動でマージしてよいか（#4669）。**止める側へ倒す**: 次のすべてを満たすときだけ`ok`。
  * - head が専用ブランチ（`release-sync/*`）。#4641以前のhead=mainの同期PRは対象外
- * - PRのHEADが元のmainそのもので、今のmainに追いついている（追いコミット・競合解消・mainの更新が無い）
+ * - PRのHEADが元のmainそのもの、またはそこへIssueDeckがdevelopを競合なしで取り込んだだけ（#6434）で、
+ *   元のmainが今のmainに追いついている（追いコミット・競合解消・mainの更新が無い）
  * - 競合が無く（mergeable=true）、CIが成功
  * - 自動レビューが終わっていて、要修正・要確認の判定が現在のHEADに残っていない
  * - 人の確認ラベルが付いていない
@@ -121,9 +127,14 @@ export function decideDevelopSyncAutoMerge(
 ): DevelopSyncAutoMergeDecision {
   if (!pr.headRef.startsWith(DEVELOP_SYNC_BRANCH_PREFIX)) return hold("専用ブランチの同期PRではありません");
   if (!pr.headSha) return wait("PRのHEADを取得できていません");
-  // PRのHEADが元のmainそのもの（追いコミット・競合解消が無い）で、今のmainに追いついている場合だけ。
-  // 中身は`main.files`と一致するので、証跡が要るファイル（ワークフロー）を含むかを見る
-  if (pr.mainSha !== main.sha || pr.headSha !== pr.mainSha) return hold("PRのHEADがmainの先端と一致しません（追いコミットか、mainが進んでいます）");
+  // PRのHEADが元のmain（か、そこへdevelopを取り込んだだけのもの）で、今のmainに追いついている場合だけ。
+  // developへ入る中身は`main.files`と一致するので、証跡が要るファイル（ワークフロー）を含むかを見る
+  const mismatch = "PRのHEADがmainの先端と一致しません（追いコミットか、mainが進んでいます）";
+  if (pr.mainSha !== main.sha) return hold(mismatch);
+  if (pr.headSha !== pr.mainSha) {
+    if (pr.developUpdateOnly === null) return wait("追加されたコミットを確認できていません");
+    if (pr.developUpdateOnly !== true) return hold(mismatch);
+  }
   if (main.files.length === 0) return hold("差分がありません");
   if (pr.mergeable === null) return wait("GitHubがマージ可否を計算中です");
   if (pr.mergeable !== true) return hold("developと競合しています");

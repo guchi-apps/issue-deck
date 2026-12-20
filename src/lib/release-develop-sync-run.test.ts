@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   mainHead: vi.fn(),
@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   repositoryFindFirst: vi.fn(),
   productionCheckFindFirst: vi.fn(async () => null as { mergeSha: string } | null),
   commitSummary: vi.fn(),
+  commitProvenance: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -39,6 +40,7 @@ vi.mock("@/lib/github/release-api", () => ({
   createPullRequest: mocks.createPr,
   fetchBranchHeadSha: mocks.branchHead,
   fetchCommitSummary: mocks.commitSummary,
+  fetchCommitProvenance: mocks.commitProvenance,
   fetchFileTextAtRef: mocks.fileText,
   fetchMainHeadSha: mocks.mainHead,
   fetchOpenPullRequestsForBase: mocks.openPrs,
@@ -361,5 +363,33 @@ describe("同期PRの作成と表示（#5799）", () => {
     const status = await ensureDevelopSync(ctx);
     expect(status.autoMerge).toMatchObject({ ok: false, waiting: false });
     expect(developSyncAutoMergeOutlook("o/r", 70, MAIN)?.status).toBe("auto");
+  });
+});
+
+describe("developを取り込んだ同期PR（#6434）", () => {
+  const HEAD = "d".repeat(40);
+  const byApp = { parents: [MAIN, DEV], authorLogin: "issue-deck[bot]", committerLogin: "web-flow", verified: true };
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_GITHUB_APP_SLUG", "issue-deck");
+    mocks.openPrs.mockResolvedValue([{ number: 58, head: { ref: "release-sync/main-aaaaaaaaaaaa", sha: HEAD }, body: developSyncMarker(MAIN), html_url: "u58" }]);
+    mocks.compare.mockImplementation(async (_o: string, _r: string, _base: string, head: string) =>
+      head === DEV ? { ...diverged, aheadBy: 0, files: [] } : diverged,
+    );
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("このAppが作った取り込みコミットだけなら、developの取り込みだけと判定する", async () => {
+    mocks.commitProvenance.mockResolvedValue(byApp);
+    expect(await observeDevelopSync(ctx)).toMatchObject({ openPullRequest: { developUpdateOnly: true } });
+  });
+
+  it("人が作ったコミット・developに無い親なら該当せず、取得に失敗したら未確認にする", async () => {
+    mocks.commitProvenance.mockResolvedValueOnce({ ...byApp, authorLogin: "someone" });
+    expect(await observeDevelopSync(ctx)).toMatchObject({ openPullRequest: { developUpdateOnly: false } });
+    mocks.commitProvenance.mockResolvedValueOnce({ ...byApp, parents: [MAIN, "e".repeat(40)] });
+    expect(await observeDevelopSync(ctx)).toMatchObject({ openPullRequest: { developUpdateOnly: false } });
+    mocks.commitProvenance.mockRejectedValueOnce(new Error("502"));
+    expect(await observeDevelopSync(ctx)).toMatchObject({ openPullRequest: { developUpdateOnly: null } });
   });
 });

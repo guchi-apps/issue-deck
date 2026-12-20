@@ -17,6 +17,7 @@
 | 切り替え可能（#6426） | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。`release-artifacts.yml`の成功とReleaseの公開を確かめて完了する |
 | 切り替え可能（#6426） | kakitori | `deploy.yml`が無く、Mac miniでiPhoneへ入れる。mainへのマージ後に利用者へ聞いて完了する。版上げcallerの追加はguchi-apps/kakitori#30 |
 | 対象外 | solitaire | 公開停止中（guchi-apps/solitaire#214）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
+| 対象外 | stockly | 運用終了（guchi-apps/stockly#158）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
 | 対象外 | vps・subpc | mainへのマージで実機へ反映する方式で、リリースPRを持たない |
 | 対象外 | docs・ideas・claude-config・uptime-kuma・wifi-speed・sensor_260218・sensor_260531・gucchii-os | developからmainへのリリース経路が無い |
 | 対象外 | アーカイブ済みのリポジトリ | 運用終了 |
@@ -24,8 +25,8 @@
 **solitaireは#5717の前に扱いを決める。** 共有のリリースcallerを持つため、旧方式のコードを消すと、
 再公開する場合のリリースの手段が無くなる。
 
-`deploy.yml`の無いアプリを足すときは、`publish-flow/branch.ts`の一覧に加えて`publish-flow/manual-release.ts`へ
-確かめ方を登録する（登録が無いと本番反映で止まる）。
+`deploy.yml`の無いアプリは、`publish-flow/manual-release.ts`へ確かめ方を登録する（登録が無いと本番反映で止まる）。
+`publish-flow/branch.ts`は対象外だけを持つので、対象にするための追記は要らない。
 
 ## アプリごとの個別事情
 
@@ -66,7 +67,7 @@
    置き場所が外れると、点検と版上げを繰り返す（morrowは確認済み）
 3. **対象は列挙せず、対象外だけを持つ**（#6427。以前は対象の一覧へ1件ずつ足していた）。`publish-flow/branch.ts`の
    `supportsPublishFlow`は、`guchi-apps`のリポジトリのうち、リリース検証の台帳の除外（`RELEASE_VERIFICATION_EXCLUSIONS`）と
-   `kakitori`・`pi0w`（`deploy.yml`が無い。#6426）・`solitaire`（公開停止中）を除くものを対象にする。対象には画面に
+   公開停止の台帳（`RELEASE_PRODUCTION_SUSPENSIONS`。solitaire・stockly）を除くものを対象にする。対象には画面に
    切り替えのボタンが出るが、**切り替えはdevelopに版上げcallerがあり、callerの`uses:`が指す参照先（タグ）に
    共有の版上げworkflowがあるときだけ受け付ける**（`setPublishFlowEnabled`。#5886）
 4. **参照タグを配る。** 版上げの共有化と、`release/<番号>`の公開PRに対応した`reusable-issue-labels.yml`は

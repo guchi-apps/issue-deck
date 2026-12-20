@@ -91,12 +91,12 @@
 
 | 置き場所 | 列 | 読み分けている場所 |
 | --- | --- | --- |
-| `AppSetting`（起動時のモデル） | `claudeLocalModel`・`codexModel` | `agentModelColumns`（`app-settings.ts`） |
+| `AppSetting`（モデルの設定値） | `claudeLocalModel`・`codexModel` | `api/settings/claude-model/route.ts`（設定の読み書きだけ。起動には使わず、モデル指定の無いジョブは`api/dispatch/claim/route.ts`の固定の既定`CLAUDE_LOCAL_MODEL_DEFAULT`・`CODEX_MODEL_DEFAULT`で立つ） |
 | `AppSetting`（計画レビュー） | `planReviewAgentForClaude`／`ForCodex`（開始元ごとの担当）・`planReviewClaudeModel`／`CodexModel` | `execution-flow-settings.ts` |
 | `AppSetting`（本番レビュー） | `releaseReviewClaudeModel`／`CodexModel` | `release-review-assignee.ts` |
 | `AppSetting`（予約実行の下限） | `nextWindowRunFiveHourFloorPercent`・`WeeklyFloorPercent`（Claude）・`nextWindowRunCodexWeeklyFloorPercent` | `next-window-run.ts` |
 | `AppSetting`（新規実行の一時停止） | `claudeDispatchPauseReason`・`codexDispatchPauseReason` | `dispatch/jobs.ts`（理由の語は`dispatch-job.ts`の`AGENT_PAUSE_REASONS`） |
-| `DispatchJob`・`NightlyRunEntry`（このIssueだけのモデル） | `claudeModel`・`codexModel` | `dispatchJobAgentModel`（`dispatch-job.ts`）。pollerはジョブの`codexModel`を読む |
+| `DispatchJob`・`NightlyRunEntry`（このIssueだけのモデル） | `claudeModel`・`codexModel` | 書き込みは`agentModelColumns`（`app-settings.ts`）、読み分けは`dispatchJobAgentModel`（`dispatch-job.ts`）。pollerはジョブの`codexModel`を読む |
 | `DispatchHost`（ホストの申告） | `codexCapable`・`codexRemoteControlCapable`・`planReviewAgentCapable` | `hostSupportsAgent`（`dispatch-job.ts`）。pollerが`codex`・`codexRemoteControl`・`planReviewAgent`を送る |
 
 **申告の形だけを配列にしない。** 列を一般化しないまま申告を`agents: [...]`にしても、受け口と列は

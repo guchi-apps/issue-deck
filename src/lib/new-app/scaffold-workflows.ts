@@ -80,8 +80,9 @@ jobs:
 /**
  * `.github/workflows/release-develop-to-main.yml`
  *
- * 新方式で始める構成（`publishFlow`）はpushトリガーを持たない。mainに版ファイルが無いうちに
- * 初期化PRの`package.json`で起動すると、旧方式がmain向けPRを作り、初回公開を塞ぐ。
+ * 新方式で始める構成（`publishFlow`）は、pushではバンプPR（`release/vX.Y.Z`）のマージのときだけ動く。
+ * mainに版ファイルが無いうちに初期化PRの`package.json`で起動すると、旧方式がmain向けPRを作り、
+ * 初回公開を塞ぐ。pushトリガー自体は残すので、旧方式へ戻してもバンプPRのマージ後にmain向けPRができる（#6432）。
  */
 export function releaseDevelopToMainCaller(
   spec: NewAppSpec,
@@ -89,17 +90,18 @@ export function releaseDevelopToMainCaller(
   { publishFlow = false }: { publishFlow?: boolean } = {},
 ): string {
   const pushNote = publishFlow
-    ? `# このアプリは公開画面の「公開する」（新方式）で公開するため、pushでは起動しない。
-# 旧方式へ戻して使うときは、バンプPRのマージ後にもう一度手動で起動すると develop→main のPRを作る。`
+    ? `# このアプリは公開画面の「公開する」（新方式）で公開する。pushでジョブが動くのは、旧方式のバンプPR
+# （release/vX.Y.Z）がdevelopへマージされたときだけ（旧方式へ戻すと develop→main のPRを自動作成する）。`
     : `# バンプPRはCI通過後にdevelopへ自動マージする。バンプPRがdevelopへマージされてバージョンが
 # 変わると、push(develop, paths)で本ワークフローが再度起動し、develop→mainのPRを自動作成する。`;
-  const pushTrigger = publishFlow
-    ? ""
-    : `  push:
-    branches: [develop]
-    paths:
-      - package.json
-`;
+  // 初期化PRなど、バンプPR以外の`package.json`の変更では起動しない
+  const bumpMergeGuard = publishFlow
+    ? `    if: >-
+      github.event_name != 'push' ||
+      (startsWith(github.event.head_commit.message, 'Merge pull request #') &&
+      contains(github.event.head_commit.message, '/release/v'))
+`
+    : "";
   return `name: Release develop to main
 
 # develop→mainのリリース（バージョンbump PR・develop→mainのPR作成）を行う。
@@ -143,14 +145,18 @@ on:
         required: false
         type: string
         default: ""
-${pushTrigger}
+  push:
+    branches: [develop]
+    paths:
+      - package.json
+
 concurrency:
   group: release-develop-to-main
   cancel-in-progress: false
 
 jobs:
   release:
-    uses: ${reusable("reusable-release-develop-to-main.yml", tag)}
+${bumpMergeGuard}    uses: ${reusable("reusable-release-develop-to-main.yml", tag)}
     # バージョンの読み書きに関する3つのinput（version-file・version-query・bump-command）は
     # すべて既定値でよい。ルートのpackage.jsonに version を持ち、\`preversion\`を持たないため。
     # **共有ワークフローはバージョンbumpのために依存関係をインストールしない**ので、

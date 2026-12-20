@@ -576,6 +576,33 @@ export async function fetchCommitSummary(
   return { message: data.message ?? "", parents: (data.parents ?? []).map((p) => p.sha) };
 }
 
+/** コミットを誰が作ったか（作者・コミッターのGitHubログインと署名の検証結果）と親（#6434） */
+export async function fetchCommitProvenance(
+  owner: string,
+  repo: string,
+  sha: string,
+  token: string,
+): Promise<{ parents: string[]; authorLogin: string | null; committerLogin: string | null; verified: boolean }> {
+  const url = `${GITHUB_API}/repos/${owner}/${repo}/commits/${sha}?per_page=1`;
+  const res = await githubFetch(url, token);
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
+  }
+  const data: {
+    parents?: { sha: string }[];
+    author?: { login?: string } | null;
+    committer?: { login?: string } | null;
+    commit?: { verification?: { verified?: boolean } };
+  } = await res.json();
+  return {
+    parents: (data.parents ?? []).map((p) => p.sha),
+    authorLogin: data.author?.login ?? null,
+    committerLogin: data.committer?.login ?? null,
+    verified: data.commit?.verification?.verified === true,
+  };
+}
+
 /**
  * リリースworkflowを候補管理（#4495）の要求で起動する。`candidate_request`だけを送り、版の上げ幅などは送らない
  * （候補の作成・更新では正式版を上げない）。対応していないcallerへ送ると422になるので、呼び出し側は

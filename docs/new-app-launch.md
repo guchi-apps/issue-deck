@@ -434,9 +434,10 @@ callerを置いてしまえば、初期化Issueも最初から無人実行で回
   **初期versionを`0.0.0`にする案は採らなかった**——タグが無ければ`version-tag-check`は
   素通りするので、最初のリリースがリリースワークフローを通ることを強制できず、詰まる位置が
   1つずれるだけだった。
-- **新方式で始める構成の`release-develop-to-main.yml`はpushトリガーを持たない**（手動起動のみ）。
-  mainに版ファイルが無いうちに初期化PRの`package.json`で起動すると、旧方式がmain向けPRを作り、
-  初回公開を塞ぐ。
+- **新方式で始める構成の`release-develop-to-main.yml`は、pushではバンプPR（`release/vX.Y.Z`）の
+  マージのときだけ動く**（ジョブの`if`）。mainに版ファイルが無いうちに初期化PRの`package.json`で起動すると、
+  旧方式がmain向けPRを作り、初回公開を塞ぐ。pushトリガーは残すので、旧方式へ戻した場合や新方式の
+  有効化に失敗した場合も、バンプPRのマージ後にmain向けPRが自動でできる（#6432）。
 - **`release-develop-to-main.yml`と`version-tag-check.yml`は`multiAgent`で出し分けない**
   （Next.js系のみ）。どちらもリリース衛生のワークフローでエージェント運用とは関係がなく、
   雛形の`CLAUDE.md`も両方が存在する前提で一覧に載せている。fastapi・静的サイトは
