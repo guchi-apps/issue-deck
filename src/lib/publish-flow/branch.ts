@@ -23,6 +23,9 @@ export const PUBLISH_FLOW_REPOSITORIES: readonly string[] = [
   "guchi-apps/status-hub",
   "guchi-apps/work-relay",
   "guchi-apps/yoteiflow",
+  // #6426。`deploy.yml`が無い。本番反映の確かめ方は`manual-release.ts`
+  "guchi-apps/kakitori",
+  "guchi-apps/pi0w",
 ];
 
 export function supportsPublishFlow(repositoryFullName: string): boolean {
