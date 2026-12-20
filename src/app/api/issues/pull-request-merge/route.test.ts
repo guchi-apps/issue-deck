@@ -24,6 +24,7 @@ vi.mock("@/lib/release-prerequisites-run", () => ({ loadReleasePrerequisiteBlock
 vi.mock("@/lib/release-verification-config", () => ({
   getReleaseVerificationConfig: () => ({ enforced: false }),
   RELEASE_VERIFICATION_EXCLUSIONS: {},
+  RELEASE_PRODUCTION_SUSPENSIONS: {},
 }));
 const fetchMergeFailureCheck = vi.fn();
 vi.mock("@/lib/github/merge-failure-check", () => ({ fetchMergeFailureCheck: (...a: unknown[]) => fetchMergeFailureCheck(...a) }));
