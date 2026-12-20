@@ -8,6 +8,7 @@ import { isPushConfigured, sendPushNotification, type PushNotificationPayload } 
 import { notMutedWhere } from "@/lib/notifications/push-kinds";
 import { PUBLISH_DONE_TAG_PREFIX, PUBLISH_TAG_PREFIX } from "@/lib/notifications/stale-push";
 import { publishScreenHref } from "@/lib/publish-flow/branch";
+import { getNoDeployRelease } from "@/lib/publish-flow/manual-release";
 
 export type PublishPush = {
   repositoryFullName: string;
@@ -28,7 +29,9 @@ export function buildPublishPushPayload(push: PublishPush): PushNotificationPayl
       push.kind === "done"
         ? push.confirmedByUser
           ? "利用者の確認で公開を完了しました"
-          : "本番の稼働版を確認しました"
+          : getNoDeployRelease(push.repositoryFullName)?.kind === "source_release"
+            ? "ソースのReleaseを公開しました"
+            : "本番の稼働版を確認しました"
         : (push.reason?.split("\n")[0] ?? "公開の画面で理由を確認してください"),
     url: publishScreenHref(push.repositoryFullName),
     // 公開完了は「あなたの番」とタグを分け、リリース履歴を開いたら閉じられるようにする（#6241）。

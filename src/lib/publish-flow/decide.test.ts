@@ -149,6 +149,20 @@ describe("最終確認と本番反映", () => {
     expect(step({ run: { status: "in_progress", conclusion: null } })).toBe("wait");
     expect(step({ run: { ...run, conclusion: "failure" } })).toBe("failed");
   });
+
+  it("deploy.ymlの無いアプリは、登録した確かめ方に従う（#6426）", () => {
+    const run = { status: "completed", conclusion: "success" };
+    const step = (input: Partial<Parameters<typeof decideDeployStep>[0]>) =>
+      decideDeployStep({ hasDeployWorkflow: false, hasVersionCheckWorkflow: false, run: null, versionCheckPassed: false, ...input }).kind;
+    // 実機へ手で入れるアプリは、実行を待たずに利用者へ聞く
+    expect(step({ noDeploy: "user_confirm" })).toBe("ask_verify");
+    // ソース配布は、実行とReleaseの公開の両方がそろうまで完了にしない
+    expect(step({ noDeploy: "source_release" })).toBe("wait");
+    expect(step({ noDeploy: "source_release", run: { ...run, conclusion: "failure" } })).toBe("failed");
+    expect(step({ noDeploy: "source_release", run, releasePublished: false })).toBe("failed");
+    expect(step({ noDeploy: "source_release", run, releasePublished: true })).toBe("verified");
+    expect(step({ noDeploy: null })).toBe("stop");
+  });
 });
 
 describe("公開に含む変更とブランチ名", () => {

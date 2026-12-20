@@ -61,8 +61,6 @@ export const RELEASE_VERIFICATION_EXCLUSIONS: Readonly<Record<string, string>> =
   "guchi-apps/subpc": "インフラ設定リポジトリ。mainへのマージで`deploy.yml`が実機へ反映する方式で、リリースPRを持たない（配布方式が異なるため別Issueで扱う）",
   "guchi-apps/pi0w_260719": "ハードウェア用リポジトリ。GitHub Actionsのリリース経路が無い",
   "guchi-apps/gucchii-os": "リリースワークフローが無い（本番リリース経路が無い）",
-  // iOS専用。リリース経路（`release-develop-to-main.yml`のcaller）を足すときは`RELEASE_VERIFICATION_REPOS`へ移す（#6411）
-  "guchi-apps/kakitori": "リリースワークフローが無い（本番リリース経路が無い）",
   "guchi-apps/uptime-kuma": "外部ソフトの設定置き場。本番リリース経路が無い",
   "guchi-apps/sensor_260531": "ハードウェア用リポジトリ。リリース経路が無い",
   "guchi-apps/sensor_260218": "ハードウェア用リポジトリ。リリース経路が無い",
@@ -229,6 +227,16 @@ export const RELEASE_VERIFICATION_REPOS: Readonly<Record<string, ReleaseVerifica
     enforced: false,
     stack: "Node（npm・lockfileなし）",
     integrationCommands: ["npm test", "npm run build"],
+  },
+  // iOS専用（#6426で対象外から移した）。Linuxでできる検査だけで、Swiftのビルドは確かめない
+  "guchi-apps/kakitori": {
+    enforced: false,
+    stack: "iOS（XcodeGen）",
+    integrationCommands: [
+      `${PYTHON_VENV} && pip install pyyaml && python ios/scripts/check-project.py`,
+      "for f in ios/scripts/*.sh; do bash -n \"$f\" || exit 1; done",
+      "jq -e '.version | test(\"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+$\")' version.json",
+    ],
   },
   "guchi-apps/quiz-live": {
     enforced: false,

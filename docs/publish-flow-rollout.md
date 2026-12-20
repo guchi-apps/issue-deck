@@ -14,15 +14,18 @@
 | 切り替え可能（#5881） | morrow | 一覧には追加済み。**callerの追加と参照タグの更新（guchi-apps/morrow#1397）が済むまで切り替えない**（切り替えの操作もサーバーが拒む。#5886） |
 | 切り替え可能（#5919） | aide・asset-manager・car-care・clip-hive・db-console・kurashio・status-hub・work-relay・yoteiflow | developからmainへのリリースがあり、`deploy.yml`が稼働版を照合する。一覧には追加済みで、下の「切り替えの手順」の①②が済むまでサーバーが切り替えを拒む |
 | 切り替え可能（#6109） | quiz-live | 棚卸しの後に立ち上げたアプリ。一覧には追加済みで、版上げcallerと`deploy.yml`の戻し対応はguchi-apps/quiz-live#15。リリース検証の導入台帳への登録（#6103）も本番へ反映されている必要がある |
-| 要判断 | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。今の新方式は「稼働版の照合が無い」で止まる |
+| 切り替え可能（#6426） | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。`release-artifacts.yml`の成功とReleaseの公開を確かめて完了する |
+| 切り替え可能（#6426） | kakitori | `deploy.yml`が無く、Mac miniでiPhoneへ入れる。mainへのマージ後に利用者へ聞いて完了する。版上げcallerの追加はguchi-apps/kakitori#30 |
 | 対象外 | solitaire | 公開停止中（guchi-apps/solitaire#214）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
 | 対象外 | vps・subpc | mainへのマージで実機へ反映する方式で、リリースPRを持たない |
 | 対象外 | docs・ideas・claude-config・uptime-kuma・wifi-speed・sensor_260218・sensor_260531・gucchii-os | developからmainへのリリース経路が無い |
 | 対象外 | アーカイブ済みのリポジトリ | 運用終了 |
 
-**pi0wとsolitaireは#5717の前に扱いを決める。** どちらも共有のリリースcallerを持つため、旧方式のコードを
-消すとリリースの手段が無くなる（solitaireは再公開する場合）。pi0wを対象にするなら、Releaseの公開確認
-（`source_publish_only`）を稼働確認の代わりにする対応が要る。
+**solitaireは#5717の前に扱いを決める。** 共有のリリースcallerを持つため、旧方式のコードを消すと、
+再公開する場合のリリースの手段が無くなる。
+
+`deploy.yml`の無いアプリを足すときは、`publish-flow/branch.ts`の一覧に加えて`publish-flow/manual-release.ts`へ
+確かめ方を登録する（登録が無いと本番反映で止まる）。
 
 ## アプリごとの個別事情
 

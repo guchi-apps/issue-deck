@@ -171,15 +171,27 @@ export type ReleaseStep =
 
 /**
  * 稼働確認はdeploy.ymlの版照合ステップの成功で行う。照合を持たないworkflowは確認済みにせず、デプロイの
- * 成功を見届けてから利用者に聞く（#6416。以前は理由だけを出して止まり、画面から次へ進めなかった）
+ * 成功を見届けてから利用者に聞く（#6416。以前は理由だけを出して止まり、画面から次へ進めなかった）。
+ * deploy.ymlが無いアプリは、登録した確かめ方（`manual-release.ts`。#6426）に従う
  */
 export function decideDeployStep(input: {
   hasDeployWorkflow: boolean;
   hasVersionCheckWorkflow: boolean;
   run: { status: string; conclusion: string | null } | null;
   versionCheckPassed: boolean;
+  /** deploy.ymlが無いアプリの確かめ方。登録が無ければnull */
+  noDeploy?: "user_confirm" | "source_release" | null;
+  /** `source_release`の観測。`run`は`release-artifacts.yml`の実行を渡す */
+  releasePublished?: boolean;
 }): ReleaseStep {
-  if (!input.hasDeployWorkflow) return { kind: "stop", reason: "deploy.ymlが無いため、稼働確認ができません" };
+  if (!input.hasDeployWorkflow) {
+    // mainへのマージだけでは何も配られないので、見届ける実行は無い
+    if (input.noDeploy === "user_confirm") return { kind: "ask_verify" };
+    if (input.noDeploy !== "source_release") return { kind: "stop", reason: "deploy.ymlが無いため、稼働確認ができません" };
+    if (!input.run || input.run.status !== "completed") return { kind: "wait" };
+    if (input.run.conclusion !== "success") return { kind: "failed", reason: "ソースのRelease公開が失敗しました" };
+    return input.releasePublished ? { kind: "verified" } : { kind: "failed", reason: "実行は成功しましたが、この版のReleaseの公開を確認できませんでした" };
+  }
   if (!input.run || input.run.status !== "completed") return { kind: "wait" };
   if (input.run.conclusion !== "success") return { kind: "failed", reason: "本番デプロイが失敗しました" };
   if (!input.hasVersionCheckWorkflow) return { kind: "ask_verify" };

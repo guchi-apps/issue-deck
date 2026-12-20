@@ -59,7 +59,7 @@ describe("supportsPublishFlow（#6427）", () => {
   });
 
   it("リリース経路の無いもの・稼働確認できないもの・公開停止中・他のownerは対象外", () => {
-    for (const name of ["guchi-apps/vps", "guchi-apps/docs", "guchi-apps/kakitori", "guchi-apps/pi0w", "guchi-apps/solitaire", "someone/app"]) {
+    for (const name of ["guchi-apps/vps", "guchi-apps/docs", "guchi-apps/solitaire", "someone/app"]) {
       expect(supportsPublishFlow(name)).toBe(false);
     }
   });

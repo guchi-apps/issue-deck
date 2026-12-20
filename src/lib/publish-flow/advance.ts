@@ -7,7 +7,7 @@
 import type { Publication } from "@prisma/client";
 
 import { db } from "@/lib/db";
-import { fetchDeployRunsForSha, hasVersionVerification } from "@/lib/deploy-recovery-series-run";
+import { fetchDeployRunsForSha, fetchWorkflowRunsForSha, hasVersionVerification } from "@/lib/deploy-recovery-series-run";
 import { rerunReleaseReviewJob } from "@/lib/dispatch/release-review-jobs";
 import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-review-start";
 import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
@@ -103,7 +103,9 @@ import { readVersionFromText } from "@/lib/release-finalize";
 import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
 import { describeMacLine, loadPublishMac, mentionsMacBuild } from "@/lib/publish-flow/mac";
 import { loadPrerequisiteBlockersForPrNumbers } from "@/lib/release-prerequisites-run";
+import { getNoDeployRelease } from "@/lib/publish-flow/manual-release";
 import { classifyProductionTarget } from "@/lib/release-production-verification";
+import { fetchPublishedRelease, SOURCE_PUBLISH_WORKFLOW } from "@/lib/release-production-verification-run";
 import {
   listReleaseVerificationDetails,
   registerReleaseVerification,
@@ -767,8 +769,25 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
     run?.status === "completed" && run.conclusion === "success" && hasVersionCheckWorkflow
       ? await hasVersionVerification(ctx.owner, ctx.repo, run, ctx.token)
       : false;
-  const decision = decideDeployStep({ hasDeployWorkflow: deployText !== null, hasVersionCheckWorkflow, run, versionCheckPassed });
-  // 止まるのはdeploy.ymlが無い場合だけで、マージしたSHAの内容は変わらない
+  let noDeploy = deployText === null ? getNoDeployRelease(publication.repositoryFullName) : null;
+  // Releaseを公開するworkflowが無いと実行を待ち続けるので、登録が無いのと同じく止める
+  if (
+    noDeploy?.kind === "source_release" &&
+    (await fetchFileTextAtRef(ctx.owner, ctx.repo, `.github/workflows/${SOURCE_PUBLISH_WORKFLOW}`, mergeSha, ctx.token)) === null
+  ) {
+    noDeploy = null;
+  }
+  const source = noDeploy?.kind === "source_release" ? await observeSourceRelease(ctx, publication.version, mergeSha) : null;
+  const releaseRun = source ? source.run : run;
+  const decision = decideDeployStep({
+    hasDeployWorkflow: deployText !== null,
+    hasVersionCheckWorkflow,
+    run: releaseRun,
+    versionCheckPassed,
+    noDeploy: noDeploy?.kind ?? null,
+    releasePublished: source?.published ?? false,
+  });
+  // 止まるのはdeploy.ymlが無く確かめ方も登録されていない場合だけで、マージしたSHAの内容は変わらない
   if (decision.kind === "stop") return stop(publication, decision.reason, "no_resume");
   const open = await findOpenQuestion(publication.id);
   // 稼働確認の質問は、最新のデプロイが成功している間だけ開いておく。再実行中・失敗に変わったら閉じる（#6416）
@@ -779,7 +798,7 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   if (decision.kind === "wait") return wait(publication);
   // デプロイか稼働確認の失敗は、直すか前の版へ戻すかを聞く（#5715）。聞いている間に再実行が成功すれば、
   // 質問を閉じてそのまま先へ進む
-  if (decision.kind === "failed") return askDeployFailed(ctx, publication, mergeSha, decision.reason, run?.htmlUrl ?? null);
+  if (decision.kind === "failed") return askDeployFailed(ctx, publication, mergeSha, decision.reason, releaseRun?.htmlUrl ?? null);
   if (open?.kind === "deploy_failed") await supersedeQuestion(open.id);
   // 照合の無いrepoは、利用者が稼働を確かめるまで完了にしない（#6416）
   const confirmedByUser = decision.kind === "ask_verify";
@@ -801,7 +820,11 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   await recordEvent(
     publication.id,
     "done",
-    confirmedByUser ? "利用者の確認で稼働を確かめ、mainをdevelopへ戻しました" : "稼働版を確認し、mainをdevelopへ戻しました",
+    confirmedByUser
+      ? "利用者の確認で稼働を確かめ、mainをdevelopへ戻しました"
+      : source
+        ? "ソースのReleaseの公開を確認し、mainをdevelopへ戻しました"
+        : "稼働版を確認し、mainをdevelopへ戻しました",
   );
   await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
   await sendPublishPush({
@@ -828,7 +851,20 @@ async function isProductionConfirmed(publicationId: string, mergeSha: string): P
 async function askVerifyProduction(publication: Publication, mergeSha: string, runUrl: string | null): Promise<Tick> {
   const open = await findOpenQuestion(publication.id);
   if (open) return open.kind === "verify_production" ? stop(publication, open.question, "question") : "stay";
-  return ask(publication, mergeSha, verifyProductionQuestion({ runUrl }));
+  const noDeploy = getNoDeployRelease(publication.repositoryFullName);
+  const manual = noDeploy?.kind === "user_confirm" ? noDeploy : undefined;
+  return ask(publication, mergeSha, verifyProductionQuestion({ runUrl, manual }));
+}
+
+/** ソースをReleaseで配るアプリ（#6426）の観測。候補用の記録（`ReleaseProductionCheck`）は作らない */
+async function observeSourceRelease(ctx: Context, version: string | null, mergeSha: string) {
+  const runs = await fetchWorkflowRunsForSha(ctx.owner, ctx.repo, SOURCE_PUBLISH_WORKFLOW, mergeSha, ctx.token);
+  const run = [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)[0] ?? null;
+  const published =
+    run?.status === "completed" && run.conclusion === "success"
+      ? (await fetchPublishedRelease(ctx, version, mergeSha, { throwOnError: true })).published
+      : false;
+  return { run, published };
 }
 
 /**
@@ -1125,7 +1161,11 @@ async function buildHotfixInstruction(
   ctx: Context,
   input: { sha: string; reason: string; userText: string | null },
 ): Promise<string> {
-  const runs = await fetchDeployRunsForSha(ctx.owner, ctx.repo, input.sha, ctx.token);
+  // ソース配布のアプリはdeploy.ymlを持たないので、Releaseを公開する実行のログを読む（#6426）
+  const runs =
+    getNoDeployRelease(`${ctx.owner}/${ctx.repo}`)?.kind === "source_release"
+      ? await fetchWorkflowRunsForSha(ctx.owner, ctx.repo, SOURCE_PUBLISH_WORKFLOW, input.sha, ctx.token)
+      : await fetchDeployRunsForSha(ctx.owner, ctx.repo, input.sha, ctx.token);
   const failed = [...runs]
     .filter((r) => r.status === "completed" && r.conclusion !== "success")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
@@ -1267,6 +1307,7 @@ export async function answerPublication(
             logExcerpt: null,
             userText: result.recovery.text,
             reported: true,
+            manualRelease: getNoDeployRelease(publication.repositoryFullName)?.kind === "user_confirm",
           })
         : await buildHotfixInstruction(ctx, {
             sha: publication.mergeSha ?? publication.headSha ?? publication.frozenSha,

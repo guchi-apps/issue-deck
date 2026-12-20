@@ -16,9 +16,6 @@ import { RELEASE_VERIFICATION_EXCLUSIONS } from "@/lib/release-verification-conf
  */
 const PUBLISH_FLOW_UNSUPPORTED_REPOSITORIES: readonly string[] = [
   ...Object.keys(RELEASE_VERIFICATION_EXCLUSIONS),
-  // `deploy.yml`が無く稼働確認で止まる（#6426で対応する）
-  "guchi-apps/kakitori",
-  "guchi-apps/pi0w",
   // 公開停止中
   "guchi-apps/solitaire",
 ];

@@ -41,9 +41,9 @@ describe("対象外と設定不足の区別", () => {
     expect(describeIntegrationSetupGap("guchi-apps/trainroute")).toBeNull();
   });
 
-  it("リリース経路の無いkakitoriは根拠付きの対象外で、導入漏れにしない", () => {
+  it("kakitoriは統合検証のコマンドを持ち、対象外にしない（#6426）", () => {
     expect(isRegisteredForReleaseVerification("guchi-apps/kakitori")).toBe(true);
-    expect(describeIntegrationNotApplicable("guchi-apps/kakitori")).toContain("リリースワークフローが無い");
+    expect(describeIntegrationNotApplicable("guchi-apps/kakitori")).toBeNull();
     expect(describeIntegrationSetupGap("guchi-apps/kakitori")).toBeNull();
   });
 
