@@ -14,15 +14,18 @@
 | 切り替え可能（#5881） | morrow | 一覧には追加済み。**callerの追加と参照タグの更新（guchi-apps/morrow#1397）が済むまで切り替えない**（切り替えの操作もサーバーが拒む。#5886） |
 | 切り替え可能（#5919） | aide・asset-manager・car-care・clip-hive・db-console・kurashio・status-hub・work-relay・yoteiflow | developからmainへのリリースがあり、`deploy.yml`が稼働版を照合する。一覧には追加済みで、下の「切り替えの手順」の①②が済むまでサーバーが切り替えを拒む |
 | 切り替え可能（#6109） | quiz-live | 棚卸しの後に立ち上げたアプリ。一覧には追加済みで、版上げcallerと`deploy.yml`の戻し対応はguchi-apps/quiz-live#15。リリース検証の導入台帳への登録（#6103）も本番へ反映されている必要がある |
-| 要判断 | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。今の新方式は「稼働版の照合が無い」で止まる |
+| 切り替え可能（#6426） | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。`release-artifacts.yml`の成功とReleaseの公開を確かめて完了する |
+| 切り替え可能（#6426） | kakitori | `deploy.yml`が無く、Mac miniでiPhoneへ入れる。mainへのマージ後に利用者へ聞いて完了する。版上げcallerの追加はguchi-apps/kakitori#30 |
 | 対象外 | solitaire | 公開停止中（guchi-apps/solitaire#214）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
 | 対象外 | vps・subpc | mainへのマージで実機へ反映する方式で、リリースPRを持たない |
 | 対象外 | docs・ideas・claude-config・uptime-kuma・wifi-speed・sensor_260218・sensor_260531・gucchii-os | developからmainへのリリース経路が無い |
 | 対象外 | アーカイブ済みのリポジトリ | 運用終了 |
 
-**pi0wとsolitaireは#5717の前に扱いを決める。** どちらも共有のリリースcallerを持つため、旧方式のコードを
-消すとリリースの手段が無くなる（solitaireは再公開する場合）。pi0wを対象にするなら、Releaseの公開確認
-（`source_publish_only`）を稼働確認の代わりにする対応が要る。
+**solitaireは#5717の前に扱いを決める。** 共有のリリースcallerを持つため、旧方式のコードを消すと、
+再公開する場合のリリースの手段が無くなる。
+
+`deploy.yml`の無いアプリを足すときは、`publish-flow/branch.ts`の一覧に加えて`publish-flow/manual-release.ts`へ
+確かめ方を登録する（登録が無いと本番反映で止まる）。
 
 ## アプリごとの個別事情
 
@@ -61,22 +64,24 @@
 2. **版ファイル・更新履歴の分類を各アプリで確かめる。** 版上げ後の差分は`categorizeChangedFile`
    （`src/lib/release-finalize.ts`）が版・更新履歴・iOSの版番号行と認めるものだけ。各アプリの更新履歴の
    置き場所が外れると、点検と版上げを繰り返す（morrowは確認済み）
-3. **切り替えられる一覧を広げる**（#5919で9件、#6109でquiz-liveを追加済み）。`publish-flow/branch.ts`の`PUBLISH_FLOW_REPOSITORIES`。一覧へ足すと画面に
+3. **対象は列挙せず、対象外だけを持つ**（#6427。以前は対象の一覧へ1件ずつ足していた）。`publish-flow/branch.ts`の
+   `supportsPublishFlow`は、`guchi-apps`のリポジトリのうち、リリース検証の台帳の除外（`RELEASE_VERIFICATION_EXCLUSIONS`）と
+   `kakitori`・`pi0w`（`deploy.yml`が無い。#6426）・`solitaire`（公開停止中）を除くものを対象にする。対象には画面に
    切り替えのボタンが出るが、**切り替えはdevelopに版上げcallerがあり、callerの`uses:`が指す参照先（タグ）に
-   共有の版上げworkflowがあるときだけ受け付ける**（`setPublishFlowEnabled`。#5886）。一覧へ足すのは4より前でよい
+   共有の版上げworkflowがあるときだけ受け付ける**（`setPublishFlowEnabled`。#5886）
 4. **参照タグを配る。** 版上げの共有化と、`release/<番号>`の公開PRに対応した`reusable-issue-labels.yml`は
    `workflows/v57`から使える（`v56`には含まれない）。タグは`main`の先端から切るので、
    developからmainへリリースしてから配る
 
 ### 切り替えの手順（#5919）
 
-一覧にあるリポジトリは、次の順で切り替える。①②は設定＞フリート運用の画面から行い、リポジトリごとのIssueは立てない。
+対象のリポジトリは、次の順で切り替える。①②は設定＞フリート運用の画面から行い、リポジトリごとのIssueは立てない。
 
 1. **参照タグを`workflows/v57`以上へ配る**（「新しいタグを切って配る」または既存タグの配布）。`issue-labels.yml`が
    `v56`以前だと公開PRの進捗連携が動かないので、切り替えの確認（`setPublishFlowEnabled`）が拒む
 2. **版上げcallerを配る**（「不足・破損しているワークフローを配る」。`release-flow-version.yml`が不足に挙がる）。
    `propagate-repair-workflows.sh`が雛形`.github/templates/callers/release-flow-version.yml`から作る。不足に挙がるのは
-   `PUBLISH_FLOW_REPOSITORIES`のリポジトリだけ。参照タグは旧Issue caller（`claude-issue-dispatch.yml`。タグ配布の
+   `supportsPublishFlow`が対象にするリポジトリだけ。参照タグは旧Issue caller（`claude-issue-dispatch.yml`。タグ配布の
    対象外で古いまま残る）を除く既存callerの最大の版で、`v57`未満なら本体が無いので作らずに警告を残す。
    `version-file`・`version-query`・`bump-command`は`release-develop-to-main.yml`から写す。
    配布PRは自動マージされないので、各リポジトリで中身を確かめてマージする
@@ -84,8 +89,12 @@
 4. **初回の公開を通す**。版上げは依存をインストールせずに動くので、`bump-command`が依存を読むスクリプトを呼ぶ
    アプリはここで確かめる。問題が出たリポジトリだけIssueにする
 
-**新しく立ち上げたアプリ**は一覧に無いので、`PUBLISH_FLOW_REPOSITORIES`へ足すPRが別途要る（固定の一覧で対象を
-決めているため。画面は`supportsPublishFlow`で切り替えのボタンを出し分ける）。callerは上の②で配れる。
+**新しく立ち上げたアプリ**は、画面の「新規アプリを立ち上げる」で作ったNext.js・Cloudflareの構成なら、版上げcallerを
+雛形に含め、立ち上げの時点で新方式を有効にする（#6427）。手で作ったリポジトリは、上の②③で切り替える（PRは要らない）。
+どちらも、リリース検証の導入台帳（`release-verification-config.ts`）への登録は別に要る（#6103。無いと統合ビルドが「未導入」で失敗する）。
+
+**初回公開は`main`に版ファイルが無くてよい。** `develop`の版をそのまま最初の版にし、版上げworkflowは起動しない
+（更新履歴の初回分は自動では書かれない）。`main`に版ファイルがあるのに読めないとき・`develop`の版が読めないときは、理由を出して止まる。
 
 ### 版上げのcaller
 

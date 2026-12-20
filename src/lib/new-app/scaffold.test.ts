@@ -69,6 +69,12 @@ describe("buildScaffoldFiles", () => {
     expect(paths).toContain(".github/workflows/release-develop-to-main.yml");
   });
 
+  it("新方式で始める構成のリリースcallerはpushで起動しない（初回公開を旧方式のPRで塞がない）", () => {
+    const path = ".github/workflows/release-develop-to-main.yml";
+    expect(content(spec(), path)).not.toContain("\n  push:");
+    expect(content(spec({ kind: "fastapi" }), path)).toContain("\n  push:\n    branches: [develop]");
+  });
+
   it("fastapiではリリース衛生のcallerをマルチエージェント運用の有無に従わせる（version-fileの既定値が合わないため）", () => {
     const paths = [...filesOf(spec({ kind: "fastapi", multiAgent: false })).keys()];
     expect(paths).not.toContain(".github/workflows/version-tag-check.yml");
@@ -130,7 +136,7 @@ describe("buildScaffoldFiles", () => {
       .map(([path, file]) => extractWorkflowTagRef(path, file.content))
       .filter((ref) => ref !== null);
     // ci.yml・deploy.yml は共有ワークフローを参照しないので出てこない
-    expect(refs.length).toBe(4);
+    expect(refs.length).toBe(5);
     for (const ref of refs) {
       expect(ref!.uses).toBe(TAG);
       if (ref!.promptsRef !== null) expect(ref!.promptsRef).toBe(TAG);
@@ -392,5 +398,23 @@ describe("稼働確認の契約（#4712）", () => {
   it("gateが稼働版SHAを照合する（vps#298）ので、雛形のdeploy.ymlは照合付き（稼働確認の証拠）と判定される", () => {
     const deploy = content(spec(), ".github/workflows/deploy.yml");
     expect(classifyProductionTarget({ deployWorkflowText: deploy, releaseArtifactsWorkflowText: null })).toBe("deploy_version_check");
+  });
+});
+
+describe("版上げcaller（#6427）", () => {
+  const PATH = ".github/workflows/release-flow-version.yml";
+
+  it("配布用の雛形と、コメントを除いて同じ内容になる", () => {
+    const strip = (text: string) =>
+      text
+        .split("\n")
+        .filter((line) => line.trim() !== "" && !line.trim().startsWith("#") && !line.includes("__VERSION_INPUTS__"))
+        .join("\n");
+    const template = readFileSync(join(process.cwd(), ".github/templates/callers/release-flow-version.yml"), "utf8");
+    expect(strip(content(spec(), PATH))).toBe(strip(template.replaceAll("__TAG__", TAG)));
+  });
+
+  it("ルートにpackage.jsonを持たない構成には置かない", () => {
+    expect([...filesOf(spec({ kind: "fastapi" })).keys()]).not.toContain(PATH);
   });
 });

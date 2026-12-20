@@ -7,7 +7,7 @@
 import type { Publication } from "@prisma/client";
 
 import { db } from "@/lib/db";
-import { fetchDeployRunsForSha, hasVersionVerification } from "@/lib/deploy-recovery-series-run";
+import { fetchDeployRunsForSha, fetchWorkflowRunsForSha, hasVersionVerification } from "@/lib/deploy-recovery-series-run";
 import { rerunReleaseReviewJob } from "@/lib/dispatch/release-review-jobs";
 import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-review-start";
 import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
@@ -103,7 +103,9 @@ import { readVersionFromText } from "@/lib/release-finalize";
 import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
 import { describeMacLine, loadPublishMac, mentionsMacBuild } from "@/lib/publish-flow/mac";
 import { loadPrerequisiteBlockersForPrNumbers } from "@/lib/release-prerequisites-run";
+import { getNoDeployRelease } from "@/lib/publish-flow/manual-release";
 import { classifyProductionTarget } from "@/lib/release-production-verification";
+import { fetchPublishedRelease, SOURCE_PUBLISH_WORKFLOW } from "@/lib/release-production-verification-run";
 import {
   listReleaseVerificationDetails,
   registerReleaseVerification,
@@ -227,7 +229,11 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
         const open = await findOpenQuestion(publication.id);
         if (open) return stop(publication, open.question, "question");
         if (await redoFixAfterManual(publication)) return "continue";
-        return stop(publication, "修正を作れませんでした。直し方を変えるには中止して、もう一度デプロイ失敗から直してください", "no_resume");
+        // 稼働確認の報告から出し直した公開はデプロイが成功しているので、デプロイ失敗の入口は使えない
+        const next = (await startedFromReport(publication))
+          ? "中止して、症状をIssueにして直し、developへ入れてから「公開する」で出してください"
+          : "直し方を変えるには中止して、もう一度デプロイ失敗から直してください";
+        return stop(publication, `修正を作れませんでした。${next}`, "no_resume");
       }
       const target = { prNumber: await originPullRequestNumber(publication), baseSha: publication.frozenSha, headSha: head };
       await markFixStep(publication);
@@ -464,14 +470,18 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
 
 async function runVersion(ctx: Context, publication: Publication, head: string, base: string): Promise<Tick> {
   const settings = await readVersionSettings(ctx);
-  const [headVersion, mainVersion] = await Promise.all([readVersion(ctx, head, settings), readVersion(ctx, base, settings)]);
+  const [headVersion, mainText] = await Promise.all([
+    readVersion(ctx, head, settings),
+    fetchFileTextAtRef(ctx.owner, ctx.repo, settings.versionFile, base, ctx.token),
+  ]);
+  const mainVersion = readVersionFromText(mainText, settings.versionQuery);
   const headTagExists = headVersion
     ? (await fetchTagRefs(ctx.owner, ctx.repo, ctx.token, `v${headVersion}`)).some((t) => t.ref === `refs/tags/v${headVersion}`)
     : false;
   const requestedAt = publication.versionRequestedSha === head ? publication.versionRequestedAt : null;
   const title = publishVersionRunTitle(publication.branch, head);
   const run = requestedAt ? await fetchWorkflowRunByTitle(ctx.owner, ctx.repo, PUBLISH_VERSION_WORKFLOW, title, ctx.token) : null;
-  const decision = decideVersionStep({ headVersion, mainVersion, headTagExists, requestedAt, run, now: new Date() });
+  const decision = decideVersionStep({ headVersion, mainVersion, mainVersionFileMissing: mainText === null, headTagExists, requestedAt, run, now: new Date() });
 
   switch (decision.kind) {
     case "already_bumped":
@@ -759,8 +769,25 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
     run?.status === "completed" && run.conclusion === "success" && hasVersionCheckWorkflow
       ? await hasVersionVerification(ctx.owner, ctx.repo, run, ctx.token)
       : false;
-  const decision = decideDeployStep({ hasDeployWorkflow: deployText !== null, hasVersionCheckWorkflow, run, versionCheckPassed });
-  // 止まるのはdeploy.ymlが無い場合だけで、マージしたSHAの内容は変わらない
+  let noDeploy = deployText === null ? getNoDeployRelease(publication.repositoryFullName) : null;
+  // Releaseを公開するworkflowが無いと実行を待ち続けるので、登録が無いのと同じく止める
+  if (
+    noDeploy?.kind === "source_release" &&
+    (await fetchFileTextAtRef(ctx.owner, ctx.repo, `.github/workflows/${SOURCE_PUBLISH_WORKFLOW}`, mergeSha, ctx.token)) === null
+  ) {
+    noDeploy = null;
+  }
+  const source = noDeploy?.kind === "source_release" ? await observeSourceRelease(ctx, publication.version, mergeSha) : null;
+  const releaseRun = source ? source.run : run;
+  const decision = decideDeployStep({
+    hasDeployWorkflow: deployText !== null,
+    hasVersionCheckWorkflow,
+    run: releaseRun,
+    versionCheckPassed,
+    noDeploy: noDeploy?.kind ?? null,
+    releasePublished: source?.published ?? false,
+  });
+  // 止まるのはdeploy.ymlが無く確かめ方も登録されていない場合だけで、マージしたSHAの内容は変わらない
   if (decision.kind === "stop") return stop(publication, decision.reason, "no_resume");
   const open = await findOpenQuestion(publication.id);
   // 稼働確認の質問は、最新のデプロイが成功している間だけ開いておく。再実行中・失敗に変わったら閉じる（#6416）
@@ -771,7 +798,7 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   if (decision.kind === "wait") return wait(publication);
   // デプロイか稼働確認の失敗は、直すか前の版へ戻すかを聞く（#5715）。聞いている間に再実行が成功すれば、
   // 質問を閉じてそのまま先へ進む
-  if (decision.kind === "failed") return askDeployFailed(ctx, publication, mergeSha, decision.reason, run?.htmlUrl ?? null);
+  if (decision.kind === "failed") return askDeployFailed(ctx, publication, mergeSha, decision.reason, releaseRun?.htmlUrl ?? null);
   if (open?.kind === "deploy_failed") await supersedeQuestion(open.id);
   // 照合の無いrepoは、利用者が稼働を確かめるまで完了にしない（#6416）
   const confirmedByUser = decision.kind === "ask_verify";
@@ -793,7 +820,11 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   await recordEvent(
     publication.id,
     "done",
-    confirmedByUser ? "利用者の確認で稼働を確かめ、mainをdevelopへ戻しました" : "稼働版を確認し、mainをdevelopへ戻しました",
+    confirmedByUser
+      ? "利用者の確認で稼働を確かめ、mainをdevelopへ戻しました"
+      : source
+        ? "ソースのReleaseの公開を確認し、mainをdevelopへ戻しました"
+        : "稼働版を確認し、mainをdevelopへ戻しました",
   );
   await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
   await sendPublishPush({
@@ -820,7 +851,20 @@ async function isProductionConfirmed(publicationId: string, mergeSha: string): P
 async function askVerifyProduction(publication: Publication, mergeSha: string, runUrl: string | null): Promise<Tick> {
   const open = await findOpenQuestion(publication.id);
   if (open) return open.kind === "verify_production" ? stop(publication, open.question, "question") : "stay";
-  return ask(publication, mergeSha, verifyProductionQuestion({ runUrl }));
+  const noDeploy = getNoDeployRelease(publication.repositoryFullName);
+  const manual = noDeploy?.kind === "user_confirm" ? noDeploy : undefined;
+  return ask(publication, mergeSha, verifyProductionQuestion({ runUrl, manual }));
+}
+
+/** ソースをReleaseで配るアプリ（#6426）の観測。候補用の記録（`ReleaseProductionCheck`）は作らない */
+async function observeSourceRelease(ctx: Context, version: string | null, mergeSha: string) {
+  const runs = await fetchWorkflowRunsForSha(ctx.owner, ctx.repo, SOURCE_PUBLISH_WORKFLOW, mergeSha, ctx.token);
+  const run = [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)[0] ?? null;
+  const published =
+    run?.status === "completed" && run.conclusion === "success"
+      ? (await fetchPublishedRelease(ctx, version, mergeSha, { throwOnError: true })).published
+      : false;
+  return { run, published };
 }
 
 /**
@@ -1029,14 +1073,29 @@ export async function startPublication(
   }
 }
 
+/** 稼働確認で「動いていない」と答えて作った公開か。起点の公開に残る質問で見分ける（#6422） */
+async function startedFromReport(publication: Publication): Promise<boolean> {
+  if (!publication.originPublicationId) return false;
+  const reported = await db.publicationQuestion.findFirst({
+    where: { publicationId: publication.originPublicationId, kind: "verify_production", answerKey: "republish" },
+  });
+  return reported !== null;
+}
+
 /**
- * 修正だけの公開（#5715）。本番デプロイの失敗を、mainの先端から直して同じ5工程で出し直す。
+ * 修正だけの公開（#5715）。本番デプロイの失敗か稼働確認の報告を、mainの先端から直して同じ5工程で出し直す。
  * 失敗した公開から始めるとき（`origin`）は、その公開を「修正だけの公開へ引き継いだ」として閉じる
  */
 export async function startHotfixPublication(
   repositoryFullName: string,
   userId: string,
-  input: { instruction: string; origin: Publication | null; answer?: AnswerRecord },
+  input: {
+    instruction: string;
+    origin: Publication | null;
+    answer?: AnswerRecord;
+    /** 稼働確認の「動いていない」から出し直す（#6422）。デプロイは成功しているので、履歴の文言を分ける */
+    reported?: boolean;
+  },
 ): Promise<PublishActionResult> {
   if (!supportsPublishFlow(repositoryFullName) || !(await isPublishFlowEnabled(repositoryFullName))) {
     return refuse("このリポジトリは新方式の公開フローが無効です");
@@ -1063,7 +1122,7 @@ export async function startHotfixPublication(
           data: {
             status: "cancelled",
             activeKey: null,
-            reason: `本番反映に失敗したため、修正だけの公開（${publishBranchName(sequence)}）へ引き継ぎました`,
+            reason: `${input.reported ? "本番で正しく動いていないと報告された" : "本番反映に失敗した"}ため、修正だけの公開（${publishBranchName(sequence)}）へ引き継ぎました`,
             reasonKind: null,
             finishedAt: new Date(),
           },
@@ -1088,7 +1147,8 @@ export async function startHotfixPublication(
     });
     if (!publication) return refuse("この質問は回答済みです");
     if (input.origin) await recordEvent(input.origin.id, "handed_off", `修正だけの公開 ${publication.branch} へ引き継ぎました`);
-    await recordEvent(publication.id, "started", `本番デプロイの失敗を直す公開を開始しました（main ${main.slice(0, 7)}）`);
+    const cause = input.reported ? "本番で正しく動いていない症状" : "本番デプロイの失敗";
+    await recordEvent(publication.id, "started", `${cause}を直す公開を開始しました（main ${main.slice(0, 7)}）`);
     return { ok: true, publicationId: publication.id };
   } catch (error) {
     if ((error as { code?: string }).code === "P2002") return refuse("進行中の公開があります");
@@ -1101,7 +1161,11 @@ async function buildHotfixInstruction(
   ctx: Context,
   input: { sha: string; reason: string; userText: string | null },
 ): Promise<string> {
-  const runs = await fetchDeployRunsForSha(ctx.owner, ctx.repo, input.sha, ctx.token);
+  // ソース配布のアプリはdeploy.ymlを持たないので、Releaseを公開する実行のログを読む（#6426）
+  const runs =
+    getNoDeployRelease(`${ctx.owner}/${ctx.repo}`)?.kind === "source_release"
+      ? await fetchWorkflowRunsForSha(ctx.owner, ctx.repo, SOURCE_PUBLISH_WORKFLOW, input.sha, ctx.token)
+      : await fetchDeployRunsForSha(ctx.owner, ctx.repo, input.sha, ctx.token);
   const failed = [...runs]
     .filter((r) => r.status === "completed" && r.conclusion !== "success")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
@@ -1202,7 +1266,7 @@ export async function answerPublication(
   publicationId: string,
   answer: { questionId: string; choice: string | null; text: string | null; userId: string },
 ): Promise<PublishActionResult> {
-  type Handled = PublishActionResult & { cancel?: AnswerRecord; hotfix?: { instruction: string; record: AnswerRecord }; label?: string };
+  type Handled = PublishActionResult & { cancel?: AnswerRecord; hotfix?: { instruction: string; record: AnswerRecord; reported?: boolean }; label?: string };
   const done = await withLock(publicationId, async (): Promise<Handled> => {
     const publication = await db.publication.findUnique({ where: { id: publicationId } });
     if (!publication || !ACTIVE_STATUSES.includes(publication.status as PublishStatus)) return refuse("回答できる公開がありません");
@@ -1243,13 +1307,14 @@ export async function answerPublication(
             logExcerpt: null,
             userText: result.recovery.text,
             reported: true,
+            manualRelease: getNoDeployRelease(publication.repositoryFullName)?.kind === "user_confirm",
           })
         : await buildHotfixInstruction(ctx, {
             sha: publication.mergeSha ?? publication.headSha ?? publication.frozenSha,
             reason: publication.reason ?? "本番デプロイが失敗しました",
             userText: result.recovery.text,
           });
-      return { ok: true, publicationId, hotfix: { instruction, record: result.record! }, label: result.label };
+      return { ok: true, publicationId, hotfix: { instruction, record: result.record!, reported: result.recovery.reported }, label: result.label };
     }
     return { ok: true, publicationId, cancel: result.cancel ? result.record : undefined, label: result.label };
   });
@@ -1265,6 +1330,7 @@ export async function answerPublication(
       instruction: value.hotfix.instruction,
       origin,
       answer: value.hotfix.record,
+      reported: value.hotfix.reported,
     });
   } else if (value.cancel) {
     result = await cancelPublication(publicationId, value.cancel);

@@ -809,6 +809,10 @@ describe("稼働版の照合が無いrepoの本番反映（#6416）", () => {
     expect(instruction).toContain("利用者が本番で正しく動いていないと報告しました");
     expect(instruction).toContain("利用者が報告した症状: トップが500になる");
     expect(instruction).not.toContain("失敗したジョブ");
+    // デプロイは成功しているので、履歴に「失敗」とは残さない（#6422）
+    expect(world.publication.reason).toContain("本番で正しく動いていないと報告されたため");
+    expect(world.events.join("\n")).toContain("本番で正しく動いていない症状を直す公開を開始しました");
+    expect(world.events.join("\n")).not.toContain("本番デプロイの失敗");
   });
 });
 
@@ -885,6 +889,17 @@ describe("止めない改善（#5745）", () => {
     expect(world.fixes).toHaveLength(2);
     expect(world.fixes[1]).toMatchObject({ status: "queued", userOrdered: true });
     expect(String(world.fixes[1].instruction)).toContain("直す");
+  });
+
+  it.each([
+    ["稼働確認の報告から出し直した公開は、デプロイ失敗の入口を案内しない", [{ publicationId: "p0", kind: "verify_production", answerKey: "republish", answeredAt: new Date() }], "症状をIssueにして直し"],
+    ["デプロイ失敗から出し直した公開は、デプロイ失敗の入口を案内する", [], "もう一度デプロイ失敗から直してください"],
+  ])("修正が作れなかったとき: %s（#6422）", async (_, questions, guide) => {
+    Object.assign(world.publication, { kind: "hotfix", step: "fix", pullRequestNumber: null, originPublicationId: "p0", frozenSha: "frozen" });
+    world.questions = questions;
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "your_turn", reasonKind: "no_resume" });
+    expect(String(world.publication.reason)).toContain(guide);
   });
 
   it("公開後に対応することは、2回目以降を同じIssueへ追記する", async () => {

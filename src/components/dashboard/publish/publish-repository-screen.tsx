@@ -357,7 +357,7 @@ function ActivePublication({
           )
         }
       />
-      {publication.question && <PublishQuestionForm key={publication.question.id} question={publication.question} flow={flow} />}
+      {publication.question && <PublishQuestionForm key={publication.question.id} question={publication.question} flow={flow} repositoryFullName={repositoryFullName} />}
       {(publication.fix.rounds > 0 || publication.fix.costUsd > 0) && (
         <p className="text-muted-foreground">
           自動修正 {publication.fix.rounds}/{publication.fix.maxRounds}回・費用 ${publication.fix.costUsd.toFixed(2)}／$
@@ -558,7 +558,7 @@ function LastPublication({
       {done && <StepBar steps={buildPublishJourney(publication).steps} ariaLabel="公開の工程" testId="publish-steps" />}
       <p className="text-muted-foreground">
         {publication.finishedAt && formatMonthDayTime(publication.finishedAt)}
-        {done ? "・稼働版を確認済み" : publication.reason ? `・${publication.reason.split("\n")[0]}` : ""}
+        {done ? "・本番反映を確認済み" : publication.reason ? `・${publication.reason.split("\n")[0]}` : ""}
       </p>
       {done && pulls.length > 0 && (
         <details>

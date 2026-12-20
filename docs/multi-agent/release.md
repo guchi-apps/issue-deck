@@ -1181,7 +1181,7 @@ main起点の`deploy-recovery/*`ブランチへ取り込む。**`merges`APIは�
 
 1. 画面の「本番公開へ進む（公開承認）」（`POST /api/repositories/release/finalize`の`action=start`・`approvePublish: true`）。**これが唯一の公開承認**（#4666。下の「公開承認」）。押した時点の候補のhead・mainの先端・合格した契約（`buildRcFinalizeContract`）が全て一致するときだけ受け付ける（`decideFinalizeStart`）。要求の時点で段階を`review`→`preparing`へ条件付きで進める
 2. 上げ幅は手動指定（patch/minor/major）か自動判定。**手動指定は要求の時点で版を予約**し、**自動判定はworkflowが差分から判定してバンプしたあと、サーバーが版から上げ幅を逆算して予約**する。予定の版は点線、確定した版は実線で出し、確定前の値を確定済みと混同しない
-3. `finalize-request`（`reusable-release-develop-to-main.yml`の`finalize`ジョブ。`release`ジョブは動かない）が、候補ブランチへ版の書き換え・更新履歴だけの**1コミットを早送りで積む**。最新developの変更は取り込まず、force pushもしない。`version-file`・`version-query`・`bump-command`・`RELEASE_CHANGELOG`/`RELEASE_USAGE`は旧方式と同じ契約で、リポジトリ差異はcallerの設定を読む（`parseFinalizeCallerSupport`）
+3. `finalize-request`（`reusable-release-develop-to-main.yml`の`finalize`ジョブ。`release`ジョブは動かない）が、候補ブランチへ版の書き換え・更新履歴だけの**1コミットを早送りで積む**。最新developの変更は取り込まず、force pushもしない。`version-file`・`version-query`・`bump-command`・`RELEASE_CHANGELOG`/`RELEASE_USAGE`は旧方式と同じ契約で、リポジトリ差異はcallerの設定を読む（`parseFinalizeCallerSupport`）`main`の版が`x.y.z`形式で読めない（版ファイルが無いなど）ときは、版を計算する前に失敗する（#6424。旧方式のbumpと`reusable-release-flow-version.yml`の版上げも同じ）。
 4. 報告（`POST /api/dispatch/release-finalize`）は要求キーと結果の種別だけを信じ、早送り・版ファイルの版・変更ファイルをGitHubから取り直して照合する（`decideFinalizeReport`）。届かなくても画面の読み込みで同じ照合をする
 5. 適用したら、バンプ後のheadを`finalize_bump`のrevisionとして記録し（修正工程へ戻っても候補の履歴が途切れない）、候補PRのdraftを解除する。**バンプ後のheadで最終CI・ビルド（`version-tag-check`を含む）が成功し、再実行が必要な検証が全て合格したとき**だけ段階が`awaiting_approval`へ進む（`decideFinalizeReadiness`）
 6. mainマージは、承認者を開始者とした`until_production`のリリース完了系列（#4480）が既存のPR保護・`release-merge-gate`・必須チェックを通して行う（二度目の本番承認は求めない）。バンプ差分だけで合格・保護を迂回しない
@@ -1549,8 +1549,17 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
   利用者に「本番で動いているか」を聞く**（#6416。質問の種類`verify_production`）。以前は「deploy.ymlに稼働版の照合が
   無いため、稼働確認ができません」とだけ出して`no_resume`で止まり、マージ済みで中止も無いため画面から先へ進めなかった。
   デプロイ成功だけで完了にはしない（#4007・#4673）。詳細は下の「本番復旧」。照合を足すのは各repoのIssueで行う
+- **`deploy.yml`の無いアプリは、登録した確かめ方で本番反映を確かめる**（#6426。`publish-flow/manual-release.ts`）。
+  以前は「deploy.ymlが無いため、稼働確認ができません」で止まった。**登録の無いリポジトリは今も止まる**
+  （ファイルの消し忘れ・消失を完了扱いにしないため）。前の版へ戻す選択肢は出さない
+  - `user_confirm`（kakitori）: mainへのマージの直後に`verify_production`で聞く。質問の画面は実行する端末と
+    コマンドをコピーできる形で出す。「確認した」で完了、「動いていない」は症状を渡して修正だけの公開を作る
+  - `source_release`（pi0w）: `release-artifacts.yml`の成功と、版のタグのReleaseがマージSHAを指して公開されて
+    いることを確かめて完了する（実機への配備は対象外）。候補用の記録`ReleaseProductionCheck`は作らない。
+    404以外のAPI失敗は「未公開」にせず次の巡回でやり直す。直しの指示に添えるログもこの実行から取る
 - **版ファイルの場所と読み方は、developの版上げcallerの`version-file`・`version-query`に従う**（#5919。無ければ
-  `package.json`・`.version`）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・
+  `package.json`・`.version`）。`main`に版ファイルが無い初回公開は`develop`の版をそのまま使い、版上げを起動しない（#6427。
+  版が読めないときは待たずに止める）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・
   前の版の読み取り（`recovery.ts`）が同じ設定を使う。kurashioの`frontend/package.json`のため
 - **切り替えの確認**（`setPublishFlowEnabled`）は、版上げcallerと参照先の本体（#5886）に加えて、`issue-labels.yml`の
   参照タグが`workflows/v57`以上であることを見る（#5919）。古いタグのままだと公開PR（`release/<番号>`）のマージで

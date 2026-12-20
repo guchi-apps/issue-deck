@@ -1,17 +1,55 @@
 "use client";
 
 import { useState } from "react";
+import { Check, Copy } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { PublishFlow } from "@/hooks/use-publish-flow";
+import { getNoDeployRelease } from "@/lib/publish-flow/manual-release";
 import type { PublishQuestionView } from "@/lib/publish-flow/types";
 import { cn } from "@/lib/utils";
+
+/** 利用者が実機へ入れるコマンド（#6426）。選択肢のラベルには書かない（コピーできないため） */
+function ReleaseCommand({ command, host }: { command: string; host: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(command);
+    } catch {
+      // クリップボードが使えない環境ではコピーできていないので成功表示を出さない
+      return;
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1 rounded-md border bg-card px-2 py-1.5">
+      <span className="text-muted-foreground">{host}で実行</span>
+      <code className="block min-w-0 max-w-full whitespace-pre-wrap break-all font-mono select-all">{command}</code>
+      <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={handleCopy}>
+        {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
+        {copied ? "コピーしました" : "コピー"}
+      </Button>
+    </div>
+  );
+}
 
 /**
  * 新方式の公開フローの質問（#5714）。おすすめと理由を1つ添え、選択肢か自由記述で答える。
  * 回答は端末へは送らず、サーバーが次の操作（直し直し・取り込み・中止など）へ読み替える。
  */
-export function PublishQuestionForm({ question, flow }: { question: PublishQuestionView; flow: PublishFlow }) {
+export function PublishQuestionForm({
+  question,
+  flow,
+  repositoryFullName,
+}: {
+  question: PublishQuestionView;
+  flow: PublishFlow;
+  repositoryFullName: string;
+}) {
+  const noDeploy = question.kind === "verify_production" ? getNoDeployRelease(repositoryFullName) : null;
   const [choice, setChoice] = useState<string | null>(null);
   const [text, setText] = useState("");
   const answerable = choice !== null || text.trim() !== "";
@@ -22,6 +60,7 @@ export function PublishQuestionForm({ question, flow }: { question: PublishQuest
       {question.detail && (
         <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-muted-foreground">{question.detail}</p>
       )}
+      {noDeploy?.kind === "user_confirm" && <ReleaseCommand command={noDeploy.command} host={noDeploy.commandHost} />}
       <ul className="flex flex-col gap-1">
         {question.options.map((option) => (
           <li key={option.key}>

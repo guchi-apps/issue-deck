@@ -150,7 +150,7 @@ Worker。保存はDurable ObjectsのSQLiteか、なし）だけを扱う。
 
 ## リリース検証の導入台帳への登録は、立ち上げが自動化しない（#6103）
 
-台帳（`src/lib/release-verification-config.ts`）に無いリポジトリは、初回のリリース候補の統合検証が
+台帳（`src/lib/release-verification-config.ts`）に無いリポジトリは、初回の公開の統合検証が
 「未導入」で失敗する（`guchi-apps/quiz-live#13`）。検証コマンドは雛形を作った後のアプリの`ci.yml`で
 決まるため、立ち上げの時点では登録せず、**初回デプロイ前チェックのIssueの確認項目にする**。
 登録の手順は[release-verification.md](multi-agent/release-verification.md)「新規リポジトリを足すとき」。
@@ -390,6 +390,11 @@ callerを置いてしまえば、初期化Issueも最初から無人実行で回
   `Workflows: Read and write`を持つ。[github-app-permissions.md](github-app-permissions.md)）。
   外れるとここだけが403で落ちる。
 
+**最初の公開から新方式にする**（#6427）。Next.js・Cloudflareの構成は`release-flow-version.yml`も雛形に含め、
+コミットできたら`PublishFlowSetting`を`enabled`で作る（`startsWithPublishFlow`）。初回デプロイ前チェックIssueも
+「公開画面の『公開する』」を案内する。fastapi・静的サイトは版ファイルの形が違うため対象にせず、旧方式の案内のまま
+（[publish-flow-rollout.md](publish-flow-rollout.md)）。
+
 雛形に含めないものは3つ。**アプリ本体の雛形**（`create-next-app`が作るもの。空の
 ディレクトリを前提にするため、初期化Issueが一時ディレクトリで作って取り込む）、
 **アイコンのPNGとテーマカラーの確定**（#2254）、**自動修復系のcaller**（既存の
@@ -425,10 +430,13 @@ callerを置いてしまえば、初期化Issueも最初から無人実行で回
   `develop`→`main`を出すと、`deploy.yml`のtagジョブが`Tag v0.1.0 already exists`で落ちて
   本番デプロイが止まる。**雛形の`version-tag-check.yml`がmain宛PRのCIで先に落とす**ので、
   trainrouteが詰まったのは手写しでこのcallerが無かったから。初回デプロイ前チェックIssueには
-  「リリースPRは`release-develop-to-main.yml`から作る」と書いてある。
+  版が上がる経路（新方式の構成は公開画面の「公開する」、それ以外は`release-develop-to-main.yml`）を書いてある。
   **初期versionを`0.0.0`にする案は採らなかった**——タグが無ければ`version-tag-check`は
   素通りするので、最初のリリースがリリースワークフローを通ることを強制できず、詰まる位置が
   1つずれるだけだった。
+- **新方式で始める構成の`release-develop-to-main.yml`はpushトリガーを持たない**（手動起動のみ）。
+  mainに版ファイルが無いうちに初期化PRの`package.json`で起動すると、旧方式がmain向けPRを作り、
+  初回公開を塞ぐ。
 - **`release-develop-to-main.yml`と`version-tag-check.yml`は`multiAgent`で出し分けない**
   （Next.js系のみ）。どちらもリリース衛生のワークフローでエージェント運用とは関係がなく、
   雛形の`CLAUDE.md`も両方が存在する前提で一覧に載せている。fastapi・静的サイトは

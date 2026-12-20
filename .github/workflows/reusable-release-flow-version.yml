@@ -99,6 +99,11 @@ jobs:
           fi
           git fetch origin main:refs/remotes/origin/main --quiet --force
           MAIN_VERSION="$(git show "origin/main:$VERSION_FILE" | jq -r "$VERSION_QUERY")"
+          # 版を計算する前に止める（#6424）。版ファイルがmainに無いと空のまま続き、`..1`のような版ができる
+          if ! [[ "$MAIN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::mainの版を読めません（$VERSION_FILE の $VERSION_QUERY: '${MAIN_VERSION}'）。版はx.y.z形式が必要です。mainに版ファイルを入れてから公開し直してください"
+            exit 1
+          fi
           echo "main_version=$MAIN_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: コード変更内容からバージョンの上げ幅と更新履歴を判定する

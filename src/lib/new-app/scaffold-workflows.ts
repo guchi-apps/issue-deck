@@ -77,8 +77,29 @@ jobs:
 `;
 }
 
-/** `.github/workflows/release-develop-to-main.yml` */
-export function releaseDevelopToMainCaller(spec: NewAppSpec, tag: string): string {
+/**
+ * `.github/workflows/release-develop-to-main.yml`
+ *
+ * 新方式で始める構成（`publishFlow`）はpushトリガーを持たない。mainに版ファイルが無いうちに
+ * 初期化PRの`package.json`で起動すると、旧方式がmain向けPRを作り、初回公開を塞ぐ。
+ */
+export function releaseDevelopToMainCaller(
+  spec: NewAppSpec,
+  tag: string,
+  { publishFlow = false }: { publishFlow?: boolean } = {},
+): string {
+  const pushNote = publishFlow
+    ? `# このアプリは公開画面の「公開する」（新方式）で公開するため、pushでは起動しない。
+# 旧方式へ戻して使うときは、バンプPRのマージ後にもう一度手動で起動すると develop→main のPRを作る。`
+    : `# バンプPRはCI通過後にdevelopへ自動マージする。バンプPRがdevelopへマージされてバージョンが
+# 変わると、push(develop, paths)で本ワークフローが再度起動し、develop→mainのPRを自動作成する。`;
+  const pushTrigger = publishFlow
+    ? ""
+    : `  push:
+    branches: [develop]
+    paths:
+      - package.json
+`;
   return `name: Release develop to main
 
 # develop→mainのリリース（バージョンbump PR・develop→mainのPR作成）を行う。
@@ -89,8 +110,7 @@ export function releaseDevelopToMainCaller(spec: NewAppSpec, tag: string): strin
 # **このファイルはissue-deckの画面の「新規アプリを立ち上げる」が置いた雛形である**
 # （guchi-apps/issue-deck#2247）。
 #
-# バンプPRはCI通過後にdevelopへ自動マージする。バンプPRがdevelopへマージされてバージョンが
-# 変わると、push(develop, paths)で本ワークフローが再度起動し、develop→mainのPRを自動作成する。
+${pushNote}
 # **develop→mainの実際のマージは自動マージ不可カテゴリに該当するため人間が手動で行う。**
 #
 # バンプPRの作成は人間の確認なしに走るため、scheduleでの自動起動はしない。
@@ -123,11 +143,7 @@ on:
         required: false
         type: string
         default: ""
-  push:
-    branches: [develop]
-    paths:
-      - package.json
-
+${pushTrigger}
 concurrency:
   group: release-develop-to-main
   cancel-in-progress: false
@@ -153,6 +169,66 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
+      id-token: write
+`;
+}
+
+/**
+ * `.github/workflows/release-flow-version.yml`（新方式の公開の版上げ。#6427）。
+ * 中身は配布用の雛形`.github/templates/callers/release-flow-version.yml`と揃える（テストで照合する）
+ */
+export function releaseFlowVersionCaller(_spec: NewAppSpec, tag: string): string {
+  return `name: Release flow version
+
+# 新方式の公開フロー（「公開する」の1回で本番反映まで）の版上げ。issue-deckのサーバーが点検に合格した
+# リリースブランチ（release/<番号>）へ起動し、版ファイル・更新履歴・iOSの版番号だけの1コミットを積む。
+# **本体は guchi-apps/issue-deck にあり、ここはトリガー定義だけの薄いcaller**。
+#
+# **このファイルはissue-deckの画面の「新規アプリを立ち上げる」が置いた雛形である**
+# （guchi-apps/issue-deck#6427）。
+#
+# **次の4つはサーバーとの対応なので変えない**（issue-deckの docs/publish-flow-rollout.md「版上げのcaller」）。
+#   - ファイル名（サーバーがこの名前を develop で起動する）
+#   - run-name（起動した実行をこの名前で引く。呼ばれる側に書いても効かない）
+#   - 入力 branch・expected_sha・bump_kind
+#   - permissions と secrets: inherit
+#
+# **依存はインストールされない**ので、\`npm version\`が呼ぶ\`version\` lifecycleは
+# Node標準モジュールだけで動く必要がある。
+run-name: release-flow-version \${{ inputs.branch }} \${{ inputs.expected_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "対象のリリースブランチ（release/<番号>。issue-deckが指定する）"
+        required: true
+        type: string
+      expected_sha:
+        description: "点検に合格したブランチの先端（issue-deckが指定する）"
+        required: true
+        type: string
+      bump_kind:
+        description: "利用者が選んだ版の上げ方（major/minor/patch）。空なら差分から判定する"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: release-flow-version-\${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    uses: ${reusable("reusable-release-flow-version.yml", tag)}
+    with:
+      branch: \${{ inputs.branch }}
+      expected-sha: \${{ inputs.expected_sha }}
+      bump-kind: \${{ inputs.bump_kind }}
+    secrets: inherit
+    # 呼ばれる側の権限はcallerの付与範囲を超えられない（超えると startup_failure になる）
+    permissions:
+      contents: write
       id-token: write
 `;
 }

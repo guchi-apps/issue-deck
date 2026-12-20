@@ -556,6 +556,19 @@ jobs:
             fi
           fi
 
+          # **版を読めないまま版の計算・PR作成へ進まない**（#6424）。pipefailが無いため、版ファイルが無いと
+          # 空（キーが無ければ`null`）のまま続き、`..1`や`release-main/vnull`のような版ができてしまう。
+          # 何もしないrunや、版を作らないリリース候補の作成（#4495）は止めない
+          SEMVER='^[0-9]+\.[0-9]+\.[0-9]+$'
+          if [ "$NEED_BUMP" = "true" ] && ! [[ "$MAIN_VERSION" =~ $SEMVER ]]; then
+            echo "::error::mainの版を読めません（$VERSION_FILE の $VERSION_QUERY: '${MAIN_VERSION}'）。版はx.y.z形式が必要です。mainに版ファイルを入れてから起動し直してください"
+            exit 1
+          fi
+          if [ "$NEED_MAIN_PR" = "true" ] && ! [[ "$DEV_VERSION" =~ $SEMVER ]]; then
+            echo "::error::developの版を読めません（$VERSION_FILE の $VERSION_QUERY: '${DEV_VERSION}'）。版はx.y.z形式が必要です"
+            exit 1
+          fi
+
           echo "need_bump=$NEED_BUMP" >> "$GITHUB_OUTPUT"
           echo "need_main_pr=$NEED_MAIN_PR" >> "$GITHUB_OUTPUT"
           echo "rebuild_from=${REBUILD_FROM:-}" >> "$GITHUB_OUTPUT"
@@ -1922,6 +1935,11 @@ jobs:
           ALREADY_BUMPED=false
           if [ -n "$REQUEST_VERSION" ] && [ "$HEAD_VERSION" = "$REQUEST_VERSION" ] && [ "$HEAD_VERSION" != "$MAIN_VERSION" ]; then
             ALREADY_BUMPED=true
+          fi
+          # 版を計算する前に止める（#6424）。版ファイルがmainに無いと空のまま続き、`..1`のような版ができる
+          if [ "$ALREADY_BUMPED" != "true" ] && ! [[ "$MAIN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::mainの版を読めません（$VERSION_FILE の $VERSION_QUERY: '${MAIN_VERSION}'）。版はx.y.z形式が必要です。mainに版ファイルを入れてから公開準備をやり直してください"
+            exit 1
           fi
           {
             echo "rc_seq=$RC_SEQ"

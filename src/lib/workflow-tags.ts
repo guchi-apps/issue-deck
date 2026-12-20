@@ -10,7 +10,7 @@
  * ここは文字列解析と比較だけを持つ。
  */
 
-import { PUBLISH_FLOW_REPOSITORIES } from "@/lib/publish-flow/branch";
+import { supportsPublishFlow } from "@/lib/publish-flow/branch";
 
 /** caller が参照している共有ワークフローのタグ（1ファイルぶん） */
 export type WorkflowTagRef = {
@@ -353,8 +353,8 @@ export type RepairWorkflowSpec = {
    * 「設定 › フリート運用 から配れます」と案内する**行き止まりになる（#1960が消したもの）。
    */
   requires: readonly string[];
-  /** 配るリポジトリを一覧で限る場合の`owner/repo`。省略時は限らない */
-  repositories?: readonly string[];
+  /** 配るリポジトリを限る場合の判定（`owner/repo`を渡す）。省略時は限らない */
+  appliesTo?: (fullName: string) => boolean;
   /**
    * 参照タグがこの版以上のリポジトリにだけ配る。省略時は限らない。
    * `propagate-repair-workflows.sh`の`VERSION_MIN_TAG`と同じ値にする
@@ -441,7 +441,7 @@ export const REPAIR_WORKFLOW_SPECS: readonly RepairWorkflowSpec[] = [
     file: "release-flow-version.yml",
     requires: [REPAIR_WORKFLOW_SOURCE, "release-develop-to-main.yml"],
     // 新方式へ切り替えられないリポジトリには版上げを起動する側が無い（#5938）
-    repositories: PUBLISH_FLOW_REPOSITORIES,
+    appliesTo: supportsPublishFlow,
     // 呼び出す本体（reusable-release-flow-version.yml）がv57で入った。古い参照のままでは配布が飛ばすので挙げない
     minTagVersion: 57,
     label: "新方式の公開の版上げ",
@@ -474,7 +474,7 @@ export function missingRepairWorkflows(
   const tagVersion = Math.max(0, ...refs.map((ref) => parseWorkflowTagVersion(ref.uses) ?? 0));
   return REPAIR_WORKFLOW_SPECS.filter(
     (spec) =>
-      (spec.repositories?.includes(fullName) ?? true) &&
+      (spec.appliesTo?.(fullName) ?? true) &&
       tagVersion >= (spec.minTagVersion ?? 0) &&
       spec.requires.every((required) => repairWorkflowRequirementAlternatives(required).some((file) => present.has(file))) &&
       !present.has(spec.file),

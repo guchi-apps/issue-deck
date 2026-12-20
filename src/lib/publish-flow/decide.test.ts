@@ -75,7 +75,7 @@ describe("点検の判定", () => {
 
 describe("版上げ", () => {
   const now = new Date("2026-01-01T01:00:00Z");
-  const base = { headVersion: "1.2.0", mainVersion: "1.2.0", headTagExists: true, requestedAt: null, run: null, now };
+  const base = { headVersion: "1.2.0", mainVersion: "1.2.0", mainVersionFileMissing: false, headTagExists: true, requestedAt: null, run: null, now };
 
   it("mainと同じ版なら起動する", () => {
     expect(decideVersionStep(base)).toEqual({ kind: "dispatch" });
@@ -91,6 +91,17 @@ describe("版上げ", () => {
     expect(decideVersionStep({ ...base, requestedAt })).toEqual({ kind: "wait" });
     expect(decideVersionStep({ ...base, requestedAt, run: { status: "completed", conclusion: "failure" } }).kind).toBe("stop");
     expect(decideVersionStep({ ...base, requestedAt: new Date(now.getTime() - VERSION_RUN_GRACE_MS - 1) }).kind).toBe("stop");
+  });
+
+  it("mainに版ファイルが無い初回公開は、developの版をそのまま使う（#6427）", () => {
+    const first = { ...base, mainVersion: null, mainVersionFileMissing: true, headVersion: "0.1.0", headTagExists: false };
+    expect(decideVersionStep(first)).toEqual({ kind: "already_bumped", version: "0.1.0" });
+    expect(decideVersionStep({ ...first, headTagExists: true }).kind).toBe("stop");
+  });
+
+  it("版が読めないときは待たずに止める", () => {
+    expect(decideVersionStep({ ...base, mainVersion: null }).kind).toBe("stop");
+    expect(decideVersionStep({ ...base, headVersion: null }).kind).toBe("stop");
   });
 
   it("版ファイル・更新履歴・iOSの版番号行だけを許す", () => {
@@ -137,6 +148,20 @@ describe("最終確認と本番反映", () => {
     expect(step({ run: null })).toBe("wait");
     expect(step({ run: { status: "in_progress", conclusion: null } })).toBe("wait");
     expect(step({ run: { ...run, conclusion: "failure" } })).toBe("failed");
+  });
+
+  it("deploy.ymlの無いアプリは、登録した確かめ方に従う（#6426）", () => {
+    const run = { status: "completed", conclusion: "success" };
+    const step = (input: Partial<Parameters<typeof decideDeployStep>[0]>) =>
+      decideDeployStep({ hasDeployWorkflow: false, hasVersionCheckWorkflow: false, run: null, versionCheckPassed: false, ...input }).kind;
+    // 実機へ手で入れるアプリは、実行を待たずに利用者へ聞く
+    expect(step({ noDeploy: "user_confirm" })).toBe("ask_verify");
+    // ソース配布は、実行とReleaseの公開の両方がそろうまで完了にしない
+    expect(step({ noDeploy: "source_release" })).toBe("wait");
+    expect(step({ noDeploy: "source_release", run: { ...run, conclusion: "failure" } })).toBe("failed");
+    expect(step({ noDeploy: "source_release", run, releasePublished: false })).toBe("failed");
+    expect(step({ noDeploy: "source_release", run, releasePublished: true })).toBe("verified");
+    expect(step({ noDeploy: null })).toBe("stop");
   });
 });
 

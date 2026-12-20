@@ -22,6 +22,7 @@ import {
   issueLabelsCaller,
   releaseDevelopToMainCaller,
   syncSecretsCaller,
+  releaseFlowVersionCaller,
   versionTagCheckCaller,
 } from "@/lib/new-app/scaffold-workflows";
 import {
@@ -36,6 +37,7 @@ import {
   publicUrlFor,
   type NewAppSpec,
 } from "@/lib/new-app/spec";
+import { PUBLISH_VERSION_WORKFLOW } from "@/lib/publish-flow/branch";
 
 /** 雛形として作る1ファイル。 */
 export type ScaffoldFile = {
@@ -73,6 +75,14 @@ function isNextKind(spec: NewAppSpec): boolean {
 
 function isCloudflare(spec: NewAppSpec): boolean {
   return spec.target === "cloudflare";
+}
+
+/** 新方式の版上げcallerのパス。立ち上げAPIは、これを置けたら新方式を有効にする */
+export const RELEASE_FLOW_VERSION_CALLER_PATH = `.github/workflows/${PUBLISH_VERSION_WORKFLOW}`;
+
+/** 最初の公開から新方式にする構成か（#6427） */
+export function startsWithPublishFlow(spec: NewAppSpec): boolean {
+  return hasPackageVersion(spec);
 }
 
 /** ルートの`package.json`に`version`を持つ構成か（リリースと版の確認の前提）。 */
@@ -157,12 +167,16 @@ export function buildScaffoldFiles(spec: NewAppSpec, options: ScaffoldOptions): 
   if (tag && (spec.multiAgent || hasPackageVersion(spec))) {
     files.push({
       path: ".github/workflows/release-develop-to-main.yml",
-      content: releaseDevelopToMainCaller(spec, tag),
+      content: releaseDevelopToMainCaller(spec, tag, { publishFlow: startsWithPublishFlow(spec) }),
     });
     files.push({
       path: ".github/workflows/version-tag-check.yml",
       content: versionTagCheckCaller(spec, tag),
     });
+  }
+  // 最初の公開から新方式にする（#6427）。版の設定が既定値で合う構成（ルートの`package.json`）だけに置く
+  if (tag && startsWithPublishFlow(spec)) {
+    files.push({ path: RELEASE_FLOW_VERSION_CALLER_PATH, content: releaseFlowVersionCaller(spec, tag) });
   }
   if (tag) {
     files.push({ path: ".github/workflows/sync-secrets.yml", content: syncSecretsCaller(spec, tag) });
@@ -532,7 +546,7 @@ function changelogModule(): string {
  * 利用者向けの更新履歴。
  *
  * **手で書き足す必要は無い。** develop→mainのリリースフロー
- * （\`.github/workflows/release-develop-to-main.yml\`）が差分から利用者向けの文面を生成し、
+ * （\`.github/workflows/release-flow-version.yml\`）が差分から利用者向けの文面を生成し、
  * バージョンbump時の \`version\` lifecycleスクリプト（\`scripts/version-changelog.mjs\`）が
  * この配列の先頭へ新しいエントリを挿入する。生成された文面はバンプPRの本文にも載るため、
  * 内容の確認はそこで行う。**package.json の scripts に
@@ -716,6 +730,9 @@ npm run build:ci
   // **実際に置いたcallerだけを並べる。** 置いていないファイルを載せると、エージェントが
   // 「あるはずのものが消された」と判断して作り直す（判定は`buildScaffoldFiles`と同じ条件）。
   const workflowList = [
+    ...(startsWithPublishFlow(spec)
+      ? ["- `release-flow-version.yml` … 公開（issue-deckの公開画面の「公開する」）の版上げ。ファイル名を変えないこと"]
+      : []),
     ...(spec.multiAgent
       ? [
           "- `issue-labels.yml` … 進捗の状態遷移をイベント駆動で報告する",

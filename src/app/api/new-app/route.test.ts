@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getCurrentUser = vi.fn();
 const userUpdate = vi.fn();
 const userFindUnique = vi.fn();
+const publishFlowUpsert = vi.fn();
 const repositoryExists = vi.fn();
 const createOrgRepository = vi.fn();
 const setupDevelopBranch = vi.fn();
@@ -42,6 +43,11 @@ vi.mock("@/lib/db", () => ({
       },
       get findUnique() {
         return userFindUnique;
+      },
+    },
+    publishFlowSetting: {
+      get upsert() {
+        return publishFlowUpsert;
       },
     },
   },
@@ -169,6 +175,7 @@ describe("POST /api/new-app", () => {
     });
     userUpdate.mockReset().mockResolvedValue(undefined);
     userFindUnique.mockReset().mockResolvedValue(null);
+    publishFlowUpsert.mockReset().mockResolvedValue(undefined);
     mockedRefresh.mockReset().mockResolvedValue({ accessToken: "new-access" });
 
     repositoryExists.mockReset().mockResolvedValue(false);
@@ -204,6 +211,22 @@ describe("POST /api/new-app", () => {
     const body = await res.json();
     expect(body.created[0]).toMatchObject({ kind: "repository", reference: "guchi-apps/kakei-report" });
     expect(createOrgRepository).toHaveBeenCalledTimes(1);
+  });
+
+  it("版上げcallerを置けたら、新方式の公開を有効にする（#6427）", async () => {
+    await POST(request({ spec: SPEC }));
+
+    expect(publishFlowUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ repositoryFullName: "guchi-apps/kakei-report", enabled: true }) }),
+    );
+  });
+
+  it("雛形をコミットできなければ、新方式は有効にしない", async () => {
+    commitScaffoldFiles.mockRejectedValueOnce(new Error("boom"));
+
+    await POST(request({ spec: SPEC }));
+
+    expect(publishFlowUpsert).not.toHaveBeenCalled();
   });
 
   // #2442: 立ち上げは非冪等なので、途中の401で丸ごと再実行させてはいけない
