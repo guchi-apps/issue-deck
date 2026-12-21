@@ -93,7 +93,7 @@ export const CONFIRMED_OPTION_KEY = "confirmed";
  */
 export function verifyProductionQuestion(input: {
   runUrl: string | null;
-  /** deploy.ymlが無いアプリの文言（`manual-release.ts`）。コマンドは画面が出すので入れない */
+  /** deploy.ymlが無いアプリの文言（`manual-release.ts`） */
   manual?: { question: string; instruction: string; confirmDescription: string };
 }): QuestionDraft {
   const manual = input.manual;
@@ -131,12 +131,12 @@ export function hotfixInstruction(input: {
   userText?: string | null;
   /** デプロイは成功したが、利用者が本番で動いていないと報告した（#6416）。失敗ログは無い */
   reported?: boolean;
-  /** デプロイの無いアプリ（実機へ手で入れる。#6426）への報告 */
+  /** デプロイの無いアプリ（実機で確かめる。#6426）への報告 */
   manualRelease?: boolean;
 }): string {
   return [
     input.reported && input.manualRelease
-      ? "mainへマージした版を利用者が実機に入れて確かめたところ、正しく動いていないと報告しました。このアプリに本番デプロイはありません。報告された症状の原因を直してください。直すのは原因だけにし、他の変更は入れないでください。"
+      ? "mainへマージした版を利用者が実機で確かめたところ、正しく動いていないと報告しました。このアプリに本番デプロイはありません。報告された症状の原因を直してください。直すのは原因だけにし、他の変更は入れないでください。"
       : input.reported
       ? "本番デプロイは成功しましたが、利用者が本番で正しく動いていないと報告しました。報告された症状の原因を直してください。直すのは原因だけにし、他の変更は入れないでください。"
       : "本番デプロイ（または稼働確認）が失敗しました。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。",
