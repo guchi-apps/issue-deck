@@ -357,7 +357,7 @@ function ActivePublication({
           )
         }
       />
-      {publication.question && <PublishQuestionForm key={publication.question.id} question={publication.question} flow={flow} repositoryFullName={repositoryFullName} />}
+      {publication.question && <PublishQuestionForm key={publication.question.id} question={publication.question} flow={flow} />}
       {(publication.fix.rounds > 0 || publication.fix.costUsd > 0) && (
         <p className="text-muted-foreground">
           自動修正 {publication.fix.rounds}/{publication.fix.maxRounds}回・費用 ${publication.fix.costUsd.toFixed(2)}／$

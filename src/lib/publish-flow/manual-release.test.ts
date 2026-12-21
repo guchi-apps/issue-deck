@@ -19,6 +19,8 @@ describe("deploy.ymlの無いアプリの公開（#6426）", () => {
     const question = verifyProductionQuestion({ runUrl: null, manual });
     expect(question.question).toContain("iPhone");
     expect(question.question + question.detail).not.toContain("デプロイ");
+    expect(question.detail).toContain("TestFlight");
+    expect(question.detail).not.toContain("install-on-iphone");
     const instruction = hotfixInstruction({
       reason: "動いていません",
       runUrl: null,
