@@ -93,7 +93,7 @@ describe("DeepSeekへの振り分け（callClaudeMessages）", () => {
 
     const [url, init] = sentTo(fetchMock)[0];
     expect(url).toBe("https://api.anthropic.com/v1/messages");
-    expect(JSON.parse(String(init?.body)).model).toBe("claude-sonnet-5-5");
+    expect(JSON.parse(String(init?.body)).model).toBe("claude-sonnet-5-6");
   });
 
   it("キーが未登録ならClaudeへ戻さず失敗する", async () => {

@@ -80,7 +80,7 @@ describe("pickReleaseReviewTargetHost", () => {
 describe("resolveReleaseReviewAssignee（本番レビューの担当設定 #5721）", () => {
   it("担当を明示したら、アプリ内AIの設定より優先する", () => {
     expect(
-      resolveReleaseReviewAssignee({ appAiModelReasoning: "claude-opus-5-5", releaseReviewAgent: "codex", releaseReviewCodexModel: "gpt-6.2-sol" }),
+      resolveReleaseReviewAssignee({ appAiModelReasoning: "claude-opus-5-6", releaseReviewAgent: "codex", releaseReviewCodexModel: "gpt-6.2-sol" }),
     ).toMatchObject({ agent: "codex", codexModel: "gpt-6.2-sol", claudeModel: null });
     expect(
       resolveReleaseReviewAssignee({ appAiModelReasoning: "gpt-6.2-sol", releaseReviewAgent: "claude", releaseReviewClaudeModel: "opus" }),

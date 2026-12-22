@@ -145,7 +145,7 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
   const workflowCodexModel = settings.workflowCodexModel ?? "auto";
   const workflowCodexReasoningEffort = settings.workflowCodexReasoningEffort ?? "default";
   // ローカルのモデルは「実装を開始」で都度選ぶ（既定はおまかせ）。ダイアログを通らない起動の予備値だけ固定で示す
-  const localClaudeNote = `候補: Sonnet 5.5 / Opus 5.5 / Fable 5.2。ダイアログを経由しない起動は ${describeClaudeModel("sonnet")} にフォールバックします。`;
+  const localClaudeNote = `候補: Sonnet 5.6 / Opus 5.6 / Fable 5.2。ダイアログを経由しない起動は ${describeClaudeModel("sonnet")} にフォールバックします。`;
   const localCodexNote = `候補: GPT-6.2 Astra / GPT-6.2 Sol / GPT-6.1 Terra / GPT-6 Luna。ダイアログを経由しない起動は ${describeCodexModel(CODEX_MODEL_DEFAULT)} にフォールバックします。`;
   // 推論の機能はどれもDeepSeekへ送らない（#6298）ので、実際に動くClaudeの既定モデルを表示する
   const reasoningIsDeepSeek = appAiProvider(settings.appAiModelReasoning) === "deepseek";

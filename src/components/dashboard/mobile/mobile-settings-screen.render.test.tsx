@@ -92,7 +92,7 @@ function renderScreen() {
       claudeLocalModel="sonnet"
       codexModel="auto"
       appAiModel="claude-haiku-5-5"
-      appAiModelReasoning="claude-sonnet-5-5"
+      appAiModelReasoning="claude-sonnet-5-6"
       modelPickEngine="app-ai"
       dispatchConcurrency={2}
       repositories={repositories}
@@ -178,7 +178,7 @@ describe("MobileSettingsScreen", () => {
         claudeLocalModel="sonnet"
         codexModel="auto"
         appAiModel="claude-haiku-5-5"
-        appAiModelReasoning="claude-sonnet-5-5"
+        appAiModelReasoning="claude-sonnet-5-6"
         modelPickEngine="app-ai"
         dispatchConcurrency={2}
         repositories={repositories}

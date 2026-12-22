@@ -8,7 +8,7 @@ describe("resolveReleaseReviewAssignee", () => {
   });
 
   it("推論用モデルがOpusならopusで実行する", () => {
-    expect(resolveReleaseReviewAssignee({ appAiModelReasoning: "claude-opus-5-5" })).toMatchObject({
+    expect(resolveReleaseReviewAssignee({ appAiModelReasoning: "claude-opus-5-6" })).toMatchObject({
       agent: "claude",
       claudeModel: "opus",
     });

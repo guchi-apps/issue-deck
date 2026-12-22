@@ -124,7 +124,7 @@ function renderDialog() {
       claudeLocalModel="sonnet"
       codexModel="auto"
       appAiModel="claude-haiku-5-5"
-      appAiModelReasoning="claude-sonnet-5-5"
+      appAiModelReasoning="claude-sonnet-5-6"
       modelPickEngine="app-ai"
       dispatchConcurrency={2}
       repositories={repositories}
@@ -305,7 +305,7 @@ describe("SettingsDialog", () => {
       dispatchFailoverEnabled: true,
       dispatchFailoverThresholdPercent: 90,
       appAiModel: "claude-haiku-5-5",
-      appAiModelReasoning: "claude-sonnet-5-5",
+      appAiModelReasoning: "claude-sonnet-5-6",
       modelPickEngine: "app-ai",
       dispatchConcurrency: 2,
       // 実行の区分は既定エージェントを送るので、保存後はプロバイダーに追従しない個別設定になる（#4108）
@@ -365,7 +365,7 @@ describe("SettingsDialog", () => {
       <SettingsDialog
         open onOpenChange={() => {}} currentUser={{ login: "octocat", name: "Octo Cat", image: null }}
         autoRetryLimit={2} claudeModel="sonnet" claudeModelAssist="haiku" claudeLocalModel="sonnet"
-        codexModel="auto" appAiModel="claude-haiku-5-5" appAiModelReasoning="claude-sonnet-5-5"
+        codexModel="auto" appAiModel="claude-haiku-5-5" appAiModelReasoning="claude-sonnet-5-6"
         modelPickEngine="app-ai" dispatchConcurrency={2} repositories={repositories}
         onSetRepositoryHidden={onSetRepositoryHidden} onSetRepositoriesHidden={onSetRepositoriesHidden}
         onSetRepositoryIssueCreationExcluded={onSetRepositoryIssueCreationExcluded}
@@ -387,7 +387,7 @@ describe("SettingsDialog", () => {
 
     // AI・モデル側に未保存変更を作る。
     const appAi = screen.getByLabelText("要約・検索・文章整理");
-    fireEvent.change(appAi, { target: { value: "claude-sonnet-5-5" } });
+    fireEvent.change(appAi, { target: { value: "claude-sonnet-5-6" } });
 
     // 実行区分だけを保存する。
     fireEvent.click(screen.getByRole("button", { name: /^実行$/ }));
