@@ -3284,7 +3284,9 @@ export function POST(request: NextRequest) {
   終了の報告が届かなかった実行は開始から60分で失効させる。
 - **リリースの進捗を出す経路は2本ある。リポジトリ1件の詳細と、全リポジトリ横断のサマリ。**
   詳細は`GET /api/repositories/release`（`hooks/use-release-status.ts`）で、**モバイルの
-  リリースシートだけ**が使う（#1614でPCヘッダーのロケットを外したため）。1回でGitHub APIを
+  リリースシートだけ**が使う（#1614でPCヘッダーのロケットを外したため。シートは一覧の左上の
+  リポジトリアイコンから開く。#6446で、リポジトリ名の幅を空けるためにヘッダー右側のロケットと
+  使用量メーターを外した）。1回でGitHub APIを
   7〜8回消費するため、開いている間だけポーリングする。横断のサマリは
   `GET /api/repositories/release-pending-merges`
   （`hooks/use-repository-release-statuses.ts`）で、通知ベル（後述。PC・スマホとも

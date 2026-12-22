@@ -726,7 +726,7 @@ pushトリガーは当然`develop`のものになる。**ジョブが対象コ�
 
 ### 「リリース」画面（スマホ）にも同じ案内を出す（#3579）
 
-ブランチ画面だけでなく、リポジトリのロケットボタンから開く「リリース」画面
+ブランチ画面だけでなく、リポジトリ別一覧の左上のリポジトリアイコンから開く「リリース」画面
 （`MobileReleaseSheet`・`ReleaseProgress`）にも`aide-ios`向けの案内を出す。文言・コマンドは
 [`components/dashboard/device-build-instructions.tsx`](../../src/components/dashboard/device-build-instructions.tsx)
 へ切り出し、ブランチ画面・リリース画面の両方がこれを参照する（1箇所を直せば両方に効く）。
@@ -737,7 +737,8 @@ pushトリガーは当然`develop`のものになる。**ジョブが対象コ�
   実機確認後に作成・マージを一度に行う。そのため`ReleaseProgress`はこの段を「PR作成中」の
   スピナーではなく「Macでのビルド待ち」という注記に差し替え、`useReleaseStatus`のポーリングも
   この段を進行中とみなさない（`isDeviceBuild`を渡す）
-- **シートを開くロケットボタン（`mobile-repo-issues-screen.tsx`）も同じ理由で直す。**
+- **シートを開くリポジトリアイコン（`mobile-repo-issues-screen.tsx`。#6446まではロケットボタン）の
+  状況の印も同じ理由で直す。**
   `summarizeReleaseButtonStatus`は素の`release_pending`を`progressing`（回転アニメーション）に
   畳むため、`isDeviceBuild`を渡して`idle`へ落とす。`release-pending-merges/route.ts`
   （通知・他画面のバッジの元）は元々この段を`releasePending: false`で除外しており、影響しない

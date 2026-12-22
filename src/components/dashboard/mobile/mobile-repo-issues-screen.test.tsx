@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MobileRepoIssuesScreen } from "@/components/dashboard/mobile/mobile-repo-issues-screen";
@@ -20,6 +20,14 @@ vi.mock("@/hooks/use-release-status", () => ({
     triggerRelease: vi.fn(),
     isTriggering: false,
   }),
+}));
+
+// ヘッダーの構成だけを確かめるので、シートとメーターは中身を差し替える
+vi.mock("@/components/dashboard/mobile/mobile-release-sheet", () => ({
+  MobileReleaseSheet: ({ open }: { open: boolean }) => (open ? <div data-testid="release-sheet" /> : null),
+}));
+vi.mock("@/components/dashboard/claude-usage-gauge", () => ({
+  ClaudeUsageGauge: () => <div data-testid="usage-gauge" />,
 }));
 
 const REPOSITORY: ConnectedRepository = {
@@ -106,5 +114,20 @@ describe("MobileRepoIssuesScreen のビュー件数（#1689）", () => {
     // ヘッダーの件数（＝一覧に並ぶ件数）とビュー選択ボタンの件数が揃っていること
     expect(screen.getByText("Public・すべてのIssue・2件")).toBeTruthy();
     expect(screen.getByRole("button", { name: /すべてのIssue/ }).textContent).toContain("2");
+  });
+});
+
+describe("MobileRepoIssuesScreen のヘッダー（#6446）", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("使用量メーターを出さず、リポジトリアイコンからリリースシートを開く", () => {
+    renderScreen([]);
+
+    expect(screen.queryByTestId("usage-gauge")).toBeNull();
+    expect(screen.queryByTestId("release-sheet")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "リリース（状況を読み込み中）" }));
+    expect(screen.getByTestId("release-sheet")).toBeTruthy();
   });
 });

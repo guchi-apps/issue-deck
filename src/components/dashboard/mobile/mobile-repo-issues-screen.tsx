@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CircleAlert, FolderGit2, Rocket } from "lucide-react";
+import { CircleAlert, FolderGit2 } from "lucide-react";
 
 import type { MobileIssueLocalFilters } from "@/components/dashboard/mobile/mobile-issue-filter-sheet";
 import { MobileIssueListScreen } from "@/components/dashboard/mobile/mobile-issue-list-screen";
@@ -232,26 +232,25 @@ export function MobileRepoIssuesScreen({
       reservedIssueCount={nightlyRunQueued?.size ?? 0}
       title={repository.name}
       meta={repository.private ? "Private" : "Public"}
+      /* リポジトリ名を読める幅を空けるため、右側にはロケットと使用量メーターを置かない（#6446）。
+         リリースシートは左のリポジトリアイコンから開き、状況の印もアイコンに付ける */
       icon={
-        <span
-          className="flex size-9 shrink-0 items-center justify-center rounded"
-          style={{ backgroundColor: `${color}20`, color }}
-        >
-          <FolderGit2 className="size-4" />
-        </span>
-      }
-      onBack={onBack}
-      headerActions={
         <button
           type="button"
           onClick={() => setReleaseSheetOpen(true)}
+          // 見た目は36pxのまま、タップできる範囲だけ44pxへ広げる
           className={cn(
-            "relative flex size-11 items-center justify-center rounded-md border",
-            releaseButtonStatus === "progressing" && "border-sky-500 text-sky-600 dark:text-sky-500",
-            releaseButtonStatus === "action_required" &&
-              "border-amber-500 text-amber-600 dark:text-amber-500",
-            releaseButtonStatus === "error" && "border-red-500 text-red-600 dark:text-red-500",
+            "relative flex size-9 shrink-0 items-center justify-center rounded-md border before:absolute before:-inset-1",
+            releaseButtonStatus === "progressing" && "border-sky-500",
+            releaseButtonStatus === "action_required" && "border-amber-500",
+            releaseButtonStatus === "error" && "border-red-500",
           )}
+          style={{
+            backgroundColor: `${color}20`,
+            color,
+            // 状況の色（クラス）を出すときは、リポジトリ色の枠線を外す
+            borderColor: releaseButtonStatus === "idle" ? color : undefined,
+          }}
           title={releaseButtonLabel}
           aria-label={releaseButtonLabel}
         >
@@ -269,7 +268,7 @@ export function MobileRepoIssuesScreen({
           {releaseButtonStatus === "progressing" && (
             <svg
               aria-hidden="true"
-              className="absolute inset-0 block size-full animate-[border-trace_1.4s_linear_infinite]"
+              className="absolute inset-0 block size-full animate-[border-trace_1.4s_linear_infinite] text-sky-500"
               viewBox="0 0 100 100"
             >
               <rect
@@ -280,7 +279,7 @@ export function MobileRepoIssuesScreen({
                 rx="14"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="4"
+                strokeWidth="6"
                 strokeLinecap="round"
                 pathLength="100"
                 strokeDasharray="20 80"
@@ -292,9 +291,11 @@ export function MobileRepoIssuesScreen({
               <CircleAlert className="size-2.5" />
             </span>
           )}
-          <Rocket className="size-4" />
+          <FolderGit2 className="size-4" />
         </button>
       }
+      onBack={onBack}
+      showUsageGauge={false}
       issues={displayedIssues}
       navCounts={navCounts}
       prerequisiteReadiness={prerequisiteReadiness}
