@@ -1555,11 +1555,13 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
   以前は「deploy.ymlが無いため、稼働確認ができません」で止まった。**登録の無いリポジトリは今も止まる**
   （ファイルの消し忘れ・消失を完了扱いにしないため）。前の版へ戻す選択肢は出さない
   - どのアプリも、マージSHAでの登録した`workflow`の成功と、版のタグ`v<版>`のReleaseがマージSHAを指して
-    公開されていることを確かめて完了する。利用者には稼働を聞かず、候補用の記録`ReleaseProductionCheck`は作らない。
+    公開されていることを確かめて完了する。利用者には稼働を聞かず（下のkakitoriの移行中の質問を除く）、候補用の記録`ReleaseProductionCheck`は作らない。
     404以外のAPI失敗は「未公開」にせず次の巡回でやり直す。「自動で直して再公開」の指示に添えるログもこの実行から取る
   - kakitori（#6447）: `ios-testflight.yml`。mainへのpushでTestFlightへ配布し、配布できた版にだけReleaseを作る
     （guchi-apps/kakitori#98）。実機の確認はリリース履歴の画面で版ごとに記録する（guchi-apps/kakitori#92）。
-    以前の`verify_production`の質問が開いたままの公開は、次の巡回で質問を閉じて先へ進む
+    以前の`verify_production`の質問が開いたままの公開は、実行が成功してReleaseがあれば、次の巡回で質問を閉じて
+    完了する。実行が成功してもReleaseが無ければ、質問を文面を変えずに残し、利用者の「確認した」で完了する
+    （#6455）。実行中・失敗なら質問を閉じ、登録した確かめ方に従う
   - pi0w: `release-artifacts.yml`（実機への配備は対象外）
 - **版ファイルの場所と読み方は、developの版上げcallerの`version-file`・`version-query`に従う**（#5919。無ければ
   `package.json`・`.version`）。`main`に版ファイルが無い初回公開は`develop`の版をそのまま使い、版上げを起動しない（#6427。

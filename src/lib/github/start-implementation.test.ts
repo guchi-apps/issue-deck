@@ -59,13 +59,13 @@ describe("startImplementationLabelsToRemove", () => {
 });
 
 describe("planRequiredDefaultForLabels", () => {
-  it("新機能・改善・デザインの種別では計画を既定でONにする（#1317）", () => {
-    expect(planRequiredDefaultForLabels(["50.feature"])).toBe(true);
-    expect(planRequiredDefaultForLabels(["51.improvement"])).toBe(true);
+  it("デザインの種別では計画を既定でONにする（#6458）", () => {
     expect(planRequiredDefaultForLabels(["62.design"])).toBe(true);
   });
 
-  it("バグ修正・軽微な修正・文書整理の種別では計画を既定でOFFにする（#1317）", () => {
+  it("デザイン以外の種別では計画を既定でOFFにする（#1317・#6458）", () => {
+    expect(planRequiredDefaultForLabels(["50.feature"])).toBe(false);
+    expect(planRequiredDefaultForLabels(["51.improvement"])).toBe(false);
     expect(planRequiredDefaultForLabels(["30.bug"])).toBe(false);
     expect(planRequiredDefaultForLabels(["60.chore"])).toBe(false);
     expect(planRequiredDefaultForLabels(["65.docs"])).toBe(false);
@@ -142,8 +142,8 @@ describe("startImplementationOptionsFromLabels", () => {
     });
   });
 
-  it("21.plan-requiredが未付与でも、新機能のIssueなら計画にチェックを入れて開く（#1317）", () => {
-    expect(startImplementationOptionsFromLabels(makeLabels(["50.feature"]))).toEqual({
+  it("21.plan-requiredが未付与でも、デザインのIssueなら計画にチェックを入れて開く（#1317）", () => {
+    expect(startImplementationOptionsFromLabels(makeLabels(["62.design"]))).toEqual({
       ...START_IMPLEMENTATION_DEFAULT_OPTIONS,
       planRequired: true,
     });
@@ -175,10 +175,7 @@ describe("startImplementationOptionsFromLabels", () => {
   it("デザイン以外の種別ではアーティファクトにチェックを入れない（#1956）", () => {
     expect(
       startImplementationOptionsFromLabels(makeLabels(["51.improvement"]), [ARTIFACT_REQUIRED_LABEL]),
-    ).toEqual({
-      ...START_IMPLEMENTATION_DEFAULT_OPTIONS,
-      planRequired: true,
-    });
+    ).toEqual(START_IMPLEMENTATION_DEFAULT_OPTIONS);
   });
 
   // 25.artifact-requiredを配っていないリポジトリで、押した覚えのないラベルを作らせない（#1956）

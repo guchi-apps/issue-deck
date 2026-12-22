@@ -51,7 +51,7 @@ describe("selectReleaseJobRows", () => {
       title: "issue-deck 公開 #31",
       stage: "全体レビュー",
       agent: "claude",
-      assignee: "Claude Opus 5.5",
+      assignee: "Claude Opus 5.6",
       host: "subpc",
       since: "2026-12-02T00:01:00.000Z",
     });
@@ -76,7 +76,7 @@ describe("selectReleaseJobRows", () => {
       active: [],
       fixJobs: { "job-1": { mode: "merge", releaseLabel: "公開 #31" } },
     });
-    expect(row).toMatchObject({ stage: "mainの取り込み", assignee: "Claude Opus 5.5" });
+    expect(row).toMatchObject({ stage: "mainの取り込み", assignee: "Claude Opus 5.6" });
   });
 
   it("公開の記録が引けないジョブもPR番号で出す", () => {

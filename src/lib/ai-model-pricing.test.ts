@@ -21,6 +21,11 @@ describe("resolveModelRate", () => {
     expect(resolveModelRate("claude-sonnet-5-5")).toEqual({ input: 2.0, output: 10.0, cacheRead: 0.1 });
   });
 
+  it("Opus 5.6・Sonnet 5.6は旧世代の単価に前方一致しない（#6457）", () => {
+    expect(resolveModelRate("claude-opus-5-6")).toEqual({ input: 4.0, output: 20.0, cacheRead: 0.2 });
+    expect(resolveModelRate("claude-sonnet-5-6")).toEqual({ input: 2.0, output: 10.0, cacheRead: 0.1 });
+  });
+
   it("最新世代の単価を返す", () => {
     expect(resolveModelRate("claude-fable-5-2")).toEqual({ input: 8.0, output: 40.0, cacheRead: 0.2 });
     expect(resolveModelRate("claude-haiku-5-5")).toEqual({ input: 0.1, output: 0.5, cacheRead: 0.01 });

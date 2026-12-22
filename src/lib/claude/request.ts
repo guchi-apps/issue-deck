@@ -145,6 +145,16 @@ const REASONING_FEATURES = new Set<ClaudeApiFeature>([
   "ios_widget_preview",
 ]);
 
+/**
+ * 推論側の機能の`output_config`に`effort`を足す。Opus・Sonnet 5.6は既定が`medium`で、指定しないと
+ * 思考が浅くなる（#6457）。呼び出し元が`effort`を指定していればそちらを優先する
+ */
+function withReasoningEffort(feature: ClaudeApiFeature, body: Record<string, unknown>): Record<string, unknown> {
+  if (!REASONING_FEATURES.has(feature)) return body;
+  const outputConfig = body.output_config as Record<string, unknown> | undefined;
+  return { ...body, output_config: { effort: "high", ...outputConfig } };
+}
+
 /** 保存済みの設定から、その機能に選ばれているモデル（GPT系もそのまま）を読む */
 async function getSelectedAppAiModel(feature: ClaudeApiFeature): Promise<AppAiModel> {
   const reasoning = REASONING_FEATURES.has(feature);
@@ -260,7 +270,7 @@ export async function callClaudeMessages<T extends ClaudeMessagesResponse = Clau
       },
       body: JSON.stringify({
         ...(model.startsWith("claude-haiku-5-5") ? { thinking: { type: "disabled" } } : {}),
-        ...options.body,
+        ...withReasoningEffort(options.feature, options.body),
         ...(system === undefined ? {} : { system }),
         model,
       }),

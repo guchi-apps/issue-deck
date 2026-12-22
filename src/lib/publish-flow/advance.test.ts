@@ -1100,13 +1100,25 @@ describe("kakitoriの公開はTestFlightへの配布とReleaseで完了する（
     world.releasePublished = false;
     await advancePublication("p1");
     expect(world.questions).toHaveLength(1);
-    expect(world.questions[0]).toMatchObject({ kind: "verify_production", answeredAt: null });
-    expect(world.publication.status).toBe("your_turn");
+    // 以前の案内（TestFlightでの確かめ方）をdeploy.yml向けの汎用文へ書き換えない（#6455）
+    expect(world.questions[0]).toMatchObject({ kind: "verify_production", answeredAt: null, question: "確かめてください" });
+    expect(world.publication).toMatchObject({ status: "your_turn", reason: "確かめてください" });
 
     Object.assign(world.questions[0], { answeredAt: new Date(), answerKey: "confirmed" });
     world.publication.status = "running";
     await advancePublication("p1");
     expect(world.publication.status).toBe("done");
+  });
+
+  it("開いた稼働確認に「動いていない」と答えても、直し方の指示に本番デプロイの成功を書かない（#6455）", async () => {
+    world.publication.status = "your_turn";
+    world.questions.push({ id: "q1", publicationId: "p1", kind: "verify_production", headSha: "mergesha", answeredAt: null, answerKey: null, question: "確かめてください", options: [{ key: "confirmed", label: "確認した" }, { key: "republish", label: "動いていない" }] });
+    world.deploy = success;
+    const result = await answerPublication("p1", { questionId: "q1", choice: "republish", text: "文字が入らない", userId: "u1" });
+    expect(result.ok).toBe(true);
+    const instruction = String(world.fixes.at(-1)!.instruction);
+    expect(instruction).toContain("このアプリに本番デプロイはありません");
+    expect(instruction).not.toContain("本番デプロイは成功");
   });
 
   it("配布が失敗したら完了にせず、直し方の指示へios-testflight.ymlの失敗ログを渡す", async () => {

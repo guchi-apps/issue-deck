@@ -166,7 +166,7 @@ describe("ManualStepSessionPanel（#2771）", () => {
 
   it("選んだモデルを手作業セッションの起動要求へ渡す", async () => {
     render(<ManualStepSessionPanel issue={issue} dispatch={makeDispatch()} />);
-    fireEvent.click(screen.getByRole("radio", { name: /Opus 5.5/, checked: false }));
+    fireEvent.click(screen.getByRole("radio", { name: /Opus 5.6/, checked: false }));
     fireEvent.click(screen.getByRole("button", { name: START_BUTTON }));
 
     await waitFor(() =>

@@ -41,7 +41,7 @@ beforeEach(() => {
     claudeLocalModel: update.claudeLocalModel ?? "sonnet",
     codexModel: update.codexModel ?? "auto",
     appAiModel: update.appAiModel ?? "claude-haiku-5-5",
-    appAiModelReasoning: update.appAiModelReasoning ?? "claude-sonnet-5-5",
+    appAiModelReasoning: update.appAiModelReasoning ?? "claude-sonnet-5-6",
     modelPickEngine: update.modelPickEngine ?? "app-ai",
   }));
 });
@@ -67,7 +67,7 @@ describe("GET", () => {
       claudeLocalModel: "sonnet",
       codexModel: "gpt-6.1-terra",
       appAiModel: "claude-haiku-5-5",
-      appAiModelReasoning: "claude-sonnet-5-5",
+      appAiModelReasoning: "claude-sonnet-5-6",
       modelPickEngine: "app-ai",
       defaultDispatchAgent: "claude",
       planReviewAgentForClaude: "codex",
@@ -88,8 +88,8 @@ describe("GET", () => {
       claudeModelAssist: "sonnet",
       claudeLocalModel: "opus",
       codexModel: "gpt-6.1-terra",
-      appAiModel: "claude-sonnet-5-5",
-      appAiModelReasoning: "claude-opus-5-5",
+      appAiModel: "claude-sonnet-5-6",
+      appAiModelReasoning: "claude-opus-5-6",
     });
     await expect((await GET()).json()).resolves.toEqual({
       claudeDispatchPauseReason: null,
@@ -101,8 +101,8 @@ describe("GET", () => {
       claudeModelAssist: "sonnet",
       claudeLocalModel: "opus",
       codexModel: "gpt-6.1-terra",
-      appAiModel: "claude-sonnet-5-5",
-      appAiModelReasoning: "claude-opus-5-5",
+      appAiModel: "claude-sonnet-5-6",
+      appAiModelReasoning: "claude-opus-5-6",
       modelPickEngine: "app-ai",
       defaultDispatchAgent: "claude",
       planReviewAgentForClaude: "codex",
@@ -148,8 +148,8 @@ describe("PATCH", () => {
         planReviewAgentForCodex: "claude",
         planReviewClaudeModel: "opus",
         planReviewCodexModel: "gpt-6.2-sol",
-        appAiModel: "claude-opus-5-5",
-        appAiModelReasoning: "claude-sonnet-5-5",
+        appAiModel: "claude-opus-5-6",
+        appAiModelReasoning: "claude-sonnet-5-6",
       }),
     );
 
@@ -165,8 +165,8 @@ describe("PATCH", () => {
           planReviewAgentForCodex: "claude",
           planReviewClaudeModel: "opus",
           planReviewCodexModel: "gpt-6.2-sol",
-          appAiModel: "claude-opus-5-5",
-          appAiModelReasoning: "claude-sonnet-5-5",
+          appAiModel: "claude-opus-5-6",
+          appAiModelReasoning: "claude-sonnet-5-6",
         },
       }),
     );

@@ -54,7 +54,7 @@ describe("resolveExecutionFlows", () => {
     const codex = flows.find((flow) => flow.name === "通常実装・セッション継続（Codex）");
 
     expect(claude?.model).toBe("おまかせ（実装開始時に判定）");
-    expect(claude?.note).toContain("Sonnet 5.5 にフォールバック");
+    expect(claude?.note).toContain("Sonnet 5.6 にフォールバック");
     expect(codex?.note).toContain("GPT-6.1 Terra にフォールバック");
   });
 });
@@ -79,7 +79,7 @@ describe("アプリ内AIの実行基盤表示（#4143）", () => {
   });
 
   it("Claude系はAnthropic API", () => {
-    const flows = resolveExecutionFlows({ ...settings, appAiModelReasoning: "claude-sonnet-5-5" });
+    const flows = resolveExecutionFlows({ ...settings, appAiModelReasoning: "claude-sonnet-5-6" });
     expect(find(flows, "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図").agent).toBe("Anthropic API");
   });
 
@@ -101,7 +101,7 @@ describe("resolveProviderFlowRows", () => {
     planReviewAgentForClaude: "claude",
     planReviewAgentForCodex: "claude",
     appAiModel: "claude-haiku-5-5",
-    appAiModelReasoning: "claude-sonnet-5-5",
+    appAiModelReasoning: "claude-sonnet-5-6",
     modelPickEngine: "app-ai",
   } as const;
   const steps = ["計画", "実装", "計画レビュー", "PRレビュー", "レビュー修復", "アプリ内AI", "判定"];
@@ -136,7 +136,7 @@ describe("resolveProviderFlowRows", () => {
     const planReview = rows.find((row) => row.step === "計画レビュー")!.entries;
     expect(planReview).toHaveLength(2);
     expect(planReview.find((entry) => entry.label.includes("Codex CLIの計画"))).toEqual(
-      expect.objectContaining({ agent: "Claude Code", model: "Opus 5.5", binding: "override" }),
+      expect.objectContaining({ agent: "Claude Code", model: "Opus 5.6", binding: "override" }),
     );
     expect(planReview.find((entry) => entry.label.includes("Claude Codeの計画"))).toEqual(
       expect.objectContaining({ agent: "Codex CLI", binding: "opposite" }),

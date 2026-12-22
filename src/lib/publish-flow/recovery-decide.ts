@@ -128,7 +128,9 @@ export function hotfixInstruction(input: {
   noDeploy?: boolean;
 }): string {
   return [
-    input.reported
+    input.reported && input.noDeploy
+      ? "mainへマージした版を利用者が確かめたところ、正しく動いていないと報告しました。このアプリに本番デプロイはありません。報告された症状の原因を直してください。直すのは原因だけにし、他の変更は入れないでください。"
+      : input.reported
       ? "本番デプロイは成功しましたが、利用者が本番で正しく動いていないと報告しました。報告された症状の原因を直してください。直すのは原因だけにし、他の変更は入れないでください。"
       : input.noDeploy
         ? "mainへのマージ後の配布（またはReleaseの公開）が失敗しました。このアプリに本番デプロイはありません。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。"

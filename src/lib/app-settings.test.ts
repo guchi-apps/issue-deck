@@ -80,13 +80,15 @@ describe("主系AIプロバイダー（#3988）", () => {
   it("アプリ内AIは主系プロバイダーに追従し、モデル固定は優先する", () => {
     expect(resolveAppAiModel("inherit", "claude")).toBe("claude-haiku-5-5");
     expect(resolveAppAiModel("inherit", "codex", true)).toBe("gpt-6.1-terra");
-    expect(resolveAppAiModel("claude-opus-5-5", "codex")).toBe("claude-opus-5-5");
+    expect(resolveAppAiModel("claude-opus-5-6", "codex")).toBe("claude-opus-5-6");
   });
 });
 
 describe("parseAppAiModel", () => {
-  it("旧IDのclaude-sonnet-5はSonnet 5.5へ読み替える（#3612）", () => {
-    expect(parseAppAiModel("claude-sonnet-5")).toBe("claude-sonnet-5-5");
+  it("旧IDのclaude-sonnet-5はSonnet 5.6へ読み替える（#3612・#6457）", () => {
+    expect(parseAppAiModel("claude-sonnet-5")).toBe("claude-sonnet-5-6");
+    expect(parseAppAiModel("claude-sonnet-5-5")).toBe("claude-sonnet-5-6");
+    expect(parseAppAiModel("claude-opus-5-5")).toBe("claude-opus-5-6");
     // 候補から外した旧世代は後継へ読み替える（#5668）
     expect(parseAppAiModel("claude-haiku-4-5")).toBe("claude-haiku-5-5");
     expect(parseAppAiModel("claude-fable-5-1")).toBe("claude-fable-5-2");
@@ -96,8 +98,8 @@ describe("parseAppAiModel", () => {
 
   it("許可された値はそのまま返す", () => {
     expect(parseAppAiModel("claude-haiku-5-5")).toBe("claude-haiku-5-5");
-    expect(parseAppAiModel("claude-sonnet-5-5")).toBe("claude-sonnet-5-5");
-    expect(parseAppAiModel("claude-opus-5-5")).toBe("claude-opus-5-5");
+    expect(parseAppAiModel("claude-sonnet-5-6")).toBe("claude-sonnet-5-6");
+    expect(parseAppAiModel("claude-opus-5-6")).toBe("claude-opus-5-6");
     expect(parseAppAiModel("gpt-6.2-sol")).toBe("gpt-6.2-sol");
     expect(parseAppAiModel("gpt-6.1-terra")).toBe("gpt-6.1-terra");
     expect(parseAppAiModel("gpt-6-luna")).toBe("gpt-6-luna");
