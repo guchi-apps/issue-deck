@@ -847,13 +847,25 @@ async function isProductionConfirmed(publicationId: string, mergeSha: string): P
   return answered !== null;
 }
 
-/** 照合の無いrepoで、本番で動いているかを聞く（#6416）。聞き済みなら「あなたの番」のまま */
+/**
+ * 照合の無いrepoで、本番で動いているかを聞く（#6416）。聞き済みなら「あなたの番」のまま。
+ * 質問の文面は作成時に保存するので、案内が変わっていたら開いている質問を書き換える（#6444）
+ */
 async function askVerifyProduction(publication: Publication, mergeSha: string, runUrl: string | null): Promise<Tick> {
   const open = await findOpenQuestion(publication.id);
-  if (open) return open.kind === "verify_production" ? stop(publication, open.question, "question") : "stay";
+  if (open && open.kind !== "verify_production") return "stay";
   const noDeploy = getNoDeployRelease(publication.repositoryFullName);
   const manual = noDeploy?.kind === "user_confirm" ? noDeploy : undefined;
-  return ask(publication, mergeSha, verifyProductionQuestion({ runUrl, manual }));
+  const draft = verifyProductionQuestion({ runUrl, manual });
+  if (!open) return ask(publication, mergeSha, draft);
+  if (open.question !== draft.question || open.detail !== draft.detail) {
+    // 作り直すと回答中の画面のIDが無効になるので、同じ質問の文面だけを差し替える
+    await db.publicationQuestion.update({
+      where: { id: open.id },
+      data: { question: draft.question, detail: draft.detail, options: draft.options },
+    });
+  }
+  return stop(publication, draft.question, "question");
 }
 
 /** ソースをReleaseで配るアプリ（#6426）の観測。候補用の記録（`ReleaseProductionCheck`）は作らない */
