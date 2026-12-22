@@ -17,5 +17,7 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Issueに添付する写真を撮影するためにカメラを使います。</string>
 </dict>
 </plist>

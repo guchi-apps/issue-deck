@@ -140,6 +140,10 @@ ios/scripts/remote-upload-testflight.sh    # Mac で main を取り込み、Test
 - 通信できない・5xx のときは `ConnectionErrorView` が理由と「再読み込み」を出す。回線が戻れば自動で読み直す
 - `alert` / `confirm` は `WKUIDelegate` で実装（無いと確認が常に「キャンセル」になる）
 
+### 画像添付のカメラ
+
+画像添付のファイル選択（`<input type="file">`）には、iOSが「写真を撮る」を自動で出します。`ios/Config/IssueDeck-Info.plist` に `NSCameraUsageDescription` が無いと、押した時点でiOSがアプリを強制終了します（#6461）。Safari・PWAでは起きません。今後、動画の撮影や録音を受け付けるときは `NSMicrophoneUsageDescription` も要ります。
+
 ### 通知・オフライン表示について
 
 WKWebView では Web Push（`public/sw.js`）も Service Worker も使えない可能性が高く、ネイティブ通知はAPNsで受け取ります（#4250。[docs/ios-app.md](../docs/ios-app.md)「ネイティブ通知」）。通信できないときは PWA の保存済み画面の代わりに再試行の画面を出します。
@@ -172,6 +176,7 @@ PRのマージとTestFlight確認は別です。**この表が埋まるまで #3
 | 日本語入力・変換確定・キーボード表示中の主要操作（入力欄・確認ボタンが隠れない） | 未確認 |
 | 機内モード等の通信不能時に再試行できる | 未確認 |
 | Web/PWAに回帰が無い | 未確認 |
+| 画像添付の「写真を撮る」で許可の確認が出て、撮影した写真を添付できる／許可しなくても落ちない（#6461） | 未確認 |
 | ロック画面の横長枠へ「サブスク枠」を追加でき、Claude・ChatGPTの2行に使用率・あと◯日・経過の目盛りが出る（#4890） | 確認済み（v8.71.0・build 701。#4893） |
 | ロック画面ウィジェットのタップで「AI使用量」が開く（#4890） | 確認済み（v8.71.0・build 701。#4893） |
 | ロック画面ウィジェットの目盛りの切り欠き・斜線・薄い表示が読める（#4890） | 確認済み（v8.71.0・build 701。#4893） |
