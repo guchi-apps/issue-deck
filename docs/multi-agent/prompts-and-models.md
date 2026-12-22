@@ -786,6 +786,8 @@ issue-deck自身が外部AI APIを呼ぶ機能は、必要な判断力に合わ�
 
 **原因診断・新規アプリ相談など推論側の呼び出しは`output_config.effort: "high"`を明示する**（#6457）。
 Opus・Sonnet 5.6は`effort`の既定が`medium`で、思考も切れないため。`request.ts`が一括で付ける。
+同じ理由で、各機能が指定する`max_tokens`（答えの長さに合わせた値）へ思考ぶんの余裕
+（`REASONING_THINKING_HEADROOM`）も`request.ts`が足す（#6466）。機能側で思考ぶんを見込まない。
 
 定型的な抽出・整形に上位モデルを使わず、誤った判断の影響が大きい診断・相談にはSonnetを使う。
 `src/lib/claude/request.ts`が機能名から設定を選ぶ唯一の送信口で、`claude-`モデルはAnthropic
