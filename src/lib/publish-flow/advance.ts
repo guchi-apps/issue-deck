@@ -811,6 +811,8 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   // 照合の無いrepoは、利用者が稼働を確かめるまで完了にしない（#6416）
   const confirmedByUser = decision.kind === "ask_verify";
   if (confirmedByUser && !(await isProductionConfirmed(publication.id, mergeSha))) {
+    // deploy.ymlの無いアプリがここへ来るのは以前の質問が開いたままの公開だけ。汎用文はdeploy.yml向けなので書き換えない（#6455）
+    if (noDeploy && open?.kind === "verify_production") return stop(publication, open.question, "question");
     return askVerifyProduction(publication, mergeSha, run?.htmlUrl ?? null);
   }
 
@@ -1317,12 +1319,13 @@ export async function answerPublication(
       // 稼働確認で「動いていない」と答えた場合（#6416）は失敗した実行が無いので、症状だけを渡す
       const instruction = result.recovery.reported
         ? hotfixInstruction({
-            reason: "本番デプロイは成功しましたが、本番で正しく動いていません",
+            reason: "公開した版が本番で正しく動いていません",
             runUrl: null,
             failedJobs: [],
             logExcerpt: null,
             userText: result.recovery.text,
             reported: true,
+            noDeploy: getNoDeployRelease(publication.repositoryFullName) !== null,
           })
         : await buildHotfixInstruction(ctx, {
             sha: publication.mergeSha ?? publication.headSha ?? publication.frozenSha,
