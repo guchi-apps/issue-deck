@@ -22,6 +22,10 @@ export const SECRET_VALUE_TTL_MS = 5 * 60 * 1000;
 export const SECRET_REGISTERED_INSTRUCTION =
   "issue-deckの画面から、依頼された秘密値が登録されました。Issueの最新のコメントで登録されたキー名を確認し、作業を続けてください。";
 
+/** 依頼がすべて取り消され、登録済みのぶんも無いときに送る1行。扱いは上と同じ */
+export const SECRET_CANCELED_INSTRUCTION =
+  "issue-deckの画面で、秘密値の入力の依頼が取り消されました。値は登録されていません。Issueの最新のコメントを確認してください。";
+
 export type SecretInputStatus = "waiting" | "submitted" | "registered" | "failed" | "canceled";
 
 /** 値を入力できる状態（失敗したら入れ直せる） */

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown> & { id: string };
-const { requests, jobs, repositories } = vi.hoisted(() => ({
+const { requests, jobs, repositories, closedIssues } = vi.hoisted(() => ({
+  closedIssues: [] as { number: number; repository: { fullName: string } }[],
   requests: [] as Row[],
   jobs: [] as Row[],
   repositories: [] as Row[],
@@ -12,6 +13,7 @@ let seq = 0;
 function matches(row: Row, where: Record<string, unknown>): boolean {
   return Object.entries(where).every(([key, cond]) => {
     if (key === "OR") return (cond as Record<string, unknown>[]).some((w) => matches(row, w));
+    if (key === "AND") return (cond as Record<string, unknown>[]).every((w) => matches(row, w));
     if (key === "installation") return true;
     const value = row[key] ?? null;
     if (cond && typeof cond === "object" && !(cond instanceof Date)) {
@@ -67,6 +69,7 @@ vi.mock("@/lib/db", () => {
     })),
     dispatchJob: table(jobs, "job", () => ({ message: null })),
     dispatchHost: { findMany: async () => hosts },
+    issue: { findMany: async () => closedIssues },
     repository: table(repositories, "repo", () => ({})),
   };
   db.$transaction = async (run: (tx: unknown) => unknown) => run(db);
@@ -92,6 +95,7 @@ vi.mock("@/lib/github/release-api", () => ({ fetchFileTextAtRef: (...a: unknown[
 vi.mock("@/lib/ios-extension-sources", () => ({ fetchBranchHeadSha: async () => "a".repeat(40) }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: async () => "tok" }));
 
+import { SECRET_CANCELED_INSTRUCTION } from "@/lib/dispatch/secret-input";
 import {
   cancelSecretInput,
   listSecretInputViews,
@@ -134,6 +138,7 @@ beforeEach(() => {
   requests.length = 0;
   jobs.length = 0;
   repositories.length = 0;
+  closedIssues.length = 0;
   repositories.push({ id: "r1", fullName: REPO, defaultBranch: "main", archived: false, installation: { installationId: 1 } });
   hosts = [{ name: "subpc", secretProvisionCapable: true, lastSeenAt: new Date(), priority: 1 }];
   vi.clearAllMocks();
@@ -218,6 +223,42 @@ describe("結果の反映", () => {
     jobs.find((j) => j.id === jobId)!.status = "TIMEOUT";
     await sweepSecretInputs();
     expect(row(id)).toMatchObject({ status: "failed", failureKind: "not_processed", encryptedValue: null });
+  });
+
+  it("pollerの失敗報告の直後は、巡回が理由を上書きしない", async () => {
+    const { id, jobId } = await submitted();
+    Object.assign(jobs.find((j) => j.id === jobId)!, { status: "FAILED", finishedAt: new Date() });
+    await sweepSecretInputs();
+    expect(row(id).status).toBe("submitted");
+    await settleSecretProvision({ jobId, succeeded: false, failure: "exists" });
+    expect(row(id)).toMatchObject({ status: "failed", failureKind: "exists" });
+  });
+
+  it("依頼をすべて取り消したら知らせ、届いた時点で確認待ちを外す", async () => {
+    const a = await request("KEY_A");
+    const b = await request("KEY_B");
+    await cancelSecretInput(a, "u1");
+    expect(enqueue).not.toHaveBeenCalled();
+    await cancelSecretInput(b, "u1");
+    expect(enqueue.mock.calls[0][0]).toMatchObject({ instruction: SECRET_CANCELED_INSTRUCTION });
+    await settleSecretNotify({ jobId: row(b).notifyJobId as string, status: "SUCCEEDED", message: null });
+    expect(clearCheckUser).toHaveBeenCalledTimes(1);
+    expect(await listSecretInputViews("u1")).toEqual([]);
+  });
+
+  it("取り消しを知らせられなければ送り直せて、依頼し直したら消える", async () => {
+    findSession.mockResolvedValue(null);
+    const id = await request();
+    await cancelSecretInput(id, "u1");
+    expect((await listSecretInputViews("u1"))[0]).toMatchObject({ status: "canceled", notify: "failed" });
+    await request();
+    expect((await listSecretInputViews("u1")).map((v) => v.status)).toEqual(["waiting"]);
+  });
+
+  it("closeされたIssueの依頼は画面へ返さない", async () => {
+    await request();
+    closedIssues.push({ number: 5, repository: { fullName: REPO } });
+    expect(await listSecretInputViews("u1")).toEqual([]);
   });
 
   it("すべて登録してから1回だけ知らせ、届いた時点で確認待ちを外す", async () => {

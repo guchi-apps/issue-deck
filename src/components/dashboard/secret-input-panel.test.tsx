@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { SecretInputPanel } from "@/components/dashboard/secret-input-panel";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
-import { SECRET_REGISTERED_INSTRUCTION, type SecretInputRequestView } from "@/lib/dispatch/secret-input";
+import { SECRET_CANCELED_INSTRUCTION, SECRET_REGISTERED_INSTRUCTION, type SecretInputRequestView } from "@/lib/dispatch/secret-input";
 
 function view(overrides: Partial<SecretInputRequestView> = {}): SecretInputRequestView {
   return {
@@ -79,4 +79,12 @@ it("連絡が見送られたら、値なしで送り直せる", async () => {
 it("別のIssueの依頼は出さない", () => {
   setup(view({ issueNumber: 6 }));
   expect(screen.queryByTestId("secret-input-panel")).toBeNull();
+});
+
+it("取り消しを知らせられなかったときは、送る1行を見せて送り直せる", async () => {
+  const control = setup(view({ status: "canceled", notify: "failed", notifyFailure: "セッションが作業中です" }));
+  expect(screen.queryByLabelText("SAMPLE_API_KEY")).toBeNull();
+  expect(screen.getByTestId("secret-input-panel").textContent).toContain(SECRET_CANCELED_INSTRUCTION);
+  fireEvent.click(screen.getByRole("button", { name: "もう一度知らせる" }));
+  await waitFor(() => expect(control).toHaveBeenCalledWith({ id: "req1", action: "notify" }));
 });

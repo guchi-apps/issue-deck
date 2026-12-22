@@ -21,6 +21,7 @@ import {
   isOwnSecretItem,
   manifestReferences,
   resolveSecretManifestEntry,
+  SECRET_CANCELED_INSTRUCTION,
   SECRET_INPUT_ENTERABLE,
   SECRET_INPUT_OPEN,
   SECRET_MANIFEST_PATH,
@@ -43,6 +44,13 @@ const AGENT_MARKER = "<!-- issue-deck-agent:implementer -->";
 const ORG_MANIFEST = { repository: "guchi-apps/issue-deck", path: ".github/org-secrets-manifest.tsv" };
 /** 終わった依頼を画面に残す時間 */
 const FINISHED_VISIBLE_MS = 60 * 60 * 1000;
+/** pollerが報告した失敗を、報告の受け口が依頼へ写し終えるまで巡回が待つ時間 */
+const REPORT_SETTLE_GRACE_MS = 60 * 1000;
+/** 取り消しのうち、セッションへの連絡が要る行（連絡の要らない取り消しは両方とも空） */
+const CANCELED_NEEDS_NOTICE = {
+  status: "canceled",
+  OR: [{ notifyFailure: { not: null } }, { notifyJobId: { not: null } }],
+};
 
 type Target = { repositoryFullName: string; issueNumber: number };
 export type SecretInputResult = { ok: true } | { ok: false; status: number; message: string };
@@ -54,7 +62,7 @@ function reject(status: number, message: string) {
 function toView(row: SecretInputRequest): SecretInputRequestView {
   const status = row.status as SecretInputStatus;
   const notify =
-    status !== "registered"
+    status !== "registered" && status !== "canceled"
       ? "none"
       : row.notifiedAt
         ? "sent"
@@ -134,6 +142,17 @@ export async function requestSecretInput(
     });
     id = created.id;
   }
+
+  // 前の依頼の取り消しを知らせそびれていても、新しい依頼が出たので送り直させない
+  await db.secretInputRequest.updateMany({
+    where: {
+      repositoryFullName: params.repositoryFullName,
+      issueNumber: params.issueNumber,
+      status: "canceled",
+      notifiedAt: null,
+    },
+    data: { notifyJobId: null, notifyFailure: null },
+  });
 
   await postIssueComment(
     params,
@@ -317,14 +336,16 @@ export async function settleSecretProvision(params: {
 }
 
 /**
- * 登録が終わったことを、固定の1行でセッションへ知らせる。**同じIssueに未登録の依頼が残っていれば送らない。**
+ * 登録が終わった（依頼がすべて取り消された）ことを、固定の1行でセッションへ知らせる。
+ * **同じIssueに未登録の依頼が残っていれば送らない。**
  * 見送り・失敗は`notifyFailure`に残り、画面の「もう一度知らせる」で送り直せる。
  */
 export async function notifySecretRegistered(target: Target, userId: string | null): Promise<SecretInputResult> {
   const issue = { repositoryFullName: target.repositoryFullName, issueNumber: target.issueNumber };
   const open = await db.secretInputRequest.count({ where: { ...issue, status: { in: SECRET_INPUT_OPEN } } });
   if (open > 0) return reject(409, "未登録の依頼が残っています。すべて登録すると知らせます。");
-  const pending = { ...issue, status: "registered", notifiedAt: null };
+  const pending = { ...issue, notifiedAt: null, OR: [{ status: "registered" }, CANCELED_NEEDS_NOTICE] };
+  const registered = await db.secretInputRequest.count({ where: { ...issue, status: "registered", notifiedAt: null } });
 
   const session = await findDispatchSessionForIssue(issue);
   const result =
@@ -333,7 +354,7 @@ export async function notifySecretRegistered(target: Target, userId: string | nu
           ...issue,
           hostName: session.host,
           kind: "INSTRUCTION",
-          instruction: SECRET_REGISTERED_INSTRUCTION,
+          instruction: registered > 0 ? SECRET_REGISTERED_INSTRUCTION : SECRET_CANCELED_INSTRUCTION,
           // **`recovery`は立てない。** 立てると作業中のセッションにも送る扱いになる。
           // 確認待ちは、この送信が届いたことを`settleSecretNotify`で確かめてから外す
           recovery: false,
@@ -346,7 +367,7 @@ export async function notifySecretRegistered(target: Target, userId: string | nu
   if (!result.ok) {
     // 同時に終わった別の依頼が先に送っていれば、その結果を待つ（失敗で上書きしない）
     await db.secretInputRequest.updateMany({
-      where: { ...pending, notifyJobId: null },
+      where: { AND: [pending, { notifyJobId: null }] },
       data: { notifyFailure: result.message.slice(0, 500) },
     });
     return reject(409, result.message);
@@ -369,7 +390,7 @@ export async function settleSecretNotify(params: {
   if (!row) return;
   const where = { notifyJobId: params.jobId, notifiedAt: null };
   if (params.status !== "SUCCEEDED") {
-    const reason = describeInstructionJobFailure(params.status, params.message).replace("再開の指示", "登録の連絡");
+    const reason = describeInstructionJobFailure(params.status, params.message).replace("再開の指示", "セッションへの連絡");
     // `notifyJobId`を外すと、画面の「もう一度知らせる」で送り直せる
     await db.secretInputRequest.updateMany({ where, data: { notifyJobId: null, notifyFailure: reason.slice(0, 500) } });
     return;
@@ -395,26 +416,32 @@ export async function settleSecretNotify(params: {
   }
 }
 
-/** 依頼を取り消す（登録の実行中は取り消せない）。残りがすべて登録済みなら、ここで知らせる */
+/** 依頼を取り消す（登録の実行中は取り消せない）。残りが無くなれば、ここでセッションへ知らせる */
 export async function cancelSecretInput(id: string, userId: string): Promise<SecretInputResult> {
   const row = await db.secretInputRequest.findUnique({ where: { id } });
   if (!row) return reject(404, "依頼が見つかりません。");
   const canceled = await db.secretInputRequest.updateMany({
     where: { id, status: { in: SECRET_INPUT_ENTERABLE } },
-    data: { status: "canceled", activeKey: null, ...CLEARED_VALUE },
+    data: { status: "canceled", activeKey: null, notifyJobId: null, notifyFailure: null, ...CLEARED_VALUE },
   });
   if (canceled.count === 0) return reject(409, "登録の実行中か、既に終わった依頼です。");
   await postIssueComment(row, `秘密値 \`${row.key}\` の入力の依頼を取り消しました。値は登録していません。`);
-  const registered = await db.secretInputRequest.count({
-    where: {
-      repositoryFullName: row.repositoryFullName,
-      issueNumber: row.issueNumber,
-      status: "registered",
-      notifiedAt: null,
-      notifyJobId: null,
-    },
+  const issue = { repositoryFullName: row.repositoryFullName, issueNumber: row.issueNumber };
+  const open = await db.secretInputRequest.count({ where: { ...issue, status: { in: SECRET_INPUT_OPEN } } });
+  if (open > 0) return { ok: true };
+  const registered = await db.secretInputRequest.findMany({
+    where: { ...issue, status: "registered", notifiedAt: null },
   });
-  if (registered > 0) await notifySecretRegistered(row, userId);
+  // 登録済みのぶんを送っている最中なら、その結果を待つ
+  if (registered.some((r) => r.notifyJobId)) return { ok: true };
+  if (registered.length === 0) {
+    // 送れなかったときに画面から送り直せるよう、この行を「連絡が要る」にしておく
+    await db.secretInputRequest.updateMany({
+      where: { id },
+      data: { notifyFailure: "セッションへまだ知らせていません。" },
+    });
+  }
+  await notifySecretRegistered(row, userId);
   return { ok: true };
 }
 
@@ -431,7 +458,7 @@ export async function sweepSecretInputs(now: Date = new Date()): Promise<void> {
     where: {
       OR: [
         { status: "submitted" },
-        { status: "registered", notifiedAt: null, notifyJobId: { not: null } },
+        { status: { in: ["registered", "canceled"] }, notifiedAt: null, notifyJobId: { not: null } },
       ],
     },
   });
@@ -439,11 +466,14 @@ export async function sweepSecretInputs(now: Date = new Date()): Promise<void> {
   const ids = [...new Set(rows.map((row) => (row.status === "submitted" ? row.jobId : row.notifyJobId)))];
   const jobs = await db.dispatchJob.findMany({
     where: { id: { in: ids.filter((id): id is string => id !== null) } },
-    select: { id: true, status: true, message: true },
+    select: { id: true, status: true, message: true, finishedAt: true },
   });
   for (const job of jobs) {
     if (!isFinishedJobStatus(job.status)) continue;
     if (rows.some((row) => row.status === "submitted" && row.jobId === job.id)) {
+      // pollerが失敗を報告した直後は、受け口が失敗の理由ごと写すので先回りしない
+      const reported = job.status === "FAILED" || job.status === "SKIPPED";
+      if (reported && job.finishedAt && now.getTime() - job.finishedAt.getTime() < REPORT_SETTLE_GRACE_MS) continue;
       await settleSecretProvision({ jobId: job.id, succeeded: job.status === "SUCCEEDED", failure: "not_processed", now });
     } else {
       await settleSecretNotify({
@@ -456,13 +486,17 @@ export async function sweepSecretInputs(now: Date = new Date()): Promise<void> {
   }
 }
 
-/** 画面に出す依頼。**利用者が連携しているリポジトリのぶんだけ**返す。値は含まない */
+/**
+ * 画面に出す依頼。**利用者が連携しているリポジトリのぶんだけ**返す。値は含まない。
+ * closeされたIssueのぶんは返さない（再openすれば戻る）。
+ */
 export async function listSecretInputViews(userId: string, now: Date = new Date()): Promise<SecretInputRequestView[]> {
   const rows = await db.secretInputRequest.findMany({
     where: {
       OR: [
         { status: { in: SECRET_INPUT_OPEN } },
         { status: "registered", notifiedAt: null },
+        { notifiedAt: null, ...CANCELED_NEEDS_NOTICE },
         { status: "registered", notifiedAt: { gte: new Date(now.getTime() - FINISHED_VISIBLE_MS) } },
       ],
     },
@@ -477,7 +511,17 @@ export async function listSecretInputViews(userId: string, now: Date = new Date(
     select: { fullName: true },
   });
   const names = new Set(accessible.map((repository) => repository.fullName));
-  return rows.filter((row) => names.has(row.repositoryFullName)).map(toView);
+  const visible = rows.filter((row) => names.has(row.repositoryFullName));
+  if (visible.length === 0) return [];
+  const closed = await db.issue.findMany({
+    where: {
+      state: "CLOSED",
+      OR: visible.map((row) => ({ number: row.issueNumber, repository: { fullName: row.repositoryFullName } })),
+    },
+    select: { number: true, repository: { select: { fullName: true } } },
+  });
+  const closedKeys = new Set(closed.map((issue) => `${issue.repository.fullName}#${issue.number}`));
+  return visible.filter((row) => !closedKeys.has(`${row.repositoryFullName}#${row.issueNumber}`)).map(toView);
 }
 
 export async function findSecretInputTarget(id: string): Promise<Target | null> {
