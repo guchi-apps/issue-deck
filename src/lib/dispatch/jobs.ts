@@ -316,6 +316,7 @@ function toHostView(host: DispatchHost, now: Date): DispatchHostView {
     chatCodexCapable: host.chatCodexCapable,
     remoteSessionCapable: host.remoteSessionCapable,
     iosWidgetSnapshotCapable: host.iosWidgetSnapshotCapable,
+    secretProvisionCapable: host.secretProvisionCapable,
     selfUpdateCapable: host.selfUpdateCapable,
     maxSessions: host.maxSessions,
     liveSessions: host.liveSessions,
@@ -2907,6 +2908,7 @@ export async function announceDispatchHost(params: {
   chatCodexCapable?: boolean | null;
   remoteSessionCapable?: boolean | null;
   iosWidgetSnapshotCapable?: boolean | null;
+  secretProvisionCapable?: boolean | null;
   selfUpdateCapable: boolean | null;
   /**
    * セッション本数の上限と、申告した時点で生きていた本数（#1394）。**画面へ出すための写しで、
@@ -2987,6 +2989,7 @@ export async function announceDispatchHost(params: {
     chatCodexCapable: params.chatCodexCapable ?? null,
     remoteSessionCapable: params.remoteSessionCapable ?? null,
     iosWidgetSnapshotCapable: params.iosWidgetSnapshotCapable ?? null,
+    secretProvisionCapable: params.secretProvisionCapable ?? null,
     selfUpdateCapable: params.selfUpdateCapable,
     maxSessions: params.maxSessions,
     liveSessions: params.liveSessions,

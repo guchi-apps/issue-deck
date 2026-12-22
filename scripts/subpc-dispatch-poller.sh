@@ -320,6 +320,8 @@ RELEASE_FIX_RUNNER="$SCRIPT_DIR/run-release-fix.sh"
 CHAT_CODEX_RUNNER="$SCRIPT_DIR/run-chat-codex.sh"
 # iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`・#6025）のランナー
 IOS_WIDGET_SNAPSHOT_RUNNER="$SCRIPT_DIR/run-ios-widget-snapshot.sh"
+# Issue詳細で入力された秘密値の登録（`SECRET_PROVISION`・#6452）のランナー
+SECRET_PROVISION_RUNNER="$SCRIPT_DIR/run-secret-provision.sh"
 CODEX_REVIEW_FIX_LAUNCHER="$SCRIPT_DIR/start-codex-review-fix.sh"
 # 確認環境（#2444）。**セッションを立てないジョブ**（`SELF_UPDATE`・`MANUAL_STEP`と同じ枠外）で、
 # developの最新をそのまま開ける開発サーバーを1本だけ起こす。
@@ -1101,6 +1103,16 @@ release_fix_capable() {
   fi
 }
 
+# 秘密値の登録（`SECRET_PROVISION`・#6452）を実行できるか。1Passwordへの書き込み用トークンの有無も見る
+secret_provision_capable() {
+  if [[ -f "$SECRET_PROVISION_RUNNER" && -r "${OP_WRITER_ENV:-$HOME/.config/issue-deck/op-writer.env}" ]] &&
+    command -v op >/dev/null 2>&1 && command -v gh >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    printf 'true'
+  else
+    printf 'false'
+  fi
+}
+
 # iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`・#6025）を実行できるか。ランナーと`git`・`gh`・`jq`・
 # `base64`が手元にあるかで判定する。Macへの接続（SSH・Xcode）は対象リポジトリの書き出しスクリプトが持つので
 # ここでは見ない（届かなければ失敗の理由として画面へ返る）
@@ -1645,6 +1657,7 @@ announce() {
     --argjson releaseFix "$(release_fix_capable)" \
     --argjson chatCodex "$(chat_codex_capable)" \
     --argjson iosWidgetSnapshot "$(ios_widget_snapshot_capable)" \
+    --argjson secretProvision "$(secret_provision_capable)" \
     --argjson codex "$codex_flag" \
     --argjson codexRemoteControl "$(codex_remote_control_capable)" \
     --argjson selfUpdate "$(self_update_capable)" \
@@ -1657,7 +1670,7 @@ announce() {
     --argjson launchHold "${LAUNCH_HOLD_JSON:-null}" \
     --argjson checkout "${checkout:-null}" \
     --argjson planReviewSessions "$plan_review_sessions" \
-    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
+    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, secretProvision: $secretProvision, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
 
   if ! api_call POST /api/dispatch/hosts "$payload"; then
     report_api_failure "ホストの申告に失敗しました"
@@ -3930,6 +3943,23 @@ run_chat_turn_job() {
   echo "  チャットの回答をCodexで作成しています（ジョブ $job_id）"
 }
 
+# Issue詳細で入力された秘密値の登録（#6452）。1PasswordとGitHubの応答を待つので、バックグラウンドで起こす。
+# **値はジョブに載っていない**（ランナーが受け口から1回だけ受け取る）。ランナーの出力に値は出ないが、
+# ログファイルにも残さない
+run_secret_provision_job() {
+  local job_id="$1"
+  if [[ ! -f "$SECRET_PROVISION_RUNNER" ]]; then
+    report_job "$job_id" failed "秘密値の登録スクリプトがありません（$SECRET_PROVISION_RUNNER）。"
+    return 0
+  fi
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "  --dry-run のため起動しません（秘密値の登録 $job_id）"
+    return 0
+  fi
+  setsid nohup bash "$SECRET_PROVISION_RUNNER" "$job_id" "$HOST_NAME" >/dev/null 2>&1 </dev/null &
+  echo "  秘密値を登録しています（ジョブ $job_id）"
+}
+
 # iOSウィジェットの実描画（#6025）。描画は数分かかるので、チャットの回答と同じくバックグラウンドで
 # 起こして待たない。生存報告・結果の報告はランナーが行う
 run_ios_widget_snapshot_job() {
@@ -4614,6 +4644,13 @@ run_job() {
   # ため、`local_session_validate_target`より手前に置く。
   if [[ "$kind" == "CHAT_TURN" ]]; then
     run_chat_turn_job "$job_id"
+    return 0
+  fi
+
+  # 秘密値の登録（#6452）。対象のリポジトリがこのホストに無くても実行できるため、
+  # `local_session_validate_target`より手前に置く
+  if [[ "$kind" == "SECRET_PROVISION" ]]; then
+    run_secret_provision_job "$job_id"
     return 0
   fi
 

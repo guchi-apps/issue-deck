@@ -105,6 +105,9 @@ export type DispatchJobStatus =
  *   `<repo>-remote-<8文字>`で`tmuxSessionName`列に載せて渡す。`issueNumber`は埋め草の0
  * - `REMOTE_SESSION_KILL` … そのリモートセッションを畳み、worktreeを片付ける（#4743）
  *
+ * - `SECRET_PROVISION` … Issue詳細で入力された秘密値を1Passwordへ登録し、GitHubのsecretへ同期する（#6452）。
+ *   **値はジョブに載せない**（ランナーが専用の受け口から1回だけ受け取る。`secret-input-run.ts`）
+ *
  * かつての質問ジョブ（`QUESTION`・#1294と`CROSS_REPO_QUESTION`・#1454）は、質問機能の入口（#5047）に
  * 続いてバックエンドも撤去した（#5051）。DBのenumからも外し、過去の行はマイグレーションで消している。
  */
@@ -130,7 +133,8 @@ export type DispatchJobKind =
   | "RELEASE_FIX"
   | "REMOTE_SESSION"
   | "REMOTE_SESSION_KILL"
-  | "IOS_WIDGET_SNAPSHOT";
+  | "IOS_WIDGET_SNAPSHOT"
+  | "SECRET_PROVISION";
 
 /**
  * 既に立っているセッションを操作するジョブ（起動しないジョブ）。
@@ -469,6 +473,8 @@ export const OUT_OF_BAND_JOB_KINDS = [
   // iOSウィジェットの実描画（#6025）。Macのシミュレータで数分走るだけでセッションは立てない。
   // 人がボタンを押して待っているものなので、起動待ちの後ろに並ばせない
   "IOS_WIDGET_SNAPSHOT",
+  // 秘密値の登録（#6452）。暗号化した値を長く置かないため、起動待ちの後ろに並ばせない
+  "SECRET_PROVISION",
 ] as const;
 
 export function isOutOfBandJobKind(kind: DispatchJobKind): boolean {
@@ -507,6 +513,7 @@ export const OUT_OF_BAND_JOB_KIND_CAPABILITY = {
   REMOTE_SESSION: "remoteSessionCapable",
   REMOTE_SESSION_KILL: "remoteSessionCapable",
   IOS_WIDGET_SNAPSHOT: "iosWidgetSnapshotCapable",
+  SECRET_PROVISION: "secretProvisionCapable",
 } as const satisfies Record<OutOfBandJobKind, DispatchHostCapabilityField>;
 
 /**
@@ -883,6 +890,8 @@ export type DispatchHostView = {
   remoteSessionCapable?: boolean | null;
   /** iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`・#6025）を実行できるか。**`null`は「できない」** */
   iosWidgetSnapshotCapable?: boolean | null;
+  /** 秘密値の登録（`SECRET_PROVISION`・#6452）を実行できるか。**`null`は「できない」** */
+  secretProvisionCapable?: boolean | null;
 
   /**
    * チェックアウトの更新と自己再起動ができるか（#1875）。**`null`（未申告）は「できない」として
@@ -1310,6 +1319,8 @@ export function describeDispatchJobKind(kind: DispatchJobKind): string {
       return "リモートセッションの終了";
     case "IOS_WIDGET_SNAPSHOT":
       return "iOSウィジェットの描画";
+    case "SECRET_PROVISION":
+      return "秘密値の登録";
     case "INTERRUPT":
     case "KILL":
     case "INSTRUCTION":
@@ -2131,6 +2142,7 @@ export function describeDispatchJobStatus(
     return describePrReviewJobStatus(status);
   }
   if (kind === "IOS_WIDGET_SNAPSHOT") return describeIosWidgetSnapshotJobStatus(status);
+  if (kind === "SECRET_PROVISION") return describeSecretProvisionJobStatus(status);
   if (kind !== "LAUNCH") return describeSessionControlJobStatus(status, kind);
   switch (status) {
     case "QUEUED":
@@ -2261,6 +2273,29 @@ function describeCodeReviewJobStatus(status: DispatchJobStatus): {
  * 実行中はpollerではなくレビューのスクリプトが生存報告を送る。判定そのもの（lgtm等）は
  * `reviewVerdict`に入り、画面は状態ラベルへ添える。
  */
+/** 秘密値の登録（#6452）の状態。失敗の理由はIssue詳細の入力パネルに出る */
+export function describeSecretProvisionJobStatus(status: DispatchJobStatus): {
+  label: string;
+  tone: DispatchJobTone;
+} {
+  switch (status) {
+    case "QUEUED":
+      return { label: "受け取り待ち", tone: "pending" };
+    case "CLAIMED":
+    case "RUNNING":
+      return { label: "登録中", tone: "running" };
+    case "SUCCEEDED":
+      return { label: "登録しました", tone: "success" };
+    case "FAILED":
+    case "SKIPPED":
+      return { label: "登録できませんでした", tone: "error" };
+    case "TIMEOUT":
+      return { label: "応答なし", tone: "error" };
+    case "CANCELED":
+      return { label: "取り消し済み", tone: "muted" };
+  }
+}
+
 /** iOSウィジェットの実描画（#6025）。`QUEUED`のまま5分で`TIMEOUT`になるのは他の枠外ジョブと同じ */
 export function describeIosWidgetSnapshotJobStatus(status: DispatchJobStatus): {
   label: string;

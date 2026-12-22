@@ -1037,6 +1037,7 @@ enum DispatchJobKind {
   REMOTE_SESSION_KILL
   RELEASE_FIX
   IOS_WIDGET_SNAPSHOT
+  SECRET_PROVISION
 }
 
 // issue-deckの画面から積み、サブPCのpollerがポーリングで取りに来るジョブ（#1179）。
@@ -1433,6 +1434,9 @@ model DispatchHost {
   // iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`・#6025）を実行できるか。ランナーと`git`・`gh`・`jq`が
   // 揃っているpollerだけが申告する。`null`（未申告＝古いpoller）は「できない」
   iosWidgetSnapshotCapable  Boolean?
+  // 秘密値の登録（`SECRET_PROVISION`・#6452）を実行できるか。1Passwordへの書き込み用トークンと
+  // ランナーが揃っているpollerだけが申告する。`null`（未申告）は「できない」
+  secretProvisionCapable    Boolean?
 
   // チェックアウトの更新と自己再起動ができるか（#1875）。`git pull --ff-only`のうえ
   // **自分で終了してsystemdの`Restart=always`に再起動させる**pollerだけが申告する。
@@ -3418,6 +3422,47 @@ model SessionDependencyWait {
 
   @@index([repositoryFullName, issueNumber])
   @@index([status])
+}
+
+// 秘密値の入力の依頼（#6452）。エージェントがキー名を示し、人がIssue詳細で値を入力する。
+//
+// **平文の値はどの列にも入れない。** `encryptedValue`は`encryptSecret`の暗号文で、DeskMiniが受け取った
+// 時点で空になる。GitHubのコメント・ログ・画面の応答・ジョブの払い出しにも出さない。
+model SecretInputRequest {
+  id                 String    @id @default(cuid())
+  repositoryFullName String
+  issueNumber        Int
+  // マニフェスト（`.github/secrets-manifest.tsv`）のKEY
+  key                String    @db.VarChar(100)
+  purpose            String    @db.VarChar(300)
+  // 依頼時に固定したコミット。登録もこのコミットのマニフェストを読む（表示した登録先から変わらない）
+  commitSha          String    @db.VarChar(40)
+  opReference        String    @db.VarChar(500)
+  githubName         String    @db.VarChar(100)
+  // waiting / submitted / registered / failed / canceled（`src/lib/dispatch/secret-input.ts`）
+  status             String    @default("waiting") @db.VarChar(20)
+  // 未完了の間だけ`owner/repo#番号:KEY`。同じ依頼を2件並べない
+  activeKey          String?   @unique
+  failureKind        String?   @db.VarChar(40)
+  // 既存の値の置き換えを人が承認した送信か
+  replaceExisting    Boolean   @default(false)
+  // **DeskMiniへ1回渡した時点で消す。** 失敗・期限切れ・取り消しでも消す
+  encryptedValue     String?   @db.Text
+  valueExpiresAt     DateTime?
+  // `SECRET_PROVISION`のジョブ
+  jobId              String?   @unique
+  submittedByUserId  String?
+  registeredAt       DateTime?
+  // 登録後にセッションへ送った固定の1行（`INSTRUCTION`）。届いたことを確かめて`notifiedAt`が入る
+  notifyJobId        String?
+  notifiedAt         DateTime?
+  notifyFailure      String?   @db.VarChar(500)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([repositoryFullName, issueNumber])
+  @@index([status])
+  @@index([notifyJobId])
 }
 
 // 追加指示の送信前に退避した、セッション入力欄の未送信入力（#4383）。

@@ -14,6 +14,7 @@ import {
   type DispatchJobView,
 } from "@/lib/dispatch/dispatch-job";
 import type { DependencyWaitView } from "@/lib/dispatch/dependency-wait";
+import type { SecretInputRequestView } from "@/lib/dispatch/secret-input";
 import {
   EMPTY_DISPATCH_RELEASE_STATE,
   type DispatchReleaseState,
@@ -68,6 +69,8 @@ export type DispatchState = {
    * 無ければ「待ちは無い」として読む。
    */
   dependencyWaits?: DependencyWaitView[];
+  /** 秘密値の入力の依頼（#6452）。値は含まない。古い応答では欠けうる */
+  secretInputs?: SecretInputRequestView[];
   /** 親Issueの自動実行（#4536）の稼働中の印。古い応答では欠けうる */
   parentRuns?: ParentRunBadge[];
   /**
@@ -119,6 +122,8 @@ function hasActiveJob(state: DispatchState | null): boolean {
   if (state.planRequests?.some((request) => request.status === "WAITING")) return true;
   // 質問への回答待ちも同じ（#2189）
   if (state.questionRequests?.some((request) => request.status === "WAITING")) return true;
+  // 秘密値の登録・連絡の結果も、押した人が画面で待っている（#6452）
+  if (state.secretInputs?.some((r) => r.status === "submitted" || r.notify === "sending")) return true;
   return state.jobs.some((job) => isActiveDispatchJobStatus(job.status));
 }
 
@@ -1156,6 +1161,35 @@ export function useDispatchState(enabled: boolean) {
     [markChanged],
   );
 
+  /**
+   * 秘密値の入力（#6452）の送信・取り消し・送り直し。**値は引数で受けて送るだけで、状態には持たない。**
+   */
+  const controlSecretInput = useCallback(
+    async (
+      params:
+        | { id: string; action: "submit"; value: string; replace: boolean }
+        | { id: string; action: "cancel" | "notify" },
+    ): Promise<{ ok: true } | { ok: false; message: string }> => {
+      setIsSubmitting(true);
+      try {
+        const res = await fetch("/api/dispatch/secret-input", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        });
+        if (!res.ok) return { ok: false, message: await readErrorMessage(res) };
+        refresh();
+        markChanged();
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, message: clientErrorMessage(err) };
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [markChanged, refresh],
+  );
+
   return {
     hosts: state?.hosts ?? [],
     jobs: state?.jobs ?? [],
@@ -1164,6 +1198,8 @@ export function useDispatchState(enabled: boolean) {
     planRequests: state?.planRequests ?? [],
     questionRequests: state?.questionRequests ?? [],
     dependencyWaits: state?.dependencyWaits ?? [],
+    secretInputs: state?.secretInputs ?? [],
+    controlSecretInput,
     parentRuns: state?.parentRuns ?? [],
     remoteSessions: state?.remoteSessions ?? [],
     releases: state?.releases ?? EMPTY_DISPATCH_RELEASE_STATE,
