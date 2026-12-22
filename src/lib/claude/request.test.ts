@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getClaudeApiUsageSummary, resetClaudeApiUsage } from "@/lib/claude/api-usage";
 import { resetApiCreditState } from "@/lib/claude/credit";
-import { callClaudeMessages, getAppAiToken } from "@/lib/claude/request";
+import { callClaudeMessages, getAppAiToken, THINKING_HEADROOM } from "@/lib/claude/request";
 
 const { findUnique, runAppAiOnCodex } = vi.hoisted(() => ({ findUnique: vi.fn(), runAppAiOnCodex: vi.fn() }));
 
@@ -158,6 +158,26 @@ describe("callClaudeMessages", () => {
     expect(getClaudeApiUsageSummary(NOW).features).toEqual([]);
   });
 
+  // 思考を切れないモデルは思考ぶんも`max_tokens`を消費するので、要約・検索側にも余裕を足す（#6468）
+  it.each([
+    ["claude-haiku-5-5", "comment_summary", 512],
+    ["claude-sonnet-5-6", "comment_summary", 512 + THINKING_HEADROOM],
+    ["claude-opus-5-6", "issue_search", 512 + THINKING_HEADROOM],
+    ["claude-fable-5-2", "model_pick", 512 + THINKING_HEADROOM],
+    ["claude-opus-5-6", "plan_usage", 512],
+  ] as const)("要約・検索側は%sの%sをmax_tokens %iで送る", async (model, feature, expected) => {
+    findUnique.mockResolvedValue({ appAiModel: model });
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await callClaudeMessages({ feature, token: "oauth", body: { max_tokens: 512, messages: [] } });
+
+    const sent = JSON.parse(String(fetchMock.mock.calls[0][1].body));
+    expect(sent.model).toBe(model);
+    expect(sent.max_tokens).toBe(expected);
+    expect(sent.output_config).toBeUndefined();
+  });
+
   it("送信先・認証ヘッダ・bodyをそのまま渡す", async () => {
     const fetchMock = vi
       .fn()
@@ -175,7 +195,8 @@ describe("callClaudeMessages", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
     expect(JSON.parse(String(init.body))).toEqual({
       model: "claude-haiku-5-5",
-      max_tokens: 8,
+      // 推論側の機能なので思考ぶんの余裕が足される（#6466）
+      max_tokens: 8 + THINKING_HEADROOM,
       system: [
         { type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." },
         { type: "text", text: "sys" },

@@ -146,13 +146,38 @@ const REASONING_FEATURES = new Set<ClaudeApiFeature>([
 ]);
 
 /**
- * 推論側の機能の`output_config`に`effort`を足す。Opus・Sonnet 5.6は既定が`medium`で、指定しないと
- * 思考が浅くなる（#6457）。呼び出し元が`effort`を指定していればそちらを優先する
+ * 思考を切れないモデル（Sonnet・Opus・Fable）で呼ぶときに`max_tokens`へ足す思考ぶんの余裕。思考も
+ * `max_tokens`を消費する。各機能の上限は答えの長さに合わせてあるので、足さないと答えが途中で切れる（#6466・#6468）
  */
-function withReasoningEffort(feature: ClaudeApiFeature, body: Record<string, unknown>): Record<string, unknown> {
-  if (!REASONING_FEATURES.has(feature)) return body;
+export const THINKING_HEADROOM = 14_000;
+
+/** Haiku 5.5だけは思考を切れる（切って呼ぶ） */
+function canDisableThinking(model: string): boolean {
+  return model.startsWith("claude-haiku-5-5");
+}
+
+/**
+ * 機能とモデルに応じた既定を本文へ足す。
+ *
+ * - 思考を切れないモデルは、機能の区分に関係なく`max_tokens`へ思考ぶんの余裕を足す（#6468）。
+ *   利用枠の探り（`plan_usage`）は応答を読まず、足すと思考ぶんの枠を使うので足さない
+ * - 推論側の機能は`output_config`に`effort`を足す。Opus・Sonnet 5.6は`effort`の既定が`medium`で、
+ *   指定しないと思考が浅くなる（#6457）。呼び出し元が`effort`を指定していればそちらを優先する。
+ *   思考を切れるモデルでも余裕は足す
+ */
+function withModelDefaults(
+  feature: ClaudeApiFeature,
+  model: string,
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  const reasoning = REASONING_FEATURES.has(feature);
+  const needsHeadroom = reasoning || (!canDisableThinking(model) && feature !== "plan_usage");
   const outputConfig = body.output_config as Record<string, unknown> | undefined;
-  return { ...body, output_config: { effort: "high", ...outputConfig } };
+  return {
+    ...body,
+    ...(needsHeadroom && typeof body.max_tokens === "number" ? { max_tokens: body.max_tokens + THINKING_HEADROOM } : {}),
+    ...(reasoning ? { output_config: { effort: "high", ...outputConfig } } : {}),
+  };
 }
 
 /** 保存済みの設定から、その機能に選ばれているモデル（GPT系もそのまま）を読む */
@@ -269,8 +294,8 @@ export async function callClaudeMessages<T extends ClaudeMessagesResponse = Clau
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        ...(model.startsWith("claude-haiku-5-5") ? { thinking: { type: "disabled" } } : {}),
-        ...withReasoningEffort(options.feature, options.body),
+        ...(canDisableThinking(model) ? { thinking: { type: "disabled" } } : {}),
+        ...withModelDefaults(options.feature, model, options.body),
         ...(system === undefined ? {} : { system }),
         model,
       }),

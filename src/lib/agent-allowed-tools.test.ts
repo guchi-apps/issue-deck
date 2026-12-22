@@ -183,7 +183,9 @@ describe("agent_allowed_tools", () => {
         "Bash(.github/scripts/sync-github-secrets.sh --only:*)",
         "Bash(scripts/sync-github-secrets.sh --only:*)",
         "Bash(scripts/provision-secret.sh --repo guchi-apps/vps:*)",
+        "Bash(scripts/request-secret-input.sh --repo guchi-apps/vps:*)",
         "Bash(/home/guchi/apps/issue-deck/scripts/provision-secret.sh --repo guchi-apps/vps:*)",
+        "Bash(/home/guchi/apps/issue-deck/scripts/request-secret-input.sh --repo guchi-apps/vps:*)",
         "Bash(gh issue edit 319 --remove-label 11.local)",
         "Bash(gh issue edit 319 --repo guchi-apps/vps --remove-label 11.local)",
       ]);
@@ -212,6 +214,7 @@ describe("agent_allowed_tools", () => {
         ".github/scripts/sync-github-secrets.sh --dry-run",
         "scripts/provision-secret.sh --repo guchi-apps/issue-deck --key FOO",
         "/home/guchi/apps/issue-deck/scripts/provision-secret.sh --repo guchi-apps/aide --key FOO",
+        "scripts/request-secret-input.sh --repo guchi-apps/issue-deck --issue 1",
         "gh issue edit 319 --add-label 11.local",
         "gh issue edit 320 --remove-label 11.local",
         "gh issue edit 319 --repo guchi-apps/aide --remove-label 11.local",
@@ -228,7 +231,7 @@ describe("agent_allowed_tools", () => {
     });
 
     it("Issue番号が数字でなければ11.local解除の規則を足さない", () => {
-      const withoutIssue = prRules.slice(0, 5);
+      const withoutIssue = prRules.slice(0, 7);
       expect(prAllowedTools("guchi-apps/vps", "/home/guchi/apps/issue-deck/scripts")).toEqual(
         withoutIssue,
       );
@@ -249,11 +252,11 @@ describe("agent_allowed_tools", () => {
       expect(prAllowedTools()).toEqual(base);
       expect(prAllowedTools("guchi-apps/*", "/home/guchi/apps/issue-deck/scripts")).toEqual(base);
       expect(prAllowedTools("guchi-apps/a,b", "/x")).toEqual(base);
-      expect(prAllowedTools("guchi-apps/vps", "scripts")).toEqual(prRules.slice(0, 4));
-      expect(prAllowedTools("guchi-apps/vps", "/tmp/a b/scripts")).toEqual(prRules.slice(0, 4));
+      expect(prAllowedTools("guchi-apps/vps", "scripts")).toEqual(prRules.slice(0, 5));
+      expect(prAllowedTools("guchi-apps/vps", "/tmp/a b/scripts")).toEqual(prRules.slice(0, 5));
       // 末尾の`/`は落とす。
       expect(prAllowedTools("guchi-apps/vps", "/home/guchi/apps/issue-deck/scripts/")).toEqual(
-        prRules.slice(0, 5),
+        prRules.slice(0, 7),
       );
     });
   });

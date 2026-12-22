@@ -4964,6 +4964,15 @@ Discordに貼るURLは従来の`/dashboard?issue=…`・`?pr=…`のまま（#50
 - **公開リポジトリ（`Repository.private=false`）のIssue・PRだけがカードになる**（#5054）。非公開リポジトリは、未存在・不正IDと同じ汎用カードを返し、リポジトリ名・番号を匿名の相手へ開示しない（IssueのIDは列挙できるため）。非公開リポジトリのリンクはプレビューが出ない
 - Discordはカードを長くキャッシュする。更新を確かめるときはURLに`&v=<任意>`を付ける
 
+## 秘密値の入力（#6452）
+
+エージェントが依頼した秘密値をIssue詳細で受け取り、DeskMiniが1Passwordへ登録してGitHubのsecretへ同期する。設計は[secret-input.md](secret-input.md)。
+
+- 検証・状態・固定文面: `src/lib/dispatch/secret-input.ts`。DB操作と値の寿命: `src/lib/dispatch/secret-input-run.ts`
+- 受け口: 画面は`POST /api/dispatch/secret-input`、ローカルのホストは`POST /api/dispatch/sessions/secret-input`（値を返すのはここの`take`だけ）
+- 画面: `src/components/dashboard/secret-input-panel.tsx`
+- スクリプト: 依頼は`scripts/request-secret-input.sh`、登録は`scripts/run-secret-provision.sh`（`SECRET_PROVISION`ジョブ）
+
 ## 公開情報の点検（#6212）
 
 公開リポジトリのIssue・コメントへ勤務先などの伏せたい情報が載っていないかを、起票前・投稿時（Webhook）・一括で点検する。設計と守っていることは[privacy-guard.md](privacy-guard.md)。
