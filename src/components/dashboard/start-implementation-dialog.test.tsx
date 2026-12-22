@@ -1136,11 +1136,11 @@ describe("StartImplementationDialog", () => {
       expect(screen.queryByRole("checkbox", { name: /スクリーンショットが必要/ })).toBeNull();
     });
 
-    it("新機能のIssueでは「計画を立案」にチェックが入った状態で開き、そのままラベルが付く", async () => {
+    it("デザインのIssueでは「計画を立案」にチェックが入った状態で開き、そのままラベルが付く", async () => {
       dispatchState.hosts = [makeHost()];
       renderDialog({
         includeDispatchTargets: true,
-        issue: makeIssue({ labels: [{ name: "50.feature", color: "0052cc", description: null }] }),
+        issue: makeIssue({ labels: [{ name: "62.design", color: "bfdadc", description: null }] }),
       });
 
       expect(
@@ -1153,17 +1153,20 @@ describe("StartImplementationDialog", () => {
       expect(updateIssue.mock.calls[0][0].labels).toContain(PLAN_REQUIRED_LABEL);
     });
 
-    it("バグ修正のIssueではチェックが入らない", () => {
-      dispatchState.hosts = [makeHost()];
-      renderDialog({
-        includeDispatchTargets: true,
-        issue: makeIssue({ labels: [{ name: "30.bug", color: "b60205", description: null }] }),
-      });
+    it.each(["30.bug", "50.feature", "51.improvement"])(
+      "%sのIssueではチェックが入らない（#6458）",
+      (name) => {
+        dispatchState.hosts = [makeHost()];
+        renderDialog({
+          includeDispatchTargets: true,
+          issue: makeIssue({ labels: [{ name, color: "b60205", description: null }] }),
+        });
 
-      expect(
-        screen.getByRole("checkbox", { name: /計画を立案/ }).getAttribute("aria-checked"),
-      ).toBe("false");
-    });
+        expect(
+          screen.getByRole("checkbox", { name: /計画を立案/ }).getAttribute("aria-checked"),
+        ).toBe("false");
+      },
+    );
 
     // デザインは計画の既定（#1317）にも入っているため、2つ同時にチェックが入る（#1956）
     it("デザインのIssueでは「デザインを提示」にもチェックが入り、そのままラベルが付く", async () => {

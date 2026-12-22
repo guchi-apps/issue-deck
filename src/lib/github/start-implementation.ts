@@ -31,7 +31,7 @@ export const START_IMPLEMENTATION_OPTIONS: {
     key: "planRequired",
     label: "計画を立案",
     description:
-      "実装前にPlan modeで計画を提示し、承認を得てから実装を進めます（新機能・改善のIssueでは既定でON）",
+      "実装前にPlan modeで計画を提示し、承認を得てから実装を進めます（デザインのIssueでは既定でON）",
     githubLabel: PLAN_REQUIRED_LABEL,
   },
   {
@@ -44,13 +44,13 @@ export const START_IMPLEMENTATION_OPTIONS: {
 ];
 
 /**
- * 計画フェーズを既定でONにするIssue種別ラベル（#1317）。
+ * 計画フェーズを既定でONにするIssue種別ラベル（#1317・#6458）。
  *
- * **「何をどう作るか」に選択の余地がある種別だけを挙げる。** バグ修正・軽微な修正・文書整理は
- * 直すべき箇所が決まっており、計画を挟んでも承認待ちの往復が増えるだけで判断が変わらない。
- * ここに無い種別（未選択も含む）は従来どおり既定でOFFになる。
+ * **デザインの修正だけを挙げる。** 新機能・改善の多くは実装後のPRで確認でき、本番へ出るには公開の
+ * 操作が別にあるため、毎回の計画承認待ちは往復が増えるだけになる。ここに無い種別（未選択も含む）は
+ * 既定でOFFで、データ移行・認証・課金のように戻しにくい作業は起票者が手でONにする。
  */
-export const PLAN_REQUIRED_DEFAULT_TYPE_LABELS = ["50.feature", "51.improvement", "62.design"];
+export const PLAN_REQUIRED_DEFAULT_TYPE_LABELS = ["62.design"];
 
 /**
  * Issueの種別ラベルから「計画を立案」の既定値を求める（#1317）。
@@ -156,7 +156,7 @@ export function startImplementationLabelsToRemove(options: StartImplementationOp
  * issueに既に付与されているラベルから、対応するオプションの初期選択状態を求める。
  *
  * 「計画を立案」（#1317）と「デザインを提示」（#1956）だけは種別ラベルからの既定も
- * 見る。ラベルが付いていなくても、新機能・改善のIssueでは計画が、デザインのIssueではアーティファクトが
+ * 見る。ラベルが付いていなくても、デザインのIssueでは計画とアーティファクトが
  * チェックの入った状態で開く。
  *
  * `repositoryLabelNames`はそのリポジトリに**定義されている**ラベル名（`/api/issues/meta`）。
