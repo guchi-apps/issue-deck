@@ -726,7 +726,7 @@ pushトリガーは当然`develop`のものになる。**ジョブが対象コ�
 
 ### 「リリース」画面（スマホ）にも同じ案内を出す（#3579）
 
-ブランチ画面だけでなく、リポジトリのロケットボタンから開く「リリース」画面
+ブランチ画面だけでなく、リポジトリ別一覧の左上のリポジトリアイコンから開く「リリース」画面
 （`MobileReleaseSheet`・`ReleaseProgress`）にも`aide-ios`向けの案内を出す。文言・コマンドは
 [`components/dashboard/device-build-instructions.tsx`](../../src/components/dashboard/device-build-instructions.tsx)
 へ切り出し、ブランチ画面・リリース画面の両方がこれを参照する（1箇所を直せば両方に効く）。
@@ -737,7 +737,8 @@ pushトリガーは当然`develop`のものになる。**ジョブが対象コ�
   実機確認後に作成・マージを一度に行う。そのため`ReleaseProgress`はこの段を「PR作成中」の
   スピナーではなく「Macでのビルド待ち」という注記に差し替え、`useReleaseStatus`のポーリングも
   この段を進行中とみなさない（`isDeviceBuild`を渡す）
-- **シートを開くロケットボタン（`mobile-repo-issues-screen.tsx`）も同じ理由で直す。**
+- **シートを開くリポジトリアイコン（`mobile-repo-issues-screen.tsx`。#6446まではロケットボタン）の
+  状況の印も同じ理由で直す。**
   `summarizeReleaseButtonStatus`は素の`release_pending`を`progressing`（回転アニメーション）に
   畳むため、`isDeviceBuild`を渡して`idle`へ落とす。`release-pending-merges/route.ts`
   （通知・他画面のバッジの元）は元々この段を`releasePending: false`で除外しており、影響しない
@@ -1553,12 +1554,13 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
 - **`deploy.yml`の無いアプリは、登録した確かめ方で本番反映を確かめる**（#6426。`publish-flow/manual-release.ts`）。
   以前は「deploy.ymlが無いため、稼働確認ができません」で止まった。**登録の無いリポジトリは今も止まる**
   （ファイルの消し忘れ・消失を完了扱いにしないため）。前の版へ戻す選択肢は出さない
-  - `user_confirm`（kakitori）: mainへのマージの直後に`verify_production`で聞く。kakitoriはmainへのマージで
-    `ios-testflight.yml`がTestFlightへ自動配信するため、iPhoneのTestFlightで版を確かめるよう案内し、手で入れる
-    コマンドは出さない（#6440）。「確認した」で完了、「動いていない」は症状を渡して修正だけの公開を作る
-  - `source_release`（pi0w）: `release-artifacts.yml`の成功と、版のタグのReleaseがマージSHAを指して公開されて
-    いることを確かめて完了する（実機への配備は対象外）。候補用の記録`ReleaseProductionCheck`は作らない。
-    404以外のAPI失敗は「未公開」にせず次の巡回でやり直す。直しの指示に添えるログもこの実行から取る
+  - どのアプリも、マージSHAでの登録した`workflow`の成功と、版のタグ`v<版>`のReleaseがマージSHAを指して
+    公開されていることを確かめて完了する。利用者には稼働を聞かず、候補用の記録`ReleaseProductionCheck`は作らない。
+    404以外のAPI失敗は「未公開」にせず次の巡回でやり直す。「自動で直して再公開」の指示に添えるログもこの実行から取る
+  - kakitori（#6447）: `ios-testflight.yml`。mainへのpushでTestFlightへ配布し、配布できた版にだけReleaseを作る
+    （guchi-apps/kakitori#98）。実機の確認はリリース履歴の画面で版ごとに記録する（guchi-apps/kakitori#92）。
+    以前の`verify_production`の質問が開いたままの公開は、次の巡回で質問を閉じて先へ進む
+  - pi0w: `release-artifacts.yml`（実機への配備は対象外）
 - **版ファイルの場所と読み方は、developの版上げcallerの`version-file`・`version-query`に従う**（#5919。無ければ
   `package.json`・`.version`）。`main`に版ファイルが無い初回公開は`develop`の版をそのまま使い、版上げを起動しない（#6427。
   版が読めないときは待たずに止める）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・

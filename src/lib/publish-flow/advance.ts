@@ -105,7 +105,7 @@ import { describeMacLine, loadPublishMac, mentionsMacBuild } from "@/lib/publish
 import { loadPrerequisiteBlockersForPrNumbers } from "@/lib/release-prerequisites-run";
 import { getNoDeployRelease } from "@/lib/publish-flow/manual-release";
 import { classifyProductionTarget } from "@/lib/release-production-verification";
-import { fetchPublishedRelease, SOURCE_PUBLISH_WORKFLOW } from "@/lib/release-production-verification-run";
+import { fetchPublishedRelease } from "@/lib/release-production-verification-run";
 import {
   listReleaseVerificationDetails,
   registerReleaseVerification,
@@ -770,30 +770,38 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
       ? await hasVersionVerification(ctx.owner, ctx.repo, run, ctx.token)
       : false;
   let noDeploy = deployText === null ? getNoDeployRelease(publication.repositoryFullName) : null;
-  // Releaseを公開するworkflowが無いと実行を待ち続けるので、登録が無いのと同じく止める
-  if (
-    noDeploy?.kind === "source_release" &&
-    (await fetchFileTextAtRef(ctx.owner, ctx.repo, `.github/workflows/${SOURCE_PUBLISH_WORKFLOW}`, mergeSha, ctx.token)) === null
-  ) {
+  // 見届けるworkflowが無いと実行を待ち続けるので、登録が無いのと同じく止める
+  if (noDeploy && (await fetchFileTextAtRef(ctx.owner, ctx.repo, `.github/workflows/${noDeploy.workflow}`, mergeSha, ctx.token)) === null) {
     noDeploy = null;
   }
-  const source = noDeploy?.kind === "source_release" ? await observeSourceRelease(ctx, publication.version, mergeSha) : null;
+  const source = noDeploy ? await observeNoDeployRelease(ctx, noDeploy.workflow, publication.version, mergeSha) : null;
   const releaseRun = source ? source.run : run;
-  const decision = decideDeployStep({
+  let decision = decideDeployStep({
     hasDeployWorkflow: deployText !== null,
     hasVersionCheckWorkflow,
     run: releaseRun,
     versionCheckPassed,
-    noDeploy: noDeploy?.kind ?? null,
+    noDeploy,
     releasePublished: source?.published ?? false,
   });
   // 止まるのはdeploy.ymlが無く確かめ方も登録されていない場合だけで、マージしたSHAの内容は変わらない
   if (decision.kind === "stop") return stop(publication, decision.reason, "no_resume");
   const open = await findOpenQuestion(publication.id);
+  // Releaseを条件にする前に稼働を聞いた公開は、実行が成功していてReleaseが無ければ、利用者の確認で完了できる（#6447）
+  if (
+    noDeploy &&
+    decision.kind === "failed" &&
+    releaseRun?.conclusion === "success" &&
+    (open?.kind === "verify_production" || (await isProductionConfirmed(publication.id, mergeSha)))
+  ) {
+    decision = { kind: "ask_verify" };
+  }
   // 稼働確認の質問は、最新のデプロイが成功している間だけ開いておく。再実行中・失敗に変わったら閉じる（#6416）
   if (decision.kind !== "ask_verify" && open?.kind === "verify_production") {
     await supersedeQuestion(open.id);
-    await recordEvent(publication.id, "question_superseded", "デプロイが再実行されたため、稼働確認の質問を閉じました");
+    // 稼働を聞いていた公開は、実行とReleaseで完了を判断するようになったら質問を閉じる（#6447）
+    const why = noDeploy ? "workflowの実行とReleaseで完了を判断するため" : "デプロイが再実行されたため";
+    await recordEvent(publication.id, "question_superseded", `${why}、稼働確認の質問を閉じました`);
   }
   if (decision.kind === "wait") return wait(publication);
   // デプロイか稼働確認の失敗は、直すか前の版へ戻すかを聞く（#5715）。聞いている間に再実行が成功すれば、
@@ -822,9 +830,7 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
     "done",
     confirmedByUser
       ? "利用者の確認で稼働を確かめ、mainをdevelopへ戻しました"
-      : source
-        ? "ソースのReleaseの公開を確認し、mainをdevelopへ戻しました"
-        : "稼働版を確認し、mainをdevelopへ戻しました",
+      : (noDeploy?.doneMessage ?? "稼働版を確認し、mainをdevelopへ戻しました"),
   );
   await deleteBranch(ctx.owner, ctx.repo, publication.branch, ctx.token).catch(() => undefined);
   await sendPublishPush({
@@ -847,18 +853,28 @@ async function isProductionConfirmed(publicationId: string, mergeSha: string): P
   return answered !== null;
 }
 
-/** 照合の無いrepoで、本番で動いているかを聞く（#6416）。聞き済みなら「あなたの番」のまま */
+/**
+ * 照合の無いrepoで、本番で動いているかを聞く（#6416）。聞き済みなら「あなたの番」のまま。
+ * 質問の文面は作成時に保存するので、案内が変わっていたら開いている質問を書き換える（#6444）
+ */
 async function askVerifyProduction(publication: Publication, mergeSha: string, runUrl: string | null): Promise<Tick> {
   const open = await findOpenQuestion(publication.id);
-  if (open) return open.kind === "verify_production" ? stop(publication, open.question, "question") : "stay";
-  const noDeploy = getNoDeployRelease(publication.repositoryFullName);
-  const manual = noDeploy?.kind === "user_confirm" ? noDeploy : undefined;
-  return ask(publication, mergeSha, verifyProductionQuestion({ runUrl, manual }));
+  if (open && open.kind !== "verify_production") return "stay";
+  const draft = verifyProductionQuestion({ runUrl });
+  if (!open) return ask(publication, mergeSha, draft);
+  if (open.question !== draft.question || open.detail !== draft.detail) {
+    // 作り直すと回答中の画面のIDが無効になるので、同じ質問の文面だけを差し替える
+    await db.publicationQuestion.update({
+      where: { id: open.id },
+      data: { question: draft.question, detail: draft.detail, options: draft.options },
+    });
+  }
+  return stop(publication, draft.question, "question");
 }
 
-/** ソースをReleaseで配るアプリ（#6426）の観測。候補用の記録（`ReleaseProductionCheck`）は作らない */
-async function observeSourceRelease(ctx: Context, version: string | null, mergeSha: string) {
-  const runs = await fetchWorkflowRunsForSha(ctx.owner, ctx.repo, SOURCE_PUBLISH_WORKFLOW, mergeSha, ctx.token);
+/** deploy.ymlの無いアプリ（#6426）の観測。候補用の記録（`ReleaseProductionCheck`）は作らない */
+async function observeNoDeployRelease(ctx: Context, workflow: string, version: string | null, mergeSha: string) {
+  const runs = await fetchWorkflowRunsForSha(ctx.owner, ctx.repo, workflow, mergeSha, ctx.token);
   const run = [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)[0] ?? null;
   const published =
     run?.status === "completed" && run.conclusion === "success"
@@ -1161,16 +1177,16 @@ async function buildHotfixInstruction(
   ctx: Context,
   input: { sha: string; reason: string; userText: string | null },
 ): Promise<string> {
-  // ソース配布のアプリはdeploy.ymlを持たないので、Releaseを公開する実行のログを読む（#6426）
-  const runs =
-    getNoDeployRelease(`${ctx.owner}/${ctx.repo}`)?.kind === "source_release"
-      ? await fetchWorkflowRunsForSha(ctx.owner, ctx.repo, SOURCE_PUBLISH_WORKFLOW, input.sha, ctx.token)
+  // deploy.ymlを持たないアプリは、登録した実行のログを読む（#6426・#6447）
+  const noDeploy = getNoDeployRelease(`${ctx.owner}/${ctx.repo}`);
+  const runs = noDeploy
+      ? await fetchWorkflowRunsForSha(ctx.owner, ctx.repo, noDeploy.workflow, input.sha, ctx.token)
       : await fetchDeployRunsForSha(ctx.owner, ctx.repo, input.sha, ctx.token);
   const failed = [...runs]
     .filter((r) => r.status === "completed" && r.conclusion !== "success")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const log = failed ? await loadDeployFailure(ctx, failed.id) : { failedJobs: [], logExcerpt: null };
-  return hotfixInstruction({ reason: input.reason, runUrl: failed?.htmlUrl ?? null, ...log, userText: input.userText });
+  return hotfixInstruction({ reason: input.reason, runUrl: failed?.htmlUrl ?? null, ...log, userText: input.userText, noDeploy: noDeploy !== null });
 }
 
 /** 公開の外で起きた本番デプロイの失敗（再デプロイ・旧方式のマージ等）から、修正だけの公開を始める */
@@ -1307,7 +1323,6 @@ export async function answerPublication(
             logExcerpt: null,
             userText: result.recovery.text,
             reported: true,
-            manualRelease: getNoDeployRelease(publication.repositoryFullName)?.kind === "user_confirm",
           })
         : await buildHotfixInstruction(ctx, {
             sha: publication.mergeSha ?? publication.headSha ?? publication.frozenSha,

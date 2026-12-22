@@ -26,6 +26,8 @@ const world = vi.hoisted(() => ({
   deployText: "deploy",
   /** deploy.ymlが稼働版を照合するか（#6416） */
   versionChecked: true,
+  /** 版のReleaseがマージSHAを指して公開されているか（deploy.ymlの無いアプリ） */
+  releasePublished: false,
   created: [] as Record<string, unknown>[],
 }));
 
@@ -152,7 +154,11 @@ vi.mock("@/lib/github/release-api", () => ({
   fetchMainHeadSha: async () => world.main,
   fetchComparePatches: async () => ({}),
   fetchFileTextAtRef: async (_o: string, _r: string, path: string, sha: string) =>
-    path === "package.json" ? JSON.stringify({ version: world.versions[sha] }) : world.deployText,
+    path === "package.json"
+      ? JSON.stringify({ version: world.versions[sha] })
+      : path.endsWith("ios-testflight.yml")
+        ? "ios"
+        : world.deployText,
   fetchOpenPullRequestsForBase: async () => world.openPrs,
   fetchPullMergeInfo: async () => ({ mergeCommitSha: "9".repeat(40) }),
   fetchPullRequestCiState: async () => ({ mergeable: world.mergeable, ciChecks: world.ci }),
@@ -185,6 +191,10 @@ vi.mock("@/lib/deploy-recovery-series-run", () => ({
   // 本物と同じく、戻すデプロイは除く
   fetchDeployRunsForSha: async () => (world.deploy && !world.deploy.title?.startsWith("rollback ") ? [world.deploy] : []),
   hasVersionVerification: async () => true,
+  fetchWorkflowRunsForSha: async () => (world.deploy ? [world.deploy] : []),
+}));
+vi.mock("@/lib/release-production-verification-run", () => ({
+  fetchPublishedRelease: async () => ({ published: world.releasePublished, url: null }),
 }));
 vi.mock("@/lib/release-develop-sync-run", () => ({ ensureDevelopSync: async () => world.sync }));
 
@@ -212,6 +222,7 @@ beforeEach(() => {
     deploy: null,
     deployText: "deploy",
     versionChecked: true,
+    releasePublished: false,
     created: [],
     fixes: [],
     questions: [],
@@ -768,6 +779,20 @@ describe("稼働版の照合が無いrepoの本番反映（#6416）", () => {
     expect(mocks.push).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "done", confirmedByUser: true }));
   });
 
+  it("開いている質問の案内が古ければ、同じ質問のまま今の文面へ書き換える（#6444）", async () => {
+    await mergeToMain();
+    world.deploy = success;
+    await advancePublication("p1");
+    const { id, question, detail } = world.questions[0];
+    Object.assign(world.questions[0], { question: "古い質問", detail: "下のコマンドを実行します" });
+    world.publication.reason = "古い質問";
+
+    await advancePublication("p1");
+    expect(world.questions).toHaveLength(1);
+    expect(world.questions[0]).toMatchObject({ id, question, detail, answeredAt: null });
+    expect(world.publication).toMatchObject({ status: "your_turn", reason: question });
+  });
+
   it("確認の質問が開いている間にデプロイが再実行・失敗したら、質問を失敗の側へ切り替える", async () => {
     world.deployText = rollbackable;
     await mergeToMain();
@@ -1037,5 +1062,62 @@ describe("止めない改善（#5748）", () => {
     expect(second.issueNumber).toBe(first.issueNumber);
     expect(mocks.updateIssue).toHaveBeenCalledTimes(1);
     expect(mocks.updateIssue.mock.calls[0][4].body).toMatch(/指摘A[\s\S]*指摘B/);
+  });
+});
+
+describe("kakitoriの公開はTestFlightへの配布とReleaseで完了する（#6447）", () => {
+  const success = { id: 1, status: "completed", conclusion: "success", createdAt: "2026-01-01T00:00:00Z", headSha: "mergesha", htmlUrl: "run1" };
+
+  beforeEach(() => {
+    Object.assign(world.publication, { repositoryFullName: "guchi-apps/kakitori", step: "release", mergeSha: "mergesha", version: "1.0.1" });
+    // kakitoriはdeploy.ymlを持たない
+    world.deployText = null as unknown as string;
+  });
+
+  it("配布とReleaseがそろえば、利用者に聞かずに完了する", async () => {
+    world.deploy = success;
+    world.releasePublished = true;
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "done" });
+    expect(world.questions).toHaveLength(0);
+    expect(world.events).toContain("TestFlightへの配布とReleaseの公開を確認し、mainをdevelopへ戻しました");
+  });
+
+  it("開いている稼働確認の質問は閉じて先へ進む", async () => {
+    world.publication.status = "your_turn";
+    world.questions.push({ id: "q1", publicationId: "p1", kind: "verify_production", headSha: "mergesha", answeredAt: null, answerKey: null, question: "確かめてください" });
+    world.deploy = success;
+    world.releasePublished = true;
+    await advancePublication("p1");
+    expect(world.questions[0].answerKey).toBe("superseded");
+    expect(world.publication.status).toBe("done");
+  });
+
+  it("Releaseが無いまま稼働確認を聞いている公開は質問を残し、「確認した」の回答で完了する", async () => {
+    world.publication.status = "your_turn";
+    world.questions.push({ id: "q1", publicationId: "p1", kind: "verify_production", headSha: "mergesha", answeredAt: null, answerKey: null, question: "確かめてください" });
+    world.deploy = success;
+    world.releasePublished = false;
+    await advancePublication("p1");
+    expect(world.questions).toHaveLength(1);
+    expect(world.questions[0]).toMatchObject({ kind: "verify_production", answeredAt: null });
+    expect(world.publication.status).toBe("your_turn");
+
+    Object.assign(world.questions[0], { answeredAt: new Date(), answerKey: "confirmed" });
+    world.publication.status = "running";
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("done");
+  });
+
+  it("配布が失敗したら完了にせず、直し方の指示へios-testflight.ymlの失敗ログを渡す", async () => {
+    world.deploy = { ...success, conclusion: "failure" };
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("your_turn");
+    expect(world.questions[0]).toMatchObject({ kind: "deploy_failed" });
+    expect(String(world.questions[0].question)).toContain("TestFlightへの配布が失敗しました");
+
+    const result = await answerPublication("p1", { questionId: world.questions[0].id as string, choice: "republish", text: null, userId: "u1" });
+    expect(result.ok).toBe(true);
+    expect(String(world.fixes.at(-1)!.instruction)).toContain("Error: build failed");
   });
 });

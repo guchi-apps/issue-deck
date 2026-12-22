@@ -149,6 +149,8 @@ type MobileIssueListScreenProps = {
    * PCの一覧・PR一覧・ブランチ画面と同じ文言で、`describeAutoRefreshState`から作る。
    */
   autoRefreshIntervalMs?: AutoRefreshIntervalMs;
+  /** ヘッダーの使用量メーターを出すか。見出しの幅を空けたい画面は`false`にする（#6446） */
+  showUsageGauge?: boolean;
   /** 画面固有のシート等（リリースシート） */
   children?: ReactNode;
 };
@@ -196,6 +198,7 @@ export function MobileIssueListScreen({
   onRefresh,
   fetchedAt = null,
   autoRefreshIntervalMs,
+  showUsageGauge = true,
   children,
 }: MobileIssueListScreenProps) {
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
@@ -346,7 +349,7 @@ export function MobileIssueListScreen({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {headerActions}
-          <ClaudeUsageGauge variant="mobile" />
+          {showUsageGauge && <ClaudeUsageGauge variant="mobile" />}
           {/* 実行状況（#1638）。画面固有の操作の右隣＝ヘッダーの右端で全画面そろえる */}
           <MobileDispatchStatusButton dispatch={dispatch} />
           {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}

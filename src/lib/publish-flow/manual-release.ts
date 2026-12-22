@@ -4,33 +4,34 @@
  * **ここに載っていないリポジトリで`deploy.yml`が無ければ、公開は止まる**（`decideDeployStep`）。
  * ファイルの消し忘れ・消失を完了扱いにしないため、対象は固定の一覧で持つ。
  *
- * - `user_confirm`: 実機で確かめるアプリ。mainへのマージ後に利用者へ確かめてもらう
- * - `source_release`: ソースをReleaseで配るアプリ。`release-artifacts.yml`の成功とReleaseの公開を
- *   確かめる（実機への配備は公開と別管理で、対象外）
+ * どのアプリも、`workflow`の成功と、版のタグのGitHub ReleaseがマージSHAを指して公開されていることを
+ * 確かめて完了する。実機への配備・実機での確認は公開と別管理で、公開は待たない（#6447）
  */
-export type NoDeployRelease =
-  | {
-      kind: "user_confirm";
-      /** 稼働確認の質問文 */
-      question: string;
-      /** 何をすれば確かめられるか */
-      instruction: string;
-      /** 「確認した」の説明 */
-      confirmDescription: string;
-    }
-  | { kind: "source_release" };
+export type NoDeployRelease = {
+  /** mainのマージSHAで成功を見届けるworkflowのファイル名 */
+  workflow: string;
+  /** `workflow`が失敗したときの理由 */
+  failedReason: string;
+  /** 公開の完了の記録（出来事の1行） */
+  doneMessage: string;
+  /** 公開の完了の通知の本文 */
+  pushBody: string;
+};
 
 const NO_DEPLOY_RELEASES: Readonly<Record<string, NoDeployRelease>> = {
+  // mainへのpushでTestFlightへ配布し、配布できた版にだけReleaseを作る（guchi-apps/kakitori#98）
   "guchi-apps/kakitori": {
-    kind: "user_confirm",
-    question: "mainへマージしました。iPhoneのTestFlightで公開した版にして、動くことを確かめてください",
-    instruction: [
-      "mainの版は、kakitoriのActions「iOS TestFlight」が内部テストグループへ自動で配信します。完了まで数分かかります。失敗した場合は配信されないので、実行結果を確認してください: https://github.com/guchi-apps/kakitori/actions/workflows/ios-testflight.yml",
-      "iPhoneのTestFlightでkakitoriが公開した版になっていることを確かめてください（自動アップデート前なら「アップデート」を押します）。キーボードを切り替えて話し、文字が入ることを確かめてから「確認した」を選んでください。",
-    ].join("\n"),
-    confirmDescription: "TestFlightで公開した版が動くことを確かめました。developへ戻して公開を完了します",
+    workflow: "ios-testflight.yml",
+    failedReason: "TestFlightへの配布が失敗しました",
+    doneMessage: "TestFlightへの配布とReleaseの公開を確認し、mainをdevelopへ戻しました",
+    pushBody: "TestFlightへの配布とReleaseの公開を確認しました",
   },
-  "guchi-apps/pi0w": { kind: "source_release" },
+  "guchi-apps/pi0w": {
+    workflow: "release-artifacts.yml",
+    failedReason: "ソースのRelease公開が失敗しました",
+    doneMessage: "ソースのReleaseの公開を確認し、mainをdevelopへ戻しました",
+    pushBody: "ソースのReleaseを公開しました",
+  },
 };
 
 export function getNoDeployRelease(repositoryFullName: string): NoDeployRelease | null {

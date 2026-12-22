@@ -29,9 +29,7 @@ export function buildPublishPushPayload(push: PublishPush): PushNotificationPayl
       push.kind === "done"
         ? push.confirmedByUser
           ? "利用者の確認で公開を完了しました"
-          : getNoDeployRelease(push.repositoryFullName)?.kind === "source_release"
-            ? "ソースのReleaseを公開しました"
-            : "本番の稼働版を確認しました"
+          : (getNoDeployRelease(push.repositoryFullName)?.pushBody ?? "本番の稼働版を確認しました")
         : (push.reason?.split("\n")[0] ?? "公開の画面で理由を確認してください"),
     url: publishScreenHref(push.repositoryFullName),
     // 公開完了は「あなたの番」とタグを分け、リリース履歴を開いたら閉じられるようにする（#6241）。

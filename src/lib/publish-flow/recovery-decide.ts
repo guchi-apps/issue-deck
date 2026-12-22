@@ -91,25 +91,18 @@ export const CONFIRMED_OPTION_KEY = "confirmed";
  * deploy.ymlに稼働版の照合が無いrepoで、デプロイの成功後に本番で動いているかを聞く質問（#6416）。
  * 照合が無いと戻した版も確かめられないため、「前の版へ戻す」は出さない（`decideRollback`）
  */
-export function verifyProductionQuestion(input: {
-  runUrl: string | null;
-  /** deploy.ymlが無いアプリの文言（`manual-release.ts`） */
-  manual?: { question: string; instruction: string; confirmDescription: string };
-}): QuestionDraft {
-  const manual = input.manual;
+export function verifyProductionQuestion(input: { runUrl: string | null }): QuestionDraft {
   return {
     kind: "verify_production",
-    question: manual?.question ?? "本番デプロイは成功しました。本番で新しい版が動いているかを確認してください",
-    detail: manual
-      ? manual.instruction
-      : ["このアプリのdeploy.ymlは稼働版を照合しないため、自動では確認できません。", input.runUrl ? `デプロイの実行: ${input.runUrl}` : ""]
-          .filter(Boolean)
-          .join("\n"),
+    question: "本番デプロイは成功しました。本番で新しい版が動いているかを確認してください",
+    detail: ["このアプリのdeploy.ymlは稼働版を照合しないため、自動では確認できません。", input.runUrl ? `デプロイの実行: ${input.runUrl}` : ""]
+      .filter(Boolean)
+      .join("\n"),
     options: [
       {
         key: CONFIRMED_OPTION_KEY,
         label: "確認した",
-        description: manual?.confirmDescription ?? "本番で新しい版が動いていることを確かめました。developへ戻して公開を完了します",
+        description: "本番で新しい版が動いていることを確かめました。developへ戻して公開を完了します",
       },
       {
         key: REPUBLISH_OPTION_KEY,
@@ -131,15 +124,15 @@ export function hotfixInstruction(input: {
   userText?: string | null;
   /** デプロイは成功したが、利用者が本番で動いていないと報告した（#6416）。失敗ログは無い */
   reported?: boolean;
-  /** デプロイの無いアプリ（実機で確かめる。#6426）への報告 */
-  manualRelease?: boolean;
+  /** deploy.ymlの無いアプリ（#6426） */
+  noDeploy?: boolean;
 }): string {
   return [
-    input.reported && input.manualRelease
-      ? "mainへマージした版を利用者が実機で確かめたところ、正しく動いていないと報告しました。このアプリに本番デプロイはありません。報告された症状の原因を直してください。直すのは原因だけにし、他の変更は入れないでください。"
-      : input.reported
+    input.reported
       ? "本番デプロイは成功しましたが、利用者が本番で正しく動いていないと報告しました。報告された症状の原因を直してください。直すのは原因だけにし、他の変更は入れないでください。"
-      : "本番デプロイ（または稼働確認）が失敗しました。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。",
+      : input.noDeploy
+        ? "mainへのマージ後の配布（またはReleaseの公開）が失敗しました。このアプリに本番デプロイはありません。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。"
+        : "本番デプロイ（または稼働確認）が失敗しました。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。",
     `状況: ${input.reason}`,
     input.runUrl ? `失敗した実行: ${input.runUrl}` : "",
     input.failedJobs.length > 0 ? `失敗したジョブ: ${input.failedJobs.join("・")}` : "",
