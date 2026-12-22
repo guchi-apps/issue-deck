@@ -776,7 +776,7 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   }
   const source = noDeploy ? await observeNoDeployRelease(ctx, noDeploy.workflow, publication.version, mergeSha) : null;
   const releaseRun = source ? source.run : run;
-  const decision = decideDeployStep({
+  let decision = decideDeployStep({
     hasDeployWorkflow: deployText !== null,
     hasVersionCheckWorkflow,
     run: releaseRun,
@@ -787,6 +787,15 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   // 止まるのはdeploy.ymlが無く確かめ方も登録されていない場合だけで、マージしたSHAの内容は変わらない
   if (decision.kind === "stop") return stop(publication, decision.reason, "no_resume");
   const open = await findOpenQuestion(publication.id);
+  // Releaseを条件にする前に稼働を聞いた公開は、実行が成功していてReleaseが無ければ、利用者の確認で完了できる（#6447）
+  if (
+    noDeploy &&
+    decision.kind === "failed" &&
+    releaseRun?.conclusion === "success" &&
+    (open?.kind === "verify_production" || (await isProductionConfirmed(publication.id, mergeSha)))
+  ) {
+    decision = { kind: "ask_verify" };
+  }
   // 稼働確認の質問は、最新のデプロイが成功している間だけ開いておく。再実行中・失敗に変わったら閉じる（#6416）
   if (decision.kind !== "ask_verify" && open?.kind === "verify_production") {
     await supersedeQuestion(open.id);

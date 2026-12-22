@@ -1093,6 +1093,22 @@ describe("kakitoriの公開はTestFlightへの配布とReleaseで完了する（
     expect(world.publication.status).toBe("done");
   });
 
+  it("Releaseが無いまま稼働確認を聞いている公開は質問を残し、「確認した」の回答で完了する", async () => {
+    world.publication.status = "your_turn";
+    world.questions.push({ id: "q1", publicationId: "p1", kind: "verify_production", headSha: "mergesha", answeredAt: null, answerKey: null, question: "確かめてください" });
+    world.deploy = success;
+    world.releasePublished = false;
+    await advancePublication("p1");
+    expect(world.questions).toHaveLength(1);
+    expect(world.questions[0]).toMatchObject({ kind: "verify_production", answeredAt: null });
+    expect(world.publication.status).toBe("your_turn");
+
+    Object.assign(world.questions[0], { answeredAt: new Date(), answerKey: "confirmed" });
+    world.publication.status = "running";
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("done");
+  });
+
   it("配布が失敗したら完了にせず、直し方の指示へios-testflight.ymlの失敗ログを渡す", async () => {
     world.deploy = { ...success, conclusion: "failure" };
     await advancePublication("p1");
