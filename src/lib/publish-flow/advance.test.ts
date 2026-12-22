@@ -768,6 +768,20 @@ describe("稼働版の照合が無いrepoの本番反映（#6416）", () => {
     expect(mocks.push).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "done", confirmedByUser: true }));
   });
 
+  it("開いている質問の案内が古ければ、同じ質問のまま今の文面へ書き換える（#6444）", async () => {
+    await mergeToMain();
+    world.deploy = success;
+    await advancePublication("p1");
+    const { id, question, detail } = world.questions[0];
+    Object.assign(world.questions[0], { question: "古い質問", detail: "下のコマンドを実行します" });
+    world.publication.reason = "古い質問";
+
+    await advancePublication("p1");
+    expect(world.questions).toHaveLength(1);
+    expect(world.questions[0]).toMatchObject({ id, question, detail, answeredAt: null });
+    expect(world.publication).toMatchObject({ status: "your_turn", reason: question });
+  });
+
   it("確認の質問が開いている間にデプロイが再実行・失敗したら、質問を失敗の側へ切り替える", async () => {
     world.deployText = rollbackable;
     await mergeToMain();
