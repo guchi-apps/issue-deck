@@ -158,12 +158,13 @@ jobs:
           # ポーリングして再取得する。
           for i in 1 2 3 4 5 6; do
             if [ -n "${TARGET_HEAD:-}" ]; then
-              PRS_JSON="$(gh pr list --head "$TARGET_HEAD" --base develop --state open --json number,headRefName,mergeable)"
+              PRS_JSON="$(gh pr list --head "$TARGET_HEAD" --base develop --state open --json number,headRefName,mergeable,isCrossRepository)"
             elif [ -n "${PR_NUMBER:-}" ]; then
-              PRS_JSON="$(gh pr view "$PR_NUMBER" --json number,headRefName,mergeable | jq -c '[.]')"
+              PRS_JSON="$(gh pr view "$PR_NUMBER" --json number,headRefName,mergeable,isCrossRepository | jq -c '[.]')"
             else
-              PRS_JSON="$(gh pr list --base develop --state open --json number,headRefName,mergeable)"
+              PRS_JSON="$(gh pr list --base develop --state open --json number,headRefName,mergeable,isCrossRepository)"
             fi
+            PRS_JSON="$(jq -c '[.[] | select(.isCrossRepository == false)]' <<<"$PRS_JSON")"
             UNKNOWN_COUNT="$(echo "$PRS_JSON" | jq '
               [.[]
                 | select(.headRefName | test("^issue-[0-9]+$"))
@@ -318,7 +319,7 @@ jobs:
             exit 0
           fi
 
-          PR_JSON="$(gh pr list --head "$BRANCH" --base develop --state open --json number,mergeable,url --jq '.[0]')"
+          PR_JSON="$(gh pr list --head "$BRANCH" --base develop --state open --json number,mergeable,url,isCrossRepository --jq '[.[] | select(.isCrossRepository == false)][0]')"
           if [ -z "$PR_JSON" ] || [ "$PR_JSON" = "null" ]; then
             echo "対象のdevelop向けPRが見つからないため何もしません"
             echo "should_resolve=false" >> "$GITHUB_OUTPUT"
