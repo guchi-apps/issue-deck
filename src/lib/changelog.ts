@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.158.2",
+    date: "2026-12-22",
+    changes: [
+      "kakitoriの公開時の確認案内を、TestFlightで自動配信される前提の文面に改めました。実機へ手で入れるためのコマンド表示とコピー用ボタンは廃止しました。",
+    ],
+  },
+  {
     version: "8.158.1",
     date: "2026-12-21",
     changes: [
