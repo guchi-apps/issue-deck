@@ -8,6 +8,7 @@ import {
   parseSecretInputFailure,
   parseSecretRef,
   resolveSecretManifestEntry,
+  SECRET_CANCELED_INSTRUCTION,
   SECRET_REGISTERED_INSTRUCTION,
   validateSecretValue,
 } from "@/lib/dispatch/secret-input";
@@ -78,5 +79,6 @@ describe("入力の検証", () => {
 
   it("固定の1行は、追加指示として送れる形になっている", () => {
     expect(parseSessionInstruction(SECRET_REGISTERED_INSTRUCTION)).toBe(SECRET_REGISTERED_INSTRUCTION);
+    expect(parseSessionInstruction(SECRET_CANCELED_INSTRUCTION)).toBe(SECRET_CANCELED_INSTRUCTION);
   });
 });

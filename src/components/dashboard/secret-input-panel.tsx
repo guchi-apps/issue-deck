@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import {
+  SECRET_CANCELED_INSTRUCTION,
   SECRET_REGISTERED_INSTRUCTION,
   selectSecretInputRequests,
   validateSecretValue,
@@ -34,9 +35,15 @@ export function SecretInputPanel({
   const [notifyError, setNotifyError] = useState<string | null>(null);
   if (requests.length === 0) return null;
 
-  const open = requests.filter((request) => request.status !== "registered");
   const registered = requests.filter((request) => request.status === "registered");
-  const unsent = open.length === 0 ? registered.filter((r) => r.notify === "failed" || r.notify === "none") : [];
+  // 取り消しの行は、セッションへの連絡が要る間だけ返ってくる
+  const canceled = requests.filter((request) => request.status === "canceled");
+  const open = requests.filter((request) => request.status !== "registered" && request.status !== "canceled");
+  const unsent =
+    open.length === 0 ? [...registered, ...canceled].filter((r) => r.notify === "failed" || r.notify === "none") : [];
+  // 送る1行は、登録できたものがあるかで変わる（`notifySecretRegistered`と同じ分け方）
+  const instruction =
+    open.length === 0 && registered.length === 0 ? SECRET_CANCELED_INSTRUCTION : SECRET_REGISTERED_INSTRUCTION;
   const attention = open.some((r) => r.status !== "submitted") || unsent.length > 0;
 
   async function resend(id: string) {
@@ -53,7 +60,11 @@ export function SecretInputPanel({
       <header className={`flex items-start gap-2.5 border-b p-3 ${attention ? "border-amber-500/50 bg-amber-500/10" : ""}`}>
         <KeyRound className="mt-0.5 size-4 shrink-0" aria-hidden />
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold">{open.length > 0 ? "秘密値の入力" : "秘密値を登録しました"}</h3>
+          <h3 className="text-sm font-semibold">{open.length > 0
+              ? "秘密値の入力"
+              : registered.length > 0
+                ? "秘密値を登録しました"
+                : "秘密値の入力の依頼を取り消しました"}</h3>
           <p className="text-xs text-muted-foreground">
             値は暗号化してDeskMiniへ渡し、登録後に消します。Issueやコメントには残りません。
           </p>
@@ -79,6 +90,12 @@ export function SecretInputPanel({
             </span>
           </p>
         ))}
+        {canceled.map((request) => (
+          <p key={request.id} className="break-all p-3 text-xs">
+            <span className="font-mono">{request.key}</span> の依頼を取り消しました
+            {request.notify === "sending" && "（セッションへ連絡中）"}
+          </p>
+        ))}
       </div>
 
       {unsent.length > 0 && (
@@ -86,7 +103,7 @@ export function SecretInputPanel({
           <p className="flex items-start gap-1.5 text-amber-700 dark:text-amber-400">
             <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
             <span>
-              登録は済みましたが、セッションへまだ知らせていません。
+              {registered.length > 0 ? "登録は済みましたが、" : "取り消しましたが、"}セッションへまだ知らせていません。
               {unsent[0].notifyFailure && `（${unsent[0].notifyFailure}）`}
             </span>
           </p>
@@ -106,7 +123,13 @@ export function SecretInputPanel({
       {(open.length > 0 || unsent.length > 0) && (
         <p className="border-t p-3 text-[11px] leading-relaxed text-muted-foreground">
           {open.length > 1 ? "すべて登録すると" : "登録すると"}、セッションへ次の1行を送ります:「
-          {SECRET_REGISTERED_INSTRUCTION}」
+          {instruction}」
+          {open.length === 1 && registered.length === 0 && (
+            <>
+              <br />
+              依頼を取り消すと、次の1行を送ります:「{SECRET_CANCELED_INSTRUCTION}」
+            </>
+          )}
         </p>
       )}
     </section>
