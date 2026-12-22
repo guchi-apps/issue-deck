@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getClaudeApiUsageSummary, resetClaudeApiUsage } from "@/lib/claude/api-usage";
 import { resetApiCreditState } from "@/lib/claude/credit";
-import { callClaudeMessages, getAppAiToken } from "@/lib/claude/request";
+import { callClaudeMessages, getAppAiToken, REASONING_THINKING_HEADROOM } from "@/lib/claude/request";
 
 const { findUnique, runAppAiOnCodex } = vi.hoisted(() => ({ findUnique: vi.fn(), runAppAiOnCodex: vi.fn() }));
 
@@ -175,7 +175,8 @@ describe("callClaudeMessages", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
     expect(JSON.parse(String(init.body))).toEqual({
       model: "claude-haiku-5-5",
-      max_tokens: 8,
+      // 推論側の機能なので思考ぶんの余裕が足される（#6466）
+      max_tokens: 8 + REASONING_THINKING_HEADROOM,
       system: [
         { type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." },
         { type: "text", text: "sys" },

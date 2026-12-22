@@ -146,13 +146,23 @@ const REASONING_FEATURES = new Set<ClaudeApiFeature>([
 ]);
 
 /**
- * 推論側の機能の`output_config`に`effort`を足す。Opus・Sonnet 5.6は既定が`medium`で、指定しないと
- * 思考が浅くなる（#6457）。呼び出し元が`effort`を指定していればそちらを優先する
+ * 推論側の機能の`max_tokens`へ足す思考ぶんの余裕。Opus・Sonnet 5.6は思考を切れず、思考も
+ * `max_tokens`を消費する。各機能の上限は答えの長さに合わせてあるので、足さないと答えが途中で切れる（#6466）
  */
-function withReasoningEffort(feature: ClaudeApiFeature, body: Record<string, unknown>): Record<string, unknown> {
+export const REASONING_THINKING_HEADROOM = 14_000;
+
+/**
+ * 推論側の機能の`output_config`に`effort`を足し、`max_tokens`へ思考ぶんの余裕を足す。Opus・Sonnet 5.6は
+ * `effort`の既定が`medium`で、指定しないと思考が浅くなる（#6457）。呼び出し元が`effort`を指定していればそちらを優先する
+ */
+function withReasoningDefaults(feature: ClaudeApiFeature, body: Record<string, unknown>): Record<string, unknown> {
   if (!REASONING_FEATURES.has(feature)) return body;
   const outputConfig = body.output_config as Record<string, unknown> | undefined;
-  return { ...body, output_config: { effort: "high", ...outputConfig } };
+  return {
+    ...body,
+    ...(typeof body.max_tokens === "number" ? { max_tokens: body.max_tokens + REASONING_THINKING_HEADROOM } : {}),
+    output_config: { effort: "high", ...outputConfig },
+  };
 }
 
 /** 保存済みの設定から、その機能に選ばれているモデル（GPT系もそのまま）を読む */
@@ -270,7 +280,7 @@ export async function callClaudeMessages<T extends ClaudeMessagesResponse = Clau
       },
       body: JSON.stringify({
         ...(model.startsWith("claude-haiku-5-5") ? { thinking: { type: "disabled" } } : {}),
-        ...withReasoningEffort(options.feature, options.body),
+        ...withReasoningDefaults(options.feature, options.body),
         ...(system === undefined ? {} : { system }),
         model,
       }),
