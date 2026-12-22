@@ -46,7 +46,7 @@ beforeEach(() => {
   verificationFindFirst.mockResolvedValue(null);
   jobFindFirst.mockResolvedValue(null);
   jobUpdateMany.mockResolvedValue({ count: 0 });
-  settingFindUnique.mockResolvedValue({ appAiModelReasoning: "claude-opus-5-5", aiExecutionProvider: "claude" });
+  settingFindUnique.mockResolvedValue({ appAiModelReasoning: "claude-opus-5-6", aiExecutionProvider: "claude" });
   hostFindUnique.mockResolvedValue({ checkoutStartedCommit: null });
   revisionFindFirst.mockResolvedValue(null);
 });

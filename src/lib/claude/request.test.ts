@@ -183,6 +183,8 @@ describe("callClaudeMessages", () => {
       messages: [],
       // Haiku 5.5は思考が既定で有効なので、短い`max_tokens`を食い潰さないよう切る（#5668）
       thinking: { type: "disabled" },
+      // 推論側の機能なので`effort`を明示する（#6457）
+      output_config: { effort: "high" },
     });
   });
 
@@ -212,7 +214,7 @@ describe("callClaudeMessages", () => {
     ]);
   });
 
-  it("旧IDで保存されたclaude-sonnet-5はSonnet 5.5へ読み替えて送る（#3612）", async () => {
+  it("旧IDで保存されたclaude-sonnet-5はSonnet 5.6へ読み替えて送る（#3612）", async () => {
     findUnique.mockResolvedValue({ appAiModel: "claude-sonnet-5" });
     const fetchMock = vi
       .fn()
@@ -226,11 +228,11 @@ describe("callClaudeMessages", () => {
     });
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(String(init.body)).model).toBe("claude-sonnet-5-5");
+    expect(JSON.parse(String(init.body)).model).toBe("claude-sonnet-5-6");
   });
 
   it("保存済みのアプリ内AIモデルでbodyの指定を上書きする", async () => {
-    findUnique.mockResolvedValue({ appAiModel: "claude-sonnet-5-5" });
+    findUnique.mockResolvedValue({ appAiModel: "claude-sonnet-5-6" });
     const fetchMock = vi
       .fn()
       .mockResolvedValue(jsonResponse({ content: [{ type: "text", text: "ok" }] }));
@@ -243,13 +245,13 @@ describe("callClaudeMessages", () => {
     });
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(String(init.body)).model).toBe("claude-sonnet-5-5");
+    expect(JSON.parse(String(init.body)).model).toBe("claude-sonnet-5-6");
   });
 
   it("原因診断・新規アプリ相談だけ判断用モデルを使う", async () => {
     findUnique.mockResolvedValue({
       appAiModel: "claude-haiku-5-5",
-      appAiModelReasoning: "claude-sonnet-5-5",
+      appAiModelReasoning: "claude-sonnet-5-6",
     });
     const fetchMock = vi
       .fn()
@@ -267,8 +269,26 @@ describe("callClaudeMessages", () => {
       body: { max_tokens: 8, messages: [] },
     });
 
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).model).toBe("claude-sonnet-5-5");
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).model).toBe("claude-sonnet-5-6");
     expect(JSON.parse(String(fetchMock.mock.calls[1][1].body)).model).toBe("claude-haiku-5-5");
+    // 推論側だけ`effort`を明示する（5.6の既定は`medium`。#6457）
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).output_config).toEqual({ effort: "high" });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body)).output_config).toBeUndefined();
+  });
+
+  it("推論側の構造化出力の指定は残して`effort`を足す（#6457）", async () => {
+    findUnique.mockResolvedValue({ appAiModelReasoning: "claude-opus-5-6" });
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ content: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const format = { type: "json_schema", schema: { type: "object" } };
+
+    await callClaudeMessages({
+      feature: "new_app_consult",
+      token: "test-token",
+      body: { max_tokens: 8, messages: [], output_config: { format } },
+    });
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).output_config).toEqual({ effort: "high", format });
   });
 
   it("GPT系が選ばれた機能はDeskMiniのCodex CLIで実行し、Claude APIにもOpenAI APIにもリクエストしない（#5067）", async () => {
@@ -324,7 +344,7 @@ describe("callClaudeMessages", () => {
   });
 
   it("Codex経路ではClaudeのOAuthトークンを前提にせず目印を返し、Claude系ではOAuthトークンを返す", async () => {
-    findUnique.mockResolvedValue({ appAiModel: "gpt-6-luna", appAiModelReasoning: "claude-sonnet-5-5" });
+    findUnique.mockResolvedValue({ appAiModel: "gpt-6-luna", appAiModelReasoning: "claude-sonnet-5-6" });
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     await expect(getAppAiToken("comment_summary")).resolves.toBe("codex-cli");
     await expect(getAppAiToken("manual_step_fix")).resolves.toBeNull();

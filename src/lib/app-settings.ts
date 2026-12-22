@@ -227,15 +227,15 @@ export function parseClaudeWindowKeepAliveHour(value: unknown): number | null {
 // （最新のOpus/Sonnet/Haikuに解決される）で、特定のスナップショット日付は含めない
 // （固定すると将来のモデル更新を自動で受けられなくなるため）。
 //
-// **ラベルのバージョン番号（例:「Opus 5.5」）は`CLAUDE_ALIAS_MODEL_IDS`が指す現行モデルの表記**
+// **ラベルのバージョン番号（例:「Opus 5.6」）は`CLAUDE_ALIAS_MODEL_IDS`が指す現行モデルの表記**
 // （#3374。エイリアスでどのバージョンが動くか画面から分からないというレビュー指摘を受けて追加）。
 // エイリアスの指す世代が変わったら、`CLAUDE_ALIAS_MODEL_IDS`とここ・`CLAUDE_MODEL_SHORT_LABELS`の
 // バージョン番号をあわせて直す。
 export const CLAUDE_MODEL_OPTIONS = [
   { value: "auto", label: "Claude Codeに任せる" },
   { value: "fable", label: "Claude Fable 5.2（最高精度）" },
-  { value: "opus", label: "Claude Opus 5.5（高精度）" },
-  { value: "sonnet", label: "Claude Sonnet 5.5（標準）" },
+  { value: "opus", label: "Claude Opus 5.6（高精度）" },
+  { value: "sonnet", label: "Claude Sonnet 5.6（標準）" },
   { value: "haiku", label: "Claude Haiku 5.5（高速）" },
 ] as const;
 
@@ -255,8 +255,8 @@ export type ClaudeModel = (typeof CLAUDE_MODEL_VALUES)[number];
  */
 export const CLAUDE_ALIAS_MODEL_IDS: Readonly<Record<Exclude<ClaudeModel, "auto">, string>> = {
   fable: "claude-fable-5-2",
-  opus: "claude-opus-5-5",
-  sonnet: "claude-sonnet-5-5",
+  opus: "claude-opus-5-6",
+  sonnet: "claude-sonnet-5-6",
   haiku: "claude-haiku-5-5",
 };
 
@@ -275,8 +275,8 @@ export const CLAUDE_ALIAS_MODEL_IDS: Readonly<Record<Exclude<ClaudeModel, "auto"
 export const CLAUDE_MODEL_SHORT_LABELS: Readonly<Record<ClaudeModel, string>> = {
   auto: "CLIの既定",
   fable: "Fable 5.2",
-  opus: "Opus 5.5",
-  sonnet: "Sonnet 5.5",
+  opus: "Opus 5.6",
+  sonnet: "Sonnet 5.6",
   haiku: "Haiku 5.5",
 };
 
@@ -582,9 +582,9 @@ export function resolveCodexInitialModel(
 // 動くが、公開リポジトリが対象の呼び出しだけ（#6283。`docs/deepseek.md`）。`request.ts`の`routeAppAi`が正。
 export const APP_AI_MODEL_OPTIONS = [
   { value: "claude-haiku-5-5", label: "Claude Haiku 5.5（高速）・Anthropic API" },
-  { value: "claude-sonnet-5-5", label: "Claude Sonnet 5.5（標準）・Anthropic API" },
-  { value: "claude-opus-5-5", label: "Claude Opus 5.5（高精度）・Anthropic API" },
-  // Fable 5.2は単価がSonnet 5.5の4倍（入力$8 / 出力$40）。**1往復で終わる要約・検索では
+  { value: "claude-sonnet-5-6", label: "Claude Sonnet 5.6（標準）・Anthropic API" },
+  { value: "claude-opus-5-6", label: "Claude Opus 5.6（高精度）・Anthropic API" },
+  // Fable 5.2は単価がSonnet 5.6の4倍（入力$8 / 出力$40）。**1往復で終わる要約・検索では
   // キャッシュが効かず倍率がそのまま効く**ので、選ぶのは判断力が要る用途（原因診断・
   // 新規アプリの相談）に限る想定（#2717）
   { value: "claude-fable-5-2", label: "Claude Fable 5.2（最高精度）・Anthropic API" },
@@ -596,7 +596,7 @@ export const APP_AI_MODEL_OPTIONS = [
 ] as const;
 
 export const APP_AI_MODEL_DEFAULT = APP_AI_MODEL_OPTIONS[0].value;
-export const APP_AI_MODEL_REASONING_DEFAULT = "claude-sonnet-5-5" as const;
+export const APP_AI_MODEL_REASONING_DEFAULT = "claude-sonnet-5-6" as const;
 export const APP_AI_MODEL_CODEX_DEFAULT = "gpt-6.1-terra" as const;
 export const APP_AI_MODEL_VALUES = APP_AI_MODEL_OPTIONS.map((option) => option.value);
 export type AppAiModel = (typeof APP_AI_MODEL_VALUES)[number];
@@ -605,7 +605,9 @@ export type AppAiProvider = "anthropic" | "openai" | "deepseek";
 /** 提供元の世代交代で候補から外したID → 後継。保存済みの値を黙って「主系に従う」へ落とさない */
 const LEGACY_APP_AI_MODELS: Readonly<Record<string, AppAiModel>> = {
   "claude-haiku-4-5": "claude-haiku-5-5",
-  "claude-sonnet-5": "claude-sonnet-5-5",
+  "claude-sonnet-5": "claude-sonnet-5-6",
+  "claude-sonnet-5-5": "claude-sonnet-5-6",
+  "claude-opus-5-5": "claude-opus-5-6",
   "claude-fable-5-1": "claude-fable-5-2",
   "gpt-6-sol": "gpt-6.2-sol",
   "gpt-5.6-terra": "gpt-6.1-terra",

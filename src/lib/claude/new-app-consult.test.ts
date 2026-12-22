@@ -176,6 +176,7 @@ describe("continueNewAppConsult", () => {
 
     expect(result.reply).toBe("はい");
     expect(sentBody(fetchMock).output_config).toEqual({
+      effort: "high",
       format: { type: "json_schema", schema: CONSULT_RESPONSE_SCHEMA },
     });
   });

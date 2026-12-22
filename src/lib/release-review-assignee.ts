@@ -31,8 +31,8 @@ export type ReleaseReviewAssignee = {
 
 const CLAUDE_ALIASES: Readonly<Record<string, ClaudeLocalModel>> = {
   "claude-fable-5-2": "fable",
-  "claude-opus-5-5": "opus",
-  "claude-sonnet-5-5": "sonnet",
+  "claude-opus-5-6": "opus",
+  "claude-sonnet-5-6": "sonnet",
   // レビューはまだDeepSeekで動かせないので、DeepSeek系を選んでいるときは下の既定（Sonnet）になる
   // Haikuは全体レビューには使わない（起動専用のモデル。#6315）ため、Sonnetへ読み替える
   "claude-haiku-5-5": "sonnet",

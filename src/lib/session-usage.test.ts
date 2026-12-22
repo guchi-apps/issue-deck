@@ -244,6 +244,17 @@ describe("session_usage_aggregate", () => {
     expect(aggregate([file]).totals.costUsd).toBeCloseTo(30.5, 4);
   });
 
+  it.each([
+    // 入力 + キャッシュ読み出し + 出力（各100万トークン）
+    ["claude-opus-5-6", 4 + 0.2 + 20],
+    ["claude-sonnet-5-6", 2 + 0.1 + 10],
+  ])("%sは旧世代の単価に前方一致しない（#6457）", (model, expected) => {
+    const file = writeTranscript(`${model}.jsonl`, [
+      assistantLine("msg_1", { model, input: 1_000_000, cacheRead: 1_000_000, output: 1_000_000 }),
+    ]);
+    expect(aggregate([file]).totals.costUsd).toBeCloseTo(expected, 4);
+  });
+
   it("Haiku 5.5は入力（キャッシュ込み）が10万を超えた応答だけ割増単価で数える（#6315）", () => {
     const model = "claude-haiku-5-5";
     // ちょうど10万は安い側: 10万 × $0.10 + 出力1M × $0.50

@@ -11,7 +11,7 @@ import {
   type ReuseCandidate,
 } from "@/lib/release-review-reuse";
 
-const assignee: ReleaseReviewAssignee = { agent: "claude", appModel: "claude-opus-5-5" as never, claudeModel: "opus", codexModel: null };
+const assignee: ReleaseReviewAssignee = { agent: "claude", appModel: "claude-opus-5-6" as never, claudeModel: "opus", codexModel: null };
 const initialTarget = { mode: "initial" as const, decisionCount: 0, integrationState: "passed" };
 
 function candidate(overrides: Partial<ReuseCandidate> & { findings?: Record<string, unknown> } = {}): ReuseCandidate {
