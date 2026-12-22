@@ -62,6 +62,11 @@ export function checkConsistency() {
   if (!pbxproj.includes("PRODUCT_BUNDLE_IDENTIFIER = com.gucchii.issuedeck;")) problems.push("Bundle ID が com.gucchii.issuedeck ではありません");
   if (!pbxproj.includes("INFOPLIST_KEY_CFBundleDisplayName = IssueDeck;")) problems.push("表示名が IssueDeck ではありません");
 
+  // 画像添付の「写真を撮る」はiOSが自動で出す。用途説明が無いと、押した時点でiOSがアプリを強制終了する（#6461）
+  if (!/<key>NSCameraUsageDescription<\/key>\s*<string>[^<]*\S[^<]*<\/string>/.test(read("ios/Config/IssueDeck-Info.plist"))) {
+    problems.push("IssueDeck-Info.plist にカメラの用途説明（NSCameraUsageDescription）がありません");
+  }
+
   // 共有メニュー（#3847）。App Group・上限・拡張の組み込みがアプリ本体と食い違わない
   const shareDraft = read("ios/Shared/ShareDraft.swift");
   const appGroup = shareDraft.match(/appGroupID = "([^"]+)"/)?.[1];
