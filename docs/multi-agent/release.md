@@ -1553,8 +1553,9 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
 - **`deploy.yml`の無いアプリは、登録した確かめ方で本番反映を確かめる**（#6426。`publish-flow/manual-release.ts`）。
   以前は「deploy.ymlが無いため、稼働確認ができません」で止まった。**登録の無いリポジトリは今も止まる**
   （ファイルの消し忘れ・消失を完了扱いにしないため）。前の版へ戻す選択肢は出さない
-  - `user_confirm`（kakitori）: mainへのマージの直後に`verify_production`で聞く。質問の画面は実行する端末と
-    コマンドをコピーできる形で出す。「確認した」で完了、「動いていない」は症状を渡して修正だけの公開を作る
+  - `user_confirm`（kakitori）: mainへのマージの直後に`verify_production`で聞く。kakitoriはmainへのマージで
+    `ios-testflight.yml`がTestFlightへ自動配信するため、iPhoneのTestFlightで版を確かめるよう案内し、手で入れる
+    コマンドは出さない（#6440）。「確認した」で完了、「動いていない」は症状を渡して修正だけの公開を作る
   - `source_release`（pi0w）: `release-artifacts.yml`の成功と、版のタグのReleaseがマージSHAを指して公開されて
     いることを確かめて完了する（実機への配備は対象外）。候補用の記録`ReleaseProductionCheck`は作らない。
     404以外のAPI失敗は「未公開」にせず次の巡回でやり直す。直しの指示に添えるログもこの実行から取る
