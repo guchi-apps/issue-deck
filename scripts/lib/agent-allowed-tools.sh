@@ -196,6 +196,8 @@ agent_allowed_tools() {
 #     他リポジトリのsecretには届かせない。** 絶対パス（汎用ランチャーのプロンプトが
 #     `{{ISSUE_DECK_SCRIPTS_DIR}}`を絶対パスへ直して示す形）と、issue-deck自身のプロンプトが示す
 #     `scripts/`からの相対パスの両方
+#   - `request-secret-input.sh --repo <このセッションのリポジトリ>`（#6452）——利用者へ秘密値の入力を
+#     依頼するだけで、値は扱わない。`provision-secret.sh`と同じ範囲に絞る
 #   - `sync-github-secrets.sh --only`——**`--only`で対象キーを絞った同期だけ。** マニフェスト全体の
 #     同期は値の上書き範囲が広すぎるので通さない。実体はリポジトリごとにあり、置き場所が
 #     `.github/scripts/`（配布先）と`scripts/`（issue-deck）で違うため両方を書く
@@ -229,8 +231,10 @@ agent_pr_allowed_tools() {
   # 規則が割れたり広がったりするより、承認プロンプトが1件出るほうが安全。
   if [[ "$repo_slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
     rules+=("Bash(scripts/provision-secret.sh --repo $repo_slug:*)")
+    rules+=("Bash(scripts/request-secret-input.sh --repo $repo_slug:*)")
     if [[ "$scripts_dir" == /* && "$scripts_dir" != *[[:space:],*]* ]]; then
       rules+=("Bash($scripts_dir/provision-secret.sh --repo $repo_slug:*)")
+      rules+=("Bash($scripts_dir/request-secret-input.sh --repo $repo_slug:*)")
     fi
   fi
 

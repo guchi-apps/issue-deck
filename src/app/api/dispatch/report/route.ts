@@ -17,6 +17,8 @@ import { parseRemoteControlUrl } from "@/lib/dispatch/session-state";
 import { reevaluateReleaseReviewSafely } from "@/lib/dispatch/release-review-reevaluate";
 import { startDeferredReleaseReviewSafely } from "@/lib/dispatch/release-review-start";
 import { resumePrReviewMerge } from "@/lib/dispatch/pr-review-jobs";
+import { parseSecretInputFailure } from "@/lib/dispatch/secret-input";
+import { settleSecretNotify, settleSecretProvision } from "@/lib/dispatch/secret-input-run";
 import { resolveFixedInstructionCheckUser } from "@/lib/dispatch/session-escalation";
 import { prefetchReleaseReviewRecommendations } from "@/lib/release-review-recommendation-prefetch";
 import { MANUAL_STEP_OUTPUT_MAX_LENGTH } from "@/lib/manual-step-command";
@@ -274,6 +276,28 @@ export async function POST(request: NextRequest) {
       // **報告そのものは受け付ける。** 次を積めなくても、届いた結果を捨てる方が損が大きい
       // （画面から続きを流し直せる）
       console.error(`[POST /api/dispatch/report] 自動実行を進められませんでした ${jobId}:`, error);
+    }
+  }
+
+  // 秘密値の登録（#6452）と、その後にセッションへ送った1行の結果を依頼へ写す。
+  // 書けなくても報告は受け付ける（`sweepSecretInputs`が後からジョブの状態を見て拾う）
+  if (status !== "running") {
+    try {
+      if (result.job.kind === "SECRET_PROVISION") {
+        await settleSecretProvision({
+          jobId: result.job.id,
+          succeeded: status === "succeeded",
+          failure: parseSecretInputFailure(payload?.secretFailure),
+        });
+      } else if (result.job.kind === "INSTRUCTION") {
+        await settleSecretNotify({
+          jobId: result.job.id,
+          status: status === "succeeded" ? "SUCCEEDED" : status === "skipped" ? "SKIPPED" : "FAILED",
+          message,
+        });
+      }
+    } catch (error) {
+      console.error(`[POST /api/dispatch/report] 秘密値の入力の結果を記録できませんでした ${jobId}:`, error);
     }
   }
 

@@ -249,7 +249,13 @@ scripts/report-dependency-wait.sh <owner/repo> <このIssue番号> <依存先own
 
 APIキー・トークン・パスワード等の実シークレットを、コミット・PR本文・Issueコメント・ログなど、リポジトリやGitHub上に残る場所へ出力しないでください。envファイルは起動時にDeskMiniの本体チェックアウトからコピーされたものです。
 
-**マニフェスト（\`.github/secrets-manifest.tsv\`）へ新しいキーの行を足したときは、ブランチをpushしたあと、PRを作る前に1Passwordへの登録とGitHubへの同期まで済ませます。** 未登録のままマージすると、本番デプロイの値検査で落ちます。ランダム生成でよい値（トークン・署名鍵など）は人に頼まず次で完結させます。\`--ref\`で自分のブランチのマニフェストを読ませ、\`--no-deploy\`でコードが値を読む前の本番デプロイを止めます（既定は\`develop\`のマニフェストを読み\`main\`のデプロイを起こすため、PR作成前は必ず失敗します）。まず\`--dry-run\`で確かめてください。外部サービスで発行する値は従来どおり\`71.manual-step\`のIssueを起票します。
+**マニフェスト（\`.github/secrets-manifest.tsv\`）へ新しいキーの行を足したときは、ブランチをpushしたあと、PRを作る前に1Passwordへの登録とGitHubへの同期まで済ませます。** 未登録のままマージすると、本番デプロイの値検査で落ちます。ランダム生成でよい値（トークン・署名鍵など）は人に頼まず次で完結させます。\`--ref\`で自分のブランチのマニフェストを読ませ、\`--no-deploy\`でコードが値を読む前の本番デプロイを止めます（既定は\`develop\`のマニフェストを読み\`main\`のデプロイを起こすため、PR作成前は必ず失敗します）。まず\`--dry-run\`で確かめてください。外部サービスで発行する値（APIキーなど）は、次で利用者へ入力を依頼します（#6452。Issue詳細に入力欄が出て、1Passwordへの登録とGitHubへの同期まで行われます）。**値をIssue・コメント・質問で聞かないでください。** 依頼したら応答を終えて待ち、登録を知らせる1行が届いたら続けます。\`var\`・共有値・改行を含む値などで断られたときは、従来どおり\`71.manual-step\`のIssueを起票します。
+
+\`\`\`bash
+{{ISSUE_DECK_SCRIPTS_DIR}}/request-secret-input.sh --repo {{REPOSITORY}} --issue {{ISSUE_NUMBER}} --key <KEY> --purpose "<用途（日本語・1行）>" --ref issue-{{ISSUE_NUMBER}}
+\`\`\`
+
+ランダム生成の値を登録するコマンドは次です。
 
 \`\`\`bash
 {{ISSUE_DECK_SCRIPTS_DIR}}/provision-secret.sh --repo {{REPOSITORY}} --key <KEY> --generate hex32 --ref issue-{{ISSUE_NUMBER}} --no-deploy

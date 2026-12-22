@@ -3,6 +3,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { keepClaudeWindowOpen } from "@/lib/claude-window-keepalive-run";
 import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchHostName } from "@/lib/dispatch/dispatch-job";
+import { sweepSecretInputs } from "@/lib/dispatch/secret-input-run";
 import { claimDispatchJobs, reportDispatchJob, sweepAgentUsageLimitPause } from "@/lib/dispatch/jobs";
 import { isDeepSeekLocalModel } from "@/lib/app-settings";
 import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
@@ -152,6 +153,13 @@ export async function POST(request: NextRequest) {
       }
     } catch (error) {
       console.error("[POST /api/dispatch/claim] 5時間枠を開けておく処理に失敗しました:", error);
+    }
+    // 秘密値の入力（#6452）の期限切れの値を消し、報告の届かなかった登録を失敗へ進める。
+    // 画面を開いていなくても値を残さないため、ここでも回す。失敗しても払い出しは続ける
+    try {
+      await sweepSecretInputs();
+    } catch (error) {
+      console.error("[POST /api/dispatch/claim] 秘密値の入力の後始末に失敗しました:", error);
     }
     try {
       await sweepCheckUserPushNotifications();

@@ -47,6 +47,7 @@ import { isPlanReviewPending, resolvePendingPlanReview } from "@/lib/github/plan
 import { PlanReviewFindings } from "@/components/dashboard/plan-review-findings";
 import { PlanApprovalPanel } from "@/components/dashboard/plan-approval-panel";
 import { QuestionAnswerPanel } from "@/components/dashboard/question-answer-panel";
+import { SecretInputPanel } from "@/components/dashboard/secret-input-panel";
 import { IssueSummaryDialog } from "@/components/dashboard/issue-summary-dialog";
 import { IssueBodyPending } from "@/components/dashboard/issue-body-pending";
 import { MarkdownBody } from "@/components/dashboard/markdown-body";
@@ -1181,6 +1182,14 @@ export function MobileIssueDetail({
             {questionAnswerPending && !planDecisionPending && (
               <IssueArtifactPanel artifacts={artifacts} isFailed={isArtifactsFailed} onReload={reloadArtifacts} />
             )}
+
+            {/* エージェントが依頼した秘密値の入力欄（#6452）。Issueを切り替えたら入力中の値ごと捨てる */}
+            <SecretInputPanel
+              key={`secret:${issue.repositoryFullName}#${issue.number}`}
+              repositoryFullName={issue.repositoryFullName}
+              issueNumber={issue.number}
+              dispatch={dispatch}
+            />
 
             {questionRequest && (
               <div {...checkUserTargetProps("question")}>

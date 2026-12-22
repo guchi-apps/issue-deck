@@ -38,6 +38,12 @@
 #   --no-deploy            同期までで止める（デプロイを起こさない）
 #   --no-wait              デプロイの完了を待たない
 #   --force                1Password側に既に値がある場合も上書きする
+#   --guarded              --from-stdin と組で使う、上書き防止の厳しい経路（#6452。Issue詳細の入力欄から呼ぶ）
+#                          - 1Passwordの読み取り失敗を「値が無い」とみなさず止める（終了コード10）
+#                          - 1PasswordかGitHubに別の値があれば --force なしでは止める（11）
+#                          - GitHubのsecretの有無を確かめられなければ止める（12）
+#                          - 1Passwordの値が入力と同じなら、書き込まずに同期だけ行う
+#                          - 1Passwordへの書き込みの失敗は13、同期の失敗は14で終わる
 #
 # 前提:
 #   `~/.config/issue-deck/op-writer.env` に書き込み権限つきサービスアカウントのトークンを
@@ -73,6 +79,7 @@ WAIT=true
 FORCE=false
 SYNC_ONLY=false
 ALLOW_DUPLICATE=false
+GUARDED=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -90,7 +97,8 @@ while [[ $# -gt 0 ]]; do
     --no-wait) WAIT=false; shift ;;
     --force) FORCE=true; shift ;;
     --sync-only) SYNC_ONLY=true; shift ;;
-    -h|--help) sed -n '2,45p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --guarded) GUARDED=true; shift ;;
+    -h|--help) sed -n '2,51p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 1 ;;
   esac
 done
@@ -112,6 +120,11 @@ if [[ "$SYNC_ONLY" == true ]]; then
   fi
 elif ((sources != 1)); then
   echo "値の出どころを1つだけ指定してください（--generate / --from-stdin / --copy-from / --sync-only）" >&2
+  exit 1
+fi
+
+if [[ "$GUARDED" == true && "$FROM_STDIN" != true ]]; then
+  echo "--guarded は --from-stdin と組で指定してください" >&2
   exit 1
 fi
 
@@ -214,6 +227,9 @@ if [[ "$scope" == "org" && "$DEPLOY" == true ]]; then
   DEPLOY=false
 fi
 
+# `--guarded`のときだけ、失敗した工程が分かる終了コードを返す（従来の使い方は1のまま）
+guarded_code() { if [[ "$GUARDED" == true ]]; then printf '%s' "$1"; else printf '1'; fi; }
+
 # --- 2. 値を用意する ----------------------------------------------------------
 load_writer() { set -a; . "$WRITER_ENV"; set +a; }
 
@@ -246,7 +262,51 @@ if [[ "$SYNC_ONLY" != true ]]; then
 fi
 
 # --- 3. 既存の値を確かめる ----------------------------------------------------
-existing="$( load_writer; op read "$source" 2>/dev/null )" || existing=""
+#
+# `--guarded`では、`op read`の失敗を「値が無い」とみなさない（#6452）。アイテムを丸ごと読み、
+# 「アイテムが無い」と1Passwordが答えたときと、アイテムにそのフィールドが無いときだけを空として扱う
+read_existing_guarded() {
+  local item
+  if ! item="$( load_writer; op item get "$op_item" --vault "$op_vault" --format json 2>"$WORK/op-get.log" </dev/null )"; then
+    grep -q "isn't an item in the" "$WORK/op-get.log" && return 0
+    return 1
+  fi
+  printf '%s' "$item" | jq -er --arg field "$op_field" '
+    if (.fields | type) != "array" then error("fields") else
+      [.fields[] | select(((.label // "") | ascii_downcase) == ($field | ascii_downcase) or .id == $field) | .value // ""]
+      | map(select(. != "")) | (.[0] // "")
+    end' 2>/dev/null
+}
+
+# GitHubに同じ名前のsecretがあるか。0=ある / 1=無い / 2=確かめられない
+github_secret_exists() {
+  if gh api "repos/$REPO/actions/secrets/$gh_name" >/dev/null 2>"$WORK/gh-secret.log" </dev/null; then return 0; fi
+  grep -q "HTTP 404" "$WORK/gh-secret.log" && return 1
+  return 2
+}
+
+if [[ "$GUARDED" == true ]]; then
+  existing="$(read_existing_guarded)" || {
+    echo "1Passwordの既存の値を確認できません。何も変更していません。" >&2; exit 10; }
+  if [[ -n "$existing" && "$existing" == "$value" ]]; then
+    # 前回、登録の後の同期で止まった場合のやり直し
+    SYNC_ONLY=true
+  elif [[ "$FORCE" != true ]]; then
+    if [[ -n "$existing" ]]; then
+      echo "1Passwordに別の値が入っています。何も変更していません。" >&2
+      exit 11
+    fi
+    gh_status=0
+    github_secret_exists || gh_status=$?
+    case "$gh_status" in
+      0) echo "GitHubに同じ名前のsecretがあります。何も変更していません。" >&2; exit 11 ;;
+      1) ;;
+      *) echo "GitHubのsecretの有無を確認できません。何も変更していません。" >&2; exit 12 ;;
+    esac
+  fi
+else
+  existing="$( load_writer; op read "$source" 2>/dev/null )" || existing=""
+fi
 if [[ "$SYNC_ONLY" == true ]]; then
   [[ -n "$existing" ]] || {
     echo "1Passwordに値がありません: $source" >&2
@@ -314,20 +374,20 @@ if ( load_writer; op item get "$op_item" --vault "$op_vault" >/dev/null 2>&1 </d
   ( load_writer; op item edit "$op_item" --vault "$op_vault" "$op_field[$FIELD_TYPE]=$value" >/dev/null 2>"$write_log" </dev/null ) || {
     echo "1Passwordへの書き込みに失敗しました（$op_vault / $op_item / $op_field）。" >&2
     op_write_detail
-    exit 1; }
+    exit "$(guarded_code 13)"; }
 else
   echo "1Passwordに $op_item がまだ無いため、新規に作成します..."
   ( load_writer; op item create --category "Secure Note" --vault "$op_vault" \
     --title "$op_item" "$op_field[$FIELD_TYPE]=$value" >/dev/null 2>"$write_log" </dev/null ) || {
     echo "1Passwordへのアイテム作成に失敗しました（$op_vault / $op_item）。" >&2
     op_write_detail
-    exit 1; }
+    exit "$(guarded_code 13)"; }
 fi
 
 written="$( load_writer; op read "$source" 2>/dev/null )" || written=""
 if [[ "$written" != "$value" ]]; then
   echo "書き込んだ値を読み直せません（$op_field）。手で確認してください。" >&2
-  exit 1
+  exit "$(guarded_code 13)"
 fi
 echo "  書き込みを確認しました（${#written}文字）"
 unset written
@@ -337,7 +397,7 @@ unset value existing
 # --- 5. GitHubへ同期する ------------------------------------------------------
 echo
 echo "GitHubのsecretへ同期します..."
-( load_writer; "$SYNC_SCRIPT" --repo "$REPO" --manifest "$MANIFEST" --only "$KEY" )
+( load_writer; "$SYNC_SCRIPT" --repo "$REPO" --manifest "$MANIFEST" --only "$KEY" ) || exit "$(guarded_code 14)"
 
 # --- 6. デプロイを起こす ------------------------------------------------------
 #

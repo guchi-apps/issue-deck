@@ -15,6 +15,7 @@ import { canAccessRepository } from "@/lib/dispatch/repository-access";
 import { loadDispatchReleaseState } from "@/lib/dispatch/active-releases";
 import { listDependencyWaitViews } from "@/lib/dispatch/dependency-wait-run";
 import { EMPTY_DISPATCH_RELEASE_STATE } from "@/lib/dispatch/release-activity-rows";
+import { listSecretInputViews, sweepSecretInputs } from "@/lib/dispatch/secret-input-run";
 import { listParentRunBadges } from "@/lib/parent-run/run";
 import { listActiveRemoteSessionViews } from "@/lib/dispatch/remote-session";
 import {
@@ -111,6 +112,14 @@ export async function GET() {
       return [];
     }),
   ]);
+  // 秘密値の入力の依頼（#6452）。要求者が連携しているリポジトリのぶんだけで、値は含まない。
+  // 取得に失敗しても状態の取得は続ける
+  const secretInputs = await sweepSecretInputs()
+    .then(() => listSecretInputViews(userId))
+    .catch((error) => {
+      console.error("[GET /api/dispatch] 秘密値の入力の依頼を取得できませんでした:", error);
+      return [];
+    });
   // 進行中の本番リリース（#5830）。要求者が連携しているリポジトリのぶんだけ返す（#5840）。
   // 取得に失敗しても状態の取得は続ける
   const releases = await loadDispatchReleaseState(
@@ -121,7 +130,7 @@ export async function GET() {
     return EMPTY_DISPATCH_RELEASE_STATE;
   });
   return NextResponse.json(
-    { ...state, manualStepRuns, dependencyWaits, parentRuns, remoteSessions, releases },
+    { ...state, manualStepRuns, dependencyWaits, parentRuns, remoteSessions, secretInputs, releases },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

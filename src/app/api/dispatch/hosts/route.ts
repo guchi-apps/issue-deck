@@ -162,6 +162,8 @@ export async function POST(request: NextRequest) {
     // iOSウィジェットの実描画（#6025）を実行できるpollerだけが送ってくる。**未申告はnull＝非対応扱い**
     iosWidgetSnapshotCapable:
       typeof payload?.iosWidgetSnapshot === "boolean" ? payload.iosWidgetSnapshot : null,
+    // 秘密値の登録（#6452）を実行できるpollerだけが送ってくる。**未申告はnull＝非対応扱い**
+    secretProvisionCapable: typeof payload?.secretProvision === "boolean" ? payload.secretProvision : null,
     remoteSessionCapable:
       typeof payload?.remoteSession === "boolean" ? payload.remoteSession : null,
     selfUpdateCapable:
