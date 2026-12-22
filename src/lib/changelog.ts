@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.158.3",
+    date: "2026-12-22",
+    changes: [
+      "スマホのリポジトリ別一覧で、ヘッダーを整理し、リポジトリ名を読みやすくしました。開いたままの稼働確認の質問の文面を、今の案内に合わせて書き換えました。",
+    ],
+  },
+  {
     version: "8.158.2",
     date: "2026-12-22",
     changes: [
