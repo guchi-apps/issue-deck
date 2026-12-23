@@ -326,13 +326,13 @@ export function ReleaseFixCreate({
       )}
       {sourceKind === "review_finding" && findings && findings.length > 1 && (
         <p className="text-muted-foreground">
-          {selected.length}件を選んでいます。選んだ指摘は1件の修正Issueにまとめます（共通の原因は分けません）。
+          {selected.length}件を選んでいます。選んだ指摘は1件の修正Issueにまとめます。
           {selection.onlyFixNow && "既定では「今回直す」と判断した指摘だけを選びます。"}
         </p>
       )}
       {suggestionsFrom !== undefined && findings && findings.length > suggestionsFrom && (
         <p className="text-muted-foreground">
-          「今回直す」と判断した改善提案も修正Issueにできます。提案は止める指摘にはならず、直しただけで検証合格・公開済みにもなりません。修正をdevelopへ入れて候補を作り直すと、統合検証と全体レビューがやり直されます。
+          「今回直す」と判断した改善提案も修正Issueにできます。修正を入れて候補を作り直すと、検証がやり直されます。
         </p>
       )}
       <label className="flex items-center gap-1.5">

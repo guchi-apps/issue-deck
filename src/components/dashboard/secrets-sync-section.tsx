@@ -301,8 +301,7 @@ export function SecretsSyncSection({ open }: { open: boolean }) {
 
       <p className="text-xs text-muted-foreground">
         1Password（値の正）から、そのリポジトリのGitHub secret / variableへ値を写します。
-        書き込むのはissue-deckではなく<strong>対象リポジトリのActions</strong>で、issue-deckは
-        起動するだけです。<strong>1Passwordの日次枠（アカウント全体で1,000件/日）を消費する</strong>
+        <strong>1Passwordの日次枠（アカウント全体で1,000件/日）を消費する</strong>
         ため、値を変えたときだけ実行してください。変えた項目が分かっているなら対象キーで絞ると、
         消費もその件数だけになります。
       </p>

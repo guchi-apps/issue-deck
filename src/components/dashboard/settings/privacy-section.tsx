@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, X } from "lucide-react";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -222,13 +223,15 @@ export function PrivacySection({
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-xs text-muted-foreground">
-        登録した語はサーバーに暗号化して保存し、この画面には伏せ字だけを出します。点検した結果はこの画面と
-        Push通知にだけ出し、GitHubへは何も書きません。Issueの作成画面でも、公開リポジトリへ作るときに同じ点検の結果を表示します。
-      </p>
 
       <section className="flex flex-col gap-2.5 border-b pb-4">
-        <h3 className="text-[13px] font-semibold">伏せたい語</h3>
+        <h3 className="flex items-center gap-1 text-[13px] font-semibold">
+          伏せたい語
+          <InfoHint label="伏せたい語">
+        登録した語はサーバーに暗号化して保存し、この画面には伏せ字だけを出します。点検した結果はこの画面と
+        Push通知にだけ出し、GitHubへは何も書きません。Issueの作成画面でも、公開リポジトリへ作るときに同じ点検の結果を表示します。
+          </InfoHint>
+        </h3>
         <p className="text-xs text-muted-foreground">
           勤務先の名前・扱う商品やサービス・取引先・勤務地など。略称や英語表記があれば別の語として登録してください（全角・半角、大文字・小文字、カタカナ・ひらがなの違いは同じとみなします）。
         </p>
@@ -312,12 +315,14 @@ export function PrivacySection({
       </section>
 
       <section className="flex flex-col gap-2.5">
-        <h3 className="text-[13px] font-semibold">見つかったもの</h3>
+        <h3 className="flex items-center gap-1 text-[13px] font-semibold">
+          見つかったもの
+          <InfoHint label="見つかったコミット">
+          コミットは、ホストのpushの前の点検（止めたもの）と履歴の一括点検で見つかったものです。pushしていないコミットは作り直せば公開されません。公開済みのコミットは追いコミットでは消えません。誤検知は「問題なし」にすると、次からpushを止めません。
+          </InfoHint>
+        </h3>
         <p className="text-xs text-muted-foreground">
           GitHubは編集前の本文を「編集履歴」として公開し続けます。本文を直したあとは、GitHubのIssueで「edited」から該当の版を削除するか、Issueごと削除してください。
-        </p>
-        <p className="text-xs text-muted-foreground">
-          コミットは、ホストのpushの前の点検（止めたもの）と履歴の一括点検で見つかったものです。pushしていないコミットは作り直せば公開されません。公開済みのコミットは追いコミットでは消えません。誤検知は「問題なし」にすると、次からpushを止めません。
         </p>
         <div className="flex gap-1" role="tablist">
           {STATUS_TABS.map((item) => (

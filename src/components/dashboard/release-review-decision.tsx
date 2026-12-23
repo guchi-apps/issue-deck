@@ -124,7 +124,7 @@ export function ReviewDecisionSummaryPanel({ decisions }: { decisions: ReleaseRe
         </details>
       )}
       <p className="text-[10.5px] text-muted-foreground">
-        判断はAIの判定を書き換えません。AIの推奨は確定するまで保存しません。判断の保存だけでは本番へマージせず、必須の検証（統合検証・CI・iOS検証）の未完了や失敗も解除しません。
+        判断を保存しても本番へはマージせず、必須の検証の失敗も解除しません。
       </p>
     </div>
   );

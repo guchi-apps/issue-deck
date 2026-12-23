@@ -993,7 +993,7 @@ function PlacementStep({
             </p>
           </div>
           <p className="text-xs text-muted-foreground">
-            TypeScript・npmで作ります。ポート・MariaDB・VPSのVirtualHostは要りません。ログインが必要な場合は、立ち上げ後にアプリ側で実装します。
+            TypeScript・npmで作ります。ログインは立ち上げ後に実装します。
           </p>
         </>
       ) : (
@@ -1437,7 +1437,7 @@ function AppearancePanel({
               <span className="flex flex-col">
                 <span className="text-sm">開発用ログインを用意する</span>
                 <span className="text-xs text-muted-foreground">
-                  認証プロバイダを経由しないログインバイパスとダミーデータで、ログイン後の画面を
+                  ログイン後の画面を、認証なしのダミーデータで
                   ローカル・無人実行から検証できるようにします
                 </span>
               </span>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronRight, ExternalLink, Info, RefreshCw } from "lucide-react";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { FleetRepositoryRow } from "@/components/dashboard/fleet-repository-row";
 import { Button } from "@/components/ui/button";
 import { buildReviewGateIssueDraft, type ReviewGateIssueDraft } from "@/lib/review-gate-issue-draft";
@@ -134,10 +135,13 @@ export function ReviewGateSection({
         </ul>
       )}
 
-      <p className="text-[11px] text-muted-foreground">
+      <p className="flex items-center gap-1 text-xs text-muted-foreground">
+        数え方
+        <InfoHint label="数え方">
         release/・workflow-tag/ などIssue番号の無いPRは常にレビューされるため数えていません。
         .github/workflows/ を変えるPRは、Claudeを実行しないまま成功で終わるため「実行」に数えられます。
         判定エラーはrisk-checkが失敗したPRで、callerのrisk-pathsの書式誤りが疑われます。
+        </InfoHint>
       </p>
     </div>
   );

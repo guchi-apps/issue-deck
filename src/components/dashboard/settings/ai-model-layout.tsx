@@ -94,11 +94,10 @@ export function ProviderCard({
           <div className="flex flex-wrap items-center gap-2">
             <StepNumber>1</StepNumber>
             <h3 id="ai-execution-provider" className="font-medium">AI実行プロバイダー</h3>
-            <ScopeChip tone="muted">すべての場所に効く</ScopeChip>
-          </div>
-          <p className="text-xs text-muted-foreground">
+            <ScopeChip tone="muted">すべての場所に効く</ScopeChip><InfoHint label="AI実行プロバイダー">
             ローカル・GitHub Actions・アプリ内AIの既定を一括で切り替えます。③で個別に固定した工程は変わりません。
-          </p>
+</InfoHint>
+          </div>
         </div>
         <div role="group" aria-label="AI実行プロバイダー" className="grid shrink-0 grid-cols-2 gap-1 rounded-lg bg-muted p-1 sm:inline-grid">
           {DISPATCH_AGENT_OPTIONS.map((option) => {

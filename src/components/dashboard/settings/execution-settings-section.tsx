@@ -690,7 +690,7 @@ export function ExecutionSettingsSection({
 
       {mode === "automation" && <div id="plan-review-agent-link" className="flex flex-col gap-1.5 border-t pt-4 text-sm">
         <p className="text-muted-foreground">
-          計画レビューの担当AI・モデルは、AI・モデル設定でまとめて変更します。ここでは有効・無効や実行条件だけを設定します。
+          計画レビューの担当AI・モデルは、AI・モデル設定で変更します。
         </p>
         {onOpenPlanReviewSettings && (
           <Button type="button" variant="link" className="h-auto w-fit px-0 text-sm" onClick={onOpenPlanReviewSettings}>
