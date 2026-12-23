@@ -345,6 +345,8 @@ export async function notifySecretRegistered(target: Target, userId: string | nu
   const open = await db.secretInputRequest.count({ where: { ...issue, status: { in: SECRET_INPUT_OPEN } } });
   if (open > 0) return reject(409, "未登録の依頼が残っています。すべて登録すると知らせます。");
   const pending = { ...issue, notifiedAt: null, OR: [{ status: "registered" }, CANCELED_NEEDS_NOTICE] };
+  // 連絡済みの後に古い画面から送り直されても、知らせる行が無ければ何も送らない
+  if ((await db.secretInputRequest.count({ where: pending })) === 0) return { ok: true };
   const registered = await db.secretInputRequest.count({ where: { ...issue, status: "registered", notifiedAt: null } });
 
   const session = await findDispatchSessionForIssue(issue);
