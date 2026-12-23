@@ -505,7 +505,7 @@ describe("DispatchQueueButton のホスト表示", () => {
   it("GitHub Actionsの無人実行はここに出ないことを但し書きで出す", () => {
     openWithHost(makeHost(), []);
 
-    expect(screen.getByText(/GitHub Actionsでの無人実行はここには出ません/)).toBeTruthy();
+    expect(screen.getByText(/GitHub Actionsの無人実行は、ここには出ません/)).toBeTruthy();
   });
 });
 

@@ -155,8 +155,7 @@ function HostPreview({
 
       {!compact && (
         <p className="text-xs text-muted-foreground">
-          developの最新をDeskMiniで動かし、mainへ出す前の状態を実物の画面で確かめます。
-          tailnetのURLはスマホからそのまま開けます。
+          mainへ出す前の状態を、実物の画面で確かめます。
         </p>
       )}
 
@@ -306,8 +305,7 @@ function RunningPreview({
         何も起きない）。開く前に言わないと、押しても反応しない画面を不具合として追うことになる
       */}
       <p className="border-t bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
-        開けるのは見るための画面までです。ボタンからの書き込み（Issueの更新・マージなど）は
-        塞いであり、データも開発用のものです。
+        確認できるのは表示だけです（書き込みは塞いであり、データは開発用）。
       </p>
 
       {seedNote && (

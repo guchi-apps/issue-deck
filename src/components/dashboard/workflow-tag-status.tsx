@@ -14,6 +14,7 @@ import {
   Wrench,
 } from "lucide-react";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { FleetRepositoryRow } from "@/components/dashboard/fleet-repository-row";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -642,7 +643,7 @@ export function WorkflowTagStatusView({ tags }: { tags: WorkflowTagsState }) {
                 <>
                   <p className="text-[11px] text-muted-foreground">
                     次のファイルが {shortWorkflowTag(sourceAhead.tag)}{" "}
-                    から変わっています。各リポジトリはタグで固定した版を使うため、新しいタグを切って配るまで反映されません。
+                    から変わっています。
                   </p>
                   <ul className="flex flex-col gap-1.5 text-[11px] text-muted-foreground">
                     {sourceAhead.changedFiles.map((file) => {
@@ -758,12 +759,15 @@ export function WorkflowTagStatusView({ tags }: { tags: WorkflowTagsState }) {
 
           {repairMessage && <p className="text-xs text-muted-foreground">{repairMessage}</p>}
 
-          <p className="text-xs text-muted-foreground">
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            配布のしかた
+            <InfoHint label="ワークフロー配布のしかた">
             画面の「コンフリクトを自動解消」「CI失敗を自動修正」は各リポジトリのワークフローを
             起動します。<strong>置かれていないリポジトリでは押しても起動しません。</strong>
             配布は各リポジトリへPRを作る形で行い、
             <strong>自動マージはしません</strong>（内容を確認してマージしてください）。
-          </p>
+            </InfoHint>
+          </div>
         </div>
       )}
 
@@ -835,14 +839,17 @@ export function WorkflowTagStatusView({ tags }: { tags: WorkflowTagsState }) {
 
           {sharedFileMessage && <p className="text-xs text-muted-foreground">{sharedFileMessage}</p>}
 
-          <p className="text-xs text-muted-foreground">
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            配布のしかた（上書き注意）
+            <InfoHint label="スクリプト配布のしかた">
             <code>.github/scripts/</code>へコピーして使っているスクリプトです。
             <strong>コピー運用のため、issue-deck側を直しても自動では行き渡りません。</strong>
             更新は各リポジトリへPRを作る形で行い、<strong>自動マージはしません</strong>
             （中身をそのまま上書きするため、
             <strong>配布先のコピーにしか無い記述は消えます</strong>
             。消える記述はPR本文に書き出されます）。
-          </p>
+            </InfoHint>
+          </div>
         </div>
       )}
 

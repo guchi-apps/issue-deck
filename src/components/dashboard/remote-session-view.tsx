@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, ExternalLink, Loader2, RotateCcw, Star } fro
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { DelayedLoadingNote } from "@/components/loading-screen";
 import { RemoteSessionActiveList } from "@/components/dashboard/remote-session-active-list";
 import { RemoteSessionStopDialog } from "@/components/dashboard/remote-session-stop-dialog";
@@ -341,7 +342,7 @@ function RepositoryDetail({
           />
           <div className="flex flex-wrap items-start justify-between gap-2 text-xs text-muted-foreground">
             <span className={cn(tooManyImages && "text-destructive")}>
-              起動直後に自動で送信されます。写真は貼り付け、ドロップ、追加ボタンで添付できます（{imageCount} / {REMOTE_SESSION_INITIAL_PROMPT_MAX_IMAGES}枚）。シークレットは書かないでください。
+              シークレットは書かないでください（画像 {imageCount} / {REMOTE_SESSION_INITIAL_PROMPT_MAX_IMAGES}枚）
             </span>
             <span className="tabular-nums">
               {initialPrompt.length.toLocaleString()} / {REMOTE_SESSION_INITIAL_PROMPT_MAX_LENGTH.toLocaleString()}
@@ -462,9 +463,12 @@ function RepositoryDetail({
           </ul>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+        セッションの残り方
+        <InfoHint label="セッションの残り方">
         セッションはIssueに紐づかず、終了するか一定時間（既定3時間）操作が無くなるまでDeskMiniに残ります。終了すると、作業が残っていない作業用ディレクトリは片付けます。終了したセッションは7日間「再開」から会話の続きとして起動し直せます。
-      </p>
+        </InfoHint>
+      </div>
       <RemoteSessionStopDialog
         session={stopTarget}
         onCancel={() => setStopTarget(null)}

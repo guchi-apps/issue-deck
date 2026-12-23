@@ -1845,7 +1845,7 @@ function CurrentSessionsSection({
       )}
       {isOpen && (
         <p className="text-[10px] text-muted-foreground">
-          状態と金額は画面を開いている間、20秒おきに更新します。金額はセッション開始からの累計（API換算の目安）で、期間の切り替えには連動しません。
+          金額はセッション開始からの累計（API換算の目安）で、期間の切り替えには連動しません。
         </p>
       )}
     </section>

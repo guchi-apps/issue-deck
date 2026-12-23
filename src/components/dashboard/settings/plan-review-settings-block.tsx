@@ -4,6 +4,7 @@ import { useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 
 import { agentLabel } from "@/lib/agents/registry";
+import { InfoHint } from "@/components/ui/info-hint";
 import { DelayedLoadingNote } from "@/components/loading-screen";
 import { ScopeChip, SettingField } from "@/components/dashboard/settings/ai-model-layout";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -122,7 +123,7 @@ export function PlanReviewSettingsBlock({
                 : <ScopeChip tone="muted">すべて全体設定に従う</ScopeChip>}
             </span>
             <span className="text-xs text-muted-foreground">
-              計画レビューの担当と、PRレビュー・修復のモデル。ここで固定した工程は、プロバイダーを切り替えても変わりません。通常は変更不要です。
+              計画レビューの担当と、PRレビュー・修復のモデル。通常は変更不要です。
             </span>
           </span>
           <span className="shrink-0 text-xs text-primary">
@@ -134,11 +135,10 @@ export function PlanReviewSettingsBlock({
         <div id="plan-review-settings" tabIndex={-1} className="mt-4 flex scroll-mt-2 flex-col gap-3 border-t pt-3 outline-none">
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="text-sm font-semibold">計画レビュー</h4>
-            <ScopeChip tone="muted">ローカルで計画を投稿したときに別のAIが確認する</ScopeChip>
-          </div>
-          <p className="-mt-1 text-[11px] text-muted-foreground">
+            <ScopeChip tone="muted">ローカルで計画を投稿したときに別のAIが確認する</ScopeChip><InfoHint label="計画レビュー">
             Issue詳細から手動で始める単独レビューには影響せず、実行中のレビューは途中で変わりません（次の新規レビューから適用）。
-          </p>
+</InfoHint>
+          </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <AgentSelect
               id="plan-review-agent-for-claude" label="担当（Claude Codeで計画を出したとき）"
@@ -172,12 +172,11 @@ export function PlanReviewSettingsBlock({
         <div id="workflow-model-settings" tabIndex={-1} className="mt-4 flex scroll-mt-2 flex-col gap-3 border-t pt-3 outline-none">
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="text-sm font-semibold">PRレビュー・レビュー修復</h4>
-            <ScopeChip tone="muted">実装したエージェントの側で動く</ScopeChip>
-          </div>
-          <p className="-mt-1 text-[11px] text-muted-foreground">
+            <ScopeChip tone="muted">実装したエージェントの側で動く</ScopeChip><InfoHint label="PRレビュー・レビュー修復">
             PRレビューと、レビュー指摘修正・CI自動修正・コンフリクト解消・PR repairに使います。Codexの設定は、Codexで実装したIssueの
             レビュー指摘をDeskMiniのChatGPT購読認証で修正するときに使います（APIキーは不要）。「任せる」「既定」で個別指定を解除します。
-          </p>
+</InfoHint>
+          </div>
           <DelayedLoadingNote loading={workflowLoading} label="設定を読み込み中" />
           <div className={cn("grid grid-cols-1 gap-3 sm:grid-cols-3", !workflowLoaded && "opacity-60")}>
             <SettingField id="workflow-claude-model" label="Claude" changed={changedIds.has("workflow-claude-model")}>

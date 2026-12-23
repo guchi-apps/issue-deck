@@ -196,7 +196,7 @@ export function SessionStallPanel({
             </Button>
           </div>
           <p className="text-[11px] break-words text-muted-foreground">
-            こちらは通常の追加指示として届きます（改行は送れません・
+            追加指示として届きます（改行は送れません、
             {SESSION_INSTRUCTION_MAX_LENGTH}文字まで）。
             <strong className="font-medium">確認待ちの印は外れません</strong>
             ——外れるのは、上の固定文面がセッションへ届いたときだけです。

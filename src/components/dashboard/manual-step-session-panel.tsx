@@ -15,6 +15,7 @@ import {
   type ClaudeLocalModel,
   type CodexLocalModel,
 } from "@/lib/app-settings";
+import { InfoHint } from "@/components/ui/info-hint";
 import { AgentChip, CodexLimitationsNotice, ModelChip } from "@/components/dashboard/agent-model-chips";
 import { Button } from "@/components/ui/button";
 import { IssueSessionStatus } from "@/components/dashboard/issue-session-status";
@@ -183,7 +184,9 @@ export function ManualStepSessionPanel({
         </>
       ) : (
         <>
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
+          <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+            作業を自動で実行します
+            <InfoHint label="自動実行の内容">
             {formatDispatchHostName(hostName)}
             にこのIssue専用の{describeDispatchAgent(agent)}セッションを立て、本文の目的に必要な作業を
             <strong className="font-semibold text-foreground">自動で実行します</strong>。
@@ -194,7 +197,8 @@ export function ManualStepSessionPanel({
             </strong>
             に手を止めて聞きます。Codexを選んだ場合の画面連携の制約は下に表示します。
             出力はセッションの中だけに留め、Issueには書きません。
-          </p>
+            </InfoHint>
+          </div>
 
           <div className="flex flex-col gap-2">
             <p className="text-xs font-semibold">エージェント</p>

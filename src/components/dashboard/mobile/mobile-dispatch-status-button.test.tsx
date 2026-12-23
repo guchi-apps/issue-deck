@@ -165,7 +165,7 @@ describe("MobileDispatchStatusButton（#1638）", () => {
     expect(screen.getByText("実行中")).toBeTruthy();
     expect(screen.getByText(/#1638/)).toBeTruthy();
     // このキューが何を映しているかの但し書き（#1567）
-    expect(screen.getByText(/GitHub Actionsでの無人実行はここには出ません/)).toBeTruthy();
+    expect(screen.getByText(/GitHub Actionsの無人実行は、ここには出ません/)).toBeTruthy();
   });
 
   /**
@@ -201,6 +201,6 @@ describe("MobileDispatchStatusButton（#1638）", () => {
     );
 
     expect(openIssue).toHaveBeenCalledWith("issue-1638");
-    expect(screen.queryByText(/GitHub Actionsでの無人実行はここには出ません/)).toBeNull();
+    expect(screen.queryByText(/GitHub Actionsの無人実行は、ここには出ません/)).toBeNull();
   });
 });
