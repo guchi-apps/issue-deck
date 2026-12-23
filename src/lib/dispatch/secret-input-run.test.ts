@@ -290,6 +290,14 @@ describe("結果の反映", () => {
     expect(clearCheckUser).toHaveBeenCalledTimes(1);
   });
 
+  it("連絡済みの後に送り直されても、何も送らない", async () => {
+    const { id, jobId } = await submitted();
+    await settleSecretProvision({ jobId, succeeded: true, failure: "unknown" });
+    await settleSecretNotify({ jobId: row(id).notifyJobId as string, status: "SUCCEEDED", message: null });
+    expect(await notifySecretRegistered(TARGET, "u1")).toEqual({ ok: true });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
   it("セッションが終了していれば送らず、理由を残す", async () => {
     findSession.mockResolvedValue(null);
     const { jobId } = await submitted();

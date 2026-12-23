@@ -25,8 +25,11 @@ function view(overrides: Partial<SecretInputRequestView> = {}): SecretInputReque
   };
 }
 
-function setup(request: SecretInputRequestView, control = vi.fn().mockResolvedValue({ ok: true })) {
-  const dispatch = { isSubmitting: false, secretInputs: [request], controlSecretInput: control } as unknown as DispatchStateHandle;
+function setup(
+  request: SecretInputRequestView | SecretInputRequestView[],
+  control = vi.fn().mockResolvedValue({ ok: true }),
+) {
+  const dispatch = { isSubmitting: false, secretInputs: [request].flat(), controlSecretInput: control } as unknown as DispatchStateHandle;
   render(<SecretInputPanel repositoryFullName="guchi-apps/sample" issueNumber={5} dispatch={dispatch} />);
   return control;
 }
@@ -87,4 +90,21 @@ it("取り消しを知らせられなかったときは、送る1行を見せて
   expect(screen.getByTestId("secret-input-panel").textContent).toContain(SECRET_CANCELED_INSTRUCTION);
   fireEvent.click(screen.getByRole("button", { name: "もう一度知らせる" }));
   await waitFor(() => expect(control).toHaveBeenCalledWith({ id: "req1", action: "notify" }));
+});
+
+it("連絡済みの登録は、取り消しを知らせる文面と見出しに数えない", () => {
+  setup([
+    view({ id: "req1", status: "registered", notify: "sent" }),
+    view({ id: "req2", key: "OTHER_KEY", status: "canceled", notify: "failed" }),
+  ]);
+  const text = screen.getByTestId("secret-input-panel").textContent;
+  expect(text).toContain(SECRET_CANCELED_INSTRUCTION);
+  expect(text).not.toContain(SECRET_REGISTERED_INSTRUCTION);
+  expect(screen.getByRole("heading").textContent).toBe("秘密値の入力の依頼を取り消しました");
+  expect(text).toContain("取り消しましたが、");
+});
+
+it("連絡済みの登録があっても、残り1件を取り消すと送る1行を見せる", () => {
+  setup([view({ id: "req1", status: "registered", notify: "sent" }), view({ id: "req2", key: "OTHER_KEY" })]);
+  expect(screen.getByTestId("secret-input-panel").textContent).toContain(SECRET_CANCELED_INSTRUCTION);
 });
