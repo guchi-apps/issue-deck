@@ -90,7 +90,7 @@ export function ReleaseJourneySteps({ journey, hideChecks = false }: { journey: 
       />
       {journey.checks && !hideChecks && <CheckChips heading="RC検証" checks={journey.checks} testId="release-journey-checks" />}
       {journey.predecessor && (
-        <p className="border-l-2 pl-2 text-[11px] text-muted-foreground" data-testid="release-journey-predecessor">
+        <p className="pl-3 text-[11px] text-muted-foreground" data-testid="release-journey-predecessor">
           {journey.predecessor}
         </p>
       )}

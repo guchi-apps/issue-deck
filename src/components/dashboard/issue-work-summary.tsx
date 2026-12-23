@@ -37,20 +37,6 @@ const PILL_VAR = {
   muted: "[--pill:var(--muted-foreground)]",
 } as const;
 
-const CARD_BORDER = {
-  attention: "border-l-amber-500",
-  wait: "border-l-sky-500",
-  ai: "border-l-violet-500",
-  danger: "border-l-destructive",
-  success: "border-l-emerald-500",
-  muted: "border-l-border",
-} as const;
-
-/** 状態カードの左線と、ピルの色変数（amber＝あなたの操作待ち、sky＝依存待ち、violet＝AI） */
-export const WORK_TONE_CLASS = Object.fromEntries(
-  (Object.keys(PILL_VAR) as (keyof typeof PILL_VAR)[]).map((k) => [k, `${CARD_BORDER[k]} ${PILL_VAR[k]}`]),
-) as Record<keyof typeof PILL_VAR, string>;
-
 export function WorkStatusPill({ status, label }: { status: WorkStatus; label?: string }) {
   const view = WORK_STATUS_VIEW[status];
   return (
