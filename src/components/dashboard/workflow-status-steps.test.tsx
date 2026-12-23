@@ -124,7 +124,7 @@ describe("WorkflowStatusSteps", () => {
         planningSkipped
       />,
     );
-    expect(screen.getByText("計画スキップ・DeskMiniで実行中")).not.toBeNull();
+    expect(screen.getByText("計画スキップ、DeskMiniで実行中")).not.toBeNull();
   });
 
   it("上段は5フェーズだけで、developへマージ・本番へマージは独立フェーズにならない（#4128）", () => {
@@ -138,11 +138,11 @@ describe("WorkflowStatusSteps", () => {
   it("DevelopとReleaseは「本番反映待ち」へ集約し、詳細状態で区別する（#4128）", () => {
     const { unmount } = render(<WorkflowStatusSteps labels={labels()} projectStatus="Develop" />);
     expect(screen.getByText("本番反映待ち（4/5）")).not.toBeNull();
-    expect(screen.getByText("develop反映済み・本番リリース待ち")).not.toBeNull();
+    expect(screen.getByText("develop反映済み・本番公開待ち")).not.toBeNull();
     unmount();
     render(<WorkflowStatusSteps labels={labels()} projectStatus="Release" />);
     expect(screen.getByText("本番反映待ち（4/5）")).not.toBeNull();
-    expect(screen.getByText("本番リリース準備中")).not.toBeNull();
+    expect(screen.getByText("本番公開準備中")).not.toBeNull();
   });
 
   it("Doneは本番反映済みで「本番反映完了」を出す（#4128）", () => {

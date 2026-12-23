@@ -160,7 +160,7 @@ describe("isHostnameTaken", () => {
 describe("describeUsedPorts", () => {
   it("実際に埋まっている番号を並べる", () => {
     expect(describeUsedPorts(new Set([3101, 3104, 3114]), { from: 3101, to: 3199 })).toBe(
-      "使用中: 3101・3104・3114",
+      "使用中: 3101、3104、3114",
     );
   });
 

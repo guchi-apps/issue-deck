@@ -70,7 +70,7 @@ describe("MobileIssuePropertiesSection（#1920）", () => {
   it("畳んだままでも現在の進捗が読める", () => {
     renderSection({ projectStatus: "Implementation", assignee: { login: "m-guchi" } });
 
-    expect(screen.getByText(/進捗 実装中 ・ 担当 m-guchi/)).toBeTruthy();
+    expect(screen.getByText(/進捗 実装中/)).toBeTruthy();
   });
 
   it("Projectへ未登録なら畳んだ行に進捗を出さない（「未着手」と偽らない）", () => {

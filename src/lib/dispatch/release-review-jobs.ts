@@ -252,7 +252,7 @@ export async function requestReleaseReviewJob(
     }
     const message = picked.reason
       ? `${target.repoFullName}の全体レビュー（${describeReleaseReviewAssignee(assignee)}）: ${picked.reason}`
-      : `${target.repoFullName}の全体レビュー（${describeReleaseReviewAssignee(assignee)}）を実行できるホストがありません（オフライン・pollerが未対応・リポジトリ未登録・Codex未対応のいずれか）。`;
+      : `${target.repoFullName}の全体レビュー（${describeReleaseReviewAssignee(assignee)}）を実行できるホストがありません（オフライン・常駐プログラムが未対応・リポジトリ未登録・Codex未対応のいずれか）。`;
     await recordReleaseVerificationResult(target, {
       kind: "ai_review",
       state: "failed",

@@ -38,7 +38,7 @@ export function findingTags(finding: ReleaseReviewFinding): string[] {
   if (finding.id) tags.push(finding.id);
   if (finding.status === "recurring") tags.push(`再発（${finding.occurrences ?? 2}回目）`);
   else if (finding.status === "new" && finding.discovery) {
-    tags.push(`新規・${RELEASE_REVIEW_DISCOVERY_LABEL[finding.discovery]}`);
+    tags.push(`新規（${RELEASE_REVIEW_DISCOVERY_LABEL[finding.discovery]}）`);
   }
   return tags;
 }

@@ -324,7 +324,7 @@ function describeMobileReviewStats(
   const elapsed = row.daysSinceLast === 0 ? "今日" : `${row.daysSinceLast}日前`;
   const pullRequests =
     sinceLastCount !== undefined ? `${sinceLastCount}件` : countsLoading ? "…" : "—";
-  return `前回から${elapsed}・${row.reviews.length}回・以降のPR ${pullRequests}`;
+  return `前回から${elapsed}、${row.reviews.length}回、以降のPR ${pullRequests}`;
 }
 
 function CodeReviewRepoOverviewRow({
@@ -381,7 +381,7 @@ function CodeReviewRepoOverviewRow({
           <>
             {formatMonthDay(row.lastReviewedAt)}
             <span className="block text-[10px] text-muted-foreground">
-              {row.daysSinceLast === 0 ? "今日" : `${row.daysSinceLast}日前`}・{row.reviews.length}回
+              {row.daysSinceLast === 0 ? "今日" : `${row.daysSinceLast}日前`}<span className="ml-3">{row.reviews.length}回</span>
             </span>
             <span className="block text-[10px] text-muted-foreground">
               以降のPR{" "}

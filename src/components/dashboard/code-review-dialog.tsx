@@ -135,13 +135,13 @@ export function CodeReviewDialog({
           repositoryFullName,
         })
       : rejection
-        ? "コードレビューを実行できるホストがありません（DeskMiniのpollerが動いているか確認してください）。"
+        ? "コードレビューを実行できるホストがありません（DeskMiniの常駐プログラムが動いているか確認してください）。"
         : null;
 
   function appendFocusPreset(preset: string) {
     setFocus((current) => {
       if (current.includes(preset)) return current;
-      const next = current.trim() === "" ? preset : `${current.trim()}・${preset}`;
+      const next = current.trim() === "" ? preset : `${current.trim()}、${preset}`;
       return next.slice(0, CODE_REVIEW_FOCUS_MAX_LENGTH);
     });
   }

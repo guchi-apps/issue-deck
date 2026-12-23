@@ -149,7 +149,7 @@ export function MergePendingPullRequests({
                   })
                 }
               >
-                解除
+                保留を解除
               </Button>
             </span>
           </li>
@@ -220,7 +220,7 @@ export function MergePendingPullRequests({
               {listedIssueKeys && isLinkedIssueListed(pullRequest, listedIssueKeys) && (
                 <span className="inline-flex items-center gap-1 self-start rounded bg-sky-500/10 px-1.5 text-xs text-sky-700 dark:text-sky-400">
                   <CircleDot className="size-3 shrink-0" />
-                  対応Issue #{pullRequest.linkedIssueNumber}・下の一覧にもあります
+                  対応Issue #{pullRequest.linkedIssueNumber}（下の一覧にもあります）
                 </span>
               )}
               {/* PR一覧と同じステータスレール（#2942）。同じPRなのに画面ごとに違う出し方に
@@ -298,7 +298,7 @@ function RefreshButton({
       onClick={onRefresh}
     >
       <RefreshCw className={cn("size-3.5", isRefreshing && "animate-spin")} />
-      更新
+      再読み込み
     </Button>
   );
 }

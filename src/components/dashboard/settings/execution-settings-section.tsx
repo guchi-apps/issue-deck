@@ -574,7 +574,7 @@ export function ExecutionSettingsSection({
           iconClassName="bg-violet-500/15 text-violet-700 dark:text-violet-300"
           title="アプリ内AI"
           scope={<ScopeChip tone="violet">IssueDeckの画面の中</ScopeChip>}
-          description="要約・検索・原因診断など、画面の中で動くAIです。選んだモデルで実行先（IssueDeckサーバーのAnthropic API／DeskMiniのCodex CLI）が決まります。"
+          description="要約・検索・原因診断など、画面の中で動くAIです。選んだモデルで実行先（IssueDeckサーバーのAnthropic API、またはDeskMiniのCodex CLI）が決まります。"
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <SettingField

@@ -53,7 +53,7 @@ export function DeviceBuildInstructions({
           <code className="rounded bg-background/70 px-1 font-mono">
             gh workflow run release-develop-to-main.yml --repo guchi-apps/aide-ios
           </code>
-          でバンプPRを作り、{DEVELOP_BRANCH}へマージします。バンプ済みなら再実行は不要です。
+          で版番号更新PRを作り、{DEVELOP_BRANCH}へマージします。版番号更新済みなら再実行は不要です。
         </li>
         <li>
           iPhoneをMac miniへUSB接続するか、ペアリング済みのネットワークで接続します。

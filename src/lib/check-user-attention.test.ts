@@ -396,20 +396,20 @@ describe("formatCheckUserListCount", () => {
   });
 
   it("実行中があれば、メニューと同じ件数に内訳を添える", () => {
-    expect(formatCheckUserListCount(3, 1)).toBe("2件・実行中1件");
+    expect(formatCheckUserListCount(3, 1)).toBe("2件、実行中1件");
   });
 
   it("全件が実行中でも0件を下回らない", () => {
-    expect(formatCheckUserListCount(2, 3)).toBe("0件・実行中3件");
+    expect(formatCheckUserListCount(2, 3)).toBe("0件、実行中3件");
   });
 
   // #2398: 保留中は一覧から外してあるので、listedCountに入っていない。差ではなくそのまま足す
   it("保留中があれば内訳に添える", () => {
-    expect(formatCheckUserListCount(2, 0, 2)).toBe("2件・保留中2件");
+    expect(formatCheckUserListCount(2, 0, 2)).toBe("2件、保留中2件");
   });
 
   it("実行中と保留中が両方あれば並べる", () => {
-    expect(formatCheckUserListCount(3, 1, 2)).toBe("2件・実行中1件・保留中2件");
+    expect(formatCheckUserListCount(3, 1, 2)).toBe("2件、実行中1件、保留中2件");
   });
 
   it("保留中も実行中も無ければ今までどおりnull", () => {

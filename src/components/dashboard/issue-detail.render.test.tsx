@@ -718,7 +718,7 @@ describe("確認待ちの案内が出るタイミング（#1810）", () => {
   it("PCは、確認待ちをタイトル欄のバッジで出し、重複する帯を出さない", () => {
     withSessions([waitingSession], true, () => {
       const { container } = renderDetail(checkUserIssue());
-      expect(screen.getByText("確認待ち・質問への回答")).toBeTruthy();
+      expect(screen.getByText("確認待ち（質問への回答）")).toBeTruthy();
       expect(screen.getByText("質問への回答が必要です")).toBeTruthy();
       expect(container.querySelector('[data-attention-kind="input"]')).toBeNull();
       expect(screen.queryByText(/^ユーザー確認待ち/)).toBeNull();

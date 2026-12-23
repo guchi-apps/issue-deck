@@ -25,7 +25,7 @@ export function isPollerDeliveredFile(path: string): boolean {
 
 /** 平易な説明。用語としての「poller」を知らない人にも、何を更新するのかが分かるようにする */
 export const POLLER_EXPLANATION =
-  "poller（ポーラー）は、DeskMiniで常に動いていて、issue-deckからの依頼を受け取ってAIの処理や検証を起動するプログラムです。";
+  "常駐プログラム（ポーラー）は、DeskMiniで常に動いていて、issue-deckからの依頼を受け取ってAIの処理や検証を起動するプログラムです。";
 
 export type ReleaseOpsHostFact = {
   name: string;
@@ -62,7 +62,7 @@ export type ReleaseOpsRequest = {
 
 const OPS_SUBJECT = /poller|ポーラー|DeskMini|常駐|再起動|self[-_ ]?update|更新して再起動/i;
 const OPS_REQUEST =
-  /(更新|再起動|反映|入れ替|pull|デプロイ|配布)[^。]{0,16}(必要|要る|要す|必須|待ち|後に有効|後から有効|されていない|していない|されておらず|しておらず|未確認|未実施|できていない|確認できない|確認できず|証跡が?(無|な))|未更新|未反映|未再起動|旧版|古いまま|古いpoller|旧poller/i;
+  /(更新|再起動|反映|入れ替|pull|デプロイ|配布)[^。]{0,16}(必要|要る|要す|必須|待ち|後に有効|後から有効|されていない|していない|されておらず|しておらず|未確認|未実施|できていない|確認できない|確認できず|証跡が?(無|な))|未更新|未反映|未再起動|旧版|古いまま|古い常駐プログラム|旧常駐プログラム/i;
 const OPS_NEGATION =
   /不要|必要(は|が)?(ない|無い|ありません|なし)|更新済み|再起動済み|反映済み|入れ替え済み|影響しない|影響なし|影響はない|後方互換|互換性?(が|は)?(ある|あり|保たれ|を確認|を保)|サーバー(側)?(だけ|のみ)で(有効|完結)/;
 const OPS_INCOMPATIBLE = /非互換|互換性?(が|は)?(ない|無い|無く|なく)|動かなくなる|壊れる|公開前に|先に更新|マージ前に/;
@@ -146,7 +146,7 @@ function describeHost(host: ReleaseOpsHostFact, withCandidate: boolean): string 
     parts.push(host.releaseVerifyCapable && host.releaseReviewCapable ? "統合検証・全体レビューに対応" : "統合検証・全体レビューに未対応");
   }
   if (host.lastSelfUpdateAt) parts.push(`最終「更新して再起動」${host.lastSelfUpdateAt}`);
-  return `${host.name}: ${parts.join("・")}`;
+  return `${host.name}: ${parts.join("、")}`;
 }
 
 // 自動更新（#4118）の有効・無効はDBに残っていないので、ここでは決め打ちしない
@@ -218,7 +218,7 @@ export function assessReleaseOps(
         ...base,
         status: "updated",
         timing: null,
-        headline: "DeskMiniのpollerは、この候補を含むコードで動いています（更新済み）",
+        headline: "DeskMiniの常駐プログラムは、この候補を含むコードで動いています（更新済み）",
         hosts: hostNames,
         facts: [deliveredFact, ...facts],
         nextAction: "更新は済んでいます。この事実を踏まえて未確認の項目を自動で再評価します（自動で開始できないときは理由を表示します。「全体レビューを再実行」でもやり直せます）。",
@@ -231,13 +231,13 @@ export function assessReleaseOps(
         status: "needed",
         timing: before ? "before_release" : "after_release",
         headline: before
-          ? "DeskMiniのpollerが旧版です。レビューは旧版だと動かなくなる変更を指摘しているため、公開前に更新してください"
-          : "DeskMiniのpollerが旧版です。新しいpollerの機能はDeskMiniの更新後に有効になります（公開の条件ではありません）",
+          ? "DeskMiniの常駐プログラムが旧版です。レビューは旧版だと動かなくなる変更を指摘しているため、公開前に更新してください"
+          : "DeskMiniの常駐プログラムが旧版です。新しい常駐プログラムの機能はDeskMiniの更新後に有効になります（公開の条件ではありません）",
         hosts: stale.map((h) => h.name),
         facts: [deliveredFact, ...facts],
         nextAction: before
           ? UPDATE_ACTION
-          : `pollerは開発ブランチ（develop）から更新するため、公開の前後どちらでも更新できます。公開（mainへのマージ）を止める理由にはなりません。${UPDATE_ACTION}`,
+          : `常駐プログラムは開発ブランチ（develop）から更新するため、公開の前後どちらでも更新できます。公開（mainへのマージ）を止める理由にはなりません。${UPDATE_ACTION}`,
       };
     }
     return unknown("いま走っているコードが候補を含むかを照合できませんでした", [deliveredFact]);
@@ -251,9 +251,9 @@ export function assessReleaseOps(
       ...base,
       status: "updated",
       timing: null,
-      headline: "DeskMiniのpollerは、統合検証・全体レビューに必要な機能を申告しています（更新済み）",
+      headline: "DeskMiniの常駐プログラムは、統合検証・全体レビューに必要な機能を申告しています（更新済み）",
       hosts: capable.map((h) => h.name),
-      facts: ["この候補はpollerのコードを変えません（pollerはissue-deckのリポジトリにあります）", ...facts],
+      facts: ["この候補は常駐プログラムのコードを変えません（常駐プログラムはissue-deckのリポジトリにあります）", ...facts],
       nextAction: "DeskMiniの更新は不要です。この事実を踏まえて未確認の項目を自動で再評価します（自動で開始できないときは理由を表示します。「全体レビューを再実行」でもやり直せます）。",
     };
   }
@@ -261,7 +261,7 @@ export function assessReleaseOps(
     ...base,
     status: "needed",
     timing: "before_release",
-    headline: "DeskMiniのpollerが旧版で、このリポジトリの統合検証・全体レビューに対応していません。公開前に更新が必要です",
+    headline: "DeskMiniの常駐プログラムが旧版で、このリポジトリの統合検証・全体レビューに対応していません。公開前に更新が必要です",
     hosts: hostNames,
     facts,
     nextAction: UPDATE_ACTION,

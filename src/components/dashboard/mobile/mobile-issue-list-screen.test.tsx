@@ -100,6 +100,9 @@ const MERGE_PENDING_PINNED = {
   section: <div data-testid="merge-pending">マージ待ちPR</div>,
 };
 
+// 区切りを置かず間隔で分けた行は複数の要素にまたがるので、要素の文字列全体で照合する
+const textIs = (text: string) => (_: string, element: Element | null) => element?.textContent === text;
+
 describe("MobileIssueListScreen の絞り込み行（#1645）", () => {
   afterEach(() => {
     cleanup();
@@ -122,7 +125,7 @@ describe("MobileIssueListScreen の絞り込み行（#1645）", () => {
   it("ヘッダーの件数行にもビュー名を添える", () => {
     renderScreen({ view: "check-user" });
 
-    expect(screen.getByText("ユーザーの確認待ち・0件")).toBeTruthy();
+    expect(screen.getByText(textIs("ユーザーの確認待ち0件"))).toBeTruthy();
   });
 
   it("絞り込みが効いているときだけ件数バッジを出す", () => {
@@ -167,7 +170,7 @@ describe("MobileIssueListScreen の絞り込み行（#1645）", () => {
     renderScreen({ view: "check-user", pinned: MERGE_PENDING_PINNED });
 
     // Issueは0件でも、マージ待ちPRが2件あればホーム画面と同じ2件と出す
-    expect(screen.getByText("ユーザーの確認待ち・2件")).toBeTruthy();
+    expect(screen.getByText(textIs("ユーザーの確認待ち2件"))).toBeTruthy();
     expect(screen.getByTestId("merge-pending")).toBeTruthy();
     // ビュー行はビューごとの件数（3件）に固定表示ぶんを足した5件
     expect(screen.getByRole("button", { name: /ユーザーの確認待ち/ }).textContent).toContain("5");
@@ -176,7 +179,7 @@ describe("MobileIssueListScreen の絞り込み行（#1645）", () => {
   it("対象ビュー以外では固定表示を出さず、ヘッダーの件数にも足さない（#1713）", () => {
     renderScreen({ view: "all", pinned: MERGE_PENDING_PINNED });
 
-    expect(screen.getByText("すべてのIssue・0件")).toBeTruthy();
+    expect(screen.getByText(textIs("すべてのIssue0件"))).toBeTruthy();
     expect(screen.queryByTestId("merge-pending")).toBeNull();
 
     // ただしビュー選択シートの「ユーザーの確認待ち」は合流後の件数を出す。切り替えた途端に
@@ -195,7 +198,7 @@ describe("MobileIssueListScreen の絞り込み行（#1645）", () => {
       checkUserRunningIssueIds: new Set(["1"]),
     });
 
-    expect(screen.getByText("ユーザーの確認待ち・1件・実行中1件")).toBeTruthy();
+    expect(screen.getByText(textIs("ユーザーの確認待ち1件、実行中1件"))).toBeTruthy();
   });
 
   // #2456: 保留はどのビューでも効くので、ヘッダーの件数と内訳もビューを問わず出す
@@ -211,7 +214,7 @@ describe("MobileIssueListScreen の絞り込み行（#1645）", () => {
     // `useNow`はマウント後に現在時刻を入れる（それまでは保留を判定しない）
     await act(async () => {});
 
-    expect(screen.getByText("すべてのIssue・1件・保留中1件")).toBeTruthy();
+    expect(screen.getByText(textIs("すべてのIssue1件、保留中1件"))).toBeTruthy();
   });
 
   it("絞り込みシートの「すべて解除」で状態・ラベル・担当者だけを既定へ戻す", () => {
@@ -258,7 +261,7 @@ describe("MobileIssueListScreen ヘッダーの自動更新の状態（#1797）"
       autoRefreshIntervalMs: 10_000,
     });
 
-    const meta = screen.getByText(/すべてのIssue・0件/).textContent ?? "";
+    const meta = screen.getByText((_, element) => element?.tagName === "P" && /すべてのIssue0件/.test(element.textContent ?? "")).textContent ?? "";
     expect(meta).toContain("時点");
     expect(meta).toContain("自動更新10秒間隔");
   });
@@ -266,6 +269,6 @@ describe("MobileIssueListScreen ヘッダーの自動更新の状態（#1797）"
   it("状態を渡していない画面には何も足さない", () => {
     renderScreen({ view: "all" });
 
-    expect(screen.getByText("すべてのIssue・0件")).toBeTruthy();
+    expect(screen.getByText(textIs("すべてのIssue0件"))).toBeTruthy();
   });
 });

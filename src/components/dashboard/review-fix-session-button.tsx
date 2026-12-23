@@ -141,7 +141,7 @@ export function ReviewFixSessionButton({
           <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1 text-xs">
             <dt className="text-muted-foreground">対象PR</dt>
             <dd>
-              #{pullRequestNumber}（HEAD {headSha.slice(0, 7)}・自動レビュー「{verdictLabel}」）
+              #{pullRequestNumber}（コミット {headSha.slice(0, 7)}、自動レビュー「{verdictLabel}」）
             </dd>
             <dt className="text-muted-foreground">送り先</dt>
             <dd>{describeReviewFixSessionRoute(route)}</dd>

@@ -367,7 +367,7 @@ export function BulkCreateCodeReviewIssuesDialog({
                   ) : (
                     created && (
                       <span className="text-[11px] text-muted-foreground">
-                        作成済み{reservedIndices.has(index) ? "・予約済み" : ""}
+                        作成済み{reservedIndices.has(index) ? "、予約済み" : ""}
                       </span>
                     )
                   )}

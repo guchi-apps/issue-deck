@@ -166,11 +166,11 @@ export function resolveRebootRejection(params: {
 export function describeRebootRejection(rejection: RebootRejection, hostName: string): string {
   switch (rejection) {
     case "host_not_found":
-      return `${hostName} はまだ申告していません。pollerが動いているか確認してください。`;
+      return `${hostName} はまだ申告していません。常駐プログラムが動いているか確認してください。`;
     case "offline":
       return `${hostName} が応答していません。再起動の途中であれば、戻ってくると押せるようになります。`;
     case "not_capable":
-      return `${hostName} のpollerはパスワード無しで再起動できません（DeskMiniのsudoの許可が要ります）。`;
+      return `${hostName} の常駐プログラムはパスワード無しで再起動できません（DeskMiniのsudoの許可が要ります）。`;
     case "sessions_unknown":
       return `${hostName} がセッション本数を申告していません。本数が分からないまま再起動はできません。`;
     case "sessions_running":

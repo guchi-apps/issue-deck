@@ -65,11 +65,11 @@ export const pullRequestViews: PullRequestView[] = [
     id: "release",
     // 本番のバージョンアップに関わるPR（リリース候補・バンプPR・本番復旧PR）を通常の3ビューから
     // 隔離した入口（#4542）
-    label: "本番リリース",
-    pcLabel: "PR：本番リリース",
-    title: "本番リリースのプルリクエスト",
-    description: "リリース候補・バージョンバンプ・本番復旧など、本番のバージョンアップに関わるPull Request",
-    emptyMessage: "本番リリースに関わるPull Requestはありません。",
+    label: "本番公開",
+    pcLabel: "PR：本番公開",
+    title: "本番公開のプルリクエスト",
+    description: "リリース候補・版番号の更新・本番復旧など、本番のバージョンアップに関わるPull Request",
+    emptyMessage: "本番公開に関わるPull Requestはありません。",
   },
 ];
 

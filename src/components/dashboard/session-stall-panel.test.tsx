@@ -134,7 +134,7 @@ describe("SessionStallPanel", () => {
     fireEvent.change(screen.getByLabelText("復旧の指示（自由入力）"), {
       target: { value: "テストだけ流し直してください" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "送信" }));
+    fireEvent.click(screen.getByRole("button", { name: "指示を送る" }));
 
     await waitFor(() => {
       expect(sendSessionControl).toHaveBeenCalledWith({

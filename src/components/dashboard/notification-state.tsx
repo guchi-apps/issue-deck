@@ -368,7 +368,7 @@ export function NotificationProvider({
       badgeCount: countBadgeNotifications(items),
       countLabel:
         dismissedItems.length > 0
-          ? `${countLabel}・消した通知${dismissedItems.length}件`
+          ? `${countLabel}、消した通知${dismissedItems.length}件`
           : countLabel,
       hasError: hasErrorNotification(items),
       releaseMergePending: countReleaseMergePending(visibleReleaseStatuses),

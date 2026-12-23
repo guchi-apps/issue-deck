@@ -410,7 +410,7 @@ describe("BranchFlowView", () => {
       }
       fireEvent.click(screen.getByRole("button", { name: "表示リポジトリを編集" }));
       expect(onEditBranchView).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole("button", { name: "更新" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "再読み込み" })).toBeTruthy();
     });
 
     it("スマホ向けの短い表示を持ち、読み上げ名は変えない（#5835）", () => {
@@ -628,7 +628,7 @@ describe("BranchFlowView", () => {
       });
 
       openRepository();
-      expect(screen.getByText("未リリース 2件（+バージョンバンプ1件）")).toBeTruthy();
+      expect(screen.getByText("未リリース 2件（+版番号の更新1件）")).toBeTruthy();
     });
 
     // #2316。リリース直後はバンプPRのマージコミットだけが`develop`に残り、`aheadBy`は1のまま
@@ -1546,7 +1546,7 @@ describe("BranchFlowView", () => {
           branchStatuses: [unreleased],
         });
 
-        expect(screen.getByText("バージョンバンプのCI実行中")).toBeTruthy();
+        expect(screen.getByText("版番号の更新のCI実行中")).toBeTruthy();
         expect(screen.queryByText("リリース起動中")).toBeNull();
       });
     });
@@ -1826,8 +1826,8 @@ describe("BranchFlowView", () => {
       ensureRepositoryOpen();
       // レーンとしてのブランチ名は出さず、幹の1行として版を出す
       expect(screen.queryByText("release/v3.21.0")).toBeNull();
-      expect(screen.getByText("バージョンバンプ v3.21.0")).toBeTruthy();
-      expect(screen.getAllByText("バージョンバンプのCI実行中").length).toBeGreaterThan(0);
+      expect(screen.getByText("版番号の更新 v3.21.0")).toBeTruthy();
+      expect(screen.getAllByText("版番号の更新のCI実行中").length).toBeGreaterThan(0);
       expect(screen.getByText(/#1547 v3.21.0をリリースする/)).toBeTruthy();
       // バンプPRが拾っていた無関係なIssueは出さない
       expect(screen.queryByText(/Issue #1503/)).toBeNull();
@@ -1913,7 +1913,7 @@ describe("BranchFlowView", () => {
       // 畳んだ1行にも出す（開かなくても気づけるように）。工程の本番反映の区切りが引き継ぐ（#4930・#5076）。
       // 旧方式の版なので公開承認・最終検証・稼働確認は対象外で、分母から外す
       expect(screen.getAllByText("本番反映中").length).toBeGreaterThan(0);
-      expect(screen.getByLabelText(/^本番リリース 3\/4：本番反映中/)).toBeTruthy();
+      expect(screen.getByLabelText(/^本番公開 3\/4：本番反映中/)).toBeTruthy();
       expect(screen.queryByText("デプロイ中")).toBeNull();
     });
 
@@ -1928,7 +1928,7 @@ describe("BranchFlowView", () => {
       });
 
       expect(screen.getByTestId("publish-progress-inline")).toBeTruthy();
-      expect(screen.queryByLabelText(/^本番リリース /)).toBeNull();
+      expect(screen.queryByLabelText(/^本番公開 /)).toBeNull();
       expect(screen.getAllByText("本番反映中")).toHaveLength(1);
     });
 
@@ -2158,7 +2158,7 @@ describe("BranchFlowView", () => {
 
       ensureRepositoryOpen();
       // 畳んだ1行の進行バー（#4930）に付く
-      const pills = screen.getAllByLabelText(/^本番リリース \d\/\d：リリース候補のCI実行中/);
+      const pills = screen.getAllByLabelText(/^本番公開 \d\/\d：リリース候補のCI実行中/);
       expect(pills.length).toBeGreaterThan(0);
       // 「デプロイ中」と同じ回るアイコン。止まったアイコンを添えても状態は伝わらない
       pills.forEach((pill) => expect(pill.querySelector(".animate-spin")).toBeTruthy());
@@ -2192,7 +2192,7 @@ describe("BranchFlowView", () => {
       ensureRepositoryOpen();
       expect(screen.queryByText("mainへマージ待ち")).toBeNull();
       // 畳んだ1行の進行バー（#4930）が、回るアイコン付きの「マージ判定中」に戻る
-      const pills = screen.getAllByLabelText(/^本番リリース .*\d\/\d：リリース候補のマージ判定中/);
+      const pills = screen.getAllByLabelText(/^本番公開 .*\d\/\d：リリース候補のマージ判定中/);
       expect(pills.length).toBeGreaterThan(0);
       pills.forEach((pill) => expect(pill.querySelector(".animate-spin")).toBeTruthy());
     });
@@ -2845,13 +2845,13 @@ describe("BranchFlowView の自動更新（#1767）", () => {
 
   it("更新ボタンのツールチップに、押すと何が起きるかと自動更新の状態を出す（#1797）", () => {
     renderFlow({ autoRefreshIntervalMs: 60_000 });
-    expect(screen.getByRole("button", { name: "更新" }).getAttribute("title")).toBe(
+    expect(screen.getByRole("button", { name: "再読み込み" }).getAttribute("title")).toBe(
       "今すぐ更新（自動更新1分間隔）",
     );
 
     cleanup();
     renderFlow({ autoRefreshIntervalMs: null });
-    expect(screen.getByRole("button", { name: "更新" }).getAttribute("title")).toBe(
+    expect(screen.getByRole("button", { name: "再読み込み" }).getAttribute("title")).toBe(
       "今すぐ更新（手動更新のみ）",
     );
   });
@@ -2869,7 +2869,7 @@ describe("BranchFlowView の自動更新（#1767）", () => {
     const { container } = renderFlow({ isRefreshing: true });
 
     // 更新ボタンは押せるまま（自動更新のたびに無効化しない）
-    const refreshButton = screen.getByRole("button", { name: "更新" });
+    const refreshButton = screen.getByRole("button", { name: "再読み込み" });
     expect(refreshButton.hasAttribute("disabled")).toBe(false);
     expect(refreshButton.querySelectorAll(".animate-spin").length).toBe(1);
   });
@@ -2877,7 +2877,7 @@ describe("BranchFlowView の自動更新（#1767）", () => {
   it("取得していない間は更新アイコンを回さない", () => {
     renderFlow({ isRefreshing: false });
 
-    expect(screen.getByRole("button", { name: "更新" }).querySelectorAll(".animate-spin").length).toBe(0);
+    expect(screen.getByRole("button", { name: "再読み込み" }).querySelectorAll(".animate-spin").length).toBe(0);
   });
 
   it("間隔を変える導線は、いまの間隔をラベルに出す", () => {
@@ -2948,13 +2948,13 @@ describe("BranchFlowView の引っ張って更新（#1958）", () => {
 
   it("スマホでは更新ボタンを文字なしのアイコンだけにする", () => {
     renderFlow({ refreshIconOnly: true });
-    const button = screen.getByRole("button", { name: "更新" });
+    const button = screen.getByRole("button", { name: "再読み込み" });
     expect(button.textContent).toBe("");
   });
 
   it("PCでは更新ボタンに文字を出す", () => {
     renderFlow({});
-    expect(screen.getByRole("button", { name: "更新" }).textContent).toBe("更新");
+    expect(screen.getByRole("button", { name: "再読み込み" }).textContent).toBe("再読み込み");
   });
 });
 

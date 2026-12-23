@@ -134,11 +134,11 @@ export function IosRunProgressPanel({
         <span className="text-xs font-semibold">iOS配布の内訳</span>
         <span className="text-[11px] text-muted-foreground">
           iOS TestFlight
-          {summary.notDistributed
-            ? " ・ 配布なし（iOS更新不要）"
-            : summary.total > 0
-              ? ` ・ ${summary.total}件中 ${summary.done}件が完了`
-              : ""}
+          {summary.notDistributed ? (
+            <span className="ml-3">配布なし（iOS更新不要）</span>
+          ) : summary.total > 0 ? (
+            <span className="ml-3">{`${summary.total}件中 ${summary.done}件が完了`}</span>
+          ) : null}
         </span>
         <span className="flex-1" />
         <a

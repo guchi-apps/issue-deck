@@ -332,7 +332,7 @@ describe("WorkflowStepBadge", () => {
     expect(stepText).not.toContain("DeskMini");
     // 省いた情報はツールチップ（title）にそのまま残す
     expect(container.querySelector("[title]")?.getAttribute("title")).toContain(
-      "計画検討中（DeskMini・調査中(2分)）",
+      "計画検討中（DeskMini、調査中(2分)）",
     );
   });
 
@@ -467,7 +467,7 @@ describe("WorkflowStepBadgeの順番待ち", () => {
         now={NOW}
       />,
     );
-    expect(container.textContent).toContain("DeskMini・順番待ち 2番目");
+    expect(container.textContent).toContain("DeskMini、順番待ち 2番目");
   });
 
   it("順番待ちはセッションの様子より優先する（前回の残骸を出さない）", () => {

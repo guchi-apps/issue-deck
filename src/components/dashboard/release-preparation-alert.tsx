@@ -80,7 +80,7 @@ export function ReleasePreparationAlert({
         リリース準備に失敗しました
       </p>
       <p className="text-xs leading-relaxed">
-        {failedAt}のリリースworkflowが、バンプPR・リリースPRを作る前に止まりました。
+        {failedAt}のリリースworkflowが、版番号更新PR・リリースPRを作る前に止まりました。
         <span className="font-medium">個別のIssueは本番反映待ちのままです</span>（確認待ちにはしていません）。
       </p>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">

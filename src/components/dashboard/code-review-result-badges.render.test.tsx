@@ -100,7 +100,7 @@ describe("CodeReviewProgressBadge", () => {
 
   it("内訳はホバー・読み上げから読める", () => {
     render(<CodeReviewProgressBadge progress={{ total: 6, created: 4, resolved: 2 }} />);
-    const badge = screen.getByLabelText("指摘6件：対応済み2件・起票済み2件・未起票2件");
-    expect(badge.getAttribute("title")).toBe("指摘6件：対応済み2件・起票済み2件・未起票2件");
+    const badge = screen.getByLabelText("指摘6件：対応済み2件、起票済み2件、未起票2件");
+    expect(badge.getAttribute("title")).toBe("指摘6件：対応済み2件、起票済み2件、未起票2件");
   });
 });

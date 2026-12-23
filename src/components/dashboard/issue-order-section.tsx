@@ -65,7 +65,7 @@ export function IssueOrderSection({
             hasDependents ? `${dependents.length}件が完了を待っている` : null,
           ]
             .filter(Boolean)
-            .join(" / ")}
+            .join("、")}
         </span>
       }
     >

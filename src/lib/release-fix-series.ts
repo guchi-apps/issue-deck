@@ -398,7 +398,7 @@ export function internalReviewSection(repositoryFullName: string): string[] {
           `- 報告スクリプト: issue-deckの本体チェックアウト（\`${dir}/\`）にある。**このリポジトリのworktreeから実行し、報告にはすべて\`${repo}\`を付ける**（付けないとissue-deck宛てに送られ、\`series_not_found\`で記録されず判断待ちで止まる）`,
         ]),
     "- 作業場所: 元候補（base/headは上記）の凍結ブランチを一時worktreeへ取得し、そこへ修正を重ねた状態で確認する。**developの最新は混ぜない**。内部の往復では候補の作り直し・バージョン更新をしない",
-    "- 独立レビュー: `Agent`ツールで**読み取り専用の別エージェント**に依頼する（実装した本人は合否を決めない）。差分だけでなく、修正を取り込んだ候補全体との整合（認可・関連エンドポイント・スキーマ・設定と配布物・旧pollerなどの互換性）を確認させ、指摘と検証結果を返させる",
+    "- 独立レビュー: `Agent`ツールで**読み取り専用の別エージェント**に依頼する（実装した本人は合否を決めない）。差分だけでなく、修正を取り込んだ候補全体との整合（認可・関連エンドポイント・スキーマ・設定と配布物・旧常駐プログラムなどの互換性）を確認させ、指摘と検証結果を返させる",
     `- 修正は実装担当が行う。指摘は\`${report} review <issue番号> <JSON> ${repo}\`で記録するとIDが付く（\`F-001\`〜）。解消は根拠つきで報告する。対象のSHAは\`issue-<番号>\`ブランチのHEADからサーバーが取り直すので、**報告の前にpushする**`,
     `- テストは\`${report} test <issue番号> passed|failed "<要約>" ${repo}\`で結果を記録する。内容が変わったら、レビューもテストもやり直す（古い合格は使われない）`,
     `- 確認方針（最終候補の全体レビューと同じ基準。確認項目v${RELEASE_REVIEW_CHECKLIST_VERSION}）: 独立レビューには、修正を取り込んだ候補全体について次の観点を項目ごとに確認させ、確認済み／非該当／未確認と根拠を返させる（根拠の無い確認済みは未確認として扱う）。${RELEASE_REVIEW_CHECK_ITEMS.map((i) => i.label).join("／")}`,
@@ -456,7 +456,7 @@ export type ReleaseCandidateObservation = {
 
 export type ReleaseFixDecision =
   | { action: "wait" }
-  | { action: "stop"; status: "stopped" | "superseded" | "awaiting_decision"; reason: string; /** 止める対象の系列ID */ seriesIds: string[] }
+  | { action: "stop"; status: "stopped" | "superseded" | "awaiting_decision"; reason: string; /** 止める対象の自動対応ID */ seriesIds: string[] }
   | {
       action: "rebuild";
       seriesIds: string[];
@@ -662,7 +662,7 @@ export function canStartNextGeneration(input: {
   ancestorSourceKeys: readonly string[];
 }): { ok: true } | { ok: false; reason: string } {
   if (input.ancestorSourceKeys.includes(input.sourceKey)) {
-    return { ok: false, reason: "前の世代と同じ指摘が再発しています。同じ修正を繰り返さず、原因を人が確認してください" };
+    return { ok: false, reason: "前回の修正と同じ指摘が再発しています。同じ修正を繰り返さず、原因を人が確認してください" };
   }
   return { ok: true };
 }
@@ -689,7 +689,7 @@ export function decideReleaseFixStart(input: {
   startState: ReleaseFixStartState;
 }): ReleaseFixStartDecision {
   if (input.hasSuccessor) {
-    return { ok: false, reason: "superseded", message: "この修正は新しい世代に置き換わっています。最新の修正から開始してください。" };
+    return { ok: false, reason: "superseded", message: "この修正は新しい修正に置き換わっています。最新の修正から開始してください。" };
   }
   if (input.status !== "issue_created") {
     return { ok: false, reason: "not_startable", message: "この修正はすでに進行中か終了しているため、開始できません。" };

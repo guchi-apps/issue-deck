@@ -101,7 +101,7 @@ export function describeCandidateActivity(input: CandidateActivityInput): Candid
       const { reason, issueNumber } = input.stalledFix;
       return yourTurn("修正が止まっています", [reason, `修正Issue #${issueNumber} を確認してください`].filter(Boolean).join(" "));
     }
-    return running(`自動実行中・${AUTO_PUBLISH_STEPS[step]}`);
+    return running(`自動実行中（${AUTO_PUBLISH_STEPS[step]}）`);
   }
 
   // 手動の公開承認（「本番公開へ進む」）も、承認後は自動で公開まで進む
@@ -270,11 +270,11 @@ export function describeOffHostRelease(release: ActiveReleaseView): { title: str
   if (release.status !== "running") {
     const state = release.status === "your_turn" ? "あなたの番" : null;
     const parts = [state, release.statusLabel === state ? null : release.statusLabel, release.note];
-    return { title, detail: parts.filter(Boolean).join("・") };
+    return { title, detail: parts.filter(Boolean).join("、") };
   }
   const actionsStage = describeReleaseActionsStage(release);
   if (actionsStage) return { title: `${title}　${actionsStage}`, detail: "GitHub Actions・AIなし" };
   const step = PUBLISH_STEP_LABELS.find((item) => item.key === release.step);
   const parts = [step ? `${step.label}中` : release.statusLabel, release.note];
-  return { title, detail: parts.filter(Boolean).join("・") };
+  return { title, detail: parts.filter(Boolean).join("、") };
 }

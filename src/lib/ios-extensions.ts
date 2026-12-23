@@ -373,7 +373,7 @@ export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: 
   if (draft.mode === "add" && draft.platform === "watch") return buildWatchExtensionIssue(draft);
   if (draft.mode === "delete") return buildDeleteExtensionIssue(draft);
   const path = draft.target?.path;
-  const kindLabel = [...new Set(draft.kinds.map((kind) => iosPlacementLabel(kind, path)))].join("・");
+  const kindLabel = [...new Set(draft.kinds.map((kind) => iosPlacementLabel(kind, path)))].join("、");
   const targetLabel = draft.target ? (draft.target.displayName ?? draft.target.name) : null;
   const description = draft.description.trim();
   // タイトルには文章だけを使う。画像だけを添付すると本文の1行目が画像記法になるため、
@@ -430,7 +430,7 @@ export function buildIosExtensionIssue(draft: IosExtensionIssueDraft): { title: 
 /** 不要になった拡張を削除するIssue（#6056）。選んだ置き場所だけなら一部の削除、全部なら丸ごと削除 */
 function buildDeleteExtensionIssue(draft: IosExtensionIssueDraft): { title: string; body: string } {
   const path = draft.target?.path;
-  const kindLabel = [...new Set(draft.kinds.map((kind) => iosPlacementLabel(kind, path)))].join("・");
+  const kindLabel = [...new Set(draft.kinds.map((kind) => iosPlacementLabel(kind, path)))].join("、");
   const targetLabel = draft.target ? (draft.target.displayName ?? draft.target.name) : "";
   const reason = draft.description.trim();
   const lines = [

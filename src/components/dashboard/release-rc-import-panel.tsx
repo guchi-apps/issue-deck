@@ -121,9 +121,9 @@ export function RcImportPanel({
     <div className="flex min-w-0 flex-col gap-2 border-t pt-2 text-xs" data-testid="release-rc-import">
       <p className="font-medium">既存のPRを選んで候補へ取り込む</p>
       <p className="text-muted-foreground">
-        候補の先端 <code>{data.headSha.slice(0, 7)}</code>（revision {data.revision}）の後にdevelopへ入ったPRを、選んだものだけ足します。
+        候補の先端 <code>{data.headSha.slice(0, 7)}</code>（更新{data.revision}）の後にdevelopへ入ったPRを、選んだものだけ足します。
         取り込み済みのPRは選べません。
-        取り込むと新しいrevisionになり、統合検証と全体レビューがやり直されます（旧結果では公開できません）。
+        取り込むと新しい更新になり、統合検証と全体レビューがやり直されます（旧結果では公開できません）。
       </p>
       {data.blocked && <p className="text-amber-700 dark:text-amber-400">{data.blocked}</p>}
       {options.length === 0 ? (
@@ -167,7 +167,7 @@ export function RcImportPanel({
                         className="rounded bg-emerald-500/10 px-1 text-emerald-700 dark:text-emerald-300"
                         data-testid="release-rc-import-imported"
                       >
-                        取り込み済み（revision {o.importedRevision}）
+                        取り込み済み（更新{o.importedRevision}）
                       </span>
                     ) : (
                       <span>{o.merged ? "developへマージ済み" : "developへ未マージ"}</span>
@@ -215,7 +215,7 @@ export function RcImportPanel({
       )}
       {done !== null && (
         <p className="text-emerald-700 dark:text-emerald-400">
-          取り込みを依頼しました（revision {done}）。これは合格ではありません。新しい先端で統合検証と全体レビューが走ります。
+          取り込みを依頼しました（更新{done}）。これは合格ではありません。新しい先端で統合検証と全体レビューが走ります。
         </p>
       )}
       {error && <p className="text-destructive">{error}</p>}

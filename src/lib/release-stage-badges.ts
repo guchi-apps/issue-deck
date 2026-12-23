@@ -75,8 +75,8 @@ export function resolveReleaseStageBadges({
   };
 
   if (bumpPullRequest && bumpPullRequest.state === "open") {
-    push(ciStage(bumpPullRequest, "バージョンバンプ", "bump-ci"));
-    push(judgementStage(bumpPullRequest, "バージョンバンプ", "bump-judgement"));
+    push(ciStage(bumpPullRequest, "版番号の更新", "bump-ci"));
+    push(judgementStage(bumpPullRequest, "版番号の更新", "bump-judgement"));
   }
 
   if (candidatePullRequest && candidatePullRequest.state === "open") {

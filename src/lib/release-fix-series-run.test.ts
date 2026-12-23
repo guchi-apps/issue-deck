@@ -283,7 +283,7 @@ describe("再検証の追加指摘", () => {
     state.rows[0].status = "stopped";
     state.rows[0].activeKey = null;
     state.rows[0].generation = 3;
-    state.rows[0].stopReason = "修正の反復が上限（3回）に達しました。原因を人が整理してから進めてください。リリース画面の修正系列から、原因を整理したうえで手動で修正Issueを起案できます";
+    state.rows[0].stopReason = "修正の反復が上限（3回）に達しました。原因を人が整理してから進めてください。リリース画面の自動修正から、原因を整理したうえで手動で修正Issueを起案できます";
     await runReleaseFixSweep({ hostName: "subpc" });
     expect(state.rows).toHaveLength(2);
     expect(state.rows[1]).toMatchObject({ generation: 4, issueNumber: 100 });
@@ -626,7 +626,7 @@ describe("利用者の停止と巡回の競合（#5875）", () => {
     });
     await runReleaseFixSweep({ hostName: "subpc" });
     expect(state.rows[0]).toMatchObject({ status: "stopped", rebuildClaimedAt: null });
-    expect(state.rows[0].stopReason).toContain("ユーザーがこの修正系列を止めました");
+    expect(state.rows[0].stopReason).toContain("ユーザーがこの自動修正を止めました");
   });
 
   it("別の巡回が進めた系列があれば、残りの系列だけで作り直しを判断しない（#5886）", async () => {

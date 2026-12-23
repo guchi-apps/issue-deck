@@ -133,7 +133,6 @@ function SecretsSyncResultLine({
           { label: "失敗", value: result.failed, bad: true },
         ].map((count, index) => (
           <Fragment key={count.label}>
-            {index > 0 && <span className="opacity-40">·</span>}
             <span
               className={
                 count.value === 0

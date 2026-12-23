@@ -148,14 +148,14 @@ function checkHeadings(sections: ReturnType<typeof splitManualStepSections>): Ma
     findings.push({
       rule: "missing-heading",
       severity: "error",
-      message: `見出しが足りません: ${missing.join("・")}。画面はこの見出しで本文を節に割るため、無い節はそのまま欠けます。`,
+      message: `見出しが足りません: ${missing.join("、")}。画面はこの見出しで本文を節に割るため、無い節はそのまま欠けます。`,
     });
   }
   if (missingOptional.length > 0) {
     findings.push({
       rule: "missing-optional-heading",
       severity: "warning",
-      message: `見出しがありません: ${missingOptional.join("・")}。既知の情報があれば書いてください（実行開始の条件ではありません）。`,
+      message: `見出しがありません: ${missingOptional.join("、")}。既知の情報があれば書いてください（実行開始の条件ではありません）。`,
     });
   }
   if (outOfOrder) {
@@ -247,7 +247,7 @@ function checkDevice(guide: ReturnType<typeof parseManualStepGuide>): ManualStep
     {
       rule: "multiple-devices",
       severity: "error",
-      message: `「実行するデバイス」に端末が複数書かれている（${found.join("・")}）のに、どこで実行するか書かれていない手順が${missing.length}件あります。どの端末で実行するかが決まらないため、その手順は代行実行の対象から外れます。\`- [ ] （ローカル）…\`のように各手順の文頭へ端末を書いてください。`,
+      message: `「実行するデバイス」に端末が複数書かれている（${found.join("、")}）のに、どこで実行するか書かれていない手順が${missing.length}件あります。どの端末で実行するかが決まらないため、その手順は代行実行の対象から外れます。\`- [ ] （ローカル）…\`のように各手順の文頭へ端末を書いてください。`,
     },
   ];
 }
@@ -421,7 +421,7 @@ function checkRelatedReferences(
     {
       rule: "reference-not-hash-form",
       severity: "error",
-      message: `\`## 関連\`の参照がURLで書かれています。\`manual-step-prerequisites.ts\`の参照抽出は\`#番号\`（別リポジトリは\`owner/repo#番号\`）にしか一致せず、実施順序の表示から落ちます。${urls.join("・")} と書き換えてください。`,
+      message: `\`## 関連\`の参照がURLで書かれています。\`manual-step-prerequisites.ts\`の参照抽出は\`#番号\`（別リポジトリは\`owner/repo#番号\`）にしか一致せず、実施順序の表示から落ちます。${urls.join("、")} と書き換えてください。`,
     },
   ];
 }

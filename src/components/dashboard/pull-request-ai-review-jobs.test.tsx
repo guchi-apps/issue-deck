@@ -71,7 +71,7 @@ describe("PullRequestAiReviewJobsView", () => {
         headSha={"b".repeat(40)}
       />,
     );
-    expect(screen.getByText("古いHEAD（結果は使いません）")).toBeTruthy();
+    expect(screen.getByText("古いコミット（結果は使いません）")).toBeTruthy();
   });
 });
 

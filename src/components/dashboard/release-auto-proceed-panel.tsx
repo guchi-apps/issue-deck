@@ -173,7 +173,7 @@ export function ReleaseAutoProceedPanel({ repositoryFullName, pullRequestNumber,
           // 確定できた分は残る。失敗した指摘だけが未判断のまま表に残るので、自動修正は始めない
           setOutcome({
             tone: "error",
-            message: `${failed.length}件の判定を確定できませんでした（${failed.map((f) => `${f.findingId}: ${f.message ?? "失敗"}`).join(" / ")}）。残った指摘を確かめて押し直してください。`,
+            message: `${failed.length}件の判定を確定できませんでした（${failed.map((f) => `${f.findingId}: ${f.message ?? "失敗"}`).join("、")}）。残った指摘を確かめて押し直してください。`,
           });
           onReload();
           return;
@@ -259,8 +259,8 @@ export function ReleaseAutoProceedPanel({ repositoryFullName, pullRequestNumber,
         <span className="text-xs text-muted-foreground">次の操作</span>
         <h3 className="text-[15px] font-semibold text-balance">統合検証は環境の不足で失敗しました</h3>
         <p className="break-words text-xs text-muted-foreground">
-          DBに接続できない・必要なコマンドが無いなど、実行ホスト側の問題です。コードに直すものが無いため、自動修正は勧めません。
-          実行ホストの前提（MySQLなど）を整えるか、前提のあるホストで統合検証を再実行してください。
+          DBに接続できない・必要なコマンドが無いなど、実行先側の問題です。コードに直すものが無いため、自動修正は勧めません。
+          実行先の前提（MySQLなど）を整えるか、前提のあるホストで統合検証を再実行してください。
         </p>
         {manualHref && (
           <Button asChild className="min-h-11 w-full gap-1.5 px-4 text-sm font-bold sm:w-fit">
@@ -442,7 +442,7 @@ function DecisionRow({
     <li className="grid gap-1.5 py-2.5 @2xl:grid-cols-[3rem_minmax(0,1fr)_12rem_minmax(0,38%)] @2xl:items-start @2xl:gap-3" data-testid="release-auto-proceed-row">
       <span className={cn("w-fit rounded px-1.5 text-[11px] font-bold", SEVERITY_TONE[row.severity])}>
         {SEVERITY_LABEL[row.severity]}
-        {row.blocking && <span className="@2xl:hidden">・止める</span>}
+        {row.blocking && <span className="ml-2 @2xl:hidden">止める</span>}
       </span>
       <span className="min-w-0 break-words text-[13px] font-medium">
         {row.title}
@@ -592,7 +592,7 @@ function OutcomeNote({ outcome, className }: { outcome: Outcome; className?: str
 function startErrorText(error: string | undefined): string {
   switch (error) {
     case "run_active":
-      return "このリポジトリでは別のリリース完了系列が進行中です";
+      return "このリポジトリでは別のリリースの自動公開が進行中です";
     case "release_pr_changed":
       return "リリース候補が更新されています。画面を取り直してください";
     case "not_release_pull_request":

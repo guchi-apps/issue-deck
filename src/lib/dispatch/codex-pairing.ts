@@ -140,9 +140,9 @@ export function describeCodexPairingRejection(
 ): string {
   switch (rejection) {
     case "host_not_found":
-      return `${hostName} はまだ申告していません。pollerが動いているか確認してください。`;
+      return `${hostName} はまだ申告していません。常駐プログラムが動いているか確認してください。`;
     case "offline":
-      return `${hostName} が応答していません。pollerが戻ってくると押せるようになります。`;
+      return `${hostName} が応答していません。常駐プログラムが戻ってくると押せるようになります。`;
     case "not_capable":
       return `${hostName} ではCodexのペアリングコードを発行できません（standalone installのCodexが要ります）。`;
     case "already_queued":

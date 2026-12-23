@@ -24,7 +24,7 @@ const BODY = `## 前提条件
 
 ## やること
 
-- [ ] pollerを再起動する
+- [ ] 常駐プログラムを再起動する
 
     \`\`\`bash
     systemctl --user restart issue-deck-dispatch-poller.service
@@ -204,7 +204,7 @@ describe("ManualStepSessionPanel（#2771）", () => {
       />,
     );
     expect(screen.getByRole("button", { name: START_BUTTON })).toHaveProperty("disabled", true);
-    expect(screen.getByText(/pollerが手作業セッションに対応していません/)).toBeTruthy();
+    expect(screen.getByText(/常駐プログラムが手作業セッションに対応していません/)).toBeTruthy();
   });
 
   it("手作業Issueでなければ押せない", () => {

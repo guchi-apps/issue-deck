@@ -98,7 +98,7 @@ export function ExecutionFlowOverview({
                   <div key={entry.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-0.5 text-sm sm:grid-cols-[10rem_minmax(0,1fr)_auto]">
                     <span className="col-span-2 text-[11px] text-muted-foreground sm:col-span-1">{locationLabel(entry.label)}</span>
                     <span className="min-w-0 break-words">
-                      <span className="text-muted-foreground">{entry.agent} / </span>
+                      <span className="mr-2 text-muted-foreground">{entry.agent}</span>
                       <span className="font-semibold">{entry.model}</span>
                       {entry.reasoningEffort && <span className="ml-1 text-[11px] text-muted-foreground">推論強度 {entry.reasoningEffort}</span>}
                       {entry.note && <span className="ml-1 inline-flex align-middle"><InfoHint label={`${row.step}（${locationLabel(entry.label)}）`}>{entry.note}</InfoHint></span>}

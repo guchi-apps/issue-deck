@@ -350,7 +350,6 @@ function ManualStepSessionRunPlan({
     <div className="overflow-hidden rounded-md border bg-background">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/40 px-2.5 py-1.5 text-[11.5px] font-semibold">
         <span className="text-violet-700 dark:text-violet-300">本文から実行可能 {plan.auto}件</span>
-        <span className="font-normal text-muted-foreground">／</span>
         <span className="text-amber-700 dark:text-amber-400">本人操作が必要そう {plan.user}件</span>
         <span className="ml-auto font-mono text-[11px] font-normal text-muted-foreground">
           {hostName}

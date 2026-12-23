@@ -678,7 +678,7 @@ describe("バッジの件数（#1936）", () => {
         makeIssue({ id: "check", number: 4, labels: [label("00.check-user")] }),
       ],
     });
-    expect(describeNotificationCount(withManualStep)).toBe("1件・手作業待ち1件");
+    expect(describeNotificationCount(withManualStep)).toBe("1件、手作業待ち1件");
 
     const withoutManualStep = build({
       issues: [makeIssue({ id: "check", number: 4, labels: [label("00.check-user")] })],

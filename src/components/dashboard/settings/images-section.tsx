@@ -361,7 +361,7 @@ export function ImagesSection() {
                 </button>
               </div>
               <p className="truncate text-[11px] text-muted-foreground">
-                {formatDateTime(image.uploadedAt)} · {formatUploadedImageSize(image.size)}
+                {formatDateTime(image.uploadedAt)}<span className="ml-3">{formatUploadedImageSize(image.size)}</span>
               </p>
             </li>
           ))}

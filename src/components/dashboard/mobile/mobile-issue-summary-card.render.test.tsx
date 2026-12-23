@@ -95,7 +95,7 @@ describe("MobileIssueSummaryCard（#1646）", () => {
       labels: [label("00.check-user"), label("01.check-merge")],
     });
 
-    expect(screen.getByText("確認待ち・PRのマージ")).toBeTruthy();
+    expect(screen.getByText("確認待ち（PRのマージ）")).toBeTruthy();
     expect(screen.queryByText("developへマージ")).toBeNull();
   });
 
@@ -143,7 +143,7 @@ describe("MobileIssueSummaryCard（#1646）", () => {
       ],
     });
 
-    expect(screen.getByText("確認待ち・PRのマージ")).toBeTruthy();
+    expect(screen.getByText("確認待ち（PRのマージ）")).toBeTruthy();
     expect(screen.queryByText("00.check-user")).toBeNull();
     expect(screen.queryByText("01.check-merge")).toBeNull();
     expect(screen.getByText("60.chore")).toBeTruthy();

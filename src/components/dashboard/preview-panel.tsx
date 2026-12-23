@@ -83,7 +83,7 @@ export function PreviewPanel({
   if (hosts.length === 0) {
     return (
       <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-        DeskMiniの申告が届いていません。pollerが動いているか確認してください。
+        DeskMiniの申告が届いていません。常駐プログラムが動いているか確認してください。
       </p>
     );
   }
@@ -272,7 +272,7 @@ function RunningPreview({
             className="size-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400"
           />
           起動中
-          {preview.startedAt && ` ・ ${formatRelativeDate(preview.startedAt)}から`}
+          {preview.startedAt && <span className="ml-2">{formatRelativeDate(preview.startedAt)}から</span>}
         </span>
         <span className="text-sm font-semibold">{repoName}</span>
         {/*

@@ -33,7 +33,7 @@ describe("PromotionKnowledgeList", () => {
     expect(screen.getByRole("button", { name: /マージされる知識/}).getAttribute("aria-expanded")).toBe(
       "true",
     );
-    expect(screen.getByText("3件（追加2・更新1）／2ファイル")).toBeTruthy();
+    expect(screen.getByText("3件（追加2、更新1）")).toBeTruthy();
     expect(screen.getByText("knowledge/file-0.md")).toBeTruthy();
     expect(screen.getByText("追加の知見1")).toBeTruthy();
     expect(screen.getByText("結論1")).toBeTruthy();

@@ -931,7 +931,7 @@ export function IssueList({
                     })
                   }
                 >
-                  解除
+                  保留を解除
                 </Button>
               )}
             </span>
@@ -1547,16 +1547,16 @@ export function IssueList({
             <p className="truncate text-xs text-muted-foreground">
               {countLabel}
               {filtersIgnored && (
-                <span title="このビューはリポジトリ横断で全体を表示します（#1750）。キーワード・リポジトリ・状態・ラベル・担当者の絞り込みは適用しません。">
-                  {" ・ 絞り込みは適用外"}
+                <span className="ml-3" title="このビューはリポジトリ横断で全体を表示します（#1750）。キーワード・リポジトリ・状態・ラベル・担当者の絞り込みは適用しません。">
+                  絞り込みは適用外
                 </span>
               )}
               {/* いつ時点の内容かと、自動更新の状態（#1797）。PR一覧・ブランチ画面と同じ並び・
                   同じ文言にそろえる。この一覧は開いている間ずっと10秒間隔で取り直しているが、
                   その形跡が画面に無く、止まっていても正常時と見分けが付かなかった */}
-              {fetchedAt && <span>{` ・ ${formatTimeOfDay(fetchedAt)}時点`}</span>}
+              {fetchedAt && <span className="ml-3">{`${formatTimeOfDay(fetchedAt)}時点`}</span>}
               {autoRefreshIntervalMs !== undefined && (
-                <span>{` ・ ${describeAutoRefreshState(autoRefreshIntervalMs)}`}</span>
+                <span className="ml-3">{describeAutoRefreshState(autoRefreshIntervalMs)}</span>
               )}
             </p>
           </div>

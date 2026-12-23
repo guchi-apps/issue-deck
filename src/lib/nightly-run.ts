@@ -80,7 +80,7 @@ export function resolveNightlyRunLabelRejection(
     .map((label) => label.name)
     .filter((name) => NIGHTLY_RUN_BLOCKING_LABELS.includes(name));
   if (blocking.length === 0) return null;
-  const titles = blocking.map((name) => `「${optionLabelTitle(name)}」`).join("・");
+  const titles = blocking.map((name) => `「${optionLabelTitle(name)}」`).join("、");
   return `${titles}は${SCHEDULED_RUN_KIND_NAMES[kind]}では進められません（承認・確認を待つ人がいない）。ラベルを外してから積んでください`;
 }
 

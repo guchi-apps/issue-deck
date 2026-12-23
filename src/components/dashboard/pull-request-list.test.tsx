@@ -314,7 +314,7 @@ describe("PullRequestList の更新（#1947）", () => {
   it("ヘッダーに「更新」ボタンを出さない", () => {
     renderList([makePullRequest()]);
 
-    expect(screen.queryByRole("button", { name: "更新" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "再読み込み" })).toBeNull();
   });
 
   it("一覧を先頭から下へ引っ張ると更新が走る", async () => {

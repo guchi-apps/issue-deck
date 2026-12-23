@@ -68,7 +68,7 @@ function ciRow(pullRequest: MergePrecheckSource): MergePrecheckRow {
       const failed = pullRequest.ciChecks
         .filter((check) => check.conclusion === "failure")
         .map((check) => check.name);
-      const names = failed.length > 0 ? `${failed.slice(0, DETAIL_LIST_LIMIT).join("・")}が失敗しています` : null;
+      const names = failed.length > 0 ? `${failed.slice(0, DETAIL_LIST_LIMIT).join("、")}が失敗しています` : null;
       return {
         id: "ci",
         label: "CI",
@@ -111,7 +111,7 @@ const REVIEW_SUMMARY_ORDER: readonly { kind: ReviewVerdictKind; label: string }[
 
 function listPullRequests(changes: readonly PullRequestChangeReview[]): string {
   const labels = changes.map((change) => pullRequestChangeLabel(change) ?? change.title);
-  const shown = labels.slice(0, DETAIL_LIST_LIMIT).join("・");
+  const shown = labels.slice(0, DETAIL_LIST_LIMIT).join("、");
   return labels.length > DETAIL_LIST_LIMIT ? `${shown}ほか${labels.length - DETAIL_LIST_LIMIT}件` : shown;
 }
 

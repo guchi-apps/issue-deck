@@ -24,7 +24,7 @@ export const RELEASE_REVIEW_DECISION_LABEL: Record<ReleaseReviewDecisionAction, 
 };
 
 export const RELEASE_REVIEW_DECISION_HINT: Record<ReleaseReviewDecisionKind, string> = {
-  fix_now: "公開前の修正・確認対象にします。修正系列はこの指摘を直します",
+  fix_now: "公開前の修正・確認対象にします。自動修正はこの指摘を直します",
   post_release: "公開後の作業として、関連Issueと実施時期を記録します。公開前の条件にはしません",
   defer: "今回は対応しません。残る影響と対象範囲を記録します（期限や修正Issueは作りません）",
   reject: "誤認・対象外・過剰な要求などの理由で、この指摘を採用しません",

@@ -1342,7 +1342,7 @@ export function StartImplementationDialog({
                 : "コピーする"
               : isNextWindowTarget
                 ? "次の5時間枠に積む"
-                : "開始する"}
+                : "実装を開始する"}
           </Button>
         </DialogFooter>
       </DialogContent>

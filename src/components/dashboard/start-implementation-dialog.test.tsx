@@ -231,7 +231,7 @@ function renderDialog(
 }
 
 function clickStart() {
-  fireEvent.click(screen.getByRole("button", { name: /^(開始する|コピーする)$/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }));
 }
 
 describe("StartImplementationDialog", () => {
@@ -725,7 +725,7 @@ describe("StartImplementationDialog", () => {
 
         fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
         await waitFor(() =>
-          expect(screen.getByRole("button", { name: /^(開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
+          expect(screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
             true,
           ),
         );
@@ -871,7 +871,7 @@ describe("StartImplementationDialog", () => {
         openCodex({ codexModel: "pick" });
 
         await waitFor(() =>
-          expect(screen.getByRole("button", { name: /^(開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
+          expect(screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
             true,
           ),
         );
@@ -1016,7 +1016,7 @@ describe("StartImplementationDialog", () => {
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       fireEvent.click(screen.getByRole("radio", { name: /^おまかせ/ }));
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: /^(開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
+        expect(screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
           true,
         ),
       );
@@ -1027,7 +1027,7 @@ describe("StartImplementationDialog", () => {
         json: async () => ({ model: "sonnet", reason: "定型的な追記のためです。", source: "ai" }),
       });
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: /^(開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
+        expect(screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
           false,
         ),
       );
@@ -1083,7 +1083,7 @@ describe("StartImplementationDialog", () => {
     expect(plan.getAttribute("aria-checked")).toBe("false");
     expect((plan as HTMLButtonElement).disabled).toBe(true);
     expect((artifact as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "開始する" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "実装を開始する" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("オプションのラベルはDeskMini経路でも起動前に付ける", async () => {
@@ -1451,7 +1451,7 @@ describe("StartImplementationDialog", () => {
       expect(screen.queryByText("実行先")).not.toBeNull();
       expect(screen.queryAllByRole("radio")).toHaveLength(0);
       expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
-      expect((screen.getByRole("button", { name: /^(開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
+      expect((screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
         true,
       );
     });
@@ -1465,7 +1465,7 @@ describe("StartImplementationDialog", () => {
       rerenderSame();
 
       expect(screen.getByRole("radio", { name: /^DeskMini/ }).getAttribute("aria-checked")).toBe("true");
-      expect((screen.getByRole("button", { name: /^(開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
+      expect((screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
         false,
       );
     });
@@ -1477,7 +1477,7 @@ describe("StartImplementationDialog", () => {
       expect(screen.getByRole("radio", { name: /実装プロンプトをコピー/ }).getAttribute("aria-checked")).toBe(
         "true",
       );
-      expect((screen.getByRole("button", { name: /^(開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
+      expect((screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
         false,
       );
     });
@@ -1488,7 +1488,7 @@ describe("StartImplementationDialog", () => {
       renderDialog({ includeDispatchTargets: false });
 
       expect(screen.queryByRole("checkbox", { name: /計画を立案/ })).not.toBeNull();
-      expect((screen.getByRole("button", { name: /^(開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
+      expect((screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
         false,
       );
     });

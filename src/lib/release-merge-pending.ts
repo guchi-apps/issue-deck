@@ -78,5 +78,5 @@ export function describeReleaseMergePending(counts: ReleaseMergePendingCounts | 
     counts.main > 0 ? `${releaseMergeTargetLabel("main")}${counts.main}件` : null,
   ]
     .filter((part) => part !== null)
-    .join("・");
+    .join("、");
 }

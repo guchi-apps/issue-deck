@@ -66,7 +66,7 @@ export function SessionCloseDialog({
             <span className="min-w-0 break-words">
               <span className="block font-medium">
                 いま作業中です
-                {step && `（${step.label}${step.since ? `・${step.since}前から` : ""}）`}
+                {step && `（${step.label}${step.since ? `、${step.since}前から` : ""}）`}
               </span>
               終了すると途中の作業は打ち切られます。止めるだけなら「作業を止める」を使ってください。
             </span>

@@ -40,7 +40,7 @@ describe("resolveReleaseStageBadges", () => {
       bumpPullRequest: pr({ ciState: "pending", ciChecks: [check("in_progress")] }),
       candidatePullRequest: null,
     });
-    expect(badges).toEqual([expect.objectContaining({ label: "バージョンバンプのCI実行中", running: true })]);
+    expect(badges).toEqual([expect.objectContaining({ label: "版番号の更新のCI実行中", running: true })]);
   });
 
   it("CIがキュー待ちだけなら回さない。根拠が無ければ未完了と言い、実行中とは言わない", () => {

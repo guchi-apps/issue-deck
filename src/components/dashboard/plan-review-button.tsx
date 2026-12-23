@@ -84,7 +84,7 @@ export function PlanReviewButton({
     ? describePlanReviewRejection(rejection, {
         // 名指しする相手は判定に使ったホスト。1台も申告が無ければ特定のホストを名指ししない
         // （起動先はDeskMini・Mac miniのどちらにもなりうる。#5528）
-        hostName: judgedHost?.name ?? "実行ホスト",
+        hostName: judgedHost?.name ?? "実行先",
         repositoryFullName: issue.repositoryFullName,
       })
     : null;

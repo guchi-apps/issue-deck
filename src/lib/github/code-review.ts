@@ -618,7 +618,7 @@ export function describeCodeReviewFindingProgress(progress: CodeReviewFindingPro
   if (progress.total - progress.created > 0) {
     parts.push(`未起票${progress.total - progress.created}件`);
   }
-  return `指摘${progress.total}件：${parts.join("・")}`;
+  return `指摘${progress.total}件：${parts.join("、")}`;
 }
 
 /**

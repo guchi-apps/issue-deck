@@ -41,7 +41,7 @@ export const PUBLISH_APPROVAL_INVALID_LABEL: Record<PublishApprovalInvalidReason
   expired: "公開承認の有効期限（24時間）を過ぎました",
   candidate_cancelled: "候補が取り消されました",
   candidate_changed: "承認した後に候補が更新・置換されました",
-  unexpected_changes: "正式バンプで版ファイル・更新履歴以外のファイルが変わりました",
+  unexpected_changes: "版番号の更新で版ファイル・更新履歴以外のファイルが変わりました",
   main_advanced: "承認した後にmainが進みました",
   finalize_target_changed: "公開準備の対象が承認した候補と一致しません",
 };

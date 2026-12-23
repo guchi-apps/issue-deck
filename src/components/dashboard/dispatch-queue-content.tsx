@@ -437,11 +437,11 @@ export function describeDispatchQueueTitle(
   return [
     describeDispatchSessionLoad(summary),
     describeDispatchQueueLoad(summary),
-    releaseCount > 0 ? `本番リリース ${releaseCount}` : null,
+    releaseCount > 0 ? `本番公開 ${releaseCount}` : null,
     summary.failed.length > 0 ? `失敗 ${summary.failed.length}` : null,
   ]
     .filter(Boolean)
-    .join("・");
+    .join("、");
 }
 
 function QueueSection({
@@ -558,14 +558,14 @@ function QueueSection({
                     status.tone === "error" && "text-destructive",
                   )}
                 >
-                  {job.repositoryFullName.split("/")[1]}・{/* 計画レビューは別のホストが引き取ることがある（#5722）。実際に動いた方を出す */}
+                  {job.repositoryFullName.split("/")[1]}<span className="mr-3" />{/* 計画レビューは別のホストが引き取ることがある（#5722）。実際に動いた方を出す */}
                   {formatDispatchHostName(
                     job.kind === "PLAN_REVIEW" ? planReviewRunningHost(job) : job.targetHost,
                   )}
                   ・
-                  {status.label}・{formatRelativeDate(job.createdAt)}
+                  {status.label}<span className="ml-3">{formatRelativeDate(job.createdAt)}</span>
                   {/* 計画レビューは誰が見ているかを文字でも出す（点の色だけでは判別しづらい。#5648） */}
-                  {job.kind === "PLAN_REVIEW" && `・${describePlanReviewAssignee(job)}`}
+                  {job.kind === "PLAN_REVIEW" && `（${describePlanReviewAssignee(job)}）`}
                 </span>
                 {/* 失敗理由はホバーではなく本文で出す（主な用途が外出先のスマホ） */}
                 {job.message && (

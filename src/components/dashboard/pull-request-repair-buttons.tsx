@@ -198,12 +198,12 @@ export function PullRequestRepairButtons({
       )}
       {loop?.status === "running" && (
         <span className="text-xs text-muted-foreground">
-          自動修復 {loop.round} / 3（{loop.currentKind ? REPAIR_TARGET_LABEL[loop.currentKind] : "新しいHEADのCI・再レビューを待機"}）。操作は不要です。
+          自動修復 {loop.round} / 3（{loop.currentKind ? REPAIR_TARGET_LABEL[loop.currentKind] : "新しいコミットのCI・再レビューを待機"}）。操作は不要です。
         </span>
       )}
       {loop?.status === "completed" && (
         <span className="text-xs text-emerald-700">
-          新しいHEADのCI・レビューで修正対象が無くなりました。マージ・本番反映は別の手順で進みます。
+          新しいコミットのCI・レビューで修正対象が無くなりました。マージ・本番反映は別の手順で進みます。
         </span>
       )}
       {loop?.status === "stopped" && (
@@ -232,7 +232,7 @@ export function PullRequestRepairButtons({
             <AlertDialogTitle>PRを自動修正しますか？</AlertDialogTitle>
             <AlertDialogDescription>
               {repositoryFullName} #{pullRequestNumber} の現在の状態を取得し直し、修正が必要な項目を
-              同じPRのhead branchで自動修正します。複数ある場合は優先順位に沿って1回につき1件を実行し、新しいHEADのCI・再レビューを確認してから次を続けます。安全に直せない場合、同じ指摘が再発した場合、または3回に達した場合は停止して理由を報告します。
+              同じPRの作業ブランチで自動修正します。複数ある場合は優先順位に沿って1回につき1件を実行し、新しいコミットのCI・再レビューを確認してから次を続けます。安全に直せない場合、同じ指摘が再発した場合、または3回に達した場合は停止して理由を報告します。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="text-sm">

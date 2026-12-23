@@ -1029,7 +1029,7 @@ function describeAutoTrigger(trigger: AutoPublishTrigger): string {
     trigger.reason === "count"
       ? `未公開 ${trigger.pending}件（${trigger.minPending}件以上）`
       : `最古の未公開から ${Math.floor(trigger.oldestHours ?? 0)}時間（${trigger.maxWaitHours}時間以上）`;
-  return trigger.idleMinutes > 0 ? `${reason}・最後の作業から ${formatMinutes(trigger.idleMinutes)}以上` : reason;
+  return trigger.idleMinutes > 0 ? `${reason}、最後の作業から ${formatMinutes(trigger.idleMinutes)}以上` : reason;
 }
 
 /** 「公開する」。developの先端を固定して記録を作る（唯一の承認）。進めるのは呼び出し側が`advancePublication`で行う */
@@ -1081,8 +1081,8 @@ export async function startPublication(
       publication.id,
       "started",
       autoTrigger
-        ? `自動公開の条件を満たしたため公開を開始しました（develop ${develop.slice(0, 7)}・${describeAutoTrigger(autoTrigger)}）`
-        : `公開を開始しました（develop ${develop.slice(0, 7)}${bump ? `・版は${PUBLISH_BUMP_LABELS[bump]}` : ""}）`,
+        ? `自動公開の条件を満たしたため公開を開始しました（develop ${develop.slice(0, 7)}、${describeAutoTrigger(autoTrigger)}）`
+        : `公開を開始しました（develop ${develop.slice(0, 7)}${bump ? `、版は${PUBLISH_BUMP_LABELS[bump]}` : ""}）`,
     );
     return { ok: true, publicationId: publication.id };
   } catch (error) {

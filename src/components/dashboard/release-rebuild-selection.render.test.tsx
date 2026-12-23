@@ -122,7 +122,7 @@ describe("修正を入れて作り直す：PRの選択（#4335）", () => {
     render(<ReleaseRebuildButton repositoryFullName="o/r" hasChanges />);
     fireEvent.click(screen.getByRole("button", { name: /修正を入れて作り直す/ }));
 
-    expect(await screen.findByText(/developの最新の内容でバージョンバンプからやり直します/)).toBeTruthy();
+    expect(await screen.findByText(/developの最新の内容で版番号の更新からやり直します/)).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 });
@@ -135,7 +135,7 @@ describe("リリース準備の失敗（#4335）", () => {
     bumpKind: "minor",
     jobName: "release / release",
     stepName: "バージョンをbumpしてdevelop向けPRを作成する",
-    errorExcerpt: "バンプを取り消した後の版（8.50.0）がmain（8.49.0）と一致しません。",
+    errorExcerpt: "版番号の更新を取り消した後の版（8.50.0）がmain（8.49.0）と一致しません。",
     rebuildSelection: null,
     createdAt: "2026-10-10T15:47:33Z",
     nextAction: "エラーに出ているコミット・ファイルをdevelopで確認してから「再開」してください。",

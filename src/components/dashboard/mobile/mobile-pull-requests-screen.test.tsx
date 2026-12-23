@@ -168,7 +168,7 @@ describe("MobilePullRequestsScreen の更新（#1947）", () => {
   it("ヘッダーに「更新」ボタンを出さない", () => {
     renderScreen();
 
-    expect(screen.queryByRole("button", { name: "更新" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "再読み込み" })).toBeNull();
   });
 });
 

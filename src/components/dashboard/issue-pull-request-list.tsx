@@ -163,7 +163,7 @@ export function IssuePullRequestList({
     >
       {variant === "card" && (
         <p className="text-xs font-medium text-muted-foreground">
-          対応PR{mergeApprovalPending && "・マージ待ち"}
+          対応PR{mergeApprovalPending && <span className="ml-2">マージ待ち</span>}
         </p>
       )}
       {notice}

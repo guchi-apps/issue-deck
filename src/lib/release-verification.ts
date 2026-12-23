@@ -161,7 +161,7 @@ export async function listReleaseVerificationDetails(
   // 引継ぎは元の結果を複写し、画面に引継ぎであることと元のheadが読めるよう理由を添える
   const inherited = (await loadInheritedRecords(repoFullName, prNumber, details)).map((row) => ({
     ...row,
-    message: `バンプ前（${row.inheritedFromHeadSha.slice(0, 7)}）の合格を引き継いでいます。バンプ後のheadで実行した結果ではありません`,
+    message: `版番号更新前（${row.inheritedFromHeadSha.slice(0, 7)}）の合格を引き継いでいます。版番号更新後の内容で実行した結果ではありません`,
   }));
   return [...details, ...inherited];
 }

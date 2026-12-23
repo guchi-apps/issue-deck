@@ -312,7 +312,7 @@ function TokenBar({ segments, widthPercent }: { segments: TokenSegment[]; widthP
   return (
     <div
       className="h-2 overflow-hidden rounded-full bg-muted"
-      title={segments.map((segment) => `${segment.label} ${formatUsageTokens(segment.value)}`).join(" / ")}
+      title={segments.map((segment) => `${segment.label} ${formatUsageTokens(segment.value)}`).join("\n")}
     >
       <div className="flex h-full overflow-hidden rounded-full" style={{ width: `${widthPercent}%` }}>
         {segments
@@ -522,7 +522,7 @@ function CostBar({
     { label: USAGE_AGENT_LABELS.codex, value: row.byAgent.codex.costUsd },
   ]
     .map((part) => `${part.label} ${formatUsageUsd(part.value)}`)
-    .join(" / ");
+    .join("、");
   return (
     <div
       className={cn(
@@ -558,7 +558,7 @@ function GroupTokenBar({ totals, maxTokens }: { totals: UsageTotals; maxTokens: 
   return (
     <div
       className="h-1.5 overflow-hidden rounded-full bg-muted"
-      title={segments.map((segment) => `${segment.label} ${formatUsageTokens(segment.value)}`).join(" / ")}
+      title={segments.map((segment) => `${segment.label} ${formatUsageTokens(segment.value)}`).join("\n")}
     >
       <div
         className="flex h-full overflow-hidden rounded-full"
@@ -586,7 +586,7 @@ function ContextBar({ totals }: { totals: UsageTotals }) {
   return (
     <div
       className="mt-0.5 mb-0.5 flex h-1.5 overflow-hidden rounded-full bg-muted"
-      title={segments.map((segment) => `${segment.label} ${formatUsageTokens(segment.value)}`).join(" / ")}
+      title={segments.map((segment) => `${segment.label} ${formatUsageTokens(segment.value)}`).join("\n")}
     >
       {segments
         .filter((segment) => segment.value > 0)
@@ -960,8 +960,8 @@ function SessionName({
             {entry.source === "github-actions" || entry.kind === "actions"
               ? sessionUsageLocationLabel(entry)
               : sessionUsageKindLabel(isPlan ? usagePhaseKindKey("plan") : entry.kind)}{" "}
-            ・ {USAGE_AGENT_LABELS[entry.agent]}
-            {entry.workflowName ? ` ・ ${toUsageScreenName(entry.workflowName)}` : ""}
+            <span className="ml-3">{USAGE_AGENT_LABELS[entry.agent]}</span>
+            {entry.workflowName ? <span className="ml-3">{toUsageScreenName(entry.workflowName)}</span> : null}
           </span>
           {/* 使ったモデル（#2646）。集計側は`models`を持っているが、これまで画面に出していなかった */}
           {entry.models.map((model) => (
@@ -1021,7 +1021,7 @@ function UsageCoverageNote({ gaps }: { gaps: SessionUsageSummary["usageGaps"] })
         <p className="text-amber-700 dark:text-amber-400">
           この期間には
           {gaps.missing > 0 && ` 使用量の記録なし ${gaps.missing.toLocaleString()}件`}
-          {gaps.missing > 0 && gaps.unpriced > 0 && "・"}
+          {gaps.missing > 0 && gaps.unpriced > 0 && "、"}
           {gaps.unpriced > 0 && ` 単価不明 ${gaps.unpriced.toLocaleString()}件`}
           があり、その消費は合計の金額に含まれていません。
         </p>
@@ -1127,7 +1127,7 @@ function SessionCards({
               }
             >
               入力 {costApproximate ? "約" : ""}
-              {formatUsageUsd(costSplit.inputCostUsd)}・出力 {costApproximate ? "約" : ""}
+              {formatUsageUsd(costSplit.inputCostUsd)}<span className="ml-3">出力</span> {costApproximate ? "約" : ""}
               {formatUsageUsd(costSplit.outputCostUsd)}
             </div>}
             <div className="text-[10px] tabular-nums text-muted-foreground">
@@ -1384,7 +1384,7 @@ function IssueGroupRow({
                 読み上げ用にだけ残す（#3410）。内訳は行を開いたときの`IssueKindBreakdown`で見る */}
             {issue.byKind.length > 0 && (
               <span className="sr-only">
-                実行された種別: {issue.byKind.map((row) => sessionUsageKindLabel(row.key)).join("・")}
+                実行された種別: {issue.byKind.map((row) => sessionUsageKindLabel(row.key)).join("、")}
               </span>
             )}
             {/* 金額・トークン量は棒グラフの右に置く（#3432）。右端の列をそろえるため幅を固定する */}
@@ -1762,7 +1762,7 @@ function CurrentSessionsSection({
             実行中のセッション
           </span>
           <span className="min-w-0 truncate text-[11px] text-muted-foreground tabular-nums">
-            {sessions.length}本{reportedAt ? `・${formatRelativeDate(reportedAt)}の報告` : ""}
+            {sessions.length}本{reportedAt ? `（${formatRelativeDate(reportedAt)}の報告）` : ""}
           </span>
           <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
             {isOpen ? "押すと閉じる" : "押すと詳細"}
@@ -2042,7 +2042,7 @@ function productionReleaseTile(
       onSelect={releases ? onSelect : undefined}
       label="本番公開"
       value={releases ? `${releases.total.toLocaleString()}件` : "—"}
-      sub={releases ? `今日 ${releases.today.toLocaleString()}件・${releases.repositories.toLocaleString()}リポジトリ` : "取得できませんでした"}
+      sub={releases ? `今日 ${releases.today.toLocaleString()}件（${releases.repositories.toLocaleString()}リポジトリ）` : "取得できませんでした"}
     />
   );
 }
@@ -2135,7 +2135,7 @@ export function SessionUsagePanel({
   const issueTotal = period ? period.byIssue.length + period.omittedIssues : 0;
   const basisLabel = USAGE_BASIS_LABELS[basis];
   const agentCostSub = period
-    ? `Claude ${formatUsageUsd(period.totalsByAgent.claude.costUsd)}・${USAGE_AGENT_LABELS.codex} ${formatUsageUsd(period.totalsByAgent.codex.costUsd)}・Actions ${formatUsageUsd(period.totalsBySource["github-actions"].costUsd)}`
+    ? `Claude ${formatUsageUsd(period.totalsByAgent.claude.costUsd)}、${USAGE_AGENT_LABELS.codex} ${formatUsageUsd(period.totalsByAgent.codex.costUsd)}、Actions ${formatUsageUsd(period.totalsBySource["github-actions"].costUsd)}`
     : "";
 
   return (
@@ -2147,7 +2147,7 @@ export function SessionUsagePanel({
         <h2 className="shrink-0 text-sm font-bold">AI使用量</h2>
         {data?.reportedAt && (
           <p className="min-w-0 truncate text-[11px] text-muted-foreground">
-            {`${data.hosts.map(formatDispatchHostName).join("・") || "ホスト不明"} から ${formatRelativeDate(data.reportedAt)}`}
+            {`${data.hosts.map(formatDispatchHostName).join("、") || "ホスト不明"} から ${formatRelativeDate(data.reportedAt)}`}
           </p>
         )}
         <Button
@@ -2158,14 +2158,14 @@ export function SessionUsagePanel({
             setRefreshCount((count) => count + 1);
             onRefresh();
           }}
-          title="更新"
+          title="再読み込み"
         >
           {isLoading ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : (
             <RefreshCw className="size-3.5" />
           )}
-          <span className="sr-only">更新</span>
+          <span className="sr-only">再読み込み</span>
         </Button>
       </header>
 
@@ -2231,7 +2231,7 @@ export function SessionUsagePanel({
               label="応答"
               value={period.totals.responses.toLocaleString()}
               /* 入力トークンタイルのsubを内訳に使ったので、1応答あたりの平均はこちらへ寄せる */
-              sub={`1応答 ${formatUsageUsd(perResponseUsd)}・平均 ${formatUsageTokens(avgContext)}`}
+              sub={`1応答 ${formatUsageUsd(perResponseUsd)}、平均 ${formatUsageTokens(avgContext)}`}
             />
             <Tile
               selected={!showReleases && basis === "tokens"}
@@ -2239,7 +2239,7 @@ export function SessionUsagePanel({
               label="入力トークン"
               value={formatUsageTokens(period.totals.contextTokens)}
               bar={<ContextBar totals={period.totals} />}
-              sub={`内訳 入力 ${formatUsageTokens(period.totals.inputTokens)}・書込 ${formatUsageTokens(period.totals.cacheCreateTokens)}・読出 ${formatUsageTokens(period.totals.cacheReadTokens)}`}
+              sub={`内訳 入力 ${formatUsageTokens(period.totals.inputTokens)}、書込 ${formatUsageTokens(period.totals.cacheCreateTokens)}、読出 ${formatUsageTokens(period.totals.cacheReadTokens)}`}
             />
             <Tile
               selected={!showReleases && basis === "sessions"}
@@ -2248,7 +2248,7 @@ export function SessionUsagePanel({
               value={period.totals.sessions.toLocaleString()}
               /* 実装の本数は`byKind`から数えられない（フェーズごとの行へ割ってあり、
                  1本が最大5行に現れる）ため、集計側が数えた本数を使う（#2779） */
-              sub={`実装 ${period.implementationSessions}・計画レビュー ${planReview?.sessions ?? 0}・CI/CD・レビュー ${ciReview?.sessions ?? 0}`}
+              sub={`実装 ${period.implementationSessions}、計画レビュー ${planReview?.sessions ?? 0}、CI/CDレビュー ${ciReview?.sessions ?? 0}`}
             />
             <Tile
               selected={!showReleases && basis === "issues"}

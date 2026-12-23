@@ -223,7 +223,7 @@ export function StickySaveBar({
       <p className="min-w-0 flex-1 text-xs" aria-live="polite">
         {dirty && !isSubmitting && (
           <span className="text-amber-700 dark:text-amber-300">
-            未保存の変更があります（{dirtyLabels.length}件：{dirtyLabels.join("・")}）
+            未保存の変更があります（{dirtyLabels.length}件：{dirtyLabels.join("、")}）
           </span>
         )}
         {isSaved && !dirty && <span className="text-muted-foreground">保存しました</span>}

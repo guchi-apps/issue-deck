@@ -77,7 +77,7 @@ describe("buildManualStepRunPlan", () => {
     // コマンドの無い3つ目の手順は人が実行する
     expect(result.runnable).toBe(3);
     expect(result.blocked).toBe(1);
-    expect(describeManualStepRunPlan(result)).toBe("手順2件・確認1件");
+    expect(describeManualStepRunPlan(result)).toBe("手順2件、確認1件");
   });
 
   it("コマンドが1つに定まらない手順には理由が付く（代行しない）", () => {
@@ -125,7 +125,7 @@ describe("buildManualStepRunPlan", () => {
 
     expect(result.entries[0].checked).toBe(true);
     expect(result.runnable).toBe(2);
-    expect(describeManualStepRunPlan(result)).toBe("手順1件・確認1件");
+    expect(describeManualStepRunPlan(result)).toBe("手順1件、確認1件");
   });
 
   it("チェックリストで書かれていない本文では、確認だけが並ぶ", () => {
@@ -217,7 +217,7 @@ describe("対話が要るコマンドを含む項目", () => {
     // 手順1と確認1は代行できる（止まるのはその1件だけ）
     expect(result.runnable).toBe(2);
     expect(result.blocked).toBe(2);
-    expect(describeManualStepRunPlan(result)).toBe("手順1件・確認1件");
+    expect(describeManualStepRunPlan(result)).toBe("手順1件、確認1件");
   });
 
   it("確認コマンドにも同じ判定を掛ける", () => {
@@ -308,7 +308,7 @@ describe("プレースホルダを含む項目", () => {
     expect(second.placeholder).toBe("<控えたkey>");
     expect(result.runnable).toBe(2);
     expect(result.blocked).toBe(2);
-    expect(describeManualStepRunPlan(result)).toBe("手順1件・確認1件");
+    expect(describeManualStepRunPlan(result)).toBe("手順1件、確認1件");
   });
 
   it("確認コマンドにも同じ判定を掛ける", () => {

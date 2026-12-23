@@ -192,7 +192,7 @@ describe("手作業Issueの前提条件アイコン（#1763）", () => {
   it("「ユーザーの作業待ち」のヘッダーは、実行できる件数と前提待ちの件数を出す", () => {
     renderList({ prerequisiteReadiness: readiness, view: "manual-step" });
 
-    expect(screen.getByText("1件・前提待ち1件")).toBeTruthy();
+    expect(screen.getByText("1件、前提待ち1件")).toBeTruthy();
   });
 
   it("他のビューのヘッダーは今までどおり並んでいる件数を出す", () => {
@@ -207,7 +207,7 @@ describe("「ユーザーの確認待ち」のヘッダーの件数（#2174）",
   it("実行中のIssueを引いた件数と、その内訳を出す", () => {
     renderList({ view: "check-user", checkUserRunningIssueIds: new Set(["1"]) });
 
-    expect(screen.getByText("2件・実行中1件")).toBeTruthy();
+    expect(screen.getByText("2件、実行中1件")).toBeTruthy();
   });
 
   it("実行中が無ければ今までどおり並んでいる件数を出す", () => {
@@ -436,7 +436,7 @@ describe("Issue一覧のモデル・実行ホスト表示（#5581）", () => {
       ]),
     });
     expect(screen.getByText("Opus 5.5")).toBeTruthy();
-    expect(screen.getByText("・DeskMini")).toBeTruthy();
+    expect(screen.getByText("DeskMini")).toBeTruthy();
     expect(screen.queryByText("Claude")).toBeNull();
     expect(screen.queryByText("Codex")).toBeNull();
   });
@@ -1000,7 +1000,7 @@ describe("IssueListの保留（#2398）", () => {
     expect(screen.getByText("#1 Issue 1")).toBeTruthy();
     expect(screen.getByText(/保留中が/)).toBeTruthy();
     // ヘッダーの件数は保留中を除いた2件で、伏せたぶんは内訳としてだけ添える
-    expect(screen.getByText("2件・保留中1件")).toBeTruthy();
+    expect(screen.getByText("2件、保留中1件")).toBeTruthy();
   });
 
   it("「表示」を押すと保留中の行が開き、その場で解除できる", async () => {
@@ -1017,7 +1017,7 @@ describe("IssueListの保留（#2398）", () => {
     expect(screen.getByText("#2 Issue 2")).toBeTruthy();
     expect(screen.getByText("手動で解除するまで")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "解除" }));
+    fireEvent.click(screen.getByRole("button", { name: "保留を解除" }));
     expect(onUnsnooze).toHaveBeenCalledWith({
       kind: "issue",
       repositoryFullName: "guchi-apps/issue-deck",
@@ -1050,7 +1050,7 @@ describe("IssueListの保留（#2398）", () => {
 
     expect(screen.queryByText("#2 Issue 2")).toBeNull();
     expect(screen.getByText(/保留中が/)).toBeTruthy();
-    expect(screen.getByText("2件・保留中1件")).toBeTruthy();
+    expect(screen.getByText("2件、保留中1件")).toBeTruthy();
     // 伏せた行のぶんだけ導線も減る（並んでいる2件に出る）
     expect(screen.queryAllByRole("button", { name: "保留にする" })).toHaveLength(2);
   });
@@ -1166,7 +1166,7 @@ describe("順番待ちのバッジ（#2449）", () => {
 
     // 単独のバッジ（「順番待ち」だけの行）は出さず、進捗バーへ添える
     expect(screen.queryByText("順番待ち")).toBeNull();
-    expect(screen.getByText("実装中（DeskMini・順番待ち）")).toBeTruthy();
+    expect(screen.getByText("実装中（DeskMini、順番待ち）")).toBeTruthy();
   });
 });
 
@@ -1460,7 +1460,7 @@ describe("IssueListの一括予約（#3284）", () => {
       fireEvent.click(screen.getByRole("button", { name: "次の5時間枠に2件を予約" }));
     });
 
-    expect(screen.getByText("1件を予約・1件は積めませんでした")).toBeTruthy();
+    expect(screen.getByText("1件を予約、1件は積めませんでした")).toBeTruthy();
     expect(rowOf(2).textContent).toContain("すでに予約実行に積んであります");
     expect(selectButtonOf(2).getAttribute("aria-checked")).toBe("true");
     expect(selectButtonOf(1).getAttribute("aria-checked")).toBe("false");

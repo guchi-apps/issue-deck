@@ -272,5 +272,5 @@ export function describeManualStepRunPlan(plan: ManualStepRunPlan): string {
   if (pending.length === 0) return "自動実行できる項目はありません";
   if (verifications === 0) return `手順${steps}件`;
   if (steps === 0) return `完了の確認${verifications}件`;
-  return `手順${steps}件・確認${verifications}件`;
+  return `手順${steps}件、確認${verifications}件`;
 }

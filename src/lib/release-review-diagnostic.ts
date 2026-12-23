@@ -134,7 +134,7 @@ const CAUSE_LABEL: Record<ReviewDiagnosticCause, string> = {
 };
 
 const CAUSE_ACTION: Record<ReviewDiagnosticCause, string> = {
-  no_host: "ローカルのホストのオンライン状態とpollerの対応（全体レビュー・担当AI・リポジトリ登録）を確認してから、再実行してください。",
+  no_host: "ローカルのホストのオンライン状態と常駐プログラムの対応（全体レビュー・担当AI・リポジトリ登録）を確認してから、再実行してください。",
   target_missing: "対象のコミットがDeskMiniから取得できていません。ネットワークとリポジトリの取得状況を確認してから、再実行してください。",
   launch_failed:
     "DeskMiniでAI CLI（claude／codex）が実行できる状態か（インストール・実行権限・PATH）を確認してから、再実行してください。",

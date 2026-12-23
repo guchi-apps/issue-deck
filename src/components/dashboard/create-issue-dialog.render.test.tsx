@@ -304,7 +304,7 @@ describe("CreateIssueDialog の「作成+実装開始」", () => {
     await screen.findByText("実装を開始");
     expect(screen.getByRole("radio", { name: /^DeskMini/ }).getAttribute("aria-checked")).toBe("true");
 
-    fireEvent.click(screen.getByRole("button", { name: "開始する" }));
+    fireEvent.click(screen.getByRole("button", { name: "実装を開始する" }));
 
     // ジョブを積めた時点で閉じる
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
@@ -463,7 +463,7 @@ describe("CreateIssueDialog の「次に開く画面」", () => {
     await screen.findByText("実装を開始");
     expect(screen.queryByText("Issueを作成しました")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "開始する" }));
+    fireEvent.click(screen.getByRole("button", { name: "実装を開始する" }));
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
     await screen.findByText("Issueを作成しました");
   });
@@ -1147,7 +1147,7 @@ describe("CreateIssueDialog の別ウィンドウ", () => {
     fireEvent.click(screen.getByRole("button", { name: "作成+実装開始" }));
 
     await screen.findByText("実装を開始");
-    fireEvent.click(screen.getByRole("button", { name: "開始する" }));
+    fireEvent.click(screen.getByRole("button", { name: "実装を開始する" }));
 
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByText("実装を開始")).toBeNull());

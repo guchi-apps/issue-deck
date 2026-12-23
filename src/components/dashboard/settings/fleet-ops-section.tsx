@@ -146,7 +146,7 @@ export function FleetOpsSection({
         icon={ShieldCheck}
         title="リリース検証（統合検証・全体レビュー）の導入状況"
         description="全管理対象の導入状態と、未導入・設定不足・配布待ち・検証待ちの理由を確認する"
-        loadHint="開くと導入台帳と実行ホスト・検証記録から状態を取得します（検証は起動しません）"
+        loadHint="開くと導入台帳と実行先・検証記録から状態を取得します（検証は起動しません）"
       >
         <ReleaseRolloutSection />
       </LazyFleetPanel>
@@ -173,7 +173,7 @@ export function FleetOpsSection({
 
       <LazyFleetPanel
         icon={KeyRound}
-        title="外部エージェント用トークン（全体レビュー・修正のAPI／MCP）"
+        title="外部エージェント用トークン（全体レビューと修正のAPIやMCP）"
         description="repositoryと操作範囲を絞って発行する。値は発行時の1回だけ表示"
       >
         <ReviewAgentTokensSection />

@@ -50,7 +50,9 @@ export function ReleaseRcIdentity({ candidate, compact = false }: { candidate: R
         {!compact && <span className="text-[11.5px] text-muted-foreground">正式版は公開準備で確定します</span>}
       </div>
       <p className="break-words font-mono text-[11.5px] text-muted-foreground">
-        {candidate.branch} → main · base {short(current?.baseSha ?? null)} · head {short(current?.headSha ?? null)}
+        <span className="mr-3">{candidate.branch} → main</span>
+        <span className="mr-3">本番の現在 {short(current?.baseSha ?? null)}</span>
+        <span>公開する内容 {short(current?.headSha ?? null)}</span>
       </p>
       {!compact && <p className="text-[11.5px] text-muted-foreground">{candidate.status.reason}</p>}
       {candidate.status.attention && (
@@ -100,11 +102,10 @@ export function ReleaseRcRevisionHistory({ candidate }: { candidate: RcCandidate
               <div className="min-w-0">
                 <p className="break-words">{revisionSummary(revision, candidate)}</p>
                 <p className="break-words font-mono text-[11.5px] text-muted-foreground">
-                  head {short(revision.headSha)} · {formatMonthDayTime(revision.createdAt)}
+                  内容 {short(revision.headSha)}<span className="ml-3">{formatMonthDayTime(revision.createdAt)}</span>
                   {revision.runUrl && (
                     <>
-                      {" · "}
-                      <a href={revision.runUrl} target="_blank" rel="noreferrer" className="underline">
+                      <a href={revision.runUrl} target="_blank" rel="noreferrer" className="ml-3 underline">
                         実行ログ
                       </a>
                     </>
@@ -205,7 +206,7 @@ export function ReleaseRcLegacyNotice({
         <span className={cn(CHIP, "border bg-background text-muted-foreground")}>旧方式の候補</span>
       </div>
       <p className="text-[12px]">
-        正式版を上げてから作られた旧方式のリリースPRです。閉じたりバンプを取り消したりせず、このまま旧方式で完了できます。
+        正式版を上げてから作られた旧方式のリリースPRです。閉じたり版番号の更新を取り消したりせず、このまま旧方式で完了できます。
       </p>
       {legacy.migratable.ok ? (
         confirming ? (

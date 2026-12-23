@@ -446,7 +446,7 @@ export function IssueSessionStatus({
                   }}
                 >
                   <SendHorizonal />
-                  送信
+                  追加指示を送る
                 </Button>
               </div>
               <div className="flex flex-wrap gap-1.5">

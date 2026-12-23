@@ -148,7 +148,7 @@ describe("describeMergePendingAttention（#2334）", () => {
         repairing: 1,
         actionRequired: 1,
       }),
-    ).toBe(`${DESCRIPTION}（3件: 要操作1件・自動マージ待ち1件・自動修復中1件）`);
+    ).toBe(`${DESCRIPTION}（3件: 要操作1件、自動マージ待ち1件、自動修復中1件）`);
   });
 
   it("0件・未取得のときは説明文だけを返す", () => {

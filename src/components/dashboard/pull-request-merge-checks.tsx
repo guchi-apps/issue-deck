@@ -110,7 +110,7 @@ export function PullRequestMergeChecks({
   const own = checks.filter((check) => !check.common);
   const common = checks.filter((check) => check.common);
   const candidateLabel = candidate
-    ? [releaseVersionFromRef(candidate.headRef), `#${candidate.number}`].filter(Boolean).join("・")
+    ? [releaseVersionFromRef(candidate.headRef), `#${candidate.number}`].filter(Boolean).join(" ")
     : null;
   const candidateNote = common[0]?.reason ?? null;
 

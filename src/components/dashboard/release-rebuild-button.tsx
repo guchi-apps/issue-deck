@@ -197,8 +197,8 @@ export function ReleaseRebuildButton({
               {rcPullRequest
                 ? "新方式のリリース候補は閉じて作り直さず、developへ入った修正PRを同じ候補へ取り込んでrevisionを進めます。"
                 : selective
-                ? "元の候補の内容はそのままに、選んだPRだけを足してバージョンバンプからやり直します。選んでいないdevelopの変更は入りません。"
-                : "まだ本番へ出ていないリリースPRを閉じ、developの最新の内容でバージョンバンプからやり直します。修正は先にdevelopへマージしておいてください。"}
+                ? "元の候補の内容はそのままに、選んだPRだけを足して版番号の更新からやり直します。選んでいないdevelopの変更は入りません。"
+                : "まだ本番へ出ていないリリースPRを閉じ、developの最新の内容で版番号の更新からやり直します。修正は先にdevelopへマージしておいてください。"}
             </AlertDialogDescription>
           </AlertDialogHeader>
 
@@ -225,7 +225,7 @@ export function ReleaseRebuildButton({
                   </GithubReferenceLink>{" "}
                   の記録を候補ブランチと照合し直します。取り込みが実際には入っていれば、そのrevisionを記録して統合検証と全体レビューを依頼します
                 </li>
-                <li>取り込みで止まっていた修正系列を再検証へ戻します。取り込めていなかったものは、次の巡回で取り込みを依頼し直します</li>
+                <li>取り込みで止まっていた自動修正を再検証へ戻します。取り込めていなかったものは、次の巡回で取り込みを依頼し直します</li>
                 <li>候補ブランチが記録に無い変更で進んでいるものは推測で取り込まず、理由を表示します</li>
               </ol>
               {recovery && <RecoveryResult recovery={recovery} />}
@@ -248,11 +248,11 @@ export function ReleaseRebuildButton({
                   （v{pullRequest.version}）のheadへ、選んだPRのマージ差分だけを足します
                 </li>
                 <li>
-                  v{pullRequest.version} までの未公開のバンプを取り消し、上げ幅と更新履歴を判定し直します（v
+                  v{pullRequest.version} までの未公開の版番号の更新を取り消し、上げ幅と更新履歴を判定し直します（v
                   {pullRequest.version} は欠番になり、次は v{pullRequest.version} より上の版になります）
                 </li>
                 <li>
-                  バンプPRがdevelopへ自動マージされると修正を取り込んだリリースPRが作られ、そのあとで元の候補を閉じます。新しいSHAで統合検証と全体レビューをやり直します
+                  版番号更新PRがdevelopへ自動マージされると修正を取り込んだリリースPRが作られ、そのあとで元の候補を閉じます。新しいSHAで統合検証と全体レビューをやり直します
                 </li>
               </ol>
               {selection.inProgress ? (
@@ -290,10 +290,10 @@ export function ReleaseRebuildButton({
                   を閉じ、<code>release-main/v{pullRequest.version}</code> を削除します
                 </li>
                 <li>
-                  v{pullRequest.version} のバンプを取り消し、上げ幅と更新履歴を判定し直します（v
+                  v{pullRequest.version} の版番号の更新を取り消し、上げ幅と更新履歴を判定し直します（v
                   {pullRequest.version} は欠番になり、次は v{pullRequest.version} より上の版になります）
                 </li>
-                <li>バンプPRがdevelopへ自動マージされると、新しいリリースPRが作られます</li>
+                <li>版番号更新PRがdevelopへ自動マージされると、新しいリリースPRが作られます</li>
               </ol>
 
               {rebuildable ? (
@@ -377,7 +377,7 @@ function RecoveryResult({ recovery }: { recovery: RcFixRecoveryResponse }) {
   const issues = (numbers: number[]) => numbers.map((n) => `#${n}`).join("、");
   return (
     <div className="flex flex-col gap-1 rounded-md border p-2">
-      {nothing && <p className="text-muted-foreground">記録を照合し直しました。取り込みで止まっている修正系列はありません。</p>}
+      {nothing && <p className="text-muted-foreground">記録を照合し直しました。取り込みで止まっている自動修正はありません。</p>}
       {recovery.resumed.length > 0 && (
         <p className="text-emerald-700 dark:text-emerald-400">
           取り込みを確認できたため、再検証へ戻しました（修正Issue {issues(recovery.resumed)}）

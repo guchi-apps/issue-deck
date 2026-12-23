@@ -63,7 +63,7 @@ describe("RC取り込みパネル（#4986）", () => {
       selected: [{ number: 684, expectedMergeSha: SHA_684 }, { number: 686, expectedMergeSha: SHA_686 }],
       approveExtra: [684, 686],
     });
-    expect(await screen.findByText(/取り込みを依頼しました（revision 3）/)).toBeTruthy();
+    expect(await screen.findByText(/取り込みを依頼しました（更新3）/)).toBeTruthy();
     // 完了後は重複送信できない
     expect(screen.getByRole("button", { name: "選んだ2件を取り込む" }).hasAttribute("disabled")).toBe(true);
   });

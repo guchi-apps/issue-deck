@@ -95,14 +95,14 @@ export function KnowledgeBoardPanel({
           size="icon"
           className="size-7 shrink-0"
           onClick={onRefresh}
-          title="更新"
+          title="再読み込み"
         >
           {isLoading ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : (
             <RefreshCw className="size-3.5" />
           )}
-          <span className="sr-only">更新</span>
+          <span className="sr-only">再読み込み</span>
         </Button>
       </header>
 
@@ -213,7 +213,7 @@ export function KnowledgeBoardPanel({
                         <span className="font-mono">{group.date ?? "日時不明"}</span>
                         <span className="text-[11px] font-normal text-muted-foreground">
                           {group.sections.length}件
-                          {group.date === null && " · 入った日時を取れなかったため確認日の順"}
+                          {group.date === null && <span className="ml-3">入った日時を取れなかったため確認日の順</span>}
                         </span>
                       </h3>
                       <ul className="flex flex-col gap-1.5">
@@ -394,7 +394,7 @@ function describeKnowledgeCounts(items: PromotionKnowledgeItem[]): string {
     .map((kind) => [kind, items.filter((item) => item.kind === kind).length] as const)
     .filter(([, count]) => count > 0)
     .map(([kind, count]) => `${KNOWLEDGE_KIND_LABEL[kind]}${count}`)
-    .join("・");
+    .join("、");
 }
 
 /**
@@ -429,7 +429,7 @@ export function PromotionKnowledgeList({ changes }: { changes: PromotionKnowledg
         />
         マージされる知識
         <span className="font-mono text-[11px] font-normal text-muted-foreground">
-          {items.length > 0 ? `${items.length}件（${describeKnowledgeCounts(items)}）／` : ""}
+          {items.length > 0 ? <span className="mr-3">{`${items.length}件（${describeKnowledgeCounts(items)}）`}</span> : null}
           {changes.length}ファイル
         </span>
       </button>

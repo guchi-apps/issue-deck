@@ -324,7 +324,7 @@ export function decideFindingBlocking(input: FindingBlockingInput): FindingBlock
     input.evidence ? null : "evidence",
     input.blockingReason ? null : "blockingReason",
   ].filter((v): v is string => v !== null);
-  if (missing.length > 0) reasons.push(`止める根拠（${missing.join("・")}）がそろっていません`);
+  if (missing.length > 0) reasons.push(`止める根拠（${missing.join("、")}）がそろっていません`);
   const targets = input.targetFiles;
   if (targets && targets.size > 0 && !(input.file && targets.has(input.file)) && !mentionsAny(input.evidence, targets)) {
     reasons.push(
@@ -616,7 +616,7 @@ export function normalizeReleaseReview(
   }).map((c) =>
     versionOk
       ? c
-      : { ...c, evidence: legacy ? "項目別の確認記録がありません（旧ランナーの結果）" : "確認項目の版が一致しません" },
+      : { ...c, evidence: legacy ? "項目別の確認記録がありません（古い実行先の結果）" : "確認項目の版が一致しません" },
   );
 
   const unverified: string[] = [];
@@ -634,21 +634,21 @@ export function normalizeReleaseReview(
         : options.pendingContinues
           ? `。残り${coverage.pendingBatches}バッチは自動で続きから確認します（進まないときは再実行してください）`
           : `。残り${coverage.pendingBatches}バッチは自動では続きません（再実行してください）`;
-    unverified.push(`差分${totalFiles}ファイルのうち${coverage.reviewed}ファイルを確認済み（${parts.join("・")}）${pending}`);
+    unverified.push(`差分${totalFiles}ファイルのうち${coverage.reviewed}ファイルを確認済み（${parts.join("、")}）${pending}`);
   } else if (!coverage && totalFiles !== null) {
-    unverified.push("ファイル別の確認実績がありません（旧ランナーの結果。確認済みの件数は不明です）");
+    unverified.push("ファイル別の確認実績がありません（古い実行先の結果。確認済みの件数は不明です）");
   }
   // 差分0件の結果は、どの版のランナーも確認項目を持たない。pollerの更新を案内せず、取得の失敗を疑って再実行を求める（#5311）
   if (legacy && totalFiles === 0) {
     unverified.push("差分を0件と報告した結果です（差分の取得に失敗した可能性があります。全体レビューを再実行してください）");
-  } else if (legacy) unverified.push("項目別の確認記録がありません（旧ランナーの結果。DeskMiniのpollerを更新して再実行してください）");
-  else if (!versionOk) unverified.push(`確認項目の版が一致しません（結果v${reportedVersion}・現在v${RELEASE_REVIEW_CHECKLIST_VERSION}）`);
+  } else if (legacy) unverified.push("項目別の確認記録がありません（古い実行先の結果。DeskMiniの常駐プログラムを更新して再実行してください）");
+  else if (!versionOk) unverified.push(`確認項目の版が一致しません（結果v${reportedVersion}、現在v${RELEASE_REVIEW_CHECKLIST_VERSION}）`);
   else {
     const open = describeUnconfirmedChecks(checks);
     if (open) unverified.push(stamped ? `${open}（AIが確認項目の版を報告せず、ランナーが補った結果です）` : open);
   }
   const unchecked = resolutions.filter((r) => r.status === "not_checked");
-  if (unchecked.length > 0) unverified.push(`前回の指摘${unchecked.map((r) => r.id).join("・")}の解消を確認できていません`);
+  if (unchecked.length > 0) unverified.push(`前回の指摘${unchecked.map((r) => r.id).join("、")}の解消を確認できていません`);
   const unverifiedScope = unverified.length > 0 ? [...new Set(unverified)].join(" / ") : null;
 
   // 未確認範囲だけの場合は`passed`のまま持つ。`viewReleaseVerifications`が未確認範囲つきの

@@ -129,7 +129,7 @@ export function InputStashList({
       {stashes.map((stash) => (
         <div key={stash.id} className="flex flex-col gap-1 rounded border bg-muted/40 p-2">
           <p className="text-muted-foreground">
-            {formatDateTime(stash.createdAt)} に退避（{stash.charCount}文字・{stash.host}）
+            {formatDateTime(stash.createdAt)} に退避（{stash.charCount}文字、{stash.host}）
           </p>
           <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono">{stash.content}</pre>
           <div className="flex gap-2">

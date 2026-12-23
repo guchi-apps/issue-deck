@@ -299,7 +299,7 @@ function toCurrentSessionInput(session: DispatchSessionView, now: Date): Current
     firstSeenAt: session.firstSeenAt,
     agent: resolveIssueImplementationAgent(session),
     statusLabel: step
-      ? `${summary.shortLabel}・${step.label}${step.since ? ` ${step.since}` : ""}`
+      ? `${summary.shortLabel}　${step.label}${step.since ? ` ${step.since}` : ""}`
       : summary.shortLabel,
     statusTone,
     models: session.models,

@@ -275,7 +275,7 @@ describe("NotificationButton ポップオーバー", () => {
     fireEvent.click(screen.getByLabelText("対応が必要なもの"));
 
     // バッジは1件だが、一覧には手作業待ちも並ぶ。その差は見出しの内訳で読める
-    expect(screen.getByText("1件・手作業待ち1件")).toBeTruthy();
+    expect(screen.getByText("1件、手作業待ち1件")).toBeTruthy();
     expect(screen.getByText("手作業待ち")).toBeTruthy();
     expect(screen.getByText("#2 VPSの.envを直す")).toBeTruthy();
   });
@@ -364,7 +364,7 @@ describe("NotificationButton 通知を消す", () => {
     expect(screen.getByLabelText("対応が必要なもの").getAttribute("title")).toBe(
       "対応が必要なもの（1件）",
     );
-    expect(screen.getByText("1件・消した通知1件")).toBeTruthy();
+    expect(screen.getByText("1件、消した通知1件")).toBeTruthy();
     expect(screen.getByText("消した通知 1件")).toBeTruthy();
   });
 

@@ -49,7 +49,7 @@ import { clientErrorMessage } from "@/lib/client-error-message";
 
 /** 参照しているタグ。同じタグに揃っていれば1つ、混在していれば全部を出す */
 function summarizeTags(status: Status): string {
-  return [...new Set(status.refs.map((ref) => shortWorkflowTag(ref.uses)))].join(" / ");
+  return [...new Set(status.refs.map((ref) => shortWorkflowTag(ref.uses)))].join("、");
 }
 
 /** 件数のチップ。0件のものは出さない（並ぶだけで読み取る手間が増える） */
@@ -185,7 +185,7 @@ function RepairRow({ status, running }: { status: Status; running: boolean }) {
       result={
         // 不足しているワークフロー名は3件つながると長い。折り返して全文を出す（#1952）
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 break-words text-muted-foreground">
-          <span>{labels.join(" / ")}</span>
+          <span>{labels.join("、")}</span>
           {status.repairPullRequest && (
             <a
               className="inline-flex items-center gap-0.5 underline underline-offset-2"
@@ -228,7 +228,7 @@ function SharedFileRow({ status, running }: { status: Status; running: boolean }
       }
       result={
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 break-words text-muted-foreground">
-          <span>{sharedFilePropagationWork(status).map(sharedFilePropagationLabel).join(" / ")}</span>
+          <span>{sharedFilePropagationWork(status).map(sharedFilePropagationLabel).join("、")}</span>
           {status.sharedFilePullRequest && (
             <a
               className="inline-flex items-center gap-0.5 underline underline-offset-2"

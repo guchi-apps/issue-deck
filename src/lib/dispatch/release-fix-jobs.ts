@@ -19,7 +19,7 @@ import { expireStaleDispatchJobs } from "@/lib/dispatch/jobs";
 import { notifyDispatchHostWake } from "@/lib/dispatch/wake-notify";
 
 export const RELEASE_FIX_NO_HOST_MESSAGE =
-  "自動修正を実行できるDeskMiniがありません（オフライン・pollerが未対応・リポジトリ未登録のいずれか）。「更新して再起動」で最新にしてください";
+  "自動修正を実行できるDeskMiniがありません（オフライン・常駐プログラムが未対応・リポジトリ未登録のいずれか）。「更新して再起動」で最新にしてください";
 
 export async function requestReleaseFixJob(
   input: { repositoryFullName: string; prNumber: number; baseSha: string; headSha: string; fixId: string },

@@ -96,6 +96,9 @@ function renderScreen(issues: Issue[]) {
   );
 }
 
+// 区切りを置かず間隔で分けた行は複数の要素にまたがるので、要素の文字列全体で照合する
+const textIs = (text: string) => (_: string, element: Element | null) => element?.textContent === text;
+
 describe("MobileRepoIssuesScreen のビュー件数（#1689）", () => {
   afterEach(() => {
     cleanup();
@@ -112,7 +115,7 @@ describe("MobileRepoIssuesScreen のビュー件数（#1689）", () => {
     ]);
 
     // ヘッダーの件数（＝一覧に並ぶ件数）とビュー選択ボタンの件数が揃っていること
-    expect(screen.getByText("Public・すべてのIssue・2件")).toBeTruthy();
+    expect(screen.getByText(textIs("PublicすべてのIssue2件"))).toBeTruthy();
     expect(screen.getByRole("button", { name: /すべてのIssue/ }).textContent).toContain("2");
   });
 });

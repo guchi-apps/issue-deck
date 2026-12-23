@@ -74,7 +74,7 @@ export function ReleaseRolloutSection() {
               </span>
               {row.stack ? <span className="text-muted-foreground">{row.stack}</span> : null}
               {row.macRequired ? <span className="text-muted-foreground">iOS検証あり</span> : null}
-              {row.hosts.length > 0 ? <span className="text-muted-foreground">実行: {row.hosts.join("・")}</span> : null}
+              {row.hosts.length > 0 ? <span className="text-muted-foreground">実行: {row.hosts.join("、")}</span> : null}
             </div>
             {row.reasons.map((reason) => (
               <p key={reason} className="break-words text-muted-foreground">

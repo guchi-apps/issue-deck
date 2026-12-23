@@ -53,7 +53,7 @@ import type {
 
 const KIND_LABEL: Record<Exclude<PullRequestKind, "other">, string> = {
   release: "リリース（develop→main）",
-  "version-bump": "バージョンバンプ",
+  "version-bump": "版番号の更新",
   issue: "Issue対応",
 };
 

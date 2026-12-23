@@ -166,7 +166,7 @@ describe("ReleaseReviewSections", () => {
     const integration = row("統合検証");
     expect(within(integration).getByText("実行中")).toBeTruthy();
     expect(within(integration).getByText("テスト（検証コマンド 2/3）")).toBeTruthy();
-    expect(within(integration).getByText(/開始から 4分0[45]秒 ・ subpc ・ 最終報告 [56]秒前/)).toBeTruthy();
+    expect(within(integration).getByText((_, element) => element?.tagName === "SPAN" && /^開始から 4分0[45]秒.*subpc.*最終報告 [56]秒前$/.test(element.textContent ?? ""))).toBeTruthy();
     expect(within(integration).getByRole("listitem", { current: "step" }).textContent).toBe("テスト");
     // 百分率は出さない
     expect(integration.textContent).not.toMatch(/%/);
@@ -287,7 +287,7 @@ describe("ReleaseReviewSections", () => {
     );
     const ai = row("全体レビュー");
     expect(within(ai).getByText("要確認")).toBeTruthy();
-    expect(within(ai).getByText("指摘 2件（重大 0・中 1・軽微 1）")).toBeTruthy();
+    expect(within(ai).getByText("指摘 2件（重大 0、中 1、軽微 1）")).toBeTruthy();
     expect(within(ai).getByText("担当: Codex · gpt-6-sol")).toBeTruthy();
     expect(within(ai).getByText("中: 取消時に進捗が残る")).toBeTruthy();
   });
@@ -474,9 +474,9 @@ describe("ReleaseReviewSections", () => {
             addedPullRequests: [],
             checks: [
               { id: "auth_boundary", status: "confirmed", evidence: "認可は前回から変更なし", source: "carried_over", carriedFromHeadSha: "4d5e6f7".padEnd(40, "0") },
-              { id: "host_compat", status: "unconfirmed", evidence: "pollerを読めていない", source: "current", carriedFromHeadSha: null },
+              { id: "host_compat", status: "unconfirmed", evidence: "常駐プログラムを読めていない", source: "current", carriedFromHeadSha: null },
             ],
-            previousFindings: [{ id: "R-3f2a01", title: "旧pollerで受信できない", status: "resolved", evidence: "report/route.tsで確認" }],
+            previousFindings: [{ id: "R-3f2a01", title: "旧常駐プログラムで受信できない", status: "resolved", evidence: "report/route.tsで確認" }],
           },
           findings: [
             { severity: "high", title: "二重実行", detail: "", impact: null, evidence: null, recommendation: null, file: null, line: null, pullRequests: [], id: "R-b90400", status: "new", discovery: "fix_induced", blockingReason: "同じ候補が2回作り直される" },
@@ -493,7 +493,7 @@ describe("ReleaseReviewSections", () => {
     expect(within(ai).getByText(/未確認の項目 1件・未解決の阻害指摘 1件/)).toBeTruthy();
     expect(within(ai).getByText(/前回から引き継ぎ（4d5e6f7の結果）/)).toBeTruthy();
     expect(within(ai).getByText("修正差分6ファイルとその呼び出し元")).toBeTruthy();
-    expect(within(ai).getByText(/R-b90400 · 新規・修正由来/)).toBeTruthy();
+    expect(within(ai).getByText((_, element) => element?.tagName === "SPAN" && /^新規.*修正由来/.test(element.textContent ?? ""))).toBeTruthy();
     expect(within(ai).getByText("止める理由: 同じ候補が2回作り直される")).toBeTruthy();
     expect(within(ai).getByText(/改善提案 1件（リリースは止めません/)).toBeTruthy();
     expect(within(ai).getByText(/再レビューは合格の保証ではありません/)).toBeTruthy();
@@ -523,7 +523,7 @@ describe("ReleaseReviewSections", () => {
     );
     const individual = row("個別PRレビュー");
     expect(within(individual).getByText("PR 3件")).toBeTruthy();
-    expect(within(individual).getByText("（＋バンプ1）")).toBeTruthy();
+    expect(within(individual).getByText("（＋版番号更新1）")).toBeTruthy();
     expect(within(individual).getByText("要修正 1")).toBeTruthy();
     expect(within(individual).getByText("記録なし 1")).toBeTruthy();
     expect(within(individual).getByText("#4268が要修正")).toBeTruthy();
@@ -639,7 +639,7 @@ describe("describeReviewCoverage（#4615）", () => {
   });
 
   it("確認実績の件数を出し、入力に載せた件数（113）とは混ぜない", () => {
-    expect(describeReviewCoverage({ coverage: cov(), reviewedFiles: 120, totalFiles: 120 })).toBe("確認済み 120 / 120 ファイル・2バッチ");
+    expect(describeReviewCoverage({ coverage: cov(), reviewedFiles: 120, totalFiles: 120 })).toBe("確認済み 120 / 120 ファイル、2バッチ");
   });
 
   it("未確認・取得不能・残りバッチを区別して出す", () => {
@@ -648,7 +648,7 @@ describe("describeReviewCoverage（#4615）", () => {
       reviewedFiles: 100,
       totalFiles: 120,
     });
-    expect(text).toBe("確認済み 100 / 120 ファイル（未確認 15・取得不能 5）・2バッチ・残り1バッチ");
+    expect(text).toBe("確認済み 100 / 120 ファイル（未確認 15、取得不能 5）、2バッチ、残り1バッチ");
   });
 
   it("保存済みの結果を再利用したバッチ数を出す（#4767）", () => {
@@ -657,7 +657,7 @@ describe("describeReviewCoverage（#4615）", () => {
       reviewedFiles: 120,
       totalFiles: 120,
     });
-    expect(text).toBe("確認済み 120 / 120 ファイル・3バッチ・再利用2／再確認1バッチ");
+    expect(text).toBe("確認済み 120 / 120 ファイル、3バッチ、再利用2バッチ、再確認1バッチ");
   });
 
   it("実績の無い旧結果は件数を出さず実績不明にする", () => {

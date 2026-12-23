@@ -58,7 +58,7 @@ describe("PreviewPanel の押せない理由（#2455）", () => {
   it("pollerが古いときは、押すボタンの場所を含む理由を1回だけ出す", () => {
     render(<PreviewPanel hosts={[host({ previewCapable: null })]} jobs={[]} isLoaded />);
 
-    const notices = screen.getAllByText(/pollerが確認環境に対応していません/);
+    const notices = screen.getAllByText(/常駐プログラムが確認環境に対応していません/);
     expect(notices).toHaveLength(1);
     expect(notices[0].textContent).toContain("実行キュー");
     expect(notices[0].textContent).toContain("実行状況");
@@ -73,7 +73,7 @@ describe("PreviewPanel の押せない理由（#2455）", () => {
     render(
       <PreviewPanel hosts={[host({ previewCapable: false })]} jobs={[]} isLoaded compact />,
     );
-    expect(screen.getAllByText(/pollerが確認環境に対応していません/)).toHaveLength(1);
+    expect(screen.getAllByText(/常駐プログラムが確認環境に対応していません/)).toHaveLength(1);
   });
 
   it("応答していないホストも、理由をまとめて1回だけ出す", () => {
@@ -96,6 +96,6 @@ describe("PreviewPanel の押せない理由（#2455）", () => {
       />,
     );
     expect(screen.getByText("開発サーバーがありません")).not.toBeNull();
-    expect(screen.queryByText(/pollerが確認環境に対応していません/)).toBeNull();
+    expect(screen.queryByText(/常駐プログラムが確認環境に対応していません/)).toBeNull();
   });
 });

@@ -34,7 +34,7 @@ export type AutopilotStopReason =
 
 export const AUTOPILOT_STOP_LABEL: Record<AutopilotStopReason, string> = {
   expired: "開始から24時間以内に公開できませんでした",
-  run_stopped: "自動修正・自動公開の系列が止まりました",
+  run_stopped: "自動修正・自動公開の自動対応が止まりました",
   approval_ended: "公開承認が取り消されたか失効しました",
   human_check_label: "人の確認ラベルが付いています",
   integration_environment: "統合検証が実行先の問題で失敗しました",
@@ -140,7 +140,7 @@ export function classifyCandidateUpdate(input: {
 
 /** 候補の更新・mainの前進で止まった候補を再開できない理由（画面の案内とサーバーの再開で同じ文面を使う。#5866） */
 export const MAIN_ADVANCED_RESUME_BLOCK = "検証した時点からmainが進んでいるため、再開できません。候補を取り消して作り直してください。";
-export const CANDIDATE_IMPORTING_RESUME_BLOCK = "候補への取り込みが終わると、新しいrevisionで自動公開を再開できます。";
+export const CANDIDATE_IMPORTING_RESUME_BLOCK = "候補への取り込みが終わると、新しい更新で自動公開を再開できます。";
 export const CANDIDATE_UNRECORDED_RESUME_BLOCK =
   "候補ブランチが記録に無い変更で更新されているため、再開できません。候補を取り消して作り直してください。";
 export const CANDIDATE_UNREADABLE_RESUME_BLOCK = "候補の今の状態を確かめられないため、再開できません。状態を取り直してから操作してください。";

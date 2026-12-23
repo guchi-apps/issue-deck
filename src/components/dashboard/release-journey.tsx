@@ -29,8 +29,8 @@ function attentionOf(step: { key: ReleaseJourney["steps"][number]["key"]; state:
 function describe(journey: ReleaseJourney): string {
   const head = journey.headline ? `：${journey.headline.label}` : "";
   const owner =
-    journey.owner === "none" ? "" : `（担当: ${OWNER_TEXT[journey.owner]}${journey.attention ? `・${ATTENTION_TEXT[journey.attention]}` : ""}）`;
-  return `本番リリース${journey.candidateLabel ? ` ${journey.candidateLabel}` : ""} ${journey.done}/${journey.total}${head}${owner}`;
+    journey.owner === "none" ? "" : `（担当: ${OWNER_TEXT[journey.owner]}${journey.attention ? `、${ATTENTION_TEXT[journey.attention]}` : ""}）`;
+  return `本番公開${journey.candidateLabel ? ` ${journey.candidateLabel}` : ""} ${journey.done}/${journey.total}${head}${owner}`;
 }
 
 /** 区切りだけの棒。**幅は固定**にして、横の文言の長さで行ごとに長さが変わらないようにする（#4930の要件を引き継ぐ） */
@@ -74,7 +74,7 @@ export function ReleaseJourneyInline({ journey, showCandidate = true }: { journe
       <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
         {journey.done}/{journey.total}
       </span>
-      {journey.others.length > 0 && <span className="min-w-0 shrink-[8] truncate text-[11px] text-muted-foreground">＋{journey.others.join("・")}</span>}
+      {journey.others.length > 0 && <span className="min-w-0 shrink-[8] truncate text-[11px] text-muted-foreground">＋{journey.others.join("、")}</span>}
     </span>
   );
 }
@@ -85,7 +85,7 @@ export function ReleaseJourneySteps({ journey, hideChecks = false }: { journey: 
     <div className="flex min-w-0 flex-col gap-1.5">
       <StepBar
         steps={journey.steps.map((step) => ({ ...step, attention: attentionOf(step) }))}
-        ariaLabel={`本番リリースの工程 ${journey.done}/${journey.total}`}
+        ariaLabel={`本番公開の工程 ${journey.done}/${journey.total}`}
         testId="release-journey-steps"
       />
       {journey.checks && !hideChecks && <CheckChips heading="RC検証" checks={journey.checks} testId="release-journey-checks" />}
@@ -143,7 +143,7 @@ export function ReleaseJourneyNow({
               ? `最新の状態を取得できません${fetchedAt ? `（${formatMonthDayTime(fetchedAt)} 時点の情報）` : ""}`
               : [journey.updatedAt && `記録の更新 ${formatMonthDayTime(journey.updatedAt)}`, fetchedAt && `${formatMonthDayTime(fetchedAt)} 時点`]
                   .filter(Boolean)
-                  .join("・")}
+                  .join("、")}
           </p>
         )
       }

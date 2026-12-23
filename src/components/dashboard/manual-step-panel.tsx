@@ -475,7 +475,7 @@ function ManualStepUserActions({
     <section className="rounded-md border bg-background p-3" aria-labelledby="manual-step-user-title">
       <h3 id="manual-step-user-title" className="flex items-center gap-1.5 text-sm font-semibold">
         <User className="size-4 shrink-0" aria-hidden />
-        次の操作（{actions.length}件{answered ? "・実施済みと回答" : ""}）
+        次の操作（{actions.length}件{answered ? "、実施済みと回答" : ""}）
       </h3>
       <ol className="mt-2 flex flex-col gap-2">
         {actions.map((action, i) => {
