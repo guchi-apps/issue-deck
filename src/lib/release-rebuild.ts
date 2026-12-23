@@ -112,7 +112,7 @@ export function releaseRebuildCloseComment(candidate: ReleaseRebuildCandidate | 
   const lines = [
     "issue-deckの「修正を入れて作り直す」でこのリリースPRを閉じました（#3014）。",
     "",
-    "このPRの版は本番へ出ていないため欠番にし、developの最新の内容でバージョンバンプから作り直します。新しいバンプPRがdevelopへ自動マージされると、新しいリリースPRが作られます。",
+    "このPRの版は本番へ出ていないため欠番にし、developの最新の内容で版番号の更新から作り直します。新しい版番号更新PRがdevelopへ自動マージされると、新しいリリースPRが作られます。",
   ];
   if (candidate && candidate.pullRequests.length > 0) {
     lines.push("", "新たに含まれる変更:");

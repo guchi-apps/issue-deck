@@ -25,7 +25,7 @@ const now = new Date("2026-11-11T00:00:00Z");
 describe("buildReleaseCompletionStopPushPayload", () => {
   it("候補PRの詳細を開き、本番マージ待ちと同じtagでまとめる", () => {
     const payload = buildReleaseCompletionStopPushPayload(stop);
-    expect(payload.title).toBe("app ・ リリース完了系列が停止");
+    expect(payload.title).toBe("app ・ リリースの自動公開が停止");
     expect(payload.body).toBe("#12 mainが進みました。");
     expect(payload.url).toContain("pane=pull-requests");
     expect(payload.tag.startsWith("release-merge:")).toBe(true);

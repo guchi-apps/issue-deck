@@ -917,11 +917,10 @@ export function ReleaseFixInternalReview({
         </span>
       </p>
       <p className="break-words text-muted-foreground" data-testid="release-fix-internal-lanes">
-        独立レビュー: {reviewWord} ／ テスト: {testWord}
+        <span className="mr-3">独立レビュー: {reviewWord}</span>テスト: {testWord}
         {latest && latest.reviewTargetSha && (
           <>
-            {" "}
-            ／ 確認した内容 <span className="font-mono">{shortSha(latest.reviewTargetSha)}</span>
+            <span className="ml-3">確認した内容</span> <span className="font-mono">{shortSha(latest.reviewTargetSha)}</span>
           </>
         )}
       </p>
@@ -970,7 +969,7 @@ export function ReleaseFixInternalReview({
         </ul>
       )}
       <p className="text-[10.5px] tabular-nums text-muted-foreground">
-        独立レビュー {limits.round}回 ・ 稼働 {limits.activeMinutes}分 / 予算 {limits.budgetMinutes}分（待機・中断は含みません）
+        <span className="mr-3">独立レビュー {limits.round}回</span>稼働 {limits.activeMinutes}分 / 予算 {limits.budgetMinutes}分（待機と中断は含みません）
       </p>
       <p className="break-words text-[10.5px] text-muted-foreground" data-testid="release-fix-internal-assignee">
         担当: {internal.assignee.name ? `${internal.assignee.name}${internal.assignee.leaseActive ? "" : "（応答なし）"}` : "なし"}
@@ -1076,7 +1075,7 @@ export function ReleaseFixSummary({
         extraAction
       ) : hideFixEntry ? null : primaryAsSecondary ? (
         <details className="text-xs" data-testid="release-fix-primary-secondary">
-          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">その他の操作（修正を1世代ずつ手で進める）</summary>
+          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">その他の操作（修正を1回ずつ手で進める）</summary>
           <div className="mt-1.5">
             <ReleaseFixPrimaryAction state={state} />
           </div>
@@ -1132,7 +1131,7 @@ export function ReleaseContentsList({
             {contents.added.map((pr) => (
               <li key={pr.number} className="flex min-w-0 gap-1.5">
                 <span className="shrink-0 rounded bg-sky-100 px-1 text-[10.5px] text-sky-900 dark:bg-sky-950 dark:text-sky-300">
-                  {pr.importedRevision !== undefined ? `取り込みで追加（revision ${pr.importedRevision}）` : "今回の修正で追加"}
+                  {pr.importedRevision !== undefined ? `取り込みで追加（更新${pr.importedRevision}）` : "今回の修正で追加"}
                 </span>
                 <span className="min-w-0 break-words">
                   <ExtLink href={prUrl(pr.number)}>#{pr.number}</ExtLink> {pr.title}
@@ -1205,7 +1204,7 @@ export function ReleaseFixHistory({ state }: { state: ReleaseFixOverviewState })
             <li key={item.id} className="flex flex-col rounded bg-muted/40 px-2 py-1" data-testid="release-fix-series">
               <span className="font-medium">{item.statusLabel}</span>
               <span className="break-words text-muted-foreground">
-                {item.itemTitles.slice(0, 3).join(" / ")}
+                {item.itemTitles.slice(0, 3).join("、")}
                 {item.itemTitles.length > 3 ? ` ほか${item.itemTitles.length - 3}件` : ""}
               </span>
             </li>
@@ -1219,7 +1218,7 @@ export function ReleaseFixHistory({ state }: { state: ReleaseFixOverviewState })
             <li key={item.id} className="flex flex-col gap-1 rounded bg-muted/40 px-2 py-1.5">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="text-muted-foreground">
-                  世代 {item.generation} · 元のリリースPR #{item.releasePrNumber}
+                  <span className="mr-3">{item.generation}回目の修正</span>元のリリースPR #{item.releasePrNumber}
                 </span>
                 <ExtLink href={issueUrl(repositoryFullName, item.issueNumber, "issues")}>修正Issue #{item.issueNumber}</ExtLink>
                 {item.fixPrNumber !== null && (
@@ -1246,8 +1245,8 @@ export function ReleaseFixHistory({ state }: { state: ReleaseFixOverviewState })
                 ))}
               </ol>
               <p className="font-mono text-[10.5px] text-muted-foreground">
-                起案時 main {shortSha(item.originBaseSha)} ← release {shortSha(item.originHeadSha)}
-                {item.successorHeadSha && ` ／ 反映後 main ${shortSha(item.successorBaseSha)} ← release ${shortSha(item.successorHeadSha)}`}
+                <span className="mr-3">起案時: 本番 {shortSha(item.originBaseSha)}、内容 {shortSha(item.originHeadSha)}</span>
+                {item.successorHeadSha && <span>反映後: 本番 {shortSha(item.successorBaseSha)}、内容 {shortSha(item.successorHeadSha)}</span>}
               </p>
               {item.stopReason && <p className="break-words text-muted-foreground">停止の理由: {item.stopReason}</p>}
             </li>

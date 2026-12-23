@@ -131,7 +131,7 @@ describe("resolveReleaseCandidateVerification", () => {
       aiReviewStage: { kind: "needs_check", autoReevaluated: true, items: ["findings", "ops"] },
     });
     expect(v.problem?.reasons[0]).toBe(
-      "全体レビュー: 自動再評価済み・対応／判断が必要（対応・判断が必要な指摘・運用作業（poller更新・再起動）の証跡待ち）",
+      "全体レビュー: 自動再評価済み・対応／判断が必要（対応・判断が必要な指摘、運用作業（常駐プログラム更新・再起動）の証跡待ち）",
     );
   });
 

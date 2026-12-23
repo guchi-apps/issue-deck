@@ -159,7 +159,7 @@ export function describeReviewRerun(
   if (stage?.kind === "reevaluating" && stage.trigger === "ops") {
     return {
       kind: "wait",
-      lead: "DeskMiniのpollerが候補を含む版で動き出したため、運用状態に依存する項目を自動で再評価しています（開始待ちを含む）。確認済みの結果は再利用します。手動の操作は不要です。",
+      lead: "DeskMiniの常駐プログラムが候補を含む版で動き出したため、運用状態に依存する項目を自動で再評価しています（開始待ちを含む）。確認済みの結果は再利用します。手動の操作は不要です。",
       buttonLabel: "全体レビューを再実行（自動再評価中）",
       prerequisites,
       ops,

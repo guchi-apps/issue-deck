@@ -32,7 +32,7 @@ export function DispatchReleaseSection({
   return (
     <div className="mt-2 rounded-md border p-2">
       <p className="mb-1 text-[11px] text-muted-foreground">
-        ホスト以外の本番リリース {offHost.length + orphanRows.length}
+        ホスト以外の本番公開 {offHost.length + orphanRows.length}
       </p>
       <ul className="flex flex-col gap-1">
         {offHost.map((release) => (
@@ -105,8 +105,8 @@ export function ReleaseJobRowItem({
           </span>
         </span>
         <span className="block break-words text-muted-foreground">
-          {showHost && `${formatDispatchHostName(row.host)}・`}
-          <span className="text-foreground">{row.assignee}</span>・{formatRelativeDate(row.since)}
+          {showHost && `${formatDispatchHostName(row.host)}　`}
+          <span className="text-foreground">{row.assignee}</span><span className="ml-3">{formatRelativeDate(row.since)}</span>
         </span>
       </span>
     </li>

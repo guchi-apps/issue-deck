@@ -118,9 +118,9 @@ const BRANCH_VIEW_OPTIONS_NARROW: Option<BranchViewMode>[] = [
 function describeRepositorySettings(repository: ConnectedRepository): string {
   if (repository.hidden) return "全体から非表示（他の設定は保持しています）";
   const mode = repository.branchViewMode ?? "always";
-  return `全体に表示 ・ Issue作成: ${
+  return `全体に表示、Issue作成: ${
     repository.excludedFromIssueCreation ? "除外" : "候補"
-  } ・ ブランチ画面: ${BRANCH_VIEW_MODE_LABELS[mode]}`;
+  }、ブランチ画面: ${BRANCH_VIEW_MODE_LABELS[mode]}`;
 }
 
 function RepositoryBadges({ repository }: { repository: ConnectedRepository }) {
@@ -273,7 +273,7 @@ export function RepositoryVisibilitySection({
           {summary.total}件中<span className="font-medium">{summary.visible}件</span>を表示中
           {branchHiddenCount > 0 && (
             <span className="text-xs text-muted-foreground">
-              {` ・ ブランチ画面で省く設定: ${branchHiddenCount}件`}
+              <span className="ml-3">ブランチ画面で省く設定: {branchHiddenCount}件</span>
             </span>
           )}
         </span>

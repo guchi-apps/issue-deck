@@ -445,7 +445,11 @@ function HeadLine({ head, extra }: { head: SectionHead; extra?: ReactNode }) {
       {head.detail && <span className="min-w-0">{head.detail}</span>}
       {extra}
       {head.meta.length > 0 && (
-        <span className="text-[11px] text-muted-foreground tabular-nums">{head.meta.join(" ・ ")}</span>
+        <span className="flex flex-wrap gap-x-3 text-[11px] text-muted-foreground tabular-nums">
+          {head.meta.map((item) => (
+            <span key={item}>{item}</span>
+          ))}
+        </span>
       )}
       {head.history && (
         <span
@@ -642,7 +646,7 @@ function ReviewRerunPanel({
       <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-0.5">
         <dt className="text-muted-foreground">対象</dt>
         <dd className="font-mono">
-          main {shortSha(target.baseSha)} ← release {shortSha(target.headSha)}
+          <span className="mr-3">本番の現在 {shortSha(target.baseSha)}</span>公開する内容 {shortSha(target.headSha)}
         </dd>
         {view.prerequisites.map((p) => (
           <Fragment key={p.label}>
@@ -756,7 +760,7 @@ function AiReviewSection({
         ? {
             ...baseHead,
             label: describeReviewStageLabel(stage),
-            detail: stage.items.map((item) => REVIEW_OPEN_ITEM_LABEL[item]).join("・") || baseHead.detail,
+            detail: stage.items.map((item) => REVIEW_OPEN_ITEM_LABEL[item]).join("、") || baseHead.detail,
           }
         : null;
   const head: SectionHead = stageHead
@@ -817,14 +821,14 @@ function AiReviewSection({
   ];
   const decisionText = decisions
     ? decisions.cleared
-      ? "・すべて判断済み（修正しない）"
+      ? "、すべて判断済み（修正しない）"
       : decisions.counts.undecidedBlocking > 0
-        ? `・未判断 ${decisions.counts.undecidedBlocking}件`
+        ? `、未判断 ${decisions.counts.undecidedBlocking}件`
         : ""
     : "";
   const findingsText = finished
     ? section.findings.length > 0
-      ? `指摘 ${section.findings.length}件（重大 ${counts.high}・中 ${counts.medium}・軽微 ${counts.low}）${decisionText}`
+      ? `指摘 ${section.findings.length}件（重大 ${counts.high}、中 ${counts.medium}、軽微 ${counts.low}）${decisionText}`
       : section.state === "failed" || compact
         ? null
         : "指摘なし"
@@ -968,7 +972,7 @@ function AiReviewSection({
                   <>
                     <dt className="text-muted-foreground">対象</dt>
                     <dd className="font-mono">
-                      main {shortSha(target.baseSha)} ← release {shortSha(target.headSha)}
+                      <span className="mr-3">本番の現在 {shortSha(target.baseSha)}</span>公開する内容 {shortSha(target.headSha)}
                     </dd>
                   </>
                 )}
@@ -991,7 +995,7 @@ function AiReviewSection({
             <details className="text-muted-foreground" data-testid="review-previous-run">
               <summary className="cursor-pointer">前回の結果（履歴・現在の結果ではありません）</summary>
               <p className="mt-0.5 break-words">
-                {clock(section.previousRun.at)}・
+                {clock(section.previousRun.at)}、
                 {section.previousRun.unverifiedScope ? `未確認範囲あり（${section.previousRun.unverifiedScope}）` : section.previousRun.state}
               </p>
             </details>
@@ -1033,7 +1037,11 @@ function AiReviewSection({
                     </span>
                   )}
                   {findingTags(finding).length > 0 && (
-                    <span className="ml-2 text-[11px] text-muted-foreground">{findingTags(finding).join(" · ")}</span>
+                    <span className="ml-2 text-[11px] text-muted-foreground">
+                      {findingTags(finding).map((tag) => (
+                        <span key={tag} className="mr-2">{tag}</span>
+                      ))}
+                    </span>
                   )}
                   {finding.detail && <p className="whitespace-pre-wrap text-muted-foreground">{finding.detail}</p>}
                   {finding.blockingReason && <p className="whitespace-pre-wrap">止める理由: {finding.blockingReason}</p>}
@@ -1206,7 +1214,7 @@ function ReviewContractPanel({
       </div>
       {review.legacy && (
         <p className="text-amber-700 dark:text-amber-400">
-          項目別の確認記録がありません（旧ランナーの結果）。DeskMiniのpollerを更新して再実行すると、確認項目ごとの結果が残ります。
+          項目別の確認記録がありません（古い実行先の結果）。DeskMiniの常駐プログラムを更新して再実行すると、確認項目ごとの結果が残ります。
         </p>
       )}
       {review.fullReviewReason && <p className="text-muted-foreground">対象全体を確認: {review.fullReviewReason}</p>}
@@ -1215,7 +1223,7 @@ function ReviewContractPanel({
           {review.previous && (
             <>
               <dt className="text-muted-foreground">前回の対象</dt>
-              <dd className="font-mono">PR #{review.previous.prNumber} · {shortSha(review.previous.headSha)}</dd>
+              <dd className="font-mono">PR #{review.previous.prNumber}<span className="ml-3">{shortSha(review.previous.headSha)}</span></dd>
             </>
           )}
           {review.fixDiffFileCount !== null && (
@@ -1335,7 +1343,7 @@ function IntegrationSection({
             <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-0.5">
               <dt className="text-muted-foreground">対象</dt>
               <dd className="font-mono">
-                main {shortSha(target.baseSha)} ← release {shortSha(target.headSha)}
+                <span className="mr-3">本番の現在 {shortSha(target.baseSha)}</span>公開する内容 {shortSha(target.headSha)}
               </dd>
               {progress?.host && (
                 <>
@@ -1540,7 +1548,7 @@ function IndividualReviewSection({
   const reason =
     reasons
       .filter(([numbers]) => numbers.length > 0)
-      .map(([numbers, phrase]) => `${numbers.slice(0, 4).join("・")}${numbers.length > 4 ? `ほか${numbers.length - 4}件` : ""}${phrase}`)
+      .map(([numbers, phrase]) => `${numbers.slice(0, 4).join("、")}${numbers.length > 4 ? `ほか${numbers.length - 4}件` : ""}${phrase}`)
       .join("、") || null;
   const pills: { kind: ReviewVerdictKind; tone: Tone; count: number }[] = [
     { kind: "changes-requested", tone: "bad", count: tally.changesRequested },
@@ -1558,7 +1566,7 @@ function IndividualReviewSection({
         <>
           <span>
             <span className="font-semibold tabular-nums">PR {reviewable.length}件</span>
-            {bumps > 0 && <span className="text-[11px] text-muted-foreground">（＋バンプ{bumps}）</span>}
+            {bumps > 0 && <span className="text-[11px] text-muted-foreground">（＋版番号更新{bumps}）</span>}
           </span>
           {pills
             .filter((p) => p.count > 0)
@@ -1603,14 +1611,14 @@ export function describeReviewCoverage(section: Pick<ReleaseVerificationSection,
     coverage.unreviewed > 0 ? `未確認 ${coverage.unreviewed}` : null,
     coverage.unreadable > 0 ? `取得不能 ${coverage.unreadable}` : null,
   ].filter((v): v is string => v !== null);
-  const batches = coverage.batches > 1 ? `・${coverage.batches}バッチ` : "";
-  const pending = coverage.pendingBatches > 0 ? `・残り${coverage.pendingBatches}バッチ` : "";
+  const batches = coverage.batches > 1 ? `、${coverage.batches}バッチ` : "";
+  const pending = coverage.pendingBatches > 0 ? `、残り${coverage.pendingBatches}バッチ` : "";
   // 同じ対象の保存済みの結果を使い回した数（#4767）。「確認済みは再利用」の説明と実際を揃える
   const reused =
     (coverage.reusedBatches ?? 0) > 0
-      ? `・再利用${coverage.reusedBatches}／再確認${coverage.rerunBatches ?? 0}バッチ${coverage.integrationReused ? "（相互作用の確認も再利用）" : ""}`
+      ? `、再利用${coverage.reusedBatches}バッチ、再確認${coverage.rerunBatches ?? 0}バッチ${coverage.integrationReused ? "（相互作用の確認も再利用）" : ""}`
       : "";
-  return `確認済み ${reviewedFiles} / ${totalFiles} ファイル${rest.length > 0 ? `（${rest.join("・")}）` : ""}${batches}${pending}${reused}`;
+  return `確認済み ${reviewedFiles} / ${totalFiles} ファイル${rest.length > 0 ? `（${rest.join("、")}）` : ""}${batches}${pending}${reused}`;
 }
 
 export function ReleaseReviewSections({
@@ -1707,7 +1715,7 @@ export function ReleaseReviewSections({
         <span className="text-xs font-semibold">リリースの検証</span>
         {verification && (
           <span className="font-mono text-[10.5px] text-muted-foreground">
-            main {shortSha(verification.target.baseSha)} ← release {shortSha(verification.target.headSha)}
+            <span className="mr-3">本番の現在 {shortSha(verification.target.baseSha)}</span>公開する内容 {shortSha(verification.target.headSha)}
           </span>
         )}
         {onReload && (
@@ -1717,7 +1725,7 @@ export function ReleaseReviewSections({
             className="ml-auto inline-flex items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <RotateCcw aria-hidden className="size-3" />
-            更新
+            再読み込み
           </button>
         )}
       </div>
@@ -2017,7 +2025,7 @@ export function ReleaseVerificationBrief({
           className="ml-auto inline-flex items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <RotateCcw aria-hidden className="size-3" />
-          更新
+          再読み込み
         </button>
       </div>
       {verification ? (

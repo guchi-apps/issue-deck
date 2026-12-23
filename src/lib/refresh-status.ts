@@ -60,11 +60,11 @@ export function describeRefreshStatus({
   const tone: RefreshTone =
     elapsedMs > pollIntervalMs * STALE_INTERVAL_FACTOR ? "warn" : "normal";
 
-  if (elapsedSeconds < 1) return { label: `たった今更新・${interval}`, tone };
-  if (elapsedSeconds < 60) return { label: `${elapsedSeconds}秒前に更新・${interval}`, tone };
+  if (elapsedSeconds < 1) return { label: `たった今更新（${interval}）`, tone };
+  if (elapsedSeconds < 60) return { label: `${elapsedSeconds}秒前に更新（${interval}）`, tone };
 
   const elapsedMinutes = Math.floor(elapsedSeconds / 60);
-  if (elapsedMinutes < 60) return { label: `${elapsedMinutes}分前に更新・${interval}`, tone };
+  if (elapsedMinutes < 60) return { label: `${elapsedMinutes}分前に更新（${interval}）`, tone };
 
-  return { label: `${Math.floor(elapsedMinutes / 60)}時間前に更新・${interval}`, tone };
+  return { label: `${Math.floor(elapsedMinutes / 60)}時間前に更新（${interval}）`, tone };
 }

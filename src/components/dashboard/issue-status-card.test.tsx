@@ -272,7 +272,7 @@ describe("IssueStatusCard", () => {
       renderCard({ dispatchJob: makeLaunchJob(), issueSession: makeSession() });
 
       expect(screen.queryByText(/DeskMiniで起動しました/)).toBeNull();
-      expect(screen.getByText(/DeskMini・実行中/)).not.toBeNull();
+      expect(screen.getByText(/DeskMini.*実行中/)).not.toBeNull();
     });
 
     it("順番待ちのあいだは起動の行をそのまま出す", () => {

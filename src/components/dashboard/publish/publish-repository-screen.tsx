@@ -137,7 +137,7 @@ function Details({ publication }: { publication: PublicationView }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] font-semibold">
-            {checks.length > 0 ? "点検結果・" : ""}出来事の履歴
+            {checks.length > 0 ? "点検結果と" : ""}出来事の履歴
             {events.length > 0 && `（${events.length >= EVENT_LIMIT ? "直近" : ""}${events.length}件）`}
           </span>
           {latest && (
@@ -322,7 +322,7 @@ function ActivePublication({
         {publication.version && <span className="font-semibold text-foreground">v{publication.version}</span>}
         <span>
           {publication.branch}
-          {publication.pullRequestNumber !== null && `・PR #${publication.pullRequestNumber}`}
+          {publication.pullRequestNumber !== null && `（PR #${publication.pullRequestNumber}）`}
         </span>
         {publication.bumpKind && <span>版: {PUBLISH_BUMP_LABELS[publication.bumpKind]}</span>}
         {publication.kind === "hotfix" && (
@@ -360,8 +360,8 @@ function ActivePublication({
       {publication.question && <PublishQuestionForm key={publication.question.id} question={publication.question} flow={flow} />}
       {(publication.fix.rounds > 0 || publication.fix.costUsd > 0) && (
         <p className="text-muted-foreground">
-          自動修正 {publication.fix.rounds}/{publication.fix.maxRounds}回・費用 ${publication.fix.costUsd.toFixed(2)}／$
-          {publication.fix.costLimitUsd}
+          <span className="mr-3">自動修正 {publication.fix.rounds}/{publication.fix.maxRounds}回</span>
+          <span>費用 ${publication.fix.costUsd.toFixed(2)}（上限 ${publication.fix.costLimitUsd}）</span>
         </p>
       )}
       {publication.tasks.length > 0 && <Tasks publication={publication} repositoryFullName={repositoryFullName} />}
@@ -432,7 +432,7 @@ function TasksWaitingNotice({ publication }: { publication: PublicationView }) {
     <p role="status" className="flex items-start gap-1.5 font-semibold text-amber-800 dark:text-amber-300" data-testid="publish-tasks-waiting">
       <UserRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       起票した作業があなたの対応を待っています（
-      {waiting.map((task) => `#${task.issueNumber} ${task.state?.label}`).join("・")}）
+      {waiting.map((task) => `#${task.issueNumber} ${task.state?.label}`).join("、")}）
     </p>
   );
 }
@@ -558,7 +558,7 @@ function LastPublication({
       {done && <StepBar steps={buildPublishJourney(publication).steps} ariaLabel="公開の工程" testId="publish-steps" />}
       <p className="text-muted-foreground">
         {publication.finishedAt && formatMonthDayTime(publication.finishedAt)}
-        {done ? "・本番反映を確認済み" : publication.reason ? `・${publication.reason.split("\n")[0]}` : ""}
+        {done ? "（本番反映を確認済み）" : publication.reason ? `（${publication.reason.split("\n")[0]}）` : ""}
       </p>
       {done && pulls.length > 0 && (
         <details>
@@ -724,7 +724,7 @@ export function PublishRepositoryScreen({
               : pendingFailed
                 ? "本番の版を取得できません"
                 : "本番の版を読み込み中"}
-          {!active && pendingChanges !== null && `・未公開の変更 ${pendingCount}件`}
+          {!active && pendingChanges !== null && `、未公開の変更 ${pendingCount}件`}
         </span>
       </div>
 

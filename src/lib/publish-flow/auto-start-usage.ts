@@ -62,7 +62,7 @@ export function describeAutoPublishUsageBlock(
       else if (used >= limit) reasons.push(`${name}の${WINDOW_NAMES[window.kind]}が使用率${Math.floor(used)}%（上限${limit}%）`);
     }
   }
-  return reasons.length > 0 ? reasons.join("・") : null;
+  return reasons.length > 0 ? reasons.join("、") : null;
 }
 
 /**

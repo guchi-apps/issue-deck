@@ -63,7 +63,7 @@ describe("ParentRunSection", () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ run, plan: null }) })));
     render(<ParentRunSection repositoryFullName={R} issueNumber={100} hosts={[]} />);
     await waitFor(() => expect(screen.getByTestId("parent-run-section")).toBeTruthy());
-    expect(screen.getByTestId("parent-run-summary").textContent).toContain("完了2件／実行中1件／待機2件");
+    expect(screen.getByTestId("parent-run-summary").textContent).toContain("完了2件実行中1件待機2件");
     expect(screen.getByTestId("parent-run-attention").textContent).toContain("起動ジョブがFAILEDで終わりました");
     expect(screen.getByText("#3の対応が済むまで進めません")).toBeTruthy();
     expect(screen.getByRole("button", { name: "新規起動を一時停止" })).toBeTruthy();

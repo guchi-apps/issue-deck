@@ -254,14 +254,14 @@ export function describeDispatchHostCheckout(
 
   // 遅れの状態に添える。**遅れ0でも消えない**——チェックアウトが追い付いた瞬間に
   // 「最新」へ戻って気付けなくなる、というのが#2815で起きたことそのもの
-  const restartSuffix = restartPending ? "・再起動待ち" : "";
+  const restartSuffix = restartPending ? "、再起動待ち" : "";
 
   if (checkout.behindCount === null) {
     // fetchできていない。**「遅れていない」とは言えない**ので、遅れ0と同じ顔にはしない
     return {
       version,
       status: `遅れ不明${restartSuffix}`,
-      detail: details.join("・") || null,
+      detail: details.join("、") || null,
       tone: "warn",
     };
   }
@@ -270,7 +270,7 @@ export function describeDispatchHostCheckout(
   if (checkout.fetchedAt && now.getTime() - new Date(checkout.fetchedAt).getTime() > STALE_FETCH_MS) {
     details.push(`${formatRelativeDate(checkout.fetchedAt, now.getTime())}時点`);
   }
-  const detail = details.join("・") || null;
+  const detail = details.join("、") || null;
 
   if (checkout.behindCount === 0) {
     // **チェックアウトが追い付いていても、走っているのが古ければ「最新」とは言わない**（#2815）。

@@ -250,6 +250,6 @@ export function describeUsedPorts(
 ): string {
   const inRange = [...used].filter((port) => port >= range.from && port <= range.to).sort((a, b) => a - b);
   if (inRange.length === 0) return `${range.from}〜${range.to}に使用中のポートはありません`;
-  if (inRange.length <= limit) return `使用中: ${inRange.join("・")}`;
-  return `使用中: ${inRange.slice(0, limit).join("・")} ほか${inRange.length - limit}件`;
+  if (inRange.length <= limit) return `使用中: ${inRange.join("、")}`;
+  return `使用中: ${inRange.slice(0, limit).join("、")} ほか${inRange.length - limit}件`;
 }

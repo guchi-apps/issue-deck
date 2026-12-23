@@ -196,7 +196,7 @@ export function AutoPublishSettingsField() {
         </p>
       </fieldset>
       <p className="text-xs text-muted-foreground">
-        「公開を進める」はPR本文の印（<code>issue-deck-publish:now</code>／<code>batch</code>）、無ければ対応Issueの種別ラベル
+        「公開を進める」はPR本文の印（<code>issue-deck-publish:now</code>または<code>batch</code>）、無ければ対応Issueの種別ラベル
         （機能追加・改善・性能・アクセシビリティ・セキュリティ）で決めます。不具合修正やドキュメントなどはまとめて公開に回り、
         件数か待ち時間の条件で公開します。
       </p>

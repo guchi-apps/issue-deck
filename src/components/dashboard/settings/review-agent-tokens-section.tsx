@@ -53,7 +53,7 @@ function RepositoryPicker({ options, selected, onChange, original }: { options: 
       </div>
       <p className="text-xs text-muted-foreground">
         選択 {selected.length}件（最大{MAX_REPOSITORIES}件）
-        {original ? `（追加 +${added} ／ 削除 −${removed}）` : ""}
+        {original ? `（追加 +${added}、削除 −${removed}）` : ""}
       </p>
     </div>
   );
@@ -199,8 +199,10 @@ export function ReviewAgentTokensSection() {
                   </div>
                 </div>
                 <p className="break-all text-xs text-muted-foreground">
-                  {token.scopes.join("・")} ／ {token.repositories.join(", ")} ／ 期限 {formatDateTimeFull(token.expiresAt)}
-                  {token.lastUsedAt ? ` ／ 最終更新操作 ${formatDateTimeFull(token.lastUsedAt)}` : ""}
+                  <span className="mr-3">{token.scopes.join(", ")}</span>
+                  <span className="mr-3">{token.repositories.join(", ")}</span>
+                  <span className="mr-3">期限 {formatDateTimeFull(token.expiresAt)}</span>
+                  {token.lastUsedAt ? <span>最終更新操作 {formatDateTimeFull(token.lastUsedAt)}</span> : null}
                 </p>
                 {editingId === token.id && (
                   <div className="mt-1 flex flex-col gap-2 border-y border-primary/50 py-2">

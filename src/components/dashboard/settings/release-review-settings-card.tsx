@@ -222,5 +222,5 @@ export function ReleaseReviewSettingsCard() {
 function describeEffective(values: Values | null, hosts: ReleaseReviewHostStatus[]): string {
   if (!values) return "";
   const { verify, review } = describeReleaseReviewEffectiveHosts({ hosts, setting: values, agent: values.effectiveAgent });
-  return `統合検証 → ${verify}／全体レビュー → ${review}／全体レビューのモデル ${values.effectiveAssignee}`;
+  return `統合検証 → ${verify}、全体レビュー → ${review}、全体レビューのモデル ${values.effectiveAssignee}`;
 }

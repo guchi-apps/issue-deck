@@ -269,7 +269,7 @@ export function SessionDetail({
   const openTarget = buildSessionOpenTarget(session);
   const resumeCommand = openTarget?.kind === "codex" ? buildCodexResumeCommand(openTarget.threadId) : null;
   const modelLabel =
-    session.models.length > 0 ? session.models.map(sessionUsageModelLabel).join("・") : null;
+    session.models.length > 0 ? session.models.map(sessionUsageModelLabel).join("、") : null;
   const host = dispatch.hosts.find((candidate) => candidate.name === session.host) ?? null;
   const stashRejection = resolveSessionControlRejection({ host, session, kind: "INSTRUCTION", stashInput: true, hasActiveControlJob: false });
   const hasActiveControlJob = controlJob !== null && isActiveDispatchJobStatus(controlJob.status);
@@ -343,7 +343,7 @@ export function SessionDetail({
         >
           <DialogHeader className="gap-1.5 border-b px-4 py-3 pr-12 sm:px-5">
             <p className="text-xs text-muted-foreground">
-              {session.repositoryFullName} ・ #{session.issueNumber}
+              {session.repositoryFullName} #{session.issueNumber}
             </p>
             <DialogTitle className="break-words text-base leading-snug">
               {session.issueTitle ?? `Issue #${session.issueNumber}`}

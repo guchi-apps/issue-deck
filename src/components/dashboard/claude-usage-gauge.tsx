@@ -117,7 +117,7 @@ function Gauge({ value, text }: { value: GaugeValue | null; text: string }) {
 
 function describe(label: string, value: GaugeValue | null): string {
   if (!value) return `${label} 未取得`;
-  const elapsed = value.elapsed === null ? "" : `・経過${Math.round(value.elapsed)}%`;
+  const elapsed = value.elapsed === null ? "" : `、経過${Math.round(value.elapsed)}%`;
   return `${label} 使用${Math.round(value.used)}%${elapsed}`;
 }
 

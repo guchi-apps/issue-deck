@@ -228,5 +228,5 @@ export function formatCheckUserListCount(
   const parts = [`${actionable}件`];
   if (runningCount > 0) parts.push(`実行中${runningCount}件`);
   if (snoozedCount > 0) parts.push(`保留中${snoozedCount}件`);
-  return parts.join("・");
+  return parts.join("、");
 }

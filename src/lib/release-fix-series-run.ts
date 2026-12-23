@@ -480,8 +480,8 @@ async function notifyStop(
     const onCandidate = audience === "candidate";
     const target = onCandidate ? (row.successorPrNumber ?? row.releasePrNumber) : row.issueNumber;
     const lead = onCandidate
-      ? `修正Issue #${row.issueNumber} の修正系列が、このリリース候補の確認待ちで「${RELEASE_FIX_STATUS_LABEL[status]}」になりました。修正Issue側での対応は不要です。`
-      : `リリース候補 #${row.releasePrNumber} の修正系列が「${RELEASE_FIX_STATUS_LABEL[status]}」になりました。`;
+      ? `修正Issue #${row.issueNumber} の自動修正が、このリリース候補の確認待ちで「${RELEASE_FIX_STATUS_LABEL[status]}」になりました。修正Issue側での対応は不要です。`
+      : `リリース候補 #${row.releasePrNumber} の自動修正が「${RELEASE_FIX_STATUS_LABEL[status]}」になりました。`;
     const body = `${lead}\n\n${reason}\n\n${STOP_COMMENT_MARKER}`;
     await createComment(ctx.owner, ctx.repo, target, ctx.token, { body }).catch(() => undefined);
     // 利用者の手が要る止まり方だけ、修正Issueへ札を付ける（Push通知が鳴る）
@@ -900,7 +900,7 @@ async function sweepGroup(repositoryFullName: string, releasePrNumber: number, r
       token,
       releasePr: frozen,
       candidate,
-      extraComment: `修正Issue（${issues}）の修正PRがdevelopへ取り込まれたため、issue-deckの修正系列（#4317）が自動で作り直しました。`,
+      extraComment: `修正Issue（${issues}）の修正PRがdevelopへ取り込まれたため、issue-deckの自動修正（#4317）が自動で作り直しました。`,
       onClosed: () => {
         closed = true;
       },
@@ -999,14 +999,14 @@ async function sweepSuccessor(row: ReleaseFixSeries, hostName: string | null): P
       "superseded",
       successor.merged
         ? "修正を取り込んだリリースはすでに本番へマージされました"
-        : "修正を取り込んだリリースが取り消された、または別の候補へ置き換えられました。この系列の追跡を終了します",
+        : "修正を取り込んだリリースが取り消された、または別の候補へ置き換えられました。この自動対応の追跡を終了します",
     );
   }
   if (!successor.base) return 0;
   const current = { baseSha: successor.base.sha, headSha: successor.head.sha };
   // 利用者が候補をさらに作り直した場合は、そのSHAへ追従せず系列を終える（旧SHAの結果を流用しない）
   if (current.headSha !== row.successorHeadSha) {
-    return stopRows(access, [row.id], "superseded", "修正を取り込んだリリースが更新されたため、この系列の追跡を終了します。新しい候補は検証をやり直しています");
+    return stopRows(access, [row.id], "superseded", "修正を取り込んだリリースが更新されたため、この自動対応の追跡を終了します。新しい候補は検証をやり直しています");
   }
   const summary = await loadReleaseVerificationSummary(row.repositoryFullName, row.successorPrNumber, current);
   const read = (state: string): "passed" | "failed" | "needs_check" | "pending" | "not_applicable" => {
@@ -1055,7 +1055,7 @@ async function resumeAppliedRcImport(ctx: SweepContext, row: ReleaseFixSeries): 
   if (moved.count === 0) return 0;
   await resolveStopLabels(ctx, row.issueNumber);
   await createComment(ctx.owner, ctx.repo, row.issueNumber, ctx.token, {
-    body: `リリース候補 #${row.releasePrNumber} への修正PRの取り込みを確認できました（\`${rcRevision.headSha.slice(0, 12)}\`）。修正系列を「${RELEASE_FIX_STATUS_LABEL.reverifying}」へ戻し、新しいSHAで統合検証と全体レビューをやり直します。\n\n${STOP_COMMENT_MARKER}`,
+    body: `リリース候補 #${row.releasePrNumber} への修正PRの取り込みを確認できました（\`${rcRevision.headSha.slice(0, 12)}\`）。自動修正を「${RELEASE_FIX_STATUS_LABEL.reverifying}」へ戻し、新しいSHAで統合検証と全体レビューをやり直します。\n\n${STOP_COMMENT_MARKER}`,
   }).catch(() => undefined);
   return 1;
 }
@@ -1109,7 +1109,7 @@ export async function recoverRcFixSeries(input: {
     if (frozen.head.sha !== row.originHeadSha) {
       result.blocked.push({
         issueNumber: row.issueNumber,
-        reason: `候補ブランチ（${frozen.head.sha.slice(0, 7)}）が、この修正系列の起点（${row.originHeadSha.slice(0, 7)}）から記録に無い変更で進んでいます。候補を取り消して作り直してください`,
+        reason: `候補ブランチ（${frozen.head.sha.slice(0, 7)}）が、この自動修正の起点（${row.originHeadSha.slice(0, 7)}）から記録に無い変更で進んでいます。候補を取り消して作り直してください`,
       });
       continue;
     }
@@ -1178,7 +1178,7 @@ export async function closeFixSeriesForCancelledCandidate(input: {
   });
   if (rows.length === 0) return 0;
   const access = await repositoryToken(input.repositoryFullName);
-  const reason = `リリース候補 ${input.candidateLabel} を取り消したため、この修正系列を終了しました`;
+  const reason = `リリース候補 ${input.candidateLabel} を取り消したため、この自動修正を終了しました`;
   let closed = 0;
   for (const row of rows) {
     const moved = await db.releaseFixSeries.updateMany({
@@ -1190,7 +1190,7 @@ export async function closeFixSeriesForCancelledCandidate(input: {
     if (!access) continue;
     if (row.status === "stopped" || row.status === "awaiting_decision") await resolveStopLabels(access, row.issueNumber);
     await createComment(access.owner, access.repo, row.issueNumber, access.token, {
-      body: `リリース候補 ${input.candidateLabel} を取り消したため、この修正系列は終了しました。このIssueでの対応は不要です。\n\n${STOP_COMMENT_MARKER}`,
+      body: `リリース候補 ${input.candidateLabel} を取り消したため、この自動修正は終了しました。このIssueでの対応は不要です。\n\n${STOP_COMMENT_MARKER}`,
     }).catch(() => undefined);
   }
   return closed;
@@ -1279,7 +1279,7 @@ async function continueAfterReverification(
     headSha: current.headSha,
   });
   if (result.outcome === "blocked") {
-    return stopRows(ctx, [row.id], "stopped", `${result.message}。リリース画面の修正系列から、原因を整理したうえで手動で修正Issueを起案できます`);
+    return stopRows(ctx, [row.id], "stopped", `${result.message}。リリース画面の自動修正から、原因を整理したうえで手動で修正Issueを起案できます`);
   }
   if (result.outcome === "execution_failure") return 0;
   if (result.outcome === "no_items") {
@@ -1395,7 +1395,7 @@ export async function runReleaseFixSweep(options: { hostName?: string | null } =
 }
 
 const STOPPED_BY_USER_REASON =
-  "ユーザーがこの修正系列を止めました（#5864）。この修正の候補への取り込み・候補の更新は行いません。" +
+  "ユーザーがこの自動修正を止めました（#5864）。この修正の候補への取り込み・候補の更新は行いません。" +
   "実行中のセッションは止まらず、developへ取り込み済みの修正PRはそのまま残ります。不要なら修正Issueを閉じてください";
 
 /**

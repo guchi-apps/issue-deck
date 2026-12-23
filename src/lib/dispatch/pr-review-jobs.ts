@@ -147,7 +147,7 @@ export async function requestPrReviewJob(params: {
     return {
       ok: false,
       rejection: "no_host",
-      message: `${target.repositoryFullName}のPRレビュー（${target.agent}）を実行できるDeskMiniがありません（オフライン・pollerが未対応・リポジトリ未登録のいずれか）。`,
+      message: `${target.repositoryFullName}のPRレビュー（${target.agent}）を実行できるDeskMiniがありません（オフライン・常駐プログラムが未対応・リポジトリ未登録のいずれか）。`,
     };
   }
 
@@ -165,7 +165,7 @@ export async function requestPrReviewJob(params: {
       status: "CANCELED",
       activeKey: null,
       finishedAt: now,
-      message: `新しいHEAD（${target.headSha.slice(0, 7)}）が積まれたため取り消しました。`,
+      message: `新しいコミット（${target.headSha.slice(0, 7)}）が積まれたため取り消しました。`,
     },
   });
 

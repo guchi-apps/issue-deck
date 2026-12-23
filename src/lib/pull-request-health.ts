@@ -281,7 +281,7 @@ export function resolvePullRequestHealth(pullRequest: HealthSource): PullRequest
     const breakdown = rows.map((entry) => entry.row);
     const worst = rows.reduce((a, b) => (TONE_SEVERITY[b.row.tone] > TONE_SEVERITY[a.row.tone] ? b : a));
     const allOk = rows.every((entry) => entry.row.tone === "ok");
-    const names = rows.map((entry) => entry.row.agentLabel).join("・");
+    const names = rows.map((entry) => entry.row.agentLabel).join("、");
     const base = allOk
       ? makeSlot("review", {
           icon: "✓",
@@ -411,7 +411,7 @@ export function resolvePullRequestHealth(pullRequest: HealthSource): PullRequest
         icon: "✕",
         label: "競合あり",
         tone: "bad",
-        title: "baseブランチとコンフリクトしています。解消するまでマージできません。",
+        title: "マージ先ブランチとコンフリクトしています。解消するまでマージできません。",
         href: null,
         detail: "pull-request",
       });
@@ -421,7 +421,7 @@ export function resolvePullRequestHealth(pullRequest: HealthSource): PullRequest
         icon: "✓",
         label: "競合なし",
         tone: "ok",
-        title: "baseブランチとコンフリクトしていません。",
+        title: "マージ先ブランチとコンフリクトしていません。",
         href: null,
         detail: null,
       });

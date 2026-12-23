@@ -188,7 +188,7 @@ describe("PublishRepositoryScreen（#5715）", () => {
         titleOf={() => null}
       />,
     );
-    expect(screen.getByTestId("release-journey-owner").textContent).toBe("担当: あなた・承認");
+    expect(screen.getByTestId("release-journey-owner").textContent).toBe("担当: あなた、承認");
     fireEvent.click(screen.getByRole("button", { name: "確認して公開を続ける" }));
     expect(run).toHaveBeenCalledWith("confirm");
   });

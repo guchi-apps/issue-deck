@@ -171,7 +171,7 @@ export function NotificationContent({
                               {item.badgeLabel}
                             </span>
                             <span className="truncate">{item.repositoryFullName}</span>
-                            {item.since && <span>・{formatRelativeDate(item.since)}</span>}
+                            {item.since && <span className="ml-3">{formatRelativeDate(item.since)}</span>}
                           </span>
                         </span>
                       </button>

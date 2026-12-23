@@ -122,6 +122,6 @@ describe("describeReleaseMergePending（#2055）", () => {
   it("両方あるときはdevelop・mainの順で並べる", () => {
     expect(
       describeReleaseMergePending({ develop: 1, main: 2, total: 3, hasError: false, pullRequestIds: [] }),
-    ).toBe("developへマージ待ち1件・mainへマージ待ち2件");
+    ).toBe("developへマージ待ち1件、mainへマージ待ち2件");
   });
 });

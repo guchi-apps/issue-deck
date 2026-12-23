@@ -130,11 +130,11 @@ function describeCandidateChange(
 ): { headline: string; resumable: true; note: string } | { headline: string; resumable: false; block: string } {
   switch (state?.kind) {
     case "recorded": {
-      const prs = state.importedPrNumbers.length > 0 ? `（${state.importedPrNumbers.map((n) => `#${n}`).join("・")}を取り込み）` : "";
+      const prs = state.importedPrNumbers.length > 0 ? `（${state.importedPrNumbers.map((n) => `#${n}`).join("、")}を取り込み）` : "";
       return {
         headline: "候補が更新されました",
         resumable: true,
-        note: `自動公開を開始した後に、候補がrevision ${state.revision}${prs}へ更新されたため止めました。mainは進んでいません。再開すると、新しいrevisionの検証に合格したあと、追加された変更も含めて本番へ公開します。`,
+        note: `自動公開を開始した後に、候補が更新${state.revision}${prs}へ更新されたため止めました。mainは進んでいません。再開すると、新しい更新の検証に合格したあと、追加された変更も含めて本番へ公開します。`,
       };
     }
     case "importing":

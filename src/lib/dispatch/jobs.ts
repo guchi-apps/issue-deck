@@ -1752,7 +1752,7 @@ export async function enqueueSelfUpdateJob(params: {
     return {
       ok: false,
       rejection: "host_not_found",
-      message: `${params.hostName} はまだ申告していません。pollerが動いているか確認してください。`,
+      message: `${params.hostName} はまだ申告していません。常駐プログラムが動いているか確認してください。`,
     };
   }
   // **申告していないpollerへ配らない。** 未知の種別として`failed`で返ってくるだけで、
@@ -1761,7 +1761,7 @@ export async function enqueueSelfUpdateJob(params: {
     return {
       ok: false,
       rejection: "not_capable",
-      message: `${params.hostName} のpollerはチェックアウトの更新に対応していません。先に手元で更新してください。`,
+      message: `${params.hostName} の常駐プログラムはチェックアウトの更新に対応していません。先に手元で更新してください。`,
     };
   }
 

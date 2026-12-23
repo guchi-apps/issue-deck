@@ -138,7 +138,7 @@ describe("IssueSessionStatus", () => {
     );
 
     expect(screen.getByText("3時間前")).toBeTruthy();
-    expect(screen.getByText(/DeskMini・入力を待っています/)).toBeTruthy();
+    expect(screen.getByText(/DeskMini.*入力を待っています/)).toBeTruthy();
   });
 
   // #6031。走っていて報告が届いている間は時刻を出さない。途絶えたら気づけるように出す
@@ -149,7 +149,7 @@ describe("IssueSessionStatus", () => {
     render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
 
     expect(screen.queryByText(/たった今|最終報告/)).toBeNull();
-    expect(screen.getByText(/DeskMini・実行中/)).toBeTruthy();
+    expect(screen.getByText(/DeskMini.*実行中/)).toBeTruthy();
   });
 
   it("実行中でも最終報告が古ければ、最終報告の時刻を出す", () => {
@@ -242,7 +242,7 @@ describe("IssueSessionStatus", () => {
     expect(screen.getByText("Lintチェック中")).toBeTruthy();
     expect(screen.getByText("2分")).toBeTruthy();
     // 最後の`Stop`のあとにツールが走っているので「応答を終えています」にはしない（#2705）
-    expect(screen.getByText(/DeskMini・作業中/)).toBeTruthy();
+    expect(screen.getByText(/DeskMini.*作業中/)).toBeTruthy();
   });
 
   // モデルはセッション詳細の中に置き、カードには出さない（#6031）
@@ -412,7 +412,7 @@ describe("IssueSessionStatus のセッション操作", () => {
     openControls();
 
     expect(screen.getByRole("button", { name: "停止" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(/pollerがセッションの操作に対応していません/)).not.toBeNull();
+    expect(screen.getByText(/常駐プログラムがセッションの操作に対応していません/)).not.toBeNull();
   });
 
   // 終了したペインが残っているセッションは「閉じる」で片付けられる
@@ -499,7 +499,7 @@ describe("IssueSessionStatus のセッション操作", () => {
       render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
       const input = openForm();
       fireEvent.change(input, { target: { value: "  計画を承認します。  " } });
-      fireEvent.click(screen.getByRole("button", { name: "送信" }));
+      fireEvent.click(screen.getByRole("button", { name: "追加指示を送る" }));
 
       await waitFor(() =>
         expect(sendSessionControl).toHaveBeenCalledWith(
@@ -522,7 +522,7 @@ describe("IssueSessionStatus のセッション操作", () => {
       render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
       openForm();
 
-      expect(screen.getByRole("button", { name: "送信" }).hasAttribute("disabled")).toBe(true);
+      expect(screen.getByRole("button", { name: "追加指示を送る" }).hasAttribute("disabled")).toBe(true);
     });
 
     // 停止・終了に対応していても、内容のある文字列を送るのは別の実装
@@ -538,7 +538,7 @@ describe("IssueSessionStatus のセッション操作", () => {
       expect(
         screen.getByRole("button", { name: "追加指示" }).hasAttribute("disabled"),
       ).toBe(true);
-      expect(screen.getByText(/pollerが追加指示の送信に対応していません/)).not.toBeNull();
+      expect(screen.getByText(/常駐プログラムが追加指示の送信に対応していません/)).not.toBeNull();
       // 停止・終了はそのまま押せる（申告が独立している）
       expect(screen.getByRole("button", { name: "停止" }).hasAttribute("disabled")).toBe(false);
     });

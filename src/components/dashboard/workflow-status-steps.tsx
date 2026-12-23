@@ -428,7 +428,7 @@ export function WorkflowStepBadge({
   const queueLabel = queue ? describeIssueQueueState(queue) : null;
   // 実行先とセッションの様子は両方出す（例:「サブPC・入力待ち」）。どちらが欠けても意味が変わる
   const localSuffix =
-    [targetLabel, queueLabel ?? displaySessionLabel].filter(Boolean).join("・") || null;
+    [targetLabel, queueLabel ?? displaySessionLabel].filter(Boolean).join("、") || null;
   const suffix = simpleStep ?? (awaitingDispatch ? "起動待ち" : localSuffix);
   // セッションの様子（`displaySessionLabel`。活動中の「調査中(2分)」、待ちの「入力待ち」等）が
   // 分かっているときは、進捗Status（「計画検討中」）と実行先（「サブPC」）を省いてそれだけを
@@ -466,17 +466,17 @@ export function WorkflowStepBadge({
     <span
       title={`${step.projectStatus} ${step.label}${
         approvalPending
-          ? `（ユーザーの確認待ち${reason ? `・${CHECK_USER_REASON_TEXT[reason]}` : ""}）`
+          ? `（ユーザーの確認待ち${reason ? `、${CHECK_USER_REASON_TEXT[reason]}` : ""}）`
           : showQaAnswerPending
             ? "（Claudeの回答待ち）"
             : prProgress
-              ? `（PR #${prProgress.pullRequestNumber}・${prProgress.label}）`
+              ? `（PR #${prProgress.pullRequestNumber}、${prProgress.label}）`
               : awaitingDispatch
                 ? "（起動待ち。Statusは進んでいますがGitHub Actionsの実行がまだ紐づいていません）"
                 : localSuffix
                   ? `（${localSuffix}）`
                   : ""
-      }${queueWaitReason ? ` ${queueWaitReason}` : ""}・目安 ${progress.ratio}%`}
+      }${queueWaitReason ? ` ${queueWaitReason}` : ""}、目安 ${progress.ratio}%`}
       // 行の右端が溢れるより先に、添える字（「実装中（サブPC）」）が切り詰められるようにする
       // （#2516）。バーは円より22px幅を取るため、一覧カラムを最小幅（280px）まで詰めた
       // ときに`shrink-0`のままだと逃げ場が無くなる。バー・アイコン側は`shrink-0`のまま
@@ -635,7 +635,7 @@ export function WorkflowStatusSteps({
   const captionSuffix =
     [skippedIndex !== null ? SKIPPED_STEP_LABEL : null, targetLabel ? `${targetLabel}で実行中` : null]
       .filter(Boolean)
-      .join("・") || null;
+      .join("、") || null;
 
   return (
     <div>

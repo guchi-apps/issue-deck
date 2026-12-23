@@ -103,8 +103,10 @@ export function ReviewNoteControl({
               <p className="whitespace-pre-wrap break-words">{r.body}</p>
               {r.followUp && <p className="break-all text-muted-foreground">後続の対応先: {r.followUp}</p>}
               <p className="text-[10.5px] text-muted-foreground">
-                判断メモ · {r.author} · {when(r.createdAt)}
-                {r.headSha !== target.headSha && ` · 以前の候補（${r.headSha.slice(0, 7)}）で記録`}
+                <span className="mr-3">判断メモ</span>
+                <span className="mr-3">{r.author}</span>
+                <span className="mr-3">{when(r.createdAt)}</span>
+                {r.headSha !== target.headSha && <span>以前の候補（{r.headSha.slice(0, 7)}）で記録</span>}
               </p>
             </li>
           ))}

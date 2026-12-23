@@ -46,7 +46,7 @@ describe("resolveReleaseOrigin", () => {
 
 describe("resolveReleaseOriginBadge", () => {
   it("openのIssueにだけ、リリース番号と種類を出す", () => {
-    expect(resolveReleaseOriginBadge({ state: "open", body: LEGACY_FOLLOW_UP })).toMatchObject({ label: "リリース #5834・公開後対応" });
+    expect(resolveReleaseOriginBadge({ state: "open", body: LEGACY_FOLLOW_UP })).toMatchObject({ label: "リリース #5834（公開後対応）" });
     expect(resolveReleaseOriginBadge({ state: "closed", body: LEGACY_FOLLOW_UP })).toBeNull();
     expect(resolveReleaseOriginBadge({ state: "open", body: "<!-- issue-deck-deploy-recovery-series:s1 -->" })).toMatchObject({ label: "本番復旧" });
   });

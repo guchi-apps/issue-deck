@@ -130,7 +130,7 @@ export function pickReleaseReviewTargetHost(params: {
     if (!setting.hostFallback) {
       return {
         host: null,
-        reason: `設定で実行ホストに指定した${formatDispatchHostName(setting.host)}が使えないため、実行しませんでした（オフライン・未対応・このリポジトリが未登録のいずれか）。設定＞AI・モデル＞本番レビューで、他のホストで実行するよう変えられます`,
+        reason: `設定で実行先に指定した${formatDispatchHostName(setting.host)}が使えないため、実行しませんでした（オフライン・未対応・このリポジトリが未登録のいずれか）。設定＞AI・モデル＞本番レビューで、他のホストで実行するよう変えられます`,
       };
     }
   }

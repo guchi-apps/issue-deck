@@ -303,9 +303,9 @@ export function resolvePhaseDetail(
       return { text: pr.label, tone: pr.tone === "waiting" ? "waiting" : "running" };
     }
     case "develop":
-      return { text: "develop反映済み・本番リリース待ち", tone: "idle" };
+      return { text: "develop反映済み・本番公開待ち", tone: "idle" };
     case "release": {
-      if (pr === null) return { text: "本番リリース準備中", tone: "running" };
+      if (pr === null) return { text: "本番公開準備中", tone: "running" };
       if (pr.tone === "attention") return { text: pr.label, tone: "attention" };
       if (pr.tone === "waiting") return { text: "mainへマージ待ち", tone: "waiting" };
       return { text: "mainへマージ中", tone: "running" };

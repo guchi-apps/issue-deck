@@ -206,7 +206,7 @@ async function evaluateRepository(
   }
   const startedMessage =
     trigger.reason === "feature" && trigger.nowPullRequests?.length
-      ? `条件を満たしたため公開を開始しました — 公開を進めるPR ${trigger.nowPullRequests.map((number) => `#${number}`).join("・")}`
+      ? `条件を満たしたため公開を開始しました — 公開を進めるPR ${trigger.nowPullRequests.map((number) => `#${number}`).join("、")}`
       : "条件を満たしたため公開を開始しました";
   return { result: { ...result, message: startedMessage }, startedId: started.publicationId, triedSha: developSha };
 }

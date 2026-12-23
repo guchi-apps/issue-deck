@@ -38,7 +38,7 @@ function view(over: Partial<RcFinalizationView> = {}): RcFinalizationView {
   return {
     id: "f1",
     status: "applied",
-    statusLabel: "バンプ済み",
+    statusLabel: "版番号更新済み",
     revision: 3,
     prNumber: 12,
     preBaseSha: BASE,
@@ -50,8 +50,8 @@ function view(over: Partial<RcFinalizationView> = {}): RcFinalizationView {
     bumpKind: "minor",
     bumpKindSource: "auto",
     evidence: [
-      { kind: "ai_review", action: "inherit", reason: "バンプで変わったのは版と更新履歴だけのため、バンプ前の合格を引き継ぎます", fromBaseSha: BASE, fromHeadSha: PRE, toBaseSha: BASE, toHeadSha: POST, files: ["package.json"], decidedAt: "" },
-      { kind: "integration", action: "rerun", reason: "このリポジトリはiOS（Mac）検証が必要なため、バンプ後のheadで最終検証を再実行します", fromBaseSha: BASE, fromHeadSha: PRE, toBaseSha: BASE, toHeadSha: POST, files: ["package.json"], decidedAt: "" },
+      { kind: "ai_review", action: "inherit", reason: "版番号の更新で変わったのは版と更新履歴だけのため、版番号更新前の合格を引き継ぎます", fromBaseSha: BASE, fromHeadSha: PRE, toBaseSha: BASE, toHeadSha: POST, files: ["package.json"], decidedAt: "" },
+      { kind: "integration", action: "rerun", reason: "このリポジトリはiOS（Mac）検証が必要なため、版番号更新後の内容で最終検証を再実行します", fromBaseSha: BASE, fromHeadSha: PRE, toBaseSha: BASE, toHeadSha: POST, files: ["package.json"], decidedAt: "" },
     ],
     files: [{ path: "package.json", category: "version" }],
     runUrl: null,
@@ -107,7 +107,7 @@ describe("buildFinalizeSteps", () => {
     const pending = buildFinalizeSteps({
       phase: "preparing",
       current: view(),
-      checks: { ciState: "pending", draft: false, pendingReverify: [], reverify: [], reverifyPhase: "done", readiness: { ready: false, reason: "ci_pending" }, readinessLabel: "バンプ後の最終CI・ビルドを実行中です", aiReviewWaived: false },
+      checks: { ciState: "pending", draft: false, pendingReverify: [], reverify: [], reverifyPhase: "done", readiness: { ready: false, reason: "ci_pending" }, readinessLabel: "版番号更新後の最終CI・ビルドを実行中です", aiReviewWaived: false },
     });
     expect(pending[2]).toMatchObject({ tone: "run", badge: "実行中" });
     // 承認の記録が無い既存の候補は、推定で承認済みにしない
@@ -115,7 +115,7 @@ describe("buildFinalizeSteps", () => {
     const failed = buildFinalizeSteps({
       phase: "preparing",
       current: view(),
-      checks: { ciState: "failure", draft: false, pendingReverify: [], reverify: [], reverifyPhase: "done", readiness: { ready: false, reason: "ci_failed" }, readinessLabel: "バンプ後の最終CI・ビルドが失敗しています", aiReviewWaived: false },
+      checks: { ciState: "failure", draft: false, pendingReverify: [], reverify: [], reverifyPhase: "done", readiness: { ready: false, reason: "ci_failed" }, readinessLabel: "版番号更新後の最終CI・ビルドが失敗しています", aiReviewWaived: false },
     });
     expect(failed[2]).toMatchObject({ tone: "bad", badge: "失敗" });
   });
@@ -241,7 +241,7 @@ describe("ReleaseRcFinalizePanel", () => {
   it("合格した候補では公開ボタンをオレンジで出し、説明は1文にとどめる（#4858）", () => {
     render(<ReleaseRcFinalizePanel mergeable candidate={candidate()} finalization={overview()} repositoryFullName="o/r" onChanged={vi.fn()} />);
     expect(screen.getByText("本番公開へ進む（公開承認）").closest("button")!.className).toContain("bg-orange-600");
-    expect(screen.getByText("revision 3 が全体レビュー・統合検証に合格しています。")).toBeTruthy();
+    expect(screen.getByText("更新3 が全体レビュー・統合検証に合格しています。")).toBeTruthy();
     expect(screen.queryByText(/版ファイルと更新履歴だけを変更するコミットを候補へ積み/)).toBeNull();
   });
 
@@ -280,9 +280,9 @@ describe("ReleaseRcFinalizePanel", () => {
     const confirm = screen.getByTestId("release-rc-approval-confirm").textContent ?? "";
     expect(confirm).toContain("合格したら自動で本番公開します");
     expect(confirm).toContain("o/r");
-    expect(confirm).toContain("RC-12 · revision 3");
+    expect(confirm).toContain("RC-12（更新3）");
     expect(confirm).toContain("最終公開差分から自動判定");
-    expect(confirm).toContain("正式バンプ（版ファイル・更新履歴）まで");
+    expect(confirm).toContain("版番号の更新（版ファイル・更新履歴）まで");
     expect(confirm).not.toContain("合格後");
     fireEvent.click(screen.getByText("公開を承認して進める"));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
@@ -366,7 +366,7 @@ describe("ReleaseRcFinalizePanel", () => {
     render(<ReleaseRcFinalizePanel mergeable candidate={candidate()} finalization={overview()} repositoryFullName="o/r" onChanged={onChanged} />);
     fireEvent.click(screen.getByText("本番公開へ進む（公開承認）"));
     fireEvent.click(screen.getByText("公開を承認して進める"));
-    await waitFor(() => expect(screen.getByTestId("release-rc-approval-dialog").textContent).toContain("別の完了系列が進行中です"));
+    await waitFor(() => expect(screen.getByTestId("release-rc-approval-dialog").textContent).toContain("別の自動公開が進行中です"));
     expect(screen.getByText("公開を承認して進める").closest("button")!.disabled).toBe(false);
     expect(onChanged).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
@@ -385,8 +385,8 @@ describe("ReleaseRcFinalizePanel", () => {
     expect(screen.getByText("予約済み")).toBeTruthy();
     expect(screen.getAllByText("引継ぎ").length).toBe(2);
     expect(screen.getAllByText("再検証").length).toBe(2);
-    expect(screen.getAllByText(/バンプ前 aaaaaaa/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/バンプ後 ccccccc/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/版番号更新前 aaaaaaa/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/版番号更新後 ccccccc/).length).toBeGreaterThan(0);
     expect(screen.queryByText("本番公開へ進む（公開承認）")).toBeNull();
   });
 
@@ -394,7 +394,7 @@ describe("ReleaseRcFinalizePanel", () => {
     render(
       <ReleaseRcFinalizePanel mergeable
         candidate={candidate({ phase: "preparing", finalizeContract: null })}
-        finalization={overview({ current: view({ status: "requested", statusLabel: "バンプ中", finalHeadSha: null, appliedAt: null }) })}
+        finalization={overview({ current: view({ status: "requested", statusLabel: "版番号を更新中", finalHeadSha: null, appliedAt: null }) })}
         repositoryFullName="o/r"
         onChanged={vi.fn()}
       />,
@@ -464,7 +464,7 @@ describe("ReleaseRcFinalizePanel", () => {
     render(
       <ReleaseRcFinalizePanel mergeable
         candidate={candidate({ finalizeContract: null })}
-        finalization={overview({ current: view({ status: "failed", statusLabel: "失敗", failureReason: "バンプ後の最終検証が失敗したため" }) })}
+        finalization={overview({ current: view({ status: "failed", statusLabel: "失敗", failureReason: "版番号更新後の最終検証が失敗したため" }) })}
         repositoryFullName="o/r"
         onChanged={vi.fn()}
       />,

@@ -202,7 +202,7 @@ export function PullRequestMergeChanges({
         <span className="text-xs font-semibold">このリリースに含まれる変更</span>
         {changes !== null && (
           <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
-            PR {changes.length}件 ・ コミット{" "}
+            <span className="mr-3">PR {changes.length}件</span>コミット{" "}
             {truncated ? `${commitCount}件以上` : `${commitCount}件`}
           </span>
         )}

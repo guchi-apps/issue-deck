@@ -101,7 +101,7 @@ export function JourneyOwnerChip({ owner, attention = null }: { owner: JourneyOw
     >
       {attention && <AttentionIcon attention={attention} className="size-2.5" />}
       担当: {OWNER_TEXT[owner]}
-      {attention && `・${ATTENTION_TEXT[attention]}`}
+      {attention && `、${ATTENTION_TEXT[attention]}`}
     </span>
   );
 }
@@ -250,7 +250,7 @@ export function NowBox({
             {note}
           </span>
         )}
-        {others.length > 0 && <span className="block break-words text-muted-foreground">並行して: {others.join("・")}</span>}
+        {others.length > 0 && <span className="block break-words text-muted-foreground">並行して: {others.join("、")}</span>}
       </dd>
       <dt className="text-muted-foreground">担当</dt>
       <dd>{owner === "none" ? <span className="text-muted-foreground">—</span> : <JourneyOwnerChip owner={owner} attention={attention} />}</dd>

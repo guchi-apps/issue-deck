@@ -77,7 +77,7 @@ function WebPushSettings() {
                 : isSubscribed
                   ? "通知を受け取っています"
                   : isExpired
-                    ? "購読が失効しています"
+                    ? "登録が失効しています"
                     : "通知を受け取っていません"}
             </p>
           </div>
@@ -124,7 +124,7 @@ function WebPushSettings() {
         )}
         {isExpired && (
           <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
-            <b className="font-semibold">この端末の購読は失効しています。</b>
+            <b className="font-semibold">この端末の登録は失効しています。</b>
             送ろうとしたときに宛先が無くなっていたため、登録を削除しました。「登録し直す」を押すと
             取り直せます。登録し直すまでは、アプリを開いているあいだの確認待ちを画面内のお知らせで
             伝えます。
@@ -214,7 +214,7 @@ function WebPushSettings() {
                     onClick={() => removeSubscription(subscription.id)}
                     disabled={isSubmitting}
                   >
-                    解除
+                    登録を解除
                   </Button>
                 </li>
               );

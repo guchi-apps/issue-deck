@@ -83,7 +83,7 @@ export function DispatchQueueButton({
           <p className="text-sm font-medium">実行キュー</p>
           <p className="text-xs text-muted-foreground">
             {describeDispatchQueueLoad(summary)}
-            {releaseCount > 0 && `・本番リリース ${releaseCount}`}
+            {releaseCount > 0 && `、本番公開 ${releaseCount}`}
           </p>
         </div>
 

@@ -79,7 +79,7 @@ function ReleaseChangeListContent({
     return (
       <p className="text-xs text-muted-foreground">
         {data.pullRequests.length > 0
-          ? "今回表示する通常PRはありません（バージョンバンプPRは非表示）。"
+          ? "今回表示する通常PRはありません（版番号更新PRは非表示）。"
           : "mainに未反映のPRはありません。"}
       </p>
     );
@@ -89,8 +89,8 @@ function ReleaseChangeListContent({
     <div className="flex flex-col gap-1.5">
       <p className="text-xs font-medium text-muted-foreground">
         今回反映する内容（PR {visiblePullRequests.length}件
-        {data.source === "release-pr" ? "・作成済みリリースPRの範囲" : ""}
-        {data.headSha ? `・${data.headSha}まで` : ""}）
+        {data.source === "release-pr" ? "、作成済みリリースPRの範囲" : ""}
+        {data.headSha ? `、${data.headSha}まで` : ""}）
       </p>
       {tally && tally.total + tally.unavailable > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b pb-1.5 text-xs">

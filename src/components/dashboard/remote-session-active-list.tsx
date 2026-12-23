@@ -66,7 +66,7 @@ export function RemoteSessionActiveList({
                   </Badge>
                 </div>
                 <p className="truncate text-xs text-muted-foreground">
-                  {formatDispatchHostName(session.host)}・{formatRelativeDate(session.createdAt)}に起動
+                  {formatDispatchHostName(session.host)}<span className="ml-3">{formatRelativeDate(session.createdAt)}に起動</span>
                 </p>
               </div>
               {onStop && (

@@ -456,7 +456,7 @@ describe("PlanApprovalPanel", () => {
 
     fireEvent.click(within(screen.getByRole("group", { name: "指摘2の扱い" })).getByRole("button", { name: "見送る" }));
     fireEvent.change(screen.getByLabelText("見送る理由（任意）"), { target: { value: "別Issueで直す" } });
-    expect(screen.getByText(/反映 1件・見送り 1件/)).toBeTruthy();
+    expect(screen.getByText(/反映 1件、見送り 1件/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /選んだ指摘で計画を出し直す/ }));
     await waitFor(() => expect(decidePlan).toHaveBeenCalledTimes(1));

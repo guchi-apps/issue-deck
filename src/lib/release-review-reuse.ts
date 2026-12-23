@@ -53,12 +53,12 @@ export function reuseRejectionReason(candidate: ReuseCandidate, assigneeKey: str
       : `${pr}の全体レビューはまだ終わっていません（${candidate.state}）`;
   }
   if (candidate.agent !== assigneeKey) {
-    return `${pr}の全体レビューは担当・モデルが違います（${candidate.agent ?? "不明"}・今回は${assigneeKey}）`;
+    return `${pr}の全体レビューは担当・モデルが違います（${candidate.agent ?? "不明"}、今回は${assigneeKey}）`;
   }
   const findings = record(candidate.findings);
   const review = record(findings?.review);
   if (!review || review.legacy === true || review.checklistVersion !== RELEASE_REVIEW_CHECKLIST_VERSION) {
-    return `${pr}の全体レビューは確認項目の版が違います（${typeof review?.checklistVersion === "number" ? `v${review.checklistVersion}` : "版なし"}・現在v${RELEASE_REVIEW_CHECKLIST_VERSION}）`;
+    return `${pr}の全体レビューは確認項目の版が違います（${typeof review?.checklistVersion === "number" ? `v${review.checklistVersion}` : "版なし"}、現在v${RELEASE_REVIEW_CHECKLIST_VERSION}）`;
   }
   if (review.mode !== "initial") {
     return `${pr}の全体レビューは前回からの修正だけを確かめた再レビューで、対象全体の結果ではありません`;
@@ -70,10 +70,10 @@ export function reuseRejectionReason(candidate: ReuseCandidate, assigneeKey: str
   const checks = Array.isArray(review.checks) ? (review.checks as { status: string; evidence?: string | null }[]) : null;
   const scope = { checks, unverifiedScope: candidate.unverifiedScope };
   if (reviewDependsOnEvidence(scope) || reviewDependsOnHost(scope)) {
-    return `${pr}の全体レビューには、統合検証の証跡やpollerの稼働状況に依存する未確認項目があります（このPRの証跡で確かめ直します）`;
+    return `${pr}の全体レビューには、統合検証の証跡や常駐プログラムの稼働状況に依存する未確認項目があります（このPRの証跡で確かめ直します）`;
   }
   if (candidate.decisionCount !== 0) {
-    return `${pr}の系列には指摘へのユーザー判断があり、判断の無いこのPRとはAIへ渡す文脈が違います`;
+    return `${pr}の自動対応には指摘へのユーザー判断があり、判断の無いこのPRとはAIへ渡す文脈が違います`;
   }
   return null;
 }
@@ -99,7 +99,7 @@ export function decideReleaseReviewReuse(input: {
   if (input.target.decisionCount > 0) {
     return {
       action: "run",
-      skipped: { prNumber: newest.prNumber, reason: "このPRの系列には指摘へのユーザー判断があり、別PRの結果とはAIへ渡す内容が違います" },
+      skipped: { prNumber: newest.prNumber, reason: "このPRの自動対応には指摘へのユーザー判断があり、別PRの結果とはAIへ渡す内容が違います" },
     };
   }
   const { integrationState } = input.target;

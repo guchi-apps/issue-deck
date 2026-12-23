@@ -331,7 +331,7 @@ describe("summarizeCodeReviewFindingProgress", () => {
 describe("describeCodeReviewFindingProgress", () => {
   it("0件の内訳は落として1行にする", () => {
     expect(describeCodeReviewFindingProgress({ total: 6, created: 4, resolved: 2 })).toBe(
-      "指摘6件：対応済み2件・起票済み2件・未起票2件",
+      "指摘6件：対応済み2件、起票済み2件、未起票2件",
     );
     expect(describeCodeReviewFindingProgress({ total: 3, created: 0, resolved: 0 })).toBe(
       "指摘3件：未起票3件",

@@ -301,14 +301,14 @@ describe("summarizeIssueSession", () => {
  */
 describe("compactIssueSessionLabel", () => {
   it("ホスト名と短い言い方をつなぐ", () => {
-    expect(compactIssueSessionLabel(session())).toBe("DeskMini・実行中");
+    expect(compactIssueSessionLabel(session())).toBe("DeskMini　実行中");
     expect(compactIssueSessionLabel(session({ activity: "NOT_STARTED" }))).toBe(
-      "DeskMini・まだ開始していません",
+      "DeskMini　まだ開始していません",
     );
     expect(compactIssueSessionLabel(session({ activity: "WAITING_INPUT" }))).toBe(
-      "DeskMini・入力を待っています",
+      "DeskMini　入力を待っています",
     );
-    expect(compactIssueSessionLabel(session({ state: "FAILED" }))).toBe("DeskMini・異常終了");
+    expect(compactIssueSessionLabel(session({ state: "FAILED" }))).toBe("DeskMini　異常終了");
   });
 });
 

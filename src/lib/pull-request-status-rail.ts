@@ -102,7 +102,7 @@ const AI_REVIEW_ABSENT_TITLE =
 
 const CONFLICT_LABEL = "コンフリクト";
 const CONFLICT_TITLE =
-  "baseブランチとコンフリクトしています。解消するまでマージできません（画面から自動解消を起動できます）。";
+  "マージ先ブランチとコンフリクトしています。解消するまでマージできません（画面から自動解消を起動できます）。";
 
 const USER_MERGE_LABEL = "マージ待ち";
 const USER_MERGE_TITLE =

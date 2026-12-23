@@ -251,7 +251,7 @@ function describeStageProblem(stage: ReviewEvidenceStage): string {
   if (stage.kind !== "needs_check") return "全体レビューに要確認の結果があります";
   const items = stage.items.map((item) => REVIEW_OPEN_ITEM_LABEL[item]);
   const head = stage.autoReevaluated ? "全体レビュー: 自動再評価済み・対応／判断が必要" : "全体レビューに要確認の結果があります";
-  return items.length > 0 ? `${head}（${items.join("・")}）` : head;
+  return items.length > 0 ? `${head}（${items.join("、")}）` : head;
 }
 
 /** 「mainへマージ待ち」を出してよいか（検証の面で）。進行中・問題のどちらも無いとき */
@@ -267,7 +267,7 @@ export function describeReleaseVerificationWait(verification: ReleaseCandidateVe
   if (!verification.progress) return null;
   return `${verification.progress.checks
     .map((check) => `${check.name}（${check.stageLabel ?? (check.started ? "実行中" : "開始待ち")}）`)
-    .join("・")}の判定が出るまでマージできません`;
+    .join("、")}の判定が出るまでマージできません`;
 }
 
 /** PR1本から。リリース候補（base=main・head=`release-main/v*`）かどうかもここで判定する */

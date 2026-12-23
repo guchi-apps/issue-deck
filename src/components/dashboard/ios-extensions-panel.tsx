@@ -270,7 +270,8 @@ function FeatureRow({
           {snapshots ? (
             <>
               {snapshots.stale ? "描画した後にソースが変わっています（古い描画）" : "Macで実際に描画した表示です（値は見本）"}
-              {`・${formatMonthDayTime(snapshots.capturedAt)}・${snapshots.commitSha.slice(0, 7)}`}
+              {<span className="ml-3">{formatMonthDayTime(snapshots.capturedAt)}</span>}
+              {<span className="ml-3 font-mono">{snapshots.commitSha.slice(0, 7)}</span>}
               {stored ? "。画像の無いサイズはAIによる推定" : ""}
             </>
           ) : !stored ? (

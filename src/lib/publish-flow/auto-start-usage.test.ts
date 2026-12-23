@@ -32,7 +32,7 @@ describe("describeAutoPublishUsageBlock（#6278）", () => {
 
   it("上限以上の枠を理由にする", () => {
     expect(describeAutoPublishUsageBlock(limits, [claude(80, 95)], NOW)).toBe(
-      "Claudeの5時間枠が使用率80%（上限80%）・Claudeの週間枠が使用率95%（上限90%）",
+      "Claudeの5時間枠が使用率80%（上限80%）、Claudeの週間枠が使用率95%（上限90%）",
     );
   });
 

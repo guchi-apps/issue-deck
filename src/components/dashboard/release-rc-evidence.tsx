@@ -25,7 +25,7 @@ export function ReleaseRcVerificationEvidence({
 
   return (
     <details className="text-[12px]" data-testid="release-rc-evidence">
-      <summary className="cursor-pointer text-muted-foreground">検証の根拠（バンプ前／バンプ後）</summary>
+      <summary className="cursor-pointer text-muted-foreground">検証の根拠（版番号の更新前と更新後）</summary>
       <div className="mt-1.5 overflow-x-auto">
         <table className="w-full min-w-[320px] border-collapse text-[11.5px]">
           <thead>
@@ -37,12 +37,12 @@ export function ReleaseRcVerificationEvidence({
           </thead>
           <tbody className="font-mono">
             <tr className="border-t">
-              <td className="py-1 pr-2 font-sans">バンプ前（revision {pre.revision} の検証対象）</td>
+              <td className="py-1 pr-2 font-sans">版番号更新前（更新{pre.revision} の検証対象）</td>
               <td className="py-1 pr-2">{short(pre.base)}</td>
               <td className="py-1">{short(pre.head)}</td>
             </tr>
             <tr className="border-t">
-              <td className="py-1 pr-2 font-sans">バンプ後（最終ビルドの対象）</td>
+              <td className="py-1 pr-2 font-sans">版番号更新後（最終ビルドの対象）</td>
               {hasFinal ? (
                 <>
                   <td className="py-1 pr-2">{short(finalization.finalBaseSha)}</td>
@@ -61,7 +61,7 @@ export function ReleaseRcVerificationEvidence({
         <ul className="mt-1.5 flex flex-col gap-1 text-muted-foreground">
           {finalization.evidence.map((e) => (
             <li key={`${e.kind}-${e.toHeadSha}`} className="break-words">
-              {e.kind}: {e.action === "inherit" ? "バンプ前の合格を引き継ぎ" : "再検証"}（{e.reason}。元 {short(e.fromHeadSha)} → {short(e.toHeadSha)}）
+              {e.kind}: {e.action === "inherit" ? "版番号更新前の合格を引き継ぎ" : "再検証"}（{e.reason}。元 {short(e.fromHeadSha)} → {short(e.toHeadSha)}）
             </li>
           ))}
         </ul>

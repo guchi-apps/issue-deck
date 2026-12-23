@@ -501,7 +501,7 @@ describe("止める指摘の判定（#4765）", () => {
   it("impact・evidence・blockingReasonの欠落は降格する", () => {
     const d = decideFindingBlocking(input({ impact: null, blockingReason: null }));
     expect(d.blocking).toBe(false);
-    expect(d.demotedReason).toContain("impact・blockingReason");
+    expect(d.demotedReason).toContain("impact、blockingReason");
   });
 
   it("差分外のファイルは、根拠が差分内のファイルを挙げていなければ降格し、挙げていれば維持する", () => {

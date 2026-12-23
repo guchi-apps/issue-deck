@@ -233,7 +233,7 @@ export function DeployRecoverySeriesPanel({ repositoryFullName, runId, block = f
                       （mainが進んだ・差分が修正の範囲を超えた・PRが変更されたときはマージせず止めます）
                     </li>
                   )}
-                  {throughMain && <li>デプロイの成功と、稼働中の版が対象のコミットと一致することを確かめて完了にする。失敗したときは同じ系列で原因を調べ直す（最大{DEPLOY_RECOVERY_MAX_RELEASE_ATTEMPTS - 1}回）</li>}
+                  {throughMain && <li>デプロイの成功と、稼働中の版が対象のコミットと一致することを確かめて完了にする。失敗したときは同じ自動対応で原因を調べ直す（最大{DEPLOY_RECOVERY_MAX_RELEASE_ATTEMPTS - 1}回）</li>}
                 </ol>
                 <label className="flex items-start gap-2">
                   <input
@@ -245,7 +245,7 @@ export function DeployRecoverySeriesPanel({ repositoryFullName, runId, block = f
                   <span>mainへのマージまで自動で進める（外すと、developへ入った時点で止めて知らせます）</span>
                 </label>
                 <p>
-                  許可はこの失敗の復旧系列だけに有効で、通常のリリースには及びません。コード以外の原因・上限・24時間の期限に
+                  許可はこの失敗の本番復旧だけに有効で、通常のリリースには及びません。コード以外の原因・上限・24時間の期限に
                   達したとき、同じ失敗が続いたときは止めて知らせます。途中でいつでも停止できます。稼働中の版を確かめられない間は、
                   完了にしません。
                 </p>
@@ -262,7 +262,7 @@ export function DeployRecoverySeriesPanel({ repositoryFullName, runId, block = f
               disabled={busy !== null}
             >
               {busy === "start" && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-              開始する
+              自動修正を開始する
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -437,7 +437,7 @@ function AcknowledgeOption({ onAcknowledge }: { onAcknowledge: (reason: string) 
     }
   };
   return (
-    <Option title="人が対応して解消した／対応しないと判断した（対応済みとして記録）">
+    <Option title="人が解消した、または対応しないと決めた（対応済みとして記録）">
       <p className="text-xs text-muted-foreground">
         secretの同期・外部サービスの設定など、コードでは直せない指摘を人が片付けた場合や、読んで対応しないと決めた場合。PR単位で記録し、リリースPRの検証結果にも同じ記録が効きます。追いコミットで再レビューされると記録は引き継がれません。
       </p>

@@ -24,10 +24,10 @@ describe("describeCandidateActivity（#5839）", () => {
   it("全自動が動いていれば、承認待ちの段階でも人の番にしない", () => {
     expect(describeCandidateActivity({ ...base, autoPublish: auto, phase: "awaiting_approval" })).toEqual({
       status: "running",
-      statusLabel: "自動実行中・mainマージ",
+      statusLabel: "自動実行中（mainマージ）",
       note: null,
     });
-    expect(describeCandidateActivity({ ...base, autoPublish: auto }).statusLabel).toBe("自動実行中・検証と修正");
+    expect(describeCandidateActivity({ ...base, autoPublish: auto }).statusLabel).toBe("自動実行中（検証と修正）");
   });
 
   it("全自動が止まった候補は、理由を添えて人の番にする", () => {

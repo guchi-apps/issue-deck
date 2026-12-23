@@ -30,7 +30,7 @@ export function resumeButtonLabel(pause: { autoResumable: boolean; resumeNeed: I
   return pause.autoResumable ? "再開する" : pause.resumeNeed === "budget" ? "予算を追加して再開" : "方針を入力して再開";
 }
 
-export const STOP_FIX_SERIES_LABEL = "この修正系列を止める";
+export const STOP_FIX_SERIES_LABEL = "この自動修正を止める";
 export const ACCEPT_EXTRA_LABEL = "無関係な変更も含めて修正をリリースに反映";
 
 export type RcBlockerActionKind =
@@ -66,7 +66,7 @@ export type RcBlocker = {
   fixPrNumber: number | null;
 };
 
-const STOP_EFFECT = "この修正を候補へ取り込むのをやめ、系列を理由にした公開承認の保留を解きます。修正Issue・PRは残ります";
+const STOP_EFFECT = "この修正を候補へ取り込むのをやめ、自動対応を理由にした公開承認の保留を解きます。修正Issue・PRは残ります";
 
 export function decideRcFixBlocker(input: {
   /** 候補の段階。公開承認の前（`review`）でだけ止まっている理由を出す */
@@ -94,7 +94,7 @@ export function decideRcFixBlocker(input: {
         {
           kind: "accept_findings",
           label: "指摘を受け入れる（判断を選ぶ）",
-          effect: `この系列の指摘${series.itemTitles.length}件すべてで「公開後対応」「見送り」「不採用」を選ぶと、次の巡回で系列が止まります`,
+          effect: `この自動対応の指摘${series.itemTitles.length}件すべてで「公開後対応」「見送り」「不採用」を選ぶと、次の巡回で自動対応が止まります`,
         },
       ]
     : [];
@@ -123,7 +123,7 @@ export function decideRcFixBlocker(input: {
     detail: series.stopReason,
   };
   const issue = `修正Issue #${series.issueNumber}`;
-  const suffix = "公開承認は、この修正系列が終わるか止まるまで出ません";
+  const suffix = "公開承認は、この自動修正が終わるか止まるまで出ません";
 
   if (series.pause) {
     return {

@@ -92,8 +92,8 @@ export function ReviewGateSection({
         <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
           <span>
             既定値: {REVIEW_INPUT_DEFAULTS["review-file-threshold"]}ファイル /{" "}
-            {REVIEW_INPUT_DEFAULTS["review-line-threshold"]}行 · merge-policy{" "}
-            {REVIEW_INPUT_DEFAULTS["merge-policy"]} · dependency-check{" "}
+            {REVIEW_INPUT_DEFAULTS["review-line-threshold"]}行、マージの扱い（merge-policy）{" "}
+            {REVIEW_INPUT_DEFAULTS["merge-policy"]}、依存関係の確認（dependency-check）{" "}
             {REVIEW_INPUT_DEFAULTS["dependency-check"]}
           </span>
           <OutcomeLegend />

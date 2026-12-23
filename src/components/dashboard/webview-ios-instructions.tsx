@@ -69,7 +69,7 @@ export function WebviewIosInstructions({ repo }: { repo: WebviewIosRepository })
         ログイン等の初回設定は
         {repo.setupReferences.map((ref, i) => (
           <span key={ref.url}>
-            {i > 0 && "・"}
+            {i > 0 && "、"}
             <GithubReferenceLink href={ref.url} className="underline underline-offset-2 hover:text-foreground">
               {ref.label}
             </GithubReferenceLink>

@@ -135,6 +135,9 @@ afterEach(() => {
   cleanup();
 });
 
+// 区切りを置かず間隔で分けた行は複数の要素にまたがるので、要素の文字列全体で照合する
+const textIs = (text: string) => (_: string, element: Element | null) => element?.textContent === text;
+
 describe("DispatchHostPanel", () => {
   it("申告しているホストが無ければ何も出さない", () => {
     const { container } = render(<DispatchHostPanel hosts={[]} sessions={[]} />);
@@ -146,9 +149,9 @@ describe("DispatchHostPanel", () => {
     expect(screen.getByText("DeskMini")).toBeTruthy();
     expect(screen.getByText("セッション 2/12")).toBeTruthy();
     expect(screen.getByText("34%")).toBeTruthy();
-    expect(screen.getByText("39%・12.4 / 31.9 GB")).toBeTruthy();
+    expect(screen.getByText("39%（12.4 / 31.9 GB）")).toBeTruthy();
     // SWAP（#1624）。メモリが埋まった後の余力はここにしか出ない
-    expect(screen.getByText("13%・1.0 / 8.0 GB")).toBeTruthy();
+    expect(screen.getByText("13%（1.0 / 8.0 GB）")).toBeTruthy();
     expect(screen.getByText("SWAP")).toBeTruthy();
   });
 
@@ -175,14 +178,14 @@ describe("DispatchHostPanel", () => {
     );
     expect(screen.queryByText("SWAP")).toBeNull();
     expect(screen.getByText("34%")).toBeTruthy();
-    expect(screen.getByText("39%・12.4 / 31.9 GB")).toBeTruthy();
+    expect(screen.getByText("39%（12.4 / 31.9 GB）")).toBeTruthy();
   });
 
   // 従来は本数しか出ておらず、その中身は`tmux ls`かops-dashboardでしか見られなかった（#1567）
   it("動いているセッションを番号とタイトルで出す", () => {
     render(<DispatchHostPanel hosts={[makeHost()]} sessions={[makeSession()]} />);
     expect(screen.getByText("#1567 DeskMini上のセッション表示とリソース使用率の表示機能")).toBeTruthy();
-    expect(screen.getByText("issue-deck・実行中・たった今")).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck実行中たった今"))).toBeTruthy();
   });
 
   it("稼働中の計画レビューを実装セッションと分けて出す", () => {
@@ -204,7 +207,7 @@ describe("DispatchHostPanel", () => {
       />,
     );
     expect(screen.getByText("#3924 実行状況の画面に計画レビューの実行状況を表示してほしい")).toBeTruthy();
-    expect(screen.getByText("issue-deck・計画レビュー中")).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck計画レビュー中"))).toBeTruthy();
   });
 
   it("計画レビューのジョブがあれば、担当エージェントを色と文字で出す（#5648）", () => {
@@ -229,7 +232,7 @@ describe("DispatchHostPanel", () => {
         ]}
       />,
     );
-    expect(screen.getByText("issue-deck・計画レビュー中・Codex CLI・gpt-6.2-sol")).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck計画レビュー中、Codex CLI（gpt-6.2-sol）"))).toBeTruthy();
     expect(container.querySelector('[data-agent="codex"]')).toBeTruthy();
   });
 
@@ -254,7 +257,7 @@ describe("DispatchHostPanel", () => {
     );
     expect(screen.getByText("計画レビュー 1")).toBeTruthy();
     expect(screen.getByText("#5654 AI使用料画面")).toBeTruthy();
-    expect(screen.getByText("issue-deck・計画レビュー中・Claude Code・opus・たった今に起動")).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck計画レビュー中、Claude Code（opus）、たった今に起動"))).toBeTruthy();
   });
 
   it("起動待ちの計画レビューを待っている理由と取り消しボタン付きで出す", () => {
@@ -279,7 +282,7 @@ describe("DispatchHostPanel", () => {
         ]}
       />,
     );
-    expect(screen.getByText(/^issue-deck・起動待ち・15分前・CPU 99%（上限 90%）のため$/)).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck起動待ち、15分前、CPU 99%（上限 90%）のため"))).toBeTruthy();
     screen.getByRole("button", { name: "#5660の計画レビューを取り消す" }).click();
     expect(onCancel).toHaveBeenCalledWith("plan-review-1");
   });
@@ -336,7 +339,7 @@ describe("DispatchHostPanel", () => {
         ]}
       />,
     );
-    expect(screen.getByText("issue-deck・入力を待っています・たった今")).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck入力を待っていますたった今"))).toBeTruthy();
     expect(screen.getByLabelText("#1567のRemote Controlを開く")).toBeTruthy();
   });
 
@@ -358,7 +361,7 @@ describe("DispatchHostPanel", () => {
     );
     expect(screen.queryByText("#1")).toBeNull();
     expect(screen.getByText("#2")).toBeTruthy();
-    expect(screen.getByText("issue-deck・異常終了・たった今")).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck異常終了たった今"))).toBeTruthy();
   });
 
   // 0%として並べると、実際には埋まっているホストが空いているように見える
@@ -393,7 +396,7 @@ describe("DispatchHostPanel", () => {
       />,
     );
     expect(screen.getByText("スクリプト develop fbb809d")).toBeTruthy();
-    expect(screen.getByText("97コミット遅れ・たった今")).toBeTruthy();
+    expect(screen.getByText(textIs("97コミット遅れ（たった今）"))).toBeTruthy();
   });
 
   it("版を申告していない古いpollerではその行を出さない", () => {
@@ -471,9 +474,9 @@ describe("DispatchHostPanel", () => {
 
       expect(container.querySelector(".grid-cols-4")).toBeTruthy();
       expect(screen.getByText("34%")).toBeTruthy();
-      // 実数（`39%・12.4 / 31.9 GB`）は4列に入れると読める字幅にならないので割合だけにする
+      // 実数（`39%（12.4 / 31.9 GB）`）は4列に入れると読める字幅にならないので割合だけにする
       expect(screen.getByText("39%")).toBeTruthy();
-      expect(screen.queryByText("39%・12.4 / 31.9 GB")).toBeNull();
+      expect(screen.queryByText("39%（12.4 / 31.9 GB）")).toBeNull();
       expect(screen.getByText("稼働 2/12")).toBeTruthy();
     });
 
@@ -745,7 +748,7 @@ describe("DispatchHostPanel", () => {
 
       expect(screen.queryByRole("button", { name: "更新して再起動" })).toBeNull();
       await act(async () => {
-        screen.getByRole("button", { name: "poller を再起動" }).click();
+        screen.getByRole("button", { name: "常駐プログラムを再起動" }).click();
       });
       // 確認の段階ではまだ積まない。セッション数と「止まらない」旨を出す
       expect(onRequestSelfUpdate).not.toHaveBeenCalled();
@@ -937,7 +940,7 @@ describe("DispatchHostPanel", () => {
       );
 
       expect(screen.getByText("スクリプト develop 6f54ae5")).toBeTruthy();
-      expect(screen.getByText("再起動待ち・起動時 6e4a38e で動作中・たった今")).toBeTruthy();
+      expect(screen.getByText(textIs("再起動待ち（起動時 6e4a38e で動作中、たった今）"))).toBeTruthy();
       expect(screen.getByRole("button", { name: "更新して再起動" })).toBeTruthy();
     });
 
@@ -1210,8 +1213,8 @@ describe("リモートセッション（#4836）", () => {
     );
     expect(screen.getByText("リモートセッション 2/3")).toBeTruthy();
     expect(screen.getByText("myroom")).toBeTruthy();
-    expect(screen.getByText(/^稼働中・/)).toBeTruthy();
-    expect(screen.getByText(/^起動中・/)).toBeTruthy();
+    expect(screen.getByText(/^稼働中/)).toBeTruthy();
+    expect(screen.getByText(/^起動中/)).toBeTruthy();
     // URLが届いているものだけにClaude Codeアプリへの出口を出す
     expect(screen.getAllByLabelText(/Claude Codeアプリで開く$/)).toHaveLength(1);
     act(() => screen.getByRole("button", { name: "画面を開く" }).click());
@@ -1220,7 +1223,7 @@ describe("リモートセッション（#4836）", () => {
 
   it("終了ジョブを待っている間は「終了中」と出す", () => {
     render(<DispatchHostPanel hosts={[makeHost()]} sessions={[]} remoteSessions={[makeRemote({ stopping: true })]} />);
-    expect(screen.getByText(/^終了中・/)).toBeTruthy();
+    expect(screen.getByText(/^終了中/)).toBeTruthy();
     // 導線を渡さなければボタンは出さない
     expect(screen.queryByRole("button", { name: "画面を開く" })).toBeNull();
   });
@@ -1316,7 +1319,7 @@ describe("DispatchHostPanel の本番リリース", () => {
         ]}
       />,
     );
-    expect(screen.getByText("本番リリース 1")).toBeTruthy();
+    expect(screen.getByText("本番公開 1")).toBeTruthy();
     expect(screen.getByText("Claude Opus 5.5")).toBeTruthy();
     // 実装セッションの行にもモデル名を文字で出す
     expect(screen.getByText("Claude Sonnet 5.5")).toBeTruthy();

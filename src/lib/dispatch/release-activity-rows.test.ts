@@ -143,7 +143,7 @@ describe("ホスト以外の本番リリース", () => {
     };
     expect(selectOffHostReleases([waiting], rows)).toEqual([waiting]);
     expect(describeOffHostRelease(waiting).detail).toBe(
-      "あなたの番・自動公開が停止・CIが失敗しました",
+      "あなたの番、自動公開が停止、CIが失敗しました",
     );
   });
 

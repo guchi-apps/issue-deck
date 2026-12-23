@@ -57,7 +57,7 @@ const FINALIZE_ERROR: Record<string, string> = {
   version_conflict: "版を予約できませんでした",
   dispatch_failed: "リリースworkflowを起動できませんでした",
   approval_required: "画面が古いため受け付けませんでした。再読み込みしてからやり直してください",
-  run_active: "このリポジトリでは別の完了系列が進行中です",
+  run_active: "このリポジトリでは別の自動公開が進行中です",
   already_publishing: "本番マージの処理に入っているため、取り消せません",
   approval_invalid: "公開承認が失効しています。内容を確かめて、改めて承認してください",
   pull_request_unobserved: "候補のPR・mainの状態を取得できませんでした",
@@ -78,10 +78,10 @@ const APPROVAL_TONE: Record<string, Tone> = {
 const BUMP_POLICY_LABEL: Record<string, string> = { auto: "最終公開差分から自動判定", patch: "patch", minor: "minor", major: "major" };
 
 const CI_DETAIL: Record<string, string> = {
-  none: "バンプ後のheadで実行します（未実施・失敗では公開できません）",
-  pending: "バンプ後のheadで実行中です",
-  failure: "バンプ後のheadで失敗しています",
-  unknown: "バンプ後の最終CI・ビルドの結果を取得できません",
+  none: "版番号更新後の内容で実行します（未実施・失敗では公開できません）",
+  pending: "版番号更新後の内容で実行中です",
+  failure: "版番号更新後の内容で失敗しています",
+  unknown: "版番号更新後の最終CI・ビルドの結果を取得できません",
 };
 
 const PHASE_TONE: Record<ReverifyPhase, Tone> = { done: "ok", running: "run", waiting: "run", failed: "bad", needs_check: "warn", not_run: "warn", invalidated: "warn" };
@@ -89,15 +89,15 @@ const PHASE_TONE: Record<ReverifyPhase, Tone> = { done: "ok", running: "run", wa
 /** 「バンプ後の再検証・引継ぎ」の工程。**「再検証中」は実行中のジョブがあるときだけ**で、終了済みの未完了は工程と理由を併記する */
 function reverifyStep(input: { afterBump: boolean; bumped: boolean; current: RcFinalizationView | null; checks: RcFinalizationOverview["checks"] }): Step {
   const { afterBump, bumped, current, checks } = input;
-  const label = "バンプ後の再検証・引継ぎ";
-  if (afterBump) return { label, detail: current && current.evidence.length > 0 ? "引き継いだ検証と再実行した検証は下の表で確認できます" : "引継ぎの判定はバンプ後に記録されます", tone: "ok", badge: "完了" };
-  if (!bumped) return { label, detail: "引継ぎの判定はバンプ後に記録されます", tone: "mute", badge: "待機" };
+  const label = "版番号更新後の再検証・引継ぎ";
+  if (afterBump) return { label, detail: current && current.evidence.length > 0 ? "引き継いだ検証と再実行した検証は下の表で確認できます" : "引継ぎの判定は版番号更新後に記録されます", tone: "ok", badge: "完了" };
+  if (!bumped) return { label, detail: "引継ぎの判定は版番号更新後に記録されます", tone: "mute", badge: "待機" };
   if (!checks) return { label, detail: "再検証の状態を取得できません。状態を取り直してください", tone: "warn", badge: "取得不能" };
   const open = checks.reverify.filter((i) => i.reason !== null);
   if (open.length === 0) return { label, detail: "再実行が必要な検証は全て合格しています", tone: "ok", badge: "完了" };
   return {
     label,
-    detail: open.map((i) => `${i.label}: ${i.reason}`).join(" ／ "),
+    detail: open.map((i) => `${i.label}: ${i.reason}`).join("。"),
     tone: PHASE_TONE[checks.reverifyPhase],
     badge: REVERIFY_PHASE_LABEL[checks.reverifyPhase],
   };
@@ -125,16 +125,16 @@ export function buildFinalizeSteps(input: {
   const released = ["deploying", "verifying_production", "completed"].includes(phase);
   const ci = checks?.ciState ?? null;
   return [
-    { label: "バンプ前の検証に合格", detail: current ? `revision ${current.revision} · 全体レビュー・統合検証` : "合格すると公開準備を始められます", tone: current ? "ok" : "mute", badge: current ? "合格" : "待機" },
+    { label: "版番号更新前の検証に合格", detail: current ? `更新${current.revision}（全体レビューと統合検証）` : "合格すると公開準備を始められます", tone: current ? "ok" : "mute", badge: current ? "合格" : "待機" },
     {
-      label: "正式バンプ",
+      label: "版番号の更新",
       detail: bumped || afterBump ? "版ファイル・更新履歴だけを変更（候補に固定した内容。最新developは取り込まない）" : (current?.failureReason ?? "候補ブランチへ早送りで積みます"),
       tone: bumped || afterBump ? "ok" : current?.status === "requested" ? "run" : current && !bumped ? "bad" : "mute",
       badge: bumped || afterBump ? short(current?.finalHeadSha ?? null) : current?.status === "requested" ? "実行中" : current ? FINALIZE_STATUS_LABEL[current.status] : "待機",
     },
     {
-      label: "バンプ後の最終CI・ビルド",
-      detail: afterBump || ci === "success" ? "バンプ後のheadで成功しています" : CI_DETAIL[ci ?? "none"] ?? CI_DETAIL.none,
+      label: "版番号更新後の最終CI・ビルド",
+      detail: afterBump || ci === "success" ? "版番号更新後の内容で成功しています" : CI_DETAIL[ci ?? "none"] ?? CI_DETAIL.none,
       tone: afterBump || ci === "success" ? "ok" : ci === "failure" ? "bad" : bumped ? "run" : "mute",
       badge: afterBump || ci === "success" ? "成功" : ci === "failure" ? "失敗" : bumped ? "実行中" : "待機",
     },
@@ -183,7 +183,7 @@ function approvalStep(input: { phase: string; approval: PublishApprovalView | nu
   const when = formatMonthDayTime(approval.approvedAt);
   if (approval.status === "invalidated") return { label, detail: approval.invalidMessage ?? "公開承認が失効しました", tone: "bad", badge: "失効" };
   if (approval.status === "revoked") return { label, detail: "自動公開を取り消しました", tone: "mute", badge: "取り消し" };
-  return { label, detail: `${when}に承認（revision ${approval.revision} · ${short(approval.headSha)}）。想定した正式バンプの変更までが範囲です`, tone: "ok", badge: "承認済み" };
+  return { label, detail: `${when}に承認（更新${approval.revision}、内容 ${short(approval.headSha)}）。想定した版番号の更新までが範囲です`, tone: "ok", badge: "承認済み" };
 }
 
 // 合格・承認済みなど済んだ状態にはチェック、実行中には回転するアイコンを文字の前に出す（#4918）
@@ -293,7 +293,7 @@ function VersionBox({
             <dd>
               {kind ? (
                 <>
-                  <b>{BUMP_KIND_JA[kind]}</b>（{kind}）· {finalization.bumpKindSource === "manual" ? "手動指定" : "自動判定"}
+                  <b>{BUMP_KIND_JA[kind]}</b>（{kind}）<span className="ml-3">{finalization.bumpKindSource === "manual" ? "手動指定" : "自動判定"}</span>
                 </>
               ) : (
                 "記録がありません"
@@ -363,8 +363,8 @@ function EvidenceTable({ finalization, checks }: { finalization: RcFinalizationV
           <thead>
             <tr className="text-left text-[11px] text-muted-foreground">
               <th className="px-3 py-1.5 font-semibold">検証</th>
-              <th className="px-3 py-1.5 font-semibold">バンプ前 {short(finalization.preHeadSha)}</th>
-              <th className="px-3 py-1.5 font-semibold">バンプ後 {short(finalization.finalHeadSha)}</th>
+              <th className="px-3 py-1.5 font-semibold">版番号更新前 {short(finalization.preHeadSha)}</th>
+              <th className="px-3 py-1.5 font-semibold">版番号更新後 {short(finalization.finalHeadSha)}</th>
               <th className="px-3 py-1.5 font-semibold">理由</th>
             </tr>
           </thead>
@@ -389,9 +389,9 @@ function EvidenceTable({ finalization, checks }: { finalization: RcFinalizationV
           <li key={e.kind} className="rounded-md border p-2.5 text-[12px]">
             <p className="font-semibold">{KIND_LABEL[e.kind] ?? e.kind}</p>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-              <dt className="text-muted-foreground">バンプ前 {short(finalization.preHeadSha)}</dt>
+              <dt className="text-muted-foreground">版番号更新前 {short(finalization.preHeadSha)}</dt>
               <dd><StateChip tone="ok">合格</StateChip></dd>
-              <dt className="text-muted-foreground">バンプ後 {short(finalization.finalHeadSha)}</dt>
+              <dt className="text-muted-foreground">版番号更新後 {short(finalization.finalHeadSha)}</dt>
               <dd><StateChip tone={after.tone}>{after.text}</StateChip></dd>
               <dt className="text-muted-foreground">理由</dt>
               <dd className="min-w-0 break-words">{reason}</dd>
@@ -400,8 +400,8 @@ function EvidenceTable({ finalization, checks }: { finalization: RcFinalizationV
         ))}
       </ul>
       <p className="border-t px-3 py-2 text-[11.5px] text-muted-foreground">
-        引継ぎは元の結果と差分の根拠を残します。バンプ後のheadで実行した結果としては扱いません。変わったファイル:{" "}
-        {finalization.files.length > 0 ? finalization.files.map((f) => f.path).join("、") : "なし（既にバンプ済みのheadをそのまま使用）"}
+        引継ぎは元の結果と差分の根拠を残します。版番号更新後の内容で実行した結果としては扱いません。変わったファイル:{" "}
+        {finalization.files.length > 0 ? finalization.files.map((f) => f.path).join("、") : "なし（既に版番号更新済みの内容をそのまま使用）"}
       </p>
     </div>
   );
@@ -430,15 +430,19 @@ function ApprovalConfirm({
       <p className="font-semibold">
         {reusing
           ? "公開承認済みの内容で、公開準備をやり直します（承認し直しは不要です）"
-          : "これは本番公開の承認です。正式バンプと必要な最終検証を行い、合格したら自動で本番公開します"}
+          : "これは本番公開の承認です。版番号の更新と必要な最終検証を行い、合格したら自動で本番公開します"}
       </p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
         <dt className="text-muted-foreground">対象</dt>
         <dd className="min-w-0 break-words">{repositoryFullName}</dd>
         <dt className="text-muted-foreground">候補</dt>
         <dd className="min-w-0 break-words">
-          {candidate.label} · revision {target.revision} · main {short(target.baseSha)} ← {short(target.headSha)}
+          {candidate.label}（更新{target.revision}）
         </dd>
+        <dt className="text-muted-foreground">本番の現在</dt>
+        <dd className="font-mono">{short(target.baseSha)}</dd>
+        <dt className="text-muted-foreground">公開する内容</dt>
+        <dd className="font-mono">{short(target.headSha)}</dd>
         <dt className="text-muted-foreground">公開内容</dt>
         <dd className="min-w-0 break-words" data-testid="release-rc-approval-prs">
           {candidate.frozenPrs.length > 0
@@ -452,7 +456,7 @@ function ApprovalConfirm({
         <dt className="text-muted-foreground">版の指定</dt>
         <dd>{BUMP_POLICY_LABEL[bumpPolicy] ?? bumpPolicy}</dd>
         <dt className="text-muted-foreground">承認の範囲</dt>
-        <dd className="min-w-0 break-words">この候補と正式バンプ（版ファイル・更新履歴）まで。それ以外の変更・置換・mainの前進・取消で失効します</dd>
+        <dd className="min-w-0 break-words">この候補と版番号の更新（版ファイル・更新履歴）まで。それ以外の変更・置換・mainの前進・取消で失効します</dd>
       </dl>
     </div>
   );
@@ -572,10 +576,20 @@ function ApprovalBox({
         <span className="font-semibold">公開承認</span>
         <StateChip tone={APPROVAL_TONE[approval.progress] ?? "mute"}>{approval.progressLabel}</StateChip>
       </div>
-      <p className="break-words text-muted-foreground">
-        {formatDateTime(approval.approvedAt)}に承認 · revision {approval.revision} · main {short(approval.baseSha)} ← {short(approval.headSha)} · 版の指定:{" "}
-        {BUMP_POLICY_LABEL[approval.bumpPolicy] ?? approval.bumpPolicy} · 有効期限 {formatDateTime(approval.expiresAt)}
-      </p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-muted-foreground">
+        <dt>承認した日時</dt>
+        <dd>{formatDateTime(approval.approvedAt)}</dd>
+        <dt>候補の更新</dt>
+        <dd>更新{approval.revision}</dd>
+        <dt>本番の現在</dt>
+        <dd className="font-mono">{short(approval.baseSha)}</dd>
+        <dt>公開する内容</dt>
+        <dd className="font-mono">{short(approval.headSha)}</dd>
+        <dt>版番号の上げ方</dt>
+        <dd>{BUMP_POLICY_LABEL[approval.bumpPolicy] ?? approval.bumpPolicy}</dd>
+        <dt>有効期限</dt>
+        <dd>{formatDateTime(approval.expiresAt)}</dd>
+      </dl>
       {note && <p className="break-words">{note}</p>}
       {/* 失効の理由は本番PR詳細の先頭（工程の「いま」。#5076）に1回だけ出す。ここは理由の根拠になった差分だけを残す */}
       {approval.status === "invalidated" && approval.invalidDiff.length > 0 && (
@@ -884,17 +898,17 @@ export function ReleaseRcFinalizePanel({
       {contract!.requiresAiReviewWaiver ? (
         <p className="text-[12px]" data-testid="release-rc-ai-review-waiver-note">
           {variant === "action" ? (
-            <>全体レビューは公開の必須条件ではありません。結果を承知で進めると、全体レビューでは止まらず、最終検証（バンプ後のCI・統合検証）に合格したら自動で本番公開します。</>
+            <>全体レビューは公開の必須条件ではありません。結果を承知で進めると、全体レビューでは止まらず、最終検証（版番号更新後のCI・統合検証）に合格したら自動で本番公開します。</>
           ) : (
             <>
-              revision {contract!.revision} は統合検証に合格していますが、全体レビューが合格していません（{candidate.status.reason}）。
+              更新{contract!.revision} は統合検証に合格していますが、全体レビューが合格していません（{candidate.status.reason}）。
               全体レビューは公開の必須条件ではないため、結果を確かめたうえで承知して進めれば公開できます。進めると、全体レビューの指摘・失敗・未完了では止まらず、
-              最終検証（バンプ後のCI・統合検証）に合格したら自動で本番公開します。
+              最終検証（版番号更新後のCI・統合検証）に合格したら自動で本番公開します。
             </>
           )}
         </p>
       ) : (
-        <p className="text-[12px]">revision {contract!.revision} が全体レビュー・統合検証に合格しています。</p>
+        <p className="text-[12px]">更新{contract!.revision} が全体レビュー・統合検証に合格しています。</p>
       )}
       {conflictNote}
       {pending?.kind === "start" ? (
@@ -1003,7 +1017,7 @@ export function ReleaseRcFinalizePanel({
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <h3 className="text-sm font-semibold">公開準備</h3>
         {current && <StateChip tone={current.status === "failed" || current.status === "expired" ? "bad" : current.status === "applied" ? "ok" : "run"}>{current.statusLabel}</StateChip>}
-        <span className="text-[11.5px] text-muted-foreground">合格した候補だけを、公開の直前に正式バンプします</span>
+        <span className="text-[11.5px] text-muted-foreground">合格した候補だけを、公開の直前に版番号を更新します</span>
       </div>
 
       {!beforeStart && <VersionBox finalization={current && current.status !== "superseded" ? current : null} plannedKind={plannedKind} mainVersion={finalization.mainVersion} repositoryFullName={repositoryFullName} />}

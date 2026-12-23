@@ -306,7 +306,7 @@ export function SessionRecoveryButton({
                     onSelect={() => recoverWithDeepSeek(entry.model)}
                   >
                     <span className="font-medium">{entry.label}</span>
-                    <span className="text-xs text-muted-foreground">{entry.fit}・新しい会話</span>
+                    <span className="text-xs text-muted-foreground">{entry.fit}、新しい会話</span>
                   </DropdownMenuItem>
                 ))}
               </>

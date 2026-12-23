@@ -105,13 +105,13 @@ export function NightlyRunPanel({
             積んだIssueは、窓が開いた時点でDeskMiniの巡回が順に起動します
           </p>
         </div>
-        <Button variant="outline" size="icon" className="size-7" onClick={onRefresh} title="更新">
+        <Button variant="outline" size="icon" className="size-7" onClick={onRefresh} title="再読み込み">
           {isLoading ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : (
             <RefreshCw className="size-3.5" />
           )}
-          <span className="sr-only">更新</span>
+          <span className="sr-only">再読み込み</span>
         </Button>
       </header>
 
@@ -271,7 +271,7 @@ function ClaudeWindowMeter({
         : live.resetsAt
           ? `${formatTimeOfDay(live.resetsAt)}にリセット${countdown ? `（${countdown}）` : ""}`
           : "") +
-      (live.opensAt && live.phase === "waiting" ? ` ・ ${formatTimeOfDay(live.opensAt)}から起動` : "")
+      (live.opensAt && live.phase === "waiting" ? `、${formatTimeOfDay(live.opensAt)}から起動` : "")
     : "";
   const weeklyText = live?.weeklyResetsAt
     ? `${formatMonthDay(live.weeklyResetsAt)} ${formatTimeOfDay(live.weeklyResetsAt)}にリセット`
@@ -493,7 +493,7 @@ function LaunchTimingRow({
         <p className="text-[11px] text-muted-foreground">
           {formatTimeOfDay(timeline.launchAtIso)}に起動
           {resetsAt && `（${formatTimeOfDay(resetsAt)}にリセット）`}
-          {timeline.nowPercent !== null && " ・ 灰色は経過した時間"}
+          {timeline.nowPercent !== null && "。灰色は経過した時間"}
           。青いつまみを左へ動かすほど早く起動します
         </p>
       ) : (
@@ -701,7 +701,7 @@ function ScheduleSection({
           {icon}
           {title}
           <span className="ml-1 text-xs font-normal text-muted-foreground">
-            {queued.length}件・積んだ順に起動
+            {queued.length}件（積んだ順に起動）
           </span>
           {badge}
         </h3>

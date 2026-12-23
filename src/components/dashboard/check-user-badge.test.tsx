@@ -28,13 +28,13 @@ describe("CheckUserBadge（#6021）", () => {
         })}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "確認待ち・計画の承認" }));
+    fireEvent.click(screen.getByRole("button", { name: "確認待ち（計画の承認）" }));
     expect(focusCheckUserTarget).toHaveBeenCalledWith("plan");
   });
 
   it("行き先が分からないときは表示だけにする", () => {
     render(<CheckUserBadge labels={labels} />);
-    expect(screen.getByText("確認待ち・計画の承認")).toBeTruthy();
+    expect(screen.getByText("確認待ち（計画の承認）")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

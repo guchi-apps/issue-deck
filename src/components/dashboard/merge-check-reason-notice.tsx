@@ -91,7 +91,7 @@ export function MergeCheckReasonNotice({
       {sourceLabel && (
         <p className="text-[11px] text-muted-foreground">
           {sourceLabel}
-          {reasons.postedAtLabel && ` · ${reasons.postedAtLabel}`}
+          {reasons.postedAtLabel && <span className="ml-3">{reasons.postedAtLabel}</span>}
         </p>
       )}
     </div>

@@ -71,10 +71,10 @@ describe("decideReleaseReviewReuse", () => {
     [
       "証跡待ちの未確認",
       candidate({ state: "needs_check", unverifiedScope: "統合検証の証跡が未確認のため" }),
-      "証跡やpollerの稼働状況",
+      "証跡や常駐プログラムの稼働状況",
     ],
-    ["元の系列にユーザー判断", candidate({ decisionCount: 2 }), "ユーザー判断"],
-    ["元の系列の判断を読めない", candidate({ decisionCount: null }), "ユーザー判断"],
+    ["元の自動対応にユーザー判断", candidate({ decisionCount: 2 }), "ユーザー判断"],
+    ["元の自動対応の判断を読めない", candidate({ decisionCount: null }), "ユーザー判断"],
   ])("%sは引き継がず、理由を残す", (_label, source, reason) => {
     const decision = decideReleaseReviewReuse({ assignee, target: initialTarget, candidates: [source] });
     expect(decision.action).toBe("run");

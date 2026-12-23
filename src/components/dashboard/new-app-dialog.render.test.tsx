@@ -126,7 +126,7 @@ describe("NewAppDialog", () => {
       expect((screen.getByLabelText("アプリ名") as HTMLInputElement).value).toBe("家計レポート"),
     );
     expect((screen.getByLabelText("リポジトリ") as HTMLInputElement).value).toBe("kakei-report");
-    expect(screen.getByText("アプリ名・リポジトリ名・概要")).toBeTruthy();
+    expect(screen.getByText("アプリ名、リポジトリ名、概要")).toBeTruthy();
   });
 
   it("相談で決まった値を設定ステップの初期値にする", async () => {
@@ -151,7 +151,7 @@ describe("NewAppDialog", () => {
     fireEvent.change(screen.getByPlaceholderText("続けて相談する…"), {
       target: { value: "家計の月次推移を見たい" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "送信" }));
+    fireEvent.click(screen.getByRole("button", { name: "メッセージを送る" }));
     await waitFor(() => expect(screen.getByText("DBが要りますね。")).toBeTruthy());
     expect(screen.getByText("仕様案（設定ステップで直せます）")).toBeTruthy();
 

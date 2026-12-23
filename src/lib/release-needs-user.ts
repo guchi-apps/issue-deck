@@ -31,5 +31,5 @@ export function describeReleaseNeedsUser(counts: ReleaseNeedsUserCounts | null):
     counts.deployFailed > 0 ? `デプロイ失敗${counts.deployFailed}件` : null,
   ]
     .filter((part) => part !== null)
-    .join("・");
+    .join("、");
 }

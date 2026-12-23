@@ -157,8 +157,10 @@ export function ParentRunSection({
       summary={
         counts ? (
           <span className="text-xs" data-testid="parent-run-summary">
-            完了{counts.done}件／実行中{counts.running}件／待機{counts.waiting}件
-            {counts.attention > 0 ? `／要対応${counts.attention}件` : ""}
+            <span className="mr-2">完了{counts.done}件</span>
+            <span className="mr-2">実行中{counts.running}件</span>
+            <span className="mr-2">待機{counts.waiting}件</span>
+            {counts.attention > 0 ? <span>要対応{counts.attention}件</span> : null}
           </span>
         ) : (
           <span className="text-xs text-muted-foreground">{statusLabel}</span>
@@ -189,8 +191,9 @@ export function ParentRunSection({
             )}
             {run && (
               <p className="mt-1 text-xs text-muted-foreground">
-                計画v{run.planVersion}に固定／実行先: {run.hostName}（{run.agent}）
-                {summary?.next ? `／次に着手: ${summary.next.split("/").pop()}` : ""}
+                <span className="mr-3">計画v{run.planVersion}に固定</span>
+                <span className="mr-3">実行先: {run.hostName}（{run.agent}）</span>
+                {summary?.next ? <span>次に着手: {summary.next.split("/").pop()}</span> : null}
               </p>
             )}
           </div>
@@ -360,7 +363,7 @@ function StartDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>計画内の子を実行開始</AlertDialogTitle>
           <AlertDialogDescription>
-            計画v{plan.currentVersion}に結びつけて開始します。計画に無い子は起動せず、本番リリースや既存の必須承認は自動で許可しません。
+            計画v{plan.currentVersion}に結びつけて開始します。計画に無い子は起動せず、本番公開や既存の必須承認は自動で許可しません。
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="flex flex-col gap-1 text-xs">
@@ -371,7 +374,7 @@ function StartDialog({
               {i + 1}段目{stage.length > 1 ? "（並行可）" : ""}: {stage.map((k) => (doneKeys.has(k) ? `${k}（完了済み）` : k)).join("、")}
             </li>
           ))}
-          <li>到達点: 全ての子のdevelopマージ・本番反映・本番確認（本番リリース自体は別の承認）</li>
+          <li>到達点: 全ての子のdevelopマージ・本番反映・本番確認（本番公開自体は別の承認）</li>
         </ul>
         <div className="flex flex-col gap-2 text-sm">
           <label className="flex flex-col gap-1 text-xs" htmlFor="parent-run-host">
@@ -444,7 +447,7 @@ export function ParentRunBadge({ run }: { run: ParentRunBadgeData }) {
   return (
     <span
       data-testid="parent-run-badge"
-      title={run.counts ? `完了${run.counts.done}件／実行中${run.counts.running}件／待機${run.counts.waiting}件` : undefined}
+      title={run.counts ? `完了${run.counts.done}件、実行中${run.counts.running}件、待機${run.counts.waiting}件` : undefined}
       className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold", tone)}
     >
       {text}

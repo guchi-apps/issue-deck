@@ -117,7 +117,7 @@ export function BulkReserveDock({
   const summaryText = result
     ? result.failed === 0
       ? `${result.queued}件を予約しました`
-      : `${result.queued}件を予約・${result.failed}件は積めませんでした`
+      : `${result.queued}件を予約、${result.failed}件は積めませんでした`
     : null;
 
   return (
@@ -151,7 +151,7 @@ export function BulkReserveDock({
             {submitting
               ? "閉じずにお待ちください"
               : active
-                ? `${hostNames.length > 0 ? hostNames.join("・") : "実行先 ―"}・選べる${selectableCount}件`
+                ? `${hostNames.length > 0 ? hostNames.join("、") : "実行先 ―"}（選べる${selectableCount}件）`
                 : !onOpenNightlyRun && "予約実行の画面で確認できます"}
           </span>
           {active && !submitting && (
@@ -160,7 +160,7 @@ export function BulkReserveDock({
                 全選択
               </Button>
               <Button size="xs" variant="ghost" onClick={onClear} disabled={selectedCount === 0}>
-                解除
+                選択を解除
               </Button>
             </>
           )}

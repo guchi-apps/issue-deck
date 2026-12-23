@@ -49,13 +49,13 @@ describe("工程の人の番の描き分け（#5099）", () => {
       </>,
     );
     const [approvalChip, decisionChip] = screen.getAllByTestId("release-journey-owner");
-    expect(approvalChip.textContent).toBe("担当: あなた・承認");
+    expect(approvalChip.textContent).toBe("担当: あなた、承認");
     expect(approvalChip.dataset.attention).toBe("approval");
-    expect(decisionChip.textContent).toBe("担当: あなた・判断");
+    expect(decisionChip.textContent).toBe("担当: あなた、判断");
     expect(decisionChip.className).toContain("border-dashed");
     expect(approvalChip.className).not.toContain("border-dashed");
-    expect(screen.getByRole("img", { name: /公開承認待ち（担当: あなた・承認）/ })).toBeTruthy();
-    expect(screen.getByRole("img", { name: /全体レビュー要確認（担当: あなた・判断）/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /公開承認待ち（担当: あなた、承認）/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /全体レビュー要確認（担当: あなた、判断）/ })).toBeTruthy();
   });
 
   it("自動で進む工程は承認・判断を添えない", () => {

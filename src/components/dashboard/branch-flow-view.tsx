@@ -1032,7 +1032,7 @@ function BumpPullRequestLine({
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-dashed border-purple-500/60 bg-purple-500/5 px-2 py-1.5">
       <span className="shrink-0 text-xs font-medium text-purple-700 dark:text-purple-300">
-        バージョンバンプ{version ? ` v${version}` : ""}
+        版番号の更新{version ? ` v${version}` : ""}
       </span>
       <PullRequestStateIcon pullRequest={pullRequest} className="size-3.5 shrink-0" />
       <GithubReferenceLink
@@ -1662,7 +1662,7 @@ function ReleaseGroupNote({ lanes, released }: { lanes: BranchFlowLane[]; releas
 
   return (
     <li className="pb-0.5 pl-[3.35rem] text-xs text-muted-foreground max-sm:pl-[2.6rem]">
-      {parts.join(" ・ ")}
+      {parts.join("、")}
     </li>
   );
 }
@@ -2203,7 +2203,7 @@ function ReleaseFlowGraph({
         !live && !noWork ? (version ? "含まれる作業PRを特定できません" : "公開した版はありません") : null,
       ]
         .filter(Boolean)
-        .join("・");
+        .join("、");
     const pastVersion = hiddenGroups.find((group) => group.version)?.version;
     const pastSummary =
       unavailable ??
@@ -2422,7 +2422,7 @@ function ReleaseFlowGraph({
             {unreleased.count > 0 && (
               <span>
                 未リリース {formatUnreleasedSummary(unreleased)}
-                {legendSplit.hasCandidate && `（候補外 ${legendSplit.outsideCount}・候補 ${legendSplit.insideCount}）`}
+                {legendSplit.hasCandidate && `（候補外 ${legendSplit.outsideCount}、候補 ${legendSplit.insideCount}）`}
               </span>
             )}
             {/* 「次のリリース」カードを出さないリポジトリ（Xcodeで実機へ反映するもの）だけは、
@@ -2726,7 +2726,7 @@ function ReleaseGroupHeaderWithLanes({
         >
           {released ? (group.version ? `v${group.version} の変更（本番反映済み）` : "本番反映済みの変更") : "リリース候補"}
           <span className="ml-2 text-xs font-normal text-muted-foreground">
-            {!released && group.version ? `v${group.version} · ` : ""}{included.length}件
+            {!released && group.version ? <span className="mr-3">v{group.version}</span> : null}{included.length}件
           </span>
         </FlowSummary>
         <ul className="relative">
@@ -3410,14 +3410,14 @@ function RepositoryDetailHeader({
             </span>
           )}
           {unreleased.count > 0 && (
-            <span>
-              {` ・ 未リリース ${formatUnreleasedSummary(unreleased)}`}
+            <span className="ml-3">
+              {`未リリース ${formatUnreleasedSummary(unreleased)}`}
               {candidateSplit.hasCandidate &&
-                `（候補外 ${candidateSplit.outsideCount}・候補 ${candidateSplit.insideCount}）`}
+                `（候補外 ${candidateSplit.outsideCount}、候補 ${candidateSplit.insideCount}）`}
             </span>
           )}
           {repository.summary.activeLaneCount > 0 && (
-            <span>{` ・ 進行中 ${repository.summary.activeLaneCount}件`}</span>
+            <span className="ml-3">{`進行中 ${repository.summary.activeLaneCount}件`}</span>
           )}
         </p>
       </div>
@@ -3691,24 +3691,24 @@ export function BranchFlowView({
                 **2ペインでは同時に1件しか出せないので言い方を変える**（#2157）。
                 「◯件を展開」のままだと、選んだ数と右に出ているものが食い違う */}
             {expandedRepositoryFullNames.length > 0 && (
-              <span>
+              <span className="ml-3">
                 {isSplit
-                  ? " ・ 絞り込み中の先頭を表示"
-                  : ` ・ 絞り込み中の${expandedRepositoryFullNames.length}件を展開`}
+                  ? "絞り込み中の先頭を表示"
+                  : `絞り込み中の${expandedRepositoryFullNames.length}件を展開`}
               </span>
             )}
             {attentionRepositories.length > 0 && (
-              <span>{` ・ 手が要るもの${attentionRepositories.length}件`}</span>
+              <span className="ml-3">{`手が要るもの${attentionRepositories.length}件`}</span>
             )}
-            {fetchedAt && <span>{` ・ ${formatTimeOfDay(fetchedAt)}時点`}</span>}
+            {fetchedAt && <span className="ml-3">{`${formatTimeOfDay(fetchedAt)}時点`}</span>}
             {/* 何分間隔で更新中なのかを画面に出す（#1767）。更新アイコンが回っているだけでは
                 「いま取りに行った」ことしか分からず、次にいつ更新されるかが読めない。
                 **自動更新していないときも黙らない**（#1797。文言はPR一覧・Issue一覧と共通） */}
-            <span>{` ・ ${describeAutoRefreshState(autoRefreshIntervalMs)}`}</span>
+            <span className="ml-3">{describeAutoRefreshState(autoRefreshIntervalMs)}</span>
             {/* 本番デプロイが動いている間だけ回っているぶん（#1797）。「手動更新のみ」と
                 出ている裏でデプロイの表示だけが進むため、その1点だけを添える */}
             {deployAutoRefreshIntervalMs !== null && (
-              <span>{` ・ デプロイ中は${autoRefreshIntervalLabel(deployAutoRefreshIntervalMs)}で確認`}</span>
+              <span className="ml-3">{`デプロイ中は${autoRefreshIntervalLabel(deployAutoRefreshIntervalMs)}で確認`}</span>
             )}
           </p>
         </div>
@@ -3748,8 +3748,8 @@ export function BranchFlowView({
             <Button
               size="sm"
               variant="ghost"
-              /* アイコンだけにしても読み上げ用の名前は「更新」のまま（#1958） */
-              aria-label="更新"
+              /* アイコンだけにしても読み上げ用の名前は「再読み込み」のまま（#1958） */
+              aria-label="再読み込み"
               /* 押すと何が起きるかと、放っておいても更新されるのかの両方を出す（#1797）。
                  通知ベル・実行キューの更新インジケーターと同じ文言 */
               title={describeRefreshButtonHint(autoRefreshIntervalMs)}
@@ -3765,7 +3765,7 @@ export function BranchFlowView({
                   するのは手動更新のときだけなので、こちらは`isLoading`のまま */}
               <RefreshCw className={cn("size-3.5", (isRefreshing ?? isLoading) && "animate-spin")} />
               {/* スマホは引っ張って更新できるぶん文字を出さない（#1958） */}
-              {!refreshIconOnly && "更新"}
+              {!refreshIconOnly && "再読み込み"}
             </Button>
             {onChangeAutoRefreshInterval && (
               <DropdownMenu>

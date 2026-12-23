@@ -170,7 +170,7 @@ describe("describeDispatchHostCheckout（#1612）", () => {
         host({ checkout: { ...CHECKOUT, fetchedAt: "2026-08-15T00:00:00.000Z" } }),
         NOW,
       ),
-    ).toMatchObject({ status: "最新", detail: "3時間前・1日前時点" });
+    ).toMatchObject({ status: "最新", detail: "3時間前、1日前時点" });
   });
 
   it("detached HEADはブランチ名の代わりにその事実を出す", () => {
@@ -193,7 +193,7 @@ describe("describeDispatchHostCheckout（#1612）", () => {
       version: "develop fbb809d",
       status: "再起動待ち",
       // 走っている実物がどれかは`version`（HEAD）からは読めないので、ここに出す
-      detail: "起動時 6e4a38e で動作中・3時間前",
+      detail: "起動時 6e4a38e で動作中、3時間前",
       tone: "warn",
     });
   });
@@ -205,13 +205,13 @@ describe("describeDispatchHostCheckout（#1612）", () => {
         host({ checkout: { ...CHECKOUT, startedCommit: "6e4a38e", behindCount: 5 } }),
         NOW,
       ),
-    ).toMatchObject({ status: "5コミット遅れ・再起動待ち", tone: "warn" });
+    ).toMatchObject({ status: "5コミット遅れ、再起動待ち", tone: "warn" });
     expect(
       describeDispatchHostCheckout(
         host({ checkout: { ...CHECKOUT, startedCommit: "6e4a38e", behindCount: null } }),
         NOW,
       ),
-    ).toMatchObject({ status: "遅れ不明・再起動待ち", tone: "warn" });
+    ).toMatchObject({ status: "遅れ不明、再起動待ち", tone: "warn" });
   });
 
   // 短縮SHAの桁数は`git rev-parse --short`が状況に応じて決める。桁の違いだけで再起動を促さない

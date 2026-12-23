@@ -192,7 +192,7 @@ function BlockDetail({
         {block.facts.map((fact) => (
           <li key={fact}>{fact}</li>
         ))}
-        {block.unconfirmed.length > 0 && <li>未確認: {block.unconfirmed.join(" / ")}</li>}
+        {block.unconfirmed.length > 0 && <li>未確認: {block.unconfirmed.join("、")}</li>}
         {inconsistent && <li>履歴・公開済みコード・版の追跡は残ります</li>}
       </ul>
       {productionStopped && block.action && <p className="break-words text-xs font-medium">次の操作: {block.action}</p>}

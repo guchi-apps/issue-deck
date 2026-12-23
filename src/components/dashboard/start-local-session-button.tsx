@@ -276,7 +276,7 @@ function DispatchHostMenuItem({
     queued > 0 ? `待機 ${queued}` : null,
   ]
     .filter(Boolean)
-    .join("・");
+    .join("、");
 
   const description = rejection
     ? describeDispatchEnqueueRejection(rejection, {

@@ -61,7 +61,7 @@ describe("CodeReviewRepoOverview", () => {
     renderOverview();
     openList();
     expect(screen.getByText("未実施")).toBeTruthy();
-    expect(screen.getByText("2日前・1回")).toBeTruthy();
+    expect(screen.getByText((_, element) => element?.textContent === "2日前1回")).toBeTruthy();
     expect(screen.getByText("38件")).toBeTruthy();
   });
 

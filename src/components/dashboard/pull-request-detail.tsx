@@ -425,7 +425,7 @@ export function PullRequestDetail({
           onClick={onRefresh}
         >
           <RefreshCw className={cn("size-3.5", isLoading && "animate-spin")} />
-          更新
+          再読み込み
         </Button>
         {onClosed && onUpdated && (
           <PullRequestActionsMenu
@@ -709,7 +709,8 @@ export function PullRequestDetail({
               <span>
                 <span className="text-green-600">+{currentDetail.additions}</span>{" "}
                 <span className="text-destructive">-{currentDetail.deletions}</span>
-                {` ・ ${currentDetail.changedFiles}ファイル ・ ${currentDetail.commits}コミット`}
+                <span className="ml-3">{currentDetail.changedFiles}ファイル</span>
+                <span className="ml-3">{currentDetail.commits}コミット</span>
               </span>
             )}
           </div>

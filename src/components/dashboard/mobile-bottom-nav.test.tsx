@@ -82,7 +82,7 @@ describe("MobileBottomNavViewの手が要る件数バッジ（#5423）", () => {
     );
 
     const branchTab = screen.getByRole("button", {
-      name: "公開（手が要るもの: 承認・判断・マージ待ち2件・デプロイ失敗1件）",
+      name: "公開（手が要るもの: 承認・判断・マージ待ち2件、デプロイ失敗1件）",
     });
     expect(branchTab.textContent).toContain("3");
     expect(screen.getByText("3").className).toContain("bg-amber-500");

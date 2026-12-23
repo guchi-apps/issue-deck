@@ -59,7 +59,7 @@ export async function enqueueIosWidgetSnapshot(params: {
       ok: false,
       status: 409,
       error: "host_unavailable",
-      message: "実描画に対応したホスト（DeskMini・Mac mini）がオンラインではありません。pollerの更新が要るかもしれません",
+      message: "実描画に対応したホスト（DeskMini・Mac mini）がオンラインではありません。常駐プログラムの更新が要るかもしれません",
     };
   }
 
@@ -233,7 +233,7 @@ export async function loadIosWidgetSnapshotRuns(fullNames: string[]): Promise<Re
     if (runs[job.repositoryFullName]) continue;
     runs[job.repositoryFullName] = {
       status: RUN_STATUS[job.status],
-      message: job.status === "TIMEOUT" ? "実行先へ届きませんでした（ホストがオフラインか、pollerが未更新です）" : job.message,
+      message: job.status === "TIMEOUT" ? "実行先へ届きませんでした（ホストがオフラインか、常駐プログラムが未更新です）" : job.message,
       finishedAt: job.finishedAt?.toISOString() ?? null,
     };
   }

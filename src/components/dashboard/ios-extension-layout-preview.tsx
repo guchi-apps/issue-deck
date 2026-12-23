@@ -68,7 +68,7 @@ export function IosExtensionLayoutPreview({
                 {surfaces.filter((surface) => !aboveClock.includes(surface)).map(slotFor)}
               </Screen>
               <figcaption className="mt-1 text-center text-[11px] text-muted-foreground">
-                {IOS_PREVIEW_SCREEN_LABELS[screen]}（{surfaces.map((surface) => IOS_PREVIEW_SURFACE_LABELS[surface]).join("・")}）
+                {IOS_PREVIEW_SCREEN_LABELS[screen]}（{surfaces.map((surface) => IOS_PREVIEW_SURFACE_LABELS[surface]).join("、")}）
               </figcaption>
             </figure>
           );

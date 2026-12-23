@@ -473,7 +473,7 @@ export function decideReleaseCompletion(
       if (!problem(checks.integration) && checks.aiReview === "needs_check" && checks.findingCount > 0) {
         return { action: "stop", reason: "approval_review_undecided", detail: `${checks.findingCount}件` };
       }
-      const failed = [aiProblem ? "全体レビュー" : null, problem(checks.integration) ? "統合検証" : null].filter(Boolean).join("・");
+      const failed = [aiProblem ? "全体レビュー" : null, problem(checks.integration) ? "統合検証" : null].filter(Boolean).join("、");
       return { action: "stop", reason: "approval_checks_failed", detail: failed };
     }
     if (problem(checks.integration) && !aiProblem && checks.integrationFailureKind === "execution") {
@@ -511,9 +511,9 @@ export function decideReleaseCompletion(
       if (observation.finalization.phase === "review" && latest && (latest.status === "failed" || latest.status === "expired" || latest.status === "superseded")) {
         return { action: "stop", reason: "finalize_failed", detail: latest.failureReason ?? undefined };
       }
-      return { action: "wait", status: "checking", note: "公開承認済み。正式バンプと最終検証（バンプ後のCI・再検証）を待っています" };
+      return { action: "wait", status: "checking", note: "公開承認済み。版番号の更新と最終検証（版番号更新後のCI・再検証）を待っています" };
     }
-    return { action: "wait", status: "awaiting_approval", note: "公開準備（正式バンプと最終検証）の完了を待っています" };
+    return { action: "wait", status: "awaiting_approval", note: "公開準備（版番号の更新と最終検証）の完了を待っています" };
   }
   if (run.scope !== RELEASE_COMPLETION_SCOPE_PRODUCTION) return { action: "wait", status: "awaiting_approval" };
   if (overBudget) return { action: "stop", reason: "cost_limit" };
@@ -535,7 +535,7 @@ export function describeUnverifiedReview(input: {
   const kind = input.stage?.kind;
   const items = input.stage?.kind === "needs_check" ? input.stage.items.map((k) => REVIEW_OPEN_ITEM_LABEL[k]) : [];
   const scope = (input.unverifiedScope ?? "").trim();
-  const parts = [items.length > 0 ? items.join("・") : null, scope ? (scope.length > 200 ? `${scope.slice(0, 200)}…` : scope) : null].filter(
+  const parts = [items.length > 0 ? items.join("、") : null, scope ? (scope.length > 200 ? `${scope.slice(0, 200)}…` : scope) : null].filter(
     (v): v is string => v !== null,
   );
   return {
@@ -742,9 +742,9 @@ export function releaseCompletionStopMessage(reason: string | null, detail: stri
     case "scope_not_allowed":
       return "本番へのマージは許可されていません。";
     case "candidate_closed":
-      return "リリース候補が系列の外で取り消されました。誤った候補へは進めません。";
+      return "リリース候補が自動対応の外で取り消されました。誤った候補へは進めません。";
     case "candidate_changed":
-      return `リリース候補が系列の外で作り直された、または変更されました${suffix}。承認した内容と違うため、自動では進めません。`;
+      return `リリース候補が自動対応の外で作り直された、または変更されました${suffix}。承認した内容と違うため、自動では進めません。`;
     case "base_changed":
       return `mainが進んだため${suffix}、検証済みの候補を自動で本番へマージしませんでした。候補を作り直してください。作り直した候補では検証をやり直します。`;
     case "checks_unavailable":
@@ -792,7 +792,7 @@ export function releaseCompletionStopMessage(reason: string | null, detail: stri
     case "approval_review_undecided":
       return `全体レビューに未判断の止める指摘が残っているため、自動公開を止めました${suffix}。指摘ごとに採否を判断するか修正してから、「自動公開を再開」で続けられます（公開承認は指摘の採否の判断として扱いません）。`;
     case "finalize_failed":
-      return `公開準備（正式バンプ・最終検証）が失敗したため、自動公開を止めました${suffix}。同じ内容で公開準備をやり直すと、承認し直さずに続きます。`;
+      return `公開準備（版番号の更新・最終検証）が失敗したため、自動公開を止めました${suffix}。同じ内容で公開準備をやり直すと、承認し直さずに続きます。`;
     case "review_unverified":
       return `全体レビューに止める指摘はありませんが、確認できなかった範囲が残ったため止めました${suffix}。統合検証の結果を踏まえた再評価でも解消していません。未確認の内容を確かめ、全体レビューを再実行するか、明示確認で進めてください。`;
     default:
@@ -814,7 +814,7 @@ export function describeMergeWait(reason: string | null): string | null {
     case "already_merged":
       return "マージ済みのPRを確認しています（本番反映の追跡へ進みます）";
     case "finalization_not_ready":
-      return "公開準備（正式バンプと最終検証）がまだ完了していません";
+      return "公開準備（版番号の更新と最終検証）がまだ完了していません";
     case "verification":
       return "検証（全体レビュー・統合検証・iOS検証）の条件がまだ満たされていません";
     case "ci_pending":

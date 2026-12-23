@@ -76,14 +76,13 @@ export function PullRequestAiReviewJobsView({
                 {verdict && <span>（{PR_REVIEW_VERDICT_LABELS[verdict]}）</span>}
                 {stale && job.status !== "CANCELED" && (
                   <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                    古いHEAD（結果は使いません）
+                    古いコミット（結果は使いません）
                   </span>
                 )}
               </div>
               <p className="pl-5 text-muted-foreground">
-                {job.headSha ? `${job.headSha.slice(0, 7)} · ` : ""}
-                {formatDispatchHostName(job.targetHost)}
-                {" · "}
+                {job.headSha ? <span className="mr-3 font-mono">{job.headSha.slice(0, 7)}</span> : null}
+                <span className="mr-3">{formatDispatchHostName(job.targetHost)}</span>
                 {job.startedAt ? `開始 ${formatDateTime(job.startedAt)}` : `積んだ時刻 ${formatDateTime(job.createdAt)}`}
               </p>
               {showMessage && <p className="pl-5 break-words text-destructive">{job.message}</p>}

@@ -457,7 +457,11 @@ export function IosReleaseGroupPanel({
                     ? `v${version}`
                     : null, finishedAt ? formatMonthDayTime(finishedAt) : null]
                 .filter(Boolean)
-                .join(" ・ ")}
+                .map((item, index) => (
+                  <span key={index} className="mr-3">
+                    {item}
+                  </span>
+                ))}
             </span>
             <span className="ml-auto flex shrink-0 items-center">
               {expandable && (

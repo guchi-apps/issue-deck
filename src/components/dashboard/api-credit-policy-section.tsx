@@ -167,7 +167,7 @@ function WindowPaceMeter({ pace, nowMs }: { pace: ApiCreditWindowPace; nowMs: nu
           <span>リセット済み</span>
         ) : (
           <span>
-            使用 <b className="font-semibold text-foreground">{Math.round(pace.usedPercent)}%</b>・経過{" "}
+            使用 <b className="font-semibold text-foreground">{Math.round(pace.usedPercent)}%</b><span className="ml-3">経過</span>{" "}
             {Math.round(pace.elapsedPercent)}%（あと{formatRemaining(pace.resetsAt - nowMs)}）
           </span>
         )}

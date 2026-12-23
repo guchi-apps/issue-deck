@@ -28,7 +28,7 @@ describe("DispatchReleaseSection", () => {
 
   it("ジョブが無い間はGitHub Actionsを出し、工程バーと公開PRリンクは出さない", () => {
     render(<DispatchReleaseSection releases={[release]} rows={[]} orphanRows={[]} />);
-    expect(screen.getByText("ホスト以外の本番リリース 1")).toBeTruthy();
+    expect(screen.getByText("ホスト以外の本番公開 1")).toBeTruthy();
     expect(screen.getByText("GitHub Actions・AIなし")).toBeTruthy();
     expect(screen.queryByText("最終確認")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();

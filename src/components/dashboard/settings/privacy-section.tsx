@@ -304,7 +304,7 @@ export function PrivacySection({
           )}
           {scan && (
             <span className="text-xs tabular-nums text-muted-foreground">
-              {scan.index + 1}/{scan.total} {scan.repository}（Issue {scan.issues}件・コメント {scan.comments}件）
+              {scan.index + 1}/{scan.total} {scan.repository}（Issue {scan.issues}件、コメント {scan.comments}件）
             </span>
           )}
         </div>
@@ -356,7 +356,7 @@ export function PrivacySection({
                 </a>
                 <span className="text-muted-foreground">{finding.commentId ? "コメント" : "本文"}</span>
                 <span className="text-muted-foreground">
-                  {formatDateTime(finding.detectedAt)}・{finding.source === "scan" ? "一括点検" : "投稿時"}
+                  {formatDateTime(finding.detectedAt)}<span className="mr-3" />{finding.source === "scan" ? "一括点検" : "投稿時"}
                 </span>
               </div>
               {finding.termMatches.map((match) => (
@@ -406,7 +406,7 @@ export function PrivacySection({
                     : `${finding.location}:${finding.line}`}
                 </span>
                 <span className="text-muted-foreground">
-                  {formatDateTime(finding.detectedAt)}・{finding.source === "push" ? "pushを止めた" : finding.source === "watch" ? "新着の点検" : "履歴の点検"}
+                  {formatDateTime(finding.detectedAt)}<span className="mr-3" />{finding.source === "push" ? "pushを止めた" : finding.source === "watch" ? "新着の点検" : "履歴の点検"}
                 </span>
               </div>
               <p className="text-xs break-all">

@@ -68,7 +68,7 @@ export class AppAiCodexError extends Error {
 export function describeAppAiCodexError(kind: AppAiCodexErrorKind): string {
   const reason = {
     offline: "DeskMiniがオフラインです",
-    unsupported_host: "DeskMiniのpollerがCodex実行に未対応です（DeskMiniのチェックアウトを更新してください）",
+    unsupported_host: "DeskMiniの常駐プログラムがCodex実行に未対応です（DeskMiniのチェックアウトを更新してください）",
     unsupported_model: "選んだモデルはCodex CLIで動かせません",
     not_claimed: "DeskMiniがジョブを受け取りませんでした",
     document_unsupported: "PDFなどの文書を含む処理はCodex経路に未対応です。Claudeへ切り替えて実行してください",

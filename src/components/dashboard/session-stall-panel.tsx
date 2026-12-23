@@ -192,7 +192,7 @@ export function SessionStallPanel({
               }}
             >
               <SendHorizonal />
-              送信
+              指示を送る
             </Button>
           </div>
           <p className="text-[11px] break-words text-muted-foreground">

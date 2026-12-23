@@ -137,8 +137,8 @@ function buildSteps(status: AvailableReleaseStatus, isDeviceBuild: boolean): Ste
     workflowRun && workflowRun.status === "completed" && workflowRun.conclusion !== "success" ? workflowRun : null;
 
   const steps: Step[] = [
-    { label: "バンプPR作成", state: "todo" },
-    { label: "develop反映（バンプPRのマージ）", state: "todo" },
+    { label: "版番号更新PR作成", state: "todo" },
+    { label: "develop反映（版番号更新PRのマージ）", state: "todo" },
     { label: "develop→main PR作成", state: "todo" },
     { label: "mainへマージ", state: "todo" },
   ];
@@ -159,7 +159,7 @@ function buildSteps(status: AvailableReleaseStatus, isDeviceBuild: boolean): Ste
     if (!waitingCi) {
       steps[1].action = {
         href: bump.url,
-        label: `バンプPR #${bump.number} をタップしてマージ`,
+        label: `版番号更新PR #${bump.number} をタップしてマージ`,
       };
     }
   } else if (phase === "release_pending") {
@@ -222,7 +222,7 @@ function buildSteps(status: AvailableReleaseStatus, isDeviceBuild: boolean): Ste
   } else if (failedRun && phase === "none") {
     // バージョン判定・バンプPR作成のいずれかで失敗し、PRが1つも作られなかったケース。
     steps[0].state = "error";
-    steps[0].note = "バージョン判定・バンプPR作成に失敗しました";
+    steps[0].note = "バージョン判定・版番号更新PR作成に失敗しました";
     steps[0].action = { href: failedRun.htmlUrl, label: "GitHub Actionsで確認して対処" };
   }
 

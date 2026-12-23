@@ -344,7 +344,11 @@ export function MobileIssueListScreen({
                 : describeAutoRefreshState(autoRefreshIntervalMs),
             ]
               .filter(Boolean)
-              .join("・")}
+              .map((item, index) => (
+                <span key={index} className="mr-3">
+                  {item}
+                </span>
+              ))}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">

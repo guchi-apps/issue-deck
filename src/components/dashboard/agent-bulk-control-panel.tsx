@@ -191,7 +191,7 @@ function AgentBulkControlRow({
               {describeDispatchAgent(agent)}
             </DialogTitle>
             <DialogDescription>
-              動いているセッション {aliveSessions.length}件・新規実行は{running ? "稼働中" : "停止中"}
+              動いているセッション {aliveSessions.length}件。新規実行は{running ? "稼働中" : "停止中"}
             </DialogDescription>
           </DialogHeader>
           <div className="flex items-center gap-2">

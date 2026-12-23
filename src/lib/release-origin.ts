@@ -27,9 +27,9 @@ export const RELEASE_ORIGIN_KIND_LABEL: Record<ReleaseOriginKind, string> = {
 };
 
 const RELEASE_ORIGIN_KIND_DESCRIPTION: Record<ReleaseOriginKind, string> = {
-  post_release: "本番リリースの全体レビューや公開の手続きで「公開後に対応する」とされた作業",
-  fix: "本番リリースの候補で「今回直す」とされた修正",
-  manual: "本番リリースの公開前に必要な手作業",
+  post_release: "本番公開の全体レビューや公開の手続きで「公開後に対応する」とされた作業",
+  fix: "本番公開の候補で「今回直す」とされた修正",
+  manual: "本番公開の公開前に必要な手作業",
   deploy_recovery: "本番デプロイの失敗から起案した復旧",
 };
 
@@ -73,11 +73,11 @@ export function resolveReleaseOriginBadge(issue: {
   if (!origin) return null;
   const kind = RELEASE_ORIGIN_KIND_LABEL[origin.kind];
   if (origin.kind === "deploy_recovery") {
-    return { label: kind, title: `本番リリースの処理が作ったIssue（${RELEASE_ORIGIN_KIND_DESCRIPTION[origin.kind]}）` };
+    return { label: kind, title: `本番公開の処理が作ったIssue（${RELEASE_ORIGIN_KIND_DESCRIPTION[origin.kind]}）` };
   }
   const ref = origin.releasePrNumber === null ? "リリース" : `リリース #${origin.releasePrNumber}`;
   return {
-    label: `${ref}・${kind}`,
-    title: `本番リリースの処理が作ったIssue（${origin.releasePrNumber === null ? "" : `リリース候補 #${origin.releasePrNumber} の`}${RELEASE_ORIGIN_KIND_DESCRIPTION[origin.kind]}）`,
+    label: `${ref}（${kind}）`,
+    title: `本番公開の処理が作ったIssue（${origin.releasePrNumber === null ? "" : `リリース候補 #${origin.releasePrNumber} の`}${RELEASE_ORIGIN_KIND_DESCRIPTION[origin.kind]}）`,
   };
 }
