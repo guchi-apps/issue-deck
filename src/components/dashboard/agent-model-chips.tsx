@@ -1,4 +1,4 @@
-import { Loader2, Sparkles, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Loader2, TriangleAlert, type LucideIcon } from "lucide-react";
 
 import { describeAgentLocalModel, parseAgentLocalModel } from "@/lib/app-settings";
 import type { ModelPickResult } from "@/lib/claude/model-pick";
@@ -141,7 +141,7 @@ export function ModelChip({
           {label}
           {picked && (
             <>
-              <Sparkles aria-hidden className="size-3 shrink-0 opacity-80" />
+              <span aria-hidden className="text-[10px] font-normal text-muted-foreground">おまかせ</span>
               <span className="sr-only">（おまかせで選択）</span>
             </>
           )}

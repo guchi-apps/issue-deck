@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { AppWindow } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -570,7 +570,7 @@ export function ExecutionSettingsSection({
         <SettingsCard
           id="app-ai-settings"
           step="2"
-          icon={Sparkles}
+          icon={AppWindow}
           iconClassName="bg-violet-500/15 text-violet-700 dark:text-violet-300"
           title="アプリ内AI"
           scope={<ScopeChip tone="violet">IssueDeckの画面の中</ScopeChip>}

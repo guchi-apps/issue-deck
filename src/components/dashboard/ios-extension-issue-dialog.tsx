@@ -177,6 +177,7 @@ const WATCH_GLYPHS: Record<WatchExtensionKind, string[]> = {
 /** 文字盤の形の絵 */
 const WATCH_SHAPE_GLYPHS: Record<WatchComplicationFamily, string> = {
   accessoryCircular: "size-[18px] rounded-full bg-current",
+  // design-ok: ロック画面の角に置く部品の形そのものを描いた図で、装飾の左線ではない
   accessoryCorner: "size-[18px] rounded-tl-[18px] border-t-4 border-l-4 border-current",
   accessoryRectangular: "h-3.5 w-[30px] rounded-[3px] bg-current",
   accessoryInline: "h-1 w-[30px] rounded-sm bg-current",

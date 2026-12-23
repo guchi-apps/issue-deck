@@ -263,8 +263,8 @@ describe("PullRequestList", () => {
     });
 
     const rows = screen.getAllByRole("listitem");
-    expect(rows[0].className).not.toContain("border-l-primary");
-    expect(rows[1].className).toContain("border-l-primary");
+    expect(rows[0].classList.contains("bg-accent")).toBe(false);
+    expect(rows[1].classList.contains("bg-accent")).toBe(true);
   });
 
   // 選択の正はURLクエリで、その反映はトランジション（低優先度）で入るため、親から
@@ -277,8 +277,8 @@ describe("PullRequestList", () => {
     fireEvent.click(screen.getByRole("button", { name: /#43 PRのタイトル/ }));
 
     const rows = screen.getAllByRole("listitem");
-    expect(rows[0].className).not.toContain("border-l-primary");
-    expect(rows[1].className).toContain("border-l-primary");
+    expect(rows[0].classList.contains("bg-accent")).toBe(false);
+    expect(rows[1].classList.contains("bg-accent")).toBe(true);
   });
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightLeft, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -355,7 +355,6 @@ export function SessionHandoffButton({
               <p className="text-sm font-medium">モデル</p>
               <div role="radiogroup" aria-label="モデル" className="flex flex-col gap-2">
                 <ModelChip
-                  icon={Sparkles}
                   label="おまかせ"
                   fit="Issueの内容から選ぶ"
                   selected={modelChoice === AUTO_PICK}

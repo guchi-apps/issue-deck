@@ -109,8 +109,8 @@ function PullRequestCard({
   return (
     <li
       className={cn(
-        "flex flex-col gap-2 border-b border-l-4 border-l-transparent px-4 py-3 last:border-b-0",
-        selected && "border-l-primary bg-accent",
+        "flex flex-col gap-2 border-b px-4 py-3 last:border-b-0",
+        selected && "bg-accent",
       )}
     >
       <div className="flex min-w-0 items-center gap-2">

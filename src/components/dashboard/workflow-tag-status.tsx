@@ -648,10 +648,10 @@ export function WorkflowTagStatusView({ tags }: { tags: WorkflowTagsState }) {
                     {sourceAhead.changedFiles.map((file) => {
                       const reason = sourceAhead.changeReasons?.find((item) => item.file === file);
                       return (
-                        <li key={file} className="border-l-2 pl-2">
+                        <li key={file} className="pl-3">
                           <code className="break-all">{file}</code>
                           {reason && (
-                            <ul className="mt-0.5 flex flex-col gap-0.5">
+                            <ul className="mt-0.5 flex flex-col gap-0.5 pl-3">
                               {reason.commits.map((commit, index) => (
                                 <li key={`${commit.number ?? "none"}-${index}`}>
                                   なぜ: {commit.title}
