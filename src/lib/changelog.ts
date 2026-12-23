@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.160.1",
+    date: "2026-12-23",
+    changes: [
+      "秘密値の入力依頼まわりの不具合を修正しました。依頼をすべて取り消したときの扱い、失敗したときの理由の表示、Issueをcloseした後に依頼が残ってしまう問題が直りました。",
+    ],
+  },
+  {
     version: "8.160.0",
     date: "2026-12-23",
     changes: [
