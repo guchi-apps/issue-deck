@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { InfoHint } from "@/components/ui/info-hint";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime } from "@/lib/format-date-time";
 import { formatRelativeDate } from "@/lib/format-relative-date";
@@ -732,17 +733,23 @@ function ReleaseHistoryCard({
         )}
 
         {status.kind === "unchecked" && (
+          <>
           <Button
             size="sm"
             variant="outline"
             className="ml-auto h-6 shrink-0 gap-1 border-amber-500/50 px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
             onClick={() => onToggleChecked(target, true)}
             disabled={checksLocked || remainingLines > 0}
-            title={remainingLines > 0 ? `残り${remainingLines}件の項目を確認済み、または確認不要にしてください` : undefined}
           >
             <Check className="size-3" aria-hidden />
             確認済みにする
           </Button>
+          {remainingLines > 0 && (
+            <InfoHint label="確認済みにできない理由">
+              残り{remainingLines}件の項目を確認済み、または確認不要にしてください
+            </InfoHint>
+          )}
+          </>
         )}
 
         {status.kind === "checked" && (

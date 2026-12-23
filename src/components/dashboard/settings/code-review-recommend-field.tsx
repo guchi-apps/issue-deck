@@ -14,7 +14,7 @@ import {
   parseCodeReviewRecommendDays,
   parseCodeReviewRecommendPrCount,
 } from "@/lib/app-settings";
-import { InfoHint } from "@/components/dashboard/settings/info-hint";
+import { InfoHint } from "@/components/ui/info-hint";
 
 import { clientErrorMessage } from "@/lib/client-error-message";
 type Saved = { days: number; prCount: number };

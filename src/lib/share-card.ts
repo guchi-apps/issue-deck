@@ -1,3 +1,4 @@
+import type { DetailTab } from "@/lib/detail-tab";
 /**
  * DiscordなどのリンクプレビューにIssue・PRのカードを出すための純関数（#5036）。
  *
@@ -74,7 +75,7 @@ export function resolveSharePath(searchParams: URLSearchParams): string | null {
 }
 
 /** 人が`/share/...`を直接開いたときの行き先（従来の`/dashboard`のURL） */
-export function buildDashboardPath(kind: ShareKind, id: string): string {
+export function buildDashboardPath(kind: ShareKind, id: string, tab?: DetailTab): string {
   const q = new URLSearchParams();
   if (kind === "issue") {
     q.set("issue", id);
@@ -84,13 +85,15 @@ export function buildDashboardPath(kind: ShareKind, id: string): string {
     q.set("pane", "pull-requests");
     q.set("pr", id);
     q.set("mscreen", "pull-requests");
+    // 開いているタブも共有先で同じになるようにする（#6485）
+    if (tab && tab !== "overview") q.set("prtab", tab);
   }
   return `/dashboard?${q.toString()}`;
 }
 
 /** 詳細画面の「リンクをコピー」（#5091）が貼り付けるURL。`origin`はコピーした画面のものを渡す */
-export function buildDashboardUrl(origin: string, kind: ShareKind, id: string): string {
-  return `${origin}${buildDashboardPath(kind, id)}`;
+export function buildDashboardUrl(origin: string, kind: ShareKind, id: string, tab?: DetailTab): string {
+  return `${origin}${buildDashboardPath(kind, id, tab)}`;
 }
 
 /** 種別と番号の表示（`Issue #1366`・`PR #5036`） */

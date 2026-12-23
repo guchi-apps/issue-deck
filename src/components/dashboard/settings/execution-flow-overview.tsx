@@ -3,7 +3,7 @@
 import { Fragment } from "react";
 
 import { Button } from "@/components/ui/button";
-import { InfoHint } from "@/components/dashboard/settings/info-hint";
+import { InfoHint } from "@/components/ui/info-hint";
 import { providerName, ScopeChip, scrollToSetting } from "@/components/dashboard/settings/ai-model-layout";
 import { cn } from "@/lib/utils";
 import type { AiExecutionProvider } from "@/lib/app-settings";

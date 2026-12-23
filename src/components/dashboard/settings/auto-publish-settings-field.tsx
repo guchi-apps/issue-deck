@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { InfoHint } from "@/components/dashboard/settings/info-hint";
+import { InfoHint } from "@/components/ui/info-hint";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { clientErrorMessage } from "@/lib/client-error-message";
