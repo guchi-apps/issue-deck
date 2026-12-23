@@ -45,14 +45,53 @@ describe("check-ui-design", () => {
   });
 
   it("design-ok: <理由> を同じ行・直前の行に書くと除外される", () => {
-    const same = scanText('<div className="border-l-4 border-red-500"> {/* design-ok: 引用ブロックの左線 */}');
+    const same = scanText('<div className="shadow-lg"> {/* design-ok: 浮き上がるメニュー */}');
     expect(same[0].excluded).toBe(true);
-    expect(same[0].reason).toBe("引用ブロックの左線");
-    const prev = scanText('// design-ok: 選択中の現在地\n<div className="border-l-2 border-primary">');
+    expect(same[0].reason).toBe("浮き上がるメニュー");
+    const prev = scanText('// design-ok: 浮き上がるトースト\n<div className="shadow-xl">');
     expect(prev[0].excluded).toBe(true);
   });
 
   it("理由の無い design-ok では除外されない", () => {
-    expect(scanText('<div className="border-l-4 border-red-500"> // design-ok:')[0].excluded).toBe(false);
+    expect(scanText('<div className="shadow-lg"> // design-ok:')[0].excluded).toBe(false);
+  });
+
+  it("左右の色付き線は design-ok があっても除外しない", () => {
+    expect(rules('// design-ok: 引用の左線\n<blockquote className="border-l-2 border-primary">')).toEqual([
+      "side-border",
+    ]);
+  });
+
+  // session-usage-panel.tsx の実行中・待機中の行（修正前の状態。#6486）
+  it("内側の影で描いた左線を検出する", () => {
+    const running =
+      'liveSession?.statusTone === "running" && "bg-emerald-600/[0.08] shadow-[inset_3px_0_0_0] shadow-emerald-600 dark:bg-emerald-400/10 dark:shadow-emerald-400",';
+    const waiting =
+      'liveSession?.statusTone === "waiting" && "bg-amber-600/[0.08] shadow-[inset_3px_0_0_0] shadow-amber-600 dark:bg-amber-400/10 dark:shadow-amber-400",';
+    expect(rules(`${running}\n${waiting}`)).toEqual(["side-border", "side-border"]);
+    expect(rules('<div className="shadow-[inset_-2px_0_0_var(--primary)]">')).toEqual(["side-border"]);
+    expect(rules("box-shadow: inset 4px 0 0 0 red;")).toEqual(["side-border"]);
+  });
+
+  it("上下の線・1pxの区切り線・ぼかしのある影は左線にしない", () => {
+    expect(rules('<div className="shadow-[inset_0_-2px_0_0]">')).toEqual([]);
+    expect(rules('<div className="shadow-[inset_1px_0_0_0]">')).toEqual([]);
+    expect(rules("box-shadow: inset 3px 0 8px black;")).toEqual([]);
+    expect(rules('<div className="shadow-[inset_3px_3px_0_0]">')).toEqual([]);
+  });
+
+  it("Sparklesアイコンの使用箇所を検出し、import行は数えない", () => {
+    expect(rules('<Sparkles className="size-3" />')).toEqual(["sparkles-icon"]);
+    expect(rules("icon={Sparkles}")).toEqual(["sparkles-icon"]);
+    expect(rules("{ icon: Sparkles }")).toEqual(["sparkles-icon"]);
+    expect(rules('import { Loader2, Sparkles, Wrench } from "lucide-react";\n  Sparkles,')).toEqual([]);
+  });
+
+  it("全大文字の指定を検出し、toUpperCase とコメント行は見ない", () => {
+    expect(rules('<p className="text-xs uppercase tracking-wide">')).toEqual(["uppercase"]);
+    expect(rules('<p className="sm:uppercase">')).toEqual(["uppercase"]);
+    expect(rules("text-transform: uppercase;")).toEqual(["uppercase"]);
+    expect(rules("login.slice(0, 2).toUpperCase()")).toEqual([]);
+    expect(rules("// uppercase にはしない")).toEqual([]);
   });
 });
