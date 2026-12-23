@@ -10,7 +10,7 @@ import {
   PLAN_REVIEW_AUTO_REFLECT_MAX_ROUNDS_MIN,
   parsePlanReviewAutoReflectMaxRounds,
 } from "@/lib/app-settings";
-import { InfoHint } from "@/components/dashboard/settings/info-hint";
+import { InfoHint } from "@/components/ui/info-hint";
 
 import { clientErrorMessage } from "@/lib/client-error-message";
 type Values = { enabled: boolean; maxRounds: number };

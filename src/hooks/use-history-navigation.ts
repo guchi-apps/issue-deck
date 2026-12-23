@@ -9,6 +9,7 @@ import {
   recordHistoryPush,
   subscribeHistoryStack,
 } from "@/lib/history-stack";
+import { DETAIL_TAB_PARAMS } from "@/lib/detail-tab";
 
 /**
  * URLクエリの更新で履歴を積むか（`push`）積まないか（`replace`）。
@@ -72,6 +73,10 @@ export function useHistoryNavigation() {
       const params = new URLSearchParams(searchParams.toString());
       const before = params.toString();
       mutate(params);
+      // 別のPRを開いた・閉じたときは、前のPRで選んでいたタブを引き継がない（#6485）
+      for (const [owner, tab] of DETAIL_TAB_PARAMS) {
+        if (searchParams.get(owner) !== params.get(owner)) params.delete(tab);
+      }
       const after = params.toString();
       if (after === before) return;
 

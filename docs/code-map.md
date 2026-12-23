@@ -493,9 +493,14 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   半径の半分ずつ刻んで当てる（`eraseShapesAlong`）。**1回のなぞりは離した時点で履歴1件**
   （途中は`moving`と同じく表示用の一時状態）なので、「元に戻す」1回で戻せる。消しゴムの
   輪郭はキャンバスへ描くが、保存時の描き出しには含めない。
-- **設定項目の長い補足は、ラベル横の情報アイコン（[`settings/info-hint.tsx`](../src/components/dashboard/settings/info-hint.tsx)）へ入れる**（#4108）。
+- **設定項目の長い補足は、ラベル横の情報アイコン（[`ui/info-hint.tsx`](../src/components/ui/info-hint.tsx)）へ入れる**（#4108）。
   常時表示の段落にしない。現在値・警告（例: 判定AIでJevを選んだときの送信先）・「選んだ時点で保存」のような
   操作結果に直結する短い補足だけは畳まずに出す。
+  **設定に限らず、操作の判断に要る理由（押せない・効かない理由）を`title`属性だけに書かない**（#6485。
+  スマホではホバーできない）。本文で出すか`InfoHint`を横に置く。ボタンの中には置けない（入れ子になる）。
+- **画面内のタブ・表示の切り替えは[`hooks/use-url-tab.ts`](../src/hooks/use-url-tab.ts)でURLに持つ**（#6485）。
+  PR詳細は`prtab`（重ね表示は`prmodaltab`）。対象のPRを持つ`pr`・`prmodal`が変わると
+  `useHistoryNavigation`がタブ側を落とすので、呼び出し側で概要へ戻す処理は書かない。
 - **AI・モデル区分は「①共通（AI実行プロバイダー）→②実行場所ごと（ローカル・GitHub Actions・アプリ内AI）→
   ③工程ごとの個別設定（計画レビュー・PRレビュー修復）→いまの実行内容」の順に並べる**（#5643）。見た目の部品は
   [`settings/ai-model-layout.tsx`](../src/components/dashboard/settings/ai-model-layout.tsx)、値と保存は

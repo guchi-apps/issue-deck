@@ -29,7 +29,7 @@ import { AutoPublishSettingsField } from "@/components/dashboard/settings/auto-p
 import { PlanReviewAutoReflectField } from "@/components/dashboard/settings/plan-review-auto-reflect-field";
 import { CodeReviewRecommendField } from "@/components/dashboard/settings/code-review-recommend-field";
 import { ExecutionFlowOverview } from "@/components/dashboard/settings/execution-flow-overview";
-import { InfoHint } from "@/components/dashboard/settings/info-hint";
+import { InfoHint } from "@/components/ui/info-hint";
 import { useAppSettingsMutations } from "@/hooks/use-app-settings-mutations";
 import {
   AI_PROVIDER_INHERIT,

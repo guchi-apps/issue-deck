@@ -201,7 +201,6 @@ function AgentBulkControlRow({
               role="switch"
               aria-checked={running}
               aria-label={`${describeDispatchAgent(agent)}の実行状態`}
-              title={running ? "稼働中（押すと停止します）" : "停止中（押すと新規実行のブロックだけ解除します。止めたセッションは「再開」から）"}
               disabled={dispatch.isSubmitting}
               onClick={() => (running ? setConfirming(true) : void turnOn())}
               className={cn(
@@ -217,6 +216,11 @@ function AgentBulkControlRow({
               />
             </button>
           </div>
+          {!running && (
+            <p className="text-xs text-muted-foreground">
+              新規実行をオンにしても、止めたセッションは動きません。下の「再開」で再開します。
+            </p>
+          )}
           <div className="flex items-center gap-2">
             <span className="text-sm">
               {running ? "動いているセッションを一括で中断" : "一括停止したセッションを再開"}

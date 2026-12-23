@@ -1548,7 +1548,6 @@ export function IssueDetail({
                         このIssueのリポジトリを選んだリモートセッション画面へ渡す */}
                     <Button
                       variant="outline"
-                      title="このIssueのリポジトリを選んだ状態でリモートセッション画面を開きます。Claude Codeと対話して聞けます。"
                       onClick={handleOpenRemoteSession}
                     >
                       <TerminalSquare />

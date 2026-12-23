@@ -3065,9 +3065,7 @@ function RepositorySummaryRow({
       )}
       {/* 公開停止中（#5353）。未リリース件数の代わりに出し、本番へ出さない理由を行で分かるようにする */}
       {allReady && repository.productionSuspension !== null && (
-        <span className="shrink-0 text-xs text-muted-foreground" title={repository.productionSuspension}>
-          公開停止中
-        </span>
+        <span className="shrink-0 text-xs text-muted-foreground">公開停止中</span>
       )}
       {branchesFailed && (
         <span className="shrink-0 text-xs text-muted-foreground">ブランチ状況を取得できず</span>
@@ -3087,6 +3085,11 @@ function RepositorySummaryRow({
       )}
       </span>
       </span>
+
+      {/* 公開停止の理由は本文で出す（行がボタンのため、押して開く形にできない。#6485） */}
+      {allReady && repository.productionSuspension !== null && (
+        <span className="text-xs text-muted-foreground">{repository.productionSuspension}</span>
+      )}
 
       {/* 2行目以降: 状態バッジ。1個でも必ずここへ出し、収まらなければ折り返す。無ければ行ごと作らない */}
       {hasBadges && (
