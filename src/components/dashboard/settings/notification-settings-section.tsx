@@ -464,7 +464,7 @@ function AppBadgeSettings({ openSettings }: { openSettings: () => void }) {
             />
           </button>
         </div>
-        <div className="border-l-2 pl-3">
+        <div className="pl-3">
           <IncludeReleaseSwitch
             checked={includeRelease}
             onChange={setIncludeRelease}

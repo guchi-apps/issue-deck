@@ -130,8 +130,8 @@ describe("IssueListの選択ハイライト（#1597）", () => {
     fireEvent.click(selectButtonOf(2));
 
     expect(onSelectIssue).toHaveBeenCalledTimes(1);
-    expect(rowOf(2).className).toContain("border-l-primary");
-    expect(rowOf(1).className).not.toContain("border-l-primary");
+    expect(rowOf(2).classList.contains("bg-accent")).toBe(true);
+    expect(rowOf(1).classList.contains("bg-accent")).toBe(false);
   });
 
   it("別経路で選択が変わったら、押した行のハイライトは残らない", () => {
@@ -139,14 +139,14 @@ describe("IssueListの選択ハイライト（#1597）", () => {
     const { rerender } = renderList();
 
     fireEvent.click(selectButtonOf(2));
-    expect(rowOf(2).className).toContain("border-l-primary");
+    expect(rowOf(2).classList.contains("bg-accent")).toBe(true);
 
     rerender(
       <IssueList title="すべて" issues={issues} selectedIssueId="3" onSelectIssue={vi.fn()} />,
     );
 
-    expect(rowOf(3).className).toContain("border-l-primary");
-    expect(rowOf(2).className).not.toContain("border-l-primary");
+    expect(rowOf(3).classList.contains("bg-accent")).toBe(true);
+    expect(rowOf(2).classList.contains("bg-accent")).toBe(false);
   });
 });
 

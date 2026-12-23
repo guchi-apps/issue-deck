@@ -201,7 +201,7 @@ function SectionRow({
 }
 
 /**
- * 工程の列。済は緑、現在は青（動いている間だけ点滅）、未着手は灰。**百分率は出さない**——
+ * 工程の列。済は緑、現在は青（動いている間だけ回転アイコン）、未着手は灰。**百分率は出さない**——
  * 工程の総量が分からないものに割合を当てると、進んでいない処理が進んでいるように見える
  */
 function ProgressSteps({
@@ -226,11 +226,12 @@ function ProgressSteps({
             className={cn(
               "rounded px-1.5 leading-5",
               done && "bg-muted text-green-700 dark:text-green-400",
-              current && cn("font-bold", TONE_CLASS[currentTone], animate && "animate-pulse motion-reduce:animate-none"),
+              current && cn("font-bold", TONE_CLASS[currentTone]),
               !done && !current && "bg-muted text-muted-foreground",
             )}
           >
             {done ? "✓ " : ""}
+            {current && animate && <Loader2 aria-hidden="true" className="mr-0.5 inline size-2.5 animate-spin motion-reduce:animate-none" data-testid="step-spinner" />}
             {step.label}
           </li>
         );
@@ -452,7 +453,7 @@ function HeadLine({ head, extra }: { head: SectionHead; extra?: ReactNode }) {
       )}
       {head.history && (
         <span
-          className="basis-full border-l-2 pl-2 text-[11px] text-muted-foreground opacity-80"
+          className="basis-full pl-3 text-[11px] text-muted-foreground opacity-80"
           data-testid="section-previous-job"
         >
           {head.history}

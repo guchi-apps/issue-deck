@@ -2940,11 +2940,10 @@ function RepositorySummaryRow({
       aria-controls={showSelectionMarker ? DETAIL_PANE_ID : undefined}
       className={cn(
         // 2行目が無い行でも押しやすい高さを保つ（#4848。スマホは指で押すので少し高く）
-        "flex min-h-[52px] w-full flex-col justify-center gap-1 border-b px-4 py-2 text-left hover:bg-accent/50 md:min-h-12",
-        isOpen && "bg-muted/60",
-        // 枠線のぶん左padding を詰めて、選択中でない行と文字の位置を揃える
-        showSelectionMarker && "border-l-2 border-l-transparent pl-3.5",
-        showSelectionMarker && isOpen && "border-l-primary",
+        "flex min-h-[52px] w-full flex-col justify-center gap-1 border-b px-4 py-2 text-left md:min-h-12",
+        // 2ペインで開いている行は「選択中」なので、hoverより濃い背景を行全体に敷く
+        isOpen && showSelectionMarker ? "bg-accent" : "hover:bg-accent/50",
+        isOpen && !showSelectionMarker && "bg-muted/60",
       )}
     >
       {/* 1行目: 左に名前と属性、右に件数。件数はバッジの有無・個数に関わらずここへ固定する（#4032） */}
@@ -3065,9 +3064,7 @@ function RepositorySummaryRow({
       )}
       {/* 公開停止中（#5353）。未リリース件数の代わりに出し、本番へ出さない理由を行で分かるようにする */}
       {allReady && repository.productionSuspension !== null && (
-        <span className="shrink-0 text-xs text-muted-foreground" title={repository.productionSuspension}>
-          公開停止中
-        </span>
+        <span className="shrink-0 text-xs text-muted-foreground">公開停止中</span>
       )}
       {branchesFailed && (
         <span className="shrink-0 text-xs text-muted-foreground">ブランチ状況を取得できず</span>
@@ -3087,6 +3084,11 @@ function RepositorySummaryRow({
       )}
       </span>
       </span>
+
+      {/* 公開停止の理由は本文で出す（行がボタンのため、押して開く形にできない。#6485） */}
+      {allReady && repository.productionSuspension !== null && (
+        <span className="text-xs text-muted-foreground">{repository.productionSuspension}</span>
+      )}
 
       {/* 2行目以降: 状態バッジ。1個でも必ずここへ出し、収まらなければ折り返す。無ければ行ごと作らない */}
       {hasBadges && (

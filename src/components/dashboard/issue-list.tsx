@@ -1141,12 +1141,12 @@ export function IssueList({
           // isolateで行の中に重なり順を閉じ込める（#1945）。下のz-0/z-10は当たり判定と本文の
           // 前後だけを決めたいもので、これが無いと一覧の外にある要素（浮かせたフッターなど）と
           // 同じ土俵で比較され、z-indexを持たない側が一覧の後ろへ回ってしまう
-          "relative isolate border-b border-l-4 border-l-transparent",
+          "relative isolate border-b",
           // 選択モードでは行を押しても詳細を開かないので、押せない行にhoverの色は付けない
-          !bulkActive && "hover:bg-accent",
+          !bulkActive && highlightedIssueId !== issue.id && "hover:bg-accent/60",
           bulkActive && !bulkRejection && "hover:bg-indigo-50 dark:hover:bg-indigo-950",
           bulkChecked && "bg-indigo-50 dark:bg-indigo-950",
-          !bulkActive && highlightedIssueId === issue.id && "border-l-primary bg-accent",
+          !bulkActive && highlightedIssueId === issue.id && "bg-accent",
         )}
       >
         {/* 行を選ぶ当たり判定（#1915）。**本文を包む`<button>`にしない。** ラベル行へ足した

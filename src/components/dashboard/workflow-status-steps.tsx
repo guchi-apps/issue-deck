@@ -1,4 +1,4 @@
-import { Check, CircleAlert, Hourglass, MessageCircleQuestion, Minus } from "lucide-react";
+import { Check, CircleAlert, Hourglass, Loader2, MessageCircleQuestion, Minus } from "lucide-react";
 
 import {
   describeIssueExecutionTarget,
@@ -211,10 +211,8 @@ const SKIPPED_STEP_TITLE = "計画フェーズを通らずに実装へ入りま�
 type ProgressBarProps = {
   /** 3フェーズそれぞれの状態（`resolveProgressSegments`の結果。#3941） */
   segments: readonly ProgressSegmentView[];
-  /** 色を決めるTailwindの`text-*`クラス。塗り・未達・掃く光がすべて`currentColor`を参照する */
+  /** 色を決めるTailwindの`text-*`クラス。塗り・未達がすべて`currentColor`を参照する */
   colorClass: string;
-  /** 実行中（#4056）。現在フェーズの1区間だけを左から右へ流れる光で動かす（#4122）。ほかの区間は動かさない */
-  live?: boolean;
   /**
    * 未達のマス（トラック）を濃く塗るか（#2516）。
    *
@@ -244,13 +242,11 @@ function segmentFillClass(state: ProgressSegmentView["state"], emphasizeTrack: b
  * 一覧の行に出す進捗の横棒（#2516）。`WorkflowStepBadge`（進捗Statusを持つ行）と
  * `QueueStepBadge`（実行が始まる前の行）が**同じ寸法・同じ塗り分け**で共有する。
  *
- * 動くのは実行中の現在区間（`live`）だけ（#4056）。バー全体を横切る光は、現在区間の塗り分けが
- * 読み取りにくくなるため廃止した。順番待ち・起動中は現在フェーズが未確定なので動かさない。
+ * バー自体は動かさない（#6483）。実行中は左隣の回転アイコンで示す。
  */
 function ProgressBar({
   segments,
   colorClass,
-  live = false,
   emphasizeTrack = false,
 }: ProgressBarProps) {
   return (
@@ -269,11 +265,7 @@ function ProgressBar({
           key={segment.key}
           data-segment={segment.key}
           data-state={segment.state}
-          className={cn(
-            "shrink-0 rounded-[1px]",
-            segmentFillClass(segment.state, emphasizeTrack),
-            live && segment.state === "current" && "progress-segment-live",
-          )}
+          className={cn("shrink-0 rounded-[1px]", segmentFillClass(segment.state, emphasizeTrack))}
           style={{
             width: SEGMENT_WIDTHS[index],
             marginRight: index === segments.length - 1 ? 0 : STAGE_GAP,
@@ -299,7 +291,7 @@ const TRACKER_DOT_SIZE = 5;
  *
  * - `hidden`は何も描かない（developへまだ到達していない。主バー側が表示中）
  * - `pending`は両方輪郭（develop到達済み・本番マージはまだ）
- * - `in-progress`は1つ目が塗り＋点滅（リリースPR作成中〜マージ待ち）、2つ目は輪郭
+ * - `in-progress`は1つ目が塗り（リリースPR作成中〜マージ待ち）、2つ目は輪郭
  * - `done`は両方塗り、つなぐ線も塗り（mainへマージ完了）
  */
 function ProductionTracker({
@@ -325,7 +317,7 @@ function ProductionTracker({
       style={{ width: TRACKER_WIDTH, height: TRACKER_HEIGHT }}
     >
       <span
-        className={cn(dotClass(firstFilled), state === "in-progress" && "animate-pulse")}
+        className={dotClass(firstFilled)}
         style={{ width: TRACKER_DOT_SIZE, height: TRACKER_DOT_SIZE }}
       />
       <span
@@ -348,11 +340,8 @@ function ProductionTracker({
  * アイコンを添え、一覧をざっと流し見しただけでも要対応Issueだと判別できるようにする。
  * Claudeへの質問が回答待ちの場合はblue色に切り替えたうえで質問アイコンを添える
  * （承認待ちとは別系統の状態のため、両方成立する場合はより緊急度の高い承認待ち表示を優先する）。
- * 実行中は現在フェーズの1区間だけが光が流れ、進捗（塗り分け）と実行中（動き）を同じバーで
- * 同時に表現する。**動かすかどうかの条件はGitHub ActionsとサブPCで材料が違うため、
- * `isWorkflowBadgeSpinning`（#1439）に集約している。**
- *
- * **明滅するのは現在区間だけで、済んだ区間・未着手の区間は動かさない**（#4056）。
+ * 実行中はバーの左隣に回転アイコンを出す（#6483）。**出すかどうかの条件はGitHub ActionsとサブPCで
+ * 材料が違うため、`isWorkflowBadgeSpinning`（#1439）に集約している。**
  */
 export function WorkflowStepBadge({
   labels,
@@ -400,8 +389,8 @@ export function WorkflowStepBadge({
     qaAnswerPending: showQaAnswerPending,
     now,
   }) ||
-    // PRのCI・レビューが動いている間も掃く（#2816）。ローカルセッションはPRを作った
-    // 時点で終わるため、ここを足さないと**いちばん待つ数分〜十数分だけバーが止まって見える**。
+    // PRのCI・レビューが動いている間も回す（#2816）。ローカルセッションはPRを作った
+    // 時点で終わるため、ここを足さないと**いちばん待つ数分〜十数分だけ止まって見える**。
     // 承認待ち（人待ち）のときは足さない——`isWorkflowBadgeSpinning`が人待ちを回さないのと同じ線
     (prProgress?.tone === "running" && !approvalPending);
   // セッションの様子の短い表現（#1264）。入力待ち・終了・異常終了・活動中（経過時間つき）で出す
@@ -507,14 +496,20 @@ export function WorkflowStepBadge({
           aria-hidden="true"
         />
       )}
-      {/* 実行中は現在フェーズの1区間だけが光が流れる（#4056）。**承認待ち（amber）でも
-          処理が動いていれば光が流れる**（`isWorkflowBadgeSpinning`）。
-          確認待ち・回答待ちの行では未達のマスも濃く塗り、行の中で色を伝える唯一の場所として
+      {/* 実行中は回転アイコンで示し、バーは動かさない（#6483）。**承認待ち（amber）でも処理が
+          動いていれば回す**（`isWorkflowBadgeSpinning`） */}
+      {isSpinning && (
+        <Loader2
+          className={cn("size-3 shrink-0 animate-spin motion-reduce:animate-none", accentColorClass)}
+          aria-hidden="true"
+          data-testid="progress-spinner"
+        />
+      )}
+      {/* 確認待ち・回答待ちの行では未達のマスも濃く塗り、行の中で色を伝える唯一の場所として
           十分な面積を確保する */}
       <ProgressBar
         segments={progress.segments}
         colorClass={accentColorClass}
-        live={isSpinning}
         emphasizeTrack={approvalPending || showQaAnswerPending || prAttention}
       />
       {/* develop到達より先（release・done）は本番マージの2点トラッカーへ引き継ぐ（#2927）。
@@ -533,13 +528,7 @@ export function WorkflowStepBadge({
  * `WorkflowStepBadge`が添える字として言う（バーを2つ並べない。
  * `docs/code-map.md`「同じ状態を2か所で言わせない」）。
  *
- * 見分け方は動きに寄せてある。
- *
- * - **順番待ちは掃かない。** バーをゆっくり明滅させるだけにする。掃くと、実際に作業が
- *   進んでいる行（`isWorkflowBadgeSpinning`）と一覧の上で区別が付かなくなる
- * - **起動中はトラックの上を色の濃い帯が掃く**（#2516）。`WorkflowStepBadge`は塗ったマスの
- *   上を背景色寄りの光で掃くが、こちらはまだ1段も塗られておらず、その光が乗る先が無い
- * - **どちらも1マスも塗らない**——進捗としては0
+ * 順番待ちは文言と砂時計、起動中は文言だけで伝え、どちらも1マスも塗らず動かさない。
  */
 export function QueueStepBadge({ queue, waitReason = null }: QueueStepBadgeProps) {
   const isStarting = queue.phase === "starting";

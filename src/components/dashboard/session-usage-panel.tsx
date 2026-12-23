@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, memo, type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
-import { ChevronRight, ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import { ChevronRight, ExternalLink, Loader2, Minus, Pause, RefreshCw } from "lucide-react";
 
 import { AGENT_IDS, agentLabel, type AgentId } from "@/lib/agents/registry";
 import { ClaudeUsageCard } from "@/components/dashboard/claude-usage-card";
@@ -23,6 +23,7 @@ import {
   AGENT_MODEL_TIER_COLORS,
   UNRESOLVED_MODEL_TIER_COLOR,
 } from "@/lib/agent-model-color";
+import { useUrlTab } from "@/hooks/use-url-tab";
 import { getRepoColor } from "@/lib/repo-color";
 import {
   buildRepositoryPieSlices,
@@ -47,6 +48,7 @@ import {
   usageBasisValue,
   usagePhaseKindKey,
   type UsageBasis,
+  USAGE_BASES,
   type CurrentSessionTone,
   type CurrentSessionUsage,
   type SessionUsageEntry,
@@ -1322,8 +1324,8 @@ function IssueGroupRow({
       className={cn(
         "rounded-lg",
         isOpen && "bg-muted/40",
-        liveSession?.statusTone === "running" && "bg-emerald-600/[0.08] shadow-[inset_3px_0_0_0] shadow-emerald-600 dark:bg-emerald-400/10 dark:shadow-emerald-400",
-        liveSession?.statusTone === "waiting" && "bg-amber-600/[0.08] shadow-[inset_3px_0_0_0] shadow-amber-600 dark:bg-amber-400/10 dark:shadow-amber-400",
+        liveSession?.statusTone === "running" && "bg-emerald-600/[0.08] dark:bg-emerald-400/10",
+        liveSession?.statusTone === "waiting" && "bg-amber-600/[0.08] dark:bg-amber-400/10",
       )}
       data-live-tone={liveSession?.statusTone}
     >
@@ -1356,14 +1358,7 @@ function IssueGroupRow({
                     CURRENT_SESSION_TONE_CLASS[liveSession.statusTone],
                   )}
                 >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      CURRENT_SESSION_DOT_CLASS[liveSession.statusTone],
-                      liveSession.statusTone === "running" && "animate-pulse motion-reduce:animate-none",
-                    )}
-                  />
+                  <CurrentSessionToneIcon tone={liveSession.statusTone} />
                   {liveSession.statusTone === "running"
                     ? `実装中${now == null ? "" : ` ${formatSessionElapsed(liveSession.startedAt, now)}`}`
                     : CURRENT_SESSION_TONE_LABEL[liveSession.statusTone]}
@@ -1526,6 +1521,17 @@ const CURRENT_SESSION_DOT_CLASS: Record<CurrentSessionTone, string> = {
   waiting: "bg-amber-600 dark:bg-amber-400",
   idle: "bg-stone-500 dark:bg-stone-400",
 };
+
+/** 状態のピルに添えるアイコン。実行中は回転で示し、点滅させない */
+function CurrentSessionToneIcon({ tone }: { tone: CurrentSessionTone }) {
+  const Icon = tone === "running" ? Loader2 : tone === "waiting" ? Pause : Minus;
+  return (
+    <Icon
+      aria-hidden
+      className={cn("size-2.5 shrink-0", tone === "running" && "animate-spin motion-reduce:animate-none")}
+    />
+  );
+}
 
 /** 閉じた状態の棒と凡例で使う状態の名前。並びもこの順（作業中 → 人を待っている → 応答を終えている） */
 const CURRENT_SESSION_TONE_LABEL: Record<CurrentSessionTone, string> = {
@@ -2102,14 +2108,16 @@ export function SessionUsagePanel({
   // 更新ボタンの押下回数。GitHub REST枠の再取得の合図に使う（#5391）
   const [refreshCount, setRefreshCount] = useState(0);
   // 日別・リポジトリ別・種別別を何で測るか（#4285）。集計期間の下のカードで切り替える
-  const [basis, setBasis] = useState<UsageBasis>("cost");
-  // 「本番公開」カードを選んでいる間は、日別欄を本番公開件数の棒グラフにする（#6084）。
-  // 件数だけで金額・トークンの軸に載らないため`UsageBasis`には入れず、別状態で持つ
-  const [showReleases, setShowReleases] = useState(false);
-  const selectBasis = (next: UsageBasis) => {
-    setBasis(next);
-    setShowReleases(false);
-  };
+  // 選んでいるカードはURLに持つ（#6485）。「本番公開」は件数だけで金額・トークンの軸に載らないため
+  // `UsageBasis`には入れず、日別欄を本番公開件数の棒グラフにする（#6084）。その間の基準は金額
+  const [usageView, setUsageView] = useUrlTab<UsageBasis | "releases">(
+    "usageview",
+    [...USAGE_BASES, "releases"],
+    "cost",
+  );
+  const showReleases = usageView === "releases";
+  const basis: UsageBasis = usageView === "releases" ? "cost" : usageView;
+  const selectBasis = setUsageView;
   // 「リポジトリ別」の全件の表（#3423）。円グラフは3%以上＋その他なので、3%未満の金額はここで読む
   const [repositoryListOpen, setRepositoryListOpen] = useState(false);
   // Issue・PRの行ごとの開閉状態。キーが無ければ既定（一番新しい行だけ開く）に従う（#2653）。
@@ -2257,7 +2265,7 @@ export function SessionUsagePanel({
               value={`${issueTotal.toLocaleString()}件`}
               sub={`今日 ${(dailyDays.at(-1)?.issues ?? 0).toLocaleString()}件`}
             />
-            {productionReleaseTile(period.productionReleases, showReleases, () => setShowReleases(true))}
+            {productionReleaseTile(period.productionReleases, showReleases, () => selectBasis("releases"))}
           </div>
           {showReleases && period.productionReleases ? (
             <ProductionReleaseChart releases={period.productionReleases} />

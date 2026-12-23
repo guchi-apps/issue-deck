@@ -653,7 +653,7 @@ function ReassignButton({
           type="button"
           disabled={disabled || target.blockedReason !== null}
           aria-label={`#${job.issueNumber}のジョブを${target.label}へ移す`}
-          title={target.blockedReason ?? `${target.label}の順番待ちへ移します`}
+          title={`${target.label}の順番待ちへ移します`}
           className="mt-0.5 flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
           onClick={async () => {
             setError(null);
@@ -665,6 +665,14 @@ function ReassignButton({
           {target.label}へ移す
         </button>
       ))}
+      {options.targets.map(
+        (target) =>
+          target.blockedReason !== null && (
+            <span key={target.hostName} className="max-w-[12rem] text-right text-[11px] text-muted-foreground">
+              {target.label}: {target.blockedReason}
+            </span>
+          ),
+      )}
       {error && <span className="max-w-[12rem] text-right text-[11px] text-destructive">{error}</span>}
     </span>
   );

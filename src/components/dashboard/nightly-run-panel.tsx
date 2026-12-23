@@ -309,8 +309,7 @@ function ClaudeWindowMeter({
       />
       <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         <span
-          /* design-ok: 下限（しきい値）の境界線の凡例。バー側の境界線と同じ形で位置を示す */
-          className="inline-block h-2 w-3.5 shrink-0 border-l-2 border-amber-500"
+          className="inline-block h-2 w-3.5 shrink-0"
           style={FLOOR_ZONE_STYLE}
           aria-hidden
         />
@@ -382,6 +381,7 @@ function CodexWeeklyMeter({
 
 /** 下限を下回る範囲（バーの右端から`floorPercent`ぶん）の斜線 */
 const FLOOR_ZONE_STYLE = {
+  // design-ok: 下限を下回る範囲を塗り分ける斜線（グラフの塗り分け）
   backgroundImage:
     "repeating-linear-gradient(135deg, rgb(245 158 11 / 0.3) 0 3px, transparent 3px 6px)",
 } as const;
@@ -426,8 +426,7 @@ function QuotaMeterRow({
           />
           {floorPercent > 0 && (
             <div
-              /* design-ok: 下限（しきい値）の位置を示す境界線。外すと下限の位置が読めない */
-              className="absolute inset-y-0 right-0 border-l-2 border-amber-500"
+              className="absolute inset-y-0 right-0"
               style={{ ...FLOOR_ZONE_STYLE, width: `${floorPercent}%` }}
               aria-hidden
             />

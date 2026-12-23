@@ -58,3 +58,25 @@
 | `src/components/ui/dropdown-menu.tsx:247` | heavy-shadow | `className={cn("z-50 min-w-[96px] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden rounded-lg bg-p` | 意味あり（内容の上に浮き上がる要素）。`design-ok`で除外（#5510） |
 | `src/components/ui/sheet.tsx:65` | heavy-shadow | `"fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition duration` | 意味あり（内容の上に浮き上がる要素）。`design-ok`で除外（#5510） |
 | `src/components/ui/toast.tsx:39` | heavy-shadow | `"pointer-events-auto relative flex w-full items-start gap-2 rounded-xl bg-popover p-3 text-sm text-popover-foreground ri` | 意味あり（内容の上に浮き上がる要素）。`design-ok`で除外（#5510） |
+
+## 左の色付き線・Sparkles・グラデーション・点滅の見直し（#6483）
+
+基準の改定（guchi-apps/docs#361。引用の左線は例外。guchi-apps/docs#363）に合わせた対応。
+静的検出が拾わない灰色の線・内側の影・`animate-pulse`・Sparklesも対象にした。
+
+| 対象 | 対応 |
+|---|---|
+| Issue一覧・PR一覧・ブランチ画面の選択中の左線 | 外して行全体の背景にする |
+| 使用量の実行中・入力待ちの行（内側の影） | 外して背景と、アイコン＋文字のピルにする |
+| 手作業の状況カード・知見の判定の左線 | 外す。状況のピルはアイコン＋文字 |
+| 前の工程・前回の実行・同期の内訳・配布の判定根拠・通知設定の灰色の線 | 字下げだけにする |
+| 予約実行の下限の境界線 | 外す（つまみと斜線が同じ位置を示す） |
+| Sparkles（AI検索・原因をAIに聞く・アプリ内AIの設定・おまかせ） | 操作に合うアイコンにするか、文字だけにする |
+| 点・バー・ロケットの点滅、進捗バーの流れる光 | 止めて、回転アイコン＋文字で示す |
+| Markdownの引用の左線 | 残す（引用は例外） |
+| 公開画面の出来事・履歴・知見の階層などの細い線、ブランチグラフの系統線 | 残す（区切り線・ツリー線） |
+| 工程の斜線・点線、下限の範囲の斜線 | 残す（状態や範囲の塗り分け） |
+| 添付画像のファイル名の下地のグラデーション | 残す（画像の上の文字の可読性） |
+| iOSアクセサリの角の図 | 残す（部品の形を描いた図） |
+| 読み込みのスケルトン・読み込みバー・ボタン外周をなぞる実行中表示 | 残す（読み込み・実行中の表示で、装飾の点滅ではない） |
+| 移動先を示す1回のリング・長押しのリング | 残す（操作への反応） |

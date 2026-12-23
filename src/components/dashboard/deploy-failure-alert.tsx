@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState } from "react";
-import { ExternalLink, Loader2, Sparkles, TriangleAlert, Wrench } from "lucide-react";
+import { ExternalLink, Loader2, MessageCircleQuestion, TriangleAlert, Wrench } from "lucide-react";
 
 import { RepositoryDeployButton } from "@/components/dashboard/repository-deploy-button";
 import { DeployRecoveryDialog } from "@/components/dashboard/deploy-recovery-dialog";
@@ -202,7 +202,7 @@ export function DeployFailureAlert({
               {analysisState.status === "loading" ? (
                 <Loader2 className="size-3 animate-spin" aria-hidden="true" />
               ) : (
-                <Sparkles className="size-3" aria-hidden="true" />
+                <MessageCircleQuestion className="size-3" aria-hidden="true" />
               )}
               {analysisState.status === "loading" ? "ログを読んでいます…" : "原因をAIに聞く"}
             </button>

@@ -185,7 +185,7 @@ describe("ReleaseReviewSections", () => {
     const integration = row("統合検証");
     expect(within(integration).getByText("応答なし")).toBeTruthy();
     expect(within(integration).getByText(/成功とは扱いません/)).toBeTruthy();
-    expect(within(integration).getByRole("listitem", { current: "step" }).className).not.toContain("animate-pulse");
+    expect(within(integration).queryByTestId("step-spinner")).toBeNull();
   });
 
   it("待機中は実行先オフラインと待機理由の未取得を区別する", () => {

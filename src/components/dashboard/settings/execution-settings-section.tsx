@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { AppWindow } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,7 +29,7 @@ import { AutoPublishSettingsField } from "@/components/dashboard/settings/auto-p
 import { PlanReviewAutoReflectField } from "@/components/dashboard/settings/plan-review-auto-reflect-field";
 import { CodeReviewRecommendField } from "@/components/dashboard/settings/code-review-recommend-field";
 import { ExecutionFlowOverview } from "@/components/dashboard/settings/execution-flow-overview";
-import { InfoHint } from "@/components/dashboard/settings/info-hint";
+import { InfoHint } from "@/components/ui/info-hint";
 import { useAppSettingsMutations } from "@/hooks/use-app-settings-mutations";
 import {
   AI_PROVIDER_INHERIT,
@@ -570,7 +570,7 @@ export function ExecutionSettingsSection({
         <SettingsCard
           id="app-ai-settings"
           step="2"
-          icon={Sparkles}
+          icon={AppWindow}
           iconClassName="bg-violet-500/15 text-violet-700 dark:text-violet-300"
           title="アプリ内AI"
           scope={<ScopeChip tone="violet">IssueDeckの画面の中</ScopeChip>}

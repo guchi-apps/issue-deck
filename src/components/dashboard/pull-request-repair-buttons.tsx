@@ -167,13 +167,6 @@ export function PullRequestRepairButtons({
           variant="outline"
           className={cn("h-7 shrink-0", buttonClassName)}
           disabled={isSubmitting || hasUnavailableWorkflow || runningKind !== null}
-          title={
-            runningKind !== null
-              ? "いま自動修正中です。結果はPRのコメントに届きます。"
-              : hasUnavailableWorkflow
-                ? unavailableNotices.join(" ")
-                : undefined
-          }
           onClick={() => {
             setError(null);
             setIsConfirmOpen(true);
@@ -184,7 +177,7 @@ export function PullRequestRepairButtons({
         </Button>
       ))}
       {!justStarted && runningKind !== null && (
-        <span className="text-xs text-muted-foreground" title={`${REPAIR_TARGET_LABEL[runningKind]}を処理中`}>
+        <span className="text-xs text-muted-foreground">
           PRを自動修正中です（{REPAIR_TARGET_LABEL[runningKind]}）。修正後のCI・再レビューも自動で確認します。
         </span>
       )}

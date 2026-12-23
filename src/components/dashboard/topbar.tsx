@@ -13,7 +13,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
-  Sparkles,
+  TextSearch,
   X,
 } from "lucide-react";
 
@@ -273,7 +273,7 @@ export function TopBar({
             {aiSearch.isSearching ? (
               <Loader2 className="size-3 animate-spin" />
             ) : (
-              <Sparkles className="size-3" />
+              <TextSearch className="size-3" />
             )}
             {isAiSearchActive ? "AI検索を解除" : "AIで探す"}
           </Button>

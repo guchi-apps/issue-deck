@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CloudUpload } from "lucide-react";
+import { CloudUpload, Loader2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -100,7 +100,7 @@ export function RepositoryDeployButton({
         disabled={isTriggering || isPending}
         onClick={() => setConfirmOpen(true)}
       >
-        <CloudUpload className={isTriggering || isPending ? "size-3 animate-pulse" : "size-3"} />
+        {isTriggering || isPending ? <Loader2 className="size-3 animate-spin motion-reduce:animate-none" /> : <CloudUpload className="size-3" />}
         {isTriggering ? "起動中..." : isPending ? "デプロイ起動中…" : "本番へ再デプロイ"}
       </Button>
       {error && <span className="text-xs text-destructive">{error}</span>}

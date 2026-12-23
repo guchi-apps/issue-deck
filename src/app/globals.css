@@ -245,43 +245,6 @@
   }
 }
 
-/* 実行中の現在区間の中を、明るい帯が左から右へ流れ続ける（#4056・#4122）。区間は十数pxと狭く、
-   濃さを往復させるだけでは動いて見えなかったため、流れる向きのある動きにした。基調は現在区間の
-   通常の塗り（55%）より少し暗い40%にして、帯との差を作る。完了済み（100%）・未着手（15%）とは
-   区間の境目で区別が付く。 */
-@keyframes progress-segment-sweep {
-  from {
-    background-position: 130% 0;
-  }
-  to {
-    background-position: -30% 0;
-  }
-}
-
-span.progress-segment-live {
-  background-color: color-mix(in oklch, currentColor 40%, transparent);
-  /* design-ok: いま進行中の区間を流れる動きで示す（単色にすると現在地の情報が消える） */
-  background-image: linear-gradient(
-    100deg,
-    transparent 0,
-    transparent 30%,
-    currentColor 50%,
-    transparent 70%,
-    transparent 100%
-  );
-  background-size: 250% 100%;
-  animation: progress-segment-sweep 0.9s linear infinite;
-}
-
-/* 動きを減らす設定では流さず、現在区間の固定の塗り（55%）のまま置く */
-@media (prefers-reduced-motion: reduce) {
-  span.progress-segment-live {
-    animation: none;
-    background-image: none;
-    background-color: color-mix(in oklch, currentColor 55%, transparent);
-  }
-}
-
 /*
  * スマホのフッター（#5990）。画面の下端に浮かせて内容の上へ重ねるので、各画面のスクロール領域は
  * `--mobile-nav-space`ぶんの下余白を取る。下端に切り替え行を持つ一覧は`--mobile-bar-space`。

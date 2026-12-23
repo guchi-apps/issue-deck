@@ -6,7 +6,7 @@ import type { LucideIcon } from "lucide-react";
 import { agentLabel } from "@/lib/agents/registry";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { InfoHint } from "@/components/dashboard/settings/info-hint";
+import { InfoHint } from "@/components/ui/info-hint";
 import { DISPATCH_AGENT_OPTIONS, type AiExecutionProvider } from "@/lib/app-settings";
 import { cn } from "@/lib/utils";
 
