@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.160.2",
+    date: "2026-12-24",
+    changes: [
+      "秘密値の登録を連絡した後に、画面の見出しや「次に送る1行」の案内が実際の動作とずれて表示される問題を直しました。連絡済みのあとで古い画面から再送しても、余計な連絡は送られなくなりました。",
+    ],
+  },
+  {
     version: "8.160.1",
     date: "2026-12-23",
     changes: [
