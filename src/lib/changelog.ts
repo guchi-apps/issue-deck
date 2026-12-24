@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.160.3",
+    date: "2026-12-24",
+    changes: [
+      "画面の見た目と文言を整えました。区切り記号や装飾を減らし、用語とボタン名を揃えました。常時表示されていた補足文は開閉式にまとめ、短くしました。タブの状態がURLに保持されるようになり、スマホでも補足を読めるようになりました。",
+    ],
+  },
+  {
     version: "8.160.2",
     date: "2026-12-24",
     changes: [
