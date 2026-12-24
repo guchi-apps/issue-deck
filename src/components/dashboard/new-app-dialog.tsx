@@ -993,7 +993,7 @@ function PlacementStep({
             </p>
           </div>
           <p className="text-xs text-muted-foreground">
-            TypeScript・npmで作ります。ログインは立ち上げ後に実装します。
+            TypeScript・npmで作ります。ログインが必要な場合は、立ち上げ後に実装します。
           </p>
         </>
       ) : (

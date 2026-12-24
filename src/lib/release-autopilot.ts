@@ -34,7 +34,7 @@ export type AutopilotStopReason =
 
 export const AUTOPILOT_STOP_LABEL: Record<AutopilotStopReason, string> = {
   expired: "開始から24時間以内に公開できませんでした",
-  run_stopped: "自動修正・自動公開の自動対応が止まりました",
+  run_stopped: "自動修正・自動公開が止まりました",
   approval_ended: "公開承認が取り消されたか失効しました",
   human_check_label: "人の確認ラベルが付いています",
   integration_environment: "統合検証が実行先の問題で失敗しました",

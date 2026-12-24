@@ -44,14 +44,14 @@ export function ReleaseRcIdentity({ candidate, compact = false }: { candidate: R
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <span className="font-mono text-[13px] font-bold">{candidate.label}</span>
         {candidate.currentRevision > 0 && (
-          <span className={cn(CHIP, "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300")}>revision {candidate.currentRevision}</span>
+          <span className={cn(CHIP, "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300")}>更新{candidate.currentRevision}</span>
         )}
         <span className={cn(CHIP, STATUS_TONE[candidate.status.status])}>{candidate.status.label}</span>
         {!compact && <span className="text-[11.5px] text-muted-foreground">正式版は公開準備で確定します</span>}
       </div>
       <p className="break-words font-mono text-[11.5px] text-muted-foreground">
         <span className="mr-3">{candidate.branch} → main</span>
-        <span className="mr-3">本番の現在 {short(current?.baseSha ?? null)}</span>
+        <span className="mr-3">比較元のmain {short(current?.baseSha ?? null)}</span>
         <span>公開する内容 {short(current?.headSha ?? null)}</span>
       </p>
       {!compact && <p className="text-[11.5px] text-muted-foreground">{candidate.status.reason}</p>}
@@ -80,13 +80,13 @@ function revisionSummary(revision: RcRevisionView, candidate: RcCandidateView): 
   return `${revision.reasonLabel}: ${prs || "—"}`;
 }
 
-/** 候補の改訂履歴。過去のrevisionの結果は記録として残し、現在の合否には使わない */
+/** 候補の改訂履歴。過去の更新の結果は記録として残し、現在の合否には使わない */
 export function ReleaseRcRevisionHistory({ candidate }: { candidate: RcCandidateView }) {
   if (candidate.revisions.length === 0) return null;
   return (
     <section aria-label="候補の改訂履歴" className="flex flex-col gap-1 rounded-[10px] border bg-card p-3.5">
       <h3 className="text-sm font-semibold">候補の改訂履歴</h3>
-      <p className="text-[11.5px] text-muted-foreground">新しい順。過去のrevisionの結果は記録として残し、現在の合否には使いません。</p>
+      <p className="text-[11.5px] text-muted-foreground">新しい順。過去の更新の結果は記録として残し、現在の合否には使いません。</p>
       <ol className="flex flex-col">
         {[...candidate.revisions].reverse().map((revision) => {
           const tone = REVISION_STATUS[revision.status];

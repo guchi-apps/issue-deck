@@ -71,7 +71,7 @@ export function PullRequestReviewRerunButton({
         <p role="status" className="text-[11px] text-muted-foreground">
           {restarted
             ? "GitHubがこの実行の再実行を受け付けなかったため、PRを一度下書きへ戻してレビュー可能に戻し、新しいレビューを起動しました。数分で判定が更新されます。"
-            : "再実行を依頼しました。数分で判定が更新されます（「更新」で最新の状態を取り直せます）。"}
+            : "再実行を依頼しました。数分で判定が更新されます（「再読み込み」で最新の状態を取り直せます）。"}
         </p>
       )}
       {error && (

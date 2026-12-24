@@ -254,7 +254,7 @@ export function ReleaseFixCreate({
       if (res.status === 409 && body.error === "execution_failure") {
         setExecutionWarning(body.message ?? "実行障害の可能性があります");
       } else if (res.status === 409 && body.error === "release_pr_changed") {
-        setMessage("リリースPRが更新されています。「更新」で最新の状態を読み込んでください。");
+        setMessage("リリースPRが更新されています。「再読み込み」で最新の状態を読み込んでください。");
       } else if (!res.ok) {
         setMessage(body.message ?? `起案できませんでした (${res.status})`);
       } else {

@@ -394,11 +394,11 @@ describe("isLegacyReverificationStopReason", () => {
 describe("rcImportFailureReason（#4895）", () => {
   it("止まった段階を理由に入れる", () => {
     expect(rcImportFailureReason({ kind: "request", error: "candidate_changed" })).toContain(
-      "取り込みの依頼に失敗: 候補ブランチが記録したrevisionのheadから動いています",
+      "取り込みの依頼に失敗: 候補ブランチが記録した更新の先端から動いています",
     );
-    expect(rcImportFailureReason({ kind: "failed", detail: "競合" })).toContain("取り込みのrevisionが失敗: 競合");
+    expect(rcImportFailureReason({ kind: "failed", detail: "競合" })).toContain("候補への取り込みが失敗: 競合");
     expect(rcImportFailureReason({ kind: "failed", detail: null })).toContain("理由の記録なし");
-    expect(rcImportFailureReason({ kind: "expired" })).toContain("取り込みのrevisionが期限切れ");
+    expect(rcImportFailureReason({ kind: "expired" })).toContain("候補への取り込みが期限切れ");
   });
 
   it("段階つきの理由も、従来の理由も「準備に失敗」として判別する", () => {

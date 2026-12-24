@@ -29,7 +29,7 @@ export const RELEASE_ORIGIN_KIND_LABEL: Record<ReleaseOriginKind, string> = {
 const RELEASE_ORIGIN_KIND_DESCRIPTION: Record<ReleaseOriginKind, string> = {
   post_release: "本番公開の全体レビューや公開の手続きで「公開後に対応する」とされた作業",
   fix: "本番公開の候補で「今回直す」とされた修正",
-  manual: "本番公開の公開前に必要な手作業",
+  manual: "本番公開の前に必要な手作業",
   deploy_recovery: "本番デプロイの失敗から起案した復旧",
 };
 

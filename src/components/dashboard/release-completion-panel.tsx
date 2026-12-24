@@ -383,7 +383,7 @@ function RunCard({ run, busy, onStop, rcCandidate }: { run: ReleaseCompletionRun
           </dd>
           <dt className="text-muted-foreground">対象SHA</dt>
           <dd className="font-mono text-[10.5px]">
-            <span className="mr-3">本番の現在 {run.candidateBaseSha.slice(0, 7)}</span>
+            <span className="mr-3">比較元のmain {run.candidateBaseSha.slice(0, 7)}</span>
             <span className="mr-3">公開する内容 {run.candidateHeadSha.slice(0, 7)}</span>
             {run.mergeSha && <span>本番 {run.mergeSha.slice(0, 7)}</span>}
           </dd>

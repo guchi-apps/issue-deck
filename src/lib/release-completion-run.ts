@@ -849,7 +849,7 @@ async function evaluateAndMerge(run: RunRow, ctx: Ctx, now: Date, observation: O
     mergeCommitSha: merged.sha,
     token: ctx.token,
   }).catch((error: unknown) => console.error("[release-completion] デプロイの見張りを置けませんでした", run.id, error));
-  await notify(run, ctx, `リリース候補 #${run.candidatePrNumber} を本番mainへマージしました（リリース完了系列の許可範囲内・HEAD \`${run.candidateHeadSha.slice(0, 7)}\`）。デプロイと稼働中の版を確認します。`, "info");
+  await notify(run, ctx, `リリース候補 #${run.candidatePrNumber} を本番mainへマージしました（自動対応の許可範囲内・HEAD \`${run.candidateHeadSha.slice(0, 7)}\`）。デプロイと稼働中の版を確認します。`, "info");
   return { action: "merged", detail: merged.sha ?? undefined };
 }
 
@@ -1043,7 +1043,7 @@ async function handOff(run: RunRow, ctx: Ctx, reason: ReleaseCompletionStopReaso
   const now = new Date();
   if (run.publishApprovalId) await settlePublishApprovalOnStop(run.publishApprovalId, reason, now);
   const stopMessage = releaseCompletionStopMessage(reason, detail ?? null);
-  await notify(run, ctx, `${run.publishApprovalId ? "自動公開" : "リリース完了系列"}を止めました。${stopMessage ?? ""}`, "stop");
+  await notify(run, ctx, `${run.publishApprovalId ? "自動公開" : "リリースの自動対応"}を止めました。${stopMessage ?? ""}`, "stop");
   await sendReleaseCompletionStopPush(
     { repositoryFullName: run.repositoryFullName, pullRequestNumber: run.candidatePrNumber, publish: Boolean(run.publishApprovalId), reason: stopMessage },
     now,

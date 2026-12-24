@@ -310,7 +310,7 @@ function deriveRcStatusBase(input: RcStatusInput): RcStatusView {
     return view(
       "needs_fix",
       "候補ブランチが記録に無い変更で更新されています。この状態の結果は合格にしません",
-      `記録した更新${input.current.revision}のhead（${input.current.headSha.slice(0, 7)}）と現在のhead（${pr.headSha.slice(0, 7)}）が違います`,
+      `記録した更新${input.current.revision}の先端（${input.current.headSha.slice(0, 7)}）と現在の先端（${pr.headSha.slice(0, 7)}）が違います`,
     );
   }
 
@@ -444,7 +444,7 @@ export function decideRcReport(input: {
       return { action: "fail", reason: RC_NOT_UPDATED_REASON };
     }
     if (!observation.fastForward) {
-      return { action: "fail", reason: "候補ブランチが直前のrevisionから早送りになっていません（履歴の書き換え・巻き戻し）" };
+      return { action: "fail", reason: "候補ブランチが直前の更新から早送りになっていません（履歴の書き換え・巻き戻し）" };
     }
   }
   return { action: "apply", prNumber: pr.number, baseSha: pr.baseSha, headSha: pr.headSha };
