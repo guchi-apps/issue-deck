@@ -16,7 +16,7 @@ export const PUSH_KIND_LABELS: Record<PushKind, { title: string; description: st
   },
   "release-merge": {
     title: "本番マージ待ち",
-    description: "develop→mainのリリースPRが人のマージ待ちで残っているとき・リリースの自動公開（自動公開）が止まったとき",
+    description: "develop→mainのリリースPRが人のマージ待ちで残っているとき・リリースの自動公開・自動対応が止まったとき",
   },
   release: {
     title: "リリース完了",

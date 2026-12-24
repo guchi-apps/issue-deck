@@ -439,7 +439,7 @@ function ApprovalConfirm({
         <dd className="min-w-0 break-words">
           {candidate.label}（更新{target.revision}）
         </dd>
-        <dt className="text-muted-foreground">本番の現在</dt>
+        <dt className="text-muted-foreground">比較元のmain</dt>
         <dd className="font-mono">{short(target.baseSha)}</dd>
         <dt className="text-muted-foreground">公開する内容</dt>
         <dd className="font-mono">{short(target.headSha)}</dd>
@@ -581,7 +581,7 @@ function ApprovalBox({
         <dd>{formatDateTime(approval.approvedAt)}</dd>
         <dt>候補の更新</dt>
         <dd>更新{approval.revision}</dd>
-        <dt>本番の現在</dt>
+        <dt>比較元のmain</dt>
         <dd className="font-mono">{short(approval.baseSha)}</dd>
         <dt>公開する内容</dt>
         <dd className="font-mono">{short(approval.headSha)}</dd>
@@ -631,7 +631,7 @@ const PENDING_LABEL: Record<PendingApproval["kind"], Record<PendingApproval["sta
   start: { sending: "公開準備を始めています…", reflecting: "反映を確認しています…", timeout: "反映を確認できませんでした" },
   approve: { sending: "承認しています…", reflecting: "反映を確認しています…", timeout: "反映を確認できませんでした" },
 };
-const REFLECT_TIMEOUT_TEXT = "公開承認は受け付け済みです。画面への反映を確認できませんでした。「更新」で取り直してください";
+const REFLECT_TIMEOUT_TEXT = "公開承認は受け付け済みです。画面への反映を確認できませんでした。「再読み込み」で取り直してください";
 
 /** 送信中・反映待ちの進み具合。モーダルとパネルの両方に出す */
 function PendingProgress({ pending }: { pending: PendingApproval }) {

@@ -195,7 +195,7 @@ export function ReleaseRebuildButton({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {rcPullRequest
-                ? "新方式のリリース候補は閉じて作り直さず、developへ入った修正PRを同じ候補へ取り込んでrevisionを進めます。"
+                ? "新方式のリリース候補は閉じて作り直さず、developへ入った修正PRを同じ候補へ取り込み、候補を次の更新へ進めます。"
                 : selective
                 ? "元の候補の内容はそのままに、選んだPRだけを足して版番号の更新からやり直します。選んでいないdevelopの変更は入りません。"
                 : "まだ本番へ出ていないリリースPRを閉じ、developの最新の内容で版番号の更新からやり直します。修正は先にdevelopへマージしておいてください。"}
@@ -223,7 +223,7 @@ export function ReleaseRebuildButton({
                   <GithubReferenceLink href={rcPullRequest.url} className="text-primary hover:underline">
                     #{rcPullRequest.number}
                   </GithubReferenceLink>{" "}
-                  の記録を候補ブランチと照合し直します。取り込みが実際には入っていれば、そのrevisionを記録して統合検証と全体レビューを依頼します
+                  の記録を候補ブランチと照合し直します。取り込みが実際には入っていれば、その更新を記録して統合検証と全体レビューを依頼します
                 </li>
                 <li>取り込みで止まっていた自動修正を再検証へ戻します。取り込めていなかったものは、次の巡回で取り込みを依頼し直します</li>
                 <li>候補ブランチが記録に無い変更で進んでいるものは推測で取り込まず、理由を表示します</li>
@@ -245,7 +245,7 @@ export function ReleaseRebuildButton({
                   <GithubReferenceLink href={pullRequest.url} className="text-primary hover:underline">
                     #{pullRequest.number}
                   </GithubReferenceLink>{" "}
-                  （v{pullRequest.version}）のheadへ、選んだPRのマージ差分だけを足します
+                  （v{pullRequest.version}）の先端へ、選んだPRのマージ差分だけを足します
                 </li>
                 <li>
                   v{pullRequest.version} までの未公開の版番号の更新を取り消し、上げ幅と更新履歴を判定し直します（v

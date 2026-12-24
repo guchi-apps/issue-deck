@@ -79,7 +79,7 @@ export function PullRequestUpdateBranchButton({
       </Button>
       {waiting && (
         <p role="status" className="text-xs text-muted-foreground">
-          取り込みを依頼しました。新しいコミットが反映されるまで待っています（「更新」で再取得できます）。
+          取り込みを依頼しました。新しいコミットが反映されるまで待っています（「再読み込み」で再取得できます）。
         </p>
       )}
       {reflected && (

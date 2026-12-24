@@ -98,7 +98,7 @@ describe("normalizeReleaseReview", () => {
     const r = normalizeReleaseReview({ state: "passed", summary: "mainとの差分がありません", totalFiles: 0, reviewedFiles: 0, targetFiles: [], fileReviews: [] });
     expect(r?.state).toBe("passed");
     expect(r?.unverifiedScope).toContain("差分を0件と報告した結果です");
-    expect(r?.unverifiedScope).not.toContain("pollerを更新");
+    expect(r?.unverifiedScope).not.toContain("常駐プログラムを更新");
   });
 
   it("ランナーが版を補った結果は旧ランナー扱いにせず、項目が揃っていれば未確認範囲なし", () => {
@@ -114,7 +114,7 @@ describe("normalizeReleaseReview", () => {
       checklistVersionStamped: true,
       ...coverageOf(10),
     });
-    expect(r?.unverifiedScope).not.toContain("旧ランナー");
+    expect(r?.unverifiedScope).not.toContain("古い実行先");
     expect(r?.unverifiedScope).toContain("ランナーが補った");
   });
 

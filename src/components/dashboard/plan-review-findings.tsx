@@ -149,7 +149,7 @@ export function PlanReviewFindings({
       ? `判断があと${undecidedCount}件残っています${remainingMs !== undefined ? `（計画待ちはあと${formatRemaining(remainingMs)}）` : ""}。`
       : applyCount === 0 && decisions.length === 0 && !hasAdditional
         ? "すべて見送る場合は、この計画のまま承認してください。"
-        : `${decisions.length > 0 ? `判断 ${decisions.length}件、` : ""}反映 ${applyCount}件、見送り ${skipCount}件${skipCount > 0 ? "。見送る理由も一緒に送ります" : ""}${hasAdditional ? "・追加の修正あり" : ""}`;
+        : `${decisions.length > 0 ? `判断 ${decisions.length}件、` : ""}反映 ${applyCount}件、見送り ${skipCount}件${skipCount > 0 ? "。見送る理由も一緒に送ります" : ""}${hasAdditional ? "、追加の修正あり" : ""}`;
 
   const hasDetail = Boolean(review.recommendation?.reason) || (hasFindings && Boolean(review.summary));
   const effectiveSubmitLabel = decisions.length > 0 ? submitLabel.replace("選んだ指摘", "選んだ内容") : submitLabel;

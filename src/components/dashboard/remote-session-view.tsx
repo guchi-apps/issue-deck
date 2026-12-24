@@ -433,7 +433,9 @@ function RepositoryDetail({
                   <StatusBadge session={session} />
                   <span className="text-xs text-muted-foreground">
                     {formatDispatchHostName(session.host)}
-                    {session.lastSeenAt ? `${formatRelativeDate(session.lastSeenAt)}まで稼働` : `${formatRelativeDate(session.createdAt)}に起動`}
+                    <span className="ml-3">
+                      {session.lastSeenAt ? `${formatRelativeDate(session.lastSeenAt)}まで稼働` : `${formatRelativeDate(session.createdAt)}に起動`}
+                    </span>
                   </span>
                   <div className="flex w-full justify-end gap-2 sm:w-auto">
                     <Button

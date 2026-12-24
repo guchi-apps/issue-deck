@@ -79,7 +79,7 @@ export const REBUILD_FAILURE_REASONS = {
   closedThenDispatchFailed: "元の候補を閉じたあと、リリースworkflowの起動に失敗しました。画面の「リリースする」から起動し直してください",
   full: "候補の作り直しに失敗しました。修正は取り込み済みです。画面の「修正を入れて作り直す」から手動で作り直せます",
   // 正式版を上げる前のリリース候補（#4495）へ修正を取り込めなかった。候補と元のrevisionは残る
-  rc: "修正PRをリリース候補へ取り込めませんでした。候補の改訂履歴で理由を確認してください（候補と元のrevisionは残っています）",
+  rc: "修正PRをリリース候補へ取り込めませんでした。候補の改訂履歴で理由を確認してください（候補と元の内容は残っています）",
 } as const;
 
 /** 修正PRが足せる候補に無いと判断して止めたときの理由。この理由で止まった系列は巡回が再評価する（#4422） */
@@ -107,7 +107,7 @@ const RC_IMPORT_REQUEST_ERROR_LABEL: Record<string, string> = {
   not_reviewable: "候補が取り込みを受け付ける段階にありません",
   caller_unsupported: "リリースworkflowが候補管理に対応していません",
   revision_in_progress: "同じ候補への更新が進行中です",
-  candidate_changed: "候補ブランチが記録したrevisionのheadから動いています",
+  candidate_changed: "候補ブランチが記録した更新の先端から動いています",
   approval_required: "承認されていないPRが含まれます",
   invalid_selection: "取り込めないPRが含まれます",
   empty_selection: "取り込むPRがありません",
@@ -123,9 +123,9 @@ export function rcImportFailureReason(stage: RcImportFailureStage): string {
     stage.kind === "request"
       ? `取り込みの依頼に失敗: ${RC_IMPORT_REQUEST_ERROR_LABEL[stage.error] ?? stage.error}`
       : stage.kind === "failed"
-        ? `取り込みのrevisionが失敗: ${stage.detail?.trim() || "理由の記録なし"}`
-        : "取り込みのrevisionが期限切れ: workflowの結果を期限内に受け取れませんでした";
-  return `${RC_IMPORT_FAILURE_PREFIX}（${what}）。候補の画面の「再取り込み・再確認」から続きを進められます（候補と元のrevisionは残っています）`;
+        ? `候補への取り込みが失敗: ${stage.detail?.trim() || "理由の記録なし"}`
+        : "候補への取り込みが期限切れ: workflowの結果を期限内に受け取れませんでした";
+  return `${RC_IMPORT_FAILURE_PREFIX}（${what}）。候補の画面の「再取り込み・再確認」から続きを進められます（候補と元の内容は残っています）`;
 }
 
 export function isRcImportFailureReason(reason: string | null | undefined): boolean {
