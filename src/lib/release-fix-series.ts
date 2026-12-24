@@ -82,6 +82,15 @@ export const REBUILD_FAILURE_REASONS = {
   rc: "修正PRをリリース候補へ取り込めませんでした。候補の改訂履歴で理由を確認してください（候補と元の内容は残っています）",
 } as const;
 
+/** 以前の文面で`stopReason`へ保存された行も「準備に失敗」と判別する（#6498）。文面を変えるときは旧文面をここへ移す */
+const LEGACY_REBUILD_FAILURE_REASONS: readonly string[] = [
+  "修正PRをリリース候補へ取り込めませんでした。候補の改訂履歴で理由を確認してください（候補と元のrevisionは残っています）",
+];
+
+function isFixedRebuildFailureReason(reason: string): boolean {
+  return (Object.values(REBUILD_FAILURE_REASONS) as string[]).includes(reason) || LEGACY_REBUILD_FAILURE_REASONS.includes(reason);
+}
+
 /** 修正PRが足せる候補に無いと判断して止めたときの理由。この理由で止まった系列は巡回が再評価する（#4422） */
 export const NOTHING_TO_ADD_REASON =
   "修正PRが元の候補の後にdevelopへ入っていないため、足すものがありません。修正PRがすでに候補に含まれていないかを確認してください";
@@ -133,7 +142,7 @@ export function isRcImportFailureReason(reason: string | null | undefined): bool
 }
 
 export function isRebuildFailureReason(reason: string | null | undefined): boolean {
-  return reason != null && ((Object.values(REBUILD_FAILURE_REASONS) as string[]).includes(reason) || isRcImportFailureReason(reason));
+  return reason != null && (isFixedRebuildFailureReason(reason) || isRcImportFailureReason(reason));
 }
 
 /**
@@ -741,7 +750,7 @@ export function toReleaseCandidateFix(row: {
     return { ...base, stalled: true, reason: row.stopReason ?? RELEASE_FIX_STATUS_LABEL.awaiting_decision };
   }
   // 作り直しの失敗で止まったものだけ警告にする。再検証の失敗で止まった`stopped`は検証結果の表示に任せる
-  if (status === "stopped" && row.stopReason !== null && (Object.values(REBUILD_FAILURE_REASONS) as string[]).includes(row.stopReason)) {
+  if (status === "stopped" && row.stopReason !== null && isFixedRebuildFailureReason(row.stopReason)) {
     return { ...base, stalled: true, reason: row.stopReason };
   }
   return null;

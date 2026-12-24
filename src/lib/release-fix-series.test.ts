@@ -408,6 +408,12 @@ describe("rcImportFailureReason（#4895）", () => {
     expect(isRcImportFailureReason(REBUILD_FAILURE_REASONS.rc)).toBe(true);
     expect(isRcImportFailureReason(REBUILD_FAILURE_REASONS.full)).toBe(false);
   });
+
+  it("旧文面で保存された停止理由も「準備に失敗」として判別する（#6498）", () => {
+    const legacy = REBUILD_FAILURE_REASONS.rc.replace("元の内容", "元のrevision");
+    expect(isRebuildFailureReason(legacy)).toBe(true);
+    expect(toReleaseCandidateFix({ status: "stopped", stopReason: legacy, issueNumber: 7, sourceKind: "review_finding", internalStopReason: null } as Parameters<typeof toReleaseCandidateFix>[0])).toMatchObject({ stalled: true });
+  });
 });
 
 

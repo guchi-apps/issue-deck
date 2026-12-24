@@ -130,7 +130,7 @@ function describeCandidateChange(
 ): { headline: string; resumable: true; note: string } | { headline: string; resumable: false; block: string } {
   switch (state?.kind) {
     case "recorded": {
-      const prs = state.importedPrNumbers.length > 0 ? `（${state.importedPrNumbers.map((n) => `#${n}`).join("、")}を取り込み）` : "";
+      const prs = state.importedPrNumbers.length > 0 ? `。${state.importedPrNumbers.map((n) => `#${n}`).join("、")}を取り込み` : "";
       return {
         headline: "候補が更新されました",
         resumable: true,
