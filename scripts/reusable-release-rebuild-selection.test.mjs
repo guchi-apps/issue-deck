@@ -233,8 +233,9 @@ describe("連続した作り直し（#4335）", { timeout: 30_000 }, () => {
   });
 });
 
-// 実プロセスを起動する重いテストは、遅い実行先（Mac miniの統合検証）で既定の5秒を超える（#5783）
-describe("PRを選んだ作り直し（#4335）", { timeout: 30_000 }, () => {
+// 実プロセスを起動する重いテストは、遅い実行先（Mac miniの統合検証）で既定の5秒を超える（#5783）。
+// 判定とバンプの両方を走らせるテストは、全件を並列に回すと30秒も超えるため、この組は120秒にする
+describe("PRを選んだ作り直し（#4335）", { timeout: 120_000 }, () => {
   function setup() {
     const origin = buildTwiceRebuiltCandidate();
     const a = mergePullRequest("issue-20", 20, writeFile("shared.txt", "base\nA\n"));
