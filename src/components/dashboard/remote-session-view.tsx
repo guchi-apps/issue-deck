@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, ExternalLink, Loader2, RotateCcw, Star } fro
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { DelayedLoadingNote } from "@/components/loading-screen";
 import { RemoteSessionActiveList } from "@/components/dashboard/remote-session-active-list";
 import { RemoteSessionStopDialog } from "@/components/dashboard/remote-session-stop-dialog";
@@ -197,7 +198,7 @@ export function RemoteSessionView({
       compact={!isDesktop}
     />
   ) : (
-    <p className="text-sm text-muted-foreground">起動できるリポジトリがありません。DeskMiniのpollerが動いているか確認してください。</p>
+    <p className="text-sm text-muted-foreground">起動できるリポジトリがありません。DeskMiniの常駐プログラムが動いているか確認してください。</p>
   );
 
   return (
@@ -307,7 +308,7 @@ function RepositoryDetail({
   const resumeBlocker = (session: RemoteSession): string | null => {
     const origin = state?.hosts.find((item) => item.name === session.host) ?? null;
     if (!origin || !origin.online) return "DeskMiniがオフラインです。";
-    if (!origin.resumeCapable) return "DeskMiniのpollerが再開に対応していません。設定の実行環境から「更新して再起動」を押してください。";
+    if (!origin.resumeCapable) return "DeskMiniの常駐プログラムが再開に対応していません。設定の実行環境から「更新して再起動」を押してください。";
     if (state && origin.activeCount >= state.maxPerHost) return "同時に動かせる本数に達しています。";
     return null;
   };
@@ -341,7 +342,7 @@ function RepositoryDetail({
           />
           <div className="flex flex-wrap items-start justify-between gap-2 text-xs text-muted-foreground">
             <span className={cn(tooManyImages && "text-destructive")}>
-              起動直後に自動で送信されます。写真は貼り付け・ドロップ・追加ボタンで添付できます（{imageCount} / {REMOTE_SESSION_INITIAL_PROMPT_MAX_IMAGES}枚）。シークレットは書かないでください。
+              シークレットは書かないでください（画像 {imageCount} / {REMOTE_SESSION_INITIAL_PROMPT_MAX_IMAGES}枚）
             </span>
             <span className="tabular-nums">
               {initialPrompt.length.toLocaleString()} / {REMOTE_SESSION_INITIAL_PROMPT_MAX_LENGTH.toLocaleString()}
@@ -358,7 +359,7 @@ function RepositoryDetail({
             {launching || pending ? "起動中…" : "セッションを起動"}
           </Button>
           <span className="text-xs text-muted-foreground">
-            {host ? `ホスト ${formatDispatchHostName(host.name)}・モデルは設定の既定` : "起動できるホストがありません"}
+            {host ? `ホスト ${formatDispatchHostName(host.name)}、モデルは設定の既定` : "起動できるホストがありません"}
           </span>
         </div>
         {host && !host.online && <p className="text-xs text-destructive">DeskMiniがオフラインです。</p>}
@@ -387,7 +388,7 @@ function RepositoryDetail({
                 <span className="min-w-0 flex-1 truncate font-mono text-xs">{session.tmuxSessionName}</span>
                 <StatusBadge session={session} />
                 <span className="text-xs text-muted-foreground">
-                  {formatDispatchHostName(session.host)}・{formatRelativeDate(session.createdAt)}に起動
+                  {formatDispatchHostName(session.host)}<span className="ml-3">{formatRelativeDate(session.createdAt)}に起動</span>
                 </span>
                 <div className="flex w-full justify-end gap-2 sm:w-auto">
                   {session.remoteControlUrl ? (
@@ -431,7 +432,7 @@ function RepositoryDetail({
                   <span className="min-w-0 flex-1 truncate font-mono text-xs">{session.tmuxSessionName}</span>
                   <StatusBadge session={session} />
                   <span className="text-xs text-muted-foreground">
-                    {formatDispatchHostName(session.host)}・
+                    {formatDispatchHostName(session.host)}
                     {session.lastSeenAt ? `${formatRelativeDate(session.lastSeenAt)}まで稼働` : `${formatRelativeDate(session.createdAt)}に起動`}
                   </span>
                   <div className="flex w-full justify-end gap-2 sm:w-auto">
@@ -462,9 +463,12 @@ function RepositoryDetail({
           </ul>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+        セッションの残り方
+        <InfoHint label="セッションの残り方">
         セッションはIssueに紐づかず、終了するか一定時間（既定3時間）操作が無くなるまでDeskMiniに残ります。終了すると、作業が残っていない作業用ディレクトリは片付けます。終了したセッションは7日間「再開」から会話の続きとして起動し直せます。
-      </p>
+        </InfoHint>
+      </div>
       <RemoteSessionStopDialog
         session={stopTarget}
         onCancel={() => setStopTarget(null)}

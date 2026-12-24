@@ -110,8 +110,8 @@ export async function requestReleaseVerifyJob(
     const message = picked.reason
       ? `${target.repoFullName}の統合検証: ${picked.reason}`
       : required
-      ? `${target.repoFullName}の統合検証は${required.join("・")}でしか実行できません（MySQLなどの前提が要るため）が、そのホストがオフライン・pollerが未対応・リポジトリ未登録のいずれかです。`
-      : `${target.repoFullName}の統合検証を実行できるDeskMiniがありません（オフライン・pollerが未対応・リポジトリ未登録のいずれか）。`;
+      ? `${target.repoFullName}の統合検証は${required.join("・")}でしか実行できません（MySQLなどの前提が要るため）が、そのホストがオフライン・常駐プログラムが未対応・リポジトリ未登録のいずれかです。`
+      : `${target.repoFullName}の統合検証を実行できるDeskMiniがありません（オフライン・常駐プログラムが未対応・リポジトリ未登録のいずれか）。`;
     await recordReleaseVerificationResult(target, { kind: "integration", state: "failed", message });
     return { ok: false, rejection: "no_host", message };
   }

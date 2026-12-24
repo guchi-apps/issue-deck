@@ -489,7 +489,7 @@ function HostCard({
       {releaseRows.length > 0 && (
         <div className="mt-2 border-t pt-2">
           <div className="mb-1 flex items-baseline justify-between gap-2 text-[11px] text-muted-foreground">
-            <span>本番リリース {releaseRows.length}</span>
+            <span>本番公開 {releaseRows.length}</span>
             <span className="truncate">セッション上限には数えません</span>
           </div>
           <ul className="flex flex-col gap-1">
@@ -522,7 +522,7 @@ function CheckoutLine({ checkout }: { checkout: ReturnType<typeof describeDispat
       <span className="truncate text-muted-foreground">スクリプト {checkout.version}</span>
       <span className={cn("shrink-0", CHECKOUT_TONE_CLASS[checkout.tone])}>
         {checkout.status}
-        {checkout.detail ? `・${checkout.detail}` : ""}
+        {checkout.detail ? `（${checkout.detail}）` : ""}
       </span>
     </div>
   );
@@ -589,7 +589,7 @@ function SelfUpdateSection({
       onClick={() => (restartOnly ? setConfirming(true) : void request())}
     >
       {pending ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}
-      {restartOnly ? "poller を再起動" : "更新して再起動"}
+      {restartOnly ? "常駐プログラムを再起動" : "更新して再起動"}
     </Button>
   );
 
@@ -600,7 +600,7 @@ function SelfUpdateSection({
         <div className="mt-1.5 flex flex-col items-end gap-1 rounded-md border p-2">
           <span className="w-full text-left text-[11px] text-muted-foreground">
             <span className="font-medium text-foreground">{hostName}</span>{" "}
-            のpoller（このホストに常駐し、画面の操作を受け取ってセッションを起動するプログラム）を再起動します。
+            の常駐プログラム（このホストに常駐し、画面の操作を受け取ってセッションを起動するプログラム）を再起動します。
             {liveSessions !== null ? `走っているセッション（${liveSessions}本）` : "走っているセッション"}
             は止まりません（同じプロセスのまま入れ替わります）。
           </span>
@@ -692,7 +692,7 @@ function RebootRow({
         <span className="truncate text-muted-foreground">再起動 {reboot.uptime}</span>
         <span className={cn("shrink-0", CHECKOUT_TONE_CLASS[reboot.tone])}>
           {reboot.status}
-          {reboot.detail ? `・${reboot.detail}` : ""}
+          {reboot.detail ? `（${reboot.detail}）` : ""}
         </span>
       </div>
 
@@ -801,7 +801,7 @@ function HostHeading({
     // 応答していないホストは本数も使用率も出さない。最後の申告の時刻だけを出して、
     // 「動いていない」と「見えていない」を取り違えないようにする
     <span className="text-[11px] text-muted-foreground">
-      応答していません・{formatRelativeDate(host.lastSeenAt)}
+      応答していません<span className="ml-3">{formatRelativeDate(host.lastSeenAt)}</span>
     </span>
   );
 
@@ -1122,7 +1122,7 @@ function MetricRow({
       </span>
       <span className={cn("text-[11px] tabular-nums", toneClass.text)}>
         {formatHostMetricPercent(percent)}
-        {detail ? `・${detail}` : ""}
+        {detail ? `（${detail}）` : ""}
       </span>
     </>
   );
@@ -1195,16 +1195,16 @@ function SessionRow({
           onOpenIssue={onOpenIssue}
         />
         <span className={cn("block truncate", SESSION_TEXT_CLASS[summary.tone])}>
-          {repoName}・{summary.shortLabel}
+          {repoName}<span className="ml-3">{summary.shortLabel}</span>
           {model && (
             <>
-              ・<span className="text-foreground">{describeAgentModelText(agent, model)}</span>
+              <span className="ml-3 text-foreground">{describeAgentModelText(agent, model)}</span>
             </>
           )}
-          ・{formatRelativeDate(summary.at)}
+          <span className="ml-3">{formatRelativeDate(summary.at)}</span>
           {reapNotice && (
             <>
-              ・<span className="text-amber-700 dark:text-amber-400">{reapNotice.label}</span>
+              <span className="ml-3 text-amber-700 dark:text-amber-400">{reapNotice.label}</span>
             </>
           )}
         </span>
@@ -1269,10 +1269,10 @@ function SessionRow({
   );
 }
 
-/** 起動待ちの理由と引き取りの見込み（#5722）を「・」でつなぐ。どちらも無ければ`null` */
+/** 起動待ちの理由と引き取りの見込み（#5722）を「、」でつなぐ。どちらも無ければ`null` */
 function joinPlanReviewNotes(...notes: (string | null)[]): string | null {
   const present = notes.filter((note): note is string => note !== null);
-  return present.length > 0 ? present.join("・") : null;
+  return present.length > 0 ? present.join("、") : null;
 }
 
 /**
@@ -1298,7 +1298,7 @@ function PlanReviewRow({
   const queued = row.state === "queued";
   const elapsed = row.since ? formatRelativeDate(row.since) : null;
   const detail = queued
-    ? ["起動待ち", elapsed, waitReason].filter(Boolean).join("・")
+    ? ["起動待ち", elapsed, waitReason].filter(Boolean).join("、")
     : [
         "計画レビュー中",
         job ? describePlanReviewAssignee(job) : null,
@@ -1307,7 +1307,7 @@ function PlanReviewRow({
         job ? describePlanReviewMovedFrom(job) : null,
       ]
         .filter(Boolean)
-        .join("・");
+        .join("、");
   const canCancel = queued && job !== null && onCancel !== undefined;
 
   async function cancel() {
@@ -1346,7 +1346,7 @@ function PlanReviewRow({
             queued && waitReason ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground",
           )}
         >
-          {repoName}・{detail}
+          {repoName}<span className="ml-3">{detail}</span>
         </span>
       </span>
       {canCancel && (
@@ -1452,7 +1452,7 @@ function RemoteSessionRow({
               session.status === "starting" && !session.stopping && "text-amber-700 dark:text-amber-400",
             )}
           >
-            {label}・{formatRelativeDate(session.createdAt)}に起動
+            {label}<span className="ml-3">{formatRelativeDate(session.createdAt)}に起動</span>
           </span>
         </span>
         {/* 会話の続きへの出口。リモートセッション画面の「Claude Codeアプリで開く」と同じURL */}

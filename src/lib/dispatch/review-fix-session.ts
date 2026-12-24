@@ -55,7 +55,7 @@ export function describeReviewFixSessionRoute(route: ReviewFixSessionRoute): str
     case "session":
       return `動いているセッションへ渡す（${route.host}）`;
     case "resume":
-      return `終了したセッションを再開して渡す（${route.host}・${AGENT_LABEL[route.agent]}）`;
+      return `終了したセッションを再開して渡す（${route.host}、${AGENT_LABEL[route.agent]}）`;
     case "launch":
       return "新しくセッションを起動して渡す（対応できるホストで起動）";
   }

@@ -46,7 +46,7 @@ export async function pickChatCodexHost(now: Date = new Date()): Promise<HostChe
   }
   const capable = online.find((host) => host.chatCodexCapable === true);
   if (!capable) {
-    return { ok: false, reason: "Codex(unsupported) DeskMiniのpollerがチャットのCodex実行に未対応です" };
+    return { ok: false, reason: "Codex(unsupported) DeskMiniの常駐プログラムがチャットのCodex実行に未対応です" };
   }
   return { ok: true, hostName: capable.name };
 }

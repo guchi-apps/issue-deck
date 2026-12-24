@@ -98,7 +98,7 @@ describe("decideAutoPublish（#6229）", () => {
       openWorkPullRequests: [{ number: 9, updatedAt: hoursAgo(0.2) }],
       aliveSessions: [{ issueNumber: 8, lastMovedAt: new Date(hoursAgo(0.1)) }],
     });
-    expect(decideAutoPublish(settings, busy)?.message).toContain("作業中のPR 1件・作業中のセッション 1件");
+    expect(decideAutoPublish(settings, busy)?.message).toContain("作業中のPR 1件、作業中のセッション 1件");
     expect(decideAutoPublish({ ...settings, requireNoWork: false }, busy)?.kind).toBe("start");
   });
 
@@ -109,7 +109,7 @@ describe("decideAutoPublish（#6229）", () => {
     });
     expect(decideAutoPublish(settings, stalled)?.kind).toBe("start");
     // 停滞時間0は常に数える
-    expect(decideAutoPublish({ ...settings, stallMinutes: 0 }, stalled)?.message).toContain("作業中のPR 1件・作業中のセッション 1件");
+    expect(decideAutoPublish({ ...settings, stallMinutes: 0 }, stalled)?.message).toContain("作業中のPR 1件、作業中のセッション 1件");
   });
 
   describe("公開を進めるPR（#6252）", () => {
@@ -134,13 +134,13 @@ describe("decideAutoPublish（#6229）", () => {
     it("まとめて公開のPRだけなら、従来の件数・待ち時間を待つ", () => {
       const decision = decideAutoPublish(settings, facts({ workPullRequests: [{ number: 2, mergedAt: hoursAgo(4), intent: "batch" }] }));
       expect(decision?.kind).toBe("wait");
-      expect(decision?.message).toContain("公開を進めるPRなし・未公開 1/3件");
+      expect(decision?.message).toContain("公開を進めるPRなし、未公開 1/3件");
     });
 
     it("設定でOFFにすれば、公開を進めるPRでも件数を待つ", () => {
       const decision = decideAutoPublish({ ...settings, featureTrigger: false }, featureOnly);
       expect(decision?.kind).toBe("wait");
-      expect(decision?.message).toBe("待機中 — 未公開 2/3件・最古 4時間");
+      expect(decision?.message).toBe("待機中 — 未公開 2/3件、最古 4時間");
     });
 
     it("最後の作業からの待ち時間と作業中なしの関門は迂回しない", () => {

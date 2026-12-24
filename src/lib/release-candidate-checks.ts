@@ -61,7 +61,7 @@ const shortSha = (sha: string) => sha.slice(0, 7);
 
 /** 対象の候補を、画面に出す1行へ */
 export function describeCandidateTarget(candidate: ReleaseCandidate): string {
-  return `候補PR #${candidate.number}（${candidate.headRef}・head ${shortSha(candidate.headSha)}）`;
+  return `候補PR #${candidate.number}（${candidate.headRef}、コミット ${shortSha(candidate.headSha)}）`;
 }
 
 function fromSection(section: ReleaseVerificationSection, nowMs: number): ReleaseCheckCell {

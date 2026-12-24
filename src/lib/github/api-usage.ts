@@ -127,9 +127,9 @@ export const GITHUB_API_FEATURES = [
   { key: "review_stall_rescue", label: "取り残された自動レビューの巡回検知" },
   // 以下はpollerが巡回ごとに叩くのに機能キーが無く、`other`へ混ざっていた経路（#5382）。
   // 本番の実測で`other`が全体の約半分を占め、どの巡回が出しているのかを切り分けられなかったため分けた
-  { key: "release_fix_sweep", label: "リリース候補の修正系列の巡回" },
-  { key: "deploy_recovery_sweep", label: "本番復旧系列の巡回" },
-  { key: "release_completion_sweep", label: "リリース完了系列の巡回" },
+  { key: "release_fix_sweep", label: "リリース候補の自動修正の巡回" },
+  { key: "deploy_recovery_sweep", label: "本番復旧の巡回" },
+  { key: "release_completion_sweep", label: "リリースの自動公開の巡回" },
   { key: "release_autopilot_sweep", label: "本番公開の全自動の巡回" },
   { key: "develop_sync_sweep", label: "本番公開後のdevelop同期の巡回" },
   { key: "rc_production_sweep", label: "リリース候補の稼働確認の巡回" },

@@ -2548,7 +2548,7 @@ describe("未リリースの件数（unreleasedSummary・#2333）", () => {
     );
 
     expect(summary).toEqual({ count: 2, unit: "件", versionBumpCount: 1 });
-    expect(formatUnreleasedSummary(summary)).toBe("2件（+バージョンバンプ1件）");
+    expect(formatUnreleasedSummary(summary)).toBe("2件（+版番号の更新1件）");
   });
 
   it("マージを経ないコミットも1件として数える", () => {

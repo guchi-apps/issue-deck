@@ -247,7 +247,7 @@ export function SharedTokensSection({
           {data && (
             <span className="text-xs text-muted-foreground tabular-nums">
               {tokens.length}件
-              {unexpectedCount > 0 && <span className="text-destructive"> ・ 想定外の取得 {unexpectedCount}件</span>}
+              {unexpectedCount > 0 && <span className="text-destructive"><span className="ml-3">想定外の取得 {unexpectedCount}件</span></span>}
             </span>
           )}
         </div>
@@ -395,7 +395,7 @@ export function SharedTokensSection({
                   ) : (
                     <span>
                       {lastCheckedAt ? `前回: ${formatDateTimeFull(lastCheckedAt)}` : "未チェック"}
-                      {check?.error && <span className="text-destructive"> ・ {check.error}</span>}
+                      {check?.error && <span className="ml-3 text-destructive">{check.error}</span>}
                     </span>
                   )}
                 </div>

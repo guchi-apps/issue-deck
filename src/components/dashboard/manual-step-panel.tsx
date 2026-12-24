@@ -19,7 +19,6 @@ import {
 } from "@/lib/manual-step-host-application";
 import {
   WORK_STATUS_VIEW,
-  WORK_TONE_CLASS,
   WorkPurposeAndCriteria,
   WorkStatusPill,
 } from "@/components/dashboard/issue-work-summary";
@@ -342,7 +341,7 @@ function ManualStepPhaseCard({
   });
   return (
     <section
-      className={cn("rounded-md border border-l-4 bg-background p-3", WORK_TONE_CLASS[view.tone])}
+      className="rounded-md border bg-background p-3"
       aria-labelledby="manual-step-status-title"
       data-phase={phase}
       data-work-status={status}
@@ -475,7 +474,7 @@ function ManualStepUserActions({
     <section className="rounded-md border bg-background p-3" aria-labelledby="manual-step-user-title">
       <h3 id="manual-step-user-title" className="flex items-center gap-1.5 text-sm font-semibold">
         <User className="size-4 shrink-0" aria-hidden />
-        次の操作（{actions.length}件{answered ? "・実施済みと回答" : ""}）
+        次の操作（{actions.length}件{answered ? "、実施済みと回答" : ""}）
       </h3>
       <ol className="mt-2 flex flex-col gap-2">
         {actions.map((action, i) => {

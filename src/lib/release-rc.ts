@@ -110,7 +110,7 @@ export const RC_REVISION_REASON_LABEL: Record<RcRevisionReason, string> = {
   fix_import: "関連修正の取り込み",
   history_repair: "履歴修復（mainの祖先のみ）",
   migration: "旧方式の候補から移行",
-  finalize_bump: "公開準備の正式バンプ",
+  finalize_bump: "公開準備の版番号の更新",
 };
 
 /** 結果を受け取れないまま要求を残しておく時間。過ぎたら`expired`にしてやり直せるようにする */
@@ -294,7 +294,7 @@ function deriveRcStatusBase(input: RcStatusInput): RcStatusView {
     if (input.pending.reason === "initial" || input.pending.reason === "migration" || input.current === null) {
       return view("creating", "developから固定した候補ブランチとPRを作っています");
     }
-    return view("fixing", `revision ${input.pending.revision}（${RC_REVISION_REASON_LABEL[input.pending.reason]}）を作っています`);
+    return view("fixing", `更新${input.pending.revision}（${RC_REVISION_REASON_LABEL[input.pending.reason]}）を作っています`);
   }
   if (phase === "creating" || input.current === null) {
     return view("creating", "候補の作成結果を待っています");
@@ -310,7 +310,7 @@ function deriveRcStatusBase(input: RcStatusInput): RcStatusView {
     return view(
       "needs_fix",
       "候補ブランチが記録に無い変更で更新されています。この状態の結果は合格にしません",
-      `記録したrevision ${input.current.revision}のhead（${input.current.headSha.slice(0, 7)}）と現在のhead（${pr.headSha.slice(0, 7)}）が違います`,
+      `記録した更新${input.current.revision}のhead（${input.current.headSha.slice(0, 7)}）と現在のhead（${pr.headSha.slice(0, 7)}）が違います`,
     );
   }
 
@@ -328,23 +328,23 @@ function deriveRcStatusBase(input: RcStatusInput): RcStatusView {
     return view(
       "verifying",
       stage.kind === "integration_waiting"
-        ? `revision ${input.current.revision}: 全体レビューのコード確認は済み、統合検証の結果を待っています`
-        : `revision ${input.current.revision}: 統合検証の結果で全体レビューの未確認項目を再評価しています`,
+        ? `更新${input.current.revision}: 全体レビューのコード確認は済み、統合検証の結果を待っています`
+        : `更新${input.current.revision}: 統合検証の結果で全体レビューの未確認項目を再評価しています`,
     );
   }
   if (states.some((s) => s === "failed") || gate.blockers.some((b) => b.state === "needs_check")) {
     return input.fixInProgress
-      ? view("fixing", "指摘・失敗を直しています。修正を取り込むと新しいrevisionで検証し直します")
-      : view("needs_fix", "検証で指摘・失敗が出ています。関連修正を取り込んで新しいrevisionで検証し直します");
+      ? view("fixing", "指摘・失敗を直しています。修正を取り込むと新しい更新で検証し直します")
+      : view("needs_fix", "検証で指摘・失敗が出ています。関連修正を取り込んで新しい更新で検証し直します");
   }
   if (input.fixInProgress) return view("fixing", "指摘・失敗を直しています");
-  if (states.some((s) => s === "running")) return view("verifying", `revision ${input.current.revision}を検証しています`);
+  if (states.some((s) => s === "running")) return view("verifying", `更新${input.current.revision}を検証しています`);
   if (states.some((s) => s === "waiting" || s === "not_run" || s === "invalidated")) {
-    return view("awaiting_verification", `revision ${input.current.revision}の検証を待っています`);
+    return view("awaiting_verification", `更新${input.current.revision}の検証を待っています`);
   }
   if (gate.status === "ready" || gate.status === "not_enforced") {
     return gate.status === "ready"
-      ? view("ready_to_prepare", `revision ${input.current.revision}が全体レビュー・統合検証に合格しました`)
+      ? view("ready_to_prepare", `更新${input.current.revision}が全体レビュー・統合検証に合格しました`)
       : view("awaiting_verification", "検証の強制が無効なため、合格と判定しません");
   }
   return view("needs_fix", "検証で確認が必要な結果があります");

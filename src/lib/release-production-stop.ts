@@ -221,7 +221,7 @@ const SUCCESSOR_WAITING_TEXT: Record<SuccessorProofWaiting, string> = {
     "mainの最新のデプロイが成功していません。本番を直したPRをmainへ出してデプロイを成功させるか、デプロイを再実行してください。成功すればこの候補も自動で完了します",
   latest_is_candidate:
     "mainの最新のデプロイはこの候補自身のコミットです。デプロイを再実行するか、本番を直したPRをmainへ出してデプロイしてください。成功すればこの候補も自動で完了します",
-  latest_excluded: "mainの最新のデプロイは本番復旧の系列が追っています。系列の本番反映の結果を待ってください",
+  latest_excluded: "mainの最新のデプロイは本番復旧の自動対応が追っています。自動対応の本番反映の結果を待ってください",
   no_version_check:
     "mainの最新の版のdeploy.ymlは稼働版を照合しないため、後続の版でこの候補の稼働を確かめられません。照合（APP_COMMIT_SHAと/api/app-version）を入れた版をmainへ出してデプロイしてください",
   version_check_not_passed: "mainの最新のデプロイで、稼働版を照合するdeployジョブの成功を確かめられません。デプロイの実行内容を確かめてください",

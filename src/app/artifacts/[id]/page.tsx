@@ -83,10 +83,10 @@ export default async function ArtifactPage({ params }: { params: Promise<{ id: s
             {artifact.favicon ? `${artifact.favicon} ` : ""}
             {artifact.title}
           </h1>
-          <p className="truncate text-xs text-muted-foreground">
-            {formatDateTime(artifact.publishedAt)}
-            {artifact.hostName ? ` · ${artifact.hostName}` : ""}
-            {` · ${repositoryFullName} #${issueNumber}`}
+          <p className="flex gap-x-3 overflow-hidden text-xs text-muted-foreground">
+            <span className="shrink-0">{formatDateTime(artifact.publishedAt)}</span>
+            {artifact.hostName ? <span className="shrink-0">{artifact.hostName}</span> : null}
+            <span className="truncate">{`${repositoryFullName} #${issueNumber}`}</span>
           </p>
         </div>
 

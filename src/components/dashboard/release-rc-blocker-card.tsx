@@ -36,7 +36,7 @@ export function ReleaseRcBlockerCard({
   const blockedSeries = state.list?.find((s) => s.id === blocker.seriesId) ?? null;
 
   const stop = async () => {
-    if (!window.confirm(`修正Issue #${blocker.issueNumber} の修正系列を止めますか？この修正は候補へ取り込まなくなります（Issue・PRは残ります）。`)) return;
+    if (!window.confirm(`修正Issue #${blocker.issueNumber} の自動修正を止めますか？この修正は候補へ取り込まなくなります（Issue・PRは残ります）。`)) return;
     setBusy(true);
     setMessage(null);
     const [owner, repo] = repositoryFullName.split("/");
@@ -49,7 +49,7 @@ export function ReleaseRcBlockerCard({
       const body: { message?: string } | null = await res.json().catch(() => null);
       if (!res.ok) setMessage(body?.message ?? `止められませんでした (${res.status})`);
       else {
-        setMessage("修正系列を止めました。候補の状態を取り直すと反映されます");
+        setMessage("自動修正を止めました。候補の状態を取り直すと反映されます");
         state.reload();
       }
     } catch {

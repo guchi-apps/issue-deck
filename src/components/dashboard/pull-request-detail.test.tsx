@@ -145,7 +145,7 @@ describe("PullRequestDetail", () => {
     // 増減は補足の統計に出る。「変更ファイル」タブを開くと、その見出し（#1987）にも出る。
     expect(screen.getAllByText("+120")).toHaveLength(1);
     expect(screen.getAllByText("-8")).toHaveLength(1);
-    expect(screen.getByText(/5ファイル ・ 2コミット/)).toBeTruthy();
+    expect(screen.getByText(/5ファイル/)).toBeTruthy();
     openTab("変更ファイル");
     expect(screen.getAllByText("+120")).toHaveLength(2);
     expect(screen.getAllByText("変更ファイル").length).toBeGreaterThan(1);

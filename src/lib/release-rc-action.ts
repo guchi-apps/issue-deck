@@ -69,7 +69,7 @@ export function decideRcPublish(input: RcPublishInput): RcPublishDecision {
       ok: false,
       error: "rc_not_prepared",
       next: "verify",
-      message: "公開準備（正式バンプと最終検証）がまだです。全体レビュー・統合検証に合格したら「本番公開へ進む（公開承認）」を押してください",
+      message: "公開準備（版番号の更新と最終検証）がまだです。全体レビュー・統合検証に合格したら「本番公開へ進む（公開承認）」を押してください",
     };
   }
   if (input.publishApproved && (phase === "preparing" || phase === "awaiting_approval")) {
@@ -81,7 +81,7 @@ export function decideRcPublish(input: RcPublishInput): RcPublishDecision {
     };
   }
   if (phase === "preparing") {
-    return { ok: false, error: "rc_preparing", next: "wait", message: "公開準備中です。バンプ後の最終検証が終わるまで待ってください" };
+    return { ok: false, error: "rc_preparing", next: "wait", message: "公開準備中です。版番号更新後の最終検証が終わるまで待ってください" };
   }
   // awaiting_approval: ドラフトの解除（公開準備の最後の工程）が済み、最終headと一致するときだけ通す
   if (input.draft === undefined) {
@@ -208,5 +208,5 @@ export function describeAiReviewWaiverHint(
   if (placement === null) return null;
   if (aiReviewState !== "failed" && aiReviewState !== "needs_check") return null;
   if (integrationState !== "passed" && integrationState !== "not_applicable") return null;
-  return `全体レビューは公開の必須条件ではありません。統合検証は合格しているので、結果を承知のうえで${WAIVER_PLACE_TEXT[placement]}「${AI_REVIEW_WAIVER_BUTTON_LABEL}」から公開へ進めます（バンプ後のCI・統合検証は引き続き必須です）。`;
+  return `全体レビューは公開の必須条件ではありません。統合検証は合格しているので、結果を承知のうえで${WAIVER_PLACE_TEXT[placement]}「${AI_REVIEW_WAIVER_BUTTON_LABEL}」から公開へ進めます（版番号更新後のCI・統合検証は引き続き必須です）。`;
 }

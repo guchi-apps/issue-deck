@@ -492,7 +492,7 @@ export function countBadgeNotifications(items: NotificationItem[]): number {
 export function describeNotificationCount(items: NotificationItem[]): string {
   const badgeCount = countBadgeNotifications(items);
   const excluded = items.length - badgeCount;
-  return excluded === 0 ? `${badgeCount}件` : `${badgeCount}件・手作業待ち${excluded}件`;
+  return excluded === 0 ? `${badgeCount}件` : `${badgeCount}件、手作業待ち${excluded}件`;
 }
 
 /** バッジの色。1件でも失敗が混ざれば赤にする（開かずに「直す必要がある」と気づけるのはここだけ） */

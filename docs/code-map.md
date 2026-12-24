@@ -493,9 +493,14 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   半径の半分ずつ刻んで当てる（`eraseShapesAlong`）。**1回のなぞりは離した時点で履歴1件**
   （途中は`moving`と同じく表示用の一時状態）なので、「元に戻す」1回で戻せる。消しゴムの
   輪郭はキャンバスへ描くが、保存時の描き出しには含めない。
-- **設定項目の長い補足は、ラベル横の情報アイコン（[`settings/info-hint.tsx`](../src/components/dashboard/settings/info-hint.tsx)）へ入れる**（#4108）。
+- **設定項目の長い補足は、ラベル横の情報アイコン（[`ui/info-hint.tsx`](../src/components/ui/info-hint.tsx)）へ入れる**（#4108）。
   常時表示の段落にしない。現在値・警告（例: 判定AIでJevを選んだときの送信先）・「選んだ時点で保存」のような
   操作結果に直結する短い補足だけは畳まずに出す。
+  **設定に限らず、操作の判断に要る理由（押せない・効かない理由）を`title`属性だけに書かない**（#6485。
+  スマホではホバーできない）。本文で出すか`InfoHint`を横に置く。ボタンの中には置けない（入れ子になる）。
+- **画面内のタブ・表示の切り替えは[`hooks/use-url-tab.ts`](../src/hooks/use-url-tab.ts)でURLに持つ**（#6485）。
+  PR詳細は`prtab`（重ね表示は`prmodaltab`）。対象のPRを持つ`pr`・`prmodal`が変わると
+  `useHistoryNavigation`がタブ側を落とすので、呼び出し側で概要へ戻す処理は書かない。
 - **AI・モデル区分は「①共通（AI実行プロバイダー）→②実行場所ごと（ローカル・GitHub Actions・アプリ内AI）→
   ③工程ごとの個別設定（計画レビュー・PRレビュー修復）→いまの実行内容」の順に並べる**（#5643）。見た目の部品は
   [`settings/ai-model-layout.tsx`](../src/components/dashboard/settings/ai-model-layout.tsx)、値と保存は
@@ -1010,10 +1015,8 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     到達時は両方輪郭、release中は1つ目が点灯、doneでは両方が点灯する。
   - **幅は整数pxで固定し、`flex`の伸縮に任せない**。39pxからフェーズ間の2pxのすき間を引いた幅を
     `allocateSegmentWidths`で配り、狭い一覧カラムでも末尾を切らない。
-  - **実行中は現在フェーズの1区間だけがゆっくり明滅する**（`.progress-segment-live`。#4056）。バー全体
-    を横切る光は廃止した。済んだ区間・未着手の区間は動かさず、最暗でも現在区間の固定の塗りで止める。
-    動きを減らす設定では固定表示。順番待ち・起動中（現在フェーズ未確定）は動かさず未着手の固定表示。
-    明滅するかどうかの判定は`isWorkflowBadgeSpinning`へ集約する。
+  - **実行中はバーの左隣に回転アイコンを出し、バーは動かさない**（#6483）。順番待ち・起動中は出さない。
+    出すかどうかの判定は`isWorkflowBadgeSpinning`へ集約する。
   - **確認待ち（amber）・回答待ち（blue）ではアイコンをバーの左隣に出し、未達のマスも濃く塗る**
     （`emphasizeTrack`）。5px高のバーの中にアイコンは収まらない。そして**一覧の行にはGitHubの
     ラベル（`00.check-user`・`01.check-*`を含む）が出ない**（#3159。未着手ビューの種類ラベル〈30〜69番台〉だけは

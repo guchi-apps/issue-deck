@@ -158,7 +158,7 @@ export function ReleaseCompletionPanel({ runState, repositoryFullName, pullReque
         修正を自動で続ける
       </Button>
       <p className="text-muted-foreground" data-testid="release-completion-hint">
-        修正Issueの作成から修正・取り込み・再検証までを、指摘が残る限り自動で繰り返します。使わない場合は、修正を1世代ずつ手で進めます。
+        修正Issueの作成から修正・取り込み・再検証までを、指摘が残る限り自動で繰り返します。使わない場合は、修正を1回ずつ手で進めます。
       </p>
     </div>
   );
@@ -194,7 +194,7 @@ export function ReleaseCompletionPanel({ runState, repositoryFullName, pullReque
                   <li>修正Issueを作り、修正を自動で開始する（内部のレビュー往復は修正セッションの中で行う）</li>
                   <li>修正PRがdevelopへ入ったら、その修正だけを候補へ足して作り直す（履歴だけの差もこの経路で反映する）</li>
                   <li>
-                    作り直した候補で全体レビュー・統合検証・iOS検証をやり直す。指摘が残れば同じ修正Issueで続ける（世代の回数では止めず、停滞・予算到達・本人判断のときだけ理由つきで一時停止）
+                    作り直した候補で全体レビュー・統合検証・iOS検証をやり直す。指摘が残れば同じ修正Issueで続ける（修正の回数では止めず、停滞・予算到達・本人判断のときだけ理由つきで一時停止）
                   </li>
                 </ol>
                 {rcCandidate ? (
@@ -215,12 +215,12 @@ export function ReleaseCompletionPanel({ runState, repositoryFullName, pullReque
                   checked={scope === RELEASE_COMPLETION_SCOPE_PRODUCTION}
                   onSelect={() => setScope(RELEASE_COMPLETION_SCOPE_PRODUCTION)}
                   title="本番反映・稼働確認まで"
-                  body="現在のmainと候補の先端に対する検証・CIがすべて合格し、作り直した候補が記録と一致するときだけ自動で本番へマージし、デプロイ成功と稼働中の版の一致を確かめて完了にします。デプロイが失敗したら同じ系列で調べ直します。"
+                  body="現在のmainと候補の先端に対する検証・CIがすべて合格し、作り直した候補が記録と一致するときだけ自動で本番へマージし、デプロイ成功と稼働中の版の一致を確かめて完了にします。デプロイが失敗したら同じ自動対応で調べ直します。"
                 />
                   </>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  許可はこの候補の系列だけに有効で、通常のリリースには及びません。mainが進んだ・候補が系列の外で作り直された・費用の上限（$
+                  許可はこの候補の自動対応だけに有効で、通常のリリースには及びません。mainが進んだ・候補が自動対応の外で作り直された・費用の上限（$
                   {RELEASE_COMPLETION_COST_LIMIT_USD}）・24時間の期限に達したときは止めて知らせます。途中でいつでも停止できます。
                 </p>
               </div>
@@ -236,7 +236,7 @@ export function ReleaseCompletionPanel({ runState, repositoryFullName, pullReque
               disabled={busy !== null || scope === null}
             >
               {busy === "start" && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-              開始する
+              自動対応を開始する
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -285,7 +285,7 @@ function RunCard({ run, busy, onStop, rcCandidate }: { run: ReleaseCompletionRun
           {run.needsAction && run.status !== "awaiting_approval" ? "操作が必要" : run.statusLabel}
         </span>
         <span className="text-muted-foreground tabular-nums">
-          {generation > 0 ? `世代 ${generation} ・ ` : ""}費用 ${run.costUsedUsd.toFixed(2)} / ${run.costLimitUsd} ・{" "}
+          {generation > 0 ? <span className="mr-3">{generation}回目の修正</span> : null}<span className="mr-3">費用 ${run.costUsedUsd.toFixed(2)} / ${run.costLimitUsd}</span>
           {run.fromPublishApproval
             ? "公開承認から本番反映・稼働確認まで"
             : rcCandidate
@@ -383,12 +383,13 @@ function RunCard({ run, busy, onStop, rcCandidate }: { run: ReleaseCompletionRun
           </dd>
           <dt className="text-muted-foreground">対象SHA</dt>
           <dd className="font-mono text-[10.5px]">
-            main {run.candidateBaseSha.slice(0, 7)} ← release {run.candidateHeadSha.slice(0, 7)}
-            {run.mergeSha && ` ／ 本番 ${run.mergeSha.slice(0, 7)}`}
+            <span className="mr-3">本番の現在 {run.candidateBaseSha.slice(0, 7)}</span>
+            <span className="mr-3">公開する内容 {run.candidateHeadSha.slice(0, 7)}</span>
+            {run.mergeSha && <span>本番 {run.mergeSha.slice(0, 7)}</span>}
           </dd>
           <dt className="text-muted-foreground">承認</dt>
           <dd>
-            {formatMonthDayTime(run.createdAt)} 開始（{run.scope === RELEASE_COMPLETION_SCOPE_PRODUCTION ? "本番反映・稼働確認まで" : rcCandidate ? "本番公開は公開承認で" : "チェック通過まで"}／期限{" "}
+            {formatMonthDayTime(run.createdAt)} 開始（{run.scope === RELEASE_COMPLETION_SCOPE_PRODUCTION ? "本番反映・稼働確認まで" : rcCandidate ? "本番公開は公開承認で" : "チェック通過まで"}、期限{" "}
             {formatMonthDayTime(run.expiresAt)}）
           </dd>
           {run.releaseRunUrl && (
@@ -437,7 +438,7 @@ export function progressNote(run: Pick<ReleaseCompletionRunView, "status" | "sco
     case "verifying":
       return "デプロイが成功しました。稼働中の版を確かめています。操作は不要です。";
     case "deploy_recovery":
-      return "デプロイの失敗から、同じ系列のまま原因を調べ直しています。操作は不要です。";
+      return "デプロイの失敗から、同じ自動対応のまま原因を調べ直しています。操作は不要です。";
     case "completed":
       return "完了しました。デプロイが成功し、稼働中の版が対象と一致しています。";
     case "stopped":
@@ -450,7 +451,7 @@ export function progressNote(run: Pick<ReleaseCompletionRunView, "status" | "sco
 function startErrorMessage(error: string | undefined): string {
   switch (error) {
     case "run_active":
-      return "このリポジトリでは別のリリース完了系列が進行中です。";
+      return "このリポジトリでは別のリリースの自動公開が進行中です。";
     case "release_pr_changed":
       return "リリース候補が更新されています。画面を更新してから押してください。";
     case "nothing_to_recover":

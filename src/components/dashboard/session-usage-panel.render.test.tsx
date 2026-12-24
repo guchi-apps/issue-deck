@@ -249,7 +249,7 @@ describe("SessionUsagePanel", () => {
     );
 
     const breakdown = screen.getByText("セッション種別別").closest("section") as HTMLElement;
-    const bar = within(breakdown).getByTitle("Claude $10.00 / GPT $0.00");
+    const bar = within(breakdown).getByTitle("Claude $10.00、GPT $0.00");
     const segments = bar.querySelectorAll(":scope > div > span");
     // 単色の1本ではなく、モデルの重さ（tier1・tier2）で色の異なる2区分に分かれる。
     expect(segments.length).toBe(2);
@@ -274,7 +274,7 @@ describe("SessionUsagePanel", () => {
     );
 
     const breakdown = screen.getByText("セッション種別別").closest("section") as HTMLElement;
-    const bar = within(breakdown).getByTitle("Claude $10.00 / GPT $0.00");
+    const bar = within(breakdown).getByTitle("Claude $10.00、GPT $0.00");
     const colors = [...bar.querySelectorAll(":scope > div > span")].map(
       (segment) => (segment as HTMLElement).style.backgroundColor,
     );
@@ -331,7 +331,7 @@ describe("SessionUsagePanel", () => {
   it("セッション種別別にはトークンの帯を出さない", () => {
     renderPanel(response([entry({ costUsd: 20, researchCostUsd: 4, codingCostUsd: 12, wrapupCostUsd: 4 })]));
 
-    const tokenTitle = /^入力 .* \/ 書込 .* \/ 読出 .* \/ 出力 /;
+    const tokenTitle = /^入力 .*\n書込 .*\n読出 .*\n出力 /;
     const kindCard = screen.getByText("セッション種別別").closest("section") as HTMLElement;
     expect(kindCard.querySelectorAll("[title]").length).toBeGreaterThan(0);
     expect([...kindCard.querySelectorAll("[title]")].some((node) => tokenTitle.test(node.getAttribute("title") ?? ""))).toBe(false);
@@ -436,7 +436,7 @@ describe("SessionUsagePanel", () => {
     expect(within(detail).getAllByText("実装", { exact: false }).length).toBeGreaterThan(0);
     expect(within(detail).getAllByText("計画レビュー", { exact: false }).length).toBeGreaterThan(0);
     expect(within(detail).getByText("Claude", { exact: false })).toBeTruthy();
-    expect(within(detail).getByText(/・ GPT/)).toBeTruthy();
+    expect(within(detail).getByText(/GPT/)).toBeTruthy();
     expect(within(detail).getAllByText("100%")).toHaveLength(1);
     expect(within(detail).getByText("1%")).toBeTruthy();
   });
@@ -593,7 +593,7 @@ describe("SessionUsagePanel", () => {
     const cards = within(detail)
       .getAllByRole("listitem")
       .filter((item) => item.textContent?.includes(" 〜 ") && item.querySelector("li") === null);
-    expect(cards.map((card) => card.textContent?.match(/(計画立案|計画レビュー|実装) ・/)?.[1])).toEqual([
+    expect(cards.map((card) => card.textContent?.match(/(計画立案|計画レビュー|実装)/)?.[1])).toEqual([
       "計画立案",
       "計画レビュー",
       "実装",
@@ -735,7 +735,7 @@ describe("SessionUsagePanel", () => {
     renderPanel(response([entry()]));
 
     const card = screen.getByText("リポジトリ別").closest("section") as HTMLElement;
-    expect(within(card).queryByTitle("入力 1k / 書込 2k / 読出 7k / 出力 500")).toBeNull();
+    expect(within(card).queryByTitle("入力 1k 書込 2k 読出 7k 出力 500")).toBeNull();
     expect(within(card).queryByTitle("Claude $20.00 / GPT $0.00 / GitHub Actions $0.00")).toBeNull();
   });
 
@@ -747,7 +747,7 @@ describe("SessionUsagePanel", () => {
 
     // 棒のtitleに4区分ぶんの内訳が出る（キャッシュを1色へ潰さない）。1セッションだけのIssueは
     // グループの帯とセッションの帯が同じ内訳になるため、複数本出ていてよい。
-    expect(within(detail).getAllByTitle("入力 1k / 書込 2k / 読出 7k / 出力 500").length).toBeGreaterThan(0);
+    expect(within(detail).getAllByTitle("入力 1k 書込 2k 読出 7k 出力 500").length).toBeGreaterThan(0);
 
     // 棒の下の数値も4項目。
     expect(within(detail).getByText("入力 1k")).toBeTruthy();
@@ -763,7 +763,7 @@ describe("SessionUsagePanel", () => {
 
   it("合計の「入力トークン」に、期間全体のキャッシュ内訳を出す（#2628・#3254）", () => {
     renderPanel(response([entry()]));
-    expect(screen.getByText("内訳 入力 1k・書込 2k・読出 7k")).toBeTruthy();
+    expect(screen.getByText("内訳 入力 1k、書込 2k、読出 7k")).toBeTruthy();
   });
 
   it("Issue・PR別の行を、金額の太い棒とトークンの細い帯の二段にする（#2633）。日別・種別別はトークンを出さない（#3038・#3064）", () => {
@@ -779,14 +779,14 @@ describe("SessionUsagePanel", () => {
       ),
     ).toBeTruthy();
     // トークンの細い帯は日別では出さない。
-    expect(within(daily).queryByTitle("入力 1k / 書込 2k / 読出 7k / 出力 500")).toBeNull();
+    expect(within(daily).queryByTitle("入力 1k 書込 2k 読出 7k 出力 500")).toBeNull();
 
     // Issue・PR別は細い帯（トークンの4区分。長さもトークン量に比例）を出す。
     // リポジトリ別は円グラフ（#3060）、種別別は金額の棒だけ（#3064）で、帯を持たない。
     const issues = screen.getByText("Issue・PR別").closest("section") as HTMLElement;
-    expect(within(issues).getAllByTitle("入力 1k / 書込 2k / 読出 7k / 出力 500").length).toBeGreaterThan(0);
+    expect(within(issues).getAllByTitle("入力 1k 書込 2k 読出 7k 出力 500").length).toBeGreaterThan(0);
     const breakdown = screen.getByText("セッション種別別").closest("section") as HTMLElement;
-    expect(within(breakdown).queryByTitle("入力 1k / 書込 2k / 読出 7k / 出力 500")).toBeNull();
+    expect(within(breakdown).queryByTitle("入力 1k 書込 2k 読出 7k 出力 500")).toBeNull();
 
     // 凡例は「どちらの棒の色か」を先に言う（内訳の手前に置く）。
     expect(screen.getByText("太い棒＝金額")).toBeTruthy();
@@ -974,7 +974,7 @@ describe("SessionUsagePanel", () => {
       const heading = screen.getByRole("heading", { name: "AI使用量" });
       const header = heading.parentElement as HTMLElement;
       expect(within(header).getByText(/DeskMini から/)).toBeTruthy();
-      const refresh = within(header).getByRole("button", { name: "更新" });
+      const refresh = within(header).getByRole("button", { name: "再読み込み" });
       expect(header.lastElementChild).toBe(refresh);
       expect(screen.queryByText(/GitHub Actionsが使ったトークン/)).toBeNull();
     });
@@ -1101,7 +1101,7 @@ describe("SessionUsagePanel: GitHub REST枠（#5391）", () => {
     expect(screen.getByText("Claude プラン枠")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByTitle("更新"));
+    fireEvent.click(screen.getByTitle("再読み込み"));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
 

@@ -29,7 +29,7 @@ export function ReleaseRcNextStep({
   } else if (stuck) {
     next = "状態を確認してください。記録と実際の候補が食い違っているため、先へは進めません。";
   } else if (action.kind === "prepare" && canStart) {
-    next = "全体レビュー・統合検証に合格しました。「本番公開へ進む（公開承認）」を押すと、正式バンプと最終検証のあと自動で本番公開します。";
+    next = "全体レビュー・統合検証に合格しました。「本番公開へ進む（公開承認）」を押すと、版番号の更新と最終検証のあと自動で本番公開します。";
   } else if (action.kind === "prepare") {
     next = "全体レビュー・統合検証に合格しました。公開承認は本番PRの詳細で状態を確かめてください。";
   } else if (status.aiReviewWaivable && waiverPlacement !== null) {
@@ -50,7 +50,7 @@ export function ReleaseRcNextStep({
   return (
     <section aria-label="現在の候補の状態と次の操作" className="flex flex-col gap-1 rounded-[10px] border-2 border-primary/60 bg-card p-3 text-sm" data-testid="release-rc-next-step">
       <p className="font-semibold">
-        {candidate.label} ・ revision {candidate.currentRevision} <span className="ml-1 rounded bg-muted px-1.5 text-xs">{status.label}</span>
+        {candidate.label}<span className="ml-3">更新{candidate.currentRevision}</span> <span className="ml-1 rounded bg-muted px-1.5 text-xs">{status.label}</span>
       </p>
       <p className="break-words text-xs text-muted-foreground">{status.attention ?? status.reason}</p>
       <p className="break-words text-sm font-medium" data-testid="release-rc-next-step-action">

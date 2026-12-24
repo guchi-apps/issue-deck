@@ -78,7 +78,7 @@ export function ReleaseDevelopSyncNotice({
       <p className="break-words text-xs">{sync.reason}</p>
       {sync.mainSha && (
         <p className="break-words font-mono text-[11.5px] text-muted-foreground">
-          main {short(sync.mainSha)} · develop {short(sync.developSha)}
+          <span className="mr-3">main {short(sync.mainSha)}</span>develop {short(sync.developSha)}
         </p>
       )}
       {sync.nextAction && <p className="break-words text-[11.5px] text-muted-foreground">次の操作: {sync.nextAction}</p>}

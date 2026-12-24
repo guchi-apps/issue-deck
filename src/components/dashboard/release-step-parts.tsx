@@ -22,9 +22,11 @@ import { cn } from "@/lib/utils";
  * あなたの番は2つに描き分ける（#5099）。**琥珀の塗り＋はんこ＝承認**（進めてよいかを決める）、
  * **薄い琥珀＋破線の枠＋「？」＝判断**（検証で見つかった問題をどう扱うかを決める）。色が同じでも形・記号・文言で分かる。
  */
+// 斜線・点線は工程の状態を塗り分ける模様（装飾のグラデーションではない）。実行中は点滅させず、
+// ラベルの回転アイコンと文字で示す
 const SEGMENT_CLASS: Record<JourneyState, string> = {
   done: "bg-green-600 dark:bg-green-500",
-  running: "animate-pulse bg-purple-600 motion-reduce:animate-none dark:bg-purple-500",
+  running: "bg-purple-600 dark:bg-purple-500",
   waiting: "bg-[repeating-linear-gradient(90deg,#a855f7_0_3px,transparent_3px_6px)] opacity-70",
   user: "bg-amber-500",
   fixing: "bg-[repeating-linear-gradient(135deg,#0891b2_0_4px,rgba(8,145,178,0.35)_4px_8px)]",
@@ -99,7 +101,7 @@ export function JourneyOwnerChip({ owner, attention = null }: { owner: JourneyOw
     >
       {attention && <AttentionIcon attention={attention} className="size-2.5" />}
       担当: {OWNER_TEXT[owner]}
-      {attention && `・${ATTENTION_TEXT[attention]}`}
+      {attention && `、${ATTENTION_TEXT[attention]}`}
     </span>
   );
 }
@@ -139,6 +141,7 @@ export function StepBar({ steps, ariaLabel, testId }: { steps: StepBarItem[]; ar
             <span className={cn("h-1.5 rounded-sm", segmentClass(step.state, step.attention))} aria-hidden="true" />
             <span className={cn("truncate text-[10.5px] leading-tight", LABEL_CLASS[step.state])} aria-hidden="true">
               {step.state === "done" && "✓ "}
+              {step.state === "running" && <Loader2 className="mr-0.5 inline size-2.5 animate-spin motion-reduce:animate-none" />}
               {step.label}
             </span>
             {sub && (
@@ -247,7 +250,7 @@ export function NowBox({
             {note}
           </span>
         )}
-        {others.length > 0 && <span className="block break-words text-muted-foreground">並行して: {others.join("・")}</span>}
+        {others.length > 0 && <span className="block break-words text-muted-foreground">並行して: {others.join("、")}</span>}
       </dd>
       <dt className="text-muted-foreground">担当</dt>
       <dd>{owner === "none" ? <span className="text-muted-foreground">—</span> : <JourneyOwnerChip owner={owner} attention={attention} />}</dd>

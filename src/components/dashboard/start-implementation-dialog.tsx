@@ -6,7 +6,6 @@ import {
   Diamond,
   Hourglass,
   Server,
-  Sparkles,
   SquareTerminal,
   Terminal,
   type LucideIcon,
@@ -1215,7 +1214,6 @@ export function StartImplementationDialog({
                     （自分で決める）とは性質が違う。並びの都合としても外に出す。DeepSeekには無い */}
                 {!usesDeepSeek && (
                   <ModelChip
-                    icon={Sparkles}
                     label="おまかせ"
                     fit="Issueの内容から選ぶ"
                     selected={modelChoice === AUTO_PICK}
@@ -1342,7 +1340,7 @@ export function StartImplementationDialog({
                 : "コピーする"
               : isNextWindowTarget
                 ? "次の5時間枠に積む"
-                : "開始する"}
+                : "実装を開始する"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1156,7 +1156,7 @@ describe("セッションの操作（#1332）", () => {
         kind: "KILL",
       });
       expect(message).toContain("DeskMini");
-      expect(message).toContain("poller");
+      expect(message).toContain("常駐プログラム");
     });
   });
 });

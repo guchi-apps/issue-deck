@@ -104,7 +104,7 @@ export function IssueArtifactPanel({
       className="inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <RotateCcw className="size-3" />
-      更新
+      再読み込み
     </button>
   );
 
@@ -206,7 +206,7 @@ function ArtifactCard({
           )}
           <p className="mt-0.5 text-xs text-muted-foreground">
             {formatRelativeDate(artifact.publishedAt)}
-            {artifact.hostName ? ` · ${artifact.hostName}` : ""}
+            {artifact.hostName ? <span className="ml-3">{artifact.hostName}</span> : null}
           </p>
 
           {/* **押せるものを文字で出す**（#2190）。カード全面が押せることは見ただけでは

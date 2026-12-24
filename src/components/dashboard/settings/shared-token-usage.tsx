@@ -44,7 +44,7 @@ export function sharedTokenEvidence(token: SharedToken): string[] {
   lines.push(
     references.length === 0
       ? `コード内の参照: なし（${formatDateTimeFull(checkedAt)}に確認）`
-      : `コード内の参照: コード${code}件・その他${references.length - code}件（${formatDateTimeFull(checkedAt)}に確認）`,
+      : `コード内の参照: コード${code}件、その他${references.length - code}件（${formatDateTimeFull(checkedAt)}に確認）`,
   );
   if (incompleteReason) lines.push(`調べ切れていません: ${incompleteReason}`);
   if (verdict === "unused_candidate") lines.push("実機の設定に値を直接書いた利用や、名前を組み立てる利用は検出できません");

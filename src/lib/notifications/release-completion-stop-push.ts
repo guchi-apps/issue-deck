@@ -31,7 +31,7 @@ export function buildReleaseCompletionStopPushPayload(stop: ReleaseCompletionSto
   const pullRequestId = buildPullRequestId(stop.repositoryFullName, stop.pullRequestNumber);
   const reason = stop.reason?.split("\n")[0]?.trim() || "リリース候補の画面で理由を確認してください";
   return {
-    title: `${repositoryName} ・ ${stop.publish ? "自動公開が停止" : "リリース完了系列が停止"}`,
+    title: `${repositoryName} ・ ${stop.publish ? "自動公開が停止" : "リリースの自動公開が停止"}`,
     body: `#${stop.pullRequestNumber} ${reason}`,
     // 本番マージ待ちのPush（`buildReleaseMergePushPayload`）と同じ候補PRの詳細を開く
     url: `/dashboard?pane=pull-requests&pr=${encodeURIComponent(pullRequestId)}&mscreen=pull-requests`,

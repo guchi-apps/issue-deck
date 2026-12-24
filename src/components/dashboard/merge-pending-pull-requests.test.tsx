@@ -59,7 +59,7 @@ describe("MergePendingPullRequestsの「更新」（#2175）", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "更新" }));
+    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
 
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
@@ -69,7 +69,7 @@ describe("MergePendingPullRequestsの「更新」（#2175）", () => {
       <MergePendingPullRequests pullRequests={[makePullRequest()]} onSelectPullRequest={vi.fn()} />,
     );
 
-    expect(screen.queryByRole("button", { name: "更新" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "再読み込み" })).toBeNull();
   });
 
   it("押せるPRが無く完了待ちだけのときも取り直せる", () => {
@@ -85,7 +85,7 @@ describe("MergePendingPullRequestsの「更新」（#2175）", () => {
     );
 
     expect(screen.getByText(/CI・判定の完了待ちが2件あります/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "更新" }));
+    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
@@ -130,7 +130,7 @@ describe("MergePendingPullRequestsの「更新」（#2175）", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "更新" }));
+    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
 
     expect(onRefresh).not.toHaveBeenCalled();
   });
@@ -201,7 +201,7 @@ describe("MergePendingPullRequestsの折りたたみ（#3165）", () => {
     );
 
     expect(screen.queryByRole("button", { name: /件を表示/ })).toBeNull();
-    expect(screen.getAllByRole("button", { name: "解除" })).toHaveLength(11);
+    expect(screen.getAllByRole("button", { name: "保留を解除" })).toHaveLength(11);
   });
 });
 
@@ -226,7 +226,7 @@ describe("MergePendingPullRequestsの対応Issueの印（#3345）", () => {
     );
 
     expect(screen.getAllByText(/下の一覧にもあります/)).toHaveLength(1);
-    expect(screen.getByText("対応Issue #465・下の一覧にもあります")).toBeTruthy();
+    expect(screen.getByText("対応Issue #465（下の一覧にもあります）")).toBeTruthy();
   });
 
   it("対応Issueが並んでいなければ印を出さない", () => {

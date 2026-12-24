@@ -315,7 +315,7 @@ export function describePlanReviewAssignee(
   job: Pick<DispatchJobView, "agent" | "claudeModel" | "codexModel">,
 ): string {
   const model = dispatchJobAgentModel(job);
-  return model ? `${describeDispatchAgent(job.agent)}・${model}` : describeDispatchAgent(job.agent);
+  return model ? `${describeDispatchAgent(job.agent)}（${model}）` : describeDispatchAgent(job.agent);
 }
 
 /**
@@ -403,7 +403,7 @@ export function resolveDispatchAgentRejection(
   if (agent === DEFAULT_DISPATCH_AGENT) return null;
   if (!host) return null;
   if (hostSupportsAgent(host, agent)) return null;
-  return `${formatDispatchHostName(host.name)}は${describeDispatchAgent(agent)}での起動に対応していません（${describeDispatchAgent(agent)}が未導入か、pollerが古い可能性があります）。`;
+  return `${formatDispatchHostName(host.name)}は${describeDispatchAgent(agent)}での起動に対応していません（${describeDispatchAgent(agent)}が未導入か、常駐プログラムが古い可能性があります）。`;
 }
 
 /**
@@ -1215,7 +1215,7 @@ export function describeDispatchEnqueueRejection(
         ? "サブスク枠を使い切ったため、新規実行を自動で一時停止しています。枠が回復すると自動で再開します（トグルをオンにすると今すぐ再開できます）。"
         : "新規実行が一時停止されています。トグルをオンにすると再開できます。";
     case "host_unknown":
-      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。ディスパッチのpollerが動いているか確認してください。`;
+      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。実行先の常駐プログラムが動いているか確認してください。`;
     case "host_offline":
       return `${formatDispatchHostName(context.hostName)} が応答していません（最後の申告から時間が経ちすぎています）。`;
     case "repository_not_runnable":
@@ -1395,20 +1395,20 @@ export function describeManualStepExecutionRejection(
         ? `この手順には値を埋めるプレースホルダ（\`${context.placeholder}\`）が含まれるため代行できません。値を埋めて ${formatDispatchHostName(context.hostName)} の端末で実行してから、続きへ進めてください。`
         : `この手順には値を埋めるプレースホルダが含まれるため代行できません。値を埋めて ${formatDispatchHostName(context.hostName)} の端末で実行してから、続きへ進めてください。`;
     case "host_unknown":
-      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。ディスパッチのpollerが動いているか確認してください。`;
+      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。実行先の常駐プログラムが動いているか確認してください。`;
     case "host_offline":
       return `${formatDispatchHostName(context.hostName)} が応答していません（最後の申告から時間が経ちすぎています）。`;
     case "manual_step_unsupported":
-      return `${formatDispatchHostName(context.hostName)} のpollerが手作業の代行実行に対応していません（更新してから押せるようになります）。`;
+      return `${formatDispatchHostName(context.hostName)} の常駐プログラムが手作業の代行実行に対応していません（更新してから押せるようになります）。`;
     case "manual_step_values_unsupported":
       // **ホストの都合**（更新すれば押せる）。古いpollerは知らないフィールドを黙って無視し、
       // 穴が空いたままのコマンドを実行してしまうので、申告が無いホストへは配らない（#2403）
-      return `${formatDispatchHostName(context.hostName)} のpollerが、埋めた値を差し込む代行実行に対応していません（更新してから押せるようになります）。それまでは値を埋めたコマンドをコピーして、手元で実行してください。`;
+      return `${formatDispatchHostName(context.hostName)} の常駐プログラムが、埋めた値を差し込む代行実行に対応していません（更新してから押せるようになります）。それまでは値を埋めたコマンドをコピーして、手元で実行してください。`;
     case "manual_step_vps_unsupported":
       // **ホストの都合**（`manual_step_values_unsupported`と同じ立場）。pollerが古いか、
       // VPSへの接続先（`MANUAL_STEP_VPS_SSH_TARGET`）が設定されていないか、SSHが通らない。
       // 申告が無いホストへ配ると、VPSで実行するはずのコマンドがサブPCで走ってしまう（#2901）
-      return `${formatDispatchHostName(context.hostName)} からVPSへ接続できないため、VPSの手順を代行できません（pollerの更新と、VPSへのSSH接続の設定が要ります）。それまでは手順どおりVPSで実行して「実行した・次へ」で進めてください。`;
+      return `${formatDispatchHostName(context.hostName)} からVPSへ接続できないため、VPSの手順を代行できません（常駐プログラムの更新と、VPSへのSSH接続の設定が要ります）。それまでは手順どおりVPSで実行して「実行した・次へ」で進めてください。`;
     case "already_queued":
       return "この手作業には未処理の代行実行が既にあります。";
     case "body_changed":
@@ -1517,19 +1517,19 @@ export function describeSessionControlRejection(
   const label = SESSION_CONTROL_LABELS[context.kind];
   switch (rejection) {
     case "host_unknown":
-      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。ディスパッチのpollerが動いているか確認してください。`;
+      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。実行先の常駐プログラムが動いているか確認してください。`;
     case "host_offline":
       return `${formatDispatchHostName(context.hostName)} が応答していません（最後の申告から時間が経ちすぎています）。`;
     case "session_control_unsupported":
       // **何をすれば押せるようになるかまで書く。** pollerはサブPC側の作業ツリーから動くため、
       // 更新するのは人の作業になる（issue-deck側を新しくしても解消しない）
-      return `${formatDispatchHostName(context.hostName)} のpollerがセッションの操作に対応していません（更新してから押せるようになります）。`;
+      return `${formatDispatchHostName(context.hostName)} の常駐プログラムがセッションの操作に対応していません（更新してから押せるようになります）。`;
     case "stash_input_unsupported":
-      return `${formatDispatchHostName(context.hostName)} のpollerが未送信入力の退避に対応していません。ホストの「更新して再起動」を実行し、対応の申告を待ってください。`;
+      return `${formatDispatchHostName(context.hostName)} の常駐プログラムが未送信入力の退避に対応していません。ホストの「更新して再起動」を実行し、対応の申告を待ってください。`;
     case "instruction_unsupported":
       // **停止・終了とは別に断る**（#1012）。あちらに対応していても、文字列を送る3段階
       // プロトコルはpollerを更新しないと入らない
-      return `${formatDispatchHostName(context.hostName)} のpollerが追加指示の送信に対応していません（更新してから押せるようになります）。`;
+      return `${formatDispatchHostName(context.hostName)} の常駐プログラムが追加指示の送信に対応していません（更新してから押せるようになります）。`;
     case "session_not_found":
       return `${formatDispatchHostName(context.hostName)} にこのIssueのセッションが見当たりません。`;
     case "session_not_alive":
@@ -1642,13 +1642,13 @@ export function describeManualStepSessionRejection(
 ): string {
   switch (rejection) {
     case "host_unknown":
-      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。ディスパッチのpollerが動いているか確認してください。`;
+      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。実行先の常駐プログラムが動いているか確認してください。`;
     case "host_offline":
       return `${formatDispatchHostName(context.hostName)} が応答していません（最後の申告から時間が経ちすぎています）。`;
     case "manual_step_session_unsupported":
-      return `${formatDispatchHostName(context.hostName)} のpollerが手作業セッションに対応していません（issue-deckを更新して再起動してください）。`;
+      return `${formatDispatchHostName(context.hostName)} の常駐プログラムが手作業セッションに対応していません（issue-deckを更新して再起動してください）。`;
     case "agent_not_capable":
-      return `${formatDispatchHostName(context.hostName)} はCodex CLIでの手作業セッションに対応していません（codexが未導入か、pollerが古い可能性があります）。`;
+      return `${formatDispatchHostName(context.hostName)} はCodex CLIでの手作業セッションに対応していません（codexが未導入か、常駐プログラムが古い可能性があります）。`;
     case "not_manual_step":
       return "手作業Issue（`71.manual-step`）ではないため、手作業セッションは起こせません。";
     case "already_queued":
@@ -1740,17 +1740,17 @@ export function describePlanReviewRejection(
 ): string {
   switch (rejection) {
     case "host_unknown":
-      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。ディスパッチのpollerが動いているか確認してください。`;
+      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。実行先の常駐プログラムが動いているか確認してください。`;
     case "host_offline":
       return `${formatDispatchHostName(context.hostName)} が応答していません（最後の申告から時間が経ちすぎています）。`;
     case "plan_review_unsupported":
       // **何をすれば押せるようになるかまで書く**（`session_control_unsupported`と同じ）。
       // pollerはサブPC側の作業ツリーから動くため、更新するのは人の作業になる
-      return `${formatDispatchHostName(context.hostName)} のpollerが計画レビューに対応していません（更新してから押せるようになります）。`;
+      return `${formatDispatchHostName(context.hostName)} の常駐プログラムが計画レビューに対応していません（更新してから押せるようになります）。`;
     case "repository_not_runnable":
       return `${context.repositoryFullName ?? "このリポジトリ"} は ${formatDispatchHostName(context.hostName)} で実行できません（cloneされていないか、ローカル起動に対応していません）。`;
     case "agent_not_capable":
-      return `${formatDispatchHostName(context.hostName)} はCodex CLIでの計画レビューに対応していません（codexが未導入か、pollerが古い可能性があります）。`;
+      return `${formatDispatchHostName(context.hostName)} はCodex CLIでの計画レビューに対応していません（codexが未導入か、常駐プログラムが古い可能性があります）。`;
     case "already_queued":
       return "このIssueには実行中または待機中の計画レビューが既にあります。";
   }
@@ -1871,12 +1871,12 @@ export function describeCodeReviewRejection(
 ): string {
   switch (rejection) {
     case "host_unknown":
-      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。ディスパッチのpollerが動いているか確認してください。`;
+      return `${formatDispatchHostName(context.hostName)} からの申告がまだ届いていません。実行先の常駐プログラムが動いているか確認してください。`;
     case "host_offline":
       return `${formatDispatchHostName(context.hostName)} が応答していません（最後の申告から時間が経ちすぎています）。`;
     case "code_review_unsupported":
       // **何をすれば押せるようになるかまで書く**（`plan_review_unsupported`と同じ）
-      return `${formatDispatchHostName(context.hostName)} のpollerがコードレビューに対応していません（更新してから押せるようになります）。`;
+      return `${formatDispatchHostName(context.hostName)} の常駐プログラムがコードレビューに対応していません（更新してから押せるようになります）。`;
     case "repository_excluded":
       return `${context.repositoryFullName ?? "このリポジトリ"} はコードレビューの対象外です（指摘からIssueを起こして直す運用を入れていないリポジトリのため）。`;
     case "repository_not_runnable":
@@ -2341,7 +2341,7 @@ function describePrReviewJobStatus(status: DispatchJobStatus): {
       return { label: "タイムアウト", tone: "error" };
     // 新しいHEADが積まれて取り消された（古いHEADの結果はマージ判定に使わない）
     case "CANCELED":
-      return { label: "古いHEAD（取り消し）", tone: "muted" };
+      return { label: "古いコミット（取り消し）", tone: "muted" };
   }
 }
 
@@ -2525,7 +2525,7 @@ export function describeManualStepAbortRejection(
     case "abort_unsupported":
       // **「更新すれば止められる」ことまで書く。** 止められない理由がpollerの版であることが
       // 分かれば、次にやること（poller更新の手作業）へ繋がる
-      return `${context.hostName}のpollerが中断に対応していないため、走っているコマンドは止められません（${context.timeoutMinutes}分で打ち切られます）。pollerを更新すると止められるようになります。`;
+      return `${context.hostName}の常駐プログラムが中断に対応していないため、走っているコマンドは止められません（${context.timeoutMinutes}分で打ち切られます）。常駐プログラムを更新すると止められるようになります。`;
   }
 }
 
@@ -2734,7 +2734,7 @@ export function sortDispatchHostsByPriority<T extends { name: string; priority?:
  * セッションでは別の作業が走っている。
  */
 export function describeDispatchControlTimeout(): string {
-  return "起動先が取りに来なかったため取り消しました（pollerが動いているか確認してください）。";
+  return "起動先が取りに来なかったため取り消しました（常駐プログラムが動いているか確認してください）。";
 }
 
 /** 起動が届かなかったジョブに残す理由（timeoutの内訳） */

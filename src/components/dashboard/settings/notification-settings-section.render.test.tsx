@@ -111,7 +111,7 @@ describe("NotificationSettingsSection", () => {
     setup({ permission: "granted", currentEndpointKey: "key-1", subscriptions: [] });
 
     expect(screen.getByText("失効")).toBeTruthy();
-    expect(screen.getByText(/この端末の購読は失効しています/)).toBeTruthy();
+    expect(screen.getByText(/この端末の登録は失効しています/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "登録し直す" }));
     expect(subscribe).toHaveBeenCalled();
   });
@@ -159,7 +159,7 @@ describe("NotificationSettingsSection", () => {
     expect(screen.getByText("（この端末）")).toBeTruthy();
     expect(screen.getByText("Safari / iPhone")).toBeTruthy();
 
-    fireEvent.click(screen.getAllByRole("button", { name: "解除" })[1]);
+    fireEvent.click(screen.getAllByRole("button", { name: "登録を解除" })[1]);
     expect(removeSubscription).toHaveBeenCalledWith("sub-2");
   });
 

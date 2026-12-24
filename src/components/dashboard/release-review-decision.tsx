@@ -98,8 +98,8 @@ export function ReviewDecisionSummaryPanel({ decisions }: { decisions: ReleaseRe
                 <span key={w.findingId} className="block">
                   <code>{w.findingId}</code> {w.title}
                   {w.followUp && `（${w.followUp.repo}#${w.followUp.number}）`}
-                  {w.timing && ` · 時期: ${w.timing}`}
-                  <span className="text-muted-foreground"> · 未実施（公開後に確認します）</span>
+                  {w.timing && <span className="ml-3">時期: {w.timing}</span>}
+                  <span className="ml-3 text-muted-foreground">未実施（公開後に確認します）</span>
                 </span>
               ))}
         </dd>
@@ -124,7 +124,7 @@ export function ReviewDecisionSummaryPanel({ decisions }: { decisions: ReleaseRe
         </details>
       )}
       <p className="text-[10.5px] text-muted-foreground">
-        判断はAIの判定を書き換えません。AIの推奨は確定するまで保存しません。判断の保存だけでは本番へマージせず、必須の検証（統合検証・CI・iOS検証）の未完了や失敗も解除しません。
+        判断を保存しても本番へはマージせず、必須の検証の失敗も解除しません。
       </p>
     </div>
   );
@@ -275,7 +275,7 @@ async function postDecision(input: {
       ok: true,
       note:
         body.activeFixSeries && body.activeFixSeries > 0 && input.decision !== "fix_now"
-          ? "判断を保存しました。稼働中の修正系列があります。以降の追加修正・候補の更新はこの判断に従いますが、実行中のセッションと、developへ取り込み済みの修正PRはそのまま残ります（不要なら修正Issueを閉じてください）。"
+          ? "判断を保存しました。稼働中の自動修正があります。以降の追加修正・候補の更新はこの判断に従いますが、実行中のセッションと、developへ取り込み済みの修正PRはそのまま残ります（不要なら修正Issueを閉じてください）。"
           : null,
     };
   } catch {
@@ -369,7 +369,9 @@ export function FindingDecisionControl({
               </span>
             )}
             <span className="text-[11px] text-muted-foreground">
-              {current.reasonSource === "autopilot" ? `全自動を始めた人: ${current.decidedBy}` : current.decidedBy} · {when(current.decidedAt)} · PR #{current.prNumber}
+              <span className="mr-3">{current.reasonSource === "autopilot" ? `全自動を始めた人: ${current.decidedBy}` : current.decidedBy}</span>
+              <span className="mr-3">{when(current.decidedAt)}</span>
+              PR #{current.prNumber}
             </span>
           </p>
           <p className="whitespace-pre-wrap">
@@ -381,7 +383,7 @@ export function FindingDecisionControl({
           {current.decision === "post_release" && (
             <p>
               公開後作業: {followUpText(current) ?? "Issue未指定"}
-              {current.timing && ` · 時期: ${current.timing}`}
+              {current.timing && <span className="ml-3">時期: {current.timing}</span>}
               <span className="text-muted-foreground">（未実施。配布・適用済みとは扱いません）</span>
             </p>
           )}
@@ -405,7 +407,7 @@ export function FindingDecisionControl({
                 {h.recommendation && (
                   <span className="text-muted-foreground">
                     （AI推奨: {RELEASE_REVIEW_DECISION_LABEL[h.recommendation.decision]}
-                    {h.reasonSource && `・${REASON_SOURCE_LABEL[h.reasonSource]}`}）
+                    {h.reasonSource && `、${REASON_SOURCE_LABEL[h.reasonSource]}`}）
                   </span>
                 )}
               </li>
@@ -517,12 +519,14 @@ function RecommendationCard({
       <p className="whitespace-pre-wrap text-[11px] text-muted-foreground">推奨の根拠: {rec.rationale}</p>
       {rec.recommended === "defer" && (
         <p className="whitespace-pre-wrap text-[11.5px]">
-          残る影響: {draft.impact ?? "（未提示）"} · 対象範囲: {draft.scope ?? "（未提示）"}
+          残る影響: {draft.impact ?? "（未提示）"}
+          {"\n"}対象範囲: {draft.scope ?? "（未提示）"}
         </p>
       )}
       {rec.recommended === "post_release" && (
         <p className="whitespace-pre-wrap text-[11.5px]">
-          公開後作業: {draft.followUpTitle ? `新しいIssue「${draft.followUpTitle}」を作成` : "（追跡するIssueの案なし）"} · 時期（AIの提案・期日は未定）: {draft.timing ?? "（未提示）"}
+          公開後作業: {draft.followUpTitle ? `新しいIssue「${draft.followUpTitle}」を作成` : "（追跡するIssueの案なし）"}
+          {"\n"}時期（AIの提案。期日は未定）: {draft.timing ?? "（未提示）"}
         </p>
       )}
       {rec.missing.length > 0 && (

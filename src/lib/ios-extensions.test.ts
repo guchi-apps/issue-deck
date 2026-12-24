@@ -102,7 +102,7 @@ describe("対応サイズと機能ごとのまとめ（#6014）", () => {
       target: { name: "TodayWidget", displayName: "今日の予定", path: "W/TodayWidget.swift" },
       description: "3件表示にする",
     });
-    expect(title).toBe("iOSウィジェット・ロック画面「今日の予定」を変更する");
+    expect(title).toBe("iOSウィジェット、ロック画面「今日の予定」を変更する");
     expect(body).toContain("systemSmall");
     expect(body).toContain("accessoryCircular");
   });

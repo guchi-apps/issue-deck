@@ -444,7 +444,7 @@ export function isSessionWaitingInput(session: DispatchSessionView | null): bool
  */
 export function compactIssueSessionLabel(session: DispatchSessionView): string {
   const summary = summarizeIssueSession(session);
-  return `${formatDispatchHostName(session.host)}・${summary.shortLabel}`;
+  return `${formatDispatchHostName(session.host)}　${summary.shortLabel}`;
 }
 
 /**

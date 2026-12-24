@@ -52,9 +52,9 @@ function session(overrides: Partial<DispatchSessionView> = {}): DispatchSessionV
   };
 }
 
-/** 実行中の合図（現在フェーズの1区間だけが明滅する。#4056） */
+/** 実行中の合図（回転アイコン。#6483） */
 function liveSweep(container: HTMLElement): Element | null {
-  return container.querySelector(".progress-segment-live");
+  return container.querySelector('[data-testid="progress-spinner"]');
 }
 
 /** 掃く光が残っていないこと（#4056で廃止） */
@@ -231,7 +231,7 @@ describe("WorkflowStepBadge", () => {
     expect(steps.container.innerHTML).not.toContain("amber");
   });
 
-  it("DeskMiniのセッションが動いている間はバーを掃く", () => {
+  it("DeskMiniのセッションが動いている間は回転アイコンを出す", () => {
     const { container } = render(
       <WorkflowStepBadge
         labels={[]}
@@ -242,9 +242,8 @@ describe("WorkflowStepBadge", () => {
       />,
     );
     expect(liveSweep(container)).not.toBeNull();
-    // 明滅するのは現在区間の1つだけで、バー全体を横切る光は出さない
-    expect(container.querySelectorAll(".progress-segment-live")).toHaveLength(1);
-    expect(liveSweep(container)?.getAttribute("data-state")).toBe("current");
+    // 回転アイコンは1つだけで、バーは動かさない
+    expect(container.querySelectorAll('[data-testid="progress-spinner"]')).toHaveLength(1);
     expect(barSweep(container)).toBeNull();
   });
 
@@ -332,7 +331,7 @@ describe("WorkflowStepBadge", () => {
     expect(stepText).not.toContain("DeskMini");
     // 省いた情報はツールチップ（title）にそのまま残す
     expect(container.querySelector("[title]")?.getAttribute("title")).toContain(
-      "計画検討中（DeskMini・調査中(2分)）",
+      "計画検討中（DeskMini、調査中(2分)）",
     );
   });
 
@@ -418,8 +417,8 @@ describe("WorkflowStepBadge", () => {
 });
 
 /**
- * 実行が始まる前のバッジ（#2449）。**掃くのは起動中だけ**で、順番待ちは明滅にする
- * ——掃くと、実際に作業が進んでいる行と一覧の上で区別が付かなくなる。
+ * 実行が始まる前のバッジ（#2449）。順番待ち・起動中はどちらも回転アイコンを出さない
+ * ——出すと、実際に作業が進んでいる行と一覧の上で区別が付かなくなる。
  */
 describe("QueueStepBadge", () => {
   it("順番待ちは番号を出し、動かさず未着手の固定表示にする", () => {
@@ -467,7 +466,7 @@ describe("WorkflowStepBadgeの順番待ち", () => {
         now={NOW}
       />,
     );
-    expect(container.textContent).toContain("DeskMini・順番待ち 2番目");
+    expect(container.textContent).toContain("DeskMini、順番待ち 2番目");
   });
 
   it("順番待ちはセッションの様子より優先する（前回の残骸を出さない）", () => {

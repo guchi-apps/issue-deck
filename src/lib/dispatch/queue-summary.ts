@@ -172,7 +172,7 @@ export function describeDispatchQueueLoad(summary: DispatchQueueSummary): string
       ? `実行中 ${summary.running.length}`
       : `実行中 ${summary.running.length}/${summary.concurrency}`;
   const queued = summary.queued.length > 0 ? `待機 ${summary.queued.length}` : null;
-  return [running, queued].filter(Boolean).join("・");
+  return [running, queued].filter(Boolean).join("、");
 }
 
 /**
@@ -310,7 +310,7 @@ export function describeDispatchQueueStall(
   if (blocked.length > 0) {
     const names = blocked
       .map((capacity) => `${formatDispatchHostName(capacity.hostName)}（${capacity.live}/${capacity.max}本）`)
-      .join("・");
+      .join("、");
     return `${names}がセッション本数の上限に達しているため、順番待ちは進みません。作業が終わったセッションが畳まれると自動で再開します。`;
   }
 
@@ -323,7 +323,7 @@ export function describeDispatchQueueStall(
   if (holding.length > 0) {
     const names = holding
       .map(({ name, hold }) => `${formatDispatchHostName(name)}（${formatLaunchHoldMetric(hold)}）`)
-      .join("・");
+      .join("、");
     if (holding.every(({ hold }) => hold.reason === "LOGIN")) {
       return `${names}のため、順番待ちは進みません。そのホストで /login し直すと自動で再開します。`;
     }

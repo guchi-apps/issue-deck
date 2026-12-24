@@ -327,7 +327,7 @@ describe("describeDispatchQueueLoad", () => {
       [job({ status: "RUNNING" }), job({ id: "q" })],
       2,
     );
-    expect(describeDispatchQueueLoad(summary)).toBe("実行中 1/2・待機 1");
+    expect(describeDispatchQueueLoad(summary)).toBe("実行中 1/2、待機 1");
   });
 
   it("待機が無ければ実行中だけ出す", () => {

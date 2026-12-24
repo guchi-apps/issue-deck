@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { InfoHint } from "@/components/dashboard/settings/info-hint";
+import { InfoHint } from "@/components/ui/info-hint";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { clientErrorMessage } from "@/lib/client-error-message";
@@ -191,18 +191,19 @@ export function AutoPublishSettingsField() {
         {values?.requireNoWork !== false && numberField(FIELDS.stallMinutes)}
         {numberField(FIELDS.maxFiveHourUsagePercent)}
         {numberField(FIELDS.maxWeeklyUsagePercent)}
-        <p className="text-xs text-muted-foreground">
-          使用率はClaudeと、本番レビューの担当がCodexならCodexも確認します。取得できないときも開始しません。APIの残高は確認しません。
-        </p>
       </fieldset>
-      <p className="text-xs text-muted-foreground">
-        「公開を進める」はPR本文の印（<code>issue-deck-publish:now</code>／<code>batch</code>）、無ければ対応Issueの種別ラベル
+      <p className="flex items-center gap-1 text-xs text-muted-foreground">
+        条件の判定方法
+        <InfoHint label="条件の判定方法">
+          使用率はClaudeと、本番レビューの担当がCodexならCodexも確認します。取得できないときも開始しません。APIの残高は確認しません。
+{"\n\n"}
+        「公開を進める」はPR本文の印（<code>issue-deck-publish:now</code>または<code>batch</code>）、無ければ対応Issueの種別ラベル
         （機能追加・改善・性能・アクセシビリティ・セキュリティ）で決めます。不具合修正やドキュメントなどはまとめて公開に回り、
         件数か待ち時間の条件で公開します。
-      </p>
-      <p className="text-xs text-muted-foreground">
+{"\n\n"}
         「作業中」はdevelop向けのopenなPR（動きはPRの最後の更新）と動いているセッション（動きは最後の様子の変化かツールの実行。ターンの途中は動いているとみなす）、「最後の作業」はdevelopへの最新のコミット・実装の開始・
         セッションの最後の動きのうち最も新しい時刻です。判定は約10分ごとで、各リポジトリの公開画面に直近の判定が出ます。
+        </InfoHint>
       </p>
       {error && (
         <p role="alert" className="text-xs text-destructive">

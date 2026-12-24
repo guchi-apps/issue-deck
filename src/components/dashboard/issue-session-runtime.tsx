@@ -39,7 +39,7 @@ export function IssueSessionRuntime({
         }
       />
       <span className="shrink-0 font-semibold text-foreground">{label}</span>
-      <span className="truncate">・{host}</span>
+      <span className="ml-2 truncate">{host}</span>
     </span>
   );
 }

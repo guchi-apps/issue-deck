@@ -1,11 +1,13 @@
+import { Loader2 } from "lucide-react";
+
 import type { IosStageState, IosStageStatus } from "@/lib/ios-testflight-status";
 import { cn } from "@/lib/utils";
 
 const SEGMENT_CLASS: Record<IosStageState, string> = {
   success: "bg-blue-600 dark:bg-blue-500",
-  running: "animate-pulse bg-blue-600/60 dark:bg-blue-500/60",
+  running: "bg-blue-600/60 dark:bg-blue-500/60",
   failure: "bg-destructive",
-  // 点線で「飛ばした」ことを形で出す（未着手の無地と区別する）
+  // design-ok: 点線で「飛ばした」ことを形で出す（未着手の無地と区別する塗り分け）
   skipped:
     "bg-[repeating-linear-gradient(90deg,var(--color-border)_0_3px,transparent_3px_6px)]",
   pending: "bg-muted",
@@ -67,6 +69,7 @@ export function IosDistributionStageBar({
               )}
               aria-hidden="true"
             >
+              {stage.state === "running" && <Loader2 className="mr-0.5 inline size-2.5 animate-spin motion-reduce:animate-none" />}
               {stage.label}
             </span>
           </li>

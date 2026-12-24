@@ -236,14 +236,14 @@ export const OPS_REEVALUATION_SKIP_TEXT: Record<OpsReevaluationSkipReason, strin
   not_waiting_ops: "",
   execution_failed: "全体レビューを最後まで実行できていないため、自動では再評価しません。",
   review_active: "全体レビューを実行中です。終わるまで自動の再評価は積みません。",
-  ops_not_needed: "この候補はDeskMiniの更新が不要なため、pollerの更新を契機には再評価しません。",
-  ops_needed: "DeskMiniのpollerが候補を含む版で動き出すのを待っています。更新・再起動を確認すると自動で再評価します。",
+  ops_not_needed: "この候補はDeskMiniの更新が不要なため、常駐プログラムの更新を契機には再評価しません。",
+  ops_needed: "DeskMiniの常駐プログラムが候補を含む版で動き出すのを待っています。更新・再起動を確認すると自動で再評価します。",
   ops_unknown: "DeskMiniの稼働状態（オンラインか・起動時のコミット）を確認できないため、自動では開始しません。",
   verify_host_not_updated:
     "統合検証の証跡を持つDeskMiniが、更新済み・全体レビュー対応・オンラインのいずれかを満たさないため、自動では開始しません。",
   no_eligible_host: "更新済みで全体レビューを実行できるDeskMiniが無いため、自動では開始しません。",
-  same_host_facts: "このレビューは、いま稼働しているpollerの版で実行済みです。同じ事実では結果が変わらないため、自動では再実行しません。",
-  already_reevaluated: "いま稼働しているpollerの版で自動再評価済みです。残っている項目は対応・判断が必要です。",
+  same_host_facts: "このレビューは、いま稼働している常駐プログラムの版で実行済みです。同じ事実では結果が変わらないため、自動では再実行しません。",
+  already_reevaluated: "いま稼働している常駐プログラムの版で自動再評価済みです。残っている項目は対応・判断が必要です。",
 };
 
 export type OpsReevaluationInput = {
@@ -368,7 +368,7 @@ export const REVIEW_STAGE_LABEL: Record<ReviewEvidenceStage["kind"], string> = {
 
 export const REVIEW_OPEN_ITEM_LABEL: Record<ReviewOpenItemKind, string> = {
   findings: "対応・判断が必要な指摘",
-  ops: "運用作業（poller更新・再起動）の証跡待ち",
+  ops: "運用作業（常駐プログラム更新・再起動）の証跡待ち",
   evidence_failed: "統合検証の失敗・要確認の結果",
   evidence_unavailable: "統合検証の結果を取得できない・未実施",
   evidence_waiting: "実行結果の証跡待ち",
@@ -384,7 +384,7 @@ export const REVIEW_DECIDED_LABEL = "判断済み（公開後対応）";
 export function describeReviewStageLabel(stage: ReviewEvidenceStage): string {
   if (stage.kind === "needs_check" && stage.cleared) return REVIEW_DECIDED_LABEL;
   if (stage.kind === "needs_check" && stage.autoReevaluated) return "自動再評価済み・対応／判断が必要";
-  if (stage.kind === "reevaluating" && stage.trigger === "ops") return "poller更新を受けて再評価中";
+  if (stage.kind === "reevaluating" && stage.trigger === "ops") return "常駐プログラム更新を受けて再評価中";
   return REVIEW_STAGE_LABEL[stage.kind];
 }
 

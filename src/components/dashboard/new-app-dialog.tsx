@@ -540,7 +540,7 @@ function ConsultStep({
           size="icon"
           onClick={onSend}
           disabled={!input.trim() || isSending || exhausted}
-          aria-label="送信"
+          aria-label="メッセージを送る"
         >
           {isSending ? <Loader2 className="animate-spin" /> : <Send />}
         </Button>
@@ -688,14 +688,14 @@ function IdeaImportCard({
 
       {imported.undecided.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          未決のまま（設定ステップで埋めます）: {imported.undecided.join("・")}
+          未決のまま（設定ステップで埋めます）: {imported.undecided.join("、")}
         </p>
       )}
 
       {imported.unreadable.length > 0 && (
         <p className="text-xs text-amber-600 dark:text-amber-400">
           読めなかった値:{" "}
-          {imported.unreadable.map((entry) => `${entry.label}「${entry.raw}」`).join("・")}
+          {imported.unreadable.map((entry) => `${entry.label}「${entry.raw}」`).join("、")}
         </p>
       )}
 
@@ -730,7 +730,7 @@ function IdeaImportBanner({
       <span>
         構想「{idea.title ?? idea.path}」から読み込んだ項目:{" "}
         <span className="font-semibold text-foreground">
-          {fields.map((field) => field.label).join("・")}
+          {fields.map((field) => field.label).join("、")}
         </span>
         。直して構いません。
       </span>
@@ -993,7 +993,7 @@ function PlacementStep({
             </p>
           </div>
           <p className="text-xs text-muted-foreground">
-            TypeScript・npmで作ります。ポート・MariaDB・VPSのVirtualHostは要りません。ログインが必要な場合は、立ち上げ後にアプリ側で実装します。
+            TypeScript・npmで作ります。ログインは立ち上げ後に実装します。
           </p>
         </>
       ) : (
@@ -1296,8 +1296,8 @@ function AppearancePanel({
               }
             />
             <p className="text-xs text-muted-foreground">
-              ブラウザのタブとホーム画面に出る名前（<code>title</code> /{" "}
-              <code>applicationName</code> / <code>appleWebApp.title</code>）。空ならアプリ名を
+              ブラウザのタブとホーム画面に出る名前（<code>title</code>、{" "}
+              <code>applicationName</code>、<code>appleWebApp.title</code>）。空ならアプリ名を
               そのまま使います。
             </p>
           </div>
@@ -1437,7 +1437,7 @@ function AppearancePanel({
               <span className="flex flex-col">
                 <span className="text-sm">開発用ログインを用意する</span>
                 <span className="text-xs text-muted-foreground">
-                  認証プロバイダを経由しないログインバイパスとダミーデータで、ログイン後の画面を
+                  ログイン後の画面を、認証なしのダミーデータで
                   ローカル・無人実行から検証できるようにします
                 </span>
               </span>

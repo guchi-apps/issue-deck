@@ -5,6 +5,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import type { DispatchHostView, DispatchJobView, PreviewAction } from "@/lib/dispatch/dispatch-job";
 import {
   describePreviewRejection,
@@ -71,8 +72,9 @@ export function PreviewOpenButton({ repositoryFullName }: { repositoryFullName: 
   if (state.kind === "blocked") {
     if (state.reason === "no_dev_server" || state.reason === "repository_unavailable") return null;
     return (
-      <span className="text-xs text-muted-foreground" title={describePreviewRejection(state.reason)}>
+      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
         developを開けません
+        <InfoHint label="developを開けない理由">{describePreviewRejection(state.reason)}</InfoHint>
       </span>
     );
   }
@@ -130,11 +132,6 @@ export function PreviewOpenButton({ repositoryFullName }: { repositoryFullName: 
         size="sm"
         disabled={submitting}
         onClick={start}
-        title={
-          state.replacing
-            ? `起動には数分かかります。動いている ${state.replacing} の確認環境は止まります（同時に動かせるのは1つ）`
-            : "developの最新で起動します（数分かかります）。準備ができたら「developを開く」に変わります"
-        }
       >
         {submitting ? (
           <Loader2 className="size-3.5 animate-spin" aria-hidden />

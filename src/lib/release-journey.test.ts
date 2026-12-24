@@ -95,7 +95,7 @@ describe("resolveReleaseJourney（旧方式・#4930から引き継いだもの�
   it("バンプPRのCI実行中は、最初の区切りだけが回る。旧方式なので公開承認・最終検証・稼働確認は対象外", () => {
     const journey = run({ bumpPullRequest: pr({ ciState: "pending", ciChecks: [check("in_progress")] }) });
     expect(states(journey)).toEqual(["running", "todo", "skipped", "skipped", "todo", "todo", "skipped"]);
-    expect(journey?.headline).toMatchObject({ key: "create", label: "バージョンバンプのCI実行中", tone: "running" });
+    expect(journey?.headline).toMatchObject({ key: "create", label: "版番号の更新のCI実行中", tone: "running" });
     expect(journey?.owner).toBe("auto");
     expect([journey?.done, journey?.total]).toEqual([0, 4]);
   });
@@ -238,7 +238,7 @@ describe("resolveReleaseJourney（新方式の候補・#5076）", () => {
 
   it("修正の取り込み中は、検証結果より取り込みを優先する", () => {
     const journey = run({ candidatePullRequest: rcCandidate(facts({ pendingRevision: { revision: 3, reason: "fix_import" } })) });
-    expect(journey?.steps.find((s) => s.key === "verify")).toMatchObject({ state: "fixing", status: "修正を候補へ取り込み中（revision 3）" });
+    expect(journey?.steps.find((s) => s.key === "verify")).toMatchObject({ state: "fixing", status: "修正を候補へ取り込み中（更新3）" });
   });
 
   it("検証が揃った候補は公開承認があなたの番", () => {
@@ -269,7 +269,7 @@ describe("resolveReleaseJourney（新方式の候補・#5076）", () => {
     const journey = run({
       candidatePullRequest: rcCandidate(facts({ phase: "preparing", approval: approval(), finalization: { status: "requested", failureReason: null, updatedAt: "" } }), { publishApproved: true }),
     });
-    expect(journey?.steps.find((s) => s.key === "final")).toMatchObject({ state: "running", status: "正式バンプ中" });
+    expect(journey?.steps.find((s) => s.key === "final")).toMatchObject({ state: "running", status: "版番号を更新中" });
   });
 
   it("最終検証の合格後は、mainマージの具体的な待機先を出す", () => {

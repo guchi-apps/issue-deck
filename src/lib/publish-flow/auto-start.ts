@@ -181,15 +181,15 @@ export function decideAutoPublish(settings: AutoPublishSettings, facts: AutoPubl
   const byFeature = settings.featureTrigger && nowPullRequests.length > 0;
   const byCount = pending >= settings.minPending;
   const byWait = settings.maxWaitHours > 0 && oldestHours !== null && oldestHours >= settings.maxWaitHours;
-  const counts = `未公開 ${pending}/${settings.minPending}件${oldestHours !== null ? `・最古 ${formatMinutes(toMinutes(oldestHours))}` : ""}`;
+  const counts = `未公開 ${pending}/${settings.minPending}件${oldestHours !== null ? `、最古 ${formatMinutes(toMinutes(oldestHours))}` : ""}`;
   const progress = settings.featureTrigger
-    ? `${nowPullRequests.length > 0 ? `公開を進めるPR ${nowPullRequests.length}件` : "公開を進めるPRなし"}・${counts}`
+    ? `${nowPullRequests.length > 0 ? `公開を進めるPR ${nowPullRequests.length}件` : "公開を進めるPRなし"}、${counts}`
     : counts;
   if (!byFeature && !byCount && !byWait) return result("wait", `待機中 — ${progress}`);
 
   if (settings.idleMinutes > 0 && (idleForHours === null || toMinutes(idleForHours) < settings.idleMinutes)) {
     const idle = idleForHours === null ? "最後の作業の時刻が不明" : `最後の作業から ${formatMinutes(toMinutes(idleForHours))}`;
-    return result("wait", `待機中 — ${progress}・${idle}（${formatMinutes(settings.idleMinutes)}待ちます）`);
+    return result("wait", `待機中 — ${progress}、${idle}（${formatMinutes(settings.idleMinutes)}待ちます）`);
   }
   if (settings.requireNoWork) {
     // S分以上動きの無いものは作業中に数えない（#6252。止まった作業で公開が保留され続けないように）
@@ -209,7 +209,7 @@ export function decideAutoPublish(settings: AutoPublishSettings, facts: AutoPubl
     if (work.length > 0) {
       const stall =
         settings.stallMinutes > 0 ? `（動きが止まって${formatMinutes(settings.stallMinutes)}で作業中から外れます）` : "";
-      return result("wait", `待機中 — ${progress}・${work.join("・")}${stall}`);
+      return result("wait", `待機中 — ${progress}、${work.join("、")}${stall}`);
     }
   }
 
@@ -217,7 +217,7 @@ export function decideAutoPublish(settings: AutoPublishSettings, facts: AutoPubl
     ...base,
     kind: "start",
     message: byFeature
-      ? `条件を満たしたため公開を開始します — 公開を進めるPR ${nowPullRequests.map((number) => `#${number}`).join("・")}`
+      ? `条件を満たしたため公開を開始します — 公開を進めるPR ${nowPullRequests.map((number) => `#${number}`).join("、")}`
       : `条件を満たしたため公開を開始します — ${progress}`,
     trigger: {
       enabledByUserId: settings.enabledByUserId,

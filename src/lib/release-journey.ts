@@ -177,7 +177,7 @@ function resolveChecks(candidate: JourneyPullRequest): JourneyCheck[] {
   // 未取得を「取得不能」にせず対象外として出す
   const ci: Draft =
     candidate.draft === true && candidate.ciState === "unknown"
-      ? draft("skipped", null, "正式バンプ前の候補のCIは、公開準備の最終検証で確かめます")
+      ? draft("skipped", null, "版番号の更新前の候補のCIは、公開準備の最終検証で確かめます")
       : candidate.ciState === "success"
       ? draft("done")
       : candidate.ciState === "failure"
@@ -272,10 +272,10 @@ function applyBadges(drafts: Record<JourneyCheck["key"], Draft>, badges: Release
 
 /** バンプPRの区切り（旧方式。新方式の候補はバンプPRを使わない） */
 function bumpDraft(bump: JourneyPullRequest, mergeTarget: ReleaseMergeTarget | null): Draft {
-  if (bump.ciState === "failure") return draft("failed", "バージョンバンプのCI失敗");
+  if (bump.ciState === "failure") return draft("failed", "版番号更新のCI失敗");
   if (mergeTarget === "develop") return draft("user", releaseMergeTargetLabel("develop"));
   const badge = resolveReleaseStageBadges({ bumpPullRequest: { ...bump, state: "open" }, candidatePullRequest: null })[0];
-  return badge ? draft(badge.running ? "running" : "waiting", badge.label, badge.title) : draft("running", "バージョンバンプ中");
+  return badge ? draft(badge.running ? "running" : "waiting", badge.label, badge.title) : draft("running", "版番号を更新中");
 }
 
 /**
@@ -351,8 +351,8 @@ export function resolveReleaseJourney({
       d.verify = draft(state, lead?.status ?? null, lead?.title ?? null);
       if (rc?.pendingRevision && rc.pendingRevision.reason !== "initial" && rc.pendingRevision.reason !== "migration") {
         d.verify = rc.pendingRevision.queuedRunUrl
-          ? draft("fixing", `修正の取り込みはGitHub Actionsの起動待ち（revision ${rc.pendingRevision.revision}）`, "GitHub Actionsでリリースworkflowが始まっていません。始まれば自動で進みます")
-          : draft("fixing", `修正を候補へ取り込み中（revision ${rc.pendingRevision.revision}）`, "取り込みが終わると再検証します。操作は不要です");
+          ? draft("fixing", `修正の取り込みはGitHub Actionsの起動待ち（更新${rc.pendingRevision.revision}）`, "GitHub Actionsでリリースworkflowが始まっていません。始まれば自動で進みます")
+          : draft("fixing", `修正を候補へ取り込み中（更新${rc.pendingRevision.revision}）`, "取り込みが終わると再検証します。操作は不要です");
       }
     }
 
@@ -368,7 +368,7 @@ export function resolveReleaseJourney({
             : { ...draft("done"), at: approval.approvedAt };
       } else if (approval && (approval.status === "invalidated" || approval.status === "revoked")) {
         const label = approval.status === "revoked" ? "自動公開を取り消し済み" : "公開承認が失効";
-        d.approve = verified || (rank !== null && rank >= 2) ? draft("user", label, approval.invalidMessage) : draft("todo", `${label}・検証の後に再承認`, approval.invalidMessage);
+        d.approve = verified || (rank !== null && rank >= 2) ? draft("user", label, approval.invalidMessage) : draft("todo", `${label}（検証の後に再承認）`, approval.invalidMessage);
       } else if (rc?.phase === "awaiting_approval" || (rc?.phase === "review" && verified)) {
         d.approve = draft("user", "公開承認待ち");
       }
@@ -377,7 +377,7 @@ export function resolveReleaseJourney({
       if (rcUnknown) d.final = draft("unknown", "公開準備の記録を取得できません");
       else if (rank !== null && rank >= 3) d.final = draft("done");
       else if (rc?.phase === "preparing") {
-        if (rc.finalization?.status !== "applied") d.final = draft("running", "正式バンプ中");
+        if (rc.finalization?.status !== "applied") d.final = draft("running", "版番号を更新中");
         else if (candidate) {
           const finalChecks = resolveChecks(candidate);
           const state = aggregate(finalChecks);
@@ -538,8 +538,8 @@ function nextOf(key: JourneyStepKey, tone: JourneyTone, legacy: boolean, approva
   }
   switch (key) {
     case "create":
-      if (tone === "user") return "バージョンバンプのPRをdevelopへマージしてください";
-      if (tone === "failed") return "バージョンバンプのCIを確かめてください";
+      if (tone === "user") return "版番号更新のPRをdevelopへマージしてください";
+      if (tone === "failed") return "版番号更新のCIを確かめてください";
       return "操作は不要です。候補のPRができると検証が自動で始まります";
     case "verify":
       if (tone === "fixing") return "操作は不要です。修正がdevelopへ入ると候補へ取り込み、再検証します";
@@ -554,7 +554,7 @@ function nextOf(key: JourneyStepKey, tone: JourneyTone, legacy: boolean, approva
         return "現在の内容を確かめて承認し直すと、最終検証の合格後に自動で本番公開します";
       }
       if (auto) return "操作は不要です。承認の範囲を確かめています";
-      return "内容を確かめて公開承認すると、正式バンプ・最終検証・mainマージ・本番反映・稼働確認まで自動で進みます";
+      return "内容を確かめて公開承認すると、版番号の更新・最終検証・mainマージ・本番反映・稼働確認まで自動で進みます";
     case "final":
       if (auto) return "操作は不要です。最終検証に合格すると自動でmainへマージします";
       return "公開準備・最終検証が止まった理由を確かめてください";

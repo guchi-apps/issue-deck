@@ -75,7 +75,7 @@ function SecretsSyncBreakdown({ run }: { run: SecretSyncRunView }) {
   const groups = secretsSyncKeyGroups(run);
 
   return (
-    <div className="mt-1 flex flex-col gap-1.5 border-l-2 pl-2">
+    <div className="mt-1 flex flex-col gap-1.5 pl-3">
       {!hasSecretsSyncKeyNames(run) ? (
         <p className="text-[11px] text-muted-foreground">
           この実行では項目名が記録されていません。共有ワークフローの新しいタグを配ったあとの
@@ -133,7 +133,6 @@ function SecretsSyncResultLine({
           { label: "失敗", value: result.failed, bad: true },
         ].map((count, index) => (
           <Fragment key={count.label}>
-            {index > 0 && <span className="opacity-40">·</span>}
             <span
               className={
                 count.value === 0
@@ -302,8 +301,7 @@ export function SecretsSyncSection({ open }: { open: boolean }) {
 
       <p className="text-xs text-muted-foreground">
         1Password（値の正）から、そのリポジトリのGitHub secret / variableへ値を写します。
-        書き込むのはissue-deckではなく<strong>対象リポジトリのActions</strong>で、issue-deckは
-        起動するだけです。<strong>1Passwordの日次枠（アカウント全体で1,000件/日）を消費する</strong>
+        <strong>1Passwordの日次枠（アカウント全体で1,000件/日）を消費する</strong>
         ため、値を変えたときだけ実行してください。変えた項目が分かっているなら対象キーで絞ると、
         消費もその件数だけになります。
       </p>

@@ -113,7 +113,7 @@ export function describeMergePendingAttention(
     attention.repairing > 0 ? `自動修復中${attention.repairing}件` : null,
   ]
     .filter((part) => part !== null)
-    .join("・");
+    .join("、");
 
   return `${description}（${attention.total}件: ${breakdown}）`;
 }

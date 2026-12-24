@@ -25,12 +25,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { usePullRequestMergeMutation } from "@/hooks/use-pull-request-merge-mutation";
+import type { DetailTab } from "@/lib/detail-tab";
 import { buildDashboardUrl } from "@/lib/share-card";
 import type { PullRequestSummary } from "@/types/pull-request";
 
 type PullRequestActionsMenuProps = {
   pullRequest: PullRequestSummary;
   /** 詳細APIが返した本文。取得前はnullで、その間「編集」は押せない（空の本文で上書きしないため） */
+  /** コピーするリンクに含める、いま開いているタブ（#6485） */
+  tab?: DetailTab;
   body: string | null;
   issueSuggestions?: IssueSuggestion[];
   /** 編集を保存できたとき */
@@ -56,6 +59,7 @@ export function canClosePullRequest(pullRequest: PullRequestSummary): boolean {
 export function PullRequestActionsMenu({
   pullRequest,
   body,
+  tab,
   issueSuggestions,
   onUpdated,
   onClosed,
@@ -91,7 +95,7 @@ export function PullRequestActionsMenu({
               event.preventDefault();
               try {
                 await navigator.clipboard.writeText(
-                  buildDashboardUrl(window.location.origin, "pr", pullRequest.id),
+                  buildDashboardUrl(window.location.origin, "pr", pullRequest.id, tab),
                 );
               } catch {
                 return;

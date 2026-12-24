@@ -38,7 +38,7 @@ describe("確認契約の表示文言", () => {
 
   it("再発・新規・解消されない原因を出し、未解決件数を数える", () => {
     expect(findingTags({ id: "R-1", status: "recurring", occurrences: 3 } as never)).toEqual(["R-1", "再発（3回目）"]);
-    expect(findingTags({ id: "R-2", status: "new", discovery: "fix_induced" } as never)).toEqual(["R-2", "新規・修正由来"]);
+    expect(findingTags({ id: "R-2", status: "new", discovery: "fix_induced" } as never)).toEqual(["R-2", "新規（修正由来）"]);
     expect(describeStall({ status: "recurring", stallCause: "unfixed" } as never)?.cause).toBe("未修正");
     expect(describeStall({ status: "new" } as never)).toBeNull();
     const review = meta({

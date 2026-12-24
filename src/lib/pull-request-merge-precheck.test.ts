@@ -132,7 +132,7 @@ describe("buildMergePrecheck", () => {
         review({ pullRequestNumber: 9, reviewKind: "ok" }),
       ),
     );
-    expect(row(precheck, "review").detail).toBe("#1・#2・#3ほか2件が要確認");
+    expect(row(precheck, "review").detail).toBe("#1、#2、#3ほか2件が要確認");
   });
 
   it("判定が1件も無いリリースは▲にせず、総合判定の件数にも数えない", () => {

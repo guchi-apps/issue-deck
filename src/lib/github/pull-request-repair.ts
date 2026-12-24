@@ -244,7 +244,7 @@ export function repairUnavailableNotices(
     const subject =
       target.length === kinds.length
         ? "自動修復ワークフロー"
-        : `${target.map((kind) => REPAIR_KIND_WORKFLOW_LABEL[kind]).join("・")}のワークフロー`;
+        : `${target.map((kind) => REPAIR_KIND_WORKFLOW_LABEL[kind]).join("、")}のワークフロー`;
     notices.push(`${subject}${REPAIR_UNAVAILABLE_SUFFIX[state]}`);
   }
   return notices;
@@ -254,7 +254,7 @@ export function repairUnavailableNotices(
 export const REPAIR_KIND_DESCRIPTION: Record<RepairKind, string> = {
   ci: "失敗したCIのログをClaude Codeが読んで原因を修正し、検証したうえでpushします。",
   conflict:
-    "baseブランチの最新をClaude Codeが取り込み、コンフリクトを解消して検証したうえでpushします。",
+    "マージ先ブランチの最新をClaude Codeが取り込み、コンフリクトを解消して検証したうえでpushします。",
   review:
     "自動レビューの指摘をClaude Codeが読んで修正し、検証したうえでpushします。判断が要る指摘は直さず、Issueで確認を求めます。",
 };

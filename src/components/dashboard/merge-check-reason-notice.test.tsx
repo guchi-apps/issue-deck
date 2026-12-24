@@ -21,7 +21,7 @@ describe("MergeCheckReasonNotice", () => {
     );
     expect(screen.getByText("自動マージされなかった理由")).not.toBeNull();
     expect(screen.getByText("GitHub Actionsワークフローの変更 (.github/workflows/**)")).not.toBeNull();
-    expect(screen.getByText("自動レビューの判定 · 3分前")).not.toBeNull();
+    expect(screen.getByText("3分前")).not.toBeNull();
   });
 
   it("バックティックで囲まれたラベル名はインラインコードとして描く（記号を生で出さない）", () => {

@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { InfoHint } from "@/components/ui/info-hint";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime } from "@/lib/format-date-time";
 import { formatRelativeDate } from "@/lib/format-relative-date";
@@ -243,14 +244,14 @@ export function ReleaseHistoryPanel({
           size="icon"
           className={cn("size-8 shrink-0", HEADER_BUTTON_HIT_AREA)}
           onClick={onRefresh}
-          title="更新"
+          title="再読み込み"
         >
           {isLoading ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : (
             <RefreshCw className="size-3.5" />
           )}
-          <span className="sr-only">更新</span>
+          <span className="sr-only">再読み込み</span>
         </Button>
       </header>
 
@@ -430,8 +431,8 @@ function FreshnessText({
   const previous = when ? `前回取得 ${when}` : "前回取得の内容";
   const message =
     freshness === "partial"
-      ? `確認対象のリポジトリは最新です・${isLoading ? "他を取得中" : "他は取得失敗"}`
-      : `${previous}・${isLoading ? "取得中はチェック不可" : "最新を取得できませんでした"}`;
+      ? `確認対象のリポジトリは最新です。${isLoading ? "他を取得中" : "他は取得失敗"}`
+      : `${previous}。${isLoading ? "取得中はチェック不可" : "最新を取得できませんでした"}`;
 
   return (
     <p
@@ -732,17 +733,23 @@ function ReleaseHistoryCard({
         )}
 
         {status.kind === "unchecked" && (
+          <>
           <Button
             size="sm"
             variant="outline"
             className="ml-auto h-6 shrink-0 gap-1 border-amber-500/50 px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
             onClick={() => onToggleChecked(target, true)}
             disabled={checksLocked || remainingLines > 0}
-            title={remainingLines > 0 ? `残り${remainingLines}件の項目を確認済み、または確認不要にしてください` : undefined}
           >
             <Check className="size-3" aria-hidden />
             確認済みにする
           </Button>
+          {remainingLines > 0 && (
+            <InfoHint label="確認済みにできない理由">
+              残り{remainingLines}件の項目を確認済み、または確認不要にしてください
+            </InfoHint>
+          )}
+          </>
         )}
 
         {status.kind === "checked" && (
@@ -883,7 +890,7 @@ function ReleaseNotesView({
           if (!check) {
             return (
               <li key={change} className="text-xs leading-relaxed text-foreground/90">
-                ・{change}
+                <span className="ml-2">{change}</span>
               </li>
             );
           }
@@ -1235,7 +1242,7 @@ function CandidateLink({
   repoFullName: string;
   onOpenPullRequest?: (pullRequestId: string) => void;
 }) {
-  const label = `元の候補 RC-${candidate.sequence}（revision ${candidate.revision}）`;
+  const label = `元の候補 RC-${candidate.sequence}（更新${candidate.revision}）`;
   if (candidate.prNumber === null || !onOpenPullRequest) {
     return <span className="text-[11px] text-muted-foreground">{label}</span>;
   }

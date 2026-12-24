@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, ExternalLink, RefreshCw, Undo2, Wrench } from "lucide-react";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import { PullRequestMergeButton } from "@/components/dashboard/pull-request-merge-button";
 import { PullRequestRepairButtons } from "@/components/dashboard/pull-request-repair-buttons";
@@ -264,9 +265,12 @@ export function PullRequestReviewResponse({
         </p>
       )}
       {needsCheck && !action.noChange && (
-        <p className="text-xs text-muted-foreground">
+        <div className="flex items-center gap-1 text-xs text-muted-foreground">
+          「要確認」の意味
+          <InfoHint label="「要確認」の意味">
           要確認は不具合の指摘ではなく、AIが自分では確かめられない点（仕様の判断・外部設定・手作業の実施など）を人に確かめてほしいという意味です。CIの結果とは別です。
-        </p>
+          </InfoHint>
+        </div>
       )}
 
       {!action.bodyAvailable && (
@@ -297,7 +301,7 @@ export function PullRequestReviewResponse({
       {action.verdict === "changes-requested" && (
         <Option title="指摘を自動で直す（PRを自動修正）">
           <p className="text-xs text-muted-foreground">
-            Claude Codeが指摘を読んで同じPRを直し、CI・再レビューまで進めます（最大3回）。判断が要る指摘は直さず、Issueで確認を求めます。
+            同じPRを直し、CI・再レビューまで進めます（最大3回）。
           </p>
           {action.autoRepair ? (
             <PullRequestRepairButtons
@@ -317,7 +321,7 @@ export function PullRequestReviewResponse({
 
       <Option title="指摘の前提を解消したら、AIレビューをやり直す">
         <p className="text-xs text-muted-foreground">
-          secretの同期・外部サービスの設定・別PRのマージなど、コードを変えずに指摘の原因を片付けた場合。コミットが変わらないとAIレビューは自動では走り直さないため、ここから現在のコミットのまま再実行します。
+          コードを変えずに原因を片付けた場合は、現在のコミットのまま再実行します。
         </p>
         <PullRequestReviewRerunButton pullRequest={pullRequest} onChanged={onRefresh} />
       </Option>
@@ -337,7 +341,7 @@ export function PullRequestReviewResponse({
               {action.verdict === "changes-requested"
                 ? "自動修正で直らなかったとき・方針を添えて直したいとき。"
                 : "確認の結果、修正が必要なとき。"}
-              指摘をIssueコメントにまとめ、元のIssueのセッションへ渡します。新しいIssue・PRは作らず、同じブランチ（{pullRequest.headRef}）を直してpushします。仕様の選択や実機での確認が要る点は、推測で直さずIssueで確かめさせます。
+              指摘を元のIssueのセッションへ渡し、同じブランチ（{pullRequest.headRef}）を直します。
             </p>
             <p className="text-xs text-muted-foreground">送り先: {describeReviewFixSessionRoute(action.request.route)}</p>
             {action.interrupted && (
@@ -437,9 +441,9 @@ function AcknowledgeOption({ onAcknowledge }: { onAcknowledge: (reason: string) 
     }
   };
   return (
-    <Option title="人が対応して解消した／対応しないと判断した（対応済みとして記録）">
+    <Option title="人が解消した、または対応しないと決めた（対応済みとして記録）">
       <p className="text-xs text-muted-foreground">
-        secretの同期・外部サービスの設定など、コードでは直せない指摘を人が片付けた場合や、読んで対応しないと決めた場合。PR単位で記録し、リリースPRの検証結果にも同じ記録が効きます。追いコミットで再レビューされると記録は引き継がれません。
+        PR単位で記録し、リリースPRの検証結果にも効きます。追いコミットで再レビューされると引き継がれません。
       </p>
       <textarea
         value={reason}

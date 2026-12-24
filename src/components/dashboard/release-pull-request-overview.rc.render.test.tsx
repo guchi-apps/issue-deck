@@ -120,7 +120,7 @@ const candidate = (phase: string, status: string) =>
 const finalization = () =>
   ({
     caller: { supported: true, reasonLabel: null }, mainVersion: "1.0.0", checks: null, history: [],
-    current: { id: "f1", status: "applied", statusLabel: "バンプ済み", revision: 3, prNumber: 768, preBaseSha: "a".repeat(40), preHeadSha: "c".repeat(40),
+    current: { id: "f1", status: "applied", statusLabel: "版番号更新済み", revision: 3, prNumber: 768, preBaseSha: "a".repeat(40), preHeadSha: "c".repeat(40),
       finalBaseSha: "a".repeat(40), finalHeadSha: "b".repeat(40), version: "1.1.0", versionReservation: "reserved", bumpKind: "minor", bumpKindSource: "auto",
       evidence: [], files: [], runUrl: null, failureReason: null, createdAt: "2026-10-12T00:00:00Z", appliedAt: "2026-10-12T00:01:00Z" },
   }) as never;
@@ -358,7 +358,7 @@ describe("ReleasePullRequestOverview の本番公開の全自動", () => {
 
   it("停止したら理由と再開を出す", async () => {
     verification = makeVerification(section("passed"), section("failed"));
-    rcOverview = autoOverview({ active: false, stopCode: "integration_environment", stopReason: "実行ホストの環境不足" });
+    rcOverview = autoOverview({ active: false, stopCode: "integration_environment", stopReason: "実行先の環境不足" });
     render(<ReleasePullRequestOverview pullRequest={makePullRequest(true)} onMerged={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId("release-auto-publish-card").dataset.mode).toBe("stopped"));
     expect(screen.getByRole("button", { name: "再実行して自動公開を再開する" })).toBeTruthy();
@@ -391,7 +391,7 @@ describe("修正系列で公開承認へ進めない候補（#5864・RC-82）", 
     render(<ReleasePullRequestOverview pullRequest={makePullRequest()} onMerged={vi.fn()} />);
     const card = await waitFor(() => screen.getByTestId("release-rc-blocker"));
     expect(card.textContent).toContain("内部確認が終わっていない");
-    expect(screen.getByTestId("release-rc-blocker-primary").querySelector("button")?.textContent).toContain("この修正系列を止める");
+    expect(screen.getByTestId("release-rc-blocker-primary").querySelector("button")?.textContent).toContain("この自動修正を止める");
     expect(screen.queryByTestId("release-journey-now")).toBeNull();
     // 案内文もボタンも、公開承認は出ていない
     expect(document.body.textContent).not.toContain("全体レビューの結果を承知で本番公開へ進む");

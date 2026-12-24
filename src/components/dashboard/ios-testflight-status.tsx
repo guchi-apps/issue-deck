@@ -54,7 +54,7 @@ export function RunRow({ run }: { run: IosTestflightRun }) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className={verdict.className}>{verdict.text}</span>
         <span className="text-muted-foreground">
-          {formatDateTime(run.createdAt)} ・ {run.headSha.slice(0, 7)}
+          {formatDateTime(run.createdAt)}<span className="ml-3 font-mono">{run.headSha.slice(0, 7)}</span>
         </span>
       </div>
       <ul className="grid grid-cols-2 gap-x-3 gap-y-0.5 sm:grid-cols-3">

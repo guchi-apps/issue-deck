@@ -83,7 +83,7 @@ export function PreviewPanel({
   if (hosts.length === 0) {
     return (
       <p className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-        DeskMiniの申告が届いていません。pollerが動いているか確認してください。
+        DeskMiniの申告が届いていません。常駐プログラムが動いているか確認してください。
       </p>
     );
   }
@@ -155,8 +155,7 @@ function HostPreview({
 
       {!compact && (
         <p className="text-xs text-muted-foreground">
-          developの最新をDeskMiniで動かし、mainへ出す前の状態を実物の画面で確かめます。
-          tailnetのURLはスマホからそのまま開けます。
+          mainへ出す前の状態を、実物の画面で確かめます。
         </p>
       )}
 
@@ -272,7 +271,7 @@ function RunningPreview({
             className="size-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400"
           />
           起動中
-          {preview.startedAt && ` ・ ${formatRelativeDate(preview.startedAt)}から`}
+          {preview.startedAt && <span className="ml-2">{formatRelativeDate(preview.startedAt)}から</span>}
         </span>
         <span className="text-sm font-semibold">{repoName}</span>
         {/*
@@ -306,8 +305,7 @@ function RunningPreview({
         何も起きない）。開く前に言わないと、押しても反応しない画面を不具合として追うことになる
       */}
       <p className="border-t bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
-        開けるのは見るための画面までです。ボタンからの書き込み（Issueの更新・マージなど）は
-        塞いであり、データも開発用のものです。
+        確認できるのは表示だけです（書き込みは塞いであり、データは開発用）。
       </p>
 
       {seedNote && (

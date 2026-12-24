@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { useState } from "react";
 
 import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
@@ -141,12 +142,17 @@ export function PullRequestMergeButton({
     // 外枠の幅のままだと、隣のボタン群に押されて説明が細い列に押し込まれる
     <div className={cn("flex min-w-0 items-center gap-2", className, failureLayout === "block" && failure && "contents")}>
       {error && !(failureLayout === "block" && failure) && (
-        // 狭い場所では見出しだけを1行で出し、全文（理由・次の操作）はtitleに入れる（#4878）
-        <span
-          className="truncate text-xs text-destructive"
-          title={failure ? [failure.title, failure.reason, failure.next].filter(Boolean).join("\n") : error}
-        >
-          {error}
+        // 狭い場所では見出しだけを1行で出し、全文（理由・次の操作）は押して開く（#4878・#6485）
+        <span className="flex min-w-0 items-center gap-1 text-xs text-destructive">
+          <span
+            className="truncate"
+            title={failure ? [failure.title, failure.reason, failure.next].filter(Boolean).join("\n") : error}
+          >
+            {error}
+          </span>
+          <InfoHint label="マージできなかった理由">
+            {failure ? [failure.title, failure.reason, failure.next].filter(Boolean).join("\n") : error}
+          </InfoHint>
         </span>
       )}
       <Button
@@ -175,6 +181,11 @@ export function PullRequestMergeButton({
                 ? "検証の完了待ち"
                 : label}
       </Button>
+      {!isMerged && (judgementPending || verificationWait !== null) && (
+        <InfoHint label="まだマージできない理由">
+          {judgementPending ? mergeJudgementReason(pullRequest.mergeJudgement.step) : verificationWait}
+        </InfoHint>
+      )}
       {failureLayout === "block" && failure && !confirmOpen && (
         <PullRequestMergeFailure failure={failure} className="order-last basis-full" />
       )}

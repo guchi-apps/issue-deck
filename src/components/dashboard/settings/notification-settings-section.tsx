@@ -3,6 +3,7 @@
 import { Bell, Laptop, Send, Smartphone } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { Button } from "@/components/ui/button";
 import { useAppBadgeIncludeRelease } from "@/hooks/use-app-badge-include-release";
 import { useNativeBadge } from "@/hooks/use-native-badge";
@@ -55,12 +56,14 @@ function WebPushSettings() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <p className="text-sm font-medium">Push通知</p>
-        <p className="text-xs text-muted-foreground">
+        <p className="flex items-center gap-1 text-sm font-medium">
+          Push通知
+          <InfoHint label="Push通知">
           確認待ち・本番マージ待ち・リリース完了・デプロイ起動漏れを、この端末へ通知します。
           アプリを開いているあいだも同じように通知するので、他のアプリを見ているときにも
           気づけます。受け取っているあいだは画面内のお知らせを出さないため、二重になることは
           ありません。
+          </InfoHint>
         </p>
       </div>
 
@@ -77,7 +80,7 @@ function WebPushSettings() {
                 : isSubscribed
                   ? "通知を受け取っています"
                   : isExpired
-                    ? "購読が失効しています"
+                    ? "登録が失効しています"
                     : "通知を受け取っていません"}
             </p>
           </div>
@@ -124,17 +127,20 @@ function WebPushSettings() {
         )}
         {isExpired && (
           <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
-            <b className="font-semibold">この端末の購読は失効しています。</b>
+            <b className="font-semibold">この端末の登録は失効しています。</b>
             送ろうとしたときに宛先が無くなっていたため、登録を削除しました。「登録し直す」を押すと
             取り直せます。登録し直すまでは、アプリを開いているあいだの確認待ちを画面内のお知らせで
             伝えます。
           </p>
         )}
         {isSubscribed && (
-          <p className="text-xs text-muted-foreground">
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer py-1">テスト通知が届かないとき</summary>
+            <p>
             テスト通知は、この画面を開いたままでもOSの通知として表示されます。しばらく待っても
             出てこない場合は、端末側の設定でIssueDeckの通知が許可されているかを確かめてください。
-          </p>
+            </p>
+          </details>
         )}
         {message && <p className="text-xs text-emerald-700 dark:text-emerald-400">{message}</p>}
         {error && <p className="text-xs text-destructive">{error}</p>}
@@ -179,9 +185,6 @@ function WebPushSettings() {
       {subscriptions !== null && subscriptions.length > 0 && (
         <div className="flex flex-col gap-1.5 border-t pt-4">
           <p className="text-sm font-medium">通知を受け取っている端末</p>
-          <p className="text-xs text-muted-foreground">
-            他の端末で登録した通知もここに並びます。使わなくなった端末はここから外せます。
-          </p>
           <ul className="mt-1.5 flex flex-col border-y">
             {subscriptions.map((subscription) => {
               const isCurrent = subscription.endpointKey === currentEndpointKey;
@@ -214,7 +217,7 @@ function WebPushSettings() {
                     onClick={() => removeSubscription(subscription.id)}
                     disabled={isSubmitting}
                   >
-                    解除
+                    登録を解除
                   </Button>
                 </li>
               );
@@ -258,10 +261,12 @@ function NativePushSettings() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <p className="text-sm font-medium">Push通知</p>
-        <p className="text-xs text-muted-foreground">
+        <p className="flex items-center gap-1 text-sm font-medium">
+          Push通知
+          <InfoHint label="Push通知">
           確認待ち・本番マージ待ち・リリース完了・デプロイ起動漏れを、この端末へ通知します。
           オン・オフはこの端末だけに効き、他の端末や通知の種類の設定は変わりません。
+          </InfoHint>
         </p>
       </div>
 
@@ -344,10 +349,13 @@ function NativePushSettings() {
           </p>
         )}
         {isOn && (
-          <p className="text-xs text-muted-foreground">
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer py-1">テスト通知が届かないとき</summary>
+            <p>
             オンは、この端末で通知の許可と登録が済んでいる状態です（届くことの保証ではありません）。
             テスト通知が出ない場合は、iPhoneの設定でIssueDeckの通知を確かめてください。
-          </p>
+            </p>
+          </details>
         )}
         {message && <p className="text-xs text-emerald-700 dark:text-emerald-400">{message}</p>}
         {error && <p className="text-xs text-destructive">{error}</p>}
@@ -464,7 +472,7 @@ function AppBadgeSettings({ openSettings }: { openSettings: () => void }) {
             />
           </button>
         </div>
-        <div className="border-l-2 pl-3">
+        <div className="pl-3">
           <IncludeReleaseSwitch
             checked={includeRelease}
             onChange={setIncludeRelease}
@@ -493,10 +501,12 @@ function PushKindPreferences() {
 
   return (
       <div className="flex flex-col gap-1.5">
-        <p className="text-sm font-medium">受け取る通知の種類</p>
-        <p className="text-xs text-muted-foreground">
+        <p className="flex items-center gap-1 text-sm font-medium">
+          受け取る通知の種類
+          <InfoHint label="受け取る通知の種類">
           オフにした種類は届きません。設定はアカウント全体に効き、登録した全端末で共通です。
           テスト通知はこの設定に関係なく届きます。
+          </InfoHint>
         </p>
         <ul className="mt-1.5 flex flex-col border-y">
           {PUSH_KINDS.map((kind) => {

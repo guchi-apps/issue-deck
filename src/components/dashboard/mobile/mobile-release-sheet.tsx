@@ -19,7 +19,7 @@ import { ReleaseRcFinalizePanel } from "@/components/dashboard/release-rc-finali
 import { ReleaseRcVerificationEvidence } from "@/components/dashboard/release-rc-evidence";
 import { ReleaseRcIdentity, ReleaseRcLegacyNotice } from "@/components/dashboard/release-rc-identity";
 
-import { Rocket } from "lucide-react";
+import { Loader2, Rocket } from "lucide-react";
 
 import { DeviceBuildInstructions } from "@/components/dashboard/device-build-instructions";
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
@@ -340,7 +340,7 @@ export function MobileReleaseSheet({
                   onClick={() => setReleaseConfirmOpen(true)}
                   className={prepBlocked || prepUnknown ? "mt-1 bg-muted text-muted-foreground" : "mt-1"}
                 >
-                  <Rocket className={isTriggeringRelease ? "animate-pulse" : undefined} />
+                  {isTriggeringRelease ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Rocket />}
                   {isTriggeringRelease
                     ? "起動中..."
                     : prepUnknown

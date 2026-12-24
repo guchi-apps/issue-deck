@@ -263,8 +263,8 @@ describe("PullRequestList", () => {
     });
 
     const rows = screen.getAllByRole("listitem");
-    expect(rows[0].className).not.toContain("border-l-primary");
-    expect(rows[1].className).toContain("border-l-primary");
+    expect(rows[0].classList.contains("bg-accent")).toBe(false);
+    expect(rows[1].classList.contains("bg-accent")).toBe(true);
   });
 
   // 選択の正はURLクエリで、その反映はトランジション（低優先度）で入るため、親から
@@ -277,8 +277,8 @@ describe("PullRequestList", () => {
     fireEvent.click(screen.getByRole("button", { name: /#43 PRのタイトル/ }));
 
     const rows = screen.getAllByRole("listitem");
-    expect(rows[0].className).not.toContain("border-l-primary");
-    expect(rows[1].className).toContain("border-l-primary");
+    expect(rows[0].classList.contains("bg-accent")).toBe(false);
+    expect(rows[1].classList.contains("bg-accent")).toBe(true);
   });
 });
 
@@ -314,7 +314,7 @@ describe("PullRequestList の更新（#1947）", () => {
   it("ヘッダーに「更新」ボタンを出さない", () => {
     renderList([makePullRequest()]);
 
-    expect(screen.queryByRole("button", { name: "更新" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "再読み込み" })).toBeNull();
   });
 
   it("一覧を先頭から下へ引っ張ると更新が走る", async () => {

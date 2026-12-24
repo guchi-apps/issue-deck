@@ -146,8 +146,7 @@ export function FineGrainedTokensSection({
       {mutationError && <p className="text-sm text-destructive">{mutationError}</p>}
 
       <p className="text-xs text-muted-foreground">
-        GitHubのFine-grained PAT（例: WORKFLOW_PAT）は有効期限をアプリから自動取得できないため、
-        GitHub側のPAT設定画面で確認した有効期限をここに登録してください。全リポジトリ共通の設定です。
+        有効期限は自動取得できません。GitHubのPAT設定画面で確認した日付を登録してください（例: WORKFLOW_PAT、全リポジトリ共通）。
       </p>
     </div>
   );

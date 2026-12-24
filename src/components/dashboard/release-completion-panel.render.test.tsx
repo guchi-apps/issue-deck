@@ -78,8 +78,8 @@ describe("ReleaseCompletionPanel（#4480）", () => {
     await waitFor(() => expect(screen.getByTestId("release-completion-run")).toBeTruthy());
     const current = screen.getByText("修正後のチェック中", { selector: "li" });
     expect(current.getAttribute("aria-current")).toBe("step");
-    expect(screen.getByText(/世代 2 ・/)).toBeTruthy();
-    expect(screen.queryByText(/世代 2\/3/)).toBeNull();
+    expect(screen.getByText(/2回目の修正/)).toBeTruthy();
+    expect(screen.queryByText(/2\/3回目の修正/)).toBeNull();
     expect(screen.getByText(/費用 \$8\.40 \/ \$30/)).toBeTruthy();
     expect(screen.getByTestId("release-completion-note").textContent).toContain("操作は不要です");
     expect(screen.getByRole("button", { name: "停止" })).toBeTruthy();
@@ -108,10 +108,10 @@ describe("ReleaseCompletionPanel（#4480）", () => {
     const button = await screen.findByRole("button", { name: "修正を自動で続ける" });
     fireEvent.click(button);
     expect(await screen.findByTestId("release-completion-dialog")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "開始する" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "自動対応を開始する" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText(/本番反映・稼働確認まで/) as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByLabelText(/チェック通過まで/));
-    fireEvent.click(screen.getByRole("button", { name: "開始する" }));
+    fireEvent.click(screen.getByRole("button", { name: "自動対応を開始する" }));
     const isPost = (call: unknown) => ((call as unknown[])[1] as RequestInit | undefined)?.method === "POST";
     await waitFor(() => expect(fetchMock.mock.calls.some(isPost)).toBe(true));
     const post = fetchMock.mock.calls.find(isPost) as unknown as [string, RequestInit];
@@ -124,7 +124,7 @@ describe("ReleaseCompletionPanel（#4480）", () => {
     fireEvent.click(await screen.findByRole("button", { name: "修正を自動で続ける" }));
     expect(await screen.findByTestId("release-completion-rc-publish")).toBeTruthy();
     expect(screen.queryByLabelText(/本番反映・稼働確認まで/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "開始する" }));
+    fireEvent.click(screen.getByRole("button", { name: "自動対応を開始する" }));
     const isPost = (call: unknown) => ((call as unknown[])[1] as RequestInit | undefined)?.method === "POST";
     await waitFor(() => expect(fetchMock.mock.calls.some(isPost)).toBe(true));
     const post = fetchMock.mock.calls.find(isPost) as unknown as [string, RequestInit];

@@ -505,7 +505,7 @@ describe("DispatchQueueButton のホスト表示", () => {
   it("GitHub Actionsの無人実行はここに出ないことを但し書きで出す", () => {
     openWithHost(makeHost(), []);
 
-    expect(screen.getByText(/GitHub Actionsでの無人実行はここには出ません/)).toBeTruthy();
+    expect(screen.getByText(/GitHub Actionsの無人実行は、ここには出ません/)).toBeTruthy();
   });
 });
 
@@ -575,7 +575,7 @@ describe("DispatchQueueButton の更新インジケーター（#1773）", () => 
   it("いつ時点の内容かと、次に取りに行く間隔を出す", async () => {
     await openQueue([makeJob()]);
 
-    expect(screen.getByText("12秒前に更新・20秒間隔")).toBeDefined();
+    expect(screen.getByText("12秒前に更新（20秒間隔）")).toBeDefined();
   });
 
   it("押すと次の自動更新を待たずに取り直す", async () => {

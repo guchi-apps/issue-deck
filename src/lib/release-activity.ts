@@ -121,7 +121,7 @@ export function describeReleaseActivity(counts: ReleaseActivityCounts | null): s
     counts.failed > 0 ? `失敗${counts.failed}件` : null,
   ]
     .filter((part) => part !== null)
-    .join("・");
+    .join("、");
 
   return `${FLOW_NAV_TITLE}（リリース・デプロイが未完了のプロジェクト${counts.total}件: ${breakdown}）`;
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
+import { useUrlTab } from "@/hooks/use-url-tab";
+import { DETAIL_TABS, type DetailTab } from "@/lib/detail-tab";
 import { isMergeCheckRunning } from "@/lib/check-user-attention";
 import { isReleaseCandidateHeadRef } from "@/lib/release-branch";
 import { CheckCircle2, ExternalLink, MessageSquareText, RefreshCw, Wrench } from "lucide-react";
@@ -110,10 +112,9 @@ type PullRequestDetailProps = {
   style?: CSSProperties;
   /** スマホのボトムナビと最後の項目が重ならないよう末尾に余白を入れる */
   footerSpacing?: boolean;
+  /** 開いているタブを持つURLクエリ名。重ね表示は下の詳細と分ける（#6485） */
+  tabParam?: string;
 };
-
-/** 詳細のタブ（#4427）。概要＝本文と補足、指摘＝CI・レビューの根拠、変更ファイル、活動＝コメント */
-type DetailTab = "overview" | "findings" | "files" | "activity";
 
 const DETAIL_TAB_LABEL: Record<DetailTab, string> = {
   overview: "概要",
@@ -215,6 +216,7 @@ export function PullRequestDetail({
   className,
   style,
   footerSpacing = false,
+  tabParam = "prtab",
 }: PullRequestDetailProps) {
   // 本番へ届いたか（#1814）。マージ済みのPRでだけ取りに行く。ヘッダーの「更新」でも
   // 取り直したいので、詳細の取得時刻をキーに渡す。スマホのPR詳細画面もこの部品を使うため、
@@ -235,8 +237,8 @@ export function PullRequestDetail({
   const [reviewDetailPullRequestId, setReviewDetailPullRequestId] = useState<string | null>(null);
   // 自動修復の系列の状態（#5493）。停止したら「Issueのセッションで直す」を主ボタンへ上げる
   const [repairLoopStatus, setRepairLoopStatus] = useState<"dispatching" | "running" | "completed" | "stopped" | null>(null);
-  // 開いているタブ。**PRのidで持つ**（切り替えたら概要へ戻す。前のPRのタブを引き継がない）
-  const [tabState, setTabState] = useState<{ pullRequestId: string; tab: DetailTab } | null>(null);
+  // 開いているタブはURLに持つ（#6485）。別のPRを開くと`useHistoryNavigation`が落とすので概要へ戻る
+  const [activeTab, selectTab] = useUrlTab<DetailTab>(tabParam, DETAIL_TABS, "overview");
 
   // 画面内のリンクから一覧に無いPRを開いた場合、ヘッダーの材料（summary）が届くまで
   // 選択中PRはnullのまま。「PRを選ぶと〜」ではなく読み込み中・失敗として見せる（#1260）。
@@ -370,8 +372,6 @@ export function PullRequestDetail({
     currentDetail?.stopCause && shouldResolveStopCause(pullRequest) ? (
       <PullRequestStopCauseNotice stopCause={currentDetail.stopCause} repositoryFullName={pullRequest.repositoryFullName} />
     ) : null;
-  const activeTab: DetailTab = tabState?.pullRequestId === pullRequest.id ? tabState.tab : "overview";
-  const selectTab = (tab: DetailTab) => setTabState({ pullRequestId: pullRequest.id, tab });
   const isDevelopOpen = pullRequest.baseRef === "develop" && pullRequest.state === "open" && !pullRequest.merged;
   // 通常PR（リリースPR・バージョンバンプPRを除く）の開いたPRにだけ、最新baseの取り込みとCI再実行を出す（#4626）
   const canUpdateBranch =
@@ -425,11 +425,12 @@ export function PullRequestDetail({
           onClick={onRefresh}
         >
           <RefreshCw className={cn("size-3.5", isLoading && "animate-spin")} />
-          更新
+          再読み込み
         </Button>
         {onClosed && onUpdated && (
           <PullRequestActionsMenu
             pullRequest={pullRequest}
+            tab={activeTab}
             body={currentDetail?.body ?? null}
             issueSuggestions={issueSuggestions}
             onUpdated={() => {
@@ -708,7 +709,8 @@ export function PullRequestDetail({
               <span>
                 <span className="text-green-600">+{currentDetail.additions}</span>{" "}
                 <span className="text-destructive">-{currentDetail.deletions}</span>
-                {` ・ ${currentDetail.changedFiles}ファイル ・ ${currentDetail.commits}コミット`}
+                <span className="ml-3">{currentDetail.changedFiles}ファイル</span>
+                <span className="ml-3">{currentDetail.commits}コミット</span>
               </span>
             )}
           </div>

@@ -497,7 +497,7 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
       }
       if (pr.reviewVerdict?.reviewKind === "changes-requested") items.pullRequests.push(prItem(pr, "fix-waiting", "自動レビューが要修正と判定"));
       if (!publish && pr.ciState === "failure") items.pullRequests.push(prItem(pr, "ci-failed", "CIが失敗しています"));
-      if (pr.mergeable === false) items.pullRequests.push(prItem(pr, "conflict", "baseブランチとコンフリクトしています"));
+      if (pr.mergeable === false) items.pullRequests.push(prItem(pr, "conflict", "マージ先ブランチとコンフリクトしています"));
       if ((!publish && pr.ciState === "unknown") || pr.mergeable === null) items.pullRequests.push(prItem(pr, "unknown", "CI状態またはコンフリクト有無が未取得です"));
     }
     for (const pr of open.filter((p) => p.draft)) items.pullRequests.push(prItem(pr, "draft", "draftのPR"));

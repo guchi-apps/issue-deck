@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { AppWindow } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,7 +29,7 @@ import { AutoPublishSettingsField } from "@/components/dashboard/settings/auto-p
 import { PlanReviewAutoReflectField } from "@/components/dashboard/settings/plan-review-auto-reflect-field";
 import { CodeReviewRecommendField } from "@/components/dashboard/settings/code-review-recommend-field";
 import { ExecutionFlowOverview } from "@/components/dashboard/settings/execution-flow-overview";
-import { InfoHint } from "@/components/dashboard/settings/info-hint";
+import { InfoHint } from "@/components/ui/info-hint";
 import { useAppSettingsMutations } from "@/hooks/use-app-settings-mutations";
 import {
   AI_PROVIDER_INHERIT,
@@ -570,11 +570,11 @@ export function ExecutionSettingsSection({
         <SettingsCard
           id="app-ai-settings"
           step="2"
-          icon={Sparkles}
+          icon={AppWindow}
           iconClassName="bg-violet-500/15 text-violet-700 dark:text-violet-300"
           title="アプリ内AI"
           scope={<ScopeChip tone="violet">IssueDeckの画面の中</ScopeChip>}
-          description="要約・検索・原因診断など、画面の中で動くAIです。選んだモデルで実行先（IssueDeckサーバーのAnthropic API／DeskMiniのCodex CLI）が決まります。"
+          description="要約・検索・原因診断など、画面の中で動くAIです。選んだモデルで実行先（IssueDeckサーバーのAnthropic API、またはDeskMiniのCodex CLI）が決まります。"
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <SettingField
@@ -690,7 +690,7 @@ export function ExecutionSettingsSection({
 
       {mode === "automation" && <div id="plan-review-agent-link" className="flex flex-col gap-1.5 border-t pt-4 text-sm">
         <p className="text-muted-foreground">
-          計画レビューの担当AI・モデルは、AI・モデル設定でまとめて変更します。ここでは有効・無効や実行条件だけを設定します。
+          計画レビューの担当AI・モデルは、AI・モデル設定で変更します。
         </p>
         {onOpenPlanReviewSettings && (
           <Button type="button" variant="link" className="h-auto w-fit px-0 text-sm" onClick={onOpenPlanReviewSettings}>

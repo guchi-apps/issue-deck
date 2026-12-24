@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { ChevronDown, Loader2, Server } from "lucide-react";
 
 import { DispatchJobStatus } from "@/components/dashboard/dispatch-job-status";
@@ -167,10 +168,11 @@ export function StartLocalSessionButton({
   return (
     <>
       {!showStartButton ? null : onlyHost ? (
-        // disabledなボタン自体はマウスイベントを発火しないため、理由を読ませるには包む必要がある
+        // disabledなボタンは押せず理由を読めないので、横の情報アイコンで開く（#6485）
         rejectionMessage && !fullWidth ? (
-          <span className="inline-flex" title={rejectionMessage}>
+          <span className="inline-flex items-center gap-1" title={rejectionMessage}>
             {startButton}
+            <InfoHint label="開始できない理由">{rejectionMessage}</InfoHint>
           </span>
         ) : (
           startButton
@@ -274,7 +276,7 @@ function DispatchHostMenuItem({
     queued > 0 ? `待機 ${queued}` : null,
   ]
     .filter(Boolean)
-    .join("・");
+    .join("、");
 
   const description = rejection
     ? describeDispatchEnqueueRejection(rejection, {

@@ -2,7 +2,10 @@
 
 import {
   AlertTriangle,
+  Check,
   ChevronDown,
+  CircleDashed,
+  CircleSlash,
   ExternalLink,
   GitMerge,
   GitPullRequest,
@@ -95,14 +98,14 @@ export function KnowledgeBoardPanel({
           size="icon"
           className="size-7 shrink-0"
           onClick={onRefresh}
-          title="更新"
+          title="再読み込み"
         >
           {isLoading ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : (
             <RefreshCw className="size-3.5" />
           )}
-          <span className="sr-only">更新</span>
+          <span className="sr-only">再読み込み</span>
         </Button>
       </header>
 
@@ -213,7 +216,7 @@ export function KnowledgeBoardPanel({
                         <span className="font-mono">{group.date ?? "日時不明"}</span>
                         <span className="text-[11px] font-normal text-muted-foreground">
                           {group.sections.length}件
-                          {group.date === null && " · 入った日時を取れなかったため確認日の順"}
+                          {group.date === null && <span className="ml-3">入った日時を取れなかったため確認日の順</span>}
                         </span>
                       </h3>
                       <ul className="flex flex-col gap-1.5">
@@ -394,7 +397,7 @@ function describeKnowledgeCounts(items: PromotionKnowledgeItem[]): string {
     .map((kind) => [kind, items.filter((item) => item.kind === kind).length] as const)
     .filter(([, count]) => count > 0)
     .map(([kind, count]) => `${KNOWLEDGE_KIND_LABEL[kind]}${count}`)
-    .join("・");
+    .join("、");
 }
 
 /**
@@ -429,7 +432,7 @@ export function PromotionKnowledgeList({ changes }: { changes: PromotionKnowledg
         />
         マージされる知識
         <span className="font-mono text-[11px] font-normal text-muted-foreground">
-          {items.length > 0 ? `${items.length}件（${describeKnowledgeCounts(items)}）／` : ""}
+          {items.length > 0 ? <span className="mr-3">{`${items.length}件（${describeKnowledgeCounts(items)}）`}</span> : null}
           {changes.length}ファイル
         </span>
       </button>
@@ -652,16 +655,8 @@ function CandidateList({ data }: { data: KnowledgeBoardData }) {
 
 function CandidateRow({ candidate }: { candidate: KnowledgeCandidate }) {
   const repoName = candidate.repoFullName.split("/")[1] ?? candidate.repoFullName;
-  // 判定の状態は左端の帯で表す。承認だけ色を当て、却下には当てない（失敗ではないため）
-  const stripe =
-    candidate.verdict === "pending"
-      ? "border-l-blue-500"
-      : candidate.verdict === "approved"
-        ? "border-l-emerald-600"
-        : "border-l-border";
-
   return (
-    <li className={cn("border-b border-l-[3px] py-2.5 pl-2.5", stripe)}>
+    <li className="border-b py-2.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span
           aria-hidden
@@ -741,7 +736,8 @@ function CandidateRow({ candidate }: { candidate: KnowledgeCandidate }) {
 function VerdictPill({ candidate }: { candidate: KnowledgeCandidate }) {
   if (candidate.verdict === "pending") {
     return (
-      <span className="rounded-full border border-blue-300 bg-blue-50 px-1.5 text-[10px] font-bold text-blue-700 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300">
+      <span className="inline-flex items-center gap-0.5 rounded-full border border-blue-300 bg-blue-50 px-1.5 text-[10px] font-bold text-blue-700 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300">
+        <CircleDashed aria-hidden className="size-2.5" />
         未判定
       </span>
     );
@@ -750,7 +746,8 @@ function VerdictPill({ candidate }: { candidate: KnowledgeCandidate }) {
   // 内訳が取れなかった判定済み（書式崩れ）は、件数を出さず「判定済み」とだけ言う
   if (candidate.notes.length === 0) {
     return (
-      <span className="rounded-full border bg-muted px-1.5 text-[10px] font-bold text-muted-foreground">
+      <span className="inline-flex items-center gap-0.5 rounded-full border bg-muted px-1.5 text-[10px] font-bold text-muted-foreground">
+        <Check aria-hidden className="size-2.5" />
         判定済み
       </span>
     );
@@ -766,12 +763,13 @@ function VerdictPill({ candidate }: { candidate: KnowledgeCandidate }) {
   return (
     <span
       className={cn(
-        "rounded-full border px-1.5 text-[10px] font-bold",
+        "inline-flex items-center gap-0.5 rounded-full border px-1.5 text-[10px] font-bold",
         candidate.approvedCount > 0
           ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
           : "bg-muted text-muted-foreground",
       )}
     >
+      {candidate.approvedCount > 0 ? <Check aria-hidden className="size-2.5" /> : <CircleSlash aria-hidden className="size-2.5" />}
       {label}
     </span>
   );

@@ -236,7 +236,7 @@ export async function submitSecretInput(params: {
     hosts.filter((candidate) => candidate.secretProvisionCapable === true && isDispatchHostOnline(candidate.lastSeenAt, now)),
   )[0]?.name;
   if (!host) {
-    return reject(409, "秘密値を登録できるホスト（DeskMini）がオンラインではありません。pollerの更新が要るかもしれません。");
+    return reject(409, "秘密値を登録できるホスト（DeskMini）がオンラインではありません。常駐プログラムの更新が要るかもしれません。");
   }
 
   const encryptedValue = encryptSecret(params.value);

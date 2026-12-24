@@ -65,9 +65,9 @@ export function MobileIssuePropertiesSection({
       title="プロパティ"
       summary={
         <span className="truncate text-xs text-muted-foreground">
-          {progress && `進捗 ${progress.label} ・ `}
-          担当 {issue.assignee?.login ?? "未設定"}
-          {issue.labels.length > 0 && ` ・ ラベル ${issue.labels.length}`}
+          {progress && <span className="mr-3">進捗 {progress.label}</span>}
+          <span>担当 {issue.assignee?.login ?? "未設定"}</span>
+          {issue.labels.length > 0 && <span className="ml-3">ラベル {issue.labels.length}</span>}
         </span>
       }
     >

@@ -106,6 +106,7 @@ export function PullRequestDetailDialog({
           onDraftFixIssue={onDraftFixIssue}
           issueSuggestions={issueSuggestions}
           className="min-h-0"
+          tabParam="prmodaltab"
           headerLeading={
             <button
               type="button"

@@ -201,7 +201,7 @@ export function ReleaseAutoPublishCard({ candidate, repositoryFullName, verifica
         {view.steps.map((step) => (
           <span
             key={step.label}
-            className={cn("h-1.5 rounded-sm", BAR[step.state], view.mode === "running" && step.state === "current" && !isStalled(step) && "animate-pulse motion-reduce:animate-none")}
+            className={cn("h-1.5 rounded-sm", BAR[step.state])}
           />
         ))}
       </div>

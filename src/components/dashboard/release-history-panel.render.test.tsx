@@ -476,7 +476,7 @@ describe("ReleaseHistoryPanel の候補への導線（#4597）", () => {
       onOpenPullRequest,
     });
     fireEvent.click(screen.getByTestId("release-history-candidate-link"));
-    expect(screen.getByTestId("release-history-candidate-link").textContent).toContain("RC-3（revision 2）");
+    expect(screen.getByTestId("release-history-candidate-link").textContent).toContain("RC-3（更新2）");
     expect(onOpenPullRequest).toHaveBeenCalledWith("guchi-apps/issue-deck#4500");
   });
 

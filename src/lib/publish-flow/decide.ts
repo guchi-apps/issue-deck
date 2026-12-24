@@ -42,12 +42,12 @@ export function judgeCi(
   const targets = checks.filter((c) => !(options.beforeVersionBump && c.name === VERSION_TAG_CHECK_NAME));
   if (targets.length === 0) return waiting("ci", "CIの開始を待っています");
   const bad = targets.filter((c) => c.status === "completed" && !["success", "skipped", "neutral"].includes(c.conclusion ?? ""));
-  if (bad.length > 0) return failed("ci", `CIが失敗しています: ${[...new Set(bad.map((c) => c.name))].join("・")}`);
+  if (bad.length > 0) return failed("ci", `CIが失敗しています: ${[...new Set(bad.map((c) => c.name))].join("、")}`);
   if (targets.some((c) => c.status !== "completed")) return waiting("ci");
   // 現れたチェックだけを見ると、まだ作られていないチェックを成功と読み違える
   const unmet = options.unmetRequired?.filter((name) => !(options.beforeVersionBump && name === VERSION_TAG_CHECK_NAME));
   if (unmet === undefined) return waiting("ci", "必須チェックを確認できません");
-  return unmet.length > 0 ? waiting("ci", `必須チェックを待っています: ${unmet.join("・")}`) : passed("ci");
+  return unmet.length > 0 ? waiting("ci", `必須チェックを待っています: ${unmet.join("、")}`) : passed("ci");
 }
 
 /**

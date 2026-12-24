@@ -139,10 +139,10 @@ export function WorkflowRunProgressPanel({
         <span className="text-xs font-semibold">{title}</span>
         <span className="text-[11px] text-muted-foreground">
           {progress.workflowName ?? "GitHub Actions"}
-          {progress.runAttempt > 1 ? ` ・ ${progress.runAttempt}回目の試行` : ""}
-          {summary.jobCount > 0
-            ? ` ・ ${summary.jobCount}件中 ${summary.doneJobCount}件が完了`
-            : ""}
+          {progress.runAttempt > 1 ? <span className="ml-3">{progress.runAttempt}回目の試行</span> : null}
+          {summary.jobCount > 0 ? (
+            <span className="ml-3">{`${summary.jobCount}件中 ${summary.doneJobCount}件が完了`}</span>
+          ) : null}
         </span>
         <span className="flex-1" />
         {progress.htmlUrl && (

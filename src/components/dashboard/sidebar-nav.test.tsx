@@ -269,7 +269,7 @@ describe("SidebarNav", () => {
     });
 
     const title = screen.getByText("PR：マージ待ち").closest("button")?.getAttribute("title") ?? "";
-    expect(title).toContain("2件: 要操作1件・自動マージ待ち1件");
+    expect(title).toContain("2件: 要操作1件、自動マージ待ち1件");
   });
 
   // 行全体をamberで塗ると選択中の行と紛らわしく、ラベル文字の色も他のビューと揃わない（#1443）。
@@ -385,7 +385,7 @@ describe("SidebarNav", () => {
       "Issue：実行中",
       "PR：検証中",
       "PR：マージ待ち",
-      "PR：本番リリース",
+      "PR：本番公開",
       "Issue：本番反映待ち",
       "Issue：公開済み・残作業",
       "公開",
@@ -518,7 +518,7 @@ describe("SidebarNavの「ブランチ」行（#2167）", () => {
     expect(branchNavItem().textContent).toContain("3");
     expect(branchNavItem().querySelector("span:last-child")?.className).toContain("bg-amber-500");
     expect(branchNavItem().getAttribute("title")).toContain(
-      "手が要るもの: 承認・判断・マージ待ち2件・デプロイ失敗1件",
+      "手が要るもの: 承認・判断・マージ待ち2件、デプロイ失敗1件",
     );
   });
 

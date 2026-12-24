@@ -23,8 +23,8 @@ import {
 export type FinalizeStatus = "requested" | "applied" | "failed" | "expired" | "superseded";
 
 export const FINALIZE_STATUS_LABEL: Record<FinalizeStatus, string> = {
-  requested: "バンプ中",
-  applied: "バンプ済み",
+  requested: "版番号を更新中",
+  applied: "版番号更新済み",
   failed: "失敗",
   expired: "期限切れ",
   superseded: "置き換え済み",
@@ -239,14 +239,14 @@ export type InheritanceDecision = {
 };
 
 export const INHERITANCE_REASON_LABEL = {
-  not_passed_before: "バンプ前の結果が合格ではないため引き継げません",
-  main_advanced: "バンプ前の検証以降にmainが進んだため、再検証します",
-  unverified_scope: "バンプ前の結果に未確認の範囲があるため、再検証します",
+  not_passed_before: "版番号更新前の結果が合格ではないため引き継げません",
+  main_advanced: "版番号更新前の検証以降にmainが進んだため、再検証します",
+  unverified_scope: "版番号更新前の結果に未確認の範囲があるため、再検証します",
   beyond_version: "版・更新履歴以外のファイルが変わったため、再検証します",
   ios_files_changed: "iOSの設定・依存関係が変わったため、iOS検証を再実行します",
-  ios_final_required: "このリポジトリはiOS検証が必要なため、バンプ後のheadで最終検証を再実行します",
-  version_and_changelog_only: "バンプで変わったのは版と更新履歴だけのため、バンプ前の合格を引き継ぎます",
-  version_lines_only: "バンプで変わったのは版・更新履歴とiOS設定の版番号行だけのため、バンプ前の合格を引き継ぎます",
+  ios_final_required: "このリポジトリはiOS検証が必要なため、版番号更新後の内容で最終検証を再実行します",
+  version_and_changelog_only: "版番号の更新で変わったのは版と更新履歴だけのため、版番号更新前の合格を引き継ぎます",
+  version_lines_only: "版番号の更新で変わったのは版・更新履歴とiOS設定の版番号行だけのため、版番号更新前の合格を引き継ぎます",
 } as const;
 
 /**
@@ -502,7 +502,7 @@ export function decideFinalizeReport(input: {
     return { action: "wait", reason: "候補ブランチがまだ更新されていません" };
   }
   if (!observation.fastForward) {
-    return { action: "fail", reason: "候補ブランチがバンプ前のheadから早送りになっていません（履歴の書き換え・巻き戻し）" };
+    return { action: "fail", reason: "候補ブランチが版番号更新前の内容から早送りになっていません（履歴の書き換え・巻き戻し）" };
   }
   if (input.expectedVersion === null) return { action: "fail", reason: "版を確定できませんでした（上げ幅の報告がありません）" };
   const versionLinesOnly = new Set(
@@ -539,10 +539,10 @@ export type FinalizeReadiness =
   | { ready: false; reason: "ci_pending" | "ci_failed" | "ci_unknown" | "required_reverify" | "draft" };
 
 export const FINALIZE_READINESS_LABEL: Record<Exclude<FinalizeReadiness, { ready: true }>["reason"], string> = {
-  ci_pending: "バンプ後の最終CI・ビルドを実行中です",
-  ci_failed: "バンプ後の最終CI・ビルドが失敗しています",
-  ci_unknown: "バンプ後の最終CI・ビルドの結果を取得できません",
-  required_reverify: "バンプ後の再検証が完了していません",
+  ci_pending: "版番号更新後の最終CI・ビルドを実行中です",
+  ci_failed: "版番号更新後の最終CI・ビルドが失敗しています",
+  ci_unknown: "版番号更新後の最終CI・ビルドの結果を取得できません",
+  required_reverify: "版番号更新後の再検証が完了していません",
   draft: "候補PRがまだdraftです",
 };
 
@@ -576,7 +576,7 @@ export function decideMergedCandidate(input: {
   const pre = "最終検証の完了前に候補PRがマージされました";
   if (!input.headMatches) return { action: "hold", reason: "公開準備で記録した最終headと異なる内容がマージされたため、本番反映の追跡へ進めません" };
   if (input.reverifyStates.includes("failed") || (!input.readiness.ready && input.readiness.reason === "ci_failed")) {
-    return { action: "hold", reason: "バンプ後の最終検証が失敗した内容がマージされたため、本番反映の追跡へ進めません。CI・検証をやり直して合格すれば進みます" };
+    return { action: "hold", reason: "版番号更新後の最終検証が失敗した内容がマージされたため、本番反映の追跡へ進めません。CI・検証をやり直して合格すれば進みます" };
   }
   // 実行中・順番待ちの検証と実行中のCIだけは、待てば結果が出る
   const settling = input.reverifyStates.every((s) => s === "running" || s === "waiting");
@@ -635,7 +635,7 @@ export function describeReverifyItems(
         return { kind: view.kind, label, state: "running", reason: `${label}: ${describeReviewStageLabel(reviewStage)}` };
       }
       if (reviewStage.kind === "needs_check" && reviewStage.autoReevaluated && view.state === "needs_check") {
-        const items = reviewStage.items.map((item) => REVIEW_OPEN_ITEM_LABEL[item]).join("・");
+        const items = reviewStage.items.map((item) => REVIEW_OPEN_ITEM_LABEL[item]).join("、");
         return {
           kind: view.kind,
           label,

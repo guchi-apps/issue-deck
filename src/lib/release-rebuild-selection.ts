@@ -64,7 +64,7 @@ export const REBUILD_PR_PROBLEM_LABEL: Record<RebuildPullRequestProblem, string>
   not_found: "PRが見つかりません",
   not_merged: "developへ未マージです。developへのレビュー・マージ（従来どおりの自動レビュー）が済むと選べます",
   not_develop: "develop向けのPRではありません",
-  release_branch: "バンプPR・リリースPRは選べません",
+  release_branch: "版番号更新PR・リリースPRは選べません",
   already_included: "元の候補に既に含まれています",
   sha_changed: "選んだ後にPRのマージコミットが変わりました。選び直してください",
   lookup_failed: "GitHubからPRの状態を取得できませんでした。時間をおいて開き直してください（取り込み済みとは判定していません）",

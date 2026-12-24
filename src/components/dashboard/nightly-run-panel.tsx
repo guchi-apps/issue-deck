@@ -4,6 +4,7 @@ import { CalendarClock, Hourglass, Loader2, RefreshCw, Timer, X } from "lucide-r
 import { useMemo, type ReactNode } from "react";
 
 import { DEFAULT_AGENT_ID } from "@/lib/agents/registry";
+import { InfoHint } from "@/components/ui/info-hint";
 import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
 import { BarHandle } from "@/components/dashboard/quota-ruler";
 import { Button } from "@/components/ui/button";
@@ -105,13 +106,13 @@ export function NightlyRunPanel({
             積んだIssueは、窓が開いた時点でDeskMiniの巡回が順に起動します
           </p>
         </div>
-        <Button variant="outline" size="icon" className="size-7" onClick={onRefresh} title="更新">
+        <Button variant="outline" size="icon" className="size-7" onClick={onRefresh} title="再読み込み">
           {isLoading ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : (
             <RefreshCw className="size-3.5" />
           )}
-          <span className="sr-only">更新</span>
+          <span className="sr-only">再読み込み</span>
         </Button>
       </header>
 
@@ -204,14 +205,17 @@ export function NightlyRunPanel({
             }
             hint={
               !compact && (
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                  起動の条件
+                  <InfoHint label="起動の条件">
                   5時間枠の残りが{state.nextWindow.settings.leadMinutes}
                   分を切ってから、1件ずつ起動します。残りが下限を下回っている枠があるあいだは見送ります。セッションは枠のリセットをまたいで走るので、
                   <strong className="font-semibold text-foreground">
                     次の5時間枠のカウントがその時点から始まります
                   </strong>
                   。枠が動いていないときは待たずに起動します（起動そのものが枠の開始になるため）。
-                </p>
+                  </InfoHint>
+                </div>
               )
             }
             emptyText="予定はありません。Issue詳細の「実装を開始」で実行先に「次の5時間枠」を選ぶと、ここに並びます。"
@@ -271,7 +275,7 @@ function ClaudeWindowMeter({
         : live.resetsAt
           ? `${formatTimeOfDay(live.resetsAt)}にリセット${countdown ? `（${countdown}）` : ""}`
           : "") +
-      (live.opensAt && live.phase === "waiting" ? ` ・ ${formatTimeOfDay(live.opensAt)}から起動` : "")
+      (live.opensAt && live.phase === "waiting" ? `、${formatTimeOfDay(live.opensAt)}から起動` : "")
     : "";
   const weeklyText = live?.weeklyResetsAt
     ? `${formatMonthDay(live.weeklyResetsAt)} ${formatTimeOfDay(live.weeklyResetsAt)}にリセット`
@@ -309,12 +313,11 @@ function ClaudeWindowMeter({
       />
       <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         <span
-          /* design-ok: 下限（しきい値）の境界線の凡例。バー側の境界線と同じ形で位置を示す */
-          className="inline-block h-2 w-3.5 shrink-0 border-l-2 border-amber-500"
+          className="inline-block h-2 w-3.5 shrink-0"
           style={FLOOR_ZONE_STYLE}
           aria-hidden
         />
-        黄色いつまみを左右にドラッグして下限を決めます。斜線は下限を下回る範囲で、ここに入っている間は起動しません
+        斜線の範囲に入っている間は起動しません
       </p>
       <LaunchTimingRow
         leadMinutes={settings.leadMinutes}
@@ -382,6 +385,7 @@ function CodexWeeklyMeter({
 
 /** 下限を下回る範囲（バーの右端から`floorPercent`ぶん）の斜線 */
 const FLOOR_ZONE_STYLE = {
+  // design-ok: 下限を下回る範囲を塗り分ける斜線（グラフの塗り分け）
   backgroundImage:
     "repeating-linear-gradient(135deg, rgb(245 158 11 / 0.3) 0 3px, transparent 3px 6px)",
 } as const;
@@ -426,8 +430,7 @@ function QuotaMeterRow({
           />
           {floorPercent > 0 && (
             <div
-              /* design-ok: 下限（しきい値）の位置を示す境界線。外すと下限の位置が読めない */
-              className="absolute inset-y-0 right-0 border-l-2 border-amber-500"
+              className="absolute inset-y-0 right-0"
               style={{ ...FLOOR_ZONE_STYLE, width: `${floorPercent}%` }}
               aria-hidden
             />
@@ -494,13 +497,11 @@ function LaunchTimingRow({
         <p className="text-[11px] text-muted-foreground">
           {formatTimeOfDay(timeline.launchAtIso)}に起動
           {resetsAt && `（${formatTimeOfDay(resetsAt)}にリセット）`}
-          {timeline.nowPercent !== null && " ・ 灰色は経過した時間"}
-          。青いつまみを左へ動かすほど早く起動します
+          {timeline.nowPercent !== null && "。灰色は経過した時間"}
         </p>
       ) : (
         <p className="text-[11px] text-muted-foreground">
-          青いつまみを左右にドラッグして決めます。動いている枠が無いときは待たずに起動し、動いている枠があるときは、
-          リセットの{leadMinutes}分前から1件ずつ起動します
+          枠が動いているときは、リセットの{leadMinutes}分前から1件ずつ起動します
         </p>
       )}
     </div>
@@ -551,10 +552,13 @@ function BulkModelSettings({
         </SelectContent>
       </Select>
       {!compact && (
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
+        <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+          このモデルが使われる場面
+          <InfoHint label="このモデルが使われる場面">
           Issue一覧の「まとめて予約」を開いたときに最初から選ばれるモデルです。予約のたびにバーで変えられます。
           Codexを選ぶと、Codexを使えるDeskMiniのあるリポジトリだけ選べます。
-        </p>
+          </InfoHint>
+        </div>
       )}
     </div>
   );
@@ -650,13 +654,16 @@ function KeepAliveSection({
       )}
 
       {!compact && (
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
+        <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+          枠を開けておく効果
+          <InfoHint label="枠を開けておく効果">
           5時間枠は最初のリクエストで始まります。作業の前に枠を開けておくと、上限に当たっても
           <strong className="font-semibold text-foreground">リセットまでの待ちが短く</strong>
           なります。
           <strong className="font-semibold text-foreground">週間枠の総量は増えません</strong>
           。送るのは1トークンのリクエストで、消費は「AI使用量」の「プラン枠の取得」に計上されます。
-        </p>
+          </InfoHint>
+        </div>
       )}
     </section>
   );
@@ -702,7 +709,7 @@ function ScheduleSection({
           {icon}
           {title}
           <span className="ml-1 text-xs font-normal text-muted-foreground">
-            {queued.length}件・積んだ順に起動
+            {queued.length}件（積んだ順に起動）
           </span>
           {badge}
         </h3>

@@ -233,7 +233,7 @@ export async function preparePublishApproval(input: {
 }): Promise<PreparedApproval> {
   const run = await db.releaseCompletionRun.findUnique({ where: { activeKey: input.repositoryFullName } });
   if (run && run.candidatePrNumber !== input.contract.prNumber) {
-    return { kind: "conflict", error: "run_active", message: `このリポジトリでは別のリリース候補（#${run.candidatePrNumber}）の完了系列が進行中です` };
+    return { kind: "conflict", error: "run_active", message: `このリポジトリでは別のリリース候補（#${run.candidatePrNumber}）の自動公開が進行中です` };
   }
   const existing = await db.releasePublishApproval.findUnique({ where: { activeKey: input.candidateId } });
   if (existing && existing.status === "active" && existing.expiresAt.getTime() > input.now.getTime()) {
@@ -333,7 +333,7 @@ export async function ensurePublishApprovalRun(ctx: Ctx, approvalId: string, now
   const existing = await db.releaseCompletionRun.findUnique({ where: { activeKey: repositoryFullName } });
   if (existing) {
     if (existing.candidatePrNumber !== approval.prNumber) {
-      return { ok: false, error: "run_active", message: `このリポジトリでは別のリリース候補（#${existing.candidatePrNumber}）の完了系列が進行中です` };
+      return { ok: false, error: "run_active", message: `このリポジトリでは別のリリース候補（#${existing.candidatePrNumber}）の自動公開が進行中です` };
     }
     // 同じ候補の復旧系列（「修正を自動で続ける」）が進行中なら、それに承認を紐付けて本番まで進める
     const attached = await db.$transaction(async (tx) => {
@@ -347,7 +347,7 @@ export async function ensurePublishApprovalRun(ctx: Ctx, approvalId: string, now
       return "attached" as const;
     });
     if (attached === "approval_not_active") return { ok: false, error: "approval_not_active", message: "公開承認が有効ではありません" };
-    if (attached === "run_changed") return { ok: false, error: "run_active", message: "完了系列の状態が変わりました。もう一度お試しください" };
+    if (attached === "run_changed") return { ok: false, error: "run_active", message: "自動公開の状態が変わりました。もう一度お試しください" };
     return { ok: true, runId: existing.id, created: false };
   }
 
@@ -372,7 +372,7 @@ export async function ensurePublishApprovalRun(ctx: Ctx, approvalId: string, now
           candidatePrNumbers: [approval.prNumber],
           costLimitUsd: RELEASE_COMPLETION_COST_LIMIT_USD,
           publishApprovalId: approval.id,
-          note: "公開承認済み。正式バンプと最終検証を待っています",
+          note: "公開承認済み。版番号の更新と最終検証を待っています",
         },
       });
       await tx.releasePublishApproval.updateMany({ where: { id: approval.id }, data: { completionRunId: created.id } });
@@ -382,7 +382,7 @@ export async function ensurePublishApprovalRun(ctx: Ctx, approvalId: string, now
     return { ok: true, runId: run.id, created: true };
   } catch (error) {
     if (!isUniqueConstraintError(error)) throw error;
-    return { ok: false, error: "run_active", message: "同じリポジトリで完了系列が同時に開始されました。状態を取り直してください" };
+    return { ok: false, error: "run_active", message: "同じリポジトリで自動公開が同時に開始されました。状態を取り直してください" };
   }
 }
 

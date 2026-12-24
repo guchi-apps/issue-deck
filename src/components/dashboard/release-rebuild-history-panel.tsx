@@ -168,7 +168,7 @@ function EpisodeItem({
           )}
           {episode.excludedPrs.length > 0 && (
             <p className="break-words">
-              <span className="font-medium">今回は含めない</span>（developへはマージ済みですが、この本番リリースには入りません）:{" "}
+              <span className="font-medium">今回は含めない</span>（developへはマージ済みですが、この本番公開には入りません）:{" "}
               {episode.excludedPrs.map((n) => (
                 <span key={n} className="mr-1">
                   <PrLink repositoryFullName={repositoryFullName} number={n} />
@@ -182,10 +182,10 @@ function EpisodeItem({
                 <span className="text-muted-foreground">{formatMonthDayTime(event.createdAt)}</span>{" "}
                 <span className="font-medium">{REBUILD_EVENT_LABEL[event.kind]}</span>
                 <span className="text-muted-foreground">
-                  {" "}
-                  · {describeRebuildActor(event)} · {REBUILD_TRIGGER_LABEL[event.trigger]}
+                  <span className="ml-3">{describeRebuildActor(event)}</span>
+                  <span className="ml-3">{REBUILD_TRIGGER_LABEL[event.trigger]}</span>
                 </span>
-                {event.payload.approvalEventId && <span className="text-muted-foreground"> · 承認に基づく</span>}
+                {event.payload.approvalEventId && <span className="text-muted-foreground"><span className="ml-3">承認に基づく</span></span>}
                 {event.reason && <p className="text-muted-foreground">{event.reason}</p>}
               </li>
             ))}

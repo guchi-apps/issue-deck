@@ -191,7 +191,7 @@ export function cellsFromSummary(pullRequest: PullRequestSummary): {
   const freshness = resolveReviewVerdictFreshness({ reviewedSha: verdict?.reviewedSha, headSha: pullRequest.headSha });
   // どのコミットへの判定かは、新旧どちらの判定でも詳細に出す（#5210）
   const codeTarget = verdict?.reviewedSha
-    ? `このPRのAIレビュー（判定したコミット ${shortSha(verdict.reviewedSha)}・PRの先頭 ${shortSha(pullRequest.headSha)}）`
+    ? `このPRのAIレビュー（判定したコミット ${shortSha(verdict.reviewedSha)}、PRの先頭 ${shortSha(pullRequest.headSha)}）`
     : CODE_TARGET;
   let code: PerPullRequestCell;
   const stopped = pullRequest.mergeJudgement?.reviewStopped;

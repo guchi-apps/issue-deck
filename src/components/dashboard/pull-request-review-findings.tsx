@@ -81,7 +81,7 @@ export function PullRequestReviewFindings({
         )}
         <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
           {review
-            ? `PR #${pullRequestNumber} のレビューコメントから · ${formatRelativeDate(review.createdAt)}`
+            ? `PR #${pullRequestNumber} のレビューコメントから（${formatRelativeDate(review.createdAt)}）`
             : `PR #${pullRequestNumber}`}
         </span>
       </div>

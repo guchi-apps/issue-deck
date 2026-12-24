@@ -500,7 +500,7 @@ async function closeIfRecoveredElsewhere(series: SeriesRow, token: string): Prom
   if (series.issueNumber !== null) {
     await createComment(owner, repo, series.issueNumber, token, {
       body: [
-        "この系列の外で本番が復旧したことを確認したため、系列を閉じました。再デプロイは不要です。",
+        "この自動対応の外で本番が復旧したことを確認したため、自動対応を閉じました。再デプロイは不要です。",
         "",
         `- 稼働を確認した版: \`${proof.evidence.successorSha.slice(0, 7)}\`（失敗したコミット \`${series.failedSha.slice(0, 7)}\` を含みます）`,
         `- デプロイ: ${proof.evidence.deployRunUrl}`,
@@ -728,7 +728,7 @@ async function requeueAfterDeployFailure(
       .catch(() => null);
     await createComment(owner, repo, series.issueNumber, token, {
       body: [
-        `本番へ反映したデプロイが再実行も失敗しました。同じ復旧の系列で、原因を調べ直します（${series.releaseAttempts + 1}回目の戻り）。`,
+        `本番へ反映したデプロイが再実行も失敗しました。同じ復旧の自動対応で、原因を調べ直します（${series.releaseAttempts + 1}回目の戻り）。`,
         "",
         `- 失敗したデプロイ: ${run.htmlUrl}`,
         `- 失敗の署名: \`${failureKey}\``,
@@ -870,7 +870,7 @@ async function applyDecision(
         [
           `修正PR #${series.pullRequestNumber ?? "?"} がdevelopへマージされました。**本番（main）へはまだ出ていません。**`,
           "",
-          "この系列はmainへの自動反映を許可されていません（開始時の範囲: developまで）。",
+          "この自動対応はmainへの自動反映を許可されていません（開始時の範囲: developまで）。",
           "デプロイ失敗の帯の「既存の修正PRを選んで復旧」でこのPRだけをmainへ出すか、通常のリリースで反映してください。",
           ...(series.cause === "migration"
             ? [

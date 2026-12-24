@@ -14,6 +14,7 @@ import {
   Wrench,
 } from "lucide-react";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { FleetRepositoryRow } from "@/components/dashboard/fleet-repository-row";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -49,7 +50,7 @@ import { clientErrorMessage } from "@/lib/client-error-message";
 
 /** 参照しているタグ。同じタグに揃っていれば1つ、混在していれば全部を出す */
 function summarizeTags(status: Status): string {
-  return [...new Set(status.refs.map((ref) => shortWorkflowTag(ref.uses)))].join(" / ");
+  return [...new Set(status.refs.map((ref) => shortWorkflowTag(ref.uses)))].join("、");
 }
 
 /** 件数のチップ。0件のものは出さない（並ぶだけで読み取る手間が増える） */
@@ -185,7 +186,7 @@ function RepairRow({ status, running }: { status: Status; running: boolean }) {
       result={
         // 不足しているワークフロー名は3件つながると長い。折り返して全文を出す（#1952）
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 break-words text-muted-foreground">
-          <span>{labels.join(" / ")}</span>
+          <span>{labels.join("、")}</span>
           {status.repairPullRequest && (
             <a
               className="inline-flex items-center gap-0.5 underline underline-offset-2"
@@ -228,7 +229,7 @@ function SharedFileRow({ status, running }: { status: Status; running: boolean }
       }
       result={
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 break-words text-muted-foreground">
-          <span>{sharedFilePropagationWork(status).map(sharedFilePropagationLabel).join(" / ")}</span>
+          <span>{sharedFilePropagationWork(status).map(sharedFilePropagationLabel).join("、")}</span>
           {status.sharedFilePullRequest && (
             <a
               className="inline-flex items-center gap-0.5 underline underline-offset-2"
@@ -642,16 +643,16 @@ export function WorkflowTagStatusView({ tags }: { tags: WorkflowTagsState }) {
                 <>
                   <p className="text-[11px] text-muted-foreground">
                     次のファイルが {shortWorkflowTag(sourceAhead.tag)}{" "}
-                    から変わっています。各リポジトリはタグで固定した版を使うため、新しいタグを切って配るまで反映されません。
+                    から変わっています。
                   </p>
                   <ul className="flex flex-col gap-1.5 text-[11px] text-muted-foreground">
                     {sourceAhead.changedFiles.map((file) => {
                       const reason = sourceAhead.changeReasons?.find((item) => item.file === file);
                       return (
-                        <li key={file} className="border-l-2 pl-2">
+                        <li key={file} className="pl-3">
                           <code className="break-all">{file}</code>
                           {reason && (
-                            <ul className="mt-0.5 flex flex-col gap-0.5">
+                            <ul className="mt-0.5 flex flex-col gap-0.5 pl-3">
                               {reason.commits.map((commit, index) => (
                                 <li key={`${commit.number ?? "none"}-${index}`}>
                                   なぜ: {commit.title}
@@ -758,12 +759,15 @@ export function WorkflowTagStatusView({ tags }: { tags: WorkflowTagsState }) {
 
           {repairMessage && <p className="text-xs text-muted-foreground">{repairMessage}</p>}
 
-          <p className="text-xs text-muted-foreground">
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            配布のしかた
+            <InfoHint label="ワークフロー配布のしかた">
             画面の「コンフリクトを自動解消」「CI失敗を自動修正」は各リポジトリのワークフローを
             起動します。<strong>置かれていないリポジトリでは押しても起動しません。</strong>
             配布は各リポジトリへPRを作る形で行い、
             <strong>自動マージはしません</strong>（内容を確認してマージしてください）。
-          </p>
+            </InfoHint>
+          </div>
         </div>
       )}
 
@@ -835,14 +839,17 @@ export function WorkflowTagStatusView({ tags }: { tags: WorkflowTagsState }) {
 
           {sharedFileMessage && <p className="text-xs text-muted-foreground">{sharedFileMessage}</p>}
 
-          <p className="text-xs text-muted-foreground">
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            配布のしかた（上書き注意）
+            <InfoHint label="スクリプト配布のしかた">
             <code>.github/scripts/</code>へコピーして使っているスクリプトです。
             <strong>コピー運用のため、issue-deck側を直しても自動では行き渡りません。</strong>
             更新は各リポジトリへPRを作る形で行い、<strong>自動マージはしません</strong>
             （中身をそのまま上書きするため、
             <strong>配布先のコピーにしか無い記述は消えます</strong>
             。消える記述はPR本文に書き出されます）。
-          </p>
+            </InfoHint>
+          </div>
         </div>
       )}
 

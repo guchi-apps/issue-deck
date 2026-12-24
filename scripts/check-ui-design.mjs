@@ -10,6 +10,7 @@
 //   対象の既定は src/ 。ファイルかディレクトリを渡せる。
 //
 // 除外: 検出した行、またはその直前の行に`design-ok: <理由>`を書く。理由が空なら除外にならない。
+// ただし`side-border`（左右の色付き線）は例外なく禁止なので除外できない（#6486）。
 
 import fs from "node:fs";
 import path from "node:path";
@@ -25,14 +26,31 @@ const COLOR_BORDER = new RegExp(
 
 const EMOJI = /[\u{1F300}-\u{1FAFF}]|[\u2705\u274C\u274E\u26A0\u23F3\u2753\u2757\u2B50\u2728\u26A1\u2B55\u2B1B\u2B1C\u231B\u2614\u2615\u267B\u26D4]/u;
 
+/**
+ * 内側の影で描いた左右の線（`shadow-[inset_3px_0_0_0]`・`box-shadow: inset 3px 0 0 red`）。
+ * 横のずれが2px以上・縦のずれとぼかしが0のものだけ。1pxは区切り線なので見ない。
+ * 色は別のクラス（`shadow-emerald-600`）や`currentColor`で付くので、色の指定は条件にしない
+ */
+const INSET_SIDE_LINE =
+  /(?:\binset[_\s]+|\binset-shadow-\[)-?(?:[2-9]|[1-9]\d+)px[_\s]+0(?:px)?(?![\d.])(?![_\s]+(?:[1-9]|0?\.\d))/;
+
+/** コメントだけの行 */
+const COMMENT_LINE = /^\s*(?:\/\/|\*|\/\*|\{\/\*)/;
+
+/** Sparklesアイコンの使用箇所。import行は数えないので、要素と値として渡す形だけを見る */
+const SPARKLES_USE = /(?:<|(?:[=:?]|=>|\breturn)\s*\{?\s*)Sparkles(?:Icon)?\b/;
+
 /** 画面を描かないコード（JSXを含まない拡張子）。emoji-icon の対象から外す */
 const NON_UI_FILE = /\.(?:[cm]?ts|[cm]?js)$/;
 
 export const RULES = [
   {
     id: "side-border",
-    message: "カードの左端・右端だけの色付き帯。状態はドットか文字ラベルで示す",
-    test: (line) => /\bborder-[lr]-(?:[2-8]|\[\d+px\])\b/.test(line) && COLOR_BORDER.test(line),
+    message: "左端・右端の色付き線。状態はアイコンと文字、選択中は項目全体の背景で示す（design-okで除外できない）",
+    excludable: false,
+    test: (line) =>
+      (/\bborder-[lr]-(?:[2-8]|\[\d+px\])\b/.test(line) && COLOR_BORDER.test(line)) ||
+      (!COMMENT_LINE.test(line) && INSET_SIDE_LINE.test(line)),
   },
   {
     id: "gradient",
@@ -46,12 +64,23 @@ export const RULES = [
     // コメント行は見ない。✓ ✕ ★ → などのテキスト記号は含めず、絵文字として描かれるものだけを見る。
     // 画面を描くコード（.tsx/.jsx/.css/.html）だけが対象。.ts は GitHubコメント・Slack返信の文面や
     // コードが読む判定マーカーで、画面の見た目ではなく、絵文字を直すと機能が壊れる（#5507）
-    test: (line, file) => !NON_UI_FILE.test(file) && !/^\s*(?:\/\/|\*|\/\*|\{\/\*)/.test(line) && EMOJI.test(line),
+    test: (line, file) => !NON_UI_FILE.test(file) && !COMMENT_LINE.test(line) && EMOJI.test(line),
   },
   {
     id: "heavy-shadow",
     message: "影で重要度を演出していないか。影はメニュー・ダイアログなど浮き上がる要素だけに使う",
     test: (line) => /\bshadow-(?:lg|xl|2xl)\b/.test(line),
+  },
+  {
+    id: "sparkles-icon",
+    message: "Sparklesアイコン。操作の意味に合うアイコンにするか、文字だけにする",
+    test: (line) => !COMMENT_LINE.test(line) && SPARKLES_USE.test(line),
+  },
+  {
+    id: "uppercase",
+    message: "全大文字の表示。大文字小文字はそのまま出す",
+    // Tailwindのクラスと text-transform の値。toUpperCase() のような値の加工は見ない
+    test: (line) => !COMMENT_LINE.test(line) && /(?<![\w.-])uppercase(?![\w-])/.test(line),
   },
 ];
 
@@ -69,7 +98,8 @@ export function scanText(text, file = "<text>") {
   lines.forEach((line, i) => {
     for (const rule of RULES) {
       if (!rule.test(line, file)) continue;
-      const reason = exclusionReason(line) ?? (i > 0 ? exclusionReason(lines[i - 1]) : null);
+      const reason =
+        rule.excludable === false ? null : (exclusionReason(line) ?? (i > 0 ? exclusionReason(lines[i - 1]) : null));
       findings.push({
         file,
         line: i + 1,

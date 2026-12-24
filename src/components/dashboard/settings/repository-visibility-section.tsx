@@ -3,6 +3,7 @@
 import { Archive, ChevronDown, ChevronRight, CircleSlash, FolderGit2, Lock } from "lucide-react";
 import { useState } from "react";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { Button } from "@/components/ui/button";
 import { BRANCH_VIEW_MODE_LABELS, type BranchViewMode } from "@/lib/branch-view-visibility";
 import { getGithubAppInstallUrl } from "@/lib/github/install-url";
@@ -118,9 +119,9 @@ const BRANCH_VIEW_OPTIONS_NARROW: Option<BranchViewMode>[] = [
 function describeRepositorySettings(repository: ConnectedRepository): string {
   if (repository.hidden) return "全体から非表示（他の設定は保持しています）";
   const mode = repository.branchViewMode ?? "always";
-  return `全体に表示 ・ Issue作成: ${
+  return `全体に表示、Issue作成: ${
     repository.excludedFromIssueCreation ? "除外" : "候補"
-  } ・ ブランチ画面: ${BRANCH_VIEW_MODE_LABELS[mode]}`;
+  }、ブランチ画面: ${BRANCH_VIEW_MODE_LABELS[mode]}`;
 }
 
 function RepositoryBadges({ repository }: { repository: ConnectedRepository }) {
@@ -256,7 +257,9 @@ export function RepositoryVisibilitySection({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-xs text-muted-foreground">
+      <p className="flex items-center gap-1 text-xs text-muted-foreground">
+        表示設定が効く範囲
+        <InfoHint label="表示設定が効く範囲">
         <strong className="font-medium text-foreground">全体に表示</strong>
         を「非表示」にしたリポジトリは、左メニューのリポジトリ一覧・Issue一覧・各ビューの件数・
         Pull Request一覧・「ブランチ」画面・通知・Issue作成時のリポジトリ選択肢に出なくなります
@@ -266,6 +269,7 @@ export function RepositoryVisibilitySection({
         <strong className="font-medium text-foreground"> ブランチ画面</strong>
         は「ブランチ」画面の並びだけを変えます。他の画面・通知・件数は変わりません。
         全体に非表示のリポジトリでは、あとの2項目は使われませんが設定は残り、再表示すると元に戻ります。
+        </InfoHint>
       </p>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -273,7 +277,7 @@ export function RepositoryVisibilitySection({
           {summary.total}件中<span className="font-medium">{summary.visible}件</span>を表示中
           {branchHiddenCount > 0 && (
             <span className="text-xs text-muted-foreground">
-              {` ・ ブランチ画面で省く設定: ${branchHiddenCount}件`}
+              <span className="ml-3">ブランチ画面で省く設定: {branchHiddenCount}件</span>
             </span>
           )}
         </span>

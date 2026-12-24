@@ -95,7 +95,7 @@ describe("IosExtensionsPanel（#6014）", () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === "/api/issues")).toBe(true));
     const call = fetchMock.mock.calls.find(([url]) => url === "/api/issues")!;
     const body = JSON.parse(((call as unknown[])[1] as RequestInit).body as string);
-    expect(body.title).toBe("iOSウィジェット・ロック画面「サブスク枠」を削除する");
+    expect(body.title).toBe("iOSウィジェット、ロック画面「サブスク枠」を削除する");
   });
 
   it("取得失敗のリポジトリは初期から開き、エラーが見える（#6077）", async () => {

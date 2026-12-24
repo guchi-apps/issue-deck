@@ -189,7 +189,7 @@ describe("formatManualStepListCount", () => {
 
   // 左メニューは実行できる件数しか出さないため、その差はここで説明する
   it("実行できる件数を先に出し、前提待ちを添える", () => {
-    expect(formatManualStepListCount(issues, readiness)).toBe("1件・前提待ち1件");
+    expect(formatManualStepListCount(issues, readiness)).toBe("1件、前提待ち1件");
   });
 
   it("前提待ちが無ければ件数だけを出す", () => {
@@ -202,15 +202,15 @@ describe("formatManualStepListCount", () => {
 
   // #2398: 保留中は一覧から外してあるので、渡された件数をそのまま添える
   it("保留中があれば内訳に添える", () => {
-    expect(formatManualStepListCount([issues[0]], readiness, 2)).toBe("1件・保留中2件");
+    expect(formatManualStepListCount([issues[0]], readiness, 2)).toBe("1件、保留中2件");
   });
 
   it("前提待ちと保留中が両方あれば並べる", () => {
-    expect(formatManualStepListCount(issues, readiness, 1)).toBe("1件・前提待ち1件・保留中1件");
+    expect(formatManualStepListCount(issues, readiness, 1)).toBe("1件、前提待ち1件、保留中1件");
   });
 
   it("並ぶものが無くても、保留中があれば0件として出す（消えた理由を読めるように）", () => {
-    expect(formatManualStepListCount([], readiness, 2)).toBe("0件・保留中2件");
+    expect(formatManualStepListCount([], readiness, 2)).toBe("0件、保留中2件");
   });
 });
 

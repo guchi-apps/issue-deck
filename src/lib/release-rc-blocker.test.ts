@@ -21,7 +21,7 @@ describe("decideRcFixBlocker（#5864）", () => {
   it("内部確認の保留（RC-82の状態）は、理由と「系列を止める」を主操作にする", () => {
     const blocker = decide([held]);
     expect(blocker?.reason).toContain("内部確認が終わっていない");
-    expect(blocker?.reason).toContain("公開承認は、この修正系列が終わるか止まるまで出ません");
+    expect(blocker?.reason).toContain("公開承認は、この自動修正が終わるか止まるまで出ません");
     expect(blocker?.primary.label).toBe(STOP_FIX_SERIES_LABEL);
     expect(blocker?.others).toEqual([]);
   });

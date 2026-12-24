@@ -195,10 +195,10 @@ export function CodeReviewPanel({
           )}
           {job && (
             <p className="text-[11px] text-muted-foreground">
-              依頼 {formatMonthDayTime(job.createdAt)}
-              {job.startedAt && ` ・ 開始 ${formatMonthDayTime(job.startedAt)}`}
-              {` ・ 最終更新 ${formatMonthDayTime(job.finishedAt ?? job.heartbeatAt ?? job.startedAt ?? job.createdAt)}`}
-              {` ・ ${job.targetHost}`}
+              <span className="mr-3">依頼 {formatMonthDayTime(job.createdAt)}</span>
+              {job.startedAt && <span className="mr-3">開始 {formatMonthDayTime(job.startedAt)}</span>}
+              <span className="mr-3">最終更新 {formatMonthDayTime(job.finishedAt ?? job.heartbeatAt ?? job.startedAt ?? job.createdAt)}</span>
+              <span>{job.targetHost}</span>
             </p>
           )}
           {rerunError && <p className="text-[11px] text-destructive">{rerunError}</p>}

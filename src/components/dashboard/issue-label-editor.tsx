@@ -219,7 +219,7 @@ export function IssueLabelEditor({
               )}
               {hasChanges && (
                 <p className="mb-2 text-xs text-muted-foreground">
-                  追加 {added.length}件 ・ 外す {removed.length}件
+                  追加 {added.length}件<span className="ml-3">外す {removed.length}件</span>
                 </p>
               )}
               <div className="flex justify-end gap-2">

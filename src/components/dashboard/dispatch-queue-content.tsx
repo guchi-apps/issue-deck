@@ -325,7 +325,7 @@ export function DispatchQueueContent({
       */}
       <ModelDotLegend className="mt-3 border-t pt-2" />
       <p className="mt-2 text-[11px] text-muted-foreground">
-        このキューはDeskMiniのような常駐ホストの分だけです。GitHub Actionsでの無人実行はここには出ません。
+        GitHub Actionsの無人実行は、ここには出ません。
       </p>
 
       {dispatch.error && <p className="mt-2 text-xs text-destructive">{dispatch.error}</p>}
@@ -437,11 +437,11 @@ export function describeDispatchQueueTitle(
   return [
     describeDispatchSessionLoad(summary),
     describeDispatchQueueLoad(summary),
-    releaseCount > 0 ? `本番リリース ${releaseCount}` : null,
+    releaseCount > 0 ? `本番公開 ${releaseCount}` : null,
     summary.failed.length > 0 ? `失敗 ${summary.failed.length}` : null,
   ]
     .filter(Boolean)
-    .join("・");
+    .join("、");
 }
 
 function QueueSection({
@@ -558,14 +558,14 @@ function QueueSection({
                     status.tone === "error" && "text-destructive",
                   )}
                 >
-                  {job.repositoryFullName.split("/")[1]}・{/* 計画レビューは別のホストが引き取ることがある（#5722）。実際に動いた方を出す */}
+                  {job.repositoryFullName.split("/")[1]}<span className="mr-3" />{/* 計画レビューは別のホストが引き取ることがある（#5722）。実際に動いた方を出す */}
                   {formatDispatchHostName(
                     job.kind === "PLAN_REVIEW" ? planReviewRunningHost(job) : job.targetHost,
                   )}
                   ・
-                  {status.label}・{formatRelativeDate(job.createdAt)}
+                  {status.label}<span className="ml-3">{formatRelativeDate(job.createdAt)}</span>
                   {/* 計画レビューは誰が見ているかを文字でも出す（点の色だけでは判別しづらい。#5648） */}
-                  {job.kind === "PLAN_REVIEW" && `・${describePlanReviewAssignee(job)}`}
+                  {job.kind === "PLAN_REVIEW" && `（${describePlanReviewAssignee(job)}）`}
                 </span>
                 {/* 失敗理由はホバーではなく本文で出す（主な用途が外出先のスマホ） */}
                 {job.message && (
@@ -653,7 +653,7 @@ function ReassignButton({
           type="button"
           disabled={disabled || target.blockedReason !== null}
           aria-label={`#${job.issueNumber}のジョブを${target.label}へ移す`}
-          title={target.blockedReason ?? `${target.label}の順番待ちへ移します`}
+          title={`${target.label}の順番待ちへ移します`}
           className="mt-0.5 flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
           onClick={async () => {
             setError(null);
@@ -665,6 +665,14 @@ function ReassignButton({
           {target.label}へ移す
         </button>
       ))}
+      {options.targets.map(
+        (target) =>
+          target.blockedReason !== null && (
+            <span key={target.hostName} className="max-w-[12rem] text-right text-[11px] text-muted-foreground">
+              {target.label}: {target.blockedReason}
+            </span>
+          ),
+      )}
       {error && <span className="max-w-[12rem] text-right text-[11px] text-destructive">{error}</span>}
     </span>
   );

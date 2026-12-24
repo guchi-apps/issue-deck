@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoHint } from "@/components/ui/info-hint";
 import { useCallback, useEffect, useState } from "react";
 
 import type { ApiCreditPolicy } from "@/lib/claude/credit";
@@ -136,11 +137,14 @@ export function ApiCreditPolicySection({ nowMs }: { nowMs?: number } = {}) {
               </span>
             </div>
           )}
-          <p className="mt-2 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-1 text-[11px] text-muted-foreground mt-2">
+            「枠の進みで判断」の条件
+            <InfoHint label="「枠の進みで判断」の条件">
             「枠の進みで判断」は、使用率が時間の経過を超えた枠があるか、残りが5時間枠で
             {API_CREDIT_LOW_REMAINING_PERCENT["5h"]}%以下・週間枠で{API_CREDIT_LOW_REMAINING_PERCENT["7d"]}
             %以下になるとクレジットへ切り替えます。対話型の実装セッションは対象外です。
-          </p>
+            </InfoHint>
+          </div>
         </>
       )}
       {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
@@ -167,7 +171,7 @@ function WindowPaceMeter({ pace, nowMs }: { pace: ApiCreditWindowPace; nowMs: nu
           <span>リセット済み</span>
         ) : (
           <span>
-            使用 <b className="font-semibold text-foreground">{Math.round(pace.usedPercent)}%</b>・経過{" "}
+            使用 <b className="font-semibold text-foreground">{Math.round(pace.usedPercent)}%</b><span className="ml-3">経過</span>{" "}
             {Math.round(pace.elapsedPercent)}%（あと{formatRemaining(pace.resetsAt - nowMs)}）
           </span>
         )}

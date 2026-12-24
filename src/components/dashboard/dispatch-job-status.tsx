@@ -4,6 +4,7 @@ import { AlertTriangle, Ban, Check, CheckCircle2, Clock, Copy, Loader2 } from "l
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { InfoHint } from "@/components/ui/info-hint";
 import { describeCodexModel, describeLaunchClaudeModel } from "@/lib/app-settings";
 import {
   DEFAULT_DISPATCH_AGENT,
@@ -143,11 +144,13 @@ export function DispatchJobStatus({
           違うのかが読めなくなる。Codexにはフックが無く通知が飛ばないため、待っている人が
           「動いていない」と取り違えないための手掛かりになる */}
       {job.kind === "LAUNCH" && job.agent !== DEFAULT_DISPATCH_AGENT && (
-        <span
-          className="inline-flex w-fit items-center rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-700 ring-1 ring-inset ring-amber-500/40 dark:text-amber-400"
-          title="入力待ちの通知・計画の承認・Remote Controlは効きません"
-        >
-          {describeDispatchAgent(job.agent)}
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-flex w-fit items-center rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-700 ring-1 ring-inset ring-amber-500/40 dark:text-amber-400">
+            {describeDispatchAgent(job.agent)}
+          </span>
+          <InfoHint label={`${describeDispatchAgent(job.agent)}で効かない操作`}>
+            入力待ちの通知・計画の承認・Remote Controlは効きません
+          </InfoHint>
         </span>
       )}
       {/* このIssueだけモデルを指定して起こしたことを、ダイアログを閉じた後も出す（#2717）。

@@ -286,7 +286,7 @@ export function repositoryUnreleasedSummary(repository: {
 export function formatUnreleasedSummary(summary: UnreleasedSummary): string {
   if (summary.count === 0) return "";
   const bump =
-    summary.versionBumpCount > 0 ? `（+バージョンバンプ${summary.versionBumpCount}件）` : "";
+    summary.versionBumpCount > 0 ? `（+版番号の更新${summary.versionBumpCount}件）` : "";
   return `${summary.count}${summary.unit}${bump}`;
 }
 

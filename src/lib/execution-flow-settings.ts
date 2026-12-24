@@ -79,7 +79,7 @@ function reviewDeepSeekFlows(setting: ReviewDeepSeekSetting | undefined) {
   if (!setting || setting.model === REVIEW_DEEPSEEK_OFF || setting.targets.length === 0) return [];
   const targets = REVIEW_DEEPSEEK_TARGET_OPTIONS.filter((option) => setting.targets.includes(option.value))
     .map((option) => option.label)
-    .join("・");
+    .join("、");
   return [{
     group: "レビュー" as const, name: `公開リポジトリの${targets}`, location: "DeskMini",
     agent: "Claude Code（DeepSeek API）", model: describeReviewDeepSeekModel(setting.model),

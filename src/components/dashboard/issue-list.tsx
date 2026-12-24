@@ -931,7 +931,7 @@ export function IssueList({
                     })
                   }
                 >
-                  解除
+                  保留を解除
                 </Button>
               )}
             </span>
@@ -1141,12 +1141,12 @@ export function IssueList({
           // isolateで行の中に重なり順を閉じ込める（#1945）。下のz-0/z-10は当たり判定と本文の
           // 前後だけを決めたいもので、これが無いと一覧の外にある要素（浮かせたフッターなど）と
           // 同じ土俵で比較され、z-indexを持たない側が一覧の後ろへ回ってしまう
-          "relative isolate border-b border-l-4 border-l-transparent",
+          "relative isolate border-b",
           // 選択モードでは行を押しても詳細を開かないので、押せない行にhoverの色は付けない
-          !bulkActive && "hover:bg-accent",
+          !bulkActive && highlightedIssueId !== issue.id && "hover:bg-accent/60",
           bulkActive && !bulkRejection && "hover:bg-indigo-50 dark:hover:bg-indigo-950",
           bulkChecked && "bg-indigo-50 dark:bg-indigo-950",
-          !bulkActive && highlightedIssueId === issue.id && "border-l-primary bg-accent",
+          !bulkActive && highlightedIssueId === issue.id && "bg-accent",
         )}
       >
         {/* 行を選ぶ当たり判定（#1915）。**本文を包む`<button>`にしない。** ラベル行へ足した
@@ -1547,16 +1547,16 @@ export function IssueList({
             <p className="truncate text-xs text-muted-foreground">
               {countLabel}
               {filtersIgnored && (
-                <span title="このビューはリポジトリ横断で全体を表示します（#1750）。キーワード・リポジトリ・状態・ラベル・担当者の絞り込みは適用しません。">
-                  {" ・ 絞り込みは適用外"}
+                <span className="ml-3" title="このビューはリポジトリ横断で全体を表示します（#1750）。キーワード・リポジトリ・状態・ラベル・担当者の絞り込みは適用しません。">
+                  絞り込みは適用外
                 </span>
               )}
               {/* いつ時点の内容かと、自動更新の状態（#1797）。PR一覧・ブランチ画面と同じ並び・
                   同じ文言にそろえる。この一覧は開いている間ずっと10秒間隔で取り直しているが、
                   その形跡が画面に無く、止まっていても正常時と見分けが付かなかった */}
-              {fetchedAt && <span>{` ・ ${formatTimeOfDay(fetchedAt)}時点`}</span>}
+              {fetchedAt && <span className="ml-3">{`${formatTimeOfDay(fetchedAt)}時点`}</span>}
               {autoRefreshIntervalMs !== undefined && (
-                <span>{` ・ ${describeAutoRefreshState(autoRefreshIntervalMs)}`}</span>
+                <span className="ml-3">{describeAutoRefreshState(autoRefreshIntervalMs)}</span>
               )}
             </p>
           </div>

@@ -30,7 +30,7 @@ describe("countReleaseNeedsUser", () => {
 describe("describeReleaseNeedsUser", () => {
   it("内訳を書き分け、0件・未取得は無しと読める", () => {
     expect(describeReleaseNeedsUser({ total: 3, deployFailed: 1 })).toBe(
-      "承認・判断・マージ待ち2件・デプロイ失敗1件",
+      "承認・判断・マージ待ち2件、デプロイ失敗1件",
     );
     expect(describeReleaseNeedsUser(null)).toBe("手が要るものはありません");
   });

@@ -731,7 +731,7 @@ async function reconcileRequested(ctx: Context, candidate: CandidateRow, row: Fi
     const inherited = decideInheritedVerification({ kind, before, currentBaseSha: finalBase, diff: decision.diff, requireFreshIos });
     // バンプ済みのheadをそのまま使うときは、検証対象も同じSHAなので引継ぎにはしない（元の結果がそのまま現在の対象）
     return buildInheritanceEvidence({
-      decision: noChange ? { ...inherited, action: "inherit", reason: "候補は既に予約した版でバンプ済みのため、同じheadの結果をそのまま使います" } : inherited,
+      decision: noChange ? { ...inherited, action: "inherit", reason: "候補は既に予約した版で版番号更新済みのため、同じ内容の結果をそのまま使います" } : inherited,
       from: { baseSha: row.preBaseSha, headSha: row.preHeadSha },
       to: { baseSha: finalBase, headSha: decision.headSha },
       diff: decision.diff,
@@ -950,7 +950,7 @@ export async function reconcileRcFinalization(ctx: Context, candidateId: string)
     }
     const checks = await evaluateChecks(ctx, current, pull);
     if (checks.pendingReverify.length > 0 && (await reverifyFailed(ctx, current))) {
-      await returnToReview("バンプ後の最終検証が失敗したため、同じ候補の修正工程へ戻します", "failed");
+      await returnToReview("版番号更新後の最終検証が失敗したため、同じ候補の修正工程へ戻します", "failed");
       return;
     }
     // CIの失敗は修正工程へ戻さず、最終検証のまま失敗ジョブを1回だけ再実行する（#5797）
