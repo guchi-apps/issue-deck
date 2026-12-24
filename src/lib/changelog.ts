@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.160.4",
+    date: "2026-12-24",
+    changes: [
+      "画面上の一部の文言や表示の区切りを整え、公開まわりの表示をより分かりやすくしました。",
+    ],
+  },
+  {
     version: "8.160.3",
     date: "2026-12-24",
     changes: [
