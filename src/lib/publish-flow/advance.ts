@@ -1026,9 +1026,11 @@ const refuse = (message: string, status = 409): PublishActionResult => ({ ok: fa
 /** 自動公開の根拠の要約（出来事の1行） */
 function describeAutoTrigger(trigger: AutoPublishTrigger): string {
   const reason =
-    trigger.reason === "count"
-      ? `未公開 ${trigger.pending}件（${trigger.minPending}件以上）`
-      : `最古の未公開から ${Math.floor(trigger.oldestHours ?? 0)}時間（${trigger.maxWaitHours}時間以上）`;
+    trigger.reason === "feature"
+      ? `公開を進めるPR ${(trigger.nowPullRequests ?? []).map((number) => `#${number}`).join("、")}`.trim()
+      : trigger.reason === "count"
+        ? `未公開 ${trigger.pending}件（${trigger.minPending}件以上）`
+        : `最古の未公開から ${Math.floor(trigger.oldestHours ?? 0)}時間（${trigger.maxWaitHours}時間以上）`;
   return trigger.idleMinutes > 0 ? `${reason}、最後の作業から ${formatMinutes(trigger.idleMinutes)}以上` : reason;
 }
 

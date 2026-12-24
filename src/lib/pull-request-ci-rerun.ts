@@ -73,9 +73,9 @@ export function decideCiRerun(
 export function ciRerunErrorMessage(code: string | undefined): string {
   switch (code) {
     case "pull_request_not_open":
-      return "このPRはすでにクローズまたはマージされています。「更新」を押して最新の状態を確認してください。";
+      return "このPRはすでにクローズまたはマージされています。「再読み込み」を押して最新の状態を確認してください。";
     case "head_changed":
-      return "PRのコミットが更新されています。「更新」を押して最新の状態を確認してから、もう一度押してください。";
+      return "PRのコミットが更新されています。「再読み込み」を押して最新の状態を確認してから、もう一度押してください。";
     case "no_run":
       return "現在のコミットに対するCIの実行記録がありません。コミットを更新するか、最新のマージ先を取り込むとCIが起動します。";
     case "in_progress":
@@ -85,7 +85,7 @@ export function ciRerunErrorMessage(code: string | undefined): string {
     case "permission_denied":
       return "GitHub AppにActionsの書き込み権限がありません。権限を付与するか、GitHubで開いて再実行してください。";
     case "not_found":
-      return "対象のPRが見つかりません。「更新」を押して一覧を取り直してください。";
+      return "対象のPRが見つかりません。「再読み込み」を押して一覧を取り直してください。";
     default:
       return "CIの再実行に失敗しました。少し待ってからもう一度押してください。";
   }

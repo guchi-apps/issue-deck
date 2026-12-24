@@ -269,7 +269,7 @@ async function postDecision(input: {
     });
     const body: { error?: string; message?: string; activeFixSeries?: number } = await res.json().catch(() => ({}));
     if (res.status === 401 || res.status === 403) return { ok: false, message: "判断を保存する権限がありません。ログインし直してください。" };
-    if (res.status === 409) return { ok: false, message: `${body.message ?? "対象が更新されました。"}「更新」で最新の状態を読み込んでください。` };
+    if (res.status === 409) return { ok: false, message: `${body.message ?? "対象が更新されました。"}「再読み込み」で最新の状態を読み込んでください。` };
     if (!res.ok) return { ok: false, message: body.message ?? `判断を保存できませんでした (${res.status})。` };
     return {
       ok: true,

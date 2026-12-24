@@ -67,9 +67,9 @@ export function updateBranchErrorMessage(code: string | undefined, baseRef?: str
   const base = baseRef ?? "マージ先";
   switch (code) {
     case "pull_request_not_open":
-      return "このPRはすでにクローズまたはマージされています。「更新」を押して最新の状態を確認してください。";
+      return "このPRはすでにクローズまたはマージされています。「再読み込み」を押して最新の状態を確認してください。";
     case "head_changed":
-      return "PRのコミットが更新されています。「更新」を押して最新の状態を確認してから、もう一度押してください。";
+      return "PRのコミットが更新されています。「再読み込み」を押して最新の状態を確認してから、もう一度押してください。";
     case "release_pull_request":
       return "リリースPR・版番号更新PRには使えません。リリース候補の修正は、リリースの画面から作り直してください。";
     case "sync_pull_request":
@@ -83,7 +83,7 @@ export function updateBranchErrorMessage(code: string | undefined, baseRef?: str
     case "permission_denied":
       return "GitHub Appにリポジトリの書き込み権限（Contents）がないか、ブランチ保護で更新できません。権限を確認するか、GitHubで開いて更新してください。";
     case "not_found":
-      return "対象のPRが見つかりません。「更新」を押して一覧を取り直してください。";
+      return "対象のPRが見つかりません。「再読み込み」を押して一覧を取り直してください。";
     default:
       return `最新の${base}の取り込みに失敗しました。少し待ってからもう一度押してください。`;
   }

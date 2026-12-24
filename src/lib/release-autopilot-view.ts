@@ -134,7 +134,7 @@ function describeCandidateChange(
       return {
         headline: "候補が更新されました",
         resumable: true,
-        note: `自動公開を開始した後に、候補が更新${state.revision}${prs}へ更新されたため止めました。mainは進んでいません。再開すると、新しい更新の検証に合格したあと、追加された変更も含めて本番へ公開します。`,
+        note: `自動公開を開始した後に、候補の内容が変わった（更新${state.revision}${prs}）ため止めました。mainは進んでいません。再開すると、更新${state.revision}の検証に合格したあと、追加された変更も含めて本番へ公開します。`,
       };
     }
     case "importing":

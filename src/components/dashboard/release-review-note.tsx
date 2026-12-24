@@ -79,7 +79,7 @@ export function ReviewNoteControl({
       });
       const result: { message?: string } = await res.json().catch(() => ({}));
       if (res.status === 401 || res.status === 403) setMessage("メモを保存する権限がありません。ログインし直してください。");
-      else if (res.status === 409) setMessage(`${result.message ?? "対象が更新されました。"}「更新」で最新の状態を読み込んでください。`);
+      else if (res.status === 409) setMessage(`${result.message ?? "対象が更新されました。"}「再読み込み」で最新の状態を読み込んでください。`);
       else if (!res.ok) setMessage(result.message ?? `メモを保存できませんでした (${res.status})。`);
       else {
         setBody("");

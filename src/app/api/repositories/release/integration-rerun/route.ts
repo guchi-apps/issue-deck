@@ -72,7 +72,7 @@ async function handlePOST(request: NextRequest) {
     const state = row ? parseReleaseVerificationState(row.state) : null;
     if (!state) {
       return NextResponse.json(
-        { ok: false, error: "not_requested", message: "この対象の統合検証の記録がありません。「更新」で最新の状態を読み込んでください。" },
+        { ok: false, error: "not_requested", message: "この対象の統合検証の記録がありません。「再読み込み」で最新の状態を読み込んでください。" },
         { status: 409 },
       );
     }

@@ -31,13 +31,13 @@ export function decideReadyForReview(
 export function readyForReviewErrorMessage(code: string | undefined): string {
   switch (code) {
     case "pull_request_not_open":
-      return "このPRはすでにクローズまたはマージされています。「更新」を押して最新の状態を確認してください。";
+      return "このPRはすでにクローズまたはマージされています。「再読み込み」を押して最新の状態を確認してください。";
     case "head_changed":
-      return "PRのコミットが更新されています。「更新」を押して最新の状態を確認してから、もう一度押してください。";
+      return "PRのコミットが更新されています。「再読み込み」を押して最新の状態を確認してから、もう一度押してください。";
     case "permission_denied":
       return "GitHub AppにPull requestsの書き込み権限がありません。権限を付与するか、GitHubで開いて切り替えてください。";
     case "not_found":
-      return "対象のPRが見つかりません。「更新」を押して一覧を取り直してください。";
+      return "対象のPRが見つかりません。「再読み込み」を押して一覧を取り直してください。";
     default:
       return "GitHubへの切り替えに失敗しました。少し待ってからもう一度押すか、GitHubで開いて切り替えてください。";
   }

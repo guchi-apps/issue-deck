@@ -562,10 +562,9 @@ function QueueSection({
                   {formatDispatchHostName(
                     job.kind === "PLAN_REVIEW" ? planReviewRunningHost(job) : job.targetHost,
                   )}
-                  ・
-                  {status.label}<span className="ml-3">{formatRelativeDate(job.createdAt)}</span>
+                  <span className="mr-3" />{status.label}<span className="ml-3">{formatRelativeDate(job.createdAt)}</span>
                   {/* 計画レビューは誰が見ているかを文字でも出す（点の色だけでは判別しづらい。#5648） */}
-                  {job.kind === "PLAN_REVIEW" && `（${describePlanReviewAssignee(job)}）`}
+                  {job.kind === "PLAN_REVIEW" && <span className="ml-3">{describePlanReviewAssignee(job)}</span>}
                 </span>
                 {/* 失敗理由はホバーではなく本文で出す（主な用途が外出先のスマホ） */}
                 {job.message && (

@@ -80,11 +80,11 @@ export function decideReviewRestart(
 export function reviewRerunErrorMessage(code: string | undefined): string {
   switch (code) {
     case "pull_request_not_open":
-      return "このPRはすでにクローズまたはマージされています。「更新」を押して最新の状態を確認してください。";
+      return "このPRはすでにクローズまたはマージされています。「再読み込み」を押して最新の状態を確認してください。";
     case "not_develop":
       return "AIレビューはdevelop向けのPRだけで動きます。";
     case "head_changed":
-      return "PRのコミットが更新されています。新しいコミットのAIレビューは自動で走ります。「更新」を押して状態を確認してください。";
+      return "PRのコミットが更新されています。新しいコミットのAIレビューは自動で走ります。「再読み込み」を押して状態を確認してください。";
     case "no_run":
       return "現在のコミットに対するAIレビューの実行記録がありません。ローカルのレビューで判定されたPRは、GitHubから再レビューを依頼してください。";
     case "in_progress":
@@ -98,7 +98,7 @@ export function reviewRerunErrorMessage(code: string | undefined): string {
     case "permission_denied":
       return "GitHub AppにActionsの書き込み権限がありません。権限を付与するか、GitHubで開いて再実行してください。";
     case "not_found":
-      return "対象のPRが見つかりません。「更新」を押して一覧を取り直してください。";
+      return "対象のPRが見つかりません。「再読み込み」を押して一覧を取り直してください。";
     default:
       return "AIレビューの再実行に失敗しました。少し待ってからもう一度押してください。";
   }

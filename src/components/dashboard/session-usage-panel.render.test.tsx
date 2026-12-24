@@ -736,7 +736,7 @@ describe("SessionUsagePanel", () => {
 
     const card = screen.getByText("リポジトリ別").closest("section") as HTMLElement;
     expect(within(card).queryByTitle("入力 1k 書込 2k 読出 7k 出力 500")).toBeNull();
-    expect(within(card).queryByTitle("Claude $20.00 / GPT $0.00 / GitHub Actions $0.00")).toBeNull();
+    expect(within(card).queryByTitle("Claude $20.00、GPT $0.00")).toBeNull();
   });
 
   it("明細の棒を、素の入力・キャッシュ書込・キャッシュ読出・出力の4つへ塗り分ける（#2628）", () => {

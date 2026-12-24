@@ -509,11 +509,11 @@ function ReviewRerunButton({
       });
       const body: { outcome?: string; error?: string; message?: string } = await res.json().catch(() => ({}));
       if (res.status === 409 && body.error === "release_pr_changed") {
-        setMessage("リリースPRが更新されています。「更新」で最新の状態を読み込んでください。");
+        setMessage("リリースPRが更新されています。「再読み込み」で最新の状態を読み込んでください。");
       } else if (res.status === 401 || res.status === 403) {
         setMessage("再実行する権限がありません。ログインし直してください。");
       } else if (res.status === 404) {
-        setMessage("対象のリリースPRが見つかりません。「更新」で最新の状態を読み込んでください。");
+        setMessage("対象のリリースPRが見つかりません。「再読み込み」で最新の状態を読み込んでください。");
       } else if (!res.ok) {
         setMessage(body.message ?? `再実行を依頼できませんでした (${res.status})。時間をおいて、もう一度お試しください。`);
       } else {
@@ -646,7 +646,7 @@ function ReviewRerunPanel({
       <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-0.5">
         <dt className="text-muted-foreground">対象</dt>
         <dd className="font-mono">
-          <span className="mr-3">本番の現在 {shortSha(target.baseSha)}</span>公開する内容 {shortSha(target.headSha)}
+          <span className="mr-3">比較元のmain {shortSha(target.baseSha)}</span>公開する内容 {shortSha(target.headSha)}
         </dd>
         {view.prerequisites.map((p) => (
           <Fragment key={p.label}>
@@ -972,7 +972,7 @@ function AiReviewSection({
                   <>
                     <dt className="text-muted-foreground">対象</dt>
                     <dd className="font-mono">
-                      <span className="mr-3">本番の現在 {shortSha(target.baseSha)}</span>公開する内容 {shortSha(target.headSha)}
+                      <span className="mr-3">比較元のmain {shortSha(target.baseSha)}</span>公開する内容 {shortSha(target.headSha)}
                     </dd>
                   </>
                 )}
@@ -1343,7 +1343,7 @@ function IntegrationSection({
             <dl className="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-0.5">
               <dt className="text-muted-foreground">対象</dt>
               <dd className="font-mono">
-                <span className="mr-3">本番の現在 {shortSha(target.baseSha)}</span>公開する内容 {shortSha(target.headSha)}
+                <span className="mr-3">比較元のmain {shortSha(target.baseSha)}</span>公開する内容 {shortSha(target.headSha)}
               </dd>
               {progress?.host && (
                 <>
@@ -1518,7 +1518,7 @@ function IndividualReviewSection({
             取得できません
           </Pill>
         }
-        reason={`${error}。問題なしとは扱いません。「更新」で取り直せます`}
+        reason={`${error}。問題なしとは扱いません。「再読み込み」で取り直せます`}
         reasonTone="bad"
       />
     );
@@ -1715,7 +1715,7 @@ export function ReleaseReviewSections({
         <span className="text-xs font-semibold">リリースの検証</span>
         {verification && (
           <span className="font-mono text-[10.5px] text-muted-foreground">
-            <span className="mr-3">本番の現在 {shortSha(verification.target.baseSha)}</span>公開する内容 {shortSha(verification.target.headSha)}
+            <span className="mr-3">比較元のmain {shortSha(verification.target.baseSha)}</span>公開する内容 {shortSha(verification.target.headSha)}
           </span>
         )}
         {onReload && (
@@ -1870,7 +1870,7 @@ export function ReleaseReviewSections({
 
 /**
  * 状態を自分で取得する版。PCのリリースPR詳細・スマホのリリースシート・本番マージの確認ダイアログが使う。
- * `enabled`がfalseの間（ダイアログが閉じている間）は取得しない。「更新」で両方を取り直す
+ * `enabled`がfalseの間（ダイアログが閉じている間）は取得しない。「再読み込み」で両方を取り直す
  */
 export function ConnectedReleaseReviewSections({
   repositoryFullName,
@@ -1943,7 +1943,7 @@ export function ConnectedReleaseReviewSections({
  * ブランチ画面の候補に出す「統合検証」「全体レビュー」だけの枠（#4357）。個別PRレビュー・修正PR系列は
  * 出さず、PRのCI・レビューの表示とは別枠にする。**対象はサーバーが現在のbase・headで判定する**ので、
  * 作り直した候補（別のPR）に古いSHAの成功は出ない。進行中は既存フックが5秒ごとに取り直し、
- * 「更新」で即時に取り直す。詳細・指摘・ログ・再実行は各区分を開いて読む（PRの詳細と同じ部品）
+ * 「再読み込み」で即時に取り直す。詳細・指摘・ログ・再実行は各区分を開いて読む（PRの詳細と同じ部品）
  */
 export function ReleaseVerificationBrief({
   repositoryFullName,

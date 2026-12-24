@@ -156,7 +156,7 @@ async function handlePOST(request: NextRequest) {
       const result = await stopReleaseFixSeries(seriesId, userId);
       if (!result.ok) {
         return NextResponse.json(
-          { error: result.error, message: "この修正系列は止められる状態ではありません。状態を取り直してください" },
+          { error: result.error, message: "この自動修正は止められる状態ではありません。状態を取り直してください" },
           { status: result.error === "not_found" ? 404 : 409 },
         );
       }
