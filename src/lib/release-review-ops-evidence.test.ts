@@ -36,6 +36,10 @@ describe("findOpsRequest", () => {
 
   it("pollerへの言及だけ・互換性の確認・更新済み・更新不要の記述は要求にしない", () => {
     expect(findOpsRequest(["pollerの互換性を確認した（旧pollerでも動作する）"])).toBeNull();
+    expect(findOpsRequest(["旧pollerでも動作する"])).toBeNull();
+    expect(findOpsRequest(["古いpollerのままでも問題なく動く"])).toBeNull();
+    expect(findOpsRequest(["旧pollerでも動作するか未確認"])).not.toBeNull();
+    expect(findOpsRequest(["旧pollerでも動作するが、pollerの更新が必要"])).not.toBeNull();
     expect(findOpsRequest(["DeskMiniのpollerは更新済み"])).toBeNull();
     expect(findOpsRequest(["方針はサーバー配布のためpollerの更新は不要"])).toBeNull();
     expect(findOpsRequest(["pollerの処理を読んだ"])).toBeNull();
