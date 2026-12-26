@@ -33,8 +33,8 @@ export type WidgetCheckUserResponse = {
   generatedAt: number;
 };
 
-/** 返す件数の上限。小サイズに出すのは3件 */
-export const WIDGET_CHECK_USER_ITEM_LIMIT = 3;
+/** 返す件数の上限。大サイズに出すのは最大8件（小・中は3件） */
+export const WIDGET_CHECK_USER_ITEM_LIMIT = 8;
 
 type Ranked = { item: WidgetCheckUserItem; group: 0 | 1 | 2; since: string };
 
