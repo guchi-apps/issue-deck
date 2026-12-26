@@ -46,6 +46,11 @@ vi.stubGlobal(
 
 afterEach(cleanup);
 
+it("縦並びのスクロール領域で潰れないよう、枠を縮ませない", () => {
+  setup(view());
+  expect(screen.getByTestId("secret-input-panel").classList.contains("shrink-0")).toBe(true);
+});
+
 it("登録先と送る1行を先に見せ、伏せ字で受けて送信後に消す", async () => {
   const control = setup(view());
   expect(screen.getByText("op://apps/sample/api-key")).toBeTruthy();
