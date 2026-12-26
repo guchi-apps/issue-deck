@@ -50,7 +50,8 @@ export function SecretInputPanel({
   return (
     <section
       data-testid="secret-input-panel"
-      className={`overflow-hidden rounded-md border bg-card ${attention ? "border-amber-500/50" : ""}`}
+      // `shrink-0`が無いと、Issue詳細の縦並びのスクロール領域で高さ0まで潰れて枠線だけになる（`overflow-hidden`のため）
+      className={`shrink-0 overflow-hidden rounded-md border bg-card ${attention ? "border-amber-500/50" : ""}`}
     >
       <header className={`flex items-start gap-2.5 border-b p-3 ${attention ? "border-amber-500/50 bg-amber-500/10" : ""}`}>
         <KeyRound className="mt-0.5 size-4 shrink-0" aria-hidden />
