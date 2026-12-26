@@ -28,6 +28,8 @@ const world = vi.hoisted(() => ({
   versionChecked: true,
   /** 版のReleaseがマージSHAを指して公開されているか（deploy.ymlの無いアプリ） */
   releasePublished: false,
+  /** 配備先が書いたcommit status（#6501） */
+  commitStatus: null as null | { state: string; description: string | null; createdAt: string } | Error,
   created: [] as Record<string, unknown>[],
 }));
 
@@ -81,7 +83,12 @@ vi.mock("@/lib/db", () => {
       ...table(() => world.tasks),
       upsert: async ({ create }: { create: Record<string, unknown> }) => world.tasks.push(create),
     },
-    repository: { findFirst: async () => ({ ownerLogin: "guchi-apps", name: "issue-deck", installation: { installationId: 1 } }) },
+    repository: {
+      findFirst: async ({ where }: { where: { fullName: string } }) => {
+        const [ownerLogin, name] = where.fullName.split("/");
+        return { ownerLogin, name, installation: { installationId: 1 } };
+      },
+    },
     publication: {
       findUnique: async () => ({ ...world.publication }),
       findFirst: async () => null,
@@ -165,6 +172,12 @@ vi.mock("@/lib/github/release-api", () => ({
   fetchTagRefs: async (_o: string, _r: string, _t: string, prefix: string) =>
     prefix === "v1.0.0" ? [{ ref: "refs/tags/v1.0.0", sha: "x" }] : [],
 }));
+vi.mock("@/lib/github/commit-status-api", () => ({
+  fetchLatestCommitStatus: async () => {
+    if (world.commitStatus instanceof Error) throw world.commitStatus;
+    return world.commitStatus;
+  },
+}));
 vi.mock("@/lib/github/deploy-launch-watch", () => ({ recordDeployLaunchWatch: async () => true }));
 vi.mock("@/lib/release-verification", () => ({
   registerReleaseVerification: async () => ({ created: [] }),
@@ -223,6 +236,7 @@ beforeEach(() => {
     deployText: "deploy",
     versionChecked: true,
     releasePublished: false,
+    commitStatus: null,
     created: [],
     fixes: [],
     questions: [],
@@ -1131,5 +1145,80 @@ describe("kakitoriの公開はTestFlightへの配布とReleaseで完了する（
     const result = await answerPublication("p1", { questionId: world.questions[0].id as string, choice: "republish", text: null, userId: "u1" });
     expect(result.ok).toBe(true);
     expect(String(world.fixes.at(-1)!.instruction)).toContain("Error: build failed");
+  });
+});
+
+describe("deploy.ymlの外で配備するアプリの本番反映（#6501）", () => {
+  const status = (state: string, createdAt = new Date().toISOString(), description: string | null = null) => ({ state, createdAt, description });
+  const old = "2026-01-01T00:00:00Z";
+
+  beforeEach(() => {
+    Object.assign(world.publication, { repositoryFullName: "guchi-apps/clip-hive", step: "release", mergeSha: "mergesha", version: "1.0.1" });
+    world.versionChecked = false;
+    world.deploy = { id: 1, status: "completed", conclusion: "success", createdAt: new Date().toISOString(), headSha: "mergesha", htmlUrl: "run1" };
+  });
+
+  it("配備の結果を待ち、成功が届けば聞かずに完了する", async () => {
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("running");
+    world.commitStatus = status("pending");
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("running");
+
+    world.commitStatus = status("success");
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "done", activeKey: null });
+    expect(world.questions).toHaveLength(0);
+    expect(mocks.push).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "done", confirmedByUser: false }));
+  });
+
+  it("結果が届かなければ聞き、後から届いた成功で質問を閉じて完了する", async () => {
+    world.deploy!.createdAt = old;
+    await advancePublication("p1");
+    expect(world.questions).toHaveLength(1);
+    expect(world.questions[0]).toMatchObject({ kind: "verify_production", answeredAt: null });
+    expect(String(world.questions[0].question)).toContain("サブPCから本番の配備結果が届いていません");
+
+    world.commitStatus = status("success");
+    await advancePublication("p1");
+    expect(world.questions[0].answerKey).toBe("superseded");
+    expect(world.publication.status).toBe("done");
+  });
+
+  it("配備の失敗はやり直し方を添えて聞き、期限後のやり直しも見届ける", async () => {
+    world.deploy!.createdAt = old;
+    world.commitStatus = status("failure", old, "ビルド で失敗しました");
+    await advancePublication("p1");
+    expect(world.questions[0]).toMatchObject({ kind: "deploy_failed", answeredAt: null });
+    expect(String(world.questions[0].question)).toContain("ビルド で失敗しました");
+    expect(String(world.questions[0].detail)).toContain("deploy.sh --retry v1.0.1");
+
+    world.commitStatus = status("pending");
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("running");
+    expect(world.questions).toHaveLength(1);
+    expect(world.questions[0].answeredAt).toBeNull();
+
+    world.commitStatus = status("success");
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("done");
+  });
+
+  it("「自動で直して再公開」の指示に、配備先で失敗しログが無いことを書く", async () => {
+    world.commitStatus = status("failure", old, "ビルド で失敗しました");
+    await advancePublication("p1");
+    const result = await answerPublication("p1", { questionId: world.questions[0].id as string, choice: "republish", text: null, userId: "u1" });
+    expect(result.ok).toBe(true);
+    const instruction = String(world.fixes.at(-1)!.instruction);
+    expect(instruction).toContain("サブPCでの本番の配備が失敗しました");
+    expect(instruction).toContain("ビルド で失敗しました");
+  });
+
+  it("commit statusを読めないときは、聞かず完了もせず次の巡回でやり直す", async () => {
+    world.deploy!.createdAt = old;
+    world.commitStatus = new Error("GitHub API request failed: 502");
+    await advancePublication("p1").catch(() => undefined);
+    expect(world.questions).toHaveLength(0);
+    expect(world.publication.status).toBe("running");
   });
 });

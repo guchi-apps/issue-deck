@@ -33,6 +33,9 @@
 稼働版の照合は、公開フローが使う`hasVersionCheck`（`src/lib/deploy-version-check.ts`）を各`deploy.yml`へ
 当てた結果。**棚卸しで対象にした10件はすべて合格**する（後から足したquiz-liveは#6109で別に確認した）。
 
+**clip-hiveはその後、本番をサブPCへ移して`deploy.yml`から照合が無くなった。** 配備先が書くcommit statusで確かめる
+（#6501。[multi-agent/release.md](multi-agent/release.md)「新方式の公開フロー」）。
+
 | リポジトリ | 版ファイル | 版の上げ方（callerの`bump-command`と`version`スクリプト） | iOS配布 | Mac検証の設定 |
 |---|---|---|---|---|
 | aide | `package.json` | `bump-command`で`ios/scripts/sync-version.mjs` | あり | あり |

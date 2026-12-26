@@ -13,6 +13,7 @@ import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-rev
 import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
 import { mergePullRequest, closePullRequest } from "@/lib/github/actions-api";
 import { compareBranches } from "@/lib/github/branches-api";
+import { fetchLatestCommitStatus } from "@/lib/github/commit-status-api";
 import { recordDeployLaunchWatch } from "@/lib/github/deploy-launch-watch";
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
@@ -95,6 +96,7 @@ import {
   deployFailedQuestion,
   hotfixInstruction,
   verifyProductionQuestion,
+  type ExternalDeployFailure,
 } from "@/lib/publish-flow/recovery-decide";
 import { PUBLISH_BUMP_LABELS, type PublishStatus, type PublishStep } from "@/lib/publish-flow/types";
 import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
@@ -103,6 +105,7 @@ import { readVersionFromText } from "@/lib/release-finalize";
 import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
 import { describeMacLine, loadPublishMac, mentionsMacBuild } from "@/lib/publish-flow/mac";
 import { loadPrerequisiteBlockersForPrNumbers } from "@/lib/release-prerequisites-run";
+import { evaluateExternalDeploy, getExternalDeploy, type ExternalDeploy } from "@/lib/publish-flow/external-deploy";
 import { getNoDeployRelease } from "@/lib/publish-flow/manual-release";
 import { classifyProductionTarget } from "@/lib/release-production-verification";
 import { fetchPublishedRelease } from "@/lib/release-production-verification-run";
@@ -635,11 +638,12 @@ async function askDeployFailed(
   mergeSha: string,
   reason: string,
   runUrl: string | null,
+  external: ExternalDeployFailure | null = null,
 ): Promise<Tick> {
   const open = await findOpenQuestion(publication.id);
   if (open) return open.kind === "deploy_failed" ? stop(publication, open.question, "question") : "stay";
   const rollback = await planRollback(ctx, { baseSha: publication.baseSha, mergeSha });
-  return ask(publication, mergeSha, deployFailedQuestion({ reason: runUrl ? `${reason}（${runUrl}）` : reason, rollback }));
+  return ask(publication, mergeSha, deployFailedQuestion({ reason: runUrl ? `${reason}（${runUrl}）` : reason, rollback, external }));
 }
 
 /**
@@ -776,11 +780,23 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   }
   const source = noDeploy ? await observeNoDeployRelease(ctx, noDeploy.workflow, publication.version, mergeSha) : null;
   const releaseRun = source ? source.run : run;
+  // deploy.ymlの外で配備するアプリは、配備先が書いたcommit statusで稼働を確かめる（#6501）
+  const external = deployText !== null && !hasVersionCheckWorkflow ? getExternalDeploy(publication.repositoryFullName) : null;
+  const externalResult =
+    external && run?.status === "completed" && run.conclusion === "success"
+      ? evaluateExternalDeploy({
+          status: await fetchLatestCommitStatus(ctx.owner, ctx.repo, mergeSha, external.context, ctx.token),
+          runCreatedAt: run.createdAt,
+          place: external.place,
+          now: new Date(),
+        })
+      : null;
   let decision = decideDeployStep({
     hasDeployWorkflow: deployText !== null,
     hasVersionCheckWorkflow,
     run: releaseRun,
     versionCheckPassed,
+    external: externalResult,
     noDeploy,
     releasePublished: source?.published ?? false,
   });
@@ -800,12 +816,21 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   if (decision.kind !== "ask_verify" && open?.kind === "verify_production") {
     await supersedeQuestion(open.id);
     // 稼働を聞いていた公開は、実行とReleaseで完了を判断するようになったら質問を閉じる（#6447）
-    const why = noDeploy ? "workflowの実行とReleaseで完了を判断するため" : "デプロイが再実行されたため";
+    const why = noDeploy
+      ? "workflowの実行とReleaseで完了を判断するため"
+      : externalResult
+        ? `${external!.place}から配備の結果が届いたため`
+        : "デプロイが再実行されたため";
     await recordEvent(publication.id, "question_superseded", `${why}、稼働確認の質問を閉じました`);
   }
   if (decision.kind === "wait") return wait(publication);
   // デプロイか稼働確認の失敗は、直すか前の版へ戻すかを聞く（#5715）。聞いている間に再実行が成功すれば、
   // 質問を閉じてそのまま先へ進む
+  if (decision.kind === "failed" && external && externalResult) {
+    // 実行は成功しているのでURLは添えない
+    const failure = { deploy: external, tag: `v${publication.version}` };
+    return askDeployFailed(ctx, publication, mergeSha, decision.reason, null, failure);
+  }
   if (decision.kind === "failed") return askDeployFailed(ctx, publication, mergeSha, decision.reason, releaseRun?.htmlUrl ?? null);
   if (open?.kind === "deploy_failed") await supersedeQuestion(open.id);
   // 照合の無いrepoは、利用者が稼働を確かめるまで完了にしない（#6416）
@@ -813,7 +838,7 @@ async function runRelease(ctx: Context, publication: Publication, mergeSha: stri
   if (confirmedByUser && !(await isProductionConfirmed(publication.id, mergeSha))) {
     // deploy.ymlの無いアプリがここへ来るのは以前の質問が開いたままの公開だけ。汎用文はdeploy.yml向けなので書き換えない（#6455）
     if (noDeploy && open?.kind === "verify_production") return stop(publication, open.question, "question");
-    return askVerifyProduction(publication, mergeSha, run?.htmlUrl ?? null);
+    return askVerifyProduction(publication, mergeSha, run?.htmlUrl ?? null, external);
   }
 
   const sync = await ensureDevelopSync(ctx, { autoMerge: true });
@@ -859,10 +884,15 @@ async function isProductionConfirmed(publicationId: string, mergeSha: string): P
  * 照合の無いrepoで、本番で動いているかを聞く（#6416）。聞き済みなら「あなたの番」のまま。
  * 質問の文面は作成時に保存するので、案内が変わっていたら開いている質問を書き換える（#6444）
  */
-async function askVerifyProduction(publication: Publication, mergeSha: string, runUrl: string | null): Promise<Tick> {
+async function askVerifyProduction(
+  publication: Publication,
+  mergeSha: string,
+  runUrl: string | null,
+  external: ExternalDeploy | null,
+): Promise<Tick> {
   const open = await findOpenQuestion(publication.id);
   if (open && open.kind !== "verify_production") return "stay";
-  const draft = verifyProductionQuestion({ runUrl });
+  const draft = verifyProductionQuestion({ runUrl, external });
   if (!open) return ask(publication, mergeSha, draft);
   if (open.question !== draft.question || open.detail !== draft.detail) {
     // 作り直すと回答中の画面のIDが無効になるので、同じ質問の文面だけを差し替える
@@ -1190,7 +1220,16 @@ async function buildHotfixInstruction(
     .filter((r) => r.status === "completed" && r.conclusion !== "success")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const log = failed ? await loadDeployFailure(ctx, failed.id) : { failedJobs: [], logExcerpt: null };
-  return hotfixInstruction({ reason: input.reason, runUrl: failed?.htmlUrl ?? null, ...log, userText: input.userText, noDeploy: noDeploy !== null });
+  // Actionsの実行が成功しているのに失敗したのは、deploy.ymlの外の配備（#6501）
+  const external = failed ? null : getExternalDeploy(`${ctx.owner}/${ctx.repo}`);
+  return hotfixInstruction({
+    reason: input.reason,
+    runUrl: failed?.htmlUrl ?? null,
+    ...log,
+    userText: input.userText,
+    noDeploy: noDeploy !== null,
+    external,
+  });
 }
 
 /** 公開の外で起きた本番デプロイの失敗（再デプロイ・旧方式のマージ等）から、修正だけの公開を始める */
