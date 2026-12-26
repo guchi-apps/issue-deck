@@ -12,12 +12,13 @@ import {
   SECRET_CANCELED_INSTRUCTION,
   SECRET_REGISTERED_INSTRUCTION,
   selectSecretInputRequests,
+  summarizeSecretRequests,
   validateSecretValue,
   type SecretInputRequestView,
 } from "@/lib/dispatch/secret-input";
 
 /**
- * エージェントが依頼した秘密値の入力欄（#6452）。
+ * エージェントが依頼した秘密値の入力欄（#6452）。設定画面の「秘密値」で、1つのIssueぶんの枠になる（#6500）。
  *
  * **入力した値はこのコンポーネントのstateにだけ置き、送った時点で消す**（下書き・localStorage・URLには残さない）。
  * 失敗したときも値は戻さず、入れ直してもらう。
@@ -26,26 +27,19 @@ export function SecretInputPanel({
   repositoryFullName,
   issueNumber,
   dispatch,
+  onOpenIssue,
 }: {
   repositoryFullName: string;
   issueNumber: number;
   dispatch: DispatchStateHandle;
+  onOpenIssue?: () => void;
 }) {
   const requests = selectSecretInputRequests(dispatch.secretInputs, repositoryFullName, issueNumber);
   const [notifyError, setNotifyError] = useState<string | null>(null);
   if (requests.length === 0) return null;
 
-  const registered = requests.filter((request) => request.status === "registered");
-  // 取り消しの行は、セッションへの連絡が要る間だけ返ってくる
-  const canceled = requests.filter((request) => request.status === "canceled");
-  const open = requests.filter((request) => request.status !== "registered" && request.status !== "canceled");
-  const unsent =
-    open.length === 0 ? [...registered, ...canceled].filter((r) => r.notify === "failed" || r.notify === "none") : [];
-  // 連絡済みの登録は、次に送る1行を選ぶときに数えない（`notifySecretRegistered`と同じ分け方）
-  const unnotified = registered.filter((request) => request.notify !== "sent");
-  const canceledOnly = unnotified.length === 0 && canceled.length > 0;
-  const instruction = open.length === 0 && unnotified.length === 0 ? SECRET_CANCELED_INSTRUCTION : SECRET_REGISTERED_INSTRUCTION;
-  const attention = open.some((r) => r.status !== "submitted") || unsent.length > 0;
+  const { registered, canceled, open, unsent, unnotified, canceledOnly, instruction, attention } =
+    summarizeSecretRequests(requests);
 
   async function resend(id: string) {
     setNotifyError(null);
@@ -66,10 +60,15 @@ export function SecretInputPanel({
               : canceledOnly
                 ? "秘密値の入力の依頼を取り消しました"
                 : "秘密値を登録しました"}</h3>
-          <p className="text-xs text-muted-foreground">
-            値は暗号化してDeskMiniへ渡し、登録後に消します。Issueやコメントには残りません。
+          <p className="break-all text-xs text-muted-foreground">
+            {repositoryFullName} #{issueNumber}
           </p>
         </div>
+        {onOpenIssue && (
+          <Button type="button" variant="link" size="sm" className="ml-auto h-auto shrink-0 p-0 text-xs" onClick={onOpenIssue}>
+            Issueを開く
+          </Button>
+        )}
       </header>
 
       <div className="flex flex-col divide-y">

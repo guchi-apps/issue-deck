@@ -31,8 +31,11 @@ import {
   SETTINGS_SECTIONS,
   type SettingsSectionKey,
 } from "@/components/dashboard/settings/settings-sections";
+import { SecretsSection } from "@/components/dashboard/settings/secrets-section";
 import { StatusSection } from "@/components/dashboard/settings/status-section";
+import { useDispatchState } from "@/hooks/use-dispatch-state";
 import { useSettingsData } from "@/hooks/use-settings-data";
+import { groupSecretInputRequests, summarizeSecretRequests } from "@/lib/dispatch/secret-input";
 import { cn } from "@/lib/utils";
 import type {
   AppAiModel,
@@ -136,8 +139,12 @@ export function MobileSettingsScreen({
   const [section, setSection] = useState<SettingsSectionKey | null>(initialSection ?? null);
   // 使用量・レート制限は「状態」を開いているあいだだけ取りに行く（#2022）
   const data = useSettingsData(true);
+  const dispatch = useDispatchState(true);
 
   const alerts: Partial<Record<SettingsSectionKey, boolean>> = {
+    secrets: groupSecretInputRequests(dispatch.secretInputs).some(
+      (group) => summarizeSecretRequests(group.requests).attention,
+    ),
     fleet: data.hasExpiringFineGrainedToken,
     status: data.hasGithubIncident,
   };
@@ -251,6 +258,7 @@ export function MobileSettingsScreen({
           </div>
         )}
         {section === "notification" && <NotificationSettingsSection />}
+        {section === "secrets" && <SecretsSection dispatch={dispatch} />}
         {section === "repositories" && <RepositoryVisibilitySection repositories={repositories} onSetRepositoryHidden={onSetRepositoryHidden} onSetRepositoriesHidden={onSetRepositoriesHidden} onSetRepositoryIssueCreationExcluded={onSetRepositoryIssueCreationExcluded} onSetRepositoryBranchViewMode={onSetRepositoryBranchViewMode} layout="accordion" />}
         {section === "ai-models" && <AiModelSettingsSection {...settingsProps} />}
         {section === "execution" && <ExecutionControlSettingsSection {...settingsProps} />}

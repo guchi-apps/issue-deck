@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 実装セッションが、秘密値（外部サービスのAPIキーなど）の入力を利用者へ依頼する（#6452）。
 #
-# Issue詳細に入力欄が出て、利用者が値を送るとDeskMiniが1Passwordへ登録し、GitHubのsecretへ同期する。
+# IssueDeckの設定「秘密値」に入力欄が出て、利用者が値を送るとDeskMiniが1Passwordへ登録し、GitHubのsecretへ同期する。
 # **値はこのスクリプトにもIssueにも書かない。** 登録が終わると、このセッションへ固定の1行が届く。
 #
 # 使い方:
