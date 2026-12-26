@@ -75,8 +75,15 @@ describe("buildWidgetCheckUser", () => {
       ["本番公開", 11],
       ["マージ待ち", 10],
       ["計画の承認", 1],
+      ["質問への回答", 2],
     ]);
     expect(result.items[0].repository).toBe("a");
+  });
+
+  it("一覧は大サイズの8件まで返し、件数は全体を数える", () => {
+    const result = build({ issues: Array.from({ length: 10 }, (_, i) => issue(i + 1, "plan")) });
+    expect(result.total).toBe(10);
+    expect(result.items).toHaveLength(8);
   });
 
   it("エージェント稼働中のIssueと、PRとして出す案件の対応Issueは数えない", () => {

@@ -68,6 +68,8 @@ export function useReferenceNavigation() {
         // 重ねて開いていたPR詳細は畳む（#2149。`openPullRequest`と同じ理由）
         params.delete("prmodal");
         params.delete("mrepo");
+        // スマホの設定画面から開いたときに、設定が上に残らないようにする（#6500）
+        params.delete("msettings");
         params.set("issue", issueId);
         params.set("mscreen", "issue-detail");
         params.set("missue", issueId);

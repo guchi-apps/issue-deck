@@ -27,12 +27,15 @@ import {
   SETTINGS_SECTIONS,
   type SettingsSectionKey,
 } from "@/components/dashboard/settings/settings-sections";
+import { SecretsSection } from "@/components/dashboard/settings/secrets-section";
 import { StatusSection } from "@/components/dashboard/settings/status-section";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import { FULL_SCREEN_SETTINGS_CLASS } from "@/components/dashboard/settings/full-screen-settings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useDispatchState } from "@/hooks/use-dispatch-state";
 import { useSettingsData } from "@/hooks/use-settings-data";
+import { groupSecretInputRequests, summarizeSecretRequests } from "@/lib/dispatch/secret-input";
 import { cn } from "@/lib/utils";
 import type {
   AppAiModel,
@@ -136,8 +139,12 @@ export function SettingsDialog({
   const [section, setSection] = useState<SettingsSectionKey>(initialSection ?? DEFAULT_SETTINGS_SECTION);
   // 使用量・レート制限は「状態」を開いているあいだだけ取りに行く（#2022）
   const data = useSettingsData(open);
+  const dispatch = useDispatchState(open);
 
   const alerts: Partial<Record<SettingsSectionKey, boolean>> = {
+    secrets: groupSecretInputRequests(dispatch.secretInputs).some(
+      (group) => summarizeSecretRequests(group.requests).attention,
+    ),
     fleet: data.hasExpiringFineGrainedToken,
     status: data.hasGithubIncident,
   };
@@ -247,6 +254,7 @@ export function SettingsDialog({
                 </div>
               )}
               {section === "notification" && <NotificationSettingsSection />}
+              {section === "secrets" && <SecretsSection dispatch={dispatch} />}
               {section === "repositories" && <RepositoryVisibilitySection repositories={repositories} onSetRepositoryHidden={onSetRepositoryHidden} onSetRepositoriesHidden={onSetRepositoriesHidden} onSetRepositoryIssueCreationExcluded={onSetRepositoryIssueCreationExcluded} onSetRepositoryBranchViewMode={onSetRepositoryBranchViewMode} />}
               {/* 3区分は切替時もマウントを維持し、保存前のフォーム入力を失わない。 */}
               <div hidden={section !== "ai-models"}><AiModelSettingsSection {...settingsProps} /></div>

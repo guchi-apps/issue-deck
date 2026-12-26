@@ -4969,11 +4969,11 @@ Discordに貼るURLは従来の`/dashboard?issue=…`・`?pr=…`のまま（#50
 
 ## 秘密値の入力（#6452）
 
-エージェントが依頼した秘密値をIssue詳細で受け取り、DeskMiniが1Passwordへ登録してGitHubのsecretへ同期する。設計は[secret-input.md](secret-input.md)。
+エージェントが依頼した秘密値を設定画面の「秘密値」で受け取り、DeskMiniが1Passwordへ登録してGitHubのsecretへ同期する。設計は[secret-input.md](secret-input.md)。
 
 - 検証・状態・固定文面: `src/lib/dispatch/secret-input.ts`。DB操作と値の寿命: `src/lib/dispatch/secret-input-run.ts`
 - 受け口: 画面は`POST /api/dispatch/secret-input`、ローカルのホストは`POST /api/dispatch/sessions/secret-input`（値を返すのはここの`take`だけ）
-- 画面: `src/components/dashboard/secret-input-panel.tsx`
+- 画面: 設定の区分`src/components/dashboard/settings/secrets-section.tsx`（1Issueぶんの枠は`secret-input-panel.tsx`）。Issue詳細は`secret-input-link.tsx`のカードから移るだけ
 - スクリプト: 依頼は`scripts/request-secret-input.sh`、登録は`scripts/run-secret-provision.sh`（`SECRET_PROVISION`ジョブ）
 
 ## 公開情報の点検（#6212）

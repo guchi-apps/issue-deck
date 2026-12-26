@@ -65,6 +65,12 @@ const OPS_REQUEST =
   /(更新|再起動|反映|入れ替|pull|デプロイ|配布)[^。]{0,16}(必要|要る|要す|必須|待ち|後に有効|後から有効|されていない|していない|されておらず|しておらず|未確認|未実施|できていない|確認できない|確認できず|証跡が?(無|な))|未更新|未反映|未再起動|旧版|古いまま|古い常駐プログラム|旧常駐プログラム|古いpoller|旧poller/i;
 const OPS_NEGATION =
   /不要|必要(は|が)?(ない|無い|ありません|なし)|更新済み|再起動済み|反映済み|入れ替え済み|影響しない|影響なし|影響はない|後方互換|互換性?(が|は)?(ある|あり|保たれ|を確認|を保)|サーバー(側)?(だけ|のみ)で(有効|完結)/;
+/**
+ * 旧版でも動くと言っている句。`OPS_REQUEST`の単独の「旧poller」などに当たらないよう、要求を探す前に取り除く（#6498）。
+ * 文ごと捨てないので、同じ文の別の要求は残る。「動作するかは未確認」のように確かめていない形は取り除かない
+ */
+const OPS_COMPATIBLE_PHRASE =
+  /(旧版|旧poller|古いpoller|旧ポーラー|古いポーラー|古い常駐プログラム|旧常駐プログラム)[^。、]{0,12}?(でも|のままでも)[^。、]{0,8}?(動作する|動作します|動く|動きます|利用できる|利用できます|使える|使えます|問題(は)?(ない|無い|ありません|なし))(?!か|はず|よう|こと(を|は|が)?(未確認|確認でき))/gi;
 const OPS_INCOMPATIBLE = /非互換|互換性?(が|は)?(ない|無い|無く|なく)|動かなくなる|壊れる|公開前に|先に更新|マージ前に/;
 
 /** 文の単位に分ける（句点・改行・複数根拠の区切り` / `） */
@@ -84,7 +90,7 @@ export function findOpsRequest(texts: readonly (string | null | undefined)[]): R
   for (const text of texts) {
     if (typeof text !== "string") continue;
     for (const s of sentences(text)) {
-      if (OPS_SUBJECT.test(s) && OPS_REQUEST.test(s) && !OPS_NEGATION.test(s)) hits.push(s);
+      if (OPS_SUBJECT.test(s) && OPS_REQUEST.test(s.replace(OPS_COMPATIBLE_PHRASE, "")) && !OPS_NEGATION.test(s)) hits.push(s);
     }
   }
   if (hits.length === 0) return null;

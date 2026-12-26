@@ -7,6 +7,7 @@ import {
   Eye,
   History,
   Image as ImageIcon,
+  KeyRound,
   Play,
   Repeat2,
   Database,
@@ -28,6 +29,9 @@ import {
  *
  * 「ストレージ」（#2462）はIssueDeckが保持する画像の容量・保持・削除を扱う。
  * 自動削除（#2475）のON/OFFと保持日数は従来どおりその場で保存する。
+ *
+ * 「秘密値」（#6500）は設定値ではなく、エージェントが依頼した値を入力する操作の区分。
+ * 値は依頼がある間だけ並び、Issue詳細のカードからもここへ移る。
  *
  * 「通知」（#838）は**端末ごとに効く設定**で、他のどの区分とも性質が違う。保存を押すまで
  * 効かない値でも、押した瞬間に走る操作でもなく、この端末のブラウザに許可と購読を作る。
@@ -64,6 +68,12 @@ export const SETTINGS_SECTIONS = [
     label: "自動化",
     icon: Repeat2,
     description: "計画、レビュー、リリースの自動処理",
+  },
+  {
+    key: "secrets",
+    label: "秘密値",
+    icon: KeyRound,
+    description: "エージェントが依頼した秘密値の登録",
   },
   {
     key: "repositories",
@@ -114,7 +124,7 @@ export type SettingsSectionKey = (typeof SETTINGS_SECTIONS)[number]["key"];
 export const SETTINGS_SECTION_GROUPS = [
   { label: "一般", keys: ["display", "notification"] },
   { label: "AI・実行", keys: ["ai-models", "execution", "automation"] },
-  { label: "管理", keys: ["repositories", "fleet", "privacy", "images", "knowledge"] },
+  { label: "管理", keys: ["secrets", "repositories", "fleet", "privacy", "images", "knowledge"] },
   { label: "情報", keys: ["status", "changelog"] },
 ] as const satisfies ReadonlyArray<{ label: string; keys: readonly SettingsSectionKey[] }>;
 

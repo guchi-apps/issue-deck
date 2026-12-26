@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { getExternalDeploy } from "@/lib/publish-flow/external-deploy";
 import { decideAnswerEffect } from "@/lib/publish-flow/fix-decide";
 import {
   decideRollback,
@@ -91,6 +92,22 @@ describe("deployFailedQuestion（#5715）", () => {
     const q = deployFailedQuestion({ reason: "失敗", rollback: { ok: false, reason: "DBの変更を含む" } });
     expect(q.options.map((o) => o.key)).toEqual(["republish"]);
     expect(q.detail).toContain("DBの変更を含む");
+  });
+});
+
+describe("deploy.ymlの外での配備（#6501）", () => {
+  const deploy = getExternalDeploy("guchi-apps/clip-hive")!;
+  it("失敗の質問は配備し直すコマンドとログの場所を出し、Actionsの再実行を勧めない", () => {
+    const q = deployFailedQuestion({ reason: "失敗", rollback: { ok: false, reason: "対応していません" }, external: { deploy, tag: "v1.0.1" } });
+    expect(q.detail).toContain("--retry v1.0.1");
+    expect(q.detail).toContain("journalctl");
+    expect(q.detail).toContain("対応していません");
+    expect(q.reason).not.toContain("再実行");
+  });
+  it("結果が届かないときの質問は、デプロイ成功と書かない", () => {
+    const q = verifyProductionQuestion({ runUrl: null, external: deploy });
+    expect(q.question).toContain("届いていません");
+    expect(q.detail).not.toContain("稼働版を照合しない");
   });
 });
 

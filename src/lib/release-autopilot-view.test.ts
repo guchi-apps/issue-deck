@@ -214,7 +214,7 @@ describe("describeAutoPublishView: mainの前進と候補の更新を分ける�
   it("記録済みのrevisionへの更新は「候補が更新されました」で、取り込んだPRを示して再開を出す", () => {
     const view = describeAutoPublishView(input({ autoPublish: candidateStop({ kind: "recorded", revision: 4, importedPrNumbers: [1378, 1380, 1381] }) }))!;
     expect(view.headline).toBe("候補が更新されました");
-    expect(view.note).toContain("更新4（#1378、#1380、#1381を取り込み）");
+    expect(view.note).toContain("（更新4。#1378、#1380、#1381を取り込み）");
     expect(view.note).toContain("本番へ公開します");
     expect(view.note).not.toContain("mainが先に進み");
     expect(view.resume).toEqual({ label: "自動公開を再開する", rerun: null });
