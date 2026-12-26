@@ -42,6 +42,14 @@ describe("useReferenceNavigation", () => {
     expect(url).toContain("missue=123");
   });
 
+  it("スマホの設定画面からIssueを開くときは、設定を閉じる（#6500）", () => {
+    const { result } = renderNavigation("msettings=1");
+
+    act(() => result.current.openIssue("123"));
+
+    expect(urlOf(push.mock.calls[0])).not.toContain("msettings=");
+  });
+
   // 重ね表示（`prmodal`）の中にもIssue・PRのリンクが出る。残したまま遷移すると、下の画面
   // だけが進んで重ね表示が残り、閉じた先が押したときの一覧ではなくなる（#2149）。
   it("重ねて開いていたPR詳細は、リンクで遷移するときに畳む（Issueへ）", () => {
