@@ -1,18 +1,28 @@
 import SwiftUI
 import WidgetKit
 
-/// ホーム画面の小ウィジェット「確認待ち」（#6151）。使用量ウィジェットと同じ拡張に同居し、
+/// ホーム画面のウィジェット「確認待ち」（#6151。中・大は#6503）。使用量ウィジェットと同じ拡張に同居し、
 /// 同じ共有トークンで読む（拡張を増やすとApp IDの登録が要るため）
 struct CheckUserWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "CheckUser", provider: CheckUserProvider()) { entry in
-            CheckUserWidgetView(entry: entry)
+            CheckUserWidgetRoot(entry: entry)
                 .containerBackground(for: .widget) { Color(.systemBackground) }
                 .widgetURL(CheckUserWidgetView.openURL)
         }
         .configurationDisplayName("確認待ち")
         .description("本番公開・マージ待ち・Issueの確認など、あなたの対応を待っているものを表示します")
-        .supportedFamilies([.systemSmall])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+/// 環境値のサイズを読んで表示部分へ渡す
+private struct CheckUserWidgetRoot: View {
+    let entry: CheckUserEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        CheckUserWidgetView(entry: entry, family: family)
     }
 }
 

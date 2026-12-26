@@ -12,7 +12,7 @@
 | 認証シートの戻り先 | `issuedeck://auth-callback` |
 | 共有メニュー（Share Extension） | `ios/ShareExtension/`。Bundle ID `com.gucchii.issuedeck.ShareExtension`。App Group `group.com.gucchii.issuedeck`（下書きの受け渡し。方式は [docs/ios-app.md](../docs/ios-app.md)「共有メニューからの起案」） |
 | ロック画面・ホーム画面ウィジェット | `ios/UsageWidget/`。Bundle ID `com.gucchii.issuedeck.UsageWidget`。ClaudeとChatGPTの週間枠を表示（ホーム画面は小・中・大。#5460。方式は [docs/ios-app.md](../docs/ios-app.md)「ロック画面ウィジェット」） |
-| 確認待ちウィジェット | `ios/UsageWidget/CheckUserWidget*.swift`（使用量と同じ拡張）。ホーム画面の小に、本番公開・マージ待ち・Issueの確認待ちを表示（#6151。方式は [docs/ios-app.md](../docs/ios-app.md)「確認待ちウィジェット」） |
+| 確認待ちウィジェット | `ios/UsageWidget/CheckUserWidget*.swift`（使用量と同じ拡張）。ホーム画面の小・中・大に、本番公開・マージ待ち・Issueの確認待ちを表示（#6151・#6503。方式は [docs/ios-app.md](../docs/ios-app.md)「確認待ちウィジェット」） |
 | Associated Domains | 使う（#5035）。`applinks:issuedeck.gucchii.com`。IssueDeckのIssue/PR詳細のHTTPSリンクをアプリで開く。AASAは`src/lib/ios-universal-links.ts`が正で、`/.well-known/apple-app-site-association`から認証なしで配る |
 | Push通知（APNs） | 使う（#4250）。`aps-environment`は`development`と書いてあり、配布の書き出しで本番へ置き換わる。方式は [docs/ios-app.md](../docs/ios-app.md)「ネイティブ通知」 |
 
