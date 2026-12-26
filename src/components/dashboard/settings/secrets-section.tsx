@@ -4,6 +4,7 @@ import { useContext, useEffect, useRef } from "react";
 
 import { SecretInputPanel } from "@/components/dashboard/secret-input-panel";
 import { SecretSettingsContext } from "@/components/dashboard/secret-input-link";
+import { Button } from "@/components/ui/button";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import { groupSecretInputRequests } from "@/lib/dispatch/secret-input";
 
@@ -35,6 +36,14 @@ export function SecretsSection({ dispatch }: { dispatch: DispatchStateHandle }) 
       </p>
       {!dispatch.isLoaded ? (
         <p className="text-sm text-muted-foreground">読み込み中...</p>
+      ) : // 取得に失敗しても`isLoaded`は立つ。一度も取れていなければ「依頼は無い」と言えない（#6509）
+      dispatch.fetchedAt === null ? (
+        <div role="alert" className="flex flex-col items-center gap-2 rounded-md border p-6 text-center">
+          <p className="text-sm text-muted-foreground">依頼の状態を取得できませんでした。</p>
+          <Button variant="outline" size="sm" disabled={dispatch.isFetching} onClick={dispatch.refresh}>
+            再読み込み
+          </Button>
+        </div>
       ) : (
         groups.length === 0 && (
           <p className="rounded-md border p-6 text-center text-sm text-muted-foreground">依頼中の秘密値はありません。</p>
