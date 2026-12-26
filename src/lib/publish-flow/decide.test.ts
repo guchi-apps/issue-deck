@@ -150,6 +150,17 @@ describe("最終確認と本番反映", () => {
     expect(step({ run: { ...run, conclusion: "failure" } })).toBe("failed");
   });
 
+  it("外で配備するアプリは、デプロイの成功後に配備の結果へ従い、届かないときだけ聞く（#6501）", () => {
+    const run = { status: "completed", conclusion: "success" };
+    const step = (input: Partial<Parameters<typeof decideDeployStep>[0]>) =>
+      decideDeployStep({ hasDeployWorkflow: true, hasVersionCheckWorkflow: false, run, versionCheckPassed: false, ...input }).kind;
+    expect(step({ external: { kind: "verified" } })).toBe("verified");
+    expect(step({ external: { kind: "wait" } })).toBe("wait");
+    expect(step({ external: { kind: "failed", reason: "失敗" } })).toBe("failed");
+    expect(step({ external: { kind: "expired" } })).toBe("ask_verify");
+    expect(step({ external: { kind: "verified" }, run: { ...run, conclusion: "failure" } })).toBe("failed");
+  });
+
   it("deploy.ymlの無いアプリは、登録した確かめ方に従う（#6426）", () => {
     const run = { status: "completed", conclusion: "success" };
     const step = (input: Partial<Parameters<typeof decideDeployStep>[0]>) =>

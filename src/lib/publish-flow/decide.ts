@@ -5,6 +5,7 @@
  */
 import { categorizeChangedFile, isIosVersionLinesOnlyPatch } from "@/lib/release-finalize";
 import { isReleaseHeadRef } from "@/lib/publish-flow/branch";
+import type { ExternalDeployResult } from "@/lib/publish-flow/external-deploy";
 import type { PublishCheckKind, PublishCheckState } from "@/lib/publish-flow/types";
 import type { ReleaseVerificationView } from "@/lib/release-merge-gate";
 import { compareVersions } from "@/lib/semver-bump";
@@ -171,7 +172,7 @@ export type ReleaseStep =
 
 /**
  * 稼働確認はdeploy.ymlの版照合ステップの成功で行う。照合を持たないworkflowは確認済みにせず、デプロイの
- * 成功を見届けてから利用者に聞く（#6416。以前は理由だけを出して止まり、画面から次へ進めなかった）。
+ * 成功を見届けてから、登録した配備の結果（#6501）か利用者の回答で確かめる（#6416。以前は理由だけを出して止まり、画面から次へ進めなかった）。
  * deploy.ymlが無いアプリは、登録した確かめ方（`manual-release.ts`。#6426）に従う
  */
 export function decideDeployStep(input: {
@@ -179,6 +180,8 @@ export function decideDeployStep(input: {
   hasVersionCheckWorkflow: boolean;
   run: { status: string; conclusion: string | null } | null;
   versionCheckPassed: boolean;
+  /** deploy.ymlの外で配備するアプリの結果（`external-deploy.ts`。#6501）。登録が無ければnull */
+  external?: ExternalDeployResult | null;
   /** deploy.ymlが無いアプリの確かめ方。登録が無ければnull */
   noDeploy?: { failedReason: string } | null;
   /** deploy.ymlが無いアプリの観測。`run`は登録した`workflow`の実行を渡す */
@@ -192,7 +195,10 @@ export function decideDeployStep(input: {
   }
   if (!input.run || input.run.status !== "completed") return { kind: "wait" };
   if (input.run.conclusion !== "success") return { kind: "failed", reason: "本番デプロイが失敗しました" };
-  if (!input.hasVersionCheckWorkflow) return { kind: "ask_verify" };
+  if (!input.hasVersionCheckWorkflow) {
+    // 配備の結果が届かないときだけ利用者に聞く
+    return !input.external || input.external.kind === "expired" ? { kind: "ask_verify" } : input.external;
+  }
   return input.versionCheckPassed ? { kind: "verified" } : { kind: "failed", reason: "デプロイは成功しましたが、稼働版の照合を確認できませんでした" };
 }
 

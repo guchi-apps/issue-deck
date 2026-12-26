@@ -4,6 +4,7 @@
  * デプロイか稼働確認が失敗したら、「自動で直して再公開」と「前の版へ戻す」（戻せるアプリのみ）を並べて聞く
  * （#5712「利用者に聞くのは次の場合だけ」）。直すときは、mainを起点にした修正だけの公開として同じ5工程を通す。
  */
+import type { ExternalDeploy } from "@/lib/publish-flow/external-deploy";
 import type { QuestionDraft } from "@/lib/publish-flow/fix-decide";
 
 /**
@@ -57,18 +58,32 @@ export function decideRollback(input: {
 export const REPUBLISH_OPTION_KEY = "republish";
 export const ROLLBACK_OPTION_KEY = "rollback";
 
+/** 外部の配備（#6501）の失敗。`tag`は配備し直す版 */
+export type ExternalDeployFailure = { deploy: ExternalDeploy; tag: string };
+
 /** デプロイか稼働確認が失敗したときの質問。戻せないときは理由を添えて選択肢から外す */
-export function deployFailedQuestion(input: { reason: string; rollback: RollbackPlan }): QuestionDraft {
-  const rollback = input.rollback;
+export function deployFailedQuestion(input: { reason: string; rollback: RollbackPlan; external?: ExternalDeployFailure | null }): QuestionDraft {
+  const { rollback, external } = input;
   return {
     kind: "deploy_failed",
     question: input.reason,
-    detail: rollback.ok ? null : `前の版へは戻せません: ${rollback.reason}`,
+    detail:
+      [
+        // 失敗した版は自動では配備し直されず、Actionsを再実行しても変わらない
+        external
+          ? `コードを直さずやり直すときは、${external.deploy.place}で次を実行してください。成功すると自動で先へ進みます。\n${external.deploy.retryCommand(external.tag)}\nログ: ${external.deploy.logCommand}`
+          : "",
+        rollback.ok ? "" : `前の版へは戻せません: ${rollback.reason}`,
+      ]
+        .filter(Boolean)
+        .join("\n") || null,
     options: [
       {
         key: REPUBLISH_OPTION_KEY,
         label: "自動で直して再公開",
-        description: "失敗したジョブのログを渡して修正だけの公開を作り、点検から本番反映まで同じ流れで出し直します",
+        description: external
+          ? "失敗した工程を渡して修正だけの公開を作り、点検から本番反映まで同じ流れで出し直します"
+          : "失敗したジョブのログを渡して修正だけの公開を作り、点検から本番反映まで同じ流れで出し直します",
       },
       ...(rollback.ok
         ? [
@@ -81,7 +96,9 @@ export function deployFailedQuestion(input: { reason: string; rollback: Rollback
         : []),
     ],
     recommendation: REPUBLISH_OPTION_KEY,
-    reason: "失敗の多くはコードか設定の修正で直り、今回の変更を出し直せるため。再実行して成功した場合も自動で先へ進みます",
+    reason: external
+      ? "失敗の多くはコードか設定の修正で直り、今回の変更を出し直せるため"
+      : "失敗の多くはコードか設定の修正で直り、今回の変更を出し直せるため。再実行して成功した場合も自動で先へ進みます",
   };
 }
 
@@ -91,11 +108,19 @@ export const CONFIRMED_OPTION_KEY = "confirmed";
  * deploy.ymlに稼働版の照合が無いrepoで、デプロイの成功後に本番で動いているかを聞く質問（#6416）。
  * 照合が無いと戻した版も確かめられないため、「前の版へ戻す」は出さない（`decideRollback`）
  */
-export function verifyProductionQuestion(input: { runUrl: string | null }): QuestionDraft {
+export function verifyProductionQuestion(input: { runUrl: string | null; external?: ExternalDeploy | null }): QuestionDraft {
+  const external = input.external;
   return {
     kind: "verify_production",
-    question: "本番デプロイは成功しました。本番で新しい版が動いているかを確認してください",
-    detail: ["このアプリのdeploy.ymlは稼働版を照合しないため、自動では確認できません。", input.runUrl ? `デプロイの実行: ${input.runUrl}` : ""]
+    question: external
+      ? `${external.place}から本番の配備結果が届いていません。本番で新しい版が動いているかを確認してください`
+      : "本番デプロイは成功しました。本番で新しい版が動いているかを確認してください",
+    detail: [
+      external
+        ? `${external.place}が止まっているか、配備が途中で終わった可能性があります。結果が届くと、この質問は自動で閉じます。\nログ: ${external.logCommand}`
+        : "このアプリのdeploy.ymlは稼働版を照合しないため、自動では確認できません。",
+      input.runUrl ? `デプロイの実行: ${input.runUrl}` : "",
+    ]
       .filter(Boolean)
       .join("\n"),
     options: [
@@ -126,6 +151,8 @@ export function hotfixInstruction(input: {
   reported?: boolean;
   /** deploy.ymlの無いアプリ（#6426） */
   noDeploy?: boolean;
+  /** deploy.ymlの外での配備が失敗した（#6501） */
+  external?: ExternalDeploy | null;
 }): string {
   return [
     input.reported && input.noDeploy
@@ -134,7 +161,9 @@ export function hotfixInstruction(input: {
       ? "本番デプロイは成功しましたが、利用者が本番で正しく動いていないと報告しました。報告された症状の原因を直してください。直すのは原因だけにし、他の変更は入れないでください。"
       : input.noDeploy
         ? "mainへのマージ後の配布（またはReleaseの公開）が失敗しました。このアプリに本番デプロイはありません。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。"
-        : "本番デプロイ（または稼働確認）が失敗しました。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。",
+        : input.external
+          ? `${input.external.place}での本番の配備が失敗しました。GitHub Actionsの実行は成功しているため、失敗ログはありません。下の状況にある工程から原因を調べて直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。`
+          : "本番デプロイ（または稼働確認）が失敗しました。原因を直してください。直すのは失敗の原因だけにし、他の変更は入れないでください。",
     `状況: ${input.reason}`,
     input.runUrl ? `失敗した実行: ${input.runUrl}` : "",
     input.failedJobs.length > 0 ? `失敗したジョブ: ${input.failedJobs.join("・")}` : "",
