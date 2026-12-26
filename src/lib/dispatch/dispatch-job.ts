@@ -105,7 +105,7 @@ export type DispatchJobStatus =
  *   `<repo>-remote-<8文字>`で`tmuxSessionName`列に載せて渡す。`issueNumber`は埋め草の0
  * - `REMOTE_SESSION_KILL` … そのリモートセッションを畳み、worktreeを片付ける（#4743）
  *
- * - `SECRET_PROVISION` … Issue詳細で入力された秘密値を1Passwordへ登録し、GitHubのsecretへ同期する（#6452）。
+ * - `SECRET_PROVISION` … 設定「秘密値」で入力された秘密値を1Passwordへ登録し、GitHubのsecretへ同期する（#6452）。
  *   **値はジョブに載せない**（ランナーが専用の受け口から1回だけ受け取る。`secret-input-run.ts`）
  *
  * かつての質問ジョブ（`QUESTION`・#1294と`CROSS_REPO_QUESTION`・#1454）は、質問機能の入口（#5047）に
@@ -2273,7 +2273,7 @@ function describeCodeReviewJobStatus(status: DispatchJobStatus): {
  * 実行中はpollerではなくレビューのスクリプトが生存報告を送る。判定そのもの（lgtm等）は
  * `reviewVerdict`に入り、画面は状態ラベルへ添える。
  */
-/** 秘密値の登録（#6452）の状態。失敗の理由はIssue詳細の入力パネルに出る */
+/** 秘密値の登録（#6452）の状態。失敗の理由は設定「秘密値」の入力パネルに出る */
 export function describeSecretProvisionJobStatus(status: DispatchJobStatus): {
   label: string;
   tone: DispatchJobTone;

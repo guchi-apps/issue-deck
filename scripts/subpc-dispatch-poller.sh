@@ -320,7 +320,7 @@ RELEASE_FIX_RUNNER="$SCRIPT_DIR/run-release-fix.sh"
 CHAT_CODEX_RUNNER="$SCRIPT_DIR/run-chat-codex.sh"
 # iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`・#6025）のランナー
 IOS_WIDGET_SNAPSHOT_RUNNER="$SCRIPT_DIR/run-ios-widget-snapshot.sh"
-# Issue詳細で入力された秘密値の登録（`SECRET_PROVISION`・#6452）のランナー
+# 設定「秘密値」で入力された秘密値の登録（`SECRET_PROVISION`・#6452）のランナー
 SECRET_PROVISION_RUNNER="$SCRIPT_DIR/run-secret-provision.sh"
 CODEX_REVIEW_FIX_LAUNCHER="$SCRIPT_DIR/start-codex-review-fix.sh"
 # 確認環境（#2444）。**セッションを立てないジョブ**（`SELF_UPDATE`・`MANUAL_STEP`と同じ枠外）で、
@@ -3943,7 +3943,7 @@ run_chat_turn_job() {
   echo "  チャットの回答をCodexで作成しています（ジョブ $job_id）"
 }
 
-# Issue詳細で入力された秘密値の登録（#6452）。1PasswordとGitHubの応答を待つので、バックグラウンドで起こす。
+# 設定「秘密値」で入力された秘密値の登録（#6452）。1PasswordとGitHubの応答を待つので、バックグラウンドで起こす。
 # **値はジョブに載っていない**（ランナーが受け口から1回だけ受け取る）。ランナーの出力に値は出ないが、
 # ログファイルにも残さない
 run_secret_provision_job() {
