@@ -54,6 +54,7 @@ import { PreviewPanel } from "@/components/dashboard/preview-panel";
 import { NightlyRunPanel } from "@/components/dashboard/nightly-run-panel";
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
+import { SecretSettingsContext, type SecretSettingsTarget } from "@/components/dashboard/secret-input-link";
 import { MobileSettingsButton, MobileSettingsContext } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { RemoteSessionView } from "@/components/dashboard/remote-session-view";
@@ -376,7 +377,10 @@ export function IssueDeckShell({
   // 初期値にしか効かないため、`key`を変えて作り直す
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionKey | undefined>(undefined);
   const [settingsOpenCount, setSettingsOpenCount] = useState(0);
-  function prepareSettings(section?: SettingsSectionKey) {
+  // 設定の「秘密値」で最初に見せる枠（#6500）
+  const [secretSettingsFocus, setSecretSettingsFocus] = useState<SecretSettingsTarget | null>(null);
+  function prepareSettings(section?: SettingsSectionKey, secretFocus: SecretSettingsTarget | null = null) {
+    setSecretSettingsFocus(secretFocus);
     setSettingsInitialSection(section);
     setSettingsOpenCount((count) => count + 1);
   }
@@ -1944,6 +1948,24 @@ export function IssueDeckShell({
     );
   }
 
+  /** Issue詳細と設定の「秘密値」の行き来（#6500） */
+  const secretSettingsNavigation = {
+    focus: secretSettingsFocus,
+    openSecretSettings(target: SecretSettingsTarget) {
+      prepareSettings("secrets", target);
+      if (isMobileViewport) selectMobileSettings();
+      else setSettingsDialogOpen(true);
+    },
+    openIssue(target: SecretSettingsTarget) {
+      setSettingsDialogOpen(false);
+      const issue = allIssues.find(
+        (item) => item.repositoryFullName === target.repositoryFullName && item.number === target.issueNumber,
+      );
+      if (issue) openIssueFromLink(issue.id);
+      else window.open(`https://github.com/${target.repositoryFullName}/issues/${target.issueNumber}`, "_blank", "noopener");
+    },
+  };
+
   /** ヘッダーの通知ベル（#1614）の項目を押したときの遷移 */
   function openNotificationTarget(target: NotificationTarget) {
     if (target.kind === "issue") {
@@ -2159,6 +2181,7 @@ export function IssueDeckShell({
         : undefined;
 
   return (
+    <SecretSettingsContext.Provider value={secretSettingsNavigation}>
     <DeployFailureFixIssueContext.Provider value={openIssueDraftDialog}>
     <ReleaseFixStartContext.Provider value={openReleaseFixStart}>
     <PreviewOpenProvider
@@ -3207,5 +3230,6 @@ export function IssueDeckShell({
     </PreviewOpenProvider>
     </ReleaseFixStartContext.Provider>
     </DeployFailureFixIssueContext.Provider>
+    </SecretSettingsContext.Provider>
   );
 }

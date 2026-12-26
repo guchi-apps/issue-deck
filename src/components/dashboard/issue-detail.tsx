@@ -53,7 +53,7 @@ import {
 import { PlanReviewFindings } from "@/components/dashboard/plan-review-findings";
 import { PlanApprovalPanel } from "@/components/dashboard/plan-approval-panel";
 import { QuestionAnswerPanel } from "@/components/dashboard/question-answer-panel";
-import { SecretInputPanel } from "@/components/dashboard/secret-input-panel";
+import { SecretInputLink } from "@/components/dashboard/secret-input-link";
 import { SessionStallPanel } from "@/components/dashboard/session-stall-panel";
 import { PlanReviewButton } from "@/components/dashboard/plan-review-button";
 import { getRepoIssueSuggestions, MentionTextarea } from "@/components/dashboard/mention-textarea";
@@ -1231,9 +1231,8 @@ export function IssueDetail({
 
               {/* 質問の回答（#2189）。**セッション表示のすぐ下**に置く——計画パネルよりも上
                   （アーティファクトは、質問待ちのときだけこの上に出る。#3686） */}
-              {/* エージェントが依頼した秘密値の入力欄（#6452）。Issueを切り替えたら入力中の値ごと捨てる */}
-              <SecretInputPanel
-                key={`secret:${issue.repositoryFullName}#${issue.number}`}
+              {/* エージェントが依頼した秘密値の案内（#6452）。入力は設定画面の「秘密値」で行う（#6500） */}
+              <SecretInputLink
                 repositoryFullName={issue.repositoryFullName}
                 issueNumber={issue.number}
                 dispatch={dispatch}

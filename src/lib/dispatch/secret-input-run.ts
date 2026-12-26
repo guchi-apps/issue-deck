@@ -157,7 +157,7 @@ export async function requestSecretInput(
   await postIssueComment(
     params,
     [
-      `秘密値 \`${params.key}\` の入力が必要です。**値はこのIssueやコメントに書かず**、IssueDeckのIssue詳細にある入力欄から登録してください。`,
+      `秘密値 \`${params.key}\` の入力が必要です。**値はこのIssueやコメントに書かず**、IssueDeckの「設定 ＞ 秘密値」から登録してください（このIssueの画面にある「設定で登録する」からも移れます）。`,
       "",
       `- 用途: ${params.purpose}`,
       `- 登録先: 1Password \`${resolved.entry.opReference}\` ／ GitHubのsecret \`${resolved.entry.githubName}\``,

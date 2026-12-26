@@ -1,8 +1,8 @@
 /**
  * 秘密値の入力の依頼（#6452）の検証・状態・文言。Prismaに触れないため、画面からもimportできる。
  *
- * 流れ: エージェントが`scripts/request-secret-input.sh`でキー名と用途を送る → Issue詳細に入力欄が出る →
- * 人が値を送る → `SECRET_PROVISION`ジョブを受けたDeskMiniが値を1回だけ受け取り、
+ * 流れ: エージェントが`scripts/request-secret-input.sh`でキー名と用途を送る → 設定画面の「秘密値」に入力欄が出る
+ * （Issue詳細はそこへ移るカードだけ。#6500） → 人が値を送る → `SECRET_PROVISION`ジョブを受けたDeskMiniが値を1回だけ受け取り、
  * `scripts/provision-secret.sh`で1Passwordへ登録してGitHubのsecretへ同期する → 固定の1行でセッションへ知らせる。
  *
  * **値はここにも、画面へ返す形（`SecretInputRequestView`）にも載せない。**
@@ -189,4 +189,41 @@ export function selectSecretInputRequests(
   return (requests ?? []).filter(
     (request) => request.repositoryFullName === repositoryFullName && request.issueNumber === issueNumber,
   );
+}
+
+/**
+ * 1つのIssueの依頼をまとめた状態。設定の枠・Issue詳細のカード・区分の⚠が同じ分け方を読む。
+ */
+export function summarizeSecretRequests(requests: readonly SecretInputRequestView[]) {
+  const registered = requests.filter((request) => request.status === "registered");
+  // 取り消しの行は、セッションへの連絡が要る間だけ返ってくる
+  const canceled = requests.filter((request) => request.status === "canceled");
+  const open = requests.filter((request) => request.status !== "registered" && request.status !== "canceled");
+  const unsent =
+    open.length === 0 ? [...registered, ...canceled].filter((r) => r.notify === "failed" || r.notify === "none") : [];
+  // 連絡済みの登録は、次に送る1行を選ぶときに数えない（`notifySecretRegistered`と同じ分け方）
+  const unnotified = registered.filter((request) => request.notify !== "sent");
+  const canceledOnly = unnotified.length === 0 && canceled.length > 0;
+  const instruction = open.length === 0 && unnotified.length === 0 ? SECRET_CANCELED_INSTRUCTION : SECRET_REGISTERED_INSTRUCTION;
+  /** 利用者の操作が要るか（登録中・連絡中は含めない） */
+  const attention = open.some((r) => r.status !== "submitted") || unsent.length > 0;
+  return { registered, canceled, open, unsent, unnotified, canceledOnly, instruction, attention };
+}
+
+/** 依頼をIssueごとにまとめる（並びは依頼が古い順のまま） */
+export function groupSecretInputRequests(requests: readonly SecretInputRequestView[]) {
+  const groups = new Map<string, { repositoryFullName: string; issueNumber: number; requests: SecretInputRequestView[] }>();
+  for (const request of requests) {
+    const key = `${request.repositoryFullName}#${request.issueNumber}`;
+    const group = groups.get(key);
+    if (group) group.requests.push(request);
+    else {
+      groups.set(key, {
+        repositoryFullName: request.repositoryFullName,
+        issueNumber: request.issueNumber,
+        requests: [request],
+      });
+    }
+  }
+  return [...groups.entries()].map(([key, group]) => ({ key, ...group }));
 }
