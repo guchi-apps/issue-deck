@@ -65,6 +65,20 @@ export async function getIssuesForUser(
       },
     });
 
+    // openの本文を読んだ後に作成・再オープンされた行は`openBodies`に無いので、その分だけ読み足す（#6521）
+    if (options.bodies === "open") {
+      const missingIds = rows
+        .filter((row) => row.state === "OPEN" && !openBodies.has(row.id))
+        .map((row) => row.id);
+      if (missingIds.length > 0) {
+        const missing = await db.issue.findMany({
+          where: { id: { in: missingIds } },
+          select: { id: true, body: true },
+        });
+        for (const { id, body } of missing) openBodies.set(id, body);
+      }
+    }
+
     for (const row of rows) {
       const body = openBodies.get(row.id) ?? null;
       if (row.state === "OPEN") {
