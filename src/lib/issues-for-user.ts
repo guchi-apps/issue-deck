@@ -19,27 +19,16 @@ import type { Issue } from "@/types/issue";
  */
 export type IssueListBodies = "open" | "none";
 
+/** 一覧の本体クエリで1回に読む件数（#6513） */
+export const ISSUE_LIST_BATCH_SIZE = 500;
+
 export async function getIssuesForUser(
   userId: string,
   options: { bodies: IssueListBodies } = { bodies: "open" },
 ): Promise<Issue[]> {
   // 未完了ジョブ（#1347）はIssueの件数によらず1本で引ける。Issueごとに引くとN+1になる
   const where = { repository: { installation: { userInstallations: { some: { userId } } } } };
-  const [issueRows, openBodies, pendingDispatchAt, manualStepVerifiedAt, parentRunChildMarks] = await Promise.all([
-    db.issue.findMany({
-      where,
-      // 並びを固定する。`GET /api/issues`は一覧のハッシュをETagにしており（#3387）、
-      // 内容が同じでも並びが揺れると304にならず、毎回まるごと送り直すことになる
-      orderBy: { id: "asc" },
-      // 本文はDBから読まない（#4255）。読んでから捨てると、閉じたIssueの本文が一覧の取得のたびに
-      // 全件ぶんヒープへ載る。openの本文だけを下の別クエリで引いて合流する
-      omit: { body: true },
-      include: {
-        labels: { orderBy: { id: "asc" } },
-        repository: true,
-        commentReadBy: { where: { userId } },
-      },
-    }),
+  const [openBodies, pendingDispatchAt, manualStepVerifiedAt, parentRunChildMarks] = await Promise.all([
     options.bodies === "open"
       ? db.issue
           .findMany({ where: { ...where, state: "OPEN" }, select: { id: true, body: true } })
@@ -52,55 +41,86 @@ export async function getIssuesForUser(
     getParentRunChildMarksByIssue(),
   ]);
 
+  // 本体は500件ずつ読み、バッチごとに表示用の形へ変換して生の行を手放す（#6513）。
+  // 1回で全件読むとRSSが膨らんだまま戻らない。後段で要るものだけをバッチの中で集める
+  const issues: Issue[] = [];
+  const manualStepTargets: { repositoryFullName: string; number: number; body: string | null }[] = [];
+  const checkUserTargets: { repositoryFullName: string; issueNumber: number }[] = [];
+  let lastId: string | undefined;
+  for (;;) {
+    const rows = await db.issue.findMany({
+      // Prismaの`cursor`は、カーソルの行が読み取りの途中で削除されると以降が空になるため使わない
+      where: lastId === undefined ? where : { ...where, id: { gt: lastId } },
+      // 並びを固定する。`GET /api/issues`は一覧のハッシュをETagにしており（#3387）、
+      // 内容が同じでも並びが揺れると304にならず、毎回まるごと送り直すことになる
+      orderBy: { id: "asc" },
+      take: ISSUE_LIST_BATCH_SIZE,
+      // 本文はDBから読まない（#4255）。読んでから捨てると、閉じたIssueの本文が一覧の取得のたびに
+      // 全件ぶんヒープへ載る。openの本文だけは上の別クエリで引いて合流する
+      omit: { body: true },
+      include: {
+        labels: { orderBy: { id: "asc" } },
+        repository: true,
+        commentReadBy: { where: { userId } },
+      },
+    });
+
+    for (const row of rows) {
+      const body = openBodies.get(row.id) ?? null;
+      if (row.state === "OPEN") {
+        const repositoryFullName = row.repository.fullName;
+        if (options.bodies === "open" && row.labels.some((label) => label.name === MANUAL_STEP_LABEL)) {
+          manualStepTargets.push({ repositoryFullName, number: row.number, body });
+        }
+        if (row.checkUserLabeledAt !== null) {
+          checkUserTargets.push({ repositoryFullName, issueNumber: row.number });
+        }
+      }
+
+      const readCommentCount = row.commentReadBy[0]?.readCommentCount ?? 0;
+      const activeKey = buildDispatchActiveKey(row.repository.fullName, row.number);
+      const parentRunChild = parentRunChildMarks.get(`${row.repository.fullName}#${row.number}`);
+      // 親の実行で起動済みの子は、Statusが`Ready`のままでも「実行中」へ振り分ける（#4953）
+      const dispatchedAt =
+        pendingDispatchAt.get(activeKey) ??
+        (parentRunChild?.kind === "running" ? new Date(parentRunChild.at) : undefined);
+      const verifiedAt = manualStepVerifiedAt.get(activeKey);
+      const issue: Issue = {
+        ...dbIssueToDisplayIssue(row.repository, { ...row, body }),
+        hasUnreadComments: row.commentCount > readCommentCount,
+        dispatchPendingAt: dispatchedAt?.toISOString() ?? null,
+        parentRunChild: toParentRunChildMark(parentRunChild),
+        manualStepVerifiedAt: verifiedAt?.toISOString() ?? null,
+        // 下の2つは全件を読み終えてから埋める
+        manualStepHostApplications: null,
+        planReviewPending: false,
+      };
+      issues.push(shouldOmitBody(issue, options.bodies) ? omitIssueBody(issue) : issue);
+    }
+
+    if (rows.length < ISSUE_LIST_BATCH_SIZE) break;
+    lastId = rows[rows.length - 1].id;
+  }
+
   // 全ホストで揃える手作業のホストごとの適用状況（#5568）。openの手作業Issueの本文だけ見て、1回で引く
   const hostApplications =
-    options.bodies === "open"
-      ? await listManualStepHostApplications(
-          issueRows
-            .filter(
-              (row) =>
-                row.state === "OPEN" && row.labels.some((label) => label.name === MANUAL_STEP_LABEL),
-            )
-            .map((row) => ({
-              repositoryFullName: row.repository.fullName,
-              number: row.number,
-              body: openBodies.get(row.id) ?? null,
-            })),
-        )
-      : new Map();
+    options.bodies === "open" ? await listManualStepHostApplications(manualStepTargets) : new Map();
 
   // アプリ内下部の確認待ち通知を、計画レビューが終わるまで保留させる印（#6284）。判定はPush通知と同じ。
   // **取得に失敗しても一覧は返す**（通知が早く出るだけで、一覧を止める理由にしない）
-  const planReviewPendingKeys = await selectPlanReviewHoldKeys(
-    issueRows
-      .filter((row) => row.state === "OPEN" && row.checkUserLabeledAt !== null)
-      .map((row) => ({ repositoryFullName: row.repository.fullName, issueNumber: row.number })),
-    new Date(),
-    { holdWithoutPlanRequest: true },
-  ).catch((error) => {
+  const planReviewPendingKeys = await selectPlanReviewHoldKeys(checkUserTargets, new Date(), {
+    holdWithoutPlanRequest: true,
+  }).catch((error) => {
     console.error("[getIssuesForUser] 計画レビュー待ちを判定できませんでした:", error);
     return new Set<string>();
   });
 
-  return issueRows.map((row) => {
-    const readCommentCount = row.commentReadBy[0]?.readCommentCount ?? 0;
-    const activeKey = buildDispatchActiveKey(row.repository.fullName, row.number);
-    const parentRunChild = parentRunChildMarks.get(`${row.repository.fullName}#${row.number}`);
-    // 親の実行で起動済みの子は、Statusが`Ready`のままでも「実行中」へ振り分ける（#4953）
-    const dispatchedAt =
-      pendingDispatchAt.get(activeKey) ?? (parentRunChild?.kind === "running" ? new Date(parentRunChild.at) : undefined);
-    const verifiedAt = manualStepVerifiedAt.get(activeKey);
-    const issue: Issue = {
-      ...dbIssueToDisplayIssue(row.repository, { ...row, body: openBodies.get(row.id) ?? null }),
-      hasUnreadComments: row.commentCount > readCommentCount,
-      dispatchPendingAt: dispatchedAt?.toISOString() ?? null,
-      parentRunChild: toParentRunChildMark(parentRunChild),
-      manualStepVerifiedAt: verifiedAt?.toISOString() ?? null,
-      manualStepHostApplications: hostApplications.get(`${row.repository.fullName}#${row.number}`) ?? null,
-      planReviewPending: planReviewPendingKeys.has(`${row.repository.fullName}#${row.number}`),
-    };
-    return shouldOmitBody(issue, options.bodies) ? omitIssueBody(issue) : issue;
-  });
+  for (const issue of issues) {
+    const key = `${issue.repositoryFullName}#${issue.number}`;
+    issue.manualStepHostApplications = hostApplications.get(key) ?? null;
+    issue.planReviewPending = planReviewPendingKeys.has(key);
+  }
+  return issues;
 }
 
 function shouldOmitBody(issue: Issue, bodies: IssueListBodies): boolean {
