@@ -86,6 +86,20 @@ describe("getIssuesForUser の本文（#3390）", () => {
     expect(bodies.select).toEqual({ id: true, body: true });
   });
 
+  it("openの本文を読んだ後に作成・再オープンされた行は、本文を読み足す（#6521）", async () => {
+    issueFindMany.mockReset().mockImplementation(
+      async (args: { select?: unknown; where: { id?: { in?: string[] } } }) => {
+        if (!args.select) return [row(1, "OPEN"), row(2, "OPEN"), row(3, "CLOSED")];
+        return args.where.id?.in ? [{ id: "id-2", body: "本文 2" }] : [{ id: "id-1", body: "本文 1" }];
+      },
+    );
+
+    const issues = await getIssuesForUser("user-1");
+
+    expect(issues.map((issue) => issue.body)).toEqual(["本文 1", "本文 2", ""]);
+    expect(issueFindMany.mock.calls[2][0].where).toEqual({ id: { in: ["id-2"] } });
+  });
+
   it("`none`なら本文用のクエリを発行しない（#4255）", async () => {
     await getIssuesForUser("user-1", { bodies: "none" });
     expect(issueFindMany).toHaveBeenCalledTimes(1);
