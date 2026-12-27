@@ -46,6 +46,32 @@ describe("findOpsRequest", () => {
     expect(findOpsRequest([null, "テストが未確認"])).toBeNull();
   });
 
+  it("旧版でも動くと確かめていない言い回しは要求に残す", () => {
+    for (const text of [
+      "旧pollerでも動くと確認できていない",
+      "旧pollerでも動くとは限らない",
+      "旧pollerでも動くことを確認していない",
+      "旧pollerでも動くことを確認する必要がある",
+      "旧pollerでも動くと考えられる",
+      "旧pollerでも動くのではないか",
+      "旧pollerでも動作する（未確認）",
+    ]) {
+      expect(findOpsRequest([text]), text).not.toBeNull();
+    }
+  });
+
+  it("旧版でも動くと確かめた言い回しは要求にしない", () => {
+    for (const text of [
+      "旧pollerでも動くことを確認した",
+      "旧pollerでも動作することを確認（route.test.ts）",
+      "旧pollerでも動くと確認できた",
+      "旧pollerでも問題ないです",
+      "旧pollerでも動くため、pollerはそのままでよい",
+    ]) {
+      expect(findOpsRequest([text]), text).toBeNull();
+    }
+  });
+
   it("参照しているIssue番号と非互換の記述を拾う", () => {
     const r = findOpsRequest(["pollerが旧版だと動かなくなるため更新が必要（#4118）"]);
     expect(r).toMatchObject({ incompatible: true, relatedIssues: [4118] });

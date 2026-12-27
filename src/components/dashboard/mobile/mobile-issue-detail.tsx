@@ -1021,7 +1021,7 @@ export function MobileIssueDetail({
       <div
         ref={scrollContainerRef}
         data-scroll-container
-        className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 pb-(--mobile-nav-space)"
+        className="flex flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain p-4 pb-(--mobile-nav-space)"
       >
         <IssueDetailLayout
           title={

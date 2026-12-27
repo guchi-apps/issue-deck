@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Issue詳細で入力された秘密値を登録する（`DispatchJob.kind = SECRET_PROVISION`・#6452）。
+# 設定「秘密値」で入力された秘密値を登録する（`DispatchJob.kind = SECRET_PROVISION`・#6452）。
 #
 #   scripts/run-secret-provision.sh <ジョブID> <ホスト名>
 #

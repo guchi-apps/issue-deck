@@ -295,7 +295,7 @@ export function PullRequestList({
 
         <div
           ref={scrollRef}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          className="min-h-0 flex-1 max-md:overflow-x-hidden overflow-y-auto overscroll-contain"
           style={{
             transform: pull.distance > 0 ? `translateY(${pull.distance}px)` : undefined,
             transition: pull.isDragging ? "none" : "transform 0.2s ease-out",

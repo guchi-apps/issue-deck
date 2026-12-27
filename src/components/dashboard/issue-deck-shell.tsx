@@ -2365,13 +2365,13 @@ export function IssueDeckShell({
               )}
 
               {mobileScreen.kind === "ideas" && (
-                <div className="h-full overflow-y-auto p-4 pb-(--mobile-nav-space)">
+                <div className="h-full max-md:overflow-x-hidden overflow-y-auto p-4 pb-(--mobile-nav-space)">
                   <IdeasPanel onBack={goBack} onChanged={refreshIdeasCount} />
                 </div>
               )}
 
               {mobileScreen.kind === "ios-extensions" && (
-                <div className="h-full overflow-y-auto p-4 pb-(--mobile-nav-space)">
+                <div className="h-full max-md:overflow-x-hidden overflow-y-auto p-4 pb-(--mobile-nav-space)">
                   <IosExtensionsPanel onBack={goBack} onLoaded={updateIosExtensionsCount} onIssueCreated={handleIosExtensionIssueCreated} start={iosExtensionStartProps} />
                 </div>
               )}

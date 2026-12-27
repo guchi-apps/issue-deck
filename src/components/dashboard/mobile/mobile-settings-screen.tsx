@@ -186,7 +186,7 @@ export function MobileSettingsScreen({
       </header>
 
       {/* 一覧は画面の端まで線で区切るため余白を持たず、区分の中だけ余白を付ける（#5889） */}
-      <div className={cn("flex flex-1 flex-col overflow-y-auto overscroll-contain", section !== null && "gap-4 p-4")}>
+      <div className={cn("flex flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain", section !== null && "gap-4 p-4")}>
         {section === null && (
           <>
             {/* アカウント設定はアカウント名のカードを押して開く（#3744） */}

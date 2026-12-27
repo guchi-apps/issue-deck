@@ -336,7 +336,7 @@ export function DispatchQueueContent({
     return (
       <>
         <div className="shrink-0 border-b pb-2">{pinned}</div>
-        <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
+        <div className="min-h-0 flex-1 max-md:overflow-x-hidden overflow-y-auto">{body}</div>
       </>
     );
   }
