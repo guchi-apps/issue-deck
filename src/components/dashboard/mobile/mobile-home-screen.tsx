@@ -275,7 +275,7 @@ export function MobileHomeScreenView({
         {/* 最終行が浮いているフッターの裏へ入らないよう、下に余白を足す（#5990） */}
         <div
           ref={pullScrollRef}
-          className="flex-1 overflow-y-auto overscroll-contain pb-(--mobile-nav-space)"
+          className="flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pb-(--mobile-nav-space)"
           style={{
             // 引っ張った量だけ中身を下げる。指の動きには追従させ、離した後の戻りだけ
             // アニメーションさせる（インジケーターの高さと同じ扱い）

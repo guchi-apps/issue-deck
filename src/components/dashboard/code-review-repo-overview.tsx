@@ -231,7 +231,7 @@ function CodeReviewLauncher({
               <DialogTitle>コードレビューを実行</DialogTitle>
               <DialogDescription>レビューするリポジトリを選択してください</DialogDescription>
             </DialogHeader>
-            <div className="min-h-0 flex-1 overflow-y-auto">{picker}</div>
+            <div className="min-h-0 flex-1 max-md:overflow-x-hidden overflow-y-auto">{picker}</div>
           </DialogContent>
         </Dialog>
       </div>

@@ -42,4 +42,18 @@ describe("スマホ画面の縦スクロール領域（#1664）", () => {
 
     expect(offenders).toEqual([]);
   });
+
+  // 横を指定しないと`overflow-x`も`auto`になり、中身の一部が画面より広いだけで
+  // 画面全体が指で左右にずれる（#6511）
+  it.each(files)("%s のスクロール領域は左右が固定されている", (name) => {
+    const lines = readFileSync(join(MOBILE_DIR, name), "utf8").split("\n");
+    const offenders = lines.filter(
+      (line) =>
+        line.includes("overflow-y-auto") &&
+        !isBoundedScroller(line) &&
+        !/\boverflow-x-hidden\b/.test(line),
+    );
+
+    expect(offenders).toEqual([]);
+  });
 });

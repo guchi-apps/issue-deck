@@ -1667,7 +1667,7 @@ export function IssueList({
             // 影響しないため、追従は上の2つと両立する。
             <ul
               ref={listRef}
-              className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
+              className="relative min-h-0 flex-1 max-md:overflow-x-hidden overflow-y-auto overscroll-contain"
             >
               {pinnedSection && <li>{pinnedSection}</li>}
 
