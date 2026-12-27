@@ -2946,6 +2946,12 @@ describe("BranchFlowView の引っ張って更新（#1958）", () => {
     expect(screen.queryByText("離すと更新")).toBeNull();
   });
 
+  // スマホの公開画面はこの一覧を使うため、`mobile/`直下を見る静的な検査には掛からない（#6516）
+  it("スマホの幅では一覧のスクロール領域の左右を固定する", () => {
+    const { container } = renderFlow({});
+    expect(container.querySelector(".overflow-y-auto")?.classList).toContain("max-md:overflow-x-hidden");
+  });
+
   it("スマホでは更新ボタンを文字なしのアイコンだけにする", () => {
     renderFlow({ refreshIconOnly: true });
     const button = screen.getByRole("button", { name: "再読み込み" });

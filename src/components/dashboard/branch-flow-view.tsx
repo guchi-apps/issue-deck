@@ -3819,7 +3819,7 @@ export function BranchFlowView({
         <div
           ref={pullScrollRef}
           className={cn(
-            "overflow-y-auto overscroll-contain",
+            "max-md:overflow-x-hidden overflow-y-auto overscroll-contain",
             isSplit ? "shrink-0 border-r" : "flex-1",
           )}
           style={{
