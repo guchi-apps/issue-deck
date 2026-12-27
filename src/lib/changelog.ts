@@ -42,6 +42,14 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.161.2",
+    date: "2026-12-27",
+    changes: [
+      "スマホで公開画面の一覧が左右にずれて表示される問題を修正しました。",
+      "Issue一覧の読み込み時のメモリ使用量を減らし、動作が安定するようにしました。",
+    ],
+  },
+  {
     version: "8.161.1",
     date: "2026-12-27",
     changes: [
