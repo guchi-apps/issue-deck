@@ -80,7 +80,7 @@ describe("getIssuesForUser の本文（#3390）", () => {
 
   it("一覧の本体クエリは本文を読まず、open分だけを別クエリで引く（#4255）", async () => {
     await getIssuesForUser("user-1");
-    const [main, bodies] = issueFindMany.mock.calls.map(([args]) => args);
+    const [bodies, main] = issueFindMany.mock.calls.map(([args]) => args);
     expect(main.omit).toEqual({ body: true });
     expect(bodies.where.state).toBe("OPEN");
     expect(bodies.select).toEqual({ id: true, body: true });
@@ -116,5 +116,51 @@ describe("getIssuesForUser の計画レビュー待ちの印（#6284）", () => 
       { repositoryFullName: "owner/repo", issueNumber: 1 },
     ]);
     expect(issues.map((issue) => issue.planReviewPending)).toEqual([true, false, false]);
+  });
+});
+
+describe("getIssuesForUser の500件ずつの読み取り（#6513）", () => {
+  type MainArgs = { select?: unknown; where: { id?: { gt: string } }; take: number };
+
+  // idの昇順がnumberの順になるように桁を揃える
+  const rowAt = (n: number) => ({ ...row(n, "OPEN"), id: `id-${String(n).padStart(4, "0")}` });
+
+  function mockRows(rows: ReturnType<typeof rowAt>[]) {
+    issueFindMany.mockReset().mockImplementation(async (args: MainArgs) => {
+      if (args.select) return [];
+      const gt = args.where.id?.gt;
+      return rows.filter((r) => gt === undefined || r.id > gt).slice(0, args.take);
+    });
+  }
+
+  beforeEach(() => {
+    selectPlanReviewHoldKeys.mockReset().mockResolvedValue(new Set());
+  });
+
+  it.each([
+    [0, 1],
+    [500, 2],
+    [501, 2],
+  ])("%i件でも欠落・重複なくid順に返す", async (count, mainQueries) => {
+    mockRows(Array.from({ length: count }, (_, i) => rowAt(i + 1)));
+
+    const issues = await getIssuesForUser("user-1", { bodies: "none" });
+
+    expect(issues.map((issue) => issue.number)).toEqual(Array.from({ length: count }, (_, i) => i + 1));
+    expect(issueFindMany).toHaveBeenCalledTimes(mainQueries);
+  });
+
+  it("2回目以降のバッチの行にも、後段の印が付く", async () => {
+    const rows = Array.from({ length: 501 }, (_, i) => rowAt(i + 1));
+    rows[500] = { ...rows[500], checkUserLabeledAt: new Date("2026-01-01T00:00:00.000Z") as never };
+    mockRows(rows);
+    selectPlanReviewHoldKeys.mockResolvedValue(new Set(["owner/repo#501"]));
+
+    const issues = await getIssuesForUser("user-1");
+
+    expect(selectPlanReviewHoldKeys.mock.calls[0][0]).toEqual([
+      { repositoryFullName: "owner/repo", issueNumber: 501 },
+    ]);
+    expect(issues[500].planReviewPending).toBe(true);
   });
 });
