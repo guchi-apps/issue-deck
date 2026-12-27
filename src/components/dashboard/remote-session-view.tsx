@@ -229,7 +229,7 @@ export function RemoteSessionView({
       />
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <div className="min-h-0 flex-1 overflow-y-auto md:w-80 md:flex-none md:border-r">{list}</div>
+        <div className="min-h-0 flex-1 max-md:overflow-x-hidden overflow-y-auto md:w-80 md:flex-none md:border-r">{list}</div>
         {isDesktop && <div className="min-w-0 flex-1 overflow-y-auto p-5">{detail}</div>}
       </div>
 

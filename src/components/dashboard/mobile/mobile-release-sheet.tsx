@@ -420,7 +420,7 @@ export function MobileReleaseSheet({
               </AlertDialogDescription>
             )}
           </AlertDialogHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto">
           <ReleaseChangeList
             repositoryFullName={repository.fullName}
             enabled={releaseConfirmOpen}

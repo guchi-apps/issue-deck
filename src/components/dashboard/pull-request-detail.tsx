@@ -443,7 +443,7 @@ export function PullRequestDetail({
         {headerTrailing}
       </header>
 
-      <div className="flex-1 overflow-y-auto overscroll-contain">
+      <div className="flex-1 max-md:overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className="flex flex-col gap-3 border-b px-4 py-4">
           <div className="min-w-0">
             <p className="truncate text-xs text-muted-foreground">{pullRequest.repositoryFullName}</p>

@@ -368,7 +368,7 @@ export function SessionDetail({
             {summary.detail && <p className="text-sm text-muted-foreground">{summary.detail}</p>}
           </DialogHeader>
 
-          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_18.5rem] md:overflow-hidden">
+          <div className="grid min-h-0 flex-1 grid-cols-1 max-md:overflow-x-hidden overflow-y-auto md:grid-cols-[minmax(0,1fr)_18.5rem] md:overflow-hidden">
             <section className="min-w-0 px-4 py-4 sm:px-5 md:overflow-y-auto max-md:order-2">
               <h3 className="mb-3 text-sm font-semibold">会話・作業ログ</h3>
               <Timeline key={session.id} sessionId={session.id} />

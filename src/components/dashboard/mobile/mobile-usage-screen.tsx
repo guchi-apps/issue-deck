@@ -54,7 +54,7 @@ export function MobileUsageScreen({
       </header>
 
       {/* ボトムナビぶんの余白を最後に足す（他のスマホ画面と同じ`--mobile-nav-space`） */}
-      <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-(--mobile-nav-space)">
+      <div className="flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-4 pb-(--mobile-nav-space)">
         <SessionUsagePanel
           data={data}
           plan={plan}
