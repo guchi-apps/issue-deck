@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runAutoPublishSweep } from "@/lib/publish-flow/auto-start-run";
 import { AUTO_PUBLISH_DEFAULTS } from "@/lib/publish-flow/auto-settings";
 
-const mocks = vi.hoisted(() => ({ start: vi.fn(), usage: vi.fn(), update: vi.fn(), settings: vi.fn(), published: vi.fn() }));
+const mocks = vi.hoisted(() => ({ start: vi.fn(), usage: vi.fn(), update: vi.fn(), settings: vi.fn(), published: vi.fn(), enabled: vi.fn() }));
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -13,7 +13,7 @@ vi.mock("@/lib/db", () => ({
     implementationRun: { findFirst: async () => null },
     issue: { findMany: async () => [] },
     publishFlowSetting: {
-      upsert: async ({ where }: { where: { repositoryFullName: string } }) => ({ repositoryFullName: where.repositoryFullName, autoLastTriedSha: null }),
+      upsert: async ({ where }: { where: { repositoryFullName: string } }) => ({ repositoryFullName: where.repositoryFullName, enabled: mocks.enabled(), autoLastTriedSha: null }),
       updateMany: async () => ({ count: 1 }),
       update: mocks.update,
     },
@@ -46,6 +46,7 @@ describe("runAutoPublishSweepの使用枠の確認（#6278）", () => {
   beforeEach(() => {
     mocks.start.mockReset().mockResolvedValue({ ok: true, publicationId: "p" });
     mocks.update.mockReset();
+    mocks.enabled.mockReset().mockReturnValue(true);
     mocks.usage.mockReset();
     mocks.published.mockReset().mockReturnValue({ id: "done" });
     mocks.settings.mockReset().mockResolvedValue({
@@ -71,6 +72,14 @@ describe("runAutoPublishSweepの使用枠の確認（#6278）", () => {
     await runAutoPublishSweep(new Date("2026-12-12T12:00:00Z"));
     expect(mocks.start).toHaveBeenCalled();
     expect(mocks.update.mock.calls[0][0].data.autoLastTriedSha).toBe("sha");
+  });
+
+  it("以前に無効にしたリポジトリは自動公開しない（#6536）", async () => {
+    mocks.enabled.mockReturnValue(false);
+    mocks.usage.mockResolvedValue(usage(10));
+    await runAutoPublishSweep(new Date("2026-12-12T12:00:00Z"));
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect(mocks.update.mock.calls[0][0].data.autoLastResult).toMatchObject({ kind: "wait" });
   });
 
   it("一度も公開を完了していないリポジトリは自動公開せず、初回は手動と残す（#6536）", async () => {

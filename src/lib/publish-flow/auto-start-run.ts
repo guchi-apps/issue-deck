@@ -210,10 +210,10 @@ async function evaluateRepository(
   return { result: { ...result, message: startedMessage }, startedId: started.publicationId, triedSha: developSha };
 }
 
-function firstPublishResult(now: Date): AutoPublishResult {
+function manualPublishResult(message: string, now: Date): AutoPublishResult {
   return {
     kind: "wait",
-    message: "一度も公開していないため、初回は「公開する」で公開してください",
+    message,
     at: now.toISOString(),
     pending: 0,
     oldestHours: null,
@@ -230,9 +230,10 @@ export async function runAutoPublishSweep(now = new Date()): Promise<AutoPublish
   for (const repositoryFullName of names) {
     const row = await db.publishFlowSetting.upsert({
       where: { repositoryFullName },
-      create: { repositoryFullName, updatedByUserId: settings.enabledByUserId ?? "" },
+      // `enabled: false`は利用者が無効にした記録だけに使うので、巡回が作る行は有効にする
+      create: { repositoryFullName, enabled: true, updatedByUserId: settings.enabledByUserId ?? "" },
       update: {},
-      select: { repositoryFullName: true, autoLastTriedSha: true },
+      select: { repositoryFullName: true, enabled: true, autoLastTriedSha: true },
     });
     // 同じリポジトリを間を置かずに判定しない（並行した巡回の排他も兼ねる）
     const claimed = await db.publishFlowSetting.updateMany({
@@ -244,6 +245,14 @@ export async function runAutoPublishSweep(now = new Date()): Promise<AutoPublish
     });
     if (claimed.count === 0) continue;
     summary.evaluated += 1;
+    // 以前「旧方式へ戻す」で無効にしたリポジトリは、人が「公開する」を押すまで無操作で本番へ出さない（#6536）
+    if (!row.enabled) {
+      await db.publishFlowSetting.update({
+        where: { repositoryFullName: row.repositoryFullName },
+        data: { autoLastResult: manualPublishResult("以前に公開フローを無効にしたため、一度「公開する」で公開するまで自動公開しません", now) },
+      });
+      continue;
+    }
     // 一度も公開を完了していないリポジトリは、無操作で本番へ出さない。初回は人が「公開する」を押す（#6536）
     const published = await db.publication.findFirst({
       where: { repositoryFullName: row.repositoryFullName, status: "done" },
@@ -252,7 +261,7 @@ export async function runAutoPublishSweep(now = new Date()): Promise<AutoPublish
     if (!published) {
       await db.publishFlowSetting.update({
         where: { repositoryFullName: row.repositoryFullName },
-        data: { autoLastResult: firstPublishResult(now) },
+        data: { autoLastResult: manualPublishResult("一度も公開していないため、初回は「公開する」で公開してください", now) },
       });
       continue;
     }

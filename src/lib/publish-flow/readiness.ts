@@ -8,6 +8,7 @@ import {
   checkIssueLabelsCallerTag,
   ISSUE_LABELS_CALLER_PATH,
   parsePublishVersionCaller,
+  PUBLISH_CALLER_LOCAL_MISSING_MESSAGE,
   PUBLISH_CALLER_MISSING_MESSAGE,
   PUBLISH_CALLER_NO_REUSABLE_MESSAGE,
   PUBLISH_VERSION_REUSABLE_PATH,
@@ -31,10 +32,12 @@ export async function checkPublishReadiness(owner: string, repo: string, token: 
   if (caller.kind === "error") return readFailure(caller);
   const target = parsePublishVersionCaller(caller.text);
   if (target.kind === "none") return PUBLISH_CALLER_NO_REUSABLE_MESSAGE;
-  if (target.kind === "local") return null;
-  const [targetOwner, targetRepo] = target.repository.split("/");
-  const reusable = await fetchRepositoryFileText(targetOwner, targetRepo, PUBLISH_VERSION_REUSABLE_PATH, target.ref, token);
-  if (reusable.kind === "missing") return publishCallerRefMissingMessage(target);
+  // ローカル参照は同じリポジトリのdevelop、それ以外は指定の参照先に本体があるかを確かめる
+  const local = target.kind === "local";
+  const [targetOwner, targetRepo] = local ? [owner, repo] : target.repository.split("/");
+  const ref = local ? "develop" : target.ref;
+  const reusable = await fetchRepositoryFileText(targetOwner, targetRepo, PUBLISH_VERSION_REUSABLE_PATH, ref, token);
+  if (reusable.kind === "missing") return local ? PUBLISH_CALLER_LOCAL_MISSING_MESSAGE : publishCallerRefMissingMessage(target);
   if (reusable.kind === "error") return readFailure(reusable);
   // 公開PRの進捗連携（Release・Done）は参照タグがv57以上でないと動かない（#5919）
   const labels = await fetchRepositoryFileText(owner, repo, ISSUE_LABELS_CALLER_PATH, "develop", token);

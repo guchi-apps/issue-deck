@@ -209,4 +209,6 @@ export function publishCallerRefMissingMessage(target: { repository: string; ref
   return `版上げのcallerが参照する ${target.repository}@${target.ref} に共有の版上げworkflowがありません。参照タグを配ってから公開してください（docs/publish-flow-rollout.md）`;
 }
 
+export const PUBLISH_CALLER_LOCAL_MISSING_MESSAGE = `版上げのcallerが参照する共有の版上げworkflow（${PUBLISH_VERSION_REUSABLE_PATH}）がdevelopにありません。docs/publish-flow-rollout.mdの「版上げのcaller」に揃えてから公開してください`;
+
 export const PUBLISH_FLOW_UNSUPPORTED_MESSAGE = "このリポジトリは公開の対象外です";

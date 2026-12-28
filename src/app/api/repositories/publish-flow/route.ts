@@ -81,6 +81,10 @@ async function handlePOST(request: NextRequest) {
               })
             : await confirmPublication(publicationId, userId);
     if (!result.ok) return NextResponse.json({ error: "refused", message: result.message }, { status: result.status });
+    // 人が「公開する」を押したら、以前の無効の記録を解いて自動公開の対象へ戻す（#6536）
+    if (action === "start") {
+      await db.publishFlowSetting.updateMany({ where: { repositoryFullName: repo, enabled: false }, data: { enabled: true } });
+    }
     // ブランチ作成や点検の依頼は応答を返してから進める
     if (action !== "cancel") after(() => withGithubApiFeature("publish_flow", () => advancePublication(result.publicationId)));
     return NextResponse.json(await loadPublishFlowView(repo));
