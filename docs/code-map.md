@@ -4475,7 +4475,7 @@ pnpm test:unit   # vitestのみ
   vhostのファイル名は読まない**——どちらも実態とずれる（`wordpress.conf`の`ServerName`は
   `blog.gucchii.com`）。読めなかったときは自動採番せず手入力に倒す。
 - **ローカルセッションの開発サーバーのポート帯（`scripts/local-repo-ports.conf`）も
-  立ち上げが払い出す**（#2225）。「現状の最大 + 1000」を決め、issue-deck自身のdevelopへ
+  立ち上げが払い出す**（#2225）。「現状の最大の帯の次」（幅100）を決め、issue-deck自身のdevelopへ
   1行足すPull Requestを作る。**帯を決められないときは何も作る前に止める**
   （`port_band_unavailable`）——載っていないと汎用ランチャーの既定 `3000 + Issue番号` に
   落ち、未登録のリポジトリ同士でポートが衝突する（#2213で実際に漏れた）。

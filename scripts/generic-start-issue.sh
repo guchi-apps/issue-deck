@@ -258,13 +258,13 @@ PROMPT_DIR="$WORKTREE_BASE/.prompts"
 WORKTREE_DIR="$WORKTREE_BASE/issue-$ISSUE_NUMBER"
 PROMPT_FILE="$PROMPT_DIR/issue-$ISSUE_NUMBER.md"
 BRANCH="issue-$ISSUE_NUMBER"
-# **採番は`dev_server_port_for_issue`に任せる**（#2470）。ブラウザのブロック対象
+# **採番は`dev_server_allocate_port`に任せる**（#2470・#6534）。ブラウザのブロック対象
 # （dayspan #566の`6566`・clip-hive #80の`10080`など）に当たる場合の繰り上げと、帯の幅を
 # 超えたときの折り返し（#2478）を、採番する側と止める側（cleanup-worktrees.sh）で同じ計算に
 # するため。ここで自前で足すと、動いたセッションを止める側が見つけられなくなる。
 DEV_PORT_BASE_VALUE="${ISSUE_DECK_DEV_PORT_BASE:-3000}"
 DEV_PORT_WIDTH_VALUE="${ISSUE_DECK_DEV_PORT_WIDTH:-1000}"
-DEV_PORT="$(dev_server_port_for_issue "$ISSUE_NUMBER" "$DEV_PORT_BASE_VALUE" "$DEV_PORT_WIDTH_VALUE")"
+DEV_PORT="$(dev_server_allocate_port "$WORKTREE_BASE" "$ISSUE_NUMBER" "$DEV_PORT_BASE_VALUE" "$DEV_PORT_WIDTH_VALUE")"
 if DEV_PORT_NOTE="$(dev_server_port_note "$ISSUE_NUMBER" "$DEV_PORT_BASE_VALUE" "$DEV_PORT_WIDTH_VALUE" "$DEV_PORT")"; then
   echo "#$ISSUE_NUMBER: 注記: $DEV_PORT_NOTE"
 fi

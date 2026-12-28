@@ -359,7 +359,7 @@ remove_worktree() {
   # 起こし直した`pnpm dev`はすり抜ける。消えたworktreeを指したまま走り続け、次の起動は
   # ポートを掴まれて`EADDRINUSE`になる（#1523の孤児）。
   local dev_port
-  dev_port="$(dev_server_port_for_issue "$n" || true)"
+  dev_port="$(dev_server_session_port "$WORKTREE_BASE" "$n" "${ISSUE_DECK_DEV_PORT_BASE:-4000}" "${ISSUE_DECK_DEV_PORT_WIDTH:-2000}" || true)"
   if [[ -n "$dev_port" ]]; then
     dev_server_stop_by_port "$dev_port" "$dir" "$WORKTREE_BASE/.dev-servers/issue-$n.log" "worktreeの作り直し" ||
       echo "警告: #$n: ポート $dev_port を掴んでいた開発サーバーを停止できませんでした。" >&2
@@ -504,12 +504,12 @@ prepare_issue() {
   # サブPCでは、そのずれがそのまま他リポジトリの帯との衝突になる。帯の一覧は
   # docs/multi-agent/local-quick-start.md を参照。
   #
-  # **採番は`dev_server_port_for_issue`に任せる**（#2470）。ブラウザのブロック対象
+  # **採番は`dev_server_allocate_port`に任せる**（#2470・#6534）。ブラウザのブロック対象
   # （`6566`・`10080`など）に当たる場合の繰り上げと、帯の幅（issue-deckは2000）を超えたときの
   # 折り返し（#2478）を、採番する側と止める側（`--recreate`前の`remove_worktree`・
   # cleanup-worktrees.sh）で同じ計算にするため。ここで自前で足すと、動いたセッションを
   # 止める側が見つけられなくなる。
-  DEV_PORT="$(dev_server_port_for_issue "$n")"
+  DEV_PORT="$(dev_server_allocate_port "$WORKTREE_BASE" "$n" "${ISSUE_DECK_DEV_PORT_BASE:-4000}" "${ISSUE_DECK_DEV_PORT_WIDTH:-2000}")"
   if DEV_PORT_NOTE="$(dev_server_port_note "$n" "${ISSUE_DECK_DEV_PORT_BASE:-4000}" "${ISSUE_DECK_DEV_PORT_WIDTH:-2000}" "$DEV_PORT")"; then
     echo "#$n: 注記: $DEV_PORT_NOTE"
   fi
