@@ -1539,6 +1539,19 @@ jobs:
             echo "レビュー指摘の自動修正へは渡しません: ${HANDOFF_BLOCKER}"
           fi
 
+          # 自動マージの予約失敗の印がある間に別の保留が重なると、ラベルは付いたままで`labeled`イベントが
+          # 増えない。後の実行が「予約失敗で付けた確認待ち」と取り違えて外さないよう、後から保留した印を残す。
+          # **ラベルの付与より前に残す**: 付与の後だと、印を書くまでの間に並行実行の「予約失敗で付けた
+          # 確認待ちを外す」が印を見ないままラベルを外せてしまう
+          if [ -n "$ISSUE_NUMBER" ]; then
+            FAILED_MARKS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+              --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-auto-merge-failed pr=")) | .id' || true)"
+            if [ -n "$FAILED_MARKS" ]; then
+              gh issue comment "$ISSUE_NUMBER" --body "PR #${PR_NUMBER} の確認待ちは、自動マージの予約失敗とは別の理由でも必要です。自動では外れません。"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n<!-- issue-deck-merge-hold-after-failure -->' \
+                || echo "::warning::保留の印を投稿できませんでした"
+            fi
+          fi
+
           REASON_LABEL="01.check-merge"
           # Codexレビューが完了できなかった場合は「ユーザーの判断」ではなく「止まっている」ので、
           # 理由ラベルは01.check-blockedにする
@@ -1573,16 +1586,6 @@ jobs:
                   gh api -X DELETE "repos/${GH_REPO}/issues/${PR_NUMBER}/labels/${LABEL_ARGS[i+1]}" --silent >/dev/null 2>&1 || true
                 fi
               done
-            fi
-          fi
-          # 自動マージの予約失敗の印がある間に別の保留が重なると、ラベルは付いたままで`labeled`イベントが
-          # 増えない。後の実行が「予約失敗で付けた確認待ち」と取り違えて外さないよう、後から保留した印を残す
-          if [ -n "$ISSUE_NUMBER" ]; then
-            FAILED_MARKS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
-              --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-auto-merge-failed pr=")) | .id' || true)"
-            if [ -n "$FAILED_MARKS" ]; then
-              gh issue comment "$ISSUE_NUMBER" --body "PR #${PR_NUMBER} の確認待ちは、自動マージの予約失敗とは別の理由でも必要です。自動では外れません。"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n<!-- issue-deck-merge-hold-after-failure -->' \
-                || echo "::warning::保留の印を投稿できませんでした"
             fi
           fi
           # 対応Issueを持たないPRは、理由をPRへ書く(#4952)。同じHEADで既に書いていれば重ねない
