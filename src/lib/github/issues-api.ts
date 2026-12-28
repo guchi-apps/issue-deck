@@ -4,7 +4,12 @@ import { GITHUB_API, githubFetch } from "@/lib/github/request";
 
 export { GithubApiError } from "@/lib/github/github-api-error";
 
-export type GithubApiIssueStateReason = "completed" | "not_planned" | "reopened" | null;
+export type GithubApiIssueStateReason =
+  | "completed"
+  | "not_planned"
+  | "duplicate"
+  | "reopened"
+  | null;
 
 export type GithubApiIssue = {
   id: number;

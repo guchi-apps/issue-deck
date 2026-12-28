@@ -14,6 +14,7 @@ import {
   CircleSlash,
   Clock,
   ExternalLink,
+  Forward,
   GitMerge,
   Loader2,
   Lock,
@@ -99,7 +100,7 @@ import { shouldEmphasizeRemoteControl } from "@/lib/remote-control-attention";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { formatDateTime, formatTimeOfDay } from "@/lib/format-date-time";
 import { formatRelativeDate } from "@/lib/format-relative-date";
-import { closedStateLabel } from "@/lib/issue-state-reason";
+import { closedStateLabel, resolveCloseOutcome } from "@/lib/issue-state-reason";
 import {
   checkUserReason,
   isApprovalPending,
@@ -325,20 +326,17 @@ function IssueStateIcon({ issue }: { issue: Issue }) {
   if (issue.state === "open") {
     return <CircleDot className="size-3 shrink-0 text-green-600" aria-label="Open" />;
   }
-  if (issue.stateReason === "not_planned") {
-    return (
-      <CircleSlash
-        className="size-3 shrink-0 text-muted-foreground"
-        aria-label={closedStateLabel(issue.stateReason)}
-      />
-    );
+  const label = closedStateLabel(issue);
+  const outcome = resolveCloseOutcome(issue);
+  if (outcome?.category === "elsewhere") {
+    return <Forward className="size-3 shrink-0 text-blue-600" aria-label={label} />;
   }
-  return (
-    <CircleCheck
-      className="size-3 shrink-0 text-purple-600"
-      aria-label={closedStateLabel(issue.stateReason)}
-    />
-  );
+  if (outcome?.category === "declined") {
+    return <CircleSlash className="size-3 shrink-0 text-muted-foreground" aria-label={label} />;
+  }
+  // 種別が分からないものは、完了の色にしない
+  const color = outcome ? "text-purple-600" : "text-muted-foreground";
+  return <CircleCheck className={cn("size-3 shrink-0", color)} aria-label={label} />;
 }
 
 /**

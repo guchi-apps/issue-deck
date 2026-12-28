@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUser, requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
-import { isCloseReasonLabelName } from "@/lib/github/issue-close";
+import { isAnyCloseReasonLabel, isCloseReasonLabelName } from "@/lib/github/issue-close";
+import { replaceCloseReasonLabel } from "@/lib/github/issue-close-reason";
 import {
   completeIssueCreate,
   parseIdempotencyKey,
@@ -12,9 +13,7 @@ import {
 } from "@/lib/issues/create-idempotency";
 import { createIssueForUser } from "@/lib/github/issue-create-service";
 import {
-  addIssueLabels,
   deleteIssue,
-  fetchRepositoryLabelNames,
   updateIssue,
 } from "@/lib/github/issues-api";
 import { upsertIssueAndGetDisplay } from "@/lib/github/sync-issues";
@@ -199,26 +198,17 @@ async function handlePATCH(request: NextRequest) {
     isCloseReasonLabelName(payload.closeReasonLabel)
       ? payload.closeReasonLabel
       : null;
+  // `labels`は全置換なので、前回の理由ラベルをここで落とさないと付け直してしまう
+  if (input.state === "closed" && input.labels) {
+    input.labels = input.labels.filter((name) => !isAnyCloseReasonLabel(name));
+  }
 
   const result = await withUserGithubToken(
     user,
     `PATCH /api/issues ${repositoryFullName}#${number}`,
     async (token) => {
-      if (closeReasonLabel) {
-        // **リポジトリに定義が無いラベルは付けない。** 付与エンドポイントは存在しない
-        // ラベル名をその場で作ってしまう（#1490）ため、色も説明も無いラベルが生える。
-        // 定義が無ければラベルを諦めてクローズだけ行う（クローズを失敗させない）。
-        try {
-          const defined = await fetchRepositoryLabelNames(owner, repo, token);
-          if (defined.has(closeReasonLabel)) {
-            await addIssueLabels(owner, repo, number, token, [closeReasonLabel]);
-          }
-        } catch (error) {
-          console.error(
-            `[PATCH /api/issues] クローズ理由ラベルを付けられませんでした（${repositoryFullName}#${number}）`,
-            error,
-          );
-        }
+      if (input.state === "closed") {
+        await replaceCloseReasonLabel(owner, repo, number, token, closeReasonLabel);
       }
       const updated = await updateIssue(owner, repo, number, token, input);
       return upsertIssueAndGetDisplay(repository, updated);

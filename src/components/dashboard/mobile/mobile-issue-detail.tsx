@@ -23,6 +23,7 @@ import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
 import { ArtifactPreviewProvider } from "@/components/dashboard/artifact-preview";
 import { BodyCleanupButton } from "@/components/dashboard/body-cleanup-button";
 import { CommentThread } from "@/components/dashboard/comment-thread";
+import { CloseIssueDialog } from "@/components/dashboard/close-issue-dialog";
 import { DeleteIssueDialog } from "@/components/dashboard/delete-issue-dialog";
 import { IssueArtifactPanel } from "@/components/dashboard/issue-artifact-panel";
 import {
@@ -101,11 +102,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuPortal,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useIssueCommentMutations } from "@/hooks/use-issue-comment-mutations";
@@ -129,7 +125,6 @@ import {
   isCheckUserNoticeShownInStatus,
   resolveCheckUserGuidance,
 } from "@/lib/github/check-user-guidance";
-import { CLOSE_REASON_LABELS } from "@/lib/github/issue-close";
 import { isPlanningPhaseSkipped } from "@/lib/github/planning-phase";
 import {
   canCloseAskRepoQuestion,
@@ -317,6 +312,7 @@ export function MobileIssueDetail({
     setError: setDeleteError,
   } = useIssueMutations();
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false);
   // 「実装を開始」分割ボタン（#5569）。▼で選んだ実行先を選択済みにしてダイアログを開く
   const [isStartDialogOpen, setIsStartDialogOpen] = useState(false);
   const [startPresetHost, setStartPresetHost] = useState<string | null>(null);
@@ -630,13 +626,13 @@ export function MobileIssueDetail({
     if (updated) onIssueUpdated(updated);
   }
 
-  async function handleClose(stateReason: "completed" | "not_planned", closeReasonLabel?: string) {
+  /** 回答を確認した質問Issueを完了で閉じる。理由を選ぶクローズは`CloseIssueDialog`が行う */
+  async function handleCloseQuestion() {
     const updated = await updateIssue({
       repositoryFullName: issue.repositoryFullName,
       number: issue.number,
       state: "closed",
-      stateReason,
-      closeReasonLabel,
+      stateReason: "completed",
     });
     if (updated) onIssueUpdated(updated);
   }
@@ -857,7 +853,7 @@ export function MobileIssueDetail({
               <DropdownMenuItem
                 className="whitespace-nowrap text-xs"
                 disabled={isSubmitting}
-                onSelect={() => handleClose("completed")}
+                onSelect={handleCloseQuestion}
               >
                 <XCircle className="size-3.5" />
                 回答を確認してクローズ
@@ -931,43 +927,14 @@ export function MobileIssueDetail({
               </DropdownMenuItem>
             )}
             {issue.state === "open" ? (
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger className="whitespace-nowrap text-xs" disabled={isSubmitting}>
-                  <XCircle className="size-3.5" />
-                  クローズする
-                </DropdownMenuSubTrigger>
-                <DropdownMenuPortal>
-                  <DropdownMenuSubContent className="w-fit min-w-0">
-                    <DropdownMenuItem
-                      className="whitespace-nowrap text-xs"
-                      disabled={isSubmitting}
-                      onSelect={() => handleClose("completed")}
-                    >
-                      完了としてクローズ
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="whitespace-nowrap text-xs"
-                      disabled={isSubmitting}
-                      onSelect={() => handleClose("not_planned")}
-                    >
-                      計画外としてクローズ
-                    </DropdownMenuItem>
-                    {/* クローズ理由ラベル（#2178）。区切り線から下は「計画外の内訳」で、
-                        どれも`not_planned`でクローズしつつ`9x.Close: *`を1枚付ける */}
-                    <DropdownMenuSeparator />
-                    {CLOSE_REASON_LABELS.map((reason) => (
-                      <DropdownMenuItem
-                        key={reason.name}
-                        className="whitespace-nowrap text-xs"
-                        disabled={isSubmitting}
-                        onSelect={() => handleClose("not_planned", reason.name)}
-                      >
-                        {reason.label}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuPortal>
-              </DropdownMenuSub>
+              <DropdownMenuItem
+                className="whitespace-nowrap text-xs"
+                disabled={isSubmitting}
+                onSelect={() => setIsCloseDialogOpen(true)}
+              >
+                <XCircle className="size-3.5" />
+                クローズする
+              </DropdownMenuItem>
             ) : (
               <DropdownMenuItem
                 className="whitespace-nowrap text-xs"
@@ -1487,7 +1454,7 @@ export function MobileIssueDetail({
                     <Button
                       variant={composerPrimaryAction === "close" ? "default" : "outline"}
                       disabled={isSubmitting}
-                      onClick={() => handleClose("completed")}
+                      onClick={handleCloseQuestion}
                     >
                       <XCircle />
                       回答を確認してクローズ
@@ -1502,6 +1469,13 @@ export function MobileIssueDetail({
         />
       </div>
 
+      <CloseIssueDialog
+        open={isCloseDialogOpen}
+        onOpenChange={setIsCloseDialogOpen}
+        issue={issue}
+        onIssueUpdated={onIssueUpdated}
+        onCommentCreated={(comment) => setComments((prev) => [...prev, comment])}
+      />
       <DeleteIssueDialog
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}

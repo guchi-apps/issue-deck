@@ -52,6 +52,8 @@ function toIssueStateReason(
     case "completed":
       return "COMPLETED";
     case "not_planned":
+    // DBに`duplicate`は無い。nullにすると完了扱いの画面・集計が出るため見送り側へ寄せる（#6524）
+    case "duplicate":
       return "NOT_PLANNED";
     case "reopened":
       return "REOPENED";

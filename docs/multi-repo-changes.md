@@ -142,8 +142,8 @@ gh api repos/guchi-apps/issue-deck/issues/<親番号>/sub_issues --method POST -
 
 ### 5. 見送るリポジトリは`90.Close: another`で閉じない
 
-`90.Close: another`（他のリポジトリで対応したため、クローズ）は**同じ要件が別リポジトリで
-片付いた**ときに使う。横展開で「このリポジトリには不要だった」と判断した場合は
+`90.Close: another`（別のIssue・PRで対応した。リポジトリは問わない）は**同じ要件が別の場所で
+片付いた**ときに使う。起票先のリポジトリを間違えたときは`97.Close: wrong-repository`にする。横展開で「このリポジトリには不要だった」と判断した場合は
 `94.Close: wontfix`のほうが実態に合う。
 
 ## 画面からの一括起票機能は作らない（#1722）

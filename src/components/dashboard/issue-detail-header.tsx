@@ -105,7 +105,7 @@ export function IssueDetailTitle({
       </h1>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
         <Badge variant={issue.state === "open" ? "default" : "secondary"}>
-          {issue.state === "open" ? "Open" : closedStateLabel(issue.stateReason)}
+          {issue.state === "open" ? "Open" : closedStateLabel(issue)}
         </Badge>
         {isApprovalPending(issue.labels) && !planReviewCreating && !mergeChecksRunning && (
           <CheckUserBadge labels={issue.labels} guidance={checkUserGuidance} />
