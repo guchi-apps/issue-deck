@@ -176,6 +176,34 @@ describe("同期PRの自動マージ（#4669）", () => {
     expect(mocks.merge).toHaveBeenCalledWith("o", "r", 70, "t", MAIN);
   });
 
+  describe("レビュー用ワークフローの有無（#6554）", () => {
+    // check-runが1つも無いと判定は`unknown`になる
+    const noJudgement = { ciState: "success", mergeable: true, mergeJudgement: { state: "unknown", step: null, runUrl: null, aiReview: { state: "unknown", runUrl: null } } };
+    beforeEach(() => {
+      openSync();
+      mocks.ciState.mockResolvedValue(noJudgement);
+    });
+
+    it("ワークフローが無いリポジトリは、レビューを待たずにマージする", async () => {
+      await ensureDevelopSync(ctx, { autoMerge: true });
+      expect(mocks.fileText).toHaveBeenCalledWith("o", "r", ".github/workflows/claude-review-develop.yml", DEV, "t");
+      expect(mocks.merge).toHaveBeenCalledWith("o", "r", 70, "t", MAIN);
+    });
+
+    it("ワークフローがあるリポジトリは、check-runが現れるまで待つ", async () => {
+      mocks.fileText.mockResolvedValueOnce("on: pull_request").mockResolvedValueOnce(null);
+      const status = await ensureDevelopSync(ctx, { autoMerge: true });
+      expect(mocks.merge).not.toHaveBeenCalled();
+      expect(status.autoMerge).toMatchObject({ ok: false, waiting: true, reason: "自動レビューの判定を待っています" });
+    });
+
+    it("有無を確かめられなければ待つ", async () => {
+      mocks.fileText.mockRejectedValueOnce(new Error("502"));
+      await ensureDevelopSync(ctx, { autoMerge: true });
+      expect(mocks.merge).not.toHaveBeenCalled();
+    });
+  });
+
   it("コードを含む同期PR（#4730のようなRC上の修正）もマージする", async () => {
     openSync();
     mocks.ciState.mockResolvedValue({ ciState: "success", mergeable: true, mergeJudgement: settled });
