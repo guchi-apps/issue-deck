@@ -11,7 +11,6 @@ import { GithubApiError } from "@/lib/github/issues-api";
 import { describeMergeFailure, MERGE_REJECTION_STATUSES, requiredCheckNameOf } from "@/lib/github/merge-failure";
 import { fetchMergeFailureCheck } from "@/lib/github/merge-failure-check";
 import { previewModeGuard } from "@/lib/preview-mode";
-import { supportsPublishFlow } from "@/lib/publish-flow/branch";
 import { isActivePublicationPullRequest } from "@/lib/publish-flow/flow-setting";
 import { isRcReleaseCandidateHeadRef } from "@/lib/release-branch";
 import { RELEASE_BRANCH_PREFIX } from "@/lib/pull-request-list";
@@ -68,7 +67,6 @@ async function handlePOST(request: NextRequest) {
     // 通常のPRとして手動マージさせない。公開は画面の「公開する」から新しく始める（#6536）
     if (
       pr.base?.ref === "main" &&
-      supportsPublishFlow(`${owner}/${repo}`) &&
       (isRcReleaseCandidateHeadRef(pr.head.ref ?? "") || (pr.head.ref ?? "").startsWith(RELEASE_BRANCH_PREFIX))
     ) {
       return NextResponse.json(
