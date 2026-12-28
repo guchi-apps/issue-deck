@@ -49,7 +49,8 @@
 issue-deckの画面のボタン（アプリ設定 → 共有ワークフローのバージョン）から`workflow_dispatch`で
 起動する（[.github/workflows/propagate-workflow-tag.yml](../.github/workflows/propagate-workflow-tag.yml)・
 [.github/scripts/propagate-workflow-tag.sh](../.github/scripts/propagate-workflow-tag.sh)）。
-書き換えるのも`@workflows/vN`と`prompts-ref`の2つだけで、**内容の変更は一切運ばない**。
+書き換えるのも`@workflows/vN`と`prompts-ref`の2つだけで、**内容の変更は一切運ばない**
+（廃止した旧リリースcaller`release-develop-to-main.yml`の削除だけは行う。#6551）。
 
 ### なぜ自動化していないのか
 
@@ -78,7 +79,7 @@ issue-deckの画面のボタン（アプリ設定 → 共有ワークフロー�
 | 共有ワークフローの**中身**（`reusable-*.yml`） | issue-deckで直す → `workflows/vN`タグを切る → 画面から一括配布PR（既定で自動マージ） | **あり** | [cross-repo-setup-guide.md](cross-repo-setup-guide.md)「画面から一括でタグ更新PRを作る」 |
 | callerの`on:`・`with:` | 手。**タグ配布は書き換えない**ため、issue-deck側でトリガーを変えたら全callerを横断確認する | なし | [supported-repositories.md](supported-repositories.md)「タグが記録しないもの」（#1366） |
 | `.github/scripts/`の共有スクリプト | issue-deckで直す → 画面から一括配布PR（丸ごとコピー。自動マージしない） | **あり** | [supported-repositories.md](supported-repositories.md)「共有スクリプトの配布状況」（#2240。現在、配布物は無い） |
-| callerの新規追加（`release-develop-to-main.yml`等） | 手。配布は既存ファイルの置換だけで、callerの新規追加はしない | なし | [supported-repositories.md](supported-repositories.md)の各「配布状況」 |
+| callerの新規追加（`release-flow-version.yml`等） | 手。配布は既存ファイルの置換だけで、callerの新規追加はしない | なし | [supported-repositories.md](supported-repositories.md)の各「配布状況」 |
 | ラベル体系 | issue-deckの`scripts/sync-labels.sh`で全リポジトリへ流す（正本は`.github/labels.json`。新規リポジトリは画面の「新規アプリを立ち上げる」が作成時に写す） | 新規のみ（既存は手で`apply`） | [label-scheme.md](label-scheme.md)・[cross-repo-setup-guide.md](cross-repo-setup-guide.md)「2. ラベル体系」 |
 | Secrets・variables | リポジトリごと。共通値はorganizationへ寄せる | 一部 | [cross-repo-setup-guide.md](cross-repo-setup-guide.md)「4. Secrets」 |
 | 全アプリ共通の知識（`CLAUDE.md`・運用ルール） | 知見メモ → `guchi-apps/docs`の格上げ判定エージェント → 共有知識リポジトリへのPR | 一部 | [shared-knowledge.md](shared-knowledge.md)「9. 共有知識更新フロー」 |
