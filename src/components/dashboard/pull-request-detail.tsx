@@ -51,7 +51,7 @@ import { isMergedReleaseCandidate, ReleaseProductionProgress } from "@/component
 import { ConnectedReleaseReviewSections } from "@/components/dashboard/release-review-sections";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import { VerificationSummaryPanel } from "@/components/dashboard/verification-summary-panel";
-import { WorkflowRunProgressPanel } from "@/components/dashboard/workflow-run-progress-panel";
+import { CiWorkflowProgress } from "@/components/dashboard/ci-workflow-progress";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePullRequestDeployStatus } from "@/hooks/use-pull-request-deploy-status";
@@ -797,11 +797,9 @@ export function PullRequestDetail({
                   <div className="space-y-3 border-t px-4 py-3 pl-8" hidden={!ciDetailOpen}>
                     {/* CIのジョブ単位の内訳（#2777）。押したときだけ取得する */}
                     {ciDetailOpen && (
-                      <WorkflowRunProgressPanel
+                      <CiWorkflowProgress
                         repositoryFullName={pullRequest.repositoryFullName}
                         runId={ciRunId}
-                        open={ciDetailOpen}
-                        title="CIの内訳"
                         checks={ciChecks}
                       />
                     )}

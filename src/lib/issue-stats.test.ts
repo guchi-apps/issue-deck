@@ -1107,4 +1107,22 @@ describe("公開済み・残作業のビュー（#6257）", () => {
     expect(ids("release-pending")).toEqual(["pending"]);
     expect(ids("release-leftover")).toEqual(["leftover"]);
   });
+
+  it("動作の確認だけの手作業は「作業待ち」から外してここへ出す（#6538）", () => {
+    const labels = [{ name: "71.manual-step", color: "000000", description: null }];
+    const verify = makeIssue({ id: "verify", labels, title: "[手作業] iPhone: 録音が続くかを確かめる" });
+    const work = makeIssue({ id: "work", labels, title: "[手作業] ブラウザ: APIキーを登録する" });
+    const closed = makeIssue({ ...verify, id: "closed", state: "closed" });
+    const ids = (view: "manual-step" | "release-leftover" | "release-pending" | "not-started") =>
+      filterIssuesByView([verify, work, closed], view, null).map((i) => i.id);
+
+    expect(ids("manual-step")).toEqual(["work"]);
+    expect(ids("release-leftover")).toEqual(["verify"]);
+    expect(ids("release-pending")).toEqual([]);
+    expect(ids("not-started")).toEqual([]);
+
+    const counts = computeNavCountsForFilters([verify, work], UNFILTERED_ISSUE_FILTERS, null);
+    expect(counts["manual-step"]).toBe(1);
+    expect(counts["release-leftover"]).toBe(1);
+  });
 });

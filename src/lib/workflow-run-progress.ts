@@ -277,7 +277,7 @@ export type RollupCiCheckLike = {
 };
 
 /** チェックのstatus・conclusionを、ジョブと同じ語彙へ畳む */
-function resolveCheckState(check: RollupCiCheckLike): WorkflowRunJobState {
+export function resolveCheckState(check: RollupCiCheckLike): WorkflowRunJobState {
   if (check.status === "queued" || check.status === "waiting" || check.status === "requested") {
     return "queued";
   }

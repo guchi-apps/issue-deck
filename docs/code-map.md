@@ -1632,6 +1632,8 @@ export function POST(request: NextRequest) {
     1回だけ作り、左メニューの件数・一覧のヘッダー・ベル・確認待ちトーストへ配る——判定を
     呼び出し側ごとに書くと「メニューからは消えているのにベルには出ている」状態になる。
 - **「ユーザーの作業待ち」（`71.manual-step`）は、いま実行できる件数だけを出す**
+  （動作の確認だけのものは「公開済み・残作業」へ分ける。#6538、
+  [`lib/verification-only-issue.ts`](../src/lib/verification-only-issue.ts)）
   （#1613で橙色の強調を、#1763で件数そのものを。
   [`lib/manual-step-attention.ts`](../src/lib/manual-step-attention.ts)）。
   手作業の多くは起点の変更が本番へ出るまで実行できず、総数のままだと数週間先まで実行できない
@@ -2140,6 +2142,11 @@ export function POST(request: NextRequest) {
   （**知らないものは数える**側へ倒し、CIを見落とさないようにする）。除いた結果が空になる場合は
   除く前をそのまま使う——CIを持たないリポジトリでCI状態が一律「不明」になり、PRが
   「実行中」ビューから出られなくなるのを避けるため。
+- **CIの内訳はワークフロー名で分け、同名ジョブは1行にまとめる**（#6537。
+  [`lib/ci-workflow-groups.ts`](../src/lib/ci-workflow-groups.ts)）。head commitには同じワークフローの
+  `push`と`pull_request`の2本の実行が付くことがあり（公開PRのheadがdevelopの先端と同じ間など）、
+  素直に並べるとジョブが2行ずつ出て進み具合の分母が倍になる。新方式の公開の点検中は、
+  版上げ前に必ず失敗する`version-tag-check`を`judgeCi`と同じく合否に数えない
 - **コンフリクト有無（`mergeable`）は、そのCI状態と同じ1回のGraphQLで取る**（#1742。
   `fetchPullRequestRollup` → `fetchPullRequestCiState`）。`mergeable`はRESTだとPRの単体取得でしか
   返らないため、PR一覧に出すとPR1件につき1回APIが増える——これが理由でPR一覧は長らく
@@ -4475,7 +4482,7 @@ pnpm test:unit   # vitestのみ
   vhostのファイル名は読まない**——どちらも実態とずれる（`wordpress.conf`の`ServerName`は
   `blog.gucchii.com`）。読めなかったときは自動採番せず手入力に倒す。
 - **ローカルセッションの開発サーバーのポート帯（`scripts/local-repo-ports.conf`）も
-  立ち上げが払い出す**（#2225）。「現状の最大 + 1000」を決め、issue-deck自身のdevelopへ
+  立ち上げが払い出す**（#2225）。「現状の最大の帯の次」（幅100）を決め、issue-deck自身のdevelopへ
   1行足すPull Requestを作る。**帯を決められないときは何も作る前に止める**
   （`port_band_unavailable`）——載っていないと汎用ランチャーの既定 `3000 + Issue番号` に
   落ち、未登録のリポジトリ同士でポートが衝突する（#2213で実際に漏れた）。

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { MergeCheckItem, MergeCheckTone } from "@/lib/pull-request-merge-checks";
 import { releaseVersionFromRef } from "@/lib/pull-request-primary-state";
@@ -38,6 +38,9 @@ export function PullRequestMergeChecks({
   ownOnly = false,
   showCandidateNote = false,
   pullRequestEvidenceLabel,
+  ciDetail,
+  openKey: controlledOpenKey,
+  onOpenKeyChange,
   className,
 }: {
   checks: readonly MergeCheckItem[];
@@ -60,9 +63,16 @@ export function PullRequestMergeChecks({
   showCandidateNote?: boolean;
   /** このPRの証跡の導線の文言を差し替える（詳細では「PR詳細を開く」が自画面を指してしまうため） */
   pullRequestEvidenceLabel?: string;
+  /** 「CI」の詳細の下に足す内訳（#6537）。開いている間だけ描く */
+  ciDetail?: ReactNode;
+  /** 開いている項目を呼び出し側が持つとき（PR一覧の要約行から「CI」を開く。#6537） */
+  openKey?: string | null;
+  onOpenKeyChange?: (key: string | null) => void;
   className?: string;
 }) {
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [ownOpenKey, setOwnOpenKey] = useState<string | null>(null);
+  const openKey = controlledOpenKey === undefined ? ownOpenKey : controlledOpenKey;
+  const setOpenKey = onOpenKeyChange ?? setOwnOpenKey;
   const open = checks.find((check) => check.key === openKey) ?? null;
 
   // 4項目の1行（PR詳細のCI・コード・競合・iOS、ブランチ画面のリリースPRの統合・全体・競合・iOS）。
@@ -170,6 +180,7 @@ export function PullRequestMergeChecks({
                 : (open.reason ?? "なし")}
             </dd>
           </dl>
+          {open.key === "ci" && ciDetail && <div className="mt-2">{ciDetail}</div>}
           {open.common && choices.length > 1 && onSelectCandidate && (
             <p className="mt-1.5">
               <label className="flex flex-wrap items-center gap-1.5">

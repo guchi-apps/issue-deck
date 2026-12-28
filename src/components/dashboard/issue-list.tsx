@@ -113,7 +113,8 @@ import {
 import { getWorkflowStepIndex } from "@/lib/github/workflow-status";
 import { resolveIssueHierarchyBadges } from "@/lib/issue-hierarchy";
 import { resolveReleaseOriginBadge } from "@/lib/release-origin";
-import { RELEASE_LEFTOVER_REASON, resolveProgressStatus, resolveReleaseLeftover } from "@/lib/issue-progress";
+import { resolveProgressStatus, resolveReleaseLeftover } from "@/lib/issue-progress";
+import { LEFTOVER_VIEW_REASON, resolveLeftoverViewReason } from "@/lib/verification-only-issue";
 import {
   isPullRequestWaitingStatus,
   resolveIssuePullRequestProgress,
@@ -1096,6 +1097,8 @@ export function IssueList({
     const permissionPending = issueSession ? describeSessionPermission(issueSession) !== null : false;
     // 本番へ反映済みで残作業があるIssue（#6257）。進捗バーは「本番反映待ち」を指すので置き換える
     const releaseLeftover = resolveReleaseLeftover(issue);
+    // 理由の1行は、動作の確認だけの手作業にも出す（#6538）。進捗バーはそのまま
+    const leftoverReason = resolveLeftoverViewReason(issue);
     // 種類ラベルを出すのは未着手と、そこから分けた依存待ちのビューだけ（#3285・#6254）
     const showKindLabels = view === "not-started" || view === "dependency-wait";
     const emphasizeRemoteControl =
@@ -1277,8 +1280,8 @@ export function IssueList({
               #{issue.number} {issue.title}
             </span>
           </p>
-          {releaseLeftover && (
-            <p className="text-xs text-muted-foreground">{RELEASE_LEFTOVER_REASON[releaseLeftover]}</p>
+          {leftoverReason && (
+            <p className="text-xs text-muted-foreground">{LEFTOVER_VIEW_REASON[leftoverReason]}</p>
           )}
           {attention && (
             <IssueAttentionLine
