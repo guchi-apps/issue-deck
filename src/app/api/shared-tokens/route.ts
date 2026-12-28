@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
   if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   await db.sharedTokenUsage.create({ data: { sharedTokenId: row.id, consumer, action: "read" } });
-  // 想定外の利用元ならDiscordへ知らせる（#4998）。応答を遅らせず、失敗しても取得は成功させる
+  // 想定外の利用元ならPushで知らせる（#4998）。応答を遅らせず、失敗しても取得は成功させる
   after(() =>
     notifyUnexpectedSharedTokenConsumer(row, consumer).catch((error: unknown) =>
       console.warn("[shared-token-alert] 判定に失敗しました", error instanceof Error ? error.message : error),

@@ -278,11 +278,6 @@ jobs:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           # AIDE向け開発状況サマリAPIの集計対象利用者（#4048）。未設定ならAPIは503 user_not_configured
           AIDE_SUMMARY_USER_LOGIN: ${{ secrets.AIDE_SUMMARY_USER_LOGIN }}
-          # リリース完了通知の投稿先（Discord Webhook。#4994・#5007）。URL自体が資格情報のためsecret。
-          # 未設定でもデプロイは通り、リリース完了通知が送られないだけ
-          DISCORD_RELEASE_WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
-          # 共有トークン警告の投稿先（#5043）。未設定ならリリース通知の宛先へ退避する
-          DISCORD_SHARED_TOKEN_ALERT_WEBHOOK_URL: ${{ secrets.DISCORD_SHARED_TOKEN_ALERT_WEBHOOK_URL }}
           # 進捗管理に使うGitHub Projects v2の場所(#991)。シークレットではないためリポジトリ変数から取る。
           # 未設定ならProject連携を行わない(進捗は従来どおり進捗ラベルで判定する)
           PROJECT_V2_OWNER: ${{ vars.PROJECT_V2_OWNER }}
@@ -320,8 +315,7 @@ jobs:
             VAPID_PRIVATE_KEY VAPID_SUBJECT GITHUB_USER_TOKEN_ENCRYPTION_KEY SHARED_TOKEN_API_SECRET \
             SHARED_TOKEN_WRITE_SECRET GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET \
             CLAUDE_CODE_OAUTH_TOKEN OPENAI_API_KEY TYPESAFE_API_KEY AIDE_SUMMARY_USER_LOGIN \
-            DISCORD_RELEASE_WEBHOOK_URL \
-            DISCORD_SHARED_TOKEN_ALERT_WEBHOOK_URL MIGRATE_DATABASE_URL; do
+            MIGRATE_DATABASE_URL; do
             case "${!name:-}" in
               *$'\n'*) echo "::error::${name} が改行を含むためgateへ送れません"; exit 1 ;;
             esac
@@ -363,8 +357,6 @@ jobs:
             printf '%s\n' "OPENAI_API_KEY=${OPENAI_API_KEY}"
             printf '%s\n' "TYPESAFE_API_KEY=${TYPESAFE_API_KEY}"
             printf '%s\n' "AIDE_SUMMARY_USER_LOGIN=${AIDE_SUMMARY_USER_LOGIN}"
-            printf '%s\n' "DISCORD_RELEASE_WEBHOOK_URL=${DISCORD_RELEASE_WEBHOOK_URL}"
-            printf '%s\n' "DISCORD_SHARED_TOKEN_ALERT_WEBHOOK_URL=${DISCORD_SHARED_TOKEN_ALERT_WEBHOOK_URL}"
             # ops-dashboardは同じVPSで待ち受けている。ポートは設定値として平文で持つ（#1849・#3037）
             printf '%s\n' "OPS_DASHBOARD_URL=http://127.0.0.1:3110"
           } | ssh -p "${SSH_PORT}" "${USERNAME}@${HOST}" env
@@ -375,65 +367,3 @@ jobs:
           HOST: ${{ secrets.HOST }}
           USERNAME: ${{ secrets.USERNAME }}
           SSH_PORT: ${{ secrets.SSH_PORT }}
-
-  notify:
-    runs-on: ubuntu-latest
-    needs: [tag, build, deploy]
-    if: always()
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.rollback_ref || github.sha }}
-
-      - name: Determine workflow status
-        id: status
-        run: |
-          tag="${{ needs.tag.result }}"
-          build="${{ needs.build.result }}"
-          deploy="${{ needs.deploy.result }}"
-          if [ "$tag" = "success" ] && [ "$build" = "success" ] && [ "$deploy" = "success" ]; then
-            result=success
-          elif [ "$tag" = "cancelled" ] || [ "$build" = "cancelled" ] || [ "$deploy" = "cancelled" ]; then
-            result=cancelled
-          else
-            result=failure
-          fi
-          echo "result=$result" >> "$GITHUB_OUTPUT"
-
-      - name: Discord に異常を通知
-        # 失敗・異常だけ送る（成功・キャンセルはスクリプトが送らない）。結果は改変せず、
-        # 通知の失敗でrunを落とさない（#5057）。
-        if: always()
-        continue-on-error: true
-        env:
-          DISCORD_ALERT_WEBHOOK_URL: ${{ secrets.DISCORD_ALERT_WEBHOOK_URL }}
-          NOTIFY_APP: issue-deck
-          NOTIFY_KIND: デプロイ
-          NOTIFY_STATUS: ${{ steps.status.outputs.result }}
-        run: bash .github/scripts/discord-alert.sh
-
-  notify-release:
-    runs-on: ubuntu-latest
-    needs: [tag, deploy, release]
-    if: always() && needs.release.result != 'skipped'
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.rollback_ref || github.sha }}
-
-      - name: Discord に異常を通知
-        # 失敗・異常だけ送る（成功・キャンセルはスクリプトが送らない）。結果は改変せず、
-        # 通知の失敗でrunを落とさない（#5057）。
-        if: always()
-        continue-on-error: true
-        env:
-          DISCORD_ALERT_WEBHOOK_URL: ${{ secrets.DISCORD_ALERT_WEBHOOK_URL }}
-          NOTIFY_APP: issue-deck
-          NOTIFY_KIND: リリース
-          NOTIFY_STATUS: ${{ needs.release.result }}
-          NOTIFY_VERSION: ${{ needs.tag.outputs.tag }}
-        run: bash .github/scripts/discord-alert.sh

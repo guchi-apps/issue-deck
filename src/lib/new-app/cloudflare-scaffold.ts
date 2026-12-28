@@ -79,18 +79,6 @@ function setupSteps(): string {
         run: npm test`;
 }
 
-function discordStep(spec: NewAppSpec, kind: string, status: string): string {
-  return `      - name: Discord に異常を通知
-        # 失敗・異常だけ送る（成功・キャンセルはスクリプトが送らない。guchi-apps/issue-deck#5057）。
-        continue-on-error: true
-        env:
-          DISCORD_ALERT_WEBHOOK_URL: \${{ secrets.DISCORD_ALERT_WEBHOOK_URL }}
-          NOTIFY_APP: ${spec.repositoryName}
-          NOTIFY_KIND: ${kind}
-          NOTIFY_STATUS: ${status}
-        run: bash .github/scripts/discord-alert.sh`;
-}
-
 /** `.github/workflows/ci.yml` */
 export function cloudflareCiWorkflow(spec: NewAppSpec): string {
   return `name: ${SCAFFOLD_CI_WORKFLOW_NAME}
@@ -130,17 +118,6 @@ ${setupSteps()}
 
       - name: Build
         run: npm run build:ci
-
-  notify:
-    needs: [lint-and-build]
-    if: always()
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-${discordStep(spec, "CI", "${{ needs.lint-and-build.result }}")}
 `;
 }
 
@@ -351,17 +328,6 @@ ${setupSteps()}
           # 項目ごとの確認をGitHub Release本文と連動させるため、箇条書きをタスクリストにする（#4374）。
           gh release view "$TAG" --json body --jq .body | sed -E 's/^\\* /- [ ] /' > release-body.md
           gh release edit "$TAG" --notes-file release-body.md
-
-  notify:
-    runs-on: ubuntu-latest
-    needs: [tag, deploy]
-    if: always()
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-${discordStep(spec, "デプロイ", "${{ (needs.tag.result == 'failure' || needs.deploy.result == 'failure') && 'failure' || needs.deploy.result }}")}
 `;
 }
 

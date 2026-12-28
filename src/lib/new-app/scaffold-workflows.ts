@@ -415,53 +415,6 @@ jobs:
         run: pnpm build:ci
         env:
           NODE_ENV: production${buildEnvBlock}
-
-  notify:
-    needs: [lint-and-build]
-    if: always()
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Determine workflow status
-        id: status
-        run: |
-          lint_and_build="\${{ needs.lint-and-build.result }}"
-          if [ "$lint_and_build" = "success" ]; then
-            result=success
-          elif [ "$lint_and_build" = "cancelled" ]; then
-            result=cancelled
-          else
-            result=failure
-          fi
-          echo "result=$result" >> "$GITHUB_OUTPUT"
-          if [ "$lint_and_build" = "success" ]; then
-            echo "jobs=lint-and-build" >> "$GITHUB_OUTPUT"
-          else
-            echo "jobs=lint-and-build: $lint_and_build" >> "$GITHUB_OUTPUT"
-          fi
-          # develop push: 失敗のみ通知。main宛PR: success・failure・cancelledを通知。
-          if [ "$result" = "failure" ]; then
-            echo "should_notify=true" >> "$GITHUB_OUTPUT"
-          elif [ "\${{ github.event_name }}" = "pull_request" ] && [ "\${{ github.base_ref }}" = "main" ]; then
-            echo "should_notify=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_notify=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Discord に異常を通知
-        # 失敗・異常だけ送る（成功・キャンセルはスクリプトが送らない。guchi-apps/issue-deck#5057）。
-        if: always()
-        continue-on-error: true
-        env:
-          DISCORD_ALERT_WEBHOOK_URL: \${{ secrets.DISCORD_ALERT_WEBHOOK_URL }}
-          NOTIFY_APP: ${spec.repositoryName}
-          NOTIFY_KIND: CI
-          NOTIFY_STATUS: \${{ steps.status.outputs.result }}
-          NOTIFY_JOB: \${{ steps.status.outputs.jobs }}
-        run: bash .github/scripts/discord-alert.sh
 `;
 }
 
@@ -775,61 +728,5 @@ ${gatePrintf}
           else
             echo "::warning::$URL が開けませんでした（HTTP $CODE）。デプロイ自体は成功しています。DNSのAレコード・ApacheのVirtualHost・TLS証明書を確認してください。"
           fi
-
-  notify:
-    runs-on: ubuntu-latest
-    needs: [tag, build, deploy]
-    if: always()
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Determine workflow status
-        id: status
-        run: |
-          tag="\${{ needs.tag.result }}"
-          build="\${{ needs.build.result }}"
-          deploy="\${{ needs.deploy.result }}"
-          if [ "$tag" = "success" ] && [ "$build" = "success" ] && [ "$deploy" = "success" ]; then
-            result=success
-          elif [ "$tag" = "cancelled" ] || [ "$build" = "cancelled" ] || [ "$deploy" = "cancelled" ]; then
-            result=cancelled
-          else
-            result=failure
-          fi
-          echo "result=$result" >> "$GITHUB_OUTPUT"
-
-      - name: Discord に異常を通知
-        # 失敗・異常だけ送る（成功・キャンセルはスクリプトが送らない。guchi-apps/issue-deck#5057）。
-        if: always()
-        continue-on-error: true
-        env:
-          DISCORD_ALERT_WEBHOOK_URL: \${{ secrets.DISCORD_ALERT_WEBHOOK_URL }}
-          NOTIFY_APP: ${spec.repositoryName}
-          NOTIFY_KIND: デプロイ
-          NOTIFY_STATUS: \${{ steps.status.outputs.result }}
-        run: bash .github/scripts/discord-alert.sh
-
-  notify-release:
-    runs-on: ubuntu-latest
-    needs: [tag, deploy, release]
-    if: always() && needs.release.result != 'skipped'
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Discord に異常を通知
-        # 失敗・異常だけ送る（成功・キャンセルはスクリプトが送らない。guchi-apps/issue-deck#5057）。
-        if: always()
-        continue-on-error: true
-        env:
-          DISCORD_ALERT_WEBHOOK_URL: \${{ secrets.DISCORD_ALERT_WEBHOOK_URL }}
-          NOTIFY_APP: ${spec.repositoryName}
-          NOTIFY_KIND: リリース
-          NOTIFY_STATUS: \${{ needs.release.result }}
-          NOTIFY_VERSION: \${{ needs.tag.outputs.tag }}
-        run: bash .github/scripts/discord-alert.sh
 `;
 }

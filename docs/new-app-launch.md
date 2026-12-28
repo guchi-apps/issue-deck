@@ -372,7 +372,7 @@ callerを置いてしまえば、初期化Issueも最初から無人実行で回
   入らず、実行中のNext.jsサーバーからは読めない。TypeScriptのモジュールにしてビルド成果物へ
   入れている。
 - **issue-deck自身が実物を持っているファイルは、写しを作らず`main`からそのまま配る**
-  （`.github/scripts/discord-alert.sh`・`scripts/update-env-file.sh`・
+  （`scripts/update-env-file.sh`・
   `scripts/construct-database-url.sh`・`scripts/sync-github-secrets.sh`・
   `scripts/generate-workflow-env-block.sh`・`scripts/version-changelog.mjs`）。写しを置くと
   「実物を直したのに配られるのは古い写し」という食い違いが起こる（#2240で共有スクリプトの
