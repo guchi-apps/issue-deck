@@ -377,7 +377,7 @@ dev_server_release_port() {
 # 計算上のポートへ戻す（起動は止めない）。
 dev_server_allocate_port() {
   local worktree_base="$1" issue_number="$2" base="$3" width="$4"
-  local natural port dir other owner claim tried claims_dir="$worktree_base/.dev-servers/ports" unclaimed=" "
+  local natural port dir other owner owners claim tried claims_dir="$worktree_base/.dev-servers/ports" unclaimed=" "
   natural="$(dev_server_port_for_issue "$issue_number" "$base" "$width")" || return 1
 
   port="$(dev_server_claimed_port "$worktree_base" "$issue_number" "$base" "$width")"
@@ -389,11 +389,16 @@ dev_server_allocate_port() {
     printf '%s' "$natural"
     return 0
   fi
+  # ここまで来て残っている自分の予約は、帯を変える前のもの。新しい予約と2つ並ぶと、止める側
+  # （帯を絞らずに引く）が古いほうを選びうるので消しておく。
+  dev_server_release_port "$worktree_base" "$issue_number"
 
+  # 予約の持ち主を先に1回で読む（worktreeの数だけ予約を読み直さない）
+  owners=" $(cat "$claims_dir"/* 2>/dev/null | tr '\n' ' ' || true) "
   for dir in "$worktree_base"/issue-*; do
     other="${dir##*/issue-}"
     [[ -d "$dir" && "$other" =~ ^[1-9][0-9]*$ && "$other" != "$issue_number" ]] || continue
-    [[ -z "$(dev_server_claimed_port "$worktree_base" "$other")" ]] || continue
+    [[ "$owners" != *" $other "* ]] || continue
     unclaimed+="$(dev_server_port_for_issue "$other" "$base" "$width" || true) "
   done
 

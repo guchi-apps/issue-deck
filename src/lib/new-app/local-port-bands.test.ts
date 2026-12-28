@@ -460,7 +460,7 @@ describe("シェル側の dev_server_port_for_issue との突き合わせ", () =
         .split("\n")
         .filter((line) => !/^\s*#/.test(line))
         .join("\n");
-      expect(source).toMatch(/DEV_PORT="\$\(dev_server_port_for_issue /);
+      expect(source).toMatch(/DEV_PORT="\$\(dev_server_allocate_port /);
       // 折り返し・繰り上げを通さない代入に戻っていないこと。
       expect(source).not.toMatch(/^\s*DEV_PORT=\$\(\(/m);
     }
