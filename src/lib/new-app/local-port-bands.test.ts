@@ -181,7 +181,7 @@ describe("findEphemeralRangeLocalPortBands", () => {
 });
 
 describe("countRemainingLocalPortBases", () => {
-  it("実物の対応表の残り枠は64100〜65499を100ずつ分けた数（64000〜64099はkasane）", () => {
+  it("実物の対応表の残り枠は64100〜65499を100ずつ分けた数（64000〜64099はsekiso）", () => {
     const conf = readFileSync(join(process.cwd(), LOCAL_PORT_BAND_CONF_PATH), "utf8");
     expect(countRemainingLocalPortBases(parseLocalPortBands(conf))).toBe(14);
   });

@@ -17,7 +17,7 @@
 | 切り替え可能（#6426） | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。`release-artifacts.yml`の成功とReleaseの公開を確かめて完了する |
 | 切り替え可能（#6426） | kakitori | `deploy.yml`が無く、mainへのマージでTestFlightへ自動配信する。`ios-testflight.yml`の成功とReleaseの公開を確かめて完了する（#6447）。版上げcallerの追加はguchi-apps/kakitori#30 |
 | 切り替え可能（#6532） | agent-toban | Windowsデスクトップアプリ。`deploy.yml`が無く、mainへのマージでインストーラーをReleaseへ公開する。`release-artifacts.yml`の成功とReleaseの公開を確かめて完了する。版上げcallerは導入済み |
-| 切り替え済みの扱い（#6541） | kasane | 画面から立ち上げたNext.jsアプリで、立ち上げの時点で新方式が有効（#6427）。初回公開にはリリース検証の台帳（#6548）と実行ホストへの登録（#6543）が要る |
+| 切り替え済みの扱い（#6541） | sekiso | 画面から立ち上げたNext.jsアプリで、立ち上げの時点で新方式が有効（#6427）。初回公開にはリリース検証の台帳（#6548）と実行ホストへの登録（#6543）が要る |
 | 対象外 | solitaire | 公開停止中（guchi-apps/solitaire#214）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
 | 対象外 | stockly | 運用終了（guchi-apps/stockly#158）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
 | 対象外 | vps・subpc | mainへのマージで実機へ反映する方式で、リリースPRを持たない |
