@@ -187,6 +187,19 @@ export const RELEASE_VERIFICATION_REPOS: Readonly<Record<string, ReleaseVerifica
       "pnpm build:ci",
     ],
   },
+  // 新規アプリの立ち上げ直後（guchi-apps/issue-deck#6541）。雛形の`ci.yml`に合わせる。
+  // 初期化（guchi-apps/kasane#1）で構成が変わったら直す
+  "guchi-apps/kasane": {
+    enforced: false,
+    stack: "Next.js（pnpm）＋Prisma",
+    integrationCommands: [
+      "pnpm install --frozen-lockfile",
+      "pnpm lint",
+      "pnpm typecheck",
+      // ビルドは外部サービスへ接続しない。値は`ci.yml`と同じCI専用のプレースホルダー
+      "NODE_ENV=production DATABASE_URL=mysql://placeholder:placeholder@127.0.0.1:3306/app_kasane NEXT_PUBLIC_SUPABASE_URL=https://ci-placeholder.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=ci-placeholder pnpm build:ci",
+    ],
+  },
   "guchi-apps/clip-hive": {
     enforced: false,
     stack: "Node（npm）",
@@ -249,18 +262,6 @@ export const RELEASE_VERIFICATION_REPOS: Readonly<Record<string, ReleaseVerifica
     enforced: false,
     stack: "Electron（npm）",
     integrationCommands: [NPM_CI, "npm test"],
-  },
-  // 立ち上げ（#6541）。コマンドは雛形の`ci.yml`に合わせた。テストを足したらここにも足す。
-  // buildの環境変数は`ci.yml`と同じCI専用のダミー（ビルドは外部へ接続しない）
-  "guchi-apps/kasane": {
-    enforced: false,
-    stack: "Next.js（pnpm）＋Prisma",
-    integrationCommands: [
-      "pnpm install --frozen-lockfile",
-      "pnpm lint",
-      "pnpm typecheck",
-      "DATABASE_URL=mysql://placeholder:placeholder@127.0.0.1:3306/app_kasane NEXT_PUBLIC_SUPABASE_URL=https://ci-placeholder.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=ci-placeholder pnpm build:ci",
-    ],
   },
 };
 
