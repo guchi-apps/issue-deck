@@ -13,11 +13,9 @@ import {
   splitLanesByReleaseCandidate,
   splitUnreleasedByReleaseCandidate,
   isClosedLane,
-  isDevelopContentInMain,
   latestReleaseMergedAtByRepository,
   orderRepositoriesBySelection,
   resolveIssueTracking,
-  repositoryUnreleasedSummary,
   unreleasedSummary,
   type BranchFlowIssueSource,
 } from "@/lib/branch-flow";
@@ -28,7 +26,6 @@ import type {
   BranchFlowRepository,
   RepositoryBranchStatus,
   RepositoryDeployStatus,
-  UnreleasedUnits,
 } from "@/types/branch-flow";
 import { AI_REVIEW_NONE } from "@/lib/github/check-rollup";
 import type { PullRequestSummary } from "@/types/pull-request";
@@ -103,7 +100,6 @@ function branchStatus(overrides: Partial<RepositoryBranchStatus> = {}): Reposito
     checkedBranches: ["main", "develop"],
     existingBranches: ["main", "develop"],
     developVsMain: null,
-    hasReleaseWorkflow: false,
     hasDeployWorkflow: false,
     ...overrides,
   };
@@ -470,7 +466,6 @@ describe("buildBranchFlow", () => {
           checkedBranches: ["main", "develop"],
           existingBranches: ["main", "develop"],
           developVsMain: { aheadBy: 0, behindBy: 0, sameContent: false, units: null },
-          hasReleaseWorkflow: false,
           hasDeployWorkflow: false,
         },
       ],
@@ -742,7 +737,6 @@ describe("buildBranchFlow", () => {
       ],
       branchStatuses: [
         branchStatus({
-          hasReleaseWorkflow: true,
           developVsMain: {
             aheadBy: 1,
             behindBy: 0,
@@ -764,9 +758,7 @@ describe("buildBranchFlow", () => {
     // 「どの版で本番へ出たか特定できない」へ落とす（`released`と言い切ると出ていない版を名乗る）
     expect(byBranch.get("issue-210")?.releaseState).toEqual({ kind: "unknown" });
     expect(repository.unassignedLanes.map((lane) => lane.branchName)).toEqual(["issue-210"]);
-    // 「次のリリース」の束を作らない。ボタン（`canTriggerRelease`）と結論が揃う
     expect(repository.releaseGroups.some((group) => group.key === "unreleased")).toBe(false);
-    expect(repository.canTriggerRelease).toBe(false);
   });
 
   // #2704。中身が一致していても、その版で本番へ出たと分かっているレーンの版までは消さない
@@ -1086,7 +1078,6 @@ describe("mainへ直接マージされた作業の束（#2911）", () => {
 
   it("developを経由しない変更を「未リリース」とは数えない", () => {
     expect(unreleasedSummary(vpsBranchStatus.developVsMain).count).toBe(0);
-    expect(repository.canTriggerRelease).toBe(false);
   });
 
   it("develop宛の作業PRは従来どおり版ごとの束へ入る", () => {
@@ -1449,245 +1440,6 @@ describe("本番デプロイ起動の可否（canTriggerDeploy・#2020）", () =
 
   it("デプロイ状況を取得できていなくても押せる（判定材料が無いだけで、起動は妨げない）", () => {
     expect(buildDeploy({ deployRun: null }).canTriggerDeploy).toBe(true);
-  });
-});
-
-describe("リリース起動の可否（canTriggerRelease）", () => {
-  const repositories = [{ fullName: REPO, private: false }];
-
-  function buildRelease(input: {
-    pullRequests?: PullRequestSummary[];
-    aheadBy?: number;
-    hasReleaseWorkflow?: boolean;
-    /** ブランチ状況そのものが取得できていない場合 */
-    branchStatusMissing?: boolean;
-    sameContent?: boolean;
-    units?: UnreleasedUnits | null;
-    deployRun?: Partial<BranchFlowDeployRun> | null;
-  }) {
-    return buildBranchFlow({
-      repositories,
-      pullRequests: input.pullRequests ?? [],
-      issues: [],
-      branchStatuses: input.branchStatusMissing
-        ? []
-        : [
-            branchStatus({
-              developVsMain: {
-                aheadBy: input.aheadBy ?? 3,
-                behindBy: 0,
-                sameContent: input.sameContent ?? false,
-                units: input.units ?? null,
-              },
-              hasReleaseWorkflow: input.hasReleaseWorkflow ?? true,
-            }),
-          ],
-      deployStatuses:
-        input.deployRun === undefined
-          ? []
-          : [
-              {
-                repositoryFullName: REPO,
-                deployRun:
-                  input.deployRun === null
-                    ? null
-                    : {
-                        id: 1,
-                        status: "completed",
-                        conclusion: "success",
-                        htmlUrl: `https://github.com/${REPO}/actions/runs/1`,
-                        createdAt: "2026-08-15T10:00:30Z",
-                        event: "push",
-                        runAttempt: 1,
-                        ...input.deployRun,
-                      },
-              },
-            ],
-    }).repositories[0];
-  }
-
-  it("未リリースの変更があり、リリースPRもバンプPRも無ければ押せる", () => {
-    expect(buildRelease({}).canTriggerRelease).toBe(true);
-  });
-
-  // #5353。本番が無いので、一括リリースの対象・未リリース件数から外す
-  it("公開停止中のリポジトリは押せず、未リリースを0件として扱う", () => {
-    const repository = buildBranchFlow({
-      repositories: [{ fullName: "guchi-apps/solitaire", private: false }],
-      pullRequests: [],
-      issues: [],
-      branchStatuses: [
-        branchStatus({
-          repositoryFullName: "guchi-apps/solitaire",
-          developVsMain: { aheadBy: 3, behindBy: 0, sameContent: false, units: null },
-          hasReleaseWorkflow: true,
-        }),
-      ],
-    }).repositories[0];
-    expect(repository.productionSuspension).toContain("公開停止中");
-    expect(repository.canTriggerRelease).toBe(false);
-    expect(repository.releaseBlockedReason).toBe("production-suspended");
-    expect(repositoryUnreleasedSummary(repository).count).toBe(0);
-    expect(buildRelease({}).productionSuspension).toBeNull();
-    expect(repositoryUnreleasedSummary(buildRelease({})).count).toBe(3);
-  });
-
-  // #4599。本番マージから20分未満でも、時刻だけを理由に手動開始を止めない
-  it("直近のリリースPRのmainマージ直後でも、未リリースの変更があれば押せる", () => {
-    const mergedAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    const repository = buildRelease({
-      pullRequests: [
-        pullRequest({
-          number: 50,
-          baseRef: "main",
-          headRef: "develop",
-          kind: "release",
-          state: "closed",
-          merged: true,
-          mergedAt,
-          title: "Release v1.0.0",
-        }),
-      ],
-    });
-    expect(repository.canTriggerRelease).toBe(true);
-    expect(repository.releaseBlockedReason).toBeNull();
-  });
-
-  it("リリース用workflowを持たないリポジトリでは押せない（#1538）", () => {
-    const repository = buildRelease({ hasReleaseWorkflow: false });
-    expect(repository.canRelease).toBe(false);
-    expect(repository.canTriggerRelease).toBe(false);
-  });
-
-  it("ブランチ状況を取得できていなければ押せない", () => {
-    expect(buildRelease({ branchStatusMissing: true }).canTriggerRelease).toBe(false);
-  });
-
-  it("未リリースの変更が無ければ押せない", () => {
-    expect(buildRelease({ aheadBy: 0 }).canTriggerRelease).toBe(false);
-  });
-
-  // #2316。バンプPRのマージコミットだけが残った状態で押すと、中身ゼロのリリースが1本走る
-  it("コミットは残っていても中身の差分が無ければ押せない", () => {
-    expect(buildRelease({ aheadBy: 1, sameContent: true }).canTriggerRelease).toBe(false);
-  });
-
-  // #2704。レーンの版判定とボタンの可否を同じ材料で決めるための判定
-  it("isDevelopContentInMainは、出すものが無いときだけtrue（取得できていなければfalse）", () => {
-    expect(isDevelopContentInMain({ aheadBy: 1, behindBy: 0, sameContent: true, units: null })).toBe(
-      true,
-    );
-    expect(
-      isDevelopContentInMain({
-        aheadBy: 1,
-        behindBy: 0,
-        sameContent: false,
-        units: { mergeCount: 0, directCount: 0, versionBumpCount: 1, mergedHeadRefs: [] },
-      }),
-    ).toBe(true);
-    expect(
-      isDevelopContentInMain({ aheadBy: 2, behindBy: 0, sameContent: false, units: null }),
-    ).toBe(false);
-    // ブランチ状況を取得できていない状態を「出すものは無い」と読まない
-    expect(isDevelopContentInMain(null)).toBe(false);
-  });
-
-  // #2678。mainがdevelopより先行しているとtree比較（sameContent）は常にfalseになるが、
-  // developの固有コミットがバンプのマージだけならunitsで判定して押せなくする
-  it("mainがdevelopより先行していて中身の差分がバンプのみなら押せない", () => {
-    const repository = buildRelease({
-      aheadBy: 1,
-      sameContent: false,
-      units: { mergeCount: 0, directCount: 0, versionBumpCount: 1, mergedHeadRefs: [] },
-    });
-    expect(repository.canTriggerRelease).toBe(false);
-  });
-
-  // #2678。同じくmain先行でsameContentがfalseでも、バンプ以外の実質的な作業コミットが
-  // 残っていれば従来どおり押せる
-  it("mainがdevelopより先行していても実質的な未リリースの変更があれば押せる", () => {
-    const repository = buildRelease({
-      aheadBy: 2,
-      sameContent: false,
-      units: { mergeCount: 1, directCount: 0, versionBumpCount: 1, mergedHeadRefs: ["issue-1"] },
-    });
-    expect(repository.canTriggerRelease).toBe(true);
-  });
-
-  it("openなリリースPRがあれば押せない", () => {
-    const repository = buildRelease({
-      pullRequests: [
-        releasePullRequest({ number: 183, title: "v3.8.6をmainへリリースする", state: "open" }),
-      ],
-    });
-    expect(repository.canTriggerRelease).toBe(false);
-  });
-
-  it("openなバンプPRがあれば押せない（起こし直すと二重に走る）", () => {
-    const repository = buildRelease({
-      pullRequests: [
-        pullRequest({
-          number: 182,
-          headRef: "release/v3.8.6",
-          kind: "version-bump",
-          linkedIssueNumber: null,
-          state: "open",
-        }),
-      ],
-    });
-    expect(repository.canTriggerRelease).toBe(false);
-  });
-
-  it("本番デプロイが失敗している間は押せない（#3897）", () => {
-    const repository = buildRelease({
-      deployRun: { conclusion: "failure" },
-    });
-    expect(repository.canTriggerRelease).toBe(false);
-    expect(repository.releaseBlockedReason).toBe("deploy-failed");
-  });
-
-  it("失敗中でも未リリースの変更が無ければ修正リリースを出さない", () => {
-    const repository = buildRelease({ aheadBy: 0, deployRun: { conclusion: "failure" } });
-    expect(repository.releaseBlockedReason).toBe("nothing-to-release");
-  });
-
-  it("手動の再デプロイが失敗した場合も新規リリースを止める", () => {
-    const repository = buildRelease({
-      deployRun: { conclusion: "failure", event: "workflow_dispatch" },
-    });
-    expect(repository.canTriggerRelease).toBe(false);
-    expect(repository.releaseBlockedReason).toBe("deploy-failed");
-  });
-
-  // #2711。押せないときにボタンごと消すと、「次のリリース（本番未反映）」の束から本番へ出す
-  // 手段が画面から無くなるため、理由を持たせて無効のボタンを出せるようにする
-  describe("押せない理由（releaseBlockedReason）", () => {
-    it("押せるときはnull", () => {
-      expect(buildRelease({}).releaseBlockedReason).toBeNull();
-    });
-
-    it("ブランチ状況を取得できていなければbranches-unloaded", () => {
-      expect(buildRelease({ branchStatusMissing: true }).releaseBlockedReason).toBe(
-        "branches-unloaded",
-      );
-    });
-
-    it("リリース用workflowを持たなければno-workflow", () => {
-      expect(buildRelease({ hasReleaseWorkflow: false }).releaseBlockedReason).toBe("no-workflow");
-    });
-
-    it("openなリリースPRがあればrelease-in-progress", () => {
-      const repository = buildRelease({
-        pullRequests: [
-          releasePullRequest({ number: 183, title: "v3.8.6をmainへリリースする", state: "open" }),
-        ],
-      });
-      expect(repository.releaseBlockedReason).toBe("release-in-progress");
-    });
-
-    it("出すものが無ければnothing-to-release", () => {
-      expect(buildRelease({ aheadBy: 0 }).releaseBlockedReason).toBe("nothing-to-release");
-    });
   });
 });
 
@@ -2316,7 +2068,6 @@ describe("mainマージ後の工程の版（#5788）", () => {
           checkedBranches: ["main", "develop"],
           existingBranches: ["main", "develop"],
           developVsMain: null,
-          hasReleaseWorkflow: true,
           hasDeployWorkflow: true,
           releasedVersion: "1.0.0",
         },

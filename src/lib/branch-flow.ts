@@ -49,7 +49,6 @@ import type {
   BranchFlowRepository,
   BranchFlowRepositorySummary,
   BranchFlowStartedIssue,
-  ReleaseBlockedReason,
   RepositoryBranchStatus,
   RepositoryDeployStatus,
 } from "@/types/branch-flow";
@@ -508,44 +507,6 @@ export function orderRepositoriesBySelection<T extends { fullName: string }>(
   return [...selected, ...rest];
 }
 
-/**
- * 「リリースする」を押せない理由（#2711）。押せるとき（`canTriggerRelease`）はnull。
- *
- * **押せない状態をボタンごと消さないために持つ。** 「次のリリース」の束はPR一覧だけからも
- * 組み立てられるのに対し、`canTriggerRelease`はブランチ状況（`/api/branch-flow`）が要る。
- * そのため取得が済んでいないリポジトリでは、画面が「本番未反映」と言いながら本番へ出す手段を
- * 1つも出さない状態になっていた（Issue #2711のスクリーンショットがこれにあたる）。
- *
- * 並びは`canTriggerRelease`の判定と同じ順で、**先に決まったものを返す**。ブランチ状況が
- * 無い間は他の判定材料も無いため`branches-unloaded`が最優先になる。
- */
-export function resolveReleaseBlockedReason({
-  branchStatus,
-  releasePullRequest,
-  bumpPullRequest,
-  deployState,
-  productionSuspended = false,
-  deployUnknown = null,
-}: {
-  branchStatus: RepositoryBranchStatus | null;
-  releasePullRequest: PullRequestSummary | null;
-  bumpPullRequest: PullRequestSummary | null;
-  deployState: BranchFlowDeployState | null;
-  /** 公開停止中（#5353）。出す先の本番が無いのでリリースを開始させない */
-  productionSuspended?: boolean;
-  /** 本番デプロイの状態が未取得・取得失敗（#5774） */
-  deployUnknown?: "loading" | "failed" | null;
-}): ReleaseBlockedReason | null {
-  if (branchStatus === null) return "branches-unloaded";
-  if (!branchStatus.hasReleaseWorkflow) return "no-workflow";
-  if (releasePullRequest !== null || bumpPullRequest !== null) return "release-in-progress";
-  if (productionSuspended) return "production-suspended";
-  if (unreleasedCommitCount(branchStatus.developVsMain) === 0) return "nothing-to-release";
-  if (deployUnknown !== null) return deployUnknown === "loading" ? "deploy-loading" : "deploy-unknown";
-  if (deployState?.kind === "failure") return "deploy-failed";
-  return null;
-}
-
 function buildRepository({
   repository,
   pullRequests,
@@ -750,12 +711,7 @@ function buildRepository({
     deploy: deployState,
   };
 
-  // リリース用workflow（`release-develop-to-main.yml`）を実際に持つリポジトリだけで押させる
-  // （#1538）。`claude-issue-dispatch.yml`の有無で代用していたころは、Claude運用には載って
-  // いてもリリース用workflowを持たないリポジトリでボタンが出て、押すとdispatchが404になった。
-  // ブランチ状況を取得できていないリポジトリでは判定できないためfalse（＝出さない）。
-  const canRelease = branchStatus?.hasReleaseWorkflow ?? false;
-  // 公開停止中（#5353）は本番が無い。一括リリースの対象・未リリース件数から外すため、押させない
+  // 公開停止中（#5353）は本番が無い。未リリース件数の代わりに理由を出す
   const productionSuspension = describeProductionSuspension(repository.fullName);
 
   return {
@@ -772,27 +728,6 @@ function buildRepository({
     releaseGroups,
     unassignedLanes,
     summary,
-    canRelease,
-    // openなバンプPRがある間は、リリースworkflowを起こし直すと二重に走る。
-    // 未リリースの変更が無い場合も押させない（出すものが無い）。
-    canTriggerRelease:
-      canRelease &&
-      releasePullRequest === null &&
-      bumpPullRequest === null &&
-      deployState?.kind !== "failure" &&
-      deployUnknown === null &&
-      productionSuspension === null &&
-      unreleasedCommitCount(branchStatus?.developVsMain) > 0,
-    // 押せないときも「なぜ押せないか」を画面へ渡す（#2711）。ボタンごと消すと、
-    // 「次のリリース（本番未反映）」の束から本番へ出す手段が画面のどこにも無くなる。
-    releaseBlockedReason: resolveReleaseBlockedReason({
-      branchStatus,
-      releasePullRequest,
-      bumpPullRequest,
-      deployState,
-      productionSuspended: productionSuspension !== null,
-      deployUnknown,
-    }),
     productionSuspension,
     deployUnknown,
     // 「本番へ再デプロイ」（#2020）。**リリースの可否とは条件が別物**——`main`をそのまま

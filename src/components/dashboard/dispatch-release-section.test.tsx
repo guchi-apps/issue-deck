@@ -9,7 +9,6 @@ const release: ActiveReleaseView = {
   id: "pub-1",
   repositoryFullName: "guchi-apps/issue-deck",
   label: "公開 #31",
-  source: "publication",
   status: "running",
   statusLabel: "進行中",
   step: "release",

@@ -102,16 +102,4 @@ describe("PublishBulkButton（#5743）", () => {
     expect(startPublications).toHaveBeenCalledWith([{ repositoryFullName: "o/b", bump: null }]);
   });
 
-  it("旧方式のままのリポジトリも行を消さず、選べない理由と切り替え先を出す（#5856）", () => {
-    legacy.add("o/a");
-    render(<PublishBulkButton repositories={[repository("o/a")]} />);
-    fireEvent.click(screen.getByRole("button", { name: "まとめて公開" }));
-
-    expect(checkbox("o/a").disabled).toBe(true);
-    expect(screen.getByText("未公開 1件")).toBeTruthy();
-    expect(screen.getByText(/旧方式のリリースを使っているため選べません/)).toBeTruthy();
-    const link = screen.getByRole<HTMLAnchorElement>("link", { name: "aの公開画面" });
-    expect(link.getAttribute("href")).toContain("flowrepo=o%2Fa");
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "選んだ0件を公開する" }).disabled).toBe(true);
-  });
 });

@@ -7,10 +7,8 @@ import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { lookupBranchRefs } from "@/lib/github/branches-api";
 import { deployWorkflowExists } from "@/lib/github/deploy-workflow-cache";
-import { releaseWorkflowExists } from "@/lib/github/release-workflow-cache";
 import { ACTIVE_ISSUE_PROGRESS_STATUSES, issueBranchName } from "@/lib/branch-flow";
 import { getProgressStatusDef } from "@/lib/issue-progress";
-import { loadDetachedRcFacts } from "@/lib/release-journey-facts";
 import type { BranchFlowResponse, RepositoryBranchStatus } from "@/types/branch-flow";
 
 export function GET() {
@@ -115,36 +113,15 @@ async function handleGET() {
     return new Map<string, Record<number, number[]>>();
   });
 
-  // 開いたPRに載らない候補（作成中・マージ後）の記録（#5076）。PR一覧の`releaseChecks`と同じ形で渡し、
-  // ブランチ画面が同じ工程として追う。読めなければ載せない（開いた候補PRの工程は`releaseChecks`から出る）
-  const detachedByRepository = await loadDetachedRcFacts(repositories.map((repository) => repository.fullName)).catch((error) => {
-    console.error("[GET /api/branch-flow] release candidate lookup failed", error);
-    return new Map<string, never>();
-  });
-
   const results = await Promise.all(
     repositories.map(async (repository): Promise<RepositoryBranchStatus | null> => {
       const checkedBranches = branchesByRepositoryId.get(repository.id) ?? [];
       try {
         const token = await tokenFor(repository.installation.installationId);
-        const [lookup, hasReleaseWorkflow, hasDeployWorkflow] = await Promise.all([
+        const [lookup, hasDeployWorkflow] = await Promise.all([
           lookupBranchRefs(repository.ownerLogin, repository.name, checkedBranches, token),
-          // 「リリースする」を出してよいかは、リリース用workflowの有無で決める（#1538）。
-          // `claude-issue-dispatch.yml`の有無（`hasClaudeWorkflow`）で代用していたため、
-          // Claude運用に載っているだけでリリース用workflowを持たないリポジトリにもボタンが
-          // 出て、押すとdispatchが404で失敗していた。
-          // 判定は起動側（`/api/repositories/release`）と同じ関数を通す。
-          // プロセス内に10分キャッシュされ、多くの場合そのポーリングと共有されるため、
-          // この画面のためのGitHub API消費はほとんど増えない。取れなかった場合はfalseへ
-          // 縮退させ、押せない側へ倒す。
-          releaseWorkflowExists(repository.ownerLogin, repository.name, token).catch((error) => {
-            console.error(`[GET /api/branch-flow] release workflow ${repository.fullName}:`, error);
-            return false;
-          }),
           // 「本番へ再デプロイ」を出してよいかは、`deploy.yml`の有無で決める（#2020）。
-          // **`hasReleaseWorkflow`で代用しない**——現時点では両者を持つリポジトリの集合は
-          // 一致しているが条件としては別物で、`deploy.yml`だけを置いたリポジトリでも
-          // 出し直しは要る。判定は起動側・デプロイ状況と同じキャッシュを通る。
+          // 判定は起動側・デプロイ状況と同じキャッシュを通る。
           deployWorkflowExists(repository.ownerLogin, repository.name, token).catch((error) => {
             console.error(`[GET /api/branch-flow] deploy workflow ${repository.fullName}:`, error);
             return false;
@@ -156,14 +133,12 @@ async function handleGET() {
           checkedBranches,
           existingBranches: lookup.existingBranches,
           developVsMain: lookup.developVsMain,
-          hasReleaseWorkflow,
           hasDeployWorkflow,
           mainHead: lookup.mainHead,
           developHeadOid: lookup.developHeadOid,
           releasedVersion: releasedVersionByRepository.get(repository.fullName) ?? null,
           releasedVersionByPr: releasedVersionByPrByRepository.get(repository.fullName),
           droppedByReleasePr: droppedByRepository.get(repository.fullName),
-          releaseRc: detachedByRepository.get(repository.fullName) ?? null,
         };
       } catch (error) {
         // 1リポジトリの取得失敗で画面全体を落とさない。取れなかったことだけを返す。

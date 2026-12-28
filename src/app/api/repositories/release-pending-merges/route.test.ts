@@ -5,10 +5,8 @@ const findMany = vi.fn();
 const getInstallationToken = vi.fn();
 const fetchOpenPullRequestsForBase = vi.fn();
 const fetchRefCheckState = vi.fn();
-const fetchLatestReleaseWorkflowRun = vi.fn();
 const fetchLatestDeployWorkflowRun = vi.fn();
 const releaseWorkflowExists = vi.fn();
-const fetchReleaseChecks = vi.fn();
 
 vi.mock("@/lib/auth-user", () => ({
   get requireUserId() {
@@ -42,21 +40,8 @@ vi.mock("@/lib/github/release-api", async (importOriginal) => {
     get fetchRefCheckState() {
       return fetchRefCheckState;
     },
-    get fetchLatestReleaseWorkflowRun() {
-      return fetchLatestReleaseWorkflowRun;
-    },
     get fetchLatestDeployWorkflowRun() {
       return fetchLatestDeployWorkflowRun;
-    },
-  };
-});
-
-vi.mock("@/lib/pull-request-release-checks", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/pull-request-release-checks")>();
-  return {
-    ...actual,
-    get fetchReleaseChecks() {
-      return fetchReleaseChecks;
     },
   };
 });
@@ -70,32 +55,6 @@ vi.mock("@/lib/github/release-workflow-cache", () => ({
 import { GET } from "@/app/api/repositories/release-pending-merges/route";
 import { MERGE_JUDGEMENT_UNKNOWN, type MergeJudgement } from "@/lib/github/check-rollup";
 import type { CiState, RefCheckState } from "@/lib/github/release-api";
-import type { PullRequestReleaseChecks, ReleaseRcFacts } from "@/types/pull-request";
-
-/** リリースPR #12の検証状態を返す`fetchReleaseChecks`の実装（#4390） */
-function releaseChecksOf(checks: PullRequestReleaseChecks) {
-  return async () => new Map([["owner/repo-a#12", checks]]);
-}
-
-/** 検証中（review）の新方式の候補の記録（#5076） */
-const RC_REVIEW: ReleaseRcFacts = {
-  sequence: 11,
-  phase: "review",
-  pendingRevision: null,
-  approval: null,
-  finalization: null,
-  productionStopLabel: null,
-  predecessor: null,
-  updatedAt: "2026-10-26T12:00:00.000Z",
-};
-
-const CHECKS_PASSED: PullRequestReleaseChecks = {
-  aiReview: "passed",
-  integration: "passed",
-  enforced: false,
-  started: { aiReview: false, integration: false, mac: false },
-  integrationSetupGap: null,
-};
 
 const REPO_A = {
   fullName: "owner/repo-a",
@@ -161,9 +120,7 @@ describe("GET /api/repositories/release-pending-merges", () => {
     releaseWorkflowExists.mockReset().mockResolvedValue(true);
     fetchOpenPullRequestsForBase.mockReset().mockResolvedValue([]);
     fetchRefCheckState.mockReset().mockResolvedValue(checkState("success"));
-    fetchLatestReleaseWorkflowRun.mockReset().mockResolvedValue(null);
     fetchLatestDeployWorkflowRun.mockReset().mockResolvedValue(null);
-    fetchReleaseChecks.mockReset().mockImplementation(releaseChecksOf(CHECKS_PASSED));
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -199,7 +156,6 @@ describe("GET /api/repositories/release-pending-merges", () => {
           pullRequestUrl: "https://github.com/owner/repo-a/pull/12",
           pullRequestTitle: "release",
           ciState: "success",
-          actionLabel: null,
         },
       },
     ]);
@@ -230,69 +186,9 @@ describe("GET /api/repositories/release-pending-merges", () => {
           pullRequestUrl: "https://github.com/owner/repo-a/pull/12",
           pullRequestTitle: "release",
           ciState: "failure",
-          actionLabel: null,
         },
       },
     ]);
-  });
-
-  it("draftのリリース候補はチェックを読まず、ブランチ画面と同じくマージ待ちとして返す（#4916）", async () => {
-    fetchOpenPullRequestsForBase.mockImplementation(
-      openPullRequestsFor({
-        repo: "repo-a",
-        base: "main",
-        pullRequest: { ...RELEASE_PR, head: { ref: "release-rc/11" }, draft: true },
-      }),
-    );
-    // 正式バンプ前の候補では`version-tag-check`が落ちている。読めば「チェック失敗」になる
-    fetchRefCheckState.mockResolvedValue(checkState("failure"));
-    // 検証に合格した新方式の候補は、工程（#5076）で公開承認があなたの番になる
-    fetchReleaseChecks.mockImplementation(releaseChecksOf({ ...CHECKS_PASSED, rc: RC_REVIEW }));
-
-    const response = await GET();
-    const json = await response.json();
-
-    expect(fetchRefCheckState).not.toHaveBeenCalled();
-    expect(json.releaseStatuses).toEqual([
-      expect.objectContaining({
-        repoFullName: "owner/repo-a",
-        status: "action_required",
-        pendingMerge: expect.objectContaining({ mergeTarget: "main", ciState: "unknown", actionLabel: "公開承認待ち" }),
-      }),
-    ]);
-  });
-
-  it("公開承認済みで自動公開を待つ新方式の候補は、人の番として数えない（#5076）", async () => {
-    fetchOpenPullRequestsForBase.mockImplementation(
-      openPullRequestsFor({ repo: "repo-a", base: "main", pullRequest: { ...RELEASE_PR, head: { ref: "release-rc/11" } } }),
-    );
-    fetchRefCheckState.mockResolvedValue(checkState("success"));
-    fetchReleaseChecks.mockImplementation(
-      releaseChecksOf({
-        ...CHECKS_PASSED,
-        publishApproved: true,
-        rc: {
-          ...RC_REVIEW,
-          phase: "awaiting_approval",
-          approval: {
-            status: "active",
-            progress: "auto_publish",
-            approvedAt: "2026-10-26T12:00:00.000Z",
-            revision: 1,
-            invalidMessage: null,
-            runStatus: "merging",
-            runActive: true,
-            waitMessage: null,
-            waitStalled: false,
-            stopMessage: null,
-          },
-        },
-      }),
-    );
-
-    const json = await (await GET()).json();
-
-    expect(json.releaseStatuses[0]?.pendingMerge ?? null).toBeNull();
   });
 
   it("draftのバンプPRもチェックを読まない（#4916）", async () => {
@@ -356,67 +252,6 @@ describe("GET /api/repositories/release-pending-merges", () => {
     ]);
   });
 
-  it("全体レビューが実行中のリリース候補はマージ待ちにせず、リリース検証中として返す（#4390）", async () => {
-    fetchOpenPullRequestsForBase.mockImplementation(
-      openPullRequestsFor({ repo: "repo-a", base: "main", pullRequest: RELEASE_PR }),
-    );
-    fetchReleaseChecks.mockImplementation(
-      releaseChecksOf({
-        ...CHECKS_PASSED,
-        aiReview: "running",
-        integration: "not_applicable",
-        started: { aiReview: true, integration: false, mac: false },
-      }),
-    );
-
-    const json = await (await GET()).json();
-
-    expect(json.releaseStatuses).toEqual([
-      {
-        repoFullName: "owner/repo-a",
-        status: "progressing",
-        failedWorkflow: null,
-        needsUser: false,
-        pendingMerge: null,
-        verification: { block: "progressing", label: "リリース検証中", detail: "全体レビューの実行中です" },
-      },
-    ]);
-  });
-
-  it("統合検証の設定不足は理由付きの要対応として返し、マージ待ちにしない（#4390）", async () => {
-    fetchOpenPullRequestsForBase.mockImplementation(
-      openPullRequestsFor({ repo: "repo-a", base: "main", pullRequest: RELEASE_PR }),
-    );
-    fetchReleaseChecks.mockImplementation(
-      releaseChecksOf({ ...CHECKS_PASSED, integration: "failed", integrationSetupGap: "コマンド未設定" }),
-    );
-
-    const json = await (await GET()).json();
-
-    expect(json.releaseStatuses).toEqual([
-      {
-        repoFullName: "owner/repo-a",
-        status: "action_required",
-        failedWorkflow: null,
-        needsUser: false,
-        pendingMerge: null,
-        verification: { block: "problem", label: "検証の設定不足", detail: "統合検証: コマンド未設定" },
-      },
-    ]);
-  });
-
-  it("検証の記録を読めないリリース候補はマージ待ちにしない（#4390）", async () => {
-    fetchOpenPullRequestsForBase.mockImplementation(
-      openPullRequestsFor({ repo: "repo-a", base: "main", pullRequest: RELEASE_PR }),
-    );
-    fetchReleaseChecks.mockResolvedValue(new Map());
-
-    const json = await (await GET()).json();
-
-    expect(json.releaseStatuses[0].pendingMerge).toBeNull();
-    expect(json.releaseStatuses[0].verification.label).toBe("検証状態を取得できません");
-  });
-
   it("バンプPRがCI通過後も残っているリポジトリはdevelopへのマージ待ちとして返す", async () => {
     fetchOpenPullRequestsForBase.mockImplementation(
       openPullRequestsFor({ repo: "repo-a", base: "develop", pullRequest: BUMP_PR }),
@@ -438,7 +273,6 @@ describe("GET /api/repositories/release-pending-merges", () => {
           pullRequestUrl: "https://github.com/owner/repo-a/pull/34",
           pullRequestTitle: "release/v1.2.3",
           ciState: "success",
-          actionLabel: null,
         },
       },
     ]);
@@ -449,25 +283,6 @@ describe("GET /api/repositories/release-pending-merges", () => {
       openPullRequestsFor({ repo: "repo-a", base: "develop", pullRequest: BUMP_PR }),
     );
     fetchRefCheckState.mockResolvedValue(checkState("pending"));
-
-    const response = await GET();
-    const json = await response.json();
-
-    expect(json.releaseStatuses).toEqual([
-      {
-        repoFullName: "owner/repo-a",
-        status: "progressing",
-        failedWorkflow: null,
-        needsUser: false,
-        pendingMerge: null,
-      },
-    ]);
-  });
-
-  it("リリースworkflowが実行中のリポジトリはPRが無くても実行中として返す（#1117）", async () => {
-    fetchLatestReleaseWorkflowRun.mockImplementation(async (_owner: string, repo: string) =>
-      repo === "repo-a" ? { status: "in_progress", conclusion: null } : null,
-    );
 
     const response = await GET();
     const json = await response.json();
@@ -503,7 +318,6 @@ describe("GET /api/repositories/release-pending-merges", () => {
   });
 
   it("動きが無い（idle）リポジトリは返さない", async () => {
-    fetchLatestReleaseWorkflowRun.mockResolvedValue({ status: "completed", conclusion: "success" });
     fetchLatestDeployWorkflowRun.mockResolvedValue({ status: "completed", conclusion: "success" });
 
     const response = await GET();
@@ -521,7 +335,6 @@ describe("GET /api/repositories/release-pending-merges", () => {
     expect(json.releaseStatuses).toEqual([]);
     expect(fetchOpenPullRequestsForBase).not.toHaveBeenCalled();
     // 実行状況の取得もworkflowが無いリポジトリでは走らせない（API消費を増やさない）。
-    expect(fetchLatestReleaseWorkflowRun).not.toHaveBeenCalled();
     expect(fetchLatestDeployWorkflowRun).not.toHaveBeenCalled();
   });
 
@@ -583,7 +396,6 @@ describe("GET /api/repositories/release-pending-merges", () => {
           pullRequestUrl: "https://github.com/owner/repo-b/pull/3",
           pullRequestTitle: "release",
           ciState: "success",
-          actionLabel: null,
         },
       },
     ]);

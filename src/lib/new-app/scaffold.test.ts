@@ -61,28 +61,21 @@ describe("buildScaffoldFiles", () => {
     expect(paths).toContain(".github/workflows/sync-secrets.yml");
   });
 
-  it("マルチエージェント運用に対応させなくても、Next.js系にはリリース衛生のcallerを置く（#2378）", () => {
-    // 初回の`main`マージが作ったタグと同じversionのまま2回目を出すと、main宛PRでは何も
-    // 起きずに`deploy.yml`のタグ作成が落ちて本番デプロイが止まる
+  it("マルチエージェント運用に対応させなくても、版上げと版の確認のcallerを置く（#2378・#6536）", () => {
     const paths = [...filesOf(spec({ multiAgent: false })).keys()];
     expect(paths).toContain(".github/workflows/version-tag-check.yml");
-    expect(paths).toContain(".github/workflows/release-develop-to-main.yml");
-  });
-
-  it("新方式で始める構成のリリースcallerは、pushではバンプPRのマージだけで動く（初回公開を旧方式のPRで塞がない）", () => {
-    const path = ".github/workflows/release-develop-to-main.yml";
-    const trigger = "\n  push:\n    branches: [develop]";
-    const guard = "contains(github.event.head_commit.message, '/release/v'))\n    uses: ";
-    expect(content(spec(), path)).toContain(trigger);
-    expect(content(spec(), path)).toContain(guard);
-    expect(content(spec({ kind: "fastapi" }), path)).toContain(trigger);
-    expect(content(spec({ kind: "fastapi" }), path)).not.toContain("head_commit");
-  });
-
-  it("fastapiではリリース衛生のcallerをマルチエージェント運用の有無に従わせる（version-fileの既定値が合わないため）", () => {
-    const paths = [...filesOf(spec({ kind: "fastapi", multiAgent: false })).keys()];
-    expect(paths).not.toContain(".github/workflows/version-tag-check.yml");
+    expect(paths).toContain(".github/workflows/release-flow-version.yml");
     expect(paths).not.toContain(".github/workflows/release-develop-to-main.yml");
+    expect(paths).not.toContain("version.json");
+  });
+
+  it("package.jsonの無い構成はversion.jsonを版ファイルにする（#6536）", () => {
+    const target = spec({ kind: "fastapi", multiAgent: false });
+    expect(JSON.parse(content(target, "version.json"))).toEqual({ version: "0.1.0" });
+    for (const name of ["release-flow-version.yml", "version-tag-check.yml"]) {
+      expect(content(target, `.github/workflows/${name}`)).toContain("version-file: version.json");
+    }
+    expect(content(target, ".github/workflows/release-flow-version.yml")).toContain("bump-command: jq");
   });
 
   it("CLAUDE.mdのワークフロー一覧は、実際に置いたcallerだけを並べる", () => {
@@ -94,7 +87,7 @@ describe("buildScaffoldFiles", () => {
     for (const name of [
       "issue-labels.yml",
       "claude-issue-dispatch.yml",
-      "release-develop-to-main.yml",
+      "release-flow-version.yml",
       "version-tag-check.yml",
       "sync-secrets.yml",
     ]) {
@@ -140,7 +133,7 @@ describe("buildScaffoldFiles", () => {
       .map(([path, file]) => extractWorkflowTagRef(path, file.content))
       .filter((ref) => ref !== null);
     // ci.yml・deploy.yml は共有ワークフローを参照しないので出てこない
-    expect(refs.length).toBe(5);
+    expect(refs.length).toBe(4);
     for (const ref of refs) {
       expect(ref!.uses).toBe(TAG);
       if (ref!.promptsRef !== null) expect(ref!.promptsRef).toBe(TAG);
@@ -418,7 +411,7 @@ describe("版上げcaller（#6427）", () => {
     expect(strip(content(spec(), PATH))).toBe(strip(template.replaceAll("__TAG__", TAG)));
   });
 
-  it("ルートにpackage.jsonを持たない構成には置かない", () => {
-    expect([...filesOf(spec({ kind: "fastapi" })).keys()]).not.toContain(PATH);
+  it("ルートにpackage.jsonを持たない構成にも置く（#6536）", () => {
+    expect([...filesOf(spec({ kind: "fastapi" })).keys()]).toContain(PATH);
   });
 });

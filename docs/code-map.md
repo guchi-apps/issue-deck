@@ -654,7 +654,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     |---|---|---|---|
     | PR画面の一覧（`/api/pull-requests`。open・`scope=all`のclosed） | 10秒（Issue一覧のPR待ち行は60秒） | リポジトリ数 | あり（`fetchPullRequestPage`） |
     | 衝突巡回・レビュー停滞／引き継ぎの救済（`conflict-sweep`・`auto-repair-sweep`内） | 5分・3分 | リポジトリ数 | あり（`fetchOpenPullRequests`） |
-    | リリース通知の巡回（`release-merge-push-sweep`） | 5分・10分 | リポジトリ数 | 大半あり（#5373でPR一覧も） |
+    | リリース通知の巡回（`release-merge-push-sweep`） | 10分 | リポジトリ数 | 大半あり（#5373でPR一覧も） |
     | 進捗巡回（`progress-sweep-run.ts`） | 5分 | 盤面の対象Issue数（1件あたり数〜十数回） | `fetchPullRequestsForHead`・`fetchBranchHeadSha`はあり。`main`との比較は#5438で先端SHAとのSHA同士にしてメモ。`develop...issue-<番号>`の比較と`fetchCommentsForIssue`は素のGET |
     | Issue詳細のPR（`/api/issues/pull-requests`。CI実行中のみ） | 20秒 | 表示中のPR数（`fetchPullRequest`） | あり（#5382で`actions-api`の`fetchPullRequest`をETag化） |
     | Issue一覧の実行中表示（`/api/issues/workflow-running`） | 20秒 | 実行中のIssue数（`fetchWorkflowRun`＋`fetchWorkflowRunJobs`） | 無し |
@@ -787,24 +787,13 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     （PC・スマホ・本番マージの確認ダイアログで共通。`GET /api/repositories/release/verification`を部品自身が取る）。
     進捗（待機理由・工程・経過）は[`lib/release-verification-progress.ts`](../src/lib/release-verification-progress.ts)が
     `DispatchJob.progress`（実行側の`running`報告）から作る（#4277）
-  - **新方式の公開フロー**（#5713）は[`lib/publish-flow/`](../src/lib/publish-flow/)にまとめる。進める入口は`advance.ts`、
-    次の1手は`decide.ts`（純関数）、切り替えと旧方式の拒否は`flow-setting.ts`。APIは`app/api/repositories/publish-flow/`、
+  - **公開フロー**（#5713）は[`lib/publish-flow/`](../src/lib/publish-flow/)にまとめる。進める入口は`advance.ts`、
+    次の1手は`decide.ts`（純関数）、始められるかの確認（版上げの準備）は`readiness.ts`。APIは`app/api/repositories/publish-flow/`、
     画面は[`components/dashboard/publish/`](../src/components/dashboard/publish/)（リポジトリ画面・まとめて公開。#5715。
     旧「ブランチ」画面の`branch-flow-view.tsx`が各リポジトリの先頭に出す）、未公開の変更は`pending.ts`、版上げは
     `.github/workflows/reusable-release-flow-version.yml`（各リポジトリは`release-flow-version.yml`のcallerだけを持つ。#5881）。自動修正と質問（#5714）は`fix.ts`（IO）・`fix-decide.ts`・
     `fix-risk.ts`（純関数）、起票は`tasks.ts`、ジョブは`lib/dispatch/release-fix-jobs.ts`と`scripts/run-release-fix.sh`、質問画面は
-    `publish-question-form.tsx`。設計は[multi-agent/release.md](multi-agent/release.md)「新方式の公開フロー」
-  - **リリース候補の修正系列は`ReleaseFixSeries`**（#4317）。判断は[`lib/release-fix-series.ts`](../src/lib/release-fix-series.ts)（純関数）、
-    起案・巡回・作り直しは[`lib/release-fix-series-run.ts`](../src/lib/release-fix-series-run.ts)、作り直しの実行は画面と共通の
-    [`lib/release-rebuild-run.ts`](../src/lib/release-rebuild-run.ts)、API・巡回の入口は`app/api/repositories/release/fix-series/`、
-    画面は[`components/dashboard/release-fix-panel.tsx`](../src/components/dashboard/release-fix-panel.tsx)。設計は[multi-agent/release-verification.md](multi-agent/release-verification.md)
-  - **本番PR詳細の上部**（#4428）は[`components/dashboard/release-pull-request-overview.tsx`](../src/components/dashboard/release-pull-request-overview.tsx)。
-    `pull-request-detail.tsx`は開いている凍結ブランチのリリースPRのときだけこれを先頭に出し、既存の表示を「詳細・履歴」として下に残す
-  - **PRを選んだ作り直しは`ReleaseRebuildRequest`**（#4335）。選択の検証は[`lib/release-rebuild-selection.ts`](../src/lib/release-rebuild-selection.ts)（純関数）、
-    起動と二重防止は[`lib/release-rebuild-selection-run.ts`](../src/lib/release-rebuild-selection-run.ts)（画面と修正系列で共通）、
-    画面は[`components/dashboard/release-rebuild-selection-list.tsx`](../src/components/dashboard/release-rebuild-selection-list.tsx)。
-    リリース準備の失敗は`ReleasePreparationFailure`（[`lib/release-preparation.ts`](../src/lib/release-preparation.ts)・
-    `app/api/dispatch/release-preparation/`）で、画面は[`components/dashboard/release-preparation-alert.tsx`](../src/components/dashboard/release-preparation-alert.tsx)
+    `publish-question-form.tsx`。設計は[multi-agent/release.md](multi-agent/release.md)「公開フロー」
   - **リポジトリ名の変更は`RepositoryNameAlias`で引き継ぐ**（#3613）。`SessionUsage.repository`は
     作業ディレクトリ名の短い名前で、改名すると旧名の行が別リポジトリに分かれる。
     [`lib/repository-alias.ts`](../src/lib/repository-alias.ts)がリポジトリ同期（と
@@ -2500,8 +2489,7 @@ export function POST(request: NextRequest) {
   内訳の帯を置いている（自動マージされなかった理由を本文と別に出しているのと同じ考え方）。
   見出しを持たないPRではparseがnullを返し、何も出ない。書式は3つのワークフロー・プロンプトと
   またがる契約で、`scripts/check-review-verdict-marker.sh`がCIで突き合わせる
-  （[docs/multi-agent/release.md](multi-agent/release.md)「「何がどこまで検証されたか」を
-  リリースPRに載せる」）。
+  （旧方式のリリースPRの本文を読む表示。#6536以降は新しく作られない）。
   **「要修正」「要確認」の行には「修正をIssueにする」ボタンを出す**（#2838。
   `buildReleaseVerificationFixIssueDraft`）。ここに載る行の対応PRは必ずdevelopへマージ済みで、
   このリポジトリは`delete_branch_on_merge=true`のため`issue-<番号>`ブランチも既に削除済み。
@@ -3032,37 +3020,9 @@ export function POST(request: NextRequest) {
   **`allowPartialData`（`check-rollup.ts`・`workflow-tags.ts`が使う）とは別物**——あちらは
   「一部が欠けても残りを返す（＋警告を出す）」で、こちらは「そのエラーが出るのが正常」。
   取り違えると本物の失敗が静かに握り潰される。
-  **この画面からリリースworkflowを起動できる**（#1510）。押してよいかの判定は
-  `BranchFlowRepository.canTriggerRelease`（リリース用workflowがある・openなリリースPRが無い・
-  openなバンプPRが無い・未リリースの変更がある）で決まる。
-  **押せないときもボタンを消さず、無効のボタンと理由を出す**（#2711）。以前は
-  `canTriggerRelease`がfalseだとボタンごと描画しなかったため、「次のリリース（本番未反映）」と
-  出ている束から本番へ出す手段が画面のどこにも無く、**押せないのか操作がそもそも無いのかを
-  区別できなかった**。**レーンの束はPR一覧だけからでも組み立てられる**のに対し、
-  `canTriggerRelease`はブランチ状況（`GET /api/branch-flow`）が要る——この非対称のせいで、
-  ブランチ状況がまだ返っていない・そのリポジトリだけ取得に失敗した状態では、束は
-  「本番未反映」と出ているのにボタンだけが無い、という画面になる（#2711の報告がこの形）。
-  理由は`lib/branch-flow.ts`の`resolveReleaseBlockedReason`が`canTriggerRelease`と同じ材料・同じ
-  順で決め（`branches-unloaded`／`no-workflow`／`release-in-progress`／`nothing-to-release`）、
-  文言は`repository-release-button.tsx`の`BLOCKED_REASON_LABEL`が持つ。
-  **リリースPR・バンプPRが出ている間は無効のボタンも出さない**——その行が「mainへマージ」
-  （`ReleaseMergeButton`）を持っているため、押せる操作の隣に押せない操作を並べることになる。
-  **「リリース用workflowがある」は`release-develop-to-main.yml`の実在で判定する**（#1538）。
-  当初は`claude-issue-dispatch.yml`の有無（`Repository.hasClaudeWorkflow`）で代用していたが、
-  この2つは一致しない——Claude運用には載っていてもリリースフローを持たないリポジトリ
-  （例: clip-hive）でボタンが出てしまい、押すとdispatchが404で失敗した。判定は
-  `POST /api/repositories/release`と同じ`releaseWorkflowExists`（プロセス内に10分キャッシュ）を`GET /api/branch-flow`
-  から通し、結果を`RepositoryBranchStatus.hasReleaseWorkflow`として返す。**取得できていない
-  リポジトリはfalse（＝出さない）へ倒す。** さらに`POST /api/repositories/release`側でも起動前に
-  同じ判定を行い、workflowが無ければ`release_workflow_missing`を返して日本語の文言を出す
-  （キャッシュが古い場合の保険。GitHubの生の404本文からは何が足りないのか読み取れないため）。
-  起動そのものはスマホのリリースシートと同じ`POST /api/repositories/release`で、
-  [`lib/release-request.ts`](../src/lib/release-request.ts)の`requestRelease`に寄せて2か所が
-  同じ結果になるようにしてある。**PCでリリースを起動できるのはこの画面だけ**（#1614でヘッダーの
-  ロケットボタンを通知ベルへ置き換えた）。**流れ画面が持つのは起動と、取得済みのPRだけで成立する
-  操作と、本番デプロイの状態まで。** バンプPR作成→develop反映→PR作成→mainへマージの4段の進捗
-  （`ReleaseProgress`）はPCでは出さず、スマホのリリースシートにだけ残る——ここで全部を追うと
-  取得を増やさない前提が崩れる。PCで段階まで見たいときはGitHub Actionsの実行ログを開く。
+  本番へ出す操作は、各リポジトリの先頭に出す公開画面（`components/dashboard/publish/`）の
+  「公開する」だけ（#6536で流れ図のリリースボタンは廃止した）。公開の対象外のリポジトリは、
+  openなリリースPRの束の見出しから人がマージする。
   **本番デプロイだけを例外にしているのは、PRの情報だけでは誤ったことを言ってしまうから**（#1579）。
   リリースPRがマージされた瞬間に束の見出しが「◯/◯に本番反映」へ変わっていたが、見ているのは
   mainへマージされた事実だけで、そこから`deploy.yml`が数分走り、失敗すればmainに入ったまま

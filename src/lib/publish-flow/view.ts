@@ -1,21 +1,9 @@
-/** 新方式の公開フロー（#5713）の画面用の読み出しと切り替え */
+/** 公開フロー（#5713）の画面用の読み出し */
 import { db } from "@/lib/db";
 import { getInstallationToken } from "@/lib/github/app-auth";
-import { fetchOpenPullRequestsForBase, fetchRepositoryFileText } from "@/lib/github/release-api";
-import {
-  checkIssueLabelsCallerTag,
-  ISSUE_LABELS_CALLER_PATH,
-  parsePublishVersionCaller,
-  PUBLISH_CALLER_MISSING_MESSAGE,
-  PUBLISH_CALLER_NO_REUSABLE_MESSAGE,
-  PUBLISH_VERSION_REUSABLE_PATH,
-  PUBLISH_VERSION_WORKFLOW,
-  publishCallerRefMissingMessage,
-  readDroppedPullRequests,
-  supportsPublishFlow,
-} from "@/lib/publish-flow/branch";
+import { readDroppedPullRequests, supportsPublishFlow } from "@/lib/publish-flow/branch";
+import { loadPublishReadiness } from "@/lib/publish-flow/readiness";
 import { autoFixRounds, FIX_COST_LIMIT_USD, MAX_AUTO_FIX_ROUNDS, spentFixCost } from "@/lib/publish-flow/fix-decide";
-import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
 import { readAutoPublishResult, type AutoPublishResult } from "@/lib/publish-flow/auto-start";
 import { readAutoPublishSettings } from "@/lib/publish-flow/auto-settings";
 import { loadPublishMac } from "@/lib/publish-flow/mac";
@@ -95,9 +83,21 @@ async function loadAutoPublishLine(repositoryFullName: string): Promise<AutoPubl
   return readAutoPublishResult(setting?.autoLastResult ?? null);
 }
 
+/** 公開を始められない理由（版上げの準備不足など）。確かめられないときは表示を止めず、開始時の確認に任せる */
+async function loadBlockedReason(repositoryFullName: string): Promise<string | null> {
+  try {
+    const repository = await db.repository.findFirst({ where: { fullName: repositoryFullName }, include: { installation: true } });
+    if (!repository) return null;
+    const token = await getInstallationToken(repository.installation.installationId);
+    return await loadPublishReadiness(repository.ownerLogin, repository.name, token);
+  } catch (error) {
+    console.error("[publish-flow] 公開の準備を確かめられませんでした:", error);
+    return null;
+  }
+}
+
 export async function loadPublishFlowView(repositoryFullName: string): Promise<PublishFlowView> {
-  if (!supportsPublishFlow(repositoryFullName)) return { available: false, enabled: false, publication: null };
-  const enabled = await isPublishFlowEnabled(repositoryFullName);
+  if (!supportsPublishFlow(repositoryFullName)) return { available: false, blocked: null, publication: null };
   const row = await db.publication.findFirst({
     where: { repositoryFullName },
     orderBy: { sequence: "desc" },
@@ -109,8 +109,11 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
       questions: { where: { answeredAt: null }, orderBy: { createdAt: "desc" }, take: 1 },
     },
   });
-  const autoPublish = enabled ? await loadAutoPublishLine(repositoryFullName) : null;
-  if (!row) return { available: true, enabled, publication: null, autoPublish };
+  const autoPublish = await loadAutoPublishLine(repositoryFullName);
+  // 進行中の公開があるときは、開始の準備を確かめ直さない
+  const running = row?.status === "running" || row?.status === "your_turn";
+  const blocked = running ? null : await loadBlockedReason(repositoryFullName);
+  if (!row) return { available: true, blocked, publication: null, autoPublish };
 
   // 現在の対象（head・base）の点検結果だけを出す
   const checks = row.checks.filter((c) => c.headSha === row.headSha && c.baseSha === row.baseSha);
@@ -191,60 +194,5 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
     }),
     fixApplied: applied.length > 0,
   };
-  return { available: true, enabled, publication, autoPublish };
-}
-
-function readFailure(fetched: { status: number | null; cause?: string }): string {
-  return `版上げのcallerを確かめられませんでした（${fetched.cause ?? `GitHub API ${fetched.status ?? "通信失敗"}`}）。時間をおいて切り替えてください`;
-}
-
-/**
- * 版上げcaller（`release-flow-version.yml`）がdevelopにあり、参照先に共有の版上げworkflowがあるか（#5886）。
- * 対象（`supportsPublishFlow`）であっても、callerの追加や参照タグの配布が済んでいないことがある。
- * 切り替えてから版上げを起動できないと、点検に合格した公開が版上げで止まるため、切り替えの時点で拒む。
- * 問題が無ければnull、あれば利用者向けの理由
- */
-async function checkPublishVersionCaller(owner: string, repo: string, token: string): Promise<string | null> {
-  const caller = await fetchRepositoryFileText(owner, repo, `.github/workflows/${PUBLISH_VERSION_WORKFLOW}`, "develop", token);
-  if (caller.kind === "missing") return PUBLISH_CALLER_MISSING_MESSAGE;
-  if (caller.kind === "error") return readFailure(caller);
-  const target = parsePublishVersionCaller(caller.text);
-  if (target.kind === "none") return PUBLISH_CALLER_NO_REUSABLE_MESSAGE;
-  if (target.kind === "local") return null;
-  const [targetOwner, targetRepo] = target.repository.split("/");
-  const reusable = await fetchRepositoryFileText(targetOwner, targetRepo, PUBLISH_VERSION_REUSABLE_PATH, target.ref, token);
-  if (reusable.kind === "missing") return publishCallerRefMissingMessage(target);
-  if (reusable.kind === "error") return readFailure(reusable);
-  // 公開PRの進捗連携（Release・Done）は参照タグがv57以上でないと動かない（#5919）
-  const labels = await fetchRepositoryFileText(owner, repo, ISSUE_LABELS_CALLER_PATH, "develop", token);
-  if (labels.kind === "error") return readFailure(labels);
-  return checkIssueLabelsCallerTag(labels.kind === "missing" ? null : labels.text);
-}
-
-/** 切り替え。新旧を同じリポジトリで同時に動かさないよう、どちらかが進行中なら拒む */
-export async function setPublishFlowEnabled(
-  repositoryFullName: string,
-  enabled: boolean,
-  userId: string,
-): Promise<{ ok: true } | { ok: false; message: string }> {
-  if (await db.publication.findFirst({ where: { activeKey: repositoryFullName }, select: { id: true } })) {
-    return { ok: false, message: "進行中の公開があります。完了か中止の後に切り替えてください" };
-  }
-  if (enabled) {
-    const repository = await db.repository.findFirst({ where: { fullName: repositoryFullName }, include: { installation: true } });
-    if (!repository) return { ok: false, message: "リポジトリが見つかりません" };
-    const token = await getInstallationToken(repository.installation.installationId);
-    const open = await fetchOpenPullRequestsForBase(repository.ownerLogin, repository.name, "main", token);
-    if (open.length > 0) {
-      return { ok: false, message: `main向けのPR（#${open[0].number}）が開いています。旧方式のリリースを終えてから切り替えてください` };
-    }
-    const caller = await checkPublishVersionCaller(repository.ownerLogin, repository.name, token);
-    if (caller) return { ok: false, message: caller };
-  }
-  await db.publishFlowSetting.upsert({
-    where: { repositoryFullName },
-    create: { repositoryFullName, enabled, updatedByUserId: userId },
-    update: { enabled, updatedByUserId: userId },
-  });
-  return { ok: true };
+  return { available: true, blocked, publication, autoPublish };
 }

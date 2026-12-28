@@ -9,7 +9,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("usePublishFlow の切り替え判定（#5774）", () => {
+describe("usePublishFlow の取得状態（#5774）", () => {
   it("対象外のリポジトリは取得せず、判定済みとして扱う", () => {
     const { result } = renderHook(() => usePublishFlow("guchi-apps/vps"));
     expect(result.current.loadState).toBe("ready");
@@ -22,9 +22,9 @@ describe("usePublishFlow の切り替え判定（#5774）", () => {
     expect(result.current.loadState).toBe("loading");
     await waitFor(() => expect(result.current.loadState).toBe("failed"));
 
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ available: true, enabled: false, publication: null })));
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ available: true, blocked: null, publication: null })));
     result.current.retry();
     await waitFor(() => expect(result.current.loadState).toBe("ready"));
-    expect(result.current.hidesLegacy).toBe(false);
+    expect(result.current.supported).toBe(true);
   });
 });

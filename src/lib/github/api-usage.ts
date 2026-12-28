@@ -106,7 +106,7 @@ export const GITHUB_API_FEATURES = [
   // コンフリクトしているPRがあるときのGraphQLと起動だけ。
   { key: "conflict_sweep", label: "コンフリクトの巡回検知" },
   { key: "release_dispatch", label: "リリースの起動" },
-  { key: "publish_flow", label: "新方式の公開フロー" },
+  { key: "publish_flow", label: "公開フロー" },
   { key: "deploy_dispatch", label: "本番デプロイの起動" },
   // 本番デプロイ失敗の巡回検知（#2236）。最新runのRESTはETagが効くので、実際に消費するのは
   // 失敗しているリポジトリがあるときの起票・更新・クローズだけ。
@@ -143,10 +143,6 @@ export const GITHUB_API_FEATURES = [
   // **見張っているマージがある間だけ**消費する（見張り1件につき直近runの一覧をREST 1回）。
   // 見張りはマージ後の猶予（既定90秒）で畳まれるので、mainへのマージ1回につき3〜4回で終わる。
   { key: "deploy_launch_sweep", label: "デプロイ起動漏れの巡回検知" },
-  // リリース完了の巡回通知（#2725）。リポジトリごとに`releases/latest`をREST 1回。
-  // **ETagが効くのでリリースが増えない間は消費しない**。新しいリリースを見つけたときだけ、
-  // そのタグ時点の`.github/release-notes.md`の取得が1回増える。
-  { key: "release_push", label: "リリース完了の巡回通知" },
   // 添付画像の参照の巡回収集（#2475）。リポジトリごとにIssueコメントの一覧を`since`で差分取得
   // する。**初回のバックログだけ重く**（1リポジトリ最大10ページ＝1,000件）、読み切った後は
   // 前回以降に更新されたコメントしか返らないので1リポジトリ1リクエストに落ち着く。

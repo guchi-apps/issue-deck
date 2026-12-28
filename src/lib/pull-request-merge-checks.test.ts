@@ -8,52 +8,8 @@ import {
   iosPrecheckCheck,
   type MergeCheckItem,
 } from "@/lib/pull-request-merge-checks";
-import { buildReleaseCheckCells, type ReleaseCandidate } from "@/lib/release-candidate-checks";
-import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
+import { NO_RELEASE_CELLS } from "@/lib/release-candidate-checks";
 import type { PullRequestSummary, ReleaseChangePullRequest } from "@/types/pull-request";
-
-const section = (kind: "integration" | "ai_review", state: string) =>
-  ({
-    kind,
-    state,
-    reason: null,
-    summary: null,
-    evidenceUrl: null,
-    agent: null,
-    updatedAt: null,
-    findings: [],
-    affectedPullRequests: [],
-    affectedFiles: [],
-    reviewedFiles: null,
-    totalFiles: null,
-    progress: null,
-    diagnostic: null,
-  }) as never;
-
-const verification = (overrides: Partial<ReleaseVerificationSummary> = {}): ReleaseVerificationSummary => ({
-  enforced: false,
-  gateStatus: "blocked",
-  blockers: [],
-  integration: section("integration", "passed"),
-  aiReview: section("ai_review", "needs_check"),
-  mac: { state: "passed", reason: null, summary: null, evidenceUrl: null, updatedAt: null },
-  aiReviewAssignee: "x",
-  target: { baseSha: "b".repeat(40), headSha: "h".repeat(40) },
-  ...overrides,
-});
-
-const candidate = (number: number, prs: number[], v = verification()): ReleaseCandidate => ({
-  number,
-  title: `v${number}`,
-  headRef: `release-main/v1.0.${number}`,
-  baseSha: "b".repeat(40),
-  headSha: "h".repeat(40),
-  pullRequestNumbers: prs,
-  verification: v,
-});
-
-const cells = (candidates: ReleaseCandidate[], prNumber = 10, selectedNumber: number | null = null) =>
-  buildReleaseCheckCells({ source: { status: "loaded", candidates }, pullRequestNumber: prNumber, selectedNumber, nowMs: 0 });
 
 const changePr = (overrides: Partial<ReleaseChangePullRequest> = {}): ReleaseChangePullRequest => ({
   number: 10,
@@ -67,7 +23,7 @@ const changePr = (overrides: Partial<ReleaseChangePullRequest> = {}): ReleaseCha
   ...overrides,
 });
 
-const build = (pr: ReleaseChangePullRequest | null, release = cells([candidate(20, [10])])): MergeCheckItem[] =>
+const build = (pr: ReleaseChangePullRequest | null, release = NO_RELEASE_CELLS): MergeCheckItem[] =>
   buildMergeChecks({
     ...cellsFromReleaseChange(pr, "候補のCIは成功"),
     conflict: { mark: "●", state: "なし", tone: "ok", reason: null, target: "候補", evidence: null },
@@ -75,27 +31,7 @@ const build = (pr: ReleaseChangePullRequest | null, release = cells([candidate(2
   });
 const item = (items: MergeCheckItem[], key: string) => items.find((i) => i.key === key)!;
 
-describe("buildMergeChecks（6項目）", () => {
-  it("6項目を固定の順序で返し、計画レビューを含めない", () => {
-    const items = build(changePr());
-    expect(items.map((i) => i.key)).toEqual(["ci", "code", "integration", "all", "conflict", "mac"]);
-    expect(items.filter((i) => i.common).map((i) => i.key)).toEqual(["integration", "all", "mac"]);
-    expect(items.some((i) => (i.key as string) === "plan")).toBe(false);
-  });
-
-  it("成功と要修正が混在しても項目ごとの状態を保つ", () => {
-    const items = build(
-      changePr({
-        review: { reviewKind: "changes-requested", reviewLabel: "要修正", reviewedSha: "aaa" } as never,
-        mergeChecks: { ci: { state: "failure" } },
-      }),
-    );
-    expect(item(items, "ci").tone).toBe("bad");
-    expect(item(items, "code").state).toBe("要修正");
-    expect(item(items, "conflict").tone).toBe("ok");
-    expect(item(items, "integration").state).toBe("問題なし");
-  });
-
+describe("buildMergeChecks", () => {
   it("追加取得が無い・失敗は取得不可で、成功と推測しない", () => {
     expect(item(build(changePr({ mergeChecks: undefined })), "ci")).toMatchObject({ state: "取得不可", tone: "warn" });
     expect(item(build(null), "code").state).toBe("取得不可");
@@ -114,51 +50,6 @@ describe("buildMergeChecks（6項目）", () => {
     expect(ci.state).toBe("未実施");
     expect(ci.target).toContain("個別PR");
     expect(ci.reason).toContain("候補");
-  });
-});
-
-describe("リリース候補の共通結果", () => {
-  it("iOS検証は統合検証とは独立した状態を持つ（集約から推測しない）", () => {
-    const macStates = ["passed", "failed", "running", "not_applicable", "needs_setup", "not_recorded", "invalidated"] as const;
-    const expected = ["成功", "失敗", "実行中", "対象外", "設定不足", "未実施", "古い結果"];
-    macStates.forEach((state, index) => {
-      const c = cells([candidate(20, [10], verification({ mac: { state, reason: null, summary: null, evidenceUrl: null, updatedAt: null } }))]);
-      expect(c.mac.state).toBe(expected[index]);
-      expect(c.integration.state).toBe("問題なし");
-    });
-  });
-
-  it("候補が無ければ「リリース未作成」の理由付き未実施で、他の候補の結果を転用しない", () => {
-    const c = cells([candidate(20, [99])]);
-    expect(c.candidate).toBeNull();
-    for (const cell of [c.all, c.integration, c.mac]) {
-      expect(cell).toMatchObject({ state: "リリース未作成", tone: "muted" });
-      expect(cell.reason).toContain("候補");
-    }
-  });
-
-  it("複数候補に含まれるときは新しい候補を既定にし、選択で切り替えられる", () => {
-    const old = candidate(18, [10], verification({ integration: section("integration", "failed") }));
-    const latest = candidate(20, [10]);
-    const c = cells([old, latest]);
-    expect(c.candidate?.number).toBe(20);
-    expect(c.choices.map((x) => x.number)).toEqual([20, 18]);
-    expect(c.integration.state).toBe("問題なし");
-    expect(cells([old, latest], 10, 18).integration.state).toBe("失敗");
-  });
-
-  it("取得失敗は取得不可で、成功と扱わない", () => {
-    const c = buildReleaseCheckCells({ source: { status: "error", message: "失敗" }, pullRequestNumber: 10, nowMs: 0 });
-    expect(c.all).toMatchObject({ state: "取得不可", tone: "warn" });
-    expect(c.mac.state).toBe("取得不可");
-  });
-
-  it("共通項目の判定対象に候補PRとSHAを含め、証跡は候補へ向く", () => {
-    const all = item(build(changePr()), "all");
-    expect(all.target).toContain("候補PR #20");
-    expect(all.target).toContain("hhhhhhh");
-    expect(all.evidence).toMatchObject({ kind: "candidate" });
-    expect(all.candidateNumber).toBe(20);
   });
 });
 

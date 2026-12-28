@@ -4,7 +4,6 @@ import { useState, type CSSProperties } from "react";
 import { useUrlTab } from "@/hooks/use-url-tab";
 import { DETAIL_TABS, type DetailTab } from "@/lib/detail-tab";
 import { isMergeCheckRunning } from "@/lib/check-user-attention";
-import { isReleaseCandidateHeadRef } from "@/lib/release-branch";
 import { CheckCircle2, ExternalLink, MessageSquareText, RefreshCw, Wrench } from "lucide-react";
 import { showsPullRequestFixIssueButton } from "@/lib/github/pull-request-release-fix-issue";
 
@@ -43,12 +42,6 @@ import {
   PullRequestReviewResponse,
   REVIEW_RESPONSE_ANCHOR_ID,
 } from "@/components/dashboard/pull-request-review-response";
-import {
-  isOpenReleaseCandidate,
-  ReleasePullRequestOverview,
-} from "@/components/dashboard/release-pull-request-overview";
-import { isMergedReleaseCandidate, ReleaseProductionProgress } from "@/components/dashboard/release-production-progress";
-import { ConnectedReleaseReviewSections } from "@/components/dashboard/release-review-sections";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import { VerificationSummaryPanel } from "@/components/dashboard/verification-summary-panel";
 import { CiWorkflowProgress } from "@/components/dashboard/ci-workflow-progress";
@@ -270,12 +263,8 @@ export function PullRequestDetail({
   }
 
   const kindLabel = pullRequestKindLabel(pullRequest.kind);
-  // 開いている本番PR（#4428）。ヘッダーを短くし、本文の先頭に現在状態・検証・今回の変更を出す。
-  // 既存のバッジ・内訳・本文・コメントは、その下の「詳細・履歴」としてそのまま残す
-  const releaseCandidate = isOpenReleaseCandidate(pullRequest);
   // 新方式の公開PRは公開画面が正（#5900・#5922）
   const publishOpen = pullRequest.state === "open" && isPublishPullRequest(pullRequest);
-  const mergedReleaseCandidate = isMergedReleaseCandidate(pullRequest);
   // 取得結果が選択中PRのものか（切り替え直後に前のPRの本文を出さないための保険）
   const currentDetail = detail && detail.id === pullRequest.id ? detail : null;
   // `mergeable`は一覧・詳細のどちらの`summary`にも入っている（#1742）ので、CI失敗と
@@ -405,7 +394,7 @@ export function PullRequestDetail({
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <PullRequestStateIcon pullRequest={pullRequest} className="size-4 shrink-0" />
           <p className="min-w-0 truncate text-sm font-semibold">
-            {releaseCandidate ? "本番PR" : "Pull Request"} <span className="tabular-nums text-muted-foreground">#{pullRequest.number}</span>
+            Pull Request <span className="tabular-nums text-muted-foreground">#{pullRequest.number}</span>
           </p>
         </div>
         <a
@@ -452,226 +441,219 @@ export function PullRequestDetail({
             </h1>
           </div>
 
-          {/* 本番PRの状態・主操作・検証・今回の変更は専用の要約が持つ（#4428）。同じ操作を2か所に置かない */}
-          {releaseCandidate && <ReleasePullRequestOverview pullRequest={pullRequest} onMerged={onMerged} />}
-          {mergedReleaseCandidate && <ReleaseProductionProgress pullRequest={pullRequest} />}
-          {releaseCandidate && <h2 className="-mx-4 border-y bg-muted/50 px-4 py-2 text-xs font-semibold">詳細・履歴</h2>}
-
-          {!releaseCandidate && (
-          <section
-            aria-label="現在の状態と主操作"
-            data-testid="pull-request-primary-action"
-            className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3"
-          >
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <div className="min-w-0 flex-1 basis-56">
-                <p className={cn("text-sm font-bold", PRIMARY_TONE_CLASS[primary.tone])}>
-                  <span aria-hidden="true">{primary.mark}</span> {primary.label}
-                </p>
-                <p className="text-xs text-muted-foreground">{primary.reason}</p>
-                {/* どのコミットへの判定かを、新旧どちらでも上部に出す（#5210）。記録が無ければ何も出さない */}
-                {showsReviewCommit && pullRequest.reviewVerdict && (
-                  <ReviewVerdictFreshnessNote
-                    className="mt-1"
-                    prefix={`自動レビュー「${pullRequest.reviewVerdict.reviewLabel}」`}
-                    freshness={resolveReviewVerdictFreshness({
-                      reviewedSha: pullRequest.reviewVerdict.reviewedSha,
-                      headSha: pullRequest.headSha,
-                    })}
-                    reviewedSha={pullRequest.reviewVerdict.reviewedSha}
-                    headSha={pullRequest.headSha}
-                    reviewProgress={pullRequest.mergeJudgement.reviewProgress}
-                  />
-                )}
-                {reviewRespond?.noChange?.replyUrl && (
-                  <a
-                    href={reviewRespond.noChange.replyUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-1 inline-flex items-center gap-1 text-xs text-foreground underline underline-offset-2"
-                  >
-                    回答コメントを開く
-                    <ExternalLink aria-hidden className="size-3" />
-                  </a>
-                )}
-                {reviewRespond && reviewRespond.concerns.length > 0 && (
-                  <ul aria-label="レビューの指摘の要点" className="mt-1 list-disc pl-4 text-xs">
-                    {reviewRespond.concerns.map((concern) => (
-                      <li key={concern} className="break-words">
-                        {concern}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                {/* 失敗の隣に「いま自動で直しにいっている」を出す（#2072）。進捗は経過時間つきで、再起動は促さない */}
-                <RepairRunBadge run={pullRequest.repairRun} />
-                <PullRequestRepairButtons
+        <section
+          aria-label="現在の状態と主操作"
+          data-testid="pull-request-primary-action"
+          className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="min-w-0 flex-1 basis-56">
+              <p className={cn("text-sm font-bold", PRIMARY_TONE_CLASS[primary.tone])}>
+                <span aria-hidden="true">{primary.mark}</span> {primary.label}
+              </p>
+              <p className="text-xs text-muted-foreground">{primary.reason}</p>
+              {/* どのコミットへの判定かを、新旧どちらでも上部に出す（#5210）。記録が無ければ何も出さない */}
+              {showsReviewCommit && pullRequest.reviewVerdict && (
+                <ReviewVerdictFreshnessNote
+                  className="mt-1"
+                  prefix={`自動レビュー「${pullRequest.reviewVerdict.reviewLabel}」`}
+                  freshness={resolveReviewVerdictFreshness({
+                    reviewedSha: pullRequest.reviewVerdict.reviewedSha,
+                    headSha: pullRequest.headSha,
+                  })}
+                  reviewedSha={pullRequest.reviewVerdict.reviewedSha}
+                  headSha={pullRequest.headSha}
+                  reviewProgress={pullRequest.mergeJudgement.reviewProgress}
+                />
+              )}
+              {reviewRespond?.noChange?.replyUrl && (
+                <a
+                  href={reviewRespond.noChange.replyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-flex items-center gap-1 text-xs text-foreground underline underline-offset-2"
+                >
+                  回答コメントを開く
+                  <ExternalLink aria-hidden className="size-3" />
+                </a>
+              )}
+              {reviewRespond && reviewRespond.concerns.length > 0 && (
+                <ul aria-label="レビューの指摘の要点" className="mt-1 list-disc pl-4 text-xs">
+                  {reviewRespond.concerns.map((concern) => (
+                    <li key={concern} className="break-words">
+                      {concern}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {/* 失敗の隣に「いま自動で直しにいっている」を出す（#2072）。進捗は経過時間つきで、再起動は促さない */}
+              <RepairRunBadge run={pullRequest.repairRun} />
+              <PullRequestRepairButtons
+                repositoryFullName={pullRequest.repositoryFullName}
+                pullRequestNumber={pullRequest.number}
+                kinds={headerRepairKinds}
+                availability={pullRequest.repairWorkflowAvailability}
+                runningKind={pullRequest.repairRun?.kind ?? null}
+                // 隣の「最新のbaseを取り込む」「マージ」と同じ高さにそろえる（#5388）
+                buttonClassName="h-9 text-xs"
+                onLoopStatusChange={setRepairLoopStatus}
+              />
+              {(reviewAction.kind === "not-run" ||
+                (reviewAction.kind === "stale" && reviewRerunNeeded(reviewAction.progress))) && (
+                <PullRequestReviewRerunButton pullRequest={pullRequest} onChanged={onRefresh} />
+              )}
+              {reviewAction.kind === "not-run" && reviewAction.stopped.url && (
+                <a
+                  href={reviewAction.stopped.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-1 text-xs text-foreground hover:underline"
+                >
+                  実行ログを開く
+                  <ExternalLink aria-hidden className="size-3" />
+                </a>
+              )}
+              {/* 元Issueのセッションで直す（#5493）。自動修正が使えない・止まったときは主ボタンにする */}
+              {reviewRespond?.request.available && (
+                <ReviewFixSessionButton
                   repositoryFullName={pullRequest.repositoryFullName}
                   pullRequestNumber={pullRequest.number}
-                  kinds={headerRepairKinds}
-                  availability={pullRequest.repairWorkflowAvailability}
-                  runningKind={pullRequest.repairRun?.kind ?? null}
-                  // 隣の「最新のbaseを取り込む」「マージ」と同じ高さにそろえる（#5388）
-                  buttonClassName="h-9 text-xs"
-                  onLoopStatusChange={setRepairLoopStatus}
+                  headSha={pullRequest.headSha}
+                  headRef={pullRequest.headRef}
+                  issueNumber={reviewRespond.request.issueNumber}
+                  route={reviewRespond.request.route}
+                  verdictLabel={reviewRespond.verdict === "needs-check" ? "要確認" : "要修正"}
+                  concerns={reviewRespond.concerns}
+                  reviewUrl={review?.htmlUrl ?? pullRequest.htmlUrl}
+                  variant={reviewFixSessionPrimary ? "default" : "outline"}
+                  onRequested={onRefresh}
                 />
-                {(reviewAction.kind === "not-run" ||
-                  (reviewAction.kind === "stale" && reviewRerunNeeded(reviewAction.progress))) && (
-                  <PullRequestReviewRerunButton pullRequest={pullRequest} onChanged={onRefresh} />
-                )}
-                {reviewAction.kind === "not-run" && reviewAction.stopped.url && (
-                  <a
-                    href={reviewAction.stopped.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-9 items-center gap-1 text-xs text-foreground hover:underline"
-                  >
-                    実行ログを開く
-                    <ExternalLink aria-hidden className="size-3" />
-                  </a>
-                )}
-                {/* 元Issueのセッションで直す（#5493）。自動修正が使えない・止まったときは主ボタンにする */}
-                {reviewRespond?.request.available && (
-                  <ReviewFixSessionButton
-                    repositoryFullName={pullRequest.repositoryFullName}
-                    pullRequestNumber={pullRequest.number}
-                    headSha={pullRequest.headSha}
-                    headRef={pullRequest.headRef}
-                    issueNumber={reviewRespond.request.issueNumber}
-                    route={reviewRespond.request.route}
-                    verdictLabel={reviewRespond.verdict === "needs-check" ? "要確認" : "要修正"}
-                    concerns={reviewRespond.concerns}
-                    reviewUrl={review?.htmlUrl ?? pullRequest.htmlUrl}
-                    variant={reviewFixSessionPrimary ? "default" : "outline"}
-                    onRequested={onRefresh}
-                  />
-                )}
-                {reviewRespond && (
-                  <Button
-                    size="sm"
-                    variant={
-                      reviewRespond.noChange || reviewRespond.autoRepair || headerRepairKinds.length > 0 || reviewRespond.request.available
-                        ? "outline"
-                        : "default"
-                    }
-                    className="h-9 text-xs"
-                    onClick={openReviewResponse}
-                  >
-                    <MessageSquareText className="size-3.5" />
-                    指摘に対応する
-                  </Button>
-                )}
-                {pullRequest.draft && pullRequest.state === "open" && !pullRequest.merged && (
-                  <PullRequestReadyButton
-                    pullRequest={pullRequest}
-                    onChanged={() => {
-                      onRefresh();
-                      onUpdated?.();
-                    }}
-                  />
-                )}
-                {canUpdateBranch && !isDevelopSyncUpdateUnneeded(pullRequest) && (
-                  <PullRequestUpdateBranchButton
-                    pullRequest={pullRequest}
-                    onChanged={() => {
-                      onRefresh();
-                      onUpdated?.();
-                    }}
-                  />
-                )}
-                {/* 新方式の公開PRは公開の工程がマージする。マージボタンの代わりに公開画面へ案内する（#5900） */}
-                {publishOpen && (
-                  <Button asChild size="sm" variant="outline" className="h-9 text-xs">
-                    <a href={publishScreenHref(pullRequest.repositoryFullName)}>公開画面で見る</a>
-                  </Button>
-                )}
-                {canMergeFromDeck(pullRequest) && (
-                  <PullRequestMergeButton
-                    pullRequest={pullRequest}
-                    onMerged={onMerged}
-                    // 隣の「最新のbaseを取り込む」と同じ高さにそろえる（#4842）
-                    buttonClassName="h-9 text-xs"
-                    // 詳細ペインでは、マージを拒まれた理由をボタンの下へ全文で出す（#4878）
-                    failureLayout="block"
-                    reviewAcknowledgement={reviewAction.kind === "acknowledged" ? { recordedBy: reviewAction.recordedBy } : null}
-                    // CI・レビュー・判定の完了待ちのあいだは押してよい状態に見せないため強調しない（#4783）
-                    // 「変更不要」と回答されたら利用者がマージを判断する番なので主操作にする（#6113）
-                    variant={
-                      headerRepairKinds.length === 0 &&
-                      (!reviewUnresolved || reviewRespond?.noChange) &&
-                      !isMergeWaitingForChecks(pullRequest)
-                        ? "default"
-                        : "outline"
-                    }
-                  />
-                )}
-                {onDraftFixIssue && showsPullRequestFixIssueButton(pullRequest) && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-9 text-xs"
-                    onClick={() => onDraftFixIssue(pullRequest)}
-                  >
-                    <Wrench className="size-3.5" />
-                    修正Issueを起案
-                  </Button>
-                )}
-              </div>
+              )}
+              {reviewRespond && (
+                <Button
+                  size="sm"
+                  variant={
+                    reviewRespond.noChange || reviewRespond.autoRepair || headerRepairKinds.length > 0 || reviewRespond.request.available
+                      ? "outline"
+                      : "default"
+                  }
+                  className="h-9 text-xs"
+                  onClick={openReviewResponse}
+                >
+                  <MessageSquareText className="size-3.5" />
+                  指摘に対応する
+                </Button>
+              )}
+              {pullRequest.draft && pullRequest.state === "open" && !pullRequest.merged && (
+                <PullRequestReadyButton
+                  pullRequest={pullRequest}
+                  onChanged={() => {
+                    onRefresh();
+                    onUpdated?.();
+                  }}
+                />
+              )}
+              {canUpdateBranch && !isDevelopSyncUpdateUnneeded(pullRequest) && (
+                <PullRequestUpdateBranchButton
+                  pullRequest={pullRequest}
+                  onChanged={() => {
+                    onRefresh();
+                    onUpdated?.();
+                  }}
+                />
+              )}
+              {/* 新方式の公開PRは公開の工程がマージする。マージボタンの代わりに公開画面へ案内する（#5900） */}
+              {publishOpen && (
+                <Button asChild size="sm" variant="outline" className="h-9 text-xs">
+                  <a href={publishScreenHref(pullRequest.repositoryFullName)}>公開画面で見る</a>
+                </Button>
+              )}
+              {canMergeFromDeck(pullRequest) && (
+                <PullRequestMergeButton
+                  pullRequest={pullRequest}
+                  onMerged={onMerged}
+                  // 隣の「最新のbaseを取り込む」と同じ高さにそろえる（#4842）
+                  buttonClassName="h-9 text-xs"
+                  // 詳細ペインでは、マージを拒まれた理由をボタンの下へ全文で出す（#4878）
+                  failureLayout="block"
+                  reviewAcknowledgement={reviewAction.kind === "acknowledged" ? { recordedBy: reviewAction.recordedBy } : null}
+                  // CI・レビュー・判定の完了待ちのあいだは押してよい状態に見せないため強調しない（#4783）
+                  // 「変更不要」と回答されたら利用者がマージを判断する番なので主操作にする（#6113）
+                  variant={
+                    headerRepairKinds.length === 0 &&
+                    (!reviewUnresolved || reviewRespond?.noChange) &&
+                    !isMergeWaitingForChecks(pullRequest)
+                      ? "default"
+                      : "outline"
+                  }
+                />
+              )}
+              {onDraftFixIssue && showsPullRequestFixIssueButton(pullRequest) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-9 text-xs"
+                  onClick={() => onDraftFixIssue(pullRequest)}
+                >
+                  <Wrench className="size-3.5" />
+                  修正Issueを起案
+                </Button>
+              )}
             </div>
+          </div>
 
-            {reviewUnresolved ? (
-              /* 指摘への対応が残っている間は、マージの保留理由・ユーザー確認を先に並べない（#4482）。
-                 「ユーザーのマージが必要です」は指摘を片付けた後の最終マージの話なので、根拠として畳む */
-              <details className="border-t border-dashed pt-2 text-xs text-muted-foreground">
-                <summary className="cursor-pointer text-foreground">マージについて（詳細）</summary>
-                <div className="mt-2 flex flex-col gap-2">
-                  <p>
-                    指摘への対応・判断が済むまでは、マージを主操作にしていません。修正せずにマージする場合も、マージ確認の画面で指摘を確かめてから進みます。
-                  </p>
-                  {!publishOpen && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
-                  {stopCauseNotice}
-                  {requiresUserMerge(pullRequest) && (
-<UserMergeRequiredBadge checksRunning={isMergeCheckRunning(pullRequest)} />
-)}
-                  {requiresUserMerge(pullRequest) && !isMergeCheckRunning(pullRequest) && currentDetail?.userMergeReasons && (
-                    <MergeCheckReasonNotice reasons={currentDetail.userMergeReasons} />
-                  )}
-                </div>
-              </details>
-            ) : (
-              <>
+          {reviewUnresolved ? (
+            /* 指摘への対応が残っている間は、マージの保留理由・ユーザー確認を先に並べない（#4482）。
+               「ユーザーのマージが必要です」は指摘を片付けた後の最終マージの話なので、根拠として畳む */
+            <details className="border-t border-dashed pt-2 text-xs text-muted-foreground">
+              <summary className="cursor-pointer text-foreground">マージについて（詳細）</summary>
+              <div className="mt-2 flex flex-col gap-2">
+                <p>
+                  指摘への対応・判断が済むまでは、マージを主操作にしていません。修正せずにマージする場合も、マージ確認の画面で指摘を確かめてから進みます。
+                </p>
                 {!publishOpen && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
-                {/* 自動マージが止まった直接原因と次の操作（#5080） */}
                 {stopCauseNotice}
-
                 {requiresUserMerge(pullRequest) && (
 <UserMergeRequiredBadge checksRunning={isMergeCheckRunning(pullRequest)} />
 )}
-                {/* ユーザーのマージが必要な理由（#4088）。押す前に読めるようにする */}
                 {requiresUserMerge(pullRequest) && !isMergeCheckRunning(pullRequest) && currentDetail?.userMergeReasons && (
                   <MergeCheckReasonNotice reasons={currentDetail.userMergeReasons} />
                 )}
-              </>
-            )}
-            <DeployStatusBadge status={deployStatus} />
-            {/* このPRの変更が本番へ出ていないとき、押せる場所をその場に出す（#2236）。失敗しているときだけ */}
-            {deployStatus?.kind === "failed" && (
-              <DeployFailureAlert
-                repositoryFullName={pullRequest.repositoryFullName}
-                title="このPRの変更は本番へ出ていません"
-                version={deployStatus.version}
-                runUrl={deployStatus.deployRunUrl}
-              />
-            )}
-          </section>
+              </div>
+            </details>
+          ) : (
+            <>
+              {!publishOpen && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
+              {/* 自動マージが止まった直接原因と次の操作（#5080） */}
+              {stopCauseNotice}
+
+              {requiresUserMerge(pullRequest) && (
+<UserMergeRequiredBadge checksRunning={isMergeCheckRunning(pullRequest)} />
+)}
+              {/* ユーザーのマージが必要な理由（#4088）。押す前に読めるようにする */}
+              {requiresUserMerge(pullRequest) && !isMergeCheckRunning(pullRequest) && currentDetail?.userMergeReasons && (
+                <MergeCheckReasonNotice reasons={currentDetail.userMergeReasons} />
+              )}
+            </>
           )}
+          <DeployStatusBadge status={deployStatus} />
+          {/* このPRの変更が本番へ出ていないとき、押せる場所をその場に出す（#2236）。失敗しているときだけ */}
+          {deployStatus?.kind === "failed" && (
+            <DeployFailureAlert
+              repositoryFullName={pullRequest.repositoryFullName}
+              title="このPRの変更は本番へ出ていません"
+              version={deployStatus.version}
+              runUrl={deployStatus.deployRunUrl}
+            />
+          )}
+        </section>
 
           {/* チェックの根拠（#4366・#4427）。このPR（CI・コード・競合）だけを出す（#4841）。
               リリース候補の表示は個別PRには出さない。iOS事前検証は詳細の取得で引き、4項目目に出す（#4882） */}
           {/* 公開PRの点検は公開画面が正。版上げ前に必ず赤くなる集約CIのマスは出さない（#5900・#5922） */}
-          {!releaseCandidate && !publishOpen && (
+          {!publishOpen && (
             <PullRequestChecksStrip
               pullRequest={pullRequest}
               onOpenPullRequest={() => selectTab("findings")}
@@ -877,28 +859,11 @@ export function PullRequestDetail({
           <>
             {pullRequest.kind !== "release" && <PullRequestReviewRound pullRequest={pullRequest} />}
 
-            {/* リリースPRの3区分（個別PRレビュー／統合検証／全体レビュー。#4238・#4277）。並びと形式は本番マージの
-                確認ダイアログ・スマホのリリースシートと同じ部品で揃える */}
-            {pullRequest.kind === "release" &&
-              !releaseCandidate &&
-              !pullRequest.merged &&
-              pullRequest.state === "open" &&
-              isReleaseCandidateHeadRef(pullRequest.headRef) && (
-                <div className="border-b px-4 py-3">
-                  <ConnectedReleaseReviewSections
-                    repositoryFullName={pullRequest.repositoryFullName}
-                    pullRequestNumber={pullRequest.number}
-                    headRef={pullRequest.headRef}
-                  />
-                </div>
-              )}
-
             {/* リリースPRの検証結果は、本文より先に出す（#2448）。見出しを持たないPRではparseがnullを返すので何も出ない */}
             {verification && (
               <VerificationSummaryPanel
                 verification={verification}
                 repositoryFullName={pullRequest.repositoryFullName}
-                showRebuildGuide={!pullRequest.merged && pullRequest.state === "open"}
                 onCreateFixIssue={
                   onCreateFixIssue && ((row) => onCreateFixIssue(row, pullRequest))
                 }

@@ -47,10 +47,11 @@ export const CLOSE_REASON_LABEL_NAMES = {
   obsolete: "95.Close: obsolete",
   completed: "96.Close: completed",
   wrongRepository: "97.Close: wrong-repository",
+  unverified: "98.Close: unverified",
 } as const;
 
-/** クローズの分類。`done`＝完了、`declined`＝対応しない、`elsewhere`＝別で対応 */
-export type CloseCategoryId = "done" | "declined" | "elsewhere";
+/** クローズの分類。`done`＝完了、`skipped`＝確認しない、`declined`＝対応しない、`elsewhere`＝別で対応 */
+export type CloseCategoryId = "done" | "skipped" | "declined" | "elsewhere";
 
 export type CloseReason = {
   /** GitHub上のラベル名 */
@@ -67,6 +68,10 @@ export type CloseCategory = {
   stateReason: "completed" | "not_planned";
   /** 内訳。空なら内訳を選ばずにクローズできる */
   reasons: readonly CloseReason[];
+  /** 内訳を持たない分類が、分類そのものとして付けるラベル */
+  labelName?: string;
+  /** 手作業Issue（`71.manual-step`）でだけ出す */
+  manualStepOnly?: boolean;
 };
 
 /**
@@ -86,6 +91,16 @@ export const CLOSE_CATEGORIES: readonly CloseCategory[] = [
     description: "やることが終わった",
     stateReason: "completed",
     reasons: [],
+  },
+  {
+    // 確認の手作業を「もう確認しない」と決めて閉じる（#6571）。確認はしていないので`not_planned`
+    id: "skipped",
+    label: "確認しない",
+    description: "確認せずに閉じる",
+    stateReason: "not_planned",
+    reasons: [],
+    labelName: CLOSE_REASON_LABEL_NAMES.unverified,
+    manualStepOnly: true,
   },
   {
     id: "declined",
@@ -142,8 +157,9 @@ export const CLOSE_CATEGORIES: readonly CloseCategory[] = [
 
 /** 画面から受け取った文字列が、付けてよいクローズ理由ラベルか（APIの入力検証用） */
 export function isCloseReasonLabelName(name: string): boolean {
-  return CLOSE_CATEGORIES.some((category) =>
-    category.reasons.some((reason) => reason.name === name),
+  return CLOSE_CATEGORIES.some(
+    (category) =>
+      category.labelName === name || category.reasons.some((reason) => reason.name === name),
   );
 }
 

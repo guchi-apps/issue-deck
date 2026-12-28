@@ -1,6 +1,5 @@
 /**
- * 条件付きの自動公開（#6229）の巡回。pollerの`deploy-recovery-series/sweep`へ相乗りし、新方式の公開フローへ
- * 切り替えた各リポジトリで材料を集めて`decideAutoPublish`へ渡す。開始は人の「公開する」と同じ
+ * 条件付きの自動公開（#6229）の巡回。pollerの`deploy-recovery-series/sweep`へ相乗りし、公開の対象の各リポジトリで材料を集めて`decideAutoPublish`へ渡す。開始は人の「公開する」と同じ
  * `startPublication`を、自動公開をONにした人の名義で呼ぶ（新しい実行経路は作らない）。
  *
  * - 判定はリポジトリごとに`AUTO_PUBLISH_SWEEP_INTERVAL_MS`に1回。`autoLastSweepAt`の条件付き更新で排他にする
@@ -211,16 +210,31 @@ async function evaluateRepository(
   return { result: { ...result, message: startedMessage }, startedId: started.publicationId, triedSha: developSha };
 }
 
+function manualPublishResult(message: string, now: Date): AutoPublishResult {
+  return {
+    kind: "wait",
+    message,
+    at: now.toISOString(),
+    pending: 0,
+    oldestHours: null,
+    idleForHours: null,
+  };
+}
+
 export async function runAutoPublishSweep(now = new Date()): Promise<AutoPublishSweepSummary> {
   const settings = await readAutoPublishSettings();
   const summary: AutoPublishSweepSummary = { evaluated: 0, started: [] };
   if (!settings.enabled) return summary;
-  const rows = await db.publishFlowSetting.findMany({
-    where: { enabled: true },
-    select: { repositoryFullName: true, autoLastTriedSha: true },
-  });
-  for (const row of rows) {
-    if (!supportsPublishFlow(row.repositoryFullName)) continue;
+  const repositories = await db.repository.findMany({ where: { archived: false }, select: { fullName: true } });
+  const names = [...new Set(repositories.map((repository) => repository.fullName))].filter(supportsPublishFlow);
+  for (const repositoryFullName of names) {
+    const row = await db.publishFlowSetting.upsert({
+      where: { repositoryFullName },
+      // `enabled: false`は利用者が無効にした記録だけに使うので、巡回が作る行は有効にする
+      create: { repositoryFullName, enabled: true, updatedByUserId: settings.enabledByUserId ?? "" },
+      update: {},
+      select: { repositoryFullName: true, enabled: true, autoLastTriedSha: true },
+    });
     // 同じリポジトリを間を置かずに判定しない（並行した巡回の排他も兼ねる）
     const claimed = await db.publishFlowSetting.updateMany({
       where: {
@@ -231,6 +245,26 @@ export async function runAutoPublishSweep(now = new Date()): Promise<AutoPublish
     });
     if (claimed.count === 0) continue;
     summary.evaluated += 1;
+    // 以前「旧方式へ戻す」で無効にしたリポジトリは、人が「公開する」を押すまで無操作で本番へ出さない（#6536）
+    if (!row.enabled) {
+      await db.publishFlowSetting.update({
+        where: { repositoryFullName: row.repositoryFullName },
+        data: { autoLastResult: manualPublishResult("以前に公開フローを無効にしたため、一度「公開する」で公開するまで自動公開しません", now) },
+      });
+      continue;
+    }
+    // 一度も公開を完了していないリポジトリは、無操作で本番へ出さない。初回は人が「公開する」を押す（#6536）
+    const published = await db.publication.findFirst({
+      where: { repositoryFullName: row.repositoryFullName, status: "done" },
+      select: { id: true },
+    });
+    if (!published) {
+      await db.publishFlowSetting.update({
+        where: { repositoryFullName: row.repositoryFullName },
+        data: { autoLastResult: manualPublishResult("一度も公開していないため、初回は「公開する」で公開してください", now) },
+      });
+      continue;
+    }
     try {
       const { result, startedId, triedSha } = await evaluateRepository(row.repositoryFullName, settings, row.autoLastTriedSha, now);
       await db.publishFlowSetting.update({

@@ -213,7 +213,7 @@ IssueのActions実装は#4680で廃止した。現行の入口・残すワーク
 
 **共通GitHubラベルの名前・説明・色の正本は`.github/labels.json`で、全リポジトリへは`scripts/sync-labels.sh`で配る**（#3237。体系・旧名との対応・手順は[docs/label-scheme.md](docs/label-scheme.md)）。ラベルを足す・改名するときは正本を先に直し、個別のリポジトリだけでは直さない。
 
-`Release`・`Done`に対応するdevelop→mainのリリースフロー自体は、バージョンbump PR・develop→mainのPR作成までを`.github/workflows/release-develop-to-main.yml`が自動化している（詳細は[docs/multi-agent/release.md](docs/multi-agent/release.md)参照）。develop→mainの実際のマージは下記「自動マージ不可カテゴリ」に該当するため人間が手動で行う。
+`Release`・`Done`に対応するdevelop→mainの反映は、issue-deckの画面の「公開する」で行う（版上げ・main向けPR・マージ・本番反映の確認まで進む。[docs/multi-agent/release.md](docs/multi-agent/release.md)）。公開の対象外のリポジトリでは、develop→mainのPRを人がマージする。
 
 ### 実装後に残る作業は、目的と完了条件を書いた通常Issueとして起票する（旧`71.manual-step`）
 
@@ -318,19 +318,11 @@ Issueコメントとして投稿し、「なぜエージェントが実行でき
 
 **「GitHub Actionsやデプロイ設定」の唯一の例外は、issue-deckの画面から他リポジトリへ配る共有ワークフローの参照タグ更新PR**（`.github/scripts/propagate-workflow-tag.sh`が作るもの。#1602）。差分が`@workflows/vN`と`prompts-ref`の置換だけの機械的なPRで、配るタグ自体はissue-deck側で確認を通してから切っているため、配布先で見ても判断材料が増えない（14リポジトリぶんのPRを開いてマージするだけの作業になっていた）。**例外はこの配布PRに限られ、issue-deck自身のPRには一切適用しない。** 自動マージは画面のチェックボックスで外せる。
 
-**`develop`→`main`は人がマージする原則の限定例外は、ユーザーが開始した次の3種類が記録した1本のPRに限る**（#4006・#3998・#4480・#5713）。系列の外のリリースPR・人が作った復旧PR・他の系列のPRには及ばない。
+**`develop`→`main`は人がマージする原則の限定例外は、ユーザーが開始した公開のmain向けPR1本だけ**（#5713。以前あった本番復旧系列・リリース完了系列の例外は#6536で廃止した）。系列の外のリリースPR・人が作った復旧PRには及ばない。
 
-- **新方式の公開のmain向けPR**（#5713。切り替えたリポジトリだけ）: 利用者が「公開する」を押して作られた`Publication`の記録が持つ`release/<番号>`→mainのPR1本を、issue-deckの`advance`が自動マージする。**「公開する」が唯一の承認**で、根拠はサーバーの記録だけ（ラベル・PR本文は使わない）。マージするのは、点検（コンフリクト・CI・統合ビルド・全体レビュー・公開前の前提。要確認も不可）に合格したSHAに、版ファイル・更新履歴・iOSの版番号行だけが積まれ、そのheadのCIと必須チェックが成功し、mainがheadに取り込まれているときだけで、SHAを指定して1回マージする。mainが先に進めば承認し直さず取り込んで点検へ戻る。点検で失敗したらissue-deckの自動修正がリリースブランチへコミットを足すことがあり（#5714）、取り込んだ後は点検をやり直す。認証・課金・Secrets・本番設定・データ削除を伴いうるDB変更に触れる修正は、利用者が答えるまで取り込まない。利用者が答えた場合に限り全体レビューを条件から外せる（CI・統合ビルドは外さない）。mainの取り込みの競合は同じ仕組みで解消し、公開後のdevelop戻しの競合を解消した同期PRも、CIの合格後にSHAを指定して`advance`がマージする。**条件付きの自動公開**（#6229）では、歯車の設定「自動化」で自動公開をONにした操作を、条件（件数・最古の待ち時間・無作業時間・作業中なし）を満たした公開への承認とみなす。開始者はONにした人で、根拠を`Publication.autoTrigger`に残す。自動公開がOFFになるかONにした人が変わったら、自動で始めた公開はmainへのマージ前に止まり、人が確認するまでマージしない（[docs/multi-agent/release.md](docs/multi-agent/release.md)「条件付きの自動公開」）。本番デプロイの失敗を直す**修正だけの公開**（#5715。`Publication.kind=hotfix`）は、利用者が「自動で直して再公開」と答えるか「自動で直して公開」を押したことが承認で、同じ条件でマージする（[docs/multi-agent/release.md](docs/multi-agent/release.md)「新方式の公開フロー」「本番復旧」）
+利用者が「公開する」を押して作られた`Publication`の記録が持つ`release/<番号>`→mainのPR1本を、issue-deckの`advance`が自動マージする。**「公開する」が唯一の承認**で、根拠はサーバーの記録だけ（ラベル・PR本文は使わない）。マージするのは、点検（コンフリクト・CI・統合ビルド・全体レビュー・公開前の前提。要確認も不可）に合格したSHAに、版ファイル・更新履歴・iOSの版番号行だけが積まれ、そのheadのCIと必須チェックが成功し、mainがheadに取り込まれているときだけで、SHAを指定して1回マージする。mainが先に進めば承認し直さず取り込んで点検へ戻る。点検で失敗したらissue-deckの自動修正がリリースブランチへコミットを足すことがあり（#5714）、取り込んだ後は点検をやり直す。認証・課金・Secrets・本番設定・データ削除を伴いうるDB変更に触れる修正は、利用者が答えるまで取り込まない。利用者が答えた場合に限り全体レビューを条件から外せる（CI・統合ビルドは外さない）。mainの取り込みの競合は同じ仕組みで解消し、公開後のdevelop戻しの競合を解消した同期PRも、CIの合格後にSHAを指定して`advance`がマージする。**条件付きの自動公開**（#6229）では、歯車の設定「自動化」で自動公開をONにした操作を、条件（件数・最古の待ち時間・無作業時間・作業中なし）を満たした公開への承認とみなす。開始者はONにした人で、根拠を`Publication.autoTrigger`に残す。自動公開がOFFになるかONにした人が変わったら、自動で始めた公開はmainへのマージ前に止まり、人が確認するまでマージしない（[docs/multi-agent/release.md](docs/multi-agent/release.md)「条件付きの自動公開」）。本番デプロイの失敗を直す**修正だけの公開**（#5715。`Publication.kind=hotfix`）は、利用者が「自動で直して再公開」と答えるか「自動で直して公開」を押したことが承認で、同じ条件でマージする（[docs/multi-agent/release.md](docs/multi-agent/release.md)「公開フロー」「本番復旧」）
 
-- **本番復旧系列のmain向け復旧PR**: デプロイ失敗の帯の「リリース完了まで進める」（旧「AIに修正を依頼」）で開始者が「mainへのマージまで自動で進める」を選んだ系列に限り、issue-deckの巡回が、その系列が作った復旧PR（`deploy-recovery/*`）を自動マージする
-- **リリース完了系列のリリース候補**（#4480・#4666）: リリース候補の失敗から「修正を自動で続ける」を開始し、開始者が「本番反映・稼働確認まで」を選んだ旧方式の候補の系列（`ReleaseCompletionRun.scope=until_production`）か、新方式RCで利用者が公開を承認した系列（`publishApprovalId`付き。承認は「本番公開を開始」の操作そのもの〈開始者が`ReleaseCandidate.autoPublishUserId`に記録され、検証に合格したら巡回が開始者の名義で承認する。全体レビューの担当は問わないが、未合格を承知扱いにはしない。開始から24時間以内で、止めた・取り消した候補は対象外。ただし統合検証の実行先の問題で止まった候補は、停止時と同じhead・base（mainも不変）が統合検証・全体レビューに合格し、利用者の停止・承認の取消・`00.check-user`が無ければ、開始から24時間以内に限り巡回が自動で再開する。#5784。[docs/multi-agent/release.md](docs/multi-agent/release.md)「本番公開の全自動」〉か、手動の「本番公開へ進む（公開承認）」。承認の範囲・失効・取消は`ReleasePublishApproval`が持ち、マージ直前に承認を`merging`へ確保できたときだけ。[docs/multi-agent/release.md](docs/multi-agent/release.md)「公開承認」）に限り、巡回が、その系列が記録した候補（起点の候補か、修正系列が作り直した後継）1本を本番mainへマージする。**現在のmain・候補先端に対する全体レビューと統合検証が合格**（要確認も不可。`evaluateReleaseMergeGate`を強制ありで評価。ただし公開準備の開始時に人が「全体レビューの結果を承知で進む」と明示した候補は、全体レビューを条件から外す。統合検証は外さない。#4807、[docs/multi-agent/release.md](docs/multi-agent/release.md)「全体レビューは公開の必須条件ではない」）、Mac検証が合格か対象外、候補のCIが成功、候補のHEAD・baseが記録と一致しmainが進んでいない、人の確認ラベルが無い、期限・費用上限内のときだけで、判定は純関数`decideCompletionMerge`（`src/lib/release-completion.ts`）が持つ。「チェック通過まで」の系列は従来どおり人がマージする
-
-- **権限の根拠はサーバー側の系列記録だけ**（`DeployRecoverySeries`の開始者・許可範囲`scope`・期限・停止・復旧PRの番号／ブランチ／HEAD／base／差分。リリース完了系列は`ReleaseCompletionRun`の開始者・`scope`・期限・停止・候補の番号／HEAD／base、公開承認の系列はそれに加えて`ReleasePublishApproval`の承認者・対象・状態）。ラベル・PR本文のマーカー・PRの作者は権限にしない
-- 判定は純関数`src/lib/deploy-recovery-main-merge.ts`の`decideRecoveryMainMerge`が1か所で持ち、画面（開始ダイアログの範囲選択）・API（`POST /api/repositories/deploy-recovery-series`が範囲を検証）・巡回（`runDeployRecoverySweep`）はこれに揃える。ワークフローはmainへのマージを持たない
-- **マージ直前に、復旧PRの現在のHEADとmainの現在の先端に対して観測し直す。** CIは復旧PRの現在のHEADのものを見て、develop上の合格は流用しない。PRの現在の差分が復旧PR作成時に記録した範囲（選んだ修正＋`package.json`）に収まることも確かめ、マージAPIにも記録したHEADのSHAを渡す
-- mainが進んだ・HEADが変わった・差分が範囲を超えた・コンフリクトした・CIが失敗した・`00.check-user`が付いた場合はマージせず`needs_attention`で止め、修正が別のリリースで既にmainへ入っていれば置換済みとして止める
-- main向けPRにはClaudeの自動レビュー（`claude-review-develop.yml`はdevelop向けのみ）が走らないため、レビューに相当する関門は上の機械検証（差分の範囲・HEADの一致）。レビューを人の目で通したい失敗では、開始ダイアログで「mainへのマージまで自動で進める」を外す
-- 範囲外の自動化（稼働版の確認・復旧完了の判定）は#4007で足す。それまでマージ後の状態`releasing`は人へ渡す終端として扱う
+main向けPRにはClaudeの自動レビュー（`claude-review-develop.yml`はdevelop向けのみ）が走らない。
 
 ### Issue・PRの責任モデル
 

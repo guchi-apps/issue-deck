@@ -71,7 +71,7 @@ export function updateBranchErrorMessage(code: string | undefined, baseRef?: str
     case "head_changed":
       return "PRのコミットが更新されています。「再読み込み」を押して最新の状態を確認してから、もう一度押してください。";
     case "release_pull_request":
-      return "リリースPR・版番号更新PRには使えません。リリース候補の修正は、リリースの画面から作り直してください。";
+      return "リリースPR・版番号更新PRには使えません。公開のPRは公開画面から進めてください。";
     case "sync_pull_request":
       return `このPRは公開した内容を${base}へ戻す同期PRで、${base}を取り込まなくても自動でマージされます。`;
     case "fork_not_updatable":

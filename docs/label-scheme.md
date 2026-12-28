@@ -25,13 +25,13 @@ guchi-apps配下の全リポジトリで共通利用するGitHubラベルの、*
 | `60.`〜`69.` 保守・開発基盤 | `60.chore`・`61.ops`・`62.design`・`63.refactor`・`64.test`・`65.docs`・`66.dependencies` | 保守作業 |
 | `70.`〜`79.` 進行・判断 | `70.needs-decision`・`71.manual-step`・`72.blocked`・`73.needs-info`・`74.needs-spec`・`75.agent-ready` | 判断待ち・手作業・進行不能・情報不足・要件不足・着手可 |
 | `80.`〜`89.` 優先度 | `80.Priority: High`・`85.Priority: Medium`・`89.Priority: Low` | `85`は付いていないのと同じ「通常」 |
-| `90.`〜`99.` クローズ理由 | `90.Close: another`・`91.Close: duplicate`・`92.Close: invalid`・`93.Close: cannot-reproduce`・`94.Close: wontfix`・`95.Close: obsolete`・`96.Close: completed`・`97.Close: wrong-repository` | closeの理由 |
+| `90.`〜`99.` クローズ理由 | `90.Close: another`・`91.Close: duplicate`・`92.Close: invalid`・`93.Close: cannot-reproduce`・`94.Close: wontfix`・`95.Close: obsolete`・`96.Close: completed`・`97.Close: wrong-repository`・`98.Close: unverified` | closeの理由 |
 
 説明文は`.github/labels.json`を見る（GitHubの上限100文字以内）。
 
 **issue-deckの画面・自動判定での扱い**
 
-- 「クローズする」のダイアログには`96.Close: completed`を除く7種を「対応しない」「別で対応」の内訳として出す（#6524。完了は内訳を選ばない）
+- 「クローズする」のダイアログには`96.Close: completed`と`98.Close: unverified`を除く7種を「対応しない」「別で対応」の内訳として出す（#6524。完了は内訳を選ばない）。手作業Issue（`71.manual-step`）だけは、内訳を持たない「確認しない」も出し、選ぶと`98.Close: unverified`を付ける（#6571）
 - `90`は別のIssue・PRで対応したもの（リポジトリは問わない）、`97`は起票先のリポジトリを間違えたもの
 - Claudeによるラベル自動付与の対象は30〜89番台。ただし**状態を表す`41`・`71`〜`75`は外す**
 - ブランチ画面の優先度は`80`（高）・`89`（低）だけを読む。`85`は付いていないのと同じ

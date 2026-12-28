@@ -14,8 +14,7 @@ name: Reusable version tag check
 # 作るが、同名のタグが別のコミットに既に存在すると
 # `::error::Tag vX.Y.Z already exists on <SHA>, but HEAD is <SHA>.` で落ちる。
 # `build`・`deploy`は`needs: tag`のためまとめて止まり、**mainへマージした後に初めて失敗が分かる**。
-# `reusable-release-develop-to-main.yml`の冒頭にあるとおり、solitaireの手動リリースで実際に
-# 踏んでいる。ここでは同じ条件をmainへ入る前に判定して、develop→mainのPRのCIで落とす。
+# solitaireの手動リリースで実際に踏んでいる。ここでは同じ条件をmainへ入る前に判定して、develop→mainのPRのCIで落とす。
 #
 # **`deploy.yml`側のチェックは残す。** こちらはPRという経路にしか効かないため、最後の砦は
 # あちらに置いたままにする。
@@ -23,7 +22,7 @@ name: Reusable version tag check
 # **develop宛のPRでは呼ばないこと。** feature ブランチのバージョンは直前のリリースのままで、
 # 対応するタグが必ず存在するため、developへの全PRが赤くなる。落とすべきなのはmainへ入る直前だけ。
 #
-# 呼び出し元ごとの差異は`reusable-release-develop-to-main.yml`と同じ名前のinputで吸収する
+# 呼び出し元ごとの差異は`reusable-release-flow-version.yml`と同じ名前のinputで吸収する
 # （ルートに`package.json`が無いリポジトリがあるため）。**新しい検査のinputも既定値だけで
 # 動くようにする。** 既存の14リポジトリのcallerは`with:`を書き換えずにタグだけ上げるため、
 # 必須inputを足すとその瞬間に全リポジトリが赤くなる。
@@ -105,7 +104,7 @@ jobs:
               exit 0
             fi
 
-            echo "::error::タグ ${TAG} は既に ${TAG_SHA} に存在します。このままmainへマージすると deploy.yml のタグ作成が失敗し、本番デプロイが止まります。先に ${VERSION_FILE} のバージョンを上げてください（release-develop-to-main.yml がバージョンbump用のPRを作ります）"
+            echo "::error::タグ ${TAG} は既に ${TAG_SHA} に存在します。このままmainへマージすると deploy.yml のタグ作成が失敗し、本番デプロイが止まります。先に ${VERSION_FILE} のバージョンを上げてください（公開はIssueDeckの画面の「公開する」から行うと、版は自動で上がります）"
             exit 1
           fi
 

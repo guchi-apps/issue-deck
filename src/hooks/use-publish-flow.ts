@@ -10,7 +10,7 @@ import type { BumpKind } from "@/lib/semver-bump";
 const ACTIVE_INTERVAL_MS = 10_000;
 const IDLE_INTERVAL_MS = 60_000;
 
-export type PublishFlowAction = "enable" | "disable" | "start" | "cancel" | "confirm" | "answer" | "hotfix";
+export type PublishFlowAction = "start" | "cancel" | "confirm" | "answer" | "hotfix";
 
 /** 公開の外のデプロイ失敗を直すときの指示（#5715） */
 export type PublishHotfixOptions = { text: string | null };
@@ -21,12 +21,9 @@ export type PublishAnswer = { questionId: string; choice: string | null; text: s
 export type PublishStartOptions = { bump: BumpKind | null };
 
 export type PublishFlow = {
-  /** 新方式が有効と分かっているか（旧方式の開始操作を新方式の案内へ置き換える。起動そのものはサーバーも拒む） */
-  hidesLegacy: boolean;
-  /**
-   * 切り替え判定の取得状態（#5774）。`ready`以外は新旧のどちらか分からないので、旧方式の操作も
-   * 出さない。対象外のリポジトリは取得せず`ready`
-   */
+  /** 公開画面で公開するリポジトリか。falseは対象外（設定の反映リポジトリなど。人がmainへマージする） */
+  supported: boolean;
+  /** 公開の状態の取得状態（#5774）。`ready`以外は公開の操作を出さない。対象外のリポジトリは取得せず`ready` */
   loadState: "loading" | "failed" | "ready";
   /** 判定の取得に失敗したときの取り直し */
   retry: () => void;
@@ -146,7 +143,7 @@ export async function startPublications(
   return failures;
 }
 
-/** 新方式の公開フロー（#5713）の状態と操作。対象外のリポジトリでは何も取得しない */
+/** 公開フロー（#5713）の状態と操作。対象外のリポジトリでは何も取得しない */
 export function usePublishFlow(repositoryFullName: string, enabled = true): PublishFlow {
   const supported = enabled && supportsPublishFlow(repositoryFullName);
   // 購読関数は同じものを渡す（描画のたびに変わると購読し直し、そのたびに取り直しが走る）
@@ -195,5 +192,5 @@ export function usePublishFlow(repositoryFullName: string, enabled = true): Publ
   );
 
   const loadState = !supported || view !== null ? "ready" : failed ? "failed" : "loading";
-  return { hidesLegacy: view?.enabled === true, loadState, retry, view, busy, error, run };
+  return { supported, loadState, retry, view, busy, error, run };
 }

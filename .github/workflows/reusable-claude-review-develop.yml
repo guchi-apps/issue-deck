@@ -62,7 +62,8 @@ name: Reusable Claude Code Review (develop向けPR)
 #   claude-reviewの両方をneedsに持つ唯一のジョブで、「CIの完了とレビューの完了の両方が
 #   終わってからラベルが付く」ことを構造として保証できるのはここだけ
 # - auto-merge-fallback: auto-mergeが失敗した場合にのみ走る。claude-review-fallback
-#   と同様に、確実にPRへ失敗を通知し、対応Issueに00.check-userを付与する(#238)
+#   と同様に、確実にPRへ失敗を通知し、対応Issueに00.check-userを付与する(#238)。
+#   ここで付けた00.check-userは、次の実行で保留が無くCIも成功していればauto-mergeが外す
 #
 # **判定とレビューはCIと並行して走る(#2066)。** ジョブの依存は
 # identify-issue -> {wait-for-ci | risk-check -> claude-review} -> auto-merge で、
@@ -1177,6 +1178,8 @@ jobs:
       pull-requests: write
       # 両判定の結果(00.check-user・理由コメント)をここで反映するため(#1406・#2136)
       issues: write
+      # 予約失敗の確認待ちを外す前に、今のHEADのCIが成功しているかを読むため
+      actions: read
     steps:
       - name: GitHub Appのインストールトークンを発行する
         # 期限切れが単一障害点になるsecrets.WORKFLOW_PATを、1時間で失効するインストールトークンへ
@@ -1631,7 +1634,7 @@ jobs:
       # 「このPRが何をもって検証されたのか」をPR本文に残す(#2448)。レビューの判定はこれまで
       # PRコメントの散文にしか残らず、develop→mainのリリースPRを前にしたときに
       # 「中身がどこまで検証されたのか」を読む場所が無かった。ここで書いた節を
-      # reusable-release-develop-to-main.ymlが対象issueぶん集めてリリースPRの表にする。
+      # issue-deckの画面がこの節を読んで検証結果を出す。
       #
       # - **追記ではなく置き換え。** 開始・終了マーカーの間を落としてから足すので、
       #   同じPRへ何度pushしても節は1つのままになる
@@ -1859,6 +1862,68 @@ jobs:
       # develop-pr-mergedジョブが発火しないことがある(Issue #112)。GITHUB_TOKEN以外の
       # トークン（GitHub Appのインストールトークン。未登録時はWORKFLOW_PAT）で有効化する
       # ことでこの制約を回避する。
+      # 前回の実行で自動マージの予約に失敗し、auto-merge-fallbackが対応Issueへ付けた00.check-userが
+      # 残っていると、原因(コンフリクトなど)が解消しても下のステップが必ずスキップし、PRが
+      # 開いたまま残る。ここまでの判定で保留が無いときに、その確認待ちだけを外す。
+      #
+      # **別の理由の確認待ちは外さない。** 次のすべてを満たすときに限る。
+      # - auto-merge-fallbackがこのPRについて残した印がある(印は、fallback自身が00.check-userを
+      #   新しく付けたときだけ残す。先に別の理由で付いていたものには残らない)
+      # - 最後に00.check-userを付けたのがgithub-actions[bot]で、印より後に付け直されていない
+      # - 理由ラベルが01.check-mergeだけ(後から別の理由で止まると、理由ラベルが替わる)
+      # - 今のHEADのCIが成功している(wait-for-ciはCIの失敗でも先へ進むため、ここで確かめる)
+      #
+      # 外せなくても確認待ちが残るだけなので、ジョブは落とさない
+      - name: 予約失敗で付けた確認待ちを外す
+        if: >-
+          inputs.enable-auto-merge
+          && needs.identify-issue.outputs.number != ''
+          && steps.hold.outputs.blocked != 'true'
+          && steps.hold.outputs.waiting != 'true'
+          && steps.hold.outputs.handoff != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ needs.identify-issue.outputs.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          LABELS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')"
+          if ! grep -qx "00.check-user" <<<"$LABELS"; then
+            echo "00.check-userは付いていません。"
+            exit 0
+          fi
+          if [ "$(grep -E '^01\.check-' <<<"$LABELS" || true)" != "01.check-merge" ]; then
+            echo "マージ待ち以外の理由が付いているため、00.check-userを残します。"
+            exit 0
+          fi
+
+          LAST_LABELED="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/events" \
+            --jq '.[] | select(.event == "labeled" and .label.name == "00.check-user") | "\(.created_at) \(.actor.login)"' \
+            | tail -n 1)"
+          read -r LABELED_AT LABELED_BY <<<"$LAST_LABELED"
+          # 印は書き込み元が確かなgithub-actions[bot]のコメントだけから読む(外部ユーザーも書けるため)
+          MARKED_AT="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-auto-merge-failed pr='"${PR_NUMBER}"' -->")) | .created_at' \
+            | tail -n 1)"
+          if [ "$LABELED_BY" != "github-actions[bot]" ] || [ -z "$MARKED_AT" ] || [[ "$MARKED_AT" < "$LABELED_AT" ]]; then
+            echo "自動マージの予約失敗で付いたものと確かめられないため、00.check-userを残します。"
+            exit 0
+          fi
+
+          CI_CONCLUSION="$(gh api "repos/${GH_REPO}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request" \
+            --jq '[.workflow_runs[] | select(.name == "CI")][0].conclusion // ""')"
+          if [ "$CI_CONCLUSION" != "success" ]; then
+            echo "CIが成功していないため(${CI_CONCLUSION:-結果なし})、00.check-userを残します。"
+            exit 0
+          fi
+
+          echo "前回の予約失敗で付けた00.check-userを外し、自動マージをやり直します。"
+          gh issue edit "$ISSUE_NUMBER" --remove-label "00.check-user" --remove-label "01.check-merge"
+
       # enable-auto-merge: false(main直行)でもこのジョブは走らせる。判定の反映と
       # 「検証結果をPR本文へ記録する」ステップがこのジョブにあり、止めると画面が
       # 「コード 未実施」と表示してしまうため(#5362)。マージの予約だけをここで止める
@@ -1983,6 +2048,9 @@ jobs:
             # 付与・除去の前にリポジトリのラベル一覧と突き合わせる(#975)。理由ラベル(#1490)は常に1枚
             # なので、定義済みの他の理由ラベルは同じ呼び出しで外す。
             DEFINED_LABELS="$(gh label list --json name --jq '.[].name' --limit 200)"
+            # 先に別の理由で確認待ちだったかを、付ける前に見る。読めなければ「付いていた」に倒す
+            # (下の印を残さず、確認待ちが自動で外れないようにする)
+            CURRENT_LABELS="$(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name' || echo "00.check-user")"
             LABEL_ARGS=()
             for name in "00.check-user" "$REASON_LABEL"; do
               if grep -qx "$name" <<<"$DEFINED_LABELS"; then
@@ -2011,5 +2079,9 @@ jobs:
             fi
             COMMENT_BODY="$COMMENT_BODY"$'\n\n'"実行ログ: ${RUN_URL}"
             COMMENT_BODY="$COMMENT_BODY"$'\n\n<!-- issue-deck-source:claude-review-develop -->'
+            # 次の実行が「この失敗で付けた確認待ち」だけを見分けて外すための印
+            if ! grep -qx "00.check-user" <<<"$CURRENT_LABELS"; then
+              COMMENT_BODY="$COMMENT_BODY"$'\n'"<!-- issue-deck-auto-merge-failed pr=${PR_NUMBER} -->"
+            fi
             gh issue comment "$ISSUE_NUMBER" --body "$COMMENT_BODY"
           fi

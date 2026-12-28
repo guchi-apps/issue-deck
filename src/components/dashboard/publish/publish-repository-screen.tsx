@@ -573,17 +573,20 @@ function StartPublicationButton({
   productionVersion,
   pendingCount,
   variant,
+  blocked,
 }: {
   flow: PublishFlow;
   repositoryFullName: string;
   productionVersion: string | null;
   pendingCount: number;
   variant: "default" | "outline";
+  /** 版上げの準備が足りない（理由はボタンの上に出す） */
+  blocked: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button size="sm" variant={variant} disabled={flow.busy} onClick={() => setOpen(true)}>
+      <Button size="sm" variant={variant} disabled={flow.busy || blocked} onClick={() => setOpen(true)}>
         <Rocket className="size-3.5" aria-hidden />
         公開する
       </Button>
@@ -660,11 +663,8 @@ function LastPublication({
 }
 
 /**
- * 新方式の公開フロー（#5713・#5715）のリポジトリごとの1画面。公開前・進行中・あなたの番・完了を
+ * 公開フロー（#5713・#5715）のリポジトリごとの1画面。公開前・進行中・あなたの番・完了を
  * 同じ場所に出す（PC・スマホで同じ構成。#5712「画面」）。調査用の記録は「詳細」に畳む。
- *
- * 新方式に切り替えていないリポジトリでは切り替えのボタンだけを出し、従来のブランチ画面の節は
- * 呼び出し側がそのまま出す。
  */
 /**
  * 自動公開の判定によるPRの公開の扱い（#6252）。「公開を進める」は件数を待たずに自動公開を始められるPR、
@@ -731,19 +731,19 @@ export function PublishRepositoryScreen({
   className?: string;
 }) {
   const view = flow.view;
-  // 新旧の判定が取れるまでは、どちらの操作も出さない（#5774）
+  // 状態が取れるまでは公開の操作を出さない（#5774）
   if (flow.loadState === "loading") {
     return (
       <p className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", className)} role="status" data-testid="publish-flow-loading">
         <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
-        公開方式を読み込み中...
+        公開の状態を読み込み中...
       </p>
     );
   }
   if (flow.loadState === "failed") {
     return (
       <div className={cn("flex flex-wrap items-center gap-2 text-xs", className)} data-testid="publish-flow-failed">
-        <p role="alert" className="text-destructive">公開方式を取得できませんでした。確認できるまで公開の操作は出しません。</p>
+        <p role="alert" className="text-destructive">公開の状態を取得できませんでした。確認できるまで公開の操作は出しません。</p>
         <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={flow.retry}>
           もう一度取得
         </Button>
@@ -751,30 +751,6 @@ export function PublishRepositoryScreen({
     );
   }
   if (!view?.available) return null;
-
-  if (!view.enabled) {
-    return (
-      <div className={cn("flex flex-wrap items-center gap-2 text-xs text-muted-foreground", className)}>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 text-xs"
-          disabled={flow.busy}
-          onClick={() => {
-            if (
-              window.confirm(
-                "このリポジトリのリリースを新方式（「公開する」の1回で本番反映）へ切り替えますか？旧方式の開始操作は使えなくなります。いつでも戻せます。",
-              )
-            )
-              void flow.run("enable");
-          }}
-        >
-          新方式の公開フローに切り替える
-        </Button>
-        {flow.error && <p role="alert" className="text-destructive">{flow.error}</p>}
-      </div>
-    );
-  }
 
   const publication = view.publication;
   const active = publication?.status === "running" || publication?.status === "your_turn";
@@ -849,6 +825,11 @@ export function PublishRepositoryScreen({
                   />
                 ))}
               </ul>
+              {view.blocked && (
+                <p role="alert" className="rounded-md bg-amber-50 p-2 break-words text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                  {view.blocked}
+                </p>
+              )}
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <StartPublicationButton
                   flow={flow}
@@ -857,6 +838,7 @@ export function PublishRepositoryScreen({
                   pendingCount={pendingCount}
                   // デプロイ失敗の間は、直す操作を主操作にする
                   variant={deployFailure ? "outline" : "default"}
+                  blocked={Boolean(view.blocked)}
                 />
               </div>
             </>
@@ -866,19 +848,6 @@ export function PublishRepositoryScreen({
 
       {flow.error && <p role="alert" className="text-destructive">{flow.error}</p>}
 
-      <JourneyMoreActions count={active ? 0 : 1}>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 text-xs text-muted-foreground"
-          disabled={flow.busy}
-          onClick={() => {
-            if (window.confirm("旧方式のリリースへ戻しますか？")) void flow.run("disable");
-          }}
-        >
-          旧方式へ戻す
-        </Button>
-      </JourneyMoreActions>
     </section>
   );
 }

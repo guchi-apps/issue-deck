@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { publishScreenHref } from "@/lib/publish-flow/branch";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MobileRepoIssuesScreen } from "@/components/dashboard/mobile/mobile-repo-issues-screen";
@@ -11,21 +12,7 @@ vi.mock("@/components/dashboard/issue-list", () => ({
   IssueList: () => <div data-testid="issue-list" />,
 }));
 
-// リリースボタンの状態はGitHub APIを叩くため、この画面の件数表示とは切り離す
-vi.mock("@/hooks/use-release-status", () => ({
-  useReleaseStatus: () => ({
-    data: null,
-    isLoading: false,
-    error: null,
-    triggerRelease: vi.fn(),
-    isTriggering: false,
-  }),
-}));
-
-// ヘッダーの構成だけを確かめるので、シートとメーターは中身を差し替える
-vi.mock("@/components/dashboard/mobile/mobile-release-sheet", () => ({
-  MobileReleaseSheet: ({ open }: { open: boolean }) => (open ? <div data-testid="release-sheet" /> : null),
-}));
+// ヘッダーの構成だけを確かめるので、メーターは中身を差し替える
 vi.mock("@/components/dashboard/claude-usage-gauge", () => ({
   ClaudeUsageGauge: () => <div data-testid="usage-gauge" />,
 }));
@@ -125,12 +112,10 @@ describe("MobileRepoIssuesScreen のヘッダー（#6446）", () => {
     cleanup();
   });
 
-  it("使用量メーターを出さず、リポジトリアイコンからリリースシートを開く", () => {
+  it("使用量メーターを出さず、リポジトリアイコンは公開画面へのリンクになる", () => {
     renderScreen([]);
 
     expect(screen.queryByTestId("usage-gauge")).toBeNull();
-    expect(screen.queryByTestId("release-sheet")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "リリース（状況を読み込み中）" }));
-    expect(screen.getByTestId("release-sheet")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "公開" }).getAttribute("href")).toBe(publishScreenHref("owner/repo"));
   });
 });

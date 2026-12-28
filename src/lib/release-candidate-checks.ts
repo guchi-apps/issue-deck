@@ -1,7 +1,4 @@
-import { describeSection } from "@/components/dashboard/release-review-sections";
-import { MAC_STATE_DISPLAY } from "@/lib/release-mac-display";
-import type { ReleaseMacSection } from "@/lib/release-mac-verification";
-import type { ReleaseVerificationSection, ReleaseVerificationSummary } from "@/lib/release-verification-summary";
+import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 /**
  * 6項目のうち、リリース候補の共通結果（全体レビュー・統合検証・iOS検証。#4366）の対象解決と表示内容。
@@ -20,12 +17,6 @@ export type ReleaseCandidate = {
   pullRequestNumbers: number[];
   verification: ReleaseVerificationSummary;
 };
-
-/** `GET /api/repositories/release/candidates`の取得状態 */
-export type ReleaseCandidatesSource =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "loaded"; candidates: ReleaseCandidate[] };
 
 export type ReleaseCheckTone = "ok" | "bad" | "warn" | "run" | "muted";
 
@@ -64,60 +55,10 @@ export function describeCandidateTarget(candidate: ReleaseCandidate): string {
   return `候補PR #${candidate.number}（${candidate.headRef}、コミット ${shortSha(candidate.headSha)}）`;
 }
 
-function fromSection(section: ReleaseVerificationSection, nowMs: number): ReleaseCheckCell {
-  const head = describeSection(section, nowMs);
-  const reason = [head.detail, head.reason].filter((v): v is string => Boolean(v)).join("。") || null;
-  return { mark: head.mark, state: head.label, tone: head.tone, reason };
-}
-
-function fromMac(mac: ReleaseMacSection | undefined): ReleaseCheckCell {
-  // 古いサーバーの応答（`mac`が無い）は記録なし（未実施）として扱い、成功には倒さない
-  const resolved = mac ?? { state: "not_recorded" as const, reason: "iOS検証の記録がありません" };
-  return { ...MAC_STATE_DISPLAY[resolved.state], reason: resolved.reason };
-}
-
 const LOADING: ReleaseCheckCell = { mark: "◷", state: "取得中", tone: "muted", reason: null };
 
 /**
- * 候補の共通結果3項目を決める。
- * @param selectedNumber 複数候補のうち選んだ候補PR番号。無い・該当しなければ最新の候補
+ * 個別PRでは使わない共通結果の置き場（`buildMergeChecks`の入力を満たすだけで、描画には使わない）。
+ * リリース候補（`release-main/*`・`release-rc/*`）の共通結果は旧方式と一緒に無くなった（#6536）
  */
-export function buildReleaseCheckCells(input: {
-  source: ReleaseCandidatesSource;
-  pullRequestNumber: number;
-  selectedNumber?: number | null;
-  nowMs: number;
-}): ReleaseCheckCells {
-  const { source } = input;
-  if (source.status === "loading") {
-    return { all: LOADING, integration: LOADING, mac: LOADING, candidate: null, choices: [] };
-  }
-  if (source.status === "error") {
-    const cell: ReleaseCheckCell = {
-      mark: "？",
-      state: "取得不可",
-      tone: "warn",
-      reason: `${source.message}。成功とは扱いません`,
-    };
-    return { all: cell, integration: cell, mac: cell, candidate: null, choices: [] };
-  }
-  const choices = candidatesForPullRequest(source.candidates, input.pullRequestNumber);
-  if (choices.length === 0) {
-    const cell: ReleaseCheckCell = {
-      mark: "–",
-      state: "リリース未作成",
-      tone: "muted",
-      reason: "この変更を含むリリース候補がまだありません。候補ができると、その結果をここに出します",
-    };
-    return { all: cell, integration: cell, mac: cell, candidate: null, choices };
-  }
-  const candidate = choices.find((c) => c.number === input.selectedNumber) ?? choices[0];
-  const { verification } = candidate;
-  return {
-    all: fromSection(verification.aiReview, input.nowMs),
-    integration: fromSection(verification.integration, input.nowMs),
-    mac: fromMac(verification.mac),
-    candidate,
-    choices,
-  };
-}
+export const NO_RELEASE_CELLS: ReleaseCheckCells = { all: LOADING, integration: LOADING, mac: LOADING, candidate: null, choices: [] };
