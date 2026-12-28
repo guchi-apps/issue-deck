@@ -15,6 +15,7 @@ import {
   fetchRecentClosedPullRequestsForBase,
   fetchReleaseCallerText,
 } from "@/lib/github/release-api";
+import { REVIEW_WORKFLOW_FILE } from "@/lib/pull-request-review-rerun";
 import {
   CI_UNKNOWN_REASON,
   decideDevelopSync,
@@ -53,19 +54,39 @@ const createFailures = new Map<string, { mainSha: string; message: string }>();
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
 
-async function findOpenSyncPullRequest(ctx: Context): Promise<DevelopSyncPullRequest | null> {
+/**
+ * 同期PRに自動レビューのワークフローが掛からないリポジトリか（#6554）。check-runが無いだけでは
+ * まだ現れていない場合と区別できないので、ファイルの有無で見る。PRのワークフローはbaseとheadの
+ * マージ結果から動くため両方を確かめる。**確かめられなければfalse**（レビューを待つ側へ倒す）
+ */
+async function lacksReviewWorkflow(ctx: Context, refs: string[]): Promise<boolean> {
+  try {
+    const texts = await Promise.all(refs.map((ref) => fetchFileTextAtRef(ctx.owner, ctx.repo, `.github/workflows/${REVIEW_WORKFLOW_FILE}`, ref, ctx.token)));
+    return texts.every((text) => text === null);
+  } catch (error) {
+    console.error("[release-develop-sync] レビュー用ワークフローの有無を確認できませんでした", fullNameOf(ctx), error);
+    return false;
+  }
+}
+
+async function findOpenSyncPullRequest(ctx: Context, developSha: string): Promise<DevelopSyncPullRequest | null> {
   const open = await fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "develop", ctx.token);
   // 専用ブランチの同期PRを優先し、無ければ#4641以前のhead=mainの同期PRを使う
   const pr = open.find((p) => p.head.ref !== "main" && isDevelopSyncHeadRef(p.head.ref)) ?? open.find((p) => p.head.ref === "main") ?? null;
   if (!pr) return null;
   const ci = await fetchPullRequestCiState(ctx.owner, ctx.repo, pr.number, ctx.token).catch(() => null);
   const judgement = ci?.mergeJudgement;
+  // 判定が出揃い（settled）、Claudeのレビューが実行済み・または不要（skipped）か、
+  // レビュー用ワークフローが無く判定が現れようがない（#6554）ときだけ
+  const reviewSettled =
+    judgement?.state === "settled"
+      ? judgement.aiReview.state === "passed" || judgement.aiReview.state === "skipped"
+      : judgement?.state === "unknown" && (await lacksReviewWorkflow(ctx, [developSha, pr.head.sha]));
   return {
     headSha: pr.head.sha,
     body: pr.body ?? null,
     labels: ((pr as { labels?: { name?: string }[] }).labels ?? []).map((l) => l.name ?? ""),
-    // 判定が出揃い（settled）、Claudeのレビューが実行済み・または不要（skipped）のときだけ
-    reviewSettled: judgement?.state === "settled" && (judgement.aiReview.state === "passed" || judgement.aiReview.state === "skipped"),
+    reviewSettled,
     nodeId: pr.node_id,
     autoMergeEnabled: pr.auto_merge != null,
     autoMergeEnabledByBot: pr.auto_merge?.enabled_by?.type === "Bot",
@@ -182,7 +203,7 @@ export async function observeDevelopSync(ctx: Context): Promise<DevelopSyncObser
   try {
     const squashCoveredBy = await findSquashCoveredSync(ctx, mainSha);
     if (squashCoveredBy !== null) return { ...observed, squashCoveredBy };
-    const openPullRequest = await findOpenSyncPullRequest(ctx);
+    const openPullRequest = await findOpenSyncPullRequest(ctx, developSha);
     if (
       openPullRequest?.headSha &&
       openPullRequest.headRef.startsWith(DEVELOP_SYNC_BRANCH_PREFIX) &&

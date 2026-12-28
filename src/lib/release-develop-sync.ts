@@ -52,7 +52,7 @@ export type DevelopSyncPullRequest = {
   /** PR本文。自動レビューの判定（`## 検証結果`）を読む */
   body?: string | null;
   labels?: string[];
-  /** 自動レビュー（`claude-review-develop.yml`）の判定が出揃い、レビューが実行済み・または不要で終わっているか */
+  /** 自動レビュー（`claude-review-develop.yml`）の判定が出揃い、レビューが実行済み・または不要で終わっているか。ワークフローが無いリポジトリはtrue（#6554） */
   reviewSettled?: boolean;
   /** GraphQLのNode ID。Auto-mergeの有効化・解除に使う（#5146） */
   nodeId?: string;
