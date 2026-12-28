@@ -172,9 +172,9 @@ describe("findEphemeralRangeLocalPortBands", () => {
 });
 
 describe("countRemainingLocalPortBases", () => {
-  it("実物の対応表の残り枠は飛び地の合計（64000）", () => {
+  it("実物の対応表の残り枠は0（最後の64000をkasaneが使った）", () => {
     const conf = readFileSync(join(process.cwd(), LOCAL_PORT_BAND_CONF_PATH), "utf8");
-    expect(countRemainingLocalPortBases(parseLocalPortBands(conf))).toBe(1);
+    expect(countRemainingLocalPortBases(parseLocalPortBands(conf))).toBe(0);
   });
 
   it("配れる帯が無ければ0", () => {
