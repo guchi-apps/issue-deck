@@ -666,7 +666,7 @@ issue-deckのIssue詳細は、マージ待ちのときこのコメントを読�
 | --- | --- |
 | `reusable-claude-review-develop.yml`の`auto-merge` | 一次判定（パスパターン）に該当した |
 | 同`claude-review-fallback` | 自動レビューが実行できなかった |
-| 同`auto-merge-fallback` | 自動マージの有効化に失敗した |
+| 同`auto-merge-fallback` | 自動マージの有効化に失敗した（ここで付いた確認待ちは、次の実行で保留が無くCIも成功していれば`auto-merge`が外す） |
 | 無人実行のレビュー（`.github/prompts/review-develop.md`） | 二次判定（意味的）で該当した |
 | ローカルのレビュー・統合セッション（`scripts/prompts/review-agent.md`） | 同上 |
 
