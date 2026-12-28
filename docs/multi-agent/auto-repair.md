@@ -813,9 +813,18 @@ kurashio・yoteiflowの`ios-testflight.yml`が失敗したまま止まったと�
   `claude-issue-dispatch.yml`を、`claude-pr-repair.yml`は`claude-issue-dispatch.yml`と
   `release-develop-to-main.yml`を、`deploy-retry.yml`は`claude-issue-dispatch.yml`と
   `deploy.yml`を**すべて**持つリポジトリが対象。
+- **写し元が1つも無いリポジトリは「初回設定が必要」と表示し、導入Issueを作る**（#6578）。
+  写し元は`REPAIR_WORKFLOW_SOURCES`（旧Issue callerか修復系callerのどれか）で、無いと参照タグも
+  `with:`も決められず配れない。以前は一覧に出ないだけで、気付けなかった。判定は
+  `needsInitialSetup`（共有ワークフローを参照していて、デフォルトが`develop`で、意図して入れて
+  いない`code-review-excluded-repos.ts`の一覧に無いもの）。起票は1回に1リポジトリで、同じ
+  タイトルのopenなIssueがあれば作らない。**使い分け**: 機械的に決まる追加・更新は画面から配り、
+  `with:`の値などリポジトリごとの判断が要る初回導入はIssueにする。
+  新規アプリには立ち上げの雛形が最初から置く（[../new-app-launch.md](../new-app-launch.md)）。
 - **`claude-issue-dispatch.yml`はどのcallerの`requires`にも入っている**（#2303）。下の配布
   スクリプトが参照タグと`with:`の値をそのcallerから写すため、無ければ`fail`で落ちて1つも
-  配れないからで、不足として挙げるとボタンを押した時点で必ず失敗する。参照タグの配布が
+  配れないからで、不足として挙げるとボタンを押した時点で必ず失敗する（#6578以降、
+  写し元は上の`REPAIR_WORKFLOW_SOURCES`のどれかでよい）。参照タグの配布が
   #2303で`vps`・`subpc`まで対象を広げたことで、実際に起こりうる状態になった（あの2つは
   `release-develop-to-main.yml`・`deploy.yml`を持つ）。**条件は`REPAIR_WORKFLOW_SPECS`の
   `requires`にだけ書き、関数側に特例を足さない**——同じ`requires`をPR詳細の文言

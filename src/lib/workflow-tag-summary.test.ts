@@ -14,6 +14,8 @@ function status(fullName: string, overrides: Partial<WorkflowTagStatus> = {}): W
     missingRepairWorkflows: [],
     brokenRepairWorkflows: [],
     repairPullRequest: null,
+    needsInitialSetup: false,
+    initialSetupIssue: null,
     outdatedSharedFiles: [],
     customizedSharedFiles: [],
     sharedFilePullRequest: null,

@@ -27,6 +27,7 @@ import {
   type WorkflowTagRef,
   type WorkflowTagStatus,
 } from "@/lib/workflow-tags";
+import { findInitialSetupIssue } from "@/lib/workflow-initial-setup";
 
 /**
  * 各リポジトリが参照している共有ワークフローのタグを集めて、issue-deck 側の最新タグと
@@ -129,6 +130,7 @@ type RepositoryEntry =
   | ({
       object: { entries?: TreeEntry[] | null } | null;
       pullRequests?: { nodes?: (OpenPullRequest | null)[] | null } | null;
+      issues?: { nodes?: (OpenPullRequest | null)[] | null } | null;
       isArchived?: boolean | null;
     } & Record<string, unknown>)
   | null;
@@ -157,6 +159,8 @@ type RepositoryRefs = {
    */
   sharedFiles: Record<string, string | null>;
   pullRequests: OpenPullRequest[];
+  /** openなIssue（新しい順の一部）。初回設定の導入Issueが有るかの表示に使う（#6578） */
+  issues: OpenPullRequest[];
   /** GitHub上でいまアーカイブ済みか（#5884） */
   archived: boolean;
   /** GraphQLの応答にリポジトリ自体が無かった（読めなかった）。ワークフローが無いだけなら偽 */
@@ -175,6 +179,8 @@ function sharedFileAlias(fileIndex: number): string {
  * フリートのリポジトリで同時に開いているPRはせいぜい数件のため、この数で足りる。
  */
 const OPEN_PULL_REQUESTS_PER_REPOSITORY = 30;
+/** 導入Issueを探す件数。作成時は全件を引き直すので、ここで漏れても二重にはならない */
+const OPEN_ISSUES_PER_REPOSITORY = 50;
 
 /**
  * issue-deck のタグ一覧から最新の `workflows/vN` を取る。
@@ -549,6 +555,9 @@ ${SHARED_FILE_SPECS.map(
     pullRequests(states: OPEN, first: ${OPEN_PULL_REQUESTS_PER_REPOSITORY}, orderBy: { field: CREATED_AT, direction: DESC }) {
       nodes { number title url }
     }
+    issues(states: OPEN, first: ${OPEN_ISSUES_PER_REPOSITORY}, orderBy: { field: CREATED_AT, direction: DESC }) {
+      nodes { number title url }
+    }
   }`,
     )
     .join("\n");
@@ -605,6 +614,9 @@ ${SHARED_FILE_SPECS.map(
       callerContents,
       sharedFiles,
       pullRequests,
+      issues: (repository?.issues?.nodes ?? []).filter(
+        (node): node is OpenPullRequest => node !== null,
+      ),
       archived: repository?.isArchived === true,
       unverified: repository == null,
     });
@@ -770,6 +782,8 @@ export async function collectWorkflowTags(userId: string): Promise<WorkflowTagOv
           files: result.files,
           contents: result.callerContents,
           pullRequest: findRepairWorkflowPullRequest(result.pullRequests),
+          defaultBranch: repository.defaultBranch,
+          initialSetupIssue: findInitialSetupIssue(result.issues),
         },
         {
           source: sharedFileSources,

@@ -10,7 +10,9 @@
  * ここは文字列解析と比較だけを持つ。
  */
 
+import { isCodeReviewExcludedRepository } from "@/lib/code-review-excluded-repos";
 import { supportsPublishFlow } from "@/lib/publish-flow/branch";
+import type { InitialSetupIssue } from "@/lib/workflow-initial-setup";
 
 /** caller が参照している共有ワークフローのタグ（1ファイルぶん） */
 export type WorkflowTagRef = {
@@ -105,6 +107,10 @@ export type WorkflowTagStatus = {
    * PRがマージされた後なので、それまでは「不足」と判定されたままになる。
    */
   repairPullRequest: WorkflowTagPullRequest | null;
+  /** 写し元が無く配れないため、初回設定が必要か（#6578。判定は`needsInitialSetup`） */
+  needsInitialSetup: boolean;
+  /** 初回設定の導入Issueのうち、まだopenのもの。無ければ`null` */
+  initialSetupIssue: InitialSetupIssue | null;
   /**
    * 内容が配布元（issue-deckの`main`）と違う配布物のパス（#2240）。**配布先に置かれて
    * いないものは含めない**（判定は`compareSharedFiles`）。空なら最新。
@@ -151,6 +157,10 @@ export function evaluateWorkflowTags(
      */
     contents?: Record<string, string>;
     pullRequest?: WorkflowTagPullRequest | null;
+    /** デフォルトブランチ。初回設定の判定に使う */
+    defaultBranch?: string;
+    /** openな導入Issue */
+    initialSetupIssue?: InitialSetupIssue | null;
   } = {},
   /**
    * ワークフロー以外の配布物の状況（#2240）。参照タグ・callerの不足とは独立した軸のため、
@@ -191,6 +201,8 @@ export function evaluateWorkflowTags(
     missingRepairWorkflows: missingRepairWorkflows(fullName, repair.files ?? [], refs),
     brokenRepairWorkflows: brokenRepairWorkflows(repair.contents ?? {}),
     repairPullRequest: repair.pullRequest ?? null,
+    needsInitialSetup: needsInitialSetup(fullName, repair.defaultBranch, repair.files ?? [], refs),
+    initialSetupIssue: repair.initialSetupIssue ?? null,
     outdatedSharedFiles: shared.outdated,
     customizedSharedFiles: shared.customized,
     sharedFilePullRequest: sharedFiles.pullRequest ?? null,
@@ -478,6 +490,24 @@ export function missingRepairWorkflows(
       spec.requires.every((required) => repairWorkflowRequirementAlternatives(required).some((file) => present.has(file))) &&
       !present.has(spec.file),
   ).map((spec) => spec.file);
+}
+
+/**
+ * 写し元になる修復callerが1つも無く、画面から配れないリポジトリか（#6578）。
+ *
+ * 出すのは**フリートに加わっている（共有ワークフローを参照している）developのリポジトリ**だけ。
+ * インフラ設定・共有知識などは、意図して入れていないので出さない。
+ */
+export function needsInitialSetup(
+  fullName: string,
+  defaultBranch: string | undefined,
+  files: string[],
+  refs: readonly WorkflowTagRef[],
+): boolean {
+  if (defaultBranch !== "develop" || refs.length === 0) return false;
+  if (isCodeReviewExcludedRepository(fullName)) return false;
+  const present = new Set(files);
+  return !REPAIR_WORKFLOW_SOURCES.some((file) => present.has(file));
 }
 
 /**

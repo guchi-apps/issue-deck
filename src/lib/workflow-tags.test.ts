@@ -16,6 +16,7 @@ import {
   findWorkflowTagPullRequest,
   isPropagationRunning,
   latestWorkflowTag,
+  needsInitialSetup,
   parseWorkflowTagVersion,
   missingRepairWorkflows,
   propagationTargets,
@@ -233,6 +234,8 @@ describe("propagationTargets / workflowTagGroup", () => {
     missingRepairWorkflows: [],
     brokenRepairWorkflows: [],
     repairPullRequest: null,
+    needsInitialSetup: false,
+    initialSetupIssue: null,
     outdatedSharedFiles: [],
     customizedSharedFiles: [],
     sharedFilePullRequest: null,
@@ -494,6 +497,8 @@ describe("repairPropagationTargets", () => {
     missingRepairWorkflows: [],
     brokenRepairWorkflows: [],
     repairPullRequest: null,
+    needsInitialSetup: false,
+    initialSetupIssue: null,
     outdatedSharedFiles: [],
     customizedSharedFiles: [],
     sharedFilePullRequest: null,
@@ -736,6 +741,8 @@ describe("sharedFilePropagationTargets", () => {
     missingRepairWorkflows: [],
     brokenRepairWorkflows: [],
     repairPullRequest: null,
+    needsInitialSetup: false,
+    initialSetupIssue: null,
     outdatedSharedFiles: [],
     customizedSharedFiles: [],
     sharedFilePullRequest: null,
@@ -840,4 +847,26 @@ it("Issue実装callerの削除後も残る修復callerから不足分を配れ�
   expect(missing).toContain("claude-conflict-resolve.yml");
   expect(missing).toContain("claude-pr-repair.yml");
   expect(missing).not.toContain("claude-ci-fix.yml");
+});
+
+describe("needsInitialSetup（#6578）", () => {
+  const refs = [{ file: "issue-labels.yml", uses: "workflows/v60", promptsRef: null }];
+  const files = ["issue-labels.yml", "ci.yml"];
+
+  it("共有ワークフローを参照し、写し元のcallerが無いdevelopのリポジトリは対象", () => {
+    expect(needsInitialSetup("guchi-apps/sample", "develop", files, refs)).toBe(true);
+  });
+
+  it("写し元が1つでもあれば対象外", () => {
+    expect(needsInitialSetup("guchi-apps/sample", "develop", [...files, "claude-ci-fix.yml"], refs)).toBe(false);
+  });
+
+  it.each(["guchi-apps/vps", "guchi-apps/subpc", "guchi-apps/docs"])("意図して入れていない%sは出さない", (name) => {
+    expect(needsInitialSetup(name, "develop", files, refs)).toBe(false);
+  });
+
+  it("developが無いリポジトリ・共有ワークフローを参照していないリポジトリは出さない", () => {
+    expect(needsInitialSetup("guchi-apps/sample", "main", files, refs)).toBe(false);
+    expect(needsInitialSetup("guchi-apps/sample", "develop", files, [])).toBe(false);
+  });
 });

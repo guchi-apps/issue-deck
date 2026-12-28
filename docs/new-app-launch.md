@@ -395,10 +395,21 @@ callerを置いてしまえば、初期化Issueも最初から無人実行で回
 `version-file`・`bump-command`をそれに向ける。公開は画面の「公開する」だけで、初回公開も同じ
 （[publish-flow-rollout.md](publish-flow-rollout.md)）。
 
-雛形に含めないものは3つ。**アプリ本体の雛形**（`create-next-app`が作るもの。空の
+**自動マージ判定と修復系のcallerも置く**（#6578。マルチエージェント運用に対応させ、参照タグを
+読めたときだけ）。以前は「画面から配る」前提で外していたが、写し元の修復callerが1つも無い新規
+リポジトリは画面から配れず、自動マージされないまま残った。
+
+- 中身は写しを作らず、`main`の`.github/templates/callers/`を読んで値を差し込む
+  （[`lib/new-app/scaffold-callers.ts`](../src/lib/new-app/scaffold-callers.ts)）
+- `claude-pr-repair.yml`・`deploy-retry.yml`は`deploy.yml`が要るので、Next.js系とCloudflareだけ。
+  他の構成は`deploy.yml`ができてから画面で配る
+- `develop`を作った後に、作成に使ったユーザーのトークンで`Allow auto-merge`と`develop`の
+  必須チェック（`lint-and-build`）を設定する。失敗したぶんと、`ci.yml`がまだ無い構成の保護は、
+  `warnings`と初期化Issueの手作業（`scripts/setup-develop-auto-merge.sh`）に残す
+
+雛形に含めないものは2つ。**アプリ本体の雛形**（`create-next-app`が作るもの。空の
 ディレクトリを前提にするため、初期化Issueが一時ディレクトリで作って取り込む）、
-**アイコンのPNGとテーマカラーの確定**（#2254）、**自動修復系のcaller**（既存の
-「設定＞フリート運用」から配る経路がある）。
+**アイコンのPNGとテーマカラーの確定**（#2254）。
 
 **サブPCの手作業Issueは残る。** あちらの目的は1Passwordへの値の投入（#2249）で、雛形では
 代われない。ただし初期化Issueの前提ではなくなり、`.github/secrets-manifest.tsv`が作成時点で
