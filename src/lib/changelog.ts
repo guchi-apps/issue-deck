@@ -42,6 +42,14 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.164.2",
+    date: "2026-12-28",
+    changes: [
+      "Issue作成画面のリポジトリ一覧が、画面の下端近くまで広く表示されるようになりました。",
+      "共有トークンが想定外に使われたときの警告は、Discordではなくアプリ内のPush通知で届くようになりました。",
+    ],
+  },
+  {
     version: "8.164.1",
     date: "2026-12-28",
     changes: [
