@@ -9,7 +9,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { CLOSE_REASON_LABELS } from "@/lib/github/issue-close";
+import { CLOSE_REASON_LABEL_NAMES } from "@/lib/github/issue-close";
 import {
   CHECK_USER_LABEL,
   CHECK_USER_REASON_LABELS,
@@ -130,8 +130,8 @@ describe("コードが参照するラベル名は正本にある", () => {
   });
 
   it("クローズ理由と優先度のラベル", () => {
-    for (const reason of CLOSE_REASON_LABELS) {
-      expect(labelNames.has(reason.name), reason.name).toBe(true);
+    for (const name of Object.values(CLOSE_REASON_LABEL_NAMES)) {
+      expect(labelNames.has(name), name).toBe(true);
     }
     expect(labelNames.has(HIGH_PRIORITY_LABEL)).toBe(true);
     expect(labelNames.has(LOW_PRIORITY_LABEL)).toBe(true);

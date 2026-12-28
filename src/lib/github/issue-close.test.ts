@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  CLOSE_REASON_LABELS,
+  CLOSE_CATEGORIES,
+  isAnyCloseReasonLabel,
   isCloseReasonLabelName,
   isLabelClearedOnClose,
 } from "@/lib/github/issue-close";
@@ -24,22 +25,33 @@ describe("isLabelClearedOnClose", () => {
   });
 });
 
-describe("クローズ理由ラベル", () => {
-  it("画面に出す6種はすべて`9x.Close: `始まりで、APIの入力検証を通る", () => {
-    expect(CLOSE_REASON_LABELS).toHaveLength(6);
-    for (const reason of CLOSE_REASON_LABELS) {
-      expect(reason.name).toMatch(/^9\d\.Close: /);
-      expect(isCloseReasonLabelName(reason.name)).toBe(true);
+describe("クローズの分類（#6524）", () => {
+  it("完了は内訳なし、残り2つは`not_planned`で内訳を持つ", () => {
+    expect(CLOSE_CATEGORIES.map((c) => [c.id, c.stateReason, c.reasons.length])).toEqual([
+      ["done", "completed", 0],
+      ["declined", "not_planned", 4],
+      ["elsewhere", "not_planned", 3],
+    ]);
+  });
+
+  it("内訳のラベルは重複せず、APIの入力検証を通る", () => {
+    const names = CLOSE_CATEGORIES.flatMap((c) => c.reasons.map((r) => r.name));
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of names) {
+      expect(name).toMatch(/^9\d\.Close: /);
+      expect(isCloseReasonLabelName(name)).toBe(true);
     }
   });
 
-  it("`96.Close: completed`は`not_planned`のメニューに並べない", () => {
-    expect(CLOSE_REASON_LABELS.map((reason) => reason.name)).not.toContain("96.Close: completed");
+  it("`96.Close: completed`は選択肢に無いが、閉じ直すときに外す対象には含む", () => {
     expect(isCloseReasonLabelName("96.Close: completed")).toBe(false);
+    expect(isAnyCloseReasonLabel("96.Close: completed")).toBe(true);
   });
 
   it("一覧に無いラベル名は受け付けない（任意のラベルを付けさせない）", () => {
-    expect(isCloseReasonLabelName("99.Close: unknown")).toBe(false);
-    expect(isCloseReasonLabelName("11.local")).toBe(false);
+    for (const name of ["99.Close: unknown", "11.local"]) {
+      expect(isCloseReasonLabelName(name)).toBe(false);
+      expect(isAnyCloseReasonLabel(name)).toBe(false);
+    }
   });
 });

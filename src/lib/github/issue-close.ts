@@ -35,7 +35,7 @@ export function isLabelClearedOnClose(name: string): boolean {
 }
 
 /**
- * クローズ理由ラベルの名前（`90.`〜`96.`の`Close: *`）。正本は`.github/labels.json`で、
+ * クローズ理由ラベルの名前（`90.`〜`97.`の`Close: *`）。正本は`.github/labels.json`で、
  * 名前が一致していることは`src/lib/labels-manifest.test.ts`が確かめる（#3237）。
  */
 export const CLOSE_REASON_LABEL_NAMES = {
@@ -46,39 +46,108 @@ export const CLOSE_REASON_LABEL_NAMES = {
   wontfix: "94.Close: wontfix",
   obsolete: "95.Close: obsolete",
   completed: "96.Close: completed",
+  wrongRepository: "97.Close: wrong-repository",
 } as const;
 
-export type CloseReasonLabel = {
+/** クローズの分類。`done`＝完了、`declined`＝対応しない、`elsewhere`＝別で対応 */
+export type CloseCategoryId = "done" | "declined" | "elsewhere";
+
+export type CloseReason = {
   /** GitHub上のラベル名 */
   name: string;
-  /** メニューに出す文言 */
+  /** 画面に出す短い名前（バッジにも使う） */
   label: string;
+  description: string;
+};
+
+export type CloseCategory = {
+  id: CloseCategoryId;
+  label: string;
+  description: string;
+  stateReason: "completed" | "not_planned";
+  /** 内訳。空なら内訳を選ばずにクローズできる */
+  reasons: readonly CloseReason[];
 };
 
 /**
- * 画面の「クローズする」から選べるクローズ理由（#2178）。
+ * 画面の「クローズする」で選ぶ分類と内訳（#6524）。
  *
- * **どれも`state_reason`は`not_planned`で送る。** 理由ラベルは「計画外の内訳」であって、
- * closeの種類そのものではない。GitHubには`duplicate`という`state_reason`もあるが、
- * Prismaの`IssueStateReason`（`COMPLETED`/`NOT_PLANNED`/`REOPENED`）に無いため使わない。
- * このため**`96.Close: completed`（対応完了）は並べない**。完了は「クローズする」ではなく
- * 「完了としてクローズ」の側（`state_reason=completed`）で、ラベルは対応完了を明示したいときに
- * 人がIssue詳細から付ける。
+ * **完了以外の`state_reason`はどれも`not_planned`で送る。** GitHubには`duplicate`もあるが、
+ * Prismaの`IssueStateReason`に無いため使わず、「対応しない」と「別で対応」は理由ラベルで見分ける。
+ * `96.Close: completed`は並べない（完了は`state_reason`だけで分かる）。
  *
- * **並びは「よく使う順」ではなく「判断の軽い順」。** 重複・見送り・不要は起票の重複や優先度・
- * 状況変化の話で済むが、`cannot-reproduce`・`invalid`・`another`は中身を確かめた結果なので
- * 後ろへ置く。
+ * **`another`と`wrongRepository`の境目**: 前者は別のIssue・PRで対応したもの（リポジトリは
+ * 問わない）、後者は起票先のリポジトリを間違えたもの。
  */
-export const CLOSE_REASON_LABELS: readonly CloseReasonLabel[] = [
-  { name: CLOSE_REASON_LABEL_NAMES.duplicate, label: "重複しているとしてクローズ" },
-  { name: CLOSE_REASON_LABEL_NAMES.wontfix, label: "見送りとしてクローズ" },
-  { name: CLOSE_REASON_LABEL_NAMES.obsolete, label: "不要になったとしてクローズ" },
-  { name: CLOSE_REASON_LABEL_NAMES.cannotReproduce, label: "再現できないとしてクローズ" },
-  { name: CLOSE_REASON_LABEL_NAMES.invalid, label: "前提や内容が正しくないとしてクローズ" },
-  { name: CLOSE_REASON_LABEL_NAMES.another, label: "他リポジトリで対応したとしてクローズ" },
+export const CLOSE_CATEGORIES: readonly CloseCategory[] = [
+  {
+    id: "done",
+    label: "完了",
+    description: "やることが終わった",
+    stateReason: "completed",
+    reasons: [],
+  },
+  {
+    id: "declined",
+    label: "対応しない",
+    description: "このIssueは実施しない",
+    stateReason: "not_planned",
+    reasons: [
+      {
+        name: CLOSE_REASON_LABEL_NAMES.obsolete,
+        label: "不要になった",
+        description: "状況や仕様が変わり、必要がなくなった",
+      },
+      {
+        name: CLOSE_REASON_LABEL_NAMES.wontfix,
+        label: "見送る",
+        description: "内容は正しいが、対応しないと決めた",
+      },
+      {
+        name: CLOSE_REASON_LABEL_NAMES.invalid,
+        label: "前提・内容が誤り",
+        description: "書かれている前提や内容が正しくない",
+      },
+      {
+        name: CLOSE_REASON_LABEL_NAMES.cannotReproduce,
+        label: "再現できない",
+        description: "確かめたが、同じ現象が起きない",
+      },
+    ],
+  },
+  {
+    id: "elsewhere",
+    label: "別で対応",
+    description: "対応する場所がこのIssueではない",
+    stateReason: "not_planned",
+    reasons: [
+      {
+        name: CLOSE_REASON_LABEL_NAMES.another,
+        label: "別のIssue・PRで対応",
+        description: "ほかのIssueやPRで実装した・実装する",
+      },
+      {
+        name: CLOSE_REASON_LABEL_NAMES.duplicate,
+        label: "重複している",
+        description: "同じ内容のIssueが既にある",
+      },
+      {
+        name: CLOSE_REASON_LABEL_NAMES.wrongRepository,
+        label: "リポジトリが違う",
+        description: "起票先を間違えた。正しい場所で対応する",
+      },
+    ],
+  },
 ];
 
-/** 画面から受け取った文字列が、扱ってよいクローズ理由ラベルか（APIの入力検証用） */
+/** 画面から受け取った文字列が、付けてよいクローズ理由ラベルか（APIの入力検証用） */
 export function isCloseReasonLabelName(name: string): boolean {
-  return CLOSE_REASON_LABELS.some((reason) => reason.name === name);
+  return CLOSE_CATEGORIES.some((category) =>
+    category.reasons.some((reason) => reason.name === name),
+  );
+}
+
+/** 閉じ直すときに外す対象か。選択肢に無い`96.Close: completed`も含む */
+export function isAnyCloseReasonLabel(name: string): boolean {
+  return Object.values<string>(CLOSE_REASON_LABEL_NAMES).includes(name);
 }

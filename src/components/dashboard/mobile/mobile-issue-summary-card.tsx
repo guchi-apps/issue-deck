@@ -75,7 +75,7 @@ export function MobileIssueSummaryCard({
           variant={issue.state === "open" ? "default" : "secondary"}
           className="ml-auto shrink-0"
         >
-          {issue.state === "open" ? "Open" : closedStateLabel(issue.stateReason)}
+          {issue.state === "open" ? "Open" : closedStateLabel(issue)}
         </Badge>
       </div>
 

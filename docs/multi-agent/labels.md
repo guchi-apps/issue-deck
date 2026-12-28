@@ -31,7 +31,7 @@
 | `71.` | `71.manual-step` | ユーザー自身の手作業が必要 | ワークフロー（タイトル起点）・人 | ✕ |
 | `72.`〜`75.` | `72.blocked`・`73.needs-info`・`74.needs-spec`・`75.agent-ready` | 進行・判断の状態（進行不能・情報不足・要件不足・着手可） | 人 | ✕ |
 | `80.`〜`89.` | `80.Priority: High`・`85.Priority: Medium`・`89.Priority: Low` | 優先度（`85`は付いていないのと同じ通常） | 人・Claudeの推定 | ○ |
-| `90.`〜`99.` | `90.Close: another`・`91.Close: duplicate`・`92.Close: invalid`・`93.Close: cannot-reproduce`・`94.Close: wontfix`・`95.Close: obsolete`・`96.Close: completed` | closeの理由 | 人（画面の「クローズする」・#2178） | ✕ |
+| `90.`〜`99.` | `90.Close: another`・`91.Close: duplicate`・`92.Close: invalid`・`93.Close: cannot-reproduce`・`94.Close: wontfix`・`95.Close: obsolete`・`96.Close: completed`・`97.Close: wrong-repository` | closeの理由 | 人（画面の「クローズする」・#2178） | ✕ |
 
 **名前・色・説明の正本は[`.github/labels.json`](../../.github/labels.json)**で、全リポジトリへは`scripts/sync-labels.sh`で配る
 （#3237。体系・旧名との対応・手順は[../label-scheme.md](../label-scheme.md)）。この表は番号帯の意味を説明するもので、
@@ -449,15 +449,24 @@ Issueがcloseされたら、issue-deckが`00.check-user`・理由ラベル`01.ch
 - **失敗しても投げない。** 後片付けの失敗でcloseそのものやDB同期を巻き添えにしない
   （#1856の`closeStrandedProgress`と同じ約束）
 
-### クローズ理由ラベル`9x.Close: *`は画面から選ぶ（#2178）
+### クローズ理由ラベル`9x.Close: *`は画面から選ぶ（#2178・#6524）
 
-Issue詳細の⋯メニュー →「クローズする」▸ のサブメニューに、区切り線の下として6種
-（`duplicate`・`wontfix`・`obsolete`・`cannot-reproduce`・`invalid`・`another`）が並ぶ
-（`96.Close: completed`は`state_reason=completed`のクローズ用なので並べない。#3237）。選ぶとクリック1回でクローズまで終わる。
+Issue詳細の⋯メニュー →「クローズする」で開くダイアログ（`close-issue-dialog.tsx`）で、3つの分類から
+選ぶ。定義の正は`src/lib/github/issue-close.ts`の`CLOSE_CATEGORIES`。
 
-- **どれも`state_reason`は`not_planned`。** 理由ラベルは「計画外の内訳」であって、closeの種類
-  そのものではない。GitHubには`duplicate`という`state_reason`もあるが、Prismaの
-  `IssueStateReason`（`COMPLETED`/`NOT_PLANNED`/`REOPENED`）に無いため使わない
+| 分類 | `state_reason` | 内訳（ラベル） |
+|---|---|---|
+| 完了 | `completed` | なし |
+| 対応しない | `not_planned` | 不要になった（`95`）・見送る（`94`）・前提や内容が誤り（`92`）・再現できない（`93`） |
+| 別で対応 | `not_planned` | 別のIssue・PRで対応（`90`）・重複（`91`）・リポジトリが違う（`97`） |
+
+- **「対応しない」と「別で対応」は理由ラベルでしか見分けられない。** ラベルの無い`not_planned`は
+  「対応しない」と表示する。GitHubの`state_reason=duplicate`はPrismaの`IssueStateReason`に無いため、
+  同期時に`NOT_PLANNED`へ寄せる（nullにすると完了扱いの画面・集計が出る）
+- **表示は`state_reason`を優先する。** 巡回や`gh issue close`は理由ラベルを触らないので、`completed`
+  なら前回のラベルが残っていても「完了」と出す（`src/lib/issue-state-reason.ts`）
+- **画面から閉じるたびに前回の理由ラベルを外し、1枚だけにする**（`issue-close-reason.ts`）
+- 「別で対応」の対応先（任意）は、クローズの前にIssueコメントとして投稿する
 - **ラベルはクローズより先に付ける。** 後から付けると`updateIssue`が返すペイロードにそのラベルが
   乗らず、色も説明も無い状態でDBへ入る（次の同期まで直らない）
 - **リポジトリに定義が無いラベルは付けない。** 付与エンドポイントは存在しないラベル名を

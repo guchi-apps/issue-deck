@@ -91,7 +91,7 @@ export function mapIssue(repository: RepositoryRef, raw: GithubApiIssue): Issue 
     title: raw.title,
     body: raw.body ?? "",
     state: raw.state,
-    stateReason: raw.state_reason ?? null,
+    stateReason: raw.state_reason === "duplicate" ? "not_planned" : (raw.state_reason ?? null),
     repositoryFullName: repository.fullName,
     repositoryPrivate: repository.private,
     repositoryArchived: repository.archived,
