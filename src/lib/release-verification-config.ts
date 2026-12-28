@@ -243,6 +243,13 @@ export const RELEASE_VERIFICATION_REPOS: Readonly<Record<string, ReleaseVerifica
     stack: "Cloudflare Workers（npm）",
     integrationCommands: [NPM_CI, "npm run typecheck", "npm test", "npm run build:ci"],
   },
+  // Windowsデスクトップアプリ（#6532）。インストールから更新までの確認はWindowsが要るので、agent-tobanの
+  // `ci.yml`（windowsランナー）が持つ。ここはLinuxで動く単体テストだけ
+  "guchi-apps/agent-toban": {
+    enforced: false,
+    stack: "Electron（npm）",
+    integrationCommands: [NPM_CI, "npm test"],
+  },
 };
 
 /**

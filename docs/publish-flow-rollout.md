@@ -16,6 +16,7 @@
 | 切り替え可能（#6109） | quiz-live | 棚卸しの後に立ち上げたアプリ。一覧には追加済みで、版上げcallerと`deploy.yml`の戻し対応はguchi-apps/quiz-live#15。リリース検証の導入台帳への登録（#6103）も本番へ反映されている必要がある |
 | 切り替え可能（#6426） | pi0w | `deploy.yml`が無く、ソースをReleaseで配る。`release-artifacts.yml`の成功とReleaseの公開を確かめて完了する |
 | 切り替え可能（#6426） | kakitori | `deploy.yml`が無く、mainへのマージでTestFlightへ自動配信する。`ios-testflight.yml`の成功とReleaseの公開を確かめて完了する（#6447）。版上げcallerの追加はguchi-apps/kakitori#30 |
+| 切り替え可能（#6532） | agent-toban | Windowsデスクトップアプリ。`deploy.yml`が無く、mainへのマージでインストーラーをReleaseへ公開する。`release-artifacts.yml`の成功とReleaseの公開を確かめて完了する。版上げcallerは導入済み |
 | 対象外 | solitaire | 公開停止中（guchi-apps/solitaire#214）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
 | 対象外 | stockly | 運用終了（guchi-apps/stockly#158）。`RELEASE_PRODUCTION_SUSPENSIONS`に登録済み |
 | 対象外 | vps・subpc | mainへのマージで実機へ反映する方式で、リリースPRを持たない |
