@@ -654,7 +654,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     |---|---|---|---|
     | PR画面の一覧（`/api/pull-requests`。open・`scope=all`のclosed） | 10秒（Issue一覧のPR待ち行は60秒） | リポジトリ数 | あり（`fetchPullRequestPage`） |
     | 衝突巡回・レビュー停滞／引き継ぎの救済（`conflict-sweep`・`auto-repair-sweep`内） | 5分・3分 | リポジトリ数 | あり（`fetchOpenPullRequests`） |
-    | リリース通知の巡回（`release-push-sweep`・`release-merge-push-sweep`） | 5分・10分 | リポジトリ数 | 大半あり（#5373でPR一覧も） |
+    | リリース通知の巡回（`release-merge-push-sweep`） | 5分・10分 | リポジトリ数 | 大半あり（#5373でPR一覧も） |
     | 進捗巡回（`progress-sweep-run.ts`） | 5分 | 盤面の対象Issue数（1件あたり数〜十数回） | `fetchPullRequestsForHead`・`fetchBranchHeadSha`はあり。`main`との比較は#5438で先端SHAとのSHA同士にしてメモ。`develop...issue-<番号>`の比較と`fetchCommentsForIssue`は素のGET |
     | Issue詳細のPR（`/api/issues/pull-requests`。CI実行中のみ） | 20秒 | 表示中のPR数（`fetchPullRequest`） | あり（#5382で`actions-api`の`fetchPullRequest`をETag化） |
     | Issue一覧の実行中表示（`/api/issues/workflow-running`） | 20秒 | 実行中のIssue数（`fetchWorkflowRun`＋`fetchWorkflowRunJobs`） | 無し |
@@ -3513,34 +3513,10 @@ export function POST(request: NextRequest) {
     リリースPRがあるときだけCI状態のGraphQLが1回増える。
   - 種別ごとのON/OFFは**持たない**（設定は購読の有無だけ）。通知する2種類はどちらも
     「人が動かないと止まるもの」で、片方だけ止めたい理由が出ていないため。
-- **リリース（本番反映）の完了はDiscordのチャンネルへ埋め込みで届く**（#2725でPush通知として導入し、#4791でSlack投稿へ、#4994でDiscord Webhook投稿へ、#5031でフォーラム投稿へ替え、#5046でテキストチャンネル宛て〈`thread_name`なし。リリース画面リンク付き〉に戻した。投稿は`lib/discord/webhook.ts`の`postWebhookMessage`、投稿先は同ファイルの`loadReleaseDiscordTarget`（`DISCORD_RELEASE_WEBHOOK_URL`）。以下のPush・購読・ミュートに関する記述は#4791より前の経緯で、送り先以外の検知・記録の仕組みは今も同じ。
-  [`lib/notifications/release-push.ts`](../src/lib/notifications/release-push.ts)）。
-  かつてリリース通知は別アプリ（Signaly）へのwebhookにしか流れておらず、**フリート全体の
-  リリースを画面で扱っているissue-deck自身のPWAには届かなかった。** 巡回で新しいリリースを
-  見つけ、確認待ち・本番マージ待ち・デプロイ起動漏れと同じ経路に載せる。Signalyは廃止した（#5180）。
-  - **判定はGitHub Releaseそのものを見る**（`fetchLatestRelease`。issue-deckがReleaseのAPIを
-    呼ぶのはここだけで、他は全部PRとworkflow runを見ている）。「本番へ出た版」を一意に指す
-    値はタグしか無く、`releases/latest`は**draftとprereleaseを除く**ので欲しい絞り込みが
-    そのまま得られる。取得はETagの条件付きGETを通すため、**リリースが増えない間は
-    レート制限を消費しない**。
-  - **鳴らした記録は`ReleasePushNotice`（リポジトリごとに1行）。** `releases/latest`は
-    「新しいかどうか」を教えないので、記録したタグと違うものが返ったときだけ鳴らす、という
-    形でしか判定できない。**記録の無いリポジトリは鳴らさずタグだけ入れる（種まき）**——
-    入れずに始めると導入直後の1巡で連携済みリポジトリぶんが一斉に鳴る。あわせて
-    `RELEASE_PUSH_MAX_AGE_HOURS`（既定24時間）より古いリリースも鳴らさない。
-  - **既存3種と違い「報せるだけ」の通知なので、鳴らし直しを持たない。** 代わりに
-    `RELEASE_PUSH_SWEEP_INTERVAL_MINUTES=0`で丸ごと止められるようにしてある。種別ごとの
-    ON/OFFのUIはまだ無い（設定は購読の有無だけ）。
-  - **本文は`.github/release-notes.md`を読む**（`parseReleaseNotes`）。
-    **見出し`# vX.Y.Z`がタグと一致したときだけ載せる**。
-    これはリリースの流れの外でファイルが取り残されたとき、**古い文面を新しいバージョンの通知へ
-    貼るほうが本文が無いことより悪い**ため。取得に失敗しても通知そのものは出す。
-  - `POST /api/dispatch/claim`へ相乗りさせない理由・専用の受け口
-    （`POST /api/repositories/release-push-sweep`）を持つ理由は#2376と同じ。
-  - **タップ先はブランチ画面**（`pane=flow`・`mscreen=flow`）。押す操作は無いが、本番へ
-    出ている版と次に乗るIssueがそこに揃っている。`tag`はリポジトリ＋バージョンで一意に
-    する（**マージ待ちと違い1件ずつが別の出来事**で、同じ`tag`にすると前のリリースの
-    通知を置き換えてしまう）。
+- **リリース（本番反映）の完了は、公開フローの「公開が完了しました」のPushで届く**
+  （[`lib/publish-flow/push.ts`](../src/lib/publish-flow/push.ts)。通知の種類は「リリース完了」）。
+  以前あった`releases/latest`の巡回（Push→Slack→Discordと宛先を替えた）は、Discordをやめた時点で削除した
+  （#6549）。表`ReleasePushNotice`だけがDBに残る。
 - **用の済んだPush通知は、画面を開いた時点で閉じる**（#2407。
   [`hooks/use-push-notification-cleanup.ts`](../src/hooks/use-push-notification-cleanup.ts)・
   [`lib/notifications/stale-push.ts`](../src/lib/notifications/stale-push.ts)）。`public/sw.js`が
@@ -4476,7 +4452,7 @@ pnpm test:unit   # vitestのみ
   だった。`develop`を切る前にGit Data API（blob → tree → commit → ref）で1コミット置くので、
   初期化Issueも最初から無人実行で回せる。**雛形の正はissue-deck内**（`.github/templates/`は
   本番の配布物に入らず実行時に読めないため、TypeScriptのモジュールで持つ）。**issue-deck自身が
-  実物を持つファイルは写しを作らず`main`からそのまま配る**（`discord-alert.sh`など）。
+  実物を持つファイルは写しを作らず`main`からそのまま配る**（`update-env-file.sh`など）。
 - **ポートとホスト名は`guchi-apps/vps`の実物から決める。** READMEの2つの表（アプリ一覧・
   予約済みポート）と、vhostの`ServerName`／`ServerAlias`。**READMEの散文の「空きは〜」と
   vhostのファイル名は読まない**——どちらも実態とずれる（`wordpress.conf`の`ServerName`は
@@ -4561,8 +4537,7 @@ Release本文は`前の版...修正版`の差分だけなので、元の版の�
   説明とPRだけを持たせるので、失敗が続いても同じ項目は1回ずつしか載らない
 - **Releaseが無い版は動作確認の対象外**（`resolveReleaseCheckStatus`）。その変更の確認は届けた版の
   カード（引き継いだ変更の行チェック）で行う。未確認件数（`unchecked-count`）はReleaseだけを
-  数えるので、件数は画面と食い違わない。Push通知（`release-push.ts`）は`releases/latest`しか
-  見ないため、補完で鳴ることはない
+  数えるので、件数は画面と食い違わない
 
 ### 箇条書きの行から、PR詳細をその場に重ねて開く（#3128）
 

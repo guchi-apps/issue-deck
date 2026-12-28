@@ -567,31 +567,13 @@ lifecycleスクリプト（`scripts/version-changelog.mjs`）が`src/lib/changel
 載る**（[auto-repair.md](auto-repair.md)「リリースだけ宛先と見た目を変える」）。最新
 リリースぶんだけを持ち毎回上書きするので、履歴の置き場は従来どおり各アプリの更新履歴ファイル。
 
-### リリースの完了はDiscordのチャンネルへ埋め込みで届く（#2725・#4791・#4994）
+### リリースの完了の通知（#2725・#6549）
 
-リリース通知の宛先はSignalyだけだった（`deploy.yml`の`notify-release`が
-`.github/scripts/signaly-notify.sh`を呼ぶ）。**フリート全体のリリースを画面で扱っている
-issue-deck自身には届かない**ため、サブPCのpollerが叩く巡回
-（`POST /api/repositories/release-push-sweep`）が新しいリリースを見つけて通知を出す。
-当初（#2725）はPush通知、#4791でSlackへの投稿に替え、**#4994からはDiscordのチャンネルへWebhookで
-埋め込み（更新内容・各種リンク・公開時刻）を投稿する。**
-投稿先は環境変数`DISCORD_RELEASE_WEBHOOK_URL`（Discordのチャンネル設定「連携サービス」で発行した
-Webhook URL。**テキストチャンネル**で発行する（#5046。#5031のフォーラム投稿から戻した。`thread_name`は送らず、埋め込みのタイトルが`owner/repo タグ`）。**URL自体が資格情報**なので`.env.local`・1Passwordにだけ置く）。未設定ならGitHubも
-叩かず何も送らない。**本番への配布経路**（#5007）は`.github/secrets-manifest.tsv`（`op://apps/issue-deck/discord-release-webhook-url`）
-→`scripts/sync-github-secrets.sh`→`deploy.yml`のenv転送と.env書き出しで、デプロイのたびに.envが
-作り直されるため、VPSの.envを手で書き換えても次のデプロイで消える。Slack時代の`SLACK_BOT_TOKEN`は
-この経路に載っていなかった。**Webhookを1Passwordへ登録して同期するまでは通知が止まる**ので、公開前に
-登録を済ませる。**URLの差し替えとコードのマージはどちらが先でもよい**（`postWebhookMessage`が400のとき`thread_name`を外して1回送り直す）。共有トークン警告も同じURLで、タイトルは「共有トークン警告 <トークン名>」。メンションは解決させない（更新内容の`@everyone`で鳴らさない）。
-埋め込みには「リリース画面を開く」（issue-deckのリリース履歴画面。`/dashboard?pane=releases&mscreen=release-history`。iOSアプリではUniversal Linkでアプリが開く）と、「アプリを開く」（更新されたアプリ・サイトのトップページ）を出す。**GitHubのリリースページへの「リリースノート」リンクは出さない**（#5063。カードのタイトルのリンク先だけがリリースページ）。「アプリを開く」のURLは、WebView型のiOSアプリ（`webview-ios-repos`）なら`launchUrl`（各アプリのUniversal Linkの対象パス上のURL。#5049）、それ以外はGitHubリポジトリの`homepage`で、どちらも無ければ出さない（issue-deck自身も`launchUrl`としてトップページ`https://issuedeck.gucchii.com/`を持つ）。iOSアプリには「（iOSアプリ）」と添える。**URLスキームではなくUniversal Linksに揃えたのは、DiscordがカスタムURLスキームを押せるリンクにしないためと、アプリ未導入・AASA未配信でもブラウザで開けて壊れないため**。アプリで開くかどうかは各アプリのAASAの配信で決まり、通知側は変わらない（2026-10時点で有効なのはyoteiflowの`/calendar`だけ。kurashio#843・morrow#619・aide#701で対応中）。**Signalyへの通知はそのまま残す。**
-チャンネル宛のため、ユーザーごとのリポジトリ非表示・ミュート設定は効かない。
+公開の完了は公開フローのPush（「公開が完了しました」。`src/lib/publish-flow/push.ts`、通知の種類は
+「リリース完了」）で届く。以前は`releases/latest`を巡回して別の宛先（Push→Slack→Discord）へも知らせていたが、
+Discordをやめた時点で巡回ごと削除した（#6549）。
 
-- 見ているのは各リポジトリの`releases/latest`（draftとprereleaseを除く）で、**記録した
-  タグと違うものが返ったときだけ鳴らす**。記録の無いリポジトリは鳴らさずタグだけ入れる
-- 本文はSignalyと同じ`.github/release-notes.md`から取り、**見出しがタグと一致したときだけ
-  載せる**（照合できなければ「表示できる更新内容がありません」）
-- 「人が動かないと止まるもの」ではないため鳴らし直しはしない。止めたいときは
-  `RELEASE_PUSH_SWEEP_INTERVAL_MINUTES=0`
-- 設計は[../code-map.md](../code-map.md)の「リリース（本番反映）の完了もPush通知で届く」
+`.github/release-notes.md`は公開の版の説明として引き続き使う。
 
 ### 画面から上げ幅を指定する（#1548）
 
@@ -1732,7 +1714,7 @@ URLから消す。以前は左メニューの絞り込みと同じ`repos`で来�
 - **状態の取得はリポジトリごとに1本**（`use-publish-flow.ts`のモジュール内の共有状態）。行・画面・ダイアログが同じ値を読む
 - **通知は「あなたの番」と公開完了だけ**（`push.ts`）。開く先はそのリポジトリを開いた公開画面（`publishScreenHref`）。
   通知の種類は「あなたの番」が「本番マージ待ち」（`release-merge`）、公開完了が「リリース完了」（`release`。#6002）で、
-  それぞれの設定をOFFにすると届かない。Discordチャンネルへのリリース投稿はこの設定を見ない。
+  それぞれの設定をOFFにすると届かない。
   スマホのリリースシートは新方式のリポジトリでは操作を出さず、公開画面への案内だけを出す
 - **PR一覧での公開PR（`release/<番号>`→main）**（#5900）。PR一覧では「本番リリース」ビューにだけ出し、代表状態は
   公開の記録（`Publication`）から決める。進行中は「公開中」、あなたの番は「公開: あなたの番」と理由の1行目、記録が無いときは

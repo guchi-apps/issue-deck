@@ -911,7 +911,7 @@ model SharedToken {
   description     String?            @db.Text
   sourceReference String?            @db.VarChar(500)
   // 想定される利用元（小文字の文字列配列）。null・空なら検知の対象外。GETで想定外の利用元が
-  // 取得したらDiscordへ通知する（#4998。利用元は自己申告なので検知であって制限ではない）
+  // 取得したらPushで通知する（#4998。利用元は自己申告なので検知であって制限ではない）
   expectedConsumers Json?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
@@ -2337,6 +2337,8 @@ model ReleaseMergePushNotice {
 }
 
 /// リリース（本番反映）の完了をPush通知した記録（#2725）。
+///
+/// **#6549でリリース完了の巡回（Discord投稿）を削除し、今は読み書きするコードが無い。**
 ///
 /// **リポジトリごとに1行だけ持ち、「どのリリースまで鳴らしたか」を覚える。** 巡回は
 /// GitHubの`releases/latest`を見るだけで、そこには「新しいかどうか」が無い——記録した

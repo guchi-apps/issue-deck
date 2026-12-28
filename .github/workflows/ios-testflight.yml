@@ -270,23 +270,3 @@ jobs:
             echo "- v${VERSION} (build ${BUILD}) を内部テストグループへ配布しました（\`${SHA:0:7}\`）"
             echo "- iPhoneのTestFlightアプリで更新できます（自動では入りません）"
           } >> "$GITHUB_STEP_SUMMARY"
-
-  notify:
-    name: 通知
-    needs: [detect, build, testflight]
-    if: always() && needs.detect.result != 'skipped' && (needs.detect.result == 'failure' || needs.build.result == 'failure' || needs.testflight.result == 'failure' || needs.testflight.result == 'success')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Discord に異常を通知
-        # 失敗・異常だけ送る（成功・キャンセルはスクリプトが送らない）。結果は改変せず、
-        # 通知の失敗でrunを落とさない（#5057）。
-        if: always()
-        continue-on-error: true
-        env:
-          DISCORD_ALERT_WEBHOOK_URL: ${{ secrets.DISCORD_ALERT_WEBHOOK_URL }}
-          NOTIFY_APP: issue-deck
-          NOTIFY_KIND: iOS配布（TestFlight）
-          NOTIFY_STATUS: ${{ needs.testflight.result == 'success' && 'success' || 'failure' }}
-          NOTIFY_JOB: ios-testflight
-        run: bash .github/scripts/discord-alert.sh

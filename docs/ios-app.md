@@ -148,7 +148,7 @@ WKWebViewには`navigator.setAppBadge`が無いため、`AppBadgeSync`（PWA用�
 
 ## HTTPSリンクをアプリで開く（Universal Links。#5035）
 
-Discord等に貼った`https://issuedeck.gucchii.com/dashboard?issue=<id>&mscreen=issue-detail&missue=<id>`（Issue詳細）と`/dashboard?pane=pull-requests&pr=<id>&mscreen=pull-requests`（PR詳細）に加え、リリース画面（`/dashboard?pane=releases&mscreen=release-history`。リリース完了のDiscord通知から。#5046）を、インストール済みのアプリで開く。未インストール・PCは同じURLのWeb版が開く。`issuedeck://`の認証・共有・ウィジェット用経路は別で、触れていない。
+チャット等に貼った`https://issuedeck.gucchii.com/dashboard?issue=<id>&mscreen=issue-detail&missue=<id>`（Issue詳細）と`/dashboard?pane=pull-requests&pr=<id>&mscreen=pull-requests`（PR詳細）に加え、リリース画面（`/dashboard?pane=releases&mscreen=release-history`。#5046）を、インストール済みのアプリで開く。未インストール・PCは同じURLのWeb版が開く。`issuedeck://`の認証・共有・ウィジェット用経路は別で、触れていない。
 
 - **AASA**: `/.well-known/apple-app-site-association`と`/apple-app-site-association`（`src/app/`のルートハンドラ）。内容の正は`src/lib/ios-universal-links.ts`で、`/dashboard`＋`mscreen`が`issue-detail`／`pull-requests`／`release-history`のときだけ対象にする。`src/proxy.ts`のmatcherから除外してあり、認証もリダイレクトも掛からない
 - **アプリ**: `IssueDeck.entitlements`の`applinks:issuedeck.gucchii.com`。受け取ったURLは`UniversalLink.swift`がホスト・パス・数字のIDを検証し、**IDからパスを組み立て直して**WebViewへ渡す（任意のパス・クエリは通さない）
