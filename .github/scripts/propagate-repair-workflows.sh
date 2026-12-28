@@ -136,7 +136,11 @@ VERSION_INPUTS="$WORK/version-inputs.txt"
 if [ -f "$RELEASE_CALLER" ]; then
   tr -d '\r' < "$RELEASE_CALLER" | grep -E "^      (version-file|version-query|bump-command):" > "$VERSION_INPUTS"
 elif [ ! -f package.json ] && [ -f version.json ]; then
-  echo "      version-file: version.json" > "$VERSION_INPUTS"
+  # package.json が無いと既定の npm version は使えないため、version.json を書き換えるコマンドも指す
+  {
+    echo "      version-file: version.json"
+    echo "      bump-command: \"jq --arg v \\\"\$NEW_VERSION\\\" '.version = \$v' version.json > version.json.tmp && mv version.json.tmp version.json\""
+  } > "$VERSION_INPUTS"
 fi
 
 # 雛形の marker を含む行を、ファイルの中身（インデント込みの行の並び）で置き換える。
