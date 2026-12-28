@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CircleSlash,
   ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   FolderGit2,
@@ -29,6 +30,7 @@ import type { LucideIcon } from "lucide-react";
 import { NavCount, type NavCountEmphasis } from "@/components/dashboard/nav-count";
 import { useNotificationState } from "@/components/dashboard/notification-state";
 import type { DashboardPane } from "@/hooks/use-issue-filters";
+import { usePersistedState } from "@/hooks/use-persisted-state";
 import { getGithubAppInstallUrl } from "@/lib/github/install-url";
 import type { ManualStepAttention } from "@/lib/manual-step-attention";
 import {
@@ -146,6 +148,28 @@ type SidebarNavProps = {
   style?: CSSProperties;
 };
 
+/** 左メニューの1行 */
+type NavRow = {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  active: boolean;
+  onClick: () => void;
+  /** nullなら件数を出さない */
+  count?: number | null;
+  /** 件数の強調（`NavCount`。塗りつぶしの丸は人が動くまで進まないものだけ） */
+  emphasis?: NavCountEmphasis;
+  /**
+   * その行の先で何かが処理中か（#2309）。ラベルの右に回るアイコンを出す。
+   *
+   * **オレンジの丸（`emphasis`）と役割が違う。** 丸は人が動くまで進まないもの、これは
+   * 人が何もしなくても進むものを表す。同じ行に両方出ることがあり（回答待ちの質問と、
+   * 読んでいない回答が同居する）、それぞれ別の行為を促すので片方へ寄せない。
+   */
+  busy?: boolean;
+  title?: string;
+};
+
 /**
  * PCの左メニュー（#742ほか）。
  *
@@ -220,6 +244,7 @@ export function SidebarNavView({
   const [showHiddenRepos, setShowHiddenRepos] = useState(false);
   const [isEditingRepoVisibility, setIsEditingRepoVisibility] = useState(false);
   const [isRepoFilterOpen, setIsRepoFilterOpen] = useState(false);
+  const [isMoreOpen, setIsMoreOpen] = usePersistedState("issue-deck:sidebar-more-open", false);
   const hiddenRepoCount = repositories.filter((repo) => repo.hidden).length;
   // 「すべて表示する（N）」のNは、いま実際に隠れている件数にする。選択中のリポジトリは
   // 非表示でも一覧に出すため、hiddenの総数のままだと押しても増えない件数を出してしまう。
@@ -257,7 +282,7 @@ export function SidebarNavView({
   // 数に含める（#1613）。一覧側も同じ集合を先頭に出す。
   const checkUserCount = navCounts["check-user"] + checkUserPullRequestCount;
 
-  /** 要対応・Issue・PRで見た目を揃えるための1行 */
+  /** 左メニューの行はすべてこれで描き、見た目を揃える */
   function navRow({
     key,
     label,
@@ -268,26 +293,7 @@ export function SidebarNavView({
     emphasis = "none",
     busy = false,
     title,
-  }: {
-    key: string;
-    label: string;
-    icon: LucideIcon;
-    active: boolean;
-    onClick: () => void;
-    /** nullなら件数を出さない */
-    count?: number | null;
-    /** 件数の強調（`NavCount`。塗りつぶしの丸は人が動くまで進まないものだけ） */
-    emphasis?: NavCountEmphasis;
-    /**
-     * その行の先で何かが処理中か（#2309）。ラベルの右に回るアイコンを出す。
-     *
-     * **オレンジの丸（`emphasis`）と役割が違う。** 丸は人が動くまで進まないもの、これは
-     * 人が何もしなくても進むものを表す。同じ行に両方出ることがあり（回答待ちの質問と、
-     * 読んでいない回答が同居する）、それぞれ別の行為を促すので片方へ寄せない。
-     */
-    busy?: boolean;
-    title?: string;
-  }) {
+  }: NavRow) {
     return (
       <li key={key}>
         <button
@@ -312,21 +318,21 @@ export function SidebarNavView({
   }
 
   /** 状態別のIssueビューの行。表示名は「対象：状態」のPC用（#4543） */
-  function issueViewRow(id: NavViewId) {
-    return navRow({
+  function issueViewRow(id: NavViewId): NavRow {
+    return {
       key: id,
       label: getNavViewPcLabel(id),
       icon: navViewIcons[id],
       active: activeView === id && activePane === "issues",
       onClick: () => onSelectView(id),
       count: navCounts[id],
-    });
+    };
   }
 
   /** PCの状態別PRビューの行。件数・強調・吹き出しは従来どおり */
-  function pullRequestRow(id: PullRequestViewId) {
+  function pullRequestRow(id: PullRequestViewId): NavRow {
     const view = getPullRequestView(id);
-    return navRow({
+    return {
       key: `pr-${id}`,
       label: view.pcLabel,
       icon: pullRequestViewIcons[id],
@@ -339,27 +345,117 @@ export function SidebarNavView({
         id === "completed"
           ? describeMergePendingAttention(view.description, mergePendingAttention)
           : view.description,
-    });
+    };
   }
 
   /**
-   * コードレビューの行（#698）。レビューが走っているかどうかの合図は出せない（左メニューが見ている
-   * 一覧のデータにはコメントが載っていない。#2325）。並んでいた「質問」の行は#5047で廃止した
+   * 「さらに表示」の中に入れる行（#6530）。左メニューの項目が多すぎて目当てを探せなかったため、
+   * 常に出すのは一覧・要対応・未着手・公開・リリース履歴だけにした。
    */
-  function codeReviewRow(id: NavViewId) {
-    return navRow({
-      key: id,
-      label: getNavViewPcLabel(id),
-      icon: navViewIcons[id],
-      active: activeView === id && activePane === "issues",
-      onClick: () => onSelectView(id),
-      count: navCounts[id],
-    });
-  }
+  const moreGroups: { heading: string; rows: NavRow[] }[] = [
+    {
+      heading: "構想・相談",
+      rows: [
+        {
+          key: "remote-sessions",
+          label: "リモートセッション",
+          icon: TerminalSquare,
+          active: activePane === "remote-sessions",
+          onClick: onSelectRemoteSessions,
+          count: remoteSessionCount,
+          busy: remoteSessionStarting,
+          title: "リポジトリを選んでClaude Codeのセッションを立ち上げる",
+        },
+        {
+          key: "ideas",
+          label: "構想",
+          icon: Lightbulb,
+          active: activePane === "ideas",
+          onClick: onSelectIdeas,
+          count: ideasCount,
+          title: "新規アプリの構想を確認・整理する",
+        },
+        {
+          key: "ios-extensions",
+          label: "iOS拡張",
+          icon: Smartphone,
+          active: activePane === "ios-extensions",
+          onClick: onSelectIosExtensions,
+          count: iosExtensionsCount,
+          title: "ウィジェット・ロック画面・ライブアクティビティ・コントロールを一覧する",
+        },
+        // レビューが走っているかどうかの合図は出せない（左メニューが見ている一覧のデータには
+        // コメントが載っていない。#2325）
+        ...sidebarCodeReviewNavViews.map((view) => issueViewRow(view.id)),
+      ],
+    },
+    {
+      heading: "準備・実行",
+      rows: [
+        issueViewRow("dependency-wait"),
+        {
+          key: "nightly",
+          label: "予約実行",
+          icon: CalendarClock,
+          active: activePane === "nightly",
+          onClick: onSelectNightlyRun,
+          // 数えるのは積んである予定の件数（#2995）。確認待ちそのものは「確認待ち」が数える
+          count: nightlyRunQueuedCount,
+          title: "次の5時間枠の予定、直近の結果を見る",
+        },
+        issueViewRow("in-progress"),
+        pullRequestRow("in-progress"),
+        pullRequestRow("completed"),
+      ],
+    },
+    {
+      heading: "本番反映",
+      rows: [
+        pullRequestRow("release"),
+        issueViewRow("release-pending"),
+        issueViewRow("release-leftover"),
+      ],
+    },
+    {
+      heading: "その他",
+      rows: [
+        ...(PREVIEW_NAV_VISIBLE
+          ? [
+              {
+                key: "preview",
+                label: "確認環境",
+                icon: MonitorPlay,
+                active: activePane === "preview",
+                onClick: onSelectPreview,
+                emphasis: previewRunning ? ("attention" as const) : ("none" as const),
+                title: previewRunning
+                  ? "確認環境が動いています"
+                  : "developの最新をDeskMiniで動かして画面で確かめる",
+              },
+            ]
+          : []),
+        // 数字も丸も出さない（枠の逼迫は設定→「状態」のメーターが受け持つ）
+        {
+          key: "usage",
+          label: "AI使用量",
+          icon: Gauge,
+          active: activePane === "usage",
+          onClick: onSelectUsage,
+          title: "DeskMiniのローカルセッションが使ったトークンを見る",
+        },
+      ],
+    },
+  ];
+  // 閉じていても、現在地と対応が必要なものは見失わないように残す（#6530）
+  const pinnedMoreRows = isMoreOpen
+    ? []
+    : moreGroups
+        .flatMap((group) => group.rows)
+        .filter((row) => row.active || row.emphasis === "attention");
 
   return (
     <nav className={cn("flex flex-col gap-4 overflow-y-auto p-4", className)} style={style}>
-      {/* リポジトリで絞り込み（#4543）。4工程より上に置き、初期表示は閉じる。閉じていても
+      {/* リポジトリで絞り込み（#4543）。最上段に置き、初期表示は閉じる。閉じていても
           選択名・件数と解除を出し、効かない画面では全リポジトリ表示であることを示す */}
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-1">
@@ -542,10 +638,10 @@ export function SidebarNavView({
 
       <Separator />
 
-      {/* 一覧（横断）。工程から独立させ、既存の全件ビューを開く */}
+      {/* 一覧（横断）。既存の全件ビューを開く */}
       <ul className="flex flex-col gap-0.5">
-        {issueViewRow("all")}
-        {pullRequestRow("all")}
+        {navRow(issueViewRow("all"))}
+        {navRow(pullRequestRow("all"))}
       </ul>
 
       {/* 要対応（横断）。確認待ち・作業待ちはIssue/PRや複数工程にまたがるため接頭辞を付けない */}
@@ -568,135 +664,73 @@ export function SidebarNavView({
         )}
       </ul>
 
-      <div>
-        <h2 className="mb-1 px-2 text-xs font-semibold text-muted-foreground">構想・相談</h2>
-        <ul className="flex flex-col gap-0.5">
-          {navRow({
-            key: "remote-sessions",
-            label: "リモートセッション",
-            icon: TerminalSquare,
-            active: activePane === "remote-sessions",
-            onClick: onSelectRemoteSessions,
-            count: remoteSessionCount,
-            busy: remoteSessionStarting,
-            title: "リポジトリを選んでClaude Codeのセッションを立ち上げる",
-          })}
-          {navRow({
-            key: "ideas",
-            label: "構想",
-            icon: Lightbulb,
-            active: activePane === "ideas",
-            onClick: onSelectIdeas,
-            count: ideasCount,
-            title: "新規アプリの構想を確認・整理する",
-          })}
-          {navRow({
-            key: "ios-extensions",
-            label: "iOS拡張",
-            icon: Smartphone,
-            active: activePane === "ios-extensions",
-            onClick: onSelectIosExtensions,
-            count: iosExtensionsCount,
-            title: "ウィジェット・ロック画面・ライブアクティビティ・コントロールを一覧する",
-          })}
-          {sidebarCodeReviewNavViews.map((view) => codeReviewRow(view.id))}
-        </ul>
-      </div>
-
-      <div>
-        <h2 className="mb-1 px-2 text-xs font-semibold text-muted-foreground">起案・準備</h2>
-        <ul className="flex flex-col gap-0.5">
-          {issueViewRow("not-started")}
-          {issueViewRow("dependency-wait")}
-          {navRow({
-            key: "nightly",
-            label: "予約実行",
-            icon: CalendarClock,
-            active: activePane === "nightly",
-            onClick: onSelectNightlyRun,
-            // 数えるのは積んである予定の件数（#2995）。確認待ちそのものは「確認待ち」が数える
-            count: nightlyRunQueuedCount,
-            title: "次の5時間枠の予定、直近の結果を見る",
-          })}
-        </ul>
-      </div>
-
-      <div>
-        <h2 className="mb-1 px-2 text-xs font-semibold text-muted-foreground">実行・反映待ち</h2>
-        <ul className="flex flex-col gap-0.5">
-          {issueViewRow("in-progress")}
-          {pullRequestRow("in-progress")}
-          {pullRequestRow("completed")}
-          {pullRequestRow("release")}
-          {issueViewRow("release-pending")}
-          {issueViewRow("release-leftover")}
-          {navRow({
-            key: "flow",
-            label: releaseStatusState === "failed" ? "公開（取得失敗）" : "公開",
-            icon: GitBranch,
-            active: activePane === "flow",
-            onClick: onSelectFlow,
-            // 数えるのは人が動く番のリポジトリ数（#5423。ブランチ画面ヘッダーの「手が要るもの」と同じ基準）。
-            // 動いているだけのリポジトリは数えず、手作業は含めない。0件は出さない
-            count: releaseNeedsUser && releaseNeedsUser.total > 0 ? releaseNeedsUser.total : null,
-            emphasis: "attention",
-            title:
-              releaseStatusState !== "ready"
-                ? releaseStatusState === "failed"
-                  ? "リリース状況を取得できません"
-                  : "リリース状況を読み込み中"
-                : releaseNeedsUser && releaseNeedsUser.total > 0
-                ? `手が要るもの: ${describeReleaseNeedsUser(releaseNeedsUser)}。${describeReleaseActivity(releaseActivity)}`
-                : describeReleaseActivity(releaseActivity),
-          })}
-          {PREVIEW_NAV_VISIBLE &&
-            navRow({
-              key: "preview",
-              label: "確認環境",
-              icon: MonitorPlay,
-              active: activePane === "preview",
-              onClick: onSelectPreview,
-              emphasis: previewRunning ? "attention" : "none",
-              title: previewRunning
-                ? "確認環境が動いています"
-                : "developの最新をDeskMiniで動かして画面で確かめる",
-            })}
-        </ul>
-      </div>
-
-      <div>
-        <h2 className="mb-1 px-2 text-xs font-semibold text-muted-foreground">反映済み</h2>
-        <ul className="flex flex-col gap-0.5">
-          {navRow({
-            key: "releases",
-            label: "リリース履歴",
-            icon: History,
-            active: activePane === "releases",
-            onClick: onSelectReleaseHistory,
-            // 未確認が無いあいだは0件のときも含めて出さない（#2951）
-            count: releaseUncheckedCount && releaseUncheckedCount > 0 ? releaseUncheckedCount : null,
-            emphasis: (releaseUncheckedCount ?? 0) > 0 ? "attention" : "none",
-            title:
-              releaseUncheckedCount && releaseUncheckedCount > 0
-                ? `未確認のリリースが${releaseUncheckedCount}件あります`
-                : "全リポジトリのGitHub Releaseを時系列で見る",
-          })}
-        </ul>
-      </div>
+      {/* 次に着手するものと、本番公開・リリースの入口（#6530） */}
+      <ul className="flex flex-col gap-0.5">
+        {navRow(issueViewRow("not-started"))}
+        {navRow({
+          key: "flow",
+          label: releaseStatusState === "failed" ? "公開（取得失敗）" : "公開",
+          icon: GitBranch,
+          active: activePane === "flow",
+          onClick: onSelectFlow,
+          // 数えるのは人が動く番のリポジトリ数（#5423。ブランチ画面ヘッダーの「手が要るもの」と同じ基準）。
+          // 動いているだけのリポジトリは数えず、手作業は含めない。0件は出さない
+          count: releaseNeedsUser && releaseNeedsUser.total > 0 ? releaseNeedsUser.total : null,
+          emphasis: "attention",
+          title:
+            releaseStatusState !== "ready"
+              ? releaseStatusState === "failed"
+                ? "リリース状況を取得できません"
+                : "リリース状況を読み込み中"
+              : releaseNeedsUser && releaseNeedsUser.total > 0
+              ? `手が要るもの: ${describeReleaseNeedsUser(releaseNeedsUser)}。${describeReleaseActivity(releaseActivity)}`
+              : describeReleaseActivity(releaseActivity),
+        })}
+        {navRow({
+          key: "releases",
+          label: "リリース履歴",
+          icon: History,
+          active: activePane === "releases",
+          onClick: onSelectReleaseHistory,
+          // 未確認が無いあいだは0件のときも含めて出さない（#2951）
+          count: releaseUncheckedCount && releaseUncheckedCount > 0 ? releaseUncheckedCount : null,
+          emphasis: (releaseUncheckedCount ?? 0) > 0 ? "attention" : "none",
+          title:
+            releaseUncheckedCount && releaseUncheckedCount > 0
+              ? `未確認のリリースが${releaseUncheckedCount}件あります`
+              : "全リポジトリのGitHub Releaseを時系列で見る",
+        })}
+      </ul>
 
       <Separator />
 
-      {/* 補助メニュー。数字も丸も出さない（枠の逼迫は設定→「状態」のメーターが受け持つ） */}
-      <ul className="flex flex-col gap-0.5">
-        {navRow({
-          key: "usage",
-          label: "AI使用量",
-          icon: Gauge,
-          active: activePane === "usage",
-          onClick: onSelectUsage,
-          title: "DeskMiniのローカルセッションが使ったトークンを見る",
-        })}
-      </ul>
+      <div className="flex flex-col gap-0.5">
+        {pinnedMoreRows.length > 0 && (
+          <ul className="flex flex-col gap-0.5">{pinnedMoreRows.map((row) => navRow(row))}</ul>
+        )}
+        <button
+          type="button"
+          onClick={() => setIsMoreOpen((prev) => !prev)}
+          aria-expanded={isMoreOpen}
+          aria-controls="sidebar-more"
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          {isMoreOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+          {isMoreOpen ? "表示を減らす" : "さらに表示"}
+        </button>
+        {isMoreOpen && (
+          <div id="sidebar-more" className="mt-2 flex flex-col gap-4">
+            {moreGroups.map((group) => (
+              <div key={group.heading}>
+                <h2 className="mb-1 px-2 text-xs font-semibold text-muted-foreground">
+                  {group.heading}
+                </h2>
+                <ul className="flex flex-col gap-0.5">{group.rows.map((row) => navRow(row))}</ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </nav>
   );
 }
