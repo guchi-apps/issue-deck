@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PullRequestList } from "@/components/dashboard/pull-request-list";
 import { AI_REVIEW_NONE } from "@/lib/github/check-rollup";
@@ -352,5 +352,37 @@ describe("PullRequestList の更新（#1947）", () => {
       pullContainer.dispatchEvent(touchEvent("touchmove", 100, 300));
     });
     expect(screen.getByText("離すと更新")).toBeTruthy();
+  });
+});
+
+describe("PullRequestList のCIの要約行（#6537）", () => {
+  beforeEach(cleanup);
+  const ciChecks = [
+    {
+      name: "test",
+      status: "in_progress",
+      conclusion: null,
+      startedAt: "2026-08-01T01:00:00Z",
+      completedAt: null,
+      htmlUrl: null,
+      runId: null,
+      workflowName: "CI",
+    },
+  ];
+
+  it("実行中のジョブを1行で出し、押すと内訳を開く", () => {
+    renderList([makePullRequest({ ciState: "pending", ciChecks })]);
+    const line = screen.getByTestId("pull-request-ci-line");
+    expect(line.textContent).toContain("test を実行中（0/1完了）");
+    expect(screen.queryByTestId("ci-workflow-progress")).toBeNull();
+    fireEvent.click(line);
+    expect(screen.getByTestId("ci-workflow-progress")).toBeTruthy();
+    fireEvent.click(line);
+    expect(screen.queryByTestId("ci-workflow-progress")).toBeNull();
+  });
+
+  it("CIが通っているPRには要約行を出さない", () => {
+    renderList([makePullRequest({ ciState: "success", ciChecks: [] })]);
+    expect(screen.queryByTestId("pull-request-ci-line")).toBeNull();
   });
 });

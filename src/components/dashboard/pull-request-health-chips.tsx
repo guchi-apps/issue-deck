@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
-import { WorkflowRunProgressPanel } from "@/components/dashboard/workflow-run-progress-panel";
+import { CiWorkflowProgress } from "@/components/dashboard/ci-workflow-progress";
 import {
   resolvePullRequestHealth,
   type PullRequestHealthCategory,
@@ -148,11 +148,9 @@ export function PullRequestHealthRow({ pullRequest }: { pullRequest: PullRequest
         </ul>
       )}
       {ciOpen && (
-        <WorkflowRunProgressPanel
+        <CiWorkflowProgress
           repositoryFullName={pullRequest.repositoryFullName}
           runId={pullRequest.ciRunId}
-          open={ciOpen}
-          title="CIの内訳"
           checks={pullRequest.ciChecks}
           className="max-w-2xl"
         />

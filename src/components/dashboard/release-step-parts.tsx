@@ -1,4 +1,4 @@
-import { ChevronRight, CircleHelp, Loader2, Stamp } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, CircleHelp, Loader2, Stamp } from "lucide-react";
 import type React from "react";
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import { formatMonthDayTime } from "@/lib/format-date-time";
@@ -169,21 +169,32 @@ export function CheckChips({
   heading,
   checks,
   testId,
+  openKey = null,
+  onToggle,
 }: {
   heading: string;
   checks: CheckChip[];
   testId: string;
+  openKey?: string | null;
+  /** 渡すとチップを押せる（内訳を開く。#6537）。旧方式の「RC検証」は渡さない */
+  onToggle?: (key: string) => void;
 }) {
+  const Chip = onToggle ? "button" : "span";
   return (
-    <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]" data-testid={testId}>
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]" data-testid={testId}>
       <span className="text-muted-foreground">{heading}:</span>
       {checks.map((check) => (
-        <span
+        <Chip
           key={check.key}
+          {...(onToggle
+            ? { type: "button" as const, "aria-expanded": openKey === check.key, onClick: () => onToggle(check.key) }
+            : {})}
           className={cn(
             "inline-flex min-w-0 items-center gap-1 rounded-full border bg-muted/40 px-2",
             LABEL_CLASS[check.state],
             check.state === "user" && "border-dashed border-amber-500 bg-amber-500/10",
+            onToggle && "min-h-8 cursor-pointer hover:bg-muted",
+            openKey === check.key && "border-2 border-primary bg-muted",
           )}
           title={check.title ?? undefined}
         >
@@ -194,9 +205,15 @@ export function CheckChips({
               ? `${check.label}${check.state === "skipped" ? " 対象外" : ""}`
               : (check.status ?? check.label)}
           </span>
-        </span>
+          {onToggle &&
+            (openKey === check.key ? (
+              <ChevronUp className="size-3 shrink-0" aria-hidden />
+            ) : (
+              <ChevronDown className="size-3 shrink-0" aria-hidden />
+            ))}
+        </Chip>
       ))}
-    </p>
+    </div>
   );
 }
 

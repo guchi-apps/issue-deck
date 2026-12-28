@@ -2140,6 +2140,11 @@ export function POST(request: NextRequest) {
   （**知らないものは数える**側へ倒し、CIを見落とさないようにする）。除いた結果が空になる場合は
   除く前をそのまま使う——CIを持たないリポジトリでCI状態が一律「不明」になり、PRが
   「実行中」ビューから出られなくなるのを避けるため。
+- **CIの内訳はワークフロー名で分け、同名ジョブは1行にまとめる**（#6537。
+  [`lib/ci-workflow-groups.ts`](../src/lib/ci-workflow-groups.ts)）。head commitには同じワークフローの
+  `push`と`pull_request`の2本の実行が付くことがあり（公開PRのheadがdevelopの先端と同じ間など）、
+  素直に並べるとジョブが2行ずつ出て進み具合の分母が倍になる。新方式の公開の点検中は、
+  版上げ前に必ず失敗する`version-tag-check`を`judgeCi`と同じく合否に数えない
 - **コンフリクト有無（`mergeable`）は、そのCI状態と同じ1回のGraphQLで取る**（#1742。
   `fetchPullRequestRollup` → `fetchPullRequestCiState`）。`mergeable`はRESTだとPRの単体取得でしか
   返らないため、PR一覧に出すとPR1件につき1回APIが増える——これが理由でPR一覧は長らく

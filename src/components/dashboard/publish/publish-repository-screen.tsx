@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, CircleCheckBig, History, Rocket, Loader2, UserRound } from "lucide-react";
 
+import { CiWorkflowProgress } from "@/components/dashboard/ci-workflow-progress";
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import { ATTENTION_ICONS, ATTENTION_TONE_CLASS } from "@/components/dashboard/issue-attention-line";
 import { PublishQuestionForm } from "@/components/dashboard/publish-question-form";
@@ -18,15 +19,17 @@ import {
 } from "@/components/dashboard/release-step-parts";
 import { Button } from "@/components/ui/button";
 import type { PublishFlow } from "@/hooks/use-publish-flow";
+import { usePullRequestChecks } from "@/hooks/use-pull-request-checks";
 import { formatMonthDayTime } from "@/lib/format-date-time";
 import { formatTimeOfDay } from "@/lib/format-date-time";
 import type { AutoPublishResult } from "@/lib/publish-flow/auto-start";
 import type { PublishIntent } from "@/lib/publish-flow/publish-intent";
 import type { PublishPendingChange } from "@/lib/publish-flow/pending";
-import { buildPublishJourney } from "@/lib/publish-flow/journey";
+import { buildPublishJourney, type PublishJourney } from "@/lib/publish-flow/journey";
 import type { PublishTaskState, PublishTaskTone } from "@/lib/publish-flow/task-state";
 import { PUBLISH_BUMP_LABELS, PUBLISH_CHECK_LABELS, PUBLISH_MAC_LABEL, type PublicationView } from "@/lib/publish-flow/types";
 import { MAC_STATE_DISPLAY } from "@/lib/release-mac-display";
+import { JOURNEY_STATE_TEXT } from "@/lib/release-step-state";
 import { cn } from "@/lib/utils";
 
 /** 利用者から見た公開の状態（#5712の4つ＋公開前） */
@@ -274,6 +277,79 @@ function PublishPullRequests({
   );
 }
 
+/** 点検のチップ。押すとその場に内訳を開く（#6537）。CIだけがGitHub Actionsなので、ほかは状態と説明文 */
+function PublishChecks({
+  publication,
+  checks,
+  repositoryFullName,
+}: {
+  publication: PublicationView;
+  checks: PublishJourney["checks"];
+  repositoryFullName: string;
+}) {
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const open = checks.find((check) => check.key === openKey) ?? null;
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <CheckChips
+        heading="点検"
+        checks={checks}
+        testId="publish-checks"
+        openKey={openKey}
+        onToggle={(key) => setOpenKey(key === openKey ? null : key)}
+      />
+      {open && (
+        <div role="group" aria-label={`${open.label}の詳細`} className="flex min-w-0 flex-col gap-1.5">
+          <p className="break-words text-muted-foreground">
+            <span className="font-semibold text-foreground">{open.label}</span>：{JOURNEY_STATE_TEXT[open.state]}
+            {open.title && <span className="block whitespace-pre-wrap">{open.title}</span>}
+          </p>
+          {open.key === "ci" && publication.pullRequestNumber !== null && (
+            <PublishCiBreakdown
+              repositoryFullName={repositoryFullName}
+              pullRequestNumber={publication.pullRequestNumber}
+              // `advance.ts`が版タグ検査を外すのは点検の間だけ。版上げ後の最終確認では外さない
+              beforeVersionBump={publication.step !== "final" && publication.step !== "release"}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PublishCiBreakdown({
+  repositoryFullName,
+  pullRequestNumber,
+  beforeVersionBump,
+}: {
+  repositoryFullName: string;
+  pullRequestNumber: number;
+  beforeVersionBump: boolean;
+}) {
+  const { checks, error } = usePullRequestChecks(repositoryFullName, pullRequestNumber);
+  if (checks === null) {
+    return <p className="text-muted-foreground">{error ?? "CIの内訳を取得しています…"}</p>;
+  }
+  if (checks.length === 0) {
+    return (
+      <p className="text-muted-foreground">
+        内訳を作れるチェックがありません。PR #{pullRequestNumber}で確認してください。
+      </p>
+    );
+  }
+  return (
+    <>
+      {error && <p className="text-destructive">{error}</p>}
+      <CiWorkflowProgress
+        repositoryFullName={repositoryFullName}
+        checks={checks}
+        beforeVersionBump={beforeVersionBump}
+      />
+    </>
+  );
+}
+
 /** 進行中・あなたの番 */
 function ActivePublication({
   publication,
@@ -330,7 +406,9 @@ function ActivePublication({
         )}
       </div>
       <StepBar steps={journey.steps} ariaLabel="公開の工程" testId="publish-steps" />
-      {journey.checks.length > 0 && <CheckChips heading="点検" checks={journey.checks} testId="publish-checks" />}
+      {journey.checks.length > 0 && (
+        <PublishChecks publication={publication} checks={journey.checks} repositoryFullName={repositoryFullName} />
+      )}
       <NowBox
         testId="publish-now"
         headline={journey.headline}
