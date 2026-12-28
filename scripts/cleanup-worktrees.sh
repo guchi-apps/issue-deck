@@ -782,7 +782,7 @@ for ((i = 0; i < ${#target_dirs[@]}; i++)); do
   base="${dir%/*}"
   dev_port=""
   if [[ -n "$DEV_PORT_BASE" || "$TARGET_REPO" == "$DEFAULT_REPO" ]]; then
-    dev_port="$(dev_server_port_for_issue "$n" ${DEV_PORT_BASE:+"$DEV_PORT_BASE"} ${DEV_PORT_WIDTH:+"$DEV_PORT_WIDTH"} || true)"
+    dev_port="$(dev_server_session_port "$base" "$n" "$DEV_PORT_BASE" "$DEV_PORT_WIDTH" || true)"
   fi
   if [[ -n "$dev_port" ]]; then
     dev_server_stop_by_port "$dev_port" "$dir" "$base/.dev-servers/issue-$n.log" "worktreeの削除" ||
@@ -821,6 +821,7 @@ for ((i = 0; i < ${#target_dirs[@]}; i++)); do
     failed=$((failed + 1))
   fi
   rm -f "$base/.prompts/issue-$n.md" "$base/.dev-servers/issue-$n.log" "$base/.dev-servers/issue-$n.pid"
+  dev_server_release_port "$base" "$n"
 done
 
 git -C "$REPO_ROOT" worktree prune

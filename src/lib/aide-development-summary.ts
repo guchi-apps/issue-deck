@@ -10,7 +10,8 @@ import {
 import type { SessionPlanRequestView } from "@/lib/dispatch/session-plan-request";
 import type { SessionQuestionRequestView } from "@/lib/dispatch/session-question-request";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
-import { resolveProgressStatus, type ProgressStatusKey, RELEASE_LEFTOVER_REASON } from "@/lib/issue-progress";
+import { resolveProgressStatus, type ProgressStatusKey } from "@/lib/issue-progress";
+import { LEFTOVER_VIEW_REASON, resolveLeftoverViewReason } from "@/lib/verification-only-issue";
 import {
   computeNavCountsForFilters,
   selectNavViewIssues,
@@ -527,11 +528,11 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
     });
   }
 
-  // 本番へ反映済みでopenのまま残っているもの（#6257）。公開待ちには数えない
+  // 本番へ反映済みでopenのまま残っているもの（#6257）と、動作の確認だけの手作業（#6538）。公開待ちには数えない
   for (const issue of selectView("release-leftover")) {
-    const reason = issue.releaseLeftover ?? "interim";
+    const reason = resolveLeftoverViewReason(issue) ?? "interim";
     items.releaseLeftover.push(
-      issueItem(issue, "releaseLeftover", reason, `公開済み・残作業（${RELEASE_LEFTOVER_REASON[reason]}）`),
+      issueItem(issue, "releaseLeftover", reason, `公開済み・残作業（${LEFTOVER_VIEW_REASON[reason]}）`),
     );
   }
 

@@ -1086,6 +1086,8 @@ PR本文が`issue-deck-pr-role:interim`の途中PRは、mainへ出てもIssueの
 - 稼働中のセッションがあっても記録はする（抑えるのはcloseと通知だけ）
 - closeされたもの・`Develop`より前へ戻ったものは、巡回の先頭でDBだけを見て消す
 - 公開直後から次の巡回までは「本番反映待ち」に残る
+- 同じビューに、動作の確認だけの手作業Issueも並ぶ（#6538。記録は持たず題で判定する。
+  [labels.md](multi-agent/labels.md)「動作の確認だけのIssue」）
 
 ### リリース候補（`release-rc/<番号>`）経由のリリースは巡回が`Done`へ進める（#5133）
 

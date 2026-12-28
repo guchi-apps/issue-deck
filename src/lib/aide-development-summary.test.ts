@@ -220,6 +220,21 @@ describe("予約", () => {
 });
 
 describe("手作業待ち", () => {
+  it("動作の確認だけの手作業はreleaseLeftoverに分ける。公開が待っているものは作業待ちに残す（#6538）", () => {
+    const labels = [label("71.manual-step")];
+    const title = "[手作業] iPhone: 録音が続くかを確かめる";
+    const summary = buildDevelopmentSummary(
+      input({
+        issues: [
+          issue({ number: 1, labels, title }),
+          issue({ number: 2, labels, title, body: "<!-- issue-deck:publication-manual:abc -->" }),
+        ],
+      }),
+    );
+    expect(summary.items.manualStep.map((i) => i.number)).toEqual([2]);
+    expect(summary.items.releaseLeftover.map((i) => [i.number, i.reasonCode])).toEqual([[1, "verification"]]);
+  });
+
   it("別リポジトリの前提が未完了なら前提待ちで、リポジトリ別集計でも前提を失わない", () => {
     const prerequisite = issue({ number: 5, repositoryFullName: "o/b" });
     const manual = issue({

@@ -55,6 +55,8 @@ export type RollupCiCheck = {
   htmlUrl: string | null;
   /** そのチェックが属するrunのid。`htmlUrl`から読めなければnull */
   runId: number | null;
+  /** ワークフロー名（`CI`など）。内訳をワークフロー別に分けるために使う（#6537） */
+  workflowName?: string | null;
 };
 
 /**
@@ -317,6 +319,7 @@ const ROLLUP_FIELDS = `
           status
           workflowRun {
             workflow {
+              name
               resourcePath
             }
           }
@@ -435,7 +438,7 @@ export type RollupContextNode = {
   checkSuite?: {
     /** check-runが属するcheck-suiteの`QUEUED` / `IN_PROGRESS` / `COMPLETED`など（#4049） */
     status?: string | null;
-    workflowRun?: { workflow?: { resourcePath?: string | null } | null } | null;
+    workflowRun?: { workflow?: { name?: string | null; resourcePath?: string | null } | null } | null;
   } | null;
 };
 
@@ -856,6 +859,7 @@ function toRollupCiChecks(nodes: RollupContextNode[]): RollupCiCheck[] {
     completedAt: node.completedAt ?? null,
     htmlUrl: node.detailsUrl ?? null,
     runId: extractRunIdFromDetailsUrl(node.detailsUrl),
+    workflowName: node.checkSuite?.workflowRun?.workflow?.name ?? null,
   }));
 }
 

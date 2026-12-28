@@ -39,6 +39,8 @@ type WorkflowRunProgressPanelProps = {
    * 現在ステップと見込み時間を足すためだけに使う。理由は`toCiRunProgress`を参照。
    */
   checks?: readonly RollupCiCheckLike[];
+  /** 見出しがすでにワークフロー名のとき、名前を重ねて出さない（#6537） */
+  hideWorkflowName?: boolean;
   className?: string;
 };
 
@@ -107,6 +109,7 @@ export function WorkflowRunProgressPanel({
   open,
   title,
   checks,
+  hideWorkflowName = false,
   className,
 }: WorkflowRunProgressPanelProps) {
   const { progress: run, isLoading, error } = useWorkflowRunProgress(repositoryFullName, runId, open);
@@ -138,7 +141,7 @@ export function WorkflowRunProgressPanel({
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-3 pt-2">
         <span className="text-xs font-semibold">{title}</span>
         <span className="text-[11px] text-muted-foreground">
-          {progress.workflowName ?? "GitHub Actions"}
+          {hideWorkflowName ? null : (progress.workflowName ?? "GitHub Actions")}
           {progress.runAttempt > 1 ? <span className="ml-3">{progress.runAttempt}回目の試行</span> : null}
           {summary.jobCount > 0 ? (
             <span className="ml-3">{`${summary.jobCount}件中 ${summary.doneJobCount}件が完了`}</span>

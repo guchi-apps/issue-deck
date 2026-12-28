@@ -6,7 +6,7 @@
 // gitは実物（一時ディレクトリのbareリポジトリとclone）、`gh`はPATHの手前の偽物を使う。偽物は
 // `--jq`を通した後の形（`番号<TAB>状態<TAB>閉じた時刻<TAB>head SHA`）をそのまま返す。
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -68,7 +68,7 @@ function setup({ baseName = "demo-worktrees" } = {}) {
   const head = git(worktree, "rev-parse", "HEAD");
   const setPrs = (...rows) =>
     fs.writeFileSync(prFile, rows.map((row) => row.join("\t")).join("\n") + "\n");
-  const run = (target = ["--repo", "test/demo"]) =>
+  const run = (target = ["--repo", "test/demo"], env = {}) =>
     execFileSync(
       "bash",
       [script, ...target, "--yes", "--no-fetch", "--min-age-minutes", "0"],
@@ -80,6 +80,7 @@ function setup({ baseName = "demo-worktrees" } = {}) {
           HOME: root,
           PATH: `${binDir}:${process.env.PATH}`,
           ISSUE_DECK_LOCAL_REPOS_CONFIG: config,
+          ...env,
         },
       },
     );
@@ -179,5 +180,95 @@ describe("改名前の置き場に残ったworktreeの掃除", () => {
     run();
 
     expect(fs.existsSync(worktree)).toBe(true);
+  });
+});
+
+// 待ち受けを調べる手段（Linuxは`ss`）が無い環境では止めに行かない設計なので、実物を通すのは
+// 手段がある環境（CI・サブPC・Mac mini）だけにする
+const canListTcp =
+  spawnSync("bash", ["-c", "source scripts/lib/os-compat.sh; os_compat_can_list_tcp"], { cwd: repoRoot })
+    .status === 0;
+
+describe.skipIf(!canListTcp)("消す前の開発サーバーの停止（#6534）", () => {
+  const pids = [];
+  afterEach(() => {
+    while (pids.length > 0) {
+      try {
+        process.kill(pids.pop(), "SIGKILL");
+      } catch {
+        // 止まっているのが期待どおり
+      }
+    }
+  });
+  const alive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** worktreeをcwdにして待ち受けるプロセスを起こす。空いているポートはOSに選ばせる。 */
+  function listenIn(worktree) {
+    const portFile = path.join(path.dirname(worktree), "port");
+    const server = `const s=require("net").createServer().listen(0,"127.0.0.1",()=>require("fs").writeFileSync(process.argv[1],String(s.address().port)))`;
+    // 親のシェルを先に終わらせて切り離す（子のままだと、このテストが回収するまでゾンビで残る）
+    const pid = Number(
+      execFileSync(
+        "bash",
+        [
+          "-c",
+          '"$1" -e "$2" "$3" >/dev/null 2>&1 & echo $!; for _ in {1..100}; do [[ -s "$3" ]] && exit 0; sleep 0.05; done; exit 1',
+          "bash",
+          process.execPath,
+          server,
+          portFile,
+        ],
+        { cwd: worktree, encoding: "utf8" },
+      ),
+    );
+    pids.push(pid);
+    return { pid, port: Number(fs.readFileSync(portFile, "utf8")) };
+  }
+
+  function claim(worktree, port) {
+    const file = path.join(path.dirname(worktree), ".dev-servers/ports", String(port));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${ISSUE}\n`);
+    return file;
+  }
+
+  function finished() {
+    const context = setup();
+    context.setPrs([12, "MERGED", HOURS_AGO(25), context.head]);
+    const conf = path.join(context.root, "ports.conf");
+    return { ...context, conf, runWithPorts: () => context.run(undefined, { ISSUE_DECK_LOCAL_REPO_PORTS_CONFIG: conf }) };
+  }
+
+  it("ずらしたポートで動いている開発サーバーを止め、予約も消す", () => {
+    const { worktree, conf, runWithPorts } = finished();
+    const { pid, port } = listenIn(worktree);
+    const file = claim(worktree, port);
+    fs.writeFileSync(conf, "test/demo 29000 100\n");
+
+    runWithPorts();
+
+    expect(alive(pid)).toBe(false);
+    expect(fs.existsSync(worktree)).toBe(false);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("ポート帯を引けないリポジトリでは止めに行かず、掃除は最後まで進む", () => {
+    const { worktree, conf, runWithPorts } = finished();
+    const { pid, port } = listenIn(worktree);
+    const file = claim(worktree, port);
+    fs.writeFileSync(conf, "test/other 29000 100\n");
+
+    runWithPorts();
+
+    expect(alive(pid)).toBe(true);
+    expect(fs.existsSync(worktree)).toBe(false);
+    expect(fs.existsSync(file)).toBe(false);
   });
 });
