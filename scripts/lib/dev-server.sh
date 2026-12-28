@@ -272,6 +272,9 @@ dev_server_band_safe_port() {
 #   scripts/generic-start-issue.sh  汎用ランチャー（#1224）の採番
 #   scripts/cleanup-worktrees.sh    worktreeを消す前の停止（#1524）
 #
+# **この3つは、採番に`dev_server_allocate_port`、停止に`dev_server_session_port`を使う**（#6534）。
+# どちらもこの関数の値を起点にし、ほかのIssueと重なるときだけずらす。
+#
 # **繰り上げた先・折り返した先は同じ帯の別Issueのポートと重なる**（`6566`→`6567`は#567、
 # `6665`〜`6669`はまとめて`6670`で#670とも重なる）。これは避けようがない——帯の中のどのオフセットも
 # 別のIssue番号でありうるため、帯の中に収まったまま衝突しない写像は作れない。
@@ -301,6 +304,129 @@ dev_server_port_for_issue() {
   dev_server_band_safe_port "$((base + (issue_number - 1) % span + 1))" "$base" "$width"
 }
 
+# --- ポートの予約（#6534） ---------------------------------------------------------
+#
+# 帯の中で折り返す（#2478）・繰り上げる（#2470）以上、違うIssueが同じポートになることがある。
+# **起動時に「いま空いているか」を見るだけでは防げない。** 汎用ランチャーは開発サーバーを
+# 起動せず、エージェントが後から`PORT`を見て起こすので、割り当ての時点ではどちらも空きに見える。
+# そこで割り当てた時点で予約を残す。
+#
+#   <worktreeの置き場>/.dev-servers/ports/<ポート>   中身はIssue番号
+#
+# ファイル名をポートにするのは、`noclobber`の排他作成だけで「1ポートに1つのIssue」を守れるため。
+# 予約が無いセッション（#6534より前に起こしたもの）は`dev_server_port_for_issue`の値を使っている。
+
+# 予約ファイルの中身（Issue番号）を返す。壊れていれば何も出さない。
+dev_server_port_claim_owner() {
+  local owner
+  owner="$(cat "$1" 2>/dev/null || true)"
+  [[ "$owner" =~ ^[1-9][0-9]*$ ]] || return 0
+  printf '%s' "$owner"
+}
+
+# そのIssueが予約しているポートを返す。無ければ何も出さない。
+# 帯を渡すと、帯の外の予約（対応表で帯を変える前のもの）は無いものとして扱う。
+dev_server_claimed_port() {
+  local worktree_base="$1" issue_number="$2" base="${3:-}" width="${4:-}" file port
+  for file in "$worktree_base"/.dev-servers/ports/*; do
+    port="${file##*/}"
+    [[ "$port" =~ ^[1-9][0-9]*$ && -f "$file" ]] || continue
+    if [[ -n "$base" && -n "$width" ]] && ((port <= base || port >= base + width)); then
+      continue
+    fi
+    [[ "$(dev_server_port_claim_owner "$file")" == "$issue_number" ]] || continue
+    printf '%s' "$port"
+    return 0
+  done
+  return 0
+}
+
+# そのIssueが実際に使っているポート。**止める側はこれを使う**（ずらしたセッションを見つけるため）。
+dev_server_session_port() {
+  local worktree_base="$1" issue_number="$2" base="$3" width="$4" port
+  port="$(dev_server_claimed_port "$worktree_base" "$issue_number")"
+  if [[ -n "$port" ]]; then
+    printf '%s' "$port"
+    return 0
+  fi
+  dev_server_port_for_issue "$issue_number" "$base" "$width"
+}
+
+# 予約を消す。worktreeを片付けたときに呼ぶ。
+dev_server_release_port() {
+  local worktree_base="$1" issue_number="$2" file
+  for file in "$worktree_base"/.dev-servers/ports/*; do
+    [[ -f "$file" ]] || continue
+    [[ "$(dev_server_port_claim_owner "$file")" == "$issue_number" ]] || continue
+    rm -f "$file"
+  done
+  return 0
+}
+
+# Issueが使うポートを決めて予約する。**採番する側はこれを使う。**
+#
+# `dev_server_port_for_issue`の値から始め、ほかのIssueが使っていれば帯の中の次の空きへずらす。
+# 使っているとみなすのは次の3つ。
+#
+#   - ほかのIssueの予約（持ち主のworktreeが無く、10分以上前のものは残骸として引き取る。
+#     worktreeは予約の後に作られるため、できたばかりの予約は残骸と区別できない）
+#   - 予約を持たないworktreeの、計算上のポート（#6534より前に起こしたセッション）
+#   - 別のworktreeのプロセスの待ち受け
+#
+# 自分の予約があればそれを返す（再開で変わらない）。帯が埋まっている・記録できないときは
+# 計算上のポートへ戻す（起動は止めない）。
+dev_server_allocate_port() {
+  local worktree_base="$1" issue_number="$2" base="$3" width="$4"
+  local natural port dir other owner owners claim tried claims_dir="$worktree_base/.dev-servers/ports" unclaimed=" "
+  natural="$(dev_server_port_for_issue "$issue_number" "$base" "$width")" || return 1
+
+  port="$(dev_server_claimed_port "$worktree_base" "$issue_number" "$base" "$width")"
+  if [[ -n "$port" ]]; then
+    printf '%s' "$port"
+    return 0
+  fi
+  if ! mkdir -p "$claims_dir" 2>/dev/null; then
+    printf '%s' "$natural"
+    return 0
+  fi
+  # ここまで来て残っている自分の予約は、帯を変える前のもの。新しい予約と2つ並ぶと、止める側
+  # （帯を絞らずに引く）が古いほうを選びうるので消しておく。
+  dev_server_release_port "$worktree_base" "$issue_number"
+
+  # 予約の持ち主を先に1回で読む（worktreeの数だけ予約を読み直さない）
+  owners=" $(cat "$claims_dir"/* 2>/dev/null | tr '\n' ' ' || true) "
+  for dir in "$worktree_base"/issue-*; do
+    other="${dir##*/issue-}"
+    [[ -d "$dir" && "$other" =~ ^[1-9][0-9]*$ && "$other" != "$issue_number" ]] || continue
+    [[ "$owners" != *" $other "* ]] || continue
+    unclaimed+="$(dev_server_port_for_issue "$other" "$base" "$width" || true) "
+  done
+
+  port="$natural"
+  for ((tried = 0; tried < width - 1; tried++)); do
+    claim="$claims_dir/$port"
+    if [[ -f "$claim" ]]; then
+      owner="$(dev_server_port_claim_owner "$claim")"
+      if [[ -z "$owner" || ! -d "$worktree_base/issue-$owner" ]] &&
+        [[ -n "$(find "$claim" -mmin +10 2>/dev/null)" ]]; then
+        rm -f "$claim"
+      fi
+    fi
+    if [[ "$unclaimed" != *" $port "* ]] && ! dev_server_browser_blocked_port "$port" &&
+      [[ -z "$(dev_server_port_owner_worktrees "$port" "$worktree_base/issue-$issue_number")" ]] &&
+      (set -o noclobber; printf '%s\n' "$issue_number" >"$claim") 2>/dev/null; then
+      printf '%s' "$port"
+      return 0
+    fi
+    port=$((port + 1))
+    if ((port >= base + width)); then
+      port=$((base + 1))
+    fi
+  done
+  printf '%s' "$natural"
+  return 0
+}
+
 # 「ベース値 + Issue番号」と実際に使うポートが違うときに、その理由を1行で返す（#2478）。
 # 同じなら1を返す（呼び出し側は何も出さない）。**採番と同じ理由をどの起動経路でも同じ文言で
 # 出すため**、ここに置いて`start-issue.sh`・`generic-start-issue.sh`の両方から呼ぶ。
@@ -308,7 +434,9 @@ dev_server_port_note() {
   local issue_number="$1" base="$2" width="$3" port="$4"
   local natural=$((base + issue_number))
   [[ "$port" == "$natural" ]] && return 1
-  if ((issue_number >= width)); then
+  if [[ "$port" != "$(dev_server_port_for_issue "$issue_number" "$base" "$width" || true)" ]]; then
+    printf '%s' "計算上のポートをほかのIssueが使っているため、空いている $port を使います（#6534）。"
+  elif ((issue_number >= width)); then
     printf '%s' "Issue番号 $issue_number は帯の幅（$width）を超えるため、帯（$base〜$((base + width - 1))）の中で折り返して $port を使います（#2478）。"
   else
     printf '%s' "ポート $natural はブラウザが接続を拒否するため、$port を使います（#2470）。"

@@ -20,13 +20,25 @@
 export const LOCAL_PORT_BAND_CONF_PATH = "scripts/local-repo-ports.conf";
 
 /**
- * 帯の幅の既定値。対応表の冒頭に「帯の幅は原則1000」と書いてある。
+ * 対応表で3列目を省略した行の幅。#6534より前に配った帯はこの幅で、**これから配る幅は
+ * `NEW_LOCAL_PORT_BAND_WIDTH`**。
  *
  * 対応表の3列目で個別に広げられる（#2478）。issue-deckは4000〜5999の2000ぶんを占める。
  * **帯の幅は「隣の帯まで何ポート空けてあるか」であり、Issue番号の上限ではない。**
  * 実際のポートはこの幅の中で折り返す（`scripts/lib/dev-server.sh`の`dev_server_port_for_issue`）。
  */
 export const LOCAL_PORT_BAND_STEP = 1000;
+
+/**
+ * これから払い出す帯の幅（#6534）。
+ *
+ * 1000は「Issue番号が増えても隣の帯へ食い込まない」ための幅だったが、帯の中で折り返す（#2478）
+ * ようになって理由が無くなった。要るのは同時に開く確認ページの数だけ。番号が99の倍数だけ離れた
+ * Issueは計算上のポートが重なるが、`dev_server_allocate_port`が帯の中の次の空きへずらす。
+ *
+ * **既存の行の幅は変えない。** 幅を変えると、使用中の確認ページのポートが変わる。
+ */
+export const NEW_LOCAL_PORT_BAND_WIDTH = 100;
 
 /**
  * サブPCのエフェメラルポート範囲（`net.ipv4.ip_local_port_range` = `32768 60999`。#2487）。
@@ -49,13 +61,13 @@ export const EPHEMERAL_PORT_RANGE_END = 60999;
  * 払い出してよいベース値の上限。
  *
  * **帯の終わり（ベース値 + 幅 - 1）が16bitのポート番号（65535）に収まる最大のベース値。**
- * 原則の幅1000で、ベース値は1000の倍数なので64000（帯は64000〜64999）。#2478でIssue番号を
+ * 配る幅は100で、ベース値は100の倍数なので65400（帯は65400〜65499。#6534）。#2478でIssue番号を
  * 帯の中で折り返すようにしたため、「ベース値 + Issue番号」が帯からはみ出すことはない。
  *
  * エフェメラルポート範囲（#2487）はこの上限とは別に`chooseNextLocalPortBase`が飛ばす。
  * 結果として払い出せるのは32768未満と61000以上の2か所に分かれる。
  */
-export const MAX_LOCAL_PORT_BASE = 64000;
+export const MAX_LOCAL_PORT_BASE = 65400;
 
 /**
  * ブラウザが接続を拒否するポート（#2466）。
@@ -177,7 +189,7 @@ export function findLocalPortBand(bands: LocalPortBand[], repository: string): n
  * これから払い出せるベース値を若い順に並べる（#2487）。
  *
  * **空きを探して詰めない。** 帯を外したリポジトリの番号を再利用すると、古いチェックアウトが
- * 残っているサブPCで前の持ち主と衝突しうる。現状の最大の次から上限までを1000刻みで見て、
+ * 残っているサブPCで前の持ち主と衝突しうる。現状の最大の次から上限までを100刻みで見て、
  * 配れないものを落とすだけにする。
  *
  * 落とすのは次の2つ。
@@ -197,12 +209,12 @@ export function listAvailableLocalPortBases(bands: LocalPortBand[]): number[] {
   );
   const available: number[] = [];
   for (
-    let base = Math.ceil(max / LOCAL_PORT_BAND_STEP) * LOCAL_PORT_BAND_STEP;
+    let base = Math.ceil(max / NEW_LOCAL_PORT_BAND_WIDTH) * NEW_LOCAL_PORT_BAND_WIDTH;
     base <= MAX_LOCAL_PORT_BASE;
-    base += LOCAL_PORT_BAND_STEP
+    base += NEW_LOCAL_PORT_BAND_WIDTH
   ) {
     if (isBrowserBlockedPort(base)) continue;
-    if (overlapsEphemeralPortRange(base)) continue;
+    if (overlapsEphemeralPortRange(base, NEW_LOCAL_PORT_BAND_WIDTH)) continue;
     available.push(base);
   }
   return available;
@@ -228,7 +240,7 @@ export function countRemainingLocalPortBases(bands: LocalPortBand[]): number {
 /**
  * 対応表の1行を組み立てる（値の右端を既存の行に揃える）。
  *
- * 帯の幅は原則の1000と違うときだけ3列目として書く（#2478）。既定の幅を全行へ書き足すと、
+ * 帯の幅は省略時の1000と違うときだけ3列目として書く（#2478）。既定の幅を全行へ書き足すと、
  * 実データの差分が「幅を明示した」だけの行で埋まる。
  */
 export function formatLocalPortBandLine(
@@ -243,7 +255,7 @@ export function formatLocalPortBandLine(
 }
 
 /**
- * 対応表の末尾へ1件足した内容を返す。
+ * 対応表の末尾へ1件足した内容を返す。幅は配る幅（#6534）を3列目に書く。
  *
  * 由来のコメントを1行添える。**行末コメントにはしない**（シェル側の正規表現が行全体で
  * 一致するため、`guchi-apps/foo 25000 # メモ` は丸ごと無視される）。
@@ -253,5 +265,6 @@ export function appendLocalPortBand(
   entry: { repository: string; base: number; comment: string },
 ): string {
   const body = conf.replace(/\n+$/, "");
-  return `${body}\n# ${entry.comment}\n${formatLocalPortBandLine(entry.repository, entry.base)}\n`;
+  const line = formatLocalPortBandLine(entry.repository, entry.base, NEW_LOCAL_PORT_BAND_WIDTH);
+  return `${body}\n# ${entry.comment}\n${line}\n`;
 }

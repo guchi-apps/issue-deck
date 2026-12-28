@@ -4,7 +4,7 @@
  * 解析と採番そのものは`lib/new-app/local-port-bands.ts`（純粋関数）が持つ。ここは
  * GitHubから対応表を読むことと、1行足すPull Requestを作ることだけを担う。
  *
- * **なぜIssueではなくPull Requestなのか。** 追記の内容は「現状の最大 + 1000」で機械的に
+ * **なぜIssueではなくPull Requestなのか。** 追記の内容は「現状の最大の帯の次」（幅100）で機械的に
  * 決まり、変更は1行。Issueにして実装セッションを起こすと、立ち上げのたびに1行のために
  * エージェントを1回動かすことになる（CLAUDE.md「同じ作業が繰り返し発生するものは、その
  * 作業をなくすIssueを立てる」）。develop向けPRなので`claude-review-develop.yml`が

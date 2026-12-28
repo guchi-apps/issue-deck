@@ -12,6 +12,7 @@ import {
   LOCAL_PORT_BAND_CONF_PATH,
   LOCAL_PORT_BAND_STEP,
   MAX_LOCAL_PORT_BASE,
+  NEW_LOCAL_PORT_BAND_WIDTH,
   appendLocalPortBand,
   chooseNextLocalPortBase,
   countRemainingLocalPortBases,
@@ -74,7 +75,7 @@ describe("findLocalPortBand", () => {
 });
 
 describe("chooseNextLocalPortBase", () => {
-  it("現状の最大 + 1000 を返す", () => {
+  it("現状の最大の帯の次を返す", () => {
     expect(chooseNextLocalPortBase(parseLocalPortBands(SAMPLE))).toBe(25000);
   });
 
@@ -87,7 +88,7 @@ describe("chooseNextLocalPortBase", () => {
   });
 
   it("幅の広い帯の途中を払い出さない（#2478）", () => {
-    // 4000〜7999を占める帯の次は8000。ベース値の最大（4000）だけを見ると5000を配ってしまう
+    // 4000〜7999を占める帯の次は8000。ベース値の最大（4000）だけを見ると4100を配ってしまう
     expect(chooseNextLocalPortBase([{ repository: "a", base: 4000, width: 4000 }])).toBe(8000);
   });
 
@@ -98,24 +99,32 @@ describe("chooseNextLocalPortBase", () => {
   it("上限を超えるならnull（人が帯を割り直す）", () => {
     expect(
       chooseNextLocalPortBase([
-        { repository: "a", base: MAX_LOCAL_PORT_BASE, width: LOCAL_PORT_BAND_STEP },
+        { repository: "a", base: MAX_LOCAL_PORT_BASE, width: NEW_LOCAL_PORT_BAND_WIDTH },
       ]),
     ).toBeNull();
+  });
+
+  it("幅100の帯の次は100先を配る（#6534）", () => {
+    expect(
+      chooseNextLocalPortBase([
+        { repository: "a", base: 64000, width: NEW_LOCAL_PORT_BAND_WIDTH },
+      ]),
+    ).toBe(64100);
   });
 
   it("ブラウザがブロックするベース値は飛ばす（#2466）", () => {
     // 5000の次は6000だが、6000はX11用としてブラウザが拒否する（確認環境はベース値+0で開く）
     expect(chooseNextLocalPortBase([{ repository: "a", base: 5000, width: LOCAL_PORT_BAND_STEP }])).toBe(
-      7000,
+      6100,
     );
   });
 
   it("エフェメラルポート範囲に掛かるベース値は飛ばす（#2487）", () => {
-    // 31000の次は32000だが、帯としては32000〜32999で32768以降がエフェメラル。範囲の終わり
+    // 32600の次は32700だが、帯としては32700〜32799で32768以降がエフェメラル。範囲の終わり
     // （60999）を越える61000まで飛ぶ
-    expect(chooseNextLocalPortBase([{ repository: "a", base: 31000, width: LOCAL_PORT_BAND_STEP }])).toBe(
-      61000,
-    );
+    expect(
+      chooseNextLocalPortBase([{ repository: "a", base: 32600, width: NEW_LOCAL_PORT_BAND_WIDTH }]),
+    ).toBe(61000);
     // 範囲のど真ん中に居座っている帯（手で足したもの）からでも、次は範囲の外
     expect(chooseNextLocalPortBase([{ repository: "a", base: 45000, width: LOCAL_PORT_BAND_STEP }])).toBe(
       61000,
@@ -130,8 +139,8 @@ describe("chooseNextLocalPortBase", () => {
 
   it("上限の帯は16bitのポート番号に収まる（#2487）", () => {
     // MAX_LOCAL_PORT_BASE は「帯の終わりが65535に収まる最大のベース値」
-    expect(MAX_LOCAL_PORT_BASE + LOCAL_PORT_BAND_STEP - 1).toBeLessThanOrEqual(65535);
-    expect(MAX_LOCAL_PORT_BASE + LOCAL_PORT_BAND_STEP * 2 - 1).toBeGreaterThan(65535);
+    expect(MAX_LOCAL_PORT_BASE + NEW_LOCAL_PORT_BAND_WIDTH - 1).toBeLessThanOrEqual(65535);
+    expect(MAX_LOCAL_PORT_BASE + NEW_LOCAL_PORT_BAND_WIDTH * 2 - 1).toBeGreaterThan(65535);
   });
 });
 
@@ -172,15 +181,15 @@ describe("findEphemeralRangeLocalPortBands", () => {
 });
 
 describe("countRemainingLocalPortBases", () => {
-  it("実物の対応表の残り枠は飛び地の合計（64000）", () => {
+  it("実物の対応表の残り枠は64000〜65499を100ずつ分けた数", () => {
     const conf = readFileSync(join(process.cwd(), LOCAL_PORT_BAND_CONF_PATH), "utf8");
-    expect(countRemainingLocalPortBases(parseLocalPortBands(conf))).toBe(1);
+    expect(countRemainingLocalPortBases(parseLocalPortBands(conf))).toBe(15);
   });
 
   it("配れる帯が無ければ0", () => {
     expect(
       countRemainingLocalPortBases([
-        { repository: "a", base: MAX_LOCAL_PORT_BASE, width: LOCAL_PORT_BAND_STEP },
+        { repository: "a", base: MAX_LOCAL_PORT_BASE, width: NEW_LOCAL_PORT_BAND_WIDTH },
       ]),
     ).toBe(0);
   });
@@ -216,7 +225,7 @@ describe("formatLocalPortBandLine", () => {
     }
   });
 
-  it("原則の幅（1000）は3列目を書かない（#2478）", () => {
+  it("省略時の幅（1000）は3列目を書かない（#2478）", () => {
     expect(formatLocalPortBandLine("guchi-apps/kakei-report", 25000)).toBe(
       formatLocalPortBandLine("guchi-apps/kakei-report", 25000, LOCAL_PORT_BAND_STEP),
     );
@@ -259,7 +268,7 @@ describe("appendLocalPortBand", () => {
       comment: "家計レポート（guchi-apps/issue-deck#2301）。",
     });
     expect(updated).toMatch(
-      /# 家計レポート（guchi-apps\/issue-deck#2301）。\nguchi-apps\/kakei-report {7}25000\n$/,
+      /# 家計レポート（guchi-apps\/issue-deck#2301）。\nguchi-apps\/kakei-report {7}25000 {3}100\n$/,
     );
   });
 
@@ -279,7 +288,7 @@ describe("appendLocalPortBand", () => {
       comment: "家計レポート。",
     });
     expect(updated).toContain("guchi-apps/aide-bot           24000\n# 家計レポート。\n");
-    expect(updated.endsWith("25000\n")).toBe(true);
+    expect(updated.endsWith("25000   100\n")).toBe(true);
   });
 });
 
@@ -451,7 +460,7 @@ describe("シェル側の dev_server_port_for_issue との突き合わせ", () =
         .split("\n")
         .filter((line) => !/^\s*#/.test(line))
         .join("\n");
-      expect(source).toMatch(/DEV_PORT="\$\(dev_server_port_for_issue /);
+      expect(source).toMatch(/DEV_PORT="\$\(dev_server_allocate_port /);
       // 折り返し・繰り上げを通さない代入に戻っていないこと。
       expect(source).not.toMatch(/^\s*DEV_PORT=\$\(\(/m);
     }
