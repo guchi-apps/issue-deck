@@ -78,115 +78,23 @@ jobs:
 }
 
 /**
- * `.github/workflows/release-develop-to-main.yml`
- *
- * 新方式で始める構成（`publishFlow`）は、pushではバンプPR（`release/vX.Y.Z`）のマージのときだけ動く。
- * mainに版ファイルが無いうちに初期化PRの`package.json`で起動すると、旧方式がmain向けPRを作り、
- * 初回公開を塞ぐ。pushトリガー自体は残すので、旧方式へ戻してもバンプPRのマージ後にmain向けPRができる（#6432）。
- */
-export function releaseDevelopToMainCaller(
-  spec: NewAppSpec,
-  tag: string,
-  { publishFlow = false }: { publishFlow?: boolean } = {},
-): string {
-  const pushNote = publishFlow
-    ? `# このアプリは公開画面の「公開する」（新方式）で公開する。pushでジョブが動くのは、旧方式のバンプPR
-# （release/vX.Y.Z）がdevelopへマージされたときだけ（旧方式へ戻すと develop→main のPRを自動作成する）。`
-    : `# バンプPRはCI通過後にdevelopへ自動マージする。バンプPRがdevelopへマージされてバージョンが
-# 変わると、push(develop, paths)で本ワークフローが再度起動し、develop→mainのPRを自動作成する。`;
-  // 初期化PRなど、バンプPR以外の`package.json`の変更では起動しない
-  const bumpMergeGuard = publishFlow
-    ? `    if: >-
-      github.event_name != 'push' ||
-      (startsWith(github.event.head_commit.message, 'Merge pull request #') &&
-      contains(github.event.head_commit.message, '/release/v'))
-`
-    : "";
-  return `name: Release develop to main
-
-# develop→mainのリリース（バージョンbump PR・develop→mainのPR作成）を行う。
-# **本体は guchi-apps/issue-deck にあり、ここはトリガー定義だけの薄いcaller**
-# （guchi-apps/issue-deck#1181）。issue-deckの画面のリリースボタンは、このファイルが
-# 実在するリポジトリにだけ出る。
-#
-# **このファイルはissue-deckの画面の「新規アプリを立ち上げる」が置いた雛形である**
-# （guchi-apps/issue-deck#2247）。
-#
-${pushNote}
-# **develop→mainの実際のマージは自動マージ不可カテゴリに該当するため人間が手動で行う。**
-#
-# バンプPRの作成は人間の確認なしに走るため、scheduleでの自動起動はしない。
-on:
-  workflow_dispatch:
-    inputs:
-      bump_kind:
-        description: "バージョンの上げ幅（autoならコード差分から自動判定）"
-        required: false
-        type: choice
-        default: auto
-        options: [auto, patch, minor, major]
-      rebuild_selection:
-        # 「修正を入れて作り直す」で元の候補へ足すPRの指定（guchi-apps/issue-deck#4335）。
-        # issue-deckのサーバーが組み立てるJSONで、手で入力するものではない
-        description: "作り直しで元の候補へ足すPR（issue-deckが指定する）"
-        required: false
-        type: string
-        default: ""
-      candidate_request:
-        # リリース候補の作成・更新の要求（guchi-apps/issue-deck#4495）。issue-deckのサーバーが
-        # 組み立てるJSONで、手で入力するものではない。画面の「候補を作成して検証」が使う
-        description: "リリース候補の作成・更新の要求（issue-deckが指定する）"
-        required: false
-        type: string
-        default: ""
-      finalize_request:
-        # 合格した候補の公開準備＝正式バンプの要求（guchi-apps/issue-deck#4496）。同上
-        description: "リリース候補の公開準備（正式バンプ）の要求（issue-deckが指定する）"
-        required: false
-        type: string
-        default: ""
-  push:
-    branches: [develop]
-    paths:
-      - package.json
-
-concurrency:
-  group: release-develop-to-main
-  cancel-in-progress: false
-
-jobs:
-  release:
-${bumpMergeGuard}    uses: ${reusable("reusable-release-develop-to-main.yml", tag)}
-    # バージョンの読み書きに関する3つのinput（version-file・version-query・bump-command）は
-    # すべて既定値でよい。ルートのpackage.jsonに version を持ち、\`preversion\`を持たないため。
-    # **共有ワークフローはバージョンbumpのために依存関係をインストールしない**ので、
-    # \`version\` lifecycleスクリプトはNode標準モジュールだけで書き、\`preversion\`に
-    # テストを置かないこと（雛形の scripts/version-changelog.mjs はその条件を満たしている）。
-    with:
-      # pushトリガー（バンプPRのマージ）で起動したときは\`inputs\`自体が無いため空文字を渡す。
-      bump-kind: \${{ github.event_name == 'workflow_dispatch' && inputs.bump_kind || '' }}
-      rebuild-selection: \${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_selection || '' }}
-      candidate-request: \${{ github.event_name == 'workflow_dispatch' && inputs.candidate_request || '' }}
-      finalize-request: \${{ github.event_name == 'workflow_dispatch' && inputs.finalize_request || '' }}
-    secrets: inherit
-    # **呼ばれる側の権限はcallerの付与範囲を超えられない。** issues が write なのは、
-    # 呼ばれる側の notify-failure ジョブがリリース対象issueへ失敗を通知するため。
-    permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-      id-token: write
-`;
-}
-
-/**
- * `.github/workflows/release-flow-version.yml`（新方式の公開の版上げ。#6427）。
+ * `.github/workflows/release-flow-version.yml`（公開の版上げ。#6427）。
  * 中身は配布用の雛形`.github/templates/callers/release-flow-version.yml`と揃える（テストで照合する）
  */
-export function releaseFlowVersionCaller(_spec: NewAppSpec, tag: string): string {
+export function releaseFlowVersionCaller(
+  _spec: NewAppSpec,
+  tag: string,
+  { versionJson = false }: { versionJson?: boolean } = {},
+): string {
+  // `package.json`が無い構成は`version.json`を版ファイルにする。`npm version`は使えないので書き換えも指定する
+  const versionInputs = versionJson
+    ? `      version-file: version.json
+      bump-command: jq --arg v "$NEW_VERSION" '.version = $v' version.json > version.json.tmp && mv version.json.tmp version.json
+`
+    : "";
   return `name: Release flow version
 
-# 新方式の公開フロー（「公開する」の1回で本番反映まで）の版上げ。issue-deckのサーバーが点検に合格した
+# 公開（issue-deckの「公開する」の1回で本番反映まで）の版上げ。issue-deckのサーバーが点検に合格した
 # リリースブランチ（release/<番号>）へ起動し、版ファイル・更新履歴・iOSの版番号だけの1コミットを積む。
 # **本体は guchi-apps/issue-deck にあり、ここはトリガー定義だけの薄いcaller**。
 #
@@ -231,7 +139,7 @@ jobs:
       branch: \${{ inputs.branch }}
       expected-sha: \${{ inputs.expected_sha }}
       bump-kind: \${{ inputs.bump_kind }}
-    secrets: inherit
+${versionInputs}    secrets: inherit
     # 呼ばれる側の権限はcallerの付与範囲を超えられない（超えると startup_failure になる）
     permissions:
       contents: write
@@ -240,7 +148,17 @@ jobs:
 }
 
 /** `.github/workflows/version-tag-check.yml` */
-export function versionTagCheckCaller(_spec: NewAppSpec, tag: string): string {
+export function versionTagCheckCaller(
+  _spec: NewAppSpec,
+  tag: string,
+  { versionJson = false }: { versionJson?: boolean } = {},
+): string {
+  const versionNote = versionJson
+    ? `    # 版ファイルは version.json。リリースタグは \`vX.Y.Z\` 形式
+    with:
+      version-file: version.json`
+    : `    # ルートの package.json に version を持ち、リリースタグは \`vX.Y.Z\` 形式のため inputs は
+    # 全て既定値でよい（version-file: package.json / version-query: .version / tag-prefix: v）。`;
   return `name: Version tag check
 
 # バージョンを上げ忘れたままdevelop→mainをマージすると、mainへ入った後に deploy.yml の
@@ -266,8 +184,7 @@ concurrency:
 jobs:
   version-tag-check:
     uses: ${reusable("reusable-version-tag-check.yml", tag)}
-    # ルートの package.json に version を持ち、リリースタグは \`vX.Y.Z\` 形式のため inputs は
-    # 全て既定値でよい（version-file: package.json / version-query: .version / tag-prefix: v）。
+${versionNote}
 
     # **呼ばれる側の権限はcallerの付与範囲を超えられない。** タグの確認しかしないため
     # contents: read だけを渡す。

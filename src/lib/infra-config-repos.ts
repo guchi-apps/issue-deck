@@ -73,7 +73,7 @@ const VPS_REPO: InfraConfigRepo = {
   repositoryFullName: "guchi-apps/vps",
   baseBranch: "develop",
   applyNote:
-    "`develop`へマージしたうえで、`develop`→`main`のリリースPR（`release-develop-to-main.yml`）をマージすると、`.github/workflows/deploy.yml`がVPSへ同期し`scripts/apply.sh`が実機へ反映する",
+    "`develop`へマージしたうえで、`develop`→`main`のリリースPRを人がマージすると、`.github/workflows/deploy.yml`がVPSへ同期し`scripts/apply.sh`が実機へ反映する",
   entries: [
     {
       livePath: "/etc/apache2/sites-available/",
@@ -139,7 +139,7 @@ const SUBPC_REPO: InfraConfigRepo = {
   repositoryFullName: "guchi-apps/subpc",
   baseBranch: "develop",
   applyNote:
-    "`develop`へマージしたうえで、`develop`→`main`のリリースPR（`release-develop-to-main.yml`）をマージすると、`.github/workflows/deploy.yml`がDeskMini上のself-hostedランナーで`scripts/setup-apply.sh`を実行し実機へ反映する",
+    "`develop`へマージしたうえで、`develop`→`main`のリリースPRを人がマージすると、`.github/workflows/deploy.yml`がDeskMini上のself-hostedランナーで`scripts/setup-apply.sh`を実行し実機へ反映する",
   entries: [
     {
       livePath: "/etc/default/grub",

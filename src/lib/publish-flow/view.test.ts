@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** 新方式への切り替えは、版上げcallerと参照先の本体が揃うまで受け付けない（#5886） */
+/** 版上げcallerと参照先の本体が揃うまで公開させない（#5886） */
 
 const store = vi.hoisted(() => ({
   files: new Map<string, { kind: "found"; text: string } | { kind: "missing" } | { kind: "error"; status: number | null }>(),
-  upsert: vi.fn(async () => ({})),
   publication: null as Record<string, unknown> | null,
   appSetting: null as Record<string, unknown> | null,
   issues: [] as Record<string, unknown>[],
@@ -21,7 +20,7 @@ vi.mock("@/lib/db", () => ({
     sessionQuestionRequest: { findMany: async () => store.questions },
     dispatchSession: { findMany: async () => store.sessions },
     repository: { findFirst: async () => ({ ownerLogin: "guchi-apps", name: "morrow", installation: { installationId: 1 } }) },
-    publishFlowSetting: { upsert: store.upsert, findUnique: async () => ({ enabled: true }) },
+    publishFlowSetting: { findUnique: async () => null },
     appSetting: { findUnique: async () => store.appSetting },
   },
 }));
@@ -32,7 +31,8 @@ vi.mock("@/lib/github/release-api", () => ({
     store.files.get(`${owner}/${repo}/${path}@${ref}`) ?? { kind: "missing" },
 }));
 
-import { loadPublishFlowView, setPublishFlowEnabled } from "@/lib/publish-flow/view";
+import { checkPublishReadiness } from "@/lib/publish-flow/readiness";
+import { loadPublishFlowView } from "@/lib/publish-flow/view";
 
 const CALLER = "guchi-apps/morrow/.github/workflows/release-flow-version.yml@develop";
 const LABELS = "guchi-apps/morrow/.github/workflows/issue-labels.yml@develop";
@@ -49,35 +49,24 @@ beforeEach(() => {
   store.issueFindMany.mockImplementation(async () => store.issues);
 });
 
-describe("setPublishFlowEnabled（#5886）", () => {
-  it("callerがdevelopに無ければ切り替えない", async () => {
-    const result = await setPublishFlowEnabled("guchi-apps/morrow", true, "u1");
-    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("developにありません") });
-    expect(store.upsert).not.toHaveBeenCalled();
+describe("checkPublishReadiness（#5886・#6536）", () => {
+  const check = () => checkPublishReadiness("guchi-apps", "morrow", "t");
+
+  it("callerがdevelopに無ければ理由を返す", async () => {
+    expect(await check()).toContain("developにありません");
   });
 
-  it("参照タグに本体が無ければ（タグを配る前）切り替えない", async () => {
+  it("参照タグに本体が無ければ（タグを配る前）理由を返す", async () => {
     store.files.set(CALLER, remoteCaller);
-    const result = await setPublishFlowEnabled("guchi-apps/morrow", true, "u1");
-    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("guchi-apps/issue-deck@workflows/v57") });
-    expect(store.upsert).not.toHaveBeenCalled();
+    expect(await check()).toContain("guchi-apps/issue-deck@workflows/v57");
   });
 
-  it("読めなかったときは、無いと断定せず切り替えない", async () => {
+  it("読めなかったときは、無いと断定しない", async () => {
     store.files.set(CALLER, { kind: "error", status: 502 });
-    expect(await setPublishFlowEnabled("guchi-apps/morrow", true, "u1")).toMatchObject({ ok: false, message: expect.stringContaining("確かめられませんでした") });
+    expect(await check()).toContain("確かめられませんでした");
   });
 
-  it("callerと参照先の本体が揃えば切り替える。旧方式へ戻すときは確かめない", async () => {
-    store.files.set(CALLER, remoteCaller);
-    store.files.set(REUSABLE, { kind: "found", text: "on: workflow_call" });
-    expect(await setPublishFlowEnabled("guchi-apps/morrow", true, "u1")).toEqual({ ok: true });
-    store.files.clear();
-    expect(await setPublishFlowEnabled("guchi-apps/morrow", false, "u1")).toEqual({ ok: true });
-    expect(store.upsert).toHaveBeenCalledTimes(2);
-  });
-
-  it("issue-labels.ymlの参照タグがv57より古ければ切り替えない（#5919）", async () => {
+  it("issue-labels.ymlの参照タグがv57より古ければ理由を返し、揃えばnull（#5919）", async () => {
     store.files.set(CALLER, remoteCaller);
     store.files.set(REUSABLE, { kind: "found", text: "on: workflow_call" });
     const labels = (tag: string) => ({
@@ -85,10 +74,9 @@ describe("setPublishFlowEnabled（#5886）", () => {
       text: `jobs:\n  labels:\n    uses: guchi-apps/issue-deck/.github/workflows/reusable-issue-labels.yml@workflows/${tag}\n`,
     });
     store.files.set(LABELS, labels("v56"));
-    expect(await setPublishFlowEnabled("guchi-apps/morrow", true, "u1")).toMatchObject({ ok: false, message: expect.stringContaining("workflows/v56") });
-    expect(store.upsert).not.toHaveBeenCalled();
+    expect(await check()).toContain("workflows/v56");
     store.files.set(LABELS, labels("v57"));
-    expect(await setPublishFlowEnabled("guchi-apps/morrow", true, "u1")).toEqual({ ok: true });
+    expect(await check()).toBeNull();
   });
 });
 

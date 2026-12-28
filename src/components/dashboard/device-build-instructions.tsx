@@ -49,11 +49,7 @@ export function DeviceBuildInstructions({
       <p className="font-semibold">AIDE-iosを実機へ反映する手順</p>
       <ol className="list-decimal space-y-2 pl-4">
         <li>
-          バージョンをまだ上げていなければ、
-          <code className="rounded bg-background/70 px-1 font-mono">
-            gh workflow run release-develop-to-main.yml --repo guchi-apps/aide-ios
-          </code>
-          で版番号更新PRを作り、{DEVELOP_BRANCH}へマージします。版番号更新済みなら再実行は不要です。
+          版番号をまだ上げていなければ、版番号を更新するPRを作って{DEVELOP_BRANCH}へマージします。
         </li>
         <li>
           iPhoneをMac miniへUSB接続するか、ペアリング済みのネットワークで接続します。

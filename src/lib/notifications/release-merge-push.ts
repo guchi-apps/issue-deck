@@ -179,9 +179,9 @@ export function resetReleaseMergePushSweepIntervalForTest(): void {
  *
  * ## GitHub APIの消費
  *
- * 巡回1回あたり、リリースworkflowを持つリポジトリごとにREST 1回（`main`宛のopen PR一覧）。
+ * 巡回1回あたり、本番へ出る経路を持つリポジトリごとにREST 1回（`main`宛のopen PR一覧）。
  * リリースPRがあるときだけ、そのリポジトリでCI状態のGraphQLが1回増える。
- * `release-develop-to-main.yml`の有無はプロセス内キャッシュ（`releaseWorkflowExists`）。
+ * 経路の有無はプロセス内キャッシュ（`releaseWorkflowExists`）。
  */
 export async function runReleaseMergePushSweep(
   options: { force?: boolean; now?: Date } = {},

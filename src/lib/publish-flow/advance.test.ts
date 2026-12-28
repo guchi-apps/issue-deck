@@ -119,7 +119,6 @@ vi.mock("@/lib/db", () => {
   return { db };
 });
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: async () => "token" }));
-vi.mock("@/lib/publish-flow/flow-setting", () => ({ isPublishFlowEnabled: async () => true }));
 vi.mock("@/lib/publish-flow/push", () => ({ sendPublishPush: mocks.push }));
 vi.mock("@/lib/publish-flow/github", () => ({
   fetchCompareCommitMessages: async () => [],
@@ -197,10 +196,11 @@ vi.mock("@/lib/github/issues-api", () => ({
 vi.mock("@/lib/dispatch/release-verify-jobs", () => ({ requestReleaseVerifyJob: mocks.verify }));
 vi.mock("@/lib/dispatch/release-review-start", () => ({ requestReleaseReviewAfterIntegration: vi.fn() }));
 vi.mock("@/lib/release-prerequisites-run", () => ({ loadPrerequisiteBlockersForPrNumbers: async () => [] }));
+vi.mock("@/lib/publish-flow/readiness", () => ({ checkPublishReadiness: async () => null }));
 vi.mock("@/lib/release-production-verification", () => ({
   classifyProductionTarget: () => (world.versionChecked ? "deploy_version_check" : "deploy_without_version_check"),
 }));
-vi.mock("@/lib/deploy-recovery-series-run", () => ({
+vi.mock("@/lib/github/deploy-run-observation", () => ({
   // 本物と同じく、戻すデプロイは除く
   fetchDeployRunsForSha: async () => (world.deploy && !world.deploy.title?.startsWith("rollback ") ? [world.deploy] : []),
   hasVersionVerification: async () => true,

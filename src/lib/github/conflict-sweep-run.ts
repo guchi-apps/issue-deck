@@ -34,8 +34,6 @@ import { fetchOpenPullRequests } from "@/lib/github/pull-requests-api";
 import { fetchPullRequestCiStates, UNKNOWN_PULL_REQUEST_CI_STATE } from "@/lib/github/release-api";
 import { fetchRepairWorkflowAvailability } from "@/lib/github/repair-workflow-cache";
 import { dispatchWorkflow } from "@/lib/github/workflow-dispatch";
-import { notifyInactiveReleaseFixConflict } from "@/lib/release-fix-conflict-run";
-import { findReleaseFixIssueKeys, releaseFixIssueKey } from "@/lib/release-fix-lookup";
 import { checkUserIssueKey, fetchCheckUserIssueReasons } from "@/lib/pull-request-check-user";
 
 /**
@@ -339,12 +337,6 @@ export async function runConflictSweep(
     })),
   );
 
-  const releaseFixKeys = await findReleaseFixIssueKeys(
-    conflicting.flatMap((candidate) =>
-      candidate.issueNumber === null ? [] : [{ repositoryFullName: candidate.fullName, issueNumber: Number(candidate.issueNumber) }],
-    ),
-  );
-
   const dispatched: ConflictSweepDispatched[] = [];
   for (const candidate of conflicting) {
     const pullRequest: ConflictSweepPullRequest = {
@@ -355,7 +347,6 @@ export async function runConflictSweep(
       state: "open",
       draft: candidate.draft,
       mergeable: false,
-      releaseFix: candidate.issueNumber !== null && releaseFixKeys.has(releaseFixIssueKey(candidate.fullName, Number(candidate.issueNumber))),
       checkUser: candidate.checkUser || (candidate.issueNumber !== null && checkUserReasons.has(
         checkUserIssueKey(candidate.repositoryId, Number(candidate.issueNumber)),
       )),
@@ -365,20 +356,6 @@ export async function runConflictSweep(
       now,
     });
     if (!decision.dispatch) {
-      if (decision.reason === "release_fix" && candidate.issueNumber !== null) {
-        try {
-          await notifyInactiveReleaseFixConflict({
-            owner: candidate.ownerLogin,
-            repo: candidate.name,
-            token: await tokenFor(candidate.installationId),
-            issueNumber: Number(candidate.issueNumber),
-            fixPrNumber: candidate.number,
-            headSha: candidate.headSha,
-          });
-        } catch (error) {
-          console.error(`[conflict-sweep] ${candidate.fullName}#${candidate.number} の修正PRの知らせ:`, error);
-        }
-      }
       countSkip(decision.reason);
       continue;
     }

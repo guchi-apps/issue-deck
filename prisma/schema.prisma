@@ -3672,7 +3672,8 @@ model RemoteSession {
   @@index([host, status])
 }
 
-/// 新方式の公開フローを使うリポジトリの切り替え（#5713）。行が無ければ旧方式
+/// リポジトリごとの公開フローの状態（#5713）。`enabled=false`は利用者が以前に無効にした記録で、
+/// 次に「公開する」を押すまで自動公開しない（#6536）
 model PublishFlowSetting {
   repositoryFullName String   @id @db.VarChar(191)
   enabled            Boolean  @default(false)

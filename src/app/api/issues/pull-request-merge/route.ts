@@ -12,21 +12,8 @@ import { describeMergeFailure, MERGE_REJECTION_STATUSES, requiredCheckNameOf } f
 import { fetchMergeFailureCheck } from "@/lib/github/merge-failure-check";
 import { previewModeGuard } from "@/lib/preview-mode";
 import { isActivePublicationPullRequest } from "@/lib/publish-flow/flow-setting";
-import {
-  evaluateReleaseMergeGate,
-  evaluateReleaseVerificationWait,
-  isOnlyAiReviewBlocking,
-  isReleasePullRequest,
-} from "@/lib/release-merge-gate";
-import { isAiReviewWaivedFor } from "@/lib/release-completion";
-import { loadReleasePrerequisiteBlockers } from "@/lib/release-prerequisites-run";
-import { rcSequenceOf } from "@/lib/release-branch";
-import { loadFinalizationSnapshot } from "@/lib/release-finalize-run";
-import { decideRcPublish } from "@/lib/release-rc-action";
-import { hasActivePublishApproval } from "@/lib/release-publish-approval-run";
-import { parseRcPhase } from "@/lib/release-rc";
-import { listReleaseVerificationRecords } from "@/lib/release-verification";
-import { getReleaseVerificationConfig } from "@/lib/release-verification-config";
+import { isRcReleaseCandidateHeadRef } from "@/lib/release-branch";
+import { RELEASE_BRANCH_PREFIX } from "@/lib/pull-request-list";
 
 async function findRepository(userId: string, owner: string, repo: string) {
   return db.repository.findFirst({
@@ -50,7 +37,7 @@ async function handlePOST(request: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const body: { owner?: string; repo?: string; number?: number; acknowledgeVerification?: boolean; acknowledgeReviewSha?: string } = await request
+  const body: { owner?: string; repo?: string; number?: number; acknowledgeReviewSha?: string } = await request
     .json()
     .catch(() => ({}));
   const { owner, repo, number } = body;
@@ -67,12 +54,7 @@ async function handlePOST(request: NextRequest) {
   try {
     const token = await getInstallationToken(repository.installation.installationId);
 
-    // リリースPR（base=main・head=release-main/v*）だけに、固定内容の検証ゲートを掛ける（#4212）。
-    // **表示だけに頼らず、マージ直前にbase/headを取り直して記録のSHAと突き合わせる。**
-    // develop向けPR・知見昇格PRなど他のPRは従来どおり。
     let expectedHeadSha: string | undefined;
-    // 新方式の候補で、人が全体レビューの結果を承知で公開準備へ進めたか（#4807）
-    let aiReviewWaived = false;
     const pr = await fetchPullRequest(owner, repo, Number(number), token);
     // 新方式の公開フロー（#5713）が進めているPRは、点検を飛ばして手動でマージさせない
     if (pr.base?.ref === "main" && (await isActivePublicationPullRequest(`${owner}/${repo}`, Number(number)))) {
@@ -81,71 +63,19 @@ async function handlePOST(request: NextRequest) {
         { status: 409 },
       );
     }
-    if (pr.base && pr.head.ref && isReleasePullRequest({ baseRef: pr.base.ref, headRef: pr.head.ref })) {
-      expectedHeadSha = pr.head.sha;
-      // 新方式の候補（`release-rc/<番号>`）は、公開準備が済み（ドラフト解除・バンプ後のheadと一致）るまで公開させない（#4635）。
-      // 旧方式（`release-main/*`）にはRC記録が無いので、この検査を掛けず従来のゲートだけで進める
-      if (rcSequenceOf(pr.head.ref) !== null) {
-        const snapshot = await loadFinalizationSnapshot(`${owner}/${repo}`, Number(number));
-        const decision = decideRcPublish({
-          phase: snapshot ? parseRcPhase(snapshot.phase) : null,
-          draft: pr.draft,
-          headMatchesFinalization: snapshot?.applied?.finalHeadSha === pr.head.sha,
-          // 公開承認済みの候補は自動公開の系列だけがマージする（手動マージと並べて二重に進めない。#4666）
-          publishApproved: snapshot ? await hasActivePublishApproval(snapshot.candidateId).catch(() => false) : false,
-        });
-        if (!decision.ok) {
-          return NextResponse.json({ error: decision.error, next: decision.next, message: decision.message }, { status: 409 });
-        }
-        aiReviewWaived = isAiReviewWaivedFor(snapshot, pr.head.sha);
-      }
-      const records = await listReleaseVerificationRecords(`${owner}/${repo}`, Number(number));
-      const gate = evaluateReleaseMergeGate({
-        current: { baseSha: pr.base.sha, headSha: pr.head.sha },
-        records,
-        enforced: getReleaseVerificationConfig(`${owner}/${repo}`).enforced,
-        // 公開前に終わっていない環境設定などの前提（#4523）。検証の強制とは独立に、手動マージも止める
-        prerequisites: await loadReleasePrerequisiteBlockers(`${owner}/${repo}`, Number(number)),
-        aiReviewWaived,
-      });
-      // 統合検証・全体レビューの判定が出るまで待たせる（#4354）。結果では止めず、`enforced`にも依らない。
-      // 報告が来ず待ちのまま止まった場合に備え、明示確認（acknowledgeVerification）で上書きできる
-      const pending = evaluateReleaseVerificationWait({
-        current: { baseSha: pr.base.sha, headSha: pr.head.sha },
-        records,
-      });
-      if (pending.length > 0) {
-        if (body.acknowledgeVerification !== true) {
-          return NextResponse.json({ error: "release_verification_pending", pending }, { status: 409 });
-        }
-        console.warn(
-          `[POST /api/issues/pull-request-merge] ${owner}/${repo}#${number} 判定待ちの検証を明示確認のうえマージ: ${pending
-            .map((b) => b.reason)
-            .join(" / ")}`,
-        );
-      }
-      // 統合検証の失敗・未実施・古い結果は確認済みにできない。要確認と、止めているのが全体レビューだけの場合
-      // （#4807。全体レビューは公開の必須条件ではない）だけが明示確認（acknowledgeVerification）で通れる
-      const aiReviewOnly = gate.prerequisites.length === 0 && isOnlyAiReviewBlocking(gate.views);
-      const overridable =
-        (gate.status === "needs_confirmation" || (gate.status === "blocked" && aiReviewOnly)) && body.acknowledgeVerification === true;
-      if ((gate.status === "blocked" || gate.status === "needs_confirmation") && !overridable) {
-        return NextResponse.json(
-          { error: "release_verification_required", gate },
-          { status: 409 },
-        );
-      }
-      if (overridable) {
-        console.warn(
-          `[POST /api/issues/pull-request-merge] ${owner}/${repo}#${number} 要確認の検証を明示確認のうえマージ: ${gate.blockers
-            .map((b) => b.reason)
-            .join(" / ")}`,
-        );
-      }
+    // 旧方式のリリースPR（`release-rc/*`・`release-main/v*`）は、検証ゲートを持つ旧経路が無くなったため
+    // 通常のPRとして手動マージさせない。公開は画面の「公開する」から新しく始める（#6536）
+    if (
+      pr.base?.ref === "main" &&
+      (isRcReleaseCandidateHeadRef(pr.head.ref ?? "") || (pr.head.ref ?? "").startsWith(RELEASE_BRANCH_PREFIX))
+    ) {
+      return NextResponse.json(
+        { error: "legacy_release_pr", message: "旧方式のリリースPRはマージできません。PRを閉じて、公開の画面の「公開する」から公開してください" },
+        { status: 409 },
+      );
     }
-
     // 要修正・要確認の判定が残るPRは、このHEADへの明示確認が無い限り通さない（#4377）。
-    // リリース検証ゲートの後に評価し、`acknowledgeVerification`とは独立。画面を介さない要求でも効く。
+    // 画面を介さない要求でも効く。
     const reviewGuard = evaluateReviewMergeGuard({
       body: pr.body,
       headSha: pr.head.sha,

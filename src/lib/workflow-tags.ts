@@ -391,7 +391,7 @@ export type RepairWorkflowSpec = {
  * `with:`の値を写しており、**無ければ`fail`で落ちて1つも配れない**（「参照元が無ければ
  * 配らない」）。そのため全specの`requires`に入れる。**参照タグの配布が#2303で
  * `vps`・`subpc`まで対象を広げたので、入れておかないと画面には不足として出るのに押すと
- * 必ず失敗する**——あの2つは`release-develop-to-main.yml`・`deploy.yml`を持つ。
+ * 必ず失敗する**——あの2つは`deploy.yml`を持つ。
  */
 // 旧callerは既存配布先の互換用。削除後は残っている修復callerから設定を引き継ぐ。
 export const REPAIR_WORKFLOW_SOURCE = "claude-issue-dispatch.yml";
@@ -416,8 +416,8 @@ export const REPAIR_WORKFLOW_SPECS: readonly RepairWorkflowSpec[] = [
   },
   {
     file: "claude-pr-repair.yml",
-    requires: [REPAIR_WORKFLOW_SOURCE, "release-develop-to-main.yml"],
-    label: "バンプPR・リリースPRの修復",
+    requires: [REPAIR_WORKFLOW_SOURCE, "deploy.yml"],
+    label: "公開のPRの修復",
   },
   {
     file: "claude-review-develop.yml",
@@ -436,15 +436,14 @@ export const REPAIR_WORKFLOW_SPECS: readonly RepairWorkflowSpec[] = [
     label: "本番デプロイの一時的な失敗の再実行",
   },
   {
-    // 新方式の公開の版上げ（#5919）。版の設定は旧方式のリリースcallerから写すので、それが無いリポジトリ
-    // （developからmainへのリリース経路を持たない）には配らない
+    // 公開の版上げ（#5919）。本番デプロイを持たないリポジトリには配らない
     file: "release-flow-version.yml",
-    requires: [REPAIR_WORKFLOW_SOURCE, "release-develop-to-main.yml"],
-    // 新方式へ切り替えられないリポジトリには版上げを起動する側が無い（#5938）
+    requires: [REPAIR_WORKFLOW_SOURCE, "deploy.yml"],
+    // 公開の対象外のリポジトリには版上げを起動する側が無い（#5938）
     appliesTo: supportsPublishFlow,
     // 呼び出す本体（reusable-release-flow-version.yml）がv57で入った。古い参照のままでは配布が飛ばすので挙げない
     minTagVersion: 57,
-    label: "新方式の公開の版上げ",
+    label: "公開の版上げ",
   },
 ];
 

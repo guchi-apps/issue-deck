@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { resolveReleaseOrigin, resolveReleaseOriginBadge } from "@/lib/release-origin";
-import { buildFollowUpIssueBody } from "@/lib/release-review-followup";
 
 // 起票済みの#5836の本文（目印を入れる前の形）
 const LEGACY_FOLLOW_UP = [
@@ -15,8 +14,6 @@ const LEGACY_FOLLOW_UP = [
 describe("resolveReleaseOrigin", () => {
   it("全体レビューの公開後対応を、目印の無い過去分も定型文から判定する", () => {
     expect(resolveReleaseOrigin(LEGACY_FOLLOW_UP)).toEqual({ kind: "post_release", releasePrNumber: 5834 });
-    const body = buildFollowUpIssueBody({ prNumber: 12, findingId: "R-000001", findingTitle: "t", timing: "後で", reason: "r" }, null);
-    expect(resolveReleaseOrigin(body)).toEqual({ kind: "post_release", releasePrNumber: 12 });
   });
 
   it("修正系列の修正Issueは元のリリースPRを読む", () => {

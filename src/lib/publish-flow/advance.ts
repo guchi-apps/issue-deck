@@ -7,7 +7,7 @@
 import type { Publication } from "@prisma/client";
 
 import { db } from "@/lib/db";
-import { fetchDeployRunsForSha, fetchWorkflowRunsForSha, hasVersionVerification } from "@/lib/deploy-recovery-series-run";
+import { fetchDeployRunsForSha, fetchWorkflowRunsForSha, hasVersionVerification } from "@/lib/github/deploy-run-observation";
 import { rerunReleaseReviewJob } from "@/lib/dispatch/release-review-jobs";
 import { requestReleaseReviewAfterIntegration } from "@/lib/dispatch/release-review-start";
 import { requestReleaseVerifyJob } from "@/lib/dispatch/release-verify-jobs";
@@ -41,6 +41,7 @@ import {
   publishVersionRunTitle,
   type PublishVersionSettings,
   supportsPublishFlow,
+  PUBLISH_FLOW_UNSUPPORTED_MESSAGE,
 } from "@/lib/publish-flow/branch";
 import {
   type CheckResult,
@@ -85,7 +86,7 @@ import {
 } from "@/lib/publish-flow/fix-decide";
 import { AUTO_TRIGGER_REVOKED_REASON, formatMinutes, isAutoTriggerRevoked, readAutoTrigger, type AutoPublishTrigger } from "@/lib/publish-flow/auto-start";
 import { readAutoPublishSettings } from "@/lib/publish-flow/auto-settings";
-import { isPublishFlowEnabled } from "@/lib/publish-flow/flow-setting";
+import { checkPublishReadiness } from "@/lib/publish-flow/readiness";
 import { filePostRelease } from "@/lib/publish-flow/tasks";
 import { fetchCompareCommitMessages, fetchRollbackRuns, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
 import { sendPublishPush } from "@/lib/publish-flow/push";
@@ -523,7 +524,6 @@ async function runFinal(ctx: Context, publication: Publication, head: string, ba
 
   // マージの直前にmainが動いていないことを確かめる。GitHubはhead側しかSHAで守らない
   if ((await fetchMainHeadSha(ctx.owner, ctx.repo, ctx.token)) !== base) return "continue";
-  if (!(await isPublishFlowEnabled(publication.repositoryFullName))) return stop(publication, "新方式が無効になったため、マージしません");
   if (publication.autoTrigger != null) {
     const latest = await db.publication.findUnique({ where: { id: publication.id }, select: { autoTrigger: true } });
     if (isAutoTriggerRevoked(latest?.autoTrigger ?? null, await readAutoPublishSettings())) {
@@ -1076,11 +1076,11 @@ export async function startPublication(
   /** 自動公開（#6229）で開始するときの根拠。手動の「公開する」はnull */
   autoTrigger: AutoPublishTrigger | null = null,
 ): Promise<PublishActionResult> {
-  if (!supportsPublishFlow(repositoryFullName) || !(await isPublishFlowEnabled(repositoryFullName))) {
-    return refuse("このリポジトリは新方式の公開フローが無効です");
-  }
+  if (!supportsPublishFlow(repositoryFullName)) return refuse(PUBLISH_FLOW_UNSUPPORTED_MESSAGE);
   const ctx = await loadContext(repositoryFullName);
   if (!ctx) return refuse("リポジトリが見つかりません", 404);
+  const blocked = await checkPublishReadiness(ctx.owner, ctx.repo, ctx.token);
+  if (blocked) return refuse(blocked);
   if (await db.publication.findFirst({ where: { activeKey: repositoryFullName }, select: { id: true } })) {
     return refuse("進行中の公開があります");
   }
@@ -1147,11 +1147,11 @@ export async function startHotfixPublication(
     reported?: boolean;
   },
 ): Promise<PublishActionResult> {
-  if (!supportsPublishFlow(repositoryFullName) || !(await isPublishFlowEnabled(repositoryFullName))) {
-    return refuse("このリポジトリは新方式の公開フローが無効です");
-  }
+  if (!supportsPublishFlow(repositoryFullName)) return refuse(PUBLISH_FLOW_UNSUPPORTED_MESSAGE);
   const ctx = await loadContext(repositoryFullName);
   if (!ctx) return refuse("リポジトリが見つかりません", 404);
+  const blocked = await checkPublishReadiness(ctx.owner, ctx.repo, ctx.token);
+  if (blocked) return refuse(blocked);
   const active = await db.publication.findFirst({ where: { activeKey: repositoryFullName }, select: { id: true } });
   if (active && active.id !== input.origin?.id) return refuse("進行中の公開があります");
   const open = await fetchOpenPullRequestsForBase(ctx.owner, ctx.repo, "main", ctx.token);
