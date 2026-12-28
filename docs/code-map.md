@@ -654,7 +654,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     |---|---|---|---|
     | PR画面の一覧（`/api/pull-requests`。open・`scope=all`のclosed） | 10秒（Issue一覧のPR待ち行は60秒） | リポジトリ数 | あり（`fetchPullRequestPage`） |
     | 衝突巡回・レビュー停滞／引き継ぎの救済（`conflict-sweep`・`auto-repair-sweep`内） | 5分・3分 | リポジトリ数 | あり（`fetchOpenPullRequests`） |
-    | リリース通知の巡回（`release-merge-push-sweep`） | 5分・10分 | リポジトリ数 | 大半あり（#5373でPR一覧も） |
+    | リリース通知の巡回（`release-merge-push-sweep`） | 10分 | リポジトリ数 | 大半あり（#5373でPR一覧も） |
     | 進捗巡回（`progress-sweep-run.ts`） | 5分 | 盤面の対象Issue数（1件あたり数〜十数回） | `fetchPullRequestsForHead`・`fetchBranchHeadSha`はあり。`main`との比較は#5438で先端SHAとのSHA同士にしてメモ。`develop...issue-<番号>`の比較と`fetchCommentsForIssue`は素のGET |
     | Issue詳細のPR（`/api/issues/pull-requests`。CI実行中のみ） | 20秒 | 表示中のPR数（`fetchPullRequest`） | あり（#5382で`actions-api`の`fetchPullRequest`をETag化） |
     | Issue一覧の実行中表示（`/api/issues/workflow-running`） | 20秒 | 実行中のIssue数（`fetchWorkflowRun`＋`fetchWorkflowRunJobs`） | 無し |
