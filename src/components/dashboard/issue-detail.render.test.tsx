@@ -898,3 +898,51 @@ describe("予約実行に積まれているIssueの注釈", () => {
     expect(screen.getByText(/次の5時間枠に積まれています/)).toBeTruthy();
   });
 });
+
+describe("クローズの分類を選ぶダイアログ（#6524）", () => {
+  afterEach(() => {
+    issueMutations.updateIssue.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  for (const [name, element] of [
+    ["PC", detailElement],
+    ["モバイル", mobileDetailElement],
+  ] as const) {
+    it(`${name}の⋯メニューから開き、分類と内訳を選んで閉じられる`, async () => {
+      const onIssueUpdated = vi.fn();
+      const issue = buildIssue();
+      issueMutations.updateIssue.mockResolvedValue({ ...issue, state: "closed" });
+      render(element(issue, { onIssueUpdated }));
+      fireEvent.pointerDown(screen.getByRole("button", { name: "操作メニュー" }), {
+        button: 0,
+        ctrlKey: false,
+        pointerType: "mouse",
+      });
+      fireEvent.click(screen.getByRole("menuitem", { name: "クローズする" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Issueをクローズ" }));
+      fireEvent.click(dialog.getByRole("radio", { name: /^別で対応/ }));
+      fireEvent.click(dialog.getByRole("radio", { name: /^リポジトリが違う/ }));
+      fireEvent.click(dialog.getByRole("button", { name: "クローズする" }));
+      await vi.waitFor(() => expect(onIssueUpdated).toHaveBeenCalled());
+      expect(issueMutations.updateIssue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          state: "closed",
+          stateReason: "not_planned",
+          closeReasonLabel: "97.Close: wrong-repository",
+        }),
+      );
+    });
+  }
+
+  it("クローズ済みのバッジに分類と内訳を出す", () => {
+    renderDetail(
+      buildIssue({
+        state: "closed",
+        stateReason: "not_planned",
+        labels: [{ name: "95.Close: obsolete", color: "c5def5" }] as Issue["labels"],
+      }),
+    );
+    expect(screen.getByText("対応しない・不要になった")).toBeTruthy();
+  });
+});

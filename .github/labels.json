@@ -214,7 +214,7 @@
     {
       "name": "90.Close: another",
       "color": "c5def5",
-      "description": "別リポジトリ・別Issueで対応した",
+      "description": "別のIssue・PRで対応した（リポジトリは問わない）",
       "category": "close"
     },
     {
@@ -251,6 +251,12 @@
       "name": "96.Close: completed",
       "color": "c5def5",
       "description": "対応完了をラベルでも明示する場合に使用",
+      "category": "close"
+    },
+    {
+      "name": "97.Close: wrong-repository",
+      "color": "c5def5",
+      "description": "起票先のリポジトリを間違えた",
       "category": "close"
     }
   ],
