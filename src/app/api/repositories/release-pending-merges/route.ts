@@ -62,7 +62,7 @@ async function handleGET() {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  // 母集団は「ブランチ」画面（`/api/branch-flow`）と揃え、リリースworkflowを持つかどうかは
+  // 母集団は「ブランチ」画面（`/api/branch-flow`）と揃え、本番へ出る経路を持つかどうかは
   // 後段の`releaseWorkflowExists`だけで決める（#1727）。
   // 元は`hasClaudeWorkflow: true`で先に絞っていたが、これは`claude-issue-dispatch.yml`の有無で
   // 「リリースworkflow導入済み」を代用していたもので、#1538が「ブランチ」画面のボタンについて
