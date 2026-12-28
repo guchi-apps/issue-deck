@@ -32,6 +32,7 @@ import {
 import {
   LOCAL_PORT_BAND_CONF_PATH,
   formatLocalPortBandLine,
+  NEW_LOCAL_PORT_BAND_WIDTH,
 } from "@/lib/new-app/local-port-bands";
 import {
   NEW_APP_AUTH_LABELS,
@@ -424,7 +425,7 @@ export function buildParentIssueBody(
   const portBandLine =
     localPortBase === null
       ? `\`${LOCAL_PORT_BAND_CONF_PATH}\` への追記`
-      : `\`${formatLocalPortBandLine(repositoryFullName(spec), localPortBase).replace(/\s+/g, " ")}\` の追記`;
+      : `\`${formatLocalPortBandLine(repo, localPortBase, NEW_LOCAL_PORT_BAND_WIDTH).replace(/\s+/g, " ")}\` の追記`;
   // 実施順。**空振りの段を並べない**（#2246）——`aide-bot`の立ち上げでは、中身が不要だった
   // ブラウザの登録が2番目に居座り、後続がそれを待つ形に見えていた
   const steps = [

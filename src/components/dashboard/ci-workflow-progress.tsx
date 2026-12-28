@@ -7,6 +7,7 @@ import { WorkflowRunProgressPanel } from "@/components/dashboard/workflow-run-pr
 import { groupCiChecks, type CiCheckWithWorkflow, type CiWorkflowGroup } from "@/lib/ci-workflow-groups";
 import { VERSION_TAG_CHECK_NAME } from "@/lib/publish-flow/types";
 import { cn } from "@/lib/utils";
+import { resolveCheckState } from "@/lib/workflow-run-progress";
 
 /**
  * CIの内訳をワークフローごとに並べる（#6537）。PR一覧・PR詳細・公開画面で共通。
@@ -72,7 +73,11 @@ function WorkflowGroup({ repositoryFullName, group }: { repositoryFullName: stri
         {group.state === "done" && (
           <span className="text-green-700 dark:text-green-400">✓ {group.checks.length}件すべて完了</span>
         )}
-        {group.state === "failed" && <span className="text-destructive">✕ 失敗あり</span>}
+        {group.state === "failed" && (
+          <span className="text-destructive">
+            ✕ {group.checks.some((check) => resolveCheckState(check) === "failure") ? "失敗" : "中止"}あり
+          </span>
+        )}
         {group.state === "running" && <span className="text-purple-700 dark:text-purple-300">実行中</span>}
       </button>
       {note && <p className="px-3 pt-1 text-[11px] text-muted-foreground">{note}</p>}
