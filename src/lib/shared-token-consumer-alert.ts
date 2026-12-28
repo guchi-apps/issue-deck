@@ -1,10 +1,11 @@
 import { db } from "@/lib/db";
-import { loadSharedTokenAlertDiscordTarget, postWebhookMessage } from "@/lib/discord/webhook";
+import { notMutedWhere } from "@/lib/notifications/push-kinds";
+import { isPushConfigured, sendPushNotification, type PushNotificationPayload } from "@/lib/notifications/push";
 import { isUniqueConstraintError } from "@/lib/prisma-error";
 import { isUnexpectedConsumer, readExpectedConsumers } from "@/lib/shared-tokens";
 
 /**
- * 想定外の利用元が共有トークンを取得したときのDiscord通知（#4998）。
+ * 想定外の利用元が共有トークンを取得したときのPush通知（#4998・#6549）。
  *
  * `X-Shared-Token-Consumer`は認証ではなく自己申告で、`SHARED_TOKEN_API_SECRET`を持つ者は
  * 名前さえ分かれば全トークンを取得できる。**通知が出る時点で値は取得済み**なので、
@@ -14,7 +15,7 @@ import { isUnexpectedConsumer, readExpectedConsumers } from "@/lib/shared-tokens
  * - 本文はトークン名・利用元・時刻だけで、値は含めない
  * - 同じトークン×利用元の組は`SHARED_TOKEN_ALERT_INTERVAL_MS`に1回だけ鳴らす。記録はDBに置き、
  *   再起動・複数プロセスでも重複しないよう、条件付き更新で「鳴らす権利」を1つだけ取る
- * - 投稿先は専用の`DISCORD_SHARED_TOKEN_ALERT_WEBHOOK_URL`。未設定ならリリース通知の`DISCORD_RELEASE_WEBHOOK_URL`へ退避する
+ * - 共有トークンはユーザーに紐づかないので、この種類をOFFにしていない全購読へ送る
  */
 
 export const SHARED_TOKEN_ALERT_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -27,8 +28,21 @@ function formatJst(date: Date): string {
   return new Intl.DateTimeFormat("ja-JP", {
     timeZone: "Asia/Tokyo",
     dateStyle: "medium",
-    timeStyle: "medium",
+    timeStyle: "short",
   }).format(date);
+}
+
+export function buildSharedTokenAlertPushPayload(
+  token: { id: string; name: string },
+  consumer: string,
+  now: Date,
+): PushNotificationPayload {
+  return {
+    title: "想定外の利用元が共有トークンを取得しました",
+    body: `${token.name} ・ 利用元 ${consumer} ・ ${formatJst(now)}（設定＞フリート運用の共有トークンで確認してください）`,
+    url: "/dashboard",
+    tag: `shared-token:${token.id}:${consumer.toLowerCase()}`,
+  };
 }
 
 /** 鳴らす権利を取る。初回は行を作り、2回目以降は前回から間隔が空いているときだけ更新できる */
@@ -53,47 +67,30 @@ async function claimAlert(sharedTokenId: string, consumer: string, now: Date): P
 export async function notifyUnexpectedSharedTokenConsumer(
   token: AlertTarget,
   rawConsumer: string,
-  {
-    now = new Date(),
-    env = process.env,
-    fetchImpl = fetch,
-  }: { now?: Date; env?: Record<string, string | undefined>; fetchImpl?: typeof fetch } = {},
+  { now = new Date() }: { now?: Date } = {},
 ): Promise<SharedTokenAlertResult> {
   if (!isUnexpectedConsumer(readExpectedConsumers(token.expectedConsumers), rawConsumer)) return "expected";
-  const target = loadSharedTokenAlertDiscordTarget(env);
-  if (!target) return "not_configured";
+  if (!isPushConfigured()) return "not_configured";
+  const targets = await db.pushSubscription.findMany({
+    where: { user: notMutedWhere("shared-token") },
+    select: { id: true, endpoint: true, p256dh: true, auth: true },
+  });
+  // 宛先が無いときは権利を取らず、購読が増えた後の取得で鳴らす
+  if (targets.length === 0) return "not_configured";
 
   const consumer = rawConsumer.trim().toLowerCase();
   if (!(await claimAlert(token.id, consumer, now))) return "suppressed";
 
   try {
-    await postWebhookMessage(
-      target.webhookUrl,
-      {
-        threadName: `共有トークン警告 ${token.name}`,
-        embeds: [
-          {
-            title: "想定外の利用元による共有トークンの取得",
-            color: 0xf59e0b,
-            timestamp: now.toISOString(),
-            fields: [
-              { name: "トークン", value: token.name },
-              { name: "利用元", value: rawConsumer.trim() },
-              { name: "時刻", value: formatJst(now) },
-            ],
-            footer: { text: "同じトークン・利用元の組は24時間に1回だけ通知します" },
-          },
-        ],
-      },
-      fetchImpl,
-    );
-    return "notified";
+    const { sent } = await sendPushNotification(targets, buildSharedTokenAlertPushPayload(token, rawConsumer.trim(), now));
+    if (sent > 0) return "notified";
   } catch {
-    // 投稿できなかったら権利を返し、次の取得で鳴らし直す
-    await db.sharedTokenConsumerAlert
-      .updateMany({ where: { sharedTokenId: token.id, consumer, lastNotifiedAt: now }, data: { lastNotifiedAt: new Date(0) } })
-      .catch(() => undefined);
-    console.warn(`[shared-token-alert] 想定外の利用元の通知に失敗しました（${token.name} / ${consumer}）`);
-    return "failed";
+    // 下で権利を返す
   }
+  // 1件も届かなかったら権利を返し、次の取得で鳴らし直す
+  await db.sharedTokenConsumerAlert
+    .updateMany({ where: { sharedTokenId: token.id, consumer, lastNotifiedAt: now }, data: { lastNotifiedAt: new Date(0) } })
+    .catch(() => undefined);
+  console.warn(`[shared-token-alert] 想定外の利用元の通知に失敗しました（${token.name} / ${consumer}）`);
+  return "failed";
 }

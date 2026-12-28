@@ -5,7 +5,7 @@
  * OFFは`PushMutedKind`の行で表す（行があればOFF）。既定は全ON。
  */
 
-export const PUSH_KINDS = ["check-user", "release-merge", "release", "deploy-launch", "review-stalled", "token-expiry", "privacy"] as const;
+export const PUSH_KINDS = ["check-user", "release-merge", "release", "deploy-launch", "review-stalled", "token-expiry", "privacy", "shared-token"] as const;
 
 export type PushKind = (typeof PUSH_KINDS)[number];
 
@@ -20,7 +20,7 @@ export const PUSH_KIND_LABELS: Record<PushKind, { title: string; description: st
   },
   release: {
     title: "リリース完了",
-    description: "公開（本番反映）が完了したとき。Discordへの投稿には影響しません",
+    description: "公開（本番反映）が完了したとき",
   },
   "deploy-launch": {
     title: "デプロイ起動漏れ",
@@ -37,6 +37,10 @@ export const PUSH_KIND_LABELS: Record<PushKind, { title: string; description: st
   privacy: {
     title: "公開情報の点検",
     description: "公開リポジトリのIssue・コメントに、伏せたい語や勤務先を連想させる記述が見つかったとき",
+  },
+  "shared-token": {
+    title: "共有トークンの警告",
+    description: "想定していない利用元が共有トークンを取得したとき",
   },
 };
 

@@ -2371,38 +2371,6 @@ sweep_release_merges() {
   return 0
 }
 
-# --- リリース完了の巡回通知 -----------------------------------------------------
-# 新しく出たリリース（本番反映）を、issue-deckに巡回して見つけさせ、Push通知させる（#2725）。
-#
-# **かつてリリース通知は別アプリ（Signaly）へのwebhookにしか流れておらず、issue-deckの
-# PWAには届かなかった**（Signalyは廃止した。#5180）。
-#
-# 上の巡回と同じ形で、**pollerがやるのは「呼ぶ」ことだけ**。実際に巡回するかどうかも、
-# 鳴らすかどうか（記録済みのタグと違うか）もissue-deck側が決める。失敗しても1巡を止めない。
-sweep_releases() {
-  if ! api_call POST /api/repositories/release-push-sweep '{}'; then
-    case "$API_RESPONSE_STATUS" in
-      # 404と接続不可を黙って見送る理由はコンフリクトの巡回検知と同じ。
-      404|000) return 0 ;;
-      *) report_api_failure "リリース完了の巡回通知に失敗しました" ;;
-    esac
-    return 0
-  fi
-
-  local swept notified
-  swept="$(printf '%s' "$API_RESPONSE_BODY" | jq -r '.swept // false' 2>/dev/null || echo false)"
-  [[ "$swept" == "true" ]] || return 0
-
-  notified="$(printf '%s' "$API_RESPONSE_BODY" | jq -r '.notified | length' 2>/dev/null || echo 0)"
-  [[ "${notified:-0}" -gt 0 ]] || return 0
-
-  # 鳴らしたときだけ出す（毎巡「異常なし」を積まない）。
-  printf '%s' "$API_RESPONSE_BODY" |
-    jq -r '.notified[] | "リリースを通知しました: \(.repositoryFullName) \(.tagName)"' 2>/dev/null ||
-    true
-  return 0
-}
-
 # --- 添付画像の参照の巡回収集と後始末 -------------------------------------------
 # Issueやコメントに添付した画像がどこに貼られているかをissue-deckに集めさせ、どこからも
 # 参照されていない画像をゴミ箱へ移させる（#2475）。
@@ -5298,10 +5266,6 @@ run_once() {
     # 本番マージ待ちの巡回通知（#2376）。**dry-runでは呼ばない**（Push通知という
     # 外向きの副作用があるため）。
     sweep_release_merges
-    claim_out_of_band_between_sweeps
-    # リリース完了の巡回通知（#2725）。**dry-runでは呼ばない**（Push通知という
-    # 外向きの副作用があるため）。
-    sweep_releases
     claim_out_of_band_between_sweeps
     # 添付画像の参照の巡回収集と後始末（#2475）。**dry-runでは呼ばない**（ファイルの
     # 移動・削除という取り消しの効かない副作用があるため）。
