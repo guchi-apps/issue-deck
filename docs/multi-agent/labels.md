@@ -31,7 +31,7 @@
 | `71.` | `71.manual-step` | ユーザー自身の手作業が必要 | ワークフロー（タイトル起点）・人 | ✕ |
 | `72.`〜`75.` | `72.blocked`・`73.needs-info`・`74.needs-spec`・`75.agent-ready` | 進行・判断の状態（進行不能・情報不足・要件不足・着手可） | 人 | ✕ |
 | `80.`〜`89.` | `80.Priority: High`・`85.Priority: Medium`・`89.Priority: Low` | 優先度（`85`は付いていないのと同じ通常） | 人・Claudeの推定 | ○ |
-| `90.`〜`99.` | `90.Close: another`・`91.Close: duplicate`・`92.Close: invalid`・`93.Close: cannot-reproduce`・`94.Close: wontfix`・`95.Close: obsolete`・`96.Close: completed`・`97.Close: wrong-repository` | closeの理由 | 人（画面の「クローズする」・#2178） | ✕ |
+| `90.`〜`99.` | `90.Close: another`・`91.Close: duplicate`・`92.Close: invalid`・`93.Close: cannot-reproduce`・`94.Close: wontfix`・`95.Close: obsolete`・`96.Close: completed`・`97.Close: wrong-repository`・`98.Close: unverified` | closeの理由 | 人（画面の「クローズする」・#2178） | ✕ |
 
 **名前・色・説明の正本は[`.github/labels.json`](../../.github/labels.json)**で、全リポジトリへは`scripts/sync-labels.sh`で配る
 （#3237。体系・旧名との対応・手順は[../label-scheme.md](../label-scheme.md)）。この表は番号帯の意味を説明するもので、
@@ -451,12 +451,13 @@ Issueがcloseされたら、issue-deckが`00.check-user`・理由ラベル`01.ch
 
 ### クローズ理由ラベル`9x.Close: *`は画面から選ぶ（#2178・#6524）
 
-Issue詳細の⋯メニュー →「クローズする」で開くダイアログ（`close-issue-dialog.tsx`）で、3つの分類から
+Issue詳細の⋯メニュー →「クローズする」で開くダイアログ（`close-issue-dialog.tsx`）で、分類を
 選ぶ。定義の正は`src/lib/github/issue-close.ts`の`CLOSE_CATEGORIES`。
 
 | 分類 | `state_reason` | 内訳（ラベル） |
 |---|---|---|
 | 完了 | `completed` | なし |
+| 確認しない（手作業Issueだけに出る。#6571） | `not_planned` | なし（分類そのものが`98`を付ける） |
 | 対応しない | `not_planned` | 不要になった（`95`）・見送る（`94`）・前提や内容が誤り（`92`）・再現できない（`93`） |
 | 別で対応 | `not_planned` | 別のIssue・PRで対応（`90`）・重複（`91`）・リポジトリが違う（`97`） |
 

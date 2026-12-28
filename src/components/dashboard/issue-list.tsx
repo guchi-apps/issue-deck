@@ -14,6 +14,7 @@ import {
   CircleSlash,
   Clock,
   ExternalLink,
+  EyeOff,
   Forward,
   GitMerge,
   Loader2,
@@ -331,6 +332,9 @@ function IssueStateIcon({ issue }: { issue: Issue }) {
   const outcome = resolveCloseOutcome(issue);
   if (outcome?.category === "elsewhere") {
     return <Forward className="size-3 shrink-0 text-blue-600" aria-label={label} />;
+  }
+  if (outcome?.category === "skipped") {
+    return <EyeOff className="size-3 shrink-0 text-muted-foreground" aria-label={label} />;
   }
   if (outcome?.category === "declined") {
     return <CircleSlash className="size-3 shrink-0 text-muted-foreground" aria-label={label} />;

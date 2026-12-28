@@ -26,16 +26,20 @@ describe("isLabelClearedOnClose", () => {
 });
 
 describe("クローズの分類（#6524）", () => {
-  it("完了は内訳なし、残り2つは`not_planned`で内訳を持つ", () => {
+  it("完了と確認しないは内訳なし、残り2つは`not_planned`で内訳を持つ", () => {
     expect(CLOSE_CATEGORIES.map((c) => [c.id, c.stateReason, c.reasons.length])).toEqual([
       ["done", "completed", 0],
+      ["skipped", "not_planned", 0],
       ["declined", "not_planned", 4],
       ["elsewhere", "not_planned", 3],
     ]);
   });
 
   it("内訳のラベルは重複せず、APIの入力検証を通る", () => {
-    const names = CLOSE_CATEGORIES.flatMap((c) => c.reasons.map((r) => r.name));
+    const names = CLOSE_CATEGORIES.flatMap((c) => [
+      ...(c.labelName ? [c.labelName] : []),
+      ...c.reasons.map((r) => r.name),
+    ]);
     expect(new Set(names).size).toBe(names.length);
     for (const name of names) {
       expect(name).toMatch(/^9\d\.Close: /);

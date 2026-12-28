@@ -19,10 +19,12 @@ export function resolveCloseOutcome(
 ): { category: CloseCategoryId; reason: CloseReason | null } | null {
   if (issue.stateReason === "completed") return { category: "done", reason: null };
   if (issue.stateReason !== "not_planned") return null;
+  const names = new Set(issue.labels.map((label) => label.name));
   for (const category of CLOSE_CATEGORIES) {
-    const reason = category.reasons.find((candidate) =>
-      issue.labels.some((label) => label.name === candidate.name),
-    );
+    if (category.labelName && names.has(category.labelName)) {
+      return { category: category.id, reason: null };
+    }
+    const reason = category.reasons.find((candidate) => names.has(candidate.name));
     if (reason) return { category: category.id, reason };
   }
   return { category: "declined", reason: null };
