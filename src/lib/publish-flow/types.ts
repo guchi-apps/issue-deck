@@ -109,7 +109,8 @@ export type PublicationView = {
 export type PublishFlowView = {
   /** 切り替えの対象リポジトリか */
   available: boolean;
-  enabled: boolean;
+  /** 公開を始められない理由（版上げcallerが無いなど）。始められるならnull */
+  blocked: string | null;
   publication: PublicationView | null;
   /** 自動公開（#6229）の直近の判定。自動公開がOFF・このリポジトリが新方式でない・まだ判定していないときは出さない */
   autoPublish?: AutoPublishResult | null;

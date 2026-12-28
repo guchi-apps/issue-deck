@@ -1,61 +1,24 @@
 ---
 name: release-to-main
-description: issue-deckでdevelopからmainへリリースPRを作成・マージする手順。バージョン番号の更新（package.json）、developブランチ保護（CI必須のためフィーチャーブランチ+PR経由が必要）、squash mergeによる祖先切れの回避（マージコミット必須）、develop→mainのPRがCLAUDE.mdの自動マージ不可カテゴリに該当する運用を定める。「developをmainへリリースして」「develop→mainのPRを作って」「バージョンを上げてmainに反映して」といったタスクでは必ず参照する。
+description: issue-deckでdevelopの内容をmainへ公開する手順。通常は公開画面の「公開する」を使う。手で行う場合のバージョン番号の更新（package.json）、developブランチ保護（CI必須のためフィーチャーブランチ+PR経由が必要）、squash mergeによる祖先切れの回避（マージコミット必須）、develop→mainのPRがCLAUDE.mdの自動マージ不可カテゴリに該当する運用を定める。「developをmainへリリースして」「develop→mainのPRを作って」「バージョンを上げてmainに反映して」といったタスクでは必ず参照する。
 ---
 
-# develop→mainリリース手順（issue-deck）
+# develop→mainの公開（issue-deck）
 
-## 0. ローカルのdevelopを最新化する
+**通常はissue-deckの画面の「公開する」を押す**（版上げ・main向けPR・マージ・本番反映の確認まで進む。
+[docs/multi-agent/release.md](../../../docs/multi-agent/release.md)「公開フロー」）。エージェントが
+代わりに押したり、リリースPRを手で作ったりしない。
 
-リリース作業はブランチの祖先関係に敏感なため、ローカルの`origin/develop`が実際のリモートより古いまま作業を始めない。`git status`で`behind`と出ていたり、`git rev-parse origin/develop`と`gh api repos/guchi-apps/issue-deck/branches/develop -q .commit.sha`が一致しない場合はズレている。
+以下は公開フローが使えない障害のときに、ユーザーから明示的に頼まれた場合だけの手順。
 
-`git fetch`はgit-github-jaスキルの運用（明示的指示があるまで実行しない）の対象のため、ズレを検知したらユーザーに一言断ってから`git fetch origin`する。
+## 手で公開する場合
 
-## 1. バージョンを上げる
-
-- `package.json`の`version`を更新する（変更内容に応じてpatch/minorを判断。迷う場合はユーザーに確認する）
-- コミットメッセージは`vX.Y.Zをリリースする。`
-- Author はClaude Code（git-github-jaスキル参照）
-- リリースブランチ名は`release/vX.Y.Z`で統一する（過去に`release-v0.5.2`のようなハイフン区切りも使われたことがあるが、スラッシュ区切りに統一する）
-
-## 2. developへの反映はフィーチャーブランチ+PR経由で行う
-
-`develop`ブランチには**直接push不可**（`lint-and-build`ステータスチェック必須のブランチ保護がかかっている）。以下の手順を踏む。
-
-1. 変更用のフィーチャーブランチを作成してpush
-2. `develop`向けにPRを作成（`gh pr create --base develop --head <branch>`）
-3. CI通過を確認し、ユーザーにマージを依頼する（自己マージしない）
-
-developへの直接コミットを試みると`GH013: Repository rule violations`でpushが拒否される。もし誤って`develop`にローカルコミットしてしまった場合は、コミットを新しいブランチへ退避し、`develop`は`origin/develop`にリセットしてからPRを作り直す。
-
-## 3. develop→mainのPRを作成する
-
-**headは`develop`ではなく、リリース内容を凍結した固定ブランチ`release-main/vX.Y.Z`にする**（#2117）。
-
-```bash
-# バンプ用PRがdevelopへマージされたコミット（そのマージコミットの第2親＝バンプブランチの先端）で凍結する
-git push origin "<バンプブランチの先端SHA>:refs/heads/release-main/vX.Y.Z"
-gh pr create --base main --head "release-main/vX.Y.Z" --title "vX.Y.Zをmainへリリースする"
-```
-
-- PR本文には対象Issue・含まれる主な変更・注意点（Secrets/DBマイグレーション等の有無）・Test planを記載する
-- **`## 対象issue`の見出しに`- #<番号> <タイトル>`の形で列挙する。** マージ時にこの一覧を読んで
-  issueを`Done`にしてcloseする（`reusable-issue-labels.yml`の`main-pr-merged`）
-- **develop→mainのマージは自動マージ不可カテゴリに該当する**（CLAUDE.md記載）。CI通過後、必ずユーザーに確認を取ってからマージする（自己マージしない）
-
-### なぜheadを`develop`にしないか
-
-PRのheadは常にそのブランチの先端を追う。`develop`をheadにすると、**PRを作った後にdevelopへ
-マージされた変更まで同じリリースでmainへ出る**。それらは更新履歴にも対象issue一覧にも載って
-いないため、「何が本番へ出たのか」がPRの内容と食い違う。固定ブランチにしておけば、リリースPRを
-作った後のdevelopへのマージは次のリリースへ回る。
-
-このPRのCIが落ちた場合、**`release-main/vX.Y.Z`を直接直さない。** そのブランチはマージ時に
-削除されるため、修正がmainにだけ残りdevelopから消える。developで直したうえで、このPRをcloseして
-リリースを起動し直す（新しい凍結ブランチが作られる）。
-
-なお1〜3は`.github/workflows/release-develop-to-main.yml`が自動化している。手で行うのは、
-その自動化が使えないときだけ。
+1. `package.json`の`version`を上げる変更を、フィーチャーブランチからdevelop向けPRで反映する
+   （developへは直接pushできない。自己マージしない）
+2. 反映後のdevelopのSHAから固定ブランチ`release-main/vX.Y.Z`を作り、main向けPRを作る。
+   **headを`develop`にしない**（PR作成後のdevelopへの変更まで一緒にmainへ出るため。#2117）
+3. PR本文の`## 対象issue`へ`- #<番号> <タイトル>`を列挙する（マージ時にissueを`Done`にする材料）
+4. **develop→mainのマージは自動マージ不可カテゴリ。** ユーザーにマージしてもらう
 
 ## 4. マージ方式は「マージコミット」を使う（squash mergeは厳禁）
 

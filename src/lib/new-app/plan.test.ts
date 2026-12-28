@@ -363,17 +363,17 @@ describe("buildDeployCheckIssueBody（#2252）", () => {
     expect(buildDeployCheckIssueTitle(spec())).toBe("家計レポートの初回デプロイ前チェックと公開確認");
   });
 
-  it("Next.js系の初回公開は公開画面の「公開する」を使わせる（#6427）", () => {
+  it("初回公開は公開画面の「公開する」を使わせる（#6427）", () => {
     expect(body).toContain("**「公開する」を押す**");
     expect(body).not.toContain("gh workflow run release-develop-to-main.yml");
     expect(body).toContain("Tag v0.1.0 already exists");
     expect(body).toContain("version-tag-check.yml");
   });
 
-  it("新方式にしない構成はrelease-develop-to-main.yml経由で作らせる（#2378）", () => {
-    const legacy = buildDeployCheckIssueBody(spec({ kind: "fastapi" }), REFS);
-    expect(legacy).toContain("gh workflow run release-develop-to-main.yml --repo guchi-apps/kakei-report");
-    expect(legacy).toContain("2回目以降も同じ経路");
+  it("package.jsonの無い構成も公開画面の「公開する」を使わせる（#6536）", () => {
+    const fastapi = buildDeployCheckIssueBody(spec({ kind: "fastapi" }), REFS);
+    expect(fastapi).toContain("**「公開する」を押す**");
+    expect(fastapi).not.toContain("release-develop-to-main.yml");
   });
 });
 

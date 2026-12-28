@@ -17,11 +17,7 @@ import { useSearchParams } from "next/navigation";
 import { useHistoryNavigation } from "@/hooks/use-history-navigation";
 import { isMergeCheckRunning } from "@/lib/check-user-attention";
 import { PUBLISH_SCREEN_FOCUS_PARAM } from "@/lib/publish-flow/branch";
-import { isReleaseCandidateHeadRef, isLegacyReleaseCandidateHeadRef, rcSequenceOf } from "@/lib/release-branch";
-import { decidePublishForPullRequest, ReleasePublishAction } from "@/components/dashboard/release-publish-action";
-import { JourneyMoreActions, ReleaseJourneyInline, ReleaseJourneyNow, ReleaseJourneySteps } from "@/components/dashboard/release-journey";
-import { ReleaseJourneyCancel } from "@/components/dashboard/release-journey-cancel";
-import { useReleaseRc } from "@/hooks/use-release-rc";
+import { ReleaseJourneyInline } from "@/components/dashboard/release-journey";
 import type { BranchFlowHistoryStatus } from "@/hooks/use-branch-flow-history";
 import {
   ArrowUpToLine,
@@ -54,7 +50,6 @@ import {
 
 import { DeviceBuildInstructions, shortOid } from "@/components/dashboard/device-build-instructions";
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
-import { useGithubReferenceNavigation } from "@/components/dashboard/github-reference-navigation";
 import { PullRequestChecksStrip } from "@/components/dashboard/pull-request-checks-strip";
 import {
   PullRequestHealthRow,
@@ -75,7 +70,6 @@ import type { IosDistributionFixIssueDraft } from "@/lib/ios-distribution-failur
 import { DeployFailureAlert } from "@/components/dashboard/deploy-failure-alert";
 import { RepositoryDeployButton } from "@/components/dashboard/repository-deploy-button";
 import { WorkflowRunProgressPanel } from "@/components/dashboard/workflow-run-progress-panel";
-import { RepositoryReleaseButton } from "@/components/dashboard/repository-release-button";
 import {
   IosFixIssueDraftContext,
   IosReleaseGroupPanel,
@@ -100,13 +94,6 @@ import {
   pullRequestTitleLookup,
   splitLiveReleaseGroups,
 } from "@/lib/publish-flow/pending";
-import { useReleasePreparation } from "@/hooks/use-release-preparation";
-import { applyReleasePrepState } from "@/lib/release-prep-state";
-import { ReleasePreparationAlert } from "@/components/dashboard/release-preparation-alert";
-import { ReleaseRebuildButton } from "@/components/dashboard/release-rebuild-button";
-import {
-  ReleaseVerificationBrief,
-} from "@/components/dashboard/release-review-sections";
 import { getWebviewIosRepository } from "@/lib/webview-ios-repos";
 import { ResizeHandle } from "@/components/dashboard/resize-handle";
 import { Button } from "@/components/ui/button";
@@ -132,7 +119,7 @@ import { describeBranchFlow, type BranchFlowGuidanceKind } from "@/lib/branch-fl
 import { selectBranchViewRepositories, type BranchViewMode } from "@/lib/branch-view-visibility";
 import { useTriggerPending } from "@/hooks/use-trigger-pending";
 import { resolveReleaseStageBadges, type ReleaseStageBadge } from "@/lib/release-stage-badges";
-import { isReleaseJourneyNeedingUser, resolveReleaseJourney, type ReleaseJourney, isReleaseJourneyMerged } from "@/lib/release-journey";
+import { isReleaseJourneyNeedingUser, resolveReleaseJourney, type ReleaseJourney } from "@/lib/release-journey";
 import { resolvePullRequestHealth, type PullRequestHealthDisposition } from "@/lib/pull-request-health";
 import {
   DEVELOP_BRANCH,
@@ -140,7 +127,6 @@ import {
   MERGED_TO_MAIN_GROUP_KEY,
   formatUnreleasedSummary,
   countOpenManualSteps,
-  hasChangesAfterReleaseFreeze,
   splitLanesByReleaseCandidate,
   splitUnreleasedByReleaseCandidate,
   splitLanesByReleaseFreeze,
@@ -891,7 +877,7 @@ function PullRequestLine({
     </div>
     {/* PR詳細・PR一覧と同じ6チェック（#4366）。共通結果は対象の候補PR・SHAを添えて出す */}
     {showStatus && (
-      <PullRequestChecksStrip pullRequest={pullRequest} grouped={false} className="max-w-2xl px-0" />
+      <PullRequestChecksStrip pullRequest={pullRequest} className="max-w-2xl px-0" />
     )}
     {showStatus && onMerged !== undefined && <PullRequestMergeHoldNotice pullRequest={pullRequest} className="max-w-2xl" />}
     </>
@@ -1374,30 +1360,20 @@ function releaseGroupJourneyOf(group: BranchFlowReleaseGroup): ReleaseJourney | 
 function ReleaseGroupHeader({
   repositoryFullName,
   group,
-  releaseButton,
   deviceBuild,
   showIosDistribution = false,
-  summarizedInCard = false,
   showMainMarker = true,
   onMerged,
-  hideMergeButton = false,
   deployUnknown = null,
 }: {
-  hideMergeButton?: boolean;
   deployUnknown?: "loading" | "failed" | null;
   repositoryFullName: string;
   group: BranchFlowReleaseGroup;
-  releaseButton?: React.ReactNode;
   /**
    * mainのひし形と、developからmainへ向かう矢印を描くか。未リリースの束はレールをdevelopの1本だけにする
    * ため描かない（#4830）
    */
   showMainMarker?: boolean;
-  /**
-   * この束の状態・主操作・検証を「次のリリース」カード（#4428）が持つ。見出しには状態だけを残し、
-   * 同じ操作・検証を2か所に出さない
-   */
-  summarizedInCard?: boolean;
   /** iOS配布のパネルを出すか。最新のマージ済みの束だけに出す（#3808） */
   showIosDistribution?: boolean;
   /**
@@ -1409,7 +1385,6 @@ function ReleaseGroupHeader({
 }) {
   // デプロイの内訳（#2777）。**既定は閉じたまま**——開いている間だけGitHub APIを消費する。
   const [runDetailOpen, setRunDetailOpen] = useState(false);
-  const refreshFlow = useContext(BranchFlowRefreshContext);
   const deployRunId = group.deploy?.runId ?? null;
   const toggleRunDetail = deployRunId !== null ? () => setRunDetailOpen((open) => !open) : undefined;
   const released = group.mergedAt !== null;
@@ -1488,23 +1463,6 @@ function ReleaseGroupHeader({
                   ? "リリース済み"
                   : "次のリリース"}
           </span>
-          {/* 候補中心の区別（#4560）: 現在の本番版・次のリリース候補・旧方式で進行中の候補 */}
-          {released && showIosDistribution && !mergedToMain && (
-            <span className="rounded-full bg-green-100 px-2 py-px text-[11px] font-semibold text-green-800 dark:bg-green-950 dark:text-green-300">
-              現在の本番版
-            </span>
-          )}
-          {!released && group.pullRequest && isReleaseCandidateHeadRef(group.pullRequest.headRef) && (
-            isLegacyReleaseCandidateHeadRef(group.pullRequest.headRef) ? (
-              <span className="rounded-full bg-violet-100 px-2 py-px text-[11px] font-semibold text-violet-800 dark:bg-violet-950 dark:text-violet-300">
-                旧方式で進行中
-              </span>
-            ) : (
-              <span className="rounded-full bg-blue-100 px-2 py-px text-[11px] font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                次のリリース候補
-              </span>
-            )
-          )}
           {released ? (
             <>
               {!inProduction && (
@@ -1548,18 +1506,17 @@ function ReleaseGroupHeader({
                 </>
               )}
             </>
-          ) : summarizedInCard ? null : (
+          ) : (
             <ReleaseGroupStatePill group={group} deviceBuild={deviceBuild ?? null} />
           )}
           {/* mainへのマージはこの画面で完結させる（#1548）。押すと本番デプロイまで走るため、
               `mergeWarnings`が返す警告で必ず確認ダイアログを通る */}
-          {!summarizedInCard && !hideMergeButton && !deviceBuild && group.pullRequest && group.pullRequest.state === "open" && (
+          {!deviceBuild && group.pullRequest && group.pullRequest.state === "open" && (
             <ReleaseMergeButton pullRequest={group.pullRequest} onMerged={onMerged} />
           )}
-          {!summarizedInCard && releaseButton}
         </div>
 
-        {!summarizedInCard && verificationShown && (
+        {verificationShown && (
           <ReleaseCandidateVerificationReason verification={verificationShown} pullRequest={group.pullRequest} />
         )}
 
@@ -1590,26 +1547,7 @@ function ReleaseGroupHeader({
         )}
 
         {/* マージ導線は見出し側（`ReleaseMergeButton`）が持つので、この行には渡さない */}
-        {/* 「次のリリース」カードが状態を持つ束は、番号・タイトルとドラフトの印だけにする（#5303）。
-            CI・レビュー・6チェック・共通結果の対象はRC詳細（本番PR詳細）で見る */}
-        {group.pullRequest && <PullRequestLine pullRequest={group.pullRequest} showStatus={!summarizedInCard} />}
-        {group.pullRequest?.draft && summarizedInCard && <PullRequestMetaBadge>ドラフト</PullRequestMetaBadge>}
-        {/* 全体レビュー・統合検証の進捗（#4357）。PRのCI・レビューとは別枠で、開いている
-            リリース候補（凍結ブランチ）にだけ出す */}
-        {!summarizedInCard &&
-          !deviceBuild &&
-          !released &&
-          group.pullRequest &&
-          group.pullRequest.state === "open" &&
-          isReleaseCandidateHeadRef(group.pullRequest.headRef) && (
-            <ReleaseVerificationBrief
-              repositoryFullName={repositoryFullName}
-              pullRequestNumber={group.pullRequest.number}
-              headRef={group.pullRequest.headRef}
-              className="mt-1 max-w-2xl"
-              onStatusChanged={refreshFlow ?? undefined}
-            />
-          )}
+        {group.pullRequest && <PullRequestLine pullRequest={group.pullRequest} />}
         {group.bumpPullRequest && (
           <BumpPullRequestLine
             pullRequest={group.bumpPullRequest}
@@ -1668,218 +1606,6 @@ function ReleaseGroupNote({ lanes, released }: { lanes: BranchFlowLane[]; releas
 }
 
 /**
- * 開いたリポジトリの先頭に出す「次のリリース」（#4428）。**本番稼働中の版と次のバージョン**を
- * 並べて識別し、その下に次の候補の状態・理由・主操作・現在の検証を置く。流れ図（上流→下流）の並びは
- * 崩さず、その上に要約を足す形にする。状態の判定は束の見出しと同じ`releaseGroupStateOf`を通し、
- * 主操作（mainへのマージ・リリース）はここへ集約して束の見出しからは外す（同じ操作を2か所に置かない）。
- * 作り直し履歴はこの画面には出さない（#4721）。
- */
-function NextReleaseCard({
-  repository,
-  group,
-  latestReleaseMergedAt,
-  releaseButton,
-  deployButton,
-  iosRelease,
-  onMerged,
-  changesState,
-}: {
-  changesState: ChangesState;
-  repository: BranchFlowRepository;
-  /** iOS配布の要約を出す最新のマージ済みリリース（#4907）。iOS配布の対象外ならnull */
-  iosRelease: { prNumber: number; version: string | null } | null;
-  /** 次のリリースに乗る束。未リリースの変更が無ければnull */
-  group: BranchFlowReleaseGroup | null;
-  latestReleaseMergedAt: string | null;
-  /** 「次のバージョン」カードの中に置く「リリースする」（#4532） */
-  releaseButton?: React.ReactNode;
-  /** 「本番稼働中」カードの中に置く「本番へ再デプロイ」（#4532）。出さない条件は呼び出し側が判定する */
-  deployButton?: React.ReactNode;
-  onMerged: (pullRequest: PullRequestSummary) => void;
-}) {
-  const navigation = useGithubReferenceNavigation();
-  const refreshFlow = useContext(BranchFlowRefreshContext);
-  const pullRequest = group?.pullRequest && group.pullRequest.state === "open" ? group.pullRequest : null;
-
-  // カード全体を押すと本番PRへ移動する（#4721）。内側の操作（公開ボタン・リンク・検証の開閉）や
-  // 修飾キー付き・テキスト選択中のクリックは、カードの遷移にしない
-  function openPullRequestFromCard(event: React.MouseEvent<HTMLDivElement>) {
-    if (!pullRequest || event.defaultPrevented) return;
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    if ((event.target as HTMLElement).closest("a,button,summary,input,[role]")) return;
-    if (window.getSelection()?.toString()) return;
-    const reference = { repositoryFullName: pullRequest.repositoryFullName, number: pullRequest.number, kind: "pull" as const };
-    if (navigation) navigation.openReference(reference);
-    else window.open(pullRequest.htmlUrl, "_blank", "noopener,noreferrer");
-  }
-  // この版に乗る変更に残っている手作業。実データのレーンにぶら下がっているものだけを出す
-  const manualSteps = (group?.lanes ?? [])
-    .flatMap((lane) => lane.manualSteps.filter((step) => step.state === "open"))
-    .filter((step, index, all) => all.findIndex((other) => other.number === step.number) === index);
-
-  // 新方式の候補（`release-rc/<番号>`）。公開できるかはサーバーのマージAPIと同じ判定（#4635）
-  const rcSequence = pullRequest ? rcSequenceOf(pullRequest.headRef) : null;
-  const rc = useReleaseRc(repository.repositoryFullName, pullRequest?.number ?? 0, rcSequence !== null);
-  const publishDecision = pullRequest ? decidePublishForPullRequest(pullRequest, rc.overview) : undefined;
-  // 工程は畳んだ行・PR一覧と同じもの（#5076）。作成中（PRがまだ無い）・マージ後の候補も含む
-  const journey = repository.summary.releaseJourney;
-
-  const unknownText = changesState === "failed" ? "取得できず" : "読み込み中...";
-  // mainマージ後の工程は束（`group`）が持つ候補ではない（束が無いか、次の変更の束）ので、工程の版を出す（#5788）
-  const merged = journey !== null && isReleaseJourneyMerged(journey);
-  const versionText = merged
-    ? journey.version
-      ? `v${journey.version}`
-      : "版を確認できません"
-    : group
-      ? group.version
-        ? `v${group.version}`
-        : rcSequence !== null
-          ? "正式版は未確定"
-          : "未作成"
-      : journey
-        ? journey.version
-          ? `v${journey.version}`
-          : "正式版は未確定"
-        : changesState === "ready"
-          ? "なし"
-          : unknownText;
-
-  const pullRequestLink = pullRequest ? (
-    <GithubReferenceLink
-      href={pullRequest.htmlUrl}
-      reference={{ repositoryFullName: pullRequest.repositoryFullName, number: pullRequest.number, kind: "pull" }}
-      className="text-primary hover:underline"
-    >
-      {journey?.headline?.key === "approve" && journey.owner === "user" ? `本番PR #${pullRequest.number} で公開承認する` : `本番PR #${pullRequest.number} の詳細`}
-    </GithubReferenceLink>
-  ) : null;
-  // 主操作は1つ。旧方式の候補は人がmainへマージする。新方式の「承認せずに公開」・取消は、PRがある間は
-  // 本番PRの詳細にあるため一覧には出さない（#5522）。PRがまだ無い作成中の候補だけ、取消の入口を残す（#5331）
-  const primaryPublish =
-    pullRequest && (!journey || journey.legacy) ? (
-      <ReleasePublishAction pullRequest={pullRequest} decision={publishDecision} onMerged={() => onMerged(pullRequest)} hideVerifyHint className="shrink-0" />
-    ) : null;
-
-  return (
-    <section
-      aria-label="次のリリース"
-      className="@container mb-3 flex flex-col gap-2.5 rounded-[10px] border bg-card p-3 text-xs"
-      data-testid="next-release-card"
-    >
-      <p className="text-xs font-semibold tracking-wide text-primary">次のリリース</p>
-
-      {/* 1. 現在のリリース候補・工程・いま・担当・次（#4635・#5076）。本番版・履歴より先に出す */}
-      <div
-        className={cn(
-          "flex flex-col gap-1.5 rounded-md border-2 border-primary/60 px-2.5 py-2",
-          pullRequest && "cursor-pointer hover:bg-muted/40",
-        )}
-        data-testid="next-release-candidate"
-        onClick={openPullRequestFromCard}
-      >
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-sm font-semibold">
-            {journey?.candidateLabel ?? (rcSequence !== null ? `RC-${rcSequence}` : group ? "現在のリリース候補" : "リリース候補")}
-          </span>
-          <span className="font-semibold">{versionText}</span>
-          {journey && (
-            <span className="text-[11px] tabular-nums text-muted-foreground">
-              {journey.done}/{journey.total}
-            </span>
-          )}
-          {!journey && group && <ReleaseGroupStatePill group={group} deviceBuild={null} />}
-        </div>
-        {journey && <ReleaseJourneySteps journey={journey} />}
-        {journey ? (
-          <ReleaseJourneyNow
-            journey={journey}
-            action={primaryPublish}
-            link={pullRequestLink}
-            more={
-              pullRequest ? null : (
-                <JourneyMoreActions count={journey.cancelTarget ? 1 : 0}>
-                  <ReleaseJourneyCancel journey={journey} repositoryFullName={repository.repositoryFullName} onChanged={() => refreshFlow?.()} />
-                </JourneyMoreActions>
-              )
-            }
-          />
-        ) : (
-          <p className="min-w-0 break-words text-muted-foreground">
-            {pullRequestLink ??
-              (group?.bumpPullRequest
-                ? "バージョン更新のPRを処理中"
-                : group
-                  ? null
-                  : changesState === "failed"
-                    ? "公開する変更を取得できませんでした"
-                    : changesState === "ready" && repository.release.comparison
-                      ? "次に公開する変更はありません"
-                      : changesState === "ready"
-                        ? "公開する変更を確認できていません"
-                        : "公開する変更を読み込み中...")}
-          </p>
-        )}
-        {/* 候補の記録を取れないときは「確認中」のままにせず、失敗と分かるようにする（#5774） */}
-        {rcSequence !== null && rc.overview === null && rc.error && (
-          <p role="alert" className="break-words text-destructive">{rc.error}</p>
-        )}
-        {(releaseButton || manualSteps.length > 0) && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
-            {releaseButton}
-            {manualSteps.map((step) => (
-              <GithubReferenceLink
-                key={step.number}
-                href={`https://github.com/${repository.repositoryFullName}/issues/${step.number}`}
-                reference={{ repositoryFullName: repository.repositoryFullName, number: step.number, kind: "issue" }}
-                className="inline-flex items-center gap-1 text-amber-700 hover:underline dark:text-amber-400"
-              >
-                <Wrench className="size-3" aria-hidden="true" />
-                手作業 #{step.number}
-              </GithubReferenceLink>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* 候補の検証の詳細（全体レビュー・統合検証・再実行）は、ここへ出さずRC詳細（本番PR詳細）で見る（#5303）。
-          検証の要点はRC検証のピルと「いま・担当・次」が伝える */}
-
-      {/* 現在の本番版は1行にする（#5303）。次のリリースで反映・反映待ちの件数は下の一覧と重なるため出さない（#4830）。
-          iOS配布の対象なら、その版の配布状況を隣へ並べる（#4907。過去のリリースを開かなくても見えるように）。
-          幅が狭いと縦に積む */}
-      <div className="flex min-w-0 flex-col gap-2 @2xl:flex-row @2xl:items-start">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-2.5 py-1.5 @2xl:flex-1">
-        <span className="text-muted-foreground">mainへ反映済み</span>
-        <span className="text-sm font-semibold">
-          {repository.release.latestVersion
-            ? `v${repository.release.latestVersion}`
-            : changesState === "ready"
-              ? "版情報なし"
-              : unknownText}
-        </span>
-        {/* デプロイの成否は見出しの行・失敗の帯が出すので、ここではmainへ入った日だけを添える */}
-        {latestReleaseMergedAt && (
-          <span className="text-muted-foreground">{formatMonthDayTime(latestReleaseMergedAt)}</span>
-        )}
-        {deployButton && <span className="ml-auto">{deployButton}</span>}
-      </div>
-      {iosRelease && (
-        <IosReleaseGroupPanel
-          owner={repository.repositoryFullName.split("/")[0]}
-          repo={repository.repositoryFullName.split("/")[1]}
-          prNumber={iosRelease.prNumber}
-          version={iosRelease.version}
-          variant="summary"
-          className="@2xl:flex-[1.6]"
-        />
-      )}
-      </div>
-    </section>
-  );
-}
-
-/**
  * 「過去のリリース」の末尾。表示済みの版を出し切ったあと、さらに古い版をGitHubから取り足す（#4844）。
  * 取り切ったら押す場所を消し、ここが最古であることだけを出す（件数の総数は出さない）。
  */
@@ -1929,10 +1655,7 @@ function ReleaseFlowGraph({
   repository,
   mergedPullRequestsLoaded,
   changesState,
-  branchesPending,
-  releaseTriggerPending,
   deployTriggerPending,
-  onReleaseTriggered,
   onDeployTriggered,
   onMerged,
 }: {
@@ -1940,13 +1663,8 @@ function ReleaseFlowGraph({
   mergedPullRequestsLoaded: boolean;
   changesState: ChangesState;
   /** ブランチ状況の初回取得中か（取得に失敗したものはfalse。#5774） */
-  branchesPending: boolean;
-  /** すでに起動済みで、バンプPRが現れるのを待っている最中か（#1955） */
-  releaseTriggerPending: boolean;
   /** すでに起動済みで、デプロイの実行が現れるのを待っている最中か（#2020） */
   deployTriggerPending: boolean;
-  /** リリースworkflowを起こせた後（起動中の記録と、バンプPRを出すための取り直し） */
-  onReleaseTriggered: () => void;
   /** 本番デプロイworkflowを起こせた後（起動中の記録と、実行を出すための取り直し。#2020） */
   onDeployTriggered: () => void;
   /** PRをこの画面からマージできたとき（#1756） */
@@ -1971,10 +1689,10 @@ function ReleaseFlowGraph({
   const pendingGroups = repository.releaseGroups.filter((group) => group.mergedAt === null);
   const visibleGroups =
     pendingGroups.length > 0 ? pendingGroups : repository.releaseGroups.slice(0, 1);
-  // 新方式の公開フロー（#5713）を使うリポジトリでは、旧方式の開始操作を出さない
+  // 公開の対象は公開画面（#5715）で公開する。対象外は人がmainへマージする流れ図だけを出す
   const publishFlow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
-  // 新方式は版の束を「公開中のバージョン」と「過去のバージョン」に分けて出す（#6160）
-  const liveSplit = publishFlow.hidesLegacy
+  // 公開の対象は版の束を「公開中のバージョン」と「過去のバージョン」に分けて出す（#6160）
+  const liveSplit = publishFlow.supported
     ? splitLiveReleaseGroups(repository.releaseGroups, repository.release.latestVersion)
     : null;
   const hiddenGroups = liveSplit ? liveSplit.past : repository.releaseGroups.slice(visibleGroups.length);
@@ -2056,50 +1774,6 @@ function ReleaseFlowGraph({
   const deploy = repository.summary.deploy;
   const deployFailure = deploy !== null && deploy.kind === "failure" && !deploy.manual ? deploy : null;
 
-  // 「次のリリース」カード（#4428）が受け持つ束。Xcodeで実機へ反映するリポジトリは従来の見出しのまま
-  const nextGroup = repository.deviceBuild
-    ? null
-    : (pendingGroups.find((group) => group.key !== MERGED_TO_MAIN_GROUP_KEY) ?? null);
-  /* **Xcodeで実機へ反映するリポジトリには出さない**（#3468）。リリースPRの作成から
-     mainへのマージまでをMacのスクリプトが持ち、画面の導線はコマンドの表示だけにする。
-     **未リリースの束には必ずリリースの導線を置く**（#2711）。以前は
-     `canTriggerRelease`のときだけ出していたため、押せない状態では「次のリリース
-     （本番未反映）」と言いながら本番へ出す手段が画面のどこにも無かった。押せない
-     ときは無効のボタンと理由（`releaseBlockedReason`）を出す。
-     **リリースPR・バンプPRが出ている間は出さない**——その行が「mainへマージ」
-     （`ReleaseMergeButton`）を持っており、同じ場所に押せないボタンを足すと
-     押せる操作の隣に押せない操作が並ぶだけになる */
-  // 修正を取り込んだリリースの準備中・準備の失敗は、PRが0件の間も押せないようにする（#4421）
-  const preparation = useReleasePreparation(repository.repositoryFullName, !repository.deviceBuild);
-  // 公開方式（新旧）が分かるまでは、旧方式の操作を出さない（#5774）
-  const publishUnknown = publishFlow.loadState !== "ready";
-  const releaseBlockedReason = applyReleasePrepState(
-    repository.releaseBlockedReason === "branches-unloaded" && branchesPending
-      ? "branches-loading"
-      : repository.releaseBlockedReason,
-    preparation.prepState,
-  );
-  // 「次のリリース」の工程が自動で順調に進んでいる候補。開始ボタン側の重複表示を止めるのに使う（#5782）
-  const progressJourney = repository.summary.releaseJourney;
-  const progressCandidateLabel =
-    progressJourney?.owner === "auto" && !progressJourney.stale ? progressJourney.candidateLabel : null;
-  const releaseButtonFor = (group: BranchFlowReleaseGroup) =>
-    !publishFlow.hidesLegacy &&
-    !publishUnknown &&
-    !repository.deviceBuild &&
-    group.mergedAt === null &&
-    group.pullRequest === null &&
-    group.bumpPullRequest === null ? (
-      <RepositoryReleaseButton
-        repositoryFullName={repository.repositoryFullName}
-        currentVersion={repository.release.latestVersion}
-        isPending={releaseTriggerPending}
-        blockedReason={releaseBlockedReason}
-        onTriggered={onReleaseTriggered}
-        progressCandidateLabel={progressCandidateLabel}
-      />
-    ) : undefined;
-
   const renderGroup = (group: BranchFlowReleaseGroup, flat = false) => (
     <ReleaseGroupHeaderWithLanes
       key={group.key}
@@ -2109,31 +1783,7 @@ function ReleaseFlowGraph({
       onMerged={onMerged}
       deviceBuild={repository.deviceBuild}
       showIosDistribution={group.key === latestMergedGroupKey}
-      releaseButton={releaseButtonFor(group)}
-      summarizedInCard={group === nextGroup}
-      hideMergeButton={publishUnknown}
       deployUnknown={group.key === latestMergedGroupKey ? (repository.deployUnknown ?? null) : null}
-      rebuildButton={
-        /* リリースPRを出した後の修正は、凍結ブランチへ足さずバンプから作り直す（#3014）。
-           headが凍結ブランチでない旧世代のリリースPR（head=develop）は作り直す必要が無く、
-           ブランチを消すとdevelopが消えるため出さない。凍結後にdevelopへ入った変更が
-           無いときも、作り直しても中身が変わらないので出さない（#3601） */
-        !publishFlow.hidesLegacy &&
-        !publishUnknown &&
-        !repository.deviceBuild &&
-        group.mergedAt === null &&
-        group.pullRequest !== null &&
-        group.pullRequest.state === "open" &&
-        isLegacyReleaseCandidateHeadRef(group.pullRequest.headRef) &&
-        hasChangesAfterReleaseFreeze(group) ? (
-          <ReleaseRebuildButton
-            repositoryFullName={repository.repositoryFullName}
-            mainVersion={repository.release.latestVersion}
-            hasChanges
-            onTriggered={onReleaseTriggered}
-          />
-        ) : undefined
-      }
     />
   );
 
@@ -2321,9 +1971,8 @@ function ReleaseFlowGraph({
 
   return (
     <div className="relative px-4 py-3">
-      {/* 本番デプロイの失敗・リリース準備の失敗は現在止まっている理由なので、要約より先に出す */}
-      {/* 新方式のリポジトリでは、失敗は公開画面の中で扱う（修正だけの公開として直す。#5715） */}
-      {deployFailure && !publishFlow.hidesLegacy && (
+      {/* 本番デプロイの失敗は現在止まっている理由なので、要約より先に出す。公開の対象は公開画面の中で扱う（#5715） */}
+      {deployFailure && !publishFlow.supported && (
         <DeployFailureAlert
           repositoryFullName={repository.repositoryFullName}
           title="本番デプロイが失敗しています"
@@ -2336,7 +1985,7 @@ function ReleaseFlowGraph({
         />
       )}
 
-      {/* 新方式の公開（#5715）。切り替えたリポジトリでは、リリースの操作はこの画面だけで行う */}
+      {/* 公開（#5715）。対象のリポジトリでは、公開の操作はこの画面だけで行う */}
       <PublishRepositoryScreen
         repositoryFullName={repository.repositoryFullName}
         flow={publishFlow}
@@ -2376,40 +2025,6 @@ function ReleaseFlowGraph({
         publishSections()
       ) : (
         <>
-          {/* リリース準備の失敗（#4335）。個別Issueを確認待ちにせず、ここへ1件として出す */}
-          {!repository.deviceBuild && !publishFlow.hidesLegacy && !publishUnknown && (
-            <ReleasePreparationAlert
-              repositoryFullName={repository.repositoryFullName}
-              onResumed={onReleaseTriggered}
-              preparation={preparation}
-              className="mb-2"
-            />
-          )}
-
-          {!repository.deviceBuild && !publishFlow.hidesLegacy && !publishUnknown && (
-            <NextReleaseCard
-              changesState={changesState}
-              repository={repository}
-              group={nextGroup}
-              latestReleaseMergedAt={latestReleaseMergedAt}
-              iosRelease={iosRelease}
-              releaseButton={nextGroup ? releaseButtonFor(nextGroup) : undefined}
-              deployButton={
-                repository.canTriggerDeploy && !deployFailure ? (
-                  <RepositoryDeployButton
-                    repositoryFullName={repository.repositoryFullName}
-                    currentVersion={repository.release.latestVersion}
-                    deployedAt={latestReleaseMergedAt}
-                    unreleased={unreleased}
-                    isPending={deployTriggerPending}
-                    onTriggered={onDeployTriggered}
-                  />
-                ) : undefined
-              }
-              onMerged={onMerged}
-            />
-          )}
-
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 text-xs text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <span aria-hidden="true" className="inline-block h-0.5 w-3 rounded bg-purple-500" />
@@ -2425,10 +2040,8 @@ function ReleaseFlowGraph({
                 {legendSplit.hasCandidate && `（候補外 ${legendSplit.outsideCount}、候補 ${legendSplit.insideCount}）`}
               </span>
             )}
-            {/* 「次のリリース」カードを出さないリポジトリ（Xcodeで実機へ反映するもの）だけは、
-                従来どおりこの行に置く。カードを出す場合は「本番稼働中」カードの中にある（#4532）。
-                失敗しているあいだは失敗の帯（#2236）が同じボタンを持つので出さない */}
-            {repository.deviceBuild && repository.canTriggerDeploy && !deployFailure && (
+            {/* 失敗しているあいだは失敗の帯（#2236）が同じボタンを持つので出さない */}
+            {repository.canTriggerDeploy && !deployFailure && (
               <>
                 <span className="flex-1" />
                 <RepositoryDeployButton
@@ -2640,26 +2253,17 @@ function SectionChip({ tone, children }: { tone: "blue" | "amber"; children: Rea
 function ReleaseGroupHeaderWithLanes({
   repositoryFullName,
   group,
-  releaseButton,
-  rebuildButton,
-  summarizedInCard = false,
   flat = false,
   deviceBuild,
   showIosDistribution,
   onMerged,
-  hideMergeButton = false,
   deployUnknown = null,
 }: {
-  hideMergeButton?: boolean;
   deployUnknown?: "loading" | "failed" | null;
   repositoryFullName: string;
   group: BranchFlowReleaseGroup;
-  releaseButton?: React.ReactNode;
-  rebuildButton?: React.ReactNode;
   /** 「過去のリリース」の中に並べる束か。畳まず見出しと変更をそのまま出す（#4830） */
   flat?: boolean;
-  /** 状態・主操作・検証を「次のリリース」カードが持つ束か（#4428） */
-  summarizedInCard?: boolean;
   deviceBuild?: BranchFlowDeviceBuild | null;
   showIosDistribution?: boolean;
   onMerged: (pullRequest: PullRequestSummary) => void;
@@ -2678,13 +2282,10 @@ function ReleaseGroupHeaderWithLanes({
     <ReleaseGroupHeader
       repositoryFullName={repositoryFullName}
       group={group}
-      releaseButton={releaseButton}
-      summarizedInCard={summarizedInCard}
       deviceBuild={deviceBuild}
       showIosDistribution={showIosDistribution}
       showMainMarker={released}
       onMerged={onMerged}
-      hideMergeButton={hideMergeButton}
       deployUnknown={deployUnknown}
     />
   );
@@ -2757,18 +2358,6 @@ function ReleaseGroupHeaderWithLanes({
               {waiting.map((lane) => (
                 <LaneRow key={lane.key} repositoryFullName={repositoryFullName} lane={lane} onMerged={onMerged} />
               ))}
-              {/* 凍結後の追加PR群を取り込んで候補を作り直す操作（#4357）。畳んだ一覧の中に置き、
-                  ボタンだけが孤立して見えないようにする */}
-              {rebuildButton && (
-                <li className="pt-2 pb-2 pl-[3.35rem] max-sm:pl-[2.6rem]">
-                  <div className="flex min-w-0 max-w-2xl flex-col gap-1.5 rounded-md border border-dashed border-amber-500/60 px-3 py-2 text-xs">
-                    <span className="text-muted-foreground">
-                      この完了したPRを取り込んで、リリース候補を作り直します（現在の候補は閉じられます）。
-                    </span>
-                    <div>{rebuildButton}</div>
-                  </div>
-                </li>
-              )}
             </ul>
           </details>
         </li>
@@ -2838,7 +2427,6 @@ function RepositorySummaryRow({
   pullRequestsLoaded,
   branchesLoaded,
   changesState,
-  releaseTriggerPending,
   isOpen,
   showSelectionMarker = false,
   onToggle,
@@ -2855,8 +2443,6 @@ function RepositorySummaryRow({
   /** ブランチ状況が届いたか。ブランチ状況だけで決まる表示はこの時点で出す（#5666） */
   branchesLoaded: boolean;
   changesState: ChangesState;
-  /** この端末からリリースworkflowを起こした直後で、まだバンプPRが現れていない（#1955） */
-  releaseTriggerPending: boolean;
   isOpen: boolean;
   /**
    * 2ペイン表示で「いま右に出ているのはこの行」を示す縦棒を出すか（#2157）。
@@ -2875,10 +2461,6 @@ function RepositorySummaryRow({
   const branchesReady = branchesLoaded || allReady;
   // PRが届く前は本番候補の内外を分けられないので、未リリースの合計だけを出す
   const showCandidateSplit = pullRequestsReady && candidateSplit.hasCandidate;
-  // 「リリースする」を押してからバンプPRが現れるまでの間も、進んでいることをこの行に出す（#1955）。
-  // **押せる状態（`canTriggerRelease`）のときだけ**にして、リリースが終わった後も10分間
-  // localStorageに残る起動時刻で古いピルが出るのを防ぐ（ボタンの出し方と同じ条件）。
-  const releaseLaunching = releaseTriggerPending && repository.canTriggerRelease;
   // 成功したデプロイは畳んだ行に出さない（静止している状態でバッジを埋めない。#1579）
   const deploy =
     summary.deploy && summary.deploy.kind !== "success" ? summary.deploy : null;
@@ -2901,7 +2483,7 @@ function RepositorySummaryRow({
   const hasHealthChips = pullRequestsReady && hasPullRequestHealthChips(summary.pullRequestHealth);
   // 動いている新方式の公開（#5892）。変更の一覧が揃う前でも出してよい（#5774と同じ扱い）
   const activePublication =
-    publishFlow.hidesLegacy &&
+    publishFlow.supported &&
     (publishFlow.view?.publication?.status === "running" || publishFlow.view?.publication?.status === "your_turn")
       ? publishFlow.view.publication
       : null;
@@ -2913,13 +2495,11 @@ function RepositorySummaryRow({
     verification !== null ||
     summary.releaseInProgress ||
     summary.releaseJourney !== null ||
-    releaseLaunching ||
     iosDistribution.running ||
     deploy !== null));
   const hasAnything =
     summary.activeLaneCount > 0 ||
     summary.releaseInProgress ||
-    releaseLaunching ||
     deploy !== null ||
     iosDistribution.running ||
     unreleased.count > 0 ||
@@ -2928,7 +2508,7 @@ function RepositorySummaryRow({
     repository.orphanIssues.length > 0;
 
   const guidance = describeBranchFlow(repository, {
-    branchesFailed, releaseLaunching, verification, unreleasedCount: unreleased.count,
+    branchesFailed, verification, unreleasedCount: unreleased.count,
   });
 
   return (
@@ -3108,10 +2688,6 @@ function RepositorySummaryRow({
         // 本番リリースの工程（#5076）。作成中・検証・公開承認・自動公開・本番反映・稼働確認を同じ7区切りで出す。
         // 人の番は琥珀、自動で進む工程は紫で、開かなくても「誰が何を待っているか」が分かる
         <ReleaseJourneyInline journey={legacyJourney} />
-      ) : releaseLaunching ? (
-        // 起動からバンプPRが現れるまでは、開いたときのボタン（「リリース起動中…」）にしか
-        // 出ていなかった（#1955）。バンプPRが現れれば上の工程へ引き継がれる
-        <ReleaseProgressPill label="リリース起動中" spinning={false} note="workflowの起動待ち" />
       ) : null}
       {/* マージ後もデプロイが終わるまでは本番へ出ていない。開かなくても分かるようにする（#1579） */}
       {/* TestFlightへの配布が走っている間だけ（#3806）。Webのデプロイとは別の行為なので別のピルにする */}
@@ -3233,11 +2809,10 @@ function RepositorySection({
    */
   detailHost?: HTMLElement | null;
   onToggle: () => void;
-  /** リリースworkflowを起こした後の取り直し */
+  /** デプロイを起こした後の取り直し */
   onRefresh: () => void;
   onMerged: (pullRequest: PullRequestSummary) => void;
 }) {
-  const { isPending, markTriggered } = useTriggerPending("release", repository.repositoryFullName);
   const deployTrigger = useTriggerPending("deploy", repository.repositoryFullName);
 
   const graph = (
@@ -3245,13 +2820,7 @@ function RepositorySection({
       repository={repository}
       mergedPullRequestsLoaded={mergedPullRequestsLoaded}
       changesState={changesState}
-      branchesPending={!repository.branchesLoaded && !rowBranchesLoaded && !branchesFailed}
-      releaseTriggerPending={isPending}
       deployTriggerPending={deployTrigger.isPending}
-      onReleaseTriggered={() => {
-        markTriggered();
-        onRefresh();
-      }}
       onDeployTriggered={() => {
         deployTrigger.markTriggered();
         onRefresh();
@@ -3272,7 +2841,6 @@ function RepositorySection({
         pullRequestsLoaded={mergedPullRequestsLoaded}
         branchesLoaded={rowBranchesLoaded}
         changesState={changesState}
-        releaseTriggerPending={isPending}
         isOpen={isOpen}
         showSelectionMarker={selectionMode}
         onToggle={onToggle}

@@ -1,18 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { CircleAlert, FolderGit2 } from "lucide-react";
 
 import type { MobileIssueLocalFilters } from "@/components/dashboard/mobile/mobile-issue-filter-sheet";
 import { MobileIssueListScreen } from "@/components/dashboard/mobile/mobile-issue-list-screen";
-import { MobileReleaseSheet } from "@/components/dashboard/mobile/mobile-release-sheet";
 import { useNow } from "@/hooks/use-now";
 import { useShowReservedIssues } from "@/hooks/use-show-reserved-issues";
-import { useReleaseStatus } from "@/hooks/use-release-status";
+import { usePublishFlow } from "@/hooks/use-publish-flow";
+import { publishScreenHref } from "@/lib/publish-flow/branch";
 import type { IssueSort, IssueStateFilter } from "@/hooks/use-issue-filters";
 import type { AutoRefreshIntervalMs } from "@/lib/auto-refresh";
-import { getDeviceBuildRepository } from "@/lib/device-build-repos";
-import { summarizeReleaseButtonStatus } from "@/lib/github/release-button-status";
 import { buildIssueListScrollKey } from "@/lib/issue-list-scroll";
 import {
   applyIssueFilters,
@@ -30,11 +28,6 @@ import { cn } from "@/lib/utils";
 import type { Issue, NavViewId } from "@/types/issue";
 import type { ConnectedRepository } from "@/types/repository";
 
-/**
- * ヘッダーの常時ポーリングによるGitHub API消費を抑えるため、シート開閉に連動する
- * デフォルト間隔（30秒）より長い60秒に緩和する（#542）。
- */
-const HEADER_IDLE_POLL_INTERVAL_MS = 60_000;
 
 type MobileRepoIssuesScreenProps = {
   repository: ConnectedRepository;
@@ -101,29 +94,24 @@ export function MobileRepoIssuesScreen({
   onNightlyRunQueued,
   onOpenNightlyRun,
 }: MobileRepoIssuesScreenProps) {
-  const [releaseSheetOpen, setReleaseSheetOpen] = useState(false);
-  // Xcodeで実機へ反映するリポジトリ（aide-ios等。#3468）では、develop→mainのPRが
-  // Macのスクリプトでしか作られず自動では進まない。「進行中」のポーリング・アニメーションを
-  // 出さないよう、この判定をポーリング間隔とボタン表示の両方へ渡す（#3579）。
-  const isDeviceBuild = getDeviceBuildRepository(repository.fullName) !== null;
-  const {
-    data: releaseStatus,
-    isLoading: releaseStatusLoading,
-    error: releaseStatusError,
-    triggerRelease,
-    isTriggering: isTriggeringRelease,
-  } = useReleaseStatus(repository.fullName, true, HEADER_IDLE_POLL_INTERVAL_MS, isDeviceBuild);
+  // 公開の状況の印と、公開画面への導線（対象のリポジトリだけ）
+  const publishFlow = usePublishFlow(repository.fullName);
+  const publication = publishFlow.view?.publication ?? null;
+  const releaseButtonStatus = publishFlow.view?.blocked
+    ? "error"
+    : publication?.status === "running"
+      ? "progressing"
+      : publication?.status === "your_turn"
+        ? "action_required"
+        : "idle";
   // 状況を取れていない間は、印の無いボタン（＝動きなし）と見分ける（#5774）
-  const releaseUnknown = releaseStatus ? null : releaseStatusError ? "failed" : "loading";
+  const releaseUnknown = publishFlow.loadState === "ready" ? null : publishFlow.loadState;
   const releaseButtonLabel =
     releaseUnknown === "failed"
-      ? "リリース（状況を取得できません）"
+      ? "公開（状況を取得できません）"
       : releaseUnknown === "loading"
-        ? "リリース（状況を読み込み中）"
-        : "リリース";
-  const releaseButtonStatus = releaseStatus?.available
-    ? summarizeReleaseButtonStatus(releaseStatus, isDeviceBuild)
-    : "idle";
+        ? "公開（状況を読み込み中）"
+        : "公開";
 
   const repoIssues = useMemo(
     () => issues.filter((issue) => issue.repositoryFullName === repository.fullName),
@@ -233,11 +221,10 @@ export function MobileRepoIssuesScreen({
       title={repository.name}
       meta={repository.private ? "Private" : "Public"}
       /* リポジトリ名を読める幅を空けるため、右側にはロケットと使用量メーターを置かない（#6446）。
-         リリースシートは左のリポジトリアイコンから開き、状況の印もアイコンに付ける */
+         公開画面は左のリポジトリアイコンから開き、状況の印もアイコンに付ける */
       icon={
-        <button
-          type="button"
-          onClick={() => setReleaseSheetOpen(true)}
+        <a
+          href={publishScreenHref(repository.fullName)}
           // 見た目は36pxのまま、タップできる範囲だけ44pxへ広げる
           className={cn(
             "relative flex size-9 shrink-0 items-center justify-center rounded-md border before:absolute before:-inset-1",
@@ -292,7 +279,7 @@ export function MobileRepoIssuesScreen({
             </span>
           )}
           <FolderGit2 className="size-4" />
-        </button>
+        </a>
       }
       onBack={onBack}
       showUsageGauge={false}
@@ -319,18 +306,6 @@ export function MobileRepoIssuesScreen({
       nightlyRunQueued={nightlyRunQueued}
       onNightlyRunQueued={onNightlyRunQueued}
       onOpenNightlyRun={onOpenNightlyRun}
-    >
-      <MobileReleaseSheet
-        open={releaseSheetOpen}
-        onOpenChange={setReleaseSheetOpen}
-        repository={repository}
-        issues={issues}
-        releaseStatus={releaseStatus}
-        releaseStatusLoading={releaseStatusLoading}
-        releaseStatusError={releaseStatusError}
-        triggerRelease={triggerRelease}
-        isTriggeringRelease={isTriggeringRelease}
-      />
-    </MobileIssueListScreen>
+    />
   );
 }

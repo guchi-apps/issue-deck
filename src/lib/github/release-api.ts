@@ -11,22 +11,15 @@ import {
 } from "@/lib/github/check-rollup";
 import type { IosPrecheckSummary } from "@/lib/github/ios-precheck";
 import { githubFetchJsonWithEtag } from "@/lib/github/conditional-request";
-import { ImmutableMemo, isCommitSha } from "@/lib/github/immutable-memo";
+import { ImmutableMemo } from "@/lib/github/immutable-memo";
 import { classifyGithubForbidden, describeGithubStatus } from "@/lib/github/forbidden-cause";
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
 import { isRollbackDeployRunTitle } from "@/lib/deploy-rollback-run";
-import {
-  buildRebuildCandidate,
-  isReleaseBranch,
-  type CompareCommit,
-  type ReleaseRebuildCandidate,
-} from "@/lib/release-rebuild";
 import type { CarriedRelease, ReleaseNotesSnapshot, UnreleasedDeployState } from "@/lib/release-recovery";
-import type { BumpKind } from "@/lib/semver-bump";
 
-/** 「develop→mainのリリースフロー」を自動化するworkflowのファイル名（release-develop-to-main.yml） */
-export const RELEASE_WORKFLOW_FILE = "release-develop-to-main.yml";
+/** developからmainへ公開するリポジトリの目印になるworkflow（公開フローの版上げcaller） */
+export const RELEASE_WORKFLOW_FILE = "release-flow-version.yml";
 
 /** mainへのマージを受けて本番デプロイを行うworkflowのファイル名（deploy.yml） */
 export const DEPLOY_WORKFLOW_FILE = "deploy.yml";
@@ -52,15 +45,6 @@ export async function fetchWorkflowExists(
     throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
   }
   return true;
-}
-
-/** リポジトリに`release-develop-to-main.yml`と同名のworkflowが存在するかどうか */
-export function fetchReleaseWorkflowExists(
-  owner: string,
-  repo: string,
-  token: string,
-): Promise<boolean> {
-  return fetchWorkflowExists(owner, repo, RELEASE_WORKFLOW_FILE, token);
 }
 
 /**
@@ -372,54 +356,6 @@ export type GithubApiPullRequest = {
 };
 
 /**
- * リリースPRのheadより後にdevelopへ入った変更（#3014）。作り直しボタンの可否と、確認
- * ダイアログの「新たに含まれる変更」に使う。compareは1回で、リリースPRが開いている間だけ呼ぶ。
- */
-export async function fetchReleaseRebuildCandidate(
-  owner: string,
-  repo: string,
-  releaseHeadSha: string,
-  token: string,
-  /** 比較の終点。既定は`develop`の先端。候補の作成（#4495）は固定したSHAを渡し、作成中に入った変更を混ぜない */
-  target = "develop",
-): Promise<ReleaseRebuildCandidate> {
-  // compareは1ページ最大250件で、リリースPRが長く開いていると超える（#4422。351件の実例）。
-  // 全ページを読む。途中のページが失敗したら例外にし、欠けた一覧を「候補なし」と見せない
-  const commits: CompareCommit[] = [];
-  let complete = false;
-  for (let page = 1; page <= REBUILD_COMPARE_MAX_PAGES; page++) {
-    const url = `${GITHUB_API}/repos/${owner}/${repo}/compare/${releaseHeadSha}...${target}?per_page=100&page=${page}`;
-    const res = await githubFetch(url, token);
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
-    }
-    const data: { commits?: CompareCommit[]; total_commits?: number } = await res.json();
-    const batch = data.commits ?? [];
-    commits.push(...batch);
-    if (batch.length === 0 || (typeof data.total_commits === "number" ? commits.length >= data.total_commits : batch.length < 100)) {
-      complete = true;
-      break;
-    }
-  }
-  const candidate = buildRebuildCandidate(commits, complete);
-  // 件名の名前だけでは旧形式のリリースPRを見分けきれないので、実際のbaseがdevelopのPRに絞る
-  const verified: ReleaseRebuildCandidate["pullRequests"] = [];
-  const queue = [...candidate.pullRequests];
-  await Promise.all(
-    Array.from({ length: 8 }, async () => {
-      for (let pr = queue.shift(); pr; pr = queue.shift()) {
-        const actual = await fetchPullRequestForRebuild(owner, repo, pr.number, token);
-        if (actual && actual.base.ref === "develop" && !isReleaseBranch(actual.head.ref)) verified.push(pr);
-      }
-    }),
-  );
-  return { ...candidate, pullRequests: verified.sort((a, b) => a.number - b.number) };
-}
-
-const REBUILD_COMPARE_MAX_PAGES = 100;
-
-/**
  * ブランチを削除する（#3014。作り直しで閉じたリリースPRの凍結ブランチ）。
  * 既に無い（422/404）ときは成功として扱う——消したい状態には既になっている。
  */
@@ -487,31 +423,11 @@ export async function createBranchRef(owner: string, repo: string, branch: strin
   throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
 }
 
-/**
- * リリースworkflowのcallerが、PRを選んだ作り直し（`rebuild_selection` input。#4335）を受け付けるか。
- * **developにあるcallerの定義を読んで決める。** 配布先は参照タグとcallerを更新するまで受け付けず、
- * 受け付けないcallerへinputを送ると422で落ちる。読めなければ受け付けないものとして扱う（従来の作り直しになる）
- */
-export async function releaseCallerSupportsSelection(owner: string, repo: string, token: string): Promise<boolean> {
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/contents/.github/workflows/${RELEASE_WORKFLOW_FILE}?ref=develop`;
-  const res = await githubFetch(url, token);
-  if (!res.ok) return false;
-  const data: { content?: string; encoding?: string } = await res.json().catch(() => ({}));
-  if (!data.content) return false;
-  const text = Buffer.from(data.content, data.encoding === "base64" ? "base64" : "utf-8").toString("utf-8");
-  return /^\s+rebuild_selection:/m.test(text) && text.includes("rebuild-selection:");
-}
-
 export type ReleaseCallerFetch =
   | { kind: "found"; text: string }
   /** developにcallerのファイルが無い（404）。権限や通信の失敗とは区別する（#5250） */
   | { kind: "missing" }
   | { kind: "error"; status: number | null; /** 403・429の原因（#5366） */ cause?: string };
-
-/** developにあるリリースworkflowのcallerの取得結果。「無い」と「読めなかった」を分ける（#5250） */
-export function fetchReleaseCaller(owner: string, repo: string, token: string): Promise<ReleaseCallerFetch> {
-  return fetchRepositoryFileText(owner, repo, `.github/workflows/${RELEASE_WORKFLOW_FILE}`, "develop", token);
-}
 
 /** 指定refにあるファイルの本文。「無い」（404）と「読めなかった」を分ける */
 export async function fetchRepositoryFileText(owner: string, repo: string, path: string, ref: string, token: string): Promise<ReleaseCallerFetch> {
@@ -536,12 +452,6 @@ export async function fetchRepositoryFileText(owner: string, repo: string, path:
   const data: { content?: string; encoding?: string } = await res.json().catch(() => ({}));
   if (!data.content) return { kind: "error", status: res.status };
   return { kind: "found", text: Buffer.from(data.content, data.encoding === "base64" ? "base64" : "utf-8").toString("utf-8") };
-}
-
-/** developにあるリリースworkflowのcallerの本文（#4495の対応判定用）。読めなければnull */
-export async function fetchReleaseCallerText(owner: string, repo: string, token: string): Promise<string | null> {
-  const result = await fetchReleaseCaller(owner, repo, token);
-  return result.kind === "found" ? result.text : null;
 }
 
 /** ブランチの先端SHA。無ければnull */
@@ -601,113 +511,6 @@ export async function fetchCommitProvenance(
     committerLogin: data.committer?.login ?? null,
     verified: data.commit?.verification?.verified === true,
   };
-}
-
-/**
- * リリースworkflowを候補管理（#4495）の要求で起動する。`candidate_request`だけを送り、版の上げ幅などは送らない
- * （候補の作成・更新では正式版を上げない）。対応していないcallerへ送ると422になるので、呼び出し側は
- * `parseRcCallerSupport`で確かめてから呼ぶ
- */
-export async function dispatchReleaseCandidateWorkflow(owner: string, repo: string, token: string, candidateRequest: string): Promise<void> {
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/actions/workflows/${RELEASE_WORKFLOW_FILE}/dispatches`;
-  const res = await githubFetch(url, token, {
-    method: "POST",
-    body: { ref: "develop", inputs: { candidate_request: candidateRequest } },
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
-  }
-}
-
-/** PRを選んだ作り直しで、選んだPRを検証するための取得結果（#4335） */
-export type GithubApiMergedPullRequest = {
-  number: number;
-  title: string;
-  html_url: string;
-  state: "open" | "closed";
-  merged_at: string | null;
-  merge_commit_sha: string | null;
-  base: { ref: string };
-  head: { ref: string; sha: string };
-};
-
-/** PR1件を取る。無ければnull */
-export async function fetchPullRequestForRebuild(
-  owner: string,
-  repo: string,
-  number: number,
-  token: string,
-): Promise<GithubApiMergedPullRequest | null> {
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/pulls/${number}`;
-  // ETagの条件付きGET（#5382）。修正系列の巡回が候補内の全PRを毎回確かめるため、変化の無いPR（大半はマージ済み）は304で枠を消費しない
-  const result = await githubFetchJsonWithEtag<GithubApiMergedPullRequest>(url, token);
-  if (!result.ok) {
-    if (result.status === 404) return null;
-    throw new GithubApiError(result.status, `GitHub API request failed: ${result.status} ${url} ${result.detail}`);
-  }
-  // 本文はキャッシュと同じ実体なので、呼び出し側が書き換えても残らないよう写す
-  return structuredClone(result.data);
-}
-
-/** `ancestor`が`descendant`の祖先（または同一）か。compareの`status`で判定する */
-export async function isAncestorCommit(
-  owner: string,
-  repo: string,
-  ancestor: string,
-  descendant: string,
-  token: string,
-): Promise<boolean> {
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/compare/${ancestor}...${descendant}?per_page=1`;
-  // SHA同士の祖先関係は変わらない（#5382。修正系列の巡回が同じ組を毎回確かめていた）
-  const memoizable = isCommitSha(ancestor) && isCommitSha(descendant);
-  const memoized = memoizable ? ancestryMemo.get(url) : undefined;
-  if (memoized !== undefined) return memoized;
-  const res = await githubFetch(url, token);
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
-  }
-  const data: { status?: string } = await res.json();
-  const isAncestor = data.status === "ahead" || data.status === "identical";
-  if (memoizable) ancestryMemo.set(url, isAncestor);
-  return isAncestor;
-}
-
-const ancestryMemo = new ImmutableMemo<boolean>(500);
-
-/** テスト用: SHA同士の祖先関係のメモを空にする */
-export function clearAncestryMemoForTest(): void {
-  ancestryMemo.clear();
-}
-
-/** 修正PR（develop向け）の取得結果。マージ・クローズの判定に使う（#4317） */
-export type GithubApiPullRequestByHead = GithubApiPullRequest & {
-  state: "open" | "closed";
-  merged_at: string | null;
-  merge_commit_sha?: string | null;
-  base: { ref: string; sha: string };
-};
-
-/**
- * ブランチ名（`issue-<番号>`）をheadに持つ、baseへのPRを新しい順に返す（#4317）。
- * 修正Issueのブランチ名からPRを引くのに使う。
- */
-export async function fetchPullRequestsByHead(
-  owner: string,
-  repo: string,
-  branch: string,
-  base: string,
-  token: string,
-): Promise<GithubApiPullRequestByHead[]> {
-  const head = encodeURIComponent(`${owner}:${branch}`);
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/pulls?head=${head}&base=${encodeURIComponent(base)}&state=all&per_page=10`;
-  const res = await githubFetch(url, token);
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
-  }
-  return res.json();
 }
 
 export type ReleaseWorkflowRun = {
@@ -806,50 +609,6 @@ export async function fetchLatestWorkflowRun(
     // 2以上を実際に見たときだけ**で、欠けている値から推測して印を付けない（#2134）。
     runAttempt: run.run_attempt ?? 1,
   };
-}
-
-/** `release-develop-to-main.yml`の最新の実行（run）を1件取得する。無ければnull */
-export async function fetchLatestReleaseWorkflowRun(
-  owner: string,
-  repo: string,
-  token: string,
-): Promise<ReleaseWorkflowRun | null> {
-  return fetchLatestWorkflowRun(owner, repo, RELEASE_WORKFLOW_FILE, token);
-}
-
-/**
- * リリースworkflowが今まさに動いている（受付済み・キュー待ち・実行中）かを、GitHubの実状態で返す（#4599）。
- * 開始操作の二重起動を、画面ではなくAPIの手前で止めるための材料。**時刻からは推定しない。**
- * 取得できないときは例外を投げる（呼び出し側が「状態不明」として扱う）。
- */
-export async function fetchReleaseWorkflowActive(owner: string, repo: string, token: string): Promise<boolean> {
-  for (const status of ["queued", "in_progress"]) {
-    const run = await fetchLatestWorkflowRun(owner, repo, RELEASE_WORKFLOW_FILE, token, `status=${status}`);
-    if (run !== null) return true;
-  }
-  return false;
-}
-
-/**
- * リリースworkflowの`workflow_dispatch`で起動されたrunを、`since`以降に作られたものについて新しい順に返す（#5330）。
- * 候補の作成・取り込みのdispatchが起動失敗・キュー滞留していないかを観測するための取得。取得できなければ例外
- */
-export async function fetchReleaseDispatchRuns(
-  owner: string,
-  repo: string,
-  token: string,
-  since: Date,
-): Promise<{ id: number; status: string; conclusion: string | null; htmlUrl: string; createdAt: string; displayTitle: string | null }[]> {
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/actions/workflows/${RELEASE_WORKFLOW_FILE}/runs?event=workflow_dispatch&per_page=20`;
-  const res = await githubFetch(url, token);
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
-  }
-  const data: { workflow_runs?: Array<{ id: number; status: string; conclusion: string | null; html_url: string; created_at: string; display_title?: string | null }> } = await res.json();
-  return (data.workflow_runs ?? [])
-    .filter((r) => Date.parse(r.created_at) >= since.getTime() - 60_000)
-    .map((r) => ({ id: r.id, status: r.status, conclusion: r.conclusion ?? null, htmlUrl: r.html_url, createdAt: r.created_at, displayTitle: r.display_title ?? null }));
 }
 
 /**
@@ -1168,66 +927,6 @@ export async function fetchPullRequestCiStates(
 }
 
 /**
- * 「Release develop to main」workflowをdevelopブランチを対象に手動起動する。
- *
- * `bumpKind`を渡すとバージョンの上げ幅を`bump_kind` inputとして指定する（#1548）。
- * **未指定のときはinputそのものを送らない。** `bump_kind`を持たない世代のcallerを置いている
- * リポジトリでも、従来どおり（自動判定での起動）動き続ける必要があるため。指定した場合に
- * そうしたリポジトリを叩くとGitHubが422（`Unexpected inputs provided`）を返し、
- * 呼び出し側がそれを`bump_kind_unsupported`として画面へ伝える。
- * `allowFailedDeploy`は失敗した本番デプロイを確認した手動起動だけに送る（#3912）。
- */
-export async function dispatchReleaseWorkflow(
-  owner: string,
-  repo: string,
-  token: string,
-  bumpKind?: BumpKind,
-  allowFailedDeploy = false,
-  /**
-   * 「修正を入れて作り直す」で元の候補へ足すPRの指定（#4335。`rebuild_selection` input）。
-   * 対応していないcallerへ送ると422になるので、呼び出し側は`releaseCallerSupportsSelection`で確かめてから渡す
-   */
-  rebuildSelection?: string,
-): Promise<void> {
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/actions/workflows/${RELEASE_WORKFLOW_FILE}/dispatches`;
-  const res = await githubFetch(url, token, {
-    method: "POST",
-    body: {
-      ref: "develop",
-      ...(bumpKind || allowFailedDeploy || rebuildSelection
-        ? {
-            inputs: {
-              ...(bumpKind ? { bump_kind: bumpKind } : {}),
-              ...(allowFailedDeploy ? { allow_failed_deploy: "true" } : {}),
-              ...(rebuildSelection ? { rebuild_selection: rebuildSelection } : {}),
-            },
-          }
-        : {}),
-    },
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
-  }
-}
-
-/**
- * リリースworkflowを公開準備（#4496）の要求で起動する。`finalize_request`だけを送る。
- * 対応していないcallerへ送ると422になるので、呼び出し側は`parseFinalizeCallerSupport`で確かめてから呼ぶ
- */
-export async function dispatchReleaseFinalizeWorkflow(owner: string, repo: string, token: string, finalizeRequest: string): Promise<void> {
-  const url = `${GITHUB_API}/repos/${owner}/${repo}/actions/workflows/${RELEASE_WORKFLOW_FILE}/dispatches`;
-  const res = await githubFetch(url, token, {
-    method: "POST",
-    body: { ref: "develop", inputs: { finalize_request: finalizeRequest } },
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
-  }
-}
-
-/**
  * 本番デプロイworkflow（`deploy.yml`）をmainブランチに対して手動起動する（#2020）。
  *
  * **inputは送らない。** 各リポジトリの`deploy.yml`は`workflow_dispatch:`をinput無しで
@@ -1349,30 +1048,6 @@ async function fetchDeployRunForShaUncached(
   // 前の版へ戻すデプロイは同じSHAで走るが、この版の本番反映ではない（#5748）。新しい順なので先頭が最新
   const run = data.workflow_runs?.find((r) => !isRollbackDeployRunTitle(r.display_title));
   return run?.status ? { status: run.status, conclusion: run.conclusion ?? null } : null;
-}
-
-/** 2つのコミットの間で変わったファイルのパス（#4496。バンプの差分が版・更新履歴だけかを確かめる）。最大3000件 */
-export async function fetchCompareChangedFiles(
-  owner: string,
-  repo: string,
-  base: string,
-  head: string,
-  token: string,
-): Promise<string[]> {
-  const paths: string[] = [];
-  for (let page = 1; page <= 30; page++) {
-    const url = `${GITHUB_API}/repos/${owner}/${repo}/compare/${base}...${head}?per_page=100&page=${page}`;
-    const res = await githubFetch(url, token);
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
-    }
-    const data: { files?: { filename: string }[] } = await res.json();
-    const files = data.files ?? [];
-    paths.push(...files.map((f) => f.filename));
-    if (files.length < 100) break;
-  }
-  return paths;
 }
 
 /** compareが返すファイル一覧の上限（比較全体で300件・1ページ目だけ）。これ以上は切れている可能性がある */

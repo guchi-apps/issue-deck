@@ -3,17 +3,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runAutoPublishSweep } from "@/lib/publish-flow/auto-start-run";
 import { AUTO_PUBLISH_DEFAULTS } from "@/lib/publish-flow/auto-settings";
 
-const mocks = vi.hoisted(() => ({ start: vi.fn(), usage: vi.fn(), update: vi.fn(), settings: vi.fn() }));
+const mocks = vi.hoisted(() => ({ start: vi.fn(), usage: vi.fn(), update: vi.fn(), settings: vi.fn(), published: vi.fn() }));
 
 vi.mock("@/lib/db", () => ({
   db: {
-    repository: { findFirst: async () => ({ id: "r" }) },
-    publication: { findFirst: async () => null },
+    repository: { findFirst: async () => ({ id: "r" }), findMany: async () => [{ fullName: "guchi-apps/issue-deck" }, { fullName: "guchi-apps/vps" }] },
+    publication: { findFirst: async ({ where }: { where: { status?: string } }) => (where.status === "done" ? mocks.published() : null) },
     dispatchSession: { findMany: async () => [] },
     implementationRun: { findFirst: async () => null },
     issue: { findMany: async () => [] },
     publishFlowSetting: {
-      findMany: async () => [{ repositoryFullName: "guchi-apps/issue-deck", autoLastTriedSha: null }],
+      upsert: async ({ where }: { where: { repositoryFullName: string } }) => ({ repositoryFullName: where.repositoryFullName, autoLastTriedSha: null }),
       updateMany: async () => ({ count: 1 }),
       update: mocks.update,
     },
@@ -47,6 +47,7 @@ describe("runAutoPublishSweepの使用枠の確認（#6278）", () => {
     mocks.start.mockReset().mockResolvedValue({ ok: true, publicationId: "p" });
     mocks.update.mockReset();
     mocks.usage.mockReset();
+    mocks.published.mockReset().mockReturnValue({ id: "done" });
     mocks.settings.mockReset().mockResolvedValue({
       ...AUTO_PUBLISH_DEFAULTS,
       enabled: true,
@@ -70,5 +71,15 @@ describe("runAutoPublishSweepの使用枠の確認（#6278）", () => {
     await runAutoPublishSweep(new Date("2026-12-12T12:00:00Z"));
     expect(mocks.start).toHaveBeenCalled();
     expect(mocks.update.mock.calls[0][0].data.autoLastTriedSha).toBe("sha");
+  });
+
+  it("一度も公開を完了していないリポジトリは自動公開せず、初回は手動と残す（#6536）", async () => {
+    mocks.published.mockReturnValue(null);
+    mocks.usage.mockResolvedValue(usage(10));
+    await runAutoPublishSweep(new Date("2026-12-12T12:00:00Z"));
+    expect(mocks.start).not.toHaveBeenCalled();
+    // 対象外の`vps`は判定しない
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.update.mock.calls[0][0].data.autoLastResult.message).toContain("初回は「公開する」");
   });
 });

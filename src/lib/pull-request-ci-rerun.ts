@@ -28,6 +28,7 @@ const NON_CI_WORKFLOW_FILES = new Set([
   "claude-pr-repair.yml",
   "issue-labels.yml",
   "release-develop-to-main.yml",
+  "release-flow-version.yml",
   "shared-knowledge-propose.yml",
   "propagate-workflow-tag.yml",
   "sync-secrets.yml",

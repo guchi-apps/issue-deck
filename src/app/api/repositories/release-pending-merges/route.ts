@@ -8,7 +8,6 @@ import {
   type CiState,
   DRAFT_PULL_REQUEST_CHECK_STATE,
   fetchLatestDeployWorkflowRun,
-  fetchLatestReleaseWorkflowRun,
   fetchOpenPullRequestsForBase,
   fetchRefCheckState,
   type RefCheckState,
@@ -23,16 +22,6 @@ import {
 } from "@/lib/github/release-button-status";
 import { releaseWorkflowExists } from "@/lib/github/release-workflow-cache";
 import { isMergeJudgementPending, isReleaseHeadRef } from "@/lib/pull-request-list";
-import {
-  describeReleaseVerificationBadge,
-  releaseVerificationBlock,
-  resolvePullRequestReleaseVerification,
-  type ReleaseVerificationBadgeInfo,
-} from "@/lib/release-candidate-status";
-import { loadPublishApprovedPullRequests } from "@/lib/release-publish-approval-run";
-import { fetchReleaseChecks, releaseChecksKey } from "@/lib/pull-request-release-checks";
-import { isRcReleaseCandidateHeadRef } from "@/lib/release-branch";
-import { isReleaseJourneyNeedingUser, resolveReleaseJourney } from "@/lib/release-journey";
 
 export type ReleasePendingMerge = {
   mergeTarget: ReleaseMergeTarget;
@@ -44,8 +33,6 @@ export type ReleasePendingMerge = {
    * 画面へ出し、「マージすればよい」と「CIが落ちていて直す必要がある」を区別するため（#1059）。
    */
   ciState: CiState;
-  /** 新方式の候補で人に求める操作の文言（#5076。工程の見出し）。旧方式はnull */
-  actionLabel: string | null;
 };
 
 /**
@@ -61,8 +48,6 @@ export type RepositoryReleaseStatus = {
   needsUser: boolean;
   /** 人のマージ操作を待っているPR。待っていなければnull */
   pendingMerge: ReleasePendingMerge | null;
-  /** リリース候補の統合検証・全体レビューの進行・問題（#4390）。あれば`pendingMerge`はnull。無ければ省く */
-  verification?: ReleaseVerificationBadgeInfo;
 };
 
 export function GET() {
@@ -117,13 +102,11 @@ async function handleGET() {
         const available = await releaseWorkflowExists(repository.ownerLogin, repository.name, token);
         if (!available) return null;
 
-        const [developBasePullRequests, mainBasePullRequests, workflowRun, deployWorkflowRun] =
+        const [developBasePullRequests, mainBasePullRequests, deployWorkflowRun] =
           await Promise.all([
             fetchOpenPullRequestsForBase(repository.ownerLogin, repository.name, "develop", token),
             fetchOpenPullRequestsForBase(repository.ownerLogin, repository.name, "main", token),
-            // 実行中・失敗の検出にはPRだけでは足りないため、リリースworkflowと本番デプロイの
-            // 最新runも取る（#1117）。リリースworkflowを持たないリポジトリはこの行まで来ない。
-            fetchLatestReleaseWorkflowRun(repository.ownerLogin, repository.name, token),
+            // 失敗の検出にはPRだけでは足りないため、本番デプロイの最新runも取る（#1117）
             fetchLatestDeployWorkflowRun(repository.ownerLogin, repository.name, token),
           ]);
 
@@ -172,65 +155,14 @@ async function handleGET() {
         const releaseCiState = releaseCheck?.ciState ?? null;
         const bumpCiState = bumpCheck?.ciState ?? null;
         const releaseJudgementPending = isMergeJudgementPending(releaseCheck?.mergeJudgement);
-        // 統合検証・全体レビューの状態（#4390）。ブランチ画面と同じ`fetchReleaseChecks`をDBから引く
-        // （GitHub APIは増えない）。読めなければ「取得不能」になり、マージ待ちとは数えない
-        const releaseChecks = releasePr
-          ? ((
-              await fetchReleaseChecks([
-                {
-                  repositoryFullName: repository.fullName,
-                  number: releasePr.number,
-                  baseRef: releasePr.base?.ref ?? "main",
-                  headRef: releasePr.head.ref,
-                  baseSha: releasePr.base?.sha ?? null,
-                  headSha: releasePr.head.sha,
-                },
-              ])
-            ).get(releaseChecksKey(repository.fullName, releasePr.number)) ?? null)
-          : null;
-        const releaseVerification = releasePr
-          ? resolvePullRequestReleaseVerification({
-              // `fetchOpenPullRequestsForBase(..., "main")`で引いたPRなのでbaseはmain
-              baseRef: releasePr.base?.ref ?? "main",
-              headRef: releasePr.head.ref,
-              releaseChecks,
-            })
-          : null;
-        // 新方式の候補は、ブランチ画面・PR一覧と同じ工程（#5076）で人の番かを決める。公開承認待ち・失効・
-        // 自動公開の停止は数え、承認後の自動公開は数えない。文言も「mainへマージ待ち」でなく工程の見出しを使う
-        const journey =
-          releasePr && isRcReleaseCandidateHeadRef(releasePr.head.ref) && releaseCheck
-            ? resolveReleaseJourney({
-                bumpPullRequest: null,
-                candidatePullRequest: {
-                  state: "open",
-                  merged: false,
-                  draft: releasePr.draft === true,
-                  baseRef: releasePr.base?.ref ?? "main",
-                  headRef: releasePr.head.ref,
-                  ciState: releaseCheck.ciState,
-                  ciChecks: [],
-                  mergeJudgement: releaseCheck.mergeJudgement,
-                  releaseChecks,
-                  iosPrecheck: null,
-                },
-                mergeTarget: null,
-                deploy: null,
-              })
-            : null;
-        // 公開承認済みなら、マージ待ちとして数えない（#5064）
-        const publishApproved = releasePr
-          ? (await loadPublishApprovedPullRequests(repository.fullName, [
-              { number: releasePr.number, baseSha: releasePr.base?.sha ?? null, headSha: releasePr.head.sha },
-            ])).has(releasePr.number)
-          : false;
         const bumpJudgementPending = isMergeJudgementPending(bumpCheck?.mergeJudgement);
 
         // `release_pending`（developだけbump済みでdevelop→mainのPRが未作成）は判定しない。
         // 判定には`package.json`の版数取得が1リポジトリあたり2回増えるのに対し、その状態は
         // ほぼ常にリリースworkflowのrunが実行中か失敗として現れるため（#1117）。
         const summaryInput: ReleaseStatusSummaryInput = {
-          workflowRun,
+          // 版上げの失敗は公開の画面が出すので、ここでは本番デプロイの失敗だけを見る
+          workflowRun: null,
           deployWorkflowRun,
           // develop→mainのPRを優先する上記の方針に合わせ、そちらがオープン中の間は
           // バンプPRを見ない（`/api/repositories/release`の`phase`とは優先順位が逆になる）。
@@ -242,9 +174,6 @@ async function handleGET() {
             ? {
                 ciState: releaseCiState,
                 mergeJudgementPending: releaseJudgementPending,
-                verification: releaseVerification ? releaseVerificationBlock(releaseVerification) : null,
-                publishApproved,
-                ...(journey ? { journeyNeedsUser: isReleaseJourneyNeedingUser(journey) } : {}),
               }
             : null,
           releasePending: false,
@@ -266,7 +195,6 @@ async function handleGET() {
             pullRequestUrl: releasePr.html_url,
             pullRequestTitle: releasePr.title,
             ciState: releaseCiState,
-            actionLabel: journey?.headline?.label ?? null,
           };
         } else if (bumpPr && bumpCiState !== null && bumpWaiting) {
           // developへのマージ待ち（バンプPRがCI通過後も残っている＝auto-merge滞留）を検出する。
@@ -276,15 +204,12 @@ async function handleGET() {
             pullRequestUrl: bumpPr.html_url,
             pullRequestTitle: bumpPr.title,
             ciState: bumpCiState,
-            actionLabel: null,
           };
         }
 
         const failedWorkflow = resolveFailedReleaseWorkflow(summaryInput);
-        // ブランチ画面ヘッダーの「手が要るもの」と同じ基準（#5423）。新方式の候補は工程の担当で決め
-        // （検証の判断待ちは`pendingMerge`がnullでも数える）、旧方式はマージ待ちで数える。
-        // デプロイ失敗は人が見る番として数える
-        const needsUser = (journey ? isReleaseJourneyNeedingUser(journey) : pendingMerge !== null) || failedWorkflow === "deploy";
+        // ブランチ画面ヘッダーの「手が要るもの」と同じ基準（#5423）。デプロイ失敗は人が見る番として数える
+        const needsUser = pendingMerge !== null || failedWorkflow === "deploy";
 
         return {
           repoFullName: repository.fullName,
@@ -292,8 +217,6 @@ async function handleGET() {
           failedWorkflow,
           needsUser,
           pendingMerge,
-          verification:
-            (releaseVerification && describeReleaseVerificationBadge(releaseVerification)) ?? undefined,
         };
       } catch (error) {
         // 1リポジトリの取得失敗で他リポジトリの表示まで巻き込まないよう、ログのみ残してスキップする。

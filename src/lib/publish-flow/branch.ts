@@ -8,9 +8,9 @@
 import { RELEASE_PRODUCTION_SUSPENSIONS, RELEASE_VERIFICATION_EXCLUSIONS } from "@/lib/release-verification-config";
 
 /**
- * 新方式の対象外にするリポジトリ（#6427）。**対象は列挙せず、対象外だけを持つ**——新しく立ち上げた
- * リポジトリは一覧へ足さなくても切り替えられる。切り替えには版上げcaller（`release-flow-version.yml`）と
- * 参照タグが要り、揃っていなければサーバーが拒む（`setPublishFlowEnabled`）。
+ * 公開の対象外にするリポジトリ（#6427）。**対象は列挙せず、対象外だけを持つ**——新しく立ち上げた
+ * リポジトリは一覧へ足さなくても公開できる。公開には版上げcaller（`release-flow-version.yml`）と
+ * 参照タグが要り、揃っていなければ開始を拒む（`checkPublishReadiness`）。
  *
  * リリース経路の無いリポジトリはリリース検証の台帳の除外（`RELEASE_VERIFICATION_EXCLUSIONS`）、公開を停止した
  * リポジトリは公開停止の台帳（`RELEASE_PRODUCTION_SUSPENSIONS`）をそのまま使う
@@ -197,20 +197,16 @@ export function checkIssueLabelsCallerTag(text: string | null): string | null {
   if (!match) return null;
   const version = Number(match[1]);
   if (version >= PUBLISH_FLOW_MIN_LABELS_TAG) return null;
-  return `${ISSUE_LABELS_CALLER_PATH}がworkflows/v${version}を参照しています。公開PRの進捗連携はworkflows/v${PUBLISH_FLOW_MIN_LABELS_TAG}以上が必要です。設定＞フリート運用から参照タグを配ってから切り替えてください（docs/publish-flow-rollout.md）`;
+  return `${ISSUE_LABELS_CALLER_PATH}がworkflows/v${version}を参照しています。公開PRの進捗連携はworkflows/v${PUBLISH_FLOW_MIN_LABELS_TAG}以上が必要です。設定＞フリート運用から参照タグを配ってから公開してください（docs/publish-flow-rollout.md）`;
 }
 
 export const PUBLISH_CALLER_MISSING_MESSAGE =
-  `版上げのcaller（.github/workflows/${PUBLISH_VERSION_WORKFLOW}）がdevelopにありません。設定＞フリート運用の「不足・破損しているワークフローを配る」で配り、そのPRをマージしてから切り替えてください（docs/publish-flow-rollout.md）`;
+  `版上げのcaller（.github/workflows/${PUBLISH_VERSION_WORKFLOW}）がdevelopにありません。設定＞フリート運用の「不足・破損しているワークフローを配る」で配り、そのPRをマージしてから公開してください（docs/publish-flow-rollout.md）`;
 export const PUBLISH_CALLER_NO_REUSABLE_MESSAGE =
-  `版上げのcaller（.github/workflows/${PUBLISH_VERSION_WORKFLOW}）が共有の版上げworkflowを呼んでいません。docs/publish-flow-rollout.mdの「版上げのcaller」に揃えてから切り替えてください`;
+  `版上げのcaller（.github/workflows/${PUBLISH_VERSION_WORKFLOW}）が共有の版上げworkflowを呼んでいません。docs/publish-flow-rollout.mdの「版上げのcaller」に揃えてから公開してください`;
 
 export function publishCallerRefMissingMessage(target: { repository: string; ref: string }): string {
-  return `版上げのcallerが参照する ${target.repository}@${target.ref} に共有の版上げworkflowがありません。参照タグを配ってから切り替えてください（docs/publish-flow-rollout.md）`;
+  return `版上げのcallerが参照する ${target.repository}@${target.ref} に共有の版上げworkflowがありません。参照タグを配ってから公開してください（docs/publish-flow-rollout.md）`;
 }
 
-export const PUBLISH_FLOW_ENABLED_MESSAGE =
-  "このリポジトリは新方式の公開フローを使うため、旧方式のリリースは開始できません。公開画面の「公開する」を使うか、旧方式へ戻してから実行してください";
-
-export const PUBLISH_FLOW_RECOVERY_MESSAGE =
-  "このリポジトリは新方式の公開フローを使うため、本番デプロイの失敗は公開画面の「自動で直して公開」で直します";
+export const PUBLISH_FLOW_UNSUPPORTED_MESSAGE = "このリポジトリは公開の対象外です";

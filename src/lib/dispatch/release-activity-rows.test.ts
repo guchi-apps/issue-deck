@@ -33,7 +33,6 @@ const publication: ActiveReleaseView = {
   id: "pub-1",
   repositoryFullName: "guchi-apps/issue-deck",
   label: "公開 #31",
-  source: "publication",
   status: "running",
   statusLabel: "進行中",
   step: "check",
@@ -84,17 +83,6 @@ describe("selectReleaseJobRows", () => {
     expect(row).toMatchObject({ title: "issue-deck PR #42", queued: true });
   });
 
-  it("旧方式の候補には同じリポジトリのジョブを載せる", () => {
-    const rows = selectReleaseJobRows([job({})], { active: [], fixJobs: {} });
-    const candidate: ActiveReleaseView = {
-      ...publication,
-      source: "candidate",
-      step: null,
-      pullRequestNumber: null,
-    };
-    expect(selectRowsForRelease(candidate, rows)).toHaveLength(1);
-  });
-
   it("終わったジョブと、ほかの種別は出さない", () => {
     expect(
       selectReleaseJobRows([job({ status: "SUCCEEDED" }), job({ kind: "PR_REVIEW" })], releases),
@@ -123,17 +111,9 @@ describe("ホスト以外の本番リリース", () => {
   const rows = selectReleaseJobRows([job({})], { active: [], fixJobs: {} });
   const candidate: ActiveReleaseView = {
     ...publication,
-    source: "candidate",
     step: null,
     pullRequestNumber: null,
   };
-
-  it("ホストのジョブで伝わる進行中は出さない", () => {
-    expect(selectOffHostReleases([candidate], rows)).toEqual([]);
-    expect(selectOffHostReleases([candidate], [])).toEqual([candidate]);
-  });
-
-  // 旧方式の候補には同じリポジトリの別のジョブが紐づく（#5934）
   it("あなたの番はジョブがあっても残し、理由を出す", () => {
     const waiting: ActiveReleaseView = {
       ...candidate,

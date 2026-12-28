@@ -17,7 +17,6 @@ export function describeBranchFlow(
   repository: BranchFlowRepository,
   options: {
     branchesFailed: boolean;
-    releaseLaunching: boolean;
     verification: ReleaseCandidateVerification | null;
     unreleasedCount: number;
   },
@@ -68,7 +67,7 @@ export function describeBranchFlow(
   if (options.verification?.progress) {
     return result(options.verification.progress.label, "進捗を見る");
   }
-  if (options.releaseLaunching || summary.releaseInProgress) {
+  if (summary.releaseInProgress) {
     return result("リリース処理中", "進捗を見る");
   }
   if (summary.openManualStepCount > 0 || repository.orphanIssues.length > 0) {

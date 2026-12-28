@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   merge: vi.fn(),
   enableAutoMerge: vi.fn(),
   disableAutoMerge: vi.fn(),
-  callerText: vi.fn(async () => null as string | null),
+  caller: vi.fn(async () => ({ kind: "missing" }) as { kind: "missing" } | { kind: "found"; text: string }),
   fileText: vi.fn(async () => null as string | null),
   candidateFindMany: vi.fn(),
   repositoryFindFirst: vi.fn(),
@@ -46,7 +46,8 @@ vi.mock("@/lib/github/release-api", () => ({
   fetchOpenPullRequestsForBase: mocks.openPrs,
   fetchPullRequestCiState: mocks.ciState,
   fetchRecentClosedPullRequestsForBase: mocks.closedPrs,
-  fetchReleaseCallerText: mocks.callerText,
+  fetchRepositoryFileText: mocks.caller,
+  RELEASE_WORKFLOW_FILE: "release-flow-version.yml",
 }));
 
 import { developSyncMarker } from "@/lib/release-develop-sync";
@@ -55,7 +56,6 @@ import {
   ensureDevelopSync,
   observeDevelopSync,
   resetDevelopSyncStateForTest,
-  runDevelopSyncSweep,
 } from "@/lib/release-develop-sync-run";
 
 const ctx = { owner: "o", repo: "r", token: "t" };
@@ -331,17 +331,6 @@ describe("同期PRの自動マージ（#4669）", () => {
     openSync();
     mocks.merge.mockRejectedValueOnce(new Error("405"));
     expect(await ensureDevelopSync(ctx, { autoMerge: true })).toMatchObject({ state: "unsynced", detail: "awaiting_merge" });
-  });
-});
-
-describe("runDevelopSyncSweep", () => {
-  it("候補を使ったリポジトリを、候補の段階に関係なく巡回し、間隔内は重ねて確かめない", async () => {
-    mocks.candidateFindMany.mockResolvedValue([{ repositoryFullName: "o/r" }]);
-    mocks.repositoryFindFirst.mockResolvedValue({ ownerLogin: "o", name: "r", installation: { installationId: 1 } });
-    const first = await runDevelopSyncSweep(1_000_000);
-    expect(first).toMatchObject({ checked: 1, unsynced: ["o/r"] });
-    expect(mocks.createPr).toHaveBeenCalledTimes(1);
-    expect(await runDevelopSyncSweep(1_000_000 + 60_000)).toMatchObject({ checked: 0 });
   });
 });
 

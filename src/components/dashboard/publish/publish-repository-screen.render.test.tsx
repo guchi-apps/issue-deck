@@ -45,7 +45,7 @@ function publication(extra: Partial<PublicationView> = {}): PublicationView {
 }
 
 function flow(pub: PublicationView | null, run = vi.fn()): PublishFlow {
-  return { hidesLegacy: true, loadState: "ready", retry: () => {}, view: { available: true, enabled: true, publication: pub }, busy: false, error: null, run };
+  return { supported: true, loadState: "ready", retry: () => {}, view: { available: true, blocked: null, publication: pub }, busy: false, error: null, run };
 }
 
 describe("publishScreenState（#5715）", () => {
@@ -108,13 +108,28 @@ describe("PublishRepositoryScreen（#5715）", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("版上げの準備が足りないリポジトリは理由を出して「公開する」を押せなくする（#6536）", () => {
+    const base = flow(null);
+    render(
+      <PublishRepositoryScreen
+        repositoryFullName="o/a"
+        flow={{ ...base, view: { available: true, blocked: "版上げの仕組みがありません", publication: null } }}
+        productionVersion="1.4.2"
+        pendingChanges={[{ number: 12, title: "画面を直す", mergedAt: null }]}
+        titleOf={() => null}
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toBe("版上げの仕組みがありません");
+    expect(screen.getByRole("button", { name: "公開する" })).toHaveProperty("disabled", true);
+  });
+
   it("自動公開の判定があれば、未公開のPRごとに公開の扱いを出す（#6252）", () => {
     const base = flow(null);
     const withAuto: PublishFlow = {
       ...base,
       view: {
         available: true,
-        enabled: true,
+        blocked: null,
         publication: null,
         autoPublish: {
           kind: "wait",

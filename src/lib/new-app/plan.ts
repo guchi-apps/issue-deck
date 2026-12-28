@@ -47,7 +47,6 @@ import {
   vpsAppListLocation,
   type NewAppSpec,
 } from "@/lib/new-app/spec";
-import { startsWithPublishFlow } from "@/lib/new-app/scaffold";
 
 /** 手作業Issueに付けるラベル（`00.check-user`は付けない）。 */
 export const MANUAL_STEP_LABEL = "71.manual-step";
@@ -563,7 +562,7 @@ function appearanceSteps(
   if (spec.changelog && !options.pwaAndChangelogScaffolded) {
     steps.push(
       spec.kind === "fastapi"
-        ? "- [ ] 更新履歴（changelog）を持たせる（`version.json` + `frontend/changelog.js` + `scripts/bump_version.py`。callerの`bump-command`から呼ぶ）"
+        ? "- [ ] 更新履歴（changelog）を持たせる（`version.json` + `frontend/changelog.js` + `scripts/bump_version.py`。`release-flow-version.yml`の`bump-command`から呼ぶ）"
         : `- [ ] 更新履歴（changelog）を持たせる。\`"version"\` lifecycleスクリプトで \`RELEASE_CHANGELOG\`・\`RELEASE_USAGE\` を受け取る（受け取り方はissue-deckの \`docs/cross-repo-setup-guide.md\`）。**\`preversion\` は作らず、スクリプトはNode標準モジュールだけで書く**——共有ワークフローはbumpのために依存をインストールしない`,
     );
   }
@@ -906,7 +905,7 @@ SSHも同じ理由で、無人実行からは確かめられません。
 - [ ] VPSに \`/apps/${spec.repositoryName}/\` があり、\`${host}\` のVirtualHostが実機へ反映済み${dbCheck}${processCheck}
 - [ ] \`${NEW_APP_PARENT_REPOSITORY}\` のリリース検証の導入台帳（\`src/lib/release-verification-config.ts\`）に \`${repo}\` があり、本番へ反映済み。無いと初回の公開の統合検証が「未導入」で失敗する（${NEW_APP_PARENT_REPOSITORY}#6103）。無ければ、このリポジトリの \`ci.yml\` の検証コマンドを添えて \`${NEW_APP_PARENT_REPOSITORY}\` へ登録のIssueを起票する
 
-${firstDeploySteps(spec, repo)}
+${firstDeploySteps(repo)}
 
 ## 完了の確認方法
 
@@ -932,34 +931,18 @@ curl -I ${url}
 `;
 }
 
-/** VPSの「初回デプロイ」の節。新方式で始まる構成（#6427）は公開画面の「公開する」、それ以外は旧方式 */
-function firstDeploySteps(spec: NewAppSpec, repo: string): string {
-  const steps = startsWithPublishFlow(spec)
-    ? `- [ ] issue-deckの公開画面で \`${repo}\` の**「公開する」を押す**（版上げ・\`main\`向けPR・マージまで進む）。
-      旧方式のリリースボタンが出ている場合は、先に公開画面で新方式へ切り替える
-- [ ] \`deploy.yml\` の成功を確認する
-
-**2回目以降も同じ経路を使ってください。** \`deploy.yml\` の tag ジョブは \`package.json\` の
-\`version\` から \`v<version>\` のタグを作ります（初回は \`develop\` の版がそのまま最初の版になります）。
-版は公開が上げます。手で \`develop\` → \`main\` のPRを作ると版が上がらず、
-\`Tag v0.1.0 already exists\` でデプロイが止まります（雛形の \`version-tag-check.yml\` がmain宛PRで先に落とします。
-${NEW_APP_PARENT_REPOSITORY}#2378）。`
-    : `- [ ] \`develop\` → \`main\` のリリースPRを、**\`release-develop-to-main.yml\` から作る**
-      （issue-deckの画面のリリースボタン、または \`gh workflow run release-develop-to-main.yml --repo ${repo} -f bump_kind=auto\`）
-- [ ] **人がマージする**（\`develop\` → \`main\` は自動マージ不可カテゴリ）
-- [ ] \`deploy.yml\` の成功を確認する
-
-**2回目以降も同じ経路を使ってください。** \`deploy.yml\` の tag ジョブは \`package.json\` の
-\`version\` から \`v<version>\` のタグを作るため、**この初回デプロイの時点で最初のタグが
-切られます**（\`create-next-app\` の既定のままなら \`v0.1.0\`）。
-バージョンを上げずに次の \`develop\` → \`main\` を出すと、\`Tag v0.1.0 already exists\` で
-デプロイが止まります。\`release-develop-to-main.yml\` はバージョンbump用のPRを先に作るので、
-この経路を通っているかぎり詰まりません。雛形の \`version-tag-check.yml\` が
-main宛PRのCIで先に落としますが、**落ちてから直すより、最初からこの経路を使うほうが早い**
-（${NEW_APP_PARENT_REPOSITORY}#2378）。`;
+/** VPSの「初回デプロイ」の節。公開画面の「公開する」を使う */
+function firstDeploySteps(repo: string): string {
   return `## やること（初回デプロイ）
 
-${steps}`;
+- [ ] issue-deckの公開画面で \`${repo}\` の**「公開する」を押す**（版上げ・\`main\`向けPR・マージまで進む）
+- [ ] \`deploy.yml\` の成功を確認する
+
+**2回目以降も同じ経路を使ってください。** \`deploy.yml\` の tag ジョブは版ファイル（\`package.json\` か
+\`version.json\`）の \`version\` から \`v<version>\` のタグを作ります（初回は \`develop\` の版がそのまま最初の版になります）。
+版は公開が上げます。手で \`develop\` → \`main\` のPRを作ると版が上がらず、
+\`Tag v0.1.0 already exists\` でデプロイが止まります（雛形の \`version-tag-check.yml\` がmain宛PRで先に落とします。
+${NEW_APP_PARENT_REPOSITORY}#2378）。`;
 }
 
 function buildCloudflareDeployCheckIssueBody(spec: NewAppSpec, refs: NewAppIssueRefs): string {
@@ -990,8 +973,7 @@ ${specTable(spec, { appearance: false })}
 
 ## やること（初回デプロイ）
 
-- [ ] issue-deckの公開画面で \`${repo}\` の**「公開する」を押す**（版上げ・\`main\`向けPR・マージまで進む）。
-      旧方式のリリースボタンが出ている場合は、先に公開画面で新方式へ切り替える
+- [ ] issue-deckの公開画面で \`${repo}\` の**「公開する」を押す**（版上げ・\`main\`向けPR・マージまで進む）
 - [ ] \`deploy.yml\` の成功を確認する（公開URLの \`/api/app-version\` がそのコミットを返すところまで見る）
 
 ## 完了の確認方法

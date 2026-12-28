@@ -390,9 +390,9 @@ callerを置いてしまえば、初期化Issueも最初から無人実行で回
   `Workflows: Read and write`を持つ。[github-app-permissions.md](github-app-permissions.md)）。
   外れるとここだけが403で落ちる。
 
-**最初の公開から新方式にする**（#6427）。Next.js・Cloudflareの構成は`release-flow-version.yml`も雛形に含め、
-コミットできたら`PublishFlowSetting`を`enabled`で作る（`startsWithPublishFlow`）。初回デプロイ前チェックIssueも
-「公開画面の『公開する』」を案内する。fastapi・静的サイトは版ファイルの形が違うため対象にせず、旧方式の案内のまま
+**版上げcaller（`release-flow-version.yml`）と`version-tag-check.yml`は全構成に置く**（#6427・#6536）。
+`package.json`の無いfastapi・静的サイトは`version.json`（`{"version": "0.1.0"}`）も置き、callerの
+`version-file`・`bump-command`をそれに向ける。公開は画面の「公開する」だけで、初回公開も同じ
 （[publish-flow-rollout.md](publish-flow-rollout.md)）。
 
 雛形に含めないものは3つ。**アプリ本体の雛形**（`create-next-app`が作るもの。空の
@@ -430,19 +430,11 @@ callerを置いてしまえば、初期化Issueも最初から無人実行で回
   `develop`→`main`を出すと、`deploy.yml`のtagジョブが`Tag v0.1.0 already exists`で落ちて
   本番デプロイが止まる。**雛形の`version-tag-check.yml`がmain宛PRのCIで先に落とす**ので、
   trainrouteが詰まったのは手写しでこのcallerが無かったから。初回デプロイ前チェックIssueには
-  版が上がる経路（新方式の構成は公開画面の「公開する」、それ以外は`release-develop-to-main.yml`）を書いてある。
+  版が上がる経路（公開画面の「公開する」）を書いてある。
   **初期versionを`0.0.0`にする案は採らなかった**——タグが無ければ`version-tag-check`は
-  素通りするので、最初のリリースがリリースワークフローを通ることを強制できず、詰まる位置が
-  1つずれるだけだった。
-- **新方式で始める構成の`release-develop-to-main.yml`は、pushではバンプPR（`release/vX.Y.Z`）の
-  マージのときだけ動く**（ジョブの`if`）。mainに版ファイルが無いうちに初期化PRの`package.json`で起動すると、
-  旧方式がmain向けPRを作り、初回公開を塞ぐ。pushトリガーは残すので、旧方式へ戻した場合や新方式の
-  有効化に失敗した場合も、バンプPRのマージ後にmain向けPRが自動でできる（#6432）。
-- **`release-develop-to-main.yml`と`version-tag-check.yml`は`multiAgent`で出し分けない**
-  （Next.js系のみ）。どちらもリリース衛生のワークフローでエージェント運用とは関係がなく、
-  雛形の`CLAUDE.md`も両方が存在する前提で一覧に載せている。fastapi・静的サイトは
-  `version-file`の既定値（`package.json`）がそのままでは合わないため、現状のまま
-  `multiAgent`に従わせてある。
+  素通りするので、最初の公開が版上げを通ることを強制できず、詰まる位置が1つずれるだけだった。
+- **`release-flow-version.yml`と`version-tag-check.yml`は`multiAgent`で出し分けない。**
+  どちらもエージェント運用とは関係がなく、雛形の`CLAUDE.md`も両方が存在する前提で一覧に載せている。
 
 ### 設定ファイルは`next.config.mjs`で出す（#3223）
 

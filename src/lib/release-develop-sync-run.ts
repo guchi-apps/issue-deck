@@ -1,6 +1,5 @@
 import { db } from "@/lib/db";
 import { disablePullRequestAutoMerge, mergePullRequest } from "@/lib/github/actions-api";
-import { getInstallationToken } from "@/lib/github/app-auth";
 import { compareBranches } from "@/lib/github/branches-api";
 import {
   createBranchRef,
@@ -13,7 +12,8 @@ import {
   fetchOpenPullRequestsForBase,
   fetchPullRequestCiState,
   fetchRecentClosedPullRequestsForBase,
-  fetchReleaseCallerText,
+  fetchRepositoryFileText,
+  RELEASE_WORKFLOW_FILE,
 } from "@/lib/github/release-api";
 import {
   CI_UNKNOWN_REASON,
@@ -30,8 +30,8 @@ import {
   type DevelopSyncPullRequest,
   type DevelopSyncStatus,
 } from "@/lib/release-develop-sync";
-import { parseFinalizeCallerSupport, readVersionFromText } from "@/lib/release-finalize";
-import type { Context } from "@/lib/release-rc-run";
+import { parsePublishVersionSettings } from "@/lib/publish-flow/branch";
+import { readVersionFromText } from "@/lib/release-finalize";
 
 /**
  * 本番公開後のdevelop同期（#4641）の外部操作。判定は`release-develop-sync.ts`の純関数が持つ。
@@ -42,6 +42,8 @@ import type { Context } from "@/lib/release-rc-run";
  * - 呼び出し元は公開処理（`advanceProduction`）・巡回・候補作成・画面の操作の4つで、どれも同じ判定を使う。
  *   公開処理の段階（完了・取消）に関係なく、巡回が同期済みを確かめるまで追い続ける
  */
+
+export type Context = { owner: string; repo: string; token: string };
 
 const fullNameOf = (ctx: Context) => `${ctx.owner}/${ctx.repo}`;
 
@@ -200,9 +202,10 @@ export async function observeDevelopSync(ctx: Context): Promise<DevelopSyncObser
 }
 
 async function readMainVersion(ctx: Context, mainSha: string): Promise<string | null> {
-  const caller = parseFinalizeCallerSupport(await fetchReleaseCallerText(ctx.owner, ctx.repo, ctx.token).catch(() => null));
-  if (!caller.supported) return null;
-  return readVersionFromText(await fetchFileTextAtRef(ctx.owner, ctx.repo, caller.versionFile, mainSha, ctx.token).catch(() => null), caller.versionQuery);
+  // 版ファイルの場所は版上げcallerが持つ（`parsePublishVersionSettings`）
+  const caller = await fetchRepositoryFileText(ctx.owner, ctx.repo, `.github/workflows/${RELEASE_WORKFLOW_FILE}`, "develop", ctx.token).catch(() => null);
+  const { versionFile, versionQuery } = parsePublishVersionSettings(caller?.kind === "found" ? caller.text : null);
+  return readVersionFromText(await fetchFileTextAtRef(ctx.owner, ctx.repo, versionFile, mainSha, ctx.token).catch(() => null), versionQuery);
 }
 
 async function createSyncPullRequest(ctx: Context, mainSha: string, files: string[]): Promise<void> {
@@ -347,40 +350,9 @@ async function runEnsureDevelopSync(ctx: Context, options: { autoMerge?: boolean
   }
 }
 
-/** 巡回の間隔。pollerは短い間隔で呼ぶため、リポジトリごとにこれより短くは確かめない */
-const SWEEP_INTERVAL_MS = 5 * 60_000;
-const lastSweptAt = new Map<string, number>();
-
-/**
- * 新方式の候補を使ったことのあるリポジトリで、develop同期を確かめる巡回（#4641）。
- * 候補が完了・取消になった後も、同期済みと確かめられるまで同期PRを用意し直す
- */
-export async function runDevelopSyncSweep(now = Date.now()): Promise<{ checked: number; unsynced: string[]; unknown: string[] }> {
-  const rows = await db.releaseCandidate.findMany({ distinct: ["repositoryFullName"], select: { repositoryFullName: true } });
-  const result = { checked: 0, unsynced: [] as string[], unknown: [] as string[] };
-  for (const { repositoryFullName } of rows) {
-    if (now - (lastSweptAt.get(repositoryFullName) ?? 0) < SWEEP_INTERVAL_MS) continue;
-    lastSweptAt.set(repositoryFullName, now);
-    const repository = await db.repository.findFirst({ where: { fullName: repositoryFullName, archived: false }, include: { installation: true } });
-    if (!repository) continue;
-    try {
-      const token = await getInstallationToken(repository.installation.installationId);
-      const status = await ensureDevelopSync({ owner: repository.ownerLogin, repo: repository.name, token }, { autoMerge: true });
-      result.checked += 1;
-      if (status.state === "unsynced") result.unsynced.push(repositoryFullName);
-      if (status.state === "unknown") result.unknown.push(repositoryFullName);
-    } catch (error) {
-      console.error("[release-develop-sync] 巡回に失敗しました", repositoryFullName, error);
-      result.unknown.push(repositoryFullName);
-    }
-  }
-  return result;
-}
-
 /** テスト用: プロセス内の記録を消す */
 export function resetDevelopSyncStateForTest(): void {
   createFailures.clear();
-  lastSweptAt.clear();
   autoMergeDecisions.clear();
   inFlight.clear();
 }

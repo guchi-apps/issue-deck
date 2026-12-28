@@ -110,17 +110,8 @@ export type RepositoryBranchStatus = {
   /** `main`と`develop`の差分。どちらかのブランチが無いリポジトリではnull */
   developVsMain: BranchComparison | null;
   /**
-   * リリース用workflow（`release-develop-to-main.yml`）を持つか（#1538）。
-   * 「リリースする」ボタンを出してよいかの前提。取得に失敗した場合はfalse（出さない）。
-   */
-  hasReleaseWorkflow: boolean;
-  /**
    * 本番デプロイworkflow（`deploy.yml`）を持つか（#2020）。
    * 「本番へ再デプロイ」ボタンを出してよいかの前提。取得に失敗した場合はfalse（出さない）。
-   *
-   * **`hasReleaseWorkflow`で代用しない。** 現時点ではこの2つを持つリポジトリの集合は一致して
-   * いるが、条件としては別物（`deploy.yml`だけを置いたリポジトリでも出し直しは要る）。
-   * 一致しなくなった瞬間に「押せるのに進捗が出ない」「押せないのに出せる」が起こる。
    */
   hasDeployWorkflow: boolean;
   /** `main`の先頭コミット（#3468）。取れなければnull。古い応答には無い */
@@ -558,34 +549,6 @@ export type BranchFlowRelease = {
 };
 
 /**
- * 「リリースする」を押せない理由（#2711）。画面はこれを無効のボタンへ添える文言にする。
- *
- * - `branches-unloaded`: ブランチ状況（`/api/branch-flow`）をまだ取得できていない。
- *   **レーンの束はPR一覧だけからも組み立てられる**ため、この状態でも「次のリリース
- *   （本番未反映）」は出る。判定の材料が無いだけで、出すものが無いとは限らない
- * - `no-workflow`: `release-develop-to-main.yml`を持たないリポジトリ（#1538）
- * - `release-in-progress`: openなリリースPR・バンプPRがある（起こし直すと二重に走る）
- * - `nothing-to-release`: developの中身がmainに入りきっている（#2316・#2678・#2704）
- * - `deploy-failed`: 直近の本番デプロイが失敗している（#3897）
- * - `release-preparing`: 修正を取り込んだリリースの準備が自動で進行中（#4421。PRはまだ無い）
- * - `preparation-failed`: リリース準備が失敗している（#4421。再開は帯から）
- * - `preparation-unknown`: リリース準備の記録をまだ取得できていない（#4556。idle扱いで起動させない。確認のうえの上書きも不可）
- */
-export type ReleaseBlockedReason =
-  | "branches-unloaded"
-  | "branches-loading"
-  | "deploy-loading"
-  | "deploy-unknown"
-  | "no-workflow"
-  | "release-in-progress"
-  | "nothing-to-release"
-  | "deploy-failed"
-  | "production-suspended"
-  | "release-preparing"
-  | "preparation-failed"
-  | "preparation-unknown";
-
-/**
  * Xcodeで実機へ反映するリポジトリ（#3468。`lib/device-build-repos.ts`）の表示材料。
  * **「`main`にある版＝実機に入れた版」と運用で定義している**ので、`main`の先頭をそのまま
  * 「実機に入っている版」として出す。
@@ -620,25 +583,6 @@ export type BranchFlowRepository = {
    */
   unassignedLanes: BranchFlowLane[];
   summary: BranchFlowRepositorySummary;
-  /**
-   * リリース用workflow（`release-develop-to-main.yml`）を持つか。「リリースする」を
-   * 出してよいリポジトリの前提。**ブランチ状況を取得できていない場合はfalse**（#1538）。
-   */
-  canRelease: boolean;
-  /**
-   * いま「リリースする」を押してよいか（#1510）。リリース用workflowがあり、
-   * openなリリースPRもバンプPRも無く、未リリースの変更が1つ以上ある場合だけtrue。
-   */
-  canTriggerRelease: boolean;
-  /**
-   * 「リリースする」を押せない理由（#2711）。`canTriggerRelease`がtrueのときはnull。
-   *
-   * 押せないときにボタンごと消すと、「次のリリース（本番未反映）」と出ている束から本番へ出す
-   * 手段が画面のどこにも無くなり、**押せないのか、そもそも操作が無いのかを区別できない**。
-   * 無効のボタンへ添える文言の材料として持つ。`deploy-failed`では修正リリースの
-   * 手動上書きを選ぶボタンへ切り替える（#3912）。
-   */
-  releaseBlockedReason: ReleaseBlockedReason | null;
   /**
    * 公開停止中ならその理由（#5353。`RELEASE_PRODUCTION_SUSPENSIONS`）。公開中ならnull。
    * 本番が無いので、未リリース件数・まとめてリリース・手が要る件数に数えない

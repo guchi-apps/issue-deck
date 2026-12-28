@@ -1,5 +1,9 @@
 # 対応リポジトリ一覧
 
+> **旧方式のリリースは廃止した（#6536）。** 以下に残る`release-develop-to-main.yml`・`reusable-release-develop-to-main.yml`
+> の記述は過去の経緯と、まだ旧callerが残る配布先の説明。新しく置くのは版上げの`release-flow-version.yml`だけで、
+> 公開はissue-deckの「公開する」で行う（[multi-agent/release.md](multi-agent/release.md)「公開フロー」）。
+
 issue-deckのマルチエージェント自動化ワークフロー一式（`@claude`起動・ラベル遷移による
 計画〜実装〜PR作成〜レビューまでの無人実行）が実際に導入され、機能しているリポジトリを
 記録する。導入の背景・他リポジトリへ展開する際の検討事項は

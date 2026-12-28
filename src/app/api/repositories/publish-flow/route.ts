@@ -13,7 +13,7 @@ import {
   startPublication,
 } from "@/lib/publish-flow/advance";
 import { supportsPublishFlow } from "@/lib/publish-flow/branch";
-import { loadPublishFlowView, setPublishFlowEnabled } from "@/lib/publish-flow/view";
+import { loadPublishFlowView } from "@/lib/publish-flow/view";
 import { isBumpKind } from "@/lib/semver-bump";
 
 /**
@@ -57,12 +57,6 @@ async function handlePOST(request: NextRequest) {
   }
 
   try {
-    if (action === "enable" || action === "disable") {
-      const result = await setPublishFlowEnabled(repo, action === "enable", userId);
-      if (!result.ok) return NextResponse.json({ error: "refused", message: result.message }, { status: 409 });
-      return NextResponse.json(await loadPublishFlowView(repo));
-    }
-
     // 中止・確認・回答は、このリポジトリの公開だけを対象にする
     if (action === "cancel" || action === "confirm" || action === "answer") {
       const owned = await db.publication.findFirst({ where: { id: publicationId, repositoryFullName: repo }, select: { id: true } });

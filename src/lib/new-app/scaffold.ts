@@ -20,7 +20,6 @@ import {
   ciWorkflow,
   deployWorkflow,
   issueLabelsCaller,
-  releaseDevelopToMainCaller,
   syncSecretsCaller,
   releaseFlowVersionCaller,
   versionTagCheckCaller,
@@ -77,13 +76,8 @@ function isCloudflare(spec: NewAppSpec): boolean {
   return spec.target === "cloudflare";
 }
 
-/** 新方式の版上げcallerのパス。立ち上げAPIは、これを置けたら新方式を有効にする */
+/** 版上げcallerのパス */
 export const RELEASE_FLOW_VERSION_CALLER_PATH = `.github/workflows/${PUBLISH_VERSION_WORKFLOW}`;
-
-/** 最初の公開から新方式にする構成か（#6427） */
-export function startsWithPublishFlow(spec: NewAppSpec): boolean {
-  return hasPackageVersion(spec);
-}
 
 /** ルートの`package.json`に`version`を持つ構成か（リリースと版の確認の前提）。 */
 function hasPackageVersion(spec: NewAppSpec): boolean {
@@ -158,25 +152,17 @@ export function buildScaffoldFiles(spec: NewAppSpec, options: ScaffoldOptions): 
     files.push({ path: ".github/workflows/issue-labels.yml", content: issueLabelsCaller(spec, tag) });
 
   }
-  // **リリース衛生の2枚はマルチエージェント運用と関係がない**（#2378）。`version-tag-check.yml`が
-  // 無いと、初回の`main`マージが作った`vX.Y.Z`タグと同じバージョンのまま2回目のリリースを出した
-  // ときに、main宛PRでは何も起きず`deploy.yml`のタグ作成が落ちて本番デプロイが止まる
-  // （`guchi-apps/trainroute`が実際にこれに当たった）。雛形の`CLAUDE.md`も両方が存在する前提で
-  // ワークフロー一覧に載せている。**Next.js系だけ`multiAgent`から外す**——fastapi・静的サイトは
-  // `version-file`の既定値（`package.json`）がそのままでは合わず、別に直す必要がある。
-  if (tag && (spec.multiAgent || hasPackageVersion(spec))) {
-    files.push({
-      path: ".github/workflows/release-develop-to-main.yml",
-      content: releaseDevelopToMainCaller(spec, tag, { publishFlow: startsWithPublishFlow(spec) }),
-    });
+  // **版の2枚はマルチエージェント運用と関係がない**（#2378・#6536）。公開は版上げcallerが無いと始められず、
+  // `version-tag-check.yml`が無いと、版を上げ忘れた2回目の公開で`deploy.yml`のタグ作成が落ちる。
+  // `package.json`が無い構成は`version.json`を版ファイルにする
+  if (tag) {
+    const versionJson = !hasPackageVersion(spec);
+    if (versionJson) files.push({ path: "version.json", content: '{\n  "version": "0.1.0"\n}\n' });
+    files.push({ path: RELEASE_FLOW_VERSION_CALLER_PATH, content: releaseFlowVersionCaller(spec, tag, { versionJson }) });
     files.push({
       path: ".github/workflows/version-tag-check.yml",
-      content: versionTagCheckCaller(spec, tag),
+      content: versionTagCheckCaller(spec, tag, { versionJson }),
     });
-  }
-  // 最初の公開から新方式にする（#6427）。版の設定が既定値で合う構成（ルートの`package.json`）だけに置く
-  if (tag && startsWithPublishFlow(spec)) {
-    files.push({ path: RELEASE_FLOW_VERSION_CALLER_PATH, content: releaseFlowVersionCaller(spec, tag) });
   }
   if (tag) {
     files.push({ path: ".github/workflows/sync-secrets.yml", content: syncSecretsCaller(spec, tag) });
@@ -730,9 +716,6 @@ npm run build:ci
   // **実際に置いたcallerだけを並べる。** 置いていないファイルを載せると、エージェントが
   // 「あるはずのものが消された」と判断して作り直す（判定は`buildScaffoldFiles`と同じ条件）。
   const workflowList = [
-    ...(startsWithPublishFlow(spec)
-      ? ["- `release-flow-version.yml` … 公開（issue-deckの公開画面の「公開する」）の版上げ。ファイル名を変えないこと"]
-      : []),
     ...(spec.multiAgent
       ? [
           "- `issue-labels.yml` … 進捗の状態遷移をイベント駆動で報告する",
@@ -742,14 +725,10 @@ npm run build:ci
     ...(isCloudflare(spec)
       ? ["- `preview.yml` … develop宛PRごとのプレビューを作り、閉じると消す"]
       : []),
-    ...(spec.multiAgent || hasPackageVersion(spec)
-      ? [
-          "- `release-develop-to-main.yml` … バージョンbump PRと develop→main のPR作成",
-          `- \`version-tag-check.yml\` … バージョンの上げ忘れをmain宛PRで落とす。**消さないこと**——
-  初回の\`main\`マージが作った\`vX.Y.Z\`タグと同じバージョンのまま2回目のリリースを出すと、
+    "- `release-flow-version.yml` … 公開（issue-deckの公開画面の「公開する」）の版上げ。ファイル名を変えないこと",
+    `- \`version-tag-check.yml\` … バージョンの上げ忘れをmain宛PRで落とす。**消さないこと**——
+  初回の\`main\`マージが作った\`vX.Y.Z\`タグと同じバージョンのまま2回目の公開を出すと、
   \`deploy.yml\`のタグ作成が落ちて本番デプロイが止まる（${NEW_APP_ORG}/issue-deck#2378）`,
-        ]
-      : []),
     "- `sync-secrets.yml` … 1Passwordから`.github/secrets-manifest.tsv`のとおりに同期する",
   ].join("\n");
 

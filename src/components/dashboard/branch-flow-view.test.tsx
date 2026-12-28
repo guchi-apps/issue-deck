@@ -20,9 +20,9 @@ vi.mock("@/hooks/use-release-preparation", () => ({
 vi.mock("@/components/dashboard/release-rebuild-history-panel", () => ({ ReleaseRebuildHistoryPanel: () => null }));
 
 // 新方式の公開フロー（#5713）の取得は、このファイルの取得回数の確認に混ぜない
-const publishFlowMock = vi.hoisted(() => ({ hidesLegacy: false, view: null as { publication: PublicationView } | null }));
+const publishFlowMock = vi.hoisted(() => ({ supported: false, view: null as { publication: PublicationView } | null }));
 vi.mock("@/hooks/use-publish-flow", () => ({
-  usePublishFlow: () => ({ hidesLegacy: publishFlowMock.hidesLegacy, loadState: "ready", retry: () => {}, view: publishFlowMock.view, busy: false, error: null, run: async () => {} }),
+  usePublishFlow: () => ({ supported: publishFlowMock.supported, loadState: "ready", retry: () => {}, view: publishFlowMock.view, busy: false, error: null, run: async () => {} }),
 }));
 // リンクから1件を開く`flowrepo`（#5970）の確認で差し替える
 const searchParamsMock = vi.hoisted(() => ({ query: "" }));
@@ -31,28 +31,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard",
   useSearchParams: () => new URLSearchParams(searchParamsMock.query),
 }));
-
-/**
- * `fetch`の差し替え。開始方式の取得（#4604。`/release/start-mode`）には全リポジトリ`mode`で答え、
- * それ以外の呼び出しは`respond`（Responseそのもの、または関数）で答える
- */
-function mockFetchWithMode(
-  mode: "candidate" | "legacy",
-  respond: Response | ((url: string, init?: RequestInit) => Promise<Response>),
-) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const url = String(input);
-    if (url.includes("/release/start-mode")) {
-      const repos = decodeURIComponent(url.split("repos=")[1] ?? "").split(",");
-      const modes = Object.fromEntries(repos.map((name) => [name, mode === "candidate" ? { mode } : { mode, label: "未対応" }]));
-      return new Response(JSON.stringify({ modes }), { status: 200 });
-    }
-    if (url === "/api/repositories/release/rc" && init?.method === "POST" && typeof respond !== "function") {
-      return new Response(JSON.stringify({ ok: true, candidateId: "c1", revision: 0, existing: false }), { status: 200 });
-    }
-    return typeof respond === "function" ? respond(url, init) : respond;
-  });
-}
 
 const REPO = "guchi-apps/issue-deck";
 /** サマリー行に出るリポジトリ名（`owner/`は落とす） */
@@ -206,7 +184,6 @@ function branchStatus(overrides: Partial<RepositoryBranchStatus> = {}): Reposito
     checkedBranches: ["main", "develop"],
     existingBranches: ["main", "develop"],
     developVsMain: null,
-    hasReleaseWorkflow: false,
     hasDeployWorkflow: false,
     ...overrides,
   };
@@ -224,7 +201,7 @@ describe("BranchFlowView", () => {
     // 消さないと後続のテストが「リリース起動中…」の状態から始まる。
     window.localStorage.clear();
     vi.restoreAllMocks();
-    publishFlowMock.hidesLegacy = false;
+    publishFlowMock.supported = false;
     publishFlowMock.view = null;
   });
 
@@ -234,7 +211,7 @@ describe("BranchFlowView", () => {
     }
     /** 公開画面の中身は新方式の取得結果を持たないモックなので、下のアコーディオンだけを見る */
     function renderSections(input: Parameters<typeof renderFlow>[0]) {
-      publishFlowMock.hidesLegacy = true;
+      publishFlowMock.supported = true;
       renderFlow(input);
       ensureRepositoryOpen();
     }
@@ -690,8 +667,8 @@ describe("BranchFlowView", () => {
       openRepository();
       // 次のリリースに乗る分が無いので、いちばん新しい版の束が既定で開いている（#1711）
       expect(screen.getByText("issue-1456")).toBeTruthy();
-      // 畳んだ行の現在の版・「次のリリース」の本番稼働中（#4428）・束の見出しに出る
-      expect(screen.getAllByText("v3.17.0")).toHaveLength(3);
+      // 畳んだ行の現在の版と束の見出しに出る
+      expect(screen.getAllByText("v3.17.0")).toHaveLength(2);
       expect(screen.getByText("このバージョンに乗った変更 1件")).toBeTruthy();
       // 旧表示のピルはもう出さない
       expect(screen.queryByText("developへマージ済み")).toBeNull();
@@ -773,36 +750,6 @@ describe("BranchFlowView", () => {
       // 「次のリリース」カードには件数の2マスを出さない（#4830）
       expect(screen.queryByText("次のリリースで反映")).toBeNull();
       expect(screen.queryByText("反映待ち/実装中のPR")).toBeNull();
-      expect(screen.getByText("mainへ反映済み")).toBeTruthy();
-    });
-
-    it.each([
-      ["8.119.2", "v8.119.2"],
-      [null, "版を確認できません"],
-    ])("mainマージ後の本番反映中は、見出しに候補の版を出す（版=%s。#5788）", (version, expected) => {
-      renderFlow({
-        branchStatuses: [
-          branchStatus({
-            releaseRc: {
-              prNumber: 5781,
-              facts: {
-                sequence: 102,
-                phase: "deploying",
-                pendingRevision: null,
-                approval: null,
-                finalization: { status: "applied", failureReason: null, updatedAt: "2026-08-10T00:00:00Z", version },
-                productionStopLabel: null,
-                predecessor: null,
-                updatedAt: "2026-08-10T00:00:00Z",
-              },
-            },
-          }),
-        ],
-      });
-
-      openRepository();
-      const candidate = screen.getByTestId("next-release-candidate");
-      expect(candidate.textContent).toContain(`RC-102${expected}`);
     });
 
     it("既定は次のリリースの束だけを出し、リリース済みはアコーディオンで開く（#1586）", () => {
@@ -1296,266 +1243,9 @@ describe("BranchFlowView", () => {
     });
   });
 
-  describe("リリース起動ボタン", () => {
-    const unreleased = branchStatus({
-      developVsMain: { aheadBy: 3, behindBy: 0, sameContent: false, units: null },
-      hasReleaseWorkflow: true,
-    });
-
-    it("未リリースの変更があり、リリース用workflowを持つときだけ出す", async () => {
-      mockFetchWithMode("candidate", new Response(JSON.stringify({ ok: true }), { status: 200 }));
-      renderFlow({ branchStatuses: [unreleased] });
-      openRepository();
-      expect(await screen.findByText("本番公開を開始")).toBeTruthy();
-    });
-
-    // #2711。押せない状態でもボタンは残し、理由を添える（消すと「次のリリース（本番未反映）」
-    // の束から本番へ出す手段が画面のどこにも無くなる）
-    it("リリース用workflowが無ければ、無効のボタンと理由を出す（#1538・#2711）", () => {
-      renderFlow({
-        branchStatuses: [branchStatus({ developVsMain: { aheadBy: 3, behindBy: 0, sameContent: false, units: null } })],
-      });
-      openRepository();
-      expect(screen.getByText("リリースする").closest("button")?.disabled).toBe(true);
-      expect(screen.getByText("リリース用ワークフローがありません")).toBeTruthy();
-    });
-
-    // #2711のスクリーンショットの状態。レーンの束はPR一覧だけからも組み立てられるため、
-    // ブランチ状況が取れていなくても「次のリリース（本番未反映）」は出る
-    it("ブランチ状況を取得できていなければ、無効のボタンと理由を出す（#2711）", () => {
-      renderFlow({
-        pullRequests: [
-          makePullRequest({
-            number: 2700,
-            headRef: "issue-2700",
-            linkedIssueNumber: 2700,
-            state: "closed",
-            merged: true,
-            mergedAt: "2026-08-20T00:00:00Z",
-          }),
-          makeReleasePullRequest({
-            number: 1452,
-            title: "v3.17.0をmainへリリースする",
-            state: "closed",
-            merged: true,
-            mergedAt: "2026-08-01T00:00:00Z",
-          }),
-        ],
-        branchStatuses: [],
-      });
-      openRepository();
-      expect(screen.getByText("本番未反映")).toBeTruthy();
-      expect(screen.getByText("リリースする").closest("button")?.disabled).toBe(true);
-      expect(screen.getByText("ブランチ状況を取得できず")).toBeTruthy();
-    });
-
-    it("未リリースの変更が無ければ出さない", () => {
-      renderFlow({
-        branchStatuses: [
-          branchStatus({ developVsMain: { aheadBy: 0, behindBy: 0, sameContent: false, units: null }, hasReleaseWorkflow: true }),
-        ],
-      });
-      openRepository();
-      expect(screen.queryByText("リリースする")).toBeNull();
-    });
-
-    it("リリースPRが動いている間は出さない", () => {
-      renderFlow({
-        pullRequests: [
-          makeReleasePullRequest({
-            number: 183,
-            title: "v3.8.6をmainへリリースする",
-            state: "open",
-          }),
-        ],
-        branchStatuses: [unreleased],
-      });
-      openRepository();
-      expect(screen.queryByText("リリースする")).toBeNull();
-      // CIが終わっているリリースPRなので、表示は人のマージ待ちになる（#2038）
-      expect(screen.getAllByText("mainへマージ待ち").length).toBeGreaterThan(0);
-    });
-
-    it("押すと今回反映する内容をPR単位で確認ダイアログに出す（#4201）", async () => {
-      mockFetchWithMode("candidate", 
-        new Response(
-          JSON.stringify({
-            pullRequests: [
-              {
-                number: 1460,
-                title: "本番へ出したい変更",
-                issueNumber: 1456,
-                isVersionBump: false,
-                review: {
-                  reviewKind: "needs-check",
-                  reviewLabel: "要確認",
-                  riskKind: "hit",
-                  riskLabel: "該当あり",
-                  riskReasons: ["認証・認可に関わる変更"],
-                  confirmLabel: null,
-                  reviewedSha: null,
-                },
-                prHeadSha: "def5678",
-                reviewUnavailable: false,
-              },
-              {
-                number: 1461,
-                title: "本文を取れなかった変更",
-                issueNumber: null,
-                isVersionBump: false,
-                review: null,
-                prHeadSha: null,
-                reviewUnavailable: true,
-              },
-            ],
-            unknownCommits: [],
-            source: "develop",
-            headSha: "abc1234",
-            truncated: false,
-          }),
-          { status: 200 },
-        ),
-      );
-      renderFlow({ branchStatuses: [unreleased] });
-
-      openRepository();
-      fireEvent.click(await screen.findByText("本番公開を開始"));
-
-      expect(screen.getByText("本番公開を開始しますか？")).toBeTruthy();
-      expect(await screen.findByText("#1460 本番へ出したい変更")).toBeTruthy();
-      expect(screen.getByText(/今回反映する内容/)).toBeTruthy();
-      // 一覧は1PR1行に絞る（#5163）。関連Issue・機械的リスクの理由は出さない
-      expect(screen.queryByText("関連Issue #1456")).toBeNull();
-      // PRごとのレビュー判定（#4245）。取得できなかったPRは「記録なし」と区別して出す
-      expect(screen.getAllByText("要確認").length).toBeGreaterThan(0);
-      expect(screen.queryByText("・認証・認可に関わる変更")).toBeNull();
-      expect(screen.getByText("取得不可")).toBeTruthy();
-    });
-
-    it("反映内容の取得に失敗したときは0件とせず失敗を出す（#4201）", async () => {
-      mockFetchWithMode("candidate", 
-        new Response(JSON.stringify({ error: "github_api_error", message: "boom" }), { status: 502 }),
-      );
-      renderFlow({ branchStatuses: [unreleased] });
-
-      openRepository();
-      fireEvent.click(await screen.findByText("本番公開を開始"));
-
-      expect(await screen.findByText(/今回反映する内容を取得できませんでした/)).toBeTruthy();
-      expect(screen.queryByText(/未反映のPRはありません/)).toBeNull();
-    });
-
-    it("新方式に未対応のrepoは旧方式へ落とさず、押せずに更新手順を出す（#4623）", async () => {
-      const spy = mockFetchWithMode("legacy", new Response(JSON.stringify({ ok: true }), { status: 200 }));
-      renderFlow({ branchStatuses: [unreleased] });
-      openRepository();
-
-      const button = (await screen.findByText("本番公開を開始")).closest("button");
-      await waitFor(() => expect(screen.getByText("未対応")).toBeTruthy());
-      expect(button?.disabled).toBe(true);
-      expect(spy.mock.calls.some(([url]) => String(url) === "/api/repositories/release")).toBe(false);
-    });
-
-    it("起動に成功したら、バンプPRが現れるまで押せないままにする（#1548）", async () => {
-      mockFetchWithMode("candidate", 
-        new Response(JSON.stringify({ ok: true }), { status: 200 }),
-      );
-
-      renderFlow({ branchStatuses: [unreleased] });
-      openRepository();
-      fireEvent.click(await screen.findByText("本番公開を開始"));
-      fireEvent.click(screen.getByText("本番公開を開始する"));
-
-      await screen.findByText("リリース起動中…");
-      expect(screen.queryByText("本番公開を開始")).toBeNull();
-    });
-
-    it("起動に成功しても完了のポップアップは出さない（#1590）", async () => {
-      mockFetchWithMode("candidate", 
-        new Response(JSON.stringify({ ok: true }), { status: 200 }),
-      );
-
-      renderFlow({ branchStatuses: [unreleased] });
-      openRepository();
-      fireEvent.click(await screen.findByText("本番公開を開始"));
-      fireEvent.click(screen.getByText("本番公開を開始する"));
-
-      // 確認ダイアログは閉じ、「リリースを起動しました」のダイアログは現れない
-      await screen.findByText("リリース起動中…");
-      expect(screen.queryByText("リリースを起動しました")).toBeNull();
-      expect(screen.queryByText("本番公開を開始しますか？")).toBeNull();
-    });
-
-    describe("畳んだ1行の「リリース起動中」（#1955）", () => {
-      async function trigger() {
-        mockFetchWithMode("candidate", 
-          new Response(JSON.stringify({ ok: true }), { status: 200 }),
-        );
-        fireEvent.click(await screen.findByText("本番公開を開始"));
-        fireEvent.click(screen.getByText("本番公開を開始する"));
-        await screen.findByText("リリース起動中…");
-      }
-
-      it("起動すると、行を畳んでも「リリース起動中」が残る", async () => {
-        mockFetchWithMode("candidate", new Response(JSON.stringify({ ok: true }), { status: 200 }));
-        renderFlow({ branchStatuses: [unreleased] });
-        openRepository();
-        await trigger();
-
-        expect(screen.getByText("リリース起動中")).toBeTruthy();
-
-        // 畳んでも、押したことと進んでいることが行から分かる（開いた中身のボタンは消える）
-        fireEvent.click(screen.getByText(REPO_SHORT));
-        expect(screen.getByText("リリース起動中")).toBeTruthy();
-        expect(screen.queryByText("リリース起動中…")).toBeNull();
-      });
-
-      it("起動中も「未リリース ◯コミット」を出し続ける（#4897）", async () => {
-        mockFetchWithMode("candidate", new Response(JSON.stringify({ ok: true }), { status: 200 }));
-        renderFlow({ branchStatuses: [unreleased] });
-        openRepository();
-        expect(screen.getAllByLabelText("未リリース 3コミット").length).toBeGreaterThan(0);
-
-        await trigger();
-        expect(screen.getAllByLabelText("未リリース 3コミット").length).toBeGreaterThan(0);
-      });
-
-      it("押していなければ出さない", () => {
-        renderFlow({ branchStatuses: [unreleased] });
-        expect(screen.queryByText("リリース起動中")).toBeNull();
-      });
-
-      it("バンプPRが現れたら工程バッジへ引き継ぐ", () => {
-        // 起動の記録は端末に残ったまま、バンプPRが画面に現れた状態
-        window.localStorage.setItem(
-          `issue-deck:release-triggered-at:${REPO}`,
-          JSON.stringify(new Date().toISOString()),
-        );
-        renderFlow({
-          pullRequests: [
-            makePullRequest({
-              number: 1547,
-              title: "v3.21.0をリリースする",
-              headRef: "release/v3.21.0",
-              kind: "version-bump",
-              state: "open",
-              ciState: "pending",
-              ciChecks: RUNNING_CI_CHECKS,
-            }),
-          ],
-          branchStatuses: [unreleased],
-        });
-
-        expect(screen.getByText("版番号の更新のCI実行中")).toBeTruthy();
-        expect(screen.queryByText("リリース起動中")).toBeNull();
-      });
-    });
-  });
-
   describe("mainへのマージ（#1548）", () => {
     const unreleased = branchStatus({
       developVsMain: { aheadBy: 3, behindBy: 0, sameContent: false, units: null },
-      hasReleaseWorkflow: true,
     });
 
     it("openなリリースPRにはマージボタンを出す", () => {
@@ -1571,8 +1261,8 @@ describe("BranchFlowView", () => {
       });
 
       ensureRepositoryOpen();
-      // 主操作は「次のリリース」カードへ集約する（#4428）
-      expect(screen.getByText("本番公開へ進む")).toBeTruthy();
+      // 公開の対象外のリポジトリは、束の見出しから人がmainへマージする
+      expect(screen.getByText("マージする")).toBeTruthy();
     });
 
     it("openなリリースPRがあっても、畳んだ行に本番反映待ちの件数を出す（#4897・#5489）", () => {
@@ -1604,7 +1294,7 @@ describe("BranchFlowView", () => {
       });
 
       ensureRepositoryOpen();
-      fireEvent.click(screen.getByText("本番公開へ進む"));
+      fireEvent.click(screen.getByText("マージする"));
 
       expect(screen.getByText("このPRをマージしますか？")).toBeTruthy();
       expect(
@@ -1744,7 +1434,7 @@ describe("BranchFlowView", () => {
       expect(screen.queryByText("マージする")).toBeNull();
     });
 
-    it("リリースPRのマージボタンは「次のリリース」の1つだけ（見出し・行と二重に出さない）", () => {
+    it("リリースPRのマージボタンは1つだけ（見出し・行と二重に出さない）", () => {
       renderFlow({
         pullRequests: [
           makeReleasePullRequest({
@@ -1754,35 +1444,14 @@ describe("BranchFlowView", () => {
           }),
         ],
         branchStatuses: [
-          branchStatus({ developVsMain: { aheadBy: 3, behindBy: 0, sameContent: false, units: null }, hasReleaseWorkflow: true }),
+          branchStatus({ developVsMain: { aheadBy: 3, behindBy: 0, sameContent: false, units: null } }),
         ],
       });
 
       ensureRepositoryOpen();
-      expect(screen.getAllByText("本番公開へ進む")).toHaveLength(1);
-      expect(screen.queryByText("マージする")).toBeNull();
+      expect(screen.getAllByText("マージする")).toHaveLength(1);
     });
 
-    it("RCカード全体を押すと本番PRへ移動し、内側のボタンでは移動しない（#4721）", () => {
-      const open = vi.spyOn(window, "open").mockImplementation(() => null);
-      renderFlow({
-        pullRequests: [
-          makeReleasePullRequest({ number: 1550, title: "v3.22.0をmainへリリースする", state: "open" }),
-        ],
-        branchStatuses: [
-          branchStatus({ developVsMain: { aheadBy: 3, behindBy: 0, sameContent: false, units: null }, hasReleaseWorkflow: true }),
-        ],
-      });
-
-      ensureRepositoryOpen();
-      fireEvent.click(screen.getByText("本番公開へ進む"));
-      expect(open).not.toHaveBeenCalled();
-
-      fireEvent.click(screen.getByTestId("next-release-candidate"));
-      expect(open).toHaveBeenCalledTimes(1);
-      expect(String(open.mock.calls[0][0])).toContain("1550");
-      open.mockRestore();
-    });
   });
 
   describe("バージョンバンプPRの表示（#1548）", () => {
@@ -1805,7 +1474,6 @@ describe("BranchFlowView", () => {
 
     const unreleased = branchStatus({
       developVsMain: { aheadBy: 16, behindBy: 0, sameContent: false, units: null },
-      hasReleaseWorkflow: true,
     });
 
     it("作業レーンではなく束の見出しの中に出し、無関係なIssueを添えない", () => {
@@ -1918,7 +1586,7 @@ describe("BranchFlowView", () => {
     });
 
     it("新方式の公開が動いている間は、旧方式の工程を重ねず公開の進捗だけを出す（#5970）", () => {
-      publishFlowMock.hidesLegacy = true;
+      publishFlowMock.supported = true;
       publishFlowMock.view = { publication: runningPublication() };
       renderFlow({
         pullRequests: released,
@@ -2228,7 +1896,6 @@ describe("BranchFlowView", () => {
   describe("リリース中と押す番の見分け（#2038）", () => {
     const unreleased = branchStatus({
       developVsMain: { aheadBy: 3, behindBy: 0, sameContent: false, units: null },
-      hasReleaseWorkflow: true,
     });
 
     function renderRelease(ciState: PullRequestSummary["ciState"]) {
@@ -2866,7 +2533,7 @@ describe("BranchFlowView の自動更新（#1767）", () => {
   });
 
   it("自動更新中の取得でも更新アイコンを回す（isLoadingは立てない）", () => {
-    const { container } = renderFlow({ isRefreshing: true });
+    renderFlow({ isRefreshing: true });
 
     // 更新ボタンは押せるまま（自動更新のたびに無効化しない）
     const refreshButton = screen.getByRole("button", { name: "再読み込み" });
@@ -2978,7 +2645,6 @@ describe("Xcodeで実機へ反映するリポジトリ（#3468）", () => {
       branchStatuses: [
         branchStatus({
           repositoryFullName: IOS,
-          hasReleaseWorkflow: true,
           developVsMain: { aheadBy: 2, behindBy: 0, sameContent: false, units: null },
           mainHead: { oid: "3f2a1c9aaaa", committedAt: "2026-09-23T12:14:00Z" },
           developHeadOid: "a81b0e2bbbb",
@@ -3070,7 +2736,7 @@ describe("ブランチ画面の情報配置 (#4683)", () => {
     expect(screen.getByText("取得状況を確認")).toBeTruthy();
     expect(screen.queryByText("公開する変更を見る")).toBeNull();
     openRepository();
-    expect(screen.getByText("公開する変更を取得できませんでした")).toBeTruthy();
+    expect(screen.getByText("作業とリリースの状況を取得できませんでした。「更新」で取り直してください。")).toBeTruthy();
   });
 });
 

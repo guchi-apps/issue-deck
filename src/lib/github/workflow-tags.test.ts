@@ -509,7 +509,7 @@ describe("collectWorkflowTags", () => {
         entries: {
           "guchi-apps/car-care": [
             blob("claude-issue-dispatch.yml"),
-            blob("release-develop-to-main.yml", CALLER),
+            blob("deploy.yml"),
             // 版上げcallerは参照タグがv57以上のリポジトリにだけ挙がる（#5945）
             blob("claude-ci-fix.yml", CALLER.replace(/workflows\/v\d+/g, "workflows/v57")),
           ],
@@ -523,7 +523,8 @@ describe("collectWorkflowTags", () => {
       "claude-conflict-resolve.yml",
       "claude-pr-repair.yml",
       "claude-review-develop.yml",
-      // 旧方式のリリースcallerがあるので、新方式の版上げも不足に挙がる（#5919）
+      "deploy-retry.yml",
+      // 本番デプロイがあるので、公開の版上げも不足に挙がる（#5919）
       "release-flow-version.yml",
     ]);
   });

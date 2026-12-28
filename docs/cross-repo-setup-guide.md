@@ -1,5 +1,9 @@
 # 他リポジトリへのマルチエージェント運用 導入ガイド
 
+> **旧方式のリリースは廃止した（#6536）。** 以下に残る`release-develop-to-main.yml`・`reusable-release-develop-to-main.yml`
+> の記述は過去の経緯と、まだ旧callerが残る配布先の説明。新しく置くのは版上げの`release-flow-version.yml`だけで、
+> 公開はissue-deckの「公開する」で行う（[multi-agent/release.md](multi-agent/release.md)「公開フロー」）。
+
 issue #723 に対応する実務向けガイド。issue-deckの「Issueごとの複数Claude Codeエージェント運用」
 （`@claude`コメント起点の計画〜実装〜PR作成〜レビュー〜マージまでの無人実行）を、他リポジトリで
 実際に導入する担当者（人間・別のClaude Codeエージェントいずれも想定）がそのまま作業できる粒度で

@@ -77,7 +77,7 @@ describe("配置先がCloudflare Workersの立ち上げ（#6155）", () => {
         ".github/workflows/ci.yml",
         ".github/workflows/deploy.yml",
         ".github/workflows/preview.yml",
-        ".github/workflows/release-develop-to-main.yml",
+        ".github/workflows/release-flow-version.yml",
         "scripts/version-changelog.mjs",
         "wrangler.jsonc",
       ]),

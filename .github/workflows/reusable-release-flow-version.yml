@@ -197,7 +197,7 @@ jobs:
 
           git config user.name "Claude Code"
           git config user.email "claude-code@example.com"
-          # 旧方式（reusable-release-develop-to-main.yml）と同じ契約。npm versionを使うのは"version"
+          # npm versionを使うのは"version"
           # lifecycleスクリプト（iOSの版番号・更新履歴の反映）を起動するため。依存はインストールしない
           export NEW_VERSION BUMP_KIND RELEASE_CHANGELOG RELEASE_USAGE
           if [ -n "$BUMP_COMMAND" ]; then

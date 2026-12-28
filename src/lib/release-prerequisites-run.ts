@@ -3,34 +3,11 @@ import { evaluateReleasePrerequisites, type PlanForRelease, type ReleasePrerequi
 import { refKey, type PlanSnapshot } from "@/lib/execution-plan/types";
 import { defaultDeps, observeRef, type Deps } from "@/lib/parent-run/run";
 import type { RefObservation } from "@/lib/parent-run/decide";
-import { findCandidateIdByPullRequest } from "@/lib/release-rc-run";
 
 /**
- * 候補の公開前に終わっていないpre-releaseの前提を集める（#4523。IOを持つ側）。判定は`release-link.ts`の純関数。
- *
- * 候補は新方式（`release-rc/<番号>`）の`ReleaseCandidate`から引く。**旧方式（`release-main/*`）は
- * 候補の機能を引けないため前提を返さない**（従来どおり検証ゲートだけで進む）。
+ * 公開前に終わっていないpre-releaseの前提を集める（#4523。IOを持つ側）。判定は`release-link.ts`の純関数。
  * 取得に失敗した参照は`observeRef`が`error`として残し、判定は成立とせず「取得失敗」で止める。
  */
-
-function numbersOf(value: unknown): number[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((v) => {
-    const n = (v as { number?: unknown } | null)?.number;
-    return typeof n === "number" && Number.isInteger(n) ? [n] : [];
-  });
-}
-
-export async function loadCandidatePrNumbers(repositoryFullName: string, prNumber: number): Promise<number[] | null> {
-  const candidateId = await findCandidateIdByPullRequest(repositoryFullName, prNumber);
-  if (!candidateId) return null;
-  const row = await db.releaseCandidate.findUnique({
-    where: { id: candidateId },
-    select: { frozenPrs: true, approvedExtraPrs: true, revisions: { where: { status: "applied" }, select: { importedPrs: true } } },
-  });
-  if (!row) return null;
-  return [...new Set([...numbersOf(row.frozenPrs), ...numbersOf(row.approvedExtraPrs), ...row.revisions.flatMap((r) => numbersOf(r.importedPrs))])];
-}
 
 /** pre-release区分の子を持つ計画だけを集める。実行が結びついた版（無ければ最新の版）を使う */
 async function loadPlansWithPreRelease(): Promise<PlanForRelease[]> {
@@ -52,17 +29,7 @@ async function loadPlansWithPreRelease(): Promise<PlanForRelease[]> {
   return result;
 }
 
-export async function loadReleasePrerequisiteBlockers(
-  repositoryFullName: string,
-  candidatePrNumber: number,
-  deps: Deps = defaultDeps,
-): Promise<ReleasePrerequisiteBlocker[]> {
-  const prNumbers = await loadCandidatePrNumbers(repositoryFullName, candidatePrNumber);
-  if (!prNumbers) return [];
-  return loadPrerequisiteBlockersForPrNumbers(repositoryFullName, prNumbers, deps);
-}
-
-/** 公開に含むPR番号が分かっている場合の判定。候補の記録を持たない新方式の公開フロー（#5713）が使う */
+/** 公開に含むPR番号から判定する（公開フロー・#5713が使う） */
 export async function loadPrerequisiteBlockersForPrNumbers(
   repositoryFullName: string,
   prNumbers: number[],

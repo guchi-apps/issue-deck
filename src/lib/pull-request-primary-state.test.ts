@@ -1,14 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { AI_REVIEW_NONE } from "@/lib/github/check-rollup";
-import {
-  derivePrimaryState,
-  describeReleaseCandidate,
-  releaseVersionFromRef,
-} from "@/lib/pull-request-primary-state";
+import { derivePrimaryState } from "@/lib/pull-request-primary-state";
 import { deriveAutoMergeOutlook } from "@/lib/pull-request-auto-merge-outlook";
 import { mergeWarnings } from "@/lib/pull-request-list";
-import { buildReleaseCheckCells } from "@/lib/release-candidate-checks";
 import type { PullRequestSummary } from "@/types/pull-request";
 
 const SHA = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b";
@@ -156,29 +151,6 @@ describe("derivePrimaryState", () => {
     expect(state.needsAction).toBe(true);
   });
 
-  it("リリース候補の有無は通常PRの代表状態に影響しない", () => {
-    const none = buildReleaseCheckCells({ source: { status: "loaded", candidates: [] }, pullRequestNumber: 1, nowMs: 0 });
-    expect(describeReleaseCandidate(none)).toEqual({ status: "none" });
-    expect(derivePrimaryState(pr()).kind).toBe("mergeable");
-  });
-});
-
-describe("describeReleaseCandidate", () => {
-  it("取得中・取得不可・候補なし・候補ありを区別する", () => {
-    expect(
-      describeReleaseCandidate(buildReleaseCheckCells({ source: { status: "loading" }, pullRequestNumber: 1, nowMs: 0 })),
-    ).toEqual({ status: "loading" });
-    expect(
-      describeReleaseCandidate(
-        buildReleaseCheckCells({ source: { status: "error", message: "x" }, pullRequestNumber: 1, nowMs: 0 }),
-      ),
-    ).toEqual({ status: "error" });
-  });
-
-  it("版をブランチ名から取り出す", () => {
-    expect(releaseVersionFromRef("release-main/v8.54.0")).toBe("v8.54.0");
-    expect(releaseVersionFromRef("issue-1")).toBeNull();
-  });
 });
 
 describe("レビュー未実施（#5212）", () => {
