@@ -838,7 +838,7 @@ function ManualStepVerifiedNotice({
  * 実機のファイル変更を、管理リポジトリのIssueへ切り出す入口（#2021）。
  *
  * VPS・サブPCの設定ファイルは`guchi-apps/vps`・`guchi-apps/subpc`で管理されており、
- * `develop`へのマージと`develop`→`main`のリリースを経て実機へ自動で反映される。
+ * `main`向けのPRをマージすると実機へ自動で反映される。
  * **手で書き換えるとGitに残らずドリフトになる**ため、当たっている手順があるときだけ、
  * 切り出す導線をここに出す。
  *
@@ -865,7 +865,7 @@ function InfraConfigNotice({
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
         {"実機のファイルを書き換える手順があります。これらはGitで管理されていて、" +
-          "developへマージしたうえでdevelop→mainのリリースをマージすると、実機へ自動で反映されます。"}
+          "main向けのPRをマージすると、実機へ自動で反映されます。"}
       </p>
       <ul className="mt-2 space-y-2">
         {targets.map((target) => (

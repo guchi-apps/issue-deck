@@ -4,8 +4,7 @@ import { GITHUB_API, githubFetch } from "@/lib/github/request";
 /**
  * ワークフローファイル名を指定して`workflow_dispatch`を起動する（#1293）。
  *
- * `release-api.ts`の`dispatchReleaseWorkflow`はリリース専用でrefも入力も固定だが、
- * こちらは自動修復のように「どのワークフローへ何を渡すか」が対象PRで変わる用途に使う。
+ * 自動修復のように「どのワークフローへ何を渡すか」が対象PRで変わる用途に使う。
  *
  * **起動できるのは、そのワークフローがデフォルトブランチに載っている場合だけ。**
  * GitHubは`workflow_dispatch`の受け口をデフォルトブランチのワークフロー定義から解決する

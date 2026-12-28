@@ -168,7 +168,7 @@ const RELEASE_CANDIDATE_TITLE = /^リリース候補 RC-\d+$/;
  */
 const PUBLISH_TITLE = /^(?:リリース|本番の修正): release\/\d+$/;
 
-/** 本番デプロイの失敗から作る復旧PR（`deploy-recovery-api.ts`。`本番デプロイを復旧する（#12, #13）`） */
+/** 本番デプロイの失敗から作る復旧PR（旧本番復旧系列。#6536で廃止。`本番デプロイを復旧する（#12, #13）`） */
 const DEPLOY_RECOVERY_TITLE = /^本番デプロイを復旧する（#\d+(?:, #\d+)*）$/;
 
 /**

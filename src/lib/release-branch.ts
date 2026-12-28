@@ -9,7 +9,7 @@
  * 依存の無い小さなモジュールにしてあるのは、画面・巡回・純関数のどこからでも同じ判定を読めるようにするため。
  */
 
-/** 本番復旧PR（`deploy-recovery/*`→`main`）のheadブランチの接頭辞。`deploy-recovery-api.ts`が作る名前と共用する（#4542） */
+/** 本番復旧PR（`deploy-recovery/*`→`main`）のheadブランチの接頭辞。旧本番復旧系列（#6536で廃止）が作った名前で、履歴の判別に残す（#4542） */
 export const DEPLOY_RECOVERY_BRANCH_PREFIX = "deploy-recovery/";
 
 /** 本番復旧PRのheadか */

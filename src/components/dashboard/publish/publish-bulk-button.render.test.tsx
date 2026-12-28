@@ -7,8 +7,6 @@ import type { BranchFlowRepository } from "@/types/branch-flow";
 
 // 行ごとの公開の状態と未公開件数をテストから差し替える
 const statuses = new Map<string, string>();
-// 旧方式のまま（新方式へ切り替えていない）リポジトリ
-const legacy = new Set<string>();
 const startPublications = vi.fn(async (targets: { repositoryFullName: string }[]) => {
   void targets;
   return [];
@@ -17,8 +15,7 @@ const startPublications = vi.fn(async (targets: { repositoryFullName: string }[]
 vi.mock("@/hooks/use-publish-flow", () => ({
   usePublishFlow: (name: string) => {
     const status = statuses.get(name);
-    if (legacy.has(name)) return { hidesLegacy: false, loadState: "ready", view: { enabled: false, publication: null } };
-    return { hidesLegacy: true, loadState: "ready", view: { publication: status ? { status } : null } };
+    return { loadState: "ready", view: { publication: status ? { status } : null } };
   },
   startPublications: (targets: { repositoryFullName: string }[]) => startPublications(targets),
 }));
@@ -33,7 +30,6 @@ vi.mock("@/lib/publish-flow/pending", () => ({
 afterEach(() => {
   cleanup();
   statuses.clear();
-  legacy.clear();
   startPublications.mockClear();
   vi.restoreAllMocks();
 });

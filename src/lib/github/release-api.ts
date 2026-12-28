@@ -409,8 +409,8 @@ export async function fetchRecentClosedPullRequestsForBase(
 }
 
 /**
- * ブランチを作る（#4641。mainの先端から切る同期PRのhead）。書き方は本番復旧PRのブランチ作成
- * （`deploy-recovery-api.ts`）に揃える。**同名のブランチが既にあれば作らず`exists`を返す**（巡回の重複で増やさない）
+ * ブランチを作る（#4641。mainの先端から切る同期PRのhead）。
+ * **同名のブランチが既にあれば作らず`exists`を返す**（巡回の重複で増やさない）
  */
 export async function createBranchRef(owner: string, repo: string, branch: string, sha: string, token: string): Promise<"created" | "exists"> {
   const url = `${GITHUB_API}/repos/${owner}/${repo}/git/refs`;

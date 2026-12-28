@@ -1575,6 +1575,16 @@ jobs:
               done
             fi
           fi
+          # 自動マージの予約失敗の印がある間に別の保留が重なると、ラベルは付いたままで`labeled`イベントが
+          # 増えない。後の実行が「予約失敗で付けた確認待ち」と取り違えて外さないよう、後から保留した印を残す
+          if [ -n "$ISSUE_NUMBER" ]; then
+            FAILED_MARKS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+              --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-auto-merge-failed pr=")) | .id' || true)"
+            if [ -n "$FAILED_MARKS" ]; then
+              gh issue comment "$ISSUE_NUMBER" --body "PR #${PR_NUMBER} の確認待ちは、自動マージの予約失敗とは別の理由でも必要です。自動では外れません。"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n<!-- issue-deck-merge-hold-after-failure -->' \
+                || echo "::warning::保留の印を投稿できませんでした"
+            fi
+          fi
           # 対応Issueを持たないPRは、理由をPRへ書く(#4952)。同じHEADで既に書いていれば重ねない
           if [ -z "$ISSUE_NUMBER" ]; then
             NO_ISSUE_MARKER="<!-- issue-deck-no-issue-merge-hold sha=${HEAD_SHA} -->"
@@ -1871,6 +1881,8 @@ jobs:
       #   新しく付けたときだけ残す。先に別の理由で付いていたものには残らない)
       # - 最後に00.check-userを付けたのがgithub-actions[bot]で、印より後に付け直されていない
       # - 理由ラベルが01.check-mergeだけ(後から別の理由で止まると、理由ラベルが替わる)
+      # - 印より後に、このワークフローが別の保留をしていない(ラベルが付いたままの保留は`labeled`が増えないため、
+      #   保留側が`issue-deck-merge-hold-after-failure`の印を残す)
       # - 今のHEADのCIが成功している(wait-for-ciはCIの失敗でも先へ進むため、ここで確かめる)
       #
       # 外せなくても確認待ちが残るだけなので、ジョブは落とさない
@@ -1911,6 +1923,13 @@ jobs:
             | tail -n 1)"
           if [ "$LABELED_BY" != "github-actions[bot]" ] || [ -z "$MARKED_AT" ] || [[ "$MARKED_AT" < "$LABELED_AT" ]]; then
             echo "自動マージの予約失敗で付いたものと確かめられないため、00.check-userを残します。"
+            exit 0
+          fi
+          HELD_AT="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-merge-hold-after-failure -->")) | .created_at' \
+            | tail -n 1)"
+          if [ -n "$HELD_AT" ] && [[ "$MARKED_AT" < "$HELD_AT" ]]; then
+            echo "予約失敗の後に別の保留があるため、00.check-userを残します。"
             exit 0
           fi
 
