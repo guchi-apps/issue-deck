@@ -11,7 +11,10 @@ import { GithubApiError } from "@/lib/github/issues-api";
 import { describeMergeFailure, MERGE_REJECTION_STATUSES, requiredCheckNameOf } from "@/lib/github/merge-failure";
 import { fetchMergeFailureCheck } from "@/lib/github/merge-failure-check";
 import { previewModeGuard } from "@/lib/preview-mode";
+import { supportsPublishFlow } from "@/lib/publish-flow/branch";
 import { isActivePublicationPullRequest } from "@/lib/publish-flow/flow-setting";
+import { isRcReleaseCandidateHeadRef } from "@/lib/release-branch";
+import { RELEASE_BRANCH_PREFIX } from "@/lib/pull-request-list";
 
 async function findRepository(userId: string, owner: string, repo: string) {
   return db.repository.findFirst({
@@ -58,6 +61,18 @@ async function handlePOST(request: NextRequest) {
     if (pr.base?.ref === "main" && (await isActivePublicationPullRequest(`${owner}/${repo}`, Number(number)))) {
       return NextResponse.json(
         { error: "publish_flow_managed", message: "「公開する」で進行中のPRです。公開の画面で進行状況を確認してください" },
+        { status: 409 },
+      );
+    }
+    // 旧方式のリリースPR（`release-rc/*`・`release-main/v*`）は、検証ゲートを持つ旧経路が無くなったため
+    // 通常のPRとして手動マージさせない。公開は画面の「公開する」から新しく始める（#6536）
+    if (
+      pr.base?.ref === "main" &&
+      supportsPublishFlow(`${owner}/${repo}`) &&
+      (isRcReleaseCandidateHeadRef(pr.head.ref ?? "") || (pr.head.ref ?? "").startsWith(RELEASE_BRANCH_PREFIX))
+    ) {
+      return NextResponse.json(
+        { error: "legacy_release_pr", message: "旧方式のリリースPRはマージできません。PRを閉じて、公開の画面の「公開する」から公開してください" },
         { status: 409 },
       );
     }

@@ -7,7 +7,7 @@ const fetchPullRequest = vi.fn();
 const mergePullRequest = vi.fn();
 
 vi.mock("@/lib/auth-user", () => ({ requireUserId: (...a: unknown[]) => requireUserId(...a) }));
-vi.mock("@/lib/db", () => ({ db: { repository: { findFirst: (...a: unknown[]) => findFirst(...a) } } }));
+vi.mock("@/lib/db", () => ({ db: { repository: { findFirst: (...a: unknown[]) => findFirst(...a) }, publication: { findFirst: async () => null } } }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: (...a: unknown[]) => getInstallationToken(...a) }));
 vi.mock("@/lib/github/actions-api", () => ({
   fetchPullRequest: (...a: unknown[]) => fetchPullRequest(...a),
@@ -55,6 +55,20 @@ describe("POST /api/issues/pull-request-merge でGitHubにマージを拒まれ�
     });
     expect(json.failure.next).toContain("Auto-merge");
     expect(fetchMergeFailureCheck).toHaveBeenCalledWith("o", "r", "h1", "issue-deck/ios-precheck", "t");
+  });
+
+  it("旧方式のリリースPR（release-rc/*・release-main/v*→main）は409で拒み、マージしない（#6536）", async () => {
+    for (const ref of ["release-rc/12", "release-main/v1.2.3"]) {
+      fetchPullRequest.mockResolvedValue({ ...developPr, head: { sha: "h1", ref }, base: { sha: "b", ref: "main" } });
+      const req = new Request("http://localhost/api/issues/pull-request-merge", {
+        method: "POST",
+        body: JSON.stringify({ owner: "guchi-apps", repo: "r", number: 7 }),
+      }) as never;
+      const res = await POST(req);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: "legacy_release_pr" });
+    }
+    expect(mergePullRequest).not.toHaveBeenCalled();
   });
 
   it("401・5xxは従来どおりgithub_api_errorの502で返す", async () => {
