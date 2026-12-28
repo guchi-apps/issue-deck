@@ -2,15 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { ReleaseOpsAssessment, ReleaseOpsHostFact } from "./release-review-ops-evidence";
 import {
-  applyReviewDecisionsToStage,
   decideOpsReevaluation,
   decideReviewReevaluation,
-  describeReviewEvidenceStage,
-  describeReviewStageLabel,
   reviewDependsOnEvidence,
   reviewDependsOnHost,
   type ReviewReevaluationInput,
-  type ReviewStageInput,
 } from "./release-review-reevaluation";
 
 const t = (hhmm: string) => new Date(`2026-10-16T${hhmm}:00+09:00`);
@@ -200,160 +196,6 @@ describe("decideReviewReevaluation", () => {
   });
 });
 
-function review(overrides: Partial<ReviewStageInput> = {}): ReviewStageInput {
-  return {
-    state: "needs_check",
-    updatedAt: t("05:24").toISOString(),
-    findingsCount: 0,
-    checks: [{ status: "confirmed" }, { status: "unconfirmed", evidence: "検証ランナーのテスト・型検査・ビルドはrunning" }],
-    openFiles: 0,
-    unverifiedScope: "確認項目1件が未確認です（テスト）",
-    reason: null,
-    summary: null,
-    autoReevaluation: null,
-    executionFailed: false,
-    ...overrides,
-  };
-}
-
-describe("describeReviewEvidenceStage", () => {
-  it("統合検証の完了まで開始を待たせている間は「統合検証の完了待ち」（#4763）", () => {
-    const awaiting = review({ state: "waiting", checks: null, unverifiedScope: null, awaitingIntegration: true });
-    const stage = describeReviewEvidenceStage(awaiting, { state: "running", updatedAt: null });
-    expect(stage).toEqual({ kind: "awaiting_integration" });
-    expect(describeReviewStageLabel(stage)).toBe("統合検証の完了待ち");
-    // 統合検証が終わった後は、開始されるまで「全体レビュー中」（完了待ちとは出さない）
-    expect(describeReviewEvidenceStage(awaiting, { state: "passed", updatedAt: t("05:25").toISOString() }).kind).toBe(
-      "reviewing",
-    );
-    // 印の無い待機中は従来どおり
-    expect(
-      describeReviewEvidenceStage(review({ state: "waiting", checks: null, unverifiedScope: null }), {
-        state: "running",
-        updatedAt: null,
-      }).kind,
-    ).toBe("reviewing");
-  });
-
-  it("コード確認が先に終わったら「コード確認済み・統合検証待ち」（最終確認は未完了）", () => {
-    const stage = describeReviewEvidenceStage(review(), { state: "running", updatedAt: t("05:20").toISOString() });
-    expect(stage).toEqual({ kind: "integration_waiting" });
-    expect(describeReviewStageLabel(stage)).toBe("コード確認済み・統合検証待ち");
-  });
-
-  it("統合検証が完了し、再評価がまだ積まれていない間も「検証結果を確認中」（統合検証中とは出さない）", () => {
-    const stage = describeReviewEvidenceStage(review(), { state: "passed", updatedAt: t("05:25").toISOString() });
-    expect(stage.kind).toBe("reevaluating");
-  });
-
-  it("自動再評価の実行中は「検証結果を確認中」", () => {
-    const marker = { integrationAt: t("05:25").toISOString(), requestedAt: t("05:25").toISOString() };
-    const stage = describeReviewEvidenceStage(review({ state: "running", autoReevaluation: marker }), {
-      state: "passed",
-      updatedAt: t("05:25").toISOString(),
-    });
-    expect(stage.kind).toBe("reevaluating");
-  });
-
-  it("再評価で全部確認できたら完了", () => {
-    const stage = describeReviewEvidenceStage(
-      review({ state: "passed", checks: [{ status: "confirmed" }], unverifiedScope: null, updatedAt: t("05:28").toISOString() }),
-      { state: "passed", updatedAt: t("05:25").toISOString() },
-    );
-    expect(stage.kind).toBe("complete");
-  });
-
-  it("再評価後も残る項目は「自動再評価済み・対応／判断が必要」と内訳を区別して出す", () => {
-    const marker = { integrationAt: t("05:25").toISOString(), requestedAt: t("05:25").toISOString() };
-    const stage = describeReviewEvidenceStage(
-      review({
-        findingsCount: 1,
-        updatedAt: t("05:28").toISOString(),
-        autoReevaluation: marker,
-        checks: [{ status: "unconfirmed", evidence: "DeskMiniの常駐プログラムを更新・再起動する必要があります" }],
-        openFiles: 2,
-      }),
-      { state: "passed", updatedAt: t("05:25").toISOString() },
-    );
-    expect(stage).toEqual({
-      kind: "needs_check",
-      autoReevaluated: true,
-      items: ["findings", "ops", "review_unconfirmed", "code_unread"],
-    });
-    expect(describeReviewStageLabel(stage)).toBe("自動再評価済み・対応／判断が必要");
-  });
-
-  it("他リポジトリが理由の未確認は、その項目を汎用の未確認に数えず別の内訳で出す（#5378）", () => {
-    const stage = describeReviewEvidenceStage(
-      review({
-        checks: [{ id: "pr_interaction", status: "unconfirmed", evidence: "利用側のコードが資料に無い" }],
-        unverifiedScope: "AIDEの利用側",
-        crossRepoUnverified: [{ checkId: "pr_interaction" }],
-      }),
-      { state: "passed", updatedAt: null },
-    );
-    expect(stage).toEqual({ kind: "needs_check", autoReevaluated: false, items: ["cross_repo"] });
-    // 別の項目の未確認が残れば、そちらも出す
-    const mixed = describeReviewEvidenceStage(
-      review({
-        checks: [
-          { id: "pr_interaction", status: "unconfirmed", evidence: "利用側のコードが資料に無い" },
-          { id: "config_migration", status: "unconfirmed", evidence: "移行手順の記載を読み切れませんでした" },
-        ],
-        unverifiedScope: null,
-        crossRepoUnverified: [{ checkId: "pr_interaction" }],
-      }),
-      { state: "passed", updatedAt: null },
-    );
-    expect(mixed).toMatchObject({ items: ["check_unconfirmed", "cross_repo"] });
-  });
-
-  it("証跡に依存しない未確認は、統合検証を待たせず別の内訳として出す（#4767）", () => {
-    const stage = describeReviewEvidenceStage(
-      review({ checks: [{ status: "unconfirmed", evidence: "移行手順の記載を読み切れませんでした" }], unverifiedScope: null }),
-      { state: "running", updatedAt: null },
-    );
-    expect(stage).toEqual({ kind: "needs_check", autoReevaluated: false, items: ["check_unconfirmed"] });
-  });
-
-  it("統合検証の失敗はその結果の確認として出し、合格にしない", () => {
-    const marker = { integrationAt: t("05:25").toISOString(), requestedAt: t("05:25").toISOString() };
-    const stage = describeReviewEvidenceStage(review({ updatedAt: t("05:28").toISOString(), autoReevaluation: marker }), {
-      state: "failed",
-      updatedAt: t("05:25").toISOString(),
-    });
-    expect(stage).toMatchObject({ kind: "needs_check", items: ["evidence_failed"] });
-  });
-
-  it("指摘が別にあるときは、統合検証待ちでも要確認を優先する（待てば進むとは見せない）", () => {
-    const stage = describeReviewEvidenceStage(review({ findingsCount: 2 }), { state: "running", updatedAt: null });
-    expect(stage).toMatchObject({ kind: "needs_check", items: ["findings", "evidence_waiting"] });
-  });
-
-  it("実行失敗は失敗、未実施は段階なし", () => {
-    expect(
-      describeReviewEvidenceStage(review({ state: "failed", executionFailed: true }), { state: "passed", updatedAt: null }).kind,
-    ).toBe("failed");
-    expect(describeReviewEvidenceStage(review({ state: "not_run" }), { state: "passed", updatedAt: null }).kind).toBe("none");
-  });
-});
-
-describe("applyReviewDecisionsToStage（#4814）", () => {
-  const stage = { kind: "needs_check" as const, autoReevaluated: true, items: ["findings" as const] };
-  it("残件が止める指摘だけで全件判断済みなら、判断済みの段階にする", () => {
-    const applied = applyReviewDecisionsToStage(stage, { cleared: true });
-    expect(applied).toEqual({ ...stage, cleared: true });
-    expect(describeReviewStageLabel(applied!)).toBe("判断済み（公開後対応）");
-  });
-  it("未判断・他の残件があるときは変えない", () => {
-    expect(applyReviewDecisionsToStage(stage, { cleared: false })).toBe(stage);
-    expect(applyReviewDecisionsToStage(stage, null)).toBe(stage);
-    const withOps = { ...stage, items: ["findings" as const, "ops" as const] };
-    expect(applyReviewDecisionsToStage(withOps, { cleared: true })).toBe(withOps);
-    expect(applyReviewDecisionsToStage({ kind: "complete" }, { cleared: true })).toEqual({ kind: "complete" });
-  });
-});
-
 describe("decideOpsReevaluation（#5111）", () => {
   const updated = { status: "updated" } as ReleaseOpsAssessment;
   const host = (name: string, startedCommit: string, over: Partial<ReleaseOpsHostFact> = {}): ReleaseOpsHostFact => ({
@@ -411,31 +253,5 @@ describe("decideOpsReevaluation（#5111）", () => {
       action: "none",
       reason: "execution_failed",
     });
-  });
-});
-
-describe("pollerの更新を契機にした段階（#5111）", () => {
-  const marker = { hostFact: "subpc@c2", requestedAt: t("06:00").toISOString() };
-  it("積んだ後は「poller更新を受けて再評価中」", () => {
-    const stage = describeReviewEvidenceStage(
-      review({ state: "waiting", checks: null, unverifiedScope: null, opsReevaluation: marker }),
-      { state: "passed", updatedAt: t("05:25").toISOString() },
-    );
-    expect(stage).toEqual({ kind: "reevaluating", trigger: "ops" });
-    expect(describeReviewStageLabel(stage)).toBe("常駐プログラム更新を受けて再評価中");
-  });
-
-  it("同じ事実で出た結果は「自動再評価済み」として残る項目を出す", () => {
-    const stage = describeReviewEvidenceStage(
-      review({
-        state: "needs_check",
-        checks: [{ status: "unconfirmed", evidence: "src/a.tsを読み切れていない" }],
-        unverifiedScope: null,
-        opsReevaluation: marker,
-        hostFacts: { host: "subpc", startedCommit: "c2" },
-      }),
-      { state: "passed", updatedAt: t("05:25").toISOString() },
-    );
-    expect(stage).toMatchObject({ kind: "needs_check", autoReevaluated: true });
   });
 });

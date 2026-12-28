@@ -13,6 +13,8 @@
  * **リポジトリ名の固定リストで持つ。** `Repository`に種別の列は無く、近い列の
  * `hasClaudeWorkflow`（無人実行の有無）で絞ると`question`のような別の理由で入れていない
  * ものまで外れる。同じ枠のリポジトリを増やしたらここへも足す。
+ *
+ * フリート運用の「初回設定が必要」（`needsInitialSetup`。#6578）もこの一覧を使って対象外にする。
  */
 export const CODE_REVIEW_EXCLUDED_REPOSITORIES: readonly string[] = [
   "guchi-apps/docs",

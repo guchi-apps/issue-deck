@@ -1,7 +1,5 @@
 import type { AgentId } from "@/lib/agents/registry";
 import type { MergeCheckReasons } from "@/lib/merge-check-reasons";
-import type { ReviewEvidenceStage } from "@/lib/release-review-reevaluation";
-import type { ReleaseCandidateFix } from "@/lib/release-fix-series";
 import type { CheckUserReason } from "@/lib/github/approval-labels";
 import type { MergeJudgement, RollupCiCheck } from "@/lib/github/check-rollup";
 import type { IosPrecheckSummary } from "@/lib/github/ios-precheck";
@@ -39,127 +37,6 @@ export type PullRequestKind =
  * closedが載る（#1312）。そのため`state`・`merged`を持ち、
  * 詳細（`/api/pull-requests/detail`）も同じ形をあわせて返す。
  */
-/** 一覧に出す検証1区分の状態（`viewReleaseVerifications`の状態を一覧向けに畳んだもの） */
-export type PullRequestReleaseCheckState =
-  | "passed"
-  | "running"
-  | "needs_check"
-  | "failed"
-  | "not_run"
-  | "invalidated"
-  | "not_applicable";
-
-export type PullRequestReleaseChecks = {
-  aiReview: PullRequestReleaseCheckState;
-  integration: PullRequestReleaseCheckState;
-  /**
-   * 検証結果を通常マージの必須条件にしているか（#4365の台帳）。省略時は強制ありとして扱う。
-   * PR一覧の2枠は強制しているリポジトリだけに出す（#4349）。見出しの状態（#4390）は強制の有無にかかわらず使う
-   */
-  enforced?: boolean;
-  /**
-   * `running`のうち、実行側が実際に動き出している区分（#4390）。`false`は順番待ち（待機中）。
-   * `mac`は統合検証ジョブが今iOS検証の工程にいる
-   */
-  started?: { aiReview: boolean; integration: boolean; mac: boolean };
-  /** 統合検証の設定不足の理由（#4365）。`integration`が`failed`ならこれが原因。対象外とは混同しない */
-  integrationSetupGap?: string | null;
-  /**
-   * 現在の先端に対して、再検証が自動で走る見込みがある区分（#4862）。`invalidated`のとき、これがtrueなら
-   * 「再検証が必要」でなく進行中として出す。省略・falseは見込みなし
-   */
-  rerun?: { aiReview: boolean; integration: boolean };
-  /** 検証の記録を読めなかった。状態は推測せず、マージ待ちにもしない（#4390） */
-  unavailable?: boolean;
-  /**
-   * 統合検証の証跡から見た全体レビューの共通の段階（#4664。`release-review-reevaluation.ts`）。
-   * 「コード確認済み・統合検証待ち」「検証結果を確認中」を要確認と取り違えないために使う。旧応答では省略
-   */
-  aiReviewStage?: ReviewEvidenceStage;
-  /** 修正系列の進み具合（#4972）。修正対応中・停止の表示に使う。系列が無い・検証結果に任せるときは省略 */
-  fix?: ReleaseCandidateFix | null;
-  /**
-   * この候補（現在のhead）を追っている、進行中の「修正の自動継続」（`ReleaseCompletionRun`。#5614）。
-   * 公開承認から始めた系列は修正を起案しないので載せない。修正系列ができる前の「原因を調査中」でも
-   * 人の判断の番に見せないために使う。系列が無ければ省略
-   */
-  completion?: { status: string; label: string } | null;
-  /** 公開承認済みで、mainへは自動でマージされる（#5064）。「人が押す番」にしない */
-  publishApproved?: boolean;
-  /**
-   * 新方式の候補（`release-rc/<番号>`）の記録（#5076）。工程の表示（`resolveReleaseJourney`）の入力。
-   * 旧方式・候補の記録が無いPRはnull。読めなかったときは`unavailableParts`に`rc`が入る
-   */
-  rc?: ReleaseRcFacts | null;
-  /**
-   * 読めなかった補助の情報（#5076）。読めなかった項目が支える工程は、済み・まだに倒さず「取得不能」にする。
-   * 検証記録そのものが読めないときは従来どおり`unavailable`
-   */
-  unavailableParts?: ReleaseFactsPart[];
-};
-
-/** `releaseChecks`のうち、読めないことがある補助の情報（#5076） */
-export type ReleaseFactsPart = "reviewStage" | "fix" | "rc";
-
-/**
- * 新方式のリリース候補1件の記録（#5076）。DBだけから作り、PR一覧・ブランチ画面が同じ値を読む。
- * 状態の語は記録のまま（`phase`は`RcPhase`、承認の`progress`は`PublishProgressStage`）で、解釈は`release-journey.ts`が持つ
- */
-export type ReleaseRcFacts = {
-  /** 候補の記録ID。取消の対象を指す（#5331）。古い応答には無い */
-  candidateId?: string;
-  sequence: number;
-  phase: string;
-  /** 未完了の更新要求（作成・修正の取り込みなど）。無ければnull */
-  /** `queuedRunUrl`は、dispatchしたrunがGitHub Actionsで起動待ちのまま一定時間たっているときのrunのURL（#5330） */
-  pendingRevision: { revision: number; reason: string; queuedRunUrl?: string | null } | null;
-  /** 最新の公開承認。無ければnull（承認の記録が無い候補） */
-  approval: {
-    status: string;
-    progress: string;
-    approvedAt: string;
-    revision: number;
-    /** 失効・取消の理由（利用者向けの文）。有効ならnull */
-    invalidMessage: string | null;
-    /** 自動公開の系列の状態。系列が無ければnull */
-    runStatus: string | null;
-    runActive: boolean;
-    /** mainへのマージ条件を待っている理由（系列が`merging`の間だけ） */
-    waitMessage: string | null;
-    waitStalled: boolean;
-    stopMessage: string | null;
-  } | null;
-  /** 最新の公開準備（正式バンプ・最終検証）。無ければnull */
-  finalization: {
-    status: string;
-    failureReason: string | null;
-    updatedAt: string;
-    /** この公開準備で確定した版（適用済みのときだけ。`v`なし）。古い応答には無い（#5788） */
-    version?: string | null;
-  } | null;
-  /** 稼働確認が止まった理由の短い名前。止まっていなければnull */
-  productionStopLabel: string | null;
-  /** 本番公開の全自動が動いている。指摘の扱い・公開承認を利用者の番にしない */
-  autoPublishActive?: boolean;
-  /** 本番公開の全自動の対象（停止中も含む）。公開承認の工程を出さない */
-  autoPublish?: boolean;
-  autoPublishStopReason?: string | null;
-  /** 全自動が動いたまま、候補の修正が待っても進まず止まっている（#5773・#5782） */
-  stalledFix?: { issueNumber: number; reason: string | null } | null;
-  /** 直前に取り消された候補（作り直しの元）。この候補の進捗には数えない */
-  predecessor: { sequence: number; cancelReason: string | null } | null;
-  /**
-   * 適用済みのrevisionで候補へ取り込んだ作業PR（#5103）。初回の凍結後に取り込んだ修正をブランチ画面の
-   * 「リリース候補」へ数えるための証拠。要求しただけ・適用失敗のrevisionは含めない。
-   * `currentHeadShas`は、この記録が支える候補PRの先端（最新の適用済みrevisionのheadと、公開準備後の最終head）。
-   * 候補PRの現在のheadがこれに無ければ、記録は古いので使わない
-   */
-  importedPrs?: { number: number; revision: number }[];
-  currentHeadShas?: string[];
-  /** 記録の最終更新（ISO8601） */
-  updatedAt: string;
-};
-
 /** 公開PRに付ける公開の記録の状態（#5900）。`your_turn`の理由は公開画面に出るものと同じ */
 export type PullRequestPublicationState = {
   status: "running" | "your_turn";
@@ -309,11 +186,6 @@ export type PullRequestSummary = {
    */
   developSyncAutoMerge?: { status: "auto" | "held"; reason: string } | null;
   /**
-   * 対応Issueが、いま動いている「修正を自動で続ける」（リリース完了系列）の修正Issueのとき、その系列が見ている候補（#5138）。
-   * 系列が止まって付けた確認待ちが残っていても、動いている間は人の確認待ちとして見せない。一覧だけが載せる
-   */
-  releaseAutoFix?: { candidatePrNumber: number } | null;
-  /**
    * 新方式の公開PR（`release/<番号>`→main。#5713）のとき、進行中の公開の記録（`Publication`）の状態（#5900）。
    * 進行中・あなたの番の記録が無ければnull。一覧・詳細だけが載せる。表示の正は公開画面で、ここは
    * マージ待ちへ出すか・代表状態を何と出すかの材料
@@ -342,12 +214,6 @@ export type PullRequestSummary = {
    * 読み直している。
    */
   releaseVerification: ReleaseVerification | null;
-  /**
-   * リリースPRの統合検証・全体AIレビューの状態（#4349）。リリースPR以外・記録を読めなかった
-   * 場合はnull／省略で、その場合は枠自体を出さない（成功と推測しない）。DBの記録を引くだけで
-   * GitHub APIの消費は増えない。
-   */
-  releaseChecks?: PullRequestReleaseChecks | null;
   /**
    * iOS事前検証（#4138）の結果と検証したSHA（#4602）。**開いているリリース候補PRだけ**に、
    * ブランチ画面の「iOS検証中」表示のために追加で引く（通常PRは引かない。接続のノード数が
@@ -719,14 +585,6 @@ export type PullRequestFileDiffResponse = {
   patch: string | null;
 };
 
-/**
- * 本番マージ確認ダイアログの6チェック（#4305・#4366）で、PRごとに追加取得する個別PRのCIの記録。
- * `none`は取得できたがチェックが1件も無い、`unavailable`は取得に失敗した（成功とは扱わない）
- */
-export type ReleaseChangeCiCheck = {
-  state: "success" | "pending" | "failure" | "none" | "unavailable";
-};
-
 /** 起動確認ダイアログの「今回反映する内容」の1行（PR単位。#4201） */
 export type ReleaseChangePullRequest = {
   number: number;
@@ -744,16 +602,6 @@ export type ReleaseChangePullRequest = {
   prHeadSha: string | null;
   /** 本文を取得できなかった。**「記録なし」（`review: null`）とは別物**で、画面は取得不可と出す */
   reviewUnavailable: boolean;
-  /**
-   * 5チェック用の追加取得（#4305）。`include=merge-checks`を指定した呼び出し（本番マージ確認
-   * ダイアログ）だけに付く。無ければ未取得で、他の画面の応答・コストは変わらない
-   */
-  mergeChecks?: { ci: ReleaseChangeCiCheck };
-  /**
-   * このPRを指摘の対象にした修正系列の修正PRが、同じ一覧へ取り込まれている（#5175）。
-   * **個別判定の解消を断定する根拠ではない**（全体レビュー指摘の関連PRの紐づきだけ）ので、判定・件数は変えず補足にだけ使う
-   */
-  fixedBy?: { fixPrNumber: number; fixIssueNumber: number };
 };
 
 /** PR番号を特定できなかったコミット */

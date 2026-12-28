@@ -1,5 +1,4 @@
 import type { BranchFlowRepository } from "@/types/branch-flow";
-import type { ReleaseCandidateVerification } from "@/lib/release-candidate-status";
 
 /**
  * 手が要るときの内訳（#5099）。`approval`＝公開・マージを進めてよいかの承認、`decision`＝要確認など問題の扱いの判断、
@@ -17,7 +16,6 @@ export function describeBranchFlow(
   repository: BranchFlowRepository,
   options: {
     branchesFailed: boolean;
-    verification: ReleaseCandidateVerification | null;
     unreleasedCount: number;
   },
 ): BranchFlowGuidance {
@@ -39,20 +37,6 @@ export function describeBranchFlow(
   if (!repository.branchesLoaded) {
     return { ...result("状態未取得", "取得状況を確認"), loading: true };
   }
-  if (options.verification?.problem) {
-    const { kind } = options.verification.problem;
-    // 工程が自動で進んでいる間の再検証待ち・未実施は、失敗ではなく待てば進む状態。赤にしない（#5126）。
-    // 本当に止まれば工程の担当が人に変わるので、そのときは従来どおり赤になる
-    if (summary.releaseJourney?.owner === "auto" && (kind === "invalidated" || kind === "not_run")) {
-      return result(options.verification.problem.label, "進捗を見る", true, "other");
-    }
-    return result(
-      options.verification.problem.label,
-      "必要な対応を確認",
-      true,
-      kind === "needs_check" ? "decision" : kind === "unavailable" ? "other" : "problem",
-    );
-  }
   if (summary.pullRequestHealth.humanCount > 0) {
     const health = summary.pullRequestHealth;
     const failing = health.failingHumanCount ?? FAILING_CATEGORIES.reduce((sum, category) => sum + health.counts[category], 0);
@@ -63,9 +47,6 @@ export function describeBranchFlow(
   }
   if (summary.deploy?.kind === "running" || summary.deploy?.kind === "waiting") {
     return result("本番反映中", "進捗を見る");
-  }
-  if (options.verification?.progress) {
-    return result(options.verification.progress.label, "進捗を見る");
   }
   if (summary.releaseInProgress) {
     return result("リリース処理中", "進捗を見る");

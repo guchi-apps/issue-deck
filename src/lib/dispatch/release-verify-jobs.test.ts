@@ -11,31 +11,23 @@ const jobUpdateMany = vi.fn();
 const verificationUpdateMany = vi.fn();
 const settingFindUnique = vi.fn();
 const jobFindUnique = vi.fn();
-const jobCount = vi.fn();
-const jobFindMany = vi.fn();
-const verificationFindMany = vi.fn();
-const candidateFindFirst = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
     dispatchHost: { findMany: hostFindMany },
-    dispatchJob: { findMany: jobFindMany, findUnique: jobFindUnique, findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany, count: jobCount },
-    releaseCandidate: { findFirst: candidateFindFirst },
-    releaseVerification: { findMany: verificationFindMany, updateMany: verificationUpdateMany },
+    dispatchJob: { findUnique: jobFindUnique, findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany },
+    releaseVerification: { updateMany: verificationUpdateMany },
     appSetting: { findUnique: settingFindUnique },
   },
 }));
 vi.mock("@/lib/dispatch/jobs", () => ({ expireStaleDispatchJobs: vi.fn().mockResolvedValue(0) }));
 vi.mock("@/lib/dispatch/wake-notify", () => ({ notifyDispatchHostWake: vi.fn() }));
 
-const { classifyIntegrationFailure } = await import("@/lib/release-fix-series");
 const { RELEASE_VERIFICATION_REPOS } = await import("@/lib/release-verification-config");
 const {
   applyReleaseVerifyReport,
   buildReleaseVerifyActiveKey,
-  recoverLostIntegrationRetries,
   requestReleaseVerifyJob,
-  retryReleaseVerifyJob,
   saveReleaseVerifyReport,
 } = await import("./release-verify-jobs");
 
@@ -203,7 +195,6 @@ describe("applyReleaseVerifyReport", () => {
     const [arg] = verificationUpdateMany.mock.calls[0];
     expect(arg.where).toEqual({ ...target, kind: "integration", state: { in: ["waiting", "running"] } });
     expect(arg.data.state).toBe("failed");
-    expect(classifyIntegrationFailure(arg.data.message)).toBe("execution");
   });
 });
 
@@ -235,140 +226,5 @@ describe("saveReleaseVerifyReport（#5778）", () => {
     jobFindUnique.mockResolvedValue({ ...stored, ...overrides });
     await save();
     expect(verificationUpdateMany).not.toHaveBeenCalled();
-  });
-});
-
-describe("実行先の問題の失敗は1回だけやり直す（#5784）", () => {
-  const stored = {
-    kind: "RELEASE_VERIFY",
-    claimedByHost: "subpc",
-    status: "RUNNING",
-    repositoryFullName: target.repoFullName,
-    prNumber: 9,
-    baseSha: BASE,
-    headSha: HEAD,
-  };
-  const timedOut = { state: "failed", summary: "Test timed out in 5000ms." };
-  const save = (body: unknown = timedOut) => saveReleaseVerifyReport("job-1", "subpc", "succeeded", null, body);
-  const retry = { target, status: "succeeded" as const, message: null, body: timedOut };
-  const states = () => verificationUpdateMany.mock.calls.map(([arg]) => arg.data.state);
-
-  beforeEach(() => {
-    jobFindUnique.mockResolvedValue(stored);
-    jobCount.mockResolvedValue(1);
-    candidateFindFirst.mockResolvedValue({ id: "c1" });
-  });
-
-  it("全自動の候補の初回は失敗を記録せず、やり直す内容を返す", async () => {
-    expect(await save()).toEqual(retry);
-    expect(verificationUpdateMany).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["2回目の失敗", () => jobCount.mockResolvedValue(2), timedOut],
-    ["全自動でない・停止した候補", () => candidateFindFirst.mockResolvedValue(null), timedOut],
-    ["コードの失敗", () => {}, { state: "failed", summary: "テストが失敗しました" }],
-  ])("%sは従来どおり記録する", async (_label, arrange, body) => {
-    arrange();
-    expect(await save(body)).toBeNull();
-    expect(states()).toEqual(["failed"]);
-  });
-
-  it("記録をwaitingへ戻してから積み直す（#5809）", async () => {
-    hostFindMany.mockResolvedValue([host({ lastSeenAt: new Date() })]);
-    jobCreate.mockResolvedValue({ id: "j2", targetHost: "subpc" });
-    await retryReleaseVerifyJob(retry, true);
-    expect(jobCreate).toHaveBeenCalledTimes(1);
-    expect(states()).toEqual(["waiting"]);
-    expect(verificationUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(jobCreate.mock.invocationCallOrder[0]);
-  });
-
-  it("やり直しジョブが見送られたら、失敗を記録して待ちを残さない（#5809）", async () => {
-    jobCount.mockResolvedValue(2);
-    expect(await saveReleaseVerifyReport("job-2", "subpc", "skipped", "見送り", undefined)).toBeNull();
-    expect(states()).toEqual(["failed"]);
-  });
-
-  it("積み直せなければ元の失敗を記録する", async () => {
-    hostFindMany.mockResolvedValue([]);
-    await retryReleaseVerifyJob(retry, true);
-    expect(jobCreate).not.toHaveBeenCalled();
-    expect(verificationUpdateMany.mock.calls.at(-1)![0].data).toMatchObject({ state: "failed", summary: "Test timed out in 5000ms." });
-  });
-
-  it("元のジョブを終了できなかったときも、積まずに失敗を記録する", async () => {
-    await retryReleaseVerifyJob(retry, false);
-    expect(jobCreate).not.toHaveBeenCalled();
-    expect(states()).toEqual(["failed"]);
-  });
-});
-
-describe("やり直しの取り残しを復旧する（#5808）", () => {
-  const finished = (overrides = {}) => ({
-    status: "FAILED",
-    activeKey: null,
-    finishedAt: new Date(NOW.getTime() - 10 * 60 * 1000),
-    message: "tmux: セッションを作れませんでした",
-    ...overrides,
-  });
-  const lastData = () => verificationUpdateMany.mock.calls.at(-1)![0].data;
-
-  beforeEach(() => {
-    verificationFindMany.mockResolvedValue([target]);
-    jobFindMany.mockResolvedValue([finished()]);
-    candidateFindFirst.mockResolvedValue({ id: "rc-1" });
-  });
-
-  it("最近更新された記録だけを、未完了の統合検証から探す", async () => {
-    jobFindMany.mockResolvedValue([]);
-    await recoverLostIntegrationRetries(NOW);
-    const { where } = verificationFindMany.mock.calls[0][0];
-    expect(where).toMatchObject({ kind: "integration", state: { in: ["waiting", "running"] } });
-    expect(where.updatedAt.lt).toEqual(new Date(NOW.getTime() - 5 * 60 * 1000));
-  });
-
-  it("全自動の候補でジョブが1件だけなら、記録を戻して積み直す", async () => {
-    hostFindMany.mockResolvedValue([host({ lastSeenAt: new Date() })]);
-    jobCreate.mockResolvedValue({ id: "j2", targetHost: "subpc" });
-    expect(await recoverLostIntegrationRetries(NOW)).toEqual([{ target, action: "requeued" }]);
-    expect(jobCreate).toHaveBeenCalledTimes(1);
-    expect(verificationUpdateMany.mock.calls[0][0].data).toMatchObject({ state: "waiting" });
-  });
-
-  it("積み直せる実行先が無ければ、その理由で失敗として記録する", async () => {
-    hostFindMany.mockResolvedValue([]);
-    expect(await recoverLostIntegrationRetries(NOW)).toEqual([{ target, action: "settled" }]);
-    expect(jobCreate).not.toHaveBeenCalled();
-    expect(lastData()).toMatchObject({ state: "failed" });
-  });
-
-  it("積み直しの途中でDBが落ちても、元の失敗を添えて失敗にする", async () => {
-    hostFindMany.mockRejectedValue(new Error("db down"));
-    expect(await recoverLostIntegrationRetries(NOW)).toEqual([{ target, action: "failed" }]);
-    expect(lastData().state).toBe("failed");
-    expect(classifyIntegrationFailure(lastData().message)).toBe("execution");
-    expect(verificationUpdateMany.mock.calls.at(-1)![0].where.state).toEqual({ in: ["waiting", "running"] });
-  });
-
-  it.each([
-    ["全自動でない候補", () => candidateFindFirst.mockResolvedValue(null)],
-    ["2回目のジョブ", () => jobFindMany.mockResolvedValue([finished(), finished()])],
-  ])("%sは積み直さず失敗にする", async (_label, arrange) => {
-    arrange();
-    expect(await recoverLostIntegrationRetries(NOW)).toEqual([{ target, action: "failed" }]);
-    expect(jobCreate).not.toHaveBeenCalled();
-    expect(lastData().message).toContain("tmux: セッションを作れませんでした");
-  });
-
-  it.each([
-    ["ジョブが無い（未依頼）", []],
-    ["動いているジョブがある", [finished({ activeKey: "k", status: "QUEUED", finishedAt: null })]],
-    ["時間切れで終わった", [finished({ status: "TIMEOUT" })]],
-    ["終わって間もない", [finished({ finishedAt: new Date(NOW.getTime() - 60 * 1000) })]],
-  ])("%sときは触らない", async (_label, jobs) => {
-    jobFindMany.mockResolvedValue(jobs);
-    expect(await recoverLostIntegrationRetries(NOW)).toEqual([]);
-    expect(verificationUpdateMany).not.toHaveBeenCalled();
-    expect(jobCreate).not.toHaveBeenCalled();
   });
 });

@@ -68,7 +68,7 @@ for CANDIDATE in $SOURCE_CANDIDATES; do
     break
   fi
 done
-[ -n "$SOURCE_CALLER" ] || fail "設定を引き継ぐ修復callerがありません。既存の修復callerを参考に初回設定してください"
+[ -n "$SOURCE_CALLER" ] || fail "設定を引き継ぐ修復callerがありません。issue-deckの設定＞フリート運用の「初回設定が必要」から導入Issueを作ってください"
 
 TAG="$(grep -oE '^\s*uses:.*@workflows/v[0-9]+' "$SOURCE_CALLER" | grep -oE 'workflows/v[0-9]+' | head -1)"
 [ -n "$TAG" ] || fail "$SOURCE_CALLER が共有ワークフローのタグを参照していません"

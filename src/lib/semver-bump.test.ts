@@ -1,31 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BUMP_KIND_CRITERIA, compareVersions, isBumpKind, nextVersion } from "@/lib/semver-bump";
-
-describe("nextVersion", () => {
-  it("上げ幅ごとに次のバージョンを返す", () => {
-    expect(nextVersion("3.21.0", "patch")).toBe("3.21.1");
-    expect(nextVersion("3.21.0", "minor")).toBe("3.22.0");
-    expect(nextVersion("3.21.0", "major")).toBe("4.0.0");
-  });
-
-  it("minor・majorでは下位の桁を0へ戻す", () => {
-    expect(nextVersion("3.21.4", "minor")).toBe("3.22.0");
-    expect(nextVersion("3.21.4", "major")).toBe("4.0.0");
-  });
-
-  it("前置のvと前後の空白は許容する", () => {
-    expect(nextVersion("v1.2.3", "patch")).toBe("1.2.4");
-    expect(nextVersion(" 1.2.3 ", "patch")).toBe("1.2.4");
-  });
-
-  it("読めないバージョンではnullを返す（画面は目安を出さない）", () => {
-    expect(nextVersion(null, "patch")).toBeNull();
-    expect(nextVersion("", "patch")).toBeNull();
-    expect(nextVersion("3.21", "patch")).toBeNull();
-    expect(nextVersion("3.21.0-rc.1", "patch")).toBeNull();
-  });
-});
+import { BUMP_KIND_CRITERIA, compareVersions, isBumpKind } from "@/lib/semver-bump";
 
 describe("isBumpKind", () => {
   it("workflowが受け取る3値だけを通す", () => {

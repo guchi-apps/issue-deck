@@ -23,10 +23,6 @@ describe("ブランチの現在地と次の操作", () => {
   it("再取得失敗時は古い変更数で公開を案内しない", () => {
     expect(describeBranchFlow(fixture(), { ...options, branchesFailed: true, unreleasedCount: 3 }).next).toBe("取得状況を確認");
   });
-  it("同時に検証中でも失敗を優先する", () => {
-    const verification = { problem: { kind: "failed" as const, label: "検証失敗", reasons: ["build failed"] }, progress: { label: "レビュー中", checks: [] }, detail: null };
-    expect(describeBranchFlow(fixture(), { ...options, verification }).state).toBe("検証失敗");
-  });
   it("デプロイ失敗を公開前変更で覆わない", () => {
     const repo = fixture(); repo.summary.deploy = { kind: "failure", htmlUrl: null, runId: null, manual: false, autoRetried: false };
     expect(describeBranchFlow(repo, { ...options, unreleasedCount: 2 }).state).toBe("デプロイ失敗");
@@ -37,7 +33,7 @@ describe("ブランチの現在地と次の操作", () => {
     repo.summary.releaseInProgress = false; repo.summary.openManualStepCount = 1;
     expect(describeBranchFlow(repo, options).attention).toBe(true);
   });
-  it("RC未作成の変更と開発中を区別する", () => {
+  it("公開前の変更と開発中を区別する", () => {
     const repo = fixture(); repo.summary.activeLaneCount = 1;
     expect(describeBranchFlow(repo, options).state).toBe("開発中");
     expect(describeBranchFlow(repo, { ...options, unreleasedCount: 1 }).next).toBe("公開する変更を見る");
@@ -64,22 +60,6 @@ describe("手が要るときの内訳（#5099）", () => {
     const repo = fixture();
     repo.summary.pullRequestHealth = { counts: counts({ conflict: 1 }), humanCount: 1, autoCount: 0 };
     expect(describeBranchFlow(repo, options).kind).toBe("problem");
-  });
-  it("RC検証の要確認は判断、失敗は赤", () => {
-    const needsCheck = { problem: { kind: "needs_check" as const, label: "検証要確認", reasons: [] }, progress: null, detail: null };
-    expect(describeBranchFlow(fixture(), { ...options, verification: needsCheck }).kind).toBe("decision");
-    const failed = { problem: { kind: "fix_stalled" as const, label: "修正が停止中", reasons: [] }, progress: null, detail: null };
-    expect(describeBranchFlow(fixture(), { ...options, verification: failed }).kind).toBe("problem");
-  });
-  it("工程が自動の間の再検証待ち・未実施は赤にせず、失敗や人の番は赤のまま（#5126）", () => {
-    const verificationOf = (kind: "invalidated" | "not_run" | "failed") => ({ problem: { kind, label: "x", reasons: [] }, progress: null, detail: null });
-    const repo = fixture();
-    (repo.summary as { releaseJourney: unknown }).releaseJourney = { owner: "auto" };
-    expect(describeBranchFlow(repo, { ...options, verification: verificationOf("invalidated") })).toMatchObject({ kind: "other", next: "進捗を見る", attention: true });
-    expect(describeBranchFlow(repo, { ...options, verification: verificationOf("not_run") }).kind).toBe("other");
-    expect(describeBranchFlow(repo, { ...options, verification: verificationOf("failed") }).kind).toBe("problem");
-    (repo.summary as { releaseJourney: unknown }).releaseJourney = { owner: "user" };
-    expect(describeBranchFlow(repo, { ...options, verification: verificationOf("invalidated") }).kind).toBe("problem");
   });
   it("デプロイ失敗の導線は承認待ちと同じ見た目にしない", () => {
     const repo = fixture(); repo.summary.deploy = { kind: "failure", htmlUrl: null, runId: null, manual: false, autoRetried: false };

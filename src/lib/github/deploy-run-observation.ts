@@ -1,4 +1,3 @@
-import type { DeployRunObservation } from "@/lib/deploy-recovery-series";
 import { isRollbackDeployRunTitle } from "@/lib/deploy-rollback-run";
 import { hasVersionCheck } from "@/lib/deploy-version-check";
 import { fetchWorkflowRunJobs } from "@/lib/github/actions-api";
@@ -8,6 +7,19 @@ import { GITHUB_API, githubFetch } from "@/lib/github/request";
 /** 本番デプロイの実行と稼働版の照合を読む（公開フローと本番反映の確認が使う） */
 
 const DEPLOY_WORKFLOW_PATH = ".github/workflows/deploy.yml";
+
+/** 対象SHAに対するdeploy workflowの実行（GitHubから読んだもの）。 */
+export type DeployRunObservation = {
+  id: number;
+  htmlUrl: string;
+  createdAt: string;
+  headSha: string;
+  status: string;
+  conclusion: string | null;
+  attempt: number;
+  /** 実行名（`display_title`）。戻すデプロイの識別に使う */
+  title?: string;
+};
 
 async function requestJson<T>(url: string, token: string): Promise<T> {
   const response = await githubFetch(url, token);

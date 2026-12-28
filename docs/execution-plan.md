@@ -83,8 +83,8 @@ Issueのクローズ・PR作成・developへのマージ・本番反映・検証
 | `independent` | この機能のリリースと無関係 | 混ぜない | 「本番反映」の数え方から外す |
 
 - **成立の条件**: 実装PRを持つ作業は統合ブランチ（develop）へのマージ。**PRを持たない作業（環境設定・確認）は、Issueのクローズに加えて作業の検証結果（`ParentRunChild.verifiedAt`）の記録**が要る。クローズだけ・再オープンされた後の古い記録・取得失敗・PRが複数は成立としない
-- **候補との対応**: 候補（`ReleaseCandidate`の`frozenPrs`・承認済み追加PR・取り込み済みPR）に実装PRが含まれる子を持つ計画だけが対象。前提そのものは他リポジトリのIssueでもよい。旧方式（`release-main/*`）の候補は機能を引けないため前提を返さない
-- **合流点**: `evaluateReleaseMergeGate`の`prerequisites`。検証の強制（`enforced`）とは独立に`blocked`にし、手動マージ（`POST /api/issues/pull-request-merge`）・自動の完了マージ（`release-completion-run.ts`）に効く。完了マージは`wait`として理由と次の実行を保ち、条件が成立すれば次の巡回で進む（ユーザー確認待ちへは送らない）。IO側は`release-prerequisites-run.ts`
+- **公開との対応**: 公開の対象PRに実装PRが含まれる子を持つ計画だけが対象。前提そのものは他リポジトリのIssueでもよい
+- **合流点**: 公開フローの`advance`が`release-prerequisites-run.ts`で読み、未完了ならmainへのマージ前に待つ。条件が成立すれば次の巡回で進む
 - **循環**: リリース前に必須の作業（とその依存先）が`released`/`verified`を待つ計画は登録時に拒否し、経路・根拠・直すべき依存（`merged`へ改める／`post-release`にする）を返す（`findReleaseCycles`）
 - 親の完了は、PRのマージ・リリース成功に加えて`pre-release`／`post-release`の作業の検証が揃い、親の本番確認が記録されたときだけ（[parent-run.md](parent-run.md)）
 

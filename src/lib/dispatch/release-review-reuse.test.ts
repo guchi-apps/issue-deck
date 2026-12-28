@@ -60,7 +60,7 @@ beforeEach(() => {
   jobFindFirst.mockResolvedValue(null);
   // 担当はopus（`claude:opus`）
   settingFindUnique.mockResolvedValue({ releaseReviewAgent: "claude", releaseReviewClaudeModel: "opus" });
-  loadContext.mockResolvedValue({ mode: "initial", decisions: [] });
+  loadContext.mockResolvedValue({ mode: "initial" });
   vi.spyOn(console, "info").mockImplementation(() => {});
 });
 
@@ -111,7 +111,7 @@ describe("reuseCompletedReleaseReview", () => {
   it("対象PRの文脈を読めなければ引き継がない", async () => {
     loadContext.mockImplementation(async (t: { prNumber: number }) => {
       if (t.prNumber === 5772) throw new Error("db");
-      return { mode: "initial", decisions: [] };
+      return { mode: "initial" };
     });
     expect(await reuseCompletedReleaseReview(target, PASSED)).toEqual({ reused: false });
     expect(verificationUpdateMany.mock.calls[0][0].data.findings).toMatchObject({ reuseSkipped: { prNumber: 5771 } });

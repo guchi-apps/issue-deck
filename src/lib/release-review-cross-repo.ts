@@ -59,11 +59,6 @@ export function normalizeCrossRepoUnverified(
   return items;
 }
 
-/** 保存済みの記録から読む。旧記録には無いので空配列 */
-export function readCrossRepoUnverified(value: unknown): ReleaseReviewCrossRepoItem[] {
-  return normalizeCrossRepoUnverified(value, null);
-}
-
 /** 相手リポジトリごとにまとめる（下書きは相手1件につき1つ） */
 export function groupCrossRepoByRepository(items: readonly ReleaseReviewCrossRepoItem[]): { repository: string; items: ReleaseReviewCrossRepoItem[] }[] {
   const groups = new Map<string, { repository: string; items: ReleaseReviewCrossRepoItem[] }>();

@@ -9,7 +9,6 @@
  */
 
 import type { ReleasePrerequisiteBlocker } from "@/lib/execution-plan/release-link";
-import { isReleaseCandidateHeadRef } from "@/lib/release-branch";
 
 /** 固定リリースに対する検証の種別 */
 export const RELEASE_VERIFICATION_KINDS = ["integration", "ai_review"] as const;
@@ -59,8 +58,7 @@ export type ReleaseMergeGateInput = {
   current: { baseSha: string; headSha: string };
   records: readonly ReleaseVerificationRecord[];
   /**
-   * 検証の結果による強制を有効にしているか。無効なら従来どおり結果では判定しない（未配布を導入済みと扱わない）。
-   * **実行中・待機中の完了待ち（`evaluateReleaseVerificationWait`）はこのフラグの対象外**で、常に有効
+   * 検証の結果による強制を有効にしているか。無効なら従来どおり結果では判定しない（未配布を導入済みと扱わない）
    */
   enforced: boolean;
   /**
@@ -68,11 +66,6 @@ export type ReleaseMergeGateInput = {
    * **`enforced`とは独立に効く**（検証結果の強制を導入していないリポジトリでも、環境設定の未完了で公開させない）
    */
   prerequisites?: readonly ReleasePrerequisiteBlocker[];
-  /**
-   * 人が「全体レビューの結果を承知で公開へ進む」と明示した公開準備の対象か（#4807）。trueなら全体レビューの
-   * 結果（指摘・失敗・未完了）では止めない。統合検証・前提は従来どおり。画面の表示（`views`）は変えない
-   */
-  aiReviewWaived?: boolean;
 };
 
 export type ReleaseMergeGateBlocker = {
@@ -138,7 +131,6 @@ function evaluateVerificationGate(input: ReleaseMergeGateInput): ReleaseMergeGat
   const hard: ReleaseMergeGateBlocker[] = [];
   const soft: ReleaseMergeGateBlocker[] = [];
   for (const view of views) {
-    if (input.aiReviewWaived && view.kind === "ai_review") continue;
     const label = KIND_LABEL[view.kind];
     switch (view.state) {
       case "passed":
@@ -169,44 +161,4 @@ function evaluateVerificationGate(input: ReleaseMergeGateInput): ReleaseMergeGat
   if (hard.length > 0) return { status: "blocked", views, blockers: [...hard, ...soft] };
   if (soft.length > 0) return { status: "needs_confirmation", views, blockers: soft };
   return { status: "ready", views, blockers: [] };
-}
-
-/**
- * 公開を止めているのが全体レビューだけか（#4807）。統合検証が合格（または対象外）で、全体レビューが合格以外
- * （指摘・失敗・未完了・未実施・古い結果のいずれも）のときtrue。**全体レビューは公開の必須条件ではなく、
- * 人が結果を承知で明示すれば外せる**（統合検証は外せない）。外すかどうかは人の操作で決め、ここは可否だけを返す
- */
-export function isOnlyAiReviewBlocking(views: readonly ReleaseVerificationView[]): boolean {
-  const ok = (state: ReleaseVerificationView["state"]) => state === "passed" || state === "not_applicable";
-  const integration = views.find((v) => v.kind === "integration");
-  const aiReview = views.find((v) => v.kind === "ai_review");
-  return integration !== undefined && ok(integration.state) && aiReview !== undefined && !ok(aiReview.state);
-}
-
-export type ReleaseVerificationPending ={ kind: ReleaseVerificationKind; state: "waiting" | "running"; reason: string };
-
-/**
- * 統合検証・全体レビューの判定が出るまでのマージ待ち（#4354）。
- * **結果（失敗・要確認・古い結果）では止めない。** 実行中・待機中の検証だけを待ちとして返す。
- * 記録が無い（依頼されていない）ものは待たない。`enforced`とは独立に効く
- */
-export function evaluateReleaseVerificationWait(input: {
-  current: { baseSha: string; headSha: string };
-  records: readonly ReleaseVerificationRecord[];
-}): ReleaseVerificationPending[] {
-  const pending: ReleaseVerificationPending[] = [];
-  for (const view of viewReleaseVerifications(input.current, input.records)) {
-    if (view.state === "waiting" || view.state === "running") {
-      pending.push({ kind: view.kind, state: view.state, reason: `${KIND_LABEL[view.kind]}の判定が出ていません` });
-    }
-  }
-  return pending;
-}
-
-/**
- * マージ対象がリリース候補のPR（base=main・head=`release-main/v*`または新方式の`release-rc/<番号>`）か。
- * ゲートはここにだけ掛ける（#4495で新方式の候補も対象にした）
- */
-export function isReleasePullRequest(pr: { baseRef: string; headRef: string }): boolean {
-  return pr.baseRef === "main" && isReleaseCandidateHeadRef(pr.headRef);
 }

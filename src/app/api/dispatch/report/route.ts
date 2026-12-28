@@ -11,7 +11,7 @@ import { parseDispatchHostName, parseDispatchReportStatus } from "@/lib/dispatch
 import { reportDispatchJob } from "@/lib/dispatch/jobs";
 import { parsePrReviewVerdict } from "@/lib/dispatch/pr-review";
 import { applyReleaseReviewReport } from "@/lib/dispatch/release-review-jobs";
-import { retryReleaseVerifyJob, saveReleaseVerifyReport, type ReleaseVerifyRetry } from "@/lib/dispatch/release-verify-jobs";
+import { saveReleaseVerifyReport } from "@/lib/dispatch/release-verify-jobs";
 import { applyRemoteSessionJobReport } from "@/lib/dispatch/remote-session";
 import { parseRemoteControlUrl } from "@/lib/dispatch/session-state";
 import { reevaluateReleaseReviewSafely } from "@/lib/dispatch/release-review-reevaluate";
@@ -20,7 +20,6 @@ import { resumePrReviewMerge } from "@/lib/dispatch/pr-review-jobs";
 import { parseSecretInputFailure } from "@/lib/dispatch/secret-input";
 import { settleSecretNotify, settleSecretProvision } from "@/lib/dispatch/secret-input-run";
 import { resolveFixedInstructionCheckUser } from "@/lib/dispatch/session-escalation";
-import { prefetchReleaseReviewRecommendations } from "@/lib/release-review-recommendation-prefetch";
 import { MANUAL_STEP_OUTPUT_MAX_LENGTH } from "@/lib/manual-step-command";
 import { advanceManualStepRun } from "@/lib/manual-step-run";
 import {
@@ -105,10 +104,9 @@ export async function POST(request: NextRequest) {
 
   // リリースの統合検証（#4237）の結果も、ジョブを終了扱いにする前に保存する（#5778）。終了後に保存すると、
   // 失敗しても成功の応答が返り、ランナーが再送できない
-  let releaseVerifyRetry: ReleaseVerifyRetry | null = null;
   if (status !== "running") {
     try {
-      releaseVerifyRetry = await saveReleaseVerifyReport(jobId, hostName, status, message, payload?.releaseVerification);
+      await saveReleaseVerifyReport(jobId, hostName, status, message, payload?.releaseVerification);
     } catch (error) {
       console.error(`[POST /api/dispatch/report] 統合検証の結果を記録できませんでした ${jobId}:`, error);
       return NextResponse.json({ error: "release_verify_not_saved" }, { status: 500 });
@@ -138,16 +136,6 @@ export async function POST(request: NextRequest) {
       await finishReleaseFixReportDelivery(savedReleaseFix, result.ok);
     } catch (error) {
       console.error(`[POST /api/dispatch/report] 自動修正の結果をジョブの終了と揃えられませんでした ${jobId}:`, error);
-    }
-  }
-
-  // 実行先の問題の失敗は、元のジョブが`activeKey`を手放したここで積み直す（#5784）。後続の全体レビューの
-  // 開始判定より前に置き、積み直したジョブを見て待たせ続ける
-  if (releaseVerifyRetry) {
-    try {
-      await retryReleaseVerifyJob(releaseVerifyRetry, result.ok);
-    } catch (error) {
-      console.error(`[POST /api/dispatch/report] 統合検証のやり直しを反映できませんでした ${jobId}:`, error);
     }
   }
 
@@ -215,14 +203,7 @@ export async function POST(request: NextRequest) {
   // リリース全体のAIレビュー（#4238）の結果を、ジョブの対象（PR・base・head）の記録へ反映する
   if (result.job.kind === "RELEASE_REVIEW" && status !== "running") {
     try {
-      const recorded = await applyReleaseReviewReport(result.job, status, message, payload?.releaseReview);
-      // 画面を開く前にAIの推奨を作っておく（#5357）。生成は長いので報告の応答は待たせない（失敗は関数内で記録する）
-      if (recorded && status === "succeeded" && result.job.prNumber != null && result.job.baseSha && result.job.headSha) {
-        void prefetchReleaseReviewRecommendations(result.job.repositoryFullName, result.job.prNumber, {
-          baseSha: result.job.baseSha,
-          headSha: result.job.headSha,
-        });
-      }
+      await applyReleaseReviewReport(result.job, status, message, payload?.releaseReview);
     } catch (error) {
       console.error(`[POST /api/dispatch/report] 全体レビューの結果を記録できませんでした ${jobId}:`, error);
     }

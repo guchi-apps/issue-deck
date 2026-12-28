@@ -5,10 +5,8 @@ import {
   buildDevelopMergedComment,
   buildMergedOpenClosedComment,
   buildStrandedComment,
-  buildPartialInMainComment,
   decideClosedStrandedIssue,
   decideContentInMain,
-  hasPartialInMainNotice,
   decideMergedOpenIssue,
   releaseLeftoverForSkip,
   decidePostMergeCheckUser,
@@ -17,9 +15,7 @@ import {
   findCheckUserWaitReasons,
   hasDevelopMergedNotice,
   hasUnresolvedFollowups,
-  importingRevisionHeads,
   isResidualAlreadyInBase,
-  MAX_IMPORTING_REVISION_HEADS,
   residualLookupPaths,
   hasStrandedNotice,
   isManualStepTitle,
@@ -380,59 +376,6 @@ describe("decideClosedStrandedIssue", () => {
     });
   });
 
-  it("祖先でなくても、取り込んだ候補がmainへ入っていればdoneへ進める（#5133）", () => {
-    expect(
-      decideClosedStrandedIssue(
-        closedFacts({ compareWithMain: { aheadBy: 1 }, importedCandidateInMain: true }),
-      ),
-    ).toEqual({ action: "advance_done", pullRequestUrl: MERGED.url });
-  });
-
-  it("候補の取り込みがあっても、mainとの比較が取れなければ見送る", () => {
-    expect(
-      decideClosedStrandedIssue(
-        closedFacts({ compareWithMain: null, importedCandidateInMain: true }),
-      ),
-    ).toEqual({ action: "skip", reason: "closed_compare_unavailable" });
-  });
-});
-
-describe("importingRevisionHeads", () => {
-  it("指定PRを取り込んだrevisionのheadだけを、渡した順に重複なく返す", () => {
-    expect(
-      importingRevisionHeads(
-        [
-          { headSha: "c3", importedPrs: [{ number: 800, title: "修正" }] },
-          { headSha: "c2", importedPrs: [{ number: 801 }] },
-          { headSha: "c3", importedPrs: [{ number: 800 }] },
-          { headSha: null, importedPrs: [{ number: 800 }] },
-          { headSha: "c1", importedPrs: [{ number: 799 }, { number: 800 }] },
-        ],
-        800,
-      ),
-    ).toEqual(["c3", "c1"]);
-  });
-
-  it("JSONが配列でない・番号が無い行は無視する", () => {
-    expect(
-      importingRevisionHeads(
-        [
-          { headSha: "a", importedPrs: null },
-          { headSha: "b", importedPrs: { number: 800 } },
-          { headSha: "c", importedPrs: [null, { number: "800" }] },
-        ],
-        800,
-      ),
-    ).toEqual([]);
-  });
-
-  it("上限件数で打ち切る", () => {
-    const revisions = Array.from({ length: MAX_IMPORTING_REVISION_HEADS + 2 }, (_, i) => ({
-      headSha: `h${i}`,
-      importedPrs: [{ number: 1 }],
-    }));
-    expect(importingRevisionHeads(revisions, 1)).toHaveLength(MAX_IMPORTING_REVISION_HEADS);
-  });
 });
 
 describe("buildClosedStrandedRecoveredComment", () => {
@@ -492,14 +435,6 @@ describe("decideMergedOpenIssue", () => {
     });
   });
 
-  it("祖先でなくても、取り込んだ候補がmainへ入っていればdoneを報告してcloseする（#5133）", () => {
-    expect(
-      decideMergedOpenIssue(
-        openFacts({ compareWithMain: { aheadBy: 2 }, importedCandidateInMain: true }),
-      ),
-    ).toEqual({ action: "close", pullRequestUrl: MERGED.url, reportDone: true });
-  });
-
   it("直近のマージ済みPRが途中PRなら、本番へ出ていてもcloseしない（#5756）", () => {
     const interim = { ...MERGED, body: "途中PR。 <!-- issue-deck-pr-role:interim -->" };
     for (const status of ["develop", "release"] as const) {
@@ -508,8 +443,8 @@ describe("decideMergedOpenIssue", () => {
         reason: "open_interim_released",
       });
     }
-    // 候補経由・内容一致で出た途中PRも「反映済み」（#6257）
-    for (const extra of [{ importedCandidateInMain: true }, { contentInMain: "all" as const }]) {
+    // 内容一致で出た途中PRも「反映済み」（#6257）
+    for (const extra of [{ contentInMain: "all" as const }]) {
       expect(
         decideMergedOpenIssue(
           openFacts({ mergedPullRequest: interim, compareWithMain: { aheadBy: 2 }, ...extra }),
@@ -832,25 +767,8 @@ describe("中身が同じ別コミットがmainにある（#5141）", () => {
         pullRequestUrl: MERGED.url,
       });
     });
-    it("partial は進めず人へ渡す", () => {
-      expect(decideClosedStrandedIssue({ ...base, contentInMain: "partial" })).toEqual({
-        action: "notify_partial",
-        pullRequestUrl: MERGED.url,
-        pullRequestHeadSha: MERGED.headSha,
-      });
-    });
-    it("partial でも候補を経由した形跡が無いと確かめられたら、人へ渡さず待つ（#6067）", () => {
-      expect(
-        decideClosedStrandedIssue({ ...base, contentInMain: "partial", candidateImportRecorded: false }),
-      ).toEqual({ action: "skip", reason: "closed_not_in_main_yet" });
-    });
-    it("partial で形跡の有無を確かめられなければ従来どおり人へ渡す（#6067）", () => {
-      expect(
-        decideClosedStrandedIssue({ ...base, contentInMain: "partial", candidateImportRecorded: true }),
-      ).toMatchObject({ action: "notify_partial" });
-    });
-    it("none・unknown・未確認は進めない（developにしか無いIssue）", () => {
-      for (const contentInMain of ["none", "unknown", undefined] as const) {
+    it("none・partial・unknown・未確認は進めない（developにしか無いIssue）", () => {
+      for (const contentInMain of ["none", "partial", "unknown", undefined] as const) {
         expect(decideClosedStrandedIssue({ ...base, contentInMain })).toEqual({
           action: "skip",
           reason: "closed_not_in_main_yet",
@@ -872,30 +790,17 @@ describe("中身が同じ別コミットがmainにある（#5141）", () => {
         reportDone: true,
       });
     });
-    it("partial は人へ渡す", () => {
-      expect(decideMergedOpenIssue({ ...base, contentInMain: "partial" })).toEqual({
-        action: "notify_partial",
-        pullRequestUrl: MERGED.url,
-        pullRequestHeadSha: MERGED.headSha,
-      });
-    });
-    it("partial でも候補を経由した形跡が無いと確かめられたら、人へ渡さず待つ（#6067）", () => {
-      expect(
-        decideMergedOpenIssue({ ...base, contentInMain: "partial", candidateImportRecorded: false }),
-      ).toEqual({ action: "skip", reason: "open_not_in_main_yet" });
-    });
     it("リリース後は祖先になり、partialでも done へ進む（#6067）", () => {
       expect(
         decideMergedOpenIssue({
           ...base,
           compareWithMain: { aheadBy: 0 },
           contentInMain: "partial",
-          candidateImportRecorded: false,
         }),
       ).toEqual({ action: "close", pullRequestUrl: MERGED.url, reportDone: true });
     });
-    it("none・unknown は見送る", () => {
-      for (const contentInMain of ["none", "unknown", undefined] as const) {
+    it("none・partial・unknown は見送る", () => {
+      for (const contentInMain of ["none", "partial", "unknown", undefined] as const) {
         expect(decideMergedOpenIssue({ ...base, contentInMain })).toEqual({
           action: "skip",
           reason: "open_not_in_main_yet",
@@ -904,16 +809,6 @@ describe("中身が同じ別コミットがmainにある（#5141）", () => {
     });
   });
 
-  it("通知は同じ先端について1回だけ", () => {
-    const body = buildPartialInMainComment({
-      issueNumber: 7,
-      pullRequestUrl: MERGED.url,
-      pullRequestHeadSha: "abc",
-    });
-    expect(hasPartialInMainNotice([body], 7, "abc")).toBe(true);
-    expect(hasPartialInMainNotice([body], 7, "def")).toBe(false);
-    expect(hasPartialInMainNotice([body], 8, "abc")).toBe(false);
-  });
 });
 
 describe("releaseLeftoverForSkip（#6257）", () => {

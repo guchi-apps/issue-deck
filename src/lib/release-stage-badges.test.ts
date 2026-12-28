@@ -2,17 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { MERGE_JUDGEMENT_UNKNOWN } from "@/lib/github/check-rollup";
 import { resolveReleaseStageBadges } from "@/lib/release-stage-badges";
-import type { PullRequestReleaseChecks, PullRequestSummary } from "@/types/pull-request";
+import type { PullRequestSummary } from "@/types/pull-request";
 
 type Stage = Parameters<typeof resolveReleaseStageBadges>[0]["bumpPullRequest"];
-
-const PASSED: PullRequestReleaseChecks = {
-  aiReview: "passed",
-  integration: "passed",
-  enforced: true,
-  started: { aiReview: false, integration: false, mac: false },
-  integrationSetupGap: null,
-};
 
 function pr(overrides: Partial<PullRequestSummary> = {}): NonNullable<Stage> {
   return {
@@ -22,14 +14,13 @@ function pr(overrides: Partial<PullRequestSummary> = {}): NonNullable<Stage> {
     ciState: "success",
     ciChecks: [],
     mergeJudgement: MERGE_JUDGEMENT_UNKNOWN,
-    releaseChecks: null,
     iosPrecheck: null,
     ...overrides,
   } as NonNullable<Stage>;
 }
 
 function candidate(overrides: Partial<PullRequestSummary> = {}): NonNullable<Stage> {
-  return pr({ baseRef: "main", headRef: "release-main/v1", releaseChecks: PASSED, ...overrides });
+  return pr({ baseRef: "main", headRef: "develop", ...overrides });
 }
 
 const check = (status: string) => ({ status }) as PullRequestSummary["ciChecks"][number];
@@ -48,64 +39,12 @@ describe("resolveReleaseStageBadges", () => {
       bumpPullRequest: null,
       candidatePullRequest: candidate({ ciState: "pending", ciChecks: [check("queued")] }),
     });
-    expect(queued).toEqual([expect.objectContaining({ label: "リリース候補のCI待機", running: false })]);
+    expect(queued).toEqual([expect.objectContaining({ label: "リリースのCI待機", running: false })]);
     const unknown = resolveReleaseStageBadges({
       bumpPullRequest: null,
       candidatePullRequest: candidate({ ciState: "pending", ciChecks: [] }),
     });
-    expect(unknown).toEqual([expect.objectContaining({ label: "リリース候補のCI未完了", running: false })]);
-  });
-
-  it("全体レビューと統合検証が並行しているとき、両方を別々に出す（CIとは数えない）", () => {
-    const badges = resolveReleaseStageBadges({
-      bumpPullRequest: null,
-      candidatePullRequest: candidate({
-        releaseChecks: {
-          ...PASSED,
-          aiReview: "running",
-          integration: "running",
-          started: { aiReview: true, integration: true, mac: false },
-        },
-      }),
-    });
-    expect(badges.map((b) => [b.label, b.running])).toEqual([
-      ["統合検証中", true],
-      ["全体レビュー中", true],
-    ]);
-  });
-
-  it("完了した統合検証を「統合検証中」と出さず、全体レビューの段階を出す（#4664 #4663 5:25）", () => {
-    const badges = resolveReleaseStageBadges({
-      bumpPullRequest: null,
-      candidatePullRequest: candidate({
-        releaseChecks: { ...PASSED, aiReview: "needs_check", integration: "passed", aiReviewStage: { kind: "reevaluating" } },
-      }),
-    });
-    expect(badges.map((b) => [b.label, b.running])).toEqual([["検証結果を確認中", true]]);
-  });
-
-  it("コード確認が先に終わったら「コード確認済み・統合検証待ち」と「統合検証中」を並べる（#4664）", () => {
-    const badges = resolveReleaseStageBadges({
-      bumpPullRequest: null,
-      candidatePullRequest: candidate({
-        releaseChecks: {
-          ...PASSED,
-          aiReview: "needs_check",
-          integration: "running",
-          started: { aiReview: false, integration: true, mac: false },
-          aiReviewStage: { kind: "integration_waiting" },
-        },
-      }),
-    });
-    expect(badges.map((b) => b.label)).toEqual(["統合検証中", "コード確認済み・統合検証待ち"]);
-  });
-
-  it("開始待ちの検証は回さない", () => {
-    const badges = resolveReleaseStageBadges({
-      bumpPullRequest: null,
-      candidatePullRequest: candidate({ releaseChecks: { ...PASSED, integration: "running" } }),
-    });
-    expect(badges).toEqual([expect.objectContaining({ label: "統合検証開始待ち", running: false })]);
+    expect(unknown).toEqual([expect.objectContaining({ label: "リリースのCI未完了", running: false })]);
   });
 
   it("iOS事前検証は別系統。headの結果だけを使い、previousは混ぜない", () => {

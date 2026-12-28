@@ -4,7 +4,6 @@ import {
   buildDiagnosticExcerpt,
   describeReleaseReviewDiagnostic,
   normalizeReleaseReviewDiagnostic,
-  readReleaseReviewDiagnostic,
   redactDiagnosticText,
 } from "./release-review-diagnostic";
 
@@ -91,15 +90,6 @@ describe("normalizeReleaseReviewDiagnostic", () => {
       stage: null,
     });
     expect(normalizeReleaseReviewDiagnostic("x", target)).toBeNull();
-  });
-});
-
-describe("readReleaseReviewDiagnostic", () => {
-  it("現在の対象と違う診断は返さない（旧実行の原因を現在の結果に見せない）", () => {
-    const d = normalizeReleaseReviewDiagnostic({ cause: "auth_failed" }, target);
-    expect(readReleaseReviewDiagnostic({ diagnostic: d }, target)?.cause).toBe("auth_failed");
-    expect(readReleaseReviewDiagnostic({ diagnostic: d }, { ...target, headSha: "c".repeat(40) })).toBeNull();
-    expect(readReleaseReviewDiagnostic(null, target)).toBeNull();
   });
 });
 

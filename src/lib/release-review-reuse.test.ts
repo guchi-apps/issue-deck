@@ -12,7 +12,7 @@ import {
 } from "@/lib/release-review-reuse";
 
 const assignee: ReleaseReviewAssignee = { agent: "claude", appModel: "claude-opus-5-6" as never, claudeModel: "opus", codexModel: null };
-const initialTarget = { mode: "initial" as const, decisionCount: 0, integrationState: "passed" };
+const initialTarget = { mode: "initial" as const, integrationState: "passed" };
 
 function candidate(overrides: Partial<ReuseCandidate> & { findings?: Record<string, unknown> } = {}): ReuseCandidate {
   return {
@@ -20,7 +20,6 @@ function candidate(overrides: Partial<ReuseCandidate> & { findings?: Record<stri
     state: "passed",
     agent: "claude:opus",
     unverifiedScope: null,
-    decisionCount: 0,
     ...overrides,
     findings: {
       findings: [],
@@ -73,8 +72,6 @@ describe("decideReleaseReviewReuse", () => {
       candidate({ state: "needs_check", unverifiedScope: "統合検証の証跡が未確認のため" }),
       "証跡や常駐プログラムの稼働状況",
     ],
-    ["元の自動対応にユーザー判断", candidate({ decisionCount: 2 }), "ユーザー判断"],
-    ["元の自動対応の判断を読めない", candidate({ decisionCount: null }), "ユーザー判断"],
   ])("%sは引き継がず、理由を残す", (_label, source, reason) => {
     const decision = decideReleaseReviewReuse({ assignee, target: initialTarget, candidates: [source] });
     expect(decision.action).toBe("run");
@@ -87,8 +84,6 @@ describe("decideReleaseReviewReuse", () => {
     const source = candidate();
     const rereview = decideReleaseReviewReuse({ assignee, target: { ...initialTarget, mode: "rereview" }, candidates: [source] });
     expect(rereview).toMatchObject({ action: "run", skipped: { reason: expect.stringContaining("修正の履歴") } });
-    const decided = decideReleaseReviewReuse({ assignee, target: { ...initialTarget, decisionCount: 1 }, candidates: [source] });
-    expect(decided).toMatchObject({ action: "run", skipped: { reason: expect.stringContaining("ユーザー判断") } });
   });
 
   it.each([

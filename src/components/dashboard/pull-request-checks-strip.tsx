@@ -8,7 +8,6 @@ import {
   iosPrecheckCheck,
   type IosPrecheckInput,
 } from "@/lib/pull-request-merge-checks";
-import { NO_RELEASE_CELLS } from "@/lib/release-candidate-checks";
 import type { PullRequestSummary } from "@/types/pull-request";
 
 type StripProps = {
@@ -43,9 +42,7 @@ export function PullRequestChecksStrip({
   onOpenKeyChange,
   className,
 }: StripProps) {
-  const own = buildMergeChecks({ ...cellsFromSummary(pullRequest), release: NO_RELEASE_CELLS }).filter(
-    (check) => !check.common,
-  );
+  const own = buildMergeChecks(cellsFromSummary(pullRequest));
   const checks =
     iosPrecheck === undefined
       ? own
@@ -53,7 +50,6 @@ export function PullRequestChecksStrip({
   return (
     <PullRequestMergeChecks
       className={className}
-      ownOnly
       pullRequestEvidenceLabel={pullRequestEvidenceLabel}
       checks={checks}
       openKey={openKey}
@@ -64,9 +60,7 @@ export function PullRequestChecksStrip({
           <CiWorkflowProgress repositoryFullName={pullRequest.repositoryFullName} checks={pullRequest.ciChecks} />
         ) : null
       }
-      candidate={null}
       onOpenPullRequest={onOpenPullRequest ?? null}
-      onOpenCandidate={null}
     />
   );
 }

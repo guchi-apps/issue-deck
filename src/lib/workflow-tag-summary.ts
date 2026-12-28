@@ -85,6 +85,9 @@ export function summarizeWorkflowTags({
     }
   }
 
+  // 配れないので「配布が必要」とは別に出す。「最新」へも倒さない
+  const setupNeeded = repositories.filter((status) => status.needsInitialSetup).length;
+
   const publishNeeded = overview.sourceAhead?.hasContentDiff === true;
   // 公開の要否を判定できない（最新タグ・比較結果が取れない）。「最新」へ倒さない
   const publishUnknown =
@@ -99,6 +102,9 @@ export function summarizeWorkflowTags({
   }
   if (needed.size > 0) {
     parts.push({ kind: "distribute", label: `配布が必要：${needed.size}リポジトリ` });
+  }
+  if (setupNeeded > 0) {
+    parts.push({ kind: "distribute", label: `初回設定が必要：${setupNeeded}リポジトリ` });
   }
   if (running.size > 0) parts.push({ kind: "running", label: "配布中" });
   if (pending.size > 0) {

@@ -308,21 +308,21 @@ describe("scaffoldCopies（issue-deckの実物をそのまま配る）", () => {
 
   it("配布元がissue-deckに実在する", () => {
     for (const target of targets) {
-      for (const copy of scaffoldCopies(target)) {
+      for (const copy of scaffoldCopies(target, { workflowTag: TAG })) {
         expect(existsSync(join(process.cwd(), copy.source)), copy.source).toBe(true);
       }
     }
   });
 
   it("実行ビットの指定が配布元と一致する", () => {
-    for (const copy of scaffoldCopies(spec())) {
+    for (const copy of scaffoldCopies(spec(), { workflowTag: TAG })) {
       const executable = (statSync(join(process.cwd(), copy.source)).mode & 0o111) !== 0;
       expect(Boolean(copy.executable), copy.source).toBe(executable);
     }
   });
 
   it("書き換えの目印が配布元に実在する（消えたら写しが黙って壊れる）", () => {
-    for (const copy of scaffoldCopies(spec())) {
+    for (const copy of scaffoldCopies(spec(), { workflowTag: TAG })) {
       if (!copy.rewrite) continue;
       const source = readFileSync(join(process.cwd(), copy.source), "utf8");
       expect(source, copy.source).toContain(copy.rewrite.anchor);
@@ -331,7 +331,7 @@ describe("scaffoldCopies（issue-deckの実物をそのまま配る）", () => {
   });
 
   it("deploy.ymlが実行時に読むスクリプトを必ず配る（無いと初回デプロイがその場で落ちる）", () => {
-    const paths = scaffoldCopies(spec()).map((copy) => copy.path);
+    const paths = scaffoldCopies(spec(), { workflowTag: TAG }).map((copy) => copy.path);
     expect(paths).toContain("scripts/update-env-file.sh");
     expect(paths).toContain("scripts/construct-database-url.sh");
     expect(paths).not.toContain(".github/scripts/signaly-notify.sh");
@@ -413,5 +413,61 @@ describe("版上げcaller（#6427）", () => {
 
   it("ルートにpackage.jsonを持たない構成にも置く（#6536）", () => {
     expect([...filesOf(spec({ kind: "fastapi" })).keys()]).toContain(PATH);
+  });
+});
+
+describe("自動マージ判定と修復系のcaller（#6578）", () => {
+  const callers = (target: NewAppSpec) =>
+    new Map(
+      scaffoldCopies(target, { workflowTag: TAG })
+        .filter((copy) => copy.transform)
+        .map((copy) => [
+          copy.path.slice(".github/workflows/".length),
+          copy.transform!(readFileSync(join(process.cwd(), copy.source), "utf8")),
+        ]),
+    );
+
+  it("Next.js系は修復系を含む全部を置き、構成に合う値を差し込む", () => {
+    const files = callers(spec());
+    expect([...files.keys()]).toEqual([
+      "claude-conflict-resolve.yml",
+      "claude-ci-fix.yml",
+      "claude-pr-repair.yml",
+      "claude-review-develop.yml",
+      "claude-review-fix.yml",
+      "deploy-retry.yml",
+    ]);
+    for (const content of files.values()) expect(content).toContain(`@${TAG}`);
+    expect(files.get("claude-ci-fix.yml")).toContain("      runtime-setup: node-db\n      package-manager: pnpm\n");
+    expect(files.get("claude-ci-fix.yml")).toContain('- "CI"');
+    expect(files.get("deploy-retry.yml")).toContain('- "Deploy to Production"');
+  });
+
+  it("deploy.ymlを置かない構成には、それを要るcallerを置かない", () => {
+    const files = callers(spec({ kind: "fastapi", port: 8004 }));
+    expect(files.has("claude-review-develop.yml")).toBe(true);
+    expect(files.has("claude-pr-repair.yml")).toBe(false);
+    expect(files.has("deploy-retry.yml")).toBe(false);
+  });
+
+  it("マルチエージェント運用に対応させない・タグが分からないときは置かない", () => {
+    expect(callers(spec({ multiAgent: false })).size).toBe(0);
+    expect(scaffoldCopies(spec(), { workflowTag: null }).some((copy) => copy.transform)).toBe(false);
+  });
+
+  it("生成したcallerが式の構文検査を通る", () => {
+    const dir = mkdtempSync(join(tmpdir(), "scaffold-callers-"));
+    for (const [file, content] of callers(spec())) writeFileSync(join(dir, file), content);
+    expect(() =>
+      execFileSync("node", [join(process.cwd(), "scripts/check-workflow-expression-syntax.mjs"), dir]),
+    ).not.toThrow();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("CLAUDE.mdは、カテゴリ該当だけではdevelopへのマージを止めないと書く", () => {
+    const claudeMd = content(spec(), "CLAUDE.md");
+    expect(claudeMd).toContain("merge-policy: relaxed");
+    expect(claudeMd).toContain("claude-review-develop.yml");
+    expect(claudeMd).not.toContain("はまだ置かれていない");
   });
 });

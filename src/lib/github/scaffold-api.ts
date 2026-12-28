@@ -96,6 +96,15 @@ export async function resolveScaffoldCopies(
       }
       content = content.split(copy.rewrite.anchor).join(copy.rewrite.replacement(spec));
     }
+    if (copy.transform) {
+      try {
+        content = copy.transform(content);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        problems.push(`${copy.path}（配布元 ${copy.source} から作れませんでした: ${reason}）`);
+        continue;
+      }
+    }
     files.push({ path: copy.path, content, executable: copy.executable });
   }
 

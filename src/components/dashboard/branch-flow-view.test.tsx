@@ -1806,7 +1806,7 @@ describe("BranchFlowView", () => {
       ensureRepositoryOpen();
       expect(screen.queryByText("mainへマージ待ち")).toBeNull();
       // 畳んだ1行と束の見出しの2か所に出る
-      expect(screen.getAllByText("リリース候補のCI実行中").length).toBeGreaterThan(1);
+      expect(screen.getAllByText("リリースのCI実行中").length).toBeGreaterThan(1);
     });
 
     // 自動で進んでいるのか、人がマージする番なのかを行を開かずに見分けられるようにする（#1931）
@@ -1826,7 +1826,7 @@ describe("BranchFlowView", () => {
 
       ensureRepositoryOpen();
       // 畳んだ1行の進行バー（#4930）に付く
-      const pills = screen.getAllByLabelText(/^本番公開 \d\/\d：リリース候補のCI実行中/);
+      const pills = screen.getAllByLabelText(/^本番公開 \d\/\d：リリースのCI実行中/);
       expect(pills.length).toBeGreaterThan(0);
       // 「デプロイ中」と同じ回るアイコン。止まったアイコンを添えても状態は伝わらない
       pills.forEach((pill) => expect(pill.querySelector(".animate-spin")).toBeTruthy());
@@ -1860,7 +1860,7 @@ describe("BranchFlowView", () => {
       ensureRepositoryOpen();
       expect(screen.queryByText("mainへマージ待ち")).toBeNull();
       // 畳んだ1行の進行バー（#4930）が、回るアイコン付きの「マージ判定中」に戻る
-      const pills = screen.getAllByLabelText(/^本番公開 .*\d\/\d：リリース候補のマージ判定中/);
+      const pills = screen.getAllByLabelText(/^本番公開 .*\d\/\d：リリースのマージ判定中/);
       expect(pills.length).toBeGreaterThan(0);
       pills.forEach((pill) => expect(pill.querySelector(".animate-spin")).toBeTruthy());
     });
@@ -1924,7 +1924,7 @@ describe("BranchFlowView", () => {
     it("CI実行中は工程バッジのままで、見出しの件数には数えない（#5664）", () => {
       renderRelease("pending");
 
-      expect(screen.getByText("リリース候補のCI実行中")).toBeTruthy();
+      expect(screen.getByText("リリースのCI実行中")).toBeTruthy();
       expect(screen.queryByText("mainへマージ待ち")).toBeNull();
       expect(screen.queryByText(/待てば進むもの/)).toBeNull();
       expect(screen.queryByText(/手が要るもの/)).toBeNull();
@@ -1950,64 +1950,17 @@ describe("BranchFlowView", () => {
         branchStatuses: [unreleased],
       });
 
-      expect(screen.getAllByText("リリース候補のマージ判定中").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("リリースのマージ判定中").length).toBeGreaterThan(0);
       expect(screen.queryByText("mainへマージ待ち")).toBeNull();
       expect(screen.queryByText(/待てば進むもの/)).toBeNull();
       expect(screen.queryByText(/手が要るもの/)).toBeNull();
-    });
-
-    // #554相当（#4390）: CI成功・判定済みでも、全体レビューの実行中はマージ待ちと併記しない
-    function renderCandidate(releaseChecks: PullRequestSummary["releaseChecks"]) {
-      renderFlow({
-        pullRequests: [
-          makeReleasePullRequest({
-            number: 1600,
-            title: "v3.23.0をmainへリリースする",
-            headRef: "release-main/v3.23.0",
-            state: "open",
-            ciState: "success",
-            releaseChecks,
-          }),
-        ],
-        branchStatuses: [unreleased],
-      });
-    }
-
-    it("全体レビューの実行中は「全体レビュー中」で、マージ待ちを出さず「手が要るもの」に数えない（#4390）", () => {
-      renderCandidate({
-        aiReview: "running",
-        integration: "not_applicable",
-        enforced: false,
-        started: { aiReview: true, integration: false, mac: false },
-      });
-
-      expect(screen.getByText("全体レビュー中")).toBeTruthy();
-      expect(screen.queryByText("mainへマージ待ち")).toBeNull();
-      expect(screen.queryByText("リリース中")).toBeNull();
-      expect(screen.queryByText(/待てば進むもの/)).toBeNull();
-      expect(screen.queryByText(/手が要るもの/)).toBeNull();
-    });
-
-    it("全体レビューと統合検証が並行しているとき、両方の工程が回り、汎用の「リリース中」「CI実行中」は出さない（#4602）", () => {
-      renderCandidate({
-        aiReview: "running",
-        integration: "running",
-        enforced: true,
-        started: { aiReview: true, integration: true, mac: false },
-      });
-
-      // 工程（#5076）のRC検証の見出しは先の統合検証、並行する全体レビューは後ろへ添える
-      expect(screen.getAllByText("統合検証中").length).toBeGreaterThan(0);
-      expect(screen.getByText("＋全体レビュー中")).toBeTruthy();
-      expect(screen.queryByText("リリース中")).toBeNull();
-      expect(screen.queryByText(/CI実行中/)).toBeNull();
     });
 
     it("CI実行中の件数チップを出さず、同じ実行を工程バッジだけで表示する（#4602）", () => {
       renderRelease("pending");
 
       expect(screen.queryByText("CI実行中")).toBeNull();
-      expect(screen.getAllByText("リリース候補のCI実行中").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("リリースのCI実行中").length).toBeGreaterThan(0);
     });
 
     it("根拠が無いCI未完了は回さず、実行中とも言わない（#4602）", () => {
@@ -2024,26 +1977,9 @@ describe("BranchFlowView", () => {
         branchStatuses: [unreleased],
       });
 
-      const pill = screen.getAllByText("リリース候補のCI未完了")[0];
+      const pill = screen.getAllByText("リリースのCI未完了")[0];
       expect(pill.closest("span")?.querySelector(".animate-spin")).toBeNull();
       expect(screen.queryByText(/CI実行中/)).toBeNull();
-    });
-
-    it("検証の失敗は理由付きの「検証失敗」で、マージ待ちではなく「手が要るもの」に数える（#4390）", () => {
-      renderCandidate({ aiReview: "failed", integration: "passed", enforced: false });
-
-      // 進行バー（#4930）の全体レビューの区切りが赤になり、理由は見出しの補足に入る
-      expect(screen.getByText("全体レビューが失敗")).toBeTruthy();
-      expect(screen.getByTitle("全体レビューが失敗しています")).toBeTruthy();
-      expect(screen.queryByText("mainへマージ待ち")).toBeNull();
-      expect(screen.getByText(/手が要るもの1件/)).toBeTruthy();
-    });
-
-    it("必要な検証が揃ったリリース候補は「mainへマージ待ち」になる（#4390）", () => {
-      renderCandidate({ aiReview: "passed", integration: "passed", enforced: true });
-
-      expect(screen.getByText("mainへマージ待ち")).toBeTruthy();
-      expect(screen.queryByText("全体レビュー中")).toBeNull();
     });
 
     // 赤の「CI失敗」と重ねない（直すのかマージするのかを取り違えさせない。#1059）

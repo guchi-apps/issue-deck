@@ -5,7 +5,6 @@ import type {
   MergeJudgementStep,
 } from "@/lib/github/check-rollup";
 import { developSyncDisplayState } from "@/lib/develop-sync-display";
-import { isReleaseJourneyNeedingUser, resolvePullRequestJourney } from "@/lib/release-journey";
 import {
   needsReviewAttention,
   type PullRequestReviewVerdict,
@@ -405,17 +404,11 @@ export function requiresUserMerge(pullRequest: PullRequestSummary): boolean {
   // 60分を超えて未マージのdevelop同期PRは、判定やCIの状態にかかわらず確認待ちに数える（#5799）
   if (developSyncDisplayState(pullRequest) === "stale") return true;
   if (pullRequest.autoMergeEnabled) return false;
-  if (pullRequest.kind === "release") {
-    // 新方式の候補は、工程の担当が人のときだけ（#5076。公開承認待ち・失効・停止は数え、承認後の自動公開・検証中は数えない）。
-    // ブランチ画面・件数APIと同じ判定。旧方式は従来どおり人がmainへマージする
-    const journey = resolvePullRequestJourney(pullRequest);
-    return journey ? isReleaseJourneyNeedingUser(journey) : true;
-  }
+  // 人がmainへマージする
+  if (pullRequest.kind === "release") return true;
   // 本番公開後のdevelop同期PRは巡回が自動でマージする。止まって人の対応が要るときだけ数える（#5081）
   if (pullRequest.developSyncAutoMerge?.status === "held") return true;
   if (pullRequest.kind !== "issue") return false;
-  // 「修正を自動で続ける」の修正PRは、系列が動いている間は人の番ではない（#5138）
-  if (pullRequest.releaseAutoFix) return false;
   if (pullRequest.linkedIssueCheckReason !== null) {
     return pullRequest.linkedIssueCheckReason === "merge";
   }

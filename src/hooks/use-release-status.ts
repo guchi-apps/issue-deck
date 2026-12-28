@@ -1,7 +1,6 @@
 import type { MergeJudgement } from "@/lib/github/check-rollup";
 import type { RepairWorkflowAvailability } from "@/lib/github/pull-request-repair";
 import type { PullRequestRepairRunSummary } from "@/lib/github/pull-request-repair-run";
-import type { ReleaseVerificationSummary } from "@/lib/release-verification-summary";
 
 /** リリース状況の型。`release-button-status.ts`の要約が読む */
 
@@ -43,13 +42,6 @@ export type ReleasePullRequest = {
    * CI状態と同じ1回のGraphQLで取れるため、これを持ってもGitHub APIの消費は増えない。
    */
   mergeJudgement: MergeJudgement;
-  /**
-   * リリースPRの統合検証・全体AIレビューの状態（#4238。リリースPRだけ。記録を読めなかった・
-   * 古いサーバーの応答ではnull／省略）
-   */
-  verification?: ReleaseVerificationSummary | null;
-  /** 公開承認済みで、mainへは自動でマージされる（#5064）。「人が押す番」にしない。読めない・古い応答では省略 */
-  publishApproved?: boolean;
 };
 
 export type BumpPullRequest = ReleasePullRequest & {

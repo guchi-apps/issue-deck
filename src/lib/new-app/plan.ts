@@ -25,6 +25,7 @@
  *   **ブラウザの手作業Issueは残る手順があるときだけ作る**。
  */
 
+import { REVIEW_DEVELOP_CALLER_PATH, scaffoldsCiAndDeploy } from "@/lib/new-app/scaffold-callers";
 import {
   CLOUDFLARE_DURABLE_OBJECT_BINDING,
   CLOUDFLARE_DURABLE_OBJECT_CLASS,
@@ -587,7 +588,53 @@ export type ScaffoldOutcome = {
   paths: string[];
   /** callerが参照している共有ワークフローのタグ。決められなかったら`null` */
   workflowTag: string | null;
+  /** 自動マージの前提の設定結果（#6578）。自動マージ判定のcallerを置いたときだけ入る */
+  autoMerge?: { allowAutoMerge: boolean; developProtected: boolean };
 };
+
+/**
+ * 雛形を置けた場合に、マルチエージェント運用で人か初期化Issueに残る作業（#6578）。
+ * **権限で設定できなかったものは、ここに手作業として明示する。**
+ */
+function multiAgentRemaining(spec: NewAppSpec, scaffold: ScaffoldOutcome | null): string {
+  const paths = scaffold?.paths ?? [];
+  const reviewPlaced = paths.includes(REVIEW_DEVELOP_CALLER_PATH);
+  const autoMerge = scaffold?.autoMerge;
+  const setup = `scripts/setup-develop-auto-merge.sh --apply ${spec.repositoryName}`;
+  const tasks: string[] = [];
+
+  if (!reviewPlaced) {
+    tasks.push(
+      `- [ ] 自動マージ判定と修復系のcallerを置く（issue-deckの画面の設定＞フリート運用。「初回設定が必要」と出る場合は導入Issueを作る）`,
+    );
+  }
+  if (reviewPlaced && !autoMerge?.allowAutoMerge) {
+    tasks.push(
+      `- [ ] **（手作業）** \`Allow auto-merge\` を有効にする（issue-deckのチェックアウトで \`${setup}\`。org ownerの \`gh\` が要る）`,
+    );
+  }
+  if (!autoMerge?.developProtected) {
+    tasks.push(
+      paths.includes(".github/workflows/ci.yml")
+        ? `- [ ] **（手作業）** \`develop\` にBranch protection（CI必須）を設定する（\`${setup}\`）`
+        : `- [ ] **（手作業）** CIを作って最初の\`develop\`向けPRが通ったら、\`develop\` にBranch protection（CI必須）を設定する（\`${setup}\`）。済むまでdevelop向けPRは自動マージされない`,
+    );
+  }
+  if (reviewPlaced && !scaffoldsCiAndDeploy(spec)) {
+    tasks.push(
+      `- [ ] \`deploy.yml\` が\`develop\`へ入ったら、\`claude-pr-repair.yml\`・\`deploy-retry.yml\` をissue-deckの画面（設定＞フリート運用）から配る`,
+    );
+  }
+
+  if (tasks.length === 0) return "";
+  return `
+## マルチエージェント運用
+
+callerは雛形として置かれています。残りは次のとおりです。
+
+${tasks.join("\n")}
+`;
+}
 
 /**
  * 新しいリポジトリに立てる初期化Issue。
@@ -772,14 +819,7 @@ ${scaffold.workflowTag ? `共有ワークフローの参照タグは \`${scaffol
 - [ ] \`develop\` にもBranch protection（CI必須）を設定する
 `
       : spec.multiAgent
-        ? `
-## マルチエージェント運用
-
-callerは雛形として置かれています。残りは保護設定と、まだ配られていないcallerだけです。
-
-- [ ] \`develop\` にBranch protection（CI必須）を設定する
-- [ ] 自動修復系のcaller（\`claude-ci-fix.yml\`・\`claude-conflict-resolve.yml\`・\`claude-pr-repair.yml\`・\`claude-review-develop.yml\`・\`claude-review-fix.yml\`・\`deploy-retry.yml\`）を、issue-deckの画面（設定＞フリート運用）から配る
-`
+        ? multiAgentRemaining(spec, scaffold)
         : "";
 
   return `${origin(refs.parent)}

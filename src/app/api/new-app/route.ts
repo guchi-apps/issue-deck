@@ -13,6 +13,8 @@ import { findExistingVpsLaunchIssue } from "@/lib/github/new-app-existing-issue"
 import {
   cloneRepositoryLabels,
   createOrgRepository,
+  enableAutoMerge,
+  protectDevelopBranch,
   repositoryExists,
   setupDevelopBranch,
 } from "@/lib/github/repositories-api";
@@ -25,6 +27,7 @@ import { decideLaunchError, type NewAppLaunchFailure } from "@/lib/new-app/launc
 import { buildExistingLaunchIssueComment, withNewAppMarker } from "@/lib/new-app/launch-marker";
 import { parseNewAppSpec } from "@/lib/new-app/parse";
 import { buildScaffoldFiles, scaffoldCopies } from "@/lib/new-app/scaffold";
+import { REVIEW_DEVELOP_CALLER_PATH } from "@/lib/new-app/scaffold-callers";
 import {
   MANUAL_STEP_LABEL,
   buildBrowserManualIssueBody,
@@ -235,6 +238,11 @@ async function launchNewApp(
     { owner: NEW_APP_ORG, repo: spec.repositoryName },
     token,
   );
+
+  // 自動マージの前提（#6578）。**`develop`を作った後に置く**——保護をかけるブランチが要る
+  if (scaffold?.paths.includes(REVIEW_DEVELOP_CALLER_PATH)) {
+    scaffold.autoMerge = await configureAutoMerge(token, spec, scaffold.paths, warnings);
+  }
 
   // GitHub Appのインストール対象への追加が要るかは、**Issueの本文を作る前に**決める（#2248）
   const installationScope = await resolveNewAppInstallationScope(userId);
@@ -494,7 +502,7 @@ async function commitScaffold(
   }
 
   const generated = buildScaffoldFiles(spec, { workflowTag });
-  const copies = await resolveScaffoldCopies(token, spec, scaffoldCopies(spec));
+  const copies = await resolveScaffoldCopies(token, spec, scaffoldCopies(spec, { workflowTag }));
   for (const problem of copies.problems) {
     warnings.push(`雛形の ${problem}。初期化Issueで置いてください。`);
   }
@@ -518,4 +526,45 @@ async function commitScaffold(
     );
     return null;
   }
+}
+
+/** `ci.yml`の雛形のジョブ名（Next.js・Cloudflare共通）。必須ステータスチェックに使う */
+const SCAFFOLD_CI_JOB_NAME = "lint-and-build";
+
+/**
+ * `Allow auto-merge`と`develop`の必須チェックを設定する（#6578）。
+ *
+ * **失敗しても立ち上げは止めない。** できなかったぶんは`warnings`と初期化Issueの手作業に残す。
+ * `ci.yml`を置かない構成は必須にできるチェックがまだ無いので、保護は初期化の後に人が入れる。
+ */
+async function configureAutoMerge(
+  token: string,
+  spec: NewAppSpec,
+  scaffoldPaths: string[],
+  warnings: string[],
+): Promise<{ allowAutoMerge: boolean; developProtected: boolean }> {
+  const attempt = async (label: string, run: () => Promise<void>): Promise<boolean> => {
+    try {
+      await run();
+      return true;
+    } catch (error) {
+      // 401は`handlePOST`が判断する（#2442）
+      if (error instanceof GithubApiError && error.status === 401) throw error;
+      console.warn(`[POST /api/new-app] ${label}を設定できませんでした`, error);
+      warnings.push(
+        `${label}を設定できませんでした。scripts/setup-develop-auto-merge.sh --apply ${spec.repositoryName} で手で設定してください（済むまでdevelop向けPRは自動マージされません）。`,
+      );
+      return false;
+    }
+  };
+
+  const allowAutoMerge = await attempt("Allow auto-merge", () =>
+    enableAutoMerge(NEW_APP_ORG, spec.repositoryName, token),
+  );
+  const developProtected = scaffoldPaths.includes(".github/workflows/ci.yml")
+    ? await attempt("developのブランチ保護", () =>
+        protectDevelopBranch(NEW_APP_ORG, spec.repositoryName, token, [SCAFFOLD_CI_JOB_NAME]),
+      )
+    : false;
+  return { allowAutoMerge, developProtected };
 }

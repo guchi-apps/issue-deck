@@ -1,5 +1,5 @@
 import { getDeviceBuildRepository } from "@/lib/device-build-repos";
-import { isRcReleaseCandidateHeadRef, isReleaseCandidateHeadRef } from "@/lib/release-branch";
+import { isReleaseCandidateHeadRef } from "@/lib/release-branch";
 import {
   findCarryingRelease,
   isHotfixPublishPullRequest,
@@ -20,19 +20,13 @@ import {
   extractLinkedIssueNumber,
   isMergeJudgementPending,
 } from "@/lib/pull-request-list";
-import { resolveReleaseStageBadges } from "@/lib/release-stage-badges";
 import {
   isReleaseJourneyMerged,
-  isReleaseJourneyNeedingUser,
   resolveReleaseJourney,
   type ReleaseJourney,
 } from "@/lib/release-journey";
 import { summarizePullRequestHealth, type PullRequestHealthSummary } from "@/lib/pull-request-health";
 import { describeProductionSuspension } from "@/lib/release-verification-config";
-import {
-  isReleaseCandidateClear,
-  resolvePullRequestReleaseVerification,
-} from "@/lib/release-candidate-status";
 import type {
   BranchComparison,
   BranchFlowDeployRun,
@@ -311,11 +305,7 @@ export function isReleaseAutoProgressing(
   return pullRequests.some(
     (pullRequest) =>
       pullRequest?.ciState === "pending" ||
-      isMergeJudgementPending(pullRequest?.mergeJudgement) ||
-      // 公開承認済みは、mainへのマージを含めて待てば進む（#5064）
-      pullRequest?.releaseChecks?.publishApproved === true ||
-      // 統合検証・全体レビューの実行中・待機中も、待てば進む（#4390）
-      (pullRequest !== null && resolvePullRequestReleaseVerification(pullRequest).progress !== null),
+      isMergeJudgementPending(pullRequest?.mergeJudgement),
   );
 }
 
@@ -353,35 +343,12 @@ export function resolveReleaseMergeTarget(
 }
 
 /**
- * 新方式の候補（`release-rc/<番号>`）の「mainへマージ待ち」を工程の担当で絞る（#5455）。
- *
- * 新方式の候補は人がmainへマージするのではなく、公開承認の後にシステムがマージする。CIだけで決める
- * `isWaitingUserMerge`は、作成直後（CIが未登録の`unknown`・候補記録がまだPRに紐づかず工程が取得不能）にも
- * 「main」を立て、畳んだ行に琥珀の「承認: 公開手順を確認」を出していた。通知ベル・Push通知
- * （`release-button-status.ts`の`journeyNeedsUser`）と同じく、工程の担当が人のときだけ待ちにする。
- * **絞るだけで足さない**（旧方式のリリースPR・バンプPRの判定は変えない）
- */
-export function narrowRcMergeTarget(
-  target: ReleaseMergeTarget | null,
-  releasePullRequest: PullRequestSummary | null,
-  journey: ReleaseJourney | null,
-): ReleaseMergeTarget | null {
-  if (target !== "main" || releasePullRequest === null) return target;
-  if (!isRcReleaseCandidateHeadRef(releasePullRequest.headRef)) return target;
-  return isReleaseJourneyNeedingUser(journey) ? target : null;
-}
-
-/**
  * openで、CIが実行中でも失敗でもなく、自動マージ可否の判定も終わっている
  * （＝マージできる状態で止まっている）
  */
 function isWaitingUserMerge(pullRequest: PullRequestSummary | null): boolean {
   if (pullRequest === null || pullRequest.state !== "open") return false;
   if (isMergeJudgementPending(pullRequest.mergeJudgement)) return false;
-  // リリース候補は、統合検証・全体レビューが進行中・問題ありのあいだ「マージ待ち」にしない（#4390）
-  if (!isReleaseCandidateClear(resolvePullRequestReleaseVerification(pullRequest))) return false;
-  // 公開承認済みの候補は、条件が揃えばシステムがmainへマージする（#5064）
-  if (pullRequest.releaseChecks?.publishApproved) return false;
   return pullRequest.ciState !== "pending" && pullRequest.ciState !== "failure";
 }
 
@@ -656,7 +623,6 @@ function buildRepository({
       candidatePullRequest: releasePullRequest,
       mergeTarget: baseMergeTarget,
       deploy: deployState,
-      detached: branchStatus?.releaseRc?.facts ?? null,
     }),
     releases.at(-1)?.pullRequest ?? null,
   );
@@ -693,15 +659,7 @@ function buildRepository({
     releaseAutoProgressing: isReleaseAutoProgressing(releasePullRequest, bumpPullRequest),
     // 人が押す番になったら、紫の「リリース中」から琥珀の「mainへマージ待ち」へ変える（#2038）。
     // 展開したときの見出しと同じ判定・同じ文言を、開かなくても読めるところまで引き上げる。
-    releaseMergeTarget: narrowRcMergeTarget(baseMergeTarget, releasePullRequest, releaseJourney),
-    // 検証の進行・問題（#4390）。見出しと畳んだ1行・集計が同じ値を読む
-    releaseVerification: releasePullRequest
-      ? resolvePullRequestReleaseVerification(releasePullRequest)
-      : null,
-    releaseStages: resolveReleaseStageBadges({
-      bumpPullRequest,
-      candidatePullRequest: releasePullRequest,
-    }),
+    releaseMergeTarget: baseMergeTarget,
     releaseJourney,
     // 畳んだ1行にアイコンと数字だけで出す（#1704・#1886）。手が要るものではないので、
     // 「手が要るもの◯件」の判定（`needsAttention`）には入れない。
@@ -1304,16 +1262,6 @@ export function hasChangesAfterReleaseFreeze(
 }
 
 /**
- * 候補PRへ適用済みのrevisionで取り込まれた作業PRの番号（#5103）。**証拠が取れなければ空**
- * （記録が無い・読めない・候補PRの現在のheadが記録の先端と違う＝古い記録のときは断定しない）
- */
-function importedPullRequestNumbers(release: PullRequestSummary): Set<number> {
-  const rc = release.releaseChecks?.rc;
-  if (!rc?.importedPrs || !rc.currentHeadShas?.includes(release.headSha)) return new Set();
-  return new Set(rc.importedPrs.map((pr) => pr.number));
-}
-
-/**
  * 未リリースの束のレーンを、リリースPRの凍結の前後で分ける（#3664）。
  *
  * 凍結後にdevelopへ入った作業（`afterFreeze`）はそのリリースに含まれず次のリリースへ回るので、
@@ -1336,22 +1284,11 @@ function splitLanesByFreezeOf(
     return { afterFreeze: [], included: groupLanes };
   }
   const frozenAt = new Date(groupFrozenAt ?? releaseContentFrozenAt(release)).getTime();
-  const imported = importedPullRequestNumbers(release);
   const afterFreeze: BranchFlowLane[] = [];
   const included: BranchFlowLane[] = [];
   for (const lane of groupLanes) {
     const latest = laneMergedAts([lane]).at(-1);
-    const late =
-      latest !== undefined &&
-      new Date(latest).getTime() > frozenAt &&
-      // 凍結後にマージされたPRが全て適用済みrevisionで取り込まれていれば、候補に入っている（#5103）
-      !lane.pullRequests.every(
-        (pullRequest) =>
-          !pullRequest.merged ||
-          pullRequest.mergedAt === null ||
-          new Date(pullRequest.mergedAt).getTime() <= frozenAt ||
-          imported.has(pullRequest.number),
-      );
+    const late = latest !== undefined && new Date(latest).getTime() > frozenAt;
     (late ? afterFreeze : included).push(lane);
   }
   return { afterFreeze, included };
