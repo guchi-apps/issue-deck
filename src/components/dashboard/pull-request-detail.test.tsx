@@ -864,7 +864,7 @@ describe("PullRequestDetail", () => {
     expect(status.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(status);
     expect(status.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("CIの内訳")).toBeTruthy();
+    expect(screen.getByTestId("ci-workflow-progress")).toBeTruthy();
     expect(screen.getByText("Unit tests")).toBeTruthy();
   });
 

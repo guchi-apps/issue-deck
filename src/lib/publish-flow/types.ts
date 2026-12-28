@@ -32,6 +32,9 @@ export const PUBLISH_CHECK_LABELS: Record<PublishCheckKind, string> = {
   prerequisites: "公開前の前提",
 };
 
+/** 版上げ前のheadは、公開済みの版タグが既にあるため版タグ検査が必ず失敗する。版上げ後の最終確認では外さない */
+export const VERSION_TAG_CHECK_NAME = "version-tag-check";
+
 /** Mac検証のチップのラベル（点検の5項目とは別。#6066） */
 export const PUBLISH_MAC_LABEL = "Mac検証";
 

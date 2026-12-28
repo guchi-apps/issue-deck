@@ -6,7 +6,7 @@
 import { categorizeChangedFile, isIosVersionLinesOnlyPatch } from "@/lib/release-finalize";
 import { isReleaseHeadRef } from "@/lib/publish-flow/branch";
 import type { ExternalDeployResult } from "@/lib/publish-flow/external-deploy";
-import type { PublishCheckKind, PublishCheckState } from "@/lib/publish-flow/types";
+import { type PublishCheckKind, type PublishCheckState, VERSION_TAG_CHECK_NAME } from "@/lib/publish-flow/types";
 import type { ReleaseVerificationView } from "@/lib/release-merge-gate";
 import { compareVersions } from "@/lib/semver-bump";
 
@@ -28,9 +28,6 @@ export function judgeConflict(mergeable: boolean | null): CheckResult {
 }
 
 export type CiCheckObservation = { name: string; status: string; conclusion: string | null };
-
-/** 版上げ前のheadは、公開済みの版タグが既にあるため版タグ検査が必ず失敗する。版上げ後の最終確認では外さない */
-const VERSION_TAG_CHECK_NAME = "version-tag-check";
 
 export function judgeCi(
   checks: readonly CiCheckObservation[],

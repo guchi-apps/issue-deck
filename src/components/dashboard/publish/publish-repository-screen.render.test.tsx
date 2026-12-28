@@ -402,3 +402,23 @@ describe("PublishRepositoryScreen のiOS配布の欄（#5960）", () => {
     expect(follows(slot, screen.getByTestId("publish-pull-requests"))).toBe(true);
   });
 });
+
+describe("PublishRepositoryScreen の点検チップ（#6537）", () => {
+  it("押すと状態と説明文を開き、もう一度押すと閉じる", () => {
+    render(
+      <PublishRepositoryScreen
+        flow={flow(publication({ checks: [{ kind: "integration", state: "waiting", message: "ビルドの結果を待っています" }] }))}
+        repositoryFullName="example/sample-app"
+        productionVersion="1.0.0"
+        pendingChanges={[]}
+        titleOf={() => null}
+      />,
+    );
+    const chip = within(screen.getByTestId("publish-checks")).getByRole("button", { name: /統合ビルド/ });
+    fireEvent.click(chip);
+    expect(chip.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("group", { name: "統合ビルドの詳細" }).textContent).toContain("ビルドの結果を待っています");
+    fireEvent.click(chip);
+    expect(screen.queryByRole("group", { name: "統合ビルドの詳細" })).toBeNull();
+  });
+});

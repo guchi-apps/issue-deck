@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { CiWorkflowProgress } from "@/components/dashboard/ci-workflow-progress";
 import { useGithubReferenceNavigation } from "@/components/dashboard/github-reference-navigation";
 import { PullRequestMergeChecks } from "@/components/dashboard/pull-request-merge-checks";
 import { useNow } from "@/hooks/use-now";
@@ -30,6 +31,10 @@ type StripProps = {
    * 省略時（PR一覧・ブランチ画面）は従来どおり3項目。`"loading"`は詳細の取得前
    */
   iosPrecheck?: IosPrecheckInput;
+  /** 「CI」の詳細にワークフロー別の内訳を足す（PR一覧。#6537） */
+  showCiBreakdown?: boolean;
+  openKey?: string | null;
+  onOpenKeyChange?: (key: string | null) => void;
   className?: string;
 };
 
@@ -55,6 +60,9 @@ function OwnPullRequestChecksStrip({
   onOpenPullRequest,
   pullRequestEvidenceLabel,
   iosPrecheck,
+  showCiBreakdown = false,
+  openKey,
+  onOpenKeyChange,
   className,
 }: StripProps) {
   const own = buildMergeChecks({ ...cellsFromSummary(pullRequest), release: NO_RELEASE_CELLS }).filter(
@@ -70,6 +78,14 @@ function OwnPullRequestChecksStrip({
       ownOnly
       pullRequestEvidenceLabel={pullRequestEvidenceLabel}
       checks={checks}
+      openKey={openKey}
+      onOpenKeyChange={onOpenKeyChange}
+      ciDetail={
+        // 内訳を作れないPR（未実行・取得不可・100件超）は、状態と理由の説明だけを出す
+        showCiBreakdown && pullRequest.state === "open" && !pullRequest.draft && pullRequest.ciChecks.length > 0 ? (
+          <CiWorkflowProgress repositoryFullName={pullRequest.repositoryFullName} checks={pullRequest.ciChecks} />
+        ) : null
+      }
       candidate={null}
       onOpenPullRequest={onOpenPullRequest ?? null}
       onOpenCandidate={null}

@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState, type CSSProperties } from "react";
-import { ExternalLink, Lock } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, Loader2, Lock, X } from "lucide-react";
 
+import { CiWorkflowProgress } from "@/components/dashboard/ci-workflow-progress";
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import {
   BranchBadge,
@@ -17,6 +18,7 @@ import { ReleaseJourneyInline } from "@/components/dashboard/release-journey";
 import { PullToRefreshIndicator } from "@/components/dashboard/pull-to-refresh-indicator";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
+import { summarizeCiChecks } from "@/lib/ci-workflow-groups";
 import { describeAutoRefreshState, type AutoRefreshIntervalMs } from "@/lib/auto-refresh";
 import { formatTimeOfDay } from "@/lib/format-date-time";
 import { formatRelativeDate } from "@/lib/format-relative-date";
@@ -105,6 +107,19 @@ function PullRequestCard({
   const journey = pullRequest.state === "open" ? resolvePullRequestJourney(pullRequest) : null;
   // 新方式の公開PRは公開画面が正。版上げ前に必ず赤くなる集約CIのマスは出さず、公開画面へ案内する（#5900）
   const publish = pullRequest.state === "open" && isPublishPullRequest(pullRequest);
+  // CIが実行中・失敗なら、どのジョブかを1行で出す（#6537）。公開PRは版上げ前に必ず赤くなるので出さない
+  const ciLine =
+    !publish &&
+    pullRequest.state === "open" &&
+    !pullRequest.draft &&
+    (pullRequest.ciState === "pending" || pullRequest.ciState === "failure")
+      ? summarizeCiChecks(pullRequest.ciChecks)
+      : null;
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  // リリースPRのチェックには「CI」のマスが無いので、内訳は要約行の下に直接開く
+  const [releaseCiOpen, setReleaseCiOpen] = useState(false);
+  const release = pullRequest.kind === "release";
+  const ciOpen = release ? releaseCiOpen : openKey === "ci";
 
   return (
     <li
@@ -160,8 +175,45 @@ function PullRequestCard({
         <PullRequestChecksStrip
           pullRequest={pullRequest}
           onOpenPullRequest={onSelect ? () => onSelect(pullRequest) : null}
+          showCiBreakdown
+          openKey={openKey}
+          onOpenKeyChange={setOpenKey}
           className="-mx-1 px-0"
         />
+      )}
+
+      {ciLine && (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <button
+            type="button"
+            aria-expanded={ciOpen}
+            onClick={() => (release ? setReleaseCiOpen(!releaseCiOpen) : setOpenKey(ciOpen ? null : "ci"))}
+            className={cn(
+              "flex min-h-11 w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-xs",
+              ciLine.tone === "failed"
+                ? "border-destructive/40 bg-destructive/5 text-destructive"
+                : "border-purple-500/30 bg-purple-500/5 text-purple-700 dark:text-purple-300",
+            )}
+            data-testid="pull-request-ci-line"
+          >
+            {ciLine.tone === "failed" ? (
+              <X className="size-3.5 shrink-0" aria-hidden />
+            ) : (
+              <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
+            )}
+            <span className="min-w-0 flex-1 break-words">
+              <span className="font-semibold">{ciLine.workflow}</span>：{ciLine.text}
+            </span>
+            {ciOpen ? (
+              <ChevronDown className="size-4 shrink-0" aria-hidden />
+            ) : (
+              <ChevronRight className="size-4 shrink-0" aria-hidden />
+            )}
+          </button>
+          {release && releaseCiOpen && (
+            <CiWorkflowProgress repositoryFullName={pullRequest.repositoryFullName} checks={pullRequest.ciChecks} />
+          )}
+        </div>
       )}
 
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
