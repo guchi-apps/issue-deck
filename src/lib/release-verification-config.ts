@@ -188,8 +188,8 @@ export const RELEASE_VERIFICATION_REPOS: Readonly<Record<string, ReleaseVerifica
     ],
   },
   // 新規アプリの立ち上げ直後（guchi-apps/issue-deck#6541）。雛形の`ci.yml`に合わせる。
-  // 初期化（guchi-apps/kasane#1）で構成が変わったら直す
-  "guchi-apps/kasane": {
+  // 初期化（guchi-apps/sekiso#1）で構成が変わったら直す
+  "guchi-apps/sekiso": {
     enforced: false,
     stack: "Next.js（pnpm）＋Prisma",
     integrationCommands: [
@@ -197,7 +197,7 @@ export const RELEASE_VERIFICATION_REPOS: Readonly<Record<string, ReleaseVerifica
       "pnpm lint",
       "pnpm typecheck",
       // ビルドは外部サービスへ接続しない。値は`ci.yml`と同じCI専用のプレースホルダー
-      "NODE_ENV=production DATABASE_URL=mysql://placeholder:placeholder@127.0.0.1:3306/app_kasane NEXT_PUBLIC_SUPABASE_URL=https://ci-placeholder.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=ci-placeholder pnpm build:ci",
+      "NODE_ENV=production DATABASE_URL=mysql://placeholder:placeholder@127.0.0.1:3306/app_sekiso NEXT_PUBLIC_SUPABASE_URL=https://ci-placeholder.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=ci-placeholder pnpm build:ci",
     ],
   },
   "guchi-apps/clip-hive": {
