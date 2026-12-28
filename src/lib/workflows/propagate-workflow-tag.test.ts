@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -236,5 +236,14 @@ it("廃止済みcallerだけは旧タグを保ち、他のcallerは更新する"
   const dir = setup({ "claude-issue-dispatch.yml": legacy, "issue-labels.yml": LABELS });
   rewrite(dir, "workflows/v99");
   expect(readFileSync(join(dir, ".github/workflows/claude-issue-dispatch.yml"), "utf8")).toBe(legacy);
+  expect(readFileSync(join(dir, ".github/workflows/issue-labels.yml"), "utf8")).toContain("@workflows/v99");
+});
+
+it("廃止した旧リリースcallerはタグを上げずに削除し、コメントで触れるだけのcallerは残す", () => {
+  const retired = DISPATCH.replace("reusable-ci-fix.yml", "reusable-release-develop-to-main.yml");
+  const mention = `# reusable-release-develop-to-main.yml から写した値\n${LABELS}`;
+  const dir = setup({ "release-develop-to-main.yml": retired, "issue-labels.yml": mention });
+  rewrite(dir, "workflows/v99");
+  expect(existsSync(join(dir, ".github/workflows/release-develop-to-main.yml"))).toBe(false);
   expect(readFileSync(join(dir, ".github/workflows/issue-labels.yml"), "utf8")).toContain("@workflows/v99");
 });

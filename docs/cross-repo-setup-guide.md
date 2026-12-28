@@ -477,6 +477,7 @@ CLAUDE.mdに**無いことを明記**しておかないと、エージェント�
 > `propagate-workflow-tag.yml`（画面の設定ダイアログから起動する配布）が行うのは、対象リポジトリに
 > **既にある**ワークフローファイルの`@workflows/vN`・`prompts-ref`を新しいタグへ書き換えることだけで
 > （`.github/scripts/propagate-workflow-tag.sh`の`sed`）、**新しいcallerファイルを追加はしない。**
+> 例外的に消すのは、廃止した旧リリースcaller（`release-develop-to-main.yml`）だけ（#6551）。
 > 各リポジトリへ最初の1回を置くところまでは、`71.manual-step`のIssueとして起票して人が行う。
 > 2回目以降（タグの追随）は配布の対象に自動で乗る。
 >
@@ -773,8 +774,8 @@ DBの`Repository.archived`はリポジトリの再同期などでしか更新さ
 チェックを外すと従来どおりIssue＋PRの作成までで止まり、マージは人が行う。
 
 **この自動マージはCLAUDE.mdの自動マージ不可カテゴリ（GitHub Actionsの変更）に対する唯一の
-例外で、対象はこの配布PRに限られる。** 差分が`@workflows/vN`と`prompts-ref`の置換だけの
-機械的なPRで、配るタグ自体はissue-deck側で確認を通してから切っているため、配布先で見ても
+例外で、対象はこの配布PRに限られる。** 差分が`@workflows/vN`と`prompts-ref`の置換と、廃止した旧リリース
+caller（`release-develop-to-main.yml`）の削除（#6551）だけの機械的なPRで、配るタグ自体はissue-deck側で確認を通してから切っているため、配布先で見ても
 判断材料が増えない。
 
 #### 連続して押せないようにしてある（#1602）
