@@ -1571,6 +1571,7 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
     完了する。実行が成功してもReleaseが無ければ、質問を文面を変えずに残し、利用者の「確認した」で完了する
     （#6455）。実行中・失敗なら質問を閉じ、登録した確かめ方に従う
   - pi0w: `release-artifacts.yml`（実機への配備は対象外）
+  - agent-toban（#6532）: `release-artifacts.yml`。Windows用インストーラーをReleaseへ公開する（利用者のPCでの更新は対象外）
 - **版ファイルの場所と読み方は、developの版上げcallerの`version-file`・`version-query`に従う**（#5919。無ければ
   `package.json`・`.version`）。`main`に版ファイルが無い初回公開は`develop`の版をそのまま使い、版上げを起動しない（#6427。
   版が読めないときは待たずに止める）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・

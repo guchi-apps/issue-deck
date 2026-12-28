@@ -32,6 +32,14 @@ const NO_DEPLOY_RELEASES: Readonly<Record<string, NoDeployRelease>> = {
     doneMessage: "ソースのReleaseの公開を確認し、mainをdevelopへ戻しました",
     pushBody: "ソースのReleaseを公開しました",
   },
+  // mainへのpushでWindows用インストーラーをReleaseへ公開する。利用者のPCへ入るのはアプリ内の更新ボタンを
+  // 押したときなので、公開はReleaseの掲載までを完了とする
+  "guchi-apps/agent-toban": {
+    workflow: "release-artifacts.yml",
+    failedReason: "Windows用インストーラーの公開が失敗しました",
+    doneMessage: "Windows用インストーラーのReleaseの公開を確認し、mainをdevelopへ戻しました",
+    pushBody: "Windows用インストーラーを公開しました。アプリの「更新を確認」から更新できます",
+  },
 };
 
 export function getNoDeployRelease(repositoryFullName: string): NoDeployRelease | null {
