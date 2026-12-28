@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { SidebarNav, SidebarNavView } from "@/components/dashboard/sidebar-nav";
+import type { DashboardPane } from "@/hooks/use-issue-filters";
 import type { ManualStepAttention } from "@/lib/manual-step-attention";
 import type { MergePendingAttention } from "@/lib/merge-pending-attention";
 import { navViews } from "@/lib/nav-views";
@@ -28,6 +29,7 @@ const NO_MERGE_PENDING: MergePendingAttention = {
   actionRequired: 0,
 };
 
+/** 「さらに表示」の中の行も調べられるよう、既定では開いた状態で描く（閉じた状態は`moreOpen: false`） */
 function renderSidebar(
   pullRequestNavCounts: PullRequestNavCounts,
   navCounts: Record<NavViewId, number> = NAV_COUNTS,
@@ -41,6 +43,9 @@ function renderSidebar(
     ideasCount = null,
     remoteSessionCount = null,
     remoteSessionStarting = false,
+    activePane = "issues",
+    previewRunning = false,
+    moreOpen = true,
   }: {
     checkUserPullRequestCount?: number;
     manualStepAttention?: ManualStepAttention;
@@ -51,17 +56,21 @@ function renderSidebar(
     ideasCount?: number | null;
     remoteSessionCount?: number | null;
     remoteSessionStarting?: boolean;
+    activePane?: DashboardPane;
+    previewRunning?: boolean;
+    moreOpen?: boolean;
   } = {},
 ) {
   render(
     <SidebarNavView
       activeView="all"
       onSelectView={() => {}}
-      activePane="issues"
+      activePane={activePane}
       activePullRequestView="all"
       onSelectPullRequestView={() => {}}
       onSelectFlow={() => {}}
       onSelectPreview={() => {}}
+      previewRunning={previewRunning}
       onSelectUsage={() => {}}
       onSelectReleaseHistory={() => {}}
       onSelectNightlyRun={() => {}}
@@ -79,6 +88,7 @@ function renderSidebar(
       repositories={[]}
     />,
   );
+  if (moreOpen) fireEvent.click(screen.getByRole("button", { name: "さらに表示" }));
 }
 
 function repository(name: string, overrides: Partial<ConnectedRepository> = {}): ConnectedRepository {
@@ -147,7 +157,70 @@ function pullRequestNavItem(view: PullRequestViewId) {
   );
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
+
+/** 左メニューに並んでいる行の名前を、表示順のまま取り出す（件数は除く） */
+function menuLabels() {
+  return Array.from(document.querySelectorAll("nav button"))
+    .map((button) => button.textContent?.replace(/\d+$/, "").trim())
+    .filter((label) => label);
+}
+
+const NO_PULL_REQUESTS: PullRequestNavCounts = { all: 0, "in-progress": 0, completed: 0, release: 0 };
+const MAIN_LABELS = [
+  "すべてのリポジトリ",
+  "Issue一覧",
+  "PR一覧",
+  "確認待ち",
+  "作業待ち",
+  "Issue：未着手",
+  "公開",
+  "リリース履歴",
+];
+
+describe("SidebarNav さらに表示（#6530）", () => {
+  it("初期表示は閉じていて、重要な項目だけを出す", () => {
+    renderSidebar(NO_PULL_REQUESTS, NAV_COUNTS, { moreOpen: false });
+
+    expect(menuLabels()).toEqual([...MAIN_LABELS, "さらに表示"]);
+    expect(
+      screen.getByRole("button", { name: "さらに表示" }).getAttribute("aria-expanded"),
+    ).toBe("false");
+  });
+
+  it("開閉を記憶し、次に描いたときも同じ状態で出す", () => {
+    renderSidebar(NO_PULL_REQUESTS);
+    cleanup();
+    renderSidebar(NO_PULL_REQUESTS, NAV_COUNTS, { moreOpen: false });
+
+    fireEvent.click(screen.getByRole("button", { name: "表示を減らす" }));
+    expect(screen.queryByText("AI使用量")).toBeNull();
+  });
+
+  it("閉じていても、いま開いている画面の行は残す", () => {
+    renderSidebar(NO_PULL_REQUESTS, NAV_COUNTS, { moreOpen: false, activePane: "usage" });
+
+    expect(menuLabels()).toEqual([...MAIN_LABELS, "AI使用量", "さらに表示"]);
+  });
+
+  it("閉じていても、対応が必要なマージ待ちと動作中の確認環境は残す", () => {
+    renderSidebar({ ...NO_PULL_REQUESTS, completed: 2 }, NAV_COUNTS, {
+      moreOpen: false,
+      previewRunning: true,
+      mergePendingAttention: { total: 2, autoMerging: 1, repairing: 0, actionRequired: 1 },
+    });
+
+    expect(menuLabels()).toEqual([
+      ...MAIN_LABELS,
+      "PR：マージ待ち",
+      "確認環境",
+      "さらに表示",
+    ]);
+  });
+});
 
 describe("SidebarNav 構想の件数（#3639）", () => {
   const ideasRow = () => screen.getByText("構想").closest("button") as HTMLElement;
@@ -164,6 +237,7 @@ describe("SidebarNav 構想の件数（#3639）", () => {
     expect(ideasRow().textContent).toBe("構想0");
 
     cleanup();
+    window.localStorage.clear();
     renderSidebar({ all: 0 } as never, undefined, { ideasCount: null });
     expect(ideasRow().textContent).toBe("構想");
   });
@@ -177,6 +251,7 @@ describe("SidebarNav リモートセッションの起動数（#4948）", () => 
     expect(remoteRow().textContent).toBe("リモートセッション2");
 
     cleanup();
+    window.localStorage.clear();
     renderSidebar({ all: 0 } as never, undefined, { remoteSessionCount: null });
     expect(remoteRow().textContent).toBe("リモートセッション");
   });
@@ -186,6 +261,7 @@ describe("SidebarNav リモートセッションの起動数（#4948）", () => 
     expect(remoteRow().querySelector(".animate-spin")).toBeTruthy();
 
     cleanup();
+    window.localStorage.clear();
     renderSidebar({ all: 0 } as never, undefined, { remoteSessionCount: 1 });
     expect(remoteRow().querySelector(".animate-spin")).toBeNull();
   });
@@ -361,25 +437,16 @@ describe("SidebarNav", () => {
     }
   });
 
-  // 4工程（構想・相談→起案・準備→実行・反映待ち→反映済み）の順に並べる（#4543）。
-  // 一覧と要対応は工程から独立して先頭に置き、リポジトリ絞り込みはさらに上、AI使用量は最下部
-  it("リポジトリ絞り込み・一覧・要対応・4工程・補助メニューの順に並べる", () => {
-    renderSidebar({ all: 0, "in-progress": 0, completed: 0, release: 0 });
+  it("開くと、残りの項目を分類ごとに並べる", () => {
+    renderSidebar(NO_PULL_REQUESTS);
 
-    const labels = Array.from(document.querySelectorAll("nav button")).map((button) =>
-      button.textContent?.replace(/\d+$/, "").trim(),
-    );
-    expect(labels.filter((label) => label)).toEqual([
-      "すべてのリポジトリ",
-      "Issue一覧",
-      "PR一覧",
-      "確認待ち",
-      "作業待ち",
+    expect(menuLabels()).toEqual([
+      ...MAIN_LABELS,
+      "表示を減らす",
       "リモートセッション",
       "構想",
       "iOS拡張",
       "コードレビュー",
-      "Issue：未着手",
       "Issue：依存待ち",
       "予約実行",
       "Issue：実行中",
@@ -388,16 +455,14 @@ describe("SidebarNav", () => {
       "PR：本番公開",
       "Issue：本番反映待ち",
       "Issue：公開済み・残作業",
-      "公開",
       "確認環境",
-      "リリース履歴",
       "AI使用量",
     ]);
     expect(Array.from(document.querySelectorAll("nav h2")).map((h) => h.textContent)).toEqual([
       "構想・相談",
-      "起案・準備",
-      "実行・反映待ち",
-      "反映済み",
+      "準備・実行",
+      "本番反映",
+      "その他",
     ]);
   });
 

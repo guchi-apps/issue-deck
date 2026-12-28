@@ -1473,6 +1473,12 @@ export function POST(request: NextRequest) {
   DBを読む画面だけで、GitHub APIを都度叩く経路（下記のPR一覧・サブIssue）は空のまま。
   線引きは[multi-agent/local-quick-start.md](multi-agent/local-quick-start.md)
   「開発サーバーにデータが出ないとき」。
+- **PCの左メニューは、常に出す7項目と「さらに表示」の中の項目に分かれる**（#6530。
+  [`sidebar-nav.tsx`](../src/components/dashboard/sidebar-nav.tsx)）。常に出すのはIssue一覧・PR一覧・
+  確認待ち・作業待ち・Issue：未着手・公開・リリース履歴だけで、**新しい画面の入口は`moreGroups`へ足す**
+  （常設へ足し続けると、項目が多すぎて探せない状態に戻る）。閉じていても、開いている画面の行と
+  `emphasis: "attention"`の行は「さらに表示」の上に残るので、対応が必要な行には`emphasis`を渡す。
+  開閉は`localStorage`（`issue-deck:sidebar-more-open`）に持つ。
 - **左メニューに何をどの順で出すかは、ビューの一覧（`navViews`）とは別に持つ**（#1613。
   [`lib/nav-views.ts`](../src/lib/nav-views.ts)の`sidebarAttentionNavViews`・
   `sidebarQuestionNavViews`・`sidebarIssueNavViews`、
