@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, CircleSlash, Forward, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleSlash, EyeOff, Forward, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
@@ -17,12 +17,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useIssueCommentMutations } from "@/hooks/use-issue-comment-mutations";
 import { useIssueMutations } from "@/hooks/use-issue-mutations";
+import { MANUAL_STEP_LABEL } from "@/lib/github/approval-labels";
 import { CLOSE_CATEGORIES, type CloseCategoryId } from "@/lib/github/issue-close";
 import { cn } from "@/lib/utils";
 import type { Issue, IssueComment } from "@/types/issue";
 
 const CATEGORY_ICONS: Record<CloseCategoryId, { icon: LucideIcon; className: string }> = {
   done: { icon: CircleCheck, className: "text-purple-600" },
+  skipped: { icon: EyeOff, className: "text-muted-foreground" },
   declined: { icon: CircleSlash, className: "text-muted-foreground" },
   elsewhere: { icon: Forward, className: "text-blue-600" },
 };
@@ -74,7 +76,9 @@ export function CloseIssueDialog({
     setCommentError(null);
   }, [open, setError, setCommentError]);
 
-  const category = CLOSE_CATEGORIES.find((candidate) => candidate.id === categoryId)!;
+  const isManualStep = issue.labels.some((label) => label.name === MANUAL_STEP_LABEL);
+  const categories = CLOSE_CATEGORIES.filter((option) => !option.manualStepOnly || isManualStep);
+  const category = categories.find((candidate) => candidate.id === categoryId) ?? categories[0];
   const isSubmitting = isClosing || isCommenting;
   const canSubmit = !isSubmitting && (category.reasons.length === 0 || reasonName !== null);
 
@@ -95,7 +99,7 @@ export function CloseIssueDialog({
       number: issue.number,
       state: "closed",
       stateReason: category.stateReason,
-      closeReasonLabel: reasonName ?? undefined,
+      closeReasonLabel: category.labelName ?? reasonName ?? undefined,
     });
     if (!updated) return;
     postedCommentsRef.current.delete(issueKey);
@@ -115,7 +119,7 @@ export function CloseIssueDialog({
 
         <fieldset className="flex min-w-0 flex-col gap-2" disabled={isSubmitting}>
           <legend className="sr-only">クローズの分類</legend>
-          {CLOSE_CATEGORIES.map((option) => {
+          {categories.map((option) => {
             const selected = option.id === categoryId;
             const { icon: Icon, className } = CATEGORY_ICONS[option.id];
             return (

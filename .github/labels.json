@@ -258,6 +258,12 @@
       "color": "c5def5",
       "description": "起票先のリポジトリを間違えた",
       "category": "close"
+    },
+    {
+      "name": "98.Close: unverified",
+      "color": "c5def5",
+      "description": "確認せずに閉じる",
+      "category": "close"
     }
   ],
   "renames": [

@@ -17,11 +17,11 @@ const onOpenChange = vi.fn();
 
 let rerender: (ui: React.ReactElement) => void;
 
-const dialog = (open: boolean) => (
+const dialog = (open: boolean, target: Issue = issue) => (
   <CloseIssueDialog
     open={open}
     onOpenChange={onOpenChange}
-    issue={issue}
+    issue={target}
     onIssueUpdated={vi.fn()}
     onCommentCreated={vi.fn()}
   />
@@ -64,6 +64,18 @@ it("対応しないは内訳を選ぶまで押せない", async () => {
   expect(requests()[0].body).toMatchObject({
     stateReason: "not_planned",
     closeReasonLabel: "95.Close: obsolete",
+  });
+});
+
+it("確認しないは手作業Issueだけに出て、内訳なしで理由ラベルを送る", async () => {
+  expect(screen.queryByRole("radio", { name: /^確認しない/ })).toBeNull();
+  rerender(dialog(true, { ...issue, labels: [{ name: "71.manual-step" }] } as unknown as Issue));
+  fireEvent.click(screen.getByRole("radio", { name: /^確認しない/ }));
+  fireEvent.click(submit());
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(requests()[0].body).toMatchObject({
+    stateReason: "not_planned",
+    closeReasonLabel: "98.Close: unverified",
   });
 });
 
