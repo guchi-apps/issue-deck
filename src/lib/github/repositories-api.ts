@@ -131,7 +131,7 @@ export async function enableAutoMerge(owner: string, repo: string, token: string
     "PATCH",
     { allow_auto_merge: true },
   );
-  // 権限が足りないとこの項目だけ無視して200を返すことがあるため、値まで確かめる
+  // 200でも反映されていないと手作業の案内が出ないため、応答の値まで確かめる
   if (updated.allow_auto_merge !== true) {
     throw new Error("Allow auto-merge が有効になりませんでした。");
   }
