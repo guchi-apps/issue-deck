@@ -120,6 +120,58 @@ export async function setupDevelopBranch(
   });
 }
 
+/**
+ * `develop`向けPRの自動マージ（`gh pr merge --auto`）に要る`Allow auto-merge`を有効にする（#6578）。
+ * Administration: writeが要るので、作成に使ったユーザー本人のトークンで呼ぶ。
+ */
+export async function enableAutoMerge(owner: string, repo: string, token: string): Promise<void> {
+  const updated = await requestJson<{ allow_auto_merge?: boolean }>(
+    `${GITHUB_API}/repos/${owner}/${repo}`,
+    token,
+    "PATCH",
+    { allow_auto_merge: true },
+  );
+  // 権限が足りないとこの項目だけ無視して200を返すことがあるため、値まで確かめる
+  if (updated.allow_auto_merge !== true) {
+    throw new Error("Allow auto-merge が有効になりませんでした。");
+  }
+}
+
+/**
+ * `develop`に必須ステータスチェックを付ける（#6578）。無いとPRが常に「マージ可能」になり、
+ * `gh pr merge --auto`が断られて毎回`00.check-user`が付く。設定値は
+ * `scripts/setup-develop-auto-merge.sh`と同じ。
+ */
+export async function protectDevelopBranch(
+  owner: string,
+  repo: string,
+  token: string,
+  contexts: string[],
+): Promise<void> {
+  const res = await githubFetch(
+    `${GITHUB_API}/repos/${owner}/${repo}/branches/develop/protection`,
+    token,
+    {
+      method: "PUT",
+      body: {
+        required_status_checks: { strict: false, contexts },
+        enforce_admins: false,
+        required_pull_request_reviews: null,
+        restrictions: null,
+        allow_force_pushes: false,
+        allow_deletions: false,
+      },
+    },
+  );
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new GithubApiError(
+      res.status,
+      `GitHub API request failed: ${res.status} ${owner}/${repo} branches/develop/protection ${detail}`,
+    );
+  }
+}
+
 type GithubLabel = { name: string; color: string; description: string | null };
 
 export type LabelCloneResult = {

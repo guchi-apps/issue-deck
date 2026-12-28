@@ -205,6 +205,69 @@ function RepairRow({ status, running }: { status: Status; running: boolean }) {
 }
 
 /**
+ * 写し元が無く配れないリポジトリの1行（#6578）。導入Issueを作るボタンか、作成済みのIssueを出す。
+ */
+function InitialSetupRow({ status }: { status: Status }) {
+  const [issue, setIssue] = useState(status.initialSetupIssue);
+  const [isCreating, setIsCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const current = issue ?? status.initialSetupIssue;
+
+  async function handleCreate() {
+    setIsCreating(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/workflow-tags/initial-setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repository: status.fullName }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.message ?? `起票に失敗しました (${res.status})`);
+      setIssue({ number: result.number, url: result.url });
+    } catch (err) {
+      setError(clientErrorMessage(err));
+    } finally {
+      setIsCreating(false);
+    }
+  }
+
+  return (
+    <FleetRepositoryRow
+      fullName={status.fullName}
+      icon={<AlertTriangle className="size-3.5 text-amber-500" />}
+      result={
+        <span className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground">
+          <span>初回設定が必要</span>
+          {current ? (
+            <a
+              className="inline-flex items-center gap-0.5 underline underline-offset-2"
+              href={current.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              導入Issue #{current.number}
+              <ExternalLink className="size-3" />
+            </a>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleCreate()}
+              disabled={isCreating}
+            >
+              {isCreating && <Loader2 className="animate-spin" />}
+              導入Issueを作る
+            </Button>
+          )}
+        </span>
+      }
+      detail={error}
+    />
+  );
+}
+
+/**
  * 配布物（ワークフロー以外）が古いリポジトリの1行（#2240）。
  *
  * **独自の変更があるものは目印を出す。** 配布は中身をそのまま上書きするため、配布先の
@@ -303,6 +366,8 @@ export function WorkflowTagStatusView({ tags }: { tags: WorkflowTagsState }) {
   const repairPending = repositories.filter(
     (status) => repairPropagationWorkflows(status).length > 0 && status.repairPullRequest !== null,
   );
+  // 写し元が無く配れないリポジトリ（#6578）
+  const setupRepositories = repositories.filter((status) => status.needsInitialSetup);
   const sharedFileRun = overview?.sharedFilePropagation ?? null;
   // 配布物が古いリポジトリ。更新PRが既に出ているものは対象から外し、下に分けて出す（#2240）
   const sharedFileTargets = sharedFilePropagationTargets(repositories);
@@ -768,6 +833,21 @@ export function WorkflowTagStatusView({ tags }: { tags: WorkflowTagsState }) {
             <strong>自動マージはしません</strong>（内容を確認してマージしてください）。
             </InfoHint>
           </div>
+        </div>
+      )}
+
+      {setupRepositories.length > 0 && (
+        <div className="mt-2 flex flex-col gap-1.5 border-t pt-2">
+          <span className="text-sm font-medium">初回設定が必要（{setupRepositories.length}）</span>
+          <p className="text-xs text-muted-foreground">
+            写し元になるワークフローが無いため、画面からは配れません。リポジトリごとの判断が要るので、
+            導入Issueを作って実装します。
+          </p>
+          <ul className="flex flex-col">
+            {setupRepositories.map((status) => (
+              <InitialSetupRow key={status.fullName} status={status} />
+            ))}
+          </ul>
         </div>
       )}
 

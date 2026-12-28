@@ -42,6 +42,8 @@ function status(overrides: Partial<WorkflowTagStatus> = {}): WorkflowTagStatus {
     missingRepairWorkflows: [],
     brokenRepairWorkflows: [],
     repairPullRequest: null,
+    needsInitialSetup: false,
+    initialSetupIssue: null,
     outdatedSharedFiles: [],
     customizedSharedFiles: [],
     sharedFilePullRequest: null,
@@ -612,5 +614,42 @@ describe("不足しているワークフローの配布（#1948・#1475）", () 
 
     await screen.findByText(repositoryNameMatcher("guchi-apps/car-care"));
     expect(screen.queryByText("共有スクリプト")).toBeNull();
+  });
+});
+
+describe("初回設定が必要なリポジトリ（#6578）", () => {
+  it("「初回設定が必要」と出し、導入Issueを作るとリンクに変わる", async () => {
+    const fetchMock = mockFetch({
+      latest: "workflows/v19",
+      repositories: [status({ fullName: "guchi-apps/sample", outdated: false, needsInitialSetup: true })],
+      propagation: null,
+    });
+    render(<WorkflowTagStatusSection open />);
+
+    expect(await screen.findByText("初回設定が必要（1）")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "導入Issueを作る" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/workflow-tags/initial-setup",
+        expect.objectContaining({ body: JSON.stringify({ repository: "guchi-apps/sample" }) }),
+      ),
+    );
+  });
+
+  it("導入Issueがopenならボタンを出さない", async () => {
+    mockFetch({
+      latest: "workflows/v19",
+      repositories: [
+        status({
+          needsInitialSetup: true,
+          initialSetupIssue: { number: 7, url: "https://github.com/guchi-apps/sample/issues/7" },
+        }),
+      ],
+      propagation: null,
+    });
+    render(<WorkflowTagStatusSection open />);
+
+    expect(await screen.findByText(/導入Issue #7/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "導入Issueを作る" })).toBeNull();
   });
 });

@@ -36,7 +36,14 @@ import {
   publicUrlFor,
   type NewAppSpec,
 } from "@/lib/new-app/spec";
+import {
+  REVIEW_DEVELOP_CALLER_PATH,
+  scaffoldCallerCopies,
+  scaffoldCallerFiles,
+  scaffoldsCiAndDeploy,
+} from "@/lib/new-app/scaffold-callers";
 import { PUBLISH_VERSION_WORKFLOW } from "@/lib/publish-flow/branch";
+import { repairWorkflowLabel } from "@/lib/workflow-tags";
 
 /** 雛形として作る1ファイル。 */
 export type ScaffoldFile = {
@@ -62,6 +69,8 @@ export type ScaffoldCopy = {
    * `anchor`が見つからない場合は配布側が例外を投げ、写しが黙って壊れるのを防ぐ。
    */
   rewrite?: { anchor: string; replacement: (spec: NewAppSpec) => string };
+  /** 雛形の差し込み。失敗は例外で返し、そのファイルは置かない */
+  transform?: (content: string) => string;
 };
 
 /** 立ち上げが決めきれない値の暫定値。テーマカラーは画面で決めた`spec.themeColor`を使う。 */
@@ -90,7 +99,7 @@ function hasPackageVersion(spec: NewAppSpec): boolean {
  * `deploy.yml`が実行時に読むもの（`update-env-file.sh`・`construct-database-url.sh`）は
  * **雛形に含めないと初回デプロイがその場で落ちる**ので、種別に応じて必ず入れる。
  */
-export function scaffoldCopies(spec: NewAppSpec): ScaffoldCopy[] {
+export function scaffoldCopies(spec: NewAppSpec, options: ScaffoldOptions): ScaffoldCopy[] {
   const profile = newAppProfile(spec);
   const copies: ScaffoldCopy[] = [
     {
@@ -108,6 +117,11 @@ export function scaffoldCopies(spec: NewAppSpec): ScaffoldCopy[] {
       },
     },
   ];
+
+  // 自動マージ判定と修復系のcaller（#6578）。置く条件は`issue-labels.yml`と同じ
+  if (spec.multiAgent && options.workflowTag) {
+    copies.push(...scaffoldCallerCopies(spec, options.workflowTag));
+  }
 
   if (isCloudflare(spec)) {
     copies.push({ source: "scripts/version-changelog.mjs", path: "scripts/version-changelog.mjs" });
@@ -192,7 +206,7 @@ export function buildScaffoldFiles(spec: NewAppSpec, options: ScaffoldOptions): 
 
   files.push({ path: ".github/secrets-manifest.tsv", content: secretsManifest(spec) });
   files.push({ path: ".gitignore", content: gitignore(spec) });
-  files.push({ path: "CLAUDE.md", content: claudeMd(spec) });
+  files.push({ path: "CLAUDE.md", content: claudeMd(spec, tag) });
   files.push({ path: "README.md", content: readme(spec) });
 
   // PrismaはNext.js系のスタックのもの。FastAPIはSQLAlchemyを使うため置かない
@@ -210,7 +224,7 @@ export function buildScaffoldFiles(spec: NewAppSpec, options: ScaffoldOptions): 
 export function scaffoldPathList(spec: NewAppSpec, options: ScaffoldOptions): string[] {
   return [
     ...buildScaffoldFiles(spec, options).map((file) => file.path),
-    ...scaffoldCopies(spec).map((copy) => copy.path),
+    ...scaffoldCopies(spec, options).map((copy) => copy.path),
   ].sort();
 }
 
@@ -672,7 +686,7 @@ ${isCloudflare(spec) ? "npm run dev" : `${profile.packageManager} dev`}
  * プロンプトに書いてある必要がある。ここに置くのは横断的な判断基準だけで、手順の正は
  * 共有知識（`.shared-context/`）とissue-deckの`docs/`にある。
  */
-function claudeMd(spec: NewAppSpec): string {
+function claudeMd(spec: NewAppSpec, tag: string | null): string {
   const profile = newAppProfile(spec);
   const repo = `${NEW_APP_ORG}/${spec.repositoryName}`;
   const verify = isNextKind(spec)
@@ -718,7 +732,6 @@ npm run build:ci
     ...(spec.multiAgent
       ? [
           "- `issue-labels.yml` … 進捗の状態遷移をイベント駆動で報告する",
-
         ]
       : []),
     ...(isCloudflare(spec)
@@ -729,7 +742,13 @@ npm run build:ci
   初回の\`main\`マージが作った\`vX.Y.Z\`タグと同じバージョンのまま2回目の公開を出すと、
   \`deploy.yml\`のタグ作成が落ちて本番デプロイが止まる（${NEW_APP_ORG}/issue-deck#2378）`,
     "- `sync-secrets.yml` … 1Passwordから`.github/secrets-manifest.tsv`のとおりに同期する",
+    ...(spec.multiAgent && tag
+      ? scaffoldCallerFiles(spec).map(
+          (file) => `- \`${file}\` … ${repairWorkflowLabel(file)}`,
+        )
+      : []),
   ].join("\n");
+  const callersPlaced = spec.multiAgent && tag !== null;
 
   return `# ${spec.repositoryName} 固有ルール
 
@@ -846,6 +865,12 @@ Statusを進めるのはissue-deckだけで、各ワークフローは進捗報�
 認証・認可／DBスキーマ変更・マイグレーション／本番環境の設定／GitHub Actionsやデプロイ設定／
 Secretsや環境変数／課金・決済／大規模な依存関係の更新／\`develop\`→\`main\`のマージ。
 
+**ただし\`develop\`向けPRは、カテゴリに該当するだけでは自動マージを止めない**
+（\`${REVIEW_DEVELOP_CALLER_PATH.split("/").pop()}\`の既定\`merge-policy: relaxed\`。本番へ出るには
+\`develop\`→\`main\`のマージをもう1回通る）。止まるのは自動レビューが要修正と判定した場合、
+\`.github/workflows/\`を変えるPRで代わりのレビューが通らない場合、判定が失敗した場合。
+マージ前に必ず自分の目で通したい変更には\`00.check-user\`を手で付ける。
+
 ## PR本文テンプレート
 
 \`develop\`宛のPRには次を記載する。対応Issueは\`closes #番号\`を使わず\`#番号\`のみ
@@ -866,11 +891,14 @@ Secretsや環境変数／課金・決済／大規模な依存関係の更新／\
 
 ${workflowList}
 
-自動修復系（\`claude-ci-fix.yml\`・\`claude-conflict-resolve.yml\`・\`claude-pr-repair.yml\`・
-\`claude-review-develop.yml\`・\`claude-review-fix.yml\`・\`deploy-retry.yml\`）はまだ置かれていない。issue-deckの画面
-（設定＞フリート運用）から\`${repo}\`へ配れる。
+${
+    callersPlaced && scaffoldsCiAndDeploy(spec)
+      ? ""
+      : `置かれていない自動修復系のcallerは、issue-deckの画面（設定＞フリート運用）から\`${repo}\`へ配れる。
+写し元になる修復callerが1つも無い場合は「初回設定が必要」と表示され、そこから導入Issueを作る。
 
-**callerに書ける\`with:\`は、参照しているタグ時点の再利用ワークフローが持つ入力だけ。**
+`
+  }**callerに書ける\`with:\`は、参照しているタグ時点の再利用ワークフローが持つ入力だけ。**
 宣言されていない入力を渡すとワークフローの読み込み自体が失敗する。
 `;
 }
