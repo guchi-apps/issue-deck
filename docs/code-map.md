@@ -4886,16 +4886,6 @@ PR一覧は引かないため、一覧の「CI」は実CIの結果のまま。
 - **通常PRの詳細に「最新のbaseを取り込む」と「CIを再実行」がある（#4626）。** どちらもPC・スマホ共通の`PullRequestDetail`に置き、リリースPR・バージョンバンプPR・クローズ済みには出さない。`POST /api/pull-requests/update-branch`は操作の直前にPRを取り直し、`decideUpdateBranch`（[`lib/pull-request-update-branch.ts`](../src/lib/pull-request-update-branch.ts)）でopen・head SHA一致・フォーク・競合を確かめてから、`expected_head_sha`付きで`PUT /pulls/{n}/update-branch`（headへbaseをマージ。force pushなし）を呼ぶ。取り込みで生まれた新しいheadへ`synchronize`でCI・レビューが起動するので、自動マージ判定は既存のまま。`mergeable_state`の`behind`は詳細だけが`mergeableState`として載せ、待機理由を出す。`POST /api/pull-requests/ci-rerun`は`decideCiRerun`（[`lib/pull-request-ci-rerun.ts`](../src/lib/pull-request-ci-rerun.ts)）で、**現在のheadの`pull_request`イベントのCI runだけ**（AIレビュー・デプロイ・リリース系のworkflowと古いSHAのrunは除く）を、失敗分（`rerun-failed-jobs`）か全体（`rerun`）で再実行する。実行中・実行記録なし・head変更は409。headに実行記録が無いときの強制起動は行わず、取り込みで新headを作る案内を出す。`GET`は画面に対象workflow・状態・SHAを見せる。
 - **PR詳細の対応パネルに「AIレビューを再実行」がある（#5158）。** secretの同期など、コードを変えずに指摘の前提を解消したときに使う。`POST /api/pull-requests/review-rerun`は操作の直前にPRを取り直し、`decideReviewRerun`（[`lib/pull-request-review-rerun.ts`](../src/lib/pull-request-review-rerun.ts)）でopen・develop向け・head SHA一致を確かめ、**現在のheadの`claude-review-develop.yml`（`pull_request`イベント）の最新run**を`rerun`する。実行中・実行記録なし（ローカルのレビューで判定されたPRなど）は409。PRのclose→reopenで起動し直す`restartReviewAtSameHead`は、他のワークフローや通知まで動かしreopen失敗でPRが閉じたまま残りうるため、画面の操作には使わない。**GitHubが再実行を`cannot be retried`の403で拒んだときだけ**（ジョブが`queued`のまま取り残されたrun。#5212）、取り直したPRを`decideReviewRestart`で確かめて、下書き→レビュー可能の往復で`ready_for_review`のrunを起こす。権限不足の403とは`isWorkflowRunRetryRefused`で分ける。実行機待ちで取り残されたPRは、巡回`runReviewStallRescueSweep`（[`lib/github/pull-request-review-stall-rescue.ts`](../src/lib/github/pull-request-review-stall-rescue.ts)。#5215）が同じ手順（`rerunPullRequestReview`）で1回やり直し、直らなければPushで知らせる。同じ巡回は、**自動マージを予約したままGitHubがマージを起こさず止まったPR**（判定から10分以上・チェック成功のまま。判定は[`lib/pull-request-auto-merge-stuck.ts`](../src/lib/pull-request-auto-merge-stuck.ts)。#5326）も拾い、`auto-merge`ジョブだけをHEADごとに1回再実行する（[`lib/github/pull-request-auto-merge-rerun.ts`](../src/lib/github/pull-request-auto-merge-rerun.ts)の`rerunPullRequestAutoMerge`。停滞から動き出したセッションの確認待ちを外したときの`resolveInterruptedSession`も同じ部品を使う）。同じパネルは**要確認（人の確認待ち）と要修正（不具合）を色・文言・並びで分ける**（要確認は空色の枠でマージ確認を先頭に置き、指摘タブの印も赤ではなく空色）。
 
-## 全体レビュー・修正の外部エージェント向けAPI／MCP（#4588）
-
-詳細・接続手順・異常系は[docs/review-agent-api.md](review-agent-api.md)。
-
-- `src/lib/review-agent/auth.ts` … 専用トークン（`ReviewAgentToken`。SHA-256のみ保存・期限・失効・repository許可・read/write/resume）の発行・検証と監査（`ReviewAgentAuditLog`）
-- `src/lib/review-agent/service.ts` … ツール定義と`callReviewAgentTool`（RESTとMCPの共通の入口）。**いま公開しているツールは無い**（#6550）
-- `src/lib/review-agent/mcp.ts` … JSON-RPC（initialize・tools/list・tools/call・ping）
-- `GET /api/review-agent/tools`・`POST /api/review-agent/tools/<name>` … REST。`POST /api/mcp/review-agent` … MCP（Streamable HTTP・POSTのみ）。認証は`Authorization: Bearer ida_…`
-- `GET/POST/DELETE /api/settings/review-agent-tokens` … トークンの一覧・発行・失効（ログイン済みの本人のみ。UIは設定＞フリート運用）
-
 ## DiscordなどのリンクプレビューのIssue・PRカード（#5036）
 
 Discordに貼るURLは従来の`/dashboard?issue=…`・`?pr=…`のまま（#5035のUniversal Linkも`/dashboard`だけが対象）。
