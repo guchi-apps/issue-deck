@@ -250,6 +250,18 @@ export const RELEASE_VERIFICATION_REPOS: Readonly<Record<string, ReleaseVerifica
     stack: "Electron（npm）",
     integrationCommands: [NPM_CI, "npm test"],
   },
+  // 立ち上げ（#6541）。コマンドは雛形の`ci.yml`に合わせた。テストを足したらここにも足す。
+  // buildの環境変数は`ci.yml`と同じCI専用のダミー（ビルドは外部へ接続しない）
+  "guchi-apps/kasane": {
+    enforced: false,
+    stack: "Next.js（pnpm）＋Prisma",
+    integrationCommands: [
+      "pnpm install --frozen-lockfile",
+      "pnpm lint",
+      "pnpm typecheck",
+      "DATABASE_URL=mysql://placeholder:placeholder@127.0.0.1:3306/app_kasane NEXT_PUBLIC_SUPABASE_URL=https://ci-placeholder.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=ci-placeholder pnpm build:ci",
+    ],
+  },
 };
 
 /**
