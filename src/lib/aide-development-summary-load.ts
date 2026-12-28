@@ -119,7 +119,8 @@ export async function loadDevelopmentSummary(params: {
         select: { fullName: true, archived: true, lastSyncedAt: true, installation: { select: { installationId: true } } },
       }),
       db.hiddenRepository.findMany({ where: { userId }, select: { repository: { select: { fullName: true } } } }),
-      getIssuesForUser(userId, { bodies: "none" }),
+      // 手作業の前提待ち・公開が待っている目印（#6538）は本文から読むので、画面と同じくopenの本文を渡す
+      getIssuesForUser(userId, { bodies: "open" }),
       db.snoozedItem.findMany({
         where: { userId },
         include: { repository: { select: { fullName: true } } },

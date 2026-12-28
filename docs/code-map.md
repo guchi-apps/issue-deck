@@ -1632,6 +1632,8 @@ export function POST(request: NextRequest) {
     1回だけ作り、左メニューの件数・一覧のヘッダー・ベル・確認待ちトーストへ配る——判定を
     呼び出し側ごとに書くと「メニューからは消えているのにベルには出ている」状態になる。
 - **「ユーザーの作業待ち」（`71.manual-step`）は、いま実行できる件数だけを出す**
+  （動作の確認だけのものは「公開済み・残作業」へ分ける。#6538、
+  [`lib/verification-only-issue.ts`](../src/lib/verification-only-issue.ts)）
   （#1613で橙色の強調を、#1763で件数そのものを。
   [`lib/manual-step-attention.ts`](../src/lib/manual-step-attention.ts)）。
   手作業の多くは起点の変更が本番へ出るまで実行できず、総数のままだと数週間先まで実行できない

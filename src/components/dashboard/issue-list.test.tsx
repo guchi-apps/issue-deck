@@ -1543,3 +1543,17 @@ describe("コードレビューのリポジトリ別の枠", () => {
     expect(screen.getByText(/car-care（2026-09-01）/)).toBeTruthy();
   });
 });
+
+describe("動作の確認だけの手作業（#6538）", () => {
+  it("行に理由を添える", () => {
+    renderList({
+      issues: [
+        makeIssue({
+          title: "[手作業] iPhone: 録音が続くかを確かめる",
+          labels: [{ name: "71.manual-step", color: "d876e3", description: null }],
+        }),
+      ],
+    });
+    expect(screen.getByText("動作の確認のみ")).toBeTruthy();
+  });
+});

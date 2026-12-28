@@ -5,6 +5,7 @@ import {
   summarizeManualStepPrerequisites,
   type ManualStepPrerequisite,
 } from "@/lib/manual-step-prerequisites";
+import { isVerificationOnlyIssue } from "@/lib/verification-only-issue";
 import type { Issue } from "@/types/issue";
 
 /** 左メニュー「ユーザーの作業待ち」の内訳（#1613） */
@@ -118,7 +119,8 @@ function computeReadiness(
   for (const issue of issues) {
     if (issue.state !== "open") continue;
     const manualStep = isManualStepIssue(issue.labels);
-    if (manualStepOnly && !manualStep) continue;
+    // 動作の確認だけのものは「公開済み・残作業」に並べ、作業待ちの件数・通知・案内に数えない（#6538）
+    if (manualStepOnly && (!manualStep || isVerificationOnlyIssue(issue))) continue;
 
     const references = collectPrerequisiteReferences(issue, referenceIssues);
     if (!manualStep && references.length === 0) continue;

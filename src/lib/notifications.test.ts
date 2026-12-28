@@ -364,6 +364,19 @@ describe("buildNotifications 確認待ち・手作業待ち", () => {
     expect(items[0].target).toEqual({ kind: "issue", issueId: "issue-20" });
   });
 
+  it("動作の確認だけの手作業は出さない。公開が待っているものは出す（#6538）", () => {
+    const title = "[手作業] iPhone: 録音が続くかを確かめる";
+    const labels = [label("71.manual-step")];
+    const items = build({
+      issues: [
+        makeIssue({ id: "issue-20", number: 20, title, labels }),
+        makeIssue({ id: "issue-21", number: 21, title, labels, body: "<!-- issue-deck:publication-manual:abc -->" }),
+      ],
+    });
+
+    expect(items.map((i) => i.id)).toEqual(["manual-step:issue-21"]);
+  });
+
   it("前提条件が残っている手作業Issueは出さない（#1801）", () => {
     const items = build({
       issues: [
