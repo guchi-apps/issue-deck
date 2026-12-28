@@ -3,6 +3,7 @@
  *
  * 同じhead commitには`push`と`pull_request`の2本の実行が付くことがあるため、**同じワークフローの
  * 同名ジョブは1行にまとめる**（失敗＞実行中＞待ち＞中止＞成功＞スキップ。失敗を隠さない）。
+ * 中止はPRのCI状態・公開の点検と同じく合格にしない。
  */
 import { VERSION_TAG_CHECK_NAME } from "@/lib/publish-flow/types";
 import {
@@ -81,7 +82,9 @@ export function groupCiChecks(
             ? "failed"
             : states.includes("running") || states.includes("queued")
               ? "running"
-              : "done",
+              : states.includes("cancelled")
+                ? "failed"
+                : "done",
     };
   });
 
@@ -99,7 +102,7 @@ function joinNames(names: string[]): string {
   return names.length > NAME_LIMIT ? `${shown} ほか${names.length - NAME_LIMIT}件` : shown;
 }
 
-/** 「CI：test・build を実行中（2/5完了）」の1行。失敗も実行中も無ければnull */
+/** 「CI：test・build を実行中（2/5完了）」の1行。失敗・実行中・中止のどれも無ければnull */
 export function summarizeCiChecks(checks: readonly CiCheckWithWorkflow[]): CiSummaryLine | null {
   const groups = groupCiChecks(checks);
   const jobs = groups.flatMap((group) =>
@@ -114,7 +117,11 @@ export function summarizeCiChecks(checks: readonly CiCheckWithWorkflow[]): CiSum
     return { tone: "failed", workflow: workflowOf(failed), text: `${joinNames(failed.map((j) => j.name))} が失敗` };
   }
   const active = jobs.filter((job) => job.state === "running" || job.state === "queued");
-  if (active.length === 0) return null;
+  if (active.length === 0) {
+    const cancelled = jobs.filter((job) => job.state === "cancelled");
+    if (cancelled.length === 0) return null;
+    return { tone: "failed", workflow: workflowOf(cancelled), text: `${joinNames(cancelled.map((j) => j.name))} が中止` };
+  }
   // スキップは進み具合に数えない
   const counted = jobs.filter((job) => job.state !== "skipped");
   const progress = `（${counted.length - active.length}/${counted.length}完了）`;

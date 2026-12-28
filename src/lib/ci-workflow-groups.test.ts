@@ -44,6 +44,13 @@ describe("groupCiChecks", () => {
 });
 
 describe("summarizeCiChecks", () => {
+  it("中止は完了扱いにせず、失敗も実行中も無ければ中止を出す（#6559）", () => {
+    const checks = [check("lint", "success"), check("test", "cancelled")];
+    expect(groupCiChecks(checks)[0]).toMatchObject({ state: "failed" });
+    expect(summarizeCiChecks(checks)).toEqual({ tone: "failed", workflow: "CI", text: "test が中止" });
+    expect(summarizeCiChecks([...checks, check("build", null)])).toMatchObject({ tone: "running" });
+  });
+
   it("実行中のジョブと進み具合を出し、スキップは数えない", () => {
     expect(
       summarizeCiChecks([
