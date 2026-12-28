@@ -103,7 +103,7 @@ LIGHT_FILES="${ISSUE_DECK_RELEASE_REVIEW_LIGHT_FILES:-1}"
 LIGHT_CLAUDE_MODEL="${ISSUE_DECK_RELEASE_REVIEW_LIGHT_CLAUDE_MODEL-sonnet}"
 LIGHT_CODEX_MODEL="${ISSUE_DECK_RELEASE_REVIEW_LIGHT_CODEX_MODEL:-}"
 LIGHT_EFFORT="${ISSUE_DECK_RELEASE_REVIEW_LIGHT_EFFORT:-}"
-# 更新履歴とみなすパス。`src/lib/release-finalize.ts`の`CHANGELOG_PATTERN`と揃える
+# 更新履歴とみなすパス。`src/lib/release-version-files.ts`の`CHANGELOG_PATTERN`と揃える
 CHANGELOG_PATH_RE='(^|/)(changelog|release-notes|updates?-history)[^/]*$'
 # コードとして読み込まれる拡張子（更新履歴の名前でも軽量にしない。#5958）
 CODE_EXT_RE='\.(ts|tsx|js|jsx|mjs|cjs|py|sh|rb|go|rs|swift|kt|java|php|vue|svelte)$'
@@ -663,7 +663,7 @@ VERSION_LINE_RE='^[+-][[:space:]]*("version"[[:space:]]*:[[:space:]]*"[^"]*",?|(
 # 振り分けはパスと差分の形だけで決める。どれにも当たらない・判断できないものは本体のバッチ（何も出さない）。常に0で返る
 # - 除外（常に本体）: エージェントへの指示（`prompts/`・`.claude/`・`CLAUDE.md`・`AGENTS.md`・`SKILL.md`）、`.github/`（更新履歴を除く）、
 #   DBのスキーマ・マイグレーション（`prisma/`・`migrations/`）。Markdownでも挙動を決めるもの
-# - changelog: 更新履歴（`release-finalize.ts`の`CHANGELOG_PATTERN`と同じ名前）のうち、コードの拡張子でないもの
+# - changelog: 更新履歴（`release-version-files.ts`の`CHANGELOG_PATTERN`と同じ名前）のうち、コードの拡張子でないもの
 # - docs: `docs/`配下と、Markdown（`.md`・`.mdx`・`.markdown`。`requirements.txt`のような依存の一覧と紛れる`.txt`は含めない）
 # - version: JSON・TOML・iOSの設定で、変更行がすべて版の行のもの（依存やスクリプトの変更が混ざれば本体）
 # - test: テストのファイルで、対になる本体がこのリリースで変わっていないと確かめられるもの（同じ名前の変更ファイルが無く、

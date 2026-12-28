@@ -1,6 +1,6 @@
 /**
- * リリースの工程表示で使う状態・担当の型と読み上げ文言（#5867）。旧方式の本番リリース工程（`release-journey.ts`）と
- * 新方式の公開画面（`publish-flow/journey.ts`）が同じ約束を使う。**旧方式を片付けるときもこのファイルは残す**
+ * リリースの工程表示で使う状態・担当の型と読み上げ文言（#5867）。本番リリース工程（`release-journey.ts`）と
+ * 公開画面（`publish-flow/journey.ts`）が同じ約束を使う。
  */
 export type JourneyState =
   /** 済み */
@@ -19,7 +19,7 @@ export type JourneyState =
   | "unknown"
   /** まだ */
   | "todo"
-  /** 対象外（旧方式の候補・通らなかった工程） */
+  /** 対象外（通らなかった工程） */
   | "skipped";
 
 export type JourneyTone = Exclude<JourneyState, "done" | "todo" | "skipped">;

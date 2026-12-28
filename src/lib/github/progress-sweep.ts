@@ -569,21 +569,10 @@ export type ClosedStrandedFacts = {
   /** `main...headSha`の二点比較。取得できなければ`null` */
   compareWithMain: { aheadBy: number } | null;
   /**
-   * そのPRを取り込んだリリース候補のrevisionが`main`の祖先になっているか（#5133）。
-   * `aheadBy !== 0`のときだけIO側が確かめる。省略時は`false`
-   */
-  importedCandidateInMain?: boolean;
-  /**
-   * PRの変更が、別コミットとして`main`に入っているか（#5141）。`aheadBy !== 0`で候補経由でも
-   * ないときだけIO側が確かめる。省略時は`unknown`（確かめていない・確かめられなかった）
+   * PRの変更が、別コミットとして`main`に入っているか（#5141）。`aheadBy !== 0`の
+   * ときだけIO側が確かめる。省略時は`unknown`（確かめていない・確かめられなかった）
    */
   contentInMain?: ContentInMain;
-  /**
-   * そのPRを取り込んだ候補revisionの記録がDBに1件でもあるか（#6067）。`false`は「候補を経由した
-   * 形跡が無い」＝別コミットで入った経路が追えない、を意味し、`partial`でも未反映と言える。
-   * 省略時は確かめていない扱い（従来どおり人へ渡す）
-   */
-  candidateImportRecorded?: boolean;
 };
 
 export type ClosedStrandedSkipReason =
@@ -597,8 +586,6 @@ export type ClosedStrandedSkipReason =
 export type ClosedStrandedDecision =
   /** `done`を報告する。Issueは既にcloseされているため`close`は行わない */
   | { action: "advance_done"; pullRequestUrl: string }
-  /** 変更の一部だけが`main`にある。進めずに`00.check-user`＋`01.check-blocked`で人へ渡す（#5141） */
-  | { action: "notify_partial"; pullRequestUrl: string; pullRequestHeadSha: string }
   | { action: "skip"; reason: ClosedStrandedSkipReason };
 
 /**
@@ -610,11 +597,6 @@ export type ClosedStrandedDecision =
  * 意味になる。developへのマージは常にマージコミット方式（`gh pr merge --merge`）を使うため、
  * PRのhead SHA自体がdevelopのマージコミットの親であり、develop→mainも同じ方式なので
  * このSHAがmainの祖先かどうかで「本番へ出たか」を正確に判定できる。
- *
- * **例外はリリース候補（`release-rc/<番号>`）へ取り込まれた修正PR**（#5133）。候補の修正Issueの
- * PRはdevelopへマージされたあと、候補ブランチへ別コミット（`cherry-pick`）として当てられて
- * mainへ出る。中身は同じでもdevelop側のheadはmainの祖先にならないため、`aheadBy !== 0`でも
- * 「そのPRを取り込んだ候補のrevisionがmainの祖先か」（`importedCandidateInMain`）で本番反映を認める。
  */
 export function decideClosedStrandedIssue(facts: ClosedStrandedFacts): ClosedStrandedDecision {
   const merged = facts.mergedPullRequest;
@@ -623,49 +605,14 @@ export function decideClosedStrandedIssue(facts: ClosedStrandedFacts): ClosedStr
   const compare = facts.compareWithMain;
   if (!compare) return { action: "skip", reason: "closed_compare_unavailable" };
 
-  if (compare.aheadBy !== 0 && !facts.importedCandidateInMain) {
+  if (compare.aheadBy !== 0) {
     if (facts.contentInMain === "all") {
       return { action: "advance_done", pullRequestUrl: merged.url };
-    }
-    if (facts.contentInMain === "partial" && facts.candidateImportRecorded !== false) {
-      return {
-        action: "notify_partial",
-        pullRequestUrl: merged.url,
-        pullRequestHeadSha: merged.headSha,
-      };
     }
     return { action: "skip", reason: "closed_not_in_main_yet" };
   }
 
   return { action: "advance_done", pullRequestUrl: merged.url };
-}
-
-/** 1つのPRについて確かめる、取り込んだ候補revisionのheadの上限（#5133）。比較のRESTを増やしすぎない */
-export const MAX_IMPORTING_REVISION_HEADS = 3;
-
-/**
- * リリース候補の適用済みrevisionのうち、指定したPRを取り込んだもののheadを返す（#5133）。
- *
- * `revisions`は新しい順に渡す。`importedPrs`は`[{ number, title, mergeSha, related }]`のJSON。
- * 同じheadは1回だけ・最大`MAX_IMPORTING_REVISION_HEADS`件に絞る（候補を作り直して後継が
- * 取り込み直した場合も、新しいものから確かめれば足りる）。
- */
-export function importingRevisionHeads(
-  revisions: readonly { headSha: string | null; importedPrs: unknown }[],
-  prNumber: number,
-): string[] {
-  const heads: string[] = [];
-  for (const revision of revisions) {
-    if (!revision.headSha || heads.includes(revision.headSha)) continue;
-    const imported = Array.isArray(revision.importedPrs) ? revision.importedPrs : [];
-    const hit = imported.some(
-      (pr) => (pr as { number?: unknown } | null)?.number === prNumber,
-    );
-    if (!hit) continue;
-    heads.push(revision.headSha);
-    if (heads.length >= MAX_IMPORTING_REVISION_HEADS) break;
-  }
-  return heads;
 }
 
 /** closedなIssueの取り残しをdoneへ回収したことを伝えるコメント本文（#2690） */
@@ -707,12 +654,8 @@ export type MergedOpenFacts = {
   mergedPullRequest: { url: string; headSha: string; body: string | null } | null;
   /** `main...headSha`の二点比較。取得できなければ`null`。`status`が`done`なら参照しない */
   compareWithMain: { aheadBy: number } | null;
-  /** `ClosedStrandedFacts["importedCandidateInMain"]`と同じ（#5133）。省略時は`false` */
-  importedCandidateInMain?: boolean;
   /** `ClosedStrandedFacts["contentInMain"]`と同じ（#5141） */
   contentInMain?: ContentInMain;
-  /** `ClosedStrandedFacts["candidateImportRecorded"]`と同じ（#6067） */
-  candidateImportRecorded?: boolean;
 };
 
 export type MergedOpenSkipReason =
@@ -745,8 +688,6 @@ export type MergedOpenSkipReason =
 export type MergedOpenDecision =
   /** closeしてよい。`reportDone`なら`done`の報告を先に行う */
   | { action: "close"; pullRequestUrl: string | null; reportDone: boolean }
-  /** 変更の一部だけが`main`にある。進めずに人へ渡す（#5141） */
-  | { action: "notify_partial"; pullRequestUrl: string; pullRequestHeadSha: string }
   | { action: "skip"; reason: MergedOpenSkipReason };
 
 /**
@@ -755,7 +696,7 @@ export type MergedOpenDecision =
  * **直近のマージ済みPRが途中PRなら、本番へ出ていても閉じない**（#5756。#5716が棚卸しの文書だけの
  * 途中PRで閉じられ、その`closed`を待っていた後続Issueの再開条件が成立した）。進捗も動かさない。
  * 後続の最終PR（またはマーカーの無いPR）がマージされれば、そちらが直近になって通常どおり判定する。
- * 途中PRでも本番へ出たかは最終PRと同じ3経路（祖先・候補経由の取り込み・内容一致）で確かめ、
+ * 途中PRでも本番へ出たかは最終PRと同じ2経路（祖先・内容一致）で確かめ、
  * 出ていれば`open_interim_released`にする（#6257）。
  *
  * `develop`・`release`の判定は`decideClosedStrandedIssue`と同じ
@@ -787,20 +728,13 @@ export function decideMergedOpenIssue(facts: MergedOpenFacts): MergedOpenDecisio
 
   if (parsePullRequestRole(merged.body) === "interim") {
     const released =
-      compare.aheadBy === 0 || facts.importedCandidateInMain === true || facts.contentInMain === "all";
+      compare.aheadBy === 0 || facts.contentInMain === "all";
     return { action: "skip", reason: released ? "open_interim_released" : "open_interim_pull_request" };
   }
 
-  if (compare.aheadBy !== 0 && !facts.importedCandidateInMain) {
+  if (compare.aheadBy !== 0) {
     if (facts.contentInMain === "all") {
       return { action: "close", pullRequestUrl: merged.url, reportDone: true };
-    }
-    if (facts.contentInMain === "partial" && facts.candidateImportRecorded !== false) {
-      return {
-        action: "notify_partial",
-        pullRequestUrl: merged.url,
-        pullRequestHeadSha: merged.headSha,
-      };
     }
     return { action: "skip", reason: "open_not_in_main_yet" };
   }
@@ -855,16 +789,14 @@ export function buildMergedOpenClosedComment(params: {
  * PRの変更が、別コミットとして`main`に入っているか（#5141）。
  *
  * - `all` … PRが変えたすべてのファイルで、`main`の内容がPR先端と一致する（入っている）
- * - `partial` … 一部のファイルだけ一致する。自信が持てないので人へ渡す（ただし候補を経由した
- *   形跡が無いと確かめられたときは未反映として静かに待つ。#6067）
+ * - `partial` … 一部のファイルだけ一致する。未反映として待つ（#6067）
  * - `none` … 1つも一致しない（正しく反映待ち。developにしかないIssueはこの形）
  * - `unknown` … 確かめられなかった。次の巡回で再判定する
  */
 export type ContentInMain = "all" | "partial" | "none" | "unknown";
 
 /**
- * リリース候補の修正PRは候補ブランチへ別コミットとして当てられるため、developのheadが`main`の
- * 祖先にならない（work-relay#322・asset-manager#799・aide#732）。祖先で判定できないので、
+ * 別コミットとして`main`へ入ったPRは、developのheadが`main`の祖先にならない（work-relay#322・asset-manager#799・aide#732）。祖先で判定できないので、
  * **PRが変えたファイルごとに、PR先端のblobと`main`先端のblobが一致するか**で見る。
  *
  * @param files PRの変更ファイル（`fetchPullRequestFiles`）。取得できなければ`null`
@@ -903,35 +835,4 @@ export function contentLookupPaths(
     if (file.previous_filename) paths.add(file.previous_filename);
   }
   return [...paths];
-}
-
-/** 一部だけ`main`にあるIssueの通知を、同じ先端について繰り返さないためのマーカー（#5141） */
-export function partialInMainMarker(issueNumber: number, pullRequestHeadSha: string): string {
-  return `<!-- issue-deck-progress-sweep:partial-in-main issue=${issueNumber} head=${pullRequestHeadSha} -->`;
-}
-
-export function hasPartialInMainNotice(
-  commentBodies: readonly string[],
-  issueNumber: number,
-  pullRequestHeadSha: string,
-): boolean {
-  const marker = partialInMainMarker(issueNumber, pullRequestHeadSha);
-  return commentBodies.some((body) => body.includes(marker));
-}
-
-export function buildPartialInMainComment(params: {
-  issueNumber: number;
-  pullRequestUrl: string;
-  pullRequestHeadSha: string;
-}): string {
-  return [
-    "⚠️ 本番（`main`）への反映を判定できませんでした。進捗は動かしていません。",
-    "",
-    `${params.pullRequestUrl} が変更したファイルのうち、一部だけが\`main\`に同じ内容で入っています（残りは\`main\`と内容が異なります）。リリース候補の修正として別コミットで入った可能性がありますが、一部が未反映の可能性も残るため、定期巡回では判断しませんでした。`,
-    "",
-    "反映済みなら進捗を Done へ進めてcloseし、未反映なら次のリリースを待ってください。",
-    "",
-    COMMENT_SOURCE_MARKER,
-    partialInMainMarker(params.issueNumber, params.pullRequestHeadSha),
-  ].join("\n");
 }

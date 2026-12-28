@@ -135,17 +135,11 @@ import {
   resolveReleaseMergeTarget,
   type BranchFlow,
 } from "@/lib/branch-flow";
-import {
-  isReleaseCandidateClear,
-  resolvePullRequestReleaseVerification,
-  type ReleaseCandidateVerification,
-} from "@/lib/release-candidate-status";
 import { formatMonthDay, formatMonthDayTime, formatTimeOfDay } from "@/lib/format-date-time";
 import { formatRelativeDate } from "@/lib/format-relative-date";
 import { getProgressStatusDef } from "@/lib/issue-progress";
 import {
   canMergeFromDeck,
-  isMergeJudgementPending,
   isMergeWaitingForChecks,
   requiresUserMerge,
 } from "@/lib/pull-request-list";
@@ -1176,9 +1170,9 @@ function ReleaseProgressPill({
  * 本番リリース工程の実行中バッジを工程ごとに並べる（#4602）。畳んだ行・束の見出しで同じものを使う。
  * 工程を1つも特定できないときだけ`fallback`が真なら「工程を確認できません」を出す（推測しない）
  */
-function ReleaseStagePills({ stages, fallback }: { stages: ReleaseStageBadge[]; fallback: boolean }) {
+function ReleaseStagePills({ stages }: { stages: ReleaseStageBadge[] }) {
   if (stages.length === 0) {
-    return fallback ? <ReleaseProgressPill label="工程を確認できません" spinning={false} /> : null;
+    return <ReleaseProgressPill label="工程を確認できません" spinning={false} />;
   }
   return (
     <>
@@ -1189,122 +1183,11 @@ function ReleaseStagePills({ stages, fallback }: { stages: ReleaseStageBadge[]; 
   );
 }
 
-/**
- * 検証の詳細枠（5秒ごとに取り直す）が状態の変化を見つけたときに、PR一覧を取り直させる（#4390）。
- * 見出し・畳んだ1行・集計はPR一覧の`releaseChecks`から決まり、この画面の自動更新は既定で止まっているため、
- * 詳細枠だけが「完了」へ進んで見出しが「リリース検証中」のまま残る、という食い違いを防ぐ。
- */
-const BranchFlowRefreshContext = createContext<(() => void) | null>(null);
-
 /** 「過去のリリース」の追加取得（#4844）。束の描画の途中に何段もあるため、propsではなくContextで届ける */
 const BranchFlowHistoryContext = createContext<BranchFlowReleaseHistory | null>(null);
 
 /**
- * リリース候補の検証の問題（赤）と進行（紫）のピル（#4390）。畳んだ1行と束の見出しで同じものを使う。
- *
- * **問題と進行を両方出す**——一方の検証が失敗し、もう一方が実行中のとき、どちらかを隠すと
- * 「待てば進む」か「直す必要がある」かを取り違える。問題が無く進行も無いときは呼ばれない。
- * 理由は`title`と読み上げに入れ、スマホでも読めるよう見出しでは本文の1行（`ReleaseCandidateVerificationReason`）にも出す。
- */
-function ReleaseCandidateVerificationPills({ verification }: { verification: ReleaseCandidateVerification }) {
-  const { problem } = verification;
-  if (!problem) return null;
-  return (
-    <span
-      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-medium text-destructive ring-1 ring-inset ring-red-500/60"
-      title={problem.reasons.join("\n")}
-      aria-label={`${problem.label}: ${problem.reasons.join("。")}`}
-    >
-      <span aria-hidden="true" className="text-[10px] leading-none">
-        ■
-      </span>
-      {problem.label}
-    </span>
-  );
-}
-
-/** 検証の理由を見出しの下へ1行で出す（#4390）。ホバーできないスマホでも読めるようにする */
-function ReleaseCandidateVerificationReason({
-  verification,
-  pullRequest,
-}: {
-  verification: ReleaseCandidateVerification;
-  /** 工程を止めている候補PR。理由の対応先として詳細へのリンクを添える（#4540） */
-  pullRequest?: PullRequestSummary | null;
-}) {
-  if (!verification.detail) return null;
-  return (
-    <p className={cn("min-w-0 break-words text-xs", verification.problem ? "text-destructive" : "text-muted-foreground")}>
-      {verification.detail}
-      {pullRequest && (
-        <>
-          {" "}
-          <GithubReferenceLink
-            href={pullRequest.htmlUrl}
-            reference={{
-              repositoryFullName: pullRequest.repositoryFullName,
-              number: pullRequest.number,
-              kind: "pull",
-            }}
-            className="whitespace-nowrap font-medium underline"
-          >
-            候補PR #{pullRequest.number}
-          </GithubReferenceLink>
-        </>
-      )}
-    </p>
-  );
-}
-
-/**
- * 未リリースの束の状態（#4390の判定を通す）。束の見出しと「次のリリース」カード（#4428）で同じ値を使う。
- */
-function releaseGroupStateOf(
-  group: BranchFlowReleaseGroup,
-  deviceBuild: BranchFlowDeviceBuild | null,
-): { verificationShown: ReleaseCandidateVerification | null; waitingUserMerge: boolean } {
-  const released = group.mergedAt !== null;
-  // **CIが実行中の間は「マージ待ち」と言わない**（#1433と同じ基準）。まだマージできない操作を
-  // 人へ促すことになるため、そのあいだは自動で進む「リリース中」のままにする。
-  //
-  // **自動マージ可否の判定中（`claude-review-develop`）も同じく「マージ待ち」と言わない**
-  // （#2326）。判定のcheck-runはCI状態の集約から外してある（#1799）ため、Claudeのレビューが
-  // 走っている最中でも`ciState`は`success`になり、この見出しには琥珀の「mainへマージ待ち」が
-  // 出ていた。その窓のあいだ隣のマージボタンは「判定中」で無効（#1968）なので、押せる操作が
-  // 無いのに「あなたの番」と促していたことになる。判定は畳んだ1行（`releaseMergeTarget`）と
-  // 同じ`isMergeJudgementPending`を通す。
-  //
-  // **CIが落ちているときはここでは「マージ待ち」のまま**——畳んだ1行（`releaseMergeTarget`）が
-  // `failure`を除くのは、同じ行に赤の「CI失敗」が並んで意味が競合するからで（#2038）、
-  // この見出しには失敗を示すものが無く、外すと止まっているリリースが「リリース中」に見える。
-  // 失敗そのものはすぐ下のPRの行（`CiStatusButton`）が出す。
-  //
-  // **Xcodeで実機へ反映するリポジトリ（#3468）では「マージ待ち」と言わない。** mainへは
-  // Macのスクリプトが実機に入れた版だけを入れるので、画面で待っているのはマージではなく
-  // Macでのビルドからインストール・実機確認まで。そのあいだは`pendingLabel`（「実機未反映」）を出し続ける。
-  //
-  // **統合検証・全体レビューが進行中・問題ありのあいだも「マージ待ち」と言わない**（#4390）。
-  // 判定は畳んだ1行・集計と同じ`resolvePullRequestReleaseVerification`を通す
-  const candidateVerification =
-    !deviceBuild && !released && group.pullRequest && group.pullRequest.state === "open"
-      ? resolvePullRequestReleaseVerification(group.pullRequest)
-      : null;
-  const verificationShown =
-    candidateVerification !== null && !isReleaseCandidateClear(candidateVerification)
-      ? candidateVerification
-      : null;
-  const waitingUserMerge =
-    !deviceBuild &&
-    verificationShown === null &&
-    group.pullRequest !== null &&
-    group.pullRequest.state === "open" &&
-    group.pullRequest.ciState !== "pending" &&
-    !isMergeJudgementPending(group.pullRequest.mergeJudgement);
-  return { verificationShown, waitingUserMerge };
-}
-
-/**
- * 未リリースの束の状態ピル。人のマージ待ち（琥珀）・実機未反映・検証の問題/進行・自動で進行中（紫）のどれか1つ。
+ * 未リリースの束の状態ピル。人のマージ待ち（琥珀）・実機未反映・自動で進行中（紫）のどれか1つ。
  * 束の見出しと「次のリリース」カード（#4428）で同じものを出す
  */
 function ReleaseGroupStatePill({
@@ -1315,30 +1198,24 @@ function ReleaseGroupStatePill({
   deviceBuild: BranchFlowDeviceBuild | null;
 }) {
   // mainへのマージ待ち（人の操作）は進行バーの琥珀の区切りと文言で出す（#1579・#4930）
-  const { verificationShown } = releaseGroupStateOf(group, deviceBuild);
   if (deviceBuild) return <AttentionPill>{deviceBuild.pendingLabel}</AttentionPill>;
   if (!group.pullRequest && !group.bumpPullRequest) {
     // まだPRが無い状態なので、そもそもCIも判定も走っていない
     return <ReleaseProgressPill label="本番未反映" spinning={false} />;
   }
-  // 畳んだ行と同じ工程（#5076）。検証の問題・取得不能も工程の区切りとして出る
+  // 畳んだ行と同じ工程（#5076）。CIの失敗・取得不能も工程の区切りとして出る
   const journey = releaseGroupJourneyOf(group);
   if (journey) return <ReleaseJourneyInline journey={journey} />;
   const stages = resolveReleaseStageBadges({
     bumpPullRequest: group.bumpPullRequest,
     candidatePullRequest: group.pullRequest,
   });
-  return (
-    <>
-      {verificationShown && <ReleaseCandidateVerificationPills verification={verificationShown} />}
-      <ReleaseStagePills stages={stages} fallback={!verificationShown?.problem} />
-    </>
-  );
+  return <ReleaseStagePills stages={stages} />;
 }
 
 /**
- * 未リリースの束の工程（#5076）。人のマージ待ちは畳んだ行と同じ`resolveReleaseMergeTarget`で決める
- * （承認済みの候補を人の番にしない#5064の判定を含む）。デプロイは束がまだmainへ入っていないので渡さない
+ * 未リリースの束の工程（#5076）。人のマージ待ちは畳んだ行と同じ`resolveReleaseMergeTarget`で決める。
+ * デプロイは束がまだmainへ入っていないので渡さない
  */
 function releaseGroupJourneyOf(group: BranchFlowReleaseGroup): ReleaseJourney | null {
   return resolveReleaseJourney({
@@ -1405,7 +1282,6 @@ function ReleaseGroupHeader({
   const inProduction =
     deployUnknown === null &&
     (group.deploy === null || group.deploy.kind === "success" || group.deploy.manual);
-  const { verificationShown } = releaseGroupStateOf(group, deviceBuild ?? null);
 
   return (
     <li className="relative pt-3 pb-1 pl-[3.35rem] max-sm:pl-[2.6rem]">
@@ -1515,10 +1391,6 @@ function ReleaseGroupHeader({
             <ReleaseMergeButton pullRequest={group.pullRequest} onMerged={onMerged} />
           )}
         </div>
-
-        {verificationShown && (
-          <ReleaseCandidateVerificationReason verification={verificationShown} pullRequest={group.pullRequest} />
-        )}
 
         {/* デプロイのジョブ単位の内訳（#2777）。押したときだけ取得する */}
         {deployRunId !== null && (
@@ -2473,8 +2345,6 @@ function RepositorySummaryRow({
       ?.pullRequest?.number ?? null,
     webviewIos !== null,
   );
-  // 開いているリリース候補の検証の進行・問題（#4357・#4390）。見出しと同じ値を読む
-  const verification = candidateVerificationOf(repository);
   // 新方式の公開の状態（#5715）。右ペインの画面と同じ状態を共有する（取得は1本）
   const publishFlow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
   // 状態バッジが1つでもあるか。無いときは2行目を作らない（#4032）
@@ -2487,12 +2357,11 @@ function RepositorySummaryRow({
     (publishFlow.view?.publication?.status === "running" || publishFlow.view?.publication?.status === "your_turn")
       ? publishFlow.view.publication
       : null;
-  // 旧方式のリリース工程（#5076）。新方式の公開が動いている間は出さない（#5970）。工程は
+  // 人がマージする本番リリース工程（#5076）。公開が動いている間は出さない（#5970）。工程は
   // バンプPR・リリースPR・デプロイ追跡から組み立てるので、新方式の公開でもデプロイが走ると
   // 「本番反映中」になり、公開の進捗と同じ状態が2本並んでいた
   const legacyJourney = activePublication ? null : summary.releaseJourney;
   const hasBadges = activePublication !== null || hasHealthChips || (loaded && (
-    verification !== null ||
     summary.releaseInProgress ||
     summary.releaseJourney !== null ||
     iosDistribution.running ||
@@ -2508,7 +2377,7 @@ function RepositorySummaryRow({
     repository.orphanIssues.length > 0;
 
   const guidance = describeBranchFlow(repository, {
-    branchesFailed, verification, unreleasedCount: unreleased.count,
+    branchesFailed, unreleasedCount: unreleased.count,
   });
 
   return (
@@ -2911,16 +2780,6 @@ function hasBranchActivity(repository: BranchFlowRepository): boolean {
 }
 
 /**
- * 開いているリリース候補の検証状態のうち、画面へ出すもの（#4390）。問題なし・候補なしならnull。
- * Xcodeで実機へ反映するリポジトリ（#3468）は画面からマージしないので出さない（従来の#4357と同じ範囲）
- */
-function candidateVerificationOf(repository: BranchFlowRepository): ReleaseCandidateVerification | null {
-  const verification = repository.summary.releaseVerification;
-  if (repository.deviceBuild || verification === null || isReleaseCandidateClear(verification)) return null;
-  return verification;
-}
-
-/**
  * 待っていれば次へ進むリポジトリか。「動きがある時だけ表示」の判定（`hasBranchActivity`）で使う。
  * ヘッダーの件数には出さない（#5664）。
  */
@@ -3233,7 +3092,6 @@ export function BranchFlowView({
 
   return (
     <IosFixIssueDraftContext.Provider value={onDraftIosFixIssue}>
-    <BranchFlowRefreshContext.Provider value={onRefresh}>
     <BranchFlowHistoryContext.Provider value={releaseHistory ?? null}>
     <div ref={layoutRef} className={cn("flex flex-col overflow-hidden", className)} style={style}>
       {/*
@@ -3468,7 +3326,6 @@ export function BranchFlowView({
       </div>
     </div>
     </BranchFlowHistoryContext.Provider>
-    </BranchFlowRefreshContext.Provider>
     </IosFixIssueDraftContext.Provider>
   );
 }

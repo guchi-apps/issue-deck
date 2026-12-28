@@ -74,7 +74,7 @@ const HOLD_LABELS = ["00.check-user"];
 
 /**
  * 公開の証跡がある場合にだけ自動マージするファイル。ワークフローはdevelop向けのClaude自動レビューが
- * 走らないため、RCの公開経路を通ったことを記録で確かめる（#5081）。
+ * 走らないため、公開の経路を通ったことを記録で確かめる（#5081）。
  * コード・版ファイル（リポジトリごとに違う）は、HEADがmainの先端そのもので中身は公開済みなので止めない（#4731）
  */
 const PUBLISH_EVIDENCE_FILE_PATTERNS = [/^\.github\/workflows\//];
@@ -87,8 +87,8 @@ export function developSyncNeedsPublishEvidence(files: string[]): boolean {
 }
 
 /**
- * 今のmainがRCの公開経路で本番へ出たことの証跡（#5081）。ワークフローを含む同期PRでだけ集める。
- * - `publishedMergeSha`: 候補PRを本番mainへマージした記録（`ReleaseProductionCheck.mergeSha`）のうち、
+ * 今のmainが公開の経路で本番へ出たことの証跡（#5081）。ワークフローを含む同期PRでだけ集める。
+ * - `publishedMergeSha`: 公開PRを本番mainへマージした記録（`Publication.mergeSha`）のうち、
  *   今のmainの先端と一致するもの。記録が無ければnull
  * - `mergeChangedFiles`: そのマージで変わったファイル（親コミット…マージの比較）。取得できなければnull
  */
@@ -114,7 +114,7 @@ const hold = (reason: string): DevelopSyncAutoMergeDecision => ({ ok: false, rea
  * - 競合が無く（mergeable=true）、CIが成功
  * - 自動レビューが終わっていて、要修正・要確認の判定が現在のHEADに残っていない
  * - 人の確認ラベルが付いていない
- * - ワークフローを含むなら、今のmainがRCの公開で本番へマージした記録と一致し、mainにだけあるワークフローが
+ * - ワークフローを含むなら、今のmainが公開で本番へマージした記録と一致し、mainにだけあるワークフローが
  *   すべてそのマージで変わったものである（#5081。以前から未同期のワークフローや、記録の無いmainは人へ回す）
  * マージ操作は呼び出し側がこのHEADのSHAを渡して行う（追いコミットを巻き込まない）。
  * GitHubのAuto-mergeには任せない（#5151）。IssueDeckはAuto-mergeを有効にせず、CIの合格後に巡回が直接マージする
@@ -148,7 +148,7 @@ export function decideDevelopSyncAutoMerge(
   if (evidenceFiles.length > 0) {
     const listed = filesSummary(evidenceFiles);
     if (evidence?.publishedMergeSha !== main.sha) {
-      return hold(`ワークフローの変更（${listed}）を含み、今のmainがリリース候補の公開で本番へマージした記録と一致しません`);
+      return hold(`ワークフローの変更（${listed}）を含み、今のmainが公開で本番へマージした記録と一致しません`);
     }
     // 照合できないものは自動マージ側へ倒さず、理由付きで人へ回す（次の巡回で取れれば自動マージへ戻る）
     if (evidence.mergeChangedFiles === null) return hold("公開のマージで変わったファイルを取得できず、ワークフローの変更を照合できません");

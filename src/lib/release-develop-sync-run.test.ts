@@ -14,18 +14,16 @@ const mocks = vi.hoisted(() => ({
   disableAutoMerge: vi.fn(),
   caller: vi.fn(async () => ({ kind: "missing" }) as { kind: "missing" } | { kind: "found"; text: string }),
   fileText: vi.fn(async () => null as string | null),
-  candidateFindMany: vi.fn(),
   repositoryFindFirst: vi.fn(),
-  productionCheckFindFirst: vi.fn(async () => null as { mergeSha: string } | null),
+  publicationFindFirst: vi.fn(async () => null as { mergeSha: string } | null),
   commitSummary: vi.fn(),
   commitProvenance: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
   db: {
-    releaseCandidate: { findMany: mocks.candidateFindMany },
     repository: { findFirst: mocks.repositoryFindFirst },
-    releaseProductionCheck: { findFirst: mocks.productionCheckFindFirst },
+    publication: { findFirst: mocks.publicationFindFirst },
   },
 }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn(async () => "t") }));
@@ -77,7 +75,7 @@ beforeEach(() => {
   mocks.createRef.mockResolvedValue("created");
   mocks.createPr.mockResolvedValue({ number: 70, html_url: "u" });
   mocks.merge.mockResolvedValue({ sha: "m" });
-  mocks.productionCheckFindFirst.mockResolvedValue(null);
+  mocks.publicationFindFirst.mockResolvedValue(null);
 });
 
 describe("observeDevelopSync", () => {
@@ -250,10 +248,10 @@ describe("同期PRの自動マージ（#4669）", () => {
       );
     });
 
-    it("今のmainがRCの公開で本番へマージした記録と一致し、ワークフローがそのマージで変わったものならマージする", async () => {
-      mocks.productionCheckFindFirst.mockResolvedValue({ mergeSha: MAIN });
+    it("今のmainが公開で本番へマージした記録と一致し、ワークフローがそのマージで変わったものならマージする", async () => {
+      mocks.publicationFindFirst.mockResolvedValue({ mergeSha: MAIN });
       await ensureDevelopSync(ctx, { autoMerge: true });
-      expect(mocks.productionCheckFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { repositoryFullName: "o/r", mergeSha: MAIN } }));
+      expect(mocks.publicationFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { repositoryFullName: "o/r", mergeSha: MAIN } }));
       expect(mocks.merge).toHaveBeenCalledWith("o", "r", 70, "t", MAIN);
     });
 
@@ -268,7 +266,7 @@ describe("同期PRの自動マージ（#4669）", () => {
     });
 
     it("今回の公開で変わっていないワークフロー（以前から未同期）は人へ回す", async () => {
-      mocks.productionCheckFindFirst.mockResolvedValue({ mergeSha: MAIN });
+      mocks.publicationFindFirst.mockResolvedValue({ mergeSha: MAIN });
       mocks.compare.mockImplementation(async (_o: string, _r: string, base: string) =>
         base === PARENT ? { aheadBy: 1, behindBy: 0, changedFiles: 1, lastCommitAt: null, files: files(["package.json"]) } : withWorkflow,
       );
@@ -278,7 +276,7 @@ describe("同期PRの自動マージ（#4669）", () => {
     });
 
     it("公開のマージで変わったファイルを取れないときはマージせず、理由付きで人へ回す", async () => {
-      mocks.productionCheckFindFirst.mockResolvedValue({ mergeSha: MAIN });
+      mocks.publicationFindFirst.mockResolvedValue({ mergeSha: MAIN });
       mocks.commitSummary.mockRejectedValue(new Error("502"));
       const status = await ensureDevelopSync(ctx, { autoMerge: true });
       expect(mocks.merge).not.toHaveBeenCalled();
@@ -290,7 +288,7 @@ describe("同期PRの自動マージ（#4669）", () => {
     it("ワークフローを含まない同期PRでは記録を引かない", async () => {
       mocks.compare.mockResolvedValue(diverged);
       await ensureDevelopSync(ctx, { autoMerge: true });
-      expect(mocks.productionCheckFindFirst).not.toHaveBeenCalled();
+      expect(mocks.publicationFindFirst).not.toHaveBeenCalled();
       expect(mocks.merge).toHaveBeenCalled();
     });
   });

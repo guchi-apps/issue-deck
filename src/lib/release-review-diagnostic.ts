@@ -107,21 +107,6 @@ export function normalizeReleaseReviewDiagnostic(
   };
 }
 
-/** 保存済みの`findings`から診断を取り出す。現在の対象と違えばnull（旧実行の原因を現在の結果に見せない） */
-export function readReleaseReviewDiagnostic(
-  findings: unknown,
-  current: { baseSha: string; headSha: string },
-): ReleaseReviewDiagnostic | null {
-  if (typeof findings !== "object" || findings === null) return null;
-  const raw = (findings as Record<string, unknown>).diagnostic;
-  if (typeof raw !== "object" || raw === null) return null;
-  const value = raw as Record<string, unknown>;
-  if (value.targetBaseSha !== current.baseSha || value.targetHeadSha !== current.headSha) return null;
-  const normalized = normalizeReleaseReviewDiagnostic(raw, current);
-  // 保存時にも除去済みだが、読み出しでも通す（除去規則を後から強めたとき、既存の行にも効かせる）
-  return normalized;
-}
-
 const CAUSE_LABEL: Record<ReviewDiagnosticCause, string> = {
   no_host: "実行できるローカルのホストがありません",
   target_missing: "対象のコミットを取得できませんでした",

@@ -1,26 +1,14 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { ChevronRight, ExternalLink } from "lucide-react";
 
-import { PullRequestMergeChecks } from "@/components/dashboard/pull-request-merge-checks";
 import { REVIEW_MARK, REVIEW_TONE } from "@/components/dashboard/review-verdict";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { UsePullRequestChangesResult } from "@/hooks/use-pull-request-changes";
 import type { ReviewVerdictKind } from "@/lib/github/release-verification";
-import {
-  buildMergeChecks,
-  cellsFromReleaseChange,
-  type PerPullRequestCell,
-} from "@/lib/pull-request-merge-checks";
-import type { ReleaseCheckCells } from "@/lib/release-candidate-checks";
 import { pullRequestChangeIssueLabel, pullRequestChangeLabel } from "@/lib/pull-request-changes";
 import { cn } from "@/lib/utils";
-import type {
-  PullRequestChange,
-  PullRequestSummary,
-  ReleaseChangePullRequest,
-} from "@/types/pull-request";
+import type { PullRequestChange, PullRequestSummary } from "@/types/pull-request";
 
 /** 指摘の判定だけは、丸に加えて短い文言も出して優先して読めるようにする */
 const FINDING_LABEL: Partial<Record<ReviewVerdictKind, string>> = {
@@ -73,31 +61,16 @@ type PullRequestMergeChangesProps = {
   reviewKinds?: ReadonlyMap<string, ReviewVerdictKind>;
   /** 行を押したときにPR詳細を開く（#3592）。PR番号が取れない行は押せない */
   onOpenPullRequest?: (pullRequestNumber: number) => void;
-  /**
-   * 凍結リリースPRの一覧で6チェック（CI・コード・競合・全体・統合・iOS。#4366）を各行に出すための材料。
-   * あれば旧来のコードレビューの丸とピルは出さない（コードのチェックが引き継ぐ）
-   */
-  mergeChecks?: {
-    byNumber: ReadonlyMap<number, ReleaseChangePullRequest>;
-    /** リリース候補のコンフリクト（全行共通。個別PRの過去の結果ではない） */
-    conflict: PerPullRequestCell;
-    /** 個別PRのCIに併記する、リリース候補のCI（別の判定） */
-    releaseCiNote: string;
-    release: ReleaseCheckCells;
-    onOpenCandidate: () => void;
-  };
 };
 
 function ChangeRow({
   change,
   reviewKind,
   onOpen,
-  checks,
 }: {
   change: PullRequestChange;
   reviewKind: ReviewVerdictKind | undefined;
   onOpen: (() => void) | null;
-  checks: ReactNode;
 }) {
   const label = pullRequestChangeLabel(change);
   const issueLabel = pullRequestChangeIssueLabel(change);
@@ -128,13 +101,13 @@ function ChangeRow({
           {issueLabel}
         </span>
       )}
-      {!checks && reviewKind && reviewLabel && <ReviewStatusDot kind={reviewKind} label={reviewLabel} />}
-      {!checks && reviewKind === "unknown" && (
+      {reviewKind && reviewLabel && <ReviewStatusDot kind={reviewKind} label={reviewLabel} />}
+      {reviewKind === "unknown" && (
         <span className="shrink-0 rounded-full bg-muted px-2 text-[10.5px] leading-5 font-bold whitespace-nowrap text-muted-foreground">
           <span aria-hidden="true">{REVIEW_MARK.unknown}</span> 未確認
         </span>
       )}
-      {!checks && reviewKind && findingLabel && (
+      {reviewKind && findingLabel && (
         <span
           className={cn(
             "shrink-0 rounded-full bg-muted px-2 text-[10.5px] leading-5 font-bold whitespace-nowrap",
@@ -161,7 +134,6 @@ function ChangeRow({
       ) : (
         <div className="flex items-center gap-2 px-3 py-1.5">{body}</div>
       )}
-      {checks}
     </li>
   );
 }
@@ -191,7 +163,6 @@ export function PullRequestMergeChanges({
   state,
   reviewKinds,
   onOpenPullRequest,
-  mergeChecks,
 }: PullRequestMergeChangesProps) {
   const { changes: allChanges, commitCount, truncated, isLoading, error } = state;
   const changes = allChanges === null ? null : withoutVersionBumps(allChanges);
@@ -230,35 +201,12 @@ export function PullRequestMergeChanges({
       )}
 
       {changes !== null && changes.length > 0 && (
-        <ul className={mergeChecks ? "max-h-[min(30rem,60vh)] overflow-y-auto" : "max-h-[min(13.5rem,40vh)] overflow-y-auto"}>
+        <ul className="max-h-[min(13.5rem,40vh)] overflow-y-auto">
           {changes.map((change) => (
             <ChangeRow
               key={change.id}
               change={change}
               reviewKind={reviewKinds?.get(change.id)}
-              checks={
-                mergeChecks ? (
-                  <PullRequestMergeChecks
-                    checks={buildMergeChecks({
-                      ...cellsFromReleaseChange(
-                        change.pullRequestNumber !== null
-                          ? (mergeChecks.byNumber.get(change.pullRequestNumber) ?? null)
-                          : null,
-                        mergeChecks.releaseCiNote,
-                      ),
-                      conflict: mergeChecks.conflict,
-                      release: mergeChecks.release,
-                    })}
-                    candidate={mergeChecks.release.candidate}
-                    onOpenPullRequest={
-                      onOpenPullRequest && change.pullRequestNumber !== null
-                        ? () => onOpenPullRequest(change.pullRequestNumber as number)
-                        : null
-                    }
-                    onOpenCandidate={mergeChecks.onOpenCandidate}
-                  />
-                ) : null
-              }
               onOpen={
                 onOpenPullRequest && change.pullRequestNumber !== null
                   ? () => onOpenPullRequest(change.pullRequestNumber as number)

@@ -8,7 +8,6 @@ import type {
   ReleaseButtonStatus,
   ReleaseMergeTarget,
 } from "@/lib/github/release-button-status";
-import type { ReleaseVerificationBadgeInfo } from "@/lib/release-candidate-status";
 
 import { clientErrorMessage } from "@/lib/client-error-message";
 export type { ReleaseMergeTarget };
@@ -20,11 +19,6 @@ export type ReleasePendingMerge = {
   pullRequestTitle: string;
   /** マージ対象PRのCI状態。`failure`は「マージ待ち」ではなく修正が要ることを示す（#1059） */
   ciState: CiState;
-  /**
-   * 新方式の候補で人に求める操作の文言（#5076。工程の見出し。「公開承認待ち」「公開承認が失効」など）。
-   * 「mainへマージ待ち」の代わりに出す。旧方式・古い応答では省略
-   */
-  actionLabel?: string | null;
 };
 
 /** `/api/repositories/release-pending-merges`が返すリポジトリ1件ぶんのリリース状況（#1117） */
@@ -36,15 +30,10 @@ export type RepositoryReleaseStatus = {
   /** 人のマージ操作を待っているPR。待っていなければnull */
   pendingMerge: ReleasePendingMerge | null;
   /**
-   * ブランチ画面ヘッダーの「手が要るもの」と同じ基準で、人が動く番か（#5423）。新方式の候補の
-   * 承認・判断待ち、旧方式のマージ待ち、デプロイ失敗。古い応答では省略される
+   * ブランチ画面ヘッダーの「手が要るもの」と同じ基準で、人が動く番か（#5423）。本番PRの
+   * マージ待ち・デプロイ失敗。古い応答では省略される
    */
   needsUser?: boolean;
-  /**
-   * リリース候補の統合検証・全体レビューの進行・問題（#4390）。あれば`pendingMerge`はnullで、
-   * バッジはこちらの文言（「リリース検証中」「検証失敗」など）を出す。古い応答では省略される
-   */
-  verification?: ReleaseVerificationBadgeInfo | null;
 };
 
 /**

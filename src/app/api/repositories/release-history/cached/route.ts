@@ -6,7 +6,6 @@ import type { ReleaseHistoryItem } from "@/lib/github/release-api";
 import { buildCheckLineRecordsFromBodies } from "@/lib/release-body-tasks";
 import { mergeReleaseHistory } from "@/lib/release-history";
 import {
-  attachReleaseCandidates,
   findReleaseHistoryRepositories,
   loadReleaseCheckMaterials,
 } from "@/lib/release-history-server";
@@ -43,8 +42,8 @@ export async function GET() {
     ),
   ]);
 
-  const entries = await attachReleaseCandidates(
-    mergeReleaseHistory(caches.map((cache) => (Array.isArray(cache.entries) ? (cache.entries as unknown as ReleaseHistoryItem[]) : []))),
+  const entries = mergeReleaseHistory(
+    caches.map((cache) => (Array.isArray(cache.entries) ? (cache.entries as unknown as ReleaseHistoryItem[]) : [])),
   );
   const oldest = caches.reduce<Date | null>(
     (min, cache) => (min === null || cache.fetchedAt < min ? cache.fetchedAt : min),

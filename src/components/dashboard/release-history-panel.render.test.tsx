@@ -468,24 +468,6 @@ describe("ReleaseHistoryPanel のデプロイ失敗版と修正版（#4003）", 
   });
 });
 
-describe("ReleaseHistoryPanel の候補への導線（#4597）", () => {
-  it("候補を持つ版は、RC-nとrevisionを出して物理PRを開く", () => {
-    const onOpenPullRequest = vi.fn();
-    renderPanel({
-      entries: [entry({ releaseCandidate: { sequence: 3, revision: 2, prNumber: 4500 } })],
-      onOpenPullRequest,
-    });
-    fireEvent.click(screen.getByTestId("release-history-candidate-link"));
-    expect(screen.getByTestId("release-history-candidate-link").textContent).toContain("RC-3（更新2）");
-    expect(onOpenPullRequest).toHaveBeenCalledWith("guchi-apps/issue-deck#4500");
-  });
-
-  it("候補を持たない版には導線を出さない", () => {
-    renderPanel();
-    expect(screen.queryByTestId("release-history-candidate-link")).toBeNull();
-  });
-});
-
 describe("ReleaseHistoryPanel の前回の取得結果の表示（#5230）", () => {
   it("前回の取得結果を出している間は帯を出し、確認のボタンとチェックを押させない", () => {
     renderPanel({ freshness: "stale", fetchedAt: "2026-11-06T05:32:00.000Z", isLoading: true });

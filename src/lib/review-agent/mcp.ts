@@ -2,7 +2,7 @@ import type { ReviewAgentPrincipal } from "@/lib/review-agent/auth";
 import { callReviewAgentTool, listReviewAgentTools } from "@/lib/review-agent/service";
 
 /**
- * 全体レビュー・修正の外部エージェント向けMCPサーバー（#4588）。Streamable HTTPのJSON-RPCを依存パッケージなしで実装する
+ * 外部エージェント向けMCPサーバー（#4588）。Streamable HTTPのJSON-RPCを依存パッケージなしで実装する
  * （SSEは使わず、1リクエスト1応答のJSONだけを返す）。**ツールの一覧・実行は`service.ts`と同じ定義を呼ぶ**ので、RESTと結果が一致する。
  */
 export const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -28,8 +28,7 @@ export async function handleMcpMessage(principal: ReviewAgentPrincipal, message:
       protocolVersion,
       capabilities: { tools: { listChanged: false } },
       serverInfo: SERVER_INFO,
-      instructions:
-        "全体レビューと修正の状態を取得し、担当の取得・修正・独立レビュー・テストの報告で続きを実行します。報告の前に get_fix_status で epoch と対象SHAを確かめ、更新には操作ごとに新しい idempotencyKey を付けてください。本番マージ・公開の承認は含みません。",
+      instructions: "いま公開しているツールはありません。",
     });
   }
   if (method.startsWith("notifications/")) return null;

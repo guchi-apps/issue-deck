@@ -30,11 +30,9 @@ import {
 } from "@/lib/dispatch/review-fix-session";
 import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import { toPullRequestSummary } from "@/lib/github/pull-request-summary";
-import { fetchReleaseChecks, releaseChecksKey } from "@/lib/pull-request-release-checks";
 import { isPublishPullRequest } from "@/lib/publish-flow/branch";
 import { publicationKey } from "@/lib/pull-request-publication";
 import { fetchPullRequestPublications } from "@/lib/pull-request-publication-fetch";
-import { isReleasePullRequest } from "@/lib/release-merge-gate";
 import {
   fetchPullRequest,
   fetchPullRequestReviewComments,
@@ -197,24 +195,6 @@ async function handleGET(request: NextRequest) {
     // 本番公開後のdevelop同期PRへの巡回の自動マージ判定（#5081）
     if (summary.state === "open" && summary.baseRef === "develop" && summary.headRef.startsWith(DEVELOP_SYNC_BRANCH_PREFIX)) {
       summary.developSyncAutoMerge = developSyncAutoMergeOutlook(repository.fullName, number, summary.headSha);
-    }
-
-    // リリース候補の検証・候補の記録（#5076）。一覧・ブランチ画面と同じ`fetchReleaseChecks`をDBから引き、
-    // 詳細の工程と`requiresUserMerge`が一覧と同じ入力で決まるようにする（GitHub APIは増えない）
-    if (summary.state === "open" && isReleasePullRequest(summary)) {
-      summary.releaseChecks =
-        (
-          await fetchReleaseChecks([
-            {
-              repositoryFullName: repository.fullName,
-              number,
-              baseRef: pullRequest.base.ref,
-              headRef: pullRequest.head.ref,
-              headSha: pullRequest.head.sha,
-              baseSha: pullRequest.base.sha ?? null,
-            },
-          ])
-        ).get(releaseChecksKey(repository.fullName, number)) ?? null;
     }
 
     // 新方式の公開PRの公開の記録（#5900）。一覧と同じ取得で、詳細の見出しを一覧とそろえる

@@ -488,8 +488,6 @@ describe("buildBranchFlow", () => {
       releaseInProgress: false,
       releaseAutoProgressing: false,
       releaseMergeTarget: null,
-      releaseVerification: null,
-      releaseStages: [],
       releaseJourney: null,
       deploy: null,
     });
@@ -1750,8 +1748,6 @@ describe("サマリー行の集計", () => {
       releaseInProgress: false,
       releaseAutoProgressing: false,
       releaseMergeTarget: null,
-      releaseVerification: null,
-      releaseStages: [],
       releaseJourney: null,
       deploy: null,
     });
@@ -1899,37 +1895,6 @@ describe("リリースのマージ待ち（releaseMergeTarget）", () => {
     expect(summaryOf([releasePullRequest({ ciState: "success" })]).releaseMergeTarget).toBe("main");
   });
 
-  /**
-   * #554相当（#4390）: CI成功・競合なし・判定済みでも、リリース候補の全体レビューが実行中なら
-   * 「mainへマージ待ち」にせず、自動で進んでいる扱いにする。検証が揃ったら初めてマージ待ちになる
-   */
-  it("リリース候補の全体レビュー実行中はmainへのマージ待ちにせず、揃ったら待ちへ移る（#4390）", () => {
-    const candidate = (releaseChecks: PullRequestSummary["releaseChecks"]) =>
-      releasePullRequest({ headRef: "release-main/v3.23.0", ciState: "success", releaseChecks });
-    const verifying = summaryOf([
-      candidate({
-        aiReview: "running",
-        integration: "not_applicable",
-        enforced: false,
-        started: { aiReview: true, integration: false, mac: false },
-      }),
-    ]);
-    expect(verifying.releaseMergeTarget).toBeNull();
-    expect(verifying.releaseAutoProgressing).toBe(true);
-    expect(verifying.releaseVerification?.progress?.label).toBe("リリース検証中");
-
-    const failed = summaryOf([candidate({ aiReview: "failed", integration: "passed", enforced: false })]);
-    expect(failed.releaseMergeTarget).toBeNull();
-    expect(failed.releaseVerification?.problem?.label).toBe("検証失敗");
-
-    // 候補なのに検証の状態を取れていない（未取得）ものもマージ待ちにしない
-    expect(summaryOf([candidate(undefined)]).releaseMergeTarget).toBeNull();
-
-    const settled = summaryOf([candidate({ aiReview: "passed", integration: "not_applicable", enforced: false })]);
-    expect(settled.releaseMergeTarget).toBe("main");
-    expect(settled.releaseAutoProgressing).toBe(false);
-  });
-
   it("CI実行中は待ちにしない（まだマージできない操作を促さない）", () => {
     expect(summaryOf([releasePullRequest({ ciState: "pending" })]).releaseMergeTarget).toBeNull();
   });
@@ -2008,52 +1973,6 @@ describe("リリースのマージ待ち（releaseMergeTarget）", () => {
     expect(summaryOf([]).releaseMergeTarget).toBeNull();
   });
 
-  /**
-   * #5455: 新方式の候補（`release-rc/<番号>`）は公開承認の後にシステムがmainへマージする。作成直後（CIが未登録・
-   * 候補の記録がまだPRに紐づかない）にCIだけで「main」を立てると、畳んだ行に琥珀の「承認: 公開手順を確認」が出ていた
-   */
-  describe("新方式の候補は工程の担当が人のときだけ待ちにする（#5455）", () => {
-    const rcFacts = (overrides: Partial<NonNullable<NonNullable<PullRequestSummary["releaseChecks"]>["rc"]>> = {}) => ({
-      sequence: 72,
-      phase: "review",
-      pendingRevision: null,
-      approval: null,
-      finalization: null,
-      productionStopLabel: null,
-      predecessor: null,
-      updatedAt: "2026-11-15T11:55:00.000Z",
-      ...overrides,
-    });
-    const rcCandidate = (overrides: Partial<PullRequestSummary> = {}) =>
-      releasePullRequest({ headRef: "release-rc/72", title: "RC-72", ...overrides });
-    const passed = {
-      aiReview: "passed" as const,
-      integration: "passed" as const,
-      enforced: true,
-      started: { aiReview: false, integration: false, mac: false },
-      integrationSetupGap: null,
-    };
-
-    it("作成直後（CIが未登録・候補の記録がまだPRに紐づかない）は待ちにしない", () => {
-      const summary = summaryOf([rcCandidate({ ciState: "unknown", releaseChecks: { ...passed, rc: null } })]);
-      expect(summary.releaseMergeTarget).toBeNull();
-    });
-
-    it("候補の記録を読めない（取得不能）ときも待ちにしない", () => {
-      const summary = summaryOf([
-        rcCandidate({ ciState: "success", releaseChecks: { ...passed, rc: null, unavailableParts: ["rc"] } }),
-      ]);
-      expect(summary.releaseMergeTarget).toBeNull();
-    });
-
-    it("検証が揃って公開承認を待つ候補は従来どおり待ち（人の番）", () => {
-      const summary = summaryOf([
-        rcCandidate({ ciState: "success", releaseChecks: { ...passed, rc: rcFacts({ phase: "awaiting_approval" }) } }),
-      ]);
-      expect(summary.releaseJourney?.owner).toBe("user");
-      expect(summary.releaseMergeTarget).toBe("main");
-    });
-  });
 });
 
 describe("mainマージ後の工程の版（#5788）", () => {
@@ -2561,53 +2480,6 @@ describe("リリースPR凍結後の変更の有無（hasChangesAfterReleaseFree
     });
   });
 
-  describe("RCへ後から取り込んだ修正PR（#5103。AIDE#719/#721）", () => {
-    const merged = ["2026-08-15T01:00:00Z", "2026-08-15T03:00:00Z"];
-    // 凍結後にマージされたPRは番号201。headShaはテストのリリースPRの既定値に合わせる
-    const withRc = (rc: unknown, headSha?: string) => {
-      const group = unreleasedGroup(merged);
-      const release = group.pullRequest!;
-      return {
-        ...group,
-        pullRequest: {
-          ...release,
-          ...(headSha ? { headSha } : {}),
-          releaseChecks: { aiReview: "not_run", integration: "not_run", rc },
-        } as typeof release,
-      };
-    };
-    const rcFacts = (extra: Record<string, unknown>) => ({ sequence: 10, phase: "open", ...extra });
-
-    it("適用済みrevisionで取り込まれ、現行headと一致する修正PRは候補に入る", () => {
-      const group = unreleasedGroup(merged);
-      const head = group.pullRequest!.headSha;
-      const result = splitLanesByReleaseCandidate(
-        withRc(rcFacts({ importedPrs: [{ number: 201, revision: 2 }], currentHeadShas: [head] })),
-      );
-      expect(result.included.map((lane) => lane.branchName)).toEqual(["issue-200", "issue-201"]);
-      expect(result.waiting).toEqual([]);
-    });
-
-    it("記録の先端が候補PRの現在のheadと違う（古い記録）なら断定せず次回対象のまま", () => {
-      const result = splitLanesByReleaseCandidate(
-        withRc(rcFacts({ importedPrs: [{ number: 201, revision: 2 }], currentHeadShas: ["old-head"] })),
-      );
-      expect(result.waiting.map((lane) => lane.branchName)).toEqual(["issue-201"]);
-    });
-
-    it("別のPRだけを取り込んだ場合、取り込んでいない凍結後PRは次回対象に残る", () => {
-      const group = unreleasedGroup(merged);
-      const result = splitLanesByReleaseCandidate(
-        withRc(rcFacts({ importedPrs: [{ number: 999, revision: 2 }], currentHeadShas: [group.pullRequest!.headSha] })),
-      );
-      expect(result.waiting.map((lane) => lane.branchName)).toEqual(["issue-201"]);
-    });
-
-    it("記録が無い・取り込み一覧が無いときは従来どおり凍結時刻だけで分ける", () => {
-      expect(splitLanesByReleaseCandidate(withRc(null)).waiting).toHaveLength(1);
-      expect(splitLanesByReleaseCandidate(withRc(rcFacts({}))).waiting).toHaveLength(1);
-    });
-  });
 });
 
 describe("本番反映中のRCに入った作業の振り分け（#5227）", () => {

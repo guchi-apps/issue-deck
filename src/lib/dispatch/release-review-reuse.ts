@@ -30,15 +30,6 @@ export type ReleaseReviewReuseOutcome =
   | { reused: true; sourcePrNumber: number }
   | { reused: false };
 
-async function decisionCount(target: ReleaseVerificationTarget): Promise<number | null> {
-  try {
-    const context = await loadReleaseReviewContext(target);
-    return context.decisions.length;
-  } catch {
-    return null;
-  }
-}
-
 export async function reuseCompletedReleaseReview(
   target: ReleaseVerificationTarget,
   /** 引き継ぎ先の統合検証の状態。記録が無ければnull */
@@ -80,28 +71,17 @@ export async function reuseCompletedReleaseReview(
   const assignee = resolveReleaseReviewAssignee(setting);
   const targetContext = await loadReleaseReviewContext(target).catch(() => null);
 
-  const candidates: ReuseCandidate[] = [];
-  for (const row of rows) {
-    const finished = row.state === "passed" || row.state === "needs_check";
-    candidates.push({
-      prNumber: row.prNumber,
-      state: row.state,
-      agent: row.agent,
-      findings: row.findings,
-      unverifiedScope: row.unverifiedScope,
-      // 判断の件数は、引き継ぎ候補になりうる記録だけ読む
-      decisionCount: finished ? await decisionCount({ ...target, prNumber: row.prNumber }) : null,
-    });
-  }
+  const candidates: ReuseCandidate[] = rows.map((row) => ({
+    prNumber: row.prNumber,
+    state: row.state,
+    agent: row.agent,
+    findings: row.findings,
+    unverifiedScope: row.unverifiedScope,
+  }));
   const decision = decideReleaseReviewReuse({
     assignee,
-    // 文脈を読めないときは、判断ありとみなして引き継がない側へ倒す
-    target: {
-      ...(targetContext
-        ? { mode: targetContext.mode, decisionCount: targetContext.decisions.length }
-        : { mode: "initial" as const, decisionCount: 1 }),
-      integrationState,
-    },
+    // 文脈を読めないときは、修正の履歴があるとみなして引き継がない側へ倒す
+    target: { mode: targetContext?.mode ?? "rereview", integrationState },
     candidates,
   });
 

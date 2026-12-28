@@ -11,17 +11,15 @@ import {
   shortSha,
   staleVerdictLabel,
 } from "@/lib/github/review-verdict-freshness";
-import { deriveAutoMergeOutlook, releaseAutoFixReason } from "@/lib/pull-request-auto-merge-outlook";
+import { deriveAutoMergeOutlook } from "@/lib/pull-request-auto-merge-outlook";
 import { deriveMergeHold } from "@/lib/pull-request-merge-hold";
 import {
   CI_STATE_LABEL,
   mergeJudgementLabel,
   requiresUserMerge,
 } from "@/lib/pull-request-list";
-import type { ReleaseCheckCells } from "@/lib/release-candidate-checks";
 import { isPublishPullRequest } from "@/lib/publish-flow/branch";
 import { publicationReasonHeadline } from "@/lib/pull-request-publication";
-import { resolvePullRequestJourney, type JourneyTone } from "@/lib/release-journey";
 import type { UnmetRequiredCheck } from "@/lib/github/required-checks";
 import type { PullRequestSummary } from "@/types/pull-request";
 
@@ -31,8 +29,7 @@ import type { PullRequestSummary } from "@/types/pull-request";
  * **表示のための要約であって、マージ可否の判定ではない。** マージできるかは従来どおり
  * `canMergeFromDeck`・`mergeWarnings`・確認ダイアログが決める。ここは既に持っている値
  * （CI・レビュー判定・コンフリクト・修復の実行・自動マージ保留）を、人が先に直すべき順に1つへ畳むだけで、
- * 読めない値を成功へ倒さない。リリース候補（全体・統合・Mac）の有無は通常PRの代表状態に影響させない
- * （`describeReleaseCandidate`が別軸として返す）。
+ * 読めない値を成功へ倒さない。
  */
 export type PrimaryStateKind =
   | "merged"
@@ -67,16 +64,6 @@ export type PrimaryState = {
   needsAction: boolean;
   /** 起動できる自動修正の種類（実際に起動できるものだけ） */
   repairKinds: RepairKind[];
-};
-
-/** 工程の見出しの色から、一覧の代表状態の色へ（失敗＝赤・人の番と取得不能＝琥珀・自動＝紫） */
-const JOURNEY_PRIMARY_TONE: Record<JourneyTone, PrimaryStateTone> = {
-  failed: "bad",
-  user: "warn",
-  unknown: "warn",
-  fixing: "run",
-  running: "run",
-  waiting: "run",
 };
 
 const MARK: Record<PrimaryStateTone, string> = { ok: "●", bad: "■", warn: "▲", run: "◷", muted: "–" };
@@ -227,16 +214,6 @@ export function derivePrimaryState(pullRequest: PullRequestSummary): PrimaryStat
       repairKinds,
     });
   }
-  // 新方式のリリース候補は、ブランチ画面と同じ工程（#5076）の「いま」を出す。CIの失敗・検証・公開承認・
-  // 承認後の自動公開を工程の言葉で区別し、承認後も「人のマージ待ち」に見せない
-  const journey = resolvePullRequestJourney(pullRequest);
-  if (journey?.headline) {
-    const tone = JOURNEY_PRIMARY_TONE[journey.headline.tone];
-    return state("release-step", journey.headline.label, tone, journey.next ?? journey.headline.label, {
-      needsAction: journey.owner === "user",
-      repairKinds: journey.headline.tone === "failed" ? repairKinds : [],
-    });
-  }
   if (pullRequest.ciState === "failure") {
     return state("ci-failed", "CI失敗", "bad", "CIが失敗しています。原因を直してから進めます", {
       needsAction: true,
@@ -288,10 +265,6 @@ export function derivePrimaryState(pullRequest: PullRequestSummary): PrimaryStat
     return requiredCheckState(unmet);
   }
   const hold = deriveMergeHold(pullRequest);
-  // 「修正を自動で続ける」の修正PR（#5138）。系列が止まったときの確認待ちが残っていても、動いている間は人の番に見せない
-  if (pullRequest.releaseAutoFix && hold.status === "held" && hold.reasons.every((reason) => reason.kind === "check-user")) {
-    return state("mergeable", "自動修正中", "ok", releaseAutoFixReason(pullRequest.releaseAutoFix.candidatePrNumber));
-  }
   if (hold.status === "held") {
     return state("merge-held", "マージ前の確認", "warn", hold.reasons.map((reason) => reason.text).join(" / "), {
       needsAction: requiresUserMerge(pullRequest),
@@ -317,35 +290,4 @@ export function derivePrimaryState(pullRequest: PullRequestSummary): PrimaryStat
     pullRequest.autoMergeEnabled ? "条件を満たしており、自動マージを待っています" : "CI・競合・レビューに止める理由はありません",
     { needsAction: !pullRequest.autoMergeEnabled },
   );
-}
-
-/**
- * リリース候補の有無（#4427）。**通常PRの代表状態・マージ判定には影響させない別軸。**
- * 候補が無いことは「リリース用チェックが未実施」という説明に使うだけで、新しいマージ条件にはしない。
- */
-export type ReleaseCandidateScope =
-  | { status: "loading" }
-  | { status: "error" }
-  | { status: "none" }
-  | { status: "present"; number: number; headRef: string; version: string | null; headSha: string };
-
-/** `release-main/v8.54.0`のようなブランチ名から版を取り出す。読めなければnull */
-export function releaseVersionFromRef(headRef: string): string | null {
-  const match = /^release-main\/(v\d+\.\d+\.\d+.*)$/.exec(headRef);
-  return match ? match[1] : null;
-}
-
-export function describeReleaseCandidate(release: ReleaseCheckCells): ReleaseCandidateScope {
-  if (release.candidate) {
-    return {
-      status: "present",
-      number: release.candidate.number,
-      headRef: release.candidate.headRef,
-      version: releaseVersionFromRef(release.candidate.headRef),
-      headSha: release.candidate.headSha,
-    };
-  }
-  if (release.all.state === "取得中") return { status: "loading" };
-  if (release.all.state === "取得不可") return { status: "error" };
-  return { status: "none" };
 }

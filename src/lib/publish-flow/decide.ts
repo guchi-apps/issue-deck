@@ -3,7 +3,7 @@
  *
  * 迷ったら公開しない: 分からない値（CI状態・mergeable・版）は待ち、失敗と確定したものは理由を付けて止める。
  */
-import { categorizeChangedFile, isIosVersionLinesOnlyPatch } from "@/lib/release-finalize";
+import { categorizeChangedFile, isIosVersionLinesOnlyPatch } from "@/lib/release-version-files";
 import { isReleaseHeadRef } from "@/lib/publish-flow/branch";
 import type { ExternalDeployResult } from "@/lib/publish-flow/external-deploy";
 import { type PublishCheckKind, type PublishCheckState, VERSION_TAG_CHECK_NAME } from "@/lib/publish-flow/types";

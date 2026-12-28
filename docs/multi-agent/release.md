@@ -14,8 +14,8 @@ developの内容を本番（main）へ出す仕組み。公開はissue-deckの�
 - 本番復旧系列と、その復旧PRの自動マージ
 
 `reusable-release-develop-to-main.yml`は、参照タグ固定の旧callerが残る配布先のために
-inputsの宣言だけを残した何もしないworkflowになっている。旧記録のDBテーブルと表示用の
-読み取りコードは残っている。
+inputsの宣言だけを残した何もしないworkflowになっている。旧記録を読む表示・巡回・APIは#6550で削除した。
+旧記録のDBテーブルは、削除の可否を別に確認するため残っている。
 
 公開の対象外のリポジトリ（検証の除外・公開停止）には公開の操作が無い。develop→mainのPRを
 人が作った場合は、画面から人がマージする。
@@ -198,11 +198,9 @@ kurashioとyoteiflow（yoteiflow#961・#3737。kurashioと同じ契約）は`ios
 - 「iOS変更の判定結果」は起動前には出せない（判定はworkflow内のdetectジョブで、`::notice::`も出していない）。
   ダイアログでは「起動後に判定」と明示し、更新不要は`judgeIosRun`の`skipped`で「iOS更新不要」と出す（失敗にしない）
 
-### 新方式の「公開」カードにもiOS配布の状況を出す（#5960）
+### 公開画面にもiOS配布の状況を出す（#5960）
 
-先頭の要約（`IosReleaseGroupPanel variant="summary"`、#4907）は旧方式の「次のリリース」カードにあり、新方式の
-公開フローを使うリポジトリではそのカードごと描画されない。そのため`PublishRepositoryScreen`の`iosStatus`へ
-同じ要約を渡し、公開完了・公開前は前回の結果の下、進行中は「公開するPR」の上に出す。対象の版は最新の
+`PublishRepositoryScreen`の`iosStatus`へiOS配布の要約（`IosReleaseGroupPanel variant="summary"`、#4907）を渡し、公開完了・公開前は前回の結果の下、進行中は「公開するPR」の上に出す。対象の版は最新の
 マージ済みの束（mainへ入る前は直前の版）。Webの公開の成否とは混ぜず、工程バーには足さない。
 
 公開直後はiOS配布の実行がまだ無いので、この欄だけは`pollWhileWaiting`でWebの反映待ち・未配布の間も
@@ -278,32 +276,20 @@ issue-deckがマージしたのに`deploy.yml`（Deploy to Production）が**1�
 
 ### 稼働版の確認はrepoの種類ごとに方式を持つ（#4713）
 
-mainへ出した候補は、稼働版の証拠が揃うまで「稼働確認中」に留まり`activeKey`を外さない（次の候補を作らない）。以前はdeploy.ymlに`APP_COMMIT_SHA`と`/api/app-version`の両方があるrepo（issue-deckだけ）しか完了にできず、配布先repoは公開済みでも次の候補を始められなかった。判定は純関数`decideProductionEvidence`（`src/lib/release-production-verification.ts`）、観測と記録は`release-production-verification-run.ts`、記録は`ReleaseProductionCheck`（候補1件に1行）。
+公開したコミットが本番で動いていることの確かめ方は、対象コミット時点のファイルから純関数
+`classifyProductionTarget`（`src/lib/release-production-verification.ts`）が決める。公開フロー（`advance.ts`・`recovery.ts`）が使う。
 
-| repoの種類（対象コミット時点のファイルで判定） | 完了にできる証拠 |
-| --- | --- |
-| deploy.yml自身が稼働SHAを照合する（コメントを除いた実行行で`/api/app-version`を引き、`sha`を比較し、不一致ならジョブを失敗させる。issue-deck自身） | deployジョブの成功（従来どおり） |
-| deploy.ymlがgateへ照合を委譲する（`APP_COMMIT_SHA`を`ssh … env`で渡し`ssh … deploy`を呼ぶ。新規アプリ雛形）。照合はVPSのgateが行い、実装した版は`guchi-apps/vps`の`a25fa44`（vps#298・#299）以降 | deployジョブの成功（gateが不一致なら`deploy`が失敗する） |
-| deploy.ymlはあるが稼働SHAを照合しない（HTTP 200・目印の文字列だけ。コメントやechoに`APP_COMMIT_SHA`・`/api/app-version`と書いても照合とは見なさない。#4757） | deploy成功を前提に、**公開URLの照合**か**人の確認** |
-| deploy.ymlが無く`release-artifacts.yml`でソースを配る（pi0w） | workflowの成功と、`v<版>`のReleaseが公開済みでタグが対象コミットを指すこと。**ソース公開までを完了とし、実機配備（pi0w#9）は扱わない**。画面にも「実機配備は別管理」と出す |
-| どちらも無い（判定不能） | 人の確認のみ |
-
-- **公開URLの照合**: 画面（本番PR詳細の公開準備パネル「稼働版の確認」）でrepoごとに登録したURL（`ReleaseVersionEndpoint`）を巡回のたびにissue-deckが取りに行く。応答は`{"sha":"…"}`か`{"version":"…"}`のJSONで、`sha`（`commitSha`・`commit`）があればSHAだけで判定し（7文字以上の前方一致可）、無いときだけ予約した版と比べる。`https`の公開ホスト名だけを受け付け、リダイレクトは追わない（サーバーから内部へ到達させないため）
-- **人の確認**: 公開済みで止まっている候補へ後から検証を付ける正規の経路。何で確かめたかを10文字以上で書いて記録する。**記録しただけでは完了にせず**、公開URLが別の版を返している間は完了にならない（機械の観測を人の申告より優先する）。deployするrepoでは対象コミットのdeploy成功が前提
-- 登録・確認はどちらも、対象repoの**admin/maintain権限**を持つ利用者だけ（`POST /api/repositories/release/production-verification`。`role_name`で見分ける）。受け付けた後に本番反映の進行を1巡回し、証拠が揃えばその場で完了→版のタグ記録→`activeKey`の解除まで進む
-- **取得できない・SHAが一致しない・旧版が応答した・deployが成功していない**ときは完了にしない。deploy成功後は期限を過ぎても証拠を待つが、待っても進まない状態は「稼働確認が停止（理由）」として出す（#4712。次節）
-- 完了にした方式と証拠（run URL・照合した応答・Release URL・確認内容）は`ReleaseProductionCheck.method`・`evidence`に残し、書き換えない
-- 恒久的には、各repoのdeploy.ymlへ稼働SHAの照合を足せば従来の方式で自動的に完了する。その改修はrepoごとのIssueで行う（このIssueでは他repoを触らない）
-- リリース完了系列（#4480）・本番復旧系列（#4007）の追跡は従来の`hasVersionVerification`のままで、上の経路で候補が完了しても系列側は`version_unverified`で人へ渡ることがある
-- **稼働確認を進めるのは巡回で、系列の有無を問わない**（#5404）。pollerの`POST /api/repositories/deploy-recovery-series/sweep`に相乗りした`runRcProductionSweep`（`src/lib/release-rc-reconcile.ts`）が、枠（`activeKey`）を持つ`deploying`・`verifying_production`の候補を、候補ごとに60秒に1回（`ReleaseProductionCheck.lastObservedAt`で間引く）`advanceProduction`へ渡す。以前はリリース完了系列の巡回・画面の読み込み・開始方式の再確認しか呼ばず、系列は「候補の照合→本番追跡」を1巡に1回だけ行っていたため、同じ巡回で候補が`awaiting_approval`→`deploying`へ進んだだけのまま本番追跡がデプロイ成功を見て系列を閉じると、候補は`deploying`のまま誰にも進められなかった（Aide RC-35）。系列側の照合も段階が変わる限り最大3巡続ける（`reconcileRcUntilSettled`）
-- **稼働確認の区切りは省略しない。** 候補を`completed`にして次の候補の枠を空ける唯一の段で、deploy.ymlが稼働SHAを照合するrepoではデプロイ成功の直後に自動で済む。工程表示では、デプロイが成功して段階がまだ`deploying`の間は「稼働版の確認待ち」（自動の待ち）として出し、「まだ」にしない
+| 種類 | 判定 | 稼働の証拠 |
+| --- | --- | --- |
+| `deploy_version_check` | deploy.yml自身が`/api/app-version`のSHAを照合し、不一致なら失敗する。またはgate（`guchi-apps/vps`）へ`APP_COMMIT_SHA`を渡して照合を委譲する | deployジョブの成功 |
+| `deploy_without_version_check` | deploy.ymlはあるが稼働SHAを照合しない（コメントやechoに書いてあるだけのものも含む。#4757） | deployの成功だけでは稼働版を言い切れない |
+| `source_publish_only` | deploy.ymlが無く`release-artifacts.yml`でソースを配る | `v<版>`のReleaseが対象コミットを指して公開されていること。実機配備は扱わない |
+| `unknown` | どちらも無い | 自動では確かめられない |
 
 ## 公開フロー（#5712・#5713）
 
-「公開する」の1回で本番反映と稼働確認まで終える作り直し。**旧方式は残し、切り替えはリポジトリ単位**
-（`PublishFlowSetting`。切り替えられるのは`src/lib/publish-flow/branch.ts`の一覧にあるリポジトリだけで、
-issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、quiz-live〈#6109〉。広げ方は[publish-flow-rollout.md](../publish-flow-rollout.md)）。切り替え中は旧方式の開始（画面・`/release`・`/release/preparation`・`/release/rc`の`create`）、
-公開PRの手動マージ、公開ブランチの自動修復を拒む。進行中の公開があるとき・main向けPRが開いているときは切り替えられない。
+「公開する」の1回で本番反映と稼働確認まで終える。対象のリポジトリと広げ方は
+[publish-flow-rollout.md](../publish-flow-rollout.md)。公開PRの手動マージと公開ブランチの自動修復は拒む。
 
 ### 記録と進め方
 
@@ -313,7 +299,7 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
 - 進める入口は`advancePublication`（`src/lib/publish-flow/advance.ts`）の1つ。次の1手は`decide.ts`の純関数。
   **何度呼んでも同じ結果**になり、`lockedUntil`で重複実行を防ぐ。呼ぶのは開始・確認の直後、統合検証と
   全体レビュー・自動修正の結果受信、`deploy-recovery-series/sweep`への相乗り
-- ブランチは`release/<番号>`。旧方式の判定（`release-main/`・`release-rc/`）には当てはまらない
+- ブランチは`release/<番号>`
 
 | 工程 | すること | 先へ進む条件 |
 |---|---|---|
@@ -348,7 +334,7 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
   以前は「deploy.ymlが無いため、稼働確認ができません」で止まった。**登録の無いリポジトリは今も止まる**
   （ファイルの消し忘れ・消失を完了扱いにしないため）。前の版へ戻す選択肢は出さない
   - どのアプリも、マージSHAでの登録した`workflow`の成功と、版のタグ`v<版>`のReleaseがマージSHAを指して
-    公開されていることを確かめて完了する。利用者には稼働を聞かず（下のkakitoriの移行中の質問を除く）、候補用の記録`ReleaseProductionCheck`は作らない。
+    公開されていることを確かめて完了する。利用者には稼働を聞かず（下のkakitoriの移行中の質問を除く）。
     404以外のAPI失敗は「未公開」にせず次の巡回でやり直す。「自動で直して再公開」の指示に添えるログもこの実行から取る
   - kakitori（#6447）: `ios-testflight.yml`。mainへのpushでTestFlightへ配布し、配布できた版にだけReleaseを作る
     （guchi-apps/kakitori#98）。実機の確認はリリース履歴の画面で版ごとに記録する（guchi-apps/kakitori#92）。
@@ -361,7 +347,7 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
   `package.json`・`.version`）。`main`に版ファイルが無い初回公開は`develop`の版をそのまま使い、版上げを起動しない（#6427。
   版が読めないときは待たずに止める）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・
   前の版の読み取り（`recovery.ts`）が同じ設定を使う。kurashioの`frontend/package.json`のため
-- **切り替えの確認**（`setPublishFlowEnabled`）は、版上げcallerと参照先の本体（#5886）に加えて、`issue-labels.yml`の
+- **始められるかの確認**（`readiness.ts`）は、版上げcallerと参照先の本体（#5886）に加えて、`issue-labels.yml`の
   参照タグが`workflows/v57`以上であることを見る（#5919）。古いタグのままだと公開PR（`release/<番号>`）のマージで
   Issueが`Release`・`Done`へ進まない
 
@@ -445,8 +431,7 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
   （`deploy-recovery-series/sweep`）が、既定のエージェント・モデルで巡回してきたホストへ起動ジョブを積み、`11.local`を付ける。
   本文に進め方が無ければ、積む前に足す。対象は次のすべてを満たすIssueだけ
   - `done`で完了から24時間以内の公開のもの。修正だけの公開は、引き継ぎ元（`originPublicationId`）の分も含める
-  - 題が「公開後に対応すること」で始まる。「公開後に直す: …」「公開から外した変更を直す」「…・手で対応」と、旧方式の
-    全体レビュー判断が作るIssueは起動しない
+  - 題が「公開後に対応すること」で始まる。「公開後に直す: …」「公開から外した変更を直す」「…・手で対応」のIssueは起動しない
   - open・進捗が未着手・`11.local`と`00.check-user`が無い・起動ジョブが一度も無い・次枠実行の予約が無い（手元や
     画面で始めた実装を二重に起こさないため）
   - ホストの都合で積めなければ次の巡回でやり直す。起動ジョブが失敗した場合は自動でやり直さないので画面から実行する
@@ -478,18 +463,18 @@ issue-deck・morrow〈#5881〉、棚卸しで対象にした9件〈#5919〉、qu
 リンク（`publishScreenHref`）は、一度きりの`flowrepo=<owner/repo>`で開く。画面はその行を開き
 （2ペインでは右へ出す）、行が一覧に現れた時点で画面内へスクロールして数秒強調し、`flowrepo`を
 URLから消す。以前は左メニューの絞り込みと同じ`repos`で来ていたため、そのリポジトリが先頭へ寄り
-（#1750）、URLに残る間は並びが崩れたままだった。また、新方式の公開が動いている行には旧方式の
+（#1750）、URLに残る間は並びが崩れたままだった。また、公開が動いている行には
 リリース工程・デプロイ状態のピルを重ねない（どちらも「本番反映中」になり2本並んでいた）。
 
-- **新方式に切り替えたリポジトリ**は、リポジトリ画面の先頭に`PublishRepositoryScreen`
+- **公開の対象のリポジトリ**は、リポジトリ画面の先頭に`PublishRepositoryScreen`
   （`src/components/dashboard/publish/`）を出し、公開前（未公開の変更・「公開する」）／進行中（5工程・点検・
   中止）／あなたの番（質問と選択肢・確認）／完了（公開した版と内容・起票した作業）を同じ場所で切り替える。
-  下には「作業中のPR」「公開中のバージョン」「過去のバージョン」を別々の開閉カードで並べ（閉じたまま件数などを出す。#5925・#6160）、旧方式の「次のリリース」カード・準備の帯・未公開の束は出さない。
+  下には「作業中のPR」「公開中のバージョン」「過去のバージョン」を別々の開閉カードで並べ（閉じたまま件数などを出す。#5925・#6160）。
   - 公開作業中に今回の公開に入らないPR（開始後にdevelopへ入った・公開から外した。修正だけの公開中は未公開の全部）があれば、先頭に「公開待ちのPR」を出す。判定は`publishWaitingChanges`（`src/lib/publish-flow/pending.ts`）
   - 「公開中のバージョン」は本番の版と一致する束。修正だけの公開などで束が本番の版より古いときは「含まれる作業PRはありません」とし、束は過去へ回す。デプロイ失敗・切り戻し中は「最新のバージョン」にして理由を出す
   - 閉じたカードと未公開の束にある未完了の手作業は、下の「残っている手作業」に出す
   一覧の行には同じ状態のピルが出る
-- **旧方式のリポジトリ**は従来どおりの節を出す（同じリポジトリで新旧を同時に動かさないため、混ぜない）
+- **公開の対象外のリポジトリ**は、develop→mainのPRを人がマージする工程（4区切り）を出す
 - **公開するPR**（#5904）: 進行中・あなたの番は、「その他の操作」を含む枠の下・履歴の上に、この公開の対象
   （`Publication.contents.pullRequests`。開始時に固定した分）を開いたまま並べる（6件目以降は「残りN件も表示」）。
   リリース用ブランチ（同期PRなど）は`contents.systemPullRequests`として保存して画面から除き、「変更を外す」で
@@ -497,9 +482,9 @@ URLから消す。以前は左メニューの絞り込みと同じ`repos`で来�
 - **出来事の履歴**（#5904）: 枠全体が押せる開閉行にし、閉じていても件数と最新の出来事を出す
 - **版の上げ方は画面で選ばない**（#5867）。`release-flow-version.yml`が差分から決める（メジャーも判定対象）。
   サーバー側の受け口（`Publication.bumpKind`・workflow入力`bump_kind`）は残してある
-- **見た目は旧方式の本番リリース工程と揃える**（#5867）。区切りバー・点検の札・「いま・担当・次」の枠・色と記号の約束は
-  `release-step-parts.tsx`と`release-step-state.ts`にあり、新旧が共有する（旧方式を片付けるときも残す）。主操作は1つで、
-  「中止」「旧方式へ戻す」は「その他の操作」へ畳む。工程の表示は`src/lib/publish-flow/journey.ts`の純関数が決める:
+- **見た目は対象外リポジトリの本番リリース工程と揃える**（#5867）。区切りバー・点検の札・「いま・担当・次」の枠・色と記号の約束は
+  `release-step-parts.tsx`と`release-step-state.ts`にあり、両方が共有する。主操作は1つで、
+  「中止」は「その他の操作」へ畳む。工程の表示は`src/lib/publish-flow/journey.ts`の純関数が決める:
   - 済みは`step`の並び順だけで決めない（修正だけの公開は自動修正から始まり、マージ後の競合解消でも`step`が戻る）。
     マージ済みなら最終確認まで済みで、いまの工程は本番反映
   - 開いた質問が`deploy_failed`で`status`が進行中なら「再実行中」（#5878）。`advance`は再実行がまた失敗すると
@@ -513,7 +498,7 @@ URLから消す。以前は左メニューの絞り込みと同じ`repos`で来�
     （`PublicationView.autoResume`。#5878）。停止理由を足すときはどちらかを選ぶ
   - 工程の時刻は工程の切り替えの出来事（`PublicationEvent`）と修正の終了時刻から読む。点検し直しより前の記録は使わず、
     記録が無い工程は出さない
-- **まとめて公開**: ヘッダーの「まとめて公開」から、公開前で変更のある新方式のリポジトリを選び、1件ずつ「公開する」を送る。新方式に対応できても旧方式のままのリポジトリは、行を消さずに未公開の件数と「公開画面で新方式へ切り替えると選べる」案内を出す（#5856。消していた頃は、未公開の変更があるのに一覧が空で「選んだ0件」だけが出た）
+- **まとめて公開**: ヘッダーの「まとめて公開」から、公開前で変更のある対象リポジトリを選び、1件ずつ「公開する」を送る。
   拒まれたものは理由をダイアログに出す
 - **未公開の変更**はブランチ画面と同じ材料（`releaseGroups`のうちmainへ届いていない束の、developへマージ済みの作業PR）から
   拾う（`src/lib/publish-flow/pending.ts`）。追加のGitHub APIは使わない
@@ -576,14 +561,13 @@ URLから消す。以前は左メニューの絞り込みと同じ`repos`で来�
   （`rollback <タグ> <公開のID>`）で選ぶ（`fetchRollbackRuns`）
 - **SHAでデプロイの実行を引く他の判定は、戻すデプロイを数えない**（#5748。`src/lib/deploy-rollback-run.ts`）。
   戻すデプロイは今回のマージコミットのSHAで走りながら古い版を配るため、数えるとそのSHAの版が本番へ出たと取り違える。
-  `fetchDeployRunsForSha`（候補の稼働版の確認・リリース完了・本番復旧系列・公開フロー）、後続の版による確認の
+  `fetchDeployRunsForSha`（公開フロー）、後続の版による確認の
   `fetchLatestMainDeployRun`、未リリース版の表示の`fetchDeployRunForSha`が題で除く
 - `deploy.yml`の`rollback_ref`は形式（`v<数字>.<数字>.<数字>`）をtagジョブで検査し、全ジョブのチェックアウトをその版に揃え、
   `.env`の`APP_COMMIT_SHA`もチェックアウトした版のSHAにする（稼働版の照合が戻した版で通るように）
-- **公開の外で起きたデプロイ失敗**（再デプロイ・旧方式で入ったmain等）は、公開画面の「本番デプロイが失敗しています」から
-  「自動で直して公開」で修正だけの公開を始める（`POST /api/repositories/publish-flow`の`hotfix`）。新方式のリポジトリでは
-  旧方式の本番復旧系列（デプロイ失敗の帯の「リリース完了まで進める」・既存PRからの復旧）を出さず、
-  `POST /api/repositories/deploy-recovery-series`も拒む。再デプロイのボタンは残す
+- **公開の外で起きたデプロイ失敗**（再デプロイ・公開を通さずに入ったmain等）は、公開画面の「本番デプロイが失敗しています」から
+  「自動で直して公開」で修正だけの公開を始める（`POST /api/repositories/publish-flow`の`hotfix`）。
+  再デプロイのボタンもある
 
 ### 条件付きの自動公開（#6229）
 
@@ -611,9 +595,5 @@ URLから消す。以前は左メニューの絞り込みと同じ`repos`で来�
   公開方式は`usePublishFlow`の`loadState`、デプロイ状況は`BranchFlowRepository.deployUnknown`、
   公開する変更の一覧は`branch-flow-view.tsx`の`ChangesState`、リリース状況の件数は
   `releaseStatusState`
-- **`ready`になるまで旧方式の操作を出さない。** `hidesLegacy`は「新方式と分かった」だけを表すので、
-  `!hidesLegacy`を旧方式の判定に使うと、未取得の間に旧方式の操作一式が出る
 - 一部のリポジトリだけ取得に失敗するAPI（`branch-flow/deploy`・`release-pending-merges`）は
   `failedRepositories`を返す。黙って省くと「デプロイなし」「動きなし」と区別できない
-- 修正の記録を読むまでは、検証結果が修正前のものか分からないので現在の結果として出さない
-  （`useReleaseFixOverview`の`seriesPending`）

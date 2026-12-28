@@ -12,7 +12,6 @@ const verificationUpdateMany = vi.fn();
 const verificationFindFirst = vi.fn();
 const settingFindUnique = vi.fn();
 const hostFindUnique = vi.fn();
-const revisionFindFirst = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -20,7 +19,6 @@ vi.mock("@/lib/db", () => ({
     dispatchJob: { findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany },
     releaseVerification: { updateMany: verificationUpdateMany, findFirst: verificationFindFirst },
     appSetting: { findUnique: settingFindUnique },
-    releaseCandidateRevision: { findFirst: revisionFindFirst },
   },
 }));
 vi.mock("@/lib/dispatch/jobs", () => ({ expireStaleDispatchJobs: vi.fn().mockResolvedValue(0) }));
@@ -48,7 +46,6 @@ beforeEach(() => {
   jobUpdateMany.mockResolvedValue({ count: 0 });
   settingFindUnique.mockResolvedValue({ appAiModelReasoning: "claude-opus-5-6", aiExecutionProvider: "claude" });
   hostFindUnique.mockResolvedValue({ checkoutStartedCommit: null });
-  revisionFindFirst.mockResolvedValue(null);
 });
 
 describe("requestReleaseReviewJob", () => {
@@ -309,14 +306,6 @@ describe("applyReleaseReviewReport の続きの自動投入（#5702）", () => {
     // 旧headの結果は旧headの行に記録するだけで、waitingへ戻さない
     expect(verificationUpdateMany).toHaveBeenCalledTimes(1);
     expect(verificationUpdateMany.mock.calls[0][0].where).toMatchObject({ headSha: HEAD });
-  });
-
-  it("候補が取消・完了していれば続きを積まない（#5706）", async () => {
-    hostFindMany.mockResolvedValue([live("subpc")]);
-    revisionFindFirst.mockResolvedValue({ candidate: { activeKey: null } });
-    await applyReleaseReviewReport(job, "succeeded", null, partial(3));
-    expect(jobCreate).not.toHaveBeenCalled();
-    expect(jobUpdateMany).not.toHaveBeenCalled();
   });
 
   it("報告したホストが使えなければ積まず、記録を失敗で上書きしない", async () => {
