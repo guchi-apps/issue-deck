@@ -916,12 +916,10 @@ export function CreateIssueDialog({
               </SelectTrigger>
               {/* `popper`で開く（#3723）。既定の`item-aligned`は、枠がウィンドウの高さに届くまで
                   スクロール量を枠を広げるのに使い、下端寄せでは`scrollTop`を0へ戻すため、
-                  十数件あるリポジトリでは最初のスクロールで中身が動かない。上限は
-                  `max-h-72`単独だと既定の画面内の上限（available-height）を消すため`min()`で両方効かせる */}
-              <SelectContent
-                position="popper"
-                className="max-h-[min(18rem,var(--radix-select-content-available-height))]"
-              >
+                  十数件あるリポジトリでは最初のスクロールで中身が動かない。高さは固定の上限を
+                  付けず、選択欄の下に残る画面の高さいっぱいまで伸ばす（#6566。`SelectContent`
+                  既定の`max-h`＝available-height）。下の余白はスマホのホームバーを避けるため */}
+              <SelectContent position="popper" collisionPadding={{ bottom: 32 }}>
                 <RepositorySelectItems
                   registered={registeredRepositories}
                   unregistered={unregisteredRepositories}
