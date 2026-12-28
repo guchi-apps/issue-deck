@@ -165,7 +165,7 @@ describe("buildParentIssueBody", () => {
   it("ポート帯はマージだけでは効かないことを書く（#2225）", () => {
     const withBase = buildParentIssueBody(spec(), { localPortBase: 25000 });
     expect(withBase).toContain("scripts/local-repo-ports.conf");
-    expect(withBase).toContain("guchi-apps/kakei-report 25000");
+    expect(withBase).toContain("guchi-apps/kakei-report 25000 100");
     expect(withBase).toContain("更新して再起動");
   });
 });
