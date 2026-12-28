@@ -211,7 +211,7 @@ describe("deploy.yml（#2247。aide-botで踏んだ2件を雛形の側で潰す�
     const deploy = content(spec(), ".github/workflows/deploy.yml");
     expect(deploy).toContain("https://kakei-report.gucchii.com/");
     expect(deploy).toContain("::warning::");
-    const step = /- name: 公開URLの疎通を確認する（警告のみ）\n([\s\S]*?)\n\n/.exec(deploy)?.[1] ?? "";
+    const step = /- name: 公開URLの疎通を確認する（警告のみ）\n([\s\S]*?)(?:\n\n|\n$)/.exec(deploy)?.[1] ?? "";
     expect(step).toContain("continue-on-error: true");
   });
 });
@@ -335,7 +335,7 @@ describe("scaffoldCopies（issue-deckの実物をそのまま配る）", () => {
     expect(paths).toContain("scripts/update-env-file.sh");
     expect(paths).toContain("scripts/construct-database-url.sh");
     expect(paths).not.toContain(".github/scripts/signaly-notify.sh");
-    expect(paths).toContain(".github/scripts/discord-alert.sh");
+    expect(paths).not.toContain(".github/scripts/discord-alert.sh");
   });
 
   it("sync-secrets.yml が読むスクリプトと対応表がそろう", () => {

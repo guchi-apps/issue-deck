@@ -42,6 +42,15 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.164.1",
+    date: "2026-12-28",
+    changes: [
+      "レビュー用ワークフローが無いリポジトリでも、公開後の同期PRが自動でマージされるようになりました。",
+      "CIの進行状況の表示を一部改善しました。",
+      "リリース検証の対象リポジトリに新しいアプリを追加しました。",
+    ],
+  },
+  {
     version: "8.164.0",
     date: "2026-12-28",
     changes: [

@@ -1204,28 +1204,15 @@ scripts/sync-github-secrets.sh --manifest .github/org-secrets-manifest.tsv
 外してあり、各アプリでの撤去は各リポジトリのIssueで行う。organization secret自体と1Passwordの
 アイテムは、全リポジトリの撤去が済んだ後にまとめて削除する。
 
-**issue-deck本体のリリース完了通知（Discord）は別系統。** 本番アプリが実行時に読む
-`DISCORD_RELEASE_WEBHOOK_URL` は、`.github/secrets-manifest.tsv` の
-`repo` スコープsecret（値の正は `op://apps/issue-deck/discord-release-webhook-url`）に登録し、
-`deploy.yml` が本番の `.env` へ書き出す（#5007）。フリートの他リポジトリには配らない。
-
-共有トークンの警告（`SharedToken`の利用元不一致など）の投稿先も同じ系統で、専用の
-`DISCORD_SHARED_TOKEN_ALERT_WEBHOOK_URL` を `repo` スコープsecretに登録し、`deploy.yml` が
-本番の `.env` へ書き出す（#5043）。未設定ならリリース通知の `DISCORD_RELEASE_WEBHOOK_URL` へ退避する。
-
-**GitHub Actionsの異常通知（Discord）も別系統。** `.github/scripts/discord-alert.sh` が読む
-`DISCORD_ALERT_WEBHOOK_URL` は、ジョブの失敗・明確な異常だけを送るwebhookのsecretで、
-`ci.yml`・`deploy.yml`・`release.yml`・`ios-testflight.yml` が参照する（#5057）。未登録の間は警告を出して通知を送らず、ジョブ結果は変えない。
-マニフェストへの行追加は1Passwordへの登録と同期が済んでから行う。詳細は[discord-alerts.md](discord-alerts.md)。
+**通知先のsecretは要らない**（#6549）。リリース完了・共有トークンの警告はissue-deckのPush通知で届き、
+CI・デプロイの失敗は画面の表示とGitHub標準の通知で知る。新しいアプリのワークフローにも通知ステップは入れない。
 
 **変更内容の出どころは `.github/release-notes.md`。** 共有ワークフロー
 `reusable-release-develop-to-main.yml` がバージョンbumpのたびに、生成した利用者向けの文面
 （`RELEASE_CHANGELOG`・`RELEASE_USAGE`）をこのファイルへ書き出してバンプPRに含める。
 **各アプリの更新履歴ファイルとは別に持つ**——`RELEASE_CHANGELOG` を受け取る `"version"`
 lifecycleスクリプトを持つのはフリート16リポジトリ中7件しかなく、残りでは生成された文面が
-バンプPR本文にしか残らないため。issue-deckのリリース完了通知（Discord）は**先頭の見出し
-`# v<バージョン>` がタグと一致したときだけ**本文に載せる（古い文面を新しいリリースの通知へ
-貼るより、本文なしで送るほうがまし）。
+バンプPR本文にしか残らないため。
 
 #### 環境変数名がリポジトリごとに違っても吸収できる
 

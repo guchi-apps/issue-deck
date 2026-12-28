@@ -9,7 +9,7 @@
  * Next.jsサーバーからは読めない（`deploy.yml`の`tar`を参照）。
  *
  * **issue-deck自身が実物を持っているファイルは、写しを作らずそのまま配る**
- * （`.github/scripts/discord-alert.sh`など）。写しを置くと「実物を直したのに配られるのは
+ * （`scripts/update-env-file.sh`など）。写しを置くと「実物を直したのに配られるのは
  * 古い写し」という食い違いが起こる（#2240で共有スクリプトの配布に同じ方針を採った）。
  * 実物を読むのは`lib/github/scaffold-api.ts`で、ここは**どれを配るかの宣言だけ**を持つ。
  *
@@ -93,7 +93,6 @@ function hasPackageVersion(spec: NewAppSpec): boolean {
 export function scaffoldCopies(spec: NewAppSpec): ScaffoldCopy[] {
   const profile = newAppProfile(spec);
   const copies: ScaffoldCopy[] = [
-    { source: ".github/scripts/discord-alert.sh", path: ".github/scripts/discord-alert.sh", executable: true },
     {
       source: "scripts/generate-workflow-env-block.sh",
       path: "scripts/generate-workflow-env-block.sh",
