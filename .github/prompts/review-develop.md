@@ -62,6 +62,8 @@ develop向けPull Request（${REPOSITORY}/pull/${PR_NUMBER}）を自動レビュ
   「外部設定だから人の作業」「リリース後だから手作業」と決めつけていないかも見る。旧`71.manual-step`の
   6見出しの本文は互換として従来どおり読み、書式の不足だけで「要修正」にしない。
   [docs/multi-agent/labels.md](../../docs/multi-agent/labels.md)「本文」）
+- **動作の確認だけが残っていて、Issueが無いことは指摘しない**（#6538）。PR本文の「確認方法」に書いてあれば足りる。
+  Issueにするのは、結果しだいで次の対応が変わる確認（失敗するとデータが失われる、測った値で方式を決めるなど）だけ
 - **逆に、起票しない決まりのものを手作業Issueにしていないか。** issue-deck画面のボタンで
   実行できる操作（DeskMini上のチェックアウトの更新・再起動）・繰り返し発生する作業・openな
   同内容の手作業Issueが既にあるものは起票しない（[docs/multi-agent/labels.md](../../docs/multi-agent/labels.md)「起票しない条件」・#2009）。

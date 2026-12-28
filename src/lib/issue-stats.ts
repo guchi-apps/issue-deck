@@ -4,6 +4,7 @@ import { isAskRepoQuestionIssue } from "@/lib/github/ask-claude";
 import { isCodeReviewIssue } from "@/lib/github/code-review";
 import { isSameParentRunChildMark } from "@/lib/parent-run/child-state";
 import { resolveProgressStatus, resolveReleaseLeftover } from "@/lib/issue-progress";
+import { isVerificationOnlyIssue, resolveLeftoverViewReason } from "@/lib/verification-only-issue";
 import { computeManualStepAttention } from "@/lib/manual-step-attention";
 import {
   getNavView,
@@ -114,10 +115,11 @@ export function filterIssuesByView(
           const waiting = dependencyWaitingIssueIds?.has(issue.id) ?? false;
           if (waiting !== (navView.dependencyWait === "only")) return false;
         }
-        if (navView.releaseLeftover) {
-          const leftover = resolveReleaseLeftover(issue) !== null;
-          if (leftover !== (navView.releaseLeftover === "only")) return false;
-        }
+        // 動作の確認だけの手作業は「公開済み・残作業」へ出す（#6538）。進捗は`Ready`のままなので、
+        // 下の進捗の条件は見ない
+        if (view === "manual-step" && isVerificationOnlyIssue(issue)) return false;
+        if (navView.releaseLeftover === "only") return resolveLeftoverViewReason(issue) !== null;
+        if (navView.releaseLeftover === "exclude" && resolveReleaseLeftover(issue)) return false;
         if (viewStatuses && viewStatuses.length > 0) {
           if (!viewStatuses.includes(resolveProgressStatus(issue))) return false;
         }

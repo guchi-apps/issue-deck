@@ -269,6 +269,7 @@ export type LabelFilterPreset = {
   /**
    * 本番へ反映済みで残作業があるIssue（`resolveReleaseLeftover`。#6257）の扱い。`only`は
    * それだけに絞り、`exclude`は除く。進捗は`Develop`・`Release`のままなので専用の条件にしている。
+   * `only`には動作の確認だけの手作業も並ぶ（#6538。`resolveLeftoverViewReason`）。
    */
   releaseLeftover?: "only" | "exclude";
   /**
