@@ -244,7 +244,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   `iosDeliveredBuild`を付ける（`iosDeliveryForReleases`）。**タグが無いリリースには何も出さない**——iOS更新が
   不要と判定された版は、成功でもタグを付けないため、タグ無し＝未配布とは言えない。
 - **フッターの「ブランチ」タブ・PC左メニューの「ブランチ」行には、人が動く番のリポジトリ数を橙のバッジで重ねる**（#5423）。
-  ブランチ画面ヘッダーの「手が要るもの」と同じ基準（新方式の候補の承認・判断待ち、旧方式のマージ待ち、デプロイ失敗）で、
+  ブランチ画面ヘッダーの「手が要るもの」と同じ基準（公開の「あなたの番」、main向けPRのマージ待ち、デプロイ失敗）で、
   `release-pending-merges`の応答の各リポジトリに足した`needsUser`を`release-needs-user.ts`の`countReleaseNeedsUser`が数える
   （`notification-state.tsx`の`releaseNeedsUser`。新しい取得は増えない）。**通常PRのCI失敗等は数えない**
   （ヘッダーも本番リリース工程のPRだけを数える）。0件・未取得は出さない。以前のマージ待ち本数（`releaseMergePending`）は
@@ -660,8 +660,8 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     | Issue一覧の実行中表示（`/api/issues/workflow-running`） | 20秒 | 実行中のIssue数（`fetchWorkflowRun`＋`fetchWorkflowRunJobs`） | 無し |
     | Issue詳細のコメント再取得（`/api/issues/comments`） | 60秒 | 開いているIssue（ページング） | 無し |
     | 自動修復ループ（`auto-repair-sweep`のrunning分） | 30秒 | 稼働中のループ数 | 無し |
-    | 稼働中の系列（本番復旧・リリース完了・修正系列・依存待ち・親run） | 30〜60秒 | 稼働中の系列数（普段は0） | PR単体・ブランチ先端はあり（#5382）。SHA同士のcompareはプロセス内で覚える |
-    | 本番公開後のdevelop同期（`runDevelopSyncSweep`） | 5分 | 候補を一度でも持ったリポジトリ数 | ブランチ先端はあり（#5382）。`compare/{develop}...{main}`はSHA同士なので覚える |
+    | 稼働中の系列（公開・依存待ち・親run） | 30〜60秒 | 稼働中の系列数（普段は0） | PR単体・ブランチ先端はあり（#5382）。SHA同士のcompareはプロセス内で覚える |
+    | 本番公開後のdevelop同期（`runDevelopSyncSweep`） | 5分 | 公開を一度でも持ったリポジトリ数 | ブランチ先端はあり（#5382）。`compare/{develop}...{main}`はSHA同士なので覚える |
     | 作り直し履歴の掃除（`rebuild-history/sweep`） | 5分（#5382で間引き） | 履歴のあるリポジトリ数（iOSは直近のマージ済みリリースPR最大5件） | あり（#5382） |
 
     一覧系はETag済みで、変化が無ければ枠を消費しない。**素のGETで対象件数に比例するもの（進捗巡回と
@@ -782,11 +782,9 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   - **リリース全体のAIレビューは`DispatchJob`（`kind=RELEASE_REVIEW`）**（#4238）。積む処理は
     [`lib/dispatch/release-review-jobs.ts`](../src/lib/dispatch/release-review-jobs.ts)、自動経路が統合検証の完了後に開始する判定は[`lib/release-review-start.ts`](../src/lib/release-review-start.ts)（純関数）・[`lib/dispatch/release-review-start.ts`](../src/lib/dispatch/release-review-start.ts)（#4763）、同じbase・headで別PRが完了済みの結果を引き継ぐ判定は[`lib/release-review-reuse.ts`](../src/lib/release-review-reuse.ts)（純関数）・[`lib/dispatch/release-review-reuse.ts`](../src/lib/dispatch/release-review-reuse.ts)（#5956）、
     担当は[`lib/release-review-assignee.ts`](../src/lib/release-review-assignee.ts)（`appAiModelReasoning`に従い、画面とジョブで同じ関数）、
-    結果の正規化は[`lib/release-review-result.ts`](../src/lib/release-review-result.ts)（止める指摘か提案かの判定・降格は同じファイルの純関数`decideFindingBlocking`。#4765。ファイルパスの照合前の正規化は`normalizeReviewPath`で、ランナーの`JQ_NPATH`と揃える。#4768）、確認項目は[`lib/release-review-checklist.ts`](../src/lib/release-review-checklist.ts)、再レビューの文脈は[`lib/release-review-context.ts`](../src/lib/release-review-context.ts)・[`-load.ts`](../src/lib/release-review-context-load.ts)（#4559）、指摘ごとのユーザー判断は[`lib/release-review-decision.ts`](../src/lib/release-review-decision.ts)（純関数）・[`-store.ts`](../src/lib/release-review-decision-store.ts)・`POST /api/repositories/release/review-decisions`と画面の[`release-review-decision.tsx`](../src/components/dashboard/release-review-decision.tsx)（#4657）、AIの推奨判断と理由案は[`lib/release-review-recommendation.ts`](../src/lib/release-review-recommendation.ts)（純関数）・[`-store.ts`](../src/lib/release-review-recommendation-store.ts)・[`lib/claude/release-review-recommend.ts`](../src/lib/claude/release-review-recommend.ts)・`POST /api/repositories/release/review-recommendations`（#4676）、実行はサブPCの`scripts/run-release-review.sh`。
-    画面の3区分は[`components/dashboard/release-review-sections.tsx`](../src/components/dashboard/release-review-sections.tsx)
-    （PC・スマホ・本番マージの確認ダイアログで共通。`GET /api/repositories/release/verification`を部品自身が取る）。
-    進捗（待機理由・工程・経過）は[`lib/release-verification-progress.ts`](../src/lib/release-verification-progress.ts)が
-    `DispatchJob.progress`（実行側の`running`報告）から作る（#4277）
+    結果の正規化は[`lib/release-review-result.ts`](../src/lib/release-review-result.ts)（止める指摘か提案かの判定・降格は同じファイルの純関数`decideFindingBlocking`。#4765。ファイルパスの照合前の正規化は`normalizeReviewPath`で、ランナーの`JQ_NPATH`と揃える。#4768）、確認項目は[`lib/release-review-checklist.ts`](../src/lib/release-review-checklist.ts)、再レビューの文脈は[`lib/release-review-context.ts`](../src/lib/release-review-context.ts)・[`-load.ts`](../src/lib/release-review-context-load.ts)（#4559）、実行はサブPCの`scripts/run-release-review.sh`。
+    実行側が`running`報告に載せる工程の検査は[`lib/release-verification-progress.ts`](../src/lib/release-verification-progress.ts)
+    （`DispatchJob.progress`。#4277）
   - **公開フロー**（#5713）は[`lib/publish-flow/`](../src/lib/publish-flow/)にまとめる。進める入口は`advance.ts`、
     次の1手は`decide.ts`（純関数）、始められるかの確認（版上げの準備）は`readiness.ts`。APIは`app/api/repositories/publish-flow/`、
     画面は[`components/dashboard/publish/`](../src/components/dashboard/publish/)（リポジトリ画面・まとめて公開。#5715。
@@ -2730,11 +2728,10 @@ export function POST(request: NextRequest) {
   （`components/dashboard/pull-request-health-chips.tsx`。CI枠は#3662の内訳を開く）。
   **ブランチ画面は本番リリース工程だけを扱う**（#4540）。畳んだ行の件数チップ・ヘッダーの
   「手が要るもの」は、同じ判定を**バンプPR・リリースPRだけ**に当てた数
-  （`summary.pullRequestHealth`）と候補の検証・マージ待ち・デプロイから決め、通常PRの
+  （`summary.pullRequestHealth`）とマージ待ち・デプロイから決め、通常PRの
   CI・レビュー・コンフリクト・修正・ユーザーのマージ待ち（旧`needsUserMerge`）は数えない。
   展開した通常PR行は番号・タイトルのリンクとマージ導線だけを置き、結果バッジは並べない
-  （`PullRequestLine`の`showStatus`。リリース候補PRの行だけが渡す）。工程を止めている理由には
-  候補PRへのリンクを添える（`ReleaseCandidateVerificationReason`）。**件数は
+  （`PullRequestLine`の`showStatus`。main向けPRの行だけが渡す）。**件数は
   カテゴリごとのPR数で、同じPRが複数に数えられるため合計はPR数ではない。**
   **実行中の工程は工程名つきのバッジで出す**（#4602。`lib/release-stage-badges.ts`の
   `resolveReleaseStageBadges`。畳んだ行・展開見出しが同じ結果を読む）。実行中だけ円が回り、
@@ -4878,10 +4875,9 @@ PR一覧は引かないため、一覧の「CI」は実CIの結果のまま。
 ### PR一覧・通常PR詳細の情報階層（#4427）
 
 - **代表状態は[`lib/pull-request-primary-state.ts`](../src/lib/pull-request-primary-state.ts)の`derivePrimaryState`が1か所で決める。** CI失敗・競合・レビュー指摘・修正中・判定中・マージ可能などを既存の値（`ciState`・`mergeable`・`reviewVerdict`・`repairRun`・`deriveMergeHold`）から畳むだけの表示用の純関数で、**マージ可否の判定は変えない**（マージ可否は`canMergeFromDeck`・`mergeWarnings`・確認ダイアログのまま）。古いheadへのレビュー判定は現在の指摘にしない。読めない値は成功へ倒さない。
-- **リリース候補の有無（`describeReleaseCandidate`）は通常PRの代表状態とは別軸。** 候補が無くても通常PRに新しいマージ条件は足さない。
-- 一覧（`pull-request-list.tsx`）の行は「リポジトリ・番号 → タイトル → 代表状態と理由（＋自動マージ保留）→ 6チェック → 詳細への導線」。**マージ・自動修正の操作は一覧に置かず**、詳細の主操作帯へ集約した。
-- 詳細（`pull-request-detail.tsx`）は「短い固定ヘッダー → 本文内の全文タイトル → 主操作帯（状態・理由・自動修正・マージ・保留・デプロイ）→ 6チェック → 補足の属性 → タブ（概要／指摘／変更ファイル／活動）」。CI・レビューの根拠は「指摘」タブ、バックアップCIは「概要」の補足。
-- 6チェック（`pull-request-merge-checks.tsx`）は`grouped`で「このPR（CI・コード・競合）」「リリース候補（全体・統合・Mac）」に分ける。ブランチ画面・本番マージ確認は従来の1列表示（`grouped`省略）のまま。
+- 一覧（`pull-request-list.tsx`）の行は「リポジトリ・番号 → タイトル → 代表状態と理由（＋自動マージ保留）→ 3チェック → 詳細への導線」。**マージ・自動修正の操作は一覧に置かず**、詳細の主操作帯へ集約した。
+- 詳細（`pull-request-detail.tsx`）は「短い固定ヘッダー → 本文内の全文タイトル → 主操作帯（状態・理由・自動修正・マージ・保留・デプロイ）→ 3チェック → 補足の属性 → タブ（概要／指摘／変更ファイル／活動）」。CI・レビューの根拠は「指摘」タブ、バックアップCIは「概要」の補足。
+- 3チェック（`pull-request-merge-checks.tsx`）はCI・コードレビュー・コンフリクトを出す。統合検証・全体レビュー・Mac検証は公開画面の点検に出す（#6550）。
 - **ドラフトPRは詳細の主操作帯の「レビュー可能にする」で解除する（#4453）。** 一覧は理由の文言で案内するだけで、状態は変えない。`POST /api/pull-requests/ready-for-review`が**操作の直前にGitHubから現在のPRを取り直し**、`decideReadyForReview`（[`lib/pull-request-ready-for-review.ts`](../src/lib/pull-request-ready-for-review.ts)）でopen・head SHA一致・draftを確かめてから、Node IDで`markPullRequestReadyForReview`（GraphQL）を1回だけ実行する。既にレビュー可能なら**mutationを撃たず**成功（`alreadyReady`）で返して画面に取り直させる。closed/merged・head変更は409、権限不足は403（`permission_denied`）で、いずれも成功扱いにせず日本語の理由を出す。解除後のマージ条件・確認ダイアログ・ブランチ保護は迂回しない。
 
 ### VPSメモリの自動計測（#4256）
@@ -4895,11 +4891,10 @@ PR一覧は引かないため、一覧の「CI」は実CIの結果のまま。
 詳細・接続手順・異常系は[docs/review-agent-api.md](review-agent-api.md)。
 
 - `src/lib/review-agent/auth.ts` … 専用トークン（`ReviewAgentToken`。SHA-256のみ保存・期限・失効・repository許可・read/write/resume）の発行・検証と監査（`ReviewAgentAuditLog`）
-- `src/lib/review-agent/service.ts` … ツール定義と`callReviewAgentTool`（RESTとMCPの共通の入口）。取得は既存台帳の読み取りのみ、更新は`release-fix-internal-run.ts`へ委譲し、冪等性（`ReviewAgentIdempotency`）・SHA照合・独立レビュー判定を持つ
+- `src/lib/review-agent/service.ts` … ツール定義と`callReviewAgentTool`（RESTとMCPの共通の入口）。**いま公開しているツールは無い**（#6550）
 - `src/lib/review-agent/mcp.ts` … JSON-RPC（initialize・tools/list・tools/call・ping）
 - `GET /api/review-agent/tools`・`POST /api/review-agent/tools/<name>` … REST。`POST /api/mcp/review-agent` … MCP（Streamable HTTP・POSTのみ）。認証は`Authorization: Bearer ida_…`
 - `GET/POST/DELETE /api/settings/review-agent-tokens` … トークンの一覧・発行・失効（ログイン済みの本人のみ。UIは設定＞フリート運用）
-- `release-fix-internal-run.ts`は、報告に省略可の`expectedSha`（外部向けは必須。HEADと違えば`stale_sha`）と`reviewer`（担当と別主体のレビューを独立レビューとして記録。`ReleaseFixInternalRound.reviewerKind/reviewerRef`）を受ける。旧実行ホストの経路は挙動不変
 
 ## DiscordなどのリンクプレビューのIssue・PRカード（#5036）
 

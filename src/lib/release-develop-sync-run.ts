@@ -32,7 +32,7 @@ import {
   type DevelopSyncStatus,
 } from "@/lib/release-develop-sync";
 import { parsePublishVersionSettings } from "@/lib/publish-flow/branch";
-import { readVersionFromText } from "@/lib/release-finalize";
+import { readVersionFromText } from "@/lib/release-version-files";
 
 /**
  * 本番公開後のdevelop同期（#4641）の外部操作。判定は`release-develop-sync.ts`の純関数が持つ。
@@ -120,13 +120,12 @@ async function findSquashCoveredSync(ctx: Context, mainSha: string): Promise<num
 }
 
 /**
- * 今のmainがRCの公開経路で本番へ出たことの証跡を集める（#5081）。記録は候補PRを本番mainへマージした
- * `ReleaseProductionCheck.mergeSha`で、IssueDeckの公開（公開承認つきの自動マージか人のマージ）でしか作られない。
- * 直接push・復旧PR・旧方式のリリースでできたmainには記録が無く、証跡なしになる
+ * 今のmainが「公開する」の経路で本番へ出たことの証跡を集める（#5081）。記録は公開PRをmainへマージした
+ * `Publication.mergeSha`で、IssueDeckの公開でしか作られない。直接push・公開外のPRでできたmainには記録が無く、証跡なしになる
  */
 async function collectPublishEvidence(ctx: Context, mainSha: string): Promise<DevelopSyncPublishEvidence> {
-  const check = await db.releaseProductionCheck.findFirst({ where: { repositoryFullName: fullNameOf(ctx), mergeSha: mainSha }, select: { mergeSha: true } });
-  if (!check) return { publishedMergeSha: null, mergeChangedFiles: null };
+  const publication = await db.publication.findFirst({ where: { repositoryFullName: fullNameOf(ctx), mergeSha: mainSha }, select: { mergeSha: true } });
+  if (!publication) return { publishedMergeSha: null, mergeChangedFiles: null };
   // そのマージで変わったファイル = マージ前のmain（第1親）から公開のマージまでの差分
   const mergeChangedFiles = await (async () => {
     const parent = (await fetchCommitSummary(ctx.owner, ctx.repo, mainSha, ctx.token)).parents[0];
@@ -134,7 +133,7 @@ async function collectPublishEvidence(ctx: Context, mainSha: string): Promise<De
     const diff = await compareBranches(ctx.owner, ctx.repo, parent, mainSha, ctx.token);
     return diff?.files ? diff.files.map((f) => f.filename) : null;
   })().catch(() => null);
-  return { publishedMergeSha: check.mergeSha, mergeChangedFiles };
+  return { publishedMergeSha: publication.mergeSha, mergeChangedFiles };
 }
 
 /** 取り込みを重ねた場合にさかのぼる上限 */

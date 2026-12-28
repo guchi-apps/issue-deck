@@ -216,22 +216,6 @@ async function decideOpsReevaluationFor(
   });
 }
 
-/**
- * 画面用: 運用待ちの全体レビューを自動で再評価できるか・できないならその理由（#5111）。
- * 稼働情報は画面の要約が読んだもの（`opsContext`）をそのまま使い、GitHub APIを重ねて呼ばない
- */
-export async function explainOpsReevaluation(
-  target: ReleaseVerificationTarget,
-  context: ReleaseOpsContext | null,
-): Promise<OpsReevaluationDecision> {
-  const row = await db.releaseVerification.findFirst({
-    where: { ...target, kind: "ai_review" },
-    select: { state: true, findings: true, unverifiedScope: true },
-  });
-  if (!row) return { action: "none", reason: "not_waiting_ops" };
-  return decideOpsReevaluationFor(target, readOpsReviewFacts(row), context);
-}
-
 async function installationTokenFor(repoFullName: string): Promise<string | undefined> {
   const repository = await db.repository.findFirst({
     where: { fullName: repoFullName },

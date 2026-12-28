@@ -12,7 +12,7 @@ import { reviewDependsOnEvidence, reviewDependsOnHost } from "@/lib/release-revi
  * （PR #5771と#5772が`eef04dc`で重複した）。RCの改訂は同じPRのまま進むので、PR番号はまたがない。
  *
  * まとめてよいのは、**AIへ渡す入力が同じになる**ときだけ。コード（base・head）と担当・モデル・確認項目の版に加えて、
- * PRごとに違いうる文脈（修正系列の再レビュー・ユーザーの判断）が両方に無いことを条件にする。
+ * PRごとに違いうる文脈（自動修正を取り込んだ後の再レビュー）が両方に無いことを条件にする。
  * 引き継ぐのは完走した結果だけで、実行障害・途中までの結果・証跡やpollerの稼働に依存する未確認項目は引き継がない
  * （それらは自分のPRの証跡で確かめ直す価値がある）。
  */
@@ -31,8 +31,6 @@ export type ReuseCandidate = {
   agent: string | null;
   findings: unknown;
   unverifiedScope: string | null;
-  /** その時点の、元のPRの系列のユーザー判断の件数（撤回を除く）。読めなければnull（判断ありとみなす） */
-  decisionCount: number | null;
 };
 
 export type ReuseDecision =
@@ -72,20 +70,17 @@ export function reuseRejectionReason(candidate: ReuseCandidate, assigneeKey: str
   if (reviewDependsOnEvidence(scope) || reviewDependsOnHost(scope)) {
     return `${pr}の全体レビューには、統合検証の証跡や常駐プログラムの稼働状況に依存する未確認項目があります（このPRの証跡で確かめ直します）`;
   }
-  if (candidate.decisionCount !== 0) {
-    return `${pr}の自動対応には指摘へのユーザー判断があり、判断の無いこのPRとはAIへ渡す文脈が違います`;
-  }
   return null;
 }
 
 /**
- * 引き継ぐ元を選ぶ。候補は新しい順に渡す。対象側に修正系列の再レビューの文脈・ユーザーの判断があると、
+ * 引き継ぐ元を選ぶ。候補は新しい順に渡す。対象側に再レビューの文脈があると、
  * 同じコードでもAIへ渡す内容が違うので引き継がない。対象の統合検証が失敗・要確認のときも、その結果を
  * レビューに評価させる（#4763）ので引き継がない（#5973）
  */
 export function decideReleaseReviewReuse(input: {
   assignee: ReleaseReviewAssignee;
-  target: { mode: "initial" | "rereview"; decisionCount: number; integrationState: string | null };
+  target: { mode: "initial" | "rereview"; integrationState: string | null };
   candidates: readonly ReuseCandidate[];
 }): ReuseDecision {
   const newest = input.candidates[0];
@@ -94,12 +89,6 @@ export function decideReleaseReviewReuse(input: {
     return {
       action: "run",
       skipped: { prNumber: newest.prNumber, reason: "このPRには修正の履歴（再レビューの文脈）があり、別PRの結果とはAIへ渡す内容が違います" },
-    };
-  }
-  if (input.target.decisionCount > 0) {
-    return {
-      action: "run",
-      skipped: { prNumber: newest.prNumber, reason: "このPRの自動対応には指摘へのユーザー判断があり、別PRの結果とはAIへ渡す内容が違います" },
     };
   }
   const { integrationState } = input.target;

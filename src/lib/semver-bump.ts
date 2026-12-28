@@ -40,24 +40,3 @@ export function compareVersions(a: string, b: string): number | null {
   }
   return 0;
 }
-
-/**
- * 指定した上げ幅で次のバージョンを計算する。確認ダイアログに`3.21.0 → 3.22.0`の目安を出すためだけに
- * 使う（**実際にバージョンを書き換えるのはworkflow側の`npm version`**で、ここでの計算結果は
- * どこへも渡さない）。`1.2.3`形式として読めない場合はnullを返し、画面は目安を出さない。
- */
-export function nextVersion(version: string | null, kind: BumpKind): string | null {
-  if (!version) return null;
-  const match = SEMVER_PATTERN.exec(version.trim());
-  if (!match) return null;
-
-  const [major, minor, patch] = match.slice(1, 4).map(Number);
-  switch (kind) {
-    case "major":
-      return `${major + 1}.0.0`;
-    case "minor":
-      return `${major}.${minor + 1}.0`;
-    case "patch":
-      return `${major}.${minor}.${patch + 1}`;
-  }
-}

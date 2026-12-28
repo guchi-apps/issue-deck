@@ -8,7 +8,6 @@ import {
   normalizeReleaseReview,
   normalizeReviewPath,
   reviewFindingId,
-  reviewFindingIdAliases,
   type FindingBlockingInput,
   type ReleaseReviewNormalizeContext,
 } from "./release-review-result";
@@ -391,53 +390,11 @@ describe("normalizeReleaseReview", () => {
   });
 });
 
-describe("ユーザー判断の引き継ぎ（#4657）", () => {
-  const decidedCtx = () => rereviewContext({ previousFindings: [], decidedFindingIds: [PREV_FINDING.id] });
-
-  it("判断済みの指摘を言い換えて出し直しても、previousIdで同じIDへ戻す（判断が外れない）", () => {
-    const r = normalizeReleaseReview(
-      fullChecks({
-        findings: [{ blocking: true, blockingReason: "r", severity: "high", title: "フリート未配布（言い換え）", file: "x.ts", previousId: PREV_FINDING.id, impact: "i", evidence: "e" }],
-      }),
-      decidedCtx(),
-    );
-    expect(r?.detail.findings[0]).toMatchObject({ id: PREV_FINDING.id, status: "recurring" });
-    expect(r?.detail.findings[0].premiseChanged ?? null).toBeNull();
-  });
-
-  it("前提の変化は判断済みの指摘にだけ付けられる", () => {
-    const r = normalizeReleaseReview(
-      fullChecks({
-        findings: [
-          { blocking: true, blockingReason: "r", severity: "high", title: "設定漏れ", file: "a.ts", line: 3, premiseChanged: "配布手順が変わった", impact: "i", evidence: "e" },
-          { blocking: true, blockingReason: "r", severity: "high", title: "別の指摘", file: "b.ts", premiseChanged: "勝手な申告", impact: "i", evidence: "e" },
-        ],
-      }),
-      decidedCtx(),
-    );
-    expect(r?.detail.findings[0]).toMatchObject({ id: PREV_FINDING.id, premiseChanged: "配布手順が変わった" });
-    expect(r?.detail.findings[1].premiseChanged).toBeUndefined();
-  });
-
-  it("判断済みの指摘は、前回の指摘の解消確認・未解消の再注入の対象にならない", () => {
-    const r = normalizeReleaseReview(fullChecks({ previousFindings: [{ id: PREV_FINDING.id, status: "unresolved", evidence: "残" }] }), decidedCtx());
-    expect(r?.detail.findings).toHaveLength(0);
-    expect(r?.unverifiedScope ?? "").not.toContain(PREV_FINDING.id);
-    expect(r?.state).toBe("passed");
-  });
-});
-
 describe("指摘IDの導出（#4766）", () => {
   it("行がずれても、題の表記が揺れても同じID", () => {
     expect(reviewFindingId({ title: "設定漏れ", file: "a.ts", line: 3 })).toBe(reviewFindingId({ title: "設定漏れ。", file: "a.ts", line: 57 }));
     expect(reviewFindingId({ title: "Env missing", file: "a.ts" })).toBe(reviewFindingId({ title: "env  missing!", file: "a.ts" }));
     expect(reviewFindingId({ title: "設定漏れ", file: "a.ts" })).not.toBe(reviewFindingId({ title: "設定漏れ", file: "b.ts" }));
-  });
-
-  it("別名には保存済みのID・現行の導出・旧導出（題・ファイル・行）が入る", () => {
-    const f = { id: "R-stored", title: "設定漏れ", file: "a.ts", line: 3 };
-    expect(reviewFindingIdAliases(f)).toEqual(["R-stored", reviewFindingId(f), legacyReviewFindingId(f)]);
-    expect(legacyReviewFindingId(f)).not.toBe(legacyReviewFindingId({ ...f, line: 4 }));
   });
 
   it("旧IDで記録された前回の指摘は、行がずれて再発しても旧IDのまま引き継ぐ", () => {
@@ -447,15 +404,6 @@ describe("指摘IDの導出（#4766）", () => {
       rereviewContext({ previousFindings: [legacyPrev] }),
     );
     expect(r?.detail.findings[0]).toMatchObject({ id: legacyPrev.id, status: "recurring", occurrences: 2 });
-  });
-
-  it("旧IDで保存した判断は、同じ題・ファイル・行の指摘へ引き継がれる", () => {
-    const legacyId = legacyReviewFindingId(PREV_FINDING);
-    const r = normalizeReleaseReview(
-      fullChecks({ findings: [{ blocking: true, blockingReason: "r", severity: "high", title: "設定漏れ", file: "a.ts", line: 3, impact: "i", evidence: "e" }] }),
-      rereviewContext({ previousFindings: [], decidedFindingIds: [legacyId] }),
-    );
-    expect(r?.detail.findings[0]).toMatchObject({ id: legacyId, status: "recurring" });
   });
 
   it("バッチ間で言い回し・行だけ違う同じ指摘は1件にまとめ、止める指摘を優先する", () => {
@@ -600,16 +548,6 @@ describe("移行期の照合は完全一致を優先する（#4766）", () => {
       rereviewContext({ previousFindings: [a, b] }),
     );
     expect(r?.detail.findings[0].id).toBe(b.id);
-  });
-
-  it("Aにだけ判断があっても、Bの再発はAの判断へ結び付かない", () => {
-    const [a, b] = [prior(3), prior(9)];
-    const r = normalizeReleaseReview(
-      fullChecks({ findings: [{ blocking: true, blockingReason: "r", severity: "high", title: "設定漏れ", file: "a.ts", line: 9, impact: "i", evidence: "e" }] }),
-      rereviewContext({ previousFindings: [a, b], decidedFindingIds: [a.id] }),
-    );
-    expect(r?.detail.findings[0].id).toBe(b.id);
-    expect(r?.detail.findings[0].id).not.toBe(a.id);
   });
 
   it("衝突が無ければ、行がずれても現行の導出で前回の指摘を引き継ぐ", () => {

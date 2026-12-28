@@ -7,7 +7,7 @@ import { compareBranches } from "@/lib/github/branches-api";
 import { fetchFileTextAtRef, fetchTagRefs } from "@/lib/github/release-api";
 import { parsePublishVersionSettings, PUBLISH_VERSION_WORKFLOW } from "@/lib/publish-flow/branch";
 import { decideRollback, isRollbackCapableWorkflow, type RollbackPlan } from "@/lib/publish-flow/recovery-decide";
-import { readVersionFromText } from "@/lib/release-finalize";
+import { readVersionFromText } from "@/lib/release-version-files";
 import { classifyProductionTarget } from "@/lib/release-production-verification";
 
 type Context = { owner: string; repo: string; token: string };

@@ -1,19 +1,13 @@
 /**
- * リリース候補（→`main`）のheadブランチの判定（#4495）。
+ * 過去のリリースPR（→`main`）のheadブランチの判定（#4495）。
  *
- * 候補は2つの方式が共存する。
- * - 旧方式: 正式版を上げてから作る`release-main/vX.Y.Z`（#2117）。作り直しはバンプの取り消し・再生成を伴う
- * - 新方式: 正式版を上げる前に固定する`release-rc/<候補番号>`。候補の正はDBの`ReleaseCandidate`で、
- *   ブランチ名には版を入れない（版は公開準備で確定する。#4496）
- *
- * 検証・修正系列・完了系列・本番PR詳細の対象は`isReleaseCandidateHeadRef`で判定し、`release-main/`を
- * 直書きしない。凍結ブランチを閉じて消す旧方式専用の作り直し（#3014）だけは`isLegacyReleaseCandidateHeadRef`を使う。
+ * いまの公開は`release/<番号>`（`publish-flow/branch.ts`）で行い、ここの名前のブランチは新しく作られない（#6550）。
+ * 過去の記録（リリース履歴・ブランチ画面・修正Issueの由来）を読み分けるためと、残っているPRをマージさせないために残す。
+ * - `release-main/vX.Y.Z`: 正式版を上げてから作っていた方式（#2117）
+ * - `release-rc/<候補番号>`: 正式版を上げる前に固定していた方式。ブランチ名に版は入らない
  *
  * 依存の無い小さなモジュールにしてあるのは、画面・巡回・純関数のどこからでも同じ判定を読めるようにするため。
  */
-
-/** 新方式の候補ブランチの接頭辞。`release/v`（バンプPR）・`release-main/v`（旧方式）と重ならない */
-export const RELEASE_RC_BRANCH_PREFIX = "release-rc/";
 
 /** 本番復旧PR（`deploy-recovery/*`→`main`）のheadブランチの接頭辞。`deploy-recovery-api.ts`が作る名前と共用する（#4542） */
 export const DEPLOY_RECOVERY_BRANCH_PREFIX = "deploy-recovery/";
@@ -36,16 +30,6 @@ export function isRcReleaseCandidateHeadRef(headRef: string): boolean {
 /** 固定したリリース候補のheadか（旧方式・新方式の両方） */
 export function isReleaseCandidateHeadRef(headRef: string): boolean {
   return isLegacyReleaseCandidateHeadRef(headRef) || isRcReleaseCandidateHeadRef(headRef);
-}
-
-/** 新方式の候補ブランチ名 */
-export function rcBranchName(sequence: number): string {
-  return `${RELEASE_RC_BRANCH_PREFIX}${sequence}`;
-}
-
-/** 新方式の候補ブランチから候補番号を読む。新方式でなければnull */
-export function rcSequenceOf(headRef: string): number | null {
-  return isRcReleaseCandidateHeadRef(headRef) ? Number(headRef.slice(RELEASE_RC_BRANCH_PREFIX.length)) : null;
 }
 
 /** 旧方式の候補ブランチから版を読む（`release-main/v8.54.0`→`8.54.0`）。旧方式でなければnull */

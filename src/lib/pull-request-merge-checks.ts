@@ -9,39 +9,30 @@ import {
 import type { CiState } from "@/lib/github/release-api";
 import { describeUnmetRequiredChecks } from "@/lib/pull-request-primary-state";
 import {
-  describeCandidateTarget,
-  type ReleaseCheckCell,
-  type ReleaseCheckCells,
-} from "@/lib/release-candidate-checks";
-import {
   AI_REVIEW_VERDICT_LABEL,
   resolveAiReviewVerdictState,
 } from "@/lib/pull-request-list";
-import type { PullRequestSummary, ReleaseChangePullRequest } from "@/types/pull-request";
+import type { PullRequestSummary } from "@/types/pull-request";
 
 /**
- * PR詳細・PR一覧・ブランチ画面・本番マージ確認の一覧が共通で出す6チェック（#4366。#4305の5項目の後継）。
+ * PR詳細・PR一覧・ブランチ画面が共通で出す、このPRのチェック（#4366・#4841）。
  *
- * 6項目は**独立した状態**で、1つの「レビュー」や総合成功へまとめない。実際に取得できた状態だけを
+ * 各項目は**独立した状態**で、1つの「レビュー」や総合成功へまとめない。実際に取得できた状態だけを
  * 出し、情報が足りないものを成功と推測しない（記録なし・取得不可・未実施・対象外・古い結果を別の状態にする）。
- * 並びは固定: CI → コードレビュー → 統合検証 → 全体レビュー → コンフリクト → iOS検証
- * （#5757。統合検証の終了後に全体レビューが始まる実行順に合わせる。コンフリクトは並行の確認）。
+ * 並びは固定: CI → コードレビュー → コンフリクト。PR詳細だけがiOS事前検証を足す（#4882）。
  * **計画レビューはPRのチェックに含めない**（Issue側の計画レビューは別機能として残る）。
  */
-export type MergeCheckKey = "ci" | "code" | "conflict" | "all" | "integration" | "mac" | "ios";
-
-export const MERGE_CHECK_KEYS: readonly MergeCheckKey[] = ["ci", "code", "integration", "all", "conflict", "mac"];
+export type MergeCheckKey = "ci" | "code" | "conflict" | "ios";
 
 /**
- * 個別PRのiOS事前検証の項目（#4882）。`MERGE_CHECK_KEYS`の6項目とは別で、PR詳細だけが
- * CI・コード・競合の後ろへ足す（PR一覧は10秒間隔の自動更新でiOSを引かないため出さない。#4140）。
+ * 個別PRのiOS事前検証の項目（#4882）。PR詳細だけがCI・コード・競合の後ろへ足す（PR一覧は10秒間隔の自動更新でiOSを引かないため出さない。#4140）。
  */
 export type IosPrecheckInput = IosPrecheckSummary | null | "loading";
 
 export type MergeCheckTone = "ok" | "bad" | "warn" | "run" | "muted";
 
-/** 詳細から辿る証跡。`pr`はPR詳細、`candidate`は共通結果を持つ候補PRの詳細 */
-export type MergeCheckEvidence = { kind: "pr" | "candidate"; label: string };
+/** 詳細から辿る証跡（PR詳細）の導線の文言 */
+export type MergeCheckEvidence = { label: string };
 
 export type MergeCheckItem = {
   key: MergeCheckKey;
@@ -59,14 +50,14 @@ export type MergeCheckItem = {
   /** 理由・指摘。無ければnull */
   reason: string | null;
   evidence: MergeCheckEvidence | null;
-  /** リリース候補の共通結果か（全体レビュー・統合検証・iOS検証） */
-  common: boolean;
-  /** 共通結果の判定対象の候補PR番号（個別PRの項目ではnull） */
-  candidateNumber: number | null;
 };
 
-/** 個別PRの項目（CI・コードレビュー・コンフリクト）の元になる値 */
-export type PerPullRequestCell = ReleaseCheckCell & {
+/** 1項目ぶんの表示内容 */
+export type PerPullRequestCell = {
+  mark: string;
+  state: string;
+  tone: MergeCheckTone;
+  reason: string | null;
   target: string;
   evidence: MergeCheckEvidence | null;
 };
@@ -75,42 +66,29 @@ export type MergeChecksInput = {
   ci: PerPullRequestCell;
   code: PerPullRequestCell;
   conflict: PerPullRequestCell;
-  release: ReleaseCheckCells;
-};
-
-const RELEASE_CI_LABEL: Record<CiState, string> = {
-  success: "成功",
-  pending: "実行中",
-  failure: "失敗",
-  unknown: "不明",
 };
 
 const CI_TARGET = "このPRのheadコミットのチェック結果";
-const PR_EVIDENCE_CI: MergeCheckEvidence = { kind: "pr", label: "PRのChecksを開く" };
+const PR_EVIDENCE_CI: MergeCheckEvidence = { label: "PRのChecksを開く" };
 
-/** CIのセル。`note`は別の判定（リリース候補のCI）の併記 */
-export function ciCell(
-  state: CiState | "none",
-  options: { note?: string | null; target?: string } = {},
-): PerPullRequestCell {
-  const note = options.note ?? null;
-  const join = (text: string | null) => [text, note].filter(Boolean).join("。") || null;
-  const base = { target: options.target ?? CI_TARGET, evidence: PR_EVIDENCE_CI };
+/** CIのセル */
+export function ciCell(state: CiState | "none"): PerPullRequestCell {
+  const base = { target: CI_TARGET, evidence: PR_EVIDENCE_CI };
   switch (state) {
     case "success":
-      return { ...base, mark: "●", state: "成功", tone: "ok", reason: note };
+      return { ...base, mark: "●", state: "成功", tone: "ok", reason: null };
     case "pending":
-      return { ...base, mark: "◷", state: "実行中", tone: "run", reason: note };
+      return { ...base, mark: "◷", state: "実行中", tone: "run", reason: null };
     case "failure":
-      return { ...base, mark: "■", state: "失敗", tone: "bad", reason: join("PRのCIが失敗しています") };
+      return { ...base, mark: "■", state: "失敗", tone: "bad", reason: "PRのCIが失敗しています" };
     case "none":
-      return { ...base, mark: "–", state: "未実施", tone: "muted", reason: join("このPRのheadにチェックの記録がありません") };
+      return { ...base, mark: "–", state: "未実施", tone: "muted", reason: "このPRのheadにチェックの記録がありません" };
     default:
-      return { ...base, mark: "？", state: "取得不可", tone: "warn", reason: join("CIを取得できませんでした。成功とは扱いません") };
+      return { ...base, mark: "？", state: "取得不可", tone: "warn", reason: "CIを取得できませんでした。成功とは扱いません" };
   }
 }
 
-const CODE_EVIDENCE: MergeCheckEvidence = { kind: "pr", label: "PR詳細を開く" };
+const CODE_EVIDENCE: MergeCheckEvidence = { label: "PR詳細を開く" };
 const CODE_TARGET = "このPRのAIレビュー（個別PRの判定）";
 
 function codeCellFrom(
@@ -134,49 +112,6 @@ function codeCellFrom(
     default:
       return { ...base, mark: "–", state: "未実施", tone: "muted", reason: "判定の記録がありません" };
   }
-}
-
-/** 本番マージ確認の一覧の行（リリース候補に含まれるPR）から、CIとコードレビューのセルを作る */
-export function cellsFromReleaseChange(
-  pr: ReleaseChangePullRequest | null,
-  releaseNote: string,
-): { ci: PerPullRequestCell; code: PerPullRequestCell } {
-  const ciState = pr?.mergeChecks?.ci.state;
-  const ci =
-    ciState === undefined || ciState === "unavailable"
-      ? ciCell("unknown", { note: releaseNote })
-      : ciCell(ciState, {
-          note: releaseNote,
-          target: "このPRのheadコミットの、マージ時点までの結果（個別PRの過去の結果）",
-        });
-  if (!pr || pr.reviewUnavailable) {
-    return {
-      ci,
-      code: {
-        ...codeCellFrom("unknown", null),
-        mark: "？",
-        state: "取得不可",
-        tone: "warn",
-        reason: "PR本文を取得できませんでした。問題なしとは扱いません",
-      },
-    };
-  }
-  const review = pr.review;
-  if (!review) return { ci, code: codeCellFrom("unknown", null) };
-  const freshness = resolveReviewVerdictFreshness({ reviewedSha: review.reviewedSha, headSha: pr.prHeadSha });
-  if (freshness === "stale") {
-    return {
-      ci,
-      code: {
-        ...codeCellFrom("unknown", null),
-        mark: "⟳",
-        state: "無効",
-        tone: "warn",
-        reason: "判定の後にPRのheadが変わったため、今の内容に対する判定ではありません",
-      },
-    };
-  }
-  return { ci, code: codeCellFrom(review.reviewKind, review.reviewLabel) };
 }
 
 /** PR詳細・PR一覧・ブランチ画面の行（`PullRequestSummary`）から、CI・コードレビュー・コンフリクトのセルを作る */
@@ -233,7 +168,7 @@ export function cellsFromSummary(pullRequest: PullRequestSummary): {
   const closed = pullRequest.merged || pullRequest.state === "closed";
   const conflictBase = {
     target: "このPRとマージ先ブランチの差分の競合（GitHubの判定）",
-    evidence: { kind: "pr", label: "PR詳細を開く" } as MergeCheckEvidence,
+    evidence: { label: "PR詳細を開く" } as MergeCheckEvidence,
   };
   const conflict: PerPullRequestCell = closed
     ? { ...conflictBase, mark: "⊘", state: "対象外", tone: "muted", reason: "クローズ済み・マージ済みのPRです" }
@@ -288,8 +223,6 @@ export function iosPrecheckCheck(input: IosPrecheckInput, options: { closed?: bo
     fullName: "iOS検証（このPRのiOS事前検証）",
     // 結果はPRの指摘・CIの内訳には出ないため、導線を出さない（判定対象のSHAと理由は詳細に出る）
     evidence: null,
-    common: false,
-    candidateNumber: null,
   };
   const target = (sha: string) => `このPRのheadコミット${shortSha(sha)}のiOS事前検証（Macでのビルド・テスト）`;
   if (options.closed) {
@@ -342,44 +275,11 @@ export function iosPrecheckCheck(input: IosPrecheckInput, options: { closed?: bo
   }
 }
 
-/** 6項目を、固定の並びで返す */
+/** 3項目を、固定の並びで返す */
 export function buildMergeChecks(input: MergeChecksInput): MergeCheckItem[] {
-  const { release } = input;
-  const candidate = release.candidate;
-  const candidateTarget = candidate
-    ? `${describeCandidateTarget(candidate)}の共通結果。このPR専用ではありません`
-    : "リリース候補の共通結果（対象の候補PRはまだありません）";
-  const common = (
-    key: "all" | "integration" | "mac",
-    shortLabel: string,
-    fullName: string,
-    cell: ReleaseCheckCell,
-  ): MergeCheckItem => ({
-    key,
-    shortLabel,
-    fullName,
-    ...cell,
-    target: key === "mac" && candidate ? `${candidateTarget}（iOSでのビルド確認）` : candidateTarget,
-    evidence: candidate ? { kind: "candidate", label: `候補PR #${candidate.number}の詳細へ` } : null,
-    common: true,
-    candidateNumber: candidate?.number ?? null,
-  });
-  const own = (key: "ci" | "code" | "conflict", shortLabel: string, fullName: string, cell: PerPullRequestCell): MergeCheckItem => ({
-    key,
-    shortLabel,
-    fullName,
-    ...cell,
-    common: false,
-    candidateNumber: null,
-  });
   return [
-    own("ci", "CI", "CI（個別PRのチェック）", input.ci),
-    own("code", "コード", "コードレビュー（このPRのAIレビュー）", input.code),
-    common("integration", "統合〔共通〕", "統合検証（リリース候補の共通結果）", release.integration),
-    common("all", "全体〔共通〕", "全体レビュー（リリース候補の共通結果）", release.all),
-    own("conflict", "競合", "コンフリクト", input.conflict),
-    common("mac", "iOS〔共通〕", "iOS検証（リリース候補のiOSビルド確認）", release.mac),
+    { key: "ci", shortLabel: "CI", fullName: "CI（個別PRのチェック）", ...input.ci },
+    { key: "code", shortLabel: "コード", fullName: "コードレビュー（このPRのAIレビュー）", ...input.code },
+    { key: "conflict", shortLabel: "競合", fullName: "コンフリクト", ...input.conflict },
   ];
 }
-
-export { RELEASE_CI_LABEL };

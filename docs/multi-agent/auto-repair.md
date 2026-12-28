@@ -98,35 +98,6 @@ develop向けPRがdevelopとの間でコンフリクトした場合、これま�
 「計算未完了イコールコンフリクトなし」と誤判定してPRのコンフリクトを取りこぼすのを防ぐため。
 このポーリングは`workflow_run`・`schedule`トリガーの既存挙動にも同様に効く。
 
-### リリース候補の修正PRは自動解消しない（#5865）
-
-修正系列（#4317）の修正PRは対象から外す。解消のコミットでPRの先端が変わると内部確認（#4410）が
-`review_target_changed`で無効になり、系列が保留のまま公開も進まなくなる。developだけにある変更へ
-依存する解消は、候補への取り込み（`cherry-pick -m 1`）も衝突させる（morrow#1381）。
-
-| 経路 | 外し方 |
-| --- | --- |
-| `reusable-claude-conflict-resolve.yml`（GitHubのトリガー・手動dispatch） | 修正Issueの本文に`<!-- issue-deck-release-fix:`があれば何もしない。**配布先へは参照タグを上げてから効く** |
-| issue-deckの巡回（`runConflictSweep`） | `ReleaseFixSeries`に記録があれば`release_fix`で見送る |
-| 画面の「PRを自動修正」と、その自動継続 | 同じ記録を見てコンフリクト解消を起動しない |
-
-代わりに修正系列の巡回（`runReleaseFixSweep`）が、コンフリクトした修正PRを見つけて修正Issueへ手順を
-コメントし、担当セッションを起動ジョブで呼び戻す（`send-keys`は使わない）。動作中などで起動できなければ
-`00.check-user`＋`01.check-blocked`を付ける。通知は同じ先端に1回。
-
-手順（本文は`src/lib/release-fix-conflict.ts`）の要点は、PRをドラフトへ戻す→developをマージして解消→
-`git merge-tree --write-tree --merge-base=origin/develop <候補の先端> HEAD`で取り込めることを確かめる→
-内部確認をやり直す→レビュー待ちへ戻す。`merge-tree`は取り込みの`cherry-pick -m 1`と同じ3-wayマージ
-なので、ここが衝突すれば取り込みも衝突する。ドラフトの間は、内部確認の未完了を判断待ちにしない。
-
-**停止・終了した系列の修正PR**（利用者の停止・候補の取り消しなど）は系列の巡回の対象外なので、
-コンフリクトの巡回が見つけて修正Issueへ知らせ、確認待ちにする（`src/lib/release-fix-conflict-run.ts`。#5875）。
-取り込まないPRなので、解消の手順ではなく閉じるか解消するかの判断を求める。ドラフトは知らせない。
-
-**自動修復系列**（`runPullRequestAutoRepairSweep`）はコンフリクトを飛ばしてCI・レビューの修復へ進む
-（`conflictExcluded`）。コンフリクト中はCIが走らないことがあるので結果がそろうのは待たず、直すものが
-無ければ`release_fix_conflict`で止める（30分待って`timed_out`にしない）。
-
 ### issue-deckからの巡回検知（#2116）
 
 上の4つに加えて、**GitHubのイベント配送とスケジューラに依存しない5本目の検知経路**を
@@ -823,92 +794,6 @@ kurashio・yoteiflowの`ios-testflight.yml`が失敗したまま止まったと�
 **手動の出し直し（`event`が`workflow_dispatch`）が落ちた場合は帯を出さない。**
 出し直しの失敗はその版が本番へ出ていないことを意味しないため（版の見出しの「本番反映」を
 取り消さない`inProduction`の判定と揃える）。
-
-### 「AIに修正を依頼」で、調査から修正PRまでを1回の開始で進める（#3998）
-
-帯の主要操作は「AIに修正を依頼」で、押すと**その1回の失敗（repo・環境・run・attempt）に限った
-復旧系列**（`DeployRecoverySeries`）ができる。以後の工程ごとの再承認は求めない。「本番へ再デプロイ」
-「既存の修正PRを選んで復旧」は補助操作として残し、「修正Issueを作成」は帯の「詳細操作」へ畳んだ。
-
-| 状態 | 画面 | 進める条件 |
-| --- | --- | --- |
-| `starting`・`preparing`・`investigating` | 調査中 | pollerの巡回が修正Issueを用意し（自分のマーカー入り→人が立てた`[デプロイ失敗の修正]`→新規の順に探す）、`enqueueDispatchJob`で実装を起動する |
-| `fixing` | 修正中 | 実装セッションが**原因の区分をIssueコメントのマーカーで報告**し、それが`code`だったとき |
-| `awaiting_checks` | CI・レビュー待ち | 修正PR（`issue-<番号>`→develop）が出たとき。PRは`PullRequestAutoRepairLoop`へ**系列全体の残り回数**を上限にして渡す |
-| `awaiting_release` | 本番反映待ち（人へ渡す終端） | 修正PRがdevelopへマージされたとき |
-| `needs_attention`・`stopped` | 要対応・停止済み | コード以外の区分・区分の未報告（90分）・修復の停止・上限・24時間の期限・停止操作 |
-
-- **区分の判定は実装の前に置く。** 調査専用のジョブは作らず、修正Issueの本文で「最初に区分を
-  報告し、`code`以外ならコミットもPRも作らずに終える」と指示する。巡回は信頼できる投稿者
-  （`isTrustedGithubAuthor`）のコメントだけを読み、`code`以外ならPRが出ていても先へ進めない
-- **重複させない。** 開始は失敗の組で一意、進行中はリポジトリごとに1本（`activeKey`）。巡回は
-  `lastSweepAt`の条件付き更新で実行権を取る。修正Issueは本文のマーカーで探し直し、dispatchは
-  `DispatchJob.activeKey`の二重起動防止に任せる（記録に失敗したやり直しでも増えない）
-- **停止**は以後の新しい修復を始めず、修正Issueへ`00.check-user`＋`01.check-merge`を付けて
-  developへの自動マージも止める（`merge`はセッションが外せない理由。#6405）。PRがまだ無くても付け、
-  画面は対応PRが表示できないときに「マージが必要」ではなく「自動マージを止めています」と案内する。修正が
-  developへマージされた後（`awaiting_main_merge`以降）の停止は`01.check-blocked`にする（#6414）。すでに動いている実装セッションやworkflowは取り消せないので、その旨を画面に出す
-- 人へ渡すときは修正Issueへコメントし、`00.check-user`＋`01.check-blocked`で通知する（状態が
-  変わった1回だけ）
-
-**修正PRのマージ（`awaiting_release`）は復旧済みではない。** 復旧済み（`recovered`）になるのは、
-次の再デプロイの追跡（#4007）で対象版の稼働を確かめたときだけ。mainへの限定反映は#4005、復旧系列に
-限った本番自動マージの例外は#4006で足す。それまでは「main反映は人」のルール（`CLAUDE.md`の
-自動マージ不可カテゴリ）を変えない。
-
-### 再デプロイの追跡と稼働版の確認（#4007）
-
-main反映側（#4005）が`beginDeployRecoveryRelease`でマージSHAを記録すると、`awaiting_release`から
-`releasing`（deploy実行中）→`verifying`（成功したが稼働版の確認待ち）→`recovered`と進む。
-判断は純関数`decideDeployRecoveryRelease`、観測と記録は`deploy-recovery-series-run.ts`。
-
-- **稼働版の照合。** `/api/app-version`が`sha`（`APP_COMMIT_SHA`＝`deploy.yml`が`github.sha`を`.env`へ書く）を
-  返し、`deploy.yml`のヘルスチェックはそのshaが今回のコミットと一致するまで成功にしない。
-  再起動に失敗して旧版が200を返し続けても、deployジョブは失敗する
-- **復旧済みの条件。** 対象SHAの最新のdeploy runが成功し、かつ`deploy`ジョブの成功と、そのコミットの
-  `deploy.yml`がSHA照合つきであること（`APP_COMMIT_SHA`と`/api/app-version`を含む）の両方を確かめられたとき。
-  照合の無い`deploy.yml`のリポジトリは、deployが成功しても`verifying`のまま上限（60分）で`needs_attention`
-  （`version_unverified`）になる。**確かめられないことを復旧済みと見なさない**
-- **起動漏れ・重複・cancel・timeout。** 対象SHAのrunが無い間は待つ（`deploy-launch`が起動を回収する）。
-  上限を過ぎても無ければ`deploy_not_started`。同じSHAのrunが複数あれば最新だけを見る。cancelは再実行を待ち、
-  上限で`deploy_cancelled`。失敗は`deploy-retry`の1回目の再実行を待ち（15分）、再実行も失敗（attempt 2以降）
-  なら`deploy_failed`
-- **実行権の分担。** 系列は**deployを起動し直さない**。起動漏れは`deploy-launch`、失敗の1回再実行は
-  `deploy-retry`が持ち、系列は観測だけなので二重に実行しない。試行回数もそれぞれのものを数え直さない
-- **IssueDeck自身が止まっているとき。** 追跡の状態はDBにあり、再起動後にpollerの巡回で続きから進む。
-  IssueDeckが落ちている間は巡回が届かず進まないだけで、復旧済みにはならない（観測できないことが
-  復旧済みへ倒れる経路は無い）。デプロイ自体の検証は`deploy.yml`のジョブ内（外部のActions）で行われる
-
-### リリース完了まで進める（#4451）
-
-帯の主操作は「リリース完了まで進める」（旧「AIに修正を依頼」）。**一度の開始で、調査・修正・復旧PR・
-本番反映・稼働確認までを同じ系列が持ち続ける**。画面は6段階（原因を調査中／修正とレビュー中／修正後のチェック中／
-本番へ反映中／稼働確認中／完了）で現在位置を示し、原因・残り・操作の要否を1文で添える（`deployRecoveryStage`）。
-Issue/PR・稼働SHAは「詳細」のリンクから追える。この節は第1段で、**途中PR**（候補失敗側の統合は後続）。
-
-- **`releasing`は進行中。** 以前は人へ渡す終端扱いで、画面の自動更新と停止ボタンが消えていた。`isDeployRecoveryActive`が
-  `releasing`・`verifying`を進行中として扱い、停止はmainへのマージの直前にも再確認する
-- **修正済みは新しいPRを作らない。** 原因の区分に`already_fixed`と、修正済みのPR番号マーカー
-  （`issue-deck-deploy-recovery-fix-pr:<番号>`）を足した。巡回は**報告を鵜呑みにせず**、そのPRが
-  developへマージ済みかをGitHubで確かめ、確かめられたときだけ修正の工程を飛ばして復旧PRの工程へ進む。
-  マージ済みでなければ`fix_not_merged`で止める
-- **競合は区別して知らせる。** 復旧PRの作成が競合で失敗したときは`recovery_conflict`（従来は一律`diff_out_of_scope`）。
-  履歴だけの競合の判定・固定候補の生成は#4452の担当で、ここでは再実装しない
-- **デプロイ失敗は同じ系列へ戻す。** 再実行（`deploy-retry`）も失敗したら、系列を`starting`へ戻して同じ修正Issueで
-  調べ直す（`requeue`）。前の世代の修正PR・復旧PR・原因の記録は消し、**前の世代でマージ済みのPRを今回の修正と
-  読み違えない**よう、PRの探索は`dispatchedAt`以降に作られたものに限る。上限は`DEPLOY_RECOVERY_MAX_RELEASE_ATTEMPTS`（3回）、
-  **同じ署名（失敗したジョブ名）の失敗が続いたら`release_stalled`**で止める。修復回数は`repairRoundsBase`へ繰り入れ、
-  系列全体の上限（3回）を守る
-- **手動の復旧PRも追跡する。** 開始者がdevelopまでしか許可しなかった系列でも、「既存の修正PRを選んで復旧」で作った
-  復旧PRを`linkManualRecoveryPullRequest`が系列へ紐付け、**人がマージしたあと**巡回（`advanceManualRecovery`）が
-  記録したPR番号・HEAD・差分に一致するときだけ`beginDeployRecoveryRelease`へ渡す。自動マージの権限は使わず、
-  一致しないもの（別のPR・HEADの変化・範囲外の差分）は紐付けを外して人の対応のままにする
-- **承認・停止・再開。** 本番まで進める承認は開始者が選んだ`fix_until_main`の系列だけで、`scope`・`expiresAt`・
-  開始者・停止をサーバーの記録で判定する（ラベル・PR本文は使わない）。停止後は新たな書込みをしない。
-  再起動・AI枠待ちを挟んでも、状態はDBにあり、次の巡回が続きから進む
-- **候補失敗側からの継続は#4480。** リリース候補の失敗から本番稼働確認までは「リリース完了系列」
-  （`docs/multi-agent/release-verification.md`「修正を自動で続ける：候補の失敗から本番稼働確認まで（#4480）」）が持ち、
-  本番反映後にdeployが再実行も失敗したときは、この本番復旧系列へ引き継いで同じ論理系列として表示する
 
 ## 配布状況と、不足しているcallerの配布（#1948・#1475）
 

@@ -8,7 +8,6 @@ const verificationFindFirst = vi.fn();
 const verificationFindMany = vi.fn();
 const verificationUpdateMany = vi.fn();
 const jobFindFirst = vi.fn();
-const revisionFindFirst = vi.fn();
 const rerun = vi.fn();
 const hostFindMany = vi.fn();
 const repositoryFindFirst = vi.fn();
@@ -20,7 +19,6 @@ vi.mock("@/lib/db", () => ({
     dispatchJob: { findFirst: jobFindFirst },
     dispatchHost: { findMany: hostFindMany },
     repository: { findFirst: repositoryFindFirst },
-    releaseCandidateRevision: { findFirst: revisionFindFirst },
   },
 }));
 vi.mock("@/lib/dispatch/release-review-jobs", () => ({ rerunReleaseReviewJob: rerun }));
@@ -28,7 +26,6 @@ vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn().mockReso
 vi.mock("@/lib/release-verification-load", () => ({ loadReleaseOpsContext: loadOpsContext }));
 
 const {
-  explainOpsReevaluation,
   reevaluateReleaseReviewForOps,
   reevaluateReleaseReviewIfReady,
   resetReleaseReviewReevaluationSweepForTest,
@@ -78,7 +75,6 @@ function setup(rows: Rows = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  revisionFindFirst.mockResolvedValue({ candidate: { activeKey: "guchi-apps/issue-deck" } });
   verificationUpdateMany.mockResolvedValue({ count: 1 });
   rerun.mockResolvedValue({ ok: true, outcome: "queued" });
 });
@@ -99,19 +95,6 @@ describe("reevaluateReleaseReviewIfReady", () => {
     setup({ newer: { id: "newer" } });
     expect(await reevaluateReleaseReviewIfReady(target)).toMatchObject({ action: "skipped", reason: "not_current" });
     expect(rerun).not.toHaveBeenCalled();
-  });
-
-  it("候補の取消・本番反映後（候補が進行中でない）は積まない", async () => {
-    setup();
-    revisionFindFirst.mockResolvedValue({ candidate: { activeKey: null } });
-    expect(await reevaluateReleaseReviewIfReady(target)).toMatchObject({ reason: "not_current" });
-    expect(rerun).not.toHaveBeenCalled();
-  });
-
-  it("旧方式（候補の記録が無い）リリースPRは、より新しい対象が無ければ積む", async () => {
-    setup();
-    revisionFindFirst.mockResolvedValue(null);
-    expect((await reevaluateReleaseReviewIfReady(target)).action).toBe("rerun");
   });
 
   it("統合検証のジョブ（証跡のホスト）が見つからなければ見送る", async () => {
@@ -242,13 +225,6 @@ describe("pollerの更新を契機にした自動再評価（#5111）", () => {
     expect(loadOpsContext).not.toHaveBeenCalled();
   });
 
-  it("候補の取消・公開済み・SHA変更後は旧結果で積まない", async () => {
-    setup({ review: opsReview(), reviewJob: null });
-    revisionFindFirst.mockResolvedValue({ candidate: { activeKey: null } });
-    expect(await reevaluateReleaseReviewForOps(target)).toEqual({ action: "skipped", reason: "not_current" });
-    expect(rerun).not.toHaveBeenCalled();
-  });
-
   it("ジョブの実行中は積まない（重複申告・手動再実行と競合しない）", async () => {
     setup({ review: opsReview(), reviewJob: { status: "RUNNING", createdAt: t("05:50") } });
     expect(await reevaluateReleaseReviewForOps(target)).toEqual({ action: "none", reason: "review_active" });
@@ -259,14 +235,6 @@ describe("pollerの更新を契機にした自動再評価（#5111）", () => {
     review.findings.review.checks.push({ status: "unconfirmed", evidence: "統合検証の結果待ち" });
     setup({ review, reviewJob: null, verifyJob: { targetHost: "other" } });
     expect(await reevaluateReleaseReviewForOps(target)).toEqual({ action: "none", reason: "verify_host_not_updated" });
-  });
-
-  it("画面用の説明も同じ判定を使う", async () => {
-    setup({ review: opsReview(), reviewJob: null });
-    expect(await explainOpsReevaluation(target, context([host({ includesCandidate: false })]))).toEqual({
-      action: "none",
-      reason: "ops_needed",
-    });
   });
 
   it("自動で積んだ再評価が報告なしで終わったら、手動の再実行へ戻す", async () => {

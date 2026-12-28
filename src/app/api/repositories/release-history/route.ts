@@ -6,7 +6,6 @@ import { buildCheckLineRecordsFromBodies } from "@/lib/release-body-tasks";
 import { mergeReleaseHistory } from "@/lib/release-history";
 import { isInReleaseHistoryScope, parseReleaseHistoryScope } from "@/lib/release-history-cache";
 import {
-  attachReleaseCandidates,
   findReleaseHistoryRepositories,
   loadReleaseCheckMaterials,
   loadReleaseHistoryFromCache,
@@ -62,7 +61,7 @@ async function handleGET(request: Request) {
   const failedReasons: Record<string, string> = Object.fromEntries(failed.map((row) => [row.fullName, row.reason]));
   const githubMs = Math.round(performance.now() - startedAt);
 
-  const entries = await attachReleaseCandidates(mergeReleaseHistory(succeeded.map((row) => row.entries)));
+  const entries = mergeReleaseHistory(succeeded.map((row) => row.entries));
   const totalMs = Math.round(performance.now() - startedAt);
   const refreshedCount = succeeded.filter((row) => row.refreshed).length;
 

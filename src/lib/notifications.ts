@@ -151,32 +151,23 @@ function buildReleaseNotifications(
         failedWorkflow: releaseStatus.failedWorkflow,
         mergeTarget: releaseStatus.pendingMerge?.mergeTarget ?? null,
         ciState: releaseStatus.pendingMerge?.ciState ?? null,
-        verification: releaseStatus.verification ?? null,
       });
       if (badge === null || badge.tone === "progressing") return [];
 
       const pendingMerge = releaseStatus.pendingMerge;
-      // 検証の問題（#4390）は理由をそのまま出す。「マージ待ち」と言わないぶん、何が止めているかを書く
-      const verificationProblem =
-        releaseStatus.verification?.block === "problem" ? releaseStatus.verification : null;
       const title = pendingMerge
         ? `#${pendingMerge.pullRequestNumber} ${pendingMerge.pullRequestTitle}`
-        : verificationProblem
-          ? (verificationProblem.detail ?? verificationProblem.label)
-          : releaseStatus.failedWorkflow === "deploy"
-            ? "本番デプロイの実行が失敗しました"
-            : "リリースの実行が失敗しました";
+        : releaseStatus.failedWorkflow === "deploy"
+          ? "本番デプロイの実行が失敗しました"
+          : "リリースの実行が失敗しました";
 
       return [
         {
-          id: `release:${releaseStatus.repoFullName}:${
-            pendingMerge?.pullRequestNumber ?? (verificationProblem ? "verification" : "run")
-          }`,
+          id: `release:${releaseStatus.repoFullName}:${pendingMerge?.pullRequestNumber ?? "run"}`,
           group: "release",
           tone: badge.tone === "error" ? "error" : "action",
           title,
-          // 新方式の候補は工程の見出し（「公開承認待ち」など。#5076）を出し、「mainへマージ待ち」と言わない
-          badgeLabel: pendingMerge?.actionLabel ?? badge.label,
+          badgeLabel: badge.label,
           repositoryFullName: releaseStatus.repoFullName,
           since: null,
           // マージ待ちはPR詳細（マージボタンとCI状態がある）へ、PRを伴わない実行の失敗は

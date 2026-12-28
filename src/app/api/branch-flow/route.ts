@@ -96,7 +96,7 @@ async function handleGET() {
 
   const failedRepositories: string[] = [];
 
-  // 新方式のリリース候補で最後に公開した版（#4848）。候補PRのタイトルは版を含まないため、
+  // 最後に公開した版（#4848）。公開PRのタイトルは版を含まないため、
   // 一覧の版をここで補う。取れなくても画面は版無しで出せるので、失敗は握りつぶす。
   const releasedVersionByRepository = await loadReleasedVersions(
     repositories.map((repository) => repository.fullName),
@@ -157,17 +157,17 @@ async function handleGET() {
   return NextResponse.json(response);
 }
 
-/** リポジトリごとに、いちばん新しく公開（`consumed`）した版を返す */
+/** リポジトリごとに、いちばん新しくmainへ公開した版を返す */
 async function loadReleasedVersions(repositoryFullNames: string[]): Promise<Map<string, string>> {
   const byRepository = new Map<string, string>();
   try {
-    const rows = await db.releaseVersionReservation.findMany({
-      where: { repositoryFullName: { in: repositoryFullNames }, status: "consumed", consumedAt: { not: null } },
-      orderBy: { consumedAt: "desc" },
+    const rows = await db.publication.findMany({
+      where: { repositoryFullName: { in: repositoryFullNames }, mergeSha: { not: null }, version: { not: null } },
+      orderBy: { sequence: "desc" },
       select: { repositoryFullName: true, version: true },
     });
     for (const row of rows) {
-      if (!byRepository.has(row.repositoryFullName)) byRepository.set(row.repositoryFullName, row.version);
+      if (row.version !== null && !byRepository.has(row.repositoryFullName)) byRepository.set(row.repositoryFullName, row.version);
     }
   } catch (error) {
     console.error("[GET /api/branch-flow] released version lookup failed", error);
@@ -177,40 +177,18 @@ async function loadReleasedVersions(repositoryFullNames: string[]): Promise<Map<
 
 /**
  * リポジトリごとに、公開した版をリリースPR番号で引く表を返す（#5154）。
- * 対応は「`applied`の公開準備（finalization）のPR番号」と「その予約版が`consumed`」の一致に限る。
- * 取消候補のように公開準備を経ずに`consumed`になった版や、`superseded`/`failed`/`expired`の行は使わない
- * （引けないPRは見出しが「リリース済み」のまま）。
+ * 版は公開の記録（`Publication`）に持つ。状態では絞らない——デプロイ中や、失敗して hotfix へ引き継いだ
+ * 公開（`cancelled`）も、mainへ入った版は本番の版になっている（#5901）
  */
 async function loadReleasedVersionsByPr(
   repositoryFullNames: string[],
 ): Promise<Map<string, Record<number, string>>> {
   const byRepository = new Map<string, Record<number, string>>();
   try {
-    const [consumed, finalizations, publications] = await Promise.all([
-      db.releaseVersionReservation.findMany({
-        where: { repositoryFullName: { in: repositoryFullNames }, status: "consumed" },
-        select: { repositoryFullName: true, version: true },
-      }),
-      db.releaseCandidateFinalization.findMany({
-        where: { repositoryFullName: { in: repositoryFullNames }, status: "applied", reservedVersion: { not: null } },
-        orderBy: { createdAt: "asc" },
-        select: { repositoryFullName: true, prNumber: true, reservedVersion: true },
-      }),
-      // 新方式の公開（#5713）は版を`Publication`に持つ。状態では絞らない——デプロイ中や、失敗して
-      // hotfixへ引き継いだ公開（`cancelled`）も、mainへ入った版は本番の版になっている（#5901）
-      db.publication.findMany({
-        where: { repositoryFullName: { in: repositoryFullNames }, pullRequestNumber: { not: null }, version: { not: null } },
-        select: { repositoryFullName: true, pullRequestNumber: true, version: true },
-      }),
-    ]);
-    const consumedKeys = new Set(consumed.map((row) => `${row.repositoryFullName}\u0000${row.version}`));
-    for (const row of finalizations) {
-      if (row.reservedVersion === null) continue;
-      if (!consumedKeys.has(`${row.repositoryFullName}\u0000${row.reservedVersion}`)) continue;
-      const table = byRepository.get(row.repositoryFullName) ?? {};
-      table[row.prNumber] = row.reservedVersion;
-      byRepository.set(row.repositoryFullName, table);
-    }
+    const publications = await db.publication.findMany({
+      where: { repositoryFullName: { in: repositoryFullNames }, pullRequestNumber: { not: null }, version: { not: null } },
+      select: { repositoryFullName: true, pullRequestNumber: true, version: true },
+    });
     for (const row of publications) {
       if (row.pullRequestNumber === null || row.version === null) continue;
       const table = byRepository.get(row.repositoryFullName) ?? {};

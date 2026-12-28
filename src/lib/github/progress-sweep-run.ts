@@ -27,10 +27,8 @@ import { fetchProjectItems } from "@/lib/github/projects-api";
 import {
   buildClosedStrandedRecoveredComment,
   buildDevelopMergedComment,
-  buildPartialInMainComment,
   contentLookupPaths,
   decideContentInMain,
-  hasPartialInMainNotice,
   buildMergedOpenClosedComment,
   buildStrandedComment,
   decideClosedStrandedIssue,
@@ -41,7 +39,6 @@ import {
   findCheckUserWaitReasons,
   hasDevelopMergedNotice,
   hasStrandedNotice,
-  importingRevisionHeads,
   isResidualAlreadyInBase,
   needsStrandedCheck,
   progressSweepBoardIntervalMinutes,
@@ -125,28 +122,13 @@ import type { ReleaseLeftover } from "@/types/issue";
  *   （`compare/main...head`の`aheadBy === 0`）だけ。祖先なら`done`を報告する
  *   （Issueは既にcloseされているため`close`は行わない）
  *
- * ## リリース候補（`release-rc/<番号>`）経由のリリース（#5133）
- *
- * **新方式の候補がmainへマージされたとき、含まれるIssueを`Done`へ進めてcloseするのはこの巡回だけ。**
- * `reusable-issue-labels.yml`の`main-pr-merged`はheadが`develop`・`release-main/v*`のPRにしか
- * 発火しない（候補PRの本文には`## 対象issue`も無い）。候補に固定されたPRはdevelopのマージコミットが
- * そのままmainの祖先になるので、下の2経路の祖先判定で拾える。
- *
- * 祖先判定で拾えないのは、**候補へ後から取り込んだ修正PR**（リリース候補の修正Issue）。候補ブランチへ
- * 別コミットとして当てられるため、develop側のheadはmainの祖先にならない。そこで`aheadBy !== 0`の
- * ときだけ、候補の取り込み記録（`ReleaseCandidateRevision.importedPrs`）からそのPRを取り込んだ
- * revisionを探し、そのheadがmainの祖先かを確かめる（`isImportedIntoCandidateInMain`）。
- *
  * ## 中身が同じ別コミットがmainにある場合（#5141）
  *
- * 候補ブランチ側に別コミットとして入った修正PRは、developのheadがmainの祖先にならず、候補の
- * 取り込み記録でも拾えないことがある（work-relay#322・asset-manager#799・aide#732）。
- * `aheadBy !== 0`で候補経由でもないときだけ、PRの変更ファイルについて**PR先端とmain先端の
- * blobが一致するか**を見る（`checkContentInMain`）。全部一致なら回収、一部だけなら進めずに
- * `00.check-user`＋`01.check-blocked`で人へ渡し、1つも一致しなければ（developにしかない
- * Issue）何もしない。mainとPR先端が前回と同じなら問い合わせない。回収した件は
- * `content_in_main_recovered`として返し、ログにも出す——**0でない状態が続くなら原因側
- * （#5133）の取りこぼし**。
+ * 別コミットとして`main`へ入ったPRは、developのheadがmainの祖先にならない（work-relay#322・
+ * asset-manager#799・aide#732）。`aheadBy !== 0`のときだけ、PRの変更ファイルについて**PR先端とmain先端の
+ * blobが一致するか**を見る（`checkContentInMain`）。全部一致なら回収し、一部だけ・1つも一致しない
+ * Issue（developにしかない）は何もしない。mainとPR先端が前回と同じなら問い合わせない。回収した件は
+ * `content_in_main_recovered`として返し、ログにも出す——**0でない状態が続くなら原因側の取りこぼし**。
  *
  * ## openなIssueのclose漏れ回収（#2715）
  *
@@ -183,7 +165,6 @@ export type ProgressSweepAction = {
     /** 中身が同じ別コミットが`main`にあったので`Done`へ回収した（#5141）。0でない状態が続くなら原因側の取りこぼし */
     | "content_in_main_recovered"
     /** 変更の一部だけが`main`にあり、判定できないので人へ渡した（#5141） */
-    | "partial_in_main_notified"
     /** 全指摘が対応済みのコードレビューIssueをcloseした（#3216） */
     | "code_review_closed";
 };
@@ -858,19 +839,8 @@ async function sweepClosedIssue(params: {
   const compareWithMain = mergedPullRequest
     ? await compareAgainstMain(ownerLogin, name, mergedPullRequest.headSha, token)
     : null;
-  const importedCandidateInMain =
-    merged && compareWithMain && compareWithMain.aheadBy !== 0
-      ? await isImportedIntoCandidateInMain({
-          repositoryFullName: params.repositoryFullName,
-          ownerLogin,
-          name,
-          prNumber: merged.number,
-          token,
-        })
-      : false;
-
   const contentInMain =
-    merged && compareWithMain && compareWithMain.aheadBy !== 0 && !importedCandidateInMain
+    merged && compareWithMain && compareWithMain.aheadBy !== 0
       ? await checkContentInMain({
           repositoryFullName: params.repositoryFullName,
           ownerLogin,
@@ -882,33 +852,14 @@ async function sweepClosedIssue(params: {
         })
       : undefined;
 
-  const candidateImportRecorded =
-    contentInMain === "partial"
-      ? await hasCandidateImportRecord(params.repositoryFullName, merged?.number ?? 0)
-      : undefined;
-
   const decision = decideClosedStrandedIssue({
     mergedPullRequest,
     compareWithMain,
-    importedCandidateInMain,
     contentInMain,
-    candidateImportRecorded,
   });
   if (decision.action === "skip") {
     countSkip(decision.reason);
     return null;
-  }
-  if (decision.action === "notify_partial") {
-    return notifyPartialInMain({
-      repositoryFullName: params.repositoryFullName,
-      ownerLogin,
-      name,
-      issueNumber,
-      token,
-      pullRequestUrl: decision.pullRequestUrl,
-      pullRequestHeadSha: decision.pullRequestHeadSha,
-      countSkip,
-    });
   }
 
   const reported = await reportProgressStatus({
@@ -932,7 +883,7 @@ async function sweepClosedIssue(params: {
     body: buildClosedStrandedRecoveredComment(decision.pullRequestUrl),
   });
 
-  if (contentInMain === "all" && !importedCandidateInMain) {
+  if (contentInMain === "all") {
     console.warn(
       `[progress-sweep] ${params.repositoryFullName}#${issueNumber}（closed）を中身の一致で回収しました（原因側の取りこぼしの可能性）`,
     );
@@ -943,76 +894,6 @@ async function sweepClosedIssue(params: {
     };
   }
   return { repositoryFullName: params.repositoryFullName, issueNumber, kind: "closed_advanced" };
-}
-
-/**
- * 候補の取り込み履歴（`ReleaseCandidateRevision.importedPrs`）の中で、新しいものから何件まで見るか（#5133）。
- * 取り込みはリポジトリごとに数十件の規模で、巡回の対象Issueぶんだけ引く
- */
-const IMPORTING_REVISION_LOOKUP_LIMIT = 100;
-
-/**
- * そのPRを取り込んだリリース候補のrevisionが、すでに`main`の祖先になっているか（#5133）。
- *
- * リリース候補の修正Issueは、修正PRがdevelopへマージされたあと候補ブランチ（`release-rc/<番号>`）へ
- * 別コミットとして当てられ、候補ごとmainへ出る。中身が同じでもdevelop側のPRのheadはmainの祖先に
- * ならないため、`compare/main...head`だけでは本番反映を判定できない。そこで**候補の記録で取り込みを
- * 確かめたうえで、取り込んだrevisionのheadがmainの祖先か**を見る（公開準備のバンプはrevisionの
- * headに積むので、マージされていれば祖先になる。中止した候補のrevisionは祖先にならない）。
- *
- * 呼ぶのは`compare/main...head`の`aheadBy !== 0`のときだけで、DBで取り込みが見つからなければ
- * GitHubへは問い合わせない（平常時の消費は増えない）。確かめられなかったものは`false`。
- */
-async function isImportedIntoCandidateInMain(params: {
-  repositoryFullName: string;
-  ownerLogin: string;
-  name: string;
-  prNumber: number;
-  token: string;
-}): Promise<boolean> {
-  const revisions = await db.releaseCandidateRevision.findMany({
-    where: {
-      status: "applied",
-      headSha: { not: null },
-      candidate: { repositoryFullName: params.repositoryFullName },
-    },
-    orderBy: { createdAt: "desc" },
-    take: IMPORTING_REVISION_LOOKUP_LIMIT,
-    select: { headSha: true, importedPrs: true },
-  });
-  for (const head of importingRevisionHeads(revisions, params.prNumber)) {
-    const compared = await compareAgainstMain(params.ownerLogin, params.name, head, params.token);
-    if (compared && compared.aheadBy === 0) return true;
-  }
-  return false;
-}
-
-/**
- * そのPRを取り込んだ候補revisionの記録がDBに1件でもあるか（#6067）。状態は問わない。
- * 記録が無ければ候補を経由した形跡が無い。確かめられなかったときは`undefined`（人へ渡す側に倒す）。
- */
-async function hasCandidateImportRecord(
-  repositoryFullName: string,
-  prNumber: number,
-): Promise<boolean | undefined> {
-  try {
-    const revisions = await db.releaseCandidateRevision.findMany({
-      where: { candidate: { repositoryFullName } },
-      orderBy: { createdAt: "desc" },
-      take: IMPORTING_REVISION_LOOKUP_LIMIT,
-      select: { importedPrs: true },
-    });
-    return revisions.some(
-      (revision) =>
-        Array.isArray(revision.importedPrs) &&
-        revision.importedPrs.some(
-          (pr) => (pr as { number?: unknown } | null)?.number === prNumber,
-        ),
-    );
-  } catch (error) {
-    console.warn(`[progress-sweep] ${repositoryFullName}#${prNumber}の候補取り込み記録:`, error);
-    return undefined;
-  }
 }
 
 /**
@@ -1118,9 +999,7 @@ async function sweepMergedOpenIssue(params: {
   // `Done`は「本番反映済み」の定義そのものなので、確かめるための問い合わせを一切行わない。
   let mergedPullRequest: MergedOpenFacts["mergedPullRequest"] = null;
   let compareWithMain: MergedOpenFacts["compareWithMain"] = null;
-  let importedCandidateInMain = false;
   let contentInMain: ContentInMain | undefined;
-  let prNumber: number | null = null;
   if (status !== "done") {
     const branch = `issue-${issueNumber}`;
     const closed = await fetchPullRequestsForHead(
@@ -1138,47 +1017,30 @@ async function sweepMergedOpenIssue(params: {
     mergedPullRequest = merged
       ? { url: merged.html_url, headSha: merged.head.sha, body: merged.body }
       : null;
-    prNumber = merged?.number ?? null;
     // 途中PRは閉じないが、本番へ出たかは「公開済み・残作業」の区別に要るので同じ経路で確かめる（#6257）
     compareWithMain = mergedPullRequest
       ? await compareAgainstMain(ownerLogin, name, mergedPullRequest.headSha, token)
       : null;
     if (merged && compareWithMain && compareWithMain.aheadBy !== 0) {
-      importedCandidateInMain = await isImportedIntoCandidateInMain({
+      contentInMain = await checkContentInMain({
         repositoryFullName,
         ownerLogin,
         name,
+        issueNumber,
         prNumber: merged.number,
+        prHeadSha: merged.head.sha,
         token,
+        // 前回の「一部だけ一致」を保つためそのまま受け取る
+        keepCachedResult: parsePullRequestRole(merged.body) === "interim",
       });
-      if (!importedCandidateInMain) {
-        contentInMain = await checkContentInMain({
-          repositoryFullName,
-          ownerLogin,
-          name,
-          issueNumber,
-          prNumber: merged.number,
-          prHeadSha: merged.head.sha,
-          token,
-          // 途中PRは通知しない代わりに、前回の「一部だけ一致」を保つためそのまま受け取る
-          keepCachedResult: parsePullRequestRole(merged.body) === "interim",
-        });
-      }
     }
   }
-
-  const candidateImportRecorded =
-    contentInMain === "partial" && prNumber !== null
-      ? await hasCandidateImportRecord(repositoryFullName, prNumber)
-      : undefined;
 
   const decision = decideMergedOpenIssue({
     status,
     mergedPullRequest,
     compareWithMain,
-    importedCandidateInMain,
     contentInMain,
-    candidateImportRecorded,
   });
   if (decision.action === "skip") {
     const leftover = releaseLeftoverForSkip(decision.reason, contentInMain);
@@ -1192,22 +1054,6 @@ async function sweepMergedOpenIssue(params: {
   // 担当Issueを巡回が閉じると、画面のセッション表示と噛み合わなくなるので触らない。
   // 上の記録は画面の振り分けだけなので、セッションがあっても行う（#6257）。
   const sessionAlive = params.liveSessions.has(`${repositoryFullName}#${issueNumber}`);
-  if (decision.action === "notify_partial") {
-    if (sessionAlive) {
-      countSkip("open_session_alive");
-      return null;
-    }
-    return notifyPartialInMain({
-      repositoryFullName,
-      ownerLogin,
-      name,
-      issueNumber,
-      token,
-      pullRequestUrl: decision.pullRequestUrl,
-      pullRequestHeadSha: decision.pullRequestHeadSha,
-      countSkip,
-    });
-  }
 
   const reopened = await hasReopenedEvent(ownerLogin, name, issueNumber, token);
   // 確かめられなかったものは閉じない（次の巡回で引き直す）。
@@ -1265,7 +1111,7 @@ async function sweepMergedOpenIssue(params: {
     }),
   });
 
-  if (contentInMain === "all" && !importedCandidateInMain) {
+  if (contentInMain === "all") {
     console.warn(
       `[progress-sweep] ${repositoryFullName}#${issueNumber}を中身の一致で回収しました（原因側の取りこぼしの可能性）`,
     );
@@ -1289,10 +1135,8 @@ export function resetContentCheckCacheForTest(): void {
 /**
  * PRの変更が別コミットとして`main`に入っているかを確かめる（#5141）。
  *
- * リリース候補の修正PRは候補ブランチへ別コミットとして当てられ、developのheadが`main`の
- * 祖先にならない。呼ぶのは`compare/main...head`が`aheadBy !== 0`で候補経由でもなかった
- * Issueだけ（developにしか無いIssueが主）。`main`の先端とPRの先端が前回と同じなら
- * 問い合わせずに`none`を返す。確かめられなかったものは`unknown`（キャッシュしない）。
+ * 呼ぶのは`compare/main...head`が`aheadBy !== 0`のIssueだけ（developにしか無いIssueが主）。
+ * `main`の先端とPRの先端が前回と同じなら問い合わせずに`none`を返す。確かめられなかったものは`unknown`（キャッシュしない）。
  */
 async function checkContentInMain(params: {
   repositoryFullName: string;
@@ -1327,41 +1171,6 @@ async function checkContentInMain(params: {
     console.warn(`[progress-sweep] ${key}の中身の一致確認:`, error);
     return "unknown";
   }
-}
-
-/** 変更の一部だけが`main`にあるIssueを、進めずに`00.check-user`＋`01.check-blocked`で人へ渡す（#5141） */
-async function notifyPartialInMain(params: {
-  repositoryFullName: string;
-  ownerLogin: string;
-  name: string;
-  issueNumber: number;
-  token: string;
-  pullRequestUrl: string;
-  pullRequestHeadSha: string;
-  countSkip: (reason: keyof ProgressSweepResult["skipped"]) => void;
-}): Promise<ProgressSweepAction | null> {
-  const { ownerLogin, name, issueNumber, token } = params;
-  // 書くと決めてから既存コメントを読む（冪等のため）
-  const bodies = (await fetchCommentsForIssue(ownerLogin, name, issueNumber, token)).map(
-    (comment) => comment.body ?? "",
-  );
-  if (hasPartialInMainNotice(bodies, issueNumber, params.pullRequestHeadSha)) {
-    params.countSkip("already_notified");
-    return null;
-  }
-  await addCheckUserWithReason(ownerLogin, name, issueNumber, token, "blocked");
-  await createComment(ownerLogin, name, issueNumber, token, {
-    body: buildPartialInMainComment({
-      issueNumber,
-      pullRequestUrl: params.pullRequestUrl,
-      pullRequestHeadSha: params.pullRequestHeadSha,
-    }),
-  });
-  return {
-    repositoryFullName: params.repositoryFullName,
-    issueNumber,
-    kind: "partial_in_main_notified",
-  };
 }
 
 /**

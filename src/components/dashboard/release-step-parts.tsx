@@ -13,8 +13,8 @@ import {
 import { cn } from "@/lib/utils";
 
 /**
- * リリースの工程を描く共通部品（#5076・#5867）。旧方式の本番リリース工程（`release-journey.tsx`）と
- * 新方式の公開画面が使う。**旧方式を片付けるときもこのファイルは残す。**
+ * リリースの工程を描く共通部品（#5076・#5867）。本番リリース工程（`release-journey.tsx`）と
+ * 公開画面が使う。
  *
  * 色と形の約束: 緑＝済み、紫＝自動で動いている、紫の点線＝自動で始まる、琥珀＝あなたの番、青緑の斜線＝修正中、
  * 赤＝直す必要がある、灰の斜線＋点線の枠＝取得不能（推測しない）、点線の枠＝対象外（分母から外す）。
@@ -164,7 +164,7 @@ export type CheckChip = {
   title: string | null;
 };
 
-/** 並行して進む検証の内訳（旧方式の「RC検証」、新方式の「点検」） */
+/** 並行して進む検証の内訳（公開画面の「点検」） */
 export function CheckChips({
   heading,
   checks,
@@ -176,7 +176,7 @@ export function CheckChips({
   checks: CheckChip[];
   testId: string;
   openKey?: string | null;
-  /** 渡すとチップを押せる（内訳を開く。#6537）。旧方式の「RC検証」は渡さない */
+  /** 渡すとチップを押せる（内訳を開く。#6537） */
   onToggle?: (key: string) => void;
 }) {
   const Chip = onToggle ? "button" : "span";

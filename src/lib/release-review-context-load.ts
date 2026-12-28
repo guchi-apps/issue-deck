@@ -3,18 +3,9 @@ import type { ReleaseReviewCheckStatus } from "@/lib/release-review-checklist";
 import {
   buildReviewPromptContext,
   type PreviousReviewRecord,
-  type ReleaseFixHistory,
   type ReleaseReviewPromptContext,
 } from "@/lib/release-review-context";
-import { buildFindingIdIndex, reviewFindingId, type ReleaseReviewContextFinding } from "@/lib/release-review-result";
-import { assessDecisionBase } from "@/lib/release-review-decision";
-import {
-  listReleaseReviewDecisions,
-  loadDecisionBaseContext,
-  releaseDecisionScopeKey,
-  resolveReleaseDecisionChain,
-} from "@/lib/release-review-decision-store";
-import type { ReleaseReviewContextDecision } from "@/lib/release-review-context";
+import { reviewFindingId } from "@/lib/release-review-result";
 import type { ReleaseVerificationTarget } from "@/lib/release-verification";
 
 /**
@@ -75,60 +66,22 @@ function readPrevious(row: {
 }
 
 export async function loadReleaseReviewContext(target: ReleaseVerificationTarget): Promise<ReleaseReviewPromptContext> {
-  const series = await db.releaseFixSeries.findMany({
-    where: {
-      repositoryFullName: target.repoFullName,
-      OR: [{ successorPrNumber: target.prNumber }, { releasePrNumber: target.prNumber }],
-    },
-    orderBy: { updatedAt: "desc" },
-    take: 20,
-  });
-  const prNumbers = [...new Set([target.prNumber, ...series.map((s) => s.releasePrNumber)])];
   const rows = await db.releaseVerification.findMany({
     where: {
       repoFullName: target.repoFullName,
       kind: "ai_review",
-      prNumber: { in: prNumbers },
+      prNumber: target.prNumber,
       state: { in: FINISHED_STATES },
-      NOT: { prNumber: target.prNumber, headSha: target.headSha },
+      headSha: { not: target.headSha },
     },
     orderBy: { updatedAt: "desc" },
     take: 1,
   });
   const previous = rows[0] ? readPrevious(rows[0]) : null;
 
-  const histories: ReleaseFixHistory[] = [];
-  if (previous) {
-    for (const s of series.filter((x) => x.releasePrNumber === previous.prNumber)) {
-      const fixFindings = await db.releaseFixFinding.findMany({
-        where: { repositoryFullName: target.repoFullName, issueNumber: s.issueNumber },
-        orderBy: { key: "asc" },
-        take: 50,
-      });
-      const items = (Array.isArray(s.items) ? s.items : []).flatMap((i) => {
-        const rec = i as Record<string, unknown>;
-        const title = str(rec?.title);
-        return title ? [{ title, file: str(rec.file), detail: str(rec.detail) }] : [];
-      });
-      histories.push({
-        issueNumber: s.issueNumber,
-        fixPrNumber: s.fixPrNumber,
-        status: s.status,
-        items,
-        findings: fixFindings.map((f) => ({
-          key: f.key,
-          title: f.title,
-          status: f.status,
-          resolution: f.resolution,
-          reopenCount: f.reopenCount,
-        })),
-      });
-    }
-  }
   return buildReviewPromptContext({
     current: target,
     previous,
-    histories,
     publicationFixed:
       previous !== null &&
       (await db.publicationFix.count({
@@ -137,47 +90,5 @@ export async function loadReleaseReviewContext(target: ReleaseVerificationTarget
           publication: { repositoryFullName: target.repoFullName, pullRequestNumber: target.prNumber },
         },
       })) > 0,
-    decisions: await loadContextDecisions(target, previous?.findings ?? []),
   });
-}
-
-/**
- * 候補系列のユーザー判断（#4657）。撤回されていない最新の判断だけ。読めなければ空（判断なしと同じ）。
- * mainが進んだ判断は、前回の指摘から引いた対象ファイルがその間に変わったときだけ前提の確認し直しにする（#4766）
- */
-async function loadContextDecisions(
-  target: ReleaseVerificationTarget,
-  previousFindings: readonly ReleaseReviewContextFinding[],
-): Promise<ReleaseReviewContextDecision[]> {
-  try {
-    const chain = await resolveReleaseDecisionChain(target.repoFullName, target.prNumber);
-    const records = await listReleaseReviewDecisions(releaseDecisionScopeKey(target.repoFullName, chain));
-    const current = await loadDecisionBaseContext(target.repoFullName, records, target.baseSha);
-    const previousIndex = buildFindingIdIndex(previousFindings);
-    const latest = new Map<string, (typeof records)[number]>();
-    for (const r of records) {
-      const prev = latest.get(r.findingId);
-      if (!prev || r.sequence > prev.sequence) latest.set(r.findingId, r);
-    }
-    return [...latest.values()].flatMap((r) =>
-      r.decision === "withdrawn"
-        ? []
-        : [
-            {
-              id: r.findingId,
-              title: r.findingTitle,
-              decision: r.decision,
-              reason: r.reason,
-              impact: r.impact,
-              scope: r.scope,
-              timing: r.timing,
-              followUp: r.followUp ? `${r.followUp.repo}#${r.followUp.number}` : null,
-              stale: assessDecisionBase(r.baseSha, previousIndex.get(r.findingId)?.file ?? null, current) !== null,
-            },
-          ],
-    );
-  } catch (error) {
-    console.error("[release-review-context] decisions load failed", target.repoFullName, target.prNumber, error);
-    return [];
-  }
 }

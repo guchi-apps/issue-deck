@@ -1,5 +1,5 @@
 /** 新方式の公開フロー（#5713）だけが使うGitHub呼び出し。他の呼び出しは`lib/github/`の既存関数を使う */
-import type { DeployRunObservation } from "@/lib/deploy-recovery-series";
+import type { DeployRunObservation } from "@/lib/github/deploy-run-observation";
 import { isRollbackDeployRunTitle } from "@/lib/deploy-rollback-run";
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";

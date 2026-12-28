@@ -241,7 +241,6 @@ MANUAL_STEP_DIR = re.compile(r"/\.manual-steps/_session-(?P<repo>[^/]+)$")
 MANUAL_STEP_PROMPT = re.compile(r"の手作業の実施を開始してください")
 # 起動プロンプトのIssue番号を付けない種別（#5941）。リリース系はパスに番号を持たず、プロンプトに
 # 出てくる`Issue #N`は対象と無関係な言及なので、付けると無関係なIssueへ金額が合算される
-# （`src/lib/release-completion-run.ts`の修正費用の合計にも入る）
 NO_PROMPT_ISSUE_KINDS = {"release-review", "release-fix"}
 # 自動修正の帰属先。`scripts/run-release-fix.sh`がプロンプトの1行目に書く。
 # **最初のユーザー発言の先頭だけを見る**（後ろの指摘文やCIログは、リポジトリの内容に由来するため）

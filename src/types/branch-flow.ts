@@ -1,10 +1,8 @@
 import type { ReleaseMergeTarget } from "@/lib/github/release-button-status";
-import type { ReleaseCandidateVerification } from "@/lib/release-candidate-status";
-import type { ReleaseStageBadge } from "@/lib/release-stage-badges";
 import type { ReleaseJourney } from "@/lib/release-journey";
 import type { PullRequestHealthSummary } from "@/lib/pull-request-health";
 import type { ProgressStatusKey } from "@/lib/issue-progress";
-import type { PullRequestKind, PullRequestSummary, ReleaseRcFacts } from "@/types/pull-request";
+import type { PullRequestKind, PullRequestSummary } from "@/types/pull-request";
 
 /**
  * 未リリースの変更を「マージコミット単位」で数えた内訳（#2333）。
@@ -119,24 +117,18 @@ export type RepositoryBranchStatus = {
   /** `develop`の先頭コミットのOID（#3468）。`develop`が無ければnull。古い応答には無い */
   developHeadOid?: string | null;
   /**
-   * 新方式のリリース候補で最後に公開した版（`ReleaseVersionReservation`の`consumed`。#4848）。
-   * 候補PRのタイトル（`リリース候補 RC-13`）は版を含まないため、最新のリリースが候補だったときに
-   * 版を補う。記録が無ければnull。古い応答には無い
+   * 最後に公開した版（`Publication`。#4848）。公開PRのタイトルから版が読めないときに補う。
+   * 記録が無ければnull。古い応答には無い
    */
   releasedVersion?: string | null;
   /**
-   * 新方式のリリース候補で公開した版を、リリースPR番号で引く記録（#5154）。候補PRのタイトルは版を含まないため、
+   * 公開した版を、公開PR番号で引く記録（#5154）。
    * 過去のリリースの見出しを「v4.34.0」にするのに使う。引けないPRは載らない（見出しは「リリース済み」のまま）。
    * 古い応答には無い
    */
   releasedVersionByPr?: Record<number, string>;
   /** 新方式の公開PR番号→その公開から外したPR番号（#5922）。古い応答には無い */
   droppedByReleasePr?: Record<number, number[]>;
-  /**
-   * 開いたPRに載らない新方式の候補（作成を受け付けてPRができるまで・mainへマージした後の本番反映と稼働確認。#5076）。
-   * 該当が無ければnull。古い応答には無い
-   */
-  releaseRc?: { prNumber: number | null; facts: ReleaseRcFacts } | null;
 };
 
 /**
@@ -488,18 +480,8 @@ export type BranchFlowRepositorySummary = {
    */
   releaseMergeTarget: ReleaseMergeTarget | null;
   /**
-   * openなリリース候補の統合検証・全体レビューの状態（#4390）。候補が無ければnull。
-   *
-   * **`releaseMergeTarget`の「main」はこれが進行中・問題なしのときだけ立つ**（同じ判定
-   * `release-candidate-status.ts`を通す）。畳んだ1行・束の見出し・「手が要るもの／待てば進むもの」の
-   * 集計が同じ値を読み、検証中に「mainへマージ待ち」を併記しない。
-   */
-  releaseVerification: ReleaseCandidateVerification | null;
-  /** 本番リリース工程の実行中バッジ（#4602）。畳んだ行・見出しが同じ値を読む */
-  releaseStages: ReleaseStageBadge[];
-  /**
-   * 本番リリースの工程（#5076。#4930の進行バーを置き換え）。7区切りの工程・いま・担当・次を畳んだ行・カード・件数が共有する。
-   * リリースが動いていない（開いたバンプPR・候補PR・PRに載らない候補が無く、リリースのデプロイも進行中・失敗でない）ときはnull
+   * 本番リリースの工程（#5076。#4930の進行バーを置き換え）。工程・いま・担当を畳んだ行・カード・件数が共有する。
+   * リリースが動いていない（開いたバンプPR・develop→mainのPRが無く、リリースのデプロイも進行中・失敗でない）ときはnull
    */
   releaseJourney: ReleaseJourney | null;
   /**

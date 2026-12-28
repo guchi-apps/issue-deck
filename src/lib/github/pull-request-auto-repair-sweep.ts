@@ -11,7 +11,6 @@ import { fetchPullRequest } from "@/lib/github/pull-requests-api";
 import { parsePullRequestReviewVerdict } from "@/lib/github/pull-request-review-verdict";
 import { fetchPullRequestCiState } from "@/lib/github/release-api";
 import { dispatchWorkflow } from "@/lib/github/workflow-dispatch";
-import { isReleaseFixPullRequest } from "@/lib/release-fix-lookup";
 
 /**
  * 実行中の自動修復系列を1巡する。pollerから呼び、修復後の新HEADのCIと再レビューを待ってから
@@ -116,11 +115,7 @@ export async function runPullRequestAutoRepairSweep(): Promise<{ scanned: number
           data: { waitStartedAt: now },
         });
       }
-      // リリース候補の修正PRはコンフリクトを自動解消しない（#5865）
-      const conflictExcluded =
-        current.mergeable === false && (await isReleaseFixPullRequest(`${owner}/${repo}`, pullRequest.base.ref, pullRequest.head.ref));
       const decision = decideAutoRepairLoop(loop, {
-        conflictExcluded,
         state: pullRequest.state === "closed" ? "closed" : "open",
         draft: pullRequest.draft,
         reviewRequired: pullRequest.base.ref === "develop" && /^issue-(\d+)$/.test(pullRequest.head.ref),

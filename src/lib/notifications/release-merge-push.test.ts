@@ -12,7 +12,6 @@ import {
   runReleaseMergePushSweep,
 } from "@/lib/notifications/release-merge-push";
 import { isPushConfigured, sendPushNotification } from "@/lib/notifications/push";
-import { fetchReleaseChecks } from "@/lib/pull-request-release-checks";
 
 vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/notifications/push", () => ({
@@ -22,18 +21,6 @@ vi.mock("@/lib/notifications/push", () => ({
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn(async () => "token") }));
 vi.mock("@/lib/github/release-workflow-cache", () => ({
   releaseWorkflowExists: vi.fn(async () => true),
-}));
-// 検証の記録は既定で両方合格（#4390）。検証中の挙動は個別のテストで差し替える
-vi.mock("@/lib/pull-request-release-checks", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/pull-request-release-checks")>()),
-  fetchReleaseChecks: vi.fn(async (targets: { repositoryFullName: string; number: number }[]) =>
-    new Map(
-      targets.map((t) => [
-        `${t.repositoryFullName}#${t.number}`,
-        { aiReview: "passed", integration: "passed", enforced: false },
-      ]),
-    ),
-  ),
 }));
 vi.mock("@/lib/github/release-api", () => ({
   fetchOpenPullRequestsForBase: vi.fn(async () => []),
@@ -160,58 +147,22 @@ describe("runReleaseMergePushSweep", () => {
     expect(sendPushNotification).toHaveBeenCalledOnce();
   });
 
-  it("draftの候補はチェックを読まず、ブランチ画面と同じく「mainへマージ待ち」で鳴らす（#4916）", async () => {
+  it("draftのPRはチェックを読まず、ブランチ画面と同じく「mainへマージ待ち」で鳴らす（#4916）", async () => {
     stubDb({ repositories: [REPOSITORY] });
     vi.mocked(fetchOpenPullRequestsForBase).mockResolvedValue([
-      { number: 1308, title: "リリース候補 RC-11", head: { ref: "release-rc/11" }, draft: true },
+      { number: 1308, title: "v1.2.3をmainへリリースする", head: { ref: "develop" }, draft: true },
     ] as never);
-    // 正式バンプ前の候補では`version-tag-check`が落ちている。読めば「チェック失敗」になる
+    // 読めば「チェック失敗」になる
     vi.mocked(fetchRefCheckState).mockResolvedValue({
       ciState: "failure",
       mergeJudgement: MERGE_JUDGEMENT_UNKNOWN,
     });
-
-    // 検証に合格した新方式の候補は、工程（#5076）で公開承認があなたの番になる
-    vi.mocked(fetchReleaseChecks).mockResolvedValueOnce(
-      new Map([
-        [
-          "guchi-apps/issue-deck#1308",
-          {
-            aiReview: "passed",
-            integration: "passed",
-            enforced: false,
-            rc: {
-              sequence: 11,
-              phase: "review",
-              pendingRevision: null,
-              approval: null,
-              finalization: null,
-              productionStopLabel: null,
-              predecessor: null,
-              updatedAt: "2026-10-26T12:00:00.000Z",
-            },
-          },
-        ],
-      ]),
-    );
 
     const result = await runReleaseMergePushSweep({ now: NOW });
 
     expect(fetchRefCheckState).not.toHaveBeenCalled();
     expect(result.pending).toHaveLength(1);
     expect(result.pending[0]?.ciState).toBe("unknown");
-    expect(result.pending[0]?.actionLabel).toBe("公開承認待ち");
-  });
-
-  it("新方式の候補の記録が無い・読めないときは、推測で鳴らさない（#5076）", async () => {
-    stubDb({ repositories: [REPOSITORY] });
-    vi.mocked(fetchOpenPullRequestsForBase).mockResolvedValue([
-      { number: 1308, title: "リリース候補 RC-11", head: { ref: "release-rc/11" }, draft: true },
-    ] as never);
-
-    const result = await runReleaseMergePushSweep({ now: NOW });
-
-    expect(result.pending).toHaveLength(0);
   });
 
   it("自動マージ可否の判定中は鳴らさない（#2326。画面が我慢している最中に鳴らさない）", async () => {
@@ -221,29 +172,6 @@ describe("runReleaseMergePushSweep", () => {
       ciState: "success",
       mergeJudgement: { ...MERGE_JUDGEMENT_UNKNOWN, state: "pending" },
     } as never);
-
-    const result = await runReleaseMergePushSweep({ now: NOW });
-
-    expect(result.pending).toHaveLength(0);
-    expect(sendPushNotification).not.toHaveBeenCalled();
-  });
-
-  it("統合検証・全体レビューの実行中は鳴らさない（#4390）", async () => {
-    stubDb({ repositories: [REPOSITORY] });
-    vi.mocked(fetchOpenPullRequestsForBase).mockResolvedValue([RELEASE_PR] as never);
-    vi.mocked(fetchReleaseChecks).mockResolvedValueOnce(
-      new Map([
-        [
-          "guchi-apps/issue-deck#2381",
-          {
-            aiReview: "running",
-            integration: "passed",
-            enforced: false,
-            started: { aiReview: true, integration: false, mac: false },
-          },
-        ],
-      ]),
-    );
 
     const result = await runReleaseMergePushSweep({ now: NOW });
 

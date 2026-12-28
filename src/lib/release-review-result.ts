@@ -10,7 +10,7 @@ import {
   type ReleaseReviewCheckResult,
   type ReleaseReviewCheckStatus,
 } from "@/lib/release-review-checklist";
-import { legacyReviewFindingKey, reviewFindingKey } from "@/lib/release-fix-series";
+import { legacyReviewFindingKey, reviewFindingKey } from "@/lib/release-review-finding-key";
 
 /**
  * リリース全体のAIレビュー（#4238）の結果の正規化。ランナーが報告した生の値を、記録できる形へ絞る。
@@ -50,11 +50,6 @@ export type ReleaseReviewFinding = {
   occurrences?: number;
   /** 再発した指摘が解消されない原因の区分と、次の対応 */
   stallCause?: ReleaseReviewStallCause | null;
-  /**
-   * ユーザーが判断済みの指摘について、AIが判断の前提（対象差分・影響）が変わったと報告した理由（#4657）。
-   * あれば判断は「再確認が必要」になる。前提の変化を示せない再提示ではこの値を付けない
-   */
-  premiseChanged?: string | null;
   /** AIが申告した、指摘が属する確認項目のID（`auth_boundary`はセキュリティ相当として止める指摘に固定する。#4765） */
   checkId?: string | null;
   /** 止める指摘の申告をサーバーが提案へ降格した理由（#4765）。降格していなければ付けない */
@@ -126,11 +121,6 @@ export type ReleaseReviewNormalizeContext = {
     runFailed: boolean;
   } | null;
   previousFindings: ReleaseReviewContextFinding[];
-  /**
-   * ユーザーが修正しないと判断した（公開後対応・見送り・不採用）、今のbaseで有効な指摘ID（#4657）。
-   * 前回の指摘の解消確認・未解消の自動再注入の対象から外し、AIが前提の変化（`premiseChanged`）を申告できるのはこのIDだけ
-   */
-  decidedFindingIds?: string[];
 };
 
 export type ReleaseReviewContextFinding = {
@@ -157,14 +147,6 @@ export function reviewFindingId(finding: Pick<ReleaseReviewFinding, "title" | "f
 /** #4766より前のID（題・ファイル・行のハッシュ）。旧IDで保存した判断・結果を引き継ぐ照合にだけ使う */
 export function legacyReviewFindingId(finding: Pick<ReleaseReviewFinding, "title" | "file" | "line">): string {
   return findingIdOfKey(legacyReviewFindingKey(finding));
-}
-
-/**
- * 同じ指摘を指しうるIDの一覧（保存済みのID・現行の導出・旧導出の順、重複なし）。保存済みの結果・判断は
- * 旧IDのまま残っているので、照合はこの一覧のどれかが一致すれば同じ指摘とみなす（#4766）
- */
-export function reviewFindingIdAliases(finding: Pick<ReleaseReviewFinding, "title" | "file" | "line"> & { id?: string | null }): string[] {
-  return [...new Set([finding.id ?? null, reviewFindingId(finding), legacyReviewFindingId(finding)].filter((id): id is string => Boolean(id)))];
 }
 
 /**
@@ -471,7 +453,6 @@ export function normalizeReleaseReview(
   // 前回の指摘は保存済みのIDに加え、旧導出・現行の導出（衝突しないものだけ）でも引く（旧IDで記録された前回の指摘を、
   // 行がずれても見失わない。#4766）
   const previousById = buildFindingIdIndex(previousFindings);
-  const decidedIds = new Set(context?.decidedFindingIds ?? []);
 
   // 確認項目の版を報告しない結果は旧ランナー。止める指摘の判定も従来どおりにする
   const reportedVersion = nonNegativeInt(raw.checklistVersion);
@@ -497,12 +478,9 @@ export function normalizeReleaseReview(
     // 照合の候補: AIが付けた`previousId`→旧導出（完全一致）→現行の導出（旧IDで残る記録との互換。#4766）
     const candidates = [...new Set([previousId, legacyReviewFindingId(finding), derived].filter((v): v is string => Boolean(v)))];
     const prior = candidates.map((c) => previousById.get(c)).find((p) => p !== undefined);
-    // 再発は前回の指摘のIDを引き継ぐ（保存済みの判断・修正系列と同じIDのまま）
-    const matched = prior?.id ?? null;
-    // ユーザーが判断済みの指摘は、言い換えても`previousId`で同じIDへ戻す（判断が外れて未判断として蒸し返さない。#4657）
-    const decided = [...candidates, ...(matched ? [matched] : [])].find((c) => decidedIds.has(c)) ?? null;
-    const id = matched ?? decided ?? derived;
-    const discovery = !prior && !decided && previous ? pick(r.discovery, RELEASE_REVIEW_DISCOVERIES, "unknown") : null;
+    // 再発は前回の指摘のIDを引き継ぐ
+    const id = prior?.id ?? derived;
+    const discovery = !prior && previous ? pick(r.discovery, RELEASE_REVIEW_DISCOVERIES, "unknown") : null;
     const reportedReason = str(r.blockingReason, 500);
     const { blocking, demotedReason } = decideFindingBlocking({
       requested: r.blocking,
@@ -521,13 +499,11 @@ export function normalizeReleaseReview(
     const base: ReleaseReviewFinding = {
       ...finding,
       id,
-      status: prior || decided ? "recurring" : "new",
+      status: prior ? "recurring" : "new",
       occurrences: prior ? prior.occurrences + 1 : 1,
       blockingReason: blocking ? reportedReason : null,
     };
     if (demotedReason) base.demotedReason = demotedReason;
-    if (decidedIds.has(id)) base.premiseChanged = str(r.premiseChanged, 500);
-    if (decided) return { finding: base, blocking };
     if (!prior) {
       base.discovery = discovery;
       return { finding: base, blocking };

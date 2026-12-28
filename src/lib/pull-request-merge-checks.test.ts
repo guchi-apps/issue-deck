@@ -1,57 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  buildMergeChecks,
   ciCell,
-  cellsFromReleaseChange,
   cellsFromSummary,
   iosPrecheckCheck,
-  type MergeCheckItem,
 } from "@/lib/pull-request-merge-checks";
-import { NO_RELEASE_CELLS } from "@/lib/release-candidate-checks";
-import type { PullRequestSummary, ReleaseChangePullRequest } from "@/types/pull-request";
-
-const changePr = (overrides: Partial<ReleaseChangePullRequest> = {}): ReleaseChangePullRequest => ({
-  number: 10,
-  title: "t",
-  issueNumber: 5,
-  isVersionBump: false,
-  review: { reviewKind: "ok", reviewLabel: "問題なし", reviewedSha: "aaa" } as never,
-  prHeadSha: "aaa",
-  reviewUnavailable: false,
-  mergeChecks: { ci: { state: "success" } },
-  ...overrides,
-});
-
-const build = (pr: ReleaseChangePullRequest | null, release = NO_RELEASE_CELLS): MergeCheckItem[] =>
-  buildMergeChecks({
-    ...cellsFromReleaseChange(pr, "候補のCIは成功"),
-    conflict: { mark: "●", state: "なし", tone: "ok", reason: null, target: "候補", evidence: null },
-    release,
-  });
-const item = (items: MergeCheckItem[], key: string) => items.find((i) => i.key === key)!;
-
-describe("buildMergeChecks", () => {
-  it("追加取得が無い・失敗は取得不可で、成功と推測しない", () => {
-    expect(item(build(changePr({ mergeChecks: undefined })), "ci")).toMatchObject({ state: "取得不可", tone: "warn" });
-    expect(item(build(null), "code").state).toBe("取得不可");
-  });
-
-  it("コードレビューの省略・記録なし・取得不可・古い結果を区別する", () => {
-    const code = (p: ReleaseChangePullRequest | null) => item(build(p), "code");
-    expect(code(changePr({ review: { reviewKind: "skipped", reviewLabel: "", reviewedSha: "aaa" } as never })).state).toBe("省略");
-    expect(code(changePr({ review: null })).state).toBe("未実施");
-    expect(code(changePr({ reviewUnavailable: true })).state).toBe("取得不可");
-    expect(code(changePr({ prHeadSha: "bbb" }))).toMatchObject({ state: "無効", tone: "warn" });
-  });
-
-  it("CIは個別PRの結果で、リリース候補のCIと混ぜない", () => {
-    const ci = item(build(changePr({ mergeChecks: { ci: { state: "none" } } })), "ci");
-    expect(ci.state).toBe("未実施");
-    expect(ci.target).toContain("個別PR");
-    expect(ci.reason).toContain("候補");
-  });
-});
+import type { PullRequestSummary } from "@/types/pull-request";
 
 describe("PRの概要（PR詳細・一覧・ブランチ）から作るセル", () => {
   const summary = (overrides: Record<string, unknown> = {}) =>
@@ -171,7 +125,7 @@ describe("iosPrecheckCheck（#4882）", () => {
     ] as const;
     for (const [phase, state, tone] of cases) {
       const item = iosPrecheckCheck({ headSha: "a".repeat(40), head: result(phase), previous: null });
-      expect(item).toMatchObject({ key: "ios", shortLabel: "iOS", state, tone, common: false });
+      expect(item).toMatchObject({ key: "ios", shortLabel: "iOS", state, tone });
       expect(item.target).toContain("aaaaaaa");
     }
   });

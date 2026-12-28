@@ -6,7 +6,6 @@ const issueFindFirst = vi.fn();
 const issueCount = vi.fn();
 const issueUpdateMany = vi.fn();
 const dispatchSessionFindMany = vi.fn();
-const releaseCandidateRevisionFindMany = vi.fn();
 const getInstallationToken = vi.fn();
 const fetchProjectItems = vi.fn();
 const fetchPullRequestsForHead = vi.fn();
@@ -50,11 +49,6 @@ vi.mock("@/lib/db", () => ({
     dispatchSession: {
       get findMany() {
         return dispatchSessionFindMany;
-      },
-    },
-    releaseCandidateRevision: {
-      get findMany() {
-        return releaseCandidateRevisionFindMany;
       },
     },
   },
@@ -271,7 +265,6 @@ describe("runProgressSweep", () => {
     repositoryFindMany.mockResolvedValue([REPO]);
     issueFindMany.mockImplementation(issueRowsFor({}));
     dispatchSessionFindMany.mockResolvedValue([]);
-    releaseCandidateRevisionFindMany.mockResolvedValue([]);
     getInstallationToken.mockResolvedValue("token");
     fetchProjectItems.mockResolvedValue([projectItem()]);
     fetchPullRequestsForHead.mockImplementation(pullRequestsForHead([mergedPullRequest()]));
@@ -958,58 +951,6 @@ describe("runProgressSweep", () => {
       expect(createComment).not.toHaveBeenCalled();
     });
 
-    it("候補へ取り込まれた修正PRは、取り込んだrevisionがmainの祖先ならdoneを報告する（#5133）", async () => {
-      fetchPullRequestsForHead.mockImplementation(
-        pullRequestsForHead([mergedPullRequest({ number: 800 })]),
-      );
-      releaseCandidateRevisionFindMany.mockResolvedValue([
-        { headSha: "rc-head", importedPrs: [{ number: 800, title: "修正" }] },
-      ]);
-      compareBranches.mockImplementation(async (_o, _r, _base, head: string) =>
-        head === "rc-head"
-          ? { aheadBy: 0, changedFiles: null, lastCommitAt: null }
-          : { aheadBy: 1, changedFiles: 1, lastCommitAt: null },
-      );
-
-      const result = await runProgressSweep({ now: NOW });
-
-      expect(releaseCandidateRevisionFindMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            status: "applied",
-            candidate: { repositoryFullName: "guchi-apps/issue-deck" },
-          }),
-        }),
-      );
-      expect(compareBranches).toHaveBeenCalledWith("guchi-apps", "issue-deck", MAIN_TIP_SHA, "rc-head", "token");
-      expect(result.actions).toContainEqual({
-        repositoryFullName: "guchi-apps/issue-deck",
-        issueNumber: 3000,
-        kind: "closed_advanced",
-      });
-    });
-
-    it("取り込んだ候補がまだmainへ入っていなければ見送る（#5133）", async () => {
-      fetchPullRequestsForHead.mockImplementation(
-        pullRequestsForHead([mergedPullRequest({ number: 800 })]),
-      );
-      releaseCandidateRevisionFindMany.mockResolvedValue([
-        { headSha: "rc-head", importedPrs: [{ number: 800 }] },
-      ]);
-      compareBranches.mockResolvedValue({ aheadBy: 1, changedFiles: 1, lastCommitAt: null });
-
-      const result = await runProgressSweep({ now: NOW });
-
-      expect(result.skipped).toMatchObject({ closed_not_in_main_yet: 1 });
-      expect(reportProgressStatus).not.toHaveBeenCalled();
-    });
-
-    it("mainの祖先ならリリース候補の記録を引かない", async () => {
-      await runProgressSweep({ now: NOW });
-
-      expect(releaseCandidateRevisionFindMany).not.toHaveBeenCalled();
-    });
-
     it("developへのマージ済みPRが無ければ見送り、mainとの比較もしない", async () => {
       fetchPullRequestsForHead.mockImplementation(pullRequestsForHead([]));
 
@@ -1176,33 +1117,6 @@ describe("runProgressSweep", () => {
       expect(createComment).not.toHaveBeenCalled();
     });
 
-    it("候補へ取り込まれた修正PRは、候補がmainへ入っていればdoneを報告してcloseする（#5133）", async () => {
-      fetchPullRequestsForHead.mockImplementation(
-        pullRequestsForHead([mergedPullRequest({ number: 733 })]),
-      );
-      releaseCandidateRevisionFindMany.mockResolvedValue([
-        { headSha: "other", importedPrs: [{ number: 734 }] },
-        { headSha: "rc-head", importedPrs: [{ number: 733 }] },
-      ]);
-      compareBranches.mockImplementation(async (_o, _r, _base, head: string) =>
-        head === "rc-head"
-          ? { aheadBy: 0, changedFiles: null, lastCommitAt: null }
-          : { aheadBy: 1, changedFiles: 1, lastCommitAt: null },
-      );
-
-      const result = await runProgressSweep({ now: NOW });
-
-      expect(compareBranches).not.toHaveBeenCalledWith("guchi-apps", "issue-deck", "main", "other", "token");
-      expect(reportProgressStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ issueNumber: 2700, status: "done" }),
-      );
-      expect(result.actions).toContainEqual({
-        repositoryFullName: "guchi-apps/issue-deck",
-        issueNumber: 2700,
-        kind: "open_closed",
-      });
-    });
-
     it("人がreopenしたIssueは閉じ直さない", async () => {
       hasReopenedEvent.mockResolvedValue(true);
 
@@ -1344,48 +1258,14 @@ describe("runProgressSweep", () => {
       expect(fetchPullRequestFiles.mock.calls.length).toBe(calls);
     });
 
-    it("一部だけ一致で、候補を経由した形跡が無ければ通知せず待つ（#6067）", async () => {
+    it("一部だけ一致なら通知せず待つ（#6067）", async () => {
       mockBlobs({ "a.ts": "x", "b.ts": "y" }, { "a.ts": "x", "b.ts": "other" });
-      releaseCandidateRevisionFindMany.mockResolvedValue([]);
 
       const result = await runProgressSweep({ now: NOW });
 
       expect(reportProgressStatus).not.toHaveBeenCalled();
       expect(addCheckUserWithReason).not.toHaveBeenCalled();
       expect(result.skipped).toMatchObject({ closed_not_in_main_yet: 1, open_not_in_main_yet: 1 });
-    });
-
-    it("一部だけ一致なら進めず、00.check-user＋01.check-blockedで通知し、重ねない", async () => {
-      mockBlobs({ "a.ts": "x", "b.ts": "y" }, { "a.ts": "x", "b.ts": "other" });
-      // 候補を経由した形跡がある（#6067）
-      releaseCandidateRevisionFindMany.mockResolvedValue([
-        { headSha: "rc-head", importedPrs: [{ number: 900 }] },
-      ]);
-
-      const result = await runProgressSweep({ now: NOW });
-
-      expect(reportProgressStatus).not.toHaveBeenCalled();
-      expect(updateIssue).not.toHaveBeenCalled();
-      expect(addCheckUserWithReason).toHaveBeenCalledWith(
-        "guchi-apps",
-        "issue-deck",
-        322,
-        "token",
-        "blocked",
-      );
-      expect(result.actions).toContainEqual(
-        expect.objectContaining({ issueNumber: 322, kind: "partial_in_main_notified" }),
-      );
-
-      // 同じ先端の通知が既にあれば何もしない
-      const markers = createComment.mock.calls.map((call) => ({ body: call[4].body }));
-      createComment.mockClear();
-      addCheckUserWithReason.mockClear();
-      resetContentCheckCacheForTest();
-      fetchCommentsForIssue.mockResolvedValue(markers);
-      await runProgressSweep({ now: NOW, force: true });
-      expect(createComment).not.toHaveBeenCalled();
-      expect(addCheckUserWithReason).not.toHaveBeenCalled();
     });
 
     it("確かめられなければ（blob取得失敗）進めない", async () => {

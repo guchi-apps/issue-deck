@@ -26,13 +26,9 @@ import {
   UNKNOWN_PULL_REQUEST_CI_STATE,
   type PullRequestCiState,
 } from "@/lib/github/release-api";
-import type { IosPrecheckSummary } from "@/lib/github/ios-precheck";
-import { isReleasePullRequest } from "@/lib/release-merge-gate";
 import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
 import { developSyncAutoMergeOutlook } from "@/lib/release-develop-sync-run";
-import { fetchReleaseAutoFixIssues, releaseAutoFixKey } from "@/lib/release-auto-fix-pull-requests";
 import { fetchRepairWorkflowAvailability } from "@/lib/github/repair-workflow-cache";
-import { fetchReleaseChecks, releaseChecksKey } from "@/lib/pull-request-release-checks";
 import { checkUserIssueKey, fetchCheckUserIssueReasons } from "@/lib/pull-request-check-user";
 import { isPublishPullRequest } from "@/lib/publish-flow/branch";
 import { publicationKey } from "@/lib/pull-request-publication";
@@ -229,49 +225,10 @@ export async function fetchPullRequestListForUser(
       agentReviews.get(agentReviewKey(pullRequest.repositoryFullName, pullRequest.number)) ?? [];
   }
 
-  // リリースPRの統合検証・全体レビューの状態（#4349）。基準SHAは一覧の応答から引き、
-  // DBを1クエリ引くだけでGitHub APIは使わない
-  const baseShas = new Map<string, string>();
-  for (const repository of fetched) {
-    for (const pullRequest of repository.openPullRequests) {
-      if (pullRequest.base.sha) {
-        baseShas.set(releaseChecksKey(repository.context.fullName, pullRequest.number), pullRequest.base.sha);
-      }
-    }
-  }
-  const releaseChecks = await fetchReleaseChecks(
-    allPullRequests
-      .filter((pullRequest) => pullRequest.state === "open")
-      .map((pullRequest) => ({
-        repositoryFullName: pullRequest.repositoryFullName,
-        number: pullRequest.number,
-        baseRef: pullRequest.baseRef,
-        headRef: pullRequest.headRef,
-        headSha: pullRequest.headSha,
-        baseSha: baseShas.get(releaseChecksKey(pullRequest.repositoryFullName, pullRequest.number)) ?? null,
-      })),
-  );
-  for (const pullRequest of allPullRequests) {
-    pullRequest.releaseChecks =
-      releaseChecks.get(releaseChecksKey(pullRequest.repositoryFullName, pullRequest.number)) ?? null;
-  }
-
   // 本番公開後のdevelop同期PRへの巡回の自動マージ判定（#5081）。プロセス内の記録を読むだけ
   for (const pullRequest of allPullRequests) {
     if (pullRequest.state !== "open" || pullRequest.baseRef !== "develop" || !pullRequest.headRef.startsWith(DEVELOP_SYNC_BRANCH_PREFIX)) continue;
     pullRequest.developSyncAutoMerge = developSyncAutoMergeOutlook(pullRequest.repositoryFullName, pullRequest.number, pullRequest.headSha);
-  }
-
-  // 「修正を自動で続ける」が動いている修正Issueの修正PR（#5138）。DBを引くだけ
-  const autoFixIssues = await fetchReleaseAutoFixIssues(
-    allPullRequests.filter((pullRequest) => pullRequest.state === "open" && pullRequest.linkedIssueNumber !== null).map((pullRequest) => pullRequest.repositoryFullName),
-  ).catch((error: unknown) => {
-    console.error("[pull-request-list] 修正の自動継続の取得に失敗しました", error);
-    return new Map<string, { candidatePrNumber: number }>();
-  });
-  for (const pullRequest of allPullRequests) {
-    if (pullRequest.state !== "open" || pullRequest.linkedIssueNumber === null) continue;
-    pullRequest.releaseAutoFix = autoFixIssues.get(releaseAutoFixKey(pullRequest.repositoryFullName, pullRequest.linkedIssueNumber)) ?? null;
   }
 
   // 新方式の公開PRの、進行中・あなたの番の公開の記録（#5900）。DBを1クエリ引くだけ
@@ -282,19 +239,6 @@ export async function fetchPullRequestListForUser(
   for (const pullRequest of allPullRequests) {
     if (!isPublishPullRequest(pullRequest)) continue;
     pullRequest.publication = publications.get(publicationKey(pullRequest.repositoryFullName, pullRequest.number)) ?? null;
-  }
-
-  // リリース候補PRのiOS事前検証（#4602）。通常PRには引かず、候補（リポジトリごとに高々1本）だけ
-  const iosPrechecks = await fetchReleaseCandidateIosPrechecks(fetched, tokenFor);
-  for (const pullRequest of allPullRequests) {
-    const iosPrecheck = iosPrechecks.get(
-      pullRequestRollupKey(
-        pullRequest.repositoryFullName.split("/")[0],
-        pullRequest.repositoryFullName.split("/")[1],
-        pullRequest.number,
-      ),
-    );
-    if (iosPrecheck !== undefined) pullRequest.iosPrecheck = iosPrecheck;
   }
 
   const response: PullRequestListResponse = {
@@ -382,42 +326,6 @@ async function fetchCiStates(
     }),
   );
   return ciStates;
-}
-
-/**
- * 開いているリリース候補PR（base=main・head=`release-main/*`。draftを除く）のiOS事前検証を引く（#4602）。
- * 失敗しても一覧は返す（取れなかった候補はMapに現れず、「iOS検証中」を出さない）。
- */
-async function fetchReleaseCandidateIosPrechecks(
-  repositories: FetchedRepository[],
-  tokenFor: (installationId: number) => Promise<string>,
-): Promise<Map<string, IosPrecheckSummary | null>> {
-  const targetsByInstallation = new Map<number, PullRequestRollupTarget[]>();
-  for (const repository of repositories) {
-    for (const pullRequest of repository.openPullRequests) {
-      if (pullRequest.draft) continue;
-      if (!isReleasePullRequest({ baseRef: pullRequest.base.ref, headRef: pullRequest.head.ref })) continue;
-      const { installationId, ownerLogin, name } = repository.context;
-      const targets = targetsByInstallation.get(installationId) ?? [];
-      targets.push({ owner: ownerLogin, repo: name, number: pullRequest.number });
-      targetsByInstallation.set(installationId, targets);
-    }
-  }
-
-  const result = new Map<string, IosPrecheckSummary | null>();
-  await Promise.all(
-    [...targetsByInstallation].map(async ([installationId, targets]) => {
-      try {
-        const token = await tokenFor(installationId);
-        for (const [key, state] of await fetchPullRequestCiStates(targets, token, { includeIosPrecheck: true })) {
-          result.set(key, state.iosPrecheck ?? null);
-        }
-      } catch (error) {
-        console.error(`[GET /api/pull-requests] installation ${installationId} のiOS事前検証:`, error);
-      }
-    }),
-  );
-  return result;
 }
 
 function toOpenPullRequest(

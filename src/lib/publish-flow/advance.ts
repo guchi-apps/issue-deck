@@ -102,7 +102,7 @@ import {
 import { PUBLISH_BUMP_LABELS, type PublishStatus, type PublishStep } from "@/lib/publish-flow/types";
 import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
-import { readVersionFromText } from "@/lib/release-finalize";
+import { readVersionFromText } from "@/lib/release-version-files";
 import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
 import { describeMacLine, loadPublishMac, mentionsMacBuild } from "@/lib/publish-flow/mac";
 import { loadPrerequisiteBlockersForPrNumbers } from "@/lib/release-prerequisites-run";
