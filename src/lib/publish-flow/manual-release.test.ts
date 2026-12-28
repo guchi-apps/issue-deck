@@ -5,11 +5,13 @@ import { getNoDeployRelease } from "@/lib/publish-flow/manual-release";
 import { decideRollback, hotfixInstruction } from "@/lib/publish-flow/recovery-decide";
 
 describe("deploy.ymlの無いアプリの公開（#6426）", () => {
-  it("kakitori・pi0wは新方式の対象で、確かめ方が登録されている", () => {
+  it("kakitori・pi0w・agent-tobanは新方式の対象で、確かめ方が登録されている", () => {
     expect(supportsPublishFlow("guchi-apps/kakitori")).toBe(true);
     expect(supportsPublishFlow("guchi-apps/pi0w")).toBe(true);
     expect(getNoDeployRelease("guchi-apps/kakitori")?.workflow).toBe("ios-testflight.yml");
     expect(getNoDeployRelease("guchi-apps/pi0w")?.workflow).toBe("release-artifacts.yml");
+    expect(supportsPublishFlow("guchi-apps/agent-toban")).toBe(true);
+    expect(getNoDeployRelease("guchi-apps/agent-toban")?.workflow).toBe("release-artifacts.yml");
     expect(getNoDeployRelease("guchi-apps/issue-deck")).toBeNull();
   });
 

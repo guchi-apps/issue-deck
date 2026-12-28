@@ -60,8 +60,9 @@ export function CloseIssueDialog({
   const [categoryId, setCategoryId] = useState<CloseCategoryId>("done");
   const [reasonName, setReasonName] = useState<string | null>(null);
   const [target, setTarget] = useState("");
-  // クローズだけ失敗して押し直したときに、同じコメントを二重に投稿しない
-  const postedCommentRef = useRef<string | null>(null);
+  // クローズだけ失敗して押し直したときに、同じコメントを二重に投稿しない。
+  // ダイアログを開き直しても残し、クローズできた時点でそのIssueのぶんを忘れる（#6528）
+  const postedCommentsRef = useRef(new Map<string, Set<string>>());
 
   useEffect(() => {
     if (!open) return;
@@ -71,7 +72,6 @@ export function CloseIssueDialog({
     setTarget("");
     setError(null);
     setCommentError(null);
-    postedCommentRef.current = null;
   }, [open, setError, setCommentError]);
 
   const category = CLOSE_CATEGORIES.find((candidate) => candidate.id === categoryId)!;
@@ -81,11 +81,13 @@ export function CloseIssueDialog({
   async function handleSubmit() {
     if (!canSubmit) return;
     const body = categoryId === "elsewhere" ? closeTargetCommentBody(target) : null;
-    if (body && postedCommentRef.current !== body) {
+    const issueKey = `${issue.repositoryFullName}#${issue.number}`;
+    const posted = postedCommentsRef.current.get(issueKey) ?? new Set<string>();
+    if (body && !posted.has(body)) {
       const [owner, repo] = issue.repositoryFullName.split("/");
       const created = await createComment({ owner, repo, number: issue.number, body });
       if (!created) return;
-      postedCommentRef.current = body;
+      postedCommentsRef.current.set(issueKey, posted.add(body));
       onCommentCreated(created);
     }
     const updated = await updateIssue({
@@ -96,6 +98,7 @@ export function CloseIssueDialog({
       closeReasonLabel: reasonName ?? undefined,
     });
     if (!updated) return;
+    postedCommentsRef.current.delete(issueKey);
     onIssueUpdated(updated);
     onOpenChange(false);
   }
