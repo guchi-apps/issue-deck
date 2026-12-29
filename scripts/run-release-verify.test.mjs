@@ -256,3 +256,30 @@ printf '\\n200'`,
     expect(results.map((result) => result.failureKind ?? result.state).sort()).toEqual(["duplicate_run", "passed"]);
   });
 });
+
+describe("run-release-verify.sh の検証コマンドの実行", { timeout: 30_000 }, () => {
+  // tmuxと同じく、擬似端末を制御端末に持つ状態で`run_step`を動かす
+  const runInTerminal = (command, env = {}) => {
+    const script = `source "${repoRoot}/scripts/run-release-verify.sh"; set +e; ${command}; echo "code=$?"`;
+    return spawnSync("python3", ["-c", "import pty, sys; pty.spawn(sys.argv[1:])", "bash", "-c", script], {
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+      input: "",
+      timeout: 15_000,
+      killSignal: "SIGKILL",
+    }).stdout;
+  };
+
+  it("端末の中で対話シェルを起動するコマンドでも、一時停止せずに終わる", () => {
+    const out = runInTerminal(`run_step 10 bash -c 'bash --norc --noprofile -ic "echo finished"; exit 3'`);
+    expect(out).toContain("finished");
+    expect(out).toContain("code=3");
+  });
+
+  it("SIGTERMで終わらないコマンドも、時間切れのあとに終わらせる", () => {
+    const out = runInTerminal(`run_step 1 bash -c 'trap "" TERM; while :; do sleep 0.2; done'`, {
+      ISSUE_DECK_RELEASE_VERIFY_STEP_KILL_AFTER_SECONDS: "1",
+    });
+    expect(out).toContain("code=137");
+  });
+});
