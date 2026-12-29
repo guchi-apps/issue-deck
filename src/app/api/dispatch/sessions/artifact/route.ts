@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { parseArtifactUrlId } from "@/lib/artifact-document";
+import { verifyArtifactToken } from "@/lib/dispatch/artifact-token";
 import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import {
@@ -21,23 +22,27 @@ import { parseSessionHostName } from "@/lib/dispatch/session-plan";
  * 覚えても「アプリ上で表示する」ことにならない。ここでHTMLの原本ごと受け取り、
  * issue-deck自身のオリジンから出す（`/api/issues/artifacts/<id>`）。
  *
- * 認証は`/claim`・`/report`・`/hosts`・`/sessions`と同じ共有シークレット（`DISPATCH_SECRET`）。
+ * 認証は`/claim`・`/report`・`/hosts`・`/sessions`と同じ共有シークレット（`DISPATCH_SECRET`）か、
+ * 対象のIssueへの登録だけに使える短期の値（#6617。`src/lib/dispatch/artifact-token.ts`）。
  *
  * **失敗しても呼び出し側は実装を止めない。** `session-notify.sh`は何が起きても`exit 0`で返す
  * 約束なので、ここが落ちているときはアーティファクトが画面に出ないだけになる
  * （claude.aiには公開できているので、従来どおりURLから見られる）。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const authorization = request.headers.get("authorization");
+  const auth = authorizeDispatch(authorization);
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
-  }
-  if (auth === "unauthorized") {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
   const payload = await request.json().catch(() => null);
   const target = parseDispatchTarget(payload?.repository, payload?.issue);
+  // 共通の鍵のほか、対象のIssueに限った短期の値（`artifact-token`で発行）も通す
+  if (auth === "unauthorized" && !(target && verifyArtifactToken(authorization, process.env.DISPATCH_SECRET, target))) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
   const html = parseSessionArtifactHtml(payload?.html);
   const sourcePath = parseSessionArtifactSourcePath(payload?.sourcePath);
   if (!target || !html || !sourcePath) {

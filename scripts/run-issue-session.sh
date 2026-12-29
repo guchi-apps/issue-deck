@@ -783,6 +783,20 @@ if [[ -n "$DEEPSEEK_MODEL" ]]; then
   echo "#$ISSUE_NUMBER: DeepSeek（$DEEPSEEK_MODEL）で起動します。個人設定・メモリ・MCP・共有知識は読み込みません。"
 fi
 
+# 成果物登録用の短期の値を受け取る（#6617）。失敗したら空文字。鍵は標準出力へ出さない。
+fetch_artifact_token() {
+  local app_base_url dispatch_secret
+  app_base_url="$(dispatch_env_value APP_BASE_URL)"
+  dispatch_secret="$(dispatch_env_value DISPATCH_SECRET)"
+  [[ -n "$app_base_url" && -n "$dispatch_secret" && -n "$REPO_SLUG" ]] || return 0
+  curl -fsS --max-time 10 \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $dispatch_secret" \
+    -d "{\"repository\":\"$REPO_SLUG\",\"issue\":$ISSUE_NUMBER}" \
+    "${app_base_url%/}/api/dispatch/sessions/artifact-token" 2>/dev/null |
+    python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""), end="")' 2>/dev/null || true
+}
+
 # Codexが見た目案をIssueDeck配下へ登録するための接続情報（#2597）。**共有シークレットは
 # プロンプト本文・Issueコメント・標準出力へ書かない。** 子プロセスの環境変数としてだけ渡し、
 # `scripts/lib/issue-artifact.sh`（旧名`codex-artifact.sh`）が登録時にAuthorizationヘッダーへ設定する。
@@ -793,7 +807,9 @@ if [[ "$AGENT_KIND" == "codex" ]]; then
     ISSUE_DECK_ARTIFACT_API_URL="${ISSUE_DECK_ARTIFACT_API_URL%/}/api/dispatch/sessions/artifact"
   fi
   export ISSUE_DECK_ARTIFACT_API_URL
-  export ISSUE_DECK_ARTIFACT_SECRET="$(dispatch_env_value DISPATCH_SECRET)"
+  # 渡すのは、このIssueの成果物登録だけに使える短期の値（#6617）。受け取れなければ何も渡さず、
+  # `issue-artifact.sh`が登録時にdispatch.envから読む（Claude Codeと同じ経路）。
+  export ISSUE_DECK_ARTIFACT_SECRET="$(fetch_artifact_token)"
   export ISSUE_DECK_REPO_SLUG="$REPO_SLUG"
   export ISSUE_DECK_ISSUE_NUMBER="$ISSUE_NUMBER"
   export ISSUE_DECK_HOST_NAME="$(dispatch_host_name)"

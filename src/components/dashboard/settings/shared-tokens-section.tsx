@@ -24,6 +24,7 @@ import {
   SharedTokenVerdictBadge,
   sharedTokenEvidence,
 } from "@/components/dashboard/settings/shared-token-usage";
+import { SharedTokenClientsPanel } from "@/components/dashboard/settings/shared-token-clients-panel";
 import { useSharedTokenMutations } from "@/hooks/use-shared-tokens";
 import { formatDateTimeFull } from "@/lib/format-date-time";
 import {
@@ -325,6 +326,8 @@ export function SharedTokensSection({
               </div>
             </div>
 
+            <SharedTokenClientsPanel tokens={tokens} />
+
             {(created || (mutationError && !deleteTarget && !editing)) && (
               <div className="flex flex-col gap-1.5 border-b px-4 py-3 md:px-5">
                 {mutationError && !deleteTarget && !editing && <p className="text-sm text-destructive">{mutationError}</p>}
@@ -549,7 +552,7 @@ export function SharedTokensSection({
                 </ul>
               )}
               <p className="py-3 text-xs text-muted-foreground">
-                想定される利用元を設定したトークンは、それ以外の利用元が取得するとプッシュ通知で知らせます（同じ組は24時間に1回）。利用元は自己申告のため、取得を止める仕組みではありません。
+                想定される利用元を設定したトークンは、それ以外の利用元が取得するとプッシュ通知で知らせます（同じ組は24時間に1回）。共通の鍵では利用元は自己申告のため、取得を止める仕組みではありません（利用元ごとの鍵は登録した名前だけを許します）。
               </p>
             </div>
           </div>

@@ -1,18 +1,27 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 
-import { authorizeSharedTokenApi, authorizeProtectedSharedTokenWrite } from "@/lib/shared-token-auth";
+import { authorizeProtectedSharedTokenWrite } from "@/lib/shared-token-auth";
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secret-cipher";
 import { db } from "@/lib/db";
 import { isUniqueConstraintError } from "@/lib/prisma-error";
 import { notifyUnexpectedSharedTokenConsumer } from "@/lib/shared-token-consumer-alert";
 import { generateSharedTokenValue } from "@/lib/shared-token-generate";
-import { canWriteSharedToken, parseSharedTokenConsumer, parseSharedTokenInput } from "@/lib/shared-tokens";
+import {
+  authenticateSharedTokenCaller,
+  callerCanAccess,
+  type SharedTokenCaller,
+} from "@/lib/shared-token-clients";
+import { canWriteSharedToken, parseSharedTokenInput } from "@/lib/shared-tokens";
 
-function authorize(request: NextRequest): NextResponse | null {
-  const result = authorizeSharedTokenApi(request.headers.get("authorization"));
-  if (result === "ok") return null;
-  return NextResponse.json({ error: result }, { status: result === "not_configured" ? 503 : 401 });
+async function authenticate(request: NextRequest): Promise<SharedTokenCaller | NextResponse> {
+  const result = await authenticateSharedTokenCaller(
+    request.headers.get("authorization"),
+    request.headers.get("x-shared-token-consumer"),
+  );
+  return result.ok ? result.caller : NextResponse.json({ error: result.error }, { status: result.status });
 }
+
+const forbiddenName = () => NextResponse.json({ error: "forbidden_name" }, { status: 403 });
 
 function authorizeWrite(request: NextRequest, name: string): NextResponse | null {
   if (name !== "ISSUE_DECK_ACCESS_APP_TOKEN") return null;
@@ -24,21 +33,20 @@ function authorizeWrite(request: NextRequest, name: string): NextResponse | null
   );
 }
 
-function getConsumer(request: NextRequest): string | null {
-  return parseSharedTokenConsumer(request.headers.get("x-shared-token-consumer"));
-}
-
 export async function GET(request: NextRequest) {
-  const authError = authorize(request);
-  if (authError) return authError;
-  const consumer = getConsumer(request);
+  const caller = await authenticate(request);
+  if (caller instanceof NextResponse) return caller;
+  const { consumer } = caller;
+  const viaClientKey = caller.kind === "client";
   const name = request.nextUrl.searchParams.get("name")?.trim();
-  if (!consumer || !name) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  if (!name) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  // 許可外の名前は、登録の有無を返さないようDBを引く前に断る
+  if (!callerCanAccess(caller, "read", name)) return forbiddenName();
 
   const row = await db.sharedToken.findUnique({ where: { name } });
   if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-  await db.sharedTokenUsage.create({ data: { sharedTokenId: row.id, consumer, action: "read" } });
+  await db.sharedTokenUsage.create({ data: { sharedTokenId: row.id, consumer, action: "read", viaClientKey } });
   // 想定外の利用元ならPushで知らせる（#4998）。応答を遅らせず、失敗しても取得は成功させる
   after(() =>
     notifyUnexpectedSharedTokenConsumer(row, consumer).catch((error: unknown) =>
@@ -49,13 +57,13 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const authError = authorize(request);
-  if (authError) return authError;
-  const consumer = getConsumer(request);
-  if (!consumer) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  const caller = await authenticate(request);
+  if (caller instanceof NextResponse) return caller;
+  const { consumer } = caller;
+  const viaClientKey = caller.kind === "client";
   const input = parseSharedTokenInput(await request.json().catch(() => null));
   if (!input) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
-  if (!canWriteSharedToken(input.name, consumer)) return NextResponse.json({ error: "forbidden_name" }, { status: 403 });
+  if (!callerCanAccess(caller, "write", input.name) || !canWriteSharedToken(input.name, consumer)) return forbiddenName();
   const writeError = authorizeWrite(request, input.name);
   if (writeError) return writeError;
 
@@ -70,7 +78,7 @@ export async function POST(request: NextRequest) {
         encryptedValue: encryptSecret(value),
         description: input.description,
         sourceReference: input.sourceReference,
-        usages: { create: { consumer, action: "create" } },
+        usages: { create: { consumer, action: "create", viaClientKey } },
       },
     });
     return NextResponse.json(
@@ -88,14 +96,14 @@ export async function POST(request: NextRequest) {
 // 既存の値を名前で上書きする（無ければ作る）。再発行で旧トークンが即失効するアプリ向け。
 // 説明・移行元は指定があるときだけ更新し、省略時は既存の値を保つ。
 export async function PUT(request: NextRequest) {
-  const authError = authorize(request);
-  if (authError) return authError;
-  const consumer = getConsumer(request);
-  if (!consumer) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  const caller = await authenticate(request);
+  if (caller instanceof NextResponse) return caller;
+  const { consumer } = caller;
+  const viaClientKey = caller.kind === "client";
   const input = parseSharedTokenInput(await request.json().catch(() => null));
   // 上書きは外部で決まった新しい値を差し替える経路なので、値の省略（自動生成）は受け付けない
   if (!input || input.value === null) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
-  if (!canWriteSharedToken(input.name, consumer)) return NextResponse.json({ error: "forbidden_name" }, { status: 403 });
+  if (!callerCanAccess(caller, "write", input.name) || !canWriteSharedToken(input.name, consumer)) return forbiddenName();
   const writeError = authorizeWrite(request, input.name);
   if (writeError) return writeError;
 
@@ -108,7 +116,7 @@ export async function PUT(request: NextRequest) {
         encryptedValue,
         ...(input.description !== null ? { description: input.description } : {}),
         ...(input.sourceReference !== null ? { sourceReference: input.sourceReference } : {}),
-        usages: { create: { consumer, action: "update" } },
+        usages: { create: { consumer, action: "update", viaClientKey } },
       },
     });
     return NextResponse.json({ id: row.id, name: row.name }, { status: 200 });
@@ -121,7 +129,7 @@ export async function PUT(request: NextRequest) {
         encryptedValue,
         description: input.description,
         sourceReference: input.sourceReference,
-        usages: { create: { consumer, action: "create" } },
+        usages: { create: { consumer, action: "create", viaClientKey } },
       },
     });
     return NextResponse.json({ id: row.id, name: row.name }, { status: 201 });
@@ -130,7 +138,7 @@ export async function PUT(request: NextRequest) {
     if (isUniqueConstraintError(error)) {
       const row = await db.sharedToken.update({
         where: { name: input.name },
-        data: { encryptedValue, usages: { create: { consumer, action: "update" } } },
+        data: { encryptedValue, usages: { create: { consumer, action: "update", viaClientKey } } },
       });
       return NextResponse.json({ id: row.id, name: row.name }, { status: 200 });
     }

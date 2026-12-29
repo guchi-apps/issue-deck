@@ -5,6 +5,8 @@ const findUnique = vi.fn();
 const createUsage = vi.fn();
 const create = vi.fn();
 const update = vi.fn();
+const findClient = vi.fn();
+const updateClient = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -17,6 +19,14 @@ vi.mock("@/lib/db", () => ({
       },
       get update() {
         return update;
+      },
+    },
+    sharedTokenClient: {
+      get findUnique() {
+        return findClient;
+      },
+      get update() {
+        return updateClient;
       },
     },
     sharedTokenUsage: {
@@ -42,6 +52,7 @@ vi.mock("@/lib/crypto/secret-cipher", () => ({
 }));
 
 const { GET, POST, PUT } = await import("./route");
+const { hashSharedTokenClientKey } = await import("@/lib/shared-token-clients");
 
 function request(path: string, init: ConstructorParameters<typeof NextRequest>[1] = {}) {
   return new NextRequest(`http://localhost${path}`, init);
@@ -85,7 +96,7 @@ describe("共有トークンAPI", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ name: "TOKEN", value: "value" });
     expect(createUsage).toHaveBeenCalledWith({
-      data: { sharedTokenId: "token-1", consumer: "example-app", action: "read" },
+      data: { sharedTokenId: "token-1", consumer: "example-app", action: "read", viaClientKey: false },
     });
     // 想定外の利用元の判定へは行と利用元だけを渡す（#4998）
     expect(notifyUnexpected).toHaveBeenCalledWith(expect.objectContaining({ id: "token-1", name: "TOKEN" }), "example-app");
@@ -125,7 +136,7 @@ describe("共有トークンAPI", () => {
         encryptedValue: "encrypted:secret-value",
         description: null,
         sourceReference: null,
-        usages: { create: { consumer: "ai-agent", action: "create" } },
+        usages: { create: { consumer: "ai-agent", action: "create", viaClientKey: false } },
       },
     });
   });
@@ -180,7 +191,7 @@ describe("共有トークンAPI", () => {
       where: { id: "token-1" },
       data: {
         encryptedValue: "encrypted:new-value",
-        usages: { create: { consumer: "status-hub", action: "update" } },
+        usages: { create: { consumer: "status-hub", action: "update", viaClientKey: false } },
       },
     });
     expect(create).not.toHaveBeenCalled();
@@ -240,7 +251,7 @@ describe("共有トークンAPI", () => {
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         name: "NEW",
-        usages: { create: { consumer: "status-hub", action: "create" } },
+        usages: { create: { consumer: "status-hub", action: "create", viaClientKey: false } },
       }),
     });
   });
@@ -262,5 +273,76 @@ describe("共有トークンAPI", () => {
     headers["x-shared-token-write-authorization"] = "Bearer write-secret";
     expect((await handler(request("/api/shared-tokens", { method, headers, body }))).status).toBe(201);
     expect(create).toHaveBeenCalled();
+  });
+});
+
+describe("利用元ごとの鍵（#6617）", () => {
+  const key = "stk_example-key";
+  const headers = { authorization: `Bearer ${key}`, "x-shared-token-consumer": "someone-else" };
+  const json = (body: unknown) => ({ headers, method: "POST", body: JSON.stringify(body) });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.SHARED_TOKEN_API_SECRET = "shared-secret";
+    findClient.mockImplementation(async ({ where }: { where: { keyHash: string } }) =>
+      where.keyHash === hashSharedTokenClientKey(key)
+        ? { id: "client-1", consumer: "example-app", readableNames: ["ALLOWED"], writableNames: ["WRITABLE"] }
+        : null,
+    );
+  });
+
+  it("許可した名前は読め、利用元はヘッダーではなく鍵から決まる", async () => {
+    findUnique.mockResolvedValue({ id: "token-1", name: "ALLOWED", encryptedValue: "encrypted:value" });
+    createUsage.mockResolvedValue({});
+
+    const res = await GET(request("/api/shared-tokens?name=ALLOWED", { headers }));
+
+    expect(res.status).toBe(200);
+    expect(createUsage).toHaveBeenCalledWith({
+      data: { sharedTokenId: "token-1", consumer: "example-app", action: "read", viaClientKey: true },
+    });
+  });
+
+  it("許可していない名前は、DBを引かずに403で断る", async () => {
+    const res = await GET(request("/api/shared-tokens?name=OTHER", { headers }));
+
+    expect(res.status).toBe(403);
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it("読み取りだけ許した名前へは書き込めない", async () => {
+    const post = await POST(request("/api/shared-tokens", json({ name: "ALLOWED", value: "v" })));
+    const put = await PUT(request("/api/shared-tokens", { ...json({ name: "ALLOWED", value: "v" }), method: "PUT" }));
+
+    expect([post.status, put.status]).toEqual([403, 403]);
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("書き込みを許した名前は書ける", async () => {
+    create.mockResolvedValue({ id: "token-2", name: "WRITABLE" });
+
+    const res = await POST(request("/api/shared-tokens", json({ name: "WRITABLE", value: "v" })));
+
+    expect(res.status).toBe(201);
+  });
+
+  it("知らない鍵は401で断る", async () => {
+    const res = await GET(
+      request("/api/shared-tokens?name=ALLOWED", { headers: { authorization: "Bearer stk_unknown" } }),
+    );
+
+    expect(res.status).toBe(401);
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it("共通の鍵を外した後も、利用元ごとの鍵は使える", async () => {
+    delete process.env.SHARED_TOKEN_API_SECRET;
+    findUnique.mockResolvedValue({ id: "token-1", name: "ALLOWED", encryptedValue: "encrypted:value" });
+    createUsage.mockResolvedValue({});
+
+    const res = await GET(request("/api/shared-tokens?name=ALLOWED", { headers }));
+
+    expect(res.status).toBe(200);
   });
 });
