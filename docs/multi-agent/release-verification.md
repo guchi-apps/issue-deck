@@ -26,29 +26,22 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
 状態は`not_run / waiting / running / passed / failed / needs_check / not_applicable`。
 `passed`でも`unverifiedScope`（確認できなかった範囲）が空でなければ`needs_check`として扱い、通常の準備完了にしない。
 
-## マージ判定（`src/lib/release-merge-gate.ts`）
+## 合否の判定（`src/lib/release-merge-gate.ts`）
 
-画面とマージAPIが同じ純関数を使う。結果は`ready`／`needs_confirmation`／`blocked`／`not_enforced`。
+公開フローの`advance`（`src/lib/publish-flow/advance.ts`）が、固定したbase/headの記録を`evaluateReleaseMergeGate`へ
+`enforced: true`で渡し、区分ごとの表示状態（`views`）を次の1手の判定（`decide.ts`）に使う。`blocked`（失敗・未実施・実行中・古い結果）は先へ進めず、
+`needs_confirmation`は利用者の確認を挟む。GitHub画面で直接マージされた場合はこの判定を通らないので、必要なら必須チェックで補う。
 
-- **`POST /api/issues/pull-request-merge`のゲートは、base=main・head=`release-main/v*`のPRにだけ掛ける。** develop向けPR・知見昇格PR等は従来どおり。
-  マージ直前にGitHubからbase/headを取り直して記録のSHAと突き合わせ、`mergePullRequest`へexpectedHeadShaを渡す
-- `blocked`（失敗・未実施・実行中・古い結果）は確認済みにできない。`needs_confirmation`だけが`acknowledgeVerification: true`で通れる（サーバーログに残す）
-- **判定の完了待ち（#4354）。** 統合検証・全体レビューが`waiting`／`running`のあいだは、**`enforced`に関わらず**マージAPIが409（`release_verification_pending`）で止める。
-  結果（失敗・要確認・古い結果）では止めず、記録が無い（依頼されていない）ものも待たない。報告が来ず待ちのまま止まった場合は`acknowledgeVerification: true`で上書きできる（サーバーログに残す）。判断は`evaluateReleaseVerificationWait`
-- **AIのLGTMだけで自動マージはしない。** 最終承認は従来どおり人
-- 結果による強制は`src/lib/release-verification-config.ts`のリポジトリ別`enforced`で切り替える（上の完了待ちは対象外）。**検証の実行経路が配布されるまで`false`**（未配布を導入済みと扱わない）
+`release-main/v*`・`release-rc/*`の旧方式のリリースPRは、`POST /api/issues/pull-request-merge`が409（`legacy_release_pr`）で拒む。
 
-### ゲートが及ばない経路
+## 依頼の入口
 
-- GitHub画面での直接マージ: このAPIを通らないので止められない。**必須チェックの設定で補う**（配布の手作業Issueで追跡し、未設定のリポジトリは「未導入」と明示する）
-
-## API（`POST /api/dispatch/release-verify`）
-
-認証は`POST /api/progress`と同じ共有シークレット。**結果の書き込み口は無い**（#6017。全リポジトリが読めるシークレットで合格を書けてしまうため、`report`は404。結果は`/api/dispatch/report`だけが、ジョブIDと担当ホストの照合つきで記録する）。`action`は`request`（行を作り、統合検証のジョブも積む。#4237。全体レビューは統合検証の完了後に開始し、検証中は応答の`aiReview`が`deferred`になる。#4763）・`status`（現在のSHAでのゲート判定）。
+依頼は公開の点検（`advance`）がサーバー内で行う。以前の`POST /api/dispatch/release-verify`は削除した。
+**外から結果を書き込む口は無い**（#6017）。結果は`/api/dispatch/report`だけが、ジョブIDと担当ホストの照合つきで記録する。
 
 ## 統合検証の実行（#4237・PR2）
 
-- `request`を受けると`requestReleaseVerifyJob`（`src/lib/dispatch/release-verify-jobs.ts`）が`DispatchJob`（`RELEASE_VERIFY`）を積む。
+- 依頼を受けると`requestReleaseVerifyJob`（`src/lib/dispatch/release-verify-jobs.ts`）が`DispatchJob`（`RELEASE_VERIFY`）を積む。
   `activeKey`は`release_verify:owner/repo#PR@base:head:integration`。PR番号・base/head SHAは`PR_REVIEW`と同じ専用列で、`issueNumber`はPR番号の埋め草。
   対象が変わると古い待機中ジョブは取り消し、旧SHAの結果は`viewReleaseVerifications`が「対象変更による無効」にする
 - **実行内容はサーバー設定が正。** `release-verification-config.ts`の`integrationCommands`（と`macBuildCheck`）をジョブ表示の`releaseVerify`としてpollerへ渡す。
@@ -298,7 +291,7 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
   - 同じ対象の統合検証ジョブが動いている（`QUEUED`・`CLAIMED`・`RUNNING`）
   - 統合検証の記録は`waiting`だがジョブがまだ無く、依頼から猶予（10分）以内（依頼の直後。過ぎたら積めなかったとみなす）
   - 開始する例: 統合検証の記録が終わった（`passed`・`failed`・`needs_check`。失敗でも開始し、その結果をレビューに評価させる）／記録が無い（未依頼）／`not_applicable`／ジョブが報告なしで終わった（期限切れ・取り消し）／積めなかった（ホスト無し・設定不足は`failed`が記録される）
-- **待つ間は、全体レビューの記録を`waiting`のまま`findings.awaitingIntegration`（`since`）の印を付ける。** マージの完了待ち（`evaluateReleaseVerificationWait`・#4354）は`waiting`の全体レビューを待ちとして返す
+- **待つ間は、全体レビューの記録を`waiting`のまま`findings.awaitingIntegration`（`since`）の印を付ける。** 公開の点検は`waiting`の全体レビューを待ちとして扱う
 - **開始の契機は2つ。** 統合検証の完了報告（`/api/dispatch/report`の`RELEASE_VERIFY`。#4664の再評価判定より先に呼ぶ）と、pollerの`claim`ごとの巡回（`sweepDeferredReleaseReviews`。1分に1回まで・直近3日・50件まで。報告の反映失敗・再起動・猶予切れを拾う）。**50件に数えるのは印付きでcurrentな対象だけ**で、印の無い待機中の記録（候補の更新で取り残された古いSHAの記録など）と古い対象はページを読み進めて読み飛ばす（1回に読むのは2,000件まで。#4775。以前は待機中の記録を新しい順に50件取ってから絞っていたため、それらで50件が埋まると待っている対象を拾えない回があった。印はJSONの中身なのでクエリ側では絞らず、current判定もクエリでは書けないため）。印の無い記録・結果の出た記録には触れず、古い対象（`isCurrentReleaseReviewTarget`。#4664と共用）は開始しない——積むと同じPRの新しい対象の待機中ジョブを取り消してしまうため
 - **ホストは統合検証を実行したホスト（そのジョブの`targetHost`）を優先する**（`requestReleaseReviewJob`の`preferredHost`）。「実行した」とみなすのはホストがジョブを取得した（`claimedAt`がある）ものだけで、ジョブの状態では判定しない——`TIMEOUT`は`QUEUED`のまま期限切れになり一度も動いていないジョブも含み、そのホストに証跡は無いため（#4775）。不適格（オフライン・未対応・Codex未対応）なら既定の選び方（DeskMini優先、次いで名前順。統合検証と同じ`sortDispatchHosts`・#5657）へフォールバックし、それも無ければ従来どおり`ai_review`へ失敗（`no_host`）を記録する。#4664の再評価が使う`requiredHost`（不適格なら積まない）とは別の指定
 - **#4664の自動再評価は残す。** 通常経路ではレビューのジョブ開始が統合検証の完了より後になるので、`decideReviewReevaluation`は`used_latest_evidence`を返して発火しない。統合検証をやり直した（新しい完了が来た）・旧サーバーで並列に積まれた対象のときだけ働く
@@ -339,7 +332,7 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
 - **レビューの実行時の事実は、結果の報告時にサーバーが記録する**（`applyReleaseReviewReport`が、ジョブを取得したホストの`checkoutStartedCommit`を`findings.hostFacts`へ）。チェックアウトの現在のHEADは含めない（ランナーの`runner_host_fingerprint`と同じ）。記録の無い旧結果は「事実が違う」として1回だけ照合し直す（既に更新済みでも旧結果が残る場合の再照合経路）。
 - **契機はpollerの`claim`ごとの巡回だけ**（`sweepReleaseReviewReevaluation`に相乗り。1分に1回まで・直近14日・20件まで）。**DBだけで「実行時・前回の印と違うホストの事実がある」対象を先に絞り**、その対象にだけ稼働情報（issue-deck自身の候補はGitHubのcompare）を読む。同じ対象・同じ事実の照合は10分に1回まで。heartbeatの反復や「最新」表示では起動時コミットが変わらないので積まない。ホストの申告（`/api/dispatch/hosts`）では判定しない——申告の頻度でGitHub APIを呼ぶことになるため。
 - **重複・無限ループを止めるのは**、ジョブの`activeKey`・印`opsReevaluation`（同じ事実で1回）・結果に記録される`hostFacts`（再評価後の結果は同じ事実なので再び積まない）。自動の再評価は他方の契機の印を残す（`rerunReleaseReviewJob`）。人の再実行は従来どおり印を持ち越さない。
-- **候補の取消・公開済み・SHAの変更後は積まない**（`isCurrentReleaseReviewTarget`。#4664と共用）。積めなければ`ai_review`へ失敗を記録しない（`recordNoHost: false`）。
+- **同じPRに、より新しく依頼された別のSHAの記録がある古い対象は積まない**（`isCurrentReleaseReviewTarget`。#4664と共用）。積めなければ`ai_review`へ失敗を記録しない（`recordNoHost: false`）。
 - **報告なしで終わったときは**、#4664と同じ`fail_stalled`で`failed`へ戻し、手動の再実行へ戻す（`decideReviewReevaluation`が両方の印を見る）。
 - **更新の事実だけで合格・公開・修正Issueの作成はしない。** 結果はレビューが出し直す。
 

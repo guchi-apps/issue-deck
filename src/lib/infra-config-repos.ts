@@ -28,9 +28,8 @@ import {
  * PRをマージしても実機は元のままなのに「対応済み」に見える。Git管理外の領域は、従来どおり
  * 手作業のまま残すのが正しい。
  *
- * **実機へ出るまでにマージは2回ある。** 切り出したIssueのブランチが向くのは`develop`で、
- * `deploy.yml`が起動するのは`main`へのpush。`develop`→`main`のリリースPRのマージは
- * 自動マージ不可カテゴリ（CLAUDE.md）にあたるため人が行う。案内と本文はこの2段で書く。
+ * **どちらのリポジトリも`develop`を持たないmain単線運用**（guchi-apps/vps#229・guchi-apps/subpc#86）。
+ * 切り出したIssueの`issue-<番号>`→`main`のPRを人がマージすると`deploy.yml`が走る。
  */
 
 export type InfraConfigDevice = "vps" | "subpc";
@@ -71,9 +70,9 @@ const VPS_REPO: InfraConfigRepo = {
   device: "vps",
   deviceLabel: "VPS",
   repositoryFullName: "guchi-apps/vps",
-  baseBranch: "develop",
+  baseBranch: "main",
   applyNote:
-    "`develop`へマージしたうえで、`develop`→`main`のリリースPRを人がマージすると、`.github/workflows/deploy.yml`がVPSへ同期し`scripts/apply.sh`が実機へ反映する",
+    "`main`向けのPRを人がマージすると、`.github/workflows/deploy.yml`がVPSへ同期し`scripts/apply.sh`が実機へ反映する",
   entries: [
     {
       livePath: "/etc/apache2/sites-available/",
@@ -137,9 +136,9 @@ const SUBPC_REPO: InfraConfigRepo = {
   device: "subpc",
   deviceLabel: "DeskMini",
   repositoryFullName: "guchi-apps/subpc",
-  baseBranch: "develop",
+  baseBranch: "main",
   applyNote:
-    "`develop`へマージしたうえで、`develop`→`main`のリリースPRを人がマージすると、`.github/workflows/deploy.yml`がDeskMini上のself-hostedランナーで`scripts/setup-apply.sh`を実行し実機へ反映する",
+    "`main`向けのPRを人がマージすると、`.github/workflows/deploy.yml`がDeskMini上のself-hostedランナーで`scripts/setup-apply.sh`を実行し実機へ反映する",
   entries: [
     {
       livePath: "/etc/default/grub",
@@ -392,7 +391,7 @@ export function buildInfraConfigIssueDraft(params: {
     "",
     `- [ ] \`${target.entry.repoPath}\` を、下記の手順が意図している内容へ更新する`,
     `- [ ] \`${target.repo.baseBranch}\` 宛のPull Requestを作成する`,
-    "- [ ] マージ後、`develop`→`main`のリリースPRを作成する（実機へ出るのはこのマージ。人が行う）",
+    "- [ ] PRを人がマージする（実機へ出るのはこのマージ）",
     "",
     "## 元の手作業の手順",
     "",

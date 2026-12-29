@@ -251,7 +251,7 @@ IssueのActions実装は#4680で廃止した。現行の入口・残すワーク
 
 - 対応表の正は[`src/lib/infra-config-repos.ts`](src/lib/infra-config-repos.ts)。画面の手作業パネルも同じ判定で「リポジトリ経由で反映できます」を出す。載せるのは`deploy.yml`の`paths`に入っている受け口だけで、vpsの`mysql/`のような記録用ディレクトリは従来どおり手作業
 - 該当する変更は**対象リポジトリへIssueを起票**して切り出し、起点Issueのサブissueとして紐付ける。**そのリポジトリでの実装（ファイルの変更・PR作成）は起票したセッションで行わない**（担当Issue以外の実装にあたる）
-- **実機へ出るまでのマージは2回**（Issueブランチ→`develop`、`develop`→`main`のリリースPR。2段目は自動マージ不可カテゴリで人が行う）。手作業Issueには実機のコマンドではなく「切り出したPRのマージ→リリースPRのマージ→`deploy.yml`の成功確認」を書き、`## 前提条件`へ`guchi-apps/vps#<番号>`と書いて順序を残す
+- **どちらも`develop`を持たないmain単線運用**で、切り出したPR（`issue-<番号>`→`main`）を人がマージすると実機へ出る。手作業Issueには実機のコマンドではなく「切り出したPRのマージ→`deploy.yml`の成功確認」を書き、`## 前提条件`へ`guchi-apps/vps#<番号>`と書いて順序を残す
 
 詳細（対応表・切り出しの流れ・画面の導線）は[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「実機の設定ファイル変更は、管理リポジトリのIssueへ切り出す」を参照。
 
@@ -316,7 +316,7 @@ Issueコメントとして投稿し、「なぜエージェントが実行でき
 
 **`.github/workflows/**`を変更するPRは、レビュー自体が行われない。** claude-code-actionの検証機構により、そのPRでは自動レビューがClaudeを実行しないまま`success`で終わる。以前はそのまま`relaxed`でdevelopへ入っていたが、#4144で`workflow-change-policy`（`confirm`＝既定／`allow`）を足し、**Claudeが走っていないワークフロー変更PRは`00.check-user`＋`01.check-merge`で人へ回す**ようにした（`merge-policy`とは独立。止めたくないリポジトリは`allow`）。#4149からは**代わりにサブPCのCodexレビューを依頼し、判定が出るまで自動マージを保留する**。`lgtm`なら止めず、依頼できない（配布先からIssueDeckへ届かない・サブPCが無い）・判定が得られないときは従来どおり`01.check-merge`で人へ回す（[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「ワークフローファイルを変更するPRではclaude-reviewが必ずスキップされる」）。
 
-**「GitHub Actionsやデプロイ設定」の唯一の例外は、issue-deckの画面から他リポジトリへ配る共有ワークフローの参照タグ更新PR**（`.github/scripts/propagate-workflow-tag.sh`が作るもの。#1602）。差分が`@workflows/vN`と`prompts-ref`の置換だけの機械的なPRで、配るタグ自体はissue-deck側で確認を通してから切っているため、配布先で見ても判断材料が増えない（14リポジトリぶんのPRを開いてマージするだけの作業になっていた）。**例外はこの配布PRに限られ、issue-deck自身のPRには一切適用しない。** 自動マージは画面のチェックボックスで外せる。
+**「GitHub Actionsやデプロイ設定」の唯一の例外は、issue-deckの画面から他リポジトリへ配る共有ワークフローの参照タグ更新PR**（`.github/scripts/propagate-workflow-tag.sh`が作るもの。#1602）。差分が`@workflows/vN`と`prompts-ref`の置換と、廃止した旧リリースcaller（`release-develop-to-main.yml`）の削除（#6551）だけの機械的なPRで、配るタグ自体はissue-deck側で確認を通してから切っているため、配布先で見ても判断材料が増えない（14リポジトリぶんのPRを開いてマージするだけの作業になっていた）。**例外はこの配布PRに限られ、issue-deck自身のPRには一切適用しない。** 自動マージは画面のチェックボックスで外せる。
 
 **`develop`→`main`は人がマージする原則の限定例外は、ユーザーが開始した公開のmain向けPR1本だけ**（#5713。以前あった本番復旧系列・リリース完了系列の例外は#6536で廃止した）。系列の外のリリースPR・人が作った復旧PRには及ばない。
 

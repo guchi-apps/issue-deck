@@ -11,13 +11,13 @@
 | 一時的な失敗（ネットワーク・GitHub側の障害） | `deploy-retry`が1回だけ自動で再実行する（[auto-repair.md](multi-agent/auto-repair.md)「本番デプロイの一時的な失敗の再実行」）。再実行で直れば何もしない |
 | 再実行でも直らない | 公開画面の「自動で直して公開」（修正だけの公開。[release.md](multi-agent/release.md)「本番復旧」）。自動で直せなければ修正IssueをdevelopへマージしてからPR内容を公開する |
 
-修正Issueの本文には**ログからの判別**（下の種類のどれか。機械判定の手掛かり）を書く。判別の正は`src/lib/deploy-failure-kind.ts`。
+修正Issueには、下の手掛かりから判別した種類を書く。
 
 ## 2. 種類の切り分け
 
 `deploy`ジョブのログ（Actionsの失敗した実行）を上から順に照らし、最初に当たったものを種類とする。
 
-| 種類 | ログの手掛かり | 区分（修正Issueで報告するマーカー） |
+| 種類 | ログの手掛かり | 区分 |
 |---|---|---|
 | A. 失敗記録が残っている | `Error: P3009`（`migrate found failed migrations`） | `migration` / `migration_unsafe` |
 | B. マイグレーションのSQLエラー | `Error: P3018`（`A migration failed to apply`）、`Database error code: …` | `migration` / `migration_unsafe` |

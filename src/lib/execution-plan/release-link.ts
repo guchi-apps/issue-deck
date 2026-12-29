@@ -4,7 +4,7 @@ import { formatRef, refKey, type PlanChild, type PlanIssueRef, type PlanSnapshot
 /**
  * 作業Issueの依存条件とリリースの接続（#4523）。副作用を持たない純関数だけを置く。
  *
- * **新しいリリース機構は作らない。** 既存の候補（`ReleaseCandidate.frozenPrs`）・マージ関門
+ * **新しいリリース機構は作らない。** 公開のマージ関門
  * （`evaluateReleaseMergeGate`）へ、実行計画の`timing`（pre-release / post-release / independent）から
  * 導いた「公開前に終わっていない前提」を渡すだけにする。
  *

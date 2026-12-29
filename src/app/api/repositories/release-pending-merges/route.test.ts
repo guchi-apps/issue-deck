@@ -102,8 +102,7 @@ const RELEASE_PR = {
   number: 12,
   html_url: "https://github.com/owner/repo-a/pull/12",
   title: "release",
-  // リリースPRのheadは固定ブランチ`release-main/vX.Y.Z`（#2117）
-  head: { ref: "release-main/v1.2.3" },
+  head: { ref: "develop" },
 };
 const BUMP_PR = {
   number: 34,
@@ -159,8 +158,18 @@ describe("GET /api/repositories/release-pending-merges", () => {
         },
       },
     ]);
-    // CI状態はリリースPRのheadブランチ（凍結ブランチ）に対して問い合わせる。
-    expect(fetchRefCheckState).toHaveBeenCalledWith("owner", "repo-a", "release-main/v1.2.3", "token");
+    // CI状態はリリースPRのheadブランチに対して問い合わせる。
+    expect(fetchRefCheckState).toHaveBeenCalledWith("owner", "repo-a", "develop", "token");
+  });
+
+  it("マージAPIが拒む旧方式のリリースPRはマージ待ちに数えない", async () => {
+    fetchOpenPullRequestsForBase.mockImplementation(
+      openPullRequestsFor({ repo: "repo-a", base: "main", pullRequest: { ...RELEASE_PR, head: { ref: "release-main/v1.2.3" } } }),
+    );
+
+    const json = await (await GET()).json();
+
+    expect(json.releaseStatuses).toEqual([]);
   });
 
   it("リリースPRのCIが失敗していても一覧から外さず、ciStateにfailureを返す（#1059）", async () => {

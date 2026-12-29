@@ -170,8 +170,8 @@ export function isClosedLane(lane: BranchFlowLane): boolean {
  * 凍結してmainへ出す（#2117）ため、バンプPRを`develop`へマージしたときにできる
  * **マージコミットだけがdevelop側に残る**。中身の差分は0ファイルなのに`aheadBy`は1になり、
  * リリース直後のリポジトリがすべて「未リリース 1コミット」に見えていた。表示だけの問題では
- * なく、`canTriggerRelease`が`aheadBy > 0`で決まるため、**出すものが無くても
- * 「リリースする」が押せて中身ゼロのリリースが1本走る**状態だった。
+ * なく、当時の「リリースする」は`aheadBy > 0`で押せたため、**出すものが無くても
+ * 中身ゼロのリリースが1本走る**状態だった。
  *
  * `main`と`develop`のtreeが一致するときは0を返す。**中身が同じなら出すものは無い**、
  * という判定なので、バンプのマージコミット以外の「差分ゼロで残るコミット」にも同じく効く。
@@ -206,11 +206,10 @@ export function unreleasedCommitCount(comparison: BranchComparison | null | unde
  * （`main`の内容へ`develop`を揃え直すPR）をdevelopへマージすると、そのマージコミットは
  * developにしか無いのにファイルの中身はすべてmainにある、という状態になる。コミットの
  * 到達だけを見る判定（`resolveReleaseState`・`unreleasedHeadRefs`）はこれを「未反映」と
- * 読むため、画面が「次のリリースに1件乗る」と言いながら`canTriggerRelease`はfalseで
- * 「リリースする」を出さない、という食い違いが起きていた（実例: guchi-apps/vps#211）。
+ * 読むため、画面が「次のリリースに1件乗る」と言いながら出すものは無い、という食い違いが起きていた
+ * （実例: guchi-apps/vps#211）。
  *
- * 判定は`unreleasedCommitCount`をそのまま使う。「リリースする」を押させるかどうかと
- * 同じ材料で決まるので、**ボタンとレーンの結論がずれない**（#2316・#2678）。
+ * 判定は`unreleasedCommitCount`をそのまま使うので、**件数の表示とレーンの結論がずれない**（#2316・#2678）。
  *
  * `comparison`が取れていない（ブランチが無い・取得に失敗した）ときはfalse。
  * **何も分かっていない状態を「出すものは無い」と読まない。**
@@ -348,6 +347,8 @@ export function resolveReleaseMergeTarget(
  */
 function isWaitingUserMerge(pullRequest: PullRequestSummary | null): boolean {
   if (pullRequest === null || pullRequest.state !== "open") return false;
+  // 旧方式のリリースPRはマージAPIが拒むので「mainへマージ待ち」にしない（工程が閉じる操作を案内する）
+  if (pullRequest.baseRef === MAIN_BRANCH && isReleaseCandidateHeadRef(pullRequest.headRef)) return false;
   if (isMergeJudgementPending(pullRequest.mergeJudgement)) return false;
   return pullRequest.ciState !== "pending" && pullRequest.ciState !== "failure";
 }

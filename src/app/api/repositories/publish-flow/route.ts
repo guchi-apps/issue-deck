@@ -19,8 +19,8 @@ import { isBumpKind } from "@/lib/semver-bump";
 /**
  * 新方式の公開フロー（#5713）の画面用API。
  *
- * - `GET ?repo=owner/name`: 切り替えの状態と、直近の公開
- * - `POST {repo, action: "enable"|"disable"|"start"|"cancel"|"confirm"|"answer", publicationId?,
+ * - `GET ?repo=owner/name`: 直近の公開
+ * - `POST {repo, action: "start"|"hotfix"|"cancel"|"confirm"|"answer", publicationId?,
  *   questionId?, choice?, text?, bump?}`。`bump`（`major`|`minor`|`patch`）は`start`の版の上げ方（#5715）。`hotfix`は公開の外で起きたデプロイ失敗を、修正だけの公開として直す（#5715。`text`は直し方の指示）
  */
 async function canAccess(userId: string, fullName: string): Promise<boolean> {
