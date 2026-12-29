@@ -3445,7 +3445,7 @@ export function POST(request: NextRequest) {
 - **リリース（本番反映）の完了は、公開フローの「公開が完了しました」のPushで届く**
   （[`lib/publish-flow/push.ts`](../src/lib/publish-flow/push.ts)。通知の種類は「リリース完了」）。
   以前あった`releases/latest`の巡回（Push→Slack→Discordと宛先を替えた）は、Discordをやめた時点で削除した
-  （#6549）。表`ReleasePushNotice`だけがDBに残る。
+  （#6549）。通知の記録の表`ReleasePushNotice`も削除した（#6583）。
 - **用の済んだPush通知は、画面を開いた時点で閉じる**（#2407。
   [`hooks/use-push-notification-cleanup.ts`](../src/hooks/use-push-notification-cleanup.ts)・
   [`lib/notifications/stale-push.ts`](../src/lib/notifications/stale-push.ts)）。`public/sw.js`が

@@ -1,12 +1,10 @@
-import type { ReleaseFixSeries } from "@prisma/client";
-
 import { resolveAiExecutionAgent } from "@/lib/app-settings";
 import { db } from "@/lib/db";
 import { enqueueDispatchJob } from "@/lib/dispatch/jobs";
 
 /** 修正Issueの実装を、既定のエージェント・モデルでこのホストへ積む */
 export async function enqueueFixImplementation(
-  series: Pick<ReleaseFixSeries, "repositoryFullName" | "issueNumber" | "createdByUserId">,
+  series: { repositoryFullName: string; issueNumber: number; createdByUserId: string },
   hostName: string,
 ) {
   const setting = await db.appSetting.findUnique({

@@ -985,6 +985,13 @@ pnpm exec prisma migrate resolve --applied <失敗したマイグレーション
 pnpm exec prisma migrate status                     # "Database schema is up to date!" になる
 ```
 
+### テーブルや列を消すマイグレーションは、一時DBで確かめる（#6583）
+
+共有の開発DBへ当てると、まだ古いコードのままの他worktreeが壊れる。開発DBのユーザーは
+`app_issue_deck`で始まる名前のDBを作れるので、一時DBを作って全マイグレーションを当て、終わったら消す。
+`prisma.config.ts`は`.env.local`で環境変数を上書きしないため、`DATABASE_URL`の差し替えだけで向き先が変わる
+（`prisma migrate status`の`Datasource`の行で向き先を確かめてから当てる）。
+
 ### worktreeでは`prisma migrate dev`が通らない。リセットを受け入れない（#2703）
 
 上と同じ理由（DBの共有）で、**worktreeで`prisma migrate dev`を叩くとほぼ必ず

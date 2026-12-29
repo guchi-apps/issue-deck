@@ -169,15 +169,6 @@ async function loadReleasedVersions(repositoryFullNames: string[]): Promise<Map<
     for (const row of rows) {
       if (row.version !== null && !byRepository.has(row.repositoryFullName)) byRepository.set(row.repositoryFullName, row.version);
     }
-    // 旧方式（#6536で廃止）で公開した版。公開の記録が無いリポジトリだけ補う
-    const legacy = await db.releaseVersionReservation.findMany({
-      where: { repositoryFullName: { in: repositoryFullNames }, status: "consumed", consumedAt: { not: null } },
-      orderBy: { consumedAt: "desc" },
-      select: { repositoryFullName: true, version: true },
-    });
-    for (const row of legacy) {
-      if (!byRepository.has(row.repositoryFullName)) byRepository.set(row.repositoryFullName, row.version);
-    }
   } catch (error) {
     console.error("[GET /api/branch-flow] released version lookup failed", error);
   }
@@ -202,25 +193,6 @@ async function loadReleasedVersionsByPr(
       if (row.pullRequestNumber === null || row.version === null) continue;
       const table = byRepository.get(row.repositoryFullName) ?? {};
       table[row.pullRequestNumber] = row.version;
-      byRepository.set(row.repositoryFullName, table);
-    }
-    // 旧方式の公開は、適用済みの公開準備（PR番号）と使い切った予約版の一致で引く。公開の記録があれば上書きしない
-    const [consumed, finalizations] = await Promise.all([
-      db.releaseVersionReservation.findMany({
-        where: { repositoryFullName: { in: repositoryFullNames }, status: "consumed" },
-        select: { repositoryFullName: true, version: true },
-      }),
-      db.releaseCandidateFinalization.findMany({
-        where: { repositoryFullName: { in: repositoryFullNames }, status: "applied", reservedVersion: { not: null } },
-        orderBy: { createdAt: "asc" },
-        select: { repositoryFullName: true, prNumber: true, reservedVersion: true },
-      }),
-    ]);
-    const consumedKeys = new Set(consumed.map((row) => `${row.repositoryFullName}\u0000${row.version}`));
-    for (const row of finalizations) {
-      if (row.reservedVersion === null || !consumedKeys.has(`${row.repositoryFullName}\u0000${row.reservedVersion}`)) continue;
-      const table = byRepository.get(row.repositoryFullName) ?? {};
-      table[row.prNumber] ??= row.reservedVersion;
       byRepository.set(row.repositoryFullName, table);
     }
   } catch (error) {
