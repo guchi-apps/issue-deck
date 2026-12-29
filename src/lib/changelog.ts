@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.166.3",
+    date: "2026-12-29",
+    changes: [
+      "自動レビューや修正の仕組みで見つかった不備を直しました。Codexの判定コメントを、リポジトリへの書き込み権限を持つ投稿者のものとして正しく扱えるようになり、レビュー指摘の引き継ぎも安定しました。",
+    ],
+  },
+  {
     version: "8.166.2",
     date: "2026-12-29",
     changes: [
