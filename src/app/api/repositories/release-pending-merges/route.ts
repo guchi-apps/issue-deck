@@ -21,6 +21,7 @@ import {
   type ReleaseStatusSummaryInput,
 } from "@/lib/github/release-button-status";
 import { releaseWorkflowExists } from "@/lib/github/release-workflow-cache";
+import { isReleaseCandidateHeadRef } from "@/lib/release-branch";
 import { isMergeJudgementPending, isReleaseHeadRef } from "@/lib/pull-request-list";
 
 export type ReleasePendingMerge = {
@@ -112,7 +113,9 @@ async function handleGET() {
 
         // mainへのマージ待ち（develop→mainのPRがオープン中）を最優先で検出する。
         // headは`release-main/vX.Y.Z`（#2117）。参照タグが古いリポジトリではまだ`develop`。
-        const releasePr = mainBasePullRequests.find((pr) => isReleaseHeadRef(pr.head.ref)) ?? null;
+        // 旧方式のリリースPRはマージAPIが拒むので、マージ待ちに数えない
+        const releasePr =
+          mainBasePullRequests.find((pr) => isReleaseHeadRef(pr.head.ref) && !isReleaseCandidateHeadRef(pr.head.ref)) ?? null;
         const bumpPr =
           developBasePullRequests.find((pr) => pr.head.ref.startsWith("release/v")) ?? null;
 

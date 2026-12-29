@@ -12,8 +12,6 @@ export type AutoRepairStopReason =
   | "pull_request_closed"
   | "dispatch_failed"
   | "timed_out"
-  /** リリース候補の修正PRはコンフリクトを自動解消しないため、ほかに直すものが無ければ人へ渡す（#5875） */
-  /** 本番復旧系列（#3998）の停止に巻き込んで止めた */
   | "stopped_by_user";
 
 export type AutoRepairLoopState = {
@@ -22,7 +20,7 @@ export type AutoRepairLoopState = {
   round: number;
   currentKind: RepairKind | null;
   lastFingerprint: string | null;
-  /** この系列の修復回数の上限。省略時は`AUTO_REPAIR_MAX_ROUNDS`（本番復旧系列は残り回数を渡す。#3998） */
+  /** この系列の修復回数の上限。省略時は`AUTO_REPAIR_MAX_ROUNDS` */
   maxRounds?: number;
 };
 

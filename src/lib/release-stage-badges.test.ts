@@ -14,7 +14,6 @@ function pr(overrides: Partial<PullRequestSummary> = {}): NonNullable<Stage> {
     ciState: "success",
     ciChecks: [],
     mergeJudgement: MERGE_JUDGEMENT_UNKNOWN,
-    iosPrecheck: null,
     ...overrides,
   } as NonNullable<Stage>;
 }
@@ -45,31 +44,6 @@ describe("resolveReleaseStageBadges", () => {
       candidatePullRequest: candidate({ ciState: "pending", ciChecks: [] }),
     });
     expect(unknown).toEqual([expect.objectContaining({ label: "リリースのCI未完了", running: false })]);
-  });
-
-  it("iOS事前検証は別系統。headの結果だけを使い、previousは混ぜない", () => {
-    const running = resolveReleaseStageBadges({
-      bumpPullRequest: null,
-      candidatePullRequest: candidate({
-        iosPrecheck: {
-          headSha: "b",
-          head: { phase: "running", description: "iOS検証: ビルド中", sha: "b", updatedAt: null },
-          previous: null,
-        },
-      }),
-    });
-    expect(running).toEqual([expect.objectContaining({ label: "iOS検証中", running: true })]);
-    const stale = resolveReleaseStageBadges({
-      bumpPullRequest: null,
-      candidatePullRequest: candidate({
-        iosPrecheck: {
-          headSha: "b",
-          head: null,
-          previous: { phase: "running", description: null, sha: "a", updatedAt: null },
-        },
-      }),
-    });
-    expect(stale).toEqual([]);
   });
 
   it("成功・失敗・マージ判定が無ければ工程を出さない。閉じたPRも出さない", () => {
