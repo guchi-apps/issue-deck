@@ -40,8 +40,8 @@ import { readVersionFromText } from "@/lib/release-version-files";
  * - 観測は実際のGit履歴（main・developの先端と3点比較・同期PR）だけで行い、DBの記録には依存しない
  * - 同期PRはmainの先端から切った専用ブランチ（`release-sync/main-<SHA>`）をheadにする。競合したときに
  *   mainへpushせず、通常のdevelop向けPRとして解消・CI・レビュー・マージの保護を通せる
- * - 呼び出し元は公開処理（`advanceProduction`）・巡回・候補作成・画面の操作の4つで、どれも同じ判定を使う。
- *   公開処理の段階（完了・取消）に関係なく、巡回が同期済みを確かめるまで追い続ける
+ * - 呼び出し元は公開の処理（`publish-flow/advance.ts`）だけ。公開を通さずmainが進んだ場合（手作業のリリースや
+ *   直接の復旧PR）は、次の公開が`ensureDevelopSync`を呼ぶまで同期PRは作られない
  */
 
 export type Context = { owner: string; repo: string; token: string };

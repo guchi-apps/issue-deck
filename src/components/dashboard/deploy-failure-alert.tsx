@@ -193,8 +193,8 @@ export function DeployFailureAlert({
               {analysisState.status === "loading" ? "ログを読んでいます…" : "原因をAIに聞く"}
             </button>
           )}
-          {openFixIssue && (
-            // 自分で直すときの詳細操作。主要操作の「AIに修正を依頼」は修正Issueを自動で作るため畳んでおく（#3998）
+          {openFixIssue && usesPublishScreen && (
+            // 公開の対象は公開画面の修正が主なので、手で起案する操作は畳む
             <details className="text-xs">
               <summary className="cursor-pointer text-muted-foreground">詳細操作</summary>
               <button
@@ -206,6 +206,16 @@ export function DeployFailureAlert({
                 修正Issueを作成
               </button>
             </details>
+          )}
+          {openFixIssue && !usesPublishScreen && (
+            <button
+              type="button"
+              onClick={createFixIssue}
+              className="inline-flex min-h-11 items-center gap-1 rounded-md border border-primary px-4 text-primary hover:bg-primary/10"
+            >
+              <Wrench className="size-3" aria-hidden="true" />
+              修正Issueを作成
+            </button>
           )}
           {runUrl && (
             // 実行ログはアプリ内に対応する画面が無いので別タブで開く（`DeployStateBadge`と同じ）

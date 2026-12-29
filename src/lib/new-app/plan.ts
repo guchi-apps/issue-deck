@@ -565,7 +565,9 @@ function appearanceSteps(
     steps.push(
       spec.kind === "fastapi"
         ? "- [ ] 更新履歴（changelog）を持たせる（`version.json` + `frontend/changelog.js` + `scripts/bump_version.py`。`release-flow-version.yml`の`bump-command`から呼ぶ）"
-        : `- [ ] 更新履歴（changelog）を持たせる。\`"version"\` lifecycleスクリプトで \`RELEASE_CHANGELOG\`・\`RELEASE_USAGE\` を受け取る（受け取り方はissue-deckの \`docs/cross-repo-setup-guide.md\`）。**\`preversion\` は作らず、スクリプトはNode標準モジュールだけで書く**——共有ワークフローはbumpのために依存をインストールしない`,
+        : spec.kind === "static"
+          ? "- [ ] 更新履歴（changelog）を持たせる（`version.json` の `version` を上げ、更新履歴を追記するスクリプトを作り、`release-flow-version.yml`の`bump-command`から呼ぶ。`RELEASE_CHANGELOG`・`RELEASE_USAGE` を受け取る。受け取り方はissue-deckの `docs/cross-repo-setup-guide.md`）"
+          : `- [ ] 更新履歴（changelog）を持たせる。\`"version"\` lifecycleスクリプトで \`RELEASE_CHANGELOG\`・\`RELEASE_USAGE\` を受け取る（受け取り方はissue-deckの \`docs/cross-repo-setup-guide.md\`）。**\`preversion\` は作らず、スクリプトはNode標準モジュールだけで書く**——共有ワークフローはbumpのために依存をインストールしない`,
     );
   }
 
@@ -836,7 +838,7 @@ ${alreadyThere}
 ## やること
 
 - [ ] アプリの雛形を作る（${profile.label}）${cloudflareTasks}${nextConfigTask}${authTasks}
-- [ ] バージョン管理を \`package.json\` の \`version\` に載せる${packageManagerTask}${buildApprovalTask}
+- [ ] バージョン管理を \`${spec.kind === "fastapi" || spec.kind === "static" ? "version.json" : "package.json"}\` の \`version\` に載せる${packageManagerTask}${buildApprovalTask}
 - [ ] ${cloudflare ? "\`.dev.vars.example\`（ローカル開発の記入例）を作る" : `\`.env.local.example\`（ローカル開発の記入例）を作る${has(".env.example") ? "" : "。あわせて \`.env.example\`（変数名のみ）も作る"}`}${ciTasks}${secretTasks}
 - [ ] \`main\` のBranch protectionを設定する${has("deploy/ecosystem.config.js") || spec.port === null ? "" : `\n- [ ] \`deploy/ecosystem.config.js\` を作る（ポート \`${spec.port}\`）`}${dbTasks}${pwaTasks}${appearance}
 ${multiAgent}

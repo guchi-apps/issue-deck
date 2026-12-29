@@ -165,7 +165,7 @@ async function handleGET() {
           workflowRun: null,
           deployWorkflowRun,
           // develop→mainのPRを優先する上記の方針に合わせ、そちらがオープン中の間は
-          // バンプPRを見ない（`/api/repositories/release`の`phase`とは優先順位が逆になる）。
+          // バンプPRを見ない。
           bumpPullRequest:
             !releasePr && bumpPr
               ? { ciState: bumpCiState, mergeJudgementPending: bumpJudgementPending }

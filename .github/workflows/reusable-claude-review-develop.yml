@@ -1539,6 +1539,19 @@ jobs:
             echo "レビュー指摘の自動修正へは渡しません: ${HANDOFF_BLOCKER}"
           fi
 
+          # 自動マージの予約失敗の印がある間に別の保留が重なると、ラベルは付いたままで`labeled`イベントが
+          # 増えない。後の実行が「予約失敗で付けた確認待ち」と取り違えて外さないよう、後から保留した印を残す。
+          # **ラベルの付与より前に残す**: 付与の後だと、印を書くまでの間に並行実行の「予約失敗で付けた
+          # 確認待ちを外す」が印を見ないままラベルを外せてしまう
+          if [ -n "$ISSUE_NUMBER" ]; then
+            FAILED_MARKS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+              --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-auto-merge-failed pr=")) | .id' || true)"
+            if [ -n "$FAILED_MARKS" ]; then
+              gh issue comment "$ISSUE_NUMBER" --body "PR #${PR_NUMBER} の確認待ちは、自動マージの予約失敗とは別の理由でも必要です。自動では外れません。"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n<!-- issue-deck-merge-hold-after-failure -->' \
+                || echo "::warning::保留の印を投稿できませんでした"
+            fi
+          fi
+
           REASON_LABEL="01.check-merge"
           # Codexレビューが完了できなかった場合は「ユーザーの判断」ではなく「止まっている」ので、
           # 理由ラベルは01.check-blockedにする
@@ -1871,6 +1884,8 @@ jobs:
       #   新しく付けたときだけ残す。先に別の理由で付いていたものには残らない)
       # - 最後に00.check-userを付けたのがgithub-actions[bot]で、印より後に付け直されていない
       # - 理由ラベルが01.check-mergeだけ(後から別の理由で止まると、理由ラベルが替わる)
+      # - 印より後に、このワークフローが別の保留をしていない(ラベルが付いたままの保留は`labeled`が増えないため、
+      #   保留側が`issue-deck-merge-hold-after-failure`の印を残す)
       # - 今のHEADのCIが成功している(wait-for-ciはCIの失敗でも先へ進むため、ここで確かめる)
       #
       # 外せなくても確認待ちが残るだけなので、ジョブは落とさない
@@ -1913,6 +1928,16 @@ jobs:
             echo "自動マージの予約失敗で付いたものと確かめられないため、00.check-userを残します。"
             exit 0
           fi
+          # 時刻と件数は同じ取得結果から算出する(2回に分けて取ると、間に入った印を時刻で検出できない)
+          HELD_LIST="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-merge-hold-after-failure -->")) | .created_at')"
+          HELD_AT="$(printf '%s\n' "$HELD_LIST" | sed '/^$/d' | tail -n 1)"
+          HELD_COUNT="$(printf '%s\n' "$HELD_LIST" | sed '/^$/d' | wc -l)"
+          # created_atは秒単位なので、同じ秒に記録された保留も「後の保留」として扱う(安全側に倒す)
+          if [ -n "$HELD_AT" ] && ! [[ "$HELD_AT" < "$MARKED_AT" ]]; then
+            echo "予約失敗の後に別の保留があるため、00.check-userを残します。"
+            exit 0
+          fi
 
           CI_CONCLUSION="$(gh api "repos/${GH_REPO}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request" \
             --jq '[.workflow_runs[] | select(.name == "CI")][0].conclusion // ""')"
@@ -1923,6 +1948,23 @@ jobs:
 
           echo "前回の予約失敗で付けた00.check-userを外し、自動マージをやり直します。"
           gh issue edit "$ISSUE_NUMBER" --remove-label "00.check-user" --remove-label "01.check-merge"
+
+          # 上でHELD_ATを読んでからラベルを外すまでの間に、並行実行が保留の印を残して
+          # 確認待ちを付け直していることがある(保留側は印を先に残してからラベルを付ける)。
+          # 外した後で印を読み直し、増えていれば確認待ちを戻す
+          HELD_COUNT_AFTER="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-merge-hold-after-failure -->")) | .id' \
+            | wc -l)"
+          if [ "$HELD_COUNT_AFTER" -gt "$HELD_COUNT" ]; then
+            echo "外している間に別の保留が記録されたため、確認待ちを戻します。"
+            # 並行実行が別の理由ラベルを付け直していれば、それを維持する(理由ラベルは常に1枚)
+            NOW_LABELS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')"
+            if grep -qE '^01\.check-' <<<"$NOW_LABELS"; then
+              gh issue edit "$ISSUE_NUMBER" --add-label "00.check-user"
+            else
+              gh issue edit "$ISSUE_NUMBER" --add-label "00.check-user" --add-label "01.check-merge"
+            fi
+          fi
 
       # enable-auto-merge: false(main直行)でもこのジョブは走らせる。判定の反映と
       # 「検証結果をPR本文へ記録する」ステップがこのジョブにあり、止めると画面が

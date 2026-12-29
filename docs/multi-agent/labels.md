@@ -1294,10 +1294,8 @@ VPS・サブPCの設定ファイルは**Gitで管理されていて、`main`へ�
 - `guchi-apps/subpc`: `main`へのpushでサブPC上のself-hostedランナーが
   `scripts/setup-apply.sh`（＝`setup.sh`）を実行する
 
-**ただしマージは2回ある。** どちらのリポジトリも日常の開発ブランチは`develop`で、Issueブランチが
-向くのも`develop`。`deploy.yml`が起動するのは`main`へのpushなので、実機へ出るには
-`develop`→`main`のリリースPR（`release-develop-to-main.yml`）のマージがもう1段要る。
-そのマージは自動マージ不可カテゴリ（[../../CLAUDE.md](../../CLAUDE.md)）なので人が行う。
+**どちらのリポジトリも`develop`を持たないmain単線運用**（guchi-apps/vps#229・guchi-apps/subpc#86）で、
+`issue-<番号>`→`main`のPRを人がマージすると`deploy.yml`が起動する。
 
 にもかかわらず、手作業Issueには`sudo nano /etc/apache2/sites-available/...`のように**実機を
 直接書き換える手順**が書かれることがある。そうすると変更がGitに残らず、両リポジトリが毎日回して
@@ -1334,10 +1332,8 @@ Git管理外の領域は従来どおり手作業のまま残すのが正しい�
    担当Issue以外の実装にあたる（[branching.md](branching.md)）。PRは対象リポジトリの
    セッションが作る
 2. 起点Issueのサブissueとして紐付け、PR本文と完了報告コメントにリンクを書く
-3. 手作業Issueは残す。ただし本文に書くのは実機のコマンドではなく、**マージと確認の3手順**にする
-   （(1) 切り出したPRを`develop`へマージ (2) `develop`→`main`のリリースPRを作成・マージ
-   (3) `deploy.yml`の成功を確認）。実機へ出るまでのマージが2回あり、2段目は自動マージ不可
-   カテゴリで人が行うため、追跡の対象として残る
+3. 手作業Issueは残す。ただし本文に書くのは実機のコマンドではなく、**マージと確認の2手順**にする
+   （(1) 切り出した`main`向けPRを人がマージ (2) `deploy.yml`の成功を確認）
 4. その手作業Issueの`## 前提条件`の「先に完了している必要があるIssue・PR」へ
    `guchi-apps/vps#<番号>`と書いて順序を残す（後述「実施順序は`## 前提条件`に書く」）
 

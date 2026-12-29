@@ -11,7 +11,7 @@
  * 3. マージ済みの同期PR（本文の印に元のmain SHA）があり、そのSHA以降mainに変更ファイルが無い
  *    （同期PRをsquash・rebaseでマージした場合。merge-baseが進まないため1・2では同期済みにならない）
  *
- * 取得できなかったものは**同期済みと推定しない**（判定不能として次の候補の作成を止める）。
+ * 取得できなかったものは**同期済みと推定しない**（判定不能として扱う）。
  */
 
 import { evaluateReviewMergeGuard } from "@/lib/github/review-merge-guard";
@@ -98,7 +98,7 @@ export type DevelopSyncPublishEvidence = {
 };
 
 /**
- * 自動マージの判定。止めるときの`waiting`は、条件が揃うのを巡回が待っている（CI実行中・レビュー判定中など）か、
+ * 自動マージの判定。止めるときの`waiting`は、条件が揃うのを公開の処理が待っている（CI実行中・レビュー判定中など）か、
  * 人の対応が要るか（false）を表す。画面はこれで「自動マージ待ち」と「人の確認が必要」を分ける。
  */
 export type DevelopSyncAutoMergeDecision = { ok: true; headSha: string } | { ok: false; reason: string; waiting: boolean };
@@ -117,7 +117,7 @@ const hold = (reason: string): DevelopSyncAutoMergeDecision => ({ ok: false, rea
  * - ワークフローを含むなら、今のmainが公開で本番へマージした記録と一致し、mainにだけあるワークフローが
  *   すべてそのマージで変わったものである（#5081。以前から未同期のワークフローや、記録の無いmainは人へ回す）
  * マージ操作は呼び出し側がこのHEADのSHAを渡して行う（追いコミットを巻き込まない）。
- * GitHubのAuto-mergeには任せない（#5151）。IssueDeckはAuto-mergeを有効にせず、CIの合格後に巡回が直接マージする
+ * GitHubのAuto-mergeには任せない（#5151）。IssueDeckはAuto-mergeを有効にせず、CIの合格後に公開の処理が直接マージする
  */
 export function decideDevelopSyncAutoMerge(
   pr: DevelopSyncPullRequest,
@@ -150,7 +150,7 @@ export function decideDevelopSyncAutoMerge(
     if (evidence?.publishedMergeSha !== main.sha) {
       return hold(`ワークフローの変更（${listed}）を含み、今のmainが公開で本番へマージした記録と一致しません`);
     }
-    // 照合できないものは自動マージ側へ倒さず、理由付きで人へ回す（次の巡回で取れれば自動マージへ戻る）
+    // 照合できないものは自動マージ側へ倒さず、理由付きで人へ回す（次の観測で取れれば自動マージへ戻る）
     if (evidence.mergeChangedFiles === null) return hold("公開のマージで変わったファイルを取得できず、ワークフローの変更を照合できません");
     const outside = evidenceFiles.filter((f) => !evidence.mergeChangedFiles!.includes(f));
     if (outside.length > 0) {
@@ -159,7 +159,7 @@ export function decideDevelopSyncAutoMerge(
   }
   if (pr.ciState === "pending") {
     // GitHubのAuto-mergeへは任せない（#5151）。有効化後に付いた確認ラベルを即時に反映できず、
-    // 次の巡回までにCIが通るとラベルを無視してマージされるため。CIの合格後に巡回が直接マージする
+    // 次の処理までにCIが通るとラベルを無視してマージされるため。CIの合格後に公開の処理が直接マージする
     return wait("CIの完了を待っています");
   }
   if (pr.ciState !== "success") return hold(pr.ciState === "failure" ? "CIが失敗しています" : CI_UNKNOWN_REASON);
@@ -207,8 +207,6 @@ export type DevelopSyncStatus = {
   reason: string;
   /** 人が次にやること。同期済みならnull */
   nextAction: string | null;
-  /** 画面から同期PRの作成（再試行）を押せるか */
-  canCreate: boolean;
   mainSha: string | null;
   developSha: string | null;
   /** mainにだけある変更ファイル（画面には先頭の数件だけ出す） */
@@ -232,8 +230,7 @@ export function decideDevelopSync(observation: DevelopSyncObservation): DevelopS
       detail: "unreadable",
       label: "同期状態を判定できません",
       reason: observation.reason,
-      nextAction: "再取得してください。判定できるまで次の候補は作りません（同期済みとはみなしません）",
-      canCreate: false,
+      nextAction: "時間をおいて確かめ直してください。判定できるまで同期済みとはみなしません",
       mainSha: null,
       developSha: null,
       mainOnlyFiles: [],
@@ -261,7 +258,6 @@ export function decideDevelopSync(observation: DevelopSyncObservation): DevelopS
     label: "developへ同期済み",
     reason,
     nextAction: null,
-    canCreate: false,
   });
   if (observation.mainInDevelop) return synced("ancestor", `main ${short(observation.mainSha)} はdevelopに含まれています`);
   if (observation.mainOnlyFiles.length === 0) {
@@ -273,14 +269,13 @@ export function decideDevelopSync(observation: DevelopSyncObservation): DevelopS
 
   const files = `mainにだけある変更が${observation.mainOnlyFiles.length}ファイルあります（${filesSummary(observation.mainOnlyFiles)}）`;
   const pr = observation.openPullRequest;
-  const unsynced = (detail: DevelopSyncDetail, label: string, reason: string, nextAction: string, canCreate = false): DevelopSyncStatus => ({
+  const unsynced = (detail: DevelopSyncDetail, label: string, reason: string, nextAction: string): DevelopSyncStatus => ({
     ...base,
     state: "unsynced",
     detail,
     label,
     reason,
     nextAction,
-    canCreate,
   });
   if (pr === null) {
     if (observation.createFailure !== null) {
@@ -288,11 +283,15 @@ export function decideDevelopSync(observation: DevelopSyncObservation): DevelopS
         "create_failed",
         "同期PRを作成できません",
         `${files}。同期PRの作成に失敗しました: ${observation.createFailure}`,
-        "「同期PRを作成」で再試行してください（巡回も自動で再試行します）",
-        true,
+        "公開の処理が次に確かめるときに作り直します。公開の処理が動いていなければ、mainをdevelopへ戻すPRを手で作ってください",
       );
     }
-    return unsynced("no_pull_request", "developへ未同期", `${files}。同期PRはまだありません`, "「同期PRを作成」を押してください（巡回も自動で作成します）", true);
+    return unsynced(
+      "no_pull_request",
+      "developへ未同期",
+      `${files}。同期PRはまだありません`,
+      "公開の処理が同期PRを作ります。公開の処理が動いていなければ、mainをdevelopへ戻すPRを手で作ってください",
+    );
   }
   // 同期PRの作成後にmainが進んだときは、このPRのマージ後に残りの同期PRを作る（同時に2本は作らない）
   const stale = pr.mainSha !== null && pr.mainSha !== observation.mainSha ? `。同期PRの作成後にmainが進んだため、マージ後に残りを同期する同期PRを作ります` : "";
@@ -308,7 +307,7 @@ export function decideDevelopSync(observation: DevelopSyncObservation): DevelopS
   if (pr.ciState === "failure") {
     return unsynced("ci_failure", "同期PRのCIが失敗しています", `${files}。${prLabel} のCIが失敗しています${stale}`, `${prLabel} のCIの失敗を確認し、同期ブランチで修正してください`);
   }
-  // 巡回が自動でマージできない理由が確定しているときは、人の対応が要る停止として理由と次の操作を出す（#5081）。
+  // 公開の処理が自動でマージできない理由が確定しているときは、人の対応が要る停止として理由と次の操作を出す（#5081）。
   // CIの実行中でも先に出す（Auto-mergeに任せない理由が確定しているため。#5146）
   const autoMerge = base.autoMerge;
   if (autoMerge && !autoMerge.ok && !autoMerge.waiting) {
@@ -326,16 +325,7 @@ export function decideDevelopSync(observation: DevelopSyncObservation): DevelopS
   return unsynced(
     "awaiting_merge",
     "同期PRの自動マージ待ちです",
-    `${files}。${prLabel} は巡回が自動でマージします${waitingFor}${stale}`,
-    `操作は不要です。巡回（約5分ごと）が条件（CI成功・競合なし・自動レビュー完了）を確かめて ${prLabel} を自動でマージします`,
+    `${files}。${prLabel} は公開の処理が自動でマージします${waitingFor}${stale}`,
+    `操作は不要です。公開の処理が条件（CI成功・競合なし・自動レビュー完了）を確かめて ${prLabel} を自動でマージします`,
   );
-}
-
-/** 次の候補の作成を止める理由。同期済みならnull（未同期・判定不能のどちらも止める） */
-export function developSyncCreateError(status: DevelopSyncStatus): { error: "develop_not_synced" | "develop_sync_unknown"; message: string } | null {
-  if (status.state === "synced") return null;
-  if (status.state === "unknown") {
-    return { error: "develop_sync_unknown", message: `前回の公開がdevelopへ戻っているか判定できないため、候補を作りません。${status.reason}` };
-  }
-  return { error: "develop_not_synced", message: `前回の公開がdevelopへ戻っていないため、候補を作りません。${status.reason}。${status.nextAction}` };
 }

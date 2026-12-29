@@ -288,9 +288,8 @@ describe("buildInfraConfigIssueDraft", () => {
     expect(draft.body).toContain("scripts/apply.sh");
   });
 
-  // #2021の計画レビュー: Issueブランチが向くのは`develop`で、実機へ出るのは`main`へのマージ。
-  // 1段で書くと「マージしたのに反映されない」ことになる
-  it("developへのPRと、develop→mainのリリースの2段で書く", () => {
+  // vps・subpcはdevelopを持たないmain単線運用。developを案内すると作れないブランチを指すことになる
+  it("main向けのPRを人がマージする形で書く", () => {
     const [target] = detectInfraConfigTargets(body);
     const draft = buildInfraConfigIssueDraft({
       target,
@@ -299,8 +298,8 @@ describe("buildInfraConfigIssueDraft", () => {
       originTitle: "[手作業] VPS: aideのVirtualHostを追加する",
     });
 
-    expect(draft.body).toContain("`develop` 宛のPull Requestを作成する");
-    expect(draft.body).toContain("`develop`→`main`のリリースPR");
+    expect(draft.body).toContain("`main` 宛のPull Requestを作成する");
+    expect(draft.body).not.toContain("develop");
   });
 
   it("反映のされ方が既定と違う対応では、その但し書きを使う", () => {

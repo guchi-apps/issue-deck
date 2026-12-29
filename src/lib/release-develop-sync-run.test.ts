@@ -150,7 +150,7 @@ describe("ensureDevelopSync", () => {
   it("作成に失敗しても例外にせず理由を残し、次の呼び出しで再試行する", async () => {
     mocks.createPr.mockRejectedValueOnce(new Error("GitHub API request failed: 403"));
     const failed = await ensureDevelopSync(ctx);
-    expect(failed).toMatchObject({ state: "unsynced", detail: "create_failed", canCreate: true });
+    expect(failed).toMatchObject({ state: "unsynced", detail: "create_failed" });
     expect(failed.reason).toContain("403");
     // 画面の読み込み（観測だけ）にも理由が出る
     expect(await observeDevelopSync(ctx)).toMatchObject({ createFailure: expect.stringContaining("403") });

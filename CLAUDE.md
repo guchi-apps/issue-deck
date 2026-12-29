@@ -251,7 +251,7 @@ IssueのActions実装は#4680で廃止した。現行の入口・残すワーク
 
 - 対応表の正は[`src/lib/infra-config-repos.ts`](src/lib/infra-config-repos.ts)。画面の手作業パネルも同じ判定で「リポジトリ経由で反映できます」を出す。載せるのは`deploy.yml`の`paths`に入っている受け口だけで、vpsの`mysql/`のような記録用ディレクトリは従来どおり手作業
 - 該当する変更は**対象リポジトリへIssueを起票**して切り出し、起点Issueのサブissueとして紐付ける。**そのリポジトリでの実装（ファイルの変更・PR作成）は起票したセッションで行わない**（担当Issue以外の実装にあたる）
-- **実機へ出るまでのマージは2回**（Issueブランチ→`develop`、`develop`→`main`のリリースPR。2段目は自動マージ不可カテゴリで人が行う）。手作業Issueには実機のコマンドではなく「切り出したPRのマージ→リリースPRのマージ→`deploy.yml`の成功確認」を書き、`## 前提条件`へ`guchi-apps/vps#<番号>`と書いて順序を残す
+- **どちらも`develop`を持たないmain単線運用**で、切り出したPR（`issue-<番号>`→`main`）を人がマージすると実機へ出る。手作業Issueには実機のコマンドではなく「切り出したPRのマージ→`deploy.yml`の成功確認」を書き、`## 前提条件`へ`guchi-apps/vps#<番号>`と書いて順序を残す
 
 詳細（対応表・切り出しの流れ・画面の導線）は[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「実機の設定ファイル変更は、管理リポジトリのIssueへ切り出す」を参照。
 

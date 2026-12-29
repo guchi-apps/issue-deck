@@ -78,6 +78,8 @@ issue-deck側の隣のファイルは読めないため。テスト（`scripts/r
 
 ## Xcodeで実機へ反映するリポジトリ（#3468）
 
+> **`guchi-apps/aide-ios`はアーカイブ済み（運用終了）。** 画面の表示の仕組み（`device-build-repos.ts`）は残っている。
+
 `guchi-apps/aide-ios`は、`main`へマージしても何も起きない。Mac miniでXcodeビルドして実機へ
 入れるまで反映されないため、**「`main`にある版＝Xcodeで実機に入れた版」と運用で定義する。**
 
@@ -85,15 +87,10 @@ issue-deck側の隣のファイルは読めないため。テスト（`scripts/r
   入れたあと実機で確認してSSHに`release`と入力すると、develop→mainのリリースPRを**ビルドしたコミットを指定して**マージする
   （`gh pr merge --merge --match-head-commit <SHA>`）。その間に`develop`が進んでいればマージは
   失敗し、ビルドしていない版が`main`へ入ることは無い
-- **順序は「バンプPRを`develop`へマージ→バンプ済みの先頭をXcodeでビルド→最後に`main`へマージ」**
-  （#3495）。バージョンを確定させてからビルドするので、実機に入る版が最終版になり、`main`への
-  マージとビルドの時点もずれない。ビルドとマージを同時に走らせる案は、GitHub Actionsのmacosランナーが
-  署名なしのシミュレータ向けまでしか作れず実機へ入れられないため採らない。`MARKETING_VERSION`と
-  `version.json`の同期、`xcode-release.sh`がバンプ済みか確認して止まること、マージ後のタグ付けは
-  aide-ios側の変更（issue-deckでは実施しない）。バンプの起動は、画面に「リリースする」を出さない
-  ため`gh workflow run release-develop-to-main.yml --repo guchi-apps/aide-ios`（またはActions画面）で行い、
-  ブランチ画面の説明文にも書いてある。バンプが要るのは`main`へ入れるたびに1回で、バンプ後に
-  `develop`へ入った変更も同じ版番号でビルドされる
+- **順序は「版番号を更新するPRを`develop`へマージ→その先頭をXcodeでビルド→最後に`main`へマージ」**
+  （#3495）。版を確定させてからビルドするので実機に入る版が最終版になる。ビルドとマージを同時に走らせる案は、
+  GitHub Actionsのmacosランナーが署名なしのシミュレータ向けまでしか作れず実機へ入れられないため採らない。
+  版番号を上げるPRは手で作る（旧`release-develop-to-main.yml`のバンプは#6536で廃止した）
 - ブランチ画面は、[src/lib/device-build-repos.ts](../../src/lib/device-build-repos.ts)に載った
   リポジトリだけ表示を変える。`main`の先頭（`/api/branch-flow`の同じGraphQLに相乗りで取る）を
   「実機に入っている版」として出し、「本番未反映」「本番反映」を「実機未反映」「実機反映（Xcode）」
@@ -105,30 +102,6 @@ issue-deck側の隣のファイルは読めないため。テスト（`scripts/r
 - **採らなかった案。** 画面に「実機に入れた」ボタンを置いてDBへ記録する案は、GitHub上の事実と
   別の正ができるため採らなかった。移動するgitタグで表す案は、`main`とタグの2つを見比べる必要が
   残るため採らなかった
-
-### 「リリース」画面（スマホ）にも同じ案内を出す（#3579）
-
-ブランチ画面だけでなく、リポジトリ別一覧の左上のリポジトリアイコンから開く「リリース」画面
-（`MobileReleaseSheet`・`ReleaseProgress`）にも`aide-ios`向けの案内を出す。文言・コマンドは
-[`components/dashboard/device-build-instructions.tsx`](../../src/components/dashboard/device-build-instructions.tsx)
-へ切り出し、ブランチ画面・リリース画面の両方がこれを参照する（1箇所を直せば両方に効く）。
-
-- **`release_pending`段（バンプPRがdevelopへ入った後、develop→mainのPRがまだ無い状態）は、
-  `aide-ios`では自動では進まない定常状態。** `release-develop-to-main.yml`は
-  `workflow_dispatch`だけで`push`トリガーを持たず、develop→mainのPRは`xcode-release.sh`が
-  実機確認後に作成・マージを一度に行う。そのため`ReleaseProgress`はこの段を「PR作成中」の
-  スピナーではなく「Macでのビルド待ち」という注記に差し替え、`useReleaseStatus`のポーリングも
-  この段を進行中とみなさない（`isDeviceBuild`を渡す）
-- **シートを開くリポジトリアイコン（`mobile-repo-issues-screen.tsx`。#6446まではロケットボタン）の
-  状況の印も同じ理由で直す。**
-  `summarizeReleaseButtonStatus`は素の`release_pending`を`progressing`（回転アニメーション）に
-  畳むため、`isDeviceBuild`を渡して`idle`へ落とす。`release-pending-merges/route.ts`
-  （通知・他画面のバッジの元）は元々この段を`releasePending: false`で除外しており、影響しない
-- **develop→mainのPRが実際に開いている間（`release_pr_open`）も、「タップしてmainへマージ」の
-  導線は出さない。** 参照リンクと、Macのスクリプトがマージする旨の注記だけにする
-- **リリースworkflowの手動起動ボタン（「リリースworkflowを起動」）も出さない。** ブランチ画面と
-  同じ理由で、バンプは`gh workflow run release-develop-to-main.yml --repo guchi-apps/aide-ios`
-  で行う運用のまま
 
 ### WebViewでネイティブアプリを包むリポジトリ（`guchi-apps/myroom`。#3579）
 
@@ -149,15 +122,13 @@ issue-deck側の隣のファイルは読めないため。テスト（`scripts/r
   無く、判定にはGitHub compare APIの追加呼び出しが要る（1回の取得で既に7〜8回消費している）。
   「Webだけ更新（再ビルド不要）」と「アプリ本体の入れ直し（Xcode操作が要る）」の2種類の手順を
   並べて示し、どちらに当たるかは利用者が判断する
-- リリース画面には`aide-ios`と違って通常どおりの進捗（バンプPR→develop反映→mainへマージ→
-  本番デプロイ）を出したうえで、上記の案内を追加で表示する。`main`へのマージ自体は画面から
-  行ってよい（Web側は正しく反映されるため、`aide-ios`のような抑止はしない）
+- `main`へのマージ自体は公開画面から行ってよい（Web側は正しく反映されるため、`aide-ios`のような抑止はしない）
 
 ### kurashioのiOS変更判定・TestFlight配布結果の表示（#3626）
 
 kurashioとyoteiflow（yoteiflow#961・#3737。kurashioと同じ契約）は`ios-testflight.yml`（ワークフロー名`iOS TestFlight`、kurashio#591）が、リリースごとにiOS更新の
-要否を判定し、必要なら署名・ビルド・アップロード・処理待ち・内部グループ配布を実行する。リリース画面
-（`MobileReleaseSheet`）の「iOS配布（TestFlight）の結果」欄がそれを**Webのデプロイとは別に**表示する。
+要否を判定し、必要なら署名・ビルド・アップロード・処理待ち・内部グループ配布を実行する。画面はそれを
+**Webのデプロイとは別に**表示する（`ios-release-group-panel.tsx`・`ios-distribution-icon.tsx`）。
 
 - 取得は`GET /api/repositories/ios-testflight`（`webview-ios-repos.ts`の対象だけ）。直近3件のrun、各runの
   ジョブ・ステップ、判定ジョブの注釈（`::notice::`の文面＝更新要否・スキップ理由）、配布済みの印のタグ
@@ -351,6 +322,17 @@ issue-deckがマージしたのに`deploy.yml`（Deploy to Production）が**1�
   参照タグが`workflows/v57`以上であることを見る（#5919）。古いタグのままだと公開PR（`release/<番号>`）のマージで
   Issueが`Release`・`Done`へ進まない
 
+### 公開後のdevelop同期（`release-develop-sync.ts`）
+
+本番反映のあと、`advance`が`ensureDevelopSync`でmainをdevelopへ戻す。mainの先端から`release-sync/main-<SHA>`を切って
+develop向けPRを作り、次のすべてを満たすときだけSHAを指定してマージする（`decideDevelopSyncAutoMerge`）。
+
+- PRのHEADがmainの先端そのもの、またはそこへIssueDeckがdevelopを競合なしで取り込んだだけ
+- 競合が無く、CIが成功し、自動レビューが終わっていて要修正・要確認が残っていない（`00.check-user`も無い）
+- `.github/workflows/`の変更を含むなら、今のmainが公開のマージ（`Publication.mergeSha`）と一致し、そのマージで変わったものだけ
+
+呼び出し元は公開の処理だけなので、公開を通さずmainが進んだ場合（手作業のリリースや直接の復旧PR）は、次の公開まで同期PRは作られない。
+
 ### 自動修正と質問（#5714）
 
 点検は**全項目の結果が揃ってから**次の1手を決める（`fix-decide.ts`の`decideAfterChecks`）。
@@ -506,7 +488,6 @@ URLから消す。以前は左メニューの絞り込みと同じ`repos`で来�
 - **通知は「あなたの番」と公開完了だけ**（`push.ts`）。開く先はそのリポジトリを開いた公開画面（`publishScreenHref`）。
   通知の種類は「あなたの番」が「本番マージ待ち」（`release-merge`）、公開完了が「リリース完了」（`release`。#6002）で、
   それぞれの設定をOFFにすると届かない。
-  スマホのリリースシートは新方式のリポジトリでは操作を出さず、公開画面への案内だけを出す
 - **PR一覧での公開PR（`release/<番号>`→main）**（#5900）。PR一覧では「本番リリース」ビューにだけ出し、代表状態は
   公開の記録（`Publication`）から決める。進行中は「公開中」、あなたの番は「公開: あなたの番」と理由の1行目、記録が無いときは
   「公開画面で確認」と出す。マージ待ち・ベルに出すのは、あなたの番のときだけ。PR一覧の集約CI（全チェックのまとめ）は見ない。

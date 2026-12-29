@@ -661,8 +661,6 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     | Issue詳細のコメント再取得（`/api/issues/comments`） | 60秒 | 開いているIssue（ページング） | 無し |
     | 自動修復ループ（`auto-repair-sweep`のrunning分） | 30秒 | 稼働中のループ数 | 無し |
     | 稼働中の系列（公開・依存待ち・親run） | 30〜60秒 | 稼働中の系列数（普段は0） | PR単体・ブランチ先端はあり（#5382）。SHA同士のcompareはプロセス内で覚える |
-    | 本番公開後のdevelop同期（`runDevelopSyncSweep`） | 5分 | 公開を一度でも持ったリポジトリ数 | ブランチ先端はあり（#5382）。`compare/{develop}...{main}`はSHA同士なので覚える |
-    | 作り直し履歴の掃除（`rebuild-history/sweep`） | 5分（#5382で間引き） | 履歴のあるリポジトリ数（iOSは直近のマージ済みリリースPR最大5件） | あり（#5382） |
 
     一覧系はETag済みで、変化が無ければ枠を消費しない。**素のGETで対象件数に比例するもの（進捗巡回と
     20秒ポーリング）が、削減の候補になる。** Actionsで定期起動するのは`claude-conflict-resolve.yml`の
@@ -774,7 +772,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     `scripts/start-codex-pr-review.sh --run`が`scripts/lib/pr-review-report.sh`で状態を報告する。経路・設計の判断は
     [multi-agent/code-review.md](multi-agent/code-review.md)「develop向けPRのCodexレビュー」
   - **リリースPRの統合検証は`DispatchJob`（`kind=RELEASE_VERIFY`）**（#4237）。積む処理は
-    [`lib/dispatch/release-verify-jobs.ts`](../src/lib/dispatch/release-verify-jobs.ts)（`POST /api/dispatch/release-verify`の`request`が呼ぶ）、
+    [`lib/dispatch/release-verify-jobs.ts`](../src/lib/dispatch/release-verify-jobs.ts)（公開の点検`publish-flow/advance.ts`が呼ぶ）、
     実行はサブPCの`scripts/run-release-verify.sh`、結果は`/api/dispatch/report`の`releaseVerification`から`ReleaseVerification`へ記録。
     コマンドはリポジトリ別に[`lib/release-verification-config.ts`](../src/lib/release-verification-config.ts)が持つ（全管理対象の導入台帳・根拠付き対象外。#4365）。
     導入状態は[`lib/release-rollout.ts`](../src/lib/release-rollout.ts)が導出し、設定＞フリート運用で一覧できる。
@@ -2889,7 +2887,7 @@ export function POST(request: NextRequest) {
   （#2704）。`main`の内容へ`develop`を揃え直すPRをdevelopへマージすると、**マージコミットは
   developにしか無いのにファイルの中身はすべてmainにある**——`resolveReleaseState`は後続の
   リリースが無いので`pending`を返し、`mergedHeadRefs`にもそのブランチ名が残るため、レーンは
-  「次のリリース（本番未反映）」に居座る。一方「リリースする」ボタンは中身（tree）で決まる
+  「次のリリース（本番未反映）」に居座る。一方当時の「リリースする」ボタン（#6536で廃止）は中身（tree）で決まる
   `unreleasedCommitCount`が0を返して出ない。**画面が「次のリリースに1件乗る」と言いながら、
   リリースを起こす手段を出さない**状態になっていた（実例: guchi-apps/vps#211。`main`と
   `develop`のtree OIDはどちらも`d5de5b6e`で、compareの変更ファイルは0件）。#2316・#2678は
@@ -2960,7 +2958,7 @@ export function POST(request: NextRequest) {
   head（`$GITHUB_SHA^2`）を`release-main/vX.Y.Z`として凍結してmainへ出すため（#2117）、
   バンプPRを`develop`へマージしたときにできる**マージコミットだけがdevelop側に取り残される**
   ——差分は0ファイルなのに`aheadBy`は1になる（実測: aide v0.14.2 は`ahead_by=1 files=0`で、
-  `main`と`develop`のtree OIDはどちらも同じ）。表示だけの問題ではなく、`canTriggerRelease`が
+  `main`と`develop`のtree OIDはどちらも同じ）。表示だけの問題ではなく、当時のリリース可否が
   `aheadBy > 0`で決まっていたため、**出すものが無くても「リリースする」が押せて中身ゼロの
   リリースが1本走る**状態だった。そこで`branches-api.ts`のGraphQLで`compare`の
   `baseTarget`/`headTarget`のtree OIDも取り（**同じ1リクエストに乗るのでAPI消費は増えない**）、
@@ -3000,9 +2998,6 @@ export function POST(request: NextRequest) {
   先行していても影響を受けない）の`mergeCount + directCount`が0ならバンプのみとみなして0を返す。
   `unreleasedSummary`もこの判定に揃え、「tree差分が残る場合だけバンプ件数を本体で数える」安全策
   （#2333時点の判断）は削除した——その状態は「想定外」ではなく`main`先行の正常系だったため。
-  **`canTriggerRelease`の判定は`unreleasedCommitCount`（コミット数）のままにしてある**——
-  押してよいかは「出すものがあるか」で決まり、件数の数え方を変えたことでリリースの可否が
-  動くべきではないため。
   **`develop`を持たないリポジトリでも、この1クエリを失敗させない**（#2364）。`compare`に
   相乗りさせている都合で、`develop`が無いリポジトリ（`docs`・`question`・`uptime-kuma`・
   `claude-config`は単一ブランチ運用）ではGitHubが`Could not resolve head ref 'develop'.`を
@@ -3038,22 +3033,9 @@ export function POST(request: NextRequest) {
   30秒ごと）。消費が釣り合うのは、リポジトリあたりREST 1回であることと、
   `fetchLatestWorkflowRun`がETagの条件付きGETを通す（変化が無ければ304でレート制限を消費しない）
   ため。
-  **一度起動したら、バンプPRが現れるまでボタンを押せなくする**（#1548）。起動からPRが現れるまでの
-  数十秒は`canTriggerRelease`がtrueのまま残り、その間の連打がworkflowの多重起動になっていた
-  （既存のバンプPRがあれば作成はスキップされるが、バージョン判定のClaude実行は毎回走る）。
-  起動時刻は端末のlocalStorageへ置き、判定は[`lib/trigger-pending-guard.ts`](../src/lib/trigger-pending-guard.ts)。
-  **10分で失効させる**のは、workflowが失敗してバンプPRが1本も作られなかったときにボタンが
-  二度と押せなくなるのを防ぐため。サーバー側に押下を記録しないのは、問い合わせるとこの画面の
-  前提（取得を増やさない）が崩れるから。
-  **起動中は畳んだ1行にも「リリース起動中」の紫のピルを出す**（#1955）。開いたときのボタンにしか
-  出ておらず、畳むと押す前と同じ行に戻っていた。保持は[`hooks/use-trigger-pending.ts`](../src/hooks/use-trigger-pending.ts)が
-  リポジトリ1件ぶんで1回だけ行い、行とボタンの両方へ配る——同じキーで`usePersistedState`を
-  2か所から読むと、押した瞬間の書き込みが互いに伝わらないため。出すのは`canTriggerRelease`が
-  trueの間だけにして、リリース完了後も10分残る起動時刻で古いピルが出ないようにしている。
-  経過を見る時計（`hooks/use-now.ts`）は**起動時刻が入っている間だけ回す**——このhookは畳んだぶんも
-  含めてリポジトリ全件でマウントされるため、既定のまま呼ぶと普段から全件で30秒ごとの再描画が走る。
-  「手が要るもの◯件」（`needsAttention`）には数えない。**押す操作の有無ではなく、記録が端末ローカル
-  だから**で、数えると同じ画面でも見る端末によって件数が食い違う。
+  **再デプロイのボタンは、押した直後の数秒だけ端末に残した起動時刻で「デプロイ起動中…」を出す**
+  （[`hooks/use-trigger-pending.ts`](../src/hooks/use-trigger-pending.ts)・[`lib/trigger-pending-guard.ts`](../src/lib/trigger-pending-guard.ts)）。
+  「手が要るもの◯件」（`needsAttention`）には数えない。記録が端末ローカルで、数えると見る端末によって件数が食い違うため。
   **この画面から本番デプロイだけをやり直せる**（#2020）。「本番へ再デプロイ」は`main`をそのまま
   出し直す操作（`deploy.yml`を`ref: main`・input無しでdispatchする）で、**リリースとは別物**。
   GitHubのSecretsや環境変数を変えると本番へ反映するのに`deploy.yml`を走らせる必要があるが
@@ -3116,7 +3098,7 @@ export function POST(request: NextRequest) {
   「省略中のN件を一時表示」（#5087）は、用途が分かりにくいため削除した。「表示リポジトリを編集」は
   設定の「リポジトリ」区分を開く（`onEditBranchView`。PCは`SettingsDialog`、スマホは
   `MobileSettingsScreen`へ`initialSection`を渡し、`key`で作り直して初期区分を反映する）。
-  個別の「リリースする」ボタンは各リポジトリの行に残っている。クローズ（未マージ）のレーンは
+  クローズ（未マージ）のレーンは
   常に隠す。
 - **ブランチ状況とPR一覧の自動更新は、ユーザーが間隔を選んだときだけ回る**（#1767。
   更新ボタンの右のメニューで「自動更新しない（既定）／1分／5分／10分」。選択は端末の
@@ -3255,22 +3237,14 @@ export function POST(request: NextRequest) {
   報告する。PR一覧・PR詳細・リリース進捗はこれを`PullRequestSummary.repairRun`として受け取り、
   `RepairRunBadge`（`components/dashboard/pull-request-badges.tsx`）と通知ベルへ出す。
   終了の報告が届かなかった実行は開始から60分で失効させる。
-- **リリースの進捗を出す経路は2本ある。リポジトリ1件の詳細と、全リポジトリ横断のサマリ。**
-  詳細は`GET /api/repositories/release`（`hooks/use-release-status.ts`）で、**モバイルの
-  リリースシートだけ**が使う（#1614でPCヘッダーのロケットを外したため。シートは一覧の左上の
-  リポジトリアイコンから開く。#6446で、リポジトリ名の幅を空けるためにヘッダー右側のロケットと
-  使用量メーターを外した）。1回でGitHub APIを
-  7〜8回消費するため、開いている間だけポーリングする。横断のサマリは
-  `GET /api/repositories/release-pending-merges`
-  （`hooks/use-repository-release-statuses.ts`）で、通知ベル（後述。PC・スマホとも
-  `NotificationProvider`が1回だけ取る）と**モバイルのリポジトリ一覧のバッジ**（#1117）が共有する。**状態の4値への畳み込み
-  （`idle`/`progressing`/`action_required`/`error`）と表示文言は、どちらの経路も
+- **リリースの状況は全リポジトリ横断のサマリ`GET /api/repositories/release-pending-merges`が出す**
+  （`hooks/use-repository-release-statuses.ts`）。通知ベル（後述。PC・スマホとも`NotificationProvider`が
+  1回だけ取る）と**モバイルのリポジトリ一覧のバッジ**（#1117）が共有する。状態の4値への畳み込み
+  （`idle`/`progressing`/`action_required`/`error`）と表示文言は
   [`lib/github/release-button-status.ts`](../src/lib/github/release-button-status.ts)の
-  `summarizeReleaseStatus`・`describeReleaseStatusBadge`だけを通す**（画面ごとに分岐を書くと
-  同じ状態が別の言葉で出る）。横断のサマリは**版数（`package.json`）を取りに行かないため
-  `release_pending`（developだけbump済みでdevelop→mainのPRが未作成）を判定しない**。
-  リポジトリあたり2リクエスト増えるのに対し、その状態はほぼ常にリリースworkflowのrunが
-  実行中か失敗として現れるため。`idle`のリポジトリは応答に含めない。
+  `summarizeReleaseStatus`・`describeReleaseStatusBadge`だけを通す（画面ごとに分岐を書くと
+  同じ状態が別の言葉で出る）。**版数（`package.json`）は取りに行かないため`release_pending`は判定しない**。
+  `idle`のリポジトリは応答に含めない。
   **マージ待ちPRを「要操作」（オレンジ強調）にする基準は、バンプPR・develop→mainのリリースPRの
   どちらも「CIが`pending`でなくなった時点」で揃えている**（#1433）。PRが作られた直後はまだ
   マージできないため、押しても弾かれる操作を強調して促さない。`unknown`（`Checks: read`が無い・

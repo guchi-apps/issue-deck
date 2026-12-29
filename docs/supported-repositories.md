@@ -255,6 +255,8 @@ guchi-apps/question#39）、アプリのコードを持たない。**サブPCの
 
 ## `guchi-apps/aide-ios`（Xcodeで実機へ反映するiOSアプリ）
 
+> **`guchi-apps/aide-ios`はアーカイブ済み（運用終了）。** 以下は当時の運用の記録で、配布・更新の対象外。
+
 **`main`へのマージでは何も反映されない唯一のリポジトリ。** 手元のMac miniでXcodeビルドして
 実機のiPhoneへ入れるまで変更が届かず、`deploy.yml`も無い。移行前は`main`のみの運用で、
 「mainへマージ済み」と「実機に入っている」がずれ、何が実機に入っているのかが分からなかった（#3468）。
@@ -263,7 +265,7 @@ guchi-apps/question#39）、アプリのコードを持たない。**サブPCの
 |---|---|
 | ブランチ運用 | `develop`/`main`へ移行する（guchi-apps/aide-ios#22）。`issue-<番号>`は`develop`から切り`develop`向けにPR |
 | `main`の意味 | **Xcodeで実機に入れた版。** Macの`scripts/xcode-release.sh`だけが、ビルドしたコミットを`main`へマージする（`gh pr merge --match-head-commit`。`develop`が先へ進んでいたら止まる） |
-| 反映の順序（#3495） | **バージョンバンプPR（`release-develop-to-main.yml`の`workflow_dispatch`）を`develop`へマージ→バンプ済みの`develop`先頭をMacでXcodeビルド→実機確認→最後に`main`へマージ。** ビルドしたものが最終版になり、マージとビルドの時点がずれない。`main`へのマージをビルドより先にしない（Actionsのmacosランナーは署名なしのシミュレータビルドまでで、実機へ入れられないため同時実行はできない）。`MARKETING_VERSION`の`version.json`との同期と`xcode-release.sh`のバンプ確認・タグ付けはaide-ios側で実施する |
+| 反映の順序（#3495） | **版番号を更新するPRを`develop`へマージ（旧`release-develop-to-main.yml`は何もしなくなった。#6536）→バンプ済みの`develop`先頭をMacでXcodeビルド→実機確認→最後に`main`へマージ。** ビルドしたものが最終版になり、マージとビルドの時点がずれない。`main`へのマージをビルドより先にしない（Actionsのmacosランナーは署名なしのシミュレータビルドまでで、実機へ入れられないため同時実行はできない）。`MARKETING_VERSION`の`version.json`との同期と`xcode-release.sh`のバンプ確認・タグ付けはaide-ios側で実施する |
 | 盤面 | develop向けPRのマージで`Develop`、`main`へのマージ（＝実機反映）で`Done` |
 | 画面 | ブランチ画面に「実機に入っている版」（`main`の先頭）を出し、未反映の束はマージボタンの代わりにMacで打つコマンドを出す（[src/lib/device-build-repos.ts](../src/lib/device-build-repos.ts)。詳細は[multi-agent/release.md](multi-agent/release.md)「Xcodeで実機へ反映するリポジトリ」） |
 
@@ -816,9 +818,7 @@ jobs:
 > 上の「配布済み」の表（callerの実在）を起点にする。
 
 **`workflow_dispatch`はdevelopのworkflow定義を見る。** そのため上げ幅を指定できるようになるのは
-callerがdevelopへマージされた後で、PRブランチにコミットした時点ではまだ指定できない
-（[multi-agent/release.md](multi-agent/release.md)「pushトリガーで起動したときは、ワークフロー
-ファイルもdevelop側のものが使われる」も参照）。
+callerがdevelopへマージされた後で、PRブランチにコミットした時点ではまだ指定できない。
 
 ### `npm version` は依存関係の無いところで走る（#1591）
 

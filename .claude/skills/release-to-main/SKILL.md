@@ -18,9 +18,10 @@ description: issue-deckでdevelopの内容をmainへ公開する手順。通常�
 2. 反映後のdevelopのSHAから固定ブランチ`release-main/vX.Y.Z`を作り、main向けPRを作る。
    **headを`develop`にしない**（PR作成後のdevelopへの変更まで一緒にmainへ出るため。#2117）
 3. PR本文の`## 対象issue`へ`- #<番号> <タイトル>`を列挙する（マージ時にissueを`Done`にする材料）
-4. **develop→mainのマージは自動マージ不可カテゴリ。** ユーザーにマージしてもらう
+4. **develop→mainのマージは自動マージ不可カテゴリ。** ユーザーに**GitHubの画面で**マージしてもらう
+   （`release-main/*`はIssueDeckの画面のマージ操作が旧方式として409で拒み、PRを閉じるよう返す）
 
-## 4. マージ方式は「マージコミット」を使う（squash mergeは厳禁）
+## マージ方式は「マージコミット」を使う（squash mergeは厳禁）
 
 **重要**: develop→mainのPRを**squash mergeでマージすると、developとmainの祖先のつながりが切れる**。
 
