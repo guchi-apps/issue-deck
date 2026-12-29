@@ -13,7 +13,7 @@ const legacyScript = join(repoRoot, "scripts/lib/codex-artifact.sh");
  * `curl`を差し替えた作業場を作る。偽の`curl`は受け取った引数と標準入力（送った本文）を残し、
  * 決まった応答を返す。**実際のIssueDeckへは届かない。**
  */
-function setup() {
+function setup({ unauthorized = "" } = {}) {
   // macOSの`/var`は`/private/var`への別名。スクリプトは実パスを送るので実パスで組む
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "issue-deck-issue-artifact-")));
   const html = join(dir, "design.html");
@@ -26,7 +26,13 @@ function setup() {
       "#!/usr/bin/env bash",
       `printf '%s\\n' "$@" > "${dir}/curl-args"`,
       `cat > "${dir}/curl-body"`,
-      "printf '%s' '{\"artifact\":{\"id\":\"artifact-123\"}}'",
+      'out=""; while [[ $# -gt 0 ]]; do',
+      '  [[ "$1" == "-o" ]] && out="$2"',
+      `  [[ -n "${unauthorized}" && "$1" == "Authorization: Bearer ${unauthorized}" ]] && { printf 401; exit 0; }`,
+      "  shift",
+      "done",
+      "printf '%s' '{\"artifact\":{\"id\":\"artifact-123\"}}' > \"$out\"",
+      "printf 200",
       "",
     ].join("\n"),
     "utf8",
@@ -114,6 +120,26 @@ describe("issue-artifact.sh", () => {
     expect(output.toString()).toBe("https://issuedeck.gucchii.com/artifacts/artifact-123\n");
     expect(readFileSync(join(dir, "curl-args"), "utf8")).toContain("Authorization: Bearer env-secret");
     expect(sentBody(dir)).toMatchObject({ repository: "guchi-apps/issue-deck", issue: 2597 });
+  });
+
+  it("環境変数の値が401なら、dispatch.envの鍵で送り直す（#6628）", () => {
+    const { dir, html, env } = setup({ unauthorized: "expired-token" });
+
+    const output = execFileSync("bash", [script, html, "--repo", "a/b", "--issue", "1"], {
+      cwd: dir,
+      env: { ...env, ISSUE_DECK_ARTIFACT_SECRET: "expired-token" },
+    });
+
+    expect(output.toString()).toBe("https://issuedeck.example.com/artifacts/artifact-123\n");
+    expect(readFileSync(join(dir, "curl-args"), "utf8")).toContain("Authorization: Bearer file-secret");
+  });
+
+  it("送り直しても401なら失敗する", () => {
+    const { dir, html, env } = setup({ unauthorized: "file-secret" });
+
+    expect(() =>
+      execFileSync("bash", [script, html, "--repo", "a/b", "--issue", "1"], { cwd: dir, env, stdio: "pipe" }),
+    ).toThrow();
   });
 
   it("登録先のIssueが決まらなければ送らない", () => {
