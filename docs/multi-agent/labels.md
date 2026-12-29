@@ -138,7 +138,7 @@ Remote Controlを開くボタンの場所（#1915）。
 
 `Done`を経由せずにIssueがクローズされた場合（`21.plan-required`の計画を拒否して直接クローズした場合など）、`.github/workflows/issue-labels.yml`の`cleanup-on-close`ジョブが`00.check-user`を除去する（#464）。**進捗そのものは巻き戻さない** — `Done`のIssueを人が閉じ直しただけで盤面が`Ready`へ戻るのを避けるため。
 
-develop→mainのリリースフロー（バージョンアップコミット・PR作成）は、`.github/workflows/release-develop-to-main.yml`によりバージョンbump PR・develop→mainのPR作成までを自動化済み（Phase 6参照。release-to-mainスキルが定める手順の1〜3に相当）。ただし人間の確認なしにPRが作成されることを避けるため、起動は`workflow_dispatch`による手動実行のみとしている（developへのPRマージやscheduleでの自動起動はしない）。実際のマージ（手順4）はこれまでどおり人間が手動で行う（Phase2の`start-reviewer.sh`は`Develop`までを扱う）。上記の状態遷移自体は、`.github/workflows/issue-labels.yml`によりGitHub Actions上でイベント駆動に自動化済み（次項参照）。
+develop→mainの反映は、issue-deckの画面の「公開する」で行う（[release.md](release.md)「公開フロー」）。上記の状態遷移自体は、`.github/workflows/issue-labels.yml`によりGitHub Actions上でイベント駆動に自動化済み（次項参照）。
 
 ### GitHub Actionsによる進捗遷移の自動化
 

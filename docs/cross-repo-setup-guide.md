@@ -1,8 +1,9 @@
 # 他リポジトリへのマルチエージェント運用 導入ガイド
 
-> **旧方式のリリースは廃止した（#6536）。** 以下に残る`release-develop-to-main.yml`・`reusable-release-develop-to-main.yml`
-> の記述は過去の経緯と、まだ旧callerが残る配布先の説明。新しく置くのは版上げの`release-flow-version.yml`だけで、
-> 公開はissue-deckの「公開する」で行う（[multi-agent/release.md](multi-agent/release.md)「公開フロー」）。
+> **旧方式のリリースは廃止した（#6536）。** 旧caller（`release-develop-to-main.yml`）と旧共有workflow
+> （`reusable-release-develop-to-main.yml`）は削除済み（#6551・#6587）。以下の版ごとの記録・過去の事故に出てくる
+> 名前は当時のもの。新しく置くのは版上げの`release-flow-version.yml`だけで、公開はissue-deckの「公開する」で行う
+> （[multi-agent/release.md](multi-agent/release.md)「公開フロー」）。
 
 issue #723 に対応する実務向けガイド。issue-deckの「Issueごとの複数Claude Codeエージェント運用」
 （`@claude`コメント起点の計画〜実装〜PR作成〜レビュー〜マージまでの無人実行）を、他リポジトリで
@@ -78,7 +79,7 @@ gh api "repos/$REPO/contents/.github/workflows/ci.yml" -q .content | base64 -d |
 
 | 方式 | 対象ワークフロー | やること |
 |---|---|---|
-| **参照方式**（移行済み） | `claude-issue-dispatch.yml`・`issue-labels.yml`・`claude-ci-fix.yml`・`claude-conflict-resolve.yml`・`claude-review-develop.yml`・`release-develop-to-main.yml`・`claude-pr-repair.yml`・`version-tag-check.yml`・`deploy-retry.yml` | 薄いcallerを置き、issue-deck側の`reusable-*.yml`を`uses:`で呼ぶ。**ワークフロー本体もプロンプトもコピーしない** |
+| **参照方式**（移行済み） | `claude-issue-dispatch.yml`・`issue-labels.yml`・`claude-ci-fix.yml`・`claude-conflict-resolve.yml`・`claude-review-develop.yml`・`release-flow-version.yml`・`claude-pr-repair.yml`・`version-tag-check.yml`・`deploy-retry.yml` | 薄いcallerを置き、issue-deck側の`reusable-*.yml`を`uses:`で呼ぶ。**ワークフロー本体もプロンプトもコピーしない** |
 
 参照方式は薄いcallerを置くだけで済み、issue-deck側の改善が**参照タグを上げるだけ**で反映される（背景と方式は[docs/cross-repo-automation.md](cross-repo-automation.md)を参照）。未移行のものも順次こちらへ寄せていく。
 
@@ -95,9 +96,9 @@ gh api "repos/$REPO/contents/.github/workflows/ci.yml" -q .content | base64 -d |
 | `claude-ci-fix.yml` | develop向けPRのCIが失敗した場合に自動修正を試みる。**トリガー定義のみ**を持ち、本体は`reusable-claude-ci-fix.yml`を`uses:`で呼ぶ（#1066） | **コピーではなく薄いcallerを置く。** 技術スタックの差は`with:`の`runtime-setup`・`package-manager`・`node-version`で、ビルド検証に要るダミー環境変数は`build-env`で、修正後の検証手順の説明は`verify-commands`で指定する。**Nodeのセットアップは要るが依存のインストールは不要**なリポジトリ（検証が`node --check`だけで`node_modules`を要さない等）は`install-dependencies: false`を渡す。プロンプトは`prompts-ref`に`uses:`と同じタグを指定してissue-deck側を共有する |
 | `reusable-claude-ci-fix.yml` | 上記のジョブ本体（`on: workflow_call`）。`detect`／`fix`を含む | **対象リポジトリへコピーしない。** issue-deck側の1つを共有する |
 | `claude-review-fix.yml` | develop向けPRで自動レビューが「要修正」と判定し、レビュー自身が「人の判断が要らない指摘だけ」と印を付けた場合に、その指摘を自動修正する（#3363）。**トリガー定義のみ**を持ち、本体は`reusable-claude-review-fix.yml`を`uses:`で呼ぶ | **コピーではなく薄いcallerを置く。** 指定する入力は`claude-ci-fix.yml`と同じ。`workflow_run`の購読先は`claude-review-develop.yml`の`name:`（`Claude Code Review (develop向けPR)`）なので、**`claude-review-develop.yml`があるリポジトリにだけ置く**。置かれていないリポジトリでは、レビュー側が渡さず従来どおり`00.check-user`で人へ渡る |
-| `claude-pr-repair.yml` | Issueに紐づかないPR（バンプPR・develop→mainのリリースPR）のCI失敗・コンフリクトを、issue-deckの画面のボタンから修復する（`workflow_dispatch`のみ）。**トリガー定義のみ**を持ち、本体は`reusable-claude-pr-repair.yml`を`uses:`で呼ぶ（#1293） | **コピーではなく薄いcallerを置く。** 指定する入力は`claude-ci-fix.yml`と同じものに加え、自身の`workflow_dispatch`入力を`pr-number`・`mode`として渡す。導入は任意（画面のボタンからの修復を使わないリポジトリでは不要） |
+| `claude-pr-repair.yml` | Issueに紐づかないPR（develop→mainのPRなど）のCI失敗・コンフリクトを、issue-deckの画面のボタンから修復する（`workflow_dispatch`のみ）。**トリガー定義のみ**を持ち、本体は`reusable-claude-pr-repair.yml`を`uses:`で呼ぶ（#1293） | **コピーではなく薄いcallerを置く。** 指定する入力は`claude-ci-fix.yml`と同じものに加え、自身の`workflow_dispatch`入力を`pr-number`・`mode`として渡す。導入は任意（画面のボタンからの修復を使わないリポジトリでは不要） |
 | `reusable-claude-pr-repair.yml` | 上記のジョブ本体（`on: workflow_call`）。`repair`ジョブ1つ | **対象リポジトリへコピーしない。** issue-deck側の1つを共有する |
-| `release-develop-to-main.yml` | develop→mainのバージョンbump PR・リリースPR作成を自動化する（`workflow_dispatch`と、バージョンファイルへのpush）。**トリガー定義のみ**を持ち、本体は`reusable-release-develop-to-main.yml`を`uses:`で呼ぶ（#1181） | **コピーではなく薄いcallerを置く。** バージョン管理方式の差は`with:`の`version-file`・`version-query`・`bump-command`で指定する（下記「リリースワークフローのバージョン管理方式」） |
+| `release-flow-version.yml` | 公開フローの版上げ（版ファイル・更新履歴・iOSの版番号を1コミット積む）。**トリガー定義のみ**を持ち、本体は`reusable-release-flow-version.yml`を`uses:`で呼ぶ（#5881） | **コピーではなく薄いcallerを置く。** バージョン管理方式の差は`with:`の`version-file`・`version-query`・`bump-command`で指定する（下記「版上げのバージョン管理方式」） |
 | `version-tag-check.yml` | `main`宛のPRの時点で、**mainへ入るまで露見しないデプロイの失敗**を落とす（#1367・#2135）。リリースタグの重複と、`deploy.yml`の設定漏れの2ジョブ。**トリガー定義のみ**を持ち、本体は`reusable-version-tag-check.yml`を`uses:`で呼ぶ | **コピーではなく薄いcallerを置く。** バージョン管理方式の差は`with:`の`version-file`・`version-query`で、タグの接頭辞は`tag-prefix`で指定する（既定は`package.json`・`.version`・`v`）。**トリガーを`develop`へ広げないこと**（featureブランチのバージョンは直前のリリースのままでタグが必ず存在するため、developへの全PRが赤くなる） |
 | `reusable-version-tag-check.yml` | 上記のジョブ本体（`on: workflow_call`）。`version-tag-check`（タグの重複）と`deploy-config-check`（`deploy.yml`の設定漏れ。#2135）の2ジョブ。**検査を増やすときはこのファイルへジョブを足す**——callerを配り直さずに参照タグの更新だけで全リポジトリへ届く。**ファイル名は改名しない**（14リポジトリのcallerが名指ししており、改名するとタグを上げた瞬間に全リポジトリのmain宛PRが startup_failure になる） | **対象リポジトリへコピーしない。** issue-deck側の1つを共有する |
 | `deploy-retry.yml` | 本番デプロイ（`deploy.yml`）が一時的な失敗（SSH断・ネットワーク・アプリの起動待ち等）で落ちたとき、1回だけ自動で再実行する（#2134）。**トリガー定義のみ**を持ち、本体は`reusable-deploy-retry.yml`を`uses:`で呼ぶ | **コピーではなく薄いcallerを置く。** `workflow_run`の`workflows:`には**そのリポジトリの`deploy.yml`の`name:`**を書く（issue-deckは`Deploy to Production`）。`app-name`は互換のために残した入力で、使われない（#5180）。**`deploy.yml`のジョブ名が`build`・`deploy`と違う場合は`retryable-jobs`を渡して合わせる**（合っていないジョブだけが失敗したときは安全側に倒れて再実行しない）。導入は任意。**`vps`・`subpc`は実機のインフラ設定を流すため、入れるかを個別に判断する** |
@@ -463,7 +464,7 @@ CLAUDE.mdに**無いことを明記**しておかないと、エージェント�
 
 
 > **新しく置くcallerは、既存callerの版に合わせず最新のタグで置く。** #1591で
-> `clip-hive`・`ops-dashboard`へ`release-develop-to-main.yml`を足したときは、同じリポジトリの
+> `clip-hive`・`ops-dashboard`へ旧リリースcallerを足したときは、同じリポジトリの
 > 他のcallerが`v18`のままでも新規ファイルだけ`v19`（`bump_kind`対応込み）で置いた。
 > 既存callerの引き上げ（#1565）とは作業が別で、揃えて置くと引き上げ対象を自分で増やすことになる。
 
@@ -494,8 +495,7 @@ CLAUDE.mdに**無いことを明記**しておかないと、エージェント�
 > **対象の判定を機械で書けた**ため、別の配布
 > （`propagate-repair-workflows.yml`）として初回配置まで自動化してある——自動修復の前2つと
 > `claude-review-develop.yml`は`claude-issue-dispatch.yml`を持つリポジトリ、
-> `claude-pr-repair.yml`は`release-develop-to-main.yml`を持つリポジトリ、
-> `deploy-retry.yml`は`deploy.yml`を持つリポジトリが対象（ただし**`vps`・`subpc`へ配るかは
+> `claude-pr-repair.yml`と`deploy-retry.yml`は`deploy.yml`を持つリポジトリが対象（ただし**`vps`・`subpc`へ配るかは
 > 配布のときに判断する**。実機のインフラ設定を流すリポジトリのため）。`with:`は
 > 同じリポジトリの`claude-issue-dispatch.yml`から写す（**`claude-review-develop.yml`だけは
 > 写さない**。`reusable-claude-review-develop.yml`が`runtime-setup`等を宣言しておらず、
@@ -818,7 +818,7 @@ GraphQLのレート制限はRESTと別枠のため、RESTの5,000回/時も消�
 
 **呼び出し元に無いファイルを実行すると、本来の処理が成功していてもジョブ全体が失敗する。**
 
-実際に踏んだ形（#1181）。`reusable-release-develop-to-main.yml` が
+実際に踏んだ形（#1181）。当時の共有リリースworkflowが
 `.github/scripts/summarize-claude-usage.sh` を直接実行していたため、`signaly` で
 **バージョンbump自体は成功しバンプPRも作られたのに、使用量出力のステップだけが落ちて
 ジョブが失敗**した。
@@ -851,7 +851,7 @@ conclusion を見ないと、どこで落ちたか特定できない。
 # caller
 jobs:
   release:
-    uses: ./.github/workflows/reusable-release-develop-to-main.yml
+    uses: ./.github/workflows/reusable-release-flow-version.yml
     permissions:
       issues: write   # ← 呼ばれる側の全ジョブが要求する範囲を満たす必要がある
 ```
@@ -859,7 +859,7 @@ jobs:
 **通常のワークフローとルールが違う。** 通常は job が workflow レベルの既定を上回る指定をして
 よいが、**再利用可能ワークフローでは caller が渡した範囲が上限**になる。
 
-実際に踏んだ形。`release-develop-to-main.yml` は元のコピー方式で
+実際に踏んだ形。旧リリースworkflowは元のコピー方式で
 「workflowレベル `issues: read` ＋ `notify-failure` ジョブだけ `issues: write`」と書かれており、
 これはコピー方式では合法だった。再利用可能化した途端に超過と判定される。
 
@@ -880,11 +880,9 @@ jobs:
 YAMLとしては妥当なので構文チェックも通る。**推測で直すと、真因を潰さないまま2回目の失敗を招く**
 （実際そうなった）。
 
-### リリースワークフローのバージョン管理方式
+### 版上げのバージョン管理方式
 
-`release-develop-to-main.yml`は**バージョンの差だけで状態を判定する**（`main`と`develop`の
-バージョンが同じならバンプPRを作り、違えばdevelop→mainのPRを作る）。そのため
-**どこにバージョンがあるか**をcallerが伝える必要がある。
+版上げ（`release-flow-version.yml`）は**どこにバージョンがあるか**をcallerが伝える必要がある。
 
 | input | 既定 | 用途 |
 |---|---|---|
@@ -923,7 +921,7 @@ bump-command: python3 scripts/bump_version.py "$BUMP_KIND"
 **2. `preversion`に依存関係を要するコマンドがある**（#1591）
 
 **共有ワークフローはバージョンbumpのために依存関係をインストールしない。**
-`reusable-release-develop-to-main.yml`には`setup-node`も`npm ci`も無く、`actions/checkout`直後の
+`reusable-release-flow-version.yml`には`setup-node`も`npm ci`も無く、`actions/checkout`直後の
 チェックアウトでいきなり`npm version`を叩く。`preversion: npm test`（`eslint && tsc`）を持つ
 リポジトリでは、これが`node_modules`不在で走って`npm error code 127`（`eslint: not found`）に
 なり、bumpステップごと落ちる。
@@ -1009,7 +1007,7 @@ run: gh issue edit "$ISSUE_NUMBER" --remove-label "02.wip"
 ため、先にcallerを上げてしまえば問題は起きない。
 
 なお**このガードの非対称は#1490で解消した。** `claude-ci-fix`・`claude-conflict-resolve`に加え、
-同じく保護の無かった`claude-review-develop`・`release-develop-to-main`にも`gh label list`との
+同じく保護の無かった`claude-review-develop`と旧リリースworkflowにも`gh label list`との
 突き合わせを入れてある。上の注意が効くのは`v17`以前を参照しているリポジトリだけ。
 
 正しい順序は次のとおり（`dayspan`・`shopping-list`で実施した手順、#1129）。
@@ -1209,11 +1207,11 @@ scripts/sync-github-secrets.sh --manifest .github/org-secrets-manifest.tsv
 CI・デプロイの失敗は画面の表示とGitHub標準の通知で知る。新しいアプリのワークフローにも通知ステップは入れない。
 
 **変更内容の出どころは `.github/release-notes.md`。** 共有ワークフロー
-`reusable-release-develop-to-main.yml` がバージョンbumpのたびに、生成した利用者向けの文面
-（`RELEASE_CHANGELOG`・`RELEASE_USAGE`）をこのファイルへ書き出してバンプPRに含める。
+`reusable-release-flow-version.yml` が版上げのたびに、生成した利用者向けの文面
+（`RELEASE_CHANGELOG`・`RELEASE_USAGE`）をこのファイルへ書き出して版上げのコミットに含める。
 **各アプリの更新履歴ファイルとは別に持つ**——`RELEASE_CHANGELOG` を受け取る `"version"`
 lifecycleスクリプトを持つのはフリート16リポジトリ中7件しかなく、残りでは生成された文面が
-バンプPR本文にしか残らないため。
+残らないため。
 
 #### 環境変数名がリポジトリごとに違っても吸収できる
 
@@ -1581,9 +1579,6 @@ PRが既にマージ可能な状態だと**「既にマージ可能」として�
 付ける——**未配布のときと同じ「全て手動マージ」に、失敗したジョブのぶんノイズが加わるだけ**に
 なる。実測では、`claude-review-develop.yml`が未配布だった12リポジトリすべてに保護が無かった。
 
-同じ保護は`release-develop-to-main.yml`のバンプPR（同じく`gh pr merge --auto --merge`で予約する）
-にも効く。
-
 - **必須チェック名は対象リポジトリのCIのジョブ名に合わせる。** 実測でも`lint-and-build`・
   `test`・`verify`・`typecheck-and-test`・`backend`と割れており、`myroom`のように2つ
   （`backend`・`frontend`）あるリポジトリもある
@@ -1657,7 +1652,6 @@ develop運用のリポジトリと同一でよい（`on: pull_request: branches:
   `workflows/vN` は、この入力を含むリリース済みの同一タグへ置き換える。別途対象言語のCIを
   `main`向けPRで実行し、そのジョブをブランチ保護の必須チェックへ設定する。
   `vps`・`subpc`も`develop`を畳んだためこの形で入れる（#5164）。
-- **`release-develop-to-main.yml`は入れない。** マージがそのまま反映であり、リリースという段が無い
 - **`claude-ci-fix.yml`もそのまま置ける**（`workflows/v40`以降、#3356）。`reusable-claude-ci-fix.yml`の
   `detect`ジョブが`base.ref`に`develop`と`main`の両方を許容するため、caller自体はdevelop運用の
   リポジトリと同一の書式でよく、main向け専用のバリエーションは不要（`claude-review-develop.yml`と
@@ -1667,7 +1661,7 @@ develop運用のリポジトリと同一でよい（`on: pull_request: branches:
 
 ## 6. リポジトリ差異の吸収チェックリスト
 
-> **適用範囲**: 本節は**コピー方式のワークフロー**（現在は該当なし。以前は`shared-knowledge-propose.yml`が該当した）が対象。参照方式の6つ（`claude-issue-dispatch.yml`・`issue-labels.yml`・`claude-ci-fix.yml`・`claude-conflict-resolve.yml`・`claude-review-develop.yml`・`release-develop-to-main.yml`）は`with:`で吸収済みのため、ワークフローを編集する必要はない。
+> **適用範囲**: 本節は**コピー方式のワークフロー**（現在は該当なし。以前は`shared-knowledge-propose.yml`が該当した）が対象。参照方式の6つ（`claude-issue-dispatch.yml`・`issue-labels.yml`・`claude-ci-fix.yml`・`claude-conflict-resolve.yml`・`claude-review-develop.yml`・`release-flow-version.yml`）は`with:`で吸収済みのため、ワークフローを編集する必要はない。
 
 
 ワークフローファイルをそのままコピーしても動かない、個別カスタマイズが必要な観点。
@@ -1693,17 +1687,16 @@ develop運用のリポジトリと同一でよい（`on: pull_request: branches:
       呼ばない。実装エージェントがプロンプトの指示に従って自分で実行する）
 - [ ] **`risk-check`ジョブの自動マージ不可判定パターン**（ディレクトリ構成に応じたパスパターンの
       置き換え）
-- [ ] **バージョン管理方式**（`release-develop-to-main.yml`のバージョンbump処理が前提にする
-      `package.json`の`version`フィールド相当のものが存在するか）
+- [ ] **バージョン管理方式**（版上げが前提にする`package.json`の`version`フィールド相当のものが
+      存在するか）
 - [ ] **更新履歴表示の同期要否**（対象リポジトリが自アプリ内に更新履歴のコメント表示を持つか）。
-      `release-develop-to-main.yml`はバージョン判定ステップで利用者向けの更新履歴文言
-      （`changelog`）も生成し、バンプ処理を`npm version "$NEW_VERSION" --no-git-tag-version`
-      で実行する際に環境変数`RELEASE_CHANGELOG`としてexportする（#800）。更新履歴表示を持つ
-      リポジトリは、自分の`package.json`に`"scripts": {"version": "..."}`を定義し、その中で
-      `$RELEASE_CHANGELOG`を読んで自前の更新履歴ファイルを書き換える、という契約に乗るだけで
-      よい（`release-develop-to-main.yml`本体はリポジトリ固有の書き込み先を一切知らない）。
-      バンプコミットは`git add -A`で作成されるため、`"version"`スクリプトが新規作成・更新した
-      ファイルは自動的にコミットへ含まれる。更新履歴表示を持たないリポジトリでは`"version"`
+      版上げは利用者向けの更新履歴文言（`changelog`）も生成し、
+      `npm version "$NEW_VERSION" --no-git-tag-version`で実行する際に環境変数`RELEASE_CHANGELOG`として
+      exportする（#800）。更新履歴表示を持つリポジトリは、自分の`package.json`に
+      `"scripts": {"version": "..."}`を定義し、その中で`$RELEASE_CHANGELOG`を読んで自前の更新履歴
+      ファイルを書き換える、という契約に乗るだけでよい（共有workflow本体はリポジトリ固有の書き込み先を
+      一切知らない）。版上げのコミットは`git add -A`で作成されるため、`"version"`スクリプトが新規作成・
+      更新したファイルは自動的にコミットへ含まれる。更新履歴表示を持たないリポジトリでは`"version"`
       スクリプトを定義しなければよく、何も変わらない
 
 `m-guchi/shopping-list`のケーススタディでは、実際に差異が出たのは上記のうち

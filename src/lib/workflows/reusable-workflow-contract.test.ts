@@ -83,7 +83,7 @@ describe("再利用可能ワークフローの契約", () => {
     const reusable = workflowNames().filter((name) => isReusable(read(name)));
 
     expect(reusable.length).toBeGreaterThanOrEqual(3);
-    expect(reusable).toContain("reusable-release-develop-to-main.yml");
+    expect(reusable).toContain("reusable-release-flow-version.yml");
   });
 
   it("呼ばれる側の権限が caller の付与範囲を超えない", () => {

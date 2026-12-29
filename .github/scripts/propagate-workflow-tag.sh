@@ -8,7 +8,7 @@
 # 戻り値を見て件数を数えるため、失敗時は非0で返すこと。
 #
 # **廃止した旧リリースcaller（`release-develop-to-main.yml`）は、タグを上げずに削除する**（#6551）。
-# 呼び先の`reusable-release-develop-to-main.yml`は何もしない定義で、消した後のタグへ上げると
+# 呼び先の`reusable-release-develop-to-main.yml`は削除した（#6587）ので、消した後のタグへ上げると
 # `startup_failure`になる。判定はファイル名ではなく`uses:`の参照先で行う。
 #
 # `AUTO_MERGE=true`（既定）のときはIssueを作らず、PRを作ってマージまで進める（#1602）。

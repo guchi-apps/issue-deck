@@ -81,7 +81,6 @@ main   （直接push禁止、develop→mainのPRのみ、CI必須）
 - `.github/workflows/issue-labels.yml`（Phase2.5、作成済み）
 - `.github/workflows/claude-review-develop.yml`（Phase3、作成済み。Phase4で`risk-check`/`auto-merge`ジョブを追加）
 - `.github/workflows/claude-issue-dispatch.yml`（Phase5、作成済み）
-- `.github/workflows/release-develop-to-main.yml`（Phase6、作成済み）
 - 共有知識層の反映ワークフローはこのリポジトリには置かない（#2029で`shared-knowledge-propose.yml`を廃止。格上げの判定と`guchi-apps/docs`へのPR作成は同リポジトリ側の格上げ判定エージェントが行う。[docs/shared-knowledge.md](shared-knowledge.md)参照）
 
 手動セットアップ項目:

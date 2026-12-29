@@ -13,8 +13,8 @@ developの内容を本番（main）へ出す仕組み。公開はissue-deckの�
 - リリース候補（`release-rc/<番号>`）・公開準備（正式バンプ）・公開承認・作り直し・修正系列
 - 本番復旧系列と、その復旧PRの自動マージ
 
-`reusable-release-develop-to-main.yml`は、参照タグ固定の旧callerが残る配布先のために
-inputsの宣言だけを残した何もしないworkflowになっている。旧記録を読む表示・巡回・APIは#6550で削除した。
+旧共有workflow（`reusable-release-develop-to-main.yml`）と配布先の旧callerも削除した（#6551・#6587）。
+旧記録を読む表示・巡回・APIは#6550で削除した。
 旧記録のDBテーブル24個は#6583で削除した（外部エージェント向けAPIのものを含む。中の記録も消えた）。
 **#6550より前の版へ戻すと、消えたテーブルを読んで失敗する。**
 
@@ -91,7 +91,7 @@ issue-deck側の隣のファイルは読めないため。テスト（`scripts/r
 - **順序は「版番号を更新するPRを`develop`へマージ→その先頭をXcodeでビルド→最後に`main`へマージ」**
   （#3495）。版を確定させてからビルドするので実機に入る版が最終版になる。ビルドとマージを同時に走らせる案は、
   GitHub Actionsのmacosランナーが署名なしのシミュレータ向けまでしか作れず実機へ入れられないため採らない。
-  版番号を上げるPRは手で作る（旧`release-develop-to-main.yml`のバンプは#6536で廃止した）
+  版番号を上げるPRは手で作る（旧方式のバンプは#6536で廃止した）
 - ブランチ画面は、[src/lib/device-build-repos.ts](../../src/lib/device-build-repos.ts)に載った
   リポジトリだけ表示を変える。`main`の先頭（`/api/branch-flow`の同じGraphQLに相乗りで取る）を
   「実機に入っている版」として出し、「本番未反映」「本番反映」を「実機未反映」「実機反映（Xcode）」

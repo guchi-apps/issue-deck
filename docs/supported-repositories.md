@@ -1,8 +1,9 @@
 # 対応リポジトリ一覧
 
-> **旧方式のリリースは廃止した（#6536）。** 以下に残る`release-develop-to-main.yml`・`reusable-release-develop-to-main.yml`
-> の記述は過去の経緯と、まだ旧callerが残る配布先の説明。新しく置くのは版上げの`release-flow-version.yml`だけで、
-> 公開はissue-deckの「公開する」で行う（[multi-agent/release.md](multi-agent/release.md)「公開フロー」）。
+> **旧方式のリリースは廃止した（#6536）。** 旧caller（`release-develop-to-main.yml`）と旧共有workflow
+> （`reusable-release-develop-to-main.yml`）は削除済み（#6551・#6587）。以下の版ごとの記録・過去の事故に出てくる
+> 名前は当時のもの。新しく置くのは版上げの`release-flow-version.yml`だけで、公開はissue-deckの「公開する」で行う
+> （[multi-agent/release.md](multi-agent/release.md)「公開フロー」）。
 
 issue-deckのマルチエージェント自動化ワークフロー一式（`@claude`起動・ラベル遷移による
 計画〜実装〜PR作成〜レビューまでの無人実行）が実際に導入され、機能しているリポジトリを
@@ -78,8 +79,8 @@ GitHubの現在のアーカイブ状態を見ているため（[`lib/github/work
 | `guchi-apps/trainroute` | **運用終了（アーカイブ予定）**（2026-09-07。#2882） | **配布対象外**。運用終了までは**参照**（10個とも`@workflows/v26`）: `issue-labels.yml`・`claude-issue-dispatch.yml`・`claude-review-develop.yml`・`claude-conflict-resolve.yml`・`claude-ci-fix.yml`・`claude-pr-repair.yml`・`release-develop-to-main.yml`・`version-tag-check.yml`・`deploy-retry.yml`・`sync-secrets.yml` | あり（`AGENTS.md`に追記。`CLAUDE.md`は`@AGENTS.md`の1行） | 2026-09-07 | guchi-apps/aide#33, guchi-apps/trainroute#40, #2882 | 不要になったため廃止し、VPSから撤去することになった（起点: guchi-apps/trainroute#40、手順: guchi-apps/trainrouteの`docs/decommission.md`）。**削除ではなくアーカイブ**する（他リポジトリからのリンクを生かすため）。アーカイブするとIssue・PRが読み取り専用になり無人実行の対象として意味を持たなくなるため、issue-deck側の台帳（本表・共有ワークフローの配布対象・`scripts/local-repo-ports.conf`のポート帯）から外した（#2882）。**実際のリポジトリのアーカイブ操作自体はtrainroute側のdecommissionランブックで行うもので、このIssueのスコープ外。** 導入時（2026-08-26）の記録: **guchi-apps/aide#33（AIDEから通勤路線を読む）の依存として立ち上げたpublicリポジトリ。** Next.js 16 + Prisma + MariaDBで`runtime-setup: node-db`・`package-manager: npm`・`node-version: "24"`（`ci.yml`準拠）。**callerはcar-careから写したため`@workflows/v26`で、v27へは未追従** |
 | `guchi-apps/aide-ios` | 一部対応（#3472） | **参照**（2つとも`@workflows/v40`）: `ci.yml`（Xcodeビルド。参照ではなく実体）・`claude-review-main.yml`（main向けPRのレビュー。`enable-auto-merge: false`）。**`claude-issue-dispatch.yml`は置いていない**（無人実行なし。サブPCのローカルセッションで回す） | あり（`AGENTS.md`・`CLAUDE.md`） | 2026-09-24 | #3309, #3468, #3472, guchi-apps/aide-ios#13, guchi-apps/aide-ios#16, guchi-apps/aide-ios#22 | AIDEのiOSアプリ（private）。Xcodeプロジェクトだけで`package.json`を持たず、ビルドと実機検証はMac miniのXcode。develop/main運用へは移行済み（guchi-apps/aide-ios#22。`xcode-release.sh`が`develop`を取り込む）。ポート帯は割り当てていない（使っていた29000帯は`guchi-apps/agent-toban`へ移した。`scripts/local-repo-ports.conf`）。**自動修復は未導入**（導入はguchi-apps/aide-ios#16）。`claude-ci-fix.yml`は`workflows/v40`以降でmain直行に対応する（#3356）ため置くだけで効くが、`claude-conflict-resolve.yml`は`--base develop`固定のため`develop`ができるまで対象外。画面の配布（設定＞フリート運用）は前提の`claude-issue-dispatch.yml`が無いため不足として出さず、aide-ios側で手で置く。`runtime-setup: minimal`とし、`verify-commands`には「Linuxではxcodebuild不可」を明記する |
 | `guchi-apps/kakitori` | 一部対応（#6411） | **参照**（`@workflows/v60`）: `issue-labels.yml`。**実体**: `ci.yml`（`ios/scripts/check-project.py`とシェルの構文点検。Swiftはビルドしない）。**`claude-review-develop.yml`などの自動レビュー・自動修復のcallerは無く、developへのマージは手動**。`claude-issue-dispatch.yml`も置いていない（無人実行なし。サブPCのローカルセッションで回す） | あり（`CLAUDE.md`・`AGENTS.md`） | 2026-12-20 | #6411, #6412, guchi-apps/kakitori#1, guchi-apps/kakitori#3 | iOSの音声入力キーボード（private・XcodeGen）。`package.json`もデプロイも無い。ビルド確認は`ios/scripts/remote-build-check.sh`（Mac miniへSSH）。ポート帯は25000（`scripts/local-repo-ports.conf`）。**リリース検証は対象外**（リリースワークフローが無く、依頼するものが無い。経路を足すときは[src/lib/release-verification-config.ts](../src/lib/release-verification-config.ts)の台帳を移す）。**実機反映の一覧（`device-build-repos.ts`）には入れていない**（反映コマンドとTestFlightへ上げる手順がまだ無い。guchi-apps/kakitori#3の後に判断し直す） |
-| `guchi-apps/agent-toban` | 一部対応（#6532） | **参照**（`@workflows/v61`）: `issue-labels.yml`・`release-develop-to-main.yml`・`release-flow-version.yml`・`version-tag-check.yml`。**実体**: `ci.yml`・`windows.yml`・`release-artifacts.yml`。**`claude-review-develop.yml`などの自動レビュー・自動修復のcallerは無い**。`claude-issue-dispatch.yml`も置いていない（サブPCのローカルセッションで回す） | あり（`CLAUDE.md`） | 2026-12-28 | #6532, #6548 | Windowsデスクトップアプリ（Electron）。`deploy.yml`が無く、mainへのマージでインストーラーをReleaseへ公開する。ポート帯は29000 |
-| `guchi-apps/sekiso` | 一部対応（#6541） | **参照**（`@workflows/v61`）: `issue-labels.yml`・`release-develop-to-main.yml`・`release-flow-version.yml`・`sync-secrets.yml`・`version-tag-check.yml`。**実体**: `ci.yml`・`deploy.yml`。**自動レビュー・自動修復のcallerと`claude-issue-dispatch.yml`は無い** | あり（`CLAUDE.md`） | 2026-12-28 | #6541, #6543, #6548, #6567, guchi-apps/sekiso#1 | 旧名`kasane`（2026-12-28に改名）。画面の「新規アプリを立ち上げる」で作ったNext.js + Prisma + MariaDBアプリ（`runtime-setup: node-db`・pnpm）。立ち上げ直後は雛形だけで、初期化（guchi-apps/sekiso#1）まで`ci.yml`は失敗する。ポート帯は64000 |
+| `guchi-apps/agent-toban` | 一部対応（#6532） | **参照**（`@workflows/v61`）: `issue-labels.yml`・`release-flow-version.yml`・`version-tag-check.yml`。**実体**: `ci.yml`・`windows.yml`・`release-artifacts.yml`。**`claude-review-develop.yml`などの自動レビュー・自動修復のcallerは無い**。`claude-issue-dispatch.yml`も置いていない（サブPCのローカルセッションで回す） | あり（`CLAUDE.md`） | 2026-12-28 | #6532, #6548 | Windowsデスクトップアプリ（Electron）。`deploy.yml`が無く、mainへのマージでインストーラーをReleaseへ公開する。ポート帯は29000 |
+| `guchi-apps/sekiso` | 一部対応（#6541） | **参照**（`@workflows/v61`）: `issue-labels.yml`・`release-flow-version.yml`・`sync-secrets.yml`・`version-tag-check.yml`。**実体**: `ci.yml`・`deploy.yml`。**自動レビュー・自動修復のcallerと`claude-issue-dispatch.yml`は無い** | あり（`CLAUDE.md`） | 2026-12-28 | #6541, #6543, #6548, #6567, guchi-apps/sekiso#1 | 旧名`kasane`（2026-12-28に改名）。画面の「新規アプリを立ち上げる」で作ったNext.js + Prisma + MariaDBアプリ（`runtime-setup: node-db`・pnpm）。立ち上げ直後は雛形だけで、初期化（guchi-apps/sekiso#1）まで`ci.yml`は失敗する。ポート帯は64000 |
 
 > **参照バージョンは表に書くが、正はcallerファイル。** タグを上げたら表も直すが、
 > 実態は各リポジトリの`.github/workflows/`を見るのが確実。次のコマンドで一覧できる。
@@ -265,7 +266,7 @@ guchi-apps/question#39）、アプリのコードを持たない。**サブPCの
 |---|---|
 | ブランチ運用 | `develop`/`main`へ移行する（guchi-apps/aide-ios#22）。`issue-<番号>`は`develop`から切り`develop`向けにPR |
 | `main`の意味 | **Xcodeで実機に入れた版。** Macの`scripts/xcode-release.sh`だけが、ビルドしたコミットを`main`へマージする（`gh pr merge --match-head-commit`。`develop`が先へ進んでいたら止まる） |
-| 反映の順序（#3495） | **版番号を更新するPRを`develop`へマージ（旧`release-develop-to-main.yml`は何もしなくなった。#6536）→バンプ済みの`develop`先頭をMacでXcodeビルド→実機確認→最後に`main`へマージ。** ビルドしたものが最終版になり、マージとビルドの時点がずれない。`main`へのマージをビルドより先にしない（Actionsのmacosランナーは署名なしのシミュレータビルドまでで、実機へ入れられないため同時実行はできない）。`MARKETING_VERSION`の`version.json`との同期と`xcode-release.sh`のバンプ確認・タグ付けはaide-ios側で実施する |
+| 反映の順序（#3495） | **版番号を更新するPRを`develop`へマージ（旧リリースworkflowは廃止した。#6536）→バンプ済みの`develop`先頭をMacでXcodeビルド→実機確認→最後に`main`へマージ。** ビルドしたものが最終版になり、マージとビルドの時点がずれない。`main`へのマージをビルドより先にしない（Actionsのmacosランナーは署名なしのシミュレータビルドまでで、実機へ入れられないため同時実行はできない）。`MARKETING_VERSION`の`version.json`との同期と`xcode-release.sh`のバンプ確認・タグ付けはaide-ios側で実施する |
 | 盤面 | develop向けPRのマージで`Develop`、`main`へのマージ（＝実機反映）で`Done` |
 | 画面 | ブランチ画面に「実機に入っている版」（`main`の先頭）を出し、未反映の束はマージボタンの代わりにMacで打つコマンドを出す（[src/lib/device-build-repos.ts](../src/lib/device-build-repos.ts)。詳細は[multi-agent/release.md](multi-agent/release.md)「Xcodeで実機へ反映するリポジトリ」） |
 
@@ -375,7 +376,7 @@ develop向けPRを「自動マージしてよい」「ユーザーのマージ�
 
 **`aide-bot`は立ち上げ（#2213）の時点から配布済み。** 初期化Issue（guchi-apps/aide-bot#1）で
 callerを8つまとめて置いたため、この配布経路の後追いが要らなかった。同じことが下の
-`release-develop-to-main.yml`・自動修復3つ・`version-tag-check.yml`にも当てはまる。
+自動修復3つ・`version-tag-check.yml`にも当てはまる。
 **新しいリポジトリでこう置けるとは限らない**——揃えたのは初期化を実装したセッションで、
 画面の「新規アプリを立ち上げる」が自動で配るわけではない。
 （#6578以降は立ち上げの雛形が置く。[new-app-launch.md](new-app-launch.md)）
@@ -393,9 +394,6 @@ for r in $(gh repo list guchi-apps --limit 60 --no-archived --json name --jq '.[
     --jq .name >/dev/null 2>&1 && echo "$r: あり"
 done
 ```
-
-**リリースフロー（`release-develop-to-main.yml`）とは配布の軸が別。** 実際、`db-console`は#1551で
-リリースフローだけを足し、`claude-review-develop.yml`は未配布のままにしていた。
 
 ### 12リポジトリすべてへ配ると決めた（#1475）
 
@@ -464,10 +462,6 @@ Pull requests / Actions / Workflows / Metadata だけで、**Administration を�
    配布スクリプトは前提が揃っているかを**読んで警告するだけ**で、設定は変えない
 3. 各リポジトリで配布PRを確認してマージする（GitHub Actionsの変更なので自動マージしない）
 
-**同じ保護が`release-develop-to-main.yml`のバンプPRにも効く。** バンプPRも
-`gh pr merge --auto --merge`で自動マージを予約しており、保護が無いリポジトリでは同じ理由で
-失敗して警告だけ出し、実際には画面のリリース操作で手動マージされていた。
-
 ### `vps`・`subpc`（#2103）
 
 **この2件へも配ると決めた**（起点は guchi-apps/question#26「すべてのリポジトリで、developへの
@@ -486,7 +480,7 @@ Issueへのコメント・ラベル付与だけで、コードを書かない。
 | `develop`のブランチ保護 | ruleset `protect develop`（id=20909317） | 同（id=20909724） |
 | 必須ステータスチェック | `verify`（`ci.yml`の実ジョブ名） | `shell`（同左） |
 | CIのワークフロー名 | `CI`（`wait-for-ci`は`name == "CI"`で探す） | 同左 |
-| org secrets | `CLAUDE_CODE_OAUTH_TOKEN`・`WORKFLOW_PAT`とも到達済み（`release-develop-to-main.yml`が使用中） | 同左 |
+| org secrets | `CLAUDE_CODE_OAUTH_TOKEN`・`WORKFLOW_PAT`とも到達済み | 同左 |
 
 **自動マージの取り分は文書だけになる。** 直近のdevelop向けPR（vps 16本・subpc 14本）を内蔵
 パターンと下記`risk-paths`で判定すると、自動マージされるのは7本で、**すべてREADME.md・
@@ -538,7 +532,7 @@ mainマージが即本番反映になるこの2件ではむしろ望ましい。
 あるのは、無人実行のcallerを持たないリポジトリへの**新しいcallerの追加**だけ。
 
 **`claude-issue-dispatch.yml`はどのcallerの`requires`にも入っている**（#2303）。
-`vps`・`subpc`は`release-develop-to-main.yml`・`deploy.yml`を持つため、入っていないと
+`vps`・`subpc`は`deploy.yml`を持つため、入っていないと
 `claude-pr-repair.yml`・`deploy-retry.yml`が不足として挙がるが、
 `.github/scripts/propagate-repair-workflows.sh`は参照タグと`with:`の写し元である
 `claude-issue-dispatch.yml`が無いと`fail`で落ちるので、押した時点で必ず失敗する。
@@ -575,32 +569,11 @@ mainマージが即本番反映になるこの2件ではむしろ望ましい。
 （`reusable-claude-review-develop.yml`の`grep -q '^package\.json$'`）、この2件はどちらも
 ルートに`package.json`を持たない方針のため、`any`・`none`のどちらでも結果が変わらない。
 
-## `release-develop-to-main.yml`の配布状況（#1551）
-
-**issue-deckの画面のリリースボタンが出るかどうかは、このcallerの実在だけで決まる**
-（#1538。判定は[`lib/github/release-workflow-cache.ts`](../src/lib/github/release-workflow-cache.ts)の
-`releaseWorkflowExists`で、結果は10分キャッシュする）。無人実行（計画〜実装）を入れているかとは
-独立しているため、ここに分けて記録する。
-
-**通知ベル（PC・スマホ）とリポジトリ一覧のバッジ（スマホ）も同じ基準になった**（#1727。
-ベルは#1772でスマホのヘッダーにも置いた）。こちらは
-`/api/repositories/release-pending-merges`が母集団を`hasClaudeWorkflow: true`で先に絞っており、
-#1538がボタンについて取り除いたのと同じ代用（`claude-issue-dispatch.yml`の有無で
-「リリースworkflow導入済み」を代用する）が残っていた。無人実行を入れずにリリースフローだけを
-載せたリポジトリでは、**ボタンは出るのに「マージ待ち」の通知だけ出ない**という食い違いになる。
-
-2026-08-16時点の実測。
-
-| 配布済み | `issue-deck`（ローカルパス参照）・`shopping-list`・`dayspan`（この2つはコピー方式）・`car-care`・`meisai-lab`・`asset-manager`・`subscription-lists`・`portfolio`・`solitaire`・`myroom`・`signaly`・`aide`・`db-console`（#1551で追加）・**`clip-hive`・`ops-dashboard`**（#1591で追加）・**`subpc`・`vps`**（#1706・#1727。2026-08-16に導入） |
-|---|---|
-| **未配布** | なし |
-| **対象外** | **`docs`**（デプロイを持たず「マージ＝全アプリへ反映」のため、リリースという段階を挟む意味が無い。guchi-apps/docs#15） |
-
-**`aide-bot`はこの実測の後に作られ、立ち上げ（#2213）の時点で配布済み。**
+## 無人実行を入れていないリポジトリ
 
 ### `subpc`・`vps`・`docs`（インフラ設定・共有知識のリポジトリ）
 
-無人実行（計画〜実装）は入れないまま、**リリースフローだけを載せた**対象
+無人実行（計画〜実装）は入れないまま、当時の**リリースフローだけを載せた**対象
 （#1706・#1727。作業は guchi-apps/subpc#13・guchi-apps/vps#80。**2026-08-16に完了**）。
 `docs`だけはリリースフローも入れない（後述）。
 
@@ -634,7 +607,6 @@ mainマージが即本番反映になるこの2件ではむしろ望ましい。
 | デフォルトブランチ | `main`（据え置き） | `main`（据え置き） | `main` |
 | `develop` | あり（`main`から作成） | あり（**#79で`main`へ揃え直した**） | **持たない**（作ったうえで削除） |
 | バージョンファイル | `version.json`（`1.0.0`） | `version.json`（`1.0.0`） | 無い |
-| `release-develop-to-main.yml` | `@workflows/v19`（`develop`・`main`の両方） | 同左 | 入れない |
 | `deploy.yml` | ある（`push: main`。**サブPC上のセルフホストランナー**） | ある（`push: main`。SSHでVPSへ反映） | 無い |
 | Allow auto-merge | 有効 | 有効 | 有効（使わない） |
 | `version-tag-check.yml` | 対象外（`deploy.yml`に`tag`ジョブが無い） | 対象外（同左） | 対象外 |
@@ -697,23 +669,11 @@ behindになり、guchi-apps/vps#79と同じ分岐状態に向かう。**この�
 （`version.json` + `version-file`・`bump-command`。上記「リリースワークフローのバージョン管理方式」）。
 `package.json`を置いてしまうと、依存を持たないインフラ設定リポジトリにnpmの体裁だけが増える。
 
-**デフォルトブランチが`main`のままでも載せられるが、callerは`main`にも入れる。**
-`workflow_dispatch`はワークフローファイルがデフォルトブランチに無いと有効にならず、
-issue-deckの起動（`ref: develop`のdispatch）が404になる。**この2件はデフォルトを`develop`へ
+**この2件はデフォルトを`develop`へ
 移さない**——どちらも`drift-check.yml`が`schedule`で動き、スケジュール実行はデフォルトブランチの
 内容を実機と突き合わせるため、`develop`をデフォルトにすると`main`未反映の変更が毎日ドリフトとして
 報告される（`db-console`でデフォルトを`develop`へ移したときとは事情が違う。あちらは
 `issues`・`issue_comment`のワークフローを載せるための変更だった）。
-
-> **issue-deckのリリース画面のバージョン表示は`package.json`固定**
-> （[`lib/github/release-api.ts`](../src/lib/github/release-api.ts)の`fetchPackageVersion`）。
-> `version.json`を使うリポジトリでは`main`/`develop`の版数が`-`と表示され、
-> `release_pending`（developだけbump済みの過渡状態）も判定されない。**起動・PR作成・マージ待ちの
-> 通知はいずれもPRの実在から判定するため動く。** 既に`signaly`が同じ状態にある。
-
-**未配布のリポジトリではリリースボタンが出ない。** 押せないだけでなく、develop→mainのリリースPRも
-バージョンbumpも自動化されないため、リリースは手作業になる（手作業リリースはタグ重複などの
-リポジトリ固有の制約を毎回踏む。[multi-agent/release.md](multi-agent/release.md)参照）。
 
 ### `claude-config`（個人設定）
 
@@ -771,59 +731,10 @@ GitHub Actionsの実行環境には存在しないため、無人実行に実装
 >   （`README.md`はセッションへ自動で読み込まれない）。`subpc`・`vps`・`docs`が
 >   `CLAUDE.md`に自リポジトリ向けの節を持っているのと、ここだけ扱いが違う
 
-### callerの`bump_kind`入力の配布状況（#1603）
-
-**`@workflows/v19`への引き上げだけでは、画面から上げ幅（major/minor/patch）を指定できない。**
-`reusable-release-develop-to-main.yml`が`bump-kind`を受け取れるようになっても、指定を運ぶのは
-caller側の`workflow_dispatch`の`inputs`で、そこは配布（`propagate-workflow-tag.yml`）が
-書き換える`@workflows/vN`・`prompts-ref`の外にあるため、**タグ配布とは別に手で足す必要がある**
-（#1565の②）。足すまでは画面で上げ幅を選ぶと「上げ幅の指定に未対応です」になる
-（自動判定での起動は従来どおり動く）。
-
-callerに置く形は次の2か所で、`issue-deck`自身の
-[`release-develop-to-main.yml`](../.github/workflows/release-develop-to-main.yml)が手本になる。
-
-```yaml
-on:
-  workflow_dispatch:
-    inputs:
-      bump_kind:
-        description: "バージョンの上げ幅（autoならコード差分から自動判定）"
-        required: false
-        type: choice
-        default: auto
-        options: [auto, patch, minor, major]
-
-jobs:
-  release:
-    with:
-      # pushトリガー（バンプPRのマージ）で起動したときは`inputs`自体が無いため空文字を渡す。
-      bump-kind: ${{ github.event_name == 'workflow_dispatch' && inputs.bump_kind || '' }}
-```
-
-`with:`を持たないcallerでは`with:`ごと足す。`bump-kind`は`version-file`・`bump-command`と
-並べて書けるが、`workflow_dispatch`の入力名は`bump_kind`（アンダースコア）、
-再利用可能ワークフローの入力名は`bump-kind`（ハイフン）で**綴りが違う**。
-
-2026-08-15時点の実測。
-
-| caller対応済み | `issue-deck`・**`clip-hive`・`ops-dashboard`**（#1591。新規配置時に最初からv19+`bump_kind`で置いた）・**`car-care`・`dayspan`・`aide`・`asset-manager`・`myroom`・`subscription-lists`・`shopping-list`・`portfolio`・`signaly`・`solitaire`・`meisai-lab`・`db-console`**（#1603。v19配布PRへ追加コミット。**develop（またはmain）へマージされるまでは効かない**） |
-|---|---|
-| **未対応** | なし |
-
-**`aide-bot`もcaller対応済み**（立ち上げ時点で`bump-kind`付きのv25 callerを置いている）。
-
-> **`db-console`は#1565の対象リストから漏れていた。** #1551で後から`release-develop-to-main.yml`を
-> 足したリポジトリで、リストが書かれた時点の11件に入っていなかった。配布状況を数えるときは、
-> 上の「配布済み」の表（callerの実在）を起点にする。
-
-**`workflow_dispatch`はdevelopのworkflow定義を見る。** そのため上げ幅を指定できるようになるのは
-callerがdevelopへマージされた後で、PRブランチにコミットした時点ではまだ指定できない。
-
 ### `npm version` は依存関係の無いところで走る（#1591）
 
 **共有ワークフローはバージョンbumpのために依存関係をインストールしない。**
-`reusable-release-develop-to-main.yml`には`setup-node`も`npm ci`も無く、`actions/checkout`直後の
+`reusable-release-flow-version.yml`には`setup-node`も`npm ci`も無く、`actions/checkout`直後の
 チェックアウトでいきなり`npm version <新版> --no-git-tag-version`を叩く。そのため
 **`preversion`にテスト・Lintを置いているリポジトリは、既定のbumpコマンドでは必ず落ちる。**
 
@@ -843,7 +754,7 @@ bump-command: npm version "$NEW_VERSION" --no-git-tag-version --ignore-scripts &
 ```
 
 **`preversion`自体は消さない。** ローカルで`npm version`を叩いたときのガードとして機能しており、
-品質確認はバンプPR上のCIでも行われる。逆に、これから`version` lifecycleを足すリポジトリでは
+品質確認は公開の点検のCIでも行われる。逆に、これから`version` lifecycleを足すリポジトリでは
 **`preversion`を作らず、`version`フックから呼ぶスクリプトもNode標準モジュールだけで書く**
 （#1591の`ops-dashboard`はこの形にしたため`bump-command`が要らなかった）。
 
@@ -858,12 +769,12 @@ bump-command: npm version "$NEW_VERSION" --no-git-tag-version --ignore-scripts &
 | 追記はするが**枠だけ**（`RELEASE_CHANGELOG`を読まない） | `signaly`（`scripts/bump_version.py`が`frontend/changelog.js`へスタブを足す。`bump-command`経由のため`npm`のlifecycleではない） |
 | 何もしない（バージョンだけが上がる） | `car-care`・`subscription-lists`・`asset-manager`・`portfolio`・`myroom`・`db-console`・`aide`・**`aide-bot`**（更新履歴ファイルと`"version"` lifecycleスクリプトのどちらも持たない） |
 
-**生成された文面はそのままバンプPRに入る。** 利用者が読む文章のため、バンプPRのレビュー時に
-内容を確認する（記載してよい内容の基準はchangelog-ja skill）。
+**生成された文面はそのまま版上げのコミットに入る。** 利用者が読む文章のため、
+内容に注意する（記載してよい内容の基準はchangelog-ja skill）。
 
 **あわせて`.github/release-notes.md`へも書き出す（#2391）。** 上の表のとおり受け取り側を持つのは
-7リポジトリだけで、残りでは生成された文面がバンプPR本文にしか残らなかった。共有ワークフローが
-バンプコミットへこのファイルを含めるようにしたため、**更新履歴ファイルを持たないアプリでも
+7リポジトリだけで、残りでは生成された文面が残らなかった。版上げの共有ワークフローが
+コミットへこのファイルを含めるため、**更新履歴ファイルを持たないアプリでも
 リリース通知の本文に変更内容が載る**。ファイルは最新リリースぶんだけを持ち、毎回上書きする
 （履歴として積まない。積む場所は各アプリの更新履歴ファイル）。
 
@@ -877,21 +788,11 @@ bump-command: npm version "$NEW_VERSION" --no-git-tag-version --ignore-scripts &
 | `RELEASE_USAGE`を反映する | **`issue-deck`**（#1764。`src/lib/changelog.ts`の`usage`として持ち、設定 →「更新履歴」に出す。最初の1件） |
 |---|---|
 | 受け取れる状態にある | `shopping-list`・`dayspan`・`meisai-lab`・`solitaire`・`clip-hive`・`ops-dashboard`（`"version"` lifecycleスクリプトを持つ。反映はリポジトリごとのIssueで順次対応する） |
-| 生成されるが使われない | 上記以外（`RELEASE_CHANGELOG`と同じ扱い。バンプPR本文には出る） |
+| 生成されるが使われない | 上記以外（`RELEASE_CHANGELOG`と同じ扱い。`.github/release-notes.md`には残る） |
 
-**issue-deckの画面では、バンプPRが開いている間だけスマホのリリースシートに「使い方（利用者向け）」
-として出る**（`src/components/dashboard/release-progress.tsx`）。恒久的な置き場所は各アプリの
-更新履歴画面で、そちらが本来の届け先。issue-deck自身の届け先は設定 →「更新履歴」
+**恒久的な置き場所は各アプリの更新履歴画面で、そちらが本来の届け先。**issue-deck自身の届け先は設定 →「更新履歴」
 （`src/components/dashboard/settings/changelog-section.tsx`・#1764）。受け取り方は
 [docs/cross-repo-setup-guide.md](cross-repo-setup-guide.md)の「`RELEASE_USAGE`（使い方）の受け取り方」を参照。
-
-```bash
-# 配置状況の確認
-for r in $(gh repo list guchi-apps --limit 60 --no-archived --json name --jq '.[].name'); do
-  gh api "repos/guchi-apps/$r/contents/.github/workflows/release-develop-to-main.yml" \
-    --jq .name >/dev/null 2>&1 && echo "$r: あり"
-done
-```
 
 ## 不足しているcallerの配布状況（#1948・#1475）
 
@@ -900,7 +801,7 @@ done
 無いリポジトリでは押しても404になり、**押すまでそれが分からなかった**——起票のきっかけも
 guchi-apps/aideでこれを押したことだった。
 
-2026-08-18時点の実測（`claude-review-develop.yml`とも`release-develop-to-main.yml`とも独立した軸）。
+2026-08-18時点の実測（`claude-review-develop.yml`とは独立した軸）。
 
 | ワークフロー | 配布済み | 未配布 |
 |---|---|---|
@@ -1267,18 +1168,10 @@ repo=guchi-apps/shopping-list workflow=release-develop-to-main.yml base-commit=b
 `shared-knowledge-propose.yml`（共有知識層、#889）のマーカーは追加しない。#2029でissue-deck側の
 ワークフローを廃止したため、ドリフトを監視する対象が無い。
 
-### guchi-apps/dayspan
+### guchi-apps/dayspan（対象ファイルの削除により記録なし）
 
-<!-- sync-state: repo=guchi-apps/dayspan workflow=release-develop-to-main.yml base-commit=b198601c22aea091124b9734326032ec65b6cee1 -->
-
-base-commitは各ワークフローファイル冒頭の「移植元コミット」コメント（dayspan側に記載がある）と同じ値。
-
-**残っているのは`release-develop-to-main.yml`だけ。** `issue-labels.yml`・
-`claude-issue-dispatch.yml`は当初から参照方式でマーカーを持たず、
-`claude-review-develop.yml`・`claude-conflict-resolve.yml`・`claude-ci-fix.yml`の3つは
-**2026-08-13にマーカーを削除**した（#1129。shopping-listと同じ理由）。
-
-**最終同期日: 2026-08-13**
+コピー方式で最後まで残っていた旧リリースワークフローは削除済みで、issue-deck側にも比較対象が
+無いため、マーカーは置かない（#6587）。他の3ファイルのマーカーは**2026-08-13に削除**した（#1129）。
 
 ## 参照方式のワークフローは sync-state の対象外
 
