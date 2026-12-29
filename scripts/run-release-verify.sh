@@ -29,6 +29,7 @@ source "$SCRIPT_DIR/lib/release-evidence.sh"
 
 WORK_ROOT="${ISSUE_DECK_RELEASE_VERIFY_ROOT:-${TMPDIR:-/tmp}/issue-deck-release-verify}"
 STEP_TIMEOUT="${ISSUE_DECK_RELEASE_VERIFY_STEP_TIMEOUT_SECONDS:-1500}"
+STEP_KILL_AFTER="${ISSUE_DECK_RELEASE_VERIFY_STEP_KILL_AFTER_SECONDS:-30}"
 HEARTBEAT_SECONDS="${ISSUE_DECK_RELEASE_VERIFY_HEARTBEAT_SECONDS:-60}"
 MAC_HOST_NAME="${MAC_HOST:-guchimac-mini}"
 # 最終結果の再送間隔（秒・#5778）。通信エラー・2xx以外ならこの順に待って送り直す。heartbeatは止めた後なので、
@@ -155,6 +156,18 @@ finish() {
   release_workspace
   heartbeat_stop
   release_verify_report "$status" "$message" "$result"
+}
+
+# run_step <秒数> <コマンド...>: 検証コマンドを制御端末から切り離して、時間制限つきで動かす。
+# tmuxの中の`timeout`はコマンドを端末の背景グループに置くため、テストが対話シェル（`bash -lic`など）を起動すると
+# 端末の操作で全体が一時停止し（SIGTTOU）、時間切れのSIGTERMでも終わらずに後続の統合検証まで塞ぐ。
+# `--kill-after`は、SIGTERMで終わらないコマンドを確実に終わらせる備え
+run_step() {
+  local seconds="$1"
+  shift
+  local -a runner=(setsid -w)
+  command -v setsid >/dev/null 2>&1 || runner=()
+  ${runner[@]+"${runner[@]}"} timeout --kill-after="$STEP_KILL_AFTER" "$seconds" "$@"
 }
 
 WORKTREE=""
@@ -362,7 +375,7 @@ main() {
       step_command=(node "$SCRIPT_DIR/ci/run-required-checks.mjs" --group build)
     fi
     local step_code=0 step_kind=""
-    (cd "$WORKTREE" && timeout "$STEP_TIMEOUT" "${step_command[@]}") >"$output_file" 2>&1 || step_code=$?
+    (cd "$WORKTREE" && run_step "$STEP_TIMEOUT" "${step_command[@]}") >"$output_file" 2>&1 || step_code=$?
     if ((step_code == 0)); then
       summary+="実施・成功: ${step}"$'\n'
       evidence_add_step "$EVIDENCE_FILE" "$step" passed 0 "" ""
@@ -394,7 +407,7 @@ main() {
       RUNNING_MESSAGE="Macでのビルド確認を実行中です"
       release_progress_set mac "$((2 + command_count))" "$RUNNING_MESSAGE"
       release_verify_report running "$RUNNING_MESSAGE"
-      if (cd "$WORKTREE" && timeout "$STEP_TIMEOUT" bash ios/scripts/remote-build-check.sh) >"$WORK_ROOT/${repo}-${pr_number}-mac.out" 2>&1; then
+      if (cd "$WORKTREE" && run_step "$STEP_TIMEOUT" bash ios/scripts/remote-build-check.sh) >"$WORK_ROOT/${repo}-${pr_number}-mac.out" 2>&1; then
         summary+="Mac検証: 実施・成功"$'\n'
         mac_result_set passed "Macでのビルド確認に成功しました"
       else

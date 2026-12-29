@@ -48,6 +48,8 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
   **コマンドの無い・対象外理由のあるリポジトリはジョブを積まず`not_applicable`（理由付き）で記録**する（他リポジトリへ`pnpm`前提を流用して誤った成功を出さない）
 - サブPCのpoller（`DISPATCH_POLLER_VERSION=35`以降・`releaseVerify`を申告）が`scripts/run-release-verify.sh`をtmuxで起動する。
   mainの先端へリリースheadをマージした一時worktreeで、コマンドを順に実行する。競合・失敗は`failed`、完走は`passed`
+- **検証コマンドは制御端末から切り離して動かす**（`run_step`の`setsid`）。tmuxの端末につながったままだと、対話シェルを起動するテストがSIGTTOUで一時停止し、時間切れでも終わらない。
+  heartbeatは届き続けるのでジョブは実行中のまま残り、同じホストの統合検証（1台1本。#6252）をすべて塞ぐ。SIGTERMで終わらないコマンドは30秒後にSIGKILLで止める
 - 既存CI（`ci.yml`のhead SHA成功）は証跡URLとして再利用するが、統合状態のビルド・テストの代わりにはしない。サマリは実施／未実施／対象外を行ごとに残す
 - Mac検証: `ios/`に差分があるときだけ`ios/scripts/remote-build-check.sh`を実行する。差分なしは対象外、スクリプト無し・Mac未接続は**成功にせず`unverifiedScope`付きの`passed`（＝要確認）**
 - 結果は`/api/dispatch/report`の`releaseVerification`として届き、記録先はジョブの対象で決まる（ランナーは別の対象へ書けない）。完走しても結果が無ければ`failed`
