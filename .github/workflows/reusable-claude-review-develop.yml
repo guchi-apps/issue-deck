@@ -1928,12 +1928,11 @@ jobs:
             echo "自動マージの予約失敗で付いたものと確かめられないため、00.check-userを残します。"
             exit 0
           fi
-          HELD_AT="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
-            --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-merge-hold-after-failure -->")) | .created_at' \
-            | tail -n 1)"
-          HELD_COUNT="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
-            --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-merge-hold-after-failure -->")) | .id' \
-            | wc -l)"
+          # 時刻と件数は同じ取得結果から算出する(2回に分けて取ると、間に入った印を時刻で検出できない)
+          HELD_LIST="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-merge-hold-after-failure -->")) | .created_at')"
+          HELD_AT="$(printf '%s\n' "$HELD_LIST" | sed '/^$/d' | tail -n 1)"
+          HELD_COUNT="$(printf '%s\n' "$HELD_LIST" | sed '/^$/d' | wc -l)"
           # created_atは秒単位なので、同じ秒に記録された保留も「後の保留」として扱う(安全側に倒す)
           if [ -n "$HELD_AT" ] && ! [[ "$HELD_AT" < "$MARKED_AT" ]]; then
             echo "予約失敗の後に別の保留があるため、00.check-userを残します。"
