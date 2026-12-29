@@ -332,7 +332,7 @@ AIレビューはテスト実行の代わりにしない。個別レビューの
 - **レビューの実行時の事実は、結果の報告時にサーバーが記録する**（`applyReleaseReviewReport`が、ジョブを取得したホストの`checkoutStartedCommit`を`findings.hostFacts`へ）。チェックアウトの現在のHEADは含めない（ランナーの`runner_host_fingerprint`と同じ）。記録の無い旧結果は「事実が違う」として1回だけ照合し直す（既に更新済みでも旧結果が残る場合の再照合経路）。
 - **契機はpollerの`claim`ごとの巡回だけ**（`sweepReleaseReviewReevaluation`に相乗り。1分に1回まで・直近14日・20件まで）。**DBだけで「実行時・前回の印と違うホストの事実がある」対象を先に絞り**、その対象にだけ稼働情報（issue-deck自身の候補はGitHubのcompare）を読む。同じ対象・同じ事実の照合は10分に1回まで。heartbeatの反復や「最新」表示では起動時コミットが変わらないので積まない。ホストの申告（`/api/dispatch/hosts`）では判定しない——申告の頻度でGitHub APIを呼ぶことになるため。
 - **重複・無限ループを止めるのは**、ジョブの`activeKey`・印`opsReevaluation`（同じ事実で1回）・結果に記録される`hostFacts`（再評価後の結果は同じ事実なので再び積まない）。自動の再評価は他方の契機の印を残す（`rerunReleaseReviewJob`）。人の再実行は従来どおり印を持ち越さない。
-- **候補の取消・公開済み・SHAの変更後は積まない**（`isCurrentReleaseReviewTarget`。#4664と共用）。積めなければ`ai_review`へ失敗を記録しない（`recordNoHost: false`）。
+- **同じPRに、より新しく依頼された別のSHAの記録がある古い対象は積まない**（`isCurrentReleaseReviewTarget`。#4664と共用）。積めなければ`ai_review`へ失敗を記録しない（`recordNoHost: false`）。
 - **報告なしで終わったときは**、#4664と同じ`fail_stalled`で`failed`へ戻し、手動の再実行へ戻す（`decideReviewReevaluation`が両方の印を見る）。
 - **更新の事実だけで合格・公開・修正Issueの作成はしない。** 結果はレビューが出し直す。
 

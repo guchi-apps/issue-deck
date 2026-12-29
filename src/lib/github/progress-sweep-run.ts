@@ -164,7 +164,6 @@ export type ProgressSweepAction = {
     | "open_closed"
     /** 中身が同じ別コミットが`main`にあったので`Done`へ回収した（#5141）。0でない状態が続くなら原因側の取りこぼし */
     | "content_in_main_recovered"
-    /** 変更の一部だけが`main`にあり、判定できないので人へ渡した（#5141） */
     /** 全指摘が対応済みのコードレビューIssueをcloseした（#3216） */
     | "code_review_closed";
 };
@@ -1030,7 +1029,7 @@ async function sweepMergedOpenIssue(params: {
         prNumber: merged.number,
         prHeadSha: merged.head.sha,
         token,
-        // 前回の「一部だけ一致」を保つためそのまま受け取る
+        // 途中PRのIssueは、同じ組み合わせを確かめ直さずに前回の結果を使う
         keepCachedResult: parsePullRequestRole(merged.body) === "interim",
       });
     }
@@ -1146,7 +1145,7 @@ async function checkContentInMain(params: {
   prNumber: number;
   prHeadSha: string;
   token: string;
-  /** 同じ組み合わせを確かめ済みのとき、通知を繰り返さないための`none`ではなく前回の結果を返す */
+  /** 同じ組み合わせを確かめ済みのとき、`none`ではなく前回の結果を返す */
   keepCachedResult?: boolean;
 }): Promise<ContentInMain> {
   const { ownerLogin, name, token } = params;

@@ -32,7 +32,8 @@ export function buildInitialSetupIssueBody(repository: string): string {
 ## やること
 
 - [ ] \`guchi-apps/issue-deck\` の \`.github/templates/callers/\` を元に、\`.github/workflows/\` へ次を置く
-      （\`__TAG__\` は既存callerの参照タグ、\`__CI_WORKFLOW__\` はCIの \`name:\`、\`with:\` はこのリポジトリの構成に合わせる）
+      （置換する印は、\`__TAG__\` が既存callerの参照タグ、\`__CI_WORKFLOW__\` がCIの \`name:\`、\`__DEPLOY_WORKFLOW__\` がデプロイの \`name:\`、
+      \`__APP_NAME__\` がアプリ名、\`__WITH_INPUTS__\` がこのリポジトリの構成に合わせた \`with:\` の中身（不要なら行ごと消す））
   - \`claude-review-develop.yml\`（無い場合）・\`claude-review-fix.yml\`・\`claude-ci-fix.yml\`・\`claude-conflict-resolve.yml\`
   - \`deploy.yml\` がある場合は \`claude-pr-repair.yml\`・\`deploy-retry.yml\`
 - [ ] 自動マージの前提（\`Allow auto-merge\` と \`develop\` の必須ステータスチェック）を確かめる。

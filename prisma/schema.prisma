@@ -2141,7 +2141,7 @@ model PullRequestReviewStallRescue {
 /// 本番デプロイ失敗を起点にした復旧系列（#3998）。デプロイ失敗の帯の「AIに修正を依頼」で1件できる。
 ///
 /// **1回の失敗（repo・環境・run・attempt）につき1行。** 同じ失敗の連打は同じ行を返す。
-/// 状態遷移の判断は`src/lib/deploy-recovery-series.ts`の純関数が持ち、ここは観測の結果だけを持つ。
+/// 復旧系列のコードは#6536で削除した。テーブルは過去の記録として残っている。
 /// 個々のPR修復は`PullRequestAutoRepairLoop`へ渡し、ここは修正Issue・PR・試行回数・停止理由を束ねる。
 ///
 /// **第1段（#3998）では本番反映の手前（`awaiting_release`）で止まる。** main起点への限定適用・
@@ -3331,7 +3331,7 @@ model ReleaseVersionReservation {
 
 // 新方式の候補をmainへ出したあとの稼働版の確認（#4713）。候補1件に1行で、本番反映の巡回が観測のたびに更新する。
 // **候補を完了にした根拠（`method`・`evidence`）と、人の確認（`attested*`）はこの記録だけが持つ。**
-// 判定は`src/lib/release-production-verification.ts`の`decideProductionEvidence`
+// 旧リリース方式の記録で、判定のコードは削除した（#6550）。テーブルの削除は別のPRで行う
 model ReleaseProductionCheck {
   id                 String    @id @default(cuid())
   candidateId        String    @unique

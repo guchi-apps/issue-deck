@@ -19,6 +19,7 @@ import {
   sendPushNotification,
   type PushNotificationPayload,
 } from "@/lib/notifications/push";
+import { isReleaseCandidateHeadRef } from "@/lib/release-branch";
 import { isMergeJudgementPending, isReleaseHeadRef } from "@/lib/pull-request-list";
 
 /**
@@ -236,7 +237,9 @@ export async function runReleaseMergePushSweep(
         token,
       );
       // headは`release-main/vX.Y.Z`（#2117）。参照タグが古いリポジトリではまだ`develop`。
-      const releasePr = mainBasePullRequests.find((pr) => isReleaseHeadRef(pr.head.ref)) ?? null;
+      // 旧方式のリリースPRはマージAPIが拒むので、マージ待ちを知らせない
+      const releasePr =
+        mainBasePullRequests.find((pr) => isReleaseHeadRef(pr.head.ref) && !isReleaseCandidateHeadRef(pr.head.ref)) ?? null;
 
       // **マージ・クローズされたPRの記録は、その場で消す。** 残しておくと、同じ番号が
       // 再利用されることは無いにせよ表が伸び続ける

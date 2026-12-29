@@ -28,7 +28,6 @@ type StagePullRequest = Pick<
   | "ciState"
   | "ciChecks"
   | "mergeJudgement"
-  | "iosPrecheck"
 >;
 
 function ciStage(pullRequest: StagePullRequest, subject: string, key: string): ReleaseStageBadge | null {
@@ -76,15 +75,6 @@ export function resolveReleaseStageBadges({
   }
 
   if (candidatePullRequest && candidatePullRequest.state === "open") {
-    const ios = candidatePullRequest.iosPrecheck?.head;
-    if (ios && (ios.phase === "running" || ios.phase === "waiting")) {
-      push({
-        key: "ios-precheck",
-        label: ios.phase === "running" ? "iOS検証中" : "iOS検証待ち",
-        running: ios.phase === "running",
-        title: ios.description ?? "iOS事前検証の状態です",
-      });
-    }
     push(ciStage(candidatePullRequest, "リリース", "candidate-ci"));
     push(judgementStage(candidatePullRequest, "リリース", "candidate-judgement"));
   }

@@ -17,7 +17,6 @@ function pr(overrides: Partial<PullRequestSummary> = {}): JourneyPullRequest {
     ciState: "success",
     ciChecks: [],
     mergeJudgement: MERGE_JUDGEMENT_UNKNOWN,
-    iosPrecheck: null,
     ...overrides,
   } as JourneyPullRequest;
 }
@@ -40,6 +39,12 @@ function run(input: Partial<Input>): ReleaseJourney | null {
 const states = (journey: ReleaseJourney | null) => journey?.steps.map((step) => step.state);
 
 describe("resolveReleaseJourney", () => {
+  it("旧方式のリリースPRは、マージではなく閉じる操作を案内する", () => {
+    const journey = run({ candidatePullRequest: candidate({ headRef: "release-main/v1.2.3" }) });
+    expect(journey?.headline).toMatchObject({ key: "merge", label: "旧方式のPRを閉じてください" });
+    expect(journey?.owner).toBe("user");
+  });
+
   it("リリースが動いていなければnull", () => {
     expect(run({})).toBeNull();
     // 成功したデプロイ・画面からの出し直しはリリースの工程として出さない
