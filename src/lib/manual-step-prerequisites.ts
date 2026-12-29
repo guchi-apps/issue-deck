@@ -1,6 +1,7 @@
 import { extractManualStepOrigin } from "@/lib/branch-flow";
 import { isManualStepIssue } from "@/lib/github/approval-labels";
 import { resolveProgressStatus } from "@/lib/issue-progress";
+import { parseNewAppMarker } from "@/lib/new-app/launch-marker";
 import type { Issue } from "@/types/issue";
 import type { IssuePullRequest } from "@/types/pull-request";
 
@@ -244,7 +245,8 @@ export function extractManualStepReferences(
   }
 
   // 起点Issue（`## 関連`）も待つ相手として扱う。多くの手作業は起点の変更が本番へ出た後で
-  // なければ実行できない（`manual-step-attention.ts`）
+  // なければ実行できない（`manual-step-attention.ts`）。ただし前提が「なし」と明記されていれば
+  // 補わない（#6600。公開が待つ手作業は除く）
   const originNumber = includeOrigin ? extractManualStepOrigin(body) : null;
   if (originNumber !== null) {
     const key = `${repositoryFullName}#${originNumber}`;
@@ -253,7 +255,11 @@ export function extractManualStepReferences(
     );
     if (existing) {
       existing.origin = true;
-    } else {
+    } else if (
+      !declaresNoPrerequisite(body) ||
+      // 公開が待つ手作業の扱いは変えない（起点を補い、developまでで足りる。#6370）
+      body?.includes(PUBLICATION_MANUAL_TASK_MARKER_PREFIX)
+    ) {
       add({ repositoryFullName, number: originNumber, origin: true, explicit: false });
     }
   }
@@ -267,12 +273,15 @@ export function extractManualStepReferences(
  *
  * `extractManualStepReferences`との違いは2つ。
  *
- * 1. **起点を前提として補うのは手作業Issueだけ。** 一般のIssueの`## 関連`は待つ相手ではない
+ * 1. **起点を前提として補うのは手作業Issueだけ。** 一般のIssueの`## 関連`は待つ相手ではない。
+ *    手作業Issueでも、前提が「なし」と明記されていれば補わない（#6600）
  * 2. **起点から補っただけの前提は、相手が明示的に自分を待っていれば取り消す。** 手作業Issueは
  *    起点Issueへ紐付けて起票する決まり（CLAUDE.md）なので、順序が逆の組み合わせ——起点の側が
  *    手作業の完了を待つ——では、放っておくと両者が互いを待ち、画面には**逆向きの待ち**だけが
  *    出る。実例が`guchi-apps/subpc`の#38（起点）と#39（手作業）で、#39には「#38が完了して
  *    mainへ反映されるのを待ってください」と出ていた。**明示された前提が、補った前提に勝つ。**
+ *
+ * 手作業Issueは、**自分の完了を待つ親**（`waitingParentKeys`）を、明記されていても待たない（#6600）。
  *
  * @param issue 判定するIssue
  * @param issues 相手の本文を読むための母集団（絞り込み前の全Issueでよい）
@@ -303,7 +312,9 @@ export function collectPrerequisiteReferences(issue: Issue, issues: Issue[]): Ma
       )
     : references;
 
+  const waitingParents = waitingParentKeys(issue, issues);
   return resolved.filter((reference) => {
+    if (waitingParents.has(`${reference.repositoryFullName}#${reference.number}`)) return false;
     if (reference.explicit) return true;
     const other = issues.find(
       (candidate) =>
@@ -313,6 +324,36 @@ export function collectPrerequisiteReferences(issue: Issue, issues: Issue[]): Ma
     if (!other) return true;
     return !declaresPrerequisite(other, issue);
   });
+}
+
+/**
+ * 手作業Issueの親のうち、この手作業の完了を待っている側（`owner/repo#123`。#6600）。
+ * 待ち合うと両方が進まないので、こちら側の待ちを外す。
+ *
+ * - 新規アプリの立ち上げの印（`new-app-launch`の`parent`）が指すIssue。立ち上げの親は子の
+ *   完了で終わるIssueで、本文に子の番号を書かない
+ * - GitHub上の親Issueで、その`## 前提条件`がこの手作業を挙げているもの
+ *
+ * **親子というだけでは外さない。** 手作業は起点の子にするのが通例で、起点の本番反映を
+ * 本当に待つ手作業まで外れる。
+ */
+function waitingParentKeys(issue: Issue, issues: Issue[]): Set<string> {
+  const keys = new Set<string>();
+  const launchParent = parseNewAppMarker(issue.body)?.parent;
+  if (launchParent) keys.add(launchParent);
+
+  const parent = issue.hierarchy?.parent;
+  if (parent) {
+    const parentIssue = issues.find(
+      (candidate) =>
+        candidate.repositoryFullName === parent.repositoryFullName &&
+        candidate.number === parent.number,
+    );
+    if (parentIssue && declaresPrerequisite(parentIssue, issue)) {
+      keys.add(`${parent.repositoryFullName}#${parent.number}`);
+    }
+  }
+  return keys;
 }
 
 /**
@@ -332,6 +373,18 @@ function declaresPrerequisite(issue: Issue, target: Issue): boolean {
       reference.repositoryFullName === target.repositoryFullName &&
       reference.number === target.number,
   );
+}
+
+/**
+ * `## 前提条件`の「先に完了している必要があるIssue・PR」が「なし」と書かれているか（#6600）。
+ * 行が無い・番号の無い別の書き方・空欄は「なし」と読まない。
+ */
+export function declaresNoPrerequisite(body: string | null): boolean {
+  return prerequisiteSectionLines(body).some((line) => {
+    if (!PREREQUISITE_ITEM_PATTERN.test(line)) return false;
+    const value = line.replace(INLINE_MARKUP_PATTERN, "").replace(/^[^:：]*[:：]/, "");
+    return PREREQUISITE_NONE_VALUE_PATTERN.test(value.trim());
+  });
 }
 
 /** `## 前提条件`の節の行（コードフェンスの中を除く） */
@@ -610,6 +663,8 @@ function waitingFor(prerequisite: ManualStepPrerequisite): string {
 const PREREQUISITE_ITEM_PATTERN = /^\s*[-*]\s*(?:\*\*)?先に完了している必要がある/;
 /** 「なし」だけが書かれている状態。参照を足すときは置き換える */
 const PREREQUISITE_NONE_PATTERN = /(なし|無し)\s*[。.]?\s*$/;
+/** 項目の値が「なし」で始まる（`なし（補足）`を含む。#6600） */
+const PREREQUISITE_NONE_VALUE_PATTERN = /^(?:特に)?(?:なし|無し)(?=$|[\s。.、,（(])/;
 const TODO_HEADING_PATTERN = /^#{2,3}\s*やること\s*$/;
 
 /**

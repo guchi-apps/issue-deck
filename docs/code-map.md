@@ -2479,7 +2479,7 @@ export function POST(request: NextRequest) {
   [`verification-summary-panel.tsx`](../src/components/dashboard/verification-summary-panel.tsx)）。
   **取得は増えない**——判定はdevelop向けPRの本文へ`## 検証結果`として残り
   （`reusable-claude-review-develop.yml`）、リリースPRを作るときに対象issueぶん集められている
-  （`reusable-release-develop-to-main.yml`）ので、画面は詳細APIが既に返している`body`を
+  （旧リリースworkflow。削除済み）ので、画面は詳細APIが既に返している`body`を
   parseするだけ。**同じ表は本文にもそのまま出る**が、mainへ出すかを決める人が最初に知りたい
   「何件のうち何件が問題なしか」へ辿り着くのに本文をスクロールさせないため、本文より前に
   内訳の帯を置いている（自動マージされなかった理由を本文と別に出しているのと同じ考え方）。
@@ -2536,7 +2536,7 @@ export function POST(request: NextRequest) {
   件数は表の集計ではなく**並べた行から数える**（`tallyChangeReviews`）——表はIssueを数えたもので、
   画面に並ぶ行（PR）とは母数が違う。
   **表に載るのは、リリースを凍結した時点でopenだった`issue-<番号>`ブランチのPRだけ**
-  （`reusable-release-develop-to-main.yml`が対象issueの番号でループし、`select(.state == "OPEN")`で
+  （旧リリースworkflowが対象issueの番号でループし、`select(.state == "OPEN")`で
   絞る）。つまり**バージョンバンプPRは必ず表に無い**ので、「記録を辿れなかった」ではなく
   「レビューの対象ではない」として`skipped`（`–` レビューなし）で出し、内訳の母数からも外す。
   対応Issueが先にcloseされていたPR・`issue-<番号>`以外のブランチのPRは`unknown`（`?` 記録なし）で、
@@ -2733,9 +2733,9 @@ export function POST(request: NextRequest) {
   カテゴリごとのPR数で、同じPRが複数に数えられるため合計はPR数ではない。**
   **実行中の工程は工程名つきのバッジで出す**（#4602。`lib/release-stage-badges.ts`の
   `resolveReleaseStageBadges`。畳んだ行・展開見出しが同じ結果を読む）。実行中だけ円が回り、
-  開始待ち・キュー待ち・取得できていない状態は点線の円で回さない。「バージョンバンプのCI実行中」
-  「リリース候補のCI実行中」「マージ判定中」「全体レビュー中」「統合検証中」を並べ、
-  工程を特定できないときは「工程を確認できません」。汎用の「リリース中」と件数チップの
+  開始待ち・キュー待ち・取得できていない状態は点線の円で回さない。出すのはCIとマージ判定の
+  2種類で、版上げPRは「版番号の更新の…」、リリースPRは「リリースの…」に続けて「CI実行中」「CI待機」
+  「CI未完了」「マージ判定中」が付く。工程を特定できないときは「工程を確認できません」。汎用の「リリース中」と件数チップの
   「CI実行中」「レビュー中」は出さない（同じ実行の二重表示を避ける）。根拠が無い状態は成功・完了に見せない（CIの待機/実行は`ciChecks[].status`が分かるときだけ区別、
   ジョブ終了でも判定が読めなければ「判定未記録」、旧HEADの判定は「再検証待ち」、
   `mergeable`未取得は「判定中」）。**「手が要るもの」（`humanCount`）と「待てば進むもの」
@@ -3086,7 +3086,7 @@ export function POST(request: NextRequest) {
   develop→mainのリリースPRはマージ時点のdevelopをそのままmainへ入れるので、作業PRが
   developへ入った後**最初にマージされたリリースPR**がその変更を運んだことになる。版はその
   リリースPRのタイトル（`v3.17.0をmainへリリースする`。文面は
-  `reusable-release-develop-to-main.yml`が作る）から取る。クローズ済みPRの取得は直近30件で
+  旧リリースworkflowが作っていた形）から取る。クローズ済みPRの取得は直近30件で
   打ち切っているが、作業PRが取得できていればその後のリリースPRも必ず取得できている
   （後からマージされたPRの方が更新が新しく、先に切り捨てられない）ため、「後続のリリースが
   無い＝本番未反映」と読んでよい。リリースPRを1件も取得できていないときだけ判定不能として
@@ -3137,8 +3137,8 @@ export function POST(request: NextRequest) {
   ポーリングするのはマージ待ち かつ CI実行中のときだけで、CIが確定したら自分で止まる
   （`hooks/use-issue-pull-requests.ts`）。
 - **詰まったPRの修復は、画面から`POST /api/pull-requests/repair`でGitHub Actionsを起動する**
-  （#1293）。ボタンは「CI失敗を自動修正」「コンフリクトを自動解消」の2種類で、マージ待ちPR
-  一覧・PR詳細・スマホのリリースシートの進捗に出る。**どのワークフローを起動するかの判定は
+  （#1293）。ボタンは「CI失敗を自動修正」「コンフリクトを自動解消」の2種類で、
+  PR詳細（指摘の対応パネルを含む）とマージ前の確認に出る。**どのワークフローを起動するかの判定は
   サーバー側**（[`lib/github/pull-request-repair.ts`](../src/lib/github/pull-request-repair.ts)）
   で、`issue-<番号>`のdevelop向けPRは既存の`claude-ci-fix.yml`・`claude-conflict-resolve.yml`へ、
   Issueに紐づかないPR（バンプPR・develop→mainのリリースPR）は新設の`claude-pr-repair.yml`へ
@@ -3312,7 +3312,7 @@ export function POST(request: NextRequest) {
     置き場所は**実行状況（#1638）を置いている画面すべての、その右隣**で、PCの並び
     （実行キュー → ベル → アバター）と同じ順序になる。**遷移先だけはスマホ側が自分で決める**
     ——PCは`pane`を切り替えれば済むが、スマホは`mscreen`を進めないと画面が変わらない。
-    ホーム画面の件数・リポジトリ画面のリリースシートという従来の経路もそのまま残る。
+    ホーム画面の件数という従来の経路もそのまま残る。
 - **アプリを閉じているときの確認待ちはPush通知で届く**（#838。
   [`lib/notifications/check-user-push.ts`](../src/lib/notifications/check-user-push.ts)・
   [`lib/notifications/push.ts`](../src/lib/notifications/push.ts)・[`public/sw.js`](../public/sw.js)）。

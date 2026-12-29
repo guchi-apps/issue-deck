@@ -138,7 +138,7 @@ Remote Controlを開くボタンの場所（#1915）。
 
 `Done`を経由せずにIssueがクローズされた場合（`21.plan-required`の計画を拒否して直接クローズした場合など）、`.github/workflows/issue-labels.yml`の`cleanup-on-close`ジョブが`00.check-user`を除去する（#464）。**進捗そのものは巻き戻さない** — `Done`のIssueを人が閉じ直しただけで盤面が`Ready`へ戻るのを避けるため。
 
-develop→mainのリリースフロー（バージョンアップコミット・PR作成）は、`.github/workflows/release-develop-to-main.yml`によりバージョンbump PR・develop→mainのPR作成までを自動化済み（Phase 6参照。release-to-mainスキルが定める手順の1〜3に相当）。ただし人間の確認なしにPRが作成されることを避けるため、起動は`workflow_dispatch`による手動実行のみとしている（developへのPRマージやscheduleでの自動起動はしない）。実際のマージ（手順4）はこれまでどおり人間が手動で行う（Phase2の`start-reviewer.sh`は`Develop`までを扱う）。上記の状態遷移自体は、`.github/workflows/issue-labels.yml`によりGitHub Actions上でイベント駆動に自動化済み（次項参照）。
+develop→mainの反映は、issue-deckの画面の「公開する」で行う（[release.md](release.md)「公開フロー」）。上記の状態遷移自体は、`.github/workflows/issue-labels.yml`によりGitHub Actions上でイベント駆動に自動化済み（次項参照）。
 
 ### GitHub Actionsによる進捗遷移の自動化
 
@@ -1958,6 +1958,13 @@ Issue詳細では、**エージェントへ送る導線を出さず、代わり�
   （目印が`publication-manual:reused`）は、人がmainや本番を待つと書いた参照も上書きしない（#6378）。
   公開が起票した手作業は、mainを待つと公開と待ち合うので上書きする。
   判定は`manual-step-prerequisites.ts`で、Issue詳細・一覧・左メニューに共通。
+- **「先に完了している必要があるIssue・PR」を「なし」と書くと、`## 関連`の起点も待たない**（#6600。
+  `なし（補足）`も同じ。行が無い・番号の無い別の書き方は、従来どおり起点を待つ）。補足に書いた番号は
+  待つ相手として拾う。本文の自動整形は、元に無かった「なし」を足さない。公開が待つ手作業
+  （`<!-- issue-deck:publication-manual:`の目印）は従来どおり起点を補う
+- **自分の完了を待つ親は、前提に書かれていても待たない**（#6600）。新規アプリの立ち上げの印
+  （`new-app-launch`の`parent`）が指すIssueと、GitHub上の親Issueのうち`## 前提条件`でこの手作業を
+  挙げているものが対象。親子というだけでは外さない
 - **番号は`#1690`の形で書く。** 「前のIssueがマージされた後」のように番号を書かないと拾えず、
   待っている相手として出てこない。別リポジトリを指すときは`guchi-apps/vps#88`と書く
   （そのリポジトリがissue-deckに連携されていれば同じように状況が出る）。

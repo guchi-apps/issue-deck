@@ -46,7 +46,6 @@ issue #354 に対応する調査ドキュメント。IssueDeck本体（Webアプ
 | `issue-labels.yml` | `Planning`〜`Done`の進捗（Project Status）の状態遷移をブランチpush・PR作成・PRマージ等のイベントで自動化する（#991 Phase 5までは`01.planning`〜`09.main`のラベル遷移だった） |
 | `claude-review-develop.yml` | develop向けPRの自動レビュー・自動マージ不可判定（`risk-check`）・Auto-merge有効化を行う |
 | `claude-conflict-resolve.yml` | develop向けPRがdevelopとコンフリクトした場合に自動解消を試みる |
-| `release-develop-to-main.yml` | develop→mainのバージョンbump PR・リリースPR作成を自動化する（`workflow_dispatch`のみ） |
 
 設計の経緯・詳細は[docs/multi-agent-workflow.md](multi-agent-workflow.md)を参照。
 
@@ -312,7 +311,6 @@ issue-deck自身よりもむしろ導入は容易**（DBなし・ビルドなし
 | `claude-issue-dispatch.yml`（944行） | 可。**大幅に簡素化できる** | MySQLサービスコンテナ・pnpm setup・`pnpm install`・`pnpm db:migrate:deploy`・`pnpm db:seed:ci`・`playwright install`の前段ステップ（120行相当）が**丸ごと不要**。`claude_args`の`Bash(pnpm:*)`→`Bash(npm:*)`。lint/test/buildの指示は`npm run check`に置換 |
 | `claude-review-develop.yml`（283行） | 可 | `risk-check`のパターン調整。`prisma/migrations/**`は該当なしのため削除。`.github/workflows/**`はそのまま有効。`**/auth/**`判定（`(^\|/)auth(/\|\.[^/]*$)`）は`backend/auth.js`・`frontend/auth.js`・`frontend/auth/callback.html`にそのままヒットするので有効。`package.json`のメジャー更新判定は依存パッケージが無いため実質空振りだが無害。**追加すべき対象**として`deploy/`・`scripts/update-env-file.sh`・`.github/*.env.tpl`（本番設定・Secrets参照の変更）がある |
 | `claude-conflict-resolve.yml`（285行） | 可 | pnpm setup・`pnpm install`・`pnpm test`／`pnpm build:ci`の検証ステップを`npm run check`へ置換するのみ |
-| `release-develop-to-main.yml`（299行） | フックを実装すればそのまま利用可能 | バージョン判定・bump自体は`package.json`の`version`比較で行っており汎用的。#800でバンプ処理が`npm pkg set version`から`npm version --no-git-tag-version`へ変更され、`RELEASE_CHANGELOG`環境変数＋`package.json`の`"version"` lifecycleスクリプトによる更新履歴同期の汎用フックが追加された（詳細は[docs/cross-repo-setup-guide.md](cross-repo-setup-guide.md)の「6. リポジトリ差異の吸収チェックリスト」参照）ため、shopping-listのような更新履歴表示を持つリポジトリは`"version"`スクリプトを定義するだけで移植でき、`release-develop-to-main.yml`本体の個別改造は不要になった。#1729では同じ経路に利用者向けの操作手順（`RELEASE_USAGE`）が追加され、`"version"`スクリプト側で読む変数が1つ増えた（既存のスクリプトは読まなくても壊れない）。ただし`ci.yml`の`version-check`ジョブがタグ重複を検査する点との整合は引き続き個別対応が必要 |
 
 ### スクリーンショット・プレビュー（上記2の「画面確認」軸）
 

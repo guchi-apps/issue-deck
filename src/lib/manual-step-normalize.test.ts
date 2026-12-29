@@ -51,6 +51,14 @@ describe("isSafeNormalization", () => {
   ${fence}
 `;
 
+  it("元に無かった「前提はなし」が増える整形は拒否する（#6600）", () => {
+    const none = "## 前提条件\n\n- 先に完了している必要があるIssue・PR: なし\n\n";
+    const unknown = "## 前提条件\n\n- 先に完了している必要があるIssue・PR: 未記載\n\n";
+    expect(isSafeNormalization(before("echo a"), none + before("echo a"))).toBe(false);
+    expect(isSafeNormalization(before("echo a"), unknown + before("echo a"))).toBe(true);
+    expect(isSafeNormalization(none + before("echo a"), none + before("echo a"))).toBe(true);
+  });
+
   it("コマンドが同じなら通る", () => {
     expect(isSafeNormalization(before("echo a"), before("echo a"))).toBe(true);
   });

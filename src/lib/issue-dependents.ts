@@ -1,6 +1,6 @@
 import {
+  collectPrerequisiteReferences,
   describeIssueStage,
-  extractExplicitPrerequisites,
   type ManualStepPrerequisite,
 } from "@/lib/manual-step-prerequisites";
 import type { Issue } from "@/types/issue";
@@ -50,8 +50,10 @@ export function computeIssueDependents(issue: Issue, issues: Issue[]): IssueDepe
     if (candidate.id === issue.id) continue;
     if (candidate.state !== "open") continue;
 
-    const declares = extractExplicitPrerequisites(candidate).some(
+    // 前提の判定と同じ入口を通し、自分の完了を待つ親への待ちは数えない（#6600）
+    const declares = collectPrerequisiteReferences(candidate, issues).some(
       (reference) =>
+        reference.explicit &&
         reference.repositoryFullName === issue.repositoryFullName &&
         reference.number === issue.number,
     );

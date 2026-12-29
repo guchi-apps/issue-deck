@@ -779,7 +779,7 @@ Status = 今どこにいるか、Label = どんな性質・条件があるか、
 | 形 | 返すもの | 使う側 |
 |---|---|---|
 | `?repository=owner/name&issue=123` | `{ status: "implementation" \| null }` | `reusable-issue-dispatch.yml`の実行モード判定 |
-| `?repository=owner/name&status=develop,release` | `{ issues: [12, 34] }`（openのみ・昇順） | `main-pr-in-progress`・`main-pr-merged`・`release-develop-to-main.yml` |
+| `?repository=owner/name&status=develop,release` | `{ issues: [12, 34] }`（openのみ・昇順） | `main-pr-in-progress`・`main-pr-merged` |
 
 実体は[`query-progress.ts`](../src/lib/github/query-progress.ts)。書き込み側と同じく
 **DBの`projectStatus`ではなくGitHubへ問い合わせる**（判定の正しさをDBの鮮度に依存させないため）。

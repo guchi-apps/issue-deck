@@ -1304,10 +1304,13 @@ export function buildSubpcManualIssueBody(spec: NewAppSpec, refs: NewAppIssueRef
     device: "**DeskMini**（メインPCからなら `ssh subpc`）",
     cwd: "`/home/guchi/apps`",
     branch: "不要",
-    prerequisiteIssues: refs.githubAppNeedsRepositoryAdd
-      ? `${refs.parent}（GitHub Appのインストール対象への追加が済んでいること）`
-      : refs.parent,
-    otherPrerequisites: `\`gh\` がDeskMiniでログイン済みで、\`~/.config/issue-deck/op-writer.env\` に1Passwordの書き込み用トークンがあること。${portBandPrerequisite(refs)}`,
+    // 親Issueは前提にしない。親は子の完了を待つので、待ち合って誰も進めなくなる（#6600）
+    prerequisiteIssues: "なし",
+    otherPrerequisites: `\`gh\` がDeskMiniでログイン済みで、\`~/.config/issue-deck/op-writer.env\` に1Passwordの書き込み用トークンがあること。${portBandPrerequisite(refs)}${
+      refs.githubAppNeedsRepositoryAdd
+        ? "。GitHub Appのインストール対象への追加が済んでいること"
+        : ""
+    }`,
     steps: `- [ ] （DeskMini）リポジトリをcloneする
 
   \`\`\`bash

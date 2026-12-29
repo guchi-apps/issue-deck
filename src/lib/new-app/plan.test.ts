@@ -453,6 +453,13 @@ describe("buildSubpcManualIssueBody", () => {
     expect(body).toContain("guchi-apps/kakei-report /home/guchi/apps/kakei-report");
   });
 
+  it("親Issueを前提にせず、GitHub Appの追加の案内は残す（#6600）", () => {
+    expect(body).toContain("先に完了している必要があるIssue・PR: なし\n");
+    const needsApp = buildSubpcManualIssueBody(spec(), { ...REFS, githubAppNeedsRepositoryAdd: true });
+    expect(needsApp).toContain("先に完了している必要があるIssue・PR: なし\n");
+    expect(needsApp).toContain("GitHub Appのインストール対象への追加が済んでいること");
+  });
+
   it("ホスト準備が初期化の前提で、同期もこの時点で終わることを書く", () => {
     expect(body).toContain("初期化Issueもホスト準備の完了を待ちます");
     expect(body).toContain("GitHubのsecretへの同期もこの時点で終わります");

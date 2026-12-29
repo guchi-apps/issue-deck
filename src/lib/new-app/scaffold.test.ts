@@ -119,6 +119,12 @@ describe("buildScaffoldFiles", () => {
     expect(filesOf(spec({ kind: "static" })).has("pnpm-workspace.yaml")).toBe(false);
   });
 
+  it("CLAUDE.mdにエスケープ用のバックスラッシュが残らない", () => {
+    for (const multiAgent of [true, false]) {
+      expect(content(spec({ multiAgent }), "CLAUDE.md")).not.toContain("\\`");
+    }
+  });
+
   it("CLAUDE.mdの検証コマンドに next typegen の理由を書く（#2378）", () => {
     const claudeMd = content(spec(), "CLAUDE.md");
     expect(claudeMd).toContain("next typegen && tsc --noEmit");

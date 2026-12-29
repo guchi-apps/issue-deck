@@ -595,7 +595,9 @@ describe("developへのマージで足りる前提（#6370）", () => {
   it("公開が待っている手作業は、前提に何も書かれていなくても起点のmain反映を待たない", () => {
     const text = `${body("なし")}\n<!-- issue-deck:publication-manual:0123456789abcdef -->\n`;
     expect(resolve(text)).toMatchObject([{ number: 412, origin: true, stage: "develop", satisfied: true }]);
-    expect(resolve(body("なし"))).toMatchObject([{ number: 412, satisfied: false }]);
+    expect(resolve(body("未記載"))).toMatchObject([{ number: 412, satisfied: false }]);
+    // 公開の目印が無い「なし」は起点を待たない（#6600）
+    expect(resolve(body("なし"))).toEqual([]);
   });
 
   it("使い回した既存のIssueは、main・本番を待つと書かれた参照を待つ（#6378）", () => {
@@ -628,5 +630,59 @@ describe("developへのマージで足りる前提（#6370）", () => {
     const waiting = manual(body("#412 がmainへ反映済み"));
     expect(computeManualStepAttention([ready], [origin, ready]).actionable).toBe(1);
     expect(computeManualStepAttention([waiting], [origin, waiting]).actionable).toBe(0);
+  });
+});
+
+describe("前提が「なし」の手作業と、完了を待つ親（#6600）", () => {
+  const manualStep = (body: string, overrides: Partial<Issue> = {}) =>
+    makeIssue({ number: 58, labels: [MANUAL_STEP_LABEL], body, ...overrides });
+  const numbers = (issue: Issue, issues: Issue[] = [issue]) =>
+    collectPrerequisiteReferences(issue, issues).map((reference) => reference.number);
+  const withItem = (value: string) =>
+    `## 前提条件\n\n- 先に完了している必要があるIssue・PR: ${value}\n\n## 関連\n\n- 起点Issue: #56\n`;
+
+  it.each(["なし", "無し", "なし。", "**なし**", "なし（実施済み）", "特になし"])(
+    "「%s」なら起点を補わない",
+    (value) => {
+      expect(numbers(manualStep(withItem(value)))).toEqual([]);
+    },
+  );
+
+  it.each(["", "未記載", "（DeskMiniの手作業Issue）"])("「%s」なら起点を補う", (value) => {
+    expect(numbers(manualStep(withItem(value)))).toEqual([56]);
+  });
+
+  it("前提の行が無ければ起点を補う", () => {
+    expect(numbers(manualStep("## 前提条件\n\n- その他の前提: なし\n\n## 関連\n\n- 起点: #56\n"))).toEqual([
+      56,
+    ]);
+  });
+
+  it("「なし」の補足に書かれた番号は、これまでどおり拾う", () => {
+    expect(numbers(manualStep(withItem("なし（#40 は実施済み）")))).toEqual([40]);
+  });
+
+  const launchBody = (prerequisite: string) =>
+    `<!-- new-app-launch: {"app":"a","repo":"guchi-apps/a","host":"","kind":"manual-vps","parent":"${REPO}#56"} -->\n\n${withItem(prerequisite)}`;
+
+  it("立ち上げの親は、起点から補った前提でも、明記された前提でも待たない", () => {
+    expect(numbers(manualStep(launchBody("guchi-apps/vps#9")))).toEqual([9]);
+    expect(numbers(manualStep(launchBody("#56")))).toEqual([]);
+  });
+
+  const hierarchy = { children: null, parent: { repositoryFullName: REPO, number: 56 } };
+
+  it("自分を前提に挙げる親は、明記されていても待たない", () => {
+    const parent = makeIssue({ number: 56, body: "## 前提条件\n\n- #58\n" });
+    const child = manualStep(withItem("#56"), { hierarchy });
+
+    expect(numbers(child, [parent, child])).toEqual([]);
+  });
+
+  it("自分を挙げていない親は、明記どおり待つ", () => {
+    const parent = makeIssue({ number: 56 });
+    const child = manualStep(withItem("#56 がmainへ反映済み"), { hierarchy });
+
+    expect(numbers(child, [parent, child])).toEqual([56]);
   });
 });

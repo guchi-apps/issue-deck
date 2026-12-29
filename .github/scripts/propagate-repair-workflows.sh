@@ -127,15 +127,11 @@ esac
 # deploy-retry callerの`app-name`に渡すアプリ名。リポジトリ名をそのまま使う
 APP_NAME="${REPO#*/}"
 
-# 公開の版上げcaller（release-flow-version.yml。#5919）へ写す行。版ファイルの場所と上げ方は、
-# 廃止した旧リリースcallerが残っていればそこから同じ値を写す（同じ意味の入力）。
-# 無いリポジトリは package.json があれば既定値、無くて version.json があればそれを指す
-RELEASE_CALLER=".github/workflows/release-develop-to-main.yml"
+# 公開の版上げcaller（release-flow-version.yml。#5919）の版の設定。package.json があれば雛形の
+# 既定値のまま、無くて version.json があればそれを指す
 VERSION_INPUTS="$WORK/version-inputs.txt"
 : > "$VERSION_INPUTS"
-if [ -f "$RELEASE_CALLER" ]; then
-  tr -d '\r' < "$RELEASE_CALLER" | grep -E "^      (version-file|version-query|bump-command):" > "$VERSION_INPUTS"
-elif [ ! -f package.json ] && [ -f version.json ]; then
+if [ ! -f package.json ] && [ -f version.json ]; then
   # package.json が無いと既定の npm version は使えないため、version.json を書き換えるコマンドも指す
   {
     echo "      version-file: version.json"
@@ -186,13 +182,8 @@ for FILE in $WORKFLOWS; do
     claude-ci-fix.yml | claude-conflict-resolve.yml | claude-pr-repair.yml | claude-review-develop.yml | claude-review-fix.yml) ;;
     release-flow-version.yml)
       # 版ファイルが分からないリポジトリへ配ると、版上げで公開が止まる
-      if [ ! -f "$RELEASE_CALLER" ] && [ ! -f package.json ] && [ ! -f version.json ]; then
+      if [ ! -f package.json ] && [ ! -f version.json ]; then
         echo "  版ファイル（package.json・version.json）がありません。スキップします"
-        continue
-      fi
-      # 複数行の値（`bump-command: |`）は1行目しか写せない。中途半端に写すと版上げが壊れる
-      if grep -qE ':[[:space:]]*[|>][-+]?[[:space:]]*$' "$VERSION_INPUTS"; then
-        echo "  $RELEASE_CALLER の版の設定が複数行のため写せません。スキップします"
         continue
       fi
       VERSION_NUMBER="$(version_caller_tag)"
