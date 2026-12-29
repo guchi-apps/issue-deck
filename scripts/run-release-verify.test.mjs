@@ -282,4 +282,12 @@ describe("run-release-verify.sh の検証コマンドの実行", { timeout: 30_0
     });
     expect(out).toContain("code=137");
   });
+
+  it("setsidが無いホストでも端末から切り離す", () => {
+    // `command -v setsid`だけを失敗させて、perlでの切り離しを通す
+    const noSetsid = `command() { [[ "$2" == setsid ]] && return 1; builtin command "$@"; }; `;
+    const out = runInTerminal(`${noSetsid}run_step 10 bash -c 'bash --norc --noprofile -ic "echo finished"; exit 3'`);
+    expect(out).toContain("finished");
+    expect(out).toContain("code=3");
+  });
 });

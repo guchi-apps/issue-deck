@@ -161,13 +161,20 @@ finish() {
 # run_step <秒数> <コマンド...>: 検証コマンドを制御端末から切り離して、時間制限つきで動かす。
 # tmuxの中の`timeout`はコマンドを端末の背景グループに置くため、テストが対話シェル（`bash -lic`など）を起動すると
 # 端末の操作で全体が一時停止し（SIGTTOU）、時間切れのSIGTERMでも終わらずに後続の統合検証まで塞ぐ。
-# `--kill-after`は、SIGTERMで終わらないコマンドを確実に終わらせる備え
+# `--kill-after`は、SIGTERMで終わらないコマンドを確実に終わらせる備え。
+# macOSには標準の`setsid`が無いので、無いホストは`perl`（mainで必須）で同じことをする
 run_step() {
   local seconds="$1"
   shift
   local -a runner=(setsid -w)
-  command -v setsid >/dev/null 2>&1 || runner=()
-  ${runner[@]+"${runner[@]}"} timeout --kill-after="$STEP_KILL_AFTER" "$seconds" "$@"
+  command -v setsid >/dev/null 2>&1 || runner=(perl -MPOSIX=setsid -e '
+    if (getpgrp() == $$) {
+      defined(my $pid = fork) or die "fork: $!";
+      if ($pid) { waitpid $pid, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8) }
+    }
+    setsid() != -1 or die "setsid: $!";
+    exec { $ARGV[0] } @ARGV; die "exec: $!";' --)
+  "${runner[@]}" timeout --kill-after="$STEP_KILL_AFTER" "$seconds" "$@"
 }
 
 WORKTREE=""
