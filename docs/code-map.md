@@ -2144,12 +2144,12 @@ export function POST(request: NextRequest) {
   扱わない**（`ConflictBadge`も`repairKindsFor`も`false`のときだけ動く）。draftとclosedなPRでは
   そもそも取得しない（CI状態と同じ方針）。
   表示と操作は一覧・詳細・確認待ち一覧・リリース進捗・ブランチ画面で揃え、コンフリクト中は
-  **「マージする」を出さずに「コンフリクトを自動解消」を出す**（`canMergeFromDeck`。押しても
+  **「マージする」を出さずに「PRを自動修正」を出す**（`canMergeFromDeck`。押しても
   GitHubが受け付けないため）。自動解消の起動先は[multi-agent/auto-repair.md](multi-agent/auto-repair.md)。
 - **Issue画面の「対応PR」も、PR画面と同じ状態を出す**（#2145）。同じPRなのに取得口が2つに
   分かれており（PR画面は`/api/pull-requests`＋`PullRequestSummary`、Issue画面は
   `/api/issues/pull-requests`＋`IssuePullRequest`）、**PR側へ状態を足してもIssue側は
-  置いていかれる**。実際、PR画面が「コンフリクトあり」「コンフリクトを自動解消中」を出している
+  置いていかれる**。実際、PR画面が「コンフリクトあり」「PRを自動修正中」を出している
   PRで、Issue画面には「CI通過」しか出ず、押しても入らないマージボタンが並んでいた。
   Issue側もコンフリクト有無（`mergeable`）と修復状況（`repairRun`）を返し、バッジは
   `pull-request-badges.tsx`の同じコンポーネント（`ConflictBadge`・`RepairRunBadge`）を使う。
@@ -2459,7 +2459,7 @@ export function POST(request: NextRequest) {
   **両方あるときは`fetchedAt`が新しい方を使う**（#1578。`issue-deck-shell.tsx`の
   `selectedPullRequest`）。一覧を無条件に優先していたころは、詳細ヘッダーの更新ボタンが
   詳細しか取り直さない（一覧はPR画面を開いている間しか自動更新されない）ため、
-  CIが通った後に更新を押しても一覧を開いた時点の「CI失敗」バッジと「CI失敗を自動修正」ボタンが
+  CIが通った後に更新を押しても一覧を開いた時点の「CI失敗」バッジと「PRを自動修正」ボタンが
   残り続けていた。
   **そのPRが本番へ出たかは、「マージ済み」の隣のバッジで出す**（#1814。`DeployStatusBadge`）。
   判定の材料も結論もブランチ画面と同じで、
@@ -3137,14 +3137,14 @@ export function POST(request: NextRequest) {
   ポーリングするのはマージ待ち かつ CI実行中のときだけで、CIが確定したら自分で止まる
   （`hooks/use-issue-pull-requests.ts`）。
 - **詰まったPRの修復は、画面から`POST /api/pull-requests/repair`でGitHub Actionsを起動する**
-  （#1293）。ボタンは「CI失敗を自動修正」「コンフリクトを自動解消」の2種類で、
-  PR詳細（指摘の対応パネルを含む）とマージ前の確認に出る。**どのワークフローを起動するかの判定は
+  （#1293）。ボタンは「PRを自動修正」の1つで、直す対象（CI失敗・コンフリクト・レビュー指摘）は
+  `repairKindsFor`が決め、PR詳細（指摘の対応パネルを含む）とマージ前の確認に出る。**どのワークフローを起動するかの判定は
   サーバー側**（[`lib/github/pull-request-repair.ts`](../src/lib/github/pull-request-repair.ts)）
   で、`issue-<番号>`のdevelop向けPRは既存の`claude-ci-fix.yml`・`claude-conflict-resolve.yml`へ、
   Issueに紐づかないPR（バンプPR・develop→mainのリリースPR）は新設の`claude-pr-repair.yml`へ
   振り分ける。設計は[multi-agent/auto-repair.md](multi-agent/auto-repair.md)。
-  自動レビューが要修正のdevelop向け`issue-<番号>`PRには3つめの「PRを自動修正」
-  （`claude-review-fix.yml`。#3363）が出る。**この種類だけはIssueに紐づかないPRへ起動先が無い**
+  自動レビューが要修正のdevelop向け`issue-<番号>`PRはレビュー指摘も対象になる
+  （`claude-review-fix.yml`。#3363）。**この種類だけはIssueに紐づかないPRへ起動先が無い**
   ため、`supportsRepairKind`でボタンの表示とAPIの受け付けの両方を絞っている。
 - **コンフリクトしたPRは、GitHubのイベントを待たずにissue-deck側から巡回して見つける**
   （#2116。判定は[`lib/github/conflict-sweep.ts`](../src/lib/github/conflict-sweep.ts)、IOは

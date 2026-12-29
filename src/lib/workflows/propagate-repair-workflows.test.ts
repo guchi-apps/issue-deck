@@ -325,3 +325,31 @@ describe("callerの生成", () => {
     expect(body).toContain("mode: ${{ inputs.mode }}");
   });
 });
+
+describe("existing_version_inputs", () => {
+  const extract = (caller: string): string => {
+    const found = /^existing_version_inputs\(\) \{\n[\s\S]*?\n\}$/m.exec(readFileSync(SCRIPT, "utf8"));
+    if (!found) throw new Error("existing_version_inputs がスクリプトに見つかりません");
+    workspace = mkdtempSync(join(tmpdir(), "version-inputs-"));
+    const path = join(workspace, "release-flow-version.yml");
+    writeFileSync(path, caller);
+    return execFileSync("bash", ["-c", `${found[0]}\nexisting_version_inputs "${path}"`], { encoding: "utf8" });
+  };
+
+  it("壊れたcallerから版の設定だけを複数行の値ごと取り出す", () => {
+    const caller = [
+      "    with:",
+      "      branch: ${{ inputs.branch }}",
+      "      version-file: frontend/package.json",
+      "      bump-command: |",
+      "        npm version --prefix frontend \"$NEW_VERSION\"",
+      "      version-query: __QUERY__",
+      "    secrets: inherit",
+      "",
+    ].join("\r\n");
+
+    expect(extract(caller)).toBe(
+      '      version-file: frontend/package.json\n      bump-command: |\n        npm version --prefix frontend "$NEW_VERSION"\n',
+    );
+  });
+});
