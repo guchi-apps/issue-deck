@@ -8,7 +8,12 @@
  * **起票のみで、実装の自動起動はしない。** 署名の期限切れ・Apple側の一時障害のように
  * コードでは直らない失敗が多く、失敗の型を溜めてから自動化の線を引く方が安全なため。
  * Issueからは従来どおり人が「実装を開始」できる。
+ *
+ * **公開の完了は止めない（#6624）。** 配布は公開と独立して数分〜十数分かかり、失敗してもWeb版・
+ * デスクトップ版の公開は成功しているため、このIssueの起票で知らせる。
  */
+
+import { getWebviewIosRepository } from "@/lib/webview-ios-repos";
 
 /** Issueのタイトルの頭に付ける印。Webのデプロイ失敗（`[デプロイ失敗]`）と見分ける */
 export const IOS_DISTRIBUTION_FAILURE_TITLE_PREFIX = "[iOS配布失敗]";
@@ -23,6 +28,20 @@ function nonNegativeMinutes(raw: string | undefined, fallback: number): number {
   if (raw === undefined || raw.trim() === "") return fallback;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+/**
+ * WebViewアプリではないが、同じ`ios-testflight.yml`の失敗を見るリポジトリ（#6624）。
+ * agent-tobanはmainへのpushで配布が走り、公開の完了判定は`release-artifacts.yml`（Windows版）しか見ない。
+ * kakitoriは公開の完了判定が`ios-testflight.yml`そのものを見るので、ここには入れない
+ */
+const NATIVE_DISTRIBUTION_REPOSITORIES: ReadonlySet<string> = new Set(["guchi-apps/agent-toban"]);
+
+/** 失敗の巡回の対象か */
+export function isIosDistributionFailureSweepTarget(repositoryFullName: string): boolean {
+  return (
+    getWebviewIosRepository(repositoryFullName) !== null || NATIVE_DISTRIBUTION_REPOSITORIES.has(repositoryFullName)
+  );
 }
 
 /** 巡回の間隔（分）。0以下は「巡回しない」 */
@@ -113,19 +132,25 @@ function detailLines(meta: IosDistributionFailureMeta): string {
 
 /** 先頭に不可視のマーカーを置く。Webのデプロイ失敗のマーカーとは別名にして取り違えを防ぐ */
 export function buildIosDistributionFailureIssueBody(meta: IosDistributionFailureMeta): string {
+  // 「iOSへ配布」の欄はWebViewアプリのリリース束にしか出ない
+  const webview = getWebviewIosRepository(meta.repositoryFullName) !== null;
+  const separateFrom = webview ? "Webの本番デプロイ" : "ほかの版の公開";
+  const rerun = webview
+    ? `issue-deckの「ブランチとPRの流れ」画面にあるリリース束の「iOS配布」欄の「iOSへ配布」を押してください`
+    : `上の実行ページで「Re-run failed jobs」を押してください`;
   return `${META_MARKER_PREFIX} ${JSON.stringify(meta)} -->
 
 ## 何が起きているか
 
 ${meta.repositoryFullName}のiOS配布（\`ios-testflight.yml\`）が失敗しました。
-**Webの本番デプロイとは別の経路で、TestFlightへ新しいビルドが届いていません。**
+**${separateFrom}とは別の経路で、TestFlightへ新しいビルドが届いていません。**
 
 ${detailLines(meta)}
 
 ## どうすれば直るか
 
 - ネットワーク・Apple側の一時障害のような失敗なら、**もう一度流し直すだけで直ります。**
-  issue-deckの「ブランチとPRの流れ」画面にあるリリース束の「iOS配布」欄の「iOSへ配布」を押してください
+  ${rerun}
 - 署名（証明書・プロビジョニングプロファイルの期限切れ）やApple Developerの規約同意待ちが原因なら、
   コードではなくアカウント側の対応が要ります。実行ログを確認してください
 - 同じところで落ち続け、コードや設定の修正が要る場合は、このIssueからそのまま実装を開始できます

@@ -754,7 +754,7 @@ Signalyへ「デプロイ 自動で再実行中」を送っていたが、Signal
 
 ### iOS配布の失敗も同じ形で起票する（#3745）
 
-kurashio・yoteiflowの`ios-testflight.yml`が失敗したまま止まったとき、
+kurashio・yoteiflow・agent-tobanの`ios-testflight.yml`が`main`で失敗したまま止まったとき、
 `[iOS配布失敗]`Issueを1件立てる。猶予・成功時のクローズ・別のrunが落ちたときの書き足しを判定し、
 本文へ失敗した**段階**（`summarizeIosStages`の推定）を書く。
 
@@ -762,7 +762,8 @@ kurashio・yoteiflowの`ios-testflight.yml`が失敗したまま止まったと�
 | --- | --- |
 | 巡回の起動 | pollerが1巡ごとに`POST /api/repositories/ios-distribution-failure-sweep` |
 | 間隔・猶予 | `IOS_DISTRIBUTION_FAILURE_SWEEP_INTERVAL_MINUTES`（既定5分・0で無効）／`IOS_DISTRIBUTION_FAILURE_ISSUE_GRACE_MINUTES`（既定10分） |
-| 対象 | `Repository`の行を`webview-ios-repos.ts`で絞る（**固定リストのキーでは回さない**。旧名`myroom`と新名で二重に起票するため） |
+| 対象 | `Repository`の行を`isIosDistributionFailureSweepTarget`（`webview-ios-repos.ts`＋agent-toban。#6624）で絞る（**固定リストのキーでは回さない**。旧名`myroom`と新名で二重に起票するため） |
+| 見る実行 | `main`ブランチの最新run。作業ブランチの実行は数えない |
 | 追跡 | DBの`IosDistributionFailureIssue` |
 | マーカー | `<!-- ios-distribution-failure: {...} -->` |
 | IO | [`src/lib/github/ios-distribution-failure-sweep-run.ts`](../../src/lib/github/ios-distribution-failure-sweep-run.ts) |
