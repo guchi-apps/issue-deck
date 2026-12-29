@@ -12,6 +12,7 @@ import { buildManualStepRunPlan } from "@/lib/manual-step-autorun";
 import { checkManualStepBody } from "@/lib/manual-step-body-check";
 import { collectShellBlocks } from "@/lib/manual-step-command";
 import { parseManualStepGuide } from "@/lib/manual-step-guide";
+import { declaresNoPrerequisite } from "@/lib/manual-step-prerequisites";
 
 /**
  * 手作業Issueの自動実行を始める直前に、本文を雛形へ自動で整える（#4039）。
@@ -24,6 +25,7 @@ import { parseManualStepGuide } from "@/lib/manual-step-guide";
  * - 整形前から読み取れていた手順は、コマンド・端末が変わらない（端末の付け替えで
  *   別の端末へ代行実行されるのを防ぐ）
  * - 整形前から読み取れていたディレクトリ・ブランチ・既定の端末が変わらない
+ * - 整形前に無かった「前提はなし」の宣言が増えない（起点を待たなくなるため。#6600）
  *
  * 整形前に読み取れなかった項目（端末の表記が無かった等）が読めるようになるのは、整形の目的
  * そのものなので許す。**失敗はすべて「元の本文で続行」**（Claude未設定・API失敗・競合を含む）。
@@ -74,6 +76,8 @@ export function isSafeNormalization(before: string, after: string): boolean {
   ) {
     return false;
   }
+
+  if (!declaresNoPrerequisite(before) && declaresNoPrerequisite(after)) return false;
 
   const beforeGuide = parseManualStepGuide(before);
   const afterGuide = parseManualStepGuide(after);
