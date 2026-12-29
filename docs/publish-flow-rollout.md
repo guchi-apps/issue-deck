@@ -67,7 +67,10 @@
 2. **版上げcallerを配る**（「不足・破損しているワークフローを配る」。`release-flow-version.yml`が不足に挙がる）。
    `propagate-repair-workflows.sh`が雛形`.github/templates/callers/release-flow-version.yml`から作る。参照タグは
    旧Issue callerを除く既存callerの最大の版で、`v57`未満なら本体が無いので作らずに警告を残す。
-   版ファイルは`package.json`があれば既定値、無くて`version.json`があればそれを指す（それ以外の場所は配布PRで`with:`を足す）。配布PRは自動マージされないので中身を確かめてマージする
+   版ファイルは`package.json`があれば既定値、無くて`version.json`があればそれを指す。版ファイルの場所が違う場合は配布PRで`with:`を足す。
+   **ルートに`package.json`も`version.json`も無いリポジトリには配布PRが作られない**ので、下の「版上げのcaller」に沿って
+   `with:`の`version-file`などを指定したcallerを手で置く。壊れたcallerを作り直すときは、既存の
+   `version-file`・`version-query`・`bump-command`を引き継ぐ。配布PRは自動マージされないので中身を確かめてマージする
 3. **初回の公開を手動で通す。** 一度も公開を完了していないリポジトリは自動公開しない。版上げは依存を
    インストールせずに動くので、`bump-command`が依存を読むスクリプトを呼ぶアプリはここで確かめる
 

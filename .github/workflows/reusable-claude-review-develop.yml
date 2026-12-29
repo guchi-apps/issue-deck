@@ -206,8 +206,29 @@ on:
 
 env:
   # Codexの判定印を読むコメントの絞り込み条件。サブPCがユーザー本人のトークンで投稿するため
-  # 書き込み権限のある投稿者(OWNER/MEMBER/COLLABORATOR)に限る。読む箇所はすべてこれを使う(#4969・#5004)
-  CODEX_TRUSTED_COMMENTS_JQ: '.[] | select(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) | .body'
+  # 書き込み権限のある投稿者に限る(入力は`mark_writers`の出力)。読む箇所はすべてこれを使う(#4969・#5004)
+  CODEX_TRUSTED_COMMENTS_JQ: '.[] | select(.writer == true) | .body'
+
+  # 判定印・自動修正の渡しを読むコメントの投稿者は、`author_association`ではなく**リポジトリへの
+  # 書き込み権限**で絞る(#6607)。`author_association`は読む側から見える範囲で値が変わり、
+  # Organizationのメンバーシップが非公開だと、直接のコラボレーターでない本人は`CONTRIBUTOR`で返る。
+  # 各ステップで`eval "$MARK_WRITERS_SH"`して使う。標準入力は`gh api --paginate`のコメント一覧、
+  # 出力は各コメントに`writer`(admin/write)を足した配列。権限を取れない投稿者は書き込み不可とする。
+  # **claude-review-fix.yml・claude-review-develop.ymlの再利用側2本で同一に保つこと。**
+  MARK_WRITERS_SH: |
+    mark_writers() {
+      local comments logins login permission writers='[]'
+      comments="$(jq -s 'add // []')" || return 1
+      logins="$(jq -r '[.[] | select(.user.type != "Bot" and ((.body // "") | contains("<!-- issue-deck"))) | .user.login] | unique | .[]' <<<"$comments")" || return 1
+      for login in $logins; do
+        permission="$(gh api "repos/${GH_REPO}/collaborators/${login}/permission" --jq .permission 2>/dev/null)" || permission=unavailable
+        case "$permission" in
+          admin|write) writers="$(jq -c --arg login "$login" '. + [$login]' <<<"$writers")" ;;
+          *) echo "印付きコメントはありますが、投稿者 ${login} に書き込み権限を確認できないため除外します（権限: ${permission}）" >&2 ;;
+        esac
+      done
+      jq -c --argjson writers "$writers" 'map(. + {writer: (.user.login as $login | any($writers[]; . == $login))})' <<<"$comments"
+    }
 
 jobs:
   identify-issue:
@@ -1007,6 +1028,7 @@ jobs:
           PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
         run: |
           set -uo pipefail
+          eval "$MARK_WRITERS_SH"
           fail() {
             echo "reason=$1" >> "$GITHUB_OUTPUT"
             if [ "${MODE:-primary}" = "workflow-change" ]; then
@@ -1023,7 +1045,7 @@ jobs:
           # (OWNER/MEMBER/COLLABORATOR)のコメントだけを読む。外部ユーザーが書いた偽の判定印で
           # 依頼を省かせないため(#4969)
           if gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
-            --jq "$CODEX_TRUSTED_COMMENTS_JQ" \
+            | mark_writers | jq -r "$CODEX_TRUSTED_COMMENTS_JQ" \
             | grep -qE "issue-deck-codex-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}"; then
             echo "このHEADのCodexレビュー結果が既にPRにあるため、依頼しません。"
             echo "requested=true" >> "$GITHUB_OUTPUT"
@@ -1230,6 +1252,7 @@ jobs:
           PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
         run: |
           set -uo pipefail
+          eval "$MARK_WRITERS_SH"
           emit() {
             {
               echo "result=$1"
@@ -1255,7 +1278,7 @@ jobs:
           fi
           # 判定印は書き込み権限のある投稿者のコメントだけから読む(外部ユーザーが偽の判定印を書けるため。#4969)
           MARKER_VERDICT="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
-            --jq "$CODEX_TRUSTED_COMMENTS_JQ" 2>/dev/null \
+            | mark_writers | jq -r "$CODEX_TRUSTED_COMMENTS_JQ" 2>/dev/null \
             | grep -oE "issue-deck-codex-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}" \
             | tail -n 1 | sed -E 's/^.*verdict:([a-z-]+) sha=.*$/\1/' || true)"
           if [ -z "$APP_BASE_URL" ] || [ -z "$PROGRESS_REPORT_SECRET" ]; then
@@ -1312,6 +1335,7 @@ jobs:
           REVIEW_AUTO_FIX: ${{ inputs.review-auto-fix }}
         run: |
           set -e
+          eval "$MARK_WRITERS_SH"
 
           # システムブランチの一覧は src/lib/system-branch.ts の
           # SYSTEM_BRANCH_PREFIXES と対で、テストが一致を確かめる(#4952)
@@ -1372,7 +1396,7 @@ jobs:
             if [ -z "$CODEX_VERDICT" ]; then
               # 書き込み権限のある投稿者のコメントだけを読む(外部ユーザーが偽の判定マーカーを書けるため。#4952・#5004)
               CODEX_VERDICT="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
-                --jq "$CODEX_TRUSTED_COMMENTS_JQ" \
+                | mark_writers | jq -r "$CODEX_TRUSTED_COMMENTS_JQ" \
                 | grep -oE "issue-deck-codex-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}" \
                 | tail -n 1 \
                 | sed -E 's/^.*verdict:([a-z-]+) sha=.*$/\1/' || true)"
@@ -1495,14 +1519,14 @@ jobs:
             # handoffの印は信頼できる投稿者(Bot、またはOWNER/MEMBER/COLLABORATOR)のものだけを読む(#5000)
             # gh apiの失敗をjqの空出力で隠さないよう、この代入の中だけpipefailを有効にする(失敗時はset -eで停止する)
             ISSUE_COMMENTS="$(set -o pipefail; gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100" --paginate \
-              | jq -rs '.[][] | select(.user.type == "Bot" or (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .body')"
+              | mark_writers | jq -r '.[] | select(.user.type == "Bot" or .writer == true) | .body')"
             HANDOFF_COUNT="$(printf '%s' "$ISSUE_COMMENTS" | grep -c "issue-deck-review-fix:handoff sha=" || true)"
             # 同じHEADでも古い安全マーカーは使わず、agentごとの最新判定に限定する。
             # Codexの判定印は書き込み権限のある投稿者(OWNER/MEMBER/COLLABORATOR)のものだけを読む(#4970)
-            SAFE="$(gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments?per_page=100" --paginate | jq -rs --arg sha "$HEAD_SHA" --arg marker "$AUTOFIX_MARKER" '
-              [.[][] | select(.user.type == "Bot" or (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")))
+            SAFE="$(gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments?per_page=100" --paginate | mark_writers | jq -rs --arg sha "$HEAD_SHA" --arg marker "$AUTOFIX_MARKER" '
+              [.[][] | select(.user.type == "Bot" or .writer == true)
                 | select(.body | test("issue-deck(-codex)?-review-verdict:(lgtm|needs-check|changes-requested) sha=" + $sha + " -->"))
-                | select((.body | contains("issue-deck-codex-review-verdict:") | not) or (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")))]
+                | select((.body | contains("issue-deck-codex-review-verdict:") | not) or .writer == true)]
               | group_by(if (.body | contains("issue-deck-codex-review-verdict:")) then "codex" else "claude" end)
               | map(sort_by(.created_at) | last)
               | map(select(.body | contains("lgtm sha=" + $sha + " -->") | not))
@@ -1681,6 +1705,7 @@ jobs:
           REVIEW_FIX_HANDOFF: ${{ steps.hold.outputs.handoff }}
         run: |
           set -euo pipefail
+          eval "$MARK_WRITERS_SH"
 
           # 古いHEADに対する実行は何も書かない（新しいHEADのrunがその時点の結果を書く。#3990）
           if [ "$CODEX_REVIEW_RESULT" = "stale" ]; then
@@ -1746,7 +1771,7 @@ jobs:
               if [ -z "$FOUND" ]; then
                 # 書き込み権限のある投稿者のコメントだけを読む(#4969)
                 FOUND="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
-                  --jq "$CODEX_TRUSTED_COMMENTS_JQ" \
+                  | mark_writers | jq -r "$CODEX_TRUSTED_COMMENTS_JQ" \
                   | grep -oE "issue-deck-codex-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}" \
                   | tail -n 1 \
                   | sed -E 's/^.*verdict:([a-z-]+) sha=.*$/\1/' || true)"

@@ -4,7 +4,7 @@ vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/dispatch/review-fix-jobs", () => ({
   fetchAllComments: vi.fn(),
   selectReviewFixComments: vi.fn(),
-  trustedComment: (c: { author_association?: string }) => c.author_association === "OWNER",
+  trustedComment: (c: { writer?: boolean }) => c.writer === true,
 }));
 vi.mock("@/lib/github/app-auth", () => ({ getInstallationToken: vi.fn() }));
 vi.mock("@/lib/github/pull-request-auto-repair-start", () => ({ startPullRequestAutoRepairLoop: vi.fn() }));
@@ -70,9 +70,9 @@ describe("decideHandoffRescue", () => {
 
 describe("findHandoffAt", () => {
   it("現在のHEADの信頼できるhandoffコメントの最新時刻を返す", () => {
-    const c = (body: string, at: string, assoc = "OWNER") => ({ body, created_at: at, author_association: assoc });
+    const c = (body: string, at: string, writer = true) => ({ body, created_at: at, writer });
     const marker = "<!-- issue-deck-review-fix:handoff sha=abc -->";
-    expect(findHandoffAt([c(marker, "2026-10-10T10:00:00Z"), c(marker, "2026-10-10T11:00:00Z"), c(marker, "2026-10-10T11:30:00Z", "NONE")], "abc")?.toISOString()).toBe("2026-10-10T11:00:00.000Z");
+    expect(findHandoffAt([c(marker, "2026-10-10T10:00:00Z"), c(marker, "2026-10-10T11:00:00Z"), c(marker, "2026-10-10T11:30:00Z", false)], "abc")?.toISOString()).toBe("2026-10-10T11:00:00.000Z");
     expect(findHandoffAt([c("<!-- issue-deck-review-fix:handoff sha=old -->", "2026-10-10T10:00:00Z")], "abc")).toBeNull();
   });
 });

@@ -827,7 +827,7 @@ export function WorkflowTagStatusView({ tags }: { tags: WorkflowTagsState }) {
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
             配布のしかた
             <InfoHint label="ワークフロー配布のしかた">
-            画面の「コンフリクトを自動解消」「CI失敗を自動修正」は各リポジトリのワークフローを
+            画面の「PRを自動修正」は各リポジトリのワークフローを
             起動します。<strong>置かれていないリポジトリでは押しても起動しません。</strong>
             配布は各リポジトリへPRを作る形で行い、
             <strong>自動マージはしません</strong>（内容を確認してマージしてください）。
