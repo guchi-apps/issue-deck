@@ -1,3 +1,4 @@
+import { fetchWritePermission, needsWritePermissionCheck } from "@/lib/github/author-write-permission";
 import { githubGraphql } from "@/lib/github/graphql";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
 
@@ -39,7 +40,14 @@ export type CandidateIssue = {
   number: number;
   state: string;
   stateReason: string | null;
-  comments: { body: string; createdAt: string; authorAssociation: string }[];
+  comments: CandidateComment[];
+};
+
+export type CandidateComment = {
+  body: string;
+  createdAt: string;
+  authorAssociation: string;
+  author?: { login: string } | null;
 };
 
 /** 判定済みマーカーより後の、信頼できる投稿者の知見メモがあるか（docsの`MEMOS`の組み立てと同じ） */
@@ -86,7 +94,7 @@ fragment Fields on Issue {
   state
   stateReason
   repository { nameWithOwner }
-  comments(last: $comments) { nodes { body createdAt authorAssociation } }
+  comments(last: $comments) { nodes { body createdAt authorAssociation author { login } } }
 }`;
 
 type SearchNode = {
@@ -94,13 +102,30 @@ type SearchNode = {
   state?: string;
   stateReason?: string | null;
   repository?: { nameWithOwner: string };
-  comments?: { nodes: { body: string; createdAt: string; authorAssociation: string }[] };
+  comments?: { nodes: CandidateComment[] };
 } | null;
 
 type SearchResponse = {
   unjudged: { nodes: SearchNode[] };
   rechecked: { nodes: SearchNode[] };
 };
+
+/**
+ * 知見メモの投稿者の`authorAssociation`を書き込み権限で見直す（#6608）。インストールトークンには
+ * 本人が`CONTRIBUTOR`で返るリポジトリがあり、そのままだとメモが「無い」扱いになる。
+ */
+async function resolveMemoAuthors(issue: CandidateIssue, token: string): Promise<CandidateIssue> {
+  const comments = await Promise.all(
+    issue.comments.map(async (comment) => {
+      const login = comment.author?.login;
+      if (!comment.body.includes(CANDIDATE_MARKER)) return comment;
+      if (!needsWritePermissionCheck(login, comment.authorAssociation)) return comment;
+      const canWrite = await fetchWritePermission(issue.repoFullName, login!, token);
+      return canWrite ? { ...comment, authorAssociation: "COLLABORATOR" } : comment;
+    }),
+  );
+  return { ...issue, comments };
+}
 
 /** 実装がマージ済みか。`COMPLETED`でcloseしたIssueか、`issue-<番号>`ブランチのマージ済みPRがあれば真 */
 async function isImplementationMerged(issue: CandidateIssue, token: string): Promise<boolean> {
@@ -156,7 +181,7 @@ export async function checkPromotionCandidates(
     let judgedOnly = 0;
     const withMemoIssues: CandidateIssue[] = [];
     for (const issue of issues) {
-      const { hasMemo, hasJudged } = hasUnjudgedMemo(issue);
+      const { hasMemo, hasJudged } = hasUnjudgedMemo(await resolveMemoAuthors(issue, token));
       if (hasMemo) {
         withMemo += 1;
         withMemoIssues.push(issue);

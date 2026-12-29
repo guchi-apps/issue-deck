@@ -4,6 +4,7 @@ import { getPendingDispatchAt } from "@/lib/dispatch/pending-dispatch";
 import { getManualStepVerifiedAt } from "@/lib/manual-step-verification-patrol";
 import { handleIssueClosedForDispatch } from "@/lib/dispatch/session-close";
 import { getInstallationToken } from "@/lib/github/app-auth";
+import { needsWritePermissionCheck, withWriterAssociation } from "@/lib/github/author-write-permission";
 import { CHECK_USER_LABEL } from "@/lib/github/approval-labels";
 import { isAskClaudeQuestionComment, isQaAnswerComment } from "@/lib/github/ask-claude";
 import { isFallbackNoticeComment } from "@/lib/github/fallback-notice";
@@ -79,8 +80,13 @@ async function upsertIssueRow(
   raw: GithubApiIssue,
   commentCreatedAt?: Date,
 ) {
+  // 権限の照会はGitHubへの問い合わせなので、ロックの外で済ませる。照会が要らないときは
+  // awaitを挟まず、呼ばれた順にロックへ並ぶ
+  const resolved = needsWritePermissionCheck(raw.user?.login, raw.author_association)
+    ? await resolveIssueAuthorAssociation(repositoryId, raw)
+    : raw;
   const written = await runExclusive(`issue:${raw.id}`, () =>
-    writeIssueRow(repositoryId, raw, commentCreatedAt),
+    writeIssueRow(repositoryId, resolved, commentCreatedAt),
   );
 
   // closeされたら、そのIssueで走っているローカルセッションを畳み（#1518）、残ると害になる
@@ -120,6 +126,26 @@ async function upsertIssueRow(
   }
 
   return written.issue;
+}
+
+/**
+ * 起票者の`author_association`を書き込み権限で見直す（#6608）。同期とWebhookで届く値は、
+ * 本人でも`CONTRIBUTOR`になるリポジトリがある。**投げない**（失敗したら届いた値のまま取り込む）。
+ */
+async function resolveIssueAuthorAssociation(repositoryId: string, raw: GithubApiIssue): Promise<GithubApiIssue> {
+  try {
+    const repository = await db.repository.findUnique({
+      where: { id: repositoryId },
+      select: { fullName: true, installation: { select: { installationId: true } } },
+    });
+    if (!repository) return raw;
+    const token = await getInstallationToken(repository.installation.installationId);
+    const [resolved] = await withWriterAssociation(repository.fullName, [raw], token);
+    return resolved;
+  } catch (error) {
+    console.warn("[sync-issues] 起票者の権限を確認できません:", error);
+    return raw;
+  }
 }
 
 /** `upsertIssueRow`のうち、同じIssueで重ねてはいけないDBの読み書き。 */
