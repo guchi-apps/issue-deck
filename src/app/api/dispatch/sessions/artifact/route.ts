@@ -35,6 +35,10 @@ export async function POST(request: NextRequest) {
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
+  // 短期の値は対象との照合に本文が要る。どちらの鍵でもない呼び出しは本文を読まずに拒否する
+  if (auth === "unauthorized" && !authorization?.startsWith("Bearer art1.")) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
 
   const payload = await request.json().catch(() => null);
   const target = parseDispatchTarget(payload?.repository, payload?.issue);
