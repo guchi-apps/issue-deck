@@ -42,6 +42,14 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.166.2",
+    date: "2026-12-29",
+    changes: [
+      "手作業のIssueが、待つ必要のない起点Issueや親Issueの完了を待ち続けてしまう問題を直しました。",
+      "手作業Issueの本文を自動で整えるときに、元に無かった「前提なし」を足してしまう問題を直しました。",
+    ],
+  },
+  {
     version: "8.166.1",
     date: "2026-12-29",
     changes: [
