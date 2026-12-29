@@ -53,6 +53,17 @@ const WAITING = makeIssue({
 });
 
 describe("computeIssueDependents", () => {
+  it("完了を子に任せる立ち上げの親には、子の手作業を待つ側として出さない（#6600）", () => {
+    const parent = makeIssue({ number: 56 });
+    const child = makeIssue({
+      number: 57,
+      labels: [MANUAL_STEP_LABEL],
+      body: `<!-- new-app-launch: {"app":"a","repo":"guchi-apps/a","parent":"${REPO}#56"} -->\n\n## 前提条件\n\n- 先に完了している必要があるIssue・PR: #56\n`,
+    });
+
+    expect(computeIssueDependents(parent, [parent, child])).toEqual([]);
+  });
+
   it("自分を`## 前提条件`に挙げているIssueを集める", () => {
     const dependents = computeIssueDependents(MANUAL_STEP, [WAITING, MANUAL_STEP]);
 
