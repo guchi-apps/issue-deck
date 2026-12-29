@@ -1,0 +1,26 @@
+name: tmp 6607 probe
+
+# #6607の確認用。確認が済んだら削除する
+on:
+  push:
+    branches: [issue-6607]
+
+permissions:
+  issues: read
+  pull-requests: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: github.tokenで読んだauthor_associationと権限を出力する
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$GH_REPO/issues/6585/comments?per_page=100" \
+            --jq '.[] | select(.body | contains("issue-deck-codex-review-verdict:")) | "\(.id) \(.user.type) \(.author_association) \(.user.login)"' \
+            | tee comments.txt
+          awk '{print $4}' comments.txt | sort -u | while read -r login; do
+            echo "permission($login)=$(gh api "repos/$GH_REPO/collaborators/$login/permission" --jq .permission)"
+          done
