@@ -35,15 +35,19 @@ export async function POST(request: NextRequest) {
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
-  // 短期の値は対象との照合に本文が要る。どちらの鍵でもない呼び出しは本文を読まずに拒否する
-  if (auth === "unauthorized" && !authorization?.startsWith("Bearer art1.")) {
+  // 共通の鍵のほか、対象のIssueに限った短期の値（`artifact-token`で発行）も通す。
+  // 短期の値は署名まで本文を読まずに照合できるので、どちらの鍵でもない呼び出しは本文を読まずに拒否する
+  const tokenTarget = auth === "unauthorized" ? verifyArtifactToken(authorization, process.env.DISPATCH_SECRET) : null;
+  if (auth === "unauthorized" && !tokenTarget) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
   const payload = await request.json().catch(() => null);
   const target = parseDispatchTarget(payload?.repository, payload?.issue);
-  // 共通の鍵のほか、対象のIssueに限った短期の値（`artifact-token`で発行）も通す
-  if (auth === "unauthorized" && !(target && verifyArtifactToken(authorization, process.env.DISPATCH_SECRET, target))) {
+  if (
+    tokenTarget &&
+    (target?.repositoryFullName !== tokenTarget.repositoryFullName || target.issueNumber !== tokenTarget.issueNumber)
+  ) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
