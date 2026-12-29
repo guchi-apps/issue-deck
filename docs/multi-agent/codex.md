@@ -249,6 +249,10 @@ Codex CLIにはClaude Codeの`Artifact`ツールが無いため、画面デザ�
 `https://issuedeck.gucchii.com/artifacts/<id>`を返す。計画コメントにはlocalhost URLではなく、
 返されたIssueDeck URLを記載する。
 
+起動スクリプトがCodexのセッションへ渡すのは、そのIssueの登録だけに使える14日の値
+（`POST /api/dispatch/sessions/artifact-token`で発行。#6617）。受け取れなかったときは何も渡さず、
+スクリプトが登録時に`dispatch.env`から読む。
+
 **#5237からはClaude Codeのセッションも同じコマンドを使う**（claude.aiのアーティファクトが
 見た目案のたびに増えて上限に掛かったため。詳細は
 [session-notify.md](session-notify.md)「見た目案はclaude.aiを通さずissue-deckへ登録する」）。

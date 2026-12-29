@@ -947,6 +947,20 @@ model SharedTokenConsumerAlert {
   @@unique([sharedTokenId, consumer])
 }
 
+// 共有トークンAPIを呼ぶ利用元ごとの鍵（#6617）。鍵の値は保存せず、SHA-256だけを持つ。
+// この鍵で呼ぶと利用元は鍵から決まり（ヘッダーの自己申告は使わない）、登録した名前だけを読み書きできる。
+model SharedTokenClient {
+  id            String    @id @default(cuid())
+  consumer      String    @unique @db.VarChar(100)
+  keyHash       String    @unique @db.Char(64)
+  // 読み取り・書き込みを許す共有トークン名の配列
+  readableNames Json
+  writableNames Json
+  lastUsedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
 // 外部アプリ・AIエージェントが共有トークンを取得または登録した記録。
 // 利用元と時刻だけを残し、トークン値・認証用Bearer値は絶対に保持しない。
 model SharedTokenUsage {
@@ -955,6 +969,8 @@ model SharedTokenUsage {
   consumer      String
   action        String
   usedAt        DateTime @default(now())
+  // 利用元ごとの鍵（SharedTokenClient）で呼ばれたか（#6617）。falseは共通の鍵かissue-deck自身
+  viaClientKey  Boolean  @default(false)
 
   sharedToken SharedToken @relation(fields: [sharedTokenId], references: [id], onDelete: Cascade)
 

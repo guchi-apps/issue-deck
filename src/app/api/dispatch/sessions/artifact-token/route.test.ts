@@ -1,0 +1,43 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+const save = vi.fn().mockResolvedValue({ id: "artifact-1" });
+vi.mock("@/lib/dispatch/session-artifacts", () => ({ saveSessionArtifact: (...args: unknown[]) => save(...args) }));
+
+const { POST: issueToken } = await import("./route");
+const { POST: registerArtifact } = await import("../artifact/route");
+const { authorizeDispatch } = await import("@/lib/dispatch/dispatch-auth");
+
+function post(path: string, secret: string, body: unknown) {
+  return new NextRequest(`http://localhost${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${secret}` },
+    body: JSON.stringify(body),
+  });
+}
+
+const artifact = (issue: number) => ({ repository: "example/app", issue, sourcePath: "/tmp/a.html", html: "<p>a</p>" });
+
+describe("成果物登録用の値の発行と利用", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.DISPATCH_SECRET = "dispatch-secret";
+  });
+
+  it("共通の鍵が無ければ発行しない", async () => {
+    const res = await issueToken(post("/api/dispatch/sessions/artifact-token", "wrong", artifact(1)));
+    expect(res.status).toBe(401);
+  });
+
+  it("発行した値は対象のIssueの登録だけに使える", async () => {
+    const issued = await issueToken(post("/api/dispatch/sessions/artifact-token", "dispatch-secret", artifact(1)));
+    const { token } = (await issued.json()) as { token: string };
+
+    const own = await registerArtifact(post("/api/dispatch/sessions/artifact", token, artifact(1)));
+    const other = await registerArtifact(post("/api/dispatch/sessions/artifact", token, artifact(2)));
+    expect([own.status, other.status]).toEqual([200, 401]);
+    // ほかの口（共通の鍵の照合）には通らない
+    expect(authorizeDispatch(`Bearer ${token}`)).toBe("unauthorized");
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+});
