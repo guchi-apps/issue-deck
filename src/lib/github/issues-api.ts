@@ -1,3 +1,4 @@
+import { withWriterAssociation } from "@/lib/github/author-write-permission";
 import { GithubApiError } from "@/lib/github/github-api-error";
 import { fetchAllPages, fetchPagesUpTo } from "@/lib/github/pagination";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
@@ -133,10 +134,12 @@ export async function fetchCommentsForIssue(
   number: number,
   token: string,
 ): Promise<GithubApiComment[]> {
-  return fetchAllPages<GithubApiComment>(
+  const comments = await fetchAllPages<GithubApiComment>(
     `${GITHUB_API}/repos/${owner}/${repo}/issues/${number}/comments?per_page=100`,
     token,
   );
+  // インストールトークンには本人が`CONTRIBUTOR`で返るリポジトリがある（#6608）
+  return withWriterAssociation(`${owner}/${repo}`, comments, token);
 }
 
 /**
@@ -525,12 +528,15 @@ export async function updateComment(
   token: string,
   input: CommentBodyInput,
 ): Promise<GithubApiComment> {
-  return requestJson(
+  const updated: GithubApiComment = await requestJson(
     `${GITHUB_API}/repos/${owner}/${repo}/issues/comments/${commentId}`,
     token,
     "PATCH",
     input,
   );
+  // 画面はこの応答でコメントを差し替えるので、一覧の取得と同じ扱いにする（#6608）
+  const [resolved] = await withWriterAssociation(`${owner}/${repo}`, [updated], token);
+  return resolved;
 }
 
 export async function deleteComment(

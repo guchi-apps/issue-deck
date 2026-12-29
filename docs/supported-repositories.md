@@ -372,6 +372,14 @@ develop向けPRを「自動マージしてよい」「ユーザーのマージ�
     取得できない投稿者は通さない。ワークフローは`MARK_WRITERS_SH`（`reusable-claude-review-develop.yml`・
     `reusable-claude-review-fix.yml`で同一に保つ）、サーバーは`src/lib/dispatch/review-fix-jobs.ts`。
     **配布先へ届くのはタグを配ってから**
+  - **アプリ側も同じ**（#6608）。インストールトークンと`/app/hook/deliveries`のペイロードで実測すると、
+    直接のコラボレーターがいないリポジトリでは本人がREST・webhookのIssueとも`CONTRIBUTOR`だった
+    （webhookのコメントは`MEMBER`のこともあり、値は経路でも揃わない）。`author_association`を受け取る
+    入口（`fetchCommentsForIssue`・`updateComment`・Issueの取り込み・`issue_comment`のwebhook・
+    知見メモの候補確認）は、`src/lib/github/author-write-permission.ts`で書き込み権限のある投稿者を
+    `COLLABORATOR`へ読み替える。新しい入口を足すときもここを通す。テストで`author_association`を
+    直接与えるとこの差は検出できない。なお`/app/hook/deliveries`のIDはJSの整数精度を超えるので、
+    文字列のまま扱う（丸めると詳細が404になる）
 - **システムブランチは対象外のまま**（`release/`・`release-sync/`・`release-rc/`・`release-main/`・
   `release-candidate/`・`release-bump/`・`workflow-tag/`・`deploy-recovery/`・`dependabot/`）。リリース・タグ配布・
   復旧の流れがそれぞれマージする。一覧の正は`src/lib/system-branch.ts`で、ワークフローの

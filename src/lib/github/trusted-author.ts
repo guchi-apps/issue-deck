@@ -4,7 +4,11 @@ import { isBotLogin } from "@/lib/github/is-bot-login";
 export type GithubAuthor = {
   /** GitHub上の実際の投稿者。`issue-deck:posted-by`マーカーで表示用に差し替える前の値を渡す */
   login: string;
-  /** GitHubの`author_association`。同期していないIssue・古いレコード・取得できないときは`null` */
+  /**
+   * GitHubの`author_association`。同期していないIssue・古いレコード・取得できないときは`null`。
+   * **GitHubの応答のままでは本人でも`CONTRIBUTOR`になる**ので、`author-write-permission.ts`で
+   * 書き込み権限を見直した値を渡す（#6608）
+   */
   association: string | null;
 };
 
