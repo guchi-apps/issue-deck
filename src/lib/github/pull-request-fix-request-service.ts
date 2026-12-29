@@ -69,7 +69,11 @@ export type FixRequestComment = {
   author_association?: string;
 };
 
-/** PUBLICリポジトリでは印を誰でも書けるため、信頼できる投稿者のコメントだけを残す（#6117） */
+/**
+ * PUBLICリポジトリでは印を誰でも書けるため、信頼できる投稿者のコメントだけを残す（#6117）。
+ * 呼び出し側は`fetchCommentsForIssue`の戻り値を渡す。`author_association`が本人でも`CONTRIBUTOR`に
+ * なる場合に備え、書き込み権限で見直し済みの値を返すため（#6608）。
+ */
 function trustedComments(comments: FixRequestComment[]): FixRequestComment[] {
   return comments.filter((comment) =>
     isTrustedGithubAuthor({ login: comment.user?.login ?? "", association: comment.author_association ?? null }),

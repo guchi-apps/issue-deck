@@ -314,7 +314,11 @@ issue-deckがマージしたのに`deploy.yml`（Deploy to Production）が**1�
     完了する。実行が成功してもReleaseが無ければ、質問を文面を変えずに残し、利用者の「確認した」で完了する
     （#6455）。実行中・失敗なら質問を閉じ、登録した確かめ方に従う
   - pi0w: `release-artifacts.yml`（実機への配備は対象外）
-  - agent-toban（#6532）: `release-artifacts.yml`。Windows用インストーラーをReleaseへ公開する（利用者のPCでの更新は対象外）
+  - agent-toban（#6532）: `release-artifacts.yml`。Windows用インストーラーをReleaseへ公開する（利用者のPCでの更新は対象外）。
+    同じpushで走る`ios-testflight.yml`（iPhone版）は**公開の完了を止めない**（#6624）。配布は公開と独立して数分〜十数分
+    かかり、失敗してもWindows版は公開できているため、失敗の巡回が`[iOS配布失敗]`Issueを起票して知らせる
+    （[auto-repair.md](auto-repair.md)「iOS配布の失敗も同じ形で起票する」）。配布が要らず`upload`以降を飛ばした実行は
+    `success`で終わるので失敗にならない
 - **版ファイルの場所と読み方は、developの版上げcallerの`version-file`・`version-query`に従う**（#5919。無ければ
   `package.json`・`.version`）。`main`に版ファイルが無い初回公開は`develop`の版をそのまま使い、版上げを起動しない（#6427。
   版が読めないときは待たずに止める）。版の読み取り（`advance.ts`の`readVersion`）・版上げ後の差分判定（`isVersionOnlyDiff`）・

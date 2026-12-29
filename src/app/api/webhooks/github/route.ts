@@ -4,6 +4,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { getInstallationToken } from "@/lib/github/app-auth";
+import { fetchWritePermission, needsWritePermissionCheck } from "@/lib/github/author-write-permission";
 import { type GithubApiIssue } from "@/lib/github/issues-api";
 import { fetchProjectItem } from "@/lib/github/projects-api";
 import { reportProgressStatus } from "@/lib/github/report-progress";
@@ -264,6 +265,24 @@ function schedulePrivacyCommentCheck(
   }
 }
 
+async function isTrustedCommentAuthor(
+  repository: { fullName: string; installationId: string },
+  comment: { user?: { login: string } | null; author_association?: string },
+): Promise<boolean> {
+  const login = comment.user?.login ?? "";
+  if (isTrustedGithubAuthor({ login, association: comment.author_association ?? null })) return true;
+  if (!needsWritePermissionCheck(login, comment.author_association)) return false;
+  try {
+    const installation = await db.githubInstallation.findUnique({ where: { id: repository.installationId } });
+    if (!installation) return false;
+    const token = await getInstallationToken(installation.installationId);
+    return (await fetchWritePermission(repository.fullName, login, token)) === true;
+  } catch (error) {
+    console.warn("[webhooks/github] 投稿者の権限を確認できません:", error);
+    return false;
+  }
+}
+
 async function handleIssueCommentEvent(payload: {
   action: string;
   issue: GithubApiIssue;
@@ -304,14 +323,8 @@ async function handleIssueCommentEvent(payload: {
     // 計画レビューの記録と自動反映は本文のマーカーだけで動くため、投稿者を絞る（#3716）。
     // issue-deckはPUBLICで、外部の誰でもマーカー入りのコメントを書ける。通すと最も古いジョブへ
     // 偽の到着が記録され、本文がそのまま採否の判定（LLM）と計画待ちへの「修正」に渡る
-    if (
-      !isTrustedGithubAuthor({
-        login: payload.comment.user?.login ?? "",
-        association: payload.comment.author_association ?? null,
-      })
-    ) {
-      return;
-    }
+    // `author_association`は本人でも`CONTRIBUTOR`で届くことがあるので、書き込み権限で見直す（#6608）
+    if (!(await isTrustedCommentAuthor(repository, payload.comment))) return;
     // 計画レビュー（G1）が届いたことをジョブへ記録し、一覧の「作成中」を終える（#3659）
     let postedJob: Awaited<ReturnType<typeof markPlanReviewPosted>> = null;
     try {
