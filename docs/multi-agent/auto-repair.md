@@ -810,9 +810,8 @@ kurashio・yoteiflowの`ios-testflight.yml`が失敗したまま止まったと�
   （`collectWorkflowTags`が読む`.github/workflows/`のTreeのファイル名を使う）。判定は
   `missingRepairWorkflows`（`src/lib/workflow-tags.ts`）で、**そのリポジトリで意味を持つものだけ**を
   不足として挙げる——`claude-ci-fix.yml`・`claude-conflict-resolve.yml`は
-  `claude-issue-dispatch.yml`を、`claude-pr-repair.yml`は`claude-issue-dispatch.yml`と
-  `release-develop-to-main.yml`を、`deploy-retry.yml`は`claude-issue-dispatch.yml`と
-  `deploy.yml`を**すべて**持つリポジトリが対象。
+  `claude-issue-dispatch.yml`を、`claude-pr-repair.yml`と`deploy-retry.yml`は
+  `claude-issue-dispatch.yml`と`deploy.yml`を**すべて**持つリポジトリが対象。
 - **写し元が1つも無いリポジトリは「初回設定が必要」と表示し、導入Issueを作る**（#6578）。
   写し元は`REPAIR_WORKFLOW_SOURCES`（旧Issue callerか修復系callerのどれか）で、無いと参照タグも
   `with:`も決められず配れない。以前は一覧に出ないだけで、気付けなかった。判定は
@@ -826,7 +825,7 @@ kurashio・yoteiflowの`ios-testflight.yml`が失敗したまま止まったと�
   配れないからで、不足として挙げるとボタンを押した時点で必ず失敗する（#6578以降、
   写し元は上の`REPAIR_WORKFLOW_SOURCES`のどれかでよい）。参照タグの配布が
   #2303で`vps`・`subpc`まで対象を広げたことで、実際に起こりうる状態になった（あの2つは
-  `release-develop-to-main.yml`・`deploy.yml`を持つ）。**条件は`REPAIR_WORKFLOW_SPECS`の
+  `deploy.yml`を持つ）。**条件は`REPAIR_WORKFLOW_SPECS`の
   `requires`にだけ書き、関数側に特例を足さない**——同じ`requires`をPR詳細の文言
   （`resolveMissingState`。`src/lib/github/repair-workflow-cache.ts`）も読むので、片方だけ
   変えると「一覧には出ないのに、PR詳細は設定＞フリート運用から配れますと案内する」
@@ -966,7 +965,7 @@ kurashio・yoteiflowの`ios-testflight.yml`が失敗したまま止まったと�
   `claude-ci-fix.yml`だけ配られている、といった状態ではCI修正だけ押せる。
 - **「これから配れる（`missing`）」と「配布の対象ですらない（`unsupported`）」を分ける。**
   配布の一覧は`requires`を持つリポジトリしか対象にしないため（上節）、例えば
-  `release-develop-to-main.yml`はあるが`claude-issue-dispatch.yml`が無いリポジトリ
+  `deploy.yml`はあるが`claude-issue-dispatch.yml`が無いリポジトリ
   （2026-08-18時点の`guchi-apps/vps`・`guchi-apps/subpc`）では、`issue-<番号>`のPRに出る
   CI修正ボタンの起動先を配れない。そこへ「設定＞フリート運用から配れます」と案内すると
   行き止まりになるので、無いと分かったときだけ前提ファイルの有無も確かめて文言を変える。

@@ -29,7 +29,7 @@ issue-deckが行う各種操作（Issue作成・コメント投稿・ラベル�
 | ラベル操作 | GitHub Actions（`issue-labels.yml`等） | `GITHUB_TOKEN` | `github-actions[bot]` |
 | ブランチpush・develop向けPR作成 | `claude-issue-dispatch.yml`実装ステップ | GitHub Appのインストールトークン | `issue-deck[bot]` |
 | develop向けPRの自動マージ | `claude-review-develop.yml` | 同上 | `issue-deck[bot]` |
-| develop→mainのPR作成・バージョンbump | `release-develop-to-main.yml` | 同上 | `issue-deck[bot]` |
+| develop→mainのPR作成・版上げ | IssueDeck（公開）・`release-flow-version.yml` | 同上 | `issue-deck[bot]` |
 | コンフリクト解消コミット | `claude-conflict-resolve.yml` | 同上 | `issue-deck[bot]` |
 | CI修正コミット・PR修復コミット | `claude-ci-fix.yml`・`claude-pr-repair.yml` | 同上 | `issue-deck[bot]` |
 

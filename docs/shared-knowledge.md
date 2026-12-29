@@ -58,7 +58,7 @@ AI専用のストレージや埋め込みDBは導入しない。
 - `claude-review-develop.yml` — develop向けPRの自動レビュー・自動マージ不可判定・Auto-merge
 - `claude-conflict-resolve.yml` / `claude-ci-fix.yml` — コンフリクト・CI失敗の自動修正
 - `issue-labels.yml` — ラベル状態遷移
-- `release-develop-to-main.yml` — develop→mainのリリースPR自動化
+- `release-flow-version.yml` — 公開フローの版上げ
 
 ほかリポジトリへの展開方式は[docs/cross-repo-automation.md](cross-repo-automation.md)（調査）と
 [docs/cross-repo-setup-guide.md](cross-repo-setup-guide.md)（実務手順）で整理済みで、

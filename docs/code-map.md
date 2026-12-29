@@ -2479,7 +2479,7 @@ export function POST(request: NextRequest) {
   [`verification-summary-panel.tsx`](../src/components/dashboard/verification-summary-panel.tsx)）。
   **取得は増えない**——判定はdevelop向けPRの本文へ`## 検証結果`として残り
   （`reusable-claude-review-develop.yml`）、リリースPRを作るときに対象issueぶん集められている
-  （`reusable-release-develop-to-main.yml`）ので、画面は詳細APIが既に返している`body`を
+  （旧リリースworkflow。削除済み）ので、画面は詳細APIが既に返している`body`を
   parseするだけ。**同じ表は本文にもそのまま出る**が、mainへ出すかを決める人が最初に知りたい
   「何件のうち何件が問題なしか」へ辿り着くのに本文をスクロールさせないため、本文より前に
   内訳の帯を置いている（自動マージされなかった理由を本文と別に出しているのと同じ考え方）。
@@ -2536,7 +2536,7 @@ export function POST(request: NextRequest) {
   件数は表の集計ではなく**並べた行から数える**（`tallyChangeReviews`）——表はIssueを数えたもので、
   画面に並ぶ行（PR）とは母数が違う。
   **表に載るのは、リリースを凍結した時点でopenだった`issue-<番号>`ブランチのPRだけ**
-  （`reusable-release-develop-to-main.yml`が対象issueの番号でループし、`select(.state == "OPEN")`で
+  （旧リリースworkflowが対象issueの番号でループし、`select(.state == "OPEN")`で
   絞る）。つまり**バージョンバンプPRは必ず表に無い**ので、「記録を辿れなかった」ではなく
   「レビューの対象ではない」として`skipped`（`–` レビューなし）で出し、内訳の母数からも外す。
   対応Issueが先にcloseされていたPR・`issue-<番号>`以外のブランチのPRは`unknown`（`?` 記録なし）で、
@@ -3086,7 +3086,7 @@ export function POST(request: NextRequest) {
   develop→mainのリリースPRはマージ時点のdevelopをそのままmainへ入れるので、作業PRが
   developへ入った後**最初にマージされたリリースPR**がその変更を運んだことになる。版はその
   リリースPRのタイトル（`v3.17.0をmainへリリースする`。文面は
-  `reusable-release-develop-to-main.yml`が作る）から取る。クローズ済みPRの取得は直近30件で
+  旧リリースworkflowが作っていた形）から取る。クローズ済みPRの取得は直近30件で
   打ち切っているが、作業PRが取得できていればその後のリリースPRも必ず取得できている
   （後からマージされたPRの方が更新が新しく、先に切り捨てられない）ため、「後続のリリースが
   無い＝本番未反映」と読んでよい。リリースPRを1件も取得できていないときだけ判定不能として
