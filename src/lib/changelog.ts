@@ -42,6 +42,15 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.166.1",
+    date: "2026-12-29",
+    changes: [
+      "確認待ちの印を戻すときに、並行して付いた理由ラベルが重複したり、直後に入った保留を取りこぼしたりする不具合を直しました。",
+      "公開後の点検で見つかった指摘を修正しました。",
+      "廃止済みの旧リリース方式に関する内部の残りを整理しました。",
+    ],
+  },
+  {
     version: "8.166.0",
     date: "2026-12-29",
     changes: [
