@@ -4,6 +4,7 @@ import {
   resetIosDistributionFailureSweepIntervalForTest,
   runIosDistributionFailureSweep,
 } from "@/lib/github/ios-distribution-failure-sweep-run";
+import { fetchLatestWorkflowRun } from "@/lib/github/release-api";
 
 /**
  * 巡回IOの確認。判定（`ios-distribution-failure.test.ts`）ではなく、判定の結果として
@@ -22,6 +23,7 @@ type Row = {
   resolvedAt: Date | null;
 };
 
+let repositoryName = "kurashio";
 let rows: Row[] = [];
 let latestRun: Record<string, unknown> | null = null;
 let issueState = "open";
@@ -34,7 +36,12 @@ vi.mock("@/lib/db", () => ({
   db: {
     repository: {
       findMany: vi.fn(async () => [
-        { fullName: FULL_NAME, ownerLogin: "guchi-apps", name: "kurashio", installation: { installationId: 1 } },
+        {
+          fullName: `guchi-apps/${repositoryName}`,
+          ownerLogin: "guchi-apps",
+          name: repositoryName,
+          installation: { installationId: 1 },
+        },
       ]),
     },
     iosDistributionFailureIssue: {
@@ -108,6 +115,7 @@ function row(overrides: Partial<Row>): Row {
 
 describe("runIosDistributionFailureSweep", () => {
   beforeEach(() => {
+    repositoryName = "kurashio";
     rows = [];
     latestRun = null;
     issueState = "open";
@@ -122,6 +130,31 @@ describe("runIosDistributionFailureSweep", () => {
     expect(createIssue).toHaveBeenCalledTimes(1);
     expect(result.actions).toEqual([{ repositoryFullName: FULL_NAME, kind: "created", issueNumber: 11 }]);
     expect(rows).toHaveLength(1);
+  });
+
+  it("agent-tobanはmainの実行だけを見て、失敗を起票する（#6624）", async () => {
+    repositoryName = "agent-toban";
+    latestRun = failedRun(100);
+    const result = await runIosDistributionFailureSweep({ force: true, now });
+    expect(fetchLatestWorkflowRun).toHaveBeenCalledWith(
+      "guchi-apps",
+      "agent-toban",
+      "ios-testflight.yml",
+      "token",
+      "branch=main",
+    );
+    expect(result.actions).toEqual([{ repositoryFullName: "guchi-apps/agent-toban", kind: "created", issueNumber: 11 }]);
+    const body = createIssue.mock.calls[0][3].body as string;
+    expect(body).toContain("Re-run failed jobs");
+    expect(body).not.toContain("Webの本番デプロイ");
+  });
+
+  it("配布が不要でアップロード以降を飛ばした実行（success）は起票しない（#6624）", async () => {
+    repositoryName = "agent-toban";
+    latestRun = { ...failedRun(101), conclusion: "success" };
+    const result = await runIosDistributionFailureSweep({ force: true, now });
+    expect(createIssue).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
   });
 
   it("人が追跡Issueを先に閉じていても、同じrunでは再起票しない", async () => {

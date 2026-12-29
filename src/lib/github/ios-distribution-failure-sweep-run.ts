@@ -8,6 +8,7 @@ import {
   buildIosDistributionFailureUpdateComment,
   decideIosDistributionFailure,
   iosDistributionFailureSweepIntervalMinutes,
+  isIosDistributionFailureSweepTarget,
   type IosDistributionFailureMeta,
   type IosDistributionFailureSkipReason,
 } from "@/lib/ios-distribution-failure";
@@ -24,7 +25,6 @@ import {
   updateIssue,
 } from "@/lib/github/issues-api";
 import { fetchFailedJobNames, fetchLatestWorkflowRun, type ReleaseWorkflowRun } from "@/lib/github/release-api";
-import { getWebviewIosRepository } from "@/lib/webview-ios-repos";
 
 /**
  * iOS配布（`ios-testflight.yml`）が失敗したまま止まっているリポジトリを巡回し、追跡用のIssueを
@@ -92,7 +92,7 @@ export async function runIosDistributionFailureSweep(
       orderBy: { fullName: "asc" },
       include: { installation: true },
     })
-  ).filter((repository) => getWebviewIosRepository(repository.fullName) !== null);
+  ).filter((repository) => isIosDistributionFailureSweepTarget(repository.fullName));
   if (repositories.length === 0) return emptyResult({ swept: true });
 
   const skipped: IosDistributionFailureSweepResult["skipped"] = {};
@@ -109,7 +109,8 @@ export async function runIosDistributionFailureSweep(
       try {
         const token = await getInstallationToken(repository.installation.installationId);
         // ワークフローがまだ無いリポジトリは404でnullになり、何もしない
-        const run = await fetchLatestWorkflowRun(owner, repo, IOS_TESTFLIGHT_WORKFLOW_FILE, token);
+        // 見るのはmainの実行だけ。作業ブランチで走った実行は、配布の失敗にも解消にも数えない（#6624）
+        const run = await fetchLatestWorkflowRun(owner, repo, IOS_TESTFLIGHT_WORKFLOW_FILE, token, "branch=main");
         if (run === null) {
           countSkip("no_run");
           return;
