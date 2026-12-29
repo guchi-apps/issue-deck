@@ -362,9 +362,16 @@ develop向けPRを「自動マージしてよい」「ユーザーのマージ�
 - **判定の根拠は偽造できない出所に限る**（#4969）。PRコメントは外部ユーザーも書けるため、ClaudeのLGTMは
   Bot投稿の総評マーカーだけ、CodexのLGTMは**DispatchJobの完了結果（`source=job`）だけ**を数える。
   Codexの判定印（`issue-deck-codex-review-verdict`）はサブPCがユーザー本人のトークンで投稿するのでBotでは
-  絞れず、移行前のPR向けのフォールバックとして読むときも`author_association`が`OWNER`/`MEMBER`/
-  `COLLABORATOR`のコメントに限る。そのフォールバックで得た判定（`source=marker`）は、対応Issueを持つPRの
+  絞れず、移行前のPR向けのフォールバックとして読むときも**投稿者がリポジトリへの書き込み権限
+  （`admin`/`write`）を持つ**コメントに限る（#6607）。そのフォールバックで得た判定（`source=marker`）は、対応Issueを持つPRの
   判定には使うが、Issue無しPRの自動マージ条件には使わない
+  - **`author_association`で信頼を判定しない**（#6607）。読む側から見える範囲で値が変わり、
+    Organizationのメンバーシップが非公開だと、直接のコラボレーターでない本人は`github.token`に
+    `CONTRIBUTOR`で返る（直接のコラボレーターなら`COLLABORATOR`。`issue-deck`で実測）。
+    権限は`GET /repos/{owner}/{repo}/collaborators/{username}/permission`で引き、`github.token`で読める。
+    取得できない投稿者は通さない。ワークフローは`MARK_WRITERS_SH`（`reusable-claude-review-develop.yml`・
+    `reusable-claude-review-fix.yml`で同一に保つ）、サーバーは`src/lib/dispatch/review-fix-jobs.ts`。
+    **配布先へ届くのはタグを配ってから**
 - **システムブランチは対象外のまま**（`release/`・`release-sync/`・`release-rc/`・`release-main/`・
   `release-candidate/`・`release-bump/`・`workflow-tag/`・`deploy-recovery/`・`dependabot/`）。リリース・タグ配布・
   復旧の流れがそれぞれマージする。一覧の正は`src/lib/system-branch.ts`で、ワークフローの

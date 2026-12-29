@@ -84,6 +84,28 @@ on:
         type: string
         default: ""
 
+env:
+  # 判定印・自動修正の渡しを読むコメントの投稿者は、`author_association`ではなく**リポジトリへの
+  # 書き込み権限**で絞る(#6607)。`author_association`は読む側から見える範囲で値が変わり、
+  # Organizationのメンバーシップが非公開だと、直接のコラボレーターでない本人は`CONTRIBUTOR`で返る。
+  # 各ステップで`eval "$MARK_WRITERS_SH"`して使う。標準入力は`gh api --paginate`のコメント一覧、
+  # 出力は各コメントに`writer`(admin/write)を足した配列。権限を取れない投稿者は書き込み不可とする。
+  # **claude-review-fix.yml・claude-review-develop.ymlの再利用側2本で同一に保つこと。**
+  MARK_WRITERS_SH: |
+    mark_writers() {
+      local comments logins login permission writers='[]'
+      comments="$(jq -s 'add // []')" || return 1
+      logins="$(jq -r '[.[] | select(.user.type != "Bot" and ((.body // "") | contains("<!-- issue-deck"))) | .user.login] | unique | .[]' <<<"$comments")" || return 1
+      for login in $logins; do
+        permission="$(gh api "repos/${GH_REPO}/collaborators/${login}/permission" --jq .permission 2>/dev/null)" || permission=unavailable
+        case "$permission" in
+          admin|write) writers="$(jq -c --arg login "$login" '. + [$login]' <<<"$writers")" ;;
+          *) echo "印付きコメントはありますが、投稿者 ${login} に書き込み権限を確認できないため除外します（権限: ${permission}）" >&2 ;;
+        esac
+      done
+      jq -c --argjson writers "$writers" 'map(. + {writer: (.user.login as $login | any($writers[]; . == $login))})' <<<"$comments"
+    }
+
 jobs:
   detect:
     runs-on: ubuntu-latest
@@ -267,6 +289,7 @@ jobs:
           MANUAL: ${{ needs.detect.outputs.manual }}
         run: |
           set -e
+          eval "$MARK_WRITERS_SH"
           BRANCH="issue-$ISSUE_NUMBER"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
@@ -292,10 +315,10 @@ jobs:
             # いまのheadに対する渡しに絞る——追いコミットで前の判定が古くなったPRや、
             # 人へ渡った（印の無い）判定に反応しないため
             HANDOFF="<!-- issue-deck-review-fix:handoff sha=${HEAD_SHA} -->"
-            # 印は信頼できる投稿者(Bot、またはOWNER/MEMBER/COLLABORATOR)のコメントだけを読む(#5000)。
+            # 印は信頼できる投稿者(Bot、または書き込み権限のある投稿者)のコメントだけを読む(#5000・#6607)。
             # 外部ユーザーが偽の印を投稿しても自動修正を起動させない
             if ! gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100" --paginate \
-                | jq -rs '.[][] | select(.user.type == "Bot" or (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .body' \
+                | mark_writers | jq -r '.[] | select(.user.type == "Bot" or .writer == true) | .body' \
                 | grep -qF "$HANDOFF"; then
               echo "いまのhead（$HEAD_SHA）に対する自動修正の渡しが無いため何もしません"
               echo "should_fix=false" >> "$GITHUB_OUTPUT"
@@ -313,13 +336,15 @@ jobs:
           # ClaudeとCodexは同じPRを再レビューするため、**手動実行では両方の指摘を渡す**。
           # 自動実行では同じ最新コメント内の安全マーカーも必要。どちらの指摘も同じPRで直す。
           # --paginateの--jqはページごとに評価されるため、ページをまとめてから対象を抜き出す。
-          # 判定印は信頼できる投稿者(Bot、またはOWNER/MEMBER/COLLABORATOR)のものだけを読む(#4970・#5000)。
+          # 判定印は信頼できる投稿者(Bot、または書き込み権限のある投稿者)のものだけを読む(#4970・#5000・#6607)。
           # 外部ユーザーの偽コメントは、修正の材料にも着手の判断にも入れない
           gh api "repos/$GH_REPO/issues/$PR_NUMBER/comments?per_page=100" --paginate \
+            | mark_writers > /tmp/pr-comments.json
+          cat /tmp/pr-comments.json \
             | jq -rs --arg head_sha "$HEAD_SHA" --arg manual "$MANUAL" '
-                [.[][] | select(.user.type == "Bot" or (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")))
+                [.[][] | select(.user.type == "Bot" or .writer == true)
                   | select(.body | test("issue-deck(-codex)?-review-verdict:(lgtm|needs-check|changes-requested) sha=" + $head_sha))
-                  | select((.body | contains("issue-deck-codex-review-verdict:") | not) or (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")))]
+                  | select((.body | contains("issue-deck-codex-review-verdict:") | not) or .writer == true)]
                 | group_by(if (.body | test("issue-deck-codex-review-verdict:")) then "codex" else "claude" end)
                 | map(sort_by(.created_at) | last)
                 | if $manual == "true" then .
@@ -334,7 +359,15 @@ jobs:
               ' \
             > /tmp/review-comment.md
           if ! grep -q '[^[:space:]]' /tmp/review-comment.md; then
-            echo "自動レビューのコメントが見つからないため何もしません"
+            EXCLUDED="$(jq -r --arg head_sha "$HEAD_SHA" '
+              [.[] | select(.body | test("issue-deck(-codex)?-review-verdict:(lgtm|needs-check|changes-requested) sha=" + $head_sha))
+                | select(.writer != true and (.user.type != "Bot" or (.body | contains("issue-deck-codex-review-verdict:"))))
+                | .user.login] | unique | join(", ")' /tmp/pr-comments.json)"
+            if [ -n "$EXCLUDED" ]; then
+              echo "レビューの判定コメントはありますが、投稿者の条件で除外したため何もしません（書き込み権限を確認できない投稿者: ${EXCLUDED}）"
+            else
+              echo "自動レビューのコメントが見つからないため何もしません"
+            fi
             echo "should_fix=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
