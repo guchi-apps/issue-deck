@@ -2106,8 +2106,7 @@ model PullRequestAutoRepairLoop {
   stopReason         String?
   lastSweepAt        DateTime?
   waitStartedAt      DateTime?
-  /// この系列で使える修復回数の上限。本番復旧系列（`DeployRecoverySeries`）から渡すときは、
-  /// 系列全体の残り回数になる（#3998）。画面からの開始は既定の3
+  /// この系列で使える修復回数の上限。開始時は`AUTO_REPAIR_MAX_ROUNDS`（3）を入れる
   maxRounds          Int       @default(3)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
