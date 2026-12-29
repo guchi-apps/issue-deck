@@ -1,5 +1,5 @@
 import { releaseMergeTargetLabel, type ReleaseMergeTarget } from "@/lib/github/release-button-status";
-import { legacyReleaseVersionOf } from "@/lib/release-branch";
+import { isReleaseCandidateHeadRef, legacyReleaseVersionOf } from "@/lib/release-branch";
 import { resolveReleaseStageBadges, type ReleaseStageBadge } from "@/lib/release-stage-badges";
 import {
   JOURNEY_STATE_TEXT,
@@ -13,7 +13,8 @@ import type { PullRequestSummary } from "@/types/pull-request";
 
 /**
  * 「公開する」（`publish-flow/`）を使わないリポジトリの、本番リリースの工程（#5076・#6550）。
- * develop→mainのPRを人がマージする経路だけを扱い、ブランチ画面と本番マージ待ちのPushが読む。
+ * develop→mainのPRを人がマージする経路だけを扱い、ブランチ画面が読む
+ * （本番マージ待ちのPushは`notifications/release-merge-push.ts`が`isWaitingUserMerge`で別に判定する）。
  * 「公開する」の進み具合は公開の記録（`Publication`）が持つので、ここでは扱わない。
  *
  * 区切りは固定の4つ: 作成→検証（CI）→mainマージ→本番反映。
@@ -67,7 +68,7 @@ const TONE_RANK: Record<JourneyTone, number> = { failed: 0, user: 1, fixing: 2, 
 
 type JourneyPullRequest = Pick<
   PullRequestSummary,
-  "state" | "merged" | "baseRef" | "headRef" | "ciState" | "ciChecks" | "mergeJudgement" | "iosPrecheck"
+  "state" | "merged" | "baseRef" | "headRef" | "ciState" | "ciChecks" | "mergeJudgement"
 > & { draft?: boolean };
 
 type Draft = { state: JourneyState; status: string | null; title: string | null };
@@ -150,6 +151,10 @@ export function resolveReleaseJourney({
     if (candidate) d.verify = verifyDraft(candidate);
     if (candidate?.merged) d.merge = draft("done");
     else if (mergeTarget === "main") d.merge = draft("user", releaseMergeTargetLabel("main"));
+    // 旧方式のリリースPRはマージAPIが拒む（`legacy_release_pr`）ので、マージではなく閉じる操作を案内する
+    else if (candidate && isReleaseCandidateHeadRef(candidate.headRef)) {
+      d.merge = draft("user", "旧方式のPRを閉じてください", "旧方式のリリースPRはマージできません。PRを閉じて、公開の画面の「公開する」から公開してください");
+    }
   } else if (liveDeploy && liveDeploy.kind !== "success") {
     // マージ済みでデプロイだけが残っている版。mainへ入った版はそこまでの工程を通っている
     for (const key of ["create", "verify", "merge"] as const) d[key] = draft("done");

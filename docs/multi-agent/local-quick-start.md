@@ -992,6 +992,7 @@ pnpm exec prisma migrate status                     # "Database schema is up to 
 `prisma.config.ts`は`.env.local`で環境変数を上書きしないため、`DATABASE_URL`の差し替えだけで向き先が変わる
 （`prisma migrate status`の`Datasource`の行で向き先を確かめてから当てる）。
 
+### worktreeでは`prisma migrate dev`が通らない。リセットを受け入れない（#2703）
 
 上と同じ理由（DBの共有）で、**worktreeで`prisma migrate dev`を叩くとほぼ必ず
 「We need to reset the MySQL database」と言われる。** ローカルの`prisma/migrations/`に無い

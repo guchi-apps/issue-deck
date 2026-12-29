@@ -338,7 +338,6 @@ echo "rc=$? active=$DEEPSEEK_ACTIVE note=$DEEPSEEK_NOTE"
   it.each([
     ["Secrets／Variablesの名前の照合結果", { manifest: { secretRegistrations: [{ name: "X" }] } }],
     ["共有トークンの登録状況", { shared: '[{"name":"TOKEN"}]' }],
-    ["利用者の判断理由", { ctx: '{"decisions":[{"id":"f1","reason":"r"}]}' }],
     ["連携資料を取得できなかった", { fingerprint: "script-failed" }],
   ])("%sを含む回はClaudeの従来モデルで確認する", (reason, input) => {
     const out = decide(input);

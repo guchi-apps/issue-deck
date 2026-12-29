@@ -347,6 +347,8 @@ export function resolveReleaseMergeTarget(
  */
 function isWaitingUserMerge(pullRequest: PullRequestSummary | null): boolean {
   if (pullRequest === null || pullRequest.state !== "open") return false;
+  // 旧方式のリリースPRはマージAPIが拒むので「mainへマージ待ち」にしない（工程が閉じる操作を案内する）
+  if (pullRequest.baseRef === MAIN_BRANCH && isReleaseCandidateHeadRef(pullRequest.headRef)) return false;
   if (isMergeJudgementPending(pullRequest.mergeJudgement)) return false;
   return pullRequest.ciState !== "pending" && pullRequest.ciState !== "failure";
 }

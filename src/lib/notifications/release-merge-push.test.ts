@@ -79,7 +79,7 @@ const REPOSITORY = {
 const RELEASE_PR = {
   number: 2381,
   title: "Release v4.33.0",
-  head: { ref: "release-main/v4.33.0" },
+  head: { ref: "develop" },
 };
 
 beforeEach(() => {
