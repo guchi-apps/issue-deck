@@ -7,12 +7,21 @@ import { DISPATCH_HOST_ONLINE_WINDOW_MS, buildDispatchActiveKey, parseDispatchHo
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
 
-export type Comment = { body: string; created_at: string; author_association?: string; user?: { login: string } };
+/** `writer`はGitHubの応答には無く、`fetchAllComments`が投稿者のリポジトリ権限から付ける */
+export type Comment = { body: string; created_at: string; user?: { login: string }; writer?: boolean };
 export type ReviewFixTarget = { repository: string; issueNumber: number; pullRequest: number; headSha: string; manual: boolean; runId?: string };
 const activeStatuses = ["QUEUED", "CLAIMED", "RUNNING"] as const;
 
+const TRUSTED_BOTS = ["claude[bot]", "issue-deck[bot]", "github-actions[bot]"];
+const MARKER_PREFIX = "<!-- issue-deck";
+
+/**
+ * 人の投稿は、`author_association`ではなくリポジトリへの書き込み権限で信頼する（#6607）。
+ * `author_association`は読むトークンから見える範囲で値が変わり、Organizationのメンバーシップが
+ * 非公開だと本人でも`CONTRIBUTOR`で返る。
+ */
 export function trustedComment(comment: Comment): boolean {
-  return /^(OWNER|MEMBER|COLLABORATOR)$/.test(comment.author_association ?? "") || ["claude[bot]", "issue-deck[bot]", "github-actions[bot]"].includes(comment.user?.login ?? "");
+  return comment.writer === true || TRUSTED_BOTS.includes(comment.user?.login ?? "");
 }
 
 export function selectReviewFixComments(comments: Comment[], sha: string, manual: boolean): string | null {
@@ -38,8 +47,29 @@ export async function fetchAllComments(repository: string, number: number, token
   for (let page = 1; ; page++) {
     const rows = await githubJson<Comment[]>(`repos/${repository}/issues/${number}/comments?per_page=100&page=${page}`, token);
     all.push(...rows);
-    if (rows.length < 100) return all;
+    if (rows.length < 100) return markWriters(repository, all, token);
   }
+}
+
+/** 権限を取得できない投稿者は、書き込み権限が無いものとして扱う */
+async function hasWritePermission(repository: string, login: string, token: string): Promise<boolean> {
+  try {
+    const { permission } = await githubJson<{ permission?: string }>(`repos/${repository}/collaborators/${encodeURIComponent(login)}/permission`, token);
+    return permission === "admin" || permission === "write";
+  } catch (error) {
+    console.warn(`[review-fix] ${repository} の ${login} の権限を確認できません:`, error);
+    return false;
+  }
+}
+
+/** 印を含むコメントの投稿者だけ権限を引き、`writer`を付ける */
+async function markWriters(repository: string, comments: Comment[], token: string): Promise<Comment[]> {
+  const logins = new Set(comments.flatMap((c) => (c.user && !TRUSTED_BOTS.includes(c.user.login) && c.body?.includes(MARKER_PREFIX) ? [c.user.login] : [])));
+  const writers = new Set<string>();
+  await Promise.all([...logins].map(async (login) => {
+    if (await hasWritePermission(repository, login, token)) writers.add(login);
+  }));
+  return comments.map((c) => ({ ...c, writer: c.user !== undefined && writers.has(c.user.login) }));
 }
 
 /** 依頼時・実行直前・push直前に同じ正本を検証する。コメント本文は依頼元から受け取らない。 */
@@ -62,7 +92,12 @@ export async function validateReviewFixTarget(target: ReviewFixTarget, options: 
     if (handed.length > 2 || !handed.some((c) => c.body.includes(`<!-- issue-deck-review-fix:handoff sha=${target.headSha} -->`))) throw new Error("有効な自動修正の引継ぎがありません");
   }
   const review = selectReviewFixComments(reviews, target.headSha, target.manual);
-  if (!review) throw new Error("現在のHEADに修正対象のレビュー指摘がありません");
+  if (!review) {
+    // 「指摘が無い」と「投稿者の条件で除外した」を区別する（#6607）
+    const excluded = [...new Set(reviews.filter((c) => !trustedComment(c) && c.body.includes(`-review-verdict:changes-requested sha=${target.headSha} -->`)).map((c) => c.user?.login ?? "不明"))];
+    if (excluded.length) throw new Error(`レビューの判定コメントはありますが、投稿者の書き込み権限を確認できないため除外しました（${excluded.join(", ")}）`);
+    throw new Error("現在のHEADに修正対象のレビュー指摘がありません");
+  }
   const sessions = await db.dispatchSession.count({ where: { repositoryFullName: target.repository, issueNumber: target.issueNumber, state: "ALIVE" } });
   if (sessions) throw new Error("同じIssueの実装セッションが残っているため停止しました");
   const jobs = await db.dispatchJob.count({ where: { repositoryFullName: target.repository, issueNumber: target.issueNumber, kind: { in: ["LAUNCH", "INSTRUCTION"] }, status: { in: [...activeStatuses] } } });

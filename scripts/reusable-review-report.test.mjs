@@ -37,6 +37,13 @@ function extractRunScript(stepName) {
   return `${workflowEnvExports()}\n${body.join("\n")}`;
 }
 
+/** ブロック形式の`env:`値（MARK_WRITERS_SH）を取り出す（#6607） */
+function markWritersScript(yaml) {
+  const match = yaml.match(/^  MARK_WRITERS_SH: \|\n((?:    .*\n|\n)+)/m);
+  if (!match) throw new Error("MARK_WRITERS_SHが見つかりません");
+  return match[1].replace(/^    /gm, "").trimEnd();
+}
+
 /** ワークフロー直下の`env:`（CODEX_TRUSTED_COMMENTS_JQなど）を、ステップのシェルへ引き継ぐ（#5004） */
 function workflowEnvExports() {
   const match = workflowYaml.match(/^env:\n((?:[ ]+.*\n|\n)+)/m);
@@ -46,22 +53,27 @@ function workflowEnvExports() {
     .map((line) => line.match(/^\s+([A-Z_]+): '(.*)'\s*$/))
     .filter(Boolean)
     .map(([, key, value]) => `export ${key}='${value}'`)
+    .concat(`export MARK_WRITERS_SH='${markWritersScript(workflowYaml).replaceAll("'", `'\\''`)}'`)
     .join("\n");
 }
 
 // `gh pr view --json comments --jq ...`は既存コメントの本文を、`gh pr comment --body-file`は
 // 投稿内容をファイルへ書き出す（テストはそのファイルの有無と中身で判定する）。
 // `gh api --paginate .../comments --jq <式>`は、STUB_COMMENTSの各行を1件のコメント（既定は書き込み権限の
-// ある投稿者。STUB_COMMENT_ASSOCIATIONで変えられる）として、式を当てて返す（#4969）。
+// ある投稿者。STUB_COMMENT_LOGINで変えられる）として、式を当てて返す（#4969）。
 const STUB_GH = `#!/usr/bin/env bash
 set -u
+if [ "\${1:-}" = "api" ] && [[ "\${2:-}" == */permission ]]; then
+  if [[ "\$2" == */collaborators/owner/permission ]]; then echo admin; else echo read; fi
+  exit 0
+fi
 if [ "\${1:-}" = "api" ] && [ "\${2:-}" = "--paginate" ]; then
   case "\${3:-}" in
     */comments)
       expr="."
       while [ $# -gt 0 ]; do [ "$1" = "--jq" ] && expr="$2"; shift; done
       printf '%s' "\${STUB_COMMENTS:-}" \
-        | jq -Rn --arg assoc "\${STUB_COMMENT_ASSOCIATION:-OWNER}" '[inputs | {user: {type: "User"}, author_association: $assoc, body: .}]' \
+        | jq -Rn --arg login "\${STUB_COMMENT_LOGIN:-owner}" '[inputs | {user: {type: "User", login: $login}, body: .}]' \
         | jq -r "$expr"
       exit 0 ;;
   esac
@@ -263,7 +275,7 @@ describe("検証結果をPR本文へ記録する", () => {
   it("書き込み権限の無い投稿者のCodex判定印は検証結果に使わない（#4969）", () => {
     const body = runVerification("<!-- issue-deck-codex-review-verdict:lgtm sha=abc123 -->", {
       ...workflowChange,
-      STUB_COMMENT_ASSOCIATION: "NONE",
+      STUB_COMMENT_LOGIN: "stranger",
     });
     expect(body).not.toContain("review=lgtm");
     expect(body).toContain("- Codexによる自動レビュー: ? 判定を取得できませんでした");
