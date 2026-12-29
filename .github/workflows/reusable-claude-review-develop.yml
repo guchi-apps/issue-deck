@@ -1957,7 +1957,13 @@ jobs:
             | wc -l)"
           if [ "$HELD_COUNT_AFTER" -gt "$HELD_COUNT" ]; then
             echo "外している間に別の保留が記録されたため、確認待ちを戻します。"
-            gh issue edit "$ISSUE_NUMBER" --add-label "00.check-user" --add-label "01.check-merge"
+            # 並行実行が別の理由ラベルを付け直していれば、それを維持する(理由ラベルは常に1枚)
+            NOW_LABELS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')"
+            if grep -qE '^01\.check-' <<<"$NOW_LABELS"; then
+              gh issue edit "$ISSUE_NUMBER" --add-label "00.check-user"
+            else
+              gh issue edit "$ISSUE_NUMBER" --add-label "00.check-user" --add-label "01.check-merge"
+            fi
           fi
 
       # enable-auto-merge: false(main直行)でもこのジョブは走らせる。判定の反映と
