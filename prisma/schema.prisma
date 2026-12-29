@@ -1995,7 +1995,7 @@ model SessionPlanRequest {
   pollCount          Int                      @default(0)
   lastPolledAt       DateTime?
   // セッション側からの完了報告。未報告なら、取得後にプロセスが継続できたか不明
-  deliveryStatus     String?
+  deliveryStatus     String?                  @db.VarChar(32)
   deliveryReportedAt DateTime?
   deliveryExitCode   Int?
   deliverySummary    String?                  @db.VarChar(500)
