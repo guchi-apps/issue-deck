@@ -1665,8 +1665,9 @@ export function POST(request: NextRequest) {
     開ける**（下記）ので、消えたまま辿れなくなることはない。判定の差し替えは
     `computeNavCountsForFilters`（[`lib/issue-stats.ts`](../src/lib/issue-stats.ts)）1か所で行い、
     一覧・ベル・トースト・Push通知は同じ`lib/snooze.ts`の関数を通る。
-    - **行の時計ボタン（`SnoozeMenu`）もどのビューにも出す。** 伏せたい対象は要対応の一覧に
-      居るとは限らず、目に入ったその場で下げられないと「気になったら下げる」使い方にならない。
+    - **一覧の行には保留の操作を置かない**（#6652）。行の高さを詰めるため時計ボタンを外し、
+      保留はIssue詳細の「⋯」メニュー「いまは実施しない」から設定する（解除は一覧の上の
+      「表示」か詳細の帯）。#2456では行にも出していた。
     - **効かせるかどうかの判定は`isSnoozeEnabledForList`（`lib/snooze.ts`）に1つだけ置く。**
       #2398では同じ`view === "check-user" || view === "manual-step"`が
       [`issue-list.tsx`](../src/components/dashboard/issue-list.tsx)・

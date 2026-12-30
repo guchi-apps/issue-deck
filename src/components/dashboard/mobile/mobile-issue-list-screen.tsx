@@ -312,7 +312,7 @@ export function MobileIssueListScreen({
       onTouchCancel={onTouchCancel}
       style={onBack ? swipeBackHandlers.style : undefined}
     >
-      <header className="flex shrink-0 items-center gap-2 border-b py-4 pr-2 pl-4">
+      <header className="flex shrink-0 items-center gap-2 border-b py-1.5 pr-2 pl-4">
         {onBack && (
           <button
             type="button"
