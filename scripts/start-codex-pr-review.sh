@@ -64,6 +64,25 @@ require_command() {
   }
 }
 
+# 利用者が画面で答えた確認事項（#6636）。Codexは読み取り専用でIssueを読めないため、ここで抜き出して
+# 渡す。issue-deckのApp botか書き込み権限者の投稿だけを採る。取れなければ何も足さない
+append_review_answers() {
+  local full_name="$1" pr_number="$2" issue comments login bodies trusted='["issue-deck[bot]"]'
+  issue="$(gh api "repos/${full_name}/pulls/${pr_number}" --jq '.head.ref' 2>/dev/null || true)"
+  [[ "$issue" =~ ^issue-([0-9]+)$ ]] || return 0
+  issue="${BASH_REMATCH[1]}"
+  comments="$(gh api --paginate "repos/${full_name}/issues/${issue}/comments" 2>/dev/null | jq -sc --arg pr "$pr_number" 'add // [] | [.[] | select((.body // "") | contains("<!-- issue-deck-review-answers pr=" + $pr + " sha="))]' 2>/dev/null)" || return 0
+  for login in $(jq -r '[.[].user.login] | unique | .[]' <<<"$comments" 2>/dev/null); do
+    case "$(gh api "repos/${full_name}/collaborators/${login}/permission" --jq .permission 2>/dev/null || true)" in
+      admin | write) trusted="$(jq -c --arg login "$login" '. + [$login]' <<<"$trusted")" ;;
+    esac
+  done
+  # 同じコミットへ答え直した場合は、最後の1件だけを渡す
+  bodies="$(jq -r --argjson trusted "$trusted" '[.[] | select(.user.login as $login | any($trusted[]; . == $login))]
+    | group_by(.body | capture("issue-deck-review-answers pr=[0-9]+ sha=(?<sha>[^ ]+)").sha) | map(last) | sort_by(.created_at) | map(.body) | join("\n\n")' <<<"$comments" 2>/dev/null)" || return 0
+  [[ -z "$bodies" ]] || printf '\n## 確認事項への回答\n\n%s' "$bodies"
+}
+
 cleanup_review_worktree() {
   git -C "$1" worktree remove --force "$2" >/dev/null 2>&1 || rm -rf "$2"
 }
@@ -128,6 +147,7 @@ run_review() {
     -e "s|{{BASE_SHA}}|$base_sha|g" \
     -e "s|{{HEAD_SHA}}|$head_sha|g" \
     "$SCRIPT_DIR/prompts/codex-pr-review-agent.md" >"$prompt_file"
+  append_review_answers "$full_name" "$pr_number" >>"$prompt_file"
 
   local -a codex_model_args=()
   [[ "$codex_model" = auto ]] || codex_model_args=(-m "$codex_model")

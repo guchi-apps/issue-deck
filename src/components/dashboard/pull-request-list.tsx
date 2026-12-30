@@ -16,6 +16,7 @@ import { PullRequestMergeHoldNotice } from "@/components/dashboard/pull-request-
 import { PullRequestChecksStrip } from "@/components/dashboard/pull-request-checks-strip";
 import { PullToRefreshIndicator } from "@/components/dashboard/pull-to-refresh-indicator";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
+import { Button } from "@/components/ui/button";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { summarizeCiChecks } from "@/lib/ci-workflow-groups";
 import { describeAutoRefreshState, type AutoRefreshIntervalMs } from "@/lib/auto-refresh";
@@ -159,6 +160,12 @@ function PullRequestCard({
         <RepairRunBadge run={pullRequest.repairRun} compact />
         <span className="min-w-0 flex-1 basis-40 text-xs text-muted-foreground">{primary.reason}</span>
       </div>
+      {/* 確認事項（#6636）は利用者の番なので、行から回答欄のある詳細へ進めるようにする */}
+      {primary.label === "回答待ち" && (
+        <Button size="sm" className="h-9 self-start text-xs" onClick={() => onSelect?.(pullRequest)}>
+          回答する
+        </Button>
+      )}
       {!publish && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
 
       {/* PR詳細・ブランチ画面と同じチェック（#4366） */}

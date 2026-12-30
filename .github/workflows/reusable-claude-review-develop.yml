@@ -296,6 +296,78 @@ env:
       gh issue comment "$ISSUE_NUMBER" --body "$text"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n'"<!-- issue-deck-review-hold pr=${PR_NUMBER} label=${label} kind=${kind} -->" \
         || echo "::warning::保留の印を投稿できませんでした"
     }
+    # このPRのレビュー判定で付けた確認待ちだけを外す(#6630・#6636)。引数は外す理由。
+    # LABELS(対応Issueの現在のラベル)を読む。外せない・戻したときは1を返す。条件は
+    # 「レビューの保留で付けた確認待ちを外す」ステップのコメントを参照
+    review_hold_release() {
+      local last_labeled labeled_at labeled_by all_marks marks held_at held_pr held_kind held_label current_label others now_labels
+      local label_args restore_args
+      last_labeled="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/events" \
+        --jq '.[] | select(.event == "labeled" and .label.name == "00.check-user") | "\(.created_at) \(.actor.login)"' \
+        | tail -n 1)" || return 1
+      read -r labeled_at labeled_by <<<"$last_labeled" || true
+      if [ "$labeled_by" != "github-actions[bot]" ]; then
+        echo "自動で付いたものではないため、00.check-userを残します。"
+        return 1
+      fi
+      # 最後の付与より後の印だけを見る。最初が`new`でなければ、別の処理が付けたもの
+      all_marks="$(review_hold_marks)" || return 1
+      marks="$(awk -v at="$labeled_at" '$1 >= at' <<<"$all_marks")"
+      read -r held_at held_pr _ held_kind <<<"$marks" || true
+      if [ "$held_pr" != "$PR_NUMBER" ] || [ "$held_kind" != "new" ]; then
+        echo "このPRのレビュー判定で付いたものと確かめられないため、00.check-userを残します。"
+        return 1
+      fi
+      if awk -v pr="$PR_NUMBER" '$2 != pr || $4 == "other" { found = 1 } END { exit !found }' <<<"$marks"; then
+        echo "別の理由・別のPRの保留が重なっているため、00.check-userを残します。"
+        return 1
+      fi
+      held_label="$(tail -n 1 <<<"$marks" | cut -d ' ' -f 3)"
+      current_label="$(grep -E '^01\.check-' <<<"$LABELS" || echo none)"
+      if [ "$current_label" != "$held_label" ]; then
+        echo "別の理由の確認待ちが付いているため、00.check-userを残します。"
+        return 1
+      fi
+      if grep -q " 01.check-blocked " <<<"$marks"; then
+        others="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+          --jq '.[] | select(.user.type == "Bot" and .created_at >= "'"$held_at"'") | select((.body // "") | test("issue-deck-source:(claude|codex)-review-develop ") | not) | .id')" || return 1
+        if [ -n "$others" ]; then
+          echo "レビュー以外の処理も停止を伝えている可能性があるため、00.check-userを残します。"
+          return 1
+        fi
+      fi
+
+      # アプリは01.check-mergeを付け替えないため(#6405)、後から重なった質問・秘密値待ちなどは
+      # この印でしか分からない(#6643)
+      review_hold_overlaps() {
+        gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+          --jq '.[] | select(.user.type == "Bot" and .created_at >= "'"$labeled_at"'") | select((.body // "") | contains("<!-- issue-deck-review-hold-overlap -->")) | .id'
+      }
+      if [ -n "$(review_hold_overlaps)" ]; then
+        echo "別の理由の確認待ちが後から重なっているため、00.check-userを残します。"
+        return 1
+      fi
+
+      echo "レビューの保留で付けた00.check-userを、$1外します。"
+      label_args=(--remove-label "00.check-user")
+      restore_args=(--add-label "00.check-user")
+      if [ "$held_label" != "none" ]; then
+        label_args+=(--remove-label "$held_label")
+        restore_args+=(--add-label "$held_label")
+      fi
+      gh issue edit "$ISSUE_NUMBER" "${label_args[@]}" || return 1
+
+      # 印を読んでから外すまでの間に、並行する別のPRの保留が印を残していることがある
+      # (保留側は印を先に残してからラベルを付ける)。増えていれば確認待ちを戻す
+      if [ "$(review_hold_marks)" != "$all_marks" ] || [ -n "$(review_hold_overlaps)" ]; then
+        echo "外している間に別の保留が記録されたため、確認待ちを戻します。"
+        now_labels="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')"
+        # 別の理由ラベルが付け直されていれば、それを維持する(理由ラベルは常に1枚)
+        ! grep -qE '^01\.check-' <<<"$now_labels" || restore_args=(--add-label "00.check-user")
+        gh issue edit "$ISSUE_NUMBER" "${restore_args[@]}"
+        return 1
+      fi
+    }
 
 jobs:
   identify-issue:
@@ -907,8 +979,24 @@ jobs:
           # 意味的判定の基準を切り替える(#2775)。プロンプト側がstrict/relaxedの両方の
           # 振る舞いを持っており、ここで渡した値の側だけを適用する。
           MERGE_POLICY: ${{ inputs.merge-policy }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          eval "$MARK_WRITERS_SH"
+          # 確認事項への利用者の回答(#6636)。LLMに生のコメントから拾わせず、issue-deckのApp botか
+          # 書き込み権限者の投稿だけを抜き出して渡す。取れなければ回答なしとして扱う。
+          # 同じコミットへ答え直した場合は、最後の1件だけを渡す
+          REVIEW_ANSWERS=""
+          if [ -n "$ISSUE_NUMBER" ]; then
+            REVIEW_ANSWERS="$(set -o pipefail; gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+              | mark_writers \
+              | jq -r --arg pr "$PR_NUMBER" '[.[] | select(.user.login == "issue-deck[bot]" or .writer == true) | select((.body // "") | contains("<!-- issue-deck-review-answers pr=" + $pr + " sha="))]
+                  | group_by(.body | capture("issue-deck-review-answers pr=[0-9]+ sha=(?<sha>[^ ]+)").sha) | map(last) | sort_by(.created_at) | .[].body' \
+              | sed -e '/__ISSUE_DECK_PROMPT_EOF__/d' -e '/<!--.*-->/d')" \
+              || { echo "::warning::確認事項への回答を読めませんでした"; REVIEW_ANSWERS=""; }
+          fi
+          export REVIEW_ANSWERS="${REVIEW_ANSWERS:-（回答はありません）}"
           PROMPT_FILE="${PROMPTS_DIR:-.github/prompts}/review-develop.md"
           # プロンプトが空のままclaude-code-actionへ渡ると、エージェントが何をすべきか分からないまま
           # 走り出してしまう。ファイルの取り違え・削除に気付けるよう、ここで明示的に落とす。
@@ -919,7 +1007,7 @@ jobs:
           {
             echo 'PROMPT_REVIEW<<__ISSUE_DECK_PROMPT_EOF__'
             MERGE_POLICY="${MERGE_POLICY:-strict}" \
-              envsubst '${ISSUE_NUMBER} ${PR_NUMBER} ${REPOSITORY} ${HEAD_SHA} ${MERGE_POLICY} ${UI_LINT_SCRIPT}' < "$PROMPT_FILE"
+              envsubst '${ISSUE_NUMBER} ${PR_NUMBER} ${REPOSITORY} ${HEAD_SHA} ${MERGE_POLICY} ${UI_LINT_SCRIPT} ${REVIEW_ANSWERS}' < "$PROMPT_FILE"
             echo '__ISSUE_DECK_PROMPT_EOF__'
           } >> "$GITHUB_ENV"
 
@@ -1613,11 +1701,21 @@ jobs:
               | group_by(if (.body | contains("issue-deck-codex-review-verdict:")) then "codex" else "claude" end)
               | map(sort_by(.created_at) | last)
               | map(select(.body | contains("lgtm sha=" + $sha + " -->") | not))
-              | length > 0 and all(.[]; (.body | contains("changes-requested sha=" + $sha + " -->")) and (.body | contains($marker)))')"
+              | length > 0 and all(.[]; (.body | contains("changes-requested sha=" + $sha + " -->")) and (.body | contains($marker)) and (.body | contains("<!-- issue-deck-review-questions ") | not))')"
             if [ "$SAFE" != true ]; then
               HANDOFF_BLOCKER="レビューが「人の判断が要らない指摘だけ」と判定していない"
-            elif gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name' | grep -qxE '11\.local|00\.check-user'; then
-              HANDOFF_BLOCKER="対応Issueに 11.local または 00.check-user が付いている"
+            else
+              LABELS="$(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name')"
+              # 前のコミットのレビュー保留で付けた確認待ちは、次の自動修正を止めない(#6636)
+              if grep -qx "00.check-user" <<<"$LABELS" && ! grep -qx "11.local" <<<"$LABELS" \
+                && review_hold_release "自動修正へ渡すため"; then
+                LABELS="$(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name')"
+              fi
+              ! grep -qxE '11\.local|00\.check-user' <<<"$LABELS" \
+                || HANDOFF_BLOCKER="対応Issueに 11.local または 00.check-user が付いている"
+            fi
+            if [ -n "$HANDOFF_BLOCKER" ]; then
+              :
             elif ! gh api "repos/${GH_REPO}/contents/.github/workflows/claude-review-fix.yml" --silent >/dev/null 2>&1; then
               HANDOFF_BLOCKER="claude-review-fix.yml がこのリポジトリに無い"
             elif [ "$(gh pr view "$PR_NUMBER" --json merged --jq .merged 2>/dev/null || echo false)" = "true" ]; then
@@ -1807,6 +1905,7 @@ jobs:
           RISKY: ${{ needs.risk-check.outputs.risky }}
           REASONS: ${{ needs.risk-check.outputs.reasons }}
           REVIEW_FIX_HANDOFF: ${{ steps.hold.outputs.handoff }}
+          ISSUE_NUMBER: ${{ needs.identify-issue.outputs.number }}
         run: |
           set -euo pipefail
           eval "$MARK_WRITERS_SH"
@@ -1930,6 +2029,32 @@ jobs:
             OVERALL_REVIEW_TEXT="— 実施なし（低リスクかつ小規模のため省略）"
           fi
 
+          # 未回答の確認事項の件数(#6636)。今のHEADのレビューが書いた質問ブロックを数える。
+          # 回答が記録されていれば0。読み取れなければ0(画面の回答欄はPR詳細が別に読む)
+          QUESTIONS=0
+          QUESTIONS_AT=""
+          if [ "$OVERALL_REVIEW" = "changes-requested" ] || [ "$OVERALL_REVIEW" = "needs-check" ]; then
+            QUESTIONS="$(set -o pipefail; gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+              | mark_writers | jq -r --arg open "<!-- issue-deck-review-questions sha=${HEAD_SHA}" '
+                  [.[] | select(.user.type == "Bot" or .writer == true) | select((.body // "") | contains($open))]
+                  | group_by((.body | contains("issue-deck-codex-review-verdict:")))
+                  | map(sort_by(.created_at) | last | .body | split($open)[1] | split("-->")[0]
+                        | (try fromjson catch {}) | .questions // [] | length)
+                  | add // 0')" || QUESTIONS=0
+            if [ -n "${ISSUE_NUMBER:-}" ] && [ "$QUESTIONS" != "0" ]; then
+              # 後から出た確認事項には前の回答を当てない(画面の判定と同じ)
+              QUESTIONS_AT="$(set -o pipefail; gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+                | mark_writers | jq -rs --arg open "<!-- issue-deck-review-questions sha=${HEAD_SHA}" '
+                  [.[][] | select(.user.type == "Bot" or .writer == true) | select((.body // "") | contains($open)) | .created_at]
+                  | max // ""')" || QUESTIONS_AT=""
+              ANSWERED="$(set -o pipefail; gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+                | mark_writers \
+                | jq -r --arg mark "<!-- issue-deck-review-answers pr=${PR_NUMBER} sha=${HEAD_SHA} -->" --arg since "$QUESTIONS_AT" \
+                  '[.[] | select(.user.login == "issue-deck[bot]" or .writer == true) | select(.created_at >= $since) | select((.body // "") | contains($mark))] | length')" || ANSWERED=0
+              [ "$ANSWERED" = "0" ] || QUESTIONS=0
+            fi
+          fi
+
           if [ "$RISKY" = "true" ]; then
             RISK="hit"
             RISK_TEXT="⚠️ 該当あり"
@@ -1978,6 +2103,7 @@ jobs:
             # 読んでいる版が本番に出ているあいだ、節ごと「記録なし」に倒れるため（画面が
             # リリースされるまで要修正PRのマージ警告が消える）。別行なら古い読み手は読み飛ばす
             echo "<!-- issue-deck-verification:sha=${HEAD_SHA} -->"
+            [ "$QUESTIONS" = "0" ] || echo "<!-- issue-deck-verification:questions=${QUESTIONS} -->"
             echo "<sub>この節は\`claude-review-develop.yml\`が自動で更新します（#2448）。判定の根拠はこのPRのレビューコメントにあります。</sub>"
             echo "<!-- issue-deck-verification:end -->"
           } > "$TMP/verification-section.md"
@@ -2065,72 +2191,7 @@ jobs:
               ;;
           esac
 
-          LAST_LABELED="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/events" \
-            --jq '.[] | select(.event == "labeled" and .label.name == "00.check-user") | "\(.created_at) \(.actor.login)"' \
-            | tail -n 1)"
-          read -r LABELED_AT LABELED_BY <<<"$LAST_LABELED"
-          if [ "$LABELED_BY" != "github-actions[bot]" ]; then
-            echo "自動で付いたものではないため、00.check-userを残します。"
-            exit 0
-          fi
-
-          # 最後の付与より後の印だけを見る。最初が`new`でなければ、別の処理が付けたもの
-          ALL_MARKS="$(review_hold_marks)"
-          MARKS="$(awk -v at="$LABELED_AT" '$1 >= at' <<<"$ALL_MARKS")"
-          read -r HELD_AT HELD_PR _ HELD_KIND <<<"$MARKS"
-          if [ "$HELD_PR" != "$PR_NUMBER" ] || [ "$HELD_KIND" != "new" ]; then
-            echo "このPRのレビュー判定で付いたものと確かめられないため、00.check-userを残します。"
-            exit 0
-          fi
-          if awk -v pr="$PR_NUMBER" '$2 != pr || $4 == "other" { found = 1 } END { exit !found }' <<<"$MARKS"; then
-            echo "別の理由・別のPRの保留が重なっているため、00.check-userを残します。"
-            exit 0
-          fi
-          HELD_LABEL="$(tail -n 1 <<<"$MARKS" | cut -d ' ' -f 3)"
-          CURRENT_LABEL="$(grep -E '^01\.check-' <<<"$LABELS" || echo none)"
-          if [ "$CURRENT_LABEL" != "$HELD_LABEL" ]; then
-            echo "別の理由の確認待ちが付いているため、00.check-userを残します。"
-            exit 0
-          fi
-          if grep -q " 01.check-blocked " <<<"$MARKS"; then
-            OTHERS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
-              --jq '.[] | select(.user.type == "Bot" and .created_at >= "'"$HELD_AT"'") | select((.body // "") | test("issue-deck-source:(claude|codex)-review-develop ") | not) | .id')"
-            if [ -n "$OTHERS" ]; then
-              echo "レビュー以外の処理も停止を伝えている可能性があるため、00.check-userを残します。"
-              exit 0
-            fi
-          fi
-
-          # アプリは01.check-mergeを付け替えないため(#6405)、後から重なった質問・秘密値待ちなどは
-          # この印でしか分からない(#6643)
-          overlaps() {
-            gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
-              --jq '.[] | select(.user.type == "Bot" and .created_at >= "'"$LABELED_AT"'") | select((.body // "") | contains("<!-- issue-deck-review-hold-overlap -->")) | .id'
-          }
-          OVERLAPS="$(overlaps)"
-          if [ -n "$OVERLAPS" ]; then
-            echo "別の理由の確認待ちが後から重なっているため、00.check-userを残します。"
-            exit 0
-          fi
-
-          echo "レビューの保留で付けた00.check-userを、問題なしの判定を受けて外します。"
-          LABEL_ARGS=(--remove-label "00.check-user")
-          RESTORE_ARGS=(--add-label "00.check-user")
-          if [ "$HELD_LABEL" != "none" ]; then
-            LABEL_ARGS+=(--remove-label "$HELD_LABEL")
-            RESTORE_ARGS+=(--add-label "$HELD_LABEL")
-          fi
-          gh issue edit "$ISSUE_NUMBER" "${LABEL_ARGS[@]}"
-
-          # 印を読んでから外すまでの間に、並行する別のPRの保留が印を残していることがある
-          # (保留側は印を先に残してからラベルを付ける)。増えていれば確認待ちを戻す
-          if [ "$(review_hold_marks)" != "$ALL_MARKS" ] || [ -n "$(overlaps)" ]; then
-            echo "外している間に別の保留が記録されたため、確認待ちを戻します。"
-            NOW_LABELS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')"
-            # 別の理由ラベルが付け直されていれば、それを維持する(理由ラベルは常に1枚)
-            ! grep -qE '^01\.check-' <<<"$NOW_LABELS" || RESTORE_ARGS=(--add-label "00.check-user")
-            gh issue edit "$ISSUE_NUMBER" "${RESTORE_ARGS[@]}"
-          fi
+          review_hold_release "問題なしの判定を受けて" || true
 
       # GITHUB_TOKEN起点でAuto-mergeを有効化すると、必須ステータスチェック通過後に
       # GitHub側が非同期に実行する実際のマージが「GITHUB_TOKEN起点のイベントは他の

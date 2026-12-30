@@ -6,6 +6,7 @@ import { resolveImplementationProvider } from "@/lib/dispatch/implementation-pro
 import { DISPATCH_HOST_ONLINE_WINDOW_MS, buildDispatchActiveKey, parseDispatchHostRepositories } from "@/lib/dispatch/dispatch-job";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
+import { selectReviewAnswerBodies } from "@/lib/review-questions";
 
 /** `writer`はGitHubの応答には無く、`fetchAllComments`が投稿者のリポジトリ権限から付ける */
 export type Comment = { body: string; created_at: string; user?: { login: string }; writer?: boolean };
@@ -98,11 +99,13 @@ export async function validateReviewFixTarget(target: ReviewFixTarget, options: 
     if (excluded.length) throw new Error(`レビューの判定コメントはありますが、投稿者の書き込み権限を確認できないため除外しました（${excluded.join(", ")}）`);
     throw new Error("現在のHEADに修正対象のレビュー指摘がありません");
   }
+  // 画面で答えた確認事項（#6636）。Codexの修正役はIssueのコメントを読まないので、指摘の本文へ足す
+  const answers = selectReviewAnswerBodies(handoffs, process.env.NEXT_PUBLIC_GITHUB_APP_SLUG, target.pullRequest, target.headSha);
   const sessions = await db.dispatchSession.count({ where: { repositoryFullName: target.repository, issueNumber: target.issueNumber, state: "ALIVE" } });
   if (sessions) throw new Error("同じIssueの実装セッションが残っているため停止しました");
   const jobs = await db.dispatchJob.count({ where: { repositoryFullName: target.repository, issueNumber: target.issueNumber, kind: { in: ["LAUNCH", "INSTRUCTION"] }, status: { in: [...activeStatuses] } } });
   if (jobs) throw new Error("同じIssueの実装ジョブが動いているため停止しました");
-  return review;
+  return answers.length ? `${review}\n\n---\n\n# 確認事項への利用者の回答（指摘より優先する）\n\n${answers.join("\n\n")}` : review;
 }
 
 export async function requestReviewFixJob(target: ReviewFixTarget) {

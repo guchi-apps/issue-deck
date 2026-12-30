@@ -12,6 +12,7 @@ import type { PullRequestReviewVerdict } from "@/lib/github/pull-request-review-
 import type { PullRequestRole } from "@/lib/github/pull-request-role";
 import type { PullRequestStopCause } from "@/lib/pull-request-stop-cause";
 import type { CiState } from "@/lib/github/release-api";
+import type { ReviewQuestionSet } from "@/lib/review-questions";
 import type { ReleaseVerification } from "@/lib/github/release-verification";
 import type { UnmetRequiredCheck } from "@/lib/github/required-checks";
 
@@ -444,6 +445,8 @@ export type PullRequestDetail = {
    * Issueに紐づくopenなPRでだけ入る。それ以外・古い応答では省略またはnull。
    */
   reviewResponse?: PullRequestReviewResponseContext | null;
+  /** 自動レビューの確認事項（#6636）。無い・読めなければnull。`answered`は現在のHEADへ回答済みか */
+  reviewQuestions?: (ReviewQuestionSet & { answered: boolean }) | null;
   /** 現在のレビュー判定への「確認済み・対応済み」の記録（#5159）。無ければnull・古い応答では省略 */
   reviewAcknowledgement?: PullRequestReviewAcknowledgement | null;
   /**
@@ -629,3 +632,11 @@ export type ReleaseChangeListResponse = {
    */
   releasedByPick?: number[];
 };
+
+/**
+ * 確認事項へ回答した結果（#6636）。`repair`は自動修正を起動、`session`はIssueのセッションへ送った、
+ * `acknowledged`は直す点が無く対応済みと記録、`recorded`は回答だけ残って修正を始められなかった。
+ */
+export type ReviewAnswerOutcome =
+  | { outcome: "repair" | "session" | "acknowledged" }
+  | { outcome: "recorded"; message: string };
