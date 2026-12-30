@@ -42,10 +42,10 @@ function extractRunScript(stepName) {
   return `${workflowEnvExports()}\n${body.join("\n")}`;
 }
 
-/** ブロック形式の`env:`値（MARK_WRITERS_SH）を取り出す（#6607） */
-function markWritersScript(yaml) {
-  const match = yaml.match(/^  MARK_WRITERS_SH: \|\n((?:    .*\n|\n)+)/m);
-  if (!match) throw new Error("MARK_WRITERS_SHが見つかりません");
+/** ブロック形式の`env:`値（MARK_WRITERS_SH・REVIEW_HOLD_SH）を取り出す（#6607・#6630） */
+function envScript(yaml, key) {
+  const match = yaml.match(new RegExp(`^  ${key}: \\|\\n((?:    .*\\n|\\n)+)`, "m"));
+  if (!match) throw new Error(`${key}が見つかりません`);
   return match[1].replace(/^    /gm, "").trimEnd();
 }
 
@@ -58,7 +58,11 @@ function workflowEnvExports() {
     .map((line) => line.match(/^\s+([A-Z_]+): '(.*)'\s*$/))
     .filter(Boolean)
     .map(([, key, value]) => `export ${key}='${value}'`)
-    .concat(`export MARK_WRITERS_SH='${markWritersScript(workflowYaml).replaceAll("'", `'\\''`)}'`)
+    .concat(
+      ["MARK_WRITERS_SH", "REVIEW_HOLD_SH"].map(
+        (key) => `export ${key}='${envScript(workflowYaml, key).replaceAll("'", `'\\''`)}'`,
+      ),
+    )
     .join("\n");
 }
 
@@ -327,7 +331,7 @@ describe("投稿者はリポジトリへの書き込み権限で信頼する（#
   const verdict = `指摘\n<!-- issue-deck-codex-review-verdict:changes-requested sha=${HEAD_SHA} -->\n${AUTOFIX}`;
   const by = (login, association) => ({ body: verdict, created_at: "1", user: { type: "User", login }, author_association: association });
   const mark = (comments) =>
-    execFileSync("bash", ["-e", "-c", `${markWritersScript(workflowYaml)}\nmark_writers`], {
+    execFileSync("bash", ["-e", "-c", `${envScript(workflowYaml, "MARK_WRITERS_SH")}\nmark_writers`], {
       input: JSON.stringify(comments),
       env: { ...process.env, PATH: `${workDir}:${process.env.PATH}`, GH_REPO: "guchi-apps/sample" },
       encoding: "utf8",
@@ -335,7 +339,7 @@ describe("投稿者はリポジトリへの書き込み権限で信頼する（#
     });
 
   it("2本のワークフローで判定の実装が一致している", () => {
-    expect(markWritersScript(reviewFixWorkflowYaml)).toBe(markWritersScript(workflowYaml));
+    expect(envScript(reviewFixWorkflowYaml, "MARK_WRITERS_SH")).toBe(envScript(workflowYaml, "MARK_WRITERS_SH"));
   });
 
   it("本人のコメントがCONTRIBUTORで返っても、手動・自動の両方で修正の材料に選ばれる", () => {

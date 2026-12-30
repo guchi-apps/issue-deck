@@ -182,6 +182,21 @@ PR #2043 は \`.github/workflows/reusable-release-develop-to-main.yml\` を変�
     ]);
   });
 
+  it("Codexレビューの判定で止めたときの理由コメントからも取り出す（#6630）", () => {
+    const codex = comment(`⚠️ 以下の理由により、developへのマージ前にユーザーの確認が必要と判定しました。
+
+- Codexによる自動レビューが \`changes-requested\` と判定したため。詳細はPR #101 のレビューコメントを確認してください。
+
+<!-- issue-deck-source:codex-review-develop -->
+<!-- issue-deck-review-hold pr=101 label=01.check-merge kind=new -->`);
+    expect(resolveMergeCheckReasons([codex])).toMatchObject({
+      source: "review",
+      items: [
+        "Codexによる自動レビューが `changes-requested` と判定したため。詳細はPR #101 のレビューコメントを確認してください。",
+      ],
+    });
+  });
+
   it("投稿元マーカーが無いコメントは、同じ文面でも理由として読まない", () => {
     const withoutMarker = comment(
       `⚠️ 以下の理由により、developへのマージ前にユーザーの確認が必要と判定しました。
