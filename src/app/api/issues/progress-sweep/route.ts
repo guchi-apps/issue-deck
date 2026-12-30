@@ -28,7 +28,7 @@ export function POST(request: NextRequest) {
 }
 
 async function handlePOST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }

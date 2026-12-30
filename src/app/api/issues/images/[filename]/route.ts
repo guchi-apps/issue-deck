@@ -50,7 +50,7 @@ async function canReadImage(request: NextRequest): Promise<boolean> {
   const authorization = request.headers.get("authorization");
   if (authorization) {
     return (
-      authorizeProgressReport(authorization) === "ok" || authorizeDispatch(authorization) === "ok"
+      authorizeProgressReport(authorization) === "ok" || await authorizeDispatch(authorization) === "ok"
     );
   }
   return (await getCurrentUser()) !== null;

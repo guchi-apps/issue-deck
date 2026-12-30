@@ -16,7 +16,7 @@ import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
  * 認証は共有シークレット`DISPATCH_SECRET`（`POST /api/dispatch/claim`と同じ）。
  */
 export async function GET(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }

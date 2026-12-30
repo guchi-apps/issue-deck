@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost, boundDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import {
   createSessionQuestionRequest,
@@ -33,7 +33,7 @@ import {
  * 認証は`/claim`・`/report`・`/hosts`・`/sessions`と同じ共有シークレット（`DISPATCH_SECRET`）。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -50,7 +50,11 @@ export async function POST(request: NextRequest) {
 
   // 形が想定外のものは**受け付けずにnullへ倒す**（リクエスト自体は拒否しない）。
   // 質問が画面に出ることの方が価値が高く、付随情報が欠けても待ちを作る意味は変わらない
-  const hostName = parseSessionHostName(payload?.hostName);
+  const claimedHost = parseSessionHostName(payload?.hostName);
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), claimedHost);
+  if (foreign) return foreign;
+  // 名乗りが無くても、ホストごとの鍵ならそのホストの記録として扱う
+  const hostName = claimedHost ?? (await boundDispatchHost(request.headers.get("authorization")));
   // 質問と同じ応答で書かれた本文（#3569）。無くても質問は受け付ける
   const context = parseSessionQuestionContext(payload?.context);
 

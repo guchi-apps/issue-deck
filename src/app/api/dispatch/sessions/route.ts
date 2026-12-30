@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchHostName } from "@/lib/dispatch/dispatch-job";
 import { parseDispatchSessionReport } from "@/lib/dispatch/session-state";
 import { reportDispatchSessions } from "@/lib/dispatch/sessions";
@@ -22,7 +22,7 @@ import { reportDispatchSessions } from "@/lib/dispatch/sessions";
  * 認証は`/claim`・`/report`・`/hosts`と同じ共有シークレット（`DISPATCH_SECRET`）。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -35,6 +35,8 @@ export async function POST(request: NextRequest) {
   if (!hostName || !Array.isArray(payload?.sessions)) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), hostName);
+  if (foreign) return foreign;
 
   // **1件でも壊れていたら全体を拒否する。** 一部だけ受け入れると、落とした分が「報告に
   // 含まれなかった」＝消えたと判定され、生きているセッションがGONEになる。

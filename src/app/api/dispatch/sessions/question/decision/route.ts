@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { db } from "@/lib/db";
+import { authorizeDispatch, rejectForeignDispatchRecord } from "@/lib/dispatch/dispatch-auth";
 import {
   pollSessionQuestionRequest,
   releaseSessionQuestionRequest,
@@ -24,7 +25,7 @@ import {
  * ディレクトリごとに認証の境界を分けている。
  */
 export async function GET(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -36,6 +37,12 @@ export async function GET(request: NextRequest) {
   if (!id) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+
+  const foreign = await rejectForeignDispatchRecord(
+    request.headers.get("authorization"),
+    async () => (await db.sessionQuestionRequest.findUnique({ where: { id: id }, select: { hostName: true } }))?.hostName,
+  );
+  if (foreign) return foreign;
 
   const outcome = await pollSessionQuestionRequest(id);
   if (!outcome) {
@@ -51,7 +58,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -64,6 +71,12 @@ export async function POST(request: NextRequest) {
   if (!id) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+
+  const foreign = await rejectForeignDispatchRecord(
+    request.headers.get("authorization"),
+    async () => (await db.sessionQuestionRequest.findUnique({ where: { id: id }, select: { hostName: true } }))?.hostName,
+  );
+  if (foreign) return foreign;
 
   const outcome = await releaseSessionQuestionRequest(id);
   if (!outcome) {

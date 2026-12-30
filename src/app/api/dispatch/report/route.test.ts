@@ -25,6 +25,7 @@ vi.mock("@/lib/publish-flow/fix", () => ({
 
 vi.mock("@/lib/dispatch/dispatch-auth", () => ({
   authorizeDispatch: () => "ok",
+  rejectForeignDispatchHost: async () => null,
 }));
 
 vi.mock("@/lib/dispatch/jobs", () => ({

@@ -19,7 +19,7 @@ import { previewModeGuard } from "@/lib/preview-mode";
 async function authorize(request: NextRequest): Promise<{ author: string } | NextResponse> {
   const authorization = request.headers.get("authorization");
   if (authorization) {
-    const result = authorizeDispatch(authorization);
+    const result = await authorizeDispatch(authorization);
     if (result === "ok") return { author: "dispatch" };
     return NextResponse.json({ error: result === "not_configured" ? "not_configured" : "unauthorized" }, {
       status: result === "not_configured" ? 503 : 401,
