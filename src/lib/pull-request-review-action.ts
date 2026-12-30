@@ -172,7 +172,7 @@ function resolveRequestAvailability(
   if (!match) {
     return {
       available: false,
-      reason: `${pullRequest.headRef} は issue-<番号> ブランチではないため、AIへの修正依頼を渡すIssueがありません。`,
+      reason: `${pullRequest.headRef} は issue-<番号> ブランチではないため、Issueのセッションへ修正を依頼できません。`,
       alternative: "draft-fix-issue",
     };
   }

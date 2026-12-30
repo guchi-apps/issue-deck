@@ -52,9 +52,11 @@ export async function requestReviewFixSession(params: {
   if (pullRequest.state !== "open" || pullRequest.merged || pullRequest.draft) {
     return reject("not_open", "このPRはopenではないため、修正を依頼できません。", 409);
   }
+  // タイトル・本文の`#番号`は単なる言及も混ざるため、依頼先はブランチ名でだけ決める（#6646）。
+  // 依頼できないPRは、画面の回答欄と対応パネルが押す前に伝える
   const branch = ISSUE_BRANCH_PATTERN.exec(pullRequest.head.ref);
   if (!branch) {
-    return reject("no_linked_issue", `${pullRequest.head.ref} は issue-<番号> ブランチではないため、依頼を渡すIssueがありません。`, 409);
+    return reject("no_linked_issue", `${pullRequest.head.ref} は issue-<番号> ブランチではないため、Issueのセッションへ修正を依頼できません。`, 409);
   }
   const issueNumber = Number(branch[1]);
   const headSha = pullRequest.head.sha;
