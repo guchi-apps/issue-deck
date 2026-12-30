@@ -21,6 +21,9 @@ function stepScript(name: string): string {
     .join("\n");
 }
 
+/** ワークフロー直下の`env:`に置いた、保留の印を扱うシェル関数（#6630） */
+const REVIEW_HOLD_SH = SOURCE.split("  REVIEW_HOLD_SH: |\n")[1].split("\njobs:\n")[0].replace(/^ {4}/gm, "");
+
 const FAKE_GH = `#!/usr/bin/env bash
 echo "$*" >> "$FIXTURES/calls"
 jq_expr=""; args=("$@")
@@ -88,6 +91,7 @@ describe("自動マージの予約失敗で付いた確認待ち", () => {
         ...process.env,
         PATH: `${dir}${delimiter}${process.env.PATH}`,
         FIXTURES: dir,
+        REVIEW_HOLD_SH,
         GH_REPO: "someone/sample",
         ISSUE_NUMBER: "10",
         PR_NUMBER: "19",

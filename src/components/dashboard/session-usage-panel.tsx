@@ -56,6 +56,7 @@ import {
   type UsageGroup,
   type UsageIssue,
   type UsageModelTiers,
+  type UsageModelGroup,
   type UsageTotals,
 } from "@/lib/session-usage-view";
 import { cn } from "@/lib/utils";
@@ -1894,6 +1895,35 @@ function TileSkeleton({ label, showBar = false }: { label: string; showBar?: boo
   );
 }
 
+function ModelUsageSection({ rows, totalCost }: { rows: UsageModelGroup[]; totalCost: number }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border p-3" aria-label="モデル別">
+      <div>
+        <span className="text-xs font-semibold">モデル別</span>
+        <BasisChip label="従量課金相当" />
+      </div>
+      {rows.length === 0 ? <p className="text-xs text-muted-foreground">記録がありません</p> : (
+        <ul className="flex flex-col gap-3">
+          {rows.map((row) => {
+            const label = row.kind === "multiple" ? "複数モデル" : row.kind === "unknown" ? "モデル不明" : `${row.model?.startsWith("claude-") ? "Claude " : ""}${sessionUsageModelLabel(row.model ?? "")}`;
+            const percent = totalCost > 0 ? row.costUsd / totalCost * 100 : null;
+            return (
+              <li key={`${row.kind}:${row.model ?? ""}`} className="flex flex-col gap-1">
+                <div className="flex items-start justify-between gap-3 text-xs">
+                  <div className="min-w-0 break-all"><span className="font-semibold">{label}</span><p className="text-[11px] text-muted-foreground">{row.sessions.toLocaleString()} セッション · {row.responses.toLocaleString()} 応答</p></div>
+                  <span className="shrink-0 text-right tabular-nums">{formatUsageUsd(row.costUsd)} <span className="text-muted-foreground">{percent === null ? "—" : `${Number(percent.toFixed(1))}%`}</span></span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full rounded-full bg-primary" style={{ width: `${percent ?? 0}%` }} /></div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="text-[11px] text-muted-foreground">金額は従量課金での換算値です。複数モデルを使ったセッションは内訳を分けられないため「複数モデル」にまとめています。</p>
+    </section>
+  );
+}
+
 /** 日別の縦棒の高さ（%）。何日ぶん届くかは分からないので、7本の見本で「棒グラフが入る」形だけを示す */
 const DAILY_SKELETON_HEIGHTS = [40, 62, 30, 78, 55, 90, 34] as const;
 
@@ -1917,6 +1947,11 @@ function PeriodSkeleton({ compact }: { compact: boolean }) {
         <TileSkeleton label="実行したIssue" />
         <TileSkeleton label="本番公開" />
       </div>
+
+      <section className="flex flex-col gap-3 rounded-lg border p-3">
+        <span className="text-xs font-semibold">モデル別</span>
+        {[0, 1, 2].map((row) => <Bone key={row} className="h-8 w-full" />)}
+      </section>
 
       <section className="flex flex-col gap-2 rounded-lg border p-3">
         <div className="flex items-baseline justify-between gap-2">
@@ -2267,6 +2302,7 @@ export function SessionUsagePanel({
             />
             {productionReleaseTile(period.productionReleases, showReleases, () => selectBasis("releases"))}
           </div>
+          <ModelUsageSection rows={period.byModel ?? []} totalCost={period.totals.costUsd} />
           {showReleases && period.productionReleases ? (
             <ProductionReleaseChart releases={period.productionReleases} />
           ) : (

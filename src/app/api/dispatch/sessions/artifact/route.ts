@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { parseArtifactUrlId } from "@/lib/artifact-document";
 import { verifyArtifactToken } from "@/lib/dispatch/artifact-token";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import {
   parseSessionArtifactDescription,
@@ -31,19 +31,23 @@ import { parseSessionHostName } from "@/lib/dispatch/session-plan";
  */
 export async function POST(request: NextRequest) {
   const authorization = request.headers.get("authorization");
-  const auth = authorizeDispatch(authorization);
+  const auth = await authorizeDispatch(authorization);
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
-  // 短期の値は対象との照合に本文が要る。どちらの鍵でもない呼び出しは本文を読まずに拒否する
-  if (auth === "unauthorized" && !authorization?.startsWith("Bearer art1.")) {
+  // 共通の鍵のほか、対象のIssueに限った短期の値（`artifact-token`で発行）も通す。
+  // 短期の値は署名まで本文を読まずに照合できるので、どちらの鍵でもない呼び出しは本文を読まずに拒否する
+  const tokenTarget = auth === "unauthorized" ? verifyArtifactToken(authorization, process.env.DISPATCH_SECRET) : null;
+  if (auth === "unauthorized" && !tokenTarget) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
   const payload = await request.json().catch(() => null);
   const target = parseDispatchTarget(payload?.repository, payload?.issue);
-  // 共通の鍵のほか、対象のIssueに限った短期の値（`artifact-token`で発行）も通す
-  if (auth === "unauthorized" && !(target && verifyArtifactToken(authorization, process.env.DISPATCH_SECRET, target))) {
+  if (
+    tokenTarget &&
+    (target?.repositoryFullName !== tokenTarget.repositoryFullName || target.issueNumber !== tokenTarget.issueNumber)
+  ) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
@@ -53,6 +57,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
+  const hostName = parseSessionHostName(payload?.hostName);
+  const foreign = await rejectForeignDispatchHost(authorization, hostName);
+  if (foreign) return foreign;
+
   // 付随情報は**形が想定外ならnullへ倒す**（リクエスト自体は拒否しない）。見た目が出ることの
   // 方が価値が高く、見出しやURLが欠けても表示できる
   const claudeUrlId = parseArtifactUrlId(payload?.claudeUrl);
@@ -61,7 +69,7 @@ export async function POST(request: NextRequest) {
     const artifact = await saveSessionArtifact({
       repositoryFullName: target.repositoryFullName,
       issueNumber: target.issueNumber,
-      hostName: parseSessionHostName(payload?.hostName),
+      hostName,
       title: parseSessionArtifactTitle(payload?.title),
       description: parseSessionArtifactDescription(payload?.description),
       favicon: parseSessionArtifactFavicon(payload?.favicon),

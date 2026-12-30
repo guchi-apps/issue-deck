@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import {
   parseDispatchAgent,
   parseDispatchHostName,
@@ -29,7 +29,7 @@ import { parseDispatchSessionName } from "@/lib/dispatch/session-state";
  * 認証は`/claim`・`/report`・`/hosts`・`/sessions`と同じ共有シークレット（`DISPATCH_SECRET`）。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -54,6 +54,8 @@ export async function POST(request: NextRequest) {
   if (!target || !hostName || !tmuxSessionName || !agent || model === undefined) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), hostName);
+  if (foreign) return foreign;
 
   // 「アプリで答える」（#2822）を既定へ戻す。**pollerの巡回（`isRevivedSession`）では
   // 間に合わない**——動くのは次の一括報告（既定60秒ごと）で、`ALIVE`のまま立ち上がり直した

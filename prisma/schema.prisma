@@ -3152,3 +3152,21 @@ model PrivacyScannedCommit {
   @@unique([repositoryFullName, sha])
   @@index([scannedAt])
 }
+
+// ディスパッチAPIを呼ぶ常駐ホストごとの鍵（#6621）。鍵の値は保存せず、SHA-256だけを持つ。
+// この鍵で呼ぶとホストは鍵から決まり、別のホスト名を名乗る呼び出しは拒否する。
+model DispatchHostKey {
+  id         String    @id @default(cuid())
+  host       String    @unique @db.VarChar(191)
+  keyHash    String    @unique @db.Char(64)
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+// 共通の鍵（`DISPATCH_SECRET`）が使われた最後の時刻（#6621）。停止できるかの確認に使う。
+// `source`は名乗られたホスト名。ホストを名乗らない呼び出しは空文字。
+model DispatchLegacyKeyUsage {
+  source     String   @id @db.VarChar(191)
+  lastUsedAt DateTime
+}

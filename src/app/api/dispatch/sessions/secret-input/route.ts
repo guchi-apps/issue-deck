@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchHostName, parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import { parseSecretKey, parseSecretPurpose, parseSecretRef } from "@/lib/dispatch/secret-input";
 import { requestSecretInput, takeSecretValue } from "@/lib/dispatch/secret-input-run";
@@ -20,7 +20,7 @@ function json(body: unknown, status = 200) {
 export async function POST(request: NextRequest) {
   const guard = previewModeGuard();
   if (guard) return guard;
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") return json({ error: "not_configured" }, 503);
   if (auth === "unauthorized") return json({ error: "unauthorized" }, 401);
 
@@ -30,6 +30,8 @@ export async function POST(request: NextRequest) {
       const host = parseDispatchHostName(payload.host);
       const jobId = typeof payload.jobId === "string" && /^[a-z0-9]{8,32}$/.test(payload.jobId) ? payload.jobId : null;
       if (!host || !jobId) return json({ error: "invalid_request" }, 400);
+      const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), host);
+      if (foreign) return foreign;
       const handover = await takeSecretValue({ jobId, host });
       return handover ? json(handover) : json({ error: "not_available" }, 409);
     }

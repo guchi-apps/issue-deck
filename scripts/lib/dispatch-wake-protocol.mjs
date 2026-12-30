@@ -5,7 +5,7 @@
 // 起床ファイルを更新するだけで、コマンド・プロンプトを受け取る口は無い。
 // 鍵は既存の`DISPATCH_SECRET`から用途別に派生させる（新しい秘密値を増やさない。
 // 派生鍵が漏れても、`DISPATCH_SECRET`そのものやclaim用の認証には使えない）。
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 export const WAKE_PROTOCOL_VERSION = "issue-deck-wake-v1";
 export const WAKE_MAX_SKEW_MS = 60_000;
@@ -22,6 +22,11 @@ export function signWake(dispatchSecret, hostName, timestampMs) {
     .digest("hex");
 }
 
+/** ホストごとの鍵（`dsk_…`。#6621）なら、送り手が持つハッシュへ直す。共通の鍵はそのまま */
+export function resolveWakeSecret(dispatchSecret) {
+  return dispatchSecret.startsWith("dsk_") ? createHash("sha256").update(dispatchSecret).digest("hex") : dispatchSecret;
+}
+
 /** @returns {{ ok: true, timestampMs: number } | { ok: false, reason: string }} */
 export function verifyWake({ dispatchSecret, hostName, timestamp, signature, nowMs = Date.now() }) {
   if (!dispatchSecret) return { ok: false, reason: "not_configured" };
@@ -29,7 +34,7 @@ export function verifyWake({ dispatchSecret, hostName, timestamp, signature, now
   const timestampMs = Number(timestamp);
   if (Math.abs(nowMs - timestampMs) > WAKE_MAX_SKEW_MS) return { ok: false, reason: "expired" };
   if (typeof signature !== "string" || !/^[0-9a-f]{64}$/.test(signature)) return { ok: false, reason: "bad_signature" };
-  const expected = Buffer.from(signWake(dispatchSecret, hostName, timestampMs), "hex");
+  const expected = Buffer.from(signWake(resolveWakeSecret(dispatchSecret), hostName, timestampMs), "hex");
   const actual = Buffer.from(signature, "hex");
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
     return { ok: false, reason: "bad_signature" };

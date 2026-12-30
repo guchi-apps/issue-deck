@@ -13,7 +13,7 @@ import { previewModeGuard } from "@/lib/preview-mode";
 export async function POST(request: NextRequest) {
   const guard = previewModeGuard();
   if (guard) return guard;
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") return NextResponse.json({ error: "not_configured" }, { status: 503 });
   if (auth === "unauthorized") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   try {

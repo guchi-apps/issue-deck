@@ -293,11 +293,33 @@ auto modeのクラシファイアが`gh workflow run deploy.yml --ref main`を�
 | ユーザーが質問に返信した | 画面の「承認」「修正」ボタン（`labelsAfterApproval`／`labelsAfterRejection`。`00.qa-answered`もあわせて外す）。ローカルセッションでは、人が答えた直後の`PostToolUse`フックが外す（#1357・#1417） |
 | ユーザーが計画を承認した／修正を依頼した | 同上。承認では`21.plan-required`もあわせて外れ、修正では残る（計画の再提示が要るため、#330）。**ローカルセッションの計画パネル・質問パネルから答えた場合は、受け口（`POST /api/dispatch/plan-decision`・`/question-answer`）がその場で外す**（#2341。後述「画面から答えたときは、フックを待たずに外す」） |
 | ユーザーがPRをマージした | `reusable-issue-labels.yml`の`develop-pr-merged`・`main-pr-merged`・`main-direct-merged`と、issue-deck側の巡回（`POST /api/issues/progress-sweep`）が進捗の遷移とあわせて外す（#266・#1901・#2294）。**ワークフロー側が落ちた場合の受け皿も巡回**（後述「マージ時に外しそこねた`00.check-user`は巡回が外す」。#2335） |
+| 自動レビューの「要修正」「要確認」・レビュー失敗で付いた後、直した内容の再レビューが「問題なし」になった | `reusable-claude-review-develop.yml`の`auto-merge`が外し、そのまま自動マージへ進む（#6630）。人が付けたもの・別の理由・別のPRによるものは外さない。後述「再レビューが『問題なし』なら、レビューの保留を外す」 |
 | ユーザーがPRに修正を依頼した | 画面の「修正を依頼する」ボタン（`requestPrFixCommentBody`の前に`labelsAfterRejection`。#409） |
 | ユーザーが開発環境を確認して承認／修正を依頼した | 上と同じ承認・修正ボタン。ローカルセッションでは`AskUserQuestion`に答えた時点で`PostToolUse`フックが外す |
 | Issueがcloseされた | issue-deckの`upsertIssueRow`（`clearLabelsOnIssueClose`。#2178）と`reusable-issue-labels.yml`の`cleanup-on-close`（#464）の両方。後述「closeで外れるラベルはissue-deck側でも外す」 |
 | 停滞の引き上げ（APIエラー・クラシファイア拒否など）の後、セッションが動き出した | フック・pollerの報告が引き上げの時刻を追い越した遷移で`resolveInterruptedSession`が外す（#5326）。**外すのは理由が`01.check-blocked`のときだけ**（同じ報告で付いた計画・質問の確認待ちや`01.check-merge`は外さない）。外したときに`issue-<番号>`のopenなdevelop向けPRがあれば、レビューrunの`auto-merge`ジョブだけを再実行する。後述「停滞から動き出したら、引き上げの確認待ちを外す」 |
 | ユーザーが起動確認に答え、Claude Codeが開始した | pollerの次の報告（最大1分）を受けて`resolveNotStartedSession`が外す（#1465）。**この経路だけは印がホストではなくDBの直前の値**（`activity === "NOT_STARTED"`）で、それを立てたのがこの経路しか無いことが「自分で付けた」の根拠になる |
+
+### 再レビューが「問題なし」なら、レビューの保留を外す（#6630）
+
+`auto-merge`は対応Issueの`00.check-user`を見て自動マージを見送る。以前はレビューの保留で付けた確認待ちを
+外す経路が対応Issueを持たないPR（#4952）にしか無く、指摘を直して再レビューが「問題なし」になっても、
+人が外すかマージするまで止まっていた。
+
+- **見分けは保留側が残す印で行う。** Issueコメントの
+  `<!-- issue-deck-review-hold pr=<番号> label=<理由ラベル> kind=<種別> -->`。`new`はこのPRのレビュー判定が
+  確認待ちを新しく付けた、`kept`は既に確認待ちのところへ重なった、`other`はレビュー判定以外の保留
+  （機械的リスク判定・自動マージの失敗）が重なったことを表す。**ラベルが付いたままの付け直しでは`labeled`
+  イベントが増えない**ため、重なりはイベントからは分からない。処理は同ワークフローの`REVIEW_HOLD_SH`
+- **外す条件**は、今のHEADに`lgtm`が出ていて、最後に`00.check-user`を付けたのが`github-actions[bot]`で、
+  その付与以降の印が`new`で始まり、別のPR・`other`を含まず、理由ラベルが最後の印と同じこと。
+  レビューの省略や、判定を読めないときは外さない
+- **`01.check-blocked`を含むときは、以降にレビュー以外の自動投稿があれば外さない。** コンフリクト解消・CI修正・
+  セッションの停滞も同じ理由ラベルを使い、重なっても記録が残らないため
+- 印が無い確認待ち（この仕組みより前に付いたもの）は外れない
+- **確認待ちを付ける処理をこのワークフローへ足すときは、付ける前に`review_hold_begin`を呼ぶ。** 呼ばないと、
+  重なった別の理由の保留まで外れうる
+- 配布先へ届くのは、develop→mainのリリース後に参照タグを配ってから
 
 ### 停滞から動き出したら、引き上げの確認待ちを外す（#5326）
 
@@ -653,7 +675,8 @@ Issueコメントとして投稿してから**、セッションの状態で送�
 
 理由ラベルが表すのは**ユーザーに何を求めているか**（＝PRをマージすること）までで、
 **なぜ自動マージされなかったか**は表さない。その「なぜ」の記録は、`claude-review-develop`発の
-Issueコメント（末尾に`<!-- issue-deck-source:claude-review-develop -->`）**だけ**にある。
+Issueコメント（末尾に`<!-- issue-deck-source:claude-review-develop -->`。Codexレビューの判定で
+止めたときは`codex-review-develop`。#6630）**だけ**にある。
 
 issue-deckのIssue詳細は、マージ待ちのときこのコメントを読んでマージボタンと同じ枠の中へ理由を
 出す（`src/lib/merge-check-reasons.ts`の`resolveMergeCheckReasons`と

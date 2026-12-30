@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 const mocks=vi.hoisted(()=>({progress:vi.fn(),dispatch:vi.fn(),request:vi.fn(),validate:vi.fn(),job:vi.fn(),handoff:vi.fn(),file:vi.fn(),restart:vi.fn(),parse:vi.fn()}));
 vi.mock("@/lib/dispatch/manual-step-filing",()=>({fileManualSteps:mocks.file,restartReviewAtSameHead:mocks.restart,parseManualStepRequests:mocks.parse}));
 vi.mock("@/lib/progress-report-auth",()=>({authorizeProgressReport:mocks.progress}));
-vi.mock("@/lib/dispatch/dispatch-auth",()=>({authorizeDispatch:mocks.dispatch}));
+vi.mock("@/lib/dispatch/dispatch-auth",()=>({authorizeDispatch:mocks.dispatch,rejectForeignDispatchHost:async()=>null}));
 vi.mock("@/lib/dispatch/review-fix-jobs",()=>({requestReviewFixJob:mocks.request,validateReviewFixTarget:mocks.validate}));
 vi.mock("@/lib/github/pull-request-auto-repair-start",()=>({recordReviewFixHandoffStarted:mocks.handoff}));
 vi.mock("@/lib/db",()=>({db:{dispatchJob:{findUnique:mocks.job}}}));

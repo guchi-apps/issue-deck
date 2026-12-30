@@ -65,6 +65,10 @@ name: Reusable Claude Code Review (develop向けPR)
 #   と同様に、確実にPRへ失敗を通知し、対応Issueに00.check-userを付与する(#238)。
 #   ここで付けた00.check-userは、次の実行で保留が無くCIも成功していればauto-mergeが外す
 #
+# **レビューの判定で付けた00.check-userも、再レビューが「問題なし」ならauto-mergeが外す(#6630)。**
+# 人が付けたもの・別の理由・別のPRによるものは外さない。見分けは保留側が残す印
+# (`issue-deck-review-hold`。REVIEW_HOLD_SH)で行う
+#
 # **判定とレビューはCIと並行して走る(#2066)。** ジョブの依存は
 # identify-issue -> {wait-for-ci | risk-check -> claude-review} -> auto-merge で、
 # CIの完了を待つのは実際にマージを有効化するauto-mergeだけ。直列だった頃(wait-for-ci ->
@@ -228,6 +232,50 @@ env:
         esac
       done
       jq -c --argjson writers "$writers" 'map(. + {writer: (.user.login as $login | any($writers[]; . == $login))})' <<<"$comments"
+    }
+
+  # 対応Issueの確認待ちが「どのPRの・何による保留か」をコメントの印で残す(#6630)。
+  # `<!-- issue-deck-review-hold pr=<番号> label=<理由ラベル> kind=<種別> -->`
+  #   new   … このPRのレビュー判定が、付いていなかった00.check-userを新しく付けた
+  #   kept  … 既に確認待ちのところへ、このPRのレビュー判定による保留が重なった
+  #   other … 既に確認待ちのところへ、レビュー判定以外の保留(機械的リスク判定・予約失敗)が重なった
+  # ラベルが付いたままの保留では`labeled`イベントが増えないため、重なりは印でしか分からない。
+  # 「レビューの保留で付けた確認待ちを外す」ステップがこれを読む。`eval "$REVIEW_HOLD_SH"`で使う。
+  REVIEW_HOLD_SH: |
+    # 印を古い順に「時刻 PR番号 理由ラベル 種別」で出す(書き込み元が確かなgithub-actions[bot]のものだけ)
+    review_hold_marks() {
+      gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+        --jq '.[] | select(.user.login == "github-actions[bot]") | .created_at as $at | (.body // "") | scan("<!-- issue-deck-review-hold pr=([0-9]+) label=([0-9a-z.-]+) kind=(new|kept|other) -->") | "\($at) \(.[0]) \(.[1]) \(.[2])"'
+    }
+    # ラベルを付ける前に呼ぶ。引数は理由ラベルと種別(review / other)。DEFINED_LABELSを読む。
+    # 既に確認待ちなら印をその場で残す(付与の後だと、並行する解除が印を見ないまま外せてしまう)。
+    # 新しく付けるなら、付与の後に投稿する印をHOLD_MARKへ入れる
+    review_hold_begin() {
+      local label="$1" kind="$2" labels last text
+      HOLD_MARK=""
+      HOLD_ALREADY=true
+      grep -qx "$label" <<<"$DEFINED_LABELS" || label=none
+      # 読めなければ「付いていた」に倒す(自動で外れない側)
+      labels="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')" || labels="00.check-user"
+      if ! grep -qx "00.check-user" <<<"$labels"; then
+        HOLD_ALREADY=false
+        [ "$kind" != "review" ] || HOLD_MARK="<!-- issue-deck-review-hold pr=${PR_NUMBER} label=${label} kind=new -->"
+        return 0
+      fi
+      text="PR #${PR_NUMBER} は、自動レビューの判定でも確認待ちが必要です。"
+      if [ "$kind" = "review" ]; then
+        kind=kept
+      else
+        text="PR #${PR_NUMBER} は、自動レビューの判定とは別の理由でも確認待ちが必要です。自動では外れません。"
+      fi
+      # 直前の印と同じ内容なら重ねない(pushのたびにコメントを増やさない)
+      last="$(review_hold_marks | tail -n 1 | cut -d ' ' -f 2-)" || last=""
+      case "$last" in
+        "${PR_NUMBER} ${label} ${kind}") return 0 ;;
+        "${PR_NUMBER} ${label} new") [ "$kind" != "kept" ] || return 0 ;;
+      esac
+      gh issue comment "$ISSUE_NUMBER" --body "$text"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n'"<!-- issue-deck-review-hold pr=${PR_NUMBER} label=${label} kind=${kind} -->" \
+        || echo "::warning::保留の印を投稿できませんでした"
     }
 
 jobs:
@@ -1095,6 +1143,7 @@ jobs:
           REASONS: ${{ needs.risk-check.outputs.reasons }}
         run: |
           set -e
+          eval "$REVIEW_HOLD_SH"
           gh pr comment "$PR_NUMBER" --body "⚠️ 自動レビュー（claude-review）が実行できませんでした。Actionsの実行ログを確認してください。安全のため自動マージはスキップされます。"
           if [ -n "$ISSUE_NUMBER" ]; then
             REASON_LABEL="01.check-blocked"
@@ -1102,6 +1151,10 @@ jobs:
             # 付与・除去の前にリポジトリのラベル一覧と突き合わせる(#975)。理由ラベル(#1490)は常に1枚
             # なので、定義済みの他の理由ラベルは同じ呼び出しで外す。
             DEFINED_LABELS="$(gh label list --json name --jq '.[].name' --limit 200)"
+            # 機械的リスク判定にも該当していれば、レビューだけの保留ではない(#6630)
+            HOLD_KIND=review
+            [ "$RISKY" != "true" ] || HOLD_KIND=other
+            review_hold_begin "$REASON_LABEL" "$HOLD_KIND"
             LABEL_ARGS=()
             for name in "00.check-user" "$REASON_LABEL"; do
               if grep -qx "$name" <<<"$DEFINED_LABELS"; then
@@ -1129,6 +1182,7 @@ jobs:
             fi
             COMMENT_BODY="$COMMENT_BODY"$'\n\n'"実行ログ: ${RUN_URL}"
             COMMENT_BODY="$COMMENT_BODY"$'\n\n<!-- issue-deck-source:claude-review-develop -->'
+            [ -z "$HOLD_MARK" ] || COMMENT_BODY="$COMMENT_BODY"$'\n'"$HOLD_MARK"
             gh issue comment "$ISSUE_NUMBER" --body "$COMMENT_BODY"
           fi
 
@@ -1149,9 +1203,11 @@ jobs:
           CODEX_FAILURE_REASON: ${{ needs.codex-review.outputs.reason }}
         run: |
           set -euo pipefail
+          eval "$REVIEW_HOLD_SH"
           gh pr comment "$PR_NUMBER" --body "⚠️ Codexによる自動レビューを依頼できませんでした${CODEX_FAILURE_REASON:+（${CODEX_FAILURE_REASON}）}。DeskMiniの状態とActionsの実行ログを確認してください。安全のため自動マージはスキップされます。"
           [ -n "$ISSUE_NUMBER" ] || exit 0
           DEFINED_LABELS="$(gh label list --json name --jq '.[].name' --limit 200)"
+          review_hold_begin 01.check-blocked review
           LABEL_ARGS=()
           for name in 00.check-user 01.check-blocked; do
             grep -qx "$name" <<<"$DEFINED_LABELS" && LABEL_ARGS+=(--add-label "$name")
@@ -1165,6 +1221,7 @@ jobs:
           BODY="$BODY"$'\n\n- Codexによる自動レビューを依頼できなかったため（安全のため自動マージはスキップされます）'
           [ -z "$CODEX_FAILURE_REASON" ] || BODY="$BODY"$'\n'"  - ${CODEX_FAILURE_REASON}"
           BODY="$BODY"$'\n\n'"実行ログ: ${RUN_URL}"$'\n\n<!-- issue-deck-source:codex-review-develop -->'
+          [ -z "$HOLD_MARK" ] || BODY="$BODY"$'\n'"$HOLD_MARK"
           gh issue comment "$ISSUE_NUMBER" --body "$BODY"
 
   auto-merge:
@@ -1336,6 +1393,7 @@ jobs:
         run: |
           set -e
           eval "$MARK_WRITERS_SH"
+          eval "$REVIEW_HOLD_SH"
 
           # システムブランチの一覧は src/lib/system-branch.ts の
           # SYSTEM_BRANCH_PREFIXES と対で、テストが一致を確かめる(#4952)
@@ -1563,19 +1621,6 @@ jobs:
             echo "レビュー指摘の自動修正へは渡しません: ${HANDOFF_BLOCKER}"
           fi
 
-          # 自動マージの予約失敗の印がある間に別の保留が重なると、ラベルは付いたままで`labeled`イベントが
-          # 増えない。後の実行が「予約失敗で付けた確認待ち」と取り違えて外さないよう、後から保留した印を残す。
-          # **ラベルの付与より前に残す**: 付与の後だと、印を書くまでの間に並行実行の「予約失敗で付けた
-          # 確認待ちを外す」が印を見ないままラベルを外せてしまう
-          if [ -n "$ISSUE_NUMBER" ]; then
-            FAILED_MARKS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
-              --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-auto-merge-failed pr=")) | .id' || true)"
-            if [ -n "$FAILED_MARKS" ]; then
-              gh issue comment "$ISSUE_NUMBER" --body "PR #${PR_NUMBER} の確認待ちは、自動マージの予約失敗とは別の理由でも必要です。自動では外れません。"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n<!-- issue-deck-merge-hold-after-failure -->' \
-                || echo "::warning::保留の印を投稿できませんでした"
-            fi
-          fi
-
           REASON_LABEL="01.check-merge"
           # Codexレビューが完了できなかった場合は「ユーザーの判断」ではなく「止まっている」ので、
           # 理由ラベルは01.check-blockedにする
@@ -1584,6 +1629,27 @@ jobs:
           # 付与・除去の前にリポジトリのラベル一覧と突き合わせる(#975)。理由ラベル(#1490)は常に1枚
           # なので、定義済みの他の理由ラベルは同じ呼び出しで外す。
           DEFINED_LABELS="$(gh label list --json name --jq '.[].name' --limit 200)"
+          # 自動マージの予約失敗の印がある間に別の保留が重なると、ラベルは付いたままで`labeled`イベントが
+          # 増えない。後の実行が「予約失敗で付けた確認待ち」と取り違えて外さないよう、後から保留した印を残す。
+          # **ラベルの付与より前に残す**: 付与の後だと、印を書くまでの間に並行実行の「予約失敗で付けた
+          # 確認待ちを外す」が印を見ないままラベルを外せてしまう
+          HOLD_MARK=""
+          if [ -n "$ISSUE_NUMBER" ]; then
+            # 機械的リスク判定に該当した保留は、レビューが問題なしになっても外さない(#6630)
+            HOLD_KIND=review
+            [ "$RISKY" != "true" ] || HOLD_KIND=other
+            review_hold_begin "$REASON_LABEL" "$HOLD_KIND"
+          fi
+          # 確認待ちが付いていなければ、この後の付与で`labeled`が増えるので印は要らない
+          if [ -n "$ISSUE_NUMBER" ] && [ "$HOLD_ALREADY" = "true" ]; then
+            FAILED_MARKS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+              --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-auto-merge-failed pr=")) | .id' || true)"
+            if [ -n "$FAILED_MARKS" ]; then
+              gh issue comment "$ISSUE_NUMBER" --body "PR #${PR_NUMBER} の確認待ちは、自動マージの予約失敗とは別の理由でも必要です。自動では外れません。"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n<!-- issue-deck-merge-hold-after-failure -->' \
+                || echo "::warning::保留の印を投稿できませんでした"
+            fi
+          fi
+
           LABEL_ARGS=()
           for name in "00.check-user" "$REASON_LABEL"; do
             if grep -qx "$name" <<<"$DEFINED_LABELS"; then
@@ -1644,6 +1710,8 @@ jobs:
               BODY="$BODY"$'\n\n'"- Codexによる自動レビューが \`${CODEX_VERDICT}\` と判定したため。詳細はPR #${PR_NUMBER} のレビューコメントを確認してください。"
             fi
             BODY="$BODY"$'\n\n<!-- issue-deck-source:codex-review-develop -->'
+            [ -z "$HOLD_MARK" ] || BODY="$BODY"$'\n'"$HOLD_MARK"
+            HOLD_MARK=""
             gh issue comment "$ISSUE_NUMBER" --body "$BODY"
           # このpush開始時点で既に00.check-user付与済み(=既に確認待ち)ならコメントのみ省略する(#594)。
           # 判定材料はrisk-checkが掴んだpush開始時点の状態で、ここで読み直さない。読み直すと
@@ -1665,7 +1733,14 @@ jobs:
             fi
             COMMENT_BODY="$COMMENT_BODY"$'\n\n'"$REASONS"
             COMMENT_BODY="$COMMENT_BODY"$'\n\n<!-- issue-deck-source:claude-review-develop -->'
+            [ -z "$HOLD_MARK" ] || COMMENT_BODY="$COMMENT_BODY"$'\n'"$HOLD_MARK"
+            HOLD_MARK=""
             gh issue comment "$ISSUE_NUMBER" --body "$COMMENT_BODY"
+          fi
+          # 上で理由コメントを投稿しなかったとき(意味的判定の理由はレビュー自身が投稿済み)は、印だけを残す
+          if [ -n "$HOLD_MARK" ]; then
+            gh issue comment "$ISSUE_NUMBER" --body "PR #${PR_NUMBER} の自動レビューの判定により確認待ちにしました。再レビューが「問題なし」になれば自動で外れ、自動マージへ進みます。"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n'"$HOLD_MARK" \
+              || echo "::warning::保留の印を投稿できませんでした"
           fi
 
       # 「このPRが何をもって検証されたのか」をPR本文に残す(#2448)。レビューの判定はこれまで
@@ -1894,6 +1969,128 @@ jobs:
           gh pr edit "$PR_NUMBER" --body-file "$TMP/pr-body-new.md"
           echo "検証結果をPR本文へ記録しました（review=${OVERALL_REVIEW} risk=${RISK}）。"
 
+      # レビューの判定(要修正・要確認・レビュー失敗)で対応Issueへ付けた確認待ちが残っていると、直した後の
+      # 再レビューが「問題なし」でも下のステップが必ずスキップする(#6630)。その確認待ちだけを外す。
+      #
+      # **人が付けたもの・別の理由・別のPRの確認待ちは外さない。** 次のすべてを満たすときに限る。
+      # - 今のHEADに「問題なし」(lgtm)が出ている(レビューの省略や、判定が読めないときは外さない)
+      # - 最後に00.check-userを付けたのがgithub-actions[bot]で、その付与について`kind=new`の印がある
+      # - それ以降の印がすべてこのPRのレビュー判定によるもの(`other`・別のPRが無い)
+      # - 理由ラベルが最後の印のものだけ(後から別の理由で止まると、理由ラベルが替わる)
+      # - `01.check-blocked`を含むなら、以降に別の自動投稿が無い(コンフリクト解消・CI修正・セッションの停滞も
+      #   同じ理由ラベルを使い、付いたままの付け直しは記録に残らないため)
+      #
+      # 外せなくても確認待ちが残るだけなので、ジョブは落とさない
+      - name: レビューの保留で付けた確認待ちを外す
+        if: >-
+          inputs.enable-auto-merge
+          && needs.identify-issue.outputs.number != ''
+          && steps.hold.outputs.blocked != 'true'
+          && steps.hold.outputs.waiting != 'true'
+          && steps.hold.outputs.handoff != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ needs.identify-issue.outputs.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REVIEW_RESULT: ${{ needs.claude-review.result }}
+          REVIEW_EXECUTED: ${{ needs.claude-review.outputs.executed }}
+          CODEX_REVIEW_RESULT: ${{ steps.codex.outputs.result }}
+          CODEX_VERDICT: ${{ steps.codex.outputs.verdict }}
+        run: |
+          set -euo pipefail
+          eval "$MARK_WRITERS_SH"
+          eval "$REVIEW_HOLD_SH"
+
+          LABELS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')"
+          if ! grep -qx "00.check-user" <<<"$LABELS"; then
+            echo "00.check-userは付いていません。"
+            exit 0
+          fi
+
+          # Codexの判定が出力に無いときは、保留判定のステップと同じく、書き込み権限のある
+          # 投稿者のコメントの判定マーカーから補う
+          if [ "$CODEX_REVIEW_RESULT" = "success" ] && [ -z "${CODEX_VERDICT:-}" ]; then
+            CODEX_VERDICT="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+              | mark_writers | jq -r "$CODEX_TRUSTED_COMMENTS_JQ" \
+              | { grep -oE "issue-deck-codex-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}" || true; } \
+              | tail -n 1 | sed -E 's/^.*verdict:([a-z-]+) sha=.*$/\1/')"
+          fi
+
+          CLAUDE_VERDICT=""
+          if [ "$REVIEW_RESULT" = "success" ] && [ "$REVIEW_EXECUTED" = "true" ]; then
+            # 投稿者がBotのコメントだけを読む(外部ユーザーが偽の判定マーカーを書けるため)
+            CLAUDE_VERDICT="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+              --jq '.[] | select(.user.type == "Bot") | .body' \
+              | { grep -oE "issue-deck-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}" || true; } \
+              | tail -n 1 | sed -E 's/^.*verdict:([a-z-]+) sha=.*$/\1/')"
+          fi
+          [ "$CODEX_REVIEW_RESULT" = "success" ] || CODEX_VERDICT=""
+          case "${CLAUDE_VERDICT}/${CODEX_VERDICT}" in
+            lgtm/ | /lgtm | lgtm/lgtm) ;;
+            *)
+              echo "今のHEADに自動レビューの「問題なし」が無いため、00.check-userを残します。"
+              exit 0
+              ;;
+          esac
+
+          LAST_LABELED="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/events" \
+            --jq '.[] | select(.event == "labeled" and .label.name == "00.check-user") | "\(.created_at) \(.actor.login)"' \
+            | tail -n 1)"
+          read -r LABELED_AT LABELED_BY <<<"$LAST_LABELED"
+          if [ "$LABELED_BY" != "github-actions[bot]" ]; then
+            echo "自動で付いたものではないため、00.check-userを残します。"
+            exit 0
+          fi
+
+          # 最後の付与より後の印だけを見る。最初が`new`でなければ、別の処理が付けたもの
+          ALL_MARKS="$(review_hold_marks)"
+          MARKS="$(awk -v at="$LABELED_AT" '$1 >= at' <<<"$ALL_MARKS")"
+          read -r HELD_AT HELD_PR _ HELD_KIND <<<"$MARKS"
+          if [ "$HELD_PR" != "$PR_NUMBER" ] || [ "$HELD_KIND" != "new" ]; then
+            echo "このPRのレビュー判定で付いたものと確かめられないため、00.check-userを残します。"
+            exit 0
+          fi
+          if awk -v pr="$PR_NUMBER" '$2 != pr || $4 == "other" { found = 1 } END { exit !found }' <<<"$MARKS"; then
+            echo "別の理由・別のPRの保留が重なっているため、00.check-userを残します。"
+            exit 0
+          fi
+          HELD_LABEL="$(tail -n 1 <<<"$MARKS" | cut -d ' ' -f 3)"
+          CURRENT_LABEL="$(grep -E '^01\.check-' <<<"$LABELS" || echo none)"
+          if [ "$CURRENT_LABEL" != "$HELD_LABEL" ]; then
+            echo "別の理由の確認待ちが付いているため、00.check-userを残します。"
+            exit 0
+          fi
+          if grep -q " 01.check-blocked " <<<"$MARKS"; then
+            OTHERS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+              --jq '.[] | select(.user.type == "Bot" and .created_at >= "'"$HELD_AT"'") | select((.body // "") | test("issue-deck-source:(claude|codex)-review-develop ") | not) | .id')"
+            if [ -n "$OTHERS" ]; then
+              echo "レビュー以外の処理も停止を伝えている可能性があるため、00.check-userを残します。"
+              exit 0
+            fi
+          fi
+
+          echo "レビューの保留で付けた00.check-userを、問題なしの判定を受けて外します。"
+          LABEL_ARGS=(--remove-label "00.check-user")
+          RESTORE_ARGS=(--add-label "00.check-user")
+          if [ "$HELD_LABEL" != "none" ]; then
+            LABEL_ARGS+=(--remove-label "$HELD_LABEL")
+            RESTORE_ARGS+=(--add-label "$HELD_LABEL")
+          fi
+          gh issue edit "$ISSUE_NUMBER" "${LABEL_ARGS[@]}"
+
+          # 印を読んでから外すまでの間に、並行する別のPRの保留が印を残していることがある
+          # (保留側は印を先に残してからラベルを付ける)。増えていれば確認待ちを戻す
+          if [ "$(review_hold_marks)" != "$ALL_MARKS" ]; then
+            echo "外している間に別の保留が記録されたため、確認待ちを戻します。"
+            NOW_LABELS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')"
+            # 別の理由ラベルが付け直されていれば、それを維持する(理由ラベルは常に1枚)
+            ! grep -qE '^01\.check-' <<<"$NOW_LABELS" || RESTORE_ARGS=(--add-label "00.check-user")
+            gh issue edit "$ISSUE_NUMBER" "${RESTORE_ARGS[@]}"
+          fi
+
       # GITHUB_TOKEN起点でAuto-mergeを有効化すると、必須ステータスチェック通過後に
       # GitHub側が非同期に実行する実際のマージが「GITHUB_TOKEN起点のイベントは他の
       # ワークフローを起動しない」というGitHub仕様の影響を受け、issue-labels.ymlの
@@ -2108,6 +2305,7 @@ jobs:
           REASONS: ${{ needs.risk-check.outputs.reasons }}
         run: |
           set -e
+          eval "$REVIEW_HOLD_SH"
           gh pr comment "$PR_NUMBER" --body "⚠️ 自動マージ（auto-merge）が失敗しました。Actionsの実行ログを確認し、必要であれば手動でマージしてください。"
           if [ -n "$ISSUE_NUMBER" ]; then
             REASON_LABEL="01.check-merge"
@@ -2118,6 +2316,8 @@ jobs:
             # 先に別の理由で確認待ちだったかを、付ける前に見る。読めなければ「付いていた」に倒す
             # (下の印を残さず、確認待ちが自動で外れないようにする)
             CURRENT_LABELS="$(gh issue view "$ISSUE_NUMBER" --json labels --jq '.labels[].name' || echo "00.check-user")"
+            # 既に確認待ちなら、レビュー判定以外の保留が重なったことを残す(#6630)
+            review_hold_begin "$REASON_LABEL" other
             LABEL_ARGS=()
             for name in "00.check-user" "$REASON_LABEL"; do
               if grep -qx "$name" <<<"$DEFINED_LABELS"; then

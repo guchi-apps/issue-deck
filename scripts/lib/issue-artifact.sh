@@ -143,14 +143,33 @@ PY
 
 # **本文は標準入力から渡す。** 引数に載せると、1引数128KiBの上限（MAX_ARG_STRLEN）を超えた
 # 時点で`curl`が起動できない（画像をdata URIで埋めた見た目案は数百KBになる）
-RESPONSE="$(printf '%s' "$PAYLOAD" | curl -fsS --max-time 20 \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $SECRET" \
-  --data-binary @- \
-  "$API_URL" 2>/dev/null)" || {
+RESPONSE_FILE="$(mktemp)"
+trap 'rm -f "$RESPONSE_FILE"' EXIT
+
+# 応答の本文は`RESPONSE_FILE`へ残し、HTTPステータスを出力する（接続できなければ000）
+send_artifact() {
+  printf '%s' "$PAYLOAD" | curl -sS --max-time 20 \
+    -o "$RESPONSE_FILE" -w '%{http_code}' \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $1" \
+    --data-binary @- \
+    "$API_URL" 2>/dev/null || true
+}
+
+STATUS="$(send_artifact "$SECRET")"
+# 環境変数の短期の値は、期限（14日）を過ぎた場合や別の対象を指定した場合に401になる。
+# そのときはdispatch.envの鍵で1回だけ送り直す（#6628）
+if [[ "$STATUS" == "401" ]]; then
+  FALLBACK_SECRET="$(dispatch_env_value DISPATCH_SECRET)"
+  if [[ -n "$FALLBACK_SECRET" && "$FALLBACK_SECRET" != "$SECRET" ]]; then
+    STATUS="$(send_artifact "$FALLBACK_SECRET")"
+  fi
+fi
+if [[ "$STATUS" != 2* ]]; then
   echo "エラー: IssueDeckへアーティファクトを登録できませんでした。" >&2
   exit 1
-}
+fi
+RESPONSE="$(cat "$RESPONSE_FILE")"
 
 ARTIFACT_ID="$(RESPONSE="$RESPONSE" python3 - <<'PY'
 import json

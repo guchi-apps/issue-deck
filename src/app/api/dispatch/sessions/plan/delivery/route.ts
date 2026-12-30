@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { db } from "@/lib/db";
+import { authorizeDispatch, rejectForeignDispatchRecord } from "@/lib/dispatch/dispatch-auth";
 import { reportSessionPlanDelivery } from "@/lib/dispatch/plan-requests";
 
 /** 計画の判断を受け取った後、セッション側が処理結果を返す監査用API。 */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") return NextResponse.json({ error: "not_configured" }, { status: 503 });
   if (auth === "unauthorized") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
@@ -22,6 +23,12 @@ export async function POST(request: NextRequest) {
   ) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+
+  const foreign = await rejectForeignDispatchRecord(
+    request.headers.get("authorization"),
+    async () => (await db.sessionPlanRequest.findUnique({ where: { id: id }, select: { hostName: true } }))?.hostName,
+  );
+  if (foreign) return foreign;
 
   const updated = await reportSessionPlanDelivery({
     id,

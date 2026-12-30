@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { readAgentId } from "@/lib/agents/registry";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost, boundDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import { defaultPlanArtifactSourcePath, splitPlanArtifact } from "@/lib/dispatch/plan-artifact";
 import { saveSessionArtifact } from "@/lib/dispatch/session-artifacts";
@@ -35,7 +35,7 @@ import { parseRemoteControlUrl } from "@/lib/dispatch/session-state";
  * 認証は`/claim`・`/report`・`/hosts`・`/sessions`と同じ共有シークレット（`DISPATCH_SECRET`）。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -55,7 +55,11 @@ export async function POST(request: NextRequest) {
 
   // 形が想定外のものは**受け付けずにnullへ倒す**（リクエスト自体は拒否しない）。
   // 計画本文が載ることの方が価値が高く、付随情報が欠けても投稿する意味は変わらない
-  const hostName = parseSessionHostName(payload?.hostName);
+  const claimedHost = parseSessionHostName(payload?.hostName);
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), claimedHost);
+  if (foreign) return foreign;
+  // 名乗りが無くても、ホストごとの鍵ならそのホストの記録として扱う
+  const hostName = claimedHost ?? (await boundDispatchHost(request.headers.get("authorization")));
 
   // 埋め込みがあった回だけ、既存のアーティファクトとして保存する（#2200）。**`Artifact`ツール
   // 経由の公開（`../artifact`）と同じ入り口を使う**ので、パスが公開時と同じなら同じカードが

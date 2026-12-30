@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 
 import { parseWakeTargets, sendWake, signWake } from "@/lib/dispatch/wake-notify";
 
@@ -60,5 +61,15 @@ describe("sendWake", () => {
     expect(init.body).toBeUndefined();
     expect(init.headers["x-wake-signature"]).toBe(signWake("secret", "subpc", 1_700_000_000_000));
     expect(await sendWake("subpc")).toBe(false);
+  });
+});
+
+describe("ホストの鍵の署名（#6621）", () => {
+  it("送り手は鍵のハッシュで署名し、受け手は自分の鍵で検証できる", () => {
+    const key = "dsk_example";
+    const sig = signWake(createHash("sha256").update(key).digest("hex"), "subpc", 1_700_000_000_000);
+    const base = { hostName: "subpc", timestamp: "1700000000000", signature: sig, nowMs: 1_700_000_000_000 };
+    expect(receiver.verifyWake({ ...base, dispatchSecret: key }).ok).toBe(true);
+    expect(receiver.verifyWake({ ...base, dispatchSecret: "dsk_other" }).ok).toBe(false);
   });
 });

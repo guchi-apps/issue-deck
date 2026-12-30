@@ -9,6 +9,7 @@ import { FineGrainedTokensSection } from "@/components/dashboard/settings/fine-g
 import { LazyFleetPanel } from "@/components/dashboard/settings/lazy-fleet-panel";
 import type { ReviewGateIssueDraft } from "@/lib/review-gate-issue-draft";
 import { ReviewGateSection } from "@/components/dashboard/settings/review-gate-section";
+import { DispatchHostKeysSection } from "@/components/dashboard/settings/dispatch-host-keys-section";
 import { SharedTokensSection } from "@/components/dashboard/settings/shared-tokens-section";
 import { SupabaseRedirectUrlsSection } from "@/components/dashboard/settings/supabase-redirect-urls-section";
 import { WorkflowTagSummaryBadge } from "@/components/dashboard/settings/workflow-tag-summary-badge";
@@ -159,6 +160,14 @@ export function FleetOpsSection({
         loadHint="開くと直近の実行結果を取得します（1Passwordの枠は消費しません）"
       >
         <SecretsSyncSection open />
+      </LazyFleetPanel>
+
+      <LazyFleetPanel
+        icon={KeyRound}
+        title="ホストごとの鍵"
+        description="常駐ホストがIssueDeckを呼ぶ鍵を、ホストごとに分けて発行する"
+      >
+        <DispatchHostKeysSection />
       </LazyFleetPanel>
 
       {/* 件数が多く、その場で展開すると扱いにくいため、この区画だけ専用のモーダルで開く（#6272） */}

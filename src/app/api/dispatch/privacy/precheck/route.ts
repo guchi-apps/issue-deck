@@ -19,7 +19,7 @@ import { parsePrivacyPrecheckPayload } from "@/lib/privacy/precheck";
  * は作らない——作成されればWebhookの投稿時の点検が記録する。認証は`DISPATCH_SECRET`。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") return NextResponse.json({ error: "not_configured" }, { status: 503 });
   if (auth === "unauthorized") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 

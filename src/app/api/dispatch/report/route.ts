@@ -6,7 +6,7 @@ import {
 } from "@/lib/dispatch/codex-pairing";
 import { isAgentResumeBody } from "@/lib/dispatch/agent-resume";
 import { isReviewFixSessionBody } from "@/lib/dispatch/review-fix-session";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchHostName, parseDispatchReportStatus } from "@/lib/dispatch/dispatch-job";
 import { reportDispatchJob } from "@/lib/dispatch/jobs";
 import { parsePrReviewVerdict } from "@/lib/dispatch/pr-review";
@@ -46,7 +46,7 @@ const MAX_MESSAGE_LENGTH = 2000;
  * `timeout`・`canceled`はissue-deck側だけが付ける状態なので、ここでは受け付けない。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -61,6 +61,8 @@ export async function POST(request: NextRequest) {
   if (!jobId || !hostName || !status) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), hostName);
+  if (foreign) return foreign;
 
   const message =
     typeof payload?.message === "string" ? payload.message.slice(0, MAX_MESSAGE_LENGTH) : null;

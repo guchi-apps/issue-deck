@@ -2807,6 +2807,22 @@ Bearer検証の実装自体は[src/lib/shared-secret-auth.ts](../../src/lib/shar
 ランチャーの探索順は 環境変数 → 本体の`.env.local` → このファイル
 （[scripts/lib/progress-report.sh](../../scripts/lib/progress-report.sh)）。
 
+## ホストごとの鍵（#6621）
+
+常駐ホストは、設定 → フリート運用 → 認証情報「ホストごとの鍵」で発行する鍵（`dsk_…`）で呼ぶ。
+上の表の`DISPATCH_SECRET`認証の受け口は、すべてこの鍵も受け付ける。
+
+- ホストは鍵から決まる。ホスト名を受け取る受け口と、ジョブ・計画・質問をIDで指す受け口は、
+  別のホストを対象にする呼び出しを403（`host_mismatch`）にする。**ホストを受け取る受け口を足すときは
+  `rejectForeignDispatchHost`／`rejectForeignDispatchRecord`を呼び、`host-binding.test.ts`へ足す**
+- 保存するのはハッシュだけで、値は発行の直後にだけ出る
+- 切り替えは、そのホストの`dispatch.env`の`DISPATCH_SECRET`を鍵へ差し替え、pollerと
+  ジョブ即時通知の受け手を再起動する。鍵の名前は`DISPATCH_HOST_NAME`（省略時は`hostname -s`）と揃える。
+  即時通知の署名も、使われ始めた鍵へ自動で切り替わる
+- 共通の鍵（環境変数`DISPATCH_SECRET`）は切り替えが済むまで併用する。使われた時刻は同じ画面に出る。
+  停止は、サーバーの値を作り直してどのホストにも配らないことで行う（値は成果物登録の短期の値の
+  署名にも使うため、空にしない）
+
 ## サブPC側のセットアップ
 
 ```bash

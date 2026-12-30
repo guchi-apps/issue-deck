@@ -37,7 +37,14 @@ describe("成果物登録用の値の発行と利用", () => {
     const other = await registerArtifact(post("/api/dispatch/sessions/artifact", token, artifact(2)));
     expect([own.status, other.status]).toEqual([200, 401]);
     // ほかの口（共通の鍵の照合）には通らない
-    expect(authorizeDispatch(`Bearer ${token}`)).toBe("unauthorized");
+    expect(await authorizeDispatch(`Bearer ${token}`)).toBe("unauthorized");
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("偽の値は本文を読まずに拒否する", async () => {
+    const request = post("/api/dispatch/sessions/artifact", "art2.fake", artifact(1));
+    const json = vi.spyOn(request, "json");
+    expect((await registerArtifact(request)).status).toBe(401);
+    expect(json).not.toHaveBeenCalled();
   });
 });

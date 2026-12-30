@@ -29,7 +29,7 @@ import { recordDispatchSessionActivity } from "@/lib/dispatch/sessions";
  * 約束なので、ここが落ちているときは画面にも通知にも出ないだけになる。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
