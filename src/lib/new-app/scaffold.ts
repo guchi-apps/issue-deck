@@ -34,6 +34,7 @@ import {
   NEW_APP_ORG,
   newAppProfile,
   publicUrlFor,
+  usesSharedLogin,
   type NewAppSpec,
 } from "@/lib/new-app/spec";
 import {
@@ -42,6 +43,7 @@ import {
   scaffoldCallerFiles,
   scaffoldsCiAndDeploy,
 } from "@/lib/new-app/scaffold-callers";
+import { sharedLoginCopies } from "@/lib/new-app/shared-login";
 import { PUBLISH_VERSION_WORKFLOW } from "@/lib/publish-flow/branch";
 import { repairWorkflowLabel } from "@/lib/workflow-tags";
 
@@ -127,6 +129,9 @@ export function scaffoldCopies(spec: NewAppSpec, options: ScaffoldOptions): Scaf
     copies.push({ source: "scripts/version-changelog.mjs", path: "scripts/version-changelog.mjs" });
   }
   if (!isNextKind(spec)) return copies;
+
+  // 共通ログインの接続と利用許可の判定（#6616）
+  if (usesSharedLogin(spec)) copies.push(...sharedLoginCopies(spec));
 
   copies.push({ source: "scripts/update-env-file.sh", path: "scripts/update-env-file.sh", executable: true });
   copies.push({ source: "scripts/version-changelog.mjs", path: "scripts/version-changelog.mjs" });
@@ -286,7 +291,13 @@ function secretsManifest(spec: NewAppSpec): string {
   if (profile.usesDatabase) {
     rows.push(`DB_NAME\trepo\tsecret\tDB_NAME\t${item}/db-name`);
   }
-  if (spec.auth === "supabase-google") {
+  if (usesSharedLogin(spec)) {
+    rows.push(
+      "# 利用を許可する人はStatusHubのアクセス設定が正。アプリ別トークンは共有トークンから実行時に読む。",
+      "SHARED_TOKEN_API_SECRET\trepo\tsecret\tSHARED_TOKEN_API_SECRET\top://apps/issue-deck/shared-token-api-secret",
+      "ISSUE_DECK_URL\tinherit\tvar\tAPP_BASE_URL\t-",
+    );
+  } else if (spec.auth === "supabase-google") {
     rows.push(`ALLOWED_GOOGLE_EMAILS\trepo\tsecret\tALLOWED_GOOGLE_EMAILS\t${item}/allowed-google-emails`);
   }
 
@@ -452,8 +463,18 @@ function envExample(spec: NewAppSpec): string {
       "NEXT_PUBLIC_SUPABASE_URL=",
       "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=",
       "",
-      "# 利用を許可するGoogleアカウント（カンマ区切り）。未設定の場合は全員ログイン不可",
-      "ALLOWED_GOOGLE_EMAILS=",
+      ...(usesSharedLogin(spec)
+        ? [
+            "# 共通ログイン（StatusHub）。判定APIのトークンをissue-deckの共有トークンから読む。無いと全員拒否",
+            "ISSUE_DECK_URL=",
+            "SHARED_TOKEN_API_SECRET=",
+            "# 開発のStatusHubへ向けるときだけ設定する（既定は本番）",
+            "# ACCESS_API_URL=",
+          ]
+        : [
+            "# 利用を許可するGoogleアカウント（カンマ区切り）。未設定の場合は全員ログイン不可",
+            "ALLOWED_GOOGLE_EMAILS=",
+          ]),
     );
   }
   if (profile.usesDatabase) {
@@ -780,7 +801,20 @@ ${spec.summary.trim() ? `${spec.summary.trim()}\n\n` : ""}## 出力言語
 出る文章も含む**。コード・識別子・ファイルパス・コマンド・設定値・ログやエラーメッセージの
 引用は原文（英語）のままでよい。
 
-## 検証コマンド
+${
+  usesSharedLogin(spec)
+    ? `## ログインと利用許可
+
+ログインは共通ログイン（StatusHub）で、誰が使えるかはStatusHubのアクセス設定が正
+（仕様は\`${NEW_APP_ORG}/status-hub\`の\`docs/sso-gateway.md\`）。作成時点で使えるのはオーナーだけ。
+
+- このアプリからGoogle OAuthを直接呼ばない。許可メールの環境変数を足さない
+- \`src/proxy.ts\`の公開パスを増やすときは、そのルート側で認証する
+- ログアウトは\`signOut({ scope: "local" })\`（Supabaseを他アプリと共有している）
+
+`
+    : ""
+}## 検証コマンド
 
 ${verify}
 

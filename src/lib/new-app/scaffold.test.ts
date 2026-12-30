@@ -259,7 +259,10 @@ describe(".github/secrets-manifest.tsv", () => {
   it("1Passwordの参照先はアプリ名のアイテムに揃える", () => {
     const repoRows = rows(spec()).filter((row) => row[1] === "repo");
     expect(repoRows.length).toBeGreaterThan(0);
-    for (const row of repoRows) expect(row[4]).toMatch(/^op:\/\/apps\/kakei-report\//);
+    // 共有トークンAPIの鍵だけはissue-deckのアイテムを正にする（値を複製しない。#6616）
+    for (const row of repoRows.filter((entry) => entry[0] !== "SHARED_TOKEN_API_SECRET")) {
+      expect(row[4]).toMatch(/^op:\/\/apps\/kakei-report\//);
+    }
   });
 
   it("DBも認証も無い種別では、その行を出さない", () => {
@@ -426,7 +429,7 @@ describe("自動マージ判定と修復系のcaller（#6578）", () => {
   const callers = (target: NewAppSpec) =>
     new Map(
       scaffoldCopies(target, { workflowTag: TAG })
-        .filter((copy) => copy.transform)
+        .filter((copy) => copy.transform && copy.path.startsWith(".github/workflows/"))
         .map((copy) => [
           copy.path.slice(".github/workflows/".length),
           copy.transform!(readFileSync(join(process.cwd(), copy.source), "utf8")),
@@ -458,7 +461,7 @@ describe("自動マージ判定と修復系のcaller（#6578）", () => {
 
   it("マルチエージェント運用に対応させない・タグが分からないときは置かない", () => {
     expect(callers(spec({ multiAgent: false })).size).toBe(0);
-    expect(scaffoldCopies(spec(), { workflowTag: null }).some((copy) => copy.transform)).toBe(false);
+    expect(scaffoldCopies(spec(), { workflowTag: null }).some((copy) => copy.transform && copy.path.startsWith(".github/"))).toBe(false);
   });
 
   it("生成したcallerが式の構文検査を通る", () => {

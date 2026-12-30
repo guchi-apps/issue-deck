@@ -13,7 +13,7 @@
  * `\${{ ... }}` と書く（`$` をエスケープする）。
  */
 
-import { newAppKindProfile, publicUrlFor, type NewAppSpec } from "@/lib/new-app/spec";
+import { newAppKindProfile, publicUrlFor, type NewAppSpec, usesSharedLogin } from "@/lib/new-app/spec";
 
 /** callerが参照する共有ワークフローの提供元。 */
 const SHARED_WORKFLOW_REPOSITORY = "guchi-apps/issue-deck";
@@ -347,6 +347,7 @@ export function deployWorkflow(spec: NewAppSpec): string {
   const profile = newAppKindProfile(spec.kind);
   const usesDb = profile.usesDatabase;
   const supabase = spec.auth === "supabase-google";
+  const sharedLogin = usesSharedLogin(spec);
   const port = spec.port ?? 3000;
   const publicUrl = publicUrlFor(spec);
 
@@ -370,7 +371,12 @@ export function deployWorkflow(spec: NewAppSpec): string {
       ? [
           "      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_PROJECT_URL }}",
           "      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}",
-          "      ALLOWED_GOOGLE_EMAILS: ${{ secrets.ALLOWED_GOOGLE_EMAILS }}",
+          ...(sharedLogin
+            ? [
+                "      SHARED_TOKEN_API_SECRET: ${{ secrets.SHARED_TOKEN_API_SECRET }}",
+                "      ISSUE_DECK_URL: ${{ vars.APP_BASE_URL }}",
+              ]
+            : ["      ALLOWED_GOOGLE_EMAILS: ${{ secrets.ALLOWED_GOOGLE_EMAILS }}"]),
         ]
       : []),
   ].join("\n");
@@ -409,7 +415,11 @@ export function deployWorkflow(spec: NewAppSpec): string {
     `PORT=${port}`,
     ...(usesDb ? ["DATABASE_URL", "MIGRATE_DATABASE_URL"] : []),
     ...(supabase
-      ? ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "ALLOWED_GOOGLE_EMAILS"]
+      ? [
+          "NEXT_PUBLIC_SUPABASE_URL",
+          "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+          ...(sharedLogin ? ["SHARED_TOKEN_API_SECRET", "ISSUE_DECK_URL"] : ["ALLOWED_GOOGLE_EMAILS"]),
+        ]
       : []),
   ];
   const gateEnvEntries = gateVars.filter((entry) => !entry.includes("="));
