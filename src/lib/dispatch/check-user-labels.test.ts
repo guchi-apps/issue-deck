@@ -4,12 +4,16 @@ const addIssueLabels = vi.fn();
 const removeIssueLabel = vi.fn();
 const fetchRepositoryLabelNames = vi.fn();
 const fetchIssueLabelNames = vi.fn();
+const fetchCommentsForIssue = vi.fn();
+const createComment = vi.fn();
 
 vi.mock("@/lib/github/issues-api", () => ({
   addIssueLabels: (...args: unknown[]) => addIssueLabels(...args),
   removeIssueLabel: (...args: unknown[]) => removeIssueLabel(...args),
   fetchRepositoryLabelNames: (...args: unknown[]) => fetchRepositoryLabelNames(...args),
   fetchIssueLabelNames: (...args: unknown[]) => fetchIssueLabelNames(...args),
+  fetchCommentsForIssue: (...args: unknown[]) => fetchCommentsForIssue(...args),
+  createComment: (...args: unknown[]) => createComment(...args),
 }));
 
 const { addCheckUserWithReason, removeCheckUserWithReason } = await import(
@@ -31,6 +35,8 @@ beforeEach(() => {
   fetchRepositoryLabelNames.mockReset();
   fetchIssueLabelNames.mockReset();
   removeIssueLabel.mockResolvedValue([]);
+  fetchCommentsForIssue.mockReset().mockResolvedValue([]);
+  createComment.mockReset();
   // 既定は「セッション自身が付けた確認待ち」（外してよい）
   fetchIssueLabelNames.mockResolvedValue(["00.check-user", "01.check-input"]);
 });
@@ -75,6 +81,21 @@ describe("addCheckUserWithReason", () => {
     expect(removed.sort()).toEqual(["00.qa-answered", "01.check-input"]);
     // 理由ラベル以外は巻き込まない
     expect(removed).not.toContain("11.local");
+  });
+
+  it("01.check-mergeに別の理由が重なったら印のコメントを残し、直近の保留より後にあれば重ねない（#6643）", async () => {
+    addIssueLabels.mockResolvedValue(["00.check-user", "01.check-merge"]);
+    const hold = { body: "<!-- issue-deck-review-hold pr=1 label=01.check-merge kind=new -->" };
+    const overlap = { body: "<!-- issue-deck-review-hold-overlap -->" };
+
+    fetchCommentsForIssue.mockResolvedValue([overlap, hold]);
+    await addCheckUserWithReason("guchi-apps", "issue-deck", 4, "token", "input");
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(createComment.mock.calls[0][4].body).toContain(overlap.body);
+
+    fetchCommentsForIssue.mockResolvedValue([hold, overlap]);
+    await addCheckUserWithReason("guchi-apps", "issue-deck", 4, "token", "input");
+    expect(createComment).toHaveBeenCalledTimes(1);
   });
 
   it("keepExistingReasonsに挙げた理由が既に付いていれば、付け替えない（#1905）", async () => {

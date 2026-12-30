@@ -1390,6 +1390,7 @@ jobs:
           CODEX_VERDICT_SOURCE: ${{ steps.codex.outputs.source }}
           CODEX_FAILURE_REASON: ${{ steps.codex.outputs.reason }}
           REVIEW_AUTO_FIX: ${{ inputs.review-auto-fix }}
+          ENABLE_AUTO_MERGE: ${{ inputs.enable-auto-merge }}
         run: |
           set -e
           eval "$MARK_WRITERS_SH"
@@ -1609,7 +1610,8 @@ jobs:
 
             if [ -z "$HANDOFF_BLOCKER" ]; then
               ATTEMPT=$((HANDOFF_COUNT + 1))
-              BODY="🛠️ 自動レビューが「要修正」と判定しましたが、人の判断が要らない指摘だけのため、確認待ちにせず自動修正へ回します（${ATTEMPT}/${HANDOFF_MAX}回目）。直した後に再レビューされ、問題が無ければそのまま自動マージされます。"
+              BODY="🛠️ 自動レビューが「要修正」と判定しましたが、人の判断が要らない指摘だけのため、確認待ちにせず自動修正へ回します（${ATTEMPT}/${HANDOFF_MAX}回目）。直した後に再レビューされます。"
+              [ "${ENABLE_AUTO_MERGE:-true}" = "false" ] || BODY="${BODY}問題が無ければそのまま自動マージされます。"
               BODY="$BODY"$'\n\n'"指摘の内容: PR #${PR_NUMBER} のレビューコメント"
               BODY="$BODY"$'\n\n<!-- issue-deck-source:claude-review-fix -->'
               BODY="$BODY"$'\n'"<!-- issue-deck-review-fix:handoff sha=${HEAD_SHA} -->"
@@ -1739,7 +1741,10 @@ jobs:
           fi
           # 上で理由コメントを投稿しなかったとき(意味的判定の理由はレビュー自身が投稿済み)は、印だけを残す
           if [ -n "$HOLD_MARK" ]; then
-            gh issue comment "$ISSUE_NUMBER" --body "PR #${PR_NUMBER} の自動レビューの判定により確認待ちにしました。再レビューが「問題なし」になれば自動で外れ、自動マージへ進みます。"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n'"$HOLD_MARK" \
+            # 解除と自動マージのステップはenable-auto-mergeがtrueのときだけ動く
+            HOLD_NOTE="再レビューが「問題なし」になれば自動で外れ、自動マージへ進みます。"
+            [ "${ENABLE_AUTO_MERGE:-true}" != "false" ] || HOLD_NOTE="このリポジトリは自動マージしないため、確認待ちは自動では外れません。"
+            gh issue comment "$ISSUE_NUMBER" --body "PR #${PR_NUMBER} の自動レビューの判定により確認待ちにしました。${HOLD_NOTE}"$'\n\n<!-- issue-deck-source:claude-review-develop -->\n'"$HOLD_MARK" \
               || echo "::warning::保留の印を投稿できませんでした"
           fi
 
@@ -2072,6 +2077,18 @@ jobs:
             fi
           fi
 
+          # アプリは01.check-mergeを付け替えないため(#6405)、後から重なった質問・秘密値待ちなどは
+          # この印でしか分からない(#6643)
+          overlaps() {
+            gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+              --jq '.[] | select(.user.type == "Bot" and .created_at >= "'"$LABELED_AT"'") | select((.body // "") | contains("<!-- issue-deck-review-hold-overlap -->")) | .id'
+          }
+          OVERLAPS="$(overlaps)"
+          if [ -n "$OVERLAPS" ]; then
+            echo "別の理由の確認待ちが後から重なっているため、00.check-userを残します。"
+            exit 0
+          fi
+
           echo "レビューの保留で付けた00.check-userを、問題なしの判定を受けて外します。"
           LABEL_ARGS=(--remove-label "00.check-user")
           RESTORE_ARGS=(--add-label "00.check-user")
@@ -2083,7 +2100,7 @@ jobs:
 
           # 印を読んでから外すまでの間に、並行する別のPRの保留が印を残していることがある
           # (保留側は印を先に残してからラベルを付ける)。増えていれば確認待ちを戻す
-          if [ "$(review_hold_marks)" != "$ALL_MARKS" ]; then
+          if [ "$(review_hold_marks)" != "$ALL_MARKS" ] || [ -n "$(overlaps)" ]; then
             echo "外している間に別の保留が記録されたため、確認待ちを戻します。"
             NOW_LABELS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')"
             # 別の理由ラベルが付け直されていれば、それを維持する(理由ラベルは常に1枚)
@@ -2158,6 +2175,13 @@ jobs:
           # created_atは秒単位なので、同じ秒に記録された保留も「後の保留」として扱う(安全側に倒す)
           if [ -n "$HELD_AT" ] && ! [[ "$HELD_AT" < "$MARKED_AT" ]]; then
             echo "予約失敗の後に別の保留があるため、00.check-userを残します。"
+            exit 0
+          fi
+
+          OVERLAP="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+            --jq '.[] | select(.user.type == "Bot" and .created_at >= "'"$LABELED_AT"'") | select((.body // "") | contains("<!-- issue-deck-review-hold-overlap -->")) | .id')"
+          if [ -n "$OVERLAP" ]; then
+            echo "別の理由の確認待ちが後から重なっているため、00.check-userを残します。"
             exit 0
           fi
 

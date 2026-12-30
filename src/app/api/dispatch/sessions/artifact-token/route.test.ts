@@ -4,6 +4,14 @@ import { NextRequest } from "next/server";
 const save = vi.fn().mockResolvedValue({ id: "artifact-1" });
 vi.mock("@/lib/dispatch/session-artifacts", () => ({ saveSessionArtifact: (...args: unknown[]) => save(...args) }));
 
+const legacyUpsert = vi.fn();
+vi.mock("@/lib/db", () => ({
+  db: {
+    dispatchHostKey: { findUnique: async () => null },
+    dispatchLegacyKeyUsage: { upsert: (...args: unknown[]) => legacyUpsert(...args) },
+  },
+}));
+
 const { POST: issueToken } = await import("./route");
 const { POST: registerArtifact } = await import("../artifact/route");
 const { authorizeDispatch } = await import("@/lib/dispatch/dispatch-auth");
@@ -39,6 +47,14 @@ describe("成果物登録用の値の発行と利用", () => {
     // ほかの口（共通の鍵の照合）には通らない
     expect(await authorizeDispatch(`Bearer ${token}`)).toBe("unauthorized");
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("短期の値の登録は、共通の鍵の利用として記録しない（#6643）", async () => {
+    const issued = await issueToken(post("/api/dispatch/sessions/artifact-token", "dispatch-secret", artifact(3)));
+    const { token } = (await issued.json()) as { token: string };
+    legacyUpsert.mockClear();
+    await registerArtifact(post("/api/dispatch/sessions/artifact", token, { ...artifact(3), hostName: "token-host" }));
+    expect(legacyUpsert).not.toHaveBeenCalled();
   });
 
   it("偽の値は本文を読まずに拒否する", async () => {

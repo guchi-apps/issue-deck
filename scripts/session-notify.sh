@@ -502,6 +502,15 @@ dispatch_env_value() {
   )
 }
 
+# 報告に載せるホスト名。**鍵（`DISPATCH_SECRET`）と同じく`dispatch.env`を読む**——tmuxサーバーが
+# pollerの環境を引き継いでいないと`hostname -s`へ落ち、ホストの鍵では403になる（#6643）
+notify_host_name() {
+  local host_name
+  host_name="$(dispatch_env_value DISPATCH_HOST_NAME)"
+  [[ -n "$host_name" ]] || host_name="${DISPATCH_HOST_NAME:-$(hostname -s 2>/dev/null || echo unknown)}"
+  printf '%s' "$host_name"
+}
+
 # **HTMLの解釈はshellでやらない。** ファイルの読み出しもJSONの組み立てもpython側に寄せ、
 # ここは「送るかどうか」と送信だけを持つ。判定に外れた場合はpythonが何も出さず、静かに終わる。
 report_artifact_to_issue_deck() {
@@ -514,7 +523,7 @@ report_artifact_to_issue_deck() {
   payload="$(
     ARTIFACT_REPO_SLUG="$REPO_SLUG" \
       ARTIFACT_ISSUE_NUMBER="$ISSUE_NUMBER" \
-      ARTIFACT_HOST_NAME="${DISPATCH_HOST_NAME:-$(hostname -s 2>/dev/null || echo unknown)}" \
+      ARTIFACT_HOST_NAME="$(notify_host_name)" \
       python3 - <<'PY' 2>/dev/null || true
 import json
 import os
@@ -1025,7 +1034,8 @@ export NOTIFY_HOOK_PERMISSION_FINGERPRINT
 # `E2BIG`で起動できなくなる。python3へは`NOTIFY_HOOK_JSON_FILE`のパスだけを渡す
 export NOTIFY_ISSUE_NUMBER="$ISSUE_NUMBER"
 export NOTIFY_REPO_SLUG="$REPO_SLUG"
-export NOTIFY_HOST_NAME="${DISPATCH_HOST_NAME:-$(hostname -s 2>/dev/null || echo unknown)}"
+NOTIFY_HOST_NAME="$(notify_host_name)"
+export NOTIFY_HOST_NAME
 export NOTIFY_CLAUDE_SESSIONS_DIR="$HOME/.claude/sessions"
 
 # 計画コメントの先頭に残す前提コミット（#1342）。手でIssueへ投稿していたときと同じ形
