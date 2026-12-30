@@ -100,30 +100,40 @@ export function parseReviewQuestions(body: string, sha: string): ReviewQuestionS
 
 /**
  * ClaudeとCodexの質問をまとめる。**渡すのは信頼できる投稿者のコメントだけ**にする（呼び出し側で絞る）。
- * それぞれ最新の1件を使い、`id`が重なれば片方へ接頭辞を付ける。
+ * それぞれ最新の1件を使い、`id`が重なれば片方へ接頭辞を付ける。`askedAt`は採った質問の最も新しい投稿時刻。
  */
 export function collectReviewQuestions(
   comments: { body: string; created_at: string }[],
   sha: string,
-): ReviewQuestionSet | null {
+): (ReviewQuestionSet & { askedAt: string }) | null {
   // レビュー本体（判定の印を持つコメント）と、質問だけを投稿したコメント（自動修正が判断の要る点を
   // 出したもの）は別に持つ。質問だけのコメントが、元のレビューの判定を置き換えてはいけない
-  const reviews = new Map<string, string>();
-  const questionOnly = new Map<string, string>();
+  type Comment = { body: string; created_at: string };
+  const reviews = new Map<string, Comment>();
+  const questionOnly = new Map<string, Comment>();
+  const reviewedHead = new Set<string>();
   for (const comment of [...comments].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
     const agent = comment.body.includes("issue-deck-codex-review-verdict:") ? "codex" : "claude";
     if (comment.body.includes(`-review-verdict:`)) {
-      reviews.set(agent, comment.body);
+      reviews.set(agent, comment);
+      if (!comment.body.includes(`sha=${sha} -->`)) continue;
+      // このコミットの再レビューが来たら、それより前の質問だけのコメントは古い。自動修正の質問は
+      // どちらのレビューを受けたものか分からないので、再レビューならすべて捨てる
+      if (reviewedHead.has(agent)) questionOnly.clear();
+      else questionOnly.delete(agent);
+      reviewedHead.add(agent);
     } else if (comment.body.includes(REVIEW_QUESTIONS_MARKER)) {
-      questionOnly.set(agent, comment.body);
+      questionOnly.set(agent, comment);
     }
   }
   let hasOtherFindings = false;
+  let askedAt = "";
   const questions: ReviewQuestion[] = [];
   for (const agent of new Set([...reviews.keys(), ...questionOnly.keys()])) {
-    const review = reviews.get(agent);
+    const review = reviews.get(agent)?.body;
+    const extra = questionOnly.get(agent);
     const reviewSet = review ? parseReviewQuestions(review, sha) : null;
-    const extraSet = questionOnly.has(agent) ? parseReviewQuestions(questionOnly.get(agent) as string, sha) : null;
+    const extraSet = extra ? parseReviewQuestions(extra.body, sha) : null;
     if (review && !reviewSet) {
       // 質問に載らない懸念が、レビューに残っている
       if (
@@ -138,12 +148,14 @@ export function collectReviewQuestions(
     // 質問だけのコメントのほうが新しい確認事項。無ければレビュー本体の質問を使う
     const set = extraSet ?? reviewSet;
     if (!set) continue;
+    const postedAt = (extraSet ? extra : reviews.get(agent))?.created_at ?? "";
+    if (postedAt > askedAt) askedAt = postedAt;
     for (const question of set.questions) {
       const duplicated = questions.some((existing) => existing.id === question.id);
       questions.push(duplicated ? { ...question, id: `${agent}-${question.id}` } : question);
     }
   }
-  return questions.length > 0 ? { hasOtherFindings, questions } : null;
+  return questions.length > 0 ? { hasOtherFindings, questions, askedAt } : null;
 }
 
 export type ResolvedReviewAnswer = {

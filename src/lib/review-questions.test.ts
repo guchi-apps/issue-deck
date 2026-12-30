@@ -79,6 +79,22 @@ describe("collectReviewQuestions", () => {
     expect(set?.questions.map((entry) => entry.id)).toEqual(["q1"]);
     expect(set?.hasOtherFindings).toBe(true);
   });
+
+  it("同じHEADの再レビューより前の質問だけのコメントは使わない", () => {
+    const rereviewed = { ...question, question: "新しい記録は残しますか？" };
+    for (const marker of ["issue-deck-review-verdict", "issue-deck-codex-review-verdict"]) {
+      const set = collectReviewQuestions(
+        [
+          { body: `<!-- ${marker}:changes-requested sha=abc -->`, created_at: "1" },
+          { body: block({ questions: [question] }), created_at: "2" },
+          { body: review({ questions: [rereviewed] }, marker), created_at: "3" },
+        ],
+        "abc",
+      );
+      expect(set?.questions.map((entry) => entry.question)).toEqual([rereviewed.question]);
+      expect(set?.askedAt).toBe("3");
+    }
+  });
 });
 
 describe("回答の完了の印", () => {

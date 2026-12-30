@@ -1990,6 +1990,7 @@ jobs:
           # 未回答の確認事項の件数(#6636)。今のHEADのレビューが書いた質問ブロックを数える。
           # 回答が記録されていれば0。読み取れなければ0(画面の回答欄はPR詳細が別に読む)
           QUESTIONS=0
+          QUESTIONS_AT=""
           if [ "$OVERALL_REVIEW" = "changes-requested" ] || [ "$OVERALL_REVIEW" = "needs-check" ]; then
             QUESTIONS="$(set -o pipefail; gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
               | mark_writers | jq -r --arg open "<!-- issue-deck-review-questions sha=${HEAD_SHA}" '
@@ -1999,10 +2000,15 @@ jobs:
                         | (try fromjson catch {}) | .questions // [] | length)
                   | add // 0')" || QUESTIONS=0
             if [ -n "${ISSUE_NUMBER:-}" ] && [ "$QUESTIONS" != "0" ]; then
+              # 後から出た確認事項には前の回答を当てない(画面の判定と同じ)
+              QUESTIONS_AT="$(set -o pipefail; gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+                | mark_writers | jq -rs --arg open "<!-- issue-deck-review-questions sha=${HEAD_SHA}" '
+                  [.[][] | select(.user.type == "Bot" or .writer == true) | select((.body // "") | contains($open)) | .created_at]
+                  | max // ""')" || QUESTIONS_AT=""
               ANSWERED="$(set -o pipefail; gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
                 | mark_writers \
-                | jq -r --arg mark "<!-- issue-deck-review-answers pr=${PR_NUMBER} sha=${HEAD_SHA} -->" \
-                  '[.[] | select(.user.login == "issue-deck[bot]" or .writer == true) | select((.body // "") | contains($mark))] | length')" || ANSWERED=0
+                | jq -r --arg mark "<!-- issue-deck-review-answers pr=${PR_NUMBER} sha=${HEAD_SHA} -->" --arg since "$QUESTIONS_AT" \
+                  '[.[] | select(.user.login == "issue-deck[bot]" or .writer == true) | select(.created_at >= $since) | select((.body // "") | contains($mark))] | length')" || ANSWERED=0
               [ "$ANSWERED" = "0" ] || QUESTIONS=0
             fi
           fi
