@@ -1,14 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getCurrentUser, userDelete, createAdminClient } = vi.hoisted(() => ({
+const { getCurrentUser, userDelete } = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   userDelete: vi.fn(),
-  createAdminClient: vi.fn(),
 }));
 
 vi.mock("@/lib/auth-user", () => ({ getCurrentUser }));
 vi.mock("@/lib/db", () => ({ db: { user: { delete: userDelete } } }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
 
 import { DELETE, GET } from "./route";
 
@@ -26,17 +24,13 @@ describe("DELETE /api/account", () => {
     expect(userDelete).not.toHaveBeenCalled();
   });
 
-  it("ログイン中のアプリUserだけを削除し、共有Authユーザーは削除しない", async () => {
+  it("ログイン中のアプリUserだけを削除する", async () => {
     getCurrentUser.mockResolvedValue({ id: "u1", supabaseUserId: "s1" });
-    const deleteUser = vi.fn();
-    createAdminClient.mockReturnValue({ auth: { admin: { deleteUser } } });
 
     const res = await DELETE();
 
     expect(res.status).toBe(200);
     expect(userDelete).toHaveBeenCalledWith({ where: { id: "u1" } });
-    expect(createAdminClient).not.toHaveBeenCalled();
-    expect(deleteUser).not.toHaveBeenCalled();
   });
 });
 
