@@ -82,7 +82,11 @@ for index, part in enumerate(parts):
         continue
     if re.search(r"(?m)^      id-token:[ \t]*write", part):
         continue
-    parts[index], count = re.subn(r"(?m)^    permissions:[ \t]*\n", "    permissions:\n      id-token: write\n", part, count=1)
+    # `id-token: none`など別の値が既にあるときは、キーを重複させず置き換える
+    parts[index], count = re.subn(r"(?m)^      id-token:[^\n]*$", "      id-token: write", part, count=1)
+    if count == 1:
+        continue
+    parts[index], count = re.subn(r"(?m)^    permissions:[ \t]*\n","    permissions:\n      id-token: write\n", part, count=1)
     if count != 1:
         sys.exit("permissionsがありません")
 open(path, "w").write("".join(parts))

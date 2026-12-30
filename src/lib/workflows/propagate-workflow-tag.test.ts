@@ -106,6 +106,23 @@ describe("propagate-workflow-tag.sh の書き換え", () => {
     expect(readFileSync(join(dir, ".github/workflows/claude-ci-fix.yml"), "utf8")).not.toContain("id-token");
   });
 
+  it("id-token: none が既にあるcallerは、キーを重複させず write へ置き換える", () => {
+    const caller = `jobs:
+  labels:
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-issue-labels.yml@workflows/v11
+    permissions:
+      id-token: none
+      issues: write
+`;
+    const dir = setup({ "issue-labels.yml": caller, "claude-ci-fix.yml": DISPATCH });
+
+    rewrite(dir, "workflows/v12");
+
+    const body = readFileSync(join(dir, ".github/workflows/issue-labels.yml"), "utf8");
+    expect(body).toContain("      id-token: write\n      issues: write");
+    expect(body.match(/id-token/g)).toHaveLength(1);
+  });
+
   it("権限を足せないcallerは失敗させ、起動できないPRを作らない", () => {
     const dir = setup({
       "issue-labels.yml": `jobs:
