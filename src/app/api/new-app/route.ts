@@ -27,6 +27,7 @@ import { decideLaunchError, type NewAppLaunchFailure } from "@/lib/new-app/launc
 import { buildExistingLaunchIssueComment, withNewAppMarker } from "@/lib/new-app/launch-marker";
 import { parseNewAppSpec } from "@/lib/new-app/parse";
 import { buildScaffoldFiles, scaffoldCopies } from "@/lib/new-app/scaffold";
+import { sharedLoginRegistration } from "@/lib/new-app/shared-login";
 import { REVIEW_DEVELOP_CALLER_PATH } from "@/lib/new-app/scaffold-callers";
 import {
   MANUAL_STEP_LABEL,
@@ -60,11 +61,13 @@ import {
   NEW_APP_PARENT_REPOSITORY,
   NEW_APP_VPS_REPOSITORY,
   hostnameFor,
+  usesSharedLogin,
   validateNewAppSpec,
   type NewAppSpec,
 } from "@/lib/new-app/spec";
 import { isHostnameTaken } from "@/lib/new-app/vps-inventory";
 import { previewModeGuard } from "@/lib/preview-mode";
+import { registerSharedLoginApp } from "@/lib/status-hub/app-registration";
 
 /**
  * 新規アプリの立ち上げを実行する（#2188）。
@@ -244,6 +247,26 @@ async function launchNewApp(
     scaffold.autoMerge = await configureAutoMerge(token, spec, scaffold.paths, warnings);
   }
 
+  // StatusHubへオーナー専用で登録する（#6616）。**失敗しても止めない**——登録できるまで
+  // そのアプリは誰も入れない（非公開のまま）。再実行の手順はサブPCの手作業Issueへ足す
+  let sharedLoginFailed = false;
+  if (usesSharedLogin(spec)) {
+    const registration = await registerSharedLoginApp(sharedLoginRegistration(spec));
+    if (registration.ok) {
+      created.push({
+        kind: "shared-login",
+        title: "StatusHubへオーナー専用で登録する",
+        reference: spec.repositoryName,
+        url: "https://admin.gucchii.com/admin/access",
+      });
+    } else {
+      sharedLoginFailed = true;
+      warnings.push(
+        `StatusHubへ登録できませんでした（${registration.reason}）。このアプリは誰も入れない状態です。DeskMiniの手作業Issueから再実行してください。`,
+      );
+    }
+  }
+
   // GitHub Appのインストール対象への追加が要るかは、**Issueの本文を作る前に**決める（#2248）
   const installationScope = await resolveNewAppInstallationScope(userId);
 
@@ -256,6 +279,7 @@ async function launchNewApp(
     localPortBase: portBand.base,
     portBandPullRequest: null,
     githubAppNeedsRepositoryAdd: installationScope.needsRepositoryAdd,
+    sharedLoginFailed,
   };
 
   // 立ち上げが作ったIssueだと後から機械的に分かるよう、本文の先頭へ印を埋める（#2250）

@@ -117,7 +117,7 @@ Worker。保存はDurable ObjectsのSQLiteか、なし）だけを扱う。
 - 雛形の`deploy.yml`は公開URLの`/api/app-version`を照合するので、初期化Issueはこの応答の実装を必須にしている
 - 構想メモ（`guchi-apps/ideas`）からは配置先を読まない。相談では「Cloudflareで」と言えば反映する
 
-## 作られるもの（8件）
+## 作られるもの（8件。共通ログインのアプリは9件）
 
 | 作られるもの | 場所 | 自動化 |
 |---|---|---|
@@ -147,6 +147,32 @@ Worker。保存はDurable ObjectsのSQLiteか、なし）だけを扱う。
 
 ここで作られるものが、そのままアプリを終了させるときに片付ける対象になる。逆順の手順は
 [app-shutdown.md](app-shutdown.md)を参照する。
+
+## 共通ログインとStatusHubへの自動登録（#6616）
+
+**対象は、VPSのNext.js（DBの有無は問わない）＋Supabase Auth＋サブドメイン配置**
+（`usesSharedLogin`。[`lib/new-app/spec.ts`](../src/lib/new-app/spec.ts)）。仕様の正は
+`guchi-apps/status-hub`の`docs/sso-gateway.md`。FastAPI・パス配置・Cloudflareは従来どおりで、
+許可メールの投入も残る（パス配置の戻り先は登録APIが受け付けない）。
+
+| すること | 内容 |
+|---|---|
+| 登録 | リポジトリを作った直後に`POST /api/access/v1/registrations`を呼ぶ。戻り先は`https://<サブドメイン>.gucchii.com/auth/sso/callback`、権限は`member`、付与は作らないので使えるのはオーナーだけ |
+| 資格情報 | `ACCESS_REGISTRATION_TOKEN`（正は`op://apps/status-hub/access-registration-token`）。アプリ別トークンはStatusHubが共有トークン`<アプリID>_ACCESS_APP_TOKEN`へ書く |
+| 雛形 | [`templates/shared-login/`](../templates/shared-login)を`main`から配る（接続・判定・`src/proxy.ts`・ログイン画面） |
+| アプリの値 | `SHARED_TOKEN_API_SECRET`（サブPCの手作業Issueで同期）・`ISSUE_DECK_URL`（organizationの`APP_BASE_URL`） |
+| 手作業から外したもの | 許可メールの写し、Google・SupabaseのRedirect URL追加（このアプリはGoogleへ直接行かない） |
+
+- **登録に失敗しても立ち上げは止めない。** トークンが無い間は誰も入れない。サブPCの手作業Issueに
+  [`scripts/register-shared-login.sh`](../scripts/register-shared-login.sh)の手順が足される。
+  同じ内容なら何度実行してもよく、内容を変えると409になる
+- リポジトリ名がアプリIDになる。41文字以上・連続ハイフンは立ち上げの前に断る
+- 雛形の`src/proxy.ts`は公開パス以外（`/api/*`を含む）を許可された利用者にだけ返す
+- 雛形のコードは`templates/`にあり、issue-deckの型チェックの対象外（依存の`@supabase/*`が無い）。
+  直すときは、`@supabase/ssr`の入ったアプリへ写して型チェックする
+- **前提**: StatusHubの本番に登録API・共通ログインが反映され、`SUPABASE_SECRET_KEY`と
+  `ACCESS_REGISTRATION_TOKEN`が入っていること。2アプリの検証はSupabase Authを模擬したもので、
+  実際のGoogleでの確認は`guchi-apps/car-care#491`・`guchi-apps/kurashio#980`が持つ
 
 ## リリース検証の導入台帳への登録は、立ち上げが自動化しない（#6103）
 

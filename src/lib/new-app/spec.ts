@@ -308,6 +308,25 @@ export function devLoginBypassEnabled(
   return spec.auth !== "none" && spec.devLoginBypass;
 }
 
+/** StatusHubのアプリIDの形式（StatusHubの登録APIと同じ。連続・末尾のハイフンと41文字以上は不可） */
+const SHARED_LOGIN_APP_ID_PATTERN = /^(?=.{2,40}$)[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * 共通ログイン（StatusHubのSSO）で作るアプリか（#6616）。VPSのNext.js＋Supabase Authを
+ * サブドメインへ置く標準の構成だけが対象。Next.js以外は雛形の接続コードが無く、パス配置の
+ * 戻り先（`https://gucchii.com/…`）は登録APIが受け付けない。
+ */
+export function usesSharedLogin(
+  spec: Pick<NewAppSpec, "target" | "kind" | "auth" | "urlMode">,
+): boolean {
+  return (
+    spec.target === "vps" &&
+    (spec.kind === "next" || spec.kind === "next-db") &&
+    spec.auth === "supabase-google" &&
+    spec.urlMode === "subdomain"
+  );
+}
+
 /**
  * 体裁と運用が標準どおりか。畳んだパネルの「標準どおり」バッジの出し分けに使う。
  * **表示名は標準の判定に含めない**——アプリ名と同じかどうかは体裁の逸脱ではない。
@@ -370,7 +389,8 @@ export type NewAppSpecError =
   | "port_required"
   | "port_out_of_range"
   | "database_name_required"
-  | "theme_color_invalid";
+  | "theme_color_invalid"
+  | "shared_login_app_id_invalid";
 
 export const NEW_APP_SPEC_ERROR_MESSAGES: Record<NewAppSpecError, string> = {
   display_name_required: "アプリ名を入力してください。",
@@ -385,6 +405,8 @@ export const NEW_APP_SPEC_ERROR_MESSAGES: Record<NewAppSpecError, string> = {
   port_out_of_range: "本番ポートが種別ごとの割り当て範囲から外れています。",
   database_name_required: "データベース名を入力してください。",
   theme_color_invalid: "テーマカラーは `#rrggbb` の形式で入力してください。",
+  shared_login_app_id_invalid:
+    "共通ログインを使うアプリのリポジトリ名は、2〜40文字で、ハイフンを続けないでください。",
 };
 
 /**
@@ -422,6 +444,14 @@ export function validateNewAppSpec(spec: NewAppSpec): NewAppSpecError[] {
   }
 
   if (profile.usesDatabase && !spec.databaseName) errors.push("database_name_required");
+
+  if (
+    usesSharedLogin(spec) &&
+    spec.repositoryName &&
+    !SHARED_LOGIN_APP_ID_PATTERN.test(spec.repositoryName)
+  ) {
+    errors.push("shared_login_app_id_invalid");
+  }
 
   // テーマカラーは`manifest`へそのまま入るので、PWA対応するときだけ形式を見る
   if (spec.pwa && !isValidThemeColor(spec.themeColor)) errors.push("theme_color_invalid");

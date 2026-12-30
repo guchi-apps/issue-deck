@@ -4383,6 +4383,10 @@ pnpm test:unit   # vitestのみ
   初期化Issueも最初から無人実行で回せる。**雛形の正はissue-deck内**（`.github/templates/`は
   本番の配布物に入らず実行時に読めないため、TypeScriptのモジュールで持つ）。**issue-deck自身が
   実物を持つファイルは写しを作らず`main`からそのまま配る**（`update-env-file.sh`など）。
+- **共通ログインのアプリはStatusHubへオーナー専用で登録する**（#6616）。対象の判定は
+  `spec.ts`の`usesSharedLogin`、登録内容と配るファイルは`shared-login.ts`、APIの呼び出しは
+  `lib/status-hub/app-registration.ts`、アプリ側のコードは`templates/shared-login/`
+  （型チェックの対象外。[new-app-launch.md](new-app-launch.md)「共通ログインとStatusHubへの自動登録」）。
 - **ポートとホスト名は`guchi-apps/vps`の実物から決める。** READMEの2つの表（アプリ一覧・
   予約済みポート）と、vhostの`ServerName`／`ServerAlias`。**READMEの散文の「空きは〜」と
   vhostのファイル名は読まない**——どちらも実態とずれる（`wordpress.conf`の`ServerName`は
