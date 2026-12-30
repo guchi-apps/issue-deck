@@ -106,28 +106,38 @@ export function collectReviewQuestions(
   comments: { body: string; created_at: string }[],
   sha: string,
 ): ReviewQuestionSet | null {
-  const latest = new Map<string, string>();
+  // レビュー本体（判定の印を持つコメント）と、質問だけを投稿したコメント（自動修正が判断の要る点を
+  // 出したもの）は別に持つ。質問だけのコメントが、元のレビューの判定を置き換えてはいけない
+  const reviews = new Map<string, string>();
+  const questionOnly = new Map<string, string>();
   for (const comment of [...comments].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
     const agent = comment.body.includes("issue-deck-codex-review-verdict:") ? "codex" : "claude";
-    if (comment.body.includes(`-review-verdict:`) || comment.body.includes(REVIEW_QUESTIONS_MARKER)) {
-      latest.set(agent, comment.body);
+    if (comment.body.includes(`-review-verdict:`)) {
+      reviews.set(agent, comment.body);
+    } else if (comment.body.includes(REVIEW_QUESTIONS_MARKER)) {
+      questionOnly.set(agent, comment.body);
     }
   }
   let hasOtherFindings = false;
   const questions: ReviewQuestion[] = [];
-  for (const [agent, body] of latest) {
-    const set = parseReviewQuestions(body, sha);
-    if (!set) {
-      // もう一方のレビューが要修正・要確認なら、質問に載らない懸念が残っている
+  for (const agent of new Set([...reviews.keys(), ...questionOnly.keys()])) {
+    const review = reviews.get(agent);
+    const reviewSet = review ? parseReviewQuestions(review, sha) : null;
+    const extraSet = questionOnly.has(agent) ? parseReviewQuestions(questionOnly.get(agent) as string, sha) : null;
+    if (review && !reviewSet) {
+      // 質問に載らない懸念が、レビューに残っている
       if (
-        body.includes(`-review-verdict:changes-requested sha=${sha}`) ||
-        body.includes(`-review-verdict:needs-check sha=${sha}`)
+        review.includes(`-review-verdict:changes-requested sha=${sha}`) ||
+        review.includes(`-review-verdict:needs-check sha=${sha}`)
       ) {
         hasOtherFindings = true;
       }
-      continue;
     }
-    hasOtherFindings ||= set.hasOtherFindings;
+    if (reviewSet) hasOtherFindings ||= reviewSet.hasOtherFindings;
+    if (extraSet) hasOtherFindings ||= extraSet.hasOtherFindings;
+    // 質問だけのコメントのほうが新しい確認事項。無ければレビュー本体の質問を使う
+    const set = extraSet ?? reviewSet;
+    if (!set) continue;
     for (const question of set.questions) {
       const duplicated = questions.some((existing) => existing.id === question.id);
       questions.push(duplicated ? { ...question, id: `${agent}-${question.id}` } : question);

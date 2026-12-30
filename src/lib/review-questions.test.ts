@@ -67,6 +67,18 @@ describe("collectReviewQuestions", () => {
     );
     expect(check?.hasOtherFindings).toBe(true);
   });
+
+  it("質問だけのコメントは、元のレビューの要修正判定を置き換えない", () => {
+    const set = collectReviewQuestions(
+      [
+        { body: "指摘\n<!-- issue-deck-review-verdict:changes-requested sha=abc -->", created_at: "1" },
+        { body: block({ hasOtherFindings: false, questions: [question] }), created_at: "2" },
+      ],
+      "abc",
+    );
+    expect(set?.questions.map((entry) => entry.id)).toEqual(["q1"]);
+    expect(set?.hasOtherFindings).toBe(true);
+  });
 });
 
 describe("回答の完了の印", () => {

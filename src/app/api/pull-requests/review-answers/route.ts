@@ -106,18 +106,16 @@ async function handlePOST(request: NextRequest) {
     // 一覧の「回答待ち」はPR本文だけで決まる。新しいコミットが無い場合も消えるように、後続の処理が
     // 成功してから書き換える（途中で失敗したときは未回答のまま残し、同じ回答欄から再試行できる）
     const markAnswered = async () => {
-      // 完了の印を先に残す（無い回答は再試行できる）。PR本文は並行更新を上書きしないよう取り直す
+      // PR本文を先に書き換え、成功してから完了の印を残す。本文の更新に失敗したら例外のまま
+      // 502を返し、印が無いので同じ回答欄から再試行できる（本文は並行更新を上書きしないよう取り直す）
+      const latest = await fetchPullRequest(owner, repo, number, token);
+      const nextBody = markReviewQuestionsAnswered(latest.body ?? "");
+      if (nextBody !== null) {
+        await updatePullRequest(owner, repo, number, { title: latest.title, body: nextBody }, token);
+      }
       await createComment(owner, repo, issueNumber, token, {
         body: buildReviewAnswersDoneComment({ pullRequestNumber: number, headSha, posterMarker: posterMarker(user.githubLogin) }),
       });
-      try {
-        const latest = await fetchPullRequest(owner, repo, number, token);
-        const nextBody = markReviewQuestionsAnswered(latest.body ?? "");
-        if (nextBody === null) return;
-        await updatePullRequest(owner, repo, number, { title: latest.title, body: nextBody }, token);
-      } catch (error) {
-        console.error(`[review-answers] PR本文を書き換えられませんでした ${repositoryFullName}#${number}:`, error);
-      }
     };
 
     const needsChange = answersNeedChange(resolved) || set.hasOtherFindings;
