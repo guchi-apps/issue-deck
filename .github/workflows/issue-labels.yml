@@ -43,10 +43,12 @@ jobs:
     uses: ./.github/workflows/reusable-issue-labels.yml
     # 呼ばれる側の権限はcallerの付与範囲を超えられない。cleanup-on-closeジョブが
     # contents: write を要求するため、トップレベル相当の2つとあわせてここで付与する。
+    # id-tokenは実行ごとの短期の値（OIDC）の発行に要る（#6622）
     permissions:
       issues: write
       pull-requests: write
       contents: write
+      id-token: write
     # 進捗をissue-deckの報告APIへ送るための共有シークレット(#991 Phase 2)。
     # secrets: inherit ではなく個別に渡し、呼ばれる側へ渡る秘密を最小限に保つ。
     secrets:

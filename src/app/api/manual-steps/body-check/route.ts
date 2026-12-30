@@ -4,7 +4,7 @@ import {
   checkManualStepBody,
   renderManualStepBodyCheckComment,
 } from "@/lib/manual-step-body-check";
-import { authorizeProgressReport } from "@/lib/progress-report-auth";
+import { actionsAuthStatusCode, authorizeActionsCall } from "@/lib/actions-auth";
 
 /**
  * 手作業Issueの本文の書式検査（#2048）。
@@ -24,12 +24,9 @@ import { authorizeProgressReport } from "@/lib/progress-report-auth";
  * **状態を持たない。** 受け取った本文はその場で検査して捨てる（保存も記録もしない）。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeProgressReport(request.headers.get("authorization"));
-  if (auth === "not_configured") {
-    return NextResponse.json({ error: "not_configured" }, { status: 503 });
-  }
-  if (auth === "unauthorized") {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const auth = await authorizeActionsCall(request.headers.get("authorization"), "manual-step.body-check");
+  if (auth.status !== "ok") {
+    return NextResponse.json({ error: auth.status }, { status: actionsAuthStatusCode(auth.status) });
   }
 
   const payload = await request.json().catch(() => null);
@@ -46,6 +43,11 @@ export async function POST(request: NextRequest) {
     typeof payload?.repository === "string" && payload.repository.includes("/")
       ? payload.repository
       : undefined;
+
+  // リポジトリ名の無い呼び出しは本文を検査して返すだけなので、対象の照合は要らない
+  if (repositoryFullName && !auth.permits(repositoryFullName)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
 
   const findings = checkManualStepBody(body, { repositoryFullName });
   return NextResponse.json({

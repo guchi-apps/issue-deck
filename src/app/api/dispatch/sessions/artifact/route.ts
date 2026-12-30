@@ -58,8 +58,11 @@ export async function POST(request: NextRequest) {
   }
 
   const hostName = parseSessionHostName(payload?.hostName);
-  const foreign = await rejectForeignDispatchHost(authorization, hostName);
-  if (foreign) return foreign;
+  // 短期の値は対象のIssueを署名で照合済み。ホストの照合に通すと「共通の鍵の利用」に数えられる
+  if (!tokenTarget) {
+    const foreign = await rejectForeignDispatchHost(authorization, hostName);
+    if (foreign) return foreign;
+  }
 
   // 付随情報は**形が想定外ならnullへ倒す**（リクエスト自体は拒否しない）。見た目が出ることの
   // 方が価値が高く、見出しやURLが欠けても表示できる

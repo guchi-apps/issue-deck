@@ -244,6 +244,31 @@ describe("レビューの判定で付いた確認待ち", () => {
     expect(read().labels).toEqual([]);
   });
 
+  it("前の回の重なりの印は、次の保留の解除を妨げない", () => {
+    hold("changes-requested");
+    botComment("<!-- issue-deck-review-hold-overlap -->");
+    unlabelAll();
+    hold("changes-requested");
+    expect(lgtm()).toEqual([]);
+  });
+
+  it.each([
+    ["true", "自動で外れ"],
+    ["false", "自動では外れません"],
+  ])("enable-auto-merge: %s の保留コメントは実際の動きを伝える（#6643）", (enabled, text) => {
+    const state = read();
+    const user = { login: "claude[bot]", type: "Bot" };
+    state.issue.push({ user, body: "<!-- issue-deck-review-verdict:merge-blocked sha=abc -->", created_at: at(state) });
+    write(state);
+    hold("", {
+      REVIEW_RESULT: "success",
+      REVIEW_EXECUTED: "true",
+      CODEX_REVIEW_RESULT: "skipped",
+      ENABLE_AUTO_MERGE: enabled,
+    });
+    expect(read().issue.at(-1)?.body).toContain(text);
+  });
+
   it("理由ラベルが定義されていないリポジトリでも外す", () => {
     write({ ...read(), defined: ["00.check-user"] });
     hold("changes-requested");
@@ -348,6 +373,19 @@ describe("レビューの判定で付いた確認待ち", () => {
       codexFailed();
       botComment("セッションが停滞しています");
       expect(lgtm()).toEqual(["00.check-user", "01.check-blocked"]);
+    });
+
+    it("質問・秘密値待ちが後から重なった（理由ラベルは01.check-mergeのまま・#6643）", () => {
+      hold("changes-requested");
+      botComment("<!-- issue-deck-review-hold-overlap -->");
+      expect(lgtm()).toEqual(HELD);
+    });
+
+    it("外している間に質問が重なったら戻す", () => {
+      hold("changes-requested");
+      const user = { login: "issue-deck[bot]", type: "Bot" };
+      write({ ...read(), onRemove: { user, body: "<!-- issue-deck-review-hold-overlap -->" } });
+      expect(lgtm()).toEqual(HELD);
     });
 
     it("外している間に別のPRの保留が記録されたら戻す", () => {

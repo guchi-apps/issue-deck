@@ -8,6 +8,8 @@ import {
 } from "@/lib/github/approval-labels";
 import {
   addIssueLabels,
+  createComment,
+  fetchCommentsForIssue,
   fetchIssueLabelNames,
   fetchRepositoryLabelNames,
   removeIssueLabel,
@@ -50,11 +52,17 @@ export async function addCheckUserWithReason(
   reason: CheckUserReason,
   options?: { keepExistingReasons?: readonly CheckUserReason[] },
 ): Promise<string[] | null> {
-  const currentNames = await addIssueLabels(owner, repo, issueNumber, token, [CHECK_USER_LABEL]);
+  let currentNames = await addIssueLabels(owner, repo, issueNumber, token, [CHECK_USER_LABEL]);
 
   const keptReasons: CheckUserReason[] = [...(options?.keepExistingReasons ?? [])];
   if (reason !== "merge") keptReasons.push("merge");
   const keptLabels = keptReasons.map((kept) => CHECK_USER_REASON_LABELS[kept]);
+  if (reason !== "merge" && currentNames.includes(CHECK_USER_REASON_LABELS.merge)) {
+    await markReviewHoldOverlap(owner, repo, issueNumber, token);
+    // 印を残す前にレビューのワークフローが外し終えていることがあるので、付け直す。外されていた
+    // 場合は戻り値に`01.check-merge`が無く、下で今回の理由ラベルが付く
+    currentNames = await addIssueLabels(owner, repo, issueNumber, token, [CHECK_USER_LABEL]);
+  }
   // 既に付いている理由の方が具体的なら、そのままにする（#1905）
   if (keptLabels.some((label) => currentNames.includes(label))) return currentNames;
 
@@ -80,6 +88,39 @@ export async function addCheckUserWithReason(
     await removeIssueLabel(owner, repo, issueNumber, token, stale);
   }
   return currentNames;
+}
+
+/** `reusable-claude-review-develop.yml`が読む、「別の理由も重なった」という印 */
+const HOLD_OVERLAP_MARKER = "<!-- issue-deck-review-hold-overlap -->";
+
+/**
+ * `01.check-merge`の確認待ちに別の理由が重なったことを、Issueコメントに残す（#6643）。
+ *
+ * ラベルは付いたまま・理由も付け替えない（#6405）ので、残さないとレビューのワークフローから
+ * 見分けられず、再レビューの「問題なし」で質問・秘密値待ちごと外れる。
+ * 直近の保留より後に印があれば重ねない。失敗しても`00.check-user`の付与は成功として扱う。
+ */
+async function markReviewHoldOverlap(
+  owner: string,
+  repo: string,
+  issueNumber: number,
+  token: string,
+): Promise<void> {
+  try {
+    // 解除側はbotの印だけを読む。第三者が同じ印を書いても、記録を省かないように揃える
+    const bodies = (await fetchCommentsForIssue(owner, repo, issueNumber, token))
+      .filter((comment) => comment.user?.type === "Bot")
+      .map((comment) => comment.body ?? "");
+    const lastHold = bodies.findLastIndex((body) =>
+      /<!-- issue-deck-(review-hold|auto-merge-failed) pr=/.test(body),
+    );
+    if (bodies.slice(lastHold + 1).some((body) => body.includes(HOLD_OVERLAP_MARKER))) return;
+    await createComment(owner, repo, issueNumber, token, {
+      body: `この確認待ちには、マージの確認とは別の理由（質問・入力待ちなど）も重なりました。自動では外れません。\n\n<!-- issue-deck-agent:guide -->\n${HOLD_OVERLAP_MARKER}`,
+    });
+  } catch (error) {
+    console.error(`[dispatch] 保留が重なった印を残せませんでした（${owner}/${repo}#${issueNumber}）`, error);
+  }
 }
 
 /**
