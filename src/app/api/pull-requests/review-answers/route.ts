@@ -13,6 +13,7 @@ import { startPullRequestRepair } from "@/lib/github/pull-request-repair-service
 import { loadReviewQuestions } from "@/lib/github/pull-request-review-questions";
 import { needsReviewAttention, parsePullRequestReviewVerdict } from "@/lib/github/pull-request-review-verdict";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
+import { extractLinkedIssueNumber, requiresUserMerge } from "@/lib/pull-request-list";
 import { buildAckComment } from "@/lib/github/review-acknowledgement";
 import { resolveReviewVerdictFreshness } from "@/lib/github/review-verdict-freshness";
 import { previewModeGuard } from "@/lib/preview-mode";
@@ -32,7 +33,6 @@ export function POST(request: NextRequest) {
   return withGithubApiFeature("pull_request_review_answers", () => handlePOST(request));
 }
 
-const ISSUE_BRANCH_PATTERN = /^issue-(\d+)$/;
 const SESSION_NOTE = "レビューの確認事項への回答をこのIssueのコメントに記録しています。回答に従って直してください。";
 
 /**
@@ -74,7 +74,12 @@ async function handlePOST(request: NextRequest) {
   try {
     const token = await getInstallationToken(repository.installation.installationId);
     const pullRequest = await fetchPullRequest(owner, repo, number, token);
-    const issueNumber = Number(ISSUE_BRANCH_PATTERN.exec(pullRequest.head.ref)?.[1] ?? 0);
+    // 回答欄を出すPR詳細と同じ方法で対応Issueを決める
+    const issueNumber = extractLinkedIssueNumber({
+      headRef: pullRequest.head.ref,
+      title: pullRequest.title,
+      body: pullRequest.body,
+    });
     const verdict = parsePullRequestReviewVerdict(pullRequest.body);
     if (
       pullRequest.state !== "open" ||

@@ -954,12 +954,14 @@ jobs:
           set -euo pipefail
           eval "$MARK_WRITERS_SH"
           # 確認事項への利用者の回答(#6636)。LLMに生のコメントから拾わせず、issue-deckのApp botか
-          # 書き込み権限者の投稿だけを抜き出して渡す。取れなければ回答なしとして扱う
+          # 書き込み権限者の投稿だけを抜き出して渡す。取れなければ回答なしとして扱う。
+          # 同じコミットへ答え直した場合は、最後の1件だけを渡す
           REVIEW_ANSWERS=""
           if [ -n "$ISSUE_NUMBER" ]; then
             REVIEW_ANSWERS="$(set -o pipefail; gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
               | mark_writers \
-              | jq -r --arg pr "$PR_NUMBER" '.[] | select(.user.login == "issue-deck[bot]" or .writer == true) | select((.body // "") | contains("<!-- issue-deck-review-answers pr=" + $pr + " sha=")) | .body' \
+              | jq -r --arg pr "$PR_NUMBER" '[.[] | select(.user.login == "issue-deck[bot]" or .writer == true) | select((.body // "") | contains("<!-- issue-deck-review-answers pr=" + $pr + " sha="))]
+                  | group_by(.body | capture("issue-deck-review-answers pr=[0-9]+ sha=(?<sha>[^ ]+)").sha) | map(last) | sort_by(.created_at) | .[].body' \
               | sed -e '/__ISSUE_DECK_PROMPT_EOF__/d' -e '/<!--.*-->/d')" \
               || { echo "::warning::確認事項への回答を読めませんでした"; REVIEW_ANSWERS=""; }
           fi
