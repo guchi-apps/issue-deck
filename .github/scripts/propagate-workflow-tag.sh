@@ -12,7 +12,7 @@
 # `startup_failure`になる。判定はファイル名ではなく`uses:`の参照先で行う。
 #
 # `AUTO_MERGE=true`（既定）のときはIssueを作らず、PRを作ってマージまで進める（#1602）。
-# 書き換えるのは`@workflows/vN`と`prompts-ref`だけの機械的な置換で、配るタグ自体は
+# 書き換えるのは`@workflows/vN`と`prompts-ref`の置換と、callerへの`id-token: write`の追加（#6622）だけで、配るタグ自体は
 # issue-deck側で人の確認を通してから切っているため、ここに人の操作を挟んでも判断材料は
 # 増えない。**Issueを作らないのは、マージ後に人が閉じるだけのIssueが配布のたびに
 # リポジトリ数ぶん残るため。**
@@ -70,6 +70,28 @@ for FILE in .github/workflows/*.yml; do
     -e "s|@workflows/v[0-9]\+|@$TAG|g" \
     -e "s|prompts-ref: workflows/v[0-9]\+|prompts-ref: $TAG|g" \
     "$FILE"
+  # issue-labels・sync-secretsの呼び先は短期の値の発行に`id-token: write`を要求する（#6622）。
+  # callerが付与しないと起動に失敗するため、タグと同じコミットで足す
+  if grep -qE 'uses:.*/reusable-(issue-labels|sync-secrets)\.yml@' "$FILE"; then
+    python3 -I - "$FILE" <<'PY' || fail "id-token: write を追加できません: $FILE"
+import re, sys
+path = sys.argv[1]
+parts = re.split(r"(?m)^(?=  [A-Za-z0-9_-]+:[ \t]*$)", open(path).read())
+for index, part in enumerate(parts):
+    if not re.search(r"(?m)^    uses:.*/reusable-(issue-labels|sync-secrets)\.yml@", part):
+        continue
+    if re.search(r"(?m)^      id-token:[ \t]*write", part):
+        continue
+    # `id-token: none`など別の値が既にあるときは、キーを重複させず置き換える
+    parts[index], count = re.subn(r"(?m)^      id-token:[^\n]*$", "      id-token: write", part, count=1)
+    if count == 1:
+        continue
+    parts[index], count = re.subn(r"(?m)^    permissions:[ \t]*\n","    permissions:\n      id-token: write\n", part, count=1)
+    if count != 1:
+        sys.exit("permissionsがありません")
+open(path, "w").write("".join(parts))
+PY
+  fi
 done
 
 if [ -z "$(git status --porcelain)" ]; then
@@ -103,6 +125,7 @@ $CHANGED
 古いプロンプトが使われる。
 
 廃止した旧リリースcaller（\`release-develop-to-main.yml\`）がある場合は、削除する。
+\`issue-labels\`・\`sync-secrets\`のcallerには、短期の値の発行に要る \`id-token: write\` を足す。
 
 **GitHub Actions の変更のため、自動マージ不可カテゴリに該当する。**
 
@@ -150,9 +173,9 @@ if ! git push --quiet -u origin "$BRANCH"; then
 fi
 
 if [ -n "$ISSUE_NUMBER" ]; then
-  PR_BODY="$(printf '## 対応Issue\n\n#%s\n\n## 実装内容\n\n参照タグを **`%s`** へ上げた。**`uses:` と `prompts-ref` を同じ値にしてある。** 廃止した旧リリースcaller（`release-develop-to-main.yml`）があれば削除した。\n\n変更対象: %s\n変更前の参照: %s\n\n## 確認方法\n\nこのPRの Actions で `labels / wip-on-push` が成功すること。\n\n## 注意点\n\n**このPRは自動マージしない設定で作成された。** 内容を確認して手でマージする。\n\n---\n\n%s の画面から一括作成されたPRです。\n' "$ISSUE_NUMBER" "$TAG" "$CHANGED" "$BEFORE" "$SOURCE_REPO")"
+  PR_BODY="$(printf '## 対応Issue\n\n#%s\n\n## 実装内容\n\n参照タグを **`%s`** へ上げた。**`uses:` と `prompts-ref` を同じ値にしてある。** 廃止した旧リリースcaller（`release-develop-to-main.yml`）があれば削除した。`issue-labels`・`sync-secrets`のcallerには`id-token: write`を足した。\n\n変更対象: %s\n変更前の参照: %s\n\n## 確認方法\n\nこのPRの Actions で `labels / wip-on-push` が成功すること。\n\n## 注意点\n\n**このPRは自動マージしない設定で作成された。** 内容を確認して手でマージする。\n\n---\n\n%s の画面から一括作成されたPRです。\n' "$ISSUE_NUMBER" "$TAG" "$CHANGED" "$BEFORE" "$SOURCE_REPO")"
 else
-  PR_BODY="$(printf '## 実装内容\n\n参照タグを **`%s`** へ上げた。**`uses:` と `prompts-ref` を同じ値にしてある。** 廃止した旧リリースcaller（`release-develop-to-main.yml`）があれば削除した。\n\n変更対象: %s\n変更前の参照: %s\n\n## 確認方法\n\nこのPRの Actions が成功すること。\n\n## 注意点\n\n**このPRはCIの通過後に自動マージされる。** 変更は `@workflows/vN` と `prompts-ref` の\n置換と、廃止した旧リリースcallerの削除だけで、配るタグ自体は %s 側で確認済みのもの。\n\n---\n\n%s の画面から一括作成されたPRです（対応Issueは作成していない）。\n' "$TAG" "$CHANGED" "$BEFORE" "$SOURCE_REPO" "$SOURCE_REPO")"
+  PR_BODY="$(printf '## 実装内容\n\n参照タグを **`%s`** へ上げた。**`uses:` と `prompts-ref` を同じ値にしてある。** 廃止した旧リリースcaller（`release-develop-to-main.yml`）があれば削除した。\n\n変更対象: %s\n変更前の参照: %s\n\n## 確認方法\n\nこのPRの Actions が成功すること。\n\n## 注意点\n\n**このPRはCIの通過後に自動マージされる。** 変更は `@workflows/vN` と `prompts-ref` の\n置換と、廃止した旧リリースcallerの削除、callerへの`id-token: write`の追加だけで、配るタグ自体は %s 側で確認済みのもの。\n\n---\n\n%s の画面から一括作成されたPRです（対応Issueは作成していない）。\n' "$TAG" "$CHANGED" "$BEFORE" "$SOURCE_REPO" "$SOURCE_REPO")"
 fi
 
 PR_URL="$(gh pr create --repo "$REPO" --base "$DEFAULT_BRANCH" --head "$BRANCH" \

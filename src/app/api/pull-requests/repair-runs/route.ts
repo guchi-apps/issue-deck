@@ -6,7 +6,7 @@ import {
   isRepairRunStatus,
   recordPullRequestRepairRun,
 } from "@/lib/github/pull-request-repair-run";
-import { authorizeProgressReport } from "@/lib/progress-report-auth";
+import { actionsAuthStatusCode, authorizeActionsCall } from "@/lib/actions-auth";
 
 /**
  * PRの自動修復が始まった・終わったことを、修復ワークフローから受け取る（#2072）。
@@ -27,12 +27,9 @@ import { authorizeProgressReport } from "@/lib/progress-report-auth";
  * "status": "running", "runUrl": "https://..." }`
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeProgressReport(request.headers.get("authorization"));
-  if (auth === "not_configured") {
-    return NextResponse.json({ error: "not_configured" }, { status: 503 });
-  }
-  if (auth === "unauthorized") {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const auth = await authorizeActionsCall(request.headers.get("authorization"), "repair-run.report");
+  if (auth.status !== "ok") {
+    return NextResponse.json({ error: auth.status }, { status: actionsAuthStatusCode(auth.status) });
   }
 
   const payload = await request.json().catch(() => null);
@@ -53,6 +50,10 @@ export async function POST(request: NextRequest) {
     !isRepairRunStatus(payload?.status)
   ) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  if (!auth.permits(repositoryFullName)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
   await recordPullRequestRepairRun({

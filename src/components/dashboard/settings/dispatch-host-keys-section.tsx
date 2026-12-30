@@ -18,6 +18,7 @@ export function DispatchHostKeysSection() {
   const [issued, setIssued] = useState<{ host: string; key: string } | null>(null);
   const [confirm, setConfirm] = useState<{ host: string; action: "rotate" | "delete" } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [newHost, setNewHost] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -51,12 +52,24 @@ export function DispatchHostKeysSection() {
       if (!res.ok) throw new Error(`保存に失敗しました (${res.status})`);
       if (action !== "delete") setIssued({ host, key: ((await res.json()) as { key: string }).key });
       setConfirm(null);
+      setNewHost("");
       await load();
     } catch (err) {
       setError(clientErrorMessage(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  function issueForNewHost() {
+    const host = newHost.trim();
+    if (!host) return;
+    // 鍵があるホストは作り直しになるので、一覧の行で確認してから行う
+    if (data?.hosts.some((row) => row.host === host && row.hasKey)) {
+      setConfirm({ host, action: "rotate" });
+      return;
+    }
+    void run(host, "issue");
   }
 
   return (
@@ -126,6 +139,24 @@ export function DispatchHostKeysSection() {
               </li>
             ))}
           </ul>
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              issueForNewHost();
+            }}
+          >
+            <Input
+              value={newHost}
+              onChange={(event) => setNewHost(event.target.value)}
+              placeholder="一覧に無いホスト名"
+              aria-label="鍵を発行するホスト名"
+              className="min-w-0 flex-1"
+            />
+            <Button type="submit" variant="outline" size="sm" disabled={busy || !newHost.trim()}>
+              鍵を発行
+            </Button>
+          </form>
         </>
       )}
     </div>

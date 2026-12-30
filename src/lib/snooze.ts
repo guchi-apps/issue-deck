@@ -175,7 +175,7 @@ export function describeSnoozeResume(entries: readonly SnoozeEntry[], now: numbe
   const earliest = Math.min(...times);
   const label = describeSnoozeUntil(new Date(earliest).toISOString(), now).replace(/まで$/, "");
   const prefix = times.length < active.length ? "早いもので" : "最短で";
-  return `${prefix}${label}に戻ります`;
+  return `${prefix}${label}に戻る`;
 }
 
 /** 保留メニューの選択肢1つ。`until`がnullなら「手動で解除するまで」 */

@@ -140,6 +140,7 @@ jobs:
   labels:
     uses: guchi-apps/issue-deck/.github/workflows/reusable-issue-labels.yml@workflows/v9
     permissions:
+      id-token: write # 短期の値の発行に要る（docs/actions-auth.md）
       issues: write
       pull-requests: write
       contents: write
@@ -775,7 +776,7 @@ DBの`Repository.archived`はリポジトリの再同期などでしか更新さ
 
 **この自動マージはCLAUDE.mdの自動マージ不可カテゴリ（GitHub Actionsの変更）に対する唯一の
 例外で、対象はこの配布PRに限られる。** 差分が`@workflows/vN`と`prompts-ref`の置換と、廃止した旧リリース
-caller（`release-develop-to-main.yml`）の削除（#6551）だけの機械的なPRで、配るタグ自体はissue-deck側で確認を通してから切っているため、配布先で見ても
+caller（`release-develop-to-main.yml`）の削除（#6551）、`issue-labels`・`sync-secrets`のcallerへの`id-token: write`の追加（#6622）だけの機械的なPRで、配るタグ自体はissue-deck側で確認を通してから切っているため、配布先で見ても
 判断材料が増えない。
 
 #### 連続して押せないようにしてある（#1602）
@@ -1363,7 +1364,7 @@ GitHubへ移した。GitHub側のsecret/variableにはレート制限が無い�
 |---|---|
 | Secret（接続・認証） | `SSH_PRIVATE_KEY`・`HOST`・`USERNAME`・`SSH_PORT`・`TARGET_DIR` |
 | Secret（DB） | `DB_USER`・`DB_PASSWORD`・`DB_HOST`・`DB_PORT`・`DB_NAME`・`MIGRATE_DB_USER`・`MIGRATE_DB_PASSWORD` |
-| Secret（アプリ） | `SUPABASE_SERVICE_ROLE_KEY`・`SUPABASE_MANAGEMENT_API_TOKEN`・`APP_GITHUB_APP_PRIVATE_KEY_BASE64`・`APP_GITHUB_WEBHOOK_SECRET`・`APP_GITHUB_USER_TOKEN_ENCRYPTION_KEY`・`APP_GITHUB_OAUTH_CLIENT_ID`・`APP_GITHUB_OAUTH_CLIENT_SECRET`・`OPENAI_API_KEY`・`TYPESAFE_API_KEY`・`AIDE_SUMMARY_USER_LOGIN`・`DISPATCH_SECRET`・`IMAGE_UPLOAD_SECRET`・`VAPID_PUBLIC_KEY`・`VAPID_PRIVATE_KEY`・`VAPID_SUBJECT` |
+| Secret（アプリ） | `SUPABASE_MANAGEMENT_API_TOKEN`・`APP_GITHUB_APP_PRIVATE_KEY_BASE64`・`APP_GITHUB_WEBHOOK_SECRET`・`APP_GITHUB_USER_TOKEN_ENCRYPTION_KEY`・`APP_GITHUB_OAUTH_CLIENT_ID`・`APP_GITHUB_OAUTH_CLIENT_SECRET`・`OPENAI_API_KEY`・`TYPESAFE_API_KEY`・`AIDE_SUMMARY_USER_LOGIN`・`DISPATCH_SECRET`・`IMAGE_UPLOAD_SECRET`・`VAPID_PUBLIC_KEY`・`VAPID_PRIVATE_KEY`・`VAPID_SUBJECT` |
 | Variable（公開されても害が無い値） | `NEXT_PUBLIC_SUPABASE_URL`・`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`・`NEXT_PUBLIC_GITHUB_APP_SLUG`・`APP_GITHUB_APP_ID`・`PORT` |
 | organization secretを継承（repo側に作らない） | `CLAUDE_CODE_OAUTH_TOKEN`・`PROGRESS_REPORT_SECRET` |
 
@@ -1990,6 +1991,13 @@ privateの3件（#1011）と、#1047の起票後に作られた`aide`（#1379）
 `SHARED_TOKEN_WRITE_SECRET` はStatusHubとIssueDeckのみへ配る専用キー。
 1Passwordの`op://apps/issue-deck/shared-token-write-secret`を正とし、GitHub Secretへ同期する。
 SharedTokenのDB・読み取りAPIには登録しない。導入順序は[shared-token-api.md](shared-token-api.md)を参照。
+
+### StatusHubへのアプリ登録トークン（#6616）
+
+`ACCESS_REGISTRATION_TOKEN` は、新規アプリの立ち上げでissue-deckが共通ログインのアプリを
+StatusHubへ登録するための専用キー（issue-deck固有。他リポジトリへは配らない）。
+1Passwordの`op://apps/status-hub/access-registration-token`を正とし、GitHub Secretへ同期する。
+登録内容は[new-app-launch.md](new-app-launch.md)「共通ログインとStatusHubへの自動登録」を参照。
 
 
 ## 新規リポジトリのリリース検証登録

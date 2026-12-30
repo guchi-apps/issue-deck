@@ -213,6 +213,14 @@ describe("レビュー指摘の自動修正への渡し（#3363）", () => {
     expect(run({ labels: "00.check-user" }).handedOff).toBe(false);
   });
 
+  it("確認事項の質問ブロックがあれば、自動修正OKの印があっても渡さない（#6636）", () => {
+    const result = run({
+      prComments: `<!-- issue-deck-review-questions sha=${HEAD_SHA}\n{}\n-->\n<!-- issue-deck-review-verdict:changes-requested sha=${HEAD_SHA} -->\n${AUTOFIX}`,
+    });
+    expect(result.handedOff).toBe(false);
+    expect(result.labeled).toBe(true);
+  });
+
   it("claude-review-fix.ymlが置かれていないリポジトリでは人へ渡す", () => {
     const result = run({ callerExit: "1" });
     expect(result.handedOff).toBe(false);

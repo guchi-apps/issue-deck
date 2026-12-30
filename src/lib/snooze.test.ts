@@ -160,7 +160,7 @@ describe("describeSnoozeResume", () => {
         ],
         NOW,
       ),
-    ).toBe("最短で9月1日に戻ります");
+    ).toBe("最短で9月1日に戻る");
   });
 
   it("手動解除が混ざっているときは「早いもので」と書く（全部は戻らないため）", () => {
@@ -169,7 +169,7 @@ describe("describeSnoozeResume", () => {
         [entry({ number: 1, until: null }), entry({ number: 2, until: "2026-08-31T15:00:00.000Z" })],
         NOW,
       ),
-    ).toBe("早いもので9月1日に戻ります");
+    ).toBe("早いもので9月1日に戻る");
   });
 
   it("全部が手動解除待ちなら日付を出さない", () => {
@@ -187,7 +187,7 @@ describe("describeSnoozeResume", () => {
         ],
         NOW,
       ),
-    ).toBe("最短で9月1日に戻ります");
+    ).toBe("最短で9月1日に戻る");
   });
 });
 

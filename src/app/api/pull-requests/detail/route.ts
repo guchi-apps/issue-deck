@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import type { CheckUserReason } from "@/lib/github/approval-labels";
+import { loadReviewQuestions } from "@/lib/github/pull-request-review-questions";
 import { fetchPullRequestRollups, MERGE_JUDGEMENT_UNKNOWN, pullRequestRollupKey } from "@/lib/github/check-rollup";
 import type { IosPrecheckSummary } from "@/lib/github/ios-precheck";
 import { mapComment } from "@/lib/github/issue-mapper";
@@ -242,6 +243,25 @@ async function handleGET(request: NextRequest) {
       });
     }
 
+    // レビューの確認事項（#6636）。要修正・要確認のopenなPRでだけ読む。読めなければ回答欄を出さない
+    const reviewQuestions =
+      summary.state === "open" &&
+      !summary.merged &&
+      linkedIssueNumber !== null &&
+      summary.reviewVerdict &&
+      needsReviewAttention(summary.reviewVerdict.reviewKind)
+        ? await loadReviewQuestions({
+            repositoryFullName: `${owner}/${repo}`,
+            pullRequestNumber: number,
+            issueNumber: linkedIssueNumber,
+            headSha: pullRequest.head.sha,
+            token,
+          }).catch((error: unknown) => {
+            console.error(`[GET /api/pull-requests/detail] review-questions ${owner}/${repo}#${number}:`, error);
+            return null;
+          })
+        : null;
+
     // 現在のレビュー判定への「確認済み・対応済み」の記録（#5159）。PRのコメントから読むので、
     // 紐づくIssueが無いPRでも出せる。信頼するのはApp botの投稿だけ（`currentAcknowledgement`）
     const ackSha = summary.reviewVerdict?.reviewedSha ?? null;
@@ -282,6 +302,7 @@ async function handleGET(request: NextRequest) {
       fetchedAt: new Date().toISOString(),
       userMergeReasons,
       reviewResponse,
+      reviewQuestions,
       reviewAcknowledgement,
       stopCause,
     };

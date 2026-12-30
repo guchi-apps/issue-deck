@@ -72,6 +72,7 @@ else if (command === "issue edit") {
   else if (path.endsWith("/issues/10/events")) out(state.events);
   else if (path.includes("/issues/10/comments")) out(state.issue);
   else if (/\\/issues\\/\\d+\\/comments/.test(path)) out(state.pr);
+  else if (path.endsWith("/contents/.github/workflows/claude-review-fix.yml")) out({});
   else process.exit(1);
 }
 `;
@@ -243,11 +244,66 @@ describe("レビューの判定で付いた確認待ち", () => {
     expect(read().labels).toEqual([]);
   });
 
+  it("前の回の重なりの印は、次の保留の解除を妨げない", () => {
+    hold("changes-requested");
+    botComment("<!-- issue-deck-review-hold-overlap -->");
+    unlabelAll();
+    hold("changes-requested");
+    expect(lgtm()).toEqual([]);
+  });
+
+  it.each([
+    ["true", "自動で外れ"],
+    ["false", "自動では外れません"],
+  ])("enable-auto-merge: %s の保留コメントは実際の動きを伝える（#6643）", (enabled, text) => {
+    const state = read();
+    const user = { login: "claude[bot]", type: "Bot" };
+    state.issue.push({ user, body: "<!-- issue-deck-review-verdict:merge-blocked sha=abc -->", created_at: at(state) });
+    write(state);
+    hold("", {
+      REVIEW_RESULT: "success",
+      REVIEW_EXECUTED: "true",
+      CODEX_REVIEW_RESULT: "skipped",
+      ENABLE_AUTO_MERGE: enabled,
+    });
+    expect(read().issue.at(-1)?.body).toContain(text);
+  });
+
   it("理由ラベルが定義されていないリポジトリでも外す", () => {
     write({ ...read(), defined: ["00.check-user"] });
     hold("changes-requested");
     expect(read().labels).toEqual(["00.check-user"]);
     expect(lgtm()).toEqual([]);
+  });
+
+  describe("次の自動修正へ渡すとき（#6636）", () => {
+    const fixable = () => {
+      const state = read();
+      state.pr.push({
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: "<!-- issue-deck-review-verdict:changes-requested sha=abc -->\n<!-- issue-deck-review-autofix:ok sha=abc -->",
+        created_at: at(state),
+      });
+      write(state);
+    };
+    const handoff = () => hold("changes-requested", { REVIEW_AUTO_FIX: "true" });
+
+    it("前のコミットのレビュー保留で付けた確認待ちは外して渡す", () => {
+      hold("changes-requested");
+      expect(read().labels).toEqual(HELD);
+      fixable();
+      handoff();
+      expect(read().labels).toEqual([]);
+      expect(read().issue.at(-1)?.body).toContain("issue-deck-review-fix:handoff sha=abc");
+    });
+
+    it("人が付けた確認待ちは残して渡さない", () => {
+      label("00.check-user", "someone");
+      fixable();
+      handoff();
+      expect(read().labels).toContain("00.check-user");
+      expect(read().issue.map((comment) => comment.body).join()).not.toContain("review-fix:handoff");
+    });
   });
 
   describe("外さない", () => {
@@ -317,6 +373,19 @@ describe("レビューの判定で付いた確認待ち", () => {
       codexFailed();
       botComment("セッションが停滞しています");
       expect(lgtm()).toEqual(["00.check-user", "01.check-blocked"]);
+    });
+
+    it("質問・秘密値待ちが後から重なった（理由ラベルは01.check-mergeのまま・#6643）", () => {
+      hold("changes-requested");
+      botComment("<!-- issue-deck-review-hold-overlap -->");
+      expect(lgtm()).toEqual(HELD);
+    });
+
+    it("外している間に質問が重なったら戻す", () => {
+      hold("changes-requested");
+      const user = { login: "issue-deck[bot]", type: "Bot" };
+      write({ ...read(), onRemove: { user, body: "<!-- issue-deck-review-hold-overlap -->" } });
+      expect(lgtm()).toEqual(HELD);
     });
 
     it("外している間に別のPRの保留が記録されたら戻す", () => {

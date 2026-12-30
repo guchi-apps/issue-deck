@@ -728,6 +728,7 @@ export function PullRequestDetail({
             <PullRequestReviewResponse
               key={pullRequest.id}
               action={reviewAction}
+              questions={currentDetail?.reviewQuestions ?? null}
               pullRequest={pullRequest}
               reviewUrl={review?.htmlUrl ?? pullRequest.mergeJudgement.aiReview.runUrl ?? pullRequest.htmlUrl}
               onRefresh={onRefresh}

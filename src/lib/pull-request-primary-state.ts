@@ -225,6 +225,13 @@ export function derivePrimaryState(pullRequest: PullRequestSummary): PrimaryStat
   const staleReview = staleReviewState(pullRequest);
   if (staleReview) return staleReview;
   const review = currentReviewKind(pullRequest);
+  // 確認事項（#6636）は、答えるまで自動修正も進まないので修復ボタンを出さない
+  const openQuestions = pullRequest.reviewVerdict?.openQuestions ?? 0;
+  if ((review === "changes-requested" || review === "needs-check") && openQuestions > 0) {
+    return state("review-findings", "回答待ち", "warn", `確認が${openQuestions}件あります。指摘タブで選択肢から答えると、指摘を直せます`, {
+      needsAction: true,
+    });
+  }
   if (review === "changes-requested") {
     return state("review-findings", "レビュー指摘", "bad", "自動レビューが要修正と判定しています。指摘を同じPRで直してから進めます", {
       needsAction: true,

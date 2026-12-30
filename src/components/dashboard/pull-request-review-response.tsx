@@ -8,6 +8,7 @@ import { GithubReferenceLink } from "@/components/dashboard/github-reference-lin
 import { PullRequestMergeButton } from "@/components/dashboard/pull-request-merge-button";
 import { PullRequestRepairButtons } from "@/components/dashboard/pull-request-repair-buttons";
 import { PullRequestReviewRerunButton } from "@/components/dashboard/pull-request-review-rerun-button";
+import { ReviewQuestionForm } from "@/components/dashboard/review-question-form";
 import { ReviewFixSessionButton } from "@/components/dashboard/review-fix-session-button";
 import { Button } from "@/components/ui/button";
 import { describeReviewFixSessionRoute } from "@/lib/dispatch/review-fix-session";
@@ -21,7 +22,7 @@ import {
 import { canMergeFromDeck } from "@/lib/pull-request-list";
 import type { ReviewAction } from "@/lib/pull-request-review-action";
 import { cn } from "@/lib/utils";
-import type { PullRequestSummary } from "@/types/pull-request";
+import type { PullRequestDetail, PullRequestSummary } from "@/types/pull-request";
 
 /** 対応パネルの位置。上部の「指摘に対応する」から指摘タブのここへ移動する */
 export const REVIEW_RESPONSE_ANCHOR_ID = "pull-request-review-response";
@@ -41,6 +42,7 @@ export const REVIEW_RESPONSE_ANCHOR_ID = "pull-request-review-response";
  */
 export function PullRequestReviewResponse({
   action,
+  questions = null,
   pullRequest,
   reviewUrl,
   onRefresh,
@@ -51,6 +53,8 @@ export function PullRequestReviewResponse({
   className,
 }: {
   action: ReviewAction;
+  /** 選択肢で答える確認事項（#6636） */
+  questions?: PullRequestDetail["reviewQuestions"];
   pullRequest: PullRequestSummary;
   /** レビュー本文を読めないときの「GitHubで読む」の行き先 */
   reviewUrl: string | null;
@@ -198,6 +202,8 @@ export function PullRequestReviewResponse({
   }
 
   const needsCheck = action.verdict === "needs-check";
+  // 確認事項があるうちは、答える前に直し始めないよう回答欄を自動修正の代わりに出す（#6636）
+  const openQuestions = questions && !questions.answered ? questions : null;
 
   // 要確認は「人の確認が要る」の意味で、不具合の指摘ではない（#5158）。要修正と同じ琥珀色の枠・
   // 「対応を選んでください」で出すと失敗に見えるため、色と文言を分け、マージ確認を先に並べる
@@ -273,6 +279,22 @@ export function PullRequestReviewResponse({
         </div>
       )}
 
+      {openQuestions && (
+        <ReviewQuestionForm
+          key={pullRequest.headSha}
+          questions={openQuestions}
+          pullRequest={pullRequest}
+          onAnswered={onRefresh}
+          // 自動修正もセッションへの依頼も使えないと分かっているPRでは、答える前に伝える（#6646）。
+          // セッションの状態を読めなかっただけの場合は、送れることがあるので出さない
+          fixUnavailableReason={
+            !action.autoRepair && !action.request.available && action.request.alternative === "draft-fix-issue"
+              ? action.request.reason
+              : null
+          }
+        />
+      )}
+
       {!action.bodyAvailable && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span className="min-w-0 flex-1 basis-56">
@@ -298,7 +320,7 @@ export function PullRequestReviewResponse({
 
       {(needsCheck || action.noChange) && mergeOption}
 
-      {action.verdict === "changes-requested" && (
+      {action.verdict === "changes-requested" && !openQuestions && (
         <Option title="指摘を自動で直す（PRを自動修正）">
           <p className="text-xs text-muted-foreground">
             同じPRを直し、CI・再レビューまで進めます（最大3回）。

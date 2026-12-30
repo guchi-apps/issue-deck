@@ -1439,6 +1439,7 @@ export function POST(request: NextRequest) {
   出る**（メモリ側だけで完結するため）ので、再起動して消えることでしか気付けない。
   `lib/db.ts`のPrismaClientと同じ形で1つに寄せる（`AsyncLocalStorage`も同じ理由で共有する。
   同じ作りのAI API消費量`lib/claude/api-usage.ts`も同様）。開発時のHMRで実体が増えるのも防げる。
+- `lib/actions-auth.ts`・`lib/actions-oidc.ts` … GitHub Actionsから呼ばれる受け口の認証・認可。短期の値（OIDC）と固定の値の両方を受ける（#6622。[actions-auth.md](actions-auth.md)）
 - **Projectへの書き込み経路は`POST /api/progress`の1本だけ。** ワークフローもローカル実行も
   Projectを直接更新せず、このAPIへ`ProgressStatusKey`を報告する
   （[`lib/github/report-progress.ts`](../src/lib/github/report-progress.ts)）。Projects v2の
@@ -1664,8 +1665,9 @@ export function POST(request: NextRequest) {
     開ける**（下記）ので、消えたまま辿れなくなることはない。判定の差し替えは
     `computeNavCountsForFilters`（[`lib/issue-stats.ts`](../src/lib/issue-stats.ts)）1か所で行い、
     一覧・ベル・トースト・Push通知は同じ`lib/snooze.ts`の関数を通る。
-    - **行の時計ボタン（`SnoozeMenu`）もどのビューにも出す。** 伏せたい対象は要対応の一覧に
-      居るとは限らず、目に入ったその場で下げられないと「気になったら下げる」使い方にならない。
+    - **一覧の行には保留の操作を置かない**（#6652）。行の高さを詰めるため時計ボタンを外し、
+      保留はIssue詳細の「⋯」メニュー「いまは実施しない」から設定する（解除は一覧の上の
+      「表示」か詳細の帯）。#2456では行にも出していた。
     - **効かせるかどうかの判定は`isSnoozeEnabledForList`（`lib/snooze.ts`）に1つだけ置く。**
       #2398では同じ`view === "check-user" || view === "manual-step"`が
       [`issue-list.tsx`](../src/components/dashboard/issue-list.tsx)・
@@ -4382,6 +4384,10 @@ pnpm test:unit   # vitestのみ
   初期化Issueも最初から無人実行で回せる。**雛形の正はissue-deck内**（`.github/templates/`は
   本番の配布物に入らず実行時に読めないため、TypeScriptのモジュールで持つ）。**issue-deck自身が
   実物を持つファイルは写しを作らず`main`からそのまま配る**（`update-env-file.sh`など）。
+- **共通ログインのアプリはStatusHubへオーナー専用で登録する**（#6616）。対象の判定は
+  `spec.ts`の`usesSharedLogin`、登録内容と配るファイルは`shared-login.ts`、APIの呼び出しは
+  `lib/status-hub/app-registration.ts`、アプリ側のコードは`templates/shared-login/`
+  （型チェックの対象外。[new-app-launch.md](new-app-launch.md)「共通ログインとStatusHubへの自動登録」）。
 - **ポートとホスト名は`guchi-apps/vps`の実物から決める。** READMEの2つの表（アプリ一覧・
   予約済みポート）と、vhostの`ServerName`／`ServerAlias`。**READMEの散文の「空きは〜」と
   vhostのファイル名は読まない**——どちらも実態とずれる（`wordpress.conf`の`ServerName`は

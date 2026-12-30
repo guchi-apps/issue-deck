@@ -36,6 +36,11 @@ import {
   NEW_LOCAL_PORT_BAND_WIDTH,
 } from "@/lib/new-app/local-port-bands";
 import {
+  SHARED_LOGIN_FILES,
+  accessAppTokenName,
+  sharedLoginRegistration,
+} from "@/lib/new-app/shared-login";
+import {
   NEW_APP_AUTH_LABELS,
   NEW_APP_ORG,
   NEW_APP_PARENT_REPOSITORY,
@@ -48,6 +53,7 @@ import {
   publicUrlFor,
   vpsAppListLocation,
   type NewAppSpec,
+  usesSharedLogin,
 } from "@/lib/new-app/spec";
 
 /** 手作業Issueに付けるラベル（`00.check-user`は付けない）。 */
@@ -60,6 +66,7 @@ export const MANUAL_STEP_LABEL = "71.manual-step";
  * （`scripts/run-manual-step.sh`）、新しいリポジトリのチェックアウトはまだ無いことがある。
  */
 const PROVISION_SCRIPT = "$HOME/apps/issue-deck/scripts/provision-app-secrets.sh";
+const REGISTER_SCRIPT = "$HOME/apps/issue-deck/scripts/register-shared-login.sh";
 
 /** 実機の配置先。`/apps/<name>`ではない（#2246。同じ立ち上げの中で2つのパスが混在していた）。 */
 function serverAppDir(spec: Pick<NewAppSpec, "repositoryName">): string {
@@ -117,7 +124,8 @@ function provisionCommand(spec: NewAppSpec, options: { check?: boolean } = {}): 
   const args = [`--repo ${repositoryFullName(spec)}`];
   if (spec.databaseName) args.push(`--db-name ${spec.databaseName}`);
   // 許可メールは既存アプリの値をコピーする（コピー元はスクリプト側に持たせている）
-  if (spec.auth !== "none") args.push("--copy-allowed-emails");
+  // 共通ログインのアプリは、許可する人をStatusHubが持つので写さない（#6616）
+  if (spec.auth !== "none" && !usesSharedLogin(spec)) args.push("--copy-allowed-emails");
   // 確認用は同じ引数に`--check`を足すだけにする（#2256）。投入と確認で対象のフィールドが
   // ずれると、「入っていない値を確かめていない」という一番まずい形になる
   if (options.check) args.push("--check");
@@ -137,6 +145,7 @@ export type NewAppAutomation =
 
 export type NewAppArtifactKind =
   | "repository"
+  | "shared-login"
   | "port-band"
   | "parent-issue"
   | "init-issue"
@@ -196,6 +205,18 @@ export function buildNewAppPlan(
       target: null,
       description: `リポジトリを${spec.visibility === "private" ? "private" : "public"}で作り、既定ブランチを develop にしてラベル一式を写す。${cloudflare ? "wrangler.jsonc・CI・デプロイ・PRプレビューの" : "CI・デプロイ・無人実行の"}雛形一式もこの時点でコミットする`,
     },
+    ...(usesSharedLogin(spec)
+      ? [
+          {
+            kind: "shared-login" as const,
+            automation: "auto" as const,
+            title: "StatusHubへオーナー専用で登録する",
+            target: "StatusHub",
+            description:
+              "戻り先とアプリ別トークンをまとめて用意する。使えるのはオーナーだけで、ほかの人は管理画面で付与するまで拒否される。失敗しても誰も入れないまま残り、手作業Issueから再実行できる",
+          },
+        ]
+      : []),
     {
       kind: "port-band",
       automation: "auto",
@@ -394,6 +415,8 @@ export type NewAppIssueRefs = {
    * 既定は不要（`repository_selection=all`）。
    */
   githubAppNeedsRepositoryAdd?: boolean;
+  /** StatusHubへの登録に失敗した（#6616）。サブPCの手作業Issueに再実行の手順を足す */
+  sharedLoginFailed?: boolean;
 };
 
 export function buildParentIssueTitle(spec: NewAppSpec): string {
@@ -691,6 +714,16 @@ ${scaffold.workflowTag ? `共有ワークフローの参照タグは \`${scaffol
 
   // Supabaseプロジェクトは他アプリと共有するため、signOut()の既定（global）を使うと
   // そのユーザーが利用中の全アプリ・全端末のrefresh tokenまで失効する。
+  const sharedLoginScaffolded = SHARED_LOGIN_FILES.every((path) => has(path));
+  const sharedLoginTasks = !usesSharedLogin(spec)
+    ? ""
+    : `\n- [ ] \`${profile.packageManager} add @supabase/ssr @supabase/supabase-js\` を実行する（雛形の共通ログインが使う）
+- [ ] ログインは共通ログイン（StatusHub）を使う。${
+        sharedLoginScaffolded
+          ? "接続と利用許可の判定は雛形にあるので**作り直さない**。"
+          : `**雛形に揃っていないので、issue-deckの \`templates/shared-login/\` から取り込む（これが済むまで本番へ出さない。認証の無いアプリが公開される）。** 置き換える値は、アプリID \`${spec.repositoryName}\`・トークン名 \`${accessAppTokenName(spec.repositoryName)}\`。`
+      }このアプリでGoogle OAuthを直接呼ばない（Google・SupabaseのRedirect URLへの追加は要らない）。許可メールの環境変数も持たない
+- [ ] \`src/proxy.ts\` は公開パス以外を許可された利用者にだけ返す（\`/api/*\` も）。画面にログアウトのボタン（\`/auth/signout\` へのPOST）を置く。開発用ログインを足すときは開発環境でだけ通す`;
   const authTasks =
     spec.auth === "supabase-google"
       ? `\n- [ ] Supabase Authの通常ログアウトと、許可外ユーザーなどのセッション破棄は \`signOut({ scope: "local" })\` を使う。引数なしの \`signOut()\` は共有Supabaseプロジェクト上の他アプリ・他端末までログアウトさせるため使わない`
@@ -837,7 +870,7 @@ ${prerequisites}
 ${alreadyThere}
 ## やること
 
-- [ ] アプリの雛形を作る（${profile.label}）${cloudflareTasks}${nextConfigTask}${authTasks}
+- [ ] アプリの雛形を作る（${profile.label}）${cloudflareTasks}${nextConfigTask}${authTasks}${sharedLoginTasks}
 - [ ] バージョン管理を \`${spec.kind === "fastapi" || spec.kind === "static" ? "version.json" : "package.json"}\` の \`version\` に載せる${packageManagerTask}${buildApprovalTask}
 - [ ] ${cloudflare ? "\`.dev.vars.example\`（ローカル開発の記入例）を作る" : `\`.env.local.example\`（ローカル開発の記入例）を作る${has(".env.example") ? "" : "。あわせて \`.env.example\`（変数名のみ）も作る"}`}${ciTasks}${secretTasks}
 - [ ] \`main\` のBranch protectionを設定する${has("deploy/ecosystem.config.js") || spec.port === null ? "" : `\n- [ ] \`deploy/ecosystem.config.js\` を作る（ポート \`${spec.port}\`）`}${dbTasks}${pwaTasks}${appearance}
@@ -907,6 +940,10 @@ export function buildDeployCheckIssueBody(spec: NewAppSpec, refs: NewAppIssueRef
   const dbCheck = spec.databaseName
     ? `\n- [ ] VPSに \`${spec.databaseName}\` のデータベースがあり、\`DATABASE_URL\` で接続できる`
     : "";
+  const sharedLoginCheck = usesSharedLogin(spec)
+    ? `\n- [ ] StatusHubの管理画面（\`/admin/access\`）に \`${spec.repositoryName}\` があり、戻り先が \`${url}auth/sso/callback\`・トークンが発行済み（共有トークン \`${accessAppTokenName(spec.repositoryName)}\`）。無ければ \`scripts/register-shared-login.sh\`（issue-deck）で登録する
+- [ ] 公開後、オーナーは操作なしか1回のGoogleログインで画面が開き、付与の無いアカウントは拒否される`
+    : "";
   const processCheck =
     spec.port === null
       ? ""
@@ -945,7 +982,7 @@ SSHも同じ理由で、無人実行からは確かめられません。
 - [ ] \`gh secret list --repo ${repo}\` に必要なsecretが並ぶ
 - [ ] \`ci.yml\` が1回以上成功し、\`main\` のBranch protectionが設定済み
 - [ ] \`dig +short ${host} A\` がVPSのIPを返す
-- [ ] VPSに \`/apps/${spec.repositoryName}/\` があり、\`${host}\` のVirtualHostが実機へ反映済み${dbCheck}${processCheck}
+- [ ] VPSに \`/apps/${spec.repositoryName}/\` があり、\`${host}\` のVirtualHostが実機へ反映済み${dbCheck}${processCheck}${sharedLoginCheck}
 - [ ] \`${NEW_APP_PARENT_REPOSITORY}\` のリリース検証の導入台帳（\`src/lib/release-verification-config.ts\`）に \`${repo}\` があり、本番へ反映済み。無いと初回の公開の統合検証が「未導入」で失敗する（${NEW_APP_PARENT_REPOSITORY}#6103）。無ければ、このリポジトリの \`ci.yml\` の検証コマンドを添えて \`${NEW_APP_PARENT_REPOSITORY}\` へ登録のIssueを起票する
 
 ${firstDeploySteps(repo)}
@@ -1250,6 +1287,15 @@ function portBandPrerequisite(refs: NewAppIssueRefs): string {
   return `${pr} がdevelopへマージされ、issue-deckの画面のホスト一覧で「更新して再起動」を押してDeskMiniのチェックアウトを更新済みであること`;
 }
 
+/** StatusHubへの登録を再実行するコマンド。画面が送ったのと同じ内容を渡す（違うと409になる） */
+function registerSharedLoginCommand(spec: NewAppSpec): string {
+  const { id, name, redirectUris } = sharedLoginRegistration(spec);
+  const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
+  return [REGISTER_SCRIPT, `--id ${id}`, `--name ${quote(name)}`, `--redirect-uri ${redirectUris[0]}`].join(
+    " \\\n    ",
+  );
+}
+
 export function buildSubpcManualIssueTitle(spec: NewAppSpec): string {
   return `[手作業] DeskMini: ${spec.repositoryName}のローカル準備とシークレット投入を行う`;
 }
@@ -1295,10 +1341,50 @@ export function buildSubpcManualIssueBody(spec: NewAppSpec, refs: NewAppIssueRef
   \`\`\`
 
   「すべて値が入っています」が出れば完了です。**未登録が1つでもあれば終了コード1で終わります**（\`aide-bot\` では投入が未実施のままIssueがcloseされ、初回デプロイが \`DB_NAME is required\` で落ちました）。`;
+  // 共通ログインのアプリは、判定APIのトークンを読む鍵を足し、許可メールは扱わない（#6616）
+  const sharedLogin = usesSharedLogin(spec);
+  const sharedTokenSecretStep = sharedLogin
+    ? `
+
+- [ ] （DeskMini）アプリ別トークンを読むための鍵をGitHubのsecretへ同期する
+
+  \`\`\`bash
+  ( set -a; . "$HOME/.config/issue-deck/op-writer.env"; set +a; ${path}/scripts/sync-github-secrets.sh --only SHARED_TOKEN_API_SECRET )
+  \`\`\``
+    : "";
+  const sharedTokenSecretCheck = sharedLogin
+    ? `
+
+- GitHubのsecretに \`SHARED_TOKEN_API_SECRET\` がある
+
+  \`\`\`bash
+  gh secret list --repo ${repo} --json name --jq '.[].name' | grep -x SHARED_TOKEN_API_SECRET
+  \`\`\``
+    : "";
+  const registerCommand = sharedLogin ? registerSharedLoginCommand(spec) : "";
+  const registerStep =
+    sharedLogin && refs.sharedLoginFailed
+      ? `
+
+- [ ] （DeskMini）立ち上げで失敗したStatusHubへの登録をやり直す（使えるのはオーナーだけ。同じ内容なら何度実行してもよい）
+
+  \`\`\`bash
+  ${registerCommand}
+  \`\`\``
+      : "";
+  const registerCheck = registerStep
+    ? `
+
+- StatusHubに登録されている（登録済みなら何も変えずに成功する）
+
+  \`\`\`bash
+  ${registerCommand}
+  \`\`\``
+    : "";
   return manualStepBody({
     benefit: cloudflare
       ? `\`${repo}\` にCloudflareへ配るためのsecretが入り、DeskMiniで \`${spec.repositoryName}\` のローカルセッションを起こせるようになる`
-      : `1Passwordに \`${spec.repositoryName}\` の値（配置先${spec.databaseName ? "・DB名" : ""}${spec.auth === "none" ? "" : "・許可メール"}）が入り、GitHubのsecretへ同期される。あわせてDeskMiniでフォルダ信頼確認に止まらず、\`${spec.repositoryName}\` のローカルセッションを起こせるようになる`,
+      : `1Passwordに \`${spec.repositoryName}\` の値（配置先${spec.databaseName ? "・DB名" : ""}${spec.auth === "none" || usesSharedLogin(spec) ? "" : "・許可メール"}）が入り、GitHubのsecretへ同期される。あわせてDeskMiniでフォルダ信頼確認に止まらず、\`${spec.repositoryName}\` のローカルセッションを起こせるようになる`,
     blocked: `シークレットが未登録のままで、初回の本番デプロイが値の不足で失敗する${cloudflare ? "" : "（\`guchi-apps/aide-bot#4\`）"}。\`${repo}\` のIssueをローカルセッションで実装することもできない（初期化Issueもホスト準備の完了を待ちます）`,
     urgency: "初期化Issueを開始する前",
     device: "**DeskMini**（メインPCからなら `ssh subpc`）",
@@ -1329,7 +1415,7 @@ export function buildSubpcManualIssueBody(spec: NewAppSpec, refs: NewAppIssueRef
   cd ${path} && claude
   \`\`\`
 
-${secretStep}`,
+${secretStep}${sharedTokenSecretStep}${registerStep}`,
     verification: `**手順ごとに1つずつ確かめます**（#2256）。上から順に流し、すべてが成功すれば完了です。
 
 - リポジトリがcloneできている
@@ -1356,7 +1442,7 @@ ${secretStep}`,
 
   \`trusted\` が出れば完了です。信頼確認そのものは自動化せず、人が対象リポジトリを確認して答えます。
 
-${secretCheck}
+${secretCheck}${sharedTokenSecretCheck}${registerCheck}
 ${sharedSecretCheck(spec)}${cloudflare ? "" : wildcardDnsCheck(spec)}
 **GitHubのsecretへの同期もこの時点で終わります**——同期に要る \`.github/secrets-manifest.tsv\` は
 リポジトリの作成時に雛形としてコミット済みだからです（#2247）。`,
