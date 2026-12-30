@@ -54,7 +54,9 @@ const UNKNOWN_REASON_TEXT =
   "理由の記録が見つかりませんでした。PRのレビューコメントを確認してください。";
 
 /**
- * そのコメントがレビュー経路（`claude-review-develop`）発か。
+ * そのコメントがレビュー経路（`claude-review-develop`・`codex-review-develop`）発か。
+ *
+ * Codexレビューの判定で止めたときの理由コメントは後者で投稿される（#6630）。
  *
  * **`resolveCommentSource`ではなく`extractCommentSourceId`を使う。** 前者はagentマーカーを
  * sourceマーカーより先に読むため、両方付いたコメントは`kind: "agent"`になる。ローカルの
@@ -62,7 +64,8 @@ const UNKNOWN_REASON_TEXT =
  * `<!-- issue-deck-agent:reviewer -->`が要り（#1346）、そちらの経路が丸ごと弾かれていた（#2062）。
  */
 function isReviewComment(comment: Pick<IssueComment, "body">): boolean {
-  return extractCommentSourceId(comment) === "claude-review-develop";
+  const source = extractCommentSourceId(comment);
+  return source === "claude-review-develop" || source === "codex-review-develop";
 }
 
 /**

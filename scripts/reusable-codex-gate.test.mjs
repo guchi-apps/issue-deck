@@ -38,10 +38,10 @@ function extractRunScript(stepName) {
   return `${workflowEnvExports()}\n${body.join("\n")}`;
 }
 
-/** ブロック形式の`env:`値（MARK_WRITERS_SH）を取り出す（#6607） */
-function markWritersScript(yaml) {
-  const match = yaml.match(/^  MARK_WRITERS_SH: \|\n((?:    .*\n|\n)+)/m);
-  if (!match) throw new Error("MARK_WRITERS_SHが見つかりません");
+/** ブロック形式の`env:`値（MARK_WRITERS_SH・REVIEW_HOLD_SH）を取り出す（#6607・#6630） */
+function envScript(yaml, key) {
+  const match = yaml.match(new RegExp(`^  ${key}: \\|\\n((?:    .*\\n|\\n)+)`, "m"));
+  if (!match) throw new Error(`${key}が見つかりません`);
   return match[1].replace(/^    /gm, "").trimEnd();
 }
 
@@ -54,7 +54,11 @@ function workflowEnvExports() {
     .map((line) => line.match(/^\s+([A-Z_]+): '(.*)'\s*$/))
     .filter(Boolean)
     .map(([, key, value]) => `export ${key}='${value}'`)
-    .concat(`export MARK_WRITERS_SH='${markWritersScript(workflowYaml).replaceAll("'", `'\\''`)}'`)
+    .concat(
+      ["MARK_WRITERS_SH", "REVIEW_HOLD_SH"].map(
+        (key) => `export ${key}='${envScript(workflowYaml, key).replaceAll("'", `'\\''`)}'`,
+      ),
+    )
     .join("\n");
 }
 

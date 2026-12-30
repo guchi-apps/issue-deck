@@ -46,6 +46,8 @@ export function extractPlanType(comment: Pick<IssueComment, "body">): PlanType |
 export const COMMENT_SOURCE_IDS = [
   "claude-issue-dispatch",
   "claude-review-develop",
+  // 同じワークフローが、Codexレビューの判定・失敗を伝えるコメント（#6630）
+  "codex-review-develop",
   "claude-conflict-resolve",
   "claude-ci-fix",
   "issue-labels",
@@ -217,6 +219,7 @@ export type CommentAgentRole =
  */
 const SOURCE_ID_ROLES: Partial<Record<CommentSourceId, CommentAgentRole>> = {
   "claude-review-develop": "reviewer",
+  "codex-review-develop": "reviewer",
   "claude-conflict-resolve": "conflict-resolver",
   "claude-ci-fix": "ci-fixer",
   "issue-labels": "notifier",
