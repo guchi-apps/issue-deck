@@ -1992,6 +1992,13 @@ privateの3件（#1011）と、#1047の起票後に作られた`aide`（#1379）
 1Passwordの`op://apps/issue-deck/shared-token-write-secret`を正とし、GitHub Secretへ同期する。
 SharedTokenのDB・読み取りAPIには登録しない。導入順序は[shared-token-api.md](shared-token-api.md)を参照。
 
+### StatusHubへのアプリ登録トークン（#6616）
+
+`ACCESS_REGISTRATION_TOKEN` は、新規アプリの立ち上げでissue-deckが共通ログインのアプリを
+StatusHubへ登録するための専用キー（issue-deck固有。他リポジトリへは配らない）。
+1Passwordの`op://apps/status-hub/access-registration-token`を正とし、GitHub Secretへ同期する。
+登録内容は[new-app-launch.md](new-app-launch.md)「共通ログインとStatusHubへの自動登録」を参照。
+
 
 ## 新規リポジトリのリリース検証登録
 
