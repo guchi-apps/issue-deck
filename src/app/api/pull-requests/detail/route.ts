@@ -256,7 +256,6 @@ async function handleGET(request: NextRequest) {
             issueNumber: linkedIssueNumber,
             headSha: pullRequest.head.sha,
             token,
-            pullRequestBody: pullRequest.body,
           }).catch((error: unknown) => {
             console.error(`[GET /api/pull-requests/detail] review-questions ${owner}/${repo}#${number}:`, error);
             return null;

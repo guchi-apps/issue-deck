@@ -19,6 +19,7 @@ import { previewModeGuard } from "@/lib/preview-mode";
 import {
   answersNeedChange,
   buildReviewAnswersComment,
+  buildReviewAnswersDoneComment,
   markReviewQuestionsAnswered,
   resolveReviewAnswers,
   type ReviewAnswerInput,
@@ -88,7 +89,7 @@ async function handlePOST(request: NextRequest) {
       return reject("PRの状態が変わったため、回答を受け付けられません。画面を更新してください。");
     }
 
-    const set = await loadReviewQuestions({ repositoryFullName, pullRequestNumber: number, issueNumber, headSha, token, pullRequestBody: pullRequest.body });
+    const set = await loadReviewQuestions({ repositoryFullName, pullRequestNumber: number, issueNumber, headSha, token });
     if (!set) return reject("このコミットの確認事項が見つかりません。画面を更新してください。");
     if (set.answered) return reject("このコミットの確認事項には回答済みです。");
     const resolved = resolveReviewAnswers(set.questions, answers);
@@ -105,15 +106,21 @@ async function handlePOST(request: NextRequest) {
     // 一覧の「回答待ち」はPR本文だけで決まる。新しいコミットが無い場合も消えるように、後続の処理が
     // 成功してから書き換える（途中で失敗したときは未回答のまま残し、同じ回答欄から再試行できる）
     const markAnswered = async () => {
-      const nextBody = markReviewQuestionsAnswered(pullRequest.body ?? "");
-      if (nextBody === null) return;
-      await updatePullRequest(owner, repo, number, { title: pullRequest.title, body: nextBody }, token).catch((error) =>
-        console.error(`[review-answers] PR本文を書き換えられませんでした ${repositoryFullName}#${number}:`, error),
-      );
+      // 完了の印を先に残す（無い回答は再試行できる）。PR本文は並行更新を上書きしないよう取り直す
+      await createComment(owner, repo, issueNumber, token, {
+        body: buildReviewAnswersDoneComment({ pullRequestNumber: number, headSha, posterMarker: posterMarker(user.githubLogin) }),
+      });
+      try {
+        const latest = await fetchPullRequest(owner, repo, number, token);
+        const nextBody = markReviewQuestionsAnswered(latest.body ?? "");
+        if (nextBody === null) return;
+        await updatePullRequest(owner, repo, number, { title: latest.title, body: nextBody }, token);
+      } catch (error) {
+        console.error(`[review-answers] PR本文を書き換えられませんでした ${repositoryFullName}#${number}:`, error);
+      }
     };
 
-    const needsChange =
-      answersNeedChange(resolved) || (set.hasOtherFindings && verdict.reviewKind === "changes-requested");
+    const needsChange = answersNeedChange(resolved) || set.hasOtherFindings;
     if (!needsChange) {
       await createComment(owner, repo, number, token, {
         body: buildAckComment({

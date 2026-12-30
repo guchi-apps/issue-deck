@@ -4,7 +4,9 @@ import {
   answersNeedChange,
   buildReviewAnswersComment,
   collectReviewQuestions,
+  buildReviewAnswersDoneComment,
   hasReviewAnswer,
+  hasReviewAnswersDone,
   markReviewQuestionsAnswered,
   parseReviewQuestions,
   resolveReviewAnswers,
@@ -56,6 +58,23 @@ describe("collectReviewQuestions", () => {
       "abc",
     );
     expect(one?.hasOtherFindings).toBe(true);
+    const check = collectReviewQuestions(
+      [
+        { body: review({ hasOtherFindings: false, questions: [question] }), created_at: "1" },
+        { body: "<!-- issue-deck-codex-review-verdict:needs-check sha=abc -->", created_at: "2" },
+      ],
+      "abc",
+    );
+    expect(check?.hasOtherFindings).toBe(true);
+  });
+});
+
+describe("回答の完了の印", () => {
+  it("書き込み権限者かApp botの印だけを採る", () => {
+    const body = buildReviewAnswersDoneComment({ pullRequestNumber: 3, headSha: "abc", posterMarker: "" });
+    expect(hasReviewAnswersDone([{ body, user: { login: "issue-deck[bot]" } }], undefined, 3, "abc")).toBe(true);
+    expect(hasReviewAnswersDone([{ body, user: { login: "stranger" } }], undefined, 3, "abc")).toBe(false);
+    expect(hasReviewAnswersDone([{ body, writer: true }], undefined, 4, "abc")).toBe(false);
   });
 });
 

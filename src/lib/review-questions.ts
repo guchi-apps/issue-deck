@@ -16,6 +16,8 @@
 
 export const REVIEW_QUESTIONS_MARKER = "<!-- issue-deck-review-questions ";
 export const REVIEW_ANSWERS_MARKER = "<!-- issue-deck-review-answers ";
+/** 回答の後続処理（修正の起動・対応済みの記録）まで終えた印。これが無い回答は再試行できる */
+export const REVIEW_ANSWERS_DONE_MARKER = "<!-- issue-deck-review-answers-done ";
 
 /** 自由記述の上限 */
 export const REVIEW_ANSWER_TEXT_MAX_LENGTH = 1000;
@@ -116,8 +118,13 @@ export function collectReviewQuestions(
   for (const [agent, body] of latest) {
     const set = parseReviewQuestions(body, sha);
     if (!set) {
-      // もう一方のレビューが要修正なら、その指摘も残っている
-      if (body.includes(`-review-verdict:changes-requested sha=${sha}`)) hasOtherFindings = true;
+      // もう一方のレビューが要修正・要確認なら、質問に載らない懸念が残っている
+      if (
+        body.includes(`-review-verdict:changes-requested sha=${sha}`) ||
+        body.includes(`-review-verdict:needs-check sha=${sha}`)
+      ) {
+        hasOtherFindings = true;
+      }
       continue;
     }
     hasOtherFindings ||= set.hasOtherFindings;
@@ -177,6 +184,31 @@ export function buildReviewAnswersComment(params: {
     `${REVIEW_ANSWERS_MARKER}pr=${params.pullRequestNumber} sha=${params.headSha} -->`,
     params.posterMarker,
   ].join("\n");
+}
+
+export function buildReviewAnswersDoneComment(params: {
+  pullRequestNumber: number;
+  headSha: string;
+  posterMarker: string;
+}): string {
+  return [
+    `レビューの確認事項への回答（PR #${params.pullRequestNumber}・${params.headSha.slice(0, 7)}）の後続処理を完了しました。`,
+    "",
+    `${REVIEW_ANSWERS_DONE_MARKER}pr=${params.pullRequestNumber} sha=${params.headSha} -->`,
+    params.posterMarker,
+  ].join("\n");
+}
+
+/** 後続処理まで終えた印を、App botか書き込み権限者のコメントから探す */
+export function hasReviewAnswersDone(
+  comments: { body: string; user?: { login: string }; writer?: boolean }[],
+  appSlug: string | undefined,
+  pullRequestNumber: number,
+  headSha: string,
+): boolean {
+  const appBot = `${appSlug || "issue-deck"}[bot]`;
+  const marker = `${REVIEW_ANSWERS_DONE_MARKER}pr=${pullRequestNumber} sha=${headSha} -->`;
+  return comments.some((c) => (c.writer === true || c.user?.login === appBot) && c.body?.includes(marker));
 }
 
 export function hasReviewAnswer(bodies: string[], pullRequestNumber: number, headSha: string): boolean {
