@@ -29,6 +29,7 @@ echo "$*" >> "$FIXTURES/calls"
 jq_expr=""; args=("$@")
 for ((i = 0; i < $#; i++)); do [ "\${args[i]}" != "--jq" ] || jq_expr="\${args[i+1]}"; done
 case "$*" in
+  "issue edit"*"--remove-label"*) [ ! -f "$FIXTURES/onRemove" ] || cp "$FIXTURES/onRemove" "$FIXTURES/comments"; exit 0 ;;
   "issue comment"* | "issue edit"* | "pr comment"*) exit 0 ;;
   *"/labels"*) file=labels ;;
   *"/events"*) file=events ;;
@@ -127,6 +128,19 @@ describe("自動マージの予約失敗で付いた確認待ち", () => {
     ["確認待ちが付いていない", { labels: ["50.feature"] }],
   ])("%sときは外さない", (_name, change) => {
     expect(release(change)).not.toContain("--remove-label");
+  });
+
+  it("外している間に別の理由が重なったら戻す", () => {
+    const overlap = {
+      id: 1,
+      user: { login: BOT, type: "Bot" },
+      body: "<!-- issue-deck-review-hold-overlap -->",
+      created_at: "2026-12-28T13:00:00Z",
+    };
+    writeFileSync(join(dir, "onRemove"), JSON.stringify([overlap]));
+    const calls = release();
+    expect(calls).toContain(REMOVED);
+    expect(calls).toContain("issue edit 10 --add-label 00.check-user");
   });
 
   it("予約失敗の通知は、自分で確認待ちを付けたときだけ印を残す", () => {

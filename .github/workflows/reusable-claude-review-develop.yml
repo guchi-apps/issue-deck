@@ -2195,13 +2195,15 @@ jobs:
           echo "前回の予約失敗で付けた00.check-userを外し、自動マージをやり直します。"
           gh issue edit "$ISSUE_NUMBER" --remove-label "00.check-user" --remove-label "01.check-merge"
 
-          # 上でHELD_ATを読んでからラベルを外すまでの間に、並行実行が保留の印を残して
-          # 確認待ちを付け直していることがある(保留側は印を先に残してからラベルを付ける)。
+          # 上で印を読んでからラベルを外すまでの間に、並行実行が保留の印や重なりの印を残して
+          # いることがある(保留側は印を先に残してからラベルを付ける)。
           # 外した後で印を読み直し、増えていれば確認待ちを戻す
           HELD_COUNT_AFTER="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | contains("<!-- issue-deck-merge-hold-after-failure -->")) | .id' \
             | wc -l)"
-          if [ "$HELD_COUNT_AFTER" -gt "$HELD_COUNT" ]; then
+          OVERLAP_AFTER="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
+            --jq '.[] | select(.user.type == "Bot" and .created_at >= "'"$LABELED_AT"'") | select((.body // "") | contains("<!-- issue-deck-review-hold-overlap -->")) | .id')"
+          if [ "$HELD_COUNT_AFTER" -gt "$HELD_COUNT" ] || [ -n "$OVERLAP_AFTER" ]; then
             echo "外している間に別の保留が記録されたため、確認待ちを戻します。"
             # 並行実行が別の理由ラベルを付け直していれば、それを維持する(理由ラベルは常に1枚)
             NOW_LABELS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')"
