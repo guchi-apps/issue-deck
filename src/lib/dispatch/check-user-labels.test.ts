@@ -133,8 +133,25 @@ describe("addCheckUserWithReason", () => {
 
     await addCheckUserWithReason("guchi-apps", "issue-deck", 12, "token", "input");
 
-    expect(addIssueLabels).toHaveBeenCalledTimes(1);
+    // 付けるのは00.check-userだけ（印を残した後の付け直しを含めて2回）
+    expect(addIssueLabels.mock.calls.map((call) => call[4])).toEqual([["00.check-user"], ["00.check-user"]]);
     expect(removeIssueLabel).not.toHaveBeenCalled();
+  });
+
+  it("印を残す間に確認待ちが外されていたら、付け直して今回の理由を付ける（#6643）", async () => {
+    addIssueLabels
+      .mockResolvedValueOnce(["00.check-user", "01.check-merge"])
+      .mockResolvedValue(["00.check-user"]);
+    fetchRepositoryLabelNames.mockResolvedValue(ALL_REASON_LABELS);
+
+    await addCheckUserWithReason("guchi-apps", "issue-deck", 16, "token", "input");
+
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(addIssueLabels.mock.calls.map((call) => call[4])).toEqual([
+      ["00.check-user"],
+      ["00.check-user"],
+      ["01.check-input"],
+    ]);
   });
 
   it("ラベル一覧の取得に失敗しても、00.check-userの付与は巻き添えにしない", async () => {

@@ -52,13 +52,16 @@ export async function addCheckUserWithReason(
   reason: CheckUserReason,
   options?: { keepExistingReasons?: readonly CheckUserReason[] },
 ): Promise<string[] | null> {
-  const currentNames = await addIssueLabels(owner, repo, issueNumber, token, [CHECK_USER_LABEL]);
+  let currentNames = await addIssueLabels(owner, repo, issueNumber, token, [CHECK_USER_LABEL]);
 
   const keptReasons: CheckUserReason[] = [...(options?.keepExistingReasons ?? [])];
   if (reason !== "merge") keptReasons.push("merge");
   const keptLabels = keptReasons.map((kept) => CHECK_USER_REASON_LABELS[kept]);
   if (reason !== "merge" && currentNames.includes(CHECK_USER_REASON_LABELS.merge)) {
     await markReviewHoldOverlap(owner, repo, issueNumber, token);
+    // 印を残す前にレビューのワークフローが外し終えていることがあるので、付け直す。外されていた
+    // 場合は戻り値に`01.check-merge`が無く、下で今回の理由ラベルが付く
+    currentNames = await addIssueLabels(owner, repo, issueNumber, token, [CHECK_USER_LABEL]);
   }
   // 既に付いている理由の方が具体的なら、そのままにする（#1905）
   if (keptLabels.some((label) => currentNames.includes(label))) return currentNames;
