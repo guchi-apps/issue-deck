@@ -2001,12 +2001,22 @@ jobs:
           CODEX_VERDICT: ${{ steps.codex.outputs.verdict }}
         run: |
           set -euo pipefail
+          eval "$MARK_WRITERS_SH"
           eval "$REVIEW_HOLD_SH"
 
           LABELS="$(gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/labels" --jq '.[].name')"
           if ! grep -qx "00.check-user" <<<"$LABELS"; then
             echo "00.check-userは付いていません。"
             exit 0
+          fi
+
+          # Codexの判定が出力に無いときは、保留判定のステップと同じく、書き込み権限のある
+          # 投稿者のコメントの判定マーカーから補う
+          if [ "$CODEX_REVIEW_RESULT" = "success" ] && [ -z "${CODEX_VERDICT:-}" ]; then
+            CODEX_VERDICT="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+              | mark_writers | jq -r "$CODEX_TRUSTED_COMMENTS_JQ" \
+              | { grep -oE "issue-deck-codex-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}" || true; } \
+              | tail -n 1 | sed -E 's/^.*verdict:([a-z-]+) sha=.*$/\1/')"
           fi
 
           CLAUDE_VERDICT=""
