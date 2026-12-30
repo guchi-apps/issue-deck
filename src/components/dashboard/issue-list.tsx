@@ -40,7 +40,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { parseBulkReserveModelChoice } from "@/lib/app-settings";
 import { useBulkReserve } from "@/hooks/use-bulk-reserve";
 import { NightlyRunChip } from "@/components/dashboard/nightly-run-marks";
-import { SnoozeMenu } from "@/components/dashboard/snooze-menu";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import {
   QueueStepBadge,
@@ -231,8 +230,8 @@ type IssueListProps = {
   /**
    * ユーザーが「いまは実施しない」として伏せた項目の引き当て表（#2398。`lib/snooze.ts`）。
    *
-   * **効かせるのは要対応の2ビュー（`check-user`・`manual-step`）だけ。** 他の一覧では
-   * 保留中の行も今までどおり並び、時計ボタンも出さない。省略時は保留の仕組みごと出さない。
+   * **全ビューで効かせる**（#2456）。行には保留の操作を置かない（#6652）。
+   * 省略時は保留の仕組みごと出さない。
    */
   snoozes?: SnoozeMap;
   /**
@@ -249,7 +248,7 @@ type IssueListProps = {
   onNightlyRunQueued?: () => void;
   /** 一括登録の結果バーの「予約実行を見る」。省略すると出さない */
   onOpenNightlyRun?: () => void;
-  /** 保留にする・期限を付け替える（`useSnoozes`の`snooze`）。省略時は時計ボタンを出さない */
+  /** 保留にする・期限を付け替える（`useSnoozes`の`snooze`）。省略時は保留の扱い自体をしない（行には操作を置かず、詳細から設定する。#6652） */
   onSnooze?: (target: SnoozeTarget, until: string | null) => void;
   /** 保留を解除する（`useSnoozes`の`unsnooze`）。省略時は解除ボタンを出さない */
   onUnsnooze?: (target: SnoozeTarget) => void;
@@ -458,7 +457,7 @@ function ReleaseOriginBadge({ badge }: { badge: { label: string; title: string }
 // グループ表示中は各行のリポジトリ名表示がヘッダーと重複するため省略する（#849）
 function GroupHeader({ group }: { group: IssueRepositoryGroup }) {
   return (
-    <div className="flex items-center gap-1.5 border-b bg-muted/50 px-4 py-2 text-xs font-semibold text-muted-foreground">
+    <div className="flex items-center gap-1.5 border-b bg-muted/50 px-4 py-1 text-xs font-semibold text-muted-foreground">
       <span className="truncate">{group.repositoryFullName.split("/")[1]}</span>
       {group.repositoryArchived && <Archive className="size-3 shrink-0" aria-label="アーカイブ済み" />}
       {group.repositoryPrivate && <Lock className="size-3 shrink-0" aria-label="プライベート" />}
@@ -486,7 +485,7 @@ function GroupHeader({ group }: { group: IssueRepositoryGroup }) {
  * - 落ちたボタン側は`ml-auto`で右端に残す。左端に来ると本文と縦に並び、押す場所が読みにくい
  * - 幅に余裕があるときの見た目は従来どおり（1行・テキスト左・ボタン右）
  */
-const COUNT_BAR_CLASS = "flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-4 py-2";
+const COUNT_BAR_CLASS = "flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-4 py-1";
 const COUNT_BAR_TEXT_CLASS = "min-w-0 grow basis-48 text-xs text-muted-foreground";
 const COUNT_BAR_ACTIONS_CLASS = "ml-auto flex shrink-0 items-center gap-2";
 
@@ -1178,7 +1177,7 @@ export function IssueList({
         />
         <div
           className={cn(
-            "pointer-events-none relative z-10 flex w-full flex-col gap-1.5 px-4 py-3 text-left",
+            "pointer-events-none relative z-10 flex w-full flex-col gap-1 px-4 py-2 text-left",
             bulkActive && "pl-11",
             bulkRejection && "opacity-60",
           )}
@@ -1189,7 +1188,7 @@ export function IssueList({
               disabled={bulkRejection !== null}
               tabIndex={-1}
               aria-hidden
-              className="absolute left-4 top-3.5 size-[18px]"
+              className="absolute left-4 top-2.5 size-[18px]"
             />
           )}
           <div className="flex items-center justify-between gap-2">
@@ -1216,7 +1215,7 @@ export function IssueList({
               <ManualStepReadinessIcon readiness={prerequisiteReadiness?.get(issue.id)} />
               {/* 予約実行に積まれている行（#2866）。**進捗バーの左に置く**——
                   積んだだけの行は進捗もセッションも無く、この右クラスタで唯一の手がかりに
-                  なる。バーの右（保留ボタン・アバターの側）は押せるものの並びなので、
+                  なる。バーの右はアバターの並びなので、
                   押せない目印はバーより外へ出さない */}
               {nightlyRunMark && <NightlyRunChip mark={nightlyRunMark} />}
               {releaseLeftover ? (
@@ -1249,22 +1248,6 @@ export function IssueList({
               {!stepBadgeVisible && queueState && (
                 <QueueStepBadge queue={queueState} waitReason={queueWaitReason} />
               )}
-              {/* 「いまは実施しない」（#2398）。**どのビューの行にも出す**（#2456）——
-                  伏せたい対象は要対応の一覧に居るとは限らず、目に入ったその場で下げられないと
-                  「気になったら下げる」という使い方にならない。
-                  行の当たり判定（カード全面の<button>）の上に重ねるので、
-                  `pointer-events-auto`が要る（Remote Controlのリンクと同じ） */}
-              {snoozeEnabled && onSnooze && !isRunning && (
-                <SnoozeMenu
-                  target={{
-                    kind: "issue",
-                    repositoryFullName: issue.repositoryFullName,
-                    number: issue.number,
-                  }}
-                  onSnooze={onSnooze}
-                  now={now}
-                />
-              )}
               <UserAvatar login={issue.assignee?.login ?? issue.author.login} />
             </span>
           </div>
@@ -1287,34 +1270,30 @@ export function IssueList({
           {leftoverReason && (
             <p className="text-xs text-muted-foreground">{LEFTOVER_VIEW_REASON[leftoverReason]}</p>
           )}
-          {attention && (
-            <IssueAttentionLine
-              attention={attention}
-              compact
-              afterPill={releaseOrigin && <ReleaseOriginBadge badge={releaseOrigin} />}
-              trailing={issueSession ? <IssueSessionRuntime session={issueSession} /> : null}
-            />
-          )}
-          {/* 状態ピルが無い行だけ、目印を独立した1行に出す */}
-          {!attention && releaseOrigin && (
-            <div className="flex min-w-0 text-xs">
-              <ReleaseOriginBadge badge={releaseOrigin} />
-            </div>
-          )}
-          {/* 状態ピルが計画レビューを言っている行では出さない（#5667）。ピルを別の状態
-              （権限待ち・計画の承認待ちなど）が占める行だけ、このバッジで補う */}
-          {planReviewState && !attention?.kind.startsWith("plan-review-") && (
-            <div>
-              <PlanReviewStateBadge state={planReviewState} />
-            </div>
-          )}
           <div
             className={cn(
-              "flex items-center justify-between gap-2 text-xs text-muted-foreground",
+              // 状態ピルと時刻・操作は同じ段に並べ、入りきらないときだけ折り返す（#6652）
+              "flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground",
               // ラベルの有る行と無い行で下段の高さが違うと一覧が不揃いになる。ラベル（20px）に合わせる
               showKindLabels && "min-h-5",
             )}
           >
+            {attention && (
+              <IssueAttentionLine
+                attention={attention}
+                compact
+                className="max-w-full"
+                afterPill={releaseOrigin && <ReleaseOriginBadge badge={releaseOrigin} />}
+                trailing={issueSession ? <IssueSessionRuntime session={issueSession} /> : null}
+              />
+            )}
+            {/* 状態ピルが無い行だけ、目印を単独で出す */}
+            {!attention && releaseOrigin && <ReleaseOriginBadge badge={releaseOrigin} />}
+            {/* 状態ピルが計画レビューを言っている行では出さない（#5667）。ピルを別の状態
+                （権限待ち・計画の承認待ちなど）が占める行だけ、このバッジで補う */}
+            {planReviewState && !attention?.kind.startsWith("plan-review-") && (
+              <PlanReviewStateBadge state={planReviewState} />
+            )}
             {/* 未着手ビューだけ、種類ラベル（30〜69番台）を1行で出す（#3285。ほかのビューは#3159の
                 とおりGitHubラベルを出さない）。**折り返さず、収まらないぶんは横スクロール**にして、
                 ラベルの多い行だけ背が伸びて一覧が不揃いになるのを避ける。スクロールバーは出さず
@@ -1325,9 +1304,9 @@ export function IssueList({
                 選択の処理を2か所に書かない） */}
             <div
               className={cn(
-                "flex items-center gap-1",
+                "flex items-center gap-1 empty:hidden",
                 showKindLabels
-                  ? "pointer-events-auto min-w-0 flex-1 flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0"
+                  ? "pointer-events-auto min-w-0 grow basis-24 flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0"
                   : "flex-wrap",
               )}
               onClick={
@@ -1374,7 +1353,7 @@ export function IssueList({
                   </span>
                 ))}
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="ml-auto flex shrink-0 items-center gap-2">
               {/* 計画の承認へ入る（#2061）。**行き先はアプリの中**で、押すとそのIssueが開き、
                   上部に計画パネル（「計画の承認を待っています」）が出る。ここを出す間は
                   Remote Controlの強調を下ろすので、行の中でオレンジは1つに保たれる。
@@ -1546,7 +1525,7 @@ export function IssueList({
       )}
 
       {showHeader && (
-        <div className="flex items-center justify-between border-b px-4 py-3">
+        <div className="flex items-center justify-between border-b px-4 py-2">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold">{title}</h2>
             <p className="truncate text-xs text-muted-foreground">
@@ -1684,11 +1663,11 @@ export function IssueList({
                   <p className={cn(COUNT_BAR_TEXT_CLASS, "flex items-center gap-1.5")}>
                     <Clock className="size-3 shrink-0" />
                     <span>
-                      保留中が
+                      保留中{" "}
                       <span className="font-medium text-foreground tabular-nums">
                         {snoozedTotal}件
                       </span>
-                      あります（{describeSnoozeResume(snoozedEntries, now)}）
+                      （{describeSnoozeResume(snoozedEntries, now)}）
                     </span>
                   </p>
                   <div className={COUNT_BAR_ACTIONS_CLASS}>

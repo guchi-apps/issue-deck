@@ -998,7 +998,7 @@ describe("IssueListの保留（#2398）", () => {
 
     expect(screen.queryByText("#2 Issue 2")).toBeNull();
     expect(screen.getByText("#1 Issue 1")).toBeTruthy();
-    expect(screen.getByText(/保留中が/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "表示" })).toBeTruthy();
     // ヘッダーの件数は保留中を除いた2件で、伏せたぶんは内訳としてだけ添える
     expect(screen.getByText("2件、保留中1件")).toBeTruthy();
   });
@@ -1035,11 +1035,11 @@ describe("IssueListの保留（#2398）", () => {
     await act(async () => {});
 
     expect(screen.getByText("#2 Issue 2")).toBeTruthy();
-    expect(screen.queryByText(/保留中が/)).toBeNull();
+    expect(screen.queryByText(/^保留中$|保留中 /)).toBeNull();
   });
 
   // ユーザーの決定（#2456）: #2398の2ビュー限定をやめ、Issue一覧の全ビューで伏せる
-  it("「すべてのIssue」でも伏せ、保留にする導線も出す", async () => {
+  it("「すべてのIssue」でも伏せる", async () => {
     renderList({
       view: "all",
       snoozes: snoozeMapFor("2099-09-01T00:00:00.000Z"),
@@ -1049,10 +1049,8 @@ describe("IssueListの保留（#2398）", () => {
     await act(async () => {});
 
     expect(screen.queryByText("#2 Issue 2")).toBeNull();
-    expect(screen.getByText(/保留中が/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "表示" })).toBeTruthy();
     expect(screen.getByText("2件、保留中1件")).toBeTruthy();
-    // 伏せた行のぶんだけ導線も減る（並んでいる2件に出る）
-    expect(screen.queryAllByRole("button", { name: "保留にする" })).toHaveLength(2);
   });
 
   it("「すべてのIssue」でも「表示」で開ける", async () => {
@@ -1069,46 +1067,12 @@ describe("IssueListの保留（#2398）", () => {
     expect(screen.getByText("手動で解除するまで")).toBeTruthy();
   });
 
-  it("要対応のビューでは各行から保留にできる", async () => {
-    const onSnooze = vi.fn();
-    renderList({ view: "manual-step", snoozes: buildSnoozeMap([]), onSnooze });
+  // #6652: 行は高さを詰めるため保留の操作を持たない（Issue詳細の「⋯」から設定する）
+  it("行には保留にするボタンを置かない", async () => {
+    renderList({ view: "manual-step", snoozes: buildSnoozeMap([]), onSnooze: vi.fn() });
     await act(async () => {});
 
-    const buttons = screen.getAllByRole("button", { name: "保留にする" });
-    expect(buttons).toHaveLength(3);
-
-    fireEvent.click(buttons[1]);
-    fireEvent.click(screen.getByText("手動で解除するまで"));
-    expect(onSnooze).toHaveBeenCalledWith(
-      { kind: "issue", repositoryFullName: "guchi-apps/issue-deck", number: 2 },
-      null,
-    );
-  });
-
-  it("GitHub Actionsの実行中は保留にするボタンを表示しない（#2610）", async () => {
-    workflowRunningByIssueId = { "1": { isRunning: true } };
-    renderList({
-      view: "all",
-      snoozes: buildSnoozeMap([]),
-      onSnooze: vi.fn(),
-    });
-    await act(async () => {});
-
-    expect(rowOf(1).querySelector('[aria-label="保留にする"]')).toBeNull();
-    expect(rowOf(2).querySelector('[aria-label="保留にする"]')).not.toBeNull();
-  });
-
-  it("ローカルエージェントの実行中は保留にするボタンを表示しない（#2610）", async () => {
-    renderList({
-      view: "all",
-      snoozes: buildSnoozeMap([]),
-      onSnooze: vi.fn(),
-      checkUserRunningIssueIds: new Set(["2"]),
-    });
-    await act(async () => {});
-
-    expect(rowOf(2).querySelector('[aria-label="保留にする"]')).toBeNull();
-    expect(rowOf(1).querySelector('[aria-label="保留にする"]')).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "保留にする" })).toBeNull();
   });
 });
 

@@ -43,7 +43,7 @@ export function BulkReserveEntryBar({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-4 py-2",
+        "flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-4 py-1",
         active && "border-indigo-200 bg-indigo-50 dark:border-indigo-800 dark:bg-indigo-950",
         className,
       )}
@@ -56,7 +56,7 @@ export function BulkReserveEntryBar({
       >
         {active
           ? "予約するIssueを選んでください。積めない行は理由を出しています。"
-          : "未着手のIssueをまとめて予約実行に積めます。"}
+          : "未着手をまとめて予約実行に積めます"}
       </p>
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {active ? (
