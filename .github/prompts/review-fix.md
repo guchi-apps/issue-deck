@@ -45,6 +45,10 @@ GITHUB_TOKENです。以下の`gh pr comment` / `gh issue comment`は、トー�
   割れるもの・トレードオフ（性能と読みやすさ等）の判断・Issueの範囲を広げる提案・
   指摘そのものが誤っている可能性があるもの。**推測で片方を選ばない**
 
+`/tmp/review-comment.md`に「確認事項への利用者の回答」の節があれば、**その点は判断が済んでいます**。
+回答に従って直してください（「直さない」と答えられた指摘は直さない）。回答と指摘が食い違う場合は
+回答を優先します。
+
 指摘が既に直っている（レビュー後のコミットで対応済み）ものは、何もしない。
 
 ## やること
@@ -70,6 +74,11 @@ GITHUB_TOKENです。以下の`gh pr comment` / `gh issue comment`は、トー�
 - 指摘ごとに「何を決めてほしいか」を1文で書き、取りうる選択肢と、それぞれを選んだときの
   影響を並べる。あなたが推す案があれば理由を添える
 - 直した指摘があれば、その一覧とPR（${PR_URL}）も書く
+- **何もコミットしない場合は**、同じ質問を画面の回答欄にも出すため、`gh pr comment ${PR_NUMBER}`で
+  レビューコメントと同じ形の質問ブロックを投稿する（`sha=`は現在のPRのHEAD）。形は
+  `<!-- issue-deck-review-questions sha=<HEAD>` の次の行にJSON
+  （`{"hasOtherFindings":false,"questions":[{"id","question","detail","options":[{"key","label","description","change"}],"recommended","reason"}]}`）、
+  最後の行を`-->`にする
 - 答え方も書く:「Issueへ方針をコメントしたうえで、issue-deck画面のPR詳細の
   『PRを自動修正』を押すと、その方針で直します」
 - コメント末尾に `実行ログ: ${RUN_URL}` と、投稿元を示す
@@ -142,6 +151,7 @@ GITHUB_TOKENです。以下の`gh pr comment` / `gh issue comment`は、トー�
 - 他Issueのブランチの編集
 - 手作業Issueを`gh issue create`で直接起票すること（`/tmp/manual-step-requests.json`へ依頼を書く）
 - 不要なforce push
+- 依存の追加（`package.json`への追記・`pnpm add`など）
 - Pull Requestのマージ・承認（Approve）
 - 判断が要る指摘を、推測で片方の案に決めて直すこと
 - 表面的に指摘を消すためだけの修正（テストの無効化・削除、lintエラーの握りつぶし等）

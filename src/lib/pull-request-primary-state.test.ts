@@ -127,6 +127,9 @@ describe("derivePrimaryState", () => {
 
   it("最新のコミットの要修正はレビュー指摘のまま", () => {
     expect(derivePrimaryState(pr({ reviewVerdict: verdict("changes-requested") })).label).toBe("レビュー指摘");
+    expect(
+      derivePrimaryState(pr({ reviewVerdict: { ...verdict("changes-requested")!, openQuestions: 2 } })),
+    ).toMatchObject({ label: "回答待ち", needsAction: true, repairKinds: [] });
   });
 
   it("読めない値を成功へ倒さない", () => {

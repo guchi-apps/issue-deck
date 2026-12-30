@@ -64,6 +64,26 @@ require_command() {
   }
 }
 
+# 利用者が画面で答えた確認事項（#6636）。Codexは読み取り専用でIssueを読めないため、ここで抜き出して
+# 渡す。issue-deckのApp botか書き込み権限者の投稿だけを採る。取れなければ何も足さない
+append_review_answers() {
+  local full_name="$1" pr_number="$2" issue comments login bodies=""
+  issue="$(gh api "repos/${full_name}/pulls/${pr_number}" --jq '.head.ref' 2>/dev/null || true)"
+  [[ "$issue" =~ ^issue-([0-9]+)$ ]] || return 0
+  issue="${BASH_REMATCH[1]}"
+  comments="$(gh api --paginate "repos/${full_name}/issues/${issue}/comments" 2>/dev/null | jq -sc 'add // [] | [.[] | select((.body // "") | contains("<!-- issue-deck-review-answers "))]' 2>/dev/null)" || return 0
+  for login in $(jq -r '[.[].user.login] | unique | .[]' <<<"$comments" 2>/dev/null); do
+    if [[ "$login" != "issue-deck[bot]" ]]; then
+      case "$(gh api "repos/${full_name}/collaborators/${login}/permission" --jq .permission 2>/dev/null || true)" in
+        admin | write) ;;
+        *) continue ;;
+      esac
+    fi
+    bodies+="$(jq -r --arg login "$login" '.[] | select(.user.login == $login) | .body' <<<"$comments")"$'\n\n'
+  done
+  [[ -z "$bodies" ]] || printf '\n## 確認事項への回答\n\n%s' "$bodies"
+}
+
 cleanup_review_worktree() {
   git -C "$1" worktree remove --force "$2" >/dev/null 2>&1 || rm -rf "$2"
 }
@@ -128,6 +148,7 @@ run_review() {
     -e "s|{{BASE_SHA}}|$base_sha|g" \
     -e "s|{{HEAD_SHA}}|$head_sha|g" \
     "$SCRIPT_DIR/prompts/codex-pr-review-agent.md" >"$prompt_file"
+  append_review_answers "$full_name" "$pr_number" >>"$prompt_file"
 
   local -a codex_model_args=()
   [[ "$codex_model" = auto ]] || codex_model_args=(-m "$codex_model")

@@ -38,6 +38,9 @@ const SECTION_START_PATTERN =
  */
 const SECTION_SHA_PATTERN = /<!--\s*issue-deck-verification:sha=([0-9a-fA-F]+)\s*-->/;
 
+/** 未回答の確認事項の件数（#6636）。`sha=`と同じく、節の中の別の1行 */
+const SECTION_QUESTIONS_PATTERN = /<!--\s*issue-deck-verification:questions=(\d+)\s*-->/;
+
 const SECTION_END_MARKER = "<!-- issue-deck-verification:end -->";
 
 /** 箇条書きの先頭に付く記号。落として文言だけを残す */
@@ -76,6 +79,8 @@ export type PullRequestReviewVerdict = {
    * 判定そのもの（`reviewKind`）はこれが無くても読めるので、欠けていても行ごと落とさない。
    */
   reviewedSha: string | null;
+  /** 未回答の確認事項の件数（#6636）。節に`questions=`の行が無ければ0 */
+  openQuestions?: number;
 };
 
 /** 判定が読めなかったときに出す文言。`unknown`は「判定できなかった」であって危険信号ではない */
@@ -129,6 +134,12 @@ function findReviewedSha(lines: readonly string[]): string | null {
   return null;
 }
 
+/** 未回答の確認事項があるときだけ件数を返す */
+function findOpenQuestions(lines: readonly string[]): { openQuestions?: number } {
+  const count = Number(lines.map((line) => SECTION_QUESTIONS_PATTERN.exec(line)?.[1]).find(Boolean) ?? 0);
+  return count > 0 ? { openQuestions: count } : {};
+}
+
 /**
  * PR本文から検証結果の節を読み取る。節が無ければnull（自動レビューを持たないリポジトリのPR・
  * レビューがまだ走っていないPR）。
@@ -165,6 +176,7 @@ export function parsePullRequestReviewVerdict(
     riskReasons: findRiskReasons(section),
     confirmLabel: confirmLabel ?? null,
     reviewedSha: findReviewedSha(section),
+    ...findOpenQuestions(section),
   };
 }
 

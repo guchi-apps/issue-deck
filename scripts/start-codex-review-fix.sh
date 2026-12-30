@@ -62,7 +62,8 @@ printf '%s\n' "$review" > "$promptdir/review.md"
 cat > "$promptdir/prompt.md" <<PROMPT
 あなたは $full_name のIssue #$issue / PR #$pr のレビュー指摘を修正します。日本語で応答してください。
 CLAUDE.mdとリポジトリの規約を読み、$promptdir/review.mdの指摘だけを修正してください。
-人の判断が必要なら変更せず停止してください。依存追加は禁止です。
+「確認事項への利用者の回答」の節があれば、その点は判断済みなので回答に従ってください。
+それ以外で人の判断が必要なら変更せず停止してください。依存追加は禁止です。
 commit、push、PR作成、ラベル変更はしないでください。検証とpushは呼出元が行います。
 レビューが「手作業Issueの起票漏れ」「手作業Issueの記載不足」を指摘している場合は、あなたはGitHubへ書けないため、
 起票したい内容を $workdir/.issue-deck-manual-steps.json へJSON配列で書いてください（呼出元が検証して起票します）。

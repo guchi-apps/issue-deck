@@ -72,6 +72,7 @@ else if (command === "issue edit") {
   else if (path.endsWith("/issues/10/events")) out(state.events);
   else if (path.includes("/issues/10/comments")) out(state.issue);
   else if (/\\/issues\\/\\d+\\/comments/.test(path)) out(state.pr);
+  else if (path.endsWith("/contents/.github/workflows/claude-review-fix.yml")) out({});
   else process.exit(1);
 }
 `;
@@ -248,6 +249,36 @@ describe("レビューの判定で付いた確認待ち", () => {
     hold("changes-requested");
     expect(read().labels).toEqual(["00.check-user"]);
     expect(lgtm()).toEqual([]);
+  });
+
+  describe("次の自動修正へ渡すとき（#6636）", () => {
+    const fixable = () => {
+      const state = read();
+      state.pr.push({
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: "<!-- issue-deck-review-verdict:changes-requested sha=abc -->\n<!-- issue-deck-review-autofix:ok sha=abc -->",
+        created_at: at(state),
+      });
+      write(state);
+    };
+    const handoff = () => hold("changes-requested", { REVIEW_AUTO_FIX: "true" });
+
+    it("前のコミットのレビュー保留で付けた確認待ちは外して渡す", () => {
+      hold("changes-requested");
+      expect(read().labels).toEqual(HELD);
+      fixable();
+      handoff();
+      expect(read().labels).toEqual([]);
+      expect(read().issue.at(-1)?.body).toContain("issue-deck-review-fix:handoff sha=abc");
+    });
+
+    it("人が付けた確認待ちは残して渡さない", () => {
+      label("00.check-user", "someone");
+      fixable();
+      handoff();
+      expect(read().labels).toContain("00.check-user");
+      expect(read().issue.map((comment) => comment.body).join()).not.toContain("review-fix:handoff");
+    });
   });
 
   describe("外さない", () => {
