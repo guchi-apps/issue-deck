@@ -88,7 +88,7 @@ async function handlePOST(request: NextRequest) {
       return reject("PRの状態が変わったため、回答を受け付けられません。画面を更新してください。");
     }
 
-    const set = await loadReviewQuestions({ repositoryFullName, pullRequestNumber: number, issueNumber, headSha, token });
+    const set = await loadReviewQuestions({ repositoryFullName, pullRequestNumber: number, issueNumber, headSha, token, pullRequestBody: pullRequest.body });
     if (!set) return reject("このコミットの確認事項が見つかりません。画面を更新してください。");
     if (set.answered) return reject("このコミットの確認事項には回答済みです。");
     const resolved = resolveReviewAnswers(set.questions, answers);
@@ -102,13 +102,15 @@ async function handlePOST(request: NextRequest) {
         posterMarker: posterMarker(user.githubLogin),
       }),
     });
-    // 一覧の「回答待ち」はPR本文だけで決まる。新しいコミットが無い場合も消えるように書き換える
-    const nextBody = markReviewQuestionsAnswered(pullRequest.body ?? "");
-    if (nextBody !== null) {
+    // 一覧の「回答待ち」はPR本文だけで決まる。新しいコミットが無い場合も消えるように、後続の処理が
+    // 成功してから書き換える（途中で失敗したときは未回答のまま残し、同じ回答欄から再試行できる）
+    const markAnswered = async () => {
+      const nextBody = markReviewQuestionsAnswered(pullRequest.body ?? "");
+      if (nextBody === null) return;
       await updatePullRequest(owner, repo, number, { title: pullRequest.title, body: nextBody }, token).catch((error) =>
         console.error(`[review-answers] PR本文を書き換えられませんでした ${repositoryFullName}#${number}:`, error),
       );
-    }
+    };
 
     const needsChange =
       answersNeedChange(resolved) || (set.hasOtherFindings && verdict.reviewKind === "changes-requested");
@@ -121,17 +123,24 @@ async function handlePOST(request: NextRequest) {
           reason: "確認事項に回答し、このままでよいと判断しました",
         }),
       });
+      await markAnswered();
       return respond({ outcome: "acknowledged" });
     }
 
     let repairFailure: string | null = null;
     if (verdict.reviewKind === "changes-requested") {
       const repair = await startPullRequestRepair(repository, owner, repo, number);
-      if (repair.ok) return respond({ outcome: "repair" });
+      if (repair.ok) {
+        await markAnswered();
+        return respond({ outcome: "repair" });
+      }
       repairFailure = repair.message ?? null;
     }
     const session = await requestReviewFixSession({ owner, repo, number, note: SESSION_NOTE, token, user });
-    if (session.ok) return respond({ outcome: "session" });
+    if (session.ok) {
+      await markAnswered();
+      return respond({ outcome: "session" });
+    }
     return respond({
       outcome: "recorded",
       message: `回答は記録しましたが、修正を始められませんでした。${[repairFailure, session.message].filter(Boolean).join(" ")}`,

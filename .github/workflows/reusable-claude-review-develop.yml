@@ -959,7 +959,7 @@ jobs:
           if [ -n "$ISSUE_NUMBER" ]; then
             REVIEW_ANSWERS="$(set -o pipefail; gh api --paginate "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" \
               | mark_writers \
-              | jq -r '.[] | select(.user.login == "issue-deck[bot]" or .writer == true) | select((.body // "") | contains("<!-- issue-deck-review-answers ")) | .body' \
+              | jq -r --arg pr "$PR_NUMBER" '.[] | select(.user.login == "issue-deck[bot]" or .writer == true) | select((.body // "") | contains("<!-- issue-deck-review-answers pr=" + $pr + " sha=")) | .body' \
               | sed -e '/__ISSUE_DECK_PROMPT_EOF__/d' -e '/<!--.*-->/d')" \
               || { echo "::warning::確認事項への回答を読めませんでした"; REVIEW_ANSWERS=""; }
           fi

@@ -2,6 +2,7 @@ import { fetchAllComments, trustedComment } from "@/lib/dispatch/review-fix-jobs
 import {
   collectReviewQuestions,
   hasReviewAnswer,
+  markReviewQuestionsAnswered,
   selectReviewAnswerBodies,
   type ReviewQuestionSet,
 } from "@/lib/review-questions";
@@ -16,11 +17,13 @@ export async function loadReviewQuestions(params: {
   issueNumber: number;
   headSha: string;
   token: string;
+  /** PR本文。件数がまだ未回答なら、回答の記録後に失敗した再試行として未回答のまま扱う */
+  pullRequestBody?: string | null;
 }): Promise<(ReviewQuestionSet & { answered: boolean }) | null> {
   const reviews = await fetchAllComments(params.repositoryFullName, params.pullRequestNumber, params.token);
   const set = collectReviewQuestions(reviews.filter(trustedComment), params.headSha);
   if (!set) return null;
   const issueComments = await fetchAllComments(params.repositoryFullName, params.issueNumber, params.token);
-  const answers = selectReviewAnswerBodies(issueComments, process.env.NEXT_PUBLIC_GITHUB_APP_SLUG);
-  return { ...set, answered: hasReviewAnswer(answers, params.pullRequestNumber, params.headSha) };
+  const answers = selectReviewAnswerBodies(issueComments, process.env.NEXT_PUBLIC_GITHUB_APP_SLUG, params.pullRequestNumber);
+  return { ...set, answered: hasReviewAnswer(answers, params.pullRequestNumber, params.headSha) && markReviewQuestionsAnswered(params.pullRequestBody ?? "") === null };
 }

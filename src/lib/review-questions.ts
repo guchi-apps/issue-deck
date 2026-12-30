@@ -191,10 +191,13 @@ export function hasReviewAnswer(bodies: string[], pullRequestNumber: number, hea
 export function selectReviewAnswerBodies(
   comments: { body: string; user?: { login: string }; writer?: boolean }[],
   appSlug: string | undefined,
+  pullRequestNumber: number,
 ): string[] {
   const appBot = `${appSlug || "issue-deck"}[bot]`;
+  // 同じIssueの別PRへの回答は混ぜない
+  const marker = `${REVIEW_ANSWERS_MARKER}pr=${pullRequestNumber} sha=`;
   return comments
-    .filter((c) => (c.writer === true || c.user?.login === appBot) && c.body?.includes(REVIEW_ANSWERS_MARKER))
+    .filter((c) => (c.writer === true || c.user?.login === appBot) && c.body?.includes(marker))
     .map((c) => c.body);
 }
 

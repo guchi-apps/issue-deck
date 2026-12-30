@@ -71,7 +71,7 @@ append_review_answers() {
   issue="$(gh api "repos/${full_name}/pulls/${pr_number}" --jq '.head.ref' 2>/dev/null || true)"
   [[ "$issue" =~ ^issue-([0-9]+)$ ]] || return 0
   issue="${BASH_REMATCH[1]}"
-  comments="$(gh api --paginate "repos/${full_name}/issues/${issue}/comments" 2>/dev/null | jq -sc 'add // [] | [.[] | select((.body // "") | contains("<!-- issue-deck-review-answers "))]' 2>/dev/null)" || return 0
+  comments="$(gh api --paginate "repos/${full_name}/issues/${issue}/comments" 2>/dev/null | jq -sc --arg pr "$pr_number" 'add // [] | [.[] | select((.body // "") | contains("<!-- issue-deck-review-answers pr=" + $pr + " sha="))]' 2>/dev/null)" || return 0
   for login in $(jq -r '[.[].user.login] | unique | .[]' <<<"$comments" 2>/dev/null); do
     if [[ "$login" != "issue-deck[bot]" ]]; then
       case "$(gh api "repos/${full_name}/collaborators/${login}/permission" --jq .permission 2>/dev/null || true)" in
