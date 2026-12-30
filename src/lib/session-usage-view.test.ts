@@ -79,6 +79,29 @@ describe("sessionUsagePeriodStartMs", () => {
   });
 });
 
+describe("モデル別の集計", () => {
+  it("期間内の単一モデル、複数モデル、不明を重複なく集計する", () => {
+    const summary = buildSessionUsageSummary({
+      entries: [
+        entry({ models: ["claude-opus-5"], costUsd: 5, responses: 10 }),
+        entry({ models: ["api-credit/claude-opus-5", "claude-opus-5"], costUsd: 2, responses: 4, source: "github-actions" }),
+        entry({ agent: "codex", models: ["gpt-6-sol"], costUsd: 3, responses: 5 }),
+        entry({ models: ["claude-opus-5", "gpt-6-sol"], costUsd: 4, responses: 6 }),
+        entry({ models: [], costUsd: 1, responses: 2 }),
+        entry({ models: ["auto"], costUsd: 1, responses: 1 }),
+        entry({ models: ["gpt-6-sol"], costUsd: 100, endedAt: "2026-08-01T00:00:00.000Z" }),
+      ], nowMs: NOW_MS, days: 7, reportedAt: null,
+    });
+    expect(summary.byModel.map(({ kind, model, sessions, responses, costUsd }) => ({ kind, model, sessions, responses, costUsd }))).toEqual([
+      { kind: "model", model: "claude-opus-5", sessions: 2, responses: 14, costUsd: 7 },
+      { kind: "multiple", model: null, sessions: 1, responses: 6, costUsd: 4 },
+      { kind: "model", model: "gpt-6-sol", sessions: 1, responses: 5, costUsd: 3 },
+      { kind: "unknown", model: null, sessions: 2, responses: 3, costUsd: 2 },
+    ]);
+    expect(summary.byModel.reduce((sum, row) => sum + row.costUsd, 0)).toBe(summary.totals.costUsd);
+  });
+});
+
 describe("buildSessionUsageSummary", () => {
   it("期間の外のセッションを落とす", () => {
     const summary = buildSessionUsageSummary({

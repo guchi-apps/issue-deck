@@ -1,6 +1,6 @@
 import type { AgentId } from "@/lib/agents/registry";
 import { modelWeightTier, pickPrimaryModel } from "@/lib/agent-model-color";
-import { API_CREDIT_MODEL_PREFIX, isApiCreditModel, stripApiCreditPrefix } from "@/lib/ai-model-pricing";
+import { API_CREDIT_MODEL_PREFIX, baseModelId, isApiCreditModel, stripApiCreditPrefix } from "@/lib/ai-model-pricing";
 import { startOfJstDayMs, toJstParts } from "@/lib/format-date-time";
 
 /**
@@ -200,6 +200,8 @@ export type UsageReleaseInfo = {
   includedCostUsd: number;
 };
 
+export type UsageModelGroup = UsageTotals & { kind: "model" | "multiple" | "unknown"; model: string | null };
+
 export type SessionUsageSummary = {
   /** 集計した期間（ISO）。`days`は日本時間の日数で、今日を含む */
   since: string;
@@ -209,6 +211,7 @@ export type SessionUsageSummary = {
   totalsByAgent: UsageByAgent;
   totalsBySource: UsageBySource;
   byDay: UsageDay[];
+  byModel: UsageModelGroup[];
   byRepository: UsageGroup[];
   /**
    * 種別別。**実装だけはフェーズごとの行へ割ってある**（#2779）ので、`implementation`の
@@ -788,6 +791,7 @@ export function buildSessionUsageSummary({
   const totalsByAgent = emptyByAgent();
   const totalsBySource = emptyBySource();
   const byDay = new Map<string, UsageDay>();
+  const byModel = new Map<string, UsageModelGroup>();
   const byRepository = new Map<string, UsageGroup>();
   const byKind = new Map<string, UsageGroup>();
   const byIssue = new Map<string, UsageIssue>();
@@ -815,6 +819,16 @@ export function buildSessionUsageSummary({
     addEntry(totalsByAgent[entry.agent], entry);
     addEntry(totalsBySource[entry.source === "github-actions" ? "github-actions" : "local"], entry);
     hosts.add(entry.host);
+
+    // 課金方法の印は同一モデルにまとめる。複数モデルの金額は分割できない。
+    const models = [...new Set(entry.models.map((model) => baseModelId(model.trim())).filter(Boolean))];
+    const kind = models.length === 0 || (models.length === 1 && models[0] === "auto")
+      ? "unknown" : models.length > 1 ? "multiple" : "model";
+    const model = kind === "model" ? models[0] : null;
+    const modelKey = kind === "model" ? `model:${model}` : kind;
+    const modelGroup = byModel.get(modelKey) ?? { kind, model, ...emptyTotals() };
+    addEntry(modelGroup, entry);
+    byModel.set(modelKey, modelGroup);
 
     const dateKey = jstDateKey(entry.endedAt);
     if (dateKey) {
@@ -950,6 +964,7 @@ export function buildSessionUsageSummary({
     totalsByAgent,
     totalsBySource,
     byDay: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    byModel: [...byModel.values()].sort((a, b) => b.costUsd - a.costUsd || (a.model ?? a.kind).localeCompare(b.model ?? b.kind)),
     byRepository: [...byRepository.values()].sort(byCost),
     byKind: [...byKind.values()].sort(compareUsageKinds),
     implementationSessions,
