@@ -88,6 +88,19 @@ describe("アーティファクトの原本の取り込み（#2154・#5144）", 
     expect(line).toContain(URL_ID);
   });
 
+  it("ホスト名は環境変数に無くてもdispatch.envから読む（#6643）", async () => {
+    writeFileSync(
+      path.join(workDir, "dispatch.env"),
+      "APP_BASE_URL=https://deck.example.test\nDISPATCH_SECRET=dummy\nDISPATCH_HOST_NAME=file-host\n",
+    );
+    const file = path.join(workDir, "scratch", "design.html");
+    writeFileSync(file, "<!DOCTYPE html><title>案</title>");
+    const line = artifactLine(
+      await runHook("Artifact", { file_path: file }, `Published: https://claude.ai/artifact/${URL_ID}`),
+    );
+    expect(line).toContain('"hostName": "file-host"');
+  });
+
   it("publish_filesはindex.htmlのエントリの原本を送る", async () => {
     const file = path.join(workDir, "scratch", "page.html");
     writeFileSync(file, "<!DOCTYPE html><title>案</title>");
