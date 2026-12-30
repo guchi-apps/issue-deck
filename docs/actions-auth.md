@@ -45,3 +45,12 @@
 4. ワークフローの`secrets.PROGRESS_REPORT_SECRET`の受け渡しと、organization secretの配布を外す
 
 ホスト上のスクリプトは固定の値を使い続けるため、サーバー側の`PROGRESS_REPORT_SECRET`は残す。
+
+## issue-deck自身のrefは絞らない
+
+issue-deck自身から呼ぶ場合は、`job_workflow_ref`のrefを制限しない（PR #6634のレビュー指摘を受けて決めた）。
+
+- 固定の値`PROGRESS_REPORT_SECRET`はorganizationのsecretで、environmentによる保護が無い。このリポジトリでブランチのワークフローを書き換えられる人は固定の値を読めるため、短期の値を通しても権限は増えない
+- `main`・`develop`・配布タグに限ると、issue-deck自身のPR実行が403になり、進捗報告などが失敗する
+- **固定の値の配布を外す（またはブランチから読めなくする）ときは、この前提が崩れるので同時に絞る**
+

@@ -52,7 +52,8 @@ export function sharedWorkflowName(claims: ActionsOidcClaims): string | null {
   if (!ref || !path.toLowerCase().startsWith(prefix)) return null;
 
   // issue-deck自身はローカルパス参照なので、refはそのブランチ・PRになる。配布先は
-  // 配ったタグ（か本番と同じmain）だけを通し、開発中のブランチを指す呼び出しは受けない
+  // 配ったタグ（か本番と同じmain）だけを通し、開発中のブランチを指す呼び出しは受けない。
+  // 自身のrefを絞らないのは意図した判断（docs/actions-auth.md「issue-deck自身のrefは絞らない」）
   const isSelf = claims.repository.toLowerCase() === WORKFLOW_REPOSITORY;
   if (!isSelf && !/^refs\/(tags\/workflows\/v\d+|heads\/main)$/.test(ref)) return null;
 
