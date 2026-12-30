@@ -1435,6 +1435,7 @@ jobs:
       only: ${{ inputs.only }}
     permissions:
       contents: read
+      id-token: write # 短期の値の発行に要る（docs/actions-auth.md）
     secrets: inherit
 ```
 
