@@ -83,6 +83,31 @@ function openIssueGroup(detail: HTMLElement, label = "#2504") {
 
 afterEach(() => cleanup());
 
+describe("モデル別の表示", () => {
+  it("金額の割合と複数モデル・不明の使用量を表示する", () => {
+    renderPanel(response([
+      entry({ models: ["claude-opus-5"], costUsd: 6, responses: 10 }),
+      entry({ models: ["gpt-6-sol", "claude-opus-5"], costUsd: 3, responses: 5 }),
+      entry({ models: [], costUsd: 1, responses: 2 }),
+    ]));
+    const section = screen.getByRole("region", { name: "モデル別" });
+    expect(within(section).getByText("Claude Opus 5")).toBeTruthy();
+    expect(within(section).getByText("60%")).toBeTruthy();
+    expect(within(section).getByText("複数モデル")).toBeTruthy();
+    expect(within(section).getByText("モデル不明")).toBeTruthy();
+    expect(within(section).getByText("1 セッション · 5 応答")).toBeTruthy();
+  });
+
+  it("記録がない場合と金額を算出できない場合を区別する", () => {
+    const { rerender } = renderPanel(response([]));
+    expect(within(screen.getByRole("region", { name: "モデル別" })).getByText("記録がありません")).toBeTruthy();
+    rerender(<SessionUsagePanel data={response([entry({ costUsd: 0 })])} plan={PLAN_LOADED} isLoading={false} error={null} days={7} onChangeDays={() => {}} onRefresh={() => {}} />);
+    const section = screen.getByRole("region", { name: "モデル別" });
+    expect(within(section).getByText("—")).toBeTruthy();
+    expect(within(section).queryByText("記録がありません")).toBeNull();
+  });
+});
+
 describe("SessionUsagePanel", () => {
   const liveSession = {
     host: "subpc",
