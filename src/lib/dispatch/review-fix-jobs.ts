@@ -100,7 +100,7 @@ export async function validateReviewFixTarget(target: ReviewFixTarget, options: 
     throw new Error("現在のHEADに修正対象のレビュー指摘がありません");
   }
   // 画面で答えた確認事項（#6636）。Codexの修正役はIssueのコメントを読まないので、指摘の本文へ足す
-  const answers = selectReviewAnswerBodies(handoffs, process.env.NEXT_PUBLIC_GITHUB_APP_SLUG, target.pullRequest);
+  const answers = selectReviewAnswerBodies(handoffs, process.env.NEXT_PUBLIC_GITHUB_APP_SLUG, target.pullRequest, target.headSha);
   const sessions = await db.dispatchSession.count({ where: { repositoryFullName: target.repository, issueNumber: target.issueNumber, state: "ALIVE" } });
   if (sessions) throw new Error("同じIssueの実装セッションが残っているため停止しました");
   const jobs = await db.dispatchJob.count({ where: { repositoryFullName: target.repository, issueNumber: target.issueNumber, kind: { in: ["LAUNCH", "INSTRUCTION"] }, status: { in: [...activeStatuses] } } });

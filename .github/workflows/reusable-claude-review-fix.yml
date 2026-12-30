@@ -374,7 +374,7 @@ jobs:
           # 画面で答えた確認事項(#6636)。issue-deckのApp botか書き込み権限者の投稿だけを足す
           ANSWERS="$(gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100" --paginate \
             | mark_writers \
-            | jq -r --arg pr "$PR_NUMBER" '.[] | select(.user.login == "issue-deck[bot]" or .writer == true) | select((.body // "") | contains("<!-- issue-deck-review-answers pr=" + $pr + " sha=")) | .body')"
+            | jq -r --arg mark "<!-- issue-deck-review-answers pr=${PR_NUMBER} sha=${HEAD_SHA} -->" '[.[] | select(.user.login == "issue-deck[bot]" or .writer == true) | select((.body // "") | contains($mark)) | .body] | last // empty')"
           if [ -n "$ANSWERS" ]; then
             printf '\n\n---\n\n# 確認事項への利用者の回答（指摘より優先する）\n\n%s\n' "$ANSWERS" >> /tmp/review-comment.md
           fi

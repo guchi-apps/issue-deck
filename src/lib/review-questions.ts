@@ -241,18 +241,22 @@ export function hasReviewAnswer(bodies: string[], pullRequestNumber: number, hea
 /**
  * 確認事項への回答コメントを選ぶ。**IssueDeckのApp botか、書き込み権限者の投稿だけ**を採る。
  * ほかのbot（claude・github-actions）は、引用で印を含みうるので採らない。
+ * 返すのは今のHEADへの最新の1件だけ。前のHEADの回答や答え直す前の回答は、指摘より優先させない。
  */
 export function selectReviewAnswerBodies(
   comments: { body: string; user?: { login: string }; writer?: boolean }[],
   appSlug: string | undefined,
   pullRequestNumber: number,
+  headSha: string,
 ): string[] {
   const appBot = `${appSlug || "issue-deck"}[bot]`;
   // 同じIssueの別PRへの回答は混ぜない
-  const marker = `${REVIEW_ANSWERS_MARKER}pr=${pullRequestNumber} sha=`;
+  const marker = `${REVIEW_ANSWERS_MARKER}pr=${pullRequestNumber} sha=${headSha} -->`;
+  // GitHubはコメントを古い順に返す
   return comments
     .filter((c) => (c.writer === true || c.user?.login === appBot) && c.body?.includes(marker))
-    .map((c) => c.body);
+    .map((c) => c.body)
+    .slice(-1);
 }
 
 /** PR本文の`## 検証結果`にある未回答の件数を0にする。印が無ければnull */

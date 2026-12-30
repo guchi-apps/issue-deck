@@ -17,7 +17,7 @@ export async function loadReviewQuestions(params: {
   issueNumber: number;
   headSha: string;
   token: string;
-}): Promise<(ReviewQuestionSet & { answered: boolean }) | null> {
+}): Promise<(ReviewQuestionSet & { answered: boolean; recorded: boolean }) | null> {
   const reviews = await fetchAllComments(params.repositoryFullName, params.pullRequestNumber, params.token);
   const collected = collectReviewQuestions(reviews.filter(trustedComment), params.headSha);
   if (!collected) return null;
@@ -25,11 +25,10 @@ export async function loadReviewQuestions(params: {
   const issueComments = await fetchAllComments(params.repositoryFullName, params.issueNumber, params.token);
   // 同じコミットでも、後から出た確認事項には前の回答を当てない
   const since = issueComments.filter((comment) => comment.created_at >= askedAt);
-  const answers = selectReviewAnswerBodies(since, process.env.NEXT_PUBLIC_GITHUB_APP_SLUG, params.pullRequestNumber);
+  const answers = selectReviewAnswerBodies(since, process.env.NEXT_PUBLIC_GITHUB_APP_SLUG, params.pullRequestNumber, params.headSha);
   const slug = process.env.NEXT_PUBLIC_GITHUB_APP_SLUG;
   // 回答を記録しただけで後続処理に失敗した場合は、完了の印が無いので再度回答できる
-  const answered =
-    hasReviewAnswer(answers, params.pullRequestNumber, params.headSha) &&
-    hasReviewAnswersDone(since, slug, params.pullRequestNumber, params.headSha);
-  return { ...set, answered };
+  const recorded = hasReviewAnswer(answers, params.pullRequestNumber, params.headSha);
+  const answered = recorded && hasReviewAnswersDone(since, slug, params.pullRequestNumber, params.headSha);
+  return { ...set, answered, recorded };
 }

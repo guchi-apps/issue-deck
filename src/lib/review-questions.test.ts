@@ -124,11 +124,15 @@ describe("回答", () => {
     const answers = resolveReviewAnswers(set.questions, [{ questionId: "q1", choice: "delete", text: null }])!;
     const body = buildReviewAnswersComment({ pullRequestNumber: 3, headSha: "abc", answers, posterMarker: "" });
     const comment = (login: string, writer = false) => ({ body, created_at: "1", user: { login }, writer });
-    expect(hasReviewAnswer(selectReviewAnswerBodies([comment("issue-deck[bot]")], undefined, 3), 3, "abc")).toBe(true);
-    expect(selectReviewAnswerBodies([comment("claude[bot]"), comment("stranger")], undefined, 3)).toEqual([]);
-    expect(selectReviewAnswerBodies([comment("owner", true)], undefined, 3)).toHaveLength(1);
+    expect(hasReviewAnswer(selectReviewAnswerBodies([comment("issue-deck[bot]")], undefined, 3, "abc"), 3, "abc")).toBe(true);
+    expect(selectReviewAnswerBodies([comment("claude[bot]"), comment("stranger")], undefined, 3, "abc")).toEqual([]);
+    expect(selectReviewAnswerBodies([comment("owner", true)], undefined, 3, "abc")).toHaveLength(1);
     // 同じIssueの別PRへの回答は採らない
-    expect(selectReviewAnswerBodies([comment("owner", true)], undefined, 4)).toEqual([]);
+    expect(selectReviewAnswerBodies([comment("owner", true)], undefined, 4, "abc")).toEqual([]);
+    // 前のHEADの回答と、答え直す前の回答は採らない
+    expect(selectReviewAnswerBodies([comment("owner", true)], undefined, 3, "def")).toEqual([]);
+    const redone = { ...comment("owner", true), body: `訂正\n${body}` };
+    expect(selectReviewAnswerBodies([comment("owner", true), redone], undefined, 3, "abc")).toEqual([redone.body]);
   });
 
   it("PR本文の未回答件数を0にする", () => {

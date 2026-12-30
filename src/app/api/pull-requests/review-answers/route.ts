@@ -135,14 +135,15 @@ async function handlePOST(request: NextRequest) {
     let repairFailure: string | null = null;
     if (verdict.reviewKind === "changes-requested") {
       const repair = await startPullRequestRepair(repository, owner, repo, number);
-      if (repair.ok) {
+      // 回答を記録済み＝再試行。前回の起動が残っていれば、完了の記録だけを済ませる
+      if (repair.ok || (set.recorded && repair.error === "repair_in_progress")) {
         await markAnswered();
         return respond({ outcome: "repair" });
       }
       repairFailure = repair.message ?? null;
     }
     const session = await requestReviewFixSession({ owner, repo, number, note: SESSION_NOTE, token, user });
-    if (session.ok) {
+    if (session.ok || (set.recorded && session.error === "already_requested")) {
       await markAnswered();
       return respond({ outcome: "session" });
     }
