@@ -21,10 +21,13 @@ export function ReviewQuestionForm({
   questions,
   pullRequest,
   onAnswered,
+  fixUnavailableReason = null,
 }: {
   questions: ReviewQuestionSet;
   pullRequest: PullRequestSummary;
   onAnswered: () => void;
+  /** このPRは直す回答をしても修正を始められないときの理由（#6646）。答える前に出す */
+  fixUnavailableReason?: string | null;
 }) {
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [texts, setTexts] = useState<Record<string, string>>({});
@@ -75,6 +78,11 @@ export function ReviewQuestionForm({
   return (
     <div role="group" aria-label="確認事項への回答" className="flex min-w-0 flex-col gap-2">
       <p className="text-xs font-semibold">確認が{questions.questions.length}件あります。どうするか選んでください</p>
+      {fixUnavailableReason && (
+        <p className="break-words text-xs text-amber-800 dark:text-amber-300">
+          このPRは、直す回答をしても修正が自動では始まりません（回答の記録はできます）。{fixUnavailableReason}
+        </p>
+      )}
       {questions.questions.map((question, index) => (
         <fieldset key={question.id} className="flex min-w-0 flex-col gap-1.5 rounded-md border bg-card p-2.5">
           <legend className="sr-only">{question.question}</legend>
@@ -121,7 +129,9 @@ export function ReviewQuestionForm({
         </fieldset>
       ))}
       {questions.hasOtherFindings && (
-        <p className="text-xs text-muted-foreground">あわせて、判断の要らない指摘も同じ修正で直します。</p>
+        <p className="text-xs text-muted-foreground">
+          {fixUnavailableReason ? "このほかに、判断の要らない指摘もあります。" : "あわせて、判断の要らない指摘も同じ修正で直します。"}
+        </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" className="h-9 text-xs" disabled={busy || !answerable} onClick={() => void submit()}>

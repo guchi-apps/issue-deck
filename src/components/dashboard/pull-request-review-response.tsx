@@ -285,6 +285,13 @@ export function PullRequestReviewResponse({
           questions={openQuestions}
           pullRequest={pullRequest}
           onAnswered={onRefresh}
+          // 自動修正もセッションへの依頼も使えないと分かっているPRでは、答える前に伝える（#6646）。
+          // セッションの状態を読めなかっただけの場合は、送れることがあるので出さない
+          fixUnavailableReason={
+            !action.autoRepair && !action.request.available && action.request.alternative === "draft-fix-issue"
+              ? action.request.reason
+              : null
+          }
         />
       )}
 
