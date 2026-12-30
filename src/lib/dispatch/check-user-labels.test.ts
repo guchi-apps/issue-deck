@@ -85,8 +85,9 @@ describe("addCheckUserWithReason", () => {
 
   it("01.check-mergeに別の理由が重なったら印のコメントを残し、直近の保留より後にあれば重ねない（#6643）", async () => {
     addIssueLabels.mockResolvedValue(["00.check-user", "01.check-merge"]);
-    const hold = { body: "<!-- issue-deck-review-hold pr=1 label=01.check-merge kind=new -->" };
-    const overlap = { body: "<!-- issue-deck-review-hold-overlap -->" };
+    const user = { type: "Bot" };
+    const hold = { user, body: "<!-- issue-deck-review-hold pr=1 label=01.check-merge kind=new -->" };
+    const overlap = { user, body: "<!-- issue-deck-review-hold-overlap -->" };
 
     fetchCommentsForIssue.mockResolvedValue([overlap, hold]);
     await addCheckUserWithReason("guchi-apps", "issue-deck", 4, "token", "input");
@@ -96,6 +97,11 @@ describe("addCheckUserWithReason", () => {
     fetchCommentsForIssue.mockResolvedValue([hold, overlap]);
     await addCheckUserWithReason("guchi-apps", "issue-deck", 4, "token", "input");
     expect(createComment).toHaveBeenCalledTimes(1);
+
+    // 第三者が書いた印は、記録済みとみなさない
+    fetchCommentsForIssue.mockResolvedValue([hold, { ...overlap, user: { type: "User" } }]);
+    await addCheckUserWithReason("guchi-apps", "issue-deck", 4, "token", "input");
+    expect(createComment).toHaveBeenCalledTimes(2);
   });
 
   it("keepExistingReasonsに挙げた理由が既に付いていれば、付け替えない（#1905）", async () => {

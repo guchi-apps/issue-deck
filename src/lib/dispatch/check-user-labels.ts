@@ -107,9 +107,10 @@ async function markReviewHoldOverlap(
   token: string,
 ): Promise<void> {
   try {
-    const bodies = (await fetchCommentsForIssue(owner, repo, issueNumber, token)).map(
-      (comment) => comment.body ?? "",
-    );
+    // 解除側はbotの印だけを読む。第三者が同じ印を書いても、記録を省かないように揃える
+    const bodies = (await fetchCommentsForIssue(owner, repo, issueNumber, token))
+      .filter((comment) => comment.user?.type === "Bot")
+      .map((comment) => comment.body ?? "");
     const lastHold = bodies.findLastIndex((body) =>
       /<!-- issue-deck-(review-hold|auto-merge-failed) pr=/.test(body),
     );
