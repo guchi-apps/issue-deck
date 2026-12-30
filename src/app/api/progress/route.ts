@@ -7,7 +7,7 @@ import {
 } from "@/lib/github/query-progress";
 import { reportProgressStatus } from "@/lib/github/report-progress";
 import { parseProgressStatusKey, type ProgressStatusKey } from "@/lib/issue-progress";
-import { authorizeProgressReport } from "@/lib/progress-report-auth";
+import { actionsAuthStatusCode, authorizeActionsCall } from "@/lib/actions-auth";
 
 /**
  * 進捗報告API（#991 Phase 2）。
@@ -32,12 +32,9 @@ export function POST(request: NextRequest) {
 }
 
 async function handlePOST(request: NextRequest) {
-  const auth = authorizeProgressReport(request.headers.get("authorization"));
-  if (auth === "not_configured") {
-    return NextResponse.json({ error: "not_configured" }, { status: 503 });
-  }
-  if (auth === "unauthorized") {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const auth = await authorizeActionsCall(request.headers.get("authorization"), "progress.report");
+  if (auth.status !== "ok") {
+    return NextResponse.json({ error: auth.status }, { status: actionsAuthStatusCode(auth.status) });
   }
 
   const payload = await request.json().catch(() => null);
@@ -51,6 +48,10 @@ async function handlePOST(request: NextRequest) {
 
   if (!repositoryFullName || issueNumber === null || !status) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  if (!auth.permits(repositoryFullName)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
   const result = await reportProgressStatus({ repositoryFullName, issueNumber, status });
@@ -84,18 +85,19 @@ export function GET(request: NextRequest) {
 }
 
 async function handleGET(request: NextRequest) {
-  const auth = authorizeProgressReport(request.headers.get("authorization"));
-  if (auth === "not_configured") {
-    return NextResponse.json({ error: "not_configured" }, { status: 503 });
-  }
-  if (auth === "unauthorized") {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const auth = await authorizeActionsCall(request.headers.get("authorization"), "progress.read");
+  if (auth.status !== "ok") {
+    return NextResponse.json({ error: auth.status }, { status: actionsAuthStatusCode(auth.status) });
   }
 
   const params = request.nextUrl.searchParams;
   const repositoryFullName = params.get("repository");
   if (!repositoryFullName?.includes("/")) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  if (!auth.permits(repositoryFullName)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
   const issueParam = params.get("issue");

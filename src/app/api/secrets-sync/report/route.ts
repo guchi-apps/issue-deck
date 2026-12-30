@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authorizeProgressReport } from "@/lib/progress-report-auth";
+import { actionsAuthStatusCode, authorizeActionsCall } from "@/lib/actions-auth";
 import { normalizeOnlyKeys } from "@/lib/secrets-sync";
 import { recordSecretsSyncReport } from "@/lib/secrets-sync-runs";
 
@@ -20,12 +20,9 @@ import { recordSecretsSyncReport } from "@/lib/secrets-sync-runs";
  * 届かなかった実行は`expireStaleSecretSyncRuns`が時間切れとして倒す。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeProgressReport(request.headers.get("authorization"));
-  if (auth === "not_configured") {
-    return NextResponse.json({ error: "not_configured" }, { status: 503 });
-  }
-  if (auth === "unauthorized") {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const auth = await authorizeActionsCall(request.headers.get("authorization"), "secrets-sync.report");
+  if (auth.status !== "ok") {
+    return NextResponse.json({ error: auth.status }, { status: actionsAuthStatusCode(auth.status) });
   }
 
   const payload = await request.json().catch(() => null);
@@ -36,6 +33,10 @@ export async function POST(request: NextRequest) {
       : null;
   if (!repositoryFullName) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
+  if (!auth.permits(repositoryFullName)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
   const failedKeys = toKeyNames(payload?.failedKeys);

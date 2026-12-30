@@ -140,6 +140,7 @@ jobs:
   labels:
     uses: guchi-apps/issue-deck/.github/workflows/reusable-issue-labels.yml@workflows/v9
     permissions:
+      id-token: write # 短期の値の発行に要る（docs/actions-auth.md）
       issues: write
       pull-requests: write
       contents: write
@@ -775,7 +776,7 @@ DBの`Repository.archived`はリポジトリの再同期などでしか更新さ
 
 **この自動マージはCLAUDE.mdの自動マージ不可カテゴリ（GitHub Actionsの変更）に対する唯一の
 例外で、対象はこの配布PRに限られる。** 差分が`@workflows/vN`と`prompts-ref`の置換と、廃止した旧リリース
-caller（`release-develop-to-main.yml`）の削除（#6551）だけの機械的なPRで、配るタグ自体はissue-deck側で確認を通してから切っているため、配布先で見ても
+caller（`release-develop-to-main.yml`）の削除（#6551）、`issue-labels`・`sync-secrets`のcallerへの`id-token: write`の追加（#6622）だけの機械的なPRで、配るタグ自体はissue-deck側で確認を通してから切っているため、配布先で見ても
 判断材料が増えない。
 
 #### 連続して押せないようにしてある（#1602）

@@ -1439,6 +1439,7 @@ export function POST(request: NextRequest) {
   出る**（メモリ側だけで完結するため）ので、再起動して消えることでしか気付けない。
   `lib/db.ts`のPrismaClientと同じ形で1つに寄せる（`AsyncLocalStorage`も同じ理由で共有する。
   同じ作りのAI API消費量`lib/claude/api-usage.ts`も同様）。開発時のHMRで実体が増えるのも防げる。
+- `lib/actions-auth.ts`・`lib/actions-oidc.ts` … GitHub Actionsから呼ばれる受け口の認証・認可。短期の値（OIDC）と固定の値の両方を受ける（#6622。[actions-auth.md](actions-auth.md)）
 - **Projectへの書き込み経路は`POST /api/progress`の1本だけ。** ワークフローもローカル実行も
   Projectを直接更新せず、このAPIへ`ProgressStatusKey`を報告する
   （[`lib/github/report-progress.ts`](../src/lib/github/report-progress.ts)）。Projects v2の

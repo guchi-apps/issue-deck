@@ -53,6 +53,8 @@ const DISPATCH = `jobs:
 const LABELS = `jobs:
   labels:
     uses: guchi-apps/issue-deck/.github/workflows/reusable-issue-labels.yml@workflows/v11
+    permissions:
+      issues: write
 `;
 
 const CI = `jobs:
@@ -81,6 +83,38 @@ describe("propagate-workflow-tag.sh の書き換え", () => {
     expect(body).toContain("@workflows/v12");
     expect(body).toContain("prompts-ref: workflows/v12");
     expect(body).not.toContain("v11");
+  });
+
+  it("issue-labels・sync-secretsのcallerには id-token: write を足し、2度目は重ねない", () => {
+    // 呼び先が権限を要求するため、タグだけ上げると起動に失敗する（#6622）
+    const caller = `jobs:
+  authorize:
+    runs-on: ubuntu-latest
+  labels:
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-issue-labels.yml@workflows/v11
+    permissions:
+      issues: write
+`;
+    const dir = setup({ "issue-labels.yml": caller, "claude-ci-fix.yml": DISPATCH });
+
+    rewrite(dir, "workflows/v12");
+    rewrite(dir, "workflows/v12");
+
+    const body = readFileSync(join(dir, ".github/workflows/issue-labels.yml"), "utf8");
+    expect(body).toContain("    permissions:\n      id-token: write\n      issues: write");
+    expect(body.match(/id-token/g)).toHaveLength(1);
+    expect(readFileSync(join(dir, ".github/workflows/claude-ci-fix.yml"), "utf8")).not.toContain("id-token");
+  });
+
+  it("権限を足せないcallerは失敗させ、起動できないPRを作らない", () => {
+    const dir = setup({
+      "issue-labels.yml": `jobs:
+  labels:
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-issue-labels.yml@workflows/v11
+`,
+    });
+
+    expect(() => rewrite(dir, "workflows/v12")).toThrow();
   });
 
   it("共有ワークフローと無関係なファイルは触らない", () => {

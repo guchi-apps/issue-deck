@@ -205,6 +205,25 @@ on:
         default: ""
 
 env:
+  # 短期の値（GitHubのOIDCトークン）が使えるときは、固定の値の代わりに使う（#6622）。
+  # 受け口が200を返さない（この口の無い古い本番・id-tokenの権限が無い実行）ときは固定の値のまま。
+  # 各ステップは先頭で `eval "${ISSUE_DECK_AUTH_SH:-}"` する。トークンは短命なので呼ぶ直前に取る
+  ISSUE_DECK_AUTH_SH: |
+    if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${APP_BASE_URL:-}" ]; then
+      oidc="$(curl -sS -m 10 -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" \
+        "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=issue-deck" 2>/dev/null | jq -r '.value // empty' 2>/dev/null)" || oidc=""
+      if [ -n "$oidc" ]; then
+        echo "::add-mask::$oidc"
+        code="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $oidc" \
+          "${APP_BASE_URL%/}/api/actions-auth" 2>/dev/null)" || code=000
+        if [ "$code" = "200" ]; then
+          PROGRESS_REPORT_SECRET="$oidc"
+        else
+          echo "::notice::短期の値が受け付けられなかったため、固定の値を使います（HTTP $code）"
+        fi
+      fi
+      unset oidc code
+    fi
   # Codexの判定印を読むコメントの絞り込み条件。サブPCがユーザー本人のトークンで投稿するため
   # 書き込み権限のある投稿者に限る(入力は`mark_writers`の出力)。読む箇所はすべてこれを使う(#4969・#5004)
   CODEX_TRUSTED_COMMENTS_JQ: '.[] | select(.writer == true) | .body'
@@ -636,6 +655,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ISSUE_NUMBER: ${{ needs.identify-issue.outputs.number }}
         run: |
+          eval "${ISSUE_DECK_AUTH_SH:-}"
           set -euo pipefail
           if [ -z "$ISSUE_NUMBER" ]; then
             # 実装Issueを持たないPRだけは共通設定を使用する。取得失敗は推測しない。
@@ -1013,6 +1033,7 @@ jobs:
       requested: ${{ steps.request.outputs.requested }}
     permissions:
       pull-requests: read
+      id-token: write
     steps:
       - name: CodexレビューをDeskMiniへ依頼する（結果は待たない）
         id: request
@@ -1027,6 +1048,7 @@ jobs:
           APP_BASE_URL: ${{ vars.APP_BASE_URL }}
           PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
         run: |
+          eval "${ISSUE_DECK_AUTH_SH:-}"
           set -uo pipefail
           eval "$MARK_WRITERS_SH"
           fail() {
@@ -1202,6 +1224,7 @@ jobs:
       issues: write
       # 予約失敗の確認待ちを外す前に、今のHEADのCIが成功しているかを読むため
       actions: read
+      id-token: write
     steps:
       - name: GitHub Appのインストールトークンを発行する
         # 期限切れが単一障害点になるsecrets.WORKFLOW_PATを、1時間で失効するインストールトークンへ
@@ -1251,6 +1274,7 @@ jobs:
           APP_BASE_URL: ${{ vars.APP_BASE_URL }}
           PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
         run: |
+          eval "${ISSUE_DECK_AUTH_SH:-}"
           set -uo pipefail
           eval "$MARK_WRITERS_SH"
           emit() {

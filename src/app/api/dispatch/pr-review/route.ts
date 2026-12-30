@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { DISPATCH_AGENTS, parseDispatchAgent } from "@/lib/dispatch/dispatch-job";
 import { describePrReviewGateState, parsePrReviewSha } from "@/lib/dispatch/pr-review";
 import { getPrReviewGate, requestPrReviewJob } from "@/lib/dispatch/pr-review-jobs";
-import { authorizeProgressReport } from "@/lib/progress-report-auth";
+import { actionsAuthStatusCode, authorizeActionsCall } from "@/lib/actions-auth";
 
 /**
  * develop向けPRのAIレビュー（`PR_REVIEW`）の依頼と状態の取得（#3990）。
@@ -20,9 +20,10 @@ import { authorizeProgressReport } from "@/lib/progress-report-auth";
  * レスポンス: `{ "state": "missing|pending|done|failed|stale", "verdict"?, "reason"?, "message" }`
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeProgressReport(request.headers.get("authorization"));
-  if (auth === "not_configured") return NextResponse.json({ error: "not_configured" }, { status: 503 });
-  if (auth === "unauthorized") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const auth = await authorizeActionsCall(request.headers.get("authorization"), "pr-review");
+  if (auth.status !== "ok") {
+    return NextResponse.json({ error: auth.status }, { status: actionsAuthStatusCode(auth.status) });
+  }
 
   const payload = await request.json().catch(() => null);
   const action = payload?.action === "status" ? "status" : payload?.action === "request" ? "request" : null;
@@ -47,6 +48,9 @@ export async function POST(request: NextRequest) {
     (action === "request" && !baseSha)
   ) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+  if (!auth.permits(repositoryFullName)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   const target = { repositoryFullName, prNumber, headSha, agent };
 
