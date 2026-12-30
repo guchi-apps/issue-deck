@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { previewModeGuard } from "@/lib/preview-mode";
 import { advanceActivePublications } from "@/lib/publish-flow/advance";
@@ -22,12 +22,14 @@ const SWEEP_WAIT_MS = 5 * 1000;
 export async function POST(request: NextRequest) {
   const guard = previewModeGuard();
   if (guard) return guard;
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") return NextResponse.json({ error: "not_configured" }, { status: 503 });
   if (auth === "unauthorized") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const payload = await request.json().catch(() => null);
   const hostName = typeof payload?.host === "string" ? payload.host : "";
   if (!hostName) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), hostName);
+  if (foreign) return foreign;
 
   // 片方の障害で他方を止めない
   const run = <T>(label: string, task: () => Promise<T>) =>

@@ -1,5 +1,7 @@
 import { createHmac } from "node:crypto";
 
+import { db } from "@/lib/db";
+
 /**
  * ジョブ保存直後にサブPCへ「キューを見に行け」と知らせる（#4200）。
  *
@@ -46,10 +48,25 @@ export function parseWakeTargets(raw: string | undefined): Map<string, string> {
 
 const pending = new Set<string>();
 
+/**
+ * 署名の鍵。ホストごとの鍵（#6621）を実際に使っているホストには、そのハッシュを使う
+ * （鍵の値はサーバーに無く、受け手は自分の鍵から同じハッシュを作れる）。それ以外は共通の鍵
+ */
+async function wakeSecretFor(hostName: string): Promise<string | undefined> {
+  try {
+    const key = await db.dispatchHostKey.findUnique({ where: { host: hostName } });
+    if (key?.lastUsedAt) return key.keyHash;
+  } catch {
+    // 読めなくても通知は起床を早めるだけなので、共通の鍵で続ける
+  }
+  return process.env.DISPATCH_SECRET;
+}
+
 export async function sendWake(hostName: string, now: () => number = Date.now): Promise<boolean> {
-  const secret = process.env.DISPATCH_SECRET;
   const origin = parseWakeTargets(process.env.DISPATCH_WAKE_TARGETS).get(hostName);
-  if (!secret || !origin) return false;
+  if (!origin) return false;
+  const secret = await wakeSecretFor(hostName);
+  if (!secret) return false;
   const timestamp = now();
   try {
     const res = await fetch(`${origin}${WAKE_PATH}`, {

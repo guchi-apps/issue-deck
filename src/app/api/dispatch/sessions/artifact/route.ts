@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { parseArtifactUrlId } from "@/lib/artifact-document";
 import { verifyArtifactToken } from "@/lib/dispatch/artifact-token";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import {
   parseSessionArtifactDescription,
@@ -31,7 +31,7 @@ import { parseSessionHostName } from "@/lib/dispatch/session-plan";
  */
 export async function POST(request: NextRequest) {
   const authorization = request.headers.get("authorization");
-  const auth = authorizeDispatch(authorization);
+  const auth = await authorizeDispatch(authorization);
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -57,6 +57,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
+  const hostName = parseSessionHostName(payload?.hostName);
+  const foreign = await rejectForeignDispatchHost(authorization, hostName);
+  if (foreign) return foreign;
+
   // 付随情報は**形が想定外ならnullへ倒す**（リクエスト自体は拒否しない）。見た目が出ることの
   // 方が価値が高く、見出しやURLが欠けても表示できる
   const claudeUrlId = parseArtifactUrlId(payload?.claudeUrl);
@@ -65,7 +69,7 @@ export async function POST(request: NextRequest) {
     const artifact = await saveSessionArtifact({
       repositoryFullName: target.repositoryFullName,
       issueNumber: target.issueNumber,
-      hostName: parseSessionHostName(payload?.hostName),
+      hostName,
       title: parseSessionArtifactTitle(payload?.title),
       description: parseSessionArtifactDescription(payload?.description),
       favicon: parseSessionArtifactFavicon(payload?.favicon),

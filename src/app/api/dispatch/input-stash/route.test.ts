@@ -24,6 +24,7 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/dispatch/dispatch-auth", () => ({
   authorizeDispatch: (h: string | null) => (h === "Bearer ok" ? "ok" : "unauthorized"),
+  rejectForeignDispatchHost: async () => null,
 }));
 vi.mock("@/lib/auth-user", () => ({ requireUserId: async () => currentUser }));
 vi.mock("@/lib/preview-mode", () => ({ previewModeGuard: () => null }));

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { db } from "@/lib/db";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchRecord } from "@/lib/dispatch/dispatch-auth";
 import { formatKnownManualTasks, listKnownManualTasks } from "@/lib/publish-flow/tasks";
 
 /**
@@ -14,7 +14,7 @@ import { formatKnownManualTasks, listKnownManualTasks } from "@/lib/publish-flow
  * `GET /api/dispatch/release-fix-context?jobId=<ジョブID>`
  */
 export async function GET(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") return NextResponse.json({ error: "not_configured" }, { status: 503 });
   if (auth === "unauthorized") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
@@ -29,6 +29,11 @@ export async function GET(request: NextRequest) {
   if (!fix || (!active && fix.mode !== "salvage" && fix.mode !== "reapply")) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
+  const foreign = await rejectForeignDispatchRecord(
+    request.headers.get("authorization"),
+    async () => (await db.dispatchJob.findUnique({ where: { id: jobId }, select: { claimedByHost: true } }))?.claimedByHost,
+  );
+  if (foreign) return foreign;
   const known =
     fix.mode === "fix" ? formatKnownManualTasks(await listKnownManualTasks(fix.publication.repositoryFullName, fix.publication.id)) : "";
   return NextResponse.json(

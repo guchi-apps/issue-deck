@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { db } from "@/lib/db";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { buildSharedTokenReviewMeta } from "@/lib/release-review-shared-token-meta";
 import { BLOCKING_POLICY_LINES, checklistPromptText } from "@/lib/release-review-checklist";
 import { loadReleaseReviewContext } from "@/lib/release-review-context-load";
@@ -13,7 +13,7 @@ import { loadReleaseReviewContext } from "@/lib/release-review-context-load";
  * `GET /api/dispatch/release-review-context?jobId=<ジョブID>`
  */
 export async function GET(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") return NextResponse.json({ error: "not_configured" }, { status: 503 });
   if (auth === "unauthorized") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
@@ -23,6 +23,8 @@ export async function GET(request: NextRequest) {
   if (!job || job.kind !== "RELEASE_REVIEW" || job.prNumber == null || !job.baseSha || !job.headSha) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), job.claimedByHost);
+  if (foreign) return foreign;
   const context = await loadReleaseReviewContext({
     repoFullName: job.repositoryFullName,
     prNumber: job.prNumber,

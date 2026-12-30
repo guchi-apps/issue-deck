@@ -18,7 +18,7 @@ import { loadReviewDeepSeekSetting } from "@/lib/review-deepseek-server";
 const MAX_REPOSITORIES = 30;
 
 export async function GET(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }

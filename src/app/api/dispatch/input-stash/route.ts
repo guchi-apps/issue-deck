@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchHostName, parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import {
   INPUT_STASH_MAX_CHARS,
@@ -24,7 +24,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
  * - `DELETE`: 画面から退避を削除する（ログイン必須）
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") return NextResponse.json({ error: "not_configured" }, { status: 503 });
   if (auth === "unauthorized") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
@@ -37,6 +37,8 @@ export async function POST(request: NextRequest) {
   if (!jobId || !host || content === null || content === "" || !tmuxSessionName) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), host);
+  if (foreign) return foreign;
   if (content.length > INPUT_STASH_MAX_CHARS) {
     return NextResponse.json({ error: "too_large" }, { status: 413 });
   }

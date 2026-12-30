@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchHostName, parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import { escalateInterruptedSession } from "@/lib/dispatch/session-escalation";
 import {
@@ -55,7 +55,7 @@ const MAX_DETAIL_LENGTH = 200;
  * **失敗しても呼び出し側は実装を止めない。** `session-notify.sh`は何が起きても`exit 0`で返す。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -70,6 +70,8 @@ export async function POST(request: NextRequest) {
   if (!target || !hostName || !tmuxSessionName) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), hostName);
+  if (foreign) return foreign;
 
   // 形が想定外なら**載せずに通す**（`../activity`のURLと同じ扱い）。付帯情報が1つ欠けることより、
   // 止まっていること自体が伝わらないことの方が損失が大きい

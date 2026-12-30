@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { authorizeProgressReport } from "@/lib/progress-report-auth";
 import { recordReviewFixHandoffStarted } from "@/lib/github/pull-request-auto-repair-start";
 import { fileManualSteps, parseManualStepRequests, restartReviewAtSameHead } from "@/lib/dispatch/manual-step-filing";
@@ -8,8 +8,10 @@ import { requestReviewFixJob, validateReviewFixTarget } from "@/lib/dispatch/rev
 
 export async function POST(request: NextRequest) {
   const p = await request.json().catch(() => null);
-  const auth = ["validate", "file-manual-steps"].includes(p?.action) ? authorizeDispatch(request.headers.get("authorization")) : authorizeProgressReport(request.headers.get("authorization"));
+  const auth = ["validate", "file-manual-steps"].includes(p?.action) ? await authorizeDispatch(request.headers.get("authorization")) : authorizeProgressReport(request.headers.get("authorization"));
   if (auth !== "ok") return NextResponse.json({ error: auth }, { status: auth === "not_configured" ? 503 : 401 });
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), typeof p?.host === "string" && ["validate", "file-manual-steps"].includes(p.action) ? p.host : null);
+  if (foreign) return foreign;
   if (p?.action === "validate" || p?.action === "file-manual-steps") {
     const job = typeof p.jobId === "string" ? await db.dispatchJob.findUnique({ where: { id: p.jobId } }) : null;
     if (!job || job.kind !== "REVIEW_FIX" || !["CLAIMED", "RUNNING"].includes(job.status) || job.claimedByHost !== p.host) return NextResponse.json({ error: "invalid_job" }, { status: 409 });

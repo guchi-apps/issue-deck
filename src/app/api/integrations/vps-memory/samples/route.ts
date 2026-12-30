@@ -9,7 +9,7 @@ import { saveSamples } from "@/lib/vps-memory/store";
  * 1件でも不正なら全体を弾く（部分的に取り込んで取りこぼしを隠さない）。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeVpsMemoryWrite(request.headers.get("authorization"));
+  const auth = await authorizeVpsMemoryWrite(request.headers.get("authorization"));
   if (auth === "not_configured") return NextResponse.json({ error: "not_configured" }, { status: 503 });
   if (auth !== "ok") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 

@@ -1,7 +1,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { keepClaudeWindowOpen } from "@/lib/claude-window-keepalive-run";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchHostName } from "@/lib/dispatch/dispatch-job";
 import { sweepSecretInputs } from "@/lib/dispatch/secret-input-run";
 import { claimDispatchJobs, reportDispatchJob, sweepAgentUsageLimitPause } from "@/lib/dispatch/jobs";
@@ -39,7 +39,7 @@ import { db } from "@/lib/db";
  * 変わらず、ここに相乗りしている定期処理だけを省く。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -52,6 +52,8 @@ export async function POST(request: NextRequest) {
   if (!hostName) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), hostName);
+  if (foreign) return foreign;
 
   // pollerが一度に処理できる本数。指定が無ければ1本ずつ取る（上限側は同時実行数が守る）。
   //

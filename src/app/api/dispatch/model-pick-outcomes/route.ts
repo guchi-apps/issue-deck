@@ -33,7 +33,7 @@ function parseModels(value: string): string[] {
  * 使用量の受け口でも同じ鍵で扱っており、新しい権限は足さない。
  */
 export async function GET(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }

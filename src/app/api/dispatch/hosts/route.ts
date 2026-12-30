@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import {
   normalizeDispatchHostRepositories,
   parseDispatchHostName,
@@ -60,7 +60,7 @@ function parseNonNegativeInt(value: unknown): number | null {
  * チェックアウトの有無はサブPCにしか分からず、こちらで判定を持つとずれるだけになる。
  */
 export async function POST(request: NextRequest) {
-  const auth = authorizeDispatch(request.headers.get("authorization"));
+  const auth = await authorizeDispatch(request.headers.get("authorization"));
   if (auth === "not_configured") {
     return NextResponse.json({ error: "not_configured" }, { status: 503 });
   }
@@ -73,6 +73,8 @@ export async function POST(request: NextRequest) {
   if (!hostName || !Array.isArray(payload?.repositories)) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), hostName);
+  if (foreign) return foreign;
 
   const host = await announceDispatchHost({
     hostName,
