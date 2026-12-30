@@ -1,15 +1,23 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { actionsAuthStatusCode, authorizeActionsCall } from "@/lib/actions-auth";
 import { db } from "@/lib/db";
 import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
-import { authorizeProgressReport } from "@/lib/progress-report-auth";
 import { recordReviewFixHandoffStarted } from "@/lib/github/pull-request-auto-repair-start";
 import { fileManualSteps, parseManualStepRequests, restartReviewAtSameHead } from "@/lib/dispatch/manual-step-filing";
 import { requestReviewFixJob, validateReviewFixTarget } from "@/lib/dispatch/review-fix-jobs";
 
 export async function POST(request: NextRequest) {
   const p = await request.json().catch(() => null);
-  const auth = ["validate", "file-manual-steps"].includes(p?.action) ? await authorizeDispatch(request.headers.get("authorization")) : authorizeProgressReport(request.headers.get("authorization"));
-  if (auth !== "ok") return NextResponse.json({ error: auth }, { status: auth === "not_configured" ? 503 : 401 });
+  // `validate`・`file-manual-steps`はサブPC（DISPATCH_SECRET）、それ以外はワークフローが呼ぶ
+  let permits: (repository: string) => boolean = () => true;
+  if (["validate", "file-manual-steps"].includes(p?.action)) {
+    const auth = await authorizeDispatch(request.headers.get("authorization"));
+    if (auth !== "ok") return NextResponse.json({ error: auth }, { status: actionsAuthStatusCode(auth) });
+  } else {
+    const auth = await authorizeActionsCall(request.headers.get("authorization"), "review-fix");
+    if (auth.status !== "ok") return NextResponse.json({ error: auth.status }, { status: actionsAuthStatusCode(auth.status) });
+    permits = auth.permits;
+  }
   const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), typeof p?.host === "string" && ["validate", "file-manual-steps"].includes(p.action) ? p.host : null);
   if (foreign) return foreign;
   if (p?.action === "validate" || p?.action === "file-manual-steps") {
@@ -19,6 +27,7 @@ export async function POST(request: NextRequest) {
   }
   if (!p || !["request", "validate", "file-manual-steps", "file-manual-steps-ci"].includes(p.action) || typeof p.repository !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(p.repository) || !Number.isSafeInteger(p.issueNumber) || p.issueNumber < 1 || !Number.isSafeInteger(p.pullRequest) || p.pullRequest < 1 || !/^[a-f0-9]{40,64}$/.test(p.headSha ?? "") || typeof p.manual !== "boolean") return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   if (p.action === "request" && (typeof p.runId !== "string" || !/^[0-9]{1,32}$/.test(p.runId))) return NextResponse.json({ error: "invalid_run" }, { status: 400 });
+  if (!permits(p.repository)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const target = { repository: p.repository, issueNumber: p.issueNumber, pullRequest: p.pullRequest, headSha: p.headSha, manual: p.manual, runId: p.runId };
   try {
     if (p.action === "file-manual-steps" || p.action === "file-manual-steps-ci") {

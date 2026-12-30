@@ -469,6 +469,7 @@ Statusは`projects_v2_item` Webhookと再同期（[`sync-project-status.ts`](../
 
 - **受け取るのは`ProgressStatusKey`**（`implementation`等）で、ラベル名でもStatus名でもない。
   ラベルを廃止するPhase 5で呼び出し側を書き換えずに済ませるため
+- **共有ワークフローからは実行ごとの短期の値でも認証できる**（#6622。[actions-auth.md](actions-auth.md)）。
 - **認証は共有シークレット`PROGRESS_REPORT_SECRET`**（[`progress-report-auth.ts`](../src/lib/progress-report-auth.ts)）。
   呼び出し側は無人実行でログインセッションを持てない。GitHub側にはorganization secretとして置く
 - **StatusフィールドのidとoptionのidはProjectごとに異なる**ため環境変数に持てず、実行時に

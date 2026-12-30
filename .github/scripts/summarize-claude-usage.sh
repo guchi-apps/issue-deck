@@ -85,7 +85,19 @@ CACHE_READ="$(get '.usage.cache_read_input_tokens')"
 # 計測は補助情報なので、認証・通信・スキーマの失敗でジョブを落とさない。
 report_to_issue_deck() {
   [ -n "${AI_USAGE_REPORT_URL:-}" ] || return 0
-  [ -n "${PROGRESS_REPORT_SECRET:-}" ] || return 0
+  # 短期の値（OIDC）が受け付けられれば固定の値より優先する（#6622）。
+  local bearer="${PROGRESS_REPORT_SECRET:-}" oidc="" code=""
+  if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+    oidc="$(curl -sS -m 10 -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" \
+      "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=issue-deck" 2>/dev/null | jq -r '.value // empty' 2>/dev/null)" || oidc=""
+  fi
+  if [ -n "$oidc" ]; then
+    echo "::add-mask::$oidc"
+    code="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $oidc" \
+      "${AI_USAGE_REPORT_URL%/api/dispatch/actions-usage}/api/actions-auth" 2>/dev/null)" || code=000
+    if [ "$code" = "200" ]; then bearer="$oidc"; fi
+  fi
+  [ -n "$bearer" ] || return 0
   [ -n "${GITHUB_REPOSITORY:-}" ] || return 0
   [ -n "${GITHUB_RUN_ID:-}" ] || return 0
   [ -n "$COST" ] || return 0
@@ -134,7 +146,7 @@ PY
   } 2>/dev/null)" || return 0
   curl -sS -m 20 -o /dev/null \
     -X POST "$AI_USAGE_REPORT_URL" \
-    -H "Authorization: Bearer $PROGRESS_REPORT_SECRET" \
+    -H "Authorization: Bearer $bearer" \
     -H "Content-Type: application/json" \
     --data-binary "$REPORT_PAYLOAD" || echo "::warning::AI使用量の報告に失敗しました"
 }

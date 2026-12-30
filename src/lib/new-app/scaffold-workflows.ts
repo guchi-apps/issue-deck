@@ -69,6 +69,7 @@ jobs:
       issues: write
       pull-requests: write
       contents: write
+      id-token: write
     # 進捗をissue-deckの報告API（POST /api/progress）へ送るための共有シークレット。
     # organization secretとして解決される。secrets: inherit ではなく個別に渡し、
     # 呼ばれる側へ渡る秘密を最小限に保つ。未設定でも報告ステップがスキップされるだけ。
@@ -238,6 +239,7 @@ jobs:
     # GITHUB_TOKEN ではなく WORKFLOW_PAT が行うため、ここは contents: read だけでよい。
     permissions:
       contents: read
+      id-token: write
     secrets: inherit
 `;
 }
