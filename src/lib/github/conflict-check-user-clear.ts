@@ -58,6 +58,7 @@ export type ConflictCheckUserTimelineEvent = {
   label?: { name: string } | null;
   /** 操作した者。`commented`では投稿者 */
   actor?: { login: string } | null;
+  created_at?: string | null;
 };
 
 /** コメントを取りに行く前に絞り込む条件（GitHub APIを消費しないもの） */
