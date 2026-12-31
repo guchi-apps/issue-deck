@@ -4,7 +4,7 @@ import {
 } from "@/lib/dispatch/check-user-labels";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
 import { createComment } from "@/lib/github/issues-api";
-import { rerunAutoMergeForIssue } from "@/lib/github/pull-request-auto-merge-rerun-for-issue";
+import { tryRerunAutoMergeForIssue } from "@/lib/github/pull-request-auto-merge-rerun-for-issue";
 import { parseRepositoryFullName } from "@/lib/local-session";
 import type { SessionInterruptedReason } from "@/lib/dispatch/session-state";
 
@@ -148,6 +148,8 @@ export async function escalateNotStartedSession(params: {
  *
  * ホスト側の印（`.check-user`）は使えない。あれはフックが置くもので、フックが1つも飛んで
  * いない状態を扱うこの経路には存在しない。
+ *
+ * 実際に外れたときは、先に作られていたPRの自動マージの判定をやり直す（#6665）。
  */
 export async function resolveNotStartedSession(params: {
   repositoryFullName: string;
@@ -161,7 +163,10 @@ export async function resolveNotStartedSession(params: {
     if (!token) return false;
 
     // 人が画面の承認ボタンで先に外していることもあるが、`removeIssueLabel`は404を成功として扱う
-    await removeCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token);
+    const removed = await removeCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token);
+    if (removed) {
+      await tryRerunAutoMergeForIssue({ ...parsed, issueNumber: params.issueNumber, token });
+    }
     return true;
   } catch (error) {
     console.error(
@@ -437,6 +442,10 @@ export function buildSessionRecoveryCommentBody(params: {
  * マージ待ちの「修正を依頼する」だけは`merge`まで外す——**押したのがまさにその札の持ち主
  * （人）で、「マージせずに直させる」と決めた合図**だから。既定は#1905のガードそのまま。
  *
+ * 実際に外れたときは、先に作られていたPRの自動マージの判定をやり直す（#6665）。
+ * **`allowMergeReason`が真の回はやり直さない。** 修正はこれからで、直す前のHEADを判定し直すと
+ * 外したマージ待ちの札がそのまま付き直す。判定はpush後の新しいrunが行う。
+ *
  * **失敗しても例外を投げない。** 指示はもうキューに入っておりセッションへ届くので、
  * ここで失敗を返すと「効かなかった」と誤解して押し直すことになる。
  */
@@ -453,9 +462,12 @@ export async function resolveFixedInstructionCheckUser(params: {
     const token = await resolveInstallationToken(params.repositoryFullName);
     if (!token) return false;
 
-    await removeCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token, {
+    const removed = await removeCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token, {
       allowMergeReason: params.allowMergeReason,
     });
+    if (removed && !params.allowMergeReason) {
+      await tryRerunAutoMergeForIssue({ ...parsed, issueNumber: params.issueNumber, token });
+    }
     return true;
   } catch (error) {
     console.error(
@@ -562,19 +574,10 @@ export async function resolveInterruptedSession(params: {
   }
   if (!removed) return none;
 
-  try {
-    const rerunPullRequest = await rerunAutoMergeForIssue({
-      owner: parsed.owner,
-      repo: parsed.repo,
-      issueNumber: params.issueNumber,
-      token,
-    });
-    return { removed, rerunPullRequest };
-  } catch (error) {
-    console.error(
-      `[dispatch] 停滞から動き出したIssueのPRの自動マージ判定をやり直せませんでした（${params.repositoryFullName}#${params.issueNumber}）`,
-      error,
-    );
-    return { removed, rerunPullRequest: null };
-  }
+  const rerunPullRequest = await tryRerunAutoMergeForIssue({
+    ...parsed,
+    issueNumber: params.issueNumber,
+    token,
+  });
+  return { removed, rerunPullRequest };
 }

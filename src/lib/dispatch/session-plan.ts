@@ -5,6 +5,7 @@ import {
 } from "@/lib/dispatch/check-user-labels";
 import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
+import { tryRerunAutoMergeForIssue } from "@/lib/github/pull-request-auto-merge-rerun-for-issue";
 import { enqueuePlanReviewJob } from "@/lib/dispatch/jobs";
 import {
   buildPlanReviewKindCommentBody,
@@ -457,6 +458,9 @@ export async function requestSessionCheckUser(params: {
  * どちらの経路でも外すのは`00.check-user`と理由ラベルだけで、`21.plan-required`は残す。
  * 人が画面の承認ボタンで先に外していることもあるが、`removeIssueLabel`が404を成功として
  * 扱うのでそのまま通る。
+ *
+ * 実際に外れたときは、先に作られていたPRの自動マージの判定をやり直す（#6665）。`auto-merge`は
+ * 確認待ちを見て見送ったまま終わっており、ラベルを外しても走り直す契機が無い。
  */
 export async function resolveSessionPlanCheckUser(params: {
   repositoryFullName: string;
@@ -469,7 +473,10 @@ export async function resolveSessionPlanCheckUser(params: {
     const token = await resolveInstallationToken(params.repositoryFullName);
     if (!token) return false;
 
-    await removeCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token);
+    const removed = await removeCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token);
+    if (removed) {
+      await tryRerunAutoMergeForIssue({ ...parsed, issueNumber: params.issueNumber, token });
+    }
     return true;
   } catch (error) {
     console.error(
