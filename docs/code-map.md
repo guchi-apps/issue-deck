@@ -192,6 +192,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   画面のデータ（楽観的更新済みの確認記録を含む）から同じ関数で再計算した値を
   `releaseHistoryUncheckedCountOverride`として渡し、そちらを優先する。ポーリングだけだと
   「確認済みにする」を押した直後もバッジが最大5分古いまま残るため。
+- **確認待ちの順送り（全画面）は`checkflow`クエリが正**（#6677、[check-flow.md](check-flow.md)）。通知の開き先もこのクエリを足すだけで、画面の現在地は変えない
 - **PR詳細の開き方は2つあり、入口ごとに決まっている**（#2149）。「ユーザーの確認待ち」に並ぶ
   マージ待ちPRのカードだけが**その場に重ねて開く**（`prmodal`クエリ＋
   [`pull-request-detail-dialog.tsx`](../src/components/dashboard/pull-request-detail-dialog.tsx)）。

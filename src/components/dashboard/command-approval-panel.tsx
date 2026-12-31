@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2, ShieldAlert } from "lucide-react";
 
+import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { Button } from "@/components/ui/button";
 import { formatRemaining, useRemainingMs } from "@/components/dashboard/use-remaining-ms";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
@@ -115,7 +116,8 @@ export function CommandApprovalPanel({
         {revealHiddenCharacters(approval.command)}
       </pre>
 
-      <div className="flex flex-wrap gap-2">
+      <FlowActions>
+<div className="flex flex-wrap gap-2">
         <Button className="min-h-11 flex-1" disabled={sending !== null} onClick={() => void decide("approve")}>
           {sending === "approve" && <Loader2 className="animate-spin" />}
           許可して実行
@@ -130,6 +132,7 @@ export function CommandApprovalPanel({
           却下
         </Button>
       </div>
+</FlowActions>
       <p className="text-[11px] text-muted-foreground">許可されるのは、この1回だけです。</p>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     </section>

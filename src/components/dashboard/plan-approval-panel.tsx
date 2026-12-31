@@ -14,8 +14,10 @@ import {
   TriangleAlert,
 } from "lucide-react";
 
+import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { MarkdownBody } from "@/components/dashboard/markdown-body";
 import { MentionTextarea } from "@/components/dashboard/mention-textarea";
+import { PlanOutline } from "@/components/dashboard/plan-outline";
 import { PlanReviewFindings } from "@/components/dashboard/plan-review-findings";
 import { Button } from "@/components/ui/button";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
@@ -33,6 +35,7 @@ import { formatRemaining, useRemainingMs } from "@/components/dashboard/use-rema
 import { formatRelativeDate } from "@/lib/format-relative-date";
 import { isNoteOnlyApprove, type PendingPlanReview, type PlanReviewNotice } from "@/lib/github/plan-review";
 import { markPlanChanges } from "@/lib/plan-diff";
+import { buildPlanOutlineInstructions, parsePlanOutline } from "@/lib/check-flow/plan-outline";
 import { splitAttachments } from "@/lib/markdown-attachments";
 import { buildSessionOpenTarget, type SessionOpenTarget } from "@/lib/dispatch/session-open-target";
 
@@ -116,6 +119,9 @@ export function PlanApprovalPanel({
     [request.previousPlan, request.plan],
   );
   const [revision, setRevision] = useState("");
+  // 要点ごとの指示（#6677）。分けられない計画は`null`で、全文を出す
+  const outline = useMemo(() => parsePlanOutline(request.plan), [request.plan]);
+  const [notes, setNotes] = useState<Record<string, string>>({});
   // 計画レビューカードの「追加で修正したいこと」の下書き。承認では文章を運べないので、
   // 入っている間は承認を止めて黙って捨てない（#3852）
   const [reviewAdditional, setReviewAdditional] = useState("");
@@ -144,7 +150,7 @@ export function PlanApprovalPanel({
     const result = await dispatch.decidePlan({
       id: request.id,
       decision,
-      text: decision === "revise" ? (text ?? revision) : undefined,
+      text: decision === "revise" ? text : undefined,
     });
     if (!result.ok) {
       setError(result.message);
@@ -226,6 +232,11 @@ export function PlanApprovalPanel({
   // （サーバー側の`parseSessionPlanRevision`と同じ勘定にしておかないと、押せたのに400で弾かれる）
   const { body: revisionBody, attachments: revisionAttachments } = splitAttachments(revision);
   const tooManyAttachments = revisionAttachments.length > SESSION_PLAN_REVISION_MAX_ATTACHMENTS;
+  // 項目の指示がある間は、承認ではなく修正の送信にする（#6677）
+  const instructions = outline ? buildPlanOutlineInstructions(outline, notes) : "";
+  const noteCount = outline ? outline.filter((item) => notes[item.id]?.trim()).length : 0;
+  const hasNotes = instructions !== "";
+  const withInstructions = (text: string) => [instructions, text].filter(Boolean).join("\n\n");
 
   return (
     <section className="overflow-hidden rounded-md border border-amber-500/50 bg-card">
@@ -279,22 +290,42 @@ export function PlanApprovalPanel({
             </span>
           </label>
         )}
-        <div className="relative rounded-md border bg-muted/60 px-3 py-2">
-          <div className={isExpanded ? undefined : COLLAPSED_PLAN_CLASS}>
-            <MarkdownBody
-              content={highlightChanges ? marked.markdown : request.plan}
-              repositoryFullName={request.repositoryFullName}
+        {outline ? (
+          <>
+            <PlanOutline
+              items={outline}
+              notes={notes}
+              onChangeNote={(id, value) => setNotes((prev) => ({ ...prev, [id]: value }))}
+              disabled={!canSend || dispatch.isSubmitting}
             />
-          </div>
-          {!isExpanded && (
-            <div className="absolute inset-x-0 bottom-0 flex justify-center border-t bg-muted pt-2 pb-2">
-              <Button variant="outline" size="sm" onClick={() => setIsExpanded(true)}>
-                <ChevronDown />
-                全文を表示
-              </Button>
+            <details className="rounded-md border px-3 py-2 text-sm">
+              <summary className="cursor-pointer text-muted-foreground">計画の全文</summary>
+              <div className="mt-2">
+                <MarkdownBody
+                  content={highlightChanges ? marked.markdown : request.plan}
+                  repositoryFullName={request.repositoryFullName}
+                />
+              </div>
+            </details>
+          </>
+        ) : (
+          <div className="relative rounded-md border bg-muted/60 px-3 py-2">
+            <div className={isExpanded ? undefined : COLLAPSED_PLAN_CLASS}>
+              <MarkdownBody
+                content={highlightChanges ? marked.markdown : request.plan}
+                repositoryFullName={request.repositoryFullName}
+              />
             </div>
-          )}
-        </div>
+            {!isExpanded && (
+              <div className="absolute inset-x-0 bottom-0 flex justify-center border-t bg-muted pt-2 pb-2">
+                <Button variant="outline" size="sm" onClick={() => setIsExpanded(true)}>
+                  <ChevronDown />
+                  全文を表示
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 修正を書いている間も指摘カードを畳まない（#3829）。畳むと判断の選択肢を選べないまま
             自由記述だけを送ることになる */}
@@ -319,6 +350,7 @@ export function PlanApprovalPanel({
               additional={reviewAdditional}
               onAdditionalChange={setReviewAdditional}
               unavailable={sessionGone ? "session-gone" : remainingMs <= 0 ? "expired" : undefined}
+              extraText={instructions}
               onSubmit={(text) => send("revise", text)}
             />
           </div>
@@ -370,7 +402,7 @@ export function PlanApprovalPanel({
                     tooManyAttachments ||
                     revision.trim().length === 0
                   }
-                  onClick={() => void send("revise")}
+                  onClick={() => void send("revise", withInstructions(revision))}
                 >
                   {dispatch.isSubmitting ? <Loader2 className="animate-spin" /> : <Pencil />}
                   修正を送る
@@ -389,18 +421,38 @@ export function PlanApprovalPanel({
                 {planReviewNotice.text}
               </p>
             )}
+            {hasNotes && !cardHandlesRevision && (
+              <FlowActions>
+                <Button
+                  size="sm"
+                  disabled={!canSend || dispatch.isSubmitting || instructions.length > SESSION_PLAN_REVISION_MAX_LENGTH}
+                  onClick={() => void send("revise", instructions)}
+                >
+                  <Pencil />
+                  指示{noteCount}件を送って修正を依頼
+                </Button>
+              </FlowActions>
+            )}
+            {hasNotes && (
+              <p role="status" className="w-full text-xs text-amber-700 dark:text-amber-400">
+                項目への指示が{noteCount}件あります。承認ではなく修正の送信になります
+                （{instructions.length} / {SESSION_PLAN_REVISION_MAX_LENGTH}文字）。
+              </p>
+            )}
+            <FlowActions>
             <Button
               size="sm"
               /* 反映させる指摘が残っているときは、出し直しを主ボタンにする。ただし推奨が
                  「このまま承認」なら承認を主ボタンにしてリングで強調する（#3670） */
               variant={planReviewHasFindings && !approveRecommended ? "outline" : "default"}
               className={approveRecommended ? "ring-2 ring-emerald-500 ring-offset-2 ring-offset-background" : undefined}
-              disabled={!canSend || dispatch.isSubmitting || hasUnsentAdditional}
+              disabled={!canSend || dispatch.isSubmitting || hasUnsentAdditional || hasNotes}
               onClick={() => void send("approve")}
             >
               {dispatch.isSubmitting ? <Loader2 className="animate-spin" /> : <Check />}
               {noteOnly ? "計画を承認する" : "承認して実装へ進む"}
             </Button>
+            </FlowActions>
             {hasUnsentAdditional && (
               <p role="status" className="w-full text-xs text-amber-700 dark:text-amber-400">
                 「追加で修正したいこと」が未送信です。承認では送られないため、「選んだ内容で計画を出し直す」で送るか、欄を空にしてから承認してください。
@@ -421,7 +473,7 @@ export function PlanApprovalPanel({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!canSend || dispatch.isSubmitting}
+                disabled={!canSend || dispatch.isSubmitting || hasNotes}
                 onClick={() => void send("revise", PLAN_ARTIFACT_REQUEST_TEXT)}
               >
                 <LayoutTemplate />
@@ -432,7 +484,7 @@ export function PlanApprovalPanel({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!canSend || dispatch.isSubmitting}
+                disabled={!canSend || dispatch.isSubmitting || hasNotes}
                 onClick={() => void send("revise", PLAN_ARTIFACT_REVISE_REQUEST_TEXT)}
               >
                 <LayoutTemplate />
