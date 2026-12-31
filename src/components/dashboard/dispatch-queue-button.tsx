@@ -71,13 +71,13 @@ export function DispatchQueueButton({
         </button>
       </PopoverTrigger>
       {/*
-        ホストの様子（#1567）を足したぶん縦に伸びるため、`w-96`へ広げて画面からはみ出す
+        ホストの様子（#1567）を足したぶん縦に伸びるため、幅を広げて（#6752で`28rem`）画面からはみ出す
         ぶんはポップオーバーの中でスクロールさせる。セッション上限（既定12本）まで並ぶと
         キューの節が画面外へ出る
       */}
       <PopoverContent
         align="end"
-        className="max-h-[70vh] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto"
+        className="max-h-[70vh] w-[28rem] max-w-[calc(100vw-2rem)] overflow-y-auto"
       >
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm font-medium">実行キュー</p>

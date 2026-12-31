@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 import { DispatchIssueTitle } from "@/components/dashboard/dispatch-issue-title";
 import { ReleaseJobRowItem } from "@/components/dashboard/dispatch-release-section";
+import { DispatchMetaLine } from "@/components/dashboard/dispatch-meta-line";
 import { ModelDot } from "@/components/dashboard/model-dot";
 import { SessionCloseDialog } from "@/components/dashboard/session-close-dialog";
 import { pickPrimaryModel } from "@/lib/agent-model-color";
@@ -1194,20 +1195,23 @@ function SessionRow({
           issueId={session.issueId}
           onOpenIssue={onOpenIssue}
         />
-        <span className={cn("block truncate", SESSION_TEXT_CLASS[summary.tone])}>
+        <DispatchMetaLine
+          className={SESSION_TEXT_CLASS[summary.tone]}
+          time={formatRelativeDate(summary.at)}
+        >
           {repoName}<span className="ml-3">{summary.shortLabel}</span>
-          {model && (
-            <>
-              <span className="ml-3 text-foreground">{describeAgentModelText(agent, model)}</span>
-            </>
-          )}
-          <span className="ml-3">{formatRelativeDate(summary.at)}</span>
+          {/* 予告は省略されないよう、長くなりがちなモデル名より前に置く（#6752） */}
           {reapNotice && (
             <>
               <span className="ml-3 text-amber-700 dark:text-amber-400">{reapNotice.label}</span>
             </>
           )}
-        </span>
+          {model && (
+            <>
+              <span className="ml-3 text-foreground">{describeAgentModelText(agent, model)}</span>
+            </>
+          )}
+        </DispatchMetaLine>
         {closeError && <span className="block break-words text-destructive">{closeError}</span>}
       </span>
       {/*
@@ -1297,12 +1301,12 @@ function PlanReviewRow({
   const model = job ? dispatchJobAgentModel(job) : null;
   const queued = row.state === "queued";
   const elapsed = row.since ? formatRelativeDate(row.since) : null;
+  // 経過時間は行の右端に出すので、ここには含めない（#6752）
   const detail = queued
-    ? ["起動待ち", elapsed, waitReason].filter(Boolean).join("、")
+    ? ["起動待ち", waitReason].filter(Boolean).join("、")
     : [
         "計画レビュー中",
         job ? describePlanReviewAssignee(job) : null,
-        elapsed ? `${elapsed}に起動` : null,
         // 別のホストが引き取ったもの（#5722）。計画を出したセッションと別のホストで動いている
         job ? describePlanReviewMovedFrom(job) : null,
       ]
@@ -1340,14 +1344,14 @@ function PlanReviewRow({
           issueId={row.issueId}
           onOpenIssue={onOpenIssue}
         />
-        <span
-          className={cn(
-            "block truncate",
-            queued && waitReason ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground",
-          )}
+        <DispatchMetaLine
+          className={
+            queued && waitReason ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"
+          }
+          time={elapsed}
         >
           {repoName}<span className="ml-3">{detail}</span>
-        </span>
+        </DispatchMetaLine>
       </span>
       {canCancel && (
         <button
