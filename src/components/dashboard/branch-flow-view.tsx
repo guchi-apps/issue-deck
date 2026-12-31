@@ -77,7 +77,6 @@ import {
 } from "@/components/dashboard/ios-release-group-panel";
 import {
   IosDistributingBadge,
-  IosDistributionIcon,
   useIosDistributionState,
 } from "@/components/dashboard/ios-distribution-icon";
 import { PublishBulkButton } from "@/components/dashboard/publish/publish-bulk-button";
@@ -135,7 +134,7 @@ import {
   resolveReleaseMergeTarget,
   type BranchFlow,
 } from "@/lib/branch-flow";
-import { formatMonthDay, formatMonthDayTime, formatTimeOfDay } from "@/lib/format-date-time";
+import { formatDateTime, formatMonthDay, formatMonthDayTime, formatTimeOfDay } from "@/lib/format-date-time";
 import { formatRelativeDate } from "@/lib/format-relative-date";
 import { getProgressStatusDef } from "@/lib/issue-progress";
 import {
@@ -2347,6 +2346,9 @@ function RepositorySummaryRow({
   );
   // 新方式の公開の状態（#5715）。右ペインの画面と同じ状態を共有する（取得は1本）
   const publishFlow = usePublishFlow(repository.repositoryFullName, !repository.deviceBuild);
+  // 前回の本番リリースからの経過時間（#6671）。版が分かるリポジトリだけに出す
+  const releasedAt = repository.release.latestVersion ? repository.release.releasedAt : null;
+  const now = useNow(60_000, releasedAt !== null);
   // 状態バッジが1つでもあるか。無いときは2行目を作らない（#4032）
   // 揃う前のバッジは途中の材料から組み立てた値なので出さない（#4913）。
   // リリースPR・バンプPRの問題チップだけはPRで決まるので、PRが届いた時点で出す（#5666）
@@ -2423,12 +2425,11 @@ function RepositorySummaryRow({
           v{repository.release.latestVersion}
         </span>
       )}
-      {/* iOSの自動配布（TestFlight）を持つリポジトリの印（#3759）。開かなくても分かるようにする。
-          **文字を出さずアイコンだけ**にする。文字入りのピルはスマホ幅で行が折り返す（#2172・#2243）。
-          版番号・鍵と同じ「静的な属性」なので右側の「手が要るか」の列へは並べず、「動きなし」の
-          判定（`hasAnything`）にも数えない。色は配布カード・内訳（`ios-release-group-panel.tsx`）の
-          青で、他の意味の色（紫＝リリース・琥珀＝手が要る・緑＝成功・赤＝失敗）とは重ねない */}
-      {webviewIos && <IosDistributionIcon pending={iosDistribution.pending} failed={iosDistribution.failed} />}
+      {releasedAt !== null && now !== null && (
+        <span className="shrink-0 text-xs text-muted-foreground" title={`前回のリリース ${formatDateTime(releasedAt)}`}>
+          {formatRelativeDate(releasedAt, now)}
+        </span>
+      )}
       {/* 新方式の公開の状態（#5715）は1行目に置かず、動いている間だけ2行目へ進捗と一緒に出す（#5892）。
           1行目に置くとスマホ幅でリポジトリ名が「m」まで削られていた */}
 

@@ -528,6 +528,11 @@ export type BranchFlowRelease = {
    * 取得できたPRの範囲に1件も無ければnull。
    */
   latestVersion: string | null;
+  /**
+   * 前回の本番リリースの時刻（ISO 8601。#6671）。直近の公開PRのマージ時刻で、取得範囲に無ければ
+   * `main`の先頭コミットの時刻。どちらも取れていなければnull
+   */
+  releasedAt: string | null;
 };
 
 /**

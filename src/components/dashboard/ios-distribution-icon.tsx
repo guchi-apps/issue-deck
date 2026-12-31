@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Smartphone } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useIosTestflight } from "@/hooks/use-ios-testflight";
@@ -20,7 +20,7 @@ const JUDGING_REFRESH_MS = 10_000;
 /**
  * 畳んだ行のiOS配布の状態（#3759・#3799・#3806）。最新のマージ済みリリース（`prNumber`）が
  * TestFlightへ配布できていないか（`pending`）、配布のworkflowが走っているか（`running`）を返す。
- * アイコンとバッジが同じ1回の取得を共有できるよう、取得は行コンポーネントのここで1回だけ行う。
+ * 取得は行コンポーネントのここで1回だけ行う。
  * 取得は画面表示時に1回で、未配布の間だけ60秒おき（判定中は10秒おき）に取り直す。`enabled`がfalseなら取得しない。
  * `judging`は実行中のうち、まだiOS更新の要否を判定している段階（#5980）。
  */
@@ -30,7 +30,7 @@ export function useIosDistributionState(
   prNumber: number | null,
   enabled: boolean,
 ): { pending: boolean; running: boolean; judging: boolean; failed: boolean } {
-  // 未配布の間だけ長めの間隔で取り直す（束の「配布する」で配布が済んだら斜線が消える）。
+  // 未配布の間だけ長めの間隔で取り直す（束の「配布する」で配布が済んだら状態が追いつく）。
   // 裏のタブでは`useIosTestflight`が取りに行かない
   const [watching, setWatching] = useState(false);
   const [judgingKnown, setJudgingKnown] = useState(false);
@@ -57,36 +57,6 @@ export function useIosDistributionState(
     setJudgingKnown(judging);
   }, [pending, judging]);
   return { pending, running: isIosDistributionRunning(state), judging, failed: isIosDistributionFailed(state) };
-}
-
-/**
- * 畳んだ行のiOS自動配布アイコン（#3759・#3799）。未配布の間だけ、スマホに斜線を重ねる。
- * 色・大きさは配布済みと同じで、文字は足さない（足すとスマホ幅で行が折り返す。#2172）。
- * 配布が失敗している間は、斜線の代わりに赤くして右上に点を付ける（#4907。開かなくても失敗が分かるように）。
- */
-export function IosDistributionIcon({ pending, failed = false }: { pending: boolean; failed?: boolean }) {
-  const label = failed ? "iOS配布に失敗" : pending ? "iOS未配布" : "iOS自動配布";
-
-  return (
-    <span
-      title={label}
-      aria-label={label}
-      className={cn(
-        "relative inline-flex shrink-0",
-        failed ? "text-destructive" : "text-blue-600 dark:text-blue-400",
-      )}
-    >
-      <Smartphone className="size-3.5" aria-hidden="true" />
-      {failed && (
-        <span className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-destructive" aria-hidden="true" />
-      )}
-      {pending && !failed && (
-        <svg viewBox="0 0 14 14" className="absolute inset-0 size-3.5" aria-hidden="true">
-          <line x1="1.5" y1="1.5" x2="12.5" y2="12.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      )}
-    </span>
-  );
 }
 
 /**

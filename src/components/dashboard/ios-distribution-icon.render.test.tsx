@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   IosDistributingBadge,
-  IosDistributionIcon,
   useIosDistributionState,
 } from "@/components/dashboard/ios-distribution-icon";
 
@@ -39,7 +38,7 @@ function Probe({ enabled = true }: { enabled?: boolean }) {
   const state = useIosDistributionState("o", "r", 5, enabled);
   return (
     <div>
-      <IosDistributionIcon pending={state.pending} />
+      {state.pending && <span>未配布</span>}
       {state.running && <IosDistributingBadge judging={state.judging} />}
     </div>
   );
@@ -64,10 +63,10 @@ describe("iOS配布中バッジ（#3806）", () => {
     expect(screen.queryByText("iOS配布中")).toBeNull();
   });
 
-  it("実行中でなければバッジを出さない（失敗は斜線アイコンだけ）", async () => {
+  it("実行中でなければバッジを出さない（失敗はバッジにしない）", async () => {
     stub("completed");
     render(<Probe />);
-    await waitFor(() => expect(screen.getByLabelText("iOS未配布")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("未配布")).toBeTruthy());
     expect(screen.queryByText("iOS配布中")).toBeNull();
   });
 
@@ -75,13 +74,5 @@ describe("iOS配布中バッジ（#3806）", () => {
     stub("in_progress");
     render(<Probe enabled={false} />);
     expect(fetch).not.toHaveBeenCalled();
-  });
-});
-
-describe("IosDistributionIcon 失敗表示（#4907）", () => {
-  it("失敗中は斜線ではなく「iOS配布に失敗」として出す", () => {
-    const { container } = render(<IosDistributionIcon pending failed />);
-    expect(screen.getByLabelText("iOS配布に失敗")).toBeTruthy();
-    expect(container.querySelector("svg line")).toBeNull();
   });
 });

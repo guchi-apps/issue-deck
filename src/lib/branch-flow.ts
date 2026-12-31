@@ -682,6 +682,10 @@ function buildRepository({
       latestVersion:
         newerHotfixVersion(pullRequests, releases, branchStatus?.releasedVersionByPr) ??
         resolveLatestVersion(releases, branchStatus?.releasedVersion ?? null),
+      releasedAt:
+        latestReleaseMergedAtByRepository(pullRequests).get(repository.fullName) ??
+        branchStatus?.mainHead?.committedAt ??
+        null,
     },
     activeLanes,
     releaseGroups,

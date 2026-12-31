@@ -354,7 +354,7 @@ export function checkIosDispatchable(input: {
 }
 
 /**
- * 畳んだ行のスマホアイコンに斜線を引くか（#3799）。最新リリースがまだTestFlightへ配布できていない
+ * 畳んだ行で配布状態を取り直し続けるか（#3799）。最新リリースがまだTestFlightへ配布できていない
  * 状態（配布中・Webデプロイ待ち・失敗・未起動）だけtrue。配布済み・更新不要・過去の版（判定できない）・
  * 読み込み前（null）は、誤って警告しないようfalse。
  */
@@ -368,7 +368,7 @@ export function isIosDistributionRunning(state: IosReleasePanelState | null): bo
   return state?.kind === "running";
 }
 
-/** 畳んだ行のスマホアイコンを赤くするか（#4907）。最新リリースの配布が失敗しているときだけtrue */
+/** 配布が失敗しているか（#4907）。最新リリースの配布が失敗しているときだけtrue */
 export function isIosDistributionFailed(state: IosReleasePanelState | null): boolean {
   return state?.kind === "failed";
 }

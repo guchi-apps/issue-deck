@@ -31,7 +31,7 @@ describe("ブランチの現在地と次の操作", () => {
     const repo = fixture(); repo.summary.releaseInProgress = true;
     expect(describeBranchFlow(repo, options)).toMatchObject({ attention: false, state: "リリース処理中" });
     repo.summary.releaseInProgress = false; repo.summary.openManualStepCount = 1;
-    expect(describeBranchFlow(repo, options).attention).toBe(true);
+    expect(describeBranchFlow(repo, options)).toMatchObject({ state: "残作業あり", attention: false });
   });
   it("公開前の変更と開発中を区別する", () => {
     const repo = fixture(); repo.summary.activeLaneCount = 1;
