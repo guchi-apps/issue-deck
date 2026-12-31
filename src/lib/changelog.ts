@@ -42,6 +42,15 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.173.0",
+    date: "2026-12-31",
+    changes: [
+      "手作業セッションで承認を求められる回数が減り、続けて出る同種の依頼を見分けやすくなりました。",
+      "通知ベルと「対応が必要なもの」の一覧を廃止しました。確認が必要なものはIssueやPRの画面、Push通知で確認できます。",
+      "公開後に見つかった細かな不具合を修正しました。",
+    ],
+  },
+  {
     version: "8.172.1",
     date: "2026-12-31",
     changes: [
