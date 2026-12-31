@@ -15,13 +15,17 @@ import { createPullRequest, deleteBranch, fetchBranchHeadSha, fetchComparePatche
 import { GITHUB_API, githubFetch } from "@/lib/github/request";
 import { publishReapplyTitle } from "@/lib/publish-flow/branch";
 import {
+  autoFixRounds,
   choiceQuestion,
   decideAnswerEffect,
+  isFixAttempt,
   manualQuestion,
   nextFixBudget,
   type QuestionDraft,
   riskyQuestion,
+  SAME_KIND_INSTRUCTION,
   spentFixCost,
+  UNCONDITIONAL_FIX_ROUNDS,
   withoutCheckOutput,
 } from "@/lib/publish-flow/fix-decide";
 import { parseReleaseFixReport, type ReleaseFixReport } from "@/lib/publish-flow/fix-report";
@@ -167,13 +171,31 @@ export type FixStep =
   /** 修正を取り込んだ・終わったので、点検し直す */
   | { kind: "recheck"; message: string };
 
+/** 修正の要約を指示へ足すときの1件の上限（`instruction`はTEXT列） */
+const SUMMARY_IN_INSTRUCTION = 500;
+
+/** 自動修正の指示。3回目以降は、これまでの修正で別の指摘が残ったことと各回の内容を添える（#6705） */
+function autoFixInstruction(problems: string, fixes: readonly PublicationFix[]): string {
+  const lines = ["次の失敗を直してください。", problems];
+  const rounds = autoFixRounds(fixes);
+  if (rounds >= UNCONDITIONAL_FIX_ROUNDS) {
+    lines.push(
+      `これまで${rounds}回直しましたが、別の指摘が残りました。指摘は1件ずつ見つかっているので、これまでの指摘と合わせて共通する原因を確かめてから直してください。`,
+      ...fixes.filter((f) => isFixAttempt(f) && f.summary).map((f) => `- これまでの修正: ${f.summary!.slice(0, SUMMARY_IN_INSTRUCTION)}`),
+    );
+  }
+  lines.push(SAME_KIND_INSTRUCTION);
+  return lines.join("\n");
+}
+
 /** 点検で見つかった問題の自動修正を始める */
 export async function startAutoFix(
   publication: Publication,
   problems: string,
   target: { prNumber: number; baseSha: string; headSha: string },
 ): Promise<FixStep> {
-  const fix = await createPendingFix(publication, { instruction: `次の失敗を直してください。\n${problems}` });
+  const instruction = autoFixInstruction(problems, await loadFixes(publication.id));
+  const fix = await createPendingFix(publication, { instruction });
   const started = await startPendingFix(publication, fix, target);
   if (started.ok) return { kind: "wait" };
   await db.publicationFix.delete({ where: { id: fix.id } });

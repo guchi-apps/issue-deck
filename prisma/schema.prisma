@@ -3069,6 +3069,8 @@ model PublicationCheck {
   /// `passed`／`waiting`／`failed`
   state         String   @db.VarChar(16)
   message       String?  @db.Text
+  /// 失敗の指摘の識別子（文字列の配列）。自動修正を続けるかの判定に使う（#6705）
+  problemKeys   Json?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

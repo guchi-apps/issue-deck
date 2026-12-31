@@ -30,6 +30,8 @@ describe("点検の判定", () => {
     const checks = [check("ci", "success"), check("version-tag-check", "failure")];
     expect(judgeCi(checks, { beforeVersionBump: true, unmetRequired: [] }).state).toBe("passed");
     expect(judgeCi(checks, { beforeVersionBump: false, unmetRequired: [] }).state).toBe("failed");
+    // 失敗ジョブ名が、自動修正を続けるかを見分ける識別子になる（#6705）
+    expect(judgeCi(checks, { beforeVersionBump: false, unmetRequired: [] }).keys).toEqual(["ci:version-tag-check"]);
   });
 
   it("CIが無い・実行中は合格にしない", () => {
