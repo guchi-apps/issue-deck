@@ -127,7 +127,6 @@ import {
 import { mergeHistoryPullRequests } from "@/lib/branch-flow-history";
 import { selectCheckUserRunningIssueIds } from "@/lib/check-user-attention";
 import {
-  buildCheckFlowKeys,
   CHECK_FLOW_START,
   checkFlowKey,
   parseCheckFlowKey,
@@ -175,6 +174,7 @@ import {
   reconcileIssues,
   replaceMovedIssue,
   resolveFiltersForView,
+  selectNavViewIssues,
   sortIssues,
   UNFILTERED_ISSUE_FILTERS,
   upsertIssue,
@@ -186,10 +186,11 @@ import { getNavViewPcLabel, navViewIgnoresIssueFilters } from "@/lib/nav-views";
 import { ActiveLabelChips } from "@/components/dashboard/active-label-chips";
 import {
   computeIssuePrerequisiteReadiness,
-  computeManualStepAttention,
+  computeManualStepReadiness,
 } from "@/lib/manual-step-attention";
 import { countMergePendingAttention } from "@/lib/merge-pending-attention";
-import { computeMobileHomeBadgeCount } from "@/lib/mobile-home-badge";
+import { computeYourTurn, type ReleaseNeed } from "@/lib/your-turn";
+import type { YourTurnCardData } from "@/components/dashboard/your-turn-card";
 import type { BranchViewMode } from "@/lib/branch-view-visibility";
 import { selectVisibleIssues } from "@/lib/repository-visibility";
 import { buildReleaseCheckIndex, countUncheckedReleases } from "@/lib/release-check";
@@ -209,7 +210,7 @@ import {
   resolvePullRequestHeader,
   type OptimisticMerge,
 } from "@/lib/pull-request-list";
-import type { Issue } from "@/types/issue";
+import type { Issue, NavViewId } from "@/types/issue";
 
 import type { PullRequestSummary, PullRequestViewId } from "@/types/pull-request";
 import type { ConnectedRepository } from "@/types/repository";
@@ -1252,21 +1253,6 @@ export function IssueDeckShell({
       ),
     [issues, filters, currentUserLogin],
   );
-  // 「ユーザーの作業待ち」の内訳（#1613）。こちらも絞り込みを適用しないビューで、
-  // 起点Issueを引くための母集団も絞り込み前の全Issue。
-  // **保留中は外す**（#2456）。この`actionable`が左メニューのオレンジの丸を点ける判定で、
-  // 行に出る数字（`navCounts`）は保留中を引いているため、外さないと「丸は点いているのに
-  // 一覧は0件」になる（起点Issueを引くための母集団はそのまま全Issue）。
-  const manualStepAttention = useMemo(
-    () =>
-      computeManualStepAttention(
-        applyIssueFilters(issues, resolveFiltersForView(filters, "manual-step")).filter(
-          (issue) => !snoozedIssueIds.has(issue.id),
-        ),
-        issues,
-      ),
-    [issues, filters, snoozedIssueIds],
-  );
   // 一覧の行に出す前提待ちの印は、手作業Issue以外にも広げる（#2003）。
   const prerequisiteReadiness = useMemo(
     () => computeIssuePrerequisiteReadiness(issues),
@@ -1476,16 +1462,6 @@ export function IssueDeckShell({
     [visiblePullRequests, openPullRequests.fetchedAt, openPullRequests.error],
   );
 
-  // 「マージ待ち」の行にオレンジの丸を点けるかの判定材料（#2334）。**行に出す数字は上の
-  // `pullRequestNavCounts`のまま**で、こちらは「そのうち人が手を動かすまで進まないものが
-  // 何件か」を数える。Auto-merge有効でCI成功のPRと自動修復中のPRは放っておけば片付くため、
-  // 放っておけば片付くため丸から外す。母集団は件数と同じ
-  // `visiblePullRequests`にそろえる（違えると丸の中の数字だけ別の数え方になる）。
-  const mergePendingAttention = useMemo(
-    () => countMergePendingAttention(visiblePullRequests, openPullRequests.fetchedAt !== null),
-    [visiblePullRequests, openPullRequests.fetchedAt],
-  );
-
   // スマホのPRの一覧・件数・丸（#5972）。Issueと同じ理由で、リポジトリ絞り込みを掛けない集合を読む
   const mobileFilteredPullRequests = useMemo(
     () => filterPullRequestsByView(crossRepositoryPullRequests, effectivePullRequestView),
@@ -1573,59 +1549,88 @@ export function IssueDeckShell({
   // （#1947。`refresh`は同期の合図で、待っても取得の完了とは無関係に返る）。
   const refreshCheckUserPullRequests = openPullRequests.refreshFromPull;
 
-  // 全画面の確認待ち（#6677）。対象はスマホの確認待ちと同じ絞り込みで、保留・実行中は外す
-  const checkFlow = useCheckFlow();
-  const checkFlowKeys = useMemo(() => {
-    const checkUser = filterIssuesByView(
-      applyIssueFilters(issues, resolveFiltersForView(UNFILTERED_ISSUE_FILTERS, "check-user")),
-      "check-user",
-      currentUserLogin,
-      issues,
-    ).filter(
-      (issue) => !checkUserRunningIssueIds.has(issue.id) && !snoozedIssueIds?.has(issue.id),
-    );
-    return buildCheckFlowKeys({
+  // 「あなたの番」（#6679）。ホーム・左メニュー・全画面の順送り・スマホのホームタブが同じ結果を読む。
+  // どのビューもリポジトリ横断で数え、TopBarの絞り込みには従わせない
+  const [releaseNeeds, setReleaseNeeds] = useState<ReleaseNeed[] | null>(null);
+  const yourTurn = useMemo(() => {
+    const select = (view: NavViewId) =>
+      selectNavViewIssues(view, issues, UNFILTERED_ISSUE_FILTERS, currentUserLogin, issues, snoozedIssueIds);
+    const manualSteps = select("manual-step");
+    const manualReadiness = computeManualStepReadiness(manualSteps, issues);
+    return computeYourTurn({
       publicationRepositories: dispatch.releases.active
         .filter((release) => release.status === "your_turn")
         .map((release) => release.repositoryFullName),
-      pullRequestIds: checkUserPullRequestIds,
-      issueIds: sortIssues(checkUser, "created", "check-user").map((issue) => issue.id),
+      releaseNeeds: releaseNeeds ?? [],
+      pullRequests: crossRepositoryPullRequests,
+      snoozes,
+      now: now ?? Date.now(),
+      snoozedIssues: issues.filter((issue) => snoozedIssueIds.has(issue.id)),
+      checkUserIssues: sortIssues(
+        select("check-user").filter((issue) => !checkUserRunningIssueIds.has(issue.id)),
+        "created",
+        "check-user",
+      ),
+      manualStepIssues: manualSteps.filter((issue) => manualReadiness.get(issue.id)?.ready),
+      leftoverIssues: select("release-leftover"),
     });
   }, [
     issues,
     currentUserLogin,
-    checkUserRunningIssueIds,
     snoozedIssueIds,
     dispatch.releases.active,
-    checkUserPullRequestIds,
+    releaseNeeds,
+    crossRepositoryPullRequests,
+    snoozes,
+    now,
+    checkUserRunningIssueIds,
   ]);
-  const checkFlowReady =
-    dispatch.isLoaded && (openPullRequests.fetchedAt !== null || openPullRequests.error !== null);
+  const yourTurnCard = useMemo<YourTurnCardData>(() => {
+    // PRと公開の材料がそろう前に数字を出さない（少ない数を「これで全部」と読ませない）
+    const prFailed = openPullRequests.fetchedAt === null && openPullRequests.error !== null;
+    const prCount = resolveNavCount(
+      openPullRequests.fetchedAt === null ? null : yourTurn.mergePullRequestIds.length,
+      prFailed,
+    );
+    const publishCount = resolveNavCount(
+      releaseNeeds === null ? null : yourTurn.publishRepositories.length,
+      false,
+    );
+    return {
+      total:
+        typeof prCount === "string" ? prCount : typeof publishCount === "string" ? publishCount : yourTurn.total,
+      counts: {
+        check: yourTurn.checkUserIssueIds.length,
+        manual: yourTurn.manualStepIssueIds.length,
+        merge: prCount,
+        publish: publishCount,
+        leftover: yourTurn.leftoverIssueIds.length,
+      },
+    };
+  }, [yourTurn, releaseNeeds, openPullRequests.fetchedAt, openPullRequests.error]);
 
-  // スマホは確認待ちからマージ待ちを外し、「Pull Request」の「マージ待ち」へ寄せる（#3650）。
-  // 外すのはユーザーのマージを待っているPRの対応Issueだけで、対応するopenなPRが無い
-  // `01.check-merge`のIssue（事後の確認）は確認待ちに残す。PCの左メニューは変えない
+  // 全画面の順送り（#6677）。対象は「あなたの番」と同じ
+  const checkFlow = useCheckFlow();
+  const checkFlowKeys = yourTurn.flowKeys;
+  const checkFlowReady =
+    dispatch.isLoaded &&
+    releaseNeeds !== null &&
+    (openPullRequests.fetchedAt !== null || openPullRequests.error !== null);
+
+  // 確認待ちの一覧からは、ユーザーのマージを待っているPRの対応Issueを外し「マージ待ち」へ寄せる
+  // （#3650・#6679）。対応するopenなPRが無い`01.check-merge`のIssue（事後の確認）は残す
   const mobileMergePendingIssueKeys = useMemo(
     () => mergePendingIssueKeys(crossRepositoryPullRequests),
     [crossRepositoryPullRequests],
   );
-  // スマホのホームの確認待ちタイルの件数。`mobileNavCounts`が数えているIssue（実行中・保留中を除いた
-  // もの）から、外す分だけを引く。PRは足さない
-  const mobileCheckUserCount = useMemo(() => {
-    const excluded = checkUserIssues.filter(
-      (issue) =>
-        isIssueAwaitingMerge(issue, mobileMergePendingIssueKeys) &&
-        !checkUserRunningIssueIds.has(issue.id) &&
-        !snoozedIssueIds.has(issue.id),
-    ).length;
-    return Math.max(0, mobileNavCounts["check-user"] - excluded);
-  }, [
-    checkUserIssues,
-    mobileMergePendingIssueKeys,
-    checkUserRunningIssueIds,
-    snoozedIssueIds,
-    mobileNavCounts,
-  ]);
+
+  // PCの「マージ待ち」一覧の上部に置く枠（#6679）。一覧はリポジトリ絞り込みに従うので合わせる
+  const mergeBoxPullRequests = mergePendingPullRequests.filter(
+    (pullRequest) => filters.repos.length === 0 || filters.repos.includes(pullRequest.repositoryFullName),
+  );
+  const mergeBoxHiddenIds = new Set(
+    [...mergeBoxPullRequests, ...snoozedMergePendingPullRequests].map((pullRequest) => pullRequest.id),
+  );
 
   // ブランチ画面のリリースの束が組み立てられる状態か（#1711）。**要求した`scope`ではなく、
   // 手元にある取得結果の母集団で判断する。** ブランチ画面を開いた直後は`open`のときの結果が
@@ -2276,6 +2281,7 @@ export function IssueDeckShell({
         onRefreshPullRequests={openPullRequests.refreshInBackground}
         isRefreshingPullRequests={openPullRequests.isRefreshing}
         releaseHistoryUncheckedCountOverride={releaseHistoryUncheckedCountOverride}
+        onReleaseNeedsChange={setReleaseNeeds}
       >
       <div className="flex h-full flex-col">
         <TopBar
@@ -2341,10 +2347,12 @@ export function IssueDeckShell({
               {/* 旧設定URLではホームを背後に表示する。通常は現在の画面に設定を重ねる。 */}
               {(mobileScreen.kind === "home" || mobileScreen.kind === "settings") && (
                 <MobileHomeScreen
-                  navCounts={{ ...mobileNavCounts, "check-user": mobileCheckUserCount }}
-                  manualStepAttention={manualStepAttention}
+                  navCounts={mobileNavCounts}
+                  yourTurn={yourTurnCard}
+                  checkFlowCount={checkFlowKeys.length}
+                  onStartCheckFlow={() => checkFlow.open(CHECK_FLOW_START)}
+                  onSelectFlow={() => selectTab("flow")}
                   pullRequestNavCounts={mobilePullRequestNavCounts}
-                  mergePendingAttention={mobileMergePendingAttention}
                   onSelectQuickView={selectQuickView}
                   onSelectPullRequests={selectPullRequests}
                   onSelectPreview={selectPreview}
@@ -2535,7 +2543,7 @@ export function IssueDeckShell({
                     onSelectPullRequest={(pullRequest) => {
                       selectPullRequest(pullRequest.id);
                       // ユーザーのマージを待っているPRは全画面の確認待ちで開く（#6677）
-                      if (checkUserPullRequestIds.includes(pullRequest.id)) {
+                      if (yourTurn.mergePullRequestIds.includes(pullRequest.id)) {
                         checkFlow.open(checkFlowKey("pr", pullRequest.id));
                       }
                     }}
@@ -2770,15 +2778,12 @@ export function IssueDeckShell({
               checkUserPullRequestIds={checkUserPullRequestIds}
             />
 
-            {/* 「ホーム」タブの件数（#3080・#5434）。ホーム画面の「要確認」に出ている数と揃える。
-                左メニューの数え方（PRを足す）にすると、リリースPRを「ブランチ」と二重に数える */}
+            {/* 「ホーム」タブの件数（#3080・#6679）。ホームの「あなたの番」と同じ数。公開の承認待ち・
+                デプロイ失敗は「ブランチ」タブにも出る（重ねて数える） */}
             <MobileBottomNav
               active={activeBottomNavTab}
               onSelect={selectTab}
-              checkUserCount={computeMobileHomeBadgeCount(
-                mobileCheckUserCount,
-                mobileMergePendingAttention,
-              )}
+              checkUserCount={typeof yourTurnCard.total === "number" ? yourTurnCard.total : null}
               onCreateIssue={() => openCreateDialog(mobileCreateRepositoryFullName)}
               onOpenRemoteSessions={() => setRemoteSessionModalOpen(true)}
               remoteSessionCount={remoteSessionNav.count}
@@ -2819,10 +2824,8 @@ export function IssueDeckShell({
                   (filters.pane === "issues" && !navViewIgnoresIssueFilters(filters.view))
                 }
                 navCounts={navCounts}
-                checkUserPullRequestCount={checkUserPullRequestCount}
-                manualStepAttention={manualStepAttention}
+                yourTurn={yourTurnCard}
                 pullRequestNavCounts={pullRequestNavCounts}
-                mergePendingAttention={mergePendingAttention}
                 repositories={repositories}
                 selectedRepoFullNames={filters.repos}
                 onSelectRepository={(repo) => toggleRepo(repo.fullName)}
@@ -2977,7 +2980,41 @@ export function IssueDeckShell({
               <PullRequestList
                 view={effectivePullRequestView}
                 heading={getPullRequestView(effectivePullRequestView).pcLabel}
-                pullRequests={filteredPullRequests}
+                pullRequests={
+                  effectivePullRequestView === "completed"
+                    ? filteredPullRequests.filter((pullRequest) => !mergeBoxHiddenIds.has(pullRequest.id))
+                    : filteredPullRequests
+                }
+                pinnedCount={effectivePullRequestView === "completed" ? mergeBoxPullRequests.length : 0}
+                pinnedSection={
+                  effectivePullRequestView === "completed" ? (
+                    <>
+                      <MergePendingPullRequests
+                        pullRequests={mergeBoxPullRequests}
+                        waitingForChecksCount={mergeCheckWaitingCount}
+                        /* 「いまは実施しない」（#2398） */
+                        onSnooze={snooze}
+                        now={now}
+                        onSelectPullRequest={(pullRequest) => selectPullRequest(pullRequest.id)}
+                        /* PCは一覧を指で引けないため、ここから取り直す（#2175） */
+                        onRefresh={() => void refreshCheckUserPullRequests()}
+                        isRefreshing={openPullRequests.isRefreshing}
+                      />
+                      {snoozedMergePendingPullRequests.length > 0 && (
+                        <details className="border-b text-xs text-muted-foreground">
+                          <summary className="cursor-pointer px-4 py-2">
+                            保留中のPRが{snoozedMergePendingPullRequests.length}件あります
+                          </summary>
+                          <MergePendingPullRequests
+                            pullRequests={snoozedMergePendingPullRequests}
+                            onSelectPullRequest={(pullRequest) => selectPullRequest(pullRequest.id)}
+                            snoozed={{ snoozes, now, onUnsnooze: unsnooze }}
+                          />
+                        </details>
+                      )}
+                    </>
+                  ) : undefined
+                }
                 failedRepositories={openPullRequests.failedRepositories}
                 fetchedAt={openPullRequests.fetchedAt}
                 isLoading={openPullRequests.isLoading}
@@ -3026,7 +3063,14 @@ export function IssueDeckShell({
                     />
                   )
                 }
-                issues={filteredIssues}
+                // 確認待ちはマージ待ちPRの対応Issueを含めない（#6679。「マージ待ち」で見る）
+                issues={
+                  filters.view === "check-user"
+                    ? filteredIssues.filter(
+                        (issue) => !isIssueAwaitingMerge(issue, mobileMergePendingIssueKeys),
+                      )
+                    : filteredIssues
+                }
                 selectedIssueId={selectedIssue?.id ?? null}
                 // Issueを開く操作も履歴に積み、戻る操作で1つ前のIssue・画面へ戻れるように
                 // する（#1396）。PC・スマホ両方の現在地を1回のURL更新で進める（#1260）。
@@ -3038,49 +3082,6 @@ export function IssueDeckShell({
                 scrollKey={issueListScrollKey}
                 groupByRepo={groupByRepo}
                 view={filters.view}
-                // ユーザーがマージするしかないPRは、確認待ちの一覧の先頭に出す（#1613）
-                pinnedSection={
-                  filters.view === "check-user" ? (
-                    <MergePendingPullRequests
-                      pullRequests={mergePendingPullRequests}
-                      /* 対応Issueが下に並んでいるPRに印を付ける（#3345） */
-                      listedIssueKeys={listedCheckUserIssueKeys}
-                      waitingForChecksCount={mergeCheckWaitingCount}
-                      /* 「いまは実施しない」（#2398）。Issueの行と同じ選択肢を出す */
-                      onSnooze={snooze}
-                      now={now}
-                      /* PR一覧画面へ移らず、その場に重ねて開く（#2149） */
-                      onSelectPullRequest={(pullRequest) =>
-                        selectPullRequestModal(pullRequest.id)
-                      }
-                      /* PCは一覧を指で引けないため、ここから取り直す（#2175） */
-                      onRefresh={() => void refreshCheckUserPullRequests()}
-                      isRefreshing={openPullRequests.isRefreshing}
-                    />
-                  ) : undefined
-                }
-                // 一覧のヘッダーの件数も左メニューと同じ数え方にする（#1713）
-                pinnedCount={
-                  filters.view === "check-user" ? checkUserPullRequestCount : 0
-                }
-                // 保留中で一覧から外したマージ待ちPR（#2398）。Issue側と1行にまとめて出す
-                snoozedPinned={
-                  filters.view === "check-user"
-                    ? {
-                        count: snoozedMergePendingPullRequests.length,
-                        entries: snoozedMergePendingEntries,
-                        section: (
-                          <MergePendingPullRequests
-                            pullRequests={snoozedMergePendingPullRequests}
-                            onSelectPullRequest={(pullRequest) =>
-                              selectPullRequestModal(pullRequest.id)
-                            }
-                            snoozed={{ snoozes, now, onUnsnooze: unsnooze }}
-                          />
-                        ),
-                      }
-                    : undefined
-                }
                 // 「いまは実施しない」（#2398）。件数・一覧・通知が同じ集合を読む
                 snoozes={snoozes}
                 onSnooze={snooze}

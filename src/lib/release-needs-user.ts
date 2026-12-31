@@ -1,4 +1,5 @@
 import type { RepositoryReleaseStatus } from "@/hooks/use-repository-release-statuses";
+import type { ReleaseNeed } from "@/lib/your-turn";
 
 /**
  * 人が動く番になっているリポジトリの件数（#5423）。メニューの「ブランチ」に出すバッジの数で、
@@ -21,6 +22,19 @@ export function countReleaseNeedsUser(
     total: needing.length,
     deployFailed: needing.filter((releaseStatus) => releaseStatus.failedWorkflow === "deploy").length,
   };
+}
+
+/** 上の件数の中身（#6679）。「あなたの番」がリポジトリ単位で公開と重ねるのに使う */
+export function selectReleaseNeeds(
+  releaseStatuses: RepositoryReleaseStatus[] | null,
+): ReleaseNeed[] | null {
+  if (releaseStatuses === null) return null;
+  return releaseStatuses
+    .filter((releaseStatus) => releaseStatus.needsUser === true)
+    .map((releaseStatus) => ({
+      repositoryFullName: releaseStatus.repoFullName,
+      pullRequestNumber: releaseStatus.pendingMerge?.pullRequestNumber ?? null,
+    }));
 }
 
 export function describeReleaseNeedsUser(counts: ReleaseNeedsUserCounts | null): string {
