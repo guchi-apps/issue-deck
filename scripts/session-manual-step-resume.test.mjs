@@ -171,8 +171,10 @@ describe("run-issue-session.sh の再開", () => {
       expect(args).toContain(`--resume ${SESSION_ID}`);
       expect(args).not.toContain("--continue");
       expect(args).toContain("実施済みの手順は繰り返さず");
-      // cwdがgitリポジトリとは限らないので、Issueを`--repo`で明示する
-      expect(args).toContain("gh issue view 69 --repo guchi-apps/ops-dashboard --comments");
+      // 読み直すコマンドは指示ファイルが持つ。再開文へ絞り込みの無い`--comments`を直接書かない
+      expect(args).toContain(`まず ${path.join(workDir, "prompt.md")} を読み直し`);
+      expect(args).toContain("コメントの絞り込みは外さない");
+      expect(args).not.toContain("--comments");
       // 終了後（`cleanup`）も控えを消さない。消すと畳んだ後の復旧が毎回新しい会話になる
       expect(existsSync(idFile())).toBe(true);
     },
