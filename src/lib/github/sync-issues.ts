@@ -308,7 +308,8 @@ async function syncIssueLabels(
   ]);
 }
 
-export async function syncRepositoryIssues(repository: RepoForSync): Promise<void> {
+/** 取り込んだIssueの件数を返す。 */
+export async function syncRepositoryIssues(repository: RepoForSync): Promise<number> {
   const startedAt = new Date();
   const token = await getInstallationToken(repository.installation.installationId);
   const rawIssues = await fetchIssuesForRepo(repository.ownerLogin, repository.name, token);
@@ -327,6 +328,8 @@ export async function syncRepositoryIssues(repository: RepoForSync): Promise<voi
       createdAt: { lt: startedAt },
     },
   });
+
+  return rawIssues.length;
 }
 
 /**

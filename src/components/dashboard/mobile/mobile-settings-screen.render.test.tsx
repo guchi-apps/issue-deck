@@ -32,11 +32,11 @@ vi.mock("@/hooks/use-app-settings-mutations", () => ({
 }));
 
 vi.mock("@/hooks/use-issue-sync", () => ({
-  useIssueSync: () => ({ isSyncing: false, handleSync: vi.fn() }),
+  useIssueSync: () => ({ state: { status: "idle" }, isSyncing: false, handleSync: vi.fn() }),
 }));
 
 vi.mock("@/hooks/use-repository-sync", () => ({
-  useRepositorySync: () => ({ isSyncing: false, handleSync: vi.fn() }),
+  useRepositorySync: () => ({ state: { status: "idle" }, isSyncing: false, handleSync: vi.fn() }),
 }));
 
 vi.mock("@/hooks/use-workflow-tags", () => ({
