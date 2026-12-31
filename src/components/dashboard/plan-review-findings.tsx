@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   buildPlanReviewDecisionRequestText,
+  isPlanReviewDecisionRequestTooLong,
   type PlanReviewChoice,
   PLAN_REVIEW_REFLECT_REQUEST_TEXT,
   SESSION_PLAN_REVISION_MAX_ATTACHMENTS,
@@ -120,29 +121,29 @@ export function PlanReviewFindings({
   const hasAdditional = additionalBody.trim() !== "";
   const tooManyAttachments = additionalAttachments.length > SESSION_PLAN_REVISION_MAX_ATTACHMENTS;
 
-  function submitDecisions() {
-    void onSubmit(
-      withExtra(buildPlanReviewDecisionRequestText(
-        findings.map((finding) => ({
-          number: finding.number,
-          title: finding.title,
-          decision: skipped[finding.number] ? "skip" : "apply",
-          reason: skipped[finding.number] ? reasons[finding.number] : undefined,
-        })),
-        decisions.map((decision): PlanReviewChoice => {
-          const letter = choices[decision.number];
-          const option = decision.options.find((item) => item.letter === letter);
-          return option
-            ? { number: decision.number, title: decision.title, letter: option.letter, label: option.label }
-            : { number: decision.number, title: decision.title, letter: null };
-        }),
-        additional,
-      )),
-    );
-  }
+  const findingDecisions = findings.map((finding) => ({
+    number: finding.number,
+    title: finding.title,
+    decision: skipped[finding.number] ? ("skip" as const) : ("apply" as const),
+    reason: skipped[finding.number] ? reasons[finding.number] : undefined,
+  }));
+  const planChoices = decisions.map((decision): PlanReviewChoice => {
+    const letter = choices[decision.number];
+    const option = decision.options.find((item) => item.letter === letter);
+    return option
+      ? { number: decision.number, title: decision.title, letter: option.letter, label: option.label }
+      : { number: decision.number, title: decision.title, letter: null };
+  });
+  // 項目への指示を足した長さで判定する（#6721）。超えたまま送るとサーバーが弾く。
+  // 指摘に分けられないレビューは固定の依頼文に指示を足して送る
+  const fallbackText = [PLAN_REVIEW_REFLECT_REQUEST_TEXT, extraText].filter(Boolean).join("\n\n");
+  const tooLong = hasFindings
+    ? isPlanReviewDecisionRequestTooLong(findingDecisions, planChoices, additional, extraText)
+    : extraText !== "" && fallbackText.length > SESSION_PLAN_REVISION_MAX_LENGTH;
+  const tooLongMessage = `項目への指示や追記を足すと${SESSION_PLAN_REVISION_MAX_LENGTH}文字を超えます。短くすると送れます。`;
 
-  function withExtra(text: string): string {
-    return [text, extraText].filter(Boolean).join("\n\n");
+  function submitDecisions() {
+    void onSubmit(buildPlanReviewDecisionRequestText(findingDecisions, planChoices, additional, extraText));
   }
 
   // 指摘を全件見送って判断も無いなら、出し直させる材料が無い（従来どおり）
@@ -151,6 +152,7 @@ export function PlanReviewFindings({
     undecidedCount === 0 &&
     !isUploadingImage &&
     !tooManyAttachments &&
+    !tooLong &&
     (applyCount > 0 || decisions.length > 0 || hasAdditional || extraText !== "");
   const footerMessage =
     undecidedCount > 0
@@ -319,6 +321,7 @@ export function PlanReviewFindings({
             <p className="min-w-0 flex-1 text-xs text-muted-foreground">
               {footerMessage}
             </p>
+            {tooLong && <p className="text-xs text-destructive">{tooLongMessage}</p>}
             <FlowActions>
               <Button
                 size="sm"
@@ -365,11 +368,12 @@ export function PlanReviewFindings({
               <p className="min-w-0 flex-1 text-xs text-muted-foreground">
                 指摘ごとに分けられませんでした。取り込むかどうかの判断はセッションに任せます。
               </p>
+              {tooLong && <p className="text-xs text-destructive">{tooLongMessage}</p>}
               <Button
                 size="sm"
                 variant={deemphasizeSubmit ? "outline" : "default"}
-                disabled={disabled || isSubmitting}
-                onClick={() => void onSubmit(withExtra(PLAN_REVIEW_REFLECT_REQUEST_TEXT))}
+                disabled={disabled || isSubmitting || tooLong}
+                onClick={() => void onSubmit(fallbackText)}
               >
                 {isSubmitting ? <Loader2 className="animate-spin" /> : <ScanSearch />}
                 {fallbackSubmitLabel}

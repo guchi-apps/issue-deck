@@ -112,13 +112,17 @@ export function buildPlanReviewDecisionRequestText(
   decisions: readonly PlanReviewFindingDecision[],
   choices: readonly PlanReviewChoice[] = [],
   additional = "",
+  appendix = "",
 ): string {
   // 追記は選択結果の末尾に連結する（#3829）。**サーバーは添付を除いた本文で上限を判定する**ので、
   // 追記は本文と添付に分け、本文の長さだけを枠から引く。切り詰めは選択結果の側だけに掛け、
   // 追記の本文と末尾の画像記法は必ず残す
   const { body: additionalBody, attachments } = splitAttachments(additional);
   const extra = additionalBody.trim();
-  const extraSection = extra === "" ? "" : `${ADDITIONAL_HEADING}${extra}`;
+  // `appendix`（計画の項目への指示。#6677）も追記と同じく切り詰めず、画像記法より前に置く。
+  // 画像記法の後ろへ足すと添付として読めなくなり、URLが本文の文字数に数えられる
+  const extraSection =
+    (extra === "" ? "" : `${ADDITIONAL_HEADING}${extra}`) + (appendix === "" ? "" : `\n\n${appendix}`);
   const budget = SESSION_PLAN_REVISION_MAX_LENGTH - extraSection.length;
   const withExtra = (base: string) => composeAttachments(`${base}${extraSection}`, attachments);
 
@@ -134,6 +138,25 @@ export function buildPlanReviewDecisionRequestText(
   // 指摘が100件を超えるような異常な場合だけここに来る。途中で切っても判断の先頭は残る
   const base = composePlanReviewDecisionText(decisions, choices, 16, 0);
   return withExtra(`${base.slice(0, Math.max(budget - 1, 0))}…`);
+}
+
+/**
+ * 追記と項目への指示を足すと、選択結果を最も短くしても上限を超えるか（#6721）。超える場合、
+ * `buildPlanReviewDecisionRequestText`は判断を落とすか上限超えの文を返すので、画面は送信を止める。
+ */
+export function isPlanReviewDecisionRequestTooLong(
+  decisions: readonly PlanReviewFindingDecision[],
+  choices: readonly PlanReviewChoice[],
+  additional: string,
+  appendix: string,
+): boolean {
+  const extra = splitAttachments(additional).body.trim();
+  if (extra === "" && appendix === "") return false;
+  const length =
+    composePlanReviewDecisionText(decisions, choices, 16, 0).length +
+    (extra === "" ? 0 : ADDITIONAL_HEADING.length + extra.length) +
+    (appendix === "" ? 0 : appendix.length + 2);
+  return length > SESSION_PLAN_REVISION_MAX_LENGTH;
 }
 
 const ADDITIONAL_HEADING = "\n\n追加の修正（上の判断に加えて、次も計画へ反映してください）:\n";
