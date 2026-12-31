@@ -359,32 +359,42 @@ path_mtime() {
   stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null
 }
 
+# `receiving`に書かれた受け手のPID。印が無い・書きかけなら空
+receiver_pid() {
+  sed -n 's/^pid=//p' "$1/receiving" 2>/dev/null | head -n 1
+}
+
 # 受け手（`submit`のbash）が今も生きているか。PIDの使い回しで別のプロセスを受け手と
 # 取り違えないよう、コマンドラインに`submit`を含むことも確かめる
 receiver_alive() {
-  local dir="$1" pid
-  pid="$(sed -n 's/^pid=//p' "$dir/receiving" 2>/dev/null | head -n 1)"
-  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  local pid="$1"
   kill -0 "$pid" 2>/dev/null || return 1
   ps -p "$pid" -o command= 2>/dev/null | grep -qE ' submit( |$)'
 }
 
 # `status.json`が無いまま受け手が居なくなったジョブか
+#
+# 受け手は`status.json`を書いてから印を消して終わる。**受け手が居ないと分かった後で、もう一度
+# `status.json`を見る**——最初の確認の後に受け手が正常に終わっただけのものを、受信中に
+# 終わったと取り違えないため（#6689）
 receive_abandoned() {
-  local dir="$1" newest age
+  local dir="$1" pid newest age
   [ -d "$dir" ] || return 1
   [ -f "$dir/status.json" ] && return 1
-  if [ -f "$dir/receiving" ]; then
-    ! receiver_alive "$dir"
-    return
+  pid="$(receiver_pid "$dir")"
+  if [[ "$pid" =~ ^[0-9]+$ ]]; then
+    receiver_alive "$pid" && return 1
+  else
+    # PIDを読めないのは、ディレクトリを作ってから印を書き終えるまでの一瞬（空のファイルが
+    # 見えることがある。#6689）か、印の無い前の版の受信。
+    # どちらも最後の書き込みから一定時間たつまでは受信中として扱う
+    newest="$(path_mtime "$dir")"
+    if [ -f "$dir/src.tar" ]; then newest="$(path_mtime "$dir/src.tar")"; fi
+    [[ "$newest" =~ ^[0-9]+$ ]] || return 1
+    age=$(($(date +%s) - newest))
+    [ "$age" -ge "$RECEIVE_STALE_SECONDS" ] || return 1
   fi
-  # 印が無いのは、ディレクトリを作ってから印を書くまでの一瞬か、この版より前の受信。
-  # どちらも最後の書き込みから一定時間たつまでは受信中として扱う
-  newest="$(path_mtime "$dir")"
-  if [ -f "$dir/src.tar" ]; then newest="$(path_mtime "$dir/src.tar")"; fi
-  [[ "$newest" =~ ^[0-9]+$ ]] || return 1
-  age=$(($(date +%s) - newest))
-  [ "$age" -ge "$RECEIVE_STALE_SECONDS" ]
+  [ ! -f "$dir/status.json" ]
 }
 
 # 受信中に終わったジョブを`interrupted`で決着させる。書きかけのtarは消す。
@@ -722,7 +732,9 @@ cmd_status() {
   state="$(read_state "$dir")"
   if ! is_terminal_state "$state"; then
     pid="$(cat "$dir/worker.pid" 2>/dev/null)"
-    if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null; then
+    # workerは結果を書いてから終わる。**居ないと分かった後で状態を読み直し**、まだ途中のときだけ
+    # 中断とみなす。先に読んだ状態で決めると、その間に正常に終わったジョブの結果を上書きする（#6689）
+    if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null && ! is_terminal_state "$(read_state "$dir")"; then
       load_job_env "$dir"
       S_VERIFIED_SHA="$(cat "$dir/verified-sha" 2>/dev/null)"
       S_STATE="waiting" S_REASON="interrupted" S_MESSAGE="Mac側の実行が途中で終了しました（Macの再起動など）"
