@@ -608,9 +608,14 @@ function describeDependencyWaitStatus(view: DependencyWaitView): DependencyWaitN
         shortLabel: "依存待ち・要確認",
         label: "依存待ち（人の確認が必要）",
         tone: "attention",
-        nextStep: remainingText
-          ? `自動では判断できない条件が残っています: ${remainingText}。確認できたら「作業を再開」を押してください。`
-          : "確認できたら「作業を再開」を押してください。",
+        nextStep:
+          view.scheduledAt && view.scheduledAction === "confirm"
+            ? `指定した日時になったため、確認を求めています。${
+                remainingText ? `残りの条件: ${remainingText}。` : ""
+              }確認できたら「作業を再開」を押してください。`
+            : remainingText
+              ? `自動では判断できない条件が残っています: ${remainingText}。確認できたら「作業を再開」を押してください。`
+              : "確認できたら「作業を再開」を押してください。",
       };
     case "RESUME_REQUESTED":
       return {
