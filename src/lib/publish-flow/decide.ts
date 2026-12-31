@@ -16,6 +16,8 @@ export type CheckResult = {
   message: string | null;
   /** 失敗の出力。画面の点検結果には出さず、自動修正の指示と質問の本文にだけ添える（#6306） */
   detail?: string;
+  /** 失敗の指摘の識別子。前の自動修正が対象にしたものと同じかを見分ける（#6705） */
+  keys?: string[];
 };
 
 const passed = (kind: PublishCheckKind): CheckResult => ({ kind, state: "passed", message: null });
@@ -40,7 +42,10 @@ export function judgeCi(
   const targets = checks.filter((c) => !(options.beforeVersionBump && c.name === VERSION_TAG_CHECK_NAME));
   if (targets.length === 0) return waiting("ci", "CIの開始を待っています");
   const bad = targets.filter((c) => c.status === "completed" && !["success", "skipped", "neutral"].includes(c.conclusion ?? ""));
-  if (bad.length > 0) return failed("ci", `CIが失敗しています: ${[...new Set(bad.map((c) => c.name))].join("、")}`);
+  if (bad.length > 0) {
+    const names = [...new Set(bad.map((c) => c.name))];
+    return { ...failed("ci", `CIが失敗しています: ${names.join("、")}`), keys: names.map((n) => `ci:${n}`) };
+  }
   if (targets.some((c) => c.status !== "completed")) return waiting("ci");
   // 現れたチェックだけを見ると、まだ作られていないチェックを成功と読み違える
   const unmet = options.unmetRequired?.filter((name) => !(options.beforeVersionBump && name === VERSION_TAG_CHECK_NAME));
@@ -59,8 +64,11 @@ export function judgeVerification(
   input: { message: string | null; stalled: boolean; output?: string | null },
 ): CheckResult {
   const label = kind === "integration" ? "統合ビルド" : "全体レビュー";
-  const withOutput = (result: CheckResult): CheckResult =>
-    input.output && input.output !== result.message ? { ...result, detail: clipOutput(input.output) } : result;
+  const withOutput = (result: CheckResult): CheckResult => {
+    // 統合ビルドは失敗の1行目（失敗したコマンド名）で見分ける。全体レビューは指摘ごとに呼び出し側が付ける
+    const keyed = kind === "integration" ? { ...result, keys: [`integration:${(result.message ?? "").split("\n")[0]}`] } : result;
+    return input.output && input.output !== result.message ? { ...keyed, detail: clipOutput(input.output) } : keyed;
+  };
   switch (view?.state) {
     case "passed":
     case "not_applicable":

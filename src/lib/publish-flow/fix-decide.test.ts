@@ -58,8 +58,39 @@ describe("decideAfterChecks", () => {
   });
 
   it("費用の上限に達したら直さずに聞く", () => {
-    expect(decideAfterChecks({ ...base, spentUsd: 30, results: [failed("ci")] })).toMatchObject({ kind: "ask_exhausted", overCost: true });
-    expect(exhaustedQuestion({ problems: "", overCost: true, canDefer: false }).options.map((o) => o.key)).toEqual(["drop", "cancel"]);
+    expect(decideAfterChecks({ ...base, spentUsd: 30, results: [failed("ci")] })).toMatchObject({ kind: "ask_exhausted", cause: "cost" });
+    expect(exhaustedQuestion({ problems: "", cause: "cost", canDefer: false }).options.map((o) => o.key)).toEqual(["drop", "cancel"]);
+  });
+
+  describe("2回直した後（#6705）", () => {
+    const keyed = (...keys: string[]): CheckResult => ({ ...failed("ai_review"), keys });
+    const after = (input: { autoRounds?: number; results: CheckResult[]; previousTargets: string[][] }) =>
+      decideAfterChecks({ ...base, autoRounds: 2, ...input });
+
+    it("前と違う指摘なら、聞かずに直す", () => {
+      expect(after({ results: [keyed("review:c")], previousTargets: [["review:a"], ["review:b"]] }).kind).toBe("fix");
+    });
+
+    it("前の修正のどれかが対象にした指摘が残れば聞く", () => {
+      expect(after({ results: [keyed("review:c", "review:a")], previousTargets: [["review:a"], ["review:b"]] })).toMatchObject({
+        kind: "ask_exhausted",
+        cause: "repeated",
+      });
+    });
+
+    it("識別子が取れない修正や指摘があるときは、同じとみなして聞く", () => {
+      expect(after({ results: [keyed("review:c")], previousTargets: [["review:a"], []] })).toMatchObject({ cause: "repeated" });
+      expect(after({ results: [failed("ci")], previousTargets: [["review:a"]] })).toMatchObject({ cause: "repeated" });
+      expect(after({ results: [keyed("review:c")], previousTargets: [] })).toMatchObject({ cause: "repeated" });
+    });
+
+    it("違う指摘でも、回数の上限で聞く", () => {
+      expect(after({ autoRounds: 5, results: [keyed("review:f")], previousTargets: [["review:a"]] })).toMatchObject({
+        kind: "ask_exhausted",
+        cause: "rounds",
+      });
+      expect(after({ autoRounds: 4, results: [keyed("review:f")], previousTargets: [["review:a"]] }).kind).toBe("fix");
+    });
   });
 
   it("公開前の前提は修正で解けないので止まる", () => {
@@ -82,7 +113,7 @@ describe("費用と往復", () => {
 });
 
 describe("decideAnswerEffect", () => {
-  const question = { ...exhaustedQuestion({ problems: "CI", overCost: false, canDefer: false }) };
+  const question = { ...exhaustedQuestion({ problems: "CI", cause: "repeated", canDefer: false }) };
 
   it("再挑戦は指示が要る。自由記述だけでも直し直す", () => {
     expect(decideAnswerEffect(question, { choice: "retry", text: null }).kind).toBe("invalid");

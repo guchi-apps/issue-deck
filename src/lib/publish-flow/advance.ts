@@ -4,7 +4,7 @@
  *
  * mainへマージする根拠は`Publication`の行（利用者が「公開する」を押した記録）だけで、ラベルやPR本文は使わない。
  */
-import type { Publication } from "@prisma/client";
+import type { Publication, PublicationFix } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { fetchDeployRunsForSha, fetchWorkflowRunsForSha, hasVersionVerification } from "@/lib/github/deploy-run-observation";
@@ -80,6 +80,7 @@ import {
   autoFixRounds,
   decideAfterChecks,
   exhaustedQuestion,
+  isFixAttempt,
   reviewFailedQuestion,
   reviewFixRounds,
   spentFixCost,
@@ -104,6 +105,7 @@ import { DEVELOP_SYNC_BRANCH_PREFIX } from "@/lib/release-develop-sync";
 import { ensureDevelopSync } from "@/lib/release-develop-sync-run";
 import { readVersionFromText } from "@/lib/release-version-files";
 import { evaluateReleaseMergeGate } from "@/lib/release-merge-gate";
+import { reviewFindingId } from "@/lib/release-review-result";
 import { describeMacLine, loadPublishMac, mentionsMacBuild } from "@/lib/publish-flow/mac";
 import { loadPrerequisiteBlockersForPrNumbers } from "@/lib/release-prerequisites-run";
 import { evaluateExternalDeploy, getExternalDeploy, type ExternalDeploy } from "@/lib/publish-flow/external-deploy";
@@ -282,12 +284,13 @@ function contentsOf(publication: Publication): { pullRequests: number[]; issues:
 }
 
 async function saveChecks(publication: Publication, headSha: string, baseSha: string, results: CheckResult[]): Promise<void> {
-  for (const { kind, state, message } of results) {
+  for (const { kind, state, message, keys } of results) {
     const key = { publicationId: publication.id, headSha, baseSha, kind };
+    const problemKeys = keys ?? [];
     await db.publicationCheck.upsert({
       where: { publicationId_headSha_baseSha_kind: key },
-      create: { ...key, state, message },
-      update: { state, message },
+      create: { ...key, state, message, problemKeys },
+      update: { state, message, problemKeys },
     });
   }
 }
@@ -316,6 +319,34 @@ type CheckTarget = { prNumber: number; baseSha: string; headSha: string };
 
 function verificationTarget(publication: Publication, target: CheckTarget): ReleaseVerificationTarget {
   return { repoFullName: publication.repositoryFullName, ...target };
+}
+
+/**
+ * 全体レビューの指摘の識別子。保存済みのID（再発は前回のIDを引き継ぐ）と、題・ファイルから導くIDの両方で
+ * 見分ける（#6705）
+ */
+function findingKeys(findings: unknown): string[] {
+  const list = (findings as { findings?: unknown } | null | undefined)?.findings;
+  if (!Array.isArray(list)) return [];
+  const keys = list.flatMap((f: Record<string, unknown>) => {
+    if (typeof f?.title !== "string") return [];
+    const derived = reviewFindingId({ title: f.title, file: typeof f.file === "string" ? f.file : null });
+    return [typeof f.id === "string" ? f.id : derived, derived].map((id) => `review:${id}`);
+  });
+  return [...new Set(keys)];
+}
+
+/** 前の修正ごとの、対象にした指摘の識別子。修正が前提にしたheadの点検結果から引く（#6705） */
+async function loadPreviousTargets(publicationId: string, fixes: readonly PublicationFix[]): Promise<string[][]> {
+  const heads = fixes.filter((f) => isFixAttempt(f) && f.headSha).map((f) => f.headSha);
+  if (heads.length === 0) return [];
+  const rows = await db.publicationCheck.findMany({
+    where: { publicationId, headSha: { in: heads }, state: "failed" },
+    select: { headSha: true, problemKeys: true },
+  });
+  return heads.map((head) =>
+    rows.filter((r) => r.headSha === head).flatMap((r) => (Array.isArray(r.problemKeys) ? r.problemKeys.map(String) : [])),
+  );
 }
 
 /** 全体レビューの指摘を、修正ジョブと利用者が読める文へ */
@@ -355,7 +386,7 @@ async function onFixStep(publication: Publication, target: CheckTarget, step: Fi
         select: { kind: true },
       });
       const canDefer = failed.every((c) => c.kind === "ai_review");
-      return ask(publication, target.headSha, exhaustedQuestion({ problems: step.problems, overCost: true, canDefer }));
+      return ask(publication, target.headSha, exhaustedQuestion({ problems: step.problems, cause: "cost", canDefer }));
     }
     default:
       await setRunning(publication, { step: "fix" });
@@ -399,7 +430,9 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
     reviewError = view?.state !== "needs_check" || findings.length === 0;
     // 最後まで走って理由を返したもの（実行の失敗ではない）は、再実行でなく直すものとして扱う
     reviewFixable = view?.state === "needs_check" && findings.length === 0 && Boolean(result.message);
-    return findings.length > 0 ? { ...result, message: [result.message, ...findings].join("\n") } : result;
+    return findings.length > 0
+      ? { ...result, message: [result.message, ...findings].join("\n"), keys: findingKeys(detail?.findings) }
+      : result;
   };
   const waived = publication.waivedReview && publication.waivedReviewTarget === `${base}:${head}`;
   if (publication.waivedReview && !waived) {
@@ -431,6 +464,7 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
     reviewFixRounds: reviewFixRounds(fixes),
     autoRounds: autoFixRounds(fixes),
     spentUsd: spentFixCost(fixes),
+    previousTargets: await loadPreviousTargets(publication.id, fixes),
   });
   if (decision.kind === "wait") return wait(publication);
   if (open) {
@@ -465,7 +499,12 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
       return ask(
         publication,
         head,
-        exhaustedQuestion({ problems: decision.reason, overCost: decision.overCost, canDefer: decision.canDefer }),
+        exhaustedQuestion({
+          problems: decision.reason,
+          cause: decision.cause,
+          canDefer: decision.canDefer,
+          rounds: autoFixRounds(fixes),
+        }),
       );
     case "fix":
       return onFixStep(publication, checkTarget, await startAutoFix(publication, decision.problems, checkTarget));
