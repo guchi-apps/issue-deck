@@ -73,6 +73,37 @@ export function parsePlanOutline(plan: string): PlanOutlineItem[] | null {
   return seen.has("purpose") && hasChanges && items.length > 0 ? items : null;
 }
 
+/**
+ * 前回の計画から追加・変更された項目のid（#6732）。同じ区分・同じ文面が前回の要点に無いものを返す。
+ * 前回の計画が要点に分けられない書式なら、前回の本文に同じ文面があるかで判定する。
+ */
+export function findChangedPlanOutlineItems(
+  previousPlan: string | null | undefined,
+  items: readonly PlanOutlineItem[],
+): Set<string> {
+  if (!previousPlan?.trim()) return new Set();
+  const normalize = (text: string) => text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  const keyOf = (item: PlanOutlineItem) => `${item.section}:${normalize(item.text)}`;
+  const previousItems = parsePlanOutline(previousPlan);
+
+  if (!previousItems) {
+    const previousText = normalize(previousPlan);
+    return new Set(
+      items.filter((item) => !previousText.includes(normalize(item.text))).map((item) => item.id),
+    );
+  }
+
+  const known = new Map<string, number>();
+  for (const item of previousItems) known.set(keyOf(item), (known.get(keyOf(item)) ?? 0) + 1);
+  const changed = new Set<string>();
+  for (const item of items) {
+    const remaining = known.get(keyOf(item)) ?? 0;
+    if (remaining > 0) known.set(keyOf(item), remaining - 1);
+    else changed.add(item.id);
+  }
+  return changed;
+}
+
 /** 項目に書いた指示を、修正の本文へまとめる。指示が無ければ空文字 */
 export function buildPlanOutlineInstructions(
   items: readonly PlanOutlineItem[],
