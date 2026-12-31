@@ -3246,6 +3246,10 @@ export function POST(request: NextRequest) {
   取得失敗）は「要操作」のまま残す（CI状態が取れないだけでマージの導線が消えないように）。
 - **ヘッダーの通知ベル（「対応が必要なもの」の一覧）は#6706で削除した。** 対応を探す場所は
   ホーム（確認待ち・作業待ち）と左メニュー。
+  **Codexが専用コマンド（`submit-question.sh`・`submit-plan.sh`）を使わずに応答を終えた場合は、
+  確認待ちにもPush通知にも出ない**（`00.check-user`が付かないため。ベルの「セッション確認」
+  〈#2618〉は代わりを作らず廃止した）。Issue詳細のセッション表示と実行状況の「応答を終えています」で
+  気付き、続きは「追加指示」で送る。
   [`components/dashboard/notification-state.tsx`](../src/components/dashboard/notification-state.tsx)の
   `NotificationProvider`は残り、リリース状況の件数（アプリアイコン・左メニュー・下のナビ）と、
   まとめての取り直し（`refresh`。スマホのホーム）を配る。リリース状況の取得はここで1回だけ行う。
