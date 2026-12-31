@@ -12,6 +12,7 @@ const verificationUpdateMany = vi.fn();
 const verificationFindFirst = vi.fn();
 const settingFindUnique = vi.fn();
 const hostFindUnique = vi.fn();
+const publicationFindFirst = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -19,6 +20,7 @@ vi.mock("@/lib/db", () => ({
     dispatchJob: { findFirst: jobFindFirst, create: jobCreate, updateMany: jobUpdateMany },
     releaseVerification: { updateMany: verificationUpdateMany, findFirst: verificationFindFirst },
     appSetting: { findUnique: settingFindUnique },
+    publication: { findFirst: publicationFindFirst },
   },
 }));
 vi.mock("@/lib/dispatch/jobs", () => ({ expireStaleDispatchJobs: vi.fn().mockResolvedValue(0) }));
@@ -46,6 +48,7 @@ beforeEach(() => {
   jobUpdateMany.mockResolvedValue({ count: 0 });
   settingFindUnique.mockResolvedValue({ appAiModelReasoning: "claude-opus-5-6", aiExecutionProvider: "claude" });
   hostFindUnique.mockResolvedValue({ checkoutStartedCommit: null });
+  publicationFindFirst.mockResolvedValue(null);
 });
 
 describe("requestReleaseReviewJob", () => {
@@ -62,6 +65,14 @@ describe("requestReleaseReviewJob", () => {
       issueNumber: 9,
     });
     expect(jobUpdateMany.mock.calls[0][0].data.status).toBe("CANCELED");
+  });
+
+  it("公開の確認で選んだAIは、設定より優先する（#6788）", async () => {
+    publicationFindFirst.mockResolvedValue({ reviewModel: "codex:gpt-6.2-sol" });
+    hostFindMany.mockResolvedValue([host()]);
+    jobCreate.mockResolvedValue({ id: "j1", targetHost: "subpc" });
+    await requestReleaseReviewJob(target, NOW);
+    expect(jobCreate.mock.calls[0][0].data).toMatchObject({ agent: "codex", codexModel: "gpt-6.2-sol", claudeModel: null });
   });
 
   it("担当がCodexなら、Codex未対応のホストには積まない", async () => {

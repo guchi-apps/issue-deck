@@ -3053,6 +3053,8 @@ model Publication {
   versionRequestedAt  DateTime?
   /// 利用者が「公開する」で選んだ版の上げ方（`major`／`minor`／`patch`。#5715）。nullは版上げworkflowの自動判定
   bumpKind            String?   @db.VarChar(8)
+  /// 「公開する」で選んだ全体レビューのAI（`<agent>:<model>`。#6788）。nullは設定＞本番レビューに従う
+  reviewModel         String?   @db.VarChar(64)
   /// `release`（developを公開する）／`hotfix`（デプロイ失敗をmainから直すだけの公開。#5715）
   kind                String    @default("release") @db.VarChar(16)
   /// 修正だけの公開の起点になった公開（失敗した公開）。公開外の失敗から始めたときはnull
