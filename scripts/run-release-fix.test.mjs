@@ -207,6 +207,61 @@ ${result({ status: "fixed", summary: "直した" })}`;
     expect(last.releaseFix).toMatchObject({ outcome: "pushed", summary: "直した（テストは実行できていません）" });
   }, 30_000);
 
+  it("Prisma Clientの生成に失敗したら型チェックを使わず理由を報告する", () => {
+    const { last } = run({
+      claude: `echo 'a + b' >add.js\n${result({ status: "fixed", summary: "直した" })}`,
+      prepare: ({ clone, commit }) => {
+        mkdirSync(path.join(clone, "node_modules", ".bin"), { recursive: true });
+        mkdirSync(path.join(clone, "prisma"));
+        for (const [name, body] of [["prisma", "echo generation-failed >&2; exit 1"], ["tsc", "exit 99"]]) {
+          const file = path.join(clone, "node_modules", ".bin", name);
+          writeFileSync(file, `#!/usr/bin/env bash\n${body}\n`);
+          chmodSync(file, 0o755);
+        }
+        writeFileSync(path.join(clone, "prisma", "schema.prisma"), "// schema\n");
+        writeFileSync(path.join(clone, ".gitignore"), "node_modules\n");
+        const headSha = commit("tsconfig.json", "{}\n", "tsconfig");
+        git(clone, "push", "--quiet", "origin", "HEAD:release/3");
+        return { headSha };
+      },
+      stubs: { bwrap: fakeBwrap },
+    });
+    expect(last.releaseFix.summary).toContain("Prisma Clientの生成に失敗");
+    expect(last.releaseFix.outcome).toBe("pushed");
+  }, 30_000);
+
+  it("型エラー内の展開先の違いを除いて比較する", () => {
+    const { last } = run({
+      claude: `echo 'a + b' >add.js\n${result({ status: "fixed", summary: "直した" })}`,
+      prepare: ({ clone, commit }) => {
+        const bin = path.join(clone, "node_modules", ".bin");
+        mkdirSync(bin, { recursive: true });
+        writeFileSync(path.join(bin, "tsc"), '#!/usr/bin/env bash\nprintf "src/a.ts(1,1): error TS1234: %s/node_modules/.prisma/client/index\\n" "$PWD"\nexit 2\n');
+        chmodSync(path.join(bin, "tsc"), 0o755);
+        writeFileSync(path.join(clone, ".gitignore"), "node_modules\n");
+        const headSha = commit("tsconfig.json", "{}\n", "tsconfig");
+        git(clone, "push", "--quiet", "origin", "HEAD:release/3");
+        return { headSha };
+      },
+      stubs: { bwrap: fakeBwrap },
+    });
+    expect(last.releaseFix.outcome).toBe("pushed");
+    expect(last.releaseFix.summary).toBe("直した");
+  }, 30_000);
+
+  it.skipIf(!bwrapWorks)("npm構成の生成先を隔離された書き込み可能な領域に重ねる", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "release-fix-prisma-"));
+    tempDirs.push(dir);
+    const work = path.join(dir, "work");
+    const modules = path.join(dir, "modules");
+    mkdirSync(path.join(modules, ".prisma"), { recursive: true });
+    mkdirSync(`${work}.prisma`, { recursive: true });
+    mkdirSync(work);
+    execFileSync("bash", ["-c", 'source "$1"; release_fix_sandbox "$2" "$3" /usr/bin/bash -c "echo generated > node_modules/.prisma/client"', "_", path.join(repoRoot, "scripts/lib/release-fix-verify.sh"), work, modules]);
+    expect(readFileSync(path.join(`${work}.prisma`, "client"), "utf8")).toBe("generated\n");
+    expect(existsSync(path.join(modules, ".prisma", "client"))).toBe(false);
+  }, 60_000);
+
   it.skipIf(!bwrapWorks)("テストを流す隔離環境には、環境変数もホームのファイルも渡らない（#6715）", () => {
     const home = mkdtempSync(path.join(os.tmpdir(), "release-fix-home-"));
     tempDirs.push(home);
