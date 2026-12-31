@@ -32,6 +32,7 @@ import {
 } from "@/components/dashboard/check-flow/check-flow-issue-summary";
 import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { SessionStallPanel } from "@/components/dashboard/session-stall-panel";
+import { resolveLeftoverViewReason } from "@/lib/verification-only-issue";
 import { pickFallbackComment, resolveCheckContext } from "@/lib/check-flow/context";
 import { buildPullRequestId } from "@/lib/github-reference";
 import { selectSecretInputRequests, summarizeSecretRequests } from "@/lib/dispatch/secret-input";
@@ -874,12 +875,37 @@ export function MobileIssueDetail({
     permissionPending: permission !== null,
     mergePending: mergeApprovalPending,
     reason: checkUserReason(stateLabels),
+    manualStep: canCompleteManualStep(issue),
+    leftover: resolveLeftoverViewReason(issue) !== null,
   });
   const checkContext = resolveCheckContext([
     questionAnswerPending ? questionRequest.context : null,
     planDecisionPending ? planRequest.plan : null,
     ...comments.slice(-3).reverse().map((comment) => comment.body),
   ]);
+
+  // 手作業Issueの状態と主操作。通常の表示と全画面の確認待ち（#6765）で同じものを出す
+  const manualStepPanel = canCompleteManualStep(issue) && (
+    <ManualStepPanel
+      isSubmitting={isSubmitting}
+      prerequisites={manualStepPrerequisites.prerequisites}
+      prerequisiteSummary={manualStepPrerequisites.summary}
+      dependents={manualStepPrerequisites.dependents}
+      verifiedAt={issue.manualStepVerifiedAt}
+      hostApplications={issue.manualStepHostApplications}
+      comments={comments}
+      configTargets={infraConfigTargets}
+      onCreateConfigIssue={(target) => onCreateConfigIssue(issue, target)}
+      repositoryFullName={issue.repositoryFullName}
+      sessionIssue={issue}
+      dispatch={dispatch}
+      questionPending={questionAnswerPending}
+      commandPending={commandApprovals.length > 0}
+      questionAnswered={questionRequest?.status === "ANSWERED"}
+      onShowQuestion={() => focusCheckUserTarget("question")}
+      compact
+    />
+  );
 
   function renderCommentThread({ approval, fold = false }: { approval: boolean; fold?: boolean }) {
     return (
@@ -983,6 +1009,7 @@ export function MobileIssueDetail({
                 このセッションはRemote Controlで開けません。端末（tmux attach）から答えてください。
               </p>
             ))}
+          {manualStepPanel}
           <SessionStallPanel session={issueSession} dispatch={dispatch} />
           <SecretInputLink
             repositoryFullName={issue.repositoryFullName}
@@ -1334,27 +1361,7 @@ export function MobileIssueDetail({
 
             {/* 手作業Issueの状態と、あなたの作業・主操作（#1280・#4426）。**状態カードの直後・質問パネルの
                 直前**に置く——いま必要な行動を最初に見せ、確認の依頼はすぐ下の質問パネルで答える */}
-            {canCompleteManualStep(issue) && (
-              <ManualStepPanel
-                isSubmitting={isSubmitting}
-                prerequisites={manualStepPrerequisites.prerequisites}
-                prerequisiteSummary={manualStepPrerequisites.summary}
-                dependents={manualStepPrerequisites.dependents}
-                verifiedAt={issue.manualStepVerifiedAt}
-                hostApplications={issue.manualStepHostApplications}
-                comments={comments}
-                configTargets={infraConfigTargets}
-                onCreateConfigIssue={(target) => onCreateConfigIssue(issue, target)}
-                repositoryFullName={issue.repositoryFullName}
-                sessionIssue={issue}
-                dispatch={dispatch}
-                questionPending={questionAnswerPending}
-                  commandPending={commandApprovals.length > 0}
-                questionAnswered={questionRequest?.status === "ANSWERED"}
-                onShowQuestion={() => focusCheckUserTarget("question")}
-                compact
-              />
-            )}
+            {manualStepPanel}
 
             {/* 予約実行に積まれている注釈（#2866）。**開始ボタンのすぐ上に置く**——
                 スマホでは全幅のボタンが視線の終点になるので、そこへ届く前に読ませる */}

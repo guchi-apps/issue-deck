@@ -1,7 +1,7 @@
 import type { ReleaseMergePendingCounts } from "@/lib/release-merge-pending";
 
 export type AppBadgeCountInput = {
-  /** 「ホーム」タブの確認待ち件数（確認待ちIssue＋Issueに紐づかないマージ待ちPR） */
+  /** 確認待ち件数（確認待ちIssue＋Issueに紐づかないマージ待ちPR） */
   checkUserCount: number;
   /** 上の件数へ足したPRのid（`<owner>/<repo>#<番号>`）。`pullRequestsCountedAsCheckUser`の結果 */
   checkUserPullRequestIds: readonly string[];
@@ -14,10 +14,11 @@ export type AppBadgeCountInput = {
 };
 
 /**
- * PWAのアプリアイコンのバッジに出す件数（#3433）。フッターの「ホーム」「ブランチ」「リリース」
- * の3つのバッジの合計。設定で外した場合は「リリース」を足さない（#5961）。
+ * PWAのアプリアイコンのバッジに出す件数（#3433）。確認待ち、「ブランチ」の反映待ち、「リリース」の
+ * 未確認の合計。設定で外した場合は「リリース」を足さない（#5961）。「ホーム」タブの件数
+ * （`computeYourTurn`の「あなたの番」）とは一致しない（#6679で意図的に変えていない）。
  *
- * リリースPR（develop→main）は「ホーム」の確認待ちにも「ブランチ」のマージ待ちにも入るので、
+ * リリースPR（develop→main）は確認待ちにも「ブランチ」のマージ待ちにも入るので、
  * 両方に現れるPRは1件として数える（ブランチ側から引く）。
  */
 export function computeAppBadgeCount({

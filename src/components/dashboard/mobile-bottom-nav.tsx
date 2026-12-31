@@ -67,10 +67,9 @@ type MobileBottomNavViewProps = {
    */
   releaseUncheckedCount?: number | null;
   /**
-   * 「ホーム」タブのアイコンに重ねる件数（#3080・#5434）。ホーム画面の「要確認」に出ている、
-   * 人が動く番のものの合計（確認待ちタイル＋マージ待ちのうち人の操作が要るもの。数え方は
-   * `computeMobileHomeBadgeCount`）を`issue-deck-shell.tsx`から受け取る。PCの左メニューの
-   * 「ユーザーの確認待ち」とは数え方が違う——リリースPRは「ブランチ」タブが受け持つ。
+   * 「ホーム」タブのアイコンに重ねる件数（#3080・#6679）。ホームの「あなたの番」
+   * （`computeYourTurn`）の合計を`issue-deck-shell.tsx`から受け取る。公開の承認待ち・
+   * デプロイ失敗は「ブランチ」タブにも重ねて出る。
    * **`null`・`0`は何も出さない**。
    */
   checkUserCount?: number | null;

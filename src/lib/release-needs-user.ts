@@ -34,6 +34,7 @@ export function selectReleaseNeeds(
     .map((releaseStatus) => ({
       repositoryFullName: releaseStatus.repoFullName,
       pullRequestNumber: releaseStatus.pendingMerge?.pullRequestNumber ?? null,
+      deployFailed: releaseStatus.failedWorkflow === "deploy",
     }));
 }
 
