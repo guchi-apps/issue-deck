@@ -1182,11 +1182,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
           EXECUTION_FILE: ${{ steps.claude_review.outputs.execution_file }}
         run: |
           set -uo pipefail
 
-          POSTED="$(gh pr view "$PR_NUMBER" --json comments --jq '.comments[].body' \
+          # 同じHEADの過去の実行が残した判定は数えない。今回の実行の開始以降の投稿だけを見る
+          # (判定の読み取り側が今回の実行以降のコメントだけを採用するため、ここも揃える。#6782)
+          RUN_STARTED_AT="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}" --jq '.run_started_at' || true)"
+          POSTED="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+            --jq ".[] | select(.created_at >= \"${RUN_STARTED_AT:-1970-01-01T00:00:00Z}\") | .body" \
             | grep -cE "issue-deck-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}|issue-deck-review-report sha=${HEAD_SHA}" || true)"
           if [ "${POSTED:-0}" -gt 0 ]; then
             echo "レビュー結果は既にPRへ投稿されています"
@@ -1495,6 +1500,8 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-issues: write
+          # 追加確認が必要なモデルのPRで、CIの実行一覧(Actions API)を読むために要る(#6782)
+          permission-actions: read
       # 両判定(機械的リスク判定=risk-check・意味的判定=claude-review)の結果を、ワークフローの
       # 最後のジョブであるここで反映する(#1406・#2136)。判定したジョブがその場で付けると、
       # そのあとに走るジョブのcheck-runが残ったまま通知だけが飛び、issue-deckの画面では
