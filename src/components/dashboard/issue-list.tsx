@@ -3,6 +3,7 @@
 import { isMergeCheckRunning } from "@/lib/check-user-attention";
 import { useMemo, useRef, useState } from "react";
 import { findLinkedPullRequest } from "@/lib/check-user-notification";
+import { findCommandApprovalsForIssue } from "@/lib/dispatch/command-approval";
 import { isActiveDependencyWait } from "@/lib/dispatch/dependency-wait";
 import type { CSSProperties, ReactNode } from "react";
 import {
@@ -675,8 +676,14 @@ export function IssueList({
   const questionPendingIssueIds = useMemo(() => {
     const ids = new Set<string>();
     const requests = dispatch.questionRequests ?? [];
-    if (requests.length === 0) return ids;
+    const approvals = dispatch.commandApprovals ?? [];
+    if (requests.length === 0 && approvals.length === 0) return ids;
     for (const issue of issues) {
+      // 手作業セッションのコマンドの承認（#6678）も、開いて答える待ちとして同じに扱う
+      if (findCommandApprovalsForIssue(approvals, issue.repositoryFullName, issue.number).length > 0) {
+        ids.add(issue.id);
+        continue;
+      }
       const request = findQuestionRequestForIssue(
         requests,
         issue.repositoryFullName,
@@ -685,7 +692,7 @@ export function IssueList({
       if (request?.status === "WAITING") ids.add(issue.id);
     }
     return ids;
-  }, [issues, dispatch.questionRequests]);
+  }, [issues, dispatch.questionRequests, dispatch.commandApprovals]);
   /**
    * 「developへマージ」段の内訳（#2816）。**PRを待っている段のIssueだけ**引き当てる。
    *

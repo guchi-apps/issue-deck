@@ -45,6 +45,21 @@ describe("手作業セッションの自律実行プロンプト（#3870）", ()
   });
 });
 
+describe("コマンドの承認（#6678）", () => {
+  it("起動は承認ではなく、却下された操作を別の書き方で試さない", () => {
+    expect(prompt).toContain("**起動されたことは、変更する操作の承認ではありません。**");
+    expect(prompt).toContain("却下・期限切れになった操作を、別の書き方・別のツール・サブエージェントで試しません");
+    expect(prompt).not.toContain("「セッションを起動」を押した時点で");
+  });
+
+  it("ランチャーが差し込む置き場所だけを使う", () => {
+    const launcher = readFileSync(path.join(repoRoot, "scripts/start-manual-step-session.sh"), "utf8");
+    for (const [placeholder] of prompt.matchAll(/\{\{[A-Z_]+\}\}/g)) {
+      expect(launcher).toContain(placeholder);
+    }
+  });
+});
+
 describe("公開とcloseの待ち合い（guchi-apps/aide#993）", () => {
   it("closeを待つ側の後にしか確かめられない条件は、確認なしで分けてからcloseする", () => {
     expect(prompt).toContain("このIssueのcloseを待つ側の後にしか確かめられない条件は、分けてからcloseする");

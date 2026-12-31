@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { buildDispatchActiveKey } from "@/lib/dispatch/dispatch-job";
 import { MANUAL_STEP_LABEL } from "@/lib/github/approval-labels";
 import { getPendingDispatchAt, getPendingDispatchAtByIssue } from "@/lib/dispatch/pending-dispatch";
+import { loadManualStepAutomation } from "@/lib/manual-step-auto-start-run";
 import { listManualStepHostApplications } from "@/lib/manual-step-host-application";
 import { listManualStepVerifiedAtByIssue } from "@/lib/manual-step-verification-patrol";
 import { selectPlanReviewHoldKeys } from "@/lib/notifications/check-user-push";
@@ -129,8 +130,18 @@ export async function getIssuesForUser(
     return new Set<string>();
   });
 
+  // 自動で進行中の手作業か（#6678）。**判定に失敗しても一覧は返す**（人の番として数えられる側へ倒れる）
+  const manualStepAutomation =
+    options.bodies === "open"
+      ? await loadManualStepAutomation(issues, issues).catch((error) => {
+          console.error("[getIssuesForUser] 手作業の自動の進み具合を判定できませんでした:", error);
+          return null;
+        })
+      : null;
+
   for (const issue of issues) {
     const key = `${issue.repositoryFullName}#${issue.number}`;
+    issue.manualStepAutomation = manualStepAutomation?.get(issue.id) ?? null;
     issue.manualStepHostApplications = hostApplications.get(key) ?? null;
     issue.planReviewPending = planReviewPendingKeys.has(key);
   }

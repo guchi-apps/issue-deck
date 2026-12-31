@@ -237,6 +237,7 @@ describe("sweepCheckUserPushNotifications", () => {
       },
       dispatchJob: { findMany: vi.fn().mockResolvedValue(options?.planReviewJobs ?? []) },
       sessionQuestionRequest: { findMany: vi.fn().mockResolvedValue([]) },
+      manualStepCommandApproval: { findMany: vi.fn().mockResolvedValue([]) },
       // 保留（#2398）で宛先が全員消えたかを見るための件数。既定は0（誰も伏せていない）
       pushSubscription: {
         findMany: findSubscriptions,
@@ -535,6 +536,7 @@ describe("sweepCheckUserPushNotifications", () => {
       },
       sessionPlanRequest: { findMany: vi.fn().mockResolvedValue([]) },
       sessionQuestionRequest: { findMany: vi.fn().mockResolvedValue([]) },
+      manualStepCommandApproval: { findMany: vi.fn().mockResolvedValue([]) },
       pushSubscription: {
         findMany: vi.fn().mockResolvedValue([]),
         count: vi.fn().mockResolvedValue(0),

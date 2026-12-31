@@ -25,6 +25,8 @@ import { BodyCleanupButton } from "@/components/dashboard/body-cleanup-button";
 import { CommentThread } from "@/components/dashboard/comment-thread";
 import { CloseIssueDialog } from "@/components/dashboard/close-issue-dialog";
 import { DeleteIssueDialog } from "@/components/dashboard/delete-issue-dialog";
+import { CommandApprovalPanel } from "@/components/dashboard/command-approval-panel";
+import { findCommandApprovalsForIssue } from "@/lib/dispatch/command-approval";
 import { IssueArtifactPanel } from "@/components/dashboard/issue-artifact-panel";
 import {
   DetailLoadingCard,
@@ -473,6 +475,14 @@ export function MobileIssueDetail({
     issue.number,
   );
   const questionAnswerPending = questionRequest?.status === "WAITING";
+  // 手作業セッションが実行してよいか聞いているコマンド（#6678）
+  const commandApprovals = findCommandApprovalsForIssue(
+    dispatch.commandApprovals ?? [],
+    issue.repositoryFullName,
+    issue.number,
+  );
+  /** 質問・コマンドの承認のどちらかが、画面での答えを待っている */
+  const answerPending = questionAnswerPending || commandApprovals.length > 0;
   // 質問の前提として見せるコメント（#2742）。「上記の計画で〜」の“上記”はコメント欄の
   // ずっと下にあり、選択肢を見ながら読み返せない。取得済みのコメントから直前のエージェントの
   // 発言を選んでパネルへ渡す（選び方は`findQuestionPremise`）
@@ -552,7 +562,7 @@ export function MobileIssueDetail({
     session: issueSession,
     dependencyWaits: dispatch.dependencyWaits,
     planDecisionPending,
-    questionAnswerPending,
+    questionAnswerPending: answerPending,
     mergeApprovalPending,
     planReviewCreating,
     stateLoaded: dispatch.isLoaded,
@@ -613,7 +623,8 @@ export function MobileIssueDetail({
     hasPullRequestSection: visiblePullRequestLinks.length > 0,
     // 計画への返事を画面から送れる間は、行き先をRemote Controlではなく計画パネルにする（#2061）
     planDecisionPending: planRequest?.status === "WAITING",
-    questionAnswerPending: questionRequest?.status === "WAITING",
+    questionAnswerPending,
+    commandApprovalPending: commandApprovals.length > 0,
     sessionStatePending,
     implementationAgent: issueSession ? resolveIssueImplementationAgent(issueSession) : undefined,
     pullRequestStop,
@@ -1080,7 +1091,7 @@ export function MobileIssueDetail({
                 repositoryFullName={issue.repositoryFullName}
                 sessionIssue={issue}
                 dispatch={dispatch}
-                questionPending={questionAnswerPending}
+                questionPending={answerPending}
                 questionAnswered={questionRequest?.status === "ANSWERED"}
                 onShowQuestion={() => focusCheckUserTarget("question")}
                 compact
@@ -1166,6 +1177,19 @@ export function MobileIssueDetail({
               issueNumber={issue.number}
               dispatch={dispatch}
             />
+
+            {/* 手作業セッションのコマンドの承認（#6678）。並んだ依頼は古い順に1件ずつ出す */}
+            {commandApprovals.length > 0 && (
+              <div {...checkUserTargetProps("question")}>
+                <CommandApprovalPanel
+                  key={commandApprovals[0].id}
+                  approval={commandApprovals[0]}
+                  waitingCount={commandApprovals.length}
+                  dispatch={dispatch}
+                  onCheckUserResolved={handleCheckUserResolved}
+                />
+              </div>
+            )}
 
             {questionRequest && (
               <div {...checkUserTargetProps("question")}>

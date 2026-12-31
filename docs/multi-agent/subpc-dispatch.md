@@ -1065,34 +1065,50 @@ GET /api/dispatch（画面が20秒ごとに読む）
 
 代行実行（#1828）は本文のコマンドをpollerが1件ずつ流す経路で、**結果を見ながら相談する
 相手がいない**。失敗したときの診断も「出力を貼って`POST /api/manual-steps/fix`へ送る」往復に
-なる。そこで、手作業Issue専用のClaude CodeまたはCodexのセッションをサブ PCに1本立て、手順の実行・結果の
+なる。そこで、手作業Issue専用のClaude Codeのセッションをサブ PCに1本立て、手順の実行・結果の
 確認・失敗時の相談を**そのセッションと直接**やり取りできるようにした。
 
 ```text
-手作業アシスタントの最初の画面／Issue詳細の手作業パネル「AIセッションで進める」
-  ↓ POST /api/dispatch（kind=manual_step_session）→ enqueueManualStepSessionJob
+自動起動（POST /api/dispatch/claimの巡回に相乗り。#6678）／Issue詳細の手作業パネル「AIセッションで進める」
+  ↓ enqueueManualStepSessionJob
 （キュー: DispatchJob。activeKeyは manual_step_session:owner/repo#番号）
-  ↑ claim（manualStepSessionCapable を申告したホストにだけ。枠は実装セッションと同じ）
+  ↑ claim（manualStepSessionCapable と manualStepApprovalCapable を申告したホストにだけ。枠は実装セッションと同じ）
 scripts/subpc-dispatch-poller.sh → scripts/start-manual-step-session.sh
   ↓ tmuxセッション <repo>-issue-<番号>（worktree無し・開発サーバー無し）
   ↓ プロンプト scripts/prompts/manual-step-agent.md
   本文・コメント・環境から目的達成に必要な作業を自律して実行 → 実施済みの - [ ] にチェック（gh issue edit）
-  ↓ 止まるのは本人操作・秘密値・未確定の不可逆な変更・解消できない失敗・クローズの可否だけ
-  ↓ Claude CodeはAskUserQuestion、Codexはsubmit-question.sh → 画面の「質問の回答を待っています」パネル
-  → 答えると続きが自動で流れる … 完了の確認方法まで流し、クローズは人が選ぶ
+  ↓ ツール呼び出しはすべてPreToolUseフックが判定 → 安全と確かめられなければ画面の承認パネルで待つ（#6678）
+  ↓ 本人操作・秘密値・解消できない失敗はAskUserQuestion → 画面の「質問の回答を待っています」パネル
+  → 答えると続きが自動で流れる … 完了の確認がすべて終了コード0ならクローズする
 ```
 
 - **セッション名は実装セッションと同じ規約。** pollerの重複起動ガード・停止／追加指示の
-  突き合わせがそのまま効く。Claude Codeではフックの通知とRemote Controlの取得も効き、Codexでは
-  追加指示を`codex queue`で送る。
+  突き合わせ・フックの通知・Remote Controlの取得がそのまま効く。
   cwdはリポジトリの本体チェックアウト（対応表で解決できないときは
   `~/apps/issue-deck-worktrees/.manual-steps/_session-<repo>`）で、**前回の会話は引き継がない**
   （cwdがIssueごとではないため）。回収は`kind=manual-step`として
   専用の放置の猶予（`MANUAL_STEP_SESSION_IDLE_MINUTES`）で畳む（`scripts/reap-sessions.sh`）
-- **本文の記載に関わらず、起動を押した1回で目的達成まで進める**（#2830・#3870）。本文は
-  コマンドの許可リストではなく、目的・制約・既知の手順を伝える材料として扱う。セッションは
-  本文に無い安全な調査・修正・確認を自律して追加し、秘密値・本人操作・未確定の不可逆な変更、
-  または解消できない失敗だけをユーザーへ戻す。詳細は[gates.md](gates.md)「やらせないこと」の例外5
+- **本文の記載に関わらず、目的達成まで進める**（#2830・#3870）。本文は
+  コマンドの許可リストではなく、目的・制約・既知の手順を伝える材料として扱う。詳細は
+  [gates.md](gates.md)「やらせないこと」の例外5
+- **自動起動**（#6678。`lib/manual-step-auto-start-run.ts`）。巡回は60秒に1回、起動は1回に1件。
+  - 「作業中」は同時に1件。答え待ち・ターンを終えたセッションは数えず、自動で起動した生存数の
+    上限（3本）を別に持つ。人の答えを1件待つだけで残り全部が止まるのを避けるため
+  - 起動の失敗は3回まで再試行し、だめなら理由を残して「作業待ち」へ出す。**受け取られないまま
+    期限が切れたジョブ（一括停止・利用枠切れ・ホスト不在）は失敗に数えない**
+  - 前提の状態を確かめられないものは起動しない。画面の「いま実行できる」は分からない前提を待ちに
+    数えないので、**判定の向きが逆**になる。PRへの参照だけはGitHubから引いて確かめ直す
+  - 一度起動したものは起こし直さない（セッションが消えたら「作業待ち」に出る。復旧は画面から）
+- **コマンドの承認**（#6678）。`scripts/run-issue-session.sh`が手作業セッションの設定へ、matcher無しの
+  `PreToolUse`として`scripts/manual-step-approval-hook.py`を書く。
+  - 判定はサーバー（`POST /api/dispatch/sessions/command-approval`）。フックは送って待つだけで、
+    許可以外のすべて（エラー・無応答・期限切れ）を`deny`にする
+  - **`PreToolUse`で止まるのは`deny`の出力か終了コード2だけ**で、終了コード1・127・無出力・
+    タイムアウトは続行になる。そのためコマンドの末尾に`|| exit 2`を付け、`timeout`は待ち時間より
+    長くする。`deny`は`--allowedTools`より優先され、サブエージェントの操作にも掛かる
+  - 承認待ちは`ManualStepCommandApproval`の1行。質問と違い、新しい依頼が来ても古い依頼を畳まない
+  - コマンドはIssueコメントに残さない（秘密値が混ざりうる）。長すぎて全文を出せないものは、依頼せず拒否する
+  - 一時ファイル・スクリプト経由の変更は、画面から中身が見えないため差し戻す
 - **押す前に本文から分かる既知の手順を画面に並べる**（`lib/manual-step-session-plan.ts`・
   `components/dashboard/manual-step-session-panel.tsx`）。一覧は実行範囲の上限ではない。代行実行の
   照合2回・`body_changed`・5分の失効に当たるものは無く、セッションは起動後に本文を読み直して
@@ -1102,8 +1118,8 @@ scripts/subpc-dispatch-poller.sh → scripts/start-manual-step-session.sh
   `manualStepCapable`を理由に「あなたが実行」へ倒すと、起動できるのに全件が人の作業になる）。
   **並べるのはIssue詳細の手作業パネルだけ**（`showRunPlan`）——手作業アシスタントの最初の画面では
   すぐ上の承認パネル（#1869）が同じコマンド列を同じ形で出しており、重ねると2回並ぶ
-- **止まる条件は限定する。** 秘密値・本人操作・未確定の不可逆な変更、解消できない失敗、
-  クローズの可否だけを質問へ戻す。答えると残りを自動で進める
+- **質問へ戻す条件は限定する。** 秘密値・本人操作、コマンドを決められない判断、解消できない失敗
+  だけ。変更してよいかは質問にせず、上のコマンドの承認に任せる
 - **止まったときは、いまの位置も出す**（#2830・`lib/manual-step-question.ts`の`progress`）。
   自動で流すと人が呼ばれるのは自分にしかできない手順だけになるため、質問パネルに
   「手順Nまで自動で実行しました／残りM件（うちあなたが実行 K件）」を添える。**数えているのは

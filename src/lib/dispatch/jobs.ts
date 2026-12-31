@@ -307,6 +307,7 @@ function toHostView(host: DispatchHost, now: Date): DispatchHostView {
     codexCapable: host.codexCapable,
     codexRemoteControlCapable: host.codexRemoteControlCapable,
     manualStepSessionCapable: host.manualStepSessionCapable,
+    manualStepApprovalCapable: host.manualStepApprovalCapable,
     priority: host.priority,
     reviewFixCapable: host.reviewFixCapable,
     prReviewCapable: host.prReviewCapable,
@@ -434,7 +435,7 @@ async function getDispatchConcurrency(): Promise<number> {
  * **保存されているコードも読み直しで検証する**（`step`・`reapReason`と同じ理由。列は
  * `String?`なので古い版・知らない値が残っていることがある）。
  */
-async function readAgentDispatchPauseState(): Promise<DispatchAgentPauseState> {
+export async function readAgentDispatchPauseState(): Promise<DispatchAgentPauseState> {
   const setting = await db.appSetting.findUnique({
     where: { id: 1 },
     select: { claudeDispatchPauseReason: true, codexDispatchPauseReason: true },
@@ -1082,7 +1083,7 @@ export async function enqueueManualStepSessionJob(params: {
       ? {
           online: isDispatchHostOnline(host.lastSeenAt, now),
           manualStepSessionCapable: host.manualStepSessionCapable,
-          codexCapable: host.codexCapable,
+          manualStepApprovalCapable: host.manualStepApprovalCapable,
         }
       : null,
     isManualStepIssue: issue !== null && issue.labels.some((l) => l.name === "71.manual-step"),
@@ -2897,6 +2898,7 @@ export async function announceDispatchHost(params: {
   codexRemoteControlCapable: boolean | null;
   /** 手作業セッション（#2771）を起こせるか。申告していないpollerでは`null`＝非対応 */
   manualStepSessionCapable: boolean | null;
+  manualStepApprovalCapable?: boolean | null;
   /** 手作業の担当ホストの優先順（#5568）。未申告は`null`／未定義 */
   priority?: number | null;
   /** develop向けPRのAIレビュー（#3990）を実行できるか。申告していないpollerでは未定義＝非対応 */
@@ -2980,6 +2982,7 @@ export async function announceDispatchHost(params: {
     codexCapable: params.codexCapable,
     codexRemoteControlCapable: params.codexRemoteControlCapable,
     manualStepSessionCapable: params.manualStepSessionCapable,
+    manualStepApprovalCapable: params.manualStepApprovalCapable ?? null,
     priority: params.priority ?? null,
     reviewFixCapable: params.reviewFixCapable ?? null,
     prReviewCapable: params.prReviewCapable ?? null,

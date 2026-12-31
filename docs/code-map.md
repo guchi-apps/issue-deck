@@ -1710,6 +1710,11 @@ export function POST(request: NextRequest) {
   （AI主導。`manual-step-session-panel.tsx`・`scripts/prompts/manual-step-agent.md`）が調査・実行・検証を
   進め、詳細は`ManualStepPanel`の「作業の状況」（`lib/manual-step-investigation.ts`が読む事前調査と
   完了検証のコメント。代表状態は`lib/manual-step-phase.ts`。#4426）を出す。実行手段の判断とホスト能力の実測は[docs/multi-agent/manual-step-capabilities.md](multi-agent/manual-step-capabilities.md)（#4522）。完了は検証コマンドがすべて終了コード0のときだけセッションがcloseする。
+  **前提がそろえば自動で起動し、本番などに触る操作はフックが止めて承認を取る（#6678）。** 起動と件数の
+  判定は`lib/manual-step-auto-start.ts`（DBに触る側は`-run.ts`）、コマンドの分類は`lib/manual-step-approval.ts`
+  （字句解析は`manual-step-shell.ts`）、承認の記録は`lib/dispatch/command-approvals.ts`、画面は
+  `command-approval-panel.tsx`、ホスト側のフックは`scripts/manual-step-approval-hook.py`。設定は
+  `/api/settings/manual-step-auto-start`。
   **以下の箇条書きは撤去前の設計の記録で、サーバー側の代行実行（`/api/manual-steps/*`・`lib/manual-step-*.ts`）
   は残っている。** 画面側のファイル名・番号表示・ボタンの記述は現行のコードに存在しない。
 - **（撤去前の記録）溜まった手作業は「手作業アシスタント」が1手順ずつ順番に案内する**（#1826）。

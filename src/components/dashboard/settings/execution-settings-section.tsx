@@ -26,6 +26,7 @@ import { ReleaseReviewSettingsCard } from "@/components/dashboard/settings/relea
 import { ReviewDeepSeekSettingsCard } from "@/components/dashboard/settings/review-deepseek-settings-card";
 import type { ReviewDeepSeekSetting } from "@/lib/review-deepseek";
 import { AutoPublishSettingsField } from "@/components/dashboard/settings/auto-publish-settings-field";
+import { ManualStepAutoStartField } from "@/components/dashboard/settings/manual-step-auto-start-field";
 import { PlanReviewAutoReflectField } from "@/components/dashboard/settings/plan-review-auto-reflect-field";
 import { CodeReviewRecommendField } from "@/components/dashboard/settings/code-review-recommend-field";
 import { ExecutionFlowOverview } from "@/components/dashboard/settings/execution-flow-overview";
@@ -840,6 +841,8 @@ export function ExecutionSettingsSection({
       <CodeReviewRecommendField />
 
       <PlanReviewAutoReflectField />
+
+      <ManualStepAutoStartField />
 
       <AutoPublishSettingsField />
       </>}

@@ -497,6 +497,21 @@ describe("time-dependent stats", () => {
   });
 
   describe("filterIssuesByView", () => {
+    it("自動で進んでいる手作業は「実行中」にだけ並び、人を呼ぶと「作業待ち」へ移る（#6678）", () => {
+      const manual = (state: "starting" | "running" | "attention") =>
+        makeIssue({
+          labels: [{ name: "71.manual-step", color: "d876e3", description: null }],
+          manualStepAutomation: { state, note: null },
+        });
+      const views = (issue: Issue) =>
+        (["in-progress", "manual-step", "not-started", "manual-step-leftover"] as NavViewId[]).filter(
+          (view) => NAV_VIEW_IDS.includes(view) && filterIssuesByView([issue], view, null).length > 0,
+        );
+      expect(views(manual("starting"))).toEqual(["in-progress"]);
+      expect(views(manual("running"))).toEqual(["in-progress"]);
+      expect(views(manual("attention"))).toEqual(["manual-step"]);
+    });
+
     it("view=recently-addedは直近24時間以内に作成されたIssueのみ返す", () => {
       const issues = [
         makeIssue({ id: "1", createdAt: "2026-01-09T12:00:00.000Z" }),

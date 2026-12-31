@@ -138,7 +138,6 @@ export function SessionRecoveryButton({
         isManualStepIssue: true,
         hasActiveJob,
         blockingSession,
-        agent: resolveIssueImplementationAgent(session),
       })
     : null;
   const launchRejection =
@@ -179,7 +178,8 @@ export function SessionRecoveryButton({
         repositoryFullName: issue.repositoryFullName,
         issueNumber: issue.number,
         hostName: session.host,
-        agent: resolveIssueImplementationAgent(session),
+        // 手作業セッションはClaude Codeだけ（#6678）。Codexで動いていたものも新しい会話で起こす
+        agent: "claude",
       });
       return;
     }
@@ -222,7 +222,7 @@ export function SessionRecoveryButton({
 
   // そのホストがCodexに対応していると申告している場合だけCodexの選択肢も並べる
   // （`isDispatchAgentSelectable`と同じ判定。#2505）
-  const canSelectAgent = isDispatchAgentSelectable(host);
+  const canSelectAgent = !isManualStep && isDispatchAgentSelectable(host);
 
   return (
     <div

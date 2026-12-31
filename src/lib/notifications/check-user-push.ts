@@ -175,11 +175,13 @@ async function selectPendingSessionRequestKeys(
     issueNumber: { in: [...new Set(targets.map((t) => t.issueNumber))] },
   };
   const select = { repositoryFullName: true, issueNumber: true } as const;
-  const [plans, questions] = await Promise.all([
+  const [plans, questions, approvals] = await Promise.all([
     db.sessionPlanRequest.findMany({ where, select }),
     db.sessionQuestionRequest.findMany({ where, select }),
+    // 手作業セッションのコマンドの承認（#6678）
+    db.manualStepCommandApproval.findMany({ where, select }),
   ]);
-  for (const row of [...plans, ...questions]) {
+  for (const row of [...plans, ...questions, ...approvals]) {
     keys.add(sessionRequestKey(row.repositoryFullName, row.issueNumber));
   }
   return keys;

@@ -461,3 +461,18 @@ describe("isMergeCheckRunning（#6398）", () => {
     expect(areIssueMergeChecksRunning([label("00.check-user")], [running])).toBe(false);
   });
 });
+
+it("手作業セッションがコマンドの承認を待つ間は、作業中と報告されていても人の番（#6678）", () => {
+  const labels = [label("00.check-user"), label("01.check-input")];
+  const session = {
+    repositoryFullName: REPO,
+    issueNumber: 100,
+    state: "ALIVE",
+    activity: "WORKING",
+    lastReportedAt: new Date(NOW).toISOString(),
+  } as DispatchSessionView;
+  const context = { pullRequests: [], sessions: [session], now: NOW };
+  expect(isCheckUserWaitingForAgent(makeIssue({ labels }), context)).toBe(true);
+  const waiting = makeIssue({ labels, manualStepAutomation: { state: "attention", note: null } });
+  expect(isCheckUserWaitingForAgent(waiting, context)).toBe(false);
+});

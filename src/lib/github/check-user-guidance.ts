@@ -228,6 +228,9 @@ const PLAN_PENDING_BUTTONS =
  * **計画の差し替え（上）と同じ理由。** 回答パネルが出ている間、選択肢を選んで送ることが
  * セッションへ届く出口になっており、「Remote Controlから答えてください」は当てはまらない。
  */
+const COMMAND_APPROVAL_DESCRIPTION =
+  "手作業のセッションが、コマンドを実行する前に許可を待っています。内容と影響を確かめてください。";
+const COMMAND_APPROVAL_BUTTONS = "「許可して実行」でその1回だけ実行し、「却下」なら実行しません。";
 const QUESTION_PENDING_DESCRIPTION =
   "エージェントが選択肢つきの質問をしています。どれを選ぶかを決めてください。";
 const QUESTION_PENDING_BUTTONS =
@@ -300,6 +303,8 @@ export type ResolveCheckUserGuidanceOptions = {
    * 待たれているのは新しい方（質問）だから。
    */
   questionAnswerPending?: boolean;
+  /** 手作業セッションがコマンドの承認を待っているか（#6678）。質問と同じ場所に出る */
+  commandApprovalPending?: boolean;
   /**
    * セッションの状態（`/api/dispatch`）がまだ届いていないか（#1810）。
    *
@@ -346,6 +351,7 @@ export function resolveCheckUserGuidance({
   hasPullRequestSection = true,
   planDecisionPending = false,
   questionAnswerPending = false,
+  commandApprovalPending = false,
   sessionStatePending = false,
   implementationAgent = "claude",
   pullRequestStop = null,
@@ -365,12 +371,12 @@ export function resolveCheckUserGuidance({
   // 間はそれが当てはまらない。マージだけは別（GitHub側の操作で、計画とは待っているものが違う）
   // 質問への回答を画面から送れる（#2189）。**計画の承認より先に効く**——計画を出したあとに
   // 質問することはあり、そのとき待たれているのは新しい方（質問）
-  if (questionAnswerPending && reason !== "merge") {
+  if ((questionAnswerPending || commandApprovalPending) && reason !== "merge") {
     return {
       reason,
       heading,
-      description: QUESTION_PENDING_DESCRIPTION,
-      buttons: QUESTION_PENDING_BUTTONS,
+      description: commandApprovalPending ? COMMAND_APPROVAL_DESCRIPTION : QUESTION_PENDING_DESCRIPTION,
+      buttons: commandApprovalPending ? COMMAND_APPROVAL_BUTTONS : QUESTION_PENDING_BUTTONS,
       action: { kind: "scroll", target: "question", direction },
       agentState: guide.agentState,
       cause: null,
