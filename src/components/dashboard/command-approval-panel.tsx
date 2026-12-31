@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, ShieldAlert } from "lucide-react";
+import { CircleCheck, Loader2, ShieldAlert } from "lucide-react";
 
 import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
   type CommandApprovalView,
 } from "@/lib/dispatch/command-approval";
 import { formatDispatchHostName } from "@/lib/dispatch/host-label";
+import { formatTimeOfDay } from "@/lib/format-date-time";
 
 /**
  * 手作業セッションが実行しようとしているコマンドの承認（#6678）。
@@ -56,6 +57,9 @@ export function CommandApprovalPanel({
     if (waitingCount <= 1) onCheckUserResolved?.();
   }
 
+  const { previous } = approval;
+  const repeated = previous?.command === approval.command && previous.toolName === approval.toolName;
+
   if (decided) {
     return (
       <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">
@@ -71,10 +75,29 @@ export function CommandApprovalPanel({
       aria-label="コマンドの承認"
       className="flex flex-col gap-2.5 rounded-md border border-amber-500/50 bg-amber-500/5 p-3"
     >
+      {previous && (
+        <div className="flex flex-col gap-1 rounded-md border bg-muted/40 p-2 text-xs">
+          <p className="flex items-start gap-1.5">
+            <CircleCheck className="mt-0.5 size-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden />
+            <span>
+              直前の操作は{formatTimeOfDay(previous.decidedAt)}に許可済みです（
+              {previous.delivered ? "実行へ進みました" : "セッションの受け取り待ちです"}）
+            </span>
+          </p>
+          <p className="line-clamp-2 font-mono break-all whitespace-pre-wrap text-muted-foreground">
+            {revealHiddenCharacters(previous.command)}
+          </p>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
           <ShieldAlert className="size-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />
-          このコマンドを実行してよいですか
+          {!previous
+            ? "このコマンドを実行してよいですか"
+            : repeated
+              ? "同じコマンドをもう一度実行してよいですか"
+              : "次の別のコマンドを実行してよいですか"}
         </h3>
         {waitingCount > 1 && (
           <span className="text-xs text-muted-foreground">ほかに{waitingCount - 1}件待っています</span>
