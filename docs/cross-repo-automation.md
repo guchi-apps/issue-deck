@@ -76,7 +76,7 @@ issue #354 に対応する調査ドキュメント。IssueDeck本体（Webアプ
 - **ラベル体系**: `21.plan-required`〜`24.screenshot-required`・`00.check-user`はissue-deck
   リポジトリ側で個別に作成したカスタムラベルであり、他リポジトリには存在しない。
   （調査当時は`01.planning`〜`09.main`の進捗ラベルも同じ扱いだったが、#991 Phase 5・#1010で
-  廃止し、進捗はGitHub ProjectsのStatusへ移した）
+  廃止した。いまの進捗の正はissue-deckのDB。#6670）
 
 ### データモデル側
 
@@ -164,7 +164,7 @@ IssueDeckのDB（`Repository`モデルへのフィールド追加）で管理す
 ### 5. ラベル体系の可変化
 
 > **2026-08-12 追記（#1010）**: 進捗ラベル（`01.planning`〜`09.main`）は#991 Phase 5で廃止し、
-> 進捗はGitHub ProjectsのStatusで管理するようになった。この節が扱う「ラベル体系の可変化」の
+> 進捗はissue-deckのDBで管理している（#6670）。この節が扱う「ラベル体系の可変化」の
 > 対象は、条件系ラベル（`21.plan-required`〜`24.screenshot-required`・`00.check-user`等）だけに
 > 縮んでいる。以下は当時の記述をそのまま残す。
 

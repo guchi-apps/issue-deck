@@ -6,7 +6,7 @@
  * 終わったら、通信が切れたとみなす。
  */
 
-/** listing: 対象を数えている / syncing: 1件ずつ取り込み中 / linking: Project連携中 */
+/** listing: 対象を数えている / syncing: 1件ずつ取り込み中 / linking: 進捗の整理中 */
 export type SyncPhase = "listing" | "syncing" | "linking";
 
 export type SyncProgress = {

@@ -3,9 +3,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 const requireUserId = vi.fn();
 const repositoryFindMany = vi.fn();
 const syncRepositoryIssues = vi.fn();
-const addMissingProjectItems = vi.fn();
-const syncProjectStatuses = vi.fn();
-const closeStrandedProjectItems = vi.fn();
+const fillMissingProgress = vi.fn();
+const closeStrandedProgress = vi.fn();
 
 vi.mock("@/lib/auth-user", () => ({
   get requireUserId() {
@@ -29,15 +28,12 @@ vi.mock("@/lib/github/sync-issues", () => ({
   },
 }));
 
-vi.mock("@/lib/github/sync-project-status", () => ({
-  get addMissingProjectItems() {
-    return addMissingProjectItems;
+vi.mock("@/lib/github/progress-reconcile", () => ({
+  get fillMissingProgress() {
+    return fillMissingProgress;
   },
-  get syncProjectStatuses() {
-    return syncProjectStatuses;
-  },
-  get closeStrandedProjectItems() {
-    return closeStrandedProjectItems;
+  get closeStrandedProgress() {
+    return closeStrandedProgress;
   },
 }));
 
@@ -67,9 +63,8 @@ beforeEach(() => {
   requireUserId.mockReset().mockResolvedValue("user-1");
   repositoryFindMany.mockReset().mockResolvedValue([REPO]);
   syncRepositoryIssues.mockReset().mockResolvedValue(3);
-  addMissingProjectItems.mockReset().mockResolvedValue({ added: 0, skipped: false });
-  syncProjectStatuses.mockReset().mockResolvedValue({ updated: 0, cleared: 0, skipped: false });
-  closeStrandedProjectItems.mockReset().mockResolvedValue({ closed: 0, skipped: false });
+  fillMissingProgress.mockReset().mockResolvedValue(0);
+  closeStrandedProgress.mockReset().mockResolvedValue(0);
 });
 
 describe("POST /api/sync/issues", () => {
@@ -82,79 +77,31 @@ describe("POST /api/sync/issues", () => {
     expect(repositoryFindMany).not.toHaveBeenCalled();
   });
 
-  // **順序が仕様（#1137）。** 逆順にすると、addMissingProjectItemsが追加直後に書いた
-  // Statusを、syncProjectStatusesがProjectの読み直し結果（まだReadyを返さないことがある）で
-  // 上書きしてしまう。DBがnullのままだと、載せた直後の最初のドラッグが無反応になる（#1132）。
-  it("Projectの取り込みを先に行い、盤面への追加をそのあとに行う", async () => {
-    const order: string[] = [];
-    syncProjectStatuses.mockImplementation(async () => {
-      order.push("sync");
-      return { updated: 0, cleared: 0, skipped: false };
-    });
-    addMissingProjectItems.mockImplementation(async () => {
-      order.push("backfill");
-      return { added: 0, skipped: false };
-    });
-
-    await run();
-
-    expect(order).toEqual(["sync", "backfill"]);
-  });
-
-  // 取り残しの是正は最後（#1856）。先に置くとsyncProjectStatusesがProjectの読み直し結果で
-  // DBを上書きし、直した値が消える（#1137と同じ理由）
-  it("closedなのに実装中に残っているIssueの是正は、取り込み・追加のあとに行う", async () => {
-    const order: string[] = [];
-    syncProjectStatuses.mockImplementation(async () => {
-      order.push("sync");
-      return { updated: 0, cleared: 0, skipped: false };
-    });
-    addMissingProjectItems.mockImplementation(async () => {
-      order.push("backfill");
-      return { added: 0, skipped: false };
-    });
-    closeStrandedProjectItems.mockImplementation(async () => {
-      order.push("close-stranded");
-      return { closed: 0, skipped: false };
-    });
-
-    await run();
-
-    expect(order).toEqual(["sync", "backfill", "close-stranded"]);
-  });
-
-  it("Issueの取り込みはProject連携より先に行う", async () => {
+  it("Issueを取り込んだ後に、対象リポジトリの進捗を整える", async () => {
     const order: string[] = [];
     syncRepositoryIssues.mockImplementation(async () => {
       order.push("issues");
+      return 0;
     });
-    syncProjectStatuses.mockImplementation(async () => {
-      order.push("sync");
-      return { updated: 0, cleared: 0, skipped: false };
-    });
+    fillMissingProgress.mockImplementation(async () => void order.push("fill"));
+    closeStrandedProgress.mockImplementation(async () => void order.push("close-stranded"));
 
     await run();
 
-    // 盤面へ載せる際にDBのIssue行を更新するため、先に取り込んでおく必要がある
-    expect(order).toEqual(["issues", "sync"]);
+    // closedの取り残しはDBの開閉で判定するため、先に取り込んでおく必要がある
+    expect(order).toEqual(["issues", "fill", "close-stranded"]);
+    expect(fillMissingProgress).toHaveBeenCalledWith(["repo-1"]);
+    expect(closeStrandedProgress).toHaveBeenCalledWith(["repo-1"]);
   });
 
-  it("Project連携が無効（skipped）なら盤面への追加を行わない", async () => {
-    syncProjectStatuses.mockResolvedValue({ updated: 0, cleared: 0, skipped: true });
-
-    await run();
-
-    expect(addMissingProjectItems).not.toHaveBeenCalled();
-  });
-
-  it("Project連携が失敗しても200で返し、理由をerrorsに載せる", async () => {
-    syncProjectStatuses.mockRejectedValue(new Error("boom"));
+  it("進捗の整理が失敗しても200で返し、理由をerrorsに載せる", async () => {
+    fillMissingProgress.mockRejectedValue(new Error("boom"));
 
     const { status, body } = await run();
 
     expect(status).toBe(200);
-    expect(body.errors).toEqual([{ label: "Project連携", message: "boom" }]);
-    // **Project連携の失敗はsyncedから差し引かない（#1141）。** インストール単位・リポジトリ
+    expect(body.errors).toEqual([{ label: "進捗の整理", message: "boom" }]);
+    // **進捗の整理の失敗はsyncedから差し引かない（#1141）。** リポジトリ
     // 横断の失敗であり、Issueの取り込み自体は全リポジトリで成功しているため。
     // 以前は`repositories.length - errors.length`で数えていて、リポジトリが1つの環境では
     // 1 - 1 = 0 になり「1つも同期できなかった」と表示されていた
@@ -174,19 +121,19 @@ describe("POST /api/sync/issues", () => {
 
   it("両方が失敗した場合、syncedはリポジトリ単位の失敗だけを反映する", async () => {
     syncRepositoryIssues.mockRejectedValue(new Error("repo failed"));
-    syncProjectStatuses.mockRejectedValue(new Error("boom"));
+    fillMissingProgress.mockRejectedValue(new Error("boom"));
 
     const { body } = await run();
 
     expect(body.synced).toBe(0);
-    // リポジトリ単位の失敗が先、Project連携の失敗が後の順で並ぶ
+    // リポジトリ単位の失敗が先、進捗の整理の失敗が後の順で並ぶ
     expect(body.errors.map((error) => error.label)).toEqual([
       "guchi-apps/car-care",
-      "Project連携",
+      "進捗の整理",
     ]);
   });
 
-  it("1件ごとの進捗を流し、そのあとProject連携の工程を知らせる", async () => {
+  it("1件ごとの進捗を流し、そのあと進捗の整理の工程を知らせる", async () => {
     const events = await readAll(await POST());
 
     expect(events.slice(0, -1)).toEqual([

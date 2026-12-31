@@ -16,8 +16,8 @@ describe("progressChangeErrorMessage", () => {
       "クローズ済みのIssueは「本番反映済」「対応終了」以外の進捗へ変更できません。",
     );
     expect(
-      progressChangeErrorMessage({ ok: true, applied: false, reason: "project_disabled" }),
-    ).toMatch(/GitHub Projects/);
+      progressChangeErrorMessage({ ok: true, applied: false, reason: "not_in_project" }),
+    ).toMatch(/Issueが見つからない/);
   });
 
   it("通信・非2xxの失敗は共通の再試行を促す文言になる", () => {

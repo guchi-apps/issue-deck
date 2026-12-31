@@ -53,7 +53,7 @@ export function IssuePropertiesPanel({
 
   return (
     <div className="flex h-full flex-col gap-6 overflow-y-auto p-4 text-sm">
-      {/* 進捗（GitHub Projects v2のStatus）。中身と注記は`IssueProgressSelect`が持ち、
+      {/* 進捗（`Issue.projectStatus`）。中身と注記は`IssueProgressSelect`が持ち、
           スマホのプロパティ折りたたみと同じものを使う（#1350・#1920） */}
       <section>
         <IssueProgressSelect issue={issue} onIssueUpdated={onIssueUpdated} />

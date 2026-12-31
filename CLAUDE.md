@@ -165,7 +165,7 @@ gh issue list --repo guchi-apps/vps --state open --search "aide-bot" --json numb
 ### 実装前の計画フェーズ（`21.plan-required`ラベル）
 
 - Issueに`21.plan-required`ラベルが付いている場合、実装前にPlan modeで計画（アプローチ・変更範囲・懸念点）を提示し、承認を得てから実装に入る。
-- 進捗（Project Status）は計画の検討に着手した時点（Plan mode開始時点）で`Planning`になり、承認後・実装着手時点で`Implementation`へ進む。
+- 進捗（Status）は計画の検討に着手した時点（Plan mode開始時点）で`Planning`になり、承認後・実装着手時点で`Implementation`へ進む。
 - ラベルが付いていない場合は直接実装してよく、`Planning`は経由せず最初から`Implementation`になる。
 - 承認待ちの合図には`00.check-user`ラベルを使う。
 - **ローカルセッションが出した計画は、issue-deckのIssue詳細から承認・修正できる**（#2061）。
@@ -191,7 +191,7 @@ gh issue list --repo guchi-apps/vps --state open --search "aide-bot" --json numb
 
 ### Issueの進捗の状態遷移
 
-**進捗はGitHub ProjectsのStatusで管理する。唯一の正はStatusで、進捗ラベルは存在しない**（#991 Phase 5・#1010で`01.planning`〜`09.main`を廃止した。設計は[docs/progress-status-architecture.md](docs/progress-status-architecture.md)）。マルチエージェント運用で進めるIssueは、原則として以下の順でStatusが遷移する。
+**進捗はissue-deckのDB（`Issue.projectStatus`）で管理する。これが唯一の正で、進捗ラベルは存在せず、GitHub Projectsの盤面も使わない**（#6670。#991 Phase 5・#1010で`01.planning`〜`09.main`を廃止した。設計は[docs/progress-status-architecture.md](docs/progress-status-architecture.md)）。マルチエージェント運用で進めるIssueは、原則として以下の順でStatusが遷移する。
 
 1. `Ready` — 未着手
 2. `Planning` — 実装エージェントが計画検討中（`21.plan-required`選択時のみ経由）
@@ -203,7 +203,7 @@ gh issue list --repo guchi-apps/vps --state open --search "aide-bot" --json numb
 
 これとは別に、**本流から外れた終端`Closed`（対応終了）がある**（#1856）。他ブランチ・他PRへ反映して完了した、「すでに実装済み・対応不要」と判断して自動closeした、成果が別リポジトリのPRや`71.manual-step` Issueの起票だった、重複・見送りでcloseした——といった**PRを作らずに終わったIssue**は、`issue-<番号>`ブランチをheadとするPRが無いため`Develop PR`以降を誰も報告せず、`Implementation`に取り残される。そこでissue-deckがIssueのcloseを受け取った時点で、Statusが`Planning`・`Implementation`・`Develop PR`のときに限り`Closed`へ送る。`Done`（本番反映済）とは別の状態にしてあるので、リリース関連の一覧に混ざることはない（設計は[docs/progress-status-architecture.md](docs/progress-status-architecture.md)「closeは終端`Closed`への遷移として扱う」）。
 
-Statusを進めるのはissue-deckだけで、各ワークフロー・ローカルセッションは進捗報告API（`POST /api/progress`）へ報告する。**`gh issue edit`で進捗を付け替えることはできない。** 人が動かす場合はカンバンのカードをドラッグするか、issue-deckの画面のボタン、またはIssue詳細の右パネル（プロパティ）の「進捗」セレクトを使う。**右パネルのセレクトは状態を書き換えるだけで実行を起動しない**（起動を伴うのはカンバンのドラッグと「実装を開始」ボタン）。
+Statusを進めるのはissue-deckだけで、各ワークフロー・ローカルセッションは進捗報告API（`POST /api/progress`）へ報告する。**`gh issue edit`で進捗を付け替えることはできない。** 人が動かす場合はissue-deckの画面のボタンか、Issue詳細の右パネル（プロパティ）の「進捗」セレクトを使う。**右パネルのセレクトは状態を書き換えるだけで実行を起動しない**（起動を伴うのは「実装を開始」ボタン）。
 
 `00.check-user`（ユーザーのチェックが必要）は上記のどの段階でも他のラベルと併用して付与する。**誰がいつ付け、いつ外すのかの一覧は[docs/multi-agent/labels.md](docs/multi-agent/labels.md)「`00.check-user`が付く・外れるタイミング」を参照**（無人実行・ローカル実行・画面操作の3経路に分かれているため、ここを正とする）。**付けるときは、その理由を表す`01.check-*`ラベル（`01.check-plan`・`01.check-input`・`01.check-merge`・`01.check-blocked`・`01.check-answered`）も1枚あわせて付ける**（#1490。同じ節を参照）。理由ラベルは`00.check-user`とのANDでしか読まれず、**そのリポジトリに定義が無ければ付けなくてよい**。
 

@@ -1,7 +1,5 @@
 import { db } from "@/lib/db";
-import { getInstallationToken } from "@/lib/github/app-auth";
-import { fetchIssue } from "@/lib/github/issues-api";
-import { upsertIssueFromWebhookPayload } from "@/lib/github/sync-issues";
+import { importIssueByNumber } from "@/lib/github/issue-import";
 import type { IssueLinkTarget } from "@/lib/issue-link";
 import { isPreviewMode } from "@/lib/preview-mode";
 
@@ -42,14 +40,8 @@ export async function resolveIssueLink(
   if (isPreviewMode()) return notSynced;
 
   try {
-    const token = await getInstallationToken(repository.installation.installationId);
-    const raw = await fetchIssue(repository.ownerLogin, repository.name, number, token);
-    // PRは一覧の対象外。移管されたIssueはリダイレクト先が返るので、番号の指す相手が違えば取り込まない
-    if (!raw || raw.pull_request) return notSynced;
-    if (raw.html_url.toLowerCase() !== githubUrl.toLowerCase()) return notSynced;
-
-    await upsertIssueFromWebhookPayload(repository.id, raw);
-    return { kind: "found", githubIssueId: BigInt(raw.id) };
+    const githubIssueId = await importIssueByNumber(repository, number);
+    return githubIssueId === null ? notSynced : { kind: "found", githubIssueId };
   } catch (error) {
     console.error(`[issue-link] Issueの取り込みに失敗しました（${repository.fullName}#${number}）`, error);
     return notSynced;

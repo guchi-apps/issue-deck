@@ -15,8 +15,8 @@ import { syncRepositoryIssues } from "@/lib/github/sync-issues";
  * 回すが、ここで欲しいのは今作ったものだけで、20以上のリポジトリを回すとGitHub APIの
  * 消費と待ち時間だけが増える。
  *
- * **Projectへの追加（`addMissingProjectItems`）は呼ばない。** 対象はホストが実行できると
- * 申告したリポジトリに限られ、作った直後はまだ登録されていないので、呼んでも何も載らない。
+ * **進捗の補完（`fillMissingProgress`）は呼ばない。** 対象はホストが実行できると
+ * 申告したリポジトリに限られ、作った直後はまだ登録されていないので、呼んでも何も変わらない。
  */
 
 export type NewAppResyncResult =

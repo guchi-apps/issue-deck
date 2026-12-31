@@ -11,7 +11,7 @@ const addCheckUserWithReason = vi.fn();
 const removeCheckUserWithReason = vi.fn();
 const resolveInstallationToken = vi.fn();
 const enqueuePlanReviewJob = vi.fn();
-const listCountedPlanReviewJobs = vi.fn();
+const hasPlanReviewJob = vi.fn();
 const findAppSetting = vi.fn();
 
 vi.mock("@/lib/github/issues-api", () => ({
@@ -33,7 +33,7 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/dispatch/plan-review-kind", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/dispatch/plan-review-kind")>()),
-  listCountedPlanReviewJobs: (...args: unknown[]) => listCountedPlanReviewJobs(...args),
+  hasPlanReviewJob: (...args: unknown[]) => hasPlanReviewJob(...args),
 }));
 
 const { postSessionPlan, resolvePlanReviewAgentForSession } = await import("@/lib/dispatch/session-plan");
@@ -52,7 +52,7 @@ beforeEach(() => {
   addCheckUserWithReason.mockReset().mockResolvedValue(["00.check-user", "21.plan-required"]);
   resolveInstallationToken.mockReset().mockResolvedValue("token");
   enqueuePlanReviewJob.mockReset().mockResolvedValue({ ok: true, job: { id: "job1" } });
-  listCountedPlanReviewJobs.mockReset().mockResolvedValue([]);
+  hasPlanReviewJob.mockReset().mockResolvedValue(false);
   findAppSetting.mockReset().mockResolvedValue(null);
 });
 
@@ -247,24 +247,11 @@ describe("postSessionPlan の計画レビュー起動", () => {
     expect(enqueuePlanReviewJob).toHaveBeenCalledTimes(1);
   });
 
-  it("初回が済んだ後の計画（人の修正でも自動反映でも）は解消確認を積む", async () => {
-    listCountedPlanReviewJobs.mockResolvedValue([
-      { id: "j1", createdAt: new Date("2026-10-01T00:00:00Z"), requestedByUserId: null },
-    ]);
-    await postSessionPlan(PLAN);
-
-    expect(enqueuePlanReviewJob).toHaveBeenCalledTimes(1);
-    expect(commentBodies().some((body) => body.includes("plan-review-kind:resolve"))).toBe(true);
-  });
-
-  it("解消確認まで済んでいれば、全体レビューを積まず人へ引き継ぐ", async () => {
-    listCountedPlanReviewJobs.mockResolvedValue([
-      { id: "j1", createdAt: new Date("2026-10-01T00:00:00Z"), requestedByUserId: null },
-      { id: "j2", createdAt: new Date("2026-10-01T01:00:00Z"), requestedByUserId: null },
-    ]);
+  it("レビュー済みの後の計画（人の修正でも自動反映でも）には、何も積まず何も残さない", async () => {
+    hasPlanReviewJob.mockResolvedValue(true);
     await postSessionPlan(PLAN);
 
     expect(enqueuePlanReviewJob).not.toHaveBeenCalled();
-    expect(commentBodies().some((body) => body.includes("plan-review-limit"))).toBe(true);
+    expect(createComment).toHaveBeenCalledTimes(1);
   });
 });

@@ -8,7 +8,7 @@ import { syncPercent } from "@/lib/sync-progress";
 const PHASE_LABEL = {
   listing: "対象を確認しています",
   syncing: "取り込み中",
-  linking: "Project連携中",
+  linking: "進捗を整理中",
 } as const;
 
 /** 再同期ボタンの下に出す、割合と件数（#6680）。 */

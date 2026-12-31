@@ -3,13 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QA_ANSWER_MARKER, QUESTION_COMMENT_MARKER } from "@/lib/github/ask-claude";
 import { FALLBACK_NOTICE_MARKER } from "@/lib/github/fallback-notice";
 import {
+  carryProgressToTransferredIssue,
   deleteTransferredSourceIssue,
+  syncRepositoryIssues,
   updateQaAnswerPendingState,
   upsertIssueFromWebhookPayload,
 } from "@/lib/github/sync-issues";
 import type { GithubApiIssue } from "@/lib/github/issues-api";
 
 const findUnique = vi.fn();
+const findFirst = vi.fn();
+const fetchIssuesForRepo = vi.fn();
 const upsert = vi.fn();
 const updateMany = vi.fn();
 const $transaction = vi.fn();
@@ -32,6 +36,13 @@ vi.mock("@/lib/github/app-auth", () => ({
   },
 }));
 
+vi.mock("@/lib/github/issues-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/github/issues-api")>()),
+  get fetchIssuesForRepo() {
+    return fetchIssuesForRepo;
+  },
+}));
+
 vi.mock("@/lib/github/issue-close-cleanup", () => ({
   get clearLabelsOnIssueClose() {
     return clearLabelsOnIssueClose;
@@ -47,6 +58,9 @@ vi.mock("@/lib/dispatch/session-close", () => ({
 vi.mock("@/lib/db", () => ({
   db: {
     issue: {
+      get findFirst() {
+        return findFirst;
+      },
       get findUnique() {
         return findUnique;
       },
@@ -782,5 +796,52 @@ describe("deleteTransferredSourceIssue", () => {
         githubIssueId: { not: BigInt(456) },
       },
     });
+  });
+});
+
+describe("carryProgressToTransferredIssue（#6670）", () => {
+  beforeEach(() => {
+    findFirst.mockReset().mockResolvedValue({ projectStatus: "Implementation" });
+    updateMany.mockReset().mockResolvedValue({ count: 1 });
+  });
+
+  it("移動元の進捗を、移動先が未設定のときだけ書く", async () => {
+    await expect(carryProgressToTransferredIssue({ githubIssueId: 123 }, 456)).resolves.toBe(
+      "Implementation",
+    );
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { githubIssueId: BigInt(456), projectStatus: null },
+      data: { projectStatus: "Implementation" },
+    });
+  });
+
+  it("もう一方の経路が先に移動元を消していれば何もしない", async () => {
+    findFirst.mockResolvedValue(null);
+
+    await expect(
+      carryProgressToTransferredIssue({ repositoryId: "repo-source", number: 420 }, 456),
+    ).resolves.toBeNull();
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncRepositoryIssues", () => {
+  it("取得一覧に無い行のうち、同期を始める前からあったものだけを消す（#6670）", async () => {
+    getInstallationToken.mockReset().mockResolvedValue("token");
+    fetchIssuesForRepo.mockReset().mockResolvedValue([]);
+    issueDeleteMany.mockReset().mockResolvedValue({ count: 0 });
+    const before = new Date();
+
+    await syncRepositoryIssues({
+      id: "repo-1",
+      ownerLogin: "owner",
+      name: "repo",
+      installation: { installationId: 1 },
+    });
+
+    const where = issueDeleteMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ repositoryId: "repo-1", githubIssueId: { notIn: [] } });
+    expect(where.createdAt.lt.getTime()).toBeGreaterThanOrEqual(before.getTime());
   });
 });

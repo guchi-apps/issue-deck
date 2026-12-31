@@ -691,8 +691,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     [`ios-testflight-fetch.ts`](../src/lib/github/ios-testflight-fetch.ts)でrun一覧を条件付きGET（使う項目だけを覚える）、
     完了したrunのjobs・注釈とデプロイ成功（`fetchDeployRunForSha`）をメモにし、変化が無い間の取り直しは枠をほぼ消費しない。
     ブランチ状況のmain反映判定（`resolveMainInclusion`のGraphQL 2本）も、main・develop先端とPR番号の組で覚える
-    （全PRを判定できたときだけ）。**進捗巡回の盤面全件読み（`fetchProjectItems`。約4,600件を100件ずつ）は
-    GraphQLで、5分ごとに約46回投げている**——GraphQL枠を圧迫し始めたら次の削減先になる
+    （全PRを判定できたときだけ）。
   障害状況カードの右上には、`GET /api/github/status`が返す`fetchedAt`を「取得 10/3 13:15」の形で出す。
   カードはPC・スマホ共通の`settings/status-section.tsx`が組み立てる。
 - **issue-deck自身が投げたAI API呼び出しは、機能別に計上している（画面には出さない）**（#2347）。
@@ -1345,14 +1344,9 @@ export function POST(request: NextRequest) {
 - **共通GitHubラベルの正本は[`.github/labels.json`](../.github/labels.json)、配布は`scripts/sync-labels.sh`**（#3237）。
   名前・説明・色と旧名から新名への対応を持ち、`labels-manifest.test.ts`が正本とコードの参照名の一致と
   旧名の取りこぼしを検査する。体系・手順は[label-scheme.md](label-scheme.md)。
-- **Issueの進捗はGitHub Projects v2のStatusで持ち、進捗ラベルはフォールバック。**
+- **Issueの進捗の正は、DBの`Issue.projectStatus`だけ**（#6670）。GitHub Projectsは読み書きしない。
   判定は必ず [`lib/issue-progress.ts`](../src/lib/issue-progress.ts) の `resolveProgressStatus`
-  を通す（Status名を直接見ない）。Statusは`projects_v2_item`
-  Webhookと再同期（`lib/github/sync-project-status.ts`）で`Issue.projectStatus`へ入り、
-  未登録なら`null`のままラベルから解決する。Projects v2はGraphQLのみのため境界は
-  [`lib/github/projects-api.ts`](../src/lib/github/projects-api.ts)。
-  Projectの場所は`PROJECT_V2_OWNER`・`PROJECT_V2_NUMBER`で指定し、**未設定なら
-  Project連携を一切行わない**。設計の一次情報源は
+  を通す（値を直接見ない）。設計の一次情報源は
   [progress-status-architecture.md](progress-status-architecture.md)（#991）。
 - **Issue詳細（PC・スマホ）は「短い固定ヘッダー → 正式タイトル → 状態と主操作 → 判断材料 →
   概要（説明）→ 関連・対応PR → 活動（コメント）」の順**（#1577・#4425・#4440）。**並びの正は
@@ -1420,10 +1414,7 @@ export function POST(request: NextRequest) {
   （[`mobile/mobile-issue-properties-section.tsx`](../src/components/dashboard/mobile/mobile-issue-properties-section.tsx)）。
   **片方の画面にだけ挙動や文言を足さない**（足すと「選ぶと何が起きるのか」の答えが端末で変わる）。
   投げ先は`POST /api/issues/progress-status`。**この経路は実行を起動しない。**
-  GitHub Projectsのカンバンでカードをドラッグした場合と違い、書くのがissue-deck自身の
-  GitHub Appで、かつ`reportProgressStatus`がDBキャッシュを同時に更新するため、
-  `projects_v2_item` Webhookを受けた`maybeDispatchFromProjectStatus`が`isOwnAppSender`と
-  「遷移前後が同じ」の両方で止まる。実装の起動は「実装を開始」ボタンに一本化したままにしている
+  実装の起動は「実装を開始」ボタンに一本化したままにしている
   （プルダウンの選択だけで無人実行が始まると誤操作の影響が大きいため）。
   失敗理由の日本語化は[`lib/progress-report-message.ts`](../src/lib/progress-report-message.ts)に
   切り出してある（`lib/github/report-progress.ts`は`db`込みでクライアントからimportできない）。
@@ -1445,16 +1436,12 @@ export function POST(request: NextRequest) {
   `lib/db.ts`のPrismaClientと同じ形で1つに寄せる（`AsyncLocalStorage`も同じ理由で共有する。
   同じ作りのAI API消費量`lib/claude/api-usage.ts`も同様）。開発時のHMRで実体が増えるのも防げる。
 - `lib/actions-auth.ts`・`lib/actions-oidc.ts` … GitHub Actionsから呼ばれる受け口の認証・認可。短期の値（OIDC）と固定の値の両方を受ける（#6622。[actions-auth.md](actions-auth.md)）
-- **Projectへの書き込み経路は`POST /api/progress`の1本だけ。** ワークフローもローカル実行も
-  Projectを直接更新せず、このAPIへ`ProgressStatusKey`を報告する
-  （[`lib/github/report-progress.ts`](../src/lib/github/report-progress.ts)）。Projects v2の
-  書き込み権限を持つのをissue-deckのGitHub Appだけに閉じるための一本化で、認証は共有シークレット
+- **進捗の書き込みは`reportProgressStatus`に集約する。** ワークフローもローカル実行も
+  `POST /api/progress`へ`ProgressStatusKey`を報告する
+  （[`lib/github/report-progress.ts`](../src/lib/github/report-progress.ts)）。認証は共有シークレット
   `PROGRESS_REPORT_SECRET`。**呼び出し側はこのAPIの失敗で処理を止めない**取り決めのため、
-  取りこぼしは再同期（`reconcileProjectStatusesFromLabels`）がラベルを正として是正する。
-- **Projectへの「アイテムの追加」もissue-deckが行う。** GitHubのAuto-addはプランごとに
-  設定できるリポジトリ数の上限があり（Freeは1、Teamでも5）対象リポジトリ全体に届かないため。
-  報告時に未登録なら載せ、再同期では`hasClaudeWorkflow`が真のリポジトリのopenなIssueを
-  まとめて載せる（`addMissingProjectItems`）。
+  取りこぼしは進捗の巡回が回収する。再同期が書くのは、未設定の補完とclosedの取り残しの整理だけ
+  （[`lib/github/progress-reconcile.ts`](../src/lib/github/progress-reconcile.ts)）。
 - **開発環境のDBは既定で空。データを入れる経路は`pnpm db:seed:dev`だけ**（#1473）。
   実データが入らないのは仕様ではなく`.env.local`のGitHub App設定がCIダミー値のままだからで、
   同期を何度走らせても`Repository`は0件のまま。`scripts/seed-dev-db.sh`がCI用のシード
@@ -3195,8 +3182,7 @@ export function POST(request: NextRequest) {
   [`lib/github/progress-sweep-run.ts`](../src/lib/github/progress-sweep-run.ts)）。上の2本と同じ形で、
   pollerが1巡ごとに`POST /api/issues/progress-sweep`を叩き、間隔
   （`PROGRESS_SWEEP_INTERVAL_MINUTES`・既定5分・0で無効）はサーバー側が決める。
-  対象はDB（`Issue.projectStatus`・`state`）から選ぶ。盤面（Project）の全件読みは
-  `PROGRESS_SWEEP_BOARD_INTERVAL_MINUTES`（既定60分）に1回の安全網で、その巡回ではDBの分と和集合にする（#5440）。
+  対象はDB（`Issue.projectStatus`・`state`）から選ぶ（#5440・#6670）。
   `Develop PR`・`Implementation`にいるopenなIssueについて、`issue-<番号>`→developのPRが
   マージ済みなら`Develop`へ進め、`00.check-user`と理由ラベルを外し、マージ完了を通知する。
   マージ済みPRの先端とブランチの先端が食い違う場合は`compare/develop...issue-<番号>`を引き、
@@ -3664,7 +3650,7 @@ export function POST(request: NextRequest) {
   判定は受け口とpollerが`scripts/lib/local-repo-resolve.sh`で共有する。設計は
   [multi-agent/subpc-dispatch.md](multi-agent/subpc-dispatch.md)。
   **一覧の行には計画レビューの状態バッジ**（作成中／提示済。#3607）が出る。判定は`lib/dispatch/plan-review-list-state.ts`、
-  表示は`components/dashboard/plan-review-state-badge.tsx`。**対象判定は`lib/dispatch/plan-review-scope.ts`、種別・打ち止めは`lib/dispatch/plan-review-kind.ts`**（#3765。`requestPlanReview`が使う）。「提示済」はコメントの実在ではなく、成功したジョブ＋`01.check-plan`ラベルで見る
+  表示は`components/dashboard/plan-review-state-badge.tsx`。**対象判定は`lib/dispatch/plan-review-scope.ts`、自動は初回の1回だけ（#6675）の判定と記録は`lib/dispatch/plan-review-kind.ts`**（#3765。`requestPlanReview`が使う）。「提示済」はコメントの実在ではなく、成功したジョブ＋`01.check-plan`ラベルで見る
   （`WAITING`は30分で一覧から消えるため）。
 - **サブPCで起動するリポジトリは、対象リポジトリ側に何も置かない**（#1224）。契約適合の
   `scripts/start-issue.sh`を持つリポジトリ（issue-deck自身）だけが自前のスクリプトで起動し、

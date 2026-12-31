@@ -2,8 +2,7 @@ import { GithubApiError } from "@/lib/github/github-api-error";
 import { githubFetch, GITHUB_API } from "@/lib/github/request";
 
 /**
- * GitHub GraphQL APIの共通入口。RESTで扱えない領域（Projects v2・サブIssue）が複数できたため、
- * `projects-api.ts`が持っていた実装をここへ切り出した。
+ * GitHub GraphQL APIの共通入口。RESTで扱えない領域（サブIssue・Issueの移動など）で使う。
  *
  * `issues-api.ts`の`deleteIssue`・`transferIssue`と同じ流儀で、HTTPレベルの失敗と
  * GraphQLの`errors`の両方を`GithubApiError`へ寄せる。**HTTP 200でも`errors`があれば失敗**

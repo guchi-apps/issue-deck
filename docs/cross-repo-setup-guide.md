@@ -625,7 +625,7 @@ done
 issue-deck・dayspan・shopping-listのように既に盤面へ載っているリポジトリと違い、
 Statusという写しが存在しない。
 
-そして**盤面へ載せる処理（`addMissingProjectItems`）は、追加したアイテムのStatusを一律`Ready`に
+そして**再同期の補完（`fillMissingProgress`）は、進捗が未設定のopenなIssueを一律`Ready`に
 する**。したがってラベルを消してから載せると、「developへマージ済みだが本番未反映」といった
 状態が失われ、すべて未着手として並ぶ。
 
@@ -647,7 +647,7 @@ curl -sS -X POST "$APP_BASE_URL/api/progress" \
 `release`・`done`）。旧ラベルとの対応は
 [progress-status-architecture.md](progress-status-architecture.md)の対応表を参照。
 
-**このAPIは盤面に無いIssueを自分で載せてから書く**（#1036）ため、再同期を待つ必要はない。
+**このAPIは、DBに無いIssueをGitHubから取り込んでから書く**（#6670）ため、再同期を待つ必要はない。
 
 同期スクリプトはissue-deckの全ラベルを配るため、下記の条件系ラベルに加えて`30.bug`・
 `51.improvement`等の分類用ラベルもあわせて作成される。番号帯そのものの意味と全ラベルの一覧は
@@ -665,7 +665,7 @@ curl -sS -X POST "$APP_BASE_URL/api/progress" \
 | `71.manual-step` | `5319e7` | ユーザー自身の操作・認証・購入などが必要 | デプロイ後に残る手作業を単独Issueとして起票する際に付与し、issue-deckの「ユーザーの作業待ち」ビューへ載せる（[multi-agent/labels.md](multi-agent/labels.md)） |
 
 > **進捗ラベル（`01.planning`〜`09.main`）は作成しない。** #991 Phase 5（#1010）で廃止し、進捗は
-> GitHub ProjectsのStatusで管理する（[progress-status-architecture.md](progress-status-architecture.md)）。
+> issue-deckのDBで管理する（[progress-status-architecture.md](progress-status-architecture.md)）。
 > ここに残るのは条件系ラベル（Status = 今どこにいるか、Label = どんな性質・条件があるか）だけ。
 
 ### 画面から一括でタグ更新PRを作る
@@ -1815,9 +1815,10 @@ scripts/check-cross-repo-guide-sync.sh
 
 ## 11. 盤面へ載せる（Issueを再同期）
 
-callerを置いただけでは、そのリポジトリのIssueはカンバンに載らない。**載せる条件は、ホストが
-そのリポジトリを実行できると申告していること**（[`addMissingProjectItems`](../src/lib/github/sync-project-status.ts)）。
-ホストへ登録したあと、画面の「Issueを再同期」を押すと残りのopenなIssueが載る（ログインセッションを
+ここでの「盤面」はissue-deckが持つ進捗を指す（GitHub Projectsは使わない。#6670）。callerを置いただけでは、
+そのリポジトリのIssueに進捗が付かない。**付ける条件は、ホストがそのリポジトリを実行できると申告していること**
+（[`fillMissingProgress`](../src/lib/github/progress-reconcile.ts)）。
+ホストへ登録したあと、画面の「Issueを再同期」を押すと残りのopenなIssueが`Ready`になる（ログインセッションを
 要求するため、共有シークレットでは叩けない）。**作ったばかりのリポジトリは、先に「リポジトリを再同期」を
 押すまでissue-deckのDBに現れないことがある**（画面の立ち上げから作った場合は自動で取り込む。
 [new-app-launch.md](new-app-launch.md)「新しいリポジトリのIssueは、立ち上げ自身が取り込む」）。廃止した`claude-issue-dispatch.yml`の有無は使わない
@@ -1847,7 +1848,7 @@ gh api -X PATCH repos/guchi-apps/my-app -f default_branch=develop
 
 ### 作業中のIssueは再同期を待たずに載る
 
-進捗報告API（`POST /api/progress`）は、**盤面に無いIssueを自分で載せてからStatusを書く**（#1036）。
+進捗報告API（`POST /api/progress`）は、**未設定のIssueにもそのまま進捗を書く**。
 そのため、callerを入れたブランチをpushした時点で、そのIssueだけは先に盤面へ現れる。
 
 再同期が必要なのは**残りのopenなIssueを一括で載せるため**であって、導入作業そのものを

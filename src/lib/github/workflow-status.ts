@@ -16,7 +16,7 @@ import type { Issue } from "@/types/issue";
 export type WorkflowStep = {
   /** 対応する進捗状態のキー */
   key: ProgressStatusKey;
-  /** GitHub Projects v2 の Status 名。ツールチップに出して盤面の列名と対応づける */
+  /** 進捗の内部名（`Issue.projectStatus`）。ツールチップに出す */
   projectStatus: string;
   /** ステップ表示用の短い日本語ラベル */
   label: string;
