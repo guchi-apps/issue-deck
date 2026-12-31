@@ -1114,6 +1114,7 @@ jobs:
               envsubst '${ISSUE_NUMBER} ${PR_NUMBER} ${REPOSITORY} ${HEAD_SHA} ${MERGE_POLICY} ${UI_LINT_SCRIPT} ${REVIEW_ANSWERS}' < "$PROMPT_FILE"
             if [ -n "$UNTRUSTED_FILE" ]; then
               echo
+              # 追加の観点(".github/prompts/review-develop-untrusted.md")。プレースホルダ検査がこの行から対応を読む
               envsubst '${ISSUE_NUMBER} ${PR_NUMBER} ${REPOSITORY} ${HEAD_SHA}' < "$UNTRUSTED_FILE"
             fi
             echo '__ISSUE_DECK_PROMPT_EOF__'
