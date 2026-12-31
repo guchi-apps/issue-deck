@@ -131,6 +131,11 @@ scripts/report-cross-repo-issue.sh guchi-apps/issue-deck {{ISSUE_NUMBER}} <起�
 - **担当する作業そのもの（指示を読む・計画する・実装する）を`Agent`へ委任しない**（#2896）。調査を`Explore`へ委ねるのは構わない
 
 背景の実測値は [docs/multi-agent/implementation-agent-reference.md](../../docs/multi-agent/implementation-agent-reference.md)「調査は往復を減らす形で行う」にあります。
+## 繰り返す失敗と小さな変更
+
+- **同じ指摘・失敗が2回起きたら、指示やドキュメントの文章を足す前に、型・Lint・テストで防げないかを検討する**（#6739）。防げる場合は仕組みにし、このIssueの範囲を超えるなら別のIssueに起票する。防げない場合だけ文章で残す
+- **見た目が小さい変更でも、安全だと言える根拠を1つ挙げる**（呼び出し元を確かめた・対象を直接確かめるテストがある、など）。実行して確かめられるものは実行する
+
 <!-- if:plan-required -->
 
 ## 計画

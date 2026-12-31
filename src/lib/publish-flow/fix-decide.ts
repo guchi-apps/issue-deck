@@ -13,6 +13,9 @@ export const MAX_AUTO_FIX_ROUNDS = 5;
 /** 修正の指示に必ず足す、同じ種類の問題の洗い出し（#6705） */
 export const SAME_KIND_INSTRUCTION =
   "指摘の箇所だけを直して終えず、同じ種類の問題がほかに無いかをGrepやReadで洗い出し、見つかったものもまとめて直してください（これも直す内容に含みます）。";
+/** 同じ前提の修正が続けて失敗したときに足す（#6739）。summaryは次の回の「これまでの修正」に載る */
+export const PREMISE_INSTRUCTION =
+  "直す前に、これまでの修正が正しいと置いていた前提を1文で書き出し、それが成り立つかをReadやGrepで確かめてから直してください。書き出した前提と確かめた結果はsummaryに含めてください。";
 /** 1つの公開で修正に使ってよい合計（USD） */
 export const FIX_COST_LIMIT_USD = 30;
 /** 修正ジョブ1回の上限（USD）。残りが少なければ残りまで */
