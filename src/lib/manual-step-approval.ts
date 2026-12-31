@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { parseShell, type ShellCommand, type ShellWord } from "@/lib/manual-step-shell";
+import { NEW_APP_BASE_DOMAIN, NEW_APP_WORKERS_DOMAIN } from "@/lib/new-app/spec";
 
 /**
  * 手作業セッションのツール呼び出しを、「そのまま実行してよい」か「利用者の承認が要る」かに分ける（#6678）。
@@ -716,16 +717,19 @@ function checkCurl(args: string[], scope: Scope): Verdict {
     : no("外部への送信か、読み取りだと確かめられない通信です");
 }
 
-function isReadableUrl(value: string): boolean {
-  // curlは`[1-9]`・`{a,b}`を複数のURLへ展開する
-  if (!/^https?:\/\/[^\s[\]{}\\]+$/.test(value)) return false;
-  try {
-    const url = new URL(value);
-    return url.username === "" && url.password === "" && !url.hostname.startsWith("169.254.");
-  } catch {
-    return false;
-  }
-}
+/**
+ * 承認なしで読んでよいのは、自分の公開URLだけ。GETでも状態が変わる受け口があり、任意の宛先やクエリは
+ * 読んだ内容を外へ送る手段になるため、localhost・他のホスト・クエリ付きは承認へ回す。
+ * ホストの直後は`/`か末尾に限る（認証情報・ポートの指定も通らない）。
+ * `[1-9]`・`{a,b}`はcurlが複数のURLへ展開するので通さない。
+ */
+const OWN_DOMAINS = [NEW_APP_BASE_DOMAIN, NEW_APP_WORKERS_DOMAIN].map((domain) => domain.replaceAll(".", "\\."));
+const READABLE_URL = new RegExp(
+  `^https?://([a-z0-9-]+\\.)*(${OWN_DOMAINS.join("|")})(/[^\\s\\[\\]{}\\\\?#]*)?$`,
+  "i",
+);
+
+const isReadableUrl = (value: string) => READABLE_URL.test(value);
 
 /** 登録済みのVPSへの接続だけ。中身も同じ基準で判定する */
 function checkSsh(words: ShellWord[], scope: Scope): Verdict {
