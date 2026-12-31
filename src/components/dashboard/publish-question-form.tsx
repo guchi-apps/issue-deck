@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { Button } from "@/components/ui/button";
 import type { PublishFlow } from "@/hooks/use-publish-flow";
 import type { PublishQuestionView } from "@/lib/publish-flow/types";
@@ -67,7 +68,8 @@ export function PublishQuestionForm({
         className="w-full rounded-md border bg-background px-2 py-1.5 text-base sm:text-xs"
       />
       <div>
-        <Button
+        <FlowActions>
+<Button
           size="sm"
           disabled={flow.busy || !answerable}
           onClick={() => {
@@ -77,6 +79,7 @@ export function PublishQuestionForm({
         >
           回答する
         </Button>
+</FlowActions>
       </div>
     </div>
   );

@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 
+import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { ApprovalTextField } from "@/components/dashboard/approval-text-field";
 import { CheckUserReasonNotice } from "@/components/dashboard/check-user-reason-notice";
 import { CommentAiSummary } from "@/components/dashboard/comment-ai-summary";
@@ -155,9 +156,11 @@ type CommentThreadProps = {
   isRequestingContinuation?: boolean;
   /** コメントごとのAI要約の状態・生成関数。本文が長いコメントにのみ要約UIを表示する */
   commentSummary: IssueCommentSummaries;
+  /** コメント一覧を畳み、承認の操作だけを開いて出す（全画面の確認待ち。#6677） */
+  foldComments?: boolean;
 };
 
-function ApprovalActions({
+export function ApprovalActions({
   onApprove,
   onReject,
   onWithdraw,
@@ -348,10 +351,12 @@ function ApprovalActions({
       {planReviewAction}
       {isFallbackNotice ? (
         <div className="flex flex-wrap justify-end gap-2">
-          <Button size="sm" onClick={() => onRequestContinuation?.()} disabled={busy}>
+          <FlowActions>
+<Button size="sm" onClick={() => onRequestContinuation?.()} disabled={busy}>
             <RotateCw />
             続きを実装・調査を依頼
           </Button>
+</FlowActions>
           <Button
             variant="outline"
             size="sm"
@@ -397,7 +402,8 @@ function ApprovalActions({
               </Button>
             )}
             {onDismissCheckUser && (
-              <Button
+              <FlowActions>
+<Button
                 variant="outline"
                 size="sm"
                 onClick={submitDismissCheckUser}
@@ -406,6 +412,7 @@ function ApprovalActions({
                 <BellOff />
                 確認待ちを外す
               </Button>
+</FlowActions>
             )}
             <Button
               variant="outline"
@@ -431,6 +438,7 @@ function ApprovalActions({
           />
           {textValidationError && <p className="text-sm text-destructive">{textValidationError}</p>}
           <div className="flex flex-wrap justify-end gap-2">
+            <FlowActions>
             <Button size="sm" onClick={submitApprove} disabled={busy || isTextUploading}>
               <Check />
               承認
@@ -444,6 +452,7 @@ function ApprovalActions({
               <X />
               修正
             </Button>
+            </FlowActions>
             <Button
               variant="outline"
               size="sm"
@@ -520,6 +529,24 @@ function QaAnswerPendingBubble() {
   );
 }
 
+function FoldedComments({
+  folded,
+  count,
+  children,
+}: {
+  folded: boolean;
+  count: number;
+  children: ReactNode;
+}) {
+  if (!folded) return children;
+  return (
+    <details className="rounded-md border px-3 py-2">
+      <summary className="cursor-pointer text-sm text-muted-foreground">これまでのやり取り（{count}件）</summary>
+      <div className="mt-3">{children}</div>
+    </details>
+  );
+}
+
 export function CommentThread({
   comments,
   isLoading,
@@ -555,6 +582,7 @@ export function CommentThread({
   isWithdrawing,
   isRequestingContinuation,
   commentSummary,
+  foldComments = false,
 }: CommentThreadProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState("");
@@ -653,6 +681,7 @@ export function CommentThread({
 
   return (
     <>
+      <FoldedComments folded={foldComments} count={comments.length}>
       <ul className="flex flex-col gap-4">
         {comments.map((comment) => {
           const isQuestion = isAskClaudeQuestionComment(comment);
@@ -817,6 +846,7 @@ export function CommentThread({
             置くのは、これが操作ではなく会話の続きだから */}
         {qaAnswerPending && <QaAnswerPendingBubble />}
       </ul>
+      </FoldedComments>
       {approvalActions}
 
       <AlertDialog open={deletingId !== null} onOpenChange={(open) => !open && setDeletingId(null)}>

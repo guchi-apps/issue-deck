@@ -12,6 +12,7 @@ import {
   isNavViewId,
   resolveStateOnViewChange,
 } from "@/lib/nav-views";
+import { CHECK_FLOW_PARAM } from "@/lib/check-flow/queue";
 import { DEFAULT_PULL_REQUEST_VIEW } from "@/lib/pull-request-views";
 import type { Issue, NavViewId } from "@/types/issue";
 import type { PullRequestViewId } from "@/types/pull-request";
@@ -265,6 +266,8 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
     ) => {
       const mutate = (params: URLSearchParams) => {
         params.delete("msettings");
+        // 画面が変わるときは全画面の確認待ち（#6677）も畳む
+        params.delete(CHECK_FLOW_PARAM);
         if (next.screen === "home") {
           params.delete("mscreen");
         } else {

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, ScanSearch } from "lucide-react";
 
+import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { MarkdownBody } from "@/components/dashboard/markdown-body";
 import { MentionTextarea } from "@/components/dashboard/mention-textarea";
 import { Button } from "@/components/ui/button";
@@ -56,8 +57,11 @@ export function PlanReviewFindings({
   unavailable,
   additional: controlledAdditional,
   onAdditionalChange,
+  extraText = "",
   onSubmit,
 }: {
+  /** 計画の要点に書いた指示（#6677）。送る本文の後ろへ足し、1回の「修正を送る」にまとめる */
+  extraText?: string;
   review: ParsedPlanReview;
   /** レビューコメントの投稿日時の表示（`IssueComment.createdAtLabel`）。無ければ出さない */
   reviewedAtLabel?: string;
@@ -118,7 +122,7 @@ export function PlanReviewFindings({
 
   function submitDecisions() {
     void onSubmit(
-      buildPlanReviewDecisionRequestText(
+      withExtra(buildPlanReviewDecisionRequestText(
         findings.map((finding) => ({
           number: finding.number,
           title: finding.title,
@@ -133,8 +137,12 @@ export function PlanReviewFindings({
             : { number: decision.number, title: decision.title, letter: null };
         }),
         additional,
-      ),
+      )),
     );
+  }
+
+  function withExtra(text: string): string {
+    return [text, extraText].filter(Boolean).join("\n\n");
   }
 
   // 指摘を全件見送って判断も無いなら、出し直させる材料が無い（従来どおり）
@@ -143,7 +151,7 @@ export function PlanReviewFindings({
     undecidedCount === 0 &&
     !isUploadingImage &&
     !tooManyAttachments &&
-    (applyCount > 0 || decisions.length > 0 || hasAdditional);
+    (applyCount > 0 || decisions.length > 0 || hasAdditional || extraText !== "");
   const footerMessage =
     undecidedCount > 0
       ? `判断があと${undecidedCount}件残っています${remainingMs !== undefined ? `（計画待ちはあと${formatRemaining(remainingMs)}）` : ""}。`
@@ -311,16 +319,18 @@ export function PlanReviewFindings({
             <p className="min-w-0 flex-1 text-xs text-muted-foreground">
               {footerMessage}
             </p>
-            <Button
-              size="sm"
-              variant={deemphasizeSubmit ? "outline" : "default"}
-              className="h-11 md:h-8"
-              disabled={disabled || isSubmitting || !canSubmit}
-              onClick={submitDecisions}
-            >
-              {isSubmitting ? <Loader2 className="animate-spin" /> : <ScanSearch />}
-              {effectiveSubmitLabel}
-            </Button>
+            <FlowActions>
+              <Button
+                size="sm"
+                variant={deemphasizeSubmit ? "outline" : "default"}
+                className="h-11 md:h-8"
+                disabled={disabled || isSubmitting || !canSubmit}
+                onClick={submitDecisions}
+              >
+                {isSubmitting ? <Loader2 className="animate-spin" /> : <ScanSearch />}
+                {effectiveSubmitLabel}
+              </Button>
+            </FlowActions>
           </footer>
           )}
         </>
@@ -359,7 +369,7 @@ export function PlanReviewFindings({
                 size="sm"
                 variant={deemphasizeSubmit ? "outline" : "default"}
                 disabled={disabled || isSubmitting}
-                onClick={() => void onSubmit(PLAN_REVIEW_REFLECT_REQUEST_TEXT)}
+                onClick={() => void onSubmit(withExtra(PLAN_REVIEW_REFLECT_REQUEST_TEXT))}
               >
                 {isSubmitting ? <Loader2 className="animate-spin" /> : <ScanSearch />}
                 {fallbackSubmitLabel}

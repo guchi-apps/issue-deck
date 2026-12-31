@@ -102,6 +102,8 @@ type MobileIssueListScreenProps = {
   snoozes?: SnoozeMap;
   onSnooze?: (target: SnoozeTarget, until: string | null) => void;
   onUnsnooze?: (target: SnoozeTarget) => void;
+  /** 一覧のすぐ上に置く操作（確認待ちの順送りの入口。#6677） */
+  listHeader?: ReactNode;
   /**
    * 予約実行に積まれているIssueの引き当て表（#2866）。`IssueList`へそのまま渡す
    */
@@ -193,6 +195,7 @@ export function MobileIssueListScreen({
   pullRequests,
   onStartCodeReview,
   codeReviewIssues,
+  listHeader,
   codeReviewRepositoryFullNames,
   scrollKey,
   onRefresh,
@@ -362,6 +365,7 @@ export function MobileIssueListScreen({
         </div>
       </header>
 
+      {listHeader}
       <IssueList
         title={title}
         issues={issues}

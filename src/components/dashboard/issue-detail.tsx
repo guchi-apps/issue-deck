@@ -22,6 +22,13 @@ import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
 import { ArtifactPreviewProvider } from "@/components/dashboard/artifact-preview";
 import { BodyCleanupButton } from "@/components/dashboard/body-cleanup-button";
 import { CommentThread } from "@/components/dashboard/comment-thread";
+import { CheckContextCard } from "@/components/dashboard/check-flow/check-context-card";
+import {
+  CHECK_FLOW_KIND_EFFECT,
+  CHECK_FLOW_KIND_LABEL,
+  resolveCheckFlowIssueKind,
+} from "@/components/dashboard/check-flow/check-flow-issue-summary";
+import { pickFallbackComment, resolveCheckContext } from "@/lib/check-flow/context";
 import { CloseIssueDialog } from "@/components/dashboard/close-issue-dialog";
 import { DeleteIssueDialog } from "@/components/dashboard/delete-issue-dialog";
 import { CommandApprovalPanel } from "@/components/dashboard/command-approval-panel";
@@ -92,6 +99,7 @@ import {
   resolveIssueExecutionTarget,
 } from "@/lib/dispatch/issue-execution-target";
 import {
+  describeSessionPermission,
   findSessionForIssue,
   isSessionWaitingInput,
   resolveIssueImplementationAgent,
@@ -889,6 +897,22 @@ export function IssueDetail({
       noticeShown: isCheckUserNoticeShownInStatus(checkUserGuidance),
     });
 
+  // 確認待ちの種類と背景（#6677）。スマホの全画面と同じ判定
+  const checkKind = resolveCheckFlowIssueKind({
+    questionPending: questionAnswerPending,
+    planPending: planDecisionPending,
+    commandPending: commandApprovals.length > 0,
+    secretPending: false,
+    permissionPending: issueSession ? describeSessionPermission(issueSession) !== null : false,
+    mergePending: mergeApprovalPending,
+    reason: checkUserReason(stateLabels),
+  });
+  const checkContext = resolveCheckContext([
+    questionAnswerPending ? questionRequest.context : null,
+    planDecisionPending ? planRequest.plan : null,
+    ...comments.slice(-3).reverse().map((comment) => comment.body),
+  ]);
+
   return (
     // 本文・コメントの中のclaude.aiリンクもプレビューへ差し替えるので、詳細の全体を包む（#2154）
     <ArtifactPreviewProvider artifacts={artifacts}>
@@ -1209,6 +1233,21 @@ export function IssueDetail({
             }
             decision={
               <>
+              {/* 確認待ちの背景3項目（#6677）。下の回答・承認の枠と同じ順（背景→中身→操作）にそろえる */}
+              {(isApprovalPending(stateLabels) || answerPending || planDecisionPending) && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">
+                    {CHECK_FLOW_KIND_LABEL[checkKind]}
+                  </p>
+                  <CheckContextCard
+                    context={checkContext}
+                    defaultEffect={CHECK_FLOW_KIND_EFFECT[checkKind]}
+                    fallbackBody={issue.bodyOmitted ? null : issue.body}
+                    fallbackComment={pickFallbackComment(comments)}
+                  />
+                </div>
+              )}
+
               {/* 計画なしの質問待ちのアーティファクト（#3686）。`25.artifact-required`で計画を
                   挟まないときは見た目の承認を質問で待つので、計画承認待ちと同じく**承認する場所の
                   すぐ上**へ独立カードを出す（判断材料を先に見せる。計画承認待ちでは下記の位置） */}

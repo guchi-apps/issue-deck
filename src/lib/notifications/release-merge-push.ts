@@ -1,3 +1,4 @@
+import { checkFlowKey, withCheckFlow } from "@/lib/check-flow/queue";
 import { MAIN_BRANCH } from "@/lib/branch-flow";
 import { db } from "@/lib/db";
 import { getInstallationToken } from "@/lib/github/app-auth";
@@ -120,7 +121,10 @@ export function buildReleaseMergePushPayload(
     body: `#${pending.pullRequestNumber} ${pending.pullRequestTitle}`,
     // PC（`pane`・`pr`）とスマホ（`mscreen`）で現在地の持ち方が違うので両方載せる。
     // `useReferenceNavigation.openPullRequest`が画面内のリンクで組み立てるURLと同じ形
-    url: `/dashboard?pane=pull-requests&pr=${encodeURIComponent(pullRequestId)}&mscreen=pull-requests`,
+    url: withCheckFlow(
+      `/dashboard?pane=pull-requests&pr=${encodeURIComponent(pullRequestId)}&mscreen=pull-requests`,
+      checkFlowKey("pr", pullRequestId),
+    ),
     tag: `release-merge:${pullRequestId}`,
   };
 }

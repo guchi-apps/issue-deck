@@ -951,3 +951,48 @@ describe("クローズの分類を選ぶダイアログ（#6524）", () => {
     expect(screen.getByText("対応しない・不要になった")).toBeTruthy();
   });
 });
+
+describe("全画面の確認待ち（#6677）", () => {
+  const issue = buildIssue({
+    title: "並び替えを足す",
+    labels: [
+      { name: "00.check-user", color: "d93f0b", description: null },
+      { name: "01.check-plan", color: "d93f0b", description: null },
+    ],
+  });
+  const plan = {
+    id: "plan-flow",
+    repositoryFullName: repository.fullName,
+    issueNumber: 1,
+    hostName: "subpc",
+    plan: "## 要約\n\n概要: 探しやすくする\n\n追加\n- 並び替えボタン\n\n### 確認の背景\n- ここまで: 調査した\n- 確認の理由: 方針の承認が要る\n- 押すと: 実装を始める",
+    status: "WAITING",
+    createdAt: new Date(Date.now() - 60_000).toISOString(),
+    expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+    decidedAt: null,
+    delivered: false,
+  };
+
+  afterEach(() => {
+    dispatchState.planRequests = [];
+  });
+
+  it("スマホのIssue詳細は小さな枠と開くボタンだけを出す", () => {
+    dispatchState.planRequests = [plan];
+    const onOpenCheckFlow = vi.fn();
+    renderMobileDetail(issue, { onOpenCheckFlow });
+
+    expect(screen.queryByRole("button", { name: /承認して実装へ進む/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "開いて確認する" }));
+    expect(onOpenCheckFlow).toHaveBeenCalled();
+  });
+
+  it("全画面では背景・計画の要点・承認を並べる", () => {
+    dispatchState.planRequests = [plan];
+    renderMobileDetail(issue, { checkFlow: true });
+
+    expect(screen.getByTestId("check-context").textContent).toContain("方針の承認が要る");
+    expect(within(screen.getByRole("list", { name: "計画の要点" })).getByText("並び替えボタン")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /承認して実装へ進む/ })).toBeTruthy();
+  });
+});
