@@ -14,6 +14,7 @@ import {
 } from "@/lib/dispatch/dependency-wait-run";
 import { parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
+import { canAccessDependencyWait, canAccessRepository } from "@/lib/dispatch/repository-access";
 import { fetchCommentsForIssue } from "@/lib/github/issues-api";
 import { parseRepositoryFullName } from "@/lib/local-session";
 import { previewModeGuard } from "@/lib/preview-mode";
@@ -46,6 +47,13 @@ export async function POST(request: NextRequest) {
       const target = parseDispatchTarget(payload?.repository, payload?.issue);
       const input = parseDependencyWaitInput(payload);
       if (!target || !input) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+      // 依存先の状態も読んで画面へ返すので、待つ側と依存先の両方を確かめる
+      if (
+        !(await canAccessRepository(userId, target.repositoryFullName)) ||
+        !(await canAccessRepository(userId, input.dependency.repository))
+      ) {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
       const wait = await registerDependencyWait({ ...target, ...input, source: "manual" });
       return NextResponse.json({ wait }, { headers: { "Cache-Control": "no-store" } });
     }
@@ -59,6 +67,9 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
       }
+      if (!(await canAccessRepository(userId, target.repositoryFullName))) {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
       const wait = await registerDateWait({
         ...target,
         reason: "指定した日時まで確認待ちを外して待つ",
@@ -70,9 +81,18 @@ export async function POST(request: NextRequest) {
     if (!id || !["recheck", "resume", "cancel", "revise", "schedule", "resolve-date"].includes(action)) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
+    if (!(await canAccessDependencyWait(userId, id))) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
     if (action === "resolve-date") {
       const resolved = await resolveDateWaitNow(id);
       if (resolved === null) return NextResponse.json({ error: "not_found" }, { status: 404 });
+      if (resolved === "restore_failed") {
+        return NextResponse.json(
+          { error: "restore_failed", message: "確認待ちに戻せませんでした。待ちは残っているので、もう一度試してください" },
+          { status: 502 },
+        );
+      }
       if (resolved === "not_date_wait") {
         return NextResponse.json(
           { error: "not_date_wait", message: "この待ちは日付待ちではないため、今すぐ戻せません" },
@@ -141,6 +161,9 @@ export async function GET(request: NextRequest) {
   if (!target || !parsed) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
 
   try {
+    if (!(await canAccessRepository(userId, target.repositoryFullName))) {
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
     const token = await resolveInstallationToken(target.repositoryFullName);
     if (!token) return NextResponse.json({ candidate: null });
     const comments = await fetchCommentsForIssue(parsed.owner, parsed.repo, target.issueNumber, token);

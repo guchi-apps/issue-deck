@@ -118,6 +118,11 @@ agent_cli_path_contains() {
   [[ "$child" == "$parent" || "$child" == "$parent"/* ]]
 }
 
+# シンボリックリンクを解いたディレクトリの絶対パス。解けなければ渡されたまま返す。
+agent_cli_real_dir() {
+  (cd "$1" 2>/dev/null && pwd -P) || printf '%s' "$1"
+}
+
 # Codexへ`--add-dir`で渡す、**ワークスペースの外にある書き込み先**を1行ずつ出力する（#2529）。
 #
 # ## なぜ要るか
@@ -150,6 +155,8 @@ agent_cli_codex_writable_dirs() {
 
   command -v git >/dev/null 2>&1 || return 0
   [[ -n "$workspace" && -d "$workspace" ]] || return 0
+  # gitは実パスを返すので、比べる側も実パスにする（macOSの`/var`は`/private/var`への別名）。
+  workspace="$(agent_cli_real_dir "$workspace")"
 
   # gitリポジトリでなければどちらも空になる（`|| true`で`set -e`の下でも止めない）。
   common_dir="$(git -C "$workspace" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
@@ -205,7 +212,7 @@ agent_cli_codex_git_write_probe() {
   [[ "$(agent_cli_codex_sandbox_mode)" == "workspace-write" ]] || { printf 'unknown'; return 0; }
 
   git_dir="$(git -C "$workspace" rev-parse --absolute-git-dir 2>/dev/null || true)"
-  if [[ -z "$git_dir" ]] || agent_cli_path_contains "$workspace" "$git_dir"; then
+  if [[ -z "$git_dir" ]] || agent_cli_path_contains "$(agent_cli_real_dir "$workspace")" "$git_dir"; then
     printf 'unknown'
     return 0
   fi
