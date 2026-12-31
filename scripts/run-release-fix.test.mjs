@@ -96,7 +96,7 @@ done`;
 const fakeVitest = `#!/usr/bin/env bash
 for arg in "$@"; do [[ "$arg" == --outputFile=* ]] && out="\${arg#--outputFile=}"; done
 status=passed
-[[ "$(cat add.js)" == "$(cat expected.txt)" ]] || status=failed
+[[ ! -f expected.txt || "$(cat add.js)" == "$(cat expected.txt)" ]] || status=failed
 printf '{"testResults":[{"name":"%s/add.test.mjs","status":"%s","message":"","assertionResults":[{"status":"%s","fullName":"足し算","failureMessages":["expected a - b"]}]}]}' "$PWD" "$status" "$status" >"$out"
 [[ $status == passed ]]
 `;
@@ -188,6 +188,25 @@ ${result({ status: "fixed", summary: "直した" })}`;
     expect(last.releaseFix).toMatchObject({ outcome: "pushed", costUsd: 1.25, summary: "直した" });
   }, 30_000);
 
+  it("型チェックが通ってもテストを実行できなければ、要約に残す（#6727）", () => {
+    const { last } = run({
+      claude: `echo 'a + b' >add.js\n${result({ status: "fixed", summary: "直した" })}`,
+      prepare: ({ clone, commit }) => {
+        mkdirSync(path.join(clone, "node_modules", ".bin"), { recursive: true });
+        for (const [name, code] of [["tsc", 0], ["vitest", 1]]) {
+          writeFileSync(path.join(clone, "node_modules", ".bin", name), `#!/usr/bin/env bash\nexit ${code}\n`);
+          chmodSync(path.join(clone, "node_modules", ".bin", name), 0o755);
+        }
+        writeFileSync(path.join(clone, ".gitignore"), "node_modules\n");
+        const headSha = commit("tsconfig.json", "{}\n", "tsconfig");
+        git(clone, "push", "--quiet", "origin", "HEAD:release/3");
+        return { headSha };
+      },
+      stubs: { bwrap: fakeBwrap },
+    });
+    expect(last.releaseFix).toMatchObject({ outcome: "pushed", summary: "直した（テストは実行できていません）" });
+  }, 30_000);
+
   it.skipIf(!bwrapWorks)("テストを流す隔離環境には、環境変数もホームのファイルも渡らない（#6715）", () => {
     const home = mkdtempSync(path.join(os.tmpdir(), "release-fix-home-"));
     tempDirs.push(home);
@@ -256,6 +275,26 @@ ${result({ status: "fixed", summary: "直した" })}`;
     expect(git(origin, "rev-parse", "release-fix/3-1^1")).toBe(head);
     expect(git(origin, "show", "release-fix/3-1:add.js")).toBe("both");
   });
+
+  it("merge: 取り込んだ側に元からあるテストの失敗は、修正で増えたと数えない（#6727）", () => {
+    const { last } = run({
+      claude: `echo 'both' >add.js\n${result({ status: "fixed", summary: "両方を残した" })}`,
+      prepare: ({ clone, commit, init }) => {
+        withTest("unused")({ clone, commit: () => init });
+        // `.gitignore`は片側にしか載らないので、代役の`node_modules`はクローン側で除外する
+        writeFileSync(path.join(clone, ".git", "info", "exclude"), "node_modules\n");
+        writeFileSync(path.join(clone, "expected.txt"), "zzz\n");
+        const theirs = commit("add.js", "theirs\n", "theirs");
+        git(clone, "push", "--quiet", "origin", "HEAD:main");
+        git(clone, "checkout", "--quiet", "--detach", init);
+        const ours = commit("add.js", "ours\n", "ours");
+        git(clone, "push", "--quiet", "--force", "origin", "HEAD:release/3");
+        return { mode: "merge", commits: theirs, headSha: ours };
+      },
+      stubs: { bwrap: fakeBwrap },
+    });
+    expect(last.releaseFix).toMatchObject({ outcome: "pushed", costUsd: 1.25, summary: "両方を残した" });
+  }, 30_000);
 
   it("merge: 競合の印が残っていればpushしない", () => {
     const { origin, last } = run({ claude: result({ status: "fixed", summary: "解消したつもり" }), prepare: conflict });
