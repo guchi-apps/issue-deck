@@ -60,7 +60,8 @@ deepseek_review_issue_text() {
 
 deepseek_review_dispatch_env() {
   local name="$1" file="${ISSUE_DECK_DISPATCH_ENV:-$HOME/.config/issue-deck/dispatch.env}"
-  if [[ -n "${!name:-}" ]]; then
+  # 鍵はファイルを優先する（#6631）。差し替える前の値が環境変数に残ることがある
+  if [[ -n "${!name:-}" ]] && [[ "$name" != DISPATCH_SECRET || ! -f "$file" ]]; then
     printf '%s' "${!name}"
     return 0
   fi
