@@ -65,6 +65,7 @@ import {
   type ManualStepPhase,
   type ManualStepPrimaryAction,
 } from "@/lib/manual-step-phase";
+import { resolveIssueLaunchProgress } from "@/lib/issue-attention-state";
 import type {
   ManualStepPrerequisite,
   ManualStepPrerequisiteSummary,
@@ -194,7 +195,18 @@ export function ManualStepPanel({
   const job = dispatch
     ? findManualStepSessionJobForIssue(dispatch.jobs, sessionIssue.repositoryFullName, sessionIssue.number)
     : null;
-  const jobActive = job !== null && isActiveDispatchJobStatus(job.status);
+  // 起動の成功からセッションの報告が届くまでも「起動待ち」として扱う（#6659）
+  const launching = dispatch
+    ? resolveIssueLaunchProgress({
+        jobs: dispatch.jobs,
+        sessions: dispatch.sessions,
+        concurrency: dispatch.concurrency,
+        repositoryFullName: sessionIssue.repositoryFullName,
+        issueNumber: sessionIssue.number,
+        now: new Date(),
+      }) !== null
+    : false;
+  const jobActive = (job !== null && isActiveDispatchJobStatus(job.status)) || launching;
   const session = dispatch
     ? findSessionForIssue(dispatch.sessions, sessionIssue.repositoryFullName, sessionIssue.number)
     : null;
@@ -222,6 +234,8 @@ export function ManualStepPanel({
   });
   const userActions =
     reports.investigation && phase !== "done" && phase !== "closed" ? reports.investigation.user : [];
+  // 実行状況の読み込み前はセッションの有無が分からないので、状態も起動の操作も出さない（#6659）
+  const stateLoading = dispatch?.isLoaded === false && phase !== "done" && phase !== "closed";
 
   return (
     <section className={cn("@container flex flex-col gap-2", className)} aria-label="作業の状況">
@@ -237,6 +251,7 @@ export function ManualStepPanel({
             sessionWaitingInput={sessionWaitingInput}
             waitingTarget={waitingPermission ? `${waitingPermission.toolLabel}${waitingPermission.target ? `: ${waitingPermission.target}` : ""}` : null}
             blockingMessage={blocking?.message ?? null}
+            loading={stateLoading}
           >
             <WorkPurposeAndCriteria
               body={sessionIssue.body}
@@ -245,7 +260,7 @@ export function ManualStepPanel({
               idPrefix={`work-${sessionIssue.number}`}
             />
           </ManualStepPhaseCard>
-          {userActions.length > 0 && (
+          {!stateLoading && userActions.length > 0 && (
             <ManualStepUserActions
               actions={userActions}
               where={guide.where}
@@ -261,7 +276,7 @@ export function ManualStepPanel({
               />
             </ManualStepUserActions>
           )}
-          {userActions.length === 0 && primary !== "none" && !(primary === "start" && status === "dependency_wait") && (
+          {!stateLoading && userActions.length === 0 && primary !== "none" && !(primary === "start" && status === "dependency_wait") && (
             <ManualStepPrimary
               primary={primary}
               phase={phase}
@@ -284,7 +299,7 @@ export function ManualStepPanel({
       {supplements}
       {/* 調査前は起動の選択（エージェント・モデル）そのものが主操作なので上に出している。
           それ以外の状態では、セッションの様子と本文から読み取った手順を補足として畳む */}
-      {dispatch && (primary !== "start" || status === "dependency_wait") && (
+      {dispatch && !stateLoading && (primary !== "start" || status === "dependency_wait") && (
         <details className="group rounded-md border bg-background px-2.5">
           <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium">
             セッション・本文から読み取った手順
@@ -311,6 +326,7 @@ function ManualStepPhaseCard({
   sessionWaitingInput,
   waitingTarget,
   blockingMessage,
+  loading,
   children,
 }: {
   phase: ManualStepPhase;
@@ -325,8 +341,18 @@ function ManualStepPhaseCard({
   /** 許可を待っているツールと対象。分からなければ`null` */
   waitingTarget: string | null;
   blockingMessage: string | null;
+  /** 実行状況の読み込み前。状態を断定せず、確認中とだけ出す */
+  loading: boolean;
   children?: React.ReactNode;
 }) {
+  if (loading) {
+    return (
+      <section className="rounded-md border bg-background p-3" aria-label="作業の状況の確認中">
+        <p className="text-sm text-muted-foreground">実行状況を確認しています…</p>
+        {children && <div className="mt-3 border-t pt-3">{children}</div>}
+      </section>
+    );
+  }
   const view = WORK_STATUS_VIEW[status];
   const [title, description] = describePhase({
     phase,
