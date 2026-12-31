@@ -115,8 +115,8 @@ release_fix_verify() {
   [[ -s "$work/new.txt" ]] || return 0
 
   # たまたま落ちただけのテストを外すため、失敗したファイルをもう一度流して再現したものだけを残す
-  local files=()
-  mapfile -t files < <(sed -n 's/^test \(.*\) > .*$/\1/p' "$work/new.txt" | sort -u)
+  local files=() file
+  while IFS= read -r file; do files+=("$file"); done < <(sed -n 's/^test \(.*\) > .*$/\1/p' "$work/new.txt" | sort -u)
   if ((${#files[@]})) && release_fix_failures "$work/head" "$modules" "$work/again.txt" "${files[@]}"; then
     {
       grep '^type ' "$work/new.txt" || true
