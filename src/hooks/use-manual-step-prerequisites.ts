@@ -89,7 +89,7 @@ export function useManualStepPrerequisites(
     async function load() {
       try {
         const res = await fetch(
-          `/api/issues/pull-requests?owner=${owner}&repo=${repo}&numbers=${unresolvedKey}`,
+          `/api/issues/pull-requests?owner=${owner}&repo=${repo}&numbers=${unresolvedKey}&production=1`,
           { signal: controller.signal },
         );
         if (!res.ok) return;
