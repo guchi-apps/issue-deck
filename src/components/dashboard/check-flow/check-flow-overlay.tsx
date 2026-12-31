@@ -76,6 +76,7 @@ export function CheckFlowOverlay({
       role="dialog"
       aria-modal="true"
       aria-label="確認待ち"
+      data-check-flow=""
       className="fixed inset-0 z-[45] flex flex-col bg-background md:hidden"
     >
       <header className="flex items-center gap-2 border-b px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">

@@ -94,7 +94,7 @@ const CHECK_USER_REASON_PRIORITY: readonly CheckUserReason[] = [
 export const CHECK_USER_REASON_TEXT: Record<CheckUserReason, string> = {
   plan: "計画の承認",
   input: "質問への回答",
-  merge: "PRのマージ",
+  merge: "マージ待ち",
   blocked: "続け方の指示",
   answered: "回答の確認",
 };

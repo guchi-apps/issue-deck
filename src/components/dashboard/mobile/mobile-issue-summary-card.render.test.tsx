@@ -95,7 +95,7 @@ describe("MobileIssueSummaryCard（#1646）", () => {
       labels: [label("00.check-user"), label("01.check-merge")],
     });
 
-    expect(screen.getByText("確認待ち（PRのマージ）")).toBeTruthy();
+    expect(screen.getByText("マージ待ち")).toBeTruthy();
     expect(screen.queryByText("developへマージ")).toBeNull();
   });
 
@@ -129,7 +129,7 @@ describe("MobileIssueSummaryCard（#1646）", () => {
   });
 
   /**
-   * #2057。確認待ちのバッジ（「確認待ち・PRのマージ」）が同じことを日本語で言っているため、
+   * #2057。確認待ちのバッジ（「マージ待ち」）が同じことを日本語で言っているため、
    * 上限3件の枠を`00.`/`01.`で2件使うと分類ラベルが「+N」の裏へ落ちていた。
    */
   it("確認待ちのときはラベル欄から00.check-user・01.check-*を外す（#2057）", () => {
@@ -143,7 +143,7 @@ describe("MobileIssueSummaryCard（#1646）", () => {
       ],
     });
 
-    expect(screen.getByText("確認待ち（PRのマージ）")).toBeTruthy();
+    expect(screen.getByText("マージ待ち")).toBeTruthy();
     expect(screen.queryByText("00.check-user")).toBeNull();
     expect(screen.queryByText("01.check-merge")).toBeNull();
     expect(screen.getByText("60.chore")).toBeTruthy();

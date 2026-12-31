@@ -84,6 +84,8 @@ type MobileIssueListScreenProps = {
   onChangeView: (view: NavViewId) => void;
   onChangeFilters: (filters: MobileIssueLocalFilters) => void;
   onSelectIssue: (issue: Issue) => void;
+  /** 確認待ちの主ボタン。行の選択と違い、全画面を直接開く（#6734） */
+  onOpenTodo?: (issue: Issue) => void;
   /**
    * 特定のビューでだけ一覧の先頭に固定表示する要素と、その件数（#1713）。
    * 「ユーザーの確認待ち」でユーザーのマージを待っているPull Requestを出すのに使う。
@@ -180,6 +182,7 @@ export function MobileIssueListScreen({
   onChangeView,
   onChangeFilters,
   onSelectIssue,
+  onOpenTodo,
   pinned,
   snoozes,
   onSnooze,
@@ -368,6 +371,7 @@ export function MobileIssueListScreen({
         issues={issues}
         selectedIssueId={selectedIssueId}
         onSelectIssue={onSelectIssue}
+        onOpenTodo={onOpenTodo}
         showSearch={false}
         showHeader={false}
         className="flex-1"

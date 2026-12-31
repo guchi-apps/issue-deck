@@ -163,7 +163,7 @@ describe("公開済み・残作業（#6257）", () => {
     render(<WorkflowStatusSteps labels={[]} projectStatus="Develop" releaseLeftover="interim" />);
 
     expect(screen.getByTestId("phase-detail").textContent).toBe(
-      "本番反映済み：公開済み・残作業あり（途中PRのみ反映）",
+      "本番反映済み：公開後の確認（途中PRのみ反映）",
     );
   });
 });

@@ -43,7 +43,7 @@ describe("コマンドの実行許可待ちの表示", () => {
   it("理由の短い文言は、許可待ちのときだけ差し替える", () => {
     expect(checkUserReasonText("input", true)).toBe("コマンドの実行許可");
     expect(checkUserReasonText(null, true)).toBe("コマンドの実行許可");
-    expect(checkUserReasonText("merge", true)).toBe("PRのマージ");
+    expect(checkUserReasonText("merge", true)).toBe("マージ待ち");
     expect(checkUserReasonText("input")).toBe("質問への回答");
     expect(checkUserReasonText(null)).toBeNull();
   });

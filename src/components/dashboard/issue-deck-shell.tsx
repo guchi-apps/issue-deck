@@ -2544,6 +2544,12 @@ export function IssueDeckShell({
                     onDraftFixIssue={(pr) => openIssueDraftDialog(buildPullRequestFixIssueDraft(pr))}
                     // 積んだ履歴があれば巻き戻す。無ければPRの選択を解除して一覧へ戻す（#1396）。
                     onBack={() => goBackOrFallback(() => selectPullRequest(null))}
+                    onOpenCheckFlow={
+                      selectedPullRequest &&
+                      checkFlowKeys.includes(checkFlowKey("pr", selectedPullRequest.id))
+                        ? () => checkFlow.open(checkFlowKey("pr", selectedPullRequest.id))
+                        : undefined
+                    }
                   />
                 ) : (
                   <MobilePullRequestsScreen
@@ -2574,15 +2580,7 @@ export function IssueDeckShell({
                        空振りするうえ失敗も画面に出ない（`use-pull-requests.ts`） */
                     onRefresh={openPullRequests.refreshFromPull}
                     onBack={goBack}
-                    onSelectPullRequest={(pullRequest) => {
-                      // ユーザーのマージを待っているPRは全画面の確認待ちで開く（#6677）。詳細へは
-                      // 移らず重ねるだけにして、「閉じる」で一覧へ戻す（#6759）
-                      if (yourTurn.mergePullRequestIds.includes(pullRequest.id)) {
-                        checkFlow.open(checkFlowKey("pr", pullRequest.id));
-                      } else {
-                        selectPullRequest(pullRequest.id);
-                      }
-                    }}
+                    onSelectPullRequest={(pullRequest) => selectPullRequest(pullRequest.id)}
                     onMerged={handlePullRequestMerged}
                   />
                 ))}
@@ -2621,15 +2619,10 @@ export function IssueDeckShell({
                   checkUserRunningIssueIds={checkUserRunningIssueIds}
                   onChangeView={(view) => updateListFilters({ view })}
                   onChangeFilters={(filters) => updateListFilters(filters)}
-                  onSelectIssue={(issue: Issue) => {
-                    // 確認待ちの一覧からは全画面で直接開く（#6677）。詳細へは移らず重ねるだけに
-                    // して、「閉じる」で一覧へ戻す（#6759）
-                    if (mobileScreen.view === "check-user") {
-                      checkFlow.open(checkFlowKey("issue", issue.id));
-                    } else {
-                      selectIssue(issue);
-                    }
-                  }}
+                  onSelectIssue={selectIssue}
+                  // 確認待ちのカードの主ボタンは全画面を直接開く（#6677・#6734）。詳細へは移らず
+                  // 重ねるだけにして、「閉じる」で一覧へ戻す（#6759）
+                  onOpenTodo={(issue: Issue) => checkFlow.open(checkFlowKey("issue", issue.id))}
                   onStartCheckFlow={() => checkFlow.open(CHECK_FLOW_START)}
                   checkFlowCount={checkFlowKeys.length}
                   /* タブから直接開いたとき以外は戻る導線を出す（#525・#1951） */

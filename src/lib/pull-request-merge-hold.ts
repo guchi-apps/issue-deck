@@ -37,7 +37,7 @@ export type MergeHold = {
 const CHECK_USER_REASON_LABEL = {
   plan: "計画の承認待ち",
   input: "質問への回答待ち",
-  merge: "マージ前の確認待ち",
+  merge: "マージ待ち",
   blocked: "作業が止まっています",
   answered: "回答済みの確認待ち",
 } as const;
