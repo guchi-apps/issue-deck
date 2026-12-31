@@ -1016,6 +1016,8 @@ describe("BranchFlowView", () => {
       openRepository();
       expect(screen.getByText("ブランチもPRも見つからないIssue")).toBeTruthy();
       expect(screen.getByText(/Issue #1450/)).toBeTruthy();
+      // 畳んだ行にも件数を出す（#6688）
+      expect(screen.getByLabelText("ブランチもPRも見つからないIssue 1件")).toBeTruthy();
     });
 
     it("同じIssueでもブランチが違えばレーンを分けて出す", () => {

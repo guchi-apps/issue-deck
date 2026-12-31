@@ -13,7 +13,7 @@ import { isLabelClearedOnClose } from "@/lib/github/issue-close";
 import { clearLabelsOnIssueClose } from "@/lib/github/issue-close-cleanup";
 import { dbIssueToDisplayIssue } from "@/lib/github/issue-mapper";
 import type { GithubApiIssue } from "@/lib/github/issues-api";
-import { fetchIssuesForRepo } from "@/lib/github/issues-api";
+import { fetchIssue, fetchIssuesForRepo } from "@/lib/github/issues-api";
 import { runExclusive } from "@/lib/keyed-mutex";
 import { isUniqueConstraintError } from "@/lib/prisma-error";
 import { getParentRunChildMarksByIssue, toParentRunChildMark } from "@/lib/parent-run/child-state-query";
@@ -309,6 +309,50 @@ async function syncIssueLabels(
   ]);
 }
 
+/**
+ * GitHubから無くなったIssue（削除・別リポジトリへの移動）の行を消す。
+ *
+ * **一覧に無いだけでは消さない。** 行を消すとDBにしか無い進捗（`projectStatus`）が失われるので、
+ * 1件ずつ取り直し、無いと確かめられた行だけを消す（#6688）。ページ取得の途中でIssueが
+ * 削除されると、後ろの項目が前へ詰まって読み飛ばされることがある。取り直しに失敗した行は
+ * 残し、次の再同期で確かめ直す。
+ *
+ * **同期を始める前からあった行だけを対象にする**（#6670）。取得している間に起票され、Webhookや
+ * 進捗報告が取り込んだ行は一覧に載っていない。
+ */
+async function deleteMissingIssueRows(
+  repository: RepoForSync,
+  rawIssues: GithubApiIssue[],
+  startedAt: Date,
+  token: string,
+): Promise<void> {
+  const candidates = await db.issue.findMany({
+    where: {
+      repositoryId: repository.id,
+      githubIssueId: { notIn: rawIssues.map((raw) => BigInt(raw.id)) },
+      createdAt: { lt: startedAt },
+    },
+    select: { id: true, number: true, githubIssueId: true },
+  });
+
+  const goneIds: string[] = [];
+  for (const row of candidates) {
+    try {
+      const current = await fetchIssue(repository.ownerLogin, repository.name, row.number, token);
+      // 移動済みの番号は移動先（別のGitHub ID）が返る
+      if (!current || BigInt(current.id) !== row.githubIssueId) goneIds.push(row.id);
+    } catch (error) {
+      console.warn(
+        `[sync-issues] 一覧に無いIssueを確認できないため残します（${repository.ownerLogin}/${repository.name}#${row.number}）:`,
+        error,
+      );
+    }
+  }
+  if (goneIds.length > 0) {
+    await db.issue.deleteMany({ where: { id: { in: goneIds } } });
+  }
+}
+
 /** 取り込んだIssueの件数を返す。 */
 export async function syncRepositoryIssues(repository: RepoForSync): Promise<number> {
   const startedAt = new Date();
@@ -319,16 +363,7 @@ export async function syncRepositoryIssues(repository: RepoForSync): Promise<num
     await upsertIssueRow(repository.id, raw);
   }
 
-  // **同期を始める前からあった行だけを消す**（#6670）。取得している間に起票され、Webhookや
-  // 進捗報告が取り込んだ行は`rawIssues`に載っていない。消すと次の取り込みで行は戻るが、
-  // 進捗（`projectStatus`）の控えはDBにしか無いので失われる。
-  await db.issue.deleteMany({
-    where: {
-      repositoryId: repository.id,
-      githubIssueId: { notIn: rawIssues.map((raw) => BigInt(raw.id)) },
-      createdAt: { lt: startedAt },
-    },
-  });
+  await deleteMissingIssueRows(repository, rawIssues, startedAt, token);
 
   return rawIssues.length;
 }

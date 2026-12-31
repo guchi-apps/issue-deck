@@ -51,13 +51,17 @@ export type GithubApiComment = {
   reactions?: { "+1"?: number };
 };
 
+/**
+ * リポジトリの全Issueを取る。**作成順の昇順で固定する**。更新順だと、取得中に更新されたIssueが
+ * 先頭へ動いて読み飛ばされる（#6688）。作成順なら更新では並びが変わらない。
+ */
 export async function fetchIssuesForRepo(
   owner: string,
   repo: string,
   token: string,
 ): Promise<GithubApiIssue[]> {
   const items = await fetchAllPages<GithubApiIssue>(
-    `${GITHUB_API}/repos/${owner}/${repo}/issues?state=all&per_page=100&sort=updated&direction=desc`,
+    `${GITHUB_API}/repos/${owner}/${repo}/issues?state=all&per_page=100&sort=created&direction=asc`,
     token,
   );
   return items.filter((item) => !item.pull_request);

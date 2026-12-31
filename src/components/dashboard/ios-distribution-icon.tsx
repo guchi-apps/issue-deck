@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 
 import { useIosTestflight } from "@/hooks/use-ios-testflight";
 import {
-  isIosDistributionFailed,
   isIosDistributionJudging,
   isIosDistributionPending,
   isIosDistributionRunning,
@@ -18,8 +17,8 @@ const PENDING_REFRESH_MS = 60_000;
 const JUDGING_REFRESH_MS = 10_000;
 
 /**
- * 畳んだ行のiOS配布の状態（#3759・#3799・#3806）。最新のマージ済みリリース（`prNumber`）が
- * TestFlightへ配布できていないか（`pending`）、配布のworkflowが走っているか（`running`）を返す。
+ * 畳んだ行のiOS配布の状態（#3759・#3799・#3806）。最新のマージ済みリリース（`prNumber`）の
+ * 配布のworkflowが走っているか（`running`）を返す。失敗は畳んだ行に出さない（#6671）。
  * 取得は行コンポーネントのここで1回だけ行う。
  * 取得は画面表示時に1回で、未配布の間だけ60秒おき（判定中は10秒おき）に取り直す。`enabled`がfalseなら取得しない。
  * `judging`は実行中のうち、まだiOS更新の要否を判定している段階（#5980）。
@@ -29,7 +28,7 @@ export function useIosDistributionState(
   repo: string,
   prNumber: number | null,
   enabled: boolean,
-): { pending: boolean; running: boolean; judging: boolean; failed: boolean } {
+): { running: boolean; judging: boolean } {
   // 未配布の間だけ長めの間隔で取り直す（束の「配布する」で配布が済んだら状態が追いつく）。
   // 裏のタブでは`useIosTestflight`が取りに行かない
   const [watching, setWatching] = useState(false);
@@ -56,7 +55,7 @@ export function useIosDistributionState(
     setWatching(pending);
     setJudgingKnown(judging);
   }, [pending, judging]);
-  return { pending, running: isIosDistributionRunning(state), judging, failed: isIosDistributionFailed(state) };
+  return { running: isIosDistributionRunning(state), judging };
 }
 
 /**
