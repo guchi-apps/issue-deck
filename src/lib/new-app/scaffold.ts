@@ -874,8 +874,8 @@ GitHub Actions実行では\`.shared-context/\`へcheckoutされ、ローカル�
 
 ## Issueの進捗
 
-**進捗はGitHub ProjectsのStatusで管理する。唯一の正はStatusで、進捗ラベルは存在しない。**
-Statusを進めるのはissue-deckだけで、各ワークフローは進捗報告API（\`POST /api/progress\`）へ
+**進捗はissue-deckのDBで管理する。進捗ラベルは存在しない。**
+進捗を進めるのはissue-deckだけで、各ワークフローは進捗報告API（\`POST /api/progress\`）へ
 報告する。\`gh issue edit\`で進捗を付け替えることはできない。
 
 \`Ready\` → \`Planning\`（\`21.plan-required\`のときだけ）→ \`Implementation\` →

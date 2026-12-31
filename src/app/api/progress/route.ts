@@ -13,9 +13,8 @@ import { actionsAuthStatusCode, authorizeActionsCall } from "@/lib/actions-auth"
  * 進捗報告API（#991 Phase 2）。
  *
  * **実行基盤に依存しない状態管理インターフェースの実体。** GitHub Actions・ミニPC上の
- * Claude Code・VS Code・Claudeアプリのどこから実装しても、ここへ報告すればカンバンが追従する。
- * Projects v2への書き込み権限を持つのはissue-deckのGitHub Appだけで、呼び出し側には配らない
- * （設計は docs/progress-status-architecture.md）。
+ * Claude Code・VS Code・Claudeアプリのどこから実装しても、ここへ報告すれば画面が追従する。
+ * 進捗の正はissue-deckのDB（設計は docs/progress-status-architecture.md）。
  *
  * 認証はログインセッションではなく共有シークレット（`PROGRESS_REPORT_SECRET`）。
  * 呼び出し側は無人実行でセッションを持てないため。
@@ -25,7 +24,7 @@ import { actionsAuthStatusCode, authorizeActionsCall } from "@/lib/actions-auth"
  * ラベルを廃止するPhase 5でも呼び出し側を書き換えずに済ませるため。
  *
  * **呼び出し側はこのAPIの失敗でワークフローを止めない。** issue-deckが単一障害点になるのを
- * 避けるための取り決めで、ズレは再同期（`POST /api/sync/issues`）で是正できるようにしてある。
+ * 避けるための取り決めで、取りこぼしは進捗の巡回（`POST /api/issues/progress-sweep`）が回収する。
  */
 export function POST(request: NextRequest) {
   return withGithubApiFeature("progress_report", () => handlePOST(request));
@@ -56,7 +55,7 @@ async function handlePOST(request: NextRequest) {
 
   const result = await reportProgressStatus({ repositoryFullName, issueNumber, status });
 
-  // 反映されなかったケース（Project未導入・Projectに未登録・既に同じStatus）も、
+  // 反映されなかったケース（未接続のリポジトリ・Issueが無い・既に同じ進捗）も、
   // 呼び出し側にとっては「エラーではない」ため200で返し、理由だけを伝える
   return NextResponse.json({ ok: true, ...result }, { headers: { "Cache-Control": "no-store" } });
 }
@@ -72,7 +71,7 @@ async function handlePOST(request: NextRequest) {
  * - `?repository=owner/name&status=develop,release` → `{ issues: [12, 34] }`
  *   その進捗にあるopenなIssueの番号。develop→mainのリリース関連ジョブが、
  *   以前`gh issue list --label`で探していた部分に使う（取り残しの回収は#2294で
- *   issue-deck側の巡回へ移り、`query-progress.ts`を直接呼ぶ）
+ *   issue-deck側の巡回へ移った）
  *
  * **答えられない場合も200で理由を返す。** 呼び出し側はこのAPIの失敗でワークフローを
  * 止めない取り決め（docs/progress-status-architecture.md）で、`available: false`は

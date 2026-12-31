@@ -1,12 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const findFirst = vi.fn();
+const findUnique = vi.fn();
 const updateMany = vi.fn();
-const getInstallationToken = vi.fn();
-const fetchProjectStatusField = vi.fn();
-const findIssueProjectState = vi.fn();
-const addProjectItem = vi.fn();
-const updateProjectItemStatus = vi.fn();
+const importIssueByNumber = vi.fn();
+const dispatchKnowledgePromotion = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -16,6 +14,9 @@ vi.mock("@/lib/db", () => ({
       },
     },
     issue: {
+      get findUnique() {
+        return findUnique;
+      },
       get updateMany() {
         return updateMany;
       },
@@ -23,280 +24,157 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-vi.mock("@/lib/github/app-auth", () => ({
-  get getInstallationToken() {
-    return getInstallationToken;
-  },
-}));
-
-vi.mock("@/lib/github/projects-api", () => ({
-  get fetchProjectStatusField() {
-    return fetchProjectStatusField;
-  },
-  get findIssueProjectState() {
-    return findIssueProjectState;
-  },
-  get addProjectItem() {
-    return addProjectItem;
-  },
-  get updateProjectItemStatus() {
-    return updateProjectItemStatus;
+vi.mock("@/lib/github/issue-import", () => ({
+  get importIssueByNumber() {
+    return importIssueByNumber;
   },
 }));
 
 vi.mock("@/lib/github/knowledge-promotion-dispatch", () => ({
-  dispatchKnowledgePromotion: vi.fn(),
-  isPromotionTriggerStatus: () => false,
+  get dispatchKnowledgePromotion() {
+    return dispatchKnowledgePromotion;
+  },
+  isPromotionTriggerStatus: (status: string) => status === "develop",
 }));
 
-import { clearProjectStatusFieldCache, reportProgressStatus } from "@/lib/github/report-progress";
-import {
-  CLOSE_TERMINAL_SOURCE_STATUSES,
-  type ProgressStatusKey,
-} from "@/lib/issue-progress";
+import { reportProgressStatus } from "@/lib/github/report-progress";
+import { CLOSE_TERMINAL_SOURCE_STATUSES, type ProgressStatusKey } from "@/lib/issue-progress";
 
 const REPOSITORY = {
   id: "repo-1",
   ownerLogin: "guchi-apps",
   name: "issue-deck",
+  fullName: "guchi-apps/issue-deck",
   installation: { installationId: 42 },
 };
 
-const STATUS_FIELD = {
-  projectId: "PVT_1",
-  fieldId: "PVTSSF_1",
-  optionIdByName: new Map([
-    ["Implementation", "opt-impl"],
-    ["Develop", "opt-develop"],
-    ["Done", "opt-done"],
-    ["Closed", "opt-closed"],
-  ]),
-};
-
-/** 盤面に載っている状態 */
-function onBoard(status: string | null, itemId = "item-1", issueOpen = true) {
-  return {
-    issueNodeId: "I_issue1",
-    issueOpen,
-    item: { itemId, repositoryDatabaseId: 100, issueNumber: 1007, issueOpen, status },
-  };
+function row(projectStatus: string | null, state: "OPEN" | "CLOSED" = "OPEN") {
+  return { id: "issue-1", state, projectStatus };
 }
 
-/** Issueは存在するが盤面には無い状態 */
-const NOT_ON_BOARD = { issueNodeId: "I_issue1", issueOpen: true, item: null };
-
-function report(
-  issueNumber = 1007,
-  status: "implementation" | "release" | "develop" | "done" | "closed" = "implementation",
-  onlyFrom?: readonly ProgressStatusKey[],
-) {
+function report(status: ProgressStatusKey = "implementation", onlyFrom?: readonly ProgressStatusKey[]) {
   return reportProgressStatus({
     repositoryFullName: "guchi-apps/issue-deck",
-    issueNumber,
+    issueNumber: 1007,
     status,
     onlyFrom,
   });
 }
 
+beforeEach(() => {
+  findFirst.mockReset().mockResolvedValue(REPOSITORY);
+  findUnique.mockReset();
+  updateMany.mockReset().mockResolvedValue({ count: 1 });
+  importIssueByNumber.mockReset().mockResolvedValue(BigInt(1));
+  dispatchKnowledgePromotion.mockReset().mockResolvedValue(undefined);
+});
+
 describe("reportProgressStatus", () => {
-  beforeEach(() => {
-    clearProjectStatusFieldCache();
-    process.env.PROJECT_V2_OWNER = "guchi-apps";
-    process.env.PROJECT_V2_NUMBER = "1";
+  it("判定に使った値を条件に含めて進捗を書き換える", async () => {
+    findUnique.mockResolvedValue(row("Ready"));
 
-    findFirst.mockReset().mockResolvedValue(REPOSITORY);
-    updateMany.mockReset().mockResolvedValue({ count: 1 });
-    getInstallationToken.mockReset().mockResolvedValue("token");
-    fetchProjectStatusField.mockReset().mockResolvedValue(STATUS_FIELD);
-    findIssueProjectState.mockReset();
-    addProjectItem.mockReset();
-    updateProjectItemStatus.mockReset().mockResolvedValue(undefined);
-  });
-
-  afterEach(() => {
-    delete process.env.PROJECT_V2_OWNER;
-    delete process.env.PROJECT_V2_NUMBER;
-  });
-
-  it("ProjectのStatusを更新し、DBのキャッシュも同時に書き換える", async () => {
-    findIssueProjectState.mockResolvedValue(onBoard("Ready"));
-
-    const result = await report();
-
-    expect(result).toEqual({ applied: true, from: "Ready", to: "Implementation" });
-    expect(updateProjectItemStatus).toHaveBeenCalledWith(
-      { projectId: "PVT_1", itemId: "item-1", fieldId: "PVTSSF_1", optionId: "opt-impl" },
-      "token",
-    );
+    await expect(report()).resolves.toEqual({ applied: true, from: "Ready", to: "Implementation" });
     expect(updateMany).toHaveBeenCalledWith({
-      where: { repositoryId: "repo-1", number: 1007 },
-      data: { projectStatus: "Implementation", projectItemId: "item-1" },
+      where: { id: "issue-1", state: "OPEN", projectStatus: "Ready" },
+      data: { projectStatus: "Implementation" },
     });
-    expect(addProjectItem).not.toHaveBeenCalled();
+    expect(importIssueByNumber).not.toHaveBeenCalled();
   });
 
-  it("盤面に無いIssueは自分で載せてからStatusを書く（Auto-addに頼らない）", async () => {
-    findIssueProjectState.mockResolvedValue(NOT_ON_BOARD);
-    addProjectItem.mockResolvedValue({
-      itemId: "item-new",
-      repositoryDatabaseId: 100,
-      issueNumber: 1007,
-      status: null,
-    });
+  it("進捗が未設定のIssueにも書ける", async () => {
+    findUnique.mockResolvedValue(row(null));
 
-    const result = await report();
-
-    expect(addProjectItem).toHaveBeenCalledWith("PVT_1", "I_issue1", "token");
-    expect(result).toEqual({ applied: true, from: null, to: "Implementation" });
-    expect(updateProjectItemStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ itemId: "item-new", optionId: "opt-impl" }),
-      "token",
-    );
+    await expect(report()).resolves.toEqual({ applied: true, from: null, to: "Implementation" });
   });
 
-  it("環境変数が未設定ならGitHubへ一切問い合わせずproject_disabledを返す", async () => {
-    delete process.env.PROJECT_V2_OWNER;
-
-    const result = await report();
-
-    expect(result).toEqual({ applied: false, reason: "project_disabled" });
-    expect(findFirst).not.toHaveBeenCalled();
-    expect(getInstallationToken).not.toHaveBeenCalled();
-  });
-
-  it("issue-deckが接続していないリポジトリならunknown_repositoryを返す", async () => {
+  it("接続していないリポジトリならunknown_repositoryを返す", async () => {
     findFirst.mockResolvedValue(null);
 
-    const result = await reportProgressStatus({
-      repositoryFullName: "other/repo",
-      issueNumber: 1,
-      status: "implementation",
-    });
-
-    expect(result).toEqual({ applied: false, reason: "unknown_repository" });
-    expect(updateProjectItemStatus).not.toHaveBeenCalled();
+    await expect(report()).resolves.toEqual({ applied: false, reason: "unknown_repository" });
+    expect(findUnique).not.toHaveBeenCalled();
   });
 
-  it("GitHub上にIssueが無ければ何もしない", async () => {
-    findIssueProjectState.mockResolvedValue(null);
+  it("行が無ければGitHubから取り込んでから書く（起票直後の報告を落とさない）", async () => {
+    findUnique.mockResolvedValueOnce(null).mockResolvedValue(row(null));
 
-    const result = await report();
+    await expect(report()).resolves.toMatchObject({ applied: true });
+    expect(importIssueByNumber).toHaveBeenCalledWith(REPOSITORY, 1007);
+  });
 
-    expect(result).toEqual({ applied: false, reason: "not_in_project" });
-    expect(addProjectItem).not.toHaveBeenCalled();
-    expect(updateProjectItemStatus).not.toHaveBeenCalled();
+  it("取り込めない番号（削除・移動済み・PR）には書かない", async () => {
+    findUnique.mockResolvedValue(null);
+    importIssueByNumber.mockResolvedValue(null);
+
+    await expect(report()).resolves.toEqual({ applied: false, reason: "not_in_project" });
     expect(updateMany).not.toHaveBeenCalled();
   });
 
-  it("Projectへの追加に失敗したら何も書かない", async () => {
-    findIssueProjectState.mockResolvedValue(NOT_ON_BOARD);
-    addProjectItem.mockResolvedValue(null);
+  it("既に同じ進捗なら書き込まない", async () => {
+    findUnique.mockResolvedValue(row("Implementation"));
 
-    const result = await report();
-
-    expect(result).toEqual({ applied: false, reason: "not_in_project" });
-    expect(updateProjectItemStatus).not.toHaveBeenCalled();
-    expect(updateMany).not.toHaveBeenCalled();
-  });
-
-  it("既に同じStatusならProjectへ書かず、DBのキャッシュだけ揃える", async () => {
-    findIssueProjectState.mockResolvedValue(onBoard("Implementation"));
-
-    const result = await report();
-
-    expect(result).toEqual({ applied: false, reason: "unchanged" });
-    expect(updateProjectItemStatus).not.toHaveBeenCalled();
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { repositoryId: "repo-1", number: 1007 },
-      data: { projectStatus: "Implementation", projectItemId: "item-1" },
-    });
-  });
-
-  it("Project側に対応する選択肢が無ければ何も書かずunknown_statusを返す", async () => {
-    findIssueProjectState.mockResolvedValue(onBoard("Ready"));
-
-    // PROGRESS_STATUSESには存在するがProject側に選択肢が無いケース（Release）
-    const result = await report(1007, "release");
-
-    expect(result).toEqual({ applied: false, reason: "unknown_status" });
-    // 選択肢が無いと分かった時点で止め、盤面へ載せる操作もしない
-    expect(findIssueProjectState).not.toHaveBeenCalled();
-    expect(addProjectItem).not.toHaveBeenCalled();
+    await expect(report()).resolves.toEqual({ applied: false, reason: "unchanged" });
     expect(updateMany).not.toHaveBeenCalled();
   });
 
   it("closedなIssueを`Done`より手前へ戻す報告は書き込まない（#1348）", async () => {
-    // `Done`でcloseされた後に、同じブランチからdevelopへPRがマージされた場合に起きる
-    findIssueProjectState.mockResolvedValue(onBoard("Done", "item-1", false));
+    findUnique.mockResolvedValue(row("Done", "CLOSED"));
 
-    const result = await report(1007, "develop");
-
-    expect(result).toEqual({ applied: false, reason: "issue_closed" });
-    expect(updateProjectItemStatus).not.toHaveBeenCalled();
+    await expect(report("develop")).resolves.toEqual({ applied: false, reason: "issue_closed" });
     expect(updateMany).not.toHaveBeenCalled();
   });
 
   it("closedなIssueでも`done`の報告は書き込む（closeが先に走るため）", async () => {
-    findIssueProjectState.mockResolvedValue(onBoard("Release", "item-1", false));
+    findUnique.mockResolvedValue(row("Release", "CLOSED"));
 
-    const result = await report(1007, "done");
-
-    expect(result).toEqual({ applied: true, from: "Release", to: "Done" });
-    expect(updateProjectItemStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ optionId: "opt-done" }),
-      "token",
-    );
+    await expect(report("done")).resolves.toEqual({ applied: true, from: "Release", to: "Done" });
   });
 
   it("closedなIssueでも`closed`（対応終了）の報告は書き込む（#1856）", async () => {
-    findIssueProjectState.mockResolvedValue(onBoard("Implementation", "item-1", false));
+    findUnique.mockResolvedValue(row("Implementation", "CLOSED"));
 
-    const result = await report(1007, "closed", CLOSE_TERMINAL_SOURCE_STATUSES);
-
-    expect(result).toEqual({ applied: true, from: "Implementation", to: "Closed" });
-    expect(updateProjectItemStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ optionId: "opt-closed" }),
-      "token",
-    );
+    await expect(report("closed", CLOSE_TERMINAL_SOURCE_STATUSES)).resolves.toEqual({
+      applied: true,
+      from: "Implementation",
+      to: "Closed",
+    });
   });
 
-  it("onlyFromに一致しないStatusには書き込まない（#1856）", async () => {
-    // developまで入って本番へ出ていないIssueをcloseしても、終端へは送らない
-    findIssueProjectState.mockResolvedValue(onBoard("Develop", "item-1", false));
+  it.each(["Develop", "Done", null])(
+    "onlyFromに一致しない進捗（%s）には書き込まない（#1856）",
+    async (status) => {
+      findUnique.mockResolvedValue(row(status, "CLOSED"));
 
-    const result = await report(1007, "closed", CLOSE_TERMINAL_SOURCE_STATUSES);
+      await expect(report("closed", CLOSE_TERMINAL_SOURCE_STATUSES)).resolves.toEqual({
+        applied: false,
+        reason: "status_mismatch",
+      });
+      expect(updateMany).not.toHaveBeenCalled();
+    },
+  );
 
-    expect(result).toEqual({ applied: false, reason: "status_mismatch" });
-    expect(updateProjectItemStatus).not.toHaveBeenCalled();
-    expect(updateMany).not.toHaveBeenCalled();
+  it("onlyFrom指定時、行が無いIssueは取り込まずに終わる", async () => {
+    findUnique.mockResolvedValue(null);
+
+    await expect(report("closed", CLOSE_TERMINAL_SOURCE_STATUSES)).resolves.toEqual({
+      applied: false,
+      reason: "status_mismatch",
+    });
+    expect(importIssueByNumber).not.toHaveBeenCalled();
   });
 
-  it("`Done`まで進んだIssueを閉じ直しても巻き戻らない（#1856）", async () => {
-    findIssueProjectState.mockResolvedValue(onBoard("Done", "item-1", false));
+  it("書く直前にcloseされたら、読み直して差し戻しを拒む", async () => {
+    findUnique.mockResolvedValueOnce(row("Develop PR")).mockResolvedValue(row("Develop PR", "CLOSED"));
+    updateMany.mockResolvedValueOnce({ count: 0 });
 
-    const result = await report(1007, "closed", CLOSE_TERMINAL_SOURCE_STATUSES);
-
-    expect(result).toEqual({ applied: false, reason: "status_mismatch" });
-    expect(updateProjectItemStatus).not.toHaveBeenCalled();
+    await expect(report("develop")).resolves.toEqual({ applied: false, reason: "issue_closed" });
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(dispatchKnowledgePromotion).not.toHaveBeenCalled();
   });
 
-  it("onlyFrom指定時、盤面に無いIssueは載せずに終わる（#1856）", async () => {
-    // 載せてしまうと、closeされただけのIssueで盤面が埋まる
-    findIssueProjectState.mockResolvedValue({ ...NOT_ON_BOARD, issueOpen: false });
+  it("競合し続けたら成功扱いにせず投げる（呼び出し側の再試行に任せる）", async () => {
+    findUnique.mockResolvedValue(row("Ready"));
+    updateMany.mockResolvedValue({ count: 0 });
 
-    const result = await report(1007, "closed", CLOSE_TERMINAL_SOURCE_STATUSES);
-
-    expect(result).toEqual({ applied: false, reason: "status_mismatch" });
-    expect(addProjectItem).not.toHaveBeenCalled();
-    expect(updateProjectItemStatus).not.toHaveBeenCalled();
-  });
-
-  it("Statusフィールドの取得は繰り返しの報告でキャッシュされる", async () => {
-    findIssueProjectState.mockResolvedValue(onBoard("Ready"));
-
-    await report(1007);
-    await report(1008);
-
-    expect(fetchProjectStatusField).toHaveBeenCalledTimes(1);
+    await expect(report()).rejects.toThrow("競合");
   });
 });

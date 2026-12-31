@@ -12,7 +12,7 @@ import {
 import type { ReleaseLeftover } from "@/types/issue";
 
 /**
- * Issueの進捗状態。**GitHub Projects v2のStatusが唯一の正**で、このキーへ正規化する。
+ * Issueの進捗状態。**DBの`Issue.projectStatus`が唯一の正**（#6670）で、このキーへ正規化する。
  * 画面・判定ロジックはStatus名を直接見ず、必ずここを通す。
  *
  * これが #991 の「実行環境に依存しない状態管理インターフェース」の実体である。
@@ -36,7 +36,10 @@ export type ProgressStatusKey =
 
 export type ProgressStatusDef = {
   key: ProgressStatusKey;
-  /** GitHub Projects v2 の Status フィールドの選択肢名 */
+  /**
+   * DBの`Issue.projectStatus`に入る名前。GitHub Projects v2のStatusで管理していた頃の選択肢名を
+   * そのまま使い続けている（#6670）
+   */
   projectStatus: string;
   /** 画面表示用の短い日本語ラベル */
   label: string;
@@ -181,19 +184,15 @@ export function parseProgressStatusKey(value: unknown): ProgressStatusKey | null
   return PROGRESS_STATUSES.find((status) => status.key === value)?.key ?? null;
 }
 
-/** Project StatusフィールドのStatus名から状態を引く。未知の名前ならnull */
+/** `Issue.projectStatus`の名前から状態を引く。未知の名前ならnull */
 export function matchProjectStatus(projectStatus: string): ProgressStatusKey | null {
   return PROGRESS_STATUSES.find((status) => status.projectStatus === projectStatus)?.key ?? null;
 }
 
 /**
- * Issueの進捗状態を解決する。**Project Statusが唯一の判断材料**で、
- * Statusが無いIssue（Projectへ未登録・Projectから外された）は`ready`（未着手）とみなす。
- *
- * Statusに未知の名前が入っていた場合（Project側で選択肢を増やした等）も`ready`になる。
- * Phase 4までは進捗ラベルへフォールバックしていたが、Phase 5（#1010）でラベルを廃止した
- * ため復元元が無い。**Projectへ載っていないリポジトリのIssueは一律「未着手」に見える。**
- * 盤面へ補完登録するのは、ホストが実行できるリポジトリ（`addMissingProjectItems`）。
+ * Issueの進捗状態を解決する。**`projectStatus`が唯一の判断材料**で、
+ * 未設定のIssueと、未知の名前が入っていたIssueは`ready`（未着手）とみなす。
+ * 再同期が「未着手」を補うのは、ホストが実行できるリポジトリだけ（`fillMissingProgress`）。
  */
 export function resolveProgressStatus(issue: ProgressSource): ProgressStatusKey {
   if (!issue.projectStatus) return "ready";

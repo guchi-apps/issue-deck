@@ -29,17 +29,14 @@ type IssueProgressSelectProps = {
 };
 
 /**
- * 人が進捗（GitHub Projects v2のStatus）を直接動かすセレクト（#1350・#1920）。
+ * 人が進捗（`Issue.projectStatus`）を直接動かすセレクト（#1350・#1920）。
  *
  * **PCの右パネル（`issue-properties-panel.tsx`）とスマホのプロパティ折りたたみ
  * （`mobile/mobile-issue-properties-section.tsx`）が同じものを使う。** 見出し・注記・失敗時の
  * 戻し方まで含めてここに閉じており、**片方の画面にだけ挙動を足さない**——足すと「選ぶと何が
  * 起きるのか」の答えが端末によって変わる。
  *
- * **変更しても実行は起動しない。** 書き込み経路がissue-deckのGitHub App自身なので、
- * GitHub Projectsのカンバンでカードをドラッグした場合と違い、`projects_v2_item` Webhook起点の
- * `@claude`コメント投稿（`lib/github/project-status-dispatch.ts`）は走らない。起動の入口は
- * 「実装を開始」ボタンのままにする（プルダウンの選択だけで無人実行が始まると誤操作の影響が
+ * **変更しても実行は起動しない。** 起動の入口は「実装を開始」ボタンのままにする（プルダウンの選択だけで無人実行が始まると誤操作の影響が
  * 大きいため）。
  */
 export function IssueProgressSelect({ issue, onIssueUpdated }: IssueProgressSelectProps) {
@@ -48,9 +45,9 @@ export function IssueProgressSelect({ issue, onIssueUpdated }: IssueProgressSele
   const [pendingProgress, setPendingProgress] = useState<ProgressStatusKey | null>(null);
   const [progressError, setProgressError] = useState<string | null>(null);
 
-  // Projectへ未登録（`projectStatus`がnull）は「未着手」と偽らずplaceholderの「未設定」を出す。
-  // 一覧・ステップ表示が未登録を「未着手」として扱う（resolveProgressStatus）のとは意図的に別で、
-  // ここは変更のための入力欄なので、盤面に載っていないことが見えている必要がある
+  // 進捗が未設定（`projectStatus`がnull）は「未着手」と偽らずplaceholderの「未設定」を出す。
+  // 一覧・ステップ表示が未設定を「未着手」として扱う（resolveProgressStatus）のとは意図的に別で、
+  // ここは変更のための入力欄なので、まだ設定されていないことが見えている必要がある
   const currentProgress = issue.projectStatus ? resolveProgressStatus(issue) : null;
   const selectedProgress = pendingProgress ?? currentProgress;
 

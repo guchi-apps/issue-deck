@@ -8,7 +8,7 @@ import { parseProgressStatusKey } from "@/lib/issue-progress";
 import { previewModeGuard } from "@/lib/preview-mode";
 
 /**
- * 画面の操作（「実装を開始」ボタン等）からProject Statusを動かすAPI（#991 Phase 3）。
+ * 画面の操作（「実装を開始」ボタン等）から進捗を動かすAPI（#991 Phase 3）。
  *
  * 中身は進捗報告API（`POST /api/progress`）と同じ`reportProgressStatus`だが、**認証が違う**。
  * あちらは無人実行向けの共有シークレット、こちらはログインセッション。ブラウザへ
@@ -17,8 +17,7 @@ import { previewModeGuard } from "@/lib/preview-mode";
  * リクエスト: `{ "repository": "owner/name", "issue": 123, "status": "implementation" }`
  *
  * **失敗しても呼び出し側は処理を止めない。** ボタンの本体は`@claude`コメントの投稿であり、
- * Statusはカンバンを即座に追従させるための付随的な書き込みにすぎない。Project未導入・
- * 未登録の環境でもボタンは従来どおり動く必要がある。
+ * 進捗は画面を即座に追従させるための付随的な書き込みにすぎない。
  */
 export function POST(request: NextRequest) {
   const guard = previewModeGuard();

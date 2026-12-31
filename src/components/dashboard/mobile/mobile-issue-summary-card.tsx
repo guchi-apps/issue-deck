@@ -44,8 +44,8 @@ export function MobileIssueSummaryCard({
   mergeChecksRunning = false,
   checkUserGuidance = null,
 }: MobileIssueSummaryCardProps) {
-  // Projectへ未登録（`projectStatus`がnull）は「未着手」と偽らず、進捗そのものを出さない。
-  // 盤面に載っていないIssueに段階は無い（PCのプロパティパネルと同じ扱い）
+  // 進捗が未設定（`projectStatus`がnull）は「未着手」と偽らず、進捗そのものを出さない。
+  // 進捗が未設定のIssueに段階は無い（PCのプロパティパネルと同じ扱い）
   const progress = issue.projectStatus ? getProgressStatusDef(resolveProgressStatus(issue)) : null;
   const ProgressIcon = progress?.icon ?? null;
   const approvalPending =

@@ -159,7 +159,7 @@ export const GITHUB_API_FEATURES = [
   // Claudeレビューの実行条件（#2948）。設定＞フリート運用のカードを開いたときだけ、
   // インストールごとにGraphQLを「雛形1回＋リポジトリ5件ずつ」読む
   { key: "review_gates", label: "Claudeレビュー実行条件の確認" },
-  { key: "progress_report", label: "進捗のProject反映" },
+  { key: "progress_report", label: "進捗の反映" },
   { key: "sync", label: "Issueの再同期" },
   { key: "repo_sync", label: "リポジトリの再同期" },
   { key: "setup", label: "セットアップ・インストール" },
