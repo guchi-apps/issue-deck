@@ -17,7 +17,7 @@ import {
   sortOpenPullRequests,
   splitSnoozedPullRequests,
 } from "@/lib/pull-request-list";
-import type { SnoozeMap } from "@/lib/snooze";
+import { findActiveSnooze, type SnoozeMap } from "@/lib/snooze";
 import type { PullRequestSummary } from "@/types/pull-request";
 
 /** 公開の承認待ち・デプロイ失敗（`release-pending-merges`の`needsUser`）の1リポジトリ */
@@ -25,6 +25,8 @@ export type ReleaseNeed = {
   repositoryFullName: string;
   /** 承認待ちのPR番号。デプロイ失敗のようにPRが無ければnull */
   pullRequestNumber: number | null;
+  /** 本番デプロイが失敗している。PRを保留しても、この失敗は数え続ける */
+  deployFailed?: boolean;
 };
 
 type IssueRef = { id: string; repositoryFullName: string; number: number };
@@ -68,8 +70,25 @@ export function computeYourTurn({
   leftoverIssues: readonly IssueRef[];
 }): YourTurn {
   const publicationSet = new Set(publicationRepositories);
+  // 保留中のリリースPRは公開でも数えない（#6765）
+  const isSnoozedNeed = (need: ReleaseNeed) =>
+    need.pullRequestNumber !== null &&
+    findActiveSnooze(
+      snoozes,
+      {
+        kind: "pull-request",
+        repositoryFullName: need.repositoryFullName,
+        number: need.pullRequestNumber,
+      },
+      now,
+    ) !== null;
   const publishRepositories = [
-    ...new Set([...publicationRepositories, ...releaseNeeds.map((need) => need.repositoryFullName)]),
+    ...new Set([
+      ...publicationRepositories,
+      ...releaseNeeds
+        .filter((need) => need.deployFailed || !isSnoozedNeed(need))
+        .map((need) => need.repositoryFullName),
+    ]),
   ];
   const publishSet = new Set(publishRepositories);
 
@@ -112,7 +131,7 @@ export function computeYourTurn({
   const leftoverIssueIds = take(leftoverIssues);
 
   const releasePullRequestKeys = releaseNeeds.flatMap((need) =>
-    need.pullRequestNumber === null || publicationSet.has(need.repositoryFullName)
+    need.pullRequestNumber === null || publicationSet.has(need.repositoryFullName) || isSnoozedNeed(need)
       ? []
       : [checkFlowKey("pr", buildPullRequestId(need.repositoryFullName, need.pullRequestNumber))],
   );

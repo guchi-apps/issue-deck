@@ -80,7 +80,7 @@ requests/Actions/Checks/Contents(Read)という、GitHub Appの権限モデル�
 
 **`organization_projects`は撤去対象（#6674）。** 進捗の正をissue-deckのDBへ移した（#6670）ため、
 GitHub Projectsを読み書きする処理は無い。上の出力例と下の表の`organization_projects:write`は
-撤去前の記録で、管理画面で外した後の値は上のコマンドで確かめる。
+撤去前の記録で、管理画面で外す作業は#6745で追う。いまの値は上のコマンドで確かめる。
 
 **`Secrets`は意図して付与していない（#2388）。** 付与すれば`reusable-sync-secrets.yml`に残る
 最後の`WORKFLOW_PAT`も廃止できるが、Appの資格情報はissue-deckのサーバー（VPS上で常時起動）も
