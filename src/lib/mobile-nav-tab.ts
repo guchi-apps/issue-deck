@@ -21,6 +21,8 @@ export function resolveBottomNavTab(screen: MobileScreen): MobileBottomNavTab | 
     case "repo-detail":
     case "pull-requests":
     case "issues":
+    case "approval":
+    case "work":
       return "home";
     // AI使用量は#6249でフッターのタブを「リモート」に譲り、ヘッダーの使用量メーターから開く
     // ドリルダウンになった

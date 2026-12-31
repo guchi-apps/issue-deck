@@ -181,6 +181,8 @@ type IssueListProps = {
   onSelectIssue: (issue: Issue) => void;
   /** 渡すと、確認待ちの主ボタンは詳細ではなくこちらを呼ぶ（スマホは全画面を直接開く。#6734） */
   onOpenTodo?: (issue: Issue) => void;
+  /** 承認待ち・作業待ちの一覧（#6789）。ビューに関わらず「やること」のカードと「Issue」の札を出す */
+  showTodo?: boolean;
   className?: string;
   style?: CSSProperties;
   showSearch?: boolean;
@@ -529,6 +531,7 @@ export function IssueList({
   selectedIssueId,
   onSelectIssue,
   onOpenTodo,
+  showTodo = false,
   className,
   style,
   showSearch = true,
@@ -1242,7 +1245,7 @@ export function IssueList({
         (issue.projectStatus === null || issue.projectStatus === "Ready"),
     });
     // 確認待ちのカードは「やること」1行と主ボタン1つを出す（#6718）。ほかのビューは従来どおり
-    const isCheckUserCard = view === "check-user" && !bulkActive;
+    const isCheckUserCard = (view === "check-user" || showTodo) && !bulkActive;
     const todo = isCheckUserCard
       ? resolveCheckUserTodo({
           attention,
@@ -1329,7 +1332,13 @@ export function IssueList({
           )}
           <div className="flex items-center justify-between gap-2">
             <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-              <IssueStateIcon issue={issue} />
+              {showTodo ? (
+                <span className="shrink-0 rounded border border-emerald-500/50 px-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                  Issue
+                </span>
+              ) : (
+                <IssueStateIcon issue={issue} />
+              )}
               {showRepoName && (
                 <>
                   <span className="truncate">{issue.repositoryFullName.split("/")[1]}</span>
@@ -1926,7 +1935,8 @@ export function IssueList({
                 </li>
               )}
 
-              {issues.length === 0 && (
+              {/* 承認待ち・作業待ちはPRと公開の行が先頭にあるので、Issueが0件でも空とは言わない */}
+              {issues.length === 0 && !(showTodo && pinnedCount > 0) && (
                 <li className={EMPTY_MESSAGE_CLASS}>{EMPTY_MESSAGE}</li>
               )}
               {isGrouped

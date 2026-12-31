@@ -65,6 +65,8 @@ type SidebarNavProps = {
   onSelectPullRequestView: (view: PullRequestViewId) => void;
   /** 「ブランチ」画面を開く（#1455） */
   onSelectFlow: () => void;
+  /** 「あなたの番」の承認待ち・作業待ちを開く（#6789） */
+  onSelectTurn: (row: "approval" | "work") => void;
   /** 確認環境（#2444）の画面を開く */
   onSelectPreview: () => void;
   /**
@@ -195,6 +197,7 @@ export function SidebarNavView({
   activePullRequestView,
   onSelectPullRequestView,
   onSelectFlow,
+  onSelectTurn,
   onSelectPreview,
   previewRunning = false,
   onSelectUsage,
@@ -647,29 +650,8 @@ export function SidebarNavView({
       {/* 人が動くもの（横断。#6679）。内訳の行から個別の一覧へ進む */}
       <YourTurnCard
         data={yourTurn}
-        activeRow={
-          activePane === "flow"
-            ? "publish"
-            : activePane === "pull-requests" && activePullRequestView === "completed"
-              ? "merge"
-              : activePane !== "issues"
-                ? null
-                : activeView === "check-user"
-                  ? "check"
-                  : activeView === "manual-step"
-                    ? "manual"
-                    : activeView === "release-leftover"
-                      ? "leftover"
-                      : null
-        }
-        onSelect={(row) => {
-          if (row === "merge") onSelectPullRequestView("completed");
-          else if (row === "publish") onSelectFlow();
-          else
-            onSelectView(
-              row === "check" ? "check-user" : row === "manual" ? "manual-step" : "release-leftover",
-            );
-        }}
+        activeRow={activePane === "approval" || activePane === "work" ? activePane : null}
+        onSelect={onSelectTurn}
       />
 
       {/* 次に着手するものと、本番公開・リリースの入口（#6530） */}

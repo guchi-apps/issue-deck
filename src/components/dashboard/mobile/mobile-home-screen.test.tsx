@@ -102,7 +102,7 @@ function makeHost(overrides: Partial<DispatchHostView> = {}): DispatchHostView {
 
 const YOUR_TURN: Parameters<typeof MobileHomeScreen>[0]["yourTurn"] = {
   total: 0,
-  counts: { check: 0, manual: 0, merge: 0, publish: 0, leftover: 0 },
+  counts: { approval: 0, work: 0 },
 };
 
 function renderHome(
@@ -112,9 +112,7 @@ function renderHome(
     <MobileHomeScreen
       navCounts={NAV_COUNTS}
       yourTurn={YOUR_TURN}
-      checkFlowCount={0}
-      onStartCheckFlow={() => {}}
-      onSelectFlow={() => {}}
+      onSelectYourTurn={() => {}}
       pullRequestNavCounts={PR_NAV_COUNTS}
       onSelectQuickView={() => {}}
       onSelectPullRequests={() => {}}
@@ -176,46 +174,17 @@ describe("MobileHomeScreen（#1690）", () => {
     expect(screen.getByRole("button", { name: /新規アプリを立ち上げる/ })).toBeTruthy();
   });
 
-  it("「あなたの番」に合計と内訳を出し、行から個別の一覧へ進む", () => {
-    const onSelectQuickView = vi.fn();
-    const onSelectPullRequests = vi.fn();
-    const onSelectFlow = vi.fn();
-    renderHome({
-      yourTurn: {
-        total: 7,
-        counts: { check: 2, manual: 1, merge: 1, publish: 1, leftover: 2 },
-      },
-      onSelectQuickView,
-      onSelectPullRequests,
-      onSelectFlow,
-    });
+  it("「あなたの番」に合計と承認待ち・作業待ちを出し、行から一覧へ進む（#6789）", () => {
+    const onSelectYourTurn = vi.fn();
+    renderHome({ yourTurn: { total: 7, counts: { approval: 4, work: 3 } }, onSelectYourTurn });
 
     const card = within(screen.getByTestId("your-turn-card"));
     expect(card.getByText("7")).toBeTruthy();
-    card.getByRole("button", { name: /^確認待ち/ }).click();
+    card.getByRole("button", { name: /^承認待ち/ }).click();
     card.getByRole("button", { name: /^作業待ち/ }).click();
-    card.getByRole("button", { name: /^マージ待ち/ }).click();
-    card.getByRole("button", { name: /^公開1/ }).click();
-    card.getByRole("button", { name: /^公開済み・残作業/ }).click();
 
-    expect(onSelectQuickView.mock.calls.map((call) => call[0])).toEqual([
-      "check-user",
-      "manual-step",
-      "release-leftover",
-    ]);
-    expect(onSelectPullRequests).toHaveBeenCalledWith("completed");
-    expect(onSelectFlow).toHaveBeenCalledTimes(1);
-  });
-
-  it("「順に処理する」は対象があるときだけ押せる", () => {
-    const onStartCheckFlow = vi.fn();
-    renderHome({ onStartCheckFlow, checkFlowCount: 0 });
-    expect(screen.getByRole("button", { name: "順に処理する" }).hasAttribute("disabled")).toBe(true);
-
-    cleanup();
-    renderHome({ onStartCheckFlow, checkFlowCount: 2 });
-    screen.getByRole("button", { name: "順に処理する" }).click();
-    expect(onStartCheckFlow).toHaveBeenCalledTimes(1);
+    expect(onSelectYourTurn.mock.calls.map((call) => call[0])).toEqual(["approval", "work"]);
+    expect(screen.queryByRole("button", { name: "順に処理する" })).toBeNull();
   });
 
   it("依存待ちがあるときだけ「実行中」に添え、押すと依存待ちの一覧を開く", () => {
@@ -453,9 +422,7 @@ describe("MobileHomeScreen の引っ張って更新（#2182）", () => {
       <MobileHomeScreenView
         navCounts={NAV_COUNTS}
         yourTurn={YOUR_TURN}
-      checkFlowCount={0}
-      onStartCheckFlow={() => {}}
-      onSelectFlow={() => {}}
+      onSelectYourTurn={() => {}}
         pullRequestNavCounts={PR_NAV_COUNTS}
         onSelectQuickView={() => {}}
         onSelectPullRequests={() => {}}
