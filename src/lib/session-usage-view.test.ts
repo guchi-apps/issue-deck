@@ -80,6 +80,33 @@ describe("sessionUsagePeriodStartMs", () => {
 });
 
 describe("モデル別の集計", () => {
+  it("使用モデルの系統ごとに集計し、混在・不明も金額を落とさない", () => {
+    const summary = buildSessionUsageSummary({
+      entries: [
+        entry({ models: ["claude-opus-5", "api-credit/claude-sonnet-5"], costUsd: 5 }),
+        entry({ agent: "codex", models: ["gpt-6-sol"], costUsd: 4 }),
+        entry({ models: ["deepseek-v4-pro", "deepseek-flash"], costUsd: 3 }),
+        entry({ models: ["example-model"], costUsd: 2 }),
+        entry({ models: ["claude-opus-5", "deepseek-flash"], costUsd: 6 }),
+        entry({ models: ["auto", "gpt-6-sol"], costUsd: 7 }),
+        entry({ models: [], costUsd: 1 }),
+        entry({ models: ["auto"], costUsd: 1 }),
+        entry({ models: ["deepseek-flash"], costUsd: 100, endedAt: "2026-08-01T00:00:00.000Z" }),
+      ], nowMs: NOW_MS, days: 7, reportedAt: null,
+    });
+    expect(summary.byModelFamily.map(({ key, sessions, costUsd }) => ({ key, sessions, costUsd }))).toEqual([
+      { key: "multiple", sessions: 2, costUsd: 13 },
+      { key: "claude", sessions: 1, costUsd: 5 },
+      { key: "codex", sessions: 1, costUsd: 4 },
+      { key: "deepseek", sessions: 1, costUsd: 3 },
+      { key: "other", sessions: 1, costUsd: 2 },
+      { key: "unknown", sessions: 2, costUsd: 2 },
+    ]);
+    expect(summary.byModelFamily.reduce((sum, row) => sum + row.costUsd, 0)).toBe(summary.totals.costUsd);
+    expect(summary.byModelFamily.reduce((sum, row) => sum + row.sessions, 0)).toBe(summary.totals.sessions);
+    expect(summary.byModelFamily.reduce((sum, row) => sum + row.responses, 0)).toBe(summary.totals.responses);
+  });
+
   it("期間内の単一モデル、複数モデル、不明を重複なく集計する", () => {
     const summary = buildSessionUsageSummary({
       entries: [
