@@ -283,3 +283,14 @@ tailnetのホスト名が含まれないことをgrepで見る。比べるため
 
 使用額は`scripts/lib/session-usage.sh`の単価表（`deepseek-v4-pro`・`deepseek-flash`）で、セッションの転記から集計する。
 この分は上の「StatusHub向けのAPI」の使用額（issue-deckがDeepSeek APIを直接呼んだ分）には入らない。
+
+## developへのマージ前の確認（#6782）
+
+DeepSeekなどが実装したPRは、`reusable-claude-review-develop.yml`が別のモデル（Claude）に確認させてから自動マージする。
+
+- **判定はサーバーの記録だけ**（`POST /api/dispatch/pr-author-trust`、`src/lib/dispatch/author-trust.ts`）。起動ジョブの指定と使用量の記録のどちらかに、Claude・Codex・Gemini以外が一度でもあれば対象。許可リスト方式なので、モデルを増やすと既定で対象になる
+- 記録の無いPR（`issue-<番号>`でないブランチなど）は、そのリポジトリで30日以内に対象のモデルを起動していれば対象
+- 対象のPRは必ずレビューし（不審な通信・コード、Issueと無関係な変更は差し戻し）、認証・DB・本番設定・Actions・Secrets・課金・依存関係・エージェントへの指示に触れれば`00.check-user`。自動修正へは渡さない
+- 今のHEADにClaudeの「問題なし」が無い、判定を問い合わせられない、のいずれでも自動マージしない
+- **防げないもの**: 実行中の読み取り・送信、セッション自身の`gh`によるマージ、PRが書き換えたワークフロー（issue-deckはPR側の版が走る）、記録のある別Issueのブランチ名を使ったPR。隔離（#6783）の範囲
+- issue-deck自身は、受け口が本番へ出るまで404になるため従来どおり扱う。配布先は新しいワークフローのタグを配ってから効く

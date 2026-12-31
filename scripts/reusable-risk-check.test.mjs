@@ -48,6 +48,8 @@ function extractRunScript(stepName) {
 // （package.jsonを触らないケースではそもそも呼ばれない）。
 const STUB_GIT = `#!/usr/bin/env bash
 set -u
+if [ "\${1:-}" = "-c" ]; then shift 2; fi
+if [ "\${2:-}" = "--no-renames" ]; then set -- "$1" "$3"; fi
 if [ "\${1:-}" = "diff" ] && [ "\${2:-}" = "--name-only" ]; then
   printf '%s\\n' "\${STUB_CHANGED_FILES:-}"
   exit 0
@@ -99,6 +101,7 @@ function runRiskCheck({
   labels = "",
   mergePolicy = "strict",
   issueNumber = "2775",
+  authorTrust = "trusted",
 } = {}) {
   const outputPath = path.join(workDir, "github-output");
   const summaryPath = path.join(workDir, "step-summary");
@@ -122,6 +125,7 @@ function runRiskCheck({
       DEPENDENCY_CHECK: "major",
       LOCK_FILES: "pnpm-lock.yaml package-lock.json",
       MERGE_POLICY: mergePolicy,
+      AUTHOR_TRUST: authorTrust,
       STUB_CHANGED_FILES: changedFiles,
       // 既定は「1ファイル・2行」。閾値には遠く、レビュー実行の要否を汚さない
       STUB_NUMSTAT: numstat ?? changedFiles.split("\n").map((f) => `1\t1\t${f}`).join("\n"),
@@ -235,5 +239,41 @@ describe("merge-policy の値の検証", () => {
     });
 
     expect(result.risky).toBe("true");
+  });
+});
+
+describe("追加確認が必要なモデルのPR（#6782）", () => {
+  it("relaxedでも、認証・DB・依存・Actions・指示ファイルに触れれば止める", () => {
+    for (const changedFiles of [
+      "src/lib/auth/session.ts",
+      "src/proxy.ts",
+      "prisma/schema.prisma",
+      "package.json",
+      "pnpm-lock.yaml",
+      ".github/prompts/review-develop.md",
+      "scripts/run-issue-session.sh",
+      ".env.example",
+      "src/lib/billing.ts",
+      "CLAUDE.md",
+    ]) {
+      const result = runRiskCheck({ mergePolicy: "relaxed", authorTrust: "untrusted", changedFiles });
+      expect(result.risky, changedFiles).toBe("true");
+    }
+  });
+
+  it("小さな画面の変更は止めないが、必ずレビューする", () => {
+    const result = runRiskCheck({ mergePolicy: "relaxed", authorTrust: "untrusted" });
+    expect(result.risky).toBe("false");
+    expect(result.needsReview).toBe("true");
+  });
+
+  it("実装モデルを確認できなければ止める", () => {
+    expect(runRiskCheck({ mergePolicy: "relaxed", authorTrust: "unknown" }).risky).toBe("true");
+  });
+
+  it("信頼するモデルのPRは従来どおり", () => {
+    const result = runRiskCheck({ mergePolicy: "relaxed", changedFiles: "scripts/run-issue-session.sh" });
+    expect(result.risky).toBe("false");
+    expect(result.needsReview).toBe("false");
   });
 });

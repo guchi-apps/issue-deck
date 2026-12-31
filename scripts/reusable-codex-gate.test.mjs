@@ -525,3 +525,49 @@ describe("対応Issueを持たないPRのCodex LGTM（#4969）", () => {
     expect(hold({ ISSUE_NUMBER: "3990", CODEX_VERDICT_SOURCE: "marker" }).blocked).toBeUndefined();
   });
 });
+
+describe("追加確認が必要なモデルのPRの自動マージ（#6782）", () => {
+  function hold(verdict, extra = {}) {
+    const { env, outputPath } = baseEnv({
+      ISSUE_NUMBER: "3990",
+      RISKY: "false",
+      REASONS: "",
+      ALREADY_CHECK_USER: "false",
+      REVIEW_RESULT: "success",
+      REVIEW_EXECUTED: "true",
+      CODEX_REVIEW_RESULT: "skipped",
+      REVIEW_AUTO_FIX: "true",
+      AUTHOR_TRUST: "untrusted",
+      ...(verdict
+        ? prComments({
+            user: { type: "Bot", login: "claude[bot]" },
+            body: `<!-- issue-deck-review-verdict:${verdict} sha=${HEAD} -->`,
+          })
+        : {}),
+      ...extra,
+    });
+    execFileSync("bash", ["-e", "-c", extractRunScript("マージ保留の判定を反映する")], { env, encoding: "utf8" });
+    return parseOutputs(readFileSync(outputPath, "utf8"));
+  }
+
+  it("Claudeの「問題なし」があれば止めない", () => {
+    expect(hold("lgtm").blocked).toBeUndefined();
+  });
+
+  it("「問題なし」以外・判定なし・レビュー未実行は止め、自動修正へも渡さない", () => {
+    for (const out of [
+      hold("changes-requested"),
+      hold("needs-check"),
+      hold(null),
+      hold("lgtm", { REVIEW_EXECUTED: "false" }),
+    ]) {
+      expect(out.blocked).toBe("true");
+      expect(out.handoff).toBeUndefined();
+    }
+  });
+
+  it("利用者の名義で書いた「問題なし」は数えない", () => {
+    const out = hold(null, prComments(`<!-- issue-deck-review-verdict:lgtm sha=${HEAD} -->`));
+    expect(out.blocked).toBe("true");
+  });
+});

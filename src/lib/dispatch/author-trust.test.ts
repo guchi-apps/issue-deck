@@ -1,0 +1,81 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { CLAUDE_MODEL_VALUES, DEEPSEEK_LOCAL_MODEL_VALUES } from "@/lib/app-settings";
+
+const db = vi.hoisted(() => ({
+  dispatchJob: { findMany: vi.fn() },
+  sessionUsage: { findMany: vi.fn() },
+  implementationRun: { count: vi.fn() },
+  dispatchSession: { count: vi.fn() },
+}));
+vi.mock("@/lib/db", () => ({ db }));
+
+import { resolveAuthorTrust, untrustedJobModel, untrustedUsedModel } from "./author-trust";
+
+const job = (agent: string, claudeModel: string | null = null, codexModel: string | null = null) => ({
+  agent,
+  claudeModel,
+  codexModel,
+});
+
+beforeEach(() => {
+  db.dispatchJob.findMany.mockReset().mockResolvedValue([]);
+  db.sessionUsage.findMany.mockReset().mockResolvedValue([]);
+  db.implementationRun.count.mockReset().mockResolvedValue(0);
+  db.dispatchSession.count.mockReset().mockResolvedValue(0);
+});
+
+describe("untrustedJobModel", () => {
+  it("Claude・Codex・Geminiは信頼する", () => {
+    for (const model of [null, "haiku", ...CLAUDE_MODEL_VALUES]) {
+      expect(untrustedJobModel(job("claude", model))).toBeNull();
+    }
+    expect(untrustedJobModel(job("codex", null, "gpt-6.2-sol"))).toBeNull();
+    expect(untrustedJobModel(job("gemini"))).toBeNull();
+  });
+
+  it("DeepSeekと、知らないモデル・エージェントは信頼しない", () => {
+    for (const model of [...DEEPSEEK_LOCAL_MODEL_VALUES, "new-model"]) {
+      expect(untrustedJobModel(job("claude", model))).toBe(model);
+    }
+    expect(untrustedJobModel(job("new-agent"))).toBe("new-agent");
+  });
+});
+
+describe("untrustedUsedModel", () => {
+  it("実際に使ったモデルで判定する", () => {
+    expect(untrustedUsedModel('["claude-opus-5","api-credit/claude-opus-5","<synthetic>"]')).toBeNull();
+    expect(untrustedUsedModel('["claude-opus-5","deepseek-v4-pro"]')).toBe("deepseek-v4-pro");
+    expect(untrustedUsedModel("broken")).not.toBeNull();
+  });
+});
+
+describe("resolveAuthorTrust", () => {
+  it("一度でもDeepSeekで起動したIssueは、後からClaudeで直しても信頼しない", async () => {
+    db.dispatchJob.findMany.mockResolvedValue([job("claude", "sonnet"), job("claude", "deepseek-flash")]);
+    expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");
+  });
+
+  it("起動指定がClaudeでも、使用量にDeepSeekがあれば信頼しない", async () => {
+    db.dispatchJob.findMany.mockResolvedValue([job("claude", "sonnet")]);
+    db.sessionUsage.findMany.mockResolvedValue([{ models: '["deepseek-flash"]' }]);
+    expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");
+  });
+
+  it("記録のあるClaudeのIssueは、リポジトリに他の起動があっても信頼する", async () => {
+    db.dispatchJob.findMany.mockResolvedValueOnce([job("claude", "sonnet")]);
+    expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("trusted");
+    expect(db.dispatchJob.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([1, null])("記録の無いPR(Issue %s)は、直近にDeepSeekを起動していれば信頼しない", async (issue) => {
+    db.dispatchJob.findMany.mockImplementation(async ({ where }) =>
+      where.issueNumber ? [] : [job("claude", "deepseek-v4-pro")],
+    );
+    expect((await resolveAuthorTrust("o/r", issue)).trust).toBe("untrusted");
+  });
+
+  it("記録の無いPRでも、直近の起動が無ければ従来どおり", async () => {
+    expect((await resolveAuthorTrust("o/r", null)).trust).toBe("trusted");
+  });
+});

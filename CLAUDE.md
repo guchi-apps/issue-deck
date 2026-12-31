@@ -309,6 +309,7 @@ Issueコメントとして投稿し、「なぜエージェントが実行でき
 `relaxed`でもdevelop向けPRのマージが止まるのは次のとおり。
 
 - `.shared-context/`（共有知識リポジトリのcheckout先）が差分に混入している
+- Claude・Codex・Gemini以外（DeepSeekなど）が実装したPRで、認証・DB・本番設定・Actions・Secrets・課金・依存関係・エージェントへの指示に触れている、別のモデル（Claude）の「問題なし」が無い、または実装モデルを確認できない（#6782。サーバーの起動記録で判定する。[docs/deepseek.md](docs/deepseek.md)「developへのマージ前の確認」）
 - Claudeの自動レビューが「実際に直すべき問題がある」と判定した
 - Claudeが走っていない`.github/workflows/**`変更PRで、代わりのCodexレビューが`lgtm`を出せなかった（`workflow-change-policy: confirm`。#4144・#4149）
 - `claude-review`・`auto-merge`ジョブ自体が失敗した（フォールバックが`00.check-user`を付ける）
