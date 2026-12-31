@@ -4,7 +4,7 @@ import { isMergeCheckRunning } from "@/lib/check-user-attention";
 import { useMemo, useRef, useState } from "react";
 import { findLinkedPullRequest } from "@/lib/check-user-notification";
 import { findCommandApprovalsForIssue } from "@/lib/dispatch/command-approval";
-import { describeDependencySchedule, isActiveDependencyWait } from "@/lib/dispatch/dependency-wait";
+import { isActiveDependencyWait } from "@/lib/dispatch/dependency-wait";
 import type { CSSProperties, ReactNode } from "react";
 import {
   Archive,
@@ -100,6 +100,7 @@ import {
   resolveIssueAttention,
   resolveIssueLaunchProgress,
   resolveSessionAttentionFlags,
+  findActiveDependencyWaitSchedule,
 } from "@/lib/issue-attention-state";
 import { shouldEmphasizeRemoteControl } from "@/lib/remote-control-attention";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
@@ -1145,7 +1146,11 @@ export function IssueList({
       mergePending,
       planReviewState,
       dependencyWaitLabel: dependencyWait ? `#${dependencyWait.dependency.number}` : null,
-      dependencyWaitSchedule: dependencyWait ? (describeDependencySchedule(dependencyWait)?.sentence ?? null) : null,
+      dependencyWaitSchedule: findActiveDependencyWaitSchedule(
+        dependencyWait ? [dependencyWait] : [],
+        issue.repositoryFullName,
+        issue.number,
+      ),
       // 応答を終えた・停滞したセッションを「実行中」と言わない（#4562）
       ...sessionFlags,
       failed: sessionFlags.failed && launch === null,
