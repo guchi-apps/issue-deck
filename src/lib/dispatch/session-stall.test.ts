@@ -55,7 +55,7 @@ describe("describeSessionStall", () => {
     ).toBeNull();
   });
 
-  // 終わったセッションの出口は「セッションを復旧」（起動ジョブを積み直す別の操作）
+  // 終わったセッションの出口は「作業を再開」（起動ジョブを積み直す別の操作）
   it("終わったセッションには出さない", () => {
     expect(describeSessionStall(session({ state: "EXITED" }))).toBeNull();
     expect(describeSessionStall(session({ state: "GONE" }))).toBeNull();

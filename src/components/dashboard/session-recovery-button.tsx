@@ -99,7 +99,7 @@ export function SessionRecoveryButton({
   align?: Align;
   /**
    * 「要約を引き継いで別のAIで続ける」（#3496）を開く。**渡されたときだけメニューへ項目を出す**（#3516）。
-   * 別のAIを選んで起動し直す導線を、終了したセッションの行では復旧メニューの1つにまとめる。
+   * 別のAIを選んで起動し直す導線を、終了したセッションの行では再開メニューの1つにまとめる。
    * 開く先のダイアログは呼び出し側が持つ。
    */
   onHandoff?: () => void;
@@ -187,7 +187,7 @@ export function SessionRecoveryButton({
   }
 
   /**
-   * 別のエージェント・モデルで復旧する（#3408）。「Claudeで実施していたが、別のモデル・
+   * 別のエージェント・モデルで再開する（#3408）。「Claudeで実施していたが、別のモデル・
    * 別のエージェント（Codex＝ChatGPT）で実装したい」という要望に応える。
    *
    * **ランチャー側は既に対応済み**（`scripts/run-issue-session.sh`）。前回と同じエージェント
@@ -241,7 +241,7 @@ export function SessionRecoveryButton({
           onClick={recover}
         >
           {isSubmitting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
-          セッションを復旧
+          作業を再開
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -250,14 +250,14 @@ export function SessionRecoveryButton({
               size="sm"
               className="rounded-l-none px-2"
               disabled={isSubmitting || rejection !== null || actionsRunning}
-              aria-label="別のエージェント・モデルで復旧"
+              aria-label="別のエージェント・モデルで再開"
             >
               <ChevronDown />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64">
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-              別のエージェント・モデルで復旧（会話の続きから。別のエージェント
+              別のエージェント・モデルで再開（会話の続きから。別のエージェント
               {canUseDeepSeek && "とDeepSeek"}は新しい会話）
             </DropdownMenuLabel>
             {canSelectAgent && (

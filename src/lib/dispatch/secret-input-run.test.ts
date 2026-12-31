@@ -303,7 +303,7 @@ describe("結果の反映", () => {
     const { jobId } = await submitted();
     await settleSecretProvision({ jobId, succeeded: true, failure: "unknown" });
     expect(enqueue).not.toHaveBeenCalled();
-    expect((await listSecretInputViews("u1"))[0].notifyFailure).toContain("セッションを復旧");
+    expect((await listSecretInputViews("u1"))[0].notifyFailure).toContain("作業を再開");
   });
 
   it("残りを取り消すと、登録済みのぶんを知らせる", async () => {

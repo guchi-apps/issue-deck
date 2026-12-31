@@ -80,7 +80,7 @@ type IssueStatusCardProps = {
   /** マージ前のチェックが動いている間は確認待ちにしない（#6398） */
   mergeChecksRunning?: boolean;
   /**
-   * 「別のAIで続ける」（#3496）に必要な材料。**渡されたときだけ、導線を出す**（稼働中はセッション詳細、終了後は復旧メニュー）。
+   * 「別のAIで続ける」（#3496）に必要な材料。**渡されたときだけ、導線を出す**（稼働中はセッション詳細、終了後は再開メニュー）。
    *
    * 承認済みの計画（「おまかせ」の判定に渡す）とモデルの初期値は、親（Issue詳細）が
    * すでに持っている。このカードで取り直すと同じ取得が2本走る（`planningSkipped`と同じ形）。
@@ -120,7 +120,7 @@ export function IssueStatusCard({
   mergeChecksRunning = false,
   handoff,
 }: IssueStatusCardProps) {
-  // 「別のAIで続ける」を復旧メニューの項目から開くための状態（#3516）。終了したセッションだけが使う
+  // 「別のAIで続ける」を再開メニューの項目から開くための状態（#3516）。終了したセッションだけが使う
   const [handoffOpen, setHandoffOpen] = useState(false);
   const handoffInMenu =
     handoff !== undefined && issueSession !== null && issueSession.state !== "ALIVE";
@@ -247,7 +247,7 @@ export function IssueStatusCard({
               onHandoff={handoffInMenu ? () => setHandoffOpen(true) : undefined}
             />
           )}
-          {/* 別のAIで続ける（#3496）。**終了したセッションでは、復旧メニューの項目から開く**
+          {/* 別のAIで続ける（#3496）。**終了したセッションでは、再開メニューの項目から開く**
               （#3516。同じ行に「別のAIを選んで起動し直す」導線を2つ並べない）。生きている
               セッションの分はセッション詳細の中にある（上の`detailActions`） */}
           {issueSession && handoff && handoffInMenu && (

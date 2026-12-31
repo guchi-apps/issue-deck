@@ -81,7 +81,7 @@ type StartLocalSessionButtonProps = {
  * 未完了のジョブ・生きているセッションが無くなれば導線は戻るので、立て直しは塞がない。
  *
  * 起動そのもの（`11.local`を付けてジョブを積む）は`useLocalSessionLaunch`が持ち、終了した
- * セッションを呼び戻す「セッションを復旧」（#1830）と共有している。
+ * セッションを呼び戻す「作業を再開」（#1830）と共有している。
  */
 export function StartLocalSessionButton({
   issue,
@@ -101,7 +101,7 @@ export function StartLocalSessionButton({
   // 親から渡されている場合はそちらを使い、自前の取得は止める（#1262）
   const ownDispatch = useDispatchState(injectedDispatch === undefined && isAvailable);
   const dispatch = injectedDispatch ?? ownDispatch;
-  // 起動の手順（`11.local`を付けてからジョブを積む）は「セッションを復旧」（#1830）と共有する
+  // 起動の手順（`11.local`を付けてからジョブを積む）は「作業を再開」（#1830）と共有する
   const { launch, isSubmitting: isBusy, error } = useLocalSessionLaunch({
     issue,
     dispatch,

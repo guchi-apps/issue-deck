@@ -126,11 +126,11 @@ Claude Codeの接続先を`https://api.deepseek.com/anthropic`へ切り替えて
 
 ### 終了したセッションを起こし直す（#6311）
 
-公開リポジトリのIssueでは、「セッションを復旧」の▼メニューにV4 Pro・Flashが出る（非公開と手作業Issueには出ない）。
+公開リポジトリのIssueでは、「作業を再開」の▼メニューにV4 Pro・Flashが出る（非公開と手作業Issueには出ない）。
 過去の会話は再開せず、新しい会話になる。使い回すworktreeで立てるときは、起動指示に「前の作業を確かめてから
 続ける」の1段落を足す（`run-issue-session.sh`）。
 
-本体の「セッションを復旧」はモデルを指定しないので、設定の既定のClaudeで立ち、DeepSeekの会話を`--continue`
+本体の「作業を再開」はモデルを指定しないので、設定の既定のClaudeで立ち、DeepSeekの会話を`--continue`
 する（Claude Code 2.1.346で、DeepSeekの転記の写しをSonnetで再開できることを確認）。直前がDeepSeekだけだった
 かは転記の集計（`DispatchSessionView.models`）で見て、その旨をボタンの下に出す。
 

@@ -81,7 +81,7 @@ export function nextDependencyResumeRetryAt(row: {
 /**
  * 再開に失敗した待ちを、人が進めた作業から回収するために見直す間隔（#5758）。
  * 失敗した行は人の「作業を再開」を待つだけで巡回が素通りしていたため、端末・Remote Control・
- * 「セッションを復旧」で作業が進んでも待ちが残り続けた。GitHub APIを毎分は呼ばないよう間引く。
+ * 「作業を再開」で作業が進んでも待ちが残り続けた。GitHub APIを毎分は呼ばないよう間引く。
  */
 export const DEPENDENCY_RESUME_RECOVERY_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -654,7 +654,7 @@ function describeDependencyWaitStatus(view: DependencyWaitView): DependencyWaitN
     case "RESUMED":
       return {
         shortLabel: "再開済み",
-        label: "実装を再開しました",
+        label: "依存待ちは解消済み",
         tone: "done",
         // 失敗理由が残ったまま再開済みになるのは、失敗の後に人が進めた作業から回収したときだけ（#5758）
         nextStep: view.failureReason

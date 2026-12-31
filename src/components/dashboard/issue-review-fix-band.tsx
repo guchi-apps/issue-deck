@@ -35,9 +35,9 @@ export function selectReviewFixPullRequest(
 /**
  * Issue詳細の「PR #N の自動レビューが要修正です」の帯（#5493）。
  *
- * これまでIssueへ戻っても「セッションを復旧」（指摘を渡さない再開）しか無く、PRの指摘と
+ * これまでIssueへ戻っても「作業を再開」（指摘を渡さない再開）しか無く、PRの指摘と
  * 結びついていなかった。ここから押すと、PR詳細の「Issueのセッションで直す」と同じ依頼になる
- * （同じボタン・同じAPI）。「セッションを復旧」はそのまま残す。
+ * （同じボタン・同じAPI）。「作業を再開」はそのまま残す。
  */
 export function IssueReviewFixBand({
   repositoryFullName,
@@ -89,7 +89,7 @@ export function IssueReviewFixBand({
       ) : (
         <p className="text-xs text-muted-foreground">
           {requestState === "interrupted" && "前回の依頼はセッションへ届いていません。"}
-          指摘をこのIssueのコメントにまとめ、このIssueのセッションで同じPRを直させます（新しいIssue・PRは作りません）。「セッションを復旧」は指摘を渡さずに再開します。
+          指摘をこのIssueのコメントにまとめ、このIssueのセッションで同じPRを直させます（新しいIssue・PRは作りません）。「作業を再開」は指摘を渡さずに再開します。
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">

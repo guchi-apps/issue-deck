@@ -587,7 +587,7 @@ function isClosingSession(row: SessionDependencyWait, session: DispatchSessionVi
 }
 
 /**
- * 閉じた後に別の起動（人の「セッションを復旧」など）で生き返っていたら、「閉じた」記録を消す。
+ * 閉じた後に別の起動（人の「作業を再開」など）で生き返っていたら、「閉じた」記録を消す。
  * 残すと、そのセッションを利用者が終了させても起こし直してしまう（#6690）。
  */
 async function forgetSuspensionIfRevived(row: SessionDependencyWait): Promise<SessionDependencyWait> {
@@ -625,7 +625,7 @@ async function relaunchSession(
   });
   const hostName = row.suspendedHost ?? session?.host ?? lastLaunch?.targetHost;
   if (!hostName) {
-    return failResume(row, "実装セッションが終了していて、起こし直すホストが分かりません。「セッションを復旧」で呼び戻してください", now);
+    return failResume(row, "実装セッションが終了していて、起こし直すホストが分かりません。「作業を再開」で呼び戻してください", now);
   }
   // 仕組みが閉じたのはClaude Codeだけ。人が終了させたものは前回の起動と同じエージェントで起こす
   const agent = row.suspendedAt ? "claude" : (parseDispatchAgent(lastLaunch?.agent) ?? "claude");
@@ -953,7 +953,7 @@ async function trackSent(row: SessionDependencyWait, now: Date): Promise<Session
 /**
  * 再開に失敗した待ちを、その後に人が進めた作業から回収する（#5758）。
  *
- * 失敗した待ちは人の「作業を再開」でしか終わらなかったため、端末・Remote Control・「セッションを復旧」で
+ * 失敗した待ちは人の「作業を再開」でしか終わらなかったため、端末・Remote Control・終了した行の「作業を再開」で
  * 作業を進めると、実装PRがマージされても「依存待ち」が残り続けた（morrow#1312）。判定は
  * `decideResumeRecovery`。再開失敗で付けた`00.check-user`は、起点がそれだと言えるときだけ外す（#6133）。
  */

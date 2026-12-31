@@ -30,7 +30,7 @@ export function POST(request: NextRequest) {
  *
  * **`00.check-user`はここでは外さない。** 動いているセッションへの1行は、届いた（`succeeded`の
  * 報告）時点で`POST /api/dispatch/report`が`01.check-merge`まで外す。再開・起動は既存の
- * 「セッションを復旧」と同じくラベルを触らない（`11.local`だけ付ける）。
+ * 「作業を再開」と同じくラベルを触らない（`11.local`だけ付ける）。
  */
 async function handlePOST(request: NextRequest) {
   const user = await getCurrentUser();

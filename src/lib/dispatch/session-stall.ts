@@ -205,7 +205,7 @@ const STALL_NOTICES: Record<SessionInterruptedReason, SessionStallNotice> = {
  *
  * 条件は2つ。
  *
- * - **生きているセッションに限る。** 終わった行の出口は「セッションを復旧」
+ * - **生きているセッションに限る。** 終わった行の出口は「作業を再開」
  *   （`SessionRecoveryButton`）で、そちらは起動ジョブを積み直す別の操作
  * - **引き上げ以降にフックの報告が無いこと。** セッションが動き出せば`activityAt`（`Stop`・
  *   承認待ち）か`stepSeenAt`（ツールの実行）が`interruptedAt`を追い越す。**解除の受け口を

@@ -121,7 +121,7 @@ export function LocalSessionApprovalNotice({
         このIssueを担当していた{hostName}のセッションは
         <strong className="font-medium">終了しています</strong>
         。ここでの操作では作業は再開しません（コメントは記録として残ります）。続きを頼むには
-        「セッションを復旧」から起こし直してください。
+        「作業を再開」から起こし直してください。
       </LocalSessionNotice>
     );
   }
