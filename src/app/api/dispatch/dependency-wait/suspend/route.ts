@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { reportDependencyWaitSuspend, type SuspendPhase } from "@/lib/dispatch/dependency-wait-suspend";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { previewModeGuard } from "@/lib/preview-mode";
 
 const PHASES: readonly string[] = ["claim", "done", "release"];
@@ -25,6 +25,8 @@ export async function POST(request: NextRequest) {
   ) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), body.host);
+  if (foreign) return foreign;
   try {
     return NextResponse.json(
       await reportDependencyWaitSuspend({

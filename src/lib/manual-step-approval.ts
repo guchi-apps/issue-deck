@@ -557,17 +557,23 @@ const GIT_RULES: Record<string, OptionSpec> = {
 function checkGit(args: string[], scope: Scope): Verdict {
   let rest = args;
   // `-c`・`--exec-path`などは、別のプログラムを起動させられる
+  let cwds = scope.cwds;
   while (rest[0] === "--no-pager" || rest[0] === "-C") {
     if (rest[0] === "-C") {
-      if (!rest[1] || !isReadablePath(rest[1], scope)) return BAD_OPTION;
+      if (!rest[1]) return BAD_OPTION;
+      // 重ねた`-C`は、直前の`-C`の先を起点にする
+      cwds = resolveAll(rest[1], { ...scope, cwds });
       rest = rest.slice(2);
     } else {
       rest = rest.slice(1);
     }
   }
   const [sub, ...subArgs] = rest;
-  // 対象の設定・フックを信頼できるのは、管理しているチェックアウトの中だけ
-  if (!scope.cwds.every((cwd) => isReadablePath(cwd, scope))) return no("管理しているチェックアウトの外です");
+  // 対象の設定・フックを信頼できるのは、管理しているチェックアウトの中だけ。一時ディレクトリは承認なしに
+  // 書けるので、そこに置いた設定（`core.fsmonitor`など）で任意のコマンドが動く
+  if (!cwds.every((cwd) => isReadablePath(cwd, scope) && !isTemporaryPath(cwd, scope))) {
+    return no("管理しているチェックアウトの外です");
+  }
 
   if (sub === "branch") {
     return subArgs.every((arg) => ["-a", "-r", "-v", "-vv", "--list", "--show-current", "--all"].includes(arg))

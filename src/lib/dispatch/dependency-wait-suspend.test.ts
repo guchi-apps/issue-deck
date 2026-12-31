@@ -136,4 +136,11 @@ describe("reportDependencyWaitSuspend", () => {
     await reportDependencyWaitSuspend({ ...params, phase: "done" });
     expect(markEnded).toHaveBeenCalledWith({ hostName: "subpc", tmuxSessionName: "demo-app-issue-12", now });
   });
+
+  it("doneは別のIssueのセッション名を断る", async () => {
+    findUnique.mockResolvedValue(wait({ suspendedAt: now, suspendedHost: "subpc" }));
+    const result = await reportDependencyWaitSuspend({ ...params, tmuxSessionName: "demo-app-issue-13", phase: "done" });
+    expect(result).toEqual({ ok: false });
+    expect(markEnded).not.toHaveBeenCalled();
+  });
 });

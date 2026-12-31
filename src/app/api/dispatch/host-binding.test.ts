@@ -60,7 +60,9 @@ const CASES: [string, string, "GET" | "POST", Record<string, unknown>][] = [
   ["session-usage", "./session-usage/route", "POST", { host: "beta", reportedAt: new Date().toISOString(), sessions: [] }],
   ["review-usage", "./review-usage/route", "POST", { host: "beta", reports: [] }],
   ["codex-usage", "./codex-usage/route", "POST", { host: "beta", observedAt: new Date().toISOString(), primary: window(), secondary: window() }],
-  ["recovery sweep", "../repositories/deploy-recovery-series/sweep/route", "POST", { host: "beta" }],
+  ["dependency-wait suspend", "./dependency-wait/suspend/route", "POST", { id: "x", host: "beta", session: "app-issue-1", phase: "done" }],
+  ["dependency-wait sweep", "./dependency-wait/sweep/route", "POST", { host: "beta" }],
+  ["recovery sweep","../repositories/deploy-recovery-series/sweep/route", "POST", { host: "beta" }],
 ];
 
 describe("ホストの鍵と対象ホストの照合", () => {
