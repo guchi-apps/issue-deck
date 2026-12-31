@@ -309,6 +309,7 @@ async function syncIssueLabels(
 }
 
 export async function syncRepositoryIssues(repository: RepoForSync): Promise<void> {
+  const startedAt = new Date();
   const token = await getInstallationToken(repository.installation.installationId);
   const rawIssues = await fetchIssuesForRepo(repository.ownerLogin, repository.name, token);
 
@@ -316,10 +317,14 @@ export async function syncRepositoryIssues(repository: RepoForSync): Promise<voi
     await upsertIssueRow(repository.id, raw);
   }
 
+  // **同期を始める前からあった行だけを消す**（#6670）。取得している間に起票され、Webhookや
+  // 進捗報告が取り込んだ行は`rawIssues`に載っていない。消すと次の取り込みで行は戻るが、
+  // 進捗（`projectStatus`）の控えはDBにしか無いので失われる。
   await db.issue.deleteMany({
     where: {
       repositoryId: repository.id,
       githubIssueId: { notIn: rawIssues.map((raw) => BigInt(raw.id)) },
+      createdAt: { lt: startedAt },
     },
   });
 }
@@ -390,6 +395,34 @@ export async function upsertIssueFromWebhookPayload(
 
 export async function deleteIssueByGithubId(githubIssueId: number): Promise<void> {
   await db.issue.deleteMany({ where: { githubIssueId: BigInt(githubIssueId) } });
+}
+
+/**
+ * 別リポジトリへ移動したIssueの進捗を、移動元の行から移動先の行へ引き継ぐ（#6670）。
+ *
+ * 移動でGitHub IDが変わるため、移動先は進捗が空の新しい行になる。進捗の正はこのDBだけで、
+ * 移動元の行を消すと復元できない。**移動元を消す前に呼ぶ。**
+ *
+ * 画面の移動APIと`issues.transferred` Webhookの両方から呼ばれ、順序は決まっていない。
+ * 移動先が未設定のときだけ書くので、後から来た側が、移動後に進んだ進捗を巻き戻すことはない。
+ *
+ * @returns 引き継いだ進捗。引き継がなかった（移動元の行が無い・未設定・移動先に進捗がある）なら`null`
+ */
+export async function carryProgressToTransferredIssue(
+  source: { githubIssueId: number } | { repositoryId: string; number: number },
+  newGithubIssueId: number,
+): Promise<string | null> {
+  const row = await db.issue.findFirst({
+    where:
+      "githubIssueId" in source ? { githubIssueId: BigInt(source.githubIssueId) } : source,
+    select: { projectStatus: true },
+  });
+  if (!row?.projectStatus) return null;
+  const updated = await db.issue.updateMany({
+    where: { githubIssueId: BigInt(newGithubIssueId), projectStatus: null },
+    data: { projectStatus: row.projectStatus },
+  });
+  return updated.count > 0 ? row.projectStatus : null;
 }
 
 /**

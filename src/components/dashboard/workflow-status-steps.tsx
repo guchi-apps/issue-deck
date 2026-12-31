@@ -44,7 +44,7 @@ import type { IssueLabel, ReleaseLeftover } from "@/types/issue";
  */
 type ProgressProps = {
   labels: IssueLabel[];
-  /** GitHub Projects v2のStatus。Projectに未登録なら省略・null（この場合は何も表示しない） */
+  /** 進捗（`Issue.projectStatus`）。未設定なら省略・null（この場合は何も表示しない） */
   projectStatus?: string | null;
 };
 

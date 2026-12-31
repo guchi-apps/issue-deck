@@ -440,7 +440,7 @@ describe("MobileHomeScreen リモートセッションの起動数（#4948）", 
     expect(remoteTile().querySelector(".animate-spin")).toBeTruthy();
   });
 
-  it("0本は0と出し、取得前は数字を出さない", () => {
+  it("0本は0と出し、取得前は読み込み中を出す", () => {
     dispatchState = makeDispatch({ remoteSessions: [] });
     renderHome();
     expect(remoteTile().textContent).toBe("リモートセッション0");
@@ -449,7 +449,7 @@ describe("MobileHomeScreen リモートセッションの起動数（#4948）", 
     cleanup();
     dispatchState = makeDispatch({ isLoaded: false });
     renderHome();
-    expect(remoteTile().textContent).toBe("リモートセッション");
+    expect(remoteTile().textContent).toBe("リモートセッション件数を読み込み中");
   });
 });
 

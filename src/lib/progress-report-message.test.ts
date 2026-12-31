@@ -7,9 +7,7 @@ import {
 
 describe("describeProgressReportFailure", () => {
   const failures: ProgressReportFailureReason[] = [
-    "project_disabled",
     "unknown_repository",
-    "unknown_status",
     "not_in_project",
     "issue_closed",
   ];

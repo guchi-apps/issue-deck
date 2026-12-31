@@ -2612,17 +2612,23 @@ describe("Xcodeで実機へ反映するリポジトリ（#3468）", () => {
   });
 });
 
-describe("iOS自動配布の印（#3759）", () => {
+describe("畳んだ行の前回リリース（#6671）", () => {
   afterEach(cleanup);
 
-  function renderRepositories(fullNames: string[]) {
+  it("版の右に経過時間を出し、iOS配布の印は出さない", async () => {
     const flow = buildBranchFlow({
-      repositories: fullNames.map((fullName) => ({ fullName, private: false })),
+      repositories: [{ fullName: "guchi-apps/yoteiflow", private: false }],
       pullRequests: [],
       issues: [],
-      branchStatuses: [],
+      branchStatuses: [
+        branchStatus({
+          repositoryFullName: "guchi-apps/yoteiflow",
+          releasedVersion: "1.2.3",
+          mainHead: { oid: "a".repeat(40), committedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() },
+        }),
+      ],
     });
-    return render(
+    render(
       <BranchFlowView
         flow={flow}
         fetchedAt="2026-08-15T10:30:00Z"
@@ -2633,15 +2639,9 @@ describe("iOS自動配布の印（#3759）", () => {
         onRefresh={vi.fn()}
       />,
     );
-  }
 
-  it("iOSアプリを持つリポジトリの畳んだ行にだけ、文字なしの印を出す", () => {
-    renderRepositories(["guchi-apps/yoteiflow", "guchi-apps/clip-hive"]);
-
-    const marks = screen.getAllByLabelText("iOS自動配布");
-    expect(marks).toHaveLength(1);
-    expect(marks[0].closest("button")?.textContent).toContain("yoteiflow");
-    expect(marks[0].textContent).toBe("");
+    expect(await screen.findByText("3日前")).toBeTruthy();
+    expect(screen.queryByLabelText("iOS自動配布")).toBeNull();
   });
 });
 

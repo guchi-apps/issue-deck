@@ -18,7 +18,10 @@ vi.mock("@/lib/github/pull-request-auto-merge-rerun", () => ({
   rerunPullRequestAutoMerge: mocks.rerunPullRequestAutoMerge,
 }));
 
-const { resolveInterruptedSession } = await import("@/lib/dispatch/session-escalation");
+const { resolveFixedInstructionCheckUser, resolveInterruptedSession, resolveNotStartedSession } = await import(
+  "@/lib/dispatch/session-escalation"
+);
+const { resolveSessionPlanCheckUser } = await import("@/lib/dispatch/session-plan");
 
 const target = { repositoryFullName: "guchi-apps/issue-deck", issueNumber: 5318 };
 
@@ -78,5 +81,46 @@ describe("resolveInterruptedSession", () => {
     mocks.rerunPullRequestAutoMerge.mockRejectedValue(new Error("boom"));
     expect(await resolveInterruptedSession(target)).toEqual({ removed: true, rerunPullRequest: null });
     error.mockRestore();
+  });
+});
+
+/** #6665。確認待ちを外すほかの経路も、外れたときだけ自動マージの判定をやり直す */
+describe.each([
+  ["resolveSessionPlanCheckUser", resolveSessionPlanCheckUser],
+  ["resolveFixedInstructionCheckUser", resolveFixedInstructionCheckUser],
+  ["resolveNotStartedSession", resolveNotStartedSession],
+])("%s", (_name, resolve) => {
+  beforeEach(() => {
+    mocks.fetchPullRequestsForHead.mockResolvedValue([{ number: 5322 }]);
+  });
+
+  it("外れたら、openなPRのauto-mergeジョブをやり直す", async () => {
+    expect(await resolve(target)).toBe(true);
+    expect(mocks.rerunPullRequestAutoMerge).toHaveBeenCalledWith({
+      owner: "guchi-apps",
+      repo: "issue-deck",
+      number: 5322,
+      token: "token",
+    });
+  });
+
+  it("外れなかったときはPRに触らない", async () => {
+    mocks.removeCheckUserWithReason.mockResolvedValue(false);
+    await resolve(target);
+    expect(mocks.fetchPullRequestsForHead).not.toHaveBeenCalled();
+  });
+
+  it("やり直しが失敗しても、外したことは成功として返す", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.rerunPullRequestAutoMerge.mockRejectedValue(new Error("boom"));
+    expect(await resolve(target)).toBe(true);
+    error.mockRestore();
+  });
+});
+
+describe("resolveFixedInstructionCheckUser（レビュー指摘の修正依頼）", () => {
+  it("マージ待ちの札まで外す回は、直す前のHEADを判定し直さない", async () => {
+    await resolveFixedInstructionCheckUser({ ...target, allowMergeReason: true });
+    expect(mocks.fetchPullRequestsForHead).not.toHaveBeenCalled();
   });
 });

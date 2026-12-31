@@ -18,3 +18,21 @@ export async function rerunAutoMergeForIssue(params: {
   const outcome = await rerunPullRequestAutoMerge({ owner, repo, number: pullRequest.number, token });
   return outcome.ok ? pullRequest.number : null;
 }
+
+/**
+ * `rerunAutoMergeForIssue`の失敗を記録だけにする版（#6665）。確認待ちは外し終えているので、
+ * やり直せなくても呼び出し元は成功として扱う。
+ */
+export async function tryRerunAutoMergeForIssue(
+  params: Parameters<typeof rerunAutoMergeForIssue>[0],
+): Promise<number | null> {
+  try {
+    return await rerunAutoMergeForIssue(params);
+  } catch (error) {
+    console.error(
+      `[dispatch] 確認待ちを外したIssueのPRの自動マージ判定をやり直せませんでした（${params.owner}/${params.repo}#${params.issueNumber}）`,
+      error,
+    );
+    return null;
+  }
+}

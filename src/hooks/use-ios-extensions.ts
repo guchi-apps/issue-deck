@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { StoredIosWidgetPreview } from "@/lib/ios-extension-layout";
 import type { IosWidgetSnapshotRun, StoredIosWidgetSnapshots } from "@/lib/ios-widget-snapshots";
+import type { NavCountValue } from "@/lib/nav-count-value";
 import { countIosExtensions, type IosExtension, type IosExtensionFeature } from "@/lib/ios-extensions";
 
 export type IosExtensionRepository = {
@@ -33,14 +34,15 @@ const isSnapshotActive = (repository: IosExtensionRepository) =>
 type IosExtensionsResponse = { repositories?: IosExtensionRepository[] } | null;
 
 /**
- * ホームのカード・左メニューに出す合計件数（#6015）。マウント時に1回取る。取得中・取得失敗は
- * `null`で、0件と区別する。iOS拡張画面が取り直したぶんは`update`で反映する。
+ * ホームのカード・左メニューに出す合計件数（#6015）。マウント時に1回取る。取得中は`"loading"`、
+ * 取得失敗は`"failed"`で、0件と区別する。iOS拡張画面が取り直したぶんは`update`で反映する。
  */
 export function useIosExtensionsCount() {
-  const [count, setCount] = useState<number | null>(null);
+  const [count, setCount] = useState<NavCountValue>("loading");
 
   const update = useCallback((repositories: IosExtensionRepository[]) => {
-    setCount(countIosExtensions(repositories));
+    // 走査の失敗はHTTP 200でも件数が`null`になる
+    setCount(countIosExtensions(repositories) ?? "failed");
   }, []);
 
   useEffect(() => {
@@ -49,8 +51,9 @@ export function useIosExtensionsCount() {
         const response = await fetch("/api/repositories/ios-extensions?summary=1");
         const json = (await response.json().catch(() => null)) as IosExtensionsResponse;
         if (response.ok && json?.repositories) update(json.repositories);
+        else setCount("failed");
       } catch {
-        // 件数が出ないだけにする
+        setCount("failed");
       }
     }, 0);
     return () => window.clearTimeout(timer);

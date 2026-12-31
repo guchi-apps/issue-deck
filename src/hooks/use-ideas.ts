@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import type { NavCountValue } from "@/lib/nav-count-value";
+
 export type IdeaSummary = {
   name: string;
   path: string;
@@ -13,11 +15,11 @@ export type IdeaSummary = {
 
 /**
  * 左メニュー「構想」の件数（#3639）。数えるのは`ideas/`直下のディレクトリ数で、
- * 本文は読まない（1リクエスト）。読み込めない間・リポジトリを読めない環境は`null`で、
- * 0件と区別する。構想画面で取得・削除したあとは`refresh`で取り直す。
+ * 本文は読まない（1リクエスト）。読み込み中は`"loading"`、取得に失敗した・リポジトリを
+ * 読めない環境は`"failed"`で、0件と区別する。構想画面で取得・削除したあとは`refresh`で取り直す。
  */
 export function useIdeasCount() {
-  const [count, setCount] = useState<number | null>(null);
+  const [count, setCount] = useState<NavCountValue>("loading");
 
   const refresh = useCallback(async () => {
     try {
@@ -25,9 +27,9 @@ export function useIdeasCount() {
       const json = (await response.json().catch(() => null)) as
         | { available?: boolean; ideas?: unknown[] }
         | null;
-      setCount(response.ok && json?.available && Array.isArray(json.ideas) ? json.ideas.length : null);
+      setCount(response.ok && json?.available && Array.isArray(json.ideas) ? json.ideas.length : "failed");
     } catch {
-      setCount(null);
+      setCount("failed");
     }
   }, []);
 

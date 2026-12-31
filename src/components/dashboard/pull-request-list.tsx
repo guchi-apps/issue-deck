@@ -16,6 +16,7 @@ import { PullRequestMergeHoldNotice } from "@/components/dashboard/pull-request-
 import { PullRequestChecksStrip } from "@/components/dashboard/pull-request-checks-strip";
 import { PullToRefreshIndicator } from "@/components/dashboard/pull-to-refresh-indicator";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
+import { CountPlaceholder } from "@/components/dashboard/nav-count";
 import { Button } from "@/components/ui/button";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { summarizeCiChecks } from "@/lib/ci-workflow-groups";
@@ -318,7 +319,11 @@ export function PullRequestList({
             {heading ?? title}
           </h1>
           <p className="truncate text-xs text-muted-foreground">
-            <span>{pullRequests.length}件</span>
+            {fetchedAt === null && pullRequests.length === 0 ? (
+              <CountPlaceholder state={error ? "failed" : "loading"} className="w-10 align-middle" />
+            ) : (
+              <span>{pullRequests.length}件</span>
+            )}
             {fetchedAt && <span className="ml-3">{`${formatTimeOfDay(fetchedAt)}時点`}</span>}
             {/* 何分間隔で更新中なのかを画面に出す（#1767）。**自動更新していないときも黙らない**
                 （#1797）——何も出ないと「自動更新していない」のか「この画面は状態を出さない」のかを

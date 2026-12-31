@@ -682,6 +682,10 @@ function buildRepository({
       latestVersion:
         newerHotfixVersion(pullRequests, releases, branchStatus?.releasedVersionByPr) ??
         resolveLatestVersion(releases, branchStatus?.releasedVersion ?? null),
+      releasedAt:
+        latestReleaseMergedAtByRepository(pullRequests).get(repository.fullName) ??
+        branchStatus?.mainHead?.committedAt ??
+        null,
     },
     activeLanes,
     releaseGroups,
@@ -779,8 +783,8 @@ function collectStartedIssues(
  *
  * 条件は左メニューの「未着手」ビュー（`not-started`）に揃えるが、**`00.check-user`は除かない**——
  * 保留にしているIssueも「待っている量」として見せるのがこの数字の目的。
- * - **Project Statusが無いIssueも数える**（#3651）。`resolveProgressStatus`は未登録を`ready`と
- *   みなす。Issueとして登録済みのものは、盤面へ載せる前でも未着手のバックログの一部なので、
+ * - **進捗が未設定のIssueも数える**（#3651）。`resolveProgressStatus`は未登録を`ready`と
+ *   みなす。Issueとして登録済みのものは、進捗が付く前でも未着手のバックログの一部なので、
  *   セッションを起動したものだけでなく登録済みの量を出す
  * - **`dispatchPendingAt`が立っているIssueは数えない。** 押した直後はStatusが`Ready`のままで、
  *   数えると押したのに未着手が減らない（#1347）

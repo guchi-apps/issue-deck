@@ -1521,7 +1521,6 @@ CI用プレースホルダ（`ci-placeholder`）が入っている値だけは�
 ダミー値（`GITHUB_APP_ID="123456"` / `NEXT_PUBLIC_GITHUB_APP_SLUG="ci-placeholder"`。`ci.yml`と同じ値）の
 まま**で、GitHub Appのインストール導線が成立せず`GithubInstallation`を1件も作れない。
 `POST /api/sync/issues`は`db.repository`を走査する作りなので、再同期しても永久に0件のままになる。
-`PROJECT_V2_OWNER`/`NUMBER`も未設定で、仮にIssueがあっても進捗は全件「未着手」になる。
 **#1419で直したのはSupabase側だけ**で、GitHub App側は残っていた。
 
 **worktreeごとにDBは分かれていない。** 全worktreeの`DATABASE_URL`が同じ`app_issue_deck_dev`を指すため、

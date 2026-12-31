@@ -9,7 +9,7 @@ const updateQaAnswerPendingState = vi.fn();
 const updateManyIssue = vi.fn();
 const findUniqueInstallation = vi.fn();
 const findFirstInstallation = vi.fn();
-const fetchProjectItem = vi.fn();
+const carryProgressToTransferredIssue = vi.fn();
 const findUniqueIssue = vi.fn();
 const createComment = vi.fn();
 const updateIssueApi = vi.fn();
@@ -59,13 +59,10 @@ vi.mock("@/lib/github/report-progress", () => ({
   },
 }));
 
-vi.mock("@/lib/github/projects-api", () => ({
-  get fetchProjectItem() {
-    return fetchProjectItem;
-  },
-}));
-
 vi.mock("@/lib/github/sync-issues", () => ({
+  get carryProgressToTransferredIssue() {
+    return carryProgressToTransferredIssue;
+  },
   get deleteIssueByGithubId() {
     return deleteIssueByGithubId;
   },
@@ -145,6 +142,7 @@ describe("POST /api/webhooks/github issues.transferred", () => {
     process.env.GITHUB_WEBHOOK_SECRET = SECRET;
     findUniqueRepository.mockReset();
     deleteIssueByGithubId.mockReset().mockResolvedValue(undefined);
+    carryProgressToTransferredIssue.mockReset().mockResolvedValue(null);
     upsertIssueFromWebhookPayload.mockReset().mockResolvedValue(undefined);
     updateQaAnswerPendingState.mockReset().mockResolvedValue(undefined);
   });
@@ -214,6 +212,11 @@ describe("POST /api/webhooks/github issues.transferred", () => {
       html_url: "https://github.com/guchi-apps/myroom/issues/268",
     });
     expect(deleteIssueByGithubId).toHaveBeenCalledWith(123);
+    // 消す前に進捗を引き継ぐ（#6670）
+    expect(carryProgressToTransferredIssue).toHaveBeenCalledWith({ githubIssueId: 123 }, 456);
+    expect(carryProgressToTransferredIssue.mock.invocationCallOrder[0]).toBeLessThan(
+      deleteIssueByGithubId.mock.invocationCallOrder[0],
+    );
   });
 
   it("移動の前後でIssueのGitHub IDが同じ場合は、移動元の行を消さない", async () => {
@@ -394,232 +397,15 @@ describe("POST /api/webhooks/github issue_comment", () => {
 });
 
 describe("POST /api/webhooks/github projects_v2_item", () => {
-  beforeEach(() => {
+  it("GitHub Projectsの操作は受け取っても進捗へ反映しない（#6670）", async () => {
     process.env.GITHUB_WEBHOOK_SECRET = SECRET;
-    findUniqueRepository.mockReset();
-    updateManyIssue.mockReset().mockResolvedValue({ count: 1 });
-    findUniqueInstallation.mockReset();
-    findFirstInstallation.mockReset();
-    fetchProjectItem.mockReset();
-    findUniqueIssue.mockReset().mockResolvedValue({ projectStatus: null, state: "OPEN", labels: [] });
-    createComment.mockReset().mockResolvedValue({ id: 1 });
-    updateIssueApi.mockReset().mockResolvedValue({});
-    process.env.NEXT_PUBLIC_GITHUB_APP_SLUG = "issue-deck";
-  });
+    updateManyIssue.mockReset();
 
-  afterEach(() => {
-    delete process.env.GITHUB_WEBHOOK_SECRET;
-    delete process.env.NEXT_PUBLIC_GITHUB_APP_SLUG;
-    vi.clearAllMocks();
-  });
-
-  function makeItemPayload(action: string, overrides: Record<string, unknown> = {}) {
-    return {
-      action,
-      projects_v2_item: { node_id: "PVTI_item1" },
-      installation: { id: 100 },
-      organization: { login: "guchi-apps" },
-      ...overrides,
-    };
-  }
-
-  it("Statusの変更をIssueへ反映する", async () => {
-    findUniqueInstallation.mockResolvedValue({ id: "inst-1", installationId: 100 });
-    fetchProjectItem.mockResolvedValue({
-      itemId: "PVTI_item1",
-      repositoryDatabaseId: 555,
-      issueNumber: 42,
-      status: "Implementation",
-    });
-    findUniqueRepository.mockResolvedValue({ id: "repo-1" });
-
-    const response = await POST(makeRequest(makeItemPayload("edited"), "projects_v2_item"));
+    const response = await POST(
+      makeRequest({ action: "edited", projects_v2_item: { node_id: "PVTI_item1" } }, "projects_v2_item"),
+    );
 
     expect(response.status).toBe(200);
-    expect(updateManyIssue).toHaveBeenCalledWith({
-      where: { repositoryId: "repo-1", number: 42, projectStatus: null },
-      data: { projectStatus: "Implementation", projectItemId: "PVTI_item1" },
-    });
-  });
-
-  it("installationが無い場合はorganization.loginからインストールを引く", async () => {
-    findFirstInstallation.mockResolvedValue({ id: "inst-1", installationId: 100 });
-    fetchProjectItem.mockResolvedValue({
-      itemId: "PVTI_item1",
-      repositoryDatabaseId: 555,
-      issueNumber: 42,
-      status: "Ready",
-    });
-    findUniqueRepository.mockResolvedValue({ id: "repo-1" });
-
-    const payload = makeItemPayload("created");
-    delete (payload as Record<string, unknown>).installation;
-    const response = await POST(makeRequest(payload, "projects_v2_item"));
-
-    expect(response.status).toBe(200);
-    expect(findFirstInstallation).toHaveBeenCalledWith({
-      where: { accountLogin: "guchi-apps" },
-    });
-    expect(updateManyIssue).toHaveBeenCalled();
-  });
-
-  // --- カンバンのドラッグ起点の起動（#991 Phase 3） ---
-
-  /** Ready から動かしたときの共通セットアップ。senderは人間 */
-  function arrangeDrag(to: string, overrides: Record<string, unknown> = {}) {
-    findUniqueInstallation.mockResolvedValue({ id: "inst-1", installationId: 100 });
-    fetchProjectItem.mockResolvedValue({
-      itemId: "PVTI_item1",
-      repositoryDatabaseId: 555,
-      issueNumber: 42,
-      status: to,
-    });
-    findUniqueRepository.mockResolvedValue({ id: "repo-1", ownerLogin: "guchi-apps", name: "issue-deck" });
-    findUniqueIssue.mockResolvedValue({ projectStatus: "Ready", state: "OPEN", labels: [] });
-    return makeItemPayload("edited", { sender: { login: "m-guchi" }, ...overrides });
-  }
-
-  it.each(["Planning", "Implementation"])("Project上の%sへの移動はStatus同期だけを行い、Actionsを起動しない", async (status) => {
-    const response = await POST(makeRequest(arrangeDrag(status), "projects_v2_item"));
-    expect(response.status).toBe(200);
-    expect(createComment).not.toHaveBeenCalled();
-    expect(updateIssueApi).not.toHaveBeenCalled();
-  });
-
-  it("Planning→Implementation でも承認待ちでなければ何もしない", async () => {
-    const payload = arrangeDrag("Implementation");
-    findUniqueIssue.mockResolvedValue({
-      projectStatus: "Planning",
-      state: "OPEN",
-      labels: [{ name: "01.planning" }],
-    });
-
-    await POST(makeRequest(payload, "projects_v2_item"));
-
-    expect(createComment).not.toHaveBeenCalled();
-    expect(updateIssueApi).not.toHaveBeenCalled();
-  });
-
-  it("11.local が付いていれば起動しない（ローカルセッションで対応中）", async () => {
-    const payload = arrangeDrag("Implementation");
-    findUniqueIssue.mockResolvedValue({
-      projectStatus: "Ready",
-      state: "OPEN",
-      labels: [{ name: "11.local" }],
-    });
-
-    await POST(makeRequest(payload, "projects_v2_item"));
-
-    expect(createComment).not.toHaveBeenCalled();
-  });
-
-  it("issue-deck自身のGitHub Appによる変更では起動しない（報告APIの自己ループ防止）", async () => {
-    const payload = arrangeDrag("Implementation", { sender: { login: "issue-deck[bot]" } });
-
-    const response = await POST(makeRequest(payload, "projects_v2_item"));
-
-    expect(response.status).toBe(200);
-    expect(createComment).not.toHaveBeenCalled();
-    // Statusの取り込み自体は行う
-    expect(updateManyIssue).toHaveBeenCalled();
-  });
-
-  it("Ready以外からの遷移では起動しない", async () => {
-    const payload = arrangeDrag("Implementation");
-    findUniqueIssue.mockResolvedValue({ projectStatus: "Develop", state: "OPEN", labels: [] });
-
-    await POST(makeRequest(payload, "projects_v2_item"));
-
-    expect(createComment).not.toHaveBeenCalled();
-  });
-
-  it("closedなIssueでは起動しない", async () => {
-    const payload = arrangeDrag("Implementation");
-    findUniqueIssue.mockResolvedValue({ projectStatus: "Ready", state: "CLOSED", labels: [] });
-
-    await POST(makeRequest(payload, "projects_v2_item"));
-
-    expect(createComment).not.toHaveBeenCalled();
-  });
-
-  it("Webhookが再配信されても二重投稿しない（比較更新が0件なら以降を行わない）", async () => {
-    const payload = arrangeDrag("Implementation");
-    // 先行する配信が既にStatusを進めており、遷移前Statusでの更新が1件も当たらない状態
-    updateManyIssue.mockResolvedValue({ count: 0 });
-
-    const response = await POST(makeRequest(payload, "projects_v2_item"));
-
-    expect(response.status).toBe(200);
-    expect(createComment).not.toHaveBeenCalled();
-  });
-
-  it("コメント投稿に失敗してもWebhookは成功で返す（Statusの取り込みは済んでいるため）", async () => {
-    const payload = arrangeDrag("Implementation");
-    createComment.mockRejectedValue(new Error("boom"));
-
-    const response = await POST(makeRequest(payload, "projects_v2_item"));
-
-    expect(response.status).toBe(200);
-  });
-
-  it("Projectから外れたらStatusを消してラベル起点の判定へ戻す", async () => {
-    findUniqueInstallation.mockResolvedValue({ id: "inst-1", installationId: 100 });
-
-    const response = await POST(makeRequest(makeItemPayload("deleted"), "projects_v2_item"));
-
-    expect(response.status).toBe(200);
-    expect(updateManyIssue).toHaveBeenCalledWith({
-      where: { projectItemId: "PVTI_item1" },
-      data: { projectStatus: null, projectItemId: null },
-    });
-    // Projectから外れているのでGitHubへ問い合わせる必要はない
-    expect(fetchProjectItem).not.toHaveBeenCalled();
-  });
-
-  it("archivedもStatusを消す対象にする", async () => {
-    findUniqueInstallation.mockResolvedValue({ id: "inst-1", installationId: 100 });
-
-    await POST(makeRequest(makeItemPayload("archived"), "projects_v2_item"));
-
-    expect(updateManyIssue).toHaveBeenCalledWith({
-      where: { projectItemId: "PVTI_item1" },
-      data: { projectStatus: null, projectItemId: null },
-    });
-  });
-
-  it("Issue以外（PR等）のアイテムは何もしない", async () => {
-    findUniqueInstallation.mockResolvedValue({ id: "inst-1", installationId: 100 });
-    fetchProjectItem.mockResolvedValue(null);
-
-    const response = await POST(makeRequest(makeItemPayload("edited"), "projects_v2_item"));
-
-    expect(response.status).toBe(200);
-    expect(updateManyIssue).not.toHaveBeenCalled();
-  });
-
-  it("未接続のリポジトリのIssueは無視する", async () => {
-    findUniqueInstallation.mockResolvedValue({ id: "inst-1", installationId: 100 });
-    fetchProjectItem.mockResolvedValue({
-      itemId: "PVTI_item1",
-      repositoryDatabaseId: 999,
-      issueNumber: 1,
-      status: "Done",
-    });
-    findUniqueRepository.mockResolvedValue(null);
-
-    const response = await POST(makeRequest(makeItemPayload("edited"), "projects_v2_item"));
-
-    expect(response.status).toBe(200);
-    expect(updateManyIssue).not.toHaveBeenCalled();
-  });
-
-  it("インストールが見つからない場合は何もしない", async () => {
-    findUniqueInstallation.mockResolvedValue(null);
-
-    const response = await POST(makeRequest(makeItemPayload("edited"), "projects_v2_item"));
-
-    expect(response.status).toBe(200);
-    expect(fetchProjectItem).not.toHaveBeenCalled();
     expect(updateManyIssue).not.toHaveBeenCalled();
   });
 });

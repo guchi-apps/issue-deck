@@ -61,7 +61,7 @@ export type SubIssue = {
    */
   repositoryFullName: string;
   /**
-   * GitHub Projects v2のStatus。DBキャッシュに無い場合はnull。
+   * 進捗（DBの`Issue.projectStatus`）。未設定・DBに無い場合はnull。
    * 進捗の判定は@/lib/issue-progressのresolveProgressStatusを通すこと
    */
   projectStatus: string | null;
@@ -175,9 +175,8 @@ export type Issue = {
    */
   manualStepHostApplications?: { host: string; applied: boolean }[] | null;
   /**
-   * GitHub Projects v2のStatus（例: "Implementation"）。Projectに未登録のIssueはnull。
-   * 進捗状態を判定するときはこの値を直接見ず、@/lib/issue-progressのresolveProgressStatusを
-   * 通すこと（Statusがnullなら進捗ラベルへフォールバックする）
+   * 進捗（例: "Implementation"）。この値の正はissue-deckのDB（#6670）。未設定ならnull。
+   * 進捗状態を判定するときはこの値を直接見ず、@/lib/issue-progressのresolveProgressStatusを通すこと
    */
   projectStatus: string | null;
   htmlUrl: string;

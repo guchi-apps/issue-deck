@@ -56,7 +56,7 @@ export function MobileIssuePropertiesSection({
     assignees: repoAssignees,
     isLoading: isMetaLoading,
   } = useIssueRepoMeta(issue.repositoryFullName);
-  // Projectへ未登録なら畳んだ行にも出さない（「未着手」と偽らない。セレクト側と同じ判定）
+  // 進捗が未設定なら畳んだ行にも出さない（「未着手」と偽らない。セレクト側と同じ判定）
   const progress = issue.projectStatus ? getProgressStatusDef(resolveProgressStatus(issue)) : null;
 
   return (

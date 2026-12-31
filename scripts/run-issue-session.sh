@@ -206,11 +206,12 @@ DEV_SERVER_STARTED=0
 # 見つからなければ空を返し、呼び出し側が「報告しない」を選ぶ。
 dispatch_env_value() {
   local name="$1"
-  if [[ -n "${!name:-}" ]]; then
+  local env_file="${ISSUE_DECK_DISPATCH_ENV:-$HOME/.config/issue-deck/dispatch.env}"
+  # 鍵はファイルを優先する（#6631）。tmuxサーバー経由で、差し替える前の値が環境変数に残ることがある
+  if [[ -n "${!name:-}" ]] && [[ "$name" != DISPATCH_SECRET || ! -f "$env_file" ]]; then
     printf '%s' "${!name}"
     return 0
   fi
-  local env_file="${ISSUE_DECK_DISPATCH_ENV:-$HOME/.config/issue-deck/dispatch.env}"
   [[ -f "$env_file" ]] || return 0
   # shellcheck disable=SC1090
   (source "$env_file" >/dev/null 2>&1; printf '%s' "${!name:-}")

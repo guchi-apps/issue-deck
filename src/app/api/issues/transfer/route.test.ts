@@ -8,6 +8,8 @@ const transferIssue = vi.fn();
 const syncRepositoryIssues = vi.fn();
 const upsertIssueAndGetDisplay = vi.fn();
 const deleteTransferredSourceIssue = vi.fn();
+const carryProgressToTransferredIssue = vi.fn();
+const importIssueByNumber = vi.fn();
 
 vi.mock("@/lib/auth-user", () => ({
   get getCurrentUser() {
@@ -41,7 +43,16 @@ vi.mock("@/lib/github/issues-api", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/github/issue-import", () => ({
+  get importIssueByNumber() {
+    return importIssueByNumber;
+  },
+}));
+
 vi.mock("@/lib/github/sync-issues", () => ({
+  get carryProgressToTransferredIssue() {
+    return carryProgressToTransferredIssue;
+  },
   get syncRepositoryIssues() {
     return syncRepositoryIssues;
   },
@@ -93,6 +104,8 @@ describe("POST /api/issues/transfer", () => {
     syncRepositoryIssues.mockReset().mockResolvedValue(undefined);
     upsertIssueAndGetDisplay.mockReset();
     deleteTransferredSourceIssue.mockReset().mockResolvedValue(undefined);
+    carryProgressToTransferredIssue.mockReset().mockResolvedValue(null);
+    importIssueByNumber.mockReset().mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -115,6 +128,47 @@ describe("POST /api/issues/transfer", () => {
     // 移動元の番号のまま残ると、GitHub上に存在しないIssueとして一覧に出続ける（#2406）
     expect(deleteTransferredSourceIssue).toHaveBeenCalledWith(SOURCE_REPO.id, 1, 999);
     expect(syncRepositoryIssues).not.toHaveBeenCalled();
+  });
+
+  it("移動元の行を消す前に進捗を引き継ぎ、応答にも載せる（#6670）", async () => {
+    transferIssue.mockResolvedValue({ id: 999, number: 5 });
+    upsertIssueAndGetDisplay.mockResolvedValue({ id: "issue-1", number: 5, projectStatus: null });
+    carryProgressToTransferredIssue.mockResolvedValue("Implementation");
+
+    const response = await POST(
+      makeRequest({
+        repositoryFullName: SOURCE_REPO.fullName,
+        number: 1,
+        newRepositoryFullName: DESTINATION_REPO.fullName,
+      }),
+    );
+
+    expect(carryProgressToTransferredIssue).toHaveBeenCalledWith(
+      { repositoryId: SOURCE_REPO.id, number: 1 },
+      999,
+    );
+    expect(carryProgressToTransferredIssue.mock.invocationCallOrder[0]).toBeLessThan(
+      deleteTransferredSourceIssue.mock.invocationCallOrder[0],
+    );
+    expect((await response.json()).issue.projectStatus).toBe("Implementation");
+  });
+
+  it("再取得に失敗した場合も、移動元を消す前に移動先を取り込んで進捗を引き継ぐ（#6670）", async () => {
+    transferIssue.mockRejectedValue(new IssueTransferPartialError(5, new Error("404")));
+    importIssueByNumber.mockResolvedValue(BigInt(999));
+
+    await POST(
+      makeRequest({
+        repositoryFullName: SOURCE_REPO.fullName,
+        number: 1,
+        newRepositoryFullName: DESTINATION_REPO.fullName,
+      }),
+    );
+
+    expect(importIssueByNumber).toHaveBeenCalledWith(DESTINATION_REPO, 5);
+    expect(carryProgressToTransferredIssue.mock.invocationCallOrder[0]).toBeLessThan(
+      syncRepositoryIssues.mock.invocationCallOrder[0],
+    );
   });
 
   it("再取得が最終的に失敗した場合は移動元リポジトリを再同期してクリーンアップする", async () => {

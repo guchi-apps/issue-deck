@@ -7,7 +7,8 @@ const issueCount = vi.fn();
 const issueUpdateMany = vi.fn();
 const dispatchSessionFindMany = vi.fn();
 const getInstallationToken = vi.fn();
-const fetchProjectItems = vi.fn();
+/** 進捗巡回の対象選びでDBが返すIssue（`projectItem`の形）。`issueRowsFor`がDBの行へ直して返す */
+const progressIssues = vi.fn();
 const fetchPullRequestsForHead = vi.fn();
 const fetchPullRequest = vi.fn();
 const fetchBranchHeadSha = vi.fn();
@@ -57,12 +58,6 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/github/app-auth", () => ({
   get getInstallationToken() {
     return getInstallationToken;
-  },
-}));
-
-vi.mock("@/lib/github/projects-api", () => ({
-  get fetchProjectItems() {
-    return fetchProjectItems;
   },
 }));
 
@@ -154,8 +149,6 @@ const REPO = {
 
 function projectItem(overrides: Record<string, unknown> = {}) {
   return {
-    itemId: "item-1",
-    repositoryDatabaseId: 555,
     issueNumber: 2294,
     issueOpen: true,
     status: "Develop PR",
@@ -203,7 +196,15 @@ function issueRowsFor(rows: {
     }) => {
       if (args?.where?.body?.contains !== undefined) return rows.fixIssue ?? [];
       if (args?.where?.repositoryId !== undefined && args.where.title === undefined) {
-        return rows.progress ?? [];
+        return (
+          rows.progress ??
+          (progressIssues() as ReturnType<typeof projectItem>[]).map((item) => ({
+            repositoryId: REPO.id,
+            number: item.issueNumber,
+            state: item.issueOpen ? "OPEN" : "CLOSED",
+            projectStatus: item.status,
+          }))
+        );
       }
       const title = args?.where?.title;
       if (title === undefined) return rows.staleCheckUser ?? [];
@@ -259,14 +260,12 @@ describe("runProgressSweep", () => {
     resetContentCheckCacheForTest();
     fetchPullRequestFiles.mockResolvedValue([]);
     delete process.env.PROGRESS_SWEEP_INTERVAL_MINUTES;
-    process.env.PROJECT_V2_OWNER = "guchi-apps";
-    process.env.PROJECT_V2_NUMBER = "1";
 
     repositoryFindMany.mockResolvedValue([REPO]);
     issueFindMany.mockImplementation(issueRowsFor({}));
     dispatchSessionFindMany.mockResolvedValue([]);
     getInstallationToken.mockResolvedValue("token");
-    fetchProjectItems.mockResolvedValue([projectItem()]);
+    progressIssues.mockReturnValue([projectItem()]);
     fetchPullRequestsForHead.mockImplementation(pullRequestsForHead([mergedPullRequest()]));
     // mainの先端は別のSHAにしておく（mainとの比較がSHA同士で行われることを確かめるため。#5438）
     fetchBranchHeadSha.mockImplementation(async (_owner: string, _repo: string, branch: string) =>
@@ -289,8 +288,6 @@ describe("runProgressSweep", () => {
   });
 
   afterEach(() => {
-    delete process.env.PROJECT_V2_OWNER;
-    delete process.env.PROJECT_V2_NUMBER;
     delete process.env.PROGRESS_SWEEP_INTERVAL_MINUTES;
   });
 
@@ -568,131 +565,41 @@ describe("runProgressSweep", () => {
     const second = await runProgressSweep({ now: new Date(NOW.getTime() + 60_000) });
 
     expect(second.swept).toBe(false);
-    expect(fetchProjectItems).toHaveBeenCalledTimes(1);
+    expect(progressIssues).toHaveBeenCalledTimes(1);
 
     const forced = await runProgressSweep({ now: new Date(NOW.getTime() + 60_000), force: true });
     expect(forced.swept).toBe(true);
   });
 
-  describe("対象選びはDB、盤面は間隔を空けた安全網（#5440）", () => {
-    const TEN_MINUTES_LATER = new Date(NOW.getTime() + 10 * 60_000);
+  it("対象は3経路の進捗とopen/closedで絞り込んでDBから選ぶ（#5440・#6670）", async () => {
+    const result = await runProgressSweep({ now: NOW });
 
-    function progressRow(number: number, projectStatus: string, state: "OPEN" | "CLOSED" = "OPEN") {
-      return { repositoryId: REPO.id, number, state, projectStatus };
-    }
-
-    afterEach(() => {
-      delete process.env.PROGRESS_SWEEP_BOARD_INTERVAL_MINUTES;
+    const where = issueFindMany.mock.calls
+      .map((call) => call[0]?.where)
+      .find((w) => w?.repositoryId !== undefined && w?.title === undefined);
+    expect(where).toEqual({
+      repositoryId: { in: [REPO.id] },
+      OR: [
+        {
+          state: "OPEN",
+          projectStatus: { in: ["Develop PR", "Implementation", "Develop", "Release", "Done"] },
+        },
+        { state: "CLOSED", projectStatus: { in: ["Develop", "Release"] } },
+      ],
     });
+    expect(result.candidates).toBe(1);
+  });
 
-    it("盤面を読まない巡回では、DBで選んだIssueだけを見る", async () => {
-      await runProgressSweep({ now: NOW });
-      fetchProjectItems.mockClear();
-      issueFindMany.mockImplementation(issueRowsFor({ progress: [progressRow(2294, "Develop PR")] }));
+  it("トークンを取れないinstallationのIssueは見送り、リポジトリ名を返す", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    getInstallationToken.mockRejectedValue(new Error("401"));
 
-      const result = await runProgressSweep({ now: TEN_MINUTES_LATER });
+    const result = await runProgressSweep({ now: NOW });
 
-      expect(fetchProjectItems).not.toHaveBeenCalled();
-      expect(result.boardRead).toBe(false);
-      expect(result.candidates).toBe(1);
-      expect(result.actions).toEqual([
-        { repositoryFullName: "guchi-apps/issue-deck", issueNumber: 2294, kind: "advanced" },
-      ]);
-      // 3経路の進捗とopen/closedで絞り込む
-      const where = issueFindMany.mock.calls
-        .map((call) => call[0]?.where)
-        .find((w) => w?.repositoryId !== undefined && w?.title === undefined);
-      expect(where).toEqual({
-        repositoryId: { in: [REPO.id] },
-        OR: [
-          {
-            state: "OPEN",
-            projectStatus: { in: ["Develop PR", "Implementation", "Develop", "Release", "Done"] },
-          },
-          { state: "CLOSED", projectStatus: { in: ["Develop", "Release"] } },
-        ],
-      });
-    });
-
-    it("間隔（既定60分）を過ぎた巡回では盤面を読み、DBに無いIssueも拾う", async () => {
-      await runProgressSweep({ now: NOW });
-      fetchProjectItems.mockClear();
-      issueFindMany.mockImplementation(issueRowsFor({ progress: [progressRow(10, "Develop", "CLOSED")] }));
-      fetchProjectItems.mockResolvedValue([projectItem({ issueNumber: 2294 })]);
-
-      const result = await runProgressSweep({ now: new Date(NOW.getTime() + 60 * 60_000) });
-
-      expect(fetchProjectItems).toHaveBeenCalledTimes(1);
-      expect(result.boardRead).toBe(true);
-      expect(result.candidates).toBe(1);
-      expect(result.closedCandidates).toBe(1);
-    });
-
-    it("forceなら間隔に関係なく盤面を読む", async () => {
-      await runProgressSweep({ now: NOW });
-      fetchProjectItems.mockClear();
-
-      const result = await runProgressSweep({ now: TEN_MINUTES_LATER, force: true });
-
-      expect(fetchProjectItems).toHaveBeenCalledTimes(1);
-      expect(result.boardRead).toBe(true);
-    });
-
-    it("PROGRESS_SWEEP_BOARD_INTERVAL_MINUTES=0 なら毎巡読む（従来の挙動）", async () => {
-      process.env.PROGRESS_SWEEP_BOARD_INTERVAL_MINUTES = "0";
-      await runProgressSweep({ now: NOW });
-      await runProgressSweep({ now: TEN_MINUTES_LATER });
-
-      expect(fetchProjectItems).toHaveBeenCalledTimes(2);
-    });
-
-    it("DBと盤面の両方にあるIssueは、読んだばかりの盤面の進捗・openを採る", async () => {
-      // DBでは`Done`のopen（close漏れ側）だが、盤面では`Develop PR`へ差し戻されている
-      issueFindMany.mockImplementation(issueRowsFor({ progress: [progressRow(2294, "Done")] }));
-      fetchProjectItems.mockResolvedValue([projectItem({ issueNumber: 2294, status: "Develop PR" })]);
-
-      const result = await runProgressSweep({ now: NOW });
-
-      expect(result.candidates).toBe(1);
-      expect(result.mergedOpenCandidates).toBe(0);
-      expect(updateIssue).not.toHaveBeenCalled();
-    });
-
-    it("盤面でreopenされていれば、DBがclosedのままでもclosed経路に回さない", async () => {
-      issueFindMany.mockImplementation(issueRowsFor({ progress: [progressRow(2294, "Develop", "CLOSED")] }));
-      fetchProjectItems.mockResolvedValue([projectItem({ issueNumber: 2294, status: "Develop", issueOpen: true })]);
-
-      const result = await runProgressSweep({ now: NOW });
-
-      expect(result.closedCandidates).toBe(0);
-      expect(result.mergedOpenCandidates).toBe(1);
-    });
-
-    it("盤面でStatusが外れていれば、DBの古い進捗で巡回しない", async () => {
-      issueFindMany.mockImplementation(issueRowsFor({ progress: [progressRow(2294, "Develop PR")] }));
-      fetchProjectItems.mockResolvedValue([projectItem({ issueNumber: 2294, status: null })]);
-
-      const result = await runProgressSweep({ now: NOW });
-
-      expect(result.candidates).toBe(0);
-      expect(fetchPullRequestsForHead).not.toHaveBeenCalled();
-    });
-
-    it("盤面が読めなくてもDBで選んだ分は巡回し、次の巡回で盤面を読み直す", async () => {
-      const error = vi.spyOn(console, "error").mockImplementation(() => {});
-      issueFindMany.mockImplementation(issueRowsFor({ progress: [progressRow(2294, "Develop PR")] }));
-      fetchProjectItems.mockRejectedValueOnce(new Error("502"));
-
-      const first = await runProgressSweep({ now: NOW });
-      expect(first.boardRead).toBe(false);
-      expect(first.failedRepositories).toEqual(["guchi-apps/issue-deck"]);
-      expect(first.candidates).toBe(1);
-
-      const second = await runProgressSweep({ now: TEN_MINUTES_LATER });
-      expect(second.boardRead).toBe(true);
-      expect(fetchProjectItems).toHaveBeenCalledTimes(2);
-      error.mockRestore();
-    });
+    expect(result.candidates).toBe(0);
+    expect(result.failedRepositories).toEqual(["guchi-apps/issue-deck"]);
+    expect(fetchPullRequestsForHead).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it("PROGRESS_SWEEP_INTERVAL_MINUTES=0 で止められる", async () => {
@@ -701,11 +608,11 @@ describe("runProgressSweep", () => {
     const result = await runProgressSweep({ now: NOW });
 
     expect(result).toMatchObject({ swept: false, disabled: true });
-    expect(fetchProjectItems).not.toHaveBeenCalled();
+    expect(progressIssues).not.toHaveBeenCalled();
   });
 
   it("マージ時に外しそこねた 00.check-user を外す（#2335。signaly#200の形）", async () => {
-    fetchProjectItems.mockResolvedValue([]);
+    progressIssues.mockReturnValue([]);
     issueFindMany.mockImplementation(issueRowsFor({ staleCheckUser: [staleCheckUserRow(200)] }));
     fetchPullRequestsForHead.mockResolvedValue([
       { state: "closed", merged_at: CHECK_USER_MERGED_AT },
@@ -747,7 +654,7 @@ describe("runProgressSweep", () => {
   });
 
   it("探すのは Develop・Release にいるopenなIssueだけ", async () => {
-    fetchProjectItems.mockResolvedValue([]);
+    progressIssues.mockReturnValue([]);
     issueFindMany.mockImplementation(issueRowsFor({ staleCheckUser: [staleCheckUserRow(200)] }));
     fetchPullRequestsForHead.mockResolvedValue([]);
 
@@ -763,7 +670,7 @@ describe("runProgressSweep", () => {
   });
 
   it("マージより後に付いた確認待ちは外さない（判定前にマージされた場合の事後確認。#1968）", async () => {
-    fetchProjectItems.mockResolvedValue([]);
+    progressIssues.mockReturnValue([]);
     issueFindMany.mockImplementation(
       issueRowsFor({ staleCheckUser: [staleCheckUserRow(200, new Date("2026-08-25T11:30:00Z"))] }),
     );
@@ -779,7 +686,7 @@ describe("runProgressSweep", () => {
   });
 
   it("まだ開いているPRがあれば外さない（本物のマージ待ち）", async () => {
-    fetchProjectItems.mockResolvedValue([]);
+    progressIssues.mockReturnValue([]);
     issueFindMany.mockImplementation(issueRowsFor({ staleCheckUser: [staleCheckUserRow(200)] }));
     fetchPullRequestsForHead.mockResolvedValue([
       { state: "closed", merged_at: CHECK_USER_MERGED_AT },
@@ -794,7 +701,7 @@ describe("runProgressSweep", () => {
   });
 
   it("issue-<番号>のマージ済みPRが無ければ外さない（人が手で付けた確認待ちを消さない）", async () => {
-    fetchProjectItems.mockResolvedValue([]);
+    progressIssues.mockReturnValue([]);
     issueFindMany.mockImplementation(issueRowsFor({ staleCheckUser: [staleCheckUserRow(200)] }));
     fetchPullRequestsForHead.mockResolvedValue([]);
 
@@ -806,7 +713,7 @@ describe("runProgressSweep", () => {
   });
 
   it("DBが古くて実際には付いていなかった場合、巡回の成果として数えない", async () => {
-    fetchProjectItems.mockResolvedValue([]);
+    progressIssues.mockReturnValue([]);
     issueFindMany.mockImplementation(issueRowsFor({ staleCheckUser: [staleCheckUserRow(200)] }));
     fetchPullRequestsForHead.mockResolvedValue([
       { state: "closed", merged_at: CHECK_USER_MERGED_AT },
@@ -820,7 +727,7 @@ describe("runProgressSweep", () => {
   });
 
   it("全指摘が対応済みのコードレビューIssueを閉じ、成果に数える（#3216）", async () => {
-    fetchProjectItems.mockResolvedValue([]);
+    progressIssues.mockReturnValue([]);
     issueFindMany.mockImplementation(
       issueRowsFor({
         codeReview: [
@@ -856,7 +763,7 @@ describe("runProgressSweep", () => {
   });
 
   it("ラベルの無い手作業Issueへ 71.manual-step を付け直す", async () => {
-    fetchProjectItems.mockResolvedValue([]);
+    progressIssues.mockReturnValue([]);
     issueFindMany.mockImplementation(issueRowsFor({ manualStep: [manualStepRow(40)] }));
 
     const result = await runProgressSweep({ now: NOW });
@@ -870,7 +777,7 @@ describe("runProgressSweep", () => {
   });
 
   it("ラベル定義が無いリポジトリへは付けない（色も説明も無いラベルを生やさない）", async () => {
-    fetchProjectItems.mockResolvedValue([]);
+    progressIssues.mockReturnValue([]);
     fetchRepositoryLabelNames.mockResolvedValue(new Set(["00.check-user"]));
     issueFindMany.mockImplementation(issueRowsFor({ manualStep: [manualStepRow(40)] }));
 
@@ -880,22 +787,9 @@ describe("runProgressSweep", () => {
     expect(result.actions).toEqual([]);
   });
 
-  it("Project連携が無効でも手作業ラベルの埋め直しは行う", async () => {
-    delete process.env.PROJECT_V2_OWNER;
-    issueFindMany.mockImplementation(issueRowsFor({ manualStep: [manualStepRow(40)] }));
-
-    const result = await runProgressSweep({ now: NOW });
-
-    expect(fetchProjectItems).not.toHaveBeenCalled();
-    expect(result.candidates).toBe(0);
-    expect(result.actions).toHaveLength(1);
-  });
-
   describe("closedなIssueの取り残し回収（#2690）", () => {
     function closedProjectItem(overrides: Record<string, unknown> = {}) {
       return {
-        itemId: "item-2",
-        repositoryDatabaseId: 555,
         issueNumber: 3000,
         issueOpen: false,
         status: "Release",
@@ -905,7 +799,7 @@ describe("runProgressSweep", () => {
 
     beforeEach(() => {
       // openなIssue向けの既定候補と混ざらないよう、closed専用のアイテムだけにする
-      fetchProjectItems.mockResolvedValue([closedProjectItem()]);
+      progressIssues.mockReturnValue([closedProjectItem()]);
       compareBranches.mockResolvedValue({ aheadBy: 0, changedFiles: null, lastCommitAt: null });
     });
 
@@ -985,8 +879,6 @@ describe("runProgressSweep", () => {
   describe("本番反映済みなのにopenのまま残ったIssueのclose（#2715）", () => {
     function mergedOpenItem(overrides: Record<string, unknown> = {}) {
       return {
-        itemId: "item-3",
-        repositoryDatabaseId: 555,
         issueNumber: 2700,
         issueOpen: true,
         status: "Develop",
@@ -995,7 +887,7 @@ describe("runProgressSweep", () => {
     }
 
     beforeEach(() => {
-      fetchProjectItems.mockResolvedValue([mergedOpenItem()]);
+      progressIssues.mockReturnValue([mergedOpenItem()]);
       compareBranches.mockResolvedValue({ aheadBy: 0, changedFiles: null, lastCommitAt: null });
       reportProgressStatus.mockResolvedValue({ applied: true, from: "Develop", to: "Done" });
     });
@@ -1089,7 +981,7 @@ describe("runProgressSweep", () => {
     });
 
     it("Doneのままopenなものは、PR・比較を1回も引かずにcloseする", async () => {
-      fetchProjectItems.mockResolvedValue([mergedOpenItem({ status: "Done", issueNumber: 2690 })]);
+      progressIssues.mockReturnValue([mergedOpenItem({ status: "Done", issueNumber: 2690 })]);
 
       const result = await runProgressSweep({ now: NOW });
 
@@ -1189,7 +1081,7 @@ describe("runProgressSweep", () => {
     }
 
     beforeEach(() => {
-      fetchProjectItems.mockResolvedValue([
+      progressIssues.mockReturnValue([
         {
           itemId: "item-closed",
           repositoryDatabaseId: 555,

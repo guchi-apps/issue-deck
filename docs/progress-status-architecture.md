@@ -1,12 +1,63 @@
-# 進捗管理をGitHub Projectsへ移す設計
+# Issueの進捗管理の設計
 
 **いつ読むか**: Issueの進捗（未着手〜本番反映済）の扱いに関わるコードを触るとき。
-進捗をどこから読むべきか（＝Project Status。進捗ラベルはPhase 5で廃止済み）を確かめたいとき。
+進捗をどこから読むべきか（＝issue-deckのDB）を確かめたいとき。
 
-issue #991 の設計ドキュメント。**この文書が進捗管理の設計の一次情報源**で、各段階のIssueは
-ここを参照する（Issue側に設計を複製しない）。「Ready」〜「Done」の各状態が概念的に何を
-意味するか（検討中・レビュー中・確認待ち等との対応）は
+**この文書が進捗管理の設計の一次情報源**で、各段階のIssueはここを参照する（Issue側に設計を複製しない）。
+「Ready」〜「Done」の各状態が概念的に何を意味するか（検討中・レビュー中・確認待ち等との対応）は
 [Issue・PRの責任モデル](issue-pr-responsibility-model.md)「状態モデル」も参照。
+
+## 現在の設計：進捗の正はissue-deckのDB（#6670）
+
+**進捗の唯一の正は、issue-deckのDBの`Issue.projectStatus`。** #991ではGitHub ProjectsのStatusを正とし、
+DBをその写しにしていたが、盤面をGitHub上で直接使うことが無く、更新のたびの通信と、ずれを直す仕組みだけが
+残ったため、#6670で正をDBへ移した。**進捗の更新・問い合わせ・巡回・再同期はGitHub Projectsを読み書きしない。**
+盤面の値は切り替え時点で止まっており、GitHub上で動かしても反映されない（`projects_v2_item`のWebhookは
+届いても無視する）。列名と`Ready`〜`Closed`の値、`not_in_project`などの理由の名前は、当時のまま据え置いている。
+
+この文書で「Status」と書いているものは、すべてこの列の値を指す。
+
+| 操作 | 実体 |
+|---|---|
+| 書き込み（進捗報告API・画面・Webhook・巡回） | [`report-progress.ts`](../src/lib/github/report-progress.ts)の`reportProgressStatus` |
+| 問い合わせ（`GET /api/progress`） | [`query-progress.ts`](../src/lib/github/query-progress.ts) |
+| 再同期での補完と整理 | [`progress-reconcile.ts`](../src/lib/github/progress-reconcile.ts) |
+| 取り残しの巡回 | [`progress-sweep-run.ts`](../src/lib/github/progress-sweep-run.ts) |
+
+- **判定に使った値を更新の条件に含める**（compare-and-set）。読んでから書くまでに別の報告やcloseが入ると
+  0件更新になり、読み直して判定からやり直す。「closedのIssueは終端以外へ戻さない」「`onlyFrom`」は
+  これで同時実行でも守られる
+- **開閉もDBの値で判定する。** closeのWebhookが届く前の報告は通りうるが、届いた時点で
+  `closeStrandedProgress`が、`Develop`以降は巡回が回収する
+- **Issueの行がまだ無いときは、GitHubからIssue本体だけを取り込んでから書く**（起票直後の報告。
+  [`issue-import.ts`](../src/lib/github/issue-import.ts)）。番号がPRのもの・移動済みのものは取り込まず、
+  `not_in_project`を返す
+- 再同期は、ホストが実行できるリポジトリの未設定のopenなIssueを`Ready`にし、closedの取り残しを`Closed`へ寄せる
+
+### 進捗が失われる条件とバックアップ
+
+**DBのほかに控えは無い。** Issueの行が消えると進捗も消え、行を取り込み直しても未設定になる。
+
+- GitHub Appの接続を外す、またはリポジトリを対象から外す（リポジトリの行ごと消える）
+- 再同期で、GitHubの一覧に無いIssueの行が消える（同期を始めた後に取り込まれた行は消さない）
+- 別リポジトリへの移動では、移動元の進捗を移動先へ引き継ぐ（`carryProgressToTransferredIssue`）。
+  移動直後にGitHubから移動先を取得できなかったときだけは引き継げない
+
+戻す手段はDBのバックアップだけになる。本番DBは毎日3:00に全体を`mysqldump`しており、VPSとGoogle Driveに
+30日分ある（手順は`guchi-apps/vps`の`docs/backup.md`）。最悪で約1日分の進捗を失う。
+
+### 切り替えと、旧版へ戻すとき
+
+- 切り替えの前に、旧版の画面の「再同期」で盤面の値をDBへ取り込む（旧版の再同期は盤面を正としてDBへ写す）
+- **#6670より前の版へ戻したら、「再同期」を押さない。** 止まった盤面の古い値でDBが上書きされる。旧版の
+  進捗報告も盤面の現在値で判定するため、戻した間の進捗は信用しない
+- `PROJECT_V2_OWNER`・`PROJECT_V2_NUMBER`・`Issue.projectItemId`・GitHub AppのProjects権限は使っていないが、
+  戻せるように残してある。撤去は別Issueで行う
+
+---
+
+**ここから下は、設計の経緯と、いまも有効な個別の規則。** GitHub Projectsを正としていた頃の説明が含まれるが、
+上と食い違う箇所は上を優先する。
 
 ## 背景
 
@@ -21,10 +72,10 @@ Projects v2を読み書きできるようになったため前提が整った（
 
 ## 決定事項
 
-議論の結果、以下を最終形とする。**この4点が各段階の設計を規定する。**
+議論の結果、以下を最終形とする。**この4点が各段階の設計を規定した。**
 
 1. **進捗ラベル（`01.planning`〜`09.main`）は最終的に廃止する。** Statusを唯一の正にする
-   （Phase 5・#1010で実施済み）
+   （Phase 5・#1010で実施済み。Statusの置き場所は#6670でDBへ移した）
 2. **対象はマルチエージェント対応リポジトリ全体。** `shopping-list`・`dayspan`も同じProjectで管理する
 3. **実行基盤はGitHub ActionsとミニPC上のClaude Codeを併用する。** ローカル実行の主目的は
    セッションの保持
@@ -36,7 +87,7 @@ Status = 今どこにいるか、Label = どんな性質・条件があるか、
 
 ### StatusとProgressStatusKeyの対応
 
-| Project Status | `ProgressStatusKey` | かつての進捗ラベル（Phase 5で廃止） |
+| Status（`Issue.projectStatus`） | `ProgressStatusKey` | かつての進捗ラベル（Phase 5で廃止） |
 |---|---|---|
 | Ready | `ready` | （進捗ラベル無し） |
 | Planning | `planning` | `01.planning` |
@@ -56,61 +107,13 @@ Issueのcloseで入る（後述「closeは終端`Closed`への遷移として扱
 （`ADVANCED_PROGRESS_STATUSES`／`WORKFLOW_STEPS`）には含めない。含めると通常のIssueの表示まで
 「実装中（2/7）」のように分母が増え、到達し得ない段が常に1つ残るため。
 
-### 盤面へ載せるのもissue-deckの仕事
+### 進捗を持つのはIssueだけで、PRは持たない
 
-**Project WorkflowsのAuto-addには頼れない。** GitHub Docs
-[Adding items automatically](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/adding-items-automatically)
-のとおり、auto-addワークフローは**1つにつき1リポジトリ**で、数はプランで制限される。
-
-| プラン | auto-add の上限 |
-|---|---|
-| **Free** | **1** |
-| Pro / Team | 5 |
-| Enterprise Cloud | 20 |
-
-**Teamへ上げても5リポジトリまで**で、「対象はマルチエージェント対応リポジトリ全体」という
-決定事項に届かない（アプリは12個ある）。したがって**アイテムの追加もissue-deckが行う**（#1036。
-Phase 4で`dayspan`へ展開する段で判明した）。
-
-これは回避策ではなく、「Projectへの読み書きはissue-deckに一本化する」という中核の判断に
-アイテムの追加を含めただけである。載せるタイミングは2つ。
-
-| タイミング | 対象 |
-|---|---|
-| 進捗報告時（`reportProgressStatus`） | 報告されたIssueが盤面に無ければ載せる |
-| 再同期時（`addMissingProjectItems`） | `hasClaudeWorkflow`が真のリポジトリのopenなIssueで、盤面に無いもの |
-
-**再同期の対象を`hasClaudeWorkflow`で絞る**のは、issue-deckが20以上のリポジトリに接続しており
-全部を載せると盤面が埋まるため。closedなIssueも追加しない。
-
-**追加直後はStatusを`Ready`にする。** 未設定のままだと、そこからカードを動かしても遷移前が
-`Ready`にならず、カンバン起点の起動（Phase 3）が働かない。
-
-`addProjectV2ItemById`は**登録済みなら既存のアイテムを返す**ため、GitHub側のAuto-addを有効に
-したままでも重複しない。
-
-### Projectの対象はIssueのみ。PRはアイテムにしない
-
-Auto-addを使う場合は`is:issue`で絞り、**Pull Requestは追加しない。** issue-deck側から載せる
-経路はIssueしか扱わないため、そもそもPRは入らない。
-
-- **Statusの7段階がIssueの形をしている。** `Planning`・`Implementation`はPRにとって意味を持たず、
-  混ぜると半分の列が片方にとって無意味になる
-- **1つのIssueに複数のPRが発生するため、二重計上が倍数で効く。** #991は設計の記録・Phase 1の実装・
-  移行記録などで**4本のPR**（#1000・#1001・#1003・#1006）を生んだ。PRをアイテムにすると
-  1つの作業単位が5アイテムになり、「一望できる」というカンバンの価値が直接損なわれる
-- **PRの情報は既にIssue側に出ている。** issue-deckは`pull-request-link.ts`・`pull-request-ci.ts`・
-  `pull-request-timeline.ts`でPRとCIの状態をIssueのカードに表示している。Projectにも
-  `Linked pull requests`フィールドがあり、アイテムにしなくても紐づくPRは見える
-- `is:issue`を外すと、バージョンbump PR・リリースPR・ワークフロー修正PRまで流れ込む
-
-なお`fetchProjectItem`は`... on Issue`でクエリしているため、**PRが混ざってもnullを返して無視する**
-（[`projects-api.ts`](../src/lib/github/projects-api.ts)の`toSnapshot`）。誤って追加されても
-壊れないが、Statusを持ったまま盤面に居座ることにはなる。
-
-**隙間として、リリースPR（develop→main）とバージョンbump PRには対応するIssueが無く、盤面に
-現れない。** ただしリリースの進捗は「リリースされる側のIssue」が`Release` → `Done`と進むことで
-表現されており、リリース作業そのものをアイテムにしていないのは一貫している。
+- **Statusの7段階がIssueの形をしている。** `Planning`・`Implementation`はPRにとって意味を持たない
+- **1つのIssueに複数のPRが発生する。** #991は4本のPR（#1000・#1001・#1003・#1006）を生んだ。PRの状態は
+  `pull-request-link.ts`・`pull-request-ci.ts`・`pull-request-timeline.ts`がIssueのカードに出す
+- リリースPR（develop→main）には対応するIssueが無い。リリースの進捗は「リリースされる側のIssue」が
+  `Release` → `Done`と進むことで表す
 
 ### `Develop PR`・`Develop`は最新のPRの状態であり、Issueの完了ではない
 
@@ -226,7 +229,7 @@ developだけを見ていると常に「マージ済みでない」と判定し�
 作らないため、条件を緩めても挙動は変わらない。
 
 **報告の成否はHTTPコードだけでは分からない点にも注意する。** `POST /api/progress`は
-反映されなかった場合（Project未導入・盤面へ未登録・既に同じStatus）も200で
+反映されなかった場合（未接続のリポジトリ・Issueが無い・既に同じStatus）も200で
 `{"applied": false, "reason": ...}`を返す仕様で、各ワークフローは`-o /dev/null`で本文を
 捨てているため、ログの「報告しました」は「届いた」以上の意味を持たない。
 
@@ -334,16 +337,9 @@ issue-deck側の巡回（`POST /api/issues/progress-sweep`）へ移した。**
 - **速くなった。** GitHubのscheduleはcronに15分と書いてもそのとおりには走らず、実測は24〜36分
   間隔だった。巡回の間隔はissue-deck側の`PROGRESS_SWEEP_INTERVAL_MINUTES`（既定5分・0で無効）
   だけで決まる
-- **対象の探し方が変わった。** `GET /api/progress`を経由せず、Projectのアイテム一覧を
-  installationごとに1回引いて全リポジトリぶんを振り分ける（リポジトリ数だけ盤面を読み直さない）
-- **対象選びは毎巡issue-deckのDB、盤面の全件読みは1時間に1回の安全網**（#5440）。盤面は約4,600件あり、
-  1回読むとGraphQLが約46回出る。5分ごとに読むと、これだけで約550回/時になっていた。対象は
-  `Issue.projectStatus`・`state`（Webhookと進捗報告で盤面に追随している）から選ぶ。盤面は
-  `PROGRESS_SWEEP_BOARD_INTERVAL_MINUTES`（既定60分・0で毎巡）に1回だけ読み、その巡回ではDBの分との
-  和集合を対象にする。Webhookの取りこぼしでDBがずれたIssueの回収は最大60分遅れるが、取りこぼしはしない。
-  **読んだ盤面の結果は巡回をまたいで使わない。** `Done`のclose・closedの`done`報告は、候補の進捗と
-  open/closedだけを根拠に進む。古いスナップショットで判断すると、その間にreopen・差し戻された
-  Issueを閉じうるため
+- **対象選びはissue-deckのDBだけ**（#5440・#6670）。`Issue.projectStatus`・`state`から全リポジトリぶんを
+  1回で引く。以前は盤面（約4,600件）をGraphQLで読んでおり、#5440で1時間に1回の安全網まで減らしたあと、
+  正をDBへ移した#6670で無くした
 - **pollerが止まっている間は巡回も止まる。** 既存の巡回2本と同じ前提で、GitHubのスケジューラ
   への依存がサブPCへの依存に変わっている
 - **本番へデプロイしても、pollerは新しい受け口を叩き始めない**（#2298）。下記「移設は『外す側』
@@ -372,42 +368,25 @@ issue-deck側の巡回（`POST /api/issues/progress-sweep`）へ移した。**
 **3つのうち忘れられやすいのは3。** 上の節にある「回収まわりを直したら、この更新まで含めて1つの
 作業と考える」が、Actionsから移設する場合にも同じように当てはまる。
 
-## 目標アーキテクチャ
+## アーキテクチャ
 
 ```
-        人間（カンバンをドラッグ / issue-deckのボタン）
-                      │
-                      ▼
-        GitHub Projects（Status = 進捗の唯一の正）
-              ▲                    │
-   ② Statusを更新                  │ ③ projects_v2_item Webhook
-      （Appトークン）               ▼
-        ┌──────────  issue-deck  ──────────┐
-        │       状態の唯一の出入口            │
-        │  ①報告を受ける      ④ジョブを配る   │
-        └────▲──────────────────┬──────────┘
-             │                  │
-    ┌────────┴────────┬─────────┴────────┐
-    │  GitHub Actions │  ミニPC           │
-    │  claude-code-   │  Claude Code      │
-    │  action         │  （セッション保持） │
-    └─────────────────┴───────────────────┘
+   GitHub Actions ─┐
+   ローカルのホスト ─┤ POST / GET /api/progress
+   Claudeアプリ等 ─┘          │
+                             ▼
+   画面の操作 ────────▶  issue-deck ──▶ DB（Issue.projectStatus ＝ 進捗の唯一の正）
+   issues Webhook ───▶  （状態の唯一の出入口）
 ```
 
-### 中核の判断：Projectへの読み書きはissue-deckに一本化する
+### 中核の判断：進捗の読み書きはissue-deckに一本化する
 
-実行基盤が直接Projectを更新するのではなく、**issue-deckのAPIへ報告し、issue-deckがProjectを
-書く**。理由は3つ。
+実行基盤は進捗を直接書かず、**issue-deckのAPIへ報告する**。
 
-- **権限の配布が1箇所で済む。** Projects v2の書き込み権限を持つのはissue-deckのGitHub Appだけで
-  よく、他リポジトリのワークフローにもミニPCにも配らない。対象リポジトリが増えても増えるのは
-  「issue-deckのAPIを叩く」ことだけ
-- **人間の操作と機械の更新を区別できる。** Projectを書くのが常にissue-deckのAppなので、
-  `projects_v2_item`の`sender`が自分なら無視できる。これがPhase 3で「自分の書き込みで自分が
-  起動する」のを防ぐ唯一の手段になる。各ワークフローが`WORKFLOW_PAT`（所有者は人間の`m-guchi`）
-  で直接書くと、人間のドラッグと見分けがつかず成立しない
-- **実行基盤を差し替えられる。** ミニPC側も同じAPIへ報告すればよく、Projectsの認証を持たせずに
-  済む。#991のコメントにある`ExecutionProvider`の実体がこのAPIになる
+- **権限の配布が1箇所で済む。** 対象リポジトリや実行基盤が増えても、増えるのは「APIを叩く」ことだけ
+- **実行基盤を差し替えられる。** どこから実装しても同じAPIへ報告すればよい
+- **正の置き場所を変えても呼び出し側に影響しない。** #6670でGitHub ProjectsからDBへ移したときも、
+  APIの形は変わらず、各リポジトリのワークフローは変更していない
 
 **前例がある。** `reusable-issue-dispatch.yml`は既に`$APP_BASE_URL/api/settings/claude-model`を
 curlで叩き、疎通失敗時は警告を出してフォールバックする作りになっている。同じ流儀を使う。
@@ -415,7 +394,7 @@ curlで叩き、疎通失敗時は警告を出してフォールバックする�
 ### 受け入れるリスク
 
 - **issue-deckが進捗更新の単一障害点になる。** 呼び出し側は失敗してもワークフローを止めない。
-  ズレは再同期で是正できるようにしておく
+  取りこぼしは巡回（`progress-sweep`）が回収する
 - **書き込みAPIには認証が要る。** `CI_LOGIN_BYPASS_SECRET`は本番で無効化される作り
   （[`src/lib/ci-auth-bypass.ts`](../src/lib/ci-auth-bypass.ts)）のため転用できない。専用の
   共有シークレットをorganization secretとして持つ
@@ -426,15 +405,14 @@ curlで叩き、疎通失敗時は警告を出してフォールバックする�
 |---|---|---|
 | 1 | 読み取りをStatus優先に。`resolveProgressStatus`へ集約 | ✅ 完了（v2.12.0・PR #1003） |
 | 2 | 進捗報告APIを作り、issue-deckがProjectを更新する（ラベルと併走） | ✅ 実装済み（#1007） |
-| 3 | 起動をStatus起点にする。カンバンのドラッグで実行が始まる | ✅ 実装済み（#1008） |
+| 3 | 起動をStatus起点にする。カンバンのドラッグで実行が始まる | 廃止済み（#1008で実装・#6670で削除） |
 | 4 | `shopping-list`・`dayspan`へ展開 | ✅ 完了（#1009。残りのリポジトリは #1047） |
 | 5 | 進捗ラベルを廃止 | ✅ 実装済み（#1010） |
 | 6 | privateアプリを統合（**この時点でTeamへ上げる**） | |
+| — | 進捗の正をGitHub ProjectsからDBへ移す | ✅ 実装済み（#6670） |
 
 **Phase 5を後半に置いたのは、ラベルが安全網として機能していたため。** Statusが壊れてもラベルが
 あれば`resolveProgressStatus`がフォールバックできた。**Phase 5でその保険は無くなった。**
-Projectへ載っていないリポジトリのIssueは、issue-deckの画面で一律「未着手」に見える
-（盤面へ載る条件は`hasClaudeWorkflow`）。#1047 の展開が終わるまでこの状態が続く。
 
 ### Phase 1（完了）
 
@@ -444,27 +422,20 @@ Projectへ載っていないリポジトリのIssueは、issue-deckの画面で�
 インターフェース」の実体で、GitHub Actionsから更新されようとミニPCから更新されようと、
 読む側は同じ入口を通る。
 
-Statusは`projects_v2_item` Webhookと再同期（[`sync-project-status.ts`](../src/lib/github/sync-project-status.ts)）で
-`Issue.projectStatus`へ入る。Projects v2はGraphQLのみのため境界は
-[`projects-api.ts`](../src/lib/github/projects-api.ts)。
-
 **ナビゲーションビューの絞り込みはこの段階ではラベルベースのまま据え置いた。** 二重運用中は
 両者が一致するため実害が無く、`filterIssuesByView`のラベル配列マッチを状態ベースへ変える改修は
 影響範囲が広いため。Phase 5（#1010）で移した。
 
 ### Phase 2（実装済み）
 
-**進捗報告API `POST /api/progress` を作り、Projectへの書き込みをissue-deckへ一本化した**（#1007）。
+**進捗報告API `POST /api/progress` を作り、進捗の書き込みをissue-deckへ一本化した**（#1007）。
 
 ```
 ワークフロー / ローカル実行
         │  POST /api/progress
         │  {"repository":"owner/name","issue":1007,"status":"implementation"}
         ▼
-   issue-deck（Appトークン）
-        │  updateProjectV2ItemFieldValue
-        ▼
-   GitHub Projects の Status
+   issue-deck の DB（Issue.projectStatus）
 ```
 
 - **受け取るのは`ProgressStatusKey`**（`implementation`等）で、ラベル名でもStatus名でもない。
@@ -472,13 +443,7 @@ Statusは`projects_v2_item` Webhookと再同期（[`sync-project-status.ts`](../
 - **共有ワークフローからは実行ごとの短期の値でも認証できる**（#6622。[actions-auth.md](actions-auth.md)）。
 - **認証は共有シークレット`PROGRESS_REPORT_SECRET`**（[`progress-report-auth.ts`](../src/lib/progress-report-auth.ts)）。
   呼び出し側は無人実行でログインセッションを持てない。GitHub側にはorganization secretとして置く
-- **StatusフィールドのidとoptionのidはProjectごとに異なる**ため環境変数に持てず、実行時に
-  `PROJECT_V2_OWNER`・`PROJECT_V2_NUMBER`から引く（10分キャッシュ）
-- **Projectに未登録のIssueは、issue-deckが自分で盤面へ載せてからStatusを書く**（#1036。当初は
-  Project WorkflowsのAuto-addに任せる方針だったが、後述のプラン制限により成立しなかった）
-- **アイテムの特定はDBの`projectItemId`ではなくGitHubへ問い合わせる。** 報告の正しさをDBの鮮度に
-  依存させないため（Projectへ追加された直後でWebhookが未到達でも正しく更新できる）
-- 反映されなかったケース（Project未導入・未登録・変化なし）も**200で理由を返す**。呼び出し側に
+- 反映されなかったケース（未接続のリポジトリ・Issueが無い・変化なし）も**200で理由を返す**。呼び出し側に
   とってはエラーではないため
 
 報告する側は次のとおり。**すべて失敗してもジョブを落とさない**（issue-deckを単一障害点にしない）。
@@ -535,7 +500,7 @@ PRを作らずに終わるのは例外ではなく、いずれも各リポジト
 
 #### ワークフローではなくissue-deckのWebhookに置く
 
-- 「Projectへの読み書きはissue-deckに一本化する」という中核の判断に沿う
+- 「進捗の読み書きはissue-deckに一本化する」という中核の判断に沿う
 - `cleanup-on-close`へ入れると、`workflows/vN`タグを配布先リポジトリすべてへ配り直すまで効かない。
   issue-deck側なら接続済みの全リポジトリへ同時に効く
 - **`GITHUB_TOKEN`起点のcloseでもApp宛のWebhookは届く**（「他のワークフローを起動しない」という
@@ -544,31 +509,13 @@ PRを作らずに終わるのは例外ではなく、いずれも各リポジト
   なり、`done`の報告と競合しない
 - **ただし`main-direct-merged`（#1901）は競合しうるので、報告とcloseの順序が仕様になっている。**
   こちらが閉じるのは`Implementation`・`Develop PR`にいるIssueで、上の3つの遷移元にそのまま
-  当てはまる。**`done`を報告してからcloseする**ことで、Webhook側は`onlyFrom`でProjectの実物を
-  読み直して対象外（既に`Done`）と判断する。逆順にすると`Done`ではなく`Closed`へ落ちうる
-
-#### 判定材料はProjectの実物
-
-`reportProgressStatus`の`onlyFrom`が、Projectから読んだ現在のStatusと突き合わせてから書く。
-Webhook側でDBの`projectStatus`も見ているが、あれは無関係なcloseでGraphQLを叩かないための
-足切りにすぎない。**正しさは`onlyFrom`側が担保する**（報告の正しさをDBの鮮度に依存させない、
-というこのAPI全体の方針と同じ）。
-
-なお`onlyFrom`を指定した報告では、**盤面に載っていないIssueを載せない。** 載せると、closeされた
-だけのIssueで盤面が埋まる（`addMissingProjectItems`がclosedなIssueを追加しないのと同じ理由）。
+  当てはまる。**`done`を報告してからcloseする**ことで、Webhook側は`onlyFrom`で現在の進捗を
+  確かめて対象外（既に`Done`）と判断する。逆順にすると`Done`ではなく`Closed`へ落ちうる
 
 #### 既存の取り残しと取りこぼしの回収
 
-`closeStrandedProjectItems`（[`sync-project-status.ts`](../src/lib/github/sync-project-status.ts)）が
-画面の再同期から呼ばれ、closedなのに上の3状態に残っているIssueをまとめて`Closed`へ寄せる。
-判定に必要な「Issueがclosedか」と「今のStatus」は`fetchProjectItems`のスナップショットに
-両方入っているため、盤面を1回読むだけで済む。
-
-#### `Closed`の選択肢を足すまでは何も起きない
-
-Project側のStatusフィールドに`Closed`が無い間は、報告が`unknown_status`、再同期が`skipped`で
-返って**何も書かない**（別のStatusで代用はしない）。壊れはしないが、効き始めるのは選択肢を
-足してからになる。
+再同期の`closeStrandedProgress`（[`progress-reconcile.ts`](../src/lib/github/progress-reconcile.ts)）が、
+closedなのに上の3状態に残っているIssueをまとめて`Closed`へ寄せる。
 
 #### `reopened`では何も戻さない
 
@@ -580,7 +527,7 @@ Project側のStatusフィールドに`Closed`が無い間は、報告が`unknown
 > （#1042。`issues` Webhookの`labeled`・`unlabeled`起点）と「再同期がラベルを正としてStatusへ
 > 書き戻す」（`reconcileProjectStatusesFromLabels`）の2つがあった。どちらも**ラベルが正で
 > Statusがその写し**という二重運用期の前提に立つもので、ラベルの廃止で写し元そのものが
-> 無くなったため削除した。報告の取りこぼしはGitHub側の盤面を直接直すか、同じ遷移をもう一度
+> 無くなったため削除した。報告の取りこぼしは画面の進捗セレクトで直すか、同じ遷移をもう一度
 > 起こして回収する。
 
 #### 前提となる設定
@@ -590,11 +537,6 @@ Project側のStatusフィールドに`Closed`が無い間は、報告が`unknown
 | `PROGRESS_REPORT_SECRET` | 1Password → issue-deckの`.env`（`deploy.yml`が配る） | APIが503を返す |
 | `PROGRESS_REPORT_SECRET` | organization secret（ワークフロー側） | 報告ステップがスキップ |
 | `APP_BASE_URL` | organization/repository変数 | 報告ステップがスキップ |
-| GitHub Appのorganization permission **Projects: Read and write** | GitHub App設定 | 書き込みが403 |
-
-**Appの権限はPhase 1（読み取りのみ）から一段上がる。** `Read`のままだと
-`updateProjectV2ItemFieldValue`が`Resource not accessible by integration`で失敗する
-（[`projects-api.ts`](../src/lib/github/projects-api.ts)がこの文言を検出してヒントを添える）。
 
 #### 有効になるのはmainへのリリース後
 
@@ -604,7 +546,7 @@ developへマージしただけでは報告は届かない。またシークレ�
 HTTP 404、直後の一瞬は503になりうる**。
 
 いずれも警告に留まりジョブは成功するため実害は無く、**リリース後の最初の遷移から自然に効き始める**。
-リリース前に進んだぶんのズレは再同期ボタンで回収できる。
+リリース前に進んだぶんのズレは画面の進捗セレクトで直す。
 
 ### 通らなかった段はStatusに残らないので、コメントで見分ける（#2069）
 
@@ -638,115 +580,24 @@ Statusは**いまどこにいるか**しか持たず、**どの段を通って�
   （[`planning-phase.test.ts`](../src/lib/github/planning-phase.test.ts)）で潰す——テストは
   サーバー側のモジュールを読んでよい
 
-### Phase 3（実装済み）
+### Phase 3（廃止済み）
 
-**カンバンでStatusを動かすと実行が始まる。** 起動経路は2つあるが、**起動するかどうかの判定は
-[`project-status-dispatch.ts`](../src/lib/github/project-status-dispatch.ts)の1箇所に集約**した。
+カンバンのドラッグで実行を起動していたが、Issueの実装をActionsからホストのセッションへ移したときに
+起動をやめ、#6670で判定のコードも削除した。実装の開始は「実装を開始」ボタンからだけ行う。
 
-```
-[実装を開始ボタン] → オプションラベル → Status → @claudeコメント（投稿者＝操作した人間）
-                                    ↓ 直後に来るApp由来のWebhookは無視する
-[カンバンのドラッグ] → Webhook（sender＝人間）→ issue-deck → @claudeコメント（投稿者＝App）
-```
+**ローカルセッションの計画承認は、issue-deckが`Planning → Implementation`を報告する**（#3213）。
+`POST /api/dispatch/plan-decision`が承認（`approve`）を保存した直後に`advanceSessionPlanProgress`
+（`lib/dispatch/session-plan-progress.ts`。`onlyFrom: planning`）を呼ぶ。**`Planning`にいるものだけ**を
+動かすので、進んだIssueを巻き戻さない。**端末・Remote Controlで承認した場合は画面を通らないので動かない。**
 
-起動対象は次の3つだけ。
-
-| 遷移 | 条件 | 実行 |
-|---|---|---|
-| `Ready → Planning` | — | 計画提示 |
-| `Ready → Implementation` | — | 実装 |
-| `Planning → Implementation` | `00.check-user`＋`21.plan-required`（＝計画の承認待ち） | 計画を承認して実装 |
-
-- **途中の段階からの移動を無条件には拾わない。** 拾うと**Phase 2の進捗報告そのものが実行の
-  再起動になる**。`Planning → Implementation`だけ例外にできるのは、承認待ちラベルの有無で
-  「人が承認した」と「機械が報告した」を区別できるため（#1020）
-- **ローカルセッションの計画承認は、issue-deckが`Planning → Implementation`を報告する**（#3213）。
-  起動時に`Planning`を報告するのは`scripts/lib/progress-report.sh`で、承認後に進めるのは無人実行の
-  ワークフローだけだったため、ローカルで画面から承認しても「計画」のまま次の`Develop PR`まで動かず、
-  一覧のバーも詳細のステップも計画で止まって見えた（Codexでは作業ステップも出ず「計画検討中」で固定）。
-  `POST /api/dispatch/plan-decision`が承認（`approve`）を保存した直後に
-  `advanceSessionPlanProgress`（`lib/dispatch/session-plan-progress.ts`。`reportProgressStatus`・`onlyFrom: planning`）を呼ぶ。**`Planning`に
-  いるものだけ**を動かすので、進んだIssueを巻き戻さない。送り主が`issue-deck` Appで`11.local`も
-  付いているため、上の起動の対象にはならない。**端末・Remote Controlで承認した場合は画面を
-  通らないので動かない**
-- **後戻りには何も割り当てない。** 実行のキャンセルを割り当てるとStatusを書き戻す処理と
-  往復しうるうえ、ドラッグの誤操作で実行が止まる影響が大きい
-- **`from`が`null`（盤面へ載せた直後）も対象外。** 載せる操作自体が実行の開始になってしまう
-- **`sender`がissue-deckのGitHub Appなら起動しない。** これが無いと、Actionsが
-  `implementation`を報告するたびに実装が再起動する
-- **`11.local`が付いていれば起動しない**（ローカルセッションで対応中。#919と同じ方針）
-- closedなIssueでは起動しない
-
-#### コメント投稿者を変えない（設計上の分岐点）
-
-当初は「ボタンもStatusだけ書き、コメント投稿はWebhookへ一本化する」案だったが、
-**`reusable-issue-dispatch.yml`が`@claude`コメントの投稿者のwrite権限を検証している**ため
-成立しない。ボタンがAppトークンでStatusを書くと`sender`がAppになり、自己ループ防止のルールで
-自分の操作を無視してしまう。
-
-そこで**判定だけを共通化し、コメントの投稿者は経路ごとに変えない**形にした。
-
-| 経路 | コメントの投稿者 | ワークフロー側の権限検証 |
-|---|---|---|
-| ボタン | 操作した人間（従来どおり） | `github.actor`＝人間。そのまま通る |
-| ドラッグ | issue-deckのGitHub App | `<!-- issue-deck:posted-by:<sender.login> -->`から人間を復元して検証 |
-
-投稿者マーカーは**必ず本文の末尾**に置く。ワークフローが`grep -oP ... | tail -n1`で読むため、
-本文中に偽のマーカーが混ざっても最後のものが優先される。
-
-**権限のチェックは2系統ある。** 投稿者マーカーが効くのはワークフロー自身の検証だけで、
-`claude-code-action`は**コメント本文を見ず`github.actor`だけで**非人間アクターを拒否する
-（`checkHumanActor`）。そのため各`claude-code-action`ステップに`allowed_bots: "issue-deck[bot]"`が要る。
-
-| 検証 | 見るもの | マーカーで復元できるか |
-|---|---|---|
-| `reusable-issue-dispatch.yml`のtriage | `github.actor` ＋ コメント本文 | できる |
-| `claude-code-action`の`checkHumanActor` | `github.actor`のみ | **できない** |
-
-これを落とすと**ドラッグ起点の実行が必ず1回失敗する**。しかも自動リトライ（#497）は
-`workflow_dispatch`起動で`github.actor`が人間になるため通ってしまい、「実装はできているのに
-毎回1回無駄になり、Issueに再実行のノイズが残る」という分かりにくい壊れ方をする（#1022で実際に発生）。
-
-**画面上は起動コメントを操作者本人のコメントとして表示する**（#1026）。同じ`@claude`コメントを
-ボタンから投稿すると本人名義になるため、起動経路で見た目が変わらないようにするもの。投稿者は
-`posted-by`マーカーから解決するが、**GitHub上の投稿者がissue-deck自身のGitHub Appである場合に
-限って信用する**（パブリックリポジトリでは誰でも偽のマーカーを付けられるため）。判定は
-[`issue-mapper.ts`](../src/lib/github/issue-mapper.ts)の`resolveCommentAuthorLogin`。
-
-#### コメントより先にラベルを整える
-
-**ワークフローのmodeはコメント本文ではなくラベルで決まる**
-（`reusable-issue-dispatch.yml`の「実行モードを決める」ステップ）。したがって意図した実行を
-通すには、コメントより先にラベルを整える必要がある。
-
-| mode | ラベル操作 | 落とすとどうなるか |
-|---|---|---|
-| `plan` | `21.plan-required`を**付ける** | 計画のつもりが実装が始まる |
-| `approve-plan` | `00.check-user`・`21.plan-required`を**外す** | 承認したのに計画がやり直される |
-
-**承認はラベルを外すことで表現される。** 両方が外れた状態がワークフローにとっての「承認済み」で、
-直前の計画コメントの`<!-- issue-deck-plan-type:implement\|split -->`マーカーに従って実装または
-サブIssue分割へ進む。issue-deckの「計画を承認」ボタンと同じ経路。
-
-**ただし`<!-- issue-deck:no-trigger -->`マーカーは付けない。** ボタンは個人のOAuthトークンで
-ラベルを外すため`issues.unlabeled`イベントが正規の引き金になり、コメントとの二重起動を防ぐために
-このマーカーを付ける（#566）。一方こちらはAppトークンで外すため、そのイベントは自己ループ防止で
-無視される（マーカーによる操作者の復元は`issue_comment`にしか効かない）。**引き金になるのは
-コメントだけ**なので、付けるとどちらの経路でも起動しなくなる。
-
-#### 二重起動はDBの比較更新で防ぐ
-
-Webhookの再配信・同時配信に対しては、**遷移前のStatusを条件に含めた更新**（compare-and-set）で
-防ぐ。実際に状態を進めた1回だけが`count > 0`になり、それ以外は以降の処理へ進まない。
-
-マーカーコメントの有無で防ぐ案もあったが、`Done`まで進んだIssueを`Ready`へ戻して再度動かす場合に
-古いマーカーが残っていて起動できなくなる。**遷移そのものを一度きりの資源として扱うほうが正確。**
+過去の起動コメント（App名義・`issue-deck-source:project-status-dispatch`）は、画面上は操作者本人のコメント
+として表示する（#1026。`posted-by`マーカーから解決するが、GitHub上の投稿者がissue-deck自身のAppの場合に
+限って信用する。[`issue-mapper.ts`](../src/lib/github/issue-mapper.ts)の`resolveCommentAuthorLogin`）。
 
 #### 「起動待ち」表示
 
 `Planning`・`Implementation`にいるのにGitHub Actionsの実行が1つも紐づいていない状態を
 ステップバッジに「（起動待ち）」と出す（[`workflow-status-steps.tsx`](../src/components/dashboard/workflow-status-steps.tsx)）。
-ドラッグ起点の起動はWebhookの到達に依存するため、届かなかったことを画面から見えるようにする。
 判定材料は`/api/issues/workflow-running`が返す`runId`で、専用の状態は持たない。
 
 ### Phase 5（実装済み）：進捗ラベルを廃止しStatusを唯一の正にする
@@ -774,16 +625,14 @@ Status = 今どこにいるか、Label = どんな性質・条件があるか、
 #### 進捗の問い合わせAPI `GET /api/progress`
 
 ラベルを外した結果、**「いま何がどの段階にあるか」をGitHubのラベルから知る手段が無くなった。**
-探し先はProjectしかなく、Projectへの読み書きはissue-deckへ一本化する（上記「中核の判断」）
-ため、書き込みの`POST`と対になる読み取りの入口を作った。認証は同じ`PROGRESS_REPORT_SECRET`。
+進捗の読み書きはissue-deckへ一本化する（上記「中核の判断」）ため、書き込みの`POST`と対になる読み取りの入口を作った。認証は同じ`PROGRESS_REPORT_SECRET`。
 
 | 形 | 返すもの | 使う側 |
 |---|---|---|
 | `?repository=owner/name&issue=123` | `{ status: "implementation" \| null }` | `reusable-issue-dispatch.yml`の実行モード判定 |
 | `?repository=owner/name&status=develop,release` | `{ issues: [12, 34] }`（openのみ・昇順） | `main-pr-in-progress`・`main-pr-merged` |
 
-実体は[`query-progress.ts`](../src/lib/github/query-progress.ts)。書き込み側と同じく
-**DBの`projectStatus`ではなくGitHubへ問い合わせる**（判定の正しさをDBの鮮度に依存させないため）。
+実体は[`query-progress.ts`](../src/lib/github/query-progress.ts)。DBの`projectStatus`を引く（#6670）。
 
 #### ラベル定義の削除はリリース後に行う
 
@@ -816,18 +665,12 @@ Status報告の両方を行う。新しいタグ（`workflows/v9`）を切って
 - **issue-deckへ届かない間、リリース時の一括遷移が止まる。** `main-pr-merged`は対象issueを
   1件も見つけられず、issueがcloseされない。Phase 4まではラベルで探しており、issue-deckに
   依存せず完結していた。取りこぼした場合はissue-deckの復旧後にrunを再実行する
-  - **このリスクは実際に踏んだ。** 「届かない」の中身はサービス断ではなく**遅さ**で、
-    `GET /api/progress?status=...`が盤面の全アイテムを100件ずつページングしていたため、
-    フリート全体が1,600件を超えた時点で1回の問い合わせが約40秒になり、呼び出し側の
-    `curl -m 20`が必ず時間切れになった（#2715・#2689のパターン3）。**規模で壊れる作りは、
-    壊れるまで正常に見える。** #2774で`fetchRepositoryOpenIssueStatuses`
-    （[src/lib/github/projects-api.ts](../src/lib/github/projects-api.ts)）を足し、
-    リポジトリ側から辿る1クエリ（実測1秒未満）に変えた。盤面の全走査が要るのは定期巡回
-    （`progress-sweep-run.ts`）だけで、そちらは`fetchProjectItems`のまま
+  - **このリスクは実際に踏んだ。** 「届かない」の中身はサービス断ではなく**遅さ**で、当時の
+    `GET /api/progress?status=...`は盤面の全アイテムをGraphQLでページングしており、1,600件を超えた時点で
+    約40秒かかって呼び出し側の`curl -m 20`が必ず時間切れになった（#2715・#2774）。**規模で壊れる作りは、
+    壊れるまで正常に見える。** いまはDBを1回引くだけ（#6670）
   - あわせて、当時のリリースPR本文の対象一覧はこのAPIを使わずgitのマージコミットから作った
     （旧方式は#6536で廃止）。**判断材料をissue-deckの外で完結させられる場面では、そうする**
-- **盤面に載っていないリポジトリのIssueは一律「未着手」に見える。** ラベルという代替の表示元が
-  無いため。#1047 の展開が終わるまで続く
 - **ローカルセッション（`scripts/start-issue.sh`・`scripts/generic-start-issue.sh`）は
   `APP_BASE_URL`・`PROGRESS_REPORT_SECRET`が見つからないと進捗を進められない。** 探索順は
   環境変数 → 本体の`.env.local` → `~/.config/issue-deck/dispatch.env`（#1236。
@@ -908,9 +751,7 @@ GitHub Actionsは実行のたびにまっさらなプロセスが立ち、計画
 以後のリリースで**見かけ上のコンフリクトが多発する**（squash mergeで2回発生した問題と同じ構造。
 `.claude/skills/release-to-main/SKILL.md`に記録あり）。
 
-**選択性はブランチではなくフィーチャーフラグで確保する。** Phase 1で導入した
-`PROJECT_V2_OWNER`・`PROJECT_V2_NUMBER`（未設定なら連携しない）がその実例で、「マージするか」と
-「有効にするか」を分離できている。以降の機能追加も同じ方針を取る。
+**選択性はブランチではなくフィーチャーフラグで確保する。** 「マージするか」と「有効にするか」を分離する。
 
 ## 本番へ出たのにStatusが取り残されたときの直し方（#2140）
 
@@ -919,7 +760,7 @@ GitHub Actionsは実行のたびにまっさらなプロセスが立ち、計画
 「取りこぼした場合はissue-deckの復旧後にこのrunを再実行する」とあるが、再実行では直らない
 ケースがある。
 
-- **対象はリリースPR本文の`## 対象issue`が先で、無いときだけProject Statusで探す。**
+- **対象はリリースPR本文の`## 対象issue`が先で、無いときだけ進捗で探す。**
   本文の一覧はバージョンバンプの時点で凍結されるため、**その後にdevelopへ入ったIssueは
   一覧に載らないまま`develop`のマージでmainへ出る**（#2117以前、リリースPRのheadが`develop`
   だった頃の構造。v4.23.0のPR #2132 で#2117・#2121・#2123・#2126の4件が実際に取り残された）
@@ -951,8 +792,8 @@ GitHub Actionsは実行のたびにまっさらなプロセスが立ち、計画
    gh issue close <番号> --reason completed
    ```
 
-**GraphQLでProjectのフィールドを直接書き換えないこと。** Projectへの書き込みはissue-deckに
-一本化してあり（上記「中核の判断」）、直接書くとDBのキャッシュと画面がずれる。
+**DBの列やGitHub Projectsの盤面を直接書き換えないこと。** 進捗の書き込みは報告APIに一本化してあり
+（上記「中核の判断」）、直接書くと遷移の制約を通らない。盤面を動かしても画面には反映されない。
 
 ### 取り残しが本当に起きる原因は3パターンある（#2689）
 
@@ -996,9 +837,8 @@ Issueを除外するため、以後どのリリースの一括遷移にも二度
 [`decideClosedStrandedIssue`](../src/lib/github/progress-sweep.ts)、IOは
 [`sweepClosedIssue`](../src/lib/github/progress-sweep-run.ts)。
 
-- **対象は`fetchProjectItems`のスナップショットで拾う。** `queryIssuesByProgressStatus`は
-  設計上closeを除外するため使えず、ここだけは`item.issueOpen === false`かつ
-  `Develop`・`Release`のアイテムを直接見る
+- **対象はDBから、closedで`Develop`・`Release`のIssueを直接拾う。** `queryIssuesByProgressStatus`は
+  設計上closeを除外するため使えない
 - **判定は`issue-<番号>`ブランチの直近マージ済みPRのheadが`main`の祖先か**
   （`GET /repos/{repo}/compare/main...{head}`の`aheadBy === 0`、すなわち`identical`／
   `behind`）だけを見る。developへのマージは常にマージコミット方式（`gh pr merge --merge`）
@@ -1032,7 +872,7 @@ Issueを除外するため、以後どのリリースの一括遷移にも二度
 [`sweepMergedOpenIssue`](../src/lib/github/progress-sweep-run.ts)。
 
 - **`Done`でopenなものはGitHubへ1回も問い合わせずにcloseする。** `Done`は「mainへマージ完了」
-  の定義そのもので、盤面のスナップショットだけで判定が閉じる。`done`の再報告も行わない
+  の定義そのもので、DBの値だけで判定が閉じる。`done`の再報告も行わない
 - **`Develop`・`Release`でopenなものは`decideClosedStrandedIssue`と同じ判定**
   （`issue-<番号>`の直近マージ済みPRのheadが`main`の祖先か＝`compare/main...head`の
   `aheadBy === 0`）で確かめ、**`done`を報告してからclose**する。順序が意味を持つ——
@@ -1091,7 +931,5 @@ PR本文が`issue-deck-pr-role:interim`の途中PRは、mainへ出てもIssueの
 
 ## 参考リンク
 
-- GitHub Docs: [Using the API to manage Projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
-- GitHub Docs: [Webhook events and payloads](https://docs.github.com/en/webhooks/webhook-events-and-payloads)（`projects_v2_item`）
 - GitHub Docs: [Use secrets in GitHub Actions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)（organization secretのプラン制約）
 - 関連ドキュメント: [organization-migration.md](organization-migration.md)（Organization移行の判断材料）・[code-map.md](code-map.md)（データの流れ）

@@ -122,7 +122,7 @@ Remote Controlを開くボタンの場所（#1915）。
 
 ## Issueの進捗の状態遷移
 
-**進捗はGitHub ProjectsのStatusで管理する。唯一の正はStatusで、進捗ラベルは存在しない。** #991 Phase 5（#1010）で`01.planning`〜`09.main`を廃止した。設計の一次情報源は[progress-status-architecture.md](../progress-status-architecture.md)。
+**進捗はissue-deckのDB（`Issue.projectStatus`）で管理する。これが唯一の正で、進捗ラベルは存在せず、GitHub Projectsの盤面も使わない**（#6670）。#991 Phase 5（#1010）で`01.planning`〜`09.main`を廃止した。設計の一次情報源は[progress-status-architecture.md](../progress-status-architecture.md)。
 
 マルチエージェント運用で進めるIssueは、原則として以下の順でStatusが遷移する。
 
@@ -347,6 +347,10 @@ APIエラーでの中断（#1971）・クラシファイアの拒否（#2844）�
 - **issue-deckが自動で確認待ちを外すほかの経路も、同じ再実行をする**（#6133）。コンフリクト解消の
   確認待ち（[auto-repair.md](auto-repair.md)）と、依存待ちの再開失敗の確認待ち
   （[dependency-wait.md](dependency-wait.md)「人が進めた再開の回収」）
+- **質問・計画への回答、「端末で答える」、活動の報告（`resolveSessionPlanCheckUser`）、固定文面の送信
+  （`resolveFixedInstructionCheckUser`）、起動確認（`resolveNotStartedSession`）も同じ**（#6665）。
+  実際にラベルが外れたときだけ走り直す。レビュー指摘の修正依頼（`01.check-merge`まで外す回）は、
+  直す前のHEADを判定すると保留が付き直すのでやり直さない（push後の新しいrunが判定する）
 - **人が手で外した場合は再実行しない。** `issues.unlabeled`を一律の契機にすると、レビューが保留と
   判定したPRでは再実行のたびに同じラベルが付き直し、「修正を依頼する」のように別の目的で外した
   ときにも判定が走る
