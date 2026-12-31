@@ -57,6 +57,19 @@ describe("コマンドの実行許可待ちの表示", () => {
     });
   });
 
+  it("操作の一覧の承認では、一覧のボタン名を案内する", () => {
+    const buttons = (commandPlanPending: boolean) =>
+      resolveCheckUserGuidance({
+        reason: "input",
+        placement: "status",
+        commandApprovalPending: true,
+        commandPlanPending,
+      })?.buttons;
+    expect(buttons(true)).toContain("承認して進める");
+    expect(buttons(true)).not.toContain("許可して実行");
+    expect(buttons(false)).toContain("許可して実行");
+  });
+
   it("手作業パネルの主操作は承認欄へ向ける", () => {
     expect(resolveManualStepPrimaryAction("user_action", false, true, true)).toBe("approve_command");
   });

@@ -64,6 +64,7 @@ describe("そのまま実行するコマンド", () => {
     "ssh macmini 'mkdir -p /Users/user/apps/sample/logs'",
     "journalctl -u sample.service --since '10 min ago' | tail -n 5",
     "mkdir -p ~/apps/new-sample/logs",
+    "systemctl status sample apache2.service worker@1.service",
   ])("%s", (command) => {
     expect(bash(command)).toBe("pass");
   });
@@ -221,6 +222,17 @@ describe("承認へ回すコマンド", () => {
     "systemctl show sample.service -p Environment",
     "systemctl show sample.service -p NRestarts,Environment",
     "systemctl cat sample.service",
+    "systemctl status",
+    "systemctl --user status --no-pager",
+    "systemctl status --all",
+    "systemctl status '*'",
+    "systemctl status sample.service 'a*'",
+    "systemctl status 1",
+    "systemctl status system.slice",
+    "systemctl status session-1.scope",
+    "systemctl status user@1000.service",
+    "ssh subpc 'systemctl --user status'",
+    "ssh deploy@vps.example 'systemctl status'",
     // 決まった場所の外と、秘密値を持ちうる場所のフォルダ
     "mkdir -p /etc/sample",
     "mkdir ~/sample",

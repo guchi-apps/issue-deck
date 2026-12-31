@@ -157,6 +157,10 @@ describe("操作の一覧（#6760）", () => {
     h.item.updateMany.mockResolvedValue({ count: 1 });
     h.item.count.mockResolvedValue(1);
     h.approval.findMany.mockResolvedValue([plan([item()])]);
+    h.sessions.mockResolvedValue([alive(-1000)]);
+  });
+  const alive = (offsetMs: number) => ({
+    repositoryFullName: "example/sample", issueNumber: 10, firstSeenAt: new Date(NOW.getTime() + offsetMs),
   });
 
   it("載っている実行は、1回ぶんを使って許可済みの依頼を作る", async () => {
@@ -190,6 +194,15 @@ describe("操作の一覧（#6760）", () => {
     h.item.updateMany.mockResolvedValueOnce({ count: 0 });
     expect(await consume()).toBeNull();
     expect(h.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["起こし直したセッション", [1000]],
+    ["動いているセッションが無いとき", []],
+  ])("%sでは、前に承認した一覧を使わない", async (_name, offsets) => {
+    h.sessions.mockResolvedValue(offsets.map(alive));
+    expect(await consume()).toBeNull();
+    expect(h.item.updateMany).not.toHaveBeenCalled();
   });
 
   it("選んだ操作だけを承認し、選ばれていなければ一覧を承認済みにしない", async () => {
