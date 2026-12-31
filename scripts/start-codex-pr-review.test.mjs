@@ -5,7 +5,7 @@
 // `failed`で報告され、Actionsが30分待たずに原因が分かる。ローカルのbare repoを`origin`にして、
 // PR ref（`refs/pull/N/head`）とdevelopを実物のgitで取る。
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,6 +75,7 @@ printf '%s' "$TEST_CODEX_OUTPUT" > "$out"`,
   stub(
     "claude",
     `printf '%s\\n' "$*" > "$TEST_CLAUDE_ARGS"
+printf '%s\\n' "$@" > "$TEST_CLAUDE_ARGV"
 cat > "$TEST_CLAUDE_PROMPT"
 cp .issue-deck-review.diff "$TEST_CLAUDE_DIFF"
 jq -nc --arg result "$TEST_CLAUDE_OUTPUT" '{is_error: false, result: $result, session_id: "s1", num_turns: 2, usage: {input_tokens: 1, output_tokens: 2}, total_cost_usd: 0.1}'`,
@@ -117,6 +118,7 @@ function run(args, extraEnv = {}) {
         TEST_BASE_REF: "develop",
         TEST_CLAUDE_OUTPUT: "",
         TEST_CLAUDE_ARGS: path.join(dir, "claude-args"),
+        TEST_CLAUDE_ARGV: path.join(dir, "claude-argv"),
         TEST_CLAUDE_PROMPT: path.join(dir, "claude-prompt"),
         TEST_CLAUDE_DIFF: path.join(dir, "claude-diff"),
         ISSUE_DECK_CLAUDE_CREDIT_ENV: path.join(dir, "no-credit.env"),
@@ -229,4 +231,26 @@ it("Claudeを指定すると、差分を読ませて`review-verdict`の判定印
   expect(readFileSync(path.join(dir, "claude-diff"), "utf8")).toContain("+head");
   expect(readFileSync(path.join(dir, "claude-args"), "utf8")).toContain("--disallowedTools Bash");
   expect(reports().at(-1)).toMatchObject({ status: "succeeded", reviewVerdict: "lgtm" });
+});
+
+it("ClaudeにはPR側の設定を読ませず、読み取りを事前に許可しない（#6721）", () => {
+  run([...review(), "claude"]);
+  const argv = readFileSync(path.join(dir, "claude-argv"), "utf8").split("\n");
+  expect(argv[argv.indexOf("--setting-sources") + 1]).toBe("");
+  expect(argv[argv.indexOf("--tools") + 1]).toBe("Read,Grep,Glob");
+  expect(argv).not.toContain("--allowedTools");
+});
+
+it("PRが差分ファイル名のシンボリックリンクを持っていても、リンク先を書き換えない（#6721）", () => {
+  const clone = path.join(dir, "clone");
+  const outside = path.join(dir, "outside.txt");
+  writeFileSync(outside, "keep\n");
+  symlinkSync(outside, path.join(clone, ".issue-deck-review.diff"));
+  git(clone, "add", ".");
+  git(clone, "commit", "-m", "link");
+  git(clone, "push", "origin", "HEAD:refs/pull/7/head");
+  headSha = git(clone, "rev-parse", "HEAD");
+  run([...review(), "claude"]);
+  expect(readFileSync(outside, "utf8")).toBe("keep\n");
+  expect(readFileSync(path.join(dir, "claude-diff"), "utf8")).toContain("+head");
 });

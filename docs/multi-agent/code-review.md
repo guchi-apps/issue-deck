@@ -462,6 +462,9 @@ IssueDeckがサブPCへ`PR_REVIEW`を依頼し、判定をマージ確認ダイ�
 - **ホストの申告**: Codexは`prReview`、Claudeは`claudePrReview`。pollerを更新するまでClaudeのジョブは配られない
 - **実行**: どちらも`scripts/start-codex-pr-review.sh`。Claudeは読み取り専用（`Read`・`Grep`・`Glob`）で、差分はworktreeの
   `.issue-deck-review.diff`を読ませる。判定印は`issue-deck-review-verdict`、使用量の処理名は`claude-pr-review`
+- **Claudeの隔離**（#6721）: 作業ディレクトリはPRのHEADなので中身を信用しない。`--setting-sources ""`でPRの`.claude/`
+  （hooks・許可規則）・`CLAUDE.md`とホストの利用者設定を読まず、`--allowedTools`を渡さないので作業ディレクトリ外
+  （シンボリックリンクの先を含む）は読めない。`--allowedTools Read`を足すと外まで読めるようになる（CLI 2.1系で実測）
 
 ## 実装担当に合わせたPRレビュー（#4037）
 

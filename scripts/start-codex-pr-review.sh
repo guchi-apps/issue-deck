@@ -186,7 +186,12 @@ run_review() {
   if [[ "$AGENT" == claude ]]; then
     # 判定印は`issue-deck-review-verdict`（画面のparserがClaudeのレビューとして読む）。
     # Claudeにはコマンドを実行させないので、差分はworktreeへ書き出して読ませる。
-    sed -i 's|issue-deck-codex-review-verdict|issue-deck-review-verdict|g' "$prompt_file"
+    # `sed -i`はGNU版とBSD版で書き方が違うので使わない（#6721）
+    local prompt_body
+    prompt_body="$(<"$prompt_file")"
+    printf '%s\n' "${prompt_body//issue-deck-codex-review-verdict/issue-deck-review-verdict}" >"$prompt_file"
+    # PRが同じ名前のシンボリックリンクを持っていても、リンク先へ書かないよう先に消す（#6721）
+    rm -rf "$workdir/.issue-deck-review.diff"
     git -C "$workdir" diff "${base_sha}...${head_sha}" >"$workdir/.issue-deck-review.diff"
     printf '\n## 差分の読み方\n\nコマンドは実行できません。`git diff`の代わりに、作業ディレクトリの`.issue-deck-review.diff`（上記の差分そのもの）を読んでください。\n' >>"$prompt_file"
   fi
@@ -206,9 +211,13 @@ run_review() {
   JOB_FAILURE_NOTE="${AGENT_LABEL}の実行後の処理に失敗しました"
   exit_code=0
   if [[ "$AGENT" == claude ]]; then
-    # 読み取り専用。利用者の設定で許可されている道具も使わせないため、書き込み系は明示して禁じる
+    # 作業ディレクトリはPRのHEADなので、中身を信用しない（#6721）。
+    # - `--setting-sources ""`: user・project・localの設定を読まない。PRの`.claude/`（hooks・許可規則）と
+    #   `CLAUDE.md`が効かず、利用者の許可規則で読める範囲が広がることもない
+    # - `--allowedTools`は渡さない: 作業ディレクトリ内の読み取りは許可なしで通り、外（シンボリックリンクの
+    #   先を含む）は`-p`では拒否される
     (cd "$workdir" && timeout "$TIMEOUT_SECONDS" "$SCRIPT_DIR/claude-credit-run.sh" -p --model "$claude_model" \
-      --output-format json --no-session-persistence --strict-mcp-config --allowedTools Read Grep Glob \
+      --output-format json --no-session-persistence --strict-mcp-config --setting-sources "" --tools Read,Grep,Glob \
       --disallowedTools Bash Edit Write NotebookEdit WebFetch WebSearch Task Agent \
       <"$prompt_file" >"$events_file" 2>"$log_file") || exit_code=$?
   else
