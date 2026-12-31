@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
-import { parseDependencyWaitInput } from "@/lib/dispatch/dependency-wait";
+import { parseDependencySchedule, parseDependencyWaitInput } from "@/lib/dispatch/dependency-wait";
 import { registerDependencyWait } from "@/lib/dispatch/dependency-wait-run";
 import { parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import { previewModeGuard } from "@/lib/preview-mode";
@@ -26,10 +26,14 @@ export async function POST(request: NextRequest) {
   const payload = await request.json().catch(() => null);
   const target = parseDispatchTarget(payload?.repository, payload?.issue);
   const input = parseDependencyWaitInput(payload);
-  if (!target || !input) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  // 「自動で再開」は人が画面で選んだときだけ（#6730）
+  const schedule = parseDependencySchedule(payload, { now: new Date(), allowResume: false });
+  if (!target || !input || schedule === "invalid") {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
 
   try {
-    const wait = await registerDependencyWait({ ...target, ...input, source: "session" });
+    const wait = await registerDependencyWait({ ...target, ...input, schedule, source: "session" });
     return NextResponse.json({ ok: true, wait }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[POST /api/dispatch/sessions/dependency-wait]", error);

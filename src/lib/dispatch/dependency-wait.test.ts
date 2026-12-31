@@ -12,6 +12,9 @@ import {
   type DependencyObservation,
   type DependencyRef,
   type DependencyWaitView,
+  describeDependencySchedule,
+  isScheduledSelfCheckResume,
+  parseDependencySchedule,
 } from "@/lib/dispatch/dependency-wait";
 
 const pr: DependencyRef = { repository: "guchi-apps/aide", number: 615, kind: "pr" };
@@ -258,5 +261,52 @@ describe("Issue依存の実装PR解決（#4570）", () => {
     const merged = prs([{ number: 1, merged: true, baseRef: "main" }]);
     const results = evaluateConditions(["merged"], issue, observed({ implementationPrs: merged, integrationBranch: null }));
     expect(decideDependencyWait(results)).toBe("needs_confirm");
+  });
+});
+
+describe("日時を決めて待つ（#6730）", () => {
+  const now = new Date("2030-01-01T00:00:00Z");
+
+  it("日付だけなら日本時間の9:00として読み、扱いの既定は呼び出し元で変わる", () => {
+    const manual = parseDependencySchedule({ until: "2030-01-08" }, { now, allowResume: true });
+    expect(manual).toEqual({ scheduledAt: new Date("2030-01-08T00:00:00Z"), scheduledAction: "resume" });
+    const session = parseDependencySchedule({ until: "2030-01-08 18:30" }, { now, allowResume: false });
+    expect(session).toEqual({ scheduledAt: new Date("2030-01-08T09:30:00Z"), scheduledAction: "confirm" });
+  });
+
+  it("指定が無ければnull、不正・過去・存在しない日付・セッションのresumeは拒む", () => {
+    expect(parseDependencySchedule({}, { now, allowResume: false })).toBeNull();
+    for (const payload of [
+      { then: "ready" },
+      { until: "あした" },
+      { until: "2029-12-31" },
+      { until: "2030-02-30" },
+      { until: "2032-01-01" },
+      { until: "2030-01-08", then: "resume" },
+    ]) {
+      expect(parseDependencySchedule(payload, { now, allowResume: false })).toBe("invalid");
+    }
+  });
+
+  it("自己確認の文を足すのは、日時を過ぎた自動再開だけ", () => {
+    const at = "2030-01-01T00:00:00Z";
+    expect(isScheduledSelfCheckResume({ scheduledAt: at, scheduledAction: "resume" }, now)).toBe(true);
+    expect(isScheduledSelfCheckResume({ scheduledAt: at, scheduledAction: "confirm" }, now)).toBe(false);
+    expect(
+      isScheduledSelfCheckResume({ scheduledAt: "2030-01-02T00:00:00Z", scheduledAction: "resume" }, now),
+    ).toBe(false);
+    const instruction = buildDependencyResumeInstruction(
+      { repository: "a".repeat(100) + "/" + "b".repeat(100), number: 999999, kind: "issue" },
+      { selfCheck: true },
+    );
+    expect(instruction.length).toBeLessThanOrEqual(500);
+    expect(instruction).not.toContain("\n");
+  });
+
+  it("予定の表示は日時の前の待ちだけに出る", () => {
+    const wait = { status: "WAITING", scheduledAt: "2030-01-08T00:00:00Z", scheduledAction: "ready" };
+    expect(describeDependencySchedule(wait, now)?.short).toBe("1/8 9:00に未着手へ");
+    expect(describeDependencySchedule({ ...wait, status: "NEEDS_CONFIRM" }, now)).toBeNull();
+    expect(describeDependencySchedule(wait, new Date("2030-01-09T00:00:00Z"))).toBeNull();
   });
 });

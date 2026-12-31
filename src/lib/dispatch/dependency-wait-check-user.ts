@@ -19,16 +19,35 @@ import type { ConflictCheckUserTimelineEvent } from "@/lib/github/conflict-check
  */
 export const DEPENDENCY_RESUME_FAILED_MARKER = "<!-- issue-deck-dependency-wait:resume-failed -->";
 
+/** 依存待ちの「人の確認が必要」が付けた確認待ちの印（#6730） */
+export const DEPENDENCY_CONFIRM_MARKER = "<!-- issue-deck-dependency-wait:needs-confirm -->";
+
 const IMPLEMENTER_MARKER = "<!-- issue-deck-agent:implementer -->";
 
 export function shouldClearResumeFailureCheckUser(timeline: readonly ConflictCheckUserTimelineEvent[]): boolean {
+  return startedByDependencyWait(timeline, DEPENDENCY_RESUME_FAILED_MARKER, CHECK_USER_REASON_LABELS.blocked);
+}
+
+/**
+ * 依存待ちの「要確認」が付けた確認待ち（`00.check-user`＋`01.check-input`）か（#6730）。
+ * セッションの質問も同じ組み合わせなので、起点が要確認のコメントだと言えるときだけ真にする。
+ */
+export function shouldClearConfirmCheckUser(timeline: readonly ConflictCheckUserTimelineEvent[]): boolean {
+  return startedByDependencyWait(timeline, DEPENDENCY_CONFIRM_MARKER, CHECK_USER_REASON_LABELS.input);
+}
+
+function startedByDependencyWait(
+  timeline: readonly ConflictCheckUserTimelineEvent[],
+  marker: string,
+  reasonLabel: string,
+): boolean {
   const labeledIndex = timeline.findLastIndex(
     (event) => event.event === "labeled" && event.label?.name === CHECK_USER_LABEL,
   );
   if (labeledIndex < 0) return false;
 
   const trigger = timeline.slice(0, labeledIndex).findLast((event) => event.event === "commented");
-  if (!trigger?.body?.includes(DEPENDENCY_RESUME_FAILED_MARKER)) return false;
+  if (!trigger?.body?.includes(marker)) return false;
   const labeler = timeline[labeledIndex].actor?.login;
   if (labeler === undefined || labeler !== trigger.actor?.login) return false;
 
@@ -37,7 +56,7 @@ export function shouldClearResumeFailureCheckUser(timeline: readonly ConflictChe
   const reasons = after.flatMap((event) =>
     event.event === "labeled" && event.label && isCheckUserReasonLabel(event.label.name) ? [event.label.name] : [],
   );
-  if (reasons.length > 1 || reasons.some((name) => name !== CHECK_USER_REASON_LABELS.blocked)) return false;
+  if (reasons.length > 1 || reasons.some((name) => name !== reasonLabel)) return false;
 
   return after
     .filter((event) => event.event === "commented")

@@ -1,13 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireUserId } from "@/lib/auth-user";
-import { parseDependencyWaitInput } from "@/lib/dispatch/dependency-wait";
+import { parseDependencySchedule, parseDependencyWaitInput } from "@/lib/dispatch/dependency-wait";
 import {
   cancelDependencyWait,
   findLegacyHoldCandidate,
   recheckDependencyWait,
   registerDependencyWait,
   reviseClosedWaitToMerged,
+  scheduleDependencyWait,
 } from "@/lib/dispatch/dependency-wait-run";
 import { parseDispatchTarget } from "@/lib/dispatch/dispatch-job";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
@@ -22,6 +23,7 @@ import { previewModeGuard } from "@/lib/preview-mode";
  * - `resume`: 「作業を再開」。人の確認が要る条件（実環境の検証など）を人が引き受ける操作で、
  *   **機械で判断できる未成立の条件が残っているときは再開しない**
  * - `cancel`: 待ちを解除する
+ * - `schedule`: 日時を決めて待つ（#6730）。`until`と`then`（`resume`/`confirm`/`ready`）
  * - `revise`: クローズだけを待つ既存の待ちを、developマージ待ち（`merged`）へ見直す（#4570）。
  *   変更前後と理由は`conditionHistory`に残る
  * - `register`: 既存の保留（保留コメントと`11.local`だけが残るもの）を、人が依存先と条件を
@@ -46,7 +48,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ wait }, { headers: { "Cache-Control": "no-store" } });
     }
     const id = typeof payload?.id === "string" ? payload.id : "";
-    if (!id || (action !== "recheck" && action !== "resume" && action !== "cancel" && action !== "revise")) {
+    if (!id || !["recheck", "resume", "cancel", "revise", "schedule"].includes(action)) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
     if (action === "revise") {
@@ -59,6 +61,24 @@ export async function POST(request: NextRequest) {
         );
       }
       return NextResponse.json({ wait: revised }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (action === "schedule") {
+      const schedule = parseDependencySchedule(payload, { now: new Date(), allowResume: true });
+      if (!schedule || schedule === "invalid") {
+        return NextResponse.json(
+          { error: "invalid_request", message: "これから先の日時を指定してください（1年以内）" },
+          { status: 400 },
+        );
+      }
+      const scheduled = await scheduleDependencyWait(id, schedule);
+      if (scheduled === null) return NextResponse.json({ error: "not_found" }, { status: 404 });
+      if (scheduled === "not_schedulable") {
+        return NextResponse.json(
+          { error: "not_schedulable", message: "再開の処理中か終了した待ちには日時を指定できません" },
+          { status: 409 },
+        );
+      }
+      return NextResponse.json({ wait: scheduled }, { headers: { "Cache-Control": "no-store" } });
     }
     const wait =
       action === "cancel"

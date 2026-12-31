@@ -9,6 +9,7 @@
  * 反映された・人による検証が済んだ、は別の条件で、前者が成立しても後者を満たしたとはみなさない。
  */
 
+import { formatMonthDayTime } from "@/lib/format-date-time";
 import { classifyInstructionSkip } from "@/lib/dispatch/input-stash";
 
 export const DEPENDENCY_WAIT_CONDITIONS = ["closed", "merged", "released", "verified"] as const;
@@ -191,6 +192,110 @@ export function parseDependencyWaitInput(payload: unknown): {
   return { dependency, conditions, reason: reason.slice(0, REASON_MAX_LENGTH) };
 }
 
+/** 日時が来たときの扱い（#6730） */
+export const DEPENDENCY_SCHEDULE_ACTIONS = ["resume", "confirm", "ready"] as const;
+export type DependencyScheduleAction = (typeof DEPENDENCY_SCHEDULE_ACTIONS)[number];
+
+export type DependencyWaitSchedule = { scheduledAt: Date; scheduledAction: DependencyScheduleAction };
+
+/** 指定できる最も先の日時 */
+export const DEPENDENCY_SCHEDULE_MAX_MS = 366 * 24 * 60 * 60 * 1000;
+
+export function parseDependencyScheduleAction(value: unknown): DependencyScheduleAction | null {
+  return (DEPENDENCY_SCHEDULE_ACTIONS as readonly unknown[]).includes(value)
+    ? (value as DependencyScheduleAction)
+    : null;
+}
+
+/** `YYYY-MM-DD`（9:00）・`YYYY-MM-DD HH:MM`は日本時間、時差付きのISO 8601はそのまま読む */
+function parseScheduleTime(value: string): Date | null {
+  const local = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?$/.exec(value);
+  if (local) {
+    const date = new Date(`${local[1]}T${local[2] ?? "09:00"}:00+09:00`);
+    // 2月30日のような存在しない日付は、繰り上げずに拒む
+    const day = new Date(`${local[1]}T00:00:00Z`);
+    if (Number.isNaN(date.getTime()) || Number.isNaN(day.getTime())) return null;
+    return day.toISOString().startsWith(local[1]) ? date : null;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * `until`（日時）と`then`（扱い）を読む。指定が無ければ`null`、不正なら`"invalid"`。
+ * **`resume`は人が画面で選んだときだけ**（`allowResume`）で、セッションの報告の既定は`confirm`。
+ */
+export function parseDependencySchedule(
+  payload: unknown,
+  options: { now: Date; allowResume: boolean },
+): DependencyWaitSchedule | null | "invalid" {
+  const p = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
+  if (p.until === undefined || p.until === null || p.until === "") {
+    return p.then === undefined || p.then === null || p.then === "" ? null : "invalid";
+  }
+  const scheduledAt = typeof p.until === "string" ? parseScheduleTime(p.until.trim()) : null;
+  if (!scheduledAt) return "invalid";
+  const ahead = scheduledAt.getTime() - options.now.getTime();
+  if (ahead <= 0 || ahead > DEPENDENCY_SCHEDULE_MAX_MS) return "invalid";
+  const scheduledAction =
+    p.then === undefined || p.then === null || p.then === ""
+      ? options.allowResume
+        ? "resume"
+        : "confirm"
+      : parseDependencyScheduleAction(p.then);
+  if (!scheduledAction || (scheduledAction === "resume" && !options.allowResume)) return "invalid";
+  return { scheduledAt, scheduledAction };
+}
+
+/** 「自動で再開」の日時が来たら、人の確認（`verified`）を満たしたとみなす */
+export function applyScheduledVerification(results: readonly ConditionResult[]): ConditionResult[] {
+  return results.map((r) =>
+    r.condition === "verified"
+      ? { ...r, satisfied: true, detail: "指定した日時になったため、人の確認を満たしたとみなします" }
+      : r,
+  );
+}
+
+/** 日時が来たことで自動で再開する待ちか（再開の指示に自己確認を足す） */
+export function isScheduledSelfCheckResume(
+  wait: { scheduledAt?: Date | string | null; scheduledAction?: string | null },
+  now: Date = new Date(),
+): boolean {
+  return (
+    wait.scheduledAction === "resume" &&
+    !!wait.scheduledAt &&
+    new Date(wait.scheduledAt).getTime() <= now.getTime()
+  );
+}
+
+export const DEPENDENCY_SELF_CHECK_TEXT =
+  "指定された日時になったので、待っていた内容（様子見・確認）を自分で確かめ、異常があれば進めず質問してください。";
+
+const SCHEDULE_ACTION_SHORT: Record<DependencyScheduleAction, string> = {
+  resume: "に再開",
+  confirm: "に確認待ちへ",
+  ready: "に未着手へ",
+};
+
+const SCHEDULE_ACTION_SENTENCE: Record<DependencyScheduleAction, string> = {
+  resume: "に自動で再開します",
+  confirm: "に確認を求めます",
+  ready: "に未着手へ戻します",
+};
+
+/** 日時の前の待ちの予定。日時が無い・過ぎた・待ち以外の状態なら`null` */
+export function describeDependencySchedule(
+  wait: { status: string; scheduledAt?: string | null; scheduledAction?: string | null },
+  now: Date = new Date(),
+): { at: string; short: string; sentence: string } | null {
+  const action = parseDependencyScheduleAction(wait.scheduledAction);
+  if (wait.status !== "WAITING" || !action || !wait.scheduledAt) return null;
+  if (Date.parse(wait.scheduledAt) <= now.getTime()) return null;
+  const at = formatMonthDayTime(wait.scheduledAt);
+  return { at, short: `${at}${SCHEDULE_ACTION_SHORT[action]}`, sentence: `${at}${SCHEDULE_ACTION_SENTENCE[action]}` };
+}
+
 /** 通常の実装依存の既定条件（#4570）。依存先の実装PRが統合ブランチ（develop）へマージ済み */
 export const DEFAULT_IMPLEMENTATION_CONDITIONS: readonly DependencyWaitCondition[] = ["merged"];
 
@@ -361,8 +466,13 @@ export function buildDependencyUrl(ref: DependencyRef): string {
  * 依存先の参照だけが入り、検証済みの形（`owner/repo#番号`）に限る。本文の仕様は送らず、
  * 「最新の依存先と関連コメント・元Issueの要件を読み直せ」と指示する。
  */
-export function buildDependencyResumeInstruction(ref: DependencyRef): string {
-  return `依存先 ${formatDependencyRef(ref)} の再開条件が成立しました。依存先の最新の内容と関連コメント、このIssueの要件を読み直して、実装を再開してください。`;
+export function buildDependencyResumeInstruction(
+  ref: DependencyRef,
+  options: { selfCheck?: boolean } = {},
+): string {
+  return `依存先 ${formatDependencyRef(ref)} の再開条件が成立しました。依存先の最新の内容と関連コメント、このIssueの要件を読み直して、実装を再開してください。${
+    options.selfCheck ? DEPENDENCY_SELF_CHECK_TEXT : ""
+  }`;
 }
 
 export type DependencyWaitView = {
@@ -384,6 +494,9 @@ export type DependencyWaitView = {
   resumedAt: string | null;
   /** 仕組みがセッションを閉じた時刻（#6690。閉じていなければ`null`） */
   suspendedAt?: string | null;
+  /** 日時を決めて待つ（#6730）。指定していなければ`null` */
+  scheduledAt?: string | null;
+  scheduledAction?: DependencyScheduleAction | null;
   /** 一時的な失敗からの自動再試行の回数と、次に試す時刻（#5005。予定が無ければ`null`） */
   autoRetryCount?: number;
   nextAutoRetryAt?: string | null;
@@ -458,8 +571,16 @@ export type DependencyWaitNotice = {
   nextStep: string;
 };
 
-export function describeDependencyWait(view: DependencyWaitView): DependencyWaitNotice {
-  const notice = describeDependencyWaitStatus(view);
+export function describeDependencyWait(view: DependencyWaitView, now: Date = new Date()): DependencyWaitNotice {
+  const schedule = describeDependencySchedule(view, now);
+  const notice: DependencyWaitNotice = schedule
+    ? {
+        shortLabel: schedule.short,
+        label: `${schedule.at}まで待ちます`,
+        tone: "pending",
+        nextStep: `${schedule.sentence}。それまで確認待ちには出ず、自動では再開しません。`,
+      }
+    : describeDependencyWaitStatus(view);
   if (!view.suspendedAt || (view.status !== "WAITING" && view.status !== "NEEDS_CONFIRM")) return notice;
   return {
     ...notice,
