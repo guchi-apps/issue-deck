@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ steps: [] as string[], linked: 1 }));
+const world = vi.hoisted(() => ({ steps: [] as string[], linked: 1, reviewModel: null as string | null, model: "" as unknown }));
 
 vi.mock("@/lib/db", () => {
   const tx = {
     dispatchJob: {
-      create: async () => {
+      create: async ({ data }: { data: { claudeModel: string | null } }) => {
+        world.model = data.claudeModel;
         world.steps.push("create");
         return { id: "job1", targetHost: "subpc" };
       },
@@ -23,6 +24,7 @@ vi.mock("@/lib/db", () => {
         findMany: async () => [{ name: "subpc", lastSeenAt: new Date(), releaseFixCapable: true, repositories: "[]" }],
       },
       appSetting: { findUnique: async () => null },
+      publication: { findFirst: async () => ({ reviewModel: world.reviewModel }) },
       $transaction: async (work: (client: typeof tx) => Promise<unknown>) => {
         const result = await work(tx);
         world.steps.push("commit");
@@ -47,12 +49,22 @@ const input = { repositoryFullName: "guchi-apps/issue-deck", prNumber: 1, baseSh
 beforeEach(() => {
   world.steps = [];
   world.linked = 1;
+  world.reviewModel = null;
 });
 
 describe("requestReleaseFixJob（#5744）", () => {
   it("修正への紐付けを確定してから、pollerを起こす", async () => {
     expect(await requestReleaseFixJob(input)).toEqual({ ok: true, jobId: "job1" });
     expect(world.steps).toEqual(["create", "link:queued:job1", "commit", "wake"]);
+  });
+
+  it("公開でClaudeのモデルを選んでいれば、そのモデルで直す。Codexなら設定のまま（#6788）", async () => {
+    world.reviewModel = "claude:opus";
+    await requestReleaseFixJob(input);
+    expect(world.model).toBe("opus");
+    world.reviewModel = "codex:gpt-6.2-sol";
+    await requestReleaseFixJob(input);
+    expect(world.model).toBeNull();
   });
 
   it("紐付けられなければ、ジョブを確定せず起こさない", async () => {

@@ -15,6 +15,7 @@ import {
   parseDispatchHostRepositories,
 } from "@/lib/dispatch/dispatch-job";
 import { sortDispatchHosts } from "@/lib/dispatch/host-label";
+import { loadPublicationReviewModel } from "@/lib/dispatch/publication-review-model";
 import { expireStaleDispatchJobs } from "@/lib/dispatch/jobs";
 import { notifyDispatchHostWake } from "@/lib/dispatch/wake-notify";
 
@@ -39,6 +40,9 @@ export async function requestReleaseFixJob(
   if (!host) return { ok: false, message: RELEASE_FIX_NO_HOST_MESSAGE };
 
   const setting = await db.appSetting.findUnique({ where: { id: 1 }, select: { releaseReviewClaudeModel: true } });
+  // 公開の確認でClaudeのモデルを選んだ公開は、直すのも同じモデル（#6788）。Codexを選んでも実行はClaude固定
+  const chosen = await loadPublicationReviewModel(input.repositoryFullName, input.prNumber);
+  const claudeModel = chosen?.agent === "claude" ? chosen.model : (setting?.releaseReviewClaudeModel ?? null);
   const job = await db.$transaction(async (tx) => {
     const created = await tx.dispatchJob.create({
       data: {
@@ -48,7 +52,7 @@ export async function requestReleaseFixJob(
         targetHost: host.name,
         kind: "RELEASE_FIX",
         agent: "claude",
-        claudeModel: setting?.releaseReviewClaudeModel ?? null,
+        claudeModel,
         status: "QUEUED",
         activeKey: `release_fix:${input.fixId}`,
         prNumber: input.prNumber,

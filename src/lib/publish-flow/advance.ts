@@ -6,6 +6,7 @@
  */
 import type { Publication, PublicationFix } from "@prisma/client";
 
+import { describeBulkReserveModel } from "@/lib/app-settings";
 import { db } from "@/lib/db";
 import { fetchDeployRunsForSha, fetchWorkflowRunsForSha, hasVersionVerification } from "@/lib/github/deploy-run-observation";
 import { rerunReleaseReviewJob } from "@/lib/dispatch/release-review-jobs";
@@ -1114,9 +1115,14 @@ export async function startPublication(
   repositoryFullName: string,
   userId: string,
   bump: BumpKind | null = null,
-  /** 自動公開（#6229）で開始するときの根拠。手動の「公開する」はnull */
-  autoTrigger: AutoPublishTrigger | null = null,
+  options: {
+    /** 自動公開（#6229）で開始するときの根拠。手動の「公開する」は渡さない */
+    autoTrigger?: AutoPublishTrigger;
+    /** この公開の全体レビューのAI（`<agent>:<model>`。#6788）。nullは設定に従う */
+    reviewModel?: string | null;
+  } = {},
 ): Promise<PublishActionResult> {
+  const { autoTrigger, reviewModel = null } = options;
   if (!supportsPublishFlow(repositoryFullName)) return refuse(PUBLISH_FLOW_UNSUPPORTED_MESSAGE);
   const ctx = await loadContext(repositoryFullName);
   if (!ctx) return refuse("リポジトリが見つかりません", 404);
@@ -1147,6 +1153,7 @@ export async function startPublication(
         frozenSha: develop,
         startedByUserId: userId,
         bumpKind: bump,
+        reviewModel,
         ...(autoTrigger ? { autoTrigger } : {}),
       },
     });
@@ -1155,7 +1162,7 @@ export async function startPublication(
       "started",
       autoTrigger
         ? `自動公開の条件を満たしたため公開を開始しました（develop ${develop.slice(0, 7)}、${describeAutoTrigger(autoTrigger)}）`
-        : `公開を開始しました（develop ${develop.slice(0, 7)}${bump ? `、版は${PUBLISH_BUMP_LABELS[bump]}` : ""}）`,
+        : `公開を開始しました（develop ${develop.slice(0, 7)}${bump ? `、版は${PUBLISH_BUMP_LABELS[bump]}` : ""}${reviewModel ? `、全体レビューは${describeBulkReserveModel(reviewModel)}` : ""}）`,
     );
     return { ok: true, publicationId: publication.id };
   } catch (error) {

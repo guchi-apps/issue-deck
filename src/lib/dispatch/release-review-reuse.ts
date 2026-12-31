@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
+import { loadPublicationReviewModel, publicationReviewAssignee } from "@/lib/dispatch/publication-review-model";
 import { buildReleaseReviewActiveKey } from "@/lib/dispatch/release-review-jobs";
 import { resolveReleaseReviewAssignee } from "@/lib/release-review-assignee";
 import { loadReleaseReviewContext } from "@/lib/release-review-context-load";
@@ -68,7 +69,8 @@ export async function reuseCompletedReleaseReview(
       releaseReviewCodexModel: true,
     },
   });
-  const assignee = resolveReleaseReviewAssignee(setting);
+  const chosen = await loadPublicationReviewModel(target.repoFullName, target.prNumber);
+  const assignee = chosen ? publicationReviewAssignee(chosen, setting) : resolveReleaseReviewAssignee(setting);
   const targetContext = await loadReleaseReviewContext(target).catch(() => null);
 
   const candidates: ReuseCandidate[] = rows.map((row) => ({

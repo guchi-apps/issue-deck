@@ -10,6 +10,11 @@ import { ATTENTION_ICONS, ATTENTION_TONE_CLASS } from "@/components/dashboard/is
 import { PublishQuestionForm } from "@/components/dashboard/publish-question-form";
 import { PublishConfirmDialog } from "@/components/dashboard/publish/publish-confirm-dialog";
 import {
+  PUBLISH_REVIEW_AI_SETTING,
+  PublishReviewAiSelect,
+  publishReviewModelOption,
+} from "@/components/dashboard/publish/publish-review-ai-select";
+import {
   CheckChips,
   JourneyMoreActions,
   NowBox,
@@ -587,9 +592,19 @@ function StartPublicationButton({
   blocked: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [reviewModel, setReviewModel] = useState(PUBLISH_REVIEW_AI_SETTING);
   return (
     <>
-      <Button size="sm" variant={variant} disabled={flow.busy || blocked} onClick={() => setOpen(true)}>
+      <Button
+        size="sm"
+        variant={variant}
+        disabled={flow.busy || blocked}
+        onClick={() => {
+          // 前に選んだAIは持ち越さない（指定はその1回だけ）
+          setReviewModel(PUBLISH_REVIEW_AI_SETTING);
+          setOpen(true);
+        }}
+      >
         <Rocket className="size-3.5" aria-hidden />
         公開する
       </Button>
@@ -605,8 +620,10 @@ function StartPublicationButton({
           { label: "版", value: "変更の内容から自動で決定" },
         ]}
         disabled={flow.busy}
-        onConfirm={() => void flow.run("start", { bump: null })}
-      />
+        onConfirm={() => void flow.run("start", { bump: null, reviewModel: publishReviewModelOption(reviewModel) })}
+      >
+        <PublishReviewAiSelect repositoryFullNames={[repositoryFullName]} value={reviewModel} onChange={setReviewModel} />
+      </PublishConfirmDialog>
     </>
   );
 }
