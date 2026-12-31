@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { parseShell, type ShellCommand, type ShellWord } from "@/lib/manual-step-shell";
+import { NEW_APP_BASE_DOMAIN, NEW_APP_WORKERS_DOMAIN } from "@/lib/new-app/spec";
 
 /**
  * 手作業セッションのツール呼び出しを、「そのまま実行してよい」か「利用者の承認が要る」かに分ける（#6678）。
@@ -62,8 +63,6 @@ const PASS_TOOLS = new Set([
   "KillBash",
   "ToolSearch",
   "Skill",
-  "WebSearch",
-  "WebFetch",
 ]);
 
 const COMMAND_TOOLS = new Set(["Bash", "Monitor"]);
@@ -89,6 +88,14 @@ export function classifyManualStepToolCall(
     return approval(`${toolName}: ${input.file_path}`, "local", [
       "ファイルの中身を読みます（秘密値が含まれないと確かめられない場所です）",
     ]);
+  }
+
+  // 外へ送る経路。URLは`curl`と同じ基準にし、検索語は任意の文字列を送れるので必ず承認を取る
+  if (toolName === "WebFetch" && typeof input.url === "string" && isReadableUrl(input.url)) {
+    return { kind: "pass" };
+  }
+  if (toolName === "WebFetch" || toolName === "WebSearch") {
+    return approval(render(toolName, input), "external", ["外部へ送信します"]);
   }
 
   // ファイル名しか出さない
@@ -404,9 +411,10 @@ const RULES: Record<string, Rule> = {
   curl: checkCurl,
   pnpm: checkPnpm,
 
-  dig: plain({}, (operand) => /^(\+short|[\w.-]+)$/.test(operand)),
-  host: plain({}, (operand) => /^[\w.-]+$/.test(operand)),
-  ping: plain({ values: { "-c": /^\d{1,2}$/, "-W": NUMBER } }, (operand) => /^[\w.:-]+$/.test(operand)),
+  // 名前解決も宛先へ文字列を送るので、`curl`と同じく自分の公開ホストだけ
+  dig: plain({}, (operand) => /^(\+short|A|AAAA|CNAME|MX|NS|TXT)$/.test(operand) || isOwnHost(operand)),
+  host: plain({}, (operand) => isOwnHost(operand)),
+  ping: plain({ values: { "-c": /^\d{1,2}$/, "-W": NUMBER } }, (operand) => isOwnHost(operand)),
   ss: plain({ bundle: "ltnua" }, () => false),
   ps: checkPs,
   docker: (args, scope) =>
@@ -557,17 +565,23 @@ const GIT_RULES: Record<string, OptionSpec> = {
 function checkGit(args: string[], scope: Scope): Verdict {
   let rest = args;
   // `-c`・`--exec-path`などは、別のプログラムを起動させられる
+  let cwds = scope.cwds;
   while (rest[0] === "--no-pager" || rest[0] === "-C") {
     if (rest[0] === "-C") {
-      if (!rest[1] || !isReadablePath(rest[1], scope)) return BAD_OPTION;
+      if (!rest[1]) return BAD_OPTION;
+      // 重ねた`-C`は、直前の`-C`の先を起点にする
+      cwds = resolveAll(rest[1], { ...scope, cwds });
       rest = rest.slice(2);
     } else {
       rest = rest.slice(1);
     }
   }
   const [sub, ...subArgs] = rest;
-  // 対象の設定・フックを信頼できるのは、管理しているチェックアウトの中だけ
-  if (!scope.cwds.every((cwd) => isReadablePath(cwd, scope))) return no("管理しているチェックアウトの外です");
+  // 対象の設定・フックを信頼できるのは、管理しているチェックアウトの中だけ。一時ディレクトリは承認なしに
+  // 書けるので、そこに置いた設定（`core.fsmonitor`など）で任意のコマンドが動く
+  if (!cwds.every((cwd) => isReadablePath(cwd, scope) && !isTemporaryPath(cwd, scope))) {
+    return no("管理しているチェックアウトの外です");
+  }
 
   if (sub === "branch") {
     return subArgs.every((arg) => ["-a", "-r", "-v", "-vv", "--list", "--show-current", "--all"].includes(arg))
@@ -636,7 +650,12 @@ function checkGh(args: string[], scope: Scope): Verdict {
   if (group === "auth" && action === "status") return rest.length === 0 ? OK : BAD_OPTION;
   if (group === "api") return checkGhApi(args.slice(1), scope);
   if (GH_READ_COMMANDS.has(`${group} ${action}`)) {
-    return readOperands(rest, GH_READ_OPTIONS, scope) ? OK : BAD_OPTION;
+    const operands = readOperands(rest, GH_READ_OPTIONS, scope);
+    if (!operands) return BAD_OPTION;
+    // URLや`ホスト/owner/repo`を引数にすると、`gh`はそのホストへ接続する。`search`の引数は検索語
+    return group === "search" || operands.every((operand) => !operand.includes("://") && operand.split("/").length < 3)
+      ? OK
+      : no("GitHub以外のホストへ接続する可能性があります");
   }
   if (group === "issue" && action !== undefined && Object.hasOwn(GH_OWN_ISSUE_OPTIONS, action)) {
     return checkGhOwnIssue(rest, GH_OWN_ISSUE_OPTIONS[action], scope);
@@ -710,16 +729,22 @@ function checkCurl(args: string[], scope: Scope): Verdict {
     : no("外部への送信か、読み取りだと確かめられない通信です");
 }
 
-function isReadableUrl(value: string): boolean {
-  // curlは`[1-9]`・`{a,b}`を複数のURLへ展開する
-  if (!/^https?:\/\/[^\s[\]{}\\]+$/.test(value)) return false;
-  try {
-    const url = new URL(value);
-    return url.username === "" && url.password === "" && !url.hostname.startsWith("169.254.");
-  } catch {
-    return false;
-  }
-}
+/**
+ * 承認なしで読んでよいのは、自分の公開URLだけ。GETでも状態が変わる受け口があり、任意の宛先やクエリは
+ * 読んだ内容を外へ送る手段になるため、localhost・他のホスト・クエリ付きは承認へ回す。
+ * ホストの直後は`/`か末尾に限る（認証情報・ポートの指定も通らない）。
+ * `[1-9]`・`{a,b}`はcurlが複数のURLへ展開するので通さない。
+ */
+const OWN_DOMAINS = [NEW_APP_BASE_DOMAIN, NEW_APP_WORKERS_DOMAIN].map((domain) => domain.replaceAll(".", "\\."));
+const READABLE_URL = new RegExp(
+  `^https?://([a-z0-9-]+\\.)*(${OWN_DOMAINS.join("|")})(/[^\\s\\[\\]{}\\\\?#]*)?$`,
+  "i",
+);
+
+const isReadableUrl = (value: string) => READABLE_URL.test(value);
+
+const OWN_HOST = new RegExp(`^([a-z0-9-]+\\.)*(${OWN_DOMAINS.join("|")})$`, "i");
+const isOwnHost = (value: string) => OWN_HOST.test(value);
 
 /** 登録済みのVPSへの接続だけ。中身も同じ基準で判定する */
 function checkSsh(words: ShellWord[], scope: Scope): Verdict {
