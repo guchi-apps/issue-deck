@@ -205,7 +205,7 @@ printf '%s\\n' "$*" >> "${work}/gh-calls.log"
 });
 
 afterEach(() => {
-  rmSync(work, { recursive: true, force: true });
+  rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 /** 1回実行して、終了コードと標準出力のJSONを返す */
@@ -482,8 +482,15 @@ describe("ios-precheck.sh run", { timeout: 40_000 }, () => {
     await expect.poll(() => existsSync(path.join(dir, "step.pid")), { timeout: 20_000 }).toBe(true);
     const worker = Number(readFileSync(path.join(dir, "worker.pid"), "utf8"));
     const step = Number(readFileSync(path.join(dir, "step.pid"), "utf8"));
-    process.kill(worker, "SIGKILL");
-    process.kill(-step, "SIGKILL");
+    // workerを先に落とすと、ステップのプロセスグループが先に消えて`ESRCH`になることがある。
+    // どちらも終了させたいだけなので、すでに居ないことは失敗にしない
+    for (const target of [worker, -step]) {
+      try {
+        process.kill(target, "SIGKILL");
+      } catch (error) {
+        if (error?.code !== "ESRCH") throw error;
+      }
+    }
     const { json } = await run(["status", "--job", submitted.jobId, "--wait"]);
     expect(json).toMatchObject({ state: "waiting", waitingReason: "interrupted" });
   });
