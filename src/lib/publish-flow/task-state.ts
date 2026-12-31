@@ -23,6 +23,8 @@ export type PublishTaskStateInput = {
   issue: { state: "OPEN" | "CLOSED"; projectStatus: string | null; labels: readonly string[] };
   /** 回答待ち（`SessionQuestionRequest`の`WAITING`）があるか */
   questionWaiting: boolean;
+  /** コマンドの実行許可を待っている（#6754）。理由ラベルの`input`より先に言う */
+  commandWaiting?: boolean;
   /** このIssueの最新のセッション。無ければnull */
   session: { state: string; activity: string | null } | null;
 };
@@ -30,7 +32,7 @@ export type PublishTaskStateInput = {
 const CHECK_USER_STATE: PublishTaskState = { kind: "check-user", label: "確認待ち", tone: "needs-user", needsUser: true };
 
 /** 何も言うことが無い（進行中の通常段階でセッションも無いなど）ときはnull */
-export function resolvePublishTaskState({ issue, questionWaiting, session }: PublishTaskStateInput): PublishTaskState | null {
+export function resolvePublishTaskState({ issue, questionWaiting, commandWaiting = false, session }: PublishTaskStateInput): PublishTaskState | null {
   if (issue.state === "CLOSED") return { kind: "done", label: "完了", tone: "done", needsUser: false };
   const labels = issue.labels.map((name) => ({ name }));
   const reason = checkUserReason(labels);
@@ -39,6 +41,7 @@ export function resolvePublishTaskState({ issue, questionWaiting, session }: Pub
     permissionPending: false,
     failed: session?.state === "FAILED",
     // 画面で答えない設定（answerInApp）では待ちの行が作られず、ラベルだけが付く
+    commandPending: commandWaiting,
     questionPending: questionWaiting || reason === "input",
     planPending: reason === "plan",
     mergePending: reason === "merge",

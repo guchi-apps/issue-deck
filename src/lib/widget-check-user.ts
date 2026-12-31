@@ -1,5 +1,5 @@
 import type { DevelopmentSummary, SummaryItem } from "@/lib/aide-development-summary";
-import { CHECK_USER_REASON_TEXT, type CheckUserReason } from "@/lib/github/approval-labels";
+import { CHECK_USER_REASON_TEXT, COMMAND_APPROVAL_REASON_TEXT, type CheckUserReason } from "@/lib/github/approval-labels";
 import { isProductionReleasePullRequest, splitSnoozedPullRequests } from "@/lib/pull-request-list";
 import { isPublicationWaitingForUser, publicationReasonHeadline } from "@/lib/pull-request-publication";
 import type { SnoozeMap } from "@/lib/snooze";
@@ -51,7 +51,13 @@ function issueRank(item: SummaryItem): Ranked {
   return {
     item: {
       kind: reason ?? "other",
-      label: reason ? CHECK_USER_REASON_TEXT[reason] : "確認待ち",
+      // コマンドの実行許可は理由コードが`input`のままなので、要約の文言を引き継ぐ（#6754）
+      label:
+        item.reason === COMMAND_APPROVAL_REASON_TEXT
+          ? item.reason
+          : reason
+            ? CHECK_USER_REASON_TEXT[reason]
+            : "確認待ち",
       repository: repositoryName(item.repositoryFullName),
       number: item.number ?? 0,
       title: item.title ?? "",

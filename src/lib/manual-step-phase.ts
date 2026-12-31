@@ -75,6 +75,8 @@ export type ManualStepPrimaryAction =
   | "start"
   /** 回答待ちの質問パネルへ移動する（回答は既存の質問フローで送る） */
   | "answer_question"
+  /** コマンドの承認欄で、許可か却下を返す（#6754） */
+  | "approve_command"
   /** セッションを起動し直して、あなたの操作の結果を確かめてもらう */
   | "request_check"
   /** セッションを起動し直して、完了検証をやり直してもらう */
@@ -86,11 +88,13 @@ export function resolveManualStepPrimaryAction(
   phase: ManualStepPhase,
   questionPending: boolean,
   sessionWaitingInput = false,
+  commandPending = false,
 ): ManualStepPrimaryAction {
   switch (phase) {
     case "not_investigated":
       return "start";
     case "user_action":
+      if (commandPending) return "approve_command";
       if (questionPending) return "answer_question";
       // 生きているセッションが入力待ちのとき、起動し直すと答える前のセッションを増やす。
       // 答える場所（アプリ・端末）は状態カードが言うので、ここに主操作は出さない（#5025）

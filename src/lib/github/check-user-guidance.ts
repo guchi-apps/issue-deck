@@ -1,5 +1,9 @@
 import { getAgentDefinition, type AgentId } from "@/lib/agents/registry";
-import { CHECK_USER_REASON_HEADING, type CheckUserReason } from "@/lib/github/approval-labels";
+import {
+  CHECK_USER_REASON_HEADING,
+  COMMAND_APPROVAL_REASON_TEXT,
+  type CheckUserReason,
+} from "@/lib/github/approval-labels";
 import type { PullRequestStop } from "@/lib/issue-pull-request-progress";
 
 /** 画面内で「次の操作」をする場所（`check-user-focus.ts`がDOMのidへ対応付ける） */
@@ -228,6 +232,7 @@ const PLAN_PENDING_BUTTONS =
  * **計画の差し替え（上）と同じ理由。** 回答パネルが出ている間、選択肢を選んで送ることが
  * セッションへ届く出口になっており、「Remote Controlから答えてください」は当てはまらない。
  */
+const COMMAND_APPROVAL_HEADING = "コマンドの実行許可が必要です";
 const COMMAND_APPROVAL_DESCRIPTION =
   "手作業のセッションが、コマンドを実行する前に許可を待っています。内容と影響を確かめてください。";
 const COMMAND_APPROVAL_BUTTONS = "「許可して実行」でその1回だけ実行し、「却下」なら実行しません。";
@@ -374,7 +379,8 @@ export function resolveCheckUserGuidance({
   if ((questionAnswerPending || commandApprovalPending) && reason !== "merge") {
     return {
       reason,
-      heading,
+      heading: commandApprovalPending ? COMMAND_APPROVAL_HEADING : heading,
+      ...(commandApprovalPending && { badgeText: COMMAND_APPROVAL_REASON_TEXT }),
       description: commandApprovalPending ? COMMAND_APPROVAL_DESCRIPTION : QUESTION_PENDING_DESCRIPTION,
       buttons: commandApprovalPending ? COMMAND_APPROVAL_BUTTONS : QUESTION_PENDING_BUTTONS,
       action: { kind: "scroll", target: "question", direction },

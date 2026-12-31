@@ -99,6 +99,18 @@ export const CHECK_USER_REASON_TEXT: Record<CheckUserReason, string> = {
   answered: "回答の確認",
 };
 
+/** コマンドの実行許可待ちの文言（#6754）。理由ラベルは`01.check-input`のまま、表示だけ分ける */
+export const COMMAND_APPROVAL_REASON_TEXT = "コマンドの実行許可";
+
+/** 理由の短い文言。コマンドの実行許可を待っている間は「質問への回答」と言わない（#6754） */
+export function checkUserReasonText(
+  reason: CheckUserReason | null,
+  commandApprovalPending = false,
+): string | null {
+  if (commandApprovalPending && reason !== "merge") return COMMAND_APPROVAL_REASON_TEXT;
+  return reason ? CHECK_USER_REASON_TEXT[reason] : null;
+}
+
 /** 承認カードの見出し */
 export const CHECK_USER_REASON_HEADING: Record<CheckUserReason, string> = {
   plan: "計画の承認が必要です",

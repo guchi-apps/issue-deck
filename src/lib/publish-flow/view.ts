@@ -44,12 +44,16 @@ async function loadTaskStates(repositoryFullName: string, issueNumbers: number[]
   if (issueNumbers.length === 0) return states;
   const key = { repositoryFullName, issueNumber: { in: issueNumbers } };
   try {
-    const [issues, questions, sessions] = await Promise.all([
+    const [issues, questions, approvals, sessions] = await Promise.all([
       db.issue.findMany({
         where: { repository: { fullName: repositoryFullName }, number: { in: issueNumbers } },
         select: { number: true, state: true, projectStatus: true, labels: { select: { name: true } } },
       }),
       db.sessionQuestionRequest.findMany({ where: { ...key, status: "WAITING" }, select: { issueNumber: true } }),
+      db.manualStepCommandApproval.findMany({
+        where: { ...key, status: "WAITING", expiresAt: { gt: new Date() } },
+        select: { issueNumber: true },
+      }),
       db.dispatchSession.findMany({
         where: key,
         orderBy: { updatedAt: "desc" },
@@ -57,6 +61,7 @@ async function loadTaskStates(repositoryFullName: string, issueNumbers: number[]
       }),
     ]);
     const waiting = new Set(questions.map((q) => q.issueNumber));
+    const approving = new Set(approvals.map((a) => a.issueNumber));
     for (const issue of issues) {
       const mine = sessions.filter((s) => s.issueNumber === issue.number);
       // 生きているセッションを優先し、無ければ最後に更新されたもの
@@ -66,6 +71,7 @@ async function loadTaskStates(repositoryFullName: string, issueNumbers: number[]
         resolvePublishTaskState({
           issue: { state: issue.state, projectStatus: issue.projectStatus, labels: issue.labels.map((l) => l.name) },
           questionWaiting: waiting.has(issue.number),
+          commandWaiting: approving.has(issue.number),
           session,
         }),
       );

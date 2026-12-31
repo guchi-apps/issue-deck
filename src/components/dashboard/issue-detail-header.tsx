@@ -108,7 +108,11 @@ export function IssueDetailTitle({
           {issue.state === "open" ? "Open" : closedStateLabel(issue)}
         </Badge>
         {isApprovalPending(issue.labels) && !planReviewCreating && !mergeChecksRunning && (
-          <CheckUserBadge labels={issue.labels} guidance={checkUserGuidance} />
+          <CheckUserBadge
+            labels={issue.labels}
+            guidance={checkUserGuidance}
+            commandApprovalPending={issue.commandApprovalPending}
+          />
         )}
         {implementationAgent && <IssueAgentBadge agent={implementationAgent} />}
         <span className="flex items-center gap-1.5">
