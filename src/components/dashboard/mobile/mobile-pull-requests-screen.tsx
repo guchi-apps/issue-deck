@@ -7,7 +7,6 @@ import { ChevronLeft, ChevronUp } from "lucide-react";
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
-import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { MobileViewSheet } from "@/components/dashboard/mobile/mobile-view-sheet";
 import { CountPlaceholder } from "@/components/dashboard/nav-count";
 import { PullRequestList } from "@/components/dashboard/pull-request-list";
@@ -184,8 +183,6 @@ export function MobilePullRequestsScreen({
           <>
             <ClaudeUsageGauge variant="mobile" />
             <MobileDispatchStatusButton dispatch={dispatch} />
-            {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
-            <MobileNotificationButton />
             <MobileSettingsButton />
           </>
         }

@@ -65,6 +65,27 @@ const PASS_TOOLS = new Set([
   "Skill",
 ]);
 
+/**
+ * 読み取り専用で、個人の情報を返さないMCPツール（#6716）。**完全一致で名指ししたものだけ**を通す。
+ * `get_`などの前方一致にすると、残高・位置・メール・予定を読むツールや、後から増えたツールまで通る。
+ */
+const READ_ONLY_MCP_TOOLS = new Set(
+  [
+    "ping",
+    "get_connection_permissions",
+    "get_host_status",
+    "get_vps_memory",
+    "get_service_quotas",
+    "get_worker_assignment",
+    "list_uptime_monitors",
+    "get_dev_status",
+    "get_repo_status",
+    "list_repo_labels",
+    "get_issue_deck_summary",
+    "list_issue_deck_items",
+  ].map((name) => `mcp__claude_ai_AIDE__${name}`),
+);
+
 const COMMAND_TOOLS = new Set(["Bash", "Monitor"]);
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
@@ -73,7 +94,7 @@ export function classifyManualStepToolCall(
   input: Record<string, unknown>,
   context: ManualStepToolContext,
 ): ManualStepToolDecision {
-  if (PASS_TOOLS.has(toolName)) return { kind: "pass" };
+  if (PASS_TOOLS.has(toolName) || READ_ONLY_MCP_TOOLS.has(toolName)) return { kind: "pass" };
   // 手元のサブエージェントの操作は1つずつこの判定を通る。別の環境で動くものは通らない
   if ((toolName === "Agent" || toolName === "Task") && input.isolation === undefined) {
     return { kind: "pass" };
@@ -177,6 +198,13 @@ const no = (reason: string): Verdict => ({ ok: false, reason });
 function classifyCommand(command: string, context: ManualStepToolContext): ManualStepToolDecision {
   const verdict = checkScript(command, localScope(context));
   if (verdict.ok) return { kind: "pass" };
+  if (usesVpsAlias(command, context)) {
+    return {
+      kind: "deny",
+      reason:
+        '差し戻し: VPSへの接続は、別名（`ssh vps`など）やホスト名の直書きを使わず、`ssh "$MANUAL_STEP_VPS_SSH_TARGET" \'<コマンド>\'`の形に書き直してください。登録済みの接続先のユーザーで実行されるため、対象の所有者と実行ユーザーを確かめてから使ってください。',
+    };
+  }
   if (usesTemporaryFile(command, context)) {
     return {
       kind: "deny",
@@ -185,6 +213,32 @@ function classifyCommand(command: string, context: ManualStepToolContext): Manua
     };
   }
   return approval(command, commandTarget(command), [...impactOf(command), verdict.reason]);
+}
+
+/** このホストの`~/.ssh/config`で使っている、VPSの別名 */
+const VPS_HOST_ALIASES = ["vps"];
+
+/**
+ * 登録済みのVPSを、接続先の変数を使わずに指している`ssh`があるか（#6716）。
+ * `-J`・`-p`などのオプション付きや、登録と違うユーザーは別の接続なので、ここでは拾わず承認へ回す。
+ */
+function usesVpsAlias(command: string, context: ManualStepToolContext): boolean {
+  const { vpsTarget } = context;
+  if (vpsTarget === null) return false;
+  const parsed = parseShell(command, { home: context.home });
+  if ("error" in parsed) return false;
+  const [targetHost, targetUser] = vpsTarget.split("@").reverse();
+  const names = new Set([...VPS_HOST_ALIASES, targetHost]);
+  // IPアドレスは先頭の区切りを短い名前にできない
+  if (!/^[\d.]+$|:/.test(targetHost)) names.add(targetHost.split(".")[0]);
+  return parsed.commands.some(({ words: [program, ...words] }) => {
+    if (program.value !== "ssh") return false;
+    const index = sshHostIndex(words);
+    const host = index === null ? undefined : words[index];
+    if (!host || host.vpsTarget || host.dynamic || host.value === vpsTarget) return false;
+    const [name, user] = host.value.split("@").reverse();
+    return names.has(name) && (user === undefined || user === targetUser);
+  });
 }
 
 /**
@@ -242,10 +296,13 @@ function checkCommand(command: ShellCommand, scope: Scope): Verdict {
   }
 
   const [program, ...words] = command.words;
-  if (program.dynamic || program.vpsTarget) return no("実行するコマンドが読み取れません");
+  if (program.dynamic || program.vpsTarget || program.glob) return no("実行するコマンドが読み取れません");
   const name = program.value;
   const args = words.map((word) => word.value);
 
+  if (words.some((word) => word.glob && !allowsGlob(name, word.value))) {
+    return no("ワイルドカードを含みます");
+  }
   if (name === "ssh") return checkSsh(words, scope);
   if (words.some((word) => word.vpsTarget)) return no("接続先の変数を`ssh`以外で使っています");
   if (words.some((word) => word.dynamic) && name !== "echo") return no("実行時に決まる値を引数に使っています");
@@ -256,6 +313,16 @@ function checkCommand(command: ShellCommand, scope: Scope): Verdict {
   const rule = Object.hasOwn(RULES, name) ? RULES[name] : undefined;
   if (!rule) return no(`\`${name}\`は、自動で実行する操作に入っていません`);
   return rule(args, scope);
+}
+
+/**
+ * `*`を展開してよいのは、名前や大きさしか出さないコマンドだけ（#6716）。中身を読むコマンドは、
+ * 展開先に何が含まれるか分からないので通さない。`du`は`--files0-from`でファイルを読めるため、
+ * 展開結果が`-`で始まらないよう、`*`より前にディレクトリを書いた語に限る。
+ */
+function allowsGlob(program: string, word: string): boolean {
+  if (program === "ls" || program === "stat") return true;
+  return program === "du" && /^[^-*][^*]*\/|^\/\*/.test(word);
 }
 
 const VERSION_PROGRAMS = new Set(["node", "npm", "pnpm", "claude", "codex"]);
@@ -746,15 +813,22 @@ const isReadableUrl = (value: string) => READABLE_URL.test(value);
 const OWN_HOST = new RegExp(`^([a-z0-9-]+\\.)*(${OWN_DOMAINS.join("|")})$`, "i");
 const isOwnHost = (value: string) => OWN_HOST.test(value);
 
-/** 登録済みのVPSへの接続だけ。中身も同じ基準で判定する */
-function checkSsh(words: ShellWord[], scope: Scope): Verdict {
-  if (scope.kind !== "local") return no("接続先からさらに別のホストへ接続します");
+/** 接続先を書いた語の位置。経由や鍵の指定など、許していないオプションがあれば`null` */
+function sshHostIndex(words: ShellWord[]): number | null {
   let i = 0;
   while (i < words.length && words[i].value.startsWith("-")) {
     const next = words[i + 1]?.value ?? "";
-    if (words[i].value !== "-o" || !/^(BatchMode=yes|ConnectTimeout=\d{1,3})$/.test(next)) return no("SSHで別のホストを操作します");
+    if (words[i].value !== "-o" || !/^(BatchMode=yes|ConnectTimeout=\d{1,3})$/.test(next)) return null;
     i += 2;
   }
+  return i;
+}
+
+/** 登録済みのVPSへの接続だけ。中身も同じ基準で判定する */
+function checkSsh(words: ShellWord[], scope: Scope): Verdict {
+  if (scope.kind !== "local") return no("接続先からさらに別のホストへ接続します");
+  const i = sshHostIndex(words);
+  if (i === null) return no("SSHで別のホストを操作します");
   const host = words[i];
   const { vpsTarget } = scope.context;
   if (!host || !vpsTarget || !(host.vpsTarget || host.value === vpsTarget)) return no("SSHで別のホストを操作します");

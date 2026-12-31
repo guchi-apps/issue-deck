@@ -568,7 +568,7 @@ function sectionRange(section: Section | null): { start: number; end: number } |
 /**
  * アシスタントが案内するIssueの並びを決める（#1826）。
  *
- * **対象はいま実行できる手作業だけ**（左メニューの件数・通知ベルと同じ
+ * **対象はいま実行できる手作業だけ**（左メニューの件数と同じ
  * `computeManualStepReadiness`）。先行する変更が本番へ出るまで実行できない手作業まで
  * 並べると、順番に進めても押せない画面に突き当たる。
  *

@@ -25,9 +25,8 @@ import type { Issue } from "@/types/issue";
  * 保留の付け外しが残り続ける。
  *
  * **判定はこのファイルの純粋関数だけが持つ。** 件数（`issue-stats.ts`の
- * `computeNavCountsForFilters`）・一覧（`issue-list.tsx`）・通知（`notifications.ts`・
- * `check-user-notification.ts`）が同じ関数を通るので、「メニューからは消えているのに
- * ベルには出ている」という食い違いが起きない。前提待ちの手作業を件数から外している
+ * `computeNavCountsForFilters`）・一覧（`issue-list.tsx`）・通知（`check-user-notification.ts`）が同じ関数を通るので、「メニューからは消えているのに
+ * トーストには出ている」という食い違いが起きない。前提待ちの手作業を件数から外している
  * `manual-step-attention.ts`（#1763）と同じ形。
  *
  * **期限切れは行を消さずに時刻で判定する。** `until`を過ぎた行が残っていても
@@ -126,7 +125,7 @@ export function isSnoozeEnabledForList(
 /**
  * 保留中のIssueのid集合（#2398）。
  *
- * **左メニューの件数・一覧・ベル・トーストが同じ集合を読む。** 判定を呼び出し側ごとに
+ * **左メニューの件数・一覧・トーストが同じ集合を読む。** 判定を呼び出し側ごとに
  * 書くと、片方だけ直された時点で数と中身が食い違う（`selectCheckUserRunningIssueIds`と
  * 同じ理由）。
  */

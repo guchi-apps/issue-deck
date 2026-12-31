@@ -21,11 +21,12 @@ const approval: CommandApprovalView = {
   status: "WAITING",
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
   createdAt: new Date().toISOString(),
+  previous: null,
 };
-const show = (waitingCount = 1) =>
+const show = (waitingCount = 1, shown: CommandApprovalView = approval) =>
   render(
     <CommandApprovalPanel
-      approval={approval}
+      approval={shown}
       waitingCount={waitingCount}
       dispatch={{ decideCommandApproval }}
       onCheckUserResolved={onCheckUserResolved}
@@ -68,5 +69,20 @@ describe("CommandApprovalPanel（#6678）", () => {
     fireEvent.click(screen.getByRole("button", { name: "許可して実行" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("もう答えが出ています"));
     expect(screen.getByRole("button", { name: "許可して実行" })).toHaveProperty("disabled", false);
+  });
+
+  it("直前に許可した操作があれば、実行済みと別の依頼であることを出す（#6716）", () => {
+    const previous = { toolName: "Bash", command: "systemctl --user status sample", decidedAt: new Date().toISOString(), delivered: true };
+    show(1, { ...approval, previous });
+    expect(screen.getByText(/許可済みです/).textContent).toContain("実行へ進みました");
+    expect(screen.getByText("systemctl --user status sample")).toBeTruthy();
+    expect(screen.getByRole("heading").textContent).toContain("次の別のコマンド");
+  });
+
+  it("直前と同じコマンドなら、もう一度の依頼だと分かる（#6716）", () => {
+    const previous = { toolName: "Bash", command: approval.command, decidedAt: new Date().toISOString(), delivered: false };
+    show(1, { ...approval, previous });
+    expect(screen.getByText(/許可済みです/).textContent).toContain("受け取り待ち");
+    expect(screen.getByRole("heading").textContent).toContain("同じコマンドをもう一度");
   });
 });

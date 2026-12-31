@@ -197,7 +197,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   マージ待ちPRのカードだけが**その場に重ねて開く**（`prmodal`クエリ＋
   [`pull-request-detail-dialog.tsx`](../src/components/dashboard/pull-request-detail-dialog.tsx)）。
   確認待ちは上から順に片付ける場所で、1件開くたびにPR一覧画面へ移ると続きを見るのに毎回
-  戻る操作が要るため。左メニューのPull Request一覧・ブランチ画面・通知ベル・本文中の参照
+  戻る操作が要るため。左メニューのPull Request一覧・ブランチ画面・本文中の参照
   リンクからは、従来どおりPRペイン（`pane=pull-requests`＋`pr`）へ遷移する。
   - **重ね表示の開閉も`prmodal`クエリが正で、stateでは持たない。** 重ね表示の中にアプリ内
     リンク（ヘッダーの「Issue #N」・本文とコメントの参照）があり、stateで持つと押したときに
@@ -219,7 +219,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
     `resolvePullRequestViewFor`（[`lib/pull-request-list.ts`](../src/lib/pull-request-list.ts)）でビューを決める。
     本番リリースPRは`all`から外してある（#4542）ため、決めないとRCをブランチ画面から開いても左に出ない。
     URLを組み立てる側（プッシュ通知など）は`prview`を付けなくてよい。一覧の行を押す操作は`prview`を保つ
-  - Issue: 一覧の外からの経路（通知ベル・本文中の参照・使用量の明細・確認待ちトースト・実行キュー）は
+  - Issue: 一覧の外からの経路（本文中の参照・使用量の明細・確認待ちトースト・実行キュー）は
     シェルの`openIssueFromLink`を通す。今の`filteredIssues`に含まれないときだけ`openIssue`へ
     `resetList`を渡して絞り込み（`view`・`state`・`q`・`labels`・`assignee`・`repos`）を既定へ戻し、
     閉じたIssueなら`state=all`にする。作成直後のIssueはまだ一覧に反映されていないので通さない
@@ -912,11 +912,11 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   変化が無い間は304でレート上限を消費しない（`lib/github/conditional-request.ts`）。
   **ホーム（`mobile-home-screen.tsx`）だけは`useNotificationState`の`refresh`を渡す**（#2182）——
   ホームに出ている数字はIssue一覧・PR一覧・リリース状況の3つから来ており、Issueだけを取り直すと
-  「ブランチ」行やPRの件数が古いまま残って、更新したのに変わらない画面になる。ベル右上の
-  「更新」ボタンと同じ経路で、`isFetching`をそのまま`isRefreshing`として渡す。リリース状況の
+  「ブランチ」行やPRの件数が古いまま残って、更新したのに変わらない画面になる。`NotificationProvider`が
+  配る取り直しで、`isFetching`をそのまま`isRefreshing`として渡す。リリース状況の
   取得はGitHub APIを使う（通常は5分間隔）ぶん消費は増えるが、押した回数ぶんしか走らない。
   **サブPCのカードの取り直し（`dispatch.refresh`）はホーム側で足す**——実行状況はこの画面が
-  自分で取っているもので、ベルの`refresh`には入っていない。**設定画面右上の`MobileReloadButton`は
+  自分で取っているもので、Providerの`refresh`には入っていない。**設定画面右上の`MobileReloadButton`は
   残す**（引っ張る方は数字だけ、ボタンはページ全体の再読み込み＝新しいビルドへの追従）。
   **一覧の先頭に固定するセクション（`IssueList`の`pinnedSection`）も、その枠の中に置く**（#2175）——
   「ユーザーの確認待ち」に並ぶマージ待ちPR（#1613）は画面の上半分を占めることがあり、枠の外に
@@ -1323,7 +1323,7 @@ export function POST(request: NextRequest) {
   「手動更新のみ」と出す**——何も出さないと「自動更新していない」のか「この画面は状態を出さない」のかを
   見分けられない。文言は`lib/auto-refresh.ts`の`describeAutoRefreshState`（ヘッダー）と
   `describeRefreshButtonHint`（更新ボタンのツールチップ「今すぐ更新（自動更新10秒間隔）」）から
-  配り、通知ベル・実行キューの更新インジケーター（`lib/refresh-status.ts`）も同じ言い方を使う。
+  配り、実行キューの更新インジケーター（`lib/refresh-status.ts`）も同じ言い方を使う。
 - **Issue一覧の「HH:MM時点」の初期値は、サーバー側で描いた時刻をpropsで渡す**（#1797。
   `app/dashboard/page.tsx`の`issuesFetchedAt` → `useIssuePolling`の第2引数）。一覧の初期値は
   サーバー描画ぶんで、ポーリングが最初に取りに行くのは10秒後。クライアントで現在時刻を作ると
@@ -1608,8 +1608,8 @@ export function POST(request: NextRequest) {
     「ユーザーのマージが必要です」と自動マージの帯も実行中は灰色にする。
   - **一覧には今までどおり並べる**（PR側と違うのはここ）。差はヘッダーの`formatCheckUserListCount`
     （`2件・実行中1件`）で説明する。集合（`selectCheckUserRunningIssueIds`）は`IssueDeckShell`が
-    1回だけ作り、左メニューの件数・一覧のヘッダー・ベル・確認待ちトーストへ配る——判定を
-    呼び出し側ごとに書くと「メニューからは消えているのにベルには出ている」状態になる。
+    1回だけ作り、左メニューの件数・一覧のヘッダー・確認待ちトーストへ配る——判定を
+    呼び出し側ごとに書くと「メニューからは消えているのに一覧には出ている」状態になる。
 - **「ユーザーの作業待ち」（`71.manual-step`）は、いま実行できる件数だけを出す**
   （動作の確認だけのものは「公開済み・残作業」へ分ける。#6538、
   [`lib/verification-only-issue.ts`](../src/lib/verification-only-issue.ts)）
@@ -1657,7 +1657,7 @@ export function POST(request: NextRequest) {
     保留にした意味が無い**ため覆した。**代わりに、どのビューでも一覧の上の1行から「表示」で
     開ける**（下記）ので、消えたまま辿れなくなることはない。判定の差し替えは
     `computeNavCountsForFilters`（[`lib/issue-stats.ts`](../src/lib/issue-stats.ts)）1か所で行い、
-    一覧・ベル・トースト・Push通知は同じ`lib/snooze.ts`の関数を通る。
+    一覧・トースト・Push通知は同じ`lib/snooze.ts`の関数を通る。
     - **一覧の行には保留の操作を置かない**（#6652）。行の高さを詰めるため時計ボタンを外し、
       保留はIssue詳細の「⋯」メニュー「いまは実施しない」から設定する（解除は一覧の上の
       「表示」か詳細の帯）。#2456では行にも出していた。
@@ -1734,7 +1734,7 @@ export function POST(request: NextRequest) {
     手作業ではそのまま事故になる。**手順の判定は`lib/markdown-task-list.ts`の
     `TASK_LINE_PATTERN`を共有する**——別の正規表現を書くと、Issue詳細の「タスク 2 / 3 完了」と
     アシスタントの手順数が食い違う。
-  - **案内するのは前提条件が満たされたものだけ**（`buildManualStepQueue`。件数・通知ベルと同じ
+  - **案内するのは前提条件が満たされたものだけ**（`buildManualStepQueue`。件数と同じ
     `computeManualStepReadiness`）。ただし**Issue詳細から開いた1件だけは前提待ちでも外さない**——
     人が明示的に開いたものを、本文からの推定でしかない判定で締め出さない。
   - **入口は一覧の上に置き、ヘッダーには入れない**。スマホの一覧は`IssueList`のヘッダーを
@@ -2015,7 +2015,7 @@ export function POST(request: NextRequest) {
   - **左メニューで非表示にしたリポジトリは数えない。** APIの母集団は`archived: false`だけで
     絞っており非表示のものも返すが、この行を押して開くブランチ画面は`visibleRepositories`
     （`hidden`を除く）で組み立てられる。揃えないと「1件と出ているのに開いた先に無い」が起こる。
-    **通知ベルの項目とマージ待ちの本数も同じ集合から作る**（#2279。#2167では「取りこぼしを
+    **マージ待ちの本数も同じ集合から作る**（#2279。#2167では「取りこぼしを
     防ぐ場所」として項目だけ非表示ぶんを含めていたが、非表示にした以上は開いた先に何も無い）。
     絞るのは`selectVisibleReleaseStatuses`（[`lib/release-activity.ts`](../src/lib/release-activity.ts)）
     の1か所で、**APIの母集団は絞らない**——同じ結果をスマホのリポジトリ画面がバッジに使っており、
@@ -2364,11 +2364,11 @@ export function POST(request: NextRequest) {
   **新しく`useRepositoryReleaseStatuses`を呼ばない**——呼ぶと
   `/api/repositories/release-pending-merges`のポーリングが2本走る（#1772）。
   したがって**CI実行中のPRと、自動マージ可否の判定中のPRは数えない**（`pendingMerge`が
-  CIの確定後、かつ判定の完了後にしか埋まらないため。#1433・#2326）。通知ベル・リポジトリ
+  CIの確定後、かつ判定の完了後にしか埋まらないため。#1433・#2326）。リポジトリ
   一覧のバッジ・ブランチ画面と同じ判定で、ここだけ基準を変えると同じ状態が
   場所によって別の数になる。**未取得（`null`）と0件は区別する**——未取得のうちは何も出さない
   （0を出すと「待っているものが無い」と読めてしまう）。バッジの見た目は
-  ベルと同じ`NotificationBadge`を使い回す。
+  `notification-badge.tsx`の`NotificationBadge`を使う。
   フッターは`NotificationProvider`の内側にあり、Providerを描く`issue-deck-shell.tsx`は
   その親でフックを呼べないため、**件数はpropで配らず`MobileBottomNav`が自分で読む**。
   描画だけの`MobileBottomNavView`を別に出してあるのは、Providerを立てずに件数を渡して
@@ -2387,11 +2387,11 @@ export function POST(request: NextRequest) {
   **CI通過後の判定中（`isMergeJudgementPending`）を「実行中」側へ入れているのは#2283。**
   判定ワークフローのcheck-runはCI状態の集約から外してある（#1799）ため、Claudeがレビューして
   いる最中でも`ciState`は`success`になり「マージ待ち」に並んでいたが、判定中は画面のマージボタン
-  自体が無効（#1968）で押せる操作が無い。**通知ベルのPR区分も同じ母集団を使うため、判定中のPRは
-  一覧からも件数バッジからも同時に外れる。**
+  自体が無効（#1968）で押せる操作が無い。一覧と件数バッジは同じ母集団なので、判定中のPRは
+  両方から同時に外れる。
   **CI失敗だけは判定中でも「マージ待ち」に残す**（#2283）。判定はCIと並行に走り`wait-for-ci`は
   CIのconclusionを見ずに抜ける（#2066）ので、**CIが落ちた後も判定が終わるまでの数分は`pending`の
-  まま**になる。ここで外すとベルの赤い「チェック失敗」がその窓だけ消える。判定の結果によらず
+  まま**になる。ここで外すと赤い「チェック失敗」がその窓だけ消える。判定の結果によらず
   CIが落ちたPRは人が直すしかなく、`isMergeWaitingForChecks`が「待っても解消しないもの」として
   CI失敗を外さないのと同じ扱い。この2つでopenなPRを二分するため、件数の和は「すべてのPR」に一致する。
   **「マージ待ち」は#1613で左メニューから外し、#2120で戻した**（当時の表示名は「完了したPR」。
@@ -2405,9 +2405,7 @@ export function POST(request: NextRequest) {
     **develop向けPRはAuto-mergeが通常の経路**（`claude-review-develop.yml`が自動マージ可と
     判定したら`gh pr merge --auto`）なので、外さないと「マージ待ち」の丸がほぼ常時点いたままになる。
     **修復が走っていないCI失敗は外さない**——待っても解消せず人が直すしかない。
-  - **除外の条件は通知ベルと同じ関数を使う**（`lib/notifications.ts`の
-    `buildPullRequestNotifications`が元から同じ除外をしていた）。2か所に書くと、片方だけ
-    直された時点でベルとメニューの合図が食い違う。
+  - **除外の条件は`lib/merge-pending-attention.ts`の1か所に置く**（一覧とメニューの合図を食い違わせない）。
   - **「すべてのPR」（実行中を含む在庫の数）と「実行中」（人が何もしなくても進む）は点けない。**
     0件・未取得でも点けない。
   - **判定（`isPullRequestViewAttention`）は`lib`の関数1つに置き、画面側に書かない**——PCの
@@ -2802,7 +2800,7 @@ export function POST(request: NextRequest) {
   （`claude-review-develop`）のcheck-runはCI状態の集約から外してある（#1799）ため、
   Claudeがレビューしている最中でも`ciState`は`success`になり、琥珀の「mainへマージ待ち」が
   出ていた。その窓のあいだ隣のマージボタンは「判定中」で無効（#1968）＝押せる操作が無いので、
-  「あなたの番」と促すのは誤り。**PR一覧・通知ベルが#2283で同じ理由の判定を先に入れており、
+  「あなたの番」と促すのは誤り。**PR一覧が#2283で同じ理由の判定を先に入れており、
   リリース側の表示だけが取り残されていた**（判定を通す場所は
   `resolveReleaseMergeTarget`・`ReleaseGroupHeader`の`waitingUserMerge`・
   `summarizeReleaseStatus`の3つで、**この3つは同時に直す**——1か所でも残ると同じ状態が
@@ -3233,11 +3231,10 @@ export function POST(request: NextRequest) {
   なくデフォルトブランチを指し、**GitHub APIからは実行と対象PRを結び付けられない**。走っている
   側が`POST /api/pull-requests/repair-runs`（認証は`PROGRESS_REPORT_SECRET`）で開始・終了を
   報告する。PR一覧・PR詳細・リリース進捗はこれを`PullRequestSummary.repairRun`として受け取り、
-  `RepairRunBadge`（`components/dashboard/pull-request-badges.tsx`）と通知ベルへ出す。
+  `RepairRunBadge`（`components/dashboard/pull-request-badges.tsx`）へ出す。
   終了の報告が届かなかった実行は開始から60分で失効させる。
 - **リリースの状況は全リポジトリ横断のサマリ`GET /api/repositories/release-pending-merges`が出す**
-  （`hooks/use-repository-release-statuses.ts`）。通知ベル（後述。PC・スマホとも`NotificationProvider`が
-  1回だけ取る）と**モバイルのリポジトリ一覧のバッジ**（#1117）が共有する。状態の4値への畳み込み
+  （`hooks/use-repository-release-statuses.ts`）。`NotificationProvider`（件数用。1回だけ取る）と**モバイルのリポジトリ一覧のバッジ**（#1117）が共有する。状態の4値への畳み込み
   （`idle`/`progressing`/`action_required`/`error`）と表示文言は
   [`lib/github/release-button-status.ts`](../src/lib/github/release-button-status.ts)の
   `summarizeReleaseStatus`・`describeReleaseStatusBadge`だけを通す（画面ごとに分岐を書くと
@@ -3247,72 +3244,12 @@ export function POST(request: NextRequest) {
   どちらも「CIが`pending`でなくなった時点」で揃えている**（#1433）。PRが作られた直後はまだ
   マージできないため、押しても弾かれる操作を強調して促さない。`unknown`（`Checks: read`が無い・
   取得失敗）は「要操作」のまま残す（CI状態が取れないだけでマージの導線が消えないように）。
-- **通知ベルが、リポジトリ横断で「人の操作が要るもの」を見る唯一の場所**
-  （#1614。[`components/dashboard/notification-button.tsx`](../src/components/dashboard/notification-button.tsx)）。
-  PCはヘッダー右端、スマホは各画面のヘッダーの実行状況の右隣に置く（#1772）。
-  元はリリース専用のロケットボタンだったが、リリースの起動・マージ・版の確認は「ブランチ」画面が
-  同じものを持っていたため、**横断で拾えること**だけを残してリリース以外へ広げた。集めるのは
-  リリースのマージ待ち・失敗／`00.check-user`／マージ待ちPR（左メニューの「マージ待ち」と同じ
-  母集団。Claudeのレビュー・マージ可否の判定が動いているPRは入らない。#2283）／
-  `71.manual-step`の4区分。
-  - **判定は[`lib/notifications.ts`](../src/lib/notifications.ts)（純粋関数）に閉じ、新しい基準を
-    作らない。** 文言・トーンは既存の`describeReleaseStatusBadge`・`CHECK_USER_REASON_TEXT`・
-    `filterPullRequestsByView`・`computeManualStepReadiness`から得る。ここで独自判定を書くと、
-    同じ状態が画面ごとに別の言葉で出る。
-  - **`71.manual-step`は前提条件が満たされたものだけを出す**（#1801。判定は左メニューの
-    「ユーザーの作業待ち」と同じ`computeManualStepReadiness`）。先行する変更が本番へ出るまで
-    実行できない手作業まで並べると、ベルが「いま人が動けば盤面が進むもの」の集まりでなくなり、
-    一覧の行数も左メニューの件数（`actionable`だけを数える。#1763）と食い違う。前提待ちの
-    手作業は「ユーザーの作業待ち」ビューに橙の時計付きで残るので、見えなくなるわけではない。
-  - **件数バッジと一覧で母集団が違う。バッジ（とツールチップ）は手作業待ちを数えない**
-    （#1936。`lib/notifications.ts`の`BADGE_EXCLUDED_GROUPS`・`countBadgeNotifications`）。
-    手作業Issueは実行できる状態になってからも数日〜数週間openのまま残るため、数えると常時点灯し
-    確認待ち・マージ待ちPRの増減に気づけない。**一覧からは外さない**（横断で手作業待ちを見られる
-    場所は他に無い）ので、差は開いたときの見出し（`describeNotificationCount`の
-    `1件・手作業待ち1件`）で説明する。
-  - **Codexの応答終了は「セッション確認」としてアクション通知へ出す**（#2618）。Codexは
-    構造化された確認要求のフックを持たないため、ユーザーへの確認文を出したまま応答が止まっても
-    `00.check-user`や質問パネルが作られないことがある。`DispatchSessionView`の
-    `ALIVE`・`RESPONDED`・`codexThreadKnown === true`を使い、通知からIssue詳細へ進んで
-    既存の「追加指示」で続けられるようにする。`00.check-user`が既に付いているIssueは既存の
-    確認待ち通知へ任せて二重表示し、通常のClaude Codeセッションと終了済みセッションは出さない。
-  - **追加のGitHub API消費は、閉じている間はゼロ**（開いている間だけ30秒ごとに取り直す。
-    #1909。後述）。Issue・PRは`IssueDeckShell`が既に取得済みのものを受け取り、
-    リリース状況はロケットが使っていた`useRepositoryReleaseStatuses`をそのまま引き継ぐ。
-    **材料を用意するのは`NotificationProvider`だけ**（#1772。
-    [`components/dashboard/notification-state.tsx`](../src/components/dashboard/notification-state.tsx)）。
-    ベルを置く場所がPCの1か所ではなくなったため、各ボタンが自分でフックを呼ぶとポーリングが
-    増える——PCのトップバーは`hidden md:flex`でCSSで隠れているだけで、スマホでもmountされたまま
-    だからで、どちらのレイアウトかはJS側から判別できない。
-  - **開いている間だけ30秒ごとに取り直し、右上に「いつ時点の内容か」を出す**（#1909。
-    [`components/dashboard/notification-refresh-button.tsx`](../src/components/dashboard/notification-refresh-button.tsx)）。
-    開いた時点で1回取り、以後30秒ごと（裏に回ったタブでは取りに行かず、前面へ戻った時点で
-    取り直す。`hooks/use-auto-refresh.ts`）。**自動更新を持つのは開いた中身の側**——
-    ポップオーバー・シートは閉じている間そもそも描かれないので、開いているかどうかを
-    Providerへ伝える仕組みが要らない。取り直す先はベルの材料3つで、まとめて呼べるように
-    `NotificationProvider`が`refresh`として配る。**PR一覧だけは`refreshInBackground`**
-    （#1909。`refresh`だと取得effectが張り直されて`isLoading`が立ち、後ろに開いているPR一覧が
-    30秒ごとに「読み込み中...」へ戻る）。**取れなかった周は「最後に取れた時刻」を進めない**
-    ——進めると、取れていないのに「たった今更新」と出る。文言・配色（「12秒前に更新・30秒ごと」・
-    取得中の回転・3周期落ちたら橙）と見た目は実行キュー（#1773）と共通で、
-    [`lib/refresh-status.ts`](../src/lib/refresh-status.ts)と
-    [`components/dashboard/refresh-indicator-button.tsx`](../src/components/dashboard/refresh-indicator-button.tsx)
-    にある。
-  - **同じ操作を2行に出さない。** リリースのマージ待ちとして出したPRと、確認待ちとして出した
-    Issueに紐づくPRは、PRの区分から落とす（Issue詳細の対応PRからPR詳細を開けるので
-    操作は失われず、左メニューの「確認待ち」件数とも食い違わない）。
-  - **自動で進行中のもの（`progressing`・Auto-merge有効でCI成功）は出さない。** 人が何も
-    しなくてよいものを並べるとベルを開く意味が薄れる。
-  - **TopBarの絞り込みには追随しない。** 横断で見る場所なので、Issue側と同じく絞り込み前の
-    集合を渡す（`IssueDeckShell`の`notifiablePullRequests`）。
-  - **スマホは中身を共有し、出し方だけを変える**（#1772。
-    [`components/dashboard/notification-content.tsx`](../src/components/dashboard/notification-content.tsx)を
-    PCのポップオーバーと[`components/dashboard/mobile/mobile-notification-button.tsx`](../src/components/dashboard/mobile/mobile-notification-button.tsx)の
-    ボトムシートが共有する。実行キューの`dispatch-queue-content.tsx`と同じ三分割）。
-    置き場所は**実行状況（#1638）を置いている画面すべての、その右隣**で、PCの並び
-    （実行キュー → ベル → アバター）と同じ順序になる。**遷移先だけはスマホ側が自分で決める**
-    ——PCは`pane`を切り替えれば済むが、スマホは`mscreen`を進めないと画面が変わらない。
-    ホーム画面の件数という従来の経路もそのまま残る。
+- **ヘッダーの通知ベル（「対応が必要なもの」の一覧）は#6706で削除した。** 対応を探す場所は
+  ホーム（確認待ち・作業待ち）と左メニュー。
+  [`components/dashboard/notification-state.tsx`](../src/components/dashboard/notification-state.tsx)の
+  `NotificationProvider`は残り、リリース状況の件数（アプリアイコン・左メニュー・下のナビ）と、
+  まとめての取り直し（`refresh`。スマホのホーム）を配る。リリース状況の取得はここで1回だけ行う。
+  **PR一覧の取り直しは`refreshInBackground`**（`refresh`だと開いているPR一覧が「読み込み中...」へ戻る）。
 - **アプリを閉じているときの確認待ちはPush通知で届く**（#838。
   [`lib/notifications/check-user-push.ts`](../src/lib/notifications/check-user-push.ts)・
   [`lib/notifications/push.ts`](../src/lib/notifications/push.ts)・[`public/sw.js`](../public/sw.js)）。
@@ -3412,8 +3349,8 @@ export function POST(request: NextRequest) {
 - **本番へのマージ待ちもPush通知で届く**（#2376。
   [`lib/notifications/release-merge-push.ts`](../src/lib/notifications/release-merge-push.ts)）。
   develop→mainのリリースPR（`release-main/vX.Y.Z`→`main`）は**対応Issue番号を持たないため
-  自動マージが掛からず**、人がマージするまで本番が古い版のまま止まる。それが分かるのは通知ベルと
-  バッジだけで、どちらもブラウザを開いていないと見えない。**`deploy.yml`の実行履歴からも
+  自動マージが掛からず**、人がマージするまで本番が古い版のまま止まる。それが分かるのは画面の
+  バッジだけで、ブラウザを開いていないと見えない。**`deploy.yml`の実行履歴からも
   気づけない**——`main`へのpushでしか走らないため、止まっている間は「直近すべて成功」に見える
   （[docs/multi-agent/release.md](multi-agent/release.md)）。#2230では止まったリリースが
   18時間放置され、そのあいだ`main`は`4.31.0`・`develop`は`4.32.0`のままだった。
@@ -4638,7 +4575,7 @@ PR一覧画面（`pane=pull-requests`）へは遷移しない——リリース�
   に置き、`knowledge-api.ts`はそこからimportする
 - **反映PRは、PR一覧の「実行中」「マージ待ち」から外し、左メニュー「共通知識」の件数で見る**
   （#3082）。除外は`pull-request-list.ts`の`filterPullRequestsByView`（`in-progress`・`completed`）
-  の1か所で、**一覧・左メニューの件数・オレンジの丸・ベルはどれもここを通る**ので個別に外す
+  の1か所で、**一覧・左メニューの件数・オレンジの丸はどれもここを通る**ので個別に外す
   必要は無い。「すべてのPR」には残す。「共通知識」行の件数は取得済みのPR一覧から
   `countOpenPromotionPullRequests`で数える（`/api/knowledge`は取得に十数秒かかり、画面を開くまで
   数が出ないため使わない）。0件・未取得のときは数字も丸も出さない。**未判定の知見メモの数は

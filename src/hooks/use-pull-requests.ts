@@ -57,7 +57,7 @@ type UsePullRequestsResult = {
   /**
    * 自動更新と同じ扱いでの取り直し（#1909）。読み込み表示を出さず、失敗も画面に出さない。
    *
-   * **通知ベルを開いている間の30秒ごとの取り直しはこちらを使う。** `refresh`は取得effectを
+   * **まとめての取り直し（`NotificationProvider`の`refresh`）はこちらを使う。** `refresh`は取得effectを
    * 張り直すため`isLoading`が立ち、後ろに開いているPR一覧が30秒ごとに「読み込み中...」へ
    * 戻ってしまう。
    */
@@ -173,7 +173,7 @@ export function usePullRequests(
      * | kind | isLoading | 失敗を画面に出す |
      * | --- | --- | --- |
      * | `initial` | 出す | 出す |
-     * | `background`（自動更新・通知ベル） | 出さない | 出さない |
+     * | `background`（自動更新・まとめての取り直し） | 出さない | 出さない |
      * | `pull`（引っ張って更新） | 出さない | 出す |
      */
     async function runLoad(kind: "initial" | "background" | "pull") {

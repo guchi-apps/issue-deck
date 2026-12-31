@@ -51,6 +51,13 @@ describe("そのまま実行するコマンド", () => {
     "host sample.guchi-apps.workers.dev",
     "ping -c 1 gucchii.com",
     "gh repo view example/sample",
+    // 名前しか出さないコマンドの`*`（#6716）
+    "ls /home/user/apps/*/package.json",
+    "ls -la *.log",
+    "stat -c %U /home/user/apps/sample/*",
+    "du -sh /home/user/apps/*",
+    "ssh deploy@vps.example 'ls -l /apps/*'",
+    'ssh "$MANUAL_STEP_VPS_SSH_TARGET" "du -sh /apps/*"',
   ])("%s", (command) => {
     expect(bash(command)).toBe("pass");
   });
@@ -141,6 +148,26 @@ describe("承認へ回すコマンド", () => {
     'echo "$(cat .env)"',
     "echo $SECRET",
     "cat .en*",
+    "cat src/*.ts",
+    "grep KEY src/*",
+    "head /home/user/apps/sample/*",
+    "echo *",
+    "find . -name *.ts",
+    "du -sh *",
+    "ls > *",
+    "l* /tmp",
+    "ssh deploy@vps.example 'cat /apps/sample/*'",
+    "ssh deploy@vps.example ls /apps/*",
+    'ssh "$MANUAL_STEP_VPS_SSH_TARGET" ls *',
+    "echo x > *",
+    "cd * && cat x",
+    // 経由・別のホスト・別のユーザー
+    "ssh -J jump.example vps ls",
+    "ssh -o ProxyJump=jump.example vps ls",
+    "ssh -p 2222 vps ls",
+    "ssh root@vps ls",
+    "ssh other ls",
+    "ssh root@vps.example ls",
     "cat .en{v,x}",
     "PATH=/x git status",
     "git status & rm x",
@@ -202,6 +229,46 @@ describe("承認へ回すコマンド", () => {
       "管理者権限で実行します",
       "サーバー・常駐プログラムを止めるか、起動し直します",
     ]);
+  });
+});
+
+describe("別名で書いたVPSへの接続は書き直させる（#6716）", () => {
+  it.each([
+    "ssh vps 'ls /apps'",
+    "ssh deploy@vps 'sudo systemctl restart apache2'",
+    "ssh -o BatchMode=yes vps.example ls",
+    "cd /home/user/apps/sample && ssh vps pm2 list | tail -n 3",
+    "ssh vps bash <<'EOF'\nls\nEOF",
+  ])("%s", (command) => {
+    const decision = classifyManualStepToolCall("Bash", { command }, context);
+    expect(decision).toMatchObject({ kind: "deny" });
+    expect(decision.kind === "deny" && decision.reason).toContain("$MANUAL_STEP_VPS_SSH_TARGET");
+  });
+
+  it("接続先が登録されていなければ承認へ回す", () => {
+    expect(bash("ssh vps ls", { vpsTarget: null })).toBe("approval");
+  });
+});
+
+describe("読み取り専用のMCPツールは名指ししたものだけ通す（#6716）", () => {
+  const tool = (name: string) => classifyManualStepToolCall(name, {}, context).kind;
+
+  it.each(["get_host_status", "get_dev_status", "list_issue_deck_items", "ping"])("%s", (name) => {
+    expect(tool(`mcp__claude_ai_AIDE__${name}`)).toBe("pass");
+  });
+
+  it.each([
+    "mcp__claude_ai_AIDE__get_balances",
+    "mcp__claude_ai_AIDE__get_current_location",
+    "mcp__claude_ai_AIDE__get_mail",
+    "mcp__claude_ai_AIDE__list_events",
+    "mcp__claude_ai_AIDE__list_claude_sessions",
+    "mcp__claude_ai_AIDE__get_host_status_and_restart",
+    "mcp__claude_ai_AIDE__create_issue",
+    "mcp__other__get_host_status",
+    "mcp__claude_ai_Gmail__get_message",
+  ])("%s", (name) => {
+    expect(tool(name)).toBe("approval");
   });
 });
 

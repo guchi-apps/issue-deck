@@ -230,13 +230,16 @@ export function PlanApprovalPanel({
   const hasUnsentAdditional = splitAttachments(reviewAdditional).body.trim() !== "";
   // **数えるのは人が書いた文章だけ**（#2425）。末尾の画像記法は添付なので枚数で見る
   // （サーバー側の`parseSessionPlanRevision`と同じ勘定にしておかないと、押せたのに400で弾かれる）
-  const { body: revisionBody, attachments: revisionAttachments } = splitAttachments(revision);
+  const { attachments: revisionAttachments } = splitAttachments(revision);
   const tooManyAttachments = revisionAttachments.length > SESSION_PLAN_REVISION_MAX_ATTACHMENTS;
   // 項目の指示がある間は、承認ではなく修正の送信にする（#6677）
   const instructions = outline ? buildPlanOutlineInstructions(outline, notes) : "";
   const noteCount = outline ? outline.filter((item) => notes[item.id]?.trim()).length : 0;
   const hasNotes = instructions !== "";
   const withInstructions = (text: string) => [instructions, text].filter(Boolean).join("\n\n");
+  // 項目への指示を足した長さで判定する（#6721）。超えたまま送るとサーバーが弾く
+  const revisionLength = splitAttachments(withInstructions(revision)).body.trim().length;
+  const isRevisionTooLong = revisionLength > SESSION_PLAN_REVISION_MAX_LENGTH;
 
   return (
     <section className="overflow-hidden rounded-md border border-amber-500/50 bg-card">
@@ -382,7 +385,10 @@ export function PlanApprovalPanel({
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                {revisionBody.length} / {SESSION_PLAN_REVISION_MAX_LENGTH}
+                <span className={isRevisionTooLong ? "text-destructive" : undefined}>
+                  {revisionLength} / {SESSION_PLAN_REVISION_MAX_LENGTH}
+                  {hasNotes && "（項目への指示を含む）"}
+                </span>
                 {revisionAttachments.length > 0 && (
                   <span className={tooManyAttachments ? "ml-1.5 text-destructive" : "ml-1.5"}>
                     画像{revisionAttachments.length}枚
@@ -400,6 +406,7 @@ export function PlanApprovalPanel({
                     dispatch.isSubmitting ||
                     isUploadingImage ||
                     tooManyAttachments ||
+                    isRevisionTooLong ||
                     revision.trim().length === 0
                   }
                   onClick={() => void send("revise", withInstructions(revision))}

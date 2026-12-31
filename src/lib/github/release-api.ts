@@ -820,7 +820,7 @@ export async function fetchRefCheckState(
  * draftのリリース候補・バンプPRに使うチェック状態（#4916）。**draftのPRのチェックは読まない。**
  *
  * PR一覧（ブランチ画面の「mainへマージ待ち」もここから決まる）はdraftのチェックを取りに行かず
- * `unknown`のまま扱う（`pull-request-list-fetch.ts`の`fetchCiStates`）。通知ベル・Push通知だけが
+ * `unknown`のまま扱う（`pull-request-list-fetch.ts`の`fetchCiStates`）。Push通知だけが
  * ブランチ名で直接チェックを引くと、正式バンプ前の新方式候補（`release-rc/<番号>`）で想定どおりに
  * 落ちる`version-tag-check`（版がまだmainと同じ）を拾い、ブランチ画面が「mainへマージ待ち」の
  * ときに通知だけが赤の「チェック失敗」になっていた。取得経路の違いで判定が割れないよう、こちらも

@@ -25,7 +25,7 @@ import { describeDispatchQueueLoad, summarizeDispatchQueue } from "@/lib/dispatc
  *
  * **そのタイトルはIssue詳細への導線でもある**（#1625）。ここに出ているIssueを開くのに一覧へ
  * 戻って探し直す必要があった。押したらポップオーバーを閉じてから遷移するので、
- * **`open`を自分で持つ**（通知ベル`notification-button.tsx`と同じ形）。
+ * **`open`を自分で持つ**。
  */
 export function DispatchQueueButton({
   dispatch: injected,

@@ -20,7 +20,6 @@ import {
 } from "@/components/dashboard/dispatch-host-panel";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
-import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { CountPlaceholder, type NavCountEmphasis } from "@/components/dashboard/nav-count";
 import { useNotificationState } from "@/components/dashboard/notification-state";
 import { PullToRefreshIndicator } from "@/components/dashboard/pull-to-refresh-indicator";
@@ -110,7 +109,7 @@ type MobileHomeScreenProps = {
   onOpenSettings: () => void;
   /**
    * 下へ引っ張ったときの取り直し（#2182）。渡さない画面では引っ張って更新を有効にしない。
-   * 渡すのはベルの更新ボタンと同じ`useNotificationState`の`refresh`で、ホームに出ている
+   * 渡すのは`useNotificationState`の`refresh`で、ホームに出ている
    * 数字の材料（リリース状況・Issue一覧・PR一覧）をまとめて取り直す。
    */
   onRefresh?: () => void;
@@ -148,7 +147,7 @@ const HOME_HOST_SKELETON_COUNT = 2;
 
 export function MobileHomeScreen(props: Omit<MobileHomeScreenProps, "onRefresh" | "isRefreshing">) {
   /*
-    引っ張って更新（#2182）もここから配る。**ベル右上の「更新」ボタンと同じ`refresh`**で、
+    引っ張って更新（#2182）もここから配る。使うのは`NotificationProvider`の`refresh`で、
     ホームに出ている数字の材料（リリース状況・Issue一覧・PR一覧）をまとめて取り直せるのは
     ここだけ。取り直しの完了は待てない同期関数なので、`isFetching`を併せて渡す
   */
@@ -240,7 +239,7 @@ export function MobileHomeScreenView({
     中のスクロール領域から見る（Issue一覧・ブランチ画面と同じ組み方）。
 
     **サブPCのカードの取り直し（`dispatch.refresh`）はここで足す。** 実行状況はこの画面が
-    自分で取っているもので、ベルの`refresh`には入っていない。ホームに出ているものは全部
+    自分で取っているもので、Providerの`refresh`には入っていない。ホームに出ているものは全部
     新しくなる、という一つの操作にする
   */
   const pullContainerRef = useRef<HTMLDivElement>(null);
@@ -259,7 +258,7 @@ export function MobileHomeScreenView({
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
-      {/* 各画面と同じ順序で通知と設定を配置する。 */}
+      {/* 各画面と同じ順序で実行状況と設定を配置する。 */}
       <header className="flex shrink-0 items-center gap-1 border-b py-2 pr-2 pl-4">
         <span className="min-w-0 flex-1 truncate text-base font-semibold">Issue Deck</span>
         <ClaudeUsageGauge variant="mobile" />
@@ -268,9 +267,6 @@ export function MobileHomeScreenView({
           open={dispatchStatusOpen}
           onOpenChange={setDispatchStatusOpen}
         />
-        {/* 通知ベル（#1772）。実行状況の右隣＝PCのトップバー（実行キュー → ベル → アバター）
-            と同じ順序。設定はその右隣に置く */}
-        <MobileNotificationButton />
         <MobileSettingsButton onClick={onOpenSettings} />
       </header>
 

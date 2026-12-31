@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { PlanReviewFindings, buildNextSteps } from "@/components/dashboard/plan-review-findings";
+import { parseSessionPlanRevision } from "@/lib/dispatch/session-plan-request";
 import { parsePlanReview } from "@/lib/github/plan-review";
 
 afterEach(cleanup);
@@ -178,5 +179,28 @@ describe("補足だけで承認が推奨のカード（#3850）", () => {
     expect(screen.queryByText("追加で修正したいこと（任意）")).toBeNull();
     expect(screen.queryByRole("button", { name: /出し直す/ })).toBeNull();
     expect(screen.getByText(/操作は承認だけです。下の「計画を承認する」を押す/)).toBeTruthy();
+  });
+});
+
+describe("項目への指示を足した長さ（#6721）", () => {
+  const button = () => screen.getByRole("button", { name: /選んだ指摘で計画を出し直す/ }) as HTMLButtonElement;
+
+  it("指示を足すと上限を超える場合は送れず、理由を出す", () => {
+    renderCard({ extraText: "あ".repeat(2000) });
+    expect(button().disabled).toBe(true);
+    expect(screen.getByText(/2000文字を超えます/)).toBeTruthy();
+  });
+
+  it("収まる指示は、画像記法より前へ足して送る", () => {
+    const sent: string[] = [];
+    renderCard({
+      extraText: "項目の指示",
+      additional: "追記\n\n![a.png](https://example.com/a.png)",
+      onAdditionalChange: () => {},
+      onSubmit: (text) => void sent.push(text),
+    });
+    fireEvent.click(button());
+    expect(sent[0]).toMatch(/追記\n\n項目の指示\n\n!\[a\.png\]\(https:\/\/example\.com\/a\.png\)$/);
+    expect(parseSessionPlanRevision(sent[0])).not.toBeNull();
   });
 });

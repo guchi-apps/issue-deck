@@ -189,8 +189,8 @@ export function isCheckUserWaitingForAgent(
 /**
  * 実行中とみなす確認待ちIssueのid集合（#2174）。
  *
- * **左メニューの件数・一覧のヘッダー・ベルが同じ集合を読む。** 判定を呼び出し側ごとに書くと、
- * 片方だけ直された時点で「メニューからは消えているのにベルには出ている」状態になる。
+ * **左メニューの件数・一覧のヘッダーが同じ集合を読む。** 判定を呼び出し側ごとに書くと、
+ * 片方だけ直された時点で「メニューからは消えているのに一覧には出ている」状態になる。
  */
 export function selectCheckUserRunningIssueIds(
   issues: readonly Issue[],

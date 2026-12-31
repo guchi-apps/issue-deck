@@ -29,7 +29,7 @@ import { isMergeJudgementPending, isReleaseHeadRef } from "@/lib/pull-request-li
  * **確認待ち（`00.check-user`）と違って、待っているものがIssueに紐づかない。** リリースPRは
  * `release-main/vX.Y.Z`→`main`で、対応Issue番号を持たないため`claude-review-develop.yml`の
  * 自動マージも掛からず（[docs/multi-agent/release.md](../../../docs/multi-agent/release.md)）、
- * 人がマージするまで本番が古い版のまま止まる。それが分かるのは通知ベルとバッジだけで、
+ * 人がマージするまで本番が古い版のまま止まる。それが分かるのは画面のバッジだけで、
  * どちらも**ブラウザを開いていないと見えない**。**`deploy.yml`の実行履歴からも気づけない**
  * （`main`へのpushでしか走らないため、止まっている間は「直近すべて成功」に見える）。
  * #2230では止まったリリースが18時間放置され、そのあいだ`main`は`4.31.0`・`develop`は
@@ -61,7 +61,7 @@ const DEFAULT_SWEEP_INTERVAL_MINUTES = 10;
  * 同じPRを鳴らし直すまでの既定の間隔（時間）。
  *
  * **1回鳴らして終わりにしない。** 気づかれずに残るのがこの待ちの問題そのもの（#2230）で、
- * 通知ベルとバッジは開かないと見えない。一方でマージ待ちは人が動くまで消えないため、
+ * 画面のバッジは開かないと見えない。一方でマージ待ちは人が動くまで消えないため、
  * 短くすると同じPRで鳴り続ける。0にすると鳴らし直さない。
  */
 const DEFAULT_RENOTIFY_HOURS = 6;
@@ -105,7 +105,7 @@ export type PendingReleaseMerge = {
  * あるので通知するが、そのときは「マージ待ち」と言わない——「マージすればよい」と
  * 「チェックが落ちていて直す必要がある」を取り違えさせないため（#1059）。
  *
- * タップ先は通知ベルの行と同じPR詳細（`useReferenceNavigation.openPullRequest`が組み立てる
+ * タップ先はPR詳細（`useReferenceNavigation.openPullRequest`が組み立てる
  * URLと同じ形）。マージボタンとCI状態がそこにある。
  */
 export function buildReleaseMergePushPayload(
@@ -250,7 +250,7 @@ export async function runReleaseMergePushSweep(
       await forgetSettledNotices(repository.fullName, releasePr?.number ?? null);
       if (!releasePr) continue;
 
-      // draftの候補はチェックを読まない（#4916）。通知ベル・ブランチ画面と同じ扱い
+      // draftの候補はチェックを読まない（#4916）。ブランチ画面と同じ扱い
       const check = releasePr.draft
         ? DRAFT_PULL_REQUEST_CHECK_STATE
         : await fetchRefCheckState(repository.ownerLogin, repository.name, releasePr.head.ref, token);
