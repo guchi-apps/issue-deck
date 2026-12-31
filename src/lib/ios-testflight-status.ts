@@ -368,11 +368,6 @@ export function isIosDistributionRunning(state: IosReleasePanelState | null): bo
   return state?.kind === "running";
 }
 
-/** 配布が失敗しているか（#4907）。最新リリースの配布が失敗しているときだけtrue */
-export function isIosDistributionFailed(state: IosReleasePanelState | null): boolean {
-  return state?.kind === "failed";
-}
-
 export type IosDistributionHeadline = {
   /** 枠と文字の色。bad=失敗（赤）・run=配布中（青）・ok=配布済み・idle=操作待ちや対象外 */
   tone: "bad" | "run" | "ok" | "idle";

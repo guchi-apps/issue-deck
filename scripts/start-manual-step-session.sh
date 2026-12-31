@@ -118,6 +118,12 @@ case "$AGENT_KIND" in
     exit 1
     ;;
 esac
+# **Codexでは起動しない**（#6678）。本番などに触る操作を実行直前に止めるフックを、Codexには繋いで
+# いないため、承認なしに実行されないことを保証できない。
+if [[ "$AGENT_KIND" != "claude" ]]; then
+  echo "Error: 手作業セッションはClaude Codeでだけ起動できます（$AGENT_COMMAND ではコマンドの承認を強制できません）。" >&2
+  exit 1
+fi
 export ISSUE_DECK_AGENT="$AGENT_KIND"
 if [[ "$PREPARE_ONLY" -eq 0 ]] && ! command -v "$AGENT_COMMAND" >/dev/null 2>&1; then
   echo "Error: $AGENT_COMMAND コマンドが見つかりません。" >&2
@@ -156,12 +162,23 @@ fi
 PROMPT_DIR="$MANUAL_STEP_BASE/.prompts"
 PROMPT_FILE="$PROMPT_DIR/$SAFE_REPO-$ISSUE_NUMBER.md"
 mkdir -p "$SESSION_DIR" "$PROMPT_DIR"
+# 承認なしに書いてよい唯一の場所（#6678）。作成と検査は`run-issue-session.sh`が行う
+MANUAL_STEP_TMP_DIR="/tmp/issue-deck-manual-step-$(id -u)/$SAFE_REPO-$ISSUE_NUMBER"
+if [[ -d /private/tmp ]]; then
+  # macOSの`/tmp`はリンク。判定は実体のパスで行うので、案内も実体に揃える
+  MANUAL_STEP_TMP_DIR="/private$MANUAL_STEP_TMP_DIR"
+fi
 
 # --- プロンプトの生成 ----------------------------------------------------------
 echo "#$ISSUE_NUMBER: 手作業Issueを取得しています（$FULL_NAME）..."
 if ! ISSUE_JSON="$(gh issue view "$ISSUE_NUMBER" --repo "$FULL_NAME" \
-  --json number,title,body,comments,labels 2>/dev/null)"; then
+  --json number,title,body,labels 2>/dev/null)"; then
   echo "Error: Issue #$ISSUE_NUMBER（$FULL_NAME）を取得できませんでした。" >&2
+  exit 1
+fi
+# コメントはRESTで取る。投稿者の立場と、botの正確な名前（`…[bot]`）が要るため
+if ! COMMENTS_JSON="$(gh api --paginate "repos/$FULL_NAME/issues/$ISSUE_NUMBER/comments" 2>/dev/null)"; then
+  echo "Error: Issue #$ISSUE_NUMBER（$FULL_NAME）のコメントを取得できませんでした。" >&2
   exit 1
 fi
 # 対象は手作業Issueだけ。issue-deck側（`enqueueManualStepSessionJob`）でも見ているが、
@@ -184,25 +201,44 @@ HOST_CAPABILITIES="$(format_session_capabilities 2>/dev/null)" ||
 export HOST_CAPABILITIES
 ISSUE_JSON_FILE="$(mktemp)"
 printf '%s' "$ISSUE_JSON" >"$ISSUE_JSON_FILE"
-python3 - "$ISSUE_JSON_FILE" "$PROMPT_TEMPLATE" "$FULL_NAME" "$SESSION_DIR" "$REPO_DIR" "${DISPATCH_HOST_NAME:-$(hostname -s)}" "$LAUNCHER_SCRIPTS_DIR/submit-question.sh" \
+COMMENTS_JSON_FILE="$(mktemp)"
+printf '%s' "$COMMENTS_JSON" >"$COMMENTS_JSON_FILE"
+python3 - "$ISSUE_JSON_FILE" "$PROMPT_TEMPLATE" "$FULL_NAME" "$SESSION_DIR" "$REPO_DIR" "${DISPATCH_HOST_NAME:-$(hostname -s)}" "$MANUAL_STEP_TMP_DIR" "$COMMENTS_JSON_FILE" \
   >"$PROMPT_FILE" <<'PY'
 import json
 import os
 import sys
 
-issue_json_path, template_path, repository, session_dir, repo_dir, host_name, question_submit_command = sys.argv[1:8]
+issue_json_path, template_path, repository, session_dir, repo_dir, host_name, tmp_dir = sys.argv[1:8]
 with open(issue_json_path, encoding="utf-8") as f:
     issue = json.load(f)
 with open(template_path, encoding="utf-8") as f:
     template = f.read()
 
-comments = issue.get("comments", [])
+with open(sys.argv[8], encoding="utf-8") as f:
+    raw = f.read().strip()
+# `--paginate`はページごとの配列を続けて出すことがある
+comments = []
+decoder = json.JSONDecoder()
+position = 0
+while position < len(raw):
+    page, position = decoder.raw_decode(raw, position)
+    comments.extend(page)
+    while position < len(raw) and raw[position].isspace():
+        position += 1
+# 指示ファイルへ入れるのは、オーナー・メンバー・issue-deckのApp botの投稿だけ（公開Issueは誰でも書ける）
+comments = [
+    c
+    for c in comments
+    if c.get("author_association") in ("OWNER", "MEMBER")
+    or (c.get("user") or {}).get("login") == "issue-deck[bot]"
+]
 if comments:
     comment_text = "\n\n".join(
         "- {login} ({created_at}):\n{body}".format(
-            login=(c.get("author") or {}).get("login", "unknown"),
-            created_at=c.get("createdAt", ""),
-            body=c.get("body", ""),
+            login=(c.get("user") or {}).get("login", "unknown"),
+            created_at=c.get("created_at", ""),
+            body=c.get("body") or "",
         )
         for c in comments
     )
@@ -218,7 +254,7 @@ replacements = {
     "{{SESSION_DIR}}": session_dir,
     "{{REPO_DIR}}": f"`{repo_dir}`" if repo_dir else "(このホストにcloneがありません)",
     "{{HOST_NAME}}": host_name,
-    "{{QUESTION_SUBMIT_COMMAND}}": question_submit_command,
+    "{{TMP_DIR}}": tmp_dir,
     "{{HOST_CAPABILITIES}}": os.environ.get("HOST_CAPABILITIES", ""),
 }
 result = template
@@ -226,7 +262,7 @@ for placeholder, value in replacements.items():
     result = result.replace(placeholder, value)
 sys.stdout.write(result)
 PY
-rm -f "$ISSUE_JSON_FILE"
+rm -f "$ISSUE_JSON_FILE" "$COMMENTS_JSON_FILE"
 
 if [[ "$PREPARE_ONLY" -eq 1 ]]; then
   echo "#$ISSUE_NUMBER: 準備が完了しました。"
@@ -250,6 +286,7 @@ build_env_prefix() {
   # 回収の条件を実装セッションと分ける印。worktreeを持たないため、質問セッションと同じ
   # 放置の猶予で畳む（scripts/reap-sessions.sh）
   prefix+="export ISSUE_DECK_SESSION_KIND=manual-step; "
+  prefix+="export ISSUE_DECK_MANUAL_STEP_TMP_DIR=$(printf '%q' "$MANUAL_STEP_TMP_DIR"); "
   # 前回の会話へ戻すかはランチャーが決める（#4231）。cwdはIssueごとではないので`--continue`は
   # 使わず、フックが控えたsessionIdを`--resume`する（控えが無ければ新しい会話）
   for var in ISSUE_DECK_SHARED_CONTEXT_DIR ISSUE_DECK_AGENT ISSUE_DECK_CLAUDE_PERMISSION_MODE \

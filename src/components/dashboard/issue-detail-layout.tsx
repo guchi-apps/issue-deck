@@ -98,6 +98,7 @@ export function IssuePullRequestsSection({
   mergeCheckReasons,
   links,
   pullRequests,
+  checking = false,
 }: {
   summary: IssuePullRequestSummary;
   mergeApprovalPending: boolean;
@@ -107,6 +108,8 @@ export function IssuePullRequestsSection({
   mergeCheckReasons: MergeCheckReasons;
   links: ComponentProps<typeof IssuePullRequestList>["links"];
   pullRequests: ComponentProps<typeof IssuePullRequestList>["pullRequests"];
+  /** GitHubの最新の状態をまだ確認中か（#6669） */
+  checking?: boolean;
 }) {
   return (
     <IssueDetailSection
@@ -129,6 +132,7 @@ export function IssuePullRequestsSection({
         links={links}
         pullRequests={pullRequests}
         mergeApprovalPending={mergeApprovalPending}
+        checking={checking}
       />
     </IssueDetailSection>
   );

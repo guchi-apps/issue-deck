@@ -151,6 +151,37 @@ case "$*" in
 esac
 `,
   );
+  // cat: FAKE_WAIT_WORKER_EXITがあれば、worker.pidを読んだ後、そのworkerが終わるまで返さない。
+  // 「実行中と読んだ直後にworkerが正常に終わる」競合（#6689）をタイミングに頼らず再現する
+  const realCat = execFileSync("bash", ["-c", "command -v cat"], { encoding: "utf8" }).trim();
+  writeExecutable(
+    path.join(bin, "cat"),
+    `#!/usr/bin/env bash
+if [ -n "\${FAKE_WAIT_WORKER_EXIT:-}" ] && [[ "\${1:-}" == */worker.pid ]] && pid="$("${realCat}" "$1" 2>/dev/null)"; then
+  echo waited >> "${work}/waited-worker.log"
+  for _ in $(seq 200); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  printf '%s\\n' "$pid"
+  exit 0
+fi
+exec "${realCat}" "$@"
+`,
+  );
+  // sed: FAKE_RECEIVER_FINISHESがあれば、receivingを読んだ直後に受け手が正常に終わった形
+  // （status.jsonを書いて印を消す）にする（#6689）
+  const realSed = execFileSync("bash", ["-c", "command -v sed"], { encoding: "utf8" }).trim();
+  writeExecutable(
+    path.join(bin, "sed"),
+    `#!/usr/bin/env bash
+file="\${@: -1}"
+if [ -n "\${FAKE_RECEIVER_FINISHES:-}" ] && [[ "$file" == */receiving ]] && [ -f "$file" ]; then
+  "${realSed}" "$@"
+  printf '%s\\n' "\${FAKE_RECEIVER_FINISHES}" > "\${file%/*}/status.json"
+  rm -f "$file"
+  exit 0
+fi
+exec "${realSed}" "$@"
+`,
+  );
   // gh: commit statusの投稿だけを記録する
   writeExecutable(
     path.join(bin, "gh"),
@@ -429,9 +460,32 @@ describe("ios-precheck.sh run", { timeout: 40_000 }, () => {
   it("同じSHAの同時依頼は、mkdirが既存のディレクトリで成功を返す環境でも1回だけ実行する（#5796）", async () => {
     const [a, b] = await Promise.all([run(["run"], { FAKE_XCODE_SLEEP: "1" }), run(["run"], { FAKE_XCODE_SLEEP: "1" })]);
     expect(a.json.jobId).toBe(b.json.jobId);
-    expect(a.json.state).toBe("succeeded");
-    expect(b.json.state).toBe("succeeded");
+    // `waiting`で落ちたとき理由が分かるよう、理由と文面も失敗メッセージへ載せる（#6689）
+    const detail = `${JSON.stringify([a.json, b.json], null, 2)}\n${workerLogs()}`;
+    expect(a.json.state, detail).toBe("succeeded");
+    expect(b.json.state, detail).toBe("succeeded");
     expect(xcodeCalls().filter((l) => l.includes(" start ")), workerLogs()).toHaveLength(1);
+  });
+
+  it("実行中と読んだ直後にworkerが正常に終わっても、中断で上書きせず成功を返す（#6689）", async () => {
+    const { code, json } = await run(["run"], { FAKE_XCODE_SLEEP: "1", FAKE_WAIT_WORKER_EXIT: "1" });
+    // 競合の形を実際に通っていること（通らなければ、この確認は何も見ていない）
+    expect(existsSync(path.join(work, "waited-worker.log"))).toBe(true);
+    expect(json, workerLogs()).toMatchObject({ state: "succeeded", waitingReason: null });
+    expect(code).toBe(0);
+  });
+
+  it("workerが結果を書かずに消えたジョブは中断として返す", async () => {
+    const { json: submitted } = await run(["run", "--no-wait"], { FAKE_XCODE_SLEEP: "5" });
+    const dir = path.join(work, "mac-home", ".issue-deck", "ios-precheck", "jobs", submitted.jobId);
+    // ビルドが始まってから、workerとそのステップだけを強制終了する
+    await expect.poll(() => existsSync(path.join(dir, "step.pid")), { timeout: 20_000 }).toBe(true);
+    const worker = Number(readFileSync(path.join(dir, "worker.pid"), "utf8"));
+    const step = Number(readFileSync(path.join(dir, "step.pid"), "utf8"));
+    process.kill(worker, "SIGKILL");
+    process.kill(-step, "SIGKILL");
+    const { json } = await run(["status", "--job", submitted.jobId, "--wait"]);
+    expect(json).toMatchObject({ state: "waiting", waitingReason: "interrupted" });
   });
 
   it("ビルドの前にロックを失ったジョブは、ビルドを始めずにキュー待ちへ戻る（#5796）", async () => {
@@ -522,6 +576,22 @@ describe("ios-precheck.sh run", { timeout: 40_000 }, () => {
       } finally {
         receiver.kill();
       }
+    });
+
+    it("受け手が印を書き終える前（空のreceiving）は、受信中としてqueuedを返す（#6689）", async () => {
+      const dir = leaveAbortedReceive(jobId(), "");
+      const { json } = await run(["status", "--job", jobId()]);
+      expect(json.state).toBe("queued");
+      expect(existsSync(path.join(dir, "src.tar"))).toBe(true);
+    });
+
+    it("印を読んだ直後に受け手が正常に終わったジョブは、同時の再送が残骸として捨てない（#6689）", async () => {
+      leaveAbortedReceive(jobId(), "pid=99999999\n");
+      const finished = JSON.stringify({ jobId: jobId(), state: "succeeded", message: "先の依頼の結果" });
+      const { json, stderr } = await run(["run"], { FAKE_RECEIVER_FINISHES: finished });
+      expect(json).toMatchObject({ state: "succeeded", message: "先の依頼の結果" });
+      expect(stderr).toContain("同じジョブIDの依頼が既にあります");
+      expect(xcodeCalls()).toEqual([]);
     });
 
     it("PIDが使い回されて受け手でないプロセスが居ても、受け手とは扱わない", async () => {

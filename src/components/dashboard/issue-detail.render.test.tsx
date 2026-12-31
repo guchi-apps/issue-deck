@@ -106,7 +106,12 @@ const dispatchState: {
   setError: vi.fn(),
 };
 const pullRequestLinks: [] = [];
-const pullRequestsState = { pullRequests: [], isLoadingDetails: false, refresh: vi.fn() };
+const pullRequestsState = {
+  pullRequests: [],
+  links: pullRequestLinks,
+  isLoadingDetails: false,
+  refresh: vi.fn(),
+};
 const mergeMutation = {
   mergePullRequest: vi.fn(),
   isSubmitting: false,

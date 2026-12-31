@@ -25,6 +25,8 @@ import { BodyCleanupButton } from "@/components/dashboard/body-cleanup-button";
 import { CommentThread } from "@/components/dashboard/comment-thread";
 import { CloseIssueDialog } from "@/components/dashboard/close-issue-dialog";
 import { DeleteIssueDialog } from "@/components/dashboard/delete-issue-dialog";
+import { CommandApprovalPanel } from "@/components/dashboard/command-approval-panel";
+import { findCommandApprovalsForIssue } from "@/lib/dispatch/command-approval";
 import { IssueArtifactPanel } from "@/components/dashboard/issue-artifact-panel";
 import {
   DetailLoadingCard,
@@ -276,8 +278,14 @@ export function MobileIssueDetail({
 }: MobileIssueDetailProps) {
   // 保留の期限判定に使う現在時刻（#2398）。PCの詳細と同じく、早期returnより前で呼ぶ
   const snoozeNow = useNow();
-  const { comments, isLoading, error, setComments, refresh: refreshComments } =
-    useIssueComments(issue);
+  const {
+    comments,
+    isLoading,
+    error,
+    isStale: isCommentsStale,
+    setComments,
+    refresh: refreshComments,
+  } = useIssueComments(issue);
   const { relations: subIssueRelations, isLoading: isSubIssuesLoading } = useIssueSubIssues(issue);
   // 親の実行状況は自分で取得するパネルから受け取る。関連情報の読み込み表示にまとめる（#5846）
   const [isParentRunLoading, setIsParentRunLoading] = useState(false);
@@ -467,6 +475,14 @@ export function MobileIssueDetail({
     issue.number,
   );
   const questionAnswerPending = questionRequest?.status === "WAITING";
+  // 手作業セッションが実行してよいか聞いているコマンド（#6678）
+  const commandApprovals = findCommandApprovalsForIssue(
+    dispatch.commandApprovals ?? [],
+    issue.repositoryFullName,
+    issue.number,
+  );
+  /** 質問・コマンドの承認のどちらかが、画面での答えを待っている */
+  const answerPending = questionAnswerPending || commandApprovals.length > 0;
   // 質問の前提として見せるコメント（#2742）。「上記の計画で〜」の“上記”はコメント欄の
   // ずっと下にあり、選択肢を見ながら読み返せない。取得済みのコメントから直前のエージェントの
   // 発言を選んでパネルへ渡す（選び方は`findQuestionPremise`）
@@ -522,16 +538,19 @@ export function MobileIssueDetail({
   // 進捗ステッパーの計画フェーズをスキップ表示にするか（#2069）。コメントを持っている
   // この層でだけ判定できる
   const planningSkipped = isPlanningPhaseSkipped(issue, comments, isLoading);
-  const { links: pullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(issue.repositoryFullName, issue.number, comments);
+  const { links: resolvedPullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(issue.repositoryFullName, issue.number, comments);
   const {
     pullRequests,
+    links: pullRequestLinks,
+    isLoadingDetails: isPullRequestsChecking,
   } = useIssuePullRequests(
     issue.repositoryFullName,
     issue.number,
-    pullRequestLinks,
+    resolvedPullRequestLinks,
     // PCの詳細と同じ条件（#2816）。PRを待っている段のあいだは取り直しを続け、CIと
     // Claudeのレビューの進み具合が開いた時点で固まらないようにする
     isMergeApprovalPending(issue, comments) || isPullRequestWaitingStatus(resolveProgressStatus(issue)),
+    isLoading || isPullRequestLinksLoading,
   );
   // CI・自動マージの判定中は、確認待ちの色・案内を出さない（#6398）。ラベルの操作は`issue`のまま
   const mergeChecksRunning = areIssueMergeChecksRunning(issue.labels, pullRequests);
@@ -543,7 +562,7 @@ export function MobileIssueDetail({
     session: issueSession,
     dependencyWaits: dispatch.dependencyWaits,
     planDecisionPending,
-    questionAnswerPending,
+    questionAnswerPending: answerPending,
     mergeApprovalPending,
     planReviewCreating,
     stateLoaded: dispatch.isLoaded,
@@ -604,7 +623,8 @@ export function MobileIssueDetail({
     hasPullRequestSection: visiblePullRequestLinks.length > 0,
     // 計画への返事を画面から送れる間は、行き先をRemote Controlではなく計画パネルにする（#2061）
     planDecisionPending: planRequest?.status === "WAITING",
-    questionAnswerPending: questionRequest?.status === "WAITING",
+    questionAnswerPending,
+    commandApprovalPending: commandApprovals.length > 0,
     sessionStatePending,
     implementationAgent: issueSession ? resolveIssueImplementationAgent(issueSession) : undefined,
     pullRequestStop,
@@ -1071,7 +1091,7 @@ export function MobileIssueDetail({
                 repositoryFullName={issue.repositoryFullName}
                 sessionIssue={issue}
                 dispatch={dispatch}
-                questionPending={questionAnswerPending}
+                questionPending={answerPending}
                 questionAnswered={questionRequest?.status === "ANSWERED"}
                 onShowQuestion={() => focusCheckUserTarget("question")}
                 compact
@@ -1157,6 +1177,19 @@ export function MobileIssueDetail({
               issueNumber={issue.number}
               dispatch={dispatch}
             />
+
+            {/* 手作業セッションのコマンドの承認（#6678）。並んだ依頼は古い順に1件ずつ出す */}
+            {commandApprovals.length > 0 && (
+              <div {...checkUserTargetProps("question")}>
+                <CommandApprovalPanel
+                  key={commandApprovals[0].id}
+                  approval={commandApprovals[0]}
+                  waitingCount={commandApprovals.length}
+                  dispatch={dispatch}
+                  onCheckUserResolved={handleCheckUserResolved}
+                />
+              </div>
+            )}
 
             {questionRequest && (
               <div {...checkUserTargetProps("question")}>
@@ -1346,6 +1379,7 @@ export function MobileIssueDetail({
                 mergeCheckReasons={mergeCheckReasons}
                 links={pullRequestLinks}
                 pullRequests={pullRequests}
+                checking={isPullRequestsChecking}
               />
             ) : null
           }
@@ -1356,6 +1390,11 @@ export function MobileIssueDetail({
               <h2 className="mb-3 text-base font-semibold">
                 コメント <span className="text-muted-foreground">{issue.commentCount}</span>
               </h2>
+              {isCommentsStale && (
+                <p className="mb-2 text-xs text-muted-foreground">
+                  最新のコメントを取得できませんでした。保存した内容を表示しています。
+                </p>
+              )}
               <CommentThread
                 comments={comments}
                 isLoading={isLoading}

@@ -86,6 +86,12 @@ export type IssueHierarchy = {
 /** 本番へ反映済みで残作業がある理由（#6257）。`interim`＝途中PRのみ反映、`reopened`＝再openされている */
 export type ReleaseLeftover = "interim" | "reopened";
 
+/** 手作業Issueの自動の進み具合（#6678） */
+export type ManualStepAutomation = {
+  state: "starting" | "running" | "attention";
+  note: string | null;
+};
+
 export type Issue = {
   id: string;
   number: number;
@@ -169,6 +175,12 @@ export type Issue = {
    * マッパーの既定はnull（`dispatchPendingAt`と同じ形）
    */
   manualStepVerifiedAt: string | null;
+  /**
+   * 手作業Issueが自動で進んでいるか（#6678）。`starting`（起動待ち）・`running`（作業中）の間は
+   * 「実行中」に並べ、「ユーザーの作業待ち」・通知には数えない。`attention`は人の番で、`note`が理由。
+   * 値を入れるのは`@/lib/issues-for-user`・`@/lib/github/sync-issues`（判定は`@/lib/manual-step-auto-start`）
+   */
+  manualStepAutomation?: ManualStepAutomation | null;
   /**
    * ローカルの全ホストで揃える手作業（`（ローカル・全ホスト）`。#5568）の、ホストごとの適用状況。
    * 対象外のIssueは未定義。値を入れるのは`@/lib/issues-for-user`（成功した確認コマンドのジョブから導く）

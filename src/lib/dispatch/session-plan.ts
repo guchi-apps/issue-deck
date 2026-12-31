@@ -8,11 +8,9 @@ import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
 import { tryRerunAutoMergeForIssue } from "@/lib/github/pull-request-auto-merge-rerun-for-issue";
 import { enqueuePlanReviewJob } from "@/lib/dispatch/jobs";
 import {
-  buildPlanReviewKindCommentBody,
-  buildPlanReviewLimitCommentBody,
+  buildPlanReviewRequestedCommentBody,
   buildPlanReviewSkippedCommentBody,
-  decideNextPlanReviewKind,
-  listCountedPlanReviewJobs,
+  hasPlanReviewJob,
 } from "@/lib/dispatch/plan-review-kind";
 import { judgePlanReviewScope } from "@/lib/dispatch/plan-review-scope";
 import { SESSION_ARTIFACT_HTML_LIMIT } from "@/lib/dispatch/session-artifact";
@@ -330,7 +328,7 @@ async function requestPlanReview(params: {
   labels: string[] | null;
   /** 投稿した計画本文。影響判定（`judgePlanReviewScope`）の入力 */
   plan: string;
-  /** 判定の記録（省略・種別・打ち止め）をIssueコメントとして残す。失敗しても握りつぶす */
+  /** 判定の記録（省略・依頼）をIssueコメントとして残す。失敗しても握りつぶす */
   post: (body: string) => Promise<unknown>;
 }): Promise<void> {
   if (!params.hostName) return;
@@ -348,25 +346,17 @@ async function requestPlanReview(params: {
   };
 
   try {
-    // 履歴から次の種別を決める（#3765）。初回が済んでいれば人の修正でも自動反映でも解消確認、
-    // 解消確認まで済んでいれば積まずに人へ引き継ぐ。ジョブを積まないので通知の保留も掛からない
-    const history = await listCountedPlanReviewJobs({
+    // 自動のレビューは初回の1回だけ（#6675）。出し直した計画には積まない。
+    // ジョブを積まないので通知の保留も掛からない
+    const reviewed = await hasPlanReviewJob({
       repositoryFullName: params.repositoryFullName,
       issueNumber: params.issueNumber,
     });
-    const round = decideNextPlanReviewKind(history);
-    if (round.kind === "stop") {
-      await record(buildPlanReviewLimitCommentBody());
+    if (reviewed) return;
+    const scope = judgePlanReviewScope(params.plan);
+    if (!scope.review) {
+      await record(buildPlanReviewSkippedCommentBody(scope.reason));
       return;
-    }
-    let reason = "前回の重大な指摘が解消したかだけを確認します。";
-    if (round.kind === "initial") {
-      const scope = judgePlanReviewScope(params.plan);
-      if (!scope.review) {
-        await record(buildPlanReviewSkippedCommentBody(scope.reason));
-        return;
-      }
-      reason = scope.reason;
     }
 
     const result = await enqueuePlanReviewJob({
@@ -381,8 +371,8 @@ async function requestPlanReview(params: {
       requestedByUserId: null,
     });
     if (result.ok) {
-      // 種別は積めた後に残す（積めなかったのに解消確認の印だけが残ると、動いている初回を取り違える）
-      await record(buildPlanReviewKindCommentBody(round.kind, reason));
+      // 依頼の記録は積めた後に残す（積めなかったのに記録があると、来ないレビューを待つ）
+      await record(buildPlanReviewRequestedCommentBody(scope.reason));
     } else {
       // **断られること自体は異常ではない**（pollerが未対応・同じ計画のレビューが既にある）。
       // 画面のジョブ一覧にも出ないため、ここだけが手掛かりになる

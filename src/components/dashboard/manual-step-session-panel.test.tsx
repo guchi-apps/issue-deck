@@ -70,6 +70,7 @@ function makeHost(overrides: Partial<DispatchHostView> = {}): DispatchHostView {
     codexCapable: null,
     codexRemoteControlCapable: null,
     manualStepSessionCapable: true,
+    manualStepApprovalCapable: true,
     chatCodexCapable: null,
     selfUpdateCapable: null,
     previewCapable: null,
@@ -176,23 +177,14 @@ describe("ManualStepSessionPanel（#2771）", () => {
     );
   });
 
-  it("Codexとそのモデルを選んで手作業セッションの起動要求へ渡す", async () => {
+  it("コマンドの承認を強制できないCodexは選べない（#6678）", () => {
     render(
       <ManualStepSessionPanel
         issue={issue}
         dispatch={makeDispatch({ hosts: [makeHost({ codexCapable: true })] })}
       />,
     );
-    fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
-    fireEvent.click(screen.getByRole("radio", { name: /GPT-6.2 Sol/, checked: false }));
-    fireEvent.click(screen.getByRole("button", { name: START_BUTTON }));
-
-    await waitFor(() =>
-      expect(startManualStepSession).toHaveBeenCalledWith(
-        expect.objectContaining({ agent: "codex", model: "gpt-6.2-sol" }),
-      ),
-    );
-    expect(screen.getByText(/Remote Controlのリンクは出ません/)).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: /Codex/ })).toBeNull();
   });
 
   // 古いpollerへ配ると未知の種別として`failed`になり、押した起動が失われる

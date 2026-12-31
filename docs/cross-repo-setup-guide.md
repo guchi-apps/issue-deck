@@ -144,7 +144,7 @@ jobs:
       issues: write
       pull-requests: write
       contents: write
-    # 進捗をissue-deckのProjectカンバンへ反映したい場合のみ（#991 Phase 2）。
+    # 進捗をissue-deckへ反映したい場合のみ（#991 Phase 2）。
     # 省略すると報告ステップがスキップされるだけで、ラベル遷移には影響しない
     secrets:
       PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
@@ -1864,7 +1864,6 @@ gh api -X PATCH repos/guchi-apps/my-app -f default_branch=develop
 | 1 | 進捗遷移 | `issue-<番号>`ブランチへpushし、盤面のStatusが`Implementation`になること |
 | 2 | 読み取り専用の質問応答 | Issueに`@claude 質問: ...`とコメントし、回答が投稿されること。**ブランチも進捗も変更されない**ため最も安全 |
 | 3 | 実装フロー | `@claude`とコメントし、ブランチ作成・PR作成まで通ること |
-| 4 | カンバン起点の起動 | `Ready`のIssueを`Planning`へドラッグし、**1回目で**計画提示が始まること（#1022の`allowed_bots`未設定を検知できる。載せた直後の初回ドラッグが無反応になる不具合は #1132 で解消済み） |
 
 **初回実行は`claude-code-action`のBunダウンロードで落ちることがある。** キャッシュが無いため
 必ずダウンロードが走り、そこが不安定。ログに`Downloading a new version of Bun` →

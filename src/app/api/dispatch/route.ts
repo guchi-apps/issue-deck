@@ -11,6 +11,7 @@ import {
 import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
 import { requireUserId } from "@/lib/auth-user";
+import { listWaitingCommandApprovals } from "@/lib/dispatch/command-approvals";
 import { canAccessRepository } from "@/lib/dispatch/repository-access";
 import { loadDispatchReleaseState } from "@/lib/dispatch/active-releases";
 import { listDependencyWaitViews } from "@/lib/dispatch/dependency-wait-run";
@@ -43,7 +44,7 @@ import {
   listDispatchState,
 } from "@/lib/dispatch/jobs";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
-import { buildPlanReviewKindCommentBody } from "@/lib/dispatch/plan-review-kind";
+import { buildPlanReviewRequestedCommentBody } from "@/lib/dispatch/plan-review-kind";
 import { createComment } from "@/lib/github/issues-api";
 import { parseRepositoryFullName } from "@/lib/local-session";
 import { MANUAL_STEP_COMMAND_MAX_LENGTH } from "@/lib/manual-step-command";
@@ -120,6 +121,11 @@ export async function GET() {
       console.error("[GET /api/dispatch] 秘密値の入力の依頼を取得できませんでした:", error);
       return [];
     });
+  // 手作業セッションのコマンドの承認待ち（#6678）。取得に失敗しても状態の取得は続ける
+  const commandApprovals = await listWaitingCommandApprovals(userId).catch((error) => {
+    console.error("[GET /api/dispatch] コマンドの承認待ちを取得できませんでした:", error);
+    return [];
+  });
   // 進行中の本番リリース（#5830）。要求者が連携しているリポジトリのぶんだけ返す（#5840）。
   // 取得に失敗しても状態の取得は続ける
   const releases = await loadDispatchReleaseState(
@@ -130,7 +136,7 @@ export async function GET() {
     return EMPTY_DISPATCH_RELEASE_STATE;
   });
   return NextResponse.json(
-    { ...state, manualStepRuns, dependencyWaits, parentRuns, remoteSessions, secretInputs, releases },
+    { ...state, manualStepRuns, dependencyWaits, parentRuns, remoteSessions, secretInputs, commandApprovals, releases },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
@@ -403,19 +409,19 @@ export async function POST(request: NextRequest) {
         { status, headers: { "Cache-Control": "no-store" } },
       );
     }
-    // 人が押したレビューは新しい初回として数える（#3765）。直前の解消確認の印を打ち消す。
-    // 失敗しても依頼自体は成功として返す（印が無ければ、セッションは初回として読む）
+    // 依頼したことをIssueに残す（実装セッションがこの記録を見てレビューを待つ）。
+    // 失敗しても依頼自体は成功として返す
     const repoParts = parseRepositoryFullName(target.repositoryFullName);
     if (repoParts) {
       try {
         const token = await resolveInstallationToken(target.repositoryFullName);
         if (token) {
           await createComment(repoParts.owner, repoParts.repo, target.issueNumber, token, {
-            body: buildPlanReviewKindCommentBody("initial", "人の依頼により、全体を確認します。"),
+            body: buildPlanReviewRequestedCommentBody("人の依頼により、全体を確認します。"),
           });
         }
       } catch (error) {
-        console.error("[dispatch] 計画レビューの種別をIssueへ残せませんでした", error);
+        console.error("[dispatch] 計画レビューの依頼をIssueへ残せませんでした", error);
       }
     }
     return NextResponse.json(

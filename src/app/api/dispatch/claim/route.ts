@@ -3,6 +3,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { keepClaudeWindowOpen } from "@/lib/claude-window-keepalive-run";
 import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { parseDispatchHostName } from "@/lib/dispatch/dispatch-job";
+import { sweepCommandApprovals } from "@/lib/dispatch/command-approvals";
 import { sweepSecretInputs } from "@/lib/dispatch/secret-input-run";
 import { claimDispatchJobs, reportDispatchJob, sweepAgentUsageLimitPause } from "@/lib/dispatch/jobs";
 import { isDeepSeekLocalModel } from "@/lib/app-settings";
@@ -10,6 +11,7 @@ import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { sweepReleaseReviewReevaluation } from "@/lib/dispatch/release-review-reevaluate";
 import { sweepDeferredReleaseReviews } from "@/lib/dispatch/release-review-start";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
+import { sweepManualStepAutoStart } from "@/lib/manual-step-auto-start-run";
 import { launchNextWindowRunEntries } from "@/lib/next-window-run-launch";
 import {
   cancelManuallyStartedScheduledRuns,
@@ -155,6 +157,20 @@ export async function POST(request: NextRequest) {
       }
     } catch (error) {
       console.error("[POST /api/dispatch/claim] 5時間枠を開けておく処理に失敗しました:", error);
+    }
+    // 前提がそろった手作業Issueのセッションを、1件だけ起動する（#6678）。積んだジョブは、下の
+    // `claimDispatchJobs`で同じ回に受け取られうる。失敗しても払い出しは続ける
+    try {
+      const autoStart = await sweepManualStepAutoStart();
+      if (autoStart.started) console.info(`[manual-step-auto-start] ${autoStart.started} を起動しました`);
+    } catch (error) {
+      console.error("[POST /api/dispatch/claim] 手作業Issueを自動で起動できませんでした:", error);
+    }
+    // 取りに来なくなったコマンドの承認待ちを畳む（#6678）。画面を開いていなくても残さない
+    try {
+      await sweepCommandApprovals();
+    } catch (error) {
+      console.error("[POST /api/dispatch/claim] コマンドの承認待ちの後始末に失敗しました:", error);
     }
     // 秘密値の入力（#6452）の期限切れの値を消し、報告の届かなかった登録を失敗へ進める。
     // 画面を開いていなくても値を残さないため、ここでも回す。失敗しても払い出しは続ける

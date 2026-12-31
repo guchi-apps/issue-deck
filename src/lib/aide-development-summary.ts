@@ -309,6 +309,12 @@ function bump(record: Record<string, number>, key: string, by = 1) {
   record[key] = (record[key] ?? 0) + by;
 }
 
+function inProgressReason(issue: Issue, progress: ReturnType<typeof resolveProgressStatus>): string {
+  if (issue.manualStepAutomation?.state === "starting") return "手作業の自動の起動待ち";
+  if (issue.manualStepAutomation?.state === "running") return "手作業を自動で進めている";
+  return issue.dispatchPendingAt && progress === "ready" ? "実行ジョブの起動待ち" : PROGRESS_LABEL[progress];
+}
+
 export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary {
   const nowMs = input.now.getTime();
   const warnings: string[] = [];
@@ -414,7 +420,7 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
   for (const issue of selectView("in-progress")) {
     const progress = resolveProgressStatus(issue);
     items.inProgress.push(
-      issueItem(issue, "inProgress", progress, issue.dispatchPendingAt && progress === "ready" ? "実行ジョブの起動待ち" : PROGRESS_LABEL[progress]),
+      issueItem(issue, "inProgress", progress, inProgressReason(issue, progress)),
     );
   }
   items.reserved.push(...reservationItems);

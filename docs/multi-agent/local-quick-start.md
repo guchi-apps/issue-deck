@@ -1003,6 +1003,11 @@ pnpm exec prisma migrate status                     # "Database schema is up to 
 **`prisma migrate reset`を実行してはいけない。** 開発用DBは本体・全worktree共有で、
 他のセッションが画面確認に使っているデータごと消える。代わりに、マイグレーションを手で作る。
 
+**`prisma migrate diff … --script`の出力をファイルへ流すときは、先頭の行を確かめる**（#6678）。
+`prisma.config.ts`のdotenvが`◇ injected env …`を標準出力へ書くため、そのままリダイレクトするとSQLの
+1行目に混ざり、構文エラーで本番のデプロイまで落ちる。型チェックもテストも通ってしまうので、
+開発用DBへ一度当てて確かめる。
+
 ```bash
 mkdir -p prisma/migrations/<タイムスタンプ>_<名前>
 # migration.sql を手で書く（既存のマイグレーションの書き方に合わせる）

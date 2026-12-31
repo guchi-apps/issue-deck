@@ -53,6 +53,14 @@ function manualStep(number: number, originNumber: number | null, overrides: Part
 }
 
 describe("computeManualStepAttention", () => {
+  it("自動で進んでいるものは数えず、人を呼んだものは数える（#6678）", () => {
+    const automated = (number: number, state: "starting" | "running" | "attention") =>
+      manualStep(number, null, { manualStepAutomation: { state, note: null } });
+    const count = (issues: Issue[]) => computeManualStepAttention(issues).actionable;
+    expect(count([automated(1, "starting"), automated(2, "running")])).toBe(0);
+    expect(count([automated(3, "attention"), manualStep(4, null)])).toBe(2);
+  });
+
   it("起点Issueが本番へ反映済みなら実行できるものとして数える", () => {
     const origin = makeIssue({ number: 100, state: "closed", projectStatus: "Done" });
     const issues = [origin, manualStep(101, 100)];

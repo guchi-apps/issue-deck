@@ -137,9 +137,11 @@ export function areIssueMergeChecksRunning(
  * 外れている、という食い違いが戻る。
  */
 function hasPendingSessionRequest(
-  issue: Pick<Issue, "repositoryFullName" | "number">,
+  issue: Pick<Issue, "repositoryFullName" | "number" | "manualStepAutomation">,
   context: CheckUserAgentContext,
 ): boolean {
+  // 手作業セッションがコマンドの承認を待っている間、セッション自体は「作業中」と報告される（#6678）
+  if (issue.manualStepAutomation?.state === "attention") return true;
   // 現在時刻はどちらの引き当てでも「押した直後の結果表示」を消すためだけに使う。
   // 未取得(null)なら既定（実時刻）に任せる——`WAITING`は時刻によらず引けるため影響しない
   const now = context.now === null ? undefined : new Date(context.now);
@@ -161,7 +163,7 @@ function hasPendingSessionRequest(
 
 /** そのIssueの確認待ちが、まだエージェントの実行を待っている状態か（#2174・#2238） */
 export function isCheckUserWaitingForAgent(
-  issue: Pick<Issue, "labels" | "repositoryFullName" | "number">,
+  issue: Pick<Issue, "labels" | "repositoryFullName" | "number" | "manualStepAutomation">,
   context: CheckUserAgentContext,
 ): boolean {
   if (!isApprovalPending(issue.labels)) return false;

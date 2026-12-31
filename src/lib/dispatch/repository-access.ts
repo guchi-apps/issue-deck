@@ -33,6 +33,15 @@ export async function canAccessQuestionRequest(userId: string, id: string): Prom
   return row ? canAccessRepository(userId, row.repositoryFullName) : false;
 }
 
+/** コマンド承認の行のリポジトリへ連携があるか（#6678）。**行が無いときは`false`**（同上） */
+export async function canAccessCommandApproval(userId: string, id: string): Promise<boolean> {
+  const row = await db.manualStepCommandApproval.findUnique({
+    where: { id },
+    select: { repositoryFullName: true },
+  });
+  return row ? canAccessRepository(userId, row.repositoryFullName) : false;
+}
+
 /** ホスト＋tmuxセッション名で引いたセッションのリポジトリへ連携があるか。**行が無いときは`false`**（同上） */
 export async function canAccessDispatchSession(
   userId: string,

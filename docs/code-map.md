@@ -1710,6 +1710,11 @@ export function POST(request: NextRequest) {
   （AI主導。`manual-step-session-panel.tsx`・`scripts/prompts/manual-step-agent.md`）が調査・実行・検証を
   進め、詳細は`ManualStepPanel`の「作業の状況」（`lib/manual-step-investigation.ts`が読む事前調査と
   完了検証のコメント。代表状態は`lib/manual-step-phase.ts`。#4426）を出す。実行手段の判断とホスト能力の実測は[docs/multi-agent/manual-step-capabilities.md](multi-agent/manual-step-capabilities.md)（#4522）。完了は検証コマンドがすべて終了コード0のときだけセッションがcloseする。
+  **前提がそろえば自動で起動し、本番などに触る操作はフックが止めて承認を取る（#6678）。** 起動と件数の
+  判定は`lib/manual-step-auto-start.ts`（DBに触る側は`-run.ts`）、コマンドの分類は`lib/manual-step-approval.ts`
+  （字句解析は`manual-step-shell.ts`）、承認の記録は`lib/dispatch/command-approvals.ts`、画面は
+  `command-approval-panel.tsx`、ホスト側のフックは`scripts/manual-step-approval-hook.py`。設定は
+  `/api/settings/manual-step-auto-start`。
   **以下の箇条書きは撤去前の設計の記録で、サーバー側の代行実行（`/api/manual-steps/*`・`lib/manual-step-*.ts`）
   は残っている。** 画面側のファイル名・番号表示・ボタンの記述は現行のコードに存在しない。
 - **（撤去前の記録）溜まった手作業は「手作業アシスタント」が1手順ずつ順番に案内する**（#1826）。
@@ -3650,7 +3655,7 @@ export function POST(request: NextRequest) {
   判定は受け口とpollerが`scripts/lib/local-repo-resolve.sh`で共有する。設計は
   [multi-agent/subpc-dispatch.md](multi-agent/subpc-dispatch.md)。
   **一覧の行には計画レビューの状態バッジ**（作成中／提示済。#3607）が出る。判定は`lib/dispatch/plan-review-list-state.ts`、
-  表示は`components/dashboard/plan-review-state-badge.tsx`。**対象判定は`lib/dispatch/plan-review-scope.ts`、種別・打ち止めは`lib/dispatch/plan-review-kind.ts`**（#3765。`requestPlanReview`が使う）。「提示済」はコメントの実在ではなく、成功したジョブ＋`01.check-plan`ラベルで見る
+  表示は`components/dashboard/plan-review-state-badge.tsx`。**対象判定は`lib/dispatch/plan-review-scope.ts`、自動は初回の1回だけ（#6675）の判定と記録は`lib/dispatch/plan-review-kind.ts`**（#3765。`requestPlanReview`が使う）。「提示済」はコメントの実在ではなく、成功したジョブ＋`01.check-plan`ラベルで見る
   （`WAITING`は30分で一覧から消えるため）。
 - **サブPCで起動するリポジトリは、対象リポジトリ側に何も置かない**（#1224）。契約適合の
   `scripts/start-issue.sh`を持つリポジトリ（issue-deck自身）だけが自前のスクリプトで起動し、
@@ -3929,6 +3934,21 @@ export function POST(request: NextRequest) {
   （`scripts/reusable-issue-labels.test.mjs`と同じ形）。
 - 独自テーブルを持つのは、既読状態・クイックフィルタ・リポジトリの非表示など
   **GitHub側に存在しない情報だけ**。GitHubにある情報を二重に持たない。
+
+## Issue詳細は「前回の値」を先に出して、裏で取り直す（#6669）
+
+GitHubが正のまま、詳細を開いた直後の待ちを次の3つで省いている。
+
+- **dispatchの状態**: `use-dispatch-state.ts`が最後に取得できた状態をモジュールに持ち、後から
+  現れるインスタンス（詳細画面）の初期値にする（60秒より古いものは使わない）。テストは
+  `resetDispatchStateCache()`で持ち越しを切る
+- **コメント・対応PR**: `IssueDetailCache`（`src/lib/issue-detail-cache.ts`）が写し。通常の取得の
+  たびに書き、コメントはWebhookの`issue_comment`でも更新する。画面は`cached=1`で写しを先に読む
+- **写しを出しているあいだは確定扱いにしない**: 対応PRは取り直しが終わるまでマージの導線を
+  押せない。コメントは取り直しに失敗したら古いことを表示する
+
+詳細画面の取得フックを足すときは、切り替え前のIssueの結果が残らないよう、結果にどのIssueの
+ものかを持たせる。
 
 ## 時刻を見る判定は`now`を引数で受け取る（描画中に`Date.now()`を呼ばない）（#2398）
 
@@ -4263,13 +4283,9 @@ Issue詳細の上部（`IssueStatusCard`）とコメント欄の承認カード�
 定型文やマーカーコメントを変更するときは、ワークフロー側のトリガー条件と対になっているため
 両方を確認する。
 
-**GitHub ProjectsでStatusを`Ready`から動かしても同じ`@claude`コメントが投稿される**（#991 Phase 3）。
-起動するかどうかの判定は[`lib/github/project-status-dispatch.ts`](../src/lib/github/project-status-dispatch.ts)
-に集約されており、ボタンとカンバンのドラッグが同じ関数を通る。ただし**コメントの投稿者は経路で
-異なる**（ボタン＝操作した人間、ドラッグ＝issue-deckのApp）。ワークフローが投稿者のwrite権限を
-検証するため、ドラッグ経路では`<!-- issue-deck:posted-by:<login> -->`で人間を復元させている。
-`21.plan-required`ラベルがワークフローのmodeを決めるので、`Planning`へ動かすときはコメントより
-先にラベルを書く。
+起動コメントと`11.local`・`posted-by`マーカーの定義は
+[`lib/github/project-status-dispatch.ts`](../src/lib/github/project-status-dispatch.ts)にある（ファイル名は
+当時のまま）。進捗を動かしても起動はしない（GitHub Projectsの盤面を起点にした起動は#6670で削除した）。
 
 ## 画面の表示名を変えるときは、旧名を名指ししている記述を「置換」しない
 

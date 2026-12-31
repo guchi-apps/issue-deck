@@ -47,12 +47,20 @@ vi.mock("@/lib/db", () => ({
         return { count: hit.length };
       },
     },
-    dispatchJob: { findUnique: async ({ where }: { where: { id: string } }) => jobs.get(where.id) ?? null },
+    dispatchJob: {
+      findUnique: async ({ where }: { where: { id: string } }) => jobs.get(where.id) ?? null,
+      findFirst: (...a: unknown[]) => findLaunch(...a),
+    },
   },
 }));
 
 const enqueue = vi.fn();
-vi.mock("@/lib/dispatch/jobs", () => ({ enqueueSessionControlJob: (...a: unknown[]) => enqueue(...a) }));
+const launch = vi.fn();
+const findLaunch = vi.fn();
+vi.mock("@/lib/dispatch/jobs", () => ({
+  enqueueSessionControlJob: (...a: unknown[]) => enqueue(...a),
+  enqueueDispatchJob: (...a: unknown[]) => launch(...a),
+}));
 const findSession = vi.fn();
 vi.mock("@/lib/dispatch/sessions", () => ({ findDispatchSessionForIssue: (...a: unknown[]) => findSession(...a) }));
 vi.mock("@/lib/dispatch/installation-token", () => ({ resolveInstallationToken: async () => "tok" }));
@@ -108,6 +116,10 @@ beforeEach(() => {
   jobs.clear();
   seq = 0;
   enqueue.mockReset();
+  launch.mockReset();
+  launch.mockResolvedValue({ ok: true, job: { id: "launch1" } });
+  findLaunch.mockReset();
+  findLaunch.mockResolvedValue(null);
   fetchTimeline.mockReset();
   fetchTimeline.mockResolvedValue([]);
   rerunAutoMerge.mockClear();
@@ -260,8 +272,40 @@ describe("再開の追跡", () => {
     findSession.mockResolvedValue({ host: "subpc", state: "GONE", activity: null, activityAt: null });
     const view = await register(["closed"], closed);
     expect(view.status).toBe("RESUME_FAILED");
-    expect(view.failureReason).toContain("復旧");
+    expect(view.failureReason).toContain("作業を再開");
     expect(enqueue).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("仕組みが閉じたセッションは、会話を引き継いで起こし直す", async () => {
+    await register(["closed"], open);
+    Object.assign(rows[0], { suspendedAt: new Date("2026-10-10T11:00:00Z"), suspendedHost: "subpc", suspendedClaudeModel: "opus" });
+    findSession.mockResolvedValue(null);
+    const view = await advanceDependencyWait(rows[0].id, { manual: false }, depsWith(closed));
+    expect(view?.status).toBe("RESUME_REQUESTED");
+    expect(launch).toHaveBeenCalledWith(
+      expect.objectContaining({ hostName: "subpc", agent: "claude", claudeModel: "opus" }),
+    );
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(rows[0].resumeJobId).toBe("launch1");
+  });
+
+  it("人の「作業を再開」は、利用者が終了させたセッションも起こし直す", async () => {
+    await register(["closed"], open);
+    findSession.mockResolvedValue({ host: "subpc", state: "GONE", activity: null, activityAt: null });
+    const view = await advanceDependencyWait(rows[0].id, { manual: true, userId: "u1" }, depsWith(closed));
+    expect(view?.status).toBe("RESUME_REQUESTED");
+    expect(launch).toHaveBeenCalledWith(expect.objectContaining({ hostName: "subpc" }));
+  });
+
+  it("起動の順番待ちは再開確認の期限で失敗にしない", async () => {
+    await register(["closed"], open);
+    Object.assign(rows[0], { suspendedAt: new Date("2026-10-10T11:00:00Z"), suspendedHost: "subpc" });
+    findSession.mockResolvedValue(null);
+    await advanceDependencyWait(rows[0].id, { manual: false }, depsWith(closed));
+    jobs.set("launch1", { status: "QUEUED", kind: "LAUNCH" } as never);
+    const view = await advanceDependencyWait(rows[0].id, { manual: false }, depsWith(closed, new Date("2026-10-10T13:00:00Z")));
+    expect(view?.status).toBe("RESUME_REQUESTED");
   });
 
   it("指示の積み込みに失敗したら理由付きで失敗にする", async () => {
@@ -283,6 +327,8 @@ describe("再開の追跡", () => {
 
   it("失敗の通知は同じ理由で繰り返さない", async () => {
     findSession.mockResolvedValue(null);
+    launch.mockResolvedValue({ ok: false, rejection: "host_offline", message: "ホストが応答していません" });
+    findLaunch.mockResolvedValue({ targetHost: "subpc", agent: "claude", claudeModel: null, codexModel: null });
     await register(["closed"], closed);
     const before = createComment.mock.calls.length;
     await advanceDependencyWait(rows[0].id, { manual: true, userId: "u1" }, depsWith(closed));

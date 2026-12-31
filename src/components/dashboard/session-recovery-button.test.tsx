@@ -302,7 +302,7 @@ describe("SessionRecoveryButton", () => {
 
   describe("手作業Issue（71.manual-step・#4231）", () => {
     const manualIssue = () => makeIssue({ labels: [label("71.manual-step")] });
-    const manualHost = () => makeHost({ manualStepSessionCapable: true });
+    const manualHost = () => makeHost({ manualStepSessionCapable: true, manualStepApprovalCapable: true });
 
     it("復旧すると手作業セッションのジョブを積む（起動ジョブは積まず、11.localも付けない）", async () => {
       renderButton({

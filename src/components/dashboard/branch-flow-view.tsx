@@ -2457,6 +2457,15 @@ function RepositorySummaryRow({
           className="text-amber-600 dark:text-amber-400"
         />
       )}
+      {/* 孤立Issueも件数を出す。帯が無い（#6671）ので、これが無いと行に手掛かりが残らない（#6688） */}
+      {allReady && repository.orphanIssues.length > 0 && (
+        <SummaryCount
+          icon={TriangleAlert}
+          label={`ブランチもPRも見つからないIssue ${repository.orphanIssues.length}件`}
+          count={repository.orphanIssues.length}
+          className="text-amber-600 dark:text-amber-400"
+        />
+      )}
       {/* 未着手（Ready）の件数（#3163）。保留にしているIssueも含み、すぐには動かないことがあるので、
           着手中より薄い色にして目立たせない。破線の丸は流れ図の着手中ノードと同じ描き方で、
           「まだブランチが無い」ことを形で出す（未着手も着手中もブランチは無い）。

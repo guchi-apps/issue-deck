@@ -272,3 +272,20 @@ describe.skipIf(!canListTcp)("消す前の開発サーバーの停止（#6534）
     expect(fs.existsSync(file)).toBe(false);
   });
 });
+
+describe("依存待ちで閉じたセッションのworktree（#6690）", () => {
+  it("閉じた一覧にあるworktreeは残し、一覧から外れれば消す", () => {
+    const { clone, worktree, run, setPrs, head, root } = setup();
+    setPrs([12, "MERGED", HOURS_AGO(48), head]);
+    const list = path.join(root, "suspended");
+    fs.writeFileSync(list, `demo-issue-${ISSUE}\n`);
+
+    run(undefined, { ISSUE_DECK_SUSPENDED_SESSIONS_FILE: list });
+    expect(fs.existsSync(worktree)).toBe(true);
+
+    fs.writeFileSync(list, "");
+    run(undefined, { ISSUE_DECK_SUSPENDED_SESSIONS_FILE: list });
+    expect(fs.existsSync(worktree)).toBe(false);
+    expect(git(clone, "branch", "--list", `issue-${ISSUE}`)).toBe("");
+  });
+});

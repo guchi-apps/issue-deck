@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,6 +44,67 @@ describe("手作業セッションの自律実行プロンプト（#3870）", ()
     expect(prompt).toContain("対象サービス・ファイルの所有者と実行環境を先に確認します");
     expect(prompt).toContain("`cd … && …`から始めます");
     expect(prompt).toContain("別ユーザーのPM2を誤って起動しない");
+  });
+});
+
+describe("指示ファイルへ埋め込むコメント", () => {
+  it("オーナー・メンバー・自分のアプリのbot以外の投稿を入れない", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "manual-step-comments-"));
+    const comment = (login, author_association, body) => ({ user: { login }, author_association, body });
+    const issue = { number: 12, title: "確認", body: "本文", labels: [{ name: "71.manual-step" }] };
+    // `--paginate`のページ区切りも再現する
+    const pages = [
+      [comment("owner-user", "OWNER", "採用-owner"), comment("stranger", "NONE", "除外-none")],
+      [
+        comment("member-user", "MEMBER", "採用-member"),
+        comment("issue-deck[bot]", "NONE", "採用-bot"),
+        comment("other[bot]", "NONE", "除外-bot"),
+        comment("helper", "COLLABORATOR", "除外-collaborator"),
+        comment("past", "CONTRIBUTOR", "除外-contributor"),
+      ],
+    ];
+    writeFileSync(path.join(dir, "issue.json"), JSON.stringify(issue));
+    writeFileSync(path.join(dir, "comments.json"), pages.map((page) => JSON.stringify(page)).join("\n"));
+    writeFileSync(
+      path.join(dir, "gh"),
+      `#!/usr/bin/env bash\nif [[ "$1" == api ]]; then cat '${dir}/comments.json'; else cat '${dir}/issue.json'; fi\n`,
+      { mode: 0o755 },
+    );
+    try {
+      execFileSync(
+        "bash",
+        [path.join(repoRoot, "scripts/start-manual-step-session.sh"), "--prepare-only", "example", "sample", "12"],
+        {
+          env: {
+            PATH: `${dir}:${process.env.PATH}`,
+            HOME: dir,
+            ISSUE_DECK_MANUAL_STEP_BASE: path.join(dir, "base"),
+            ISSUE_DECK_SKIP_SCRIPTS_SYNC_CHECK: "1",
+          },
+          stdio: "pipe",
+        },
+      );
+      const generated = readFileSync(path.join(dir, "base/.prompts/sample-12.md"), "utf8");
+      for (const body of ["採用-owner", "採用-member", "採用-bot"]) expect(generated).toContain(body);
+      expect(generated).not.toContain("除外-");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+describe("コマンドの承認（#6678）", () => {
+  it("起動は承認ではなく、却下された操作を別の書き方で試さない", () => {
+    expect(prompt).toContain("**起動されたことは、変更する操作の承認ではありません。**");
+    expect(prompt).toContain("却下・期限切れになった操作を、別の書き方・別のツール・サブエージェントで試しません");
+    expect(prompt).not.toContain("「セッションを起動」を押した時点で");
+  });
+
+  it("ランチャーが差し込む置き場所だけを使う", () => {
+    const launcher = readFileSync(path.join(repoRoot, "scripts/start-manual-step-session.sh"), "utf8");
+    for (const [placeholder] of prompt.matchAll(/\{\{[A-Z_]+\}\}/g)) {
+      expect(launcher).toContain(placeholder);
+    }
   });
 });
 

@@ -44,6 +44,11 @@ type IssuePullRequestListProps = {
    */
   mergeApprovalPending: boolean;
   /**
+   * 表示中の状態が保存した写しなど、GitHubの確認が終わっていないか（#6669）。
+   * 終わるまでマージの導線は押せないようにする
+   */
+  checking?: boolean;
+  /**
    * `card`（既定）は枠と「対応PR」の見出しを付ける。Issue本文の上に単独で置くときの形。
    * `plain`は行だけを出す。既に枠と見出しを持つ入れ物の中へ置くときに使う（枠が二重になるのを避ける）。
    */
@@ -143,6 +148,7 @@ export function IssuePullRequestList({
   links,
   pullRequests,
   mergeApprovalPending,
+  checking = false,
   variant = "card",
   notice,
   className,
@@ -167,6 +173,11 @@ export function IssuePullRequestList({
         </p>
       )}
       {notice}
+      {checking && pullRequests.length > 0 && (
+        <p className="text-xs text-muted-foreground" role="status">
+          GitHubの最新の状態を確認中です…
+        </p>
+      )}
       <ul className="flex flex-col gap-2">
         {visibleLinks.map((link) => {
           const detail = detailByNumber.get(link.number);
@@ -217,17 +228,23 @@ export function IssuePullRequestList({
               {/* マージ・クローズ・修正依頼・コンフリクト解消はPR詳細が持つ（#3333）。
                   タイトルのリンクと行き先は同じだが、「ここで操作はできない、あちらで行う」ことを
                   ボタンの形で言う。マージ待ちの行はスマホで押し損ねないよう幅いっぱいにする */}
-              <Button
-                asChild
-                size="sm"
-                variant={emphasize ? "default" : "outline"}
-                className={cn("ml-auto", emphasize && "max-md:min-h-10 max-md:w-full")}
-              >
-                <GithubReferenceLink href={link.url}>
-                  {emphasize ? "PR詳細でマージ・修正依頼" : "PR詳細で操作"}
-                  <ArrowRight />
-                </GithubReferenceLink>
-              </Button>
+              {emphasize && checking ? (
+                <Button size="sm" disabled className="ml-auto max-md:min-h-10 max-md:w-full">
+                  PR詳細でマージ・修正依頼
+                </Button>
+              ) : (
+                <Button
+                  asChild
+                  size="sm"
+                  variant={emphasize ? "default" : "outline"}
+                  className={cn("ml-auto", emphasize && "max-md:min-h-10 max-md:w-full")}
+                >
+                  <GithubReferenceLink href={link.url}>
+                    {emphasize ? "PR詳細でマージ・修正依頼" : "PR詳細で操作"}
+                    <ArrowRight />
+                  </GithubReferenceLink>
+                </Button>
+              )}
               {progress && (
                 <PullRequestProgressStepList
                   className="w-full"

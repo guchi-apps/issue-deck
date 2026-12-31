@@ -12,6 +12,7 @@ import { ReviewGateSection } from "@/components/dashboard/settings/review-gate-s
 import { DispatchHostKeysSection } from "@/components/dashboard/settings/dispatch-host-keys-section";
 import { SharedTokensSection } from "@/components/dashboard/settings/shared-tokens-section";
 import { SupabaseRedirectUrlsSection } from "@/components/dashboard/settings/supabase-redirect-urls-section";
+import { SyncProgressView } from "@/components/dashboard/settings/sync-progress-view";
 import { WorkflowTagSummaryBadge } from "@/components/dashboard/settings/workflow-tag-summary-badge";
 import { WorkflowTagStatusView } from "@/components/dashboard/workflow-tag-status";
 import {
@@ -74,9 +75,16 @@ export function FleetOpsSection({
   onDraftReviewGateIssue,
   creatableRepositoryNames,
 }: FleetOpsSectionProps) {
-  const { isSyncing: isIssueSyncing, handleSync: handleIssueSync } = useIssueSync();
-  const { isSyncing: isRepositorySyncing, handleSync: handleRepositorySync } =
-    useRepositorySync();
+  const {
+    state: issueSyncState,
+    isSyncing: isIssueSyncing,
+    handleSync: handleIssueSync,
+  } = useIssueSync();
+  const {
+    state: repositorySyncState,
+    isSyncing: isRepositorySyncing,
+    handleSync: handleRepositorySync,
+  } = useRepositorySync();
   // 設定画面を開いた時点で状態を取り、見出しのバッジと詳細で同じ取得を共有する（#4016）。
   // 取得は期限付きの共有キャッシュに載るため、開閉や複数表示で重ならない
   const workflowTags = useWorkflowTags(true);
@@ -93,26 +101,32 @@ export function FleetOpsSection({
           <RefreshCw className="size-4 shrink-0 text-muted-foreground" />
           <span className="text-sm font-medium">GitHubからの再取得</span>
         </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Button
-            variant="outline"
-            className="justify-start"
-            disabled={isIssueSyncing}
-            onClick={() => setIssueSyncConfirmOpen(true)}
-          >
-            <RefreshCw className={isIssueSyncing ? "animate-spin" : undefined} />
-            {isIssueSyncing ? "Issueを再同期中..." : "Issueを再同期"}
-          </Button>
+        <div className="grid items-start gap-2 sm:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-2">
+            <Button
+              variant="outline"
+              className="justify-start"
+              disabled={isIssueSyncing}
+              onClick={() => setIssueSyncConfirmOpen(true)}
+            >
+              <RefreshCw className={isIssueSyncing ? "animate-spin" : undefined} />
+              {isIssueSyncing ? "Issueを再同期中..." : "Issueを再同期"}
+            </Button>
+            <SyncProgressView state={issueSyncState} label="Issueの再同期" />
+          </div>
 
-          <Button
-            variant="outline"
-            className="justify-start"
-            disabled={isRepositorySyncing}
-            onClick={() => setRepositorySyncConfirmOpen(true)}
-          >
-            <RefreshCw className={isRepositorySyncing ? "animate-spin" : undefined} />
-            {isRepositorySyncing ? "リポジトリを再同期中..." : "リポジトリを再同期"}
-          </Button>
+          <div className="flex min-w-0 flex-col gap-2">
+            <Button
+              variant="outline"
+              className="justify-start"
+              disabled={isRepositorySyncing}
+              onClick={() => setRepositorySyncConfirmOpen(true)}
+            >
+              <RefreshCw className={isRepositorySyncing ? "animate-spin" : undefined} />
+              {isRepositorySyncing ? "リポジトリを再同期中..." : "リポジトリを再同期"}
+            </Button>
+            <SyncProgressView state={repositorySyncState} label="リポジトリの再同期" />
+          </div>
         </div>
       </div>
 

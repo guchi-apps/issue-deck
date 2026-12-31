@@ -68,8 +68,7 @@ export function PlanReviewAutoReflectField() {
         </Label>
         <InfoHint label="計画レビューの指摘の自動反映">
           ONにすると、Jevが初回レビューの重大な指摘を採用するか判断します。採用なら通知なしで計画を修正し、
-          解消確認を1回だけ行って自動の見直しを終えます（#3765）。解消確認の後も重大な問題が残れば、
-          未解消点をまとめて人へ通知します。不採用・判断できないときも人へ通知します。OFFのときは、
+          出し直した計画は自動では再レビューしません。不採用・判断できないときは人へ通知します。OFFのときは、
           レビューが届いてから通知し、反映するかは承認パネルで選びます。ローカルのClaude Code
           セッションだけが対象です。
         </InfoHint>
@@ -95,8 +94,7 @@ export function PlanReviewAutoReflectField() {
           <Label htmlFor="plan-review-auto-reflect-max-rounds">自動反映の上限回数</Label>
           <InfoHint label="自動反映の上限回数">
             人の修正を挟まずに連続して自動反映する回数です。実際に効くのは1回までです（以前の既定の5を
-            設定していても、初回レビュー1回→解消確認1回で終わります）。人が画面から修正を送っても、
-            全体レビューは自動では再開しません。
+            設定していても1回で終わります）。出し直した計画は自動では再レビューしません。
           </InfoHint>
         </div>
         <div className="flex items-center gap-2">

@@ -196,7 +196,9 @@ set -euo pipefail
 # 45: 統合検証（`RELEASE_VERIFY`）も、同じ対象の前回のセッションが終わるのを待ってから起動する（#5809）。
 # 46: iOSウィジェットの実描画（`IOS_WIDGET_SNAPSHOT`）を受け取り、`run-ios-widget-snapshot.sh`を
 #     バックグラウンドで起こす。実行できるかを`iosWidgetSnapshot`で申告する（#6025）。
-DISPATCH_POLLER_VERSION="46"
+# 47: 依存待ちの巡回へホスト名を送り、返ってきた依存待ちのセッションを入力欄が空なら閉じる（#6690）。
+#     閉じたままのセッション名はworktreeの掃除から外すためのファイルへ書く。
+DISPATCH_POLLER_VERSION="47"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -222,6 +224,8 @@ source "$SCRIPT_DIR/lib/progress-report.sh"
 # セッションを畳んだときの状態ファイルの後始末に使う（#1332。reap-sessions.shと同じ扱い）。
 # shellcheck source=scripts/lib/session-state.sh
 source "$SCRIPT_DIR/lib/session-state.sh"
+# shellcheck source=scripts/lib/dependency-suspend.sh
+source "$SCRIPT_DIR/lib/dependency-suspend.sh"
 # APIエラーで中断したセッションの検知（#1971）、ツール呼び出しが実行されないまま止まった
 # セッションの検知（#2655）、Codexのターンが閉じないまま止まったセッションの検知（#3174）。
 # **転記を読むのはこの用途だけ**で、判定の中身は`lib/session-resume.sh`・
@@ -814,6 +818,16 @@ count_code_review_sessions() {
 # 押せない理由に「pollerが対応していない」と出る。
 manual_step_session_capable() {
   if [[ -f "$MANUAL_STEP_SESSION_LAUNCHER" ]]; then
+    printf 'true'
+  else
+    printf 'false'
+  fi
+}
+
+# 手作業セッションに、コマンドの承認フック（#6678）を必ず掛けるか。**フックの無い版が
+# 「起動できる」と申告すると、承認なしに本番へ触れるセッションが立つ**ので、別に申告する。
+manual_step_approval_capable() {
+  if [[ -f "$SCRIPT_DIR/manual-step-approval-hook.py" ]] && command -v python3 >/dev/null 2>&1; then
     printf 'true'
   else
     printf 'false'
@@ -1643,6 +1657,7 @@ announce() {
     --argjson manualStepValues "$(manual_step_values_capable)" \
     --argjson manualStepVps "$MANUAL_STEP_VPS_CAPABLE" \
     --argjson manualStepSession "$(manual_step_session_capable)" \
+    --argjson manualStepApproval "$(manual_step_approval_capable)" \
     --argjson priority "$(host_priority_json)" \
     --argjson remoteSession "$(remote_session_capable)" \
     --argjson remoteSessions "$(remote_session_list_json)" \
@@ -1670,7 +1685,7 @@ announce() {
     --argjson launchHold "${LAUNCH_HOLD_JSON:-null}" \
     --argjson checkout "${checkout:-null}" \
     --argjson planReviewSessions "$plan_review_sessions" \
-    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, secretProvision: $secretProvision, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
+    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, manualStepApproval: $manualStepApproval, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, secretProvision: $secretProvision, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
 
   if ! api_call POST /api/dispatch/hosts "$payload"; then
     report_api_failure "ホストの申告に失敗しました"
@@ -1874,16 +1889,68 @@ sweep_publications() {
 # 「送信しただけで実行中にしない」確認はissue-deck側が持ち、ここは呼ぶだけにする。
 # イベントの欠落・サービス再起動で取りこぼした成立を回収する役目を兼ねる。
 sweep_dependency_waits() {
-  if ! api_call POST /api/dispatch/dependency-wait/sweep '{}'; then
+  if ! api_call POST /api/dispatch/dependency-wait/sweep "$(jq -nc --arg host "$HOST_NAME" '{host: $host}')"; then
     case "$API_RESPONSE_STATUS" in
       404|000) return 0 ;;
       *) report_api_failure "依存待ちの巡回に失敗しました" ;;
     esac
     return 0
   fi
-  printf '%s' "$API_RESPONSE_BODY" |
+  local body="$API_RESPONSE_BODY" id repo_full issue session
+  printf '%s' "$body" |
     jq -r '.actions[]? | "依存待ちを進めました: \(.id) \(.status)"' 2>/dev/null ||
     true
+  # 閉じたままのセッションの一覧は、issue-deckが正（#6690）。返ってきたときだけ置き換える
+  if printf '%s' "$body" | jq -e '.keep | type == "array"' >/dev/null 2>&1; then
+    printf '%s' "$body" | jq -r '.keep[]' | worktree_suspended_write
+  fi
+  while IFS=$'\t' read -r id repo_full issue session; do
+    [[ -n "$id" ]] || continue
+    suspend_dependency_session "$id" "$repo_full" "$issue" "$session"
+  done < <(printf '%s' "$body" |
+    jq -r '.suspend[]? | [.id, .repository, (.issue | tostring), .session] | @tsv' 2>/dev/null || true)
+  return 0
+}
+
+report_dependency_wait_suspend() {
+  local id="$1" session="$2" phase="$3"
+  api_call POST /api/dispatch/dependency-wait/suspend \
+    "$(jq -nc --arg id "$id" --arg host "$HOST_NAME" --arg session "$session" --arg phase "$phase" \
+      '{id: $id, host: $host, session: $session, phase: $phase}')"
+}
+
+# 依存待ちのセッションを閉じて枠とメモリを空ける（#6690）。worktreeと会話の履歴は残り、条件が
+# 成立したらissue-deckが起動ジョブで起こし直す。
+#
+# **入力欄に未送信の文字が無いと確かめられたときだけ閉じる**（`instruction_ready`。作業中・承認
+# プロンプト・状態不明も閉じない）。確かめ方がClaude Codeの画面前提なので、Codexは閉じない。
+# 端末で開いている（attach中の）セッションも閉じない。
+suspend_dependency_session() {
+  local id="$1" repo_full="$2" issue="$3" session="$4" reason attached
+
+  [[ "$session" == "$(expected_session_name "${repo_full#*/}" "$issue")" ]] || return 0
+  tmux has-session -t "=$session" 2>/dev/null || return 0
+  [[ "$(session_state_agent_kind "$session")" == "claude" ]] || return 0
+  attached="$(tmux display-message -p -t "=$session:" '#{session_attached}' 2>/dev/null || true)"
+  [[ "$attached" == "0" ]] || return 0
+  if ! reason="$(instruction_ready "$session")"; then
+    return 0
+  fi
+
+  report_dependency_wait_suspend "$id" "$session" claim || return 0
+  printf '%s' "$API_RESPONSE_BODY" | jq -e '.ok == true' >/dev/null 2>&1 || return 0
+  worktree_suspended_add "$session"
+
+  # 席取りの通信中に状況が変わることがあるので、閉じる直前にもう一度確かめる
+  if ! reason="$(instruction_ready "$session")" || ! tmux kill-session -t "=$session" 2>/dev/null; then
+    worktree_suspended_remove "$session"
+    report_dependency_wait_suspend "$id" "$session" release || report_api_failure "依存待ちの後始末に失敗しました"
+    return 0
+  fi
+  session_state_remove "$session"
+  request_ios_precheck_resweep
+  report_dependency_wait_suspend "$id" "$session" done || true
+  echo "依存待ちのためセッションを閉じました: $session"
   return 0
 }
 
@@ -3347,11 +3414,16 @@ resume_interrupted_sessions() {
     issue_number="${BASH_REMATCH[2]}"
 
     if ! session_resume_interrupted "$session_name"; then
-      # 自力で動き出した（または最初から止まっていない）。**次に別の理由で止まったときに
-      # 前回の回数を引きずらないよう、ここで消す。**
-      session_state_clear_resume "$session_name"
+      # **回復を確かめられたときだけ消す**（#6676）。次に別の理由で止まったときに前回の回数を
+      # 引きずらないためだが、送った直後も「中断していない」になるので、それでは消さない。
+      if session_resume_recovered "$session_name"; then
+        session_state_clear_resume "$session_name"
+      fi
       continue
     fi
+
+    # 利用枠の上限は、枠が戻るまで送らず・数えず・知らせない（#6676）。
+    session_resume_waiting_for_limit "$session_name" && continue
 
     if session_resume_exhausted "$session_name"; then
       session_resume_notified "$session_name" && continue
