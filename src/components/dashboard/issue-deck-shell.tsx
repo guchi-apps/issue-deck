@@ -442,6 +442,8 @@ export function IssueDeckShell({
     goBack,
   } = useMobileScreen(allIssues, repositories);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  // 一覧で同じIssueを押し直したときも、詳細を先頭へ戻すための通し番号（#6736）
+  const [detailScrollResetSignal, setDetailScrollResetSignal] = useState(0);
   const [createDialogRepo, setCreateDialogRepo] = useState<string | null>(null);
   const [createDialogBodyPrefix, setCreateDialogBodyPrefix] = useState<string | null>(null);
   const [createDialogTitlePrefix, setCreateDialogTitlePrefix] = useState<string | null>(null);
@@ -3028,7 +3030,10 @@ export function IssueDeckShell({
                 selectedIssueId={selectedIssue?.id ?? null}
                 // Issueを開く操作も履歴に積み、戻る操作で1つ前のIssue・画面へ戻れるように
                 // する（#1396）。PC・スマホ両方の現在地を1回のURL更新で進める（#1260）。
-                onSelectIssue={(issue) => openIssueUrl(issue.id)}
+                onSelectIssue={(issue) => {
+                  setDetailScrollResetSignal((signal) => signal + 1);
+                  openIssueUrl(issue.id);
+                }}
                 showSearch={false}
                 scrollKey={issueListScrollKey}
                 groupByRepo={groupByRepo}
@@ -3116,6 +3121,7 @@ export function IssueDeckShell({
               <div className="hidden flex-1 overflow-hidden md:flex">
                 <IssueDetail
                   issue={selectedIssue}
+                  scrollResetSignal={detailScrollResetSignal}
                   issues={allIssues}
                   repositories={visibleRepositories}
                   currentUserLogin={currentUserLogin}

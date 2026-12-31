@@ -77,6 +77,7 @@ import { NightlyRunNotice } from "@/components/dashboard/nightly-run-marks";
 import { StartImplementationDialog } from "@/components/dashboard/start-implementation-dialog";
 import { StartSplitTrigger } from "@/components/dashboard/start-split-trigger";
 import { StartLocalSessionButton } from "@/components/dashboard/start-local-session-button";
+import { useScrollToTop } from "@/hooks/use-scroll-to-top";
 import { useCodeReviewRun } from "@/hooks/use-code-review-run";
 import { useDispatchState } from "@/hooks/use-dispatch-state";
 import {
@@ -549,6 +550,7 @@ export function MobileIssueDetail({
   const [planReviewAdditional, setPlanReviewAdditional] = useState("");
   const [isImageUploading, setIsImageUploading] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollToTop = useScrollToTop(scrollContainerRef, issue.id);
   const issueSuggestions = useMemo(
     () => getRepoIssueSuggestions(issues, issue.repositoryFullName),
     [issues, issue.repositoryFullName],
@@ -746,6 +748,8 @@ export function MobileIssueDetail({
    * （フックが外すときと同じ）。
    */
   function handleCheckUserResolved() {
+    // ラベルが既に外れていても、回答した事実は同じなので先に戻す
+    scrollToTop(issue.id);
     const labels = withoutCheckUserLabels(issue.labels);
     if (labels.length === issue.labels.length) return;
     onIssueUpdated({ ...issue, labels, checkUserLabeledAt: null });
@@ -804,6 +808,7 @@ export function MobileIssueDetail({
     if (created) {
       setComments((prev) => [...prev, created]);
       onIssueUpdated({ ...updated, commentCount: updated.commentCount + 1 });
+      scrollToTop(updated.id);
       return true;
     }
 
@@ -843,7 +848,9 @@ export function MobileIssueDetail({
       stateReason: "not_planned",
       labels: labelsAfterApproval(issue.labels),
     });
-    if (updated) onIssueUpdated(updated);
+    if (!updated) return;
+    onIssueUpdated(updated);
+    scrollToTop(updated.id);
   }
 
   async function handleRequestContinuation() {
