@@ -3,7 +3,11 @@
 import { ArrowDown, ArrowUp, CircleAlert } from "lucide-react";
 
 import { focusCheckUserTarget } from "@/lib/check-user-focus";
-import { checkUserReason, checkUserReasonText } from "@/lib/github/approval-labels";
+import {
+  CHECK_USER_REASON_TEXT,
+  checkUserReason,
+  checkUserReasonText,
+} from "@/lib/github/approval-labels";
 import type { CheckUserGuidance } from "@/lib/github/check-user-guidance";
 import type { IssueLabel } from "@/types/issue";
 
@@ -32,7 +36,8 @@ export function CheckUserBadge({
 }) {
   const reason = checkUserReason(labels);
   const reasonText = guidance?.badgeText ?? checkUserReasonText(reason, commandApprovalPending);
-  const text = `確認待ち${reasonText ? `（${reasonText}）` : ""}`;
+  // 「マージ待ち」は一覧・全画面と同じ名前だけで言う（#6734）
+  const text = reasonText === CHECK_USER_REASON_TEXT.merge ? reasonText : `確認待ち${reasonText ? `（${reasonText}）` : ""}`;
   const action = guidance?.action?.kind === "scroll" ? guidance.action : null;
 
   if (!action) {

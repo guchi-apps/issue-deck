@@ -174,7 +174,7 @@ describe("PullRequestList", () => {
     renderList([
       makePullRequest({ ciState: "success", mergeable: true, linkedIssueCheckUser: true, linkedIssueCheckReason: "merge" }),
     ]);
-    expect(screen.getByTestId("merge-hold").textContent).toContain("マージ前の確認待ち");
+    expect(screen.getByTestId("merge-hold").textContent).toContain("：マージ待ち");
   });
 
   it("通常PRはこのPRの3チェックだけを出し、リリース候補は出さない（#4841）", () => {

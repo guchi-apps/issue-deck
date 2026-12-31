@@ -142,7 +142,7 @@ describe("classifyNightlyRunOutcome", () => {
       job: null,
       session: { state: "EXITED" },
     });
-    expect(outcome).toEqual({ kind: "warn", detail: "PRのマージ待ち" });
+    expect(outcome).toEqual({ kind: "warn", detail: "マージ待ち" });
   });
 
   it("PR待ちは実行中、セッションが落ちてPRが無ければ止まった", () => {

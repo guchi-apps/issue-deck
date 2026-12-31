@@ -10,6 +10,7 @@ export type CheckFlowIssueKind =
   | "answered"
   | "consult"
   | "manual"
+  | "manualOther"
   | "leftover"
   | "other";
 
@@ -19,11 +20,12 @@ export const CHECK_FLOW_KIND_LABEL: Record<CheckFlowIssueKind, string> = {
   command: "実行前の承認",
   secret: "秘密値の依頼",
   permission: "端末の許可待ち",
-  merge: "PRのマージ",
+  merge: "マージ待ち",
   answered: "回答の確認",
   consult: "停止・相談",
-  manual: "作業待ち",
-  leftover: "公開済み・残作業",
+  manual: "あなたの作業",
+  manualOther: "手作業",
+  leftover: "公開後の確認",
   other: "確認待ち",
 };
 
@@ -38,6 +40,7 @@ export const CHECK_FLOW_KIND_EFFECT: Record<CheckFlowIssueKind, string> = {
   answered: "確認すると、このIssueの確認待ちが外れます。",
   consult: "コメントや承認を送ると、確認待ちが解けて作業が続きます。",
   manual: "下の操作で作業を進めると、完了の確認が通った時点でIssueが閉じます。",
+  manualOther: "完了の確認が通った時点でIssueが閉じます。",
   leftover: "本番へ公開済みで、作業が残っています。内容を確かめて対応してください。",
   other: "このIssueの確認待ちを片付けます。",
 };
@@ -51,8 +54,10 @@ export function resolveCheckFlowIssueKind(input: {
   permissionPending: boolean;
   mergePending: boolean;
   reason: CheckUserReason | null;
-  /** 手作業のIssue（「作業待ち」） */
+  /** 手作業のIssue */
   manualStep?: boolean;
+  /** 手作業で、いまあなたの番（`isUserManualStepTurn`） */
+  manualStepTurn?: boolean;
   /** 本番へ公開済みで残作業のあるIssue */
   leftover?: boolean;
 }): CheckFlowIssueKind {
@@ -65,6 +70,7 @@ export function resolveCheckFlowIssueKind(input: {
   if (input.reason === "answered") return "answered";
   if (input.reason === "blocked" || input.reason === "input") return "consult";
   if (input.leftover) return "leftover";
-  if (input.manualStep) return "manual";
+  if (input.manualStepTurn) return "manual";
+  if (input.manualStep) return "manualOther";
   return "other";
 }

@@ -2,9 +2,11 @@
 
 import { ChevronLeft } from "lucide-react";
 
+import { CHECK_FLOW_KIND_LABEL } from "@/components/dashboard/check-flow/check-flow-issue-summary";
 import type { IssueSuggestion } from "@/components/dashboard/mention-textarea";
 import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { PullRequestDetail } from "@/components/dashboard/pull-request-detail";
+import { Button } from "@/components/ui/button";
 import type { ReleaseVerificationRow } from "@/lib/github/release-verification";
 import type { PullRequestSummary, PullRequestDetail as PullRequestDetailData } from "@/types/pull-request";
 
@@ -20,6 +22,8 @@ type MobilePullRequestDetailScreenProps = {
   onClosed?: () => void;
   onUpdated?: () => void;
   onBack: () => void;
+  /** あなたのマージ待ちのPRだけ渡す。全画面の確認待ちへ進む（#6734） */
+  onOpenCheckFlow?: () => void;
   /** 検証結果の「修正をIssueにする」ボタン（#2838）。`PullRequestDetail`へそのまま中継する */
   onCreateFixIssue?: (row: ReleaseVerificationRow, pullRequest: PullRequestSummary) => void;
   onDraftFixIssue?: (pullRequest: PullRequestSummary) => void;
@@ -40,6 +44,7 @@ export function MobilePullRequestDetailScreen({
   onClosed,
   onUpdated,
   onBack,
+  onOpenCheckFlow,
   onCreateFixIssue,
   onDraftFixIssue,
   issueSuggestions = [],
@@ -59,6 +64,21 @@ export function MobilePullRequestDetailScreen({
       issueSuggestions={issueSuggestions}
       className="h-full"
       footerSpacing
+      checkFlowEntry={
+        onOpenCheckFlow && (
+          <section
+            data-testid="check-flow-entry"
+            className="flex flex-col gap-2 rounded-lg border border-amber-500/50 p-3"
+          >
+            <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">
+              {CHECK_FLOW_KIND_LABEL.merge}
+            </p>
+            <Button className="min-h-11 w-full" onClick={onOpenCheckFlow}>
+              開いて確認する
+            </Button>
+          </section>
+        )
+      }
       headerTrailing={<MobileSettingsButton />}
       headerLeading={
         <button

@@ -669,7 +669,7 @@ describe("PRのマージへの入口（#3083）", () => {
 
     const button = screen.getByRole("button", { name: "#1のPRを確認する" });
     expect(button.className).not.toContain("amber");
-    expect(screen.queryByText("マージの確認待ち")).toBeNull();
+    expect(screen.queryByText("マージ待ち")).toBeNull();
   });
 
   it("理由が01.check-mergeの行に「PRを確認」を出し、押すとそのIssueを開く", () => {
@@ -684,6 +684,25 @@ describe("PRのマージへの入口（#3083）", () => {
 
     expect(onSelectIssue).toHaveBeenCalledTimes(1);
     expect(onSelectIssue.mock.calls[0][0].number).toBe(1);
+  });
+
+  it("確認待ちの主ボタンは全画面を開き、行を押すと詳細を開く（#6734）", () => {
+    const onSelectIssue = vi.fn();
+    const onOpenTodo = vi.fn();
+    renderList({
+      view: "check-user",
+      onSelectIssue,
+      onOpenTodo,
+      issues: [makeIssue({ number: 1, labels: mergeLabels })],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "#1 PRを確認" }));
+    expect(onOpenTodo).toHaveBeenCalledTimes(1);
+    expect(onSelectIssue).not.toHaveBeenCalled();
+
+    fireEvent.click(selectButtonOf(1));
+    expect(onSelectIssue).toHaveBeenCalledTimes(1);
+    expect(onOpenTodo).toHaveBeenCalledTimes(1);
   });
 
   it("00.check-userが無ければ出さない", () => {

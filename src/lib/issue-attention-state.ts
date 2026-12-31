@@ -46,6 +46,7 @@ export type IssueAttentionKind =
   | "reserved"
   | "running"
   | "queued"
+  | "manual"
   | "not-started";
 
 /** 色の意味。色だけで伝えないため、表示側は必ずアイコンと文言を併用する */
@@ -76,6 +77,8 @@ export type IssueAttentionInput = {
    * 計画を提示せずに止まった・文章で問いかけて止まった、など。人が続け方を送るまで進まない
    */
   stalled?: boolean;
+  /** 手作業で、いまあなたの番（`isUserManualStepTurn`。#6734） */
+  manualStepTurn?: boolean;
   /**
    * セッションは生きているが応答を終えている（`activity === "RESPONDED"`。#4562）。
    * 作業完了か次の指示待ちで、**「実装を進めています」とは言えない**
@@ -161,7 +164,7 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
     return {
       kind: "merge",
       tone: "needs-user",
-      label: "マージの確認待ち",
+      label: "マージ待ち",
       nextAction: "自動マージされなかった理由とPRを確認してください",
       needsUser: true,
       openButtonLabel: "PRを確認",
@@ -262,6 +265,16 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
       openButtonLabel: null,
     };
   }
+  if (input.manualStepTurn) {
+    return {
+      kind: "manual",
+      tone: "needs-user",
+      label: "あなたの作業",
+      nextAction: "手順を確かめて操作し、AIに確認を依頼してください",
+      needsUser: true,
+      openButtonLabel: null,
+    };
+  }
   if (!input.notStarted) return null;
   return {
     kind: "not-started",
@@ -338,6 +351,7 @@ export function resolveIssueDetailAttention(params: {
   inputPending?: boolean;
   reserved: boolean;
   queueLabel?: string | null;
+  manualStepTurn?: boolean;
 }): IssueAttention | null {
   const planReviewCreating = params.planReviewCreating;
   if (planReviewCreating && params.stateLoaded === false) return null;
@@ -357,6 +371,7 @@ export function resolveIssueDetailAttention(params: {
     inputPending: params.inputPending ?? false,
     reserved: params.reserved,
     queueLabel: params.queueLabel ?? null,
+    manualStepTurn: params.manualStepTurn,
     running: params.session?.state === "ALIVE",
     sessionEnded: params.session !== null && params.session.state !== "ALIVE",
     notStarted:
@@ -420,6 +435,7 @@ export function resolveIssueDetailAttentionFromState(params: {
   planReviewCreating: boolean;
   stateLoaded?: boolean;
   reserved: boolean;
+  manualStepTurn?: boolean;
   /** 起動の進み具合を引く材料（`resolveIssueLaunchProgress`） */
   dispatch?: {
     jobs: readonly DispatchJobView[];
@@ -457,6 +473,7 @@ export function resolveIssueDetailAttentionFromState(params: {
     ),
     ...resolveSessionAttentionFlags(params.session),
     reserved: params.reserved,
+    manualStepTurn: params.manualStepTurn,
     queueLabel: launch?.label ?? null,
   });
 }

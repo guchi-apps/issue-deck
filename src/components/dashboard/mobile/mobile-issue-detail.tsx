@@ -55,6 +55,7 @@ import {
 import { areIssueMergeChecksRunning } from "@/lib/check-user-attention";
 import {
   isAttentionCoveredByCheckUserBadge,
+  resolveIssueLaunchProgress,
   resolveIssueDetailAttentionFromState,
 } from "@/lib/issue-attention-state";
 import { buildDashboardUrl } from "@/lib/share-card";
@@ -168,6 +169,7 @@ import type { ClaudeLocalModelSetting, CodexModelSetting, DefaultDispatchAgent }
 import { findPlanRequestForIssue } from "@/lib/dispatch/session-plan-request";
 import { findQuestionPremise } from "@/lib/dispatch/question-premise";
 import { findManualStepForQuestion } from "@/lib/manual-step-question";
+import { isUserManualStepTurn } from "@/lib/manual-step-turn";
 import { findQuestionRequestForIssue } from "@/lib/dispatch/session-question-request";
 import { resolveProgressStatus } from "@/lib/issue-progress";
 import {
@@ -579,6 +581,21 @@ export function MobileIssueDetail({
   const mergeChecksRunning = areIssueMergeChecksRunning(issue.labels, pullRequests);
   const stateLabels = mergeChecksRunning ? withoutCheckUserLabels(issue.labels) : issue.labels;
   const mergeApprovalPending = !mergeChecksRunning && isMergeApprovalPending(issue, comments);
+  // 手作業が「あなたの作業」か（#6734）。一覧の札・全画面の札と同じ判定
+  const manualStepTurn = isUserManualStepTurn({
+    issue,
+    blocked: (manualStepPrerequisites.summary?.blocking.length ?? 0) > 0,
+    sessionAlive,
+    launching:
+      resolveIssueLaunchProgress({
+        jobs: dispatch.jobs,
+        sessions: dispatch.sessions,
+        concurrency: dispatch.concurrency,
+        repositoryFullName: issue.repositoryFullName,
+        issueNumber: issue.number,
+        now: new Date(),
+      }) !== null,
+  });
   // 現在状態と次の操作（#4425）。一覧の行・PC詳細と同じ`resolveIssueAttention`の結果
   const attention = resolveIssueDetailAttentionFromState({
     issue,
@@ -591,6 +608,7 @@ export function MobileIssueDetail({
     planReviewCreating,
     stateLoaded: dispatch.isLoaded,
     reserved: nightlyRunMark !== null,
+    manualStepTurn,
     dispatch,
   });
   // 自動マージされなかった理由（#1631）。対応PR一覧とコメント欄のマージ待ちカードへ同じ値を渡す
@@ -877,6 +895,7 @@ export function MobileIssueDetail({
     mergePending: mergeApprovalPending,
     reason: checkUserReason(stateLabels),
     manualStep: canCompleteManualStep(issue),
+    manualStepTurn,
     leftover: resolveLeftoverViewReason(issue) !== null,
   });
   const checkContext = resolveCheckContext([
@@ -904,6 +923,9 @@ export function MobileIssueDetail({
       commandPending={commandApprovals.length > 0}
       questionAnswered={questionRequest?.status === "ANSWERED"}
       onShowQuestion={() => focusCheckUserTarget("question")}
+      // スマホのIssue詳細では小さな枠にして、全画面で進める（#6734）
+      onOpenCheckFlow={checkFlow ? undefined : onOpenCheckFlow}
+      userTurn={manualStepTurn}
       compact
     />
   );
@@ -1026,24 +1048,29 @@ export function MobileIssueDetail({
             dispatch={dispatch}
           />
           {commandApprovals.length > 0 && (
-            <CommandApprovalPanel
-              key={commandApprovals[0].id}
-              approval={commandApprovals[0]}
-              waitingCount={commandApprovals.length}
-              dispatch={dispatch}
-              onCheckUserResolved={handleCheckUserResolved}
-            />
+            // 手作業の「コマンドを確認」「確認を依頼」の移動先（#6734）
+            <div {...checkUserTargetProps("question")}>
+              <CommandApprovalPanel
+                key={commandApprovals[0].id}
+                approval={commandApprovals[0]}
+                waitingCount={commandApprovals.length}
+                dispatch={dispatch}
+                onCheckUserResolved={handleCheckUserResolved}
+              />
+            </div>
           )}
           {questionRequest && (
-            <QuestionAnswerPanel
-              key={questionRequest.id}
-              request={questionRequest}
-              session={issueSession}
-              dispatch={dispatch}
-              premise={questionPremise}
-              manualStep={questionManualStep}
-              onCheckUserResolved={handleCheckUserResolved}
-            />
+            <div {...checkUserTargetProps("question")}>
+              <QuestionAnswerPanel
+                key={questionRequest.id}
+                request={questionRequest}
+                session={issueSession}
+                dispatch={dispatch}
+                premise={questionPremise}
+                manualStep={questionManualStep}
+                onCheckUserResolved={handleCheckUserResolved}
+              />
+            </div>
           )}
           {planRequest && (
             <PlanApprovalPanel
@@ -1324,7 +1351,8 @@ export function MobileIssueDetail({
                 <ParentRunChildBadge mark={issue.parentRunChild} showReason />
               </div>
             )}
-            {attention && !attentionCovered && (
+            {/* 手作業の小さな枠が同じことを言うときは帯を出さない */}
+            {attention && !attentionCovered && !(attention.kind === "manual" && onOpenCheckFlow) && (
               <IssueAttentionLine
                 attention={attention}
                 className="rounded-lg border bg-card px-3 py-2 text-sm"
@@ -1367,7 +1395,8 @@ export function MobileIssueDetail({
 
             {/* 手作業Issueの状態と、あなたの作業・主操作（#1280・#4426）。**状態カードの直後・質問パネルの
                 直前**に置く——いま必要な行動を最初に見せ、確認の依頼はすぐ下の質問パネルで答える */}
-            {manualStepPanel}
+            {/* 確認待ちの小さな枠が出ているときは、同じ入口を重ねない（#6734） */}
+            {!summarize && manualStepPanel}
 
             {/* 予約実行に積まれている注釈（#2866）。**開始ボタンのすぐ上に置く**——
                 スマホでは全幅のボタンが視線の終点になるので、そこへ届く前に読ませる */}
@@ -1442,7 +1471,10 @@ export function MobileIssueDetail({
                 className="flex flex-col gap-2 rounded-lg border border-amber-500/50 p-3"
               >
                 <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">
-                  {CHECK_FLOW_KIND_LABEL[checkKind]}を待っています
+                  {/* 「マージ待ちを待っています」にしない（#6734） */}
+                  {checkKind === "merge"
+                    ? CHECK_FLOW_KIND_LABEL.merge
+                    : `${CHECK_FLOW_KIND_LABEL[checkKind]}を待っています`}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {checkContext?.why ?? CHECK_FLOW_KIND_EFFECT[checkKind]}

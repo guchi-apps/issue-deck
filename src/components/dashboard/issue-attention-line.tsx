@@ -13,6 +13,7 @@ import {
   GitMerge,
   ScrollText,
   ShieldAlert,
+  User,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -45,6 +46,7 @@ export const ATTENTION_ICONS: Record<IssueAttentionKind, typeof Lock> = {
   reserved: CalendarClock,
   running: Loader2,
   queued: Hourglass,
+  manual: User,
   "not-started": CircleDashed,
 };
 

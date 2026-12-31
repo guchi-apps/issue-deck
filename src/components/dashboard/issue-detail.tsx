@@ -50,6 +50,7 @@ import { areIssueMergeChecksRunning } from "@/lib/check-user-attention";
 import {
   isAttentionCoveredByCheckUserBadge,
   resolveIssueDetailAttentionFromState,
+  resolveIssueLaunchProgress,
 } from "@/lib/issue-attention-state";
 import { IssueAttentionLine } from "@/components/dashboard/issue-attention-line";
 import { IssueStatusCard } from "@/components/dashboard/issue-status-card";
@@ -132,6 +133,7 @@ import { useIssueSubIssues } from "@/hooks/use-issue-sub-issues";
 import { useIssueTaskList } from "@/hooks/use-issue-task-list";
 import { resolveWorkStatus } from "@/lib/issue-work-summary";
 import { useManualStepPrerequisites } from "@/hooks/use-manual-step-prerequisites";
+import { isUserManualStepTurn } from "@/lib/manual-step-turn";
 import { useIssueWorkflowRun } from "@/hooks/use-issue-workflow-run";
 import { useIssuePullRequests } from "@/hooks/use-issue-pull-requests";
 import { usePullRequestLinks } from "@/hooks/use-pull-request-link";
@@ -855,6 +857,21 @@ export function IssueDetail({
   // 予約実行に積まれているか（#2866）。**判定は一覧のチップと同じ引き当て表**で、
   // 一覧では今夜と出ているのに詳細では何も出ない、という食い違いが起きないようにする
   const nightlyRunMark = findScheduledRunQueuedMark(nightlyRunQueued, issue.id);
+  // 手作業が「あなたの作業」か（#6734）。一覧・スマホ詳細と同じ判定
+  const manualStepTurn = isUserManualStepTurn({
+    issue,
+    blocked: (manualStepPrerequisites.summary?.blocking.length ?? 0) > 0,
+    sessionAlive: issueSession?.state === "ALIVE",
+    launching:
+      resolveIssueLaunchProgress({
+        jobs: dispatch.jobs,
+        sessions: dispatch.sessions,
+        concurrency: dispatch.concurrency,
+        repositoryFullName: issue.repositoryFullName,
+        issueNumber: issue.number,
+        now: new Date(),
+      }) !== null,
+  });
   // 現在状態と次の操作（#4425）。一覧の行・スマホ詳細と同じ`resolveIssueAttention`の結果
   const attention = resolveIssueDetailAttentionFromState({
     issue,
@@ -867,6 +884,7 @@ export function IssueDetail({
     planReviewCreating: planReviewJobCreating,
     stateLoaded: dispatch.isLoaded,
     reserved: nightlyRunMark !== null,
+    manualStepTurn,
     dispatch,
   });
   // 「起動コマンドをコピー」は、対象リポジトリがローカル起動プロトコルに適合しているときだけ
