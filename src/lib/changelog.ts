@@ -42,6 +42,13 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.172.1",
+    date: "2026-12-31",
+    changes: [
+      "公開時の自動修正が改善されました。指摘内容が変わっている間は自動で修正を続け、取り込む前にテストと型チェックを流して直し忘れを防ぎます。",
+    ],
+  },
+  {
     version: "8.172.0",
     date: "2026-12-31",
     changes: [
