@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { buildSnoozeMap } from "@/lib/snooze";
 import { computeYourTurn } from "@/lib/your-turn";
 import type { PullRequestSummary } from "@/types/pull-request";
 
@@ -65,6 +66,23 @@ describe("computeYourTurn（#6679）", () => {
       "issue:c",
       "issue:d",
     ]);
+  });
+
+  it("保留中のリリースPRは公開にも数えない。デプロイ失敗は残す（#6765）", () => {
+    const snoozes = buildSnoozeMap([
+      { kind: "pull-request", repositoryFullName: "owner/app", number: 20, until: null },
+      { kind: "pull-request", repositoryFullName: "owner/web", number: 30, until: null },
+    ]);
+    const result = compute({
+      snoozes,
+      releaseNeeds: [
+        { repositoryFullName: "owner/app", pullRequestNumber: 20 },
+        { repositoryFullName: "owner/web", pullRequestNumber: 30, deployFailed: true },
+      ],
+    });
+
+    expect(result.publishRepositories).toEqual(["owner/web"]);
+    expect(result.flowKeys).toEqual([]);
   });
 
   it("自動で進むPRは数えない", () => {

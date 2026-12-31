@@ -33,6 +33,7 @@ import {
 export type IssueAttentionKind =
   | "permission"
   | "input"
+  | "command"
   | "question"
   | "plan"
   | "merge"
@@ -54,6 +55,8 @@ export type IssueAttentionInput = {
   /** 外部（Claude Codeアプリ・端末）でしか解消できない権限待ち */
   permissionPending: boolean;
   questionPending: boolean;
+  /** コマンドの実行許可を待っている（#6754）。質問とは別の状態として言う */
+  commandPending?: boolean;
   planPending: boolean;
   mergePending: boolean;
   planReviewState: PlanReviewListState | null;
@@ -85,6 +88,8 @@ export type IssueAttentionInput = {
   running: boolean;
   /** まだ着手していない（openで、進捗がReady・未設定のとき）。他の待ちが無ければ「未着手」を返す */
   notStarted: boolean;
+  /** 終了したセッションが残っている（「作業を再開」が出る）。未着手の案内を再開向けに変える */
+  sessionEnded?: boolean;
 };
 
 export type IssueAttention = {
@@ -120,6 +125,16 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
       nextAction: "実行に失敗しています。詳細で原因を確認してください",
       needsUser: true,
       openButtonLabel: "詳細を確認",
+    };
+  }
+  if (input.commandPending) {
+    return {
+      kind: "command",
+      tone: "needs-user",
+      label: "実行の許可待ち",
+      nextAction: "実行するコマンドを確認して、許可か却下を返してください",
+      needsUser: true,
+      openButtonLabel: "コマンドを確認",
     };
   }
   if (input.questionPending) {
@@ -252,7 +267,9 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
     kind: "not-started",
     tone: "idle",
     label: "未着手",
-    nextAction: "実装を開始するか、計画を立案できます",
+    nextAction: input.sessionEnded
+      ? "前回の続きから作業を再開できます"
+      : "実装を開始するか、計画を立案できます",
     needsUser: false,
     openButtonLabel: null,
   };
@@ -276,6 +293,7 @@ export function isAttentionCoveredByCheckUserBadge(params: {
   switch (attention.kind) {
     case "plan":
       return badgeReason === "plan";
+    case "command":
     case "question":
       return badgeReason === "input";
     case "merge":
@@ -300,6 +318,7 @@ export function resolveIssueDetailAttention(params: {
   permissionPending: boolean;
   planDecisionPending: boolean;
   questionAnswerPending: boolean;
+  commandApprovalPending?: boolean;
   mergeApprovalPending: boolean;
   /** 計画レビューを作成中か（`isPlanReviewAttentionHeld`の結果。一覧の`creating`と同じ集合） */
   planReviewCreating: boolean;
@@ -325,6 +344,7 @@ export function resolveIssueDetailAttention(params: {
   const attention = resolveIssueAttention({
     permissionPending: params.permissionPending,
     questionPending: params.questionAnswerPending,
+    commandPending: params.commandApprovalPending ?? false,
     planPending: params.planDecisionPending && !planReviewCreating,
     mergePending: params.mergeApprovalPending,
     planReviewState: planReviewCreating ? "creating" : null,
@@ -338,6 +358,7 @@ export function resolveIssueDetailAttention(params: {
     reserved: params.reserved,
     queueLabel: params.queueLabel ?? null,
     running: params.session?.state === "ALIVE",
+    sessionEnded: params.session !== null && params.session.state !== "ALIVE",
     notStarted:
       params.issue.state === "open" &&
       (params.issue.projectStatus === null || params.issue.projectStatus === "Ready"),
@@ -394,6 +415,7 @@ export function resolveIssueDetailAttentionFromState(params: {
   dependencyWaits: Parameters<typeof findActiveDependencyWaitLabel>[0] | undefined;
   planDecisionPending: boolean;
   questionAnswerPending: boolean;
+  commandApprovalPending?: boolean;
   mergeApprovalPending: boolean;
   planReviewCreating: boolean;
   stateLoaded?: boolean;
@@ -420,6 +442,7 @@ export function resolveIssueDetailAttentionFromState(params: {
     permissionPending: params.session ? describeSessionPermission(params.session) !== null : false,
     planDecisionPending: params.planDecisionPending,
     questionAnswerPending: params.questionAnswerPending,
+    commandApprovalPending: params.commandApprovalPending,
     mergeApprovalPending: params.mergeApprovalPending,
     planReviewCreating: params.planReviewCreating,
     dependencyWaitLabel: findActiveDependencyWaitLabel(

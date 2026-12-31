@@ -76,7 +76,7 @@ export type CodexDecisionNotifyResult =
  * 判断が決まったことをCodexのセッションへ知らせる。
  *
  * **失敗させない。** 判断は既にDBとIssueコメントへ入っていて、ここは「新しいターンを起こす」だけ。
- * 届かなかった場合は端末から続けられるし、セッションが終わっていれば既存の「セッションを復旧」で
+ * 届かなかった場合は端末から続けられるし、セッションが終わっていれば既存の「作業を再開」で
  * 呼び戻せる。呼び出し元はこの戻り値を記録に使うだけで、HTTPの結果は変えない。
  */
 export async function notifyCodexSessionDecision(params: {
@@ -99,7 +99,7 @@ export async function notifyCodexSessionDecision(params: {
     return {
       ok: false,
       reason: "not_alive",
-      message: "Codexのセッションが動いていません。「セッションを復旧」から呼び戻してください。",
+      message: "Codexのセッションが動いていません。「作業を再開」から呼び戻してください。",
     };
   }
 

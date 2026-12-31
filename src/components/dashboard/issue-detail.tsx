@@ -32,6 +32,7 @@ import { pickFallbackComment, resolveCheckContext } from "@/lib/check-flow/conte
 import { CloseIssueDialog } from "@/components/dashboard/close-issue-dialog";
 import { DeleteIssueDialog } from "@/components/dashboard/delete-issue-dialog";
 import { CommandApprovalPanel } from "@/components/dashboard/command-approval-panel";
+import { CommandPlanBands } from "@/components/dashboard/command-plan-band";
 import { findCommandApprovalsForIssue } from "@/lib/dispatch/command-approval";
 import { IssueArtifactPanel } from "@/components/dashboard/issue-artifact-panel";
 import {
@@ -860,7 +861,8 @@ export function IssueDetail({
     session: issueSession,
     dependencyWaits: dispatch.dependencyWaits,
     planDecisionPending,
-    questionAnswerPending: answerPending,
+    questionAnswerPending,
+    commandApprovalPending: commandApprovals.length > 0,
     mergeApprovalPending,
     planReviewCreating: planReviewJobCreating,
     stateLoaded: dispatch.isLoaded,
@@ -1197,7 +1199,7 @@ export function IssueDetail({
                   停滞していなければ`SessionStallPanel`自身が何も描かない */}
               <SessionStallPanel session={issueSession} dispatch={dispatch} />
 
-              {/* PRのレビュー指摘をこのIssueのセッションで直す（#5493）。「セッションを復旧」は指摘を
+              {/* PRのレビュー指摘をこのIssueのセッションで直す（#5493）。「作業を再開」は指摘を
                   渡さない再開なので、指摘が残っているPRがあるときだけ、指摘と結びついた入口を別に出す */}
               <IssueReviewFixBand
                 repositoryFullName={issue.repositoryFullName}
@@ -1241,7 +1243,8 @@ export function IssueDetail({
                   repositoryFullName={issue.repositoryFullName}
                   sessionIssue={issue}
                   dispatch={dispatch}
-                  questionPending={answerPending}
+                  questionPending={questionAnswerPending}
+                  commandPending={commandApprovals.length > 0}
                   questionAnswered={questionRequest?.status === "ANSWERED"}
                   onShowQuestion={() => focusCheckUserTarget("question")}
                 />
@@ -1282,6 +1285,11 @@ export function IssueDetail({
               />
 
               {/* 手作業セッションのコマンドの承認（#6678）。並んだ依頼は古い順に1件ずつ出す */}
+              <CommandPlanBands
+                repositoryFullName={issue.repositoryFullName}
+                issueNumber={issue.number}
+                dispatch={dispatch}
+              />
               {commandApprovals.length > 0 && (
                 <div {...checkUserTargetProps("question")}>
                   <CommandApprovalPanel

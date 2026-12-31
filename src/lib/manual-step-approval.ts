@@ -180,7 +180,7 @@ function approval(
 
 /** 判定の足場。VPSの中のコマンドは、読んでよい場所も使ってよいコマンドも手元と違う */
 type Scope = {
-  kind: "local" | "vps";
+  kind: "local" | "vps" | "host";
   home: string;
   /** ありうる作業ディレクトリ。`cd`の成否で変わるので**すべて**で成り立つときだけ通す */
   cwds: string[];
@@ -212,7 +212,10 @@ function classifyCommand(command: string, context: ManualStepToolContext): Manua
         "承認が要る操作で一時ファイルを使っています。中身が承認画面に出ないため受け付けません。実行・送信する内容を、ヒアドキュメントなどでコマンドに直接書いてください。",
     };
   }
-  return approval(command, commandTarget(command), [...impactOf(command), verdict.reason]);
+  const impact = impactOf(command);
+  // 影響の表に当たらないことは、安全の根拠にならない（`crontab -r`・`chmod -R`なども当たらない）
+  if (impact.length === 0) impact.push("影響を確かめられない操作です");
+  return approval(command, commandTarget(command), [...impact, verdict.reason]);
 }
 
 /** このホストの`~/.ssh/config`で使っている、VPSの別名 */
@@ -469,7 +472,7 @@ const RULES: Record<string, Rule> = {
   grep: checkGrep,
   rg: checkRipgrep,
 
-  mkdir: temporaryWriter({ bundle: "p" }),
+  mkdir: checkMkdir,
   touch: temporaryWriter({}),
   rm: temporaryWriter({ bundle: "f" }),
 
@@ -487,6 +490,7 @@ const RULES: Record<string, Rule> = {
   docker: (args, scope) =>
     args[0] === "ps" ? plain({ bundle: "aq" }, () => false)(args.slice(1), scope) : BAD_OPTION,
   systemctl: checkSystemctl,
+  journalctl: checkJournalctl,
   pm2: (args, scope) =>
     // `jlist`・`show`・`env`・`logs`は環境変数やログの中身を出す
     scope.kind === "vps" && args.length === 1 && ["list", "ls", "status"].includes(args[0])
@@ -566,6 +570,21 @@ function temporaryWriter(spec: OptionSpec): Rule {
   };
 }
 
+/** フォルダを作るだけ。一時ディレクトリと、秘密値を持ちうる名前を除いた`~/apps`の下（#6760） */
+function checkMkdir(args: string[], scope: Scope): Verdict {
+  const operands = readOperands(args, { bundle: "p" }, scope);
+  if (!operands || operands.length === 0) return BAD_OPTION;
+  const apps = path.posix.join(scope.home, "apps");
+  const allowed = (operand: string) =>
+    isTemporaryPath(operand, scope) ||
+    (scope.kind !== "vps" &&
+      resolveAll(operand, scope).every(
+        (resolved) => isInside(resolved, apps) && !isSensitivePath(path.posix.relative(apps, resolved)),
+      ));
+  const outside = operands.find((operand) => !allowed(operand));
+  return outside === undefined ? OK : no(`決まった場所の外（${outside}）にフォルダを作ります`);
+}
+
 function checkPs(args: string[]): Verdict {
   // `e`・`aux`・`args`は、環境変数やコマンドの引数（秘密値を含みうる）を出す
   const columns = /^(pid|ppid|user|comm|etime|stat|lstart|rss|pcpu|pmem)=?(,(pid|ppid|user|comm|etime|stat|lstart|rss|pcpu|pmem)=?)*$/;
@@ -577,16 +596,44 @@ function checkPs(args: string[]): Verdict {
   return OK;
 }
 
+/** `systemctl show`で出してよい項目。`Environment`・`ExecStart`などは秘密値を含みうる */
+const UNIT_PROPERTIES =
+  /^(NRestarts|ActiveState|SubState|LoadState|UnitFileState|Result|MainPID|ExecMainStatus|ExecMainCode|ActiveEnterTimestamp|InactiveEnterTimestamp|ExecMainStartTimestamp|ExecMainExitTimestamp)(,(NRestarts|ActiveState|SubState|LoadState|UnitFileState|Result|MainPID|ExecMainStatus|ExecMainCode|ActiveEnterTimestamp|InactiveEnterTimestamp|ExecMainStartTimestamp|ExecMainExitTimestamp))*$/;
+
 function checkSystemctl(args: string[], scope: Scope): Verdict {
   const operands = readOperands(
     args,
-    { flags: ["--user", "--no-pager", "--all", "--failed", "--quiet", "-q"] },
+    {
+      flags: ["--user", "--no-pager", "--all", "--failed", "--quiet", "-q", "-l", "--full", "--value"],
+      values: { "-n": NUMBER, "--lines": NUMBER, "-p": UNIT_PROPERTIES, "--property": UNIT_PROPERTIES },
+    },
     scope,
   );
-  // `show`・`cat`・`status`は、環境変数やログの中身を出す
-  return operands && ["is-active", "is-enabled", "is-failed", "list-timers", "list-units"].includes(operands[0])
+  if (!operands) return BAD_OPTION;
+  // `show`は項目を絞らないと環境変数まで、`cat`は設定の全文を出す
+  if (operands[0] === "show") {
+    return args.some((arg) => arg === "-p" || arg === "--property" || arg.startsWith("--property=")) ? OK : BAD_OPTION;
+  }
+  return ["is-active", "is-enabled", "is-failed", "list-timers", "list-units", "status"].includes(operands[0])
     ? OK
     : BAD_OPTION;
+}
+
+/** 名指ししたサービスのログの表示だけ（#6760）。`--vacuum-*`・`--rotate`などはログを消す */
+function checkJournalctl(args: string[], scope: Scope): Verdict {
+  const operands = readOperands(
+    args,
+    {
+      flags: ["--user", "--no-pager", "--quiet", "-q", "--reverse", "-r", "-b"],
+      values: {
+        "-u": WORD, "--unit": WORD, "--user-unit": WORD, "-n": NUMBER, "--lines": NUMBER,
+        "--since": ANY, "--until": ANY, "-S": ANY, "-U": ANY, "-p": WORD, "--priority": WORD, "-o": WORD, "--output": WORD,
+      },
+    },
+    scope,
+  );
+  const named = args.some((arg) => /^(-u|--unit|--user-unit)(=|$)/.test(arg));
+  return operands?.length === 0 && named ? OK : BAD_OPTION;
 }
 
 /** 本体チェックアウトでの、引数なしのlint・test・buildだけ（#6678） */
@@ -824,27 +871,39 @@ function sshHostIndex(words: ShellWord[]): number | null {
   return i;
 }
 
-/** 登録済みのVPSへの接続だけ。中身も同じ基準で判定する */
+/**
+ * 常時起動しているローカルのホスト（#6760）。ユーザー名や接続の指定を足したものは別の接続として扱う。
+ * ホームの場所はOSで変わる。
+ */
+const LOCAL_HOSTS: Readonly<Record<string, string>> = { subpc: "/home", macmini: "/Users" };
+
+/** 登録済みのVPSと、ローカルのホストへの接続だけ。中身も同じ基準で判定する */
 function checkSsh(words: ShellWord[], scope: Scope): Verdict {
   if (scope.kind !== "local") return no("接続先からさらに別のホストへ接続します");
   const i = sshHostIndex(words);
   if (i === null) return no("SSHで別のホストを操作します");
   const host = words[i];
   const { vpsTarget } = scope.context;
-  if (!host || !vpsTarget || !(host.vpsTarget || host.value === vpsTarget)) return no("SSHで別のホストを操作します");
+  const homeRoot =
+    host && !host.dynamic && Object.hasOwn(LOCAL_HOSTS, host.value) ? LOCAL_HOSTS[host.value] : undefined;
+  const isVps = Boolean(host && vpsTarget && (host.vpsTarget || host.value === vpsTarget));
+  if (!isVps && homeRoot === undefined) return no("SSHで別のホストを操作します");
+  const place = isVps ? "VPS" : host.value;
   const remote = words.slice(i + 1);
   if (remote.length === 0 || remote[0].value.startsWith("-") || remote.some((word) => word.dynamic || word.vpsTarget)) {
-    return no("VPSで実行する内容が読み取れません");
+    return no(`${place}で実行する内容が読み取れません`);
   }
   // 接続先のシェルは、引数を空白でつないだ1本の文字列を読み直す
-  const home = `/home/${vpsTarget.includes("@") ? vpsTarget.split("@")[0] : "remote"}`;
+  const home = isVps
+    ? `/home/${vpsTarget?.includes("@") ? vpsTarget.split("@")[0] : "remote"}`
+    : `${homeRoot}/${path.posix.basename(scope.home)}`;
   const verdict = checkScript(remote.map((word) => word.value).join(" "), {
-    kind: "vps",
+    kind: isVps ? "vps" : "host",
     home,
     cwds: [home],
     context: scope.context,
   });
-  return verdict.ok ? OK : no(`VPSで実行します。${verdict.reason}`);
+  return verdict.ok ? OK : no(`${place}で実行します。${verdict.reason}`);
 }
 
 // ── 場所 ───────────────────────────────────────────────────────
@@ -876,8 +935,9 @@ function isReadablePath(target: string, scope: Scope): boolean {
         isInside(resolved, root),
       ) && !isSensitivePath(resolved);
     }
-    if (tmpDir !== null && isInside(resolved, tmpDir)) return true;
-    if (sessionDir !== null && isInside(resolved, sessionDir)) {
+    // 一時ディレクトリ・本体チェックアウトの場所は、このホストの中でだけ意味を持つ
+    if (scope.kind === "local" && tmpDir !== null && isInside(resolved, tmpDir)) return true;
+    if (scope.kind === "local" && sessionDir !== null && isInside(resolved, sessionDir)) {
       return !isSensitivePath(path.posix.relative(sessionDir, resolved));
     }
     const apps = path.posix.join(scope.home, "apps");

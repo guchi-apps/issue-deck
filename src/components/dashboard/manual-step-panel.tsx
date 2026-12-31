@@ -106,6 +106,7 @@ export function ManualStepPanel({
   sessionIssue,
   dispatch,
   questionPending = false,
+  commandPending = false,
   questionAnswered = false,
   onShowQuestion,
   className,
@@ -139,6 +140,8 @@ export function ManualStepPanel({
   dispatch?: DispatchStateHandle;
   /** このIssueへの質問が回答待ち（#4426）。主操作を質問パネルへの移動にする */
   questionPending?: boolean;
+  /** コマンドの実行許可を待っている（#6754）。質問とは別の文言で出す */
+  commandPending?: boolean;
   /** 質問に答えた直後（結果表示の行が残っている間）。「AIが確認中」の判定に使う */
   questionAnswered?: boolean;
   /** 質問パネルへ移動する。渡さなければ移動ボタンは出さず、案内文だけにする */
@@ -218,18 +221,23 @@ export function ManualStepPanel({
     isOpen: sessionIssue.state !== "closed",
     sessionAlive,
     jobActive,
-    questionPending,
+    questionPending: questionPending || commandPending,
     questionAnswered,
     sessionWaitingInput,
   });
-  const primary = resolveManualStepPrimaryAction(phase, questionPending, sessionWaitingInput);
+  const primary = resolveManualStepPrimaryAction(
+    phase,
+    questionPending,
+    sessionWaitingInput,
+    commandPending,
+  );
   const guide = parseManualStepGuide(sessionIssue.body);
   const verificationCount = extractVerificationCommands(sessionIssue.body, guide).length;
   const status = resolveWorkStatus({
     phase,
     blockingCount: prerequisiteSummary?.blocking.length ?? 0,
     sessionRunning: sessionAlive || jobActive,
-    questionPending,
+    questionPending: questionPending || commandPending,
     isOpen: sessionIssue.state !== "closed",
   });
   const userActions =
@@ -248,6 +256,7 @@ export function ManualStepPanel({
             hasInvestigation={reports.investigation !== null}
             jobActive={jobActive && !sessionAlive}
             questionPending={questionPending}
+            commandPending={commandPending}
             sessionWaitingInput={sessionWaitingInput}
             waitingTarget={waitingPermission ? `${waitingPermission.toolLabel}${waitingPermission.target ? `: ${waitingPermission.target}` : ""}` : null}
             blockingMessage={blocking?.message ?? null}
@@ -336,6 +345,7 @@ function ManualStepPhaseCard({
   hasInvestigation,
   jobActive,
   questionPending,
+  commandPending,
   sessionWaitingInput,
   waitingTarget,
   blockingMessage,
@@ -349,6 +359,7 @@ function ManualStepPhaseCard({
   /** 起動ジョブが未処理で、セッションはまだ立っていない */
   jobActive: boolean;
   questionPending: boolean;
+  commandPending: boolean;
   /** セッションが入力待ち（アプリ回答の質問が無くても「あなたの番」） */
   sessionWaitingInput: boolean;
   /** 許可を待っているツールと対象。分からなければ`null` */
@@ -374,6 +385,7 @@ function ManualStepPhaseCard({
     hasInvestigation,
     jobActive,
     questionPending,
+    commandPending,
     sessionWaitingInput,
     waitingTarget,
     blockingMessage,
@@ -411,6 +423,7 @@ function describePhase({
   hasInvestigation,
   jobActive,
   questionPending,
+  commandPending,
   sessionWaitingInput,
   waitingTarget,
   blockingMessage,
@@ -421,6 +434,7 @@ function describePhase({
   hasInvestigation: boolean;
   jobActive: boolean;
   questionPending: boolean;
+  commandPending: boolean;
   sessionWaitingInput: boolean;
   waitingTarget: string | null;
   blockingMessage: string | null;
@@ -447,6 +461,12 @@ function describePhase({
         "ローカル（DeskMini・Mac mini）のセッションが進めています。あなたの操作が必要になると、質問としてこの下に出ます。",
       ];
     case "user_action":
+      if (commandPending) {
+        return [
+          "コマンドの実行許可が必要です",
+          "AIがコマンドを実行する前に許可を待っています。下の承認欄で内容を確かめて、許可か却下を選んでください。",
+        ];
+      }
       if (sessionWaitingInput && !questionPending) {
         return [
           "AIがあなたの確認を待っています",
@@ -582,6 +602,14 @@ function ManualStepPrimary({
   if (primary === "none") return null;
   if (primary === "start") {
     return dispatch ? <ManualStepSessionPanel issue={sessionIssue} dispatch={dispatch} /> : null;
+  }
+  if (primary === "approve_command") {
+    return onShowQuestion ? (
+      <Button className="min-h-11 self-start" onClick={onShowQuestion}>
+        <Check />
+        コマンドを確認
+      </Button>
+    ) : null;
   }
   if (primary === "answer_question") {
     return (

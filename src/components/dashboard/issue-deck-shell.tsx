@@ -800,10 +800,18 @@ export function IssueDeckShell({
     setAllIssues((prev) => prev.filter((item) => item.id !== issue.id));
   }
 
+  const checkFlow = useCheckFlow();
+  // 全画面の確認待ちはスマホ幅だけで描く。下の画面より手前に出ているので優先する（#6759）
+  const checkFlowItem =
+    isMobileViewport && checkFlow.value ? parseCheckFlowKey(checkFlow.value) : null;
+
   // PC・スマホどちらで開いていても、現在表示中のIssueを検知して既読化する
   // （URLの`missue`クエリを直接開いた場合＝リロード・共有リンクもmobileScreen経由でカバーされる）
   const displayedIssueId =
-    selectedIssue?.id ?? (mobileScreen.kind === "issue-detail" ? mobileScreen.issue.id : null);
+    checkFlowItem?.kind === "issue"
+      ? checkFlowItem.id
+      : (selectedIssue?.id ??
+        (mobileScreen.kind === "issue-detail" ? mobileScreen.issue.id : null));
 
   // 開いたIssueと編集中のIssueの本文を取る（#3390）。本文を持っているIssueでは何もしない
   const requestIssueBody = issueBodies.request;
@@ -1552,6 +1560,11 @@ export function IssueDeckShell({
   // 「あなたの番」（#6679）。ホーム・左メニュー・全画面の順送り・スマホのホームタブが同じ結果を読む。
   // どのビューもリポジトリ横断で数え、TopBarの絞り込みには従わせない
   const [releaseNeeds, setReleaseNeeds] = useState<ReleaseNeed[] | null>(null);
+  const [isReleaseNeedsFailed, setReleaseNeedsFailed] = useState(false);
+  const handleReleaseNeedsChange = useCallback((needs: ReleaseNeed[] | null, failed: boolean) => {
+    setReleaseNeeds(needs);
+    setReleaseNeedsFailed(failed);
+  }, []);
   const yourTurn = useMemo(() => {
     const select = (view: NavViewId) =>
       selectNavViewIssues(view, issues, UNFILTERED_ISSUE_FILTERS, currentUserLogin, issues, snoozedIssueIds);
@@ -1593,8 +1606,8 @@ export function IssueDeckShell({
       prFailed,
     );
     const publishCount = resolveNavCount(
-      releaseNeeds === null ? null : yourTurn.publishRepositories.length,
-      false,
+      releaseNeeds === null || isReleaseNeedsFailed ? null : yourTurn.publishRepositories.length,
+      isReleaseNeedsFailed,
     );
     return {
       total:
@@ -1607,10 +1620,21 @@ export function IssueDeckShell({
         leftover: yourTurn.leftoverIssueIds.length,
       },
     };
-  }, [yourTurn, releaseNeeds, openPullRequests.fetchedAt, openPullRequests.error]);
+  }, [yourTurn, releaseNeeds, isReleaseNeedsFailed, openPullRequests.fetchedAt, openPullRequests.error]);
+
+  // スマホの「マージ待ち」には、「あなたの番」で数えたPRを必ず並べる（#6765）。通常の一覧は
+  // 本番リリース系のPRを除くが、PCと違って上部の枠が無いため、ここで足さないと開けない
+  const mobileExtraMergePullRequests = useMemo(() => {
+    const listed = new Set(
+      filterPullRequestsByView(crossRepositoryPullRequests, "completed").map((pullRequest) => pullRequest.id),
+    );
+    return crossRepositoryPullRequests.filter(
+      (pullRequest) =>
+        yourTurn.mergePullRequestIds.includes(pullRequest.id) && !listed.has(pullRequest.id),
+    );
+  }, [crossRepositoryPullRequests, yourTurn]);
 
   // 全画面の順送り（#6677）。対象は「あなたの番」と同じ
-  const checkFlow = useCheckFlow();
   const checkFlowKeys = yourTurn.flowKeys;
   const checkFlowReady =
     dispatch.isLoaded &&
@@ -2281,7 +2305,7 @@ export function IssueDeckShell({
         onRefreshPullRequests={openPullRequests.refreshInBackground}
         isRefreshingPullRequests={openPullRequests.isRefreshing}
         releaseHistoryUncheckedCountOverride={releaseHistoryUncheckedCountOverride}
-        onReleaseNeedsChange={setReleaseNeeds}
+        onReleaseNeedsChange={handleReleaseNeedsChange}
       >
       <div className="flex h-full flex-col">
         <TopBar
@@ -2524,11 +2548,21 @@ export function IssueDeckShell({
                 ) : (
                   <MobilePullRequestsScreen
                     view={effectivePullRequestView}
-                    navCounts={mobilePullRequestNavCounts}
+                    navCounts={{
+                      ...mobilePullRequestNavCounts,
+                      completed:
+                        typeof mobilePullRequestNavCounts.completed === "number"
+                          ? mobilePullRequestNavCounts.completed + mobileExtraMergePullRequests.length
+                          : mobilePullRequestNavCounts.completed,
+                    }}
                     mergePendingAttention={mobileMergePendingAttention}
                     origin={mobileScreen.origin}
                     onChangeView={selectMobilePullRequestView}
-                    pullRequests={mobileFilteredPullRequests}
+                    pullRequests={
+                      effectivePullRequestView === "completed"
+                        ? [...mobileExtraMergePullRequests, ...mobileFilteredPullRequests]
+                        : mobileFilteredPullRequests
+                    }
                     failedRepositories={openPullRequests.failedRepositories}
                     fetchedAt={openPullRequests.fetchedAt}
                     isLoading={openPullRequests.isLoading}
@@ -2541,10 +2575,12 @@ export function IssueDeckShell({
                     onRefresh={openPullRequests.refreshFromPull}
                     onBack={goBack}
                     onSelectPullRequest={(pullRequest) => {
-                      selectPullRequest(pullRequest.id);
-                      // ユーザーのマージを待っているPRは全画面の確認待ちで開く（#6677）
+                      // ユーザーのマージを待っているPRは全画面の確認待ちで開く（#6677）。詳細へは
+                      // 移らず重ねるだけにして、「閉じる」で一覧へ戻す（#6759）
                       if (yourTurn.mergePullRequestIds.includes(pullRequest.id)) {
                         checkFlow.open(checkFlowKey("pr", pullRequest.id));
+                      } else {
+                        selectPullRequest(pullRequest.id);
                       }
                     }}
                     onMerged={handlePullRequestMerged}
@@ -2586,10 +2622,12 @@ export function IssueDeckShell({
                   onChangeView={(view) => updateListFilters({ view })}
                   onChangeFilters={(filters) => updateListFilters(filters)}
                   onSelectIssue={(issue: Issue) => {
-                    selectIssue(issue);
-                    // 確認待ちの一覧からは全画面で直接開く（#6677）
+                    // 確認待ちの一覧からは全画面で直接開く（#6677）。詳細へは移らず重ねるだけに
+                    // して、「閉じる」で一覧へ戻す（#6759）
                     if (mobileScreen.view === "check-user") {
                       checkFlow.open(checkFlowKey("issue", issue.id));
+                    } else {
+                      selectIssue(issue);
                     }
                   }}
                   onStartCheckFlow={() => checkFlow.open(CHECK_FLOW_START)}
@@ -2772,7 +2810,8 @@ export function IssueDeckShell({
               </Dialog>
             </div>
 
-            {/* PWAのアプリアイコンのバッジ（#3433）。フッター3タブの合計で、ホームとブランチに共通するPRは1件 */}
+            {/* PWAのアプリアイコンのバッジ（#3433）。確認待ち・反映待ち・リリース未確認の合計で、
+                共通するPRは1件。「ホーム」タブの「あなたの番」とは数え方が違う（docs/check-flow.md） */}
             <AppBadgeSync
               checkUserCount={navCounts["check-user"] + checkUserPullRequestCount}
               checkUserPullRequestIds={checkUserPullRequestIds}

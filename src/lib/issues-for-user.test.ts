@@ -5,6 +5,7 @@ const selectPlanReviewHoldKeys = vi.fn();
 
 vi.mock("@/lib/notifications/check-user-push", () => ({
   selectPlanReviewHoldKeys: (...args: unknown[]) => selectPlanReviewHoldKeys(...args),
+  selectPendingCommandApprovalKeys: async () => new Set(),
 }));
 
 vi.mock("@/lib/db", () => ({

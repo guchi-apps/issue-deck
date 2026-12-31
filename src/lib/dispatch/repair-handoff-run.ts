@@ -33,7 +33,7 @@ import { pickLaunchHost } from "@/lib/dispatch/review-fix-session-request";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import { db } from "@/lib/db";
-import { addIssueLabels, createComment, fetchIssueState } from "@/lib/github/issues-api";
+import { addIssueLabels, createComment, fetchIssueStateOrThrow } from "@/lib/github/issues-api";
 import { LOCAL_LABEL_NAME } from "@/lib/github/project-status-dispatch";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
 import { parseRepositoryFullName } from "@/lib/local-session";
@@ -70,7 +70,7 @@ async function loadContext(input: RepairHandoffInput): Promise<Context | null> {
   const branch = /^issue-(\d+)$/.exec(pr.head.ref);
   if (pr.state !== "open" || pr.merged || pr.head.sha !== input.headSha || !branch) return null;
   const issueNumber = Number(branch[1]);
-  if ((await fetchIssueState(parsed.owner, parsed.repo, issueNumber, token)) !== "open") return null;
+  if ((await fetchIssueStateOrThrow(parsed.owner, parsed.repo, issueNumber, token)) !== "open") return null;
   const comments = await fetchAllComments(input.repositoryFullName, issueNumber, token);
   return { ...parsed, token, issueNumber, comments: comments.filter(trustedComment).map((c) => c.body) };
 }
@@ -273,6 +273,11 @@ export async function reportRepairHandoffJobFailure(
   }
 }
 
+/** これ以上送り直さない引き継ぎ。PR番号を外すと`inputFromJob`が拾わなくなる（回数の集計には残る） */
+async function retireJob(jobId: string): Promise<void> {
+  await db.dispatchJob.update({ where: { id: jobId }, data: { prNumber: null } });
+}
+
 /** 見送られた引き継ぎの指示を、間隔を空けて送り直す。pollerの巡回から呼ぶ */
 export async function sweepRepairHandoffs(now: Date = new Date()): Promise<void> {
   const rows = await db.dispatchJob.findMany({
@@ -295,9 +300,16 @@ export async function sweepRepairHandoffs(now: Date = new Date()): Promise<void>
     try {
       if ((await countAttempts(job, now)) >= REPAIR_HANDOFF_MAX_ATTEMPTS) continue;
       const context = await loadContext(input);
-      if (!context) continue;
+      // 引き継ぎが要らなくなった・人へ知らせて終わりにする行は、次の巡回で確認し直さない
+      if (!context) {
+        await retireJob(job.id);
+        continue;
+      }
       const reason = await deliver(input, context);
-      if (reason !== null) await notify(input, context, reason);
+      if (reason !== null) {
+        await notify(input, context, reason);
+        await retireJob(job.id);
+      }
     } catch (error) {
       console.error(`[repair-handoff] 送り直せませんでした ${key}:`, error);
     }

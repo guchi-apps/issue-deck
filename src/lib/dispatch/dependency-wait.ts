@@ -81,7 +81,7 @@ export function nextDependencyResumeRetryAt(row: {
 /**
  * 再開に失敗した待ちを、人が進めた作業から回収するために見直す間隔（#5758）。
  * 失敗した行は人の「作業を再開」を待つだけで巡回が素通りしていたため、端末・Remote Control・
- * 「セッションを復旧」で作業が進んでも待ちが残り続けた。GitHub APIを毎分は呼ばないよう間引く。
+ * 「作業を再開」で作業が進んでも待ちが残り続けた。GitHub APIを毎分は呼ばないよう間引く。
  */
 export const DEPENDENCY_RESUME_RECOVERY_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -571,6 +571,22 @@ export type DependencyWaitNotice = {
   nextStep: string;
 };
 
+/**
+ * 「作業を再開」を押したのに再開へ進まなかった理由。進んでいれば`null`。
+ * 押しても何も変わらないように見えるため、画面はこれをエラーとして出す
+ */
+export function describeResumeNotStarted(
+  view: Pick<DependencyWaitView, "status" | "results" | "lastError" | "dependency">,
+): string | null {
+  if (view.status !== "WAITING" && view.status !== "NEEDS_CONFIRM") return null;
+  if (view.lastError) return `依存先の状態を取得できないため、再開していません: ${view.lastError}`;
+  const unmet = view.results.filter((r) => r.satisfied === false);
+  if (unmet.length === 0) return "まだ再開できませんでした。少し待ってからもう一度押してください。";
+  return `未成立の条件が残っているため、再開していません: ${unmet
+    .map((r) => `${describeWaitTarget(view.dependency, r.condition)}（${r.detail}）`)
+    .join("、")}`;
+}
+
 export function describeDependencyWait(view: DependencyWaitView, now: Date = new Date()): DependencyWaitNotice {
   const schedule = describeDependencySchedule(view, now);
   const notice: DependencyWaitNotice = schedule
@@ -612,7 +628,11 @@ function describeDependencyWaitStatus(view: DependencyWaitView): DependencyWaitN
           view.scheduledAt && view.scheduledAction === "confirm"
             ? `指定した日時になったため、確認を求めています。${
                 remainingText ? `残りの条件: ${remainingText}。` : ""
-              }確認できたら「作業を再開」を押してください。`
+              }${
+                view.results.some((r) => r.satisfied === false)
+                  ? "未成立の条件があるため、まだ再開できません。成立してから「作業を再開」を押してください。"
+                  : "確認できたら「作業を再開」を押してください。"
+              }`
             : remainingText
               ? `自動では判断できない条件が残っています: ${remainingText}。確認できたら「作業を再開」を押してください。`
               : "確認できたら「作業を再開」を押してください。",
@@ -634,7 +654,7 @@ function describeDependencyWaitStatus(view: DependencyWaitView): DependencyWaitN
     case "RESUMED":
       return {
         shortLabel: "再開済み",
-        label: "実装を再開しました",
+        label: "依存待ちは解消済み",
         tone: "done",
         // 失敗理由が残ったまま再開済みになるのは、失敗の後に人が進めた作業から回収したときだけ（#5758）
         nextStep: view.failureReason

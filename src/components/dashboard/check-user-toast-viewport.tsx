@@ -8,7 +8,7 @@ import {
   ToastTitle,
   ToastViewport,
 } from "@/components/ui/toast";
-import { checkUserReason, CHECK_USER_REASON_TEXT } from "@/lib/github/approval-labels";
+import { checkUserReason, checkUserReasonText } from "@/lib/github/approval-labels";
 import type { Issue } from "@/types/issue";
 
 export type CheckUserToastItem = {
@@ -36,7 +36,7 @@ export function CheckUserToastViewport({
       {toasts.map(({ id, issue }) => {
         // 何を求められているかを添える（#1490）。理由ラベルが配られていないリポジトリでは
         // nullになり、従来どおり「確認待ちになりました」だけを出す
-        const reason = checkUserReason(issue.labels);
+        const reasonText = checkUserReasonText(checkUserReason(issue.labels), issue.commandApprovalPending);
         return (
           <Toast
             key={id}
@@ -55,7 +55,7 @@ export function CheckUserToastViewport({
               <ToastTitle className="line-clamp-2">{issue.title}</ToastTitle>
               <ToastDescription>
                 {issue.repositoryFullName.split("/")[1]} が確認待ちになりました
-                {reason ? `（${CHECK_USER_REASON_TEXT[reason]}）` : ""}
+                {reasonText ? `（${reasonText}）` : ""}
               </ToastDescription>
             </button>
             <ToastClose />

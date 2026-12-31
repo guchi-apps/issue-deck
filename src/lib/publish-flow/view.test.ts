@@ -18,6 +18,7 @@ vi.mock("@/lib/db", () => ({
     publicationEvent: { findMany: async () => [] },
     issue: { findMany: store.issueFindMany },
     sessionQuestionRequest: { findMany: async () => store.questions },
+    manualStepCommandApproval: { findMany: async () => [] },
     dispatchSession: { findMany: async () => store.sessions },
     repository: { findFirst: async () => ({ ownerLogin: "guchi-apps", name: "morrow", installation: { installationId: 1 } }) },
     publishFlowSetting: { findUnique: async () => null },

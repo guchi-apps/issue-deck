@@ -491,7 +491,7 @@ const REAP_REASON_TEXT: Record<DispatchSessionReapReason, string> = {
  * `QUESTION_CLOSED`・`QUESTION_IDLE`は、いまは手作業セッション（#2771）だけが使う理由コード。
  * 名前は横断質問セッション（#1454・#5051で撤去）の名残で、稼働中のpollerとの互換のために変えていない。
  * 手作業セッションは`--continue`では戻れない（cwdがIssue間で共有される）ため、**実装セッションと
- * 同じ案内を出さない。** 放置で畳まれた場合は終了した行の「セッションを復旧」（Issueごとに控えた
+ * 同じ案内を出さない。** 放置で畳まれた場合は終了した行の「作業を再開」（Issueごとに控えた
  * sessionIdで`--resume`。#4231）で同じ会話へ戻れるが、Issueが閉じられている場合は復旧の入口が出ない。
  */
 
@@ -527,7 +527,7 @@ export function describeSessionReap(
   if (session.reapReason === "WORKTREE_GONE") {
     suffix = `${head}次に起動するとworktreeを作り直すため、前回の会話は引き継ぎません。`;
   } else if (session.reapReason === "QUESTION_IDLE") {
-    suffix = `${head}畳まれた後は、終了した行の「セッションを復旧」で会話の続きへ戻れます。`;
+    suffix = `${head}畳まれた後は、終了した行の「作業を再開」で会話の続きへ戻れます。`;
   } else if (session.reapReason === "QUESTION_CLOSED") {
     suffix = head;
   } else {

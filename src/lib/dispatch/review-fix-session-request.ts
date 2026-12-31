@@ -139,7 +139,7 @@ export async function requestReviewFixSession(params: {
     return reject(enqueued.rejection, enqueued.message, enqueued.rejection === "already_queued" ? 409 : 400);
   }
 
-  // 起動・再開は「セッションを復旧」と同じく`11.local`を付ける（無人実行との二重起動を防ぐ）。
+  // 起動・再開は「作業を再開」と同じく`11.local`を付ける（無人実行との二重起動を防ぐ）。
   // **失敗しても起動自体は妨げない**（`useLocalSessionLaunch`と同じ扱い）
   if (route.kind !== "session") {
     await addIssueLabels(owner, repo, issueNumber, token, [LOCAL_LABEL_NAME]).catch((error) =>

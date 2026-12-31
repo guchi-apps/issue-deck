@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { AgentBulkControlPanel } from "@/components/dashboard/agent-bulk-control-panel";
 import { DispatchHostPanel } from "@/components/dashboard/dispatch-host-panel";
+import { DispatchMetaLine } from "@/components/dashboard/dispatch-meta-line";
 import { DispatchIssueTitle } from "@/components/dashboard/dispatch-issue-title";
 import { DispatchReleaseSection } from "@/components/dashboard/dispatch-release-section";
 import { ModelDot, ModelDotLegend } from "@/components/dashboard/model-dot";
@@ -552,20 +553,21 @@ function QueueSection({
                     onOpenIssue={onOpenIssue}
                   />
                 </span>
-                <span
+                <DispatchMetaLine
                   className={cn(
-                    "block truncate text-muted-foreground",
+                    "text-muted-foreground",
                     status.tone === "error" && "text-destructive",
                   )}
+                  time={formatRelativeDate(job.createdAt)}
                 >
                   {job.repositoryFullName.split("/")[1]}<span className="mr-3" />{/* 計画レビューは別のホストが引き取ることがある（#5722）。実際に動いた方を出す */}
                   {formatDispatchHostName(
                     job.kind === "PLAN_REVIEW" ? planReviewRunningHost(job) : job.targetHost,
                   )}
-                  <span className="mr-3" />{status.label}<span className="ml-3">{formatRelativeDate(job.createdAt)}</span>
+                  <span className="mr-3" />{status.label}
                   {/* 計画レビューは誰が見ているかを文字でも出す（点の色だけでは判別しづらい。#5648） */}
                   {job.kind === "PLAN_REVIEW" && <span className="ml-3">{describePlanReviewAssignee(job)}</span>}
-                </span>
+                </DispatchMetaLine>
                 {/* 失敗理由はホバーではなく本文で出す（主な用途が外出先のスマホ） */}
                 {job.message && (
                   <span className="block whitespace-normal text-muted-foreground">{job.message}</span>

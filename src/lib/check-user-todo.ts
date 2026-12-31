@@ -59,6 +59,8 @@ export function resolveCheckUserTodo(input: CheckUserTodoInput): CheckUserTodo {
   switch (attention?.kind) {
     case "permission":
       return { text: "アクセスの許可を選ぶ", button: remoteOr("詳細を確認") };
+    case "command":
+      return { text: "コマンドを読んで、許可か却下を返す", button: open("コマンドを確認") };
     case "question":
       return { text: "質問に回答する", button: open("質問に回答") };
     case "plan":

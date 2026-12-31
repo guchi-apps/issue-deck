@@ -85,6 +85,12 @@ describe("manual-step-approval-hook.py", () => {
     });
   });
 
+  it("セッションの識別子を送る（#6760）", async () => {
+    respond = () => [200, { decision: "pass" }];
+    await run({ stdin: JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls" }, cwd: "/work", session_id: "s-1" }) });
+    expect(requests[0].body.sessionId).toBe("s-1");
+  });
+
   it("画面で許可されるまで待ち、その1回だけ許可する", async () => {
     let polls = 0;
     respond = (entry) =>

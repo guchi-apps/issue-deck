@@ -1,5 +1,6 @@
 "use client";
 
+import { DispatchMetaLine } from "@/components/dashboard/dispatch-meta-line";
 import { ModelDot } from "@/components/dashboard/model-dot";
 import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 import {
@@ -104,10 +105,10 @@ export function ReleaseJobRowItem({
             {row.queued ? "の起動待ち" : "中"}
           </span>
         </span>
-        <span className="block break-words text-muted-foreground">
+        <DispatchMetaLine className="text-muted-foreground" time={formatRelativeDate(row.since)}>
           {showHost && `${formatDispatchHostName(row.host)}　`}
-          <span className="text-foreground">{row.assignee}</span><span className="ml-3">{formatRelativeDate(row.since)}</span>
-        </span>
+          <span className="text-foreground">{row.assignee}</span>
+        </DispatchMetaLine>
       </span>
     </li>
   );

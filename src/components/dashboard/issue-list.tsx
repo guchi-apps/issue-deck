@@ -6,6 +6,8 @@ import { findLinkedPullRequest } from "@/lib/check-user-notification";
 import { findCommandApprovalsForIssue } from "@/lib/dispatch/command-approval";
 import {
   buildDependencyResumeInstruction,
+  describeResumeNotStarted,
+  isScheduledSelfCheckResume,
   describeDependencyWait,
   isActiveDependencyWait,
 } from "@/lib/dispatch/dependency-wait";
@@ -33,6 +35,7 @@ import {
   ScrollText,
   Star,
   X,
+  ShieldAlert,
 } from "lucide-react";
 
 import { BulkReserveDock, BulkReserveEntryBar } from "@/components/dashboard/bulk-reserve-bar";
@@ -685,17 +688,23 @@ export function IssueList({
   }, [issues, dispatch.planRequests]);
   // 質問への回答待ち（#2189）。計画の返事待ちと同じで、**待っている行だけ「質問に答える」を
   // 出す**（押した先はアプリの中で、そのIssueを開くと上部に回答パネルが出る）
+  // 手作業セッションのコマンドの承認（#6678）。質問とは別の文言で出す（#6754）
+  const commandPendingIssueIds = useMemo(() => {
+    const approvals = dispatch.commandApprovals ?? [];
+    return new Set(
+      issues
+        .filter(
+          (issue) =>
+            findCommandApprovalsForIssue(approvals, issue.repositoryFullName, issue.number).length > 0,
+        )
+        .map((issue) => issue.id),
+    );
+  }, [issues, dispatch.commandApprovals]);
   const questionPendingIssueIds = useMemo(() => {
     const ids = new Set<string>();
     const requests = dispatch.questionRequests ?? [];
-    const approvals = dispatch.commandApprovals ?? [];
-    if (requests.length === 0 && approvals.length === 0) return ids;
+    if (requests.length === 0) return ids;
     for (const issue of issues) {
-      // 手作業セッションのコマンドの承認（#6678）も、開いて答える待ちとして同じに扱う
-      if (findCommandApprovalsForIssue(approvals, issue.repositoryFullName, issue.number).length > 0) {
-        ids.add(issue.id);
-        continue;
-      }
       const request = findQuestionRequestForIssue(
         requests,
         issue.repositoryFullName,
@@ -704,7 +713,7 @@ export function IssueList({
       if (request?.status === "WAITING") ids.add(issue.id);
     }
     return ids;
-  }, [issues, dispatch.questionRequests, dispatch.commandApprovals]);
+  }, [issues, dispatch.questionRequests]);
   /**
    * 「developへマージ」段の内訳（#2816）。**PRを待っている段のIssueだけ**引き当てる。
    *
@@ -1049,7 +1058,8 @@ export function IssueList({
       action: "resume",
       ...(stashInput ? { stashInput: true } : {}),
     });
-    if (!result.ok) setTodoErrors((current) => new Map(current).set(issueId, result.message));
+    const message = result.ok ? describeResumeNotStarted(result.wait) : result.message;
+    if (message) setTodoErrors((current) => new Map(current).set(issueId, message));
   }
 
   function renderIssueRow(issue: Issue, showRepoName: boolean) {
@@ -1107,11 +1117,13 @@ export function IssueList({
     const planPending = planPendingIssueIds.has(issue.id) && !planReviewHolding;
     // 質問への回答待ち（#2189）。計画の承認と同じ扱いで、こちらも主導線になる
     const questionPending = questionPendingIssueIds.has(issue.id);
+    const commandPending = commandPendingIssueIds.has(issue.id);
+    const answerPending = questionPending || commandPending;
     // 自動マージされずPRのマージを待っている行（#3083）。「Remote」しか出ないと、なぜ確認が
     // 要るのかが一覧から読めなかった。押した先はIssue詳細（「自動マージされなかった理由」と
     // マージボタンがある）で、計画・質問の返事待ちがあればそちらを優先して橙を1つに保つ
     const mergeRequested =
-      checkUserReason(issue.labels) === "merge" && !planPending && !questionPending;
+      checkUserReason(issue.labels) === "merge" && !planPending && !answerPending;
     // CI・自動マージの判定中は押せるものが無いので、橙（確認待ち）にしない（#6398）。「PRを確認」は
     // 通常の枠で残し、代表状態と進捗バーは確認待ちラベルが無いものとして解決する
     const linkedPullRequest = mergeRequested
@@ -1168,7 +1180,7 @@ export function IssueList({
       shouldEmphasizeRemoteControl({
         labels: issue.labels,
         session: sessionByIssueId.get(issue.id) ?? null,
-        planDecisionPending: planPending || questionPending,
+        planDecisionPending: planPending || answerPending,
       });
     // 親Issue／子Issueの区別（#3469）。質問に答える・Remote・コメント数・時刻と同じ行には
     // 収まらないため、独立した行に出す（#3580）
@@ -1189,6 +1201,7 @@ export function IssueList({
     const attention = resolveIssueAttention({
       permissionPending,
       questionPending,
+      commandPending,
       planPending,
       mergePending,
       planReviewState,
@@ -1334,6 +1347,7 @@ export function IssueList({
               ) : (
                 <WorkflowStepBadge
                   labels={stateLabels}
+                  commandApprovalPending={commandPending}
                   projectStatus={issue.projectStatus}
                   running={runningByIssueId[issue.id]}
                   qaAnswerPending={Boolean(issue.qaAnswerPendingAt)}
@@ -1469,7 +1483,24 @@ export function IssueList({
                   **`<a>`ではなく`<button>`**——外部へ出る導線ではないため */}
               {/* 質問への回答へ入る（#2189）。計画の承認と同じ作りで、**質問の方を先に出す**
                   ——計画を出したあとに質問することがあり、待たれているのは新しい方 */}
-              {!isCheckUserCard && questionPending && (
+              {!isCheckUserCard && commandPending && (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="pointer-events-auto border-amber-500 text-amber-700 hover:text-amber-700 dark:border-amber-500 dark:text-amber-400 dark:hover:text-amber-400"
+                  title="コマンドを確認する（詳細を開きます）"
+                  aria-label={`#${issue.number}のコマンドを確認する`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setOptimisticSelectedId(issue.id);
+                    onSelectIssue(issue);
+                  }}
+                >
+                  <ShieldAlert />
+                  コマンドを確認
+                </Button>
+              )}
+              {!isCheckUserCard && questionPending && !commandPending && (
                 <Button
                   variant="outline"
                   size="xs"
@@ -1486,7 +1517,7 @@ export function IssueList({
                   質問を確認
                 </Button>
               )}
-              {!isCheckUserCard && planPending && !questionPending && (
+              {!isCheckUserCard && planPending && !answerPending && (
                 <Button
                   variant="outline"
                   size="xs"
@@ -1912,7 +1943,9 @@ export function IssueList({
             host: stashTarget.session.host,
             tmuxSessionName: stashTarget.session.tmuxSessionName,
           }}
-          instruction={buildDependencyResumeInstruction(stashTarget.wait.dependency)}
+          instruction={buildDependencyResumeInstruction(stashTarget.wait.dependency, {
+            selfCheck: isScheduledSelfCheckResume(stashTarget.wait),
+          })}
           busy={dispatch.isSubmitting}
           onConfirm={() =>
             resumeDependencyWait(stashTarget.issue.id, stashTarget.wait.id, true)

@@ -1714,8 +1714,8 @@ export function POST(request: NextRequest) {
   完了検証のコメント。代表状態は`lib/manual-step-phase.ts`。#4426）を出す。実行手段の判断とホスト能力の実測は[docs/multi-agent/manual-step-capabilities.md](multi-agent/manual-step-capabilities.md)（#4522）。完了は検証コマンドがすべて終了コード0のときだけセッションがcloseする。
   **前提がそろえば自動で起動し、本番などに触る操作はフックが止めて承認を取る（#6678）。** 起動と件数の
   判定は`lib/manual-step-auto-start.ts`（DBに触る側は`-run.ts`）、コマンドの分類は`lib/manual-step-approval.ts`
-  （字句解析は`manual-step-shell.ts`）、承認の記録は`lib/dispatch/command-approvals.ts`、画面は
-  `command-approval-panel.tsx`、ホスト側のフックは`scripts/manual-step-approval-hook.py`。設定は
+  （字句解析は`manual-step-shell.ts`、まとめて承認する一覧は`manual-step-command-plan.ts`〈#6760〉）、承認の記録は`lib/dispatch/command-approvals.ts`、画面は
+  `command-approval-panel.tsx`（一覧は`command-plan-panel.tsx`、承認後の帯は`command-plan-band.tsx`）、ホスト側のフックは`scripts/manual-step-approval-hook.py`。設定は
   `/api/settings/manual-step-auto-start`。
   **以下の箇条書きは撤去前の設計の記録で、サーバー側の代行実行（`/api/manual-steps/*`・`lib/manual-step-*.ts`）
   は残っている。** 画面側のファイル名・番号表示・ボタンの記述は現行のコードに存在しない。
@@ -3501,7 +3501,7 @@ export function POST(request: NextRequest) {
   **「別のAIで続ける」（稼働中はセッション詳細の中・#6031）は、いまのセッションのやり取りとブランチの状態を引き継いだ新しい
   セッションを別のAI・モデルで起こす**（#3496。使い方の中心はClaudeの枠切れ→Codex CLI）。ボタンとダイアログは
   `components/dashboard/session-handoff-dialog.tsx`（エージェント・モデルのチップは
-  `agent-model-chips.tsx`を「実装を開始」と共有。終了したセッションでは復旧メニューの項目から開く・#3516）、枠の使い切り判定とIssueへ残す記録の文面は
+  `agent-model-chips.tsx`を「実装を開始」と共有。終了したセッションでは再開メニューの項目から開く・#3516）、枠の使い切り判定とIssueへ残す記録の文面は
   `lib/dispatch/session-handoff.ts`。積むのは`POST /api/dispatch`のLAUNCHに`handoffFrom`・
   `handoffTranscript`を付けたもの（`DispatchJob`の2列。`enqueueDispatchJob`は引き継ぎのときだけ
   生きているセッションで弾かない）。要約の生成は`scripts/lib/session-handoff.sh`、元セッションを止めてから

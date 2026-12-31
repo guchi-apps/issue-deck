@@ -803,3 +803,35 @@ describe("日時を決めて待つ（#6730）", () => {
     expect(view.scheduledAction).toBeNull();
   });
 });
+
+describe("日時の前に押した再開の自動再試行（#6755）", () => {
+  const scheduledAt = new Date("2026-10-17T00:00:00Z");
+
+  it.each([["closed"], ["closed", "verified"]] as const)(
+    "一時的に失敗しても待機へ戻さず、再開の指示を送り直す（%s）",
+    async (...conditions) => {
+      const wait = await registerDependencyWait(
+        {
+          ...target,
+          dependency: issueDep,
+          conditions: [...conditions],
+          reason: "様子見",
+          source: "manual",
+          schedule: { scheduledAt, scheduledAction: "resume" },
+        },
+        depsWith(closed),
+      );
+      await advanceDependencyWait(wait.id, { manual: true, userId: "u" }, depsWith(closed));
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      Object.assign(rows[0], {
+        status: "RESUME_FAILED",
+        failureReason: "再開の指示は見送られました: 入力欄に未送信の文字があります",
+      });
+
+      const view = await advanceDependencyWait(wait.id, { manual: false, autoRetry: true }, depsWith(closed));
+
+      expect(view?.status).toBe("RESUME_REQUESTED");
+      expect(enqueue).toHaveBeenCalledTimes(2);
+    },
+  );
+});

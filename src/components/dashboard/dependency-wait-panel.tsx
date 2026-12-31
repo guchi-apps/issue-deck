@@ -20,6 +20,7 @@ import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import {
   describeDependencySchedule,
   describeDependencyWait,
+  describeResumeNotStarted,
   isScheduledSelfCheckResume,
   describeWaitTarget,
   isClosedWaitReviewCandidate,
@@ -109,34 +110,11 @@ export function DependencyWaitPanel({
     setMessage(null);
     const result = await dispatch.controlDependencyWait({ id: wait.id, action, ...options });
     if (!result.ok) setMessage(result.message);
+    else if (action === "resume") setMessage(describeResumeNotStarted(result.wait));
   }
 
-  return (
-    <div
-      data-testid="dependency-wait-panel"
-      className="flex flex-col gap-2 rounded-md border bg-card p-3 text-sm"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
-            TONE_CLASS[notice.tone],
-          )}
-        >
-          <ToneIcon tone={notice.tone} />
-          {notice.label}
-        </span>
-        <a
-          href={wait.dependencyUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
-        >
-          {formatDependencyRef(wait.dependency)}
-          <ExternalLink className="size-3" />
-        </a>
-      </div>
-
+  const details = (
+    <>
       <p className="text-sm">{wait.reason}</p>
 
       {wait.results.length > 0 && (
@@ -190,6 +168,44 @@ export function DependencyWaitPanel({
           "未確認"
         )}
       </p>
+    </>
+  );
+
+  return (
+    <div
+      data-testid="dependency-wait-panel"
+      className="flex flex-col gap-2 rounded-md border bg-card p-3 text-sm"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
+            TONE_CLASS[notice.tone],
+          )}
+        >
+          <ToneIcon tone={notice.tone} />
+          {notice.label}
+        </span>
+        <a
+          href={wait.dependencyUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
+        >
+          {formatDependencyRef(wait.dependency)}
+          <ExternalLink className="size-3" />
+        </a>
+      </div>
+
+      {active ? (
+        details
+      ) : (
+        // 終わった待ちは過去の記録。開いたままだと、いま起きていることに読める
+        <details className="text-xs">
+          <summary className="cursor-pointer text-muted-foreground">過去の記録を見る</summary>
+          <div className="mt-2 flex flex-col gap-2">{details}</div>
+        </details>
+      )}
 
       {active && (
         <div className="flex flex-wrap gap-2">

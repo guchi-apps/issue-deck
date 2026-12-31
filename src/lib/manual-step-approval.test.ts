@@ -58,6 +58,12 @@ describe("そのまま実行するコマンド", () => {
     "du -sh /home/user/apps/*",
     "ssh deploy@vps.example 'ls -l /apps/*'",
     'ssh "$MANUAL_STEP_VPS_SSH_TARGET" "du -sh /apps/*"',
+    // ローカルのホスト・サービスの状態とログ・フォルダの作成（#6760）
+    `ssh -o BatchMode=yes subpc 'sleep 45; systemctl --user status sample.service --no-pager; echo "exit=$?"; systemctl --user show sample.service -p NRestarts; journalctl --user -u sample.service --no-pager -n 20'`,
+    "ssh macmini 'cat ~/apps/sample/package.json'",
+    "ssh macmini 'mkdir -p /Users/user/apps/sample/logs'",
+    "journalctl -u sample.service --since '10 min ago' | tail -n 5",
+    "mkdir -p ~/apps/new-sample/logs",
   ])("%s", (command) => {
     expect(bash(command)).toBe("pass");
   });
@@ -190,6 +196,37 @@ describe("承認へ回すコマンド", () => {
     "pm2 restart sample",
     "sudo systemctl restart apache2",
     "/usr/bin/cat package.json",
+    // 影響の表に当たらない変更（#6760の計画レビュー）
+    "crontab -r",
+    "chmod -R 777 /home/user/apps/sample",
+    "mv a b",
+    "kill -9 1",
+    "truncate -s 0 package.json",
+    "git checkout -- .",
+    "gh workflow run deploy.yml",
+    "npx wrangler deploy",
+    "bash x.sh",
+    "python3 x.py",
+    "ssh subpc 'crontab -r'",
+    "ssh subpc 'systemctl --user restart sample.service'",
+    "ssh subpc 'cat ~/.config/issue-deck/dispatch.env'",
+    "ssh subpc 'cat ~/apps/sample/.env'",
+    "ssh subpc 'ssh macmini ls'",
+    "ssh root@subpc ls",
+    "ssh -p 2222 subpc ls",
+    // ログの削除・環境変数を含む表示・対象を絞らない表示
+    "journalctl --vacuum-time=1s -u sample.service",
+    "journalctl -n 20",
+    "systemctl show sample.service",
+    "systemctl show sample.service -p Environment",
+    "systemctl show sample.service -p NRestarts,Environment",
+    "systemctl cat sample.service",
+    // 決まった場所の外と、秘密値を持ちうる場所のフォルダ
+    "mkdir -p /etc/sample",
+    "mkdir ~/sample",
+    "mkdir ~/apps/../.ssh/x",
+    "mkdir ~/apps/sample/.claude",
+    "ssh deploy@vps.example 'mkdir /apps/sample/x'",
     // 引数付き・別の場所のpnpm
     "pnpm test src/a.test.ts",
     "cd /home/user/apps/other && pnpm test",
@@ -199,6 +236,11 @@ describe("承認へ回すコマンド", () => {
     "true || cd /home/user/apps/other && cat ../../x",
   ])("%s", (command) => {
     expect(bash(command)).toBe("approval");
+  });
+
+  it("別のホストの一時ディレクトリは、承認なしに触ってよい場所として扱わない（#6760）", () => {
+    expect(bash(`ssh subpc 'cat ${TMP}/x'`)).toBe("deny");
+    expect(bash(`ssh subpc 'rm -f ${TMP}/x'`)).toBe("deny");
   });
 
   it("途中で切れたコマンドも承認へ回す", () => {

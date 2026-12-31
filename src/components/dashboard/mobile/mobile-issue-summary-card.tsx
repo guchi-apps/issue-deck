@@ -85,7 +85,11 @@ export function MobileIssueSummaryCard({
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
         {approvalPending ? (
-          <CheckUserBadge labels={issue.labels} guidance={checkUserGuidance} />
+          <CheckUserBadge
+            labels={issue.labels}
+            guidance={checkUserGuidance}
+            commandApprovalPending={issue.commandApprovalPending}
+          />
         ) : (
           progress &&
           ProgressIcon && (

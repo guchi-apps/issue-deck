@@ -257,7 +257,7 @@ describe("DispatchHostPanel", () => {
     );
     expect(screen.getByText("計画レビュー 1")).toBeTruthy();
     expect(screen.getByText("#5654 AI使用料画面")).toBeTruthy();
-    expect(screen.getByText(textIs("issue-deck計画レビュー中、Claude Code（opus）、たった今に起動"))).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck計画レビュー中、Claude Code（opus）たった今"))).toBeTruthy();
   });
 
   it("起動待ちの計画レビューを待っている理由と取り消しボタン付きで出す", () => {
@@ -282,7 +282,7 @@ describe("DispatchHostPanel", () => {
         ]}
       />,
     );
-    expect(screen.getByText(textIs("issue-deck起動待ち、15分前、CPU 99%（上限 90%）のため"))).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck起動待ち、CPU 99%（上限 90%）のため15分前"))).toBeTruthy();
     screen.getByRole("button", { name: "#5660の計画レビューを取り消す" }).click();
     expect(onCancel).toHaveBeenCalledWith("plan-review-1");
   });

@@ -12,6 +12,7 @@ import {
   MessageCircleQuestion,
   GitMerge,
   ScrollText,
+  ShieldAlert,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -31,6 +32,7 @@ import type {
 export const ATTENTION_ICONS: Record<IssueAttentionKind, typeof Lock> = {
   permission: Lock,
   input: Keyboard,
+  command: ShieldAlert,
   question: MessageCircleQuestion,
   plan: ScrollText,
   merge: GitMerge,

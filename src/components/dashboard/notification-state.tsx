@@ -124,9 +124,10 @@ export function NotificationProvider({
   releaseHistoryUncheckedCountOverride?: number | null;
   /**
    * 公開の要対応リポジトリ（#6679）を、Providerを描いている親へ返す。「あなたの番」は親が
-   * まとめて数えるため。取得前は`null`、取得に失敗したら空。**安定した関数を渡すこと**
+   * まとめて数えるため。取得前は`null`、取得に失敗したら空と`failed`（0件と分けるため）。
+   * **安定した関数を渡すこと**
    */
-  onReleaseNeedsChange?: (needs: ReleaseNeed[] | null) => void;
+  onReleaseNeedsChange?: (needs: ReleaseNeed[] | null, failed: boolean) => void;
   children: ReactNode;
 }) {
   // 連携しているリポジトリが1件でもあれば取りに行く（スマホのリポジトリ一覧と同じ条件）。
@@ -198,8 +199,8 @@ export function NotificationProvider({
     [visibleReleaseStatuses, releaseStatusState],
   );
   useEffect(() => {
-    onReleaseNeedsChange?.(releaseNeeds);
-  }, [releaseNeeds, onReleaseNeedsChange]);
+    onReleaseNeedsChange?.(releaseNeeds, releaseStatusState === "failed");
+  }, [releaseNeeds, releaseStatusState, onReleaseNeedsChange]);
 
   const value = useMemo<NotificationState>(
     () => ({

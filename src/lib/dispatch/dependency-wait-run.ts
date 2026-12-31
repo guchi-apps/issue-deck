@@ -587,7 +587,7 @@ function isClosingSession(row: SessionDependencyWait, session: DispatchSessionVi
 }
 
 /**
- * 閉じた後に別の起動（人の「セッションを復旧」など）で生き返っていたら、「閉じた」記録を消す。
+ * 閉じた後に別の起動（人の「作業を再開」など）で生き返っていたら、「閉じた」記録を消す。
  * 残すと、そのセッションを利用者が終了させても起こし直してしまう（#6690）。
  */
 async function forgetSuspensionIfRevived(row: SessionDependencyWait): Promise<SessionDependencyWait> {
@@ -625,7 +625,7 @@ async function relaunchSession(
   });
   const hostName = row.suspendedHost ?? session?.host ?? lastLaunch?.targetHost;
   if (!hostName) {
-    return failResume(row, "実装セッションが終了していて、起こし直すホストが分かりません。「セッションを復旧」で呼び戻してください", now);
+    return failResume(row, "実装セッションが終了していて、起こし直すホストが分かりません。「作業を再開」で呼び戻してください", now);
   }
   // 仕組みが閉じたのはClaude Codeだけ。人が終了させたものは前回の起動と同じエージェントで起こす
   const agent = row.suspendedAt ? "claude" : (parseDispatchAgent(lastLaunch?.agent) ?? "claude");
@@ -775,15 +775,18 @@ export async function advanceDependencyWait(
   // 「確認待ちに戻す」は日時が来たら、条件の種類や成否にかかわらず人へ聞く。
   // 再開の失敗（RESUME_FAILED）は人が再開を押した後なので、自動の再試行を止めない
   const asksAtDue = due && scheduledAction === "confirm" && status !== "RESUME_FAILED";
+  // 一時的な失敗の自動再試行は、一度認めた再開（機械の成立か人の「作業を再開」）の続き。
+  // 日時の前でも待機へ戻さず、人の確認が要る条件でも聞き直さない。条件が未成立に変わったときだけ待つ
+  const retrying = options.autoRetry === true && status === "RESUME_FAILED";
   const decision =
-    holding && !options.manual
+    holding && !options.manual && !retrying
       ? "wait"
       : asksAtDue && (!options.manual || decided === "wait")
         ? "needs_confirm"
         : decided;
   // 手動の「作業を再開」は、人の確認を要する条件（検証など）を人が引き受ける操作。
   // ただし**機械で判断できる未成立の条件が残っているときは再開しない**
-  const manualOverride = options.manual && decision === "needs_confirm" && decided !== "wait";
+  const manualOverride = (options.manual || retrying) && decision === "needs_confirm" && decided !== "wait";
   const observed = await updateObservedWait(row, {
     lastCheckedAt: now,
     lastError: null,
@@ -805,7 +808,9 @@ export async function advanceDependencyWait(
                 decided === "wait" ? "未成立の条件が残っているため、成立してから再開できます。" : ""
               }`
             : `依存先 ${formatDependencyRef(ref)} は機械で確認できる条件を満たしましたが、人の確認が必要な条件が残っています。`
-        }確認できたらIssueDeckのIssue詳細から「作業を再開」を押してください。様子を見る期間があるなら「日時を決めて待つ」で後に回せます。\n\n${DEPENDENCY_CONFIRM_MARKER}`,
+        }${
+          decided === "wait" ? "条件が成立して確認できたら" : "確認できたら"
+        }IssueDeckのIssue詳細から「作業を再開」を押してください。様子を見る期間があるなら「日時を決めて待つ」で後に回せます。\n\n${DEPENDENCY_CONFIRM_MARKER}`,
       );
       await raiseCheckUser(row!.repositoryFullName, row!.issueNumber, "input");
     });
@@ -948,7 +953,7 @@ async function trackSent(row: SessionDependencyWait, now: Date): Promise<Session
 /**
  * 再開に失敗した待ちを、その後に人が進めた作業から回収する（#5758）。
  *
- * 失敗した待ちは人の「作業を再開」でしか終わらなかったため、端末・Remote Control・「セッションを復旧」で
+ * 失敗した待ちは人の「作業を再開」でしか終わらなかったため、端末・Remote Control・終了した行の「作業を再開」で
  * 作業を進めると、実装PRがマージされても「依存待ち」が残り続けた（morrow#1312）。判定は
  * `decideResumeRecovery`。再開失敗で付けた`00.check-user`は、起点がそれだと言えるときだけ外す（#6133）。
  */

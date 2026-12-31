@@ -155,6 +155,11 @@ export type Issue = {
    */
   planReviewPending?: boolean;
   /**
+   * コマンドの実行許可を待っているか（#6754）。理由ラベル（`01.check-input`）は質問と同じなので、
+   * 文言を分けるためにサーバーで引いて載せる。値を入れるのは`@/lib/issues-for-user`
+   */
+  commandApprovalPending?: boolean;
+  /**
    * 本番へ反映済みなのにopenで残っている理由（#6257）。該当しなければnull。
    * 表示に使うときは進捗と状態も見る`resolveReleaseLeftover`（`@/lib/issue-progress`）を通す
    */
