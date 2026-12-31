@@ -432,3 +432,13 @@ describe("汎用ランチャーがセッションへ渡す環境変数", () => {
     expect(output).toBe("npm run dev");
   });
 });
+
+describe("繰り返す失敗と小さな変更の指示（#6739）", () => {
+  const section = (file) => /^## 繰り返す失敗と小さな変更\n[\s\S]*?(?=^(?:## |<!-- ))/m.exec(readFileSync(file, "utf8"))?.[0];
+
+  it("2つの実装プロンプトに同じ文面がある（片方だけを直さない）", () => {
+    expect(section(template)).toContain("型・Lint・テストで防げないか");
+    expect(section(template)).toContain("安全だと言える根拠を1つ挙げる");
+    expect(section(genericTemplate)).toBe(section(template));
+  });
+});

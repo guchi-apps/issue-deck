@@ -197,6 +197,19 @@ Plan modeで`ExitPlanMode`へ渡した本文は、フックがそのままIssue�
 `prompts-ref`で他リポジトリにも配られる（[cross-repo-setup-guide.md](../cross-repo-setup-guide.md)）
 ことを踏まえ、配布タグを切る判断とセットで行う。
 
+## 繰り返す失敗を仕組みで防ぐ指示（#6739）
+
+考え方の出典は`cursor/plugins`の`pstack`（MITライセンス。`correct`・`encode-lessons-in-structure`・
+`principle-attack-the-premise`・`blast-radius`）。**文章は書き写さず、自分の言葉で数行にまとめた**ので、
+プラグインの追加もライセンス本文の同梱もしていない。原文を引き写すときは出典とライセンス表示を添える。
+
+| 指示 | 置き場所 |
+| --- | --- |
+| 同じ指摘・失敗が2回起きたら仕組みで防げないかを検討する／小さい変更も安全の根拠を1つ挙げる | `scripts/prompts/implementation-agent.md`・`generic-implementation-agent.md`の「繰り返す失敗と小さな変更」。**2つは同じ文面**で、ずれは`scripts/implementation-prompt.test.mjs`が落とす |
+| 同じ前提の修正が2回失敗したら、前提を1文で書き出して確かめる | `src/lib/publish-flow/fix-decide.ts`の`PREMISE_INSTRUCTION`。2回直した後の自動修正と、行き詰まりの質問への回答で起こす修正に足す |
+
+「人を待たずに進める」考え方は、今の確認・マージの決まりと合わないので取り入れていない。
+
 ## 調査は往復を減らす形で行う（#2351）
 
 セッションのコストは**応答の回数**でほぼ決まる。1往復ごとに積み上がった文脈を丸ごと再送するため、
