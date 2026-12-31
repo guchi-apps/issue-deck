@@ -49,13 +49,13 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePullRequestDeployStatus } from "@/hooks/use-pull-request-deploy-status";
 import type { IssueSuggestion } from "@/components/dashboard/mention-textarea";
+import { PublishScreenLink } from "@/components/dashboard/publish-screen-link";
 import { formatRelativeDate } from "@/lib/format-relative-date";
 import { selectPullRequestReviewComment } from "@/lib/github/pull-request-review-comment";
 import { repairKindsFor } from "@/lib/github/pull-request-repair";
 import { parseReleaseVerification, type ReleaseVerificationRow } from "@/lib/github/release-verification";
 import { canMergeFromDeck, isMergeWaitingForChecks, requiresUserMerge } from "@/lib/pull-request-list";
 import { isPublishPullRequest } from "@/lib/publish-flow/branch";
-import { publishScreenHref } from "@/lib/publish-flow/branch";
 import { shouldResolveStopCause } from "@/lib/pull-request-stop-cause";
 import { resolveReviewVerdictFreshness, reviewRerunNeeded } from "@/lib/github/review-verdict-freshness";
 import { derivePrimaryState, describeUnmetRequiredChecks, type PrimaryStateTone } from "@/lib/pull-request-primary-state";
@@ -567,7 +567,7 @@ export function PullRequestDetail({
               {/* 新方式の公開PRは公開の工程がマージする。マージボタンの代わりに公開画面へ案内する（#5900） */}
               {publishOpen && (
                 <Button asChild size="sm" variant="outline" className="h-9 text-xs">
-                  <a href={publishScreenHref(pullRequest.repositoryFullName)}>公開画面で見る</a>
+                  <PublishScreenLink repositoryFullName={pullRequest.repositoryFullName}>公開画面で見る</PublishScreenLink>
                 </Button>
               )}
               {canMergeFromDeck(pullRequest) && (

@@ -3,8 +3,9 @@
 import { createContext, useContext, useState } from "react";
 import { ExternalLink, Loader2, MessageCircleQuestion, TriangleAlert, Wrench } from "lucide-react";
 
+import { PublishScreenLink } from "@/components/dashboard/publish-screen-link";
 import { RepositoryDeployButton } from "@/components/dashboard/repository-deploy-button";
-import { publishScreenHref, supportsPublishFlow } from "@/lib/publish-flow/branch";
+import { supportsPublishFlow } from "@/lib/publish-flow/branch";
 import type { DeployFailureAnalysis } from "@/lib/claude/deploy-failure-analysis";
 import {
   buildDeployFailureFixIssueDraft,
@@ -161,9 +162,9 @@ export function DeployFailureAlert({
       {/* 公開の対象のリポジトリでは、直すのは公開画面の「自動で直して公開」（修正だけの公開。#5715）だけにする */}
       {usesPublishScreen && (
         <p className="text-sm">
-          <a href={publishScreenHref(repositoryFullName)} className="font-semibold text-primary underline-offset-2 hover:underline">
+          <PublishScreenLink repositoryFullName={repositoryFullName} className="font-semibold text-primary underline-offset-2 hover:underline">
             公開画面で直す
-          </a>
+          </PublishScreenLink>
           <span className="ml-1.5 text-muted-foreground">（修正だけの公開として、点検から本番反映まで同じ流れで出し直します）</span>
         </p>
       )}
