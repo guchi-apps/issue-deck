@@ -90,18 +90,24 @@ function parseResults(value: unknown): ConditionResult[] {
   );
 }
 
-export function toDependencyWaitView(row: SessionDependencyWait): DependencyWaitView {
-  const dependency: DependencyRef = {
+/** 行から依存先を取り出す。依存先を持たない日付待ち（#6742）ではnull */
+function dependencyRefFromRow(row: SessionDependencyWait): DependencyRef | null {
+  if (row.depRepository === null || row.depNumber === null || row.depKind === null) return null;
+  return {
     repository: row.depRepository,
     number: row.depNumber,
     kind: row.depKind === "pr" ? "pr" : "issue",
   };
+}
+
+export function toDependencyWaitView(row: SessionDependencyWait): DependencyWaitView {
+  const dependency = dependencyRefFromRow(row);
   return {
     id: row.id,
     repositoryFullName: row.repositoryFullName,
     issueNumber: row.issueNumber,
     dependency,
-    dependencyUrl: buildDependencyUrl(dependency),
+    dependencyUrl: dependency ? buildDependencyUrl(dependency) : "",
     conditions: parseConditions(row.conditions),
     reason: row.reason,
     status: parseDependencyWaitStatus(row.status) ?? "WAITING",
@@ -397,6 +403,90 @@ export async function registerDependencyWait(
   return advanced ?? toDependencyWaitView(row);
 }
 
+/**
+ * 依存先を持たない日付待ち（#6742）の登録。画面から、確認待ちのIssueに日時を決めて待たせる。
+ * 登録時に`00.check-user`を外して確認待ちの一覧と件数から除き、日時が来たら巡回が
+ * `scheduledAction`（confirm＝確認待ちへ戻す／ready＝未着手へ戻す）に従って待ちを終える。
+ */
+export async function registerDateWait(
+  params: {
+    repositoryFullName: string;
+    issueNumber: number;
+    reason: string;
+    schedule: DependencyWaitSchedule;
+  },
+  deps: Deps = defaultDeps,
+): Promise<DependencyWaitView> {
+  const activeKey = activeKeyFor(params.repositoryFullName, params.issueNumber);
+  const data = {
+    depRepository: null,
+    depNumber: null,
+    depKind: null,
+    conditions: [] as DependencyWaitCondition[],
+    reason: params.reason,
+    source: "manual" as const,
+    status: "WAITING" as DependencyWaitStatus,
+    lastObservation: undefined,
+    lastError: null,
+    failureReason: null,
+    resumeFailedAt: null,
+    autoRetryCount: 0,
+    notifiedKey: null,
+    resumeJobId: null,
+    resumeRequestedAt: null,
+    resumeSentAt: null,
+    satisfiedAt: null,
+    registeredAt: deps.now(),
+    suspendedAt: null,
+    suspendedHost: null,
+    suspendedClaudeModel: null,
+    scheduledAt: params.schedule.scheduledAt,
+    scheduledAction: params.schedule.scheduledAction,
+  };
+  const existing = await db.sessionDependencyWait.findUnique({ where: { activeKey } });
+  const row = existing
+    ? await db.sessionDependencyWait.update({ where: { id: existing.id }, data })
+    : await db.sessionDependencyWait.create({
+        data: {
+          ...data,
+          repositoryFullName: params.repositoryFullName,
+          issueNumber: params.issueNumber,
+          activeKey,
+        },
+      });
+  await reportWaitProgress(params.repositoryFullName, params.issueNumber, "ready", [
+    "planning",
+    "implementation",
+  ]);
+  // 人の操作を根拠に、確認待ちの札を外す（#6742）。質問・停止の理由だけを外し、マージ待ちは残す
+  await clearCheckUserForDateWait(row);
+  const view = toDependencyWaitView(row);
+  await postIssueComment(
+    params.repositoryFullName,
+    params.issueNumber,
+    `確認待ちを外して日付待ちにしました。${describeDependencySchedule(view)?.sentence ?? ""}。`,
+  );
+  return view;
+}
+
+/** 日付待ちの登録で、人の操作を根拠に確認待ちを外す（#6742）。理由が`input`/`blocked`のときだけ */
+async function clearCheckUserForDateWait(row: SessionDependencyWait): Promise<void> {
+  const parsed = parseRepositoryFullName(row.repositoryFullName);
+  if (!parsed) return;
+  const { owner, repo } = parsed;
+  try {
+    if (await isSessionAwaitingInput(row)) return;
+    const token = await resolveInstallationToken(row.repositoryFullName);
+    if (!token) return;
+    const cleared = await removeCheckUserWithReason(owner, repo, row.issueNumber, token, {
+      onlyReasons: ["input", "blocked"],
+    });
+    if (cleared) await rerunAutoMergeForIssue({ owner, repo, issueNumber: row.issueNumber, token });
+  } catch (error) {
+    console.error(`[dependency-wait] 確認待ちを外せませんでした（${row.repositoryFullName}#${row.issueNumber}）`, error);
+  }
+}
+
 /** セッションが入力待ち（質問・許可待ち）の間は、確認待ちを外さない */
 async function isSessionAwaitingInput(row: SessionDependencyWait): Promise<boolean> {
   const session = await findDispatchSessionForIssue({
@@ -433,7 +523,12 @@ export async function scheduleDependencyWait(
 ): Promise<DependencyWaitView | null | "not_schedulable"> {
   const row = await db.sessionDependencyWait.findUnique({ where: { id } });
   if (!row) return null;
-  if (!row.activeKey || !["WAITING", "NEEDS_CONFIRM", "RESUME_FAILED"].includes(row.status)) {
+  // 日付待ち（依存先なし）は`registerDateWait`で日時を置き換える。ここでは扱わない
+  if (
+    row.depRepository === null ||
+    !row.activeKey ||
+    !["WAITING", "NEEDS_CONFIRM", "RESUME_FAILED"].includes(row.status)
+  ) {
     return "not_schedulable";
   }
   const { applied, row: updated } = await updateObservedWait(row, {
@@ -677,6 +772,8 @@ async function requestResume(
   options: { manual: boolean; stashInput: boolean },
 ): Promise<SessionDependencyWait> {
   if (!row.activeKey || !["WAITING", "NEEDS_CONFIRM", "RESUME_FAILED"].includes(row.status)) return row;
+  const ref = dependencyRefFromRow(row);
+  if (!ref) return row; // 日付待ち（依存先なし）は`advanceDependencyWait`が先に分岐する
   const session = await findDispatchSessionForIssue({
     repositoryFullName: row.repositoryFullName,
     issueNumber: row.issueNumber,
@@ -710,14 +807,9 @@ async function requestResume(
     issueNumber: row.issueNumber,
     hostName: session.host,
     kind: "INSTRUCTION",
-    instruction: buildDependencyResumeInstruction(
-      {
-        repository: row.depRepository,
-        number: row.depNumber,
-        kind: row.depKind === "pr" ? "pr" : "issue",
-      },
-      { selfCheck: isScheduledSelfCheckResume(current, now) },
-    ),
+    instruction: buildDependencyResumeInstruction(ref, {
+      selfCheck: isScheduledSelfCheckResume(current, now),
+    }),
     recovery: false,
     // 未送信入力の退避（#4383）。確認ダイアログを通した手動の再開だけが立てる
     stashInput: options.stashInput,
@@ -745,11 +837,11 @@ export async function advanceDependencyWait(
   if (status === "RESUME_SENT") return toDependencyWaitView(await trackSent(row, now));
   if (status === "RESUMED" || status === "CANCELLED") return toDependencyWaitView(row);
 
-  const ref: DependencyRef = {
-    repository: row.depRepository,
-    number: row.depNumber,
-    kind: row.depKind === "pr" ? "pr" : "issue",
-  };
+  // 依存先を持たない日付待ち（#6742）。依存先の観測は無く、日時だけで進める
+  const ref = dependencyRefFromRow(row);
+  if (!ref) {
+    return toDependencyWaitView(await advanceDateOnlyWait(row, now));
+  }
   const conditions = parseConditions(row.conditions);
 
   let results: ConditionResult[];
@@ -833,6 +925,71 @@ export async function advanceDependencyWait(
     return toDependencyWaitView(requested);
   }
   return toDependencyWaitView(row);
+}
+
+/**
+ * 依存先を持たない日付待ち（#6742）を前へ進める。日時の前は待ちのままで、日時が来たら
+ * `scheduledAction`に従って待ちを終える（confirm＝確認待ちへ戻す／ready＝未着手へ戻す）。
+ * 依存先の観測も再開も無いので、`CANCELLED`で終わって「依存待ち」ビューから外れる。
+ */
+async function advanceDateOnlyWait(row: SessionDependencyWait, now: Date): Promise<SessionDependencyWait> {
+  const scheduledAction = parseDependencyScheduleAction(row.scheduledAction);
+  const due = !!row.scheduledAt && row.scheduledAt.getTime() <= now.getTime();
+  if (!due) {
+    return (await updateObservedWait(row, { lastCheckedAt: now, lastError: null })).row;
+  }
+  const cancelled = await updateObservedWait(row, {
+    status: "CANCELLED",
+    activeKey: null,
+    lastCheckedAt: now,
+    lastError: null,
+  });
+  if (!cancelled.applied || cancelled.row.status !== "CANCELLED") return cancelled.row;
+  if (scheduledAction === "confirm") {
+    await notifyOnce(cancelled.row, "date_confirm", async () => {
+      await postIssueComment(
+        row.repositoryFullName,
+        row.issueNumber,
+        "指定した日時になったため、確認待ちに戻しました。続け方を指示してください。",
+      );
+      await raiseCheckUser(row.repositoryFullName, row.issueNumber, "blocked");
+    });
+  } else {
+    await notifyOnce(cancelled.row, "date_ready", () =>
+      postIssueComment(
+        row.repositoryFullName,
+        row.issueNumber,
+        "指定した日時になったため、日付待ちを解除して未着手へ戻しました。",
+      ),
+    );
+  }
+  return cancelled.row;
+}
+
+/**
+ * 日付待ち（#6742）を、日時を待たずに今すぐ確認待ちへ戻す（画面の「今すぐ確認待ちに戻す」）。
+ * 待ちを終えて`00.check-user`を付け直すだけで、依存先の観測・再開は無い。
+ */
+export async function resolveDateWaitNow(id: string): Promise<DependencyWaitView | null | "not_date_wait"> {
+  const row = await db.sessionDependencyWait.findUnique({ where: { id } });
+  if (!row) return null;
+  if (row.depRepository !== null || !row.activeKey || row.status !== "WAITING") return "not_date_wait";
+  const cancelled = await updateObservedWait(row, {
+    status: "CANCELLED",
+    activeKey: null,
+    lastCheckedAt: new Date(),
+    lastError: null,
+  });
+  if (!cancelled.applied || cancelled.row.status !== "CANCELLED") return toDependencyWaitView(cancelled.row);
+  await notifyOnce(cancelled.row, "date_confirm", async () => {
+    await postIssueComment(
+      row.repositoryFullName,
+      row.issueNumber,
+      "日付待ちを解除して、確認待ちに戻しました。続け方を指示してください。",
+    );
+    await raiseCheckUser(row.repositoryFullName, row.issueNumber, "blocked");
+  });
+  return toDependencyWaitView(cancelled.row);
 }
 
 async function releaseScheduledWait(

@@ -21,6 +21,7 @@ import {
   describeDependencySchedule,
   describeDependencyWait,
   describeResumeNotStarted,
+  isDateOnlyDependencyWait,
   isScheduledSelfCheckResume,
   describeWaitTarget,
   isClosedWaitReviewCandidate,
@@ -64,7 +65,7 @@ export function DependencyWaitBadge({ wait }: { wait: DependencyWaitView }) {
   return (
     <span
       data-testid="dependency-wait-badge"
-      title={`${wait.reason}（${formatDependencyRef(wait.dependency)}）`}
+      title={wait.dependency ? `${wait.reason}（${formatDependencyRef(wait.dependency)}）` : wait.reason}
       className={cn(
         "inline-flex w-fit shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
         TONE_CLASS[notice.tone],
@@ -84,6 +85,7 @@ export function DependencyWaitPanel({
   dispatch: DispatchStateHandle;
 }) {
   const notice = describeDependencyWait(wait);
+  const dateOnly = isDateOnlyDependencyWait(wait);
   const [message, setMessage] = useState<string | null>(null);
   const active = wait.status !== "RESUMED" && wait.status !== "CANCELLED";
   const canResume =
@@ -106,7 +108,10 @@ export function DependencyWaitPanel({
   const canRevise = isClosedWaitReviewCandidate(wait);
   const history = wait.conditionHistory ?? [];
 
-  async function run(action: "recheck" | "resume" | "cancel" | "revise", options?: { stashInput?: boolean }) {
+  async function run(
+    action: "recheck" | "resume" | "cancel" | "revise" | "resolve-date",
+    options?: { stashInput?: boolean },
+  ) {
     setMessage(null);
     const result = await dispatch.controlDependencyWait({ id: wait.id, action, ...options });
     if (!result.ok) setMessage(result.message);
@@ -129,8 +134,10 @@ export function DependencyWaitPanel({
                 <CircleHelp aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
               )}
               <span>
-                <span className="font-medium">{describeWaitTarget(wait.dependency, r.condition)}</span>
-                <span className="text-muted-foreground">: {r.detail}</span>
+                <span className="font-medium">
+                  {wait.dependency ? describeWaitTarget(wait.dependency, r.condition) : r.detail}
+                </span>
+                {wait.dependency && <span className="text-muted-foreground">: {r.detail}</span>}
               </span>
             </li>
           ))}
@@ -186,15 +193,17 @@ export function DependencyWaitPanel({
           <ToneIcon tone={notice.tone} />
           {notice.label}
         </span>
-        <a
-          href={wait.dependencyUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
-        >
-          {formatDependencyRef(wait.dependency)}
-          <ExternalLink className="size-3" />
-        </a>
+        {wait.dependency && (
+          <a
+            href={wait.dependencyUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
+          >
+            {formatDependencyRef(wait.dependency)}
+            <ExternalLink className="size-3" />
+          </a>
+        )}
       </div>
 
       {active ? (
@@ -209,17 +218,19 @@ export function DependencyWaitPanel({
 
       {active && (
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={dispatch.isSubmitting}
-            onClick={() => void run("recheck")}
-          >
-            <RefreshCw className="size-3.5" />
-            条件を再確認
-          </Button>
-          {canResume && (
+          {!dateOnly && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={dispatch.isSubmitting}
+              onClick={() => void run("recheck")}
+            >
+              <RefreshCw className="size-3.5" />
+              条件を再確認
+            </Button>
+          )}
+          {canResume && !dateOnly && (
             <Button
               type="button"
               size="sm"
@@ -267,25 +278,46 @@ export function DependencyWaitPanel({
               developマージ待ちへ見直す
             </Button>
           )}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={dispatch.isSubmitting}
-            onClick={() => setConfirmingCancel(true)}
-          >
-            <XCircle className="size-3.5" />
-            待機を解除
-          </Button>
+          {dateOnly ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={dispatch.isSubmitting}
+              onClick={() => void run("resolve-date")}
+            >
+              <XCircle className="size-3.5" />
+              今すぐ確認待ちに戻す
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={dispatch.isSubmitting}
+              onClick={() => setConfirmingCancel(true)}
+            >
+              <XCircle className="size-3.5" />
+              待機を解除
+            </Button>
+          )}
         </div>
       )}
       {active && canResume && scheduling && (
         <DependencyScheduleForm
           busy={dispatch.isSubmitting}
+          allowResume={!dateOnly}
           onCancel={() => setScheduling(false)}
           onSubmit={async (until, then) => {
             setMessage(null);
-            const result = await dispatch.controlDependencyWait({ id: wait.id, action: "schedule", until, then });
+            const result = dateOnly
+              ? await dispatch.registerDateWait({
+                  repositoryFullName: wait.repositoryFullName,
+                  issueNumber: wait.issueNumber,
+                  until,
+                  then: then === "resume" ? "confirm" : then,
+                })
+              : await dispatch.controlDependencyWait({ id: wait.id, action: "schedule", until, then });
             if (result.ok) setScheduling(false);
             else setMessage(result.message);
           }}
@@ -307,7 +339,7 @@ export function DependencyWaitPanel({
         issueNumber={wait.issueNumber}
         reloadKey={wait.status}
       />
-      {session && stashRejection === null && (
+      {session && stashRejection === null && wait.dependency && (
         <StashConfirmDialog
           open={confirmingStash}
           onOpenChange={setConfirmingStash}
@@ -331,7 +363,7 @@ export function DependencyWaitPanel({
           <AlertDialogHeader>
             <AlertDialogTitle>依存待ちを解除しますか？</AlertDialogTitle>
             <AlertDialogDescription>
-              {formatDependencyRef(wait.dependency)}の待機を取り消します。条件が成立しても、このセッションへ
+              {wait.dependency ? `${formatDependencyRef(wait.dependency)}の待機を取り消します。` : ""}条件が成立しても、このセッションへ
               再開の指示は送られなくなります。
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -349,6 +381,60 @@ export function DependencyWaitPanel({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+/**
+ * 依存先を持たない日付待ち（#6742）の登録口。確認待ちのIssueに日時を決めて待たせ、
+ * 日時まで確認待ちの一覧と件数から外す（「待機として辿れる」のは登録後に`DependencyWaitPanel`が
+ * 出す）。扱いは「確認待ちに戻す」か「未着手に戻す」だけで、「自動で再開」は無い。
+ */
+export function DateWaitScheduleControl({
+  repositoryFullName,
+  issueNumber,
+  dispatch,
+}: {
+  repositoryFullName: string;
+  issueNumber: number;
+  dispatch: DispatchStateHandle;
+}) {
+  const [scheduling, setScheduling] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  return (
+    <div data-testid="date-wait-schedule-control" className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-expanded={scheduling}
+          disabled={dispatch.isSubmitting}
+          onClick={() => setScheduling((open) => !open)}
+        >
+          <Clock className="size-3.5" />
+          日時を決めて待つ
+        </Button>
+      </div>
+      {scheduling && (
+        <DependencyScheduleForm
+          busy={dispatch.isSubmitting}
+          allowResume={false}
+          onCancel={() => setScheduling(false)}
+          onSubmit={async (until, then) => {
+            setMessage(null);
+            const result = await dispatch.registerDateWait({
+              repositoryFullName,
+              issueNumber,
+              until,
+              then: then === "resume" ? "confirm" : then,
+            });
+            if (result.ok) setScheduling(false);
+            else setMessage(result.message);
+          }}
+        />
+      )}
+      {message && <p className="text-xs text-destructive">{message}</p>}
     </div>
   );
 }

@@ -4,7 +4,11 @@ import { Loader2, Server } from "lucide-react";
 import { useState } from "react";
 
 import { CancelWorkflowRunButton } from "@/components/dashboard/cancel-workflow-run-button";
-import { DependencyWaitPanel, LegacyHoldNotice } from "@/components/dashboard/dependency-wait-panel";
+import {
+  DateWaitScheduleControl,
+  DependencyWaitPanel,
+  LegacyHoldNotice,
+} from "@/components/dashboard/dependency-wait-panel";
 import { CheckUserReasonNotice } from "@/components/dashboard/check-user-reason-notice";
 import { CodeReviewJobStatus } from "@/components/dashboard/code-review-job-status";
 import { DispatchJobStatus } from "@/components/dashboard/dispatch-job-status";
@@ -21,7 +25,7 @@ import { findDispatchJobForIssue } from "@/lib/dispatch/dispatch-job";
 import type { IssueExecutionTarget } from "@/lib/dispatch/issue-execution-target";
 import { describeDispatchJobWaitReason } from "@/lib/dispatch/queue-summary";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
-import { withoutCheckUserLabels } from "@/lib/github/approval-labels";
+import { checkUserReason, isApprovalPending, withoutCheckUserLabels } from "@/lib/github/approval-labels";
 import {
   isCheckUserNoticeShownInStatus,
   type CheckUserGuidance,
@@ -145,13 +149,21 @@ export function IssueStatusCard({
     (dispatch.dependencyWaits ?? []).find(
       (w) => w.repositoryFullName === issue.repositoryFullName && w.issueNumber === issue.number,
     ) ?? null;
+  // 依存先を持たない日付待ち（#6742）。確認待ち（質問・停止）で、走っているセッションが無い
+  // Issueにだけ「日時を決めて待つ」を出す
+  const canScheduleDateWait =
+    dependencyWait === null &&
+    isApprovalPending(issue.labels) &&
+    (checkUserReason(issue.labels) === "blocked" || checkUserReason(issue.labels) === "input") &&
+    issueSession?.state !== "ALIVE";
   const hasActivity =
     dependencyWait !== null ||
     dispatchJob !== null ||
     issueSession !== null ||
     localOnly ||
     qaAnswerPending ||
-    hasCancelableRun;
+    hasCancelableRun ||
+    canScheduleDateWait;
   /**
    * 起動ジョブの行をセッションの行へ畳むか（#1676）。
    *
@@ -205,6 +217,13 @@ export function IssueStatusCard({
           {dependencyWait && <DependencyWaitPanel wait={dependencyWait} dispatch={dispatch} />}
           {!dependencyWait && issue.labels.some((l) => l.name === "11.local") && (
             <LegacyHoldNotice
+              repositoryFullName={issue.repositoryFullName}
+              issueNumber={issue.number}
+              dispatch={dispatch}
+            />
+          )}
+          {canScheduleDateWait && (
+            <DateWaitScheduleControl
               repositoryFullName={issue.repositoryFullName}
               issueNumber={issue.number}
               dispatch={dispatch}
