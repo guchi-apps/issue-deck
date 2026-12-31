@@ -268,7 +268,7 @@ export function MentionTextarea({
   function uploadImageFiles(files: Iterable<File>) {
     for (const file of files) {
       if (ACCEPTED_IMAGE_TYPES.includes(file.type)) {
-        uploadImage(file);
+        uploadImage(file).catch(console.error);
       }
     }
   }

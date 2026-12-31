@@ -243,7 +243,7 @@ export function PullRequestRepairButtons({
                 // 起動結果を待たずに閉じないよう、既定の閉じる動作を止めてから実行する
                 // （マージボタンと同じ扱い）。
                 event.preventDefault();
-                runRepair();
+                runRepair().catch(console.error);
               }}
               disabled={isSubmitting}
             >

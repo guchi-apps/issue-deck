@@ -26,6 +26,8 @@ jobs:
   # Lint・型チェック・単体テスト・Buildは同時に実行し、下の`lint-and-build`が結果をまとめる（#5786）。
   lint:
     runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
 
     steps:
       - name: Checkout code

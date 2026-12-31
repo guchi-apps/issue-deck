@@ -102,7 +102,7 @@ export function useManualStepPrerequisites(
       }
     }
 
-    load();
+    load().catch(console.error);
     return () => {
       cancelled = true;
       controller.abort();

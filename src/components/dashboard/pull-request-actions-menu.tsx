@@ -173,7 +173,7 @@ export function PullRequestActionsMenu({
               onClick={(event) => {
                 // 結果を待たずに閉じないよう、既定の閉じる動作を止めてから実行する
                 event.preventDefault();
-                runClose();
+                runClose().catch(console.error);
               }}
               disabled={isSubmitting}
             >

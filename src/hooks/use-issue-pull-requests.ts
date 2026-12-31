@@ -149,7 +149,7 @@ export function useIssuePullRequests(
       }
     }
 
-    load(false);
+    load(false).catch(console.error);
     // マージ待ち・PR待ちのIssueでは、まだ何も取れていない時点から回し始める。CIが始まる前
     // （動きうるPRがまだ無い状態）を初回の取得だけで見切らないため
     if (pollWhileCiRunning) applyPolling(ISSUE_PULL_REQUEST_POLL_INTERVAL_MS);
