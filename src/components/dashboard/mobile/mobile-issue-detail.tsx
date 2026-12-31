@@ -38,6 +38,7 @@ import { selectSecretInputRequests, summarizeSecretRequests } from "@/lib/dispat
 import { CloseIssueDialog } from "@/components/dashboard/close-issue-dialog";
 import { DeleteIssueDialog } from "@/components/dashboard/delete-issue-dialog";
 import { CommandApprovalPanel } from "@/components/dashboard/command-approval-panel";
+import { CommandPlanBands } from "@/components/dashboard/command-plan-band";
 import { findCommandApprovalsForIssue } from "@/lib/dispatch/command-approval";
 import { IssueArtifactPanel } from "@/components/dashboard/issue-artifact-panel";
 import {
@@ -992,6 +993,11 @@ export function MobileIssueDetail({
           {(questionAnswerPending || planDecisionPending) && artifacts.length > 0 && (
             <IssueArtifactPanel artifacts={artifacts} isFailed={isArtifactsFailed} onReload={reloadArtifacts} />
           )}
+          <CommandPlanBands
+            repositoryFullName={issue.repositoryFullName}
+            issueNumber={issue.number}
+            dispatch={dispatch}
+          />
           {commandApprovals.length > 0 && (
             <CommandApprovalPanel
               key={commandApprovals[0].id}
@@ -1460,6 +1466,11 @@ export function MobileIssueDetail({
             />
 
             {/* 手作業セッションのコマンドの承認（#6678）。並んだ依頼は古い順に1件ずつ出す */}
+            <CommandPlanBands
+              repositoryFullName={issue.repositoryFullName}
+              issueNumber={issue.number}
+              dispatch={dispatch}
+            />
             {commandApprovals.length > 0 && (
               <div {...checkUserTargetProps("question")}>
                 <CommandApprovalPanel
