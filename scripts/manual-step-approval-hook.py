@@ -142,6 +142,8 @@ def decide():
             "sessionDir": session_dir,
             "tmpDir": tmp_dir,
             "vpsTarget": config["MANUAL_STEP_VPS_SSH_TARGET"] or None,
+            # まとめて承認した一覧（#6760）を、出したセッションにだけ効かせる
+            "sessionId": call.get("session_id"),
             "waitSeconds": WAIT_SECONDS,
         },
     )
@@ -166,7 +168,7 @@ def decide():
         except Exception:  # noqa: BLE001
             pass
         raise
-    return ("allow", "利用者がIssueDeckの画面でこの1回の実行を許可しました。")
+    return ("allow", "利用者がIssueDeckの画面でこの実行を許可しました。")
 
 
 def main():

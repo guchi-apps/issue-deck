@@ -1,15 +1,22 @@
-import type { ManualStepCommandApproval } from "@prisma/client";
+import type { ManualStepCommandApproval, ManualStepCommandPlanItem } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import {
   COMMAND_APPROVAL_LOST_MS,
+  type ActiveCommandPlanView,
   type CommandApprovalDecision,
   type CommandApprovalRejection,
   type CommandApprovalStatus,
   type CommandApprovalView,
+  type CommandPlanItemView,
 } from "@/lib/dispatch/command-approval";
 import { resolveSessionPlanCheckUser } from "@/lib/dispatch/session-plan";
 import type { ManualStepCommandTarget } from "@/lib/manual-step-approval";
+import {
+  COMMAND_PLAN_TOOL_NAME,
+  COMMAND_PLAN_VALID_MS,
+  type CommandPlanItem,
+} from "@/lib/manual-step-command-plan";
 
 /**
  * 手作業セッションのコマンド承認（#6678）のうち、DBに触る部分。
@@ -19,8 +26,26 @@ import type { ManualStepCommandTarget } from "@/lib/manual-step-approval";
  * 自分の答えを待っている。
  */
 
+const splitImpact = (impact: string) => impact.split("\n").filter((line) => line !== "");
+const joinImpact = (impact: readonly string[]) => impact.map((line) => line.replace(/\s+/g, " ")).join("\n");
+
+function toItemView(item: ManualStepCommandPlanItem): CommandPlanItemView {
+  return {
+    id: item.id,
+    title: item.title,
+    condition: item.condition,
+    undo: item.undo,
+    command: item.command,
+    target: item.target as ManualStepCommandTarget,
+    impact: splitImpact(item.impact),
+    maxUses: item.maxUses,
+    uses: item.uses,
+    lastUsedAt: item.lastUsedAt?.toISOString() ?? null,
+  };
+}
+
 function toView(
-  row: ManualStepCommandApproval,
+  row: ManualStepCommandApproval & { planItems?: ManualStepCommandPlanItem[] },
   previous: ManualStepCommandApproval | null = null,
 ): CommandApprovalView {
   return {
@@ -33,7 +58,7 @@ function toView(
     description: row.description,
     cwd: row.cwd,
     target: row.target as ManualStepCommandTarget,
-    impact: row.impact.split("\n").filter((line) => line !== ""),
+    impact: splitImpact(row.impact),
     status: row.status,
     expiresAt: row.expiresAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
@@ -45,6 +70,7 @@ function toView(
           delivered: previous.deliveredAt !== null,
         }
       : null,
+    planItems: (row.planItems ?? []).map(toItemView),
   };
 }
 
@@ -52,6 +78,7 @@ export async function createCommandApproval(params: {
   repositoryFullName: string;
   issueNumber: number;
   hostName: string | null;
+  sessionId?: string | null;
   toolName: string;
   command: string;
   description: string | null;
@@ -59,6 +86,8 @@ export async function createCommandApproval(params: {
   target: ManualStepCommandTarget;
   impact: readonly string[];
   waitSeconds: number;
+  /** これから行う操作の一覧（#6760） */
+  planItems?: readonly CommandPlanItem[];
   now?: Date;
 }): Promise<string> {
   const now = params.now ?? new Date();
@@ -67,18 +96,165 @@ export async function createCommandApproval(params: {
       repositoryFullName: params.repositoryFullName,
       issueNumber: params.issueNumber,
       hostName: params.hostName,
+      sessionId: params.sessionId ?? null,
       toolName: params.toolName,
       command: params.command,
       description: params.description,
       cwd: params.cwd,
       target: params.target,
-      impact: params.impact.map((line) => line.replace(/\s+/g, " ")).join("\n"),
+      impact: joinImpact(params.impact),
       lastPolledAt: now,
       expiresAt: new Date(now.getTime() + params.waitSeconds * 1000),
+      ...(params.planItems && {
+        planItems: {
+          create: params.planItems.map((item, position) => ({ ...item, position, impact: joinImpact(item.impact) })),
+        },
+      }),
     },
     select: { id: true },
   });
   return created.id;
+}
+
+/**
+ * 承認済みの一覧（#6760）に載っている実行なら、1回ぶんを使い、許可済みの依頼を作ってidを返す。
+ * フックは普通の承認と同じく結論を取りに来る。載っていなければ`null`（1件ずつ聞く）。
+ *
+ * **同じIssue・同じセッション・同じ場所で、コマンドが1文字も違わないときだけ。** 比較はここで行う
+ * （DBの照合順序は、大文字小文字や末尾の空白の違いを同じとみなす）。
+ */
+export async function consumeCommandPlanItem(params: {
+  repositoryFullName: string;
+  issueNumber: number;
+  hostName: string | null;
+  sessionId: string | null;
+  toolName: string;
+  command: string;
+  cwd: string;
+  now?: Date;
+}): Promise<string | null> {
+  const { sessionId, command, cwd, toolName } = params;
+  if (!sessionId || toolName !== "Bash") return null;
+  const now = params.now ?? new Date();
+  const plans = await db.manualStepCommandApproval.findMany({
+    where: {
+      repositoryFullName: params.repositoryFullName,
+      issueNumber: params.issueNumber,
+      sessionId,
+      toolName: COMMAND_PLAN_TOOL_NAME,
+      status: "APPROVED",
+      decidedAt: { gt: new Date(now.getTime() - COMMAND_PLAN_VALID_MS) },
+    },
+    include: { planItems: { where: { approved: true }, orderBy: { position: "asc" } } },
+    orderBy: { createdAt: "asc" },
+  });
+  for (const plan of plans) {
+    if (plan.sessionId !== sessionId || plan.cwd !== cwd) continue;
+    for (const item of plan.planItems) {
+      if (item.command !== command || item.uses >= item.maxUses) continue;
+      // 同時に来た実行と取り消しに負けたら、使ったことにしない
+      const used = await db.manualStepCommandPlanItem.updateMany({
+        where: { id: item.id, approved: true, uses: item.uses },
+        data: { uses: { increment: 1 }, lastUsedAt: now },
+      });
+      if (used.count === 0) continue;
+      const created = await db.manualStepCommandApproval.create({
+        data: {
+          repositoryFullName: params.repositoryFullName,
+          issueNumber: params.issueNumber,
+          hostName: params.hostName,
+          sessionId,
+          toolName,
+          command,
+          description: item.title,
+          cwd,
+          target: item.target,
+          impact: item.impact,
+          status: "APPROVED",
+          decidedByUserId: plan.decidedByUserId,
+          decidedAt: now,
+          lastPolledAt: now,
+          expiresAt: now,
+        },
+        select: { id: true },
+      });
+      return created.id;
+    }
+  }
+  return null;
+}
+
+/** 承認済みの一覧の、まだ使っていない分を取り消す（#6760） */
+export async function revokeCommandPlan(approvalId: string): Promise<void> {
+  await db.manualStepCommandPlanItem.updateMany({
+    where: { approvalId, approved: true },
+    data: { approved: false },
+  });
+}
+
+/** 画面に出す、承認済みで効いている一覧（#6760）。動いているセッションのものだけ */
+export async function listActiveCommandPlans(
+  userId: string,
+  now: Date = new Date(),
+): Promise<ActiveCommandPlanView[]> {
+  const rows = await db.manualStepCommandApproval.findMany({
+    where: {
+      toolName: COMMAND_PLAN_TOOL_NAME,
+      status: "APPROVED",
+      decidedAt: { gt: new Date(now.getTime() - COMMAND_PLAN_VALID_MS) },
+      planItems: { some: { approved: true } },
+    },
+    include: { planItems: { where: { approved: true }, orderBy: { position: "asc" } } },
+    orderBy: { createdAt: "asc" },
+    take: 50,
+  });
+  if (rows.length === 0) return [];
+  const [names, sessions] = await Promise.all([
+    accessibleRepositoryNames(userId, rows),
+    db.dispatchSession.findMany({
+      where: {
+        state: "ALIVE",
+        repositoryFullName: { in: [...new Set(rows.map((row) => row.repositoryFullName))] },
+        issueNumber: { in: [...new Set(rows.map((row) => row.issueNumber))] },
+      },
+      select: { repositoryFullName: true, issueNumber: true, firstSeenAt: true },
+    }),
+  ]);
+  return rows.flatMap((row) => {
+    const { decidedAt } = row;
+    const alive = sessions.some(
+      (session) =>
+        session.repositoryFullName === row.repositoryFullName &&
+        session.issueNumber === row.issueNumber &&
+        decidedAt !== null &&
+        session.firstSeenAt <= decidedAt,
+    );
+    if (!decidedAt || !alive || !names.has(row.repositoryFullName)) return [];
+    return [
+      {
+        id: row.id,
+        repositoryFullName: row.repositoryFullName,
+        issueNumber: row.issueNumber,
+        validUntil: new Date(decidedAt.getTime() + COMMAND_PLAN_VALID_MS).toISOString(),
+        items: row.planItems.map(toItemView),
+      },
+    ];
+  });
+}
+
+/** コマンドの全文を返すので、**連携しているリポジトリのぶんだけ**にする */
+async function accessibleRepositoryNames(
+  userId: string,
+  rows: readonly { repositoryFullName: string }[],
+): Promise<Set<string>> {
+  const accessible = await db.repository.findMany({
+    where: {
+      fullName: { in: [...new Set(rows.map((row) => row.repositoryFullName))] },
+      installation: { userInstallations: { some: { userId } } },
+    },
+    select: { fullName: true },
+  });
+  return new Set(accessible.map((repository) => repository.fullName));
 }
 
 /** 待ちの生存を書く間隔。フックは数秒おきに来るので、毎回は書かない */
@@ -123,17 +299,37 @@ export async function decideCommandApproval(params: {
   id: string;
   decision: CommandApprovalDecision;
   decidedByUserId: string;
+  /** 一覧（#6760）で承認する操作。外したものは、行うときに改めて聞く */
+  itemIds?: readonly string[];
   now?: Date;
 }): Promise<{ ok: true; approval: CommandApprovalView } | { ok: false; rejection: CommandApprovalRejection }> {
   const now = params.now ?? new Date();
-  const updated = await db.manualStepCommandApproval.updateMany({
-    where: { id: params.id, status: "WAITING", expiresAt: { gt: now } },
+  const write = {
+    where: { id: params.id, status: "WAITING" as const, expiresAt: { gt: now } },
     data: {
-      status: params.decision === "approve" ? "APPROVED" : "REJECTED",
+      status: params.decision === "approve" ? ("APPROVED" as const) : ("REJECTED" as const),
       decidedByUserId: params.decidedByUserId,
       decidedAt: now,
     },
-  });
+  };
+  const target = await db.manualStepCommandApproval.findUnique({ where: { id: params.id } });
+  let updated: { count: number };
+  if (target?.toolName === COMMAND_PLAN_TOOL_NAME && params.decision === "approve") {
+    const chosen = { approvalId: params.id, id: { in: [...new Set(params.itemIds ?? [])] } };
+    // 選んだ操作が1件も残っていないのに、一覧だけ承認済みにしない
+    if ((await db.manualStepCommandPlanItem.count({ where: chosen })) === 0) {
+      return { ok: false, rejection: "no_items" };
+    }
+    updated = await db.$transaction(async (tx) => {
+      const result = await tx.manualStepCommandApproval.updateMany(write);
+      if (result.count > 0) {
+        await tx.manualStepCommandPlanItem.updateMany({ where: chosen, data: { approved: true } });
+      }
+      return result;
+    });
+  } else {
+    updated = await db.manualStepCommandApproval.updateMany(write);
+  }
   const row = await db.manualStepCommandApproval.findUnique({ where: { id: params.id } });
   if (!row) return { ok: false, rejection: "not_found" };
   if (updated.count === 0) {
@@ -151,20 +347,13 @@ export async function listWaitingCommandApprovals(
   await sweepCommandApprovals(now);
   const rows = await db.manualStepCommandApproval.findMany({
     where: { status: "WAITING" },
+    include: { planItems: { orderBy: { position: "asc" } } },
     // 先に来た依頼から並べる。後から来たものが割り込むと、押す直前に中身が入れ替わる
     orderBy: { createdAt: "asc" },
     take: 50,
   });
   if (rows.length === 0) return [];
-  // コマンドの全文を返すので、**連携しているリポジトリのぶんだけ**にする
-  const accessible = await db.repository.findMany({
-    where: {
-      fullName: { in: [...new Set(rows.map((row) => row.repositoryFullName))] },
-      installation: { userInstallations: { some: { userId } } },
-    },
-    select: { fullName: true },
-  });
-  const names = new Set(accessible.map((repository) => repository.fullName));
+  const names = await accessibleRepositoryNames(userId, rows);
   return Promise.all(
     rows
       .filter((row) => names.has(row.repositoryFullName))
@@ -196,7 +385,8 @@ async function findPreviousApproved(
       select: { firstSeenAt: true },
     }),
   ]);
-  if (previous?.status !== "APPROVED" || !previous.decidedAt) return null;
+  // 一覧の承認（#6760）は操作の実行ではない。進み具合は別の帯に出す
+  if (previous?.status !== "APPROVED" || !previous.decidedAt || previous.toolName === COMMAND_PLAN_TOOL_NAME) return null;
   const since = Math.max(
     now.getTime() - PREVIOUS_APPROVAL_MAX_AGE_MS,
     session?.firstSeenAt.getTime() ?? 0,

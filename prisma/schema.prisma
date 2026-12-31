@@ -1982,11 +1982,14 @@ enum ManualStepAutoStartStatus {
 /// `SessionQuestionRequest`とは別に持つ。あちらは質問文を切り詰め、同じIssueの新しい質問が古い待ちを
 /// 失効させるが、承認は**実行する全文**を見せる必要があり、並んだ依頼（サブエージェントなど）も
 /// それぞれ独立に決まる。**1行が1回の呼び出しに対応し、許可はその1回にしか効かない。**
+/// `toolName`が`CommandPlan`の行だけは、これから行う操作の一覧（#6760）の承認で、中身は`planItems`が持つ。
 model ManualStepCommandApproval {
   id                 String                          @id @default(cuid())
   repositoryFullName String
   issueNumber        Int
   hostName           String?
+  // Claude Codeのセッション（`session_id`）。一覧の承認は、出したセッションにだけ効く
+  sessionId          String?                         @db.VarChar(64)
   toolName           String
   // 実行する内容の全文。Issueコメント・Push通知には出さない
   command            String                          @db.MediumText
@@ -2005,9 +2008,32 @@ model ManualStepCommandApproval {
   deliveredAt        DateTime?
   createdAt          DateTime                        @default(now())
   updatedAt          DateTime                        @updatedAt
+  planItems          ManualStepCommandPlanItem[]
 
   @@index([repositoryFullName, issueNumber])
   @@index([status, expiresAt])
+}
+
+/// これから行う操作の一覧（#6760）の1件。**承認が効くのは、コマンドが1文字も違わない実行だけ。**
+model ManualStepCommandPlanItem {
+  id         String                    @id @default(cuid())
+  approvalId String
+  position   Int
+  // 何がどうなるか・行う条件・戻し方（AIが書いた文章）
+  title      String                    @db.Text
+  condition  String?                   @db.Text
+  undo       String?                   @db.Text
+  command    String                    @db.MediumText
+  target     String
+  impact     String                    @db.Text
+  maxUses    Int
+  uses       Int                       @default(0)
+  lastUsedAt DateTime?
+  // 利用者が選んで承認した。取り消すと`false`へ戻る
+  approved   Boolean                   @default(false)
+  approval   ManualStepCommandApproval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+
+  @@index([approvalId, position])
 }
 
 enum ManualStepCommandApprovalStatus {

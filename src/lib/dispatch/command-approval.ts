@@ -23,6 +23,31 @@ export type CommandApprovalView = {
   createdAt: string;
   /** 同じIssueで直前に許可した操作（#6716）。続けて出た依頼を見分けるために出す */
   previous: PreviousCommandApproval | null;
+  /** これから行う操作の一覧（#6760）。1件ずつの承認では空 */
+  planItems: CommandPlanItemView[];
+};
+
+export type CommandPlanItemView = {
+  id: string;
+  title: string;
+  condition: string | null;
+  undo: string | null;
+  command: string;
+  target: ManualStepCommandTarget;
+  impact: string[];
+  maxUses: number;
+  uses: number;
+  lastUsedAt: string | null;
+};
+
+/** 承認済みで、まだ効いている操作の一覧（#6760） */
+export type ActiveCommandPlanView = {
+  id: string;
+  repositoryFullName: string;
+  issueNumber: number;
+  /** これを過ぎると、残りの操作も1件ずつ聞く */
+  validUntil: string;
+  items: CommandPlanItemView[];
 };
 
 export type PreviousCommandApproval = {
@@ -39,12 +64,14 @@ export function parseCommandApprovalDecision(value: unknown): CommandApprovalDec
   return value === "approve" || value === "reject" ? value : null;
 }
 
-export type CommandApprovalRejection = "not_found" | "already_decided" | "expired";
+export type CommandApprovalRejection = "not_found" | "already_decided" | "expired" | "no_items";
 
 export function describeCommandApprovalRejection(rejection: CommandApprovalRejection): string {
   switch (rejection) {
     case "not_found":
       return "この承認の依頼は見つかりませんでした。画面を更新してください。";
+    case "no_items":
+      return "承認する操作が選ばれていません。画面を更新して選び直してください。";
     case "already_decided":
       return "この依頼にはもう答えが出ています。";
     case "expired":
@@ -82,11 +109,11 @@ export function revealHiddenCharacters(command: string): string {
   );
 }
 
-export function findCommandApprovalsForIssue(
-  approvals: readonly CommandApprovalView[],
+export function findCommandApprovalsForIssue<T extends { repositoryFullName: string; issueNumber: number }>(
+  approvals: readonly T[],
   repositoryFullName: string,
   issueNumber: number,
-): CommandApprovalView[] {
+): T[] {
   return approvals.filter(
     (approval) =>
       approval.repositoryFullName === repositoryFullName && approval.issueNumber === issueNumber,

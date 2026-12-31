@@ -1118,6 +1118,10 @@ scripts/subpc-dispatch-poller.sh → scripts/start-manual-step-session.sh
   - **`PreToolUse`で止まるのは`deny`の出力か終了コード2だけ**で、終了コード1・127・無出力・
     タイムアウトは続行になる。そのためコマンドの末尾に`|| exit 2`を付け、`timeout`は待ち時間より
     長くする。`deny`は`--allowedTools`より優先され、サブエージェントの操作にも掛かる
+  - これから行う操作の一覧（#6760）は、`cat <<'MANUAL_STEP_PLAN'`のヒアドキュメントとして届く
+    （`lib/manual-step-command-plan.ts`）。専用のスクリプトにすると、同じ名前の別物を承認付きで実行させられる。
+    一覧は`toolName=CommandPlan`の承認1行と`ManualStepCommandPlanItem`で持ち、載っている実行は、回数を1つ使って
+    許可済みの行を作る（フックからは普通の承認と同じに見える）
   - 承認待ちは`ManualStepCommandApproval`の1行。質問と違い、新しい依頼が来ても古い依頼を畳まない
   - コマンドはIssueコメントに残さない（秘密値が混ざりうる）。長すぎて全文を出せないものは、依頼せず拒否する
   - 一時ファイル・スクリプト経由の変更は、画面から中身が見えないため差し戻す

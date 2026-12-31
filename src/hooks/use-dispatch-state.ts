@@ -6,7 +6,11 @@ import { useCallback, useEffect, useState } from "react";
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout";
 import type { ClaudeLocalModel, CodexLocalModel, JobClaudeModel } from "@/lib/app-settings";
 import type { ModelPickRecord } from "@/lib/claude/model-pick-record";
-import type { CommandApprovalDecision, CommandApprovalView } from "@/lib/dispatch/command-approval";
+import type {
+  ActiveCommandPlanView,
+  CommandApprovalDecision,
+  CommandApprovalView,
+} from "@/lib/dispatch/command-approval";
 import {
   isActiveDispatchJobStatus,
   type DispatchAgent,
@@ -72,6 +76,8 @@ export type DispatchState = {
   dependencyWaits?: DependencyWaitView[];
   /** 手作業セッションのコマンドの承認待ち（#6678）。古い応答では欠けうる */
   commandApprovals?: CommandApprovalView[];
+  /** まとめて承認した操作の一覧（#6760）。古い応答では欠けうる */
+  commandPlans?: ActiveCommandPlanView[];
   /** 秘密値の入力の依頼（#6452）。値は含まない。古い応答では欠けうる */
   secretInputs?: SecretInputRequestView[];
   /** 親Issueの自動実行（#4536）の稼働中の印。古い応答では欠けうる */
@@ -1092,11 +1098,15 @@ export function useDispatchState(enabled: boolean) {
     [markChanged],
   );
 
-  /** 手作業セッションが実行しようとしているコマンド1件を、許可・却下する（#6678） */
+  /**
+   * 手作業セッションが実行しようとしているコマンドを、許可・却下する（#6678）。一覧（#6760）は
+   * `itemIds`で選んだ操作だけを承認し、`revoke`で承認済みの残りを取り消す
+   */
   const decideCommandApproval = useCallback(
     async (params: {
       id: string;
-      decision: CommandApprovalDecision;
+      decision: CommandApprovalDecision | "revoke";
+      itemIds?: string[];
     }): Promise<{ ok: true } | { ok: false; message: string }> => {
       setIsSubmitting(true);
       try {
@@ -1271,6 +1281,7 @@ export function useDispatchState(enabled: boolean) {
     questionRequests: state?.questionRequests ?? [],
     dependencyWaits: state?.dependencyWaits ?? [],
     commandApprovals: state?.commandApprovals ?? [],
+    commandPlans: state?.commandPlans ?? [],
     decideCommandApproval,
     secretInputs: state?.secretInputs ?? [],
     controlSecretInput,

@@ -32,6 +32,7 @@ import { pickFallbackComment, resolveCheckContext } from "@/lib/check-flow/conte
 import { CloseIssueDialog } from "@/components/dashboard/close-issue-dialog";
 import { DeleteIssueDialog } from "@/components/dashboard/delete-issue-dialog";
 import { CommandApprovalPanel } from "@/components/dashboard/command-approval-panel";
+import { CommandPlanBands } from "@/components/dashboard/command-plan-band";
 import { findCommandApprovalsForIssue } from "@/lib/dispatch/command-approval";
 import { IssueArtifactPanel } from "@/components/dashboard/issue-artifact-panel";
 import {
@@ -1284,6 +1285,11 @@ export function IssueDetail({
               />
 
               {/* 手作業セッションのコマンドの承認（#6678）。並んだ依頼は古い順に1件ずつ出す */}
+              <CommandPlanBands
+                repositoryFullName={issue.repositoryFullName}
+                issueNumber={issue.number}
+                dispatch={dispatch}
+              />
               {commandApprovals.length > 0 && (
                 <div {...checkUserTargetProps("question")}>
                   <CommandApprovalPanel

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CircleCheck, Loader2, ShieldAlert } from "lucide-react";
 
+import { CommandDisclosure, CommandPlanPanel } from "@/components/dashboard/command-plan-panel";
 import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { Button } from "@/components/ui/button";
 import { formatRemaining, useRemainingMs } from "@/components/dashboard/use-remaining-ms";
@@ -20,24 +21,27 @@ import { formatTimeOfDay } from "@/lib/format-date-time";
  * 手作業セッションが実行しようとしているコマンドの承認（#6678）。
  *
  * 許可で通るのは**表示しているこの1件だけ**。同じコマンドでも次の実行はもう一度聞く。
- * 全文を読んで決める前提なので、コマンドは省略・横スクロールにせず折り返して出し、
- * 見えない文字は読める形に置き換える。
+ * 何をするかの文章（AIの説明）を主にし、コマンドは畳む（#6760）。文章はAIが書いたものなので、
+ * IssueDeckが判定した影響は必ず開いたまま並べ、説明が無いときはコマンドを開いて出す。
+ *
+ * これから行う操作の一覧（#6760）は`CommandPlanPanel`が出す。
  *
  * 呼び出し側は`key`に依頼のidを渡す（押した結果を次の依頼へ持ち越さないため）。
  */
-export function CommandApprovalPanel({
-  approval,
-  waitingCount,
-  dispatch,
-  onCheckUserResolved,
-}: {
+export function CommandApprovalPanel(props: CommandApprovalPanelProps) {
+  return props.approval.planItems.length > 0 ? <CommandPlanPanel {...props} /> : <SingleCommandPanel {...props} />;
+}
+
+export type CommandApprovalPanelProps = {
   approval: CommandApprovalView;
   /** このIssueで待っている依頼の数（この1件を含む） */
   waitingCount: number;
   dispatch: Pick<DispatchStateHandle, "decideCommandApproval">;
   /** 最後の1件に答えたとき、手元のIssueから確認待ちの表示を外す */
   onCheckUserResolved?: () => void;
-}) {
+};
+
+function SingleCommandPanel({ approval, waitingCount, dispatch, onCheckUserResolved }: CommandApprovalPanelProps) {
   const [sending, setSending] = useState<CommandApprovalDecision | null>(null);
   const [decided, setDecided] = useState<CommandApprovalDecision | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,8 +68,8 @@ export function CommandApprovalPanel({
     return (
       <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">
         {decided === "approve"
-          ? "許可しました。セッションがこのコマンドを実行して続けます。"
-          : "却下しました。このコマンドは実行されません。"}
+          ? "許可しました。セッションがこの操作を実行して続けます。"
+          : "却下しました。この操作は実行されません。"}
       </p>
     );
   }
@@ -94,10 +98,10 @@ export function CommandApprovalPanel({
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
           <ShieldAlert className="size-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />
           {!previous
-            ? "このコマンドを実行してよいですか"
+            ? "この操作を実行してよいですか"
             : repeated
-              ? "同じコマンドをもう一度実行してよいですか"
-              : "次の別のコマンドを実行してよいですか"}
+              ? "同じ操作をもう一度実行してよいですか"
+              : "次の別の操作を実行してよいですか"}
         </h3>
         {waitingCount > 1 && (
           <span className="text-xs text-muted-foreground">ほかに{waitingCount - 1}件待っています</span>
@@ -106,6 +110,10 @@ export function CommandApprovalPanel({
           {formatRemaining(remainingMs)}
         </span>
       </div>
+
+      {approval.description && (
+        <p className="text-sm break-words whitespace-pre-wrap">{revealHiddenCharacters(approval.description)}</p>
+      )}
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-muted-foreground">実行先</dt>
@@ -127,17 +135,9 @@ export function CommandApprovalPanel({
             ))}
           </ul>
         </dd>
-        {approval.description && (
-          <>
-            <dt className="text-muted-foreground">AIの説明</dt>
-            <dd className="min-w-0 break-words">{revealHiddenCharacters(approval.description)}</dd>
-          </>
-        )}
       </dl>
 
-      <pre className="max-h-[60vh] overflow-y-auto rounded-md border bg-background p-3 font-mono text-[13px] leading-relaxed break-all whitespace-pre-wrap">
-        {revealHiddenCharacters(approval.command)}
-      </pre>
+      <CommandDisclosure command={approval.command} defaultOpen={!approval.description} />
 
       <FlowActions>
 <div className="flex flex-wrap gap-2">

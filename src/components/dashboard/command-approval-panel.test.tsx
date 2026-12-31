@@ -22,6 +22,7 @@ const approval: CommandApprovalView = {
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
   createdAt: new Date().toISOString(),
   previous: null,
+  planItems: [],
 };
 const show = (waitingCount = 1, shown: CommandApprovalView = approval) =>
   render(
@@ -46,6 +47,13 @@ describe("CommandApprovalPanel（#6678）", () => {
     expect(screen.getByText(/SSHの接続先/)).toBeTruthy();
     expect(screen.getByText("サーバー・プロセスを止める／再起動する")).toBeTruthy();
     expect(screen.getByText("サーバーを再起動する")).toBeTruthy();
+  });
+
+  it("説明があればコマンドを畳み、無ければ開いて出す（#6760）", () => {
+    const { container, unmount } = show();
+    expect(container.querySelector("details")?.open).toBe(false);
+    unmount();
+    expect(show(1, { ...approval, description: null }).container.querySelector("details")?.open).toBe(true);
   });
 
   it("1回押すだけで許可できる", async () => {
@@ -76,13 +84,13 @@ describe("CommandApprovalPanel（#6678）", () => {
     show(1, { ...approval, previous });
     expect(screen.getByText(/許可済みです/).textContent).toContain("実行へ進みました");
     expect(screen.getByText("systemctl --user status sample")).toBeTruthy();
-    expect(screen.getByRole("heading").textContent).toContain("次の別のコマンド");
+    expect(screen.getByRole("heading").textContent).toContain("次の別の操作");
   });
 
   it("直前と同じコマンドなら、もう一度の依頼だと分かる（#6716）", () => {
     const previous = { toolName: "Bash", command: approval.command, decidedAt: new Date().toISOString(), delivered: false };
     show(1, { ...approval, previous });
     expect(screen.getByText(/許可済みです/).textContent).toContain("受け取り待ち");
-    expect(screen.getByRole("heading").textContent).toContain("同じコマンドをもう一度");
+    expect(screen.getByRole("heading").textContent).toContain("同じ操作をもう一度");
   });
 });
