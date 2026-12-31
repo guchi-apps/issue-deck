@@ -306,6 +306,7 @@ function toHostView(host: DispatchHost, now: Date): DispatchHostView {
     planReviewAgentCapable: host.planReviewAgentCapable,
     codeReviewCapable: host.codeReviewCapable,
     codexCapable: host.codexCapable,
+    geminiCapable: host.geminiCapable,
     codexRemoteControlCapable: host.codexRemoteControlCapable,
     manualStepSessionCapable: host.manualStepSessionCapable,
     manualStepApprovalCapable: host.manualStepApprovalCapable,
@@ -440,10 +441,11 @@ async function getDispatchConcurrency(): Promise<number> {
 export async function readAgentDispatchPauseState(): Promise<DispatchAgentPauseState> {
   const setting = await db.appSetting.findUnique({
     where: { id: 1 },
-    select: { claudeDispatchPauseReason: true, codexDispatchPauseReason: true },
+    select: { claudeDispatchPauseReason: true, codexDispatchPauseReason: true, geminiDispatchPauseReason: true },
   });
   return {
     claude: parseAgentPauseReason(setting?.claudeDispatchPauseReason),
+    gemini: parseAgentPauseReason(setting?.geminiDispatchPauseReason),
     codex: parseAgentPauseReason(setting?.codexDispatchPauseReason),
   };
 }
@@ -453,15 +455,16 @@ async function writeAgentPauseReason(
   reason: AgentPauseReason | null,
 ): Promise<DispatchAgentPauseState> {
   const data =
-    agent === "claude" ? { claudeDispatchPauseReason: reason } : { codexDispatchPauseReason: reason };
+    agent === "gemini" ? { geminiDispatchPauseReason: reason } : agent === "claude" ? { claudeDispatchPauseReason: reason } : { codexDispatchPauseReason: reason };
   const updated = await db.appSetting.upsert({
     where: { id: 1 },
     create: { id: 1, ...data },
     update: data,
-    select: { claudeDispatchPauseReason: true, codexDispatchPauseReason: true },
+    select: { claudeDispatchPauseReason: true, codexDispatchPauseReason: true, geminiDispatchPauseReason: true },
   });
   return {
     claude: parseAgentPauseReason(updated.claudeDispatchPauseReason),
+    gemini: parseAgentPauseReason(updated.geminiDispatchPauseReason),
     codex: parseAgentPauseReason(updated.codexDispatchPauseReason),
   };
 }
@@ -825,7 +828,7 @@ async function checkLaunchTarget(params: {
   // **理由の文言は画面と同じ関数から取る**（`resolveDispatchAgentRejection`）。ここは
   // ホストの行を持っているので`toHostView`を通さず、判定に要る2つだけを渡す
   const agentRejection = resolveDispatchAgentRejection(
-    { name: host.name, codexCapable: host.codexCapable } as DispatchHostView,
+    { name: host.name, geminiCapable: host.geminiCapable, codexCapable: host.codexCapable } as DispatchHostView,
     agent,
   );
   if (agentRejection) {
@@ -2901,6 +2904,8 @@ export async function announceDispatchHost(params: {
   codeReviewCapable: boolean | null;
   /** Codex CLIでセッションを起こせるか（#2505）。申告していないpollerでは`null`＝非対応 */
   codexCapable: boolean | null;
+  /** Antigravity CLIを起動できるか。未申告は非対応。 */
+  geminiCapable?: boolean | null;
   /**
    * Codexのペアリングコードを発行できるか（#2524）。申告していないpollerでは`null`＝非対応。
    * **`codexCapable`とは別**（`remote-control`はstandalone installのCodexでしか動かない。#2521）
@@ -2991,6 +2996,7 @@ export async function announceDispatchHost(params: {
     planReviewAgentCapable: params.planReviewAgentCapable,
     codeReviewCapable: params.codeReviewCapable,
     codexCapable: params.codexCapable,
+    geminiCapable: params.geminiCapable ?? null,
     codexRemoteControlCapable: params.codexRemoteControlCapable,
     manualStepSessionCapable: params.manualStepSessionCapable,
     manualStepApprovalCapable: params.manualStepApprovalCapable ?? null,

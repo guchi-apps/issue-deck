@@ -102,7 +102,7 @@ export function releaseReviewModelPatch(
 ): Partial<Pick<ReleaseReviewTargetSetting, "agent" | "claudeModel" | "codexModel">> | null {
   if (value === RELEASE_REVIEW_MODEL_INHERIT) return { agent: "inherit" };
   const choice = parseBulkReserveModelChoice(value);
-  if (!choice) return null;
+  if (!choice || choice.agent === "gemini") return null;
   return choice.agent === "claude"
     ? { agent: "claude", claudeModel: choice.model }
     : { agent: "codex", codexModel: choice.model };

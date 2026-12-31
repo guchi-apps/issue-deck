@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     prNumber === null ||
     !headSha ||
     !agent ||
-    !DISPATCH_AGENTS.includes(agent) ||
+    agent === "gemini" || !DISPATCH_AGENTS.includes(agent) ||
     (action === "request" && !baseSha)
   ) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });

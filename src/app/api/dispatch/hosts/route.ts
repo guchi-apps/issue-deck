@@ -131,6 +131,7 @@ export async function POST(request: NextRequest) {
     // 古いpollerはジョブの`agent`を読まないため、配るとCodexを選んだのにClaude Codeが黙って立つ
     // （`manualStepValues`と同じ、「配ってから`failed`で返る」では済まない種類の非対応）
     codexCapable: typeof payload?.codex === "boolean" ? payload.codex : null,
+    geminiCapable: typeof payload?.gemini === "boolean" ? payload.gemini : null,
     // Codexのペアリングコードを発行できるpollerだけが送ってくる（#2524）。**未申告はnull＝
     // 非対応扱い**。`codex`とは別に持つのは、`remote-control`が動くのは公式インストーラの
     // standalone installで入れたCodexだけで、npmで入れたものはサブコマンドが存在しても

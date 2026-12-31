@@ -13,7 +13,7 @@ export const AUTO_RETRY_LIMIT_MAX = 10;
 
 /** サブPCの「実装を開始」で最初に選ぶエージェント（#3531）。 */
 // 選択肢は登録表（`@/lib/agents/registry`）から作る（#5720）。種別を足すとここにも並ぶ
-export const DISPATCH_AGENT_OPTIONS: readonly { value: AgentId; label: string }[] = AGENT_IDS.map(
+export const DISPATCH_AGENT_OPTIONS: readonly { value: AgentId; label: string }[] = AGENT_IDS.filter((id) => id !== "gemini").map(
   (value) => ({ value, label: agentToolLabel(value) }),
 );
 export const DEFAULT_DISPATCH_AGENT_SETTING = DEFAULT_AGENT_ID;
@@ -76,7 +76,7 @@ export function parseDefaultDispatchAgent(value: unknown): DefaultDispatchAgent 
 }
 
 function isKnownAgent(value: unknown): value is AgentId {
-  return typeof value === "string" && (AGENT_IDS as readonly string[]).includes(value);
+  return value !== "gemini" && typeof value === "string" && (AGENT_IDS as readonly string[]).includes(value);
 }
 
 export function parsePlanReviewAgent(value: unknown): PlanReviewAgent | null {
@@ -640,6 +640,8 @@ export function resolveAppAiModel(
       return reasoning ? APP_AI_MODEL_REASONING_DEFAULT : APP_AI_MODEL_DEFAULT;
     case "codex":
       return APP_AI_MODEL_CODEX_DEFAULT;
+    case "gemini":
+      return APP_AI_MODEL_DEFAULT;
     default:
       return assertNeverAgent(agent);
   }
@@ -688,6 +690,7 @@ export const BULK_RESERVE_MODEL_DEFAULT = "";
  * `AGENT_LOCAL_MODEL_CATALOG`が持つ。
  */
 type AgentLocalModelMapDefinition = {
+  gemini: "auto";
   claude: ClaudeLocalModel;
   codex: CodexLocalModel;
 };
@@ -707,6 +710,7 @@ type AgentLocalModelCatalog<A extends AgentId> = {
 };
 
 export const AGENT_LOCAL_MODEL_CATALOG: { [A in AgentId]: AgentLocalModelCatalog<A> } = {
+  gemini: { groupLabel: "Gemini", values: ["auto"], defaultModel: "auto", parse: (value) => value === "auto" ? "auto" : null, describe: () => "Antigravity の既定モデル" },
   claude: {
     groupLabel: "Claude Code",
     values: CLAUDE_LOCAL_MODEL_VALUES,
@@ -748,6 +752,8 @@ export type AgentModelColumns = {
  */
 export function agentModelColumns(agent: AgentId, model: unknown): AgentModelColumns | null {
   switch (agent) {
+    case "gemini":
+      return model == null || model === "auto" ? { claudeModel: null, codexModel: null } : null;
     case "claude": {
       const claudeModel = parseClaudeLocalModel(model);
       return claudeModel ? { claudeModel, codexModel: null } : null;
@@ -799,7 +805,7 @@ export function parseBulkReserveModelChoice(value: unknown): BulkReserveModelCho
 export const BULK_RESERVE_MODEL_GROUPS: readonly {
   label: string;
   options: readonly { value: string; label: string }[];
-}[] = AGENT_IDS.map((agent) => {
+}[] = AGENT_IDS.filter((id) => id !== "gemini").map((agent) => {
   const catalog = AGENT_LOCAL_MODEL_CATALOG[agent] as AgentLocalModelCatalog<AgentId>;
   return {
     label: catalog.groupLabel,

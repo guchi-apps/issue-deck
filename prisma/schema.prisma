@@ -756,6 +756,7 @@ model AppSetting {
   // "manual"は人がトグルをONに戻すまで自動では触らない
   claudeDispatchPauseReason String?
   codexDispatchPauseReason  String?
+  geminiDispatchPauseReason String?
 
   // 公開リポジトリの新着コミットの点検（#6219）を最後に始めた時刻。pollerの`claim`に相乗りして
   // 15分に1回だけ走らせる。複数のpollerが同時に叩くため、条件付き更新で1台だけが取る
@@ -1442,6 +1443,8 @@ model DispatchHost {
   // 読まないため、**Codexを選んだのにClaude Codeが黙って立つ**（画面には「Codex CLI」と出たまま）。
   // 画面はこの申告が真のホストにだけエージェントの選択欄を出す。
   codexCapable              Boolean?
+  // Antigravity CLIを起動できるホストだけが申告する。未申告は非対応。
+  geminiCapable             Boolean?
   // Codexのペアリングコードを発行できるか（#2524）。**`codexCapable`とは別に持つ。**
   // あちらは`codex`コマンドがあるかだけを見るが、`remote-control`が動くのは公式インストーラの
   // standalone installで入れたCodexだけで、npmで入れたものはサブコマンドが存在しても
@@ -1716,6 +1719,7 @@ model DispatchSession {
   //
   // UUIDは検証済みのものだけをpollerから受ける。URLを受け取らず、画面用のDeep Linkは
   // issue-deck側で組み立てるため、任意URLを保存・表示しない。
+  agent String?
   codexThreadKnown Boolean?
   codexThreadId    String?  @db.VarChar(36)
 

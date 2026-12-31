@@ -123,8 +123,10 @@ AGENT_KIND="${ISSUE_DECK_AGENT:-claude}"
 case "$AGENT_KIND" in
   claude) AGENT_COMMAND="claude" ;;
   codex) AGENT_COMMAND="codex" ;;
+  # 公式の導入先はpollerのPATHに無いことがある（`lib/agent-cli.sh`の`agent_cli_agy_command`と同じ）
+  gemini) AGENT_COMMAND="$(command -v agy || printf '%s' "$HOME/.local/bin/agy")" ;;
   *)
-    echo "Error: 対応していないエージェントです: $AGENT_KIND（指定できるのは claude codex）" >&2
+    echo "Error: 対応していないエージェントです: $AGENT_KIND（指定できるのは claude codex gemini）" >&2
     exit 1
     ;;
 esac

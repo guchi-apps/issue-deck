@@ -92,6 +92,7 @@ export const SESSION_USAGE_PERIODS = [
  * ほかの画面の表示名（`agents/registry.ts`の`label`）は変えない。
  */
 const USAGE_AGENT_LABELS: Record<AgentId, string> = {
+  gemini: "Gemini",
   claude: agentLabel("claude"),
   codex: "GPT",
 };
@@ -389,7 +390,7 @@ function TokenLegend() {
           <i aria-hidden className="mr-1.5 inline-block h-2 w-3.5 rounded-full bg-muted-foreground align-middle" />
           太い棒＝金額
         </span>
-        {AGENT_IDS.map((agent) => (
+        {AGENT_IDS.filter((agent) => agent !== "gemini").map((agent) => (
           <span key={agent} className="inline-flex items-center gap-1">
             <span className="inline-flex items-center gap-0.5" aria-hidden>
               {AGENT_MODEL_TIER_COLORS[agent].map((color) => (
@@ -474,7 +475,7 @@ type CostRow = { costUsd: number; byAgent: UsageByAgent; modelTiers: UsageModelT
  * 先頭が最下段＝濃い色になる）。
  */
 function agentModelTierParts(row: CostRow, basis: UsageBasis = "cost") {
-  const tierParts = AGENT_IDS.flatMap((agent) => {
+  const tierParts = AGENT_IDS.filter((agent) => agent !== "gemini").flatMap((agent) => {
     const bucket = row.modelTiers[agent];
     // 金額以外の基準でも同じ濃淡で塗る（#4341）。値だけを基準のものへ差し替える
     const values = basis === "cost" ? { tiers: bucket.costUsd, unresolved: bucket.unresolvedCostUsd } : bucket.byBasis[basis];

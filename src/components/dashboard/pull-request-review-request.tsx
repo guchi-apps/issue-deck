@@ -18,6 +18,7 @@ export function PullRequestReviewRequest({ pullRequest }: { pullRequest: PullReq
   const stateOf = (agent: DispatchAgent) =>
     pullRequest.agentReviews?.find((review) => review.agent === agent)?.state;
   const agents = DISPATCH_AGENTS.filter((agent) => {
+    if (agent === "gemini") return false;
     const state = stateOf(agent);
     return state === undefined || state === "failed";
   });

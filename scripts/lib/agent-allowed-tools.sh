@@ -367,3 +367,37 @@ agent_deepseek_allowed_tools() {
   local IFS=,
   printf '%s' "${rules[*]}"
 }
+
+# Gemini（Antigravity CLI）の実装セッションにだけ足す許可規則を出す（#6768。docs/multi-agent/antigravity.md）。
+#
+# あちらは端末の確認待ちを画面へ出せないので、実装からPR作成までに必ず通る操作を先に許可する。
+# **照合は先頭のトークン列の一致だけで、完全一致の規則は書けない**（1.6.7で実測）。末尾に引数を
+# 足されると困る操作（pushと`11.local`の解除）は、引数を限った`agent-own-branch.sh`を通す。
+# 相対パスの`scripts/`は作業ツリー側で書き換えられるので入れない。
+#
+# 引数: $1 担当Issueの番号　$2 issue-deckのスクリプトの絶対パス
+agent_gemini_allowed_tools() {
+  local issue_number="${1:-}"
+  local scripts_dir="${2:-}"
+  scripts_dir="${scripts_dir%/}"
+  [[ "$issue_number" =~ ^[1-9][0-9]*$ ]] || return 0
+  local rules=(
+    "Bash(git add --:*)"
+    "Bash(git rm --:*)"
+    "Bash(git mv --:*)"
+    "Bash(git commit:*)"
+    "Bash(pnpm typecheck:*)"
+    "Bash(npm test:*)"
+    "Bash(npm run typecheck:*)"
+    "Bash(npm run lint:*)"
+    "Bash(npm run build:*)"
+  )
+  if [[ "$scripts_dir" == /* && "$scripts_dir" != *[[:space:],*]* ]]; then
+    local name
+    for name in submit-plan submit-question wait-plan-review agent-own-branch; do
+      rules+=("Bash($scripts_dir/$name.sh:*)")
+    done
+  fi
+  local IFS=,
+  printf '%s' "${rules[*]}"
+}

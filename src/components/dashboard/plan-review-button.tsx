@@ -22,6 +22,7 @@ import type { Issue } from "@/types/issue";
 
 /** 担当の選択ボタンの名前。種別を足したら1件足す（`Record`なので漏れは型エラーになる） */
 const PLAN_REVIEW_AGENT_LABELS: Readonly<Record<AgentId, string>> = {
+  gemini: "Gemini",
   claude: "Claude Code",
   codex: "ChatGPT（Codex CLI）",
 };
@@ -93,7 +94,7 @@ export function PlanReviewButton({
     <div className="mt-2 flex w-full flex-col items-end gap-1">
       {showAgentSelector && (
         <div role="radiogroup" aria-label="計画レビューのエージェント" className="flex w-full gap-1">
-          {AGENT_IDS.map((id) => (
+          {AGENT_IDS.filter((id) => id !== "gemini").map((id) => (
             <button
               key={id}
               type="button"

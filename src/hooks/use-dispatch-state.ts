@@ -1290,7 +1290,7 @@ export function useDispatchState(enabled: boolean) {
     releases: state?.releases ?? EMPTY_DISPATCH_RELEASE_STATE,
     controlDependencyWait,
     concurrency: state?.concurrency ?? null,
-    agentPause: state?.agentPause ?? { claude: null, codex: null },
+    agentPause: state?.agentPause ?? { claude: null, codex: null, gemini: null },
     isLoaded,
     fetchedAt,
     isFetching,

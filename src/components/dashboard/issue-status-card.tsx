@@ -30,6 +30,7 @@ import { getWorkflowStepIndex } from "@/lib/github/workflow-status";
 import { resolveReleaseLeftover } from "@/lib/issue-progress";
 import type { IssuePullRequestProgress } from "@/lib/issue-pull-request-progress";
 import type { ClaudeLocalModelSetting, CodexModelSetting } from "@/lib/app-settings";
+import { resolveIssueImplementationAgent } from "@/lib/dispatch/issue-session";
 import type { Issue, IssueComment } from "@/types/issue";
 
 type IssueStatusCardProps = {
@@ -123,7 +124,10 @@ export function IssueStatusCard({
   // 「別のAIで続ける」を再開メニューの項目から開くための状態（#3516）。終了したセッションだけが使う
   const [handoffOpen, setHandoffOpen] = useState(false);
   const handoffInMenu =
-    handoff !== undefined && issueSession !== null && issueSession.state !== "ALIVE";
+    handoff !== undefined &&
+    issueSession !== null &&
+    issueSession.state !== "ALIVE" &&
+    resolveIssueImplementationAgent(issueSession) !== "gemini";
   // ステップはProject Statusを持たないIssueでは何も描かない（`WorkflowStatusSteps`と同じ判定）
   const hasSteps = getWorkflowStepIndex({ projectStatus: issue.projectStatus }) !== null;
   // キャンセルボタンが出る条件（`CancelWorkflowRunButton`と同じ判定）

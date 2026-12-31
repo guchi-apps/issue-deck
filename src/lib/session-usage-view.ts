@@ -404,7 +404,7 @@ function emptyTotals(): UsageTotals {
 }
 
 function emptyByAgent(): UsageByAgent {
-  return { claude: emptyTotals(), codex: emptyTotals() };
+  return { claude: emptyTotals(), codex: emptyTotals(), gemini: emptyTotals() };
 }
 
 function emptyBySource(): UsageBySource {
@@ -429,7 +429,7 @@ function emptyModelTierTotals(): UsageModelTierTotals {
 }
 
 function emptyModelTiers(): UsageModelTiers {
-  return { claude: emptyModelTierTotals(), codex: emptyModelTierTotals() };
+  return { claude: emptyModelTierTotals(), codex: emptyModelTierTotals(), gemini: emptyModelTierTotals() };
 }
 
 /** Issue数を段ごとに重複除去して数えるための記録（#4341）。バケットごとに「段×Issueキー」を持つ */

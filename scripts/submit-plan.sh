@@ -36,9 +36,9 @@ EOF
 
 # 待ち方がエージェントで違うので、扱いを書いていない種別は登録する前に止める（#5728）
 case "${ISSUE_DECK_AGENT:-claude}" in
-  claude | codex) ;;
+  claude | codex | gemini) ;;
   *)
-    echo "Error: 対応していないエージェントです: $ISSUE_DECK_AGENT（指定できるのは claude codex）" >&2
+    echo "Error: 対応していないエージェントです: $ISSUE_DECK_AGENT（指定できるのは claude codex gemini）" >&2
     exit 1
     ;;
 esac

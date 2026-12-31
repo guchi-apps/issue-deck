@@ -401,7 +401,7 @@ function StartDialog({
               value={agent}
               onChange={(e) => setAgent(readAgentId(e.target.value))}
             >
-              {AGENT_IDS.map((id) => {
+              {AGENT_IDS.filter((id) => id !== "gemini").map((id) => {
                 const supported = hostSupportsAgent(host_, id);
                 return (
                   <option key={id} value={id} disabled={!supported}>

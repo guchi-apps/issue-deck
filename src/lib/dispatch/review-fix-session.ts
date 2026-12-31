@@ -47,7 +47,7 @@ export function resolveReviewFixSessionRoute(
   return { kind: "resume", host: session.host, agent: resolveIssueImplementationAgent(session) };
 }
 
-const AGENT_LABEL = { claude: "Claude Code", codex: "Codex" } as const;
+const AGENT_LABEL = { claude: "Claude Code", codex: "Codex", gemini: "Gemini" } as const;
 
 /** 確認ダイアログの「送り先」欄 */
 export function describeReviewFixSessionRoute(route: ReviewFixSessionRoute): string {

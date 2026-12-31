@@ -1201,6 +1201,17 @@ code_review_capable() {
 # issue-deck・古いpollerとの互換が1つ増える。列と申告をまとめて一般化するかは#5727で決める
 # （docs/multi-agent/adding-an-agent.md）。種別を足すときは、一般化していなければここへ
 # 下見の関数と申告項目を足す。
+# Antigravity CLIでセッションを起こせるか（#6768）。導入とログインの両方を見る。
+# 対話画面の初回設定（利用規約への同意など）はここからは分からないので、済んでいなければ
+# 起動後に「まだ開始していません」が出る。
+gemini_capable() {
+  if timeout 5 "$(agent_cli_agy_command)" login --status >/dev/null 2>&1 </dev/null; then
+    printf 'true'
+  else
+    printf 'false'
+  fi
+}
+
 codex_capable() {
   local probe codex_command
   codex_command="$(agent_cli_codex_command)"
@@ -1685,6 +1696,7 @@ announce() {
     --argjson chatCodex "$(chat_codex_capable)" \
     --argjson iosWidgetSnapshot "$(ios_widget_snapshot_capable)" \
     --argjson secretProvision "$(secret_provision_capable)" \
+    --argjson gemini "$(gemini_capable)" \
     --argjson codex "$codex_flag" \
     --argjson codexRemoteControl "$(codex_remote_control_capable)" \
     --argjson selfUpdate "$(self_update_capable)" \
@@ -1697,7 +1709,7 @@ announce() {
     --argjson launchHold "${LAUNCH_HOLD_JSON:-null}" \
     --argjson checkout "${checkout:-null}" \
     --argjson planReviewSessions "$plan_review_sessions" \
-    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, manualStepApproval: $manualStepApproval, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, claudePrReview: $claudePrReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, secretProvision: $secretProvision, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
+    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, manualStepApproval: $manualStepApproval, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, claudePrReview: $claudePrReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, secretProvision: $secretProvision, reviewFix: $reviewFix, gemini: $gemini, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
 
   if ! api_call POST /api/dispatch/hosts "$payload"; then
     report_api_failure "ホストの申告に失敗しました"
@@ -2958,6 +2970,7 @@ report_sessions() {
       --argjson paneDead "$dead_json" \
       --argjson paneDeadStatus "$status_json" \
       --argjson claudeStarting "$(claude_start_pending "$session_name")" \
+      --arg agent "$(session_state_agent_kind "$session_name")" \
       --argjson codexThreadKnown "$(session_codex_thread_json "$session_name")" \
       --argjson codexThreadId "$(session_codex_thread_id_json "$session_name")" \
       --argjson reap "$(session_reap_json "$session_name")" \
@@ -2966,7 +2979,7 @@ report_sessions() {
       --arg remoteControlUrl "$(session_transcript_remote_control_url "$session_name" 2>/dev/null || true)" \
       '{tmuxSessionName: $tmuxSessionName, repositoryFullName: $repositoryFullName,
         issueNumber: $issueNumber, paneDead: $paneDead, paneDeadStatus: $paneDeadStatus,
-        claudeStarting: $claudeStarting, codexThreadKnown: $codexThreadKnown,
+        agent: $agent, claudeStarting: $claudeStarting, codexThreadKnown: $codexThreadKnown,
         codexThreadId: $codexThreadId, worktreeChangeCount: $worktreeChangeCount}
          + $reap + $step
          + (if $remoteControlUrl == "" then {} else {remoteControlUrl: $remoteControlUrl} end)')")
@@ -4612,6 +4625,7 @@ deepseek_review_model_of() {
 agent_model_env_assignment() {
   case "$1" in
     claude) [[ "$2" == "auto" ]] || printf 'ISSUE_DECK_CLAUDE_MODEL=%s' "$2" ;;
+    gemini) return 0 ;;
     codex) [[ "$3" == "auto" ]] || printf 'ISSUE_DECK_CODEX_MODEL=%s' "$3" ;;
     *) return 1 ;;
   esac

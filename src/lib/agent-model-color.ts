@@ -16,6 +16,7 @@ export const AGENT_MODEL_TIER_COLORS: Readonly<
   Record<IssueImplementationAgent, readonly [string, string, string, string]>
 > = {
   claude: ["#7a1a12", "#b3261e", "#e0533f", "#f3a293"],
+  gemini: ["#143a80", "#205dc1", "#4285f4", "#97c1ff"],
   codex: ["#0b4a34", "#0f6b48", "#2f9469", "#8fcfb0"],
 };
 
@@ -34,6 +35,7 @@ export type ModelWeightTier = 0 | 1 | 2 | 3;
  */
 export const AGENT_BASE_COLORS: Readonly<Record<IssueImplementationAgent, string>> = {
   claude: AGENT_MODEL_TIER_COLORS.claude[0],
+  gemini: AGENT_MODEL_TIER_COLORS.gemini[1],
   codex: AGENT_MODEL_TIER_COLORS.codex[1],
 };
 

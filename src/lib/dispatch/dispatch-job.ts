@@ -286,7 +286,7 @@ export function parseAgentPauseReason(value: unknown): AgentPauseReason | null {
 }
 
 /** 画面へ返すエージェント別の一時停止状態。エージェントごとの理由（稼働中なら`null`） */
-export type DispatchAgentPauseState = Record<DispatchAgent, AgentPauseReason | null>;
+export type DispatchAgentPauseState = Record<Exclude<DispatchAgent, "gemini">, AgentPauseReason | null> & { gemini?: AgentPauseReason | null };
 
 /** 画面・ログに出す表示名（`agent_cli_display_name`と揃える） */
 export function describeDispatchAgent(agent: DispatchAgent): string {
@@ -305,6 +305,8 @@ export function dispatchJobAgentModel(
       return job.claudeModel ?? null;
     case "codex":
       return job.codexModel ?? null;
+    case "gemini":
+      return null;
     default:
       return assertNeverAgent(job.agent);
   }
@@ -368,7 +370,7 @@ export function isPlanReviewAgentSelectable(host: DispatchHostView | null): bool
  * 申告の列とここの`case`を足す（`default`へ黙って落とさない）。
  */
 export function hostSupportsAgent(
-  host: { codexCapable?: boolean | null } | null | undefined,
+  host: { geminiCapable?: boolean | null; codexCapable?: boolean | null } | null | undefined,
   agent: DispatchAgent,
 ): boolean {
   switch (agent) {
@@ -376,6 +378,8 @@ export function hostSupportsAgent(
       return true;
     case "codex":
       return host?.codexCapable === true;
+    case "gemini":
+      return host?.geminiCapable === true;
     default:
       return assertNeverAgent(agent);
   }
@@ -383,11 +387,11 @@ export function hostSupportsAgent(
 
 /** 計画レビューのジョブで、ジョブの`agent`を読んでそのCLIを起こせるか（#3186） */
 export function hostSupportsPlanReviewAgent(
-  host: { codexCapable?: boolean | null; planReviewAgentCapable?: boolean | null } | null | undefined,
+  host: { geminiCapable?: boolean | null; codexCapable?: boolean | null; planReviewAgentCapable?: boolean | null } | null | undefined,
   agent: DispatchAgent,
 ): boolean {
   if (agent === DEFAULT_DISPATCH_AGENT) return true;
-  return hostSupportsAgent(host, agent) && host?.planReviewAgentCapable === true;
+  return agent !== "gemini" && hostSupportsAgent(host, agent) && host?.planReviewAgentCapable === true;
 }
 
 /**
@@ -855,6 +859,8 @@ export type DispatchHostView = {
    * `failed`で返る」では済まない種類の非対応にあたる（`manualStepValuesCapable`と同じ）。
    */
   codexCapable: boolean | null;
+  /** Antigravity CLIを起動できるか。未申告は非対応。 */
+  geminiCapable?: boolean | null;
   /**
    * Codexのペアリングコードを発行できるか（#2524）。**`null`（未申告）は「できない」**。
    *
@@ -1560,7 +1566,7 @@ export function resolveSessionControlRejection(params: {
     | Pick<DispatchHostView, "online" | "sessionControlCapable" | "instructionCapable" | "stashInputCapable">
     | null
     | undefined;
-  session: Pick<DispatchSessionView, "state" | "codexThreadKnown"> | null | undefined;
+  session: Pick<DispatchSessionView, "state" | "codexThreadKnown" | "agent"> | null | undefined;
   kind: SessionControlJobKind;
   hasActiveControlJob: boolean;
   stashInput?: boolean;
@@ -1570,7 +1576,7 @@ export function resolveSessionControlRejection(params: {
   // **対応の申告は種別で分けて見る**（#1012）。停止・終了に対応していても、内容のある文字列を
   // 送る3段階プロトコルは別に申告が要る
   if (params.kind === "INSTRUCTION") {
-    if (params.host.instructionCapable !== true) return "instruction_unsupported";
+    if (params.session?.agent === "gemini" || params.host.instructionCapable !== true) return "instruction_unsupported";
     if (params.stashInput && params.host.stashInputCapable !== true) return "stash_input_unsupported";
   } else if (params.host.sessionControlCapable !== true) {
     return "session_control_unsupported";

@@ -1780,6 +1780,14 @@ if event == "PreToolUse" and hook.get("tool_name", "") == "AskUserQuestion":
 # 記録（`PermissionRequest`）があれば指紋で照合し、無ければ（質問・計画の待ち、`PermissionRequest`が
 # 飛ばなかった版）サブエージェントの呼び出し（`agent_id`付き）だけを捨てる。照合に外れて
 # 外し損ねても、応答終了（`Stop`）が保険として外す。
+if os.environ.get("ISSUE_DECK_AGENT") == "gemini":
+    if event == "AntigravityWorking":
+        print("report", "working", "working")
+        sys.exit(0)
+    if event == "AntigravityIdle":
+        print("report", "Stop", "waiting_input")
+        sys.exit(0)
+
 if event == "PostToolUse":
     if os.environ.get("NOTIFY_LAST_STATE_EVENT", "") != "permission_prompt":
         print("skip")

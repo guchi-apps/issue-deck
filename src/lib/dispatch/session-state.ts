@@ -379,6 +379,7 @@ export type DispatchSessionReport = {
    * `claudeStarting`・`reapAt`と同じく、**`undefined`（項目そのものが無い）と`null`は別物**。
    * 無いのは古いpollerで、そのホストについては何も判断できないため既存の値を触らない。
    */
+  agent?: string;
   codexThreadKnown?: boolean | null;
   /**
    * CodexのスレッドUUID。URLではなくUUIDだけを受け取り、表示用のDeep Linkは
@@ -465,6 +466,7 @@ export type DispatchSessionView = {
    *
    * **`false`のあいだは追加指示を送れない**（`resolveSessionControlRejection`が断る）。
    */
+  agent?: string | null;
   codexThreadKnown: boolean | null;
   /** CodexのスレッドUUID。未取得・Claude Codeのセッションではnull。 */
   codexThreadId?: string | null;
@@ -784,6 +786,7 @@ export function parseDispatchSessionReport(value: unknown): DispatchSessionRepor
     ...(claudeStarting === undefined ? {} : { claudeStarting }),
     // 古いpollerは送ってこない。`undefined`のまま残すと既存の値を触らない
     ...(hasReapField ? reap : {}),
+    ...(input.agent === "gemini" || input.agent === "claude" || input.agent === "codex" ? { agent: input.agent } : {}),
     ...(codexThreadKnown === undefined ? {} : { codexThreadKnown }),
     ...(codexThreadId === undefined ? {} : { codexThreadId }),
     ...(hasStepField ? step : {}),
