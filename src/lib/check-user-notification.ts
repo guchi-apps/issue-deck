@@ -7,7 +7,7 @@ import type { PullRequestSummary } from "@/types/pull-request";
 /**
  * 「PRをマージしてください」という確認待ちの通知を、対応PRのチェックが終わるまで保留する（#1709）。
  *
- * `00.check-user`が付いた瞬間にトースト（`check-user-toast-viewport.tsx`）とベル（`notifications.ts`）が
+ * `00.check-user`が付いた瞬間にトースト（`check-user-toast-viewport.tsx`）が
  * 「PRのマージ」と知らせるが、**ラベルを付ける側はCIの完了を待たないことがある**。
  *
  * - 実装エージェントがPR作成の直後に自分で`00.check-user`＋`01.check-merge`を付ける
@@ -57,19 +57,6 @@ export function isMergeCheckUser(issue: Pick<Issue, "labels">): boolean {
   if (!isApprovalPending(issue.labels)) return false;
   const reason = checkUserReason(issue.labels);
   return reason === "merge" || reason === null;
-}
-
-/**
- * 「PRのマージ」を求める確認待ちなのに、そのPRのチェックがまだ確定していないか。
- * ベルの見せ方（バッジ・トーン）とトーストの保留のどちらもこの判定を使う。
- */
-export function isMergeAwaitingCi(
-  issue: Pick<Issue, "labels" | "repositoryFullName" | "number">,
-  pullRequests: readonly PullRequestSummary[],
-): boolean {
-  if (!isMergeCheckUser(issue)) return false;
-  const pullRequest = findLinkedPullRequest(pullRequests, issue);
-  return pullRequest !== null && pullRequest.ciState === "pending";
 }
 
 /** 保留中のトースト1件。表示に使うのは`id`と`issue`だけで、残りは保留を解く判定のための記録 */

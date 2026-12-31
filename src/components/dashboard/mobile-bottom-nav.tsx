@@ -2,7 +2,7 @@
 
 import { GitBranch, History, Home, Plus, TerminalSquare } from "lucide-react";
 
-import { NotificationBadge } from "@/components/dashboard/notification-content";
+import { NotificationBadge } from "@/components/dashboard/notification-badge";
 import { useNotificationState } from "@/components/dashboard/notification-state";
 import {
   describeReleaseNeedsUser,
@@ -96,7 +96,7 @@ const CHECK_USER_BADGE_MAX = 99;
  *
  * **反映待ちの件数はProviderから自分で読む。** フッターは`NotificationProvider`の内側に
  * 置かれており、Providerを描いている`issue-deck-shell.tsx`はその親なのでフックを呼べず、
- * propで配れない。ベルと同じ材料を同じ1本のポーリングから読むので、取得は増えない
+ * propで配れない。Providerと同じ材料を同じ1本のポーリングから読むので、取得は増えない
  * （`notification-state.tsx`。新しく`useRepositoryReleaseStatuses`を呼ぶと2本走る）。
  */
 export function MobileBottomNav(

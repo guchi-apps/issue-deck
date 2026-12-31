@@ -163,7 +163,7 @@ export const REPAIR_TARGET_LABEL: Record<RepairKind, string> = {
 };
 
 /**
- * 自動修復が走っているあいだの言い回し（#2072）。バッジ・通知ベルで同じ文言にする。
+ * 自動修復が走っているあいだの言い回し（#2072）。各バッジで同じ文言にする。
  *
  * ボタンの文言（`REPAIR_KIND_LABEL`）と別に持つのは、「押せる操作」と「いま起きていること」を
  * 同じ言葉で出すと、走っている最中のバッジが押せるボタンに見えるため。
@@ -174,7 +174,7 @@ export const REPAIR_KIND_RUNNING_LABEL: Record<RepairKind, string> = {
   review: "PRを自動修正中",
 };
 
-/** 幅の狭い場所（通知ベル・スマホの一覧）で使う短い言い回し（#2072） */
+/** 幅の狭い場所（スマホの一覧など）で使う短い言い回し（#2072） */
 export const REPAIR_KIND_RUNNING_SHORT_LABEL: Record<RepairKind, string> = {
   ci: "自動修正中",
   conflict: "自動解消中",

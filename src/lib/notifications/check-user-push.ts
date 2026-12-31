@@ -62,7 +62,7 @@ export const CHECK_USER_MERGE_PUSH_DELAY_MS = 15 * 60 * 1000;
  * これより古い確認待ちは、未送信でも通知しない（記録だけ付けて終わる）。
  *
  * 機能を入れた直後や、購読を後から登録したときに、**溜まっていた確認待ちが一斉に鳴る**のを
- * 防ぐ。半日以上前から待っているものは、開けばベルにも一覧にも出ている。
+ * 防ぐ。半日以上前から待っているものは、開けば一覧に出ている。
  */
 export const CHECK_USER_PUSH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -239,7 +239,7 @@ export async function selectPlanReviewHoldKeys(
   options: {
     /**
      * 画面から答えられる計画待ちが無くても、レビューが作成中なら保留する（#6284。アプリ内通知用。
-     * 一覧・ベルと揃える）。ジョブを積んでから`PLAN_REVIEW_PUSH_HOLD_MAX_MS`以内に限る
+     * 一覧と揃える）。ジョブを積んでから`PLAN_REVIEW_PUSH_HOLD_MAX_MS`以内に限る
      */
     holdWithoutPlanRequest?: boolean;
   } = {},

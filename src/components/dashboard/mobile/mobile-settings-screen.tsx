@@ -6,7 +6,6 @@ import { AlertTriangle, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileReloadButton } from "@/components/dashboard/mobile/mobile-reload-button";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
-import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import { AccountSection } from "@/components/dashboard/settings/account-section";
 import { AppVersionButton } from "@/components/dashboard/settings/app-version-button";
@@ -178,8 +177,6 @@ export function MobileSettingsScreen({
         <h1 className="flex-1 text-base font-semibold">{activeSection?.label ?? "設定"}</h1>
         <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />
-        {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
-        <MobileNotificationButton />
         {/* 画面の更新（#1681）。ホームのヘッダーから移した（#4107）。PWAにはブラウザの再読み込みが
             無いので、設定を開いた右上に置く */}
         <MobileReloadButton />

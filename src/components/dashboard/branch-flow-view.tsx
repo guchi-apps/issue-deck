@@ -3208,7 +3208,7 @@ export function BranchFlowView({
               /* アイコンだけにしても読み上げ用の名前は「再読み込み」のまま（#1958） */
               aria-label="再読み込み"
               /* 押すと何が起きるかと、放っておいても更新されるのかの両方を出す（#1797）。
-                 通知ベル・実行キューの更新インジケーターと同じ文言 */
+                 実行キューの更新インジケーターと同じ文言 */
               title={describeRefreshButtonHint(autoRefreshIntervalMs)}
               className={cn(
                 "h-8 shrink-0",

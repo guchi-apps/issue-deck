@@ -3,7 +3,6 @@
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
-import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import {
   ReleaseHistoryPanel,
   type CreateFixIssueHandler,
@@ -71,7 +70,6 @@ export function MobileReleaseHistoryScreen({
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold">リリース履歴</h1>
         <ClaudeUsageGauge variant="mobile" />
         <MobileDispatchStatusButton />
-        <MobileNotificationButton />
         <MobileSettingsButton />
       </header>
 

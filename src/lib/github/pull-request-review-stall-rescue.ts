@@ -76,7 +76,7 @@ export function decideReviewStallRescue(input: ReviewStallInput): ReviewStallDec
   return { action: "notify" };
 }
 
-/** 通知の中身。タップ先は通知ベルの行と同じPR詳細で、「AIレビューを再実行」がそこにある */
+/** 通知の中身。タップ先はPR詳細で、「AIレビューを再実行」がそこにある */
 export function buildReviewStallPushPayload(params: {
   repositoryFullName: string;
   pullRequestNumber: number;

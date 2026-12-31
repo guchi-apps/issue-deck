@@ -352,8 +352,7 @@ describe("MobileHomeScreen（#1690）", () => {
     expect(screen.getByText("稼働 3/12")).toBeTruthy();
   });
 
-  // 通知ベル（#1772）。PCのトップバー（実行キュー → ベル → アバター）と同じ順序にする
-  it("ヘッダーの通知ベルは実行状況の右隣・設定の左に置く", () => {
+  it("ヘッダーの設定は実行状況の右隣に置く", () => {
     dispatchState = makeDispatch({ hosts: [makeHost()] });
     const { container } = renderHome();
 
@@ -361,9 +360,7 @@ describe("MobileHomeScreen（#1690）", () => {
       button.getAttribute("aria-label"),
     );
 
-    expect(labels).toContain("対応が必要なもの");
-    expect(labels.indexOf("対応が必要なもの")).toBe(labels.indexOf("実行状況") + 1);
-    expect(labels.indexOf("設定")).toBe(labels.indexOf("対応が必要なもの") + 1);
+    expect(labels.indexOf("設定")).toBe(labels.indexOf("実行状況") + 1);
   });
 
   // #1933。ホームは使用率だけのサマリで、セッションの一覧はヘッダーの実行状況シートが持つ
@@ -519,7 +516,7 @@ describe("MobileHomeScreen の引っ張って更新（#2182）", () => {
     });
 
     expect(onRefresh).toHaveBeenCalledTimes(1);
-    // サブPCのカードはベルの取り直しに入っていないので、この画面が自分で取り直す
+    // サブPCのカードはProviderの取り直しに入っていないので、この画面が自分で取り直す
     expect(dispatchState.refresh).toHaveBeenCalledTimes(1);
     expect(screen.getByText("更新中…")).toBeTruthy();
   });

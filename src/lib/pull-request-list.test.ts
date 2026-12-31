@@ -24,7 +24,6 @@ import {
   requiresUserMerge,
   resolvePullRequestHeader,
   resolvePullRequestViewFor,
-  filterMergePendingIncludingRelease,
   sortOpenPullRequests,
   sortPullRequestsByUpdated,
 } from "@/lib/pull-request-list";
@@ -295,7 +294,7 @@ describe("filterPullRequestsByView", () => {
   });
 
   // 判定はCIと並行に走り、`wait-for-ci`はCIのconclusionを見ずに抜ける（#2066）ため、CIが
-  // 落ちた後も判定が終わるまでの数分は`pending`のまま。ここで外すとベルの赤い「チェック失敗」が
+  // 落ちた後も判定が終わるまでの数分は`pending`のまま。ここで外すと赤い「チェック失敗」が
   // その間だけ消える。判定の結果によらず人が直すしかないので「マージ待ち」に残す。
   it("CI失敗は判定中でも完了に残す（#2283）", () => {
     const pullRequests = [
@@ -1249,22 +1248,19 @@ describe("新方式の公開PR（release/<番号>→main。#5900）", () => {
     expect(filterPullRequestsByView([pr], "in-progress")).toEqual([]);
     expect(filterPullRequestsByView([pr], "all")).toEqual([]);
     expect(filterPullRequestsByView([pr], "release")).toEqual([pr]);
-    expect(filterMergePendingIncludingRelease([pr])).toEqual([]);
   });
 
-  it("公開の記録が無いときも、マージ待ち・ベルに出さない", () => {
+  it("公開の記録が無いときも、マージ待ちに出さない", () => {
     const pr = publish({ publication: null });
     expect(filterPullRequestsByView([pr], "completed")).toEqual([]);
-    expect(filterMergePendingIncludingRelease([pr])).toEqual([]);
     expect(resolvePullRequestViewFor(pr)).toBe("release");
   });
 
-  it("公開があなたの番なら、CIの状態にかかわらずマージ待ちとベルに1回だけ出す", () => {
+  it("公開があなたの番なら、CIの状態にかかわらずマージ待ちに1回だけ出す", () => {
     const pr = publish({ ciState: "pending", publication: { status: "your_turn", reason: "止まりました", reasonKind: "stopped" } });
     expect(filterPullRequestsByView([pr], "completed")).toEqual([pr]);
     expect(filterPullRequestsByView([pr], "in-progress")).toEqual([]);
     expect(filterPullRequestsByView([pr], "release")).toEqual([pr]);
-    expect(filterMergePendingIncludingRelease([pr])).toEqual([pr]);
   });
 
   it("画面からはマージさせない", () => {

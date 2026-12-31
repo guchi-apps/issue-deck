@@ -10,7 +10,7 @@ import type { PullRequestPublicationState } from "@/types/pull-request";
  * 止まった理由を付けて出す。
  */
 
-/** 公開があなたの番で止まっているか。マージ待ち・ベルへ出す条件 */
+/** 公開があなたの番で止まっているか。マージ待ちへ出す条件 */
 export function isPublicationWaitingForUser(pullRequest: {
   repositoryFullName: string;
   baseRef: string;

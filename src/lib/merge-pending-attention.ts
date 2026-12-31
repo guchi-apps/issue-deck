@@ -4,9 +4,7 @@ import type { PullRequestSummary, PullRequestViewId } from "@/types/pull-request
 /**
  * 放っておけばマージされるPRか（Auto-merge有効でCIが通っている）。
  *
- * 判定をここに置いて`notifications.ts`と共有する（#2334）。ベルは元から同じ条件で
- * マージ待ちの通知からこれを除いており（`buildPullRequestNotifications`）、条件を2か所に
- * 書くと、片方だけ直された時点でベルとメニューの合図が食い違う。
+ * 一覧とメニューの合図が食い違わないよう、判定はここの1か所に置く（#2334）。
  *
  * **develop向けPRでは例外ではなく通常の経路。** `claude-review-develop.yml`が自動マージ可と
  * 判定したPRは`gh pr merge --auto`でAuto-mergeが有効になるため、「マージ待ち」ビューには
@@ -46,7 +44,7 @@ export type MergePendingAttention = {
  *
  * **丸から外すのは「人が動かなくても進むもの」2つだけ。** Auto-merge有効でCI成功
  * （`isAutoMergingPullRequest`。GitHubが入れる）と、CI失敗の自動修復中（#2072。エージェントが
- * 直しにいっている）。どちらもベルが同じ理由で通知の強さを落としている。**CI失敗で修復が
+ * 直しにいっている）。**CI失敗で修復が
  * 走っていないものは外さない**——待っても解消せず人が直すしかない。
  *
  * **未取得（`loaded`がfalse）は`null`**。件数と同じ作法で、取得前に0を出して「手を動かす
