@@ -23,6 +23,8 @@ const issueLabelDeleteMany = vi.fn();
 const repositoryFindUnique = vi.fn();
 const issueUpdate = vi.fn();
 const issueDeleteMany = vi.fn();
+const issueFindMany = vi.fn();
+const fetchIssue = vi.fn();
 // closeでセッションを畳む後片付け（#1518）。ここでは「遷移したときだけ呼ぶ」ことだけを見る
 const handleIssueClosedForDispatch = vi.fn();
 // closeで残ると害になるラベルを外す後片付け（#2178）。外す対象の選別自体は
@@ -40,6 +42,9 @@ vi.mock("@/lib/github/issues-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/github/issues-api")>()),
   get fetchIssuesForRepo() {
     return fetchIssuesForRepo;
+  },
+  get fetchIssue() {
+    return fetchIssue;
   },
 }));
 
@@ -60,6 +65,9 @@ vi.mock("@/lib/db", () => ({
     issue: {
       get findFirst() {
         return findFirst;
+      },
+      get findMany() {
+        return issueFindMany;
       },
       get findUnique() {
         return findUnique;
@@ -827,21 +835,44 @@ describe("carryProgressToTransferredIssue（#6670）", () => {
 });
 
 describe("syncRepositoryIssues", () => {
-  it("取得一覧に無い行のうち、同期を始める前からあったものだけを消す（#6670）", async () => {
+  const repository = { id: "repo-1", ownerLogin: "owner", name: "repo", installation: { installationId: 1 } };
+
+  beforeEach(() => {
     getInstallationToken.mockReset().mockResolvedValue("token");
     fetchIssuesForRepo.mockReset().mockResolvedValue([]);
+    fetchIssue.mockReset();
+    issueFindMany.mockReset().mockResolvedValue([]);
     issueDeleteMany.mockReset().mockResolvedValue({ count: 0 });
+  });
+
+  it("消す候補は、取得一覧に無い行のうち同期を始める前からあったものだけ（#6670）", async () => {
     const before = new Date();
 
-    await syncRepositoryIssues({
-      id: "repo-1",
-      ownerLogin: "owner",
-      name: "repo",
-      installation: { installationId: 1 },
-    });
+    await syncRepositoryIssues(repository);
 
-    const where = issueDeleteMany.mock.calls[0][0].where;
+    const where = issueFindMany.mock.calls[0][0].where;
     expect(where).toMatchObject({ repositoryId: "repo-1", githubIssueId: { notIn: [] } });
     expect(where.createdAt.lt.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    expect(issueDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("取り直して無い・移動済みの行だけを消し、残っている行と確認できない行は残す（#6688）", async () => {
+    issueFindMany.mockResolvedValue([
+      { id: "deleted", number: 1, githubIssueId: BigInt(101) },
+      { id: "transferred", number: 2, githubIssueId: BigInt(102) },
+      { id: "missed", number: 3, githubIssueId: BigInt(103) },
+      { id: "unknown", number: 4, githubIssueId: BigInt(104) },
+    ]);
+    fetchIssue.mockImplementation(async (_owner: string, _repo: string, number: number) => {
+      if (number === 1) return null;
+      if (number === 2) return { id: 999 };
+      if (number === 3) return { id: 103 };
+      throw new Error("rate limited");
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await syncRepositoryIssues(repository);
+
+    expect(issueDeleteMany).toHaveBeenCalledWith({ where: { id: { in: ["deleted", "transferred"] } } });
   });
 });

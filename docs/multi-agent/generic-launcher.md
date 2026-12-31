@@ -368,8 +368,8 @@ ISSUE_DECK_DISPATCH_ENV=/dev/null APP_BASE_URL= PROGRESS_REPORT_SECRET= \
   （実際に`vps`の確認で`21068`のはずが`7068`になった）。帯そのものを確かめたいときは
   `local_repo_port_base`を直接呼ぶ方が確実
 - **`ISSUE_DECK_DISPATCH_ENV=/dev/null`と空の`APP_BASE_URL`で進捗報告を止める。** 報告API
-  （`POST /api/progress`）は未登録のIssueを`addProjectItem`で**盤面へ追加する**ため、確認のつもりで
-  カンバンに載ってしまう
+  （`POST /api/progress`）は未登録のIssueをDBへ取り込んで進捗を書くため、確認のつもりで
+  進捗が動いてしまう
 - `11.local`の付与だけは止められない（ラベルが定義されているリポジトリでは実際に付く）。
   確認後に外す
 - 後始末として、作った worktree・ブランチを消す（`git -C <本体> worktree remove <パス> --force`

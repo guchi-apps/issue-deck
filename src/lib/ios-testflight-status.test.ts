@@ -9,7 +9,6 @@ import {
   iosFailuresForReleases,
   findActiveIosRun,
   isIosDistributionJudging,
-  isIosDistributionFailed,
   isIosDistributionPending,
   isIosDistributionRunning,
   judgeIosReleasePanel,
@@ -365,12 +364,6 @@ describe("describeIosDistributionHeadline（#4907）", () => {
   it("未配布・Web待ちはバーを出さない", () => {
     expect(describeIosDistributionHeadline({ kind: "ready" }, null)).toEqual({ tone: "idle", text: "iOS未配布", stages: null });
     expect(describeIosDistributionHeadline({ kind: "awaiting-web", failed: false }, null).stages).toBeNull();
-  });
-
-  it("行のアイコンを赤くするのは失敗のときだけ", () => {
-    expect(isIosDistributionFailed({ kind: "failed", failedStage: null })).toBe(true);
-    expect(isIosDistributionFailed({ kind: "running", stages: [] })).toBe(false);
-    expect(isIosDistributionFailed(null)).toBe(false);
   });
 });
 

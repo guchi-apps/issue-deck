@@ -52,7 +52,7 @@ export function describeBranchFlow(
     return result("リリース処理中", "進捗を見る");
   }
   if (summary.openManualStepCount > 0 || repository.orphanIssues.length > 0) {
-    // 手作業の件数は行の右端に出るので、帯は出さない（#6671）
+    // 手作業と孤立Issueの件数は行の右端に出るので、帯は出さない（#6671・#6688）
     return result("残作業あり", "残作業を確認");
   }
   if (options.unreleasedCount > 0) {

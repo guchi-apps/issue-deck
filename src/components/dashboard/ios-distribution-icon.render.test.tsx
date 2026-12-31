@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -38,7 +38,6 @@ function Probe({ enabled = true }: { enabled?: boolean }) {
   const state = useIosDistributionState("o", "r", 5, enabled);
   return (
     <div>
-      {state.pending && <span>未配布</span>}
       {state.running && <IosDistributingBadge judging={state.judging} />}
     </div>
   );
@@ -66,7 +65,9 @@ describe("iOS配布中バッジ（#3806）", () => {
   it("実行中でなければバッジを出さない（失敗はバッジにしない）", async () => {
     stub("completed");
     render(<Probe />);
-    await waitFor(() => expect(screen.getByText("未配布")).toBeTruthy());
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    // 応答が画面へ反映されるまで待ってから、出ていないことを確かめる
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(screen.queryByText("iOS配布中")).toBeNull();
   });
 

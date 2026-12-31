@@ -4278,13 +4278,9 @@ Issue詳細の上部（`IssueStatusCard`）とコメント欄の承認カード�
 定型文やマーカーコメントを変更するときは、ワークフロー側のトリガー条件と対になっているため
 両方を確認する。
 
-**GitHub ProjectsでStatusを`Ready`から動かしても同じ`@claude`コメントが投稿される**（#991 Phase 3）。
-起動するかどうかの判定は[`lib/github/project-status-dispatch.ts`](../src/lib/github/project-status-dispatch.ts)
-に集約されており、ボタンとカンバンのドラッグが同じ関数を通る。ただし**コメントの投稿者は経路で
-異なる**（ボタン＝操作した人間、ドラッグ＝issue-deckのApp）。ワークフローが投稿者のwrite権限を
-検証するため、ドラッグ経路では`<!-- issue-deck:posted-by:<login> -->`で人間を復元させている。
-`21.plan-required`ラベルがワークフローのmodeを決めるので、`Planning`へ動かすときはコメントより
-先にラベルを書く。
+起動コメントと`11.local`・`posted-by`マーカーの定義は
+[`lib/github/project-status-dispatch.ts`](../src/lib/github/project-status-dispatch.ts)にある（ファイル名は
+当時のまま）。進捗を動かしても起動はしない（GitHub Projectsの盤面を起点にした起動は#6670で削除した）。
 
 ## 画面の表示名を変えるときは、旧名を名指ししている記述を「置換」しない
 
