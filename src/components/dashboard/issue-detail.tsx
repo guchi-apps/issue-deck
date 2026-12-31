@@ -920,6 +920,7 @@ export function IssueDetail({
     planDecisionPending: planRequest?.status === "WAITING",
     questionAnswerPending,
     commandApprovalPending: commandApprovals.length > 0,
+    commandPlanPending: (commandApprovals[0]?.planItems.length ?? 0) > 0,
     sessionStatePending,
     implementationAgent: issueSession ? resolveIssueImplementationAgent(issueSession) : undefined,
     pullRequestStop,

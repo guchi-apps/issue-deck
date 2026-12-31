@@ -236,6 +236,11 @@ const COMMAND_APPROVAL_HEADING = "コマンドの実行許可が必要です";
 const COMMAND_APPROVAL_DESCRIPTION =
   "手作業のセッションが、コマンドを実行する前に許可を待っています。内容と影響を確かめてください。";
 const COMMAND_APPROVAL_BUTTONS = "「許可して実行」でその1回だけ実行し、「却下」なら実行しません。";
+/** 操作の一覧（#6760）の承認。ボタン名は`CommandPlanPanel`の表記に合わせる */
+const COMMAND_PLAN_DESCRIPTION =
+  "手作業のセッションが、これから行う操作の一覧への許可を待っています。内容と影響を確かめてください。";
+const COMMAND_PLAN_BUTTONS =
+  "「◯件を承認して進める」で選んだ操作をまとめて許可し、「却下」ならどれも許可しません。";
 const QUESTION_PENDING_DESCRIPTION =
   "エージェントが選択肢つきの質問をしています。どれを選ぶかを決めてください。";
 const QUESTION_PENDING_BUTTONS =
@@ -310,6 +315,8 @@ export type ResolveCheckUserGuidanceOptions = {
   questionAnswerPending?: boolean;
   /** 手作業セッションがコマンドの承認を待っているか（#6678）。質問と同じ場所に出る */
   commandApprovalPending?: boolean;
+  /** 画面に出る承認が、操作の一覧（#6760）か。案内するボタン名が変わる */
+  commandPlanPending?: boolean;
   /**
    * セッションの状態（`/api/dispatch`）がまだ届いていないか（#1810）。
    *
@@ -357,6 +364,7 @@ export function resolveCheckUserGuidance({
   planDecisionPending = false,
   questionAnswerPending = false,
   commandApprovalPending = false,
+  commandPlanPending = false,
   sessionStatePending = false,
   implementationAgent = "claude",
   pullRequestStop = null,
@@ -381,8 +389,16 @@ export function resolveCheckUserGuidance({
       reason,
       heading: commandApprovalPending ? COMMAND_APPROVAL_HEADING : heading,
       ...(commandApprovalPending && { badgeText: COMMAND_APPROVAL_REASON_TEXT }),
-      description: commandApprovalPending ? COMMAND_APPROVAL_DESCRIPTION : QUESTION_PENDING_DESCRIPTION,
-      buttons: commandApprovalPending ? COMMAND_APPROVAL_BUTTONS : QUESTION_PENDING_BUTTONS,
+      description: !commandApprovalPending
+        ? QUESTION_PENDING_DESCRIPTION
+        : commandPlanPending
+          ? COMMAND_PLAN_DESCRIPTION
+          : COMMAND_APPROVAL_DESCRIPTION,
+      buttons: !commandApprovalPending
+        ? QUESTION_PENDING_BUTTONS
+        : commandPlanPending
+          ? COMMAND_PLAN_BUTTONS
+          : COMMAND_APPROVAL_BUTTONS,
       action: { kind: "scroll", target: "question", direction },
       agentState: guide.agentState,
       cause: null,

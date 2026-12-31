@@ -122,6 +122,8 @@ export async function createCommandApproval(params: {
  *
  * **同じIssue・同じセッション・同じ場所で、コマンドが1文字も違わないときだけ。** 比較はここで行う
  * （DBの照合順序は、大文字小文字や末尾の空白の違いを同じとみなす）。
+ * 画面の帯（`listActiveCommandPlans`）に出ない一覧は使わない——起こし直して同じ会話へ戻った
+ * セッションは`sessionId`が変わらず、取り消せないまま効いてしまう（#6777）。
  */
 export async function consumeCommandPlanItem(params: {
   repositoryFullName: string;
@@ -148,8 +150,10 @@ export async function consumeCommandPlanItem(params: {
     include: { planItems: { where: { approved: true }, orderBy: { position: "asc" } } },
     orderBy: { createdAt: "asc" },
   });
+  if (plans.length === 0) return null;
+  const sessions = await findAliveSessions([params]);
   for (const plan of plans) {
-    if (plan.sessionId !== sessionId || plan.cwd !== cwd) continue;
+    if (plan.sessionId !== sessionId || plan.cwd !== cwd || !isPlanOfAliveSession(plan, sessions)) continue;
     for (const item of plan.planItems) {
       if (item.command !== command || item.uses >= item.maxUses) continue;
       // 同時に来た実行と取り消しに負けたら、使ったことにしない
@@ -192,6 +196,36 @@ export async function revokeCommandPlan(approvalId: string): Promise<void> {
   });
 }
 
+type IssueKey = { repositoryFullName: string; issueNumber: number };
+
+function findAliveSessions(issues: readonly IssueKey[]) {
+  return db.dispatchSession.findMany({
+    where: {
+      state: "ALIVE",
+      repositoryFullName: { in: [...new Set(issues.map((issue) => issue.repositoryFullName))] },
+      issueNumber: { in: [...new Set(issues.map((issue) => issue.issueNumber))] },
+    },
+    select: { repositoryFullName: true, issueNumber: true, firstSeenAt: true },
+  });
+}
+
+/** 一覧を承認した時点から動き続けているセッションがあるか。起こし直すと`firstSeenAt`が入れ直される */
+function isPlanOfAliveSession(
+  plan: IssueKey & { decidedAt: Date | null },
+  sessions: Awaited<ReturnType<typeof findAliveSessions>>,
+): boolean {
+  const { decidedAt } = plan;
+  return (
+    decidedAt !== null &&
+    sessions.some(
+      (session) =>
+        session.repositoryFullName === plan.repositoryFullName &&
+        session.issueNumber === plan.issueNumber &&
+        session.firstSeenAt <= decidedAt,
+    )
+  );
+}
+
 /** 画面に出す、承認済みで効いている一覧（#6760）。動いているセッションのものだけ */
 export async function listActiveCommandPlans(
   userId: string,
@@ -209,27 +243,10 @@ export async function listActiveCommandPlans(
     take: 50,
   });
   if (rows.length === 0) return [];
-  const [names, sessions] = await Promise.all([
-    accessibleRepositoryNames(userId, rows),
-    db.dispatchSession.findMany({
-      where: {
-        state: "ALIVE",
-        repositoryFullName: { in: [...new Set(rows.map((row) => row.repositoryFullName))] },
-        issueNumber: { in: [...new Set(rows.map((row) => row.issueNumber))] },
-      },
-      select: { repositoryFullName: true, issueNumber: true, firstSeenAt: true },
-    }),
-  ]);
+  const [names, sessions] = await Promise.all([accessibleRepositoryNames(userId, rows), findAliveSessions(rows)]);
   return rows.flatMap((row) => {
     const { decidedAt } = row;
-    const alive = sessions.some(
-      (session) =>
-        session.repositoryFullName === row.repositoryFullName &&
-        session.issueNumber === row.issueNumber &&
-        decidedAt !== null &&
-        session.firstSeenAt <= decidedAt,
-    );
-    if (!decidedAt || !alive || !names.has(row.repositoryFullName)) return [];
+    if (!decidedAt || !isPlanOfAliveSession(row, sessions) || !names.has(row.repositoryFullName)) return [];
     return [
       {
         id: row.id,
