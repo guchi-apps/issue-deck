@@ -48,8 +48,14 @@ export async function fetchInstallationRepositories(
 export async function syncInstallationRepositories(
   installation: { id: string },
   installationToken: string,
+  options: {
+    /** 先に取得した一覧（再同期の進捗が全件数を確定するため。#6680） */
+    repositories?: GithubRepositoryResponse[];
+    onRepositorySynced?: (fullName: string) => void;
+  } = {},
 ): Promise<Repository[]> {
-  const repositories = await fetchInstallationRepositories(installationToken);
+  const repositories =
+    options.repositories ?? (await fetchInstallationRepositories(installationToken));
 
   // 改名の検知（#3613）。upsertが`name`を上書きする前のDBの名前を控えておく。
   const previousNames = new Map(
@@ -86,7 +92,7 @@ export async function syncInstallationRepositories(
         });
       }
 
-      return db.repository.upsert({
+      const saved = await db.repository.upsert({
         where: { githubRepositoryId: repo.id },
         create: {
           githubRepositoryId: repo.id,
@@ -115,6 +121,8 @@ export async function syncInstallationRepositories(
           lastSyncedAt: new Date(),
         },
       });
+      options.onRepositorySynced?.(repo.full_name);
+      return saved;
     }),
   );
 

@@ -42,6 +42,20 @@ vi.mock("@/lib/github/sync-project-status", () => ({
 }));
 
 import { POST } from "@/app/api/sync/issues/route";
+import { readSyncEvents, type SyncEvent } from "@/lib/sync-progress";
+
+async function readAll(response: Response) {
+  const events: SyncEvent[] = [];
+  await readSyncEvents(response.body!, (event) => events.push(event));
+  return events;
+}
+
+/** 本処理は応答の本文が終わるまで続くため、結果を見る前に読み切る */
+async function run() {
+  const response = await POST();
+  const done = (await readAll(response)).find((event) => event.type === "done");
+  return { status: response.status, body: done! };
+}
 
 const REPO = {
   id: "repo-1",
@@ -52,7 +66,7 @@ const REPO = {
 beforeEach(() => {
   requireUserId.mockReset().mockResolvedValue("user-1");
   repositoryFindMany.mockReset().mockResolvedValue([REPO]);
-  syncRepositoryIssues.mockReset().mockResolvedValue(undefined);
+  syncRepositoryIssues.mockReset().mockResolvedValue(3);
   addMissingProjectItems.mockReset().mockResolvedValue({ added: 0, skipped: false });
   syncProjectStatuses.mockReset().mockResolvedValue({ updated: 0, cleared: 0, skipped: false });
   closeStrandedProjectItems.mockReset().mockResolvedValue({ closed: 0, skipped: false });
@@ -82,7 +96,7 @@ describe("POST /api/sync/issues", () => {
       return { added: 0, skipped: false };
     });
 
-    await POST();
+    await run();
 
     expect(order).toEqual(["sync", "backfill"]);
   });
@@ -104,7 +118,7 @@ describe("POST /api/sync/issues", () => {
       return { closed: 0, skipped: false };
     });
 
-    await POST();
+    await run();
 
     expect(order).toEqual(["sync", "backfill", "close-stranded"]);
   });
@@ -119,7 +133,7 @@ describe("POST /api/sync/issues", () => {
       return { updated: 0, cleared: 0, skipped: false };
     });
 
-    await POST();
+    await run();
 
     // 盤面へ載せる際にDBのIssue行を更新するため、先に取り込んでおく必要がある
     expect(order).toEqual(["issues", "sync"]);
@@ -128,7 +142,7 @@ describe("POST /api/sync/issues", () => {
   it("Project連携が無効（skipped）なら盤面への追加を行わない", async () => {
     syncProjectStatuses.mockResolvedValue({ updated: 0, cleared: 0, skipped: true });
 
-    await POST();
+    await run();
 
     expect(addMissingProjectItems).not.toHaveBeenCalled();
   });
@@ -136,11 +150,10 @@ describe("POST /api/sync/issues", () => {
   it("Project連携が失敗しても200で返し、理由をerrorsに載せる", async () => {
     syncProjectStatuses.mockRejectedValue(new Error("boom"));
 
-    const response = await POST();
-    const body = await response.json();
+    const { status, body } = await run();
 
-    expect(response.status).toBe(200);
-    expect(body.errors).toEqual([{ kind: "projects-v2", repo: "projects-v2", message: "boom" }]);
+    expect(status).toBe(200);
+    expect(body.errors).toEqual([{ label: "Project連携", message: "boom" }]);
     // **Project連携の失敗はsyncedから差し引かない（#1141）。** インストール単位・リポジトリ
     // 横断の失敗であり、Issueの取り込み自体は全リポジトリで成功しているため。
     // 以前は`repositories.length - errors.length`で数えていて、リポジトリが1つの環境では
@@ -151,12 +164,11 @@ describe("POST /api/sync/issues", () => {
   it("リポジトリ単位の失敗はsyncedから差し引く", async () => {
     syncRepositoryIssues.mockRejectedValue(new Error("repo failed"));
 
-    const response = await POST();
-    const body = await response.json();
+    const { body } = await run();
 
     expect(body.synced).toBe(0);
     expect(body.errors).toEqual([
-      { kind: "repository", repo: "guchi-apps/car-care", message: "repo failed" },
+      { label: "guchi-apps/car-care", message: "repo failed" },
     ]);
   });
 
@@ -164,14 +176,32 @@ describe("POST /api/sync/issues", () => {
     syncRepositoryIssues.mockRejectedValue(new Error("repo failed"));
     syncProjectStatuses.mockRejectedValue(new Error("boom"));
 
-    const response = await POST();
-    const body = await response.json();
+    const { body } = await run();
 
     expect(body.synced).toBe(0);
     // リポジトリ単位の失敗が先、Project連携の失敗が後の順で並ぶ
-    expect(body.errors.map((error: { kind: string }) => error.kind)).toEqual([
-      "repository",
-      "projects-v2",
+    expect(body.errors.map((error) => error.label)).toEqual([
+      "guchi-apps/car-care",
+      "Project連携",
     ]);
+  });
+
+  it("1件ごとの進捗を流し、そのあとProject連携の工程を知らせる", async () => {
+    const events = await readAll(await POST());
+
+    expect(events.slice(0, -1)).toEqual([
+      { type: "progress", phase: "listing", done: 0, total: 0 },
+      { type: "progress", phase: "syncing", done: 0, total: 1, issueCount: 0 },
+      {
+        type: "progress",
+        phase: "syncing",
+        done: 1,
+        total: 1,
+        current: "guchi-apps/car-care",
+        issueCount: 3,
+      },
+      { type: "progress", phase: "linking", done: 1, total: 1, issueCount: 3 },
+    ]);
+    expect(events.at(-1)).toMatchObject({ type: "done", synced: 1, total: 1, issueCount: 3 });
   });
 });

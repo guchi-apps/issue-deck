@@ -9,6 +9,7 @@ import {
   closeStrandedProjectItems,
   syncProjectStatuses,
 } from "@/lib/github/sync-project-status";
+import { syncProgressResponse, type SyncProgress, type SyncResult } from "@/lib/sync-progress";
 
 // 再同期の失敗。kindで由来を区別する（#1141）。
 // - repository: そのリポジトリのIssue取り込みが失敗した。syncedから差し引く
@@ -29,10 +30,24 @@ async function handlePOST() {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
+  // 進捗を1行ずつ返す（#6680）。
+  return syncProgressResponse((report) => syncAll(userId, report));
+}
+
+async function syncAll(
+  userId: string,
+  report: (progress: SyncProgress) => void,
+): Promise<SyncResult> {
+  report({ phase: "listing", done: 0, total: 0 });
+
   const repositories = await db.repository.findMany({
     where: { installation: { userInstallations: { some: { userId } } } },
     include: { installation: true },
   });
+  const total = repositories.length;
+  let issueCount = 0;
+  let done = 0;
+  report({ phase: "syncing", done, total, issueCount });
 
   // **リポジトリ単位の失敗とインストール単位の失敗を分けて持つ（#1141）。**
   // 混ぜて数えると、Project連携が1件落ちただけで同期できたリポジトリ数まで減って見える
@@ -43,7 +58,7 @@ async function handlePOST() {
   // 全リポジトリを並列実行するとMariaDBへの書き込みが競合しデッドロックするため、1件ずつ順番に処理する。
   for (const repo of repositories) {
     try {
-      await syncRepositoryIssues(repo);
+      issueCount += await syncRepositoryIssues(repo);
     } catch (error) {
       repositoryErrors.push({
         kind: "repository",
@@ -51,7 +66,11 @@ async function handlePOST() {
         message: error instanceof Error ? error.message : String(error),
       });
     }
+    done += 1;
+    report({ phase: "syncing", done, total, current: repo.fullName, issueCount });
   }
+
+  report({ phase: "linking", done, total, issueCount });
 
   // Issueを取り込んだあとにProject Statusを重ねる（#991）。Webhookの取りこぼしや
   // 初回導入時のバックフィルを、明示的な再同期でも回収できるようにするため。
@@ -98,10 +117,27 @@ async function handlePOST() {
     }
   }
 
-  // syncedはリポジトリ単位の失敗だけを差し引く。errorsは呼び出し側が両方を表示できるよう
-  // 連結して返す（kindで区別できる）。
-  return NextResponse.json({
-    synced: repositories.length - repositoryErrors.length,
-    errors: [...repositoryErrors, ...projectErrors],
-  });
+  // syncedはリポジトリ単位の失敗だけを差し引く。errorsは画面が両方を表示できるよう連結して返す。
+  return {
+    synced: total - repositoryErrors.length,
+    total,
+    issueCount,
+    summary: summarize(repositoryErrors.length > 0, projectErrors.length > 0),
+    errors: [...repositoryErrors, ...projectErrors].map((error) => ({
+      // Project連携の失敗はインストール単位で、リポジトリ名を持たない
+      label: error.kind === "projects-v2" ? "Project連携" : error.repo,
+      message: error.message,
+    })),
+  };
+}
+
+function summarize(hasRepository: boolean, hasProject: boolean): string | undefined {
+  if (hasRepository && hasProject) {
+    return "一部のリポジトリの再同期と、Project連携に失敗しました。";
+  }
+  if (hasProject) {
+    // Issueの取り込み自体は成功しているため、そう分かる文面にする
+    return "Issueの再同期は完了しましたが、Project連携に失敗しました。進捗（Status）が最新でない可能性があります。";
+  }
+  return hasRepository ? "一部のリポジトリの再同期に失敗しました。" : undefined;
 }
