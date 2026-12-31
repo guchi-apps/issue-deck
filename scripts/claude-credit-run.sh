@@ -55,7 +55,8 @@ fi
 
 dispatch_env_value() {
   local name="$1"
-  if [[ -n "${!name:-}" ]]; then printf '%s' "${!name}"; return 0; fi
+  # 鍵はファイルを優先する（#6631）。差し替える前の値が環境変数に残ることがある
+  if [[ -n "${!name:-}" ]] && [[ "$name" != DISPATCH_SECRET || ! -f "$DISPATCH_ENV_FILE" ]]; then printf '%s' "${!name}"; return 0; fi
   [[ -f "$DISPATCH_ENV_FILE" ]] || return 0
   # shellcheck disable=SC1090
   (set +eu; source "$DISPATCH_ENV_FILE" >/dev/null 2>&1; printf '%s' "${!name:-}")

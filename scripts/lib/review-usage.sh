@@ -24,7 +24,8 @@ REVIEW_USAGE_OUTBOX_MAX_DAYS="${ISSUE_DECK_REVIEW_USAGE_OUTBOX_MAX_DAYS:-30}"
 _review_usage_env_value() {
   local name="$1" env_file="${ISSUE_DECK_DISPATCH_ENV:-$HOME/.config/issue-deck/dispatch.env}"
   # 環境にあればそれを使う（pollerから起動された`--sweep`はdispatch.envを読み込み済み）。
-  if [[ -n "${!name:-}" ]]; then
+  # 鍵はファイルを優先する（#6631）。差し替える前の値が環境変数に残ることがある
+  if [[ -n "${!name:-}" ]] && [[ "$name" != DISPATCH_SECRET || ! -f "$env_file" ]]; then
     printf '%s' "${!name}"
     return 0
   fi

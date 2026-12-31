@@ -88,6 +88,8 @@ function run(env = {}) {
         OP_WRITER_ENV: path.join(stub, "writer.env"),
         APP_BASE_URL: `http://127.0.0.1:${server.address().port}`,
         DISPATCH_SECRET: "dummy-dispatch",
+        // このホストの設定ファイル（鍵はファイルが優先される）を読ませない
+        ISSUE_DECK_DISPATCH_ENV: path.join(stub, "no-dispatch.env"),
         ...env,
       },
     });
