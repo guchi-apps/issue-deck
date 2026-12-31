@@ -5,7 +5,7 @@ import { getPendingDispatchAt, getPendingDispatchAtByIssue } from "@/lib/dispatc
 import { loadManualStepAutomation } from "@/lib/manual-step-auto-start-run";
 import { listManualStepHostApplications } from "@/lib/manual-step-host-application";
 import { listManualStepVerifiedAtByIssue } from "@/lib/manual-step-verification-patrol";
-import { selectPlanReviewHoldKeys } from "@/lib/notifications/check-user-push";
+import { selectPendingCommandApprovalKeys, selectPlanReviewHoldKeys } from "@/lib/notifications/check-user-push";
 import { dbIssueToDisplayIssue } from "@/lib/github/issue-mapper";
 import { getParentRunChildMarksByIssue, toParentRunChildMark } from "@/lib/parent-run/child-state-query";
 import type { Issue } from "@/types/issue";
@@ -109,6 +109,7 @@ export async function getIssuesForUser(
         // 下の2つは全件を読み終えてから埋める
         manualStepHostApplications: null,
         planReviewPending: false,
+        commandApprovalPending: false,
       };
       issues.push(shouldOmitBody(issue, options.bodies) ? omitIssueBody(issue) : issue);
     }
@@ -130,6 +131,14 @@ export async function getIssuesForUser(
     return new Set<string>();
   });
 
+  // コマンドの実行許可待ちか（#6754）。取れなければ理由ラベルどおりの文言になるだけ
+  const commandApprovalKeys = await selectPendingCommandApprovalKeys(checkUserTargets, new Date()).catch(
+    (error) => {
+      console.error("[getIssuesForUser] コマンドの承認待ちを判定できませんでした:", error);
+      return new Set<string>();
+    },
+  );
+
   // 自動で進行中の手作業か（#6678）。**判定に失敗しても一覧は返す**（人の番として数えられる側へ倒れる）
   const manualStepAutomation =
     options.bodies === "open"
@@ -144,6 +153,7 @@ export async function getIssuesForUser(
     issue.manualStepAutomation = manualStepAutomation?.get(issue.id) ?? null;
     issue.manualStepHostApplications = hostApplications.get(key) ?? null;
     issue.planReviewPending = planReviewPendingKeys.has(key);
+    issue.commandApprovalPending = commandApprovalKeys.has(key);
   }
   return issues;
 }

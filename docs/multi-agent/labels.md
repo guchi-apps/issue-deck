@@ -631,6 +631,9 @@ Issueコメントとして投稿してから**、セッションの状態で送�
   質問して、ユーザーが答える番」、後者は「ユーザーが質問して、エージェントが回答済み。読むだけで
   実装は再開しない」。この違いが承認ボタンの文言の出し分け（`isQaOnlyApprovalPending` →
   `approveCommentBody`。#887）の実体になっている。
+- **コマンドの実行許可待ちもラベルは`01.check-input`で、表示だけ分ける**（#6754）。サーバーが
+  承認待ちの行から`Issue.commandApprovalPending`を載せる。理由の文言を出す画面・通知は
+  `CHECK_USER_REASON_TEXT`を直接引かず`checkUserReasonText`を通す（直接引くと「質問への回答」に戻る）。
 - **置換型（`00.check-user`自体を理由別に分割する）は採らない。** 全ワークフローが
   `grep -qx "00.check-user"`でゲートしており、画面の`isApprovalPending`・確認待ちビュー・
   `Issue.checkUserLabeledAt`・ローカルセッションのフックまで巻き込むため、16リポジトリの

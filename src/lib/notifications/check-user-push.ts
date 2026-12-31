@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { isPlanReviewJobCreating } from "@/lib/dispatch/dispatch-job";
 import type { DispatchJobStatus } from "@/lib/dispatch/dispatch-job";
 import {
-  CHECK_USER_REASON_TEXT,
+  checkUserReasonText,
   checkUserReason,
   type CheckUserReason,
 } from "@/lib/github/approval-labels";
@@ -133,13 +133,14 @@ export function buildCheckUserPushPayload(issue: {
   title: string;
   repositoryFullName: string;
   labels: readonly { name: string }[];
+  commandApprovalPending?: boolean;
 }): PushNotificationPayload {
-  const reason = checkUserReason(issue.labels);
+  const reasonText = checkUserReasonText(checkUserReason(issue.labels), issue.commandApprovalPending);
   const repositoryName = issue.repositoryFullName.split("/")[1] ?? issue.repositoryFullName;
   const issueId = String(issue.githubIssueId);
   return {
     title: `#${issue.number} ${issue.title}`,
-    body: `${repositoryName} ・ ${reason ? CHECK_USER_REASON_TEXT[reason] : "確認待ち"}`,
+    body: `${repositoryName} ・ ${reasonText ?? "確認待ち"}`,
     // PC（`issue`）とスマホ（`mscreen`・`missue`）で現在地の持ち方が違うので両方載せる。
     // `useReferenceNavigation.openIssue`が画面内のリンクで組み立てるURLと同じ形
     // スマホはIssue詳細の上に全画面の確認待ちで開く（`checkflow`。#6677）。PCは無視する
@@ -190,6 +191,24 @@ async function selectPendingSessionRequestKeys(
     keys.add(sessionRequestKey(row.repositoryFullName, row.issueNumber));
   }
   return keys;
+}
+
+/** 渡したIssueのうち、コマンドの実行許可を待っているものの鍵を返す（#6754。文言の出し分け用） */
+export async function selectPendingCommandApprovalKeys(
+  targets: readonly { repositoryFullName: string; issueNumber: number }[],
+  now: Date,
+): Promise<Set<string>> {
+  if (targets.length === 0) return new Set();
+  const rows = await db.manualStepCommandApproval.findMany({
+    where: {
+      status: "WAITING",
+      expiresAt: { gt: now },
+      repositoryFullName: { in: [...new Set(targets.map((t) => t.repositoryFullName))] },
+      issueNumber: { in: [...new Set(targets.map((t) => t.issueNumber))] },
+    },
+    select: { repositoryFullName: true, issueNumber: true },
+  });
+  return new Set(rows.map((row) => sessionRequestKey(row.repositoryFullName, row.issueNumber)));
 }
 
 /** 計画提示からこれだけ経ったら、レビューが届かなくても保留をやめる（ジョブが詰まった場合の保険） */
@@ -409,6 +428,14 @@ export async function sweepCheckUserPushNotifications(now: Date = new Date()): P
     now,
   );
 
+  const commandApprovalKeys = await selectPendingCommandApprovalKeys(
+    candidates.map((issue) => ({
+      repositoryFullName: issue.repository.fullName,
+      issueNumber: issue.number,
+    })),
+    now,
+  );
+
   let sent = 0;
   for (const issue of candidates) {
     if (!issue.checkUserLabeledAt) continue;
@@ -477,6 +504,7 @@ export async function sweepCheckUserPushNotifications(now: Date = new Date()): P
           title: issue.title,
           repositoryFullName: issue.repository.fullName,
           labels: issue.labels,
+          commandApprovalPending: commandApprovalKeys.has(key),
         }),
       );
       sent += result.sent;

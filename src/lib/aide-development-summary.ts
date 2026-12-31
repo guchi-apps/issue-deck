@@ -1,4 +1,4 @@
-import { checkUserReason, CHECK_USER_REASON_TEXT, type CheckUserReason } from "@/lib/github/approval-labels";
+import { checkUserReason, checkUserReasonText, type CheckUserReason } from "@/lib/github/approval-labels";
 import { selectDependencyWaitingIssueIds, type DependencyWaitView } from "@/lib/dispatch/dependency-wait";
 import { selectCheckUserRunningIssueIds } from "@/lib/check-user-attention";
 import {
@@ -432,7 +432,9 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
       issue,
       "checkUser",
       running ? "agent-running" : (reason ?? "unspecified"),
-      running ? "エージェント稼働中のため今は対応できません" : reason ? CHECK_USER_REASON_TEXT[reason] : "確認待ち（理由ラベルなし）",
+      running
+        ? "エージェント稼働中のため今は対応できません"
+        : (checkUserReasonText(reason, issue.commandApprovalPending) ?? "確認待ち（理由ラベルなし）"),
       issue.checkUserLabeledAt ?? issue.updatedAt,
     );
     checkUserItemById.set(issue.id, item);

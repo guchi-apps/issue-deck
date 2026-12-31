@@ -16,7 +16,7 @@ import {
 } from "@/lib/dispatch/plan-review-list-state";
 import {
   checkUserReason,
-  CHECK_USER_REASON_TEXT,
+  checkUserReasonText,
   isApprovalPending,
 } from "@/lib/github/approval-labels";
 import { isDispatchedStatusKey } from "@/lib/github/project-status-dispatch";
@@ -92,6 +92,8 @@ type WorkflowStatusStepsProps = ProgressProps & {
 };
 
 type WorkflowStepBadgeProps = ProgressProps & {
+  /** コマンドの実行許可を待っている（#6754）。ツールチップの理由を「質問への回答」と言わない */
+  commandApprovalPending?: boolean;
   /**
    * GitHub Actions実行状況（一覧のポーリング結果）。省略時は実行中表示を行わない。
    * `runId`がnull（実行が1つも紐づいていない）ことを起動待ちの判定に使う（#991 Phase 3）
@@ -355,6 +357,7 @@ function ProductionTracker({
  */
 export function WorkflowStepBadge({
   labels,
+  commandApprovalPending,
   projectStatus = null,
   running,
   qaAnswerPending = false,
@@ -377,6 +380,7 @@ export function WorkflowStepBadge({
   // 何を求められているかを添える（#1490）。理由ラベルが配られていないリポジトリではnullになり、
   // 従来どおり「ユーザーの確認待ち」だけを出す
   const reason = checkUserReason(labels);
+  const reasonText = checkUserReasonText(reason, commandApprovalPending);
   const showQaAnswerPending = qaAnswerPending && !approvalPending;
   const step = WORKFLOW_STEPS[currentIndex];
   // 内訳を読むのはPRを待っている段だけ（#2816）。段が進んだ後も渡ってくることがあるので、
@@ -476,7 +480,7 @@ export function WorkflowStepBadge({
     <span
       title={`${step.projectStatus} ${step.label}${
         approvalPending
-          ? `（ユーザーの確認待ち${reason ? `、${CHECK_USER_REASON_TEXT[reason]}` : ""}）`
+          ? `（ユーザーの確認待ち${reasonText ? `、${reasonText}` : ""}）`
           : showQaAnswerPending
             ? "（Claudeの回答待ち）"
             : prProgress

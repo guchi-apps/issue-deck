@@ -3,7 +3,7 @@
 import { ArrowDown, ArrowUp, CircleAlert } from "lucide-react";
 
 import { focusCheckUserTarget } from "@/lib/check-user-focus";
-import { CHECK_USER_REASON_TEXT, checkUserReason } from "@/lib/github/approval-labels";
+import { checkUserReason, checkUserReasonText } from "@/lib/github/approval-labels";
 import type { CheckUserGuidance } from "@/lib/github/check-user-guidance";
 import type { IssueLabel } from "@/types/issue";
 
@@ -23,12 +23,15 @@ const BADGE_CLASS =
 export function CheckUserBadge({
   labels,
   guidance,
+  commandApprovalPending,
 }: {
   labels: readonly IssueLabel[];
   guidance?: CheckUserGuidance | null;
+  /** 案内が無い間もラベル由来の「質問への回答」を出さないための印（#6754） */
+  commandApprovalPending?: boolean;
 }) {
   const reason = checkUserReason(labels);
-  const reasonText = guidance?.badgeText ?? (reason ? CHECK_USER_REASON_TEXT[reason] : null);
+  const reasonText = guidance?.badgeText ?? checkUserReasonText(reason, commandApprovalPending);
   const text = `確認待ち${reasonText ? `（${reasonText}）` : ""}`;
   const action = guidance?.action?.kind === "scroll" ? guidance.action : null;
 

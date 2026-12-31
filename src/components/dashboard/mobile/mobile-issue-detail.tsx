@@ -583,7 +583,8 @@ export function MobileIssueDetail({
     session: issueSession,
     dependencyWaits: dispatch.dependencyWaits,
     planDecisionPending,
-    questionAnswerPending: answerPending,
+    questionAnswerPending,
+    commandApprovalPending: commandApprovals.length > 0,
     mergeApprovalPending,
     planReviewCreating,
     stateLoaded: dispatch.isLoaded,
@@ -1347,7 +1348,8 @@ export function MobileIssueDetail({
                 repositoryFullName={issue.repositoryFullName}
                 sessionIssue={issue}
                 dispatch={dispatch}
-                questionPending={answerPending}
+                questionPending={questionAnswerPending}
+                  commandPending={commandApprovals.length > 0}
                 questionAnswered={questionRequest?.status === "ANSWERED"}
                 onShowQuestion={() => focusCheckUserTarget("question")}
                 compact
