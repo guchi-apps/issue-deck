@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { runDependencyWaitSweep } from "@/lib/dispatch/dependency-wait-run";
 import { listDependencyWaitSessionsForHost } from "@/lib/dispatch/dependency-wait-suspend";
-import { authorizeDispatch } from "@/lib/dispatch/dispatch-auth";
+import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dispatch-auth";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { previewModeGuard } from "@/lib/preview-mode";
 
@@ -19,6 +19,8 @@ export async function POST(request: NextRequest) {
   // ホスト名を送るpollerにだけ、閉じる候補を返す（#6690。古いpollerは空のオブジェクトを送る）
   const body = (await request.json().catch(() => null)) as { host?: unknown } | null;
   const host = typeof body?.host === "string" && body.host ? body.host : null;
+  const foreign = await rejectForeignDispatchHost(request.headers.get("authorization"), host);
+  if (foreign) return foreign;
   try {
     const sweep = await withGithubApiFeature("dependency_wait_sweep", () => runDependencyWaitSweep());
     const sessions = host ? await listDependencyWaitSessionsForHost(host) : {};

@@ -883,6 +883,10 @@ if [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" == "manual-step" ]]; then
   # プロンプトが案内する`ssh "$MANUAL_STEP_VPS_SSH_TARGET" …`を、そのまま使えるようにする
   MANUAL_STEP_VPS_SSH_TARGET="$(dispatch_env_value MANUAL_STEP_VPS_SSH_TARGET)"
   export MANUAL_STEP_VPS_SSH_TARGET
+  # bare形式のリポジトリ（中の`config`で任意のコマンドを動かせる）を、gitに自動で見つけさせない
+  git_config_index="${GIT_CONFIG_COUNT:-0}"
+  export "GIT_CONFIG_KEY_$git_config_index=safe.bareRepository" "GIT_CONFIG_VALUE_$git_config_index=explicit"
+  export GIT_CONFIG_COUNT=$((git_config_index + 1))
 fi
 # 引数はシェルのシングルクォートで囲む。シングルクォートはJSONではただの文字なので、
 # `printf %q` のようにバックスラッシュを持ち込まずにスペースを含むパスを渡せる。

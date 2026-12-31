@@ -126,6 +126,8 @@ export async function reportDependencyWaitSuspend(params: {
     });
     return { ok: true };
   }
+  // 終了扱いにできるのは、この待ちのIssueのセッションだけ
+  if (params.tmuxSessionName !== tmuxSessionNameFor(row.repositoryFullName, row.issueNumber)) return { ok: false };
   await markDispatchSessionEnded({ hostName: params.hostName, tmuxSessionName: params.tmuxSessionName, now });
   return { ok: true };
 }

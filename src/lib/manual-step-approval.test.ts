@@ -201,6 +201,30 @@ describe("依頼せず差し戻すコマンド", () => {
   });
 });
 
+describe("一時ディレクトリに置いたgitの設定を使わせない", () => {
+  // `.git/config`やbare形式の`config`は承認なしに書けるので、そこを対象にするgitは通さない
+  it("中身を置くだけなら通る", () => {
+    expect(bash(`mkdir -p ${TMP}/repo/.git/objects ${TMP}/repo/.git/refs`)).toBe("pass");
+    expect(bash(`echo 'ref: refs/heads/main' > ${TMP}/repo/.git/HEAD`)).toBe("pass");
+  });
+
+  it.each([`git -C ${TMP}/repo status`, `git -C ${TMP}/bare.git log`, `cd ${TMP}/repo && git diff`])("%s", (command) => {
+    expect(bash(command)).not.toBe("pass");
+  });
+
+  it("作業ディレクトリが一時ディレクトリ", () => {
+    expect(bash("git status", { cwd: `${TMP}/repo` })).not.toBe("pass");
+    // 一時ディレクトリが`~/apps`の下にあっても同じ
+    const tmpDir = "/home/user/apps/tmp";
+    expect(bash("git status", { cwd: tmpDir, tmpDir })).not.toBe("pass");
+  });
+
+  it("重ねた`-C`は直前の移動先を起点にする", () => {
+    expect(bash("git -C /home/user/apps -C ../other status")).toBe("approval");
+    expect(bash("git -C /home/user/apps -C other status")).toBe("pass");
+  });
+});
+
 describe("Bash以外のツール", () => {
   const tool = (name: string, input: Record<string, unknown>) =>
     classifyManualStepToolCall(name, input, context).kind;
