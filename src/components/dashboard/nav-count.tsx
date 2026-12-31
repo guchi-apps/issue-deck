@@ -1,4 +1,38 @@
+import type { NavCountValue } from "@/lib/nav-count-value";
 import { cn } from "@/lib/utils";
+
+/**
+ * 数字の位置に出す、件数がまだ無いことの表示（#6667）。読み込み中は点滅する枠、失敗は「—」
+ * （点滅し続けると、終わらない読み込みに見える）。大きさは置き場所の数字に合わせて渡す。
+ */
+export function CountPlaceholder({
+  state,
+  className,
+}: {
+  state: "loading" | "failed";
+  /** 読み込み中の枠の大きさ */
+  className?: string;
+}) {
+  if (state === "failed") {
+    return (
+      <span title="件数を取得できませんでした">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">件数を取得できませんでした</span>
+      </span>
+    );
+  }
+  return (
+    <span
+      data-slot="count-loading"
+      className={cn(
+        "inline-block h-3 w-4 shrink-0 animate-pulse rounded bg-muted-foreground/20 motion-reduce:animate-none",
+        className,
+      )}
+    >
+      <span className="sr-only">件数を読み込み中</span>
+    </span>
+  );
+}
 
 /**
  * メニューの件数の強調の度合い（#1796）。**強調するのは件数だけで、行の背景・ラベル文字・
@@ -31,10 +65,17 @@ export function NavCount({
   emphasis = "none",
 }: {
   /** null・未指定なら何も出さない */
-  count?: number | null;
+  count?: NavCountValue;
   emphasis?: NavCountEmphasis;
 }) {
   if (count === null || count === undefined) return null;
+  if (typeof count === "string") {
+    return (
+      <span className="flex items-center text-xs text-muted-foreground">
+        <CountPlaceholder state={count} />
+      </span>
+    );
+  }
   return (
     <span
       className={cn(

@@ -3,7 +3,9 @@
 import { Check } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
+import { CountPlaceholder } from "@/components/dashboard/nav-count";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import type { NavCountValue } from "@/lib/nav-count-value";
 import { cn } from "@/lib/utils";
 
 export type MobileViewSheetItem<Id extends string> = {
@@ -11,7 +13,7 @@ export type MobileViewSheetItem<Id extends string> = {
   label: string;
   icon: LucideIcon;
   /** 右端に出す件数。nullなら出さない（PRの「すべてのPR」など、数えていないビュー） */
-  count: number | null;
+  count: NavCountValue;
   /** 件数バッジを強調するか（Issueの「ユーザーの確認待ち」） */
   highlighted?: boolean;
 };
@@ -70,7 +72,8 @@ export function MobileViewSheet<Id extends string>({
               >
                 <Icon className={cn("size-5 shrink-0", !active && "text-muted-foreground")} />
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                {item.count !== null && (
+                {typeof item.count === "string" && <CountPlaceholder state={item.count} />}
+                {typeof item.count === "number" && (
                   <span
                     className={cn(
                       "shrink-0 text-xs text-muted-foreground",

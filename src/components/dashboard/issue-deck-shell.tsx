@@ -61,6 +61,7 @@ import type { IosFixIssueOrigin } from "@/components/dashboard/ios-release-group
 import type { IosDistributionFixIssueDraft } from "@/lib/ios-distribution-failure";
 import { useIdeasCount } from "@/hooks/use-ideas";
 import { useIosExtensionsCount } from "@/hooks/use-ios-extensions";
+import { resolveNavCount } from "@/lib/nav-count-value";
 import { ReleaseHistoryPanel } from "@/components/dashboard/release-history-panel";
 import {
   SESSION_USAGE_PERIODS,
@@ -1455,8 +1456,13 @@ export function IssueDeckShell({
   // 左メニュー「Pull Request」セクションの件数（#1389）。取得前に0を出さないよう、
   // 1度でも取得できたか（fetchedAt）を渡す。
   const pullRequestNavCounts = useMemo(
-    () => computePullRequestNavCounts(visiblePullRequests, openPullRequests.fetchedAt !== null),
-    [visiblePullRequests, openPullRequests.fetchedAt],
+    () =>
+      computePullRequestNavCounts(
+        visiblePullRequests,
+        openPullRequests.fetchedAt !== null,
+        openPullRequests.error !== null,
+      ),
+    [visiblePullRequests, openPullRequests.fetchedAt, openPullRequests.error],
   );
 
   // 「マージ待ち」の行にオレンジの丸を点けるかの判定材料（#2334）。**行に出す数字は上の
@@ -1476,8 +1482,12 @@ export function IssueDeckShell({
   );
   const mobilePullRequestNavCounts = useMemo(
     () =>
-      computePullRequestNavCounts(crossRepositoryPullRequests, openPullRequests.fetchedAt !== null),
-    [crossRepositoryPullRequests, openPullRequests.fetchedAt],
+      computePullRequestNavCounts(
+        crossRepositoryPullRequests,
+        openPullRequests.fetchedAt !== null,
+        openPullRequests.error !== null,
+      ),
+    [crossRepositoryPullRequests, openPullRequests.fetchedAt, openPullRequests.error],
   );
   const mobileMergePendingAttention = useMemo(
     () =>
@@ -1639,7 +1649,10 @@ export function IssueDeckShell({
     [repositories],
   );
   /** 左メニューの件数。次の5時間枠に積んである予定の総数 */
-  const nightlyRunQueuedCount = nightlyRun.state ? nightlyRun.state.nextWindow.queued.length : null;
+  const nightlyRunQueuedCount = resolveNavCount(
+    nightlyRun.state?.nextWindow.queued.length ?? null,
+    nightlyRun.error !== null,
+  );
   // 左メニューの「リモートセッション」に出す起動数（#4948）。実行状況と同じ取得結果を数える
   const remoteSessionNav = summarizeRemoteSessionNav(dispatch.remoteSessions, dispatch.isLoaded);
   const visibleReleaseHistoryEntries = useMemo(
@@ -2699,7 +2712,10 @@ export function IssueDeckShell({
                 nightlyRunQueuedCount={nightlyRunQueuedCount}
                   ideasCount={ideasCount}
                   iosExtensionsCount={iosExtensionsCount}
-                remoteSessionCount={remoteSessionNav.count}
+                remoteSessionCount={resolveNavCount(
+                  dispatch.fetchedAt === null ? null : remoteSessionNav.count,
+                  dispatch.isLoaded,
+                )}
                 remoteSessionStarting={remoteSessionNav.starting}
                 repoFilterApplies={
                   filters.pane === "pull-requests" ||
