@@ -35,7 +35,11 @@ import { formatRemaining, useRemainingMs } from "@/components/dashboard/use-rema
 import { formatRelativeDate } from "@/lib/format-relative-date";
 import { isNoteOnlyApprove, type PendingPlanReview, type PlanReviewNotice } from "@/lib/github/plan-review";
 import { markPlanChanges } from "@/lib/plan-diff";
-import { buildPlanOutlineInstructions, parsePlanOutline } from "@/lib/check-flow/plan-outline";
+import {
+  buildPlanOutlineInstructions,
+  findChangedPlanOutlineItems,
+  parsePlanOutline,
+} from "@/lib/check-flow/plan-outline";
 import { splitAttachments } from "@/lib/markdown-attachments";
 import { buildSessionOpenTarget, type SessionOpenTarget } from "@/lib/dispatch/session-open-target";
 
@@ -121,6 +125,11 @@ export function PlanApprovalPanel({
   const [revision, setRevision] = useState("");
   // 要点ごとの指示（#6677）。分けられない計画は`null`で、全文を出す
   const outline = useMemo(() => parsePlanOutline(request.plan), [request.plan]);
+  // 要点一覧にも同じ強調を出す（#6732）
+  const changedItemIds = useMemo(
+    () => findChangedPlanOutlineItems(request.previousPlan, outline ?? []),
+    [request.previousPlan, outline],
+  );
   const [notes, setNotes] = useState<Record<string, string>>({});
   // 計画レビューカードの「追加で修正したいこと」の下書き。承認では文章を運べないので、
   // 入っている間は承認を止めて黙って捨てない（#3852）
@@ -272,7 +281,8 @@ export function PlanApprovalPanel({
             計画レビューがDeskMiniの空きを待っていて、まだ起動していません。届くのを待たずに承認・修正することもできます。
           </p>
         )}
-        {marked.changedCount > 0 && (
+        {/* 区分だけが移った項目は行の差分に出ないので、要点の件数も見る */}
+        {(marked.changedCount > 0 || changedItemIds.size > 0) && (
           <label className="flex flex-wrap items-center gap-2 text-xs">
             <input
               type="checkbox"
@@ -289,7 +299,7 @@ export function PlanApprovalPanel({
               ) : (
                 "前回の計画からの追加・変更"
               )}
-              （{marked.changedCount}行）
+              （{marked.changedCount > 0 ? `${marked.changedCount}行` : `${changedItemIds.size}項目`}）
             </span>
           </label>
         )}
@@ -297,6 +307,7 @@ export function PlanApprovalPanel({
           <>
             <PlanOutline
               items={outline}
+              changedIds={highlightChanges ? changedItemIds : undefined}
               notes={notes}
               onChangeNote={(id, value) => setNotes((prev) => ({ ...prev, [id]: value }))}
               disabled={!canSend || dispatch.isSubmitting}
