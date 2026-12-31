@@ -20,6 +20,7 @@ import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import {
   describeDependencySchedule,
   describeDependencyWait,
+  describeResumeNotStarted,
   isScheduledSelfCheckResume,
   describeWaitTarget,
   isClosedWaitReviewCandidate,
@@ -109,6 +110,7 @@ export function DependencyWaitPanel({
     setMessage(null);
     const result = await dispatch.controlDependencyWait({ id: wait.id, action, ...options });
     if (!result.ok) setMessage(result.message);
+    else if (action === "resume") setMessage(describeResumeNotStarted(result.wait));
   }
 
   return (

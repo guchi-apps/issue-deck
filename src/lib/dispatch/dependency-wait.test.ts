@@ -15,6 +15,7 @@ import {
   describeDependencySchedule,
   isScheduledSelfCheckResume,
   parseDependencySchedule,
+  describeResumeNotStarted,
 } from "@/lib/dispatch/dependency-wait";
 
 const pr: DependencyRef = { repository: "guchi-apps/aide", number: 615, kind: "pr" };
@@ -308,5 +309,18 @@ describe("日時を決めて待つ（#6730）", () => {
     expect(describeDependencySchedule(wait, now)?.short).toBe("1/8 9:00に未着手へ");
     expect(describeDependencySchedule({ ...wait, status: "NEEDS_CONFIRM" }, now)).toBeNull();
     expect(describeDependencySchedule(wait, new Date("2030-01-09T00:00:00Z"))).toBeNull();
+  });
+});
+
+describe("describeResumeNotStarted", () => {
+  const base = {
+    dependency: { repository: "o/r", number: 1, kind: "issue" as const },
+    lastError: null,
+    results: [{ condition: "merged" as const, satisfied: false, detail: "実装PRがまだありません" }],
+  };
+
+  it("未成立の条件があれば理由を返し、再開へ進んでいれば何も返さない", () => {
+    expect(describeResumeNotStarted({ ...base, status: "NEEDS_CONFIRM" })).toContain("実装PRがまだありません");
+    expect(describeResumeNotStarted({ ...base, status: "RESUME_REQUESTED" })).toBeNull();
   });
 });

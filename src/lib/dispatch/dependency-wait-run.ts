@@ -775,15 +775,18 @@ export async function advanceDependencyWait(
   // 「確認待ちに戻す」は日時が来たら、条件の種類や成否にかかわらず人へ聞く。
   // 再開の失敗（RESUME_FAILED）は人が再開を押した後なので、自動の再試行を止めない
   const asksAtDue = due && scheduledAction === "confirm" && status !== "RESUME_FAILED";
+  // 一時的な失敗の自動再試行は、一度認めた再開（機械の成立か人の「作業を再開」）の続き。
+  // 日時の前でも待機へ戻さず、人の確認が要る条件でも聞き直さない。条件が未成立に変わったときだけ待つ
+  const retrying = options.autoRetry === true && status === "RESUME_FAILED";
   const decision =
-    holding && !options.manual
+    holding && !options.manual && !retrying
       ? "wait"
       : asksAtDue && (!options.manual || decided === "wait")
         ? "needs_confirm"
         : decided;
   // 手動の「作業を再開」は、人の確認を要する条件（検証など）を人が引き受ける操作。
   // ただし**機械で判断できる未成立の条件が残っているときは再開しない**
-  const manualOverride = options.manual && decision === "needs_confirm" && decided !== "wait";
+  const manualOverride = (options.manual || retrying) && decision === "needs_confirm" && decided !== "wait";
   const observed = await updateObservedWait(row, {
     lastCheckedAt: now,
     lastError: null,
@@ -805,7 +808,9 @@ export async function advanceDependencyWait(
                 decided === "wait" ? "未成立の条件が残っているため、成立してから再開できます。" : ""
               }`
             : `依存先 ${formatDependencyRef(ref)} は機械で確認できる条件を満たしましたが、人の確認が必要な条件が残っています。`
-        }確認できたらIssueDeckのIssue詳細から「作業を再開」を押してください。様子を見る期間があるなら「日時を決めて待つ」で後に回せます。\n\n${DEPENDENCY_CONFIRM_MARKER}`,
+        }${
+          decided === "wait" ? "条件が成立して確認できたら" : "確認できたら"
+        }IssueDeckのIssue詳細から「作業を再開」を押してください。様子を見る期間があるなら「日時を決めて待つ」で後に回せます。\n\n${DEPENDENCY_CONFIRM_MARKER}`,
       );
       await raiseCheckUser(row!.repositoryFullName, row!.issueNumber, "input");
     });

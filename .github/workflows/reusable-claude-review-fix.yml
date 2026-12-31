@@ -98,6 +98,7 @@ env:
         '{repository:$repository,pullRequest:$pullRequest,headSha:$headSha,source:$source,step:$step,output:$output,runUrl:$runUrl}')" || return 1
       result="$(curl -sS -m 60 -X POST -H "Authorization: Bearer $PROGRESS_REPORT_SECRET" -H 'Content-Type: application/json' \
         --data-binary "$body" "${APP_BASE_URL%/}/api/pull-requests/repair-handoff" | jq -r '.result // empty')" || return 1
+      REPAIR_HANDOFF_RESULT="$result"
       case "$result" in handed-off|notified|not-needed) echo "引き継ぎ: $result"; return 0 ;; esac
       return 1
     }
@@ -866,7 +867,14 @@ jobs:
           fi
 
           eval "$REPAIR_HANDOFF_SH"
-          if repair_handoff review-fix "$STEP" "$OUTPUT_FILE"; then exit 0; fi
+          if repair_handoff review-fix "$STEP" "$OUTPUT_FILE"; then
+            # HEADが進んだ等で引き継ぎが不要と返ると理由がどこにも残らないため、断念した理由はここで出す
+            if [ "$REPAIR_HANDOFF_RESULT" = not-needed ] && [ -s /tmp/repair-failed.txt ]; then
+              NOTE="$(head -c 3000 /tmp/repair-failed.txt)"$'\n\n'"必要なら画面の「PRを自動修正」を押し直してください。実行ログ: $RUN_URL"
+              gh issue comment "$ISSUE_NUMBER" --body "$NOTE"$'\n\n<!-- issue-deck-source:claude-review-fix -->'
+            fi
+            exit 0
+          fi
 
           echo "引き継げなかったため、人へ知らせます"
           FALLBACK_BODY="⚠️ レビュー指摘の自動修正が「${STEP}」で失敗し、Issueのセッションへ引き継げませんでした。実行ログをご確認ください: $RUN_URL"
