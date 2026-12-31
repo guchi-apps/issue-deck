@@ -1,3 +1,4 @@
+import { describeDependencySchedule } from "@/lib/dispatch/dependency-wait";
 import {
   findSessionReportedJobForIssue,
   isActiveDispatchJobStatus,
@@ -65,6 +66,8 @@ export type IssueAttentionInput = {
   failed?: boolean;
   /** 依存先の完了待ち。依存先の表示名（`#4375`など） */
   dependencyWaitLabel?: string | null;
+  /** 日時を決めた依存待ちの予定（「1/7 9:00に自動で再開します」。#6730） */
+  dependencyWaitSchedule?: string | null;
   /**
    * セッションが停滞の引き上げ（`describeSessionStall`）を受けたまま動いていない（#4562）。
    * 計画を提示せずに止まった・文章で問いかけて止まった、など。人が続け方を送るまで進まない
@@ -195,7 +198,9 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
       kind: "dependency",
       tone: "idle",
       label: "依存待ち",
-      nextAction: `操作は不要です（${input.dependencyWaitLabel}の完了を待っています）`,
+      nextAction: `操作は不要です（${
+        input.dependencyWaitSchedule ?? `${input.dependencyWaitLabel}の完了を待っています`
+      }）`,
       needsUser: false,
       openButtonLabel: null,
     };
@@ -306,6 +311,7 @@ export function resolveIssueDetailAttention(params: {
    */
   stateLoaded?: boolean;
   dependencyWaitLabel?: string | null;
+  dependencyWaitSchedule?: string | null;
   /** `resolveSessionAttentionFlags`の結果（#4562） */
   stalled?: boolean;
   responded?: boolean;
@@ -325,6 +331,7 @@ export function resolveIssueDetailAttention(params: {
     // 立て直しを積んだ後は、前の失敗ではなく起動の進み具合を言う
     failed: params.session?.state === "FAILED" && !params.queueLabel,
     dependencyWaitLabel: params.dependencyWaitLabel ?? null,
+    dependencyWaitSchedule: params.dependencyWaitSchedule ?? null,
     stalled: params.stalled ?? false,
     responded: params.responded ?? false,
     inputPending: params.inputPending ?? false,
@@ -420,6 +427,11 @@ export function resolveIssueDetailAttentionFromState(params: {
       params.issue.repositoryFullName,
       params.issue.number,
     ),
+    dependencyWaitSchedule: findActiveDependencyWaitSchedule(
+      params.dependencyWaits ?? [],
+      params.issue.repositoryFullName,
+      params.issue.number,
+    ),
     ...resolveSessionAttentionFlags(params.session),
     reserved: params.reserved,
     queueLabel: launch?.label ?? null,
@@ -466,6 +478,8 @@ export function findActiveDependencyWaitLabel(
     issueNumber: number;
     status: string;
     dependency: { number: number };
+    scheduledAt?: string | null;
+    scheduledAction?: string | null;
   }[],
   repositoryFullName: string,
   issueNumber: number,
@@ -478,4 +492,20 @@ export function findActiveDependencyWaitLabel(
       w.status !== "CANCELLED",
   );
   return wait ? `#${wait.dependency.number}` : null;
+}
+
+/** いま待っている依存待ちに日時の指定があれば、その予定の文（#6730） */
+export function findActiveDependencyWaitSchedule(
+  waits: Parameters<typeof findActiveDependencyWaitLabel>[0],
+  repositoryFullName: string,
+  issueNumber: number,
+): string | null {
+  const wait = waits.find(
+    (w) =>
+      w.repositoryFullName === repositoryFullName &&
+      w.issueNumber === issueNumber &&
+      w.status !== "RESUMED" &&
+      w.status !== "CANCELLED",
+  );
+  return wait ? (describeDependencySchedule(wait)?.sentence ?? null) : null;
 }

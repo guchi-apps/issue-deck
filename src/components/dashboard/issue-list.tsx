@@ -110,6 +110,7 @@ import {
   resolveIssueAttention,
   resolveIssueLaunchProgress,
   resolveSessionAttentionFlags,
+  findActiveDependencyWaitSchedule,
 } from "@/lib/issue-attention-state";
 import { shouldEmphasizeRemoteControl } from "@/lib/remote-control-attention";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
@@ -1192,6 +1193,11 @@ export function IssueList({
       mergePending,
       planReviewState,
       dependencyWaitLabel: dependencyWait ? `#${dependencyWait.dependency.number}` : null,
+      dependencyWaitSchedule: findActiveDependencyWaitSchedule(
+        dependencyWait ? [dependencyWait] : [],
+        issue.repositoryFullName,
+        issue.number,
+      ),
       // 応答を終えた・停滞したセッションを「実行中」と言わない（#4562）
       ...sessionFlags,
       failed: sessionFlags.failed && launch === null,
