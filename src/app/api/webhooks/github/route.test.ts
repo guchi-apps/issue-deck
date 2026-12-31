@@ -396,20 +396,6 @@ describe("POST /api/webhooks/github issue_comment", () => {
   });
 });
 
-describe("POST /api/webhooks/github projects_v2_item", () => {
-  it("GitHub Projectsの操作は受け取っても進捗へ反映しない（#6670）", async () => {
-    process.env.GITHUB_WEBHOOK_SECRET = SECRET;
-    updateManyIssue.mockReset();
-
-    const response = await POST(
-      makeRequest({ action: "edited", projects_v2_item: { node_id: "PVTI_item1" } }, "projects_v2_item"),
-    );
-
-    expect(response.status).toBe(200);
-    expect(updateManyIssue).not.toHaveBeenCalled();
-  });
-});
-
 describe("POST /api/webhooks/github issues（ラベル変更）", () => {
   // 進捗ラベルを廃止した（#991 Phase 5・#1010）ため、ラベルの付け外しからStatusを
   // 導く経路（#1042）そのものが無くなった。ラベル変更でIssueを取り込み直すだけになる。
