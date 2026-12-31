@@ -296,3 +296,60 @@ describe("usePullRequests の引っ張って更新（#1947）", () => {
     expect(result.current.isLoading).toBe(false);
   });
 });
+
+describe("usePullRequests の順次取得（#6700）", () => {
+  function chunkLine(index: number, repositoryFullName: string) {
+    const pullRequest = { id: `${repositoryFullName}#1`, repositoryFullName, state: "open" };
+    return `${JSON.stringify({ type: "repository", index, repositoryFullName, pullRequests: [pullRequest], failed: false })}\n`;
+  }
+
+  it("届いたリポジトリは途中経過にだけ出し、全部揃ってから一覧へ入れる", async () => {
+    const encoder = new TextEncoder();
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    fetchMock = vi.fn(async () => {
+      return new Response(new ReadableStream<Uint8Array>({ start: (controller) => void (stream = controller) }), {
+        headers: { "Content-Type": "application/x-ndjson; charset=utf-8" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => usePullRequests("all", null));
+    await advance(0);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/pull-requests?scope=all&stream=1");
+
+    // 並びで後ろのリポジトリが先に届く
+    await act(async () => {
+      stream.enqueue(encoder.encode(chunkLine(1, "owner/b")));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect([...(result.current.progress?.loadedRepositories ?? [])]).toEqual(["owner/b"]);
+    expect(result.current.pullRequests).toEqual([]);
+    expect(result.current.fetchedAt).toBeNull();
+    expect(result.current.loadedScope).toBeNull();
+
+    await act(async () => {
+      stream.enqueue(encoder.encode(chunkLine(0, "owner/a")));
+      stream.enqueue(
+        encoder.encode('{"type":"done","fetchedAt":"2026-08-15T00:00:00Z","failedRepositories":[]}\n'),
+      );
+      stream.close();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.pullRequests.map((pullRequest) => pullRequest.repositoryFullName)).toEqual([
+      "owner/a",
+      "owner/b",
+    ]);
+    expect(result.current.loadedScope).toBe("all");
+    expect(result.current.progress).toBeNull();
+  });
+
+  it("一度揃った後の取り直しは、まとめて取る", async () => {
+    const { result } = renderHook(() => usePullRequests("all", null));
+    await advance(0);
+    await act(async () => {
+      result.current.refresh();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/pull-requests?scope=all");
+  });
+});

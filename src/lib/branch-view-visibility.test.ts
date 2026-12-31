@@ -13,7 +13,7 @@ function select(repos: Repo[], showAll = false, isLoading = false) {
     modeOf: (repo) => repo.mode,
     hasActivity: (repo) => repo.active,
     isUnknown: (repo) => repo.unknown,
-    isLoading,
+    isLoading: () => isLoading,
     showAll,
   });
 }

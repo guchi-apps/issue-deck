@@ -93,6 +93,8 @@ function renderFlow(input: {
   failedRepositories?: string[];
   /** マージ済みPRまで取得済みか（#1711）。既定は取得済み */
   mergedPullRequestsLoaded?: boolean;
+  /** 全件が揃う前にPRが届いたリポジトリ（#6700） */
+  loadedPullRequestRepositories?: string[];
   /** ブランチ状況の最終取得時刻（#4913）。`null`は未取得。既定は取得済み */
   fetchedAt?: string | null;
   error?: string | null;
@@ -135,6 +137,9 @@ function renderFlow(input: {
       error={input.error ?? null}
       failedRepositories={input.failedRepositories ?? []}
       mergedPullRequestsLoaded={input.mergedPullRequestsLoaded ?? true}
+      loadedPullRequestRepositories={
+        input.loadedPullRequestRepositories && new Set(input.loadedPullRequestRepositories)
+      }
       autoRefreshIntervalMs={input.autoRefreshIntervalMs ?? null}
       deployAutoRefreshIntervalMs={input.deployAutoRefreshIntervalMs ?? null}
       onChangeAutoRefreshInterval={input.onChangeAutoRefreshInterval}
@@ -2088,7 +2093,7 @@ describe("BranchFlowView", () => {
       };
 
       it("PRが揃ってもブランチ状況が未着の間は「動きなし」も進行中も出さない", () => {
-        renderFlow({ ...activeLane, fetchedAt: null });
+        renderFlow({ ...activeLane, branchStatuses: [], fetchedAt: null });
 
         const row = screen.getByText(REPO_SHORT).closest("button")!;
         expect(row.textContent).toContain("読み込み中");
@@ -2124,6 +2129,37 @@ describe("BranchFlowView", () => {
         expect(screen.getByLabelText(/^未リリース /)).toBeTruthy();
         expect(screen.queryByLabelText("未着手 1件")).toBeNull();
         expect(row.textContent).toContain("読み込み中");
+      });
+
+      it("他のリポジトリを待たず、両方届いたリポジトリの行から件数を出す（#6700）", () => {
+        const slow = "owner/slow-repo";
+        renderFlow({
+          ...activeLane,
+          repositories: [
+            { fullName: REPO, private: false },
+            { fullName: slow, private: false },
+          ],
+          fetchedAt: null,
+          mergedPullRequestsLoaded: false,
+          loadedPullRequestRepositories: [REPO],
+        });
+
+        const row = screen.getByText(REPO_SHORT).closest("button")!;
+        expect(row.textContent).not.toContain("読み込み中");
+        expect(screen.getByLabelText(/進行中 1件/)).toBeTruthy();
+        const slowRow = screen.getByText("slow-repo").closest("button")!;
+        expect(slowRow.textContent).toContain("読み込み中");
+        expect(slowRow.textContent).not.toContain("動きなし");
+      });
+
+      it("ブランチ状況の取得に失敗しても、PRが届くまでは言い切らない（#6700）", () => {
+        renderFlow({
+          failedRepositories: [REPO],
+          fetchedAt: null,
+          mergedPullRequestsLoaded: false,
+        });
+
+        expect(screen.getByText(REPO_SHORT).closest("button")!.textContent).toContain("読み込み中");
       });
 
       it("ブランチ状況が届けば件数に切り替わる", () => {

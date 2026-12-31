@@ -3936,6 +3936,21 @@ export function POST(request: NextRequest) {
 - 独自テーブルを持つのは、既読状態・クイックフィルタ・リポジトリの非表示など
   **GitHub側に存在しない情報だけ**。GitHubにある情報を二重に持たない。
 
+## 公開画面は取れたリポジトリから順に表示する（#6700）
+
+`/api/pull-requests`と`/api/branch-flow`は、`stream=1`を付けるとリポジトリごとにNDJSONで返す
+（`lib/repository-stream.ts`）。フックが使うのは**全件がまだ一度も揃っていない間だけ**で、
+自動更新・取り直しは従来どおり一括で取る（10秒間隔の自動更新でGraphQLを増やさないため）。
+
+- **PRの途中経過は`usePullRequests`の`progress`にだけ出す。** `pullRequests`・`fetchedAt`・
+  `loadedScope`は全件が揃ってから変わる。件数やPush通知の後始末は「一覧に無い＝存在しない」と
+  読むので、途中の一覧を混ぜない
+- 行の「読み込み中」はリポジトリごとに判定する（`branch-flow-view.tsx`の`isRowLoaded`）。
+  全体の`fetchedAt`・`mergedPullRequestsLoaded`だけで行の表示を決めない
+- CI状態はまとめ取り（#1962）を保つ。対象PRが無いリポジトリはすぐ返し、あるものは1・3・8秒と
+  全件完了の時点でまとめる（`lib/process-as-ready.ts`。installationあたり最大4回）
+- ストリームの応答に`no-transform`を付けない。Next.jsは圧縮したままでも都度フラッシュする
+
 ## Issue詳細は「前回の値」を先に出して、裏で取り直す（#6669）
 
 GitHubが正のまま、詳細を開いた直後の待ちを次の3つで省いている。

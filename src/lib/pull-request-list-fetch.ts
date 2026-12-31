@@ -3,6 +3,7 @@ import {
   fetchPullRequestAgentReviews,
 } from "@/lib/dispatch/pr-review-agent-summary";
 import { db } from "@/lib/db";
+import { processAsReady } from "@/lib/process-as-ready";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { pullRequestRollupKey, type PullRequestRollupTarget } from "@/lib/github/check-rollup";
 import {
@@ -36,18 +37,29 @@ import { fetchPullRequestPublications } from "@/lib/pull-request-publication-fet
 import type {
   PullRequestListResponse,
   PullRequestListScope,
+  PullRequestListStreamChunk,
   PullRequestPublicationState,
   PullRequestSummary,
 } from "@/types/pull-request";
 
 /**
+ * 順次返すとき（#6700）に、CI状態のまとめ取り（#1962）を区切る時刻。区切るほど行は早く出るが
+ * GraphQLの回数が増えるので、installationあたり最大で`長さ+1`回に抑える。全リポジトリの
+ * 一覧が最初の区切りまでに揃えば、従来どおり1回で済む。
+ */
+const CI_FLUSH_AFTER_MS = [1_000, 3_000, 8_000];
+
+/**
  * ユーザーの連携リポジトリ全体のPull Request一覧を取得する。`GET /api/pull-requests`と、
  * AIDE向けの集計API（#3999）が同じ取得（installation単位のCI一括取得・ETag・部分失敗）を使う。
  * 既定はマージ待ち（open）のみ。`scope: "all"`のときだけクローズ済みも足す（#1312）。
+ *
+ * `onRepository`を渡すと、取れたリポジトリから順に呼ぶ（#6700）。戻り値は渡さない場合と同じ。
  */
 export async function fetchPullRequestListForUser(
   userId: string,
   scope: PullRequestListScope,
+  onRepository?: (chunk: PullRequestListStreamChunk) => void,
 ): Promise<PullRequestListResponse> {
   // 一覧の母集団はIssue一覧と揃えて「連携済みリポジトリ」全体とし、そこからユーザーが
   // 左メニューで非表示にしたもの（HiddenRepository）とアーカイブ済みを除く。
@@ -92,8 +104,7 @@ export async function fetchPullRequestListForUser(
 
   // まずPR一覧そのもの（REST。ETagの条件付きGETが効く）をリポジトリごとに取る。CI状態は
   // ここでは取りに行かず、全リポジトリぶんのPRが揃ってからまとめて引く（#1962）。
-  const fetched = await Promise.all(
-    repositories.map(async (repository): Promise<FetchedRepository> => {
+  const fetching = repositories.map(async (repository, index): Promise<FetchedRepository> => {
       const context: RepositoryContext = {
         ownerLogin: repository.ownerLogin,
         name: repository.name,
@@ -113,12 +124,13 @@ export async function fetchPullRequestListForUser(
             : Promise.resolve<GithubApiOpenPullRequest[]>([]),
         ]);
 
-        return { repositoryId: repository.id, context, token, openPullRequests, closedPullRequests };
+        return { index, repositoryId: repository.id, context, token, openPullRequests, closedPullRequests };
       } catch (error) {
         // 1リポジトリの取得失敗で一覧全体を落とさない。取れなかったことは画面へ返す。
         console.error(`[GET /api/pull-requests] ${repository.fullName}:`, error);
         failedRepositories.push(repository.fullName);
         return {
+          index,
           repositoryId: repository.id,
           context,
           token: null,
@@ -126,9 +138,48 @@ export async function fetchPullRequestListForUser(
           closedPullRequests: [],
         };
       }
-    }),
-  );
+  });
 
+  // リポジトリの並び（`fullName`順）を保って、どの順で仕上がっても同じ一覧にする
+  const completed: PullRequestSummary[][] = repositories.map(() => []);
+  async function complete(batch: FetchedRepository[]): Promise<void> {
+    const results = await completeRepositories(batch, tokenFor);
+    results.forEach((result, position) => {
+      const { index } = batch[position];
+      completed[index] = result.pullRequests;
+      onRepository?.({
+        index,
+        repositoryFullName: result.context.fullName,
+        pullRequests: result.pullRequests,
+        failed: result.token === null,
+      });
+    });
+  }
+
+  if (onRepository) {
+    await processAsReady(fetching, {
+      // CI状態を引くPRが無ければ、他のリポジトリを待たずに返せる
+      shouldBatch: (repository) => repository.openPullRequests.some((pullRequest) => !pullRequest.draft),
+      flushAfterMs: CI_FLUSH_AFTER_MS,
+      process: complete,
+    });
+  } else {
+    await complete(await Promise.all(fetching));
+  }
+
+  const response: PullRequestListResponse = {
+    pullRequests: completed.flat(),
+    fetchedAt: new Date().toISOString(),
+    failedRepositories: failedRepositories.sort((a, b) => a.localeCompare(b)),
+  };
+  return response;
+}
+
+/** 一覧を取り終えたリポジトリ群へ、CI状態や対応Issueの状態などを足して仕上げる */
+async function completeRepositories(
+  fetched: FetchedRepository[],
+  tokenFor: (installationId: number) => Promise<string>,
+): Promise<RepositoryPullRequests[]> {
   const ciStates = await fetchCiStates(fetched, tokenFor);
 
   const results: RepositoryPullRequests[] = fetched.map((repository) => ({
@@ -241,12 +292,7 @@ export async function fetchPullRequestListForUser(
     pullRequest.publication = publications.get(publicationKey(pullRequest.repositoryFullName, pullRequest.number)) ?? null;
   }
 
-  const response: PullRequestListResponse = {
-    pullRequests: allPullRequests,
-    fetchedAt: new Date().toISOString(),
-    failedRepositories: failedRepositories.sort((a, b) => a.localeCompare(b)),
-  };
-  return response;
+  return results;
 }
 
 /**
@@ -273,6 +319,8 @@ type RepositoryContext = {
 
 /** CI状態を引く前の、リポジトリ1件ぶんのPR一覧（#1962） */
 type FetchedRepository = {
+  /** `fullName`順で何番目か */
+  index: number;
   repositoryId: string;
   context: RepositoryContext;
   /** 取得に失敗したリポジトリではnull */
