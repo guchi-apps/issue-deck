@@ -37,8 +37,11 @@ import {
 } from "@/lib/dispatch/dependency-wait-check-user";
 import { describeInstructionJobFailure } from "@/lib/dispatch/input-stash";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
-import { enqueueSessionControlJob } from "@/lib/dispatch/jobs";
+import { enqueueDispatchJob, enqueueSessionControlJob } from "@/lib/dispatch/jobs";
+import { parseDispatchAgent } from "@/lib/dispatch/dispatch-job";
+import { parseCodexLocalModel, parseJobClaudeModel } from "@/lib/app-settings";
 import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
+import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { defaultVerifyDeps } from "@/lib/execution-plan/register";
 import { fetchBranchHeadSha } from "@/lib/github/branches-api";
 import { GithubApiError } from "@/lib/github/github-api-error";
@@ -54,6 +57,9 @@ import { parseRepositoryFullName } from "@/lib/local-session";
 export const DEPENDENCY_WAIT_SWEEP_INTERVAL_MS = 60 * 1000;
 /** 再開の指示を送ってから、セッションが動き出したと確認できるまで待つ上限 */
 export const DEPENDENCY_WAIT_RESUME_CONFIRM_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** 起こし直しの起動ジョブが取り込まれないまま、この時間を過ぎたら失敗にする（#6690） */
+export const DEPENDENCY_WAIT_RELAUNCH_QUEUE_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 
 const AGENT_MARKER = "<!-- issue-deck-agent:implementer -->";
 
@@ -99,6 +105,7 @@ export function toDependencyWaitView(row: SessionDependencyWait): DependencyWait
     resumeRequestedAt: row.resumeRequestedAt?.toISOString() ?? null,
     resumeSentAt: row.resumeSentAt?.toISOString() ?? null,
     resumedAt: row.resumedAt?.toISOString() ?? null,
+    suspendedAt: row.suspendedAt?.toISOString() ?? null,
     autoRetryCount: row.autoRetryCount,
     nextAutoRetryAt:
       row.status === "RESUME_FAILED" ? (nextDependencyResumeRetryAt(row)?.toISOString() ?? null) : null,
@@ -367,6 +374,11 @@ export async function registerDependencyWait(
     resumeRequestedAt: null,
     resumeSentAt: null,
     satisfiedAt: null,
+    // 登録し直したら、閉じるまでの時間と「閉じた」記録を数え直す（#6690）
+    registeredAt: deps.now(),
+    suspendedAt: null,
+    suspendedHost: null,
+    suspendedClaudeModel: null,
   };
   const existing = await db.sessionDependencyWait.findUnique({ where: { activeKey } });
   const row = existing
@@ -492,17 +504,109 @@ async function failResume(row: SessionDependencyWait, reason: string, now: Date)
   return updated;
 }
 
+/** 仕組みが閉じたセッションが終了する前（報告待ち）か。指示も起動もできないので1巡待つ */
+function isClosingSession(row: SessionDependencyWait, session: DispatchSessionView | null): boolean {
+  return (
+    row.suspendedAt != null &&
+    session?.state === "ALIVE" &&
+    Date.parse(session.firstSeenAt) <= row.suspendedAt.getTime()
+  );
+}
+
+/**
+ * 閉じた後に別の起動（人の「セッションを復旧」など）で生き返っていたら、「閉じた」記録を消す。
+ * 残すと、そのセッションを利用者が終了させても起こし直してしまう（#6690）。
+ */
+async function forgetSuspensionIfRevived(row: SessionDependencyWait): Promise<SessionDependencyWait> {
+  if (!row.suspendedAt) return row;
+  const session = await findDispatchSessionForIssue({
+    repositoryFullName: row.repositoryFullName,
+    issueNumber: row.issueNumber,
+  });
+  if (session?.state !== "ALIVE" || isClosingSession(row, session)) return row;
+  // 起こし直しの追跡中は自分の起こしたセッションなので、結果が出るまで残す
+  if (row.status === "RESUME_REQUESTED" || row.status === "RESUME_SENT") return row;
+  return (
+    await updateObservedWait(row, { suspendedAt: null, suspendedHost: null, suspendedClaudeModel: null })
+  ).row;
+}
+
+/** 起動できなかった理由のうち、誰かが起こしている途中のもの。次の巡回で見直す */
+const RELAUNCH_WAIT_REJECTIONS: readonly string[] = ["session_alive", "already_queued", "launch_awaiting_session"];
+
+/**
+ * 終了しているセッションを、会話の履歴を引き継いで起こし直す（#6690）。起動ジョブはサブPCの
+ * ランチャーが同じworktreeの会話を`--continue`で再開する。
+ */
+async function relaunchSession(
+  row: SessionDependencyWait,
+  previous: SessionDependencyWait,
+  session: DispatchSessionView | null,
+  userId: string | null,
+  now: Date,
+): Promise<SessionDependencyWait> {
+  const lastLaunch = await db.dispatchJob.findFirst({
+    where: { repositoryFullName: row.repositoryFullName, issueNumber: row.issueNumber, kind: "LAUNCH" },
+    orderBy: { createdAt: "desc" },
+    select: { targetHost: true, agent: true, claudeModel: true, codexModel: true },
+  });
+  const hostName = row.suspendedHost ?? session?.host ?? lastLaunch?.targetHost;
+  if (!hostName) {
+    return failResume(row, "実装セッションが終了していて、起こし直すホストが分かりません。「セッションを復旧」で呼び戻してください", now);
+  }
+  // 仕組みが閉じたのはClaude Codeだけ。人が終了させたものは前回の起動と同じエージェントで起こす
+  const agent = row.suspendedAt ? "claude" : (parseDispatchAgent(lastLaunch?.agent) ?? "claude");
+  const result = await enqueueDispatchJob({
+    repositoryFullName: row.repositoryFullName,
+    issueNumber: row.issueNumber,
+    hostName,
+    agent,
+    claudeModel: parseJobClaudeModel(row.suspendedClaudeModel ?? lastLaunch?.claudeModel),
+    codexModel: agent === "codex" ? parseCodexLocalModel(lastLaunch?.codexModel) : null,
+    requestedByUserId: userId,
+    now,
+  });
+  if (!result.ok) {
+    if (RELAUNCH_WAIT_REJECTIONS.includes(result.rejection)) {
+      return (
+        await updateObservedWait(row, {
+          status: previous.status,
+          failureReason: previous.failureReason,
+          resumeRequestedAt: previous.resumeRequestedAt,
+        })
+      ).row;
+    }
+    return failResume(row, `セッションを起こし直せませんでした。${result.message}`, now);
+  }
+  const updated = (await updateObservedWait(row, { resumeJobId: result.job.id })).row;
+  // 起こし直したセッションは前回以降のコメントを読んで続けるので、再開の根拠をここへ残す
+  await postIssueComment(
+    row.repositoryFullName,
+    row.issueNumber,
+    `依存先 ${row.depRepository}#${row.depNumber} の再開条件が成立したため、会話の履歴を引き継いでセッションを起こし直します。依存先の最新の内容と関連コメント、このIssueの要件を読み直して、実装を再開してください。`,
+  );
+  return updated;
+}
+
 /**
  * 条件が成立した待ちを再開する。**`WAITING`/`NEEDS_CONFIRM`/`RESUME_FAILED`→`RESUME_REQUESTED`の
  * 遷移を`updateMany`で1本だけが取る**ので、巡回・イベント・手動操作が重なっても指示は1回しか積まない。
+ *
+ * セッションが終了していれば起こし直す。自動で起こすのは仕組みが閉じた記録があるものだけで、
+ * 利用者が終了させたセッションは、人が「作業を再開」を押した（`manual`）ときだけ起こす。
  */
 async function requestResume(
   row: SessionDependencyWait,
   userId: string | null,
   now: Date,
-  stashInput = false,
+  options: { manual: boolean; stashInput: boolean },
 ): Promise<SessionDependencyWait> {
   if (!row.activeKey || !["WAITING", "NEEDS_CONFIRM", "RESUME_FAILED"].includes(row.status)) return row;
+  const session = await findDispatchSessionForIssue({
+    repositoryFullName: row.repositoryFullName,
+    issueNumber: row.issueNumber,
+  });
+  if (isClosingSession(row, session)) return row;
   const claimed = await updateObservedWait(row, {
     status: "RESUME_REQUESTED",
     resumeRequestedAt: now,
@@ -517,16 +621,12 @@ async function requestResume(
   const current = claimed.row;
   if (!claimed.applied || current.status !== "RESUME_REQUESTED" || current.resumeJobId !== null) return current;
 
-  const session = await findDispatchSessionForIssue({
-    repositoryFullName: row.repositoryFullName,
-    issueNumber: row.issueNumber,
-  });
   if (!session || session.state !== "ALIVE") {
-    // 消失・終了したセッションは、待ちの記録（理由・条件）を残したまま既存の復旧経路へ渡す。
-    // 画面の「セッションを復旧」（SessionRecoveryButton）が履歴を引き継いで呼び戻す
+    if (current.suspendedAt || options.manual) return relaunchSession(current, row, session, userId, now);
+    // 利用者が終了させた・落ちたセッションは起こさない。待ちの記録は残して人へ渡す
     return failResume(
       current,
-      "実装セッションが終了しています。「セッションを復旧」で履歴を引き継いで呼び戻してください",
+      "実装セッションが終了しています。「作業を再開」で履歴を引き継いで起こし直せます",
       now,
     );
   }
@@ -542,7 +642,7 @@ async function requestResume(
     }),
     recovery: false,
     // 未送信入力の退避（#4383）。確認ダイアログを通した手動の再開だけが立てる
-    stashInput,
+    stashInput: options.stashInput,
     requestedByUserId: userId,
   });
   if (!result.ok) return failResume(current, result.message, now);
@@ -619,7 +719,10 @@ export async function advanceDependencyWait(
 
   // 自動で再開してよいのは、全条件が機械で成立したとき（resume）か、人が押したとき
   if (decision === "resume" || manualOverride) {
-    const requested = await requestResume(row, options.userId ?? null, now, options.manual && options.stashInput === true);
+    const requested = await requestResume(row, options.userId ?? null, now, {
+      manual: options.manual,
+      stashInput: options.manual && options.stashInput === true,
+    });
     return toDependencyWaitView(requested);
   }
   return toDependencyWaitView(row);
@@ -636,7 +739,7 @@ async function trackRequested(row: SessionDependencyWait, now: Date): Promise<Se
   }
   const job = await db.dispatchJob.findUnique({
     where: { id: row.resumeJobId },
-    select: { status: true, message: true, finishedAt: true },
+    select: { status: true, message: true, finishedAt: true, kind: true },
   });
   if (!job) return failResume(row, "再開の指示ジョブが見つかりません", now);
   if (job.status === "SUCCEEDED") {
@@ -648,10 +751,22 @@ async function trackRequested(row: SessionDependencyWait, now: Date): Promise<Se
   }
   if (job.status === "FAILED" || job.status === "TIMEOUT" || job.status === "CANCELED" || job.status === "SKIPPED") {
     // ジョブの具体的な理由を失敗理由へ載せる（#4383。「SKIPPED」だけで終えない）
-    return failResume(row, describeInstructionJobFailure(job.status, job.message), now);
+    return failResume(
+      row,
+      job.kind === "LAUNCH"
+        ? `セッションを起こし直せませんでした。${job.message ?? job.status}`
+        : describeInstructionJobFailure(job.status, job.message),
+      now,
+    );
   }
   // 未処理のまま期限を過ぎたら、理由付きで止めて再試行を促す（送信待ちを無期限にしない）
   const requestedAt = row.resumeRequestedAt?.getTime() ?? now.getTime();
+  if (job.kind === "LAUNCH") {
+    // 起動は順番待ちが再開確認の期限を超えうる。結果はジョブ側の状態で受ける
+    return now.getTime() - requestedAt > DEPENDENCY_WAIT_RELAUNCH_QUEUE_TIMEOUT_MS
+      ? failResume(row, "セッションの起こし直しが順番待ちのまま期限を過ぎました。DeskMiniの稼働を確認してください", now)
+      : row;
+  }
   if (now.getTime() - requestedAt > DEPENDENCY_WAIT_RESUME_CONFIRM_TIMEOUT_MS) {
     return failResume(row, "再開の指示がDeskMiniに取り込まれないまま期限を過ぎました。DeskMiniの稼働を確認して再試行してください", now);
   }
@@ -831,6 +946,7 @@ export async function runDependencyWaitSweep(
         data: { lastSweepAt: now },
       });
       if (claim.count !== 1) continue;
+      stored.suspendedAt = (await forgetSuspensionIfRevived(stored)).suspendedAt;
       // 失敗して止まった待ちは、人の「作業を再開」を待つ。例外は一時的な理由（未送信入力・作業中）で
       // 見送られたものだけで、間隔を空けて上限回数まで自動で再試行する（#5005）
       let autoRetry = false;

@@ -275,6 +275,23 @@ export async function findDispatchSessionForIssue(params: {
 }
 
 /**
+ * 依存待ちのために仕組みが閉じたセッションか（#6690）。条件が成立すれば起こし直すので、
+ * 「記録を残さず終わった」の締めコメントは出さない。
+ */
+async function isSuspendedForDependencyWait(repositoryFullName: string, issueNumber: number): Promise<boolean> {
+  try {
+    const wait = await db.sessionDependencyWait.findUnique({
+      where: { activeKey: `${repositoryFullName}#${issueNumber}` },
+      select: { suspendedAt: true },
+    });
+    return wait?.suspendedAt != null;
+  } catch (error) {
+    console.warn("[sessions] 依存待ちの記録を読めません", repositoryFullName, issueNumber, error);
+    return false;
+  }
+}
+
+/**
  * セッション自身が「畳まれた」ことを終了時に報告してきたときの記録（#1321）。
  *
  * **pollerの一括報告を待たずに`ALIVE`を降ろすためだけの入口。** #1311で生きているセッションの
@@ -341,14 +358,16 @@ export async function markDispatchSessionEnded(params: {
       // タイムラインは表示用の補助情報なので、記録失敗で終了処理を止めない。
     }
 
-    await postSessionWrapupComment({
-      repositoryFullName: target.repositoryFullName,
-      issueNumber: target.issueNumber,
-      hostName: params.hostName,
-      tmuxSessionName: params.tmuxSessionName,
-      firstSeenAt: target.firstSeenAt,
-      now,
-    });
+    if (!(await isSuspendedForDependencyWait(target.repositoryFullName, target.issueNumber))) {
+      await postSessionWrapupComment({
+        repositoryFullName: target.repositoryFullName,
+        issueNumber: target.issueNumber,
+        hostName: params.hostName,
+        tmuxSessionName: params.tmuxSessionName,
+        firstSeenAt: target.firstSeenAt,
+        now,
+      });
+    }
   }
 
   return { updated: result.count };
@@ -682,6 +701,7 @@ export async function reportDispatchSessions(params: {
   //
   // **引き上げ（`escalations`）と同じく、失敗で報告APIを落とさない。**
   for (const row of goneRows) {
+    if (await isSuspendedForDependencyWait(row.repositoryFullName, row.issueNumber)) continue;
     await postSessionWrapupComment({
       repositoryFullName: row.repositoryFullName,
       issueNumber: row.issueNumber,
