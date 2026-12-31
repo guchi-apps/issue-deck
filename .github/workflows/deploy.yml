@@ -279,10 +279,6 @@ jobs:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
           # AIDE向け開発状況サマリAPIの集計対象利用者（#4048）。未設定ならAPIは503 user_not_configured
           AIDE_SUMMARY_USER_LOGIN: ${{ secrets.AIDE_SUMMARY_USER_LOGIN }}
-          # 進捗管理に使うGitHub Projects v2の場所(#991)。シークレットではないためリポジトリ変数から取る。
-          # 未設定ならProject連携を行わない(進捗は従来どおり進捗ラベルで判定する)
-          PROJECT_V2_OWNER: ${{ vars.PROJECT_V2_OWNER }}
-          PROJECT_V2_NUMBER: ${{ vars.PROJECT_V2_NUMBER }}
           # 進捗報告API(POST /api/progress)の共有シークレット(#991 Phase 2)。
           # 各ワークフローはorganization secretの同名の値でこのAPIを叩く
           PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
@@ -311,7 +307,7 @@ jobs:
           for name in DATABASE_URL DB_USER DB_PASSWORD DB_HOST DB_PORT DB_NAME NEXT_PUBLIC_SUPABASE_URL \
             NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY \
             SUPABASE_MANAGEMENT_API_TOKEN GITHUB_APP_ID GITHUB_APP_PRIVATE_KEY_BASE64 \
-            NEXT_PUBLIC_GITHUB_APP_SLUG GITHUB_WEBHOOK_SECRET PROJECT_V2_OWNER PROJECT_V2_NUMBER \
+            NEXT_PUBLIC_GITHUB_APP_SLUG GITHUB_WEBHOOK_SECRET \
             PROGRESS_REPORT_SECRET DISPATCH_SECRET IMAGE_UPLOAD_SECRET VAPID_PUBLIC_KEY \
             VAPID_PRIVATE_KEY VAPID_SUBJECT GITHUB_USER_TOKEN_ENCRYPTION_KEY SHARED_TOKEN_API_SECRET \
             SHARED_TOKEN_WRITE_SECRET ACCESS_REGISTRATION_TOKEN GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET \
@@ -340,8 +336,6 @@ jobs:
             printf '%s\n' "GITHUB_APP_PRIVATE_KEY_BASE64=${GITHUB_APP_PRIVATE_KEY_BASE64}"
             printf '%s\n' "NEXT_PUBLIC_GITHUB_APP_SLUG=${NEXT_PUBLIC_GITHUB_APP_SLUG}"
             printf '%s\n' "GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET}"
-            printf '%s\n' "PROJECT_V2_OWNER=${PROJECT_V2_OWNER}"
-            printf '%s\n' "PROJECT_V2_NUMBER=${PROJECT_V2_NUMBER}"
             printf '%s\n' "PROGRESS_REPORT_SECRET=${PROGRESS_REPORT_SECRET}"
             printf '%s\n' "DISPATCH_SECRET=${DISPATCH_SECRET}"
             printf '%s\n' "IMAGE_UPLOAD_SECRET=${IMAGE_UPLOAD_SECRET}"

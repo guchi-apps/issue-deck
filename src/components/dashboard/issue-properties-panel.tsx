@@ -1,5 +1,5 @@
 import { Archive, ArrowRightLeft, FolderGit2, Lock } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { IssueLabelEditor } from "@/components/dashboard/issue-label-editor";
 import { IssueProgressSelect } from "@/components/dashboard/issue-progress-select";
@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useScrollToTop } from "@/hooks/use-scroll-to-top";
 import { useIssueMutations } from "@/hooks/use-issue-mutations";
 import { useIssueRepoMeta } from "@/hooks/use-issue-repo-meta";
 import { formatDateTimeFull } from "@/lib/format-date-time";
@@ -39,6 +40,8 @@ export function IssuePropertiesPanel({
   const { labels: repoLabels, assignees: repoAssignees, isLoading: isMetaLoading } =
     useIssueRepoMeta(issue.repositoryFullName);
   const { updateIssue, isSubmitting } = useIssueMutations();
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  useScrollToTop(scrollContainerRef, issue.id);
   const [isMoveDialogOpen, setIsMoveDialogOpen] = useState(false);
   const canMove = moveDestinationRepositories(repositories, issue.repositoryFullName).length > 0;
 
@@ -52,7 +55,7 @@ export function IssuePropertiesPanel({
   }
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-y-auto p-4 text-sm">
+    <div ref={scrollContainerRef} className="flex h-full flex-col gap-6 overflow-y-auto p-4 text-sm">
       {/* 進捗（`Issue.projectStatus`）。中身と注記は`IssueProgressSelect`が持ち、
           スマホのプロパティ折りたたみと同じものを使う（#1350・#1920） */}
       <section>

@@ -66,6 +66,10 @@ type PullRequestListProps = {
   headerLeading?: React.ReactNode;
   /** ヘッダーの右端に置くボタン（スマホの実行状況。#1638。PCからは渡さない） */
   headerActions?: React.ReactNode;
+  /** 一覧の先頭に出す枠（PCの「マージ待ち」。#6679）。`pullRequests`には枠のPRを含めない */
+  pinnedSection?: React.ReactNode;
+  /** 枠に並ぶPRの件数。ヘッダーの件数へ足し、空の文言を出さない */
+  pinnedCount?: number;
   /** 一覧の下端に固定する行（スマホのビュー切り替え。#1691。PCからは渡さない） */
   footer?: React.ReactNode;
   className?: string;
@@ -281,6 +285,8 @@ export function PullRequestList({
   onSelectPullRequest,
   headerLeading,
   headerActions,
+  pinnedSection,
+  pinnedCount = 0,
   footer,
   className,
   style,
@@ -322,7 +328,7 @@ export function PullRequestList({
             {fetchedAt === null && pullRequests.length === 0 ? (
               <CountPlaceholder state={error ? "failed" : "loading"} className="w-10 align-middle" />
             ) : (
-              <span>{pullRequests.length}件</span>
+              <span>{pullRequests.length + pinnedCount}件</span>
             )}
             {fetchedAt && <span className="ml-3">{`${formatTimeOfDay(fetchedAt)}時点`}</span>}
             {/* 何分間隔で更新中なのかを画面に出す（#1767）。**自動更新していないときも黙らない**
@@ -364,7 +370,9 @@ export function PullRequestList({
             </p>
           )}
 
-          {!error && pullRequests.length === 0 && (
+          {pinnedSection}
+
+          {!error && pullRequests.length === 0 && pinnedCount === 0 && (
             <p className="px-4 py-8 text-center text-sm text-muted-foreground">
               {isLoading ? "読み込み中..." : emptyMessage}
             </p>

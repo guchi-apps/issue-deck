@@ -8,6 +8,7 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 
+import { PLAN_CHANGE_CLASS } from "@/components/dashboard/plan-change-class";
 import { useArtifactPreview } from "@/components/dashboard/artifact-preview";
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import { ImagePreviewDialog } from "@/components/dashboard/image-preview-dialog";
@@ -326,7 +327,7 @@ function InlineCodeChip({ node, className, children }: ComponentProps<"code"> & 
 const components: Components = {
   // 計画の修正点の強調（#5504）。色だけに頼らず、太字・下線も付ける
   ins: ({ children }) => (
-    <ins className="rounded-sm bg-red-500/10 font-semibold text-red-600 underline decoration-dotted underline-offset-4 dark:text-red-400">
+    <ins className={PLAN_CHANGE_CLASS}>
       {children}
     </ins>
   ),

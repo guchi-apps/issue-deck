@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DispatchHostView } from "@/lib/dispatch/dispatch-job";
@@ -24,8 +24,6 @@ import {
   MobileHomeScreen,
   MobileHomeScreenView,
 } from "@/components/dashboard/mobile/mobile-home-screen";
-import type { ManualStepAttention } from "@/lib/manual-step-attention";
-import type { MergePendingAttention } from "@/lib/merge-pending-attention";
 import type { PullRequestNavCounts } from "@/lib/pull-request-list";
 import { NAV_VIEW_IDS } from "@/types/issue";
 import type { NavViewId } from "@/types/issue";
@@ -37,14 +35,7 @@ const NAV_COUNTS = Object.fromEntries(NAV_VIEW_IDS.map((id) => [id, 0])) as Reco
 
 const PR_NAV_COUNTS: PullRequestNavCounts = { all: 0, "in-progress": 0, completed: null, release: 0 };
 
-const NO_MANUAL_STEP: ManualStepAttention = { total: 0, actionable: 0, waitingForPrerequisites: 0 };
 
-const NO_MERGE_PENDING: MergePendingAttention = {
-  total: 0,
-  autoMerging: 0,
-  repairing: 0,
-  actionRequired: 0,
-};
 
 function makeDispatch(overrides: {
   hosts?: DispatchHostView[];
@@ -109,15 +100,22 @@ function makeHost(overrides: Partial<DispatchHostView> = {}): DispatchHostView {
   };
 }
 
+const YOUR_TURN: Parameters<typeof MobileHomeScreen>[0]["yourTurn"] = {
+  total: 0,
+  counts: { check: 0, manual: 0, merge: 0, publish: 0, leftover: 0 },
+};
+
 function renderHome(
   props: Partial<Parameters<typeof MobileHomeScreen>[0]> = {},
 ) {
   return render(
     <MobileHomeScreen
       navCounts={NAV_COUNTS}
-      manualStepAttention={NO_MANUAL_STEP}
+      yourTurn={YOUR_TURN}
+      checkFlowCount={0}
+      onStartCheckFlow={() => {}}
+      onSelectFlow={() => {}}
       pullRequestNavCounts={PR_NAV_COUNTS}
-      mergePendingAttention={NO_MERGE_PENDING}
       onSelectQuickView={() => {}}
       onSelectPullRequests={() => {}}
       onSelectPreview={() => {}}
@@ -146,21 +144,18 @@ afterEach(() => {
 describe("MobileHomeScreen（#1690）", () => {
   // 並びは「要確認→進行→一覧」の3グループ（#3650）。PCの左メニューと同じ順にする約束は外した。
   // 確認環境は#3647で隠したが#5495で復活した。「ブランチ」「リリース履歴」「AI使用量」はフッターへ移した
-  it("タイルを要確認→進行→一覧の順に並べる", () => {
+  it("タイルを進行→一覧の順に並べ、要確認と依存待ちは出さない（#6679）", () => {
     renderHome();
 
+    const card = screen.getByTestId("your-turn-card");
     const labels = screen
       .getAllByRole("listitem")
+      .filter((item) => !card.contains(item))
       .map((item) => item.textContent?.replace(/\d+$/, "") ?? "");
 
     expect(labels).toEqual([
-      "ユーザーの確認待ち",
-      "ユーザーの作業待ち",
-      "マージ待ち",
-      "公開済み・残作業",
       // 進行状況の順に左上から右へ並べる（#3676）
       "未着手",
-      "依存待ち",
       "予約実行",
       "実行中",
       // 見出しが無くなってもIssueの「実行中」と区別できるようにする
@@ -181,10 +176,63 @@ describe("MobileHomeScreen（#1690）", () => {
     expect(screen.getByRole("button", { name: /新規アプリを立ち上げる/ })).toBeTruthy();
   });
 
+  it("「あなたの番」に合計と内訳を出し、行から個別の一覧へ進む", () => {
+    const onSelectQuickView = vi.fn();
+    const onSelectPullRequests = vi.fn();
+    const onSelectFlow = vi.fn();
+    renderHome({
+      yourTurn: {
+        total: 7,
+        counts: { check: 2, manual: 1, merge: 1, publish: 1, leftover: 2 },
+      },
+      onSelectQuickView,
+      onSelectPullRequests,
+      onSelectFlow,
+    });
+
+    const card = within(screen.getByTestId("your-turn-card"));
+    expect(card.getByText("7")).toBeTruthy();
+    card.getByRole("button", { name: /^確認待ち/ }).click();
+    card.getByRole("button", { name: /^作業待ち/ }).click();
+    card.getByRole("button", { name: /^マージ待ち/ }).click();
+    card.getByRole("button", { name: /^公開1/ }).click();
+    card.getByRole("button", { name: /^公開済み・残作業/ }).click();
+
+    expect(onSelectQuickView.mock.calls.map((call) => call[0])).toEqual([
+      "check-user",
+      "manual-step",
+      "release-leftover",
+    ]);
+    expect(onSelectPullRequests).toHaveBeenCalledWith("completed");
+    expect(onSelectFlow).toHaveBeenCalledTimes(1);
+  });
+
+  it("「順に処理する」は対象があるときだけ押せる", () => {
+    const onStartCheckFlow = vi.fn();
+    renderHome({ onStartCheckFlow, checkFlowCount: 0 });
+    expect(screen.getByRole("button", { name: "順に処理する" }).hasAttribute("disabled")).toBe(true);
+
+    cleanup();
+    renderHome({ onStartCheckFlow, checkFlowCount: 2 });
+    screen.getByRole("button", { name: "順に処理する" }).click();
+    expect(onStartCheckFlow).toHaveBeenCalledTimes(1);
+  });
+
+  it("依存待ちがあるときだけ「実行中」に添え、押すと依存待ちの一覧を開く", () => {
+    const onSelectQuickView = vi.fn();
+    renderHome({ onSelectQuickView, navCounts: { ...NAV_COUNTS, "dependency-wait": 2 } });
+    screen.getByRole("button", { name: "相手待ち 2件" }).click();
+    expect(onSelectQuickView).toHaveBeenCalledWith("dependency-wait");
+
+    cleanup();
+    renderHome();
+    expect(screen.queryByRole("button", { name: /相手待ち/ })).toBeNull();
+  });
+
   it("グループの見出しを出す", () => {
     renderHome();
 
-    for (const heading of ["要確認", "進行", "一覧"]) {
+    for (const heading of ["あなたの番", "進行", "一覧"]) {
       expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
     }
   });
@@ -209,40 +257,6 @@ describe("MobileHomeScreen（#1690）", () => {
     expect(screen.queryByText("よくつかうフィルター")).toBeNull();
   });
 
-  // マージ待ちは「マージ待ち」のタイルで見る。確認待ちには足さない（#3650）
-  it("「ユーザーの確認待ち」の件数にマージ待ちPRを足さない", () => {
-    renderHome({
-      navCounts: { ...NAV_COUNTS, "check-user": 2 },
-      pullRequestNavCounts: { all: 3, "in-progress": 0, completed: 3, release: 0 },
-    });
-
-    expect(screen.getByRole("button", { name: /ユーザーの確認待ち/ }).textContent).toBe(
-      "ユーザーの確認待ち2",
-    );
-    expect(screen.getByRole("button", { name: /^マージ待ち/ }).textContent).toBe("マージ待ち3");
-  });
-
-  // PCの左メニューと同じ判定（`isPullRequestViewAttention`）を使う（#2334）
-  it("要操作のマージ待ちPRがあれば件数をオレンジの丸で出す", () => {
-    renderHome({
-      pullRequestNavCounts: { all: 3, "in-progress": 1, completed: 2, release: 0 },
-      mergePendingAttention: { total: 2, autoMerging: 1, repairing: 0, actionRequired: 1 },
-    });
-
-    const row = screen.getByRole("button", { name: /マージ待ち/ });
-    expect(row.className).toContain("bg-amber-500");
-  });
-
-  it("マージ待ちが自動で進むものだけなら丸にしない", () => {
-    renderHome({
-      pullRequestNavCounts: { all: 3, "in-progress": 1, completed: 2, release: 0 },
-      mergePendingAttention: { total: 2, autoMerging: 2, repairing: 0, actionRequired: 0 },
-    });
-
-    const row = screen.getByRole("button", { name: /マージ待ち/ });
-    expect(row.className).not.toContain("bg-amber-500");
-  });
-
   it("構想の行に件数を出し、未取得なら出さない（#3639）", () => {
     renderHome({ ideasCount: 7 });
     expect(screen.getByRole("button", { name: /構想/ }).textContent).toBe("構想7");
@@ -250,43 +264,6 @@ describe("MobileHomeScreen（#1690）", () => {
     cleanup();
     renderHome({ ideasCount: null });
     expect(screen.getByRole("button", { name: /構想/ }).textContent).toBe("構想");
-  });
-
-  it("「ユーザーの作業待ち」を強調するのは、いま実行できる手作業があるときだけ", () => {
-    const { rerender } = renderHome({
-      navCounts: { ...NAV_COUNTS, "manual-step": 2 },
-      manualStepAttention: { total: 2, actionable: 0, waitingForPrerequisites: 2 },
-    });
-
-    function badgeClassName() {
-      const row = screen.getByRole("button", { name: /ユーザーの作業待ち/ });
-      return row.className;
-    }
-
-    expect(badgeClassName()).not.toContain("bg-amber-500");
-
-    rerender(
-      <MobileHomeScreen
-        navCounts={{ ...NAV_COUNTS, "manual-step": 2 }}
-        manualStepAttention={{ total: 2, actionable: 1, waitingForPrerequisites: 1 }}
-        pullRequestNavCounts={PR_NAV_COUNTS}
-      mergePendingAttention={NO_MERGE_PENDING}
-        onSelectQuickView={() => {}}
-        onSelectPullRequests={() => {}}
-        onSelectPreview={() => {}}
-        onSelectNightlyRun={() => {}}
-        nightlyRunQueuedCount={null}
-        previewRunning={false}
-        onSelectRepos={() => {}}
-        repositoryCount={0}
-        onLaunchNewApp={() => {}}
-        favoriteRepositories={[]}
-        onSelectRepository={() => {}}
-        onOpenSettings={() => {}}
-      />,
-    );
-
-    expect(badgeClassName()).toContain("bg-amber-500");
   });
 
   // 「質問」のタイルは#5047で廃止した。コードレビューは合図なしで件数だけ（#2325・PCと同じ）
@@ -475,9 +452,11 @@ describe("MobileHomeScreen の引っ張って更新（#2182）", () => {
     return render(
       <MobileHomeScreenView
         navCounts={NAV_COUNTS}
-        manualStepAttention={NO_MANUAL_STEP}
+        yourTurn={YOUR_TURN}
+      checkFlowCount={0}
+      onStartCheckFlow={() => {}}
+      onSelectFlow={() => {}}
         pullRequestNavCounts={PR_NAV_COUNTS}
-      mergePendingAttention={NO_MERGE_PENDING}
         onSelectQuickView={() => {}}
         onSelectPullRequests={() => {}}
         onSelectPreview={() => {}}

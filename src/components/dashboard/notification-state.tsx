@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  useEffect,
 } from "react";
 
 import { useReleaseUncheckedCount } from "@/hooks/use-release-unchecked-count";
@@ -17,7 +18,12 @@ import {
   selectVisibleReleaseStatuses,
   type ReleaseActivityCounts,
 } from "@/lib/release-activity";
-import { countReleaseNeedsUser, type ReleaseNeedsUserCounts } from "@/lib/release-needs-user";
+import {
+  countReleaseNeedsUser,
+  selectReleaseNeeds,
+  type ReleaseNeedsUserCounts,
+} from "@/lib/release-needs-user";
+import type { ReleaseNeed } from "@/lib/your-turn";
 import {
   countReleaseMergePending,
   type ReleaseMergePendingCounts,
@@ -94,6 +100,7 @@ export function NotificationProvider({
   onRefreshPullRequests,
   isRefreshingPullRequests = false,
   releaseHistoryUncheckedCountOverride = null,
+  onReleaseNeedsChange,
   children,
 }: {
   repositories: ConnectedRepository[];
@@ -115,6 +122,11 @@ export function NotificationProvider({
    * （計画レビューの指摘）。画面を開いていない・まだ取得できていない間は`null`。
    */
   releaseHistoryUncheckedCountOverride?: number | null;
+  /**
+   * 公開の要対応リポジトリ（#6679）を、Providerを描いている親へ返す。「あなたの番」は親が
+   * まとめて数えるため。取得前は`null`、取得に失敗したら空。**安定した関数を渡すこと**
+   */
+  onReleaseNeedsChange?: (needs: ReleaseNeed[] | null) => void;
   children: ReactNode;
 }) {
   // 連携しているリポジトリが1件でもあれば取りに行く（スマホのリポジトリ一覧と同じ条件）。
@@ -180,6 +192,14 @@ export function NotificationProvider({
     () => selectVisibleReleaseStatuses(releaseStatuses, repositories),
     [releaseStatuses, repositories],
   );
+
+  const releaseNeeds = useMemo(
+    () => selectReleaseNeeds(visibleReleaseStatuses) ?? (releaseStatusState === "loading" ? null : []),
+    [visibleReleaseStatuses, releaseStatusState],
+  );
+  useEffect(() => {
+    onReleaseNeedsChange?.(releaseNeeds);
+  }, [releaseNeeds, onReleaseNeedsChange]);
 
   const value = useMemo<NotificationState>(
     () => ({

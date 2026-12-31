@@ -147,7 +147,7 @@ export function MobileBottomNavView({
         const showsMergePendingBadge = id === "flow" && pendingCount > 0;
         // 「リリース履歴」画面の「未確認」と同じ材料（#2951）。PCの左メニュー「リリース履歴」行と揃える
         const showsUncheckedBadge = id === "release-history" && uncheckedCount > 0;
-        // ホーム画面の「要確認」と同じ数（#3080・#5434）。どの画面にいても見落とさないため
+        // ホーム画面の「あなたの番」と同じ数（#3080・#6679）。どの画面にいても見落とさないため
         const showsCheckUserBadge = id === "home" && waitingCount > 0;
         const showsStateMark = id === "flow" && releaseState !== "ready";
         const showsSessionBadge = id === "remote-sessions" && sessionCount > 0;
@@ -158,7 +158,7 @@ export function MobileBottomNavView({
             ? "リリース状況を取得できません"
             : "リリース状況を読み込み中"
           : showsCheckUserBadge
-          ? `要確認が${waitingCount}件あります`
+          ? `あなたの番が${waitingCount}件あります`
           : showsMergePendingBadge
             ? pendingLabel
             : showsSessionBadge

@@ -859,6 +859,24 @@ describe("PlanApprovalPanel", () => {
     expect(screen.getByText("修正点を強調")).toBeTruthy();
   });
 
+  it("要点一覧の追加・変更した項目も赤字にし、スイッチで戻せる（#6732）", () => {
+    const plan = (added: string) =>
+      `## 要約\n\n概要: 目的の文\n\n追加:\n- 残る項目\n- ${added}\n`;
+    render(
+      <PlanApprovalPanel
+        request={request({ plan: plan("新しい項目"), previousPlan: plan("古い項目") })}
+        session={session()}
+        dispatch={dispatchHandle()}
+      />,
+    );
+    const list = screen.getByRole("list", { name: "計画の要点" });
+    const marked = () => [...list.querySelectorAll("ins")].map((el) => el.textContent);
+    expect(marked()).toEqual(["新しい項目"]);
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(marked()).toEqual([]);
+  });
+
   it("前回の計画が無ければ強調しない（#5504）", () => {
     render(
       <PlanApprovalPanel request={request()} session={session()} dispatch={dispatchHandle()} />,
