@@ -108,7 +108,7 @@ const dispatchState: {
 const pullRequestLinks: [] = [];
 const pullRequestsState = {
   pullRequests: [],
-  links: pullRequestLinks,
+  loadFailed: false,
   isLoadingDetails: false,
   refresh: vi.fn(),
 };

@@ -99,6 +99,7 @@ export function IssuePullRequestsSection({
   links,
   pullRequests,
   checking = false,
+  loadFailed = false,
 }: {
   summary: IssuePullRequestSummary;
   mergeApprovalPending: boolean;
@@ -108,8 +109,10 @@ export function IssuePullRequestsSection({
   mergeCheckReasons: MergeCheckReasons;
   links: ComponentProps<typeof IssuePullRequestList>["links"];
   pullRequests: ComponentProps<typeof IssuePullRequestList>["pullRequests"];
-  /** GitHubの最新の状態をまだ確認中か（#6669） */
+  /** PR・CIの状態を取得している途中か（#6701） */
   checking?: boolean;
+  /** 直近の取得が失敗したか（#6701） */
+  loadFailed?: boolean;
 }) {
   return (
     <IssueDetailSection
@@ -120,7 +123,16 @@ export function IssuePullRequestsSection({
       count={summary.total}
       forceOpen={mergeApprovalPending || mergeChecksRunning || hasFailingPullRequest}
       tone={hasFailingPullRequest ? "danger" : mergeApprovalPending ? "attention" : "default"}
-      summary={<IssuePullRequestStateCounts buckets={summary.buckets} />}
+      summary={
+        /* 畳んでいても、状態がまだ分からないことを行に出す（#6701） */
+        summary.buckets.length === 0 && (checking || loadFailed) ? (
+          <span className="text-xs text-muted-foreground">
+            {checking ? "確認中…" : "状態を取得できません"}
+          </span>
+        ) : (
+          <IssuePullRequestStateCounts buckets={summary.buckets} />
+        )
+      }
     >
       <IssuePullRequestList
         variant="plain"
@@ -133,6 +145,7 @@ export function IssuePullRequestsSection({
         pullRequests={pullRequests}
         mergeApprovalPending={mergeApprovalPending}
         checking={checking}
+        loadFailed={loadFailed}
       />
     </IssueDetailSection>
   );

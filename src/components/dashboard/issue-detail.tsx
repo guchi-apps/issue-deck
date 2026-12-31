@@ -397,19 +397,19 @@ export function IssueDetail({
   // 進捗ステッパーの計画フェーズをスキップ表示にするか（#2069）。コメントを持っている
   // この層でだけ判定できる
   const planningSkipped = issue ? isPlanningPhaseSkipped(issue, comments, isLoading) : false;
-  const { links: resolvedPullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(
+  const { links: pullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(
     issue?.repositoryFullName ?? null,
     issue?.number ?? null,
     comments,
   );
   const {
     pullRequests,
-    links: pullRequestLinks,
     isLoadingDetails: isPullRequestsChecking,
+    loadFailed: isPullRequestsFailed,
   } = useIssuePullRequests(
     issue?.repositoryFullName ?? null,
     issue?.number ?? null,
-    resolvedPullRequestLinks,
+    pullRequestLinks,
     // マージ待ちに加えて、PRを待っている段（`Develop PR`・`Release`）でも取り直しを続ける
     // （#2816）。ここを広げないと、CIとClaudeのレビューが動いているあいだ内訳が開いた時点で
     // 固まる。状態が確定すれば`useIssuePullRequests`が自分でポーリングを止める
@@ -639,6 +639,12 @@ export function IssueDetail({
   const pullRequestProgress =
     isPullRequestWaitingStatus(resolveProgressStatus(issue))
       ? resolveIssuePullRequestProgress(pullRequests.map(toIssuePullRequestProgressSource))
+      : null;
+  // 対応PRがまだ分からない間は、内訳の代わりに確認中・取得失敗を出す（#6701）
+  const pullRequestFetchState = isPullRequestsChecking
+    ? "checking"
+    : isPullRequestsFailed
+      ? "failed"
       : null;
   // 止まっているPR（CI失敗など）。停止パネルの見出しを原因入りにする（#3144）。
   // ステッパーの内訳と同じPRを指すよう、同じ材料・同じ確かめ方で導く
@@ -1166,6 +1172,7 @@ export function IssueDetail({
                 checkUserGuidance={checkUserGuidance}
                 planningSkipped={planningSkipped}
                 pullRequestProgress={pullRequestProgress}
+                pullRequestFetchState={pullRequestFetchState}
                 planReviewCreating={planReviewJobCreating}
                 handoff={{
                   comments,
@@ -1467,6 +1474,7 @@ export function IssueDetail({
                   links={pullRequestLinks}
                   pullRequests={pullRequests}
                   checking={isPullRequestsChecking}
+                  loadFailed={isPullRequestsFailed}
                 />
               ) : null
             }

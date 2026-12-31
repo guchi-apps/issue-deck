@@ -2,10 +2,11 @@ import type { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import type { GithubApiComment } from "@/lib/github/issues-api";
-import type { IssuePullRequest } from "@/types/pull-request";
 
 /**
  * Issue詳細を開いた直後に出すための、GitHubの写し（#6669）。
+ *
+ * 写すのはコメントだけ。対応PR・CIの状態は、古い値が今の値と読まれないよう写さない（#6701）。
  *
  * **正はGitHubのまま**で、画面はこの写しを先に描いてから、取り直した内容へ置き換える。
  * そのため読み書きの失敗はすべて握りつぶす——写しが無い・古いのは「表示が遅くなる」だけで、
@@ -39,7 +40,7 @@ async function read(repositoryId: string, issueNumber: number) {
 async function write(
   repositoryId: string,
   issueNumber: number,
-  data: { comments?: Prisma.InputJsonValue; pullRequests?: Prisma.InputJsonValue },
+  data: { comments: Prisma.InputJsonValue },
 ) {
   try {
     await db.issueDetailCache.upsert({
@@ -96,24 +97,4 @@ export async function applyCommentEventToCache(
   // GitHubの一覧と同じ作成順。idは作成順に増える
   const next = [...rest, comment as GithubApiComment].sort((a, b) => a.id - b.id);
   await saveCachedComments(repositoryId, issueNumber, next);
-}
-
-export async function readCachedPullRequests(
-  repositoryId: string,
-  issueNumber: number,
-): Promise<IssuePullRequest[] | null> {
-  const row = await read(repositoryId, issueNumber);
-  return Array.isArray(row?.pullRequests)
-    ? (row.pullRequests as unknown as IssuePullRequest[])
-    : null;
-}
-
-export async function saveCachedPullRequests(
-  repositoryId: string,
-  issueNumber: number,
-  pullRequests: IssuePullRequest[],
-) {
-  await write(repositoryId, issueNumber, {
-    pullRequests: pullRequests as unknown as Prisma.InputJsonValue,
-  });
 }

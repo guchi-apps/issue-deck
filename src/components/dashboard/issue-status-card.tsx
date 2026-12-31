@@ -11,7 +11,10 @@ import { DispatchJobStatus } from "@/components/dashboard/dispatch-job-status";
 import { IssueSessionStatus } from "@/components/dashboard/issue-session-status";
 import { SessionHandoffButton } from "@/components/dashboard/session-handoff-dialog";
 import { SessionRecoveryButton } from "@/components/dashboard/session-recovery-button";
-import { WorkflowStatusSteps } from "@/components/dashboard/workflow-status-steps";
+import {
+  type PullRequestFetchState,
+  WorkflowStatusSteps,
+} from "@/components/dashboard/workflow-status-steps";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import type { WorkflowRunInfo } from "@/hooks/use-issue-workflow-run";
 import { findDispatchJobForIssue } from "@/lib/dispatch/dispatch-job";
@@ -70,6 +73,8 @@ type IssueStatusCardProps = {
    * 対応PRを持っておらず、ここで取り直すと同じ取得が2本走る（`planningSkipped`と同じ形）。
    */
   pullRequestProgress?: IssuePullRequestProgress | null;
+  /** 対応PRを取得中・取得失敗のとき（#6701） */
+  pullRequestFetchState?: PullRequestFetchState | null;
   /** 計画レビューを作成中か（#4160）。作成中は進捗ステッパーを確認待ちの橙にしない */
   planReviewCreating?: boolean;
   /** マージ前のチェックが動いている間は確認待ちにしない（#6398） */
@@ -110,6 +115,7 @@ export function IssueStatusCard({
   checkUserGuidance = null,
   planningSkipped = false,
   pullRequestProgress = null,
+  pullRequestFetchState = null,
   planReviewCreating = false,
   mergeChecksRunning = false,
   handoff,
@@ -173,6 +179,7 @@ export function IssueStatusCard({
           showExecutionTarget={issueSession === null}
           planningSkipped={planningSkipped}
           pullRequestProgress={pullRequestProgress}
+          pullRequestFetchState={pullRequestFetchState}
           planReviewCreating={planReviewCreating}
           releaseLeftover={resolveReleaseLeftover(issue)}
         />
