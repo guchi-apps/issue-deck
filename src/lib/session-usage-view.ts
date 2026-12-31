@@ -201,6 +201,25 @@ export type UsageReleaseInfo = {
 };
 
 export type UsageModelGroup = UsageTotals & { kind: "model" | "multiple" | "unknown"; model: string | null };
+export type UsageModelFamily = "claude" | "codex" | "deepseek" | "other" | "multiple" | "unknown";
+export type UsageModelFamilyGroup = UsageTotals & { key: UsageModelFamily };
+
+/** 実行CLIではなくモデルの提供元で分類する。異なる系統の金額は按分できない。 */
+function usageModelFamily(models: string[]): UsageModelFamily {
+  const families = new Set<Exclude<UsageModelFamily, "multiple">>();
+  for (const raw of models) {
+    const model = baseModelId(raw.trim()).toLowerCase();
+    if (!model) continue;
+    if (model === "auto") families.add("unknown");
+    else if (model.startsWith("claude-")) families.add("claude");
+    else if (model.startsWith("gpt-") || /^o\d/.test(model)) families.add("codex");
+    else if (model.startsWith("deepseek-")) families.add("deepseek");
+    else families.add("other");
+  }
+  if (families.size === 0) return "unknown";
+  if (families.size > 1) return "multiple";
+  return [...families][0];
+}
 
 export type SessionUsageSummary = {
   /** 集計した期間（ISO）。`days`は日本時間の日数で、今日を含む */
@@ -212,6 +231,7 @@ export type SessionUsageSummary = {
   totalsBySource: UsageBySource;
   byDay: UsageDay[];
   byModel: UsageModelGroup[];
+  byModelFamily: UsageModelFamilyGroup[];
   byRepository: UsageGroup[];
   /**
    * 種別別。**実装だけはフェーズごとの行へ割ってある**（#2779）ので、`implementation`の
@@ -792,6 +812,7 @@ export function buildSessionUsageSummary({
   const totalsBySource = emptyBySource();
   const byDay = new Map<string, UsageDay>();
   const byModel = new Map<string, UsageModelGroup>();
+  const byModelFamily = new Map<UsageModelFamily, UsageModelFamilyGroup>();
   const byRepository = new Map<string, UsageGroup>();
   const byKind = new Map<string, UsageGroup>();
   const byIssue = new Map<string, UsageIssue>();
@@ -829,6 +850,11 @@ export function buildSessionUsageSummary({
     const modelGroup = byModel.get(modelKey) ?? { kind, model, ...emptyTotals() };
     addEntry(modelGroup, entry);
     byModel.set(modelKey, modelGroup);
+
+    const family = usageModelFamily(entry.models);
+    const familyGroup = byModelFamily.get(family) ?? { key: family, ...emptyTotals() };
+    addEntry(familyGroup, entry);
+    byModelFamily.set(family, familyGroup);
 
     const dateKey = jstDateKey(entry.endedAt);
     if (dateKey) {
@@ -965,6 +991,7 @@ export function buildSessionUsageSummary({
     totalsBySource,
     byDay: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)),
     byModel: [...byModel.values()].sort((a, b) => b.costUsd - a.costUsd || (a.model ?? a.kind).localeCompare(b.model ?? b.kind)),
+    byModelFamily: [...byModelFamily.values()].sort((a, b) => b.costUsd - a.costUsd || a.key.localeCompare(b.key)),
     byRepository: [...byRepository.values()].sort(byCost),
     byKind: [...byKind.values()].sort(compareUsageKinds),
     implementationSessions,
