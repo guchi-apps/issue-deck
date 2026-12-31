@@ -1,4 +1,16 @@
+import {
+  findSessionReportedJobForIssue,
+  isActiveDispatchJobStatus,
+  isLaunchAwaitingSessionReport,
+  type DispatchJobView,
+} from "@/lib/dispatch/dispatch-job";
 import { describeSessionPermission, isSessionWaitingInput } from "@/lib/dispatch/issue-session";
+import {
+  buildIssueQueueStates,
+  describeIssueQueueState,
+  findIssueQueueState,
+} from "@/lib/dispatch/issue-queue-state";
+import { summarizeDispatchQueue } from "@/lib/dispatch/queue-summary";
 import type { CheckUserReason } from "@/lib/github/approval-labels";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { describeSessionStall } from "@/lib/dispatch/session-stall";
@@ -304,13 +316,14 @@ export function resolveIssueDetailAttention(params: {
 }): IssueAttention | null {
   const planReviewCreating = params.planReviewCreating;
   if (planReviewCreating && params.stateLoaded === false) return null;
-  return resolveIssueAttention({
+  const attention = resolveIssueAttention({
     permissionPending: params.permissionPending,
     questionPending: params.questionAnswerPending,
     planPending: params.planDecisionPending && !planReviewCreating,
     mergePending: params.mergeApprovalPending,
     planReviewState: planReviewCreating ? "creating" : null,
-    failed: params.session?.state === "FAILED",
+    // 立て直しを積んだ後は、前の失敗ではなく起動の進み具合を言う
+    failed: params.session?.state === "FAILED" && !params.queueLabel,
     dependencyWaitLabel: params.dependencyWaitLabel ?? null,
     stalled: params.stalled ?? false,
     responded: params.responded ?? false,
@@ -322,6 +335,45 @@ export function resolveIssueDetailAttention(params: {
       params.issue.state === "open" &&
       (params.issue.projectStatus === null || params.issue.projectStatus === "Ready"),
   });
+  // 実行状況の読み込み前はセッションの有無が分からないので、「未着手」と言い切らない（#6659）
+  return params.stateLoaded === false && attention?.kind === "not-started" ? null : attention;
+}
+
+/**
+ * 起動を依頼してから、セッションが画面に現れるまでの段階（#6659）。
+ *
+ * - `pending` … 起動ジョブが順番待ち・起動中。`label`は一覧の進捗バーと同じ文言
+ * - `awaiting-report` … 起動ジョブは成功したが、セッションの報告がまだ届いていない
+ *
+ * この間はセッションが無いので、何もしないと「未着手」に見える。
+ */
+export type IssueLaunchProgress = { phase: "pending" | "awaiting-report"; label: string };
+
+export function resolveIssueLaunchProgress(params: {
+  /** 全ジョブ（`dispatch.jobs`）。画面の`LAUNCH`限定の1件を渡さないこと（手作業が漏れる） */
+  jobs: readonly DispatchJobView[];
+  sessions: readonly DispatchSessionView[];
+  concurrency: number | null;
+  repositoryFullName: string;
+  issueNumber: number;
+  /** 描画前で現在時刻が無ければnull（報告待ちは判定しない） */
+  now: Date | null;
+}): IssueLaunchProgress | null {
+  const { jobs, sessions, repositoryFullName, issueNumber, now } = params;
+  const job = findSessionReportedJobForIssue(jobs, repositoryFullName, issueNumber);
+  if (!job) return null;
+  if (isActiveDispatchJobStatus(job.status)) {
+    const state = findIssueQueueState(
+      buildIssueQueueStates(summarizeDispatchQueue(jobs, params.concurrency)),
+      repositoryFullName,
+      issueNumber,
+    );
+    return { phase: "pending", label: state ? describeIssueQueueState(state) : "起動中" };
+  }
+  if (now && isLaunchAwaitingSessionReport({ job, sessions, now })) {
+    return { phase: "awaiting-report", label: "起動中" };
+  }
+  return null;
 }
 
 /**
@@ -339,7 +391,21 @@ export function resolveIssueDetailAttentionFromState(params: {
   planReviewCreating: boolean;
   stateLoaded?: boolean;
   reserved: boolean;
+  /** 起動の進み具合を引く材料（`resolveIssueLaunchProgress`） */
+  dispatch?: {
+    jobs: readonly DispatchJobView[];
+    sessions: readonly DispatchSessionView[];
+    concurrency: number | null;
+  };
 }): IssueAttention | null {
+  const launch = params.dispatch
+    ? resolveIssueLaunchProgress({
+        ...params.dispatch,
+        repositoryFullName: params.issue.repositoryFullName,
+        issueNumber: params.issue.number,
+        now: new Date(),
+      })
+    : null;
   return resolveIssueDetailAttention({
     stateLoaded: params.stateLoaded,
     issue: params.issue,
@@ -356,24 +422,40 @@ export function resolveIssueDetailAttentionFromState(params: {
     ),
     ...resolveSessionAttentionFlags(params.session),
     reserved: params.reserved,
+    queueLabel: launch?.label ?? null,
   });
 }
 
 /**
  * セッションが「停滞の引き上げを受けたまま」か「応答を終えている」かを、一覧と詳細で同じ材料から
- * 引く（#4562）。生きていないセッション・作業中はどれも偽。入力待ちは`inputPending`だけが真。
+ * 引く（#4562）。入力待ちは`inputPending`だけが真。
+ * `running`（生きている）・`failed`（異常終了）もここで引き、一覧と詳細で食い違わせない（#6659）。
  */
 export function resolveSessionAttentionFlags(
   session: DispatchSessionView | null,
-): { stalled: boolean; responded: boolean; inputPending: boolean } {
+): {
+  stalled: boolean;
+  responded: boolean;
+  inputPending: boolean;
+  running: boolean;
+  failed: boolean;
+} {
   if (!session || session.state !== "ALIVE") {
-    return { stalled: false, responded: false, inputPending: false };
+    return {
+      stalled: false,
+      responded: false,
+      inputPending: false,
+      running: false,
+      failed: session?.state === "FAILED",
+    };
   }
   const stalled = describeSessionStall(session) !== null;
   return {
     stalled,
     responded: !stalled && session.activity === "RESPONDED",
     inputPending: isSessionWaitingInput(session),
+    running: true,
+    failed: false,
   };
 }
 

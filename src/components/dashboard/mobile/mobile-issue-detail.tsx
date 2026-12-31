@@ -548,6 +548,7 @@ export function MobileIssueDetail({
     planReviewCreating,
     stateLoaded: dispatch.isLoaded,
     reserved: nightlyRunMark !== null,
+    dispatch,
   });
   // 自動マージされなかった理由（#1631）。対応PR一覧とコメント欄のマージ待ちカードへ同じ値を渡す
   const mergeCheckReasons = resolveMergeCheckReasons(comments);

@@ -822,6 +822,7 @@ export function IssueDetail({
     planReviewCreating: planReviewJobCreating,
     stateLoaded: dispatch.isLoaded,
     reserved: nightlyRunMark !== null,
+    dispatch,
   });
   // 「起動コマンドをコピー」は、対象リポジトリがローカル起動プロトコルに適合しているときだけ
   // 出す（#1073）。貼った先で受け口が止まるだけの選択肢を並べないため。

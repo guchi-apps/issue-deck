@@ -95,7 +95,11 @@ import {
 } from "@/lib/dispatch/plan-review-list-state";
 import { PlanReviewStateBadge } from "@/components/dashboard/plan-review-state-badge";
 import { findQuestionRequestForIssue } from "@/lib/dispatch/session-question-request";
-import { resolveIssueAttention, resolveSessionAttentionFlags } from "@/lib/issue-attention-state";
+import {
+  resolveIssueAttention,
+  resolveIssueLaunchProgress,
+  resolveSessionAttentionFlags,
+} from "@/lib/issue-attention-state";
 import { shouldEmphasizeRemoteControl } from "@/lib/remote-control-attention";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { formatDateTime, formatTimeOfDay } from "@/lib/format-date-time";
@@ -1116,6 +1120,16 @@ export function IssueList({
     const hierarchyBadges = resolveIssueHierarchyBadges(issue);
     // 本番リリース由来の目印（#5844）。一覧はclosedの本文を送らないので、openの行だけ
     const releaseOrigin = resolveReleaseOriginBadge(issue);
+    // 起動を依頼してからセッションが現れるまでは「未着手」と言わない（#6659）
+    const launch = resolveIssueLaunchProgress({
+      jobs: dispatch.jobs,
+      sessions: dispatch.sessions,
+      concurrency: dispatch.concurrency,
+      repositoryFullName: issue.repositoryFullName,
+      issueNumber: issue.number,
+      now: now === null ? null : new Date(now),
+    });
+    const sessionFlags = resolveSessionAttentionFlags(issueSession);
     // 代表状態＋次の行動（#4425）。詳細（PC・スマホ）と同じ`resolveIssueAttention`の結果を読む
     const attention = resolveIssueAttention({
       permissionPending,
@@ -1125,14 +1139,20 @@ export function IssueList({
       planReviewState,
       dependencyWaitLabel: dependencyWait ? `#${dependencyWait.dependency.number}` : null,
       // 応答を終えた・停滞したセッションを「実行中」と言わない（#4562）
-      ...resolveSessionAttentionFlags(issueSession),
+      ...sessionFlags,
+      failed: sessionFlags.failed && launch === null,
       reserved: nightlyRunMark !== null,
       // 実行キューの待ちは進捗バー（`WorkflowStepBadge`・`QueueStepBadge`）が言うので、
       // 同じ行で2回言わせない。詳細は`queueLabel`を渡す
-      queueLabel: null,
-      running: isRunning,
+      // ただし報告待ちは進捗バーに何も出ないので、ここで言う（#6659）
+      queueLabel: launch?.phase === "awaiting-report" ? launch.label : null,
+      // ローカルのセッションが生きていれば実行中（#6659）。`isRunning`はActionsの分だけ
+      running: isRunning || sessionFlags.running,
       notStarted:
-        issue.state === "open" && (issue.projectStatus === null || issue.projectStatus === "Ready"),
+        launch === null &&
+        dispatch.isLoaded !== false &&
+        issue.state === "open" &&
+        (issue.projectStatus === null || issue.projectStatus === "Ready"),
     });
     return (
       <li

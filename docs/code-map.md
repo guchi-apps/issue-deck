@@ -312,6 +312,11 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   一覧のボタンは詳細を開くだけなので「計画を確認」「PRを確認」「質問を確認」と呼び、承認・マージとは
   書かない。権限待ちは外部でしか解消できないことを状態説明に出す。実行キューの待ちは進捗バーが
   言うので、一覧では`queueLabel`を渡さない（同じ状態を2か所で言わせない）。#4426〜#4428も同じ部品を使う
+  - **起動中・実行中を「未着手」と言わない**（#6659）。一覧のローカル実行の判定は
+    `resolveSessionAttentionFlags`の`running`・`failed`、セッションが現れる前は
+    `resolveIssueLaunchProgress`が持つ。起動ジョブは`LAUNCH`と`MANUAL_STEP_SESSION`の両方を見る
+    （`findDispatchJobForIssue`は`LAUNCH`限定で手作業が漏れる）。一覧の報告待ちだけは進捗バーに
+    何も出ないので`queueLabel`を渡す。実行状況の読み込み前は「未着手」「未調査」を出さない
 - **Issue一覧の行は「カード全面に敷いた選択用の`<button>`」と本文が兄弟**（#1915。
   `issue-list.tsx`の`renderIssueRow`）。行に操作（リンク・ボタン）を足すときは、
   **本文側（`pointer-events-none`）の中で`pointer-events-auto`を付けて置く**。
