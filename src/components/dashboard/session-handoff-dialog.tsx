@@ -112,7 +112,7 @@ export function SessionHandoffButton({
   onCommentCreated: (comment: IssueComment) => void;
   /**
    * 開閉を呼び出し側が持つとき（#3516）。**渡すと、押すボタンを出さない。** 終了したセッションでは
-   * 復旧メニュー（`SessionRecoveryButton`）の項目から開くため、行に2つ目のボタンを並べない。
+   * 再開メニュー（`SessionRecoveryButton`）の項目から開くため、行に2つ目のボタンを並べない。
    */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;

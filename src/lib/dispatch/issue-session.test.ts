@@ -478,7 +478,7 @@ describe("describeSessionReap", () => {
       session({ reapAt: "2026-08-16T12:10:00.000Z", reapReason: "QUESTION_IDLE" }),
       NOW,
     );
-    expect(notice?.detail).toContain("セッションを復旧");
+    expect(notice?.detail).toContain("作業を再開");
     expect(notice?.detail).not.toContain("worktree");
   });
 
@@ -490,7 +490,7 @@ describe("describeSessionReap", () => {
     );
     expect(notice?.detail).toContain("手作業Issueがcloseされているため");
     expect(notice?.detail).not.toContain("質問");
-    expect(notice?.detail).not.toContain("セッションを復旧");
+    expect(notice?.detail).not.toContain("作業を再開");
     expect(notice?.detail).not.toContain("worktree");
   });
 

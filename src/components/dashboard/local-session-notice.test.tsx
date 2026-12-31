@@ -93,7 +93,7 @@ describe("LocalSessionApprovalNotice", () => {
   it("終わったセッションでは終了していることを出し、Remote Controlへは送らない（#1903）", () => {
     render(<LocalSessionApprovalNotice session={session({ state: "GONE" })} />);
     expect(screen.getByText(/終了しています/)).toBeTruthy();
-    expect(screen.getByText(/セッションを復旧/)).toBeTruthy();
+    expect(screen.getByText(/作業を再開/)).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Remote Control/ })).toBeNull();
   });
 

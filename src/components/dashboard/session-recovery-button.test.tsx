@@ -161,12 +161,12 @@ function renderButton({
 }
 
 function recoveryButton() {
-  return screen.queryByRole("button", { name: "セッションを復旧" });
+  return screen.queryByRole("button", { name: "作業を再開" });
 }
 
-/** 「別のエージェント・モデルで復旧」メニューのトリガー */
+/** 「別のエージェント・モデルで再開」メニューのトリガー */
 function modelMenuTrigger() {
-  return screen.queryByRole("button", { name: "別のエージェント・モデルで復旧" });
+  return screen.queryByRole("button", { name: "別のエージェント・モデルで再開" });
 }
 
 /** Radixのメニューがjsdomに無いAPIを呼ぶので埋めておく（`pull-request-actions-menu.test.tsx`と同じ） */
@@ -330,10 +330,10 @@ describe("SessionRecoveryButton", () => {
   });
 
   /**
-   * 別のエージェント・モデルで復旧するメニュー（#3408）。「Claudeで実施していたが、
+   * 別のエージェント・モデルで再開するメニュー（#3408）。「Claudeで実施していたが、
    * 別のモデル・別のエージェント（Codex＝ChatGPT）で実装したい」という要望に応える。
    */
-  describe("別のエージェント・モデルで復旧するメニュー（#3408）", () => {
+  describe("別のエージェント・モデルで再開するメニュー（#3408）", () => {
     it("Codex非対応ホストでは、Claudeのモデルだけを選べる", async () => {
       renderButton();
       openModelMenu();

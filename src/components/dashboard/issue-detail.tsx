@@ -1198,7 +1198,7 @@ export function IssueDetail({
                   停滞していなければ`SessionStallPanel`自身が何も描かない */}
               <SessionStallPanel session={issueSession} dispatch={dispatch} />
 
-              {/* PRのレビュー指摘をこのIssueのセッションで直す（#5493）。「セッションを復旧」は指摘を
+              {/* PRのレビュー指摘をこのIssueのセッションで直す（#5493）。「作業を再開」は指摘を
                   渡さない再開なので、指摘が残っているPRがあるときだけ、指摘と結びついた入口を別に出す */}
               <IssueReviewFixBand
                 repositoryFullName={issue.repositoryFullName}

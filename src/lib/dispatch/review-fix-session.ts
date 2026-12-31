@@ -36,7 +36,7 @@ export function isReviewFixSessionBody(body: string): boolean {
 /**
  * 送り先を決める。`session`は`findDispatchSessionForIssue`の結果（最後に報告された1件）。
  * **`ALIVE`以外でも記録が残っていれば同じホスト・エージェントで呼び戻す**——Codexで進んでいた
- * Issueが黙ってClaude Codeで立つのを防ぐため、判定は「セッションを復旧」と同じ
+ * Issueが黙ってClaude Codeで立つのを防ぐため、判定は「作業を再開」と同じ
  * `resolveIssueImplementationAgent`。
  */
 export function resolveReviewFixSessionRoute(

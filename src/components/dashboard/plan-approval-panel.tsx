@@ -525,7 +525,7 @@ export function PlanApprovalPanel({
           <p className="flex items-start gap-1.5 text-xs text-destructive">
             <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
             このセッションは終了しています。承認・修正は届きません。続きを頼むには
-            「セッションを復旧」から起こし直してください。
+            「作業を再開」から起こし直してください。
           </p>
         )}
         {error && (

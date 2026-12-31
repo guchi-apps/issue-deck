@@ -364,7 +364,7 @@ export async function notifySecretRegistered(target: Target, userId: string | nu
         })
       : {
           ok: false as const,
-          message: "実装セッションが動いていません。「セッションを復旧」で呼び戻してから、もう一度知らせてください。",
+          message: "実装セッションが動いていません。「作業を再開」で呼び戻してから、もう一度知らせてください。",
         };
   if (!result.ok) {
     // 同時に終わった別の依頼が先に送っていれば、その結果を待つ（失敗で上書きしない）

@@ -443,7 +443,7 @@ function NextActionBand({ steps, unavailable }: { steps: NextStep[]; unavailable
         <p className="mt-0.5">
           {unavailable === "expired"
             ? "計画待ちの時間が切れました。端末かRemote Controlで答えてください。"
-            : "セッションが終了しています。続きを頼むには「セッションを復旧」から起こし直してください。"}
+            : "セッションが終了しています。続きを頼むには「作業を再開」から起こし直してください。"}
         </p>
       </div>
     );

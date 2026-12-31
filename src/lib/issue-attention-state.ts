@@ -88,6 +88,8 @@ export type IssueAttentionInput = {
   running: boolean;
   /** まだ着手していない（openで、進捗がReady・未設定のとき）。他の待ちが無ければ「未着手」を返す */
   notStarted: boolean;
+  /** 終了したセッションが残っている（「作業を再開」が出る）。未着手の案内を再開向けに変える */
+  sessionEnded?: boolean;
 };
 
 export type IssueAttention = {
@@ -265,7 +267,9 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
     kind: "not-started",
     tone: "idle",
     label: "未着手",
-    nextAction: "実装を開始するか、計画を立案できます",
+    nextAction: input.sessionEnded
+      ? "前回の続きから作業を再開できます"
+      : "実装を開始するか、計画を立案できます",
     needsUser: false,
     openButtonLabel: null,
   };
@@ -354,6 +358,7 @@ export function resolveIssueDetailAttention(params: {
     reserved: params.reserved,
     queueLabel: params.queueLabel ?? null,
     running: params.session?.state === "ALIVE",
+    sessionEnded: params.session !== null && params.session.state !== "ALIVE",
     notStarted:
       params.issue.state === "open" &&
       (params.issue.projectStatus === null || params.issue.projectStatus === "Ready"),
