@@ -30,6 +30,9 @@ export type IssueStateFilter = "all" | "open" | "closed";
  *
  * `usage`はAI使用量（#2504）。サブPCのローカルセッションが使ったトークンを見る。これも1カラム。
  *
+ * `approval`・`work`は「あなたの番」の承認待ち・作業待ち（#6789）。PR・Issue・公開を混ぜた
+ * 一覧と詳細の2カラムで、Issueの絞り込み条件は効かない。
+ *
  * `releases`はリリース履歴（#2726）。全リポジトリのGitHub Releaseを時系列で見る。
  * `preview`と同じくホームのメニューからのドリルダウンだけで開き、ボトムナビのタブは持たない。
  */
@@ -43,7 +46,9 @@ export type DashboardPane =
   | "nightly"
   | "ideas"
   | "remote-sessions"
-  | "ios-extensions";
+  | "ios-extensions"
+  | "approval"
+  | "work";
 
 function parsePane(value: string | null): DashboardPane {
   if (
@@ -55,7 +60,9 @@ function parsePane(value: string | null): DashboardPane {
     value === "nightly" ||
     value === "ideas" ||
     value === "remote-sessions" ||
-    value === "ios-extensions"
+    value === "ios-extensions" ||
+    value === "approval" ||
+    value === "work"
   ) {
     return value;
   }
@@ -305,6 +312,14 @@ export function useIssueFilters() {
     setFilters({ pane: "ios-extensions", pr: null, prmodal: null });
   }, [setFilters]);
 
+  // 左メニューの「あなたの番」の承認待ち・作業待ち（#6789）。前の画面の選択は持ち込まない
+  const selectTurnPane = useCallback(
+    (pane: "approval" | "work") => {
+      setFilters({ pane, pr: null, prmodal: null, issue: null });
+    },
+    [setFilters],
+  );
+
   // PRを開くのは現在地が進む操作なので履歴を積む。閉じる側（null）は戻る操作・マージ後の
   // 後始末で呼ばれるため積まない（積むと戻る操作が往復を増やすだけになる。#1396）。
   const selectPullRequest = useCallback(
@@ -359,6 +374,7 @@ export function useIssueFilters() {
     selectIdeasPane,
     selectRemoteSessionsPane,
     selectIosExtensionsPane,
+    selectTurnPane,
     selectPullRequest,
     selectPullRequestModal,
     toggleLabel,
