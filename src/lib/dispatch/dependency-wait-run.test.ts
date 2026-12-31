@@ -760,6 +760,26 @@ describe("日時を決めて待つ（#6730）", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
+  it("confirmは検証の条件が無くても、日時が来たら自動で再開せず要確認にする", async () => {
+    const view = await scheduled("confirm", ["closed"]);
+    const asked = await advanceDependencyWait(view.id, { manual: false }, depsWith(closed, after));
+    expect(asked?.status).toBe("NEEDS_CONFIRM");
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(addCheckUserWithReason).toHaveBeenCalled();
+
+    const resumed = await advanceDependencyWait(view.id, { manual: true, userId: "u1" }, depsWith(closed, after));
+    expect(resumed?.status).toBe("RESUME_REQUESTED");
+  });
+
+  it("confirmで機械の条件が未成立なら要確認にし、人の「作業を再開」でも再開しない", async () => {
+    const view = await scheduled("confirm", ["closed"]);
+    const asked = await advanceDependencyWait(view.id, { manual: false }, depsWith(open, after));
+    expect(asked?.status).toBe("NEEDS_CONFIRM");
+    const pressed = await advanceDependencyWait(view.id, { manual: true, userId: "u1" }, depsWith(open, after));
+    expect(pressed?.status).toBe("NEEDS_CONFIRM");
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
   it("画面で日時を決めると、要確認を待ちへ戻して確認待ちを外す。入力待ちの間は外さない", async () => {
     const view = await registerDependencyWait(
       { ...target, dependency: issueDep, conditions: ["verified"], reason: "様子見", source: "session" },
