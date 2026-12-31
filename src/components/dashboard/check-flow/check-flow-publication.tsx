@@ -1,9 +1,9 @@
 "use client";
 
 import { CheckContextCard } from "@/components/dashboard/check-flow/check-context-card";
+import { PublishScreenLink } from "@/components/dashboard/publish-screen-link";
 import { ActivePublication } from "@/components/dashboard/publish/publish-repository-screen";
 import { usePublishFlow } from "@/hooks/use-publish-flow";
-import { publishScreenHref } from "@/lib/publish-flow/branch";
 
 /** 全画面の確認待ちの公開「あなたの番」（#6677）。中身は公開画面と同じ部品 */
 export function CheckFlowPublication({ repositoryFullName }: { repositoryFullName: string }) {
@@ -46,9 +46,9 @@ export function CheckFlowPublication({ repositoryFullName }: { repositoryFullNam
       ) : (
         <p className="text-sm text-muted-foreground">この公開に、あなたの対応はもうありません。</p>
       )}
-      <a href={publishScreenHref(repositoryFullName)} className="text-sm text-primary underline-offset-2 hover:underline">
+      <PublishScreenLink repositoryFullName={repositoryFullName} className="text-sm text-primary underline-offset-2 hover:underline">
         公開画面を開く
-      </a>
+      </PublishScreenLink>
     </div>
   );
 }

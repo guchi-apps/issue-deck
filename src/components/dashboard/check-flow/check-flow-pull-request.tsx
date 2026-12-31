@@ -6,6 +6,7 @@ import { CheckContextCard } from "@/components/dashboard/check-flow/check-contex
 import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { MarkdownBody } from "@/components/dashboard/markdown-body";
 import { MergeCheckReasonNotice } from "@/components/dashboard/merge-check-reason-notice";
+import { PublishScreenLink } from "@/components/dashboard/publish-screen-link";
 import { PullRequestMergeButton } from "@/components/dashboard/pull-request-merge-button";
 import { PullRequestMergeHoldNotice } from "@/components/dashboard/pull-request-merge-hold";
 import { PullRequestReviewResponse } from "@/components/dashboard/pull-request-review-response";
@@ -14,7 +15,7 @@ import { usePullRequestDetail } from "@/hooks/use-pull-request-detail";
 import { resolveCheckContext } from "@/lib/check-flow/context";
 import { isMergeCheckRunning } from "@/lib/check-user-attention";
 import { selectPullRequestReviewComment } from "@/lib/github/pull-request-review-comment";
-import { isPublishPullRequest, publishScreenHref } from "@/lib/publish-flow/branch";
+import { isPublishPullRequest } from "@/lib/publish-flow/branch";
 import { canMergeFromDeck, requiresUserMerge } from "@/lib/pull-request-list";
 import { deriveReviewAction } from "@/lib/pull-request-review-action";
 
@@ -96,7 +97,7 @@ export function CheckFlowPullRequest({
           {publishPullRequest ? (
             <FlowActions>
               <Button asChild>
-                <a href={publishScreenHref(pullRequest.repositoryFullName)}>公開画面で見る</a>
+                <PublishScreenLink repositoryFullName={pullRequest.repositoryFullName}>公開画面で見る</PublishScreenLink>
               </Button>
             </FlowActions>
           ) : (
