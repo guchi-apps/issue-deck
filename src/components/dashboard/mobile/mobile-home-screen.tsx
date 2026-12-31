@@ -20,6 +20,11 @@ import {
 } from "@/components/dashboard/dispatch-host-panel";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
+import {
+  YourTurnCard,
+  type YourTurnCardData,
+  type YourTurnRowKey,
+} from "@/components/dashboard/your-turn-card";
 import { CountPlaceholder, type NavCountEmphasis } from "@/components/dashboard/nav-count";
 import { useNotificationState } from "@/components/dashboard/notification-state";
 import { PullToRefreshIndicator } from "@/components/dashboard/pull-to-refresh-indicator";
@@ -31,21 +36,14 @@ import {
   selectReleaseJobRows,
 } from "@/lib/dispatch/release-activity-rows";
 import { summarizeRemoteSessionNav } from "@/lib/dispatch/remote-session-rules";
-import type { ManualStepAttention } from "@/lib/manual-step-attention";
 import {
   navViewIcons,
-  sidebarAttentionNavViews,
   sidebarCodeReviewNavViews,
   sidebarIssueNavViews,
   PREVIEW_NAV_VISIBLE,
 } from "@/lib/nav-views";
 import { resolveNavCount, type NavCountValue } from "@/lib/nav-count-value";
 import type { PullRequestNavCounts } from "@/lib/pull-request-list";
-import {
-  describeMergePendingAttention,
-  isPullRequestViewAttention,
-  type MergePendingAttention,
-} from "@/lib/merge-pending-attention";
 import { pullRequestViewIcons, sidebarPullRequestViews } from "@/lib/pull-request-views";
 import { countQueuedJobsByHost, summarizeDispatchQueue } from "@/lib/dispatch/queue-summary";
 import { getRepoColor } from "@/lib/repo-color";
@@ -55,20 +53,18 @@ import type { PullRequestViewId } from "@/types/pull-request";
 import type { ConnectedRepository } from "@/types/repository";
 
 type MobileHomeScreenProps = {
-  /**
-   * ビューごとの件数。**「ユーザーの確認待ち」は、マージ待ちPRの対応Issueを除いた数を渡す**
-   * （#3650。マージ待ちは「マージ待ち」のタイルで見る。除く規則は`mergePendingIssueKeys`）
-   */
+  /** ビューごとの件数。「実行中」に添える「相手待ち」は`dependency-wait`から引く */
   navCounts: Record<NavViewId, number>;
-  /** 「ユーザーの作業待ち」の内訳（#1690）。いま実行できるものがあるときだけ強調する */
-  manualStepAttention: ManualStepAttention;
+  /** 「あなたの番」の合計と内訳（#6679） */
+  yourTurn: YourTurnCardData;
+  /** 順に処理する全画面を開く。対象が無ければ渡さない側で無効にする */
+  onStartCheckFlow: () => void;
+  /** 順に処理する対象の件数。0ならボタンを押せない */
+  checkFlowCount: number;
+  /** 公開の画面（内訳の「公開」の行） */
+  onSelectFlow: () => void;
   /** PRビューごとの件数（#1389）。nullのビューは件数を出さない */
   pullRequestNavCounts: PullRequestNavCounts;
-  /**
-   * 「マージ待ち」の内訳（#2334・PCの左メニューと同じ使い分け）。行に出す数字は
-   * `pullRequestNavCounts`から引き、これはオレンジの丸と吹き出しにだけ使う
-   */
-  mergePendingAttention: MergePendingAttention | null;
   onSelectQuickView: (view: NavViewId) => void;
   onSelectPullRequests: (view: PullRequestViewId) => void;
   /** 「確認環境」画面を開く（#2444）。ビューではないのでメニューへ直接1行として置く */
@@ -167,9 +163,11 @@ export function MobileHomeScreen(props: Omit<MobileHomeScreenProps, "onRefresh" 
  */
 export function MobileHomeScreenView({
   navCounts,
-  manualStepAttention,
+  yourTurn,
+  onStartCheckFlow,
+  checkFlowCount,
+  onSelectFlow,
   pullRequestNavCounts,
-  mergePendingAttention,
   onSelectQuickView,
   onSelectPullRequests,
   onSelectPreview,
@@ -201,8 +199,6 @@ export function MobileHomeScreenView({
     ため、状態はここで持つ。開く口が2つになるだけで、中身は1つのまま
   */
   const [dispatchStatusOpen, setDispatchStatusOpen] = useState(false);
-  // 確認待ちはIssueの確認待ち（計画待ちなど）だけを数える。マージ待ちは別のタイルで見る（#3650）
-  const checkUserCount = navCounts["check-user"];
   const remoteSessionSummary = summarizeRemoteSessionNav(dispatch.remoteSessions, dispatch.isLoaded);
   // 取得に失敗しても`isLoaded`は立つので、一度も取れていなければ0件ではなく失敗にする（#6667）
   const remoteSessionNav = {
@@ -214,10 +210,7 @@ export function MobileHomeScreenView({
   };
   const tiles = buildHomeTiles({
     navCounts,
-    checkUserCount,
-    manualStepAttention,
     pullRequestNavCounts,
-    mergePendingAttention,
     previewRunning,
     nightlyRunQueuedCount,
     ideasCount,
@@ -344,10 +337,27 @@ export function MobileHomeScreenView({
             )}
           </div>
 
+          <div className="px-4 pb-3">
+            <YourTurnCard
+              data={yourTurn}
+              touch
+              onStart={onStartCheckFlow}
+              startDisabled={checkFlowCount === 0}
+              onSelect={(row: YourTurnRowKey) => {
+                if (row === "merge") onSelectPullRequests("completed");
+                else if (row === "publish") onSelectFlow();
+                else
+                  onSelectQuickView(
+                    row === "check" ? "check-user" : row === "manual" ? "manual-step" : "release-leftover",
+                  );
+              }}
+            />
+          </div>
+
           {/*
             件数のタイル（#3650）。**縦一列のリストでは「マージ待ち」「予約実行」が1画面目の外へ
-            出ていた**ため、2列のタイルにして1画面で件数が読めるようにした。並びは要確認（人が
-            動くまで進まないもの）→進行→一覧。グループ分けは`HOME_TILE_LAYOUT`の1か所で決める
+            出ていた**ため、2列のタイルにして1画面で件数が読めるようにした。人が動くまで進まないものは
+            上の「あなたの番」に集め（#6679）、並びは進行→一覧。グループ分けは`HOME_TILE_LAYOUT`の1か所で決める
           */}
           {HOME_TILE_GROUPS.map((group) => {
             const groupTiles = tiles.filter((tile) => tile.group === group.id);
@@ -415,14 +425,16 @@ export function MobileHomeScreenView({
 }
 
 
-type HomeTileGroupId = "attention" | "progress" | "list";
+type HomeTileGroupId = "progress" | "list";
 
 /** タイルのグループ（#3650）。見出しの文言と並び順 */
 const HOME_TILE_GROUPS: { id: HomeTileGroupId; label: string }[] = [
-  { id: "attention", label: "要確認" },
   { id: "progress", label: "進行" },
   { id: "list", label: "一覧" },
 ];
+
+/** 「あなたの番」のカードに集めたので、タイルには出さない項目（#6679） */
+const HOME_TILE_HIDDEN = new Set(["release-leftover", "dependency-wait", "pr:completed"]);
 
 /**
  * どのタイルをどのグループのどの順に置くか（#3650）。**組み直しの規則はここの1か所だけ**。
@@ -431,9 +443,7 @@ const HOME_TILE_GROUPS: { id: HomeTileGroupId; label: string }[] = [
  * 出なくなることはない（PCと同じ並びに揃える約束は#3650で外した）。
  */
 const HOME_TILE_LAYOUT: Record<HomeTileGroupId, string[]> = {
-  // 「公開済み・残作業」は人の確認や後続を待つので「要確認」に置く（#6257）
-  attention: ["check-user", "manual-step", "pr:completed", "release-leftover"],
-  progress: ["not-started", "dependency-wait", "nightly-run", "in-progress", "pr:in-progress", "release-pending", "pr:release"],
+  progress: ["not-started", "nightly-run", "in-progress", "pr:in-progress", "release-pending", "pr:release"],
   list: ["all", "pr:all", "repos", "code-review", "remote-sessions", "ideas", "ios-extensions", "preview"],
 };
 
@@ -447,6 +457,8 @@ type HomeTile = {
   busy: boolean;
   title?: string;
   onClick: () => void;
+  /** タイルの下端に置く2つ目の押し先（「実行中」の「相手待ち」。#6679） */
+  sub?: { label: string; onClick: () => void };
 };
 
 function resolveTileGroup(key: string): { group: HomeTileGroupId; rank: number } {
@@ -459,10 +471,7 @@ function resolveTileGroup(key: string): { group: HomeTileGroupId; rank: number }
 
 type BuildHomeTilesInput = {
   navCounts: Record<NavViewId, number>;
-  checkUserCount: number;
-  manualStepAttention: ManualStepAttention;
   pullRequestNavCounts: PullRequestNavCounts;
-  mergePendingAttention: MergePendingAttention | null;
   previewRunning: boolean;
   nightlyRunQueuedCount: NavCountValue;
   ideasCount: NavCountValue;
@@ -488,26 +497,6 @@ type BuildHomeTilesInput = {
 function buildHomeTiles(input: BuildHomeTilesInput): HomeTile[] {
   const tiles: Omit<HomeTile, "group">[] = [];
 
-  for (const view of sidebarAttentionNavViews) {
-    tiles.push({
-      key: view.id,
-      label: view.label,
-      icon: navViewIcons[view.id],
-      count: view.id === "check-user" ? input.checkUserCount : input.navCounts[view.id],
-      // 確認待ちは残っている限り強調する（#742）。手作業はいま実行できるものがあるときだけで、
-      // 前提待ちしか無い間は強調しない（#1613）
-      emphasis: (
-        view.id === "check-user"
-          ? input.checkUserCount > 0
-          : input.manualStepAttention.actionable > 0
-      )
-        ? "attention"
-        : "none",
-      busy: false,
-      onClick: () => input.onSelectQuickView(view.id),
-    });
-  }
-
   // コードレビューには合図を出さない（#2325・PCと同じ）。並んでいた「質問」は#5047で廃止した
   for (const view of sidebarCodeReviewNavViews) {
     tiles.push({
@@ -530,6 +519,13 @@ function buildHomeTiles(input: BuildHomeTilesInput): HomeTile[] {
       emphasis: "none",
       busy: false,
       onClick: () => input.onSelectQuickView(view.id),
+      sub:
+        view.id === "in-progress" && input.navCounts["dependency-wait"] > 0
+          ? {
+              label: `相手待ち ${input.navCounts["dependency-wait"]}件`,
+              onClick: () => input.onSelectQuickView("dependency-wait"),
+            }
+          : undefined,
     });
   }
 
@@ -539,16 +535,8 @@ function buildHomeTiles(input: BuildHomeTilesInput): HomeTile[] {
       label: view.id === "in-progress" ? "PR実行中" : view.label,
       icon: pullRequestViewIcons[view.id],
       count: input.pullRequestNavCounts[view.id],
-      // 「マージ待ち」のうち人が手を動かすまで進まないものが残っているときだけオレンジの丸に
-      // する（#2334・PCの左メニューと同じ`isPullRequestViewAttention`）
-      emphasis: isPullRequestViewAttention(view.id, input.mergePendingAttention)
-        ? "attention"
-        : "none",
+      emphasis: "none",
       busy: false,
-      title:
-        view.id === "completed"
-          ? describeMergePendingAttention(view.description, input.mergePendingAttention)
-          : undefined,
       onClick: () => input.onSelectPullRequests(view.id),
     });
   }
@@ -626,6 +614,7 @@ function buildHomeTiles(input: BuildHomeTilesInput): HomeTile[] {
   );
 
   return tiles
+    .filter((tile) => !HOME_TILE_HIDDEN.has(tile.key))
     .map((tile) => ({ ...tile, ...resolveTileGroup(tile.key) }))
     .sort((a, b) => a.rank - b.rank)
     .map(({ rank: _rank, ...tile }) => tile);
@@ -639,15 +628,17 @@ function buildHomeTiles(input: BuildHomeTilesInput): HomeTile[] {
 function HomeTile({ tile }: { tile: HomeTile }) {
   const Icon = tile.icon;
   return (
-    <li>
+    <li
+      className={cn(
+        "flex min-h-16 w-full flex-col rounded-xl border bg-card",
+        tile.emphasis === "attention" && "border-amber-500/50 bg-amber-500/10",
+      )}
+    >
       <button
         type="button"
         onClick={tile.onClick}
         title={tile.title}
-        className={cn(
-          "flex min-h-16 w-full flex-col justify-between gap-1 rounded-xl border bg-card px-3 py-2.5 text-left hover:bg-accent active:bg-accent",
-          tile.emphasis === "attention" && "border-amber-500/50 bg-amber-500/10",
-        )}
+        className="flex w-full flex-1 flex-col justify-between gap-1 rounded-xl px-3 py-2.5 text-left hover:bg-accent active:bg-accent"
       >
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Icon className="size-3.5 shrink-0" />
@@ -670,6 +661,15 @@ function HomeTile({ tile }: { tile: HomeTile }) {
           </span>
         )}
       </button>
+      {tile.sub && (
+        <button
+          type="button"
+          onClick={tile.sub.onClick}
+          className="min-h-11 rounded-b-xl border-t px-3 text-left text-xs underline underline-offset-2 hover:bg-accent active:bg-accent"
+        >
+          {tile.sub.label}
+        </button>
+      )}
     </li>
   );
 }

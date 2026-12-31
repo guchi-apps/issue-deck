@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { parseCheckContext, pickFallbackComment } from "@/lib/check-flow/context";
 import { buildPlanOutlineInstructions, parsePlanOutline } from "@/lib/check-flow/plan-outline";
 import {
-  buildCheckFlowKeys,
   mergeCheckFlowOrder,
   nextCheckFlowKey,
   parseCheckFlowKey,
@@ -12,15 +11,7 @@ import {
 } from "@/lib/check-flow/queue";
 
 describe("順送りの項目と順序", () => {
-  const keys = buildCheckFlowKeys({
-    publicationRepositories: ["owner/app"],
-    pullRequestIds: ["owner/app#3"],
-    issueIds: ["1", "2"],
-  });
-
-  it("公開・PR・Issueの順に並べる", () => {
-    expect(keys).toEqual(["publish:owner/app", "pr:owner/app#3", "issue:1", "issue:2"]);
-  });
+  const keys = ["publish:owner/app", "pr:owner/app#3", "issue:1", "issue:2"] as const;
 
   it("片付いた項目を飛ばして次へ進み、末尾からは先頭へ回る", () => {
     expect(nextCheckFlowKey(keys, "issue:1", ["publish:owner/app", "issue:1"])).toBe("publish:owner/app");

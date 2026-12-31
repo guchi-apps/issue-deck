@@ -27,23 +27,6 @@ export function withCheckFlow(path: string, key: CheckFlowKey): string {
   return `${path}${path.includes("?") ? "&" : "?"}${CHECK_FLOW_PARAM}=${encodeURIComponent(key)}`;
 }
 
-/** 順送りの並び。公開（本番が止まる）→マージ待ちPR→Issue（確認待ちビューと同じ順） */
-export function buildCheckFlowKeys({
-  publicationRepositories,
-  pullRequestIds,
-  issueIds,
-}: {
-  publicationRepositories: readonly string[];
-  pullRequestIds: readonly string[];
-  issueIds: readonly string[];
-}): CheckFlowKey[] {
-  return [
-    ...publicationRepositories.map((repo) => checkFlowKey("publish", repo)),
-    ...pullRequestIds.map((id) => checkFlowKey("pr", id)),
-    ...issueIds.map((id) => checkFlowKey("issue", id)),
-  ];
-}
-
 /**
  * 開いている間の並びを更新する。**片付いた項目は残し**（「3 / 7」の分母が縮まないように）、
  * 新しく増えた項目は末尾へ足す。

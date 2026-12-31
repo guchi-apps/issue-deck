@@ -4,8 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { SidebarNav, SidebarNavView } from "@/components/dashboard/sidebar-nav";
 import type { DashboardPane } from "@/hooks/use-issue-filters";
-import type { ManualStepAttention } from "@/lib/manual-step-attention";
-import type { MergePendingAttention } from "@/lib/merge-pending-attention";
+import type { YourTurnCardData } from "@/components/dashboard/your-turn-card";
 import { navViews } from "@/lib/nav-views";
 import type { PullRequestNavCounts } from "@/lib/pull-request-list";
 import type { ReleaseActivityCounts } from "@/lib/release-activity";
@@ -19,14 +18,9 @@ const NAV_COUNTS = Object.fromEntries(navViews.map((view) => [view.id, 0])) as R
   number
 >;
 
-const NO_MANUAL_STEP: ManualStepAttention = { total: 0, actionable: 0, waitingForPrerequisites: 0 };
-
-/** 「マージ待ち」の内訳。件数を渡さないテストでは0件（丸は点かない）にしておく */
-const NO_MERGE_PENDING: MergePendingAttention = {
+const YOUR_TURN: YourTurnCardData = {
   total: 0,
-  autoMerging: 0,
-  repairing: 0,
-  actionRequired: 0,
+  counts: { check: 0, manual: 0, merge: 0, publish: 0, leftover: 0 },
 };
 
 /** 「さらに表示」の中の行も調べられるよう、既定では開いた状態で描く（閉じた状態は`moreOpen: false`） */
@@ -34,12 +28,10 @@ function renderSidebar(
   pullRequestNavCounts: PullRequestNavCounts,
   navCounts: Record<NavViewId, number> = NAV_COUNTS,
   {
-    checkUserPullRequestCount = 0,
-    manualStepAttention = NO_MANUAL_STEP,
+    yourTurn = YOUR_TURN,
     releaseActivity = null,
     releaseNeedsUser = null,
     releaseUncheckedCount = null,
-    mergePendingAttention = NO_MERGE_PENDING,
     ideasCount = null,
     remoteSessionCount = null,
     remoteSessionStarting = false,
@@ -47,12 +39,10 @@ function renderSidebar(
     previewRunning = false,
     moreOpen = true,
   }: {
-    checkUserPullRequestCount?: number;
-    manualStepAttention?: ManualStepAttention;
+    yourTurn?: YourTurnCardData;
     releaseActivity?: ReleaseActivityCounts | null;
     releaseNeedsUser?: { total: number; deployFailed: number } | null;
     releaseUncheckedCount?: number | null;
-    mergePendingAttention?: MergePendingAttention | null;
     ideasCount?: number | null;
     remoteSessionCount?: number | null;
     remoteSessionStarting?: boolean;
@@ -78,13 +68,11 @@ function renderSidebar(
       remoteSessionCount={remoteSessionCount}
       remoteSessionStarting={remoteSessionStarting}
       navCounts={navCounts}
-      checkUserPullRequestCount={checkUserPullRequestCount}
-      manualStepAttention={manualStepAttention}
+      yourTurn={yourTurn}
       releaseActivity={releaseActivity}
       releaseNeedsUser={releaseNeedsUser}
       releaseUncheckedCount={releaseUncheckedCount}
       pullRequestNavCounts={pullRequestNavCounts}
-      mergePendingAttention={mergePendingAttention}
       repositories={[]}
     />,
   );
@@ -126,10 +114,8 @@ function renderSidebarWithRepositories(
       onSelectReleaseHistory={() => {}}
       onSelectNightlyRun={() => {}}
       navCounts={NAV_COUNTS}
-      checkUserPullRequestCount={0}
-      manualStepAttention={NO_MANUAL_STEP}
+      yourTurn={YOUR_TURN}
       pullRequestNavCounts={{ all: 0, "in-progress": 0, completed: 0, release: 0 }}
-      mergePendingAttention={NO_MERGE_PENDING}
       repositories={repositories}
       selectedRepoFullNames={selectedRepoFullNames}
     />,
@@ -176,6 +162,9 @@ const MAIN_LABELS = [
   "PR一覧",
   "確認待ち",
   "作業待ち",
+  "マージ待ち",
+  "公開",
+  "公開済み・残作業",
   "Issue：未着手",
   "公開",
   "リリース履歴",
@@ -206,19 +195,16 @@ describe("SidebarNav さらに表示（#6530）", () => {
     expect(menuLabels()).toEqual([...MAIN_LABELS, "AI使用量", "さらに表示"]);
   });
 
-  it("閉じていても、対応が必要なマージ待ちと動作中の確認環境は残す", () => {
-    renderSidebar({ ...NO_PULL_REQUESTS, completed: 2 }, NAV_COUNTS, {
-      moreOpen: false,
-      previewRunning: true,
-      mergePendingAttention: { total: 2, autoMerging: 1, repairing: 0, actionRequired: 1 },
-    });
+  it("閉じていても、動作中の確認環境は残す", () => {
+    renderSidebar(NO_PULL_REQUESTS, NAV_COUNTS, { moreOpen: false, previewRunning: true });
 
-    expect(menuLabels()).toEqual([
-      ...MAIN_LABELS,
-      "PR：マージ待ち",
-      "確認環境",
-      "さらに表示",
-    ]);
+    expect(menuLabels()).toEqual([...MAIN_LABELS, "確認環境", "さらに表示"]);
+  });
+
+  it("依存待ちは「実行中」に添え、押すと依存待ちの一覧へ進む（#6679）", () => {
+    renderSidebar(NO_PULL_REQUESTS, { ...NAV_COUNTS, "dependency-wait": 2 });
+    expect(screen.getByRole("button", { name: "相手待ち 2件" })).toBeTruthy();
+    expect(screen.queryByText("Issue：依存待ち")).toBeNull();
   });
 });
 
@@ -287,130 +273,23 @@ describe("SidebarNav", () => {
     expect(pullRequestNavItem("all").textContent).toContain("4");
   });
 
-  // #1613で左メニューから外していたが、「マージ待ち」と改名して戻した（#2120）。
-  it("マージ待ちにも件数を出す", () => {
-    renderSidebar({ all: 4, "in-progress": 3, completed: 1, release: 0 });
-
-    expect(pullRequestNavItem("completed").textContent).toContain("マージ待ち");
-    expect(pullRequestNavItem("completed").textContent).toContain("1");
-  });
-
-  // マージ待ちのうち、人がマージするかCI失敗を直すかしかないPRが残っているときだけ（#2334）
-  it("要操作のマージ待ちPRがあれば件数をオレンジの丸で出す", () => {
-    renderSidebar({ all: 4, "in-progress": 2, completed: 2, release: 0 }, NAV_COUNTS, {
-      mergePendingAttention: { total: 2, autoMerging: 1, repairing: 0, actionRequired: 1 },
+  it("「あなたの番」に合計と内訳を出し、待ちがあればカードを強調する（#6679）", () => {
+    renderSidebar({ all: 0, "in-progress": 0, completed: 0, release: 0 }, NAV_COUNTS, {
+      yourTurn: { total: 6, counts: { check: 3, manual: 1, merge: 1, publish: 1, leftover: 0 } },
     });
 
-    expect(pullRequestNavItem("completed").querySelector("span:last-child")?.className).toContain(
-      "bg-amber-500",
-    );
+    const card = screen.getByTestId("your-turn-card");
+    expect(card.className).toContain("border-amber-500");
+    expect(card.textContent).toContain("あなたの番6");
+    expect(screen.getByRole("button", { name: /^確認待ち/ }).textContent).toBe("確認待ち3");
   });
 
-  // Auto-merge有効でCI成功のPR・自動修復中のPRは放っておけば片付く（丸を出さない）
-  it("マージ待ちが自動で進むものだけなら丸にしない", () => {
-    renderSidebar({ all: 4, "in-progress": 2, completed: 2, release: 0 }, NAV_COUNTS, {
-      mergePendingAttention: { total: 2, autoMerging: 1, repairing: 1, actionRequired: 0 },
-    });
+  it("0件ならカードを強調しない", () => {
+    renderSidebar({ all: 0, "in-progress": 0, completed: 0, release: 0 });
 
-    expect(
-      pullRequestNavItem("completed").querySelector("span:last-child")?.className,
-    ).not.toContain("bg-amber-500");
-  });
-
-  it("マージ待ちが0件なら丸にしない（手を動かせるものが無い）", () => {
-    renderSidebar({ all: 2, "in-progress": 2, completed: 0, release: 0 });
-
-    expect(
-      pullRequestNavItem("completed").querySelector("span:last-child")?.className,
-    ).not.toContain("bg-amber-500");
-  });
-
-  // 「すべてのPR」は実行中を含む在庫の数、「実行中」は人が何もしなくても進むもの（#2334）
-  it("すべてのPR・実行中は件数があっても丸にしない", () => {
-    renderSidebar({ all: 4, "in-progress": 2, completed: 2, release: 0 }, NAV_COUNTS, {
-      mergePendingAttention: { total: 2, autoMerging: 0, repairing: 0, actionRequired: 2 },
-    });
-
-    for (const view of ["all", "in-progress"] as const) {
-      expect(pullRequestNavItem(view).querySelector("span:last-child")?.className).not.toContain(
-        "bg-amber-500",
-      );
-    }
-  });
-
-  // 数字（一覧に並ぶ総数）と丸（要操作）で意味が違うため、内訳を吹き出しで補う（#2334）
-  it("マージ待ちの行の吹き出しに内訳を添える", () => {
-    renderSidebar({ all: 4, "in-progress": 2, completed: 2, release: 0 }, NAV_COUNTS, {
-      mergePendingAttention: { total: 2, autoMerging: 1, repairing: 0, actionRequired: 1 },
-    });
-
-    const title = screen.getByText("PR：マージ待ち").closest("button")?.getAttribute("title") ?? "";
-    expect(title).toContain("2件: 要操作1件、自動マージ待ち1件");
-  });
-
-  // 行全体をamberで塗ると選択中の行と紛らわしく、ラベル文字の色も他のビューと揃わない（#1443）。
-  it("確認待ちが残っていても強調するのは件数バッジだけにする", () => {
-    renderSidebar({ all: 0, "in-progress": 0, completed: 0, release: 0 }, { ...NAV_COUNTS, "check-user": 2 });
-
-    const button = screen.getByRole("button", { name: /確認待ち/ });
-    expect(button.className).not.toContain("amber");
-    const badge = screen.getByText("2");
-    expect(badge.className).toContain("bg-amber-500");
-  });
-
-  // 対応Issueを持たないリリースPRもユーザーがマージするしかないため（#1613）。
-  it("ユーザーのマージ待ちPRを確認待ちの件数に足す", () => {
-    renderSidebar(
-      { all: 1, "in-progress": 0, completed: 1, release: 0 },
-      { ...NAV_COUNTS, "check-user": 2 },
-      { checkUserPullRequestCount: 1 },
-    );
-
-    expect(screen.getByRole("button", { name: /確認待ち/ }).textContent).toContain("3");
-  });
-
-  it("Issueが0件でもマージ待ちPRがあれば確認待ちを強調する", () => {
-    renderSidebar({ all: 1, "in-progress": 0, completed: 1, release: 0 }, NAV_COUNTS, {
-      checkUserPullRequestCount: 1,
-    });
-
-    const button = screen.getByRole("button", { name: /確認待ち/ });
-    expect(button.querySelector("span:last-child")?.className).toContain("bg-amber-500");
-  });
-
-  // 数週間先まで実行できない手作業で橙色が点きっぱなしになると、合図として読めなくなる（#1613）。
-  it("手作業はいま実行できるものがあるときだけ強調する", () => {
-    renderSidebar(
-      { all: 0, "in-progress": 0, completed: 0, release: 0 },
-      { ...NAV_COUNTS, "manual-step": 3 },
-      { manualStepAttention: { total: 3, actionable: 0, waitingForPrerequisites: 3 } },
-    );
-
-    expect(screen.getByText("3").className).not.toContain("bg-amber-500");
-  });
-
-  it("実行できる手作業が1件でもあれば強調する", () => {
-    renderSidebar(
-      { all: 0, "in-progress": 0, completed: 0, release: 0 },
-      { ...NAV_COUNTS, "manual-step": 3 },
-      { manualStepAttention: { total: 3, actionable: 1, waitingForPrerequisites: 2 } },
-    );
-
-    expect(screen.getByText("3").className).toContain("bg-amber-500");
-  });
-
-  // 件数（computeNavCounts）が「いま実行できる数」になったため、内訳の吹き出しは
-  // 同じことを言い直すだけになる（#1763）。前提待ちの件数は一覧のヘッダーで読む
-  it("手作業の行に内訳の吹き出しを付けない", () => {
-    renderSidebar(
-      { all: 0, "in-progress": 0, completed: 0, release: 0 },
-      { ...NAV_COUNTS, "manual-step": 1 },
-      { manualStepAttention: { total: 3, actionable: 1, waitingForPrerequisites: 2 } },
-    );
-
-    expect(
-      screen.getByRole("button", { name: /作業待ち/ }).getAttribute("title"),
-    ).toBeNull();
+    const card = screen.getByTestId("your-turn-card");
+    expect(card.className).not.toContain("border-amber-500");
+    expect(card.textContent).toContain("いま対応するものはありません");
   });
 
   // 「質問」の行は#5047で廃止した。並んでいたコードレビューの行は件数だけを出す（#2325）
@@ -447,18 +326,16 @@ describe("SidebarNav", () => {
       "構想",
       "iOS拡張",
       "コードレビュー",
-      "Issue：依存待ち",
       "予約実行",
       "Issue：実行中",
       "PR：検証中",
-      "PR：マージ待ち",
       "PR：本番公開",
       "Issue：本番反映待ち",
-      "Issue：公開済み・残作業",
       "確認環境",
       "AI使用量",
     ]);
     expect(Array.from(document.querySelectorAll("nav h2")).map((h) => h.textContent)).toEqual([
+      "あなたの番",
       "構想・相談",
       "準備・実行",
       "本番反映",
@@ -556,7 +433,7 @@ describe("SidebarNavの「ブランチ」行（#2167）", () => {
 
   /** 「ブランチ」行はラベルが1語なので、ボタンのテキストで引く */
   function branchNavItem() {
-    return screen.getByRole("button", { name: /^公開/ });
+    return screen.getByRole("button", { name: /^公開$/ });
   }
 
   it("未取得のうちは件数を出さない（0件と区別する）", () => {
@@ -574,31 +451,16 @@ describe("SidebarNavの「ブランチ」行（#2167）", () => {
     expect(branchNavItem().textContent).toBe("公開");
   });
 
-  it("人が動く番のリポジトリ数を橙の丸で出し、内訳を吹き出しで補う（#5423）", () => {
+  it("人が動く番の内訳は吹き出しで補う（件数は「あなたの番」の「公開」が出す。#6679）", () => {
     renderSidebar(NO_PR_COUNTS, NAV_COUNTS, {
       releaseActivity: activity({ progressing: 2, mergePending: 1 }),
       releaseNeedsUser: { total: 3, deployFailed: 1 },
     });
 
-    expect(branchNavItem().textContent).toContain("3");
-    expect(branchNavItem().querySelector("span:last-child")?.className).toContain("bg-amber-500");
+    expect(branchNavItem().textContent).toBe("公開");
     expect(branchNavItem().getAttribute("title")).toContain(
       "手が要るもの: 承認・判断・マージ待ち2件、デプロイ失敗1件",
     );
-  });
-
-  // 手作業は上の「ユーザーの作業待ち」が持つ別の項目（#2167）。
-  it("手作業が残っていてもブランチの件数・強調には影響しない", () => {
-    renderSidebar(
-      NO_PR_COUNTS,
-      { ...NAV_COUNTS, "manual-step": 3 },
-      {
-        manualStepAttention: { total: 3, actionable: 3, waitingForPrerequisites: 0 },
-        releaseActivity: activity({}),
-      },
-    );
-
-    expect(branchNavItem().textContent).toBe("公開");
   });
 
   it("Providerの外では件数を出さない（未取得と同じ扱い）", () => {

@@ -28,20 +28,14 @@ import {
 import type { LucideIcon } from "lucide-react";
 
 import { NavCount, type NavCountEmphasis } from "@/components/dashboard/nav-count";
+import { YourTurnCard, type YourTurnCardData } from "@/components/dashboard/your-turn-card";
 import { useNotificationState } from "@/components/dashboard/notification-state";
 import type { DashboardPane } from "@/hooks/use-issue-filters";
 import { usePersistedState } from "@/hooks/use-persisted-state";
 import { getGithubAppInstallUrl } from "@/lib/github/install-url";
-import type { ManualStepAttention } from "@/lib/manual-step-attention";
-import {
-  describeMergePendingAttention,
-  isPullRequestViewAttention,
-  type MergePendingAttention,
-} from "@/lib/merge-pending-attention";
 import {
   getNavViewPcLabel,
   navViewIcons,
-  sidebarAttentionNavViews,
   sidebarCodeReviewNavViews,
   PREVIEW_NAV_VISIBLE,
 } from "@/lib/nav-views";
@@ -109,13 +103,8 @@ type SidebarNavProps = {
    */
   repoFilterApplies?: boolean;
   navCounts: Record<NavViewId, number>;
-  /**
-   * 「ユーザーの確認待ち」へ一緒に出す、ユーザーのマージ待ちPRの件数（#1613）。
-   * 対応Issueが同じ一覧に並ぶPRは含まない（`pullRequestsAwaitingUserMerge`）。
-   */
-  checkUserPullRequestCount: number;
-  /** 「ユーザーの作業待ち」の内訳（#1613）。いま実行できるものがあるときだけ強調する */
-  manualStepAttention: ManualStepAttention;
+  /** 「あなたの番」の合計と内訳（#6679） */
+  yourTurn: YourTurnCardData;
   /**
    * リリース・デプロイが動いているリポジトリ数（#2167）。「ブランチ」行の件数とオレンジの丸に
    * 使う。**nullは未取得**で、そのときは件数を出さない（0を出すと「動いているものが無い」と
@@ -133,11 +122,6 @@ type SidebarNavProps = {
   releaseUncheckedCount: number | null;
   /** PRビューごとの件数（#1389）。nullのビューは件数を出さない */
   pullRequestNavCounts: PullRequestNavCounts;
-  /**
-   * 「マージ待ち」の内訳（#2334）。**行に出す数字は`pullRequestNavCounts`から引き、これは
-   * 使わない**——オレンジの丸を点けるかどうかと、吹き出しの内訳だけに使う。**nullは未取得。**
-   */
-  mergePendingAttention: MergePendingAttention | null;
   repositories: ConnectedRepository[];
   selectedRepoFullNames?: string[];
   onSelectRepository?: (repository: ConnectedRepository) => void;
@@ -169,6 +153,8 @@ type NavRow = {
    */
   busy?: boolean;
   title?: string;
+  /** 行の下に添える2つ目の押し先（「実行中」の「相手待ち」。#6679） */
+  sub?: { label: string; active: boolean; onClick: () => void };
 };
 
 /**
@@ -224,14 +210,12 @@ export function SidebarNavView({
   remoteSessionStarting = false,
   repoFilterApplies = true,
   navCounts,
-  checkUserPullRequestCount,
-  manualStepAttention,
+  yourTurn,
   releaseActivity,
   releaseNeedsUser = null,
   releaseStatusState = "ready",
   releaseUncheckedCount,
   pullRequestNavCounts,
-  mergePendingAttention,
   repositories,
   selectedRepoFullNames = [],
   onSelectRepository,
@@ -279,10 +263,6 @@ export function SidebarNavView({
           selectedRepoFullNames[0])
         : `${selectedRepoFullNames.length}件のリポジトリ`;
 
-  // ユーザーの確認待ちには、対応Issueを持たないマージ待ちPR（develop→mainのリリースPRなど）も
-  // 数に含める（#1613）。一覧側も同じ集合を先頭に出す。
-  const checkUserCount = navCounts["check-user"] + checkUserPullRequestCount;
-
   /** 左メニューの行はすべてこれで描き、見た目を揃える */
   function navRow({
     key,
@@ -294,6 +274,7 @@ export function SidebarNavView({
     emphasis = "none",
     busy = false,
     title,
+    sub,
   }: NavRow) {
     return (
       <li key={key}>
@@ -314,6 +295,18 @@ export function SidebarNavView({
           {/* 強調の使い分けと見た目は`NavCount`（スマホのホームと共通） */}
           <NavCount count={count} emphasis={emphasis} />
         </button>
+        {sub && (
+          <button
+            type="button"
+            onClick={sub.onClick}
+            className={cn(
+              "w-full rounded-md py-1 pr-2 pl-7 text-left text-xs text-muted-foreground underline underline-offset-2 hover:bg-accent",
+              sub.active && "bg-accent font-medium",
+            )}
+          >
+            {sub.label}
+          </button>
+        )}
       </li>
     );
   }
@@ -340,12 +333,7 @@ export function SidebarNavView({
       active: activePane === "pull-requests" && activePullRequestView === id,
       onClick: () => onSelectPullRequestView(id),
       count: pullRequestNavCounts[id],
-      // 「マージ待ち」のうち人が手を動かすまで進まないものが残っているときだけオレンジの丸（#2334）
-      emphasis: isPullRequestViewAttention(id, mergePendingAttention) ? "attention" : "none",
-      title:
-        id === "completed"
-          ? describeMergePendingAttention(view.description, mergePendingAttention)
-          : view.description,
+      title: view.description,
     };
   }
 
@@ -393,7 +381,6 @@ export function SidebarNavView({
     {
       heading: "準備・実行",
       rows: [
-        issueViewRow("dependency-wait"),
         {
           key: "nightly",
           label: "予約実行",
@@ -404,9 +391,22 @@ export function SidebarNavView({
           count: nightlyRunQueuedCount,
           title: "次の5時間枠の予定、直近の結果を見る",
         },
-        issueViewRow("in-progress"),
+        {
+          ...issueViewRow("in-progress"),
+          // 依存待ちは「実行中」から辿る（#6679）。開いている間は、閉じたメニューにも残す
+          active:
+            (activeView === "in-progress" || activeView === "dependency-wait") &&
+            activePane === "issues",
+          sub:
+            navCounts["dependency-wait"] > 0
+              ? {
+                  label: `相手待ち ${navCounts["dependency-wait"]}件`,
+                  active: activeView === "dependency-wait" && activePane === "issues",
+                  onClick: () => onSelectView("dependency-wait"),
+                }
+              : undefined,
+        },
         pullRequestRow("in-progress"),
-        pullRequestRow("completed"),
       ],
     },
     {
@@ -414,7 +414,6 @@ export function SidebarNavView({
       rows: [
         pullRequestRow("release"),
         issueViewRow("release-pending"),
-        issueViewRow("release-leftover"),
       ],
     },
     {
@@ -645,25 +644,33 @@ export function SidebarNavView({
         {navRow(pullRequestRow("all"))}
       </ul>
 
-      {/* 要対応（横断）。確認待ち・作業待ちはIssue/PRや複数工程にまたがるため接頭辞を付けない */}
-      <ul className="flex flex-col gap-0.5">
-        {sidebarAttentionNavViews.map((view) =>
-          navRow({
-            key: view.id,
-            label: getNavViewPcLabel(view.id),
-            icon: navViewIcons[view.id],
-            active: activeView === view.id && activePane === "issues",
-            onClick: () => onSelectView(view.id),
-            // 手作業の件数は「いま実行できる数」（#1763）。前提待ちの件数は一覧のヘッダーで読む
-            count: view.id === "check-user" ? checkUserCount : navCounts[view.id],
-            // 確認待ちは残っている限り強調する（#742）。手作業はいま実行できるものがあるときだけ（#1613）
-            emphasis:
-              (view.id === "check-user" ? checkUserCount > 0 : manualStepAttention.actionable > 0)
-                ? "attention"
-                : "none",
-          }),
-        )}
-      </ul>
+      {/* 人が動くもの（横断。#6679）。内訳の行から個別の一覧へ進む */}
+      <YourTurnCard
+        data={yourTurn}
+        activeRow={
+          activePane === "flow"
+            ? "publish"
+            : activePane === "pull-requests" && activePullRequestView === "completed"
+              ? "merge"
+              : activePane !== "issues"
+                ? null
+                : activeView === "check-user"
+                  ? "check"
+                  : activeView === "manual-step"
+                    ? "manual"
+                    : activeView === "release-leftover"
+                      ? "leftover"
+                      : null
+        }
+        onSelect={(row) => {
+          if (row === "merge") onSelectPullRequestView("completed");
+          else if (row === "publish") onSelectFlow();
+          else
+            onSelectView(
+              row === "check" ? "check-user" : row === "manual" ? "manual-step" : "release-leftover",
+            );
+        }}
+      />
 
       {/* 次に着手するものと、本番公開・リリースの入口（#6530） */}
       <ul className="flex flex-col gap-0.5">
@@ -674,10 +681,7 @@ export function SidebarNavView({
           icon: GitBranch,
           active: activePane === "flow",
           onClick: onSelectFlow,
-          // 数えるのは人が動く番のリポジトリ数（#5423。ブランチ画面ヘッダーの「手が要るもの」と同じ基準）。
-          // 動いているだけのリポジトリは数えず、手作業は含めない。0件は出さない
-          count: releaseNeedsUser && releaseNeedsUser.total > 0 ? releaseNeedsUser.total : null,
-          emphasis: "attention",
+          // 人が動く番の件数は「あなたの番」の「公開」が出す（#6679）ので、ここには出さない
           title:
             releaseStatusState !== "ready"
               ? releaseStatusState === "failed"
