@@ -1633,6 +1633,26 @@ export function IssueDeckShell({
   // 出した版ごと画面から消える。
   const mergedPullRequestsLoaded = openPullRequests.loadedScope === "all";
 
+  // 公開画面は、`all`が揃う前でも届いたリポジトリから描く（#6700）。途中の一覧はこの画面の
+  // 中だけで使い、他の画面の件数や通知の判定には混ぜない
+  const pullRequestProgress = mergedPullRequestsLoaded ? null : openPullRequests.progress;
+  const flowPullRequests = useMemo(
+    () =>
+      pullRequestProgress === null
+        ? crossRepositoryPullRequests
+        : [
+            ...crossRepositoryPullRequests.filter(
+              (pullRequest) =>
+                !pullRequestProgress.loadedRepositories.has(pullRequest.repositoryFullName),
+            ),
+            ...applyOptimisticMerges(pullRequestProgress.pullRequests, optimisticMerges),
+          ],
+    [crossRepositoryPullRequests, pullRequestProgress, optimisticMerges],
+  );
+  const flowPullRequestFailedRepositories = pullRequestProgress
+    ? [...openPullRequests.failedRepositories, ...pullRequestProgress.failedRepositories]
+    : openPullRequests.failedRepositories;
+
   // ブランチ状況（#1455）。取得はこの画面を開いている間だけ。自動更新はユーザーが間隔を
   // 選んだときだけ回る（#1767。既定は自動更新しない）。
   const branchFlowStatus = useBranchFlow(isFlowPaneActive, flowAutoRefreshIntervalMs);
@@ -1808,7 +1828,7 @@ export function IssueDeckShell({
         ),
         // マージ直後のPRをマージ済みとして反映した集合（リポジトリ絞り込みは掛けない）。
         // 「過去のリリース」で取り足した古いPRは重複を除いて後ろへ足す（#4844）
-        pullRequests: mergeHistoryPullRequests(crossRepositoryPullRequests, branchFlowHistory.pullRequests),
+        pullRequests: mergeHistoryPullRequests(flowPullRequests, branchFlowHistory.pullRequests),
         // 本文とラベルは手作業Issue（71.manual-step）の紐づけに使う（#1510）。
         // どちらもDBキャッシュ由来で、渡すのに追加の取得は要らない
         issues: issues.map((issue) => ({
@@ -1830,7 +1850,7 @@ export function IssueDeckShell({
     [
       visibleRepositories,
       filters.repos,
-      crossRepositoryPullRequests,
+      flowPullRequests,
       branchFlowHistory.pullRequests,
       issues,
       branchFlowStatus.branchStatuses,
@@ -2472,7 +2492,8 @@ export function IssueDeckShell({
                   isRefreshing={branchFlowStatus.isRefreshing || openPullRequests.isRefreshing}
                   error={branchFlowStatus.error ?? openPullRequests.error}
                   failedRepositories={branchFlowStatus.failedRepositories}
-                  pullRequestFailedRepositories={openPullRequests.failedRepositories}
+                  pullRequestFailedRepositories={flowPullRequestFailedRepositories}
+                  loadedPullRequestRepositories={pullRequestProgress?.loadedRepositories}
                   mergedPullRequestsLoaded={mergedPullRequestsLoaded}
                   autoRefreshIntervalMs={flowAutoRefreshIntervalMs}
                   deployAutoRefreshIntervalMs={
@@ -2946,7 +2967,8 @@ export function IssueDeckShell({
               isRefreshing={branchFlowStatus.isRefreshing || openPullRequests.isRefreshing}
               error={branchFlowStatus.error ?? openPullRequests.error}
               failedRepositories={branchFlowStatus.failedRepositories}
-              pullRequestFailedRepositories={openPullRequests.failedRepositories}
+              pullRequestFailedRepositories={flowPullRequestFailedRepositories}
+              loadedPullRequestRepositories={pullRequestProgress?.loadedRepositories}
               mergedPullRequestsLoaded={mergedPullRequestsLoaded}
               /* 絞り込みでは無く「展開して見せる」形にする（#1750） */
               expandedRepositoryFullNames={filters.repos}

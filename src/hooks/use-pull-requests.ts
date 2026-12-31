@@ -1,18 +1,35 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { fetchWithTimeout, SLOW_FETCH_TIMEOUT_MS } from "@/lib/fetch-with-timeout";
 import { shorterAutoRefreshInterval, type AutoRefreshIntervalMs } from "@/lib/auto-refresh";
+import { isRepositoryStream, readRepositoryStream } from "@/lib/repository-stream";
 import type {
   PullRequestListResponse,
   PullRequestListScope,
+  PullRequestListStreamChunk,
+  PullRequestListStreamDone,
   PullRequestSummary,
 } from "@/types/pull-request";
 
 import { clientErrorMessage } from "@/lib/client-error-message";
+/**
+ * `all`の取得の途中で、先に届いたリポジトリのぶん（#6700）。
+ *
+ * **`pullRequests`・`fetchedAt`・`loadedScope`には混ぜない。** 件数・通知の後始末などは
+ * 「一覧に無い＝存在しない」と読むため、途中の一覧を渡すと誤る。使うのは公開画面だけ。
+ */
+export type PullRequestListProgress = {
+  loadedRepositories: ReadonlySet<string>;
+  pullRequests: PullRequestSummary[];
+  failedRepositories: string[];
+};
+
 type UsePullRequestsResult = {
+  /** `all`がまだ一度も揃っていない間の途中経過。それ以外はnull */
+  progress: PullRequestListProgress | null;
   pullRequests: PullRequestSummary[];
   /** 取得に失敗したリポジトリのfullName（部分的な欠落を画面に出すため） */
   failedRepositories: string[];
@@ -110,6 +127,12 @@ export function usePullRequests(
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 先に届いたリポジトリのぶん（#6700）。キーはリポジトリのfullName
+  const [received, setReceived] = useState<ReadonlyMap<string, PullRequestListStreamChunk>>(
+    () => new Map(),
+  );
+  // `all`が一度でも揃ったか。揃う前だけ、取れたリポジトリから順に出す
+  const completedAllRef = useRef(false);
   // refreshで再取得させるためのキー。増やすと下のeffectが再実行される。
   const [reloadKey, setReloadKey] = useState(0);
   // 実際に取得する母集団。要求が狭まっても`all`のまま据え置く（#1389）。effectで追従させると
@@ -161,7 +184,9 @@ export function usePullRequests(
         setError(null);
       }
       try {
-        const res = await fetchWithTimeout(`/api/pull-requests?scope=${fetchScope}`, {
+        const streamed = fetchScope === "all" && !completedAllRef.current;
+        const url = `/api/pull-requests?scope=${fetchScope}${streamed ? "&stream=1" : ""}`;
+        const res = await fetchWithTimeout(url, {
           signal: controller.signal,
           // 応答が返らないまま決着しないと、飛んでいる取得の記録が残り続けて以後の自動更新が
           // 全部見送られる（#3387）。打ち切って失敗にし、次の周期で取り直させる
@@ -175,8 +200,14 @@ export function usePullRequests(
               : `リクエストに失敗しました (${res.status})`,
           );
         }
-        const data: PullRequestListResponse = await res.json();
+        const data: PullRequestListResponse = isRepositoryStream(res)
+          ? await readStreamed(res)
+          : await res.json();
         if (cancelled) return;
+        if (fetchScope === "all") {
+          completedAllRef.current = true;
+          setReceived(new Map());
+        }
         setPullRequests(data.pullRequests);
         setFailedRepositories(data.failedRepositories);
         setFetchedAt(data.fetchedAt);
@@ -193,6 +224,24 @@ export function usePullRequests(
           if (kind === "initial") setIsLoading(false);
         }
       }
+    }
+
+    /** 届いたリポジトリから途中経過へ足し、全部揃ったら一括取得と同じ形にして返す */
+    async function readStreamed(res: Response): Promise<PullRequestListResponse> {
+      const chunks = new Map<number, PullRequestSummary[]>();
+      const done = await readRepositoryStream<PullRequestListStreamChunk, PullRequestListStreamDone>(
+        res,
+        (chunk) => {
+          if (cancelled) return;
+          chunks.set(chunk.index, chunk.pullRequests);
+          setReceived((prev) => new Map(prev).set(chunk.repositoryFullName, chunk));
+        },
+      );
+      return {
+        pullRequests: [...chunks].sort(([a], [b]) => a - b).flatMap(([, list]) => list),
+        fetchedAt: done.fetchedAt,
+        failedRepositories: done.failedRepositories,
+      };
     }
 
     /**
@@ -241,7 +290,18 @@ export function usePullRequests(
   // ブランチ状況（`use-branch-flow.ts`）と共通なので`useAutoRefresh`が持つ（#1767）。
   useAutoRefresh(effectiveAutoRefreshIntervalMs, backgroundLoadRef);
 
+  const progress = useMemo<PullRequestListProgress | null>(() => {
+    if (received.size === 0) return null;
+    const chunks = [...received.values()];
+    return {
+      loadedRepositories: new Set(received.keys()),
+      pullRequests: chunks.flatMap((chunk) => chunk.pullRequests),
+      failedRepositories: chunks.filter((chunk) => chunk.failed).map((chunk) => chunk.repositoryFullName),
+    };
+  }, [received]);
+
   return {
+    progress,
     pullRequests,
     failedRepositories,
     fetchedAt,

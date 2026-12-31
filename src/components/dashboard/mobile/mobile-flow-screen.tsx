@@ -28,6 +28,8 @@ type MobileFlowScreenProps = {
   pullRequestFailedRepositories?: string[];
   /** マージ済みPRまで取得できているか（#1711）。`BranchFlowView`へそのまま渡す */
   mergedPullRequestsLoaded: boolean;
+  /** 先に届いたリポジトリ（#6700）。`BranchFlowView`へそのまま渡す */
+  loadedPullRequestRepositories?: ReadonlySet<string>;
   /** 自動更新の間隔（#1767）。`BranchFlowView`へそのまま渡す */
   autoRefreshIntervalMs: AutoRefreshIntervalMs;
   /** デプロイ状況だけが回っている間隔（#1797）。`BranchFlowView`へそのまま渡す */
@@ -62,6 +64,7 @@ export function MobileFlowScreen({
   failedRepositories,
   pullRequestFailedRepositories,
   mergedPullRequestsLoaded,
+  loadedPullRequestRepositories,
   autoRefreshIntervalMs,
   deployAutoRefreshIntervalMs,
   onChangeAutoRefreshInterval,
@@ -82,6 +85,7 @@ export function MobileFlowScreen({
       failedRepositories={failedRepositories}
       pullRequestFailedRepositories={pullRequestFailedRepositories}
       mergedPullRequestsLoaded={mergedPullRequestsLoaded}
+      loadedPullRequestRepositories={loadedPullRequestRepositories}
       autoRefreshIntervalMs={autoRefreshIntervalMs}
       deployAutoRefreshIntervalMs={deployAutoRefreshIntervalMs}
       onChangeAutoRefreshInterval={onChangeAutoRefreshInterval}

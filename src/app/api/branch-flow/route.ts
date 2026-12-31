@@ -9,10 +9,16 @@ import { lookupBranchRefs } from "@/lib/github/branches-api";
 import { deployWorkflowExists } from "@/lib/github/deploy-workflow-cache";
 import { ACTIVE_ISSUE_PROGRESS_STATUSES, issueBranchName } from "@/lib/branch-flow";
 import { getProgressStatusDef } from "@/lib/issue-progress";
-import type { BranchFlowResponse, RepositoryBranchStatus } from "@/types/branch-flow";
+import { repositoryStreamResponse } from "@/lib/repository-stream";
+import type {
+  BranchFlowResponse,
+  BranchFlowStreamChunk,
+  BranchFlowStreamDone,
+  RepositoryBranchStatus,
+} from "@/types/branch-flow";
 
-export function GET() {
-  return withGithubApiFeature("branch_flow", () => handleGET());
+export function GET(request: Request) {
+  return withGithubApiFeature("branch_flow", () => handleGET(request));
 }
 
 /**
@@ -31,12 +37,27 @@ export function GET() {
  * ユーザーがブランチ画面で自動更新の間隔を選んでいればその周期（#1767。既定は自動更新しない。
  * 1巡の消費は上記のとおりリポジトリあたりGraphQL 1回で、間隔を短くするほど比例して増える）。
  */
-async function handleGET() {
+async function handleGET(request: Request) {
   const userId = await requireUserId();
   if (!userId) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
+  // `stream=1`は、取れたリポジトリから順に返す（#6700。公開画面の初回取得が使う）
+  if (new URL(request.url).searchParams.get("stream") === "1") {
+    return repositoryStreamResponse<BranchFlowStreamChunk, BranchFlowStreamDone>(async (send) => {
+      const { fetchedAt, failedRepositories } = await fetchBranchFlow(userId, send);
+      return { fetchedAt, failedRepositories };
+    });
+  }
+
+  return NextResponse.json(await fetchBranchFlow(userId));
+}
+
+async function fetchBranchFlow(
+  userId: string,
+  onRepository?: (chunk: BranchFlowStreamChunk) => void,
+): Promise<BranchFlowResponse> {
   // 母集団はPR一覧（`/api/pull-requests`）と揃える。片方にしか出ないリポジトリがあると、
   // 同じ画面の中でPRとブランチの母集団が食い違う。
   const hiddenRepositoryIds = (
@@ -59,7 +80,7 @@ async function handleGET() {
       fetchedAt: new Date().toISOString(),
       failedRepositories: [],
     };
-    return NextResponse.json(empty);
+    return empty;
   }
 
   // 存在を確認するブランチは、進行中のIssueから組み立てる。これが「ブランチは上がっているが
@@ -114,7 +135,7 @@ async function handleGET() {
   });
 
   const results = await Promise.all(
-    repositories.map(async (repository): Promise<RepositoryBranchStatus | null> => {
+    repositories.map(async (repository, index): Promise<RepositoryBranchStatus | null> => {
       const checkedBranches = branchesByRepositoryId.get(repository.id) ?? [];
       try {
         const token = await tokenFor(repository.installation.installationId);
@@ -128,7 +149,7 @@ async function handleGET() {
           }),
         ]);
 
-        return {
+        const status: RepositoryBranchStatus = {
           repositoryFullName: repository.fullName,
           checkedBranches,
           existingBranches: lookup.existingBranches,
@@ -140,10 +161,13 @@ async function handleGET() {
           releasedVersionByPr: releasedVersionByPrByRepository.get(repository.fullName),
           droppedByReleasePr: droppedByRepository.get(repository.fullName),
         };
+        onRepository?.({ index, repositoryFullName: repository.fullName, status });
+        return status;
       } catch (error) {
         // 1リポジトリの取得失敗で画面全体を落とさない。取れなかったことだけを返す。
         console.error(`[GET /api/branch-flow] ${repository.fullName}:`, error);
         failedRepositories.push(repository.fullName);
+        onRepository?.({ index, repositoryFullName: repository.fullName, status: null });
         return null;
       }
     }),
@@ -154,7 +178,7 @@ async function handleGET() {
     fetchedAt: new Date().toISOString(),
     failedRepositories: failedRepositories.sort((a, b) => a.localeCompare(b)),
   };
-  return NextResponse.json(response);
+  return response;
 }
 
 /** リポジトリごとに、いちばん新しくmainへ公開した版を返す */

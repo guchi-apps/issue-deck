@@ -46,7 +46,7 @@ export function selectBranchViewRepositories<T>(
     hasActivity: (repository: T) => boolean;
     isUnknown: (repository: T) => boolean;
     /** 動きの有無がまだ分からない読み込み中か（#5494）。真の間、`active`は動きがあっても並べない */
-    isLoading?: boolean;
+    isLoading?: (repository: T) => boolean;
     showAll: boolean;
   },
 ): BranchViewSelection<T> {
@@ -58,7 +58,7 @@ export function selectBranchViewRepositories<T>(
       options.showAll ||
       mode === "always" ||
       (mode === "active" &&
-        (options.isUnknown(repository) || (!options.isLoading && options.hasActivity(repository))));
+        (options.isUnknown(repository) || (!options.isLoading?.(repository) && options.hasActivity(repository))));
     (show ? visible : hidden).push(repository);
   }
   return { visible, hidden };

@@ -640,3 +640,19 @@ export type ReleaseChangeListResponse = {
 export type ReviewAnswerOutcome =
   | { outcome: "repair" | "session" | "acknowledged" }
   | { outcome: "recorded"; message: string };
+
+/** `GET /api/pull-requests?stream=1`の、リポジトリ1件ぶん（#6700） */
+export type PullRequestListStreamChunk = {
+  /** リポジトリを`fullName`順に並べたときの位置 */
+  index: number;
+  repositoryFullName: string;
+  pullRequests: PullRequestSummary[];
+  /** このリポジトリの取得に失敗した */
+  failed: boolean;
+};
+
+/** 同じ応答の最後の行。PRは繰り返さない */
+export type PullRequestListStreamDone = {
+  fetchedAt: string;
+  failedRepositories: string[];
+};

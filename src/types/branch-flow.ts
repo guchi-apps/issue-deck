@@ -610,3 +610,18 @@ export type BranchFlowRepository = {
   /** Xcodeで実機へ反映するリポジトリならその表示材料（#3468）。それ以外はnull */
   deviceBuild: BranchFlowDeviceBuild | null;
 };
+
+/** `GET /api/branch-flow?stream=1`の、リポジトリ1件ぶん（#6700） */
+export type BranchFlowStreamChunk = {
+  /** リポジトリを`fullName`順に並べたときの位置 */
+  index: number;
+  repositoryFullName: string;
+  /** 取得に失敗したリポジトリはnull */
+  status: RepositoryBranchStatus | null;
+};
+
+/** 同じ応答の最後の行 */
+export type BranchFlowStreamDone = {
+  fetchedAt: string;
+  failedRepositories: string[];
+};
