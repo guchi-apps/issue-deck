@@ -24,7 +24,7 @@
 | 0. 相談 | 構想メモから仕様案を読み込むか、何を作るかをAIと数往復して固める。仕様案（名前・種別・DB・認証・URL）が下にまとまる | [`lib/claude/new-app-consult.ts`](../src/lib/claude/new-app-consult.ts)・[`lib/new-app/idea-doc.ts`](../src/lib/new-app/idea-doc.ts) |
 | 1. 基本 | アプリ名・リポジトリ名・公開範囲・概要。リポジトリ名の空きをGitHubで確かめる | [`lib/new-app/spec.ts`](../src/lib/new-app/spec.ts) |
 | 2. 配置 | 種別・公開URL・本番ポート・DB名・認証・マルチエージェント運用の要否と、畳んだ「体裁と運用」（表示名・アイコン・PWA・更新履歴・撮影バイパス） | 同上 |
-| 3. 確認 | 作られるもの9件を「自動 / 代行できる / あなたが実行」の内訳付きで出す | [`lib/new-app/plan.ts`](../src/lib/new-app/plan.ts) |
+| 3. 確認 | 作られるもの8件（共通ログインのアプリは9件）を「自動 / 代行できる / あなたが実行」の内訳付きで出す | [`lib/new-app/plan.ts`](../src/lib/new-app/plan.ts) |
 
 **相談と設定を同じ画面に混ぜない。** 会話しながら横で仕様が埋まっていく形も検討したが、
 スマホでは会話と設定の両方を1画面に収めることになる。相談を先に終えて値を引き渡す形なら、
@@ -122,6 +122,7 @@ Worker。保存はDurable ObjectsのSQLiteか、なし）だけを扱う。
 | 作られるもの | 場所 | 自動化 |
 |---|---|---|
 | リポジトリ | `guchi-apps/<name>` | 自動（`develop`既定・ラベル一式を写す・**雛形一式をコミット**） |
+| StatusHubへの登録（共通ログインのアプリだけ） | StatusHub | 自動（オーナー専用で登録。下の「共通ログインとStatusHubへの自動登録」） |
 | 親Issue「◯◯の立ち上げ」 | `guchi-apps/issue-deck` | 自動 |
 | ポート帯を足すPull Request | `guchi-apps/issue-deck` | 自動（`scripts/local-repo-ports.conf`へ1行） |
 | プロジェクトを初期化する | 新しいリポジトリ | 自動（起票のみ。**実装は盤面から無人実行で回せる**） |
@@ -131,7 +132,7 @@ Worker。保存はDurable ObjectsのSQLiteか、なし）だけを扱う。
 | `[手作業] サブPC: シークレットを投入する` | `guchi-apps/issue-deck` | 代行実行できる |
 
 これに加えて、GitHub Appのインストール対象が`selected`のときだけ
-`[手作業] ブラウザ: GitHub Appのインストール対象へ追加する`が9件目として作られる（#2248・#2246）。
+`[手作業] ブラウザ: GitHub Appのインストール対象へ追加する`が、さらに1件（共通ログインでなければ9件目、共通ログインなら10件目）として作られる（#2248・#2246）。
 
 **`guchi-apps/vps`のIssueだけは、同じ対象のopenなIssueが既にあれば作らない**（#2250。
 後述「同じ対象のIssueが`guchi-apps/vps`に開いていれば、起票しない」）。そのときは既存Issueへ

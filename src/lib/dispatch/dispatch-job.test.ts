@@ -626,6 +626,11 @@ describe("isLaunchAwaitingSessionReport", () => {
     expect(isLaunchAwaitingSessionReport({ job, sessions: [], now: NOW })).toBe(true);
   });
 
+  it("手作業セッションの起動でも待っているとみなす（#6659）", () => {
+    const manual = { ...job, kind: "MANUAL_STEP_SESSION" as const };
+    expect(isLaunchAwaitingSessionReport({ job: manual, sessions: [], now: NOW })).toBe(true);
+  });
+
   // 計画レビューの指摘。同じtmux名で過去に終わった`EXITED`の行は、今回も`EXITED`で報告されても
   // `firstSeenAt`が更新されない。`lastReportedAt`で見るので、状態を問わず報告が届けば解除する
   it("起動後に報告が届けば（既存の行・すぐ終わったセッションでも）待たない", () => {

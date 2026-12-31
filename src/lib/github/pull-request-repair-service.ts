@@ -4,6 +4,7 @@ import { GithubApiError } from "@/lib/github/github-api-error";
 import { startPullRequestAutoRepairLoop } from "@/lib/github/pull-request-auto-repair-start";
 import {
   canRepairFromDeck,
+  REPAIR_TARGET_LABEL,
   repairKindsFor,
   type RepairKind,
 } from "@/lib/github/pull-request-repair";
@@ -72,6 +73,7 @@ async function evaluate(
   owner: string,
   repo: string,
   number: number,
+  only?: RepairKind,
 ): Promise<Evaluation> {
   const token = await getInstallationToken(repository.installation.installationId);
   const pullRequest = await fetchPullRequest(owner, repo, number, token);
@@ -98,6 +100,10 @@ async function evaluate(
       mergeable: currentState.mergeable,
       ciState: currentState.ciState,
     });
+  // 別の種類の実行は`only`で依頼した修復ではないので、下の`repair_in_progress`にしない
+  if (activeRepairStillRelevant && only && activeRepair.kind !== only) {
+    return { failure: otherKindFailure(activeRepair.kind) };
+  }
   if (activeRepairStillRelevant) {
     return {
       failure: {
@@ -133,7 +139,17 @@ async function evaluate(
       } satisfies PullRequestRepairFailure,
     };
   }
+  if (only && kinds[0] !== only) return { failure: otherKindFailure(kinds[0]) };
   return { token, pullRequest, kinds };
+}
+
+function otherKindFailure(kind: RepairKind): PullRequestRepairFailure {
+  return {
+    ok: false,
+    status: 409,
+    error: "not_repairable",
+    message: `先に${REPAIR_TARGET_LABEL[kind]}の対応が必要なため、自動修正は起動しませんでした。`,
+  };
 }
 
 function toFailure(error: unknown): PullRequestRepairFailure {
@@ -161,9 +177,11 @@ export async function startPullRequestRepair(
   owner: string,
   repo: string,
   number: number,
+  /** 指定すると、その種類が今回の起動対象になるときだけ起動する。別の修復が先になるなら何もしない */
+  options: { only?: RepairKind } = {},
 ): Promise<PullRequestRepairStarted | PullRequestRepairFailure> {
   try {
-    const result = await evaluate(repository, owner, repo, number);
+    const result = await evaluate(repository, owner, repo, number, options.only);
     if (result.failure) return result.failure;
     const { token, pullRequest, kinds } = result;
     // 同じIssueブランチの修復workflowは同一concurrency groupを共有する。GitHub Actionsは

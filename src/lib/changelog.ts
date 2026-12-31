@@ -42,6 +42,15 @@ export type ChangelogEntry = {
  */
 export const APP_CHANGELOG: ChangelogEntry[] = [
   {
+    version: "8.169.1",
+    date: "2026-12-31",
+    changes: [
+      "起動中・実行中のIssueが一覧で「未着手」と表示されてしまう問題を修正しました。",
+      "手作業パネルの表示を改善しました。",
+      "PRの修復処理や内部の設定まわりの不具合を修正しました。",
+    ],
+  },
+  {
     version: "8.169.0",
     date: "2026-12-31",
     changes: [

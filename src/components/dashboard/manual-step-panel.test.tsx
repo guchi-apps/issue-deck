@@ -108,6 +108,20 @@ describe("ManualStepPanel", () => {
       expect(screen.queryByText(/あなたの作業/)).toBeNull();
     });
 
+    it("実行状況の読み込み前は「未調査」と言い切らない（#6659）", () => {
+      render(
+        <ManualStepPanel
+          isSubmitting={false}
+          sessionIssue={ISSUE as never}
+          comments={[]}
+          dispatch={{ isLoaded: false, jobs: [], sessions: [], hosts: [], concurrency: null } as never}
+        />,
+      );
+
+      expect(screen.getByText("実行状況を確認しています…")).toBeTruthy();
+      expect(screen.queryByText("未調査")).toBeNull();
+    });
+
     it("調査報告の4分類と1ライナーを出し、コピーできる", () => {
       const body = [
         MANUAL_STEP_INVESTIGATION_MARKER,

@@ -4,11 +4,14 @@ import {
   isAttentionCoveredByCheckUserBadge,
   resolveIssueAttention,
   resolveIssueDetailAttention,
+  resolveIssueDetailAttentionFromState,
+  resolveIssueLaunchProgress,
   resolveSessionAttentionFlags,
   type IssueAttention,
   type IssueAttentionInput,
   type IssueAttentionKind,
 } from "@/lib/issue-attention-state";
+import type { DispatchJobView } from "@/lib/dispatch/dispatch-job";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 
 const base: IssueAttentionInput = {
@@ -172,5 +175,63 @@ describe("isAttentionCoveredByCheckUserBadge（#6021）", () => {
     expect(covered("permission", "input", true)).toBe(false);
     expect(covered("stalled", "blocked", true)).toBe(false);
     expect(covered("error", "blocked", true)).toBe(false);
+  });
+});
+
+describe("起動中・実行中を「未着手」と言わない（#6659）", () => {
+  const issue = { state: "open", projectStatus: null, repositoryFullName: "o/r", number: 1 };
+  const now = new Date();
+  const job = (status: string) =>
+    ({
+      id: "j",
+      kind: "MANUAL_STEP_SESSION",
+      status,
+      repositoryFullName: "o/r",
+      issueNumber: 1,
+      targetHost: "h",
+      queuePriority: 0,
+      createdAt: now.toISOString(),
+      finishedAt: status === "SUCCEEDED" ? now.toISOString() : null,
+    }) as unknown as DispatchJobView;
+  const launch = (status: string) =>
+    resolveIssueLaunchProgress({
+      jobs: [job(status)],
+      sessions: [],
+      concurrency: null,
+      repositoryFullName: "o/r",
+      issueNumber: 1,
+      now,
+    });
+  const detail = (params: { jobs?: DispatchJobView[]; stateLoaded?: boolean }) =>
+    resolveIssueDetailAttentionFromState({
+      issue,
+      session: null,
+      dependencyWaits: [],
+      planDecisionPending: false,
+      questionAnswerPending: false,
+      mergeApprovalPending: false,
+      planReviewCreating: false,
+      stateLoaded: params.stateLoaded ?? true,
+      reserved: false,
+      dispatch: { jobs: params.jobs ?? [], sessions: [], concurrency: null },
+    });
+
+  it("手作業セッションの順番待ち・起動中・報告待ちを拾う", () => {
+    expect(launch("QUEUED")).toEqual({ phase: "pending", label: "順番待ち" });
+    expect(launch("RUNNING")).toEqual({ phase: "pending", label: "起動中" });
+    expect(launch("SUCCEEDED")).toEqual({ phase: "awaiting-report", label: "起動中" });
+    expect(launch("FAILED")).toBeNull();
+  });
+
+  it("詳細は起動の進み具合を出し、読み込み前は何も言わない", () => {
+    expect(detail({ jobs: [job("SUCCEEDED")] })?.label).toBe("起動中");
+    expect(detail({})?.kind).toBe("not-started");
+    expect(detail({ stateLoaded: false })).toBeNull();
+  });
+
+  it("生きているセッションはrunning、異常終了はfailed", () => {
+    const session = (state: string) => ({ state }) as unknown as DispatchSessionView;
+    expect(resolveSessionAttentionFlags(session("FAILED"))).toMatchObject({ running: false, failed: true });
+    expect(resolveSessionAttentionFlags(null)).toMatchObject({ running: false, failed: false });
   });
 });

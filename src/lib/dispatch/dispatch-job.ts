@@ -2105,7 +2105,10 @@ export function isLaunchAwaitingSessionReport(params: {
   now: Date;
 }): boolean {
   const { job } = params;
-  if (!job || job.kind !== "LAUNCH" || job.status !== "SUCCEEDED" || !job.finishedAt) return false;
+  // 手作業セッション（`MANUAL_STEP_SESSION`）も同じ隙間を持つ（#6659）。報告される種別だけを見る
+  if (!job || !isSessionReportedJobKind(job.kind) || job.status !== "SUCCEEDED" || !job.finishedAt) {
+    return false;
+  }
   const finishedAt = Date.parse(job.finishedAt);
   if (Number.isNaN(finishedAt)) return false;
   if (params.now.getTime() - finishedAt >= LAUNCH_SESSION_REPORT_GRACE_MS) return false;
@@ -2437,6 +2440,22 @@ export function findDispatchJobForIssue(
   // 「起動を塞ぐか」（`hasActiveJob`）に使うため、制御ジョブが混ざると停止を押した瞬間に
   // 起動が押せなくなる。制御ジョブは`findSessionControlJobForIssue`が返す
   return findJobForIssue(jobs, repositoryFullName, issueNumber, (job) => job.kind === "LAUNCH");
+}
+
+/**
+ * あるIssueの、セッションが報告される起動ジョブ（`LAUNCH`・`MANUAL_STEP_SESSION`）を1件選ぶ（#6659）。
+ *
+ * 代表状態（「順番待ち」「起動中」）の表示専用。**起動ボタンの判定には使わない**——そちらは
+ * `findDispatchJobForIssue`（`LAUNCH`のみ）のまま。
+ */
+export function findSessionReportedJobForIssue(
+  jobs: readonly DispatchJobView[],
+  repositoryFullName: string,
+  issueNumber: number,
+): DispatchJobView | null {
+  return findJobForIssue(jobs, repositoryFullName, issueNumber, (job) =>
+    isSessionReportedJobKind(job.kind),
+  );
 }
 
 /**
