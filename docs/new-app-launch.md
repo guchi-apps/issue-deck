@@ -161,7 +161,7 @@ Worker。保存はDurable ObjectsのSQLiteか、なし）だけを扱う。
 | 登録 | リポジトリを作った直後に`POST /api/access/v1/registrations`を呼ぶ。戻り先は`https://<サブドメイン>.gucchii.com/auth/sso/callback`、権限は`member`、付与は作らないので使えるのはオーナーだけ |
 | 資格情報 | `ACCESS_REGISTRATION_TOKEN`（正は`op://apps/status-hub/access-registration-token`）。アプリ別トークンはStatusHubが共有トークン`<アプリID>_ACCESS_APP_TOKEN`へ書く |
 | 雛形 | [`templates/shared-login/`](../templates/shared-login)を`main`から配る（接続・判定・`src/proxy.ts`・ログイン画面） |
-| アプリの値 | `SHARED_TOKEN_API_SECRET`（サブPCの手作業Issueで同期）・`ISSUE_DECK_URL`（organizationの`APP_BASE_URL`） |
+| アプリの値 | `SHARED_TOKEN_API_SECRET`（そのアプリ専用の利用元の鍵。手作業Issueの手順で発行し、`apps/<アプリ名>`へ登録して同期。#6620）・`ISSUE_DECK_URL`（organizationの`APP_BASE_URL`） |
 | 手作業から外したもの | 許可メールの写し、Google・SupabaseのRedirect URL追加（このアプリはGoogleへ直接行かない） |
 
 - **登録に失敗しても立ち上げは止めない。** トークンが無い間は誰も入れない。サブPCの手作業Issueに

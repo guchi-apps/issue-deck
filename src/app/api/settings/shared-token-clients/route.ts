@@ -20,25 +20,43 @@ export async function GET() {
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const since = new Date(Date.now() - LEGACY_WINDOW_DAYS * 24 * 60 * 60 * 1000);
-  const [clients, legacy] = await Promise.all([
+  const [clients, legacy, keyed] = await Promise.all([
     db.sharedTokenClient.findMany({ orderBy: { consumer: "asc" } }),
     db.sharedTokenUsage.groupBy({
       by: ["consumer"],
       where: { viaClientKey: false, usedAt: { gte: since }, consumer: { not: SHARED_TOKEN_SELF_CONSUMER } },
       _max: { usedAt: true },
     }),
+    db.sharedTokenUsage.groupBy({ by: ["consumer"], where: { viaClientKey: true }, _min: { usedAt: true } }),
   ]);
+
+  // 鍵の`lastUsedAt`は名前の許可を調べる前に更新されるので使わず、成功した利用記録で判定する（#6620）。
+  // 鍵での最初の成功より後に共通の鍵の記録があれば、まだ残っている経路がある
+  const keyedConsumers = new Set(clients.map((client) => client.consumer));
+  const firstKeyedAt = new Map(
+    keyed.flatMap((group) => (group._min.usedAt ? [[group.consumer.toLowerCase(), group._min.usedAt] as const] : [])),
+  );
+  const legacyUsages = legacy
+    .flatMap((group) => (group._max.usedAt ? [{ consumer: group.consumer, usedAt: group._max.usedAt }] : []))
+    .sort((a, b) => a.consumer.localeCompare(b.consumer))
+    .map(({ consumer, usedAt }) => {
+      const name = consumer.toLowerCase();
+      const first = keyedConsumers.has(name) ? firstKeyedAt.get(name) : undefined;
+      return { consumer, lastUsedAt: usedAt.toISOString(), switched: first !== undefined && usedAt < first };
+    });
+  const pick = (switched: boolean) =>
+    legacyUsages.filter((u) => u.switched === switched).map(({ consumer, lastUsedAt }) => ({ consumer, lastUsedAt }));
+
   return NextResponse.json({
     clients: clients.map((client) => ({
       id: client.id,
       consumer: client.consumer,
-      readableNames: readClientNames(client.readableNames),
-      writableNames: readClientNames(client.writableNames),
+      readableNames: readClientNames(client.readableNames, "read"),
+      writableNames: readClientNames(client.writableNames, "write"),
       lastUsedAt: client.lastUsedAt?.toISOString() ?? null,
     })),
-    legacyConsumers: legacy
-      .flatMap((group) => (group._max.usedAt ? [{ consumer: group.consumer, lastUsedAt: group._max.usedAt.toISOString() }] : []))
-      .sort((a, b) => a.consumer.localeCompare(b.consumer)),
+    legacyConsumers: pick(false),
+    switchedConsumers: pick(true),
   });
 }
 
@@ -49,8 +67,8 @@ export async function POST(request: NextRequest) {
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const consumer = parseClientConsumer(body?.consumer);
-  const readableNames = parseClientNames(body?.readableNames ?? []);
-  const writableNames = parseClientNames(body?.writableNames ?? []);
+  const readableNames = parseClientNames(body?.readableNames ?? [], "read");
+  const writableNames = parseClientNames(body?.writableNames ?? [], "write");
   if (!consumer || !readableNames || !writableNames) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }

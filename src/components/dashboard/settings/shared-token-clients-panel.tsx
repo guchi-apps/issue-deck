@@ -16,7 +16,8 @@ type Client = {
   writableNames: string[];
   lastUsedAt: string | null;
 };
-type ClientsData = { clients: Client[]; legacyConsumers: { consumer: string; lastUsedAt: string }[] };
+type ConsumerUsage = { consumer: string; lastUsedAt: string };
+type ClientsData = { clients: Client[]; legacyConsumers: ConsumerUsage[]; switchedConsumers: ConsumerUsage[] };
 type Draft = { id: string | null; consumer: string; readable: string; writable: string };
 
 const ENDPOINT = "/api/settings/shared-token-clients";
@@ -170,6 +171,16 @@ export function SharedTokenClientsPanel({ tokens }: { tokens: SharedToken[] }) {
               </div>
             </div>
           )}
+          {data && data.switchedConsumers.length > 0 && (
+            <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+              <span>切り替え済み（鍵で呼んだあと、共通の鍵の利用がない）</span>
+              {data.switchedConsumers.map(({ consumer, lastUsedAt }) => (
+                <span key={consumer}>
+                  {consumer}: 共通の鍵の最終利用 {formatDateTimeFull(lastUsedAt)}
+                </span>
+              ))}
+            </div>
+          )}
           {draft ? (
             <div className="flex flex-col gap-1.5 rounded-md bg-muted/40 px-3 py-2">
               <Label htmlFor="shared-token-client-consumer" className="text-xs">利用元の名前</Label>
@@ -178,6 +189,7 @@ export function SharedTokenClientsPanel({ tokens }: { tokens: SharedToken[] }) {
               <Input id="shared-token-client-readable" value={draft.readable} onChange={(e) => setDraft({ ...draft, readable: e.target.value })} />
               <Label htmlFor="shared-token-client-writable" className="text-xs">書き込めるトークン名（要るときだけ）</Label>
               <Input id="shared-token-client-writable" value={draft.writable} onChange={(e) => setDraft({ ...draft, writable: e.target.value })} />
+              <p className="text-xs text-muted-foreground">書き込みは *_ACCESS_APP_TOKEN も指定できます（アプリ別トークン全部）。</p>
               <div className="flex gap-2">
                 <Button type="button" size="sm" disabled={busy || !draft.consumer.trim()} onClick={() => void handleSave()}>
                   {draft.id ? "保存" : "鍵を発行"}

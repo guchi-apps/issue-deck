@@ -346,3 +346,35 @@ describe("利用元ごとの鍵（#6617）", () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe("書き込みの *_ACCESS_APP_TOKEN（#6620）", () => {
+  const key = "stk_pattern";
+  const put = (name: string) =>
+    PUT(
+      request("/api/shared-tokens", {
+        method: "PUT",
+        headers: { authorization: `Bearer ${key}` },
+        body: JSON.stringify({ name, value: "v" }),
+      }),
+    );
+
+  beforeEach(() => {
+    findClient.mockImplementation(async ({ where }: { where: { keyHash: string } }) =>
+      where.keyHash === hashSharedTokenClientKey(key)
+        ? { id: "c1", consumer: "ops-dashboard", readableNames: [], writableNames: ["*_ACCESS_APP_TOKEN"] }
+        : null,
+    );
+    findUnique.mockResolvedValue({ id: "t1", name: "x" });
+    update.mockResolvedValue({ id: "t1", name: "x" });
+  });
+
+  it("接尾辞が合う名前だけ書け、読み取りは許さない", async () => {
+    expect((await put("SAMPLE_ACCESS_APP_TOKEN")).status).toBe(200);
+    expect((await put("SAMPLE_API_KEY")).status).toBe(403);
+    expect((await put("_ACCESS_APP_TOKEN")).status).toBe(403);
+    const read = await GET(
+      request("/api/shared-tokens?name=SAMPLE_ACCESS_APP_TOKEN", { headers: { authorization: `Bearer ${key}` } }),
+    );
+    expect(read.status).toBe(403);
+  });
+});

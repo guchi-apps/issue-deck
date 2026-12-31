@@ -294,7 +294,8 @@ function secretsManifest(spec: NewAppSpec): string {
   if (usesSharedLogin(spec)) {
     rows.push(
       "# 利用を許可する人はStatusHubのアクセス設定が正。アプリ別トークンは共有トークンから実行時に読む。",
-      "SHARED_TOKEN_API_SECRET\trepo\tsecret\tSHARED_TOKEN_API_SECRET\top://apps/issue-deck/shared-token-api-secret",
+      "# 値はこのアプリ専用の利用元の鍵（IssueDeckの設定で発行する。共通の鍵は配らない）",
+      `SHARED_TOKEN_API_SECRET\trepo\tsecret\tSHARED_TOKEN_API_SECRET\t${item}/shared-token-api-secret`,
       "ISSUE_DECK_URL\tinherit\tvar\tAPP_BASE_URL\t-",
     );
   } else if (spec.auth === "supabase-google") {
