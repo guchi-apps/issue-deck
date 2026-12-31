@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useDispatchState } from "@/hooks/use-dispatch-state";
+import { resetDispatchStateCache, useDispatchState } from "@/hooks/use-dispatch-state";
 
 /**
  * #1773。実行キューの更新インジケーターの材料（最後に取得できた時刻・取得中か・いまの間隔）。
@@ -17,6 +17,7 @@ function respond(body: unknown = EMPTY_STATE) {
 }
 
 beforeEach(() => {
+  resetDispatchStateCache();
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
 
@@ -183,5 +184,25 @@ describe("積んだ結果を同じ画面の他のインスタンスへ配る（#
 
     // 取り直すのは積んだ本人だけ（閉じているダイアログのために取得を増やさない）
     await waitFor(() => expect(loadCount()).toBe(2));
+  });
+});
+
+describe("useDispatchState の状態の使い回し（#6669）", () => {
+  it("後から現れたインスタンスは、応答を待たずに取得済みの状態を出す", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => respond({ ...EMPTY_STATE, concurrency: 3 })),
+    );
+    const first = renderHook(() => useDispatchState(true));
+    await waitFor(() => expect(first.result.current.concurrency).toBe(3));
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const second = renderHook(() => useDispatchState(true));
+
+    expect(second.result.current.isLoaded).toBe(true);
+    expect(second.result.current.concurrency).toBe(3);
   });
 });

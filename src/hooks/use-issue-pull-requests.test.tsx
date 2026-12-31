@@ -53,7 +53,7 @@ function deferredFetch() {
     await gate;
     return { ok: true, json: async () => ({ pullRequests: [pullRequest(2360)] }) };
   });
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   return { release: () => release?.() };
 }
 
@@ -67,6 +67,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/**
+ * GitHubから取り直す呼び出しだけを`fetchMock`へ数えさせる。保存した状態の読み出し（`cached=1`。
+ * #6669）は、既定では「保存なし」を返して数えない
+ */
+function stubFetch(fetchMock: () => Promise<unknown>, saved: IssuePullRequest[] | null = null) {
+  vi.stubGlobal("fetch", (url: string) =>
+    url.includes("cached=1")
+      ? Promise.resolve({ ok: true, json: async () => ({ pullRequests: saved }) })
+      : fetchMock(),
+  );
+}
+
 /** 呼ばれた順に応答を返す。最後の応答は以降ずっと返し続ける */
 function sequencedFetch(responses: IssuePullRequest[][]) {
   const queue = [...responses];
@@ -75,7 +87,7 @@ function sequencedFetch(responses: IssuePullRequest[][]) {
     if (queue.length > 0) last = queue.shift() as IssuePullRequest[];
     return { ok: true, json: async () => ({ pullRequests: last }) };
   });
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   return fetchMock;
 }
 
@@ -242,5 +254,47 @@ describe("useIssuePullRequests", () => {
       await vi.advanceTimersByTimeAsync(ISSUE_PULL_REQUEST_CONFLICT_POLL_INTERVAL_MS * 3);
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useIssuePullRequests の保存した状態（#6669）", () => {
+  it("番号の解決中は保存した状態を出し、確認中にする", async () => {
+    stubFetch(async () => ({ ok: true, json: async () => ({ pullRequests: [] }) }), [
+      pullRequest(2360),
+    ]);
+    const { result } = renderHook(() =>
+      useIssuePullRequests("guchi-apps/issue-deck", 2352, [], false, true),
+    );
+
+    await waitFor(() => expect(result.current.pullRequests).toHaveLength(1));
+    expect(result.current.links.map((l) => l.number)).toEqual([2360]);
+    expect(result.current.isLoadingDetails).toBe(true);
+  });
+
+  it("取り直した状態で置き換える", async () => {
+    const { release } = (() => {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      stubFetch(
+        async () => {
+          await gate;
+          return {
+            ok: true,
+            json: async () => ({ pullRequests: [{ ...pullRequest(2360), title: "新しいタイトル" }] }),
+          };
+        },
+        [pullRequest(2360)],
+      );
+      return { release };
+    })();
+    const { result } = renderHook(() =>
+      useIssuePullRequests("guchi-apps/issue-deck", 2352, [link(2360)], false),
+    );
+
+    await waitFor(() => expect(result.current.pullRequests[0]?.title).toBe("対応PRのタイトル"));
+    await act(async () => release());
+    await waitFor(() => expect(result.current.pullRequests[0]?.title).toBe("新しいタイトル"));
   });
 });

@@ -3930,6 +3930,21 @@ export function POST(request: NextRequest) {
 - 独自テーブルを持つのは、既読状態・クイックフィルタ・リポジトリの非表示など
   **GitHub側に存在しない情報だけ**。GitHubにある情報を二重に持たない。
 
+## Issue詳細は「前回の値」を先に出して、裏で取り直す（#6669）
+
+GitHubが正のまま、詳細を開いた直後の待ちを次の3つで省いている。
+
+- **dispatchの状態**: `use-dispatch-state.ts`が最後に取得できた状態をモジュールに持ち、後から
+  現れるインスタンス（詳細画面）の初期値にする（60秒より古いものは使わない）。テストは
+  `resetDispatchStateCache()`で持ち越しを切る
+- **コメント・対応PR**: `IssueDetailCache`（`src/lib/issue-detail-cache.ts`）が写し。通常の取得の
+  たびに書き、コメントはWebhookの`issue_comment`でも更新する。画面は`cached=1`で写しを先に読む
+- **写しを出しているあいだは確定扱いにしない**: 対応PRは取り直しが終わるまでマージの導線を
+  押せない。コメントは取り直しに失敗したら古いことを表示する
+
+詳細画面の取得フックを足すときは、切り替え前のIssueの結果が残らないよう、結果にどのIssueの
+ものかを持たせる。
+
 ## 時刻を見る判定は`now`を引数で受け取る（描画中に`Date.now()`を呼ばない）（#2398）
 
 ESLintの`react-hooks/purity`が**描画中の`Date.now()`をエラーにする**（`Cannot call impure
