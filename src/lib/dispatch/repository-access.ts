@@ -42,6 +42,24 @@ export async function canAccessCommandApproval(userId: string, id: string): Prom
   return row ? canAccessRepository(userId, row.repositoryFullName) : false;
 }
 
+/** 依存待ちの行のリポジトリへ連携があるか。**行が無いときは`false`**（同上） */
+export async function canAccessDependencyWait(userId: string, id: string): Promise<boolean> {
+  const row = await db.sessionDependencyWait.findUnique({
+    where: { id },
+    select: { repositoryFullName: true },
+  });
+  return row ? canAccessRepository(userId, row.repositoryFullName) : false;
+}
+
+/** 起動・操作ジョブの行のリポジトリへ連携があるか。**行が無いときは`false`**（同上） */
+export async function canAccessDispatchJob(userId: string, id: string): Promise<boolean> {
+  const row = await db.dispatchJob.findUnique({
+    where: { id },
+    select: { repositoryFullName: true },
+  });
+  return row ? canAccessRepository(userId, row.repositoryFullName) : false;
+}
+
 /** ホスト＋tmuxセッション名で引いたセッションのリポジトリへ連携があるか。**行が無いときは`false`**（同上） */
 export async function canAccessDispatchSession(
   userId: string,
