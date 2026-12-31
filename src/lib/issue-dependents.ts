@@ -54,6 +54,8 @@ export function computeIssueDependents(issue: Issue, issues: Issue[]): IssueDepe
     const declares = collectPrerequisiteReferences(candidate, issues).some(
       (reference) =>
         reference.explicit &&
+        // 公開済みの親を書いた子は、もう待っていない（#6702）
+        !reference.parentPublished &&
         reference.repositoryFullName === issue.repositoryFullName &&
         reference.number === issue.number,
     );

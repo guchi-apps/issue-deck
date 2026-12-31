@@ -48,8 +48,8 @@ import { GithubApiError } from "@/lib/github/github-api-error";
 import type { ConflictCheckUserTimelineEvent } from "@/lib/github/conflict-check-user-clear";
 import { createComment, fetchIssueState, fetchIssueTimeline } from "@/lib/github/issues-api";
 import { rerunAutoMergeForIssue } from "@/lib/github/pull-request-auto-merge-rerun-for-issue";
+import { fetchPullRequestInProduction } from "@/lib/github/pull-request-in-production";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
-import { GITHUB_API, githubFetch } from "@/lib/github/request";
 import { reportProgressStatus } from "@/lib/github/report-progress";
 import { parseRepositoryFullName } from "@/lib/local-session";
 
@@ -132,24 +132,6 @@ export async function listDependencyWaitViews(now: Date = new Date()): Promise<D
   return rows.map(toDependencyWaitView);
 }
 
-/** マージ済みPRのマージコミットがmainの祖先か。取得できなければ`null`（401だけは投げる） */
-async function fetchInProduction(
-  parsed: { owner: string; repo: string },
-  pr: { merged?: boolean; merge_commit_sha?: string | null },
-  token: string,
-): Promise<boolean | null> {
-  if (pr.merged !== true) return null;
-  const sha = pr.merge_commit_sha ?? null;
-  if (!sha) return null;
-  const res = await githubFetch(`${GITHUB_API}/repos/${parsed.owner}/${parsed.repo}/compare/${sha}...main`, token);
-  if (res.ok) {
-    const compare: { status?: string } = await res.json().catch(() => ({}));
-    return compare.status === "ahead" || compare.status === "identical";
-  }
-  if (res.status === 401) throw new GithubApiError(401, "GitHub API request failed: 401");
-  return null;
-}
-
 /**
  * 開発の統合ブランチ（#4570）。`develop`があればそれ、無ければリポジトリのデフォルトブランチ。
  * **mainへのマージをdevelopへのマージと取り違えないため**、評価側がPRのbaseと突き合わせる。
@@ -200,7 +182,7 @@ export async function observeDependency(ref: DependencyRef): Promise<DependencyO
           number,
           merged: pr.merged === true,
           baseRef: pr.base?.ref ?? null,
-          inProduction: await fetchInProduction(parsed, pr as never, token),
+          inProduction: await fetchPullRequestInProduction(parsed, pr, token),
         });
       }
       return { ...base, implementationPrs: prs };
@@ -212,7 +194,7 @@ export async function observeDependency(ref: DependencyRef): Promise<DependencyO
 
   const pr = await fetchPullRequest(parsed.owner, parsed.repo, ref.number, token);
   const merged = pr.merged === true;
-  const inProduction = await fetchInProduction(parsed, pr as never, token);
+  const inProduction = await fetchPullRequestInProduction(parsed, pr, token);
   return {
     state: pr.state === "closed" ? "closed" : "open",
     merged,

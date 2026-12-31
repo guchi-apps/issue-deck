@@ -13,6 +13,7 @@ import {
   repairRunKey,
   visibleRepairRun,
 } from "@/lib/github/pull-request-repair-run";
+import { fetchPullRequestInProduction } from "@/lib/github/pull-request-in-production";
 import { parsePullRequestReviewVerdict } from "@/lib/github/pull-request-review-verdict";
 import { parsePullRequestRole } from "@/lib/github/pull-request-role";
 import {
@@ -60,6 +61,7 @@ function toIssuePullRequest(
   pullRequest: GithubApiPullRequestDetail,
   checkState: PullRequestCiState | null,
   repairRun: IssuePullRequest["repairRun"],
+  inProduction: boolean | null,
 ): IssuePullRequest {
   return {
     number: pullRequest.number,
@@ -69,6 +71,7 @@ function toIssuePullRequest(
     draft: pullRequest.draft,
     merged: pullRequest.merged,
     baseRef: pullRequest.base.ref,
+    inProduction,
     ciStatus: checkState ? toPullRequestCiStatus(checkState.ciState) : null,
     mergeJudgement: checkState?.mergeJudgement ?? MERGE_JUDGEMENT_UNKNOWN,
     mergeable: checkState?.mergeable ?? null,
@@ -171,6 +174,16 @@ async function handleGET(request: NextRequest) {
       })),
     );
 
+    // 前提条件の判定だけが、developへマージ済みのPRがmainに入ったかも調べる（#6702。1件1リクエスト）
+    const withProduction = searchParams.get("production") === "1";
+    const inProduction = new Map<number, boolean | null>(
+      await Promise.all(
+        (withProduction ? pullRequests.filter((pr) => pr.merged && pr.base.ref === "develop") : []).map(
+          async (pr) => [pr.number, await fetchPullRequestInProduction({ owner, repo }, pr, token)] as const,
+        ),
+      ),
+    );
+
     const response: IssuePullRequestListResponse = {
       pullRequests: pullRequests.map((pullRequest) =>
         toIssuePullRequest(
@@ -180,6 +193,7 @@ async function handleGET(request: NextRequest) {
               UNKNOWN_PULL_REQUEST_CI_STATE)
             : null,
           repairRuns.get(repairRunKey(repository.fullName, pullRequest.number)) ?? null,
+          inProduction.get(pullRequest.number) ?? null,
         ),
       ),
     };

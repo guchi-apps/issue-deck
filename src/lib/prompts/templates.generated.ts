@@ -151,6 +151,10 @@ scripts/report-dependency-wait.sh <owner/repo> <このIssue番号> <依存先own
 - **ファイルを読む・探すときは\`Read\`・\`Grep\`・\`Glob\`を使う。** \`Bash\`の\`sed -n\`・\`cat\`・\`grep -rn\`・\`find\`で代用しない（auto modeの案内よりこちらを優先する）。\`Bash\`は\`git\`・\`gh\`・テスト・Lintなど、それらで表せない処理に使う。セッションのコストは往復の回数でほぼ決まるため
 - **依存の無い調査は1応答に複数のツール呼び出しを並べて発行する。** 前の結果で次に読む場所が決まるときだけ順に呼ぶ
 - **往復が積み上がっても見通しが立たないのは、Issueが大きすぎるサイン。** 区切りの良い範囲でPRにし、残りは新しいIssue（\`gh issue create --repo {{REPOSITORY}}\`。本文に「起点: #{{ISSUE_NUMBER}}」・\`70.needs-decision\`ラベルがそのリポジトリにあれば付与・目安3件まで）として起票してPR本文と完了報告からリンクする。起票したIssueはこのセッションで実装しない。区切れるところが無ければ、状況をIssueコメントに残したうえで\`AskUserQuestion\`で続け方を確認する
+- **残りを子Issueへ分けるときは、親子で待ち合わない形にする**（#6702）
+  - 起票した子はGitHubネイティブのサブIssueとして#{{ISSUE_NUMBER}}へ紐付ける（\`gh api repos/{{REPOSITORY}}/issues/<子の番号> --jq .id\`で子のIDを取り、\`gh api repos/{{REPOSITORY}}/issues/<親の番号>/sub_issues --method POST -F sub_issue_id=<ID>\`）
+  - 子の\`## 前提条件\`には親Issue（#{{ISSUE_NUMBER}}）ではなく**実装PRの番号**を書く（PRを作る前に起票したなら、作った後で本文へ足す）。親のcloseは子の完了を待つことがある
+  - 子へ分けた作業は**親（#{{ISSUE_NUMBER}}）の完了条件から外す**（親の本文を編集する）。残すと親が子の完了を待ち、子は親を待って両方が進まない
 - **人の判断を待つときは、選択肢を本文の文章で並べて応答を終えない**（#3444）。文章で問いかけて終えると、フックに届くのは\`Stop\`だけで\`00.check-user\`が付かず、Push通知が鳴らないまま誰にも気付かれずに止まる。選択肢で答えられる問いは\`AskUserQuestion\`で行う（フックが\`00.check-user\`と\`01.check-input\`を自動で付ける）。それで済まない相談は、Issueコメント（末尾に\`<!-- issue-deck-agent:implementer -->\`）に書いたうえで\`00.check-user\`と\`01.check-blocked\`を付ける（どちらのラベルも**そのリポジトリに定義が無ければ付けなくてよい**）
 - **確認待ちにするときは「確認の背景」を3行で書く**（#6677。IssueDeckの確認待ちの画面の先頭に出ます）。形は次のとおりで、見出しと項目名は変えない
   \`\`\`

@@ -285,6 +285,11 @@ export type IssuePullRequest = {
   /** マージ先ブランチ（#4223）。マージ済みPRがdevelopまでなのかmainまで届いたのかの判定に使う */
   baseRef: string;
   /**
+   * マージコミットが本番（`main`）に入っているか（#6702）。前提条件の判定が`develop`向けの
+   * マージ済みPRを引くときだけ調べる。調べていない・確かめられない場合はnullか無し
+   */
+  inProduction?: boolean | null;
+  /**
    * headコミットのCI状態。openかつdraftでないPRでのみ取得し、それ以外はnull
    * （closedやdraftでCIを見ても判断に使わないため、1リクエストを使わない）
    */

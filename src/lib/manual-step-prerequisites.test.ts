@@ -10,6 +10,7 @@ import {
   resolveManualStepPrerequisites,
   summarizeManualStepPrerequisites,
 } from "@/lib/manual-step-prerequisites";
+import { computeIssueDependents } from "@/lib/issue-dependents";
 import { computeManualStepAttention } from "@/lib/manual-step-attention";
 import { AI_REVIEW_NONE } from "@/lib/github/check-rollup";
 import type { Issue } from "@/types/issue";
@@ -684,5 +685,50 @@ describe("前提が「なし」の手作業と、完了を待つ親（#6600）",
     const child = manualStep(withItem("#56 がmainへ反映済み"), { hierarchy });
 
     expect(numbers(child, [parent, child])).toEqual([56]);
+  });
+});
+
+describe("分割した子が親と待ち合わない（#6702）", () => {
+  const hierarchy = { children: null, parent: { repositoryFullName: REPO, number: 56 } };
+  const child = (labels: Issue["labels"] = []) =>
+    makeIssue({ number: 58, labels, hierarchy, body: "## 前提条件\n\n- 先に完了している必要があるIssue・PR: #56\n" });
+  const resolve = (issue: Issue, issues: Issue[], pullRequests: IssuePullRequest[] = []) =>
+    resolveManualStepPrerequisites(collectPrerequisiteReferences(issue, issues), issues, pullRequests, REPO);
+
+  it("途中PRがmainに入っていれば、親がopenでもそのPRを前提にした子は待たない", () => {
+    const issue = makeIssue({ number: 58, body: "## 前提条件\n\n- #60\n" });
+    const parent = makeIssue({ number: 56, projectStatus: "Develop" });
+    const pullRequest = makePullRequest({ number: 60, state: "closed", merged: true, linkedIssueNumber: 56 });
+
+    expect(resolve(issue, [parent, issue], [{ ...pullRequest, inProduction: true }])[0].satisfied).toBe(true);
+    expect(resolve(issue, [parent, issue], [{ ...pullRequest, inProduction: false }])[0].satisfied).toBe(false);
+  });
+
+  it.each([
+    ["一般のIssue", []],
+    ["手作業Issue", [{ name: "71.manual-step", color: "000000" }]],
+  ])("%sの子は、親の実装が公開済みなら親を待たない", (_, labels) => {
+    const parent = makeIssue({ number: 56, projectStatus: "Develop", releaseLeftover: "interim" });
+    const issue = child(labels as Issue["labels"]);
+
+    const [prerequisite] = resolve(issue, [parent, issue]);
+    expect(prerequisite.satisfied).toBe(true);
+    expect(prerequisite.label).toBe("親の実装は本番へ公開済み");
+    expect(computeIssueDependents(parent, [parent, issue])).toEqual([]);
+  });
+
+  it("親の実装が未公開なら、これまでどおり待つ", () => {
+    const parent = makeIssue({ number: 56, projectStatus: "Develop" });
+    const issue = child();
+
+    expect(resolve(issue, [parent, issue])[0].satisfied).toBe(false);
+    expect(computeIssueDependents(parent, [parent, issue])).toHaveLength(1);
+  });
+
+  it("親でない公開済みの残作業Issueは、これまでどおり待つ", () => {
+    const other = makeIssue({ number: 56, projectStatus: "Develop", releaseLeftover: "interim" });
+    const issue = { ...child(), hierarchy: undefined };
+
+    expect(resolve(issue, [other, issue])[0].satisfied).toBe(false);
   });
 });
