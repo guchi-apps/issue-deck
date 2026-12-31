@@ -45,6 +45,7 @@ import {
   sidebarCodeReviewNavViews,
   PREVIEW_NAV_VISIBLE,
 } from "@/lib/nav-views";
+import type { NavCountValue } from "@/lib/nav-count-value";
 import type { PullRequestNavCounts } from "@/lib/pull-request-list";
 import { getPullRequestView, pullRequestViewIcons } from "@/lib/pull-request-views";
 import { describeReleaseActivity, type ReleaseActivityCounts } from "@/lib/release-activity";
@@ -91,16 +92,16 @@ type SidebarNavProps = {
   /** iOS拡張（#3708）の画面を開く */
   onSelectIosExtensions?: () => void;
   /** 次の5時間枠に積んであるIssueの数（#2995）。行に出す。nullなら出さない */
-  nightlyRunQueuedCount?: number | null;
+  nightlyRunQueuedCount?: NavCountValue;
   /** 構想の件数（#3639）。取得できていないときはnullで、何も出さない */
-  ideasCount?: number | null;
+  ideasCount?: NavCountValue;
   /** 「iOS拡張」の検出件数（#6015）。取得中・取得失敗は`null` */
-  iosExtensionsCount?: number | null;
+  iosExtensionsCount?: NavCountValue;
   /**
    * リモートセッションの起動数（#4948。起動中＋稼働中）。取得できていないときはnullで、何も出さない。
    * `remoteSessionStarting`はURL待ちの1本があるときに回転アイコンを出す
    */
-  remoteSessionCount?: number | null;
+  remoteSessionCount?: NavCountValue;
   remoteSessionStarting?: boolean;
   /**
    * いま表示中の画面がリポジトリの絞り込みを適用するか（#4543）。確認待ち・ブランチ等の
@@ -156,7 +157,7 @@ type NavRow = {
   active: boolean;
   onClick: () => void;
   /** nullなら件数を出さない */
-  count?: number | null;
+  count?: NavCountValue;
   /** 件数の強調（`NavCount`。塗りつぶしの丸は人が動くまで進まないものだけ） */
   emphasis?: NavCountEmphasis;
   /**

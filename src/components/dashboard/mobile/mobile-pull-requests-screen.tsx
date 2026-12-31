@@ -9,6 +9,7 @@ import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile
 import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { MobileViewSheet } from "@/components/dashboard/mobile/mobile-view-sheet";
+import { CountPlaceholder } from "@/components/dashboard/nav-count";
 import { PullRequestList } from "@/components/dashboard/pull-request-list";
 import { useDispatchState } from "@/hooks/use-dispatch-state";
 import { useSwipeBack } from "@/hooks/use-swipe-back";
@@ -223,7 +224,8 @@ export function MobilePullRequestsScreen({
               >
                 <ViewIcon className="size-4 shrink-0" />
                 <span className="truncate font-medium">{getPullRequestView(view).label}</span>
-                {count !== null && <span className="shrink-0 text-xs text-primary/70">{count}</span>}
+                {typeof count === "string" && <CountPlaceholder state={count} />}
+                {typeof count === "number" && <span className="shrink-0 text-xs text-primary/70">{count}</span>}
               </span>
               {previewView && PreviewViewIcon && (
                 <span
@@ -233,7 +235,8 @@ export function MobilePullRequestsScreen({
                 >
                   <PreviewViewIcon className="size-4 shrink-0" />
                   <span className="truncate font-medium">{previewView.label}</span>
-                  {previewCount !== null && (
+                  {typeof previewCount === "string" && <CountPlaceholder state={previewCount} />}
+                  {typeof previewCount === "number" && (
                     <span className="shrink-0 text-xs text-primary/70">{previewCount}</span>
                   )}
                 </span>

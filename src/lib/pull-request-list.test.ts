@@ -427,13 +427,14 @@ describe("computePullRequestNavCounts", () => {
     expect(counts).toEqual({ all: 2, "in-progress": 1, completed: 1, release: 0 });
   });
 
-  it("未取得のときはどのビューも件数を出さない", () => {
+  it("未取得のときは読み込み中、取得に失敗していれば失敗にする（#6667）", () => {
     expect(computePullRequestNavCounts([], false)).toEqual({
-      all: null,
-      "in-progress": null,
-      completed: null,
-      release: null,
+      all: "loading",
+      "in-progress": "loading",
+      completed: "loading",
+      release: "loading",
     });
+    expect(computePullRequestNavCounts([], false, true).all).toBe("failed");
   });
 
   it("取得済みでPRが1件も無ければ0を出す", () => {

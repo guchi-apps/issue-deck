@@ -1,3 +1,4 @@
+import { resolveNavCount, type NavCountValue } from "@/lib/nav-count-value";
 import type {
   AiReview,
   AiReviewState,
@@ -284,15 +285,15 @@ export function filterMergePendingIncludingRelease(
 /**
  * 左メニュー「Pull Request」セクションに出す件数（#1389）。`null`は「件数を出さない」。
  */
-export type PullRequestNavCounts = Record<PullRequestViewId, number | null>;
+export type PullRequestNavCounts = Record<PullRequestViewId, NavCountValue>;
 
 /**
  * ビューごとの件数を数える（#1389）。Issue側の`computeNavCounts`と同じく、渡すのは
  * ビューの絞り込みを掛ける前・それ以外（リポジトリ絞り込みなど）は掛けた後の集合にする。
  * そうしないとメニューの件数と一覧の件数が食い違う。
  *
- * `null`になるのは**未取得**（`loaded`がfalse）のときだけ。PR一覧はDBキャッシュを持たず取得に
- * 時間がかかるため、取得前に`0`を出すと「PRが無い」と読めてしまう。
+ * **未取得**（`loaded`がfalse）の間は`"loading"`、取得に失敗していれば`"failed"`（#6667）。
+ * PR一覧はDBキャッシュを持たず取得に時間がかかるため、取得前に`0`を出すと「PRが無い」と読めてしまう。
  *
  * 「すべてのPR」は以前、母集団が`scope`（openだけか、直近のクローズ済みまで含むか）に依存して
  * 「全PR数」として読める数にならないため件数を出していなかった（#1389）。openなPRだけを出す
@@ -301,8 +302,12 @@ export type PullRequestNavCounts = Record<PullRequestViewId, number | null>;
 export function computePullRequestNavCounts(
   pullRequests: PullRequestSummary[],
   loaded: boolean,
+  failed = false,
 ): PullRequestNavCounts {
-  if (!loaded) return { all: null, "in-progress": null, completed: null, release: null };
+  if (!loaded) {
+    const count = resolveNavCount(null, failed);
+    return { all: count, "in-progress": count, completed: count, release: count };
+  }
   return {
     release: filterPullRequestsByView(pullRequests, "release").length,
     all: filterPullRequestsByView(pullRequests, "all").length,

@@ -21,7 +21,7 @@ import {
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
 import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
-import type { NavCountEmphasis } from "@/components/dashboard/nav-count";
+import { CountPlaceholder, type NavCountEmphasis } from "@/components/dashboard/nav-count";
 import { useNotificationState } from "@/components/dashboard/notification-state";
 import { PullToRefreshIndicator } from "@/components/dashboard/pull-to-refresh-indicator";
 import { Separator } from "@/components/ui/separator";
@@ -40,6 +40,7 @@ import {
   sidebarIssueNavViews,
   PREVIEW_NAV_VISIBLE,
 } from "@/lib/nav-views";
+import { resolveNavCount, type NavCountValue } from "@/lib/nav-count-value";
 import type { PullRequestNavCounts } from "@/lib/pull-request-list";
 import {
   describeMergePendingAttention,
@@ -81,11 +82,11 @@ type MobileHomeScreenProps = {
   /** 「予約実行」画面を開く（#2995）。「確認環境」と同じくメニューへ直接1行として置く */
   onSelectNightlyRun: () => void;
   /** 次の5時間枠に積んであるIssueの数（#2995）。行に出す */
-  nightlyRunQueuedCount: number | null;
+  nightlyRunQueuedCount: NavCountValue;
   /** 構想の件数（#3639）。取得できていないときはnull */
-  ideasCount?: number | null;
+  ideasCount?: NavCountValue;
   /** 「iOS拡張」の検出件数（#6015）。取得中・取得失敗は`null` */
-  iosExtensionsCount?: number | null;
+  iosExtensionsCount?: NavCountValue;
   /** 新規アプリの構想一覧を開く */
   onSelectIdeas?: () => void;
   onSelectRemoteSessions?: () => void;
@@ -203,7 +204,15 @@ export function MobileHomeScreenView({
   const [dispatchStatusOpen, setDispatchStatusOpen] = useState(false);
   // 確認待ちはIssueの確認待ち（計画待ちなど）だけを数える。マージ待ちは別のタイルで見る（#3650）
   const checkUserCount = navCounts["check-user"];
-  const remoteSessionNav = summarizeRemoteSessionNav(dispatch.remoteSessions, dispatch.isLoaded);
+  const remoteSessionSummary = summarizeRemoteSessionNav(dispatch.remoteSessions, dispatch.isLoaded);
+  // 取得に失敗しても`isLoaded`は立つので、一度も取れていなければ0件ではなく失敗にする（#6667）
+  const remoteSessionNav = {
+    ...remoteSessionSummary,
+    count: resolveNavCount(
+      dispatch.fetchedAt === null ? null : remoteSessionSummary.count,
+      dispatch.isLoaded,
+    ),
+  };
   const tiles = buildHomeTiles({
     navCounts,
     checkUserCount,
@@ -437,7 +446,7 @@ type HomeTile = {
   group: HomeTileGroupId;
   label: string;
   icon: LucideIcon;
-  count: number | null;
+  count: NavCountValue;
   emphasis: NavCountEmphasis;
   busy: boolean;
   title?: string;
@@ -459,11 +468,11 @@ type BuildHomeTilesInput = {
   pullRequestNavCounts: PullRequestNavCounts;
   mergePendingAttention: MergePendingAttention | null;
   previewRunning: boolean;
-  nightlyRunQueuedCount: number | null;
-  ideasCount: number | null;
-  iosExtensionsCount: number | null;
+  nightlyRunQueuedCount: NavCountValue;
+  ideasCount: NavCountValue;
+  iosExtensionsCount: NavCountValue;
   /** リモートセッションの起動数と、起動中があるか（#4948） */
-  remoteSessionNav: { count: number | null; starting: boolean };
+  remoteSessionNav: { count: NavCountValue; starting: boolean };
   repositoryCount: number;
   onSelectQuickView: (view: NavViewId) => void;
   onSelectPullRequests: (view: PullRequestViewId) => void;
@@ -649,7 +658,12 @@ function HomeTile({ tile }: { tile: HomeTile }) {
           <span className="truncate">{tile.label}</span>
           {tile.busy && <Loader2 className="size-3 shrink-0 animate-spin text-blue-500" />}
         </span>
-        {tile.count !== null && (
+        {typeof tile.count === "string" && (
+          <span className="flex h-5 items-center text-xl leading-none font-semibold text-muted-foreground">
+            <CountPlaceholder state={tile.count} className="h-5 w-8 rounded-md" />
+          </span>
+        )}
+        {typeof tile.count === "number" && (
           <span
             className={cn(
               "text-xl leading-none font-semibold",
