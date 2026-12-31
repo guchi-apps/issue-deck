@@ -153,7 +153,9 @@ describe("公開画面への遷移（#5715）", () => {
       version: "1.2.0",
       reason: "質問があります\n詳細",
     });
-    expect(payload.url).toBe(publishScreenHref("guchi-apps/issue-deck"));
+    expect(payload.url).toBe(
+      `${publishScreenHref("guchi-apps/issue-deck")}&checkflow=publish%3Aguchi-apps%2Fissue-deck`,
+    );
     expect(payload.body).toBe("質問があります");
   });
 });

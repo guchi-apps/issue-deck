@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties } from "react";
 import { useUrlTab } from "@/hooks/use-url-tab";
+import { isMainPrReviewTarget } from "@/lib/main-pr-review-target";
 import { DETAIL_TABS, type DetailTab } from "@/lib/detail-tab";
 import { isMergeCheckRunning } from "@/lib/check-user-attention";
 import { CheckCircle2, ExternalLink, MessageSquareText, RefreshCw, Wrench } from "lucide-react";
@@ -25,6 +26,7 @@ import {
 import { PullRequestActionsMenu } from "@/components/dashboard/pull-request-actions-menu";
 import { PullRequestChecksStrip } from "@/components/dashboard/pull-request-checks-strip";
 import { PullRequestAiReviewJobs } from "@/components/dashboard/pull-request-ai-review-jobs";
+import { PullRequestReviewRequest } from "@/components/dashboard/pull-request-review-request";
 import { PullRequestFileList } from "@/components/dashboard/pull-request-file-list";
 import { PullRequestReviewRound } from "@/components/dashboard/pull-request-review-round";
 import { PullRequestReadyButton } from "@/components/dashboard/pull-request-ready-button";
@@ -49,13 +51,13 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePullRequestDeployStatus } from "@/hooks/use-pull-request-deploy-status";
 import type { IssueSuggestion } from "@/components/dashboard/mention-textarea";
+import { PublishScreenLink } from "@/components/dashboard/publish-screen-link";
 import { formatRelativeDate } from "@/lib/format-relative-date";
 import { selectPullRequestReviewComment } from "@/lib/github/pull-request-review-comment";
 import { repairKindsFor } from "@/lib/github/pull-request-repair";
 import { parseReleaseVerification, type ReleaseVerificationRow } from "@/lib/github/release-verification";
 import { canMergeFromDeck, isMergeWaitingForChecks, requiresUserMerge } from "@/lib/pull-request-list";
 import { isPublishPullRequest } from "@/lib/publish-flow/branch";
-import { publishScreenHref } from "@/lib/publish-flow/branch";
 import { shouldResolveStopCause } from "@/lib/pull-request-stop-cause";
 import { resolveReviewVerdictFreshness, reviewRerunNeeded } from "@/lib/github/review-verdict-freshness";
 import { derivePrimaryState, describeUnmetRequiredChecks, type PrimaryStateTone } from "@/lib/pull-request-primary-state";
@@ -362,6 +364,8 @@ export function PullRequestDetail({
       <PullRequestStopCauseNotice stopCause={currentDetail.stopCause} repositoryFullName={pullRequest.repositoryFullName} />
     ) : null;
   const isDevelopOpen = pullRequest.baseRef === "develop" && pullRequest.state === "open" && !pullRequest.merged;
+  const isMainReviewOpen =
+    isMainPrReviewTarget(pullRequest) && pullRequest.state === "open" && !pullRequest.merged;
   // 通常PR（リリースPR・バージョンバンプPRを除く）の開いたPRにだけ、最新baseの取り込みとCI再実行を出す（#4626）
   const canUpdateBranch =
     pullRequest.state === "open" &&
@@ -567,7 +571,7 @@ export function PullRequestDetail({
               {/* 新方式の公開PRは公開の工程がマージする。マージボタンの代わりに公開画面へ案内する（#5900） */}
               {publishOpen && (
                 <Button asChild size="sm" variant="outline" className="h-9 text-xs">
-                  <a href={publishScreenHref(pullRequest.repositoryFullName)}>公開画面で見る</a>
+                  <PublishScreenLink repositoryFullName={pullRequest.repositoryFullName}>公開画面で見る</PublishScreenLink>
                 </Button>
               )}
               {canMergeFromDeck(pullRequest) && (
@@ -847,8 +851,14 @@ export function PullRequestDetail({
           </div>
         )}
 
-        {/* DeskMiniで走るAIレビュー（PR_REVIEW・#3990）の状態。develop向けの未マージPRだけ。指摘の根拠なので指摘タブへ置く */}
-        {activeTab === "findings" && isDevelopOpen && (
+        {/* DeskMiniで走るAIレビュー（PR_REVIEW・#3990）の状態。develop向けと、mainへ直接マージする（#6704）
+            未マージPRだけ。指摘の根拠なので指摘タブへ置く */}
+        {activeTab === "findings" && isMainReviewOpen && (
+          <div className="border-b px-4 py-3">
+            <PullRequestReviewRequest pullRequest={pullRequest} />
+          </div>
+        )}
+        {activeTab === "findings" && (isDevelopOpen || isMainReviewOpen) && (
           <PullRequestAiReviewJobs
             repositoryFullName={pullRequest.repositoryFullName}
             prNumber={pullRequest.number}

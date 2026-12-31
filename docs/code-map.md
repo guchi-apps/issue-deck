@@ -192,6 +192,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   画面のデータ（楽観的更新済みの確認記録を含む）から同じ関数で再計算した値を
   `releaseHistoryUncheckedCountOverride`として渡し、そちらを優先する。ポーリングだけだと
   「確認済みにする」を押した直後もバッジが最大5分古いまま残るため。
+- **確認待ちの順送り（全画面）は`checkflow`クエリが正**（#6677、[check-flow.md](check-flow.md)）。通知の開き先もこのクエリを足すだけで、画面の現在地は変えない
 - **PR詳細の開き方は2つあり、入口ごとに決まっている**（#2149）。「ユーザーの確認待ち」に並ぶ
   マージ待ちPRのカードだけが**その場に重ねて開く**（`prmodal`クエリ＋
   [`pull-request-detail-dialog.tsx`](../src/components/dashboard/pull-request-detail-dialog.tsx)）。
@@ -2520,7 +2521,8 @@ export function POST(request: NextRequest) {
   各行に判定を、見出しの下に内訳の帯を出していた（#2843）が、「何のPRが入るか」を読む場所と
   「出してよいか」を判断する場所が混ざっていた。一覧はPR番号・タイトル・バンプの印だけにして
   （行頭はPull Requestの番号。`pullRequestChangeLabel`）、CI・コンフリクト・レビューを総合判定つきの
-  1枚に並べる。**判定はマージを止めない**（材料を並べるだけ）。**変更点の取得は
+  1枚に並べる。`main`へ直接マージするPR（リリースPR以外）のレビュー行と一覧の印は、本文の表ではなく
+  `PR_REVIEW`の判定（`agentReviews`。#6704、[code-review.md](multi-agent/code-review.md)）から作る。**判定はマージを止めない**（材料を並べるだけ）。**変更点の取得は
   `PullRequestMergeProduction`が1回だけ行い**、パネルと一覧で共有する（ダイアログの中に置くので、
   閉じると取得結果も消えて開き直すたびに取り直す）。**mainのときだけ、警告リストからCIの1件を
   外す**（同じ内容が二重に並ぶため。`ciWarning`。`mergeWarnings`自体は確認ダイアログを開くかどうかの
@@ -3935,6 +3937,21 @@ export function POST(request: NextRequest) {
 - 独自テーブルを持つのは、既読状態・クイックフィルタ・リポジトリの非表示など
   **GitHub側に存在しない情報だけ**。GitHubにある情報を二重に持たない。
 
+## 公開画面は取れたリポジトリから順に表示する（#6700）
+
+`/api/pull-requests`と`/api/branch-flow`は、`stream=1`を付けるとリポジトリごとにNDJSONで返す
+（`lib/repository-stream.ts`）。フックが使うのは**全件がまだ一度も揃っていない間だけ**で、
+自動更新・取り直しは従来どおり一括で取る（10秒間隔の自動更新でGraphQLを増やさないため）。
+
+- **PRの途中経過は`usePullRequests`の`progress`にだけ出す。** `pullRequests`・`fetchedAt`・
+  `loadedScope`は全件が揃ってから変わる。件数やPush通知の後始末は「一覧に無い＝存在しない」と
+  読むので、途中の一覧を混ぜない
+- 行の「読み込み中」はリポジトリごとに判定する（`branch-flow-view.tsx`の`isRowLoaded`）。
+  全体の`fetchedAt`・`mergedPullRequestsLoaded`だけで行の表示を決めない
+- CI状態はまとめ取り（#1962）を保つ。対象PRが無いリポジトリはすぐ返し、あるものは1・3・8秒と
+  全件完了の時点でまとめる（`lib/process-as-ready.ts`。installationあたり最大4回）
+- ストリームの応答に`no-transform`を付けない。Next.jsは圧縮したままでも都度フラッシュする
+
 ## Issue詳細は「前回の値」を先に出して、裏で取り直す（#6669）
 
 GitHubが正のまま、詳細を開いた直後の待ちを次の3つで省いている。
@@ -3942,10 +3959,12 @@ GitHubが正のまま、詳細を開いた直後の待ちを次の3つで省い�
 - **dispatchの状態**: `use-dispatch-state.ts`が最後に取得できた状態をモジュールに持ち、後から
   現れるインスタンス（詳細画面）の初期値にする（60秒より古いものは使わない）。テストは
   `resetDispatchStateCache()`で持ち越しを切る
-- **コメント・対応PR**: `IssueDetailCache`（`src/lib/issue-detail-cache.ts`）が写し。通常の取得の
-  たびに書き、コメントはWebhookの`issue_comment`でも更新する。画面は`cached=1`で写しを先に読む
-- **写しを出しているあいだは確定扱いにしない**: 対応PRは取り直しが終わるまでマージの導線を
-  押せない。コメントは取り直しに失敗したら古いことを表示する
+- **コメント**: `IssueDetailCache`（`src/lib/issue-detail-cache.ts`）が写し。通常の取得のたびに書き、
+  Webhookの`issue_comment`でも更新する。画面は`cached=1`で写しを先に読み、取り直しに失敗したら
+  古いことを表示する
+- **対応PR・CIは写さない**（#6701）: 古い値が今の値と読まれるため、今回取得したものだけを出す。
+  取得が終わるまでは「確認中」、失敗したら取得できなかったことを出し、Issueを切り替えたら
+  前の取得結果を捨てる（`use-issue-pull-requests.ts`）
 
 詳細画面の取得フックを足すときは、切り替え前のIssueの結果が残らないよう、結果にどのIssueの
 ものかを持たせる。

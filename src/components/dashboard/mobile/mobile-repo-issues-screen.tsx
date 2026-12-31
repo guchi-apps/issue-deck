@@ -5,10 +5,10 @@ import { CircleAlert, FolderGit2 } from "lucide-react";
 
 import type { MobileIssueLocalFilters } from "@/components/dashboard/mobile/mobile-issue-filter-sheet";
 import { MobileIssueListScreen } from "@/components/dashboard/mobile/mobile-issue-list-screen";
+import { PublishScreenLink } from "@/components/dashboard/publish-screen-link";
 import { useNow } from "@/hooks/use-now";
 import { useShowReservedIssues } from "@/hooks/use-show-reserved-issues";
 import { usePublishFlow } from "@/hooks/use-publish-flow";
-import { publishScreenHref } from "@/lib/publish-flow/branch";
 import type { IssueSort, IssueStateFilter } from "@/hooks/use-issue-filters";
 import type { AutoRefreshIntervalMs } from "@/lib/auto-refresh";
 import { buildIssueListScrollKey } from "@/lib/issue-list-scroll";
@@ -223,8 +223,8 @@ export function MobileRepoIssuesScreen({
       /* リポジトリ名を読める幅を空けるため、右側にはロケットと使用量メーターを置かない（#6446）。
          公開画面は左のリポジトリアイコンから開き、状況の印もアイコンに付ける */
       icon={
-        <a
-          href={publishScreenHref(repository.fullName)}
+        <PublishScreenLink
+          repositoryFullName={repository.fullName}
           // 見た目は36pxのまま、タップできる範囲だけ44pxへ広げる
           className={cn(
             "relative flex size-9 shrink-0 items-center justify-center rounded-md border before:absolute before:-inset-1",
@@ -279,7 +279,7 @@ export function MobileRepoIssuesScreen({
             </span>
           )}
           <FolderGit2 className="size-4" />
-        </a>
+        </PublishScreenLink>
       }
       onBack={onBack}
       showUsageGauge={false}

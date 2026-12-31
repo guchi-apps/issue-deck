@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
+import { agentReviewKey, fetchPullRequestAgentReviews } from "@/lib/dispatch/pr-review-agent-summary";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import type { CheckUserReason } from "@/lib/github/approval-labels";
@@ -193,6 +194,14 @@ async function handleGET(request: NextRequest) {
         },
       );
     summary.iosPrecheck = iosPrecheck;
+    // 現在のHEADに対するエージェント別のAIレビュー。mainへ直接マージするPRの確認ダイアログが読む（#6704）
+    summary.agentReviews = checkable
+      ? ((
+          await fetchPullRequestAgentReviews([
+            { repositoryFullName: repository.fullName, pullRequestNumber: number, headSha: pullRequest.head.sha },
+          ])
+        ).get(agentReviewKey(repository.fullName, number)) ?? [])
+      : [];
     // 本番公開後のdevelop同期PRへの巡回の自動マージ判定（#5081）
     if (summary.state === "open" && summary.baseRef === "develop" && summary.headRef.startsWith(DEVELOP_SYNC_BRANCH_PREFIX)) {
       summary.developSyncAutoMerge = developSyncAutoMergeOutlook(repository.fullName, number, summary.headSha);

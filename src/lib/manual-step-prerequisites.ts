@@ -1,6 +1,6 @@
 import { extractManualStepOrigin } from "@/lib/branch-flow";
 import { isManualStepIssue } from "@/lib/github/approval-labels";
-import { resolveProgressStatus } from "@/lib/issue-progress";
+import { resolveProgressStatus, resolveReleaseLeftover } from "@/lib/issue-progress";
 import { parseNewAppMarker } from "@/lib/new-app/launch-marker";
 import type { Issue } from "@/types/issue";
 import type { IssuePullRequest } from "@/types/pull-request";
@@ -50,6 +50,11 @@ export type ManualStepReference = {
    * 無ければ従来どおりmainへの反映まで待つ（#4223）。
    */
   readyAt?: "develop";
+  /**
+   * 参照先がこのIssueの親で、親の実装が本番へ公開済み（#6702）。親がopenのままでも待ちに数えない。
+   * 残りを子へ分けた親は子の完了を待つので、子が親のcloseを待つと両方が進まなくなる。
+   */
+  parentPublished?: true;
 };
 
 /**
@@ -283,6 +288,9 @@ export function extractManualStepReferences(
  *
  * 手作業Issueは、**自分の完了を待つ親**（`waitingParentKeys`）を、明記されていても待たない（#6600）。
  *
+ * **親の実装が本番へ公開済み**なら、子の親への待ちは手作業かどうかに関わらず満たした扱いにする
+ * （`parentPublished`。#6702）。
+ *
  * @param issue 判定するIssue
  * @param issues 相手の本文を読むための母集団（絞り込み前の全Issueでよい）
  */
@@ -294,7 +302,7 @@ export function collectPrerequisiteReferences(issue: Issue, issues: Issue[]): Ma
     issue.number,
     { includeOrigin },
   );
-  if (!includeOrigin) return references;
+  if (!includeOrigin) return markPublishedParent(issue, issues, references);
 
   // 公開が待っている手作業は、何も書かれていなくてもdevelopまでで足りる（#6370）。ただし
   // この公開で運ばれない別リポジトリの参照は上書きしない。使い回した既存のIssueは、人がmain・本番を
@@ -313,7 +321,7 @@ export function collectPrerequisiteReferences(issue: Issue, issues: Issue[]): Ma
     : references;
 
   const waitingParents = waitingParentKeys(issue, issues);
-  return resolved.filter((reference) => {
+  return markPublishedParent(issue, issues, resolved).filter((reference) => {
     if (waitingParents.has(`${reference.repositoryFullName}#${reference.number}`)) return false;
     if (reference.explicit) return true;
     const other = issues.find(
@@ -324,6 +332,36 @@ export function collectPrerequisiteReferences(issue: Issue, issues: Issue[]): Ma
     if (!other) return true;
     return !declaresPrerequisite(other, issue);
   });
+}
+
+/** GitHub上の親Issue。親が無いか、母集団に載っていなければundefined */
+function findParentIssue(issue: Issue, issues: Issue[]): Issue | undefined {
+  const parent = issue.hierarchy?.parent;
+  if (!parent) return undefined;
+  return issues.find(
+    (candidate) =>
+      candidate.repositoryFullName === parent.repositoryFullName &&
+      candidate.number === parent.number,
+  );
+}
+
+/**
+ * 親の実装が本番へ公開済みなら、親への参照に`parentPublished`を付ける（#6702）。
+ * 公開済みの材料は進捗の巡回が記録する「公開済み・残作業」（`resolveReleaseLeftover`）で、
+ * GitHub APIは使わない。closeされた親と`Done`の親は、参照先の状態だけで満たした扱いになる。
+ */
+function markPublishedParent(
+  issue: Issue,
+  issues: Issue[],
+  references: ManualStepReference[],
+): ManualStepReference[] {
+  const parent = findParentIssue(issue, issues);
+  if (!parent || resolveReleaseLeftover(parent) === null) return references;
+  return references.map((reference) =>
+    reference.repositoryFullName === parent.repositoryFullName && reference.number === parent.number
+      ? { ...reference, parentPublished: true as const }
+      : reference,
+  );
 }
 
 /**
@@ -342,16 +380,9 @@ function waitingParentKeys(issue: Issue, issues: Issue[]): Set<string> {
   const launchParent = parseNewAppMarker(issue.body)?.parent;
   if (launchParent) keys.add(launchParent);
 
-  const parent = issue.hierarchy?.parent;
-  if (parent) {
-    const parentIssue = issues.find(
-      (candidate) =>
-        candidate.repositoryFullName === parent.repositoryFullName &&
-        candidate.number === parent.number,
-    );
-    if (parentIssue && declaresPrerequisite(parentIssue, issue)) {
-      keys.add(`${parent.repositoryFullName}#${parent.number}`);
-    }
+  const parent = findParentIssue(issue, issues);
+  if (parent && declaresPrerequisite(parent, issue)) {
+    keys.add(`${parent.repositoryFullName}#${parent.number}`);
   }
   return keys;
 }
@@ -542,7 +573,15 @@ export function describeIssueStage(
 }
 
 function fromIssue(reference: ManualStepReference, issue: Issue): ManualStepPrerequisite {
-  const described = describeIssueStage(issue);
+  const described = reference.parentPublished
+    ? {
+        stage: "done-main" as const,
+        label: "親の実装は本番へ公開済み",
+        satisfied: true,
+        stepIndex: 2 as const,
+        manualStep: false,
+      }
+    : describeIssueStage(issue);
   return {
     ...reference,
     kind: "issue" as const,
@@ -568,10 +607,13 @@ function fromPullRequest(
     manualStep: false,
   };
   if (pullRequest.merged) {
-    // developへマージしただけでは本番へ出ていない（#4223）。対応Issueがmainへ反映済み（Done）と
-    // 分かる場合だけ満たされたとみなし、分からないうちは待ちに数える
+    // developへマージしただけでは本番へ出ていない（#4223）。PRのマージコミットがmainに入っているか
+    // （`inProduction`。#6702）、対応Issueがmainへ反映済み（Done）と分かる場合だけ満たされたと
+    // みなし、分からないうちは待ちに数える。途中PRは対応IssueがDoneにならないので前者で判定する
     if (pullRequest.baseRef === "develop") {
-      const released = linkedIssue !== undefined && resolveProgressStatus(linkedIssue) === "done";
+      const released =
+        pullRequest.inProduction === true ||
+        (linkedIssue !== undefined && resolveProgressStatus(linkedIssue) === "done");
       if (!released) {
         return {
           ...base,

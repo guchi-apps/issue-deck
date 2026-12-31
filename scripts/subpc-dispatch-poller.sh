@@ -1079,6 +1079,17 @@ pr_review_capable() {
   fi
 }
 
+# mainへ直接マージするPRのClaudeレビュー（#6704）を実行できるか。Codex版とは別に申告する
+# （古いpollerは`claude`のジョブを`failed`にするため、申告の無いホストへは配らない）。
+claude_pr_review_capable() {
+  if [[ -f "$CODEX_PR_REVIEW_LAUNCHER" ]] && command -v claude >/dev/null 2>&1 &&
+    command -v git >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    printf 'true'
+  else
+    printf 'false'
+  fi
+}
+
 # 証跡のマスキング（evidence_redact_v2・#4629）が入った更新済みのチェックアウトか
 release_evidence_redacts() {
   grep -q 'evidence_redact_v2' "$SCRIPT_DIR/lib/release-evidence.sh" 2>/dev/null
@@ -1667,6 +1678,7 @@ announce() {
     --argjson codeReview "$(code_review_capable)" \
     --argjson reviewFix "$(if [[ -f "$CODEX_REVIEW_FIX_LAUNCHER" ]] && [[ "$(pr_review_capable)" == true ]]; then echo true; else echo false; fi)" \
     --argjson prReview "$(pr_review_capable)" \
+    --argjson claudePrReview "$(claude_pr_review_capable)" \
     --argjson releaseVerify "$(release_verify_capable)" \
     --argjson releaseReview "$(release_review_capable)" \
     --argjson releaseFix "$(release_fix_capable)" \
@@ -1685,7 +1697,7 @@ announce() {
     --argjson launchHold "${LAUNCH_HOLD_JSON:-null}" \
     --argjson checkout "${checkout:-null}" \
     --argjson planReviewSessions "$plan_review_sessions" \
-    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, manualStepApproval: $manualStepApproval, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, secretProvision: $secretProvision, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
+    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, manualStepApproval: $manualStepApproval, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, claudePrReview: $claudePrReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, secretProvision: $secretProvision, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
 
   if ! api_call POST /api/dispatch/hosts "$payload"; then
     report_api_failure "ホストの申告に失敗しました"
@@ -4308,7 +4320,7 @@ abort_detached_manual_step() {
   return 0
 }
 
-# develop向けPRのAIレビュー（#3990）のジョブを起動する。**起動前の失敗はここで即座に`failed`で
+# PRのAIレビュー（#3990・#6704）のジョブを起動する。**起動前の失敗はここで即座に`failed`で
 # 報告する**（Actionsが30分待つ前に、原因が分かる）。起動後はレビューのスクリプトが報告を引き継ぐ。
 run_pr_review_job() {
   local job_id="$1" owner="$2" repo="$3" agent="$4" pr_number="$5" base_sha="$6" head_sha="$7"
@@ -4317,7 +4329,7 @@ run_pr_review_job() {
     report_job "$job_id" failed "PRレビューのランチャーがありません（$CODEX_PR_REVIEW_LAUNCHER）。"
     return 0
   fi
-  if [[ "$agent" != "codex" ]]; then
+  if [[ "$agent" != "codex" && "$agent" != "claude" ]]; then
     report_job "$job_id" failed "PRレビューに未対応のエージェントです: $agent"
     return 0
   fi
@@ -4325,7 +4337,7 @@ run_pr_review_job() {
     report_job "$job_id" failed "PR番号またはSHAが不正です: #$pr_number base=$base_sha head=$head_sha"
     return 0
   fi
-  session="${repo//[^A-Za-z0-9_-]/-}-codex-pr-review-${pr_number}-${head_sha:0:12}"
+  session="${repo//[^A-Za-z0-9_-]/-}-${agent}-pr-review-${pr_number}-${head_sha:0:12}"
   # 前回の失敗で`remain-on-exit`の死んだペインだけが残っているセッションは畳む（再依頼を妨げない）
   if tmux has-session -t "=$session" 2>/dev/null &&
     [[ "$(tmux list-panes -t "=$session" -F '#{pane_dead}' 2>/dev/null | head -1)" == "1" ]]; then
@@ -4343,12 +4355,14 @@ run_pr_review_job() {
   fi
   ensure_tmux_server_scope
   if ! tmux new-session -d -s "$session" -c "$HOME" \
-    "APP_BASE_URL=$(printf '%q' "${APP_BASE_URL:-}") bash $(printf '%q' "$CODEX_PR_REVIEW_LAUNCHER") --run $(printf '%q' "$owner") $(printf '%q' "$repo") $(printf '%q' "$pr_number") $(printf '%q' "$base_sha") $(printf '%q' "$head_sha") $(printf '%q' "$job_id")"; then
+    "APP_BASE_URL=$(printf '%q' "${APP_BASE_URL:-}") bash $(printf '%q' "$CODEX_PR_REVIEW_LAUNCHER") --run $(printf '%q' "$owner") $(printf '%q' "$repo") $(printf '%q' "$pr_number") $(printf '%q' "$base_sha") $(printf '%q' "$head_sha") $(printf '%q' "$job_id") $(printf '%q' "$agent")"; then
     report_job "$job_id" failed "PRレビューのtmuxセッションを起動できませんでした: $session"
     return 0
   fi
   tmux set-option -t "$session:" -w remain-on-exit failed >/dev/null 2>&1 || true
-  report_job "$job_id" running "Codexレビューを起動しました（$owner/$repo#$pr_number）" "$session"
+  local agent_label=Codex
+  [[ "$agent" == "claude" ]] && agent_label=Claude
+  report_job "$job_id" running "${agent_label}レビューを起動しました（$owner/$repo#$pr_number）" "$session"
 }
 
 # リリースPRの統合検証（#4237）のジョブを起動する。**`PR_REVIEW`と同じく、起動前の失敗はここで

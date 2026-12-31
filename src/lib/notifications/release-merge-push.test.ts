@@ -122,7 +122,7 @@ describe("buildReleaseMergePushPayload", () => {
     expect(payload.body).toBe("#2381 Release v4.33.0");
     // `useReferenceNavigation.openPullRequest`と同じ形（PCの`pane`・`pr`とスマホの`mscreen`）
     expect(payload.url).toBe(
-      "/dashboard?pane=pull-requests&pr=guchi-apps%2Fissue-deck%232381&mscreen=pull-requests",
+      "/dashboard?pane=pull-requests&pr=guchi-apps%2Fissue-deck%232381&mscreen=pull-requests&checkflow=pr%3Aguchi-apps%2Fissue-deck%232381",
     );
     expect(payload.tag).toBe("release-merge:guchi-apps/issue-deck#2381");
   });

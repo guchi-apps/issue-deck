@@ -96,6 +96,8 @@ export const GITHUB_API_FEATURES = [
   { key: "pull_request_ci_rerun", label: "PRのCI再実行" },
   // PR詳細の「AIレビューを再実行」（#5158）。押したときだけ消費する。
   { key: "pull_request_review_rerun", label: "PRのAIレビュー再実行" },
+  { key: "pull_request_review_request", label: "PRのAIレビュー依頼" },
+  { key: "main_pr_review", label: "mainへのPRの自動レビュー" },
   { key: "pull_request_review_ack", label: "レビュー指摘の確認済み記録" },
   { key: "pull_request_review_answers", label: "レビューの確認事項への回答" },
   { key: "pull_request_review_fix_session", label: "レビュー指摘をIssueのセッションで直す" },

@@ -17,6 +17,7 @@ import { PullRequestChecksStrip } from "@/components/dashboard/pull-request-chec
 import { PullToRefreshIndicator } from "@/components/dashboard/pull-to-refresh-indicator";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import { CountPlaceholder } from "@/components/dashboard/nav-count";
+import { PublishScreenLink } from "@/components/dashboard/publish-screen-link";
 import { Button } from "@/components/ui/button";
 import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { summarizeCiChecks } from "@/lib/ci-workflow-groups";
@@ -27,7 +28,6 @@ import { groupPullRequestsByRepository } from "@/lib/pull-request-list";
 import { derivePrimaryState, type PrimaryStateTone } from "@/lib/pull-request-primary-state";
 import { getPullRequestView } from "@/lib/pull-request-views";
 import { isPublishPullRequest } from "@/lib/publish-flow/branch";
-import { publishScreenHref } from "@/lib/publish-flow/branch";
 import { getRepoColor } from "@/lib/repo-color";
 import { cn } from "@/lib/utils";
 import type { PullRequestSummary, PullRequestViewId } from "@/types/pull-request";
@@ -217,12 +217,12 @@ function PullRequestCard({
 
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         {publish && (
-          <a
-            href={publishScreenHref(pullRequest.repositoryFullName)}
+          <PublishScreenLink
+            repositoryFullName={pullRequest.repositoryFullName}
             className="flex min-h-11 items-center text-xs font-semibold text-primary hover:underline"
           >
             公開画面で見る ›
-          </a>
+          </PublishScreenLink>
         )}
         {onSelect && (
           <button

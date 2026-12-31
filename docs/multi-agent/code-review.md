@@ -447,6 +447,22 @@ Oct 06 22:11:37 ジョブ cmux8e1da080kk161acll45qe: guchi-apps/yoteiflow #1131�
   パネルと共用**なので、色や文言を変えると両方に効く
 
 
+## mainへ直接マージするPRのレビュー（#6704）
+
+`develop`を持たないリポジトリのPRのように`main`へ直接マージするPRは、Actionsの自動レビュー（develop向けのみ）が走らない。
+IssueDeckがサブPCへ`PR_REVIEW`を依頼し、判定をマージ確認ダイアログの「レビュー」行とPR詳細に出す。担当はClaude CodeかCodex。
+
+- **対象**（`src/lib/main-pr-review-target.ts`）: baseが`main`で、headが`develop`でも公開用のシステムブランチでもないPR（`dependabot/*`は対象）。
+  自動の依頼は、さらに下書きとフォークからのPRを除く
+- **契機**: pollerの`POST /api/dispatch/claim`に相乗りし、2分おきに対応ホストが持つリポジトリのopenな`main`向けPRを読む（`src/lib/dispatch/main-pr-review.ts`）
+- **担当**: `issue-<番号>`の直近の起動ジョブのエージェント。無ければClaude。確認ダイアログ・PR詳細のボタン
+  （`POST /api/pull-requests/review-request`）でもう一方にも依頼できる
+- **回数**: 自動の依頼は同じPR・HEAD・担当のジョブが**状態を問わず1件も無いとき**だけ。失敗・時間切れの後の再依頼はボタンで行う
+- **判定はマージを止めない。** 材料を出すだけで、最終判断は人が行う
+- **ホストの申告**: Codexは`prReview`、Claudeは`claudePrReview`。pollerを更新するまでClaudeのジョブは配られない
+- **実行**: どちらも`scripts/start-codex-pr-review.sh`。Claudeは読み取り専用（`Read`・`Grep`・`Glob`）で、差分はworktreeの
+  `.issue-deck-review.diff`を読ませる。判定印は`issue-deck-review-verdict`、使用量の処理名は`claude-pr-review`
+
 ## 実装担当に合わせたPRレビュー（#4037）
 
 `issue-<番号>`のPRは、そのIssueで直近に開始した実装担当をレビューへ引き継ぐ。

@@ -13,6 +13,7 @@ import {
   repairRunKey,
   visibleRepairRun,
 } from "@/lib/github/pull-request-repair-run";
+import { fetchPullRequestInProduction } from "@/lib/github/pull-request-in-production";
 import { parsePullRequestReviewVerdict } from "@/lib/github/pull-request-review-verdict";
 import { parsePullRequestRole } from "@/lib/github/pull-request-role";
 import {
@@ -24,7 +25,6 @@ import {
   UNKNOWN_PULL_REQUEST_CI_STATE,
   type PullRequestCiState,
 } from "@/lib/github/release-api";
-import { readCachedPullRequests, saveCachedPullRequests } from "@/lib/issue-detail-cache";
 import { extractLinkedIssueNumber } from "@/lib/pull-request-list";
 import type { IssuePullRequest, IssuePullRequestListResponse } from "@/types/pull-request";
 
@@ -61,6 +61,7 @@ function toIssuePullRequest(
   pullRequest: GithubApiPullRequestDetail,
   checkState: PullRequestCiState | null,
   repairRun: IssuePullRequest["repairRun"],
+  inProduction: boolean | null,
 ): IssuePullRequest {
   return {
     number: pullRequest.number,
@@ -70,6 +71,7 @@ function toIssuePullRequest(
     draft: pullRequest.draft,
     merged: pullRequest.merged,
     baseRef: pullRequest.base.ref,
+    inProduction,
     ciStatus: checkState ? toPullRequestCiStatus(checkState.ciState) : null,
     mergeJudgement: checkState?.mergeJudgement ?? MERGE_JUDGEMENT_UNKNOWN,
     mergeable: checkState?.mergeable ?? null,
@@ -129,26 +131,13 @@ async function handleGET(request: NextRequest) {
   const owner = searchParams.get("owner");
   const repo = searchParams.get("repo");
   const numbers = parseNumbers(searchParams.get("numbers"));
-  // 対応PRを持つIssueの番号（#6669）。渡されたときだけ、最後に見た状態を保存・返却する
-  const issueNumber = parseNumbers(searchParams.get("issue"))?.[0] ?? null;
-  const cachedOnly = searchParams.get("cached") === "1";
-
-  if (!owner || !repo || (cachedOnly ? issueNumber === null : !numbers)) {
+  if (!owner || !repo || !numbers) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
   const repository = await findRepository(userId, owner, repo);
   if (!repository) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
-  }
-
-  // 保存した状態だけを返す（#6669）。GitHubへは問い合わせない
-  if (cachedOnly && issueNumber !== null) {
-    const cached = await readCachedPullRequests(repository.id, issueNumber);
-    return NextResponse.json({ pullRequests: cached });
-  }
-  if (!numbers) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
   try {
@@ -185,6 +174,16 @@ async function handleGET(request: NextRequest) {
       })),
     );
 
+    // 前提条件の判定だけが、developへマージ済みのPRがmainに入ったかも調べる（#6702。1件1リクエスト）
+    const withProduction = searchParams.get("production") === "1";
+    const inProduction = new Map<number, boolean | null>(
+      await Promise.all(
+        (withProduction ? pullRequests.filter((pr) => pr.merged && pr.base.ref === "develop") : []).map(
+          async (pr) => [pr.number, await fetchPullRequestInProduction({ owner, repo }, pr, token)] as const,
+        ),
+      ),
+    );
+
     const response: IssuePullRequestListResponse = {
       pullRequests: pullRequests.map((pullRequest) =>
         toIssuePullRequest(
@@ -194,12 +193,10 @@ async function handleGET(request: NextRequest) {
               UNKNOWN_PULL_REQUEST_CI_STATE)
             : null,
           repairRuns.get(repairRunKey(repository.fullName, pullRequest.number)) ?? null,
+          inProduction.get(pullRequest.number) ?? null,
         ),
       ),
     };
-    if (issueNumber !== null) {
-      await saveCachedPullRequests(repository.id, issueNumber, response.pullRequests);
-    }
     return NextResponse.json(response);
   } catch (error) {
     console.error(`[GET /api/issues/pull-requests] ${owner}/${repo} ${numbers.join(",")}:`, error);

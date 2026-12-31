@@ -192,6 +192,11 @@ type BranchFlowViewProps = {
    */
   mergedPullRequestsLoaded: boolean;
   /**
+   * 全件が揃う前に、マージ済みまで含むPRが届いたリポジトリ（#6700）。`flow`にはそのPRが
+   * 反映済みで、行は他のリポジトリを待たずに件数を出す。
+   */
+  loadedPullRequestRepositories?: ReadonlySet<string>;
+  /**
    * 開いた状態で見せるリポジトリ（#1750）。PCの左メニューで選択中のリポジトリを渡す。
    *
    * **この画面はリポジトリ絞り込みを適用しない**（横断で流れを俯瞰する場所のため）ので、
@@ -2327,7 +2332,7 @@ function RepositorySummaryRow({
   const unreleased = repositoryUnreleasedSummary(repository);
   const candidateSplit = splitUnreleasedByReleaseCandidate(repository);
   // 材料が届いた表示から順に出す（#5666）。ブランチ状況を取得できなかった行はこれ以上届かないので全部出す
-  const allReady = loaded || branchesFailed;
+  const allReady = loaded || (branchesFailed && pullRequestsLoaded);
   const pullRequestsReady = pullRequestsLoaded || allReady;
   const branchesReady = branchesLoaded || allReady;
   // PRが届く前は本番候補の内外を分けられないので、未リリースの合計だけを出す
@@ -2904,6 +2909,7 @@ export function BranchFlowView({
   failedRepositories,
   pullRequestFailedRepositories = [],
   mergedPullRequestsLoaded,
+  loadedPullRequestRepositories,
   expandedRepositoryFullNames = [],
   autoRefreshIntervalMs = null,
   deployAutoRefreshIntervalMs = null,
@@ -2981,13 +2987,21 @@ export function BranchFlowView({
   // **取得に失敗したときは読み込み中で止めない**（#1711）。`error`は見出しのすぐ下に出ており、
   // そこへ終わらない「読み込み中」を重ねると、待てば直るものとして読めてしまう。
   // 失敗しているときは従来どおりの表示（＝取れた範囲で描く）に戻す。
-  const releasesLoaded = mergedPullRequestsLoaded || error !== null;
+  // **読み込みの完了はリポジトリごとに見る**（#6700）。取れた行から表示し、遅いリポジトリに
+  // 他の行を引きずらせない
+  const pullRequestsLoadedOf = (repository: BranchFlowRepository) =>
+    mergedPullRequestsLoaded ||
+    loadedPullRequestRepositories?.has(repository.repositoryFullName) === true;
+  const branchesLoadedOf = (repository: BranchFlowRepository) =>
+    fetchedAt !== null || repository.branchesLoaded;
   // 畳んだ行の件数は、マージ済みPRに加えてブランチ状況（`fetchedAt`）の初回取得も待つ（#4913）。
   // 行はIssue・PRから先に組み立てられ、ブランチ状況だけが遅れて届くため、PRだけで判定すると
   // その間に「動きなし」が出てから件数へ変わっていた。`fetchedAt`は取り直し中も残るので、
   // 2回目以降の更新で「読み込み中」へ戻ることはない。
   // 片方だけで決まる表示は、行が自分で先に出す（#5666）
-  const rowsLoaded = (mergedPullRequestsLoaded && fetchedAt !== null) || error !== null;
+  const isRowLoaded = (repository: BranchFlowRepository) =>
+    (pullRequestsLoadedOf(repository) && branchesLoadedOf(repository)) || error !== null;
+  const rowsLoaded = flow.repositories.every(isRowLoaded);
 
   // ブランチ画面でのリポジトリ表示（#5087）。**並べるときだけ**絞り、`flow.repositories`の全件は
   // 一括リリースの対象・進捗の取得に使ったまま。動きの有無を言い切れないもの（取得に失敗した・
@@ -3007,7 +3021,7 @@ export function BranchFlowView({
     // 先に全件を出して読み込み後に消すと、行が現れては消えて見えた）
     isUnknown: (repository) =>
       failedRepositories.includes(repository.repositoryFullName) || repository.deployUnknown === "failed",
-    isLoading: !rowsLoaded,
+    isLoading: (repository) => !isRowLoaded(repository),
     showAll: false,
   });
   // 全件を省いたときの本文の案内で使う。読み込み中は「設定で省略」と言い切らない（#5494）
@@ -3081,7 +3095,7 @@ export function BranchFlowView({
   function changesStateOf(repository: BranchFlowRepository): ChangesState {
     const name = repository.repositoryFullName;
     const partialFailure = pullRequestFailedRepositories.includes(name);
-    if (mergedPullRequestsLoaded && repository.branchesLoaded && !partialFailure) return "ready";
+    if (pullRequestsLoadedOf(repository) && repository.branchesLoaded && !partialFailure) return "ready";
     return partialFailure ||
       failedRepositories.includes(name) ||
       error !== null ||
@@ -3160,7 +3174,14 @@ export function BranchFlowView({
             ブランチ画面に並べるリポジトリは設定の「リポジトリ」で選ぶ */}
         <div className="order-5 flex basis-full items-center gap-2 px-4 py-2 md:contents">
           {/* まとめて公開（#5715）。新方式に切り替えたリポジトリがあるときだけ出る */}
-          <PublishBulkButton repositories={flow.repositories} />
+          <PublishBulkButton
+            /* PRが届く前のリポジトリは、件数を言い切らず「読み込み中」にする（#6700） */
+            repositories={flow.repositories.map((repository) =>
+              pullRequestsLoadedOf(repository) || error !== null
+                ? repository
+                : { ...repository, branchesLoaded: false },
+            )}
+          />
           {onEditBranchView && (
             <Button
               size="sm"
@@ -3292,9 +3313,9 @@ export function BranchFlowView({
                 (error !== null && !repository.branchesLoaded)
               }
               changesState={changesStateOf(repository)}
-              mergedPullRequestsLoaded={releasesLoaded}
-              rowLoaded={rowsLoaded}
-              rowBranchesLoaded={fetchedAt !== null}
+              mergedPullRequestsLoaded={pullRequestsLoadedOf(repository) || error !== null}
+              rowLoaded={isRowLoaded(repository)}
+              rowBranchesLoaded={branchesLoadedOf(repository)}
               isOpen={isRepositoryOpen(repository.repositoryFullName)}
               highlighted={repository.repositoryFullName === focusedRepositoryFullName}
               selectionMode={isSplit}

@@ -5,7 +5,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { fetchWithTimeout, SLOW_FETCH_TIMEOUT_MS } from "@/lib/fetch-with-timeout";
 import type { AutoRefreshIntervalMs } from "@/lib/auto-refresh";
-import type { BranchFlowResponse, RepositoryBranchStatus } from "@/types/branch-flow";
+import { isRepositoryStream, readRepositoryStream } from "@/lib/repository-stream";
+import type {
+  BranchFlowResponse,
+  BranchFlowStreamChunk,
+  BranchFlowStreamDone,
+  RepositoryBranchStatus,
+} from "@/types/branch-flow";
 
 import { clientErrorMessage } from "@/lib/client-error-message";
 type UseBranchFlowResult = {
@@ -36,6 +42,9 @@ type UseBranchFlowResult = {
  * この画面の情報は画面を開くまで誰も見ないので、開いていないときにまで消費する理由が無い。
  * **一度取得した内容は`enabled`がfalseに戻っても保持する**（画面を出入りするたびに
  * 取り直すとそれだけでGitHub APIを消費するため）。
+ *
+ * **まだ一度も揃っていない間は、取れたリポジトリから順に`branchStatuses`へ足す**（#6700）。
+ * `fetchedAt`は全件が揃うまでnullのまま。一度揃った後の取り直しは、従来どおりまとめて差し替える。
  */
 export function useBranchFlow(
   enabled: boolean,
@@ -53,6 +62,8 @@ export function useBranchFlow(
   // 自動更新から呼ぶ取得処理。取得effectの中で作った関数をここへ預け、ポーリングのeffectが
   // 取得effectを再実行させずに（＝`isLoading`を立て直さずに）呼べるようにする。
   const backgroundLoadRef = useRef<(() => Promise<void>) | null>(null);
+  // 全件が一度でも揃ったか。揃う前だけ、取れたリポジトリから順に出す（#6700）
+  const completedRef = useRef(false);
 
   const refresh = useCallback(() => setReloadKey((prev) => prev + 1), []);
 
@@ -87,7 +98,8 @@ export function useBranchFlow(
       try {
         // 応答が返らないまま決着しないと`inFlight`が立ったままになり、以後の自動更新が
         // 全部見送られる（#3387）。打ち切って失敗にし、次の周期で取り直させる
-        const res = await fetchWithTimeout("/api/branch-flow", {
+        const url = completedRef.current ? "/api/branch-flow" : "/api/branch-flow?stream=1";
+        const res = await fetchWithTimeout(url, {
           signal: controller.signal,
           timeoutMs: SLOW_FETCH_TIMEOUT_MS,
         });
@@ -99,8 +111,11 @@ export function useBranchFlow(
               : `リクエストに失敗しました (${res.status})`,
           );
         }
-        const data: BranchFlowResponse = await res.json();
+        const data: BranchFlowResponse = isRepositoryStream(res)
+          ? await readStreamed(res)
+          : await res.json();
         if (cancelled) return;
+        completedRef.current = true;
         setBranchStatuses(data.repositories);
         setFailedRepositories(data.failedRepositories);
         setFetchedAt(data.fetchedAt);
@@ -116,6 +131,34 @@ export function useBranchFlow(
           if (!background) setIsLoading(false);
         }
       }
+    }
+
+    /** 届いたリポジトリから画面へ足し、全部揃ったら一括取得と同じ形にして返す */
+    async function readStreamed(res: Response): Promise<BranchFlowResponse> {
+      const received = new Map<number, RepositoryBranchStatus>();
+      const done = await readRepositoryStream<BranchFlowStreamChunk, BranchFlowStreamDone>(
+        res,
+        ({ index, repositoryFullName, status }) => {
+          if (cancelled) return;
+          if (status === null) {
+            setFailedRepositories((prev) => [
+              ...prev.filter((name) => name !== repositoryFullName),
+              repositoryFullName,
+            ]);
+            return;
+          }
+          received.set(index, status);
+          setBranchStatuses((prev) => [
+            ...prev.filter((item) => item.repositoryFullName !== repositoryFullName),
+            status,
+          ]);
+        },
+      );
+      return {
+        repositories: [...received].sort(([a], [b]) => a - b).map(([, status]) => status),
+        fetchedAt: done.fetchedAt,
+        failedRepositories: done.failedRepositories,
+      };
     }
 
     backgroundLoadRef.current = () => load(true);

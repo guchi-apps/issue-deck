@@ -819,6 +819,15 @@ gh api repos/guchi-apps/issue-deck/issues/<親の番号>/sub_issues --method POS
 gh api repos/guchi-apps/issue-deck/issues/<親の番号>/sub_issue --method DELETE -F sub_issue_id="$CHILD_ID"
 ```
 
+**残りを子へ分けるときは、親子で待ち合わない形にする**（#6702）。子が親を`## 前提条件`に書き、親が
+子の完了を待つと、両方が進まない。
+
+- 子の前提には親Issueではなく**実装PRの番号**を書く。PRへの前提は、そのPRのマージコミットが`main`に
+  入っていれば満たしたと判定する（対応Issueがopenの途中PRでも同じ）
+- 子へ分けた作業は**親の完了条件から外す**
+- 保険として、子が親を前提に書いていても、親の実装が公開済み（「公開済み・残作業」の記録がある）なら
+  画面は待ちに数えない（`src/lib/manual-step-prerequisites.ts`の`parentPublished`。手作業Issueに限らない）
+
 本文に書く「分割元: #番号」「親: #番号」といったテキストは、**人が読む補助でしかない**。
 機械的な集計はネイティブの関係だけを見る。テキストは表記が既に3種類に割れており（`親: #N（子A）`・
 `分割元: #N`・フェーズ表の`#N`）、本文編集でも壊れるため、正として使えない。

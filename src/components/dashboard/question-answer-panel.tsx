@@ -12,6 +12,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 
+import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { MarkdownBody } from "@/components/dashboard/markdown-body";
 import {
   buildManualStepOneLiner,
@@ -249,7 +250,8 @@ export function QuestionAnswerPanel({
         )}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <Button
+          <FlowActions>
+<Button
             size="sm"
             disabled={!canSend || unreadable || !allAnswered || dispatch.isSubmitting}
             onClick={() => void send("answer")}
@@ -257,6 +259,7 @@ export function QuestionAnswerPanel({
             {dispatch.isSubmitting ? <Loader2 className="animate-spin" /> : <Check />}
             回答を送る
           </Button>
+</FlowActions>
           <Button
             variant="ghost"
             size="sm"

@@ -8,7 +8,16 @@ import {
 import type { PullRequestChangeReview } from "@/lib/pull-request-changes";
 
 function source(overrides: Partial<MergePrecheckSource> = {}): MergePrecheckSource {
-  return { ciState: "success", ciChecks: [], mergeable: true, repairRun: null, ...overrides };
+  return {
+    ciState: "success",
+    ciChecks: [],
+    mergeable: true,
+    repairRun: null,
+    // 既定はリリースPR（PR本文の表でレビューを判定する側）
+    baseRef: "main",
+    headRef: "develop",
+    ...overrides,
+  };
 }
 
 function review(
@@ -174,5 +183,30 @@ describe("buildMergePrecheck", () => {
     );
     expect(bad.overall).toBe("bad");
     expect(bad.headline).toBe("止めるべき項目があります（1件）");
+  });
+});
+
+describe("mainへ直接マージするPRのレビュー行（#6704）", () => {
+  const target = (agentReviews: MergePrecheckSource["agentReviews"]) =>
+    buildMergePrecheck(source({ headRef: "issue-1", agentReviews }), { status: "loading" });
+
+  it("記録が無ければ判定の対象外にし、変更点の取得を待たない", () => {
+    const precheck = target([]);
+    expect(row(precheck, "review").summary).toBe("レビューの記録がありません");
+    expect(precheck.overall).toBe("ok");
+  });
+
+  it("担当ごとの判定を並べ、重い方を採る", () => {
+    const precheck = target([
+      { agent: "claude", state: "lgtm" },
+      { agent: "codex", state: "changes-requested" },
+    ]);
+    expect(row(precheck, "review")).toMatchObject({ level: "bad" });
+    expect(row(precheck, "review").summary).toMatch(/問題なし ／ .*要修正/);
+  });
+
+  it("実行中・失敗は問題なしにしない", () => {
+    expect(row(target([{ agent: "claude", state: "pending" }]), "review").level).toBe("warn");
+    expect(row(target([{ agent: "claude", state: "failed" }]), "review").level).toBe("warn");
   });
 });

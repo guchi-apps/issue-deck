@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 
 import type { MobileIssueLocalFilters } from "@/components/dashboard/mobile/mobile-issue-filter-sheet";
+import { Button } from "@/components/ui/button";
 import { MobileIssueListScreen } from "@/components/dashboard/mobile/mobile-issue-list-screen";
 import { useGroupByRepo } from "@/hooks/use-group-by-repo";
 import { useShowReservedIssues } from "@/hooks/use-show-reserved-issues";
@@ -77,6 +78,9 @@ type MobileIssuesScreenProps = {
   pullRequests?: PullRequestSummary[];
   onChangeView: (view: NavViewId) => void;
   onChangeFilters: (filters: MobileIssueLocalFilters) => void;
+  /** 確認待ちの順送りを先頭から始める（#6677） */
+  onStartCheckFlow?: () => void;
+  checkFlowCount?: number;
   onSelectIssue: (issue: Issue) => void;
   onBack?: () => void;
   /** 一覧を下へ引っ張ったときのIssueの取り直し（#1893） */
@@ -118,6 +122,8 @@ export function MobileIssuesScreen({
   onChangeView,
   onChangeFilters,
   onSelectIssue,
+  onStartCheckFlow,
+  checkFlowCount = 0,
   onBack,
   onRefresh,
   fetchedAt,
@@ -264,6 +270,15 @@ export function MobileIssuesScreen({
       onChangeView={onChangeView}
       onChangeFilters={onChangeFilters}
       onSelectIssue={onSelectIssue}
+      listHeader={
+        view === "check-user" && onStartCheckFlow && checkFlowCount > 0 ? (
+          <div className="border-b px-3 py-2">
+            <Button className="min-h-11 w-full" onClick={onStartCheckFlow}>
+              順に処理する（{checkFlowCount}件）
+            </Button>
+          </div>
+        ) : undefined
+      }
       onBack={onBack}
       scrollKey={scrollKey}
       onRefresh={onRefresh}

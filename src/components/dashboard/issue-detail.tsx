@@ -22,6 +22,13 @@ import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
 import { ArtifactPreviewProvider } from "@/components/dashboard/artifact-preview";
 import { BodyCleanupButton } from "@/components/dashboard/body-cleanup-button";
 import { CommentThread } from "@/components/dashboard/comment-thread";
+import { CheckContextCard } from "@/components/dashboard/check-flow/check-context-card";
+import {
+  CHECK_FLOW_KIND_EFFECT,
+  CHECK_FLOW_KIND_LABEL,
+  resolveCheckFlowIssueKind,
+} from "@/components/dashboard/check-flow/check-flow-issue-summary";
+import { pickFallbackComment, resolveCheckContext } from "@/lib/check-flow/context";
 import { CloseIssueDialog } from "@/components/dashboard/close-issue-dialog";
 import { DeleteIssueDialog } from "@/components/dashboard/delete-issue-dialog";
 import { CommandApprovalPanel } from "@/components/dashboard/command-approval-panel";
@@ -92,6 +99,7 @@ import {
   resolveIssueExecutionTarget,
 } from "@/lib/dispatch/issue-execution-target";
 import {
+  describeSessionPermission,
   findSessionForIssue,
   isSessionWaitingInput,
   resolveIssueImplementationAgent,
@@ -389,19 +397,19 @@ export function IssueDetail({
   // 進捗ステッパーの計画フェーズをスキップ表示にするか（#2069）。コメントを持っている
   // この層でだけ判定できる
   const planningSkipped = issue ? isPlanningPhaseSkipped(issue, comments, isLoading) : false;
-  const { links: resolvedPullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(
+  const { links: pullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(
     issue?.repositoryFullName ?? null,
     issue?.number ?? null,
     comments,
   );
   const {
     pullRequests,
-    links: pullRequestLinks,
     isLoadingDetails: isPullRequestsChecking,
+    loadFailed: isPullRequestsFailed,
   } = useIssuePullRequests(
     issue?.repositoryFullName ?? null,
     issue?.number ?? null,
-    resolvedPullRequestLinks,
+    pullRequestLinks,
     // マージ待ちに加えて、PRを待っている段（`Develop PR`・`Release`）でも取り直しを続ける
     // （#2816）。ここを広げないと、CIとClaudeのレビューが動いているあいだ内訳が開いた時点で
     // 固まる。状態が確定すれば`useIssuePullRequests`が自分でポーリングを止める
@@ -631,6 +639,12 @@ export function IssueDetail({
   const pullRequestProgress =
     isPullRequestWaitingStatus(resolveProgressStatus(issue))
       ? resolveIssuePullRequestProgress(pullRequests.map(toIssuePullRequestProgressSource))
+      : null;
+  // 対応PRがまだ分からない間は、内訳の代わりに確認中・取得失敗を出す（#6701）
+  const pullRequestFetchState = isPullRequestsChecking
+    ? "checking"
+    : isPullRequestsFailed
+      ? "failed"
       : null;
   // 止まっているPR（CI失敗など）。停止パネルの見出しを原因入りにする（#3144）。
   // ステッパーの内訳と同じPRを指すよう、同じ材料・同じ確かめ方で導く
@@ -889,6 +903,22 @@ export function IssueDetail({
       noticeShown: isCheckUserNoticeShownInStatus(checkUserGuidance),
     });
 
+  // 確認待ちの種類と背景（#6677）。スマホの全画面と同じ判定
+  const checkKind = resolveCheckFlowIssueKind({
+    questionPending: questionAnswerPending,
+    planPending: planDecisionPending,
+    commandPending: commandApprovals.length > 0,
+    secretPending: false,
+    permissionPending: issueSession ? describeSessionPermission(issueSession) !== null : false,
+    mergePending: mergeApprovalPending,
+    reason: checkUserReason(stateLabels),
+  });
+  const checkContext = resolveCheckContext([
+    questionAnswerPending ? questionRequest.context : null,
+    planDecisionPending ? planRequest.plan : null,
+    ...comments.slice(-3).reverse().map((comment) => comment.body),
+  ]);
+
   return (
     // 本文・コメントの中のclaude.aiリンクもプレビューへ差し替えるので、詳細の全体を包む（#2154）
     <ArtifactPreviewProvider artifacts={artifacts}>
@@ -1142,6 +1172,7 @@ export function IssueDetail({
                 checkUserGuidance={checkUserGuidance}
                 planningSkipped={planningSkipped}
                 pullRequestProgress={pullRequestProgress}
+                pullRequestFetchState={pullRequestFetchState}
                 planReviewCreating={planReviewJobCreating}
                 handoff={{
                   comments,
@@ -1209,6 +1240,21 @@ export function IssueDetail({
             }
             decision={
               <>
+              {/* 確認待ちの背景3項目（#6677）。下の回答・承認の枠と同じ順（背景→中身→操作）にそろえる */}
+              {(isApprovalPending(stateLabels) || answerPending || planDecisionPending) && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">
+                    {CHECK_FLOW_KIND_LABEL[checkKind]}
+                  </p>
+                  <CheckContextCard
+                    context={checkContext}
+                    defaultEffect={CHECK_FLOW_KIND_EFFECT[checkKind]}
+                    fallbackBody={issue.bodyOmitted ? null : issue.body}
+                    fallbackComment={pickFallbackComment(comments)}
+                  />
+                </div>
+              )}
+
               {/* 計画なしの質問待ちのアーティファクト（#3686）。`25.artifact-required`で計画を
                   挟まないときは見た目の承認を質問で待つので、計画承認待ちと同じく**承認する場所の
                   すぐ上**へ独立カードを出す（判断材料を先に見せる。計画承認待ちでは下記の位置） */}
@@ -1428,6 +1474,7 @@ export function IssueDetail({
                   links={pullRequestLinks}
                   pullRequests={pullRequests}
                   checking={isPullRequestsChecking}
+                  loadFailed={isPullRequestsFailed}
                 />
               ) : null
             }

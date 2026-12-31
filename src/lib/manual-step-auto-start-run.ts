@@ -7,6 +7,7 @@ import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { MANUAL_STEP_LABEL } from "@/lib/github/approval-labels";
 import { dbIssueToDisplayIssue } from "@/lib/github/issue-mapper";
 import { GithubApiError } from "@/lib/github/issues-api";
+import { fetchPullRequestInProduction } from "@/lib/github/pull-request-in-production";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
 import { isTrustedGithubAuthor } from "@/lib/github/trusted-author";
 import { parseRepositoryFullName } from "@/lib/local-session";
@@ -417,6 +418,8 @@ async function resolveWithPullRequests(
           draft: pullRequest.draft,
           merged: pullRequest.merged,
           baseRef: pullRequest.base.ref,
+          inProduction:
+            pullRequest.base.ref === "develop" ? await fetchPullRequestInProduction(parsed, pullRequest, token) : null,
           linkedIssueNumber: extractLinkedIssueNumber({
             headRef: pullRequest.head.ref,
             title: pullRequest.title,

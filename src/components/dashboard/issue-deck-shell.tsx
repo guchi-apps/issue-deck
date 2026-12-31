@@ -21,6 +21,9 @@ import { GithubReferenceNavigationProvider } from "@/components/dashboard/github
 import { IssueDetail } from "@/components/dashboard/issue-detail";
 import { IssueList } from "@/components/dashboard/issue-list";
 import { MergePendingPullRequests } from "@/components/dashboard/merge-pending-pull-requests";
+import { CheckFlowOverlay } from "@/components/dashboard/check-flow/check-flow-overlay";
+import { CheckFlowPublication } from "@/components/dashboard/check-flow/check-flow-publication";
+import { CheckFlowPullRequest } from "@/components/dashboard/check-flow/check-flow-pull-request";
 import { AppBadgeSync } from "@/components/dashboard/app-badge-sync";
 import { NotificationProvider } from "@/components/dashboard/notification-state";
 import { IssuePropertiesPanel } from "@/components/dashboard/issue-properties-panel";
@@ -77,6 +80,7 @@ import { useCheckUserToastEnabled } from "@/hooks/use-check-user-toast-enabled";
 import { useShowReservedIssues } from "@/hooks/use-show-reserved-issues";
 import { useReleaseHistory } from "@/hooks/use-release-history";
 import { useDeployStatus } from "@/hooks/use-deploy-status";
+import { useCheckFlow } from "@/hooks/use-check-flow";
 import { useDispatchState } from "@/hooks/use-dispatch-state";
 import { useSnoozes } from "@/hooks/use-snoozes";
 import { useGroupByRepo } from "@/hooks/use-group-by-repo";
@@ -123,6 +127,13 @@ import {
 } from "@/lib/branch-flow";
 import { mergeHistoryPullRequests } from "@/lib/branch-flow-history";
 import { selectCheckUserRunningIssueIds } from "@/lib/check-user-attention";
+import {
+  buildCheckFlowKeys,
+  CHECK_FLOW_START,
+  checkFlowKey,
+  parseCheckFlowKey,
+  type CheckFlowKey,
+} from "@/lib/check-flow/queue";
 import { selectPlanReviewCreatingIssueIds } from "@/lib/dispatch/plan-review-list-state";
 import { summarizeRemoteSessionNav } from "@/lib/dispatch/remote-session-rules";
 import { selectReservedIssueIdsToHide, selectScheduledRunQueuedMarks } from "@/lib/nightly-run";
@@ -1562,6 +1573,35 @@ export function IssueDeckShell({
   // （#1947。`refresh`は同期の合図で、待っても取得の完了とは無関係に返る）。
   const refreshCheckUserPullRequests = openPullRequests.refreshFromPull;
 
+  // 全画面の確認待ち（#6677）。対象はスマホの確認待ちと同じ絞り込みで、保留・実行中は外す
+  const checkFlow = useCheckFlow();
+  const checkFlowKeys = useMemo(() => {
+    const checkUser = filterIssuesByView(
+      applyIssueFilters(issues, resolveFiltersForView(UNFILTERED_ISSUE_FILTERS, "check-user")),
+      "check-user",
+      currentUserLogin,
+      issues,
+    ).filter(
+      (issue) => !checkUserRunningIssueIds.has(issue.id) && !snoozedIssueIds?.has(issue.id),
+    );
+    return buildCheckFlowKeys({
+      publicationRepositories: dispatch.releases.active
+        .filter((release) => release.status === "your_turn")
+        .map((release) => release.repositoryFullName),
+      pullRequestIds: checkUserPullRequestIds,
+      issueIds: sortIssues(checkUser, "created", "check-user").map((issue) => issue.id),
+    });
+  }, [
+    issues,
+    currentUserLogin,
+    checkUserRunningIssueIds,
+    snoozedIssueIds,
+    dispatch.releases.active,
+    checkUserPullRequestIds,
+  ]);
+  const checkFlowReady =
+    dispatch.isLoaded && (openPullRequests.fetchedAt !== null || openPullRequests.error !== null);
+
   // スマホは確認待ちからマージ待ちを外し、「Pull Request」の「マージ待ち」へ寄せる（#3650）。
   // 外すのはユーザーのマージを待っているPRの対応Issueだけで、対応するopenなPRが無い
   // `01.check-merge`のIssue（事後の確認）は確認待ちに残す。PCの左メニューは変えない
@@ -1592,6 +1632,26 @@ export function IssueDeckShell({
   // 残っており、そこにはマージ済みのPRが1件も無いため、揃ったものとして描くと直前に本番へ
   // 出した版ごと画面から消える。
   const mergedPullRequestsLoaded = openPullRequests.loadedScope === "all";
+
+  // 公開画面は、`all`が揃う前でも届いたリポジトリから描く（#6700）。途中の一覧はこの画面の
+  // 中だけで使い、他の画面の件数や通知の判定には混ぜない
+  const pullRequestProgress = mergedPullRequestsLoaded ? null : openPullRequests.progress;
+  const flowPullRequests = useMemo(
+    () =>
+      pullRequestProgress === null
+        ? crossRepositoryPullRequests
+        : [
+            ...crossRepositoryPullRequests.filter(
+              (pullRequest) =>
+                !pullRequestProgress.loadedRepositories.has(pullRequest.repositoryFullName),
+            ),
+            ...applyOptimisticMerges(pullRequestProgress.pullRequests, optimisticMerges),
+          ],
+    [crossRepositoryPullRequests, pullRequestProgress, optimisticMerges],
+  );
+  const flowPullRequestFailedRepositories = pullRequestProgress
+    ? [...openPullRequests.failedRepositories, ...pullRequestProgress.failedRepositories]
+    : openPullRequests.failedRepositories;
 
   // ブランチ状況（#1455）。取得はこの画面を開いている間だけ。自動更新はユーザーが間隔を
   // 選んだときだけ回る（#1767。既定は自動更新しない）。
@@ -1768,7 +1828,7 @@ export function IssueDeckShell({
         ),
         // マージ直後のPRをマージ済みとして反映した集合（リポジトリ絞り込みは掛けない）。
         // 「過去のリリース」で取り足した古いPRは重複を除いて後ろへ足す（#4844）
-        pullRequests: mergeHistoryPullRequests(crossRepositoryPullRequests, branchFlowHistory.pullRequests),
+        pullRequests: mergeHistoryPullRequests(flowPullRequests, branchFlowHistory.pullRequests),
         // 本文とラベルは手作業Issue（71.manual-step）の紐づけに使う（#1510）。
         // どちらもDBキャッシュ由来で、渡すのに追加の取得は要らない
         issues: issues.map((issue) => ({
@@ -1790,7 +1850,7 @@ export function IssueDeckShell({
     [
       visibleRepositories,
       filters.repos,
-      crossRepositoryPullRequests,
+      flowPullRequests,
       branchFlowHistory.pullRequests,
       issues,
       branchFlowStatus.branchStatuses,
@@ -2169,6 +2229,41 @@ export function IssueDeckShell({
         ? mobileScreen.issue.repositoryFullName
         : undefined;
 
+  function renderCheckFlowItem(key: CheckFlowKey) {
+    const item = parseCheckFlowKey(key);
+    if (!item) return null;
+    if (item.kind === "publish") return <CheckFlowPublication repositoryFullName={item.id} />;
+    if (item.kind === "pr") {
+      return <CheckFlowPullRequest pullRequestId={item.id} onMerged={openPullRequests.refresh} />;
+    }
+    const issue = allIssues.find((candidate) => candidate.id === item.id);
+    if (!issue) {
+      return <p className="text-sm text-muted-foreground">このIssueは見つかりませんでした。</p>;
+    }
+    return (
+      <MobileIssueDetail
+        checkFlow
+        issue={issue}
+        issues={allIssues}
+        repositories={visibleRepositories}
+        currentUserLogin={currentUserLogin}
+        onBack={checkFlow.close}
+        onEdit={setEditingIssue}
+        onIssueUpdated={handleIssueUpdated}
+        onIssueMoved={handleIssueMoved}
+        onIssueDeleted={handleIssueDeleted}
+        onCreateFollowupIssue={openFollowupIssueDialog}
+        onCreateConfigIssue={openConfigChangeIssueDialog}
+        onCreateCodeReviewFindingIssue={openCodeReviewFindingIssueDialog}
+        onBulkCreateCodeReviewFindingIssues={openBulkCreateCodeReviewIssuesDialog}
+        onStartCodeReview={openCodeReviewDialog}
+        onSelectRepository={selectRepositoryByFullName}
+        claudeLocalModel={claudeLocalModel}
+        codexModel={codexModel}
+      />
+    );
+  }
+
   return (
     <SecretSettingsContext.Provider value={secretSettingsNavigation}>
     <DeployFailureFixIssueContext.Provider value={openIssueDraftDialog}>
@@ -2397,7 +2492,8 @@ export function IssueDeckShell({
                   isRefreshing={branchFlowStatus.isRefreshing || openPullRequests.isRefreshing}
                   error={branchFlowStatus.error ?? openPullRequests.error}
                   failedRepositories={branchFlowStatus.failedRepositories}
-                  pullRequestFailedRepositories={openPullRequests.failedRepositories}
+                  pullRequestFailedRepositories={flowPullRequestFailedRepositories}
+                  loadedPullRequestRepositories={pullRequestProgress?.loadedRepositories}
                   mergedPullRequestsLoaded={mergedPullRequestsLoaded}
                   autoRefreshIntervalMs={flowAutoRefreshIntervalMs}
                   deployAutoRefreshIntervalMs={
@@ -2463,7 +2559,13 @@ export function IssueDeckShell({
                        空振りするうえ失敗も画面に出ない（`use-pull-requests.ts`） */
                     onRefresh={openPullRequests.refreshFromPull}
                     onBack={goBack}
-                    onSelectPullRequest={(pullRequest) => selectPullRequest(pullRequest.id)}
+                    onSelectPullRequest={(pullRequest) => {
+                      selectPullRequest(pullRequest.id);
+                      // ユーザーのマージを待っているPRは全画面の確認待ちで開く（#6677）
+                      if (checkUserPullRequestIds.includes(pullRequest.id)) {
+                        checkFlow.open(checkFlowKey("pr", pullRequest.id));
+                      }
+                    }}
                     onMerged={handlePullRequestMerged}
                   />
                 ))}
@@ -2502,7 +2604,15 @@ export function IssueDeckShell({
                   checkUserRunningIssueIds={checkUserRunningIssueIds}
                   onChangeView={(view) => updateListFilters({ view })}
                   onChangeFilters={(filters) => updateListFilters(filters)}
-                  onSelectIssue={selectIssue}
+                  onSelectIssue={(issue: Issue) => {
+                    selectIssue(issue);
+                    // 確認待ちの一覧からは全画面で直接開く（#6677）
+                    if (mobileScreen.view === "check-user") {
+                      checkFlow.open(checkFlowKey("issue", issue.id));
+                    }
+                  }}
+                  onStartCheckFlow={() => checkFlow.open(CHECK_FLOW_START)}
+                  checkFlowCount={checkFlowKeys.length}
                   /* タブから直接開いたとき以外は戻る導線を出す（#525・#1951） */
                   onBack={mobileScreen.origin === "tab" ? undefined : goBack}
                   /* 一覧を下へ引っ張ったときの取り直し（#1893）。ポーリングと同じ
@@ -2646,6 +2756,20 @@ export function IssueDeckShell({
                   defaultDispatchAgent={defaultDispatchAgent}
                   dispatchFailoverEnabled={dispatchFailoverEnabled}
                   dispatchFailoverThresholdPercent={dispatchFailoverThresholdPercent}
+                  onOpenCheckFlow={() =>
+                    checkFlow.open(checkFlowKey("issue", mobileScreen.issue.id))
+                  }
+                />
+              )}
+
+              {isMobileViewport && checkFlow.value && (
+                <CheckFlowOverlay
+                  value={checkFlow.value}
+                  liveKeys={checkFlowKeys}
+                  ready={checkFlowReady}
+                  renderItem={renderCheckFlowItem}
+                  onShow={checkFlow.show}
+                  onClose={checkFlow.close}
                 />
               )}
 
@@ -2843,7 +2967,8 @@ export function IssueDeckShell({
               isRefreshing={branchFlowStatus.isRefreshing || openPullRequests.isRefreshing}
               error={branchFlowStatus.error ?? openPullRequests.error}
               failedRepositories={branchFlowStatus.failedRepositories}
-              pullRequestFailedRepositories={openPullRequests.failedRepositories}
+              pullRequestFailedRepositories={flowPullRequestFailedRepositories}
+              loadedPullRequestRepositories={pullRequestProgress?.loadedRepositories}
               mergedPullRequestsLoaded={mergedPullRequestsLoaded}
               /* 絞り込みでは無く「展開して見せる」形にする（#1750） */
               expandedRepositoryFullNames={filters.repos}
