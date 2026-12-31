@@ -101,6 +101,8 @@ SELF="$ROOT/scripts/cleanup-worktrees.sh"
 
 # shellcheck source=scripts/lib/worktree-status.sh
 source "$ROOT/scripts/lib/worktree-status.sh"
+# shellcheck source=scripts/lib/dependency-suspend.sh
+source "$ROOT/scripts/lib/dependency-suspend.sh"
 # worktreeを消す前に開発サーバーを止める（#1524）。止め方は run-issue-session.sh・
 # reap-dev-servers.sh と共有する。
 # shellcheck source=scripts/lib/dev-server.sh
@@ -546,6 +548,14 @@ for scan_index in "${!managed_dirs[@]}"; do
 
   if worktree_session_running "$n" "$base"; then
     keep_worktree "#$n セッションまたは開発サーバーが動いている" "$(session_stop_hint "$n" "$dir")"
+    continue
+  fi
+
+  # 依存待ちで仕組みが閉じたセッション（#6690）。条件が成立したら同じworktreeで起こし直す。
+  # `--force`（`--issue`で1件を名指しする指定）は人の判断として通す
+  if [[ "$FORCE" -ne 1 ]] && worktree_dependency_suspended "$n" "$TARGET_REPO"; then
+    keep_worktree "#$n 依存待ちでセッションを閉じている（条件が成立したら起こし直す）" \
+      "待ちをやめるならissue-deckの「待機を解除」を押す"
     continue
   fi
 

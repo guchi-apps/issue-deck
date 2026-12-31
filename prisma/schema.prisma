@@ -2768,6 +2768,12 @@ model SessionDependencyWait {
   notifiedKey        String?  @db.VarChar(64)
   // 再開条件を見直した履歴（#4570。JSON配列。{ at, by, before, after, reason }）
   conditionHistory   Json?
+  // 待ちを登録した時刻（再登録で更新）。ここから一定時間後にセッションを閉じる（#6690）
+  registeredAt       DateTime @default(now())
+  // 仕組みがセッションを閉じた記録。これがある待ちだけを自動で起こし直す（利用者の終了と区別する）
+  suspendedAt          DateTime?
+  suspendedHost        String?   @db.VarChar(191)
+  suspendedClaudeModel String?   @db.VarChar(64)
 
 
   createdAt DateTime @default(now())

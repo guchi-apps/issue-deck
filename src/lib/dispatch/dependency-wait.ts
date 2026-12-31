@@ -382,6 +382,8 @@ export type DependencyWaitView = {
   resumeRequestedAt: string | null;
   resumeSentAt: string | null;
   resumedAt: string | null;
+  /** 仕組みがセッションを閉じた時刻（#6690。閉じていなければ`null`） */
+  suspendedAt?: string | null;
   /** 一時的な失敗からの自動再試行の回数と、次に試す時刻（#5005。予定が無ければ`null`） */
   autoRetryCount?: number;
   nextAutoRetryAt?: string | null;
@@ -457,6 +459,15 @@ export type DependencyWaitNotice = {
 };
 
 export function describeDependencyWait(view: DependencyWaitView): DependencyWaitNotice {
+  const notice = describeDependencyWaitStatus(view);
+  if (!view.suspendedAt || (view.status !== "WAITING" && view.status !== "NEEDS_CONFIRM")) return notice;
+  return {
+    ...notice,
+    nextStep: `${notice.nextStep} セッションは閉じています（作業ツリーと会話の履歴は残っています）。再開するときは会話を引き継いで起こし直します。`,
+  };
+}
+
+function describeDependencyWaitStatus(view: DependencyWaitView): DependencyWaitNotice {
   const remaining = view.results.filter((r) => r.satisfied !== true);
   const remainingText = remaining.length
     ? remaining.map((r) => `${describeWaitTarget(view.dependency, r.condition)}（${r.detail}）`).join("、")
