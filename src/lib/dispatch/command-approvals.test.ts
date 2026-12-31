@@ -4,6 +4,7 @@ const h = vi.hoisted(() => ({
   approval: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn(), count: vi.fn() },
   questionCount: vi.fn(),
   repositories: vi.fn(),
+  session: vi.fn(),
   resolve: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({
@@ -11,6 +12,7 @@ vi.mock("@/lib/db", () => ({
     manualStepCommandApproval: h.approval,
     sessionQuestionRequest: { count: h.questionCount },
     repository: { findMany: h.repositories },
+    dispatchSession: { findFirst: h.session },
   },
 }));
 vi.mock("@/lib/dispatch/session-plan", () => ({ resolveSessionPlanCheckUser: h.resolve }));
@@ -94,5 +96,33 @@ describe("コマンドの承認（#6678）", () => {
       .mockResolvedValueOnce([row(), row({ id: "a2", repositoryFullName: "example/other" })]);
     h.repositories.mockResolvedValue([{ fullName: "example/sample" }]);
     expect((await listWaitingCommandApprovals("u1", NOW)).map((view) => view.id)).toEqual(["a1"]);
+  });
+
+  const listPrevious = async (previous: object, sessionStartedAt: Date | null = null) => {
+    h.approval.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([row()]);
+    h.repositories.mockResolvedValue([{ fullName: "example/sample" }]);
+    h.approval.findFirst.mockResolvedValue(previous);
+    h.session.mockResolvedValue(sessionStartedAt ? { firstSeenAt: sessionStartedAt } : null);
+    return (await listWaitingCommandApprovals("u1", NOW))[0]?.previous;
+  };
+  const DECIDED_AT = new Date(NOW.getTime() - 60_000);
+  const approved = () => row({ id: "a0", status: "APPROVED", decidedAt: DECIDED_AT });
+
+  it("直前の依頼が許可されていれば「直前の操作」として返す", async () => {
+    expect(await listPrevious(approved())).toMatchObject({ decidedAt: DECIDED_AT.toISOString() });
+    expect(h.approval.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: { not: "a1" }, status: { not: "WAITING" } }),
+        orderBy: { createdAt: "desc" },
+      }),
+    );
+  });
+
+  it.each(["REJECTED", "EXPIRED"])("直前の依頼が%sなら、それより前の許可を出さない", async (status) => {
+    expect(await listPrevious(row({ id: "a0", status, decidedAt: DECIDED_AT }))).toBeNull();
+  });
+
+  it("前のセッションで許可したものは出さない", async () => {
+    expect(await listPrevious(approved(), new Date(NOW.getTime() - 30_000))).toBeNull();
   });
 });

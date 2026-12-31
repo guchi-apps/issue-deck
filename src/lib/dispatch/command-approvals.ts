@@ -172,22 +172,36 @@ export async function listWaitingCommandApprovals(
   );
 }
 
-/** これより前の許可は「直前」として出さない（承認の待ち時間より長い、前のセッションのもの） */
+/** これより前の許可は「直前」として出さない（承認の待ち時間より長く空いたもの） */
 const PREVIOUS_APPROVAL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-function findPreviousApproved(
+/**
+ * 画面の「直前の操作は許可済み」に出す依頼。**直前の依頼が許可されたときだけ返す**——直前が却下・
+ * 期限切れなのに、さらに前の許可を遡って出さない（#6738）。前のセッションで許可したものも出さない。
+ */
+async function findPreviousApproved(
   row: ManualStepCommandApproval,
   now: Date,
 ): Promise<ManualStepCommandApproval | null> {
-  return db.manualStepCommandApproval.findFirst({
-    where: {
-      repositoryFullName: row.repositoryFullName,
-      issueNumber: row.issueNumber,
-      status: "APPROVED",
-      decidedAt: { gte: new Date(now.getTime() - PREVIOUS_APPROVAL_MAX_AGE_MS) },
-    },
-    orderBy: { decidedAt: "desc" },
-  });
+  const issue = { repositoryFullName: row.repositoryFullName, issueNumber: row.issueNumber };
+  const [previous, session] = await Promise.all([
+    db.manualStepCommandApproval.findFirst({
+      where: { ...issue, id: { not: row.id }, status: { not: "WAITING" }, createdAt: { lte: row.createdAt } },
+      orderBy: { createdAt: "desc" },
+    }),
+    // いまのセッションがいつ始まったか。同じ名前で起こし直した行は`firstSeenAt`が入れ直される
+    db.dispatchSession.findFirst({
+      where: issue,
+      orderBy: { firstSeenAt: "desc" },
+      select: { firstSeenAt: true },
+    }),
+  ]);
+  if (previous?.status !== "APPROVED" || !previous.decidedAt) return null;
+  const since = Math.max(
+    now.getTime() - PREVIOUS_APPROVAL_MAX_AGE_MS,
+    session?.firstSeenAt.getTime() ?? 0,
+  );
+  return previous.decidedAt.getTime() >= since ? previous : null;
 }
 
 export async function sweepCommandApprovals(now: Date = new Date()): Promise<void> {
