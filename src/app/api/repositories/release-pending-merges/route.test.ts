@@ -239,7 +239,7 @@ describe("GET /api/repositories/release-pending-merges", () => {
   /**
    * CI通過後にClaudeのレビュー・マージ可否の判定が走っている窓（#2326）。判定のcheck-runは
    * CI状態の集約から外してある（#1799）ため`ciState`は`success`のまま。押せる操作が無い
-   * あいだは通知ベル・スマホの一覧・フッターの件数から外す。
+   * あいだはスマホの一覧・フッターの件数から外す。
    */
   it("リリースPRの自動マージ可否の判定中はマージ待ちにしない（#2326）", async () => {
     fetchOpenPullRequestsForBase.mockImplementation(

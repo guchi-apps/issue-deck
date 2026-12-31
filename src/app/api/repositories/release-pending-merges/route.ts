@@ -68,7 +68,7 @@ async function handleGET() {
   // 元は`hasClaudeWorkflow: true`で先に絞っていたが、これは`claude-issue-dispatch.yml`の有無で
   // 「リリースworkflow導入済み」を代用していたもので、#1538が「ブランチ」画面のボタンについて
   // 既に取り除いた代用と同じものだった。無人実行（計画〜実装）を入れずにリリースフローだけを
-  // 載せたリポジトリ（`subpc`・`vps`）では、ボタンは出るのに通知ベルとスマホのバッジにだけ
+  // 載せたリポジトリ（`subpc`・`vps`）では、ボタンは出るのにスマホのバッジにだけ
   // 出てこない、という食い違いになる。
   const repositories = await db.repository.findMany({
     where: {

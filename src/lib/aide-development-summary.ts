@@ -490,7 +490,7 @@ export function buildDevelopmentSummary(input: SummaryInput): DevelopmentSummary
       ...filterPullRequestsByView(open, "in-progress"),
       ...filterPullRequestsByView(open, "release").filter((pr) => !pr.draft && pr.ciState !== "success" && pr.ciState !== "failure"),
     ].filter((pr) => !pr.draft && !isPublishPullRequest(pr));
-    // 公開PR（#5713）は公開の記録で扱う。あなたの番だけを人の待ちに数える（画面の一覧・ベルと同じ。#5922）
+    // 公開PR（#5713）は公開の記録で扱う。あなたの番だけを人の待ちに数える（画面の一覧と同じ。#5922）
     const mergeWaiting = [...pullRequestsAwaitingUserMerge(open), ...open.filter((pr) => !pr.draft && isPublicationWaitingForUser(pr))];
     const awaitingSet = new Set(mergeWaiting.map((pr) => pr.id));
     for (const pr of open) {

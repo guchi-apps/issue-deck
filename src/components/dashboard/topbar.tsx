@@ -19,14 +19,12 @@ import {
 
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { DispatchQueueButton } from "@/components/dashboard/dispatch-queue-button";
-import { NotificationButton } from "@/components/dashboard/notification-button";
 import { RemoteSessionPopover } from "@/components/dashboard/remote-session-popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import type { IssueFilters } from "@/hooks/use-issue-filters";
-import type { NotificationTarget } from "@/lib/notifications";
 import type { ConnectedRepository } from "@/types/repository";
 import type { CurrentUser } from "@/types/user";
 
@@ -82,12 +80,8 @@ type TopBarProps = {
   onCreateIssue: () => void;
   /** リモートセッションのポップオーバー（#4991）で起動先に並べるリポジトリ */
   remoteSessionRepositories?: ConnectedRepository[];
-  /** 通知ベルの項目を押したときの遷移 */
-  onOpenNotificationTarget: (target: NotificationTarget) => void;
-  /** 実行キューの行のタイトルを押したときの遷移（#1625）。通知ベルと同じくIssue詳細を開く */
+  /** 実行キューの行のタイトルを押したときの遷移（#1625）。Issue詳細を開く */
   onOpenIssue: (issueId: string) => void;
-  onOpenCheckUserView: () => void;
-  onOpenFlow: () => void;
   isSidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   onOpenSettings: () => void;
@@ -117,10 +111,7 @@ export function TopBar({
   assigneeOptions,
   onCreateIssue,
   remoteSessionRepositories = [],
-  onOpenNotificationTarget,
   onOpenIssue,
-  onOpenCheckUserView,
-  onOpenFlow,
   isSidebarCollapsed,
   onToggleSidebar,
   onOpenSettings,
@@ -412,15 +403,6 @@ export function TopBar({
 
       {/* 起動中のリモートセッションを開く・新しく起動する（#4991） */}
       <RemoteSessionPopover repositories={remoteSessionRepositories} />
-
-      {/* リリース専用のロケットボタンを置き換え、ユーザーの操作が必要なものをリポジトリ横断で
-          1か所に集める（#1614）。リリースの起動・マージは「ブランチ」画面が持つ。
-          材料は`NotificationProvider`から読むためここでは渡さない（#1772） */}
-      <NotificationButton
-        onOpenTarget={onOpenNotificationTarget}
-        onOpenCheckUserView={onOpenCheckUserView}
-        onOpenFlow={onOpenFlow}
-      />
 
       <button
         type="button"

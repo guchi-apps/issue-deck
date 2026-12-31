@@ -16,7 +16,6 @@ import {
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
-import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { NavCount } from "@/components/dashboard/nav-count";
 import { Input } from "@/components/ui/input";
 import { useRepositoryReleaseStatuses } from "@/hooks/use-repository-release-statuses";
@@ -131,8 +130,6 @@ export function MobileReposScreen({
         <ClaudeUsageGauge variant="mobile" />
         {/* 実行状況（#1638）。画面固有の操作の右隣＝ヘッダーの右端に固定する */}
         <MobileDispatchStatusButton />
-        {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
-        <MobileNotificationButton />
         <MobileSettingsButton />
       </header>
 

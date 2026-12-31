@@ -117,7 +117,7 @@ export function describeAutoRefreshState(intervalMs: AutoRefreshIntervalMs): str
 
 /**
  * 手動更新ボタンのツールチップ（#1797）。押すと何が起きるかと、放っておいても更新されるのかの
- * 両方を出す。ブランチ画面の「更新」・通知ベル・実行キューの更新インジケーターで共通に使う。
+ * 両方を出す。ブランチ画面の「更新」・実行キューの更新インジケーターで共通に使う。
  */
 export function describeRefreshButtonHint(intervalMs: AutoRefreshIntervalMs): string {
   return `今すぐ更新（${describeAutoRefreshState(intervalMs)}）`;

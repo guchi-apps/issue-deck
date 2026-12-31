@@ -203,12 +203,11 @@ export function sortPullRequestsByUpdated(
  * `in-progress`側へ入れる**（#2283）。判定ワークフロー（`claude-review-develop.yml`）の
  * check-runはCI状態の集約から外してあるため（#1799）、Claudeがレビューしている最中でも
  * `ciState`は`success`になり「マージ待ち」に並んでいた。だが判定中は画面のマージボタン自体が
- * 無効で（#1968）、押せる操作が何も無い。ベルの「対応が必要なもの」もこの母集団を使うため、
- * 一覧・件数バッジからも同時に外れる（`lib/notifications.ts`）。
+ * 無効で（#1968）、押せる操作が何も無い。一覧と件数バッジは同じ母集団を使うため、同時に外れる。
  *
  * **CI失敗（`ciState`が`failure`）だけは判定中でも`completed`に残す。** 判定はCIと並行に走り、
  * `wait-for-ci`はCIのconclusionを見ずに抜ける（#2066）ため、**CIが落ちた後も判定が終わるまでの
- * 数分は`pending`のまま**になる。この窓で外すと、ベルの赤い「チェック失敗」がその間だけ消える。
+ * 数分は`pending`のまま**になる。この窓で外すと、赤い「チェック失敗」がその間だけ消える。
  * 判定の結果がどうであれCIが落ちたPRは人が直すしかなく、`isMergeWaitingForChecks`が
  * 「待っても解消しないもの」としてCI失敗を外さないのと同じ扱いにそろえる。
  *
@@ -234,7 +233,7 @@ export function filterPullRequestsByView(
     if (isProductionReleasePullRequest(pullRequest)) return false;
     if (view === "all") return true;
     // 共通知識の反映PRは専用メニュー「共通知識」の件数で扱う（#3082）。実行中・マージ待ちの
-    // 一覧・件数・丸・ベルはここを通るため、ここで外せば全部から消える
+    // 一覧・件数・丸はここを通るため、ここで外せば全部から消える
     if (isPromotionPullRequest(pullRequest)) return false;
     const developSync = developSyncDisplayState(pullRequest, now);
     if (developSync === "progressing") return false;
@@ -266,21 +265,6 @@ function isMergeCompleted(pullRequest: PullRequestSummary): boolean {
       (pullRequest.ciState === "success" && !isMergeJudgementPending(pullRequest.mergeJudgement)))
   );
 }
-
-/**
- * 「マージ待ち」の母集団に、本番リリースPRのマージ待ち分も足したもの（#4542）。ベルの通知用。
- * 通常のマージ待ちビューからは本番リリースPRを外したが、人がマージするまで進まないため通知は拾い続ける。
- */
-export function filterMergePendingIncludingRelease(
-  pullRequests: PullRequestSummary[],
-): PullRequestSummary[] {
-  return [
-    ...filterPullRequestsByView(pullRequests, "completed"),
-    // 公開PRはあなたの番のときだけ上の`completed`に入っている。進行中は公開の工程がマージするので足さない（#5900）
-    ...filterPullRequestsByView(pullRequests, "release").filter((pullRequest) => !isPublishPullRequest(pullRequest) && isMergeCompleted(pullRequest)),
-  ];
-}
-
 
 /**
  * 左メニュー「Pull Request」セクションに出す件数（#1389）。`null`は「件数を出さない」。

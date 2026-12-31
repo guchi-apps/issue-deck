@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   CHECK_USER_TOAST_MAX_HOLD_MS,
   findLinkedPullRequest,
-  isMergeAwaitingCi,
   isMergeCheckUser,
   resolveCheckUserToasts,
   type PendingCheckUserToast,
@@ -142,35 +141,6 @@ describe("isMergeCheckUser", () => {
 
   it("00.check-userが付いていなければ対象外", () => {
     expect(isMergeCheckUser(makeIssue({ labels: [] }))).toBe(false);
-  });
-});
-
-describe("isMergeAwaitingCi", () => {
-  it("マージ待ちで対応PRのCIが実行中ならtrue", () => {
-    expect(isMergeAwaitingCi(makeIssue(), [makePullRequest()])).toBe(true);
-  });
-
-  it("CIが確定していればfalse", () => {
-    expect(isMergeAwaitingCi(makeIssue(), [makePullRequest({ ciState: "success" })])).toBe(false);
-    expect(isMergeAwaitingCi(makeIssue(), [makePullRequest({ ciState: "failure" })])).toBe(false);
-  });
-
-  it("理由が計画の承認・質問への回答ならCIを見ない", () => {
-    for (const reason of ["01.check-plan", "01.check-input", "01.check-blocked"]) {
-      const issue = makeIssue({ labels: [label("00.check-user"), label(reason)] });
-      expect(isMergeAwaitingCi(issue, [makePullRequest()])).toBe(false);
-    }
-  });
-
-  it("理由ラベルが配られていないリポジトリでは対応PRの有無で判断する", () => {
-    const issue = makeIssue({ labels: [label("00.check-user")] });
-    expect(isMergeAwaitingCi(issue, [makePullRequest()])).toBe(true);
-    expect(isMergeAwaitingCi(issue, [])).toBe(false);
-  });
-
-  it("00.check-userが付いていなければ常にfalse", () => {
-    const issue = makeIssue({ labels: [label("01.check-merge")] });
-    expect(isMergeAwaitingCi(issue, [makePullRequest()])).toBe(false);
   });
 });
 

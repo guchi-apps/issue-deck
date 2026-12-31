@@ -33,7 +33,7 @@ export type ReleaseMergePendingCounts = {
  *
  * **CIが実行中のPRは数えない。** 数える材料の`pendingMerge`が、CIが`pending`でなくなった
  * 時点でだけ埋まるため（`api/repositories/release-pending-merges/route.ts`。#1433）。
- * 押しても弾かれる状態を「待っている」と数えないのは、通知ベル・リポジトリ一覧のバッジと
+ * 押しても弾かれる状態を「待っている」と数えないのは、リポジトリ一覧のバッジと
  * 同じ判定で、ここだけ基準を変えると同じ状態が場所によって別の数になる。
  *
  * **1リポジトリから数えるのは最大1本。** APIが`pendingMerge`を1つしか返さず、
@@ -67,7 +67,7 @@ export function countReleaseMergePending(
 
 /**
  * バッジに添える文言（`title`・`aria-label`）。**バッジは合計しか出さない**ため、
- * 内訳はここでしか読めない。文言は`releaseMergeTargetLabel`から得て、通知ベル・
+ * 内訳はここでしか読めない。文言は`releaseMergeTargetLabel`から得て、
  * ブランチ画面と同じ言い方に揃える。
  */
 export function describeReleaseMergePending(counts: ReleaseMergePendingCounts | null): string {

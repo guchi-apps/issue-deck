@@ -306,7 +306,7 @@ describe("SidebarNav", () => {
     );
   });
 
-  // Auto-merge有効でCI成功のPR・自動修復中のPRは放っておけば片付く（ベルと同じ除外）
+  // Auto-merge有効でCI成功のPR・自動修復中のPRは放っておけば片付く（丸を出さない）
   it("マージ待ちが自動で進むものだけなら丸にしない", () => {
     renderSidebar({ all: 4, "in-progress": 2, completed: 2, release: 0 }, NAV_COUNTS, {
       mergePendingAttention: { total: 2, autoMerging: 1, repairing: 1, actionRequired: 0 },

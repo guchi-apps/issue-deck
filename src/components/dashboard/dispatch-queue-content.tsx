@@ -352,7 +352,7 @@ export function DispatchQueueContent({
 /**
  * いつ時点の内容かを出し、押すと取り直す1行（#1773）。
  *
- * **ボタン本体は通知ベルと共通**（`refresh-indicator-button.tsx`。#1909）。ここが持つのは
+ * **ボタン本体は`refresh-indicator-button.tsx`**（#1909）。ここが持つのは
  * 右端へ寄せる置き方と、何を更新するのかを表す名前だけ。
  */
 function QueueRefreshRow({ dispatch }: { dispatch: DispatchStateHandle }) {
@@ -380,7 +380,7 @@ function QueueRefreshRow({ dispatch }: { dispatch: DispatchStateHandle }) {
  * - **見るべき失敗が残っていれば、その数字を赤くする**（#1519・#2265）。**数字と失敗の印を
  *   排他にしない。** 元は「動いていなければ赤いドット」だったが、数字がセッション本数になると
  *   走っている間はずっと数字側が出るため、そのままでは失敗が閉じたボタンから読めなくなる。
- *   色を変える形は通知ベルのバッジ（`NotificationBadge`）と同じ規則
+ *   色を変える形は下のナビのバッジ（`NotificationBadge`）と同じ規則
  * - **セッションが0本でジョブだけ積まれているときは数字ではなく点**。数字の意味を
  *   「セッション本数」に固定するためで、この状態（起動待ちの数十秒か、pollerが取りに来ていない）は
  *   開いて理由（`describeDispatchQueueStall`）を読むべきものなので、件数より合図の方が合う

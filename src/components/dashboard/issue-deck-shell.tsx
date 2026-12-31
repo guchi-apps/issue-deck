@@ -56,7 +56,6 @@ import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { SecretSettingsContext, type SecretSettingsTarget } from "@/components/dashboard/secret-input-link";
 import { MobileSettingsButton, MobileSettingsContext } from "@/components/dashboard/mobile/mobile-settings-button";
-import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import { RemoteSessionView } from "@/components/dashboard/remote-session-view";
 import { IdeasPanel } from "@/components/dashboard/ideas-panel";
 import { IosExtensionsPanel } from "@/components/dashboard/ios-extensions-panel";
@@ -165,7 +164,6 @@ import { ISSUE_SEARCH_CANDIDATE_LIMIT } from "@/lib/claude/limits";
 import { buildIssueListScrollKey } from "@/lib/issue-list-scroll";
 import { resolveProgressStatus } from "@/lib/issue-progress";
 import { isPullRequestWaitingStatus } from "@/lib/issue-pull-request-progress";
-import type { NotificationTarget } from "@/lib/notifications";
 import {
   applyIssueFilters,
   computeLabelSummary,
@@ -979,7 +977,7 @@ export function IssueDeckShell({
   // **`dispatch.fetchedAt`では代用しない。** 取得が失敗している間は進まないため、落ちた
   // セッションのIssueが確認待ちの件数から外れたまま戻らなくなる（数え漏らす側へは倒さない）。
   const now = useNow(60_000);
-  // 「いまは実施しない」（#2398）。**画面で1回だけ取り、件数・一覧・ベル・トーストへ配る**
+  // 「いまは実施しない」（#2398）。**画面で1回だけ取り、件数・一覧・トーストへ配る**
   const { snoozes, snooze, unsnooze } = useSnoozes();
 
   const issuePolling = useIssuePolling((polledIssues) => {
@@ -1231,7 +1229,7 @@ export function IssueDeckShell({
     [filters],
   );
 
-  // ユーザーが「いまは実施しない」として伏せたIssue（#2398）。**件数・一覧・ベル・トースト・
+  // ユーザーが「いまは実施しない」として伏せたIssue（#2398）。**件数・一覧・トースト・
   // 合図（オレンジの丸・スピナー）が同じ集合を読む**ので、`checkUserRunningIssueIds`と同じく
   // ここで1回だけ求めて配る。**下の合図の判定より前に置く**——合図の母集団からも引くため。
   const snoozedIssueIds = useMemo(
@@ -1353,7 +1351,7 @@ export function IssueDeckShell({
   }, [openPullRequests.pullRequests, filters.repos, optimisticMerges]);
 
   // リポジトリ横断で見る場所へ渡す母集団。**TopBarのリポジトリ絞り込みには従わせない。**
-  // 渡す先はヘッダーの通知ベル（#1614）・「ユーザーの確認待ち」に並ぶマージ待ちPR・
+  // 渡す先は「ユーザーの確認待ち」に並ぶマージ待ちPR・
   // ブランチ画面（#1750）の3つで、どれもリポジトリ横断で「いま人が動かないと止まるもの」を
   // 見る場所。Issue側（絞り込みを適用しないビュー）と揃えないと、絞り込んだ瞬間にPRだけ消えて
   // 件数の意味が変わる。マージ済みとして先に反映したぶん（#1756）だけは、こちらにも効かせる
@@ -1364,7 +1362,7 @@ export function IssueDeckShell({
   );
 
   // 確認待ちのうち、まだエージェントが動いていて押せる操作が無いもの（#2174）。
-  // **左メニューの件数・一覧のヘッダー・ベルが同じ集合を読む**ので、ここで1回だけ求めて配る。
+  // **左メニューの件数・一覧のヘッダーが同じ集合を読む**ので、ここで1回だけ求めて配る。
   const checkUserRunningIssueIds = useMemo(
     () =>
       selectCheckUserRunningIssueIds(checkUserIssues, {
@@ -1479,7 +1477,7 @@ export function IssueDeckShell({
   // 「マージ待ち」の行にオレンジの丸を点けるかの判定材料（#2334）。**行に出す数字は上の
   // `pullRequestNavCounts`のまま**で、こちらは「そのうち人が手を動かすまで進まないものが
   // 何件か」を数える。Auto-merge有効でCI成功のPRと自動修復中のPRは放っておけば片付くため、
-  // ベル（`lib/notifications.ts`）と同じ理由で丸から外す。母集団は件数と同じ
+  // 放っておけば片付くため丸から外す。母集団は件数と同じ
   // `visiblePullRequests`にそろえる（違えると丸の中の数字だけ別の数え方になる）。
   const mergePendingAttention = useMemo(
     () => countMergePendingAttention(visiblePullRequests, openPullRequests.fetchedAt !== null),
@@ -1673,7 +1671,7 @@ export function IssueDeckShell({
 
   // 用の済んだPush通知を、この端末の通知センターから閉じる（#2407）。`public/sw.js`が
   // 通知を閉じるのはタップされたときだけなので、片付いたぶんはここで閉じる。
-  // **渡すのは絞り込み前の全Issue**——ベルと同じく、いま見ているリポジトリに関係なく
+  // **渡すのは絞り込み前の全Issue**——いま見ているリポジトリに関係なく
   // 届いた通知を対象にする。Issue一覧はサーバー側の取得結果から始まるので常にあるが、
   // PR一覧はマウント後の取得を待つ（`fetchedAt`がnullのうちは判断させない）
   usePushNotificationCleanup({
@@ -2015,19 +2013,6 @@ export function IssueDeckShell({
     },
   };
 
-  /** ヘッダーの通知ベル（#1614）の項目を押したときの遷移 */
-  function openNotificationTarget(target: NotificationTarget) {
-    if (target.kind === "issue") {
-      openIssueFromLink(target.issueId);
-      return;
-    }
-    if (target.kind === "pull-request") {
-      openPullRequestUrl(target.pullRequestId);
-      return;
-    }
-    selectFlowPane();
-  }
-
   /**
    * リリース後の動作確認の対象リポジトリを切り替える（#2930）。
    *
@@ -2281,20 +2266,10 @@ export function IssueDeckShell({
         selectPullRequestModal(buildPullRequestId(reference.repositoryFullName, reference.number))
       }
     >
-      {/* 通知ベルの材料（#1772）。PCのトップバーとスマホの各画面のヘッダーが同じものを読む。
-          リリース状況の取得を1本に保つため、ここで1回だけ用意して配る。
-          ベルを開いている間の取り直し（#1909）もここが持つ取得口を使い回す——ベル専用の
-          取得口を足すと、同じIssue・PRを2本のポーリングで取りに行くことになる */}
+      {/* リリース状況の件数とまとめての取り直し（#1772）。取得を1本に保つため、ここで1回だけ
+          用意して配る。取り直しは既存の取得口を使い回す（#1909） */}
       <NotificationProvider
         repositories={repositories}
-        issues={issues}
-        pullRequests={crossRepositoryPullRequests}
-        /* 実行中の確認待ちはベルから外す（#2174・#3787）。左メニューの件数と同じ集合 */
-        checkUserRunningIssueIds={checkUserRunningIssueIds}
-        sessions={dispatch.sessions}
-        /* 保留中は件数からも一覧からも外してあるので、ベルからも外す（#2398） */
-        snoozes={snoozes}
-        now={now}
         onRefreshIssues={issuePolling.refresh}
         onRefreshPullRequests={openPullRequests.refreshInBackground}
         isRefreshingPullRequests={openPullRequests.isRefreshing}
@@ -2325,11 +2300,8 @@ export function IssueDeckShell({
             )
           }
           remoteSessionRepositories={remoteSessionRepositories}
-          onOpenNotificationTarget={openNotificationTarget}
           /* 実行キューの行のタイトルからIssue詳細を開く（#1625） */
           onOpenIssue={openIssueFromLink}
-          onOpenCheckUserView={() => selectView("check-user")}
-          onOpenFlow={selectFlowPane}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
           onOpenSettings={() => {
@@ -2439,7 +2411,6 @@ export function IssueDeckShell({
                       <>
                         <ClaudeUsageGauge variant="mobile" />
                         <MobileDispatchStatusButton />
-                        <MobileNotificationButton />
                         <MobileSettingsButton />
                       </>
                     }

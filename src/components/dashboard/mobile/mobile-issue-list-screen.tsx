@@ -8,7 +8,6 @@ import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { IssueList } from "@/components/dashboard/issue-list";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { MobileSettingsButton } from "@/components/dashboard/mobile/mobile-settings-button";
-import { MobileNotificationButton } from "@/components/dashboard/mobile/mobile-notification-button";
 import {
   MobileIssueFilterSheet,
   type MobileIssueLocalFilters,
@@ -359,8 +358,6 @@ export function MobileIssueListScreen({
           {showUsageGauge && <ClaudeUsageGauge variant="mobile" />}
           {/* 実行状況（#1638）。画面固有の操作の右隣＝ヘッダーの右端で全画面そろえる */}
           <MobileDispatchStatusButton dispatch={dispatch} />
-          {/* 通知ベル（#1772）。実行状況の右隣で全画面そろえる */}
-          <MobileNotificationButton />
           <MobileSettingsButton />
         </div>
       </header>
