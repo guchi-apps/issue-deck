@@ -1811,6 +1811,9 @@ pollerの起動の上限は15分（`DISPATCH_LAUNCH_TIMEOUT_SECONDS`）なのに
 
 ## PRレビュー（`PR_REVIEW`・#3990）
 
+`main`へ直接マージするPRのレビュー（Claude・Codex。#6704）もこのジョブを使う。仕組みは
+[code-review.md](code-review.md)「mainへ直接マージするPRのレビュー」。
+
 develop向けPRのAIレビュー（Codex）を運ぶジョブ。**セッション枠を消費せず、制御ジョブと同じ「枠外」で払い出す**（`prReview`を申告したpollerだけ。`DispatchHost.prReviewCapable`）。PR番号・base/head SHA・判定は専用列（`prNumber`・`baseSha`・`headSha`・`reviewVerdict`）で、`issueNumber`には必須列の埋め草としてPR番号が入る。`activeKey`は`pr_review:<repo>#<PR>@<head SHA>:<agent>`。
 
 - 積むのはActions（`POST /api/dispatch/pr-review`・`PROGRESS_REPORT_SECRET`認証）。pollerが`start-codex-pr-review.sh --run ... <ジョブID>`をtmuxで起動し`running`を報告する。**完了・失敗の報告はレビューのスクリプト自身が送る**（`scripts/lib/pr-review-report.sh`。生存報告は60秒間隔で、10分途絶えると`TIMEOUT`）。`succeeded`には判定（`reviewVerdict`）が必須で、無ければ受け口が`FAILED`（不正な出力）に倒す。

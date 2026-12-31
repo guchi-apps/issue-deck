@@ -1455,6 +1455,9 @@ model DispatchHost {
   // 起動用スクリプトが揃っているpollerだけが申告する。`null`（未申告）は「できない」
   reviewFixCapable          Boolean?
   prReviewCapable           Boolean?
+  // mainへ直接マージするPRのClaudeレビュー（#6704）。**`null`は「できない」**。Codex用の`prReviewCapable`と
+  // 分けるのは、古いpollerが`claude`のジョブを`failed`にするため
+  claudePrReviewCapable     Boolean?
   // リリースPRの統合検証（`RELEASE_VERIFY`・#4237）を実行できるか。`null`（未申告）は「できない」
   releaseVerifyCapable      Boolean?
   // リリース全体のAIレビュー（`RELEASE_REVIEW`・#4238）を実行できるか。`null`（未申告）は「できない」

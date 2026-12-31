@@ -60,6 +60,7 @@ export type ReviewUsageReport = {
 
 const PROCESS_LABELS: Record<string, string> = {
   "codex-pr-review": "Codex PRレビュー",
+  "claude-pr-review": "Claude PRレビュー",
 };
 
 const STATUS_SUFFIX: Record<ReviewUsageStatus, string> = {
