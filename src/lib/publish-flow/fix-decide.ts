@@ -43,13 +43,23 @@ export function isFixAttempt(fix: { status: string; mode?: string }): boolean {
 }
 
 /**
- * 今回の指摘に、前の修正が対象にしたものが残っているか。**分からないときは残っているとみなす**
- * （識別子が無い指摘や、識別子を残す前の修正があるとき）
+ * 今回の指摘を、前の修正が対象にしたものと比べる。識別子が無い指摘や、識別子を残す前の修正があって
+ * 比べられないときは`unknown`（聞く点は`repeated`と同じで、文面だけを分ける。#6727）
  */
-export function hasRepeatedProblem(failed: readonly CheckResult[], previousTargets: readonly (readonly string[])[]): boolean {
-  if (previousTargets.length === 0 || previousTargets.some((keys) => keys.length === 0)) return true;
+export function compareWithPrevious(
+  failed: readonly CheckResult[],
+  previousTargets: readonly (readonly string[])[],
+): "repeated" | "new" | "unknown" {
   const previous = new Set(previousTargets.flat());
-  return failed.some((r) => !r.keys?.length || r.keys.some((key) => previous.has(key)));
+  if (failed.some((r) => r.keys?.some((key) => previous.has(key)))) return "repeated";
+  const comparable = previousTargets.length > 0 && previousTargets.every((keys) => keys.length > 0);
+  return comparable && failed.every((r) => r.keys?.length) ? "new" : "unknown";
+}
+
+/** 直近の修正が取り込まれずに終わったか（指摘が残るのは当然で、「直しても残った」のではない） */
+export function lastFixUnapplied(fixes: readonly { status: string; mode?: string }[]): boolean {
+  const last = fixes.filter(isFixAttempt).at(-1);
+  return last !== undefined && last.status !== "applied";
 }
 
 /** 「指摘を直して再レビュー」で利用者が起こす修正の指示の書き出し。回数の集計にも使う */
@@ -74,8 +84,8 @@ export type AfterChecks =
   | { kind: "fix"; problems: string }
   | { kind: "ask_exhausted"; reason: string; cause: ExhaustedCause; canDefer: boolean };
 
-/** 自動修正をやめて聞く理由。費用の上限／同じ指摘が残った／回数の上限 */
-export type ExhaustedCause = "cost" | "repeated" | "rounds";
+/** 自動修正をやめて聞く理由。費用の上限／同じ指摘が残った／比べられないが解消していない／直近の修正を取り込めなかった／回数の上限 */
+export type ExhaustedCause = "cost" | "repeated" | "unresolved" | "unapplied" | "rounds";
 
 const CHECK_OUTPUT_START = "--- 実行ログの抜粋 ---";
 const CHECK_OUTPUT_END = "--- 実行ログの抜粋ここまで ---";
@@ -125,6 +135,7 @@ export function decideAfterChecks(input: {
   spentUsd: number;
   /** 前の修正ごとの、対象にした指摘の識別子 */
   previousTargets?: readonly (readonly string[])[];
+  lastFixUnapplied?: boolean;
 }): AfterChecks {
   if (input.results.some((r) => r.state === "waiting")) return { kind: "wait" };
   const failed = input.results.filter((r) => r.state === "failed");
@@ -157,7 +168,11 @@ export function decideAfterChecks(input: {
   const ask = (cause: ExhaustedCause): AfterChecks => ({ kind: "ask_exhausted", reason: problems, cause, canDefer });
   if (nextFixBudget(input.spentUsd) === null) return ask("cost");
   if (input.autoRounds >= UNCONDITIONAL_FIX_ROUNDS) {
-    if (hasRepeatedProblem(fixable, input.previousTargets ?? [])) return ask("repeated");
+    const compared = compareWithPrevious(fixable, input.previousTargets ?? []);
+    if (compared !== "new") {
+      if (input.lastFixUnapplied) return ask("unapplied");
+      return ask(compared === "repeated" ? "repeated" : "unresolved");
+    }
     if (input.autoRounds >= MAX_AUTO_FIX_ROUNDS) return ask("rounds");
   }
   return { kind: "fix", problems };
@@ -204,7 +219,11 @@ export function exhaustedQuestion(input: {
       ? `修正の費用が上限（$${FIX_COST_LIMIT_USD}）に達しました。どうしますか？`
       : input.cause === "repeated"
         ? `${rounds}回直しても同じ指摘が残っています。どうしますか？`
-        : `自動修正の上限（${MAX_AUTO_FIX_ROUNDS}回）に達しました。どうしますか？`,
+        : input.cause === "unresolved"
+          ? `${rounds}回直しても解消していません。どうしますか？`
+          : input.cause === "unapplied"
+            ? "直前の修正を取り込めず、指摘が残っています。どうしますか？"
+            : `自動修正の上限（${MAX_AUTO_FIX_ROUNDS}回）に達しました。どうしますか？`,
     detail: input.problems,
     options,
     recommendation,

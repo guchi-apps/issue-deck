@@ -80,6 +80,7 @@ import {
   autoFixRounds,
   decideAfterChecks,
   exhaustedQuestion,
+  lastFixUnapplied,
   isFixAttempt,
   reviewFailedQuestion,
   reviewFixRounds,
@@ -465,6 +466,7 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
     autoRounds: autoFixRounds(fixes),
     spentUsd: spentFixCost(fixes),
     previousTargets: await loadPreviousTargets(publication.id, fixes),
+    lastFixUnapplied: lastFixUnapplied(fixes),
   });
   if (decision.kind === "wait") return wait(publication);
   if (open) {
