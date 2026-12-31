@@ -135,8 +135,6 @@ async function handleGET(request: NextRequest) {
   // 対応PRを持つIssueの番号（#6669）。渡されたときだけ、最後に見た状態を保存・返却する
   const issueNumber = parseNumbers(searchParams.get("issue"))?.[0] ?? null;
   const cachedOnly = searchParams.get("cached") === "1";
-  // 前提条件の判定だけが、developへマージ済みのPRがmainに入ったかも調べる（#6702。1件1リクエスト）
-  const withProduction = searchParams.get("production") === "1";
 
   if (!owner || !repo || (cachedOnly ? issueNumber === null : !numbers)) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
@@ -190,6 +188,8 @@ async function handleGET(request: NextRequest) {
       })),
     );
 
+    // 前提条件の判定だけが、developへマージ済みのPRがmainに入ったかも調べる（#6702。1件1リクエスト）
+    const withProduction = searchParams.get("production") === "1";
     const inProduction = new Map<number, boolean | null>(
       await Promise.all(
         (withProduction ? pullRequests.filter((pr) => pr.merged && pr.base.ref === "develop") : []).map(
