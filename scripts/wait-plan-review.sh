@@ -27,7 +27,7 @@
 # 出力（標準出力の1行目が結果。終了コードは待ち切れなかった場合も0）:
 #   found    … 計画レビューが投稿されている（続けて本文を出力する。読んでから進む）
 #   skipped  … `21.plan-required`が付いておらず、そもそもレビューは走らない。または影響が小さいため
-#              省略した・解消確認まで済んで打ち止めにした（#3765）
+#              省略した（#3765）・出し直した計画なので再レビューしない（#6675）
 #   timeout  … 上限まで待っても届かなかった。そのまま進んでよい
 set -euo pipefail
 
@@ -110,12 +110,17 @@ latest_review() {
     --jq "[.comments[] | select((.body | contains(\"$REVIEW_MARKER\")) and (.createdAt > \"$since\")) | .body] | last // \"\""
 }
 
-# 計画レビューを省略した・打ち止めにした記録（#3765）が最新の計画より後にあれば、レビューは来ない。
-# 待つと上限いっぱい空振りするので、すぐ返す
+# レビューが来ないと分かる場合は、待つと上限いっぱい空振りするのですぐ返す。
+# - 最新の計画より後に、省略の記録がある（#3765）
+# - 前の計画へのレビューが届いていて、最新の計画より後に依頼の記録が無い（出し直した計画は
+#   自動では再レビューしない。#6675。「計画をレビュー」で依頼した場合は記録があるので待つ）
 review_not_coming() {
   local since="$1"
   gh issue view "$issue_number" "${gh_args[@]}" --json comments \
-    --jq "[.comments[] | select(((.body | contains(\"issue-deck:plan-review-skipped\")) or (.body | contains(\"issue-deck:plan-review-limit\"))) and (.createdAt > \"$since\")) | .createdAt] | length"
+    --jq "(.comments | map(select(.createdAt > \"$since\") | .body)) as \$after
+      | (\$after | any(contains(\"<!-- issue-deck:plan-review-skipped -->\")))
+        or ((\$after | any(contains(\"<!-- issue-deck:plan-review-kind:initial -->\")) | not)
+          and (.comments | any((.createdAt < \"$since\") and (.body | contains(\"$REVIEW_MARKER\")))))"
 }
 
 # 計画コメントが見つからない場合は、時刻の下限を空文字にして全件を対象にする
@@ -130,9 +135,9 @@ while :; do
     printf '%s\n' "$body"
     exit 0
   fi
-  if [ "$(review_not_coming "$since")" -gt 0 ] 2>/dev/null; then
+  if [ "$(review_not_coming "$since")" = "true" ]; then
     echo "skipped"
-    echo "計画レビューは省略または打ち止めになっています（Issueコメントに理由があります）。そのまま進んでください。"
+    echo "計画レビューは省略されたか、出し直した計画のため再レビューされません。そのまま進んでください（前の指摘への応答がIssueに残っているかは確かめてください）。"
     exit 0
   fi
   if [ "$SECONDS" -ge "$deadline" ]; then

@@ -8,7 +8,6 @@ const decide = vi.fn();
 const resolveCheckUser = vi.fn();
 const createComment = vi.fn();
 const pickByJev = vi.fn();
-const findJobs = vi.fn();
 const recordCodexDelivery = vi.fn();
 const notifyCodex = vi.fn();
 
@@ -19,10 +18,7 @@ vi.mock("@/lib/db", () => ({
       count: (...a: unknown[]) => countRequests(...a),
     },
     appSetting: { findUnique: (...a: unknown[]) => findAppSetting(...a) },
-    dispatchJob: {
-      update: (...a: unknown[]) => updateJob(...a),
-      findMany: (...a: unknown[]) => findJobs(...a),
-    },
+    dispatchJob: { update: (...a: unknown[]) => updateJob(...a) },
   },
 }));
 vi.mock("@/lib/claude/plan-review-pick", () => ({
@@ -85,7 +81,6 @@ describe("autoReflectPlanReview", () => {
       resolveCheckUser,
       createComment,
       pickByJev,
-      findJobs,
       recordCodexDelivery,
       notifyCodex,
     ]) {
@@ -96,8 +91,6 @@ describe("autoReflectPlanReview", () => {
       args.where.status === "WAITING" ? { id: "req-1", createdAt: PLAN_CREATED_AT } : null,
     );
     findAppSetting.mockResolvedValue({ planReviewAutoReflectEnabled: true, planReviewAutoReflectMaxRounds: 5 });
-    // 既定は「このIssueで届いたレビューは初回の1件だけ」
-    findJobs.mockResolvedValue([{ id: "job-2", createdAt: NEW_JOB.createdAt, requestedByUserId: null }]);
     countRequests.mockResolvedValue(0);
     pickByJev.mockResolvedValue(true);
     decide.mockResolvedValue({ ok: true });
@@ -327,41 +320,4 @@ describe("autoReflectPlanReview", () => {
     expect(updateJob).toHaveBeenCalled();
   });
 
-  it("解消確認（2回目のレビュー）で重大な問題が残れば、反映せず未解消点をまとめて人へ引き継ぐ", async () => {
-    findJobs.mockResolvedValue([
-      { id: "job-1", createdAt: OLD_JOB.createdAt, requestedByUserId: null },
-      { id: "job-2", createdAt: NEW_JOB.createdAt, requestedByUserId: null },
-    ]);
-    expect(await autoReflectPlanReview(params(WITH_FINDINGS))).toEqual({
-      reflected: false,
-      reason: "unresolved",
-    });
-    expect(pickByJev).not.toHaveBeenCalled();
-    expect(decide).not.toHaveBeenCalled();
-    const body = createComment.mock.calls[0][4].body as string;
-    expect(body).toContain("issue-deck:plan-review-unresolved");
-    expect(body).toContain("1. 見出し");
-    expect(updateJob).toHaveBeenCalled();
-  });
-
-  it("解消確認で補足だけ・指摘なしなら、何も投稿せず終える", async () => {
-    findJobs.mockResolvedValue([
-      { id: "job-1", createdAt: OLD_JOB.createdAt, requestedByUserId: null },
-      { id: "job-2", createdAt: NEW_JOB.createdAt, requestedByUserId: null },
-    ]);
-    expect(await autoReflectPlanReview(params(NOTE_ONLY))).toEqual({
-      reflected: false,
-      reason: "no_blocking",
-    });
-    expect(createComment).not.toHaveBeenCalled();
-  });
-
-  it("人が手動で積んだレビューは新しい初回として数え直し、自動反映の対象になる", async () => {
-    findJobs.mockResolvedValue([
-      { id: "job-0", createdAt: new Date("2026-09-30T10:00:00Z"), requestedByUserId: null },
-      { id: "job-1", createdAt: OLD_JOB.createdAt, requestedByUserId: null },
-      { id: "job-2", createdAt: NEW_JOB.createdAt, requestedByUserId: "user-1" },
-    ]);
-    expect(await autoReflectPlanReview(params(WITH_FINDINGS))).toEqual({ reflected: true });
-  });
 });
