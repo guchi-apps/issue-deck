@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleCheckBig, X } from "lucide-react";
 
 import { FlowFooterProvider } from "@/components/dashboard/check-flow/flow-actions";
 import { Button } from "@/components/ui/button";
 import { useLockBodyScroll } from "@/hooks/use-check-flow";
+import { useScrollToTop } from "@/hooks/use-scroll-to-top";
 import {
   CHECK_FLOW_START,
   mergeCheckFlowOrder,
@@ -48,6 +49,9 @@ export function CheckFlowOverlay({
       ? (liveKeys[0] ?? null)
       : null;
 
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  useScrollToTop(scrollContainerRef, current ?? undefined);
+
   // 描画中の状態更新（開いている間の並びを、新しく増えた項目で伸ばす）
   const merged = mergeCheckFlowOrder(order, liveKeys);
   const complete = current && !merged.includes(current) ? [current, ...merged] : merged;
@@ -84,7 +88,7 @@ export function CheckFlowOverlay({
         </span>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+      <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         <FlowFooterProvider value={footer}>
           {current ? (
             <div key={current}>{renderItem(current)}</div>

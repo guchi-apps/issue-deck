@@ -116,6 +116,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useScrollToTop } from "@/hooks/use-scroll-to-top";
 import { useIssueCommentMutations } from "@/hooks/use-issue-comment-mutations";
 import { useIssueCommentSummaries } from "@/hooks/use-issue-comment-summaries";
 import { useCodeReviewRun } from "@/hooks/use-code-review-run";
@@ -253,6 +254,8 @@ type IssueDetailProps = {
   defaultDispatchAgent?: DefaultDispatchAgent;
   dispatchFailoverEnabled?: boolean;
   dispatchFailoverThresholdPercent?: number;
+  /** 増えるたびに詳細の表示位置を先頭へ戻す（一覧で同じIssueを押し直したとき。#6736） */
+  scrollResetSignal?: number;
 };
 
 export function IssueDetail({
@@ -282,6 +285,7 @@ export function IssueDetail({
   defaultDispatchAgent = "claude",
   dispatchFailoverEnabled = true,
   dispatchFailoverThresholdPercent = 90,
+  scrollResetSignal,
 }: IssueDetailProps) {
   // 保留の期限判定に使う現在時刻（#2398）。**Issueがnullでも呼ぶ**ため、他のフックと同じ
   // 位置（早期returnより前）に置く
@@ -389,6 +393,7 @@ export function IssueDetail({
   const [isLinkCopied, setIsLinkCopied] = useState(false);
   const [isImageUploading, setIsImageUploading] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollToTop = useScrollToTop(scrollContainerRef, issue?.id, scrollResetSignal);
   const issueSuggestions = useMemo(
     () => (issue ? getRepoIssueSuggestions(issues, issue.repositoryFullName) : []),
     [issues, issue],
@@ -509,6 +514,8 @@ export function IssueDetail({
    */
   function handleCheckUserResolved() {
     if (!issue) return;
+    // ラベルが既に外れていても、回答した事実は同じなので先に戻す
+    scrollToTop(issue.id);
     const labels = withoutCheckUserLabels(issue.labels);
     if (labels.length === issue.labels.length) return;
     onIssueUpdated({ ...issue, labels, checkUserLabeledAt: null });
@@ -570,6 +577,7 @@ export function IssueDetail({
     if (created) {
       setComments((prev) => [...prev, created]);
       onIssueUpdated({ ...updated, commentCount: updated.commentCount + 1 });
+      scrollToTop(updated.id);
       return true;
     }
 
@@ -612,7 +620,9 @@ export function IssueDetail({
       stateReason: "not_planned",
       labels: labelsAfterApproval(issue.labels),
     });
-    if (updated) onIssueUpdated(updated);
+    if (!updated) return;
+    onIssueUpdated(updated);
+    scrollToTop(updated.id);
   }
 
   async function handleRequestContinuation() {

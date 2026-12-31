@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -150,7 +150,11 @@ vi.mock("@/hooks/use-pull-request-merge-mutation", () => ({
 
 // 中身の描画はこのテストの対象外。自前でfetchするものだけ差し替える
 vi.mock("@/components/dashboard/comment-thread", () => ({
-  CommentThread: () => <div data-testid="comment-thread" />,
+  CommentThread: ({ onDismissCheckUser }: { onDismissCheckUser?: (text?: string) => void }) => (
+    <div data-testid="comment-thread">
+      <button type="button" data-testid="dismiss-check-user" onClick={() => onDismissCheckUser?.()} />
+    </div>
+  ),
 }));
 vi.mock("@/components/dashboard/issue-session-status", () => ({
   IssueSessionStatus: () => null,
@@ -994,5 +998,53 @@ describe("全画面の確認待ち（#6677）", () => {
     expect(screen.getByTestId("check-context").textContent).toContain("方針の承認が要る");
     expect(within(screen.getByRole("list", { name: "計画の要点" })).getByText("並び替えボタン")).toBeTruthy();
     expect(screen.getByRole("button", { name: /承認して実装へ進む/ })).toBeTruthy();
+  });
+});
+
+/** 詳細はIssueを切り替えても同じスクロール領域を使い回すため、位置を明示的に戻す（#6736） */
+describe("詳細の表示位置を先頭へ戻す（#6736）", () => {
+  afterEach(() => {
+    issueMutations.updateIssue.mockReset();
+    commentMutations.createComment.mockReset();
+  });
+
+  function scrolledContainer(): HTMLElement {
+    const container = document.querySelector<HTMLElement>("[data-scroll-container]");
+    if (!container) throw new Error("スクロール領域が見つからない");
+    container.scrollTop = 400;
+    return container;
+  }
+
+  it("別のIssueを開くと先頭になる。同じIssueの更新では動かさない", () => {
+    const view = renderDetail(buildIssue());
+    const container = scrolledContainer();
+    view.rerender(detailElement(buildIssue({ commentCount: 9 })));
+    expect(container.scrollTop).toBe(400);
+    view.rerender(detailElement(buildIssue({ id: "issue-2", number: 2 })));
+    expect(container.scrollTop).toBe(0);
+  });
+
+  it("同じIssueを押し直すと先頭になる", () => {
+    const view = renderDetail(buildIssue(), { scrollResetSignal: 0 });
+    const container = scrolledContainer();
+    view.rerender(detailElement(buildIssue(), { scrollResetSignal: 1 }));
+    expect(container.scrollTop).toBe(0);
+  });
+
+  it("スマホも別のIssueを開くと先頭になる", () => {
+    const view = renderMobileDetail(buildIssue());
+    const container = scrolledContainer();
+    view.rerender(mobileDetailElement(buildIssue({ id: "issue-2", number: 2 })));
+    expect(container.scrollTop).toBe(0);
+  });
+
+  it("操作が成功すると先頭になる", async () => {
+    const issue = buildIssue();
+    issueMutations.updateIssue.mockResolvedValue(issue);
+    commentMutations.createComment.mockResolvedValue(comments[0]);
+    renderDetail(issue);
+    const container = scrolledContainer();
+    fireEvent.click(screen.getByTestId("dismiss-check-user"));
+    await waitFor(() => expect(container.scrollTop).toBe(0));
   });
 });
