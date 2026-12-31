@@ -571,6 +571,22 @@ export type DependencyWaitNotice = {
   nextStep: string;
 };
 
+/**
+ * 「作業を再開」を押したのに再開へ進まなかった理由。進んでいれば`null`。
+ * 押しても何も変わらないように見えるため、画面はこれをエラーとして出す
+ */
+export function describeResumeNotStarted(
+  view: Pick<DependencyWaitView, "status" | "results" | "lastError" | "dependency">,
+): string | null {
+  if (view.status !== "WAITING" && view.status !== "NEEDS_CONFIRM") return null;
+  if (view.lastError) return `依存先の状態を取得できないため、再開していません: ${view.lastError}`;
+  const unmet = view.results.filter((r) => r.satisfied === false);
+  if (unmet.length === 0) return "まだ再開できませんでした。少し待ってからもう一度押してください。";
+  return `未成立の条件が残っているため、再開していません: ${unmet
+    .map((r) => `${describeWaitTarget(view.dependency, r.condition)}（${r.detail}）`)
+    .join("、")}`;
+}
+
 export function describeDependencyWait(view: DependencyWaitView, now: Date = new Date()): DependencyWaitNotice {
   const schedule = describeDependencySchedule(view, now);
   const notice: DependencyWaitNotice = schedule
@@ -612,7 +628,11 @@ function describeDependencyWaitStatus(view: DependencyWaitView): DependencyWaitN
           view.scheduledAt && view.scheduledAction === "confirm"
             ? `指定した日時になったため、確認を求めています。${
                 remainingText ? `残りの条件: ${remainingText}。` : ""
-              }確認できたら「作業を再開」を押してください。`
+              }${
+                view.results.some((r) => r.satisfied === false)
+                  ? "未成立の条件があるため、まだ再開できません。成立してから「作業を再開」を押してください。"
+                  : "確認できたら「作業を再開」を押してください。"
+              }`
             : remainingText
               ? `自動では判断できない条件が残っています: ${remainingText}。確認できたら「作業を再開」を押してください。`
               : "確認できたら「作業を再開」を押してください。",

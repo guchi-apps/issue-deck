@@ -13,16 +13,17 @@ const findDispatchSessionForIssue = vi.fn();
 const jobFindFirst = vi.fn();
 const jobUpdate = vi.fn();
 const jobCount = vi.fn();
+const jobFindMany = vi.fn();
 const waitFindFirst = vi.fn();
 
 vi.mock("@/lib/db", () => ({
   db: {
-    dispatchJob: { findFirst: jobFindFirst, update: jobUpdate, count: jobCount },
+    dispatchJob: { findFirst: jobFindFirst, findMany: jobFindMany, update: jobUpdate, count: jobCount },
     sessionDependencyWait: { findFirst: waitFindFirst },
   },
 }));
 vi.mock("@/lib/github/pull-requests-api", () => ({ fetchPullRequest }));
-vi.mock("@/lib/github/issues-api", () => ({ addIssueLabels: vi.fn().mockResolvedValue(undefined), createComment, fetchIssueState }));
+vi.mock("@/lib/github/issues-api", () => ({ addIssueLabels: vi.fn().mockResolvedValue(undefined), createComment, fetchIssueStateOrThrow: fetchIssueState }));
 vi.mock("@/lib/github/project-status-dispatch", () => ({ LOCAL_LABEL_NAME: "11.local" }));
 vi.mock("@/lib/dispatch/review-fix-jobs", () => ({ fetchAllComments, trustedComment: () => true }));
 vi.mock("@/lib/dispatch/review-fix-session-request", () => ({ pickLaunchHost: vi.fn().mockResolvedValue("subpc") }));
@@ -31,7 +32,7 @@ vi.mock("@/lib/dispatch/installation-token", () => ({ resolveInstallationToken: 
 vi.mock("@/lib/dispatch/jobs", () => ({ enqueueDispatchJob, enqueueSessionControlJob }));
 vi.mock("@/lib/dispatch/sessions", () => ({ findDispatchSessionForIssue }));
 
-const { handOffRepairFailure, reportRepairHandoffJobFailure } = await import("@/lib/dispatch/repair-handoff-run");
+const { handOffRepairFailure, reportRepairHandoffJobFailure, sweepRepairHandoffs } = await import("@/lib/dispatch/repair-handoff-run");
 
 const sha = "a".repeat(40);
 const input = {
@@ -148,5 +149,46 @@ describe("reportRepairHandoffJobFailure", () => {
   it("ほかの指示のジョブは触らない", async () => {
     await reportRepairHandoffJobFailure({ ...job, instruction: "別の指示" }, "failed", null);
     expect(createComment).not.toHaveBeenCalled();
+  });
+});
+
+describe("sweepRepairHandoffs", () => {
+  const now = new Date("2027-01-01T00:00:00Z");
+  const skipped = {
+    id: "j0",
+    repositoryFullName: "o/r",
+    issueNumber: 1,
+    kind: "INSTRUCTION",
+    status: "SKIPPED",
+    finishedAt: new Date(now.getTime() - 60 * 60 * 1000),
+    instruction: REPAIR_HANDOFF_INSTRUCTION,
+    prNumber: 2,
+    headSha: sha,
+  };
+  const retired = { where: { id: "j0" }, data: { prNumber: null } };
+
+  beforeEach(() => {
+    jobFindMany.mockResolvedValue([skipped]);
+    jobCount.mockResolvedValue(1);
+  });
+
+  it("HEADが進んで不要になった行は、次の巡回で確認し直さない", async () => {
+    fetchPullRequest.mockResolvedValue({ state: "open", merged: false, head: { ref: "issue-1", sha: "d".repeat(40) } });
+    await sweepRepairHandoffs(now);
+    expect(jobUpdate).toHaveBeenCalledWith(retired);
+    expect(enqueueSessionControlJob).not.toHaveBeenCalled();
+  });
+
+  it("送り直せず通知済みの行も、そこで打ち切る", async () => {
+    findDispatchSessionForIssue.mockResolvedValue(session({ state: "GONE" }));
+    await sweepRepairHandoffs(now);
+    expect(jobUpdate).toHaveBeenCalledWith(retired);
+  });
+
+  it("取得に失敗した行は残して次の巡回で試す", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => undefined);
+    fetchIssueState.mockRejectedValueOnce(new Error("502"));
+    await sweepRepairHandoffs(now);
+    expect(jobUpdate).not.toHaveBeenCalled();
   });
 });

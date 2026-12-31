@@ -1539,7 +1539,7 @@ describe("確認待ちのカードの「やること」（#6718）", () => {
     autoRetryCount: 0,
   };
 
-  function makeStashDispatch(controlDependencyWait = vi.fn().mockResolvedValue({ ok: true })) {
+  function makeStashDispatch(controlDependencyWait = vi.fn().mockResolvedValue({ ok: true, wait: { status: "RESUME_REQUESTED" } })) {
     return {
       ...makeDispatch([makeSession({ activity: "RESPONDED" })]),
       hosts: [{ name: "subpc", online: true, instructionCapable: true, stashInputCapable: true }],
@@ -1549,7 +1549,7 @@ describe("確認待ちのカードの「やること」（#6718）", () => {
   }
 
   it("下書きが残るときは確認を挟んで退避して再開する。札は1枚にまとめる", async () => {
-    const controlDependencyWait = vi.fn().mockResolvedValue({ ok: true });
+    const controlDependencyWait = vi.fn().mockResolvedValue({ ok: true, wait: { status: "RESUME_REQUESTED" } });
     const onSelectIssue = vi.fn();
     renderList({
       view: "check-user",

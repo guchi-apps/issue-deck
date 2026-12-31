@@ -6,6 +6,8 @@ import { findLinkedPullRequest } from "@/lib/check-user-notification";
 import { findCommandApprovalsForIssue } from "@/lib/dispatch/command-approval";
 import {
   buildDependencyResumeInstruction,
+  describeResumeNotStarted,
+  isScheduledSelfCheckResume,
   describeDependencyWait,
   isActiveDependencyWait,
 } from "@/lib/dispatch/dependency-wait";
@@ -1049,7 +1051,8 @@ export function IssueList({
       action: "resume",
       ...(stashInput ? { stashInput: true } : {}),
     });
-    if (!result.ok) setTodoErrors((current) => new Map(current).set(issueId, result.message));
+    const message = result.ok ? describeResumeNotStarted(result.wait) : result.message;
+    if (message) setTodoErrors((current) => new Map(current).set(issueId, message));
   }
 
   function renderIssueRow(issue: Issue, showRepoName: boolean) {
@@ -1912,7 +1915,9 @@ export function IssueList({
             host: stashTarget.session.host,
             tmuxSessionName: stashTarget.session.tmuxSessionName,
           }}
-          instruction={buildDependencyResumeInstruction(stashTarget.wait.dependency)}
+          instruction={buildDependencyResumeInstruction(stashTarget.wait.dependency, {
+            selfCheck: isScheduledSelfCheckResume(stashTarget.wait),
+          })}
           busy={dispatch.isSubmitting}
           onConfirm={() =>
             resumeDependencyWait(stashTarget.issue.id, stashTarget.wait.id, true)
