@@ -6,7 +6,9 @@ import {
   cancelDependencyWait,
   findLegacyHoldCandidate,
   recheckDependencyWait,
+  registerDateWait,
   registerDependencyWait,
+  resolveDateWaitNow,
   reviseClosedWaitToMerged,
   scheduleDependencyWait,
 } from "@/lib/dispatch/dependency-wait-run";
@@ -47,9 +49,37 @@ export async function POST(request: NextRequest) {
       const wait = await registerDependencyWait({ ...target, ...input, source: "manual" });
       return NextResponse.json({ wait }, { headers: { "Cache-Control": "no-store" } });
     }
+    if (action === "register-date") {
+      const target = parseDispatchTarget(payload?.repository, payload?.issue);
+      // 「自動で再開」は無い（依存先もセッションも無い日付待ちなので、confirm／readyだけ）
+      const schedule = parseDependencySchedule(payload, { now: new Date(), allowResume: false });
+      if (!target || !schedule || schedule === "invalid") {
+        return NextResponse.json(
+          { error: "invalid_request", message: "これから先の日時を指定してください（1年以内）" },
+          { status: 400 },
+        );
+      }
+      const wait = await registerDateWait({
+        ...target,
+        reason: "指定した日時まで確認待ちを外して待つ",
+        schedule,
+      });
+      return NextResponse.json({ wait }, { headers: { "Cache-Control": "no-store" } });
+    }
     const id = typeof payload?.id === "string" ? payload.id : "";
-    if (!id || !["recheck", "resume", "cancel", "revise", "schedule"].includes(action)) {
+    if (!id || !["recheck", "resume", "cancel", "revise", "schedule", "resolve-date"].includes(action)) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    }
+    if (action === "resolve-date") {
+      const resolved = await resolveDateWaitNow(id);
+      if (resolved === null) return NextResponse.json({ error: "not_found" }, { status: 404 });
+      if (resolved === "not_date_wait") {
+        return NextResponse.json(
+          { error: "not_date_wait", message: "この待ちは日付待ちではないため、今すぐ戻せません" },
+          { status: 409 },
+        );
+      }
+      return NextResponse.json({ wait: resolved }, { headers: { "Cache-Control": "no-store" } });
     }
     if (action === "revise") {
       const revised = await reviseClosedWaitToMerged(id, userId);

@@ -517,7 +517,7 @@ export function findActiveDependencyWaitLabel(
     repositoryFullName: string;
     issueNumber: number;
     status: string;
-    dependency: { number: number };
+    dependency: { number: number } | null;
     scheduledAt?: string | null;
     scheduledAction?: string | null;
   }[],
@@ -531,7 +531,8 @@ export function findActiveDependencyWaitLabel(
       w.status !== "RESUMED" &&
       w.status !== "CANCELLED",
   );
-  return wait ? `#${wait.dependency.number}` : null;
+  if (!wait) return null;
+  return wait.dependency ? `#${wait.dependency.number}` : "日付待ち";
 }
 
 /** いま待っている依存待ちに日時の指定があれば、その予定の文（#6730） */

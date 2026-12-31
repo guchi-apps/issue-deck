@@ -1205,7 +1205,7 @@ export function useDispatchState(enabled: boolean) {
   const controlDependencyWait = useCallback(
     async (params: {
       id: string;
-      action: "recheck" | "resume" | "cancel" | "revise" | "schedule";
+      action: "recheck" | "resume" | "cancel" | "revise" | "schedule" | "resolve-date";
       /** `schedule`の日時（ISO 8601）と、その日時の扱い（#6730） */
       until?: string;
       then?: "resume" | "confirm" | "ready";
@@ -1218,6 +1218,55 @@ export function useDispatchState(enabled: boolean) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(params),
+        });
+        if (!res.ok) return { ok: false, message: await readErrorMessage(res) };
+        const json = (await res.json()) as { wait: DependencyWaitView };
+        setState((prev) =>
+          prev
+            ? {
+                ...prev,
+                dependencyWaits: [
+                  json.wait,
+                  ...(prev.dependencyWaits ?? []).filter((w) => w.id !== json.wait.id),
+                ],
+              }
+            : prev,
+        );
+        markChanged();
+        return { ok: true, wait: json.wait };
+      } catch (err) {
+        return { ok: false, message: clientErrorMessage(err) };
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [markChanged],
+  );
+
+  /**
+   * 依存先を持たない日付待ち（#6742）の登録。確認待ちのIssueに日時を決めて待たせ、その場で
+   * `dependencyWaits`へ反映する（`controlDependencyWait`と同じく、次の取得を待たない）。
+   */
+  const registerDateWait = useCallback(
+    async (params: {
+      repositoryFullName: string;
+      issueNumber: number;
+      /** `YYYY-MM-DD` または `YYYY-MM-DD HH:MM`（日本時間） */
+      until: string;
+      then: "confirm" | "ready";
+    }): Promise<{ ok: true; wait: DependencyWaitView } | { ok: false; message: string }> => {
+      setIsSubmitting(true);
+      try {
+        const res = await fetch("/api/dispatch/dependency-wait", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "register-date",
+            repository: params.repositoryFullName,
+            issue: params.issueNumber,
+            until: params.until,
+            then: params.then,
+          }),
         });
         if (!res.ok) return { ok: false, message: await readErrorMessage(res) };
         const json = (await res.json()) as { wait: DependencyWaitView };
@@ -1289,6 +1338,7 @@ export function useDispatchState(enabled: boolean) {
     remoteSessions: state?.remoteSessions ?? [],
     releases: state?.releases ?? EMPTY_DISPATCH_RELEASE_STATE,
     controlDependencyWait,
+    registerDateWait,
     concurrency: state?.concurrency ?? null,
     agentPause: state?.agentPause ?? { claude: null, codex: null },
     isLoaded,

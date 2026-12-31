@@ -1209,7 +1209,11 @@ export function IssueList({
       planPending,
       mergePending,
       planReviewState,
-      dependencyWaitLabel: dependencyWait ? `#${dependencyWait.dependency.number}` : null,
+      dependencyWaitLabel: dependencyWait
+        ? dependencyWait.dependency
+          ? `#${dependencyWait.dependency.number}`
+          : "日付待ち"
+        : null,
       dependencyWaitSchedule: findActiveDependencyWaitSchedule(
         dependencyWait ? [dependencyWait] : [],
         issue.repositoryFullName,
@@ -1946,7 +1950,7 @@ export function IssueList({
         </div>
       </div>
 
-      {stashTarget && (
+      {stashTarget && stashTarget.wait.dependency && (
         <StashConfirmDialog
           open
           onOpenChange={(open) => {
