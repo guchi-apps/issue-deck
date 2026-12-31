@@ -1,39 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { Asterisk, Check, Copy, Loader2, MessageSquareText, Monitor, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Check, Copy, Loader2, MessageSquareText, Monitor } from "lucide-react";
 
-import { AGENT_IDS, assertNeverAgent, type AgentId } from "@/lib/agents/registry";
 import {
-  AGENT_LOCAL_MODEL_CATALOG,
   CLAUDE_LOCAL_MODEL_DEFAULT,
   CLAUDE_MODEL_FIT_LABELS,
-  CODEX_LOCAL_MODEL_VALUES,
-  CODEX_MODEL_FIT_LABELS,
   describeClaudeModel,
-  describeCodexModel,
   type ClaudeLocalModel,
-  type CodexLocalModel,
 } from "@/lib/app-settings";
 import { InfoHint } from "@/components/ui/info-hint";
-import { AgentChip, CodexLimitationsNotice, ModelChip } from "@/components/dashboard/agent-model-chips";
+import { ModelChip } from "@/components/dashboard/agent-model-chips";
 import { Button } from "@/components/ui/button";
 import { IssueSessionStatus } from "@/components/dashboard/issue-session-status";
 import { copyText } from "@/lib/copy-text";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import {
   describeDispatchJobStatus,
-  describeDispatchAgent,
   describeManualStepExecutionRejection,
   describeManualStepSessionRejection,
-  DEFAULT_DISPATCH_AGENT,
   findManualStepSessionJobForIssue,
   isActiveDispatchJobStatus,
-  hostSupportsAgent,
   resolveDefaultManualStepSessionHost,
   resolveManualStepHost,
   resolveManualStepSessionRejection,
-  type DispatchAgent,
 } from "@/lib/dispatch/dispatch-job";
 import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 import { findSessionForIssue } from "@/lib/dispatch/issue-session";
@@ -51,17 +41,6 @@ const MANUAL_STEP_SESSION_MODEL_ENTRIES: readonly ClaudeLocalModel[] = [
   "opus",
   "sonnet",
 ];
-
-/** 種別ごとのアイコン。種別を足したら1件足す（`Record`なので漏れは型エラーになる） */
-const MANUAL_STEP_SESSION_AGENT_ICONS: Readonly<Record<AgentId, LucideIcon>> = {
-  claude: Asterisk,
-  codex: SquareTerminal,
-};
-
-const MANUAL_STEP_SESSION_AGENT_ENTRIES = AGENT_IDS.map((agent) => ({
-  agent,
-  icon: MANUAL_STEP_SESSION_AGENT_ICONS[agent],
-}));
 
 /**
  * 手作業Issueを、ローカル（サブPC・Mac mini）のAIエージェントセッションと対話しながら進める入口（#2771）。
@@ -108,41 +87,19 @@ export function ManualStepSessionPanel({
   showRunPlan?: boolean;
   className?: string;
 }) {
-  const [agent, setAgent] = useState<DispatchAgent>(DEFAULT_DISPATCH_AGENT);
   // 手作業の内容を見て人が選ぶ入口なので、「設定に従う」は置かない。どのモデルで始まるかを
   // 起動前に明示するため、通常の実装開始と同じ3候補から既定のSonnetを選んだ状態で始める。
   const [claudeModel, setClaudeModel] = useState<ClaudeLocalModel>(CLAUDE_LOCAL_MODEL_DEFAULT);
-  const [codexModel, setCodexModel] = useState<CodexLocalModel>(AGENT_LOCAL_MODEL_CATALOG.codex.defaultModel);
   const { host, hostName, job, hasActiveJob, aliveSession, isManualStep, rejection, error, start } =
-    useManualStepSessionLauncher(issue, dispatch, agent);
+    useManualStepSessionLauncher(issue, dispatch);
 
   // 本文の解析は毎レンダー行う（`parseManualStepGuide`は文字列を1回走査するだけで、
   // 手作業パネルの他の部品も同じことをしている）
   const plan = buildManualStepSessionPlan(issue.body, { isManualStepIssue: isManualStep });
 
-  // モデルの選択肢と選択中の値は種別ごとに違う。種別を足したら`case`を足す
-  let selectedModel: ClaudeLocalModel | CodexLocalModel;
-  let modelChips: React.ReactNode[];
-  switch (agent) {
-    case "claude":
-      selectedModel = claudeModel;
-      modelChips = MANUAL_STEP_SESSION_MODEL_ENTRIES.map((entry) => (
-        <ModelChip key={entry} label={describeClaudeModel(entry)} fit={CLAUDE_MODEL_FIT_LABELS[entry]} selected={claudeModel === entry} onSelect={() => setClaudeModel(entry)} />
-      ));
-      break;
-    case "codex":
-      selectedModel = codexModel;
-      modelChips = CODEX_LOCAL_MODEL_VALUES.map((entry) => (
-        <ModelChip key={entry} label={describeCodexModel(entry)} fit={CODEX_MODEL_FIT_LABELS[entry]} selected={codexModel === entry} onSelect={() => setCodexModel(entry)} />
-      ));
-      break;
-    default:
-      return assertNeverAgent(agent);
-  }
-
   async function handleStart() {
     if (!host) return;
-    await start(selectedModel);
+    await start(claudeModel);
   }
 
   return (
@@ -188,40 +145,29 @@ export function ManualStepSessionPanel({
             作業を自動で実行します
             <InfoHint label="自動実行の内容">
             {formatDispatchHostName(hostName)}
-            にこのIssue専用の{describeDispatchAgent(agent)}セッションを立て、本文の目的に必要な作業を
+            にこのIssue専用のClaude Codeセッションを立て、本文の目的に必要な作業を
             <strong className="font-semibold text-foreground">自動で実行します</strong>。
-            本文の記載が不足していても、調査・修正・確認を自律して進めます。実施済みの本文の
-            <code>- [ ]</code> にはチェックを付け、
+            本文の記載が不足していても、調査・確認を自律して進めます。
             <strong className="font-semibold text-foreground">
-              秘密値・本人操作・未確定の不可逆な変更が必要なとき
+              本番の設定・秘密値・データベース・再起動・削除など、安全と確かめられない操作の前には止まり
             </strong>
-            に手を止めて聞きます。Codexを選んだ場合の画面連携の制約は下に表示します。
+            、この画面にコマンドを出して許可を求めます。
             出力はセッションの中だけに留め、Issueには書きません。
             </InfoHint>
           </div>
 
           <div className="flex flex-col gap-2">
-            <p className="text-xs font-semibold">エージェント</p>
-            <div role="radiogroup" aria-label="エージェント" className="grid grid-cols-2 gap-2">
-              {MANUAL_STEP_SESSION_AGENT_ENTRIES.map((entry) => (
-                <AgentChip
-                  key={entry.agent}
-                  icon={entry.icon}
-                  label={describeDispatchAgent(entry.agent)}
-                  isDefault={entry.agent === DEFAULT_DISPATCH_AGENT}
-                  selected={agent === entry.agent}
-                  disabled={!hostSupportsAgent(host, entry.agent)}
-                  onSelect={() => setAgent(entry.agent)}
+            <p className="text-xs font-semibold">モデル</p>
+            <div role="radiogroup" aria-label="モデル" className="grid grid-cols-3 gap-2">
+              {MANUAL_STEP_SESSION_MODEL_ENTRIES.map((entry) => (
+                <ModelChip
+                  key={entry}
+                  label={describeClaudeModel(entry)}
+                  fit={CLAUDE_MODEL_FIT_LABELS[entry]}
+                  selected={claudeModel === entry}
+                  onSelect={() => setClaudeModel(entry)}
                 />
               ))}
-            </div>
-            {agent === "codex" && <CodexLimitationsNotice />}
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <p className="text-xs font-semibold">モデル</p>
-            <div role="radiogroup" aria-label="モデル" className={cn("grid gap-2", modelChips.length > 3 ? "grid-cols-2" : "grid-cols-3")}>
-              {modelChips}
             </div>
           </div>
 
@@ -288,7 +234,6 @@ export function ManualStepSessionPanel({
 export function useManualStepSessionLauncher(
   issue: Pick<Issue, "repositoryFullName" | "number" | "labels">,
   dispatch: DispatchStateHandle,
-  agent: DispatchAgent = DEFAULT_DISPATCH_AGENT,
 ) {
   const [error, setError] = useState<string | null>(null);
   // 起動先は**手作業セッションに対応したオンラインのホスト**。無ければ代行実行と同じ既定の
@@ -311,19 +256,16 @@ export function useManualStepSessionLauncher(
     isManualStepIssue: isManualStep,
     hasActiveJob,
     blockingSession: aliveSession,
-    agent,
   });
 
-  async function start(
-    model: ClaudeLocalModel | CodexLocalModel = AGENT_LOCAL_MODEL_CATALOG[agent].defaultModel,
-  ) {
+  async function start(model: ClaudeLocalModel = CLAUDE_LOCAL_MODEL_DEFAULT) {
     if (!host) return false;
     setError(null);
     const result = await dispatch.startManualStepSession({
       repositoryFullName: issue.repositoryFullName,
       issueNumber: issue.number,
       hostName: host.name,
-      agent,
+      agent: "claude",
       model,
     });
     if (!result.ok) setError(result.message);
@@ -400,8 +342,8 @@ function ManualStepSessionRunPlan({
       </ol>
 
       <p className="border-t bg-muted/20 px-2.5 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
-        本文に無い調査・修正・確認も自動で行います。秘密値・本人操作・未確定の不可逆な変更だけを
-        質問に戻し、クローズは最後に聞きます。
+        本文に無い調査・修正・確認も自動で行います。本番などに触る操作は、実行の前に許可を求めます。
+        完了の確認がすべて通ったら、自動でクローズします。
       </p>
     </div>
   );

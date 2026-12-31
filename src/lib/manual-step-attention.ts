@@ -1,4 +1,5 @@
 import { isManualStepIssue } from "@/lib/github/approval-labels";
+import { isManualStepAutomated } from "@/lib/manual-step-auto-start";
 import {
   collectPrerequisiteReferences,
   resolveManualStepPrerequisites,
@@ -121,6 +122,8 @@ function computeReadiness(
     const manualStep = isManualStepIssue(issue.labels);
     // 動作の確認だけのものは「公開済み・残作業」に並べ、作業待ちの件数・通知・案内に数えない（#6538）
     if (manualStepOnly && (!manualStep || isVerificationOnlyIssue(issue))) continue;
+    // 自動で進んでいるもの（#6678）は人の番ではない
+    if (manualStepOnly && isManualStepAutomated(issue)) continue;
 
     const references = collectPrerequisiteReferences(issue, referenceIssues);
     if (!manualStep && references.length === 0) continue;

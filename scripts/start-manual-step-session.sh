@@ -118,6 +118,12 @@ case "$AGENT_KIND" in
     exit 1
     ;;
 esac
+# **Codexでは起動しない**（#6678）。本番などに触る操作を実行直前に止めるフックを、Codexには繋いで
+# いないため、承認なしに実行されないことを保証できない。
+if [[ "$AGENT_KIND" != "claude" ]]; then
+  echo "Error: 手作業セッションはClaude Codeでだけ起動できます（$AGENT_COMMAND ではコマンドの承認を強制できません）。" >&2
+  exit 1
+fi
 export ISSUE_DECK_AGENT="$AGENT_KIND"
 if [[ "$PREPARE_ONLY" -eq 0 ]] && ! command -v "$AGENT_COMMAND" >/dev/null 2>&1; then
   echo "Error: $AGENT_COMMAND コマンドが見つかりません。" >&2
@@ -156,6 +162,12 @@ fi
 PROMPT_DIR="$MANUAL_STEP_BASE/.prompts"
 PROMPT_FILE="$PROMPT_DIR/$SAFE_REPO-$ISSUE_NUMBER.md"
 mkdir -p "$SESSION_DIR" "$PROMPT_DIR"
+# 承認なしに書いてよい唯一の場所（#6678）。作成と検査は`run-issue-session.sh`が行う
+MANUAL_STEP_TMP_DIR="/tmp/issue-deck-manual-step-$(id -u)/$SAFE_REPO-$ISSUE_NUMBER"
+if [[ -d /private/tmp ]]; then
+  # macOSの`/tmp`はリンク。判定は実体のパスで行うので、案内も実体に揃える
+  MANUAL_STEP_TMP_DIR="/private$MANUAL_STEP_TMP_DIR"
+fi
 
 # --- プロンプトの生成 ----------------------------------------------------------
 echo "#$ISSUE_NUMBER: 手作業Issueを取得しています（$FULL_NAME）..."
@@ -184,13 +196,13 @@ HOST_CAPABILITIES="$(format_session_capabilities 2>/dev/null)" ||
 export HOST_CAPABILITIES
 ISSUE_JSON_FILE="$(mktemp)"
 printf '%s' "$ISSUE_JSON" >"$ISSUE_JSON_FILE"
-python3 - "$ISSUE_JSON_FILE" "$PROMPT_TEMPLATE" "$FULL_NAME" "$SESSION_DIR" "$REPO_DIR" "${DISPATCH_HOST_NAME:-$(hostname -s)}" "$LAUNCHER_SCRIPTS_DIR/submit-question.sh" \
+python3 - "$ISSUE_JSON_FILE" "$PROMPT_TEMPLATE" "$FULL_NAME" "$SESSION_DIR" "$REPO_DIR" "${DISPATCH_HOST_NAME:-$(hostname -s)}" "$MANUAL_STEP_TMP_DIR" \
   >"$PROMPT_FILE" <<'PY'
 import json
 import os
 import sys
 
-issue_json_path, template_path, repository, session_dir, repo_dir, host_name, question_submit_command = sys.argv[1:8]
+issue_json_path, template_path, repository, session_dir, repo_dir, host_name, tmp_dir = sys.argv[1:8]
 with open(issue_json_path, encoding="utf-8") as f:
     issue = json.load(f)
 with open(template_path, encoding="utf-8") as f:
@@ -218,7 +230,7 @@ replacements = {
     "{{SESSION_DIR}}": session_dir,
     "{{REPO_DIR}}": f"`{repo_dir}`" if repo_dir else "(このホストにcloneがありません)",
     "{{HOST_NAME}}": host_name,
-    "{{QUESTION_SUBMIT_COMMAND}}": question_submit_command,
+    "{{TMP_DIR}}": tmp_dir,
     "{{HOST_CAPABILITIES}}": os.environ.get("HOST_CAPABILITIES", ""),
 }
 result = template
@@ -250,6 +262,7 @@ build_env_prefix() {
   # 回収の条件を実装セッションと分ける印。worktreeを持たないため、質問セッションと同じ
   # 放置の猶予で畳む（scripts/reap-sessions.sh）
   prefix+="export ISSUE_DECK_SESSION_KIND=manual-step; "
+  prefix+="export ISSUE_DECK_MANUAL_STEP_TMP_DIR=$(printf '%q' "$MANUAL_STEP_TMP_DIR"); "
   # 前回の会話へ戻すかはランチャーが決める（#4231）。cwdはIssueごとではないので`--continue`は
   # 使わず、フックが控えたsessionIdを`--resume`する（控えが無ければ新しい会話）
   for var in ISSUE_DECK_SHARED_CONTEXT_DIR ISSUE_DECK_AGENT ISSUE_DECK_CLAUDE_PERMISSION_MODE \

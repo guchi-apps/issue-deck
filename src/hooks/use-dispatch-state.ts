@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout";
 import type { ClaudeLocalModel, CodexLocalModel, JobClaudeModel } from "@/lib/app-settings";
 import type { ModelPickRecord } from "@/lib/claude/model-pick-record";
+import type { CommandApprovalDecision, CommandApprovalView } from "@/lib/dispatch/command-approval";
 import {
   isActiveDispatchJobStatus,
   type DispatchAgent,
@@ -69,6 +70,8 @@ export type DispatchState = {
    * 無ければ「待ちは無い」として読む。
    */
   dependencyWaits?: DependencyWaitView[];
+  /** 手作業セッションのコマンドの承認待ち（#6678）。古い応答では欠けうる */
+  commandApprovals?: CommandApprovalView[];
   /** 秘密値の入力の依頼（#6452）。値は含まない。古い応答では欠けうる */
   secretInputs?: SecretInputRequestView[];
   /** 親Issueの自動実行（#4536）の稼働中の印。古い応答では欠けうる */
@@ -122,6 +125,8 @@ function hasActiveJob(state: DispatchState | null): boolean {
   if (state.planRequests?.some((request) => request.status === "WAITING")) return true;
   // 質問への回答待ちも同じ（#2189）
   if (state.questionRequests?.some((request) => request.status === "WAITING")) return true;
+  // コマンドの承認待ちも同じ（#6678）。許可すると次の依頼がすぐ来ることがある
+  if (state.commandApprovals?.some((approval) => approval.status === "WAITING")) return true;
   // 秘密値の登録・連絡の結果も、押した人が画面で待っている（#6452）
   if (state.secretInputs?.some((r) => r.status === "submitted" || r.notify === "sending")) return true;
   return state.jobs.some((job) => isActiveDispatchJobStatus(job.status));
@@ -1087,6 +1092,31 @@ export function useDispatchState(enabled: boolean) {
     [markChanged],
   );
 
+  /** 手作業セッションが実行しようとしているコマンド1件を、許可・却下する（#6678） */
+  const decideCommandApproval = useCallback(
+    async (params: {
+      id: string;
+      decision: CommandApprovalDecision;
+    }): Promise<{ ok: true } | { ok: false; message: string }> => {
+      setIsSubmitting(true);
+      try {
+        const res = await fetch("/api/dispatch/command-approval", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        });
+        if (!res.ok) return { ok: false, message: await readErrorMessage(res) };
+        markChanged();
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, message: clientErrorMessage(err) };
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [markChanged],
+  );
+
   /**
    * エージェント別の新規実行の一時停止を、人が手動で切り替える（#2994）。
    *
@@ -1237,6 +1267,8 @@ export function useDispatchState(enabled: boolean) {
     planRequests: state?.planRequests ?? [],
     questionRequests: state?.questionRequests ?? [],
     dependencyWaits: state?.dependencyWaits ?? [],
+    commandApprovals: state?.commandApprovals ?? [],
+    decideCommandApproval,
     secretInputs: state?.secretInputs ?? [],
     controlSecretInput,
     parentRuns: state?.parentRuns ?? [],

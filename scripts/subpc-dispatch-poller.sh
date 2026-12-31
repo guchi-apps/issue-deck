@@ -820,6 +820,16 @@ manual_step_session_capable() {
   fi
 }
 
+# 手作業セッションに、コマンドの承認フック（#6678）を必ず掛けるか。**フックの無い版が
+# 「起動できる」と申告すると、承認なしに本番へ触れるセッションが立つ**ので、別に申告する。
+manual_step_approval_capable() {
+  if [[ -f "$SCRIPT_DIR/manual-step-approval-hook.py" ]] && command -v python3 >/dev/null 2>&1; then
+    printf 'true'
+  else
+    printf 'false'
+  fi
+}
+
 # リモートセッション（#4743）を起こせるか。ランチャーと`claude`が揃っているときだけ申告する
 # **`claude`が`--remote-control`に対応しているかまで確かめて申告する**（#4811）。`command -v`だけだと
 # 非対応の古いClaude Codeでも対応hostとして申告してしまい、起動ジョブを配られてから`failed`になる
@@ -1643,6 +1653,7 @@ announce() {
     --argjson manualStepValues "$(manual_step_values_capable)" \
     --argjson manualStepVps "$MANUAL_STEP_VPS_CAPABLE" \
     --argjson manualStepSession "$(manual_step_session_capable)" \
+    --argjson manualStepApproval "$(manual_step_approval_capable)" \
     --argjson priority "$(host_priority_json)" \
     --argjson remoteSession "$(remote_session_capable)" \
     --argjson remoteSessions "$(remote_session_list_json)" \
@@ -1670,7 +1681,7 @@ announce() {
     --argjson launchHold "${LAUNCH_HOLD_JSON:-null}" \
     --argjson checkout "${checkout:-null}" \
     --argjson planReviewSessions "$plan_review_sessions" \
-    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, secretProvision: $secretProvision, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
+    '{host: $host, repositories: $repositories, contractVersion: $contractVersion, agentVersion: $agentVersion, sessionControl: true, instruction: true, stashInput: true, manualStep: $manualStep, manualStepAbort: $manualStepAbort, manualStepValues: $manualStepValues, manualStepVps: $manualStepVps, manualStepSession: $manualStepSession, manualStepApproval: $manualStepApproval, priority: $priority, planReview: $planReview, planReviewAgent: $planReviewAgent, codeReview: $codeReview, prReview: $prReview, releaseVerifyRedact: $releaseVerify, releaseReviewRedact: $releaseReview, releaseFix: $releaseFix, chatCodex: $chatCodex, iosWidgetSnapshot: $iosWidgetSnapshot, secretProvision: $secretProvision, reviewFix: $reviewFix, codex: $codex, codexRemoteControl: $codexRemoteControl, selfUpdate: $selfUpdate, reboot: $reboot, rebootState: $rebootState, preview: $preview, previewState: $previewState, previewRepositories: $previewRepositories, maxSessions: $maxSessions, liveSessions: $liveSessions, metrics: $metrics, launchHold: $launchHold, checkout: $checkout, planReviewSessions: $planReviewSessions, remoteSession: $remoteSession, remoteSessions: $remoteSessions, remoteSessionsIdleEnded: $remoteSessionsIdleEnded}')"
 
   if ! api_call POST /api/dispatch/hosts "$payload"; then
     report_api_failure "ホストの申告に失敗しました"

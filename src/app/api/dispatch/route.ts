@@ -11,6 +11,7 @@ import {
 import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
 import { requireUserId } from "@/lib/auth-user";
+import { listWaitingCommandApprovals } from "@/lib/dispatch/command-approvals";
 import { canAccessRepository } from "@/lib/dispatch/repository-access";
 import { loadDispatchReleaseState } from "@/lib/dispatch/active-releases";
 import { listDependencyWaitViews } from "@/lib/dispatch/dependency-wait-run";
@@ -120,6 +121,11 @@ export async function GET() {
       console.error("[GET /api/dispatch] 秘密値の入力の依頼を取得できませんでした:", error);
       return [];
     });
+  // 手作業セッションのコマンドの承認待ち（#6678）。取得に失敗しても状態の取得は続ける
+  const commandApprovals = await listWaitingCommandApprovals(userId).catch((error) => {
+    console.error("[GET /api/dispatch] コマンドの承認待ちを取得できませんでした:", error);
+    return [];
+  });
   // 進行中の本番リリース（#5830）。要求者が連携しているリポジトリのぶんだけ返す（#5840）。
   // 取得に失敗しても状態の取得は続ける
   const releases = await loadDispatchReleaseState(
@@ -130,7 +136,7 @@ export async function GET() {
     return EMPTY_DISPATCH_RELEASE_STATE;
   });
   return NextResponse.json(
-    { ...state, manualStepRuns, dependencyWaits, parentRuns, remoteSessions, secretInputs, releases },
+    { ...state, manualStepRuns, dependencyWaits, parentRuns, remoteSessions, secretInputs, commandApprovals, releases },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

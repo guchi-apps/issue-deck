@@ -853,6 +853,37 @@ fi
 HOOKS_DIR="$WORKTREE_BASE/.claude-hooks"
 HOOK_SETTINGS_FILE="$HOOKS_DIR/issue-$ISSUE_NUMBER.settings.json"
 NOTIFY_SCRIPT="$SCRIPT_DIR/session-notify.sh"
+# 手作業セッション（#6678）は、本番などに触る操作を実行直前のフックで止めて承認を取る。**このフックを
+# 掛けられない構成では起動しない**——線引きがプロンプトの文面だけに戻るため。
+MANUAL_STEP_APPROVAL_HOOK="$SCRIPT_DIR/manual-step-approval-hook.py"
+MANUAL_STEP_TMP_DIR=""
+if [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" == "manual-step" ]]; then
+  manual_step_refuse() {
+    echo "Error: #$ISSUE_NUMBER: コマンドの承認フックを設定できないため、手作業セッションを起動しません（$1）。" >&2
+    exit 1
+  }
+  [[ "$AGENT_KIND" == "claude" ]] || manual_step_refuse "$AGENT_DISPLAY_NAME にはフックを繋いでいません"
+  [[ -f "$MANUAL_STEP_APPROVAL_HOOK" && -x "$NOTIFY_SCRIPT" ]] || manual_step_refuse "スクリプトがありません"
+  command -v python3 >/dev/null 2>&1 || manual_step_refuse "python3がありません"
+  [[ -n "${ISSUE_DECK_REPO_SLUG:-$REPO_SLUG}" ]] || manual_step_refuse "リポジトリが分かりません"
+  # フックを丸ごと無効にする設定が、どこかの層にあると効かない
+  for settings in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "$PWD/.claude/settings.json" "$PWD/.claude/settings.local.json"; do
+    if [[ -f "$settings" ]] && grep -Eq '"disableAllHooks"[[:space:]]*:[[:space:]]*true' "$settings"; then
+      manual_step_refuse "$settings がフックを無効にしています"
+    fi
+  done
+  # 承認なしに書いてよい唯一の場所。ほかの利用者が先に作ったものは使わない
+  MANUAL_STEP_TMP_DIR="${ISSUE_DECK_MANUAL_STEP_TMP_DIR:-/tmp/issue-deck-manual-step-$(id -u)/$REPO_NAME-$ISSUE_NUMBER}"
+  (umask 077 && mkdir -p "$MANUAL_STEP_TMP_DIR") || manual_step_refuse "一時ディレクトリを作れません"
+  [[ -O "$MANUAL_STEP_TMP_DIR" && -O "$(dirname "$MANUAL_STEP_TMP_DIR")" && ! -L "$MANUAL_STEP_TMP_DIR" ]] ||
+    manual_step_refuse "一時ディレクトリ（$MANUAL_STEP_TMP_DIR）が自分のものではありません"
+  MANUAL_STEP_TMP_DIR="$(cd "$MANUAL_STEP_TMP_DIR" && pwd -P)"
+  # 番号だけだと、別リポジトリの同じ番号のセッションと設定を上書きし合う
+  HOOK_SETTINGS_FILE="$HOOKS_DIR/manual-step-$REPO_NAME-$ISSUE_NUMBER.settings.json"
+  # プロンプトが案内する`ssh "$MANUAL_STEP_VPS_SSH_TARGET" …`を、そのまま使えるようにする
+  MANUAL_STEP_VPS_SSH_TARGET="$(dispatch_env_value MANUAL_STEP_VPS_SSH_TARGET)"
+  export MANUAL_STEP_VPS_SSH_TARGET
+fi
 # 引数はシェルのシングルクォートで囲む。シングルクォートはJSONではただの文字なので、
 # `printf %q` のようにバックスラッシュを持ち込まずにスペースを含むパスを渡せる。
 # 値はいずれもこのスクリプトが組み立てた識別子（数字・リポジトリ名・パス）で、
@@ -995,6 +1026,19 @@ elif [[ -x "$NOTIFY_SCRIPT" ]]; then
         \"hooks\": [{ \"type\": \"command\", \"command\": \"python3 '$SCRIPT_DIR/deepseek-bash-guard-hook.py'\" }]
       }"
   fi
+  # 手作業セッションの全ツールに、実行直前の承認を掛ける（#6678）。
+  # - matcherを付けない: 書き込み・MCPなど、`Bash`以外の経路も同じ判定を通す
+  # - `|| exit 2`: Claude Codeが実行を止めるのは終了コード2だけで、それ以外の異常終了
+  #   （python3が起動できない・スクリプトが消えたなど）は**そのまま実行へ進む**
+  # - タイムアウトも実行へ進むので、フック自身の待ち時間（12時間）より長くする
+  MANUAL_STEP_HOOK_ENTRY=""
+  if [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" == "manual-step" ]]; then
+    MANUAL_STEP_HOOK_ENTRY=",
+      {
+        \"hooks\": [{ \"type\": \"command\", \"command\": \"python3 '$MANUAL_STEP_APPROVAL_HOOK' '$ISSUE_NUMBER' '${ISSUE_DECK_REPO_SLUG:-$REPO_SLUG}' '$(pwd -P)' '$MANUAL_STEP_TMP_DIR' || exit 2\", \"timeout\": $WAIT_HOOK_TIMEOUT }]
+      }"
+    echo "#$ISSUE_NUMBER: 安全と確かめられない操作は、IssueDeckの画面で承認されるまで実行しません。"
+  fi
   cat >"$HOOK_SETTINGS_FILE" <<JSON
 {
 ${HOOK_PERMISSIONS_JSON:+$HOOK_PERMISSIONS_JSON
@@ -1013,7 +1057,7 @@ ${HOOK_PERMISSIONS_JSON:+$HOOK_PERMISSIONS_JSON
       {
         "matcher": "Bash",
         "hooks": [{ "type": "command", "command": "$GATE_HOOK_COMMAND" }]
-      }$GATE_HOOK_ENTRY$DEEPSEEK_GUARD_HOOK_ENTRY
+      }$GATE_HOOK_ENTRY$DEEPSEEK_GUARD_HOOK_ENTRY$MANUAL_STEP_HOOK_ENTRY
     ],
     "PostToolUse": [
       { "hooks": [{ "type": "command", "command": "$HOOK_COMMAND" }] }

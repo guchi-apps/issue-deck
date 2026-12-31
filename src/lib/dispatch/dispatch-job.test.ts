@@ -2132,7 +2132,7 @@ describe("resolveManualStepSessionRejection（#2771）", () => {
     online: true,
     manualStepSessionCapable: true as boolean | null,
     chatCodexCapable: null,
-    codexCapable: true as boolean | null,
+    manualStepApprovalCapable: true as boolean | null,
   };
   const base = { host, isManualStepIssue: true, hasActiveJob: false, blockingSession: null };
 
@@ -2169,15 +2169,14 @@ describe("resolveManualStepSessionRejection（#2771）", () => {
     ).toBe("session_alive");
   });
 
-  it("Codexを選ぶときは対応を申告したホストだけを受け入れる", () => {
-    expect(resolveManualStepSessionRejection({ ...base, agent: "codex" })).toBeNull();
+  it("コマンドの承認を強制できないCodexは断る（#6678）", () => {
+    expect(resolveManualStepSessionRejection({ ...base, agent: "codex" })).toBe("agent_not_capable");
+  });
+
+  it.each([null, false])("承認フックの申告が%sのホストでは起こさない（#6678）", (capable) => {
     expect(
-      resolveManualStepSessionRejection({
-        ...base,
-        host: { ...host, codexCapable: null },
-        agent: "codex",
-      }),
-    ).toBe("agent_not_capable");
+      resolveManualStepSessionRejection({ ...base, host: { ...host, manualStepApprovalCapable: capable } }),
+    ).toBe("manual_step_session_unsupported");
   });
 
   it("SESSION_LAUNCH_JOB_KINDS・SESSION_REPORTED_JOB_KINDSに含まれる（枠を使い、セッションが報告される）", () => {
@@ -2206,6 +2205,7 @@ describe("ホストの選び方は決定的（#5568）", () => {
       online: true,
       manualStepCapable: true,
       manualStepSessionCapable: true,
+      manualStepApprovalCapable: true,
     }) as unknown as Parameters<typeof resolveManualStepHost>[0][number];
 
   it("優先順→ホスト名の順に並べる。未申告は最後尾", () => {

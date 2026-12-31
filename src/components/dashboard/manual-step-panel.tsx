@@ -135,7 +135,7 @@ export function ManualStepPanel({
    * 手作業セッション（#2771）の入口を出すためのIssueとディスパッチの状態。**両方揃ったときだけ出す**
    */
   sessionIssue?: Pick<Issue, "repositoryFullName" | "number" | "labels" | "body"> &
-    Partial<Pick<Issue, "state">>;
+    Partial<Pick<Issue, "state" | "manualStepAutomation">>;
   dispatch?: DispatchStateHandle;
   /** このIssueへの質問が回答待ち（#4426）。主操作を質問パネルへの移動にする */
   questionPending?: boolean;
@@ -260,6 +260,7 @@ export function ManualStepPanel({
               idPrefix={`work-${sessionIssue.number}`}
             />
           </ManualStepPhaseCard>
+          {!stateLoading && !sessionAlive && !jobActive && <ManualStepAutomationNote issue={sessionIssue} />}
           {!stateLoading && userActions.length > 0 && (
             <ManualStepUserActions
               actions={userActions}
@@ -309,6 +310,18 @@ export function ManualStepPanel({
       )}
     </section>
   );
+}
+
+/** 自動の起動（#6678）の順番待ちか、始められない理由。セッションがあるときは状態カードが言う */
+function ManualStepAutomationNote({ issue }: { issue: Partial<Pick<Issue, "manualStepAutomation">> }) {
+  const automation = issue.manualStepAutomation;
+  const note =
+    automation?.state === "starting"
+      ? "前提がそろっているので、順番が来たら自動で始めます。すぐ始めたいときは、画面から起動できます。"
+      : automation?.state === "attention"
+        ? automation.note
+        : null;
+  return note ? <p className="rounded-md border bg-background p-2.5 text-xs leading-relaxed">{note}</p> : null;
 }
 
 /**

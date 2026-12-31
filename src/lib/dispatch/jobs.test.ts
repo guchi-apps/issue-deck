@@ -2413,7 +2413,7 @@ describe("listDispatchState のIssueタイトル解決", () => {
 
 describe("enqueueManualStepSessionJob", () => {
   beforeEach(() => {
-    dispatchHostFindUnique.mockResolvedValue(host({ manualStepSessionCapable: true }));
+    dispatchHostFindUnique.mockResolvedValue(host({ manualStepSessionCapable: true, manualStepApprovalCapable: true }));
     repositoryFindFirst.mockResolvedValue({ id: "repo-1" });
     issueFindFirst.mockResolvedValue({ body: "", labels: [{ name: "71.manual-step" }] });
   });
@@ -2436,28 +2436,18 @@ describe("enqueueManualStepSessionJob", () => {
     );
   });
 
-  it("選択したCodexとモデルを手作業セッションのジョブに保存する", async () => {
-    dispatchHostFindUnique.mockResolvedValue(host({ manualStepSessionCapable: true, codexCapable: true }));
-    const result = await enqueueManualStepSessionJob({
-      repositoryFullName: REPOSITORY,
-      issueNumber: 2771,
-      hostName: "subpc",
-      agent: "codex",
-      codexModel: "gpt-6.1-terra",
-      requestedByUserId: "user-1",
-      now: NOW,
+  it("Codexと、承認フックを申告していないホストは断る（#6678）", async () => {
+    const params = { repositoryFullName: REPOSITORY, issueNumber: 2771, hostName: "subpc", requestedByUserId: "user-1", now: NOW };
+    expect(await enqueueManualStepSessionJob({ ...params, agent: "codex" })).toMatchObject({
+      ok: false,
+      rejection: "agent_not_capable",
     });
-
-    expect(result.ok).toBe(true);
-    expect(dispatchJobCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          kind: "MANUAL_STEP_SESSION",
-          agent: "codex",
-          codexModel: "gpt-6.1-terra",
-        }),
-      }),
-    );
+    dispatchHostFindUnique.mockResolvedValue(host({ manualStepSessionCapable: true }));
+    expect(await enqueueManualStepSessionJob(params)).toMatchObject({
+      ok: false,
+      rejection: "manual_step_session_unsupported",
+    });
+    expect(dispatchJobCreate).not.toHaveBeenCalled();
   });
 
   it("モデルが省略された既存の要求では設定の既定に委ねる", async () => {

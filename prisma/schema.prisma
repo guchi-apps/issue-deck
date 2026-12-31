@@ -671,6 +671,10 @@ model AppSetting {
   // 上限は人の修正を挟まずに連続して自動反映する回数。
   planReviewAutoReflectEnabled     Boolean @default(true)
   planReviewAutoReflectMaxRounds   Int     @default(5)
+  // 前提がそろった手作業Issueのセッションを、人の操作なしに起動する（#6678）。
+  manualStepAutoStartEnabled       Boolean   @default(true)
+  // 自動起動の巡回を最後に始めた時刻。間引きと、同時に2本起動しないための席取りを兼ねる
+  manualStepAutoStartSweptAt       DateTime?
   // アプリ内の要約・検索・文章整理など、定型的な処理に使うモデル（#2562）。
   appAiModel                       String  @default("inherit")
   // アプリ内の原因診断・新規アプリ相談など、判断を伴う処理に使うモデル。
@@ -1460,6 +1464,9 @@ model DispatchHost {
   // 新方式の公開の自動修正（`RELEASE_FIX`・#5714）を実行できるか。`null`（未申告）は「できない」
   releaseFixCapable         Boolean?
   manualStepSessionCapable  Boolean?
+  // 手作業セッションへコマンドの承認フック（#6678）を必ず掛けるか。**自動起動はこれを申告した
+  // ホストにだけ配る。** `null`（未申告＝古いpoller）は「できない」
+  manualStepApprovalCapable Boolean?
   // 手作業の代行・巡回で、同じ条件のホストが複数オンラインのときの優先順（#5568）。小さい方が先。
   // pollerが`DISPATCH_HOST_PRIORITY`から申告する。`null`（未申告）は最後尾（同順位は名前順）
   priority                  Int?
@@ -1937,6 +1944,80 @@ model ManualStepVerificationCheck {
 
   @@unique([repositoryFullName, issueNumber])
   @@index([status])
+}
+
+// 手作業セッションの自動起動の記録（#6678）。**1つのIssueにつき1行・起動は1回だけ**で、起動済みの
+// ものを自動で起こし直さない（途中で止まったものは「ユーザーの作業待ち」へ出す）。
+model ManualStepAutoStart {
+  id                 String                    @id @default(cuid())
+  repositoryFullName String
+  issueNumber        Int
+  status             ManualStepAutoStartStatus @default(PENDING)
+  // 起動に失敗した回数。一括停止・利用枠切れで見送った巡回は数えない
+  attempts           Int                       @default(0)
+  // 最後に積んだ起動ジョブ（DispatchJob.id）
+  jobId              String?
+  // 自動起動できない・あきらめた理由。画面へ出す
+  message            String?                   @db.Text
+  startedAt          DateTime?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  @@unique([repositoryFullName, issueNumber])
+  @@index([status])
+}
+
+enum ManualStepAutoStartStatus {
+  // 起動してよいと判定済みで、順番を待っている
+  PENDING
+  // 起動ジョブを積んだ
+  STARTING
+  // セッションが起動した（人が起動したものを含む）。以後は自動で起動しない
+  STARTED
+  // 前提の状態を確かめられないなど、自動では起動できない。条件が変われば判定し直す
+  BLOCKED
+  // 起動に失敗し続けた・起動を取り消された。人が起動する
+  GAVE_UP
+}
+
+/// 手作業セッションが実行しようとしているコマンドの承認待ち（#6678）。
+///
+/// `SessionQuestionRequest`とは別に持つ。あちらは質問文を切り詰め、同じIssueの新しい質問が古い待ちを
+/// 失効させるが、承認は**実行する全文**を見せる必要があり、並んだ依頼（サブエージェントなど）も
+/// それぞれ独立に決まる。**1行が1回の呼び出しに対応し、許可はその1回にしか効かない。**
+model ManualStepCommandApproval {
+  id                 String                          @id @default(cuid())
+  repositoryFullName String
+  issueNumber        Int
+  hostName           String?
+  toolName           String
+  // 実行する内容の全文。Issueコメント・Push通知には出さない
+  command            String                          @db.MediumText
+  // エージェントが付けた説明（ツール呼び出しの`description`）
+  description        String?                         @db.Text
+  cwd                String?                         @db.Text
+  // 実行先（`local` / `vps` / `external`）と、IssueDeckが分類した影響
+  target             String
+  impact             String                          @db.Text
+  status             ManualStepCommandApprovalStatus @default(WAITING)
+  decidedByUserId    String?
+  decidedAt          DateTime?
+  expiresAt          DateTime
+  // フックが最後に結論を取りに来た時刻。途絶えた待ちは誰も受け取らないので畳む
+  lastPolledAt       DateTime                        @default(now())
+  deliveredAt        DateTime?
+  createdAt          DateTime                        @default(now())
+  updatedAt          DateTime                        @updatedAt
+
+  @@index([repositoryFullName, issueNumber])
+  @@index([status, expiresAt])
+}
+
+enum ManualStepCommandApprovalStatus {
+  WAITING
+  APPROVED
+  REJECTED
+  EXPIRED
 }
 
 model IssueLabel {

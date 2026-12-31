@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { buildDispatchActiveKey } from "@/lib/dispatch/dispatch-job";
 import { getPendingDispatchAt } from "@/lib/dispatch/pending-dispatch";
+import { loadManualStepAutomation } from "@/lib/manual-step-auto-start-run";
 import { getManualStepVerifiedAt } from "@/lib/manual-step-verification-patrol";
 import { handleIssueClosedForDispatch } from "@/lib/dispatch/session-close";
 import { getInstallationToken } from "@/lib/github/app-auth";
@@ -502,8 +503,15 @@ export async function upsertIssueAndGetDisplay(
   // 親の自動実行の印（#4953）も同じ理由で落とさない
   const parentRunChild = (await getParentRunChildMarksByIssue()).get(`${repository.fullName}#${row.number}`);
   const dispatchedAt = pendingAt ?? (parentRunChild?.kind === "running" ? new Date(parentRunChild.at) : null);
+  const display = dbIssueToDisplayIssue(repository, row);
+  // 手作業の自動の進み具合（#6678）も同じ理由で落とさない
+  const automation = await loadManualStepAutomation([display]).catch((error) => {
+    console.error("[upsertIssueAndGetDisplay] 手作業の自動の進み具合を判定できませんでした:", error);
+    return null;
+  });
   return {
-    ...dbIssueToDisplayIssue(repository, row),
+    ...display,
+    manualStepAutomation: automation?.get(display.id) ?? null,
     dispatchPendingAt: dispatchedAt?.toISOString() ?? null,
     parentRunChild: toParentRunChildMark(parentRunChild),
     manualStepVerifiedAt: verifiedAt?.toISOString() ?? null,

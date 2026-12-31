@@ -6,6 +6,7 @@ import { isSameParentRunChildMark } from "@/lib/parent-run/child-state";
 import { resolveProgressStatus, resolveReleaseLeftover } from "@/lib/issue-progress";
 import { isVerificationOnlyIssue, resolveLeftoverViewReason } from "@/lib/verification-only-issue";
 import { computeManualStepAttention } from "@/lib/manual-step-attention";
+import { isManualStepAutomated } from "@/lib/manual-step-auto-start";
 import {
   getNavView,
   getNavViewDefaultState,
@@ -108,6 +109,8 @@ export function filterIssuesByView(
         // `Ready`のまま。押した直後のIssueが「未着手」に居座ると、そこから同じIssueを
         // もう一度選んでしまうため、「実行中」へ移す（#1347）。
         if (view === "in-progress" && issue.dispatchPendingAt) return true;
+        // 自動で進んでいる手作業（#6678）は「実行中」にだけ並べる。人を呼んだ時点で「作業待ち」へ戻る
+        if (isManualStepAutomated(issue)) return view === "in-progress";
         if ((view === "not-started" || view === "dependency-wait") && issue.dispatchPendingAt) {
           return false;
         }
@@ -529,6 +532,9 @@ function isIssueContentEqual(a: Issue, b: Issue): boolean {
     isSameParentRunChildMark(a.parentRunChild ?? null, b.parentRunChild ?? null) &&
     // 完了確認の巡回が通ると一覧の印が変わるため含める（#2008）
     a.manualStepVerifiedAt === b.manualStepVerifiedAt &&
+    // 手作業の自動の進み具合が変わると、並ぶビューと件数が変わるため含める（#6678）
+    a.manualStepAutomation?.state === b.manualStepAutomation?.state &&
+    a.manualStepAutomation?.note === b.manualStepAutomation?.note &&
     a.commentCount === b.commentCount &&
     a.updatedAt === b.updatedAt &&
     a.hasUnreadComments === b.hasUnreadComments &&

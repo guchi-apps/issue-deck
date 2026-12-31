@@ -870,6 +870,8 @@ export type DispatchHostView = {
    * `failed`で返すため、配ると押した起動が失われる。
    */
   manualStepSessionCapable: boolean | null;
+  /** 手作業セッションへコマンドの承認フックを必ず掛けるか（#6678）。`true`以外は起動できない */
+  manualStepApprovalCapable?: boolean | null;
   /** 手作業の担当ホストの優先順（#5568）。小さい方が先。未申告は最後尾 */
   priority?: number | null;
   /**
@@ -1648,7 +1650,7 @@ export function describeManualStepSessionRejection(
     case "manual_step_session_unsupported":
       return `${formatDispatchHostName(context.hostName)} の常駐プログラムが手作業セッションに対応していません（issue-deckを更新して再起動してください）。`;
     case "agent_not_capable":
-      return `${formatDispatchHostName(context.hostName)} はCodex CLIでの手作業セッションに対応していません（codexが未導入か、常駐プログラムが古い可能性があります）。`;
+      return "手作業セッションはClaude Codeでだけ起動できます（ほかのエージェントではコマンドの承認を強制できません）。";
     case "not_manual_step":
       return "手作業Issue（`71.manual-step`）ではないため、手作業セッションは起こせません。";
     case "already_queued":
@@ -1664,7 +1666,10 @@ export function describeManualStepSessionRejection(
  * 断る」状態が生まれるため、投入側（`jobs.ts`）もこの関数を通す。
  */
 export function resolveManualStepSessionRejection(params: {
-  host: Pick<DispatchHostView, "online" | "manualStepSessionCapable" | "codexCapable"> | null | undefined;
+  host:
+    | Pick<DispatchHostView, "online" | "manualStepSessionCapable" | "manualStepApprovalCapable">
+    | null
+    | undefined;
   isManualStepIssue: boolean;
   hasActiveJob: boolean;
   blockingSession: Pick<DispatchSessionView, "host" | "tmuxSessionName"> | null;
@@ -1674,12 +1679,11 @@ export function resolveManualStepSessionRejection(params: {
   if (!params.isManualStepIssue) return "not_manual_step";
   if (!params.host) return "host_unknown";
   if (!params.host.online) return "host_offline";
-  if (params.host.manualStepSessionCapable !== true) return "manual_step_session_unsupported";
-  // 手作業セッションのホスト情報は、この判定に必要な項目だけを持つ。通常の起動と同じく、
-  // Codexの選択には`codexCapable`の明示的な申告を求める。
-  if (params.agent && !hostSupportsAgent(params.host, params.agent)) {
-    return "agent_not_capable";
+  // 本番などに触る操作を実行直前に止められないホスト・エージェントでは起こさない（#6678）
+  if (params.host.manualStepSessionCapable !== true || params.host.manualStepApprovalCapable !== true) {
+    return "manual_step_session_unsupported";
   }
+  if (params.agent && params.agent !== "claude") return "agent_not_capable";
   if (params.hasActiveJob) return "already_queued";
   if (params.blockingSession) return "session_alive";
   return null;
@@ -1694,7 +1698,8 @@ export function resolveDefaultManualStepSessionHost(
 ): DispatchHostView | null {
   return (
     sortDispatchHostsByPriority(hosts).find(
-      (host) => host.online && host.manualStepSessionCapable === true,
+      (host) =>
+        host.online && host.manualStepSessionCapable === true && host.manualStepApprovalCapable === true,
     ) ?? null
   );
 }
