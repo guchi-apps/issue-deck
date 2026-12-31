@@ -172,6 +172,22 @@ agent_cli_codex_writable_dirs() {
   done
 }
 
+# `agent_cli_codex_writable_dirs`の一覧を、`sandbox_workspace_write.writable_roots`へ渡せる
+# `"dir1","dir2"`の形（JSON配列の要素をカンマ区切り）へ直して1行で返す（#6776）。
+#
+# `--add-dir`は`writable_roots`と同じ扱いだが、**`resume <thread>`と同時に渡すとCodex 0.180.0が
+# `Cannot confirm --add-dir in the current workspace before resuming.`で落ちる**（#6776）。
+# 再開時はこの文字列を`-c sandbox_workspace_write.writable_roots=[...]`で渡す。下見
+# （`agent_cli_codex_git_write_probe`）と同じ形を保つため、一覧から文字列への変換はここに1つにまとめる。
+agent_cli_codex_writable_roots() {
+  local workspace="${1:-$PWD}" dir roots=""
+  while IFS= read -r dir; do
+    [[ -n "$dir" ]] || continue
+    roots+="${roots:+,}\"$dir\""
+  done < <(agent_cli_codex_writable_dirs "$workspace")
+  printf '%s' "$roots"
+}
+
 # サンドボックス内で、git管理領域へ実際に書けるかを下見する（#3862）。判定は`ok`・`broken`・
 # `unknown`の1語（`broken`のときは2行目に材料）。終了コードは常に0。
 #
@@ -180,7 +196,7 @@ agent_cli_codex_writable_dirs() {
 # `--add-dir`は`writable_roots`と同じ扱いなので、同じ一覧を`-c`で渡して確かめる。
 # 管理領域が無い（ふつうのクローン・gitでない）ときは確かめる対象が無いので`unknown`。
 agent_cli_codex_git_write_probe() {
-  local workspace="${1:-$PWD}" codex_command git_dir dir roots="" output
+  local workspace="${1:-$PWD}" codex_command git_dir roots="" output
   local -a timeout_args=()
 
   codex_command="$(agent_cli_codex_command)"
@@ -194,10 +210,7 @@ agent_cli_codex_git_write_probe() {
     return 0
   fi
 
-  while IFS= read -r dir; do
-    [[ -n "$dir" ]] || continue
-    roots+="${roots:+,}\"$dir\""
-  done < <(agent_cli_codex_writable_dirs "$workspace")
+  roots="$(agent_cli_codex_writable_roots "$workspace")"
 
   command -v timeout >/dev/null 2>&1 && timeout_args=(timeout 10)
   if output="$(cd "$workspace" && "${timeout_args[@]}" "$codex_command" sandbox \
@@ -239,13 +252,16 @@ agent_cli_codex_git_write_probe() {
 #
 # 第1引数は再開するスレッド（空なら新規。#2510）、第2引数はワークスペースの根（既定は`$PWD`）。
 # 第2引数は`--add-dir`の判定にだけ使う。
+# **再開時は`--add-dir`を渡せない**（#6776。Codex 0.180.0が`resume`と併用すると
+# `Cannot confirm --add-dir in the current workspace before resuming.`で落ちる）ので、同じ一覧を
+# `-c sandbox_workspace_write.writable_roots=[...]`で渡す。
 agent_cli_build_codex_args() {
   local resume_thread="${1:-}"
   local workspace="${2:-$PWD}"
   local sandbox
   sandbox="$(agent_cli_codex_sandbox_mode)"
   local model="${ISSUE_DECK_CODEX_MODEL:-}"
-  local writable_dir
+  local writable_dir roots=""
 
   AGENT_CLI_ARGS=()
   if [[ -n "$resume_thread" ]]; then
@@ -257,10 +273,20 @@ agent_cli_build_codex_args() {
     AGENT_CLI_ARGS+=(-c sandbox_workspace_write.network_access=true)
     # `workspace-write`のときだけ足す。`read-only`は書けないのが目的で、
     # `danger-full-access`は元から全部書けるので、どちらも足す意味がない。
-    while IFS= read -r writable_dir; do
-      [[ -n "$writable_dir" ]] || continue
-      AGENT_CLI_ARGS+=(--add-dir "$writable_dir")
-    done < <(agent_cli_codex_writable_dirs "$workspace")
+    if [[ -n "$resume_thread" ]]; then
+      # 再開（`resume <thread>`）のときは`--add-dir`を渡せない（#6776。Codex 0.180.0が
+      # `Cannot confirm --add-dir in the current workspace before resuming.`で落ちる）。
+      # 同じ一覧を`-c sandbox_workspace_write.writable_roots=[...]`で渡す（下見と同じ形）。
+      roots="$(agent_cli_codex_writable_roots "$workspace")"
+      if [[ -n "$roots" ]]; then
+        AGENT_CLI_ARGS+=(-c "sandbox_workspace_write.writable_roots=[$roots]")
+      fi
+    else
+      while IFS= read -r writable_dir; do
+        [[ -n "$writable_dir" ]] || continue
+        AGENT_CLI_ARGS+=(--add-dir "$writable_dir")
+      done < <(agent_cli_codex_writable_dirs "$workspace")
+    fi
   fi
 
   if [[ -n "$model" ]]; then
