@@ -12,8 +12,8 @@ export async function PATCH(request: NextRequest, { params }: Context) {
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const readableNames = parseClientNames(body?.readableNames);
-  const writableNames = parseClientNames(body?.writableNames);
+  const readableNames = parseClientNames(body?.readableNames, "read");
+  const writableNames = parseClientNames(body?.writableNames, "write");
   if (!readableNames || !writableNames) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
 
   const { id } = await params;

@@ -18,6 +18,12 @@ import {
 
 const CLIENT_KEY_PREFIX = "stk_";
 export const SHARED_TOKEN_CLIENT_NAMES_MAX = 200;
+/**
+ * 書き込みにだけ登録できる唯一の型（#6620）。アプリ別トークンの名前はアプリを足すたびに増えるので、
+ * 完全一致では登録のたびに鍵の編集が要る。読み取りと、ほかの`*`は認めない。
+ */
+const ACCESS_APP_TOKEN_SUFFIX = "_ACCESS_APP_TOKEN";
+export const ACCESS_APP_TOKEN_PATTERN = `*${ACCESS_APP_TOKEN_SUFFIX}`;
 
 export function generateSharedTokenClientKey(): string {
   return `${CLIENT_KEY_PREFIX}${randomBytes(32).toString("base64url")}`;
@@ -49,8 +55,8 @@ export async function authenticateSharedTokenCaller(
         caller: {
           kind: "client",
           consumer: client.consumer,
-          readableNames: readClientNames(client.readableNames),
-          writableNames: readClientNames(client.writableNames),
+          readableNames: readClientNames(client.readableNames, "read"),
+          writableNames: readClientNames(client.writableNames, "write"),
         },
       };
     }
@@ -67,21 +73,32 @@ export async function authenticateSharedTokenCaller(
 /** この呼び出し元が、その名前を読んでよいか／書いてよいか。共通の鍵は従来どおり名前で制限しない */
 export function callerCanAccess(caller: SharedTokenCaller, access: "read" | "write", name: string): boolean {
   if (caller.kind === "legacy") return true;
-  return (access === "read" ? caller.readableNames : caller.writableNames).includes(name);
+  if (access === "read") return caller.readableNames.includes(name);
+  if (caller.writableNames.includes(name)) return true;
+  return (
+    caller.writableNames.includes(ACCESS_APP_TOKEN_PATTERN) &&
+    name.length > ACCESS_APP_TOKEN_SUFFIX.length &&
+    name.endsWith(ACCESS_APP_TOKEN_SUFFIX)
+  );
 }
 
 /** 名前の一覧の入力（配列、またはカンマ・空白区切り）。不正ならundefined */
-export function parseClientNames(value: unknown): string[] | undefined {
+export function parseClientNames(value: unknown, access: "read" | "write"): string[] | undefined {
   const items = typeof value === "string" ? value.split(/[\s,、]+/) : Array.isArray(value) ? value : null;
   if (!items || !items.every((item) => typeof item === "string")) return undefined;
   const names = [...new Set(items.map((item) => item.trim()).filter(Boolean))];
   if (names.length > SHARED_TOKEN_CLIENT_NAMES_MAX) return undefined;
-  return names.every((name) => name.length <= SHARED_TOKEN_NAME_MAX_LENGTH) ? names : undefined;
+  const valid = names.every(
+    (name) =>
+      name.length <= SHARED_TOKEN_NAME_MAX_LENGTH &&
+      (!name.includes("*") || (access === "write" && name === ACCESS_APP_TOKEN_PATTERN)),
+  );
+  return valid ? names : undefined;
 }
 
 /** DBのJSON列から読む。壊れた値は空（何も許さない）にする */
-export function readClientNames(value: unknown): string[] {
-  return parseClientNames(value ?? []) ?? [];
+export function readClientNames(value: unknown, access: "read" | "write"): string[] {
+  return parseClientNames(value ?? [], access) ?? [];
 }
 
 export function parseClientConsumer(value: unknown): string | null {

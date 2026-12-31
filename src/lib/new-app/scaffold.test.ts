@@ -259,8 +259,7 @@ describe(".github/secrets-manifest.tsv", () => {
   it("1Passwordの参照先はアプリ名のアイテムに揃える", () => {
     const repoRows = rows(spec()).filter((row) => row[1] === "repo");
     expect(repoRows.length).toBeGreaterThan(0);
-    // 共有トークンAPIの鍵だけはissue-deckのアイテムを正にする（値を複製しない。#6616）
-    for (const row of repoRows.filter((entry) => entry[0] !== "SHARED_TOKEN_API_SECRET")) {
+    for (const row of repoRows) {
       expect(row[4]).toMatch(/^op:\/\/apps\/kakei-report\//);
     }
   });
