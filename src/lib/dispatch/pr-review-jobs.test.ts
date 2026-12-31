@@ -90,6 +90,17 @@ beforeEach(() => {
 });
 
 describe("requestPrReviewJob", () => {
+  it("Claudeは、Claudeレビューの対応を申告したホストだけに積む（#6704）", async () => {
+    const claudeTarget = { ...target, agent: "claude" as const };
+    dispatchHostFindMany.mockResolvedValue([host()]);
+    const rejected = await requestPrReviewJob({ target: claudeTarget, baseSha: BASE, workflowRunId: null, now: NOW });
+    expect(rejected).toMatchObject({ ok: false, rejection: "no_host" });
+
+    dispatchHostFindMany.mockResolvedValue([host({ claudePrReviewCapable: true })]);
+    const accepted = await requestPrReviewJob({ target: claudeTarget, baseSha: BASE, workflowRunId: null, now: NOW });
+    expect(accepted).toMatchObject({ ok: true, created: true });
+  });
+
   it("実行できるDeskMiniが無ければ、積まずに理由つきで断る（起動前の失敗を即座に確定する）", async () => {
     dispatchHostFindMany.mockResolvedValue([host({ prReviewCapable: null })]);
     const result = await requestPrReviewJob({ target, baseSha: BASE, workflowRunId: "999", now: NOW });

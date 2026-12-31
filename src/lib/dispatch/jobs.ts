@@ -311,6 +311,7 @@ function toHostView(host: DispatchHost, now: Date): DispatchHostView {
     priority: host.priority,
     reviewFixCapable: host.reviewFixCapable,
     prReviewCapable: host.prReviewCapable,
+    claudePrReviewCapable: host.claudePrReviewCapable,
     releaseVerifyCapable: host.releaseVerifyCapable,
     releaseReviewCapable: host.releaseReviewCapable,
     releaseFixCapable: host.releaseFixCapable,
@@ -2052,7 +2053,7 @@ export async function claimDispatchJobs(params: {
   }
   // develop向けPRのAIレビュー（#3990）は申告したpollerにだけ、枠外で配る。**セッション枠を消費しない**
   // （Codex CLIを1回走らせて終わる。5分で失効するため、起動待ちの後ろに並ばせない）
-  if (host?.prReviewCapable === true) controlKinds.push("PR_REVIEW");
+  if (host?.prReviewCapable === true || host?.claudePrReviewCapable === true) controlKinds.push("PR_REVIEW");
   // リリースの統合検証（#4237）も申告したpollerにだけ枠外で配る
   if (host?.releaseVerifyCapable === true) controlKinds.push("RELEASE_VERIFY");
   // リリース全体のAIレビュー（#4238）も申告したpollerにだけ枠外で配る
@@ -2904,6 +2905,7 @@ export async function announceDispatchHost(params: {
   /** develop向けPRのAIレビュー（#3990）を実行できるか。申告していないpollerでは未定義＝非対応 */
   reviewFixCapable?: boolean | null;
   prReviewCapable?: boolean | null;
+  claudePrReviewCapable?: boolean | null;
   releaseVerifyCapable?: boolean | null;
   releaseReviewCapable?: boolean | null;
   releaseFixCapable?: boolean | null;
@@ -2986,6 +2988,7 @@ export async function announceDispatchHost(params: {
     priority: params.priority ?? null,
     reviewFixCapable: params.reviewFixCapable ?? null,
     prReviewCapable: params.prReviewCapable ?? null,
+    claudePrReviewCapable: params.claudePrReviewCapable ?? null,
     releaseVerifyCapable: params.releaseVerifyCapable ?? null,
     releaseReviewCapable: params.releaseReviewCapable ?? null,
     releaseFixCapable: params.releaseFixCapable ?? null,

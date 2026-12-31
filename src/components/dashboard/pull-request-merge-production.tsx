@@ -5,11 +5,15 @@ import {
   PullRequestMergePrecheck,
 } from "@/components/dashboard/pull-request-merge-precheck";
 import { PullRequestMergeVersion } from "@/components/dashboard/pull-request-merge-version";
+import { PullRequestReviewRequest } from "@/components/dashboard/pull-request-review-request";
+import { Button } from "@/components/ui/button";
 import { useReferenceNavigation } from "@/hooks/use-reference-navigation";
 import { usePullRequestChanges } from "@/hooks/use-pull-request-changes";
 import { releaseVersionFromTitle } from "@/lib/branch-flow";
+import { isMainPrReviewTarget } from "@/lib/main-pr-review-target";
 import { applyReviewVerdicts } from "@/lib/pull-request-changes";
 import {
+  agentReviewKind,
   buildMergePrecheck,
   type MergePrecheckReviews,
 } from "@/lib/pull-request-merge-precheck";
@@ -61,15 +65,33 @@ export function PullRequestMergeProduction({
           reviewed: applyReviewVerdicts(state.changes, pullRequest.releaseVerification),
         };
 
+  // mainへ直接マージするPRは、変更一覧の印もレビュー行と同じ判定に揃える（#6704）。判定が無ければ印を出さない
+  const agentTarget = isMainPrReviewTarget(pullRequest);
+  const agentKind = agentTarget ? agentReviewKind(pullRequest.agentReviews ?? []) : null;
   const reviewKinds =
-    reviews.status === "loaded"
-      ? new Map(reviews.reviewed.map((change) => [change.id, change.reviewKind]))
-      : undefined;
+    reviews.status !== "loaded" || (agentTarget && agentKind === null)
+      ? undefined
+      : new Map(reviews.reviewed.map((change) => [change.id, agentKind ?? change.reviewKind]));
 
   return (
     <>
       {version}
       <PullRequestMergePrecheck precheck={buildMergePrecheck(pullRequest, reviews)} />
+      {agentTarget && (
+        <div className="flex flex-col items-start gap-2">
+          {agentKind !== null && (
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto p-0 text-xs"
+              onClick={() => openChange(pullRequest.number)}
+            >
+              レビューの指摘を読む
+            </Button>
+          )}
+          <PullRequestReviewRequest pullRequest={pullRequest} />
+        </div>
+      )}
       <PullRequestMergeChanges
         pullRequest={pullRequest}
         state={state}

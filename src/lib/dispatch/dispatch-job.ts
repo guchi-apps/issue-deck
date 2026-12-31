@@ -880,6 +880,8 @@ export type DispatchHostView = {
    */
   reviewFixCapable?: boolean | null;
   prReviewCapable?: boolean | null;
+  /** mainへ直接マージするPRのClaudeレビュー（#6704）を実行できるか。**`null`・未定義は「できない」** */
+  claudePrReviewCapable?: boolean | null;
   releaseVerifyCapable?: boolean | null;
   releaseReviewCapable?: boolean | null;
   releaseFixCapable?: boolean | null;

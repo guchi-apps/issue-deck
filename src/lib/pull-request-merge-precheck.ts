@@ -1,9 +1,12 @@
+import type { PullRequestAgentReview, PullRequestAgentReviewState } from "@/lib/dispatch/pr-review-agent-summary";
+import { describeDispatchAgent } from "@/lib/dispatch/dispatch-job";
 import type { ReviewVerdictKind } from "@/lib/github/release-verification";
 import {
   pullRequestChangeLabel,
   tallyChangeReviews,
   type PullRequestChangeReview,
 } from "@/lib/pull-request-changes";
+import { isMainPrReviewTarget } from "@/lib/main-pr-review-target";
 import type { PullRequestSummary } from "@/types/pull-request";
 
 /**
@@ -51,7 +54,7 @@ export type MergePrecheckReviews =
 /** 判定に使うPRの項目。画面は`PullRequestSummary`をそのまま渡せる */
 export type MergePrecheckSource = Pick<
   PullRequestSummary,
-  "ciState" | "ciChecks" | "mergeable" | "repairRun"
+  "ciState" | "ciChecks" | "mergeable" | "repairRun" | "baseRef" | "headRef" | "agentReviews"
 >;
 
 /** 補足に並べるPR番号の上限。超えた分は「ほかN件」にまとめる */
@@ -116,7 +119,7 @@ function listPullRequests(changes: readonly PullRequestChangeReview[]): string {
 }
 
 function reviewRow(reviews: MergePrecheckReviews): MergePrecheckRow {
-  const base = { id: "review" as const, label: "Claudeのレビュー" };
+  const base = { id: "review" as const, label: "レビュー" };
   if (reviews.status === "loading") {
     return { ...base, level: "neutral", summary: "確認しています…", detail: null };
   }
@@ -162,6 +165,47 @@ function reviewRow(reviews: MergePrecheckReviews): MergePrecheckRow {
   return { ...base, level, summary, detail };
 }
 
+const AGENT_STATE_LABEL: Record<PullRequestAgentReviewState, string> = {
+  pending: "実行中",
+  lgtm: "問題なし",
+  "needs-check": "要確認",
+  "changes-requested": "要修正",
+  failed: "失敗",
+};
+
+/**
+ * mainへ直接マージするPRの判定（#6704）。担当ごとの判定を1つにまとめ、**判定が出ているものだけ**を返す
+ * （実行中・失敗しか無ければnull）。変更一覧の印もこれに揃える。
+ */
+export function agentReviewKind(reviews: readonly PullRequestAgentReview[]): ReviewVerdictKind | null {
+  if (reviews.some((review) => review.state === "changes-requested")) return "changes-requested";
+  if (reviews.some((review) => review.state === "needs-check")) return "needs-check";
+  if (reviews.some((review) => review.state === "lgtm")) return "ok";
+  return null;
+}
+
+function agentReviewRow(reviews: readonly PullRequestAgentReview[]): MergePrecheckRow {
+  const base = { id: "review" as const, label: "レビュー" };
+  if (reviews.length === 0) {
+    return { ...base, level: "neutral", summary: "レビューの記録がありません", detail: null };
+  }
+  const summary = reviews
+    .map((review) => `${describeDispatchAgent(review.agent)}: ${AGENT_STATE_LABEL[review.state]}`)
+    .join(" ／ ");
+  const states = new Set(reviews.map((review) => review.state));
+  const level: MergePrecheckLevel = states.has("changes-requested")
+    ? "bad"
+    : states.has("needs-check") || states.has("pending") || states.has("failed")
+      ? "warn"
+      : "ok";
+  const detail = states.has("pending")
+    ? "実行中のレビューがあります。終わるまで数分かかります"
+    : states.has("failed")
+      ? "失敗したレビューは、もう一度依頼できます"
+      : null;
+  return { ...base, level, summary, detail };
+}
+
 /**
  * mainへのマージ確認ダイアログに出す「マージ前の確認」を組み立てる（#3093）。
  *
@@ -176,7 +220,10 @@ export function buildMergePrecheck(
   pullRequest: MergePrecheckSource,
   reviews: MergePrecheckReviews,
 ): MergePrecheck {
-  const rows = [ciRow(pullRequest), conflictRow(pullRequest), reviewRow(reviews)];
+  // mainへ直接マージするPRはリリースPRの表を持たないので、担当ごとのレビューを読む（#6704）
+  const agentTarget = isMainPrReviewTarget(pullRequest);
+  const review = agentTarget ? agentReviewRow(pullRequest.agentReviews ?? []) : reviewRow(reviews);
+  const rows = [ciRow(pullRequest), conflictRow(pullRequest), review];
   const bad = rows.filter((row) => row.level === "bad").length;
   const warn = rows.filter((row) => row.level === "warn").length;
   const counted = rows.filter((row) => row.level !== "neutral").length;
@@ -187,7 +234,7 @@ export function buildMergePrecheck(
   if (warn > 0) {
     return { rows, overall: "warn", headline: `確認が必要な項目があります（${warn}件）` };
   }
-  if (reviews.status === "loading") {
+  if (!agentTarget && reviews.status === "loading") {
     return { rows, overall: "pending", headline: "レビューの結果を確認しています" };
   }
   return {

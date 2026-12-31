@@ -6,6 +6,7 @@ import { parseDispatchHostName } from "@/lib/dispatch/dispatch-job";
 import { sweepCommandApprovals } from "@/lib/dispatch/command-approvals";
 import { sweepSecretInputs } from "@/lib/dispatch/secret-input-run";
 import { claimDispatchJobs, reportDispatchJob, sweepAgentUsageLimitPause } from "@/lib/dispatch/jobs";
+import { sweepMainPrReviews } from "@/lib/dispatch/main-pr-review";
 import { isDeepSeekLocalModel } from "@/lib/app-settings";
 import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { sweepReleaseReviewReevaluation } from "@/lib/dispatch/release-review-reevaluate";
@@ -197,6 +198,16 @@ export async function POST(request: NextRequest) {
         })
         .catch((error) => {
           console.error("[POST /api/dispatch/claim] 新着コミットの点検に失敗しました:", error);
+        }),
+    );
+    // mainへ直接マージするPRの自動レビュー（#6704）。GitHub APIをリポジトリごとに読むので`after()`で走らせる
+    after(() =>
+      withGithubApiFeature("main_pr_review", () => sweepMainPrReviews())
+        .then((requested) => {
+          if (requested > 0) console.info(`[main-pr-review] レビューを${requested}件依頼しました`);
+        })
+        .catch((error) => {
+          console.error("[POST /api/dispatch/claim] mainへのPRのレビューを依頼できませんでした:", error);
         }),
     );
     // 統合検証の完了まで待たせた全体レビュー（#4763）の開始の再照合。報告の反映に失敗した・統合検証を積めなかった対象を拾う。

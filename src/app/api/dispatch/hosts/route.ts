@@ -149,6 +149,8 @@ export async function POST(request: NextRequest) {
     // 非対応扱い**（配ると未知の種別として`failed`になり、PRのレビューが必ず失敗として残る）
     reviewFixCapable: typeof payload?.reviewFix === "boolean" ? payload.reviewFix : null,
     prReviewCapable: typeof payload?.prReview === "boolean" ? payload.prReview : null,
+    // mainへ直接マージするPRのClaudeレビュー（#6704）。未申告はnull＝非対応扱い
+    claudePrReviewCapable: typeof payload?.claudePrReview === "boolean" ? payload.claudePrReview : null,
     // リリースの統合検証（#4237）を実行できるpollerだけが送ってくる。未申告はnull＝非対応扱い。
     // **失敗ログの機密を伏せる処理（#4629）を持つ更新済みpollerだけが送る別名のキー**（`releaseVerifyRedact`）
     // だけを読む。旧pollerは従来の`releaseVerify`を送るが読まないので、再申告のたびにnull＝非対応になり、

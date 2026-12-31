@@ -56,6 +56,8 @@ beforeEach(() => {
 if [[ "$1 $2" == "pr comment" ]]; then
   while [[ $# -gt 0 ]]; do [[ "$1" == --body-file ]] && cp "$2" "$TEST_POSTED"; shift; done
   echo "https://github.com/guchi-apps/issue-deck/pull/7#issuecomment-1"
+elif [[ "$*" == *".base.ref"* ]]; then
+  echo "$TEST_BASE_REF"
 elif [[ "$1" == api ]]; then
   echo issue-3990
 fi`,
@@ -68,6 +70,14 @@ while [[ $# -gt 0 ]]; do [[ "$1" == --output-last-message ]] && out="$2"; shift;
 cat >/dev/null
 [[ "$TEST_CODEX_EXIT" == 0 ]] || exit "$TEST_CODEX_EXIT"
 printf '%s' "$TEST_CODEX_OUTPUT" > "$out"`,
+  );
+  // \`claude -p --output-format json\`の形で、環境変数の本文を\`result\`に返す。
+  stub(
+    "claude",
+    `printf '%s\\n' "$*" > "$TEST_CLAUDE_ARGS"
+cat > "$TEST_CLAUDE_PROMPT"
+cp .issue-deck-review.diff "$TEST_CLAUDE_DIFF"
+jq -nc --arg result "$TEST_CLAUDE_OUTPUT" '{is_error: false, result: $result, session_id: "s1", num_turns: 2, usage: {input_tokens: 1, output_tokens: 2}, total_cost_usd: 0.1}'`,
   );
   // 送られたJSON本文だけを記録する。設定の取得（GET）には何も返さない。
   stub(
@@ -104,6 +114,12 @@ function run(args, extraEnv = {}) {
         TEST_CURL_BODIES: path.join(dir, "curl-bodies"),
         TEST_CODEX_EXIT: "0",
         TEST_CODEX_OUTPUT: "",
+        TEST_BASE_REF: "develop",
+        TEST_CLAUDE_OUTPUT: "",
+        TEST_CLAUDE_ARGS: path.join(dir, "claude-args"),
+        TEST_CLAUDE_PROMPT: path.join(dir, "claude-prompt"),
+        TEST_CLAUDE_DIFF: path.join(dir, "claude-diff"),
+        ISSUE_DECK_CLAUDE_CREDIT_ENV: path.join(dir, "no-credit.env"),
         ...extraEnv,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -187,4 +203,30 @@ it("ジョブIDなし（手元での単体実行）では報告せずにレビ�
 it("廃止した--sweepは受け付けない（PRコメントの巡回をジョブキューにしない）", () => {
   const result = run(["--sweep", "guchi-apps", "issue-deck"]);
   expect(result.status).toBe(2);
+});
+
+it("`develop`の無いリポジトリでも、PRのbaseブランチを取得してレビューする（#6704）", () => {
+  const origin = path.join(dir, "origin.git");
+  git(origin, "branch", "-m", "develop", "main");
+  git(path.join(dir, "clone"), "remote", "prune", "origin");
+  const result = run(review(), {
+    TEST_BASE_REF: "main",
+    TEST_CODEX_OUTPUT: `<!-- issue-deck-codex-review-verdict:lgtm sha=${headSha} -->`,
+  });
+  expect(result.status).toBe(0);
+  expect(reports().at(-1)).toMatchObject({ status: "succeeded", reviewVerdict: "lgtm" });
+});
+
+it("Claudeを指定すると、差分を読ませて`review-verdict`の判定印で投稿する（#6704）", () => {
+  const result = run([...review(), "claude"], {
+    TEST_CLAUDE_OUTPUT: `問題ありません。\n\n<!-- issue-deck-review-verdict:lgtm sha=${headSha} -->`,
+  });
+  expect(result.status).toBe(0);
+  const posted = readFileSync(path.join(dir, "posted.md"), "utf8");
+  expect(posted).toContain(`<!-- issue-deck-review-verdict:lgtm sha=${headSha} -->`);
+  expect(posted).toContain("issue-deck-source:claude-pr-review");
+  expect(readFileSync(path.join(dir, "claude-prompt"), "utf8")).toContain("issue-deck-review-verdict:");
+  expect(readFileSync(path.join(dir, "claude-diff"), "utf8")).toContain("+head");
+  expect(readFileSync(path.join(dir, "claude-args"), "utf8")).toContain("--disallowedTools Bash");
+  expect(reports().at(-1)).toMatchObject({ status: "succeeded", reviewVerdict: "lgtm" });
 });

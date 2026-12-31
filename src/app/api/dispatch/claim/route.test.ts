@@ -47,6 +47,9 @@ vi.mock("@/lib/privacy/commit-watch", () => ({
   },
 }));
 
+// mainへのPRの自動レビュー（#6704）の巡回は対象外。読み込むとGitHub Appの設定を要求するので差し替える
+vi.mock("@/lib/dispatch/main-pr-review", () => ({ sweepMainPrReviews: vi.fn(async () => 0) }));
+
 vi.mock("@/lib/db", () => ({
   db: {
     appSetting: {
@@ -121,7 +124,8 @@ describe("POST /api/dispatch/claim", () => {
   it("通常の巡回では新着コミットの点検を応答の後に回す", async () => {
     await POST(postRequest({ host: "subpc", maxJobs: 1 }));
     expect(runPrivacyCommitWatch).not.toHaveBeenCalled();
-    expect(afterCallbacks).toHaveLength(1);
+    // 1件目が点検、2件目がmainへのPRの自動レビュー（#6704）
+    expect(afterCallbacks).toHaveLength(2);
     await afterCallbacks[0]();
     expect(runPrivacyCommitWatch).toHaveBeenCalledTimes(1);
   });

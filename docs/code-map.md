@@ -2521,7 +2521,8 @@ export function POST(request: NextRequest) {
   各行に判定を、見出しの下に内訳の帯を出していた（#2843）が、「何のPRが入るか」を読む場所と
   「出してよいか」を判断する場所が混ざっていた。一覧はPR番号・タイトル・バンプの印だけにして
   （行頭はPull Requestの番号。`pullRequestChangeLabel`）、CI・コンフリクト・レビューを総合判定つきの
-  1枚に並べる。**判定はマージを止めない**（材料を並べるだけ）。**変更点の取得は
+  1枚に並べる。`main`へ直接マージするPR（リリースPR以外）のレビュー行と一覧の印は、本文の表ではなく
+  `PR_REVIEW`の判定（`agentReviews`。#6704、[code-review.md](multi-agent/code-review.md)）から作る。**判定はマージを止めない**（材料を並べるだけ）。**変更点の取得は
   `PullRequestMergeProduction`が1回だけ行い**、パネルと一覧で共有する（ダイアログの中に置くので、
   閉じると取得結果も消えて開き直すたびに取り直す）。**mainのときだけ、警告リストからCIの1件を
   外す**（同じ内容が二重に並ぶため。`ciWarning`。`mergeWarnings`自体は確認ダイアログを開くかどうかの

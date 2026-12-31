@@ -30,7 +30,7 @@ import {
 } from "@/lib/github/actions-api";
 
 /**
- * develop向けPRのAIレビュー（`PR_REVIEW`・#3990）のDB操作。純関数は`pr-review.ts`。
+ * PRのAIレビュー（`PR_REVIEW`・#3990。mainへ直接マージするPRは#6704）のDB操作。純関数は`pr-review.ts`。
  *
  * 流れは「Actionsが`requestPrReviewJob`で積む → サブPCのpollerがclaim → レビューのスクリプトが
  * 生存報告と結果を報告 → `resumePrReviewMerge`が最終マージ判定（`auto-merge`ジョブ）だけを再実行」。
@@ -87,7 +87,8 @@ async function pickReviewHost(
   const capable = hosts.filter(
     (host) =>
       isDispatchHostOnline(host.lastSeenAt, now) &&
-      host.prReviewCapable === true &&
+      // 担当ごとに申告が別（#6704）
+      (agent === "claude" ? host.claudePrReviewCapable : host.prReviewCapable) === true &&
       hostSupportsAgent(host, agent) &&
       parseDispatchHostRepositories(host.repositories).includes(repositoryFullName),
   );
