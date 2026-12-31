@@ -52,5 +52,6 @@ function run(env={}){
 it("検証後に同じブランチへpushし、完了を報告する",()=>{const r=run();expect(r.status,r.stderr).toBe(0);expect(r.head).not.toBe(sha);expect(r.reports.at(-1).status).toBe("succeeded");expect(existsSync(`${dir}/codex-called`)).toBe(true);});
 it.each([{TEST_STALE:"1"},{TEST_VERIFY_FAIL:"1"},{TEST_CODEX_FAIL:"1"},{TEST_NO_DIFF:"1"}])("HEAD変化・検証失敗・Codex失敗・未修正はpushしない %j",(env)=>{const r=run(env);expect(r.status).not.toBe(0);expect(r.head).toBe(sha);expect(r.reports.at(-1).status).toBe("failed");});
 const codexArgs=()=>readFileSync(`${dir}/codex-args`,"utf8").split('\n');
+it("失敗した工程と出力の末尾を報告する（引き継ぎに載せる。#6691）",()=>{const r=run({TEST_VERIFY_FAIL:"1"});const last=r.reports.at(-1);expect(last.failure.step).toBe("検証（test）");expect(typeof last.failure.output).toBe("string");});
 it("知っているモデル名は--modelで渡す",()=>{const r=run({TEST_MODEL:"gpt-6.1-terra"});expect(r.status,r.stderr).toBe(0);const args=codexArgs();expect(args[args.indexOf("--model")+1]).toBe("gpt-6.1-terra");});
 it("知らないモデル名は失敗せず、--modelを付けずに警告を残す",()=>{const r=run({TEST_MODEL:"gpt-99-unknown"});expect(r.status,r.stderr).toBe(0);expect(r.reports.at(-1).status).toBe("succeeded");expect(codexArgs()).toContain("exec");expect(codexArgs()).not.toContain("--model");expect(r.stderr).toContain("gpt-99-unknown");});

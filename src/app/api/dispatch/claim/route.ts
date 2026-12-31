@@ -5,6 +5,7 @@ import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dis
 import { parseDispatchHostName } from "@/lib/dispatch/dispatch-job";
 import { sweepCommandApprovals } from "@/lib/dispatch/command-approvals";
 import { sweepSecretInputs } from "@/lib/dispatch/secret-input-run";
+import { sweepRepairHandoffs } from "@/lib/dispatch/repair-handoff-run";
 import { claimDispatchJobs, reportDispatchJob, sweepAgentUsageLimitPause } from "@/lib/dispatch/jobs";
 import { sweepMainPrReviews } from "@/lib/dispatch/main-pr-review";
 import { isDeepSeekLocalModel } from "@/lib/app-settings";
@@ -179,6 +180,12 @@ export async function POST(request: NextRequest) {
       await sweepSecretInputs();
     } catch (error) {
       console.error("[POST /api/dispatch/claim] 秘密値の入力の後始末に失敗しました:", error);
+    }
+    // 作業中などで見送られた、自動修正の失敗の引き継ぎを送り直す（#6691）
+    try {
+      await sweepRepairHandoffs();
+    } catch (error) {
+      console.error("[POST /api/dispatch/claim] 自動修正の引き継ぎの送り直しに失敗しました:", error);
     }
     try {
       await sweepCheckUserPushNotifications();
