@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getCurrentUser, requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
+import { readCachedComments, saveCachedComments } from "@/lib/issue-detail-cache";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { mapComment } from "@/lib/github/issue-mapper";
 import {
@@ -95,9 +96,16 @@ async function handleGET(request: NextRequest) {
     return NextResponse.json({ comments: buildCiDummyComments().map(mapComment) });
   }
 
+  // 保存した写しだけを返す（#6669）。GitHubへは問い合わせない。保存が無ければ`null`
+  if (searchParams.get("cached") === "1") {
+    const cached = await readCachedComments(repository.id, Number(numberParam));
+    return NextResponse.json({ comments: cached ? cached.map(mapComment) : null });
+  }
+
   try {
     const token = await getInstallationTokenLazy(repository.installation.installationId);
     const rawComments = await fetchCommentsForIssue(owner, repo, Number(numberParam), token);
+    await saveCachedComments(repository.id, Number(numberParam), rawComments);
     return NextResponse.json({ comments: rawComments.map(mapComment) });
   } catch (error) {
     console.error(`[GET /api/issues/comments] ${owner}/${repo}#${numberParam}:`, error);

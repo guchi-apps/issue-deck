@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout";
 import type { PullRequestLink } from "@/lib/github/pull-request-link";
@@ -28,6 +28,8 @@ type UseIssuePullRequestsResult = {
   isLoadingDetails: boolean;
   /** マージ直後など、GitHub側の状態が変わったときに取り直す */
   refresh: () => void;
+  /** 対応PRのリンク。`links`が空で解決の途中なら、保存した状態の番号を使う（#6669） */
+  links: PullRequestLink[];
 };
 
 /**
@@ -55,13 +57,18 @@ export function useIssuePullRequests(
   issueNumber: number | null,
   links: PullRequestLink[],
   pollWhileCiRunning: boolean,
+  /** コメントや対応PRの番号を解決している途中か（#6669） */
+  linksPending = false,
 ): UseIssuePullRequestsResult {
-  const [pullRequests, setPullRequests] = useState<IssuePullRequest[]>(EMPTY);
+  // どのIssueの結果かを持ち、切り替えた直後に前のIssueのPRを出さない
+  const [fresh, setFresh] = useState<{ key: string; pullRequests: IssuePullRequest[] } | null>(null);
+  const [saved, setSaved] = useState<{ key: string; pullRequests: IssuePullRequest[] } | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   // 初回の取得が終わった対象を覚えておく。取得中かどうかは「いま見ている対象と一致するか」で決める
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
 
   const [owner, repo] = repositoryFullName ? repositoryFullName.split("/") : [null, null];
+  const issueKey = owner && repo && issueNumber ? `${owner}/${repo}#${issueNumber}` : null;
   // 配列は毎レンダー新しい参照になるため、依存配列にはクエリ文字列そのものを使う
   const numbersKey = links.map((link) => link.number).join(",");
   // 取得の対象を一意に表すキー。Issueを切り替えたら別物として扱う
@@ -70,12 +77,26 @@ export function useIssuePullRequests(
       ? `${owner}/${repo}#${issueNumber}:${numbersKey}`
       : null;
 
+  // 最後に見た状態（#6669）。GitHubへは問い合わせず、取り直しが終わるまで代わりに出す
   useEffect(() => {
-    if (!owner || !repo || !issueNumber || numbersKey === "") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPullRequests(EMPTY);
-      return;
-    }
+    if (!owner || !repo || !issueNumber) return;
+    const key = `${owner}/${repo}#${issueNumber}`;
+    const controller = new AbortController();
+    fetch(`/api/issues/pull-requests?owner=${owner}&repo=${repo}&issue=${issueNumber}&cached=1`, {
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data: { pullRequests: IssuePullRequest[] | null } = await res.json();
+        if (controller.signal.aborted || !data.pullRequests) return;
+        setSaved({ key, pullRequests: selectIssuePullRequests(data.pullRequests, issueNumber) });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [owner, repo, issueNumber]);
+
+  useEffect(() => {
+    if (!owner || !repo || !issueNumber || numbersKey === "") return;
 
     // 効果の中で絞り込みに使うため、ガードで確定した値を取り出しておく
     const targetIssueNumber = issueNumber;
@@ -105,14 +126,14 @@ export function useIssuePullRequests(
       if (fromPolling && document.hidden) return;
       try {
         const res = await fetchWithTimeout(
-          `/api/issues/pull-requests?owner=${owner}&repo=${repo}&numbers=${numbersKey}`,
+          `/api/issues/pull-requests?owner=${owner}&repo=${repo}&numbers=${numbersKey}&issue=${targetIssueNumber}`,
           { signal: controller.signal },
         );
         if (!res.ok) return;
         const data: IssuePullRequestListResponse = await res.json();
         if (cancelled) return;
         const selected = selectIssuePullRequests(data.pullRequests, targetIssueNumber);
-        setPullRequests(selected);
+        setFresh({ key: `${owner}/${repo}#${targetIssueNumber}`, pullRequests: selected });
         // 取り直しを続けるか・どの間隔でかを、取得結果から毎回決め直す（#2915）。
         // 「止めるだけ」だと、`pollWhileCiRunning`が偽のIssueでコンフリクトを見つけても
         // 取り直しが始まらない
@@ -140,5 +161,23 @@ export function useIssuePullRequests(
 
   const refresh = useCallback(() => setReloadToken((token) => token + 1), []);
 
-  return { pullRequests, isLoadingDetails: loadKey !== null && loadedKey !== loadKey, refresh };
+  const savedPullRequests = saved && saved.key === issueKey ? saved.pullRequests : null;
+  const savedLinks = useMemo(
+    () => (savedPullRequests ?? EMPTY).map((pr) => ({ number: pr.number, url: pr.htmlUrl })),
+    [savedPullRequests],
+  );
+  const useSaved = links.length === 0 && linksPending;
+  const pullRequests =
+    numbersKey === "" && !useSaved
+      ? EMPTY
+      : fresh && fresh.key === issueKey
+        ? fresh.pullRequests
+        : (savedPullRequests ?? EMPTY);
+
+  return {
+    pullRequests,
+    links: useSaved ? savedLinks : links,
+    isLoadingDetails: useSaved || (loadKey !== null && loadedKey !== loadKey),
+    refresh,
+  };
 }

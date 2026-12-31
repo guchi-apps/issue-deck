@@ -124,6 +124,7 @@ model Repository {
   issueCreationExcludedBy IssueCreationExcludedRepository[]
   branchViewBy            BranchViewRepository[]
   releaseCheckTargetedBy  ReleaseCheckTarget[]
+  issueDetailCaches       IssueDetailCache[]
   releaseChecks           ReleaseCheck[]
   releaseCheckLines       ReleaseCheckLine[]
   releaseHistoryCache     ReleaseHistoryCache?
@@ -485,6 +486,25 @@ model Issue {
 }
 
 // コメント単位のAI要約（明示的なボタン操作で生成しDBにキャッシュする。コメント編集時にキャッシュ行を削除し、再生成を促す）
+// Issue詳細を開いた直後に出すための、GitHubの写し（#6669）。**正はGitHub**で、画面はこれを
+// 先に描いてから取り直した内容へ置き換える。Issueの行がまだ無くても持てるよう、番号で引く。
+model IssueDetailCache {
+  id           String @id @default(cuid())
+  repositoryId String
+  issueNumber  Int
+  // GitHubのコメント（`GithubApiComment`の表示に使う項目だけ）の配列。nullは未保存
+  comments     Json?
+  // 対応PRの最後に見た状態（`IssuePullRequest`の配列）。nullは未保存
+  pullRequests Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@unique([repositoryId, issueNumber])
+}
+
 model IssueCommentSummary {
   id              String   @id @default(cuid())
   issueId         String

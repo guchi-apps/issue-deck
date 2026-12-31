@@ -276,8 +276,14 @@ export function IssueDetail({
   // 保留の期限判定に使う現在時刻（#2398）。**Issueがnullでも呼ぶ**ため、他のフックと同じ
   // 位置（早期returnより前）に置く
   const snoozeNow = useNow();
-  const { comments, isLoading, error, setComments, refresh: refreshComments } =
-    useIssueComments(issue);
+  const {
+    comments,
+    isLoading,
+    error,
+    isStale: isCommentsStale,
+    setComments,
+    refresh: refreshComments,
+  } = useIssueComments(issue);
   const { relations: subIssueRelations, isLoading: isSubIssuesLoading } = useIssueSubIssues(issue);
   // 親の実行状況は自分で取得するパネルから受け取る。関連情報の読み込み表示にまとめる（#5846）
   const [isParentRunLoading, setIsParentRunLoading] = useState(false);
@@ -381,17 +387,19 @@ export function IssueDetail({
   // 進捗ステッパーの計画フェーズをスキップ表示にするか（#2069）。コメントを持っている
   // この層でだけ判定できる
   const planningSkipped = issue ? isPlanningPhaseSkipped(issue, comments, isLoading) : false;
-  const { links: pullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(
+  const { links: resolvedPullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(
     issue?.repositoryFullName ?? null,
     issue?.number ?? null,
     comments,
   );
   const {
     pullRequests,
+    links: pullRequestLinks,
+    isLoadingDetails: isPullRequestsChecking,
   } = useIssuePullRequests(
     issue?.repositoryFullName ?? null,
     issue?.number ?? null,
-    pullRequestLinks,
+    resolvedPullRequestLinks,
     // マージ待ちに加えて、PRを待っている段（`Develop PR`・`Release`）でも取り直しを続ける
     // （#2816）。ここを広げないと、CIとClaudeのレビューが動いているあいだ内訳が開いた時点で
     // 固まる。状態が確定すれば`useIssuePullRequests`が自分でポーリングを止める
@@ -399,6 +407,7 @@ export function IssueDetail({
       ? isMergeApprovalPending(issue, comments) ||
         isPullRequestWaitingStatus(resolveProgressStatus(issue))
       : false,
+    isLoading || isPullRequestLinksLoading,
   );
   /** 回答を確認した質問Issueを完了で閉じる。理由を選ぶクローズは`CloseIssueDialog`が行う */
   async function handleCloseQuestion() {
@@ -1394,6 +1403,7 @@ export function IssueDetail({
                   mergeCheckReasons={mergeCheckReasons}
                   links={pullRequestLinks}
                   pullRequests={pullRequests}
+                  checking={isPullRequestsChecking}
                 />
               ) : null
             }
@@ -1406,6 +1416,11 @@ export function IssueDetail({
                     コメント <span className="text-muted-foreground">{issue.commentCount}</span>
                   </h2>
                 </div>
+                {isCommentsStale && (
+                  <p className="mb-2 text-xs text-muted-foreground">
+                    最新のコメントを取得できませんでした。保存した内容を表示しています。
+                  </p>
+                )}
                 <CommentThread
                   comments={comments}
                   isLoading={isLoading}

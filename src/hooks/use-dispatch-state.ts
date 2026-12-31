@@ -128,6 +128,29 @@ function hasActiveJob(state: DispatchState | null): boolean {
 }
 
 /**
+ * どれかのインスタンスが最後に取得できた状態（#6669）。
+ *
+ * 後から現れるコンポーネント（Issue詳細など）は、空の状態から`/api/dispatch`の応答を待つと
+ * 承認欄・質問欄が遅れて出る。一覧側が同じ内容を取り続けているので、それを先に出して
+ * 裏で取り直す。**押した操作が受け付けられるかの正はサーバー側**なので、少し古くても
+ * 受け口で弾かれる。
+ */
+let lastFetched: { state: DispatchState; fetchedAt: number; startedAt: number } | null = null;
+
+/** これより古い写しは使わない（タブを長く裏に置いた後など） */
+const REUSE_MAX_AGE_MS = 60_000;
+
+function reusableState() {
+  if (!lastFetched || Date.now() - lastFetched.fetchedAt > REUSE_MAX_AGE_MS) return null;
+  return lastFetched;
+}
+
+/** テスト間で写しを持ち越さないための入口 */
+export function resetDispatchStateCache() {
+  lastFetched = null;
+}
+
+/**
  * このフックを使っている**すべてのコンポーネント**へ「取り直せ」を配るための購読者（#1815）。
  *
  * 積んだジョブを自分の状態へ足すだけでは、**同じ画面の別のコンポーネントには届かない。**
@@ -162,7 +185,9 @@ async function readErrorMessage(res: Response): Promise<string> {
 export type DispatchStateHandle = ReturnType<typeof useDispatchState>;
 
 export function useDispatchState(enabled: boolean) {
-  const [state, setState] = useState<DispatchState | null>(null);
+  // 取得済みの状態があれば、それを初期値にする（#6669）
+  const [initial] = useState(() => (enabled ? reusableState() : null));
+  const [state, setState] = useState<DispatchState | null>(initial?.state ?? null);
   /**
    * 最初の取得が終わったか（#1666）。**「取得中」ではなく「一度でも確定したか」。**
    *
@@ -174,7 +199,7 @@ export function useDispatchState(enabled: boolean) {
    * 従来どおり（サブPCの選択肢が出ないだけ）で操作できる方が害が小さい。
    * ポーリングの2回目以降は`false`へ戻さない（戻すと20秒ごとに選択肢が消える）。
    */
-  const [isLoaded, setIsLoaded] = useState(false);
+  const [isLoaded, setIsLoaded] = useState(initial !== null);
   /**
    * 最後に**取得できた**時刻（epoch ms・#1773）。実行キューの「◯秒前に更新」に出す。
    *
@@ -182,7 +207,7 @@ export function useDispatchState(enabled: boolean) {
    * 失敗しても時刻を進めると「更新できていない」と「更新した結果が同じ」の区別が付かなくなる。
    * 進めずにおけば、経過だけが伸びて古いことが表示に出る。
    */
-  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  const [fetchedAt, setFetchedAt] = useState<number | null>(initial?.fetchedAt ?? null);
   /** 取得中（#1773）。**操作の送信中（`isSubmitting`）とは別物**なので混ぜない */
   const [isFetching, setIsFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -211,7 +236,12 @@ export function useDispatchState(enabled: boolean) {
         if (cancelled) return;
         latest = json;
         setState(json);
-        setFetchedAt(Date.now());
+        const now = Date.now();
+        setFetchedAt(now);
+        // 後に始めた取得の結果を、先に始めた遅い応答で巻き戻さない
+        if (!lastFetched || startedAt >= lastFetched.startedAt) {
+          lastFetched = { state: json, fetchedAt: now, startedAt };
+        }
       } catch {
         // 取得の失敗は表面化しない。ここが落ちても「このPC」での起動は使えるため、
         // エラー表示で導線を覆うより、サブPCの選択肢が出ないだけの方が害が小さい
@@ -247,6 +277,15 @@ export function useDispatchState(enabled: boolean) {
       if (document.hidden || inFlight) return;
       clearTimeout(timerId);
       poll();
+    }
+
+    // 閉じていたダイアログを開いた場合など、初期値に間に合わなかった写しをここで拾う
+    const cached = reusableState();
+    if (cached) {
+      latest = cached.state;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState((prev) => prev ?? cached.state);
+      setIsLoaded(true);
     }
 
     void load();

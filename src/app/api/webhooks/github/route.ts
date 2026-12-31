@@ -21,6 +21,7 @@ import { cancelDependencyWaitsForClosedIssue } from "@/lib/dispatch/dependency-w
 import { autoReflectPlanReview } from "@/lib/dispatch/plan-review-auto-reflect";
 import { markPlanReviewPosted } from "@/lib/dispatch/plan-review-posted";
 import { sweepCheckUserPushNotifications } from "@/lib/notifications/check-user-push";
+import { applyCommentEventToCache } from "@/lib/issue-detail-cache";
 import { inspectWebhookContent, issuePrivacyText, resolveDeletedPrivacyTarget } from "@/lib/privacy/check";
 import { refreshReleaseHistoryForRepository } from "@/lib/release-history-server";
 import { recordRepositoryRename } from "@/lib/repository-alias";
@@ -308,6 +309,9 @@ async function handleIssueCommentEvent(payload: {
   // issue_commentイベントはPRへのコメントでも発火する（GitHub内部ではPRもissueの一種のため）。
   // PRはissue一覧の対象外なので、pull_requestキーを持つペイロードは無視する。
   if (payload.issue.pull_request) return;
+
+  // 詳細画面が先に出すコメントの写し（#6669）。失敗は中で握りつぶすのでWebhookは止まらない
+  await applyCommentEventToCache(repository.id, payload.issue.number, payload.action, payload.comment);
 
   // lastCommentAt（確認待ちフィルターのソート基準）は新規コメントの実際の投稿日時を
   // 反映したいため、action=createdの場合のみ渡す。edited/deletedではcomment.created_at自体が
