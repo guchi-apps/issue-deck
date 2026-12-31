@@ -120,6 +120,11 @@
 
 ## 未送信入力の退避（#4383）
 
+**薄字の入力候補は未送信入力に数えない。** Claude Codeは空の入力欄に次の入力の候補を薄字（SGR 2）で出す。
+色を捨てて読むと打ちかけと見分けが付かず、再開の指示が自動の再試行を使い切るまで見送られた。pollerは
+`capture-pane -e`で読み、薄字（と先頭のカーソル位置の反転1文字）を落としてから空かどうかを判定する
+（`instruction_strip_ghost_text`）。
+
 入力欄に未送信の文字が残っていると、再開の指示（と通常の追加指示）はpollerの`instruction_ready`が見送る。
 見送り理由は`DispatchJob.message`をそのまま失敗理由（`failureReason`）へ載せ、`SKIPPED`だけで終えない
 （`src/lib/dispatch/input-stash.ts`が未送信入力・作業中・承認待ち・状態不明・退避失敗を分類する）。
