@@ -467,10 +467,6 @@ model Issue {
   // 未設定はnullで、画面では未着手として扱う（src/lib/issue-progress.ts の resolveProgressStatus）
   projectStatus String?
 
-  // 使っていない（#6670）。GitHub Projectsで進捗を管理していた頃のアイテムのID。旧版へ戻せるように
-  // 残してあり、撤去は別Issueで行う
-  projectItemId String?
-
   // 本番（main）へ反映済みなのにopenで残っている理由（#6257）。`interim`（途中PRのみ反映）・
   // `reopened`（再openされている）。進捗の定期巡回が書き、null なら該当しない
   releaseLeftover String?

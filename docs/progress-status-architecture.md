@@ -12,8 +12,7 @@
 **進捗の唯一の正は、issue-deckのDBの`Issue.projectStatus`。** #991ではGitHub ProjectsのStatusを正とし、
 DBをその写しにしていたが、盤面をGitHub上で直接使うことが無く、更新のたびの通信と、ずれを直す仕組みだけが
 残ったため、#6670で正をDBへ移した。**進捗の更新・問い合わせ・巡回・再同期はGitHub Projectsを読み書きしない。**
-盤面の値は切り替え時点で止まっており、GitHub上で動かしても反映されない（`projects_v2_item`のWebhookは
-届いても無視する）。列名と`Ready`〜`Closed`の値、`not_in_project`などの理由の名前は、当時のまま据え置いている。
+盤面（GitHub Project）の値は画面へ反映されない。列名と`Ready`〜`Closed`の値、`not_in_project`などの理由の名前は、当時のまま据え置いている。
 
 この文書で「Status」と書いているものは、すべてこの列の値を指す。
 
@@ -47,13 +46,15 @@ DBをその写しにしていたが、盤面をGitHub上で直接使うことが
 戻す手段はDBのバックアップだけになる。本番DBは毎日3:00に全体を`mysqldump`しており、VPSとGoogle Driveに
 30日分ある（手順は`guchi-apps/vps`の`docs/backup.md`）。最悪で約1日分の進捗を失う。
 
-### 切り替えと、旧版へ戻すとき
+### 旧版へは戻せない
 
-- 切り替えの前に、旧版の画面の「再同期」で盤面の値をDBへ取り込む（旧版の再同期は盤面を正としてDBへ写す）
-- **#6670より前の版へ戻したら、「再同期」を押さない。** 止まった盤面の古い値でDBが上書きされる。旧版の
-  進捗報告も盤面の現在値で判定するため、戻した間の進捗は信用しない
-- `PROJECT_V2_OWNER`・`PROJECT_V2_NUMBER`・`Issue.projectItemId`・GitHub AppのProjects権限は使っていないが、
-  戻せるように残してある。撤去は別Issueで行う
+GitHub Projects連携の環境変数・`Issue`のアイテムIDの列・GitHub AppのProjects権限は#6674で撤去した。
+**#6670より前の版へは戻せない。** 列の削除より前の版（#6670以降を含む）へ戻す場合も、Prismaがその列を
+読むため、先に次のSQLで列を作り直す（値は空でよい）。
+
+```sql
+ALTER TABLE `Issue` ADD COLUMN `projectItemId` VARCHAR(191) NULL;
+```
 
 ---
 
