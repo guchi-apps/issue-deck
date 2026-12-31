@@ -187,7 +187,7 @@ async function enqueueForRoute(params: {
 }
 
 /** そのリポジトリを実行できるオンラインのホストが1台だけなら、その名前を返す */
-async function pickLaunchHost(repositoryFullName: string): Promise<string | null> {
+export async function pickLaunchHost(repositoryFullName: string): Promise<string | null> {
   const now = new Date();
   const hosts = await db.dispatchHost.findMany({ select: { name: true, lastSeenAt: true, repositories: true } });
   const candidates = hosts.filter(

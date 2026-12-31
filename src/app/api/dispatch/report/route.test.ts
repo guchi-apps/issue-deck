@@ -13,6 +13,8 @@ vi.mock("@/lib/dispatch/release-verify-jobs", () => ({
   },
 }));
 
+vi.mock("@/lib/dispatch/repair-handoff-run", () => ({ reportRepairHandoffJobFailure: vi.fn() }));
+vi.mock("@/lib/dispatch/review-fix-handoff", () => ({ handOffReviewFixJob: vi.fn() }));
 vi.mock("@/lib/publish-flow/advance", () => ({ advanceActivePublications: vi.fn() }));
 vi.mock("@/lib/publish-flow/fix", () => ({
   get applyReleaseFixReport() {
@@ -53,6 +55,7 @@ vi.mock("@/lib/manual-step-verification-patrol", () => ({
 }));
 
 const { POST } = await import("./route");
+const { handOffReviewFixJob } = await import("@/lib/dispatch/review-fix-handoff");
 const { REVIEW_FIX_SESSION_INSTRUCTION } = await import("@/lib/dispatch/review-fix-session");
 
 function job(overrides: Record<string, unknown> = {}) {
@@ -233,5 +236,24 @@ describe("POST /api/dispatch/report の統合検証の結果（#5778）", () => 
   it("実行中の報告では保存しない", async () => {
     await POST(postRequest({ ...body, status: "running" }));
     expect(saveReleaseVerifyReport).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/dispatch/report のレビュー修正の失敗（#6691）", () => {
+  it("失敗した工程と出力を添えて引き継ぎへ渡す", async () => {
+    reportDispatchJob.mockResolvedValue({ ok: true, applied: true, job: job({ kind: "REVIEW_FIX", recovery: false }) });
+    await POST(
+      postRequest({ ...succeeded, status: "failed", failure: { step: "検証（test）", output: "/home/someone/x.ts failed" } }),
+    );
+    expect(handOffReviewFixJob).toHaveBeenCalledWith(expect.objectContaining({ kind: "REVIEW_FIX" }), {
+      step: "検証（test）",
+      output: "~/x.ts failed",
+    });
+  });
+
+  it("成功では引き継がない", async () => {
+    reportDispatchJob.mockResolvedValue({ ok: true, applied: true, job: job({ kind: "REVIEW_FIX", recovery: false }) });
+    await POST(postRequest(succeeded));
+    expect(handOffReviewFixJob).not.toHaveBeenCalled();
   });
 });

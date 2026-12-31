@@ -134,10 +134,11 @@ GITHUB_TOKENです。以下の`gh pr comment` / `gh issue comment`は、トー�
 
 ## 修正できない場合
 直そうとしても検証コマンドが通らない、指摘の意図が読み取れない等、安全に自動修正できないと
-判断した場合は、無理に修正しようとせずコミット・pushせずに
-`gh issue comment ${ISSUE_NUMBER} --body "..."` で指摘の内容と自動修正を断念した理由を
-日本語で報告し（コメント本文の末尾に`<!-- issue-deck-source:claude-review-fix -->`
-マーカーを必ず付与すること）、下記「ラベルの付け方」で`00.check-user`を付けて停止してください。
+判断した場合は、無理に修正しようとせずコミット・pushせずに、Writeツールで`/tmp/repair-failed.txt`へ
+**指摘の内容と、何を試してどこで行き詰まったか**を日本語で書いて終了してください（秘密値は書かない）。
+**Issueへのコメントと`00.check-user`の付与はしないでください。** ワークフローがこの内容をIssueの
+セッションへ引き継ぎ、引き継げないときだけ人へ知らせます（#6691）。
+仕様の選択などの判断が要る指摘は、これに当たりません（上の「判断が要る指摘があった場合」で聞く）。
 
 ## ラベルの付け方
 `gh issue edit ${ISSUE_NUMBER} --add-label "00.check-user" --add-label "01.check-blocked"`

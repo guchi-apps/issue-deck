@@ -38,6 +38,7 @@ export const ACTIONS_OPERATIONS = {
   "implementation-provider.resolve": [REVIEW_DEVELOP, REVIEW_FIX],
   "pr-review": [REVIEW_DEVELOP],
   "review-fix": [REVIEW_FIX],
+  "repair-handoff": [CI_FIX, REVIEW_FIX],
   "secrets-sync.report": [SYNC_SECRETS],
 } as const satisfies Record<string, readonly string[]>;
 

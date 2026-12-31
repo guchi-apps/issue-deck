@@ -85,6 +85,22 @@ on:
         default: ""
 
 env:
+  # 自動修正が失敗したら、Issueのセッションへ引き継ぐ（#6691）。`repair_handoff <source> <工程> <出力のファイル>`。
+  # 受け口が引き継ぎ（か通知）を引き受けたら0。呼べなければ1で、呼び出し側が人へ知らせる
+  REPAIR_HANDOFF_SH: |
+    repair_handoff() {
+      eval "${ISSUE_DECK_AUTH_SH:-}"
+      [ -n "${APP_BASE_URL:-}" ] && [ -n "${PROGRESS_REPORT_SECRET:-}" ] || return 1
+      local output="" body result
+      if [ -s "$3" ]; then output="$(tail -n 40 "$3" | tail -c 4000 | tr -d '\000')"; fi
+      body="$(jq -nc --arg repository "$REPOSITORY" --argjson pullRequest "$PR_NUMBER" --arg headSha "$HEAD_SHA" \
+        --arg source "$1" --arg step "$2" --arg output "$output" --arg runUrl "$RUN_URL" \
+        '{repository:$repository,pullRequest:$pullRequest,headSha:$headSha,source:$source,step:$step,output:$output,runUrl:$runUrl}')" || return 1
+      result="$(curl -sS -m 60 -X POST -H "Authorization: Bearer $PROGRESS_REPORT_SECRET" -H 'Content-Type: application/json' \
+        --data-binary "$body" "${APP_BASE_URL%/}/api/pull-requests/repair-handoff" | jq -r '.result // empty')" || return 1
+      case "$result" in handed-off|notified|not-needed) echo "引き継ぎ: $result"; return 0 ;; esac
+      return 1
+    }
   # 短期の値（GitHubのOIDCトークン）が使えるときは、固定の値の代わりに使う（#6622）。
   # 受け口が200を返さない（この口の無い古い本番・id-tokenの権限が無い実行）ときは固定の値のまま。
   # 各ステップは先頭で `eval "${ISSUE_DECK_AUTH_SH:-}"` する。トークンは短命なので呼ぶ直前に取る
@@ -306,9 +322,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ needs.detect.outputs.issue_number }}
           MANUAL: ${{ needs.detect.outputs.manual }}
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+          PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -e
           eval "$MARK_WRITERS_SH"
+          eval "$REPAIR_HANDOFF_SH"
           BRANCH="issue-$ISSUE_NUMBER"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
@@ -399,6 +420,16 @@ jobs:
           fi
           echo "レビューコメント: $(wc -l < /tmp/review-comment.md) 行"
 
+          # このPRで一度引き継いだ後の指摘は、同じ自動修正を繰り返さずセッションへ渡す（#6691）。
+          # 印はissue-deckのAppが投稿したものだけを読む。手動の「PRを自動修正」は従来どおり直す
+          if [ "$MANUAL" != "true" ] && gh api "repos/$GH_REPO/issues/$ISSUE_NUMBER/comments?per_page=100" --paginate \
+              --jq '.[] | select(.user.login == "issue-deck[bot]") | .body' | grep -qF "<!-- issue-deck-repair-handoff pr=$PR_NUMBER "; then
+            if repair_handoff review-fix "引き継ぎ後のレビュー指摘" /tmp/review-comment.md; then
+              echo "should_fix=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
           echo "should_fix=true" >> "$GITHUB_OUTPUT"
           echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
           echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
@@ -458,19 +489,11 @@ jobs:
           eval "${ISSUE_DECK_AUTH_SH:-}"
           set -euo pipefail
           body="$(jq -nc --arg repository "$REPOSITORY" --argjson issueNumber "$ISSUE_NUMBER" --argjson pullRequest "$PR_NUMBER" --arg headSha "$HEAD_SHA" --argjson manual "$MANUAL" --arg runId "$RUN_ID" '{runId:$runId,action:"request",repository:$repository,issueNumber:$issueNumber,pullRequest:$pullRequest,headSha:$headSha,manual:$manual}')"
-          result="$(curl -fsS --max-time 30 -X POST -H "Authorization: Bearer $PROGRESS_REPORT_SECRET" -H 'Content-Type: application/json' --data-binary "$body" "${APP_BASE_URL%/}/api/dispatch/review-fix")"
+          result="$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $PROGRESS_REPORT_SECRET" -H 'Content-Type: application/json' --data-binary "$body" "${APP_BASE_URL%/}/api/dispatch/review-fix")"
+          # 断られた理由を、失敗の引き継ぎに載せる（#6691）
+          printf '%s\n' "$result" > /tmp/repair-step.log
           jq -e '.status == "QUEUED" or .status == "CLAIMED" or .status == "RUNNING" or .status == "SUCCEEDED"' <<<"$result" >/dev/null
           echo 'DeskMiniへ依頼しました。完了はDispatchJobの状態で確認できます。'
-
-      - name: 修正担当の解決またはDeskMiniへの依頼失敗を通知する
-        if: failure() && steps.state.outputs.should_fix == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          ISSUE_NUMBER: ${{ needs.detect.outputs.issue_number }}
-        run: |
-          gh issue comment "$ISSUE_NUMBER" --body 'レビュー修正の担当解決またはDeskMiniへの依頼に失敗しました。実装担当の記録、DeskMiniの更新・オンライン状態、同じIssueの実装セッションを確認してください。Claudeへは切り替えていません。<!-- issue-deck-source:claude-review-fix -->'
-          gh issue edit "$ISSUE_NUMBER" --add-label 00.check-user --add-label 01.check-blocked
 
       - name: 作業ブランチをcheckoutする
         if: steps.state.outputs.should_fix == 'true' && steps.provider.outputs.agent == 'claude'
@@ -546,10 +569,12 @@ jobs:
       - name: 依存関係をインストールする
         if: steps.state.outputs.should_fix == 'true' && steps.provider.outputs.agent == 'claude' && inputs.runtime-setup != 'minimal' && inputs.install-dependencies
         run: |
+          # 失敗したときの出力を引き継ぎに載せる（#6691）
+          set -o pipefail
           if [ "${{ inputs.package-manager }}" = "pnpm" ]; then
-            pnpm install --frozen-lockfile
+            pnpm install --frozen-lockfile 2>&1 | tee /tmp/repair-step.log
           else
-            npm ci
+            npm ci 2>&1 | tee /tmp/repair-step.log
           fi
 
       - name: ビルド検証用の環境変数を設定する
@@ -733,7 +758,7 @@ jobs:
           remote_head="$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)"
           if [ -n "$remote_head" ] && [ "$remote_head" != "$HEAD_SHA" ]; then
             echo "::error::起票の前にHEADが進んでいる（$HEAD_SHA → $remote_head）ため起票できません。起票はpushより先に行ってください"
-            gh issue comment "$ISSUE_NUMBER" --body "手作業Issueの起票依頼を検証・実行できませんでした（理由: 起票より先にpushされ、PRのHEADが進みました）。画面の「PRを自動修正」を押し直してください。<!-- issue-deck-source:claude-review-fix -->"
+            echo "手作業Issueの起票依頼を実行できませんでした: 起票より先にpushされ、PRのHEADが進みました" > /tmp/repair-failed.txt
             exit 1
           fi
           restart=true
@@ -743,7 +768,7 @@ jobs:
           result="$(curl -sS --max-time 120 -X POST -H "Authorization: Bearer $PROGRESS_REPORT_SECRET" -H 'Content-Type: application/json' --data-binary "$body" "${APP_BASE_URL%/}/api/dispatch/review-fix")"
           if ! jq -e '.results | type == "array" and length > 0' <<<"$result" >/dev/null; then
             reason="$(jq -r '.error // "不明なエラー"' <<<"$result")"
-            gh issue comment "$ISSUE_NUMBER" --body "手作業Issueの起票依頼を検証・実行できませんでした（理由: $reason）。修正後に画面の「PRを自動修正」を押し直してください。<!-- issue-deck-source:claude-review-fix -->"
+            echo "手作業Issueの起票依頼を検証・実行できませんでした: $reason" > /tmp/repair-failed.txt
             echo "::error::手作業Issueの起票に失敗しました: $reason"
             exit 1
           fi
@@ -788,28 +813,67 @@ jobs:
             echo "::warning::Project Statusの報告に失敗しました（issue #$ISSUE_NUMBER / status=$STATUS / HTTP $code）"
           fi
 
-      - name: 修正結果を検証し、報告が確認できない場合はフォールバック通知する
+      - name: 失敗していればIssueのセッションへ引き継ぎ、結果の報告が無ければ知らせる
         # Claude Codeエージェントに報告コメントの投稿を委ねるだけだと、途中でエラー終了した
         # 場合や許可されていない操作で行き詰まった場合に結果が使用者に一切伝わらない恐れがある。
         # そのため後続のステップとして独立に結果を確認する（claude-conflict-resolve.ymlの
-        # 同種の検証ステップと同じ考え方）。
-        if: always() && steps.state.outputs.should_fix == 'true' && steps.provider.outputs.agent == 'claude'
+        # 同種の検証ステップと同じ考え方）。失敗はIssueのセッションへ引き継ぎ、引き継ぎの
+        # 受け口が呼べないときだけ人へ知らせる（#6691）。
+        if: always() && steps.state.outputs.should_fix == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ needs.detect.outputs.issue_number }}
           BEFORE_COUNT: ${{ steps.before.outputs.comment_count }}
+          PR_NUMBER: ${{ steps.state.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.state.outputs.head_sha }}
+          JOB_STATUS: ${{ job.status }}
+          CLAUDE_OUTCOME: ${{ steps.claude_review_fix.outcome }}
+          EXECUTION_FILE: ${{ steps.claude_review_fix.outputs.execution_file }}
+          AGENT: ${{ steps.provider.outputs.agent }}
+          CODEX_OUTCOME: ${{ steps.codex_fix.outcome }}
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+          PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
+          REPOSITORY: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -e
-          AFTER_COUNT="$(gh issue view "$ISSUE_NUMBER" --json comments --jq '.comments | length')"
-          : "${BEFORE_COUNT:=0}"
-          if [ "$AFTER_COUNT" -gt "$BEFORE_COUNT" ]; then
-            echo "新規コメントを確認できたため、完了または停止の報告は行われたとみなします（投稿前: $BEFORE_COUNT 件, 投稿後: $AFTER_COUNT 件）"
+          if [ "$JOB_STATUS" = cancelled ]; then exit 0; fi
+          if [ "$AGENT" = codex ] && [ "$CODEX_OUTCOME" = success ]; then
+            echo "DeskMiniへ依頼済みです。結果はジョブの状態で受けます"
             exit 0
           fi
+          OUTPUT_FILE=/tmp/repair-step.log
+          if [ -s /tmp/repair-failed.txt ]; then
+            STEP="自動修正を断念"
+            OUTPUT_FILE=/tmp/repair-failed.txt
+          elif [ "$CLAUDE_OUTCOME" = failure ]; then
+            STEP="Claude Code（レビュー指摘修正）"
+            if [ -s "$EXECUTION_FILE" ]; then
+              jq -rs 'flatten | [.[] | select(.type == "result")] | last | .result // .subtype // empty' "$EXECUTION_FILE" > /tmp/repair-claude.log || true
+              OUTPUT_FILE=/tmp/repair-claude.log
+            fi
+          elif [ "$JOB_STATUS" != success ]; then
+            STEP="準備（修正担当の解決・DeskMiniへの依頼・依存関係のインストールなど）"
+          else
+            AFTER_COUNT="$(gh issue view "$ISSUE_NUMBER" --json comments --jq '.comments | length')"
+            : "${BEFORE_COUNT:=0}"
+            if [ "$AFTER_COUNT" -gt "$BEFORE_COUNT" ]; then
+              echo "新規コメントを確認できたため、完了または停止の報告は行われたとみなします（投稿前: $BEFORE_COUNT 件, 投稿後: $AFTER_COUNT 件）"
+              exit 0
+            fi
+            STEP="結果の報告なし（途中で行き詰まった可能性）"
+            OUTPUT_FILE=/tmp/review-comment.md
+          fi
 
-          echo "新規コメントが確認できないため、フォールバックコメントを投稿します"
-          FALLBACK_BODY="⚠️ レビュー指摘の自動修正ステップが終了しましたが、結果の報告コメントを確認できませんでした。調査や修正の途中で行き詰まった、またはエラーで終了した可能性があります。実行ログをご確認ください: $RUN_URL"$'\n\n<!-- issue-deck-source:claude-review-fix -->'$'\n\n<!-- issue-deck-fallback-notice -->'
+          eval "$REPAIR_HANDOFF_SH"
+          if repair_handoff review-fix "$STEP" "$OUTPUT_FILE"; then exit 0; fi
+
+          echo "引き継げなかったため、人へ知らせます"
+          FALLBACK_BODY="⚠️ レビュー指摘の自動修正が「${STEP}」で失敗し、Issueのセッションへ引き継げませんでした。実行ログをご確認ください: $RUN_URL"
+          if [ -s /tmp/repair-failed.txt ]; then
+            FALLBACK_BODY="$FALLBACK_BODY"$'\n\n'"$(head -c 3000 /tmp/repair-failed.txt)"
+          fi
+          FALLBACK_BODY="$FALLBACK_BODY"$'\n\n<!-- issue-deck-source:claude-review-fix -->'$'\n\n<!-- issue-deck-fallback-notice -->'
           gh issue comment "$ISSUE_NUMBER" --body "$FALLBACK_BODY"
           REASON_LABEL="01.check-blocked"
           # 展開先リポジトリにラベル自体が定義されていない場合でもこのステップを落とさないよう、
