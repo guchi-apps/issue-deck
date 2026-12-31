@@ -3347,11 +3347,16 @@ resume_interrupted_sessions() {
     issue_number="${BASH_REMATCH[2]}"
 
     if ! session_resume_interrupted "$session_name"; then
-      # 自力で動き出した（または最初から止まっていない）。**次に別の理由で止まったときに
-      # 前回の回数を引きずらないよう、ここで消す。**
-      session_state_clear_resume "$session_name"
+      # **回復を確かめられたときだけ消す**（#6676）。次に別の理由で止まったときに前回の回数を
+      # 引きずらないためだが、送った直後も「中断していない」になるので、それでは消さない。
+      if session_resume_recovered "$session_name"; then
+        session_state_clear_resume "$session_name"
+      fi
       continue
     fi
+
+    # 利用枠の上限は、枠が戻るまで送らず・数えず・知らせない（#6676）。
+    session_resume_waiting_for_limit "$session_name" && continue
 
     if session_resume_exhausted "$session_name"; then
       session_resume_notified "$session_name" && continue

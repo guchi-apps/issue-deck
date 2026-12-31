@@ -26,6 +26,13 @@
 # 判定材料はいずれもClaude Codeの内部仕様なので、**読めなければ「中断していない」を返す**
 # （＝これまでどおり止まったまま人を待つ）。
 #
+# ## 利用枠の上限（#6676）
+#
+# 利用枠（5時間枠・週間枠）の429も同じ形（`isApiErrorMessage: true`）で終わるが、枠が戻るまで
+# 何度送っても同じエラーになる。このレコードには戻る時刻（`quotaLimits.resetsAt`、epoch秒）が
+# 入っているので、**その時刻までは送らず、試行回数も数えず、通知もしない**。時刻を過ぎたら
+# ほかの中断と同じ固定の1行を送る。時刻が読めなければ従来どおりの扱いにする。
+#
 # このファイル自体は実行せず、source して使う。`lib/session-state.sh` と
 # `lib/session-transcript.sh` が先にsourceされている前提。
 
@@ -40,6 +47,8 @@ SESSION_RESUME_STALL_MINUTES="${SESSION_RESUME_STALL_MINUTES:-10}"
 SESSION_RESUME_MAX_ATTEMPTS="${SESSION_RESUME_MAX_ATTEMPTS:-3}"
 # 再開を試みる間隔（分）。過負荷が続いている間に連打しても同じことになるため間を置く。
 SESSION_RESUME_INTERVAL_MINUTES="${SESSION_RESUME_INTERVAL_MINUTES:-5}"
+# 利用枠が戻る時刻から、送るまでに置く余裕（秒）。
+SESSION_RESUME_LIMIT_MARGIN_SECONDS="${SESSION_RESUME_LIMIT_MARGIN_SECONDS:-60}"
 # 転記の末尾から読む量。長いセッションでは数MBになるため全部は読まない。
 SESSION_RESUME_TAIL_BYTES="${SESSION_RESUME_TAIL_BYTES:-65536}"
 
@@ -51,6 +60,47 @@ SESSION_RESUME_TAIL_BYTES="${SESSION_RESUME_TAIL_BYTES:-65536}"
 # 先頭を`/`や`!`にしない（スラッシュコマンド・Bashモードとして解釈される）。
 SESSION_RESUME_BODY="${SESSION_RESUME_BODY:-直前の応答がAPIエラーで中断しました。中断したところから作業を続けてください。}"
 
+# 転記の末尾にある会話のレコードを1行返す。
+session_resume_last_conversation_record() {
+  tail -c "$SESSION_RESUME_TAIL_BYTES" "$1" 2>/dev/null |
+    grep -E '"type":"(assistant|user|queue-operation)|"type":"(event_msg|response_item)"' | tail -1 || true
+}
+
+# 利用枠の上限で止まっている場合に、枠が戻る時刻（epoch秒）を返す。それ以外は非0。
+session_resume_usage_limit_reset_at() {
+  local transcript="$1" reset
+  [[ -f "$transcript" ]] || return 1
+  reset="$(session_resume_last_conversation_record "$transcript" |
+    jq -r 'select(.isApiErrorMessage == true and .quotaLimits.status == "rejected") | .quotaLimits.resetsAt // empty' 2>/dev/null || true)"
+  [[ "$reset" =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "$reset"
+}
+
+# そのセッションが、利用枠が戻るのを待っている最中か。
+session_resume_waiting_for_limit() {
+  local transcript reset
+  transcript="$(session_transcript_path "$1" 2>/dev/null || true)"
+  [[ -n "$transcript" ]] || return 1
+  reset="$(session_resume_usage_limit_reset_at "$transcript")" || return 1
+  [[ "$SESSION_RESUME_LIMIT_MARGIN_SECONDS" =~ ^[0-9]+$ ]] || return 1
+  (($(date +%s) < reset + SESSION_RESUME_LIMIT_MARGIN_SECONDS))
+}
+
+# 中断から回復したと確かめられるか。回数の記録を消してよいのはこのときだけ。
+#
+# **「中断していない」を回復とみなさない**（#6676）。送った本文が転記へ入った直後や、同じエラーが
+# 書かれて停滞時間に達するまでの間も「中断していない」になるため、そこで消すと上限が効かず、
+# 同じ通知が繰り返し付く。エラーでない応答が最後に書かれていることを条件にする。
+session_resume_recovered() {
+  local transcript last
+  transcript="$(session_transcript_path "$1" 2>/dev/null || true)"
+  [[ -n "$transcript" && -f "$transcript" ]] || return 1
+  last="$(tail -c "$SESSION_RESUME_TAIL_BYTES" "$transcript" 2>/dev/null |
+    grep -E '"type":"assistant"|"type":"event_msg".*"type":"task_complete"' | tail -1 || true)"
+  [[ -n "$last" ]] || return 1
+  ! printf '%s' "$last" | grep -qE '"isApiErrorMessage":true|"type":"task_complete".*"error":'
+}
+
 # 転記の末尾がAPIエラーで終わっているか。
 #
 # **`system`など会話でないレコードは飛ばす。** エラーの直後には`turn_duration`の`system`
@@ -59,8 +109,7 @@ SESSION_RESUME_BODY="${SESSION_RESUME_BODY:-直前の応答がAPIエラーで中
 session_resume_transcript_interrupted() {
   local transcript="$1" last
   [[ -f "$transcript" ]] || return 1
-  last="$(tail -c "$SESSION_RESUME_TAIL_BYTES" "$transcript" 2>/dev/null |
-    grep -E '"type":"(assistant|user|queue-operation)|"type":"(event_msg|response_item)"' | tail -1 || true)"
+  last="$(session_resume_last_conversation_record "$transcript")"
   [[ -n "$last" ]] || return 1
   if printf '%s' "$last" | grep -q '"isApiErrorMessage":true'; then
     # **ログイン切れ（`authentication_failed`）は再開の対象にしない**（#5320）。固定の1行を

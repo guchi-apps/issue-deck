@@ -191,3 +191,55 @@ describe("再開の回数と間隔", () => {
     expect(runBash(after).status).toBe(0);
   });
 });
+
+describe("利用枠の上限（#6676）", () => {
+  const session = "repo-issue-6676";
+  const thread = "11111111-2222-3333-4444-555555555555";
+  const limitError = (resetsAt) =>
+    record("assistant", {
+      isApiErrorMessage: true,
+      apiErrorStatus: 429,
+      quotaLimits: { status: "rejected", resetsAt, rateLimitType: "five_hour" },
+      message: { role: "assistant", content: [{ type: "text", text: "You've hit your limit" }] },
+    });
+  const now = () => Math.floor(Date.now() / 1000);
+
+  /** 転記を`session_transcript_path`で引ける場所（Codexの置き場）へ置いて判定する。 */
+  function check(lines, fn) {
+    const sessions = path.join(workDir, "codex-sessions", "2026", "09", "20");
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(
+      path.join(sessions, `rollout-2026-09-20T01-00-00-${thread}.jsonl`),
+      lines.map((line) => `${line}\n`).join(""),
+    );
+    const script = [
+      `session_state_write_descriptor ${session} /tmp repo 6676 false implementation codex`,
+      `session_state_write_codex_thread ${session} ${thread}`,
+      `${fn} ${session}`,
+    ].join("; ");
+    return runBash(script, { CODEX_SESSIONS_DIR: path.join(workDir, "codex-sessions") }).status === 0;
+  }
+
+  it("戻る時刻の前は待つ", () => {
+    expect(check([limitError(now() + 3600), turnDuration], "session_resume_waiting_for_limit")).toBe(true);
+  });
+
+  it("戻る時刻を過ぎたら待たない", () => {
+    expect(check([limitError(now() - 3600)], "session_resume_waiting_for_limit")).toBe(false);
+  });
+
+  it("529などの一時的なエラーは待たない", () => {
+    expect(check([apiError], "session_resume_waiting_for_limit")).toBe(false);
+  });
+
+  it("エラーでない応答が最後なら回復とみなす", () => {
+    expect(check([apiError, userText, assistantText], "session_resume_recovered")).toBe(true);
+    expect(check([codexApiError, codexComplete], "session_resume_recovered")).toBe(true);
+  });
+
+  it("送った本文が入っただけ・同じエラーのままでは回復とみなさない", () => {
+    expect(check([apiError, userText], "session_resume_recovered")).toBe(false);
+    expect(check([apiError, userText, apiError], "session_resume_recovered")).toBe(false);
+    expect(check([codexApiError, codexUserInput], "session_resume_recovered")).toBe(false);
+  });
+});
