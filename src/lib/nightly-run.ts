@@ -240,7 +240,9 @@ export function classifyNightlyRunOutcome(input: {
 
   if (issue.labels.some((label) => label.name === CHECK_USER_LABEL)) {
     const reason = checkUserReason(issue.labels);
-    return { kind: "warn", detail: reason ? `${CHECK_USER_REASON_TEXT[reason]}待ち` : "確認待ち" };
+    // 「マージ待ち」は語尾に「待ち」が付いているので重ねない（#6734）
+    const text = reason ? CHECK_USER_REASON_TEXT[reason].replace(/待ち$/, "") : null;
+    return { kind: "warn", detail: text ? `${text}待ち` : "確認待ち" };
   }
 
   if (progress === "develop" || progress === "release" || progress === "done") {

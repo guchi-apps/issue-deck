@@ -619,7 +619,7 @@ export function WorkflowStatusSteps({
   // 現在フェーズの詳細状態（#4128）。developへマージ・mainへマージ・デプロイは独立フェーズにせずここで言う
   // 計画の承認待ちは言い直しになるので出さない（#6021）
   const detail = releaseLeftover
-    ? { text: `公開済み・残作業あり（${RELEASE_LEFTOVER_REASON[releaseLeftover]}）`, tone: "idle" as const }
+    ? { text: `公開後の確認（${RELEASE_LEFTOVER_REASON[releaseLeftover]}）`, tone: "idle" as const }
     : progressStatus === "planning" && approvalPending && reason === "plan"
       ? null
       : pullRequestFetchState && !pullRequestProgress && isPullRequestWaitingStatus(progressStatus)

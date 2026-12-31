@@ -43,7 +43,7 @@ describe("コマンドの実行許可待ちの表示", () => {
   it("理由の短い文言は、許可待ちのときだけ差し替える", () => {
     expect(checkUserReasonText("input", true)).toBe("コマンドの実行許可");
     expect(checkUserReasonText(null, true)).toBe("コマンドの実行許可");
-    expect(checkUserReasonText("merge", true)).toBe("PRのマージ");
+    expect(checkUserReasonText("merge", true)).toBe("マージ待ち");
     expect(checkUserReasonText("input")).toBe("質問への回答");
     expect(checkUserReasonText(null)).toBeNull();
   });
@@ -55,6 +55,19 @@ describe("コマンドの実行許可待ちの表示", () => {
       heading: "コマンドの実行許可が必要です",
       badgeText: "コマンドの実行許可",
     });
+  });
+
+  it("操作の一覧の承認では、一覧のボタン名を案内する", () => {
+    const buttons = (commandPlanPending: boolean) =>
+      resolveCheckUserGuidance({
+        reason: "input",
+        placement: "status",
+        commandApprovalPending: true,
+        commandPlanPending,
+      })?.buttons;
+    expect(buttons(true)).toContain("承認して進める");
+    expect(buttons(true)).not.toContain("許可して実行");
+    expect(buttons(false)).toContain("許可して実行");
   });
 
   it("手作業パネルの主操作は承認欄へ向ける", () => {

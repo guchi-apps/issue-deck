@@ -21,6 +21,7 @@ import {
   isFixAttempt,
   manualQuestion,
   nextFixBudget,
+  PREMISE_INSTRUCTION,
   type QuestionDraft,
   riskyQuestion,
   SAME_KIND_INSTRUCTION,
@@ -174,6 +175,20 @@ export type FixStep =
 /** 修正の要約を指示へ足すときの1件の上限（`instruction`はTEXT列） */
 const SUMMARY_IN_INSTRUCTION = 500;
 
+/** これまでの修正が何をしたかの一覧（要約を返した回だけ） */
+function previousFixLines(fixes: readonly PublicationFix[]): string[] {
+  return fixes.filter((f) => isFixAttempt(f) && f.summary).map((f) => `- これまでの修正: ${f.summary!.slice(0, SUMMARY_IN_INSTRUCTION)}`);
+}
+
+/**
+ * 行き詰まりの質問への回答で起こす修正に足すもの。2回以上直していれば、各回の内容と前提の確かめ直しを
+ * 渡す（#6739。修正ジョブはgitの履歴を読めない）
+ */
+function retryContext(fixes: readonly PublicationFix[]): string[] {
+  if (fixes.filter(isFixAttempt).length < UNCONDITIONAL_FIX_ROUNDS) return [];
+  return [...previousFixLines(fixes), PREMISE_INSTRUCTION];
+}
+
 /** 自動修正の指示。3回目以降は、これまでの修正で別の指摘が残ったことと各回の内容を添える（#6705） */
 function autoFixInstruction(problems: string, fixes: readonly PublicationFix[]): string {
   const lines = ["次の失敗を直してください。", problems];
@@ -181,7 +196,8 @@ function autoFixInstruction(problems: string, fixes: readonly PublicationFix[]):
   if (rounds >= UNCONDITIONAL_FIX_ROUNDS) {
     lines.push(
       `これまで${rounds}回直しましたが、別の指摘が残りました。指摘は1件ずつ見つかっているので、これまでの指摘と合わせて共通する原因を確かめてから直してください。`,
-      ...fixes.filter((f) => isFixAttempt(f) && f.summary).map((f) => `- これまでの修正: ${f.summary!.slice(0, SUMMARY_IN_INSTRUCTION)}`),
+      ...previousFixLines(fixes),
+      PREMISE_INSTRUCTION,
     );
   }
   lines.push(SAME_KIND_INSTRUCTION);
@@ -609,6 +625,9 @@ export async function answerPublicationQuestion(input: {
   if (effect.kind === "cancel") return { ok: true, cancel: true, record, label };
   if (effect.kind === "republish" || effect.kind === "rollback") return { ok: true, cancel: false, recovery: effect, record, label };
 
+  // 仕様の選択など、行き詰まり以外の回答には足さない
+  const retry = effect.kind === "fix" && question.kind === "exhausted" ? retryContext(await loadFixes(publication.id)) : [];
+
   // 先に外部の操作を済ませる
   const filed: string[] = [];
   if (effect.kind === "waive_review" && effect.defer) {
@@ -675,14 +694,12 @@ export async function answerPublicationQuestion(input: {
         );
         break;
       }
-      case "fix":
+      case "fix": {
         if (effect.discardFix) await discardBlocked();
-        await createPendingFix(
-          publication,
-          { userOrdered: true, instruction: blocked ? `${effect.instruction}\n前回の依頼:\n${blocked.instruction}` : effect.instruction },
-          tx,
-        );
+        const instruction = [effect.instruction, ...retry, ...(blocked ? ["前回の依頼:", blocked.instruction] : [])].join("\n");
+        await createPendingFix(publication, { userOrdered: true, instruction }, tx);
         break;
+      }
     }
     await tx.publication.update({ where: { id: publication.id }, data: { status: "running", reason: null, reasonKind: null } });
     return true;

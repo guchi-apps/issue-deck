@@ -799,6 +799,11 @@ fatal: Unable to create '/home/guchi/apps/issue-deck/.git/worktrees/issue-2511/i
 1つも渡さない**——閉じ込めを緩める理由が無い。足すのは`workspace-write`のときだけで、
 `read-only`と`danger-full-access`には足さない。
 
+**再開（`codex resume`）のときは`--add-dir`を渡せない**（#6776）。Codex 0.180.0が`resume`と
+`--add-dir`を同時に受け取ると `Cannot confirm --add-dir in the current workspace before resuming.`
+で起動直後に落ちる。再開時は同じ一覧を`-c sandbox_workspace_write.writable_roots=[...]`で渡す
+（`writable_roots`は`--add-dir`と同じ扱いで、下見の`agent_cli_codex_git_write_probe`が使う形と同じ）。
+
 起動時の1行で確かめられる（`workdir`のほかに本体の`.git`が並ぶ）。
 
 ```
@@ -825,7 +830,7 @@ sandbox: workspace-write [workdir, /tmp, $TMPDIR, /home/guchi/apps/issue-deck/.g
 
 1. issue-deckの`scripts/`を最新にする（画面の「更新して再起動」）
 2. 該当セッションを再起動する。会話は`codex resume`で引き継がれ、起動引数は起動のたびに組み直されるため、
-   新しい`--add-dir`が付く
+   新しい書き込み許可が付く（resume時は`--add-dir`ではなく`writable_roots`。#6776）
 3. `findmnt -T <本体>/.git/worktrees/<名前>`の出力に`rw`が含まれれば復旧（Codex内のシェルから確認）
 
 ### サンドボックスを組み立てられないホスト（#2526）

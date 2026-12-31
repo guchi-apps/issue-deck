@@ -83,6 +83,33 @@ function openIssueGroup(detail: HTMLElement, label = "#2504") {
 
 afterEach(() => cleanup());
 
+describe("エージェント別の表示", () => {
+  it("モデルの系統ごとに使用量を表示し、DeepSeekをClaudeに含めない", () => {
+    renderPanel(response([
+      entry({ models: ["claude-opus-5"], costUsd: 6, responses: 10 }),
+      entry({ agent: "codex", models: ["gpt-6-sol"], costUsd: 2, responses: 5 }),
+      entry({ models: ["deepseek-flash"], costUsd: 1, responses: 3 }),
+      entry({ models: ["example-model"], costUsd: 1 }),
+      entry({ models: ["claude-opus-5", "deepseek-flash"], costUsd: 1 }),
+      entry({ models: [], costUsd: 1 }),
+    ]));
+    const section = screen.getByRole("region", { name: "エージェント別" });
+    for (const name of ["Claude", "Codex（GPT）", "DeepSeek", "その他", "複数系統", "モデル不明"]) {
+      expect(within(section).getByText(name)).toBeTruthy();
+    }
+    expect(within(section).getByText("50%")).toBeTruthy();
+    expect(within(section).getByText("1 セッション · 3 応答")).toBeTruthy();
+    expect(screen.getByText("内訳はエージェント別に表示")).toBeTruthy();
+  });
+
+  it("記録がない場合と金額がゼロの場合を表示する", () => {
+    const { rerender } = renderPanel(response([]));
+    expect(within(screen.getByRole("region", { name: "エージェント別" })).getByText("記録がありません")).toBeTruthy();
+    rerender(<SessionUsagePanel data={response([entry({ costUsd: 0 })])} plan={PLAN_LOADED} isLoading={false} error={null} days={7} onChangeDays={() => {}} onRefresh={() => {}} />);
+    expect(within(screen.getByRole("region", { name: "エージェント別" })).getByText("—")).toBeTruthy();
+  });
+});
+
 describe("モデル別の表示", () => {
   it("金額の割合と複数モデル・不明の使用量を表示する", () => {
     renderPanel(response([

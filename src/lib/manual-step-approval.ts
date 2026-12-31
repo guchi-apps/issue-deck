@@ -614,10 +614,18 @@ function checkSystemctl(args: string[], scope: Scope): Verdict {
   if (operands[0] === "show") {
     return args.some((arg) => arg === "-p" || arg === "--property" || arg.startsWith("--property=")) ? OK : BAD_OPTION;
   }
-  return ["is-active", "is-enabled", "is-failed", "list-timers", "list-units", "status"].includes(operands[0])
+  // `status`はプロセスの一覧を引数つきで出すので、サービスを名指ししたものだけ（#6777）
+  if (operands[0] === "status") {
+    return operands.length > 1 && operands.slice(1).every(isNamedUnit) ? OK : BAD_OPTION;
+  }
+  return ["is-active", "is-enabled", "is-failed", "list-timers", "list-units"].includes(operands[0])
     ? OK
     : BAD_OPTION;
 }
+
+/** 多数のプロセスをまとめて指さないユニット名。パターン・PID・スライス・利用者全体を除く */
+const isNamedUnit = (unit: string) =>
+  /^[\w@.:-]+$/.test(unit) && !/^\d+$|^user@|\.(slice|scope)$/.test(unit);
 
 /** 名指ししたサービスのログの表示だけ（#6760）。`--vacuum-*`・`--rotate`などはログを消す */
 function checkJournalctl(args: string[], scope: Scope): Verdict {

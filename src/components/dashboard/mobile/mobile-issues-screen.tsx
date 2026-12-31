@@ -82,6 +82,8 @@ type MobileIssuesScreenProps = {
   onStartCheckFlow?: () => void;
   checkFlowCount?: number;
   onSelectIssue: (issue: Issue) => void;
+  /** 確認待ちの主ボタン。行の選択と違い、全画面を直接開く（#6734） */
+  onOpenTodo?: (issue: Issue) => void;
   onBack?: () => void;
   /** 一覧を下へ引っ張ったときのIssueの取り直し（#1893） */
   onRefresh?: () => Promise<unknown> | void;
@@ -122,6 +124,7 @@ export function MobileIssuesScreen({
   onChangeView,
   onChangeFilters,
   onSelectIssue,
+  onOpenTodo,
   onStartCheckFlow,
   checkFlowCount = 0,
   onBack,
@@ -270,6 +273,7 @@ export function MobileIssuesScreen({
       onChangeView={onChangeView}
       onChangeFilters={onChangeFilters}
       onSelectIssue={onSelectIssue}
+      onOpenTodo={onOpenTodo}
       listHeader={
         view === "check-user" && onStartCheckFlow && checkFlowCount > 0 ? (
           <div className="border-b px-3 py-2">

@@ -115,6 +115,7 @@ import {
   resolveSessionAttentionFlags,
   findActiveDependencyWaitSchedule,
 } from "@/lib/issue-attention-state";
+import { isUserManualStepTurn } from "@/lib/manual-step-turn";
 import { shouldEmphasizeRemoteControl } from "@/lib/remote-control-attention";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { formatDateTime, formatTimeOfDay } from "@/lib/format-date-time";
@@ -178,6 +179,8 @@ type IssueListProps = {
   issues: Issue[];
   selectedIssueId: string | null;
   onSelectIssue: (issue: Issue) => void;
+  /** 渡すと、確認待ちの主ボタンは詳細ではなくこちらを呼ぶ（スマホは全画面を直接開く。#6734） */
+  onOpenTodo?: (issue: Issue) => void;
   className?: string;
   style?: CSSProperties;
   showSearch?: boolean;
@@ -525,6 +528,7 @@ export function IssueList({
   issues: allIssues,
   selectedIssueId,
   onSelectIssue,
+  onOpenTodo,
   className,
   style,
   showSearch = true,
@@ -1205,7 +1209,11 @@ export function IssueList({
       planPending,
       mergePending,
       planReviewState,
-      dependencyWaitLabel: dependencyWait ? `#${dependencyWait.dependency.number}` : null,
+      dependencyWaitLabel: dependencyWait
+        ? dependencyWait.dependency
+          ? `#${dependencyWait.dependency.number}`
+          : "日付待ち"
+        : null,
       dependencyWaitSchedule: findActiveDependencyWaitSchedule(
         dependencyWait ? [dependencyWait] : [],
         issue.repositoryFullName,
@@ -1219,6 +1227,12 @@ export function IssueList({
       // 同じ行で2回言わせない。詳細は`queueLabel`を渡す
       // ただし報告待ちは進捗バーに何も出ないので、ここで言う（#6659）
       queueLabel: launch?.phase === "awaiting-report" ? launch.label : null,
+      manualStepTurn: isUserManualStepTurn({
+        issue,
+        blocked: prerequisiteReadiness?.get(issue.id)?.ready !== true,
+        sessionAlive: issueSession?.state === "ALIVE",
+        launching: launch !== null,
+      }),
       // ローカルのセッションが生きていれば実行中（#6659）。`isRunning`はActionsの分だけ
       running: isRunning || sessionFlags.running,
       notStarted:
@@ -1342,7 +1356,7 @@ export function IssueList({
               {nightlyRunMark && <NightlyRunChip mark={nightlyRunMark} />}
               {releaseLeftover ? (
                 <span className="shrink-0 rounded-full bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 ring-1 ring-teal-200 ring-inset dark:bg-teal-950 dark:text-teal-300 dark:ring-teal-800">
-                  公開済み・残作業
+                  公開後の確認
                 </span>
               ) : (
                 <WorkflowStepBadge
@@ -1655,6 +1669,11 @@ export function IssueList({
                     event.stopPropagation();
                     switch (todo.button?.action) {
                       case "open":
+                        // 主ボタンは全画面を直接開く（スマホの確認待ち。#6734）。見るだけのボタンは詳細
+                        if (todo.button.primary && onOpenTodo) {
+                          onOpenTodo(issue);
+                          break;
+                        }
                         setOptimisticSelectedId(issue.id);
                         onSelectIssue(issue);
                         break;
@@ -1931,7 +1950,7 @@ export function IssueList({
         </div>
       </div>
 
-      {stashTarget && (
+      {stashTarget && stashTarget.wait.dependency && (
         <StashConfirmDialog
           open
           onOpenChange={(open) => {

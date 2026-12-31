@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { FlowFooterProvider } from "@/components/dashboard/check-flow/flow-actions";
 import { ManualStepPanel } from "@/components/dashboard/manual-step-panel";
 import {
   MANUAL_STEP_INVESTIGATION_MARKER,
@@ -437,5 +438,54 @@ describe("ManualStepPanel（設定変更Issueの切り出し）", () => {
     );
 
     expect(screen.queryByText("リポジトリ経由で反映できます")).toBeNull();
+  });
+});
+
+// #6734: スマホの詳細は小さな枠、全画面は本文の手順だけで確認を依頼できる
+describe("ManualStepPanelの小さな枠と全画面", () => {
+  afterEach(() => cleanup());
+
+  const ISSUE = {
+    repositoryFullName: REPO,
+    number: 1,
+    labels: [],
+    body: "## やること\n- [ ] （ブラウザ）管理画面で連携を有効にする\n",
+  };
+
+  it("小さな枠は「開いて確認する」だけを出す", () => {
+    const onOpen = vi.fn();
+    render(
+      <ManualStepPanel
+        isSubmitting={false}
+        sessionIssue={ISSUE as never}
+        comments={[]}
+        userTurn
+        onOpenCheckFlow={onOpen}
+      />,
+    );
+
+    expect(screen.getByText("あなたの作業")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "開いて確認する" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("補足")).toBeNull();
+  });
+
+  it("全画面では、調査が無くても本文の手順と確認の依頼を下端に出す", () => {
+    const footer = document.body.appendChild(document.createElement("div"));
+    render(
+      <FlowFooterProvider value={footer}>
+        <ManualStepPanel
+          isSubmitting={false}
+          sessionIssue={ISSUE as never}
+          comments={[]}
+          dispatch={{ isLoaded: true, jobs: [], sessions: [], hosts: [], concurrency: null } as never}
+        />
+      </FlowFooterProvider>,
+    );
+
+    expect(screen.getByText("本文の手順（1件）")).toBeTruthy();
+    expect(screen.getByText("管理画面で連携を有効にする")).toBeTruthy();
+    expect(footer.textContent).toContain("操作したのでAIに確認を依頼");
+    footer.remove();
   });
 });

@@ -479,7 +479,8 @@ export type DependencyWaitView = {
   id: string;
   repositoryFullName: string;
   issueNumber: number;
-  dependency: DependencyRef;
+  /** 依存先。**依存先を持たない日付待ち（#6742）では`null`** */
+  dependency: DependencyRef | null;
   dependencyUrl: string;
   conditions: DependencyWaitCondition[];
   reason: string;
@@ -532,6 +533,7 @@ export function describeWaitTarget(ref: DependencyRef, condition: DependencyWait
 export function isClosedWaitReviewCandidate(view: Pick<DependencyWaitView, "conditions" | "dependency" | "status">): boolean {
   return (
     (view.status === "WAITING" || view.status === "NEEDS_CONFIRM") &&
+    view.dependency !== null &&
     view.dependency.kind === "issue" &&
     view.conditions.length === 1 &&
     view.conditions[0] === "closed"
@@ -541,6 +543,11 @@ export function isClosedWaitReviewCandidate(view: Pick<DependencyWaitView, "cond
 /** 待ちがまだ続いているか。一覧のバッジ・「依存待ち」ビュー（#6254）が同じ判定を使う */
 export function isActiveDependencyWait(wait: Pick<DependencyWaitView, "status">): boolean {
   return wait.status !== "RESUMED" && wait.status !== "CANCELLED";
+}
+
+/** 依存先を持たない日付待ち（#6742）。依存先の3列が`null`の待ち */
+export function isDateOnlyDependencyWait(wait: Pick<DependencyWaitView, "dependency">): boolean {
+  return wait.dependency === null;
 }
 
 /**
@@ -583,11 +590,12 @@ export function describeResumeNotStarted(
   const unmet = view.results.filter((r) => r.satisfied === false);
   if (unmet.length === 0) return "まだ再開できませんでした。少し待ってからもう一度押してください。";
   return `未成立の条件が残っているため、再開していません: ${unmet
-    .map((r) => `${describeWaitTarget(view.dependency, r.condition)}（${r.detail}）`)
+    .map((r) => `${view.dependency ? describeWaitTarget(view.dependency, r.condition) : ""}（${r.detail}）`)
     .join("、")}`;
 }
 
 export function describeDependencyWait(view: DependencyWaitView, now: Date = new Date()): DependencyWaitNotice {
+  if (isDateOnlyDependencyWait(view)) return describeDateOnlyWait(view, now);
   const schedule = describeDependencySchedule(view, now);
   const notice: DependencyWaitNotice = schedule
     ? {
@@ -604,10 +612,37 @@ export function describeDependencyWait(view: DependencyWaitView, now: Date = new
   };
 }
 
+/**
+ * 依存先を持たない日付待ち（#6742）。確認待ちから外れていて、日時が来たら`confirm`（確認待ちへ戻す）か
+ * `ready`（未着手へ戻す）になる。依存先の状態は無いので、残る条件や再開の表示は持たない。
+ */
+function describeDateOnlyWait(view: DependencyWaitView, now: Date): DependencyWaitNotice {
+  const schedule = describeDependencySchedule(view, now);
+  if (schedule) {
+    return {
+      shortLabel: schedule.short,
+      label: "日付待ち",
+      tone: "pending",
+      nextStep: `${schedule.sentence}。それまで確認待ちには出ません。`,
+    };
+  }
+  // 日時の指定が無い・日時を過ぎた日付待ち（通常は直ちにCANCELLEDへ進むため、ここにはほぼ来ない）
+  return {
+    shortLabel: "日付待ち",
+    label: "日付待ち",
+    tone: "pending",
+    nextStep: "指定した日時を過ぎました。確認待ちへ戻します。",
+  };
+}
+
 function describeDependencyWaitStatus(view: DependencyWaitView): DependencyWaitNotice {
   const remaining = view.results.filter((r) => r.satisfied !== true);
   const remainingText = remaining.length
-    ? remaining.map((r) => `${describeWaitTarget(view.dependency, r.condition)}（${r.detail}）`).join("、")
+    ? remaining
+        .map((r) =>
+          view.dependency ? `${describeWaitTarget(view.dependency, r.condition)}（${r.detail}）` : r.detail,
+        )
+        .join("、")
     : null;
   switch (view.status) {
     case "WAITING":

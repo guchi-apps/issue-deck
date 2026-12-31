@@ -22,6 +22,7 @@ import {
   WorkPurposeAndCriteria,
   WorkStatusPill,
 } from "@/components/dashboard/issue-work-summary";
+import { FlowActions, useInCheckFlow } from "@/components/dashboard/check-flow/flow-actions";
 import { ManualStepPrerequisites } from "@/components/dashboard/manual-step-prerequisites";
 import { Button } from "@/components/ui/button";
 import { formatDateTime, formatDateTimeFull } from "@/lib/format-date-time";
@@ -53,11 +54,13 @@ import {
   findSessionForIssue,
   isSessionWaitingInput,
 } from "@/lib/dispatch/issue-session";
-import { extractVerificationCommands } from "@/lib/manual-step-command";
+import { extractShellBlock, extractVerificationCommands } from "@/lib/manual-step-command";
 import {
   matchManualStepDeviceNames,
   parseManualStepGuide,
+  type ManualStepGuideStep,
   type ManualStepGuideWhere,
+  resolveManualStepDevice,
 } from "@/lib/manual-step-guide";
 import {
   resolveManualStepPhase,
@@ -109,6 +112,8 @@ export function ManualStepPanel({
   commandPending = false,
   questionAnswered = false,
   onShowQuestion,
+  onOpenCheckFlow,
+  userTurn = false,
   className,
 }: {
   isSubmitting: boolean;
@@ -146,10 +151,15 @@ export function ManualStepPanel({
   questionAnswered?: boolean;
   /** 質問パネルへ移動する。渡さなければ移動ボタンは出さず、案内文だけにする */
   onShowQuestion?: () => void;
+  /** 渡すと、状態と「開いて確認する」だけの小さな枠にする（スマホのIssue詳細。#6734） */
+  onOpenCheckFlow?: () => void;
+  /** いまあなたの番か（`isUserManualStepTurn`）。小さな枠の札と色に使う */
+  userTurn?: boolean;
   /** 互換用（補足は常に畳んだ状態で出す。#4524） */
   compact?: boolean;
   className?: string;
 }) {
+  const inCheckFlow = useInCheckFlow();
   const reports = comments
     ? findLatestManualStepReports(comments)
     : { investigation: null, investigationIndex: -1, verification: null, verificationIndex: -1 };
@@ -245,6 +255,50 @@ export function ManualStepPanel({
   // 実行状況の読み込み前はセッションの有無が分からないので、状態も起動の操作も出さない（#6659）
   const stateLoading = dispatch?.isLoaded === false && phase !== "done" && phase !== "closed";
 
+  if (onOpenCheckFlow) {
+    const [title] = describePhase({
+      phase,
+      status,
+      userActionCount: userActions.length,
+      hasInvestigation: reports.investigation !== null,
+      jobActive: jobActive && !sessionAlive,
+      questionPending,
+      commandPending,
+      sessionWaitingInput,
+      waitingTarget: null,
+      blockingMessage: blocking?.message ?? null,
+    });
+    const attention = userTurn || phase === "user_action";
+    return (
+      <section
+        className={cn(
+          "flex flex-col gap-2 rounded-lg border p-3",
+          attention && "border-amber-500/50",
+          className,
+        )}
+        aria-label="作業の状況"
+        data-testid="manual-step-entry"
+      >
+        <p
+          className={cn(
+            "text-xs font-semibold",
+            attention ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground",
+          )}
+        >
+          {attention ? "あなたの作業" : "手作業"}
+        </p>
+        <p className="text-sm font-semibold">{stateLoading ? "実行状況を確認しています…" : title}</p>
+        <Button className="min-h-11 w-full" variant={attention ? "default" : "outline"} onClick={onOpenCheckFlow}>
+          開いて確認する
+        </Button>
+      </section>
+    );
+  }
+
+  // 全画面で、AIの調査がまだのときは、本文の手順を読んでそのまま確認を依頼できる（#6734）
+  const bodySteps =
+    inCheckFlow && primary === "start" && !jobActive && !sessionAlive && !stateLoading && status !== "dependency_wait";
+
   return (
     <section className={cn("@container flex flex-col gap-2", className)} aria-label="作業の状況">
       <div className="grid gap-2 @3xl:grid-cols-[minmax(0,1fr)_17rem] @3xl:items-start">
@@ -258,6 +312,7 @@ export function ManualStepPanel({
             questionPending={questionPending}
             commandPending={commandPending}
             sessionWaitingInput={sessionWaitingInput}
+            bodySteps={bodySteps}
             waitingTarget={waitingPermission ? `${waitingPermission.toolLabel}${waitingPermission.target ? `: ${waitingPermission.target}` : ""}` : null}
             blockingMessage={blocking?.message ?? null}
             loading={stateLoading}
@@ -286,7 +341,28 @@ export function ManualStepPanel({
               />
             </ManualStepUserActions>
           )}
-          {!stateLoading && userActions.length === 0 && primary !== "none" && !(primary === "start" && status === "dependency_wait") && (
+          {bodySteps && (
+            <>
+              {guide.steps.length > 0 && (
+                <ManualStepUserActions
+                  title={`本文の手順（${guide.steps.length}件）`}
+                  actions={guide.steps.map((step) => toBodyAction(step, guide.where))}
+                  where={guide.where}
+                  verificationCount={verificationCount}
+                  answered={false}
+                />
+              )}
+              <ManualStepLaunchButton
+                label="操作したのでAIに確認を依頼"
+                sessionIssue={sessionIssue}
+                dispatch={dispatch!}
+              />
+              <p className="text-xs text-muted-foreground">
+                まだ操作していなくても、依頼するとAIが調査から始めます。
+              </p>
+            </>
+          )}
+          {!bodySteps && !stateLoading && userActions.length === 0 && primary !== "none" && !(primary === "start" && status === "dependency_wait") && (
             <ManualStepPrimary
               primary={primary}
               phase={phase}
@@ -309,7 +385,7 @@ export function ManualStepPanel({
       {supplements}
       {/* 調査前は起動の選択（エージェント・モデル）そのものが主操作なので上に出している。
           それ以外の状態では、セッションの様子と本文から読み取った手順を補足として畳む */}
-      {dispatch && !stateLoading && (primary !== "start" || status === "dependency_wait") && (
+      {dispatch && !stateLoading && (primary !== "start" || status === "dependency_wait" || bodySteps) && (
         <details className="group rounded-md border bg-background px-2.5">
           <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium">
             セッション・本文から読み取った手順
@@ -350,6 +426,7 @@ function ManualStepPhaseCard({
   waitingTarget,
   blockingMessage,
   loading,
+  bodySteps,
   children,
 }: {
   phase: ManualStepPhase;
@@ -367,6 +444,8 @@ function ManualStepPhaseCard({
   blockingMessage: string | null;
   /** 実行状況の読み込み前。状態を断定せず、確認中とだけ出す */
   loading: boolean;
+  /** 本文の手順をこの下に出している（起動の欄を案内しない） */
+  bodySteps: boolean;
   children?: React.ReactNode;
 }) {
   if (loading) {
@@ -410,7 +489,9 @@ function ManualStepPhaseCard({
       <h3 id="manual-step-status-title" className="mt-1.5 text-sm font-semibold">
         {title}
       </h3>
-      <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
+      <p className="mt-0.5 text-sm text-muted-foreground">
+        {bodySteps ? "本文の手順を読んで操作し、終わったらAIに確認を依頼してください。" : description}
+      </p>
       {children && <div className="mt-3 border-t pt-3">{children}</div>}
     </section>
   );
@@ -516,13 +597,16 @@ function describePhase({
  * コマンドはセッションが書いたまま出す（作業ディレクトリへの`cd`やユーザーの切り替えを含む1行）。
  */
 function ManualStepUserActions({
+  title,
   actions,
   where,
   verificationCount,
   answered,
   children,
 }: {
-  actions: ManualStepUserAction[];
+  /** 見出し。省略時は調査報告の「次の操作」 */
+  title?: string;
+  actions: (ManualStepUserAction & { device?: string | null })[];
   where: ManualStepGuideWhere;
   verificationCount: number;
   /** 回答済みでAIが確かめている */
@@ -533,11 +617,11 @@ function ManualStepUserActions({
     <section className="rounded-md border bg-background p-3" aria-labelledby="manual-step-user-title">
       <h3 id="manual-step-user-title" className="flex items-center gap-1.5 text-sm font-semibold">
         <User className="size-4 shrink-0" aria-hidden />
-        次の操作（{actions.length}件{answered ? "、実施済みと回答" : ""}）
+        {title ?? `次の操作（${actions.length}件${answered ? "、実施済みと回答" : ""}）`}
       </h3>
       <ol className="mt-2 flex flex-col gap-2">
         {actions.map((action, i) => {
-          const device = resolveUserActionDevice(action, where);
+          const device = action.device !== undefined ? action.device : resolveUserActionDevice(action, where);
           return (
             <li key={`${i}:${action.text}`} className="rounded-md border p-2.5">
               <p className="flex flex-wrap gap-1.5">
@@ -560,6 +644,15 @@ function ManualStepUserActions({
       {children && <div className="mt-3">{children}</div>}
     </section>
   );
+}
+
+/** 本文の手順を、調査報告の「次の操作」と同じ形にする。端末は本文の書き方に従う */
+function toBodyAction(step: ManualStepGuideStep, where: ManualStepGuideWhere) {
+  return {
+    text: step.text,
+    command: extractShellBlock(step.markdown),
+    device: resolveManualStepDevice(where, step),
+  };
 }
 
 function resolveUserActionDevice(
@@ -657,14 +750,17 @@ function ManualStepLaunchButton({
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          className="min-h-11"
-          disabled={launcher.rejection !== null || dispatch.isSubmitting}
-          onClick={() => void launcher.start()}
-        >
-          {dispatch.isSubmitting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
-          {label}
-        </Button>
+        {/* 全画面の確認待ちでは下端に固定する（#6734） */}
+        <FlowActions>
+          <Button
+            className="min-h-11"
+            disabled={launcher.rejection !== null || dispatch.isSubmitting}
+            onClick={() => void launcher.start()}
+          >
+            {dispatch.isSubmitting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
+            {label}
+          </Button>
+        </FlowActions>
         <span className="text-xs text-muted-foreground">
           {formatDispatchHostName(launcher.hostName)}
           で作業セッションを起動し、AIが結果を確かめます。完了検証が成功するまで完了になりません。

@@ -479,6 +479,14 @@ describe("advanceの自動修正と質問", () => {
     await advancePublication("p1");
     expect(mocks.requestFix).toHaveBeenCalledTimes(3);
     expect(world.questions.at(-1)).toMatchObject({ kind: "exhausted", question: expect.stringContaining("同じ指摘") });
+    // 前提を確かめる指示は、2回直した後の自動修正と、行き詰まりへの回答で起こす修正にだけ入る（#6739）
+    expect(world.fixes[1].instruction).not.toContain("前提を1文で");
+    expect(world.fixes[2].instruction).toContain("前提を1文で");
+
+    expect((await answer("retry", "経路の扱いをそろえて")).ok).toBe(true);
+    const retried = String(world.fixes.at(-1)!.instruction);
+    expect(retried).toContain("これまでの修正:");
+    expect(retried).toContain("前提を1文で");
   });
 
   it("期限切れで終わったジョブへ遅れて届いた報告は保存せず、結果が届かなかった失敗として扱う（#5753）", async () => {

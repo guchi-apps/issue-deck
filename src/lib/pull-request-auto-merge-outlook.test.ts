@@ -94,7 +94,7 @@ describe("deriveAutoMergeOutlook", () => {
   it("対応Issueに00.check-userが付いていれば、その理由で、されません", () => {
     const outlook = deriveAutoMergeOutlook(pr({ linkedIssueCheckUser: true, linkedIssueCheckReason: "merge" }));
     expect(outlook?.kind).toBe("manual");
-    expect(outlook?.reason).toContain("マージ前の確認待ち");
+    expect(outlook?.reason).toContain("：マージ待ち");
   });
 
   it("判定の記録が無ければ、されません", () => {

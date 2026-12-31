@@ -2757,10 +2757,10 @@ model SessionDependencyWait {
   id                 String   @id @default(cuid())
   repositoryFullName String   @db.VarChar(191)
   issueNumber        Int
-  // 依存先（`owner/repo`と番号）。`issue`か`pr`
-  depRepository      String   @db.VarChar(191)
-  depNumber          Int
-  depKind            String   @db.VarChar(8)
+  // 依存先（`owner/repo`と番号）。`issue`か`pr`。**依存先を持たない日付待ち（#6742）では3列ともnull**
+  depRepository      String?  @db.VarChar(191)
+  depNumber          Int?
+  depKind            String?  @db.VarChar(8)
   // 再開条件（JSON配列。`closed` / `merged` / `released` / `verified`）
   conditions         Json
   // 短い日本語の保留理由（セッションが報告した原文。画面にそのまま出す）

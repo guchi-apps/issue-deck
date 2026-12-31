@@ -34,7 +34,7 @@ release_fix_sandbox() {
     [[ -d "$modules/$cache" ]] && args+=(--tmpfs "$dir/node_modules/$cache")
   done
   # Prismaのクライアントはクローンのものが古いことがあるので、展開先ごとの置き場へ生成して重ねる
-  for client in "$modules"/.pnpm/@prisma+client*/node_modules/.prisma; do
+  for client in "$modules"/.prisma "$modules"/.pnpm/@prisma+client*/node_modules/.prisma; do
     [[ -d "$client" && -d "$dir.prisma" ]] && args+=(--bind "$dir.prisma" "$dir/node_modules/${client#"$modules"/}")
   done
   args+=(--chdir "$dir" --setenv CHECKPOINT_DISABLE 1
@@ -53,11 +53,13 @@ release_fix_export() {
     git -C "$3" -c core.hooksPath=/dev/null -c user.name=verify -c user.email=verify@example.com commit --quiet -m verify
 }
 
-# release_fix_prepare <展開先> <node_modules>: 実行の前に要る生成物を作る。失敗しても続ける（両方で同じ形になる）
+# release_fix_prepare <展開先> <node_modules>: 実行の前に要る生成物を作る
 release_fix_prepare() {
   [[ -x "$2/.bin/prisma" && -f "$1/prisma/schema.prisma" ]] || return 0
-  mkdir -p "$1.prisma"
-  release_fix_sandbox "$1" "$2" "$1/node_modules/.bin/prisma" generate >/dev/null 2>&1 || true
+  if ! mkdir -p "$1.prisma" || ! release_fix_sandbox "$1" "$2" "$1/node_modules/.bin/prisma" generate >"$1.prisma.log" 2>&1; then
+    touch "$1.prisma-failed"
+    echo "warning: Prisma Clientの生成に失敗しました（詳細: $1.prisma.log）" >&2
+  fi
 }
 
 # release_fix_failures <展開先> <node_modules> <出力先> [テストファイル...]
@@ -71,14 +73,17 @@ release_fix_failures() {
   : >"$out"
   : >"$out.log"
   if (($# == 0)) && [[ -x "$modules/.bin/tsc" && -f "$dir/tsconfig.json" ]]; then
-    rc=0
-    release_fix_sandbox "$dir" "$modules" "$dir/node_modules/.bin/tsc" --noEmit --pretty false >"$out.tsc" 2>&1 || rc=$?
+    rc=125
+    if [[ ! -f "$dir.prisma-failed" ]]; then
+      rc=0
+      release_fix_sandbox "$dir" "$modules" "$dir/node_modules/.bin/tsc" --noEmit --pretty false >"$out.tsc" 2>&1 || rc=$?
+    fi
     # 0＝型エラーなし、1・2＝型エラーあり。それ以外（打ち切り・起動失敗）は判定に使わない
     if ((rc <= 2)) && { ((rc == 0)) || grep -q 'error TS' "$out.tsc"; }; then
       ran=1
       done_kind+=" type"
       # 行番号は修正で動くので、突き合わせから外す
-      sed -n 's/^\(.*\)([0-9]*,[0-9]*): \(error TS.*\)$/type \1: \2/p' "$out.tsc" >>"$out"
+      sed -n 's/^\(.*\)([0-9]*,[0-9]*): \(error TS.*\)$/type \1: \2/p' "$out.tsc" | awk -v dir="$dir" '{ while ((i = index($0, dir)) > 0) $0 = substr($0, 1, i-1) "<展開先>" substr($0, i+length(dir)); print }' >>"$out"
       cat "$out.tsc" >>"$out.log"
     fi
     [[ "$done_kind" == *type* ]] || RELEASE_FIX_MISSED+=" type"
@@ -131,7 +136,10 @@ release_fix_verify() {
   mkdir -p "$work"
   release_fix_export "$worktree" HEAD "$work/head" || return 2
   release_fix_prepare "$work/head" "$modules"
-  release_fix_failures "$work/head" "$modules" "$work/head.txt" || return 2
+  if ! release_fix_failures "$work/head" "$modules" "$work/head.txt"; then
+    [[ ! -f "$work/head.prisma-failed" ]] || RELEASE_FIX_SKIPPED="型チェック（Prisma Clientの生成に失敗）"
+    return 2
+  fi
   missed="$RELEASE_FIX_MISSED"
   cp "$work/head.txt" "$work/new.txt"
   for commit in "$base" $other; do
@@ -139,7 +147,10 @@ release_fix_verify() {
     name="base-${commit:0:12}"
     release_fix_export "$worktree" "$commit" "$work/$name" || return 2
     release_fix_prepare "$work/$name" "$modules"
-    release_fix_failures "$work/$name" "$modules" "$work/$name.txt" || return 2
+    if ! release_fix_failures "$work/$name" "$modules" "$work/$name.txt"; then
+      [[ ! -f "$work/$name.prisma-failed" ]] || RELEASE_FIX_SKIPPED="型チェック（Prisma Clientの生成に失敗）"
+      return 2
+    fi
     comm -23 "$work/new.txt" "$work/$name.txt" >"$work/rest.txt"
     # 修正前で実行できなかった種類は突き合わせられないので、数えずに「実行できていない」扱いにする
     for kind in $RELEASE_FIX_MISSED; do
@@ -149,6 +160,9 @@ release_fix_verify() {
     mv "$work/rest.txt" "$work/new.txt"
   done
   RELEASE_FIX_SKIPPED="$(release_fix_skipped "$missed")"
+  if [[ "$missed" == *type* ]] && compgen -G "$work/*.prisma-failed" >/dev/null; then
+    RELEASE_FIX_SKIPPED+="（Prisma Clientの生成に失敗）"
+  fi
   if [[ ! -s "$work/new.txt" ]]; then
     [[ -z "$RELEASE_FIX_SKIPPED" ]] || return 2
     return 0
