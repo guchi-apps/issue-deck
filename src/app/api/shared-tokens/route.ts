@@ -21,7 +21,16 @@ async function authenticate(request: NextRequest): Promise<SharedTokenCaller | N
   return result.ok ? result.caller : NextResponse.json({ error: result.error }, { status: result.status });
 }
 
-const forbiddenName = () => NextResponse.json({ error: "forbidden_name" }, { status: 403 });
+/**
+ * 鍵の登録漏れは、利用側が環境変数の値へ戻ると気付けないのでログに残す（#6620）。値は出さない。
+ * 名前は呼び出し元の入力なので、JSON化して長さを切る。
+ */
+function forbiddenName(consumer: string, access: "read" | "write", name: string): NextResponse {
+  console.warn(
+    `[shared-token] 許可外の名前を拒否しました consumer=${consumer} access=${access} name=${JSON.stringify(name.slice(0, 100))}`,
+  );
+  return NextResponse.json({ error: "forbidden_name" }, { status: 403 });
+}
 
 function authorizeWrite(request: NextRequest, name: string): NextResponse | null {
   if (name !== "ISSUE_DECK_ACCESS_APP_TOKEN") return null;
@@ -41,7 +50,7 @@ export async function GET(request: NextRequest) {
   const name = request.nextUrl.searchParams.get("name")?.trim();
   if (!name) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   // 許可外の名前は、登録の有無を返さないようDBを引く前に断る
-  if (!callerCanAccess(caller, "read", name)) return forbiddenName();
+  if (!callerCanAccess(caller, "read", name)) return forbiddenName(consumer, "read", name);
 
   const row = await db.sharedToken.findUnique({ where: { name } });
   if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -63,7 +72,9 @@ export async function POST(request: NextRequest) {
   const viaClientKey = caller.kind === "client";
   const input = parseSharedTokenInput(await request.json().catch(() => null));
   if (!input) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
-  if (!callerCanAccess(caller, "write", input.name) || !canWriteSharedToken(input.name, consumer)) return forbiddenName();
+  if (!callerCanAccess(caller, "write", input.name) || !canWriteSharedToken(input.name, consumer)) {
+    return forbiddenName(consumer, "write", input.name);
+  }
   const writeError = authorizeWrite(request, input.name);
   if (writeError) return writeError;
 
@@ -103,7 +114,9 @@ export async function PUT(request: NextRequest) {
   const input = parseSharedTokenInput(await request.json().catch(() => null));
   // 上書きは外部で決まった新しい値を差し替える経路なので、値の省略（自動生成）は受け付けない
   if (!input || input.value === null) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
-  if (!callerCanAccess(caller, "write", input.name) || !canWriteSharedToken(input.name, consumer)) return forbiddenName();
+  if (!callerCanAccess(caller, "write", input.name) || !canWriteSharedToken(input.name, consumer)) {
+    return forbiddenName(consumer, "write", input.name);
+  }
   const writeError = authorizeWrite(request, input.name);
   if (writeError) return writeError;
 

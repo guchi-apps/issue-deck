@@ -7,7 +7,13 @@
 #
 # 使い方:
 #   scripts/report-dependency-wait.sh <owner/repo> <Issue番号> <依存先owner/repo> <依存先番号> <issue|pr> \
-#     <条件(カンマ区切り: closed,merged,released,verified)> "<保留理由（日本語・1行）>"
+#     <条件(カンマ区切り: closed,merged,released,verified)> "<保留理由（日本語・1行）>" \
+#     [--until "<YYYY-MM-DD または YYYY-MM-DD HH:MM（日本時間）>" [--then confirm|ready]]
+#
+# `--until`（#6730）: 公開後の様子見のように、日時まで待つ場合に付ける。その日時までは確認待ちに
+# 出ず、自動でも再開しない。`--then`はその日時の扱いで、`confirm`（既定。条件にかかわらず
+# 確認を求め、自動では再開しない）か`ready`（待機を解除して未着手へ戻す）。
+# 「自動で再開」は画面で人が選んだときだけ指定できる。
 #
 # 条件の意味:
 #   closed   依存先がクローズされる（クローズ自体が必要な根拠があるときだけ）
@@ -19,12 +25,24 @@
 # 1行をこのセッションへ送る。`11.local`は付けたままでよい。
 set -euo pipefail
 
-if [[ $# -ne 7 ]]; then
-  echo "usage: $0 <owner/repo> <issue> <dep-owner/repo> <dep-number> <issue|pr> <conditions> <reason>" >&2
+usage() {
+  echo "usage: $0 <owner/repo> <issue> <dep-owner/repo> <dep-number> <issue|pr> <conditions> <reason> [--until <datetime> [--then confirm|ready]]" >&2
   exit 2
-fi
+}
+[[ $# -ge 7 ]] || usage
 
 repository="$1" issue="$2" dep_repo="$3" dep_number="$4" dep_kind="$5" conditions="$6" reason="$7"
+shift 7
+until="" then_action=""
+while [[ $# -gt 0 ]]; do
+  [[ $# -ge 2 ]] || usage
+  case "$1" in
+    --until) until="$2" ;;
+    --then) then_action="$2" ;;
+    *) usage ;;
+  esac
+  shift 2
+done
 
 env_file="${ISSUE_DECK_DISPATCH_ENV:-$HOME/.config/issue-deck/dispatch.env}"
 [[ -f "$env_file" ]] || { echo "dispatch.envが見つかりません: $env_file" >&2; exit 1; }
@@ -36,9 +54,12 @@ body="$(jq -n \
   --arg repository "$repository" --argjson issue "$issue" \
   --arg depRepo "$dep_repo" --argjson depNumber "$dep_number" --arg depKind "$dep_kind" \
   --arg conditions "$conditions" --arg reason "$reason" \
+  --arg until "$until" --arg then "$then_action" \
   '{repository: $repository, issue: $issue,
     dependency: {repository: $depRepo, number: $depNumber, kind: $depKind},
-    conditions: ($conditions | split(",")), reason: $reason}')"
+    conditions: ($conditions | split(",")), reason: $reason}
+    + (if $until == "" then {} else {until: $until} end)
+    + (if $then == "" then {} else {then: $then} end)')"
 
 curl -fsS --max-time 30 \
   -H "Content-Type: application/json" \

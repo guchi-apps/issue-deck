@@ -13,7 +13,7 @@ _RELEASE_FIX_VERIFY_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # release_fix_sandbox <展開先> <node_modules> <コマンド...>: 隔離してコマンドを実行する
 release_fix_sandbox() {
-  local dir="$1" modules="$2" node node_root etc client
+  local dir="$1" modules="$2" node node_root etc client cache
   shift 2
   node="$(node -p process.execPath)" || return 125
   node_root="$(dirname "$(dirname "$node")")"
@@ -27,6 +27,12 @@ release_fix_sandbox() {
   # nodeが`/usr`の外（版管理ツールの置き場など）にあるときだけ足す
   [[ "$node_root" == /usr* ]] || args+=(--ro-bind "$node_root" "$node_root")
   args+=(--bind "$dir" "$dir" --ro-bind "$modules" "$dir/node_modules")
+  # viteは設定の一時ファイルと結果の控えを`node_modules`へ書く。読み取り専用のままだとESM形式の設定が
+  # 起動に失敗するので、書き込み先だけを使い捨てにする（結び付け先は先に作っておく。#6727）
+  for cache in .vite .vite-temp; do
+    mkdir -p "$modules/$cache" 2>/dev/null || true
+    [[ -d "$modules/$cache" ]] && args+=(--tmpfs "$dir/node_modules/$cache")
+  done
   # Prismaのクライアントはクローンのものが古いことがあるので、展開先ごとの置き場へ生成して重ねる
   for client in "$modules"/.pnpm/@prisma+client*/node_modules/.prisma; do
     [[ -d "$client" && -d "$dir.prisma" ]] && args+=(--bind "$dir.prisma" "$dir/node_modules/${client#"$modules"/}")
@@ -56,10 +62,12 @@ release_fix_prepare() {
 
 # release_fix_failures <展開先> <node_modules> <出力先> [テストファイル...]
 # 失敗を1行1件（`test <ファイル> > <テスト名>`・`type <エラー>`）で出力先へ書き、詳細は`<出力先>.log`へ残す。
-# テストファイルを指定したときはそのテストだけを実行する。どちらも実行できなければ1
+# テストファイルを指定したときはそのテストだけを実行する。どちらも実行できなければ1。
+# 流すはずなのに実行できなかったものは`RELEASE_FIX_MISSED`（`type`・`test`）に残す
 release_fix_failures() {
-  local dir="$1" modules="$2" out="$3" ran=0 rc report
+  local dir="$1" modules="$2" out="$3" ran=0 rc report done_kind=""
   shift 3
+  RELEASE_FIX_MISSED=""
   : >"$out"
   : >"$out.log"
   if (($# == 0)) && [[ -x "$modules/.bin/tsc" && -f "$dir/tsconfig.json" ]]; then
@@ -68,10 +76,12 @@ release_fix_failures() {
     # 0＝型エラーなし、1・2＝型エラーあり。それ以外（打ち切り・起動失敗）は判定に使わない
     if ((rc <= 2)) && { ((rc == 0)) || grep -q 'error TS' "$out.tsc"; }; then
       ran=1
+      done_kind+=" type"
       # 行番号は修正で動くので、突き合わせから外す
       sed -n 's/^\(.*\)([0-9]*,[0-9]*): \(error TS.*\)$/type \1: \2/p' "$out.tsc" >>"$out"
       cat "$out.tsc" >>"$out.log"
     fi
+    [[ "$done_kind" == *type* ]] || RELEASE_FIX_MISSED+=" type"
   fi
   if [[ -x "$modules/.bin/vitest" ]]; then
     report="$dir/.release-fix-vitest.json"
@@ -88,31 +98,61 @@ release_fix_failures() {
           elif .status == "failed" then "test \($file) > (読み込みに失敗)"
           else empty end' "$report" >>"$out" 2>/dev/null; then
       ran=1
+      done_kind+=" test"
       jq -r '.testResults[] | .name as $f | (.message // empty), (.assertionResults[] | select(.status == "failed")
         | "\($f): \(.fullName)\n\(.failureMessages | join("\n"))")' "$report" >>"$out.log" 2>/dev/null || true
     fi
+    [[ "$done_kind" == *test* ]] || RELEASE_FIX_MISSED+=" test"
   fi
   sort -u -o "$out" "$out"
   ((ran))
 }
 
-# release_fix_verify <worktree> <修正前のコミット> <クローン> <作業ディレクトリ>
-# 0＝増えた失敗なし（流すものが無いときを含む）、1＝増えた（`<作業ディレクトリ>/verify/new.txt`と`head.txt.log`）、2＝実行できなかった
+# release_fix_skipped <種類...>: 実行できなかったものの呼び名
+release_fix_skipped() {
+  case "$*" in
+    *type*test* | *test*type*) echo "テストと型チェック" ;;
+    *type*) echo "型チェック" ;;
+    *test*) echo "テスト" ;;
+  esac
+}
+
+# release_fix_verify <worktree> <修正前のコミット> <クローン> <作業ディレクトリ> [取り込んだコミット]
+# 0＝増えた失敗なし（流すものが無いときを含む）、1＝増えた（`<作業ディレクトリ>/verify/new.txt`と`head.txt.log`）、
+# 2＝増えた失敗は無いが、実行できなかったものがある（`RELEASE_FIX_SKIPPED`に呼び名）。
+# 競合の解消では取り込んだ側も「修正前」に数える（そちらに元からある失敗は、修正で増えたものではない）
 release_fix_verify() {
-  local worktree="$1" base="$2" modules="$3/node_modules" work="$4/verify"
+  local worktree="$1" base="$2" modules="$3/node_modules" work="$4/verify" other="${5:-}" missed commit name kind
+  RELEASE_FIX_SKIPPED=""
   [[ -x "$modules/.bin/vitest" || -x "$modules/.bin/tsc" ]] || return 0
+  RELEASE_FIX_SKIPPED="テストと型チェック"
   command -v bwrap >/dev/null 2>&1 || return 2
   rm -rf "$work"
   mkdir -p "$work"
   release_fix_export "$worktree" HEAD "$work/head" || return 2
   release_fix_prepare "$work/head" "$modules"
   release_fix_failures "$work/head" "$modules" "$work/head.txt" || return 2
-  [[ -s "$work/head.txt" ]] || return 0
-  release_fix_export "$worktree" "$base" "$work/base" || return 2
-  release_fix_prepare "$work/base" "$modules"
-  release_fix_failures "$work/base" "$modules" "$work/base.txt" || return 2
-  comm -23 "$work/head.txt" "$work/base.txt" >"$work/new.txt"
-  [[ -s "$work/new.txt" ]] || return 0
+  missed="$RELEASE_FIX_MISSED"
+  cp "$work/head.txt" "$work/new.txt"
+  for commit in "$base" $other; do
+    [[ -s "$work/new.txt" ]] || break
+    name="base-${commit:0:12}"
+    release_fix_export "$worktree" "$commit" "$work/$name" || return 2
+    release_fix_prepare "$work/$name" "$modules"
+    release_fix_failures "$work/$name" "$modules" "$work/$name.txt" || return 2
+    comm -23 "$work/new.txt" "$work/$name.txt" >"$work/rest.txt"
+    # 修正前で実行できなかった種類は突き合わせられないので、数えずに「実行できていない」扱いにする
+    for kind in $RELEASE_FIX_MISSED; do
+      sed -i.bak "/^$kind /d" "$work/rest.txt"
+      missed+=" $kind"
+    done
+    mv "$work/rest.txt" "$work/new.txt"
+  done
+  RELEASE_FIX_SKIPPED="$(release_fix_skipped "$missed")"
+  if [[ ! -s "$work/new.txt" ]]; then
+    [[ -z "$RELEASE_FIX_SKIPPED" ]] || return 2
+    return 0
+  fi
 
   # たまたま落ちただけのテストを外すため、失敗したファイルをもう一度流して再現したものだけを残す
   local files=() file
@@ -124,5 +164,6 @@ release_fix_verify() {
     } >"$work/confirmed.txt"
     mv "$work/confirmed.txt" "$work/new.txt"
   fi
-  [[ ! -s "$work/new.txt" ]]
+  [[ -s "$work/new.txt" ]] && return 1
+  [[ -z "$RELEASE_FIX_SKIPPED" ]] || return 2
 }

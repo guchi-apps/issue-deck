@@ -1195,7 +1195,10 @@ export function useDispatchState(enabled: boolean) {
   const controlDependencyWait = useCallback(
     async (params: {
       id: string;
-      action: "recheck" | "resume" | "cancel" | "revise";
+      action: "recheck" | "resume" | "cancel" | "revise" | "schedule";
+      /** `schedule`の日時（ISO 8601）と、その日時の扱い（#6730） */
+      until?: string;
+      then?: "resume" | "confirm" | "ready";
       /** 未送信入力を退避してから再開指示を送る（#4383）。確認ダイアログを通した再開だけが立てる */
       stashInput?: boolean;
     }): Promise<{ ok: true; wait: DependencyWaitView } | { ok: false; message: string }> => {

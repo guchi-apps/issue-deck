@@ -222,8 +222,11 @@ run_claude() {
 # 直らなければpushしない。`main`の`head_sha`・`prompt`・`result`・`cost`などを使う
 verify_and_push() {
   local model="$1" budget="$2" conflicted="$3" verified=0 summary remaining first_result="$result"
+  # 競合の解消では`main`の`commits`（取り込んだ側）も修正前に数える
+  local other=""
+  [[ "$mode" != "merge" && "$mode" != "sync" ]] || other="$commits"
   report running "修正をテストと型チェックで確かめています"
-  release_fix_verify "$WORKTREE" "$head_sha" "$LOCAL_PATH" "$WORK_DIR" || verified=$?
+  release_fix_verify "$WORKTREE" "$head_sha" "$LOCAL_PATH" "$WORK_DIR" "$other" || verified=$?
 
   if ((verified == 1)); then
     report running "増えたテスト・型チェックの失敗を直しています"
@@ -250,7 +253,7 @@ verify_and_push() {
         g add -A
         g commit --quiet --amend --no-edit
         verified=0
-        release_fix_verify "$WORKTREE" "$head_sha" "$LOCAL_PATH" "$WORK_DIR" || verified=$?
+        release_fix_verify "$WORKTREE" "$head_sha" "$LOCAL_PATH" "$WORK_DIR" "$other" || verified=$?
       else
         result="$first_result"
       fi
@@ -263,8 +266,8 @@ verify_and_push() {
     return 0
   fi
   if ((verified == 2)); then
-    echo "warning: このホストではテストと型チェックを実行できませんでした" >&2
-    result="$(jq -c '.summary += "（テストと型チェックは実行できていません）"' <<<"$result")"
+    echo "warning: ${RELEASE_FIX_SKIPPED}を実行できませんでした" >&2
+    result="$(jq -c --arg k "$RELEASE_FIX_SKIPPED" '.summary += "（\($k)は実行できていません）"' <<<"$result")"
   fi
   push_result "$result" "$cost"
 }

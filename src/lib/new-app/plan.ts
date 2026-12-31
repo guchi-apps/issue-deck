@@ -1346,7 +1346,9 @@ export function buildSubpcManualIssueBody(spec: NewAppSpec, refs: NewAppIssueRef
   const sharedTokenSecretStep = sharedLogin
     ? `
 
-- [ ] （DeskMini）アプリ別トークンを読むための鍵をGitHubのsecretへ同期する
+- [ ] （ブラウザ）IssueDeckの設定＞アプリ間共有トークン「利用元ごとの鍵」で、利用元 \`${spec.repositoryName}\`（読み取り \`${accessAppTokenName(spec.repositoryName)}\`）の鍵を発行し、1Passwordの \`apps/${spec.repositoryName}\` アイテムへ \`shared-token-api-secret\` として登録する
+
+- [ ] （DeskMini）登録した鍵をGitHubのsecretへ同期する
 
   \`\`\`bash
   ( set -a; . "$HOME/.config/issue-deck/op-writer.env"; set +a; ${path}/scripts/sync-github-secrets.sh --only SHARED_TOKEN_API_SECRET )

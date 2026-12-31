@@ -14,9 +14,10 @@
 PR_REVIEW_REPORT_HEARTBEAT_PID=""
 PR_REVIEW_RUNNING_MESSAGE=""
 
-# pr_review_report <job_id> <running|succeeded|failed> <メッセージ> [verdict]
+# pr_review_report <job_id> <running|succeeded|failed> <メッセージ> [verdict] [failure JSON]
+# `failure`（`{step, output}`）はレビュー修正が失敗した工程と出力の末尾（#6691）。
 pr_review_report() {
-  local job_id="$1" status="$2" message="${3:-}" verdict="${4:-}"
+  local job_id="$1" status="$2" message="${3:-}" verdict="${4:-}" failure="${5:-}"
   local app_base_url dispatch_secret host_name body
   [[ -n "$job_id" ]] || return 0
   app_base_url="$(_review_usage_env_value APP_BASE_URL)"
@@ -27,10 +28,12 @@ pr_review_report() {
   command -v jq >/dev/null 2>&1 || return 0
   body="$(jq -nc --arg jobId "$job_id" --arg host "$host_name" --arg status "$status" \
     --arg message "$message" --arg verdict "$verdict" --arg session "${TMUX_SESSION_NAME:-}" \
+    --argjson failure "${failure:-null}" \
     '{jobId: $jobId, host: $host, status: $status}
       + (if $message == "" then {} else {message: $message} end)
       + (if $verdict == "" then {} else {reviewVerdict: $verdict} end)
-      + (if $session == "" then {} else {tmuxSessionName: $session} end)')" || return 0
+      + (if $session == "" then {} else {tmuxSessionName: $session} end)
+      + (if $failure == null then {} else {failure: $failure} end)')" || return 0
   # シークレットはコマンドライン引数に置かない（`ps`で見えるため）。
   printf 'Authorization: Bearer %s\n' "$dispatch_secret" |
     curl --silent --max-time 15 --request POST --header @- \

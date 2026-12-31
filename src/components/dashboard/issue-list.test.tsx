@@ -1521,3 +1521,67 @@ describe("動作の確認だけの手作業（#6538）", () => {
     expect(screen.getByText("動作の確認のみ")).toBeTruthy();
   });
 });
+
+// #6718: 確認待ちのカードは「やること」1行と主ボタン1つを出す
+describe("確認待ちのカードの「やること」（#6718）", () => {
+  const failedWait = {
+    id: "wait-1",
+    repositoryFullName: "guchi-apps/issue-deck",
+    issueNumber: 1,
+    dependency: { repository: "guchi-apps/issue-deck", number: 10, kind: "issue" },
+    dependencyUrl: "https://github.com/guchi-apps/issue-deck/issues/10",
+    conditions: ["merged"],
+    reason: "テスト",
+    status: "RESUME_FAILED",
+    results: [],
+    failureReason: "再開の指示は見送られました: 入力欄に未送信の文字が残っています",
+    nextAutoRetryAt: null,
+    autoRetryCount: 0,
+  };
+
+  function makeStashDispatch(controlDependencyWait = vi.fn().mockResolvedValue({ ok: true })) {
+    return {
+      ...makeDispatch([makeSession({ activity: "RESPONDED" })]),
+      hosts: [{ name: "subpc", online: true, instructionCapable: true, stashInputCapable: true }],
+      dependencyWaits: [failedWait],
+      controlDependencyWait,
+    } as unknown as DispatchStateHandle;
+  }
+
+  it("下書きが残るときは確認を挟んで退避して再開する。札は1枚にまとめる", async () => {
+    const controlDependencyWait = vi.fn().mockResolvedValue({ ok: true });
+    const onSelectIssue = vi.fn();
+    renderList({
+      view: "check-user",
+      onSelectIssue,
+      dispatch: makeStashDispatch(controlDependencyWait),
+    });
+
+    expect(screen.queryByTestId("dependency-wait-badge")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "#1 下書きを退避して再開" }));
+    expect(controlDependencyWait).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "退避して送信" }));
+    });
+
+    expect(controlDependencyWait).toHaveBeenCalledWith({
+      id: "wait-1",
+      action: "resume",
+      stashInput: true,
+    });
+    expect(onSelectIssue).not.toHaveBeenCalled();
+  });
+
+  it("Remoteは主ボタンでない文字リンクにする", () => {
+    renderList({ view: "check-user", dispatch: makeStashDispatch() });
+
+    const link = screen.getByRole("link", { name: "#1のClaude Codeアプリで開く" });
+    expect(link.className).not.toContain("border-amber-500");
+  });
+
+  it("ほかのビューには「やること」を出さない", () => {
+    renderList({ view: "all", dispatch: makeStashDispatch() });
+
+    expect(screen.queryByTestId("check-user-todo")).toBeNull();
+  });
+});

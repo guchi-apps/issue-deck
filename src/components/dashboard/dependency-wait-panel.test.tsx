@@ -132,3 +132,30 @@ describe("DependencyWaitPanel の未送信入力の退避（#4383）", () => {
     expect(screen.queryByRole("button", { name: "未送信の入力を退避して、再開指示を送信" })).toBeNull();
   });
 });
+
+describe("DependencyWaitPanel の日時を決めて待つ（#6730）", () => {
+  const dispatchWith = (controlDependencyWait: ReturnType<typeof vi.fn>) =>
+    ({ isSubmitting: false, controlDependencyWait, hosts: [], sessions: [] }) as unknown as DispatchStateHandle;
+
+  it("日時と扱いを選んで送る", () => {
+    const control = vi.fn().mockResolvedValue({ ok: true, wait: makeWait() });
+    render(<DependencyWaitPanel wait={makeWait({ status: "NEEDS_CONFIRM" })} dispatch={dispatchWith(control)} />);
+    fireEvent.click(screen.getByRole("button", { name: "日時を決めて待つ" }));
+    fireEvent.change(screen.getByLabelText("待つ日時"), { target: { value: "2030-01-08T09:00" } });
+    fireEvent.click(screen.getByRole("radio", { name: /未着手に戻す/ }));
+    fireEvent.click(screen.getByRole("button", { name: "この内容で待つ" }));
+    expect(control).toHaveBeenCalledWith({ id: "wait-1", action: "schedule", until: "2030-01-08 09:00", then: "ready" });
+  });
+
+  it("日時を決めた待ちは予定を出し、「今すぐ再開」と「日時を変える」になる", () => {
+    render(
+      <DependencyWaitPanel
+        wait={makeWait({ scheduledAt: "2999-01-08T00:00:00Z", scheduledAction: "resume" })}
+        dispatch={dispatchWith(vi.fn())}
+      />,
+    );
+    expect(screen.getByText("1/8 9:00まで待ちます")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "今すぐ再開" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "日時を変える" })).toBeTruthy();
+  });
+});

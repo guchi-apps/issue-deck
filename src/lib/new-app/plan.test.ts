@@ -437,15 +437,16 @@ describe("buildSubpcManualIssueBody", () => {
     expect(guide?.where.defaultDevice).toBe("DeskMini");
   });
 
-  it("フォルダ信頼だけを人が実行し、残りは手作業アシスタントが代行実行できる", () => {
+  it("フォルダ信頼と鍵の発行だけを人が実行し、残りは手作業アシスタントが代行実行できる", () => {
     const plan = buildManualStepRunPlan(body, undefined, {
       host: READY_HOST,
       isManualStepIssue: true,
     });
     const blocked = plan.entries.filter((entry) => entry.rejection !== null);
-    expect(blocked).toHaveLength(1);
+    // 利用元の鍵の発行はIssueDeckへのログインが要るブラウザの操作（#6620）
+    expect(blocked).toHaveLength(2);
     expect(blocked[0]).toMatchObject({ interactiveCommand: "claude", rejection: "interactive_command" });
-    expect(plan.blocked).toBe(1);
+    expect(plan.blocked).toBe(2);
     expect(plan.runnable).toBeGreaterThanOrEqual(3);
   });
 

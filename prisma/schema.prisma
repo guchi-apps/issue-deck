@@ -2775,7 +2775,10 @@ model SessionDependencyWait {
   suspendedAt          DateTime?
   suspendedHost        String?   @db.VarChar(191)
   suspendedClaudeModel String?   @db.VarChar(64)
-
+  // 日時を決めて待つ（#6730）。この日時の前は自動では再開せず、到来したら`scheduledAction`に従う
+  // （`resume`=自動で再開・人が画面で選んだときだけ / `confirm`=要確認にする / `ready`=待機を解除）
+  scheduledAt     DateTime?
+  scheduledAction String?   @db.VarChar(16)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

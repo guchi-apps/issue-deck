@@ -3045,10 +3045,61 @@ INSTRUCTION_VERIFY_PREFIX_CHARS=16
 INSTRUCTION_VERIFY_ATTEMPTS=10
 INSTRUCTION_VERIFY_INTERVAL="0.2"
 
-# 入力欄の行（最後の`❯`の行）を返す。無ければ空。
+# 画面（`capture-pane -e`）から、人が打っていない薄字を落とした素の文字列を返す（標準入力→標準出力）。
+#
+# **Claude Codeは空の入力欄に、次の入力の候補を薄字（SGR 2）で出す。** 色を捨てて読むと打ちかけの
+# 本文と見分けが付かず、依存待ちの再開指示が「未送信の文字が残っている」で見送られ続けた。
+# 候補の先頭1文字がカーソル（反転・SGR 7）で描かれる形もあるため、直後が薄字の反転1文字も落とす。
+# 属性は行をまたいで引き継がれるので、行ではなく画面全体を渡す。
+instruction_strip_ghost_text() {
+  python3 -I -c '
+import re, sys
+text = sys.stdin.buffer.read().decode("utf-8", "replace")
+dim = reverse = False
+cells = []
+for token in re.finditer(r"\x1b\[([0-9;:]*)m|\x1b\[[0-9;?]*[A-Za-z]|(.)", text, re.S):
+    params, char = token.group(1), token.group(2)
+    if char is not None:
+        cells.append((char, dim, reverse))
+        continue
+    if params is None:
+        continue
+    codes = [int(c) if c.isdigit() else 0 for c in params.split(";")]
+    i = 0
+    while i < len(codes):
+        code = codes[i]
+        if code in (38, 48, 58):
+            # 色指定の引数（5;n / 2;r;g;b）を属性として読まない
+            mode = codes[i + 1] if i + 1 < len(codes) else 0
+            i += 3 if mode == 5 else 5 if mode == 2 else 1
+            continue
+        if code == 0:
+            dim = reverse = False
+        elif code == 2:
+            dim = True
+        elif code == 22:
+            dim = False
+        elif code == 7:
+            reverse = True
+        elif code == 27:
+            reverse = False
+        i += 1
+out = []
+for i, (char, is_dim, is_reverse) in enumerate(cells):
+    if char != "\n" and is_dim:
+        continue
+    if is_reverse and i + 1 < len(cells) and cells[i + 1][1] and not (i and cells[i - 1][2]):
+        continue
+    out.append(char)
+sys.stdout.buffer.write("".join(out).encode("utf-8"))
+'
+}
+
+# 入力欄の行（最後の`❯`の行）を返す。無ければ空。**薄字の入力候補は含めない。**
 instruction_input_line() {
   local session="$1"
-  tmux capture-pane -p -t "=$session:" 2>/dev/null |
+  tmux capture-pane -p -e -t "=$session:" 2>/dev/null |
+    instruction_strip_ghost_text |
     grep -F "$INSTRUCTION_PROMPT_MARK" | tail -1
 }
 

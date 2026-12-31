@@ -10,6 +10,9 @@ import { authorizeDispatch, rejectForeignDispatchHost } from "@/lib/dispatch/dis
 import { parseDispatchHostName, parseDispatchReportStatus } from "@/lib/dispatch/dispatch-job";
 import { reportDispatchJob } from "@/lib/dispatch/jobs";
 import { parsePrReviewVerdict } from "@/lib/dispatch/pr-review";
+import { buildRepairOutputExcerpt, normalizeRepairStep } from "@/lib/dispatch/repair-handoff";
+import { reportRepairHandoffJobFailure } from "@/lib/dispatch/repair-handoff-run";
+import { handOffReviewFixJob } from "@/lib/dispatch/review-fix-handoff";
 import { applyReleaseReviewReport } from "@/lib/dispatch/release-review-jobs";
 import { saveReleaseVerifyReport } from "@/lib/dispatch/release-verify-jobs";
 import { applyRemoteSessionJobReport } from "@/lib/dispatch/remote-session";
@@ -154,9 +157,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: result.reason }, { status });
   }
 
+  // Codexのレビュー修正が失敗したら、Issueのセッションへ引き継ぐ（#6691）。引き継げないときだけ知らせる
   if (result.job.kind === "REVIEW_FIX" && status !== "running" && status !== "succeeded") {
-    const { notifyReviewFixFailure } = await import("@/lib/dispatch/review-fix-notify");
-    await notifyReviewFixFailure(result.job.repositoryFullName, result.job.issueNumber, message ?? "DeskMiniのレビュー修正が停止しました。");
+    await handOffReviewFixJob(result.job, {
+      step: normalizeRepairStep(payload?.failure?.step ?? message),
+      output: buildRepairOutputExcerpt(payload?.failure?.output),
+    });
+  }
+
+  // 引き継ぎの指示・起動がセッションへ届かずに終わった
+  if (status === "failed" || status === "skipped") {
+    await reportRepairHandoffJobFailure(result.job, status, message);
   }
 
   // PRレビューが確定したら、そのPRの最終マージ判定（`auto-merge`ジョブ）をイベント駆動で

@@ -4,7 +4,14 @@ import { isMergeCheckRunning } from "@/lib/check-user-attention";
 import { useMemo, useRef, useState } from "react";
 import { findLinkedPullRequest } from "@/lib/check-user-notification";
 import { findCommandApprovalsForIssue } from "@/lib/dispatch/command-approval";
-import { isActiveDependencyWait } from "@/lib/dispatch/dependency-wait";
+import {
+  buildDependencyResumeInstruction,
+  describeDependencyWait,
+  isActiveDependencyWait,
+} from "@/lib/dispatch/dependency-wait";
+import { classifyInstructionSkip } from "@/lib/dispatch/input-stash";
+import { resolveCheckUserTodo } from "@/lib/check-user-todo";
+import { StashConfirmDialog } from "@/components/dashboard/input-stash";
 import type { CSSProperties, ReactNode } from "react";
 import {
   Archive,
@@ -59,7 +66,10 @@ import {
   reviewIntervalRanges,
   sinceLastReviewRange,
 } from "@/lib/code-review-repo-overview";
-import { canCodeReviewRepository } from "@/lib/dispatch/dispatch-job";
+import {
+  canCodeReviewRepository,
+  resolveSessionControlRejection,
+} from "@/lib/dispatch/dispatch-job";
 import {
   mergedPullRequestRangeKey,
   type MergedPullRequestRange,
@@ -100,6 +110,7 @@ import {
   resolveIssueAttention,
   resolveIssueLaunchProgress,
   resolveSessionAttentionFlags,
+  findActiveDependencyWaitSchedule,
 } from "@/lib/issue-attention-state";
 import { shouldEmphasizeRemoteControl } from "@/lib/remote-control-attention";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
@@ -108,6 +119,7 @@ import { formatRelativeDate } from "@/lib/format-relative-date";
 import { closedStateLabel, resolveCloseOutcome } from "@/lib/issue-state-reason";
 import {
   checkUserReason,
+  isManualStepIssue,
   isApprovalPending,
   withoutCheckUserLabels,
 } from "@/lib/github/approval-labels";
@@ -1004,6 +1016,42 @@ export function IssueList({
     : [];
   const bulkHostNames = [...new Set(bulkSelectedTargets.map((target) => target.host))];
 
+  // 確認待ちのカードから依存待ちを再開する（#6718）。詳細の「作業を再開」と同じ操作を呼ぶ
+  const [stashIssueId, setStashIssueId] = useState<string | null>(null);
+  const [todoErrors, setTodoErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  function stashContextFor(issue: Issue) {
+    const wait = (dispatch.dependencyWaits ?? []).find(
+      (w) =>
+        w.repositoryFullName === issue.repositoryFullName &&
+        w.issueNumber === issue.number &&
+        isActiveDependencyWait(w),
+    );
+    if (!wait || wait.status !== "RESUME_FAILED") return null;
+    if (!classifyInstructionSkip(wait.failureReason).canStash) return null;
+    const session = (dispatch.sessions ?? []).find(
+      (s) => s.repositoryFullName === issue.repositoryFullName && s.issueNumber === issue.number,
+    );
+    if (!session) return null;
+    const host = (dispatch.hosts ?? []).find((h) => h.name === session.host);
+    const rejection = resolveSessionControlRejection({
+      host,
+      session,
+      kind: "INSTRUCTION",
+      stashInput: true,
+      hasActiveControlJob: false,
+    });
+    return rejection === null ? { wait, session } : null;
+  }
+  async function resumeDependencyWait(issueId: string, waitId: string, stashInput?: boolean) {
+    setTodoErrors((current) => new Map([...current].filter(([key]) => key !== issueId)));
+    const result = await dispatch.controlDependencyWait({
+      id: waitId,
+      action: "resume",
+      ...(stashInput ? { stashInput: true } : {}),
+    });
+    if (!result.ok) setTodoErrors((current) => new Map(current).set(issueId, result.message));
+  }
+
   function renderIssueRow(issue: Issue, showRepoName: boolean) {
     const bulkRejection = bulkActive ? bulkRejectionFor(issue) : null;
     const bulkChecked = bulkActive && bulk.selected.has(issue.id);
@@ -1145,6 +1193,11 @@ export function IssueList({
       mergePending,
       planReviewState,
       dependencyWaitLabel: dependencyWait ? `#${dependencyWait.dependency.number}` : null,
+      dependencyWaitSchedule: findActiveDependencyWaitSchedule(
+        dependencyWait ? [dependencyWait] : [],
+        issue.repositoryFullName,
+        issue.number,
+      ),
       // 応答を終えた・停滞したセッションを「実行中」と言わない（#4562）
       ...sessionFlags,
       failed: sessionFlags.failed && launch === null,
@@ -1161,6 +1214,35 @@ export function IssueList({
         issue.state === "open" &&
         (issue.projectStatus === null || issue.projectStatus === "Ready"),
     });
+    // 確認待ちのカードは「やること」1行と主ボタン1つを出す（#6718）。ほかのビューは従来どおり
+    const isCheckUserCard = view === "check-user" && !bulkActive;
+    const todo = isCheckUserCard
+      ? resolveCheckUserTodo({
+          attention,
+          reason: checkUserReason(issue.labels),
+          dependencyWait,
+          canStashResume: stashContextFor(issue) !== null,
+          hasRemoteControl: remoteControlUrl !== null,
+          mergeChecksRunning,
+          agentRunning: checkUserRunningIssueIds?.has(issue.id) ?? false,
+          manualStep: isManualStepIssue(issue.labels),
+        })
+      : null;
+    // 依存待ちは状態ピルとバッジが同じことを言うので、1つにまとめる（#6718）
+    const dependencyNotice =
+      isCheckUserCard && dependencyWait && attention?.kind === "dependency"
+        ? describeDependencyWait(dependencyWait)
+        : null;
+    const displayAttention =
+      attention && dependencyNotice
+        ? {
+            ...attention,
+            label: dependencyNotice.shortLabel,
+            tone:
+              dependencyNotice.tone === "attention" ? ("needs-user" as const) : ("idle" as const),
+          }
+        : attention;
+    const todoError = todoErrors.get(issue.id);
     return (
       <li
         key={issue.id}
@@ -1305,9 +1387,9 @@ export function IssueList({
               showKindLabels && "min-h-5",
             )}
           >
-            {attention && (
+            {displayAttention && (
               <IssueAttentionLine
-                attention={attention}
+                attention={displayAttention}
                 compact
                 className="max-w-full"
                 afterPill={releaseOrigin && <ReleaseOriginBadge badge={releaseOrigin} />}
@@ -1347,7 +1429,7 @@ export function IssueList({
                   : undefined
               }
             >
-              {dependencyWait && <DependencyWaitBadge wait={dependencyWait} />}
+              {dependencyWait && !dependencyNotice && <DependencyWaitBadge wait={dependencyWait} />}
               {parentRun && <ParentRunBadge run={parentRun} />}
               {issue.parentRunChild && <ParentRunChildBadge mark={issue.parentRunChild} />}
               <QuestionStateBadge
@@ -1387,7 +1469,7 @@ export function IssueList({
                   **`<a>`ではなく`<button>`**——外部へ出る導線ではないため */}
               {/* 質問への回答へ入る（#2189）。計画の承認と同じ作りで、**質問の方を先に出す**
                   ——計画を出したあとに質問することがあり、待たれているのは新しい方 */}
-              {questionPending && (
+              {!isCheckUserCard && questionPending && (
                 <Button
                   variant="outline"
                   size="xs"
@@ -1404,7 +1486,7 @@ export function IssueList({
                   質問を確認
                 </Button>
               )}
-              {planPending && !questionPending && (
+              {!isCheckUserCard && planPending && !questionPending && (
                 <Button
                   variant="outline"
                   size="xs"
@@ -1423,7 +1505,7 @@ export function IssueList({
                   計画を確認
                 </Button>
               )}
-              {mergeRequested && (
+              {!isCheckUserCard && mergeRequested && (
                 <Button
                   variant="outline"
                   size="xs"
@@ -1451,7 +1533,21 @@ export function IssueList({
               {/* 走っているセッションを一覧から開く（#1915）。**カード下段の右端に置く**——
                   カードの下へ1行足すと、セッションのあるカードだけ高さが変わって一覧が
                   不揃いになる。文言は「Remote」まで詰め、全文は`title`・`aria-label`に持たせる */}
-              {remoteControlUrl && (
+              {/* 確認待ちのカードでは控えめな文字リンクにする（主ボタンがアプリを開くときは出さない） */}
+              {isCheckUserCard && remoteControlUrl && todo?.button?.action !== "remote" && (
+                <a
+                  href={remoteControlUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Claude Codeアプリで開く"
+                  aria-label={`#${issue.number}のClaude Codeアプリで開く`}
+                  className="pointer-events-auto flex items-center gap-0.5 text-muted-foreground/80 underline-offset-2 hover:underline"
+                >
+                  <ExternalLink className="size-3" />
+                  Remote
+                </a>
+              )}
+              {!isCheckUserCard && remoteControlUrl && (
                 <Button
                   variant="outline"
                   size="xs"
@@ -1501,6 +1597,64 @@ export function IssueList({
               <span>{now === null ? null : formatRelativeDate(issue.updatedAt, now)}</span>
             </div>
           </div>
+          {todo && (
+            <div
+              data-testid="check-user-todo"
+              className="flex items-center gap-2 rounded-md bg-muted/60 px-2 py-1.5"
+            >
+              <p className="min-w-0 flex-1 text-xs">
+                <span className="block text-[10px] text-muted-foreground">やること</span>
+                <span className="break-words text-foreground">{todo.text}</span>
+              </p>
+              {todo.button && (
+                <Button
+                  asChild={todo.button.action === "remote"}
+                  variant={todo.button.primary ? "default" : "outline"}
+                  size="xs"
+                  className={cn(
+                    "pointer-events-auto shrink-0",
+                    todo.button.primary && "bg-amber-600 text-white hover:bg-amber-700",
+                  )}
+                  disabled={
+                    (todo.button.action === "resume" || todo.button.action === "stash-resume") &&
+                    dispatch.isSubmitting
+                  }
+                  aria-label={`#${issue.number} ${todo.button.label}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    switch (todo.button?.action) {
+                      case "open":
+                        setOptimisticSelectedId(issue.id);
+                        onSelectIssue(issue);
+                        break;
+                      case "resume":
+                        if (dependencyWait) {
+                          void resumeDependencyWait(issue.id, dependencyWait.id);
+                        }
+                        break;
+                      case "stash-resume":
+                        setStashIssueId(issue.id);
+                        break;
+                    }
+                  }}
+                >
+                  {todo.button.action === "remote" && remoteControlUrl ? (
+                    <a href={remoteControlUrl} target="_blank" rel="noreferrer">
+                      <ExternalLink />
+                      {todo.button.label}
+                    </a>
+                  ) : (
+                    todo.button.label
+                  )}
+                </Button>
+              )}
+            </div>
+          )}
+          {todoError && (
+            <p className="text-xs font-medium text-destructive" role="alert">
+              {todoError}
+            </p>
+          )}
           {hierarchyBadges.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               {hierarchyBadges.map((badge) => (
@@ -1532,6 +1686,11 @@ export function IssueList({
       </li>
     );
   }
+
+  // 確認ダイアログは一覧で1つ。開いている間に状態が変わって退避できなくなったら閉じる
+  const stashIssue = issues.find((issue) => issue.id === stashIssueId) ?? null;
+  const stashContext = stashIssue ? stashContextFor(stashIssue) : null;
+  const stashTarget = stashIssue && stashContext ? { issue: stashIssue, ...stashContext } : null;
 
   // 予約実行へ登録する固定バーを出すかどうか（選択中と、登録の結果を伝えているあいだ）
   const bulkDockVisible =
@@ -1740,6 +1899,26 @@ export function IssueList({
           )}
         </div>
       </div>
+
+      {stashTarget && (
+        <StashConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setStashIssueId(null);
+          }}
+          target={{
+            repositoryFullName: stashTarget.issue.repositoryFullName,
+            issueNumber: stashTarget.issue.number,
+            host: stashTarget.session.host,
+            tmuxSessionName: stashTarget.session.tmuxSessionName,
+          }}
+          instruction={buildDependencyResumeInstruction(stashTarget.wait.dependency)}
+          busy={dispatch.isSubmitting}
+          onConfirm={() =>
+            resumeDependencyWait(stashTarget.issue.id, stashTarget.wait.id, true)
+          }
+        />
+      )}
 
       {/* 予約実行へ登録する固定バー（#3284）。一覧の列の下端に貼り付く。選択中と、登録の結果を
           伝えているあいだだけ出す。**スクロール領域の外**（ルートの最後の子）に置く */}

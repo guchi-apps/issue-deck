@@ -1,3 +1,4 @@
+import { REPAIR_HANDOFF_INSTRUCTION } from "@/lib/dispatch/repair-handoff";
 import { Prisma, type DispatchHost, type DispatchJob } from "@prisma/client";
 
 import { sortDispatchHosts } from "@/lib/dispatch/host-label";
@@ -623,6 +624,9 @@ export async function expireStaleDispatchJobs(now: Date = new Date()): Promise<n
       issueNumber: true,
       tmuxSessionName: true,
       heartbeatAt: true,
+      instruction: true,
+      prNumber: true,
+      headSha: true,
     },
   });
 
@@ -667,8 +671,13 @@ export async function expireStaleDispatchJobs(now: Date = new Date()): Promise<n
     });
     expired += result.count;
     if (result.count > 0 && job.kind === "REVIEW_FIX") {
-      const { notifyReviewFixFailure } = await import("@/lib/dispatch/review-fix-notify");
-      await notifyReviewFixFailure(job.repositoryFullName, job.issueNumber, "サブPCのレビュー修正が時間切れになりました。実行状態を確認してください。");
+      // 引き継ぎ側は`jobs.ts`を使うため、ここでは遅延で読み込む（循環参照を避ける）
+      const { handOffReviewFixJob } = await import("@/lib/dispatch/review-fix-handoff");
+      await handOffReviewFixJob(job, { step: "DeskMiniのレビュー修正が時間切れ", output: null });
+    }
+    if (result.count > 0 && !launched && job.instruction === REPAIR_HANDOFF_INSTRUCTION) {
+      const { reportRepairHandoffJobFailure } = await import("@/lib/dispatch/repair-handoff-run");
+      await reportRepairHandoffJobFailure(job, "timeout", "時間内に処理されませんでした");
     }
   }
 

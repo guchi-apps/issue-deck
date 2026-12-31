@@ -6,6 +6,7 @@ import {
   decideAfterChecks,
   decideAnswerEffect,
   exhaustedQuestion,
+  lastFixUnapplied,
   nextFixBudget,
   reviewFailedQuestion,
   reviewFixRounds,
@@ -78,10 +79,20 @@ describe("decideAfterChecks", () => {
       });
     });
 
-    it("識別子が取れない修正や指摘があるときは、同じとみなして聞く", () => {
-      expect(after({ results: [keyed("review:c")], previousTargets: [["review:a"], []] })).toMatchObject({ cause: "repeated" });
-      expect(after({ results: [failed("ci")], previousTargets: [["review:a"]] })).toMatchObject({ cause: "repeated" });
-      expect(after({ results: [keyed("review:c")], previousTargets: [] })).toMatchObject({ cause: "repeated" });
+    it("識別子が取れず比べられないときは、同じ指摘とは言わずに聞く（#6727）", () => {
+      expect(after({ results: [keyed("review:c")], previousTargets: [["review:a"], []] })).toMatchObject({ cause: "unresolved" });
+      expect(after({ results: [failed("ci")], previousTargets: [["review:a"]] })).toMatchObject({ cause: "unresolved" });
+      expect(after({ results: [keyed("review:c")], previousTargets: [] })).toMatchObject({ cause: "unresolved" });
+      expect(exhaustedQuestion({ problems: "", cause: "unresolved", canDefer: false }).question).not.toContain("同じ指摘");
+    });
+
+    it("直前の修正を取り込めなかったときは、その文面で聞く（#6727）", () => {
+      const results = [keyed("review:a")];
+      const decision = decideAfterChecks({ ...base, autoRounds: 2, results, previousTargets: [["review:a"]], lastFixUnapplied: true });
+      expect(decision).toMatchObject({ cause: "unapplied" });
+      expect(exhaustedQuestion({ problems: "", cause: "unapplied", canDefer: false }).question).toContain("取り込めず");
+      expect(lastFixUnapplied([{ status: "applied" }, { status: "failed" }, { status: "asked" }])).toBe(true);
+      expect(lastFixUnapplied([{ status: "failed" }, { status: "applied" }])).toBe(false);
     });
 
     it("違う指摘でも、回数の上限で聞く", () => {

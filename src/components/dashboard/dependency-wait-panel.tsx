@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, ExternalLink, Hourglass, CircleHelp, RefreshCw, Send, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Hourglass, CircleHelp, RefreshCw, Send, XCircle } from "lucide-react";
 
 import {
   AlertDialog,
@@ -14,10 +14,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { InputStashList, StashConfirmDialog } from "@/components/dashboard/input-stash";
+import { DependencyScheduleForm } from "@/components/dashboard/dependency-schedule-form";
 import { Button } from "@/components/ui/button";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import {
+  describeDependencySchedule,
   describeDependencyWait,
+  isScheduledSelfCheckResume,
   describeWaitTarget,
   isClosedWaitReviewCandidate,
   formatDependencyRef,
@@ -87,6 +90,8 @@ export function DependencyWaitPanel({
 
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [confirmingStash, setConfirmingStash] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  const schedule = describeDependencySchedule(wait);
   // 未送信入力が理由で再開の指示が見送られたときだけ、確認付きの退避で再開できる（#4383）
   const canStash =
     wait.status === "RESUME_FAILED" && classifyInstructionSkip(wait.failureReason).canStash;
@@ -206,7 +211,20 @@ export function DependencyWaitPanel({
               onClick={() => void run("resume")}
             >
               <Send className="size-3.5" />
-              作業を再開
+              {schedule ? "今すぐ再開" : "作業を再開"}
+            </Button>
+          )}
+          {canResume && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-expanded={scheduling}
+              disabled={dispatch.isSubmitting}
+              onClick={() => setScheduling((open) => !open)}
+            >
+              <Clock className="size-3.5" />
+              {schedule ? "日時を変える" : "日時を決めて待つ"}
             </Button>
           )}
           {canStash && session && stashRejection && <p className="text-muted-foreground">{describeSessionControlRejection(stashRejection, { hostName: session.host, kind: "INSTRUCTION" })}</p>}
@@ -245,6 +263,18 @@ export function DependencyWaitPanel({
           </Button>
         </div>
       )}
+      {active && canResume && scheduling && (
+        <DependencyScheduleForm
+          busy={dispatch.isSubmitting}
+          onCancel={() => setScheduling(false)}
+          onSubmit={async (until, then) => {
+            setMessage(null);
+            const result = await dispatch.controlDependencyWait({ id: wait.id, action: "schedule", until, then });
+            if (result.ok) setScheduling(false);
+            else setMessage(result.message);
+          }}
+        />
+      )}
       {message && <p className="text-xs text-destructive">{message}</p>}
       {history.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground" data-testid="dependency-wait-history">
@@ -271,7 +301,9 @@ export function DependencyWaitPanel({
             host: session.host,
             tmuxSessionName: session.tmuxSessionName,
           }}
-          instruction={buildDependencyResumeInstruction(wait.dependency)}
+          instruction={buildDependencyResumeInstruction(wait.dependency, {
+            selfCheck: isScheduledSelfCheckResume(wait),
+          })}
           busy={dispatch.isSubmitting}
           onConfirm={async () => {
             await run("resume", { stashInput: true });
