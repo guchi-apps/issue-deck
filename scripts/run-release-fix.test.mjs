@@ -20,7 +20,7 @@ afterEach(() => {
 
 const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
 
-function run({ claude, pushBranch = "release-fix/3-1", prepare, gh = "exit 0" }) {
+function run({ claude, pushBranch = "release-fix/3-1", prepare, gh = "exit 0", stubs = {} }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "release-fix-"));
   tempDirs.push(dir);
   const origin = path.join(dir, "origin.git");
@@ -59,6 +59,7 @@ if [[ -z "$body" ]]; then printf '%s' '${context}'; else printf '%s\\n' "$body" 
   const promptFile = path.join(dir, "prompt.txt");
   stub("claude", `cat >'${promptFile}'\n${claude}`);
   stub("gh", gh);
+  for (const [name, body] of Object.entries(stubs)) stub(name, body);
   const repos = path.join(dir, "repos.conf");
   writeFileSync(repos, `guchi-apps/issue-deck ${clone}\n`);
 
@@ -80,6 +81,44 @@ if [[ -z "$body" ]]; then printf '%s' '${context}'; else printf '%s\\n' "$body" 
 }
 
 const result = (structured) => `printf '%s' '${JSON.stringify({ subtype: "success", total_cost_usd: 1.25, structured_output: structured })}'`;
+
+// 取り込む前の確認（#6715）の代役。`bwrap`は隔離せず、`node_modules`を展開先へ結んでから実行する
+const fakeBwrap = `while (($#)); do
+  case "$1" in
+    --chdir) cd "$2"; shift 2 ;;
+    --ro-bind) [[ "$3" == */node_modules ]] && ln -sfn "$2" "$3"; shift 3 ;;
+    --) shift; exec "$@" ;;
+    *) shift ;;
+  esac
+done`;
+
+// `expected.txt`と`add.js`が一致すれば成功するテストを1件持つ`vitest`の代役
+const fakeVitest = `#!/usr/bin/env bash
+for arg in "$@"; do [[ "$arg" == --outputFile=* ]] && out="\${arg#--outputFile=}"; done
+status=passed
+[[ "$(cat add.js)" == "$(cat expected.txt)" ]] || status=failed
+printf '{"testResults":[{"name":"%s/add.test.mjs","status":"%s","message":"","assertionResults":[{"status":"%s","fullName":"足し算","failureMessages":["expected a - b"]}]}]}' "$PWD" "$status" "$status" >"$out"
+[[ $status == passed ]]
+`;
+
+const withTest = (expected) => ({ clone, commit }) => {
+  mkdirSync(path.join(clone, "node_modules", ".bin"), { recursive: true });
+  writeFileSync(path.join(clone, "node_modules", ".bin", "vitest"), fakeVitest);
+  chmodSync(path.join(clone, "node_modules", ".bin", "vitest"), 0o755);
+  writeFileSync(path.join(clone, ".gitignore"), "node_modules\n");
+  const headSha = commit("expected.txt", `${expected}\n`, "test");
+  git(clone, "push", "--quiet", "origin", "HEAD:release/3");
+  return { headSha };
+};
+
+const bwrapWorks = (() => {
+  try {
+    execFileSync("bwrap", ["--ro-bind", "/", "/", "--unshare-all", "true"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
 
 // 遅い実行先（Mac miniの統合検証）で既定の5秒に近づくため、制限時間を延ばす（#5783）
 describe("run-release-fix.sh", { timeout: 10_000 }, () => {
@@ -107,6 +146,71 @@ fi`,
     expect(prompt).toContain("設定の不足");
     expect(prompt).not.toContain("タグが重複");
   });
+
+  it("指示に、変えた内容を期待するテストも直すことを入れる（#6715）", () => {
+    const { prompt } = run({ claude: result({ status: "cannot", summary: "確認のみ" }) });
+    expect(prompt).toContain("変える前の内容を期待しているテスト");
+  });
+
+  // 1回目はコードだけ直してテストを残し、失敗を渡された2回目で`retry`を実行する
+  const staleTest = (retry) => `if grep -q '前回の修正で増えた失敗' "$PROMPT_COPY"; then
+  grep -q 'add.test.mjs > 足し算' "$PROMPT_COPY" && ${retry}
+else echo 'a + b' >add.js; fi
+${result({ status: "fixed", summary: "直した" })}`;
+  const runStale = (retry) =>
+    run({
+      // 代役は指示を標準入力から受けるので、読めるように写しておく
+      claude: `PROMPT_COPY="$(mktemp)"; cp "$(dirname "$0")/../prompt.txt" "$PROMPT_COPY"\n${staleTest(retry)}`,
+      prepare: withTest("a - b"),
+      stubs: { bwrap: fakeBwrap },
+    });
+
+  it("修正でテストが落ちたら、取り込む前にもう一度直させる（#6715）", () => {
+    const { origin, head, last } = runStale("echo 'a + b' >expected.txt");
+    expect(last.releaseFix).toMatchObject({ outcome: "pushed", costUsd: 2.5, summary: "直した" });
+    expect(git(origin, "show", "release-fix/3-1:expected.txt")).toBe("a + b");
+    expect(git(origin, "rev-parse", "release-fix/3-1^")).toBe(head);
+  }, 30_000);
+
+  it("直し直しても落ちるならpushしない（#6715）", () => {
+    const { origin, last } = runStale("echo x >note.txt");
+    expect(last).toMatchObject({ status: "failed", releaseFix: { outcome: "failed", costUsd: 2.5 } });
+    expect(last.releaseFix.summary).toContain("add.test.mjs > 足し算");
+    expect(() => git(origin, "rev-parse", "--verify", "release-fix/3-1")).toThrow();
+  }, 30_000);
+
+  it("修正前から落ちているテストは、直させる理由にしない（#6715）", () => {
+    const { last } = run({
+      claude: `echo 'a + b' >add.js\n${result({ status: "fixed", summary: "直した" })}`,
+      prepare: withTest("c"),
+      stubs: { bwrap: fakeBwrap },
+    });
+    expect(last.releaseFix).toMatchObject({ outcome: "pushed", costUsd: 1.25, summary: "直した" });
+  }, 30_000);
+
+  it.skipIf(!bwrapWorks)("テストを流す隔離環境には、環境変数もホームのファイルも渡らない（#6715）", () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), "release-fix-home-"));
+    tempDirs.push(home);
+    const work = path.join(home, "work");
+    const modules = mkdtempSync(path.join(os.tmpdir(), "release-fix-modules-"));
+    tempDirs.push(modules);
+    mkdirSync(work);
+    writeFileSync(path.join(home, "secret.env"), "DISPATCH_SECRET=x\n");
+    const out = execFileSync(
+      "bash",
+      [
+        "-c",
+        'source "$1"; release_fix_sandbox "$2" "$3" /usr/bin/bash -c \'echo "secret=${DISPATCH_SECRET:-none}"; ls "$HOME"/secret.env 2>/dev/null || echo "file=none"\'',
+        "_",
+        path.join(repoRoot, "scripts/lib/release-fix-verify.sh"),
+        work,
+        modules,
+      ],
+      { encoding: "utf8", env: { ...process.env, HOME: home, DISPATCH_SECRET: "leak" } },
+    );
+    expect(out).toContain("secret=none");
+    expect(out).toContain("file=none");
+  }, 60_000);
 
   it("変更が無ければpushしない", () => {
     const { origin, last } = run({ claude: result({ status: "fixed", summary: "何もしていない" }) });

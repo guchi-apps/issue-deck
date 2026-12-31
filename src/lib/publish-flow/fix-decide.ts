@@ -6,8 +6,13 @@
 import type { CheckResult } from "@/lib/publish-flow/decide";
 import { PUBLISH_CHECK_LABELS, type PublishQuestionKind, type PublishQuestionOption } from "@/lib/publish-flow/types";
 
-/** 利用者に聞かずに直す回数 */
-export const MAX_AUTO_FIX_ROUNDS = 2;
+/** 指摘が同じでも、利用者に聞かずに直す回数 */
+export const UNCONDITIONAL_FIX_ROUNDS = 2;
+/** 指摘が前と違う間、利用者に聞かずに直し続ける回数の上限（#6705） */
+export const MAX_AUTO_FIX_ROUNDS = 5;
+/** 修正の指示に必ず足す、同じ種類の問題の洗い出し（#6705） */
+export const SAME_KIND_INSTRUCTION =
+  "指摘の箇所だけを直して終えず、同じ種類の問題がほかに無いかをGrepやReadで洗い出し、見つかったものもまとめて直してください（これも直す内容に含みます）。";
 /** 1つの公開で修正に使ってよい合計（USD） */
 export const FIX_COST_LIMIT_USD = 30;
 /** 修正ジョブ1回の上限（USD）。残りが少なければ残りまで */
@@ -29,9 +34,22 @@ export function spentFixCost(fixes: readonly FixRecord[]): number {
 
 /** 自動の往復として数える回数。質問を返しただけの実行と、利用者の回答で起こした修正は数えない */
 export function autoFixRounds(fixes: readonly FixRecord[]): number {
-  return fixes.filter(
-    (f) => !f.userOrdered && (f.mode ?? "fix") === "fix" && ["applied", "no_change", "failed", "discarded"].includes(f.status),
-  ).length;
+  return fixes.filter((f) => !f.userOrdered && isFixAttempt(f)).length;
+}
+
+/** 指摘を直そうとして終わった修正（利用者の回答で起こしたものも含む） */
+export function isFixAttempt(fix: { status: string; mode?: string }): boolean {
+  return (fix.mode ?? "fix") === "fix" && ["applied", "no_change", "failed", "discarded"].includes(fix.status);
+}
+
+/**
+ * 今回の指摘に、前の修正が対象にしたものが残っているか。**分からないときは残っているとみなす**
+ * （識別子が無い指摘や、識別子を残す前の修正があるとき）
+ */
+export function hasRepeatedProblem(failed: readonly CheckResult[], previousTargets: readonly (readonly string[])[]): boolean {
+  if (previousTargets.length === 0 || previousTargets.some((keys) => keys.length === 0)) return true;
+  const previous = new Set(previousTargets.flat());
+  return failed.some((r) => !r.keys?.length || r.keys.some((key) => previous.has(key)));
 }
 
 /** 「指摘を直して再レビュー」で利用者が起こす修正の指示の書き出し。回数の集計にも使う */
@@ -54,7 +72,10 @@ export type AfterChecks =
    */
   | { kind: "ask_review_failed"; reason: string; fixable: boolean; unverifiedOnly: boolean; fixExhausted: boolean }
   | { kind: "fix"; problems: string }
-  | { kind: "ask_exhausted"; reason: string; overCost: boolean; canDefer: boolean };
+  | { kind: "ask_exhausted"; reason: string; cause: ExhaustedCause; canDefer: boolean };
+
+/** 自動修正をやめて聞く理由。費用の上限／同じ指摘が残った／回数の上限 */
+export type ExhaustedCause = "cost" | "repeated" | "rounds";
 
 const CHECK_OUTPUT_START = "--- 実行ログの抜粋 ---";
 const CHECK_OUTPUT_END = "--- 実行ログの抜粋ここまで ---";
@@ -102,6 +123,8 @@ export function decideAfterChecks(input: {
   reviewFixRounds?: number;
   autoRounds: number;
   spentUsd: number;
+  /** 前の修正ごとの、対象にした指摘の識別子 */
+  previousTargets?: readonly (readonly string[])[];
 }): AfterChecks {
   if (input.results.some((r) => r.state === "waiting")) return { kind: "wait" };
   const failed = input.results.filter((r) => r.state === "failed");
@@ -131,10 +154,12 @@ export function decideAfterChecks(input: {
   const problems = describeProblems(fixable);
   // CI・統合ビルドが失敗したままでは公開しないので、「後で直して公開」はレビュー指摘だけのときに出す
   const canDefer = fixable.every((r) => r.kind === "ai_review");
-  if (nextFixBudget(input.spentUsd) === null) {
-    return { kind: "ask_exhausted", reason: problems, overCost: true, canDefer };
+  const ask = (cause: ExhaustedCause): AfterChecks => ({ kind: "ask_exhausted", reason: problems, cause, canDefer });
+  if (nextFixBudget(input.spentUsd) === null) return ask("cost");
+  if (input.autoRounds >= UNCONDITIONAL_FIX_ROUNDS) {
+    if (hasRepeatedProblem(fixable, input.previousTargets ?? [])) return ask("repeated");
+    if (input.autoRounds >= MAX_AUTO_FIX_ROUNDS) return ask("rounds");
   }
-  if (input.autoRounds >= MAX_AUTO_FIX_ROUNDS) return { kind: "ask_exhausted", reason: problems, overCost: false, canDefer };
   return { kind: "fix", problems };
 }
 
@@ -155,25 +180,35 @@ const DROP: PublishQuestionOption = {
 
 const CANCEL: PublishQuestionOption = { key: "cancel", label: "中止", description: "公開をやめます。本番へは反映しません" };
 
-export function exhaustedQuestion(input: { problems: string; overCost: boolean; canDefer: boolean }): QuestionDraft {
+export function exhaustedQuestion(input: {
+  problems: string;
+  cause: ExhaustedCause;
+  canDefer: boolean;
+  /** 自動で直した回数 */
+  rounds?: number;
+}): QuestionDraft {
+  const overCost = input.cause === "cost";
+  const rounds = input.rounds ?? UNCONDITIONAL_FIX_ROUNDS;
   const options: PublishQuestionOption[] = [];
-  if (!input.overCost) {
+  if (!overCost) {
     options.push({ key: "retry", label: "方針を指定して再挑戦", description: "下の欄の指示に沿ってもう一度直します" });
   }
   if (input.canDefer) {
     options.push({ key: "defer", label: "後で直して公開", description: "残る指摘をIssueにして、公開を続けます" });
   }
   options.push(DROP, CANCEL);
-  const recommendation = input.canDefer && input.overCost ? "defer" : input.overCost ? "cancel" : "retry";
+  const recommendation = input.canDefer && overCost ? "defer" : overCost ? "cancel" : "retry";
   return {
     kind: "exhausted",
-    question: input.overCost
+    question: overCost
       ? `修正の費用が上限（$${FIX_COST_LIMIT_USD}）に達しました。どうしますか？`
-      : `${MAX_AUTO_FIX_ROUNDS}回直しても解消しません。どうしますか？`,
+      : input.cause === "repeated"
+        ? `${rounds}回直しても同じ指摘が残っています。どうしますか？`
+        : `自動修正の上限（${MAX_AUTO_FIX_ROUNDS}回）に達しました。どうしますか？`,
     detail: input.problems,
     options,
     recommendation,
-    reason: input.overCost
+    reason: overCost
       ? input.canDefer
         ? "残っているのは全体レビューの指摘だけで、CIと統合ビルドは通っています"
         : "CIか統合ビルドが失敗しているため、このままでは公開できません"
@@ -319,7 +354,7 @@ export function decideAnswerEffect(
   const instruct = (head: string): AnswerEffect => ({
     kind: "fix",
     discardFix: question.kind === "risky",
-    instruction: [head, question.detail ?? "", text ? `利用者の指示: ${text}` : ""].filter(Boolean).join("\n"),
+    instruction: [head, question.detail ?? "", text ? `利用者の指示: ${text}` : "", SAME_KIND_INSTRUCTION].filter(Boolean).join("\n"),
   });
 
   // デプロイ失敗（#5715）。mainへマージ済みなので中止は無く、自由記述は直し方の指示として出し直しに添える

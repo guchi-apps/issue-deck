@@ -12,6 +12,7 @@
 #
 # **エージェントにはBashもMCPも渡さない。** 指示にはレビューの指摘など、リポジトリの内容に由来する文が
 # 含まれるため、読み書き以外はできない形にする。コミットとpushはこのスクリプトが行う。
+# テストと型チェックも、このスクリプトが隔離環境で実行して結果を渡す（#6715）。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,6 +22,8 @@ source "$SCRIPT_DIR/lib/local-repo-resolve.sh"
 source "$SCRIPT_DIR/lib/clone-lock.sh"
 # shellcheck source=scripts/lib/review-usage.sh
 source "$SCRIPT_DIR/lib/review-usage.sh"
+# shellcheck source=scripts/lib/release-fix-verify.sh
+source "$SCRIPT_DIR/lib/release-fix-verify.sh"
 
 WORK_ROOT="${ISSUE_DECK_RELEASE_FIX_ROOT:-${TMPDIR:-/tmp}/issue-deck-release-fix}"
 TIMEOUT_SECONDS="${ISSUE_DECK_RELEASE_FIX_TIMEOUT_SECONDS:-2400}"
@@ -163,6 +166,109 @@ apply_commits() {
   done
 }
 
+# has_conflict_marker <競合していたファイルの一覧>
+has_conflict_marker() {
+  local file
+  while IFS= read -r file; do
+    if [[ -n "$file" && -f "$WORKTREE/$file" ]] && grep -qE '^(<{7}|>{7})( |$)' "$WORKTREE/$file"; then
+      return 0
+    fi
+  done <<<"$1"
+  return 1
+}
+
+# credit_restore_worktree: APIクレジットが尽きてやり直す前に、作業ツリーを開始時へ戻す
+credit_restore_worktree() {
+  git -C "$WORKTREE" merge --abort >/dev/null 2>&1 || true
+  git -C "$WORKTREE" reset --quiet --hard "$CREDIT_HEAD" && git -C "$WORKTREE" clean --quiet -fd || return 1
+  [[ -n "$CREDIT_MERGE" ]] || return 0
+  git -C "$WORKTREE" -c core.hooksPath=/dev/null -c user.name="Claude Code" -c user.email="claude-code@example.com" \
+    merge --no-ff --no-commit "$CREDIT_MERGE" >/dev/null 2>&1 || true
+  git -C "$WORKTREE" rev-parse --quiet --verify MERGE_HEAD >/dev/null
+}
+
+# run_claude <モデル> <予算USD> <プロンプトのファイル>
+# 呼び出し元の`rc`・`result`・`status`を書き換え、費用は`cost`へ足す。出力は`out`・`log`
+#
+# 月次APIクレジットを先に使う（#5932）。途中で残高が尽きたら、作業ツリーを開始時へ戻してから
+# サブスク枠でやり直す（戻せなければ再実行せず失敗にする）
+run_claude() {
+  local spent_file="$WORK_DIR/credit-spent" run_cost
+  rm -f "$spent_file"
+  export -f credit_restore_worktree
+  export WORKTREE CREDIT_HEAD CREDIT_MERGE
+  rc=0
+  (cd "$WORKTREE" && CLAUDE_CREDIT_BEFORE_RETRY=credit_restore_worktree CLAUDE_CREDIT_SPENT_FILE="$spent_file" \
+    timeout -k 60 "$TIMEOUT_SECONDS" "$SCRIPT_DIR/claude-credit-run.sh" -p --model "$1" --output-format json \
+    --json-schema "$RESULT_SCHEMA" --max-budget-usd "$2" --permission-mode acceptEdits \
+    --strict-mcp-config --tools "Read,Grep,Glob,Edit,Write" <"$3" >"$out" 2>"$log") || rc=$?
+
+  run_cost="$(jq -r '.total_cost_usd // empty' "$out" 2>/dev/null || true)"
+  # サブスク枠で最初からやり直した場合、出力は2回目だけなので1回目の費用を足す
+  # （`--resume`で続けた場合は累計が返るため、ラッパーはファイルを書かない）。費用が
+  # 読めないときは空のままにする（サーバーは予算の全額を使ったものとして数える）
+  if [[ -n "$run_cost" ]]; then
+    cost="$(awk -v a="$run_cost" -v b="$(cat "$spent_file" 2>/dev/null || true)" -v c="$cost" 'BEGIN { printf "%.6g", a + b + c }')"
+  else
+    cost=""
+  fi
+  result="$(jq -c '.structured_output // empty' "$out" 2>/dev/null || true)"
+  status="$(jq -r '.status // empty' <<<"${result:-null}" 2>/dev/null || true)"
+}
+
+# verify_and_push <モデル> <予算USD> <競合していたファイルの一覧>
+#
+# コミットした修正でテストと型チェックを流し、増えた失敗があれば1回だけ直させる（#6715）。
+# 直らなければpushしない。`main`の`head_sha`・`prompt`・`result`・`cost`などを使う
+verify_and_push() {
+  local model="$1" budget="$2" conflicted="$3" verified=0 summary remaining first_result="$result"
+  report running "修正をテストと型チェックで確かめています"
+  release_fix_verify "$WORKTREE" "$head_sha" "$LOCAL_PATH" "$WORK_DIR" || verified=$?
+
+  if ((verified == 1)); then
+    report running "増えたテスト・型チェックの失敗を直しています"
+    remaining="$(awk -v b="$budget" -v c="${cost:-$budget}" 'BEGIN { if (b - c > 0) printf "%.4f", b - c }')"
+    if [[ -n "$remaining" ]]; then
+      {
+        cat "$prompt"
+        printf '\n## 前回の修正で増えた失敗\n\n前回の修正は作業ディレクトリへコミット済みです。その結果、次のテスト・型チェックが新しく失敗しました。\n'
+        printf '修正の意図が正しければ期待している側（テスト）を直し、意図していない壊れ方ならコードを直してください。\n'
+        printf '直したら status=fixed とし、summary には前回のぶんも含めて書いてください。\n\n````\n'
+        head -n 50 "$WORK_DIR/verify/new.txt"
+        printf '\n'
+        head -c 8000 "$WORK_DIR/verify/head.txt.log"
+        printf '\n````\n'
+      } >"$WORK_DIR/prompt-retry.md"
+      CREDIT_HEAD="$(git -C "$WORKTREE" rev-parse HEAD)" CREDIT_MERGE=""
+      run_claude "$model" "$remaining" "$WORK_DIR/prompt-retry.md"
+      if [[ "$status" == "question" ]]; then
+        finish succeeded "利用者への質問があります" "$(result_payload asked "$cost" "$result")"
+        return 0
+      fi
+      if ((rc == 0)) && [[ "$status" == "fixed" && -n "$(git -C "$WORKTREE" status --porcelain)" ]] &&
+        ! has_conflict_marker "$conflicted"; then
+        g add -A
+        g commit --quiet --amend --no-edit
+        verified=0
+        release_fix_verify "$WORKTREE" "$head_sha" "$LOCAL_PATH" "$WORK_DIR" || verified=$?
+      else
+        result="$first_result"
+      fi
+    fi
+  fi
+
+  if ((verified == 1)); then
+    summary="テスト・型チェックの失敗が残ったため取り込みませんでした: $(head -n 3 "$WORK_DIR/verify/new.txt" | tr '\n' ' ')"
+    finish failed "${summary:0:500}" "$(result_payload failed "$cost" "$(jq -c --arg s "${summary:0:1000}" '.summary = $s' <<<"$result")")"
+    return 0
+  fi
+  if ((verified == 2)); then
+    echo "warning: このホストではテストと型チェックを実行できませんでした" >&2
+    result="$(jq -c '.summary += "（テストと型チェックは実行できていません）"' <<<"$result")"
+  fi
+  push_result "$result" "$cost"
+}
+
 main() {
   [[ "${1:-}" == "--run" && $# -eq 5 ]] || {
     echo "usage: $0 --run <owner> <repo> <jobId> <claudeModel>" >&2
@@ -260,6 +366,8 @@ main() {
 - 仕様の選び方が複数あってどれも正しく、利用者でないと決められないときだけ、何も変えずに status=question で
   質問と選択肢（2〜4個）を返し、おすすめの添字と理由を添える
 - 直せないときは何も変えずに status=cannot で理由を返す
+- 文字列・関数・設定値・挙動を変えたら、変える前の内容を期待しているテストを検索し（テストは対象の
+  ファイル名や文面の一部でGrepする）、同じ修正で直す。テストと型チェックはこの場では実行できない
 - 外部サービスの設定やSecretsの登録など、公開の前に人にしかできない作業が要るときは status=manual とし、
   manualSteps に作業ごとの題と本文（目的・手順・完了の確認方法）を書く
 - 「起票済みの手作業」に同じ目的の作業があれば、新しく書かずにその番号を manualSteps の issue に入れる。
@@ -282,37 +390,10 @@ EOF
     [[ -z "$ci" ]] || printf '\n## 失敗したCIのログ（末尾）\n\n````\n%s\n````\n' "$ci"
   } >"$prompt"
 
-  # 月次APIクレジットを先に使う（#5932）。途中で残高が尽きたら、作業ツリーを開始時へ戻してから
-  # サブスク枠でやり直す（戻せなければ再実行せず失敗にする）
-  credit_restore_worktree() {
-    git -C "$WORKTREE" merge --abort >/dev/null 2>&1 || true
-    git -C "$WORKTREE" reset --quiet --hard "$CREDIT_HEAD" && git -C "$WORKTREE" clean --quiet -fd || return 1
-    [[ -n "$CREDIT_MERGE" ]] || return 0
-    git -C "$WORKTREE" -c core.hooksPath=/dev/null -c user.name="Claude Code" -c user.email="claude-code@example.com" \
-      merge --no-ff --no-commit "$CREDIT_MERGE" >/dev/null 2>&1 || true
-    git -C "$WORKTREE" rev-parse --quiet --verify MERGE_HEAD >/dev/null
-  }
+  local rc result status cost=""
   CREDIT_HEAD="$head_sha" CREDIT_MERGE=""
   [[ "$mode" != "merge" && "$mode" != "sync" ]] || CREDIT_MERGE="$commits"
-  export -f credit_restore_worktree
-  export WORKTREE CREDIT_HEAD CREDIT_MERGE
-
-  local rc=0 spent_file="$WORK_DIR/credit-spent"
-  (cd "$WORKTREE" && CLAUDE_CREDIT_BEFORE_RETRY=credit_restore_worktree CLAUDE_CREDIT_SPENT_FILE="$spent_file" \
-    timeout -k 60 "$TIMEOUT_SECONDS" "$SCRIPT_DIR/claude-credit-run.sh" -p --model "$model" --output-format json \
-    --json-schema "$RESULT_SCHEMA" --max-budget-usd "$budget" --permission-mode acceptEdits \
-    --strict-mcp-config --tools "Read,Grep,Glob,Edit,Write" <"$prompt" >"$out" 2>"$log") || rc=$?
-
-  local cost result status
-  cost="$(jq -r '.total_cost_usd // empty' "$out" 2>/dev/null || true)"
-  # サブスク枠で最初からやり直した場合、出力は2回目だけなので1回目の費用を足す
-  # （`--resume`で続けた場合は累計が返るため、ラッパーはファイルを書かない）。2回目の費用が
-  # 読めないときは空のままにする（サーバーは予算の全額を使ったものとして数える）
-  if [[ -n "$cost" && -s "$spent_file" ]]; then
-    cost="$(awk -v a="$cost" -v b="$(cat "$spent_file")" 'BEGIN { printf "%.6g", a + b }')"
-  fi
-  result="$(jq -c '.structured_output // empty' "$out" 2>/dev/null || true)"
-  status="$(jq -r '.status // empty' <<<"${result:-null}" 2>/dev/null || true)"
+  run_claude "$model" "$budget" "$prompt"
   if ((rc != 0)) || [[ -z "$status" ]]; then
     tail -n 20 "$log" >&2 || true
     finish failed "修正を完了できませんでした（終了コード ${rc}・$(jq -r '.subtype // "結果なし"' "$out" 2>/dev/null || printf '結果なし')）" \
@@ -328,13 +409,8 @@ EOF
     finish succeeded "公開前に人の作業が要ります" "$(result_payload manual "$cost" "$result")"
     return 0
   fi
-  if [[ "$mode" != "fix" ]]; then
-    local file
-    while IFS= read -r file; do
-      if [[ -f "$WORKTREE/$file" ]] && grep -qE '^(<{7}|>{7})( |$)' "$WORKTREE/$file"; then
-        status="cannot"
-      fi
-    done <<<"$conflicted"
+  if [[ "$mode" != "fix" ]] && has_conflict_marker "$conflicted"; then
+    status="cannot"
   fi
   # 競合の解消は、内容が片側と同じでもマージコミットが要る
   if [[ "$status" != "fixed" ]] || { [[ "$mode" == "fix" ]] && [[ -z "$(git -C "$WORKTREE" status --porcelain)" ]]; }; then
@@ -344,7 +420,7 @@ EOF
 
   g add -A
   g commit --quiet -m "公開の点検で見つかった問題を自動修正する（${branch}）" -m "$(jq -r '.summary' <<<"$result")"
-  push_result "$result" "$cost"
+  verify_and_push "$model" "$budget" "$conflicted"
 }
 
 main "$@"

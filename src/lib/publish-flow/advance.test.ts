@@ -26,6 +26,8 @@ const world = vi.hoisted(() => ({
   deployText: "deploy",
   /** deploy.ymlが稼働版を照合するか（#6416） */
   versionChecked: true,
+  /** 点検結果の記録（`publicationCheck`） */
+  checks: [] as Record<string, unknown>[],
   /** 版のReleaseがマージSHAを指して公開されているか（deploy.ymlの無いアプリ） */
   releasePublished: false,
   /** 配備先が書いたcommit status（#6501） */
@@ -105,8 +107,18 @@ vi.mock("@/lib/db", () => {
     publicationEvent: { create: async ({ data }: { data: { message: string } }) => world.events.push(data.message) },
     publicationCheck: {
       findFirst: async () => null,
-      findMany: async () => [],
-      upsert: async () => undefined,
+      findMany: async ({ where }: { where: { headSha?: string | { in: string[] }; state?: string } }) => {
+        const head = where.headSha;
+        return world.checks.filter(
+          (c) =>
+            (where.state === undefined || c.state === where.state) &&
+            (head === undefined || (typeof head === "string" ? c.headSha === head : head.in.includes(c.headSha as string))),
+        );
+      },
+      upsert: async ({ create }: { create: Record<string, unknown> }) => {
+        const same = (c: Record<string, unknown>) => ["headSha", "baseSha", "kind"].every((k) => c[k] === create[k]);
+        world.checks = [...world.checks.filter((c) => !same(c)), create];
+      },
     },
     dispatchJob: {
       findMany: async () => [],
@@ -238,6 +250,7 @@ beforeEach(() => {
     releasePublished: false,
     commitStatus: null,
     created: [],
+    checks: [],
     fixes: [],
     questions: [],
     branches: {},
@@ -441,6 +454,31 @@ describe("advanceの自動修正と質問", () => {
     expect(mocks.createIssue).toHaveBeenCalledTimes(1);
     await advancePublication("p1");
     expect(world.publication).toMatchObject({ step: "version", waivedReview: true });
+  });
+
+  it("2回直した後も指摘が変わる間は直し続け、同じ指摘が残ったら聞く（#6705）", async () => {
+    const review = (headSha: string, title: string) =>
+      verificationFor(headSha).map((r) =>
+        r.kind === "ai_review" ? { ...r, state: "needs_check", findings: { findings: [{ title, file: "src/a.ts" }] } } : r,
+      );
+    const titles = ["経路A", "経路B", "経路C"];
+    let head = "frozen";
+    for (const [index, title] of titles.entries()) {
+      world.records = review(head, title);
+      await advancePublication("p1");
+      expect(mocks.requestFix).toHaveBeenCalledTimes(index + 1);
+      head = SHA(String(index + 1));
+      await reportFix(head, "src/a.ts");
+      await advancePublication("p1");
+    }
+    expect(world.questions).toHaveLength(0);
+    expect(world.fixes[2].instruction).toContain("これまで2回直しました");
+    expect(world.fixes[0].instruction).toContain("同じ種類の問題");
+
+    world.records = review(head, "経路A");
+    await advancePublication("p1");
+    expect(mocks.requestFix).toHaveBeenCalledTimes(3);
+    expect(world.questions.at(-1)).toMatchObject({ kind: "exhausted", question: expect.stringContaining("同じ指摘") });
   });
 
   it("期限切れで終わったジョブへ遅れて届いた報告は保存せず、結果が届かなかった失敗として扱う（#5753）", async () => {
