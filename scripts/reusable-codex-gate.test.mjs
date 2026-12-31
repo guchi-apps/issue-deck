@@ -85,6 +85,7 @@ if [ "$1" = "api" ] && [ "$2" = "--paginate" ]; then
 fi
 case "$1 $2" in
   "api repos/guchi-apps/issue-deck/pulls/3990") printf '%s' "\${STUB_CURRENT_HEAD:-}"; exit 0 ;;
+  "api repos/guchi-apps/issue-deck/actions/runs/"*) printf '%s' "\${STUB_RUN_STARTED_AT:-2026-01-01T00:00:00Z}"; exit 0 ;;
   "pr view") printf '%s' "\${STUB_PR_COMMENTS:-}"; exit 0 ;;
   "issue view")
     case "$all" in
@@ -140,6 +141,7 @@ function baseEnv(extra) {
       GH_TOKEN: "dummy",
       GH_REPO: "guchi-apps/issue-deck",
       PR_NUMBER: "3990",
+      RUN_ID: "123456",
       HEAD_SHA: HEAD,
       STUB_LOG: path.join(workDir, "gh.log"),
       STUB_CURL_BODIES: path.join(workDir, "curl-bodies"),
@@ -173,7 +175,7 @@ function status(extra = {}) {
 function prComments(...items) {
   return {
     STUB_COMMENTS_JSON: JSON.stringify(
-      items.map((item) => ({ user: { type: "User", login: "owner" }, ...(typeof item === "string" ? { body: item } : item) })),
+      items.map((item) => ({ user: { type: "User", login: "owner" }, created_at: "2026-06-01T00:00:00Z", ...(typeof item === "string" ? { body: item } : item) })),
     ),
   };
 }
@@ -552,6 +554,11 @@ describe("追加確認が必要なモデルのPRの自動マージ（#6782）", 
 
   it("Claudeの「問題なし」があれば止めない", () => {
     expect(hold("lgtm").blocked).toBeUndefined();
+  });
+
+  it("今回の実行より前に投稿されたBotの「問題なし」は数えない", () => {
+    const out = hold("lgtm", { STUB_RUN_STARTED_AT: "2026-07-01T00:00:00Z" });
+    expect(out.blocked).toBe("true");
   });
 
   it("「問題なし」以外・判定なし・レビュー未実行は止め、自動修正へも渡さない", () => {
