@@ -67,16 +67,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/**
- * GitHubから取り直す呼び出しだけを`fetchMock`へ数えさせる。保存した状態の読み出し（`cached=1`。
- * #6669）は、既定では「保存なし」を返して数えない
- */
-function stubFetch(fetchMock: () => Promise<unknown>, saved: IssuePullRequest[] | null = null) {
-  vi.stubGlobal("fetch", (url: string) =>
-    url.includes("cached=1")
-      ? Promise.resolve({ ok: true, json: async () => ({ pullRequests: saved }) })
-      : fetchMock(),
-  );
+function stubFetch(fetchMock: () => Promise<unknown>) {
+  vi.stubGlobal("fetch", fetchMock);
 }
 
 /** 呼ばれた順に応答を返す。最後の応答は以降ずっと返し続ける */
@@ -257,44 +249,42 @@ describe("useIssuePullRequests", () => {
   });
 });
 
-describe("useIssuePullRequests の保存した状態（#6669）", () => {
-  it("番号の解決中は保存した状態を出し、確認中にする", async () => {
-    stubFetch(async () => ({ ok: true, json: async () => ({ pullRequests: [] }) }), [
-      pullRequest(2360),
-    ]);
+describe("useIssuePullRequests の確認中・取得失敗（#6701）", () => {
+  it("番号の解決中は確認中にし、状態は出さない", () => {
+    sequencedFetch([[pullRequest(2360)]]);
     const { result } = renderHook(() =>
       useIssuePullRequests("guchi-apps/issue-deck", 2352, [], false, true),
     );
 
+    expect(result.current.isLoadingDetails).toBe(true);
+    expect(result.current.pullRequests).toEqual([]);
+  });
+
+  it("別のIssueから戻ったとき、前に取得した状態は出さずに取り直す", async () => {
+    sequencedFetch([[pullRequest(2360)]]);
+    const { result, rerender } = renderHook(
+      ({ issueNumber, links }: { issueNumber: number; links: PullRequestLink[] }) =>
+        useIssuePullRequests("guchi-apps/issue-deck", issueNumber, links, false),
+      { initialProps: { issueNumber: 2352, links: [link(2360)] } },
+    );
     await waitFor(() => expect(result.current.pullRequests).toHaveLength(1));
-    expect(result.current.links.map((l) => l.number)).toEqual([2360]);
+
+    rerender({ issueNumber: 2340, links: [] });
+    stubFetch(() => new Promise(() => {}));
+    rerender({ issueNumber: 2352, links: [link(2360)] });
+
+    expect(result.current.pullRequests).toEqual([]);
     expect(result.current.isLoadingDetails).toBe(true);
   });
 
-  it("取り直した状態で置き換える", async () => {
-    const { release } = (() => {
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      stubFetch(
-        async () => {
-          await gate;
-          return {
-            ok: true,
-            json: async () => ({ pullRequests: [{ ...pullRequest(2360), title: "新しいタイトル" }] }),
-          };
-        },
-        [pullRequest(2360)],
-      );
-      return { release };
-    })();
+  it("取得に失敗したらloadFailedになる", async () => {
+    stubFetch(async () => ({ ok: false, json: async () => ({}) }));
     const { result } = renderHook(() =>
       useIssuePullRequests("guchi-apps/issue-deck", 2352, [link(2360)], false),
     );
 
-    await waitFor(() => expect(result.current.pullRequests[0]?.title).toBe("対応PRのタイトル"));
-    await act(async () => release());
-    await waitFor(() => expect(result.current.pullRequests[0]?.title).toBe("新しいタイトル"));
+    await waitFor(() => expect(result.current.loadFailed).toBe(true));
+    expect(result.current.isLoadingDetails).toBe(false);
+    expect(result.current.pullRequests).toEqual([]);
   });
 });

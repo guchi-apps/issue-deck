@@ -48,6 +48,14 @@ type ProgressProps = {
   projectStatus?: string | null;
 };
 
+/** 対応PR・CIの状態が、まだ分からない理由 */
+export type PullRequestFetchState = "checking" | "failed";
+
+const PULL_REQUEST_FETCH_STATE_TEXT: Record<PullRequestFetchState, string> = {
+  checking: "PR・CIの状況を確認中",
+  failed: "PR・CIの状況を取得できませんでした",
+};
+
 type WorkflowStatusStepsProps = ProgressProps & {
   /** 計画レビューを作成中か。作成中は人が押す操作が無いので確認待ちの橙にしない（#4160） */
   planReviewCreating?: boolean;
@@ -77,6 +85,8 @@ type WorkflowStatusStepsProps = ProgressProps & {
    * 対応PRなので、PRがまだ無い段・マージが済んだ段では意味を持たない。
    */
   pullRequestProgress?: IssuePullRequestProgress | null;
+  /** 内訳の材料になる対応PRを取得中・取得失敗のとき（#6701） */
+  pullRequestFetchState?: PullRequestFetchState | null;
   /** 本番へ反映済みで残作業がある理由（#6257。`resolveReleaseLeftover`） */
   releaseLeftover?: ReleaseLeftover | null;
 };
@@ -587,6 +597,7 @@ export function WorkflowStatusSteps({
   showExecutionTarget = true,
   planningSkipped = false,
   pullRequestProgress = null,
+  pullRequestFetchState = null,
   planReviewCreating = false,
   releaseLeftover = null,
 }: WorkflowStatusStepsProps) {
@@ -607,9 +618,11 @@ export function WorkflowStatusSteps({
     ? { text: `公開済み・残作業あり（${RELEASE_LEFTOVER_REASON[releaseLeftover]}）`, tone: "idle" as const }
     : progressStatus === "planning" && approvalPending && reason === "plan"
       ? null
-      : resolvePhaseDetail(progressStatus, {
-          pullRequestProgress: prProgressSource(progressStatus, pullRequestProgress),
-        });
+      : pullRequestFetchState && !pullRequestProgress && isPullRequestWaitingStatus(progressStatus)
+        ? { text: PULL_REQUEST_FETCH_STATE_TEXT[pullRequestFetchState], tone: "idle" as const }
+        : resolvePhaseDetail(progressStatus, {
+            pullRequestProgress: prProgressSource(progressStatus, pullRequestProgress),
+          });
   const detailClass =
     detail?.tone === "attention"
       ? "text-destructive"

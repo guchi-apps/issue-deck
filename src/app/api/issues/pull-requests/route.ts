@@ -24,7 +24,6 @@ import {
   UNKNOWN_PULL_REQUEST_CI_STATE,
   type PullRequestCiState,
 } from "@/lib/github/release-api";
-import { readCachedPullRequests, saveCachedPullRequests } from "@/lib/issue-detail-cache";
 import { extractLinkedIssueNumber } from "@/lib/pull-request-list";
 import type { IssuePullRequest, IssuePullRequestListResponse } from "@/types/pull-request";
 
@@ -129,26 +128,13 @@ async function handleGET(request: NextRequest) {
   const owner = searchParams.get("owner");
   const repo = searchParams.get("repo");
   const numbers = parseNumbers(searchParams.get("numbers"));
-  // 対応PRを持つIssueの番号（#6669）。渡されたときだけ、最後に見た状態を保存・返却する
-  const issueNumber = parseNumbers(searchParams.get("issue"))?.[0] ?? null;
-  const cachedOnly = searchParams.get("cached") === "1";
-
-  if (!owner || !repo || (cachedOnly ? issueNumber === null : !numbers)) {
+  if (!owner || !repo || !numbers) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
   const repository = await findRepository(userId, owner, repo);
   if (!repository) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
-  }
-
-  // 保存した状態だけを返す（#6669）。GitHubへは問い合わせない
-  if (cachedOnly && issueNumber !== null) {
-    const cached = await readCachedPullRequests(repository.id, issueNumber);
-    return NextResponse.json({ pullRequests: cached });
-  }
-  if (!numbers) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
   try {
@@ -197,9 +183,6 @@ async function handleGET(request: NextRequest) {
         ),
       ),
     };
-    if (issueNumber !== null) {
-      await saveCachedPullRequests(repository.id, issueNumber, response.pullRequests);
-    }
     return NextResponse.json(response);
   } catch (error) {
     console.error(`[GET /api/issues/pull-requests] ${owner}/${repo} ${numbers.join(",")}:`, error);

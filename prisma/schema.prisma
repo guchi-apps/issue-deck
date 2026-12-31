@@ -496,8 +496,6 @@ model IssueDetailCache {
   issueNumber  Int
   // GitHubのコメント（`GithubApiComment`の表示に使う項目だけ）の配列。nullは未保存
   comments     Json?
-  // 対応PRの最後に見た状態（`IssuePullRequest`の配列）。nullは未保存
-  pullRequests Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -430,4 +430,20 @@ describe("IssuePullRequestList", () => {
     expect(row.textContent).toContain("PRの最新 1a2b3c4 は未検証 ・前回 ffffeee は成功");
     expect(row.textContent).toContain("前回: ビルド成功");
   });
+
+  it("取得中は「確認中」にし、状態を出さず操作の導線も押せない（#6701）", () => {
+    render(
+      <IssuePullRequestList links={[link(616)]} pullRequests={[]} mergeApprovalPending checking />,
+    );
+    expect(screen.getByRole("status").textContent).toContain("確認中");
+    expect(screen.getByRole("button", { name: "確認中…" })).toHaveProperty("disabled", true);
+    expect(screen.queryByText("PR詳細でマージ・修正依頼")).toBeNull();
+  });
+
+  it("取得に失敗したら、取得できなかったことを出す（#6701）", () => {
+    render(
+      <IssuePullRequestList links={[link(616)]} pullRequests={[]} mergeApprovalPending loadFailed />,
+    );
+    expect(screen.getByRole("status").textContent).toBe("PR・CIの状態を取得できませんでした。");
+  });
 });

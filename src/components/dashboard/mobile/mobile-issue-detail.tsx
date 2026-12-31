@@ -557,15 +557,15 @@ export function MobileIssueDetail({
   // 進捗ステッパーの計画フェーズをスキップ表示にするか（#2069）。コメントを持っている
   // この層でだけ判定できる
   const planningSkipped = isPlanningPhaseSkipped(issue, comments, isLoading);
-  const { links: resolvedPullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(issue.repositoryFullName, issue.number, comments);
+  const { links: pullRequestLinks, isLoading: isPullRequestLinksLoading } = usePullRequestLinks(issue.repositoryFullName, issue.number, comments);
   const {
     pullRequests,
-    links: pullRequestLinks,
     isLoadingDetails: isPullRequestsChecking,
+    loadFailed: isPullRequestsFailed,
   } = useIssuePullRequests(
     issue.repositoryFullName,
     issue.number,
-    resolvedPullRequestLinks,
+    pullRequestLinks,
     // PCの詳細と同じ条件（#2816）。PRを待っている段のあいだは取り直しを続け、CIと
     // Claudeのレビューの進み具合が開いた時点で固まらないようにする
     isMergeApprovalPending(issue, comments) || isPullRequestWaitingStatus(resolveProgressStatus(issue)),
@@ -612,6 +612,12 @@ export function MobileIssueDetail({
   const pullRequestProgress = isPullRequestWaitingStatus(resolveProgressStatus(issue))
     ? resolveIssuePullRequestProgress(pullRequests.map(toIssuePullRequestProgressSource))
     : null;
+  // 対応PRがまだ分からない間は、内訳の代わりに確認中・取得失敗を出す（#6701）
+  const pullRequestFetchState = isPullRequestsChecking
+    ? "checking"
+    : isPullRequestsFailed
+      ? "failed"
+      : null;
   // 止まっているPR（CI失敗など）。停止パネルの見出しを原因入りにする（#3144）
   const pullRequestStop = isPullRequestWaitingStatus(resolveProgressStatus(issue))
     ? resolvePullRequestStop(pullRequests.map(toIssuePullRequestProgressSource))
@@ -1031,6 +1037,13 @@ export function MobileIssueDetail({
                 onSubmit={handleReject}
               />
             )}
+          {mergeApprovalPending && pullRequestFetchState && openPullRequests.length === 0 && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {pullRequestFetchState === "checking"
+                ? "PR・CIの状態を確認中です…"
+                : "PR・CIの状態を取得できませんでした。Issue詳細を開き直してください。"}
+            </p>
+          )}
           {mergeApprovalPending &&
             openPullRequests.map((link) => (
               <CheckFlowPullRequest
@@ -1290,6 +1303,7 @@ export function MobileIssueDetail({
               checkUserGuidance={checkUserGuidance}
               planningSkipped={planningSkipped}
               pullRequestProgress={pullRequestProgress}
+              pullRequestFetchState={pullRequestFetchState}
               planReviewCreating={planReviewCreating}
             />
 
@@ -1642,6 +1656,7 @@ export function MobileIssueDetail({
                 links={pullRequestLinks}
                 pullRequests={pullRequests}
                 checking={isPullRequestsChecking}
+                loadFailed={isPullRequestsFailed}
               />
             ) : null
           }

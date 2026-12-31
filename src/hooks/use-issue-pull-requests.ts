@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { fetchWithTimeout } from "@/lib/fetch-with-timeout";
+import { fetchWithTimeout, isAbortError } from "@/lib/fetch-with-timeout";
 import type { PullRequestLink } from "@/lib/github/pull-request-link";
 import {
   ISSUE_PULL_REQUEST_POLL_INTERVAL_MS,
@@ -24,12 +24,18 @@ type UseIssuePullRequestsResult = {
    *
    * 取得が**失敗しても**falseになる。ポーリングでの取り直し・`refresh`ではtrueに戻さない
    * （一度出した状態が消えて、押せていたボタンが押せなくなるのを避けるため）。
+   *
+   * コメントや対応PRの番号を解決している途中（`linksPending`）で、番号がまだ1件も無いときも
+   * trueにする（#6701）。
    */
   isLoadingDetails: boolean;
+  /**
+   * 直近の取得が失敗したか（#6701）。以前の画面で見た状態では埋めないので、画面は取得できなかった
+   * ことを表示する。次の取得が成功すればfalseへ戻る
+   */
+  loadFailed: boolean;
   /** マージ直後など、GitHub側の状態が変わったときに取り直す */
   refresh: () => void;
-  /** 対応PRのリンク。`links`が空で解決の途中なら、保存した状態の番号を使う（#6669） */
-  links: PullRequestLink[];
 };
 
 /**
@@ -60,15 +66,24 @@ export function useIssuePullRequests(
   /** コメントや対応PRの番号を解決している途中か（#6669） */
   linksPending = false,
 ): UseIssuePullRequestsResult {
-  // どのIssueの結果かを持ち、切り替えた直後に前のIssueのPRを出さない
-  const [fresh, setFresh] = useState<{ key: string; pullRequests: IssuePullRequest[] } | null>(null);
-  const [saved, setSaved] = useState<{ key: string; pullRequests: IssuePullRequest[] } | null>(null);
+  const [fresh, setFresh] = useState<IssuePullRequest[] | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   // 初回の取得が終わった対象を覚えておく。取得中かどうかは「いま見ている対象と一致するか」で決める
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [owner, repo] = repositoryFullName ? repositoryFullName.split("/") : [null, null];
   const issueKey = owner && repo && issueNumber ? `${owner}/${repo}#${issueNumber}` : null;
+
+  // Issueを切り替えたら取得結果を捨てる。PCの詳細はマウントされたままなので、残すと
+  // 開き直したときに前回の状態が今の値として出る（#6701）
+  const [viewKey, setViewKey] = useState(issueKey);
+  if (viewKey !== issueKey) {
+    setViewKey(issueKey);
+    setFresh(null);
+    setLoadedKey(null);
+    setLoadFailed(false);
+  }
   // 配列は毎レンダー新しい参照になるため、依存配列にはクエリ文字列そのものを使う
   const numbersKey = links.map((link) => link.number).join(",");
   // 取得の対象を一意に表すキー。Issueを切り替えたら別物として扱う
@@ -76,24 +91,6 @@ export function useIssuePullRequests(
     owner && repo && issueNumber && numbersKey !== ""
       ? `${owner}/${repo}#${issueNumber}:${numbersKey}`
       : null;
-
-  // 最後に見た状態（#6669）。GitHubへは問い合わせず、取り直しが終わるまで代わりに出す
-  useEffect(() => {
-    if (!owner || !repo || !issueNumber) return;
-    const key = `${owner}/${repo}#${issueNumber}`;
-    const controller = new AbortController();
-    fetch(`/api/issues/pull-requests?owner=${owner}&repo=${repo}&issue=${issueNumber}&cached=1`, {
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) return;
-        const data: { pullRequests: IssuePullRequest[] | null } = await res.json();
-        if (controller.signal.aborted || !data.pullRequests) return;
-        setSaved({ key, pullRequests: selectIssuePullRequests(data.pullRequests, issueNumber) });
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [owner, repo, issueNumber]);
 
   useEffect(() => {
     if (!owner || !repo || !issueNumber || numbersKey === "") return;
@@ -126,20 +123,25 @@ export function useIssuePullRequests(
       if (fromPolling && document.hidden) return;
       try {
         const res = await fetchWithTimeout(
-          `/api/issues/pull-requests?owner=${owner}&repo=${repo}&numbers=${numbersKey}&issue=${targetIssueNumber}`,
+          `/api/issues/pull-requests?owner=${owner}&repo=${repo}&numbers=${numbersKey}`,
           { signal: controller.signal },
         );
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled) setLoadFailed(true);
+          return;
+        }
         const data: IssuePullRequestListResponse = await res.json();
         if (cancelled) return;
         const selected = selectIssuePullRequests(data.pullRequests, targetIssueNumber);
-        setFresh({ key: `${owner}/${repo}#${targetIssueNumber}`, pullRequests: selected });
+        setFresh(selected);
+        setLoadFailed(false);
         // 取り直しを続けるか・どの間隔でかを、取得結果から毎回決め直す（#2915）。
         // 「止めるだけ」だと、`pollWhileCiRunning`が偽のIssueでコンフリクトを見つけても
         // 取り直しが始まらない
         applyPolling(issuePullRequestPollIntervalMs(selected));
       } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (isAbortError(err)) return;
+        if (!cancelled) setLoadFailed(true);
       } finally {
         // 失敗しても「取得は終わった」として記録する（#2352）。取得中のまま据え置くと、
         // 取れなかっただけのPRでマージボタンが永久に押せなくなる
@@ -161,23 +163,10 @@ export function useIssuePullRequests(
 
   const refresh = useCallback(() => setReloadToken((token) => token + 1), []);
 
-  const savedPullRequests = saved && saved.key === issueKey ? saved.pullRequests : null;
-  const savedLinks = useMemo(
-    () => (savedPullRequests ?? EMPTY).map((pr) => ({ number: pr.number, url: pr.htmlUrl })),
-    [savedPullRequests],
-  );
-  const useSaved = links.length === 0 && linksPending;
-  const pullRequests =
-    numbersKey === "" && !useSaved
-      ? EMPTY
-      : fresh && fresh.key === issueKey
-        ? fresh.pullRequests
-        : (savedPullRequests ?? EMPTY);
-
   return {
-    pullRequests,
-    links: useSaved ? savedLinks : links,
-    isLoadingDetails: useSaved || (loadKey !== null && loadedKey !== loadKey),
+    pullRequests: numbersKey === "" ? EMPTY : (fresh ?? EMPTY),
+    isLoadingDetails: loadKey === null ? linksPending : loadedKey !== loadKey,
+    loadFailed: loadKey !== null && loadFailed,
     refresh,
   };
 }

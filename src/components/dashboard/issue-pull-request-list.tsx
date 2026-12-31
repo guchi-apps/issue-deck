@@ -44,10 +44,11 @@ type IssuePullRequestListProps = {
    */
   mergeApprovalPending: boolean;
   /**
-   * 表示中の状態が保存した写しなど、GitHubの確認が終わっていないか（#6669）。
-   * 終わるまでマージの導線は押せないようにする
+   * PR・CIの状態を取得している途中か（#6701）。詳細の無い行は、終わるまで操作の導線を押せない
    */
   checking?: boolean;
+  /** 直近の取得が失敗したか（#6701） */
+  loadFailed?: boolean;
   /**
    * `card`（既定）は枠と「対応PR」の見出しを付ける。Issue本文の上に単独で置くときの形。
    * `plain`は行だけを出す。既に枠と見出しを持つ入れ物の中へ置くときに使う（枠が二重になるのを避ける）。
@@ -149,6 +150,7 @@ export function IssuePullRequestList({
   pullRequests,
   mergeApprovalPending,
   checking = false,
+  loadFailed = false,
   variant = "card",
   notice,
   className,
@@ -173,9 +175,16 @@ export function IssuePullRequestList({
         </p>
       )}
       {notice}
-      {checking && pullRequests.length > 0 && (
+      {checking && (
         <p className="text-xs text-muted-foreground" role="status">
-          GitHubの最新の状態を確認中です…
+          PR・CIの状態を確認中です…
+        </p>
+      )}
+      {!checking && loadFailed && (
+        <p className="text-xs text-destructive" role="status">
+          {pullRequests.length > 0
+            ? "PR・CIの最新の状態を取得できませんでした。表示は少し前に取得した状態です。"
+            : "PR・CIの状態を取得できませんでした。"}
         </p>
       )}
       <ul className="flex flex-col gap-2">
@@ -228,9 +237,14 @@ export function IssuePullRequestList({
               {/* マージ・クローズ・修正依頼・コンフリクト解消はPR詳細が持つ（#3333）。
                   タイトルのリンクと行き先は同じだが、「ここで操作はできない、あちらで行う」ことを
                   ボタンの形で言う。マージ待ちの行はスマホで押し損ねないよう幅いっぱいにする */}
-              {emphasize && checking ? (
-                <Button size="sm" disabled className="ml-auto max-md:min-h-10 max-md:w-full">
-                  PR詳細でマージ・修正依頼
+              {checking && !detail ? (
+                <Button
+                  size="sm"
+                  variant={emphasize ? "default" : "outline"}
+                  disabled
+                  className={cn("ml-auto", emphasize && "max-md:min-h-10 max-md:w-full")}
+                >
+                  確認中…
                 </Button>
               ) : (
                 <Button
