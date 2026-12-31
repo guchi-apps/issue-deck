@@ -542,7 +542,7 @@ describe("追加確認が必要なモデルのPRの自動マージ（#6782）", 
       AUTHOR_TRUST: "untrusted",
       ...(verdict
         ? prComments({
-            user: { type: "Bot", login: "claude[bot]" },
+            user: { type: "Bot", login: "github-actions[bot]" },
             body: `<!-- issue-deck-review-verdict:${verdict} sha=${HEAD} -->`,
           })
         : {}),
