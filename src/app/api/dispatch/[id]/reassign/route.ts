@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireUserId } from "@/lib/auth-user";
 import { reassignDispatchJob } from "@/lib/dispatch/jobs";
+import { canAccessDispatchJob } from "@/lib/dispatch/repository-access";
 import { previewModeGuard } from "@/lib/preview-mode";
 
 /**
@@ -27,6 +28,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 
   const { id } = await params;
+  if (!(await canAccessDispatchJob(userId, id))) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
   const result = await reassignDispatchJob({ jobId: id, userId, toHostName });
 
   if (!result.ok) {

@@ -16,6 +16,7 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
     if (cond && typeof cond === "object" && !(cond instanceof Date)) {
       const c = cond as Record<string, unknown>;
       if ("in" in c) return (c.in as unknown[]).includes(value);
+      if ("notIn" in c) return value != null && !(c.notIn as unknown[]).includes(value);
       if ("not" in c) return c.not === null ? value != null : value !== c.not;
       if ("lt" in c) return value != null && (value as Date) < (c.lt as Date);
     }
