@@ -195,6 +195,13 @@ if [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_CLAUDE_MODEL:-}" == deepseek-* 
     echo "  Claudeのモデルを選んで起動し直してください（対応の条件は docs/deepseek.md）。" >&2
     exit 1
   fi
+  # 隔離（`bwrap`）を作れないホストでは起動しない（#6783）。tmuxの中で落ちると理由が誰にも
+  # 見えないので、worktreeを作る前にここで断る
+  if ! { [[ "$(uname -s)" == "Linux" ]] && command -v bwrap >/dev/null 2>&1 &&
+    bwrap --unshare-all --die-with-parent --ro-bind / / true >/dev/null 2>&1; }; then
+    echo "Error: このホストでは隔離（bwrap）を作れないため、DeepSeekでは起動できません。" >&2
+    exit 1
+  fi
   if [[ -n "${ISSUE_DECK_HANDOFF_FILE:-}" ]]; then
     echo "Error: DeepSeekへの引き継ぎはできません（元のセッションの会話には非公開の情報が含まれうるため）。" >&2
     exit 1

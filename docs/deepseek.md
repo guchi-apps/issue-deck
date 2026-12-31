@@ -121,8 +121,8 @@ APIが無いため、使用額はissue-deckを通った分だけになる。記�
 公開リポジトリのIssueだけに出る。`DispatchAgent`は増やさず、積む値は`claude`＋DeepSeekのモデル）。
 
 「実装を開始」（とその予約）でDeepSeekのモデルを選ぶと、サブPC・Mac miniのローカルセッションが
-Claude Codeの接続先を`https://api.deepseek.com/anthropic`へ切り替えて起動する。部品は
-`scripts/lib/deepseek-session.sh`、起動の分岐は`scripts/run-issue-session.sh`の`DEEPSEEK_MODEL`。
+`bwrap`の隔離内でClaude Codeを起動し、接続先をDeepSeekにする（下の「隔離して起動する」）。起動してよいかの
+判定は`scripts/lib/deepseek-session.sh`。
 
 ### 終了したセッションを起こし直す（#6311）
 
@@ -130,9 +130,8 @@ Claude Codeの接続先を`https://api.deepseek.com/anthropic`へ切り替えて
 過去の会話は再開せず、新しい会話になる。使い回すworktreeで立てるときは、起動指示に「前の作業を確かめてから
 続ける」の1段落を足す（`run-issue-session.sh`）。
 
-本体の「作業を再開」はモデルを指定しないので、設定の既定のClaudeで立ち、DeepSeekの会話を`--continue`
-する（Claude Code 2.1.346で、DeepSeekの転記の写しをSonnetで再開できることを確認）。直前がDeepSeekだけだった
-かは転記の集計（`DispatchSessionView.models`）で見て、その旨をボタンの下に出す。
+本体の「作業を再開」はモデルを指定しないので、設定の既定のClaudeで立つ。**DeepSeekの会話は引き継がない**
+（#6783。下の「隔離して起動する」）。
 
 ### 公開かどうかを確かめる場所
 
@@ -146,7 +145,7 @@ Claude Codeの接続先を`https://api.deepseek.com/anthropic`へ切り替えて
 | 起動直前（`run-issue-session.sh`） | `gh api repos/<owner>/<repo>`の`private`。判定できなければ止める |
 
 APIキーはホストに置かない。起動のたびに`GET /api/dispatch/deepseek-key?repository=<owner/repo>`
-（`DISPATCH_SECRET`で認証）から受け取り、そのセッションの環境変数にだけ渡す。このAPIも公開リポジトリが
+（`DISPATCH_SECRET`で認証）から受け取り、ホスト側の中継のプロセスにだけ渡す。このAPIも公開リポジトリが
 対象のときだけ返す。`SHARED_TOKEN_API_SECRET`をホストへ配らないのは、他の共有トークンまで読めるようになるため。
 
 **DeepSeekの構成を持つのは`run-issue-session.sh`を通るランチャーだけ。** それらはファイルに
@@ -154,132 +153,64 @@ APIキーはホストに置かない。起動のたびに`GET /api/dispatch/deep
 `scripts/start-local-session.sh`は、この行が無いランチャー（独自に`claude`を起動するリポジトリ）では
 DeepSeekでの起動を断る。別のAIからの引き継ぎ（元の会話を渡す）も断る。
 
-### リポジトリの外の非公開の情報を遮る
+### 隔離して起動する（#6783）
 
-ローカルセッションは、リポジトリの外の個人設定・メモリ・共有知識も読む。公開判定だけでは足りないので、3つの層で遮る。
+DeepSeekの実装セッションは`bwrap`の隔離内で動く。**境界は許可規則や指示の文面ではなく、「隔離内に
+存在しないものは読めない・届かない」**。部品は次の4つで、起動の分岐は`run-issue-session.sh`の
+「DeepSeekの隔離起動」。
 
-1. **自動で読み込まれるもの**は起動の構成で止める
-   - `--setting-sources project,local`: ユーザー設定と個人のスキル・エージェント・コマンドを読まない
-   - `--strict-mcp-config`: MCPサーバーを読まない（claude.aiのコネクタも、ログインを使わないので出ない）
-   - `--settings`の`claudeMdExcludes`: worktreeより上のディレクトリにある`CLAUDE.md`類を読まない。
-     **`--setting-sources`からuserを外しても、`~/.claude/CLAUDE.md`は親ディレクトリ`/home/<user>`の
-     `.claude/CLAUDE.md`として読み込まれる**（受信サーバーで実測）ので、こちらで外す。worktree自身の
-     `CLAUDE.md`は公開リポジトリの中身なので残す
-   - `autoMemoryEnabled: false`と`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`: 自動メモリを読み書きしない
-   - 共有知識の`--add-dir`・Remote Control（claude.aiのログインが前提）・`--continue`／`--resume`を付けない。
-     **過去の会話を再開しない**のは、同じworktreeで前にClaudeが動いていれば、その会話が個人設定・メモリ・
-     共有知識を読んだもので、丸ごと送られるため
-   - キックオフ文面にtailnetのURL（ホスト名を含む）を載せない
-   - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
-2. **プロンプト**: ひな形の`<!-- private-context:start -->`〜`end`で囲んだ節（添付画像の取得・共有知識）を
-   ランチャーが外し、「DeepSeekのセッションについて」の節で読まないよう明示する。DeepSeekでないときは印の行だけを消す
-3. **エージェントが自分から読みに行く経路**は`--disallowedTools`で抑える。対象は`.env*`・`~/apps/_docs/**`・
-   `~/.claude/`配下（`CLAUDE.md`・`projects/`・`skills/`・`agents/`・`commands/`・`plugins/`）・
-   `fetch-issue-images.sh`。`~/.claude/plans/`はPlan modeの計画ファイルの置き場なので塞がない（DeepSeekの実装セッションは
-   #6317からPlan modeを使わない）。ホーム配下の規則は
-   `~/`で書く（先頭`/`1つは相対扱いで当たらない）。起動プロンプトには、同じホストの他セッション名と、
-   公開を確かめられない別リポジトリの親子Issueを載せない（`scripts/lib/prompt-context.sh`）
-
-**残る抜け道**（#6289の計画レビューで、指示と規則で抑える方針にした）:
-
-- Bashと本人の`gh`トークンを使えば、非公開リポジトリやホームのファイルは読める
-- `~/.claude/plans/`に残る他のセッションの計画ファイルは読める
-- フックの出力（issue-deckの画面からの指示・計画の承認など）はそのまま会話に入る
-
-### auto mode
-
-ユーザー設定を読まないので、auto modeの環境の説明（`autoMode.environment`）は公開してよい一般的な文だけを
-`--settings`で渡す（渡さないと起動直後に「Teach auto mode about your environment?」の選択フォームで止まる）。
-
-**DeepSeekではauto modeの安全確認（分類器）が通らない**（#6302の通し確認。2026-12）。安全確認は接続先の側で
-動くため、`api.deepseek.com`を経由すると実行されず、画面に「Auto mode can't check actions in this session」と
-出て、**許可規則に無い`Bash`の操作はすべて端末の承認待ちになる**。作業フォルダ内の`Read`・`Edit`・`Write`は
-承認なしで通る。DeepSeekのセッションはRemote Controlを使えないので、承認は端末でしか答えられない。
-
-そこでDeepSeekの実装セッションは、`scripts/lib/agent-allowed-tools.sh`の規則（Claudeと共通の分）に
-`agent_deepseek_allowed_tools`の規則を足し、**`--permission-mode dontAsk`で起動する**（#6313）。規則に無い
-操作は聞かずに拒否され、モデルに理由が返るので、別の形で呼び直せる。条件はPRを自動で作るリポジトリで、
-ブランチが`issue-<番号>`（満たさないセッションと、`ISSUE_DECK_CLAUDE_PERMISSION_MODE`を指定した起動は変えない）。
-
-| 足す操作 | 範囲の絞り方 |
+| 部品 | 役割 |
 | --- | --- |
-| `Edit`・`Write` | 作業ツリーの中だけ。`.git/`・`.claude/`はこの規則があっても拒否される |
-| `git add --`・`git rm --`・`git mv --` | `--`まで一致させる。後ろはオプションとして解釈されないので、`git add -f`で`.env`を載せられない |
-| `git commit` | 前方一致 |
-| `pnpm typecheck`・`npm test`・`npm run typecheck`・`npm run lint`・`npm run build` | 前方一致 |
-| `wait-plan-review.sh` | 担当Issueの番号まで完全一致 |
-| `submit-plan.sh` | issue-deckのスクリプトの絶対パスだけ（作業ツリーの`scripts/`は`Edit`で書き換えられるので相対は入れない）。通すのは標準入力（`-`）と`--wait`の2つの形だけ。ファイル引数と`< ファイル`は`submit-plan.sh`も断る（`ISSUE_DECK_PLAN_STDIN_ONLY`。任意のファイルを公開Issueへ送れないようにする） |
+| `scripts/lib/deepseek-sandbox.sh` | `bwrap`の引数・隔離内の環境変数と設定。**隔離内にあるものはここに挙げたものだけ** |
+| `scripts/deepseek-sandbox-broker.py` | ホスト側の中継（モデルAPI・パッケージ取得先）と、GitHubへの操作の代行 |
+| `scripts/deepseek-sandbox-client.py` | 隔離内の`ids`コマンドと、`127.0.0.1:3128`から中継のソケットへの転送 |
+| `scripts/lib/deepseek-push-check.py` | push・投稿の前の検査 |
 
-規則を足すだけ（`auto`のまま）では足りなかった。通し確認で、モデルが`node --test --test-reporter=dot`や
-`git --no-pager diff`のように少し違う形で呼び、そのたびに止まった。承認待ちの直前に`PermissionRequest`フックで
-拒否する案も使えない（安全確認の失敗を知らせる画面が先に出て、フックは呼ばれない）。
+- **隔離内にあるもの**: 担当Issue用の独立clone（ホストのworktreeと同じパスに見せる）・使い捨ての
+  ホームと設定・`claude`とnodeの実体（読み取り専用）・`/usr`と`/etc`の一部・中継のソケット。
+  ホーム・GitHubの認証・個人設定・メモリ・共有知識・`.env`・`dispatch.env`・tmuxのソケットは無い
+- **通信**: ネットワークの名前空間を分けるので、外へ出る道は中継だけ。通すのはモデルの
+  `/v1/messages`（キーはホストで付ける。隔離内の値は`sandbox`）と、`registry.npmjs.org`・
+  `binaries.prisma.sh`への`CONNECT`
+- **渡すもの**: Issueの本文と、本人・collaborator・issue-deckなどの仕組みのコメントだけ。第三者が起票した
+  Issueは扱わない。指示ファイルは`scripts/prompts/deepseek-implementation-agent.md`から中継が作る
+- **代行**: 読む（Issue・担当PRのコメント・レビュー・CI）・push・PR作成・コメント・相談・計画・
+  計画レビュー待ち・依存待ちの登録・`11.local`の解除。リポジトリ・Issue・ブランチは起動時の値に固定する。
+  Issueの起票・別リポジトリへの依頼・秘密値の入力依頼は代行しない
+- **pushの前の検査**: `.github/**`・依存関係のファイル・`.env`・秘密値・個人情報・バイナリ・
+  シンボリックリンク・Issueを閉じる語・Authorの違い・登録した語（公開情報の点検API）。引っかかれば
+  pushせず、Issueへ理由を書いて`00.check-user`＋`01.check-blocked`を付ける。**点検APIに届かないときも
+  送らない**。`21.plan-required`のIssueは、計画が承認されるまでpushしない
 
-`dontAsk`で変わること・残ること:
+**ホストは、隔離内が書ける`.git`で`git`を実行しない。** `.git/config`（`core.fsmonitor`など）とフックで
+ホストのコマンドが動くため。コミットはbundleの中身として受け取り、隔離内から見えない`host/repo.git`へ
+取り込んで調べてからpushする。poller・回収はホストのworktree（手つかず）を見る。
 
-- 質問（`AskUserQuestion`）と計画の承認は、issue-deckの画面から答える（`session-notify.sh`の`PreToolUse`
-  フックが許可を返すので通る）。**端末では答えられない**——画面の待ち時間が切れると拒否される
-- 依存の導入・`git restore`・`gh issue close`・`report-dependency-wait.sh`・`report-cross-repo-issue.sh`など、
-  表と共通の規則に無い操作は実行できない。指示ファイルは、拒否されたままの操作をIssueコメントに残すよう書いている
-- **`21.plan-required`の計画はPlan modeで出さず、`submit-plan.sh`で出す**（#6317）。計画モードに入ると権限モードが
-  `plan`に置き換わり、規則に無いコマンドが承認待ちになる（指定の計画ファイルの書き込みは通る。応答を模擬する
-  サーバーで確認。Claude Code 2.1.346）。読み取りの規則を足しても、呼び方の違いで止まる問題が残るので、
-  計画モード自体を使わない。中身は次のとおり
-  - 起動時に`EnterPlanMode`を`--disallowedTools`へ足し、指示ファイルの計画の出し方をCodexと同じ
-    `submit-plan.sh`へ差し替える（`start-issue.sh`・`generic-start-issue.sh`）
-  - 計画は`submit-plan.sh - <<'EOF'`の標準入力で渡す。`dontAsk`では作業ツリーの外へ書けず、
-    作業ツリーの中に置くとコミットに紛れうるため
-  - 前面の`Bash`は既定2分・最長10分で打ち切られるので、`BASH_DEFAULT_TIMEOUT_MS`・`BASH_MAX_TIMEOUT_MS`を
-    10分にし、`SESSION_PLAN_CALL_WAIT_SECONDS=540`で1回の待ちを区切る。区切りで返る（終了コード4）と、
-    出力に示した`submit-plan.sh --wait <ID>`で同じ計画の判断を待ち直す（返事待ちは解除しない）
-  - 計画・デザインの関門（`session-notify.sh`の`enforce_required_gates`）は、`submit-plan.sh`の結果に
-    承認の1行が出ていれば計画を提示済みとみなす。差し戻しの文面も`submit-plan.sh`を案内する
-- **コミットとpushは安全確認なしで進むので、防御はPRの後段（自動レビュー・自動マージ不可カテゴリ）が持つ。**
+置き場は`<worktreeの置き場>/.deepseek-sandbox/<repo>-issue-<番号>`。`cleanup-worktrees.sh`が
+worktreeと一緒に消し、pushしていない作業があるものは残す。
 
-### シェルの展開を含むコマンドは拒否する
+**ほかのClaudeのセッションと違う点**
 
-セッションの環境変数にはDeepSeekのAPIキー（`ANTHROPIC_AUTH_TOKEN`）があり、コミット・Issueコメント・計画の本文は
-公開リポジトリへ出る。引用符なしのヒアドキュメント（`<<EOF`）や二重引用符の中の`$VAR`は、受け取るコマンドが
-動く前にシェルが値へ置き換えるので、`submit-plan.sh`側の検査では防げない。そこでDeepSeekのセッションには
-`PreToolUse`フック`scripts/deepseek-bash-guard-hook.py`を足し、単一引用符と引用符付きヒアドキュメント（`<<'EOF'`）の
-外に`$`・バッククォートがあるコマンドと、区切り語を引用符で囲まないヒアドキュメントを拒否する。
+- 開発サーバー（画面確認）・Remote Control・画面から選んで答える質問・Plan mode・共有知識は使えない
+- 権限の確認は出さない（`dontAsk`に`Bash`などを丸ごと許可）。安全確認（auto modeの分類器）が
+  DeepSeekでは通らないことの対策は、隔離に置き換わった
+- 転記は中継が`~/.claude/projects`へ写す（使用量の集計・中断の検知が読む）。写した先には
+  `.issue-deck-deepseek`の目印を置き、**Claudeのセッションはその会話を`--continue`で引き継がない**
+  （隔離内が作った文章を、権限のある場所で続けないため）
+- `bwrap`を使えないホスト（Mac miniなど）では起動しない。Ubuntu 24.04では`/usr/bin/bwrap`に
+  user namespaceを許すAppArmorのプロファイルが要る（`guchi-apps/subpc`が置く）
 
-このフックは許可規則の照合結果に関係なく拒否するためのもの。判定の拒否・通過は架空の値で
-`scripts/deepseek-bash-guard-hook.test.mjs`に置いてある。
+**残る抜け道**
 
-#### 許可規則だけでの判定（#6337の実測）
+- 同じカーネル・同じuidなので、カーネルの脆弱性には効かない
+- パッケージ取得先を使った送信（公開や取得名に内容を載せる）は止められない。隔離内に秘密値は無い
+- 検査は機械的な照合なので、分割や符号化をした値は通りうる。CIで動くコードは、CIに秘密値を
+  渡さないこと（`ci.yml`は`secrets`を使わない）と、マージ前の確認が持つ
 
-このフックが無いセッションでも、**引用符なしヒアドキュメントは許可規則に当たらない**。下の「確かめ方」の形で、
-実装セッションの許可規則（`agent_allowed_tools`・`agent_pr_allowed_tools`・`agent_push_allowed_tools`）を渡し、
-`--permission-mode dontAsk`で測った（Claude Code 2.1.346・Linux。`gh`は呼び出しを記録するだけの代役、値は架空）。
+起動の形を変えたら`scripts/deepseek-sandbox.test.mjs`を通し、応答を模擬するモデルへ
+`ISSUE_DECK_DEEPSEEK_BASE_URL`を向けて実際に起動して確かめる。
 
-| 渡したコマンド | 結果 |
-| --- | --- |
-| `gh issue comment … --body-file - <<'EOF'`（本文に`$VAR`の文字。対照） | 許可。値は展開されない |
-| 同じコマンドを許可規則なしで実行（対照） | 拒否 |
-| `<<EOF`で本文が固定の文字だけ | 拒否 |
-| `<<EOF`・`<<-EOF`で本文に`$VAR`・`${VAR}`・`$(…)`・バッククォート | 拒否 |
-| `gh issue create`・`gh pr create`に`<<EOF`と`$VAR` | 拒否 |
-| `--body "$VAR"`・`--body $VAR`・`cat <<EOF`と`$VAR` | 拒否 |
-
-拒否した回は、代役の`gh`が呼ばれていない。測ったのは許可規則の照合だけで、**`auto`で起動するClaudeのセッションでは、
-規則に当たらないコマンドは安全確認（分類器）の判定へ回る**。そこでの判定は測っていない（受信サーバーでは
-分類器を再現できない）。
-
-### 確かめ方
-
-受信サーバー（Anthropic Messages API互換で、届いた本文を保存し最小の応答を返すもの）を立て、
-`ISSUE_DECK_DEEPSEEK_BASE_URL`と`APP_BASE_URL`・`DISPATCH_SECRET`をそこへ向けて`run-issue-session.sh`を
-tmuxの中で起動する。保存した本文に、個人の`CLAUDE.md`・`MEMORY.md`・共有知識・個人のスキルに固有の文字列や
-tailnetのホスト名が含まれないことをgrepで見る。比べるため、通常の構成（`--add-dir`あり）でも同じことをして
-それらが含まれることを先に確かめておく。**tmuxの環境に本番の`APP_BASE_URL`・`DISPATCH_SECRET`が入っていることがある**ので、
-起動コマンドで明示して上書きする。
-
-許可規則で通るかは、受信サーバーに`tool_use`を返させて`claude -p --permission-mode dontAsk`（`auto`との比較も可）を起こすと確かめられる。
-本体以外の呼び出し（`tools`に`Bash`が無いもの）へ400を返すと、上の「安全確認が通らない」状態も再現できる
-（#6313。Claude Code 2.1.346）。
-
-権限の判定は、#6305の時点（同上）で、`~/apps/_docs/`と`~/.claude/CLAUDE.md`の`Read`が拒否され、拒否規則を
-外すと読めた。`~/.claude/CLAUDE.md`がシンボリックリンクの場合は、リンク先のパスを指定しても拒否された。
+### 使用額
 
 使用額は`scripts/lib/session-usage.sh`の単価表（`deepseek-v4-pro`・`deepseek-flash`）で、セッションの転記から集計する。
 この分は上の「StatusHub向けのAPI」の使用額（issue-deckがDeepSeek APIを直接呼んだ分）には入らない。

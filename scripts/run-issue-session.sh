@@ -89,6 +89,8 @@ source "$SCRIPT_DIR/lib/agent-allowed-tools.sh"
 
 # shellcheck source=scripts/lib/deepseek-session.sh
 source "$SCRIPT_DIR/lib/deepseek-session.sh"
+# shellcheck source=scripts/lib/deepseek-sandbox.sh
+source "$SCRIPT_DIR/lib/deepseek-sandbox.sh"
 
 # **不正な値はここで止める。** 起動直前まで進んでから落ちると、開発サーバーだけが立った状態で
 # セッションが無いという分かりにくい形になる。
@@ -99,8 +101,8 @@ export ISSUE_DECK_AGENT="$AGENT_KIND"
 AGENT_COMMAND="$(agent_cli_command_name "$AGENT_KIND")"
 AGENT_DISPLAY_NAME="$(agent_cli_display_name "$AGENT_KIND")"
 
-# DeepSeekのモデルで起動するか（#6289。docs/deepseek.md）。**空でなければ、以降の各所で
-# リポジトリの外にある非公開の情報を読み込まない構成にする**（`lib/deepseek-session.sh`）。
+# DeepSeekのモデルで起動するか（#6289。docs/deepseek.md）。**空でなければ`bwrap`の隔離内で起動する**
+# （#6783。`lib/deepseek-sandbox.sh`。後ろの「DeepSeekの隔離起動」で起動して終える）。
 # 受け付けるのは「実装を開始」と予約から起こす実装セッションだけ（画面・APIも同じ範囲に絞っている）
 DEEPSEEK_MODEL=""
 if [[ "$AGENT_KIND" == "claude" ]] && deepseek_session_is_model "${ISSUE_DECK_CLAUDE_MODEL:-}"; then
@@ -392,6 +394,12 @@ cleanup() {
   # 孤児として残っていた**（tmuxのkill-sessionでtrapは正しく発火しており、発火しないのではなく
   # 打ち切られていた。実測の詳細はdocs/multi-agent/local-quick-start.md）。
   set +e
+  # DeepSeekの隔離起動（#6783）の中継を止める。転記の最後の写しもここで終わる
+  if [[ -n "${DEEPSEEK_BROKER_PID:-}" ]]; then
+    kill -TERM "$DEEPSEEK_BROKER_PID" 2>/dev/null
+    wait "$DEEPSEEK_BROKER_PID" 2>/dev/null
+    rm -rf "${DEEPSEEK_SOCKET_DIR:-/nonexistent}"
+  fi
   # HUPで入った後、シェルの終了時にEXITでもう一度入る。停止とログを二重に行わないよう自分を外す。
   trap - EXIT HUP TERM
 
@@ -439,6 +447,88 @@ cleanup() {
   report_session_ended_to_issue_deck
 }
 trap cleanup EXIT HUP TERM
+
+# DeepSeekの隔離起動（#6783。docs/deepseek.md）。**ここで起動して終える。** 以降の処理（開発サーバー・
+# 共有知識・許可規則・フック・会話の再開）は、利用者の権限で動くエージェント向けのもので、隔離内には持ち込まない。
+if [[ -n "$DEEPSEEK_MODEL" ]]; then
+  REPO_SLUG="$(current_repo_slug)"
+  deepseek_refuse() {
+    echo "Error: #$ISSUE_NUMBER: $1" >&2
+    exit 1
+  }
+  [[ "${ISSUE_DECK_AGENT:-claude}" == "claude" ]] || deepseek_refuse "DeepSeekはClaude Codeで起動します。"
+  deepseek_sandbox_available ||
+    deepseek_refuse "このホストでは隔離（bwrap）を作れないため、DeepSeekでは起動しません。"
+  [[ "$(git branch --show-current 2>/dev/null || true)" == "issue-$ISSUE_NUMBER" ]] ||
+    deepseek_refuse "作業ツリーのブランチがissue-$ISSUE_NUMBERではありません。"
+  # **起動直前にGitHubへ公開かどうかを確かめ直す**（画面・起動API・払い出しでも確かめているが、ここが最後の関門）
+  deepseek_session_repository_is_public "$REPO_SLUG" ||
+    deepseek_refuse "DeepSeekは公開リポジトリでだけ使えます（${REPO_SLUG:-リポジトリ不明}は非公開か、公開かどうかを確かめられませんでした）。"
+  DEEPSEEK_KEY="$(deepseek_session_fetch_key "$REPO_SLUG")" ||
+    deepseek_refuse "DeepSeekのAPIキーをissue-deckから受け取れませんでした（共有トークン DEEPSEEK_API_KEY の登録と dispatch.env を確かめてください）。"
+  DEEPSEEK_CLAUDE_BINARY="$(deepseek_sandbox_claude_binary)" || deepseek_refuse "claudeコマンドがありません。"
+  DEEPSEEK_NODE_DIR="$(deepseek_sandbox_node_dir)" || deepseek_refuse "nodeがありません。"
+
+  REPO_NAME="${REPO_SLUG#*/}"
+  SANDBOX_DIR="$(deepseek_sandbox_dir "$WORKTREE_BASE" "$REPO_NAME" "$ISSUE_NUMBER")"
+  DEEPSEEK_SOCKET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ids-XXXXXX")"
+  DEEPSEEK_PLAN_REQUIRED=0
+  [[ ",$(kickoff_prompt_field "$PROMPT_FILE" "ラベル" | tr -d ' ')," != *",21.plan-required,"* ]] || DEEPSEEK_PLAN_REQUIRED=1
+
+  export IDS_REPOSITORY="$REPO_SLUG" IDS_ISSUE="$ISSUE_NUMBER" IDS_WORKTREE="$PWD" IDS_SCRIPTS_DIR="$SCRIPT_DIR" \
+    IDS_SANDBOX_DIR="$SANDBOX_DIR" IDS_SOCKET="$DEEPSEEK_SOCKET_DIR/broker.sock" IDS_PLAN_REQUIRED="$DEEPSEEK_PLAN_REQUIRED" \
+    IDS_PROJECTS_DIR="${CLAUDE_PROJECTS_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}"
+
+  echo "#$ISSUE_NUMBER: DeepSeek（$DEEPSEEK_MODEL）の隔離環境を用意しています（$SANDBOX_DIR）..."
+  python3 "$SCRIPT_DIR/deepseek-sandbox-broker.py" prepare || deepseek_refuse "隔離環境を用意できませんでした。"
+  deepseek_sandbox_write_settings "$SANDBOX_DIR/claude/settings.json"
+
+  # モデルのキーと点検の宛先は、中継のプロセスにだけ渡す（隔離内の環境は`--clearenv`で作り直す）
+  IDS_MODEL_KEY="$DEEPSEEK_KEY" IDS_MODEL_BASE_URL="$DEEPSEEK_SESSION_BASE_URL" \
+    APP_BASE_URL="$(dispatch_env_value APP_BASE_URL)" DISPATCH_SECRET="$(dispatch_env_value DISPATCH_SECRET)" \
+    python3 "$SCRIPT_DIR/deepseek-sandbox-broker.py" serve </dev/null >>"$SANDBOX_DIR/host/broker.log" 2>&1 &
+  DEEPSEEK_BROKER_PID=$!
+  unset DEEPSEEK_KEY
+  for _ in $(seq 1 100); do
+    [[ -S "$IDS_SOCKET" ]] && break
+    sleep 0.1
+  done
+  [[ -S "$IDS_SOCKET" ]] || deepseek_refuse "中継を起動できませんでした（$SANDBOX_DIR/host/broker.log）。"
+
+  CLAUDE_EXTRA_ARGS=()
+  append_language_system_prompt "#$ISSUE_NUMBER: "
+  append_privacy_system_prompt "#$ISSUE_NUMBER: "
+  pr_policy_is_manual "$REPO_SLUG" || append_pr_system_prompt "#$ISSUE_NUMBER: "
+  while IFS= read -r arg; do CLAUDE_EXTRA_ARGS+=("$arg"); done < <(deepseek_sandbox_claude_args)
+
+  BWRAP_ARGS=()
+  while IFS= read -r arg; do BWRAP_ARGS+=("$arg"); done < <(
+    deepseek_sandbox_bwrap_args "$SANDBOX_DIR" "$PWD" "$DEEPSEEK_SOCKET_DIR" \
+      "$SCRIPT_DIR/deepseek-sandbox-client.py" "$DEEPSEEK_CLAUDE_BINARY" "$DEEPSEEK_NODE_DIR"
+    deepseek_sandbox_env_args "$DEEPSEEK_MODEL" "$DEEPSEEK_SESSION_SMALL_MODEL" "$DEEPSEEK_NODE_DIR"
+  )
+  claude_export_max_retries
+  [[ -z "${CLAUDE_CODE_MAX_RETRIES:-}" ]] || BWRAP_ARGS+=(--setenv CLAUDE_CODE_MAX_RETRIES "$CLAUDE_CODE_MAX_RETRIES")
+
+  KICKOFF_PROMPT="Issue #$ISSUE_NUMBERの実装を開始してください。あなたへの指示は $DEEPSEEK_SANDBOX_PROMPT にあります。まずこのファイルを読み、確認を待たずにそのまま指示に従って着手してください。このIssueの作業そのものを Agent ツールのサブエージェントや fork へ委任せず、このセッションで行ってください。"
+  if [[ "${ISSUE_DECK_CLAUDE_RESUME:-1}" != "0" ]]; then
+    KICKOFF_PROMPT+=$'\n\n'"前のセッションの作業が残っていることがあります。会話は引き継いでいないので、着手する前に git status、git log origin/develop..HEAD、ids read を確認し、済んでいる作業はやり直さず残りを続けてください。"
+  fi
+
+  if [[ -n "$TMUX_SESSION_NAME" ]]; then
+    session_state_write_descriptor "$TMUX_SESSION_NAME" "$PWD" "$REPO_SLUG" "$ISSUE_NUMBER" \
+      "${ISSUE_DECK_SESSION_REAPABLE:-0}" "implementation" "claude" ||
+      echo "#$ISSUE_NUMBER: 情報: セッションの状態ファイルを書けなかったため、このセッションは自動回収の対象になりません。" >&2
+  fi
+  report_session_started_to_issue_deck
+  [[ -z "$TMUX_SESSION_NAME" ]] || session_state_mark_starting "$TMUX_SESSION_NAME" || true
+
+  echo "#$ISSUE_NUMBER: DeepSeek（$DEEPSEEK_MODEL）を隔離内で起動します。GitHubの認証・個人設定・メモリ・秘密値は持ち込みません。"
+  DEEPSEEK_STATUS=0
+  bwrap "${BWRAP_ARGS[@]}" -- /sandbox/bin/ids run -- /sandbox/bin/claude \
+    "${CLAUDE_EXTRA_ARGS[@]}" --model "$DEEPSEEK_MODEL" -- "$KICKOFF_PROMPT" || DEEPSEEK_STATUS=$?
+  exit "$DEEPSEEK_STATUS"
+fi
 
 if [[ "$DEV_SERVER_ENABLED" == "0" ]]; then
   echo "#$ISSUE_NUMBER: 開発サーバーは起動しません（画面確認が必要になったら worktree で \`$DEV_COMMAND\` を実行してください。ポート $DEV_PORT は環境変数 PORT に設定済みです）。"
@@ -554,9 +644,6 @@ HOOKS_ENABLED=0
 if [[ "${ISSUE_DECK_SKIP_SHARED_CONTEXT:-0}" == "1" ]]; then
   echo "#$ISSUE_NUMBER: 共有知識リポジトリ（$SHARED_CONTEXT_DIR）は、このセッションの実装対象そのもののため参照に加えません。"
   echo "     編集するのはworktree側です（本体チェックアウトは他のセッションが読む共有物なので触らないでください）。"
-elif [[ -n "$DEEPSEEK_MODEL" ]]; then
-  # 共有知識は非公開リポジトリなので、DeepSeekのセッションには渡さない（#6289）
-  echo "#$ISSUE_NUMBER: DeepSeekのセッションのため、共有知識リポジトリ（$SHARED_CONTEXT_DIR）は参照に加えません。"
 elif [[ -d "$SHARED_CONTEXT_DIR" ]]; then
   # **Codexには`--add-dir`を渡さない**（#2377）。あちらの`--add-dir`は「書き込み可能なディレクトリを
   # 増やす」もので、読むだけならサンドボックスの外でもできる。共有知識リポジトリは読み取り専用として
@@ -594,14 +681,6 @@ if [[ "$AGENT_KIND" == "claude" ]]; then
   SESSION_DISALLOWED_TOOLS="$SESSION_BASE_DISALLOWED_TOOLS"
   if [[ -n "${ISSUE_DECK_DISALLOWED_TOOLS:-}" ]]; then
     SESSION_DISALLOWED_TOOLS+=",${ISSUE_DECK_DISALLOWED_TOOLS}"
-  fi
-  # DeepSeekのセッションでは、非公開の情報を読みに行く経路も塞ぐ（#6289）
-  if [[ -n "$DEEPSEEK_MODEL" ]]; then
-    SESSION_DISALLOWED_TOOLS+=",$(deepseek_session_disallowed_tools)"
-    # DeepSeekのセッションはPlan modeに入らない（#6317）。計画モードに入ると権限モードが`plan`へ
-    # 置き換わり、起動時の`dontAsk`が効かなくなって規則に無い操作が端末の承認待ちになる。計画は
-    # `submit-plan.sh`で出す（指示ファイルの文面も差し替えてある）
-    SESSION_DISALLOWED_TOOLS+=",EnterPlanMode"
   fi
   CLAUDE_EXTRA_ARGS+=(--disallowedTools "$SESSION_DISALLOWED_TOOLS")
   echo "#$ISSUE_NUMBER: 次のツールを使わせずに起動します: $SESSION_DISALLOWED_TOOLS"
@@ -688,20 +767,6 @@ if [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" == "implementation" ]] &&
   if [[ -n "$SESSION_PUSH_ALLOWED_TOOLS" ]]; then
     SESSION_ALLOWED_TOOLS+=",$SESSION_PUSH_ALLOWED_TOOLS"
   fi
-  # DeepSeekはauto modeの安全確認が通らず、規則に無い操作は承認待ちになる。PR作成までに要る
-  # 操作を足し、規則に無いものは聞かずに拒否する`dontAsk`で起こす（#6313。中身は
-  # `lib/agent-allowed-tools.sh`の`agent_deepseek_allowed_tools`）。規則を渡せないセッションと、
-  # 人が権限モードを選んでいるときは変えない
-  if [[ -n "$DEEPSEEK_MODEL" ]]; then
-    SESSION_DEEPSEEK_ALLOWED_TOOLS="$(agent_deepseek_allowed_tools "$ISSUE_NUMBER" \
-      "$(git branch --show-current 2>/dev/null || true)" "$(current_repo_slug)" "$SCRIPT_DIR" "$PWD")"
-    if [[ -n "$SESSION_DEEPSEEK_ALLOWED_TOOLS" ]]; then
-      SESSION_ALLOWED_TOOLS+=",$SESSION_DEEPSEEK_ALLOWED_TOOLS"
-      if [[ "${ISSUE_DECK_CLAUDE_PERMISSION_MODE:-auto}" == "auto" ]]; then
-        ISSUE_DECK_CLAUDE_PERMISSION_MODE=dontAsk
-      fi
-    fi
-  fi
 fi
 
 if [[ "$AGENT_KIND" == "claude" ]]; then
@@ -761,28 +826,6 @@ fi
 # 写して持っていたため、#1454でcwdがgitリポジトリでない経路を足したときにフォールバックが
 # ここにしか入らず、報告用の2つの関数が取り残された（#1530）。
 REPO_SLUG="$(current_repo_slug)"
-
-# DeepSeekの接続（#6289）。**起動直前にGitHubへ公開かどうかを確かめ直す**（画面・起動API・払い出しでも
-# 確かめているが、ここが最後の関門）。キーはissue-deckから受け取り、このセッションの環境変数にだけ渡す
-if [[ -n "$DEEPSEEK_MODEL" ]]; then
-  # 読み込みの除外（`claudeMdExcludes`）は下の`--settings`のファイルに載る。作れないなら起動しない
-  if [[ ! -f "$SCRIPT_DIR/session-notify.sh" ]]; then
-    echo "Error: #$ISSUE_NUMBER: $SCRIPT_DIR/session-notify.sh が無いため、DeepSeekのセッションに要る設定を作れません。" >&2
-    exit 1
-  fi
-  if ! deepseek_session_repository_is_public "$REPO_SLUG"; then
-    echo "Error: #$ISSUE_NUMBER: DeepSeekは公開リポジトリでだけ使えます（${REPO_SLUG:-リポジトリ不明}は非公開か、公開かどうかを確かめられませんでした）。" >&2
-    exit 1
-  fi
-  if ! DEEPSEEK_KEY="$(deepseek_session_fetch_key "$REPO_SLUG")"; then
-    echo "Error: #$ISSUE_NUMBER: DeepSeekのAPIキーをissue-deckから受け取れませんでした（共有トークン DEEPSEEK_API_KEY の登録と dispatch.env を確かめてください）。" >&2
-    exit 1
-  fi
-  deepseek_session_export_env "$DEEPSEEK_MODEL" "$DEEPSEEK_KEY"
-  unset DEEPSEEK_KEY
-  while IFS= read -r arg; do CLAUDE_EXTRA_ARGS+=("$arg"); done < <(deepseek_session_claude_args)
-  echo "#$ISSUE_NUMBER: DeepSeek（$DEEPSEEK_MODEL）で起動します。個人設定・メモリ・MCP・共有知識は読み込みません。"
-fi
 
 # 成果物登録用の短期の値を受け取る（#6617）。失敗したら空文字。鍵は標準出力へ出さない。
 fetch_artifact_token() {
@@ -999,8 +1042,6 @@ elif [[ -x "$NOTIFY_SCRIPT" ]]; then
   GATE_HOOK_ENTRY=""
   if [[ -n "$REQUIRED_GATES" ]]; then
     GATE_HOOK_COMMAND="ISSUE_DECK_REQUIRED_GATES=$REQUIRED_GATES $HOOK_COMMAND"
-    # DeepSeekのセッションは計画を`submit-plan.sh`で出すので、差し戻しの文面もそちらを案内する（#6317）
-    [[ -z "$DEEPSEEK_MODEL" ]] || GATE_HOOK_COMMAND="ISSUE_DECK_PLAN_VIA=submit-plan $GATE_HOOK_COMMAND"
     GATE_HOOK_ENTRY=",
       {
         \"matcher\": \"Edit|Write|NotebookEdit\",
@@ -1013,22 +1054,6 @@ elif [[ -x "$NOTIFY_SCRIPT" ]]; then
   HOOK_PERMISSIONS_JSON=""
   if [[ "${ISSUE_DECK_CLAUDE_PERMISSION_MODE:-auto}" == "auto" ]]; then
     HOOK_PERMISSIONS_JSON='  "permissions": { "defaultMode": "auto" },'
-  fi
-  # DeepSeekのセッションは、自動メモリと、worktreeより上のディレクトリの`CLAUDE.md`類（個人の
-  # `~/.claude/CLAUDE.md`を含む）を読み込まない（#6289。`deepseek_session_settings_fields`）
-  if [[ -n "$DEEPSEEK_MODEL" ]]; then
-    HOOK_PERMISSIONS_JSON+=$'\n'"$(deepseek_session_settings_fields "$PWD")"
-    HOOK_PERMISSIONS_JSON="${HOOK_PERMISSIONS_JSON#$'\n'}"
-  fi
-  # DeepSeekのセッションは環境変数にAPIキーを持つので、シェルの展開を含むコマンドを拒否する
-  # （引用符なしのヒアドキュメントで公開の本文へ値が出ないようにする。docs/deepseek.md）
-  DEEPSEEK_GUARD_HOOK_ENTRY=""
-  if [[ -n "$DEEPSEEK_MODEL" ]]; then
-    DEEPSEEK_GUARD_HOOK_ENTRY=",
-      {
-        \"matcher\": \"Bash|Monitor\",
-        \"hooks\": [{ \"type\": \"command\", \"command\": \"python3 '$SCRIPT_DIR/deepseek-bash-guard-hook.py'\" }]
-      }"
   fi
   # 手作業セッションの全ツールに、実行直前の承認を掛ける（#6678）。
   # - matcherを付けない: 書き込み・MCPなど、`Bash`以外の経路も同じ判定を通す
@@ -1061,7 +1086,7 @@ ${HOOK_PERMISSIONS_JSON:+$HOOK_PERMISSIONS_JSON
       {
         "matcher": "Bash",
         "hooks": [{ "type": "command", "command": "$GATE_HOOK_COMMAND" }]
-      }$GATE_HOOK_ENTRY$DEEPSEEK_GUARD_HOOK_ENTRY$MANUAL_STEP_HOOK_ENTRY
+      }$GATE_HOOK_ENTRY$MANUAL_STEP_HOOK_ENTRY
     ],
     "PostToolUse": [
       { "hooks": [{ "type": "command", "command": "$HOOK_COMMAND" }] }
@@ -1095,10 +1120,7 @@ fi
 # Claude Codeが表示するURL（`session-notify.sh`が`~/.claude/sessions/<pid>.json`から拾う）で、
 # **フックを繋いだ後（#2509）もそこへは載らない**——Codexのremote-controlは別の仕組みで、
 # 対応するIDの置き場が無い。
-if [[ -n "$DEEPSEEK_MODEL" ]]; then
-  # Remote Controlはclaude.aiのログインが前提で、DeepSeekのセッションでは使えない（#6289）
-  echo "#$ISSUE_NUMBER: 情報: DeepSeekのセッションのため、Remote Controlは使えません（端末から操作してください）。"
-elif [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_CLAUDE_REMOTE_CONTROL:-1}" != "0" ]]; then
+if [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_CLAUDE_REMOTE_CONTROL:-1}" != "0" ]]; then
   if claude --help 2>/dev/null | grep -q -- "--remote-control"; then
     CLAUDE_EXTRA_ARGS+=(--remote-control "$SESSION_NAME")
   else
@@ -1136,11 +1158,8 @@ fi
 # **本文は全文を載せない。** `ps`にIssue本文が丸ごと出るのを避けるという#1405の理由は残るため、
 # 概要は先頭150文字までの抜粋に限る（`scripts/lib/kickoff-prompt.sh`）。全文が要るときは
 # プロンプトファイルを読む、という前提は変えない。
-# DeepSeekのセッションにはtailnetのURL（ホスト名を含む）を渡さない（#6289）
-KICKOFF_PREVIEW_URL="$PREVIEW_URL"
-[[ -z "$DEEPSEEK_MODEL" ]] || KICKOFF_PREVIEW_URL=""
 KICKOFF_CONTEXT="$(kickoff_prompt_context_block \
-  "$PROMPT_FILE" "$DEV_PORT" "$KICKOFF_PREVIEW_URL" "$DEV_SERVER_STARTED" || true)"
+  "$PROMPT_FILE" "$DEV_PORT" "$PREVIEW_URL" "$DEV_SERVER_STARTED" || true)"
 
 # 畳んだセッションを前回の続きから再開する（#1541）。
 #
@@ -1166,11 +1185,7 @@ KICKOFF_CONTEXT="$(kickoff_prompt_context_block \
 RESUME_CONVERSATION=0
 CODEX_RESUME_THREAD=""
 CLAUDE_RESUME_FLAG="--continue"
-if [[ -n "$DEEPSEEK_MODEL" ]]; then
-  # **DeepSeekのセッションは過去の会話を再開しない**（#6289）。同じworktreeで前にClaudeが動いていれば、
-  # その会話は個人の設定・メモリ・共有知識を読んだもので、再開すると丸ごとDeepSeekへ送られる
-  echo "#$ISSUE_NUMBER: DeepSeekのセッションのため、過去の会話は再開せず新しい会話で始めます。"
-elif [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_SESSION_KIND:-implementation}" == "manual-step" &&
+if [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_SESSION_KIND:-implementation}" == "manual-step" &&
   "${ISSUE_DECK_CLAUDE_RESUME:-1}" != "0" && -n "$TMUX_SESSION_NAME" ]]; then
   # 手作業セッション（#4231。仕組みは横断質問セッション〈#3033・#5051で撤去〉から引き継いだ）。
   # **`--continue`は使わない。** cwdはIssueごとではなくリポジトリごとに固定されているため、
@@ -1188,7 +1203,11 @@ elif [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_SESSION_KIND:-implementation}
 elif [[ "$AGENT_KIND" == "claude" && "${ISSUE_DECK_SESSION_KIND:-implementation}" != "manual-step" &&
   "${ISSUE_DECK_CLAUDE_RESUME:-1}" != "0" ]]; then
   CLAUDE_HISTORY_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(printf '%s' "$PWD" | sed 's/[^a-zA-Z0-9]/-/g')"
-  if compgen -G "$CLAUDE_HISTORY_DIR/*.jsonl" >/dev/null 2>&1; then
+  # **DeepSeekの隔離セッションの会話は、権限のある場所で続けない**（#6783。隔離内が作った文章を
+  # そのまま引き継ぐことになる）。中継が転記を写した先には目印がある
+  if [[ -f "$CLAUDE_HISTORY_DIR/.issue-deck-deepseek" ]]; then
+    echo "#$ISSUE_NUMBER: DeepSeekの会話が残っているため、過去の会話は再開せず新しい会話で始めます。"
+  elif compgen -G "$CLAUDE_HISTORY_DIR/*.jsonl" >/dev/null 2>&1; then
     RESUME_CONVERSATION=1
     CLAUDE_EXTRA_ARGS+=(--continue)
   fi
@@ -1237,13 +1256,6 @@ else
   else
     KICKOFF_PROMPT="${ISSUE_LABEL}の実装を開始してください。あなたへの指示は $PROMPT_FILE にあります。まずこのファイルを読み、確認を待たずにそのまま指示に従って着手してください。"
   fi
-fi
-
-# DeepSeekは過去の会話を再開しないので、使い回すworktreeに前の作業が残っていても知らない（#6311。
-# 終了したセッションを「作業を再開」からDeepSeekで起こし直す経路）。worktreeを新規に作った
-# 起動は`ISSUE_DECK_CLAUDE_RESUME=0`が渡るので足さない
-if [[ -n "$DEEPSEEK_MODEL" && "${ISSUE_DECK_CLAUDE_RESUME:-1}" != "0" ]]; then
-  KICKOFF_PROMPT+=$'\n\n'"このworktreeには前のセッションの作業が残っていることがあります。会話は引き継いでいないので、着手する前に git status、git log origin/develop..HEAD、gh issue view $ISSUE_NUMBER --comments、このブランチのPull Requestの有無を確認し、済んでいる作業はやり直さず残りを続けてください。"
 fi
 
 # **丸投げを禁じる1文を必ず足す**（#2896）。ここが「ツールを呼んだつもりで呼んでいないまま
