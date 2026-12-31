@@ -9,13 +9,12 @@
  */
 
 export type ProgressReportFailureReason =
-  /** PROJECT_V2_OWNER・PROJECT_V2_NUMBERが未設定でProject連携そのものを行わない */
-  | "project_disabled"
   /** issue-deckが接続していないリポジトリ */
   | "unknown_repository"
-  /** ProjectにStatusフィールド（単一選択）が無い、または対象の選択肢が無い */
-  | "unknown_status"
-  /** GitHub上にIssueが無い（削除・移動済み）か、Projectへの追加に失敗した */
+  /**
+   * そのリポジトリに該当するIssueが無い（削除・移動済み、または番号がPRのもの）。
+   * 名前はGitHub Projectsで管理していた頃のもので、報告APIの応答として据え置いている（#6670）
+   */
   | "not_in_project"
   /** closedなIssueを終端（`Done`・`Closed`）より手前へ巻き戻す報告だったため書かなかった（#1348） */
   | "issue_closed"
@@ -25,10 +24,8 @@ export type ProgressReportFailureReason =
   | "unchanged";
 
 const MESSAGES: Record<ProgressReportFailureReason, string | null> = {
-  project_disabled: "GitHub Projectsとの連携が設定されていないため、進捗を変更できません。",
   unknown_repository: "このリポジトリはissue-deckに接続されていないため、進捗を変更できません。",
-  unknown_status: "GitHub Projects側にこのステータスの選択肢が見つかりませんでした。",
-  not_in_project: "GitHub Projectsへの登録に失敗したため、進捗を変更できませんでした。",
+  not_in_project: "Issueが見つからないため、進捗を変更できませんでした。",
   issue_closed: "クローズ済みのIssueは「本番反映済」「対応終了」以外の進捗へ変更できません。",
   // 遷移元を限定した報告（close起点の自動遷移）が対象外だっただけで、何も壊れていない。
   // 画面の進捗セレクトはonlyFromを指定しないため、そもそもここには来ない

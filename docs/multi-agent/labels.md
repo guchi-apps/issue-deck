@@ -122,7 +122,7 @@ Remote Controlを開くボタンの場所（#1915）。
 
 ## Issueの進捗の状態遷移
 
-**進捗はGitHub ProjectsのStatusで管理する。唯一の正はStatusで、進捗ラベルは存在しない。** #991 Phase 5（#1010）で`01.planning`〜`09.main`を廃止した。設計の一次情報源は[progress-status-architecture.md](../progress-status-architecture.md)。
+**進捗はissue-deckのDB（`Issue.projectStatus`）で管理する。これが唯一の正で、進捗ラベルは存在せず、GitHub Projectsの盤面も使わない**（#6670）。#991 Phase 5（#1010）で`01.planning`〜`09.main`を廃止した。設計の一次情報源は[progress-status-architecture.md](../progress-status-architecture.md)。
 
 マルチエージェント運用で進めるIssueは、原則として以下の順でStatusが遷移する。
 

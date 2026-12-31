@@ -4,8 +4,10 @@ import { getCurrentUser } from "@/lib/auth-user";
 import { db } from "@/lib/db";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { getInstallationToken } from "@/lib/github/app-auth";
+import { importIssueByNumber } from "@/lib/github/issue-import";
 import { IssueTransferPartialError, transferIssue } from "@/lib/github/issues-api";
 import {
+  carryProgressToTransferredIssue,
   deleteTransferredSourceIssue,
   syncRepositoryIssues,
   upsertIssueAndGetDisplay,
@@ -65,11 +67,18 @@ async function handlePOST(request: NextRequest) {
     const token = await getInstallationToken(destinationRepository.installation.installationId);
     const transferred = await transferIssue(owner, repo, number, newOwner, newRepo, token);
     const issue = await upsertIssueAndGetDisplay(destinationRepository, transferred);
+    // 進捗の控えはDBにしか無いので、移動元の行を消す前に引き継ぐ（#6670）
+    const carriedStatus = await carryProgressToTransferredIssue(
+      { repositoryId: repository.id, number },
+      transferred.id,
+    );
     // 移動元の行を消す（#2406）。`upsertIssueAndGetDisplay`は移動後のIssue（GitHub上で別IDに
     // なっている）を書くだけなので、消さないと移動元の番号・URLのまま一覧に残り続ける。
     // `issues.transferred` Webhookでも同じ後始末をしているが、到着を待たずにここで消す。
     await deleteTransferredSourceIssue(repository.id, number, transferred.id);
-    return NextResponse.json({ issue });
+    return NextResponse.json({
+      issue: { ...issue, projectStatus: carriedStatus ?? issue.projectStatus },
+    });
   } catch (error) {
     console.error(
       `[POST /api/issues/transfer] ${repositoryFullName}#${number} -> ${newRepositoryFullName}:`,
@@ -79,6 +88,22 @@ async function handlePOST(request: NextRequest) {
     if (error instanceof IssueTransferPartialError) {
       // GitHub上では移動が完了しているため、移動元リポジトリを再同期して孤児化したDB行を
       // 消しておく（移動先への反映はできていないが、誤ったリポジトリに残り続ける状態は解消する）
+      // 消す前に、もう一度だけ移動先を取り込んで進捗を引き継ぐ（#6670）。ここでも取得できなければ
+      // 進捗は引き継げない（移動先は未設定になる）
+      try {
+        const newGithubIssueId = await importIssueByNumber(destinationRepository, error.newNumber);
+        if (newGithubIssueId !== null) {
+          await carryProgressToTransferredIssue(
+            { repositoryId: repository.id, number },
+            Number(newGithubIssueId),
+          );
+        }
+      } catch (carryError) {
+        console.error(
+          `[POST /api/issues/transfer] failed to carry progress to ${newRepositoryFullName}#${error.newNumber}:`,
+          carryError,
+        );
+      }
       try {
         await syncRepositoryIssues(repository);
       } catch (cleanupError) {

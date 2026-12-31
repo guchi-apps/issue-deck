@@ -460,12 +460,14 @@ model Issue {
   // 確認待ちフィルターのソート基準はcheckUserLabeledAtよりこちらを優先する
   lastCommentAt DateTime?
 
-  // GitHub Projects v2 の Status（例: "Implementation"）。projects_v2_item Webhookと
-  // 再同期で反映する。Projectに未登録のIssueはnullで、そのときは従来どおり進捗ラベルから
-  // 解決する（src/lib/issue-progress.ts の resolveProgressStatus）
+  // Issueの進捗（例: "Implementation"）。**この列が進捗の唯一の正で、他に控えは無い**（#6670。
+  // 失うとDBのバックアップからしか戻せない）。書くのは src/lib/github/report-progress.ts の
+  // reportProgressStatus が基本。名前はGitHub Projectsで管理していた頃のまま据え置いている。
+  // 未設定はnullで、画面では未着手として扱う（src/lib/issue-progress.ts の resolveProgressStatus）
   projectStatus String?
 
-  // 対応する ProjectV2Item の node ID。Statusを更新する際の対象指定に使う
+  // 使っていない（#6670）。GitHub Projectsで進捗を管理していた頃のアイテムのID。旧版へ戻せるように
+  // 残してあり、撤去は別Issueで行う
   projectItemId String?
 
   // 本番（main）へ反映済みなのにopenで残っている理由（#6257）。`interim`（途中PRのみ反映）・

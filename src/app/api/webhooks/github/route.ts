@@ -6,11 +6,11 @@ import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { fetchWritePermission, needsWritePermissionCheck } from "@/lib/github/author-write-permission";
 import { type GithubApiIssue } from "@/lib/github/issues-api";
-import { fetchProjectItem } from "@/lib/github/projects-api";
 import { reportProgressStatus } from "@/lib/github/report-progress";
 import { isTrustedGithubAuthor } from "@/lib/github/trusted-author";
 import { CLOSE_TERMINAL_SOURCE_STATUSES, resolveProgressStatus } from "@/lib/issue-progress";
 import {
+  carryProgressToTransferredIssue,
   deleteIssueByGithubId,
   syncRepositoryIssues,
   updateQaAnswerPendingState,
@@ -154,7 +154,9 @@ async function handleIssuesEvent(payload: {
     // 移動でIssueのGitHub IDは変わるため、移動元の行は上の`upsert`（`githubIssueId`がキー）では
     // 更新されず残る。**IDが変わったときだけ**消す——同じIDなら上の`upsert`が同じ行を移動先へ
     // 書き換えており、消すとその行に紐づくローカルの記録（`00.check-user`の待ち時間など）を失う。
+    // 進捗の控えはDBにしか無いので、消す前に引き継ぐ（#6670）。
     if (newIssue.id !== payload.issue.id) {
+      await carryProgressToTransferredIssue({ githubIssueId: payload.issue.id }, newIssue.id);
       await deleteIssueByGithubId(payload.issue.id);
     }
     return;
@@ -200,7 +202,7 @@ async function handleIssuesEvent(payload: {
  * 終端（`Closed`）へ送る（#1856）。
  *
  * **ワークフロー（`reusable-issue-labels.yml`の`cleanup-on-close`）ではなくここに置く。**
- * Projectへの読み書きはissue-deckに一本化するという#991の中核の判断に沿ううえ、
+ * 進捗の読み書きはissue-deckに一本化するという#991の中核の判断に沿ううえ、
  * ワークフロー側へ入れると`workflows/vN`タグを配布先リポジトリすべてへ配り直すまで効かない。
  * issue-deckのGitHub Appは接続済みの全リポジトリの`issues`イベントを既に受けており、
  * **`GITHUB_TOKEN`起点のcloseでもApp宛のWebhookは届く**（他のワークフローを起動しないという
@@ -208,8 +210,7 @@ async function handleIssuesEvent(payload: {
  * `main-pr-merged`が`gh issue close`した場合もここへ来るが、そちらは`Develop`・`Release`から
  * closeするため対象外になり、`done`の報告と競合しない。
  *
- * DBの`projectStatus`での事前判定は、無関係なcloseでGraphQLを叩かないための足切りにすぎない。
- * **正しさは`onlyFrom`側（Projectの実物を読む）が担保する。**
+ * ここでの事前判定は足切りにすぎない。**正しさは`onlyFrom`側（更新の条件に含める）が担保する。**
  */
 async function closeStrandedProgress(
   repositoryId: string,
@@ -502,74 +503,6 @@ async function handleInstallationEvent(payload: {
   }
 }
 
-/**
- * GitHub Projects v2 のカンバン操作を受けて、対応するIssueのStatusをDBへ反映する（#991）。
- *
- * ペイロードは`content_node_id`（GraphQLのnode ID）しか持たず、DBが持つ`githubIssueId`
- * （RESTの数値ID）と直接突き合わせられない。そのため`fetchProjectItem`でnodeを解決し、
- * ついでに現在のStatusも取得する。`changes`を見ない設計にしているのは、`created`・`restored`
- * のように`changes`を持たないactionでも同じ経路で扱えるようにするため。
- */
-async function handleProjectsV2ItemEvent(payload: {
-  action: string;
-  projects_v2_item: { node_id: string };
-  installation?: { id: number };
-  organization?: { login: string };
-  sender?: { login?: string };
-}) {
-  const installation = payload.installation?.id
-    ? await db.githubInstallation.findUnique({
-        where: { installationId: payload.installation.id },
-      })
-    : payload.organization
-      ? await db.githubInstallation.findFirst({
-          where: { accountLogin: payload.organization.login },
-        })
-      : null;
-  if (!installation) return;
-
-  // Projectから外れた場合はStatusを消し、進捗ラベル起点の判定へ戻す（フォールバック）
-  if (payload.action === "deleted" || payload.action === "archived") {
-    await db.issue.updateMany({
-      where: { projectItemId: payload.projects_v2_item.node_id },
-      data: { projectStatus: null, projectItemId: null },
-    });
-    return;
-  }
-
-  const token = await getInstallationToken(installation.installationId);
-  const item = await fetchProjectItem(payload.projects_v2_item.node_id, token);
-  // Issue以外（PR等）が追加された場合はnullになる。運用対象外なので何もしない
-  if (!item) return;
-
-  const repository = await db.repository.findUnique({
-    where: { githubRepositoryId: item.repositoryDatabaseId },
-  });
-  // issue-deckが接続していないリポジトリのIssueは無視する（handleIssuesEventと同じ方針）
-  if (!repository) return;
-
-  const issue = await db.issue.findUnique({
-    where: { repositoryId_number: { repositoryId: repository.id, number: item.issueNumber } },
-    select: { projectStatus: true, state: true, labels: { select: { name: true } } },
-  });
-  const previousStatus = issue?.projectStatus ?? null;
-
-  // 遷移前のStatusを条件に含めた比較更新にする（compare-and-set）。Webhookの再配信や
-  // 同一イベントの同時配信があっても、実際に状態を進めた1回だけがcount > 0になるため、
-  // 後続の起動が二重に走らない（#991 Phase 3）。
-  const updated = await db.issue.updateMany({
-    where: {
-      repositoryId: repository.id,
-      number: item.issueNumber,
-      projectStatus: previousStatus,
-    },
-    data: { projectStatus: item.status, projectItemId: item.itemId },
-  });
-  if (updated.count === 0) return;
-
-  // GitHub上のStatus変更は状態の同期のみ。実装はIssueDeckのホスト選択から開始する。
-}
-
 export function POST(request: NextRequest) {
   return withGithubApiFeature("setup", () => handlePOST(request));
 }
@@ -601,8 +534,6 @@ async function handlePOST(request: NextRequest) {
       await handleInstallationRepositoriesEvent(payload);
     } else if (event === "installation") {
       await handleInstallationEvent(payload);
-    } else if (event === "projects_v2_item") {
-      await handleProjectsV2ItemEvent(payload);
     } else if (event === "release") {
       await handleReleaseEvent(payload);
     }

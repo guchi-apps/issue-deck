@@ -115,8 +115,8 @@ GitHubの現在のアーカイブ状態を見ているため（[`lib/github/work
 
 ### 判断の理由
 
-- **盤面に載せない。** 載せる条件は`claude-issue-dispatch.yml`を持つこと（`hasClaudeWorkflow`。
-  `src/lib/github/sync-project-status.ts`）で、実装を行わないこのリポジトリには置いていない。
+- **盤面に載せない。** 進捗を補う条件はホストが実行できるリポジトリであること
+  （`src/lib/github/progress-reconcile.ts`）で、実装を行わないこのリポジトリは登録していない。
   質問Issueは#1514で分離した画面の「質問」ビューで見る。載せたい場合の手段は
   「`claude-issue-dispatch.yml`を置く」か「issue-deck側の掲載条件を広げる」の2つだが、
   どちらも質問に実装フローの導線（「実装を開始」・リリース）を持ち込むため採らなかった
@@ -183,10 +183,8 @@ guchi-apps/question#39）、アプリのコードを持たない。**サブPCの
   候補のリポジトリが残り続ける。** 構想1件＝Issue 1本＋`ideas/<候補名>/`ディレクトリで回し、
   育った構想は画面の「新規アプリを立ち上げる」で本リポジトリを作ってから成果物を移す
 - **無人実行（`claude-issue-dispatch.yml`）は入れない。** 構想を練るのは対話が要る作業で、
-  GitHub Actionsの片道実行と噛み合わない。入れないので**`hasClaudeWorkflow`は偽**になり、
-  `addMissingProjectItems`（[`lib/github/sync-project-status.ts`](../src/lib/github/sync-project-status.ts)）の
-  自動追加の対象にはならない。盤面へ載るのはローカルセッションが起動時に進捗報告API
-  （`POST /api/progress`）を叩いたIssueだけ
+  GitHub Actionsの片道実行と噛み合わない。進捗は、ローカルセッションが起動時に進捗報告API
+  （`POST /api/progress`）を叩いたIssueから付く
 - **進捗は当初`Implementation`で止まっていたが、guchi-apps/ideas#5で解消した**（#2497）。
   `Develop PR`以降を報告するのは`issue-labels.yml`のcallerで、追加前はこのリポジトリに
   `.github/workflows/`自体が無かった（`docs`#3・`subpc`#10・#14・#19と同じ状態で、
@@ -1065,9 +1063,8 @@ guchi-apps/subpc#32、`docs`は#1901・guchi-apps/docs#59、`vps`は2026-08-22�
   整備は**リポジトリごとの子Issue**で行った（`CLAUDE.md`「複数リポジトリに影響する変更は、
   リポジトリごとにIssueを分ける」）。旧世代の進捗ラベルが付いたopen Issueは3件とも無く、
   カンバンへの書き戻しは不要だった
-- **進捗（Project Status）は起動したIssueだけが盤面に載る。** 報告API（`POST /api/progress`）は
-  未登録なら`addProjectItem`で追加する（`src/lib/github/report-progress.ts`）が、一括同期
-  （`syncProjectStatuses`）は`hasClaudeWorkflow: true`で絞るため取り込まれない
+- **進捗は、起動したIssueから付く**（報告API`POST /api/progress`。`src/lib/github/report-progress.ts`）。
+  再同期の補完（`fillMissingProgress`）は、ホストが実行できると申告したリポジトリだけが対象
 - **3件とも既定ブランチは`main`のまま。** 汎用ランチャーは`origin/HEAD`を正とするので`main`から
   分岐し`main`宛PRになる。`subpc`・`vps`は`deploy.yml`が`push: main`なので、**マージがそのまま
   本番反映**になる。2026-08-16に`subpc`・`vps`へ`develop`とリリースフローを入れたが、

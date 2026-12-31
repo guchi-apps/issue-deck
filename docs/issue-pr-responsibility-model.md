@@ -95,7 +95,7 @@ issue #3334 の設計ドキュメント。IssueDeckにおけるIssueとPull Requ
 
 ### Issue
 
-**唯一の正はGitHub Projects v2のStatus**（`ProgressStatusKey`。
+**唯一の正はissue-deckのDBの進捗**（`Issue.projectStatus`・`ProgressStatusKey`。#6670。
 [docs/progress-status-architecture.md](progress-status-architecture.md)が設計の一次情報源）。
 このIssueの起票時に検討した7段階の概念モデルは、追加のStatus値を増やさず既存の8段階へ
 次のようにマッピングする。
@@ -115,7 +115,7 @@ issue #3334 の設計ドキュメント。IssueDeckにおけるIssueとPull Requ
 [docs/progress-status-architecture.md](progress-status-architecture.md)「`Develop PR`・
 `Develop`は最新のPRの状態であり、Issueの完了ではない」）、追加対応で同じStatusへ往復するのは
 正常な挙動として扱われている。ここへ「確認待ち」を独立のStatus値として割り込ませると、
-GitHub Projectsのフィールド定義を全リポジトリで変更する必要が生じ、影響範囲がこのIssueの
+全リポジトリのワークフローの報告を変更する必要が生じ、影響範囲がこのIssueの
 「対象外: 各リポジトリ固有の例外を、このIssueだけで完全に統一すること」を超える。代わりに、
 Issue本文の「完了条件」をGitHubのタスクリスト記法（`- [ ]`）で書けば、Issue詳細画面は
 既にこれをインタラクティブなチェックリストとして表示する（`use-issue-task-list.ts`。もともと
@@ -243,7 +243,7 @@ Issueの種類に応じたテンプレート差分は、既にある実例をそ
   可否・状態表示）には影響しない。後方互換は`parsePullRequestRole`が`null`を返すことで自然に
   成立する（型・APIレスポンスへの追加フィールドであり、既存フィールドの意味は変えていない）
 - **Project Statusの8段階（`ProgressStatusKey`）は変更しない。** 上記の7段階モデルは概念上の
-  整理であり、GitHub Projectsのフィールド定義・各ワークフローの報告先は変更不要
+  整理であり、各ワークフローの報告先は変更不要
 - **既存の`docs/multi-agent/branching.md`・`docs/cross-repo-setup-guide.md`等に残る同旨の記述は
   削除せず、本ドキュメントへの参照を添える形で残す。** 実装エージェントが読む場所（プロンプト）
   は分散しているため、正本を1箇所に決めて他は要約＋リンクにする方が、各プロンプトの独立した

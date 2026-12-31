@@ -395,9 +395,8 @@ failed to update https://github.com/guchi-apps/vps/issues/68: '11.local' not fou
 - 逆に`00.check-user`は、`AskUserQuestion`のときに**付与エンドポイントが色も説明も無いラベルを
   その場で作ってしまう**（`src/lib/dispatch/check-user-labels.ts`）。理由ラベル（`01.check-*`）は
   リポジトリに定義があるものしか付かないのでガードが効く
-- 進捗（Project Status）は、報告API（`POST /api/progress`）が未登録なら`addProjectItem`で追加する
-  ため**起動したIssueだけ盤面に載る**。一括同期（`syncProjectStatuses`）は`hasClaudeWorkflow: true`で
-  絞るので取り込まれず、非対称が残る
+- 進捗は、報告API（`POST /api/progress`）が届いたIssueから付く。再同期の補完（`fillMissingProgress`）は
+  ホストが実行できると申告したリポジトリだけが対象になる
 
 **ラベル体系の整備は対象リポジトリごとのIssueで行う**（`CLAUDE.md`「複数リポジトリに影響する変更は、
 リポジトリごとにIssueを分ける」）。載せる側（issue-deck）でやるのはポート帯の確保までにする。
