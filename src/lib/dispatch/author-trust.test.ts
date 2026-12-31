@@ -5,8 +5,7 @@ import { CLAUDE_MODEL_VALUES, DEEPSEEK_LOCAL_MODEL_VALUES } from "@/lib/app-sett
 const db = vi.hoisted(() => ({
   dispatchJob: { findMany: vi.fn() },
   sessionUsage: { findMany: vi.fn() },
-  implementationRun: { count: vi.fn() },
-  dispatchSession: { count: vi.fn() },
+  implementationRun: { findMany: vi.fn() },
 }));
 vi.mock("@/lib/db", () => ({ db }));
 
@@ -21,8 +20,7 @@ const job = (agent: string, claudeModel: string | null = null, codexModel: strin
 beforeEach(() => {
   db.dispatchJob.findMany.mockReset().mockResolvedValue([]);
   db.sessionUsage.findMany.mockReset().mockResolvedValue([]);
-  db.implementationRun.count.mockReset().mockResolvedValue(0);
-  db.dispatchSession.count.mockReset().mockResolvedValue(0);
+  db.implementationRun.findMany.mockReset().mockResolvedValue([]);
 });
 
 describe("untrustedJobModel", () => {
@@ -73,6 +71,19 @@ describe("resolveAuthorTrust", () => {
       where.issueNumber ? [] : [job("claude", "deepseek-v4-pro")],
     );
     expect((await resolveAuthorTrust("o/r", issue)).trust).toBe("untrusted");
+  });
+
+  it("実行記録だけではモデルを確認できないので、直近にDeepSeekを起動していれば信頼しない", async () => {
+    db.implementationRun.findMany.mockResolvedValue([{ agent: "claude" }]);
+    db.dispatchJob.findMany.mockImplementation(async ({ where }) =>
+      where.issueNumber ? [] : [job("claude", "deepseek-v4-pro")],
+    );
+    expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");
+  });
+
+  it("実行記録のエージェントが許可リスト外なら信頼しない", async () => {
+    db.implementationRun.findMany.mockResolvedValue([{ agent: "new-agent" }]);
+    expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");
   });
 
   it("記録の無いPRでも、直近の起動が無ければ従来どおり", async () => {

@@ -72,11 +72,16 @@ export async function resolveAuthorTrust(
       jobs.map(untrustedJobModel).find(Boolean) ?? usages.map((u) => untrustedUsedModel(u.models)).find(Boolean);
     if (model) return untrusted(`Issue #${issueNumber} の実装に ${model} が使われた記録があります`);
 
-    const known =
-      jobs.length > 0 ||
-      usages.length > 0 ||
-      (await db.implementationRun.count({ where: { repositoryFullName, issueNumber } })) > 0 ||
-      (await db.dispatchSession.count({ where: { repositoryFullName, issueNumber } })) > 0;
+    // 実装の実行記録・セッション記録は、あっても使用モデルを確認できないので「記録あり」にしない。
+    // 実行記録のエージェントが許可リスト外のときだけ疑う
+    const runs = await db.implementationRun.findMany({
+      where: { repositoryFullName, issueNumber },
+      select: { agent: true },
+    });
+    const runAgent = runs.map((r) => r.agent).find((a) => !TRUSTED_AGENTS.has(a));
+    if (runAgent) return untrusted(`Issue #${issueNumber} の実装に ${runAgent} が使われた記録があります`);
+
+    const known = jobs.length > 0 || usages.length > 0;
     if (known) return { trust: "trusted", reason: "実装の記録に信頼しないモデルはありません" };
   }
 

@@ -1769,7 +1769,7 @@ jobs:
               # 今回の実行の開始(再実行ならその再実行の開始)以降に投稿されたコメントだけを読む
               RUN_STARTED_AT="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}" --jq '.run_started_at')"
               UNTRUSTED_VERDICT="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
-                --jq ".[] | select(.user.type == \"Bot\" and .created_at >= \"${RUN_STARTED_AT}\") | .body" \
+                --jq ".[] | select(.user.login == \"github-actions[bot]\" and .created_at >= \"${RUN_STARTED_AT}\") | .body" \
                 | grep -oE "issue-deck-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}" \
                 | tail -n 1 | sed -E 's/^.*verdict:([a-z-]+) sha=.*$/\1/' || true)"
             fi
