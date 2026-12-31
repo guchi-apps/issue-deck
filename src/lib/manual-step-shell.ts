@@ -4,6 +4,7 @@
  * **bashの全文法は扱わない。** 読めたと言い切れる形だけを返し、少しでも迷う構文（変数展開・
  * コマンド置換・グロブ・サブシェル・制御構文・代入・バックグラウンド実行など）は理由付きで
  * `null`にする。呼び出し側はそれを「承認が要る」に倒すので、対応を増やさなくても危険にはならない。
+ * ただし引用符の外の`*`だけは語に`glob`の印を付けて返し、通してよいコマンドかは呼び出し側が決める（#6716）。
  *
  * 空白は**ASCIIの空白・タブ・改行だけ**を区切りにする（全角空白などでbashは語を区切らない）。
  *
@@ -17,6 +18,8 @@ export type ShellWord = {
   dynamic: boolean;
   /** `$MANUAL_STEP_VPS_SSH_TARGET`そのもの */
   vpsTarget: boolean;
+  /** 引用符の外の`*`を含む。実行時にファイル名へ展開される */
+  glob: boolean;
 };
 
 export type ShellRedirect = {
@@ -171,7 +174,7 @@ class Parser {
       const word = this.readWord();
       const raw = this.source.slice(start, this.pos);
       const quoted = /['"\\]/.test(raw);
-      if (word.value === "" || word.dynamic || word.vpsTarget) fail("ヒアドキュメントの終端が読み取れません");
+      if (word.value === "" || word.dynamic || word.vpsTarget || word.glob) fail("ヒアドキュメントの終端が読み取れません");
       this.pendingHeredocs.push({ delimiter: word.value, quoted, stripTabs: operator === "<<-" });
       this.current.redirects.push({ kind: "heredoc", path: "" });
       return;
@@ -197,7 +200,7 @@ class Parser {
   private readRedirectTarget(): string {
     this.skipBlanks();
     const word = this.readWord();
-    if (word.value === "" || word.dynamic || word.vpsTarget) fail("リダイレクトの相手が読み取れません");
+    if (word.value === "" || word.dynamic || word.vpsTarget || word.glob) fail("リダイレクトの相手が読み取れません");
     return word.value;
   }
 
@@ -226,7 +229,7 @@ class Parser {
 
   /** 1語を読む。空白・演算子で終わる */
   private readWord(): ShellWord {
-    const word: ShellWord = { value: "", dynamic: false, vpsTarget: false };
+    const word: ShellWord = { value: "", dynamic: false, vpsTarget: false, glob: false };
     const start = this.pos;
     while (this.pos < this.source.length) {
       const char = this.source[this.pos];
@@ -249,7 +252,11 @@ class Parser {
         this.readVariable(word);
       } else if (char === "`") {
         fail("コマンド置換を含みます");
-      } else if (char === "*" || char === "?") {
+      } else if (char === "*") {
+        word.glob = true;
+        word.value += char;
+        this.pos += 1;
+      } else if (char === "?") {
         fail("ワイルドカードを含みます");
       } else if (char === "[" || char === "]") {
         // `[`コマンドと、その閉じだけ

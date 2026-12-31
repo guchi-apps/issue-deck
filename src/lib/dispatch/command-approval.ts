@@ -21,6 +21,16 @@ export type CommandApprovalView = {
   status: CommandApprovalStatus;
   expiresAt: string;
   createdAt: string;
+  /** 同じIssueで直前に許可した操作（#6716）。続けて出た依頼を見分けるために出す */
+  previous: PreviousCommandApproval | null;
+};
+
+export type PreviousCommandApproval = {
+  toolName: string;
+  command: string;
+  decidedAt: string;
+  /** セッションが許可を受け取った（＝実行へ進んだ）。成否までは分からない */
+  delivered: boolean;
 };
 
 export type CommandApprovalDecision = "approve" | "reject";

@@ -19,7 +19,10 @@ import type { ManualStepCommandTarget } from "@/lib/manual-step-approval";
  * 自分の答えを待っている。
  */
 
-function toView(row: ManualStepCommandApproval): CommandApprovalView {
+function toView(
+  row: ManualStepCommandApproval,
+  previous: ManualStepCommandApproval | null = null,
+): CommandApprovalView {
   return {
     id: row.id,
     repositoryFullName: row.repositoryFullName,
@@ -34,6 +37,14 @@ function toView(row: ManualStepCommandApproval): CommandApprovalView {
     status: row.status,
     expiresAt: row.expiresAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
+    previous: previous?.decidedAt
+      ? {
+          toolName: previous.toolName,
+          command: previous.command,
+          decidedAt: previous.decidedAt.toISOString(),
+          delivered: previous.deliveredAt !== null,
+        }
+      : null,
   };
 }
 
@@ -154,7 +165,29 @@ export async function listWaitingCommandApprovals(
     select: { fullName: true },
   });
   const names = new Set(accessible.map((repository) => repository.fullName));
-  return rows.filter((row) => names.has(row.repositoryFullName)).map(toView);
+  return Promise.all(
+    rows
+      .filter((row) => names.has(row.repositoryFullName))
+      .map(async (row) => toView(row, await findPreviousApproved(row, now))),
+  );
+}
+
+/** これより前の許可は「直前」として出さない（承認の待ち時間より長い、前のセッションのもの） */
+const PREVIOUS_APPROVAL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+function findPreviousApproved(
+  row: ManualStepCommandApproval,
+  now: Date,
+): Promise<ManualStepCommandApproval | null> {
+  return db.manualStepCommandApproval.findFirst({
+    where: {
+      repositoryFullName: row.repositoryFullName,
+      issueNumber: row.issueNumber,
+      status: "APPROVED",
+      decidedAt: { gte: new Date(now.getTime() - PREVIOUS_APPROVAL_MAX_AGE_MS) },
+    },
+    orderBy: { decidedAt: "desc" },
+  });
 }
 
 export async function sweepCommandApprovals(now: Date = new Date()): Promise<void> {
