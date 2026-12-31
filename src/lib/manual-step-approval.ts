@@ -63,8 +63,6 @@ const PASS_TOOLS = new Set([
   "KillBash",
   "ToolSearch",
   "Skill",
-  "WebSearch",
-  "WebFetch",
 ]);
 
 const COMMAND_TOOLS = new Set(["Bash", "Monitor"]);
@@ -90,6 +88,14 @@ export function classifyManualStepToolCall(
     return approval(`${toolName}: ${input.file_path}`, "local", [
       "ファイルの中身を読みます（秘密値が含まれないと確かめられない場所です）",
     ]);
+  }
+
+  // 外へ送る経路。URLは`curl`と同じ基準にし、検索語は任意の文字列を送れるので必ず承認を取る
+  if (toolName === "WebFetch" && typeof input.url === "string" && isReadableUrl(input.url)) {
+    return { kind: "pass" };
+  }
+  if (toolName === "WebFetch" || toolName === "WebSearch") {
+    return approval(render(toolName, input), "external", ["外部へ送信します"]);
   }
 
   // ファイル名しか出さない
@@ -405,9 +411,10 @@ const RULES: Record<string, Rule> = {
   curl: checkCurl,
   pnpm: checkPnpm,
 
-  dig: plain({}, (operand) => /^(\+short|[\w.-]+)$/.test(operand)),
-  host: plain({}, (operand) => /^[\w.-]+$/.test(operand)),
-  ping: plain({ values: { "-c": /^\d{1,2}$/, "-W": NUMBER } }, (operand) => /^[\w.:-]+$/.test(operand)),
+  // 名前解決も宛先へ文字列を送るので、`curl`と同じく自分の公開ホストだけ
+  dig: plain({}, (operand) => /^(\+short|A|AAAA|CNAME|MX|NS|TXT)$/.test(operand) || isOwnHost(operand)),
+  host: plain({}, (operand) => isOwnHost(operand)),
+  ping: plain({ values: { "-c": /^\d{1,2}$/, "-W": NUMBER } }, (operand) => isOwnHost(operand)),
   ss: plain({ bundle: "ltnua" }, () => false),
   ps: checkPs,
   docker: (args, scope) =>
@@ -643,7 +650,12 @@ function checkGh(args: string[], scope: Scope): Verdict {
   if (group === "auth" && action === "status") return rest.length === 0 ? OK : BAD_OPTION;
   if (group === "api") return checkGhApi(args.slice(1), scope);
   if (GH_READ_COMMANDS.has(`${group} ${action}`)) {
-    return readOperands(rest, GH_READ_OPTIONS, scope) ? OK : BAD_OPTION;
+    const operands = readOperands(rest, GH_READ_OPTIONS, scope);
+    if (!operands) return BAD_OPTION;
+    // URLや`ホスト/owner/repo`を引数にすると、`gh`はそのホストへ接続する。`search`の引数は検索語
+    return group === "search" || operands.every((operand) => !operand.includes("://") && operand.split("/").length < 3)
+      ? OK
+      : no("GitHub以外のホストへ接続する可能性があります");
   }
   if (group === "issue" && action !== undefined && Object.hasOwn(GH_OWN_ISSUE_OPTIONS, action)) {
     return checkGhOwnIssue(rest, GH_OWN_ISSUE_OPTIONS[action], scope);
@@ -730,6 +742,9 @@ const READABLE_URL = new RegExp(
 );
 
 const isReadableUrl = (value: string) => READABLE_URL.test(value);
+
+const OWN_HOST = new RegExp(`^([a-z0-9-]+\\.)*(${OWN_DOMAINS.join("|")})$`, "i");
+const isOwnHost = (value: string) => OWN_HOST.test(value);
 
 /** 登録済みのVPSへの接続だけ。中身も同じ基準で判定する */
 function checkSsh(words: ShellWord[], scope: Scope): Verdict {
