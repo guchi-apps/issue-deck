@@ -1224,7 +1224,7 @@ fi
 
 if [[ "$RESUME_CONVERSATION" == "1" && "${ISSUE_DECK_SESSION_KIND:-implementation}" == "manual-step" ]]; then
   # 手作業セッション（#4231）。実施済みの手順をやり直さないよう、本文のチェック状況を読み直させる
-  KICKOFF_PROMPT="${ISSUE_LABEL}の手作業セッションを再開しました。前回の会話の続きです。最初からやり直さず、まず gh issue view $ISSUE_NUMBER --repo ${REPO_SLUG:-<手作業Issueのリポジトリ>} --comments で本文のチェック状況と前回以降のコメントを確認し、$PROMPT_FILE を読み直したうえで、実施済みの手順は繰り返さず残りを続けてください。"
+  KICKOFF_PROMPT="${ISSUE_LABEL}の手作業セッションを再開しました。前回の会話の続きです。最初からやり直さず、まず $PROMPT_FILE を読み直し、そこに書かれたコマンドで本文のチェック状況と前回以降のコメントを確認したうえで（コメントの絞り込みは外さない）、実施済みの手順は繰り返さず残りを続けてください。"
 elif [[ "$RESUME_CONVERSATION" == "1" ]]; then
   # **「実装を開始してください」を渡してはいけない。** 前回の会話が載った状態でこの1行を渡すと、
   # 済んだ作業を最初からやり直しかねない。代わりに、前回以降に増えたもの（Issueコメント・

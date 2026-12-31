@@ -47,6 +47,10 @@ describe("そのまま実行するコマンド", () => {
     "systemctl --user is-active sample.service || echo '--- stopped'",
     "# 確認'する\ngit status",
     "test -f package.json && echo ok; [ -d src ]",
+    "dig +short sample.gucchii.com A",
+    "host sample.guchi-apps.workers.dev",
+    "ping -c 1 gucchii.com",
+    "gh repo view example/sample",
   ])("%s", (command) => {
     expect(bash(command)).toBe("pass");
   });
@@ -118,6 +122,19 @@ describe("承認へ回すコマンド", () => {
     "gh issue comment 12 --body x",
     "gh issue comment 12 --repo example/other --body x",
     "gh issue comment 12 --repo example/sample --body-file .env",
+    // 任意の宛先へ送れる経路
+    "dig data.example.com",
+    "dig +short sample.gucchii.com @example.com",
+    "dig gucchii.com.example.com",
+    "host example.com",
+    "host sample.gucchii.com example.com",
+    "ping -c 1 example.com",
+    "ping -c 1 192.0.2.1",
+    "ssh deploy@vps.example 'ping -c 1 example.com'",
+    "gh repo view example.com/owner/repo",
+    "gh issue view https://example.com/owner/repo/issues/1",
+    "echo x > /dev/tcp/example.com/80",
+    "cat < /dev/tcp/example.com/80",
     // 読み切れない構文
     "echo $(cat .env)",
     "echo `cat .env`",
@@ -245,6 +262,21 @@ describe("Bash以外のツール", () => {
     expect(tool("Write", { file_path: `${TMP}/body.md`, content: "x" })).toBe("pass");
     expect(tool("Grep", { pattern: "x" })).toBe("pass");
     expect(tool("Monitor", { command: "git status" })).toBe("pass");
+  });
+
+  it("WebFetchは自分の公開URLだけを通し、任意のURLとWebSearchは承認へ回す", () => {
+    expect(tool("WebFetch", { url: "https://sample.gucchii.com/api/health", prompt: "x" })).toBe("pass");
+    for (const url of [
+      "https://example.com/",
+      "https://sample.gucchii.com/?data=1",
+      "https://gucchii.com.example.com/",
+      "https://gucchii.com@example.com/",
+      "http://localhost:3000/",
+    ]) {
+      expect(tool("WebFetch", { url, prompt: "x" })).toBe("approval");
+    }
+    expect(tool("WebFetch", {})).toBe("approval");
+    expect(tool("WebSearch", { query: "x" })).toBe("approval");
   });
 
   it("秘密値・書き換え・知らないツールは承認へ回す", () => {

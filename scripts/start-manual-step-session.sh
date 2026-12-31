@@ -172,8 +172,13 @@ fi
 # --- プロンプトの生成 ----------------------------------------------------------
 echo "#$ISSUE_NUMBER: 手作業Issueを取得しています（$FULL_NAME）..."
 if ! ISSUE_JSON="$(gh issue view "$ISSUE_NUMBER" --repo "$FULL_NAME" \
-  --json number,title,body,comments,labels 2>/dev/null)"; then
+  --json number,title,body,labels 2>/dev/null)"; then
   echo "Error: Issue #$ISSUE_NUMBER（$FULL_NAME）を取得できませんでした。" >&2
+  exit 1
+fi
+# コメントはRESTで取る。投稿者の立場と、botの正確な名前（`…[bot]`）が要るため
+if ! COMMENTS_JSON="$(gh api --paginate "repos/$FULL_NAME/issues/$ISSUE_NUMBER/comments" 2>/dev/null)"; then
+  echo "Error: Issue #$ISSUE_NUMBER（$FULL_NAME）のコメントを取得できませんでした。" >&2
   exit 1
 fi
 # 対象は手作業Issueだけ。issue-deck側（`enqueueManualStepSessionJob`）でも見ているが、
@@ -196,7 +201,9 @@ HOST_CAPABILITIES="$(format_session_capabilities 2>/dev/null)" ||
 export HOST_CAPABILITIES
 ISSUE_JSON_FILE="$(mktemp)"
 printf '%s' "$ISSUE_JSON" >"$ISSUE_JSON_FILE"
-python3 - "$ISSUE_JSON_FILE" "$PROMPT_TEMPLATE" "$FULL_NAME" "$SESSION_DIR" "$REPO_DIR" "${DISPATCH_HOST_NAME:-$(hostname -s)}" "$MANUAL_STEP_TMP_DIR" \
+COMMENTS_JSON_FILE="$(mktemp)"
+printf '%s' "$COMMENTS_JSON" >"$COMMENTS_JSON_FILE"
+python3 - "$ISSUE_JSON_FILE" "$PROMPT_TEMPLATE" "$FULL_NAME" "$SESSION_DIR" "$REPO_DIR" "${DISPATCH_HOST_NAME:-$(hostname -s)}" "$MANUAL_STEP_TMP_DIR" "$COMMENTS_JSON_FILE" \
   >"$PROMPT_FILE" <<'PY'
 import json
 import os
@@ -208,13 +215,30 @@ with open(issue_json_path, encoding="utf-8") as f:
 with open(template_path, encoding="utf-8") as f:
     template = f.read()
 
-comments = issue.get("comments", [])
+with open(sys.argv[8], encoding="utf-8") as f:
+    raw = f.read().strip()
+# `--paginate`はページごとの配列を続けて出すことがある
+comments = []
+decoder = json.JSONDecoder()
+position = 0
+while position < len(raw):
+    page, position = decoder.raw_decode(raw, position)
+    comments.extend(page)
+    while position < len(raw) and raw[position].isspace():
+        position += 1
+# 指示ファイルへ入れるのは、オーナー・メンバー・issue-deckのApp botの投稿だけ（公開Issueは誰でも書ける）
+comments = [
+    c
+    for c in comments
+    if c.get("author_association") in ("OWNER", "MEMBER")
+    or (c.get("user") or {}).get("login") == "issue-deck[bot]"
+]
 if comments:
     comment_text = "\n\n".join(
         "- {login} ({created_at}):\n{body}".format(
-            login=(c.get("author") or {}).get("login", "unknown"),
-            created_at=c.get("createdAt", ""),
-            body=c.get("body", ""),
+            login=(c.get("user") or {}).get("login", "unknown"),
+            created_at=c.get("created_at", ""),
+            body=c.get("body") or "",
         )
         for c in comments
     )
@@ -238,7 +262,7 @@ for placeholder, value in replacements.items():
     result = result.replace(placeholder, value)
 sys.stdout.write(result)
 PY
-rm -f "$ISSUE_JSON_FILE"
+rm -f "$ISSUE_JSON_FILE" "$COMMENTS_JSON_FILE"
 
 if [[ "$PREPARE_ONLY" -eq 1 ]]; then
   echo "#$ISSUE_NUMBER: 準備が完了しました。"
