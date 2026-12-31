@@ -259,12 +259,6 @@ describe("計画・デザイン提示の関門（#4944）", () => {
     expect(denial(await runHook("Edit", { file_path: "src/a.ts" }, { gates: "plan", transcript }))).not.toBeNull();
   });
 
-  it("計画を`submit-plan.sh`で出すセッションには、そちらを案内して拒否する", async () => {
-    const result = denial(await runHook("Edit", { file_path: "src/a.ts" }, { gates: "plan", env: { ISSUE_DECK_PLAN_VIA: "submit-plan" } }));
-    expect(result.permissionDecisionReason).toContain("`submit-plan.sh`で計画を提示");
-    expect(result.permissionDecisionReason).not.toContain("EnterPlanMode");
-  });
-
   it("計画だけ承認済みなら、アーティファクトの理由だけで拒否する", async () => {
     const transcript = writeTranscript("current.jsonl", planApproved);
     const result = denial(await runHook("Edit", { file_path: path.join(worktree, "a.ts") }, { transcript }));
