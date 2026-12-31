@@ -34,8 +34,8 @@ IssueDeckのGitHub App認証は`src/lib/github/app-auth.ts`（`@octokit/auth-app
 gh api /orgs/guchi-apps/installations \
   --jq '.installations[] | select(.app_slug=="issue-deck") | .permissions'
 # => {"actions":"write","administration":"write","checks":"read","contents":"write",
-#     "issues":"write","metadata":"read","organization_projects":"write",
-#     "pull_requests":"write","workflows":"write"}
+#     "issues":"write","metadata":"read","pull_requests":"write",
+#     "statuses":"write","workflows":"write"}
 ```
 
 権限を前提にした設計判断をするときは、下の実測表ではなくこのコマンドを実行して確かめる
@@ -68,6 +68,7 @@ requests/Actions/Checks/Contents(Read)という、GitHub Appの権限モデル�
 | 2026-08-11 | `Workflows` | **Read and write** | 同上 |
 | 2026-08-11 | `Pull requests` | **Read and write** | 同上 |
 | 2026-08-27 | インストール全体 | `actions:write` / `administration:write` / `checks:read` / `contents:write` / `issues:write` / `metadata:read` / `organization_projects:write` / `pull_requests:write`（**`secrets`は無い**） | #2388（他リポジトリ用途のWORKFLOW_PAT置き換え）で`gh api /orgs/guchi-apps/installations`により実測 |
+| 2026-12-31 | インストール全体 | `actions:write` / `administration:write` / `checks:read` / `contents:write` / `issues:write` / `metadata:read` / `pull_requests:write` / `statuses:write` / `workflows:write`（**`organization_projects`・`secrets`は無い**） | #6745でProjects権限を外した後に同じAPIで実測 |
 
 上の棚卸し表では`Contents: Read`・`Pull requests: Read`と推定していたが、いずれも実際には
 `Read and write`だった。この差により、#834 では当初「`.github/workflows/`を書き換えてPRを作るには
@@ -78,9 +79,9 @@ requests/Actions/Checks/Contents(Read)という、GitHub Appの権限モデル�
 トークンへ置き換える計画（#834・#835）にとって前提条件にあたる。詳細は
 [docs/actions-token-model.md](actions-token-model.md)を参照。
 
-**`organization_projects`は撤去対象（#6674）。** 進捗の正をissue-deckのDBへ移した（#6670）ため、
-GitHub Projectsを読み書きする処理は無い。上の出力例と下の表の`organization_projects:write`は
-撤去前の記録で、管理画面で外す作業は#6745で追う。いまの値は上のコマンドで確かめる。
+**`organization_projects`は撤去した（#6674・#6745）。** 進捗の正をissue-deckのDBへ移した（#6670）ため、
+GitHub Projectsを読み書きする処理は無い。購読していた`projects_v2_item`も外してある。
+`create-github-app-token`で`permission-organization-projects`を要求するとトークン発行が失敗する。
 
 **`Secrets`は意図して付与していない（#2388）。** 付与すれば`reusable-sync-secrets.yml`に残る
 最後の`WORKFLOW_PAT`も廃止できるが、Appの資格情報はissue-deckのサーバー（VPS上で常時起動）も

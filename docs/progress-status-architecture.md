@@ -48,8 +48,8 @@ DBをその写しにしていたが、盤面をGitHub上で直接使うことが
 
 ### 旧版へは戻せない
 
-GitHub Projects連携の環境変数・`Issue`のアイテムIDの列は#6674で撤去した。GitHub AppのProjects権限は
-アプリからは使わず、管理画面で外す作業を#6745で追う。
+GitHub Projects連携の環境変数・`Issue`のアイテムIDの列は#6674で撤去した。GitHub AppのProjects権限と
+`projects_v2_item`の購読は外し、進捗に使っていたProjectはclosedにした（削除はしていない。#6745）。
 **#6670より前の版へは戻せない。** 列の削除より前の版（#6670以降を含む）へ戻す場合も、Prismaがその列を
 読むため、先に次のSQLで列を作り直す（値は空でよい）。
 
