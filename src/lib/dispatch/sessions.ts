@@ -1,6 +1,5 @@
-import { parseAgentId, type AgentId } from "@/lib/agents/registry";
+import { parseAgentId, readAgentId, type AgentId } from "@/lib/agents/registry";
 import { resolveIssueImplementationAgent } from "./issue-session";
-import { readAgentId, type AgentId } from "@/lib/agents/registry";
 import {
   CLAUDE_LOCAL_MODEL_DEFAULT,
   CODEX_MODEL_DEFAULT,
