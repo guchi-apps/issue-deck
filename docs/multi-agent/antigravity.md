@@ -22,6 +22,12 @@
 - `--dangerously-skip-permissions` は使わない。
 - `--mode auto` とサンドボックスは使わない。非特権 user namespace を制限したホスト（Ubuntu 24.04 の既定）では使えず、既定モードに落ちるため。
 
+### Gitの調査
+
+`git grep`・`git blame`・`git ls-tree`は直接許可せず、起動指示に示されるissue-deck本体の絶対パスの `scripts/agent-git-read.py` を使う。例えば `agent-git-read.py grep -n <検索語>`、`agent-git-read.py blame <ファイル>`、`agent-git-read.py ls-tree -r --name-only HEAD` とする。許可するオプションはスクリプト内の一覧に限り、それ以外は拒否する。外部プログラムを起動する `git grep -O` や、作業ツリー外のファイルを指定する引数は通さない。必要なオプションが一覧にないときは通常のGitコマンドで確認を受ける。
+
+直近のGemini会話記録で確認待ちとして残った遠隔接続を伴う調査は、接続先や対象を制限できないため追加しない。汎用のファイル読み取りコマンドも追加しない。許可は新たに起動するセッションに適用され、利用者の設定ファイルは変更しない。
+
 ### 実測した挙動（`agy` 1.6.7）
 
 - 規則の照合は先頭のトークン列の一致。`regex:` を付けても完全一致にはできない。末尾に引数を足されると困る push と `11.local` の解除は、直接許可せず `scripts/agent-own-branch.sh` を通す。
