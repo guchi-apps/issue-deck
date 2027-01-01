@@ -185,7 +185,7 @@ describe("DispatchHostPanel", () => {
   it("動いているセッションを番号とタイトルで出す", () => {
     render(<DispatchHostPanel hosts={[makeHost()]} sessions={[makeSession()]} />);
     expect(screen.getByText("#1567 DeskMini上のセッション表示とリソース使用率の表示機能")).toBeTruthy();
-    expect(screen.getByText(textIs("issue-deck実行中たった今"))).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck実行中Claude Codeたった今"))).toBeTruthy();
   });
 
   it("稼働中の計画レビューを実装セッションと分けて出す", () => {
@@ -339,7 +339,7 @@ describe("DispatchHostPanel", () => {
         ]}
       />,
     );
-    expect(screen.getByText(textIs("issue-deck入力を待っていますたった今"))).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck入力を待っていますClaude Codeたった今"))).toBeTruthy();
     expect(screen.getByLabelText("#1567のRemote Controlを開く")).toBeTruthy();
   });
 
@@ -361,7 +361,7 @@ describe("DispatchHostPanel", () => {
     );
     expect(screen.queryByText("#1")).toBeNull();
     expect(screen.getByText("#2")).toBeTruthy();
-    expect(screen.getByText(textIs("issue-deck異常終了たった今"))).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck異常終了Claude Codeたった今"))).toBeTruthy();
   });
 
   // 0%として並べると、実際には埋まっているホストが空いているように見える
@@ -1323,6 +1323,49 @@ describe("DispatchHostPanel の本番リリース", () => {
     expect(screen.getByText("Claude Opus 5.5")).toBeTruthy();
     // 実装セッションの行にもモデル名を文字で出す
     expect(screen.getByText("Claude Sonnet 5.5")).toBeTruthy();
+  });
+
+  it("モデル未確定のセッションでもエージェント名や起動時モデルを文字で出す（#6864）", () => {
+    render(
+      <DispatchHostPanel
+        hosts={[makeHost()]}
+        sessions={[
+          makeSession({
+            issueNumber: 1,
+            tmuxSessionName: "issue-deck-issue-1",
+            agent: "claude",
+            models: [],
+            requestedModel: "sonnet",
+          }),
+          makeSession({
+            issueNumber: 2,
+            tmuxSessionName: "issue-deck-issue-2",
+            agent: "codex",
+            codexThreadKnown: false,
+            models: [],
+            requestedModel: null,
+          }),
+          makeSession({
+            issueNumber: 3,
+            tmuxSessionName: "issue-deck-issue-3",
+            agent: "gemini",
+            models: [],
+            requestedModel: "gemini-helium-medium",
+          }),
+          makeSession({
+            issueNumber: 4,
+            tmuxSessionName: "issue-deck-issue-4",
+            agent: "gemini",
+            models: [],
+            requestedModel: null,
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Claude Sonnet 5.6（確認中）")).toBeTruthy();
+    expect(screen.getByText("Codex")).toBeTruthy();
+    expect(screen.getByText("Gemini Helium")).toBeTruthy();
+    expect(screen.getByText("Gemini")).toBeTruthy();
   });
 
   it("縮めたカードは件数だけを出す", () => {

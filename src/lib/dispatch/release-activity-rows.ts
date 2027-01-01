@@ -7,7 +7,15 @@
  * 突き合わせた行だけを出すと、ホストが動いているのに何も見えなくなる。
  */
 
-import { CLAUDE_MODEL_SHORT_LABELS, type ClaudeModel } from "@/lib/app-settings";
+import { agentLabel } from "@/lib/agents/registry";
+import {
+  CLAUDE_MODEL_SHORT_LABELS,
+  DEEPSEEK_LOCAL_MODEL_SHORT_LABELS,
+  describeGeminiModel,
+  isDeepSeekLocalModel,
+  parseGeminiModel,
+  type ClaudeModel,
+} from "@/lib/app-settings";
 import {
   describeDispatchAgent,
   dispatchJobAgentModel,
@@ -79,11 +87,30 @@ export type ReleaseJobRow = {
   prNumber: number | null;
 };
 
+/**
+ * モデルのエイリアス・モデルIDを画面向けの短い呼び名へ変換する（#6864）。
+ *
+ * Issue一覧・実行状況パネル・セッション詳細の3画面で同じ変換を通し、Claude別名（`sonnet`等）・
+ * DeepSeek・Gemini・転記モデルIDの表記を揃える。
+ */
+export function describeSessionModelLabel(model: string): string {
+  if (Object.hasOwn(CLAUDE_MODEL_SHORT_LABELS, model)) {
+    return CLAUDE_MODEL_SHORT_LABELS[model as ClaudeModel];
+  }
+  if (isDeepSeekLocalModel(model)) {
+    return DEEPSEEK_LOCAL_MODEL_SHORT_LABELS[model];
+  }
+  const gemini = parseGeminiModel(model);
+  if (gemini) return describeGeminiModel(gemini);
+  return sessionUsageModelLabel(model);
+}
+
 /** `Claude Opus 5.5`のような担当の文字表示。モデルが分からなければエージェント名だけ */
 export function describeAgentModelText(agent: DispatchAgent, model: string | null): string {
   if (!model || model === "auto") return describeDispatchAgent(agent);
-  const label = CLAUDE_MODEL_SHORT_LABELS[model as ClaudeModel] ?? sessionUsageModelLabel(model);
-  return `${agent === "claude" ? "Claude" : "Codex"} ${label}`;
+  const label = describeSessionModelLabel(model);
+  if (label.startsWith("DeepSeek") || label.startsWith("Gemini")) return label;
+  return `${agentLabel(agent)} ${label}`;
 }
 
 function repositoryName(fullName: string): string {

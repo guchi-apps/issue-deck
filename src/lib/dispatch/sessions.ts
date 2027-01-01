@@ -1,5 +1,11 @@
-import { parseAgentId, type AgentId } from "@/lib/agents/registry";
+import { parseAgentId, readAgentId, type AgentId } from "@/lib/agents/registry";
 import { resolveIssueImplementationAgent } from "./issue-session";
+import {
+  CLAUDE_LOCAL_MODEL_DEFAULT,
+  CODEX_MODEL_DEFAULT,
+  parseCodexLocalModel,
+  parseGeminiModel,
+} from "@/lib/app-settings";
 import { recordImplementationRun } from "@/lib/dispatch/implementation-provider";
 import type { DispatchSession } from "@prisma/client";
 
@@ -99,9 +105,10 @@ function toSessionView(session: DispatchSession): DispatchSessionView {
       session.activity === "WAITING_INPUT" && parseSessionWaitingTool(session.waitingTool) !== null
         ? parseSessionWaitingTarget(session.waitingTarget)
         : null,
-    // 実際に使っているモデル（#2723）の引き当ては`listDispatchSessions`が一括で行う
+    // 実際に使っているモデル（#2723）と起動時のモデル（#6864）の引き当ては`listDispatchSessions`が一括で行う
     // （タイトルの引き当てと同じ理由で、ここで引くとセッション1件ごとにクエリが増える）
     models: [],
+    requestedModel: null,
   };
 }
 
@@ -962,6 +969,113 @@ async function resolveSessionModels(
   return resolved;
 }
 
+/**
+ * 起動ジョブの払い出し（`claimedAt`）から、pollerの初回報告（`firstSeenAt`）までに許容する時間（#6864）。
+ *
+ * 過去に終了した起動ジョブが、そのあと端末から手動起動されたセッションへ誤って結び付かないよう
+ * 起動の所要時間内だけに絞る。`claimedAt`も`firstSeenAt`もサーバー時計なので時刻差の補正は要らない。
+ */
+const SESSION_LAUNCH_MATCH_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * 起動ジョブの列から、実際に払い出されたモデルを復元する（#6864）。
+ *
+ * `POST /api/dispatch/claim`はClaude・Codexの`null`を固定既定値へ補完して渡す。一方`auto`は
+ * CLI任せ（指定なし）、Geminiの`null`もCLIの既定なので`null`としてエージェント名だけを出す。
+ */
+function resolveLaunchRequestedModel(
+  agent: AgentId,
+  job: { claudeModel: string | null; codexModel: string | null; geminiModel: string | null },
+): string | null {
+  switch (agent) {
+    case "claude":
+      if (job.claudeModel === "auto") return null;
+      return job.claudeModel ?? CLAUDE_LOCAL_MODEL_DEFAULT;
+    case "codex":
+      if (job.codexModel === "auto") return null;
+      return parseCodexLocalModel(job.codexModel) ?? CODEX_MODEL_DEFAULT;
+    case "gemini":
+      return parseGeminiModel(job.geminiModel);
+  }
+}
+
+/**
+ * 実モデルが未集計のセッションに限り、対応する`LAUNCH`ジョブのモデルを引き当てる（#6864）。
+ *
+ * ホスト（`claimedByHost`）・エージェント・リポジトリ・Issue番号・`claimedAt <= firstSeenAt`かつ
+ * 起動所要時間内・失敗／取消を除く（報告順の前後により`CLAIMED`・`RUNNING`も含める）の最新1件だけを見る。
+ */
+async function resolveSessionRequestedModels(
+  sessions: readonly DispatchSession[],
+): Promise<Map<string, string>> {
+  const resolved = new Map<string, string>();
+  if (sessions.length === 0) return resolved;
+
+  const earliest = new Date(
+    sessions.reduce(
+      (oldest, session) => Math.min(oldest, session.firstSeenAt.getTime()),
+      sessions[0].firstSeenAt.getTime(),
+    ) - SESSION_LAUNCH_MATCH_WINDOW_MS,
+  );
+  const latest = new Date(
+    sessions.reduce(
+      (newest, session) => Math.max(newest, session.firstSeenAt.getTime()),
+      sessions[0].firstSeenAt.getTime(),
+    ),
+  );
+  const jobs = await db.dispatchJob.findMany({
+    where: {
+      kind: "LAUNCH",
+      status: { in: ["CLAIMED", "RUNNING", "SUCCEEDED"] },
+      claimedAt: { gte: earliest, lte: latest },
+      OR: sessions.map((session) => ({
+        claimedByHost: session.host,
+        repositoryFullName: session.repositoryFullName,
+        issueNumber: session.issueNumber,
+      })),
+    },
+    select: {
+      claimedByHost: true,
+      repositoryFullName: true,
+      issueNumber: true,
+      agent: true,
+      claudeModel: true,
+      codexModel: true,
+      geminiModel: true,
+      claimedAt: true,
+    },
+    orderBy: { claimedAt: "desc" },
+  });
+
+  for (const session of sessions) {
+    const agent = resolveIssueImplementationAgent({
+      agent: session.agent,
+      codexThreadKnown: session.codexThreadKnown ?? null,
+    });
+    const firstSeenMs = session.firstSeenAt.getTime();
+    const windowStartMs = firstSeenMs - SESSION_LAUNCH_MATCH_WINDOW_MS;
+    const matched = jobs.find(
+      (job) =>
+        job.claimedByHost === session.host &&
+        readAgentId(job.agent) === agent &&
+        job.repositoryFullName.toLowerCase() === session.repositoryFullName.toLowerCase() &&
+        job.issueNumber === session.issueNumber &&
+        job.claimedAt !== null &&
+        job.claimedAt.getTime() <= firstSeenMs &&
+        job.claimedAt.getTime() >= windowStartMs,
+    );
+    if (!matched) continue;
+    const requestedModel = resolveLaunchRequestedModel(agent, matched);
+    if (requestedModel) {
+      resolved.set(
+        sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber),
+        requestedModel,
+      );
+    }
+  }
+  return resolved;
+}
+
 /** 画面へ返すセッション一覧。`listDispatchState`から呼ぶ */
 export async function listDispatchSessions(now: Date = new Date()): Promise<DispatchSessionView[]> {
   const sessions = await db.dispatchSession.findMany({
@@ -977,8 +1091,20 @@ export async function listDispatchSessions(now: Date = new Date()): Promise<Disp
   // 実際に動いているモデル（#2723）は1クエリでまとめて引く。Issueのタイトルを
   // `listDispatchState`が一括で引いているのと同じ理由で、1件ずつ引かない
   const models = await resolveSessionModels(sessions);
+  const unresolved = sessions.filter(
+    (session) =>
+      !(models.get(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber))?.models.length),
+  );
+  const requestedModels = await resolveSessionRequestedModels(unresolved);
   return sessions.map((session) => {
-    const usage = models.get(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber));
-    return { ...toSessionView(session), models: usage?.models ?? [], effort: usage?.effort ?? null };
+    const key = sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber);
+    const usage = models.get(key);
+    const sessionModels = usage?.models ?? [];
+    return {
+      ...toSessionView(session),
+      models: sessionModels,
+      requestedModel: sessionModels.length > 0 ? null : (requestedModels.get(key) ?? null),
+      effort: usage?.effort ?? null,
+    };
   });
 }
