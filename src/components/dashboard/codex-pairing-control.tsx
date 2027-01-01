@@ -28,8 +28,8 @@ import { ALIGN_CLASS, type Align } from "@/lib/align-class";
  *   `XXXX-XXXX`のコードそのもの。そのため等幅で大きく出し、コピーのボタンと残り時間を添える
  * - **コードは資格情報。** 期限（10分）を過ぎたものは`describeCodexPairingJob`が返さないので、
  *   ここには出ない。押した人のブラウザの外（Issueコメント・通知・pollerのログ）へは出さない
- * - **繋がる先はホストごと。** 1枚のコードで、そのホストで走っているCodexのセッションが
- *   全部見える（`serverName`はホスト名で、Issueごとには分かれない）。押す前にその旨を出す
+ * - **繋がる先はホストごと。** ペアリングするとそのホストのCodexセッションが一覧に出る。
+ *   押す前にその旨を出す
  */
 export type CodexPairingContext = "host" | "issue";
 
@@ -49,8 +49,8 @@ const TONE_CLASS: Record<CodexPairingTone, string> = {
 function pairingHint(context: CodexPairingContext, hostName: string): string {
   const label = formatDispatchHostName(hostName);
   return context === "issue"
-    ? `このIssueだけでなく、ChatGPTアプリから${label}のCodexセッション全部に繋がります`
-    : `ChatGPTアプリから${label}のCodexセッション全部に繋がります`;
+    ? `このIssueだけでなく、ChatGPTアプリに${label}のCodexセッションが一覧表示されます`
+    : `ChatGPTアプリに${label}のCodexセッションが一覧表示されます`;
 }
 
 export function CodexPairingControl({
