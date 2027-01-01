@@ -199,6 +199,26 @@ esac
     expect(git(path.join(sandbox, "work"), "branch", "--show-current")).toBe("issue-7");
   });
 
+  it("元の作業ツリーに、隔離cloneから見えない作業があれば用意を断る", () => {
+    const program = path.join(scripts, "deepseek-sandbox-broker.py");
+    const repo = newRepo("dirty-worktree");
+    git(repo, "update-ref", "refs/remotes/origin/develop", "develop");
+    const env = {
+      ...gitEnv,
+      IDS_REPOSITORY: "o/r",
+      IDS_ISSUE: "7",
+      IDS_WORKTREE: repo,
+      IDS_SCRIPTS_DIR: scripts,
+      IDS_SANDBOX_DIR: path.join(workDir, "dirty-sandbox"),
+    };
+    const prepare = () => spawnSync("python3", [program, "prepare"], { env, encoding: "utf8" });
+    writeFileSync(path.join(repo, "wip.txt"), "wip\n");
+    expect(prepare().stderr).toContain("未コミットの変更が1件");
+    git(repo, "stash", "push", "-u", "-q");
+    expect(prepare().stderr).toContain("stashが1件");
+    expect(existsSync(env.IDS_SANDBOX_DIR)).toBe(false);
+  }, TIMEOUT);
+
   it("モデルのAPIにはホストでキーを付け、隔離内の認証ヘッダーは使わない", async () => {
     const response = await send("POST", "/anthropic/v1/messages", "{}", { Authorization: "Bearer sandbox" });
     expect(response).toContain('{"ok":true}');

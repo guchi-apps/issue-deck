@@ -186,6 +186,11 @@ DeepSeekの実装セッションは`bwrap`の隔離内で動く。**境界は許
 ホストのコマンドが動くため。コミットはbundleの中身として受け取り、隔離内から見えない`host/repo.git`へ
 取り込んで調べてからpushする。poller・回収はホストのworktree（手つかず）を見る。
 
+**隔離cloneへ渡るのはコミットだけ。** 元のworktreeに未コミットの変更・このブランチのstashがある場合と、
+clone作成後に未pushのコミットが増えた場合は起動しないので、コミット・pushしてから再開する。逆に、
+隔離cloneに未pushの作業が残りうる状態でClaude・Codexなどのセッションを起動すると、警告を出して
+利用者への確認を指示する。
+
 置き場は`<worktreeの置き場>/.deepseek-sandbox/<repo>-issue-<番号>`。`cleanup-worktrees.sh`が
 worktreeと一緒に消すが、**pushしていない作業が無いと確認できたものだけ**で、ほかは残す。中継は起動時と
 モデル・ツールの利用のたびに「未push作業あり」と記録し、下げるのは`Stop`フックで作業ツリー・stash・
