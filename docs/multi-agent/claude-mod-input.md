@@ -3,7 +3,7 @@
 **いつ読むか**: pollerの入力欄の確認（`instruction_ready`）や指示の送信（3段階プロトコル）を直すとき、
 Claude Codeのmod（hooks module）をIssueDeckのセッションで使うとき。
 
-検証日は2027-01-01、Claude Code 2.1.358。**ここにあるのは検証結果と方針で、まだ何も置き換えていない。**
+検証日は2027-01-01、Claude Code 2.1.358。**段階1（読み取り）は置き換え済み（#6846）。段階2（送信）はまだ。**
 
 ## 結論
 
@@ -79,8 +79,25 @@ Claude Codeのmod（hooks module）をIssueDeckのセッションで使うとき
   `Stop`）の確認は残す
 - 更新が止まったファイルがあるときは送らない。ファイルが一度も作られていないセッション（導入前に起動したもの・
   modを読めないもの）は今の画面の読み取りを使う。Claude Codeの更新でmodが読めなくなっても、再開が全部止まらない
-- **APIエラーで中断したセッションの自動再開**（`Stop`が飛ばず`working`で残る）で`session.state`が何になるかは
-  測っていない。段階1で確かめるまで、この経路は今の判定のままにする
+- **APIエラーで中断したセッション**（`Stop`が飛ばず、フックの記録は`working`で残る）の`session.state`は
+  **`idle`**になる（#6846で実測。常に529を返す偽のAPIへ向けると`StopFailure`が飛び、入力欄は`empty`）。
+  自動再開もmodの判定をそのまま通る
+
+### 段階1の実装（#6846）
+
+| 部分 | 中身 |
+| --- | --- |
+| mod | `scripts/claude-mods/input-state`。0.5秒ごとに`<連番> <epochミリ秒> <busy\|waiting\|idle\|unknown> <empty\|draft>`の1行を書く |
+| ファイル | `~/.local/state/issue-deck/sessions/<tmuxセッション名>.input`（`session_state_input_file`）。書き先は環境変数`ISSUE_DECK_INPUT_STATE_FILE` |
+| ランチャー | `run-issue-session.sh`が起動前に古いファイルを消し、Claude Codeのセッションにだけ`--plugin-dir`で渡す |
+| poller | `instruction_ready`はフックの状態を確かめた後、ファイルがあれば`instruction_ready_by_mod`で判定し、画面を読まない |
+
+- **「更新が新しい」は時刻ではなく連番で確かめる。** 連番が進むのを最大約3秒待ち、進んだ後の行で判定する。
+  ミリ秒の取り方がOSで違う（macOSの`date`は`%N`を持たない）うえ、送信や退避の直後に送る前の状態を
+  読まずに済む
+- 打ちかけの退避（#4383）で本文を取るのと、送信後の反映確認（3段階プロトコルの段3）は今も画面を読む
+- `--plugin-dir`で生成される型定義は、modの`.gitignore`と`eslint.config.mjs`の除外で扱う。
+  modは`tsconfig.json`の対象から外してある（型は`claude plugin validate`と`tsc -p <modのフォルダ>`で確かめる）
 
 ### 段階2: 送信
 
