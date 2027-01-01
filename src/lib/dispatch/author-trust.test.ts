@@ -81,6 +81,22 @@ describe("resolveAuthorTrust", () => {
     expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");
   });
 
+  it.each(["[]", '["<synthetic>"]'])("モデルの分からない使用量記録(%s)だけでは信頼しない", async (models) => {
+    db.sessionUsage.findMany.mockResolvedValue([{ models }]);
+    db.dispatchJob.findMany.mockImplementation(async ({ where }) =>
+      where.issueNumber ? [] : [job("claude", "deepseek-v4-pro")],
+    );
+    expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");
+  });
+
+  it("使用量で信頼するモデルを確認できれば、ジョブが無くても信頼する", async () => {
+    db.sessionUsage.findMany.mockResolvedValue([{ models: '["claude-opus-5"]' }]);
+    db.dispatchJob.findMany.mockImplementation(async ({ where }) =>
+      where.issueNumber ? [] : [job("claude", "deepseek-v4-pro")],
+    );
+    expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("trusted");
+  });
+
   it("実行記録のエージェントが許可リスト外なら信頼しない", async () => {
     db.implementationRun.findMany.mockResolvedValue([{ agent: "new-agent" }]);
     expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");

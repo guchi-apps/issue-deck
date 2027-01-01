@@ -49,6 +49,18 @@ export function untrustedUsedModel(raw: string): string | null {
   return null;
 }
 
+/** 使用量の記録から実際のモデルを1つでも確認できるか。空の配列や`<synthetic>`だけでは分からない */
+function namesUsedModel(raw: string): boolean {
+  const models: unknown = JSON.parse(raw);
+  return (
+    Array.isArray(models) &&
+    models.some((value) => {
+      const model = stripApiCreditPrefix(String(value));
+      return model !== "" && model !== "<synthetic>";
+    })
+  );
+}
+
 const untrusted = (reason: string): AuthorTrust => ({ trust: "untrusted", reason });
 
 export async function resolveAuthorTrust(
@@ -81,7 +93,8 @@ export async function resolveAuthorTrust(
     const runAgent = runs.map((r) => r.agent).find((a) => !TRUSTED_AGENTS.has(a));
     if (runAgent) return untrusted(`Issue #${issueNumber} の実装に ${runAgent} が使われた記録があります`);
 
-    const known = jobs.length > 0 || usages.length > 0;
+    // ここまで来た使用量の記録は、読めて信頼しないモデルも無い（上で確認済み）
+    const known = jobs.length > 0 || usages.some((u) => namesUsedModel(u.models));
     if (known) return { trust: "trusted", reason: "実装の記録に信頼しないモデルはありません" };
   }
 
