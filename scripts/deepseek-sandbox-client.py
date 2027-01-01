@@ -93,13 +93,28 @@ def sync(quiet=False):
     return 0
 
 
+def has_local_only_work():
+    """HEADの外にしか無い作業があるか（未コミット・stash・別ブランチ）。確かめられなければ「ある」"""
+    try:
+        return any(
+            git(*args)
+            for args in (
+                ("status", "--porcelain"),
+                ("stash", "list"),
+                ("rev-list", "--max-count=1", "--branches", "--not", "HEAD", "--remotes"),
+            )
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
 def hook():
     """Claude Codeのフック。失敗してもセッションは止めない"""
     try:
         data = json.loads(sys.stdin.read())
         if data.get("hook_event_name") == "Stop":
             data["head"] = git("rev-parse", "HEAD", check=False)
-            data["dirty"] = bool(git("status", "--porcelain", check=False))
+            data["dirty"] = has_local_only_work()
         request("hook", json.dumps(data).encode())
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
@@ -147,10 +162,15 @@ def run_session(command):
     import signal
 
     start_forwarder()
+    # 取り込めないまま始めると、push済みのコミットを見落とした古い状態で作業してしまう
     try:
-        sync(quiet=True)
-    except (OSError, subprocess.SubprocessError) as error:
-        print(f"情報: 最新のorigin/developを取り込めませんでした: {error}", file=sys.stderr)
+        code = sync(quiet=True)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as error:
+        print(f"{error}", file=sys.stderr)
+        code = 1
+    if code != 0:
+        print("Error: 最新のorigin/developと担当ブランチを取り込めないため、セッションを開始しません。", file=sys.stderr)
+        return code
     child = subprocess.Popen(command)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     return child.wait()

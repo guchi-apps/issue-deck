@@ -5,7 +5,7 @@
 // 実物のGitHub・issue-deck・DeepSeekは使わない。
 
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -185,6 +185,10 @@ esac
       IDS_PROJECTS_DIR: path.join(workDir, "projects"),
       APP_BASE_URL: `http://127.0.0.1:${model.address().port}`,
       DISPATCH_SECRET: "dummy",
+      // `Stop`の通知が、実行している人の設定・tmuxのセッションに触れないようにする
+      HOME: workDir,
+      XDG_STATE_HOME: path.join(workDir, "state"),
+      TMUX: "",
     };
     const program = path.join(scripts, "deepseek-sandbox-broker.py");
     await exec("python3", [program, "prepare"], { env });
@@ -203,6 +207,26 @@ esac
     expect(prompt).not.toContain("THIRD-PARTY-TEXT");
     expect(git(path.join(sandbox, "work"), "branch", "--show-current")).toBe("issue-7");
   });
+
+  it("元の作業ツリーに、隔離cloneから見えない作業があれば用意を断る", () => {
+    const program = path.join(scripts, "deepseek-sandbox-broker.py");
+    const repo = newRepo("dirty-worktree");
+    git(repo, "update-ref", "refs/remotes/origin/develop", "develop");
+    const env = {
+      ...gitEnv,
+      IDS_REPOSITORY: "o/r",
+      IDS_ISSUE: "7",
+      IDS_WORKTREE: repo,
+      IDS_SCRIPTS_DIR: scripts,
+      IDS_SANDBOX_DIR: path.join(workDir, "dirty-sandbox"),
+    };
+    const prepare = () => spawnSync("python3", [program, "prepare"], { env, encoding: "utf8" });
+    writeFileSync(path.join(repo, "wip.txt"), "wip\n");
+    expect(prepare().stderr).toContain("未コミットの変更が1件");
+    git(repo, "stash", "push", "-u", "-q");
+    expect(prepare().stderr).toContain("stashが1件");
+    expect(existsSync(env.IDS_SANDBOX_DIR)).toBe(false);
+  }, TIMEOUT);
 
   it("モデルのAPIにはホストでキーを付け、隔離内の認証ヘッダーは使わない", async () => {
     const response = await send("POST", "/anthropic/v1/messages", "{}", { Authorization: "Bearer sandbox" });
@@ -286,6 +310,41 @@ assert b.state.read()['artifact_approved'] is True
     expect(stdout).toContain("pushしました");
     expect(git(remote, "log", "-1", "--format=%s", "issue-7")).toBe("変更");
     expect(existsSync(marker)).toBe(false);
+  }, TIMEOUT);
+
+  it("担当ブランチを取得できない・確かめたコミットが揃わない同期は断る", async () => {
+    const url = git(worktree, "remote", "get-url", "origin");
+    git(worktree, "remote", "set-url", "origin", path.join(workDir, "missing.git"));
+    expect(await send("POST", "/op/sync", "{}")).toContain("422");
+    git(worktree, "remote", "set-url", "origin", url);
+
+    const statePath = path.join(sandbox, "host/state.json");
+    const state = JSON.parse(readFileSync(statePath, "utf8"));
+    writeFileSync(statePath, JSON.stringify({ ...state, required: "0".repeat(40) }));
+    expect(await send("POST", "/op/sync", "{}")).toContain("422");
+    writeFileSync(statePath, JSON.stringify(state));
+  }, TIMEOUT);
+
+  it("起動時の同期に失敗したら、エージェントを起動しない", () => {
+    const started = path.join(workDir, "started");
+    const result = spawnSync("python3", [path.join(scripts, "deepseek-sandbox-client.py"), "run", "--", "touch", started], {
+      env: { ...gitEnv, IDS_SOCKET: path.join(workDir, "missing.sock"), IDS_PROXY_PORT: "0" },
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(existsSync(started)).toBe(false);
+  }, TIMEOUT);
+
+  it("`Stop`で確かめられるまでは、未push作業ありとして記録する（途中終了・通知の失敗）", async () => {
+    const state = () => JSON.parse(readFileSync(path.join(sandbox, "host/state.json"), "utf8"));
+    const stop = () =>
+      send("POST", "/op/hook", JSON.stringify({ hook_event_name: "Stop", session_id: "0123abcd-0000", head: state().pushed, dirty: false }));
+    // 起動した時点とpushの後は、`Stop`が届くまで下げない
+    expect(state().unpushed).toBe(true);
+    await stop();
+    expect(state().unpushed).toBe(false);
+    await send("POST", "/anthropic/v1/messages", "{}");
+    expect(state().unpushed).toBe(true);
   }, TIMEOUT);
 });
 

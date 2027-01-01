@@ -517,6 +517,8 @@ if [[ -n "$DEEPSEEK_MODEL" ]]; then
   if [[ "${ISSUE_DECK_CLAUDE_RESUME:-1}" != "0" ]]; then
     KICKOFF_PROMPT+=$'\n\n'"前のセッションの作業が残っていることがあります。会話は引き継いでいないので、着手する前に git status、git log origin/develop..HEAD、ids read を確認し、済んでいる作業はやり直さず残りを続けてください。"
   fi
+  # 隔離cloneが残っていれば、過去の会話を再開しない指定でもpush済みの追加分がHEADに無いことがある
+  KICKOFF_PROMPT+=$'\n\n'"着手する前に git log HEAD..origin/issue-$ISSUE_NUMBER を確認し、コミットがあれば先にマージしてください（担当ブランチがまだ無ければ不要です）。"
 
   if [[ -n "$TMUX_SESSION_NAME" ]]; then
     session_state_write_descriptor "$TMUX_SESSION_NAME" "$PWD" "$REPO_SLUG" "$ISSUE_NUMBER" \
@@ -1300,6 +1302,15 @@ fi
 #
 # **独立した段落として置く。** 上の1文へ続けて書くと「着手のしかた」の但し書きに埋もれる。
 KICKOFF_PROMPT+=$'\n\n'"このIssueの作業そのもの（指示ファイルを読む・計画する・実装する）を Agent ツールのサブエージェントや fork へ委任せず、このセッションで行ってください（調査を Explore へ委ねるのは構いません）。"
+
+# DeepSeekの隔離cloneにpushしていない作業が残りうるときは知らせる（#6783）。このセッションからは
+# 見えず、隔離内が書いたファイル・`.git`は権限のある場所で触らせない
+DEEPSEEK_LEFTOVER="$(deepseek_sandbox_dir "$WORKTREE_BASE" "${REPO_SLUG#*/}" "$ISSUE_NUMBER")"
+if [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" == "implementation" && -d "$DEEPSEEK_LEFTOVER" ]] &&
+  ! grep -qs '"unpushed": false' "$DEEPSEEK_LEFTOVER/host/state.json"; then
+  echo "#$ISSUE_NUMBER: 警告: DeepSeekの隔離環境にpushしていない作業が残っている可能性があります（$DEEPSEEK_LEFTOVER）。" >&2
+  KICKOFF_PROMPT+=$'\n\n'"DeepSeekの隔離セッションの、pushしていない作業が残っている可能性があります。この作業ツリーには含まれていません。$DEEPSEEK_LEFTOVER の中は読まず、gitも実行せず、着手する前に利用者へ扱いを確認してください。"
+fi
 
 # 3行は**どちらの文面にも同じものを足す**。再開したセッションでも、画面を見たときに分かる
 # ようにしたいという目的は変わらない。
