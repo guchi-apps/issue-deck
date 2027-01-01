@@ -556,6 +556,20 @@ describe("追加確認が必要なモデルのPRの自動マージ（#6782）", 
     expect(hold("lgtm").blocked).toBeUndefined();
   });
 
+  it.each([
+    ["claude[bot]", undefined],
+    ["other-app[bot]", "true"],
+  ])("%sの投稿した判定の扱い（Claude本体はclaude[bot]で投稿する）", (login, blocked) => {
+    const out = hold(
+      null,
+      prComments({
+        user: { type: "Bot", login },
+        body: `<!-- issue-deck-review-verdict:lgtm sha=${HEAD} -->\n<!-- issue-deck-review-run id=123456 -->`,
+      }),
+    );
+    expect(out.blocked).toBe(blocked);
+  });
+
   it("今回の実行より前に投稿されたBotの「問題なし」は数えない", () => {
     const out = hold("lgtm", { STUB_RUN_STARTED_AT: "2026-07-01T00:00:00Z" });
     expect(out.blocked).toBe("true");
