@@ -344,22 +344,21 @@ export function PullRequestDetail({
   // 「変更不要」と回答されたら、上部からは指摘の自動修正を下げる（指摘タブの対応パネルからは起動できる。#6117）。
   // CI失敗・コンフリクトの修復は残す
   const headerRepairKinds = reviewRespond?.noChange ? repairKinds.filter((kind) => kind !== "review") : repairKinds;
-  // 不具合の指摘が無い「要確認」は、理由を読んだうえでのマージを勧め、主操作にする（#6856）
-  const recommendsMerge =
+  // 回答待ちではない「要確認」。指摘は文章で書かれることもあり、要点（箇条書き）を拾えないことは
+  // 指摘が無い根拠にならないので、マージは勧めず本文の確認と対応を案内する（#6856）
+  const needsCheckRespond =
     primary.kind === "review-findings" &&
     reviewRespond?.verdict === "needs-check" &&
     !reviewRespond.noChange &&
-    (pullRequest.reviewVerdict?.openQuestions ?? 0) === 0 &&
-    canMergeFromDeck(pullRequest) &&
-    !isMergeWaitingForChecks(pullRequest);
+    (pullRequest.reviewVerdict?.openQuestions ?? 0) === 0;
   // 「Issueのセッションで直す」を主ボタンにするか（#5493）。要修正で自動修正が使えるうちは
   // 「PRを自動修正」を先に試してもらい、使えない・止まった・要確認のときだけ主にする
   const reviewFixSessionPrimary =
     reviewRespond !== null &&
     !reviewRespond.noChange &&
-    ((reviewRespond.verdict === "needs-check" && !recommendsMerge) || !reviewRespond.autoRepair || repairLoopStatus === "stopped");
-  const recommendation = recommendsMerge
-    ? "下の理由を読んで、問題なければ「マージする」を押してください。直すものはありません。"
+    (reviewRespond.verdict === "needs-check" || !reviewRespond.autoRepair || repairLoopStatus === "stopped");
+  const recommendation = needsCheckRespond
+    ? "「指摘に対応する」で内容を確認し、修正が要るものは対応してください。"
     : primary.kind === "review-findings" && reviewRespond?.verdict === "changes-requested" && !reviewRespond.noChange
       ? reviewRespond.autoRepair && headerRepairKinds.includes("review") && repairLoopStatus !== "stopped"
         ? "「PRを自動修正」を押してください。"
@@ -562,7 +561,7 @@ export function PullRequestDetail({
                 <Button
                   size="sm"
                   variant={
-                    recommendsMerge || reviewRespond.noChange || reviewRespond.autoRepair || headerRepairKinds.length > 0 || reviewRespond.request.available
+                    reviewRespond.noChange ||reviewRespond.autoRepair || headerRepairKinds.length > 0 || reviewRespond.request.available
                       ? "outline"
                       : "default"
                   }
@@ -609,10 +608,9 @@ export function PullRequestDetail({
                   // CI・レビュー・判定の完了待ちのあいだは押してよい状態に見せないため強調しない（#4783）
                   // 「変更不要」と回答されたら利用者がマージを判断する番なので主操作にする（#6113）
                   variant={
-                    recommendsMerge ||
-                    (headerRepairKinds.length === 0 &&
-                      (!reviewUnresolved || reviewRespond?.noChange) &&
-                      !isMergeWaitingForChecks(pullRequest))
+                    headerRepairKinds.length === 0 &&
+                    (!reviewUnresolved || reviewRespond?.noChange) &&
+                    !isMergeWaitingForChecks(pullRequest)
                       ? "default"
                       : "outline"
                   }
@@ -751,7 +749,9 @@ export function PullRequestDetail({
             />
             {/* CI・AIレビューの状況は縦並びのアコーディオン（#5171）。行の見出しに状態を常に出し、押すと内訳が開く */}
             {/* CI行・AIレビュー行がどちらも無いと、このタブが空白になり「指摘が無い」のか「読み込めていない」のか分からない（#5187） */}
+            {/* 要修正・要確認の判定があるPRでは「指摘はありません」と出さない */}
             {!showsCiRow &&
+              reviewAction.kind === "none" &&
               !(pullRequest.mergeJudgement.aiReview?.state && pullRequest.mergeJudgement.aiReview.state !== "none") && (
                 <div
                   className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-3 text-sm"
