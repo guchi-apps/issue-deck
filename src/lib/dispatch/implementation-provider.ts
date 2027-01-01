@@ -1,3 +1,4 @@
+import { resolveIssueImplementationAgent } from "./issue-session";
 import { db } from "@/lib/db";
 import { parseDispatchAgent, type DispatchAgent } from "@/lib/dispatch/dispatch-job";
 
@@ -37,10 +38,10 @@ export async function resolveImplementationProvider(repositoryFullName: string, 
   // 移行前の実装も、残っているセッションの記録で解決する。使用量からは推測しない。
   const sessions = await db.dispatchSession.findMany({
     where: { repositoryFullName, issueNumber },
-    select: { codexThreadKnown: true, firstSeenAt: true, activity: true },
+    select: { agent: true, codexThreadKnown: true, firstSeenAt: true, activity: true },
   });
   const candidates: Run[] = [...runs, ...sessions
     .filter((session) => session.activity !== "NOT_STARTED")
-    .map((session) => ({ agent: session.codexThreadKnown === null ? "claude" : "codex", startedAt: session.firstSeenAt, source: "local" }))];
+    .map((session) => ({ agent: resolveIssueImplementationAgent(session), startedAt: session.firstSeenAt, source: "local" }))];
   return selectImplementationProvider(candidates);
 }

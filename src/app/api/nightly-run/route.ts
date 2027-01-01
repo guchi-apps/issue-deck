@@ -135,7 +135,7 @@ export async function POST(request: NextRequest) {
     );
   }
   const agentRejection = resolveDispatchAgentRejection(
-    { name: host.name, codexCapable: host.codexCapable } as DispatchHostView,
+    { name: host.name, geminiCapable: host.geminiCapable, codexCapable: host.codexCapable } as DispatchHostView,
     agent,
   );
   if (agentRejection) {

@@ -29,7 +29,7 @@
 # 止める**（#5728）。「Codexでなければ Claude」と書くと、種別を足したとき黙って片方の処理が走る。
 # その種別にしか無い機能（Codexのスレッド・Claude Codeの信頼確認など）を`== codex`・
 # `== claude`で出し分けるのは構わない（他の種別は「機能が無い側」へ倒れるだけ）。
-AGENT_CLI_KINDS=(claude codex)
+AGENT_CLI_KINDS=(claude codex gemini)
 
 # 扱いを書いていない種別に当たったときの停止。理由を標準エラーへ書いて1を返す。
 agent_cli_unknown_kind() {
@@ -89,6 +89,7 @@ agent_cli_codex_command() {
 agent_cli_command_name() {
   case "${1:-claude}" in
     claude) printf 'claude' ;;
+    gemini) agent_cli_agy_command ;;
     codex) agent_cli_codex_command ;;
     *) agent_cli_unknown_kind "$1" ;;
   esac
@@ -98,9 +99,65 @@ agent_cli_command_name() {
 agent_cli_display_name() {
   case "${1:-claude}" in
     claude) printf 'Claude Code' ;;
+    gemini) printf 'Gemini（Antigravity CLI）' ;;
     codex) printf 'Codex CLI' ;;
     *) agent_cli_unknown_kind "$1" ;;
   esac
+}
+
+# 実行するAntigravity CLI。公式の導入先（`~/.local/bin`）はsystemdから起こすpollerのPATHに
+# 無いことがあるので、そこも見る。
+agent_cli_agy_command() {
+  command -v agy 2>/dev/null && return 0
+  [[ -x "$HOME/.local/bin/agy" ]] && { printf '%s' "$HOME/.local/bin/agy"; return 0; }
+  printf 'agy'
+}
+
+# Antigravityの起動引数を`AGENT_CLI_ARGS`に組み立てる（#6768。1.6.7で実測した挙動）。
+#
+# 引数: $1 Claude Code向けと同じ形の許可規則（カンマ区切り）　$2 フックを置いたディレクトリ
+#
+#   - `--no-server`: 共有サーバーに付くと、フックへこのセッションの環境変数が届かない
+#   - `--settings`: このセッションだけの規則で、利用者の設定ファイルは書き換えない
+#   - `--add-dir`: そこの`.agents/hooks.json`が読まれる
+#   - `--mode auto`とサンドボックスは使わない（非特権user namespaceを制限したホストでは使えない）
+#   - `--prompt-interactive`は最後に置く（呼び出し元が続けて渡すプロンプトが値になる）
+agent_cli_build_gemini_args() {
+  local settings
+  settings="$(python3 - "${1:-}" <<'PY'
+import json, re, sys
+
+allow = []
+for rule in sys.argv[1].split(","):
+    match = re.fullmatch(r"(Bash|Read)\((.*)\)", rule.strip())
+    if not match:
+        continue
+    kind, target = match.groups()
+    if kind == "Read":
+        allow.append(f"read_file({target.removeprefix('/').removesuffix('/**')})")
+    elif target.endswith(":*"):
+        # 完全一致の規則は落とす（Antigravityでは前方一致になって範囲が広がる）
+        allow.append(f"command({target[:-2]})")
+deny = ["command(pkill)", "command(killall)"]
+print(json.dumps({"permissions": {"allow": allow, "deny": deny}}))
+PY
+)" || return 1
+  AGENT_CLI_ARGS=(--no-server --mode accept-edits --settings "$settings")
+  [[ -z "${2:-}" ]] || AGENT_CLI_ARGS+=(--add-dir "$2")
+  AGENT_CLI_ARGS+=(--prompt-interactive)
+}
+
+# Antigravityへ渡す起動文面の追記。指示ファイル本文はClaude Code向けの言い回しを含むので、
+# 読み替えと、確認待ちで止まらないためのコマンドの形をここで伝える。
+#
+# 引数: $1 issue-deckのスクリプトの絶対パス
+agent_cli_gemini_supplement() {
+  cat <<EOF
+あなたはAntigravity CLIです。着手の前にCLAUDE.mdを読んでください。次の点は指示ファイルより優先します。
+- Claude Code固有の道具（AskUserQuestion・Plan mode・Agent）はありません。計画は $1/submit-plan.sh <計画ファイル>、質問は $1/submit-question.sh <質問JSON> で出し、回答を待ってください。
+- コマンドは作業ディレクトリのまま1つずつ実行してください。cd・&&・;・リダイレクトを付けると端末の確認待ちで止まります。
+- ステージは git add -- <パス>、pushは $1/agent-own-branch.sh push、11.localを外すのは $1/agent-own-branch.sh unlabel を使ってください。
+EOF
 }
 
 # Codexに渡すサンドボックスの実効モード。**起動引数の組み立て（`agent_cli_build_codex_args`）と

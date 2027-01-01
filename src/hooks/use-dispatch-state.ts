@@ -1340,7 +1340,7 @@ export function useDispatchState(enabled: boolean) {
     controlDependencyWait,
     registerDateWait,
     concurrency: state?.concurrency ?? null,
-    agentPause: state?.agentPause ?? { claude: null, codex: null },
+    agentPause: state?.agentPause ?? { claude: null, codex: null, gemini: null },
     isLoaded,
     fetchedAt,
     isFetching,

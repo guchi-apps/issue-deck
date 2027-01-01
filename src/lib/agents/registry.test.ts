@@ -32,9 +32,9 @@ describe("エージェントの登録表", () => {
 
   it("未知の値は読み取りでは弾き、DBの値は既定へ落とす", () => {
     expect(parseAgentId("codex")).toBe("codex");
-    expect(parseAgentId("gemini")).toBeNull();
+    expect(parseAgentId("unknown-agent")).toBeNull();
     expect(parseAgentId(1)).toBeNull();
-    expect(readAgentId("gemini")).toBe(DEFAULT_AGENT_ID);
+    expect(readAgentId("unknown-agent")).toBe(DEFAULT_AGENT_ID);
     expect(readAgentId(null)).toBe(DEFAULT_AGENT_ID);
   });
 

@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
 
   const payload = await request.json().catch(() => null);
   const agent = parseDispatchAgent(payload?.agent);
-  if (!agent) {
+  if (!agent || agent === "gemini") {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 

@@ -41,7 +41,7 @@ export type AgentDefinition = {
 };
 
 /** 登録順＝画面に並べる順。先頭が既定 */
-export const AGENT_IDS = ["claude", "codex"] as const;
+export const AGENT_IDS = ["claude", "codex", "gemini"] as const;
 
 export type AgentId = (typeof AGENT_IDS)[number];
 
@@ -49,6 +49,12 @@ export type AgentId = (typeof AGENT_IDS)[number];
 export const DEFAULT_AGENT_ID: AgentId = AGENT_IDS[0];
 
 export const AGENT_DEFINITIONS: Readonly<Record<AgentId, AgentDefinition>> = {
+  gemini: {
+    label: "Gemini",
+    toolLabel: "Gemini（Antigravity CLI）",
+    assigneeLabel: "Gemini",
+    capabilities: { remoteControl: false, planModeApproval: false, fiveHourWindow: false },
+  },
   claude: {
     label: "Claude",
     toolLabel: "Claude Code",

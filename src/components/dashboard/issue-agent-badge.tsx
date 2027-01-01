@@ -31,6 +31,7 @@ type IssueAgentBadgeProps = {
  */
 /** 種別ごとのバッジの色。種別を足したら1件足す（`Record`なので漏れは型エラーになる） */
 const AGENT_BADGE_CLASSES: Readonly<Record<IssueImplementationAgent, string>> = {
+  gemini: "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200",
   claude:
     "border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300",
   codex:

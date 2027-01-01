@@ -410,6 +410,18 @@ describe("StartImplementationDialog", () => {
       expect(screen.queryByRole("radiogroup", { name: "エージェント" })).toBeNull();
     });
 
+    it("Geminiだけを追加申告したホストで別のCLIのモデルを送らない", async () => {
+      dispatchState.hosts = [makeHost({ geminiCapable: true, codexCapable: null })];
+      renderDialog({ includeDispatchTargets: true });
+      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
+      expect(screen.queryByRole("radio", { name: "Codex CLI" })).toBeNull();
+      fireEvent.click(screen.getByRole("radio", { name: /Antigravity|Gemini/ }));
+      expect(screen.queryByRole("radiogroup", { name: "モデル" })).toBeNull();
+      clickStart();
+      await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+      expect(enqueue.mock.calls[0][0]).toMatchObject({ agent: "gemini", model: null, modelPick: null });
+    });
+
     it("対応しているホストでは選択欄を出し、既定はClaude Code", () => {
       dispatchState.hosts = [makeHost({ codexCapable: true })];
       renderDialog({ includeDispatchTargets: true });

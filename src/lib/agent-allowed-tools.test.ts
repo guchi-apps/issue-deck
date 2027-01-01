@@ -327,3 +327,20 @@ describe("agent_allowed_tools", () => {
     });
   });
 });
+
+describe("agent_gemini_allowed_tools", () => {
+  const gemini = execFileSync(
+    "bash",
+    ["-c", 'source "$0"; agent_gemini_allowed_tools "$@"', SCRIPT_PATH, "12", "/opt/scripts"],
+    { encoding: "utf-8" },
+  ).split(",");
+
+  it("pushとIssueのラベル操作は直接許可せず、専用スクリプトを通す", () => {
+    expect(gemini).toContain("Bash(/opt/scripts/agent-own-branch.sh:*)");
+    expect(gemini.filter((rule) => /git push|gh issue (edit|close)|gh pr merge/.test(rule))).toEqual([]);
+  });
+
+  it("作業ツリー内の相対パスのスクリプトは許可しない", () => {
+    expect(gemini.filter((rule) => rule.startsWith("Bash(scripts/"))).toEqual([]);
+  });
+});

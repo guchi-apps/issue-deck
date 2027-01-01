@@ -107,7 +107,7 @@ describe("agent_cli_resolve_kind", () => {
   // **黙ってClaudeへ落とさない。** 指定したつもりで別のエージェントが立つほうが厄介なので、
   // 未対応の値はその場で失敗させる。
   it("未対応の値は失敗する", () => {
-    const { status, kind } = resolve("gemini");
+    const { status, kind } = resolve("unknown-agent");
     expect(status).not.toBe(0);
     expect(kind).toBe("");
   });
@@ -548,5 +548,34 @@ describe("agent_cli_append_codex_supplement", () => {
     );
     expect(status).toBe(1);
     expect(fs.readFileSync(prompt, "utf8")).toBe("本文\n");
+  });
+});
+
+describe("Antigravity CLIの起動引数", () => {
+  const build = (rules, hookDir = "/tmp/hooks") => {
+    const result = run(
+      `agent_cli_build_gemini_args ${JSON.stringify(rules)} ${JSON.stringify(hookDir)}; printf "%s\\n" "\${AGENT_CLI_ARGS[@]}"`,
+    );
+    expect(result.status).toBe(0);
+    return result.stdout.trim().split("\n");
+  };
+
+  it("共有サーバーを使わず、初回プロンプトを最後の引数の値にする", () => {
+    const args = build("");
+    expect(args.slice(0, 4)).toEqual(["--no-server", "--mode", "accept-edits", "--settings"]);
+    expect(args.slice(5)).toEqual(["--add-dir", "/tmp/hooks", "--prompt-interactive"]);
+    expect(args).not.toContain("--dangerously-skip-permissions");
+  });
+
+  it("前方一致の規則と読み取り規則だけを変換し、完全一致の規則は落とす", () => {
+    const rules =
+      "Bash(gh pr create:*),Bash(git push origin issue-1),Read(//home/u/a.md),Read(//tmp/img/**),Edit(//x/**)";
+    const { permissions } = JSON.parse(build(rules)[4]);
+    expect(permissions.allow).toEqual([
+      "command(gh pr create)",
+      "read_file(/home/u/a.md)",
+      "read_file(/tmp/img)",
+    ]);
+    expect(permissions.deny).toEqual(["command(pkill)", "command(killall)"]);
   });
 });

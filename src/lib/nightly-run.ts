@@ -489,7 +489,7 @@ export function resolveBulkReserveRejection(input: {
 
 /** 起動先のホスト。「実装を開始」ダイアログの`nightlyHost`と同じく、そのリポジトリを持つ先頭のホスト */
 export function pickBulkReserveHost(
-  hosts: readonly { name: string; repositories: readonly string[]; codexCapable?: boolean | null }[],
+  hosts: readonly { name: string; repositories: readonly string[]; codexCapable?: boolean | null; geminiCapable?: boolean | null }[],
   repositoryFullName: string,
   agent: AgentId = DEFAULT_AGENT_ID,
 ): string | null {
