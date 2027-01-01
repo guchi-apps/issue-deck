@@ -99,15 +99,25 @@ fi
 
 # 見るのは**最新の計画コメントより後**に投稿されたレビューだけ。計画を出し直した場合、
 # 前の計画へのレビューを読んで「反映済み」と誤認しないようにする
+# 公開リポジトリでは第三者も目印付きのコメントを書ける。読むのは書き込みできる人と当アプリのボットの
+# ものだけにする（`deepseek-sandbox-broker.py`の`trusted`と同じ基準。#6810）。
+# 投稿者の種類を`[bot]`の付くloginで見分けたいので、`gh issue view`ではなくRESTで読む
+trusted_comments() {
+  gh api --paginate --slurp "repos/${repo:-\{owner\}/\{repo\}}/issues/${issue_number}/comments?per_page=100" \
+    | jq '[.[][]
+        | select((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))
+          or (.user.login | IN("issue-deck[bot]", "github-actions[bot]", "claude[bot]")))]'
+}
+
 plan_posted_at() {
-  gh issue view "$issue_number" "${gh_args[@]}" --json comments \
-    --jq '[.comments[] | select((.body | contains("<!-- issue-deck-agent:planner -->")) or (.body | contains("<!-- issue-deck-plan-type:"))) | .createdAt] | last // ""'
+  trusted_comments \
+    | jq -r '[.[] | select((.body | contains("<!-- issue-deck-agent:planner -->")) or (.body | contains("<!-- issue-deck-plan-type:"))) | .created_at] | last // ""'
 }
 
 latest_review() {
   local since="$1"
-  gh issue view "$issue_number" "${gh_args[@]}" --json comments \
-    --jq "[.comments[] | select((.body | contains(\"$REVIEW_MARKER\")) and (.createdAt > \"$since\")) | .body] | last // \"\""
+  trusted_comments \
+    | jq -r "[.[] | select((.body | contains(\"$REVIEW_MARKER\")) and (.created_at > \"$since\")) | .body] | last // \"\""
 }
 
 # レビューが来ないと分かる場合は、待つと上限いっぱい空振りするのですぐ返す。
@@ -116,11 +126,11 @@ latest_review() {
 #   自動では再レビューしない。#6675。「計画をレビュー」で依頼した場合は記録があるので待つ）
 review_not_coming() {
   local since="$1"
-  gh issue view "$issue_number" "${gh_args[@]}" --json comments \
-    --jq "(.comments | map(select(.createdAt > \"$since\") | .body)) as \$after
+  trusted_comments \
+    | jq -r ". as \$all | (\$all | map(select(.created_at > \"$since\") | .body)) as \$after
       | (\$after | any(contains(\"<!-- issue-deck:plan-review-skipped -->\")))
         or ((\$after | any(contains(\"<!-- issue-deck:plan-review-kind:initial -->\")) | not)
-          and (.comments | any((.createdAt < \"$since\") and (.body | contains(\"$REVIEW_MARKER\")))))"
+          and (\$all | any((.created_at < \"$since\") and (.body | contains(\"$REVIEW_MARKER\")))))"
 }
 
 # 計画コメントが見つからない場合は、時刻の下限を空文字にして全件を対象にする

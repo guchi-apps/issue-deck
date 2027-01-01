@@ -250,6 +250,25 @@ esac
     expect(execFileSync("cat", [ghLog], { encoding: "utf8" })).not.toContain("issue comment");
   }, TIMEOUT);
 
+  it.each([
+    ["登録語を含むファイル名", false],
+    ["通常のファイル名", true],
+  ])("pushを止めた通知は、%sのとき内容を載せる=%s（#6810）", (reason, shown) => {
+    const program = `
+import importlib.util, pathlib, sys, types
+spec = importlib.util.spec_from_file_location('broker', sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+b = m.Broker(types.SimpleNamespace(host=pathlib.Path(sys.argv[2]), issue=7))
+b.state = types.SimpleNamespace(read=lambda: {}, update=lambda **kwargs: None)
+b.privacy_precheck = lambda text: {'hit': '登録語' in text}
+b.add_check_user = lambda: None
+b.post_comment = lambda number, body: print(body)
+b.report_blocked('head', [sys.argv[3]])
+`;
+    const args = ["-B", "-c", program, path.join(scripts, "deepseek-sandbox-broker.py"), workDir, reason];
+    expect(execFileSync("python3", args, { encoding: "utf8" }).includes(reason)).toBe(shown);
+  });
+
   it("見た目案は検査後に固定したIssueへ登録し、不正な内容は送らない", async () => {
     const response = await send("POST", "/op/artifact", JSON.stringify({ html: "<html>見た目案</html>", issue: 99 }));
     expect(response).toContain("/artifacts/art_1");
