@@ -321,7 +321,18 @@ record_codex_thread() {
   local thread="${BASH_REMATCH[1]}"
   session_state_write_codex_thread "$NOTIFY_TMUX_SESSION" "$thread" || true
   name_codex_thread "$thread"
+  project_codex_thread "$thread"
   return 0
+}
+
+# プロジェクト分類は作業ディレクトリを変えず、Codexのメタデータへ設定する。
+# 起動を妨げないよう切り離す。再開時も同じリポジトリへ割り当て直す。
+project_codex_thread() {
+  [[ -n "$1" && -n "$REPO_SLUG" ]] || return 0
+  local runner=(setsid)
+  command -v setsid >/dev/null 2>&1 || runner=()
+  "${runner[@]}" timeout 30 python3 "$SCRIPT_DIR/lib/codex-thread-project.py" "$1" "$REPO_SLUG" >/dev/null 2>&1 &
+  disown 2>/dev/null || true
 }
 
 # 手作業セッション（Claude Code）のsessionIdを残す（#4231。横断質問セッション〈#3033・#5051で撤去〉から引き継いだ）。
