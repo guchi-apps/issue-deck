@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Check, ExternalLink, RefreshCw, Undo2, Wrench } from "lucide-react";
 
 import { InfoHint } from "@/components/ui/info-hint";
-import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import { PullRequestMergeButton } from "@/components/dashboard/pull-request-merge-button";
 import { PullRequestRepairButtons } from "@/components/dashboard/pull-request-repair-buttons";
@@ -384,7 +383,6 @@ export function PullRequestReviewResponse({
               </p>
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <FlowActions>
               <ReviewFixSessionButton
                 repositoryFullName={pullRequest.repositoryFullName}
                 pullRequestNumber={pullRequest.number}
@@ -398,7 +396,6 @@ export function PullRequestReviewResponse({
                 variant={action.autoRepair || action.noChange ? "outline" : "default"}
                 onRequested={onRefresh}
               />
-              </FlowActions>
             </div>
           </>
         ) : (

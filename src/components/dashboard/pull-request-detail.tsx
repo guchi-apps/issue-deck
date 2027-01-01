@@ -103,8 +103,6 @@ type PullRequestDetailProps = {
   /** ヘッダーの左に置く戻るボタン等（スマホ画面向け） */
   headerLeading?: React.ReactNode;
   headerTrailing?: React.ReactNode;
-  /** 題の直下に置く、全画面の確認待ちへの入口（スマホのPR詳細。#6734） */
-  checkFlowEntry?: React.ReactNode;
   className?: string;
   style?: CSSProperties;
   /** スマホのボトムナビと最後の項目が重ならないよう末尾に余白を入れる */
@@ -210,7 +208,6 @@ export function PullRequestDetail({
   issueSuggestions = [],
   headerLeading,
   headerTrailing,
-  checkFlowEntry,
   className,
   style,
   footerSpacing = false,
@@ -448,7 +445,6 @@ export function PullRequestDetail({
             </h1>
           </div>
 
-        {checkFlowEntry}
 
         <section
           aria-label="現在の状態と主操作"

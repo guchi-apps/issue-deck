@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, ScanSearch } from "lucide-react";
 
-import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { MarkdownBody } from "@/components/dashboard/markdown-body";
 import { MentionTextarea } from "@/components/dashboard/mention-textarea";
 import { Button } from "@/components/ui/button";
@@ -322,18 +321,16 @@ export function PlanReviewFindings({
               {footerMessage}
             </p>
             {tooLong && <p className="text-xs text-destructive">{tooLongMessage}</p>}
-            <FlowActions>
-              <Button
-                size="sm"
-                variant={deemphasizeSubmit ? "outline" : "default"}
-                className="h-11 md:h-8"
-                disabled={disabled || isSubmitting || !canSubmit}
-                onClick={submitDecisions}
-              >
-                {isSubmitting ? <Loader2 className="animate-spin" /> : <ScanSearch />}
-                {effectiveSubmitLabel}
-              </Button>
-            </FlowActions>
+            <Button
+              size="sm"
+              variant={deemphasizeSubmit ? "outline" : "default"}
+              className="h-11 md:h-8"
+              disabled={disabled || isSubmitting || !canSubmit}
+              onClick={submitDecisions}
+            >
+              {isSubmitting ? <Loader2 className="animate-spin" /> : <ScanSearch />}
+              {effectiveSubmitLabel}
+            </Button>
           </footer>
           )}
         </>

@@ -509,13 +509,25 @@ export function resolveCheckUserGuidance({
 }
 
 /**
+ * 原因が分からない停止（`01.check-blocked`）の案内か。「続け方の指示が必要です」はバッジと指示欄が
+ * 言っているので、案内パネルは出さない（#6829）。止まっているPRが原因のとき・コマンドの許可待ちは出す。
+ */
+export function isGenericBlockedGuidance(guidance: CheckUserGuidance): boolean {
+  return (
+    guidance.reason === "blocked" &&
+    guidance.cause === null &&
+    guidance.heading === CHECK_USER_REASON_HEADING.blocked
+  );
+}
+
+/**
  * Issue詳細上部の状態カードが案内パネル（`CheckUserReasonNotice`）を出すか（#2924）。
  *
  * 行き先が承認欄（コメント欄末尾）かRemote Controlのときだけ出す。計画・質問・対応PRは
  * 本体パネルが上部にあるので出さない。確認待ちの帯を隠すかの判定（#6021）も同じものを使う。
  */
 export function isCheckUserNoticeShownInStatus(guidance: CheckUserGuidance | null): boolean {
-  if (guidance === null) return false;
+  if (guidance === null || isGenericBlockedGuidance(guidance)) return false;
   const target = guidance.action?.kind === "scroll" ? guidance.action.target : null;
   return target !== "plan" && target !== "question" && target !== "pull-requests";
 }

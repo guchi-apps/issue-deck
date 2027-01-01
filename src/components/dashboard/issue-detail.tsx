@@ -51,6 +51,7 @@ import {
   isAttentionCoveredByCheckUserBadge,
   resolveIssueDetailAttentionFromState,
   resolveIssueLaunchProgress,
+  isAttentionMutedByCheckUser,
 } from "@/lib/issue-attention-state";
 import { IssueAttentionLine } from "@/components/dashboard/issue-attention-line";
 import { IssueStatusCard } from "@/components/dashboard/issue-status-card";
@@ -1188,7 +1189,7 @@ export function IssueDetail({
                   <ParentRunChildBadge mark={issue.parentRunChild} showReason />
                 </div>
               )}
-              {attention && !attentionCovered && <IssueAttentionLine attention={attention} className="rounded-lg border bg-card px-3 py-2 text-sm" />}
+              {attention && !attentionCovered && !isAttentionMutedByCheckUser(attention, isApprovalPending(stateLabels)) && <IssueAttentionLine attention={attention} className="rounded-lg border bg-card px-3 py-2 text-sm" />}
               <IssueStatusCard
                 mergeChecksRunning={mergeChecksRunning}
                 issue={issue}

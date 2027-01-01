@@ -2,15 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { parseCheckContext, pickFallbackComment } from "@/lib/check-flow/context";
 import { buildPlanOutlineInstructions, parsePlanOutline } from "@/lib/check-flow/plan-outline";
-import { parseCheckFlowKey, withCheckFlow } from "@/lib/check-flow/queue";
-
-describe("モーダルで開く項目のキー", () => {
-  it("キーの解釈とURLへの付与", () => {
-    expect(parseCheckFlowKey("pr:owner/app#3")).toEqual({ kind: "pr", id: "owner/app#3" });
-    expect(parseCheckFlowKey("1")).toBeNull();
-    expect(withCheckFlow("/dashboard?a=1", "issue:1")).toBe("/dashboard?a=1&checkflow=issue%3A1");
-  });
-});
 
 describe("確認の背景", () => {
   it("3項目を読み取り、次の見出しで止まる", () => {
