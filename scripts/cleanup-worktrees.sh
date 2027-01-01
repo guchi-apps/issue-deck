@@ -831,6 +831,17 @@ for ((i = 0; i < ${#target_dirs[@]}; i++)); do
     failed=$((failed + 1))
   fi
   rm -f "$base/.prompts/issue-$n.md" "$base/.dev-servers/issue-$n.log" "$base/.dev-servers/issue-$n.pid"
+  # DeepSeekの隔離セッションの独立clone（#6783）。**中で`git`は実行しない**（隔離内が`.git/config`を
+  # 書けるため）。消すのは、pushしていない作業が無いと中継が記録した場合だけ（記録が無い・読めないなら残す）
+  sandbox="$base/.deepseek-sandbox/${TARGET_REPO#*/}-issue-$n"
+  if [[ -d "$sandbox" ]]; then
+    if ! grep -qs '"unpushed": false' "$sandbox/host/state.json"; then
+      echo "警告: #$n: DeepSeekの隔離環境にpushしていない作業が無いと確認できないため残します（$sandbox）。" >&2
+    else
+      chmod -R u+w "$sandbox" 2>/dev/null || true
+      rm -rf "$sandbox" || echo "警告: #$n: DeepSeekの隔離環境を削除できませんでした（$sandbox）。" >&2
+    fi
+  fi
   dev_server_release_port "$base" "$n"
 done
 

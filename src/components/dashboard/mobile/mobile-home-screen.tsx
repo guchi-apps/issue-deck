@@ -57,12 +57,8 @@ type MobileHomeScreenProps = {
   navCounts: Record<NavViewId, number>;
   /** 「あなたの番」の合計と内訳（#6679） */
   yourTurn: YourTurnCardData;
-  /** 順に処理する全画面を開く。対象が無ければ渡さない側で無効にする */
-  onStartCheckFlow: () => void;
-  /** 順に処理する対象の件数。0ならボタンを押せない */
-  checkFlowCount: number;
-  /** 公開の画面（内訳の「公開」の行） */
-  onSelectFlow: () => void;
+  /** 「あなたの番」の承認待ち・作業待ちを開く（#6789） */
+  onSelectYourTurn: (row: YourTurnRowKey) => void;
   /** PRビューごとの件数（#1389）。nullのビューは件数を出さない */
   pullRequestNavCounts: PullRequestNavCounts;
   onSelectQuickView: (view: NavViewId) => void;
@@ -164,9 +160,7 @@ export function MobileHomeScreen(props: Omit<MobileHomeScreenProps, "onRefresh" 
 export function MobileHomeScreenView({
   navCounts,
   yourTurn,
-  onStartCheckFlow,
-  checkFlowCount,
-  onSelectFlow,
+  onSelectYourTurn,
   pullRequestNavCounts,
   onSelectQuickView,
   onSelectPullRequests,
@@ -338,20 +332,7 @@ export function MobileHomeScreenView({
           </div>
 
           <div className="px-4 pb-3">
-            <YourTurnCard
-              data={yourTurn}
-              touch
-              onStart={onStartCheckFlow}
-              startDisabled={checkFlowCount === 0}
-              onSelect={(row: YourTurnRowKey) => {
-                if (row === "merge") onSelectPullRequests("completed");
-                else if (row === "publish") onSelectFlow();
-                else
-                  onSelectQuickView(
-                    row === "check" ? "check-user" : row === "manual" ? "manual-step" : "release-leftover",
-                  );
-              }}
-            />
+            <YourTurnCard data={yourTurn} touch onSelect={onSelectYourTurn} />
           </div>
 
           {/*

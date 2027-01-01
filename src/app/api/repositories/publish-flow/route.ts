@@ -2,6 +2,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 
 import { requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
+import { BULK_RESERVE_MODEL_DEFAULT, encodeBulkReserveModel, parseBulkReserveModelChoice } from "@/lib/app-settings";
 import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { previewModeGuard } from "@/lib/preview-mode";
 import {
@@ -21,7 +22,7 @@ import { isBumpKind } from "@/lib/semver-bump";
  *
  * - `GET ?repo=owner/name`: 直近の公開
  * - `POST {repo, action: "start"|"hotfix"|"cancel"|"confirm"|"answer", publicationId?,
- *   questionId?, choice?, text?, bump?}`。`bump`（`major`|`minor`|`patch`）は`start`の版の上げ方（#5715）。`hotfix`は公開の外で起きたデプロイ失敗を、修正だけの公開として直す（#5715。`text`は直し方の指示）
+ *   questionId?, choice?, text?, bump?, reviewModel?}`。`bump`（`major`|`minor`|`patch`）は`start`の版の上げ方（#5715）。`reviewModel`（`<agent>:<model>`）はその公開の全体レビューのAI（#6788。省略は設定に従う）。`hotfix`は公開の外で起きたデプロイ失敗を、修正だけの公開として直す（#5715。`text`は直し方の指示）
  */
 async function canAccess(userId: string, fullName: string): Promise<boolean> {
   const repository = await db.repository.findFirst({
@@ -65,9 +66,16 @@ async function handlePOST(request: NextRequest) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
 
+    const reviewModel = parseBulkReserveModelChoice(payload.reviewModel ?? BULK_RESERVE_MODEL_DEFAULT);
+    if (action === "start" && reviewModel === undefined) {
+      return NextResponse.json({ error: "invalid_request", message: "全体レビューのAIの指定が不正です" }, { status: 400 });
+    }
+
     const result =
       action === "start"
-        ? await startPublication(repo, userId, isBumpKind(payload.bump) ? payload.bump : null)
+        ? await startPublication(repo, userId, isBumpKind(payload.bump) ? payload.bump : null, {
+            reviewModel: reviewModel ? encodeBulkReserveModel(reviewModel) : null,
+          })
         : action === "hotfix"
           ? await startHotfixFromDeployFailure(repo, userId, typeof payload.text === "string" && payload.text.trim() !== "" ? payload.text.trim().slice(0, 2000) : null)
         : action === "cancel"

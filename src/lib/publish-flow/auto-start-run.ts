@@ -198,7 +198,7 @@ async function evaluateRepository(
     if (block) return { result: { ...result, kind: "wait", message: `待機中 — ${block}` }, startedId: null, triedSha: null };
   }
 
-  const started = await startPublication(repositoryFullName, settings.enabledByUserId, null, trigger);
+  const started = await startPublication(repositoryFullName, settings.enabledByUserId, null, { autoTrigger: trigger });
   if (!started.ok) {
     // 判定と開始の間に状況が変わった（進行中の公開・main向けPR・変更なし）。次の判定まで静かに待つ
     return { result: { ...result, kind: "wait", message: `開始を見送りました: ${started.message}` }, startedId: null, triedSha: null };

@@ -25,6 +25,7 @@ export function PublishConfirmDialog({
   rows,
   disabled = false,
   onConfirm,
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -34,6 +35,8 @@ export function PublishConfirmDialog({
   rows: { label: string; value: ReactNode }[];
   disabled?: boolean;
   onConfirm: () => void;
+  /** 確認内容の下に置く指定欄（全体レビューのAI・#6788） */
+  children?: ReactNode;
 }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -50,6 +53,7 @@ export function PublishConfirmDialog({
             </div>
           ))}
         </dl>
+        {children}
         <AlertDialogFooter>
           <AlertDialogCancel>キャンセル</AlertDialogCancel>
           <AlertDialogAction variant="default" disabled={disabled} onClick={onConfirm}>

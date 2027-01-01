@@ -4,6 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Rocket } from "lucide-react";
 
 import { PublishConfirmDialog } from "@/components/dashboard/publish/publish-confirm-dialog";
+import {
+  PUBLISH_REVIEW_AI_SETTING,
+  PublishReviewAiSelect,
+  publishReviewModelOption,
+} from "@/components/dashboard/publish/publish-review-ai-select";
 import { PublishStatePill, publishScreenState } from "@/components/dashboard/publish/publish-repository-screen";
 import { Button } from "@/components/ui/button";
 import {
@@ -99,6 +104,7 @@ export function PublishBulkButton({ repositories }: { repositories: BranchFlowRe
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [reviewModel, setReviewModel] = useState(PUBLISH_REVIEW_AI_SETTING);
   const [failures, setFailures] = useState<{ repositoryFullName: string; message: string }[]>([]);
   const handleChange = useCallback((fullName: string, checked: boolean) => {
     setSelected((prev) => {
@@ -120,7 +126,9 @@ export function PublishBulkButton({ repositories }: { repositories: BranchFlowRe
   async function handlePublish() {
     setBusy(true);
     setFailures([]);
-    const result = await startPublications(targets.map((repositoryFullName) => ({ repositoryFullName, bump: null })));
+    const result = await startPublications(
+      targets.map((repositoryFullName) => ({ repositoryFullName, bump: null, reviewModel: publishReviewModelOption(reviewModel) })),
+    );
     setBusy(false);
     setFailures(result);
     if (result.length === 0) {
@@ -163,7 +171,11 @@ export function PublishBulkButton({ repositories }: { repositories: BranchFlowRe
             </ul>
           )}
           <DialogFooter>
-            <Button size="sm" disabled={busy || targets.length === 0} onClick={() => setConfirmOpen(true)}>
+            <Button size="sm" disabled={busy || targets.length === 0} onClick={() => {
+                setReviewModel(PUBLISH_REVIEW_AI_SETTING);
+                setConfirmOpen(true);
+              }}
+            >
               <Rocket className="size-3.5" aria-hidden />
               選んだ{targets.length}件を公開する
             </Button>
@@ -188,7 +200,9 @@ export function PublishBulkButton({ repositories }: { repositories: BranchFlowRe
             ]}
             disabled={busy || targets.length === 0}
             onConfirm={() => void handlePublish()}
-          />
+          >
+            <PublishReviewAiSelect repositoryFullNames={targets} value={reviewModel} onChange={setReviewModel} />
+          </PublishConfirmDialog>
         </DialogContent>
       </Dialog>
     </>

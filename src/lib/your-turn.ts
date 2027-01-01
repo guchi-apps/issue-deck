@@ -1,12 +1,14 @@
 /**
- * 「あなたの番」（#6679）。人が動く必要があるものを1か所にまとめて数える純関数。
+ * 「あなたの番」（#6679・#6789）。人が動く必要があるものを1か所にまとめて数える純関数。
  *
- * ホーム・左メニュー・順に処理する全画面・スマホのホームタブのバッジが同じ結果を読む。
- * 上の区分で数えたPR・Issueは下の区分で数えない。順は、公開 → マージ待ち → 確認待ち →
- * 作業待ち → 公開済み・残作業。
+ * ホーム・左メニュー・承認待ち／作業待ちの一覧・スマホのホームタブのバッジが同じ結果を読む。
+ * 区分は2つ。**承認待ち**（返事をすれば進む）＝公開 → マージ待ち → 確認待ち、**作業待ち**
+ * （コマンドや画面の操作が要る）＝手作業 → 公開済み・残作業。
+ * 上の区分で数えたPR・Issueは下の区分で数えない。
  */
 import { checkFlowKey, type CheckFlowKey } from "@/lib/check-flow/queue";
 import { buildPullRequestId } from "@/lib/github-reference";
+import { checkUserReason } from "@/lib/github/approval-labels";
 import { isAutoMergingPullRequest } from "@/lib/merge-pending-attention";
 import { isPublishPullRequest } from "@/lib/publish-flow/branch";
 import {
@@ -29,16 +31,36 @@ export type ReleaseNeed = {
   deployFailed?: boolean;
 };
 
-type IssueRef = { id: string; repositoryFullName: string; number: number };
+type IssueRef = {
+  id: string;
+  repositoryFullName: string;
+  number: number;
+  /** 理由ラベル（`01.check-*`）を読む。重複をどちらの行に寄せるかの判定に使う（#6789） */
+  labels?: readonly { name: string }[];
+};
+
+/**
+ * 公開の行を押したときの開き先。進行中の公開の問い（`publication`）・承認待ちのリリースPR
+ * （`pull-request`）・デプロイ失敗などPRも問いも無いもの（`screen`＝公開画面）。
+ */
+export type PublishEntry = { repositoryFullName: string } & (
+  | { target: "publication" }
+  | { target: "pull-request"; pullRequestId: string }
+  | { target: "screen" }
+);
+
+/** 返事（計画の承認・回答・回答の確認）がIssueの側で要る理由 */
+const REPLY_REASONS: ReadonlySet<string> = new Set(["plan", "input", "answered"]);
 
 export type YourTurn = {
   publishRepositories: string[];
+  publishEntries: PublishEntry[];
   mergePullRequestIds: string[];
   checkUserIssueIds: string[];
   manualStepIssueIds: string[];
   leftoverIssueIds: string[];
   total: number;
-  /** 順に処理する全画面の対象。全画面で開けないもの（デプロイ失敗）は入らない */
+  /** モーダルで処理できる対象。モーダルで開けないもの（デプロイ失敗）は入らない */
   flowKeys: CheckFlowKey[];
 };
 
@@ -117,7 +139,19 @@ export function computeYourTurn({
         snoozedKeys.has(issueKey(pr.repositoryFullName, pr.linkedIssueNumber))
       ),
   );
-  const mergePullRequestIds = splitSnoozedPullRequests(counted, snoozes, now).listed.map((pr) => pr.id);
+  const listedPullRequests = splitSnoozedPullRequests(counted, snoozes, now).listed;
+
+  // 同じ案件は1行だけ（#6789）。Issueで返事が要るならIssueの行、それ以外はPRの行を残す
+  const needsReply = (issue: IssueRef) =>
+    REPLY_REASONS.has(checkUserReason(issue.labels ?? []) ?? "");
+  const replyKeys = new Set(
+    checkUserIssues.filter(needsReply).map((i) => issueKey(i.repositoryFullName, i.number)),
+  );
+  const linkedKey = (pr: PullRequestSummary) =>
+    pr.linkedIssueNumber === null ? null : issueKey(pr.repositoryFullName, pr.linkedIssueNumber);
+  const mergePullRequests = listedPullRequests.filter((pr) => !replyKeys.has(linkedKey(pr) ?? ""));
+  const mergePullRequestIds = mergePullRequests.map((pr) => pr.id);
+  const pullRequestKeys = new Set(mergePullRequests.map(linkedKey));
 
   const taken = new Set<string>();
   const take = (issues: readonly IssueRef[]) =>
@@ -125,7 +159,13 @@ export function computeYourTurn({
 
   const awaitingMerge = mergePendingIssueKeys(pullRequests);
   const checkUserIssueIds = take(
-    checkUserIssues.filter((issue) => !isIssueAwaitingMerge(issue, awaitingMerge)),
+    checkUserIssues.filter((issue) => {
+      if (needsReply(issue)) return true;
+      return (
+        !isIssueAwaitingMerge(issue, awaitingMerge) &&
+        !pullRequestKeys.has(issueKey(issue.repositoryFullName, issue.number))
+      );
+    }),
   );
   const manualStepIssueIds = take(manualStepIssues);
   const leftoverIssueIds = take(leftoverIssues);
@@ -136,8 +176,25 @@ export function computeYourTurn({
       : [checkFlowKey("pr", buildPullRequestId(need.repositoryFullName, need.pullRequestNumber))],
   );
 
+  const publishEntries = publishRepositories.map((repositoryFullName): PublishEntry => {
+    if (publicationSet.has(repositoryFullName)) {
+      return { repositoryFullName, target: "publication" };
+    }
+    const needs = releaseNeeds.filter((need) => need.repositoryFullName === repositoryFullName);
+    if (needs.some((need) => need.deployFailed)) return { repositoryFullName, target: "screen" };
+    const pending = needs.find((need) => need.pullRequestNumber !== null && !isSnoozedNeed(need));
+    return pending?.pullRequestNumber != null
+      ? {
+          repositoryFullName,
+          target: "pull-request",
+          pullRequestId: buildPullRequestId(repositoryFullName, pending.pullRequestNumber),
+        }
+      : { repositoryFullName, target: "screen" };
+  });
+
   return {
     publishRepositories,
+    publishEntries,
     mergePullRequestIds,
     checkUserIssueIds,
     manualStepIssueIds,
@@ -157,4 +214,18 @@ export function computeYourTurn({
       ),
     ],
   };
+}
+
+/** 承認待ちの一覧のPRの行に出す「やること」と主ボタンの文言 */
+export function describePullRequestTodo(pullRequest: PullRequestSummary): {
+  text: string;
+  button: string;
+} {
+  if (pullRequest.ciState === "failure" || pullRequest.mergeable === false) {
+    return { text: "失敗の原因を確かめる", button: "PRを確認" };
+  }
+  if (pullRequest.kind === "release") {
+    return { text: "内容を確かめて、公開するかを決める", button: "PRを確認" };
+  }
+  return { text: "自動マージされなかった理由を確かめて、マージする", button: "PRを確認" };
 }

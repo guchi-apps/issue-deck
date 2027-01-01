@@ -192,7 +192,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   画面のデータ（楽観的更新済みの確認記録を含む）から同じ関数で再計算した値を
   `releaseHistoryUncheckedCountOverride`として渡し、そちらを優先する。ポーリングだけだと
   「確認済みにする」を押した直後もバッジが最大5分古いまま残るため。
-- **確認待ちの順送り（全画面）は`checkflow`クエリが正**（#6677、[check-flow.md](check-flow.md)）。通知の開き先もこのクエリを足すだけで、画面の現在地は変えない
+- **確認のモーダル（スマホ）は`checkflow`クエリが正**（#6677・#6789、[check-flow.md](check-flow.md)）。通知の開き先もこのクエリを足すだけで、画面の現在地は変えない
 - **PR詳細の開き方は2つあり、入口ごとに決まっている**（#2149）。「ユーザーの確認待ち」に並ぶ
   マージ待ちPRのカードだけが**その場に重ねて開く**（`prmodal`クエリ＋
   [`pull-request-detail-dialog.tsx`](../src/components/dashboard/pull-request-detail-dialog.tsx)）。
@@ -728,7 +728,7 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   （[`lib/api-credit-usage.ts`](../src/lib/api-credit-usage.ts)、#5953）。
   DeepSeekの残高と使用額の概算は`GET /api/deepseek/usage`（[`docs/deepseek.md`](deepseek.md)、#6283）。
   公開リポジトリの計画・コード・全体レビューをDeepSeekで動かす設定と判定は[`lib/review-deepseek.ts`](../src/lib/review-deepseek.ts)・[`-server.ts`](../src/lib/review-deepseek-server.ts)、サブPCが鍵を受け取る口は`GET /api/dispatch/deepseek-key`、隔離した起動は`scripts/deepseek-claude-run.sh`、モデルに使わせる読み取り専用gitは`scripts/deepseek-read-git.sh`（#6290。[`docs/deepseek.md`](deepseek.md)「公開リポジトリのレビュー」）。
-  ローカルの実装セッションをDeepSeekで動かす部品は[`scripts/lib/deepseek-session.sh`](../scripts/lib/deepseek-session.sh)、起動の分岐は[`scripts/run-issue-session.sh`](../scripts/run-issue-session.sh)の`DEEPSEEK_MODEL`（#6289。[`docs/deepseek.md`](deepseek.md)「ローカルの実装セッション」）。
+  ローカルの実装セッションをDeepSeekで動かすときは`bwrap`で隔離する。起動の分岐は[`scripts/run-issue-session.sh`](../scripts/run-issue-session.sh)の`DEEPSEEK_MODEL`、隔離の組み立ては[`scripts/lib/deepseek-sandbox.sh`](../scripts/lib/deepseek-sandbox.sh)、ホスト側の中継と代行は[`scripts/deepseek-sandbox-broker.py`](../scripts/deepseek-sandbox-broker.py)、隔離内の`ids`は[`scripts/deepseek-sandbox-client.py`](../scripts/deepseek-sandbox-client.py)、送る前の検査は[`scripts/lib/deepseek-push-check.py`](../scripts/lib/deepseek-push-check.py)（#6289・#6783。[`docs/deepseek.md`](deepseek.md)「ローカルの実装セッション」）。
   ops-dashboardの「アプリ別のAI利用」の形に合わせ、**Claude・OpenAI・Jevすべてを機能×モデルごとの1行**で返す。
   **`inputTokens`は「キャッシュに載らなかった分」**で、OpenAIだけは記録済みの`input_tokens`が読み込み
   キャッシュを含むため公開時に差し引く（記録側は区別していない）。1行でも形が違うとops-dashboardは
