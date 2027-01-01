@@ -8,7 +8,10 @@ import {
   parseRemoteControlUrl,
   parseSessionInterruptedReason,
 } from "@/lib/dispatch/session-state";
-import { recordDispatchSessionInterruption } from "@/lib/dispatch/sessions";
+import {
+  markInterruptionEscalationPending,
+  recordDispatchSessionInterruption,
+} from "@/lib/dispatch/sessions";
 
 /** コメントに載せる`detail`の上限。pollerが持つ固定の文言しか来ないので短くてよい */
 const MAX_DETAIL_LENGTH = 200;
@@ -90,7 +93,7 @@ export async function POST(request: NextRequest) {
   // 復旧文面はコメント本文の中のコードブロックのままで、送るには`tmux attach`かRemote Controlを
   // 開くしかない。ここに残しておくとIssue詳細が停滞パネルを出し、固定文面を1クリックで送れる。
   // **引き上げより先に書く**（コメントの投稿はGitHubのAPI越しで、失敗しても記録は残したい）
-  await recordDispatchSessionInterruption({ hostName, tmuxSessionName, reason });
+  await recordDispatchSessionInterruption({ hostName, tmuxSessionName, reason, detail });
 
   const escalated = await escalateInterruptedSession({
     repositoryFullName: target.repositoryFullName,
@@ -101,6 +104,9 @@ export async function POST(request: NextRequest) {
     remoteControlUrl,
     reason,
   });
+
+  // pollerは一度しか送らないので、失敗ぶんは次のセッション報告でサーバー側がやり直す（#6836）
+  if (!escalated) await markInterruptionEscalationPending({ hostName, tmuxSessionName });
 
   // 引き上げられなくても200で返す。呼び出し側（フック）に再送の判断をさせる相手はいない
   return NextResponse.json({ ok: true, escalated }, { headers: { "Cache-Control": "no-store" } });

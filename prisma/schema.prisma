@@ -1771,6 +1771,14 @@ model DispatchSession {
   interruptedReason String?
   interruptedAt     DateTime?
 
+  // GitHubへの書き込みに失敗して、引き上げ（コメント＋`00.check-user`）が終わっていない印（#6836）。
+  // 次のセッション報告（`reportDispatchSessions`）でやり直し、成功したら下ろす。`activity`・
+  // `interruptedReason`とは分けて持つ（やり直しのために画面の表示を消さない）
+  notStartedEscalationPending  Boolean @default(false)
+  interruptedEscalationPending Boolean @default(false)
+  // 中断報告の`detail`。やり直すコメントに同じ状況を載せるためだけに持つ
+  interruptedDetail            String? @db.VarChar(200)
+
   // 人に頼める先（PR・登録済みの待ち）が無いまま返事が終わった記録（#6809）。
   // `turnEndedAt`から一定時間動きが無ければ`00.check-user`を付ける（`lib/dispatch/turn-end.ts`）。
   // `turnEndExcerpt`は秘密値などを伏せた最後の返事の末尾。`turnEndCheckedAt`は判定を始めた時刻で、

@@ -24,6 +24,7 @@ import {
 } from "@/lib/dispatch/session-state";
 import {
   escalateFailedSession,
+  escalateInterruptedSession,
   escalateNotStartedSession,
   resolveInterruptedSession,
   resolveNotStartedSession,
@@ -223,13 +224,13 @@ export async function clearDispatchSessionWaitingTool(params: {
  * **解除の受け口は作らない。** 動き出したかどうかは`activityAt`・`stepSeenAt`が
  * `interruptedAt`を追い越したかで決まる（`describeSessionStall`）。
  *
- * **失敗しても例外を投げない。** 呼び出し元（`POST /api/dispatch/sessions/interrupted`）は
- * Issueコメントとラベルを先に出しており、記録できなくても引き上げ自体は成立している。
+ * **失敗しても例外を投げない。** 記録できなくても引き上げ（Issueコメントとラベル）は進める。
  */
 export async function recordDispatchSessionInterruption(params: {
   hostName: string;
   tmuxSessionName: string;
   reason: SessionInterruptedReason;
+  detail?: string | null;
   now?: Date;
 }): Promise<{ updated: number }> {
   const now = params.now ?? new Date();
@@ -240,7 +241,12 @@ export async function recordDispatchSessionInterruption(params: {
         tmuxSessionName: params.tmuxSessionName,
         state: "ALIVE",
       },
-      data: { interruptedReason: params.reason, interruptedAt: now },
+      data: {
+        interruptedReason: params.reason,
+        interruptedAt: now,
+        interruptedDetail: params.detail ?? null,
+        interruptedEscalationPending: false,
+      },
     });
     return { updated: result.count };
   } catch (error) {
@@ -249,6 +255,27 @@ export async function recordDispatchSessionInterruption(params: {
       error,
     );
     return { updated: 0 };
+  }
+}
+
+/**
+ * 中断の引き上げに失敗したことを残し、次のセッション報告でやり直させる（#6836）。
+ * pollerは中断報告を一度しか送らない。失敗しても例外を投げない。
+ */
+export async function markInterruptionEscalationPending(params: {
+  hostName: string;
+  tmuxSessionName: string;
+}): Promise<void> {
+  try {
+    await db.dispatchSession.updateMany({
+      where: { host: params.hostName, tmuxSessionName: params.tmuxSessionName, state: "ALIVE" },
+      data: { interruptedEscalationPending: true },
+    });
+  } catch (error) {
+    console.error(
+      `[dispatch] 引き上げのやり直しを記録できませんでした（${params.hostName}/${params.tmuxSessionName}）`,
+      error,
+    );
   }
 }
 
@@ -407,7 +434,14 @@ export async function reportDispatchSessions(params: {
     [];
   // Claude Codeが開始しないまま止まっているセッション（#1465）。異常終了の引き上げと同じく、
   // DBの更新を終えてからまとめて処理する
-  const notStarted: { repositoryFullName: string; issueNumber: number; session: string }[] = [];
+  const notStarted: {
+    repositoryFullName: string;
+    issueNumber: number;
+    session: string;
+    retrySince?: Date;
+  }[] = [];
+  // 前の報告で引き上げに失敗した中断（#6836）
+  const interruptedRetries: DispatchSession[] = [];
   const notStartedResolved: { repositoryFullName: string; issueNumber: number }[] = [];
   // 停滞の引き上げから動き出したセッション（#5326）。引き上げのラベルを外す
   const stallResolved: { repositoryFullName: string; issueNumber: number }[] = [];
@@ -534,6 +568,10 @@ export async function reportDispatchSessions(params: {
               // 起動し直した直後のセッションにそのまま出るのを防ぐ
               interruptedReason: null,
               interruptedAt: null,
+              interruptedDetail: null,
+              // 引き上げのやり直しも捨てる（#6836）
+              interruptedEscalationPending: false,
+              notStartedEscalationPending: false,
               // 返事の終了の記録も捨てる（#6809）
               turnEndedAt: null,
               turnEndExcerpt: null,
@@ -548,7 +586,9 @@ export async function reportDispatchSessions(params: {
         ...(startingTransition === "enter"
           ? { activity: "NOT_STARTED" as const, activityAt: now }
           : {}),
-        ...(startingTransition === "leave" ? { activity: null, activityAt: null } : {}),
+        ...(startingTransition === "leave"
+          ? { activity: null, activityAt: null, notStartedEscalationPending: false }
+          : {}),
         // **`revived`の後に置く**（立ち上がり直した行では、捨てた後にこの巡の値を入れる）
         ...reap,
         agent: report.agent ?? null,
@@ -646,6 +686,23 @@ export async function reportDispatchSessions(params: {
         issueNumber: report.issueNumber,
         session: report.tmuxSessionName,
       });
+    }
+    // 前の報告で引き上げに失敗したぶんをやり直す（#6836）。様子・中断の記録は消さない
+    if (
+      startingTransition === "none" &&
+      state === "ALIVE" &&
+      stored.activity === "NOT_STARTED" &&
+      stored.notStartedEscalationPending
+    ) {
+      notStarted.push({
+        repositoryFullName: report.repositoryFullName,
+        issueNumber: report.issueNumber,
+        session: report.tmuxSessionName,
+        retrySince: stored.activityAt ?? now,
+      });
+    }
+    if (stored.interruptedEscalationPending && state === "ALIVE") {
+      interruptedRetries.push(stored);
     }
     if (startingTransition === "leave") {
       notStartedResolved.push({
@@ -757,8 +814,38 @@ export async function reportDispatchSessions(params: {
       issueNumber: target.issueNumber,
       hostName: params.hostName,
       tmuxSessionName: target.session,
+      retrySince: target.retrySince,
     });
     if (ok) escalated += 1;
+    // 失敗なら印を立てて次の報告でやり直し、やり直しが通ったら下ろす（#6836）
+    if (ok === (target.retrySince !== undefined)) {
+      await db.dispatchSession.updateMany({
+        where: { host: params.hostName, tmuxSessionName: target.session },
+        data: { notStartedEscalationPending: !ok },
+      });
+    }
+  }
+  for (const row of interruptedRetries) {
+    // 動き出したセッションは、人の続け方を待っていないので引き上げない
+    const stalled = describeSessionStall(toSessionView(row)) !== null;
+    if (stalled) {
+      const ok = await escalateInterruptedSession({
+        repositoryFullName: row.repositoryFullName,
+        issueNumber: row.issueNumber,
+        hostName: params.hostName,
+        tmuxSessionName: row.tmuxSessionName,
+        detail: row.interruptedDetail,
+        remoteControlUrl: row.remoteControlUrl,
+        reason: parseSessionInterruptedReason(row.interruptedReason) ?? "api_error",
+        retrySince: row.interruptedAt ?? now,
+      });
+      if (!ok) continue;
+      escalated += 1;
+    }
+    await db.dispatchSession.updateMany({
+      where: { id: row.id, interruptedAt: row.interruptedAt },
+      data: { interruptedEscalationPending: false },
+    });
   }
   for (const target of notStartedResolved) {
     await resolveNotStartedSession({

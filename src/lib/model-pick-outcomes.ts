@@ -164,6 +164,8 @@ export function totalRepairs(repairs: Record<RepairWorkflowKind, number>): numbe
 export function buildModelPickOutcomes(
   launches: readonly ModelPickOutcomeLaunch[],
   usages: readonly ModelPickOutcomeUsage[],
+  /** 接続中の全リポジトリ（`owner/repo`）。期間内に起動の無い同名の別ownerを見分ける */
+  knownRepositories: readonly string[] = [],
 ): ModelPickOutcomeSummary {
   // Issueごとの起動ジョブ（古い順）。最初の1件を判定の記録とする
   const launchesByIssue = new Map<string, ModelPickOutcomeLaunch[]>();
@@ -174,10 +176,10 @@ export function buildModelPickOutcomes(
     launchesByIssue.set(key, list);
   }
 
-  // ownerの無い使用量は、同じ短い名前の起動が1つのownerだけのときに限り結び付ける
+  // ownerの無い使用量は、同じ短い名前のリポジトリが1つのownerだけのときに限り結び付ける
   const fullNamesByName = new Map<string, Set<string>>();
-  for (const launch of launches) {
-    const fullName = launch.repositoryFullName.toLowerCase();
+  for (const repositoryFullName of [...launches.map((launch) => launch.repositoryFullName), ...knownRepositories]) {
+    const fullName = repositoryFullName.toLowerCase();
     const name = shortRepository(fullName);
     fullNamesByName.set(name, (fullNamesByName.get(name) ?? new Set()).add(fullName));
   }
