@@ -103,7 +103,9 @@ fi
 # ものだけにする（`deepseek-sandbox-broker.py`の`trusted`と同じ基準。#6810）。
 # 投稿者の種類を`[bot]`の付くloginで見分けたいので、`gh issue view`ではなくRESTで読む
 trusted_comments() {
-  gh api --paginate --slurp "repos/${repo:-\{owner\}/\{repo\}}/issues/${issue_number}/comments?per_page=100" \
+  # `--repo`が無いときの置き換え文字は単引用符で持つ（二重引用符内の`\{`はバックスラッシュが残る）
+  local api_repo=${repo:-'{owner}/{repo}'}
+  gh api --paginate --slurp "repos/${api_repo}/issues/${issue_number}/comments?per_page=100" \
     | jq '[.[][]
         | select((.author_association | IN("OWNER", "MEMBER", "COLLABORATOR"))
           or (.user.login | IN("issue-deck[bot]", "github-actions[bot]", "claude[bot]")))]'
