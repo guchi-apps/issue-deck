@@ -603,6 +603,12 @@ describe("Antigravity CLIの起動引数", () => {
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
 
+  it("作業ディレクトリを渡したときだけ、そこを信頼済みにする（#6876）", () => {
+    expect(JSON.parse(build("")[4])).not.toHaveProperty("trustedWorkspaces");
+    const result = run('agent_cli_build_gemini_args "" "" /nonexistent/issue-1; printf "%s" "${AGENT_CLI_ARGS[4]}"');
+    expect(JSON.parse(result.stdout).trustedWorkspaces).toEqual(["/nonexistent/issue-1"]);
+  });
+
   it("モデルを指定したときだけ、初回プロンプトの前に--modelを付ける", () => {
     const result = run(
       `ISSUE_DECK_GEMINI_MODEL=gemini-helium-medium; agent_cli_build_gemini_args "" /tmp/hooks; printf "%s\\n" "\${AGENT_CLI_ARGS[@]}"`,

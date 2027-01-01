@@ -58,6 +58,38 @@ describe("Antigravity CLI", () => {
     expect(args).not.toContain("--continue");
   }, 30000);
 
+  it("人が本体を信頼した記録があるときだけ、worktreeへ信頼を引き継ぐ（#6876）", () => {
+    const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+    const main = join(dir, "main");
+    const worktree = join(dir, "issue-69");
+    git("init", "-q", main);
+    git("-C", main, "commit", "-q", "--allow-empty", "-m", "init");
+    git("-C", main, "worktree", "add", "-q", worktree);
+    const prompt = join(dir, "prompt.md");
+    writeFileSync(prompt, "prompt");
+    const trusted = () => {
+      execFileSync("bash", [resolve("scripts/run-issue-session.sh"), "69", "0", prompt], { cwd: worktree, env });
+      const args = readFileSync(join(dir, "args"), "utf8").split("\n");
+      return JSON.parse(args[args.indexOf("--settings") + 1]).trustedWorkspaces;
+    };
+    const record = (projects) => writeFileSync(join(dir, ".claude.json"), JSON.stringify({ projects }));
+
+    // 記録が無い・読めない・別の場所だけ・拒否は、どれも引き継がない
+    expect(trusted()).toBeUndefined();
+    writeFileSync(join(dir, ".claude.json"), "broken");
+    expect(trusted()).toBeUndefined();
+    record({ [dir]: { hasTrustDialogAccepted: true }, [main]: { hasTrustDialogAccepted: false } });
+    expect(trusted()).toBeUndefined();
+
+    record({ [main]: { hasTrustDialogAccepted: true } });
+    expect(trusted()).toEqual([worktree]);
+
+    rmSync(join(dir, ".claude.json"));
+    mkdirSync(join(dir, ".gemini/antigravity-cli"), { recursive: true });
+    writeFileSync(join(dir, ".gemini/antigravity-cli/settings.json"), JSON.stringify({ trustedWorkspaces: [main] }));
+    expect(trusted()).toEqual([worktree]);
+  }, 60000);
+
   it("設定に登録する3イベントを状態通知へ接続する", () => {
     const config = JSON.parse(execFileSync("python3", [adapter, "--config"], { encoding: "utf8" }));
     // この3イベントは `hooks` で包まない。包むと agy がファイルごと拒否する（#6832）

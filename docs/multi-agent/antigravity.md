@@ -19,11 +19,19 @@
 2. Antigravity CLI を導入し、poller と同じユーザーで `agy login` を済ませる。`agy login --status` と `gh auth status` を確認する。
 3. 端末で一度 `agy` を起動し、初回設定（配色・利用規約・操作データの収集の可否）を本人が選ぶ。済んでいないと、起動したセッションはこの画面で止まり「まだ開始していません」になる。
 
+### フォルダの信頼確認（#6876）
+
+`agy` は起動直後に `Do you trust the contents of this project?` を出し、答えるまで指示もフックも動かない。記録は `~/.gemini/antigravity-cli/settings.json` の `trustedWorkspaces` へ worktree のパス単位で残るため、何もしないと Issue ごとに止まる。
+
+- ランチャーは、**人が本体チェックアウトを信頼した記録があるリポジトリに限り**、その worktree を `--settings` の `trustedWorkspaces` で渡す。効くのはそのセッションだけで、利用者の設定ファイルには書かない（1.6.7 で確認。渡すと確認が出ず、渡さないと出る）。
+- 記録として読むのは、Claude Code の `~/.claude.json`（`hasTrustDialogAccepted`）と上の `trustedWorkspaces`。読めない・見つからないときは引き継がず、端末で人が答える（`scripts/lib/claude-trust.sh` の `claude_trust_is_confirmed`）。
+- 記録が無いリポジトリでは、本体チェックアウトで `agy` か `claude` を一度起動して答える。
+
 フックの手作業登録は要らない。ランチャーがセッションごとのディレクトリへ `hooks.json` を作り、`--add-dir` で読ませる。利用者の `~/.gemini` は書き換えない。
 
 ## 起動方式と権限
 
-`agy --no-server --mode accept-edits --settings <許可・拒否の規則> --add-dir <フック> --prompt-interactive <指示>` で起動する。
+`agy --no-server --mode accept-edits --settings <許可・拒否の規則と信頼済みの worktree> --add-dir <フック> --prompt-interactive <指示>` で起動する。
 
 - 作業ツリー内のファイル編集は自動で通る。
 - コマンドは、Claude Code 向けの許可規則（`scripts/lib/agent-allowed-tools.sh`）を変換したものと Gemini 用の追加分だけが確認なしで動く。ほかは端末で確認を求める。**この待ちは画面に出ない**ので、動きが止まったら `tmux attach` で確かめる。

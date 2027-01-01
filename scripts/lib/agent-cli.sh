@@ -116,9 +116,11 @@ agent_cli_agy_command() {
 # Antigravityの起動引数を`AGENT_CLI_ARGS`に組み立てる（#6768。1.6.7で実測した挙動）。
 #
 # 引数: $1 Claude Code向けと同じ形の許可規則（カンマ区切り）　$2 フックを置いたディレクトリ
+#       $3 信頼済みとして渡す作業ディレクトリ（省略可。**人が信頼したリポジトリのworktreeだけ**を渡す）
 #
 #   - `--no-server`: 共有サーバーに付くと、フックへこのセッションの環境変数が届かない
 #   - `--settings`: このセッションだけの規則で、利用者の設定ファイルは書き換えない
+#     `trustedWorkspaces`もここで渡せて、フォルダの信頼確認が出なくなる（#6876）
 #   - `--add-dir`: そこの`.agents/hooks.json`が読まれる
 #   - `--mode auto`とサンドボックスは使わない（非特権user namespaceを制限したホストでは使えない）
 #   - `--model`: `ISSUE_DECK_GEMINI_MODEL`があるときだけ付ける（無ければCLIの既定。#6826）。
@@ -126,8 +128,8 @@ agent_cli_agy_command() {
 #   - `--prompt-interactive`は最後に置く（呼び出し元が続けて渡すプロンプトが値になる）
 agent_cli_build_gemini_args() {
   local settings
-  settings="$(python3 - "${1:-}" <<'PY'
-import json, re, sys
+  settings="$(python3 - "${1:-}" "${3:-}" <<'PY'
+import json, os, re, sys
 
 allow = []
 for rule in sys.argv[1].split(","):
@@ -141,7 +143,10 @@ for rule in sys.argv[1].split(","):
         # 完全一致の規則は落とす（Antigravityでは前方一致になって範囲が広がる）
         allow.append(f"command({target[:-2]})")
 deny = ["command(pkill)", "command(killall)"]
-print(json.dumps({"permissions": {"allow": allow, "deny": deny}}))
+settings = {"permissions": {"allow": allow, "deny": deny}}
+if sys.argv[2]:
+    settings["trustedWorkspaces"] = sorted({sys.argv[2], os.path.realpath(sys.argv[2])})
+print(json.dumps(settings))
 PY
 )" || return 1
   AGENT_CLI_ARGS=(--no-server --mode accept-edits --settings "$settings")
