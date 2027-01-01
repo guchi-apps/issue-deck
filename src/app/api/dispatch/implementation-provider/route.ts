@@ -39,7 +39,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true });
   }
   if (payload.action !== "resolve") return NextResponse.json({ error: "invalid_request" }, { status: 400 });
-  const provider = await resolveImplementationProvider(repositoryFullName, issueNumber);
+  const implementation = await resolveImplementationProvider(repositoryFullName, issueNumber);
+  // resolveが返すのはレビュー・修正の担当で、claudeかcodexだけ（配布済みの共有ワークフローもこの2つしか受けない）。
+  // Geminiはレビューを実行しないため、Geminiで実装したPRはClaudeがレビュー・修正する
+  const provider = implementation === "gemini" ? "claude" : implementation;
   return NextResponse.json(provider ? { provider, source: "implementation" } : { error: "implementation_provider_unknown" },
     { status: provider ? 200 : 409, headers: { "Cache-Control": "no-store" } });
 }

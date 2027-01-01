@@ -470,6 +470,8 @@ IssueDeckがサブPCへ`PR_REVIEW`を依頼し、判定をマージ確認ダイ�
 
 `issue-<番号>`のPRは、そのIssueで直近に開始した実装担当をレビューへ引き継ぐ。
 ClaudeならActionsのClaudeレビュー、CodexならサブPCの既存PR_REVIEWジョブを使う。
+Gemini（Antigravity CLI）はレビューを実行しないため、Gemini実装のPRはActionsのClaudeがレビューし、
+指摘もActionsのClaudeが修正する（担当APIの`resolve`が`claude`を返す）。
 主系設定を変えても既存の実装担当は変えない。明示的に別担当の実装を開始した場合は
 新しい開始記録を優先する。同一開始時刻で担当が競合する場合や記録がない場合は、
 推測でClaudeへ倒さずreview-providerを失敗させ、自動マージを止めてPRへ理由を残す。
