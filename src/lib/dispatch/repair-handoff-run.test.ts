@@ -88,6 +88,17 @@ describe("handOffRepairFailure", () => {
     expect(enqueueDispatchJob).toHaveBeenCalled();
   });
 
+  it("Geminiを起こすときは、前回選んだモデルを引き継ぐ（#6826）", async () => {
+    findDispatchSessionForIssue.mockResolvedValue(null);
+    jobFindFirst.mockImplementation(async ({ where }: { where: { kind?: unknown } }) =>
+      where.kind !== "KILL"
+        ? { targetHost: "subpc", agent: "gemini", claudeModel: null, codexModel: null, geminiModel: "gemini-helium-medium", createdAt: new Date() }
+        : null,
+    );
+    await handOffRepairFailure(input);
+    expect(enqueueDispatchJob).toHaveBeenCalledWith(expect.objectContaining({ agent: "gemini", geminiModel: "gemini-helium-medium" }));
+  });
+
   it("利用者が終了させたセッションは起こさず、1回だけ通知する", async () => {
     findDispatchSessionForIssue.mockResolvedValue(session({ state: "GONE" }));
     await expect(handOffRepairFailure(input)).resolves.toBe("notified");
