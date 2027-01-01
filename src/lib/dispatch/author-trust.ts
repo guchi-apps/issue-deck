@@ -63,23 +63,40 @@ function namesUsedModel(raw: string): boolean {
 
 const untrusted = (reason: string): AuthorTrust => ({ trust: "untrusted", reason });
 
+/**
+ * このリポジトリのものと言える使用量の記録。`SessionUsage.repository`はownerを持たないため、
+ * 同名のリポジトリがほかにある（ownerを確定できない）ときは、根拠にも応答にも使わない
+ */
+async function findOwnUsages(repositoryFullName: string, issueNumber: number): Promise<{ models: string }[]> {
+  const name = repositoryFullName.split("/")[1];
+  const usages = await db.sessionUsage.findMany({
+    where: { repository: name, issueNumber, kind: "implementation" },
+    select: { models: true },
+  });
+  if (usages.length === 0) return usages;
+  const sameName = await db.repository.findMany({
+    where: { fullName: { endsWith: `/${name}` } },
+    select: { fullName: true },
+  });
+  const target = repositoryFullName.toLowerCase();
+  const owned = sameName.length > 0 && sameName.every((r) => r.fullName.toLowerCase() === target);
+  return owned ? usages : [];
+}
+
 export async function resolveAuthorTrust(
   repositoryFullName: string,
   issueNumber: number | null,
   now = new Date(),
 ): Promise<AuthorTrust> {
   if (issueNumber !== null) {
-    // 払い出されていないジョブ（取り消し等）はセッションが立っていない
+    // 払い出されていないジョブ（取り消し等）はセッションが立っていない。
+    // レビュー・制御ジョブは実装者ではないので、実装の起動だけを見る
     const jobs = await db.dispatchJob.findMany({
-      where: { repositoryFullName, issueNumber, claimedAt: { not: null } },
+      where: { repositoryFullName, issueNumber, kind: "LAUNCH", claimedAt: { not: null } },
       select: { agent: true, claudeModel: true, codexModel: true },
     });
-    // 起動の指定と違うモデルで動いた分（手元からの起動・切り替え）は使用量の記録で拾う。
-    // `repository`はownerを持たないので、同名の別ownerは厳しい側へ含まれる
-    const usages = await db.sessionUsage.findMany({
-      where: { repository: repositoryFullName.split("/")[1], issueNumber, kind: "implementation" },
-      select: { models: true },
-    });
+    // 起動の指定と違うモデルで動いた分（手元からの起動・切り替え）は使用量の記録で拾う
+    const usages = await findOwnUsages(repositoryFullName, issueNumber);
     const model =
       jobs.map(untrustedJobModel).find(Boolean) ?? usages.map((u) => untrustedUsedModel(u.models)).find(Boolean);
     if (model) return untrusted(`Issue #${issueNumber} の実装に ${model} が使われた記録があります`);
@@ -100,7 +117,11 @@ export async function resolveAuthorTrust(
 
   // 実装者を特定できないPRは、最近このリポジトリで信頼しないモデルを起動していれば疑う
   const recent = await db.dispatchJob.findMany({
-    where: { repositoryFullName, claimedAt: { gte: new Date(now.getTime() - UNIDENTIFIED_WINDOW_MS) } },
+    where: {
+      repositoryFullName,
+      kind: "LAUNCH",
+      claimedAt: { gte: new Date(now.getTime() - UNIDENTIFIED_WINDOW_MS) },
+    },
     select: { agent: true, claudeModel: true, codexModel: true },
   });
   const model = recent.map(untrustedJobModel).find(Boolean);
