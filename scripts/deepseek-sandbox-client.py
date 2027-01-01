@@ -92,13 +92,28 @@ def sync(quiet=False):
     return 0
 
 
+def has_local_only_work():
+    """HEADの外にしか無い作業があるか（未コミット・stash・別ブランチ）。確かめられなければ「ある」"""
+    try:
+        return any(
+            git(*args)
+            for args in (
+                ("status", "--porcelain"),
+                ("stash", "list"),
+                ("rev-list", "--max-count=1", "--branches", "--not", "HEAD", "--remotes"),
+            )
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
 def hook():
     """Claude Codeのフック。失敗してもセッションは止めない"""
     try:
         data = json.loads(sys.stdin.read())
         if data.get("hook_event_name") == "Stop":
             data["head"] = git("rev-parse", "HEAD", check=False)
-            data["dirty"] = bool(git("status", "--porcelain", check=False))
+            data["dirty"] = has_local_only_work()
         request("hook", json.dumps(data).encode())
     except (OSError, ValueError, subprocess.SubprocessError):
         pass

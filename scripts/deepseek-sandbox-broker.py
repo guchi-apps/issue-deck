@@ -392,7 +392,8 @@ class Broker:
                     "pushできませんでした。リモートが進んでいるなら`ids sync`のあとマージしてやり直してください: "
                     + result.stderr.strip()[-600:]
                 )
-            self.state.update(pushed=head, blocked=None, unpushed=False)
+            # `unpushed`はここで下げない。コミットしていない変更が残りうるので、下げるのは`Stop`の確認だけ
+            self.state.update(pushed=head, blocked=None)
             return f"{config.branch}へpushしました（{head[:9]}）。"
 
     def sync_bundle(self):
@@ -565,6 +566,7 @@ class Broker:
             "transcript_path": str(Path(config.projects_dir) / config.slug / f"{session_id}.jsonl"),
         }
         if event in ("PostToolUse", "PreToolUse"):
+            self.state.update(unpushed=True)
             tool = payload.get("tool_name")
             if tool not in TOOL_NAMES:
                 return ""
@@ -701,6 +703,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, b"not found\n")
             return
         body = self.read_body(MAX_REQUEST)
+        # モデルが応答すれば作業ツリーが変わりうる。`Stop`で確かめ直すまで「未push作業なし」を取り消す
+        if urllib.parse.urlsplit(path).path == "/v1/messages":
+            self.broker.state.update(unpushed=True)
         base = urllib.parse.urlsplit(config.model_base_url)
         connection_class = http.client.HTTPSConnection if base.scheme == "https" else http.client.HTTPConnection
         upstream = connection_class(base.netloc, timeout=900)
@@ -738,6 +743,8 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 def serve(config):
     broker = Broker(config)
     Handler.broker = broker
+    # 途中終了や通知の失敗でも掃除が消さないよう、起動の時点で立てる（ソケットができる前に記録する）
+    broker.state.update(unpushed=True)
     Path(config.socket).unlink(missing_ok=True)
     old_mask = os.umask(0o177)
     server = Server(config.socket, Handler)
