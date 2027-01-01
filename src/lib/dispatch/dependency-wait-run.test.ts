@@ -16,6 +16,7 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
     if (cond && typeof cond === "object" && !(cond instanceof Date)) {
       const c = cond as Record<string, unknown>;
       if ("in" in c) return (c.in as unknown[]).includes(value);
+      if ("notIn" in c) return value != null && !(c.notIn as unknown[]).includes(value);
       if ("not" in c) return c.not === null ? value != null : value !== c.not;
       if ("lt" in c) return value != null && (value as Date) < (c.lt as Date);
     }
@@ -64,10 +65,12 @@ vi.mock("@/lib/dispatch/jobs", () => ({
 const findSession = vi.fn();
 vi.mock("@/lib/dispatch/sessions", () => ({ findDispatchSessionForIssue: (...a: unknown[]) => findSession(...a) }));
 vi.mock("@/lib/dispatch/installation-token", () => ({ resolveInstallationToken: async () => "tok" }));
-const createComment = vi.fn(async () => ({}));
+const createComment = vi.fn(async (..._args: unknown[]) => ({}));
 const fetchTimeline = vi.fn();
+const fetchLabels = vi.fn();
 vi.mock("@/lib/github/issues-api", () => ({
-  createComment: () => createComment(),
+  fetchIssueLabelNames: (...a: unknown[]) => fetchLabels(...a),
+  createComment: (...a: unknown[]) => createComment(...a),
   fetchIssueState: vi.fn(),
   fetchIssueTimeline: (...a: unknown[]) => fetchTimeline(...a),
 }));
@@ -88,6 +91,7 @@ import {
   advanceDependencyWait,
   cancelDependencyWait,
   cancelDependencyWaitsForClosedIssue,
+  registerDateWait,
   registerDependencyWait,
   runDependencyWaitSweep,
   scheduleDependencyWait,
@@ -123,6 +127,8 @@ beforeEach(() => {
   findLaunch.mockResolvedValue(null);
   fetchTimeline.mockReset();
   fetchTimeline.mockResolvedValue([]);
+  fetchLabels.mockReset();
+  fetchLabels.mockResolvedValue(["00.check-user", "01.check-input"]);
   rerunAutoMerge.mockClear();
   removeCheckUser.mockClear();
   createComment.mockClear();
@@ -834,4 +840,76 @@ describe("日時の前に押した再開の自動再試行（#6755）", () => {
       expect(enqueue).toHaveBeenCalledTimes(2);
     },
   );
+});
+
+describe("公開後の対応（#6797）", () => {
+  const registeredAt = new Date("2026-10-10T12:00:00Z");
+  const later = new Date("2026-10-10T12:10:00Z");
+  const schedule = { scheduledAt: new Date("2026-10-20T00:00:00Z"), scheduledAction: "confirm" as const };
+  const registerDate = () => registerDateWait({ ...target, reason: "様子見", schedule }, depsWith(open, registeredAt));
+  const commentBodies = () => createComment.mock.calls.map((c) => (c.at(-1) as { body: string }).body);
+
+  it("確認待ちを外せなければ外したと言わず、日時の前の巡回でやり直す", async () => {
+    fetchLabels.mockRejectedValueOnce(new Error("boom"));
+    const view = await registerDate();
+    expect(view.lastError).toContain("外せませんでした");
+    expect(commentBodies()[0]).not.toContain("確認待ちを外して");
+    expect(removeCheckUser).not.toHaveBeenCalled();
+
+    await runDependencyWaitSweep(depsWith(open, later));
+    expect(removeCheckUser).toHaveBeenCalledTimes(1);
+    expect(rows[0]).toMatchObject({ notifiedKey: null, lastError: null });
+  });
+
+  it("やり直しでは、登録より後に付いた確認待ちを外さない", async () => {
+    fetchLabels.mockRejectedValueOnce(new Error("boom"));
+    await registerDate();
+    fetchTimeline.mockResolvedValue([
+      { event: "labeled", label: { name: "01.check-input" }, created_at: "2026-10-10T12:05:00Z" },
+    ]);
+    await runDependencyWaitSweep(depsWith(open, later));
+    expect(removeCheckUser).not.toHaveBeenCalled();
+    expect(rows[0].notifiedKey).toBeNull();
+  });
+
+  it("読んだ直後に巡回が待ちを終えたら、終了済みの行を使わず作り直す", async () => {
+    await registerDate();
+    const { db } = await import("@/lib/db");
+    const original = db.sessionDependencyWait.findUnique;
+    const spy = vi.spyOn(db.sessionDependencyWait, "findUnique").mockImplementationOnce((async (args: never) => {
+      const found = await original(args);
+      Object.assign(rows[0], { status: "CANCELLED", activeKey: null });
+      return found;
+    }) as never);
+    await registerDate();
+    spy.mockRestore();
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ status: "WAITING", activeKey: "guchi-apps/asset-manager#687" });
+  });
+
+  it("コメントの投稿に失敗したら確認待ちを付けず、次の巡回で投稿し直す", async () => {
+    createComment.mockRejectedValueOnce(new Error("boom"));
+    await register(["closed", "released"], closed);
+    expect(addCheckUserWithReason).not.toHaveBeenCalled();
+
+    await runDependencyWaitSweep(depsWith(closed, later));
+    expect(commentBodies()).toHaveLength(2);
+    expect(addCheckUserWithReason).toHaveBeenCalledTimes(1);
+    expect(rows[0].notifiedKey).toBe("needs_confirm");
+  });
+
+  it("投稿中のまま止まった通知は、時間を置いて投稿し直す", async () => {
+    await register(["closed", "released"], closed);
+    createComment.mockClear();
+    vi.mocked(addCheckUserWithReason).mockClear();
+    const claimedAt = Math.floor(later.getTime() / 1000).toString(36);
+    rows[0].notifiedKey = `c:${claimedAt}:needs_confirm`;
+
+    await advanceDependencyWait(rows[0].id, { manual: false }, depsWith(closed, later));
+    expect(createComment).not.toHaveBeenCalled();
+
+    await advanceDependencyWait(rows[0].id, { manual: false }, depsWith(closed, new Date("2026-10-10T12:20:00Z")));
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(addCheckUserWithReason).toHaveBeenCalledTimes(1);
+  });
 });

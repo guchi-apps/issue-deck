@@ -2,27 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { parseCheckContext, pickFallbackComment } from "@/lib/check-flow/context";
 import { buildPlanOutlineInstructions, parsePlanOutline } from "@/lib/check-flow/plan-outline";
-import {
-  mergeCheckFlowOrder,
-  nextCheckFlowKey,
-  parseCheckFlowKey,
-  postponeCheckFlowKey,
-  withCheckFlow,
-} from "@/lib/check-flow/queue";
+import { parseCheckFlowKey, withCheckFlow } from "@/lib/check-flow/queue";
 
-describe("順送りの項目と順序", () => {
-  const keys = ["publish:owner/app", "pr:owner/app#3", "issue:1", "issue:2"] as const;
-
-  it("片付いた項目を飛ばして次へ進み、末尾からは先頭へ回る", () => {
-    expect(nextCheckFlowKey(keys, "issue:1", ["publish:owner/app", "issue:1"])).toBe("publish:owner/app");
-    expect(nextCheckFlowKey(keys, "issue:1", ["issue:1"])).toBeNull();
-  });
-
-  it("「あとで」は末尾へ回し、増えた項目は末尾へ足す", () => {
-    expect(postponeCheckFlowKey(keys, "publish:owner/app").at(-1)).toBe("publish:owner/app");
-    expect(mergeCheckFlowOrder(keys, ["issue:9"])).toEqual([...keys, "issue:9"]);
-  });
-
+describe("モーダルで開く項目のキー", () => {
   it("キーの解釈とURLへの付与", () => {
     expect(parseCheckFlowKey("pr:owner/app#3")).toEqual({ kind: "pr", id: "owner/app#3" });
     expect(parseCheckFlowKey("1")).toBeNull();

@@ -8,6 +8,7 @@ import {
   describeDependencyWait,
   detectLegacyHoldCandidate,
   evaluateConditions,
+  isDateOnlyDependencyWait,
   parseDependencyWaitInput,
   type DependencyObservation,
   type DependencyRef,
@@ -309,6 +310,48 @@ describe("日時を決めて待つ（#6730）", () => {
     expect(describeDependencySchedule(wait, now)?.short).toBe("1/8 9:00に未着手へ");
     expect(describeDependencySchedule({ ...wait, status: "NEEDS_CONFIRM" }, now)).toBeNull();
     expect(describeDependencySchedule(wait, new Date("2030-01-09T00:00:00Z"))).toBeNull();
+  });
+});
+
+describe("依存先を持たない日付待ち（#6742）", () => {
+  const now = new Date("2030-01-01T00:00:00Z");
+  const dateOnly: DependencyWaitView = {
+    id: "w-date",
+    repositoryFullName: "guchi-apps/aide",
+    issueNumber: 100,
+    dependency: null,
+    dependencyUrl: "",
+    conditions: [],
+    reason: "指定した日時まで確認待ちを外して待つ",
+    status: "WAITING",
+    source: "manual",
+    results: [],
+    lastCheckedAt: null,
+    lastError: null,
+    failureReason: null,
+    resumeRequestedAt: null,
+    resumeSentAt: null,
+    resumedAt: null,
+    scheduledAt: "2030-01-08T00:00:00Z",
+    scheduledAction: "confirm",
+  };
+
+  it("依存先が無い待ちを日付待ちとみなす", () => {
+    expect(isDateOnlyDependencyWait(dateOnly)).toBe(true);
+    expect(isDateOnlyDependencyWait({ dependency: issue })).toBe(false);
+  });
+
+  it("日付待ちの表示は「日付待ち」で、確認待ちへ戻る予定を言う", () => {
+    const notice = describeDependencyWait(dateOnly, now);
+    expect(notice.label).toBe("日付待ち");
+    expect(notice.shortLabel).toBe("1/8 9:00に確認待ちへ");
+    expect(notice.nextStep).toContain("それまで確認待ちには出ません");
+  });
+
+  it("未着手へ戻す扱いも区別する", () => {
+    const ready = describeDependencyWait({ ...dateOnly, scheduledAction: "ready" }, now);
+    expect(ready.shortLabel).toBe("1/8 9:00に未着手へ");
+    expect(ready.label).toBe("日付待ち");
   });
 });
 

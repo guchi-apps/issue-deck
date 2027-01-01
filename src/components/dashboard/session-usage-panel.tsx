@@ -57,6 +57,8 @@ import {
   type UsageIssue,
   type UsageModelTiers,
   type UsageModelGroup,
+  type UsageModelFamily,
+  type UsageModelFamilyGroup,
   type UsageTotals,
 } from "@/lib/session-usage-view";
 import { cn } from "@/lib/utils";
@@ -1925,6 +1927,41 @@ function ModelUsageSection({ rows, totalCost }: { rows: UsageModelGroup[]; total
   );
 }
 
+const USAGE_FAMILY_LABELS: Record<UsageModelFamily, string> = {
+  claude: "Claude",
+  codex: "Codex（GPT）",
+  deepseek: "DeepSeek",
+  other: "その他",
+  multiple: "複数系統",
+  unknown: "モデル不明",
+};
+
+function AgentUsageSection({ rows, totalCost }: { rows: UsageModelFamilyGroup[]; totalCost: number }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border p-3" aria-label="エージェント別">
+      <div><span className="text-xs font-semibold">エージェント別</span><BasisChip label="従量課金相当" /></div>
+      <p className="text-[11px] text-muted-foreground">選択期間のセッションを使用モデルから分類しています。</p>
+      {rows.length === 0 ? <p className="text-xs text-muted-foreground">記録がありません</p> : (
+        <ul className="flex flex-col gap-3">
+          {rows.map((row) => {
+            const percent = totalCost > 0 ? row.costUsd / totalCost * 100 : null;
+            return (
+              <li key={row.key} className="flex flex-col gap-1">
+                <div className="flex items-start justify-between gap-3 text-xs">
+                  <div><span className="font-semibold">{USAGE_FAMILY_LABELS[row.key]}</span><p className="text-[11px] text-muted-foreground">{row.sessions.toLocaleString()} セッション · {row.responses.toLocaleString()} 応答</p></div>
+                  <span className="shrink-0 text-right tabular-nums">{formatUsageUsd(row.costUsd)} <span className="text-muted-foreground">{percent === null ? "—" : `${Number(percent.toFixed(1))}%`}</span></span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full rounded-full bg-primary" style={{ width: `${percent ?? 0}%` }} /></div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="text-[11px] text-muted-foreground">複数系統のセッションは按分せずまとめています。セッションに記録されないAPI呼び出しは含みません。金額は従量課金相当の目安です。</p>
+    </section>
+  );
+}
+
 /** 日別の縦棒の高さ（%）。何日ぶん届くかは分からないので、7本の見本で「棒グラフが入る」形だけを示す */
 const DAILY_SKELETON_HEIGHTS = [40, 62, 30, 78, 55, 90, 34] as const;
 
@@ -1948,6 +1985,11 @@ function PeriodSkeleton({ compact }: { compact: boolean }) {
         <TileSkeleton label="実行したIssue" />
         <TileSkeleton label="本番公開" />
       </div>
+
+      <section className="flex flex-col gap-3 rounded-lg border p-3">
+        <span className="text-xs font-semibold">エージェント別</span>
+        {[0, 1, 2].map((row) => <Bone key={row} className="h-8 w-full" />)}
+      </section>
 
       <section className="flex flex-col gap-3 rounded-lg border p-3">
         <span className="text-xs font-semibold">モデル別</span>
@@ -2178,9 +2220,6 @@ export function SessionUsagePanel({
   // 全体のIssue数は期間全体の重複除去（明細に出していない分も含む）。日別などの和ではない
   const issueTotal = period ? period.byIssue.length + period.omittedIssues : 0;
   const basisLabel = USAGE_BASIS_LABELS[basis];
-  const agentCostSub = period
-    ? `Claude ${formatUsageUsd(period.totalsByAgent.claude.costUsd)}、${USAGE_AGENT_LABELS.codex} ${formatUsageUsd(period.totalsByAgent.codex.costUsd)}、Actions ${formatUsageUsd(period.totalsBySource["github-actions"].costUsd)}`
-    : "";
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
@@ -2266,8 +2305,8 @@ export function SessionUsagePanel({
               selected={!showReleases && basis === "cost"}
               onSelect={() => selectBasis("cost")}
               label="従量課金相当"
-              value={formatUsageUsd(period.totalsByAgent.claude.costUsd + period.totalsByAgent.codex.costUsd)}
-              sub={agentCostSub}
+              value={formatUsageUsd(period.totals.costUsd)}
+              sub="内訳はエージェント別に表示"
             />
             <Tile
               selected={!showReleases && basis === "responses"}
@@ -2303,6 +2342,7 @@ export function SessionUsagePanel({
             />
             {productionReleaseTile(period.productionReleases, showReleases, () => selectBasis("releases"))}
           </div>
+          <AgentUsageSection rows={period.byModelFamily ?? []} totalCost={period.totals.costUsd} />
           <ModelUsageSection rows={period.byModel ?? []} totalCost={period.totals.costUsd} />
           {showReleases && period.productionReleases ? (
             <ProductionReleaseChart releases={period.productionReleases} />

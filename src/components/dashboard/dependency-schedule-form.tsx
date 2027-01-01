@@ -33,13 +33,17 @@ export function DependencyScheduleForm({
   busy,
   onSubmit,
   onCancel,
+  allowResume = true,
 }: {
   busy: boolean;
   onSubmit: (until: string, then: DependencyScheduleAction) => Promise<void>;
   onCancel: () => void;
+  /** 依存先を持たない日付待ち（#6742）では「自動で再開」を出さない */
+  allowResume?: boolean;
 }) {
+  const actions = allowResume ? ACTIONS : ACTIONS.filter((item) => item.value !== "resume");
   const [value, setValue] = useState(() => presetValue(7));
-  const [action, setAction] = useState<DependencyScheduleAction>("resume");
+  const [action, setAction] = useState<DependencyScheduleAction>(allowResume ? "resume" : "confirm");
 
   return (
     <div data-testid="dependency-schedule-form" className="flex flex-col gap-2 border-t border-dashed pt-2">
@@ -67,7 +71,7 @@ export function DependencyScheduleForm({
       </div>
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1 text-xs text-muted-foreground">その日時になったら</legend>
-        {ACTIONS.map((item) => (
+        {actions.map((item) => (
           <label
             key={item.value}
             className="flex cursor-pointer items-start gap-2 rounded-md border p-2 has-[:checked]:border-primary has-[:checked]:bg-primary/5"

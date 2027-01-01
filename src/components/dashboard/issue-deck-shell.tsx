@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
 
 import { CodeReviewDialog } from "@/components/dashboard/code-review-dialog";
 import { NewAppDialog } from "@/components/dashboard/new-app-dialog";
@@ -127,7 +127,6 @@ import {
 import { mergeHistoryPullRequests } from "@/lib/branch-flow-history";
 import { selectCheckUserRunningIssueIds } from "@/lib/check-user-attention";
 import {
-  CHECK_FLOW_START,
   checkFlowKey,
   parseCheckFlowKey,
   type CheckFlowKey,
@@ -189,7 +188,19 @@ import {
   computeManualStepReadiness,
 } from "@/lib/manual-step-attention";
 import { countMergePendingAttention } from "@/lib/merge-pending-attention";
-import { computeYourTurn, type ReleaseNeed } from "@/lib/your-turn";
+import { computeYourTurn, type PublishEntry, type ReleaseNeed } from "@/lib/your-turn";
+import {
+  YOUR_TURN_LABEL,
+  YourTurnOtherLists,
+  YourTurnPinnedRows,
+  type YourTurnKind,
+  type YourTurnOtherList,
+} from "@/components/dashboard/your-turn-list";
+import { MobileYourTurnScreen } from "@/components/dashboard/mobile/mobile-your-turn-screen";
+import { CountPlaceholder } from "@/components/dashboard/nav-count";
+import { publishScreenHref } from "@/lib/publish-flow/branch";
+import { recordHistoryPush } from "@/lib/history-stack";
+import type { NavCountValue } from "@/lib/nav-count-value";
 import type { YourTurnCardData } from "@/components/dashboard/your-turn-card";
 import type { BranchViewMode } from "@/lib/branch-view-visibility";
 import { selectVisibleIssues } from "@/lib/repository-visibility";
@@ -247,6 +258,11 @@ type IssueDeckShellProps = {
   issuesFetchedAt: string;
 };
 
+/** 承認待ち・作業待ちのタブに出す件数。取得前は0にしない */
+function renderTurnCount(value: NavCountValue) {
+  return typeof value === "string" ? <CountPlaceholder state={value} /> : value;
+}
+
 export function IssueDeckShell({
   currentUser,
   repositories: initialRepositories,
@@ -288,6 +304,7 @@ export function IssueDeckShell({
     selectIdeasPane,
     selectRemoteSessionsPane,
     selectIosExtensionsPane,
+    selectTurnPane,
     selectPullRequest,
     selectPullRequestModal,
     toggleLabel,
@@ -341,7 +358,10 @@ export function IssueDeckShell({
    * いま画面に出ているIssue（#1884）。PR・ブランチのペインでは詳細を描かないため、
    * `selectedIssue`が残っていても「開いている画面のIssue」ではない。
    */
-  const visibleIssue = filters.pane === "issues" ? selectedIssue : null;
+  const visibleIssue =
+    filters.pane === "issues" || filters.pane === "approval" || filters.pane === "work"
+      ? selectedIssue
+      : null;
   const [autoRetryLimit, setAutoRetryLimit] = useState(initialAutoRetryLimit);
   const [aiExecutionProvider, setAiExecutionProvider] = useState(initialAiExecutionProvider);
   const [aiProviderOverrides, setAiProviderOverrides] = useState(initialAiProviderOverrides);
@@ -434,6 +454,7 @@ export function IssueDeckShell({
     selectIdeas,
     selectRemoteSessions,
     selectIosExtensions,
+    selectYourTurn: selectMobileYourTurn,
     selectRepository,
     selectRepositoryByFullName,
     selectIssue,
@@ -860,14 +881,24 @@ export function IssueDeckShell({
   // **Issue一覧のポーリングより前に置く。** 確認待ちトーストの保留（#1709）が、検知した時点の
   // 取得時刻と再取得の要求のためにこの結果を読むため。
   const isPullRequestPaneActive =
-    filters.pane === "pull-requests" || mobileScreen.kind === "pull-requests";
+    filters.pane === "pull-requests" ||
+    mobileScreen.kind === "pull-requests" ||
+    // 承認待ちはPRの行も並ぶ（#6789）
+    filters.pane === "approval" ||
+    mobileScreen.kind === "approval";
   // 「ブランチ」画面（#1455）。マージ済みPRとブランチの突き合わせ（削除漏れの検出）に
   // クローズ済みまで要るため、この画面を開いている間はPR一覧の母集団を`all`にする。
   const isFlowPaneActive = filters.pane === "flow" || mobileScreen.kind === "flow";
   // Issue一覧を見ているか（#2816）。行に出すPR待ちの内訳のためにPR一覧を取り直す条件で、
   // **ペインを見ていない間は回さない**——`useAutoRefresh`が止めるのは裏に回ったタブだけで、
   // 「PR待ちのIssueがある」だけを条件にすると、AI使用量や設定を開いている間も回り続ける
-  const isIssuePaneActive = filters.pane === "issues" || mobileScreen.kind === "issues";
+  const isIssuePaneActive =
+    filters.pane === "issues" ||
+    mobileScreen.kind === "issues" ||
+    filters.pane === "approval" ||
+    filters.pane === "work" ||
+    mobileScreen.kind === "approval" ||
+    mobileScreen.kind === "work";
   // 「AI使用量」画面（#2504）。開いている間だけ取得する（材料はサブPCのpollerが5分ごとに
   // 押し込む記録で、開いていない間に取りに行っても新しくならない）。
   const isUsagePaneActive = filters.pane === "usage" || mobileScreen.kind === "usage";
@@ -1613,11 +1644,13 @@ export function IssueDeckShell({
       total:
         typeof prCount === "string" ? prCount : typeof publishCount === "string" ? publishCount : yourTurn.total,
       counts: {
-        check: yourTurn.checkUserIssueIds.length,
-        manual: yourTurn.manualStepIssueIds.length,
-        merge: prCount,
-        publish: publishCount,
-        leftover: yourTurn.leftoverIssueIds.length,
+        approval:
+          typeof prCount === "string"
+            ? prCount
+            : typeof publishCount === "string"
+              ? publishCount
+              : (prCount ?? 0) + (publishCount ?? 0) + yourTurn.checkUserIssueIds.length,
+        work: yourTurn.manualStepIssueIds.length + yourTurn.leftoverIssueIds.length,
       },
     };
   }, [yourTurn, releaseNeeds, isReleaseNeedsFailed, openPullRequests.fetchedAt, openPullRequests.error]);
@@ -1634,7 +1667,20 @@ export function IssueDeckShell({
     );
   }, [crossRepositoryPullRequests, yourTurn]);
 
-  // 全画面の順送り（#6677）。対象は「あなたの番」と同じ
+  // 承認待ち・作業待ちの一覧（#6789）。並びは「あなたの番」の数え方のまま
+  const yourTurnLists = useMemo(() => {
+    const issueById = new Map(issues.map((issue) => [issue.id, issue]));
+    const pullRequestById = new Map(crossRepositoryPullRequests.map((pr) => [pr.id, pr]));
+    const pickIssues = (ids: readonly string[]) =>
+      ids.flatMap((id) => issueById.get(id) ?? []);
+    return {
+      approval: pickIssues(yourTurn.checkUserIssueIds),
+      work: pickIssues([...yourTurn.manualStepIssueIds, ...yourTurn.leftoverIssueIds]),
+      pullRequests: yourTurn.mergePullRequestIds.flatMap((id) => pullRequestById.get(id) ?? []),
+    };
+  }, [issues, crossRepositoryPullRequests, yourTurn]);
+
+  // モーダル（#6677）で処理できる対象は「あなたの番」と同じ
   const checkFlowKeys = yourTurn.flowKeys;
   const checkFlowReady =
     dispatch.isLoaded &&
@@ -2245,6 +2291,93 @@ export function IssueDeckShell({
         ? mobileScreen.issue.repositoryFullName
         : undefined;
 
+  /** モーダルで処理できる対象なら、詳細の上に重ねる（#6789。スマホのみ） */
+  function openCheckFlowFor(key: CheckFlowKey) {
+    if (isMobileViewport && checkFlowKeys.includes(key)) checkFlow.open(key);
+  }
+
+  function selectYourTurnIssue(issue: Issue) {
+    if (isMobileViewport) {
+      selectIssue(issue);
+      return;
+    }
+    setDetailScrollResetSignal((signal) => signal + 1);
+    setFilters({ issue: issue.id, pr: null });
+  }
+
+  function selectYourTurnPullRequest(pullRequest: PullRequestSummary) {
+    if (isMobileViewport) selectPullRequest(pullRequest.id);
+    else setFilters({ pr: pullRequest.id, issue: null });
+  }
+
+  function openYourTurnPublish(entry: PublishEntry) {
+    if (entry.target === "pull-request") {
+      const pullRequest = crossRepositoryPullRequests.find((pr) => pr.id === entry.pullRequestId);
+      if (pullRequest) selectYourTurnPullRequest(pullRequest);
+      openCheckFlowFor(checkFlowKey("pr", entry.pullRequestId));
+      return;
+    }
+    if (entry.target === "publication" && isMobileViewport) {
+      checkFlow.open(checkFlowKey("publish", entry.repositoryFullName));
+      return;
+    }
+    recordHistoryPush();
+    window.history.pushState(null, "", publishScreenHref(entry.repositoryFullName));
+  }
+
+  function openYourTurnOtherList(list: YourTurnOtherList) {
+    if (list === "merge") {
+      if (isMobileViewport) selectPullRequests("completed");
+      else selectPullRequestView("completed");
+    } else if (isMobileViewport) {
+      selectQuickView(list);
+    } else {
+      selectView(list);
+    }
+  }
+
+  /** 承認待ち・作業待ちの一覧に渡すもの。PCとスマホで共有する */
+  function yourTurnListProps(kind: YourTurnKind): ComponentProps<typeof IssueList> {
+    const pinnedCount =
+      kind === "approval" ? yourTurn.publishEntries.length + yourTurnLists.pullRequests.length : 0;
+    return {
+      title: YOUR_TURN_LABEL[kind],
+      issues: yourTurnLists[kind],
+      showTodo: true,
+      selectedIssueId: selectedIssue?.id ?? null,
+      onSelectIssue: selectYourTurnIssue,
+      onOpenTodo: (issue: Issue) => {
+        selectYourTurnIssue(issue);
+        openCheckFlowFor(checkFlowKey("issue", issue.id));
+      },
+      headerExtra: <YourTurnOtherLists kind={kind} onSelect={openYourTurnOtherList} />,
+      pinnedCount,
+      pinnedSection:
+        pinnedCount > 0 ? (
+          <YourTurnPinnedRows
+            publishEntries={yourTurn.publishEntries}
+            pullRequests={yourTurnLists.pullRequests}
+            selectedPullRequestId={filters.pr}
+            onOpenPublish={openYourTurnPublish}
+            onSelectPullRequest={selectYourTurnPullRequest}
+            onOpenPullRequest={(pullRequest) => {
+              selectYourTurnPullRequest(pullRequest);
+              openCheckFlowFor(checkFlowKey("pr", pullRequest.id));
+            }}
+          />
+        ) : undefined,
+      dispatch,
+      snoozes,
+      onSnooze: snooze,
+      onUnsnooze: unsnooze,
+      prerequisiteReadiness,
+      pullRequests: crossRepositoryPullRequests,
+      checkUserRunningIssueIds,
+      nightlyRunQueued,
+      scrollKey: `your-turn:${kind}`,
+    };
+  }
+
   function renderCheckFlowItem(key: CheckFlowKey) {
     const item = parseCheckFlowKey(key);
     if (!item) return null;
@@ -2277,6 +2410,95 @@ export function IssueDeckShell({
         claudeLocalModel={claudeLocalModel}
         codexModel={codexModel}
       />
+    );
+  }
+
+  /** PCの右カラム（Issue詳細とプロパティ）。Issue一覧と承認待ち・作業待ちで共有する */
+  function renderPcIssueDetail() {
+    return (
+      <>
+              {/* PC: 右カラム（Issue詳細 + プロパティパネル） */}
+              <div className="hidden flex-1 overflow-hidden md:flex">
+                <IssueDetail
+                  issue={selectedIssue}
+                  scrollResetSignal={detailScrollResetSignal}
+                  issues={allIssues}
+                  repositories={visibleRepositories}
+                  currentUserLogin={currentUserLogin}
+                  onEdit={setEditingIssue}
+                  onIssueUpdated={handleIssueUpdated}
+                  onIssueMoved={handleIssueMoved}
+                  onIssueDeleted={handleIssueDeleted}
+                  onCreateFollowupIssue={openFollowupIssueDialog}
+                  onCreateConfigIssue={openConfigChangeIssueDialog}
+                  onCreateCodeReviewFindingIssue={openCodeReviewFindingIssueDialog}
+                  onBulkCreateCodeReviewFindingIssues={openBulkCreateCodeReviewIssuesDialog}
+                  onStartCodeReview={openCodeReviewDialog}
+                  onSelectRepository={(repositoryFullName) =>
+                    setFilters({ repos: [repositoryFullName] })
+                  }
+                  /* 「いまは実施しない」（#2398）。一覧と同じ引き当て表・同じ操作 */
+                  snoozes={snoozes}
+                  onSnooze={snooze}
+                  onUnsnooze={unsnooze}
+                  /* 予約実行に積まれている印（#2866・#2995）。取り消しは予約実行の画面と同じAPI */
+                  nightlyRunQueued={nightlyRunQueued}
+                  onOpenNightlyRun={selectNightlyRunPane}
+                  onCancelNightlyRun={(entryId) => void nightlyRun.cancel(entryId)}
+                  onNightlyRunQueued={nightlyRun.refresh}
+                  claudeLocalModel={claudeLocalModel}
+                  codexModel={codexModel}
+                  defaultDispatchAgent={defaultDispatchAgent}
+                  dispatchFailoverEnabled={dispatchFailoverEnabled}
+                  dispatchFailoverThresholdPercent={dispatchFailoverThresholdPercent}
+                />
+              </div>
+              {selectedIssue && (
+                <>
+                  <ResizeHandle
+                    onDragStart={propertiesPanelWidth.handleDragStart}
+                    className="hidden xl:block"
+                  />
+                  <div
+                    className="hidden shrink-0 border-l xl:block"
+                    style={{ width: propertiesPanelWidth.width, maxWidth: "50vw" }}
+                  >
+                    <IssuePropertiesPanel
+                      issue={selectedIssue}
+                      repositories={visibleRepositories}
+                      onIssueUpdated={handleIssueUpdated}
+                      onIssueMoved={handleIssueMoved}
+                    />
+                  </div>
+                </>
+              )}
+      </>
+    );
+  }
+
+  /** PCのPR詳細。PR一覧と承認待ちで共有する */
+  function renderPcPullRequestDetail() {
+    return (
+      <>
+              <PullRequestDetail
+                pullRequest={selectedPullRequest}
+                detail={pullRequestDetail.detail}
+                isLoading={pullRequestDetail.isLoading}
+                error={pullRequestDetail.error}
+                onRefresh={pullRequestDetail.refresh}
+                onMerged={() =>
+                  selectedPullRequest && handlePullRequestMerged(selectedPullRequest)
+                }
+                onClosed={() =>
+                  selectedPullRequest && handlePullRequestClosed(selectedPullRequest)
+                }
+                onUpdated={openPullRequests.refresh}
+                onCreateFixIssue={openReleaseVerificationFixIssueDialog}
+                onDraftFixIssue={(pr) => openIssueDraftDialog(buildPullRequestFixIssueDraft(pr))}
+                issueSuggestions={pullRequestIssueSuggestions}
+                className="hidden flex-1 md:flex"
+              />
+      </>
     );
   }
 
@@ -2373,9 +2595,7 @@ export function IssueDeckShell({
                 <MobileHomeScreen
                   navCounts={mobileNavCounts}
                   yourTurn={yourTurnCard}
-                  checkFlowCount={checkFlowKeys.length}
-                  onStartCheckFlow={() => checkFlow.open(CHECK_FLOW_START)}
-                  onSelectFlow={() => selectTab("flow")}
+                  onSelectYourTurn={selectMobileYourTurn}
                   pullRequestNavCounts={mobilePullRequestNavCounts}
                   onSelectQuickView={selectQuickView}
                   onSelectPullRequests={selectPullRequests}
@@ -2520,7 +2740,21 @@ export function IssueDeckShell({
                 />
               )}
 
-              {mobileScreen.kind === "pull-requests" &&
+              {(mobileScreen.kind === "approval" || mobileScreen.kind === "work") && !filters.pr && (
+                <MobileYourTurnScreen
+                  kind={mobileScreen.kind}
+                  counts={{
+                    approval: renderTurnCount(yourTurnCard.counts.approval),
+                    work: renderTurnCount(yourTurnCard.counts.work),
+                  }}
+                  onChangeKind={(kind) => selectMobileYourTurn(kind, { history: "replace" })}
+                  onBack={goBack}
+                  list={yourTurnListProps(mobileScreen.kind)}
+                />
+              )}
+
+              {(mobileScreen.kind === "pull-requests" ||
+                (filters.pr && (mobileScreen.kind === "approval" || mobileScreen.kind === "work"))) &&
                 // PRを選んでいる間は同じ画面枠をPR詳細に差し替える。PR一覧はスマホの
                 // ボトムナビにタブを持たないドリルダウン画面のため、一覧→詳細も
                 // mscreenを増やさず選択状態（prクエリ）だけで切り替える（#1087）。
@@ -2551,7 +2785,7 @@ export function IssueDeckShell({
                         : undefined
                     }
                   />
-                ) : (
+                ) : mobileScreen.kind === "pull-requests" ? (
                   <MobilePullRequestsScreen
                     view={effectivePullRequestView}
                     navCounts={{
@@ -2583,7 +2817,7 @@ export function IssueDeckShell({
                     onSelectPullRequest={(pullRequest) => selectPullRequest(pullRequest.id)}
                     onMerged={handlePullRequestMerged}
                   />
-                ))}
+                ) : null)}
 
               {mobileScreen.kind === "issues" && (
                 <MobileIssuesScreen
@@ -2620,11 +2854,11 @@ export function IssueDeckShell({
                   onChangeView={(view) => updateListFilters({ view })}
                   onChangeFilters={(filters) => updateListFilters(filters)}
                   onSelectIssue={selectIssue}
-                  // 確認待ちのカードの主ボタンは全画面を直接開く（#6677・#6734）。詳細へは移らず
-                  // 重ねるだけにして、「閉じる」で一覧へ戻す（#6759）
-                  onOpenTodo={(issue: Issue) => checkFlow.open(checkFlowKey("issue", issue.id))}
-                  onStartCheckFlow={() => checkFlow.open(CHECK_FLOW_START)}
-                  checkFlowCount={checkFlowKeys.length}
+                  // 確認待ちのカードの主ボタンは、詳細の上にモーダルを重ねる（#6789）
+                  onOpenTodo={(issue: Issue) => {
+                    selectIssue(issue);
+                    openCheckFlowFor(checkFlowKey("issue", issue.id));
+                  }}
                   /* タブから直接開いたとき以外は戻る導線を出す（#525・#1951） */
                   onBack={mobileScreen.origin === "tab" ? undefined : goBack}
                   /* 一覧を下へ引っ張ったときの取り直し（#1893）。ポーリングと同じ
@@ -2780,8 +3014,7 @@ export function IssueDeckShell({
                   liveKeys={checkFlowKeys}
                   ready={checkFlowReady}
                   renderItem={renderCheckFlowItem}
-                  onShow={checkFlow.show}
-                  onClose={checkFlow.close}
+                          onClose={checkFlow.close}
                 />
               )}
 
@@ -2835,6 +3068,7 @@ export function IssueDeckShell({
                 activePullRequestView={effectivePullRequestView}
                 onSelectPullRequestView={selectPullRequestView}
                 onSelectFlow={selectFlowPane}
+                onSelectTurn={selectTurnPane}
                 onSelectPreview={selectPreviewPane}
                 previewRunning={previewRunning}
                 onSelectUsage={selectUsagePane}
@@ -2872,7 +3106,19 @@ export function IssueDeckShell({
             </>
           )}
 
-          {filters.pane === "remote-sessions" ? (
+          {filters.pane === "approval" || filters.pane === "work" ? (
+            /* PC: 承認待ち・作業待ち（#6789）。中央に混在一覧、右に選んだものの詳細 */
+            <>
+              <IssueList
+                {...yourTurnListProps(filters.pane)}
+                showSearch={false}
+                className="hidden shrink-0 border-r md:flex"
+                style={{ width: issueListWidth.width, maxWidth: "50vw" }}
+              />
+              <ResizeHandle onDragStart={issueListWidth.handleDragStart} className="hidden md:block" />
+              {filters.pr ? renderPcPullRequestDetail() : renderPcIssueDetail()}
+            </>
+          ) : filters.pane === "remote-sessions" ? (
             <div className="hidden min-w-0 flex-1 overflow-hidden md:block">
               <div className="h-full">
                 {/* スマホ幅では描かない（#5399）。この欄は`hidden`でもマウントされ、スマホ幅ではリポジトリの
@@ -3062,24 +3308,7 @@ export function IssueDeckShell({
                 onDragStart={pullRequestListWidth.handleDragStart}
                 className="hidden md:block"
               />
-              <PullRequestDetail
-                pullRequest={selectedPullRequest}
-                detail={pullRequestDetail.detail}
-                isLoading={pullRequestDetail.isLoading}
-                error={pullRequestDetail.error}
-                onRefresh={pullRequestDetail.refresh}
-                onMerged={() =>
-                  selectedPullRequest && handlePullRequestMerged(selectedPullRequest)
-                }
-                onClosed={() =>
-                  selectedPullRequest && handlePullRequestClosed(selectedPullRequest)
-                }
-                onUpdated={openPullRequests.refresh}
-                onCreateFixIssue={openReleaseVerificationFixIssueDialog}
-                onDraftFixIssue={(pr) => openIssueDraftDialog(buildPullRequestFixIssueDraft(pr))}
-                issueSuggestions={pullRequestIssueSuggestions}
-                className="hidden flex-1 md:flex"
-              />
+              {renderPcPullRequestDetail()}
             </>
           ) : (
             <>
@@ -3150,61 +3379,7 @@ export function IssueDeckShell({
               />
               <ResizeHandle onDragStart={issueListWidth.handleDragStart} className="hidden md:block" />
 
-              {/* PC: 右カラム（Issue詳細 + プロパティパネル） */}
-              <div className="hidden flex-1 overflow-hidden md:flex">
-                <IssueDetail
-                  issue={selectedIssue}
-                  scrollResetSignal={detailScrollResetSignal}
-                  issues={allIssues}
-                  repositories={visibleRepositories}
-                  currentUserLogin={currentUserLogin}
-                  onEdit={setEditingIssue}
-                  onIssueUpdated={handleIssueUpdated}
-                  onIssueMoved={handleIssueMoved}
-                  onIssueDeleted={handleIssueDeleted}
-                  onCreateFollowupIssue={openFollowupIssueDialog}
-                  onCreateConfigIssue={openConfigChangeIssueDialog}
-                  onCreateCodeReviewFindingIssue={openCodeReviewFindingIssueDialog}
-                  onBulkCreateCodeReviewFindingIssues={openBulkCreateCodeReviewIssuesDialog}
-                  onStartCodeReview={openCodeReviewDialog}
-                  onSelectRepository={(repositoryFullName) =>
-                    setFilters({ repos: [repositoryFullName] })
-                  }
-                  /* 「いまは実施しない」（#2398）。一覧と同じ引き当て表・同じ操作 */
-                  snoozes={snoozes}
-                  onSnooze={snooze}
-                  onUnsnooze={unsnooze}
-                  /* 予約実行に積まれている印（#2866・#2995）。取り消しは予約実行の画面と同じAPI */
-                  nightlyRunQueued={nightlyRunQueued}
-                  onOpenNightlyRun={selectNightlyRunPane}
-                  onCancelNightlyRun={(entryId) => void nightlyRun.cancel(entryId)}
-                  onNightlyRunQueued={nightlyRun.refresh}
-                  claudeLocalModel={claudeLocalModel}
-                  codexModel={codexModel}
-                  defaultDispatchAgent={defaultDispatchAgent}
-                  dispatchFailoverEnabled={dispatchFailoverEnabled}
-                  dispatchFailoverThresholdPercent={dispatchFailoverThresholdPercent}
-                />
-              </div>
-              {selectedIssue && (
-                <>
-                  <ResizeHandle
-                    onDragStart={propertiesPanelWidth.handleDragStart}
-                    className="hidden xl:block"
-                  />
-                  <div
-                    className="hidden shrink-0 border-l xl:block"
-                    style={{ width: propertiesPanelWidth.width, maxWidth: "50vw" }}
-                  >
-                    <IssuePropertiesPanel
-                      issue={selectedIssue}
-                      repositories={visibleRepositories}
-                      onIssueUpdated={handleIssueUpdated}
-                      onIssueMoved={handleIssueMoved}
-                    />
-                  </div>
-                </>
-              )}
+              {renderPcIssueDetail()}
             </>
           )}
         </div>

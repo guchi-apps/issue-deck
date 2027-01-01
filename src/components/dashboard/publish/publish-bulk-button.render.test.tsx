@@ -65,6 +65,7 @@ describe("PublishBulkButton（#5743）", () => {
     expect(checkbox("o/a").checked).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "選んだ1件を公開する" }));
+    expect(screen.getByText("全体レビューのAI")).toBeTruthy();
     confirmPublish();
     expect(startPublications).toHaveBeenCalledWith([{ repositoryFullName: "o/b", bump: null }]);
   });

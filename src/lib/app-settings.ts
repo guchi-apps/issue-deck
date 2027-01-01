@@ -785,7 +785,11 @@ export function launchModelColumns(agent: AgentId, model: unknown): LaunchModelC
   return agentModelColumns(agent, model);
 }
 
-export type BulkReserveModelChoice = { [A in AgentId]: { agent: A; model: AgentLocalModelMap[A] } }[AgentId];
+// Gemini（Antigravity CLI）はモデルを指定できず、レビューも実行しないので選べない（#6768）
+type ModelChoosableAgentId = Exclude<AgentId, "gemini">;
+export type BulkReserveModelChoice = {
+  [A in ModelChoosableAgentId]: { agent: A; model: AgentLocalModelMap[A] };
+}[ModelChoosableAgentId];
 
 export function encodeBulkReserveModel(choice: BulkReserveModelChoice | null): string {
   return choice ? `${choice.agent}:${choice.model}` : BULK_RESERVE_MODEL_DEFAULT;
@@ -796,7 +800,7 @@ export function parseBulkReserveModelChoice(value: unknown): BulkReserveModelCho
   if (value === BULK_RESERVE_MODEL_DEFAULT) return null;
   if (typeof value !== "string") return undefined;
   const [agent, model] = value.split(":");
-  if (!isKnownAgent(agent)) return undefined;
+  if (!isKnownAgent(agent) || agent === "gemini") return undefined;
   const parsed = parseAgentLocalModel(agent, model);
   return parsed ? ({ agent, model: parsed } as BulkReserveModelChoice) : undefined;
 }

@@ -92,7 +92,9 @@ export function resolveCheckUserTodo(input: CheckUserTodoInput): CheckUserTodo {
   }
   if (dependencyWait?.status === "NEEDS_CONFIRM") {
     return {
-      text: `#${dependencyWait.dependency.number}の条件を確かめて、作業を再開する`,
+      text: dependencyWait.dependency
+        ? `#${dependencyWait.dependency.number}の条件を確かめて、作業を再開する`
+        : "条件を確かめて、作業を再開する",
       button: { label: "作業を再開", action: "resume", primary: true },
     };
   }
@@ -132,7 +134,9 @@ export function resolveCheckUserTodo(input: CheckUserTodoInput): CheckUserTodo {
   // 依存先を待っているだけで、確認待ちの理由も無い
   if (dependencyWait) {
     return {
-      text: `操作は不要です（#${dependencyWait.dependency.number}の完了を待っています）`,
+      text: dependencyWait.dependency
+        ? `操作は不要です（#${dependencyWait.dependency.number}の完了を待っています）`
+        : "操作は不要です（日付まで待っています）",
       button: null,
     };
   }

@@ -248,7 +248,7 @@ describe("agent_cli_build_codex_args の --add-dir", () => {
     git("add", "README.md");
     git("commit", "-m", "初期化");
     git("worktree", "add", "-b", "issue-1", worktree);
-    return { gitDir: fs.realpathSync(path.join(main, ".git")), worktree };
+    return { main, gitDir: fs.realpathSync(path.join(main, ".git")), worktree };
   }
 
   it("workspace-writeのworktreeでは本体の`.git`とworktreeの管理領域を開ける", () => {
@@ -284,6 +284,43 @@ describe("agent_cli_build_codex_args の --add-dir", () => {
     const args = codexArgs({ ISSUE_DECK_CODEX_MODEL: "gpt-5-codex", ISSUE_DECK_CODEX_EXTRA_ARGS: "--search" }, "", worktree);
     expect(args.slice(-3)).toEqual(["-m", "gpt-5-codex", "--search"]);
     expect(args.indexOf("--add-dir")).toBeLessThan(args.indexOf("-m"));
+  });
+
+  // 再開（`resume <thread>`）のときは`--add-dir`を渡せない（#6776。Codex 0.180.0が
+  // `Cannot confirm --add-dir in the current workspace before resuming.`で落ちる）。
+  // 同じ一覧を`-c sandbox_workspace_write.writable_roots=[...]`で渡す。
+  it("resume のときは --add-dir ではなく writable_roots でgit管理領域を開ける", () => {
+    const { gitDir, worktree } = makeWorktree();
+    const args = codexArgs({}, "01a0510e-1234-4abc-8def-0123456789ab", worktree);
+    expect(args).toEqual([
+      "resume",
+      "01a0510e-1234-4abc-8def-0123456789ab",
+      "--sandbox",
+      "workspace-write",
+      "--ask-for-approval",
+      "never",
+      "-c",
+      "sandbox_workspace_write.network_access=true",
+      "-c",
+      `sandbox_workspace_write.writable_roots=["${gitDir}","${path.join(gitDir, "worktrees", "wt")}"]`,
+    ]);
+    expect(args).not.toContain("--add-dir");
+  });
+
+  // ふつうのクローンでは書けるgit管理領域が無いので、resumeでも`writable_roots`を出さない。
+  it("resume でもgit管理領域が無ければ writable_roots を付けない", () => {
+    const { main } = makeWorktree();
+    const args = codexArgs({}, "01a0510e-1234-4abc-8def-0123456789ab", main);
+    expect(args).toEqual([
+      "resume",
+      "01a0510e-1234-4abc-8def-0123456789ab",
+      "--sandbox",
+      "workspace-write",
+      "--ask-for-approval",
+      "never",
+      "-c",
+      "sandbox_workspace_write.network_access=true",
+    ]);
   });
 });
 

@@ -20,7 +20,7 @@ const NAV_COUNTS = Object.fromEntries(navViews.map((view) => [view.id, 0])) as R
 
 const YOUR_TURN: YourTurnCardData = {
   total: 0,
-  counts: { check: 0, manual: 0, merge: 0, publish: 0, leftover: 0 },
+  counts: { approval: 0, work: 0 },
 };
 
 /** 「さらに表示」の中の行も調べられるよう、既定では開いた状態で描く（閉じた状態は`moreOpen: false`） */
@@ -59,6 +59,7 @@ function renderSidebar(
       activePullRequestView="all"
       onSelectPullRequestView={() => {}}
       onSelectFlow={() => {}}
+      onSelectTurn={() => {}}
       onSelectPreview={() => {}}
       previewRunning={previewRunning}
       onSelectUsage={() => {}}
@@ -109,6 +110,7 @@ function renderSidebarWithRepositories(
       activePullRequestView="all"
       onSelectPullRequestView={() => {}}
       onSelectFlow={() => {}}
+      onSelectTurn={() => {}}
       onSelectPreview={() => {}}
       onSelectUsage={() => {}}
       onSelectReleaseHistory={() => {}}
@@ -160,11 +162,8 @@ const MAIN_LABELS = [
   "すべてのリポジトリ",
   "Issue一覧",
   "PR一覧",
-  "確認待ち",
-  "作業待ち",
-  "マージ待ち",
-  "公開",
-  "公開済み・残作業",
+  "承認待ち返事をするだけ",
+  "作業待ちコマンド・画面の操作",
   "Issue：未着手",
   "公開",
   "リリース履歴",
@@ -275,13 +274,13 @@ describe("SidebarNav", () => {
 
   it("「あなたの番」に合計と内訳を出し、待ちがあればカードを強調する（#6679）", () => {
     renderSidebar({ all: 0, "in-progress": 0, completed: 0, release: 0 }, NAV_COUNTS, {
-      yourTurn: { total: 6, counts: { check: 3, manual: 1, merge: 1, publish: 1, leftover: 0 } },
+      yourTurn: { total: 6, counts: { approval: 3, work: 3 } },
     });
 
     const card = screen.getByTestId("your-turn-card");
     expect(card.className).toContain("border-amber-500");
     expect(card.textContent).toContain("あなたの番6");
-    expect(screen.getByRole("button", { name: /^確認待ち/ }).textContent).toBe("確認待ち3");
+    expect(screen.getByRole("button", { name: /^承認待ち/ }).textContent).toBe("承認待ち返事をするだけ3");
   });
 
   it("0件ならカードを強調しない", () => {

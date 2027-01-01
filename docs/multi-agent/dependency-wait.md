@@ -97,12 +97,35 @@
 - 確認待ちの外し方: 画面で日時を決めたときは`01.check-input`・`01.check-blocked`の確認待ちを外す。セッションの登録では、要確認のコメントの印（`DEPENDENCY_CONFIRM_MARKER`）とtimelineで依存待ちが付けたと言えるものだけを外す。どちらもセッションが`WAITING_INPUT`の間は外さない
 - セッションからは`scripts/report-dependency-wait.sh … --until "YYYY-MM-DD HH:MM" [--then confirm|ready]`（日本時間）で指定する
 
+## 依存先を持たない日付待ち（#6742）
+
+「翌日にもう一度試す」のように、依存先（別のIssue・PR）を持たず日付だけを待つIssueは、そのままでは
+確認待ちに残り続ける。依存待ちの`SessionDependencyWait`に依存先を持たせない行として登録し、同じ仕組みで
+日時まで確認待ちから外す。
+
+- **登録は画面から**（Issue詳細の「日時を決めて待つ」）。確認待ち（理由が`01.check-blocked`か`01.check-input`）で、
+  走っているセッションが無いIssueにだけ出す。`SessionDependencyWait`の依存先3列（`depRepository`・`depNumber`・
+  `depKind`）を`null`にし、`conditions`は空、`scheduledAction`は`confirm`（確認待ちへ戻す）か`ready`（未着手へ戻す）だけ
+  （「自動で再開」は無い。依存先もセッションも無いため）
+- **登録時に`00.check-user`を外す**（`input`/`blocked`だけ。`merge`は外さない）。進捗は`Ready`へ戻し、
+  「依存待ち」ビューに「1/8 9:00に確認待ちへ」などと出る（`describeDependencyWait`が`dependency === null`で
+  「日付待ち」に分岐する）
+- **外せなかったときは、Issueコメントに「外した」と書かず、日時の前の巡回がやり直す**（#6797）。未完了の印は
+  `notifiedKey`の`date_unlabel`。やり直しでは、登録より後に確認待ちや理由ラベルが付いていれば別の用件として残す
+- **日時になると巡回が待ちを終える**: `confirm`は`00.check-user`＋`01.check-blocked`を付け直して確認待ちへ戻す、
+  `ready`は待機を解除して未着手へ戻す。どちらも`CANCELLED`で終わり「依存待ち」ビューから外れる
+- **今すぐ戻す**（画面の「今すぐ確認待ちに戻す」）は`resolveDateWaitNow`が同じ`confirm`の遷移を日時を待たずに行う
+- 日時を変えるのは`registerDateWait`の再登録（`activeKey`で同じ行を更新する。読んだ直後に巡回がその行を
+  終えていたら、終了済みの行は書き換えず作り直す。#6797）
+
 ## 二重起動の防止
 
 - 同じIssueの待ちは`activeKey`（`repo#issue`）で1行
 - `WAITING`系→`RESUME_REQUESTED`は`updateMany`の条件付き更新で1本だけが取る
 - 巡回は行ごとに`lastSweepAt`で実行権を取り、60秒に1回へ抑える
-- 通知（Issueコメント・`00.check-user`）は`notifiedKey`で状態の変わり目ごとに1回
+- 通知（Issueコメント・`00.check-user`）は`notifiedKey`で状態の変わり目ごとに1回。確認待ちを伴う通知は
+  コメントを投稿できてから確認待ちを付ける（`c:`＝投稿中・未投稿、`label:`＝投稿済みで未付与）。投稿の失敗や
+  途中の停止は次の巡回がやり直すため、停止の位置によってはコメントが重なる（#6797）
 
 ## 既存の保留（#687相当）
 

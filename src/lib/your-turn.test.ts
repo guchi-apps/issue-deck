@@ -4,7 +4,12 @@ import { buildSnoozeMap } from "@/lib/snooze";
 import { computeYourTurn } from "@/lib/your-turn";
 import type { PullRequestSummary } from "@/types/pull-request";
 
-const issue = (id: string, number: number) => ({ id, repositoryFullName: "owner/app", number });
+const issue = (id: string, number: number, label?: string) => ({
+  id,
+  repositoryFullName: "owner/app",
+  number,
+  labels: label ? [{ name: "00.check-user" }, { name: label }] : [],
+});
 
 function pullRequest(overrides: Partial<PullRequestSummary> = {}): PullRequestSummary {
   return {
@@ -101,7 +106,7 @@ describe("computeYourTurn（#6679）", () => {
     expect(result.total).toBe(0);
   });
 
-  it("承認待ちのPRは全画面で開けるが、デプロイ失敗は件数だけに入る", () => {
+  it("承認待ちのPRはモーダルで開けるが、デプロイ失敗は件数だけに入る", () => {
     const result = compute({
       releaseNeeds: [
         { repositoryFullName: "owner/app", pullRequestNumber: 20 },
@@ -110,5 +115,39 @@ describe("computeYourTurn（#6679）", () => {
     });
     expect(result.total).toBe(2);
     expect(result.flowKeys).toEqual(["pr:owner/app#20"]);
+  });
+
+  it("返事が要るIssueはIssueの行を、それ以外はPRの行を残す（#6789）", () => {
+    // レビュー要確認のPRは対応Issueを確認待ちから外す対象にならないが、1行にまとめる
+    const needsCheck = pullRequest({
+      linkedIssueCheckReason: null,
+      reviewVerdict: { reviewKind: "needs-check" } as PullRequestSummary["reviewVerdict"],
+    });
+    const blocked = compute({
+      pullRequests: [needsCheck],
+      checkUserIssues: [issue("a", 1, "01.check-blocked")],
+    });
+    expect([blocked.mergePullRequestIds.length, blocked.checkUserIssueIds]).toEqual([1, []]);
+
+    const asked = compute({
+      pullRequests: [needsCheck],
+      checkUserIssues: [issue("a", 1, "01.check-input")],
+    });
+    expect([asked.mergePullRequestIds, asked.checkUserIssueIds]).toEqual([[], ["a"]]);
+  });
+
+  it("公開の行の開き先を分ける（#6789）", () => {
+    const result = compute({
+      publicationRepositories: ["owner/a"],
+      releaseNeeds: [
+        { repositoryFullName: "owner/b", pullRequestNumber: 20 },
+        { repositoryFullName: "owner/c", pullRequestNumber: null, deployFailed: true },
+      ],
+    });
+    expect(result.publishEntries.map((entry) => entry.target)).toEqual([
+      "publication",
+      "pull-request",
+      "screen",
+    ]);
   });
 });

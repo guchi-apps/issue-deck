@@ -18,7 +18,8 @@ export type PublishHotfixOptions = { text: string | null };
 export type PublishAnswer = { questionId: string; choice: string | null; text: string | null };
 
 /** 「公開する」に添える版の上げ方（#5715）。`null`は版上げworkflowの自動判定 */
-export type PublishStartOptions = { bump: BumpKind | null };
+/** `reviewModel`はその公開の全体レビューのAI（`<agent>:<model>`。省略は設定に従う。#6788） */
+export type PublishStartOptions = { bump: BumpKind | null; reviewModel?: string };
 
 export type PublishFlow = {
   /** 公開画面で公開するリポジトリか。falseは対象外（設定の反映リポジトリなど。人がmainへマージする） */
@@ -130,12 +131,13 @@ async function post(repo: string, body: Record<string, unknown>): Promise<void> 
 
 /** まとめて公開（#5715）。1件ずつ「公開する」を送り、失敗したリポジトリと理由を返す */
 export async function startPublications(
-  targets: { repositoryFullName: string; bump: BumpKind | null }[],
+  targets: ({ repositoryFullName: string } & PublishStartOptions)[],
 ): Promise<{ repositoryFullName: string; message: string }[]> {
   const failures: { repositoryFullName: string; message: string }[] = [];
   for (const target of targets) {
     try {
-      await post(target.repositoryFullName, { action: "start", bump: target.bump });
+      const { repositoryFullName, ...options } = target;
+      await post(repositoryFullName, { action: "start", ...options });
     } catch (cause) {
       failures.push({ repositoryFullName: target.repositoryFullName, message: clientErrorMessage(cause) });
     }

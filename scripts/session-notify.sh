@@ -936,17 +936,10 @@ if "artifact" in missing:
         "`scripts/lib/issue-artifact.sh <HTMLファイル>`でIssueDeckへ登録してください（claude.aiの`Artifact`ツールは使いません。#5237）。"
     )
 if "plan" in missing:
-    if os.environ.get("ISSUE_DECK_PLAN_VIA") == "submit-plan":
-        # DeepSeekのセッション（#6317）。Plan modeは使わせていない
-        reasons.append(
-            "このIssueには`21.plan-required`（計画を立案）が付いていますが、計画がまだ承認されていません。"
-            "実装の前に、指示ファイルのとおり`submit-plan.sh`で計画を提示して承認を得てください（Plan modeは使いません）。"
-        )
-    else:
-        reasons.append(
-            "このIssueには`21.plan-required`（計画を立案）が付いていますが、計画がまだ承認されていません。"
-            "実装の前に`EnterPlanMode`でPlan modeに入り、計画を`ExitPlanMode`で提示して承認を得てください。"
-        )
+    reasons.append(
+        "このIssueには`21.plan-required`（計画を立案）が付いていますが、計画がまだ承認されていません。"
+        "実装の前に`EnterPlanMode`でPlan modeに入り、計画を`ExitPlanMode`で提示して承認を得てください。"
+    )
 reasons.append(
     "提示と承認が済むまで、worktree内のファイル変更と`git commit`・`git push`・`gh pr create`はこのフックが止めます。"
     "承認済みなのにこの拒否が出る場合は、ユーザーにIssueから該当ラベルを外してもらってください。"

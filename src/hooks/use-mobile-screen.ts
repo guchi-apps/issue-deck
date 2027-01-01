@@ -70,6 +70,9 @@ export type MobileScreen =
   | { kind: "remote-sessions" }
   // iOS拡張（#3708）。構想と同じくホームのメニューからのドリルダウンだけで開く
   | { kind: "ios-extensions" }
+  // 「あなたの番」の承認待ち・作業待ち（#6789）。PR詳細はPR一覧と同じく`pr`クエリで重ねる
+  | { kind: "approval" }
+  | { kind: "work" }
   | {
       kind: "repo-detail";
       repository: ConnectedRepository;
@@ -132,7 +135,10 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
       const repository = repoParam
         ? repositories.find((repo) => repo.fullName === repoParam)
         : undefined;
-      const back: MobileScreen = repository
+      const back: MobileScreen =
+        fromParam === "approval" || fromParam === "work"
+          ? { kind: fromParam }
+          : repository
         ? {
             kind: "repo-detail",
             repository,
@@ -224,9 +230,11 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
     // 旧チャット（#3975）のURL（`mscreen=chat`）もリモートセッションへ寄せる
     if (screenParam === "remote-sessions" || screenParam === "chat") return { kind: "remote-sessions" };
     if (screenParam === "ios-extensions") return { kind: "ios-extensions" };
+    if (screenParam === "approval") return { kind: "approval" };
+    if (screenParam === "work") return { kind: "work" };
 
     return { kind: "home" };
-  }, [screenParam, repoParam, issueParam, view, labels, state, assignee, sort, origin, issues, repositories]);
+  }, [screenParam, repoParam, issueParam, view, labels, state, assignee, sort, origin, fromParam, issues, repositories]);
 
   const navigate = useCallback(
     (
@@ -250,7 +258,9 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
           | "usage"
           | "nightly-run"
           | "ideas"
-          | "ios-extensions";
+          | "ios-extensions"
+          | "approval"
+          | "work";
         repo?: string | null;
         issue?: string | null;
         view?: NavViewId | null;
@@ -258,7 +268,7 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
         state?: IssueStateFilter | null;
         assignee?: string | null;
         sort?: IssueSort | null;
-        origin?: MobileIssuesOrigin | null;
+        origin?: MobileIssuesOrigin | "approval" | "work" | null;
         /** PR一覧の状態別ビュー（#1312）。PCと同じ`prview`クエリを共有する */
         prview?: PullRequestViewId | null;
       },
@@ -347,7 +357,12 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
           params.delete("msort");
         }
 
-        if (next.origin === "home" || next.origin === "repos") {
+        if (
+          next.origin === "home" ||
+          next.origin === "repos" ||
+          next.origin === "approval" ||
+          next.origin === "work"
+        ) {
           params.set("mfrom", next.origin);
         } else {
           params.delete("mfrom");
@@ -427,6 +442,13 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
   const selectRemoteSessions = useCallback(() => navigate({ screen: "remote-sessions" }), [navigate]);
   const selectIosExtensions = useCallback(() => navigate({ screen: "ios-extensions" }), [navigate]);
 
+  // ホームの「あなたの番」から承認待ち・作業待ちへ（#6789）。画面内のタブ切り替えは履歴を積まない
+  const selectYourTurn = useCallback(
+    (kind: "approval" | "work", options?: { history?: HistoryMode }) =>
+      navigate({ screen: kind }, options),
+    [navigate],
+  );
+
   const selectRepository = useCallback(
     (repository: ConnectedRepository) => navigate({ screen: "repo-detail", repo: repository.fullName }),
     [navigate],
@@ -492,7 +514,12 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
             mobileScreen.kind === "issues" || mobileScreen.kind === "repo-detail"
               ? mobileScreen.sort
               : null,
-          origin: mobileScreen.kind === "issues" ? mobileScreen.origin : undefined,
+          origin:
+            mobileScreen.kind === "issues"
+              ? mobileScreen.origin
+              : mobileScreen.kind === "approval" || mobileScreen.kind === "work"
+                ? mobileScreen.kind
+                : undefined,
         },
         options,
       ),
@@ -610,6 +637,7 @@ export function useMobileScreen(issues: Issue[], repositories: ConnectedReposito
     selectIdeas,
     selectRemoteSessions,
     selectIosExtensions,
+    selectYourTurn,
     selectRepository,
     selectRepositoryByFullName,
     selectIssue,

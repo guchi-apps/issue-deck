@@ -757,41 +757,7 @@ else:
 # 「フックが自動で投稿します／無ければ手で投稿します」に従ったCodexのセッションが計画を
 # `gh issue comment`で自分で投稿し、画面に承認パネルが出ないまま実装へ進んでいた（#2550）。
 # **矛盾する指示を残さないことが要点**で、43KBの本文を分岐させるわけではない。
-# DeepSeekのセッション（#6317）はPlan modeを使わず、Codexと同じ`submit-plan.sh`で計画を出す。計画モードに
-# 入ると起動時の`dontAsk`が置き換わり、規則に無い操作が端末の承認待ちになるため（`EnterPlanMode`は
-# 起動時に使わせないようにしてある）。計画は標準入力で渡し（作業ツリーの外へは書けない）、1回の待ちが
-# 区切られたら`--wait`で待ち直す
-import os as _plan_os
-deepseek_session = agent_kind == "claude" and _plan_os.environ.get("ISSUE_DECK_CLAUDE_MODEL", "").startswith("deepseek-")
-if deepseek_session:
-    plan_instructions = (
-        "ラベルに `21.plan-required` が含まれる場合は、**Plan modeを使わずに**（このセッションでは使えません）"
-        "実装前にアプローチ・変更範囲・懸念点をまとめ、次の形で計画を標準入力から"
-        f"`{scripts_dir}/submit-plan.sh`へ渡してください"
-        "（書き方は後述の「計画は要約から書き、30〜40行に収める」に従います）。\n\n"
-        "```bash\n"
-        f"{scripts_dir}/submit-plan.sh - <<'EOF'\n"
-        "<計画の本文>\n"
-        "EOF\n"
-        "```\n\n"
-        "このコマンドが計画コメントの投稿・`00.check-user`の付与・issue-deckの画面への"
-        "承認パネルの表示までを行い、判断を待ちます。"
-        "**計画を`gh issue comment`で自分で投稿しないでください**——画面に承認パネルが出ず、"
-        "ユーザーは承認も修正もできません。\n\n"
-        "- 終了コード`0`: 出力が承認なら実装へ進みます。修正依頼なら表示された内容を反映し、同じ形で出し直します\n"
-        "- 終了コード`4`: まだ判断が出ていません。**実装へ進まず、計画も出し直さず**、出力の最後の行にある"
-        "`submit-plan.sh --wait <ID>`をそのまま実行して待ち続けます\n"
-        "- 終了コード`3`: 期限切れ・通信失敗です。実装へ進まず、`AskUserQuestion`で続け方を確認します\n\n"
-        "含まれない場合はそのまま実装に進んでよいです。"
-    )
-    plan_comment_note = (
-        f"**`{scripts_dir}/submit-plan.sh`が、計画コメントの投稿（`plan-base`のSHA付き）と"
-        "`00.check-user`＋`01.check-plan`の付与まで行います**（#2545）。"
-        "同じ計画を`gh issue comment`で投稿し直さないでください。"
-        f"`gh issue view {issue['number']} --comments`で投稿されていることを確かめ、"
-        "**コマンドが失敗して投稿されていないときだけ**上記のとおり手で投稿します"
-    )
-elif agent_kind in ("codex", "gemini"):
+if agent_kind in ("codex", "gemini"):
     plan_instructions = (
         "ラベルに `21.plan-required` が含まれる場合は、実装前に計画を一時的なMarkdownファイルへ"
         f"書き、`{scripts_dir}/submit-plan.sh <計画ファイル>`を実行してください"
@@ -878,30 +844,7 @@ result = (
     .replace("{{PLAN_INSTRUCTIONS}}", plan_instructions)
     .replace("{{PLAN_COMMENT_NOTE}}", plan_comment_note)
 )
-# DeepSeekのセッション（#6289。docs/deepseek.md）では、非公開の情報を読むよう促す節
-# （`<!-- private-context:start -->`〜`end`で囲んだ範囲。添付画像の取得・共有知識）を外し、
-# 読まないよう明示する節を足す。DeepSeekでないときはマーカーの行だけを消す
-import os as _os
-if agent_kind == "claude" and _os.environ.get("ISSUE_DECK_CLAUDE_MODEL", "").startswith("deepseek-"):
-    result = re.sub(r"<!-- private-context:start -->\n.*?<!-- private-context:end -->\n", "", result, flags=re.S)
-    result = result.replace(
-        "\n## 最初にやること\n",
-        "\n## DeepSeekのセッションについて\n\n"
-        "このセッションはDeepSeekのモデルで動いており、読んだ内容はDeepSeekへ送られます（公開リポジトリが"
-        "対象のときだけ選べます）。**リポジトリの外にある非公開の情報は読まないでください。** 対象は、"
-        "共有知識（`~/apps/_docs`）・`~/.claude`の個人設定やメモリ・他の非公開リポジトリ・Issueに貼られた画像"
-        "（公開されていません）・`.env`の値です。画像の内容が必要なときは、読めないことをIssueコメントに残して"
-        "進めてください。\n"
-        "\nDeepSeekのセッションでは、**許可されていない形の操作は実行されません**（拒否されます）。拒否されたら、"
-        "次の形で呼び直してください。`Bash`は1操作ずつ呼び、ステージは`git add -- <パス>`（削除・改名は`git rm --`・"
-        "`git mv --`）、コミットは`git commit --author=\"Claude Code <claude-code@example.com>\" -F - <<'EOF'`です"
-        "（`--`を省いた`git add`、`git --no-pager`、`$(...)`を含むコマンドは拒否されます）。ファイルの作成・変更は"
-        "`Write`・`Edit`で作業ツリーの中だけに行えます。テストと型チェックは`npm test`・`pnpm typecheck`のような"
-        "用意されたスクリプトで実行し、出力が大きいときは`2>&1 | tail -n 40`で絞ってください。`~/.claude`に保存された"
-        "出力は読めません。必要な操作がどの形でも拒否されるときは、何が拒否されたかをIssueコメントに残してください。\n"
-        "\n## 最初にやること\n",
-        1,
-    )
+# `<!-- private-context:… -->`は印だけを消す（DeepSeekのセッションは別のひな形を使う。#6783）
 result = re.sub(r"^<!-- private-context:(?:start|end) -->\n", "", result, flags=re.M)
 sys.stdout.write(result)
 PY

@@ -206,31 +206,6 @@ describe("実装プロンプトの生成", () => {
     expect(prompt).not.toContain("submit-plan.sh");
   });
 
-  // #6313: DeepSeekは許可規則に無い形が承認待ちになるので、当たる呼び方を書く
-  it("DeepSeekのときだけ、許可規則に当たる呼び方を書く", () => {
-    for (const renderPrompt of [render, renderGeneric]) {
-      const prompt = renderPrompt("claude", [], "deepseek-flash");
-      expect(prompt).toContain("`git add -- <パス>`");
-      expect(prompt).toContain("-F - <<'EOF'");
-      expect(renderPrompt("claude", [])).not.toContain("`git add -- <パス>`");
-    }
-  });
-
-  // #6317: 計画モードに入ると`dontAsk`が置き換わり承認待ちになるので、DeepSeekはPlan modeを使わない
-  it("DeepSeekでは計画をPlan modeでなく`submit-plan.sh`の標準入力で出すよう書く", () => {
-    for (const renderPrompt of [render, renderGeneric]) {
-      const prompt = renderPrompt("claude", ["21.plan-required"], "deepseek-flash");
-      expect(prompt).toContain(`${scriptsDir}/submit-plan.sh - <<'EOF'`);
-      expect(prompt).toContain("submit-plan.sh --wait <ID>");
-      expect(prompt).toContain("**Plan modeを使わずに**");
-      expect(prompt).not.toContain("実装前にPlan modeで");
-      expect(prompt).not.toContain("Plan modeの`ExitPlanMode`で計画を提示した場合");
-      expect(prompt).not.toMatch(/\{\{[A-Z_]+\}\}/);
-      // 計画が要らないIssueでは案内しない
-      expect(renderPrompt("claude", [], "deepseek-flash")).not.toContain("submit-plan.sh");
-    }
-  });
-
   it("どちらのエージェントでも未置換のプレースホルダを残さない", () => {
     for (const agent of ["claude", "codex"]) {
       expect(render(agent)).not.toMatch(/\{\{[A-Z_]+\}\}/);
@@ -375,23 +350,7 @@ describe("汎用ランチャーの実装プロンプトの生成（#2590）", ()
     }
   });
 
-  // #6289: DeepSeekのセッションには、非公開の情報（添付画像・共有知識）を読むよう促す節を渡さない
-  it("DeepSeekのときは非公開の情報を読む節を外し、読まないよう明示する", () => {
-    for (const prompt of [
-      render("claude", [], "deepseek-v4-pro"),
-      renderGeneric("claude", [], "deepseek-v4-pro"),
-    ]) {
-      expect(prompt).not.toContain("fetch-issue-images.sh");
-      expect(prompt).not.toContain("### 本文・コメントに画像が貼られている場合");
-      expect(prompt).not.toContain("全アプリ共通の共有知識（`~/apps/_docs`）を参照したい");
-      expect(prompt).not.toContain("## 全アプリ共通の共有知識");
-      expect(prompt).not.toContain("/tmp/_docs");
-      expect(prompt).not.toContain("private-context");
-      expect(prompt).toContain("## DeepSeekのセッションについて");
-    }
-  });
-
-  it("DeepSeekでないときは節を残し、印の行だけを消す", () => {
+  it("非公開の情報を読む節は残し、印の行だけを消す", () => {
     for (const prompt of [render("claude", []), renderGeneric("claude", [])]) {
       expect(prompt).toContain("fetch-issue-images.sh");
       expect(prompt).not.toContain("private-context");

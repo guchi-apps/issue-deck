@@ -5,6 +5,7 @@ import { resolveReviewDeepSeekModel } from "@/lib/review-deepseek-server";
 import { Prisma, type DispatchJob } from "@prisma/client";
 
 import { db } from "@/lib/db";
+import { loadPublicationReviewModel, publicationReviewAssignee } from "@/lib/dispatch/publication-review-model";
 import {
   DISPATCH_HOST_ONLINE_WINDOW_MS,
   isDispatchHostOnline,
@@ -89,7 +90,7 @@ export type ReleaseReviewRequestOptions = {
   assignee?: ReleaseReviewAssignee;
 };
 
-async function pickReleaseReviewHost(
+export async function pickReleaseReviewHost(
   repositoryFullName: string,
   assignee: ReleaseReviewAssignee,
   now: Date,
@@ -229,8 +230,13 @@ export async function requestReleaseReviewJob(
   // 公開リポジトリの全体レビューをDeepSeekで実行する設定（#6290）。DeepSeekはClaude Code CLIの接続先を替えて
   // 動かすので担当はClaude Codeへ固定し、戻し先（連携資料に非公開の内容が入る回に使う担当）として、担当がCodexなら
   // `codexModel`、Claude Codeなら`claudeModel`を残す
-  const deepSeekModel = await resolveReviewDeepSeekModel("release_review", target.repoFullName);
-  const assignee = withDeepSeekReviewer(options.assignee ?? resolveReleaseReviewAssignee(setting), deepSeekModel);
+  // 公開の確認で担当を選んだ公開（#6788）は、設定とDeepSeekの指定より優先する
+  const chosen = await loadPublicationReviewModel(target.repoFullName, target.prNumber);
+  const deepSeekModel = chosen ? null : await resolveReviewDeepSeekModel("release_review", target.repoFullName);
+  const assignee = withDeepSeekReviewer(
+    options.assignee ?? (chosen ? publicationReviewAssignee(chosen, setting) : resolveReleaseReviewAssignee(setting)),
+    deepSeekModel,
+  );
 
   await expireStaleDispatchJobs(now);
   const activeKey = buildReleaseReviewActiveKey(target);

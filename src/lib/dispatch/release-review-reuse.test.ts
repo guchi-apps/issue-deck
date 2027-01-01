@@ -18,6 +18,7 @@ vi.mock("@/lib/db", () => ({
     releaseVerification: { findMany: verificationFindMany, findFirst: verificationFindFirst, updateMany: verificationUpdateMany },
     dispatchJob: { findFirst: jobFindFirst },
     appSetting: { findUnique: settingFindUnique },
+    publication: { findFirst: async () => null },
   },
 }));
 vi.mock("@/lib/release-review-context-load", () => ({ loadReleaseReviewContext: loadContext }));

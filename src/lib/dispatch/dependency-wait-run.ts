@@ -53,8 +53,9 @@ import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { defaultVerifyDeps } from "@/lib/execution-plan/register";
 import { fetchBranchHeadSha } from "@/lib/github/branches-api";
 import { GithubApiError } from "@/lib/github/github-api-error";
+import { CHECK_USER_LABEL, checkUserReason, isCheckUserReasonLabel } from "@/lib/github/approval-labels";
 import type { ConflictCheckUserTimelineEvent } from "@/lib/github/conflict-check-user-clear";
-import { createComment, fetchIssueState, fetchIssueTimeline } from "@/lib/github/issues-api";
+import { createComment, fetchIssueLabelNames, fetchIssueState, fetchIssueTimeline } from "@/lib/github/issues-api";
 import { rerunAutoMergeForIssue } from "@/lib/github/pull-request-auto-merge-rerun-for-issue";
 import { fetchPullRequestInProduction } from "@/lib/github/pull-request-in-production";
 import { fetchPullRequest } from "@/lib/github/pull-requests-api";
@@ -90,18 +91,24 @@ function parseResults(value: unknown): ConditionResult[] {
   );
 }
 
-export function toDependencyWaitView(row: SessionDependencyWait): DependencyWaitView {
-  const dependency: DependencyRef = {
+/** 行から依存先を取り出す。依存先を持たない日付待ち（#6742）ではnull */
+function dependencyRefFromRow(row: SessionDependencyWait): DependencyRef | null {
+  if (row.depRepository === null || row.depNumber === null || row.depKind === null) return null;
+  return {
     repository: row.depRepository,
     number: row.depNumber,
     kind: row.depKind === "pr" ? "pr" : "issue",
   };
+}
+
+export function toDependencyWaitView(row: SessionDependencyWait): DependencyWaitView {
+  const dependency = dependencyRefFromRow(row);
   return {
     id: row.id,
     repositoryFullName: row.repositoryFullName,
     issueNumber: row.issueNumber,
     dependency,
-    dependencyUrl: buildDependencyUrl(dependency),
+    dependencyUrl: dependency ? buildDependencyUrl(dependency) : "",
     conditions: parseConditions(row.conditions),
     reason: row.reason,
     status: parseDependencyWaitStatus(row.status) ?? "WAITING",
@@ -245,30 +252,89 @@ type Deps = {
 };
 const defaultDeps: Deps = { observe: observeDependency, now: () => new Date(), observeOwn: observeOwnIssue };
 
-async function postIssueComment(repositoryFullName: string, issueNumber: number, text: string) {
+/** 投稿できたら`true` */
+async function postIssueComment(repositoryFullName: string, issueNumber: number, text: string): Promise<boolean> {
   const parsed = parseRepositoryFullName(repositoryFullName);
-  if (!parsed) return;
+  if (!parsed) return false;
   try {
     const token = await resolveInstallationToken(repositoryFullName);
-    if (!token) return;
+    if (!token) return false;
     await createComment(parsed.owner, parsed.repo, issueNumber, token, {
       body: `${text}\n\n${AGENT_MARKER}`,
     });
+    return true;
   } catch (error) {
     console.error("[dependency-wait] Issueコメントを投稿できませんでした", error);
+    return false;
   }
 }
 
-async function raiseCheckUser(repositoryFullName: string, issueNumber: number, reason: "input" | "blocked") {
+/** 付けられたら`true`。`false`のときは呼び出し側が後の巡回でやり直せる状態を残す */
+async function raiseCheckUser(
+  repositoryFullName: string,
+  issueNumber: number,
+  reason: "input" | "blocked",
+): Promise<boolean> {
   const parsed = parseRepositoryFullName(repositoryFullName);
-  if (!parsed) return;
+  if (!parsed) return false;
   try {
     const token = await resolveInstallationToken(repositoryFullName);
-    if (!token) return;
+    if (!token) return false;
     await addCheckUserWithReason(parsed.owner, parsed.repo, issueNumber, token, reason);
+    return true;
   } catch (error) {
     console.error("[dependency-wait] 確認待ちを記録できませんでした", error);
+    return false;
   }
+}
+
+/** コメントは出したが確認待ちをまだ付けられていない`notifiedKey`の接頭辞 */
+const LABEL_PENDING_PREFIX = "label:";
+/** コメントを投稿中（または投稿できていない）の`notifiedKey`。`c:<取った時刻の秒を36進>:<key>` */
+const COMMENT_PENDING_PATTERN = /^c:([0-9a-z]+):(.*)$/;
+/** 投稿中の席がこの時間を過ぎても進まなければ、途中で止まったとみなして投稿し直す */
+const COMMENT_CLAIM_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** 通知が途中の`notifiedKey`から元のkeyを取り出す。途中でなければ`null` */
+function pendingNotificationKey(notifiedKey: string | null): string | null {
+  if (!notifiedKey) return null;
+  if (notifiedKey.startsWith(LABEL_PENDING_PREFIX)) return notifiedKey.slice(LABEL_PENDING_PREFIX.length);
+  return notifiedKey.match(COMMENT_PENDING_PATTERN)?.[2] ?? null;
+}
+
+/**
+ * 通知コメントと確認待ちを出す。**コメントを投稿できてから`label:`へ進める**ので、投稿の失敗や
+ * 途中の停止があれば次の呼び出しで投稿し直す（停止の位置によってはコメントが重なる。省くよりよい）。
+ * 確認待ちを付けられなかったときは`label:`を残し、次の呼び出しでラベルだけを付け直す。
+ * コメントを先に出すのは、後で外してよいかの判定がラベル直前のコメントを読むため。
+ */
+async function notifyWithCheckUser(
+  row: SessionDependencyWait,
+  key: string,
+  reason: "input" | "blocked",
+  comment: () => Promise<boolean>,
+  now: Date,
+): Promise<void> {
+  const pending = `${LABEL_PENDING_PREFIX}${key}`;
+  if (row.notifiedKey === key) return;
+  if (row.notifiedKey !== pending) {
+    const inFlight = row.notifiedKey?.match(COMMENT_PENDING_PATTERN);
+    if (inFlight?.[2] === key && now.getTime() - parseInt(inFlight[1], 36) * 1000 < COMMENT_CLAIM_TIMEOUT_MS) return;
+    const claim = `c:${Math.floor(now.getTime() / 1000).toString(36)}:${key}`;
+    const move = (from: string | null, to: string) =>
+      db.sessionDependencyWait.updateMany({ where: { id: row.id, notifiedKey: from }, data: { notifiedKey: to } });
+    if ((await move(row.notifiedKey, claim)).count !== 1) return;
+    if (!(await comment())) {
+      await move(claim, `c:0:${key}`); // 次の呼び出しがすぐ投稿し直せるようにする
+      return;
+    }
+    if ((await move(claim, pending)).count !== 1) return;
+  }
+  if (!(await raiseCheckUser(row.repositoryFullName, row.issueNumber, reason))) return;
+  await db.sessionDependencyWait.updateMany({
+    where: { id: row.id, notifiedKey: pending },
+    data: { notifiedKey: key },
+  });
 }
 
 /**
@@ -282,7 +348,8 @@ async function clearResumeFailureCheckUser(
   const result = { cleared: false, rerunPullRequest: null as number | null };
   // 確認待ちを付けた失敗の行だけを見る（通常の再開ではGitHubを読まない）
   const parsed = parseRepositoryFullName(row.repositoryFullName);
-  if (!parsed || !inProgress || !row.notifiedKey?.startsWith("failed:")) return result;
+  const notified = row.notifiedKey?.replace(LABEL_PENDING_PREFIX, "");
+  if (!parsed || !inProgress || !notified?.startsWith("failed:")) return result;
   const { owner, repo } = parsed;
   const issueNumber = row.issueNumber;
   try {
@@ -305,7 +372,7 @@ async function clearResumeFailureCheckUser(
 async function notifyOnce(
   row: SessionDependencyWait,
   key: string,
-  send: () => Promise<void>,
+  send: () => Promise<unknown>,
 ): Promise<void> {
   const claimed = await db.sessionDependencyWait.updateMany({
     where: { id: row.id, OR: [{ notifiedKey: null }, { notifiedKey: { not: key } }] },
@@ -333,6 +400,29 @@ async function reportWaitProgress(
 }
 
 /**
+ * そのIssueの待ちを登録する。待ちが続いていれば更新し、無ければ作る。**読んだ直後に巡回が
+ * その行を終えていたら、終了済みの行は書き換えずに作り直す**（`activeKey`の無い`WAITING`行は
+ * 巡回の対象から外れる。#6797）。
+ */
+async function saveActiveWait(
+  repositoryFullName: string,
+  issueNumber: number,
+  data: Omit<Prisma.SessionDependencyWaitUncheckedCreateInput, "repositoryFullName" | "issueNumber" | "activeKey">,
+): Promise<{ existing: SessionDependencyWait | null; row: SessionDependencyWait }> {
+  const activeKey = activeKeyFor(repositoryFullName, issueNumber);
+  const existing = await db.sessionDependencyWait.findUnique({ where: { activeKey } });
+  if (existing) {
+    const updated = await db.sessionDependencyWait.updateMany({ where: { id: existing.id, activeKey }, data });
+    const row = updated.count === 1 && (await db.sessionDependencyWait.findUnique({ where: { id: existing.id } }));
+    if (row) return { existing, row };
+  }
+  const row = await db.sessionDependencyWait.create({
+    data: { ...data, repositoryFullName, issueNumber, activeKey },
+  });
+  return { existing, row };
+}
+
+/**
  * セッション自身（または画面）からの待機登録。**登録時にも現在の依存状態を確認し**、成立済みの
  * 条件を古い情報で待ち続けない。同じIssueで待ちが続いているなら内容を更新する（二重登録しない）。
  */
@@ -349,7 +439,6 @@ export async function registerDependencyWait(
   },
   deps: Deps = defaultDeps,
 ): Promise<DependencyWaitView> {
-  const activeKey = activeKeyFor(params.repositoryFullName, params.issueNumber);
   const data = {
     depRepository: params.dependency.repository,
     depNumber: params.dependency.number,
@@ -376,25 +465,141 @@ export async function registerDependencyWait(
     scheduledAt: params.schedule?.scheduledAt ?? null,
     scheduledAction: params.schedule?.scheduledAction ?? null,
   };
-  const existing = await db.sessionDependencyWait.findUnique({ where: { activeKey } });
-  const row = existing
-    ? await db.sessionDependencyWait.update({ where: { id: existing.id }, data })
-    : await db.sessionDependencyWait.create({
-        data: {
-          ...data,
-          repositoryFullName: params.repositoryFullName,
-          issueNumber: params.issueNumber,
-          activeKey,
-        },
-      });
+  const { existing, row } = await saveActiveWait(params.repositoryFullName, params.issueNumber, data);
   await reportWaitProgress(params.repositoryFullName, params.issueNumber, "ready", [
     "planning",
     "implementation",
   ]);
   // 前の登録が要確認にしていた場合は、日時を決めたので確認待ちから外す
-  if (params.schedule && existing?.notifiedKey === "needs_confirm") await clearConfirmCheckUser(row);
+  if (params.schedule && existing?.notifiedKey?.endsWith("needs_confirm")) await clearConfirmCheckUser(row);
   const advanced = await advanceDependencyWait(row.id, { manual: false }, deps);
   return advanced ?? toDependencyWaitView(row);
+}
+
+/**
+ * 依存先を持たない日付待ち（#6742）の登録。画面から、確認待ちのIssueに日時を決めて待たせる。
+ * 登録時に`00.check-user`を外して確認待ちの一覧と件数から除き、日時が来たら巡回が
+ * `scheduledAction`（confirm＝確認待ちへ戻す／ready＝未着手へ戻す）に従って待ちを終える。
+ */
+export async function registerDateWait(
+  params: {
+    repositoryFullName: string;
+    issueNumber: number;
+    reason: string;
+    schedule: DependencyWaitSchedule;
+  },
+  deps: Deps = defaultDeps,
+): Promise<DependencyWaitView> {
+  const data = {
+    depRepository: null,
+    depNumber: null,
+    depKind: null,
+    conditions: [] as DependencyWaitCondition[],
+    reason: params.reason,
+    source: "manual" as const,
+    status: "WAITING" as DependencyWaitStatus,
+    lastObservation: undefined,
+    lastError: null,
+    failureReason: null,
+    resumeFailedAt: null,
+    autoRetryCount: 0,
+    // 確認待ちを外せるまで残す。外す前に処理が止まっても、日時の前の巡回がやり直す
+    notifiedKey: UNLABEL_PENDING_KEY,
+    resumeJobId: null,
+    resumeRequestedAt: null,
+    resumeSentAt: null,
+    satisfiedAt: null,
+    registeredAt: deps.now(),
+    suspendedAt: null,
+    suspendedHost: null,
+    suspendedClaudeModel: null,
+    scheduledAt: params.schedule.scheduledAt,
+    scheduledAction: params.schedule.scheduledAction,
+  };
+  const { row } = await saveActiveWait(params.repositoryFullName, params.issueNumber, data);
+  await reportWaitProgress(params.repositoryFullName, params.issueNumber, "ready", [
+    "planning",
+    "implementation",
+  ]);
+  // 人の操作を根拠に、確認待ちの札を外す（#6742）。質問・停止の理由だけを外し、マージ待ちは残す
+  const outcome = await clearCheckUserForDateWait(row);
+  let saved = row;
+  if (outcome === "failed") {
+    saved = (await updateObservedWait(row, { lastError: UNLABEL_FAILED_MESSAGE })).row;
+  } else {
+    await forgetUnlabelPending(row.id);
+  }
+  const view = toDependencyWaitView(saved);
+  const lead = {
+    cleared: "確認待ちを外して日付待ちにしました。",
+    none: "日付待ちにしました。",
+    kept: "日付待ちにしました。確認待ちは残しています。",
+    failed: "日付待ちにしました。確認待ちは外せなかったため、日時の前の巡回でやり直します。",
+  }[outcome];
+  await postIssueComment(
+    params.repositoryFullName,
+    params.issueNumber,
+    `${lead}${describeDependencySchedule(view)?.sentence ?? ""}。`,
+  );
+  return view;
+}
+
+/** 日付待ちの登録で確認待ちをまだ外せていない`notifiedKey`（#6797） */
+const UNLABEL_PENDING_KEY = "date_unlabel";
+const UNLABEL_FAILED_MESSAGE = "確認待ちを外せませんでした。再試行します";
+
+async function forgetUnlabelPending(id: string): Promise<void> {
+  await db.sessionDependencyWait.updateMany({
+    where: { id, notifiedKey: UNLABEL_PENDING_KEY },
+    data: { notifiedKey: null },
+  });
+}
+
+/**
+ * 日付待ちの登録で、人の操作を根拠に確認待ちを外す（#6742）。理由が`input`/`blocked`のときだけ。
+ * `kept`は意図して残した、`failed`は外せたか分からない（やり直す）。
+ * やり直しでは`since`に登録時刻を渡し、登録より後に付いた確認待ちは別の用件として残す。
+ */
+async function clearCheckUserForDateWait(
+  row: SessionDependencyWait,
+  options: { since?: Date } = {},
+): Promise<"cleared" | "none" | "kept" | "failed"> {
+  const parsed = parseRepositoryFullName(row.repositoryFullName);
+  if (!parsed) return "none";
+  const { owner, repo } = parsed;
+  const issueNumber = row.issueNumber;
+  try {
+    if (await isSessionAwaitingInput(row)) return "kept";
+    const token = await resolveInstallationToken(row.repositoryFullName);
+    if (!token) return "failed";
+    const names = await fetchIssueLabelNames(owner, repo, issueNumber, token);
+    if (!names.includes(CHECK_USER_LABEL)) return "none";
+    const reason = checkUserReason(names.map((name) => ({ name })));
+    if (reason !== "input" && reason !== "blocked") return "kept";
+    const since = options.since?.getTime();
+    if (since !== undefined) {
+      const timeline = await fetchIssueTimeline<ConflictCheckUserTimelineEvent>(owner, repo, issueNumber, token);
+      const addedLater = timeline.some(
+        (event) =>
+          event.event === "labeled" &&
+          !!event.label &&
+          (event.label.name === CHECK_USER_LABEL || isCheckUserReasonLabel(event.label.name)) &&
+          Date.parse(event.created_at ?? "") > since,
+      );
+      if (addedLater) return "kept";
+    }
+    const removed = await removeCheckUserWithReason(owner, repo, issueNumber, token, {
+      onlyReasons: ["input", "blocked"],
+    });
+    if (!removed) return "failed";
+    await rerunAutoMergeForIssue({ owner, repo, issueNumber, token }).catch((error) =>
+      console.error(`[dependency-wait] 自動マージの判定をやり直せませんでした（${row.repositoryFullName}#${issueNumber}）`, error),
+    );
+    return "cleared";
+  } catch (error) {
+    console.error(`[dependency-wait] 確認待ちを外せませんでした（${row.repositoryFullName}#${issueNumber}）`, error);
+    return "failed";
+  }
 }
 
 /** セッションが入力待ち（質問・許可待ち）の間は、確認待ちを外さない */
@@ -433,7 +638,12 @@ export async function scheduleDependencyWait(
 ): Promise<DependencyWaitView | null | "not_schedulable"> {
   const row = await db.sessionDependencyWait.findUnique({ where: { id } });
   if (!row) return null;
-  if (!row.activeKey || !["WAITING", "NEEDS_CONFIRM", "RESUME_FAILED"].includes(row.status)) {
+  // 日付待ち（依存先なし）は`registerDateWait`で日時を置き換える。ここでは扱わない
+  if (
+    row.depRepository === null ||
+    !row.activeKey ||
+    !["WAITING", "NEEDS_CONFIRM", "RESUME_FAILED"].includes(row.status)
+  ) {
     return "not_schedulable";
   }
   const { applied, row: updated } = await updateObservedWait(row, {
@@ -532,6 +742,9 @@ async function updateObservedWait(
       activeKey: row.activeKey,
       resumeJobId: row.resumeJobId,
       resumeRequestedAt: row.resumeRequestedAt,
+      // 観測中に日時や動作を変えられた待ちを、古い予定で終わらせない
+      scheduledAt: row.scheduledAt,
+      scheduledAction: row.scheduledAction,
     },
     data,
   });
@@ -554,27 +767,36 @@ async function failResume(row: SessionDependencyWait, reason: string, now: Date)
   const updated = result.row;
   const dep = `${row.depRepository}#${row.depNumber}`;
   if (nextDependencyResumeRetryAt(updated)) {
-    await notifyOnce(updated, `retry:${reason.slice(0, 40)}`, () =>
-      postIssueComment(
+    await notifyOnce(updated, `retry:${reason.slice(0, 40)}`, async () => {
+      await postIssueComment(
         row.repositoryFullName,
         row.issueNumber,
         `依存先 ${dep} の再開条件は成立しましたが、再開の指示を見送りました。\n\n- 理由: ${reason}\n\n一時的な理由のため、間隔を空けて最大${DEPENDENCY_RESUME_AUTO_RETRY_DELAYS_MS.length}回まで自動で再試行します。入力欄に下書きが残っている場合は、送信するか消してください。`,
-      ),
-    );
+      );
+    });
     return updated;
   }
-  const exhausted = isTransientResumeFailure(failureReason) && updated.autoRetryCount > 0;
-  await notifyOnce(updated, `failed:${reason.slice(0, 40)}`, async () => {
-    await postIssueComment(
-      row.repositoryFullName,
-      row.issueNumber,
-      `依存先 ${dep} の再開条件は成立しましたが、${
-        exhausted ? `自動の再試行（${updated.autoRetryCount}回）でも` : ""
-      }実装を再開できませんでした。\n\n- 理由: ${reason}\n\nIssueDeckのIssue詳細から「作業を再開」で再試行できます。\n\n${DEPENDENCY_RESUME_FAILED_MARKER}`,
-    );
-    await raiseCheckUser(row.repositoryFullName, row.issueNumber, "blocked");
-  });
+  await notifyWithCheckUser(
+    updated,
+    `failed:${reason.slice(0, 40)}`,
+    "blocked",
+    () => postResumeFailedComment(updated),
+    now,
+  );
   return updated;
+}
+
+/** 再試行が残っていない再開失敗の報告。巡回の投稿し直しでも使うので、行だけから組み立てる */
+function postResumeFailedComment(row: SessionDependencyWait): Promise<boolean> {
+  const reason = row.failureReason ?? "不明";
+  const exhausted = isTransientResumeFailure(reason) && row.autoRetryCount > 0;
+  return postIssueComment(
+    row.repositoryFullName,
+    row.issueNumber,
+    `依存先 ${row.depRepository}#${row.depNumber} の再開条件は成立しましたが、${
+      exhausted ? `自動の再試行（${row.autoRetryCount}回）でも` : ""
+    }実装を再開できませんでした。\n\n- 理由: ${reason}\n\nIssueDeckのIssue詳細から「作業を再開」で再試行できます。\n\n${DEPENDENCY_RESUME_FAILED_MARKER}`,
+  );
 }
 
 /** 仕組みが閉じたセッションが終了する前（報告待ち）か。指示も起動もできないので1巡待つ */
@@ -677,6 +899,8 @@ async function requestResume(
   options: { manual: boolean; stashInput: boolean },
 ): Promise<SessionDependencyWait> {
   if (!row.activeKey || !["WAITING", "NEEDS_CONFIRM", "RESUME_FAILED"].includes(row.status)) return row;
+  const ref = dependencyRefFromRow(row);
+  if (!ref) return row; // 日付待ち（依存先なし）は`advanceDependencyWait`が先に分岐する
   const session = await findDispatchSessionForIssue({
     repositoryFullName: row.repositoryFullName,
     issueNumber: row.issueNumber,
@@ -710,14 +934,9 @@ async function requestResume(
     issueNumber: row.issueNumber,
     hostName: session.host,
     kind: "INSTRUCTION",
-    instruction: buildDependencyResumeInstruction(
-      {
-        repository: row.depRepository,
-        number: row.depNumber,
-        kind: row.depKind === "pr" ? "pr" : "issue",
-      },
-      { selfCheck: isScheduledSelfCheckResume(current, now) },
-    ),
+    instruction: buildDependencyResumeInstruction(ref, {
+      selfCheck: isScheduledSelfCheckResume(current, now),
+    }),
     recovery: false,
     // 未送信入力の退避（#4383）。確認ダイアログを通した手動の再開だけが立てる
     stashInput: options.stashInput,
@@ -745,11 +964,11 @@ export async function advanceDependencyWait(
   if (status === "RESUME_SENT") return toDependencyWaitView(await trackSent(row, now));
   if (status === "RESUMED" || status === "CANCELLED") return toDependencyWaitView(row);
 
-  const ref: DependencyRef = {
-    repository: row.depRepository,
-    number: row.depNumber,
-    kind: row.depKind === "pr" ? "pr" : "issue",
-  };
+  // 依存先を持たない日付待ち（#6742）。依存先の観測は無く、日時だけで進める
+  const ref = dependencyRefFromRow(row);
+  if (!ref) {
+    return toDependencyWaitView(await advanceDateOnlyWait(row, now));
+  }
   const conditions = parseConditions(row.conditions);
 
   let results: ConditionResult[];
@@ -798,8 +1017,12 @@ export async function advanceDependencyWait(
   if (!observed.applied || row.status !== expectedStatus) return toDependencyWaitView(row);
 
   if (decision === "needs_confirm" && !manualOverride) {
-    await notifyOnce(row, "needs_confirm", async () => {
-      await postIssueComment(
+    await notifyWithCheckUser(
+      row,
+      "needs_confirm",
+      "input",
+      () =>
+        postIssueComment(
         row!.repositoryFullName,
         row!.issueNumber,
         `${
@@ -811,9 +1034,9 @@ export async function advanceDependencyWait(
         }${
           decided === "wait" ? "条件が成立して確認できたら" : "確認できたら"
         }IssueDeckのIssue詳細から「作業を再開」を押してください。様子を見る期間があるなら「日時を決めて待つ」で後に回せます。\n\n${DEPENDENCY_CONFIRM_MARKER}`,
-      );
-      await raiseCheckUser(row!.repositoryFullName, row!.issueNumber, "input");
-    });
+        ),
+      now,
+    );
     return toDependencyWaitView(row);
   }
   if (decision === "wait") {
@@ -833,6 +1056,99 @@ export async function advanceDependencyWait(
     return toDependencyWaitView(requested);
   }
   return toDependencyWaitView(row);
+}
+
+/**
+ * 依存先を持たない日付待ち（#6742）を前へ進める。日時の前は待ちのままで、日時が来たら
+ * `scheduledAction`に従って待ちを終える（confirm＝確認待ちへ戻す／ready＝未着手へ戻す）。
+ * 依存先の観測も再開も無いので、`CANCELLED`で終わって「依存待ち」ビューから外れる。
+ */
+async function advanceDateOnlyWait(row: SessionDependencyWait, now: Date): Promise<SessionDependencyWait> {
+  const scheduledAction = parseDependencyScheduleAction(row.scheduledAction);
+  const due = !!row.scheduledAt && row.scheduledAt.getTime() <= now.getTime();
+  if (!due) {
+    let lastError: string | null = null;
+    if (row.notifiedKey === UNLABEL_PENDING_KEY) {
+      const outcome = await clearCheckUserForDateWait(row, { since: row.registeredAt });
+      if (outcome === "failed") lastError = UNLABEL_FAILED_MESSAGE;
+      else await forgetUnlabelPending(row.id);
+    }
+    return (await updateObservedWait(row, { lastCheckedAt: now, lastError })).row;
+  }
+  if (scheduledAction === "confirm") {
+    return (
+      await endDateWaitWithCheckUser(row, now, "指定した日時になったため、確認待ちに戻しました。続け方を指示してください。")
+    ).row;
+  }
+  const cancelled = await updateObservedWait(row, {
+    status: "CANCELLED",
+    activeKey: null,
+    lastCheckedAt: now,
+    lastError: null,
+  });
+  if (!cancelled.applied || cancelled.row.status !== "CANCELLED") return cancelled.row;
+  await notifyOnce(cancelled.row, "date_ready", () =>
+    postIssueComment(
+      row.repositoryFullName,
+      row.issueNumber,
+      "指定した日時になったため、日付待ちを解除して未着手へ戻しました。",
+    ),
+  );
+  return cancelled.row;
+}
+
+/**
+ * 日付待ちを確認待ちへ戻して終える。**確認待ちを付けられてから待ちを終える**ので、付与に失敗したり
+ * 途中で止まったりしても待ちが残り、次の巡回・操作でやり直せる。
+ */
+async function endDateWaitWithCheckUser(
+  row: SessionDependencyWait,
+  now: Date,
+  comment: string,
+): Promise<{ restored: boolean; row: SessionDependencyWait }> {
+  if (!(await raiseCheckUser(row.repositoryFullName, row.issueNumber, "blocked"))) {
+    const failed = await updateObservedWait(row, {
+      lastCheckedAt: now,
+      lastError: "確認待ちに戻せませんでした。再試行します",
+    });
+    return { restored: false, row: failed.row };
+  }
+  const cancelled = await updateObservedWait(row, {
+    status: "CANCELLED",
+    activeKey: null,
+    lastCheckedAt: now,
+    lastError: null,
+  });
+  if (!cancelled.applied || cancelled.row.status !== "CANCELLED") {
+    // 付けている間に日時が先へ変えられていたら、付けた確認待ちを外し直す
+    const latest = cancelled.row;
+    if (latest.activeKey && latest.scheduledAt && latest.scheduledAt.getTime() > now.getTime()) {
+      await clearCheckUserForDateWait(latest);
+    }
+    return { restored: true, row: latest };
+  }
+  await notifyOnce(cancelled.row, "date_confirm", () =>
+    postIssueComment(row.repositoryFullName, row.issueNumber, comment),
+  );
+  return { restored: true, row: cancelled.row };
+}
+
+/**
+ * 日付待ち（#6742）を、日時を待たずに今すぐ確認待ちへ戻す（画面の「今すぐ確認待ちに戻す」）。
+ * `00.check-user`を付け直して待ちを終えるだけで、依存先の観測・再開は無い。
+ */
+export async function resolveDateWaitNow(
+  id: string,
+): Promise<DependencyWaitView | null | "not_date_wait" | "restore_failed"> {
+  const row = await db.sessionDependencyWait.findUnique({ where: { id } });
+  if (!row) return null;
+  if (row.depRepository !== null || !row.activeKey || row.status !== "WAITING") return "not_date_wait";
+  const ended = await endDateWaitWithCheckUser(
+    row,
+    new Date(),
+    "日付待ちを解除して、確認待ちに戻しました。続け方を指示してください。",
+  );
+  return ended.restored ? toDependencyWaitView(ended.row) : "restore_failed";
 }
 
 async function releaseScheduledWait(
@@ -1080,6 +1396,11 @@ export async function runDependencyWaitSweep(
       // 見送られたものだけで、間隔を空けて上限回数まで自動で再試行する（#5005）
       let autoRetry = false;
       if (stored.status === "RESUME_FAILED") {
+        // 再開失敗の通知が途中の行は、残り（未投稿ならコメント、それと確認待ち）をやり直す
+        const key = pendingNotificationKey(stored.notifiedKey);
+        if (key?.startsWith("failed:")) {
+          await notifyWithCheckUser(stored, key, "blocked", () => postResumeFailedComment(stored), now);
+        }
         const retryAt = nextDependencyResumeRetryAt(stored);
         if (!retryAt || now < retryAt) {
           // 再試行の時刻でなくても、人が進めた作業で待ちを終えられないかを間引いて見直す（#5758）

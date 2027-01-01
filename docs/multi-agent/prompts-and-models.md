@@ -448,7 +448,7 @@ Haiku・`auto`のままでも既定（Sonnet）へフォールバックする。
 
 「実装を開始」とその予約のモデル欄には、**公開リポジトリのIssueのときだけ**「DeepSeek V4 Pro」
 「DeepSeek Flash」も出る。選ぶと、Claude Codeの接続先を`https://api.deepseek.com/anthropic`へ
-切り替えて起動する。リポジトリの外の非公開の情報をどう遮っているか、残る抜け道、検証の仕方は
+切り替えて起動する。`bwrap`の隔離内で動かすこと（#6783）、残る抜け道、検証の仕方は
 [docs/deepseek.md](../deepseek.md)「ローカルの実装セッション」を参照。
 
 **共用の許可リスト（`CLAUDE_LOCAL_MODEL_VALUES`）には入れていない。** 既定モデル・計画レビュー・全体レビュー・
