@@ -529,7 +529,7 @@ describe("対応Issueを持たないPRのCodex LGTM（#4969）", () => {
 });
 
 describe("追加確認が必要なモデルのPRの自動マージ（#6782）", () => {
-  function hold(verdict, extra = {}) {
+  function hold(verdict, extra = {}, runId = "123456") {
     const { env, outputPath } = baseEnv({
       ISSUE_NUMBER: "3990",
       RISKY: "false",
@@ -543,7 +543,7 @@ describe("追加確認が必要なモデルのPRの自動マージ（#6782）", 
       ...(verdict
         ? prComments({
             user: { type: "Bot", login: "github-actions[bot]" },
-            body: `<!-- issue-deck-review-verdict:${verdict} sha=${HEAD} -->`,
+            body: `<!-- issue-deck-review-verdict:${verdict} sha=${HEAD} -->\n<!-- issue-deck-review-run id=${runId} -->`,
           })
         : {}),
       ...extra,
@@ -558,6 +558,11 @@ describe("追加確認が必要なモデルのPRの自動マージ（#6782）", 
 
   it("今回の実行より前に投稿されたBotの「問題なし」は数えない", () => {
     const out = hold("lgtm", { STUB_RUN_STARTED_AT: "2026-07-01T00:00:00Z" });
+    expect(out.blocked).toBe("true");
+  });
+
+  it("同じHEADで重なった別の実行が投稿した「問題なし」は数えない", () => {
+    const out = hold("lgtm", {}, "999999");
     expect(out.blocked).toBe("true");
   });
 
