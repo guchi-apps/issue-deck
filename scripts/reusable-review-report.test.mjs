@@ -135,7 +135,7 @@ function executionFile(texts) {
  * @param comments 既にPRに付いているコメントの本文（改行区切り）
  * @param execution 実行ログのJSON。nullならファイルごと無い状態にする
  */
-function runTranscribe({ comments = "", execution = null, headSha = "abc123", codexReviewResult = "skipped", commentCreatedAt } = {}) {
+function runTranscribe({ comments = "", execution = null, headSha = "abc123", codexReviewResult = "skipped", commentCreatedAt, extraEnv = {} } = {}) {
   const postedPath = path.join(workDir, "posted.md");
   const executionPath = path.join(workDir, "claude-execution-output.json");
   if (execution) writeFileSync(executionPath, JSON.stringify(execution));
@@ -156,6 +156,7 @@ function runTranscribe({ comments = "", execution = null, headSha = "abc123", co
       EXECUTION_FILE: executionPath,
       STUB_COMMENTS: comments,
       STUB_POSTED: postedPath,
+      ...extraEnv,
     },
     encoding: "utf8",
   });
@@ -225,6 +226,19 @@ describe("レビュー結果がPRに無ければ転記する", () => {
     });
 
     expect(posted).toContain("LGTM。");
+  });
+
+  it.each([
+    ["owner", true],
+    ["github-actions[bot]", false],
+  ])("追加確認が必要なPRは、%sの投稿した印をどう扱うかを判定の読み取りと揃える（#6782）", (login, transcribes) => {
+    const posted = runTranscribe({
+      comments: "<!-- issue-deck-review-verdict:lgtm sha=abc123 --> <!-- issue-deck-review-run id=1 -->",
+      execution: executionFile(["## 総評\n\nLGTM。"]),
+      extraEnv: { AUTHOR_TRUST: "untrusted", STUB_COMMENT_LOGIN: login },
+    });
+
+    expect(posted !== null).toBe(transcribes);
   });
 
   it("前のpushで投稿された判定は、投稿済みとみなさない", () => {

@@ -1229,11 +1229,14 @@ jobs:
           # 追加確認が必要なPRでは、後段が今回の実行の識別子を持つコメントだけを採用するため、
           # 転記の要否も同じ識別子を持つコメントで判定する(別の実行の投稿で転記が抑止されない)
           RUN_MARKER=""
+          AUTHOR_FILTER="true"
           if [ "${AUTHOR_TRUST:-}" = "untrusted" ]; then
             RUN_MARKER="<!-- issue-deck-review-run id=${RUN_ID} -->"
+            # 投稿者の条件も後段の判定の読み取りと揃える(利用者が先に同じ印を書いても転記を止めない)
+            AUTHOR_FILTER='.user.login == "github-actions[bot]"'
           fi
           POSTED="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
-            --jq ".[] | select(.created_at >= \"${RUN_STARTED_AT:-1970-01-01T00:00:00Z}\" and (.body | contains(\"${RUN_MARKER}\"))) | .body" \
+            --jq ".[] | select((${AUTHOR_FILTER}) and .created_at >= \"${RUN_STARTED_AT:-1970-01-01T00:00:00Z}\" and (.body | contains(\"${RUN_MARKER}\"))) | .body" \
             | grep -cE "issue-deck-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}|issue-deck-review-report sha=${HEAD_SHA}" || true)"
           if [ "${POSTED:-0}" -gt 0 ]; then
             echo "レビュー結果は既にPRへ投稿されています"
