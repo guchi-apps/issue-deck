@@ -5,11 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { ApiCreditPolicy } from "@/lib/claude/credit";
 import {
-  API_CREDIT_LOW_REMAINING_PERCENT,
+  API_CREDIT_MIN_AHEAD_POINTS,
+  API_CREDIT_MIN_USED_PERCENT,
   API_CREDIT_MODES,
   type ApiCreditMode,
   type ApiCreditWindowPace,
   describeApiCreditMode,
+  meetsApiCreditThreshold,
 } from "@/lib/claude/credit-policy";
 import { cn } from "@/lib/utils";
 
@@ -132,6 +134,10 @@ export function ApiCreditPolicySection({ nowMs }: { nowMs?: number } = {}) {
                 時間の経過
               </span>
               <span className="inline-flex items-center gap-1">
+                <span aria-hidden className="h-2.5 w-0.5 bg-[repeating-linear-gradient(to_bottom,var(--color-amber-500)_0_2px,transparent_2px_4px)]" />
+                50%（切り替えの下限）
+              </span>
+              <span className="inline-flex items-center gap-1">
                 <span aria-hidden className="h-1.5 w-2.5 rounded-full bg-violet-500" />
                 先行している枠
               </span>
@@ -140,9 +146,9 @@ export function ApiCreditPolicySection({ nowMs }: { nowMs?: number } = {}) {
           <div className="flex items-center gap-1 text-[11px] text-muted-foreground mt-2">
             「枠の進みで判断」の条件
             <InfoHint label="「枠の進みで判断」の条件">
-            「枠の進みで判断」は、使用率が時間の経過を超えた枠があるか、残りが5時間枠で
-            {API_CREDIT_LOW_REMAINING_PERCENT["5h"]}%以下・週間枠で{API_CREDIT_LOW_REMAINING_PERCENT["7d"]}
-            %以下になるとクレジットへ切り替えます。対話型の実装セッションは対象外です。
+            「枠の進みで判断」は、使用率が{API_CREDIT_MIN_USED_PERCENT}%を超え、かつ時間の経過を
+            {API_CREDIT_MIN_AHEAD_POINTS}%以上先行した枠があるとクレジットへ切り替えます。
+            対話型の実装セッションは対象外です。
             </InfoHint>
           </div>
         </>
@@ -162,7 +168,7 @@ function formatRemaining(ms: number): string {
 }
 
 function WindowPaceMeter({ pace, nowMs }: { pace: ApiCreditWindowPace; nowMs: number }) {
-  const ahead = pace.aheadPoints > 0;
+  const ahead = meetsApiCreditThreshold(pace);
   return (
     <div className="mt-2.5 text-xs">
       <div className="flex flex-wrap justify-between gap-x-2 text-muted-foreground">
@@ -190,6 +196,13 @@ function WindowPaceMeter({ pace, nowMs }: { pace: ApiCreditWindowPace; nowMs: nu
             aria-hidden
             className="absolute -top-[3px] h-3.5 w-0.5 bg-foreground"
             style={{ left: `${pace.elapsedPercent}%` }}
+          />
+        )}
+        {!pace.reset && (
+          <span
+            aria-hidden
+            className="absolute top-0 h-2 w-0.5 bg-[repeating-linear-gradient(to_bottom,var(--color-amber-500)_0_2px,transparent_2px_4px)]"
+            style={{ left: `${API_CREDIT_MIN_USED_PERCENT}%` }}
           />
         )}
       </div>

@@ -15,7 +15,7 @@ function policy(overrides: Partial<ApiCreditPolicy> = {}): ApiCreditPolicy {
     usageFetchedAt: NOW,
     decision: {
       use: false,
-      reason: "どの枠も時間に対して使い方に余裕があります",
+      reason: "どの枠も切り替えの条件に達していません",
       windows: [
         { key: "5h", label: "5時間", usedPercent: 32, elapsedPercent: 58, aheadPoints: -26, resetsAt: NOW + 2 * HOUR + 6 * 60_000, reset: false },
         { key: "7d", label: "週間", usedPercent: 78, elapsedPercent: 56, aheadPoints: 22, resetsAt: NOW + 74 * HOUR, reset: false },
@@ -45,7 +45,7 @@ describe("ApiCreditPolicySection", () => {
     render(<ApiCreditPolicySection nowMs={NOW} />);
 
     expect((await screen.findByRole("radio", { name: "枠の進みで判断" })).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText(/どの枠も時間に対して使い方に余裕があります/)).toBeTruthy();
+    expect(screen.getByText(/どの枠も切り替えの条件に達していません/)).toBeTruthy();
     expect(screen.getByText(/あと2時間6分/)).toBeTruthy();
     expect(screen.getByText(/あと3日2時間/)).toBeTruthy();
     expect(screen.getByRole("img", { name: "週間枠 使用78% 経過56%" })).toBeTruthy();
