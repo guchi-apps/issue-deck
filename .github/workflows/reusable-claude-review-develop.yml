@@ -472,6 +472,16 @@ jobs:
         run: |
           eval "${ISSUE_DECK_AUTH_SH:-}"
           set -uo pipefail
+          emit() {
+            echo "trust=$1" >> "$GITHUB_OUTPUT"
+            echo "実装モデルの確認: $1（${2}）"
+            exit 0
+          }
+          # 専用の経路がマージするブランチは対象外(一覧はauto-mergeのholdステップと同じ)
+          SYSTEM_BRANCH_PATTERN='^(release|release-sync|release-rc|release-main|release-candidate|release-bump|workflow-tag|deploy-recovery|dependabot)/'
+          if [ -z "$ISSUE_NUMBER" ] && [[ "$HEAD_REF" =~ $SYSTEM_BRANCH_PATTERN ]]; then
+            emit trusted "システムブランチ"
+          fi
           # 確認の待ち(最大3回の再試行)のあいだに、以前のHEADの予約で追いpush後のHEADが
           # マージされないよう、確認より先に予約を解除する。trustedなら後段のauto-mergeジョブが
           # 予約し直す(#6782)
@@ -482,16 +492,6 @@ jobs:
               echo "::error::自動マージの予約を解除できず、残存を否定できないため処理を止めます"
               exit 1
             fi
-          fi
-          emit() {
-            echo "trust=$1" >> "$GITHUB_OUTPUT"
-            echo "実装モデルの確認: $1（${2}）"
-            exit 0
-          }
-          # 専用の経路がマージするブランチは対象外(一覧はauto-mergeのholdステップと同じ)
-          SYSTEM_BRANCH_PATTERN='^(release|release-sync|release-rc|release-main|release-candidate|release-bump|workflow-tag|deploy-recovery|dependabot)/'
-          if [ -z "$ISSUE_NUMBER" ] && [[ "$HEAD_REF" =~ $SYSTEM_BRANCH_PATTERN ]]; then
-            emit trusted "システムブランチ"
           fi
           if [ -z "${APP_BASE_URL:-}" ] || [ -z "${PROGRESS_REPORT_SECRET:-}" ]; then
             emit unknown "APP_BASE_URL / PROGRESS_REPORT_SECRET が未設定"
