@@ -2557,13 +2557,16 @@ jobs:
                 exit 1
               fi
             fi
+            # 予約は追いpushしたHEADにも残るため、受け付けられた直後に間を置かず解除する。
+            # 予約中に追いpushが入っても、新しいHEADの必須チェックは数分かかるので、この数秒では
+            # マージされない(必須チェックの保護があることは、予約が受け付けられたことで確認済み)
+            gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
             if [ "$(gh pr view "$PR_NUMBER" --json state --jq .state)" != "OPEN" ]; then
               echo "PRは既にマージされています。"
               exit 0
             fi
-            # 予約は追いpushしたHEADにも残るため、解除できたことを確かめる。解除できなければ
-            # レビュー前のコミットがマージされうるので、失敗にして人へ回す
-            gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
+            # 解除できたことを確かめる。解除できなければレビュー前のコミットがマージされうるので、
+            # 失敗にして人へ回す
             if [ "$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
               echo "::error::auto-mergeの予約を解除できません"
               exit 1
