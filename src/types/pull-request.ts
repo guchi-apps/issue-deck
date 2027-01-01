@@ -43,6 +43,7 @@ export type PullRequestPublicationState = {
   status: "running" | "your_turn";
   reason: string | null;
   reasonKind: string | null;
+  beforeVersionBump?: boolean;
 };
 
 export type PullRequestSummary = {

@@ -57,7 +57,7 @@ export function PullRequestChecksStrip({
       ciDetail={
         // 内訳を作れないPR（未実行・取得不可・100件超）は、状態と理由の説明だけを出す
         showCiBreakdown && pullRequest.state === "open" && !pullRequest.draft && pullRequest.ciChecks.length > 0 ? (
-          <CiWorkflowProgress repositoryFullName={pullRequest.repositoryFullName} checks={pullRequest.ciChecks} />
+          <CiWorkflowProgress repositoryFullName={pullRequest.repositoryFullName} checks={pullRequest.ciChecks} beforeVersionBump={pullRequest.publication?.beforeVersionBump} />
         ) : null
       }
       onOpenPullRequest={onOpenPullRequest ?? null}
