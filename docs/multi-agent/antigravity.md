@@ -43,6 +43,8 @@
 - `;`・`$(…)`・リダイレクトを含むコマンドは、先頭が許可済みでも確認になる。
 - `--no-server` を付けないと、フックへ起動元の環境変数が届く保証がない（付けた状態で届くことを確認した）。
 - 非対話実行（`-p`）は、許可の無いコマンドが1つあるとそこで打ち切られるので使わない。
+- `hooks.json` で `hooks` に包むのは `PreToolUse`・`PostToolUse` だけ。`SessionStart`・`PreInvocation`・`Stop` は `{"type": "command", "command": …}` を直接並べる。形が違うとファイル全体が拒否され（ログに `Failed to parse hooks file`）、フックが1つも動かない（#6832）。
+- 読み込みと発火は、`--add-dir` で読ませた状態の `agy -p` を `--log-file` 付きで実行し、ログの `loaded 1 named hooks` で確かめられる。
 
 ## 画面との連携
 
@@ -80,7 +82,7 @@
   - コメント投稿（リダイレクトを避けるためファイルへ書いて `gh issue comment <番号> --body-file <path>` で実行）
   - テスト実行（`pnpm test scripts/agent-cli.test.mjs scripts/antigravity-hook.test.mjs scripts/session-notify-turn-end.test.mjs`: `eslint` 0 errors / `tsc --noEmit` 0 errors / `vitest` 3 files 45 tests passed）
 - **稼働中に観測した事象**
-  - 処理が進んでいる状態で「Claude Codeの起動確認で止まっている可能性があります（`SessionStart` フック未着）」の警告コメントと `00.check-user`・`01.check-blocked` が投稿された（原因調査・改修は別対応）。
+  - 処理が進んでいる状態で「Claude Codeの起動確認で止まっている可能性があります（`SessionStart` フック未着）」の警告コメントと `00.check-user`・`01.check-blocked` が投稿された（原因は `hooks.json` の形の誤り。#6832 で修正）。
 - **未確認・後から記録する工程**
   - 画面での作業中表示・入力待ち表示・CLI 終了後の表示、および端末の確認待ちが出たコマンドの有無（エージェント側からは観測できないため #6803 で利用者が確認する）。
   - push・develop 向け PR 作成・`11.local` 解除の結果（コミットより後の工程のため、#6817 の Issue コメントへ記録する）。

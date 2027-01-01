@@ -32,9 +32,15 @@ const SESSION_INTERRUPTED_MARKER = "<!-- supervisor:session-interrupted -->";
 /** 同じ本文の引き上げコメントを、やり直しとみなして重ねない期間 */
 const ESCALATION_RETRY_WINDOW_MS = 60 * 60 * 1000;
 
+/** サーバーとGitHubの時計のずれを見込む余裕 */
+const ESCALATION_CLOCK_SKEW_MS = 60 * 1000;
+
 /**
  * 引き上げのコメントを投稿する。コメントだけ成功してラベル付与に失敗した回をやり直しても
  * 重ねないよう、直近に同じ本文があれば投稿しない。読めないときは投稿を優先する。
+ *
+ * `retry`はやり直しの回（#6836）。本文は最初の回と変わりうるので`marker`と`since`で見分け、
+ * 読めないときは投稿せずに投げる（次の報告でまたやり直せるため、重複を避ける）。
  */
 async function postEscalationComment(
   owner: string,
@@ -42,15 +48,21 @@ async function postEscalationComment(
   issueNumber: number,
   token: string,
   body: string,
+  retry?: { marker: string; since: Date },
 ): Promise<void> {
   try {
-    const since = Date.now() - ESCALATION_RETRY_WINDOW_MS;
+    const since = retry
+      ? retry.since.getTime() - ESCALATION_CLOCK_SKEW_MS
+      : Date.now() - ESCALATION_RETRY_WINDOW_MS;
     const posted = (await fetchCommentsForIssue(owner, repo, issueNumber, token)).some(
       (comment) =>
-        comment.user?.type === "Bot" && comment.body === body && Date.parse(comment.created_at) >= since,
+        comment.user?.type === "Bot" &&
+        (retry ? (comment.body ?? "").includes(retry.marker) : comment.body === body) &&
+        Date.parse(comment.created_at) >= since,
     );
     if (posted) return;
   } catch (error) {
+    if (retry) throw error;
     console.error(`[dispatch] 引き上げ済みかを確かめられませんでした（${owner}/${repo}#${issueNumber}）`, error);
   }
   await createComment(owner, repo, issueNumber, token, { body });
@@ -164,12 +176,15 @@ export function buildSessionNotStartedCommentBody(params: {
  *
  * **`escalateFailedSession`と同じく、失敗しても例外を投げない。** 呼び出し元
  * （`reportDispatchSessions`）は状態を保存し終えており、ここで落としてもpollerにできることは無い。
+ * 失敗（`false`）は呼び出し元が覚えておき、`retrySince`（起動確認で止まった時刻）を付けて
+ * 次の報告でやり直す（#6836）。
  */
 export async function escalateNotStartedSession(params: {
   repositoryFullName: string;
   issueNumber: number;
   hostName: string;
   tmuxSessionName: string;
+  retrySince?: Date;
 }): Promise<boolean> {
   const parsed = parseRepositoryFullName(params.repositoryFullName);
   if (!parsed) return false;
@@ -178,12 +193,17 @@ export async function escalateNotStartedSession(params: {
     const token = await resolveInstallationToken(params.repositoryFullName);
     if (!token) return false;
 
-    await createComment(parsed.owner, parsed.repo, params.issueNumber, token, {
-      body: buildSessionNotStartedCommentBody({
+    await postEscalationComment(
+      parsed.owner,
+      parsed.repo,
+      params.issueNumber,
+      token,
+      buildSessionNotStartedCommentBody({
         hostName: params.hostName,
         tmuxSessionName: params.tmuxSessionName,
       }),
-    });
+      params.retrySince && { marker: SESSION_NOT_STARTED_MARKER, since: params.retrySince },
+    );
 
     await addCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token, "blocked");
     return true;
@@ -570,7 +590,8 @@ export async function resolveFixedInstructionCheckUser(params: {
  * `reason`は引き上げの原因（省略時`"api_error"`。#2655で`"tool_call_stall"`、#2844で
  * `"classifier_blocked"`を追加）。
  *
- * **失敗しても例外を投げない**（`escalateFailedSession`と同じ）。
+ * **失敗しても例外を投げない**（`escalateFailedSession`と同じ）。失敗（`false`）は呼び出し元が
+ * 覚えておき、`retrySince`（中断を記録した時刻）を付けて次の報告でやり直す（#6836）。
  */
 export async function escalateInterruptedSession(params: {
   repositoryFullName: string;
@@ -581,6 +602,7 @@ export async function escalateInterruptedSession(params: {
   excerpt?: string | null;
   remoteControlUrl: string | null;
   reason?: SessionInterruptedReason;
+  retrySince?: Date;
 }): Promise<boolean> {
   const parsed = parseRepositoryFullName(params.repositoryFullName);
   if (!parsed) return false;
@@ -602,6 +624,10 @@ export async function escalateInterruptedSession(params: {
         remoteControlUrl: params.remoteControlUrl,
         reason: params.reason,
       }),
+      params.retrySince && {
+        marker: sessionStallReasonMarker(params.reason ?? "api_error"),
+        since: params.retrySince,
+      },
     );
 
     await addCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token, "blocked");

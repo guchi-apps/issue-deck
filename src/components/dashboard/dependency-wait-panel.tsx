@@ -459,6 +459,8 @@ export function LegacyHoldNotice({
   } | null>(null);
   const [kind, setKind] = useState<"closed" | "released">("closed");
   const [message, setMessage] = useState<string | null>(null);
+  // 「待っていない」と答えた依存先は、この端末では同じIssueに出し直さない
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -475,6 +477,13 @@ export function LegacyHoldNotice({
   }, [repositoryFullName, issueNumber]);
 
   if (!candidate) return null;
+  const dismissKey = `legacy-hold-dismissed:${repositoryFullName}#${issueNumber}:${formatDependencyRef(candidate.dependency)}`;
+  if (dismissed || window.localStorage.getItem(dismissKey)) return null;
+
+  function dismiss() {
+    window.localStorage.setItem(dismissKey, "1");
+    setDismissed(true);
+  }
 
   async function register() {
     if (!candidate) return;
@@ -501,31 +510,38 @@ export function LegacyHoldNotice({
   }
 
   return (
-    <div
-      data-testid="legacy-hold-notice"
-      className="flex flex-col gap-2 rounded-md border border-amber-500/60 bg-amber-500/10 p-3 text-sm"
-    >
-      <p className="font-medium">保留中の可能性があります（要確認）</p>
+    <div data-testid="legacy-hold-notice" className="flex flex-col gap-2 rounded-md border bg-card p-3 text-sm">
+      <p className="font-medium">{formatDependencyRef(candidate.dependency)} の完了を待っていますか？</p>
       <p className="text-xs text-muted-foreground">
-        コメントから依存先の候補を見つけました: {formatDependencyRef(candidate.dependency)}「{candidate.excerpt}」。
-        自動では待機を登録していません。待つ条件を選んで登録すると、成立後に自動で再開します。
+        コメントにこの番号が出てきたので確認しています。待っていなければ、何もしなくて大丈夫です。
       </p>
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <label className="flex items-center gap-1">
-          条件
-          <select
-            className="rounded border bg-background px-1 py-0.5"
-            value={kind}
-            onChange={(e) => setKind(e.target.value === "released" ? "released" : "closed")}
-          >
-            <option value="closed">依存先のクローズ</option>
-            <option value="released">本番（main）への反映</option>
-          </select>
-        </label>
-        <Button type="button" size="sm" disabled={dispatch.isSubmitting} onClick={() => void register()}>
-          この依存で待機を登録
+      <div>
+        <Button type="button" size="sm" variant="outline" onClick={dismiss}>
+          待っていない
         </Button>
       </div>
+      <details className="text-xs">
+        <summary className="cursor-pointer text-muted-foreground">待っている場合はこちら</summary>
+        <div className="mt-2 flex flex-col gap-2">
+          <p className="break-words text-muted-foreground">該当のコメント:「{candidate.excerpt}」</p>
+          <label className="flex items-center gap-1">
+            いつ再開する
+            <select
+              className="rounded border bg-background px-1 py-0.5"
+              value={kind}
+              onChange={(e) => setKind(e.target.value === "released" ? "released" : "closed")}
+            >
+              <option value="closed">相手が完了（クローズ）したら</option>
+              <option value="released">相手が本番に反映されたら</option>
+            </select>
+          </label>
+          <div>
+            <Button type="button" size="sm" disabled={dispatch.isSubmitting} onClick={() => void register()}>
+              待つように登録する
+            </Button>
+          </div>
+        </div>
+      </details>
       {message && <p className="text-xs text-destructive">{message}</p>}
     </div>
   );

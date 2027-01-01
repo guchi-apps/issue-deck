@@ -60,7 +60,11 @@ describe("Antigravity CLI", () => {
 
   it("設定に登録する3イベントを状態通知へ接続する", () => {
     const config = JSON.parse(execFileSync("python3", [adapter, "--config"], { encoding: "utf8" }));
-    expect(Object.keys(config["issue-deck"])).toEqual(["SessionStart", "PreInvocation", "Stop"]);
+    // この3イベントは `hooks` で包まない。包むと agy がファイルごと拒否する（#6832）
+    const handlers = [{ type: "command", command: expect.stringMatching(/^python3 .*antigravity-hook\.py'?$/) }];
+    expect(config).toEqual({
+      "issue-deck": { SessionStart: handlers, PreInvocation: handlers, Stop: handlers },
+    });
     expect(notify("SessionStart")).toContain('"activity": "working"');
     expect(notify("Stop")).toContain('"activity": "waiting_input"');
     expect(notify("PreInvocation").match(/"activity": "working"/g)).toHaveLength(2);

@@ -1475,6 +1475,11 @@ Pre/PostToolUse（フック）
   （`resolveStartingActivityTransition`）。
 - **入り直しはしない。** pollerは60秒ごとに同じ報告を送るため、`NOT_STARTED`ではない行へ
   遷移するときにだけ投稿する（`shouldEscalateSession`と同じ形）。
+- **引き上げの失敗は、次のセッション報告でやり直す**（#6836）。投稿かラベル付与に失敗したら
+  `DispatchSession.notStartedEscalationPending`を立て、`activity`（画面の`NOT_STARTED`）は残したまま
+  通るまで繰り返す。中断の引き上げ（`/sessions/interrupted`。pollerは一度しか送らない）も
+  `interruptedEscalationPending`で同じようにやり直し、その間にセッションが動き出せば取りやめる。
+  やり直しでは原因のマーカーを持つコメントがあれば重ねず、コメントを読めない回は投稿しない。
 - **画面ではRemote Controlのリンクを出さない。** セッションが始まっていない＝Remote Controlも
   繋がっていないので、案内するのは`tmux attach -t <セッション名>`だけにする。
 - 信頼確認そのものは自動化しない（それを自動で承認する仕組みは、このリポジトリの外の

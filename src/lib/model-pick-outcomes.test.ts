@@ -96,6 +96,11 @@ describe("buildModelPickOutcomes", () => {
     ]);
   });
 
+  it("期間内に起動の無い別ownerが接続中なら、ownerの無い使用量は結び付けない", () => {
+    const summary = buildModelPickOutcomes([launch()], [usage({ costUsd: 5 })], ["other-org/issue-deck"]);
+    expect(summary.issues.map((issue) => issue.costUsd)).toEqual([0]);
+  });
+
   it("実際に走ったモデルは実装セッションの主モデルを採り、判定と違えば上書きとして残す", () => {
     const summary = buildModelPickOutcomes(
       [launch({ modelPickSource: "jev", modelPickModel: "sonnet", modelPickProbabilities: { sonnet: 0.8 } })],

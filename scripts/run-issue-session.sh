@@ -452,6 +452,13 @@ cleanup() {
 }
 trap cleanup EXIT HUP TERM
 
+# 前のセッションが残した入力欄の状態（#6846）を消す。DeepSeekの隔離起動はこの下で終わるため、
+# その手前に置く（modを渡さない起動では、ファイルが無いことで画面の読み取りになる）。
+unset ISSUE_DECK_INPUT_STATE_FILE
+if [[ -n "$TMUX_SESSION_NAME" ]]; then
+  session_state_clear_input "$TMUX_SESSION_NAME"
+fi
+
 # DeepSeekの隔離起動（#6783。docs/deepseek.md）。**ここで起動して終える。** 以降の処理（開発サーバー・
 # 共有知識・許可規則・フック・会話の再開）は、利用者の権限で動くエージェント向けのもので、隔離内には持ち込まない。
 if [[ -n "$DEEPSEEK_MODEL" ]]; then
@@ -1133,6 +1140,18 @@ JSON
   HOOKS_ENABLED=1
 else
   echo "#$ISSUE_NUMBER: 情報: $NOTIFY_SCRIPT が無いため、セッションの状態通知は行いません。" >&2
+fi
+
+# 入力欄の状態を書くmod（#6846。docs/multi-agent/claude-mod-input.md）。pollerは指示を送る前の
+# 確認にこれを使い、ファイルが作られないセッションでは画面を読む。**modが読み込めなくても
+# セッションは通常どおり動く**ので、ここは失敗を気にしない。Codexは対象外。
+INPUT_STATE_MOD_DIR="$SCRIPT_DIR/claude-mods/input-state"
+if [[ "$AGENT_KIND" == "claude" && -n "$TMUX_SESSION_NAME" && -d "$INPUT_STATE_MOD_DIR" ]]; then
+  if claude --help 2>/dev/null | grep -q -- "--plugin-dir" &&
+    INPUT_STATE_FILE="$(session_state_input_file "$TMUX_SESSION_NAME")"; then
+    export ISSUE_DECK_INPUT_STATE_FILE="$INPUT_STATE_FILE"
+    CLAUDE_EXTRA_ARGS+=(--plugin-dir "$INPUT_STATE_MOD_DIR")
+  fi
 fi
 
 # Remote Control（#1219）。スマホやメインPCのブラウザから、このセッションの承認プロンプトに

@@ -364,7 +364,12 @@ class Broker:
             return
         listing = "\n".join(f"- {reason}" for reason in reasons[:30])
         # 場所（ファイル名）に値が入っていても公開しない
-        if CHECKS.scan(listing):
+        try:
+            # 登録した語も点検する。確かめられないときは載せない（#6810）
+            unsafe = bool(CHECKS.scan(listing)) or self.privacy_precheck(listing)["hit"]
+        except Refused:
+            unsafe = True
+        if unsafe:
             listing = f"- {len(reasons)}件（内容はセッションの画面を確認してください）"
         body = (
             "⛔ **DeepSeekのセッションのpushを、検査で止めました。** CIは走っていません。\n\n"

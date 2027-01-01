@@ -10,6 +10,7 @@ const updateMany = vi.fn();
 const deleteMany = vi.fn();
 const escalateFailedSession = vi.fn();
 const escalateNotStartedSession = vi.fn();
+const escalateInterruptedSession = vi.fn();
 const resolveNotStartedSession = vi.fn();
 const resolveInterruptedSession = vi.fn();
 const postSessionWrapupComment = vi.fn();
@@ -52,6 +53,9 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/dispatch/session-escalation", () => ({
   get escalateFailedSession() {
     return escalateFailedSession;
+  },
+  get escalateInterruptedSession() {
+    return escalateInterruptedSession;
   },
   get escalateNotStartedSession() {
     return escalateNotStartedSession;
@@ -115,6 +119,7 @@ beforeEach(() => {
   findUnique.mockResolvedValue(existingRow());
   escalateFailedSession.mockResolvedValue(true);
   escalateNotStartedSession.mockResolvedValue(true);
+  escalateInterruptedSession.mockResolvedValue(true);
   resolveNotStartedSession.mockResolvedValue(true);
   resolveInterruptedSession.mockResolvedValue({ removed: true, rerunPullRequest: null });
   postSessionWrapupComment.mockResolvedValue(false);
@@ -576,6 +581,86 @@ describe("reportDispatchSessions", () => {
       });
 
       expect(result.escalated).toBe(0);
+    });
+  });
+
+  describe("失敗した引き上げのやり直し（#6836）", () => {
+    const AT = new Date("2026-08-14T11:50:00.000Z");
+    const notStartedRow = existingRow({
+      activity: "NOT_STARTED",
+      activityAt: AT,
+      notStartedEscalationPending: true,
+    });
+    const interruptedRow = existingRow({
+      interruptedReason: "api_error",
+      interruptedAt: AT,
+      interruptedDetail: "3回試しました",
+      interruptedEscalationPending: true,
+    });
+
+    async function run(row: Record<string, unknown>, overrides: Record<string, unknown> = {}) {
+      findMany.mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
+      upsert.mockImplementationOnce(async ({ update }) => ({ ...row, ...update }));
+      return reportDispatchSessions({ hostName: "subpc", sessions: [report(overrides)], now: NOW });
+    }
+
+    it("起動確認: 失敗したら印を立て、NOT_STARTEDは消さない", async () => {
+      escalateNotStartedSession.mockResolvedValue(false);
+      await run(existingRow(), { claudeStarting: true });
+
+      expect(updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { notStartedEscalationPending: true } }),
+      );
+      expect(upsert.mock.calls[0]?.[0]?.update).toHaveProperty("activity", "NOT_STARTED");
+    });
+
+    it("起動確認: 次の報告でやり直し、通ったら印を下ろす", async () => {
+      const result = await run(notStartedRow, { claudeStarting: true });
+
+      expect(escalateNotStartedSession).toHaveBeenCalledWith(expect.objectContaining({ retrySince: AT }));
+      expect(updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { notStartedEscalationPending: false } }),
+      );
+      expect(result.escalated).toBe(1);
+    });
+
+    it("起動確認: 人が答えて始まったらやり直さない", async () => {
+      await run(notStartedRow, { claudeStarting: false });
+
+      expect(escalateNotStartedSession).not.toHaveBeenCalled();
+    });
+
+    it("中断: 停滞したままならやり直し、通ったら印を下ろす", async () => {
+      await run(interruptedRow);
+
+      expect(escalateInterruptedSession).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: "api_error", detail: "3回試しました", retrySince: AT }),
+      );
+      expect(updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { interruptedEscalationPending: false } }),
+      );
+    });
+
+    it("中断: また失敗したら印を残す", async () => {
+      escalateInterruptedSession.mockResolvedValue(false);
+      await run(interruptedRow);
+
+      expect(updateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: { interruptedEscalationPending: false } }),
+      );
+    });
+
+    it("中断: 動き出したセッションは引き上げず、印だけ下ろす", async () => {
+      await run(interruptedRow, {
+        step: "TESTING",
+        stepAt: NOW.toISOString(),
+        stepSeenAt: NOW.toISOString(),
+      });
+
+      expect(escalateInterruptedSession).not.toHaveBeenCalled();
+      expect(updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { interruptedEscalationPending: false } }),
+      );
     });
   });
 
