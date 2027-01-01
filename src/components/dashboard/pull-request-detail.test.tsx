@@ -524,7 +524,7 @@ describe("PullRequestDetail", () => {
 
   // #4482: #4459相当（CI成功・競合なし・最新HEADのneeds-check・ユーザーのマージが必要）。
   // 原因と「指摘に対応する」を先に出し、マージだけを強調しない。押すと指摘タブの対応パネルへ進む
-  it("指摘の要点が無いレビュー要確認では、マージを主操作にする（#6856）", () => {
+  it("指摘が文章で書かれて要点を拾えないレビュー要確認でも、対応を主操作にする（#6856）", () => {
     const sha = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b";
     const pullRequest = makePullRequest({
       mergeable: true,
@@ -545,15 +545,16 @@ describe("PullRequestDetail", () => {
         summary: pullRequest,
         events: [
           makeEvent({
-            body: `## 気になった点\n本番の設定は人が確かめてください。\n\n<!-- issue-deck-review-verdict:needs-check sha=${sha} -->`,
+            body: `## 気になった点\nIssueの要件が未達です。並び替えが実装されていません。\n\n<!-- issue-deck-review-verdict:needs-check sha=${sha} -->`,
           }),
         ],
       }),
     });
 
     const primary = within(screen.getByTestId("pull-request-primary-action"));
-    expect(primary.getByRole("button", { name: "マージする" }).getAttribute("data-variant")).toBe("default");
-    expect(primary.getByTestId("pull-request-recommendation").textContent).toContain("マージする");
+    expect(primary.getByRole("button", { name: "指摘に対応する" }).getAttribute("data-variant")).toBe("default");
+    expect(primary.getByRole("button", { name: "マージする" }).getAttribute("data-variant")).toBe("outline");
+    expect(primary.getByTestId("pull-request-recommendation").textContent).toContain("内容を確認し");
   });
 
   it("指摘が残るレビュー要確認では修正不要と断定せず、確認と対応を案内する（#6856）", () => {
