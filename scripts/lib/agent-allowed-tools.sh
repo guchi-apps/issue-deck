@@ -135,8 +135,13 @@ agent_allowed_tools() {
     "Bash(pnpm vitest:*)"
     "Bash(pnpm build:*)"
     "Bash(pnpm tsc:*)"
+    "Bash(pnpm exec vitest:*)"
+    "Bash(pnpm exec tsc:*)"
+    "Bash(pnpm exec eslint:*)"
+    "Bash(pnpm exec prisma generate:*)"
     "Bash(npx tsc:*)"
     "Bash(npx vitest:*)"
+    "Bash(npx prisma generate:*)"
   )
 
   # --- 起動時に読む作業ディレクトリ外のファイル（#2778） ---
@@ -322,10 +327,12 @@ agent_gemini_allowed_tools() {
   )
   if [[ "$scripts_dir" == /* && "$scripts_dir" != *[[:space:],*]* ]]; then
     local name
-    for name in submit-plan submit-question wait-plan-review agent-own-branch; do
+    for name in submit-plan submit-question wait-plan-review agent-own-branch fetch-issue-images; do
       rules+=("Bash($scripts_dir/$name.sh:*)")
     done
+    rules+=("Bash($scripts_dir/lib/issue-artifact.sh:*)")
     rules+=("Bash($scripts_dir/agent-git-read.py:*)")
+    rules+=("Bash($scripts_dir/agent-file-type.py:*)")
   fi
   local IFS=,
   printf '%s' "${rules[*]}"
