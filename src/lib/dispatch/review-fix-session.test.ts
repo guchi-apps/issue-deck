@@ -33,6 +33,12 @@ describe("resolveReviewFixSessionRoute", () => {
     expect(resolveReviewFixSessionRoute(null)).toEqual({ kind: "launch" });
   });
 
+  it("動いているGeminiには送れない。終了していれば再開して渡す", () => {
+    const gemini = { host: "subpc", codexThreadKnown: null, agent: "gemini" as const };
+    expect(resolveReviewFixSessionRoute({ ...gemini, state: "ALIVE" })).toEqual({ kind: "unsupported", host: "subpc" });
+    expect(resolveReviewFixSessionRoute({ ...gemini, state: "EXITED" })).toMatchObject({ kind: "resume", agent: "gemini" });
+  });
+
   it("確定ボタンの文言は送り先で変わる", () => {
     expect(reviewFixSessionActionLabel({ kind: "session", host: "subpc" })).toBe("セッションへ送る");
     expect(reviewFixSessionActionLabel({ kind: "resume", host: "subpc", agent: "claude" })).toBe("再開して依頼する");

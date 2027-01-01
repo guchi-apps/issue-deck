@@ -258,8 +258,14 @@ export function SessionRecoveryButton({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64">
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-              別のエージェント・モデルで再開（会話の続きから。別のエージェント
-              {canUseDeepSeek && "とDeepSeek"}は新しい会話）
+              {resolveIssueImplementationAgent(session) === "gemini" ? (
+                "別のエージェント・モデルで再開（新しい会話）"
+              ) : (
+                <>
+                  別のエージェント・モデルで再開（会話の続きから。別のエージェント
+                  {canUseDeepSeek && "とDeepSeek"}は新しい会話）
+                </>
+              )}
             </DropdownMenuLabel>
             {canSelectAgent && (
               <DropdownMenuLabel className="text-xs">
@@ -335,9 +341,6 @@ export function SessionRecoveryButton({
       {/* 押すと何が起きるかは常に出す。**畳まない。** 「復旧」だけでは、会話が続くのか
           最初からやり直すのかが読み取れず、押してよいか判断できない */}
       <p className={textClassName}>{recovery.detail}</p>
-      {resolveIssueImplementationAgent(session) === "gemini" && (
-        <p className={textClassName}>Geminiは会話の再開に未対応のため、新しい会話で始まります。</p>
-      )}
       {/* 押せない理由（#1180「選べない理由は押す前に出す」）。未処理のジョブがある場合は
           ジョブの状態表示が同じことを言うので出さない */}
       {rejectionMessage && rejection !== "already_queued" && (

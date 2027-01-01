@@ -509,11 +509,16 @@ export type PullRequestReviewResponseContext = {
  * - `session` … 動いているセッションへ固定の1行を送る
  * - `resume` … 終了したセッションを同じホスト・エージェントで再開する
  * - `launch` … 記録が無いので、対応できるホストで新しく起動する
+ * - `unsupported` … 動いているが追加指示を受け付けないエージェント（Gemini）。画面からは依頼できない
  */
 export type ReviewFixSessionRoute =
   | { kind: "session"; host: string }
   | { kind: "resume"; host: string; agent: AgentId }
-  | { kind: "launch" };
+  | { kind: "launch" }
+  | { kind: "unsupported"; host: string };
+
+/** 依頼を実際に渡せる送り先 */
+export type SendableReviewFixSessionRoute = Exclude<ReviewFixSessionRoute, { kind: "unsupported" }>;
 
 /**
  * 変更ファイルの種別（#1987）。GitHubの`status`（`added`・`modified`ほか）を、画面に出す

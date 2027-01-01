@@ -23,7 +23,7 @@ import {
   reviewFixSessionActionLabel,
 } from "@/lib/dispatch/review-fix-session";
 import { cn } from "@/lib/utils";
-import type { ReviewFixSessionRoute } from "@/types/pull-request";
+import type { SendableReviewFixSessionRoute } from "@/types/pull-request";
 
 /**
  * 「Issueのセッションで直す」（#5493）。PRのレビュー指摘を元Issueのセッションへ渡す。
@@ -54,7 +54,7 @@ export function ReviewFixSessionButton({
   headSha: string;
   headRef: string;
   issueNumber: number;
-  route: ReviewFixSessionRoute;
+  route: SendableReviewFixSessionRoute;
   /** 「要修正」「要確認」 */
   verdictLabel: string;
   concerns: string[];

@@ -1,8 +1,8 @@
 import { resolveIssueImplementationAgent } from "@/lib/dispatch/issue-session";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
-import type { ReviewFixSessionRoute } from "@/types/pull-request";
+import type { ReviewFixSessionRoute, SendableReviewFixSessionRoute } from "@/types/pull-request";
 
-export type { ReviewFixSessionRoute };
+export type { ReviewFixSessionRoute, SendableReviewFixSessionRoute };
 
 /**
  * PRのレビュー指摘を、元Issueのセッションで直させる（#5493）。
@@ -40,17 +40,27 @@ export function isReviewFixSessionBody(body: string): boolean {
  * `resolveIssueImplementationAgent`。
  */
 export function resolveReviewFixSessionRoute(
-  session: Pick<DispatchSessionView, "host" | "state" | "codexThreadKnown"> | null,
+  session: Pick<DispatchSessionView, "host" | "state" | "codexThreadKnown" | "agent"> | null,
 ): ReviewFixSessionRoute {
   if (!session) return { kind: "launch" };
-  if (session.state === "ALIVE") return { kind: "session", host: session.host };
+  if (session.state === "ALIVE") {
+    // Geminiは追加指示を受け付けない（`resolveSessionControlRejection`と同じ判定）
+    return resolveIssueImplementationAgent(session) === "gemini"
+      ? { kind: "unsupported", host: session.host }
+      : { kind: "session", host: session.host };
+  }
   return { kind: "resume", host: session.host, agent: resolveIssueImplementationAgent(session) };
+}
+
+/** 送り先が`unsupported`のとき、画面と受け口が出す理由 */
+export function reviewFixSessionUnsupportedReason(issueNumber: number): string {
+  return `Issue #${issueNumber} はGeminiのセッションが動いていて、画面から指示を送れません。端末で指摘を伝えるか、セッションの終了後にもう一度依頼してください。`;
 }
 
 const AGENT_LABEL = { claude: "Claude Code", codex: "Codex", gemini: "Gemini" } as const;
 
 /** 確認ダイアログの「送り先」欄 */
-export function describeReviewFixSessionRoute(route: ReviewFixSessionRoute): string {
+export function describeReviewFixSessionRoute(route: SendableReviewFixSessionRoute): string {
   switch (route.kind) {
     case "session":
       return `動いているセッションへ渡す（${route.host}）`;
@@ -62,7 +72,7 @@ export function describeReviewFixSessionRoute(route: ReviewFixSessionRoute): str
 }
 
 /** 確認ダイアログの確定ボタン。押したときに起きることをボタン自身に言わせる */
-export function reviewFixSessionActionLabel(route: ReviewFixSessionRoute): string {
+export function reviewFixSessionActionLabel(route: SendableReviewFixSessionRoute): string {
   switch (route.kind) {
     case "session":
       return "セッションへ送る";

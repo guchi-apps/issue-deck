@@ -33,7 +33,7 @@ export function isAutoReviewCandidate(pullRequest: OpenPullRequest, repositoryFu
   );
 }
 
-/** 実装担当に合わせる。`issue-<番号>`の起動ジョブが無ければClaude */
+/** 実装担当に合わせる。`issue-<番号>`の起動ジョブが無い場合と、PRレビューを実行できないGeminiはClaude */
 async function resolveImplementerAgent(repositoryFullName: string, headRef: string): Promise<DispatchAgent> {
   const issueNumber = Number(/^issue-([1-9]\d*)$/.exec(headRef)?.[1]);
   if (!issueNumber) return "claude";
@@ -42,7 +42,8 @@ async function resolveImplementerAgent(repositoryFullName: string, headRef: stri
     orderBy: { createdAt: "desc" },
     select: { agent: true },
   });
-  return launch ? readDispatchAgent(launch.agent) : "claude";
+  const agent = launch ? readDispatchAgent(launch.agent) : "claude";
+  return agent === "gemini" ? "claude" : agent;
 }
 
 /** レビューを実行できるオンラインのホストが持つリポジトリ。GitHubを読む対象をここに絞る */

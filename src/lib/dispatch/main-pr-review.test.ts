@@ -68,6 +68,15 @@ describe("sweepMainPrReviews", () => {
     );
   });
 
+  it("Gemini実装のPRはClaudeで依頼する", async () => {
+    findLatest.mockResolvedValue(null);
+    jobFindFirst.mockResolvedValue({ agent: "gemini" });
+    expect(await sweepMainPrReviews(next())).toBe(1);
+    expect(requestJob).toHaveBeenCalledWith(
+      expect.objectContaining({ target: expect.objectContaining({ agent: "claude" }) }),
+    );
+  });
+
   it("同じHEAD・担当のジョブが1件でもあれば、失敗していても積み直さない", async () => {
     findLatest.mockResolvedValue({ status: "FAILED" });
     expect(await sweepMainPrReviews(next())).toBe(0);
