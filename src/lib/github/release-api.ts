@@ -1049,8 +1049,10 @@ async function fetchDeployRunForShaUncached(
 }
 
 /** 2つのコミットの間で変わったファイルのpatch（#4753）。patchが無い（巨大・バイナリ）ファイルは含めない */
-export async function fetchComparePatches(owner: string, repo: string, base: string, head: string, token: string): Promise<Record<string, string>> {
-  const patches: Record<string, string> = {};
+export async function fetchComparePatches(
+  owner: string, repo: string, base: string, head: string, token: string, options?: { completeOnly: boolean },
+): Promise<Record<string, string>> {
+  const patches: Record<string, string> = Object.create(null);
   for (let page = 1; page <= 30; page++) {
     const url = `${GITHUB_API}/repos/${owner}/${repo}/compare/${base}...${head}?per_page=100&page=${page}`;
     const res = await githubFetch(url, token);
@@ -1058,9 +1060,17 @@ export async function fetchComparePatches(owner: string, repo: string, base: str
       const detail = await res.text().catch(() => "");
       throw new GithubApiError(res.status, `GitHub API request failed: ${res.status} ${url} ${detail}`);
     }
-    const data: { files?: { filename: string; patch?: string }[] } = await res.json();
+    const data: { files?: { filename: string; patch?: string; additions?: number; deletions?: number }[] } = await res.json();
     const files = data.files ?? [];
-    for (const f of files) if (typeof f.patch === "string") patches[f.filename] = f.patch;
+    for (const f of files) {
+      if (typeof f.patch !== "string") continue;
+      if (options?.completeOnly) {
+        const additions = f.patch.match(/^\+/gm)?.length ?? 0;
+        const deletions = f.patch.match(/^-/gm)?.length ?? 0;
+        if (additions !== f.additions || deletions !== f.deletions) continue;
+      }
+      patches[f.filename] = f.patch;
+    }
     if (files.length < 100) break;
   }
   return patches;

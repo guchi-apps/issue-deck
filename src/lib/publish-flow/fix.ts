@@ -30,7 +30,16 @@ import {
   withoutCheckOutput,
 } from "@/lib/publish-flow/fix-decide";
 import { parseReleaseFixReport, type ReleaseFixReport } from "@/lib/publish-flow/fix-report";
-import { findRiskyChanges } from "@/lib/publish-flow/fix-risk";
+import {
+  findRiskScopes,
+  fixRiskReasons,
+  type FixRiskReview,
+  isReviewableRisk,
+  MAX_COMPARE_FILES,
+  readRiskScopes,
+  riskScopeKey,
+} from "@/lib/publish-flow/fix-risk";
+import { reviewFixRisk } from "@/lib/publish-flow/fix-risk-review";
 import { findPullRequestNumberByHead, mergeIntoBranch } from "@/lib/publish-flow/github";
 import { sendPublishPush } from "@/lib/publish-flow/push";
 import { fileFollowUp, fileManualTasks, filePostRelease } from "@/lib/publish-flow/tasks";
@@ -109,7 +118,15 @@ export async function createQuestion(
   fixId: string | null = null,
 ): Promise<void> {
   if (await findOpenQuestion(publicationId)) return;
-  await db.publicationQuestion.create({ data: { publicationId, headSha, fixId, ...draft } });
+  if (draft.kind === "risky" && fixId) {
+    // 修正の停止と質問の保存を一緒に行う。保存に失敗しても次回判定できる。
+    await db.$transaction(async (tx) => {
+      await tx.publicationFix.update({ where: { id: fixId, publicationId, status: "pushed" }, data: { status: "blocked" } });
+      await tx.publicationQuestion.create({ data: { publicationId, headSha, fixId, ...draft } });
+    });
+  } else {
+    await db.publicationQuestion.create({ data: { publicationId, headSha, fixId, ...draft } });
+  }
   await recordPublicationEvent(publicationId, "question", `質問: ${draft.question}`);
 }
 
@@ -229,6 +246,26 @@ async function finishFix(fix: PublicationFix, status: string, message: string): 
   return { kind: "recheck", message };
 }
 
+async function loadApprovedRiskScopes(fix: PublicationFix): Promise<Set<string>> {
+  const applied = await db.publicationFix.findMany({
+    where: { publicationId: fix.publicationId, sequence: { lt: fix.sequence }, status: "applied" },
+    select: { id: true },
+  });
+  if (applied.length === 0) return new Set();
+  const approvals = await db.publicationQuestion.findMany({
+    where: {
+      publicationId: fix.publicationId,
+      fixId: { in: applied.map(({ id }) => id) },
+      kind: "risky",
+      answerKey: "apply",
+      answeredByUserId: { not: null },
+      answeredAt: { not: null },
+    },
+    select: { riskScopes: true },
+  });
+  return new Set(approvals.flatMap(({ riskScopes }) => readRiskScopes(riskScopes)).map(riskScopeKey));
+}
+
 /** 進行中の修正を1歩進める */
 export async function progressFix(
   ctx: Context,
@@ -272,18 +309,34 @@ export async function progressFix(
     // 利用者が外すと決めた打ち消しは、聞き直さない
     if (fix.mode !== "drop") {
       let files = diff.files;
+      let incomplete = files.length >= MAX_COMPARE_FILES;
       if (fix.mode === "merge" || fix.mode === "sync") {
         // 競合解消は、取り込む側の変更まで含めず、両方の親と違うファイル（手で解いた箇所）だけを見る
         const other = await compareBranches(ctx.owner, ctx.repo, fix.commits ?? "", resultSha, ctx.token);
         if (!other?.files) return { kind: "wait" };
+        incomplete ||= other.files.length >= MAX_COMPARE_FILES;
         const names = new Set(other.files.map((f) => f.filename));
         files = files.filter((f) => names.has(f.filename));
       }
-      const patches = await fetchComparePatches(ctx.owner, ctx.repo, fix.headSha, resultSha, ctx.token);
-      const reasons = findRiskyChanges(files, patches);
-      if (reasons.length > 0) {
-        await db.publicationFix.update({ where: { id: fix.id }, data: { status: "blocked" } });
-        return { kind: "ask", draft: riskyQuestion({ reasons, summary: fix.summary }), fixId: fix.id };
+      const patches = await fetchComparePatches(ctx.owner, ctx.repo, fix.headSha, resultSha, ctx.token, { completeOnly: true })
+        .catch(() => null);
+      const scopes = findRiskScopes(files, patches ?? {});
+      const requiresHuman = scopes.some((scope) => !isReviewableRisk(scope));
+      let review: FixRiskReview | null = null;
+      if (incomplete) {
+        review = { error: "変更ファイルが多く、すべてを確認できませんでした" };
+      } else if (!patches) {
+        review = { error: "修正の差分を取得できませんでした" };
+      } else if (scopes.length > 0 && !requiresHuman) {
+        const job = fix.jobId ? await db.dispatchJob.findUnique({ where: { id: fix.jobId }, select: { agent: true, kind: true } }) : null;
+        review = await reviewFixRisk(job?.kind === "RELEASE_FIX" ? job.agent : null, files, patches);
+      }
+      if (requiresHuman || review) {
+        const approved = await loadApprovedRiskScopes(fix);
+        const reasons = fixRiskReasons(scopes, approved, review);
+        if (reasons.length > 0) {
+          return { kind: "ask", draft: riskyQuestion({ reasons, summary: fix.summary, riskScopes: scopes }), fixId: fix.id };
+        }
       }
     }
   }
