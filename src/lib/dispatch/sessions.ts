@@ -534,6 +534,10 @@ export async function reportDispatchSessions(params: {
               // 起動し直した直後のセッションにそのまま出るのを防ぐ
               interruptedReason: null,
               interruptedAt: null,
+              // 返事の終了の記録も捨てる（#6809）
+              turnEndedAt: null,
+              turnEndExcerpt: null,
+              turnEndCheckedAt: null,
               // 許可待ちの説明も捨てる（#2971）。`activity`と対の値なので一緒に消す
               waitingTool: null,
               waitingTarget: null,

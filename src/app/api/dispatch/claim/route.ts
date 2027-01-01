@@ -6,6 +6,7 @@ import { parseDispatchHostName } from "@/lib/dispatch/dispatch-job";
 import { sweepCommandApprovals } from "@/lib/dispatch/command-approvals";
 import { sweepSecretInputs } from "@/lib/dispatch/secret-input-run";
 import { sweepRepairHandoffs } from "@/lib/dispatch/repair-handoff-run";
+import { sweepUnattendedTurnEnds } from "@/lib/dispatch/turn-end";
 import { claimDispatchJobs, reportDispatchJob, sweepAgentUsageLimitPause } from "@/lib/dispatch/jobs";
 import { sweepMainPrReviews } from "@/lib/dispatch/main-pr-review";
 import { isDeepSeekLocalModel } from "@/lib/app-settings";
@@ -186,6 +187,12 @@ export async function POST(request: NextRequest) {
       await sweepRepairHandoffs();
     } catch (error) {
       console.error("[POST /api/dispatch/claim] 自動修正の引き継ぎの送り直しに失敗しました:", error);
+    }
+    // 人に頼む手段を使わずに返事が終わったセッションを引き上げる（#6809）
+    try {
+      await sweepUnattendedTurnEnds();
+    } catch (error) {
+      console.error("[POST /api/dispatch/claim] 返事が終わったままのセッションの引き上げに失敗しました:", error);
     }
     try {
       await sweepCheckUserPushNotifications();

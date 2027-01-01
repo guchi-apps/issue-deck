@@ -60,9 +60,9 @@ afterEach(async () => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-function run(env = {}) {
+function run(env = {}, args = null) {
   return new Promise((resolve) => {
-    execFile("bash", [script, questionsFile], {
+    execFile("bash", [script, ...(args ?? [questionsFile])], {
       cwd: repoRoot,
       env: {
         ...process.env,
@@ -146,6 +146,21 @@ describe("submit-question.sh", { timeout: 10_000 }, () => {
     const result = await run();
     expect(result.code).toBe(3);
     expect(result.stderr).toContain("返事待ちを作れませんでした");
+  });
+
+  // #6809: DeepSeekの隔離内は`Bash`を長く占有できないので、区切って待ち直す
+  it("区切りで終了コード4を返し、待ちは解除せず`--wait`で出し直さずに受け取る", async () => {
+    decisions = [{ status: "WAITING", answers: null }, { status: "WAITING", answers: null }];
+    const first = await run({ SESSION_QUESTION_CALL_WAIT_SECONDS: "1" });
+    expect(first.code).toBe(4);
+    expect(first.stdout).toContain("--wait request-1");
+    expect(requests.some((request) => request.method === "POST" && request.url.endsWith("/decision"))).toBe(false);
+
+    requests = [];
+    decisions = [{ status: "ANSWERED", answers: { "どう進めますか？": "修正する" } }];
+    const second = await run({}, ["--wait", "request-1"]);
+    expect(second.code).toBe(0);
+    expect(requests.every((request) => request.method === "GET")).toBe(true);
   });
 
   it("壊れたJSONは送信しない", async () => {

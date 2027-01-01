@@ -171,6 +171,24 @@ const STALL_NOTICES: Record<SessionInterruptedReason, SessionStallNotice> = {
       },
     ],
   },
+  turn_end_unattended: {
+    reason: "turn_end_unattended",
+    title: "人に頼む手段を使わずに返事が終わっています",
+    detail: [
+      "PRも登録済みの待ちも無いまま返事が終わり、そのまま動いていません（#6809）。文章で依頼や報告をして止まっている可能性があります。",
+      "Issueのコメントに最後の返事の末尾があります。依頼に対応したうえで続けるよう送るか、質問コマンドで聞き直させてください。",
+    ],
+    presets: [
+      {
+        label: "質問コマンドで聞き直すよう送る",
+        body: "直前の依頼・確認は文章ではなく、質問コマンド（AskUserQuestionまたはsubmit-question.sh）で出し直してください。",
+      },
+      {
+        label: "頼むことが無ければ続けるよう送る",
+        body: "人に頼むことが無ければ、そのまま作業を続けて完了させてください。",
+      },
+    ],
+  },
   login_expired: {
     reason: "login_expired",
     title: "DeskMiniのClaude Codeのログインが切れています",

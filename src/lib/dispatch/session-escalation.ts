@@ -244,6 +244,8 @@ export function buildSessionInterruptedCommentBody(params: {
   hostName: string;
   tmuxSessionName: string;
   detail: string | null;
+  /** 伏せ字済みの最後の返事の末尾（`turn_end_unattended`だけ。#6809） */
+  excerpt?: string | null;
   remoteControlUrl: string | null;
   reason?: SessionInterruptedReason;
 }): string {
@@ -258,6 +260,10 @@ export function buildSessionInterruptedCommentBody(params: {
         ? [
             "⚠️ このIssueの実装セッションが、計画ファイルを書いたまま計画を提示せずに応答を終えています。",
             "**計画はまだ提示されておらず、承認できる状態ではありません。**",
+          ]
+      : reason === "turn_end_unattended"
+        ? [
+            "⚠️ このIssueの実装セッションは、人に頼む手段を使わずに返事が終わっています。",
           ]
       : reason === "question_asked"
         ? [
@@ -319,6 +325,15 @@ export function buildSessionInterruptedCommentBody(params: {
       "書き終えた計画をExitPlanModeで提示してください。ほかのツールを並べず、文章だけで応答を終えないでください。",
       "```",
     );
+  } else if (reason === "turn_end_unattended") {
+    lines.push(
+      "PRも登録済みの待ち（質問・計画・依存先など）も無いまま返事が終わり、猶予（10分）を過ぎても",
+      "動いていません（#6809）。最後の返事を読んで、依頼があれば対応してから続けるよう送ってください。",
+      "セッションが終了している場合は「作業を再開」から呼び戻してください。",
+    );
+    if (params.excerpt) {
+      lines.push("", "最後の返事の末尾:", "", "````text", params.excerpt.replace(/`{4,}/g, "```"), "````");
+    }
   } else if (reason === "question_asked") {
     lines.push(
       "選択肢を本文の文章で並べて応答を終えると、`Notification`フックが飛ばず`Stop`だけが届くため、",
@@ -501,6 +516,7 @@ export async function escalateInterruptedSession(params: {
   hostName: string;
   tmuxSessionName: string;
   detail: string | null;
+  excerpt?: string | null;
   remoteControlUrl: string | null;
   reason?: SessionInterruptedReason;
 }): Promise<boolean> {
@@ -516,6 +532,7 @@ export async function escalateInterruptedSession(params: {
         hostName: params.hostName,
         tmuxSessionName: params.tmuxSessionName,
         detail: params.detail,
+        excerpt: params.excerpt,
         remoteControlUrl: params.remoteControlUrl,
         reason: params.reason,
       }),

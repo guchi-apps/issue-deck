@@ -1767,6 +1767,13 @@ model DispatchSession {
   interruptedReason String?
   interruptedAt     DateTime?
 
+  // 人に頼める先（PR・登録済みの待ち）が無いまま返事が終わった記録（#6809）。
+  // `turnEndedAt`から一定時間動きが無ければ`00.check-user`を付ける（`lib/dispatch/turn-end.ts`）。
+  // `turnEndExcerpt`は秘密値などを伏せた最後の返事の末尾。`turnEndCheckedAt`は判定を済ませた時刻
+  turnEndedAt      DateTime?
+  turnEndExcerpt   String?   @db.Text
+  turnEndCheckedAt DateTime?
+
   // 承認ダイアログで人に許可を求めているツールと、その対象（#2971）。
   //
   // **`activity`がWAITING_INPUTのときだけ埋まる**（それ以外の様子を受け取ったら消す）。
@@ -1786,6 +1793,7 @@ model DispatchSession {
 
   @@unique([host, tmuxSessionName])
   @@index([state])
+  @@index([turnEndCheckedAt, turnEndedAt])
 }
 
 model DispatchSessionTimelineEvent {
