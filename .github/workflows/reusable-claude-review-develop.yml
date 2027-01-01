@@ -466,9 +466,16 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ISSUE_NUMBER: ${{ needs.identify-issue.outputs.number }}
           HEAD_REF: ${{ github.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           eval "${ISSUE_DECK_AUTH_SH:-}"
           set -uo pipefail
+          # 確認の待ち(最大3回の再試行)のあいだに、以前のHEADの予約で追いpush後のHEADが
+          # マージされないよう、確認より先に予約を解除する。trustedなら後段のauto-mergeジョブが
+          # 予約し直す(#6782)
+          gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || echo "予約の解除は不要、または解除できませんでした"
           emit() {
             echo "trust=$1" >> "$GITHUB_OUTPUT"
             echo "実装モデルの確認: $1（${2}）"
