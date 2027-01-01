@@ -1363,7 +1363,7 @@ describe("DispatchHostPanel の本番リリース", () => {
       />,
     );
     expect(screen.getByText("Claude Sonnet 5.6（確認中）")).toBeTruthy();
-    expect(screen.getByText("Codex CLI")).toBeTruthy();
+    expect(screen.getByText("Codex")).toBeTruthy();
     expect(screen.getByText("Gemini Helium")).toBeTruthy();
     expect(screen.getByText("Gemini")).toBeTruthy();
   });

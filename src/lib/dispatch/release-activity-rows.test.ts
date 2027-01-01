@@ -108,7 +108,7 @@ describe("describeAgentModelText", () => {
 
   it("指定が無ければエージェント名だけ", () => {
     expect(describeAgentModelText("claude", null)).toBe("Claude Code");
-    expect(describeAgentModelText("codex", null)).toBe("Codex CLI");
+    expect(describeAgentModelText("codex", null)).toBe("Codex");
     expect(describeAgentModelText("gemini", null)).toBe("Gemini");
   });
 
