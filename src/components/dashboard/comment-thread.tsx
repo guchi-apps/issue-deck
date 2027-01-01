@@ -792,7 +792,7 @@ export function CommentThread({
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && editBody.trim()) {
                             e.preventDefault();
-                            saveEdit(comment.id);
+                            saveEdit(comment.id).catch(console.error);
                           }
                         }}
                         autoFocus

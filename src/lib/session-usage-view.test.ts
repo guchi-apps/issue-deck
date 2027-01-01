@@ -990,6 +990,7 @@ describe("fillUsageDays", () => {
           costUsd: 3,
           byAgent: {
             claude: { sessions: 1, responses: 1, inputTokens: 0, cacheCreateTokens: 0, cacheReadTokens: 0, contextTokens: 0, outputTokens: 0, costUsd: 3 },
+            gemini: { sessions: 0, responses: 0, inputTokens: 0, cacheCreateTokens: 0, cacheReadTokens: 0, contextTokens: 0, outputTokens: 0, costUsd: 0 },
             codex: { sessions: 0, responses: 0, inputTokens: 0, cacheCreateTokens: 0, cacheReadTokens: 0, contextTokens: 0, outputTokens: 0, costUsd: 0 },
           },
           bySource: {
@@ -998,6 +999,7 @@ describe("fillUsageDays", () => {
           },
           modelTiers: {
             claude: { costUsd: [0, 0, 0, 0], unresolvedCostUsd: 3, byBasis: { responses: { tiers: [0, 0, 0, 0], unresolved: 0 }, tokens: { tiers: [0, 0, 0, 0], unresolved: 0 }, sessions: { tiers: [0, 0, 0, 0], unresolved: 0 }, issues: { tiers: [0, 0, 0, 0], unresolved: 0 } } },
+            gemini: { costUsd: [0, 0, 0, 0], unresolvedCostUsd: 0, byBasis: { responses: { tiers: [0, 0, 0, 0], unresolved: 0 }, tokens: { tiers: [0, 0, 0, 0], unresolved: 0 }, sessions: { tiers: [0, 0, 0, 0], unresolved: 0 }, issues: { tiers: [0, 0, 0, 0], unresolved: 0 } } },
             codex: { costUsd: [0, 0, 0, 0], unresolvedCostUsd: 0, byBasis: { responses: { tiers: [0, 0, 0, 0], unresolved: 0 }, tokens: { tiers: [0, 0, 0, 0], unresolved: 0 }, sessions: { tiers: [0, 0, 0, 0], unresolved: 0 }, issues: { tiers: [0, 0, 0, 0], unresolved: 0 } } },
           },
           issues: 0,

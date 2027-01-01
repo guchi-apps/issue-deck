@@ -31,7 +31,7 @@ export function parseSessionAnswerInApp(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
-export type SessionAnswerModeRejection = "not_found" | "not_alive" | "codex";
+export type SessionAnswerModeRejection = "not_found" | "not_alive" | "codex" | "gemini";
 
 export function describeSessionAnswerModeRejection(
   rejection: SessionAnswerModeRejection,
@@ -41,6 +41,8 @@ export function describeSessionAnswerModeRejection(
       return "セッションの記録が見つかりません（畳まれた可能性があります）。";
     case "not_alive":
       return "このセッションは終了しています。起動し直してから切り替えてください。";
+    case "gemini":
+      return "Geminiの回答は実行端末で確認してください。";
     case "codex":
       return "Codexのセッションでは切り替えられません（Claude Codeアプリに相当する出口がありません）。";
   }
@@ -61,7 +63,7 @@ export async function setSessionAnswerInApp(params: {
     where: {
       host_tmuxSessionName: { host: params.host, tmuxSessionName: params.tmuxSessionName },
     },
-    select: { state: true, codexThreadKnown: true },
+    select: { state: true, agent: true, codexThreadKnown: true },
   });
   if (!row) return { ok: false, rejection: "not_found" };
   if (row.state !== "ALIVE") return { ok: false, rejection: "not_alive" };
@@ -71,6 +73,7 @@ export async function setSessionAnswerInApp(params: {
   // `remoteControlUrl`が無い（出るのは10分で切れるペアリングコードだけ。#2524）ので、
   // ONにすると**画面からもアプリからも答えられない質問**ができる。
   // 判定は画面と同じ「`codexThreadKnown`が`null`ならClaude Code」
+  if (row.agent === "gemini") return { ok: false, rejection: "gemini" };
   if (row.codexThreadKnown !== null) return { ok: false, rejection: "codex" };
 
   await db.dispatchSession.update({

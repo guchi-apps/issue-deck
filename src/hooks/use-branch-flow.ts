@@ -162,7 +162,7 @@ export function useBranchFlow(
     }
 
     backgroundLoadRef.current = () => load(true);
-    load(false);
+    load(false).catch(console.error);
 
     return () => {
       cancelled = true;

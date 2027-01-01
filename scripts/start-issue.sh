@@ -190,7 +190,7 @@ export ISSUE_DECK_AGENT="$AGENT_KIND"
 SKIP_LAN_SETUP="${ISSUE_DECK_SKIP_LAN_SETUP:-0}"
 
 if [[ $# -eq 0 ]]; then
-  echo "Usage: scripts/start-issue.sh [--prepare-only] [--recreate|--no-recreate] [--no-tmux] [--agent claude|codex] <issue番号> [issue番号...]" >&2
+  echo "Usage: scripts/start-issue.sh [--prepare-only] [--recreate|--no-recreate] [--no-tmux] [--agent claude|codex|gemini] <issue番号> [issue番号...]" >&2
   exit 1
 fi
 
@@ -757,7 +757,7 @@ else:
 # 「フックが自動で投稿します／無ければ手で投稿します」に従ったCodexのセッションが計画を
 # `gh issue comment`で自分で投稿し、画面に承認パネルが出ないまま実装へ進んでいた（#2550）。
 # **矛盾する指示を残さないことが要点**で、43KBの本文を分岐させるわけではない。
-if agent_kind == "codex":
+if agent_kind in ("codex", "gemini"):
     plan_instructions = (
         "ラベルに `21.plan-required` が含まれる場合は、実装前に計画を一時的なMarkdownファイルへ"
         f"書き、`{scripts_dir}/submit-plan.sh <計画ファイル>`を実行してください"
@@ -767,7 +767,7 @@ if agent_kind == "codex":
         "**計画を`gh issue comment`で自分で投稿しないでください**——画面に承認パネルが出ず、"
         "ユーザーは承認も修正もできません。"
         "終了コード`0`なら標準出力を確認してください。承認なら実装へ進み、修正依頼なら表示された"
-        "内容を反映して同じコマンドで出し直してください。修正依頼もCodexが出力を次の計画へ"
+        "内容を反映して同じコマンドで出し直してください。修正依頼もエージェントが出力を次の計画へ"
         "使えるよう成功終了（`0`）で返ります。`3`が期限切れ・通信失敗（実装へ進まず、端末で"
         "ユーザーへ確認する）です。"
         "含まれない場合はそのまま実装に進んでよいです。"

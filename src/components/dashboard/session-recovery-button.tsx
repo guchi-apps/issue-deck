@@ -51,6 +51,7 @@ import type { Issue } from "@/types/issue";
 /** エージェントの表示名（メニューの見出し用）。`describeDispatchAgent`は起動ダイアログの
  * 文言（「〜で起動」）を持つため、見出しに使う短い名前はここに持つ */
 const AGENT_MENU_LABELS: Readonly<Record<DispatchAgent, string>> = {
+  gemini: "Gemini",
   claude: "Claude Code",
   codex: "Codex（ChatGPT）",
 };
@@ -334,6 +335,9 @@ export function SessionRecoveryButton({
       {/* 押すと何が起きるかは常に出す。**畳まない。** 「復旧」だけでは、会話が続くのか
           最初からやり直すのかが読み取れず、押してよいか判断できない */}
       <p className={textClassName}>{recovery.detail}</p>
+      {resolveIssueImplementationAgent(session) === "gemini" && (
+        <p className={textClassName}>Geminiは会話の再開に未対応のため、新しい会話で始まります。</p>
+      )}
       {/* 押せない理由（#1180「選べない理由は押す前に出す」）。未処理のジョブがある場合は
           ジョブの状態表示が同じことを言うので出さない */}
       {rejectionMessage && rejection !== "already_queued" && (

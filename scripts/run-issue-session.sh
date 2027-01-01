@@ -249,6 +249,7 @@ dispatch_host_name() {
 session_agent_model() {
   local model app_base_url response
   case "$AGENT_KIND" in
+    gemini) return 0 ;;
     codex)
       printf '%s' "${ISSUE_DECK_CODEX_MODEL:-}"
       return 0
@@ -474,9 +475,11 @@ if [[ -n "$DEEPSEEK_MODEL" ]]; then
   DEEPSEEK_SOCKET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ids-XXXXXX")"
   DEEPSEEK_PLAN_REQUIRED=0
   [[ ",$(kickoff_prompt_field "$PROMPT_FILE" "ラベル" | tr -d ' ')," != *",21.plan-required,"* ]] || DEEPSEEK_PLAN_REQUIRED=1
+  DEEPSEEK_ARTIFACT_REQUIRED=0
+  [[ ",$(kickoff_prompt_field "$PROMPT_FILE" "ラベル" | tr -d ' ')," != *",25.artifact-required,"* ]] || DEEPSEEK_ARTIFACT_REQUIRED=1
 
   export IDS_REPOSITORY="$REPO_SLUG" IDS_ISSUE="$ISSUE_NUMBER" IDS_WORKTREE="$PWD" IDS_SCRIPTS_DIR="$SCRIPT_DIR" \
-    IDS_SANDBOX_DIR="$SANDBOX_DIR" IDS_SOCKET="$DEEPSEEK_SOCKET_DIR/broker.sock" IDS_PLAN_REQUIRED="$DEEPSEEK_PLAN_REQUIRED" \
+    IDS_SANDBOX_DIR="$SANDBOX_DIR" IDS_SOCKET="$DEEPSEEK_SOCKET_DIR/broker.sock" IDS_PLAN_REQUIRED="$DEEPSEEK_PLAN_REQUIRED" IDS_ARTIFACT_REQUIRED="$DEEPSEEK_ARTIFACT_REQUIRED" \
     IDS_PROJECTS_DIR="${CLAUDE_PROJECTS_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}"
 
   echo "#$ISSUE_NUMBER: DeepSeek（$DEEPSEEK_MODEL）の隔離環境を用意しています（$SANDBOX_DIR）..."
@@ -686,7 +689,8 @@ if [[ "$AGENT_KIND" == "claude" ]]; then
   fi
   CLAUDE_EXTRA_ARGS+=(--disallowedTools "$SESSION_DISALLOWED_TOOLS")
   echo "#$ISSUE_NUMBER: 次のツールを使わせずに起動します: $SESSION_DISALLOWED_TOOLS"
-else
+elif [[ "$AGENT_KIND" != "gemini" ]]; then
+  # （Geminiは起動引数の拒否規則で同じ2つを塞ぐ。`agent_cli_build_gemini_args`）
   # 基本セットも強制できない。**黙って落とさず、効いていないことを起動ログに残す**
   echo "#$ISSUE_NUMBER: 情報: $AGENT_DISPLAY_NAME では使わせないツールを強制できません（$SESSION_BASE_DISALLOWED_TOOLS はプロンプトの指示のみで効きます）。" >&2
 fi
@@ -967,6 +971,23 @@ if [[ "$AGENT_KIND" == "codex" ]]; then
     # そのものは自動化しない。docs/multi-agent/session-notify.md）。答えないまま猶予を過ぎると、
     # 下で置く「まだ開始していない」印をpollerが拾って画面に出す（#1465）。
     echo "     初回は起動直後に「Do you trust the contents of this directory?」が出ます。答えるまでフックは飛びません。"
+  fi
+elif [[ "$AGENT_KIND" == "gemini" ]]; then
+  # フックはセッションごとのディレクトリへ置き、`--add-dir`で読ませる（#6768）。利用者の
+  # `~/.gemini`は書き換えない。**読み取り専用にする**——編集が自動で通るモードなので、書ける
+  # ままだとエージェントが許可規則の外で任意のコマンドを足せる。
+  GEMINI_HOOK_DIR="$WORKTREE_BASE/.agy-hooks/$REPO_NAME-$ISSUE_NUMBER"
+  export ISSUE_DECK_AGY_NUMBER="$ISSUE_NUMBER" ISSUE_DECK_AGY_REPO="$REPO_NAME" ISSUE_DECK_AGY_SLUG="$REPO_SLUG"
+  chmod -R u+w "$GEMINI_HOOK_DIR" 2>/dev/null || true
+  if [[ -x "$NOTIFY_SCRIPT" ]] &&
+    mkdir -p "$GEMINI_HOOK_DIR/.agents" &&
+    python3 "$SCRIPT_DIR/antigravity-hook.py" --config >"$GEMINI_HOOK_DIR/.agents/hooks.json" &&
+    chmod -R a-w "$GEMINI_HOOK_DIR"; then
+    HOOKS_ENABLED=1
+    echo "#$ISSUE_NUMBER: ${AGENT_DISPLAY_NAME}のフックで、作業中と応答後の入力待ちを画面へ出します。"
+  else
+    GEMINI_HOOK_DIR=""
+    echo "#$ISSUE_NUMBER: 情報: フックを設定できないため、セッションの状態通知は行いません。" >&2
   fi
 elif [[ "$AGENT_KIND" != "claude" ]]; then
   # 今の`AGENT_CLI_KINDS`は`claude`と`codex`だけなのでここには来ないが、**種別を増やしたときに
@@ -1365,6 +1386,16 @@ claude)
     echo "#$ISSUE_NUMBER: サブエージェント（Explore等）はモデル $SUBAGENT_MODEL で動かします（forkは親のモデルのまま）。"
   fi
   echo "#$ISSUE_NUMBER: ${AGENT_DISPLAY_NAME}セッション「$SESSION_NAME」を権限モード $PERMISSION_MODE で起動します..."
+  ;;
+gemini)
+  GEMINI_RULES="$SESSION_ALLOWED_TOOLS,$(agent_gemini_allowed_tools "$ISSUE_NUMBER" "$SCRIPT_DIR")"
+  if [[ -d "$SHARED_CONTEXT_DIR" ]]; then
+    GEMINI_RULES+=",Read(/$SHARED_CONTEXT_DIR/**)"
+  fi
+  agent_cli_build_gemini_args "$GEMINI_RULES" "$GEMINI_HOOK_DIR"
+  AGENT_LAUNCH_ARGS=("${AGENT_CLI_ARGS[@]}")
+  KICKOFF_PROMPT="$KICKOFF_PROMPT"$'\n'"$(agent_cli_gemini_supplement "$SCRIPT_DIR")"
+  echo "#$ISSUE_NUMBER: ${AGENT_DISPLAY_NAME}セッション「$SESSION_NAME」を起動します。許可規則に無い操作は端末で確認を求めます。"
   ;;
 codex)
   # 第2引数はワークスペースの根。ここは`cd`済みでworktreeそのものだが、**明示して渡す**

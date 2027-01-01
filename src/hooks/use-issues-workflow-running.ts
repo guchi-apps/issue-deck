@@ -91,7 +91,7 @@ export function useIssuesWorkflowRunning(
       setRunning(Object.fromEntries(results));
     }
 
-    poll();
+    poll().catch(console.error);
     const intervalId = setInterval(poll, POLL_INTERVAL_MS);
 
     return () => {

@@ -78,6 +78,7 @@ import {
   findDispatchJobForIssue,
   isActiveDispatchJobStatus,
   isDispatchAgentSelectable,
+  hostSupportsAgent,
   resolveDefaultDispatchHost,
   resolveDispatchTargetRejection,
   type DispatchAgent,
@@ -325,6 +326,7 @@ type StartImplementationDialogProps = {
 function pickAgentUsage<T>(agent: DispatchAgent, usage: Record<DispatchAgent, T>): T {
   switch (agent) {
     case "claude":
+    case "gemini":
     case "codex":
       return usage[agent];
     default:
@@ -406,7 +408,7 @@ export function StartImplementationDialog({
   const claudeLocalModelRef = useRef(claudeLocalModel);
   const codexModelSettingRef = useRef(codexModelSetting);
   /** 初期値が「おまかせ」のときの自動判定を、この開いている間にもう走らせたか（#3106。#3192でエージェント別） */
-  const autoPickedRef = useRef<Record<DispatchAgent, boolean>>({ claude: false, codex: false });
+  const autoPickedRef = useRef<Record<DispatchAgent, boolean>>({ claude: false, codex: false, gemini: false });
   /**
    * 「おまかせ」の判定（#2723）。**押したとき、または初期値が「おまかせ」でモデル欄が出たときに
    * 走り、結果は開いている間だけ持つ。** 走っている間は「開始する」を押させない——決まる前に
@@ -497,7 +499,7 @@ export function StartImplementationDialog({
     setDeepSeekModel(DEEPSEEK_LOCAL_MODEL_VALUES[0]);
     setModel(claudeLocalModelRef.current);
     setCodexModel(resolveCodexInitialModel(codexModelSettingRef.current));
-    autoPickedRef.current = { claude: false, codex: false };
+    autoPickedRef.current = { claude: false, codex: false, gemini: false };
     // 前に開いたときの判定結果は持ち越さない。Issueの内容もラベルも変わっているかもしれない
     resetClaudeModelPick();
     resetCodexModelPick();
@@ -645,6 +647,7 @@ export function StartImplementationDialog({
   const defaultUsage = pickAgentUsage<typeof claudeUsage.data | typeof codexUsage.data>(defaultDispatchAgent, {
     claude: claudeUsage.data,
     codex: codexUsage.data,
+    gemini: null,
   });
   useEffect(() => {
     if (!open || !showAgents || agentTouchedRef.current) return;
@@ -666,7 +669,7 @@ export function StartImplementationDialog({
    * 実際に積むエージェント。**選択欄を出していない実行先では既定へ落とす。**
    * サブPCでCodexを選んだ後にGitHub Actionsへ切り替えても、選択が残ったまま付いていかない。
    */
-  const effectiveAgent: DispatchAgent = showAgents ? chosenAgent : DEFAULT_DISPATCH_AGENT;
+  const effectiveAgent: DispatchAgent = showAgents && hostSupportsAgent(selectedHost, chosenAgent) ? chosenAgent : DEFAULT_DISPATCH_AGENT;
   /**
    * モデルを選ばせるか（#2717・#3192）。**サブPCを選んでいるとき。** Claude Codeでも
    * Codexでも出し、欄の中身（候補・「おまかせ」の判定）だけがエージェントで変わる。
@@ -674,14 +677,18 @@ export function StartImplementationDialog({
    * GitHub Actionsは設定を全体で読む別経路（`reusable-issue-dispatch.yml`）で、ジョブに
    * 積んだ値は届かない。「コピー」の2つは起動そのものを人が行うため、選ばせても反映しようがない。
    */
-  const showModels = effectiveTarget.kind === "host" || isScheduledTarget;
+  const showModels = effectiveAgent !== "gemini" && (effectiveTarget.kind === "host" || isScheduledTarget);
   // Codexを選べないホストでも、DeepSeekを選べるならエージェント欄を出す（#6353）
   const showAgentRow = showAgents || (showModels && canUseDeepSeek);
-  const agentEntries = showAgents ? AGENT_ENTRIES : AGENT_ENTRIES.filter((entry) => entry.agent === DEFAULT_DISPATCH_AGENT);
+  const agentEntries = showAgents
+    ? [...AGENT_ENTRIES, { agent: "gemini" as const, icon: SquareTerminal }].filter(({ agent }) =>
+        hostSupportsAgent(selectedHost, agent),
+      )
+    : AGENT_ENTRIES.filter((entry) => entry.agent === DEFAULT_DISPATCH_AGENT);
   const isCompactAgentRow = canUseDeepSeek && agentEntries.length === 2;
   // 種別ごとのモデル選択（#5720）。**種別を足したら1件足す**（`Record`なので漏れは型エラーになる）
   const modelSlots: Record<
-    DispatchAgent,
+    Exclude<DispatchAgent, "gemini">,
     {
       pick: typeof claudeModelPick;
       choice: ModelChoice | CodexModelChoice;
@@ -713,7 +720,7 @@ export function StartImplementationDialog({
       setChoice: (next) => setCodexModel(next as CodexModelChoice),
     },
   };
-  const modelSlot = modelSlots[effectiveAgent];
+  const modelSlot = modelSlots[effectiveAgent === "gemini" ? "claude" : effectiveAgent];
   const runModelPick = modelSlot.pick.pick;
   const isInitialAutoPick = modelSlot.isInitialAutoPick;
   /**
@@ -953,7 +960,7 @@ export function StartImplementationDialog({
       hostName,
       agent: effectiveAgent,
       model: effectiveModel,
-      modelPick: modelPickRecord,
+      modelPick: effectiveAgent === "gemini" ? null : modelPickRecord,
     });
     // 拒否された理由は`dispatch.error`に入る。ダイアログは閉じない（選び直せるように）。
     // ピン留めも解き、拒否された時点の状態で選択欄を出し直す（#1318）
@@ -1198,6 +1205,7 @@ export function StartImplementationDialog({
                   正は`CODEX_LIMITATIONS`。配色は確認待ちの表示（`CheckUserReasonNotice`）に
                   合わせてamberで揃える。**Claude Codeでは何も出さない**（#3119。通知・承認・
                   Remote Controlが使えるのは既定の動作で、毎回読ませる文ではない） */}
+                {effectiveAgent === "gemini" && <p className="text-xs text-muted-foreground">Antigravity CLI の既定モデルで開始します。許可済みでない操作は端末で確認が必要で、その待ちは画面に出ません。会話の再開・追加指示・引き継ぎ・使用量表示は未対応です。</p>}
               {effectiveAgent === "codex" && <CodexLimitationsNotice />}
             </div>
           )}

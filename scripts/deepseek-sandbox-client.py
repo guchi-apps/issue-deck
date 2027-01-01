@@ -10,6 +10,7 @@
   ids comment [--pr] <<'EOF'        担当Issue（--prは担当PR）へコメントする
   ids ask <<'EOF'                   Issueへ相談を書き、人の確認待ちにする
   ids plan <<'EOF'                  計画を出し、承認・修正を待つ
+  ids artifact <HTMLファイル>       見た目案を登録する
   ids plan-wait <ID>                区切りで返った計画の判断を待ち直す
   ids plan-review                   計画レビューが届くのを待つ
   ids wait <依存先owner/repo> <番号> <issue|pr> <条件> "<理由>" [--until <日時> [--then confirm|ready]]
@@ -195,6 +196,16 @@ def main(argv):
         return call("ask", {"body": sys.stdin.read()})
     if command == "plan" and not args:
         return call("plan", {"plan": sys.stdin.read()})
+    if command == "artifact" and len(args) == 1:
+        try:
+            with open(args[0], "rb") as handle:
+                raw = handle.read(2 * 1024 * 1024 + 1)
+            if len(raw) > 2 * 1024 * 1024 or not args[0].lower().endswith((".html", ".htm")):
+                raise ValueError("HTMLは2MiB以下の.htmlまたは.htmファイルにしてください。")
+            return call("artifact", {"html": raw.decode("utf-8")})
+        except (OSError, ValueError) as error:
+            print(f"HTMLを読み込めません: {error}", file=sys.stderr)
+            return 1
     if command == "plan-wait" and len(args) == 1:
         return call("plan-wait", {"id": args[0]})
     if command == "wait" and len(args) >= 5:

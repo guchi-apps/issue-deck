@@ -99,7 +99,7 @@ export function usePushSubscription(enabled: boolean) {
       }
 
       if (!cancelled) setIsLoading(false);
-    })();
+    })().catch(console.error);
 
     return () => {
       cancelled = true;

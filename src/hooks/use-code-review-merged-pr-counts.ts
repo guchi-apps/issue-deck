@@ -55,7 +55,7 @@ export function useCodeReviewMergedPrCounts(rangeKeys: readonly string[]): {
       }
     }
 
-    load();
+    load().catch(console.error);
 
     return () => {
       cancelled = true;

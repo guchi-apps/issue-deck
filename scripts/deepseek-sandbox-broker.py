@@ -44,6 +44,7 @@ FORBIDDEN_MARKER = re.compile(r"<!--\s*(?:supervisor:|issue-deck-agent:(?:planne
 MAX_TEXT = 60000
 MAX_BUNDLE = 200 * 1024 * 1024
 MAX_REQUEST = 50 * 1024 * 1024
+MAX_ARTIFACT = 2 * 1024 * 1024
 PLAN_CALL_WAIT_SECONDS = "540"
 TRANSCRIPT_NAME = re.compile(r"^(?:[0-9a-f-]{8,64}|agent-[A-Za-z0-9_-]{1,64})\.jsonl$")
 TOOL_NAMES = {"Bash", "Read", "Edit", "Write", "Grep", "Glob", "Task", "Agent", "TodoWrite", "NotebookEdit"}
@@ -77,6 +78,7 @@ class Config:
         self.model_base_url = env.get("IDS_MODEL_BASE_URL", "")
         self.model_key = env.get("IDS_MODEL_KEY", "")
         self.plan_required = env.get("IDS_PLAN_REQUIRED") == "1"
+        self.artifact_required = env.get("IDS_ARTIFACT_REQUIRED") == "1"
         self.projects_dir = env.get("IDS_PROJECTS_DIR") or str(Path.home() / ".claude" / "projects")
         self.app_base_url = env.get("APP_BASE_URL", "").rstrip("/")
         self.dispatch_secret = env.get("DISPATCH_SECRET", "")
@@ -205,9 +207,6 @@ def prepare(config):
     check_uncommitted(config)
     issue, comments = fetch_issue(config)
     labels = [label["name"] for label in issue.get("labels", [])]
-    if "25.artifact-required" in labels:
-        raise Refused("`25.artifact-required`のIssueは、DeepSeekの隔離セッションでは扱えません（成果物を登録できません）。")
-
     for directory in (config.host, config.work, config.claude, config.sandbox / "home", config.sandbox / "prompt"):
         directory.mkdir(parents=True, exist_ok=True)
     os.chmod(config.sandbox, 0o700)
@@ -320,7 +319,7 @@ class Broker:
         if not config.app_base_url or not config.dispatch_secret:
             raise Refused("公開情報の点検の宛先（dispatch.env）が無いため、送れません。")
         result = {"terms": False, "hit": False}
-        for start in range(0, len(text), MAX_TEXT):
+        for start in range(0, len(text), MAX_TEXT - 1000):
             request = urllib.request.Request(
                 f"{config.app_base_url}/api/dispatch/privacy/precheck",
                 data=json.dumps({"repositoryFullName": config.repository, "text": text[start : start + MAX_TEXT]}).encode(),
@@ -386,6 +385,8 @@ class Broker:
         with self.lock:
             if config.plan_required and not self.state.read().get("approved"):
                 raise Refused("このIssueは計画の承認が必要です。`ids plan`で計画を出し、承認を受けてからpushしてください。")
+            if config.artifact_required and not self.state.read().get("artifact_approved"):
+                raise Refused("見た目案を登録し、`ids plan`で承認を受けてからpushしてください。")
             repo = config.host_git
             if not Path(repo).exists():
                 run(["git", "init", "--quiet", "--bare", repo])
@@ -546,25 +547,75 @@ class Broker:
         return run([path, *args], input_text=input_text, cwd=config.worktree, env=environment, check=False, timeout=timeout)
 
     def plan(self, payload, wait_id=None):
+        with self.lock:
+            return self._plan(payload, wait_id)
+
+    def _plan(self, payload, wait_id=None):
         args, text = ["-"], None
         if wait_id is None:
             text = str(payload.get("plan", ""))
             self.check_post(text, "計画")
-            self.state.update(approved=False)
+            artifact = self.state.read().get("artifact_url")
+            if self.config.artifact_required and not artifact:
+                raise Refused("先に`ids artifact <HTMLファイル>`で見た目案を登録してください。")
+            if self.config.artifact_required:
+                text += f"\n\n見た目案: {artifact}\n"
+            self.state.update(approved=False, artifact_approved=False, pending_plan=None)
         else:
             if not re.match(r"^[A-Za-z0-9_-]{1,64}$", wait_id):
                 raise Refused("計画のIDの形式が違います。")
+            if wait_id != self.state.read().get("pending_plan"):
+                raise Refused("このセッションで待機中の計画IDではありません。")
             args = ["--wait", wait_id]
         result = self.script(
             "submit-plan.sh", args, input_text=text,
             env={"ISSUE_DECK_PLAN_STDIN_ONLY": "1", "SESSION_PLAN_CALL_WAIT_SECONDS": PLAN_CALL_WAIT_SECONDS},
         )
-        if result.returncode == 0 and "承認されました" in result.stdout:
-            self.state.update(approved=True)
+        if result.returncode == 0 and "計画がissue-deckの画面で承認されました。実装へ進んでください。" in result.stdout.splitlines():
+            self.state.update(approved=True, artifact_approved=bool(self.state.read().get("artifact_url")), pending_plan=None)
+        elif result.returncode == 4:
+            match = re.search(r"submit-plan\.sh --wait ([A-Za-z0-9_-]+)", result.stdout)
+            self.state.update(pending_plan=match.group(1) if match else None)
+        else:
+            self.state.update(pending_plan=None)
         output = re.sub(r"\S*submit-plan\.sh --wait", "ids plan-wait", result.stdout)
         if result.returncode not in (0, 4):
             output += "\n" + result.stderr.strip()[-600:]
         return output, result.returncode
+
+    def artifact(self, payload):
+        with self.lock:
+            html = payload.get("html")
+            if not isinstance(html, str) or not html.strip() or len(html.encode("utf-8")) > MAX_ARTIFACT:
+                raise Refused("HTMLは空でないUTF-8、2MiB以下にしてください。")
+            # 投稿と同じ検査をサイズ制限だけ分けて適用する。
+            reasons = CHECKS.check_text(html, "見た目案")
+            if FORBIDDEN_MARKER.search(html) or (self.config.model_key and self.config.model_key in html):
+                reasons.append("見た目案: 制御用の印またはモデルのAPIキー")
+            if not reasons and self.privacy_precheck(html)["hit"]:
+                reasons.append("見た目案: 公開情報の点検に該当")
+            if reasons:
+                raise Refused("見た目案に送れない内容が含まれています。取り除いて送り直してください。")
+            if not self.config.app_base_url or not self.config.dispatch_secret:
+                raise Refused("アーティファクトの登録先がありません。")
+            self.state.update(approved=False, artifact_approved=False, pending_plan=None, artifact_url=None)
+            data = {"repository": self.config.repository, "issue": self.config.issue,
+                    "sourcePath": f"deepseek-artifact:{self.config.repository}#{self.config.issue}", "html": html}
+            request = urllib.request.Request(
+                f"{self.config.app_base_url}/api/dispatch/sessions/artifact",
+                data=json.dumps(data).encode(),
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.config.dispatch_secret}"},
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    artifact_id = json.load(response)["artifact"]["id"]
+                if not isinstance(artifact_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", artifact_id):
+                    raise ValueError("invalid artifact id")
+            except (OSError, ValueError, KeyError, TypeError):
+                raise Refused("アーティファクトを登録できませんでした。")
+            url = f"{self.config.app_base_url}/artifacts/{artifact_id}"
+            self.state.update(artifact_url=url)
+            return f"登録しました: {url}\n`ids plan`で見た目案の承認を受けてください。"
 
     def plan_review(self, _payload):
         result = self.script("wait-plan-review.sh", [str(self.config.issue), "--repo", self.config.repository])
@@ -652,6 +703,7 @@ class Broker:
             "plan-review": self.plan_review,
             "wait": self.wait,
             "hook": self.hook,
+            "artifact": self.artifact,
         }.get(name)
         if handler is None:
             raise Refused(f"対応していない依頼です: {name}")

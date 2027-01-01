@@ -12,6 +12,7 @@
 - Actions側のトークンと自己ループ防止: [actions-token-model.md](actions-token-model.md)
 - 無人実行フローの全体像: [multi-agent-workflow.md](multi-agent-workflow.md)・[multi-agent/](multi-agent/)
 - IssueDeck Chat・Slack起案（どちらも撤去済み。残るのはアプリ内AIのCodex実行が使う`src/lib/chat/codex-turn-*.ts`とDBのテーブル）: [chat.md](chat.md)（#6224）
+- Gemini（Antigravity CLI）の実装セッション（起動引数・許可規則・フック `scripts/antigravity-hook.py`・`scripts/agent-own-branch.sh`）: [multi-agent/antigravity.md](multi-agent/antigravity.md)
 - アプリ内AI（要約・検索・文章整理など）をGPT系選択時にサブPCのCodex CLIで動かす経路と、機能ごとのClaude停止時の可否: [app-ai-codex.md](app-ai-codex.md)
 - UIの不適切なデザイン（左端の色付き帯・グラデーション・絵文字アイコン・大きな影）の静的検出（`scripts/check-ui-design.mjs`、CIの`ui-design-notice`は警告のみ）: [ui-design-lint.md](ui-design-lint.md)（#5465）
 - リポジトリだけを指定してサブPCにClaude Codeのセッションを立て、Claude Codeアプリへ移動する「リモートセッション」（`src/lib/dispatch/remote-session*.ts`・`src/app/api/remote-sessions/`・`scripts/start-remote-session.sh`）: [remote-session.md](remote-session.md)（#4743）

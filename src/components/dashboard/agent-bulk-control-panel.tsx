@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
  * 一覧のカードに出す短い表示名（#6010）。横2列のカードを1行に収めるためで、
  * 詳細ダイアログと読み上げの名前は`describeDispatchAgent`の正式名のまま。
  */
-const AGENT_CARD_NAMES: Record<DispatchAgent, string> = { claude: "Claude", codex: "Codex" };
+const AGENT_CARD_NAMES: Record<DispatchAgent, string> = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
 
 /**
  * エージェント（Claude Code・Codex CLI）ごとに、実行中セッションの一括停止と新規実行の
@@ -218,10 +218,10 @@ function AgentBulkControlRow({
           </div>
           {!running && (
             <p className="text-xs text-muted-foreground">
-              新規実行をオンにしても、止めたセッションは動きません。下の「再開」で再開します。
+              {agent === "gemini" ? "新規実行のみ再び許可できます。中断した会話は端末で確認してください。" : "新規実行をオンにしても、止めたセッションは動きません。下の「再開」で再開します。"}
             </p>
           )}
-          <div className="flex items-center gap-2">
+          {(running || agent !== "gemini") && <div className="flex items-center gap-2">
             <span className="text-sm">
               {running ? "動いているセッションを一括で中断" : "一括停止したセッションを再開"}
             </span>
@@ -250,7 +250,7 @@ function AgentBulkControlRow({
                 </button>
               )}
             </div>
-          </div>
+          </div>}
           {aliveSessions.length > 0 && (
             <ul className="list-disc pl-4 text-xs text-muted-foreground">
               {aliveSessions.map((session) => (
@@ -275,9 +275,7 @@ function AgentBulkControlRow({
               <div>
                 <p>
                   動いているセッション（{aliveSessions.length}件）へ中断（Ctrl-C相当）を送り、新規実行も
-                  ブロックします。セッション自体は残り、「再開」を押すと続きから動かせます
-                  （トグルをオンにするだけなら、新規実行のブロック解除だけで、止めたセッションは
-                  動きません）。
+                  ブロックします。{agent === "gemini" ? "中断した会話は画面から再開できません。" : "「再開」を押すと続きから動かせます。トグルをオンにするだけでは再開しません。"}
                 </p>
                 {aliveSessions.length > 0 && (
                   <ul className="mt-2 list-disc pl-4">

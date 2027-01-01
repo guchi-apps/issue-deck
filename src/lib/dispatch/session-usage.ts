@@ -59,7 +59,8 @@ export type SessionUsageKind = (typeof SESSION_USAGE_KINDS)[number];
  * 列は`VarChar(32)`なので長さもここで抑える。
  */
 export const SESSION_USAGE_KIND_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
-export const SESSION_USAGE_AGENTS = AGENT_IDS;
+// Antigravity には使用量の取り込み経路がない。
+export const SESSION_USAGE_AGENTS: readonly (typeof AGENT_IDS)[number][] = AGENT_IDS.filter((id) => id !== "gemini");
 export type SessionUsageAgent = (typeof SESSION_USAGE_AGENTS)[number];
 
 export type SessionUsageReport = {

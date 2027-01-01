@@ -2102,6 +2102,8 @@ describe("エージェントの選択（#2505）", () => {
 
   it("既定以外は申告しているホストにしか積ませない", () => {
     expect(resolveDispatchAgentRejection(host(), "codex")).toBeNull();
+    expect(resolveDispatchAgentRejection(host(), "gemini")).toContain("Gemini");
+    expect(resolveDispatchAgentRejection(host({ geminiCapable: true, codexCapable: null }), "gemini")).toBeNull();
     expect(resolveDispatchAgentRejection(host({ codexCapable: false }), "codex")).toContain(
       "Codex CLI",
     );

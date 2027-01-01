@@ -122,6 +122,8 @@ export function SessionHandoffButton({
   const open = isControlled ? controlledOpen === true : uncontrolledOpen;
   const setOpen = isControlled ? onOpenChange : setUncontrolledOpen;
   const fromAgent: DispatchAgent = resolveIssueImplementationAgent(session);
+  // Geminiは会話の転記を読む経路が無く、要約を作れない（#6768）
+  const canHandoff = fromAgent !== "gemini";
   const alive = session.state === "ALIVE";
 
   const [agent, setAgent] = useState<DispatchAgent>(pickHandoffInitialAgent(fromAgent));
@@ -168,7 +170,7 @@ export function SessionHandoffButton({
 
   // 種別ごとのモデル選択（#5720）。**種別を足したら1件足す**（`Record`なので漏れは型エラーになる）
   const modelSlots: Record<
-    DispatchAgent,
+    Exclude<DispatchAgent, "gemini">,
     {
       pick: typeof claudeModelPick;
       choice: ClaudeChoice | CodexChoice;
@@ -196,7 +198,7 @@ export function SessionHandoffButton({
       setChoice: (next) => setCodexModel(next as CodexChoice),
     },
   };
-  const modelSlot = modelSlots[agent];
+  const modelSlot = modelSlots[agent === "gemini" ? "claude" : agent];
   const runModelPick = modelSlot.pick.pick;
   const isInitialAutoPick = modelSlot.isInitialAutoPick;
   const modelPick = modelSlot.pick;
@@ -241,6 +243,7 @@ export function SessionHandoffButton({
 
   const quotas: Record<DispatchAgent, ReturnType<typeof summarizeAgentQuota>> = {
     claude: summarizeAgentQuota(claudeUsage.data?.windows),
+    gemini: summarizeAgentQuota(undefined),
     codex: summarizeAgentQuota(codexUsage.data?.windows),
   };
   const fromQuota = quotas[fromAgent];
@@ -300,6 +303,8 @@ export function SessionHandoffButton({
     if (created) onCommentCreated(created);
     setOpen(false);
   }
+
+  if (!canHandoff) return null;
 
   return (
     <>

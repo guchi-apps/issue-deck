@@ -63,7 +63,7 @@ export function PullRequestMergeReviewGate({
       } catch {
         if (!cancelled) setFindings({ status: "failed" });
       }
-    })();
+    })().catch(console.error);
     return () => {
       cancelled = true;
     };

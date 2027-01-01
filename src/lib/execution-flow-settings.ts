@@ -99,6 +99,8 @@ function localModel(setting: ClaudeLocalModelSetting | CodexModelSetting, agent:
       return describeClaudeModel(setting as ClaudeModel);
     case "codex":
       return describeCodexModel(setting as never);
+    case "gemini":
+      return "Antigravity の既定モデル";
     default:
       return assertNeverAgent(agent);
   }
@@ -110,6 +112,8 @@ function planReviewModel(settings: ExecutionFlowSettings, agent: PlanReviewAgent
       return describeClaudeModel(settings.planReviewClaudeModel);
     case "codex":
       return describeCodexModel(settings.planReviewCodexModel);
+    case "gemini":
+      return "Antigravity の既定モデル";
     default:
       return assertNeverAgent(agent);
   }
@@ -302,6 +306,7 @@ function agentLabel(agent: PlanReviewAgent) {
 /** 実装したCLIの側で走るレビュー指摘修正の行（流れの一覧の`name`）。種別を足したら行も足す */
 const REVIEW_FIX_FLOW_NAMES: Readonly<Record<AgentId, string>> = {
   claude: "レビュー指摘修正（Claude）・CI自動修正・コンフリクト解消・PR repair",
+  gemini: "レビュー指摘修正（Gemini）",
   codex: "レビュー指摘修正（Codex）",
 };
 

@@ -321,7 +321,18 @@ record_codex_thread() {
   local thread="${BASH_REMATCH[1]}"
   session_state_write_codex_thread "$NOTIFY_TMUX_SESSION" "$thread" || true
   name_codex_thread "$thread"
+  project_codex_thread "$thread"
   return 0
+}
+
+# プロジェクト分類は作業ディレクトリを変えず、Codexのメタデータへ設定する。
+# 起動を妨げないよう切り離す。再開時も同じリポジトリへ割り当て直す。
+project_codex_thread() {
+  [[ -n "$1" && -n "$REPO_SLUG" ]] || return 0
+  local runner=(setsid)
+  command -v setsid >/dev/null 2>&1 || runner=()
+  "${runner[@]}" timeout 30 python3 "$SCRIPT_DIR/lib/codex-thread-project.py" "$1" "$REPO_SLUG" >/dev/null 2>&1 &
+  disown 2>/dev/null || true
 }
 
 # 手作業セッション（Claude Code）のsessionIdを残す（#4231。横断質問セッション〈#3033・#5051で撤去〉から引き継いだ）。
@@ -1773,6 +1784,14 @@ if event == "PreToolUse" and hook.get("tool_name", "") == "AskUserQuestion":
 # 記録（`PermissionRequest`）があれば指紋で照合し、無ければ（質問・計画の待ち、`PermissionRequest`が
 # 飛ばなかった版）サブエージェントの呼び出し（`agent_id`付き）だけを捨てる。照合に外れて
 # 外し損ねても、応答終了（`Stop`）が保険として外す。
+if os.environ.get("ISSUE_DECK_AGENT") == "gemini":
+    if event == "AntigravityWorking":
+        print("report", "working", "working")
+        sys.exit(0)
+    if event == "AntigravityIdle":
+        print("report", "Stop", "waiting_input")
+        sys.exit(0)
+
 if event == "PostToolUse":
     if os.environ.get("NOTIFY_LAST_STATE_EVENT", "") != "permission_prompt":
         print("skip")

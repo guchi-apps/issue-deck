@@ -47,6 +47,7 @@ export const CODEX_MODEL_PICK_CANDIDATES = CODEX_LOCAL_MODEL_VALUES;
 
 /** エージェントごとの候補。`parseModelPick`が候補外の応答を弾くのに使う */
 const CANDIDATES_BY_AGENT: Readonly<Record<ModelPickAgent, readonly string[]>> = {
+  gemini: [],
   claude: MODEL_PICK_CANDIDATES,
   codex: CODEX_MODEL_PICK_CANDIDATES,
 };
@@ -180,6 +181,7 @@ export function pickModelByRule(
       break;
     case "codex":
       return pickCodexModelByRule(input, has, bodyLength);
+    case "gemini": throw new Error("Gemini はモデルの自動判定に未対応です");
     default:
       return assertNeverAgent(agent);
   }
@@ -256,6 +258,7 @@ const CLAUDE_PICK_GUIDE = `- ${CLAUDE_PICK_POLICY}
 const PICK_PROMPT_BY_AGENT: Readonly<
   Record<ModelPickAgent, { options: string; guide: string; example: string; modelList: string; policy: string }>
 > = {
+  gemini: { options: "", guide: "", example: "", modelList: "", policy: "" },
   claude: {
     options: CLAUDE_PICK_OPTIONS,
     guide: CLAUDE_PICK_GUIDE,
@@ -419,6 +422,7 @@ export function buildModelPickState(input: ModelPickInput): Record<string, unkno
 const CHOICE_CRITERIA_BY_AGENT: Readonly<
   Record<ModelPickAgent, Readonly<Record<string, string>>>
 > = {
+  gemini: {},
   claude: {
     haiku:
       "文言の変更・要素の配置の入れ替え・設定値の修正のような簡単な作業（変更が数行〜1ファイルに収まりロジックの判断を伴わないときだけ。迷ったときはsonnet）",

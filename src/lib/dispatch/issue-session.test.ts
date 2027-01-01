@@ -68,6 +68,9 @@ function working(
 }
 
 describe("resolveIssueImplementationAgent", () => {
+  it("スレッドIDがないGeminiをClaudeと区別する", () => {
+    expect(resolveIssueImplementationAgent(session({ agent: "gemini", codexThreadKnown: null }))).toBe("gemini");
+  });
   it("nullだけをClaude Codeとして扱う", () => {
     expect(resolveIssueImplementationAgent(session({ codexThreadKnown: null }))).toBe("claude");
   });

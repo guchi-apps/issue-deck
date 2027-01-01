@@ -33,10 +33,11 @@ export type IssueImplementationAgent = AgentId;
  * （またはCodex対応前のpoller）なので、truthy判定にはしない。
  */
 export function resolveIssueImplementationAgent(
-  // **読むのは`codexThreadKnown`だけ。** 送り先の判定（#2919）のように、セッションの一部しか
+  // 旧pollerではcodexThreadKnownから判定する。 送り先の判定（#2919）のように、セッションの一部しか
   // 持たない値からも同じ判定を使えるようにしておく
-  session: Pick<DispatchSessionView, "codexThreadKnown">,
+  session: Pick<DispatchSessionView, "codexThreadKnown" | "agent">,
 ): IssueImplementationAgent {
+  if (session.agent === "gemini" || session.agent === "claude" || session.agent === "codex") return session.agent;
   return session.codexThreadKnown === null ? "claude" : "codex";
 }
 

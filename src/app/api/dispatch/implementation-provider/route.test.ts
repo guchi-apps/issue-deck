@@ -21,6 +21,12 @@ describe("実装担当API", () => {
     resolve.mockResolvedValue(null); expect((await post(valid)).status).toBe(409);
     resolve.mockResolvedValue("codex"); expect(await (await post(valid)).json()).toEqual({ provider: "codex", source: "implementation" });
   });
+  it("Gemini実装のレビュー・修正担当はClaudeを返す", async () => {
+    resolve.mockResolvedValue("gemini");
+    const res = await post(valid);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ provider: "claude", source: "implementation" });
+  });
   it("Actionsの実行・試行を識別して記録する", async () => {
     expect((await post({ ...valid, action: "record", agent: "claude", runId: "123", attempt: 2 })).status).toBe(200);
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ runKey: "actions:123:2", agent: "claude", source: "actions" }));

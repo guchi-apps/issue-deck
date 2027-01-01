@@ -1,3 +1,4 @@
+import { resolveIssueImplementationAgent } from "./issue-session";
 import { recordImplementationRun } from "@/lib/dispatch/implementation-provider";
 import type { DispatchSession } from "@prisma/client";
 
@@ -74,6 +75,7 @@ function toSessionView(session: DispatchSession): DispatchSessionView {
     reapReason: parseSessionReapReason(session.reapReason),
     // Codexのセッションの宛先が分かっているか（#2519）。**Claude Codeの行では`null`**で、
     // 追加指示の判定に効かない
+    agent: session.agent,
     codexThreadKnown: session.codexThreadKnown,
     codexThreadId: session.codexThreadId,
     // 未コミットの変更の件数（#4881）。「セッション終了」の確認ダイアログが使う
@@ -486,6 +488,7 @@ export async function reportDispatchSessions(params: {
         // 1巡目の報告で既に止まっている場合（起動から猶予を過ぎてからpollerが最初に見た場合）
         ...(startingTransition === "enter" ? { activity: "NOT_STARTED", activityAt: now } : {}),
         ...reap,
+        agent: report.agent ?? null,
         ...codexThread,
         ...codexThreadId,
         ...step,
@@ -544,6 +547,7 @@ export async function reportDispatchSessions(params: {
         ...(startingTransition === "leave" ? { activity: null, activityAt: null } : {}),
         // **`revived`の後に置く**（立ち上がり直した行では、捨てた後にこの巡の値を入れる）
         ...reap,
+        agent: report.agent ?? null,
         ...codexThread,
         ...codexThreadId,
         ...step,
@@ -568,7 +572,7 @@ export async function reportDispatchSessions(params: {
       await recordImplementationRun({
         repositoryFullName: stored.repositoryFullName, issueNumber: stored.issueNumber,
         runKey: `local:${stored.id}:${stored.firstSeenAt.toISOString()}`,
-        agent: stored.codexThreadKnown === null ? "claude" : "codex", source: "local",
+        agent: resolveIssueImplementationAgent(stored), source: "local",
         startedAt: stored.firstSeenAt,
       });
     }

@@ -1752,7 +1752,7 @@ export function MobileIssueDetail({
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                       e.preventDefault();
-                      handleCreateComment();
+                      handleCreateComment().catch(console.error);
                     }
                   }}
                 />

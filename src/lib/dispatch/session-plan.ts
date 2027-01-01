@@ -66,6 +66,8 @@ function planReviewAgentSettingFor(
       return setting?.planReviewAgentForClaude;
     case "codex":
       return setting?.planReviewAgentForCodex;
+    case "gemini":
+      return undefined;
     default:
       return assertNeverAgent(source);
   }
