@@ -44,6 +44,9 @@ def request(name, body):
     lines = header.decode("latin-1").split("\r\n")
     status = int(lines[0].split()[1])
     fields = dict(line.split(": ", 1) for line in lines[1:] if ": " in line)
+    # フックの返り値はClaude Codeが標準出力から読む（返事の終了時の差し戻し。#6809）
+    if name == "hook" and status == 200 and content.strip():
+        print(content.decode("utf-8", "replace"))
     return status, int(fields.get("X-Exit-Code", "0" if status == 200 else "1")), content
 
 
@@ -101,10 +104,7 @@ def hook():
         if data.get("hook_event_name") == "Stop":
             data["head"] = git("rev-parse", "HEAD", check=False)
             data["dirty"] = bool(git("status", "--porcelain", check=False))
-        status, _, content = request("hook", json.dumps(data).encode())
-        if status == 200 and content.strip():
-            # 返事の終了時の差し戻し（#6809）
-            print(content.decode("utf-8", "replace"))
+        request("hook", json.dumps(data).encode())
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     return 0
