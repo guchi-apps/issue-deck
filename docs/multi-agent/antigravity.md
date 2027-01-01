@@ -50,6 +50,25 @@
 
 ## 通し確認
 
-検証用の Issue を起動し、作業中の表示、計画の提示と承認、テスト、develop 向けの PR、CLI 終了後の表示の順で確かめる。**対話モードでの通し確認は未実施**（初回設定が本人の操作のため）。非対話での実測は、フックの受信と権限規則まで。
+検証用の Issue を起動し、作業中の表示、計画の提示と承認、テスト、develop 向けの PR、CLI 終了後の表示の順で確かめる。
+
+### 対話モードの実測（#6817）
+
+関連する手作業確認は #6803（本 PR では #6803 を完了扱いにしない）。コミット時点までにエージェント側から実測できた内容は以下のとおり。
+
+- **動作した工程**
+  - 起動と指示読込（tmux セッション起動、`CLAUDE.md`・指示ファイルの読み込み）
+  - 調査（`read_file`、`git`・`gh` の単発実行）
+  - アーティファクト登録（`scripts/lib/issue-artifact.sh` による URL 発行。ただし `scripts/lib/agent-allowed-tools.sh` の `agent_gemini_allowed_tools` には未登録）
+  - 計画の提出・修正依頼の受信・再提出・画面からの承認（`scripts/submit-plan.sh`。待機完了の通知受信を含む）
+  - コメント投稿（リダイレクトを避けるためファイルへ書いて `gh issue comment <番号> --body-file <path>` で実行）
+  - テスト実行（`pnpm test scripts/agent-cli.test.mjs scripts/antigravity-hook.test.mjs scripts/session-notify-turn-end.test.mjs`: `eslint` 0 errors / `tsc --noEmit` 0 errors / `vitest` 3 files 45 tests passed）
+- **稼働中に観測した事象**
+  - 処理が進んでいる状態で「Claude Codeの起動確認で止まっている可能性があります（`SessionStart` フック未着）」の警告コメントと `00.check-user`・`01.check-blocked` が投稿された（原因調査・改修は別対応）。
+- **未確認・後から記録する工程**
+  - 画面での作業中表示・入力待ち表示・CLI 終了後の表示、および端末の確認待ちが出たコマンドの有無（エージェント側からは観測できないため #6803 で利用者が確認する）。
+  - push・develop 向け PR 作成・`11.local` 解除の結果（コミットより後の工程のため、#6817 の Issue コメントへ記録する）。
+
+非対話での事前実測は、フックの受信と権限規則まで。
 
 [フック仕様](https://antigravity.google/docs/hooks/?tab=cli)・[権限設定](https://antigravity.google/docs/permissions/)
