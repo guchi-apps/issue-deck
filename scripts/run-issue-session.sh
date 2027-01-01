@@ -512,8 +512,10 @@ if [[ -n "$DEEPSEEK_MODEL" ]]; then
 
   KICKOFF_PROMPT="Issue #$ISSUE_NUMBERの実装を開始してください。あなたへの指示は $DEEPSEEK_SANDBOX_PROMPT にあります。まずこのファイルを読み、確認を待たずにそのまま指示に従って着手してください。このIssueの作業そのものを Agent ツールのサブエージェントや fork へ委任せず、このセッションで行ってください。"
   if [[ "${ISSUE_DECK_CLAUDE_RESUME:-1}" != "0" ]]; then
-    KICKOFF_PROMPT+=$'\n\n'"前のセッションの作業が残っていることがあります。会話は引き継いでいないので、着手する前に git status、git log origin/develop..HEAD、ids read を確認し、済んでいる作業はやり直さず残りを続けてください。git log HEAD..origin/issue-$ISSUE_NUMBER にコミットがあれば、先にマージしてください。"
+    KICKOFF_PROMPT+=$'\n\n'"前のセッションの作業が残っていることがあります。会話は引き継いでいないので、着手する前に git status、git log origin/develop..HEAD、ids read を確認し、済んでいる作業はやり直さず残りを続けてください。"
   fi
+  # 隔離cloneが残っていれば、過去の会話を再開しない指定でもpush済みの追加分がHEADに無いことがある
+  KICKOFF_PROMPT+=$'\n\n'"着手する前に git log HEAD..origin/issue-$ISSUE_NUMBER を確認し、コミットがあれば先にマージしてください（担当ブランチがまだ無ければ不要です）。"
 
   if [[ -n "$TMUX_SESSION_NAME" ]]; then
     session_state_write_descriptor "$TMUX_SESSION_NAME" "$PWD" "$REPO_SLUG" "$ISSUE_NUMBER" \
