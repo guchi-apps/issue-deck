@@ -1005,6 +1005,7 @@ describe("session_usage_report_payload", () => {
         "cacheRead",
         "codingCostUsd",
         "costUsd",
+        "effort",
         "endedAt",
         "implementationCostUsd",
         "input",

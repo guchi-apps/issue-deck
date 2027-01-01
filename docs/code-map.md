@@ -3553,6 +3553,11 @@ export function POST(request: NextRequest) {
   まで動かず、`ALIVE`のまま立ち上がり直した行では動かない）。**Codexのセッションでは切り替え
   られない**——同じ受け口を`scripts/submit-question.sh`が共有しているのに、CodexにはRemote
   Controlが無いため答える出口が消える）。
+  **同じ詳細画面の「実行環境」（ホスト・エージェント・モデル・エフォート。#6845）は、モデルと
+  エフォートを転記の集計（`SessionUsage`）から引く**（Claudeはassistant行の`effort`、Codexは
+  `turn_context`の`effort`。起動時の指定値は持たない）。「Agent Pitで開く」のURLは
+  `agentpit://session?name=<tmux名>&host=<ホスト名>`（`buildAgentPitSessionUrl`。受け側は
+  `guchi-apps/agent-toban`）。
   **`question.question`はMarkdownとして描画しないプレーンテキスト**（`QuestionBlock`の
   `<p>`）。埋め込まれたコマンドだけは`lib/session-question-commands.ts`の
   `extractQuestionCommandBlocks`が取り出し、`question-command-card.tsx`の枠（実行先の見出し・

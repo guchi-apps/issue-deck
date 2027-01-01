@@ -2528,6 +2528,8 @@ model SessionUsage {
   wrapupCostUsd         Float?
   /// 使われたモデルIDのJSON配列（例: `["claude-opus-5"]`）
   models                String @db.Text
+  /// 直近の応答の推論の深さ（`low`・`medium`など。#6845）。転記に無い・古いpollerの行はnull
+  effort                String? @db.VarChar(16)
 
   /// このセッションの最初／最後の応答の時刻。期間の絞り込みは`endedAt`で行う
   startedAt  DateTime

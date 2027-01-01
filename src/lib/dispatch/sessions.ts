@@ -893,11 +893,13 @@ function parseUsageModels(models: string): string[] {
  * 突き合わせはホスト・`owner/repo`・Issue番号で行う（`SessionUsage`は転記のファイル名と
  * 作業ディレクトリから作られるので、tmuxのセッション名を持っていない）。**同じIssueの前回の
  * セッションを拾わないよう、`endedAt`がそのセッションの`firstSeenAt`以降の行だけを見る。**
+ *
+ * 推論の深さ（#6845）も同じ行から取る。Codexの行も同じ形で突き合わせる。
  */
 async function resolveSessionModels(
   sessions: readonly DispatchSession[],
-): Promise<Map<string, string[]>> {
-  const resolved = new Map<string, string[]>();
+): Promise<Map<string, { models: string[]; effort: string | null }>> {
+  const resolved = new Map<string, { models: string[]; effort: string | null }>();
   if (sessions.length === 0) return resolved;
 
   // いちばん古いセッションの開始時刻より前の行は、どのセッションにも当たらない
@@ -907,7 +909,7 @@ async function resolveSessionModels(
   );
   const rows = await db.sessionUsage.findMany({
     where: {
-      agent: "claude",
+      agent: { in: ["claude", "codex"] },
       endedAt: { gte: earliest },
       OR: sessions.map((session) => ({
         host: session.host,
@@ -916,16 +918,29 @@ async function resolveSessionModels(
         issueNumber: session.issueNumber,
       })),
     },
-    select: { host: true, repositoryFullName: true, issueNumber: true, models: true, endedAt: true },
+    select: {
+      host: true,
+      agent: true,
+      repositoryFullName: true,
+      issueNumber: true,
+      models: true,
+      effort: true,
+      endedAt: true,
+    },
     // 同じセッションに複数の転記が当たる（再開したセッション）ことがあるので、
     // 新しい順に読んで最初に当たったものを採る
     orderBy: { endedAt: "desc" },
   });
 
   for (const session of sessions) {
+    const agent = resolveIssueImplementationAgent({
+      agent: session.agent,
+      codexThreadKnown: session.codexThreadKnown ?? null,
+    });
     const latest = rows.find(
       (row) =>
         row.host === session.host &&
+        row.agent === agent &&
         row.repositoryFullName?.toLowerCase() === session.repositoryFullName.toLowerCase() &&
         row.issueNumber === session.issueNumber &&
         row.endedAt >= session.firstSeenAt,
@@ -933,7 +948,10 @@ async function resolveSessionModels(
     if (!latest) continue;
     const models = parseUsageModels(latest.models);
     if (models.length > 0) {
-      resolved.set(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber), models);
+      resolved.set(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber), {
+        models,
+        effort: latest.effort ?? null,
+      });
     }
   }
   return resolved;
@@ -954,8 +972,8 @@ export async function listDispatchSessions(now: Date = new Date()): Promise<Disp
   // 実際に動いているモデル（#2723）は1クエリでまとめて引く。Issueのタイトルを
   // `listDispatchState`が一括で引いているのと同じ理由で、1件ずつ引かない
   const models = await resolveSessionModels(sessions);
-  return sessions.map((session) => ({
-    ...toSessionView(session),
-    models: models.get(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber)) ?? [],
-  }));
+  return sessions.map((session) => {
+    const usage = models.get(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber));
+    return { ...toSessionView(session), models: usage?.models ?? [], effort: usage?.effort ?? null };
+  });
 }
