@@ -3183,6 +3183,8 @@ model PublicationQuestion {
   kind             String    @db.VarChar(24)
   headSha          String    @db.VarChar(40)
   fixId            String?   @db.VarChar(40)
+  /// 自動修正の確認時に示した区分とファイルの組
+  riskScopes       Json?
   question         String    @db.Text
   detail           String?   @db.Text
   /// [{key, label, description}]
