@@ -47,7 +47,7 @@ import { describeInstructionJobFailure } from "@/lib/dispatch/input-stash";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
 import { enqueueDispatchJob, enqueueSessionControlJob } from "@/lib/dispatch/jobs";
 import { parseDispatchAgent } from "@/lib/dispatch/dispatch-job";
-import { parseCodexLocalModel, parseJobClaudeModel } from "@/lib/app-settings";
+import { parseCodexLocalModel, parseJobClaudeModel, parseGeminiModel } from "@/lib/app-settings";
 import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { defaultVerifyDeps } from "@/lib/execution-plan/register";
@@ -843,7 +843,7 @@ async function relaunchSession(
   const lastLaunch = await db.dispatchJob.findFirst({
     where: { repositoryFullName: row.repositoryFullName, issueNumber: row.issueNumber, kind: "LAUNCH" },
     orderBy: { createdAt: "desc" },
-    select: { targetHost: true, agent: true, claudeModel: true, codexModel: true },
+    select: { targetHost: true, agent: true, claudeModel: true, codexModel: true, geminiModel: true },
   });
   const hostName = row.suspendedHost ?? session?.host ?? lastLaunch?.targetHost;
   if (!hostName) {
@@ -858,6 +858,7 @@ async function relaunchSession(
     agent,
     claudeModel: parseJobClaudeModel(row.suspendedClaudeModel ?? lastLaunch?.claudeModel),
     codexModel: agent === "codex" ? parseCodexLocalModel(lastLaunch?.codexModel) : null,
+    geminiModel: agent === "gemini" ? parseGeminiModel(lastLaunch?.geminiModel) : null,
     requestedByUserId: userId,
     now,
   });

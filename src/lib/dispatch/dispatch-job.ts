@@ -1,3 +1,4 @@
+import { type GeminiModel } from "@/lib/app-settings";
 import type { CodexLocalModel, JobClaudeModel } from "@/lib/app-settings";
 import type { ReviewDeepSeekModel } from "@/lib/review-deepseek";
 import {
@@ -298,7 +299,7 @@ export function describeDispatchAgent(agent: DispatchAgent): string {
  * 分かれている（`claudeModel`・`codexModel`）ため、種別を足したら列とここの`case`を足す。
  */
 export function dispatchJobAgentModel(
-  job: { agent: DispatchAgent; claudeModel?: string | null; codexModel?: string | null },
+  job: { agent: DispatchAgent; claudeModel?: string | null; codexModel?: string | null; geminiModel?: string | null },
 ): string | null {
   switch (job.agent) {
     case "claude":
@@ -306,7 +307,7 @@ export function dispatchJobAgentModel(
     case "codex":
       return job.codexModel ?? null;
     case "gemini":
-      return null;
+      return job.geminiModel ?? null;
     default:
       return assertNeverAgent(job.agent);
   }
@@ -314,7 +315,7 @@ export function dispatchJobAgentModel(
 
 /** 計画レビューの担当表示（「Codex CLI・gpt-5」のように、エージェント名とモデルを文字で出す。#5648）。 */
 export function describePlanReviewAssignee(
-  job: Pick<DispatchJobView, "agent" | "claudeModel" | "codexModel">,
+  job: Pick<DispatchJobView, "agent" | "claudeModel" | "codexModel" | "geminiModel">,
 ): string {
   const model = dispatchJobAgentModel(job);
   return model ? `${describeDispatchAgent(job.agent)}（${model}）` : describeDispatchAgent(job.agent);
@@ -625,6 +626,8 @@ export type DispatchJobView = {
    * 時点の呼び出し元・テストの値を壊さないため（`toJobView`は常に返す）。
    */
   codexModel?: CodexLocalModel | null;
+  /** このIssueだけに使うGeminiのモデル（#6826。`agent`が`gemini`のときだけ）。`null`はCLIの既定 */
+  geminiModel?: GeminiModel | null;
   /**
    * 公開リポジトリのレビューをDeepSeekで実行するときのモデル（#6290。`PLAN_REVIEW`・`CODE_REVIEW`・
    * `RELEASE_REVIEW`だけ）。**`claudeModel`は上書きしない**——実行側が公開を確かめられないときは

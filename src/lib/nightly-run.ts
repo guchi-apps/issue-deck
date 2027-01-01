@@ -290,6 +290,7 @@ export type NightlyRunEntryView = {
   claudeModel: string | null;
   /** #3192。`agent`がcodexのとき、積んだときに指定したモデル（nullは設定に従う） */
   codexModel?: string | null;
+  geminiModel?: string | null;
   optionLabels: string[];
   kind: ScheduledRunKind;
   status: NightlyRunEntryStatus;

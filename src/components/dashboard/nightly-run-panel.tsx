@@ -833,6 +833,7 @@ function QueuedRow({
         {entry.claudeModel && <span className="rounded-full bg-muted px-2 py-px">{claudeModelLabel(entry.claudeModel)}</span>}
         {entry.agent !== DEFAULT_AGENT_ID && <span className="rounded-full bg-muted px-2 py-px">{entry.agent}</span>}
         {entry.codexModel && <span className="rounded-full bg-muted px-2 py-px">{entry.codexModel}</span>}
+        {entry.geminiModel && <span className="rounded-full bg-muted px-2 py-px">{entry.geminiModel}</span>}
         {entry.optionLabels.map((name) => (
           <span key={name} className="rounded-full bg-primary/10 px-2 py-px text-primary">
             {optionLabelTitle(name)}

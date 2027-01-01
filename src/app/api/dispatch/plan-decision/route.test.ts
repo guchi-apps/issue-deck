@@ -242,6 +242,7 @@ describe("POST /api/dispatch/plan-decision", () => {
       agent: "codex",
       claudeModel: null,
       codexModel: "gpt-6-luna",
+      geminiModel: null,
       handoffFrom: "codex",
       handoffTranscript: false,
       requestedByUserId: "user-1",

@@ -416,10 +416,27 @@ describe("StartImplementationDialog", () => {
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       expect(screen.queryByRole("radio", { name: "Codex CLI" })).toBeNull();
       fireEvent.click(screen.getByRole("radio", { name: /Antigravity|Gemini/ }));
-      expect(screen.queryByRole("radiogroup", { name: "モデル" })).toBeNull();
+      // 初期値はCLIの既定で、指定なしとして積む
+      expect(screen.getByRole("radio", { name: /^既定/ }).getAttribute("aria-checked")).toBe("true");
+      expect(screen.queryByRole("radio", { name: /おまかせ/ })).toBeNull();
       clickStart();
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
       expect(enqueue.mock.calls[0][0]).toMatchObject({ agent: "gemini", model: null, modelPick: null });
+    });
+
+    it("Geminiで選んだモデルを積む（#6826）", async () => {
+      dispatchState.hosts = [makeHost({ geminiCapable: true })];
+      renderDialog({ includeDispatchTargets: true });
+      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
+      fireEvent.click(screen.getByRole("radio", { name: "Gemini" }));
+      fireEvent.click(screen.getByRole("radio", { name: /Gemini Hydrogen/ }));
+      clickStart();
+      await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+      expect(enqueue.mock.calls[0][0]).toMatchObject({
+        agent: "gemini",
+        model: "gemini-4-hydrogen-medium",
+        modelPick: null,
+      });
     });
 
     it("対応しているホストでは選択欄を出し、既定はClaude Code", () => {

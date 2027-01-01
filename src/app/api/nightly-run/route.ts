@@ -5,6 +5,7 @@ import {
   launchModelColumns,
   parseCodexLocalModel,
   type LaunchClaudeModel,
+  type GeminiModel,
 } from "@/lib/app-settings";
 import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { requireUserId } from "@/lib/auth-user";
@@ -95,13 +96,14 @@ export async function POST(request: NextRequest) {
   // `model`の語は`agent`で決まる（`POST /api/dispatch`と同じ。#3192）
   let claudeModel: LaunchClaudeModel | null = null;
   let codexModel: ReturnType<typeof parseCodexLocalModel> = null;
+  let geminiModel: GeminiModel | null = null;
   if (payload?.model !== undefined) {
     // DeepSeekも選べる（#6289）。公開リポジトリかどうかは下で確かめ、起動時にも確かめ直す
     const columns = launchModelColumns(agent, payload.model);
     if (!columns) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
-    ({ claudeModel, codexModel } = columns);
+    ({ claudeModel, codexModel, geminiModel } = columns);
   }
   if (isDeepSeekLocalModel(claudeModel) && !(await areAllRepositoriesPublic([target.repositoryFullName]))) {
     return NextResponse.json(
@@ -176,6 +178,7 @@ export async function POST(request: NextRequest) {
         agent,
         claudeModel,
         codexModel,
+        geminiModel,
         ...modelPickRecordColumns(modelPick),
         optionLabels,
         kind,

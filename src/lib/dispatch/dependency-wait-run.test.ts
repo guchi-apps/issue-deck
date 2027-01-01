@@ -305,6 +305,14 @@ describe("再開の追跡", () => {
     expect(launch).toHaveBeenCalledWith(expect.objectContaining({ hostName: "subpc" }));
   });
 
+  it("Geminiを起こし直すときは、前回選んだモデルを引き継ぐ（#6826）", async () => {
+    findLaunch.mockResolvedValue({ targetHost: "subpc", agent: "gemini", claudeModel: null, codexModel: null, geminiModel: "gemini-helium-medium" });
+    await register(["closed"], open);
+    findSession.mockResolvedValue({ host: "subpc", state: "GONE", activity: null, activityAt: null });
+    await advanceDependencyWait(rows[0].id, { manual: true, userId: "u1" }, depsWith(closed));
+    expect(launch).toHaveBeenCalledWith(expect.objectContaining({ agent: "gemini", geminiModel: "gemini-helium-medium" }));
+  });
+
   it("起動の順番待ちは再開確認の期限で失敗にしない", async () => {
     await register(["closed"], open);
     Object.assign(rows[0], { suspendedAt: new Date("2026-10-10T11:00:00Z"), suspendedHost: "subpc" });

@@ -249,7 +249,10 @@ dispatch_host_name() {
 session_agent_model() {
   local model app_base_url response
   case "$AGENT_KIND" in
-    gemini) return 0 ;;
+    gemini)
+      printf '%s' "${ISSUE_DECK_GEMINI_MODEL:-}"
+      return 0
+      ;;
     codex)
       printf '%s' "${ISSUE_DECK_CODEX_MODEL:-}"
       return 0
