@@ -1,3 +1,4 @@
+import { parseAgentId, type AgentId } from "@/lib/agents/registry";
 import { resolveIssueImplementationAgent } from "./issue-session";
 import { recordImplementationRun } from "@/lib/dispatch/implementation-provider";
 import type { DispatchSession } from "@prisma/client";
@@ -438,6 +439,7 @@ export async function reportDispatchSessions(params: {
     repositoryFullName: string;
     issueNumber: number;
     session: string;
+    agent: AgentId | null;
     retrySince?: Date;
   }[] = [];
   // 前の報告で引き上げに失敗した中断（#6836）
@@ -685,6 +687,7 @@ export async function reportDispatchSessions(params: {
         repositoryFullName: report.repositoryFullName,
         issueNumber: report.issueNumber,
         session: report.tmuxSessionName,
+        agent: parseAgentId(report.agent),
       });
     }
     // 前の報告で引き上げに失敗したぶんをやり直す（#6836）。様子・中断の記録は消さない
@@ -698,6 +701,7 @@ export async function reportDispatchSessions(params: {
         repositoryFullName: report.repositoryFullName,
         issueNumber: report.issueNumber,
         session: report.tmuxSessionName,
+        agent: parseAgentId(report.agent),
         retrySince: stored.activityAt ?? now,
       });
     }
@@ -814,6 +818,7 @@ export async function reportDispatchSessions(params: {
       issueNumber: target.issueNumber,
       hostName: params.hostName,
       tmuxSessionName: target.session,
+      agent: target.agent,
       retrySince: target.retrySince,
     });
     if (ok) escalated += 1;

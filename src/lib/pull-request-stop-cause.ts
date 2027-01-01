@@ -163,7 +163,7 @@ function commentCause(body: string): CommentCause | null {
   if (body.includes(SESSION_NOT_STARTED_MARKER)) {
     return {
       key: "not-started",
-      title: "Claude Codeが起動時の確認（フォルダの信頼確認など）で止まっています",
+      title: "実装セッションが起動時の確認（フォルダの信頼確認など）で止まっています",
       actions: [
         "端末から起動時の確認に答えます（Remote Controlからは答えられません）",
         "答えると`00.check-user`は自動で外れます",
