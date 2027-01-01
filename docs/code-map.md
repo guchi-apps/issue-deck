@@ -2137,7 +2137,10 @@ export function POST(request: NextRequest) {
   [`lib/ci-workflow-groups.ts`](../src/lib/ci-workflow-groups.ts)）。head commitには同じワークフローの
   `push`と`pull_request`の2本の実行が付くことがあり（公開PRのheadがdevelopの先端と同じ間など）、
   素直に並べるとジョブが2行ずつ出て進み具合の分母が倍になる。新方式の公開の点検中は、
-  版上げ前に必ず失敗する`version-tag-check`を`judgeCi`と同じく合否に数えない
+  版上げ前に必ず失敗する`version-tag-check`を`judgeCi`と同じく合否に数えない。PR一覧・詳細では
+  公開記録のHEADとPRのHEADが一致し、公開記録のbaseと同じ版であることを取得できた場合だけ、失敗した
+  版タグ検査を表示上の合否から除く。版を確認できない場合や版上げ後は除かない（#6886）。
+  チェックの内訳を取得できない場合も元の集約値を維持する
 - **コンフリクト有無（`mergeable`）は、そのCI状態と同じ1回のGraphQLで取る**（#1742。
   `fetchPullRequestRollup` → `fetchPullRequestCiState`）。`mergeable`はRESTだとPRの単体取得でしか
   返らないため、PR一覧に出すとPR1件につき1回APIが増える——これが理由でPR一覧は長らく

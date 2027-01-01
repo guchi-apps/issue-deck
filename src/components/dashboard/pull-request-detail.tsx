@@ -789,6 +789,7 @@ export function PullRequestDetail({
                         repositoryFullName={pullRequest.repositoryFullName}
                         runId={ciRunId}
                         checks={ciChecks}
+                        beforeVersionBump={pullRequest.publication?.beforeVersionBump}
                       />
                     )}
                     {/* 再実行の状態・run取得は閉じても失わないよう、常にマウントして隠す */}
