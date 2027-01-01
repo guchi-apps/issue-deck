@@ -161,10 +161,15 @@ def run_session(command):
     import signal
 
     start_forwarder()
+    # 取り込めないまま始めると、push済みのコミットを見落とした古い状態で作業してしまう
     try:
-        sync(quiet=True)
-    except (OSError, subprocess.SubprocessError) as error:
-        print(f"情報: 最新のorigin/developを取り込めませんでした: {error}", file=sys.stderr)
+        code = sync(quiet=True)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as error:
+        print(f"{error}", file=sys.stderr)
+        code = 1
+    if code != 0:
+        print("Error: 最新のorigin/developと担当ブランチを取り込めないため、セッションを開始しません。", file=sys.stderr)
+        return code
     child = subprocess.Popen(command)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     return child.wait()

@@ -191,6 +191,9 @@ def check_unseen_commits(config):
              f"refs/remotes/origin/{config.branch}"]
     for ref in filter(None, known):
         if run(["git", "-C", config.worktree, "merge-base", "--is-ancestor", head, ref], check=False).returncode == 0:
+            # cloneにまだ無いコミットは、起動時の同期で渡ったことを`sync_bundle`が確かめる
+            in_clone = ref in (state.get("seed"), state.get("pushed"))
+            State(config).update(required=None if in_clone else head)
             return
     raise Refused(
         f"元の作業ツリー（{config.worktree}）に、隔離環境の作成後に増えた未pushのコミットがあります。"
@@ -220,7 +223,7 @@ def prepare(config):
              "+HEAD:refs/remotes/seed/head", "+refs/remotes/origin/develop:refs/remotes/origin/develop"])
         run(["git", "-C", work, "reset", "--quiet", "--hard", "refs/remotes/seed/head"])
         run(["git", "-C", work, "update-ref", "-d", "refs/remotes/seed/head"])
-        State(config).update(pushed=head, base=develop, seed=head)
+        State(config).update(pushed=head, base=develop, seed=head, required=None)
         marker.write_text("1", encoding="utf-8")
     else:
         check_unseen_commits(config)
@@ -390,9 +393,7 @@ class Broker:
             run(["git", "-C", config.worktree, "fetch", "--quiet", "origin", "develop"], check=False)
             run(["git", "-C", repo, "fetch", "--quiet", "--no-tags", config.worktree,
                  "+refs/remotes/origin/develop:refs/remotes/origin/develop"])
-            run(["git", "-C", repo, "update-ref", "-d", "refs/remotes/origin/branch"], check=False)
-            run(["git", "-C", repo, "fetch", "--quiet", "--no-tags", url,
-                 f"+refs/heads/{config.branch}:refs/remotes/origin/branch"], check=False)
+            self.fetch_branch(url, "refs/remotes/origin/branch")
 
             path = config.host / "incoming.bundle"
             path.write_bytes(bundle)
@@ -428,6 +429,13 @@ class Broker:
             self.state.update(pushed=head, blocked=None)
             return f"{config.branch}へpushしました（{head[:9]}）。"
 
+    def fetch_branch(self, url, ref):
+        """担当ブランチを`host.git`の`ref`へ取り込む。古い参照は残さず、「ブランチが無い」と取得の失敗を分ける"""
+        repo, source = self.config.host_git, f"refs/heads/{self.config.branch}"
+        run(["git", "-C", repo, "update-ref", "-d", ref], check=False)
+        if run(["git", "-C", repo, "ls-remote", url, source]).stdout.strip():
+            run(["git", "-C", repo, "fetch", "--quiet", "--no-tags", url, f"+{source}:{ref}"])
+
     def sync_bundle(self):
         """最新のdevelopと担当ブランチを、隔離内へ渡すbundleにする"""
         config = self.config
@@ -439,13 +447,25 @@ class Broker:
             run(["git", "-C", repo, "fetch", "--quiet", "--no-tags", config.worktree,
                  "+refs/remotes/origin/develop:refs/remotes/origin/develop"])
             url = run(["git", "-C", config.worktree, "config", "--get", "remote.origin.url"]).stdout.strip()
-            run(["git", "-C", repo, "fetch", "--quiet", "--no-tags", url,
-                 f"+refs/heads/{config.branch}:refs/remotes/origin/{config.branch}"], check=False)
+            self.fetch_branch(url, f"refs/remotes/origin/{config.branch}")
             refs = run(["git", "-C", repo, "for-each-ref", "--format=%(refname)", "refs/remotes/origin"]).stdout.split()
             refs = [r for r in refs if r in ("refs/remotes/origin/develop", f"refs/remotes/origin/{config.branch}")]
+            required = self.state.read().get("required")
+            if required:
+                if not any(
+                    run(["git", "-C", repo, "merge-base", "--is-ancestor", required, ref], check=False).returncode == 0
+                    for ref in refs
+                ):
+                    raise Refused(
+                        f"起動の前に確かめたコミット（{required[:9]}）を隔離環境へ渡せません。"
+                        f"{config.branch}へpushされていることを確かめて、再開し直してください。"
+                    )
             path = config.host / "sync.bundle"
             run(["git", "-C", repo, "bundle", "create", "--quiet", str(path), *refs])
-            return path.read_bytes()
+            data = path.read_bytes()
+            # 確かめるのは起動につき1回。隔離内の取り込みに失敗すれば起動せず、次の`prepare`が立て直す
+            self.state.update(required=None)
+            return data
 
     def read(self, _payload):
         config = self.config

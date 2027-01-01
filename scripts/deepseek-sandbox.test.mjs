@@ -264,6 +264,29 @@ esac
     expect(existsSync(marker)).toBe(false);
   }, TIMEOUT);
 
+  it("担当ブランチを取得できない・確かめたコミットが揃わない同期は断る", async () => {
+    const url = git(worktree, "remote", "get-url", "origin");
+    git(worktree, "remote", "set-url", "origin", path.join(workDir, "missing.git"));
+    expect(await send("POST", "/op/sync", "{}")).toContain("422");
+    git(worktree, "remote", "set-url", "origin", url);
+
+    const statePath = path.join(sandbox, "host/state.json");
+    const state = JSON.parse(readFileSync(statePath, "utf8"));
+    writeFileSync(statePath, JSON.stringify({ ...state, required: "0".repeat(40) }));
+    expect(await send("POST", "/op/sync", "{}")).toContain("422");
+    writeFileSync(statePath, JSON.stringify(state));
+  }, TIMEOUT);
+
+  it("起動時の同期に失敗したら、エージェントを起動しない", () => {
+    const started = path.join(workDir, "started");
+    const result = spawnSync("python3", [path.join(scripts, "deepseek-sandbox-client.py"), "run", "--", "touch", started], {
+      env: { ...gitEnv, IDS_SOCKET: path.join(workDir, "missing.sock"), IDS_PROXY_PORT: "0" },
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(existsSync(started)).toBe(false);
+  }, TIMEOUT);
+
   it("`Stop`で確かめられるまでは、未push作業ありとして記録する（途中終了・通知の失敗）", async () => {
     const state = () => JSON.parse(readFileSync(path.join(sandbox, "host/state.json"), "utf8"));
     const stop = () =>
