@@ -739,7 +739,15 @@ export async function reportDispatchSessions(params: {
       tmuxSessionName: target.session,
       exitStatus: target.exitStatus,
     });
-    if (ok) escalated += 1;
+    if (ok) {
+      escalated += 1;
+    } else {
+      // 引き上げ済みの印を戻し、次の報告でやり直す
+      await db.dispatchSession.updateMany({
+        where: { host: params.hostName, tmuxSessionName: target.session, escalatedState: "FAILED" },
+        data: { escalatedState: null },
+      });
+    }
   }
 
   // 起動確認で止まっているセッション（#1465）。**引き上げと同じく、失敗で報告APIを落とさない。**

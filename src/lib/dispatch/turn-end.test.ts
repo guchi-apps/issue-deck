@@ -110,6 +110,14 @@ describe("sweepUnattendedTurnEnds", () => {
     );
   });
 
+  it("引き上げに失敗した行は判定済みにせず、次の回でやり直せる", async () => {
+    db.dispatchSession.findMany.mockResolvedValue([session]);
+    escalate.mockResolvedValue(false);
+    await expect(sweepUnattendedTurnEnds(now)).resolves.toBe(0);
+    // 判定を始めた印だけで、`turnEndedAt`は消さない
+    expect(db.dispatchSession.updateMany).toHaveBeenCalledTimes(1);
+  });
+
   it("ツールが走っている・人が終了させた・頼める先ができたセッションは引き上げない", async () => {
     db.dispatchSession.findMany.mockResolvedValue([
       { ...session, stepSeenAt: now },

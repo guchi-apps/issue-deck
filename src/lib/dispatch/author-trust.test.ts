@@ -6,6 +6,7 @@ const db = vi.hoisted(() => ({
   dispatchJob: { findMany: vi.fn() },
   sessionUsage: { findMany: vi.fn() },
   implementationRun: { findMany: vi.fn() },
+  repository: { findMany: vi.fn() },
 }));
 vi.mock("@/lib/db", () => ({ db }));
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   db.dispatchJob.findMany.mockReset().mockResolvedValue([]);
   db.sessionUsage.findMany.mockReset().mockResolvedValue([]);
   db.implementationRun.findMany.mockReset().mockResolvedValue([]);
+  db.repository.findMany.mockReset().mockResolvedValue([{ fullName: "o/r" }]);
 });
 
 describe("untrustedJobModel", () => {
@@ -100,6 +102,21 @@ describe("resolveAuthorTrust", () => {
   it("実行記録のエージェントが許可リスト外なら信頼しない", async () => {
     db.implementationRun.findMany.mockResolvedValue([{ agent: "new-agent" }]);
     expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");
+  });
+
+  it("同名の別ownerのリポジトリがあるときは、使用量の記録を使わない", async () => {
+    db.repository.findMany.mockResolvedValue([{ fullName: "o/r" }, { fullName: "other/r" }]);
+    db.sessionUsage.findMany.mockResolvedValue([{ models: '["deepseek-flash"]' }]);
+    const result = await resolveAuthorTrust("o/r", 1);
+    expect(result.trust).toBe("trusted");
+    expect(result.reason).not.toContain("deepseek-flash");
+  });
+
+  it("実装の判定には実装の起動ジョブだけを使う", async () => {
+    await resolveAuthorTrust("o/r", 1);
+    for (const [args] of db.dispatchJob.findMany.mock.calls) {
+      expect(args.where.kind).toBe("LAUNCH");
+    }
   });
 
   it("記録の無いPRでも、直近の起動が無ければ従来どおり", async () => {
