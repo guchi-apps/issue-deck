@@ -73,6 +73,8 @@
 待ちが続いているもの（`RESUMED`・`CANCELLED`以外。`isActiveDependencyWait`）は、進捗が`Ready`でも
 「未着手」に数えず、ビュー「依存待ち」（`view=dependency-wait`）へ出す。進捗の段階は増やさない。
 
+- 着手後（計画〜developへのPR）に待ちに入ったIssueと、自動で進む手作業の待ちも「実行中」に並べず
+  「依存待ち」へ出す（#6860）
 - 条件は「未着手」と同じで待ちの扱いだけが逆。`00.check-user`の付いた要確認の待ちは「確認待ち」にだけ出る
 - 対象は待ちを**登録した**Issueだけ。本文の`## 前提条件`が未完了なだけのものは「未着手」のまま
 - 待ちは`Issue`本体ではなく`GET /api/dispatch`の`dependencyWaits`で届く。件数と一覧は

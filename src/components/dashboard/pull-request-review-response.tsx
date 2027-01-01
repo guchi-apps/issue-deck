@@ -205,7 +205,7 @@ export function PullRequestReviewResponse({
   // 確認事項があるうちは、答える前に直し始めないよう回答欄を自動修正の代わりに出す（#6636）
   const openQuestions = questions && !questions.answered ? questions : null;
 
-  // 要確認は「人の確認が要る」の意味で、不具合の指摘ではない（#5158）。要修正と同じ琥珀色の枠・
+  // 要確認は「人の確認が要る」の意味で、要修正の判定とは分ける（#5158）。要修正と同じ琥珀色の枠・
   // 「対応を選んでください」で出すと失敗に見えるため、色と文言を分け、マージ確認を先に並べる
   const mergeOption = canMergeFromDeck(pullRequest) && (
     <Option
@@ -274,7 +274,7 @@ export function PullRequestReviewResponse({
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           「要確認」の意味
           <InfoHint label="「要確認」の意味">
-          要確認は不具合の指摘ではなく、AIが自分では確かめられない点（仕様の判断・外部設定・手作業の実施など）を人に確かめてほしいという意味です。CIの結果とは別です。
+          要確認は、人に確かめてほしい点があるという意味です（仕様の判断・外部設定・手作業の実施など）。直すべき指摘が含まれることもあるため、内容を確かめてください。CIの結果とは別です。
           </InfoHint>
         </div>
       )}

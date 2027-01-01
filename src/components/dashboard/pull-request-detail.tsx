@@ -344,12 +344,28 @@ export function PullRequestDetail({
   // 「変更不要」と回答されたら、上部からは指摘の自動修正を下げる（指摘タブの対応パネルからは起動できる。#6117）。
   // CI失敗・コンフリクトの修復は残す
   const headerRepairKinds = reviewRespond?.noChange ? repairKinds.filter((kind) => kind !== "review") : repairKinds;
+  // 回答待ちではない「要確認」。指摘は文章で書かれることもあり、要点（箇条書き）を拾えないことは
+  // 指摘が無い根拠にならないので、マージは勧めず本文の確認と対応を案内する（#6856）
+  const needsCheckRespond =
+    primary.kind === "review-findings" &&
+    reviewRespond?.verdict === "needs-check" &&
+    !reviewRespond.noChange &&
+    (pullRequest.reviewVerdict?.openQuestions ?? 0) === 0;
   // 「Issueのセッションで直す」を主ボタンにするか（#5493）。要修正で自動修正が使えるうちは
   // 「PRを自動修正」を先に試してもらい、使えない・止まった・要確認のときだけ主にする
   const reviewFixSessionPrimary =
     reviewRespond !== null &&
     !reviewRespond.noChange &&
     (reviewRespond.verdict === "needs-check" || !reviewRespond.autoRepair || repairLoopStatus === "stopped");
+  const recommendation = needsCheckRespond
+    ? "「指摘に対応する」で内容を確認し、修正が要るものは対応してください。"
+    : primary.kind === "review-findings" && reviewRespond?.verdict === "changes-requested" && !reviewRespond.noChange
+      ? reviewRespond.autoRepair && headerRepairKinds.includes("review") && repairLoopStatus !== "stopped"
+        ? "「PRを自動修正」を押してください。"
+        : reviewRespond.request.available
+          ? `「Issue #${reviewRespond.request.issueNumber} のセッションで直す」を押してください。`
+          : null
+      : null;
   const showsReviewCommit =
     pullRequest.state === "open" &&
     !pullRequest.merged &&
@@ -457,6 +473,11 @@ export function PullRequestDetail({
                 <span aria-hidden="true">{primary.mark}</span> {primary.label}
               </p>
               <p className="text-xs text-muted-foreground">{primary.reason}</p>
+              {recommendation && (
+                <p data-testid="pull-request-recommendation" className="mt-1 text-sm font-semibold">
+                  おすすめ: {recommendation}
+                </p>
+              )}
               {/* どのコミットへの判定かを、新旧どちらでも上部に出す（#5210）。記録が無ければ何も出さない */}
               {showsReviewCommit && pullRequest.reviewVerdict && (
                 <ReviewVerdictFreshnessNote
@@ -540,7 +561,7 @@ export function PullRequestDetail({
                 <Button
                   size="sm"
                   variant={
-                    reviewRespond.noChange || reviewRespond.autoRepair || headerRepairKinds.length > 0 || reviewRespond.request.available
+                    reviewRespond.noChange ||reviewRespond.autoRepair || headerRepairKinds.length > 0 || reviewRespond.request.available
                       ? "outline"
                       : "default"
                   }
@@ -609,39 +630,16 @@ export function PullRequestDetail({
             </div>
           </div>
 
-          {reviewUnresolved ? (
-            /* 指摘への対応が残っている間は、マージの保留理由・ユーザー確認を先に並べない（#4482）。
-               「ユーザーのマージが必要です」は指摘を片付けた後の最終マージの話なので、根拠として畳む */
-            <details className="border-t border-dashed pt-2 text-xs text-muted-foreground">
-              <summary className="cursor-pointer text-foreground">マージについて（詳細）</summary>
-              <div className="mt-2 flex flex-col gap-2">
-                <p>
-                  指摘への対応・判断が済むまでは、マージを主操作にしていません。修正せずにマージする場合も、マージ確認の画面で指摘を確かめてから進みます。
-                </p>
-                {!publishOpen && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
-                {stopCauseNotice}
-                {requiresUserMerge(pullRequest) && (
-<UserMergeRequiredBadge checksRunning={isMergeCheckRunning(pullRequest)} />
-)}
-                {requiresUserMerge(pullRequest) && !isMergeCheckRunning(pullRequest) && currentDetail?.userMergeReasons && (
-                  <MergeCheckReasonNotice reasons={currentDetail.userMergeReasons} />
-                )}
-              </div>
-            </details>
-          ) : (
-            <>
-              {!publishOpen && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
-              {/* 自動マージが止まった直接原因と次の操作（#5080） */}
-              {stopCauseNotice}
+          {!publishOpen && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
+          {/* 自動マージが止まった直接原因と次の操作（#5080） */}
+          {stopCauseNotice}
 
-              {requiresUserMerge(pullRequest) && (
-<UserMergeRequiredBadge checksRunning={isMergeCheckRunning(pullRequest)} />
-)}
-              {/* ユーザーのマージが必要な理由（#4088）。押す前に読めるようにする */}
-              {requiresUserMerge(pullRequest) && !isMergeCheckRunning(pullRequest) && currentDetail?.userMergeReasons && (
-                <MergeCheckReasonNotice reasons={currentDetail.userMergeReasons} />
-              )}
-            </>
+          {requiresUserMerge(pullRequest) && (
+            <UserMergeRequiredBadge checksRunning={isMergeCheckRunning(pullRequest)} />
+          )}
+          {/* ユーザーのマージが必要な理由（#4088）。押す前に、開かなくても読めるようにする（#6856） */}
+          {requiresUserMerge(pullRequest) && !isMergeCheckRunning(pullRequest) && currentDetail?.userMergeReasons && (
+            <MergeCheckReasonNotice reasons={currentDetail.userMergeReasons} />
           )}
           <DeployStatusBadge status={deployStatus} />
           {/* このPRの変更が本番へ出ていないとき、押せる場所をその場に出す（#2236）。失敗しているときだけ */}
@@ -751,7 +749,9 @@ export function PullRequestDetail({
             />
             {/* CI・AIレビューの状況は縦並びのアコーディオン（#5171）。行の見出しに状態を常に出し、押すと内訳が開く */}
             {/* CI行・AIレビュー行がどちらも無いと、このタブが空白になり「指摘が無い」のか「読み込めていない」のか分からない（#5187） */}
+            {/* 要修正・要確認の判定があるPRでは「指摘はありません」と出さない */}
             {!showsCiRow &&
+              reviewAction.kind === "none" &&
               !(pullRequest.mergeJudgement.aiReview?.state && pullRequest.mergeJudgement.aiReview.state !== "none") && (
                 <div
                   className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-3 text-sm"

@@ -7,6 +7,7 @@ import { resolveProgressStatus, resolveReleaseLeftover } from "@/lib/issue-progr
 import { isVerificationOnlyIssue, resolveLeftoverViewReason } from "@/lib/verification-only-issue";
 import { computeManualStepAttention } from "@/lib/manual-step-attention";
 import { isManualStepAutomated } from "@/lib/manual-step-auto-start";
+import { CHECK_USER_LABEL, MANUAL_STEP_LABEL } from "@/lib/github/approval-labels";
 import {
   getNavView,
   getNavViewDefaultState,
@@ -104,6 +105,17 @@ export function filterIssuesByView(
         // （付与元のmode=askは進捗の報告を行わない）ため、Statusだけでは実行中ビューに
         // 出てこない。qaAnswerPendingAtが立っている間は実行中とみなし、他の条件より優先する
         // （#978）。質問Issue自体は上で除外済みで、ここに残るのは通常のIssueへ質問した場合。
+        // 着手後に依存待ち・日時待ちになったもの（自動で進む手作業を含む）は動いていないので、
+        // 「実行中」ではなく「依存待ち」へ出す（#6860）。確認待ちと、起動・回答を待っているものは除く
+        const parked =
+          (dependencyWaitingIssueIds?.has(issue.id) ?? false) &&
+          !issue.dispatchPendingAt &&
+          !issue.qaAnswerPendingAt &&
+          !issue.labels.some((label) => label.name === CHECK_USER_LABEL) &&
+          (isManualStepAutomated(issue) ||
+            (!issue.labels.some((label) => label.name === MANUAL_STEP_LABEL) &&
+              ["planning", "implementation", "develop-pr"].includes(resolveProgressStatus(issue))));
+        if (parked && (view === "in-progress" || view === "dependency-wait")) return view === "dependency-wait";
         if (view === "in-progress" && issue.qaAnswerPendingAt) return true;
         // サブPCへ積んだジョブが未完了の間も、進捗Statusは起動したセッションが報告するまで
         // `Ready`のまま。押した直後のIssueが「未着手」に居座ると、そこから同じIssueを

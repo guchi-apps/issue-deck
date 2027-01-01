@@ -119,13 +119,37 @@ describe("モデル別の集計", () => {
         entry({ models: ["gpt-6-sol"], costUsd: 100, endedAt: "2026-08-01T00:00:00.000Z" }),
       ], nowMs: NOW_MS, days: 7, reportedAt: null,
     });
-    expect(summary.byModel.map(({ kind, model, sessions, responses, costUsd }) => ({ kind, model, sessions, responses, costUsd }))).toEqual([
-      { kind: "model", model: "claude-opus-5", sessions: 2, responses: 14, costUsd: 7 },
-      { kind: "multiple", model: null, sessions: 1, responses: 6, costUsd: 4 },
-      { kind: "model", model: "gpt-6-sol", sessions: 1, responses: 5, costUsd: 3 },
-      { kind: "unknown", model: null, sessions: 2, responses: 3, costUsd: 2 },
+    expect(
+      summary.byModelFamily.map(({ key, models }) => ({
+        key,
+        models: models.map(({ kind, model, sessions, responses, costUsd }) => ({ kind, model, sessions, responses, costUsd })),
+      })),
+    ).toEqual([
+      { key: "claude", models: [{ kind: "model", model: "claude-opus-5", sessions: 2, responses: 14, costUsd: 7 }] },
+      { key: "multiple", models: [{ kind: "multiple", model: null, sessions: 1, responses: 6, costUsd: 4 }] },
+      { key: "codex", models: [{ kind: "model", model: "gpt-6-sol", sessions: 1, responses: 5, costUsd: 3 }] },
+      { key: "unknown", models: [{ kind: "unknown", model: null, sessions: 2, responses: 3, costUsd: 2 }] },
     ]);
-    expect(summary.byModel.reduce((sum, row) => sum + row.costUsd, 0)).toBe(summary.totals.costUsd);
+  });
+});
+
+describe("色の系統ごとの棒", () => {
+  it("DeepSeekをClaudeと分け、引けないモデルはエージェント側に残す", () => {
+    const summary = buildSessionUsageSummary({
+      entries: [
+        entry({ models: ["deepseek-flash"], costUsd: 3 }),
+        entry({ models: ["auto"], costUsd: 2 }),
+        // 複数系統はカードでは「複数系統」だが、棒は代表モデル（重い方）へ丸ごと積む
+        entry({ models: ["claude-opus-5", "deepseek-flash"], costUsd: 4 }),
+      ], nowMs: NOW_MS, days: 7, reportedAt: null,
+    });
+    const total = (family: "claude" | "deepseek") => {
+      const bucket = summary.byDay[0].modelTiers[family];
+      return bucket.costUsd.reduce((sum, value) => sum + value, bucket.unresolvedCostUsd);
+    };
+    expect(total("deepseek")).toBe(3);
+    expect(total("claude")).toBe(6);
+    expect(summary.byModelFamily.find((row) => row.key === "claude")).toBeUndefined();
   });
 });
 
@@ -1000,6 +1024,7 @@ describe("fillUsageDays", () => {
           modelTiers: {
             claude: { costUsd: [0, 0, 0, 0], unresolvedCostUsd: 3, byBasis: { responses: { tiers: [0, 0, 0, 0], unresolved: 0 }, tokens: { tiers: [0, 0, 0, 0], unresolved: 0 }, sessions: { tiers: [0, 0, 0, 0], unresolved: 0 }, issues: { tiers: [0, 0, 0, 0], unresolved: 0 } } },
             gemini: { costUsd: [0, 0, 0, 0], unresolvedCostUsd: 0, byBasis: { responses: { tiers: [0, 0, 0, 0], unresolved: 0 }, tokens: { tiers: [0, 0, 0, 0], unresolved: 0 }, sessions: { tiers: [0, 0, 0, 0], unresolved: 0 }, issues: { tiers: [0, 0, 0, 0], unresolved: 0 } } },
+            deepseek: { costUsd: [0, 0, 0, 0], unresolvedCostUsd: 0, byBasis: { responses: { tiers: [0, 0, 0, 0], unresolved: 0 }, tokens: { tiers: [0, 0, 0, 0], unresolved: 0 }, sessions: { tiers: [0, 0, 0, 0], unresolved: 0 }, issues: { tiers: [0, 0, 0, 0], unresolved: 0 } } },
             codex: { costUsd: [0, 0, 0, 0], unresolvedCostUsd: 0, byBasis: { responses: { tiers: [0, 0, 0, 0], unresolved: 0 }, tokens: { tiers: [0, 0, 0, 0], unresolved: 0 }, sessions: { tiers: [0, 0, 0, 0], unresolved: 0 }, issues: { tiers: [0, 0, 0, 0], unresolved: 0 } } },
           },
           issues: 0,

@@ -1,9 +1,9 @@
 "use client";
 
-import { Fragment, memo, type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, memo, type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { ChevronRight, ExternalLink, Loader2, Minus, Pause, RefreshCw } from "lucide-react";
 
-import { AGENT_IDS, agentLabel, type AgentId } from "@/lib/agents/registry";
+import { agentLabel, type AgentId } from "@/lib/agents/registry";
 import { ClaudeUsageCard } from "@/components/dashboard/claude-usage-card";
 import { CodexUsageCard } from "@/components/dashboard/codex-usage-card";
 import { GithubRestUsageCard } from "@/components/dashboard/github-rest-usage-card";
@@ -20,8 +20,13 @@ import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 import { formatRelativeDate } from "@/lib/format-relative-date";
 import {
   AGENT_BASE_COLORS,
-  AGENT_MODEL_TIER_COLORS,
+  modelColorFamily,
+  modelWeightTier,
   UNRESOLVED_MODEL_TIER_COLOR,
+  USAGE_COLOR_FAMILIES,
+  USAGE_FAMILY_TIER_COLORS,
+  usageColorFamily,
+  type UsageColorFamily,
 } from "@/lib/agent-model-color";
 import { useUrlTab } from "@/hooks/use-url-tab";
 import { getRepoColor } from "@/lib/repo-color";
@@ -98,6 +103,37 @@ const USAGE_AGENT_LABELS: Record<AgentId, string> = {
   claude: agentLabel("claude"),
   codex: "GPT",
 };
+
+/** 色を分ける系統の表示名（#6850）。DeepSeekは実行エージェントではないのでここで足す */
+const USAGE_COLOR_FAMILY_LABELS: Record<UsageColorFamily, string> = {
+  ...USAGE_AGENT_LABELS,
+  deepseek: "DeepSeek",
+};
+
+/** 金額の内訳の文面。Claude・GPTは常に、Gemini・DeepSeekは使ったときだけ並べる */
+function familyCostText(modelTiers: UsageModelTiers, separator: string): string {
+  return USAGE_COLOR_FAMILIES.map((family) => {
+    const bucket = modelTiers[family];
+    return { family, value: bucket.costUsd.reduce((sum, value) => sum + value, bucket.unresolvedCostUsd) };
+  })
+    .filter(({ family, value }) => family === "claude" || family === "codex" || value > 0)
+    .map(({ family, value }) => `${USAGE_COLOR_FAMILY_LABELS[family]} ${formatUsageUsd(value)}`)
+    .join(separator);
+}
+
+/** 系統の濃淡4段の●と名前 */
+function FamilyLegendItems() {
+  return USAGE_COLOR_FAMILIES.map((family) => (
+    <span key={family} className="inline-flex items-center gap-1">
+      <span className="inline-flex items-center gap-0.5" aria-hidden>
+        {USAGE_FAMILY_TIER_COLORS[family].map((color) => (
+          <span key={color} className="size-2 rounded-full ring-1 ring-black/10 dark:ring-white/30" style={{ backgroundColor: color }} />
+        ))}
+      </span>
+      <span className="text-foreground">{USAGE_COLOR_FAMILY_LABELS[family]}</span>
+    </span>
+  ));
+}
 
 /** 記録側が持つ名前（ワークフロー名の「Codex PRレビュー」）も、表示だけ画面の呼び方へ揃える */
 function toUsageScreenName(name: string): string {
@@ -259,7 +295,7 @@ const OUTPUT_COLOR = "#4776e6";
  *
  * **Claude・Codexの色は実行状況の●と同じ系統**（#3075。`AGENT_BASE_COLORS`）。以前の
  * rose-800（#9f1239）と明るい緑（#33cc4d）は明度が離れすぎていて、●の濃淡の段を作れなかった。
- * **金額の棒（日別・種別別・Issue・PR別）は`agentModelTierParts`が`AGENT_MODEL_TIER_COLORS`の
+ * **金額の棒（日別・種別別・Issue・PR別）は`agentModelTierParts`が`USAGE_FAMILY_TIER_COLORS`の
  * 濃淡へ差し替える**（#3396・#3552）ため、`AGENT_BASE_COLORS`が直接使われるのは
  * 「実行中のセッション」欄（1セッション＝1本で濃淡にする材料が無い）だけになった。段が決まらない
  * ぶんの色は`UNRESOLVED_MODEL_TIER_COLOR`を別に持つ（#3572。`AGENT_BASE_COLORS`はClaudeが最重の
@@ -392,20 +428,7 @@ function TokenLegend() {
           <i aria-hidden className="mr-1.5 inline-block h-2 w-3.5 rounded-full bg-muted-foreground align-middle" />
           太い棒＝金額
         </span>
-        {AGENT_IDS.filter((agent) => agent !== "gemini").map((agent) => (
-          <span key={agent} className="inline-flex items-center gap-1">
-            <span className="inline-flex items-center gap-0.5" aria-hidden>
-              {AGENT_MODEL_TIER_COLORS[agent].map((color) => (
-                <span
-                  key={color}
-                  className="size-2 rounded-full ring-1 ring-black/10 dark:ring-white/30"
-                  style={{ backgroundColor: color }}
-                />
-              ))}
-            </span>
-            <span className="text-foreground">{USAGE_AGENT_LABELS[agent]}</span>
-          </span>
-        ))}
+        <FamilyLegendItems />
         <span>濃いほど重いモデル</span>
         <span className="inline-flex items-center gap-1">
           <span
@@ -467,7 +490,7 @@ type CostRow = { costUsd: number; byAgent: UsageByAgent; modelTiers: UsageModelT
 /**
  * 金額の棒1本ぶんの積み上げパーツ（#3396・#3552・#3564・#3572）。Claude／Codexは`byAgent`の合計では
  * なく`modelTiers`（モデルの重さ別、`session-usage-view.ts`が集計済み）で分け、実行状況の
- * ●と同じ`AGENT_MODEL_TIER_COLORS`の濃淡を使う。段が決まらないぶんは`UNRESOLVED_MODEL_TIER_COLOR`
+ * ●と同じ濃淡（`USAGE_FAMILY_TIER_COLORS`。DeepSeekを足した4系統。#6850）を使う。段が決まらないぶんは`UNRESOLVED_MODEL_TIER_COLOR`
  * （#3572。`AGENT_BASE_COLORS`はClaudeが最重の段と同色のため、ここで使うと未確定を最重モデルと
  * 見分けられなくなる）。**GitHub Actionsは実行経路として塗り分けず、`agent`（常にclaude）の
  * tierへ合流済み**（#3564。`session-usage-view.ts`の`addEntryModelTier`が積む時点で合流させて
@@ -477,17 +500,17 @@ type CostRow = { costUsd: number; byAgent: UsageByAgent; modelTiers: UsageModelT
  * 先頭が最下段＝濃い色になる）。
  */
 function agentModelTierParts(row: CostRow, basis: UsageBasis = "cost") {
-  const tierParts = AGENT_IDS.filter((agent) => agent !== "gemini").flatMap((agent) => {
-    const bucket = row.modelTiers[agent];
+  const tierParts = USAGE_COLOR_FAMILIES.flatMap((family) => {
+    const bucket = row.modelTiers[family];
     // 金額以外の基準でも同じ濃淡で塗る（#4341）。値だけを基準のものへ差し替える
     const values = basis === "cost" ? { tiers: bucket.costUsd, unresolved: bucket.unresolvedCostUsd } : bucket.byBasis[basis];
     return [
       ...([0, 1, 2, 3] as const).map((tier) => ({
-        key: `${agent}-tier${tier}`,
+        key: `${family}-tier${tier}`,
         value: values.tiers[tier],
-        color: AGENT_MODEL_TIER_COLORS[agent][tier],
+        color: USAGE_FAMILY_TIER_COLORS[family][tier],
       })),
-      { key: `${agent}-unresolved`, value: values.unresolved, color: UNRESOLVED_MODEL_TIER_COLOR },
+      { key: `${family}-unresolved`, value: values.unresolved, color: UNRESOLVED_MODEL_TIER_COLOR },
     ];
   });
   // 金額0の区分は積んでも見えないので出さない（DOM要素数を実際の内訳と揃える）。
@@ -523,12 +546,7 @@ function CostBar({
   const parts = agentModelTierParts(row, basis);
   const partsTotal = parts.reduce((sum, part) => sum + part.value, 0);
   const toPercent = (value: number) => (partsTotal > 0 ? (value / partsTotal) * 100 : 0);
-  const title = [
-    { label: "Claude", value: row.byAgent.claude.costUsd },
-    { label: USAGE_AGENT_LABELS.codex, value: row.byAgent.codex.costUsd },
-  ]
-    .map((part) => `${part.label} ${formatUsageUsd(part.value)}`)
-    .join("、");
+  const title = familyCostText(row.modelTiers, "、");
   return (
     <div
       className={cn(
@@ -688,7 +706,7 @@ function DailyChart({
             const dayTitle =
               basis === "cost"
                 ? `${day.date}　${formatUsageUsd(day.costUsd)}　${day.responses.toLocaleString()}応答　・　` +
-                  `Claude ${formatUsageUsd(day.byAgent.claude.costUsd)} / ${USAGE_AGENT_LABELS.codex} ${formatUsageUsd(day.byAgent.codex.costUsd)}` +
+                  familyCostText(day.modelTiers, " / ") +
                   `${modelNote}`
                 : `${day.date}　${USAGE_BASIS_LABELS[basis]} ${formatUsageBasisValue(dayValue, basis)}　・　${formatUsageUsd(day.costUsd)}`;
             return (
@@ -769,32 +787,15 @@ function DailyChart({
 }
 
 /**
- * 日別カードの凡例（#3038）。**Claude／Codexは濃淡の4段（`AGENT_MODEL_TIER_COLORS`）で
+ * 日別カードの凡例（#3038）。**4系統は濃淡の4段（`USAGE_FAMILY_TIER_COLORS`）で
  * 「濃いほど重いモデル」を示す**（#3396。実行状況の●の凡例`ModelDotLegend`と同じ体裁）。
  * **GitHub Actionsは実行経路として単色にせず、Claudeの濃淡へ合流済み**（#3564）。
  * トークンの帯は日別では出さない（#3038）。
  */
 function DailyLegend() {
-  const agents = [
-    { key: "claude", label: "Claude" },
-    { key: "codex", label: USAGE_AGENT_LABELS.codex },
-  ] as const;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-      {agents.map((agent) => (
-        <span key={agent.key} className="inline-flex items-center gap-1">
-          <span className="inline-flex items-center gap-0.5" aria-hidden>
-            {AGENT_MODEL_TIER_COLORS[agent.key].map((color) => (
-              <span
-                key={color}
-                className="size-2 rounded-full ring-1 ring-black/10 dark:ring-white/30"
-                style={{ backgroundColor: color }}
-              />
-            ))}
-          </span>
-          <span className="text-foreground">{agent.label}</span>
-        </span>
-      ))}
+      <FamilyLegendItems />
       <span>濃いほど重いモデル</span>
       <span className="inline-flex items-center gap-1">
         <span
@@ -966,7 +967,7 @@ function SessionName({
             {entry.source === "github-actions" || entry.kind === "actions"
               ? sessionUsageLocationLabel(entry)
               : sessionUsageKindLabel(isPlan ? usagePhaseKindKey("plan") : entry.kind)}{" "}
-            <span className="ml-3">{USAGE_AGENT_LABELS[entry.agent]}</span>
+            <span className="ml-3">{USAGE_COLOR_FAMILY_LABELS[usageColorFamily(entry.models, entry.agent)]}</span>
             {entry.workflowName ? <span className="ml-3">{toUsageScreenName(entry.workflowName)}</span> : null}
           </span>
           {/* 使ったモデル（#2646）。集計側は`models`を持っているが、これまで画面に出していなかった */}
@@ -1599,6 +1600,12 @@ function CurrentSessionCountBar({ sessions, totalCost }: { sessions: CurrentSess
   );
 }
 
+/** 実行中のセッションの色。DeepSeekだけエージェントではなくモデルから引く（#6850） */
+function currentSessionColor(session: CurrentSessionUsage): string {
+  const family = usageColorFamily(session.models, session.agent);
+  return family === "deepseek" ? USAGE_FAMILY_TIER_COLORS.deepseek[2] : AGENT_BASE_COLORS[family];
+}
+
 /** 行の見出し（Issue番号・リポジトリ・タイトル・状態・モデル）。`elapsed`を渡すと1行目の右端へ置く */
 function CurrentSessionHeading({ session, elapsed }: { session: CurrentSessionUsage; elapsed: string | null }) {
   return (
@@ -1607,8 +1614,8 @@ function CurrentSessionHeading({ session, elapsed }: { session: CurrentSessionUs
         <span
           aria-hidden
           className="size-[7px] shrink-0 self-center rounded-[2px]"
-          style={{ backgroundColor: AGENT_BASE_COLORS[session.agent] }}
-          title={USAGE_AGENT_LABELS[session.agent]}
+          style={{ backgroundColor: currentSessionColor(session) }}
+          title={USAGE_COLOR_FAMILY_LABELS[usageColorFamily(session.models, session.agent)]}
         />
         <span className="shrink-0 font-semibold">#{session.issueNumber}</span>
         <span className="min-w-0 truncate text-muted-foreground">{session.repository}</span>
@@ -1671,7 +1678,7 @@ function CurrentSessionBar({
           className="h-full rounded-full"
           style={{
             width: `${maxCost > 0 ? (session.costUsd / maxCost) * 100 : 0}%`,
-            backgroundColor: AGENT_BASE_COLORS[session.agent],
+            backgroundColor: currentSessionColor(session),
           }}
         />
       </div>
@@ -1898,66 +1905,100 @@ function TileSkeleton({ label, showBar = false }: { label: string; showBar?: boo
   );
 }
 
-function ModelUsageSection({ rows, totalCost }: { rows: UsageModelGroup[]; totalCost: number }) {
-  return (
-    <section className="flex flex-col gap-3 rounded-lg border p-3" aria-label="モデル別">
-      <div>
-        <span className="text-xs font-semibold">モデル別</span>
-        <BasisChip label="従量課金相当" />
-      </div>
-      {rows.length === 0 ? <p className="text-xs text-muted-foreground">記録がありません</p> : (
-        <ul className="flex flex-col gap-3">
-          {rows.map((row) => {
-            const label = row.kind === "multiple" ? "複数モデル" : row.kind === "unknown" ? "モデル不明" : `${row.model?.startsWith("claude-") ? "Claude " : ""}${sessionUsageModelLabel(row.model ?? "")}`;
-            const percent = totalCost > 0 ? row.costUsd / totalCost * 100 : null;
-            return (
-              <li key={`${row.kind}:${row.model ?? ""}`} className="flex flex-col gap-1">
-                <div className="flex items-start justify-between gap-3 text-xs">
-                  <div className="min-w-0 break-all"><span className="font-semibold">{label}</span><p className="text-[11px] text-muted-foreground">{row.sessions.toLocaleString()} セッション · {row.responses.toLocaleString()} 応答</p></div>
-                  <span className="shrink-0 text-right tabular-nums">{formatUsageUsd(row.costUsd)} <span className="text-muted-foreground">{percent === null ? "—" : `${Number(percent.toFixed(1))}%`}</span></span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full rounded-full bg-primary" style={{ width: `${percent ?? 0}%` }} /></div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p className="text-[11px] text-muted-foreground">金額は従量課金での換算値です。複数モデルを使ったセッションは内訳を分けられないため「複数モデル」にまとめています。</p>
-    </section>
-  );
-}
-
 const USAGE_FAMILY_LABELS: Record<UsageModelFamily, string> = {
   claude: "Claude",
   codex: "Codex（GPT）",
+  gemini: "Gemini",
   deepseek: "DeepSeek",
   other: "その他",
   multiple: "複数系統",
   unknown: "モデル不明",
 };
 
+function familyRowColor(key: UsageModelFamily): string {
+  return key === "other" || key === "multiple" || key === "unknown" ? UNRESOLVED_MODEL_TIER_COLOR : USAGE_FAMILY_TIER_COLORS[key][2];
+}
+
+function modelRowLabel(row: UsageModelGroup): string {
+  if (row.kind === "multiple") return "複数モデル";
+  if (row.kind === "unknown") return "モデル不明";
+  return `${row.model?.startsWith("claude-") ? "Claude " : ""}${sessionUsageModelLabel(row.model ?? "")}`;
+}
+
+function modelRowColor(row: UsageModelGroup): string {
+  const family = row.model ? modelColorFamily(row.model) : null;
+  const tier = modelWeightTier(row.model);
+  return family === null || tier === null ? UNRESOLVED_MODEL_TIER_COLOR : USAGE_FAMILY_TIER_COLORS[family][tier];
+}
+
+/** 系統の行とモデルの行で共通の「名前・件数・金額・割合・棒」 */
+function UsageShareRow({ label, totals, totalCost, color }: { label: string; totals: UsageTotals; totalCost: number; color: string }) {
+  const percent = totalCost > 0 ? totals.costUsd / totalCost * 100 : null;
+  return (
+    <>
+      <div className="flex items-start justify-between gap-3 text-xs">
+        <div className="min-w-0 break-all">
+          <i aria-hidden className="mr-1.5 inline-block size-2 rounded-full ring-1 ring-black/10 dark:ring-white/30" style={{ backgroundColor: color }} />
+          <span className="font-semibold">{label}</span>
+          <p className="text-[11px] text-muted-foreground">{totals.sessions.toLocaleString()} セッション · {totals.responses.toLocaleString()} 応答</p>
+        </div>
+        <span className="shrink-0 text-right tabular-nums">{formatUsageUsd(totals.costUsd)} <span className="text-muted-foreground">{percent === null ? "—" : `${Number(percent.toFixed(1))}%`}</span></span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full rounded-full" style={{ width: `${percent ?? 0}%`, backgroundColor: color }} /></div>
+    </>
+  );
+}
+
+/** 系統1つぶん。モデル別の内訳は閉じた状態で持つ（#6850） */
+function AgentUsageRow({ row, totalCost }: { row: UsageModelFamilyGroup; totalCost: number }) {
+  const [open, setOpen] = useState(false);
+  const label = USAGE_FAMILY_LABELS[row.key];
+  const listId = useId();
+  return (
+    <li className="flex flex-col gap-1">
+      <UsageShareRow label={label} totals={row} totalCost={totalCost} color={familyRowColor(row.key)} />
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-label={`${label}のモデル別の内訳`}
+        onClick={() => setOpen((value) => !value)}
+        className="flex items-center gap-1 self-start py-1 text-[11px] text-muted-foreground hover:text-foreground"
+      >
+        <span aria-hidden>{open ? "▾" : "▸"}</span>モデル別（{row.models.length}）
+      </button>
+      {open && (
+        <ul id={listId} className="ml-1 flex flex-col gap-3 border-l-2 pl-3">
+          {row.models.map((model) => (
+            <li key={`${model.kind}:${model.model ?? ""}`} className="flex flex-col gap-1">
+              <UsageShareRow label={modelRowLabel(model)} totals={model} totalCost={totalCost} color={modelRowColor(model)} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 function AgentUsageSection({ rows, totalCost }: { rows: UsageModelFamilyGroup[]; totalCost: number }) {
   return (
     <section className="flex flex-col gap-3 rounded-lg border p-3" aria-label="エージェント別">
       <div><span className="text-xs font-semibold">エージェント別</span><BasisChip label="従量課金相当" /></div>
-      <p className="text-[11px] text-muted-foreground">選択期間のセッションを使用モデルから分類しています。</p>
+      <p className="text-[11px] text-muted-foreground">選択期間のセッションを使用モデルから分類しています。割合は期間全体に対する値です。</p>
       {rows.length === 0 ? <p className="text-xs text-muted-foreground">記録がありません</p> : (
         <ul className="flex flex-col gap-3">
-          {rows.map((row) => {
-            const percent = totalCost > 0 ? row.costUsd / totalCost * 100 : null;
-            return (
-              <li key={row.key} className="flex flex-col gap-1">
-                <div className="flex items-start justify-between gap-3 text-xs">
-                  <div><span className="font-semibold">{USAGE_FAMILY_LABELS[row.key]}</span><p className="text-[11px] text-muted-foreground">{row.sessions.toLocaleString()} セッション · {row.responses.toLocaleString()} 応答</p></div>
-                  <span className="shrink-0 text-right tabular-nums">{formatUsageUsd(row.costUsd)} <span className="text-muted-foreground">{percent === null ? "—" : `${Number(percent.toFixed(1))}%`}</span></span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full rounded-full bg-primary" style={{ width: `${percent ?? 0}%` }} /></div>
-              </li>
-            );
-          })}
+          {rows.map((row) => <AgentUsageRow key={row.key} row={row} totalCost={totalCost} />)}
+          {/* Antigravityには使用量の取り込み経路がまだ無いので、0ではなく未対応と出す */}
+          {!rows.some((row) => row.key === "gemini") && (
+            <li className="text-xs text-muted-foreground">
+              <i aria-hidden className="mr-1.5 inline-block size-2 rounded-full" style={{ backgroundColor: familyRowColor("gemini") }} />
+              <span className="font-semibold">Gemini</span>
+              <p className="text-[11px]">使用量の取り込みに未対応のため記録されません</p>
+            </li>
+          )}
         </ul>
       )}
-      <p className="text-[11px] text-muted-foreground">複数系統のセッションは按分せずまとめています。セッションに記録されないAPI呼び出しは含みません。金額は従量課金相当の目安です。</p>
+      <p className="text-[11px] text-muted-foreground">複数系統のセッションは按分せずまとめています（棒グラフでは代表モデルの色になります）。1つのセッションで複数モデルを使った分は「複数モデル」にまとめます。セッションに記録されないAPI呼び出しは含みません。金額は従量課金相当の目安です。</p>
     </section>
   );
 }
@@ -1988,11 +2029,6 @@ function PeriodSkeleton({ compact }: { compact: boolean }) {
 
       <section className="flex flex-col gap-3 rounded-lg border p-3">
         <span className="text-xs font-semibold">エージェント別</span>
-        {[0, 1, 2].map((row) => <Bone key={row} className="h-8 w-full" />)}
-      </section>
-
-      <section className="flex flex-col gap-3 rounded-lg border p-3">
-        <span className="text-xs font-semibold">モデル別</span>
         {[0, 1, 2].map((row) => <Bone key={row} className="h-8 w-full" />)}
       </section>
 
@@ -2343,7 +2379,6 @@ export function SessionUsagePanel({
             {productionReleaseTile(period.productionReleases, showReleases, () => selectBasis("releases"))}
           </div>
           <AgentUsageSection rows={period.byModelFamily ?? []} totalCost={period.totals.costUsd} />
-          <ModelUsageSection rows={period.byModel ?? []} totalCost={period.totals.costUsd} />
           {showReleases && period.productionReleases ? (
             <ProductionReleaseChart releases={period.productionReleases} />
           ) : (

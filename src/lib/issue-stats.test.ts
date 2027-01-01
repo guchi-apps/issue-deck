@@ -1099,6 +1099,21 @@ describe("依存待ちのビュー（#6254）", () => {
     expect(counts["dependency-wait"]).toBe(1);
   });
 
+  it("着手後の待ちと自動で進む手作業の待ちは「実行中」から「依存待ち」へ移す（#6860）", () => {
+    const working = makeIssue({ id: "working", projectStatus: "Implementation" });
+    const manual = makeIssue({
+      id: "manual",
+      labels: [{ name: "71.manual-step", color: "000000", description: null }],
+      manualStepAutomation: { state: "running", note: null },
+    });
+    const ids = (view: "in-progress" | "dependency-wait", waiting?: Set<string>) =>
+      filterIssuesByView([working, manual], view, null, undefined, waiting).map((i) => i.id);
+
+    expect(ids("in-progress")).toEqual(["working", "manual"]);
+    expect(ids("in-progress", new Set(["working", "manual"]))).toEqual([]);
+    expect(ids("dependency-wait", new Set(["working", "manual"]))).toEqual(["working", "manual"]);
+  });
+
   it("確認待ちの依存待ちは「依存待ち」に出さない", () => {
     const needsConfirm = makeIssue({
       id: "waiting",

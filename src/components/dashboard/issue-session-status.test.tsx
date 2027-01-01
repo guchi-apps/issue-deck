@@ -254,7 +254,7 @@ describe("IssueSessionStatus", () => {
     expect(screen.queryByText("Opus 5")).toBeNull();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
     fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
-    expect(screen.getByText("Opus 5")).toBeTruthy();
+    expect(screen.getAllByText("Opus 5").length).toBeGreaterThan(0);
     vi.unstubAllGlobals();
   });
 
