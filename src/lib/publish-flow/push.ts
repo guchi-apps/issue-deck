@@ -3,7 +3,6 @@
  * 種類は「あなたの番」が「本番マージ待ち」（`release-merge`）、公開完了が「リリース完了」（`release`）。
  * 例外は投げない。
  */
-import { checkFlowKey, withCheckFlow } from "@/lib/check-flow/queue";
 import { db } from "@/lib/db";
 import { isPushConfigured, sendPushNotification, type PushNotificationPayload } from "@/lib/notifications/push";
 import { notMutedWhere } from "@/lib/notifications/push-kinds";
@@ -32,14 +31,7 @@ export function buildPublishPushPayload(push: PublishPush): PushNotificationPayl
           ? "利用者の確認で公開を完了しました"
           : (getNoDeployRelease(push.repositoryFullName)?.pushBody ?? "本番の稼働版を確認しました")
         : (push.reason?.split("\n")[0] ?? "公開の画面で理由を確認してください"),
-    // 「あなたの番」はスマホで全画面の確認待ちに直接開く（#6677）
-    url:
-      push.kind === "your_turn"
-        ? withCheckFlow(
-            publishScreenHref(push.repositoryFullName),
-            checkFlowKey("publish", push.repositoryFullName),
-          )
-        : publishScreenHref(push.repositoryFullName),
+    url: publishScreenHref(push.repositoryFullName),
     // 公開完了は「あなたの番」とタグを分け、リリース履歴を開いたら閉じられるようにする（#6241）。
     // `replaces`を添えて、完了の通知が同じ公開の「あなたの番」を置き換える動きは保つ
     ...(push.kind === "done"

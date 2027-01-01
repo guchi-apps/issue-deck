@@ -100,7 +100,16 @@ export function IssueAttentionLine({
       {compact ? (
         trailing && <span className="ml-auto flex min-w-0 items-center">{trailing}</span>
       ) : (
-        <span className="min-w-0 break-words text-foreground">{attention.nextAction}</span>
+        <span
+          className={cn(
+            "min-w-0 text-foreground",
+            // 操作が要らないときは1行に収める（#6829）
+            attention.needsUser || attention.kind === "responded" ? "break-words" : "truncate",
+          )}
+          title={attention.nextAction}
+        >
+          {attention.nextAction}
+        </span>
       )}
     </div>
   );

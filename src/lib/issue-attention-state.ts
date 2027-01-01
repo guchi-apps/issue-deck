@@ -100,7 +100,7 @@ export type IssueAttention = {
   tone: IssueAttentionTone;
   /** 代表状態（短い名詞） */
   label: string;
-  /** 次の行動。人の操作が要らないときは「操作は不要です」を含む文 */
+  /** 次の行動。人の操作が要らないときは「操作は不要」で始まる文 */
   nextAction: string;
   /** 人が何かをする必要があるか。要対応の判別に使う */
   needsUser: boolean;
@@ -187,7 +187,7 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
         kind: "plan-review-queued",
         tone: "idle",
         label: "計画レビュー起動待ち",
-        nextAction: "操作は不要です（レビューの開始を待っています）",
+        nextAction: "操作は不要（レビュー開始待ち）",
         needsUser: false,
         openButtonLabel: null,
       };
@@ -196,7 +196,7 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
       kind: "plan-review-creating",
       tone: "running",
       label: "計画レビュー作成中",
-      nextAction: "操作は不要です（レビューの完成を待っています）",
+      nextAction: "操作は不要（レビュー作成中）",
       needsUser: false,
       openButtonLabel: null,
     };
@@ -216,8 +216,8 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
       kind: "dependency",
       tone: "idle",
       label: "依存待ち",
-      nextAction: `操作は不要です（${
-        input.dependencyWaitSchedule ?? `${input.dependencyWaitLabel}の完了を待っています`
+      nextAction: `操作は不要（${
+        input.dependencyWaitSchedule ?? `${input.dependencyWaitLabel}の完了待ち`
       }）`,
       needsUser: false,
       openButtonLabel: null,
@@ -240,7 +240,7 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
       kind: "running",
       tone: "running",
       label: "実行中",
-      nextAction: "操作は不要です（実装を進めています）",
+      nextAction: "操作は不要（実装中）",
       needsUser: false,
       openButtonLabel: null,
     };
@@ -250,7 +250,7 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
       kind: "queued",
       tone: "idle",
       label: input.queueLabel,
-      nextAction: "操作は不要です（実行の開始を待っています）",
+      nextAction: "操作は不要（開始待ち）",
       needsUser: false,
       openButtonLabel: null,
     };
@@ -260,7 +260,7 @@ export function resolveIssueAttention(input: IssueAttentionInput): IssueAttentio
       kind: "reserved",
       tone: "idle",
       label: "予約済み",
-      nextAction: "操作は不要です（予約した枠で自動的に始まります）",
+      nextAction: "操作は不要（予約枠で自動開始）",
       needsUser: false,
       openButtonLabel: null,
     };
@@ -549,4 +549,12 @@ export function findActiveDependencyWaitSchedule(
       w.status !== "CANCELLED",
   );
   return wait ? (describeDependencySchedule(wait)?.sentence ?? null) : null;
+}
+
+/**
+ * Issue詳細で帯を出さないか。確認待ちの間に「操作は不要」と言うと矛盾する（#6829）。
+ * 計画レビューの作成中は確認待ちの札が隠れるので、帯を残す。
+ */
+export function isAttentionMutedByCheckUser(attention: IssueAttention, checkUserPending: boolean): boolean {
+  return checkUserPending && !attention.needsUser && !attention.kind.startsWith("plan-review");
 }

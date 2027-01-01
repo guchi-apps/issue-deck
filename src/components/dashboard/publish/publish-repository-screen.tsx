@@ -3,7 +3,6 @@
 import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, CircleCheckBig, History, Rocket, Loader2, UserRound } from "lucide-react";
 
-import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { CiWorkflowProgress } from "@/components/dashboard/ci-workflow-progress";
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import { ATTENTION_ICONS, ATTENTION_TONE_CLASS } from "@/components/dashboard/issue-attention-line";
@@ -373,11 +372,9 @@ export function ActivePublication({
   const journey = buildPublishJourney(publication);
   const confirmable = publication.status === "your_turn" && publication.needsConfirm;
   const confirm = confirmable ? (
-    <FlowActions>
-      <Button size="sm" disabled={flow.busy} onClick={() => void flow.run("confirm")}>
-        確認して公開を続ける
-      </Button>
-    </FlowActions>
+    <Button size="sm" disabled={flow.busy} onClick={() => void flow.run("confirm")}>
+      確認して公開を続ける
+    </Button>
   ) : null;
   const more = (
     <JourneyMoreActions count={publication.merged ? 0 : 1}>

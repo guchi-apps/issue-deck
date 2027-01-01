@@ -6,7 +6,6 @@
  * （コマンドや画面の操作が要る）＝手作業 → 公開済み・残作業。
  * 上の区分で数えたPR・Issueは下の区分で数えない。
  */
-import { checkFlowKey, type CheckFlowKey } from "@/lib/check-flow/queue";
 import { buildPullRequestId } from "@/lib/github-reference";
 import { checkUserReason } from "@/lib/github/approval-labels";
 import { isAutoMergingPullRequest } from "@/lib/merge-pending-attention";
@@ -61,7 +60,6 @@ export type YourTurn = {
   leftoverIssueIds: string[];
   total: number;
   /** モーダルで処理できる対象。モーダルで開けないもの（デプロイ失敗）は入らない */
-  flowKeys: CheckFlowKey[];
 };
 
 export function computeYourTurn({
@@ -170,12 +168,6 @@ export function computeYourTurn({
   const manualStepIssueIds = take(manualStepIssues);
   const leftoverIssueIds = take(leftoverIssues);
 
-  const releasePullRequestKeys = releaseNeeds.flatMap((need) =>
-    need.pullRequestNumber === null || publicationSet.has(need.repositoryFullName) || isSnoozedNeed(need)
-      ? []
-      : [checkFlowKey("pr", buildPullRequestId(need.repositoryFullName, need.pullRequestNumber))],
-  );
-
   const publishEntries = publishRepositories.map((repositoryFullName): PublishEntry => {
     if (publicationSet.has(repositoryFullName)) {
       return { repositoryFullName, target: "publication" };
@@ -205,14 +197,6 @@ export function computeYourTurn({
       checkUserIssueIds.length +
       manualStepIssueIds.length +
       leftoverIssueIds.length,
-    flowKeys: [
-      ...publicationRepositories.map((repo) => checkFlowKey("publish", repo)),
-      ...releasePullRequestKeys,
-      ...mergePullRequestIds.map((id) => checkFlowKey("pr", id)),
-      ...[...checkUserIssueIds, ...manualStepIssueIds, ...leftoverIssueIds].map((id) =>
-        checkFlowKey("issue", id),
-      ),
-    ],
   };
 }
 

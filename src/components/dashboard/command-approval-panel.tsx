@@ -4,7 +4,6 @@ import { useState } from "react";
 import { CircleCheck, Loader2, ShieldAlert } from "lucide-react";
 
 import { CommandDisclosure, CommandPlanPanel } from "@/components/dashboard/command-plan-panel";
-import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { Button } from "@/components/ui/button";
 import { formatRemaining, useRemainingMs } from "@/components/dashboard/use-remaining-ms";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
@@ -139,8 +138,7 @@ function SingleCommandPanel({ approval, waitingCount, dispatch, onCheckUserResol
 
       <CommandDisclosure command={approval.command} defaultOpen={!approval.description} />
 
-      <FlowActions>
-<div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button className="min-h-11 flex-1" disabled={sending !== null} onClick={() => void decide("approve")}>
           {sending === "approve" && <Loader2 className="animate-spin" />}
           許可して実行
@@ -155,7 +153,6 @@ function SingleCommandPanel({ approval, waitingCount, dispatch, onCheckUserResol
           却下
         </Button>
       </div>
-</FlowActions>
       <p className="text-[11px] text-muted-foreground">許可されるのは、この1回だけです。</p>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     </section>

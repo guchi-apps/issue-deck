@@ -3,7 +3,6 @@
 import { useId, useState } from "react";
 import { ExternalLink, Loader2, PlugZap, SendHorizonal, TriangleAlert } from "lucide-react";
 
-import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
@@ -127,7 +126,6 @@ export function SessionStallPanel({
         {/* 固定文面（#2886）。**押すのは人で、文面は`session-stall.ts`が持つ。**
             差し込むだけの定型文（追加指示のプリセット）と違って直接送るのは、これが
             「原因ごとに決まっている復旧の文面」で、手直しする余地がそもそも無いため */}
-        <FlowActions>
         <div className="flex flex-col gap-2">
           {stall.presets.map((preset) => (
             <Button
@@ -143,7 +141,6 @@ export function SessionStallPanel({
             </Button>
           ))}
         </div>
-        </FlowActions>
 
         {/* 何を送るのかは押す前に全文を出す（手作業の代行実行と同じ作法）。押した後に
             「何が届いたのか」を確かめる先にもなる */}
