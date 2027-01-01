@@ -20,6 +20,20 @@ export const AGENT_MODEL_TIER_COLORS: Readonly<
   codex: ["#0b4a34", "#0f6b48", "#2f9469", "#8fcfb0"],
 };
 
+/**
+ * AI使用量画面で色を分ける系統（#6850）。実行エージェントに、Claude Codeで動くDeepSeekを足したもの。
+ * DeepSeekは記録上`agent="claude"`なので、エージェントではなく使ったモデルから引く。
+ */
+export type UsageColorFamily = IssueImplementationAgent | "deepseek";
+
+export const USAGE_COLOR_FAMILIES: readonly UsageColorFamily[] = ["claude", "codex", "gemini", "deepseek"];
+
+/** DeepSeekの紫は、赤・緑・青と色覚シミュレーション上も見分けられる色相（青とはやや近いので名前を併記する） */
+export const USAGE_FAMILY_TIER_COLORS: Readonly<Record<UsageColorFamily, readonly [string, string, string, string]>> = {
+  ...AGENT_MODEL_TIER_COLORS,
+  deepseek: ["#531a63", "#7c2b91", "#b44cc9", "#e0a6ec"],
+};
+
 /** 段: 0=最重・1=重・2=標準・3=軽 */
 export type ModelWeightTier = 0 | 1 | 2 | 3;
 
@@ -97,4 +111,23 @@ export function pickPrimaryModel(models: readonly string[]): string | null {
     if (best === null || tier < best.tier) best = { model, tier };
   }
   return best?.model ?? null;
+}
+
+/** モデル名の提供元。知らない名前・`auto`は`null` */
+export function modelColorFamily(model: string): UsageColorFamily | null {
+  const id = stripApiCreditPrefix(model.trim()).toLowerCase();
+  if (id.startsWith("claude-")) return "claude";
+  if (id.startsWith("gpt-") || /^o\d/.test(id)) return "codex";
+  if (id.startsWith("gemini-")) return "gemini";
+  if (id.startsWith("deepseek-")) return "deepseek";
+  return null;
+}
+
+/**
+ * セッションを塗る系統。**代表モデル（いちばん重いもの）の提供元**で、引けなければ
+ * 実行エージェントへ倒す（金額を棒から落とさないため）。
+ */
+export function usageColorFamily(models: readonly string[], agent: IssueImplementationAgent): UsageColorFamily {
+  const model = pickPrimaryModel(models) ?? models[0];
+  return (model ? modelColorFamily(model) : null) ?? agent;
 }
