@@ -225,6 +225,12 @@ describe("summarizeIssueSession", () => {
       expect(recovery?.detail).not.toContain("DeepSeek");
     });
 
+    it("Geminiは会話の続きではなく新しい会話だと言う", () => {
+      const recovery = describeSessionRecovery(session({ state: "GONE", agent: "gemini" }));
+      expect(recovery?.detail).toContain("新しい会話として再開");
+      expect(recovery?.detail).not.toContain("会話の続きから");
+    });
+
     it("終了したセッションには、押すと何が起きるかを添えて返す", () => {
       const recovery = describeSessionRecovery(session({ state: "GONE", activity: "RESPONDED" }));
       expect(recovery).not.toBeNull();

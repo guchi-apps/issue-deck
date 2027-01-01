@@ -7,7 +7,8 @@ import {
   buildReviewFixRequestText,
   resolveReviewFixSessionRoute,
   REVIEW_FIX_SESSION_INSTRUCTION,
-  type ReviewFixSessionRoute,
+  reviewFixSessionUnsupportedReason,
+  type SendableReviewFixSessionRoute,
 } from "@/lib/dispatch/review-fix-session";
 import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import {
@@ -27,7 +28,7 @@ import { summarizeReviewConcerns } from "@/lib/pull-request-review-action";
 const ISSUE_BRANCH_PATTERN = /^issue-(\d+)$/;
 
 export type ReviewFixSessionRequestResult =
-  | { ok: true; route: ReviewFixSessionRoute; issueNumber: number; commentUrl: string | null }
+  | { ok: true; route: SendableReviewFixSessionRoute; issueNumber: number; commentUrl: string | null }
   | { ok: false; error: string; message: string; status: number };
 
 /**
@@ -83,6 +84,10 @@ export async function requestReviewFixSession(params: {
 
   const session = await findDispatchSessionForIssue({ repositoryFullName, issueNumber });
   const route = resolveReviewFixSessionRoute(session);
+  // 送れない送り先なら、依頼コメントを投稿する前に断る
+  if (route.kind === "unsupported") {
+    return reject("instruction_unsupported", reviewFixSessionUnsupportedReason(issueNumber), 409);
+  }
   // 記録が無いときの起動先は、ここで1台に決まる場合だけにする（複数あると選べない）。
   // **コメントを投稿する前に確かめる**——決まらないのに依頼だけ残すと、届かない依頼が積もる
   let launchHost: string | null = null;
@@ -155,7 +160,7 @@ function reject(error: string, message: string, status: number): ReviewFixSessio
 }
 
 async function enqueueForRoute(params: {
-  route: ReviewFixSessionRoute;
+  route: SendableReviewFixSessionRoute;
   launchHost: string | null;
   repositoryFullName: string;
   issueNumber: number;

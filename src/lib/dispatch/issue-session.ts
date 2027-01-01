@@ -583,6 +583,13 @@ export function describeSessionRecovery(
       detail: `${host}で、DeepSeekでの会話の続きから設定の既定のClaudeで再開します（worktreeはそのまま・${LOCAL_LABEL_NAME}を付け直します）。DeepSeekで続けるには▼から選んでください（新しい会話になります）`,
     };
   }
+  // Geminiは会話の再開に未対応（`docs/multi-agent/antigravity.md`）
+  if (resolveIssueImplementationAgent(session) === "gemini") {
+    return {
+      primary: session.activity === "WAITING_INPUT",
+      detail: `${host}で新しい会話として再開します（Geminiは会話の再開に未対応。worktreeはそのまま・${LOCAL_LABEL_NAME}を付け直します）`,
+    };
+  }
   return {
     primary: session.activity === "WAITING_INPUT",
     detail: `${host}で前回の会話の続きから再開します（worktreeはそのまま・${LOCAL_LABEL_NAME}を付け直します）`,

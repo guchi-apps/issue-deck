@@ -2,7 +2,11 @@
 
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import { ReviewFixSessionButton } from "@/components/dashboard/review-fix-session-button";
-import { issueReviewFixRequestState, resolveReviewFixSessionRoute } from "@/lib/dispatch/review-fix-session";
+import {
+  issueReviewFixRequestState,
+  resolveReviewFixSessionRoute,
+  reviewFixSessionUnsupportedReason,
+} from "@/lib/dispatch/review-fix-session";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { needsReviewAttention } from "@/lib/github/pull-request-review-verdict";
 import { cn } from "@/lib/utils";
@@ -92,8 +96,11 @@ export function IssueReviewFixBand({
           指摘をこのIssueのコメントにまとめ、このIssueのセッションで同じPRを直させます（新しいIssue・PRは作りません）。「作業を再開」は指摘を渡さずに再開します。
         </p>
       )}
+      {requestState !== "requested" && route.kind === "unsupported" && (
+        <p className="text-xs text-muted-foreground">{reviewFixSessionUnsupportedReason(issueNumber)}</p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        {requestState !== "requested" && (
+        {requestState !== "requested" && route.kind !== "unsupported" && (
           <ReviewFixSessionButton
             repositoryFullName={repositoryFullName}
             pullRequestNumber={pullRequest.number}

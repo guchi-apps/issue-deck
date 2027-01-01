@@ -1,5 +1,6 @@
 import { extractReviewConcerns } from "@/lib/github/pull-request-review-comment";
 import type { PullRequestReviewCommentContent } from "@/lib/github/pull-request-review-comment";
+import { reviewFixSessionUnsupportedReason } from "@/lib/dispatch/review-fix-session";
 import {
   isRepairWorkflowMissing,
   repairKindsFor,
@@ -16,7 +17,7 @@ import type {
   PullRequestReviewAcknowledgement,
   PullRequestReviewResponseContext,
   PullRequestSummary,
-  ReviewFixSessionRoute,
+  SendableReviewFixSessionRoute,
 } from "@/types/pull-request";
 
 /**
@@ -71,7 +72,7 @@ export type ReviewAttentionKind = "changes-requested" | "needs-check";
  * 理由と実際に使える次の操作だけを返す（ボタンも案内も無い状態にしない）。
  */
 export type ReviewFixRequestAvailability =
-  | { available: true; issueNumber: number; route: ReviewFixSessionRoute }
+  | { available: true; issueNumber: number; route: SendableReviewFixSessionRoute }
   | {
       available: false;
       reason: string;
@@ -182,6 +183,13 @@ function resolveRequestAvailability(
       available: false,
       reason: `Issue #${issueNumber} はクローズ済みのため、ここからは依頼できません。Issueを再オープンするか、修正Issueを起案してください。`,
       alternative: "draft-fix-issue",
+    };
+  }
+  if (context?.reviewFixRoute?.kind === "unsupported") {
+    return {
+      available: false,
+      reason: reviewFixSessionUnsupportedReason(issueNumber),
+      alternative: "open-issue",
     };
   }
   if (context?.reviewFixRoute) {
