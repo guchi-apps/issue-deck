@@ -344,12 +344,17 @@ export function PullRequestDetail({
   // 「変更不要」と回答されたら、上部からは指摘の自動修正を下げる（指摘タブの対応パネルからは起動できる。#6117）。
   // CI失敗・コンフリクトの修復は残す
   const headerRepairKinds = reviewRespond?.noChange ? repairKinds.filter((kind) => kind !== "review") : repairKinds;
-  // 不具合の指摘が無い「要確認」は、理由を読んだうえでのマージを勧め、主操作にする（#6856）
-  const recommendsMerge =
+  // 回答待ちではない「要確認」。要確認にも要件未達などの指摘が含まれうるので、直すものが無いとは断定しない
+  const needsCheckRespond =
     primary.kind === "review-findings" &&
     reviewRespond?.verdict === "needs-check" &&
     !reviewRespond.noChange &&
-    (pullRequest.reviewVerdict?.openQuestions ?? 0) === 0 &&
+    (pullRequest.reviewVerdict?.openQuestions ?? 0) === 0;
+  // 本文を読めて指摘の要点が無い「要確認」だけ、理由を読んだうえでのマージを勧め、主操作にする（#6856）
+  const recommendsMerge =
+    needsCheckRespond &&
+    reviewRespond.bodyAvailable &&
+    reviewRespond.concerns.length === 0 &&
     canMergeFromDeck(pullRequest) &&
     !isMergeWaitingForChecks(pullRequest);
   // 「Issueのセッションで直す」を主ボタンにするか（#5493）。要修正で自動修正が使えるうちは
@@ -359,8 +364,10 @@ export function PullRequestDetail({
     !reviewRespond.noChange &&
     ((reviewRespond.verdict === "needs-check" && !recommendsMerge) || !reviewRespond.autoRepair || repairLoopStatus === "stopped");
   const recommendation = recommendsMerge
-    ? "下の理由を読んで、問題なければ「マージする」を押してください。直すものはありません。"
-    : primary.kind === "review-findings" && reviewRespond?.verdict === "changes-requested" && !reviewRespond.noChange
+    ? "下の理由を読んで、問題なければ「マージする」を押してください。"
+    : needsCheckRespond
+      ? "「指摘に対応する」で内容を確認し、修正が要るものは対応してください。"
+      : primary.kind === "review-findings" && reviewRespond?.verdict === "changes-requested" && !reviewRespond.noChange
       ? reviewRespond.autoRepair && headerRepairKinds.includes("review") && repairLoopStatus !== "stopped"
         ? "「PRを自動修正」を押してください。"
         : reviewRespond.request.available

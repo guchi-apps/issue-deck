@@ -524,7 +524,39 @@ describe("PullRequestDetail", () => {
 
   // #4482: #4459相当（CI成功・競合なし・最新HEADのneeds-check・ユーザーのマージが必要）。
   // 原因と「指摘に対応する」を先に出し、マージだけを強調しない。押すと指摘タブの対応パネルへ進む
-  it("レビュー要確認ではマージを勧めて主操作にし、理由は畳まない（#6856）", () => {
+  it("指摘の要点が無いレビュー要確認では、マージを主操作にする（#6856）", () => {
+    const sha = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b";
+    const pullRequest = makePullRequest({
+      mergeable: true,
+      mergeJudgement: { state: "settled", step: null, runUrl: null, aiReview: { state: "passed", runUrl: null } },
+      reviewVerdict: {
+        reviewKind: "needs-check",
+        reviewLabel: "要確認",
+        riskKind: "none",
+        riskLabel: "",
+        riskReasons: [],
+        confirmLabel: null,
+        reviewedSha: sha,
+      },
+    });
+    renderDetail({
+      pullRequest,
+      detail: makeDetail({
+        summary: pullRequest,
+        events: [
+          makeEvent({
+            body: `## 気になった点\n本番の設定は人が確かめてください。\n\n<!-- issue-deck-review-verdict:needs-check sha=${sha} -->`,
+          }),
+        ],
+      }),
+    });
+
+    const primary = within(screen.getByTestId("pull-request-primary-action"));
+    expect(primary.getByRole("button", { name: "マージする" }).getAttribute("data-variant")).toBe("default");
+    expect(primary.getByTestId("pull-request-recommendation").textContent).toContain("マージする");
+  });
+
+  it("指摘が残るレビュー要確認では修正不要と断定せず、確認と対応を案内する（#6856）", () => {
     const pullRequest = makePullRequest({
       mergeable: true,
       linkedIssueCheckUser: true,
@@ -556,9 +588,10 @@ describe("PullRequestDetail", () => {
     expect(primary.getByText("レビュー要確認")).toBeTruthy();
     expect(primary.getByText("Issueの要件が未達です")).toBeTruthy();
     const respond = primary.getByRole("button", { name: "指摘に対応する" });
-    expect(respond.getAttribute("data-variant")).toBe("outline");
-    expect(primary.getByRole("button", { name: "マージする" }).getAttribute("data-variant")).toBe("default");
-    expect(primary.getByTestId("pull-request-recommendation").textContent).toContain("マージする");
+    expect(respond.getAttribute("data-variant")).toBe("default");
+    expect(primary.getByRole("button", { name: "マージする" }).getAttribute("data-variant")).toBe("outline");
+    expect(primary.getByTestId("pull-request-recommendation").textContent).toContain("内容を確認し");
+    expect(primary.getByTestId("pull-request-recommendation").textContent).not.toContain("直すものはありません");
     expect(primary.queryByText("マージについて（詳細）")).toBeNull();
 
     fireEvent.click(respond);
