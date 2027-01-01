@@ -205,9 +205,9 @@ describe("AgentBulkControlPanel", () => {
         dispatch={makeDispatch({ agentPause: { claude: null, codex: "manual" } })}
       />,
     );
-    openDetail("Codex CLI");
-    expect(screen.getByRole("button", { name: "Codex CLIを再開" })).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "Codex CLIを停止" })).toBeNull();
+    openDetail("Codex");
+    expect(screen.getByRole("button", { name: "Codexを再開" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Codexを停止" })).toBeNull();
   });
 
   it("「停止」ボタンも確認ダイアログを経て、一時停止と対象セッションへの中断を送る", async () => {

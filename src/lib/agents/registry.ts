@@ -63,7 +63,7 @@ export const AGENT_DEFINITIONS: Readonly<Record<AgentId, AgentDefinition>> = {
   },
   codex: {
     label: "Codex",
-    toolLabel: "Codex CLI",
+    toolLabel: "Codex",
     assigneeLabel: "Codex",
     capabilities: { remoteControl: false, planModeApproval: false, fiveHourWindow: false },
   },

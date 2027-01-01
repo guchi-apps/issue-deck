@@ -211,9 +211,9 @@ describe("Codexの候補（#3192）", () => {
     expect(parseModelPick('{"model":"gpt-6.2-sol","reason":"x"}', "claude")).toBeNull();
   });
 
-  it("プロンプトはCodex CLIとCodexの候補を案内する", () => {
+  it("プロンプトはCodexとCodexの候補を案内する", () => {
     const prompt = buildModelPickPrompt(input(), "codex");
-    expect(prompt).toContain("Codex CLI");
+    expect(prompt).toContain("Codex");
     expect(prompt).toContain("gpt-6.2-astra");
     expect(prompt).toContain("gpt-6.2-sol");
     expect(prompt).toContain("gpt-6.1-terra");
@@ -321,9 +321,9 @@ describe("buildModelPickState / buildModelPickQuestions", () => {
   });
 
   // 難しさ・調査の要否はモデルの選択に使っておらず、画面にも出さなくなった（#3255）
-  it("聞くのはモデルの1問だけにする", () => {
-    expect(Object.keys(buildModelPickQuestions())).toEqual(["model"]);
-    expect(Object.keys(buildModelPickQuestions("codex"))).toEqual(["model"]);
+  it("聞くのはモデルと推論の強さの2問にする", () => {
+    expect(Object.keys(buildModelPickQuestions())).toEqual(["model", "effort"]);
+    expect(Object.keys(buildModelPickQuestions("codex"))).toEqual(["model", "effort"]);
   });
 
   // Codexの欄でClaudeの候補を出すと、`-m opus`で起動しようとして落ちる（#3192と同じ理由）
@@ -335,7 +335,7 @@ describe("buildModelPickState / buildModelPickQuestions", () => {
       "gpt-6.2-sol",
       "gpt-6-luna",
     ]);
-    expect(JSON.stringify(questions.model)).toContain("Codex CLI");
+    expect(JSON.stringify(questions.model)).toContain("Codex");
   });
 });
 

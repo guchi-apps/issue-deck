@@ -13,7 +13,17 @@ import { agentToolLabel, assertNeverAgent, type AgentId } from "@/lib/agents/reg
  * （`pickModelByRule`）。AIが使えないからといって起動そのものを止めない。
  */
 
-import { CODEX_LOCAL_MODEL_VALUES, type CodexLocalModel } from "@/lib/app-settings";
+import {
+  CODEX_LOCAL_MODEL_VALUES,
+  DEEPSEEK_LOCAL_MODEL_VALUES,
+  GEMINI_MODEL_VALUES,
+  LAUNCH_EFFORT_VALUES,
+  parseLaunchEffort,
+  type CodexLocalModel,
+  type DeepSeekLocalModel,
+  type GeminiModel,
+  type LaunchEffort,
+} from "@/lib/app-settings";
 import { callClaudeMessages } from "@/lib/claude/request";
 import {
   askSystemOne,
@@ -37,7 +47,11 @@ export type ModelPickCandidate = (typeof MODEL_PICK_CANDIDATES)[number];
  * 「おまかせ」で選ぶ対象のエージェント（#3192）。**判定を行うのはどちらもアプリ内AI**（Claude）で、
  * Codexのモデルを選ぶときも変わらない——変わるのは候補・プロンプト・ルールだけ。
  */
-export type ModelPickAgent = AgentId;
+/** `deepseek`は起動するCLIではなく画面の選択肢（#6863）。候補だけが違う */
+export type ModelPickAgent = AgentId | "deepseek";
+
+/** 判定が返しうるモデル */
+export type PickedModel = ModelPickCandidate | CodexLocalModel | GeminiModel | DeepSeekLocalModel;
 
 /**
  * Codexの候補。Claude側のsonnet/opus/fableに、標準（Terra）・高精度（Sol）・最上位（Astra）が当たる。
@@ -47,7 +61,8 @@ export const CODEX_MODEL_PICK_CANDIDATES = CODEX_LOCAL_MODEL_VALUES;
 
 /** エージェントごとの候補。`parseModelPick`が候補外の応答を弾くのに使う */
 const CANDIDATES_BY_AGENT: Readonly<Record<ModelPickAgent, readonly string[]>> = {
-  gemini: [],
+  gemini: GEMINI_MODEL_VALUES,
+  deepseek: DEEPSEEK_LOCAL_MODEL_VALUES,
   claude: MODEL_PICK_CANDIDATES,
   codex: CODEX_MODEL_PICK_CANDIDATES,
 };
@@ -73,7 +88,9 @@ export type ModelPickInput = {
 
 export type ModelPickResult = {
   /** `agent`がclaudeなら`ModelPickCandidate`、codexなら`CodexLocalModel`（どちらもジョブへそのまま積める） */
-  model: ModelPickCandidate | CodexLocalModel;
+  model: PickedModel;
+  /** おすすめの推論の強さ（#6863）。ルールで選んだときは入らない */
+  effort?: LaunchEffort;
   /** なぜそのモデルなのか（日本語1〜2文） */
   reason: string;
   /**
@@ -169,7 +186,7 @@ export function pickModelByRule(
   input: ModelPickInput,
   agent: ModelPickAgent = "claude",
 ): {
-  model: ModelPickCandidate | CodexLocalModel;
+  model: PickedModel;
   reason: string;
 } {
   const labels = input.labels.map(normalizeLabel);
@@ -181,7 +198,14 @@ export function pickModelByRule(
       break;
     case "codex":
       return pickCodexModelByRule(input, has, bodyLength);
-    case "gemini": throw new Error("Gemini はモデルの自動判定に未対応です");
+    case "gemini":
+      return hasUnresolvedHint(input)
+        ? { model: "gemini-helium-medium", reason: "本文に未解決の判断が書かれているためです。" }
+        : { model: "gemini-4-hydrogen-medium", reason: "通常の実装はHydrogenで進めるためです。" };
+    case "deepseek":
+      return has("documentation") && bodyLength < 400
+        ? { model: "deepseek-flash", reason: "文書だけの短い更新だと読めるためです。" }
+        : { model: "deepseek-v4-pro", reason: "通常の実装はProで進めるためです。" };
     default:
       return assertNeverAgent(agent);
   }
@@ -255,10 +279,41 @@ const CLAUDE_PICK_GUIDE = `- ${CLAUDE_PICK_POLICY}
  * 判定プロンプトのうち、エージェントで変わる部分（#5720）。**種別を足したら1件足す**
  * （`Record`なので漏れは型エラーになる）。
  */
+const GEMINI_PICK_OPTIONS = `- \`gemini-helium-medium\`: 原因の切り分け・設計の比較判断・影響の大きい変更向け
+- \`gemini-4-hydrogen-medium\`: 仕様・方針が明確な通常の実装向け（既定。迷ったらこれ）`;
+
+const DEEPSEEK_PICK_OPTIONS = `- \`deepseek-v4-pro\`: 調査・設計判断を含む実装向け（既定。迷ったらこれ）
+- \`deepseek-flash\`: 文言・設定値の修正や、決まった手順をなぞるだけの軽い作業向け`;
+
+/** 推論の強さの選び方（#6863）。アプリ内AIとJevで同じ基準を使う */
+const EFFORT_CRITERIA: Readonly<Record<LaunchEffort, string>> = {
+  low: "文言・設定値の修正のように、考える余地がほとんど無い作業",
+  medium: "仕様・方針が明確な通常の実装（既定。迷ったらこれ）",
+  high: "原因の切り分けや、相互依存する状態の整合が要る作業",
+  xhigh: "広範な設計判断や、高い不確実性・重大な影響がある作業",
+};
+
+function agentDisplayName(agent: ModelPickAgent): string {
+  return agent === "deepseek" ? "DeepSeek" : agentToolLabel(agent);
+}
+
 const PICK_PROMPT_BY_AGENT: Readonly<
   Record<ModelPickAgent, { options: string; guide: string; example: string; modelList: string; policy: string }>
 > = {
-  gemini: { options: "", guide: "", example: "", modelList: "", policy: "" },
+  gemini: {
+    options: GEMINI_PICK_OPTIONS,
+    guide: `- ${PICK_POLICY}\n- 迷ったら\`gemini-4-hydrogen-medium\`にしてください`,
+    example: "gemini-4-hydrogen-medium",
+    modelList: "`gemini-helium-medium`・`gemini-4-hydrogen-medium`",
+    policy: PICK_POLICY,
+  },
+  deepseek: {
+    options: DEEPSEEK_PICK_OPTIONS,
+    guide: `- ${PICK_POLICY}\n- 迷ったら\`deepseek-v4-pro\`にしてください`,
+    example: "deepseek-v4-pro",
+    modelList: "`deepseek-v4-pro`・`deepseek-flash`",
+    policy: PICK_POLICY,
+  },
   claude: {
     options: CLAUDE_PICK_OPTIONS,
     guide: CLAUDE_PICK_GUIDE,
@@ -289,7 +344,7 @@ export function buildModelPickPrompt(
     : "";
 
   const { options, guide, example, modelList } = PICK_PROMPT_BY_AGENT[agent];
-  const agentName = agentToolLabel(agent);
+  const agentName = agentDisplayName(agent);
 
   return `以下は、これから実装エージェント（${agentName}）に実装させるGitHubのIssueです。**このIssueの実装に使うモデル**を1つ選んでください。
 
@@ -305,9 +360,10 @@ ${guide}
 
 前置きや説明・コードフェンスを一切付けず、以下の形式のJSONのみを出力してください。
 
-{"model": "${example}", "reason": "そのモデルを選んだ理由"}
+{"model": "${example}", "effort": "medium", "reason": "そのモデルを選んだ理由"}
 
 - \`model\`は${modelList}のいずれか
+- \`effort\`は推論の強さで、次のいずれか。${LAUNCH_EFFORT_VALUES.map((value) => `\`${value}\`=${EFFORT_CRITERIA[value]}`).join("／")}
 - \`reason\`は日本語で1〜2文。**Issueの何を見てそう判断したのか**が伝わるように書いてください
 
 # Issue
@@ -337,7 +393,7 @@ function extractJsonText(text: string): string {
 export function parseModelPick(
   text: string,
   agent: ModelPickAgent = "claude",
-): { model: ModelPickCandidate | CodexLocalModel; reason: string } | null {
+): { model: PickedModel; effort?: LaunchEffort; reason: string } | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(extractJsonText(text));
@@ -346,7 +402,8 @@ export function parseModelPick(
   }
   if (typeof parsed !== "object" || parsed === null) return null;
 
-  const { model, reason } = parsed as { model?: unknown; reason?: unknown };
+  const { model, effort, reason } = parsed as { model?: unknown; effort?: unknown; reason?: unknown };
+  const parsedEffort = parseLaunchEffort(effort);
   if (typeof model !== "string") return null;
 
   const matched = CANDIDATES_BY_AGENT[agent].find(
@@ -355,7 +412,8 @@ export function parseModelPick(
   if (!matched) return null;
 
   return {
-    model: matched as ModelPickCandidate | CodexLocalModel,
+    model: matched as PickedModel,
+    ...(parsedEffort ? { effort: parsedEffort } : {}),
     reason: typeof reason === "string" ? truncate(reason, MAX_REASON_LENGTH) : "",
   };
 }
@@ -422,7 +480,14 @@ export function buildModelPickState(input: ModelPickInput): Record<string, unkno
 const CHOICE_CRITERIA_BY_AGENT: Readonly<
   Record<ModelPickAgent, Readonly<Record<string, string>>>
 > = {
-  gemini: {},
+  gemini: {
+    "gemini-helium-medium": "原因の切り分け・設計の比較判断・影響の大きい変更",
+    "gemini-4-hydrogen-medium": "仕様・方針が明確な通常の実装。既定で、迷ったときもこれ",
+  },
+  deepseek: {
+    "deepseek-v4-pro": "調査・設計判断を含む実装。既定で、迷ったときもこれ",
+    "deepseek-flash": "文言・設定値の修正や、決まった手順をなぞるだけの軽い作業",
+  },
   claude: {
     haiku:
       "文言の変更・要素の配置の入れ替え・設定値の修正のような簡単な作業（変更が数行〜1ファイルに収まりロジックの判断を伴わないときだけ。迷ったときはsonnet）",
@@ -444,7 +509,7 @@ const CHOICE_CRITERIA_BY_AGENT: Readonly<
 };
 
 /**
- * Jevへ渡す質問。**聞くのは`model`の1問だけ**（#3255）。
+ * Jevへ渡す質問。**聞くのは`model`と`effort`の2問**（#3255・#6863）。
  *
  * #3189では、画面に出す理由の1行を組み立てるために「難しさ」（`score`）と
  * 「調査から始まるか」（`noul`）を一緒に聞いていた。**どちらもモデルの選択には使っておらず**、
@@ -458,11 +523,16 @@ export function buildModelPickQuestions(
   return {
     model: {
       type: "choice",
-      instructions: `これから実装エージェント（${agentToolLabel(agent)}）にこのIssueを実装させます。${policy.replace(
+      instructions: `これから実装エージェント（${agentDisplayName(agent)}）にこのIssueを実装させます。${policy.replace(
         /\*\*/g,
         "",
       )}。迷ったら${example}にしてください。`,
       criteria: CHOICE_CRITERIA_BY_AGENT[agent],
+    },
+    effort: {
+      type: "choice",
+      instructions: "このIssueの実装に必要な推論の強さを選んでください。迷ったらmediumにしてください。",
+      criteria: EFFORT_CRITERIA,
     },
   };
 }
@@ -508,9 +578,11 @@ export async function pickModelByJev(
   if (!model) return null;
 
   const probabilities = readProbabilities(choice.probabilities, agent);
+  const effort = parseLaunchEffort(readChoiceAnswer(response.answers?.effort)?.choice);
 
   return {
-    model: model as ModelPickCandidate | CodexLocalModel,
+    model: model as PickedModel,
+    ...(effort ? { effort } : {}),
     // Jevは文章を返さず、組み立てていた1行も出すのをやめたので空にする（#3255）
     reason: "",
     source: "jev",

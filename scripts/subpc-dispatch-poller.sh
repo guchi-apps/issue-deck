@@ -4725,7 +4725,7 @@ run_job() {
   local job_json="$1"
   local job_id owner repo full_name issue_number kind requested_session instruction command recovery stash_input
   local placeholder_values resolved_command manual_step_run_target agent claude_local_model
-  local codex_model gemini_model handoff_from handoff_transcript
+  local codex_model gemini_model effort handoff_from handoff_transcript
   job_id="$(printf '%s' "$job_json" | jq -r '.id')"
   full_name="$(printf '%s' "$job_json" | jq -r '.repositoryFullName')"
   issue_number="$(printf '%s' "$job_json" | jq -r '.issueNumber')"
@@ -4759,6 +4759,9 @@ run_job() {
   codex_model="$(printf '%s' "$job_json" | jq -r '.codexModel // "auto"')"
   # 「実装を開始」で選んだGeminiのモデル（#6826）。指定なし・古いissue-deckはauto（CLIの既定）。
   gemini_model="$(printf '%s' "$job_json" | jq -r '.geminiModel // "auto"')"
+  # 「実装を開始」で指定した推論の強さ（#6863）。指定なし・古いissue-deckは空（CLIの既定）
+  effort="$(printf '%s' "$job_json" | jq -r '.effort // ""')"
+  [[ "$effort" =~ ^(low|medium|high|xhigh)$ ]] || effort=""
   # 別のAIへ引き継いで起動するときの、引き継ぎ元のエージェント（#3496。`LAUNCH`だけで使う）。
   # **古いissue-deckは返さない**ので、その場合は空（＝通常の起動）。
   handoff_from="$(printf '%s' "$job_json" | jq -r '.handoffFrom // ""')"
@@ -5062,6 +5065,9 @@ run_job() {
   }
   if [[ -n "$model_env" ]]; then
     launch_env+=("$model_env")
+  fi
+  if [[ -n "$effort" ]]; then
+    launch_env+=("ISSUE_DECK_EFFORT=$effort")
   fi
   # 別のAIへの引き継ぎ（#3496）。**要約の書き出しと元セッションの停止は、ここ（起動の直前）で行う。**
   # 受け取った語は`agent`と同じく既知のものに絞る。黙って通常の起動へ落とさない——引き継いだつもりが

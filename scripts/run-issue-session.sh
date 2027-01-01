@@ -541,7 +541,7 @@ if [[ -n "$DEEPSEEK_MODEL" ]]; then
   echo "#$ISSUE_NUMBER: DeepSeek（$DEEPSEEK_MODEL）を隔離内で起動します。GitHubの認証・個人設定・メモリ・秘密値は持ち込みません。"
   DEEPSEEK_STATUS=0
   bwrap "${BWRAP_ARGS[@]}" -- /sandbox/bin/ids run -- /sandbox/bin/claude \
-    "${CLAUDE_EXTRA_ARGS[@]}" --model "$DEEPSEEK_MODEL" -- "$KICKOFF_PROMPT" || DEEPSEEK_STATUS=$?
+    "${CLAUDE_EXTRA_ARGS[@]}" --model "$DEEPSEEK_MODEL" ${ISSUE_DECK_EFFORT:+--effort "$ISSUE_DECK_EFFORT"} -- "$KICKOFF_PROMPT" || DEEPSEEK_STATUS=$?
   exit "$DEEPSEEK_STATUS"
 fi
 
@@ -1393,6 +1393,9 @@ claude)
   AGENT_LAUNCH_ARGS=(--permission-mode "$PERMISSION_MODE" ${CLAUDE_EXTRA_ARGS[@]+"${CLAUDE_EXTRA_ARGS[@]}"})
   if [[ -n "${ISSUE_DECK_CLAUDE_MODEL:-}" ]]; then
     AGENT_LAUNCH_ARGS+=(--model "$ISSUE_DECK_CLAUDE_MODEL")
+  fi
+  if [[ -n "${ISSUE_DECK_EFFORT:-}" ]]; then
+    AGENT_LAUNCH_ARGS+=(--effort "$ISSUE_DECK_EFFORT")
   fi
   # サブエージェント（Explore・Plan・general-purpose）のモデル（#3118）。既定は`sonnet`。
   # 何もしないと親のモデルを引き継ぎ、Opusで立てたセッションは読むだけのExploreまでOpusで回る。

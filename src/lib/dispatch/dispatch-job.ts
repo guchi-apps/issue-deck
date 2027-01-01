@@ -1,4 +1,4 @@
-import { type GeminiModel } from "@/lib/app-settings";
+import { type GeminiModel, type LaunchEffort } from "@/lib/app-settings";
 import type { CodexLocalModel, JobClaudeModel } from "@/lib/app-settings";
 import type { ReviewDeepSeekModel } from "@/lib/review-deepseek";
 import {
@@ -628,6 +628,8 @@ export type DispatchJobView = {
   codexModel?: CodexLocalModel | null;
   /** このIssueだけに使うGeminiのモデル（#6826。`agent`が`gemini`のときだけ）。`null`はCLIの既定 */
   geminiModel?: GeminiModel | null;
+  /** 推論の強さ（#6863。`LAUNCH`だけ）。`null`はCLIの既定 */
+  effort?: LaunchEffort | null;
   /**
    * 公開リポジトリのレビューをDeepSeekで実行するときのモデル（#6290。`PLAN_REVIEW`・`CODE_REVIEW`・
    * `RELEASE_REVIEW`だけ）。**`claudeModel`は上書きしない**——実行側が公開を確かめられないときは
@@ -1766,7 +1768,7 @@ export function describePlanReviewRejection(
     case "repository_not_runnable":
       return `${context.repositoryFullName ?? "このリポジトリ"} は ${formatDispatchHostName(context.hostName)} で実行できません（cloneされていないか、ローカル起動に対応していません）。`;
     case "agent_not_capable":
-      return `${formatDispatchHostName(context.hostName)} はCodex CLIでの計画レビューに対応していません（codexが未導入か、常駐プログラムが古い可能性があります）。`;
+      return `${formatDispatchHostName(context.hostName)} はCodexでの計画レビューに対応していません（codexが未導入か、常駐プログラムが古い可能性があります）。`;
     case "already_queued":
       return "このIssueには実行中または待機中の計画レビューが既にあります。";
   }
