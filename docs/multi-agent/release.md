@@ -467,7 +467,12 @@ develop向けPRを作り、次のすべてを満たすときだけSHAを指定�
   出す。読めなかったときは公開の表示を止めず、状態を出さないだけにする
 - **「後で直して公開」「この変更を外す」の起票**（`fileFollowUp`）は、同じ目印（同じhead・同じPR）のopenなIssueが
   あれば、内容が違うときだけ本文へ追記する（#5748。内容の目印`publication-followup-content`で二重に足さない）
-- ランナーの`mode`は`fix`・`merge`・`sync`（Claudeを使う）と`drop`・`reapply`・`salvage`（gitの操作だけ）
+- **公開後の確認チェックリスト**（#6815・`PublicationCheckItem`・`post-release-check.ts`・`post-release-check-run.ts`）:
+  - 全体レビューの未確認範囲で「公開後に確認して公開」（`review_failed`の`defer`）を選んだとき、GitHub Issueを作らず`findings.review.checks`の`unconfirmed`項目からチェックリストへ記録する（候補`baseSha:headSha`が変わって再回答したら旧`review_unverified`項目を置換）。`filePostRelease`も明示的に`kind: "check"`が付いた`notes`のみをチェックリストへ送り、`suggestions`と種別未指定の`notes`は従来どおりIssue化する
+  - `done`の公開とその`originPublicationId`連鎖（引き継ぎ元の`cancelled`公開を含む）をリリース単位で集約し、完了から24時間以内に1リリース1回だけ読み取り専用の`RELEASE_FIX`（`mode: "verify_post_release"`、`--tools "Read,Grep,Glob"`・編集/Bash/MCPなし・上限$3）を巡回（`deploy-recovery-series/sweep`）から起動する
+  - 報告（`checkResults`）で`passed`かつ根拠ありは自動確認済み、`failed`はIssueを自動起案して紐付け、`unconfirmed`・根拠なし・実行失敗は未確認のまま作業待ちに残す
+  - 「あなたの番」の作業待ちは未確認項目のあるリリースを各1件で数え、全項目に対応すると作業待ちから消え、リリース履歴から結果を確認できる。項目から手動で不具合・追加作業のIssueを起案して紐付けることもできる
+- ランナーの`mode`は`fix`・`merge`・`sync`・`verify_post_release`（Claudeを使う）と`drop`・`reapply`・`salvage`（gitの操作だけ）
 
 ### 公開画面（#5715）
 

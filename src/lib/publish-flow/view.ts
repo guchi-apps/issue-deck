@@ -8,6 +8,7 @@ import { readAutoPublishResult, type AutoPublishResult } from "@/lib/publish-flo
 import { readAutoPublishSettings } from "@/lib/publish-flow/auto-settings";
 import { loadPublishMac } from "@/lib/publish-flow/mac";
 import { resolveStepTimes, STEP_EVENT_TYPES } from "@/lib/publish-flow/journey";
+import { loadPostReleaseChecklists } from "@/lib/publish-flow/post-release-check-run";
 import { resolvePublishTaskState, type PublishTaskState } from "@/lib/publish-flow/task-state";
 import type {
   PublicationView,
@@ -146,6 +147,12 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
     repositoryFullName,
     row.tasks.map((t) => t.issueNumber),
   );
+  const checkList =
+    row.status === "done"
+      ? ((await loadPostReleaseChecklists({ repositoryFullNames: [repositoryFullName] })).find(
+          (c) => c.publicationId === row.id,
+        ) ?? null)
+      : null;
   const publication: PublicationView = {
     id: row.id,
     sequence: row.sequence,
@@ -181,6 +188,7 @@ export async function loadPublishFlowView(repositoryFullName: string): Promise<P
       title: t.title,
       state: taskStates.get(t.issueNumber) ?? null,
     })),
+    checkList,
     mac,
     waivedReview: row.waivedReview,
     bumpKind: isBumpKind(row.bumpKind) ? row.bumpKind : null,

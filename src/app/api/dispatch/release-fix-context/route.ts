@@ -2,6 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { db } from "@/lib/db";
 import { authorizeDispatch, rejectForeignDispatchRecord } from "@/lib/dispatch/dispatch-auth";
+import {
+  buildDeployEvidenceSnapshot,
+  loadChainCheckItems,
+  POST_RELEASE_VERIFY_MODE,
+} from "@/lib/publish-flow/post-release-check-run";
 import { formatKnownManualTasks, listKnownManualTasks } from "@/lib/publish-flow/tasks";
 
 /**
@@ -22,11 +27,13 @@ export async function GET(request: NextRequest) {
   if (!jobId) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const fix = await db.publicationFix.findFirst({
     where: { jobId, status: "queued" },
-    include: { publication: { select: { id: true, branch: true, status: true, repositoryFullName: true } } },
+    include: { publication: true },
   });
-  // 中止・完了した公開の修正は始めない。developへ戻すもの（中止後の拾い上げ・外した変更の戻し）は除く
+  // 中止・完了した公開の修正は始めない。developへ戻すもの（中止後の拾い上げ・外した変更の戻し）と
+  // 公開後の自動確認（`verify_post_release`・#6815）は除く
   const active = fix?.publication.status === "running" || fix?.publication.status === "your_turn";
-  if (!fix || (!active && fix.mode !== "salvage" && fix.mode !== "reapply")) {
+  const isVerify = fix?.mode === POST_RELEASE_VERIFY_MODE;
+  if (!fix || (!active && fix.mode !== "salvage" && fix.mode !== "reapply" && !(isVerify && fix.publication.status === "done"))) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
   const foreign = await rejectForeignDispatchRecord(
@@ -34,6 +41,24 @@ export async function GET(request: NextRequest) {
     async () => (await db.dispatchJob.findUnique({ where: { id: jobId }, select: { claimedByHost: true } }))?.claimedByHost,
   );
   if (foreign) return foreign;
+  if (isVerify) {
+    const items = (await loadChainCheckItems(fix.publication)).filter((item) => item.status === "pending");
+    const deployEvidence = await buildDeployEvidenceSnapshot(fix.publication);
+    return NextResponse.json(
+      {
+        mode: fix.mode,
+        commits: "",
+        branch: fix.publication.branch,
+        headSha: fix.headSha,
+        pushBranch: fix.pushBranch,
+        budgetUsd: fix.budgetUsd,
+        instruction: fix.instruction,
+        checkItems: items.map((item) => ({ itemKey: item.itemKey, title: item.title, detail: item.detail })),
+        deployEvidence,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
   const known =
     fix.mode === "fix" ? formatKnownManualTasks(await listKnownManualTasks(fix.publication.repositoryFullName, fix.publication.id)) : "";
   return NextResponse.json(

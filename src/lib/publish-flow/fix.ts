@@ -32,16 +32,24 @@ import {
 import { parseReleaseFixReport, type ReleaseFixReport } from "@/lib/publish-flow/fix-report";
 import { findRiskyChanges } from "@/lib/publish-flow/fix-risk";
 import { findPullRequestNumberByHead, mergeIntoBranch } from "@/lib/publish-flow/github";
+import { buildCandidateKey, buildReviewUnverifiedItems } from "@/lib/publish-flow/post-release-check";
+import {
+  applyPostReleaseCheckReport,
+  POST_RELEASE_CHECK_BUDGET_USD,
+  POST_RELEASE_VERIFY_MODE,
+  replaceReviewUnverifiedItems,
+} from "@/lib/publish-flow/post-release-check-run";
 import { sendPublishPush } from "@/lib/publish-flow/push";
 import { fileFollowUp, fileManualTasks, filePostRelease } from "@/lib/publish-flow/tasks";
 import type { PublishQuestionKind, PublishQuestionOption } from "@/lib/publish-flow/types";
+import { listReleaseVerificationDetails } from "@/lib/release-verification";
 
 export type FixContext = { owner: string; repo: string; token: string };
 type Context = FixContext;
 
-export type FixMode = "fix" | "merge" | "sync" | "drop" | "salvage" | "reapply";
-/** エージェントを動かす（費用がかかる）のはこの3つ。残りはgitの操作だけ */
-const AGENT_MODES: readonly string[] = ["fix", "merge", "sync"];
+export type FixMode = "fix" | "merge" | "sync" | "drop" | "salvage" | "reapply" | "verify_post_release";
+/** エージェントを動かす（費用がかかる）のはこの4つ。残りはgitの操作だけ */
+const AGENT_MODES: readonly string[] = ["fix", "merge", "sync", POST_RELEASE_VERIFY_MODE];
 /** 公開が終わった・中止した後にdevelopへ戻すもの。結果の受信でPRにする */
 const DEVELOP_MODES: readonly string[] = ["salvage", "reapply"];
 
@@ -95,7 +103,11 @@ export function loadFixes(publicationId: string): Promise<PublicationFix[]> {
 }
 
 export function findActiveFix(fixes: readonly PublicationFix[]): PublicationFix | null {
-  return fixes.find((f) => ACTIVE_FIX_STATUSES.includes(f.status) && !DEVELOP_MODES.includes(f.mode)) ?? null;
+  return (
+    fixes.find(
+      (f) => ACTIVE_FIX_STATUSES.includes(f.status) && !DEVELOP_MODES.includes(f.mode) && f.mode !== POST_RELEASE_VERIFY_MODE,
+    ) ?? null
+  );
 }
 
 export function findOpenQuestion(publicationId: string): Promise<PublicationQuestion | null> {
@@ -151,7 +163,12 @@ async function startPendingFix(
   fix: PublicationFix,
   target: { prNumber: number; baseSha: string; headSha: string },
 ): Promise<{ ok: true } | { ok: false; reason: string; overCost: boolean }> {
-  const budget = AGENT_MODES.includes(fix.mode) ? nextFixBudget(spentFixCost(await loadFixes(publication.id))) : 0;
+  const budget =
+    fix.mode === POST_RELEASE_VERIFY_MODE
+      ? POST_RELEASE_CHECK_BUDGET_USD
+      : AGENT_MODES.includes(fix.mode)
+        ? nextFixBudget(spentFixCost(await loadFixes(publication.id)))
+        : 0;
   if (budget === null) return { ok: false, reason: fix.instruction, overCost: true };
   await db.publicationFix.update({ where: { id: fix.id }, data: { headSha: target.headSha, budgetUsd: budget } });
   const requested = await requestReleaseFixJob({
@@ -344,7 +361,10 @@ async function settleFixReport(ctx: Context, publication: Publication, fix: Publ
   const report = fix.report as ReleaseFixReport | null;
   const outcome = report?.outcome ?? "failed";
   const develop = DEVELOP_MODES.includes(fix.mode);
-  if (develop) {
+  const verify = fix.mode === POST_RELEASE_VERIFY_MODE;
+  if (verify) {
+    await applyPostReleaseCheckReport(ctx, publication, fix, report);
+  } else if (develop) {
     await finishDevelopFix(ctx, publication, fix, outcome === "pushed");
   } else if (report) {
     if (report.postRelease.length > 0) await filePostRelease(ctx, publication, { suggestions: [], notes: report.postRelease });
@@ -359,7 +379,7 @@ async function settleFixReport(ctx: Context, publication: Publication, fix: Publ
   }
   await db.publicationFix.updateMany({
     where: { id: fix.id, status: "reporting" },
-    data: { status: develop ? (outcome === "pushed" ? "applied" : "failed") : outcome },
+    data: { status: verify ? (outcome === "verified" ? "applied" : "failed") : develop ? (outcome === "pushed" ? "applied" : "failed") : outcome },
   });
 }
 
@@ -401,7 +421,8 @@ export async function sweepDevelopFixes(): Promise<void> {
   const rows = await db.publicationFix.findMany({ where: { status: { in: ["pending", "queued", "reporting"] } } });
   for (const row of rows) {
     const develop = DEVELOP_MODES.includes(row.mode);
-    if (!develop && row.status !== "reporting") continue;
+    const verify = row.mode === POST_RELEASE_VERIFY_MODE;
+    if (!develop && !verify && row.status !== "reporting") continue;
     try {
       await withPublicationLock(row.publicationId, async () => {
         const fix = await db.publicationFix.findFirst({ where: { id: row.id, status: row.status } });
@@ -631,27 +652,29 @@ export async function answerPublicationQuestion(input: {
   // 先に外部の操作を済ませる
   const filed: string[] = [];
   if (effect.kind === "waive_review" && effect.defer) {
-    // 全体レビューが未確認範囲で止まった質問（#6090）は、指摘の見送りではなく公開後の確認として起票する
-    const issue = await fileFollowUp(
-      ctx,
-      publication,
-      question.kind === "review_failed"
-        ? {
-            key: `post-release-check-${row.headSha.slice(0, 7)}`,
-            title: `公開後に確認する: 全体レビューの未確認範囲（${publication.branch}）`,
-            body: `全体レビューが公開前に確かめられなかった範囲です。公開後に確認すると判断して公開を続けました。確認できたらcloseしてください。\n\n${withoutCheckOutput(row.detail ?? "")}`,
-          }
-        : {
-            key: `deferred-${row.headSha.slice(0, 7)}`,
-            title: `公開後に直す: 全体レビューの指摘（${publication.branch}）`,
-            body: `直さずに公開すると判断した指摘です。\n\n${withoutCheckOutput(row.detail ?? "")}`,
-          },
-    );
-    filed.push(
-      question.kind === "review_failed"
-        ? `公開後に確認する範囲を #${issue.issueNumber} に起票しました`
-        : `残る指摘を #${issue.issueNumber} に起票しました`,
-    );
+    if (question.kind === "review_failed") {
+      // 全体レビューが未確認範囲で止まった質問（#6090・#6815）は、Issueを作らずチェックリストへ記録する
+      const details =
+        publication.pullRequestNumber !== null
+          ? await listReleaseVerificationDetails(publication.repositoryFullName, publication.pullRequestNumber)
+          : [];
+      const review = details.find((d) => d.kind === "ai_review" && d.headSha === row.headSha);
+      const candidateKey = buildCandidateKey(publication.baseSha, row.headSha);
+      const drafts = buildReviewUnverifiedItems({
+        findings: review?.findings ?? null,
+        fallbackDetail: withoutCheckOutput(row.detail ?? ""),
+        candidateKey,
+      });
+      const count = await replaceReviewUnverifiedItems(publication.id, candidateKey, drafts);
+      filed.push(`公開後に確認する範囲（${count}件）をこのリリースのチェックリストに記録しました`);
+    } else {
+      const issue = await fileFollowUp(ctx, publication, {
+        key: `deferred-${row.headSha.slice(0, 7)}`,
+        title: `公開後に直す: 全体レビューの指摘（${publication.branch}）`,
+        body: `直さずに公開すると判断した指摘です。\n\n${withoutCheckOutput(row.detail ?? "")}`,
+      });
+      filed.push(`残る指摘を #${issue.issueNumber} に起票しました`);
+    }
   }
   if (effect.kind === "drop") {
     const numbers = effect.pullRequests.map((n) => `#${n}`).join("・");

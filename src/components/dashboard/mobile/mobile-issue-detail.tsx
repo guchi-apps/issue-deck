@@ -890,7 +890,7 @@ export function MobileIssueDetail({
     reason: checkUserReason(stateLabels),
     manualStep: canCompleteManualStep(issue),
     manualStepTurn,
-    leftover: resolveLeftoverViewReason(issue) !== null,
+    leftoverReason: resolveLeftoverViewReason(issue),
   });
   const checkContext = resolveCheckContext([
     questionAnswerPending ? questionRequest.context : null,

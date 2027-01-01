@@ -16,6 +16,9 @@ import {
 } from "lucide-react";
 import { createContext, useContext, useMemo, useState } from "react";
 
+import { PostReleaseChecklistPanel } from "@/components/dashboard/post-release-checklist-panel";
+import type { PostReleaseChecklistActions } from "@/hooks/use-post-release-checklists";
+import type { PostReleaseChecklistSummary } from "@/lib/publish-flow/post-release-check";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -121,6 +124,8 @@ export function ReleaseHistoryPanel({
   onToggleCheckTarget,
   onOpenPullRequest,
   onCreateFixIssue,
+  postReleaseChecklistByKey,
+  postReleaseChecklistActions,
   className,
 }: {
   entries: ReleaseHistoryItem[] | null;
@@ -163,6 +168,9 @@ export function ReleaseHistoryPanel({
   onOpenPullRequest?: (pullRequestId: string) => void;
   /** 行の下書きで起票画面を開く（#6388）。ここでは起票しない */
   onCreateFixIssue?: CreateFixIssueHandler;
+  /** リリース単位の公開後確認チェックリスト（#6815） */
+  postReleaseChecklistByKey?: ReadonlyMap<string, PostReleaseChecklistSummary>;
+  postReleaseChecklistActions?: PostReleaseChecklistActions;
   className?: string;
 }) {
   // 初期表示は未確認のリリースだけ（#3170）。確認済み・対象外も見たいときだけボタンで全件へ切り替える。
@@ -329,6 +337,8 @@ export function ReleaseHistoryPanel({
                     onToggleCheckedLine={onToggleCheckedLine}
                     onOpenPullRequest={onOpenPullRequest}
                     onJumpToRelease={jumpToRelease}
+                    postReleaseChecklist={postReleaseChecklistByKey?.get(`${entry.repoFullName}#${entry.tagName}`) ?? null}
+                    postReleaseChecklistActions={postReleaseChecklistActions}
                   />
                 ))}
               </ol>
@@ -534,6 +544,8 @@ function ReleaseHistoryCard({
   onToggleCheckedLine,
   onOpenPullRequest,
   onJumpToRelease,
+  postReleaseChecklist = null,
+  postReleaseChecklistActions,
 }: {
   entry: ReleaseHistoryItem;
   status: ReleaseCheckStatus;
@@ -550,6 +562,9 @@ function ReleaseHistoryCard({
   onOpenPullRequest?: (pullRequestId: string) => void;
   /** 失敗版・修正版の相手のカードへ移る（#4003） */
   onJumpToRelease: (target: { repoFullName: string; tagName: string }) => void;
+  /** 公開後の確認チェックリスト（#6815）。未確認が無くなった後も結果を参照できる */
+  postReleaseChecklist?: PostReleaseChecklistSummary | null;
+  postReleaseChecklistActions?: PostReleaseChecklistActions;
 }) {
   const checksLocked = useContext(ChecksLockedContext);
   const repoName = entry.repoFullName.split("/")[1] ?? entry.repoFullName;
@@ -711,6 +726,34 @@ function ReleaseHistoryCard({
             />
           ))}
         </>
+      )}
+
+      {postReleaseChecklist && postReleaseChecklist.totalCount > 0 && (
+        <details className="mt-2 rounded-md border bg-muted/20 p-2" data-testid="release-history-post-release-checklist">
+          <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-xs font-semibold">
+            <span>公開後の確認</span>
+            {postReleaseChecklist.pendingCount > 0 ? (
+              <span className="rounded border border-amber-500/50 bg-amber-50 px-1.5 py-px text-[10.5px] font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                未確認 {postReleaseChecklist.pendingCount}/{postReleaseChecklist.totalCount}件
+              </span>
+            ) : (
+              <span className="rounded border border-emerald-500/50 bg-emerald-50 px-1.5 py-px text-[10.5px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                完了 {postReleaseChecklist.totalCount}/{postReleaseChecklist.totalCount}件
+              </span>
+            )}
+            <span className="text-[11px] font-normal text-muted-foreground">
+              自動 {postReleaseChecklist.autoPassedCount} / 手動 {postReleaseChecklist.manualPassedCount} / Issue{" "}
+              {postReleaseChecklist.issueCreatedCount}
+            </span>
+          </summary>
+          <div className="mt-2">
+            <PostReleaseChecklistPanel
+              checklist={postReleaseChecklist}
+              actions={postReleaseChecklistActions}
+              compact
+            />
+          </div>
+        </details>
       )}
 
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
