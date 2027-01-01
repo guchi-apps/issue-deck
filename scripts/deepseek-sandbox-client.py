@@ -8,7 +8,8 @@
   ids push                          コミット済みの内容を担当ブランチへpushする（検査あり）
   ids pr --title "<題>" <<'EOF'      developへのPRを作る・本文を更新する
   ids comment [--pr] <<'EOF'        担当Issue（--prは担当PR）へコメントする
-  ids ask <<'EOF'                   Issueへ相談を書き、人の確認待ちにする
+  ids ask <<'EOF'                   質問・作業の依頼を出して回答を待つ（questions配列のJSON）
+  ids ask-wait <ID>                 区切りで返った質問の回答を待ち直す
   ids plan <<'EOF'                  計画を出し、承認・修正を待つ
   ids artifact <HTMLファイル>       見た目案を登録する
   ids plan-wait <ID>                区切りで返った計画の判断を待ち直す
@@ -100,7 +101,10 @@ def hook():
         if data.get("hook_event_name") == "Stop":
             data["head"] = git("rev-parse", "HEAD", check=False)
             data["dirty"] = bool(git("status", "--porcelain", check=False))
-        request("hook", json.dumps(data).encode())
+        status, _, content = request("hook", json.dumps(data).encode())
+        if status == 200 and content.strip():
+            # 返事の終了時の差し戻し（#6809）
+            print(content.decode("utf-8", "replace"))
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     return 0
@@ -173,7 +177,9 @@ def main(argv):
     if command == "comment" and args in ([], ["--pr"]):
         return call("comment", {"body": sys.stdin.read(), "target": "pr" if args else "issue"})
     if command == "ask" and not args:
-        return call("ask", {"body": sys.stdin.read()})
+        return call("ask", {"questions": sys.stdin.read()})
+    if command == "ask-wait" and len(args) == 1:
+        return call("ask-wait", {"id": args[0]})
     if command == "plan" and not args:
         return call("plan", {"plan": sys.stdin.read()})
     if command == "artifact" and len(args) == 1:

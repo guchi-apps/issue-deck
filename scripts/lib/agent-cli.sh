@@ -154,7 +154,7 @@ PY
 agent_cli_gemini_supplement() {
   cat <<EOF
 あなたはAntigravity CLIです。着手の前にCLAUDE.mdを読んでください。次の点は指示ファイルより優先します。
-- Claude Code固有の道具（AskUserQuestion・Plan mode・Agent）はありません。計画は $1/submit-plan.sh <計画ファイル>、質問は $1/submit-question.sh <質問JSON> で出し、回答を待ってください。
+- Claude Code固有の道具（AskUserQuestion・Plan mode・Agent）はありません。計画は $1/submit-plan.sh <計画ファイル>、質問と作業の依頼・確認は $1/submit-question.sh <質問JSON> で出し（依頼の選択肢は「対応した／対応しない」）、回答を待ってください。文章で依頼して返事を終えず、PRは下書きにしないでください。
 - コマンドは作業ディレクトリのまま1つずつ実行してください。cd・&&・;・リダイレクトを付けると端末の確認待ちで止まります。
 - ステージは git add -- <パス>、pushは $1/agent-own-branch.sh push、11.localを外すのは $1/agent-own-branch.sh unlabel を使ってください。
 EOF
@@ -333,7 +333,10 @@ agent_cli_build_codex_args() {
   fi
   AGENT_CLI_ARGS+=(--sandbox "$sandbox" --ask-for-approval never
     -c 'project_doc_fallback_filenames=["CLAUDE.md"]'
-    -c project_doc_max_bytes=262144)
+    -c project_doc_max_bytes=262144
+    # 非同期の質問ツール（`request_user_input_async`）はissue-deckに届かず、回答を待ったまま
+    # 終わるので使わせない（#6809。0.180.0で、この指定でツール一覧から消えることを確認）
+    -c tools.experimental_request_user_input.enabled=false)
 
   if [[ "$sandbox" == "workspace-write" ]]; then
     AGENT_CLI_ARGS+=(-c sandbox_workspace_write.network_access=true)

@@ -11,6 +11,7 @@ const reportDispatchJob = vi.fn();
 const areAllRepositoriesPublic = vi.fn();
 
 vi.mock("@/lib/dispatch/repair-handoff-run", () => ({ sweepRepairHandoffs: vi.fn() }));
+vi.mock("@/lib/dispatch/turn-end", () => ({ sweepUnattendedTurnEnds: vi.fn() }));
 vi.mock("@/lib/dispatch/jobs", () => ({
   get claimDispatchJobs() {
     return claimDispatchJobs;

@@ -290,6 +290,11 @@ export const SESSION_INTERRUPTED_REASONS = [
    */
   "plan_not_presented",
   /**
+   * 人に頼める先（PR・登録済みの待ち）が無いまま返事が終わり、猶予を過ぎても動かない（#6809）。
+   * `lib/dispatch/turn-end.ts`の巡回が付ける
+   */
+  "turn_end_unattended",
+  /**
    * Codexのターンが開始（`task_started`）したまま閉じず、転記の更新が止まった（#3174）。
    * **Codexのセッションでしか付かない**（Claude Codeの転記にこのマーカーは無い）
    */

@@ -225,6 +225,7 @@ PRを拾い、オープンで`Develop PR`＋`00.check-user`・`01.check-merge`�
 | 依存関係の追加・行き詰まりで停止した | 各プロンプト（`implement.md`・`ci-fix.md`・`conflict-resolve.md`）と`reusable-claude-ci-fix.yml`が付与 | セッションが異常終了した場合は`session-escalation.ts`が付与（#1256） |
 | すでに実装済み・対応不要と判断したが、根拠を示しきれず自動closeできず停止した（根拠が揃えば自動closeし、このラベルは付かない。#6203） | 該当なし（無人実行のActions実装は#4680で廃止） | 端末でユーザーに確認するため、質問と同じ経路で付く（フックが`01.check-input`を付ける）。判断の根拠はIssueコメントにも残す |
 | Claude Codeが起動確認（フォルダの信頼確認）で止まった | 該当なし（無人実行はセッションを持たない） | pollerの報告を受けて`escalateNotStartedSession`が付与（#1465。**フックが1つも飛ばない状態なので、ホスト側の印ではなくpollerの計器で判定する**） |
+| 人に頼む手段を使わずに返事が終わり、10分動かない | 該当なし（同上） | `claim`の巡回（`sweepUnattendedTurnEnds`）が`00.check-user`＋`01.check-blocked`を付与（#6809。先に`Stop`フックが1回差し戻す。[session-notify.md](session-notify.md)） |
 | APIエラーで中断し、自動再開を諦めた | 該当なし（同上） | pollerが`POST /api/dispatch/sessions/interrupted`へ引き上げ、`escalateInterruptedSession`が`00.check-user`＋`01.check-blocked`を付与（#1971・#2280。**turnが打ち切られて`Stop`フックが飛ばない状態**。ユーザーがやるのは回答ではなく続け方の指示なので理由は`blocked`） |
 | Codexのターンが閉じないまま止まり、自動再開を諦めた | 該当なし（同上） | 同じ受け口へ`reason=turn_stall`で引き上げる（#3174。**転記に`task_started`だけが残り`task_complete`も`turn_aborted`も来ない状態**。tmuxの中では生きているため画面からは「実行中」にしか見えない） |
 | PRマージとほぼ同時のpushでdevelopへ入らないコミットが取り残された | issue-deck側の巡回（`POST /api/issues/progress-sweep`）が`00.check-user`＋`01.check-blocked`を付与（#1999・#2294。後述「取り残されたコミットは見送らず人へ渡す」） | 同じ（定期的な巡回での検知なので、コミットの起点を問わない） |

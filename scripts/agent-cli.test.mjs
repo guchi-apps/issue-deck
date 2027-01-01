@@ -125,6 +125,8 @@ describe("agent_cli_build_codex_args", () => {
       "-c",
       "project_doc_max_bytes=262144",
       "-c",
+      "tools.experimental_request_user_input.enabled=false",
+      "-c",
       "sandbox_workspace_write.network_access=true",
     ]);
   });
@@ -140,6 +142,8 @@ describe("agent_cli_build_codex_args", () => {
       'project_doc_fallback_filenames=["CLAUDE.md"]',
       "-c",
       "project_doc_max_bytes=262144",
+      "-c",
+      "tools.experimental_request_user_input.enabled=false",
     ]);
   });
 
@@ -271,6 +275,8 @@ describe("agent_cli_build_codex_args の --add-dir", () => {
       "-c",
       "project_doc_max_bytes=262144",
       "-c",
+      "tools.experimental_request_user_input.enabled=false",
+      "-c",
       "sandbox_workspace_write.network_access=true",
       "--add-dir",
       gitDir,
@@ -291,6 +297,8 @@ describe("agent_cli_build_codex_args の --add-dir", () => {
       'project_doc_fallback_filenames=["CLAUDE.md"]',
       "-c",
       "project_doc_max_bytes=262144",
+      "-c",
+      "tools.experimental_request_user_input.enabled=false",
     ]);
     expect(codexArgs({ ISSUE_DECK_CODEX_SANDBOX: "danger-full-access" }, "", worktree)).not.toContain("--add-dir");
   });
@@ -320,6 +328,8 @@ describe("agent_cli_build_codex_args の --add-dir", () => {
       "-c",
       "project_doc_max_bytes=262144",
       "-c",
+      "tools.experimental_request_user_input.enabled=false",
+      "-c",
       "sandbox_workspace_write.network_access=true",
       "-c",
       `sandbox_workspace_write.writable_roots=["${gitDir}","${path.join(gitDir, "worktrees", "wt")}"]`,
@@ -342,6 +352,8 @@ describe("agent_cli_build_codex_args の --add-dir", () => {
       'project_doc_fallback_filenames=["CLAUDE.md"]',
       "-c",
       "project_doc_max_bytes=262144",
+      "-c",
+      "tools.experimental_request_user_input.enabled=false",
       "-c",
       "sandbox_workspace_write.network_access=true",
     ]);

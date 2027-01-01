@@ -10,15 +10,20 @@ CONFIG_FILE="${ISSUE_DECK_DISPATCH_ENV:-$HOME/.config/issue-deck/dispatch.env}"
 WAIT_SECONDS="${SESSION_QUESTION_WAIT_SECONDS:-43200}"
 POLL_INTERVAL="${SESSION_PLAN_POLL_INTERVAL_SECONDS:-3}"
 POLL_GRACE_SECONDS="${SESSION_PLAN_POLL_GRACE_SECONDS:-60}"
+# 1回の呼び出しで待つ上限（DeepSeekの隔離内。`submit-plan.sh`の区切り待ちと同じ。#6809）
+CALL_WAIT_SECONDS="${SESSION_QUESTION_CALL_WAIT_SECONDS:-}"
 
 usage() {
   cat >&2 <<'EOF'
-Usage: scripts/submit-question.sh <questions-json-file>
+Usage: scripts/submit-question.sh <questions-json-file | ->
+       scripts/submit-question.sh --wait <質問のID>
 
 質問をissue-deckへ登録します。Codexでは登録だけして返り、回答は次のターンとして届きます。
 それ以外では画面からの回答を待ちます。
 質問ファイルはAskUserQuestionと同じquestions配列のJSONです。
-終了コード: 0=登録（Codex）／回答（stdoutにanswers JSON）、2=端末で回答、3=期限切れ・通信失敗
+作業の依頼・確認も、「対応した／対応しない」を選択肢にしてこのコマンドで出します。
+終了コード: 0=登録（Codex）／回答（stdoutにanswers JSON）、2=端末で回答、3=期限切れ・通信失敗、
+            4=区切り（SESSION_QUESTION_CALL_WAIT_SECONDS）までに回答が出なかった（`--wait`で待ち直す）
 EOF
 }
 
@@ -31,9 +36,22 @@ case "${ISSUE_DECK_AGENT:-claude}" in
     ;;
 esac
 
-[[ $# -eq 1 ]] || { usage; exit 1; }
-QUESTIONS_FILE="$1"
-[[ -s "$QUESTIONS_FILE" ]] || { echo "Error: 質問ファイルが無いか空です: $QUESTIONS_FILE" >&2; exit 1; }
+WAIT_ID=""
+QUESTIONS_FILE=""
+if [[ $# -eq 2 && "$1" == "--wait" ]]; then
+  WAIT_ID="$2"
+  [[ "$WAIT_ID" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Error: 質問のIDの形式が違います" >&2; exit 1; }
+else
+  [[ $# -eq 1 ]] || { usage; exit 1; }
+  QUESTIONS_FILE="$1"
+  if [[ "$QUESTIONS_FILE" == "-" ]]; then
+    QUESTIONS_FILE="$(mktemp)"
+    trap 'rm -f "$QUESTIONS_FILE"' EXIT
+    cat >"$QUESTIONS_FILE"
+  fi
+  [[ -s "$QUESTIONS_FILE" ]] || { echo "Error: 質問ファイルが無いか空です: $QUESTIONS_FILE" >&2; exit 1; }
+fi
+[[ -z "$CALL_WAIT_SECONDS" || "$CALL_WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || { echo "Error: SESSION_QUESTION_CALL_WAIT_SECONDSは1以上の整数にしてください" >&2; exit 1; }
 [[ "$WAIT_SECONDS" =~ ^[1-9][0-9]*$ ]] || { echo "Error: SESSION_QUESTION_WAIT_SECONDSは1以上の整数にしてください" >&2; exit 1; }
 [[ "$POLL_INTERVAL" =~ ^[1-9][0-9]*$ ]] || { echo "Error: SESSION_PLAN_POLL_INTERVAL_SECONDSは1以上の整数にしてください" >&2; exit 1; }
 [[ "$POLL_GRACE_SECONDS" =~ ^[0-9]+$ ]] || { echo "Error: SESSION_PLAN_POLL_GRACE_SECONDSは0以上の整数にしてください" >&2; exit 1; }
@@ -170,18 +188,22 @@ handle_decision() {
   esac
 }
 
-if ! PAYLOAD="$(build_payload)"; then
-  exit 3
+if [[ -n "$WAIT_ID" ]]; then
+  REQUEST_ID="$WAIT_ID"
+else
+  if ! PAYLOAD="$(build_payload)"; then
+    exit 3
+  fi
+  if ! RESPONSE="$(printf '%s' "$PAYLOAD" | post_json /api/dispatch/sessions/question)"; then
+    echo "Error: 質問をissue-deckへ登録できませんでした" >&2
+    exit 3
+  fi
+  REQUEST_ID="$(json_field "$RESPONSE" questionRequestId)"
+  [[ "$REQUEST_ID" =~ ^[A-Za-z0-9_-]+$ ]] || {
+    echo "Error: 質問の返事待ちを作れませんでした" >&2
+    exit 3
+  }
 fi
-if ! RESPONSE="$(printf '%s' "$PAYLOAD" | post_json /api/dispatch/sessions/question)"; then
-  echo "Error: 質問をissue-deckへ登録できませんでした" >&2
-  exit 3
-fi
-REQUEST_ID="$(json_field "$RESPONSE" questionRequestId)"
-[[ "$REQUEST_ID" =~ ^[A-Za-z0-9_-]+$ ]] || {
-  echo "Error: 質問の返事待ちを作れませんでした" >&2
-  exit 3
-}
 
 # **Codexでは待たない**（#3218。理由は`submit-plan.sh`の同じ場所を参照）。Codexはシェルの
 # 実行を30秒で打ち切って完了と解釈しターンを終えるため、ここで待ち続けても回答を受け取る当事者が
@@ -198,6 +220,8 @@ if [[ "${ISSUE_DECK_AGENT:-}" == "codex" ]]; then
 fi
 
 echo "質問をissue-deckへ登録しました。Issue詳細からの回答を待っています。" >&2
+CALL_DEADLINE=""
+[[ -z "$CALL_WAIT_SECONDS" ]] || CALL_DEADLINE=$((SECONDS + CALL_WAIT_SECONDS))
 DEADLINE=$((SECONDS + WAIT_SECONDS))
 FAILED_SINCE=-1
 while ((SECONDS < DEADLINE)); do
@@ -222,6 +246,12 @@ while ((SECONDS < DEADLINE)); do
       echo "Error: issue-deckとの通信失敗が${POLL_GRACE_SECONDS}秒続いたため、画面待機を終了しました" >&2
       exit 3
     fi
+  fi
+  # **ここで返しても返事待ちは解除しない**（`--wait`で待ち直すため）
+  if [[ -n "$CALL_DEADLINE" ]] && ((SECONDS >= CALL_DEADLINE)); then
+    echo "まだ回答がありません。次のコマンドで待ち直してください（質問は出し直さない）。"
+    echo "$0 --wait $REQUEST_ID"
+    exit 4
   fi
   sleep "$POLL_INTERVAL"
 done
