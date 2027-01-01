@@ -274,7 +274,9 @@ agent_cli_build_codex_args() {
   if [[ -n "$resume_thread" ]]; then
     AGENT_CLI_ARGS+=(resume "$resume_thread")
   fi
-  AGENT_CLI_ARGS+=(--sandbox "$sandbox" --ask-for-approval never)
+  AGENT_CLI_ARGS+=(--sandbox "$sandbox" --ask-for-approval never
+    -c 'project_doc_fallback_filenames=["CLAUDE.md"]'
+    -c project_doc_max_bytes=262144)
 
   if [[ "$sandbox" == "workspace-write" ]]; then
     AGENT_CLI_ARGS+=(-c sandbox_workspace_write.network_access=true)
