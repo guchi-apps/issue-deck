@@ -19,8 +19,10 @@ EVENTS = {
 def main():
     if sys.argv[1:] == ["--config"]:
         command = "python3 " + shlex.quote(str(Path(__file__).resolve()))
-        group = [{"hooks": [{"type": "command", "command": command}]}]
-        print(json.dumps({"issue-deck": dict.fromkeys(EVENTS, group)}, indent=2))
+        # `hooks` で包むのは PreToolUse・PostToolUse だけ。ここの3イベントはハンドラーを直接並べる。
+        # 形を誤ると agy はファイル全体の読み込みを拒否し、フックが1つも動かない（#6832）。
+        handlers = [{"type": "command", "command": command}]
+        print(json.dumps({"issue-deck": dict.fromkeys(EVENTS, handlers)}, indent=2))
         return
 
     number = os.getenv("ISSUE_DECK_AGY_NUMBER", "")
