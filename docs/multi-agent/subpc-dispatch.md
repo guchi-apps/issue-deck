@@ -3352,7 +3352,8 @@ issue-deck(VPS) --POST /wake(署名付き・本文なし)--> 受信サービス 
 - **到達性:** 受信サービスは`WAKE_LISTEN_ADDR`（tailnetのアドレス）だけで待ち受ける。`0.0.0.0`・`::`は起動を拒否する。
   tailnetのACLで、VPSから受信ポート（既定4290）だけを許可する（実値はIssue・ログへ書かない）
 - **通知先はホスト単位:** VPSの環境変数`DISPATCH_WAKE_TARGETS`に`ホスト名=http://<tailnetのアドレス>:<ポート>`を
-  カンマ区切りで書く。Macなど他のホストは行を足し、そのホストに受信サービスを入れるだけで増やせる（今回は未導入）
+  カンマ区切りで書く。`subpc`と`macmini`で導入済み（#4200・#6819）。他のホストも宛先をカンマ区切りで追記し、
+  そのホストに受信サービスを入れるだけで増やせる
 - **集中・重複:** VPS側は同じホストへの通知を200msでまとめる。poller側は起床ファイルが1つなので重複通知は
   畳まれ、前回の巡回から`DISPATCH_WAKE_MIN_GAP_SECONDS`（既定5秒）空くまで次の前倒しをしない。
   前倒しされるのは通常の`run_once`で、同時claimや実行枠の超過は従来と同じ判定で防がれる
@@ -3370,7 +3371,7 @@ issue-deck(VPS) --POST /wake(署名付き・本文なし)--> 受信サービス 
 2. `install -m 644 deploy/subpc/issue-deck-dispatch-wake.service ~/.config/systemd/user/`
    → `systemctl --user daemon-reload && systemctl --user enable --now issue-deck-dispatch-wake`
 3. `systemctl --user restart issue-deck-dispatch-poller`（起床ファイルの待ちを入れた版を読ませる）
-4. VPSの`.env`へ`DISPATCH_WAKE_TARGETS=<ホスト名>=http://<サブPCのtailnetアドレス>:4290`を追記し、アプリを再起動する
+4. VPSの`.env`へ`DISPATCH_WAKE_TARGETS=<ホスト名>=http://<サブPCのtailnetアドレス>:4290`を追記し、アプリを再起動する（2台目以降は既存の値を消さずカンマ区切りで追記する。Mac miniの手順は`deploy/macmini/README.md`を参照）
 
 ### 復旧
 
