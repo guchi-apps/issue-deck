@@ -30,9 +30,6 @@ function findVisibleTarget(doc: Document, target: CheckUserScrollTarget): HTMLEl
     ...doc.querySelectorAll<HTMLElement>(`[${CHECK_USER_TARGET_ATTR}="${target}"]`),
   ];
   if (nodes.length === 0) return null;
-  // 全画面の確認待ちは詳細の上に重なる。裏の詳細にも目印があるので、全画面の中を優先する
-  const inCheckFlow = nodes.find((node) => node.closest("[data-check-flow]"));
-  if (inCheckFlow) return inCheckFlow;
   return nodes.find((node) => node.offsetParent !== null) ?? nodes[0];
 }
 

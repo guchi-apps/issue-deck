@@ -325,6 +325,7 @@ agent_gemini_allowed_tools() {
     for name in submit-plan submit-question wait-plan-review agent-own-branch; do
       rules+=("Bash($scripts_dir/$name.sh:*)")
     done
+    rules+=("Bash($scripts_dir/agent-git-read.py:*)")
   fi
   local IFS=,
   printf '%s' "${rules[*]}"

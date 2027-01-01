@@ -3,7 +3,6 @@
 import { createContext, useContext } from "react";
 import { ArrowRight, KeyRound } from "lucide-react";
 
-import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { Button } from "@/components/ui/button";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import { selectSecretInputRequests, summarizeSecretRequests } from "@/lib/dispatch/secret-input";
@@ -53,8 +52,7 @@ export function SecretInputLink({
           <p className="break-all font-mono text-xs text-muted-foreground">{keys}</p>
         </div>
       </div>
-      <FlowActions>
-<Button
+      <Button
         size="sm"
         variant={attention ? "default" : "outline"}
         className="self-start"
@@ -63,7 +61,6 @@ export function SecretInputLink({
         {action}
         <ArrowRight />
       </Button>
-</FlowActions>
     </section>
   );
 }

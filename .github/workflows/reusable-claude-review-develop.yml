@@ -425,9 +425,16 @@ jobs:
     permissions:
       contents: read
       issues: read
-      # 対応Issueを持たないPRは、確認ラベルをPR自身から読む(#4952)
-      pull-requests: read
+      # 対応Issueを持たないPRは、確認ラベルをPR自身から読む(#4952)。
+      # 信頼しないモデルのPRの自動マージ予約を早期に解除する(#6782)ためwriteにする
+      pull-requests: write
+      # 実装モデルの確認(IssueDeck)に短期の値を使う(#6782)
+      id-token: write
     outputs:
+      # 実装モデルの扱い(#6782)。trusted / untrusted(厳しく確認する) / unknown(確認できず人へ)
+      author-trust: ${{ steps.author.outputs.trust }}
+      # このPRに適用するマージ方針。untrustedは入力によらずstrict
+      merge-policy: ${{ steps.risk.outputs.merge-policy }}
       # 機械的リスク判定に該当したか(auto-mergeジョブでの00.check-user付与の有無と一致する)
       risky: ${{ steps.risk.outputs.risky }}
       # 後続のclaude-reviewを実行するか(#992)。riskyより広い条件で立つ
@@ -447,6 +454,85 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # 中国製モデルなどが実装したPRは、別のモデルが厳しい基準で確認してから自動マージする(#6782)。
+      # 実装モデルはIssueDeckの起動記録と使用量の記録で判定し、PR本文・ブランチ名の申告には頼らない。
+      # **確認できないときはunknown**にして、下の判定で人へ回す
+      - name: 実装モデルを確認する
+        id: author
+        env:
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+          PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ needs.identify-issue.outputs.number }}
+          HEAD_REF: ${{ github.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          eval "${ISSUE_DECK_AUTH_SH:-}"
+          set -uo pipefail
+          emit() {
+            echo "trust=$1" >> "$GITHUB_OUTPUT"
+            echo "実装モデルの確認: $1（${2}）"
+            exit 0
+          }
+          # 専用の経路がマージするブランチは対象外(一覧はauto-mergeのholdステップと同じ)
+          SYSTEM_BRANCH_PATTERN='^(release|release-sync|release-rc|release-main|release-candidate|release-bump|workflow-tag|deploy-recovery|dependabot)/'
+          if [ -z "$ISSUE_NUMBER" ] && [[ "$HEAD_REF" =~ $SYSTEM_BRANCH_PATTERN ]]; then
+            emit trusted "システムブランチ"
+          fi
+          # 確認の待ち(最大3回の再試行)のあいだに、以前のHEADの予約で追いpush後のHEADが
+          # マージされないよう、確認より先に予約を解除する。trustedなら後段のauto-mergeジョブが
+          # 予約し直す(#6782)
+          if ! gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1; then
+            # 予約が無くて失敗しただけなら続行し、予約が残っている(または確認できない)ときは止める
+            REMAINING="$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null' 2>/dev/null || echo unknown)"
+            if [ "$REMAINING" != "false" ]; then
+              echo "::error::自動マージの予約を解除できず、残存を否定できないため処理を止めます"
+              exit 1
+            fi
+          fi
+          if [ -z "${APP_BASE_URL:-}" ] || [ -z "${PROGRESS_REPORT_SECRET:-}" ]; then
+            emit unknown "APP_BASE_URL / PROGRESS_REPORT_SECRET が未設定"
+          fi
+          BODY="$(jq -nc --arg repository "$REPOSITORY" --argjson issueNumber "${ISSUE_NUMBER:-null}" '{repository:$repository,issueNumber:$issueNumber}')"
+          RESPONSE="$(mktemp)"
+          CODE=000
+          for attempt in 1 2 3; do
+            CODE="$(curl -sS -m 20 -o "$RESPONSE" -w '%{http_code}' -X POST "${APP_BASE_URL%/}/api/dispatch/pr-author-trust" \
+              -H "Authorization: Bearer $PROGRESS_REPORT_SECRET" -H 'Content-Type: application/json' --data "$BODY")" || CODE=000
+            case "$CODE" in 000|5??) sleep $((attempt * 5)) ;; *) break ;; esac
+          done
+          # issue-deck自身は、この受け口が本番へ出るまで404になる。そのあいだだけ従来どおり扱う
+          if [ "$CODE" = "404" ] && [ "$REPOSITORY" = "guchi-apps/issue-deck" ]; then
+            echo "::warning::本番のIssueDeckに実装モデルの確認の受け口がまだ無いため、従来どおり扱います"
+            emit trusted "受け口が本番に未反映"
+          fi
+          [ "$CODE" = "200" ] || emit unknown "IssueDeckから取得できません（HTTP ${CODE}）"
+          TRUST="$(jq -r '.trust // empty' "$RESPONSE" 2>/dev/null || true)"
+          case "$TRUST" in
+            trusted|untrusted) emit "$TRUST" "$(jq -r '.reason // ""' "$RESPONSE")" ;;
+            *) emit unknown "応答を読めません" ;;
+          esac
+
+      # 以前のHEADで入った自動マージの予約は、追いpushしたHEADにも残る。レビューや保留判定を待たずに
+      # 必須チェックが成功するとマージされうるため、信頼しない・確認できないPRは最初に解除する(#6782)
+      - name: 追加確認が必要なPRの自動マージ予約を解除する
+        if: ${{ steps.author.outputs.trust != 'trusted' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if ! gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1; then
+            # 予約が無くて失敗しただけなら続行し、予約が残っている(または確認できない)ときは止める
+            REMAINING="$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null' 2>/dev/null || echo unknown)"
+            if [ "$REMAINING" != "false" ]; then
+              echo "::error::自動マージの予約を解除できず、残存を否定できないため処理を止めます"
+              exit 1
+            fi
+          fi
 
       - name: パスパターンによる機械的リスク判定とレビュー実行ゲート判定
         id: risk
@@ -469,9 +555,12 @@ jobs:
           DEPENDENCY_CHECK: ${{ inputs.dependency-check }}
           LOCK_FILES: ${{ inputs.lock-files }}
           MERGE_POLICY: ${{ inputs.merge-policy }}
+          AUTHOR_TRUST: ${{ steps.author.outputs.trust }}
         run: |
           set -e
           CHANGED_FILES="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          # 信頼しないモデルのPRは、developでもstrict相当にする(#6782)
+          [ "${AUTHOR_TRUST:-trusted}" != "untrusted" ] || MERGE_POLICY=strict
           RISKY=false
           REASONS=""
           # merge-policy: relaxed で「マージは止めないが、レビューは実行する」に回した
@@ -517,6 +606,27 @@ jobs:
               add_reason "$1"
             fi
           }
+
+          if [ "${AUTHOR_TRUST:-trusted}" = "unknown" ]; then
+            add_reason "このPRを実装したモデルをIssueDeckで確認できなかったため（確認できないPRは自動マージしません）"
+          fi
+          if [ "${AUTHOR_TRUST:-trusted}" = "untrusted" ]; then
+            # 移動元も見るため--no-renamesで取り直す
+            SENSITIVE_FILES="$(git -c core.quotepath=false diff --no-renames --name-only "origin/${BASE_REF}...HEAD")"
+            add_sensitive() {
+              if echo "$SENSITIVE_FILES" | grep -qiE "$1"; then
+                add_reason "追加確認が必要なモデルのPRが、$2 に触れています"
+              fi
+            }
+            add_sensitive '(auth|login|permission)|(^|/)(proxy|middleware)\.[cm]?[jt]s$' "認証・認可"
+            add_sensitive '^prisma/|(^|/)migrations/|\.sql$' "DBスキーマ・マイグレーション"
+            add_sensitive '^(deploy|scripts|infra)/|(^|/)(Dockerfile|docker-compose|wrangler|vercel|ecosystem|next\.config)|\.(service|timer|conf)$' "本番設定・デプロイ設定・ホストで動くスクリプト"
+            add_sensitive '^\.github/' "GitHub Actionsの設定"
+            add_sensitive '(^|/)\.env|secret|credential|\.tpl$' "Secrets・環境変数"
+            add_sensitive 'billing|payment|stripe|checkout|invoice' "課金・決済"
+            add_sensitive '(^|/)(package\.json|pnpm-workspace\.yaml|\.npmrc|requirements[^/]*\.txt|pyproject\.toml|go\.(mod|sum)|Gemfile|Cargo\.toml|package-lock\.json|pnpm-lock\.yaml)$|\.lock$|^patches/' "依存関係"
+            add_sensitive '(^|/)(CLAUDE|AGENTS|GEMINI)\.md$|(^|/)\.(claude|codex|gemini)/' "エージェントへの指示・設定"
+          fi
 
           if echo "$CHANGED_FILES" | grep -q '^prisma/migrations/'; then
             add_category_reason "DBマイグレーションの変更 (prisma/migrations/**)"
@@ -716,6 +826,11 @@ jobs:
             NEEDS_REVIEW=false
           fi
 
+          if [ "${AUTHOR_TRUST:-trusted}" = "untrusted" ]; then
+            add_review_reason "追加確認が必要なモデルが実装したPRのため（自動マージには別のモデルの「問題なし」が必要）"
+          fi
+          echo "merge-policy=${MERGE_POLICY}" >> "$GITHUB_OUTPUT"
+
           if [ "$SYNC_ONLY" = "true" ]; then
             echo "mainに公開済みの内容だけを戻す同期PRのため、claude-reviewをスキップします。"
           elif [ "$NEEDS_REVIEW" = "true" ]; then
@@ -774,10 +889,15 @@ jobs:
           PROGRESS_REPORT_SECRET: ${{ secrets.PROGRESS_REPORT_SECRET }}
           REPOSITORY: ${{ github.repository }}
           ISSUE_NUMBER: ${{ needs.identify-issue.outputs.number }}
+          AUTHOR_TRUST: ${{ needs.risk-check.outputs.author-trust }}
         run: |
           eval "${ISSUE_DECK_AUTH_SH:-}"
           set -euo pipefail
-          if [ -z "$ISSUE_NUMBER" ]; then
+          if [ "${AUTHOR_TRUST:-}" = "untrusted" ]; then
+            # 厳格な観点はActionsのClaudeのレビューに持たせているため、担当を固定する(#6782)
+            echo "追加確認が必要なモデルのPRのため、Claudeでレビューします"
+            provider=claude
+          elif [ -z "$ISSUE_NUMBER" ]; then
             # 実装Issueを持たないPRだけは共通設定を使用する。取得失敗は推測しない。
             echo "対応IssueがないPRのため共通のレビュー設定を使います"
             provider=""
@@ -976,9 +1096,14 @@ jobs:
           # 埋め込むhead SHA(#2136)。auto-mergeジョブは今回レビューしたコミットの
           # マーカーだけを見るため、過去のpushで投稿されたマーカーを拾わない
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # 追加確認用プロンプトが判定コメントへ書く、この実行の識別子(#6782)
+          RUN_ID: ${{ github.run_id }}
           # 意味的判定の基準を切り替える(#2775)。プロンプト側がstrict/relaxedの両方の
           # 振る舞いを持っており、ここで渡した値の側だけを適用する。
-          MERGE_POLICY: ${{ inputs.merge-policy }}
+          MERGE_POLICY: ${{ needs.risk-check.outputs.merge-policy }}
+          AUTHOR_TRUST: ${{ needs.risk-check.outputs.author-trust }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PROMPTS_REF: ${{ inputs.prompts-ref }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -1004,10 +1129,29 @@ jobs:
             echo "::error::$PROMPT_FILE が存在しないか空です"
             exit 1
           fi
+          # 信頼しないモデルのPRは、追加の観点を足す(#6782)。issue-deck自身はPR側のプロンプトを
+          # 読むと書き換えられるため、baseの版を使う（prompts-ref指定時はタグの版がそのまま信頼できる）
+          UNTRUSTED_FILE=""
+          if [ "${AUTHOR_TRUST:-}" = "untrusted" ]; then
+            if [ -n "${PROMPTS_REF:-}" ]; then
+              UNTRUSTED_FILE="${PROMPTS_DIR}/review-develop-untrusted.md"
+            else
+              UNTRUSTED_FILE="$RUNNER_TEMP/review-develop-untrusted.md"
+              git show "${BASE_SHA}:.github/prompts/review-develop-untrusted.md" > "$UNTRUSTED_FILE"
+              git show "${BASE_SHA}:.github/prompts/review-develop.md" > "$RUNNER_TEMP/review-develop.md"
+              PROMPT_FILE="$RUNNER_TEMP/review-develop.md"
+            fi
+            [ -s "$UNTRUSTED_FILE" ] || { echo "::error::追加確認用のプロンプトがありません"; exit 1; }
+          fi
           {
             echo 'PROMPT_REVIEW<<__ISSUE_DECK_PROMPT_EOF__'
             MERGE_POLICY="${MERGE_POLICY:-strict}" \
               envsubst '${ISSUE_NUMBER} ${PR_NUMBER} ${REPOSITORY} ${HEAD_SHA} ${MERGE_POLICY} ${UI_LINT_SCRIPT} ${REVIEW_ANSWERS}' < "$PROMPT_FILE"
+            if [ -n "$UNTRUSTED_FILE" ]; then
+              echo
+              # 追加の観点(".github/prompts/review-develop-untrusted.md")。プレースホルダ検査がこの行から対応を読む
+              envsubst '${ISSUE_NUMBER} ${PR_NUMBER} ${REPOSITORY} ${HEAD_SHA} ${RUN_ID}' < "$UNTRUSTED_FILE"
+            fi
             echo '__ISSUE_DECK_PROMPT_EOF__'
           } >> "$GITHUB_ENV"
 
@@ -1073,11 +1217,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+          AUTHOR_TRUST: ${{ needs.risk-check.outputs.author-trust }}
           EXECUTION_FILE: ${{ steps.claude_review.outputs.execution_file }}
         run: |
           set -uo pipefail
 
-          POSTED="$(gh pr view "$PR_NUMBER" --json comments --jq '.comments[].body' \
+          # 同じHEADの過去の実行が残した判定は数えない。今回の実行の開始以降の投稿だけを見る
+          # (判定の読み取り側が今回の実行以降のコメントだけを採用するため、ここも揃える。#6782)
+          RUN_STARTED_AT="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}" --jq '.run_started_at' || true)"
+          # 追加確認が必要なPRでは、後段が今回の実行の識別子を持つコメントだけを採用するため、
+          # 転記の要否も同じ識別子を持つコメントで判定する(別の実行の投稿で転記が抑止されない)
+          RUN_MARKER=""
+          AUTHOR_FILTER="true"
+          if [ "${AUTHOR_TRUST:-}" = "untrusted" ]; then
+            RUN_MARKER="<!-- issue-deck-review-run id=${RUN_ID} -->"
+            # 投稿者の条件も後段の判定の読み取りと揃える(利用者が先に同じ印を書いても転記を止めない)
+            AUTHOR_FILTER='.user.login == "github-actions[bot]"'
+          fi
+          POSTED="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+            --jq ".[] | select((${AUTHOR_FILTER}) and .created_at >= \"${RUN_STARTED_AT:-1970-01-01T00:00:00Z}\" and (.body | contains(\"${RUN_MARKER}\"))) | .body" \
             | grep -cE "issue-deck-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}|issue-deck-review-report sha=${HEAD_SHA}" || true)"
           if [ "${POSTED:-0}" -gt 0 ]; then
             echo "レビュー結果は既にPRへ投稿されています"
@@ -1106,6 +1265,7 @@ jobs:
             echo
             echo "<!-- issue-deck-source:claude-review-develop -->"
             echo "<!-- issue-deck-review-report sha=${HEAD_SHA} -->"
+            [ -z "$RUN_MARKER" ] || echo "$RUN_MARKER"
           } > "$TMP"
           gh pr comment "$PR_NUMBER" --body-file "$TMP"
           echo "レビュー結果をPRへ転記しました"
@@ -1386,6 +1546,8 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-issues: write
+          # 追加確認が必要なモデルのPRで、CIの実行一覧(Actions API)を読むために要る(#6782)
+          permission-actions: read
       # 両判定(機械的リスク判定=risk-check・意味的判定=claude-review)の結果を、ワークフローの
       # 最後のジョブであるここで反映する(#1406・#2136)。判定したジョブがその場で付けると、
       # そのあとに走るジョブのcheck-runが残ったまま通知だけが飛び、issue-deckの画面では
@@ -1494,6 +1656,7 @@ jobs:
           REASONS: ${{ needs.risk-check.outputs.reasons }}
           ALREADY_CHECK_USER: ${{ needs.risk-check.outputs.already-check-user }}
           REVIEW_RESULT: ${{ needs.claude-review.result }}
+          RUN_ID: ${{ github.run_id }}
           REVIEW_EXECUTED: ${{ needs.claude-review.outputs.executed }}
           WORKFLOW_CHANGED: ${{ needs.risk-check.outputs.workflow-changed }}
           WORKFLOW_CHANGE_POLICY: ${{ inputs.workflow-change-policy }}
@@ -1503,6 +1666,7 @@ jobs:
           CODEX_FAILURE_REASON: ${{ steps.codex.outputs.reason }}
           REVIEW_AUTO_FIX: ${{ inputs.review-auto-fix }}
           ENABLE_AUTO_MERGE: ${{ inputs.enable-auto-merge }}
+          AUTHOR_TRUST: ${{ needs.risk-check.outputs.author-trust }}
         run: |
           set -e
           eval "$MARK_WRITERS_SH"
@@ -1647,7 +1811,36 @@ jobs:
             fi
           fi
 
-          if [ "$RISKY" != "true" ] && [ "$REVIEW_BLOCKED" != "true" ] && [ "$CODEX_REVIEW_BLOCKED" != "true" ] && [ "$WORKFLOW_UNREVIEWED" != "true" ] && [ "$NO_ISSUE_UNREVIEWED" != "true" ]; then
+          # 信頼しないモデルのPRは、Claudeが実際に走り、今のHEADに「問題なし」を出したときだけ
+          # 自動マージする(#6782)。判定はBotの投稿だけを読む(実装セッションは利用者の名義で
+          # コメントできるため)。取れなければ人へ回す
+          UNTRUSTED_UNREVIEWED=false
+          if [ "${AUTHOR_TRUST:-}" = "untrusted" ]; then
+            UNTRUSTED_VERDICT=""
+            if [ "$REVIEW_RESULT" = "success" ] && [ "$REVIEW_EXECUTED" = "true" ]; then
+              # 同じHEADの過去の実行が残したBotの判定を、今回の判定として採用しない。
+              # 今回の実行の開始(再実行ならその再実行の開始)以降に投稿され、かつ今回の実行の識別子
+              # (追加確認用プロンプトが判定と同じコメントへ書かせる)を持つコメントだけを読む。
+              # 同じHEADで重なった別の実行の判定を、今回の判定として採用しない
+              RUN_STARTED_AT="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}" --jq '.run_started_at')"
+              UNTRUSTED_VERDICT="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+                --jq ".[] | select(.user.login == \"github-actions[bot]\" and .created_at >= \"${RUN_STARTED_AT}\" and (.body | contains(\"<!-- issue-deck-review-run id=${RUN_ID} -->\"))) | .body" \
+                | grep -oE "issue-deck-review-verdict:(lgtm|needs-check|changes-requested) sha=${HEAD_SHA}" \
+                | tail -n 1 | sed -E 's/^.*verdict:([a-z-]+) sha=.*$/\1/' || true)"
+            fi
+            if [ "$UNTRUSTED_VERDICT" != "lgtm" ]; then
+              UNTRUSTED_UNREVIEWED=true
+              UNTRUSTED_REASON="追加確認が必要なモデルが実装したPRで、別のモデルによるレビューの「問題なし」が得られなかったため（判定: ${UNTRUSTED_VERDICT:-取得できず}）"
+              if [ "$RISKY" = "true" ] || [ "$WORKFLOW_UNREVIEWED" = "true" ] || [ "$NO_ISSUE_UNREVIEWED" = "true" ]; then
+                REASONS="$REASONS"$'\n'"- ${UNTRUSTED_REASON}"
+              else
+                REASONS="- ${UNTRUSTED_REASON}"
+              fi
+              echo "untrusted-unreviewed=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+          if [ "$RISKY" != "true" ] && [ "$REVIEW_BLOCKED" != "true" ] && [ "$CODEX_REVIEW_BLOCKED" != "true" ] && [ "$WORKFLOW_UNREVIEWED" != "true" ] && [ "$NO_ISSUE_UNREVIEWED" != "true" ] && [ "$UNTRUSTED_UNREVIEWED" != "true" ]; then
             echo "どちらの判定にも該当しないため、00.check-userは付与しません。"
             # 対応Issueを持たないPRが前回のHEADで保留され、このワークフローがPRへ付けた
             # 00.check-userが残っていると、後段の自動マージが必ずスキップされ回復できない(#4952)。
@@ -1683,7 +1876,7 @@ jobs:
           # 渡したことはIssueへの印付きコメントで伝える。claude-review-fix.ymlはこのワークフローの
           # 完了(workflow_run)で起動し、この印がいまのheadに対して残っているときだけ着手する。
           # 条件を満たさないときは下の従来の処理(00.check-user＋01.check-merge)へ落ちる。
-          if [ -n "$ISSUE_NUMBER" ] && { [ "$REVIEW_BLOCKED" = "true" ] || [ "$CODEX_VERDICT" = "changes-requested" ]; } && [ "$CODEX_REVIEW_FAILED" != "true" ] && [ "$CODEX_VERDICT" != "needs-check" ] && [ "$RISKY" != "true" ] && [ "$WORKFLOW_UNREVIEWED" != "true" ] && [ "$REVIEW_AUTO_FIX" = "true" ]; then
+          if [ -n "$ISSUE_NUMBER" ] && { [ "$REVIEW_BLOCKED" = "true" ] || [ "$CODEX_VERDICT" = "changes-requested" ]; } && [ "$CODEX_REVIEW_FAILED" != "true" ] && [ "$CODEX_VERDICT" != "needs-check" ] && [ "$RISKY" != "true" ] && [ "$WORKFLOW_UNREVIEWED" != "true" ] && [ "${AUTHOR_TRUST:-}" != "untrusted" ] && [ "$REVIEW_AUTO_FIX" = "true" ]; then
             HANDOFF_BLOCKER=""
             AUTOFIX_MARKER="<!-- issue-deck-review-autofix:ok sha=${HEAD_SHA} -->"
             HANDOFF_MAX=2
@@ -1823,7 +2016,7 @@ jobs:
           # ここで投稿するのは機械的リスク判定(risk-check)の理由だけ。意味的判定の理由は
           # claude-review自身が投稿済みで(その末尾のマーカーを上で読んでいる)、同じ理由を
           # 二重に並べないため(#2136)。
-          if [ "$RISKY" != "true" ] && [ "$CODEX_REVIEW_BLOCKED" != "true" ] && [ "$WORKFLOW_UNREVIEWED" != "true" ]; then
+          if [ "$RISKY" != "true" ] && [ "$CODEX_REVIEW_BLOCKED" != "true" ] && [ "$WORKFLOW_UNREVIEWED" != "true" ] && [ "$UNTRUSTED_UNREVIEWED" != "true" ]; then
             echo "機械的リスク判定には該当していないため、理由コメントの投稿はclaude-review側に任せます。"
           elif [ "$CODEX_REVIEW_BLOCKED" = "true" ] && [ "$ALREADY_CHECK_USER" != "true" ]; then
             BODY="⚠️ 以下の理由により、developへのマージ前にユーザーの確認が必要と判定しました。"
@@ -1906,6 +2099,8 @@ jobs:
           REASONS: ${{ needs.risk-check.outputs.reasons }}
           REVIEW_FIX_HANDOFF: ${{ steps.hold.outputs.handoff }}
           ISSUE_NUMBER: ${{ needs.identify-issue.outputs.number }}
+          AUTHOR_TRUST: ${{ needs.risk-check.outputs.author-trust }}
+          UNTRUSTED_UNREVIEWED: ${{ steps.hold.outputs.untrusted-unreviewed }}
         run: |
           set -euo pipefail
           eval "$MARK_WRITERS_SH"
@@ -2074,7 +2269,7 @@ jobs:
 
           if [ "$REVIEW_FIX_HANDOFF" = "true" ]; then
             CONFIRM_TEXT="不要（指摘を自動修正へ回しました。直した後に再レビューされます）"
-          elif [ "$RISK" = "hit" ] || [ "$WORKFLOW_UNREVIEWED" = "true" ] || [ "$REVIEW" = "needs-check" ] || [ "$REVIEW" = "changes-requested" ] || [ "$CODEX_REVIEW" = "needs-check" ] || [ "$CODEX_REVIEW" = "changes-requested" ]; then
+          elif [ "$RISK" = "hit" ] || [ "${UNTRUSTED_UNREVIEWED:-}" = "true" ] || [ "$WORKFLOW_UNREVIEWED" = "true" ] || [ "$REVIEW" = "needs-check" ] || [ "$REVIEW" = "changes-requested" ] || [ "$CODEX_REVIEW" = "needs-check" ] || [ "$CODEX_REVIEW" = "changes-requested" ]; then
             CONFIRM_TEXT="必要（自動マージはスキップされます）"
           elif [ "$CODEX_REVIEW" = "pending" ]; then
             CONFIRM_TEXT="判定待ち（Codexレビューの完了後に自動で判定します）"
@@ -2090,6 +2285,10 @@ jobs:
             echo "- 自動レビュー: ${OVERALL_REVIEW_TEXT}"
             echo "- Claudeによる自動レビュー: ${REVIEW_TEXT}"
             echo "- Codexによる自動レビュー: ${CODEX_REVIEW_TEXT}"
+            case "${AUTHOR_TRUST:-}" in
+              untrusted) echo "- 実装モデル: 追加確認が必要（別のモデルの「問題なし」が無ければ自動マージしません）" ;;
+              unknown) echo "- 実装モデル: 確認できませんでした" ;;
+            esac
             echo "- 機械的リスク判定: ${RISK_TEXT}"
             if [ "$RISK" = "hit" ] && [ -n "$REASONS" ]; then
               # risk-checkが組み立てた `- <理由>` の行を、そのままぶら下げる
@@ -2314,7 +2513,14 @@ jobs:
           HOLD_BLOCKED: ${{ steps.hold.outputs.blocked }}
           HEAD_REF: ${{ github.head_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          AUTHOR_TRUST: ${{ needs.risk-check.outputs.author-trust }}
         run: |
+          # 信頼しないモデル・確認できないPRを止めるときは、以前のHEADで入った予約も解除する(#6782)
+          if [ "${AUTHOR_TRUST:-trusted}" != "trusted" ] && { [ "$HOLD_BLOCKED" = "true" ] || [ "$WAITING_FOR_CODEX" = "true" ]; }; then
+            gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
+          fi
+
           # 対応Issueを持たないPRも、システムブランチ以外は自動マージの対象にする(#4952)。
           # 一覧はholdステップと同じ(src/lib/system-branch.tsと対)
           SYSTEM_BRANCH_PATTERN='^(release|release-sync|release-rc|release-main|release-candidate|release-bump|workflow-tag|deploy-recovery|dependabot)/'
@@ -2355,6 +2561,44 @@ jobs:
           fi
 
           # ここから下は「マージしてよい」と決まった後の実行方法だけで、判定は上で終わっている。
+
+          # 信頼しないモデルのPRは予約(--auto)を使わない。予約は追いpushしたHEADにも残り、
+          # レビュー前にマージされうるため、CIの成功を確かめて今のHEADだけをその場でマージする(#6782)
+          if [ "${AUTHOR_TRUST:-trusted}" != "trusted" ]; then
+            gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
+            # CIがまだ終わっていない(レビューが先に終わった)場合は、完了まで待つ(最大約20分)
+            CI_CONCLUSION=""
+            for _ in $(seq 1 120); do
+              CI_CONCLUSION="$(gh api "repos/${GH_REPO}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request" \
+                --jq '[.workflow_runs[] | select(.name == "CI")][0].conclusion // ""')"
+              [ -z "$CI_CONCLUSION" ] || break
+              sleep 10
+            done
+            if [ "$CI_CONCLUSION" = "failure" ]; then
+              echo "CIが失敗しているため、マージしません。"
+              exit 0
+            fi
+            # CIの結果が無い・終わらないときは失敗にして、auto-merge-fallbackで人へ回す
+            [ "$CI_CONCLUSION" = "success" ] || { echo "::error::CIの成功を確認できません"; exit 1; }
+            # 必須チェックの保護が無いリポジトリでは、CI以外のチェックが実行中・失敗でも直接マージできてしまう。
+            # 保護の有無はルールセットと従来のbranch protectionの両方を読み取りで確かめる。
+            # 予約(--auto)を試して確かめると、保護が無いときはその場でマージされる。読めないときは無しとみなす
+            RULE_CHECKS="$(gh api "repos/${GH_REPO}/rules/branches/${BASE_REF}" \
+              --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]] | length')" || RULE_CHECKS=0
+            CLASSIC_CHECKS="$(gh api "repos/${GH_REPO}/branches/${BASE_REF}" \
+              --jq '.protection.required_status_checks.contexts // [] | length')" || CLASSIC_CHECKS=0
+            if [ "$((RULE_CHECKS + CLASSIC_CHECKS))" -eq 0 ]; then
+              echo "::error::必須チェックの保護を確認できないため、マージしません"
+              exit 1
+            fi
+            for _ in $(seq 1 12); do
+              gh pr merge "$PR_NUMBER" --merge --match-head-commit "$HEAD_SHA" && exit 0
+              [ "$(gh pr view "$PR_NUMBER" --json state --jq .state)" = "OPEN" ] || exit 0
+              sleep 10
+            done
+            exit 1
+          fi
+
           echo "自動マージ不可カテゴリに該当しないため、auto-mergeを有効化します。"
           # 判定したHEADと違うコミットはマージしない(--match-head-commit)
           if ! gh pr merge "$PR_NUMBER" --auto --merge --match-head-commit "$HEAD_SHA"; then

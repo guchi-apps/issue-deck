@@ -1,6 +1,15 @@
 # Gemini（Antigravity CLI）で Issue を実装する
 
-「実装を開始」でローカルホストを選び、Gemini（Antigravity CLI）を選ぶ（#6768）。個人向けの Gemini CLI は提供が終わったため、後継の `agy` を使う（[Google の移行案内](https://github.com/google-gemini/gemini-cli/discussions/28017)）。GitHub Actions の無人実行は対象外。
+「実装を開始」でローカルホストを選び、エージェント「Gemini」を選ぶ（#6768。表示名は#6826で「Gemini」だけにした）。個人向けの Gemini CLI は提供が終わったため、後継の `agy` を使う（[Google の移行案内](https://github.com/google-gemini/gemini-cli/discussions/28017)）。GitHub Actions の無人実行は対象外。
+
+## モデルの指定（#6826）
+
+「実装を開始」と次枠実行の予約で、`既定`・`Gemini Helium`・`Gemini Hydrogen` を選べる。`既定` は何も渡さず CLI の設定に従う。
+
+- `agy` のモデル ID はエフォートを末尾に含む（`agy models`）。エフォートは他のエージェントと同じく選ばせないので、`-medium` の ID だけを渡す
+- 経路は `DispatchJob.geminiModel` → poller の `ISSUE_DECK_GEMINI_MODEL` → `agent_cli_build_gemini_args` の `--model`
+- 一覧の正は `src/lib/app-settings.ts` の `GEMINI_MODEL_VALUES`。CLI 側で名前が変わったら、`scripts/subpc-dispatch-poller.sh` の許可リストと合わせて直す
+- poller が古いホストでは、選んでも CLI の既定モデルで起動する（画面の「更新して再起動」で反映する）
 
 ## ホストの準備
 
@@ -22,6 +31,12 @@
 - `--dangerously-skip-permissions` は使わない。
 - `--mode auto` とサンドボックスは使わない。非特権 user namespace を制限したホスト（Ubuntu 24.04 の既定）では使えず、既定モードに落ちるため。
 
+### Gitの調査
+
+`git grep`・`git blame`・`git ls-tree`は直接許可せず、起動指示に示されるissue-deck本体の絶対パスの `scripts/agent-git-read.py` を使う。例えば `agent-git-read.py grep -n <検索語>`、`agent-git-read.py blame <ファイル>`、`agent-git-read.py ls-tree -r --name-only HEAD` とする。許可するオプションはスクリプト内の一覧に限り、それ以外は拒否する。外部プログラムを起動する `git grep -O` や、作業ツリー外のファイルを指定する引数は通さない。必要なオプションが一覧にないときは通常のGitコマンドで確認を受ける。
+
+直近のGemini会話記録で確認待ちとして残った遠隔接続を伴う調査は、接続先や対象を制限できないため追加しない。汎用のファイル読み取りコマンドも追加しない。許可は新たに起動するセッションに適用され、利用者の設定ファイルは変更しない。
+
 ### 実測した挙動（`agy` 1.6.7）
 
 - 規則の照合は先頭のトークン列の一致。`regex:` を付けても完全一致にはできない。末尾に引数を足されると困る push と `11.local` の解除は、直接許可せず `scripts/agent-own-branch.sh` を通す。
@@ -32,7 +47,8 @@
 ## 画面との連携
 
 - 起動とプロセス終了は、既存のランチャーと tmux 監視で報告する。
-- Gemini で実装した PR のレビューと指摘の修正は、GitHub Actions の Claude が担当する。
+- Gemini で実装した develop 向け PR のレビューと指摘の修正は、GitHub Actions の Claude が担当する。main へ直接マージする PR のレビューは、ホストで実行する Claude の PR レビューが担当する。
+- Gemini のセッションが動いている間は、レビュー指摘を画面から送れない（端末で伝えるか、終了後に依頼する）。
 - フックの `SessionStart`・`PreInvocation` で作業中、`Stop`（裏の処理も終わったとき）で入力待ちを報告する。子エージェントの通知は除く。
 - 計画と質問は `submit-plan.sh`・`submit-question.sh` で出し、画面から答えられる。
 - 新規実行の一括停止・許可に対応する。
@@ -42,7 +58,7 @@
 - 会話の再開（起こし直すと新しい会話になる）
 - 画面からの追加指示、別のAIへの引き継ぎ
 - 中断・停滞の自動再開、転記の表示
-- 使用量の表示、モデルの指定（CLI の既定モデルで動く）
+- 使用量の表示
 - 端末の権限確認の検知と、画面からの承認
 - 計画レビュー・PRレビュー・公開前点検の実行
 - 手作業セッション
@@ -50,6 +66,25 @@
 
 ## 通し確認
 
-検証用の Issue を起動し、作業中の表示、計画の提示と承認、テスト、develop 向けの PR、CLI 終了後の表示の順で確かめる。**対話モードでの通し確認は未実施**（初回設定が本人の操作のため）。非対話での実測は、フックの受信と権限規則まで。
+検証用の Issue を起動し、作業中の表示、計画の提示と承認、テスト、develop 向けの PR、CLI 終了後の表示の順で確かめる。
+
+### 対話モードの実測（#6817）
+
+関連する手作業確認は #6803（本 PR では #6803 を完了扱いにしない）。コミット時点までにエージェント側から実測できた内容は以下のとおり。
+
+- **動作した工程**
+  - 起動と指示読込（tmux セッション起動、`CLAUDE.md`・指示ファイルの読み込み）
+  - 調査（`read_file`、`git`・`gh` の単発実行）
+  - アーティファクト登録（`scripts/lib/issue-artifact.sh` による URL 発行。ただし `scripts/lib/agent-allowed-tools.sh` の `agent_gemini_allowed_tools` には未登録）
+  - 計画の提出・修正依頼の受信・再提出・画面からの承認（`scripts/submit-plan.sh`。待機完了の通知受信を含む）
+  - コメント投稿（リダイレクトを避けるためファイルへ書いて `gh issue comment <番号> --body-file <path>` で実行）
+  - テスト実行（`pnpm test scripts/agent-cli.test.mjs scripts/antigravity-hook.test.mjs scripts/session-notify-turn-end.test.mjs`: `eslint` 0 errors / `tsc --noEmit` 0 errors / `vitest` 3 files 45 tests passed）
+- **稼働中に観測した事象**
+  - 処理が進んでいる状態で「Claude Codeの起動確認で止まっている可能性があります（`SessionStart` フック未着）」の警告コメントと `00.check-user`・`01.check-blocked` が投稿された（原因調査・改修は別対応）。
+- **未確認・後から記録する工程**
+  - 画面での作業中表示・入力待ち表示・CLI 終了後の表示、および端末の確認待ちが出たコマンドの有無（エージェント側からは観測できないため #6803 で利用者が確認する）。
+  - push・develop 向け PR 作成・`11.local` 解除の結果（コミットより後の工程のため、#6817 の Issue コメントへ記録する）。
+
+非対話での事前実測は、フックの受信と権限規則まで。
 
 [フック仕様](https://antigravity.google/docs/hooks/?tab=cli)・[権限設定](https://antigravity.google/docs/permissions/)

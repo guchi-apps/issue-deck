@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { InfoHint } from "@/components/ui/info-hint";
-import { describeCodexModel, describeLaunchClaudeModel } from "@/lib/app-settings";
+import { describeCodexModel, describeLaunchClaudeModel, describeGeminiModel } from "@/lib/app-settings";
 import {
   DEFAULT_DISPATCH_AGENT,
   describeDispatchAgent,
@@ -173,6 +173,14 @@ export function DispatchJobStatus({
           title="このIssueだけに指定したモデルです（設定の既定ではありません）"
         >
           {describeCodexModel(job.codexModel)}
+        </span>
+      )}
+      {job.kind === "LAUNCH" && job.agent === "gemini" && job.geminiModel && (
+        <span
+          className="inline-flex w-fit items-center rounded-full bg-muted px-2 py-0.5 font-medium ring-1 ring-inset ring-border"
+          title="このIssueだけに指定したモデルです（CLIの既定ではありません）"
+        >
+          {describeGeminiModel(job.geminiModel)}
         </span>
       )}
       {copied && <span className="text-muted-foreground">コピーしました</span>}

@@ -37,6 +37,7 @@ export const ACTIONS_OPERATIONS = {
   "actions-usage.report": [CI_FIX, CONFLICT, PR_REPAIR, REVIEW_DEVELOP, REVIEW_FIX, RELEASE_VERSION],
   "implementation-provider.resolve": [REVIEW_DEVELOP, REVIEW_FIX],
   "pr-review": [REVIEW_DEVELOP],
+  "pr-author-trust": [REVIEW_DEVELOP],
   "review-fix": [REVIEW_FIX],
   "repair-handoff": [CI_FIX, REVIEW_FIX],
   "secrets-sync.report": [SYNC_SECRETS],

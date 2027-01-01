@@ -174,7 +174,7 @@ DeepSeekの実装セッションは`bwrap`の隔離内で動く。**境界は許
   `binaries.prisma.sh`への`CONNECT`
 - **渡すもの**: Issueの本文と、本人・collaborator・issue-deckなどの仕組みのコメントだけ。第三者が起票した
   Issueは扱わない。指示ファイルは`scripts/prompts/deepseek-implementation-agent.md`から中継が作る
-- **代行**: 読む（Issue・担当PRのコメント・レビュー・CI）・push・PR作成・コメント・相談・計画・
+- **代行**: 読む（Issue・担当PRのコメント・レビュー・CI）・push・PR作成・コメント・質問（`ids ask`・`ids ask-wait`。作業の依頼もこれ。#6809）・計画・
   見た目案の登録・計画レビュー待ち・依存待ちの登録・`11.local`の解除。リポジトリ・Issue・ブランチは起動時の値に固定する。
   Issueの起票・別リポジトリへの依頼・秘密値の入力依頼は代行しない
 - **pushの前の検査**: `.github/**`・依存関係のファイル・`.env`・秘密値・個人情報・バイナリ・
@@ -202,7 +202,7 @@ worktreeと一緒に消すが、**pushしていない作業が無いと確認で
 
 **ほかのClaudeのセッションと違う点**
 
-- 開発サーバー（画面確認）・Remote Control・画面から選んで答える質問・Plan mode・共有知識は使えない
+- 開発サーバー（画面確認）・Remote Control・`AskUserQuestion`・Plan mode・共有知識は使えない
 - 権限の確認は出さない（`dontAsk`に`Bash`などを丸ごと許可）。安全確認（auto modeの分類器）が
   DeepSeekでは通らないことの対策は、隔離に置き換わった
 - 転記は中継が`~/.claude/projects`へ写す（使用量の集計・中断の検知が読む）。写した先には
@@ -225,3 +225,15 @@ worktreeと一緒に消すが、**pushしていない作業が無いと確認で
 
 使用額は`scripts/lib/session-usage.sh`の単価表（`deepseek-v4-pro`・`deepseek-flash`）で、セッションの転記から集計する。
 この分は上の「StatusHub向けのAPI」の使用額（issue-deckがDeepSeek APIを直接呼んだ分）には入らない。
+
+## developへのマージ前の確認（#6782）
+
+DeepSeekなどが実装したPRは、`reusable-claude-review-develop.yml`が別のモデル（Claude）に確認させてから自動マージする。
+
+- **判定はサーバーの記録だけ**（`POST /api/dispatch/pr-author-trust`、`src/lib/dispatch/author-trust.ts`）。起動ジョブの指定と使用量の記録のどちらかに、Claude・Codex・Gemini以外が一度でもあれば対象。許可リスト方式なので、モデルを増やすと既定で対象になる
+- ownerを確かめられない使用量（旧pollerの報告・`repositoryFullName`の列を足す前の行）は、短い名前とIssue番号が一致すれば対象の判定に含める。同名の別リポジトリの記録で対象になることがある。信頼する根拠には数えない
+- 記録の無いPR（`issue-<番号>`でないブランチなど）は、そのリポジトリで30日以内に対象のモデルを起動していれば対象
+- 対象のPRは必ずレビューし（不審な通信・コード、Issueと無関係な変更は差し戻し）、認証・DB・本番設定・Actions・Secrets・課金・依存関係・エージェントへの指示に触れれば`00.check-user`。自動修正へは渡さない
+- 今のHEADにClaudeの「問題なし」が無い、判定を問い合わせられない、のいずれでも自動マージしない
+- **防げないもの**: 実行中の読み取り・送信、セッション自身の`gh`によるマージ、PRが書き換えたワークフロー（issue-deckはPR側の版が走る）、記録のある別Issueのブランチ名を使ったPR。隔離（#6783）の範囲
+- issue-deck自身は、受け口が本番へ出るまで404になるため従来どおり扱う。配布先は新しいワークフローのタグを配ってから効く

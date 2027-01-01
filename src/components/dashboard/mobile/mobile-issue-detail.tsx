@@ -24,17 +24,14 @@ import { ArtifactPreviewProvider } from "@/components/dashboard/artifact-preview
 import { BodyCleanupButton } from "@/components/dashboard/body-cleanup-button";
 import { CommentThread } from "@/components/dashboard/comment-thread";
 import { CheckContextCard } from "@/components/dashboard/check-flow/check-context-card";
-import { CheckFlowPullRequest } from "@/components/dashboard/check-flow/check-flow-pull-request";
 import {
   CHECK_FLOW_KIND_EFFECT,
   CHECK_FLOW_KIND_LABEL,
   resolveCheckFlowIssueKind,
 } from "@/components/dashboard/check-flow/check-flow-issue-summary";
-import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { SessionStallPanel } from "@/components/dashboard/session-stall-panel";
 import { resolveLeftoverViewReason } from "@/lib/verification-only-issue";
 import { pickFallbackComment, resolveCheckContext } from "@/lib/check-flow/context";
-import { buildPullRequestId } from "@/lib/github-reference";
 import { selectSecretInputRequests, summarizeSecretRequests } from "@/lib/dispatch/secret-input";
 import { CloseIssueDialog } from "@/components/dashboard/close-issue-dialog";
 import { DeleteIssueDialog } from "@/components/dashboard/delete-issue-dialog";
@@ -57,6 +54,7 @@ import {
   isAttentionCoveredByCheckUserBadge,
   resolveIssueLaunchProgress,
   resolveIssueDetailAttentionFromState,
+  isAttentionMutedByCheckUser,
 } from "@/lib/issue-attention-state";
 import { buildDashboardUrl } from "@/lib/share-card";
 import { IssueAttentionLine } from "@/components/dashboard/issue-attention-line";
@@ -263,10 +261,6 @@ type MobileIssueDetailProps = {
   defaultDispatchAgent?: DefaultDispatchAgent;
   dispatchFailoverEnabled?: boolean;
   dispatchFailoverThresholdPercent?: number;
-  /** 全画面の確認待ち（#6677）の中身として、確認に要る部分だけを描く */
-  checkFlow?: boolean;
-  /** 渡すと、確認待ちの間は各枠の代わりに小さな枠と「開いて確認する」を出す（#6677） */
-  onOpenCheckFlow?: () => void;
 };
 
 export function MobileIssueDetail({
@@ -297,8 +291,6 @@ export function MobileIssueDetail({
   defaultDispatchAgent = "claude",
   dispatchFailoverEnabled = true,
   dispatchFailoverThresholdPercent = 90,
-  checkFlow = false,
-  onOpenCheckFlow,
 }: MobileIssueDetailProps) {
   // 保留の期限判定に使う現在時刻（#2398）。PCの詳細と同じく、早期returnより前で呼ぶ
   const snoozeNow = useNow();
@@ -879,14 +871,15 @@ export function MobileIssueDetail({
     await updateLabelsAndComment(labelsAfterRejection(issue.labels), requestContinuationCommentBody());
   }
 
-  // 全画面の確認待ち（#6677）の種類と、小さな枠に置き換えるかどうか
+  // 確認の背景（#6677）と、画面から答えられない端末の許可待ち
   const permission = issueSession ? describeSessionPermission(issueSession) : null;
+  const permissionUrl =
+    permission && issueSession ? summarizeIssueSession(issueSession).remoteControlUrl : null;
   const secretPending = summarizeSecretRequests(
     selectSecretInputRequests(dispatch.secretInputs, issue.repositoryFullName, issue.number),
   ).attention;
   const checkPending =
     isApprovalPending(stateLabels) || answerPending || planDecisionPending || secretPending;
-  const summarize = !checkFlow && onOpenCheckFlow !== undefined && checkPending;
   const checkKind = resolveCheckFlowIssueKind({
     questionPending: questionAnswerPending,
     planPending: planDecisionPending,
@@ -905,7 +898,7 @@ export function MobileIssueDetail({
     ...comments.slice(-3).reverse().map((comment) => comment.body),
   ]);
 
-  // 手作業Issueの状態と主操作。通常の表示と全画面の確認待ち（#6765）で同じものを出す
+  // 手作業Issueの状態と主操作
   const manualStepPanel = canCompleteManualStep(issue) && (
     <ManualStepPanel
       isSubmitting={isSubmitting}
@@ -924,14 +917,12 @@ export function MobileIssueDetail({
       commandPending={commandApprovals.length > 0}
       questionAnswered={questionRequest?.status === "ANSWERED"}
       onShowQuestion={() => focusCheckUserTarget("question")}
-      // スマホのIssue詳細では小さな枠にして、全画面で進める（#6734）
-      onOpenCheckFlow={checkFlow ? undefined : onOpenCheckFlow}
-      userTurn={manualStepTurn}
+      showBodySteps
       compact
     />
   );
 
-  function renderCommentThread({ approval, fold = false }: { approval: boolean; fold?: boolean }) {
+  function renderCommentThread({ approval }: { approval: boolean }) {
     return (
               <CommentThread
                 comments={comments}
@@ -978,167 +969,7 @@ export function MobileIssueDetail({
                 isWithdrawing={isSubmitting}
                 isRequestingContinuation={isCommentSubmitting}
                 commentSummary={commentSummary}
-                foldComments={fold}
               />
-    );
-  }
-
-  if (checkFlow) {
-    const remoteControlUrl = issueSession
-      ? summarizeIssueSession(issueSession).remoteControlUrl
-      : null;
-    const openPullRequests = visiblePullRequestLinks.filter(
-      (link) => pullRequests.find((pullRequest) => pullRequest.number === link.number)?.state === "open",
-    );
-    // 画面から答える手段が無い待ち（端末の許可など）は、Remote Controlで開く
-    const needsRemoteControl =
-      permission !== null || (sessionWaitingInput && !questionAnswerPending && !planDecisionPending);
-    return (
-      <ArtifactPreviewProvider artifacts={artifacts}>
-        <div className="flex flex-col gap-3">
-          <div>
-            <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="rounded-full border border-amber-500/60 bg-amber-500/10 px-2 font-semibold text-amber-700 dark:text-amber-400">
-                {CHECK_FLOW_KIND_LABEL[checkKind]}
-              </span>
-              {issue.repositoryFullName} #{issue.number}
-            </p>
-            <h2 className="mt-1 text-base font-semibold break-words">{issue.title}</h2>
-          </div>
-          <CheckContextCard
-            context={checkContext}
-            defaultEffect={CHECK_FLOW_KIND_EFFECT[checkKind]}
-            fallbackBody={issue.bodyOmitted ? null : issue.body}
-            fallbackComment={pickFallbackComment(comments)}
-          />
-          {permission && (
-            <div className="rounded-md border bg-card px-3 py-2 text-sm">
-              <p className="font-semibold">{permission.toolLabel}</p>
-              {permission.target && <code className="break-all text-xs">{permission.target}</code>}
-              <p className="mt-1 text-xs text-muted-foreground">この画面からは許可できません。</p>
-            </div>
-          )}
-          {needsRemoteControl &&
-            (remoteControlUrl ? (
-              <FlowActions>
-                <Button asChild>
-                  <a href={remoteControlUrl} target="_blank" rel="noreferrer">
-                    Remote Controlを開く
-                    <ExternalLink />
-                  </a>
-                </Button>
-              </FlowActions>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                このセッションはRemote Controlで開けません。端末（tmux attach）から答えてください。
-              </p>
-            ))}
-          {manualStepPanel}
-          <SessionStallPanel session={issueSession} dispatch={dispatch} />
-          <SecretInputLink
-            repositoryFullName={issue.repositoryFullName}
-            issueNumber={issue.number}
-            dispatch={dispatch}
-          />
-          {(questionAnswerPending || planDecisionPending) && artifacts.length > 0 && (
-            <IssueArtifactPanel artifacts={artifacts} isFailed={isArtifactsFailed} onReload={reloadArtifacts} />
-          )}
-          <CommandPlanBands
-            repositoryFullName={issue.repositoryFullName}
-            issueNumber={issue.number}
-            dispatch={dispatch}
-          />
-          {commandApprovals.length > 0 && (
-            // 手作業の「コマンドを確認」「確認を依頼」の移動先（#6734）
-            <div {...checkUserTargetProps("question")}>
-              <CommandApprovalPanel
-                key={commandApprovals[0].id}
-                approval={commandApprovals[0]}
-                waitingCount={commandApprovals.length}
-                dispatch={dispatch}
-                onCheckUserResolved={handleCheckUserResolved}
-              />
-            </div>
-          )}
-          {questionRequest && (
-            <div {...checkUserTargetProps("question")}>
-              <QuestionAnswerPanel
-                key={questionRequest.id}
-                request={questionRequest}
-                session={issueSession}
-                dispatch={dispatch}
-                premise={questionPremise}
-                manualStep={questionManualStep}
-                onCheckUserResolved={handleCheckUserResolved}
-              />
-            </div>
-          )}
-          {planRequest && (
-            <PlanApprovalPanel
-              key={planRequest.id}
-              request={planRequest}
-              session={issueSession}
-              dispatch={dispatch}
-              onCheckUserResolved={handleCheckUserResolved}
-              planReview={pendingPlanReview}
-              planReviewJob={planReviewJob}
-              artifactsMissing={isArtifactsLoaded && !isArtifactsFailed && artifacts.length === 0}
-              artifactsPresent={isArtifactsLoaded && !isArtifactsFailed && artifacts.length > 0}
-            />
-          )}
-          {executionTarget.expectsActionsRun &&
-            !planDecisionPending &&
-            checkUserReason(issue.labels) === "plan" &&
-            pendingPlanReview && (
-              <PlanReviewFindings
-                key={pendingPlanReview.commentId}
-                review={pendingPlanReview.review}
-                reviewedAtLabel={pendingPlanReview.createdAtLabel}
-                round={pendingPlanReview.round}
-                repositoryFullName={issue.repositoryFullName}
-                submitLabel="選んだ指摘で修正を依頼"
-                fallbackSubmitLabel="レビューを反映するよう修正を依頼"
-                approveHint="下の「承認」を押す"
-                disabled={isSubmitting}
-                isSubmitting={isSubmitting}
-                additional={planReviewAdditional}
-                onAdditionalChange={setPlanReviewAdditional}
-                onSubmit={handleReject}
-              />
-            )}
-          {mergeApprovalPending && pullRequestFetchState && openPullRequests.length === 0 && (
-            <p className="text-sm text-muted-foreground" role="status">
-              {pullRequestFetchState === "checking"
-                ? "PR・CIの状態を確認中です…"
-                : "PR・CIの状態を取得できませんでした。Issue詳細を開き直してください。"}
-            </p>
-          )}
-          {mergeApprovalPending &&
-            openPullRequests.map((link) => (
-              <CheckFlowPullRequest
-                key={link.number}
-                pullRequestId={buildPullRequestId(issue.repositoryFullName, link.number)}
-                mergeLabel={openPullRequests.length > 1 ? `#${link.number}をマージ` : undefined}
-                onMerged={refreshComments}
-              />
-            ))}
-          {!questionAnswerPending && !planDecisionPending && artifacts.length > 0 && (
-            <IssueArtifactPanel artifacts={artifacts} isFailed={isArtifactsFailed} onReload={reloadArtifacts} />
-          )}
-          <details className="rounded-md border px-3 py-2 text-sm">
-            <summary className="cursor-pointer text-muted-foreground">Issueの本文</summary>
-            <div className="mt-2">
-              <MarkdownBody content={issue.body} repositoryFullName={issue.repositoryFullName} />
-            </div>
-          </details>
-          {renderCommentThread({
-            // 質問・計画・コマンドは専用の操作で答える。重ねて承認欄を出さない
-            approval: !answerPending && !planDecisionPending && !permission,
-            fold: true,
-          })}
-          <ApiErrorMessage message={commentMutationError} />
-        </div>
-      </ArtifactPreviewProvider>
     );
   }
 
@@ -1352,8 +1183,7 @@ export function MobileIssueDetail({
                 <ParentRunChildBadge mark={issue.parentRunChild} showReason />
               </div>
             )}
-            {/* 手作業の小さな枠が同じことを言うときは帯を出さない */}
-            {attention && !attentionCovered && !(attention.kind === "manual" && onOpenCheckFlow) && (
+            {attention && !attentionCovered && !isAttentionMutedByCheckUser(attention, isApprovalPending(stateLabels)) && (
               <IssueAttentionLine
                 attention={attention}
                 className="rounded-lg border bg-card px-3 py-2 text-sm"
@@ -1377,6 +1207,9 @@ export function MobileIssueDetail({
               planReviewCreating={planReviewCreating}
             />
 
+            {/* 停滞したセッションの復旧。PCの詳細と同じものを出す */}
+            <SessionStallPanel session={issueSession} dispatch={dispatch} />
+
             {/* 通常Issueの作業サマリー（#4524）。目的・完了条件が本文にあるときだけ出す。
                 手作業Issueは`ManualStepPanel`が同じ部品を状態カードの中に持つ */}
             {!canCompleteManualStep(issue) && (
@@ -1396,8 +1229,7 @@ export function MobileIssueDetail({
 
             {/* 手作業Issueの状態と、あなたの作業・主操作（#1280・#4426）。**状態カードの直後・質問パネルの
                 直前**に置く——いま必要な行動を最初に見せ、確認の依頼はすぐ下の質問パネルで答える */}
-            {/* 確認待ちの小さな枠が出ているときは、同じ入口を重ねない（#6734） */}
-            {!summarize && manualStepPanel}
+            {manualStepPanel}
 
             {/* 予約実行に積まれている注釈（#2866）。**開始ボタンのすぐ上に置く**——
                 スマホでは全幅のボタンが視線の終点になるので、そこへ届く前に読ませる */}
@@ -1465,32 +1297,36 @@ export function MobileIssueDetail({
           }
           decision={
             <>
-            {summarize ? (
-              <section
-                data-testid="check-flow-entry"
-                {...checkUserTargetProps("approval")}
-                className="flex flex-col gap-2 rounded-lg border border-amber-500/50 p-3"
-              >
+            {/* 確認待ちの背景3項目（#6677）。PCの詳細と同じく、回答・承認の枠より前に置く */}
+            {checkPending && (
+              <div className="flex flex-col gap-2">
                 <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">
-                  {/* 「マージ待ちを待っています」にしない（#6734） */}
-                  {checkKind === "merge"
-                    ? CHECK_FLOW_KIND_LABEL.merge
-                    : `${CHECK_FLOW_KIND_LABEL[checkKind]}を待っています`}
+                  {CHECK_FLOW_KIND_LABEL[checkKind]}
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  {checkContext?.why ?? CHECK_FLOW_KIND_EFFECT[checkKind]}
-                </p>
-                {/* 上部の「次の操作」がどの種類でもここへ着地できるようにする */}
-                <span className="block" {...checkUserTargetProps("question")}>
-                  <span className="block" {...checkUserTargetProps("plan")}>
-                    <Button className="min-h-11 w-full" onClick={onOpenCheckFlow}>
-                      開いて確認する
-                    </Button>
-                  </span>
-                </span>
-              </section>
-            ) : (
-              <>
+                <CheckContextCard
+                  context={checkContext}
+                  defaultEffect={CHECK_FLOW_KIND_EFFECT[checkKind]}
+                  fallbackBody={issue.bodyOmitted ? null : issue.body}
+                  fallbackComment={pickFallbackComment(comments)}
+                />
+              </div>
+            )}
+            {permission && (
+              <div className="rounded-md border bg-card px-3 py-2 text-sm">
+                <p className="font-semibold">{permission.toolLabel}</p>
+                {permission.target && <code className="break-all text-xs">{permission.target}</code>}
+                <p className="mt-1 text-xs text-muted-foreground">この画面からは許可できません。</p>
+                {permissionUrl && (
+                  <Button className="mt-2 min-h-11 w-full" asChild>
+                    <a href={permissionUrl} target="_blank" rel="noreferrer">
+                      Remote Controlを開く
+                      <ExternalLink />
+                    </a>
+                  </Button>
+                )}
+              </div>
+            )}
+
             {/* 質問の回答（#2189）。PCの詳細と同じ位置・同じ理由で、アーティファクト・計画の
                 どちらよりも上に置く（#2860でアーティファクトを計画の上へ移した後も変わらない） */}
             {/* 計画なしの質問待ちのアーティファクト（#3686）。PC版と同じく質問パネルのすぐ上へ出す */}
@@ -1545,9 +1381,6 @@ export function MobileIssueDetail({
               <IssueArtifactPanel artifacts={artifacts} isFailed={isArtifactsFailed} onReload={reloadArtifacts} />
             )}
 
-              </>
-            )}
-
             {detailLoading.artifacts && <DetailLoadingCard label="アーティファクトを取得中…" tall />}
 
             {detailLoading.plan && <DetailLoadingCard label="計画を確認中…" />}
@@ -1555,7 +1388,7 @@ export function MobileIssueDetail({
 
             {/* 計画の承認・修正（#2061）。**セッション表示のすぐ下**に置く（PCの詳細と同じ位置）。
                 待っている間セッションは止まっているので、このIssueで今いちばん急ぐ操作になる */}
-            {!summarize && planRequest && (
+            {planRequest && (
               <div {...checkUserTargetProps("plan")}>
                 {/* **計画が変われば作り直す**（#2158。PCの詳細と同じ理由） */}
                 <PlanApprovalPanel
@@ -1579,8 +1412,7 @@ export function MobileIssueDetail({
 
 
             {/* 無人実行の計画への計画レビュー（#3554。PCの詳細と同じ条件・同じ送り先） */}
-            {!summarize &&
-              executionTarget.expectsActionsRun &&
+            {executionTarget.expectsActionsRun &&
               !planDecisionPending &&
               checkUserReason(issue.labels) === "plan" &&
               pendingPlanReview && (
@@ -1732,7 +1564,7 @@ export function MobileIssueDetail({
                   最新のコメントを取得できませんでした。保存した内容を表示しています。
                 </p>
               )}
-              {renderCommentThread({ approval: !summarize })}
+              {renderCommentThread({ approval: true })}
 
               <div className="mt-4 flex flex-col gap-2">
                 {/* PC側と同じ理由でここにも出す（#1287）。外出先から書く経路こそ、

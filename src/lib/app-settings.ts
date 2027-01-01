@@ -685,12 +685,31 @@ export function parseModelPickEngine(value: unknown): ModelPickEngine | null {
 export const BULK_RESERVE_MODEL_DEFAULT = "";
 
 /**
+ * Gemini（Antigravity CLI）で選べるモデル（#6826）。値は`agy models`（1.6.7）のIDで、
+ * **エフォートはIDの末尾に含まれる**。エフォートは他のエージェントと同じく選ばせないので、
+ * 標準の`-medium`だけを持つ。CLI側で名前が変わったら、ここと`subpc-dispatch-poller.sh`の
+ * 許可リストを直す。
+ */
+export const GEMINI_MODEL_VALUES = ["gemini-helium-medium", "gemini-4-hydrogen-medium"] as const;
+export type GeminiModel = (typeof GEMINI_MODEL_VALUES)[number];
+
+export function parseGeminiModel(value: unknown): GeminiModel | null {
+  return GEMINI_MODEL_VALUES.find((model) => model === value) ?? null;
+}
+
+export function describeGeminiModel(model: "auto" | GeminiModel): string {
+  if (model === "gemini-helium-medium") return "Gemini Helium";
+  if (model === "gemini-4-hydrogen-medium") return "Gemini Hydrogen";
+  return "Antigravity の既定モデル";
+}
+
+/**
  * エージェントごとのローカルセッション用モデル（#5720）。**種別を足したらここへ1行足す**
  * （`satisfies`で漏れが型エラーになる）。モデルの選択肢・読み取り・表示名は下の
  * `AGENT_LOCAL_MODEL_CATALOG`が持つ。
  */
 type AgentLocalModelMapDefinition = {
-  gemini: "auto";
+  gemini: "auto" | GeminiModel;
   claude: ClaudeLocalModel;
   codex: CodexLocalModel;
 };
@@ -710,7 +729,13 @@ type AgentLocalModelCatalog<A extends AgentId> = {
 };
 
 export const AGENT_LOCAL_MODEL_CATALOG: { [A in AgentId]: AgentLocalModelCatalog<A> } = {
-  gemini: { groupLabel: "Gemini", values: ["auto"], defaultModel: "auto", parse: (value) => value === "auto" ? "auto" : null, describe: () => "Antigravity の既定モデル" },
+  gemini: {
+    groupLabel: "Gemini",
+    values: ["auto", ...GEMINI_MODEL_VALUES],
+    defaultModel: "auto",
+    parse: (value) => (value === "auto" ? "auto" : parseGeminiModel(value)),
+    describe: describeGeminiModel,
+  },
   claude: {
     groupLabel: "Claude Code",
     values: CLAUDE_LOCAL_MODEL_VALUES,
@@ -739,10 +764,11 @@ export function describeAgentLocalModel<A extends AgentId>(agent: A, model: Agen
   return (AGENT_LOCAL_MODEL_CATALOG[agent] as AgentLocalModelCatalog<A>).describe(model);
 }
 
-/** ジョブ・予定に載せるモデルの列。列は種別ごとに分かれている（`claudeModel`・`codexModel`） */
+/** ジョブ・予定に載せるモデルの列。列は種別ごとに分かれている（`claudeModel`・`codexModel`・`geminiModel`） */
 export type AgentModelColumns = {
   claudeModel: ClaudeLocalModel | null;
   codexModel: CodexLocalModel | null;
+  geminiModel: GeminiModel | null;
 };
 
 /**
@@ -752,15 +778,19 @@ export type AgentModelColumns = {
  */
 export function agentModelColumns(agent: AgentId, model: unknown): AgentModelColumns | null {
   switch (agent) {
-    case "gemini":
-      return model == null || model === "auto" ? { claudeModel: null, codexModel: null } : null;
+    case "gemini": {
+      const none = { claudeModel: null, codexModel: null, geminiModel: null };
+      if (model == null || model === "auto") return none;
+      const geminiModel = parseGeminiModel(model);
+      return geminiModel ? { ...none, geminiModel } : null;
+    }
     case "claude": {
       const claudeModel = parseClaudeLocalModel(model);
-      return claudeModel ? { claudeModel, codexModel: null } : null;
+      return claudeModel ? { claudeModel, codexModel: null, geminiModel: null } : null;
     }
     case "codex": {
       const codexModel = parseCodexLocalModel(model);
-      return codexModel ? { claudeModel: null, codexModel } : null;
+      return codexModel ? { claudeModel: null, codexModel, geminiModel: null } : null;
     }
     default:
       return assertNeverAgent(agent);
@@ -771,6 +801,7 @@ export function agentModelColumns(agent: AgentId, model: unknown): AgentModelCol
 export type LaunchModelColumns = {
   claudeModel: LaunchClaudeModel | null;
   codexModel: CodexLocalModel | null;
+  geminiModel: GeminiModel | null;
 };
 
 /**
@@ -780,12 +811,12 @@ export type LaunchModelColumns = {
  */
 export function launchModelColumns(agent: AgentId, model: unknown): LaunchModelColumns | null {
   if (agent === "claude" && (isDeepSeekLocalModel(model) || model === LAUNCH_ONLY_CLAUDE_MODEL)) {
-    return { claudeModel: model, codexModel: null };
+    return { claudeModel: model, codexModel: null, geminiModel: null };
   }
   return agentModelColumns(agent, model);
 }
 
-// Gemini（Antigravity CLI）はモデルを指定できず、レビューも実行しないので選べない（#6768）
+// Geminiはレビューを実行しないので、一括予約などのプルダウンでは選べない（#6768）
 type ModelChoosableAgentId = Exclude<AgentId, "gemini">;
 export type BulkReserveModelChoice = {
   [A in ModelChoosableAgentId]: { agent: A; model: AgentLocalModelMap[A] };

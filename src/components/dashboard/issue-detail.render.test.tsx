@@ -956,7 +956,7 @@ describe("クローズの分類を選ぶダイアログ（#6524）", () => {
   });
 });
 
-describe("全画面の確認待ち（#6677）", () => {
+describe("確認待ちの表示（#6677・#6829）", () => {
   const issue = buildIssue({
     title: "並び替えを足す",
     labels: [
@@ -981,20 +981,11 @@ describe("全画面の確認待ち（#6677）", () => {
     dispatchState.planRequests = [];
   });
 
-  it("スマホのIssue詳細は小さな枠と開くボタンだけを出す", () => {
+  it("スマホのIssue詳細は背景・計画の要点・承認をその場に並べる（#6829）", () => {
     dispatchState.planRequests = [plan];
-    const onOpenCheckFlow = vi.fn();
-    renderMobileDetail(issue, { onOpenCheckFlow });
+    renderMobileDetail(issue);
 
-    expect(screen.queryByRole("button", { name: /承認して実装へ進む/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "開いて確認する" }));
-    expect(onOpenCheckFlow).toHaveBeenCalled();
-  });
-
-  it("全画面では背景・計画の要点・承認を並べる", () => {
-    dispatchState.planRequests = [plan];
-    renderMobileDetail(issue, { checkFlow: true });
-
+    expect(screen.queryByRole("button", { name: "開いて確認する" })).toBeNull();
     expect(screen.getByTestId("check-context").textContent).toContain("方針の承認が要る");
     expect(within(screen.getByRole("list", { name: "計画の要点" })).getByText("並び替えボタン")).toBeTruthy();
     expect(screen.getByRole("button", { name: /承認して実装へ進む/ })).toBeTruthy();

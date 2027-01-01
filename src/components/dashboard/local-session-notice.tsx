@@ -105,10 +105,7 @@ export function LocalSessionApprovalNotice({
   if (session === null) {
     return (
       <LocalSessionNotice session={null}>
-        このIssueはローカル（DeskMiniまたは手元）で対応中です。
-        <strong className="font-medium">ここでの操作は走っているセッションには届きません</strong>
-        （`11.local`が付いている間、無人実行も反応しません）。「確認待ちを外す」を押しても、
-        コメントが記録として残り確認待ちの印が外れるだけです。
+        ここでの操作は走っているセッションには届きません。「確認待ちを外す」を押しても、記録が残り確認待ちの印が外れるだけです。
       </LocalSessionNotice>
     );
   }
@@ -118,10 +115,7 @@ export function LocalSessionApprovalNotice({
   if (session.state !== "ALIVE") {
     return (
       <LocalSessionNotice session={session}>
-        このIssueを担当していた{hostName}のセッションは
-        <strong className="font-medium">終了しています</strong>
-        。ここでの操作では作業は再開しません（コメントは記録として残ります）。続きを頼むには
-        「作業を再開」から起こし直してください。
+        {hostName}のセッションは終了しています。続きは「作業を再開」から頼んでください。
       </LocalSessionNotice>
     );
   }
@@ -147,11 +141,8 @@ export function LocalSessionApprovalNotice({
       session={session}
       emphasizeRemoteControl={!answersInTerminal}
     >
-      {hostName}のセッションが担当中です。
-      <strong className="font-medium">ここに書いた回答はセッションに届きません</strong>
-      （`11.local`が付いている間、無人実行も反応しません）。「確認待ちを外す」を押しても、
-      コメントが記録として残り確認待ちの印が外れるだけです。
-      {answersInTerminal ? "答えるには端末を操作してください。" : "答えるにはRemote Controlを開いてください。"}
+      {hostName}のセッションが担当中です。ここに書いた回答はセッションに届きません。「確認待ちを外す」を押しても、記録が残り確認待ちの印が外れるだけです。
+      {answersInTerminal ? "答えるには端末を操作してください。" : "答えるには「セッションを開く」を押してください。"}
     </LocalSessionNotice>
   );
 }

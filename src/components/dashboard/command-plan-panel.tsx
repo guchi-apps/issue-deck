@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Loader2, ShieldAlert } from "lucide-react";
 
-import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import type { CommandApprovalPanelProps } from "@/components/dashboard/command-approval-panel";
 import { formatRemaining, useRemainingMs } from "@/components/dashboard/use-remaining-ms";
 import { Button } from "@/components/ui/button";
@@ -140,27 +139,25 @@ export function CommandPlanPanel({ approval, waitingCount, dispatch, onCheckUser
         })}
       </ul>
 
-      <FlowActions>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            className="min-h-11 flex-1"
-            disabled={sending !== null || chosen.length === 0}
-            onClick={() => void decide("approve")}
-          >
-            {sending === "approve" && <Loader2 className="animate-spin" />}
-            {chosen.length}件を承認して進める
-          </Button>
-          <Button
-            variant="outline"
-            className="min-h-11"
-            disabled={sending !== null}
-            onClick={() => void decide("reject")}
-          >
-            {sending === "reject" && <Loader2 className="animate-spin" />}
-            却下
-          </Button>
-        </div>
-      </FlowActions>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          className="min-h-11 flex-1"
+          disabled={sending !== null || chosen.length === 0}
+          onClick={() => void decide("approve")}
+        >
+          {sending === "approve" && <Loader2 className="animate-spin" />}
+          {chosen.length}件を承認して進める
+        </Button>
+        <Button
+          variant="outline"
+          className="min-h-11"
+          disabled={sending !== null}
+          onClick={() => void decide("reject")}
+        >
+          {sending === "reject" && <Loader2 className="animate-spin" />}
+          却下
+        </Button>
+      </div>
       <p className="text-[11px] text-muted-foreground">
         承認は3時間有効です。チェックを外した操作と、一覧に無い操作は、行うときに改めて確認します。
       </p>

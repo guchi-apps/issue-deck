@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveCheckUserGuidance } from "@/lib/github/check-user-guidance";
+import { isCheckUserNoticeShownInStatus, isGenericBlockedGuidance, resolveCheckUserGuidance } from "@/lib/github/check-user-guidance";
 
 describe("resolveCheckUserGuidance", () => {
   it("理由ラベルが読めなければnull（従来どおりの表示へ戻す）", () => {
@@ -382,5 +382,15 @@ describe("resolveCheckUserGuidance", () => {
       expect(guidance?.heading).toBe("続け方の指示が必要です");
       expect(guidance?.cause).toBeNull();
     });
+  });
+});
+
+describe("原因の分からない停止の案内は出さない（#6829）", () => {
+  it("blockedの汎用の案内は隠し、コマンドの許可待ちは隠さない", () => {
+    const generic = resolveCheckUserGuidance({ reason: "blocked", placement: "status" })!;
+    expect(isGenericBlockedGuidance(generic)).toBe(true);
+    expect(isCheckUserNoticeShownInStatus(generic)).toBe(false);
+    const command = resolveCheckUserGuidance({ reason: "blocked", placement: "status", commandApprovalPending: true })!;
+    expect(isGenericBlockedGuidance(command)).toBe(false);
   });
 });

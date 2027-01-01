@@ -2464,6 +2464,84 @@ if [[ "$decision" != "report" && "$decision" != "interrupted" ]]; then
   exit 0
 fi
 
+# 返事の終了時に、人に頼める先があるかをissue-deckへ問い合わせる（#6809）。**無ければ1回だけ
+# 差し戻し**、それでも残った分はissue-deck側が猶予のあとに引き上げる。届かなければ何もしない
+# （フェイルオープン）。差し戻したときだけ0を返し、判定のJSONを標準出力へ出す。
+check_turn_end() {
+  local parsed flags body response needs_ask can_block=0 ignore_label=0 ask
+  [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" == "implementation" ]] || return 1
+  [[ -n "$NOTIFY_TMUX_SESSION" && -n "$REPO_SLUG" && "$ISSUE_NUMBER" =~ ^[0-9]+$ ]] || return 1
+  if declare -F session_state_check_user_pending >/dev/null 2>&1 &&
+    session_state_check_user_pending "$NOTIFY_TMUX_SESSION"; then
+    ignore_label=1
+  fi
+  # 1行目が`<stop_hook_active> <busy>`、2行目が送る本文
+  parsed="$(IGNORE_LABEL="$ignore_label" TMUX_NAME="$NOTIFY_TMUX_SESSION" python3 - <<'PY' 2>/dev/null || true
+import json
+import os
+
+try:
+    with open(os.environ["NOTIFY_HOOK_JSON_FILE"], encoding="utf-8") as f:
+        hook = json.load(f)
+    # 裏で動いている処理があれば、あとで続きが走る
+    busy = bool(hook.get("background_tasks")) or bool(hook.get("session_crons"))
+    message = hook.get("last_assistant_message")
+    print(int(bool(hook.get("stop_hook_active"))), int(busy))
+    print(json.dumps({
+        "repository": os.environ["NOTIFY_REPO_SLUG"],
+        "issue": int(os.environ["NOTIFY_ISSUE_NUMBER"]),
+        "hostName": os.environ.get("NOTIFY_HOST_NAME") or "",
+        "tmuxSessionName": os.environ["TMUX_NAME"],
+        "busy": busy,
+        "ignoreCheckUserLabel": os.environ.get("IGNORE_LABEL") == "1",
+        "lastMessage": message[-8000:] if isinstance(message, str) else None,
+    }))
+except Exception:
+    pass
+PY
+)"
+  flags="$(printf '%s' "$parsed" | sed -n '1p')"
+  body="$(printf '%s' "$parsed" | sed -n '2p')"
+  [[ -n "$body" ]] || return 1
+  response="$(post_to_issue_deck_capture /api/dispatch/sessions/turn-end "$body")" || return 1
+  needs_ask="$(BODY="$response" python3 -c '
+import json, os
+try:
+    value = json.loads(os.environ["BODY"]).get("needsAsk")
+except Exception:
+    value = None
+if isinstance(value, bool):
+    print("1" if value else "0")
+' 2>/dev/null || true)"
+
+  declare -F session_state_turn_end_blocked >/dev/null 2>&1 || return 1
+  if [[ "$needs_ask" != "1" ]]; then
+    # 頼める先があると確かめられたら、次に無くなったときはまた1回差し戻せる
+    [[ "$needs_ask" == "0" && "$flags" == *" 0" ]] && session_state_clear_turn_end_block "$NOTIFY_TMUX_SESSION"
+    return 1
+  fi
+  # Antigravity（Gemini）は差し戻せないので、issue-deck側の引き上げに任せる
+  [[ "${ISSUE_DECK_AGENT:-claude}" != "gemini" && "$flags" == "0 "* ]] &&
+    ! session_state_turn_end_blocked "$NOTIFY_TMUX_SESSION" && can_block=1
+  ((can_block == 1)) || return 1
+  # 印を残せないなら差し戻さない（繰り返しを止められない）
+  session_state_mark_turn_end_blocked "$NOTIFY_TMUX_SESSION" || return 1
+
+  ask="${ISSUE_DECK_ASK_COMMAND:-}"
+  if [[ -z "$ask" ]]; then
+    ask="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/submit-question.sh <質問JSONファイル>"
+    [[ "${ISSUE_DECK_AGENT:-claude}" == "claude" ]] && ask="AskUserQuestion"
+  fi
+  REASON="PRも登録済みの待ち（質問・計画・依存先など）も無いまま返事が終わろうとしています。人に何か頼む・確かめてもらうことがあるなら、文章で書かずに ${ask} を呼んでください（作業の依頼は「対応した／対応しない」の選択肢で聞きます）。頼むことが無ければ、作業を続けて完了させてください（PRは下書きにしません）。" \
+    python3 -c 'import json, os; print(json.dumps({"decision": "block", "reason": os.environ["REASON"]}, ensure_ascii=False))'
+}
+
+if [[ "$decision_line" == "report Stop "* || "$decision_line" == "interrupted question_asked" ]]; then
+  if check_turn_end; then
+    exit 0
+  fi
+fi
+
 # APIエラーで中断したセッションの引き上げ（#1971）。**状態の記録も様子の報告も行わない。**
 # pollerから来る合図で「今このセッションが何をしているか」を表す値を持たないため、様子の
 # 受け口ではなく専用の受け口へ送り、異常終了と同じ形（Issueコメント＋`00.check-user`＋

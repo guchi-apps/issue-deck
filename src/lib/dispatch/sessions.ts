@@ -534,6 +534,10 @@ export async function reportDispatchSessions(params: {
               // 起動し直した直後のセッションにそのまま出るのを防ぐ
               interruptedReason: null,
               interruptedAt: null,
+              // 返事の終了の記録も捨てる（#6809）
+              turnEndedAt: null,
+              turnEndExcerpt: null,
+              turnEndCheckedAt: null,
               // 許可待ちの説明も捨てる（#2971）。`activity`と対の値なので一緒に消す
               waitingTool: null,
               waitingTarget: null,
@@ -735,7 +739,15 @@ export async function reportDispatchSessions(params: {
       tmuxSessionName: target.session,
       exitStatus: target.exitStatus,
     });
-    if (ok) escalated += 1;
+    if (ok) {
+      escalated += 1;
+    } else {
+      // 引き上げ済みの印を戻し、次の報告でやり直す
+      await db.dispatchSession.updateMany({
+        where: { host: params.hostName, tmuxSessionName: target.session, escalatedState: "FAILED" },
+        data: { escalatedState: null },
+      });
+    }
   }
 
   // 起動確認で止まっているセッション（#1465）。**引き上げと同じく、失敗で報告APIを落とさない。**
@@ -765,9 +777,9 @@ export async function reportDispatchSessions(params: {
   return { sessions: saved.map(toSessionView), escalated };
 }
 
-/** `SessionUsage`の行とセッションを突き合わせるキー。ホスト・リポジトリ名・Issue番号で決まる */
-function sessionUsageKey(host: string, repositoryName: string, issueNumber: number): string {
-  return `${host}\n${repositoryName}\n${issueNumber}`;
+/** `SessionUsage`の行とセッションを突き合わせるキー。ホスト・`owner/repo`・Issue番号で決まる */
+function sessionUsageKey(host: string, repositoryFullName: string, issueNumber: number): string {
+  return `${host}\n${repositoryFullName}\n${issueNumber}`;
 }
 
 /** `SessionUsage.models`はモデルIDのJSON配列。壊れていれば無かったことにする */
@@ -791,7 +803,7 @@ function parseUsageModels(models: string): string[] {
  * **出どころは転記の集計（`SessionUsage.models`）しか無い。** サブPCのpollerが5分ごとに
  * 報告しているもので、**最初の応答が集計されるまでは空**になる（起動直後は出ない）。
  *
- * 突き合わせはホスト・リポジトリ名・Issue番号で行う（`SessionUsage`は転記のファイル名と
+ * 突き合わせはホスト・`owner/repo`・Issue番号で行う（`SessionUsage`は転記のファイル名と
  * 作業ディレクトリから作られるので、tmuxのセッション名を持っていない）。**同じIssueの前回の
  * セッションを拾わないよう、`endedAt`がそのセッションの`firstSeenAt`以降の行だけを見る。**
  */
@@ -812,32 +824,29 @@ async function resolveSessionModels(
       endedAt: { gte: earliest },
       OR: sessions.map((session) => ({
         host: session.host,
-        repository: session.repositoryFullName.split("/")[1] ?? session.repositoryFullName,
+        // ownerまで一致する行だけ。同名の別リポジトリのモデルを出さない
+        repositoryFullName: session.repositoryFullName,
         issueNumber: session.issueNumber,
       })),
     },
-    select: { host: true, repository: true, issueNumber: true, models: true, endedAt: true },
+    select: { host: true, repositoryFullName: true, issueNumber: true, models: true, endedAt: true },
     // 同じセッションに複数の転記が当たる（再開したセッション）ことがあるので、
     // 新しい順に読んで最初に当たったものを採る
     orderBy: { endedAt: "desc" },
   });
 
   for (const session of sessions) {
-    const repositoryName = session.repositoryFullName.split("/")[1] ?? session.repositoryFullName;
     const latest = rows.find(
       (row) =>
         row.host === session.host &&
-        row.repository === repositoryName &&
+        row.repositoryFullName?.toLowerCase() === session.repositoryFullName.toLowerCase() &&
         row.issueNumber === session.issueNumber &&
         row.endedAt >= session.firstSeenAt,
     );
     if (!latest) continue;
     const models = parseUsageModels(latest.models);
     if (models.length > 0) {
-      resolved.set(
-        sessionUsageKey(session.host, repositoryName, session.issueNumber),
-        models,
-      );
+      resolved.set(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber), models);
     }
   }
   return resolved;
@@ -860,13 +869,6 @@ export async function listDispatchSessions(now: Date = new Date()): Promise<Disp
   const models = await resolveSessionModels(sessions);
   return sessions.map((session) => ({
     ...toSessionView(session),
-    models:
-      models.get(
-        sessionUsageKey(
-          session.host,
-          session.repositoryFullName.split("/")[1] ?? session.repositoryFullName,
-          session.issueNumber,
-        ),
-      ) ?? [],
+    models: models.get(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber)) ?? [],
   }));
 }

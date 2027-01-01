@@ -64,13 +64,6 @@ describe("computeYourTurn（#6679）", () => {
 
     expect(result.publishRepositories).toEqual(["owner/app"]);
     expect(result.total).toBe(5);
-    expect(result.flowKeys).toEqual([
-      "publish:owner/app",
-      "pr:owner/app#10",
-      "issue:b",
-      "issue:c",
-      "issue:d",
-    ]);
   });
 
   it("保留中のリリースPRは公開にも数えない。デプロイ失敗は残す（#6765）", () => {
@@ -87,7 +80,6 @@ describe("computeYourTurn（#6679）", () => {
     });
 
     expect(result.publishRepositories).toEqual(["owner/web"]);
-    expect(result.flowKeys).toEqual([]);
   });
 
   it("自動で進むPRは数えない", () => {
@@ -114,7 +106,6 @@ describe("computeYourTurn（#6679）", () => {
       ],
     });
     expect(result.total).toBe(2);
-    expect(result.flowKeys).toEqual(["pr:owner/app#20"]);
   });
 
   it("返事が要るIssueはIssueの行を、それ以外はPRの行を残す（#6789）", () => {

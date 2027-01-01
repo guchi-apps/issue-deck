@@ -204,6 +204,7 @@ export async function storeReviewUsage({
       // 転記は無い（ephemeral実行）。手元で辿れるよう対象だけを書く
       transcript: `${report.process}:${report.repository}#${report.prNumber}@${report.headSha}`,
       repository: report.repository.split("/").at(-1) ?? report.repository,
+      repositoryFullName: report.repository.includes("/") ? report.repository : null,
       issueNumber: report.issueNumber,
       prNumber: report.prNumber,
       workflowName: reviewUsageWorkflowName(report),

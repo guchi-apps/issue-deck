@@ -21,9 +21,6 @@ import { GithubReferenceNavigationProvider } from "@/components/dashboard/github
 import { IssueDetail } from "@/components/dashboard/issue-detail";
 import { IssueList } from "@/components/dashboard/issue-list";
 import { MergePendingPullRequests } from "@/components/dashboard/merge-pending-pull-requests";
-import { CheckFlowOverlay } from "@/components/dashboard/check-flow/check-flow-overlay";
-import { CheckFlowPublication } from "@/components/dashboard/check-flow/check-flow-publication";
-import { CheckFlowPullRequest } from "@/components/dashboard/check-flow/check-flow-pull-request";
 import { AppBadgeSync } from "@/components/dashboard/app-badge-sync";
 import { NotificationProvider } from "@/components/dashboard/notification-state";
 import { IssuePropertiesPanel } from "@/components/dashboard/issue-properties-panel";
@@ -79,7 +76,6 @@ import { useCheckUserToastEnabled } from "@/hooks/use-check-user-toast-enabled";
 import { useShowReservedIssues } from "@/hooks/use-show-reserved-issues";
 import { useReleaseHistory } from "@/hooks/use-release-history";
 import { useDeployStatus } from "@/hooks/use-deploy-status";
-import { useCheckFlow } from "@/hooks/use-check-flow";
 import { useDispatchState } from "@/hooks/use-dispatch-state";
 import { useSnoozes } from "@/hooks/use-snoozes";
 import { useGroupByRepo } from "@/hooks/use-group-by-repo";
@@ -126,11 +122,6 @@ import {
 } from "@/lib/branch-flow";
 import { mergeHistoryPullRequests } from "@/lib/branch-flow-history";
 import { selectCheckUserRunningIssueIds } from "@/lib/check-user-attention";
-import {
-  checkFlowKey,
-  parseCheckFlowKey,
-  type CheckFlowKey,
-} from "@/lib/check-flow/queue";
 import { selectPlanReviewCreatingIssueIds } from "@/lib/dispatch/plan-review-list-state";
 import { summarizeRemoteSessionNav } from "@/lib/dispatch/remote-session-rules";
 import { selectReservedIssueIdsToHide, selectScheduledRunQueuedMarks } from "@/lib/nightly-run";
@@ -821,18 +812,10 @@ export function IssueDeckShell({
     setAllIssues((prev) => prev.filter((item) => item.id !== issue.id));
   }
 
-  const checkFlow = useCheckFlow();
-  // 全画面の確認待ちはスマホ幅だけで描く。下の画面より手前に出ているので優先する（#6759）
-  const checkFlowItem =
-    isMobileViewport && checkFlow.value ? parseCheckFlowKey(checkFlow.value) : null;
-
   // PC・スマホどちらで開いていても、現在表示中のIssueを検知して既読化する
   // （URLの`missue`クエリを直接開いた場合＝リロード・共有リンクもmobileScreen経由でカバーされる）
   const displayedIssueId =
-    checkFlowItem?.kind === "issue"
-      ? checkFlowItem.id
-      : (selectedIssue?.id ??
-        (mobileScreen.kind === "issue-detail" ? mobileScreen.issue.id : null));
+    selectedIssue?.id ?? (mobileScreen.kind === "issue-detail" ? mobileScreen.issue.id : null);
 
   // 開いたIssueと編集中のIssueの本文を取る（#3390）。本文を持っているIssueでは何もしない
   const requestIssueBody = issueBodies.request;
@@ -1680,13 +1663,6 @@ export function IssueDeckShell({
     };
   }, [issues, crossRepositoryPullRequests, yourTurn]);
 
-  // モーダル（#6677）で処理できる対象は「あなたの番」と同じ
-  const checkFlowKeys = yourTurn.flowKeys;
-  const checkFlowReady =
-    dispatch.isLoaded &&
-    releaseNeeds !== null &&
-    (openPullRequests.fetchedAt !== null || openPullRequests.error !== null);
-
   // 確認待ちの一覧からは、ユーザーのマージを待っているPRの対応Issueを外し「マージ待ち」へ寄せる
   // （#3650・#6679）。対応するopenなPRが無い`01.check-merge`のIssue（事後の確認）は残す
   const mobileMergePendingIssueKeys = useMemo(
@@ -2291,11 +2267,6 @@ export function IssueDeckShell({
         ? mobileScreen.issue.repositoryFullName
         : undefined;
 
-  /** モーダルで処理できる対象なら、詳細の上に重ねる（#6789。スマホのみ） */
-  function openCheckFlowFor(key: CheckFlowKey) {
-    if (isMobileViewport && checkFlowKeys.includes(key)) checkFlow.open(key);
-  }
-
   function selectYourTurnIssue(issue: Issue) {
     if (isMobileViewport) {
       selectIssue(issue);
@@ -2314,11 +2285,6 @@ export function IssueDeckShell({
     if (entry.target === "pull-request") {
       const pullRequest = crossRepositoryPullRequests.find((pr) => pr.id === entry.pullRequestId);
       if (pullRequest) selectYourTurnPullRequest(pullRequest);
-      openCheckFlowFor(checkFlowKey("pr", entry.pullRequestId));
-      return;
-    }
-    if (entry.target === "publication" && isMobileViewport) {
-      checkFlow.open(checkFlowKey("publish", entry.repositoryFullName));
       return;
     }
     recordHistoryPush();
@@ -2346,10 +2312,7 @@ export function IssueDeckShell({
       showTodo: true,
       selectedIssueId: selectedIssue?.id ?? null,
       onSelectIssue: selectYourTurnIssue,
-      onOpenTodo: (issue: Issue) => {
-        selectYourTurnIssue(issue);
-        openCheckFlowFor(checkFlowKey("issue", issue.id));
-      },
+      onOpenTodo: selectYourTurnIssue,
       headerExtra: <YourTurnOtherLists kind={kind} onSelect={openYourTurnOtherList} />,
       pinnedCount,
       pinnedSection:
@@ -2360,10 +2323,7 @@ export function IssueDeckShell({
             selectedPullRequestId={filters.pr}
             onOpenPublish={openYourTurnPublish}
             onSelectPullRequest={selectYourTurnPullRequest}
-            onOpenPullRequest={(pullRequest) => {
-              selectYourTurnPullRequest(pullRequest);
-              openCheckFlowFor(checkFlowKey("pr", pullRequest.id));
-            }}
+            onOpenPullRequest={selectYourTurnPullRequest}
           />
         ) : undefined,
       dispatch,
@@ -2376,41 +2336,6 @@ export function IssueDeckShell({
       nightlyRunQueued,
       scrollKey: `your-turn:${kind}`,
     };
-  }
-
-  function renderCheckFlowItem(key: CheckFlowKey) {
-    const item = parseCheckFlowKey(key);
-    if (!item) return null;
-    if (item.kind === "publish") return <CheckFlowPublication repositoryFullName={item.id} />;
-    if (item.kind === "pr") {
-      return <CheckFlowPullRequest pullRequestId={item.id} onMerged={openPullRequests.refresh} />;
-    }
-    const issue = allIssues.find((candidate) => candidate.id === item.id);
-    if (!issue) {
-      return <p className="text-sm text-muted-foreground">このIssueは見つかりませんでした。</p>;
-    }
-    return (
-      <MobileIssueDetail
-        checkFlow
-        issue={issue}
-        issues={allIssues}
-        repositories={visibleRepositories}
-        currentUserLogin={currentUserLogin}
-        onBack={checkFlow.close}
-        onEdit={setEditingIssue}
-        onIssueUpdated={handleIssueUpdated}
-        onIssueMoved={handleIssueMoved}
-        onIssueDeleted={handleIssueDeleted}
-        onCreateFollowupIssue={openFollowupIssueDialog}
-        onCreateConfigIssue={openConfigChangeIssueDialog}
-        onCreateCodeReviewFindingIssue={openCodeReviewFindingIssueDialog}
-        onBulkCreateCodeReviewFindingIssues={openBulkCreateCodeReviewIssuesDialog}
-        onStartCodeReview={openCodeReviewDialog}
-        onSelectRepository={selectRepositoryByFullName}
-        claudeLocalModel={claudeLocalModel}
-        codexModel={codexModel}
-      />
-    );
   }
 
   /** PCの右カラム（Issue詳細とプロパティ）。Issue一覧と承認待ち・作業待ちで共有する */
@@ -2778,12 +2703,6 @@ export function IssueDeckShell({
                     onDraftFixIssue={(pr) => openIssueDraftDialog(buildPullRequestFixIssueDraft(pr))}
                     // 積んだ履歴があれば巻き戻す。無ければPRの選択を解除して一覧へ戻す（#1396）。
                     onBack={() => goBackOrFallback(() => selectPullRequest(null))}
-                    onOpenCheckFlow={
-                      selectedPullRequest &&
-                      checkFlowKeys.includes(checkFlowKey("pr", selectedPullRequest.id))
-                        ? () => checkFlow.open(checkFlowKey("pr", selectedPullRequest.id))
-                        : undefined
-                    }
                   />
                 ) : mobileScreen.kind === "pull-requests" ? (
                   <MobilePullRequestsScreen
@@ -2854,11 +2773,6 @@ export function IssueDeckShell({
                   onChangeView={(view) => updateListFilters({ view })}
                   onChangeFilters={(filters) => updateListFilters(filters)}
                   onSelectIssue={selectIssue}
-                  // 確認待ちのカードの主ボタンは、詳細の上にモーダルを重ねる（#6789）
-                  onOpenTodo={(issue: Issue) => {
-                    selectIssue(issue);
-                    openCheckFlowFor(checkFlowKey("issue", issue.id));
-                  }}
                   /* タブから直接開いたとき以外は戻る導線を出す（#525・#1951） */
                   onBack={mobileScreen.origin === "tab" ? undefined : goBack}
                   /* 一覧を下へ引っ張ったときの取り直し（#1893）。ポーリングと同じ
@@ -3002,19 +2916,6 @@ export function IssueDeckShell({
                   defaultDispatchAgent={defaultDispatchAgent}
                   dispatchFailoverEnabled={dispatchFailoverEnabled}
                   dispatchFailoverThresholdPercent={dispatchFailoverThresholdPercent}
-                  onOpenCheckFlow={() =>
-                    checkFlow.open(checkFlowKey("issue", mobileScreen.issue.id))
-                  }
-                />
-              )}
-
-              {isMobileViewport && checkFlow.value && (
-                <CheckFlowOverlay
-                  value={checkFlow.value}
-                  liveKeys={checkFlowKeys}
-                  ready={checkFlowReady}
-                  renderItem={renderCheckFlowItem}
-                          onClose={checkFlow.close}
                 />
               )}
 

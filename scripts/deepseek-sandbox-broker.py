@@ -524,10 +524,37 @@ class Broker:
         self.post_comment(number, body)
         return "投稿しました。"
 
-    def ask(self, payload):
-        self.comment({"body": payload.get("body", "")})
-        self.add_check_user()
-        return "Issueへ投稿し、人の確認待ちにしました。このまま応答を終えて待ってください。"
+    def ask(self, payload, wait_id=None):
+        """質問を登録して回答を待つ（#6809）。`(本文, 終了コード)`"""
+        args, text = ["-"], None
+        if wait_id is None:
+            text = str(payload.get("questions", ""))
+            self.check_post(text, "質問")
+            try:
+                valid = isinstance(json.loads(text), list)
+            except ValueError:
+                valid = False
+            if not valid:
+                raise Refused("`ids ask`には、AskUserQuestionと同じquestions配列のJSONを渡してください。")
+        else:
+            if not re.match(r"^[A-Za-z0-9_-]{1,64}$", wait_id):
+                raise Refused("質問のIDの形式が違います。")
+            if wait_id != self.state.read().get("pending_question"):
+                raise Refused("このセッションで待機中の質問IDではありません。")
+            args = ["--wait", wait_id]
+        result = self.script(
+            "submit-question.sh", args, input_text=text,
+            env={"SESSION_QUESTION_CALL_WAIT_SECONDS": PLAN_CALL_WAIT_SECONDS},
+        )
+        if result.returncode == 4:
+            match = re.search(r"submit-question\.sh --wait ([A-Za-z0-9_-]+)", result.stdout)
+            self.state.update(pending_question=match.group(1) if match else None)
+        else:
+            self.state.update(pending_question=None)
+        output = re.sub(r"\S*submit-question\.sh --wait", "ids ask-wait", result.stdout)
+        if result.returncode not in (0, 4):
+            output += "\n" + result.stderr.strip()[-600:]
+        return output, result.returncode
 
     def done(self, _payload):
         run(["gh", "issue", "edit", str(self.config.issue), "--repo", self.config.repository,
@@ -680,13 +707,27 @@ class Broker:
             head = str(payload.get("head", ""))
             current = self.state.read()
             self.state.update(unpushed=bool(payload.get("dirty")) or head not in (current.get("pushed"), current.get("base")))
-        self.script(
+            # 返事の終了時の差し戻し（#6809）に要る入力
+            data["stop_hook_active"] = bool(payload.get("stop_hook_active"))
+            message = payload.get("last_assistant_message")
+            if isinstance(message, str):
+                data["last_assistant_message"] = message[-8000:]
+            for key in ("background_tasks", "session_crons"):
+                if payload.get(key):
+                    data[key] = [True]
+            pending = current.get("pending_question")
+            if pending and not data["stop_hook_active"]:
+                # 質問の回答は待っている側にしか届かない
+                return json.dumps({"decision": "block", "reason": f"質問の回答をまだ受け取っていません。`ids ask-wait {pending}`を実行して待ってください。"}, ensure_ascii=False)
+        result = self.script(
             "session-notify.sh",
             [str(config.issue), config.repository.split("/", 1)[1], config.repository],
             input_text=json.dumps(data),
+            env={"ISSUE_DECK_ASK_COMMAND": "`ids ask`（questions配列のJSONを標準入力で渡す）"},
             timeout=60,
         )
-        return ""
+        # 隔離内へ戻すのは差し戻しの判定だけ
+        return result.stdout.strip() if event == "Stop" else ""
 
     def operate(self, name, payload):
         """`(本文, 終了コード)`を返す"""
@@ -694,11 +735,14 @@ class Broker:
             return self.plan(payload)
         if name == "plan-wait":
             return self.plan(payload, wait_id=str(payload.get("id", "")))
+        if name == "ask":
+            return self.ask(payload)
+        if name == "ask-wait":
+            return self.ask(payload, wait_id=str(payload.get("id", "")))
         handler = {
             "read": self.read,
             "pr": self.pr,
             "comment": self.comment,
-            "ask": self.ask,
             "done": self.done,
             "plan-review": self.plan_review,
             "wait": self.wait,

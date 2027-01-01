@@ -89,6 +89,7 @@ const LEGACY_REASON_LEADS: readonly [string, SessionInterruptedReason][] = [
   ["ツールを呼び出そうとした形跡", "tool_call_stall"],
   ["計画を提示せずに応答を終えています", "plan_not_presented"],
   ["文章での問いかけで応答を終えています", "question_asked"],
+  ["人に頼む手段を使わずに返事が終わっています", "turn_end_unattended"],
   ["クラシファイアにコマンドを拒否されたまま", "classifier_blocked"],
   ["ターンを完了しないまま止まっています", "turn_stall"],
   ["Claude Codeのログインが切れ", "login_expired"],
@@ -103,6 +104,7 @@ const STALL_ACTIONS: Record<SessionInterruptedReason, string[]> = {
     "変わらなければ端末でCodexの様子を見て、起こし直します",
   ],
   question_asked: ["セッションの末尾の問いかけを端末かRemote Controlで確かめ、回答を送ります"],
+  turn_end_unattended: ["Issueコメントの最後の返事を読み、停滞パネルから続け方を送ります"],
   plan_not_presented: ["Issue詳細の停滞パネルから、計画を提示するよう送ります（承認は提示後に行います）"],
   login_expired: [
     "DeskMiniで`claude`を開いて`/login`を実行します（ブラウザでの認証は人が行います）",

@@ -3,7 +3,7 @@ import {
   removeCheckUserWithReason,
 } from "@/lib/dispatch/check-user-labels";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
-import { createComment } from "@/lib/github/issues-api";
+import { createComment, fetchCommentsForIssue } from "@/lib/github/issues-api";
 import { tryRerunAutoMergeForIssue } from "@/lib/github/pull-request-auto-merge-rerun-for-issue";
 import { parseRepositoryFullName } from "@/lib/local-session";
 import type { SessionInterruptedReason } from "@/lib/dispatch/session-state";
@@ -28,6 +28,64 @@ const SESSION_NOT_STARTED_MARKER = "<!-- supervisor:session-not-started -->";
 
 /** APIエラーで中断したまま止まっていることを知らせたマーカー（#1971） */
 const SESSION_INTERRUPTED_MARKER = "<!-- supervisor:session-interrupted -->";
+
+/** 同じ本文の引き上げコメントを、やり直しとみなして重ねない期間 */
+const ESCALATION_RETRY_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * 引き上げのコメントを投稿する。コメントだけ成功してラベル付与に失敗した回をやり直しても
+ * 重ねないよう、直近に同じ本文があれば投稿しない。読めないときは投稿を優先する。
+ */
+async function postEscalationComment(
+  owner: string,
+  repo: string,
+  issueNumber: number,
+  token: string,
+  body: string,
+): Promise<void> {
+  try {
+    const since = Date.now() - ESCALATION_RETRY_WINDOW_MS;
+    const posted = (await fetchCommentsForIssue(owner, repo, issueNumber, token)).some(
+      (comment) =>
+        comment.user?.type === "Bot" && comment.body === body && Date.parse(comment.created_at) >= since,
+    );
+    if (posted) return;
+  } catch (error) {
+    console.error(`[dispatch] 引き上げ済みかを確かめられませんでした（${owner}/${repo}#${issueNumber}）`, error);
+  }
+  await createComment(owner, repo, issueNumber, token, { body });
+}
+
+/**
+ * `since`以降に、その原因の引き上げコメントがあるか。途中で失敗した引き上げを見分けるために使う。
+ * `null`は確かめられなかった
+ */
+export async function hasStallEscalationComment(params: {
+  repositoryFullName: string;
+  issueNumber: number;
+  reason: SessionInterruptedReason;
+  since: Date;
+}): Promise<boolean | null> {
+  const parsed = parseRepositoryFullName(params.repositoryFullName);
+  if (!parsed) return null;
+  try {
+    const token = await resolveInstallationToken(params.repositoryFullName);
+    if (!token) return null;
+    const marker = sessionStallReasonMarker(params.reason);
+    return (await fetchCommentsForIssue(parsed.owner, parsed.repo, params.issueNumber, token)).some(
+      (comment) =>
+        comment.user?.type === "Bot" &&
+        (comment.body ?? "").includes(marker) &&
+        Date.parse(comment.created_at) >= params.since.getTime(),
+    );
+  } catch (error) {
+    console.error(
+      `[dispatch] 引き上げ済みかを確かめられませんでした（${params.repositoryFullName}#${params.issueNumber}）`,
+      error,
+    );
+    return null;
+  }
+}
 
 /**
  * 引き上げの原因の種別を、本文の文言に頼らず読めるようにするマーカー（#5080）。PR詳細の
@@ -199,13 +257,17 @@ export async function escalateFailedSession(params: {
     const token = await resolveInstallationToken(params.repositoryFullName);
     if (!token) return false;
 
-    await createComment(parsed.owner, parsed.repo, params.issueNumber, token, {
-      body: buildSessionFailedCommentBody({
+    await postEscalationComment(
+      parsed.owner,
+      parsed.repo,
+      params.issueNumber,
+      token,
+      buildSessionFailedCommentBody({
         hostName: params.hostName,
         tmuxSessionName: params.tmuxSessionName,
         exitStatus: params.exitStatus,
       }),
-    });
+    );
 
     // ラベルは**追加**する。`updateIssue`の`labels`は全置換で、既に付いている
     // `21.plan-required`・`11.local`を巻き込んで落としてしまう
@@ -244,6 +306,8 @@ export function buildSessionInterruptedCommentBody(params: {
   hostName: string;
   tmuxSessionName: string;
   detail: string | null;
+  /** 伏せ字済みの最後の返事の末尾（`turn_end_unattended`だけ。#6809） */
+  excerpt?: string | null;
   remoteControlUrl: string | null;
   reason?: SessionInterruptedReason;
 }): string {
@@ -258,6 +322,10 @@ export function buildSessionInterruptedCommentBody(params: {
         ? [
             "⚠️ このIssueの実装セッションが、計画ファイルを書いたまま計画を提示せずに応答を終えています。",
             "**計画はまだ提示されておらず、承認できる状態ではありません。**",
+          ]
+      : reason === "turn_end_unattended"
+        ? [
+            "⚠️ このIssueの実装セッションは、人に頼む手段を使わずに返事が終わっています。",
           ]
       : reason === "question_asked"
         ? [
@@ -319,6 +387,15 @@ export function buildSessionInterruptedCommentBody(params: {
       "書き終えた計画をExitPlanModeで提示してください。ほかのツールを並べず、文章だけで応答を終えないでください。",
       "```",
     );
+  } else if (reason === "turn_end_unattended") {
+    lines.push(
+      "PRも登録済みの待ち（質問・計画・依存先など）も無いまま返事が終わり、猶予（10分）を過ぎても",
+      "動いていません（#6809）。最後の返事を読んで、依頼があれば対応してから続けるよう送ってください。",
+      "セッションが終了している場合は「作業を再開」から呼び戻してください。",
+    );
+    if (params.excerpt) {
+      lines.push("", "最後の返事の末尾:", "", "````text", params.excerpt.replace(/`{4,}/g, "```"), "````");
+    }
   } else if (reason === "question_asked") {
     lines.push(
       "選択肢を本文の文章で並べて応答を終えると、`Notification`フックが飛ばず`Stop`だけが届くため、",
@@ -501,6 +578,7 @@ export async function escalateInterruptedSession(params: {
   hostName: string;
   tmuxSessionName: string;
   detail: string | null;
+  excerpt?: string | null;
   remoteControlUrl: string | null;
   reason?: SessionInterruptedReason;
 }): Promise<boolean> {
@@ -511,15 +589,20 @@ export async function escalateInterruptedSession(params: {
     const token = await resolveInstallationToken(params.repositoryFullName);
     if (!token) return false;
 
-    await createComment(parsed.owner, parsed.repo, params.issueNumber, token, {
-      body: buildSessionInterruptedCommentBody({
+    await postEscalationComment(
+      parsed.owner,
+      parsed.repo,
+      params.issueNumber,
+      token,
+      buildSessionInterruptedCommentBody({
         hostName: params.hostName,
         tmuxSessionName: params.tmuxSessionName,
         detail: params.detail,
+        excerpt: params.excerpt,
         remoteControlUrl: params.remoteControlUrl,
         reason: params.reason,
       }),
-    });
+    );
 
     await addCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token, "blocked");
     return true;

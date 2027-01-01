@@ -85,6 +85,7 @@ if [ "$1" = "api" ] && [ "$2" = "--paginate" ]; then
 fi
 case "$1 $2" in
   "api repos/guchi-apps/issue-deck/pulls/3990") printf '%s' "\${STUB_CURRENT_HEAD:-}"; exit 0 ;;
+  "api repos/guchi-apps/issue-deck/actions/runs/"*) printf '%s' "\${STUB_RUN_STARTED_AT:-2026-01-01T00:00:00Z}"; exit 0 ;;
   "pr view") printf '%s' "\${STUB_PR_COMMENTS:-}"; exit 0 ;;
   "issue view")
     case "$all" in
@@ -140,6 +141,7 @@ function baseEnv(extra) {
       GH_TOKEN: "dummy",
       GH_REPO: "guchi-apps/issue-deck",
       PR_NUMBER: "3990",
+      RUN_ID: "123456",
       HEAD_SHA: HEAD,
       STUB_LOG: path.join(workDir, "gh.log"),
       STUB_CURL_BODIES: path.join(workDir, "curl-bodies"),
@@ -173,7 +175,7 @@ function status(extra = {}) {
 function prComments(...items) {
   return {
     STUB_COMMENTS_JSON: JSON.stringify(
-      items.map((item) => ({ user: { type: "User", login: "owner" }, ...(typeof item === "string" ? { body: item } : item) })),
+      items.map((item) => ({ user: { type: "User", login: "owner" }, created_at: "2026-06-01T00:00:00Z", ...(typeof item === "string" ? { body: item } : item) })),
     ),
   };
 }
@@ -523,5 +525,112 @@ describe("対応Issueを持たないPRのCodex LGTM（#4969）", () => {
 
   it("対応Issueのあるrunでは、判定印由来のLGTMも従来どおり止めない", () => {
     expect(hold({ ISSUE_NUMBER: "3990", CODEX_VERDICT_SOURCE: "marker" }).blocked).toBeUndefined();
+  });
+});
+
+describe("追加確認が必要なモデルのPRの自動マージ（#6782）", () => {
+  function hold(verdict, extra = {}, runId = "123456") {
+    const { env, outputPath } = baseEnv({
+      ISSUE_NUMBER: "3990",
+      RISKY: "false",
+      REASONS: "",
+      ALREADY_CHECK_USER: "false",
+      REVIEW_RESULT: "success",
+      REVIEW_EXECUTED: "true",
+      CODEX_REVIEW_RESULT: "skipped",
+      REVIEW_AUTO_FIX: "true",
+      AUTHOR_TRUST: "untrusted",
+      ...(verdict
+        ? prComments({
+            user: { type: "Bot", login: "github-actions[bot]" },
+            body: `<!-- issue-deck-review-verdict:${verdict} sha=${HEAD} -->\n<!-- issue-deck-review-run id=${runId} -->`,
+          })
+        : {}),
+      ...extra,
+    });
+    execFileSync("bash", ["-e", "-c", extractRunScript("マージ保留の判定を反映する")], { env, encoding: "utf8" });
+    return parseOutputs(readFileSync(outputPath, "utf8"));
+  }
+
+  it("Claudeの「問題なし」があれば止めない", () => {
+    expect(hold("lgtm").blocked).toBeUndefined();
+  });
+
+  it("今回の実行より前に投稿されたBotの「問題なし」は数えない", () => {
+    const out = hold("lgtm", { STUB_RUN_STARTED_AT: "2026-07-01T00:00:00Z" });
+    expect(out.blocked).toBe("true");
+  });
+
+  it("同じHEADで重なった別の実行が投稿した「問題なし」は数えない", () => {
+    const out = hold("lgtm", {}, "999999");
+    expect(out.blocked).toBe("true");
+  });
+
+  it("「問題なし」以外・判定なし・レビュー未実行は止め、自動修正へも渡さない", () => {
+    for (const out of [
+      hold("changes-requested"),
+      hold("needs-check"),
+      hold(null),
+      hold("lgtm", { REVIEW_EXECUTED: "false" }),
+    ]) {
+      expect(out.blocked).toBe("true");
+      expect(out.handoff).toBeUndefined();
+    }
+  });
+
+  it("利用者の名義で書いた「問題なし」は数えない", () => {
+    const out = hold(null, prComments(`<!-- issue-deck-review-verdict:lgtm sha=${HEAD} -->`));
+    expect(out.blocked).toBe("true");
+  });
+});
+
+describe("追加確認が必要なPRは、必須チェックを読み取りで確かめてから直接マージする（#6782）", () => {
+  function merge(ruleChecks, classicChecks) {
+    const { env } = baseEnv({
+      ISSUE_NUMBER: "",
+      HEAD_REF: "feature/x",
+      BASE_REF: "develop",
+      AUTHOR_TRUST: "untrusted",
+      RULE_CHECKS_STUB: String(ruleChecks),
+      CLASSIC_CHECKS_STUB: String(classicChecks),
+    });
+    const stub = `gh() {
+      echo "$*" >> "$GH_CALLS"
+      case "$*" in
+        *rules/branches*) echo "$RULE_CHECKS_STUB" ;;
+        *"/branches/"*) echo "$CLASSIC_CHECKS_STUB" ;;
+        *actions/runs*) echo success ;;
+      esac
+    }
+    `;
+    const calls = path.join(workDir, "merge-calls.log");
+    rmSync(calls, { force: true });
+    let failed = false;
+    try {
+      execFileSync("bash", ["-e", "-c", stub + extractRunScript("自動マージ可否を判定して実行する")], {
+        env: { ...env, GH_CALLS: calls },
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+    } catch {
+      failed = true;
+    }
+    return { failed, log: readFileSync(calls, "utf8") };
+  }
+
+  it("必須チェックが無ければ、予約もマージもせず失敗にする", () => {
+    const { failed, log } = merge(0, 0);
+    expect(failed).toBe(true);
+    expect(log).not.toMatch(/pr merge .*(--auto |--merge)/);
+  });
+
+  it.each([
+    [1, 0],
+    [0, 1],
+  ])("ルールセット%i件・従来の保護%i件なら、予約せず今のHEADを直接マージする", (rules, classic) => {
+    const { failed, log } = merge(rules, classic);
+    expect(failed).toBe(false);
+    expect(log).toContain("--merge --match-head-commit");
+    expect(log).not.toMatch(/--auto /);
   });
 });

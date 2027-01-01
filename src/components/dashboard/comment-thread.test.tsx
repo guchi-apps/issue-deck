@@ -687,7 +687,7 @@ describe("CommentThread ローカルセッションが担当しているとき",
   it("届かないことを入力欄の説明にも書く", () => {
     renderLocal();
     expect(
-      screen.getByPlaceholderText("コメントを入力（記録として残ります。セッションには届きません）"),
+      screen.getByPlaceholderText("コメントを入力（記録用。セッションには届きません）"),
     ).not.toBeNull();
   });
 
@@ -703,7 +703,7 @@ describe("CommentThread ローカルセッションが担当しているとき",
     renderLocal({ onComment });
     expect(screen.getByRole("button", { name: "コメント" })).toHaveProperty("disabled", true);
     fireEvent.change(
-      screen.getByPlaceholderText("コメントを入力（記録として残ります。セッションには届きません）"),
+      screen.getByPlaceholderText("コメントを入力（記録用。セッションには届きません）"),
       { target: { value: "あとで確認する" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "コメント" }));
@@ -721,7 +721,7 @@ describe("CommentThread ローカルセッションが担当しているとき",
     const onDismissCheckUser = vi.fn();
     renderLocal({ onDismissCheckUser });
     fireEvent.change(
-      screen.getByPlaceholderText("コメントを入力（記録として残ります。セッションには届きません）"),
+      screen.getByPlaceholderText("コメントを入力（記録用。セッションには届きません）"),
       { target: { value: "端末で回答済み" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "確認待ちを外す" }));

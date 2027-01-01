@@ -178,7 +178,7 @@ describe("buildCheckUserPushPayload", () => {
   it("PC・スマホの両方の現在地を載せたURLを開く", () => {
     const payload = buildCheckUserPushPayload({ ...issue, labels: [CHECK_USER] });
     expect(payload.url).toBe(
-      "/dashboard?issue=987654321&mscreen=issue-detail&missue=987654321&checkflow=issue%3A987654321",
+      "/dashboard?issue=987654321&mscreen=issue-detail&missue=987654321",
     );
   });
 

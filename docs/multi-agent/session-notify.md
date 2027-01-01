@@ -906,6 +906,32 @@ guchi-apps/aide#253で実際に起きた。`gh pr create`が拒否され（11:55
 起動したセッションは起動時の版のままで、developへ入ったあとに起動したセッションから効く。
 issue-deck以外のリポジトリのセッションも同じスクリプトを使うため、共有ワークフローの配布は要らない。
 
+### 人に頼むまま返事が終わったセッション（#6809）
+
+文章で依頼・報告して返事を終えると`Stop`しか飛ばず、`00.check-user`も通知も付かない。質問も作業の
+依頼・確認も同じ質問コマンドで出す（`AskUserQuestion`／`submit-question.sh`／`ids ask`。依頼の
+選択肢は「対応した／対応しない」）。それでも書いて終えた分は次の2段で拾う。
+
+1. **差し戻し**: `Stop`のたびに`session-notify.sh`が`POST /api/dispatch/sessions/turn-end`へ
+   問い合わせ、頼める先が無ければ`{"decision":"block"}`で1回だけ同じターンを続けさせる（`send-keys`は
+   使わない）。「頼める先」はIssueがclose済み・`00.check-user`済み・マージ済みか下書きでないopenなPR・
+   質問／計画／依存先／秘密値／コマンド承認の待ち・届ける途中のジョブ（`lib/dispatch/turn-end.ts`。
+   PRはGitHubへ直接問い合わせる）
+   - 繰り返さないための条件は、`stop_hook_active`と`<セッション名>.turn-end-block`の印。印は頼める先が
+     確認できた`Stop`で消える
+   - 裏の処理（`background_tasks`・`session_crons`）が残っている間は差し戻さない
+   - issue-deckへ届かない・GitHubを確かめられないときは差し戻さない
+   - Codexの`Stop`も同じ形で差し戻せる（0.180.0で確認）。Geminiは差し戻せないので2だけ
+2. **引き上げ**: 返事の終了から10分動きが無ければ、`claim`に相乗りする巡回が
+   `turn_end_unattended`で引き上げる（`00.check-user`＋停滞パネル。コメントに最後の返事の末尾を載せる）。
+   末尾は秘密値・ホームのパスなどを伏せ、公開情報の登録語に当たれば載せない。人が終了させたセッションは
+   扱わず、起こし直すこともしない。GitHubへの書き込みに失敗した回や処理が中断した回は、10分後に
+   やり直す（投稿済みのコメントは重ねない）
+
+手作業セッションは対象外。マージ済みPRがあるセッションの後の依頼は拾わない（文章の問いかけは
+`question_asked`が拾う）。Codexの非同期質問ツール`request_user_input_async`は回答を待たずに進むうえ
+issue-deckへ届かないため、起動引数（`tools.experimental_request_user_input.enabled=false`）で無効にする。
+
 ### 計画・デザインを出さずに実装へ進ませない（#4944）
 
 **`21.plan-required`・`25.artifact-required`を守らせていたのは起動プロンプトの文面だけだった。**

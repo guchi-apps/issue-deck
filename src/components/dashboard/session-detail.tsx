@@ -460,6 +460,11 @@ export function SessionDetail({
                   align="start"
                 />
               )}
+              {session.codexThreadKnown !== null && alive && (
+                <p className="text-xs text-muted-foreground">
+                  このセッションは実行中はChatGPTアプリから開けません。状況の確認や追加指示はIssueDeckかターミナルから行えます。
+                </p>
+              )}
               {(openTarget || summary.previewUrl || extraActions) && (
                 <div className="flex flex-wrap gap-2">
                   {openTarget && (

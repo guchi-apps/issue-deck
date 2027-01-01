@@ -14,7 +14,6 @@ import {
   TriangleAlert,
 } from "lucide-react";
 
-import { FlowActions } from "@/components/dashboard/check-flow/flow-actions";
 import { MarkdownBody } from "@/components/dashboard/markdown-body";
 import { MentionTextarea } from "@/components/dashboard/mention-textarea";
 import { PlanOutline } from "@/components/dashboard/plan-outline";
@@ -440,16 +439,14 @@ export function PlanApprovalPanel({
               </p>
             )}
             {hasNotes && !cardHandlesRevision && (
-              <FlowActions>
-                <Button
-                  size="sm"
-                  disabled={!canSend || dispatch.isSubmitting || instructions.length > SESSION_PLAN_REVISION_MAX_LENGTH}
-                  onClick={() => void send("revise", instructions)}
-                >
-                  <Pencil />
-                  指示{noteCount}件を送って修正を依頼
-                </Button>
-              </FlowActions>
+              <Button
+                size="sm"
+                disabled={!canSend || dispatch.isSubmitting || instructions.length > SESSION_PLAN_REVISION_MAX_LENGTH}
+                onClick={() => void send("revise", instructions)}
+              >
+                <Pencil />
+                指示{noteCount}件を送って修正を依頼
+              </Button>
             )}
             {hasNotes && (
               <p role="status" className="w-full text-xs text-amber-700 dark:text-amber-400">
@@ -457,7 +454,6 @@ export function PlanApprovalPanel({
                 （{instructions.length} / {SESSION_PLAN_REVISION_MAX_LENGTH}文字）。
               </p>
             )}
-            <FlowActions>
             <Button
               size="sm"
               /* 反映させる指摘が残っているときは、出し直しを主ボタンにする。ただし推奨が
@@ -470,7 +466,6 @@ export function PlanApprovalPanel({
               {dispatch.isSubmitting ? <Loader2 className="animate-spin" /> : <Check />}
               {noteOnly ? "計画を承認する" : "承認して実装へ進む"}
             </Button>
-            </FlowActions>
             {hasUnsentAdditional && (
               <p role="status" className="w-full text-xs text-amber-700 dark:text-amber-400">
                 「追加で修正したいこと」が未送信です。承認では送られないため、「選んだ内容で計画を出し直す」で送るか、欄を空にしてから承認してください。

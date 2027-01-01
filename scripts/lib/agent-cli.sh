@@ -99,7 +99,7 @@ agent_cli_command_name() {
 agent_cli_display_name() {
   case "${1:-claude}" in
     claude) printf 'Claude Code' ;;
-    gemini) printf 'Gemini（Antigravity CLI）' ;;
+    gemini) printf 'Gemini' ;;
     codex) printf 'Codex CLI' ;;
     *) agent_cli_unknown_kind "$1" ;;
   esac
@@ -121,6 +121,8 @@ agent_cli_agy_command() {
 #   - `--settings`: このセッションだけの規則で、利用者の設定ファイルは書き換えない
 #   - `--add-dir`: そこの`.agents/hooks.json`が読まれる
 #   - `--mode auto`とサンドボックスは使わない（非特権user namespaceを制限したホストでは使えない）
+#   - `--model`: `ISSUE_DECK_GEMINI_MODEL`があるときだけ付ける（無ければCLIの既定。#6826）。
+#     エフォートはモデルIDの末尾に含まれ、issue-deckは常に`-medium`を渡す
 #   - `--prompt-interactive`は最後に置く（呼び出し元が続けて渡すプロンプトが値になる）
 agent_cli_build_gemini_args() {
   local settings
@@ -144,6 +146,7 @@ PY
 )" || return 1
   AGENT_CLI_ARGS=(--no-server --mode accept-edits --settings "$settings")
   [[ -z "${2:-}" ]] || AGENT_CLI_ARGS+=(--add-dir "$2")
+  [[ -z "${ISSUE_DECK_GEMINI_MODEL:-}" ]] || AGENT_CLI_ARGS+=(--model "$ISSUE_DECK_GEMINI_MODEL")
   AGENT_CLI_ARGS+=(--prompt-interactive)
 }
 
@@ -154,8 +157,9 @@ PY
 agent_cli_gemini_supplement() {
   cat <<EOF
 あなたはAntigravity CLIです。着手の前にCLAUDE.mdを読んでください。次の点は指示ファイルより優先します。
-- Claude Code固有の道具（AskUserQuestion・Plan mode・Agent）はありません。計画は $1/submit-plan.sh <計画ファイル>、質問は $1/submit-question.sh <質問JSON> で出し、回答を待ってください。
+- Claude Code固有の道具（AskUserQuestion・Plan mode・Agent）はありません。計画は $1/submit-plan.sh <計画ファイル>、質問と作業の依頼・確認は $1/submit-question.sh <質問JSON> で出し（依頼の選択肢は「対応した／対応しない」）、回答を待ってください。文章で依頼して返事を終えず、PRは下書きにしないでください。
 - コマンドは作業ディレクトリのまま1つずつ実行してください。cd・&&・;・リダイレクトを付けると端末の確認待ちで止まります。
+- Gitの調査は $1/agent-git-read.py grep -n <検索語>、$1/agent-git-read.py blame <ファイル>、$1/agent-git-read.py ls-tree -r --name-only HEAD を使ってください。引数は限定されています。
 - ステージは git add -- <パス>、pushは $1/agent-own-branch.sh push、11.localを外すのは $1/agent-own-branch.sh unlabel を使ってください。
 EOF
 }
@@ -333,7 +337,10 @@ agent_cli_build_codex_args() {
   fi
   AGENT_CLI_ARGS+=(--sandbox "$sandbox" --ask-for-approval never
     -c 'project_doc_fallback_filenames=["CLAUDE.md"]'
-    -c project_doc_max_bytes=262144)
+    -c project_doc_max_bytes=262144
+    # 非同期の質問ツール（`request_user_input_async`）はissue-deckに届かず、回答を待ったまま
+    # 終わるので使わせない（#6809。0.180.0で、この指定でツール一覧から消えることを確認）
+    -c tools.experimental_request_user_input.enabled=false)
 
   if [[ "$sandbox" == "workspace-write" ]]; then
     AGENT_CLI_ARGS+=(-c sandbox_workspace_write.network_access=true)

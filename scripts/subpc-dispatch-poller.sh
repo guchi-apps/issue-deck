@@ -4621,11 +4621,11 @@ deepseek_review_model_of() {
 # ジョブのモデル指定を、ランチャーへ渡す環境変数1つ（`名前=値`）にする。`auto`はCLIの既定に
 # 委ねるので何も出さない。**知らないエージェントは非0**（#5728。モデル指定の渡し方が分からないまま
 # 起動しない）。
-#   $1 エージェント / $2 Claudeのモデル / $3 Codexのモデル
+#   $1 エージェント / $2 Claudeのモデル / $3 Codexのモデル / $4 Geminiのモデル
 agent_model_env_assignment() {
   case "$1" in
     claude) [[ "$2" == "auto" ]] || printf 'ISSUE_DECK_CLAUDE_MODEL=%s' "$2" ;;
-    gemini) return 0 ;;
+    gemini) [[ "${4:-auto}" == "auto" ]] || printf 'ISSUE_DECK_GEMINI_MODEL=%s' "$4" ;;
     codex) [[ "$3" == "auto" ]] || printf 'ISSUE_DECK_CODEX_MODEL=%s' "$3" ;;
     *) return 1 ;;
   esac
@@ -4667,7 +4667,7 @@ run_job() {
   local job_json="$1"
   local job_id owner repo full_name issue_number kind requested_session instruction command recovery stash_input
   local placeholder_values resolved_command manual_step_run_target agent claude_local_model
-  local codex_model handoff_from handoff_transcript
+  local codex_model gemini_model handoff_from handoff_transcript
   job_id="$(printf '%s' "$job_json" | jq -r '.id')"
   full_name="$(printf '%s' "$job_json" | jq -r '.repositoryFullName')"
   issue_number="$(printf '%s' "$job_json" | jq -r '.issueNumber')"
@@ -4699,6 +4699,8 @@ run_job() {
   # 設定画面で選んだCodexモデル（#2550）。古いissue-deckは返さないため、その場合はauto。
   # `auto`はランチャーへ環境変数を渡さず、Codex CLI側の既定モデルに委ねる。
   codex_model="$(printf '%s' "$job_json" | jq -r '.codexModel // "auto"')"
+  # 「実装を開始」で選んだGeminiのモデル（#6826）。指定なし・古いissue-deckはauto（CLIの既定）。
+  gemini_model="$(printf '%s' "$job_json" | jq -r '.geminiModel // "auto"')"
   # 別のAIへ引き継いで起動するときの、引き継ぎ元のエージェント（#3496。`LAUNCH`だけで使う）。
   # **古いissue-deckは返さない**ので、その場合は空（＝通常の起動）。
   handoff_from="$(printf '%s' "$job_json" | jq -r '.handoffFrom // ""')"
@@ -4838,7 +4840,7 @@ run_job() {
     # Claude Codeへ`--model auto`を渡すとCLIの既定に委ねるのではなく不正なモデル指定になる。
     local -a manual_session_env=(env "ISSUE_DECK_AGENT=$agent")
     local model_env
-    model_env="$(agent_model_env_assignment "$agent" "$claude_local_model" "$codex_model")" || {
+    model_env="$(agent_model_env_assignment "$agent" "$claude_local_model" "$codex_model" "$gemini_model")" || {
       report_job "$job_id" failed "受け取ったエージェントが不正です: $agent"
       return 0
     }
@@ -4886,7 +4888,7 @@ run_job() {
     # ジョブIDは、起動後にレビューが異常終了したことをセッション自身が報告する宛先（#6293）
     local -a plan_review_env=(env "ISSUE_DECK_PLAN_REVIEW_JOB_ID=$job_id")
     local model_env
-    model_env="$(agent_model_env_assignment "$agent" "$claude_local_model" "$codex_model")" || {
+    model_env="$(agent_model_env_assignment "$agent" "$claude_local_model" "$codex_model" "$gemini_model")" || {
       report_job "$job_id" failed "受け取ったエージェントが不正です: $agent"
       return 0
     }
@@ -4976,6 +4978,15 @@ run_job() {
       ;;
   esac
 
+  # エフォートは選ばせないので、IDは標準（-medium）だけを通す
+  case "$gemini_model" in
+    auto | gemini-helium-medium | gemini-4-hydrogen-medium) ;;
+    *)
+      report_job "$job_id" failed "受け取ったGeminiモデルが不正です: $gemini_model"
+      return 0
+      ;;
+  esac
+
   # `set -e`下では`[[ … ]] && …`が偽のときにそこで止まるので、ifで書く
   local agent_label=""
   if [[ "$agent" != "claude" ]]; then
@@ -4987,7 +4998,7 @@ run_job() {
   # 届いても無害にするため（未知のフラグはissue番号として扱われて失敗する。#1076と同じ理由）。
   local -a launch_env=(env "ISSUE_DECK_AGENT=$agent")
   local model_env
-  model_env="$(agent_model_env_assignment "$agent" "$claude_local_model" "$codex_model")" || {
+  model_env="$(agent_model_env_assignment "$agent" "$claude_local_model" "$codex_model" "$gemini_model")" || {
     report_job "$job_id" failed "受け取ったエージェントが不正です: $agent"
     return 0
   }

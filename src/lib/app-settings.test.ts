@@ -227,6 +227,7 @@ describe("DeepSeekのローカルモデル", () => {
     expect(launchModelColumns("claude", "deepseek-flash")).toEqual({
       claudeModel: "deepseek-flash",
       codexModel: null,
+      geminiModel: null,
     });
   });
 
@@ -321,5 +322,24 @@ describe("一括予約のモデル選択（#3438）", () => {
   it("表示名にエージェントを添える", () => {
     expect(describeBulkReserveModel("")).toBe("設定に従う");
     expect(describeBulkReserveModel("codex:gpt-6-luna")).toBe("Codex ・ GPT-6 Luna");
+  });
+});
+
+describe("Geminiのモデル（#6826）", () => {
+  it("指定なし・autoはどの列も埋めず、CLIの既定で起動する", () => {
+    const none = { claudeModel: null, codexModel: null, geminiModel: null };
+    expect(agentModelColumns("gemini", null)).toEqual(none);
+    expect(agentModelColumns("gemini", "auto")).toEqual(none);
+  });
+
+  it("標準エフォートのモデルだけを受け付ける", () => {
+    expect(agentModelColumns("gemini", "gemini-helium-medium")).toEqual({
+      claudeModel: null,
+      codexModel: null,
+      geminiModel: "gemini-helium-medium",
+    });
+    expect(agentModelColumns("gemini", "gemini-helium-high")).toBeNull();
+    expect(agentModelColumns("gemini", "opus")).toBeNull();
+    expect(agentModelColumns("codex", "gemini-helium-medium")).toBeNull();
   });
 });

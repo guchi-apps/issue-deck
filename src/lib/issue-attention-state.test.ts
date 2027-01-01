@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   isAttentionCoveredByCheckUserBadge,
+  isAttentionMutedByCheckUser,
   resolveIssueAttention,
   resolveIssueDetailAttention,
   resolveIssueDetailAttentionFromState,
@@ -233,5 +234,19 @@ describe("起動中・実行中を「未着手」と言わない（#6659）", ()
     const session = (state: string) => ({ state }) as unknown as DispatchSessionView;
     expect(resolveSessionAttentionFlags(session("FAILED"))).toMatchObject({ running: false, failed: true });
     expect(resolveSessionAttentionFlags(null)).toMatchObject({ running: false, failed: false });
+  });
+});
+
+describe("isAttentionMutedByCheckUser", () => {
+  const running = { kind: "running", needsUser: false } as never;
+
+  it("確認待ちの間は、操作が要らない帯を出さない（#6829）", () => {
+    expect(isAttentionMutedByCheckUser(running, true)).toBe(true);
+    expect(isAttentionMutedByCheckUser(running, false)).toBe(false);
+  });
+
+  it("操作が要る帯と、計画レビュー作成中は残す", () => {
+    expect(isAttentionMutedByCheckUser({ kind: "question", needsUser: true } as never, true)).toBe(false);
+    expect(isAttentionMutedByCheckUser({ kind: "plan-review-creating", needsUser: false } as never, true)).toBe(false);
   });
 });

@@ -1,4 +1,3 @@
-import { checkFlowKey, withCheckFlow } from "@/lib/check-flow/queue";
 import { db } from "@/lib/db";
 import { isPlanReviewJobCreating } from "@/lib/dispatch/dispatch-job";
 import type { DispatchJobStatus } from "@/lib/dispatch/dispatch-job";
@@ -143,11 +142,7 @@ export function buildCheckUserPushPayload(issue: {
     body: `${repositoryName} ・ ${reasonText ?? "確認待ち"}`,
     // PC（`issue`）とスマホ（`mscreen`・`missue`）で現在地の持ち方が違うので両方載せる。
     // `useReferenceNavigation.openIssue`が画面内のリンクで組み立てるURLと同じ形
-    // スマホはIssue詳細の上に全画面の確認待ちで開く（`checkflow`。#6677）。PCは無視する
-    url: withCheckFlow(
-      `/dashboard?issue=${issueId}&mscreen=issue-detail&missue=${issueId}`,
-      checkFlowKey("issue", issueId),
-    ),
+    url: `/dashboard?issue=${issueId}&mscreen=issue-detail&missue=${issueId}`,
     tag: `check-user:${issueId}`,
   };
 }

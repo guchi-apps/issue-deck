@@ -132,7 +132,6 @@ describe("アーティファクトの表示位置（#2860・#2926）", () => {
     "%s で計画なしの質問待ちのアーティファクトが質問パネルより前に出る（#3686）",
     (path) => {
       const file = readFileSync(path, "utf8");
-      // 通常の詳細の並びを見る。全画面の確認待ちの分岐はこの手前にある
       const source = file.slice(file.lastIndexOf("<ArtifactPreviewProvider"));
       const questionArtifact = "{questionAnswerPending && !planDecisionPending && (";
       const artifactIndex = source.indexOf(questionArtifact);
