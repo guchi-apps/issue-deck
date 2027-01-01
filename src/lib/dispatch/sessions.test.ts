@@ -801,6 +801,21 @@ describe("listDispatchSessions のモデル引き当て", () => {
     expect(session.models).toEqual([]);
   });
 
+  it("同名の別ownerのセッションへ、それぞれのモデルを載せる", async () => {
+    const firstSeenAt = new Date("2026-08-14T10:00:00.000Z");
+    findMany.mockResolvedValue([
+      existingRow({ firstSeenAt }),
+      existingRow({ firstSeenAt, tmuxSessionName: "other", repositoryFullName: "other-org/issue-deck" }),
+    ]);
+    sessionUsageFindMany.mockResolvedValue([
+      usageRow(),
+      usageRow({ repositoryFullName: "other-org/issue-deck", models: '["claude-sonnet-5"]' }),
+    ]);
+
+    const sessions = await listDispatchSessions(NOW);
+    expect(sessions.map((session) => session.models)).toEqual([["claude-opus-5"], ["claude-sonnet-5"]]);
+  });
+
   // 列はTextなので、壊れた値・古い形が入っていることがある
   it("JSONとして読めない値は無かったことにする", async () => {
     findMany.mockResolvedValue([existingRow({ firstSeenAt: new Date("2026-08-14T10:00:00.000Z") })]);

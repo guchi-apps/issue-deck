@@ -102,11 +102,31 @@ describe("resolveAuthorTrust", () => {
     expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");
   });
 
-  it("使用量の記録はownerまで一致するものだけを引く", async () => {
+  it("使用量の記録は、ownerが一致する行とownerの分からない同名の行を引く", async () => {
     await resolveAuthorTrust("o/r", 1);
     expect(db.sessionUsage.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { repositoryFullName: "o/r", issueNumber: 1, kind: "implementation" } }),
+      expect.objectContaining({
+        where: {
+          issueNumber: 1,
+          kind: "implementation",
+          OR: [{ repositoryFullName: "o/r" }, { repositoryFullName: null, repository: "r" }],
+        },
+      }),
     );
+  });
+
+  it("ownerの分からない記録にDeepSeekがあれば、起動がClaudeでも信頼しない", async () => {
+    db.dispatchJob.findMany.mockResolvedValue([job("claude", "sonnet")]);
+    db.sessionUsage.findMany.mockResolvedValue([{ models: '["deepseek-flash"]', repositoryFullName: null }]);
+    expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");
+  });
+
+  it("ownerの分からない記録は、信頼する根拠にしない", async () => {
+    db.sessionUsage.findMany.mockResolvedValue([{ models: '["claude-opus-5"]', repositoryFullName: null }]);
+    db.dispatchJob.findMany.mockImplementation(async ({ where }) =>
+      where.issueNumber ? [] : [job("claude", "deepseek-v4-pro")],
+    );
+    expect((await resolveAuthorTrust("o/r", 1)).trust).toBe("untrusted");
   });
 
   it("実装の判定には実装の起動ジョブだけを使う", async () => {

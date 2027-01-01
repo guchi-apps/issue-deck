@@ -777,9 +777,9 @@ export async function reportDispatchSessions(params: {
   return { sessions: saved.map(toSessionView), escalated };
 }
 
-/** `SessionUsage`の行とセッションを突き合わせるキー。ホスト・リポジトリ名・Issue番号で決まる */
-function sessionUsageKey(host: string, repositoryName: string, issueNumber: number): string {
-  return `${host}\n${repositoryName}\n${issueNumber}`;
+/** `SessionUsage`の行とセッションを突き合わせるキー。ホスト・`owner/repo`・Issue番号で決まる */
+function sessionUsageKey(host: string, repositoryFullName: string, issueNumber: number): string {
+  return `${host}\n${repositoryFullName}\n${issueNumber}`;
 }
 
 /** `SessionUsage.models`はモデルIDのJSON配列。壊れていれば無かったことにする */
@@ -803,7 +803,7 @@ function parseUsageModels(models: string): string[] {
  * **出どころは転記の集計（`SessionUsage.models`）しか無い。** サブPCのpollerが5分ごとに
  * 報告しているもので、**最初の応答が集計されるまでは空**になる（起動直後は出ない）。
  *
- * 突き合わせはホスト・リポジトリ名・Issue番号で行う（`SessionUsage`は転記のファイル名と
+ * 突き合わせはホスト・`owner/repo`・Issue番号で行う（`SessionUsage`は転記のファイル名と
  * 作業ディレクトリから作られるので、tmuxのセッション名を持っていない）。**同じIssueの前回の
  * セッションを拾わないよう、`endedAt`がそのセッションの`firstSeenAt`以降の行だけを見る。**
  */
@@ -836,7 +836,6 @@ async function resolveSessionModels(
   });
 
   for (const session of sessions) {
-    const repositoryName = session.repositoryFullName.split("/")[1] ?? session.repositoryFullName;
     const latest = rows.find(
       (row) =>
         row.host === session.host &&
@@ -847,10 +846,7 @@ async function resolveSessionModels(
     if (!latest) continue;
     const models = parseUsageModels(latest.models);
     if (models.length > 0) {
-      resolved.set(
-        sessionUsageKey(session.host, repositoryName, session.issueNumber),
-        models,
-      );
+      resolved.set(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber), models);
     }
   }
   return resolved;
@@ -873,13 +869,6 @@ export async function listDispatchSessions(now: Date = new Date()): Promise<Disp
   const models = await resolveSessionModels(sessions);
   return sessions.map((session) => ({
     ...toSessionView(session),
-    models:
-      models.get(
-        sessionUsageKey(
-          session.host,
-          session.repositoryFullName.split("/")[1] ?? session.repositoryFullName,
-          session.issueNumber,
-        ),
-      ) ?? [],
+    models: models.get(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber)) ?? [],
   }));
 }
