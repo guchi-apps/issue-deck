@@ -12,7 +12,7 @@
 import { db } from "@/lib/db";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
 import { buildRepairOutputExcerpt } from "@/lib/dispatch/repair-handoff";
-import { escalateInterruptedSession } from "@/lib/dispatch/session-escalation";
+import { escalateInterruptedSession, hasStallEscalationComment } from "@/lib/dispatch/session-escalation";
 import { recordDispatchSessionInterruption } from "@/lib/dispatch/sessions";
 import { CHECK_USER_LABEL } from "@/lib/github/approval-labels";
 import { fetchIssue } from "@/lib/github/issues-api";
@@ -23,6 +23,9 @@ import { findPrivacyTermMatches } from "@/lib/privacy/match";
 
 /** 返事が終わってから引き上げるまでの猶予 */
 export const TURN_END_GRACE_MS = 10 * 60 * 1000;
+
+/** 判定を終えられなかった（失敗・処理の中断）行を、やり直すまでの間隔 */
+export const TURN_END_RETRY_MS = 10 * 60 * 1000;
 
 /** 終了の前後で時計がずれても「動いた」と読まないための余裕 */
 const CLOCK_SKEW_MS = 60 * 1000;
@@ -150,11 +153,19 @@ export async function recordTurnEnd(params: {
   return { needsAsk: asked === false };
 }
 
-/** 猶予を過ぎても動きの無いセッションを引き上げる。pollerの`claim`に相乗りする */
+/**
+ * 猶予を過ぎても動きの無いセッションを引き上げる。pollerの`claim`に相乗りする。
+ *
+ * `turnEndCheckedAt`は判定を始めた印で、判定し終えたら`turnEndedAt`を消す。失敗や処理の中断で
+ * 消せなかった行は、`TURN_END_RETRY_MS`の後にやり直す。
+ */
 export async function sweepUnattendedTurnEnds(now = new Date()): Promise<number> {
   const due = await db.dispatchSession.findMany({
     where: {
-      turnEndCheckedAt: null,
+      OR: [
+        { turnEndCheckedAt: null },
+        { turnEndCheckedAt: { lte: new Date(now.getTime() - TURN_END_RETRY_MS) } },
+      ],
       turnEndedAt: { not: null, lte: new Date(now.getTime() - TURN_END_GRACE_MS) },
     },
     orderBy: { turnEndedAt: "asc" },
@@ -165,19 +176,34 @@ export async function sweepUnattendedTurnEnds(now = new Date()): Promise<number>
   for (const session of due) {
     // 取り合い（同時に届いた`claim`）を避けるため、先に印を立てる
     const claimed = await db.dispatchSession.updateMany({
-      where: { id: session.id, turnEndCheckedAt: null },
+      // `turnEndedAt`も照合する。取得後に次の返事の終了が記録されても印はnullのままのことがある
+      where: {
+        id: session.id,
+        turnEndCheckedAt: session.turnEndCheckedAt,
+        turnEndedAt: session.turnEndedAt,
+      },
       data: { turnEndCheckedAt: now },
     });
     if (claimed.count === 0 || !session.turnEndedAt) continue;
+
+    // その間に次の返事の終了が記録されていたら触らない
+    const current = { id: session.id, turnEndCheckedAt: now, turnEndedAt: session.turnEndedAt };
+    const finish = () =>
+      db.dispatchSession.updateMany({
+        where: current,
+        data: { turnEndedAt: null, turnEndExcerpt: null },
+      });
 
     const endedAt = session.turnEndedAt.getTime() + CLOCK_SKEW_MS;
     const moved =
       (session.stepSeenAt?.getTime() ?? 0) > endedAt ||
       (session.activity === "WORKING" && (session.activityAt?.getTime() ?? 0) > endedAt) ||
       (session.interruptedAt !== null && session.interruptedAt >= session.turnEndedAt);
-    if (moved) continue;
     // 人が終了させたセッションは扱わない。仕組みが畳んだもの（`reapReason`あり）は扱う
-    if (session.state !== "ALIVE" && session.reapReason === null) continue;
+    if (moved || (session.state !== "ALIVE" && session.reapReason === null)) {
+      await finish();
+      continue;
+    }
     const killed = await db.dispatchJob.findFirst({
       where: {
         repositoryFullName: session.repositoryFullName,
@@ -187,29 +213,39 @@ export async function sweepUnattendedTurnEnds(now = new Date()): Promise<number>
       },
       select: { id: true },
     });
-    if (killed) continue;
+    if (killed) {
+      await finish();
+      continue;
+    }
+
+    // 前回の引き上げがコメントまで進んでいたら、自分が付けた`00.check-user`を理由にしない
+    let partlyEscalated: boolean | null = false;
+    if (session.turnEndCheckedAt) {
+      partlyEscalated = await hasStallEscalationComment({
+        repositoryFullName: session.repositoryFullName,
+        issueNumber: session.issueNumber,
+        reason: "turn_end_unattended",
+        since: session.turnEndedAt,
+      });
+      if (partlyEscalated === null) continue;
+    }
 
     const asked = await hasSomewhereToAsk({
       repositoryFullName: session.repositoryFullName,
       issueNumber: session.issueNumber,
+      ignoreCheckUserLabel: partlyEscalated,
       now,
     });
-    if (asked === null) {
-      // 確かめられない。猶予をもう一度置いて判定し直す
-      await db.dispatchSession.updateMany({
-        where: { id: session.id },
-        data: { turnEndedAt: now, turnEndCheckedAt: null },
-      });
+    // 確かめられない。印を残し、間隔を置いてやり直す
+    if (asked === null) continue;
+    if (asked) {
+      await finish();
       continue;
     }
-    if (asked) continue;
 
-    await recordDispatchSessionInterruption({
-      hostName: session.host,
-      tmuxSessionName: session.tmuxSessionName,
-      reason: "turn_end_unattended",
-      now,
-    });
+    // 確認している間に次の返事が終わっていたら、古い返事では引き上げない
+    if (!(await db.dispatchSession.findFirst({ where: current, select: { id: true } }))) continue;
+
     const ok = await escalateInterruptedSession({
       repositoryFullName: session.repositoryFullName,
       issueNumber: session.issueNumber,
@@ -220,7 +256,16 @@ export async function sweepUnattendedTurnEnds(now = new Date()): Promise<number>
       remoteControlUrl: session.remoteControlUrl,
       reason: "turn_end_unattended",
     });
-    if (ok) escalated += 1;
+    if (!ok) continue;
+    // 中断の記録は成功した後に残す（先に残すと、やり直しで「動いた」と読まれる）
+    await recordDispatchSessionInterruption({
+      hostName: session.host,
+      tmuxSessionName: session.tmuxSessionName,
+      reason: "turn_end_unattended",
+      now,
+    });
+    await finish();
+    escalated += 1;
   }
   return escalated;
 }
