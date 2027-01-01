@@ -165,6 +165,7 @@
 色を捨てて読むと打ちかけと見分けが付かず、再開の指示が自動の再試行を使い切るまで見送られた。pollerは
 `capture-pane -e`で読み、薄字（と先頭のカーソル位置の反転1文字）を落としてから空かどうかを判定する
 （`instruction_strip_ghost_text`）。
+画面を読まずClaude Codeのmodで確かめる方式は検証済みで、置き換えの方針は[claude-mod-input.md](claude-mod-input.md)にある（#6746）。
 
 入力欄に未送信の文字が残っていると、再開の指示（と通常の追加指示）はpollerの`instruction_ready`が見送る。
 見送り理由は`DispatchJob.message`をそのまま失敗理由（`failureReason`）へ載せ、`SKIPPED`だけで終えない
