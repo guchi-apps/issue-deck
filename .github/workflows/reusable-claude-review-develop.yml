@@ -475,7 +475,14 @@ jobs:
           # 確認の待ち(最大3回の再試行)のあいだに、以前のHEADの予約で追いpush後のHEADが
           # マージされないよう、確認より先に予約を解除する。trustedなら後段のauto-mergeジョブが
           # 予約し直す(#6782)
-          gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || echo "予約の解除は不要、または解除できませんでした"
+          if ! gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1; then
+            # 予約が無くて失敗しただけなら続行し、予約が残っている(または確認できない)ときは止める
+            REMAINING="$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null' 2>/dev/null || echo unknown)"
+            if [ "$REMAINING" != "false" ]; then
+              echo "::error::自動マージの予約を解除できず、残存を否定できないため処理を止めます"
+              exit 1
+            fi
+          fi
           emit() {
             echo "trust=$1" >> "$GITHUB_OUTPUT"
             echo "実装モデルの確認: $1（${2}）"
@@ -518,7 +525,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || echo "予約の解除は不要、または解除できませんでした"
+          if ! gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1; then
+            # 予約が無くて失敗しただけなら続行し、予約が残っている(または確認できない)ときは止める
+            REMAINING="$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null' 2>/dev/null || echo unknown)"
+            if [ "$REMAINING" != "false" ]; then
+              echo "::error::自動マージの予約を解除できず、残存を否定できないため処理を止めます"
+              exit 1
+            fi
+          fi
 
       - name: パスパターンによる機械的リスク判定とレビュー実行ゲート判定
         id: risk
