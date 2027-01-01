@@ -823,6 +823,7 @@ describe("IssueSessionStatus のCodex接続（#2537）", () => {
     expect(button.hasAttribute("disabled")).toBe(false);
     // **繋がる先はホスト単位。** 押したIssueだけに繋がると誤解させない
     expect(screen.getByText(/このIssueだけでなく/)).not.toBeNull();
+    expect(screen.getByText(/実行中はChatGPTアプリから開けません/)).not.toBeNull();
 
     fireEvent.click(button);
     await waitFor(() => expect(requestCodexPairing).toHaveBeenCalledWith("subpc"));

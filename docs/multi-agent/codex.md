@@ -483,13 +483,23 @@ Issueのセッション表示**（#2537。スマホのIssue詳細にも同じも
 `codex remote-control start`（デーモンの起動）と`pair --json`（コードの発行）を打ち、
 返ってきた`XXXX-XXXX`が画面へ出る。ChatGPTアプリの「Connect to Codex」へ打ち込むと繋がる。
 
-**スマホから繋ぐ手順**（#3220の答え。繋いだ後はそのホストのCodexセッションの様子を逐一見られる）。
+**スマホから繋ぐ手順**（#3220）。
 
 1. issue-deckを開き、実行キューのサブPCのカード（またはCodexで動いているIssueのセッション表示）の
    「Codexに繋ぐ」を押す。**10分で切れる**ので、繋ぐ直前に押す
 2. ChatGPTアプリの設定＞リモート制御＞「接続を追加」へ、出てきた`XXXX-XXXX`を入れる
 3. 一覧に`<リポジトリ名> #<Issue番号>`の名前で並ぶ（#2540・#3220）。繋がる単位はホストなので、
-   **そのホストで動いているCodexセッションが全部見える**
+   そのホストのCodexセッションを一覧から探せる
+
+**IssueDeckで起動したCodexセッションは、実行中はChatGPTアプリから開けない**（#6823）。
+Codex CLI 0.180.0では一覧に出るが、開くと「このタスクは別の Codex セッションで使用されています」と
+表示される。tmux内のCLIがスレッドの書き込みロックを持ち、ChatGPTアプリが接続する常駐app-serverは
+同じスレッドを開けない。状況の確認や追加指示にはIssueDeckのセッション詳細かターミナルを使う。
+
+`codex --remote unix://`ならCLIを常駐app-serverへ接続できる。ただし、Codex CLI 0.180.0の
+[`thread/start`の組み立て](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/app_server_session.rs#L3336-L3417)では
+起動元のプロセス環境を渡せない。IssueDeckはIssue番号などをセッションごとに環境変数で渡しており、
+ホスト共通のデーモンへ切り替えるだけではこの連携を維持できない。このため現在の起動方式を採用している。
 
 **「オフライン」と出るときは、そのホストのデーモンが上がっていないか、別のホストの接続を見ている。**
 `remoteControlEnabled`は`~/.codex/app-server-daemon/settings.json`に残り、Codexのセッションが
@@ -497,12 +507,10 @@ Issueのセッション表示**（#2537。スマホのIssue詳細にも同じも
 サブPCの接続名はホスト名（`subpc`）になる。
 
 - **繋がるのはホスト単位。** `serverName`はホスト名（`subpc`）なので、1枚のコードで
-  そのホストのCodexセッションが**全部**見える（`codex agents`に出るもの。tmuxで起こした
+  そのホストのCodexセッションが一覧に出る（`codex agents`に出るもの。tmuxで起こした
   TUIも載る）。Claude Code側（#1219）のような「そのIssueを開くURL」にはならない
-- **Issueの画面にも置いたのは、そこが答える出口だから**（#2537）。Codexのセッションでは
-  `remoteControlUrl`が空になり、Claude Codeなら出る「Claude Codeアプリで開く」が消える。
-  入力待ちのIssueを開いても画面から答える手段が1つも無いように見えていた。**押したIssueだけに
-  繋がると誤解させない**ため、Issue側の文言は「このIssueだけでなく」から始める
+- **Issueのセッション詳細からもホストにペアリングできる**（#2537）。実行中のCodexセッションには、
+  ChatGPTアプリで開けないことと、IssueDeckかターミナルで操作できることを表示する（#6823）
 - **繋いだ先でどれがどのIssueかは、セッション名で見分ける**（#2540）。名前はモデルの自動命名
   だったため一覧から目的のセッションを選べなかった。`SessionStart`で`thread/name/set`を打ち、
   Claude Codeの`--name`と同じ`<リポジトリ名> #<Issue番号>`に揃えている（前述の
@@ -1112,5 +1120,5 @@ Issueを跨いで同じ調査を繰り返さないための記録で、**実機�
 - **Remote Controlは繋げるようになったが、Issueごとのリンクではない**（#2524）。実行キューの
   ホストのカードに出る「Codexに繋ぐ」を押すと、pollerが`codex remote-control start` / `pair`を
   打ってペアリングコードを発行し、画面に出る（前述の「Remote Controlはペアリングコードで繋ぐ」）。
-  **`serverName`はホスト名なので、1枚のコードで繋がるのはそのホストのCodexセッション全部**で、
-  Claude Codeのような「そのIssueを開くURL」（#1219）にはならない
+  ペアリングするとホストのセッション一覧が表示される。実行中のIssueDeckセッションの操作には
+  IssueDeckかターミナルを使う（#6823）
