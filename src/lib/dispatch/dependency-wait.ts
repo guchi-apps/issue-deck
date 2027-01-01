@@ -733,24 +733,27 @@ function describeDependencyWaitStatus(view: DependencyWaitView): DependencyWaitN
  *
  * **自由文からの推定なので、結果は「要確認の候補」としてしか使わない。** 見つかっても自動では
  * 待機を登録せず、再開もしない。保留を述べる語（保留・待つ・待機）と、`owner/repo#番号`か
- * GitHubのURLが同じコメントにあるものだけを候補にする。
+ * GitHubのURLが**同じ段落**にあるものだけを候補にする。「承認待ち」などは人の操作を待つ話で、
+ * 他のIssueを待つ話ではないので保留の語に数えない（#6851）。
  */
 export function detectLegacyHoldCandidate(
   commentBodies: readonly string[],
 ): { dependency: DependencyRef; excerpt: string } | null {
+  const holds = (text: string) => /保留|待機|待つ|待ち/.test(text.replace(/(承認|確認|回答|入力|許可)待ち/g, ""));
   for (let i = commentBodies.length - 1; i >= 0; i -= 1) {
-    const body = commentBodies[i];
-    if (!/保留|待機|待つ|待ち/.test(body)) continue;
-    const url = /https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/(issues|pull)\/(\d+)/.exec(body);
-    const short = /(?<![A-Za-z0-9_./-])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)/.exec(body);
-    const dependency: DependencyRef | null = url
-      ? { repository: url[1], number: Number(url[3]), kind: url[2] === "pull" ? "pr" : "issue" }
-      : short
-        ? { repository: short[1], number: Number(short[2]), kind: "issue" }
-        : null;
-    if (!dependency) continue;
-    const line = body.split("\n").find((l) => /保留|待機|待つ|待ち/.test(l)) ?? body;
-    return { dependency, excerpt: line.trim().slice(0, 160) };
+    for (const paragraph of commentBodies[i].split(/\r?\n\s*\r?\n/)) {
+      if (!holds(paragraph)) continue;
+      const url = /https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/(issues|pull)\/(\d+)/.exec(paragraph);
+      const short = /(?<![A-Za-z0-9_./-])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)/.exec(paragraph);
+      const dependency: DependencyRef | null = url
+        ? { repository: url[1], number: Number(url[3]), kind: url[2] === "pull" ? "pr" : "issue" }
+        : short
+          ? { repository: short[1], number: Number(short[2]), kind: "issue" }
+          : null;
+      if (!dependency) continue;
+      const line = paragraph.split("\n").find(holds) ?? paragraph;
+      return { dependency, excerpt: line.trim().slice(0, 160) };
+    }
   }
   return null;
 }

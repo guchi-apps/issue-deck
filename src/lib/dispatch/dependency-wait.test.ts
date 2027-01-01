@@ -204,6 +204,12 @@ describe("detectLegacyHoldCandidate", () => {
     const candidate = detectLegacyHoldCandidate(["待機: https://github.com/guchi-apps/aide/pull/615"]);
     expect(candidate?.dependency.kind).toBe("pr");
   });
+  it.each([
+    ["承認待ちの話", "guchi-apps/aide#614の手作業で、読み取りのコマンドが承認待ちになった。"],
+    ["別の段落にある番号", "## 待ちになる例\n\nguchi-apps/aide#614 を参照した"],
+  ])("%sは拾わない（#6851）", (_name, body) => {
+    expect(detectLegacyHoldCandidate([body])).toBeNull();
+  });
   it("保留の語が無ければ拾わない", () => {
     expect(detectLegacyHoldCandidate(["guchi-apps/aide#614 を参照した"])).toBeNull();
   });
