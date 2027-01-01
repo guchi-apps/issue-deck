@@ -832,6 +832,7 @@ describe("listDispatchSessions のモデル引き当て", () => {
   function usageRow(overrides: Record<string, unknown> = {}) {
     return {
       host: "subpc",
+      agent: "claude",
       repositoryFullName: "guchi-apps/issue-deck",
       issueNumber: 1217,
       models: JSON.stringify(["claude-opus-5"]),

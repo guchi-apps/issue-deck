@@ -18,6 +18,15 @@ export function buildCodexResumeCommand(threadId: string): string | null {
 }
 
 /**
+ * Agent Pit（iPhoneアプリ）でそのセッションを開くDeep Link（#6845）。Agent Pit側は
+ * tmuxセッション名で接続先を探し、`host`は同じ名前が複数あるときの手がかりに使う。
+ */
+export function buildAgentPitSessionUrl(session: Pick<DispatchSessionView, "host" | "tmuxSessionName">): string {
+  const query = new URLSearchParams({ name: session.tmuxSessionName, host: session.host });
+  return `agentpit://session?${query.toString()}`;
+}
+
+/**
  * エージェントごとの差異を画面から隠して、開けるセッションを1つの形で返す。
  * Claude CodeのURLは従来どおり生きているセッションにだけ出し、CodexはUUIDがある場合だけ出す。
  */

@@ -515,6 +515,8 @@ export type DispatchSessionView = {
    * Claude Codeが小さな処理で別のモデルを使うと2つ以上並ぶ。
    */
   models: string[];
+  /** 直近の推論の深さ（#6845）。`models`と同じ転記の集計から引く。分からなければ無いかnull */
+  effort?: string | null;
 };
 
 /**

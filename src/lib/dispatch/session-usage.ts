@@ -119,6 +119,8 @@ export type SessionUsageReport = {
   verifyCostUsd: number | null;
   wrapupCostUsd: number | null;
   models: string[];
+  /** 直近の推論の深さ（#6845）。送ってこない報告はnull */
+  effort: string | null;
   startedAt: Date;
   endedAt: Date;
 };
@@ -267,6 +269,9 @@ export function parseSessionUsageReport(value: unknown): SessionUsageReport | nu
   const rawModels = input.models;
   if (!Array.isArray(rawModels) || rawModels.some((model) => typeof model !== "string")) return null;
 
+  // 無くても行は受ける（古いpollerは送らない）
+  const effort = typeof input.effort === "string" && /^[a-z]{1,16}$/.test(input.effort) ? input.effort : null;
+
   const startedAt = parseTimestamp(input.startedAt);
   const endedAt = parseTimestamp(input.endedAt);
   if (!startedAt || !endedAt) return null;
@@ -300,6 +305,7 @@ export function parseSessionUsageReport(value: unknown): SessionUsageReport | nu
     verifyCostUsd,
     wrapupCostUsd,
     models: rawModels as string[],
+    effort,
     startedAt,
     endedAt,
   };
@@ -380,6 +386,7 @@ export async function storeSessionUsage({
       verifyCostUsd: session.verifyCostUsd,
       wrapupCostUsd: session.wrapupCostUsd,
       models: JSON.stringify(session.models),
+      ...(session.effort === null ? {} : { effort: session.effort }),
       startedAt: session.startedAt,
       endedAt: session.endedAt,
       reportedAt,

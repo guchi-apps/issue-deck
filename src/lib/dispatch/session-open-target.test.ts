@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildAgentPitSessionUrl,
   buildCodexResumeCommand,
   buildCodexThreadUrl,
   buildSessionOpenTarget,
@@ -41,5 +42,13 @@ describe("セッションを開く行き先", () => {
   it("UUID未取得または不正ならCodexのリンクを作らない", () => {
     expect(buildSessionOpenTarget(session({ codexThreadKnown: false }))).toBeNull();
     expect(buildCodexThreadUrl("https://example.com")).toBeNull();
+  });
+});
+
+describe("buildAgentPitSessionUrl", () => {
+  it("tmuxセッション名とホスト名を符号化して組み立てる", () => {
+    expect(buildAgentPitSessionUrl({ host: "sample host", tmuxSessionName: "sample-app-issue-1" })).toBe(
+      "agentpit://session?name=sample-app-issue-1&host=sample+host",
+    );
   });
 });
