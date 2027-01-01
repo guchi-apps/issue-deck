@@ -524,7 +524,7 @@ describe("PullRequestDetail", () => {
 
   // #4482: #4459相当（CI成功・競合なし・最新HEADのneeds-check・ユーザーのマージが必要）。
   // 原因と「指摘に対応する」を先に出し、マージだけを強調しない。押すと指摘タブの対応パネルへ進む
-  it("レビュー要確認では「指摘に対応する」を主操作にし、マージ案内は詳細へ畳む", () => {
+  it("レビュー要確認ではマージを勧めて主操作にし、理由は畳まない（#6856）", () => {
     const pullRequest = makePullRequest({
       mergeable: true,
       linkedIssueCheckUser: true,
@@ -556,10 +556,10 @@ describe("PullRequestDetail", () => {
     expect(primary.getByText("レビュー要確認")).toBeTruthy();
     expect(primary.getByText("Issueの要件が未達です")).toBeTruthy();
     const respond = primary.getByRole("button", { name: "指摘に対応する" });
-    expect(respond.getAttribute("data-variant")).toBe("default");
-    expect(primary.getByRole("button", { name: "マージする" }).getAttribute("data-variant")).toBe("outline");
-    // 「ユーザーのマージが必要です」は詳細の中へ畳み、指摘への対応より先に並べない
-    expect(primary.getByText("マージについて（詳細）")).toBeTruthy();
+    expect(respond.getAttribute("data-variant")).toBe("outline");
+    expect(primary.getByRole("button", { name: "マージする" }).getAttribute("data-variant")).toBe("default");
+    expect(primary.getByTestId("pull-request-recommendation").textContent).toContain("マージする");
+    expect(primary.queryByText("マージについて（詳細）")).toBeNull();
 
     fireEvent.click(respond);
     const panel = within(screen.getByTestId("pull-request-review-response"));
