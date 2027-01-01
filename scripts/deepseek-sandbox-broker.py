@@ -169,7 +169,37 @@ def find_pull_request(config):
 # --- 用意 -------------------------------------------------------------------
 
 
+def check_uncommitted(config):
+    """隔離cloneへ渡るのはコミットだけなので、元worktreeに未コミットの作業が残っていれば起動しない"""
+    changes = run(["git", "-C", config.worktree, "status", "--porcelain", "--untracked-files=normal"]).stdout.splitlines()
+    stashes = run(["git", "-C", config.worktree, "stash", "list", "--format=%gs"]).stdout.splitlines()
+    stashed = [s for s in stashes if re.match(rf"(WIP on|On) {re.escape(config.branch)}:", s)]
+    if changes or stashed:
+        raise Refused(
+            f"元の作業ツリー（{config.worktree}）に未コミットの変更が{len(changes)}件、stashが{len(stashed)}件あります。"
+            "DeepSeekの隔離環境からは見えないため、起動しません。コミットするか取り除いてから再開してください。"
+        )
+
+
+def check_unseen_commits(config):
+    """clone作成後に元worktreeで増えたコミットは、push済み（`ids sync`で取り込める）でなければ起動しない"""
+    state = State(config).read()
+    head = run(["git", "-C", config.worktree, "rev-parse", "HEAD"]).stdout.strip()
+    run(["git", "-C", config.worktree, "fetch", "--quiet", "origin",
+         f"+refs/heads/{config.branch}:refs/remotes/origin/{config.branch}"], check=False)
+    known = [state.get("seed"), state.get("pushed"), "refs/remotes/origin/develop",
+             f"refs/remotes/origin/{config.branch}"]
+    for ref in filter(None, known):
+        if run(["git", "-C", config.worktree, "merge-base", "--is-ancestor", head, ref], check=False).returncode == 0:
+            return
+    raise Refused(
+        f"元の作業ツリー（{config.worktree}）に、隔離環境の作成後に増えた未pushのコミットがあります。"
+        f"{config.branch}へpushしてから再開してください。"
+    )
+
+
 def prepare(config):
+    check_uncommitted(config)
     issue, comments = fetch_issue(config)
     labels = [label["name"] for label in issue.get("labels", [])]
     if "25.artifact-required" in labels:
@@ -190,8 +220,10 @@ def prepare(config):
              "+HEAD:refs/remotes/seed/head", "+refs/remotes/origin/develop:refs/remotes/origin/develop"])
         run(["git", "-C", work, "reset", "--quiet", "--hard", "refs/remotes/seed/head"])
         run(["git", "-C", work, "update-ref", "-d", "refs/remotes/seed/head"])
-        State(config).update(pushed=head, base=develop)
+        State(config).update(pushed=head, base=develop, seed=head)
         marker.write_text("1", encoding="utf-8")
+    else:
+        check_unseen_commits(config)
 
     # Claude Codeの初回の確認（オンボーディング・フォルダの信頼）で止まらないようにする
     claude_json = {
