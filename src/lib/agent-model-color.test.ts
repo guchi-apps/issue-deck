@@ -5,6 +5,7 @@ import {
   agentModelColor,
   modelWeightTier,
   pickPrimaryModel,
+  usageColorFamily,
 } from "@/lib/agent-model-color";
 
 describe("modelWeightTier", () => {
@@ -63,5 +64,15 @@ describe("pickPrimaryModel", () => {
   it("段が決まるモデルが無ければnull", () => {
     expect(pickPrimaryModel([])).toBeNull();
     expect(pickPrimaryModel(["some-unknown-model"])).toBeNull();
+  });
+});
+
+describe("usageColorFamily", () => {
+  it("代表モデルの提供元で分け、引けなければエージェントへ倒す", () => {
+    expect(usageColorFamily(["deepseek-flash"], "claude")).toBe("deepseek");
+    expect(usageColorFamily(["claude-opus-5", "deepseek-flash"], "claude")).toBe("claude");
+    expect(usageColorFamily(["gemini-4-hydrogen-medium"], "gemini")).toBe("gemini");
+    expect(usageColorFamily(["auto"], "codex")).toBe("codex");
+    expect(usageColorFamily([], "claude")).toBe("claude");
   });
 });
