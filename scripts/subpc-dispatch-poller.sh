@@ -3116,7 +3116,58 @@ instruction_input_line() {
     grep -F "$INSTRUCTION_PROMPT_MARK" | tail -1
 }
 
+# modが書いた入力欄の状態（#6846）で確かめる。返り値と出力は`instruction_ready`と同じ。
+#
+# **連番が進むのを見届けてから、その新しい行で判定する。** 更新が止まったファイル（modが落ちた・
+# セッションが固まった）は連番が変わらないので送らない。時計の比較をしないのは、ミリ秒の取り方が
+# OSで違うため。書き込みの途中を読んだ行は形が合わないので、読み直す。
+INSTRUCTION_MOD_WAIT_ATTEMPTS=15
+INSTRUCTION_MOD_WAIT_INTERVAL="0.2"
+instruction_ready_by_mod() {
+  local file="$1" attempt line first="" status="" box=""
+  for ((attempt = 0; attempt < INSTRUCTION_MOD_WAIT_ATTEMPTS; attempt++)); do
+    line="$(head -1 "$file" 2>/dev/null || true)"
+    if [[ "$line" =~ ^([0-9]+)\ [0-9]+\ (busy|waiting|idle|unknown)\ (empty|draft)$ ]]; then
+      if [[ -z "$first" ]]; then
+        first="${BASH_REMATCH[1]}"
+      elif [[ "${BASH_REMATCH[1]}" != "$first" ]]; then
+        status="${BASH_REMATCH[2]}"
+        box="${BASH_REMATCH[3]}"
+        break
+      fi
+    fi
+    sleep "$INSTRUCTION_MOD_WAIT_INTERVAL"
+  done
+
+  case "$status" in
+    idle) ;;
+    waiting)
+      echo "承認プロンプトまたは選択フォームの表示中のため送りませんでした（答えるのはRemote Controlから行ってください）"
+      return 1
+      ;;
+    busy)
+      echo "セッションが処理中のため送りませんでした"
+      return 1
+      ;;
+    unknown)
+      echo "セッションの状態を確かめられないため送りませんでした"
+      return 1
+      ;;
+    *)
+      echo "入力欄の状態の更新が止まっているため送りませんでした"
+      return 1
+      ;;
+  esac
+  if [[ "$box" != "empty" ]]; then
+    echo "入力欄に未送信の文字が残っているため送りませんでした"
+    return 3
+  fi
+  return 0
+}
+
 # 段1: いま送ってよい状態か。送ってよければ0、そうでなければ理由を標準出力に出して1を返す。
+#
+# 状態と入力欄が空かは、Claude Codeのmodが書くファイルがあればそれで確かめる（#6846）。
 #
 # **`capture-pane`の内容を読むのはこの機能だけ。** #1217のセッション報告は「画面の内容は
 # 読まない」で通しており、その線は維持する（読んだ内容で決めてよいのは「送ってよい／送らない」の
@@ -3128,7 +3179,7 @@ instruction_input_line() {
 # APIエラーであることを別途確かめてから来る。`permission_prompt`は**どの経路でも許可しない**
 # （事故が起きたのはまさにこの状態）。
 instruction_ready() {
-  local session="$1" allowed="${2:-Stop}" event last_event pane input_line rest
+  local session="$1" allowed="${2:-Stop}" event last_event pane input_line rest input_state_file
 
   # 1a. 状態ファイル（#1219・#1357）。**最後のイベントが`$allowed`に含まれるときだけ送る**
   # （既定は`Stop`だけ）。`permission_prompt`は承認プロンプト・`AskUserQuestion`の表示中で、
@@ -3146,6 +3197,13 @@ instruction_ready() {
   if [[ ! "$last_event" =~ ^($allowed)$ ]]; then
     echo "セッションが作業中のため送りませんでした（最後のイベント: $last_event）"
     return 1
+  fi
+
+  # 1a'. modが状態を書いているセッションは、画面を読まずにそれで確かめる（#6846）。
+  # 下の1b・1cは、ファイルが一度も作られていないセッション（導入前に起動した・modを読めない）用。
+  if input_state_file="$(session_state_input_file "$session" 2>/dev/null)" && [[ -e "$input_state_file" ]]; then
+    instruction_ready_by_mod "$input_state_file"
+    return $?
   fi
 
   pane="$(tmux capture-pane -p -t "=$session:" 2>/dev/null || true)"

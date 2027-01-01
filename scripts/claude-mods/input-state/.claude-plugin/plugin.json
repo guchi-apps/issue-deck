@@ -1,0 +1,5 @@
+{
+  "name": "issue-deck-input-state",
+  "version": "0.1.0",
+  "description": "IssueDeckのpollerが読む、session.stateと入力欄が空かの状態を書き出す"
+}

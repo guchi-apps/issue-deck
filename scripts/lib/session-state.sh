@@ -12,6 +12,8 @@
 #                                 `SessionStart`では`.starting`を消し、Codexのセッションなら
 #                                 `codex queue`と`codex resume`の宛先
 #                                 （<セッション名>.codex-thread、#2519・#2520）を書く
+#   scripts/claude-mods/input-state  Claude Codeのmodが、`session.state`と入力欄が空かを
+#                                 （<セッション名>.input、#6846）書き続ける。pollerが読む
 #   scripts/reap-sessions.sh      両方を読み、作業が終わったセッションを畳む。畳む条件が揃って
 #                                 猶予待ちになったセッションには、その予定（<セッション名>.reap、#1817）を書く
 #   scripts/subpc-dispatch-poller.sh  `.starting`を読み、起動確認で止まっているセッションを報告する（#1465）。
@@ -55,6 +57,22 @@ session_state_descriptor_file() {
 session_state_event_file() {
   session_state_name_ok "${1:-}" || return 1
   printf '%s/%s.event' "$(session_state_dir)" "$1"
+}
+
+# 入力欄の状態（#6846）。**Claude Codeのmod（`scripts/claude-mods/input-state`）が書き、pollerが読む。**
+# 中身は1行の`<連番> <epochミリ秒> <busy|waiting|idle|unknown> <empty|draft>`で、入力欄の本文は
+# 入らない。ファイルがあるかどうかで「modで確かめる／画面を読む」が切り替わるため、
+# ランチャーは起動前に消す（前のセッションの残りがあると、更新が止まったとみなして送れなくなる）。
+session_state_input_file() {
+  session_state_name_ok "${1:-}" || return 1
+  printf '%s/%s.input' "$(session_state_dir)" "$1"
+}
+
+session_state_clear_input() {
+  local file
+  file="$(session_state_input_file "${1:-}" 2>/dev/null)" || return 0
+  rm -f "$file" 2>/dev/null || true
+  return 0
 }
 
 session_state_reason_file() {
@@ -770,6 +788,7 @@ session_state_remove() {
   for file in \
     "$(session_state_descriptor_file "$session" 2>/dev/null || true)" \
     "$(session_state_event_file "$session" 2>/dev/null || true)" \
+    "$(session_state_input_file "$session" 2>/dev/null || true)" \
     "$(session_state_reason_file "$session" 2>/dev/null || true)" \
     "$(session_state_reap_file "$session" 2>/dev/null || true)" \
     "$(session_state_step_file "$session" 2>/dev/null || true)" \

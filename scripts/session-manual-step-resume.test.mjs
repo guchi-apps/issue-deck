@@ -216,3 +216,24 @@ describe("run-issue-session.sh の再開", () => {
     },
   );
 });
+
+describe("run-issue-session.sh の入力状態mod（#6846）", () => {
+  it(
+    "`--plugin-dir`に対応するClaude Codeにはmodを渡し、前のセッションの状態ファイルは消す",
+    { timeout: 20000 },
+    () => {
+      writeFileSync(
+        path.join(binDir, "claude"),
+        '#!/usr/bin/env bash\nif [[ "$1" == "--help" ]]; then echo "--plugin-dir <path>"; exit 0; fi\n' +
+          'echo "FAKE-CLAUDE-ARGS: state=${ISSUE_DECK_INPUT_STATE_FILE:-} $*"\n',
+      );
+      const stale = path.join(stateDir, `${SESSION}.input`);
+      writeFileSync(stale, "1 1 idle empty\n");
+
+      const args = runLauncher({ kind: "implementation" });
+      expect(args).toContain(`--plugin-dir ${path.join(repoRoot, "scripts/claude-mods/input-state")}`);
+      expect(args).toContain(`state=${stale} `);
+      expect(existsSync(stale)).toBe(false);
+    },
+  );
+});

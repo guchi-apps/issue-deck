@@ -1,0 +1,4 @@
+# `--plugin-dir`で読み込むと、Claude Codeがここへ型定義とtsconfig.jsonを書き足す（#6846）。
+# コミットするのは下の3ファイルだけ（チェックアウトを汚すとpollerの自己更新に影響する）
+.claude-plugin/types/
+tsconfig.json
