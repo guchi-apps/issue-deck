@@ -175,12 +175,14 @@ DeepSeekの実装セッションは`bwrap`の隔離内で動く。**境界は許
 - **渡すもの**: Issueの本文と、本人・collaborator・issue-deckなどの仕組みのコメントだけ。第三者が起票した
   Issueは扱わない。指示ファイルは`scripts/prompts/deepseek-implementation-agent.md`から中継が作る
 - **代行**: 読む（Issue・担当PRのコメント・レビュー・CI）・push・PR作成・コメント・相談・計画・
-  計画レビュー待ち・依存待ちの登録・`11.local`の解除。リポジトリ・Issue・ブランチは起動時の値に固定する。
+  見た目案の登録・計画レビュー待ち・依存待ちの登録・`11.local`の解除。リポジトリ・Issue・ブランチは起動時の値に固定する。
   Issueの起票・別リポジトリへの依頼・秘密値の入力依頼は代行しない
 - **pushの前の検査**: `.github/**`・依存関係のファイル・`.env`・秘密値・個人情報・バイナリ・
   シンボリックリンク・Issueを閉じる語・Authorの違い・登録した語（公開情報の点検API）。引っかかれば
   pushせず、Issueへ理由を書いて`00.check-user`＋`01.check-blocked`を付ける。**点検APIに届かないときも
-  送らない**。`21.plan-required`のIssueは、計画が承認されるまでpushしない
+  送らない**。`21.plan-required`のIssueは計画、`25.artifact-required`のIssueは登録した見た目案が承認されるまでpushしない。見た目案は`ids artifact`で登録し、`ids plan`で承認を待つ。再登録すると承認は無効になる
+
+見た目案のHTMLは2MiB以下とし、投稿と同じ秘密値・公開情報の点検をホストで行う。表示は不透明なオリジンのsandbox内でスクリプトを許可し、通信はCSPで制限する。Google Fontsとポップアップは許可されるため、外部通信を完全に禁止する仕組みではない。
 
 **ホストは、隔離内が書ける`.git`で`git`を実行しない。** `.git/config`（`core.fsmonitor`など）とフックで
 ホストのコマンドが動くため。コミットはbundleの中身として受け取り、隔離内から見えない`host/repo.git`へ

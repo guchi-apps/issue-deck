@@ -137,6 +137,15 @@ describe("中継", () => {
         request.on("end", () => response.end(JSON.stringify({ hit: JSON.parse(body).text.includes("登録語"), termMatches: [] })));
         return;
       }
+      if (request.url.endsWith("/sessions/artifact")) {
+        let body = "";
+        request.on("data", (chunk) => (body += chunk));
+        request.on("end", () => {
+          seen.push({ url: request.url, authorization: request.headers.authorization, body: JSON.parse(body) });
+          response.end('{"artifact":{"id":"art_1"}}');
+        });
+        return;
+      }
       seen.push({ url: request.url, authorization: request.headers.authorization });
       response.end('{"ok":true}');
     });
@@ -216,6 +225,45 @@ esac
     }
     expect(execFileSync("cat", [ghLog], { encoding: "utf8" })).not.toContain("issue comment");
   }, TIMEOUT);
+
+  it("見た目案は検査後に固定したIssueへ登録し、不正な内容は送らない", async () => {
+    const response = await send("POST", "/op/artifact", JSON.stringify({ html: "<html>見た目案</html>", issue: 99 }));
+    expect(response).toContain("/artifacts/art_1");
+    const posted = seen.findLast((item) => item.url.endsWith("/sessions/artifact"));
+    expect(posted.body).toMatchObject({ repository: "o/r", issue: 7, html: "<html>見た目案</html>" });
+    expect(posted.authorization).toBe("Bearer dummy");
+    const count = seen.length;
+    expect(await send("POST", "/op/artifact", JSON.stringify({ html: "登録語" }))).toContain("422");
+    expect(await send("POST", "/op/artifact", JSON.stringify({ html: "x".repeat(2 * 1024 * 1024 + 1) }))).toContain("422");
+    expect(seen.length).toBe(count);
+    expect(await send("POST", "/op/plan-wait", JSON.stringify({ id: "old" }))).toContain("422");
+  }, TIMEOUT);
+
+  it("見た目案の承認前はpushを拒否し、別の計画IDでは承認できない", () => {
+    const program = `
+import importlib.util, pathlib, sys, types
+spec = importlib.util.spec_from_file_location('broker', sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+c = types.SimpleNamespace(host=pathlib.Path(sys.argv[2]), artifact_required=True, plan_required=False)
+b = m.Broker(c)
+def refused(fn):
+    try: fn()
+    except m.Refused: return
+    raise AssertionError('拒否されませんでした')
+refused(lambda: b.push(b''))
+refused(lambda: b.plan({}, wait_id='old'))
+b.check_post = lambda *args: None
+b.state.update(artifact_url='https://example.invalid/artifacts/a')
+b.script = lambda *args, **kwargs: types.SimpleNamespace(returncode=4, stdout='/x/submit-plan.sh --wait current', stderr='')
+b.plan({'plan': '確認'})
+refused(lambda: b.plan({}, wait_id='old'))
+refused(lambda: b.push(b''))
+b.script = lambda *args, **kwargs: types.SimpleNamespace(returncode=0, stdout='計画がissue-deckの画面で承認されました。実装へ進んでください。', stderr='')
+b.plan({}, wait_id='current')
+assert b.state.read()['artifact_approved'] is True
+`;
+    execFileSync("python3", ["-B", "-c", program, path.join(scripts, "deepseek-sandbox-broker.py"), path.join(sandbox, "host")]);
+  });
 
   it("cloneに仕込んだ`.git/config`とフックを、ホストは実行しない", async () => {
     const work = path.join(sandbox, "work");
