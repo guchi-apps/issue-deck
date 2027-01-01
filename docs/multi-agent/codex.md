@@ -200,7 +200,7 @@ Codexに同じ仕組みが無いため、**issue-deckの画面側の連携が一
 | セッションの開始・終了の報告、プレビューURL | ○ | ○（`run-issue-session.sh`のラッパー側で行っているため） |
 | 停止（応答終了）の通知 | ○（`Stop`フック） | ○（同名のフック。#2509） |
 | 「まだ開始していません」の検知（#1465） | ○ | ○（`SessionStart`フック。#2509） |
-| 入力待ちの通知（Push通知） | ○（`Notification`フック） | **×**（同じイベントが無い。後述） |
+| 入力待ちの通知（Push通知） | ○（`Notification`フック） | **△**（専用コマンドの質問・計画は確認待ちとして通知対象。文章だけで質問して停止した場合は通知されない） |
 | 計画の承認パネル（画面から承認・修正） | ○（`ExitPlanMode`のフック） | ○（`scripts/submit-plan.sh`。#2545） |
 | 質問への回答（画面から答える） | ○（`AskUserQuestion`のフック） | ○（`scripts/submit-question.sh`。#2579） |
 | 作業ステップの表示（一覧の「実装中(3分)」などの詳細状態） | ○（`Pre/PostToolUse`フックが`.step`を書く。#2705） | ○（**フックではなく転記から**。pollerが直近のツール呼び出しを分類して`.step`を書く。#3213。下の「作業ステップは転記から起こす」） |
@@ -902,7 +902,7 @@ pollerが受け口を`env ISSUE_DECK_AGENT=codex`で呼ぶとき、それ以外�
 
 読み替えに書いてあるのは、Claude Code前提の記述をどう置き換えるか。
 
-- `CLAUDE.md`を自分で読むこと（**Codexが自動で読むのは`AGENTS.md`**）
+- `CLAUDE.md`の確認（同じディレクトリに`AGENTS.md`がない場合はフォールバックとして自動読込。読込上限は256 KiB）
 - 確認は`AskUserQuestion`ではなく端末＋Issueコメント（**ラベルを外すのも自分**）
 - `Read`・`Grep`・`Glob`はシェルで代替する
 - 承認プロンプトは出ない・書き込みはworktreeと本体の`.git`に閉じている（`git`はそのまま使える）
@@ -1085,7 +1085,7 @@ Issueを跨いで同じ調査を繰り返さないための記録で、**実機�
 
 | 揃っていないもの | 決着 | 根拠 |
 |---|---|---|
-| 入力待ちのPush通知 | **実現不可** | Codexに`Notification`に当たるイベントが無い。フックの一覧にあるのは`PreToolUse`・`PermissionRequest`・`PostToolUse`・`Pre/PostCompact`・`SessionStart`・`SessionEnd`・`Subagent*`・`UserPromptSubmit`・`Interrupt`・`Stop`で、承認待ちに当たる`PermissionRequest`は`--ask-for-approval never`では発火しない |
+| 文章だけの質問による入力待ちのPush通知 | **実現不可** | Codexに入力待ちを示すイベントがない。`submit-question.sh`・`submit-plan.sh`による確認待ちは別経路で通知対象になる |
 | Remote ControlのIssueごとのリンク | **実現不可** | `codex remote-control pair`が返すのは10分で切れる`XXXX-XXXX`のペアリングコードだけで、URLを出さない。`serverName`はホスト名なので、繋がる単位はホスト（#2524）。代わりに繋いだ先で見分けられるよう、セッション名を`<リポジトリ名> #<番号>`へ揃えてある（#2540。自動命名で消えるためpollerの巡回で付け直す。#3220） |
 | 質問・計画をアプリ側で受け取るトグル（`answerInApp`・#2822） | **実現不可** | 上と同じ理由で、切り替えた先（Claude Codeアプリに当たる出口）が無い。ONにすると画面からもアプリからも答えられない質問ができるため、受け口が断る（`session-answer-mode.ts`） |
 | アーティファクトの自動取り込み | **実現不可** | `Artifact`はClaude Code固有のツールで、フックで拾う相手がいない。`scripts/lib/codex-artifact.sh`で同じカードへ登録する（#2597） |

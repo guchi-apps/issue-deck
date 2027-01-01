@@ -337,7 +337,7 @@ export function describePlanReviewAssignee(
  * ここに古い制限が残っていると、動いていないのはそういう仕様だと読まれ、不具合が報告されない。
  */
 export const CODEX_LIMITATIONS = [
-  "入力待ちのPush通知が飛びません（停止の通知は飛びます）",
+  "専用コマンドを使わず文章で質問して停止した場合、確認待ちのPush通知は届きません",
   // #2524でペアリングコード方式のRemote Control相当を足したが、**繋がる先はホストごと**で、
   // Issueを指して開くリンクにはならない（`codex-pairing.ts`）
   "Remote Controlのリンクは出ません（実行キューのカードからホストごとに繋ぎます）",
