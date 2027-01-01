@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { CopyValueField } from "@/components/dashboard/settings/copy-value-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -336,7 +337,7 @@ export function SharedTokensSection({
                     <p className="text-xs text-muted-foreground">
                       「{created.name}」の値を自動生成しました。この値が画面に出るのは今回だけです。利用側はAPIから取得するので、控えは不要です。
                     </p>
-                    <Input value={created.value} readOnly aria-label="自動生成した値" />
+                    <CopyValueField value={created.value} label="自動生成した値" />
                     <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setCreated(null)}>閉じる</Button>
                   </>
                 )}
@@ -478,7 +479,7 @@ export function SharedTokensSection({
                           </div>
                         </div>
                         {revealed[token.id] !== undefined && (
-                          <Input value={revealed[token.id]} readOnly aria-label={`${token.name}の値`} />
+                          <CopyValueField value={revealed[token.id]} label={`${token.name}の値`} />
                         )}
                         {expanded && (
                           <div id={detailId} className="grid gap-4 rounded-md bg-muted/40 px-3 py-2 md:grid-cols-2">
