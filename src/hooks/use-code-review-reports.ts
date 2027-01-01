@@ -69,7 +69,7 @@ export function useCodeReviewReports(
       }
     }
 
-    load();
+    load().catch(console.error);
     const timer = hasActiveRun ? window.setInterval(load, ACTIVE_RUN_REFRESH_MS) : null;
 
     return () => {

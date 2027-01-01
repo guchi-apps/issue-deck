@@ -77,7 +77,7 @@ export function usePullRequestDetail(pullRequestId: string | null): UsePullReque
       }
     }
 
-    load();
+    load().catch(console.error);
 
     return () => {
       cancelled = true;

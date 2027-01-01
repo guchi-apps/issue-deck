@@ -68,7 +68,7 @@ export function useIssueWorkflowRun(
     }
 
     setIsLoading(true);
-    fetchRun();
+    fetchRun().catch(console.error);
     const intervalId = setInterval(fetchRun, POLL_INTERVAL_MS);
 
     return () => {

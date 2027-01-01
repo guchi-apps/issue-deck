@@ -25,7 +25,7 @@ export function usePushKindPreferences(enabled: boolean) {
       } catch (err) {
         if (!cancelled) setError(clientErrorMessage(err));
       }
-    })();
+    })().catch(console.error);
     return () => {
       cancelled = true;
     };

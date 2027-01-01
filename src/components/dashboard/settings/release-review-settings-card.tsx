@@ -132,7 +132,7 @@ export function ReleaseReviewSettingsCard() {
                   disabled={saving}
                   onValueChange={(value) => {
                     const patch = releaseReviewModelPatch(value);
-                    if (patch) save(patch);
+                    if (patch) save(patch).catch(console.error);
                   }}
                 >
                   <SelectTrigger id="release-review-model" className="w-full">

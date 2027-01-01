@@ -199,7 +199,7 @@ export function CodeReviewDialog({
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
-            handleSubmit();
+            handleSubmit().catch(console.error);
           }
         }}
       >
