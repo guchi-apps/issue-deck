@@ -19,6 +19,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "deploy/**",
+    // Claude Codeが`--plugin-dir`で読んだmodへ書き足す型定義（#6846。コミットしない）
+    "scripts/claude-mods/**/.claude-plugin/types/**",
   ]),
   {
     rules: {
