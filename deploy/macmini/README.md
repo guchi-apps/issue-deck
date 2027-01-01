@@ -41,8 +41,11 @@ done
 # 4. VPS側の即時通知の宛先へ macmini を追記（既存ホストの値を消さずにカンマ区切りで追加）
 #    ~/apps/issue-deck/.env の DISPATCH_WAKE_TARGETS へ
 #    `,macmini=http://<Mac miniのtailnetアドレス>:4290` を追記して `pm2 restart issue-deck` を実行する。
-#    忘れると受け手は起動していても通知が届かず、VPSのログに
-#    `ジョブ即時通知を送れませんでした（ホスト macmini）` が出て定期巡回でのみ回収される（#6819）。
+#    忘れると受け手は起動していても通知が届かず、定期巡回でのみ回収される（#6819）。
+#    ほかのホストの宛先が設定済みなら、VPSのログに
+#    `ジョブ即時通知を送れませんでした（ホスト macmini）` が出る。DISPATCH_WAKE_TARGETS 自体が
+#    未設定・空の場合は通知を止めている扱いになり警告は出ないので、追記できたことはVPSで
+#    `grep -c '^DISPATCH_WAKE_TARGETS=.*macmini=' ~/apps/issue-deck/.env` が 1 になることで確かめる。
 #    実値（tailnetアドレス）はリポジトリ・Issue・ログへ書かない。
 ```
 

@@ -1147,7 +1147,9 @@ describe("CreateIssueDialog の別ウィンドウ", () => {
     fireEvent.click(screen.getByRole("button", { name: "作成+実装開始" }));
 
     await screen.findByText("実装を開始");
-    fireEvent.click(screen.getByRole("button", { name: "実装を開始する" }));
+    const start = screen.getByRole("button", { name: "実装を開始する" });
+    await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(start);
 
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByText("実装を開始")).toBeNull());

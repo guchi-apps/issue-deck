@@ -48,7 +48,7 @@ describe("PullRequestAiReviewJobsView", () => {
         headSha={HEAD}
       />,
     );
-    expect(screen.getByText(/Codex CLI: 完了/)).toBeTruthy();
+    expect(screen.getByText(/Codex: 完了/)).toBeTruthy();
     expect(screen.getByText(/要修正/)).toBeTruthy();
     expect(screen.getByText(/aaaaaaa/)).toBeTruthy();
   });
@@ -60,7 +60,7 @@ describe("PullRequestAiReviewJobsView", () => {
         headSha={HEAD}
       />,
     );
-    expect(screen.getByText(/Codex CLI: タイムアウト/)).toBeTruthy();
+    expect(screen.getByText(/Codex: タイムアウト/)).toBeTruthy();
     expect(screen.getByText(/応答が途絶えた/)).toBeTruthy();
   });
 

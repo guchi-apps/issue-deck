@@ -174,7 +174,6 @@ import {
 import {
   canStartImplementation,
 } from "@/lib/github/start-implementation";
-import { buildLocalSessionCommand, canStartLocalSession } from "@/lib/local-session";
 import { canCreateFollowupFromComment } from "@/lib/github/workflow-status";
 import { resolveProgressStatus } from "@/lib/issue-progress";
 import {
@@ -642,7 +641,6 @@ export function IssueDetail({
     );
   }
 
-  const currentRepository = repositories.find((repo) => repo.fullName === issue.repositoryFullName);
   // CI・自動マージの判定中は、確認待ちの色・案内を出さない（#6398）。ラベルの操作は`issue`のまま
   const mergeChecksRunning = areIssueMergeChecksRunning(issue.labels, pullRequests);
   const stateLabels = mergeChecksRunning ? withoutCheckUserLabels(issue.labels) : issue.labels;
@@ -888,11 +886,6 @@ export function IssueDetail({
     manualStepTurn,
     dispatch,
   });
-  // 「起動コマンドをコピー」は、対象リポジトリがローカル起動プロトコルに適合しているときだけ
-  // 出す（#1073）。貼った先で受け口が止まるだけの選択肢を並べないため。
-  const localSessionCommand = canStartLocalSession(currentRepository?.hasLocalStartScript)
-    ? buildLocalSessionCommand(issue.repositoryFullName, issue.number)
-    : null;
   // 対応PRのセクションは、一覧が実際に描く行が1件以上あるときだけ出す（#1577）。
   // 判定を`IssuePullRequestList`と共有しないと、行が無いのに空の枠だけが残る
   const visiblePullRequestLinks = selectVisiblePullRequestLinks(pullRequestLinks, pullRequests);
@@ -986,11 +979,8 @@ export function IssueDetail({
                   onIssueUpdated={onIssueUpdated}
                   onCommentCreated={(comment) => setComments((prev) => [...prev, comment])}
                   onNightlyRunQueued={onNightlyRunQueued}
-                  includeDispatchTargets
                   dispatch={dispatch}
                   comments={comments}
-                  localSessionCommand={localSessionCommand}
-                  subIssueRelations={subIssueRelations}
                   claudeLocalModel={claudeLocalModel}
                   codexModel={codexModel}
                   defaultDispatchAgent={defaultDispatchAgent}

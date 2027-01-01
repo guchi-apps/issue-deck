@@ -11,7 +11,7 @@
 
 import type { DispatchAgent } from "@/lib/dispatch/dispatch-job";
 import { parseDispatchAgent, SESSION_LAUNCH_JOB_KINDS } from "@/lib/dispatch/dispatch-job";
-import { parseCodexLocalModel, parseJobClaudeModel, parseGeminiModel } from "@/lib/app-settings";
+import { parseCodexLocalModel, parseJobClaudeModel, parseGeminiModel, parseLaunchEffort } from "@/lib/app-settings";
 import { addCheckUserWithReason } from "@/lib/dispatch/check-user-labels";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
 import { resolveIssueImplementationAgent } from "@/lib/dispatch/issue-session";
@@ -90,7 +90,7 @@ async function findLastLaunch(repositoryFullName: string, issueNumber: number) {
   return db.dispatchJob.findFirst({
     where: { repositoryFullName, issueNumber, kind: { in: [...SESSION_LAUNCH_JOB_KINDS] } },
     orderBy: { createdAt: "desc" },
-    select: { targetHost: true, agent: true, claudeModel: true, codexModel: true, geminiModel: true, createdAt: true },
+    select: { targetHost: true, agent: true, claudeModel: true, codexModel: true, geminiModel: true, effort: true, createdAt: true },
   });
 }
 
@@ -179,6 +179,7 @@ async function deliver(input: RepairHandoffInput, context: Context): Promise<str
     claudeModel: parseJobClaudeModel(lastLaunch?.claudeModel),
     codexModel: agent === "codex" ? parseCodexLocalModel(lastLaunch?.codexModel) : null,
     geminiModel: agent === "gemini" ? parseGeminiModel(lastLaunch?.geminiModel) : null,
+    effort: parseLaunchEffort(lastLaunch?.effort),
     requestedByUserId: null,
   });
   if (!result.ok) return ALREADY_UNDERWAY.includes(result.rejection) ? null : result.message;

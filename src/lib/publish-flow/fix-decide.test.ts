@@ -15,7 +15,7 @@ import {
   withoutCheckOutput,
 } from "@/lib/publish-flow/fix-decide";
 import { parseReleaseFixReport } from "@/lib/publish-flow/fix-report";
-import { findRiskyChanges } from "@/lib/publish-flow/fix-risk";
+import { findRiskScopes, fixRiskReasons, riskScopeKey } from "@/lib/publish-flow/fix-risk";
 
 const failed = (kind: CheckResult["kind"]): CheckResult => ({ kind, state: "failed", message: "だめ" });
 const base = { reviewError: false, reviewRetried: false, autoRounds: 0, spentUsd: 0 };
@@ -136,9 +136,9 @@ describe("decideAnswerEffect", () => {
   });
 });
 
-describe("findRiskyChanges", () => {
+describe("findRiskScopes", () => {
   const risky = (filename: string, patch?: string) =>
-    findRiskyChanges([{ filename }], patch === undefined ? {} : { [filename]: patch }).length > 0;
+    findRiskScopes([{ filename }], patch === undefined ? {} : { [filename]: patch }).length > 0;
 
   it("認証・課金・Secrets・本番設定は聞く", () => {
     for (const path of ["src/proxy.ts", "src/app/api/auth/route.ts", "src/lib/auth-user.ts", ".github/workflows/deploy.yml", ".env.example", "src/lib/billing.ts"]) {
@@ -231,5 +231,32 @@ describe("全体レビューが失敗したとき（#6061）", () => {
       discardFix: false,
       instruction: expect.stringContaining("curlで確認していない"),
     });
+  });
+});
+
+describe("修正の再確認", () => {
+  const auth = { category: "認証・権限", path: "src/lib/author-trust.ts" } as const;
+  const payment = { category: "課金", path: auth.path } as const;
+  const approved = new Set([riskScopeKey(auth)]);
+
+  it("制限を維持する修正は承認済みの組だけ確認を省く", () => {
+    expect(fixRiskReasons([auth], approved, { verdict: "same_scope" })).toEqual([]);
+    expect(fixRiskReasons([auth, payment], approved, { verdict: "same_scope" })).toEqual([
+      "新しい確認箇所（課金） src/lib/author-trust.ts",
+    ]);
+    expect(fixRiskReasons([{ ...auth, path: "src/auth.ts" }], approved, { verdict: "same_scope" })).toHaveLength(1);
+  });
+
+  it("緩和、判定不能、呼び出し失敗は確認し、同じ動作なら取り込む", () => {
+    expect(fixRiskReasons([auth], approved, { verdict: "relaxes" })).toHaveLength(2);
+    expect(fixRiskReasons([auth], approved, { verdict: "uncertain" })).toHaveLength(2);
+    expect(fixRiskReasons([auth], approved, { error: "判定に失敗しました" })).toContain("判定に失敗しました");
+    expect(fixRiskReasons([auth], new Set(), { verdict: "safe" })).toEqual([]);
+  });
+
+  it("Secretsに当たる組は承認済みでも必ず確認する", () => {
+    const scopes = findRiskScopes([{ filename: "src/auth-secrets.ts" }], {});
+    expect(scopes.map(({ category }) => category)).toEqual(["認証・権限", "Secrets"]);
+    expect(fixRiskReasons(scopes, new Set(scopes.map(riskScopeKey)), null)).toHaveLength(2);
   });
 });
