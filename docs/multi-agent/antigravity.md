@@ -32,6 +32,7 @@
 ## 画面との連携
 
 - 起動とプロセス終了は、既存のランチャーと tmux 監視で報告する。
+- Gemini で実装した PR のレビューと指摘の修正は、GitHub Actions の Claude が担当する。
 - フックの `SessionStart`・`PreInvocation` で作業中、`Stop`（裏の処理も終わったとき）で入力待ちを報告する。子エージェントの通知は除く。
 - 計画と質問は `submit-plan.sh`・`submit-question.sh` で出し、画面から答えられる。
 - 新規実行の一括停止・許可に対応する。
