@@ -152,7 +152,8 @@ function SecretInputForm({ request, dispatch }: { request: SecretInputRequestVie
       return;
     }
     setError(null);
-    setValue("");
+    // 値は消さない。「既に別の値がある」で戻ったとき、貼り直さずに置き換えられるようにする（#6875）。
+    // 持つのはこのフォームの中だけで、登録できればフォームごと消える
     setVisible(false);
     const result = await dispatch.controlSecretInput({
       id: request.id,
@@ -238,6 +239,9 @@ function SecretInputForm({ request, dispatch }: { request: SecretInputRequestVie
               <Checkbox checked={replace} onCheckedChange={(checked) => setReplace(checked === true)} />
               登録済みの値を、入力した値で置き換える
             </Label>
+          )}
+          {request.canReplace && value !== "" && (
+            <p className="text-xs text-muted-foreground">入力した値は残っています。貼り直さずに登録できます。</p>
           )}
           {error && <p className="text-xs text-destructive">{error}</p>}
           <div className="flex flex-wrap gap-2">
