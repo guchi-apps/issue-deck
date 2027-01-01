@@ -67,13 +67,17 @@ if [ "\${1:-}" = "api" ] && [[ "\${2:-}" == */permission ]]; then
   if [[ "\$2" == */collaborators/owner/permission ]]; then echo admin; else echo read; fi
   exit 0
 fi
+if [ "\${1:-}" = "api" ] && [[ "\${2:-}" == */actions/runs/* ]]; then
+  printf '%s\n' "\${STUB_RUN_STARTED_AT:-2026-01-01T00:00:00Z}"
+  exit 0
+fi
 if [ "\${1:-}" = "api" ] && [ "\${2:-}" = "--paginate" ]; then
   case "\${3:-}" in
     */comments)
       expr="."
       while [ $# -gt 0 ]; do [ "$1" = "--jq" ] && expr="$2"; shift; done
       printf '%s' "\${STUB_COMMENTS:-}" \
-        | jq -Rn --arg login "\${STUB_COMMENT_LOGIN:-owner}" '[inputs | {user: {type: "User", login: $login}, body: .}]' \
+        | jq -Rn --arg login "\${STUB_COMMENT_LOGIN:-owner}" --arg at "\${STUB_COMMENT_CREATED_AT:-2026-06-01T00:00:00Z}" '[inputs | {user: {type: "User", login: $login}, created_at: ($at), body: .}]' \
         | jq -r "$expr"
       exit 0 ;;
   esac
@@ -131,7 +135,7 @@ function executionFile(texts) {
  * @param comments 既にPRに付いているコメントの本文（改行区切り）
  * @param execution 実行ログのJSON。nullならファイルごと無い状態にする
  */
-function runTranscribe({ comments = "", execution = null, headSha = "abc123", codexReviewResult = "skipped" } = {}) {
+function runTranscribe({ comments = "", execution = null, headSha = "abc123", codexReviewResult = "skipped", commentCreatedAt, extraEnv = {} } = {}) {
   const postedPath = path.join(workDir, "posted.md");
   const executionPath = path.join(workDir, "claude-execution-output.json");
   if (execution) writeFileSync(executionPath, JSON.stringify(execution));
@@ -144,12 +148,15 @@ function runTranscribe({ comments = "", execution = null, headSha = "abc123", co
       RUNNER_TEMP: workDir,
       GH_TOKEN: "dummy",
       GH_REPO: "guchi-apps/issue-deck",
+      RUN_ID: "1",
+      ...(commentCreatedAt ? { STUB_COMMENT_CREATED_AT: commentCreatedAt } : {}),
       PR_NUMBER: "2490",
       HEAD_SHA: headSha,
       CODEX_REVIEW_RESULT: codexReviewResult,
       EXECUTION_FILE: executionPath,
       STUB_COMMENTS: comments,
       STUB_POSTED: postedPath,
+      ...extraEnv,
     },
     encoding: "utf8",
   });
@@ -209,6 +216,29 @@ describe("レビュー結果がPRに無ければ転記する", () => {
     });
 
     expect(posted).toBeNull();
+  });
+
+  it("同じHEADでも、今回の実行より前に投稿された判定は投稿済みとみなさない（#6782）", () => {
+    const posted = runTranscribe({
+      comments: "<!-- issue-deck-review-verdict:lgtm sha=abc123 -->",
+      execution: executionFile(["## 総評\n\nLGTM。"]),
+      commentCreatedAt: "2025-01-01T00:00:00Z",
+    });
+
+    expect(posted).toContain("LGTM。");
+  });
+
+  it.each([
+    ["owner", true],
+    ["github-actions[bot]", false],
+  ])("追加確認が必要なPRは、%sの投稿した印をどう扱うかを判定の読み取りと揃える（#6782）", (login, transcribes) => {
+    const posted = runTranscribe({
+      comments: "<!-- issue-deck-review-verdict:lgtm sha=abc123 --> <!-- issue-deck-review-run id=1 -->",
+      execution: executionFile(["## 総評\n\nLGTM。"]),
+      extraEnv: { AUTHOR_TRUST: "untrusted", STUB_COMMENT_LOGIN: login },
+    });
+
+    expect(posted !== null).toBe(transcribes);
   });
 
   it("前のpushで投稿された判定は、投稿済みとみなさない", () => {
