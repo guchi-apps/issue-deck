@@ -244,6 +244,16 @@ function pickRepository(optionName: string) {
   fireEvent.click(screen.getByRole("option", { name: optionName }));
 }
 
+/**
+ * 「実装を開始する」を押す。推論の強さのおすすめを判定している間はボタンが無効で、
+ * 押しても無視されるため、有効になるのを待ってから押す（#6863・#6887）
+ */
+async function clickStartImplementation() {
+  const start = screen.getByRole("button", { name: "実装を開始する" });
+  await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(start);
+}
+
 function resetSuggest() {
   suggestGenerate.mockReset();
   suggestState.isGenerating = false;
@@ -304,7 +314,7 @@ describe("CreateIssueDialog の「作成+実装開始」", () => {
     await screen.findByText("実装を開始");
     expect(screen.getByRole("radio", { name: /^DeskMini/ }).getAttribute("aria-checked")).toBe("true");
 
-    fireEvent.click(screen.getByRole("button", { name: "実装を開始する" }));
+    await clickStartImplementation();
 
     // ジョブを積めた時点で閉じる
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
@@ -463,7 +473,7 @@ describe("CreateIssueDialog の「次に開く画面」", () => {
     await screen.findByText("実装を開始");
     expect(screen.queryByText("Issueを作成しました")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "実装を開始する" }));
+    await clickStartImplementation();
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
     await screen.findByText("Issueを作成しました");
   });
@@ -1147,9 +1157,7 @@ describe("CreateIssueDialog の別ウィンドウ", () => {
     fireEvent.click(screen.getByRole("button", { name: "作成+実装開始" }));
 
     await screen.findByText("実装を開始");
-    const start = screen.getByRole("button", { name: "実装を開始する" });
-    await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
-    fireEvent.click(start);
+    await clickStartImplementation();
 
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByText("実装を開始")).toBeNull());

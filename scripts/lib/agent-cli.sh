@@ -116,9 +116,11 @@ agent_cli_agy_command() {
 # Antigravityの起動引数を`AGENT_CLI_ARGS`に組み立てる（#6768。1.6.7で実測した挙動）。
 #
 # 引数: $1 Claude Code向けと同じ形の許可規則（カンマ区切り）　$2 フックを置いたディレクトリ
+#       $3 信頼済みとして渡す作業ディレクトリ（省略可。**人が信頼したリポジトリのworktreeだけ**を渡す）
 #
 #   - `--no-server`: 共有サーバーに付くと、フックへこのセッションの環境変数が届かない
 #   - `--settings`: このセッションだけの規則で、利用者の設定ファイルは書き換えない
+#     `trustedWorkspaces`もここで渡せて、フォルダの信頼確認が出なくなる（#6876）
 #   - `--add-dir`: そこの`.agents/hooks.json`が読まれる
 #   - `--mode auto`とサンドボックスは使わない（非特権user namespaceを制限したホストでは使えない）
 #   - `--model`: `ISSUE_DECK_GEMINI_MODEL`があるときだけ付ける（無ければCLIの既定。#6826）。
@@ -126,8 +128,8 @@ agent_cli_agy_command() {
 #   - `--prompt-interactive`は最後に置く（呼び出し元が続けて渡すプロンプトが値になる）
 agent_cli_build_gemini_args() {
   local settings
-  settings="$(python3 - "${1:-}" <<'PY'
-import json, re, sys
+  settings="$(python3 - "${1:-}" "${3:-}" <<'PY'
+import json, os, re, sys
 
 allow = []
 for rule in sys.argv[1].split(","):
@@ -141,7 +143,10 @@ for rule in sys.argv[1].split(","):
         # 完全一致の規則は落とす（Antigravityでは前方一致になって範囲が広がる）
         allow.append(f"command({target[:-2]})")
 deny = ["command(pkill)", "command(killall)"]
-print(json.dumps({"permissions": {"allow": allow, "deny": deny}}))
+settings = {"permissions": {"allow": allow, "deny": deny}}
+if sys.argv[2]:
+    settings["trustedWorkspaces"] = sorted({sys.argv[2], os.path.realpath(sys.argv[2])})
+print(json.dumps(settings))
 PY
 )" || return 1
   AGENT_CLI_ARGS=(--no-server --mode accept-edits --settings "$settings")
@@ -165,8 +170,14 @@ agent_cli_gemini_supplement() {
   cat <<EOF
 あなたはAntigravity CLIです。着手の前にCLAUDE.mdを読んでください。次の点は指示ファイルより優先します。
 - Claude Code固有の道具（AskUserQuestion・Plan mode・Agent）はありません。計画は $1/submit-plan.sh <計画ファイル>、質問と作業の依頼・確認は $1/submit-question.sh <質問JSON> で出し（依頼の選択肢は「対応した／対応しない」）、回答を待ってください。文章で依頼して返事を終えず、PRは下書きにしないでください。
+- 質問JSONは {"questions":[{"question":"…","header":"短い見出し","options":[{"label":"選択肢1","description":"選ぶと起きること"},{"label":"選択肢2","description":"…"}],"multiSelect":false}]} の形でファイルに書いて渡してください。
 - コマンドは作業ディレクトリのまま1つずつ実行してください。cd・&&・;・リダイレクトを付けると端末の確認待ちで止まります。
 - Gitの調査は $1/agent-git-read.py grep -n <検索語>、$1/agent-git-read.py blame <ファイル>、$1/agent-git-read.py ls-tree -r --name-only HEAD を使ってください。引数は限定されています。
+- 画像の取得は $1/fetch-issue-images.sh "<画像URL>"（本文全体から拾うときは標準入力で -）を使い、出力されたパスを read_file で開いてください。
+- 見た目案の登録は $1/lib/issue-artifact.sh <HTMLファイル> [--repo <owner/repo>] [--issue <番号>] を使い、返されたURLを提示してください（claude.aiのArtifactは使わない）。
+- ファイル種別の確認は $1/agent-file-type.py [-b] [-i|--mime|--mime-type|--mime-encoding|--extension] <パス> を使ってください（作業ツリー内と取得済み画像ディレクトリのみ対象。生のfileは使わない）。
+- マニフェストへ新しいキーを足したときは、push後に秘密値を登録します。外部サービスで発行する値は $1/request-secret-input.sh --repo <owner/repo> --issue <番号> --key <KEY> --purpose "<用途（日本語・1行）>" --ref issue-<番号>（値は聞かず応答を終えて待つ）、ランダム生成でよい値は $1/provision-secret.sh --repo <owner/repo> --key <KEY> --generate hex32 --ref issue-<番号> --no-deploy（先に --dry-run で確かめる）を使ってください。
+- 上の定型スクリプトの使い方はここに記載済みです。作業フォルダ外のスクリプト本体を読みに行かなくて構いません。
 - ステージは git add -- <パス>、pushは $1/agent-own-branch.sh push、11.localを外すのは $1/agent-own-branch.sh unlabel を使ってください。
 EOF
 }

@@ -55,7 +55,7 @@ export const EMPTY_DISPATCH_RELEASE_STATE: DispatchReleaseState = { active: [], 
 const RELEASE_JOB_KINDS: readonly DispatchJobKind[] = ["RELEASE_VERIFY", "RELEASE_REVIEW", "RELEASE_FIX"];
 
 /** AIを使う修正の種類。ほかの`drop`・`reapply`・`salvage`はgitの操作だけ（`run-release-fix.sh`） */
-const AI_FIX_MODES: readonly string[] = ["fix", "merge", "sync"];
+const AI_FIX_MODES: readonly string[] = ["fix", "merge", "sync", "verify_post_release"];
 
 const FIX_MODE_LABELS: Readonly<Record<string, string>> = {
   fix: "自動修正",
@@ -64,6 +64,7 @@ const FIX_MODE_LABELS: Readonly<Record<string, string>> = {
   drop: "変更を外す",
   reapply: "外した変更を戻す",
   salvage: "修正をdevelopへ戻す",
+  verify_post_release: "公開後の自動確認",
 };
 
 export type ReleaseJobRow = {

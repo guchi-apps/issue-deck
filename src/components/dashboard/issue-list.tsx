@@ -1414,7 +1414,19 @@ export function IssueList({
             </span>
           </p>
           {leftoverReason && (
-            <p className="text-xs text-muted-foreground">{LEFTOVER_VIEW_REASON[leftoverReason]}</p>
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <span
+                className={cn(
+                  "rounded border px-1 py-px text-[10px] font-bold whitespace-nowrap",
+                  leftoverReason === "verification"
+                    ? "border-sky-500/50 bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
+                    : "border-violet-500/50 bg-violet-50 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300",
+                )}
+              >
+                {leftoverReason === "verification" ? "公開後の確認" : "公開後の作業"}
+              </span>
+              <span>{LEFTOVER_VIEW_REASON[leftoverReason]}</span>
+            </p>
           )}
           <div
             className={cn(

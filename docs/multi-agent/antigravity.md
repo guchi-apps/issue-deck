@@ -19,11 +19,19 @@
 2. Antigravity CLI を導入し、poller と同じユーザーで `agy login` を済ませる。`agy login --status` と `gh auth status` を確認する。
 3. 端末で一度 `agy` を起動し、初回設定（配色・利用規約・操作データの収集の可否）を本人が選ぶ。済んでいないと、起動したセッションはこの画面で止まり「まだ開始していません」になる。
 
+### フォルダの信頼確認（#6876）
+
+`agy` は起動直後に `Do you trust the contents of this project?` を出し、答えるまで指示もフックも動かない。記録は `~/.gemini/antigravity-cli/settings.json` の `trustedWorkspaces` へ worktree のパス単位で残るため、何もしないと Issue ごとに止まる。
+
+- ランチャーは、**人が本体チェックアウトを信頼した記録があるリポジトリに限り**、その worktree を `--settings` の `trustedWorkspaces` で渡す。効くのはそのセッションだけで、利用者の設定ファイルには書かない（1.6.7 で確認。渡すと確認が出ず、渡さないと出る）。
+- 記録として読むのは、Claude Code の `~/.claude.json`（`hasTrustDialogAccepted`）と上の `trustedWorkspaces`。読めない・見つからないときは引き継がず、端末で人が答える（`scripts/lib/claude-trust.sh` の `claude_trust_is_confirmed`）。
+- 記録が無いリポジトリでは、本体チェックアウトで `agy` か `claude` を一度起動して答える。
+
 フックの手作業登録は要らない。ランチャーがセッションごとのディレクトリへ `hooks.json` を作り、`--add-dir` で読ませる。利用者の `~/.gemini` は書き換えない。
 
 ## 起動方式と権限
 
-`agy --no-server --mode accept-edits --settings <許可・拒否の規則> --add-dir <フック> --prompt-interactive <指示>` で起動する。
+`agy --no-server --mode accept-edits --settings <許可・拒否の規則と信頼済みの worktree> --add-dir <フック> --prompt-interactive <指示>` で起動する。
 
 - 作業ツリー内のファイル編集は自動で通る。
 - コマンドは、Claude Code 向けの許可規則（`scripts/lib/agent-allowed-tools.sh`）を変換したものと Gemini 用の追加分だけが確認なしで動く。ほかは端末で確認を求める。**この待ちは画面に出ない**ので、動きが止まったら `tmux attach` で確かめる。
@@ -31,11 +39,18 @@
 - `--dangerously-skip-permissions` は使わない。
 - `--mode auto` とサンドボックスは使わない。非特権 user namespace を制限したホスト（Ubuntu 24.04 の既定）では使えず、既定モードに落ちるため。
 
-### Gitの調査
+### Gitの調査と定型操作
 
 `git grep`・`git blame`・`git ls-tree`は直接許可せず、起動指示に示されるissue-deck本体の絶対パスの `scripts/agent-git-read.py` を使う。例えば `agent-git-read.py grep -n <検索語>`、`agent-git-read.py blame <ファイル>`、`agent-git-read.py ls-tree -r --name-only HEAD` とする。許可するオプションはスクリプト内の一覧に限り、それ以外は拒否する。外部プログラムを起動する `git grep -O` や、作業ツリー外のファイルを指定する引数は通さない。必要なオプションが一覧にないときは通常のGitコマンドで確認を受ける。
 
-直近のGemini会話記録で確認待ちとして残った遠隔接続を伴う調査は、接続先や対象を制限できないため追加しない。汎用のファイル読み取りコマンドも追加しない。許可は新たに起動するセッションに適用され、利用者の設定ファイルは変更しない。
+定型操作として以下を許可する（#6867）。
+
+- **絶対パスの専用スクリプト（`agent_gemini_allowed_tools`）**: `scripts/fetch-issue-images.sh`（画像の取得）・`scripts/lib/issue-artifact.sh`（見た目案の登録）・`scripts/agent-file-type.py`（ファイル種別の確認）。作業ツリー側の相対パスは許可しない。
+- **`file` は直接許可しない**: `-C`（ファイル書き込み）・`-m`（任意マジックファイル）・`-f`（ファイルリスト読み込み）・`-S`（サンドボックス無効化）や作業ツリー外の秘密ファイル指定を通してしまうため、`agent-file-type.py` でオプション（`-b`・`-i`・`--mime`・`--mime-type`・`--mime-encoding`・`--extension`・`-k`・`-N` 等）と対象パス（作業ツリー内と取得済み画像ディレクトリのみ。シンボリックリンク解決後に判定）を制限する。
+- **検証・型生成コマンド（`agent_allowed_tools`）**: `npx prisma generate`・`pnpm exec vitest`・`pnpm exec tsc`・`pnpm exec eslint`・`pnpm exec prisma generate`（`prisma db`・`prisma migrate` は含めない）。
+- **起動指示への使い方記載**: 画像取得・見た目案登録・ファイル種別確認・秘密値の登録依頼／生成・質問JSONの最小形式は `agent_cli_gemini_supplement` に記載し、作業フォルダ外のスクリプト本体を読みに行かなくて済むようにする。
+
+直近のGemini会話記録で確認待ちとして残った遠隔接続を伴う調査は、接続先や対象を制限できないため追加しない。汎用のファイル読み取りコマンドや、作業フォルダ外の全ファイル常時許可も追加しない。許可は新たに起動するセッションに適用され、利用者の設定ファイルは変更しない。
 
 ### 実測した挙動（`agy` 1.6.7）
 
@@ -77,7 +92,7 @@
 - **動作した工程**
   - 起動と指示読込（tmux セッション起動、`CLAUDE.md`・指示ファイルの読み込み）
   - 調査（`read_file`、`git`・`gh` の単発実行）
-  - アーティファクト登録（`scripts/lib/issue-artifact.sh` による URL 発行。ただし `scripts/lib/agent-allowed-tools.sh` の `agent_gemini_allowed_tools` には未登録）
+  - アーティファクト登録（`scripts/lib/issue-artifact.sh` による URL 発行。当時は `scripts/lib/agent-allowed-tools.sh` の `agent_gemini_allowed_tools` に未登録だったが、#6867 で絶対パス登録済み）
   - 計画の提出・修正依頼の受信・再提出・画面からの承認（`scripts/submit-plan.sh`。待機完了の通知受信を含む）
   - コメント投稿（リダイレクトを避けるためファイルへ書いて `gh issue comment <番号> --body-file <path>` で実行）
   - テスト実行（`pnpm test scripts/agent-cli.test.mjs scripts/antigravity-hook.test.mjs scripts/session-notify-turn-end.test.mjs`: `eslint` 0 errors / `tsc --noEmit` 0 errors / `vitest` 3 files 45 tests passed）

@@ -189,6 +189,8 @@ import {
   type YourTurnOtherList,
 } from "@/components/dashboard/your-turn-list";
 import { MobileYourTurnScreen } from "@/components/dashboard/mobile/mobile-your-turn-screen";
+import { PostReleaseChecklistPanel } from "@/components/dashboard/post-release-checklist-panel";
+import { usePostReleaseChecklists } from "@/hooks/use-post-release-checklists";
 import { CountPlaceholder } from "@/components/dashboard/nav-count";
 import { publishScreenHref } from "@/lib/publish-flow/branch";
 import { recordHistoryPush } from "@/lib/history-stack";
@@ -1580,6 +1582,16 @@ export function IssueDeckShell({
     setReleaseNeeds(needs);
     setReleaseNeedsFailed(failed);
   }, []);
+  // 公開後の確認チェックリスト（#6815）。作業待ちとリリース履歴で同じ取得結果を共有する
+  const postReleaseChecklists = usePostReleaseChecklists(true);
+  const [selectedChecklistId, setSelectedChecklistId] = useState<string | null>(null);
+  const selectedChecklist = useMemo(
+    () =>
+      selectedChecklistId
+        ? (postReleaseChecklists.checklists.find((item) => item.publicationId === selectedChecklistId) ?? null)
+        : null,
+    [postReleaseChecklists.checklists, selectedChecklistId],
+  );
   const yourTurn = useMemo(() => {
     const select = (view: NavViewId) =>
       selectNavViewIssues(view, issues, UNFILTERED_ISSUE_FILTERS, currentUserLogin, issues, snoozedIssueIds);
@@ -1601,6 +1613,7 @@ export function IssueDeckShell({
       ),
       manualStepIssues: manualSteps.filter((issue) => manualReadiness.get(issue.id)?.ready),
       leftoverIssues: select("release-leftover"),
+      pendingChecklists: postReleaseChecklists.pendingChecklists,
     });
   }, [
     issues,
@@ -1612,6 +1625,7 @@ export function IssueDeckShell({
     snoozes,
     now,
     checkUserRunningIssueIds,
+    postReleaseChecklists.pendingChecklists,
   ]);
   const yourTurnCard = useMemo<YourTurnCardData>(() => {
     // PRと公開の材料がそろう前に数字を出さない（少ない数を「これで全部」と読ませない）
@@ -1634,7 +1648,10 @@ export function IssueDeckShell({
             : typeof publishCount === "string"
               ? publishCount
               : (prCount ?? 0) + (publishCount ?? 0) + yourTurn.checkUserIssueIds.length,
-        work: yourTurn.manualStepIssueIds.length + yourTurn.leftoverIssueIds.length,
+        work:
+          yourTurn.postReleaseChecklistIds.length +
+          yourTurn.manualStepIssueIds.length +
+          yourTurn.leftoverIssueIds.length,
       },
     };
   }, [yourTurn, releaseNeeds, isReleaseNeedsFailed, openPullRequests.fetchedAt, openPullRequests.error]);
@@ -2269,6 +2286,7 @@ export function IssueDeckShell({
         : undefined;
 
   function selectYourTurnIssue(issue: Issue) {
+    setSelectedChecklistId(null);
     if (isMobileViewport) {
       selectIssue(issue);
       return;
@@ -2278,8 +2296,14 @@ export function IssueDeckShell({
   }
 
   function selectYourTurnPullRequest(pullRequest: PullRequestSummary) {
+    setSelectedChecklistId(null);
     if (isMobileViewport) selectPullRequest(pullRequest.id);
     else setFilters({ pr: pullRequest.id, issue: null });
+  }
+
+  function selectYourTurnChecklist(checklist: { publicationId: string }) {
+    setSelectedChecklistId(checklist.publicationId);
+    if (!isMobileViewport) setFilters({ issue: null, pr: null });
   }
 
   function openYourTurnPublish(entry: PublishEntry) {
@@ -2305,27 +2329,38 @@ export function IssueDeckShell({
 
   /** 承認待ち・作業待ちの一覧に渡すもの。PCとスマホで共有する */
   function yourTurnListProps(kind: YourTurnKind): ComponentProps<typeof IssueList> {
+    const workChecklists = kind === "work" ? postReleaseChecklists.pendingChecklists : [];
     const pinnedCount =
-      kind === "approval" ? yourTurn.publishEntries.length + yourTurnLists.pullRequests.length : 0;
+      kind === "approval"
+        ? yourTurn.publishEntries.length + yourTurnLists.pullRequests.length
+        : workChecklists.length;
     return {
       title: YOUR_TURN_LABEL[kind],
       issues: yourTurnLists[kind],
       showTodo: true,
-      selectedIssueId: selectedIssue?.id ?? null,
+      selectedIssueId: selectedChecklistId ? null : (selectedIssue?.id ?? null),
       onSelectIssue: selectYourTurnIssue,
       onOpenTodo: selectYourTurnIssue,
       headerExtra: <YourTurnOtherLists kind={kind} onSelect={openYourTurnOtherList} />,
       pinnedCount,
       pinnedSection:
         pinnedCount > 0 ? (
-          <YourTurnPinnedRows
-            publishEntries={yourTurn.publishEntries}
-            pullRequests={yourTurnLists.pullRequests}
-            selectedPullRequestId={filters.pr}
-            onOpenPublish={openYourTurnPublish}
-            onSelectPullRequest={selectYourTurnPullRequest}
-            onOpenPullRequest={selectYourTurnPullRequest}
-          />
+          kind === "approval" ? (
+            <YourTurnPinnedRows
+              publishEntries={yourTurn.publishEntries}
+              pullRequests={yourTurnLists.pullRequests}
+              selectedPullRequestId={filters.pr}
+              onOpenPublish={openYourTurnPublish}
+              onSelectPullRequest={selectYourTurnPullRequest}
+              onOpenPullRequest={selectYourTurnPullRequest}
+            />
+          ) : (
+            <YourTurnPinnedRows
+              checklists={workChecklists}
+              selectedChecklistId={selectedChecklistId}
+              onSelectChecklist={selectYourTurnChecklist}
+            />
+          )
         ) : undefined,
       dispatch,
       snoozes,
@@ -2579,6 +2614,8 @@ export function IssueDeckShell({
                   onToggleCheckTarget={handleSetReleaseCheckTarget}
                   onOpenPullRequest={selectPullRequestModal}
                   onCreateFixIssue={openIssueDraftDialog}
+                  postReleaseChecklistByKey={postReleaseChecklists.checklistByReleaseKey}
+                  postReleaseChecklistActions={postReleaseChecklists.actions}
                 />
               )}
 
@@ -2674,9 +2711,15 @@ export function IssueDeckShell({
                     approval: renderTurnCount(yourTurnCard.counts.approval),
                     work: renderTurnCount(yourTurnCard.counts.work),
                   }}
-                  onChangeKind={(kind) => selectMobileYourTurn(kind, { history: "replace" })}
+                  onChangeKind={(kind) => {
+                    setSelectedChecklistId(null);
+                    selectMobileYourTurn(kind, { history: "replace" });
+                  }}
                   onBack={goBack}
                   list={yourTurnListProps(mobileScreen.kind)}
+                  selectedChecklist={mobileScreen.kind === "work" ? selectedChecklist : null}
+                  checklistActions={postReleaseChecklists.actions}
+                  onCloseChecklist={() => setSelectedChecklistId(null)}
                 />
               )}
 
@@ -3019,7 +3062,18 @@ export function IssueDeckShell({
                 style={{ width: issueListWidth.width, maxWidth: "50vw" }}
               />
               <ResizeHandle onDragStart={issueListWidth.handleDragStart} className="hidden md:block" />
-              {filters.pr ? renderPcPullRequestDetail() : renderPcIssueDetail()}
+              {filters.pane === "work" && selectedChecklist ? (
+                <div className="hidden flex-1 overflow-hidden md:flex">
+                  <PostReleaseChecklistPanel
+                    checklist={selectedChecklist}
+                    actions={postReleaseChecklists.actions}
+                  />
+                </div>
+              ) : filters.pr ? (
+                renderPcPullRequestDetail()
+              ) : (
+                renderPcIssueDetail()
+              )}
             </>
           ) : filters.pane === "remote-sessions" ? (
             <div className="hidden min-w-0 flex-1 overflow-hidden md:block">
@@ -3096,6 +3150,8 @@ export function IssueDeckShell({
                   onToggleCheckTarget={handleSetReleaseCheckTarget}
                   onOpenPullRequest={selectPullRequestModal}
                   onCreateFixIssue={openIssueDraftDialog}
+                  postReleaseChecklistByKey={postReleaseChecklists.checklistByReleaseKey}
+                  postReleaseChecklistActions={postReleaseChecklists.actions}
                 />
               </div>
             </div>

@@ -530,6 +530,18 @@ describe("reportDispatchSessions", () => {
       expect(result.escalated).toBe(1);
     });
 
+    it("実際のエージェントを引き上げへ渡す（#6876）", async () => {
+      findMany.mockResolvedValueOnce([existingRow()]).mockResolvedValueOnce([]);
+
+      await reportDispatchSessions({
+        hostName: "subpc",
+        sessions: [report({ claudeStarting: true, agent: "gemini" })],
+        now: NOW,
+      });
+
+      expect(escalateNotStartedSession).toHaveBeenCalledWith(expect.objectContaining({ agent: "gemini" }));
+    });
+
     it("同じ報告が続く間は知らせ直さない", async () => {
       findMany
         .mockResolvedValueOnce([existingRow({ activity: "NOT_STARTED" })])
