@@ -50,6 +50,7 @@ import {
 
 import { DeviceBuildInstructions, shortOid } from "@/components/dashboard/device-build-instructions";
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
+import { useRememberedDetails, useRememberedScroll, useRememberedState } from "@/components/dashboard/screen-memory";
 import { PullRequestChecksStrip } from "@/components/dashboard/pull-request-checks-strip";
 import {
   PullRequestHealthRow,
@@ -594,6 +595,9 @@ function IssueBlockingLine({ tracking }: { tracking?: BranchFlowIssueTracking | 
   );
 }
 
+/** スマホで指で押せる高さにする、流れ図のIssue・PRのリンク（#6839） */
+const TOUCH_LINK_CLASS = "max-md:inline-flex max-md:min-h-9 max-md:flex-wrap max-md:items-center";
+
 function IssueLine({
   repositoryFullName,
   issue,
@@ -611,12 +615,12 @@ function IssueLine({
       <GithubReferenceLink
         href={`https://github.com/${repositoryFullName}/issues/${issue.number}`}
         reference={{ repositoryFullName, number: issue.number, kind: "issue" }}
-        className="min-w-0 max-w-full break-words text-xs text-primary hover:underline"
+        className={cn("min-w-0 max-w-full break-words text-xs text-primary hover:underline", TOUCH_LINK_CLASS)}
       >
         Issue #{issue.number}
         {issue.title && !sameTitle ? ` ${issue.title}` : ""}
+        {sameTitle && <span className="ml-1 text-muted-foreground">（PRと同じ題）</span>}
       </GithubReferenceLink>
-      {sameTitle && <span className="text-xs text-muted-foreground">（PRと同じ題）</span>}
       {issue.progress && (
         <PullRequestMetaBadge>{getProgressStatusDef(issue.progress).label}</PullRequestMetaBadge>
       )}
@@ -655,7 +659,8 @@ function ReferencedPullRequestsLine({
           <GithubReferenceLink
             href={pullRequest.htmlUrl}
             reference={{ repositoryFullName, number: pullRequest.number, kind: "pull" }}
-            className="min-w-0 max-w-full break-words text-xs text-primary hover:underline"
+            overlay
+            className={cn("min-w-0 max-w-full break-words text-xs text-primary hover:underline", TOUCH_LINK_CLASS)}
           >
             {pullRequest.kind === "release" ? "本番PR" : "PR"} #{pullRequest.number}
           </GithubReferenceLink>
@@ -691,7 +696,7 @@ function RelatedIssuesLine({
           <GithubReferenceLink
             href={`https://github.com/${repositoryFullName}/issues/${issue.number}`}
             reference={{ repositoryFullName, number: issue.number, kind: "issue" }}
-            className="min-w-0 max-w-full break-words text-xs text-primary hover:underline"
+            className={cn("min-w-0 max-w-full break-words text-xs text-primary hover:underline", TOUCH_LINK_CLASS)}
           >
             #{issue.number}
             {issue.title ? ` ${issue.title}` : ""}
@@ -732,6 +737,7 @@ function ManualStepLine({
         reference={{ repositoryFullName, number: manualStep.number, kind: "issue" }}
         className={cn(
           "min-w-0 max-w-full break-words text-xs hover:underline",
+          TOUCH_LINK_CLASS,
           isOpen ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground",
         )}
       >
@@ -836,7 +842,8 @@ function PullRequestLine({
           number: pullRequest.number,
           kind: "pull",
         }}
-        className="min-w-0 max-w-full break-words text-xs font-medium hover:underline"
+        overlay
+        className={cn("min-w-0 max-w-full break-words text-xs font-medium hover:underline", TOUCH_LINK_CLASS)}
       >
         #{pullRequest.number} {pullRequest.title}
       </GithubReferenceLink>
@@ -1026,7 +1033,8 @@ function BumpPullRequestLine({
           number: pullRequest.number,
           kind: "pull",
         }}
-        className="min-w-0 max-w-full break-words text-xs hover:underline"
+        overlay
+        className={cn("min-w-0 max-w-full break-words text-xs hover:underline", TOUCH_LINK_CLASS)}
       >
         #{pullRequest.number} {pullRequest.title}
       </GithubReferenceLink>
@@ -1547,12 +1555,16 @@ function ReleaseFlowGraph({
   onMerged: (pullRequest: PullRequestSummary) => void;
 }) {
   // 「過去のリリース」アコーディオンの開閉。既定は閉じる（#4721）
-  const [releasedOpen, setReleasedOpen] = useState(false);
+  // 開閉は、詳細へ移って戻ったときに元へ戻せるよう覚えておく（#6839）
+  const memoryKey = `flow:${repository.repositoryFullName}`;
+  const [releasedOpen, setReleasedOpen] = useRememberedState(`${memoryKey}:released`, false);
+  const workingFlowDetails = useRememberedDetails(`${memoryKey}:working-flow`, true);
   // 新方式の「作業中のPR」「公開中のバージョン」の開閉（#6160）。閉じている間の手作業を下に出すのに使う
-  const [workingOpen, setWorkingOpen] = useState(false);
-  const [liveOpen, setLiveOpen] = useState(false);
+  const [workingOpen, setWorkingOpen] = useRememberedState(`${memoryKey}:working`, false);
+  const [liveOpen, setLiveOpen] = useRememberedState(`${memoryKey}:live`, false);
+  const [waitingOpen, setWaitingOpen] = useRememberedState(`${memoryKey}:waiting`, false);
   // その中で出している版の数。直前の版だけを出し、「さらに表示」で1版ずつ過去へ続ける（#4830）
-  const [releasedShownCount, setReleasedShownCount] = useState(1);
+  const [releasedShownCount, setReleasedShownCount] = useRememberedState(`${memoryKey}:released-count`, 1);
   // クローズ（未マージ）のレーンは常に隠す（#5452。以前は「クローズも表示」で出せた）
   const activeLanes = repository.activeLanes.filter((lane) => !isClosedLane(lane));
 
@@ -1746,6 +1758,8 @@ function ReleaseFlowGraph({
         {waiting.length > 0 && (
           <PublishSectionCard
             testId="publish-waiting-prs"
+            open={waitingOpen}
+            onOpenChange={setWaitingOpen}
             icon={<Hourglass className="size-4 text-amber-600 dark:text-amber-400" aria-hidden />}
             title="公開待ちのPR"
             summary={
@@ -1936,7 +1950,7 @@ function ReleaseFlowGraph({
 
           <ul className="relative">
             <li className="relative mb-3 rounded-md border bg-card">
-              <details open className="group/flow">
+              <details {...workingFlowDetails} className="group/flow">
                 <FlowSummary
                   icon={<Play className="size-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden />}
                 >
@@ -2153,6 +2167,8 @@ function ReleaseGroupHeaderWithLanes({
     : splitLanesByReleaseCandidate(group);
   const released = group.mergedAt !== null;
   const hasCandidate = released || group.pullRequest !== null || !!group.deployingCandidate || !!deviceBuild;
+  const candidateDetails = useRememberedDetails(`flow:${repositoryFullName}:candidate:${group.key}`, hasCandidate);
+  const waitingDetails = useRememberedDetails(`flow:${repositoryFullName}:reflected:${group.key}`);
 
   const header = (
     <ReleaseGroupHeader
@@ -2191,7 +2207,7 @@ function ReleaseGroupHeaderWithLanes({
   const candidateSection = (
     <li className="relative mb-3 rounded-md border bg-card">
       {/* リリース候補が無い間は中身が見出しと操作だけなので、既定で閉じる */}
-      <details open={hasCandidate} className="group/flow">
+      <details {...candidateDetails} className="group/flow">
         <FlowSummary
           icon={
             released ? (
@@ -2220,7 +2236,7 @@ function ReleaseGroupHeaderWithLanes({
       {/* 並びは上流から下流へ: developへ反映済み→リリース候補（#4830） */}
       {waiting.length > 0 && (
         <li className="relative mb-3 rounded-md border bg-card" data-testid="release-waiting-prs">
-          <details className="group/flow">
+          <details {...waitingDetails} className="group/flow">
             <FlowSummary
               icon={<GitMerge className="size-4 shrink-0 text-violet-600 dark:text-violet-400" aria-hidden />}
             >
@@ -2946,7 +2962,7 @@ export function BranchFlowView({
     string | null
   >("issue-deck:branch-flow-selected-repository", null);
 
-  const [openRepositories, setOpenRepositories] = useState<Set<string>>(new Set());
+  const [openRepositories, setOpenRepositories] = useRememberedState<Set<string>>("flow:open-repositories", new Set());
 
   // リンクから開いたリポジトリ（#5970）。「公開画面で見る」・通知は以前`repos`（左メニューの絞り込み）で
   // 来ていたため、そのリポジトリが一覧の先頭へ寄り（#1750）、URLに残る間は並びが崩れたままだった。
@@ -2963,12 +2979,12 @@ export function BranchFlowView({
     appliedFocusRef.current = focusParam;
     if (!focusParam) return;
     // 指定が変わった瞬間にだけ反映する（refで1回に抑えてある）
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setOpenRepositories((prev) => new Set([...prev, focusParam]));
     setSelectedRepositoryFullName(focusParam);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setFocusedRepositoryFullName(focusParam);
     navigateParams((params) => params.delete(PUBLISH_SCREEN_FOCUS_PARAM), { history: "replace" });
-  }, [focusParam, navigateParams, setSelectedRepositoryFullName]);
+  }, [focusParam, navigateParams, setOpenRepositories, setSelectedRepositoryFullName]);
 
 
   // 引っ張って更新（#1958）。タッチを受けるのはスクロール領域を包む枠で、スクロール位置は
@@ -3063,11 +3079,10 @@ export function BranchFlowView({
     if (expandedKey === "") return;
     const names = expandedKey.split(",");
     // 選択が変わった瞬間にだけ開く（refで1回に抑えてある）ので、描画のたびには走らない
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setOpenRepositories((prev) => new Set([...prev, ...names]));
     // 2ペインでは同時に1件しか出せないので、先頭の1件を右へ出す（#2157）
     setSelectedRepositoryFullName(names[0]);
-  }, [expandedKey, setSelectedRepositoryFullName]);
+  }, [expandedKey, setOpenRepositories, setSelectedRepositoryFullName]);
 
   // マージ後の後始末は親が持つ（#1756）。渡されていない場合は取り直すだけに縮退させる
   function handleMerged(pullRequest: PullRequestSummary) {
@@ -3083,6 +3098,16 @@ export function BranchFlowView({
       return next;
     });
   }
+
+  // 詳細から戻ったときは、元のスクロール位置へ戻す（#6839）。リンクで1件を開きに来たときは戻さない
+  const [listScroller, setListScroller] = useState<HTMLDivElement | null>(null);
+  const handleListScrollRef = useCallback((node: HTMLDivElement | null) => {
+    pullScrollRef.current = node;
+    setListScroller(node);
+  }, []);
+  const restoreScroll = focusParam === null && focusedRepositoryFullName === null;
+  useRememberedScroll(listScroller, "flow:scroll:list", restoreScroll);
+  useRememberedScroll(detailHost, `flow:scroll:detail:${selectedRepositoryFullName ?? ""}`, restoreScroll);
 
   // 2ペインでは押すたびに畳まず、押した行を右へ出す（#2157）。同じ行をもう一度押しても
   // 閉じない——右ペインが空になるだけで、得るものが無い
@@ -3274,7 +3299,7 @@ export function BranchFlowView({
         <PullToRefreshIndicator pull={pull} />
 
         <div
-          ref={pullScrollRef}
+          ref={handleListScrollRef}
           className={cn(
             "max-md:overflow-x-hidden overflow-y-auto overscroll-contain",
             isSplit ? "shrink-0 border-r" : "flex-1",

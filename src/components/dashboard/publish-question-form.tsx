@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ReferenceLines, ReferenceText } from "@/components/dashboard/publish/publish-reference-text";
 import { Button } from "@/components/ui/button";
 import type { PublishFlow } from "@/hooks/use-publish-flow";
 import type { PublishQuestionView } from "@/lib/publish-flow/types";
@@ -13,7 +14,9 @@ import { cn } from "@/lib/utils";
 export function PublishQuestionForm({
   question,
   flow,
+  repositoryFullName,
 }: {
+  repositoryFullName: string;
   question: PublishQuestionView;
   flow: PublishFlow;
 }) {
@@ -23,9 +26,13 @@ export function PublishQuestionForm({
 
   return (
     <div role="group" aria-label="質問" className="flex min-w-0 flex-col gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-2.5 py-2">
-      <p role="alert" className="font-semibold break-words">{question.question}</p>
+      <p role="alert" className="font-semibold break-words">
+        <ReferenceText text={question.question} repositoryFullName={repositoryFullName} />
+      </p>
       {question.detail && (
-        <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-muted-foreground">{question.detail}</p>
+        <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-muted-foreground">
+          <ReferenceLines text={question.detail} repositoryFullName={repositoryFullName} />
+        </div>
       )}
       <ul className="flex flex-col gap-1">
         {question.options.map((option) => (
@@ -55,7 +62,7 @@ export function PublishQuestionForm({
         ))}
       </ul>
       {question.recommendation && question.reason && (
-        <p className="break-words text-muted-foreground">おすすめの理由: {question.reason}</p>
+        <p className="break-words text-muted-foreground">おすすめの理由: <ReferenceText text={question.reason} repositoryFullName={repositoryFullName} /></p>
       )}
       <textarea
         aria-label="指示（自由記述）"
