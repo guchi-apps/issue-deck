@@ -36,13 +36,13 @@ import {
   buildCodexResumeCommand,
   buildSessionOpenTarget,
 } from "@/lib/dispatch/session-open-target";
+import { describeSessionModelLabel } from "@/lib/dispatch/release-activity-rows";
 import { selectHostCodexPairingJob } from "@/lib/dispatch/queue-summary";
 import { buildSessionTerminalCommands } from "@/lib/dispatch/session-terminal-command";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import type { SessionTimelineEventView } from "@/lib/dispatch/session-timeline";
 import { formatDateTime, formatDateTimeFull, formatTimeOfDay } from "@/lib/format-date-time";
 import { formatRelativeDate } from "@/lib/format-relative-date";
-import { sessionUsageModelLabel } from "@/lib/session-usage-view";
 import { cn } from "@/lib/utils";
 
 /**
@@ -275,7 +275,11 @@ export function SessionDetail({
   const openTarget = buildSessionOpenTarget(session);
   const resumeCommand = openTarget?.kind === "codex" ? buildCodexResumeCommand(openTarget.threadId) : null;
   const modelLabel =
-    session.models.length > 0 ? session.models.map(sessionUsageModelLabel).join("、") : null;
+    session.models.length > 0
+      ? session.models.map(describeSessionModelLabel).join("、")
+      : session.requestedModel && session.requestedModel !== "auto"
+        ? `${describeSessionModelLabel(session.requestedModel)}（指定）`
+        : null;
   const agent = resolveIssueImplementationAgent(session);
   const effort = session.effort ?? null;
   // どの端末・エージェント・モデル・エフォートで動いているか（#6845）。分からない項目は出さない

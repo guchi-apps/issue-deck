@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DispatchJobView } from "@/lib/dispatch/dispatch-job";
 import {
   describeAgentModelText,
+  describeSessionModelLabel,
   describeOffHostRelease,
   describeReleaseActionsStage,
   selectOffHostReleases,
@@ -90,6 +91,16 @@ describe("selectReleaseJobRows", () => {
   });
 });
 
+describe("describeSessionModelLabel", () => {
+  it("Claude別名・DeepSeek・Gemini・転記モデルIDを短い表示名へ揃える（#6864）", () => {
+    expect(describeSessionModelLabel("sonnet")).toBe("Sonnet 5.6");
+    expect(describeSessionModelLabel("opus")).toBe("Opus 5.6");
+    expect(describeSessionModelLabel("deepseek-flash")).toBe("DeepSeek Flash");
+    expect(describeSessionModelLabel("gemini-helium-medium")).toBe("Gemini Helium");
+    expect(describeSessionModelLabel("gpt-6.2-sol")).toBe("GPT-6.2 Sol");
+  });
+});
+
 describe("describeAgentModelText", () => {
   it("転記のモデルIDも短い呼び名にする", () => {
     expect(describeAgentModelText("claude", "claude-sonnet-5-5")).toBe("Claude Sonnet 5.5");
@@ -97,6 +108,14 @@ describe("describeAgentModelText", () => {
 
   it("指定が無ければエージェント名だけ", () => {
     expect(describeAgentModelText("claude", null)).toBe("Claude Code");
+    expect(describeAgentModelText("codex", null)).toBe("Codex CLI");
+    expect(describeAgentModelText("gemini", null)).toBe("Gemini");
+  });
+
+  it("DeepSeekとGeminiのモデル名ではエージェント名を重複させない（#6864）", () => {
+    expect(describeAgentModelText("claude", "deepseek-flash")).toBe("DeepSeek Flash");
+    expect(describeAgentModelText("gemini", "gemini-helium-medium")).toBe("Gemini Helium");
+    expect(describeAgentModelText("codex", "gpt-6.2-sol")).toBe("Codex GPT-6.2 Sol");
   });
 });
 

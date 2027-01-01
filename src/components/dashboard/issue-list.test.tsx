@@ -441,9 +441,30 @@ describe("Issue一覧のモデル・実行ホスト表示（#5581）", () => {
     expect(screen.queryByText("Codex")).toBeNull();
   });
 
-  it("モデルがまだ分からないときは「モデル確認中」を出す", () => {
+  it("モデルがまだ分からないときはエージェント名を先に出す（#6864）", () => {
     renderList({ dispatch: makeDispatch([makeSession({ codexThreadKnown: false, models: [] })]) });
-    expect(screen.getByText("モデル確認中")).toBeTruthy();
+    expect(screen.getByText("Codex（モデル確認中）")).toBeTruthy();
+  });
+
+  it("Claude・Geminiの未集計セッションでも判明しているエージェント名・指定モデルを先に出す（#6864）", () => {
+    const cases: Array<[Partial<DispatchSessionView>, string]> = [
+      [{ agent: "claude", codexThreadKnown: null, models: [] }, "Claude（モデル確認中）"],
+      [{ agent: "claude", codexThreadKnown: null, models: [], requestedModel: "opus" }, "Opus 5.6（確認中）"],
+      [
+        { agent: "claude", codexThreadKnown: null, models: [], requestedModel: "deepseek-flash" },
+        "DeepSeek Flash（確認中）",
+      ],
+      [{ agent: "gemini", codexThreadKnown: null, models: [] }, "Gemini"],
+      [
+        { agent: "gemini", codexThreadKnown: null, models: [], requestedModel: "gemini-helium-medium" },
+        "Gemini Helium",
+      ],
+    ];
+    for (const [overrides, expected] of cases) {
+      const { unmount } = renderList({ dispatch: makeDispatch([makeSession(overrides)]) });
+      expect(screen.getByText(expected)).toBeTruthy();
+      unmount();
+    }
   });
 
   it("セッションが無いIssueにはモデル表示を出さない", () => {

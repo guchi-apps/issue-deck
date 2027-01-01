@@ -173,6 +173,14 @@ describe("SessionDetailの実行環境とAgent Pit（#6845）", () => {
     expect(screen.getByRole("list", { name: "実行環境" }).textContent).not.toContain("エフォート");
   });
 
+  it("実モデル未確定でも起動時の指定モデルがあれば環境欄に出す（#6864）", () => {
+    openDetail({ agent: "gemini", models: [], requestedModel: "gemini-helium-medium" });
+
+    const environment = screen.getByRole("list", { name: "実行環境" }).textContent;
+    expect(environment).toContain("Gemini");
+    expect(environment).toContain("Gemini Helium（指定）");
+  });
+
   it("生きていないセッションにはAgent Pitを出さない", () => {
     openDetail({ state: "GONE" });
 
