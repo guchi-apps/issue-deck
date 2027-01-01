@@ -64,6 +64,7 @@ export async function GET(request: NextRequest) {
         source: true,
         kind: true,
         repository: true,
+        repositoryFullName: true,
         issueNumber: true,
         prNumber: true,
         workflowName: true,

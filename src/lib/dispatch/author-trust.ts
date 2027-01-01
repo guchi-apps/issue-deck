@@ -76,10 +76,16 @@ export async function resolveAuthorTrust(
       select: { agent: true, claudeModel: true, codexModel: true },
     });
     // 起動の指定と違うモデルで動いた分（手元からの起動・切り替え）は使用量の記録で拾う
-    // ownerを確かめられない記録（`repositoryFullName`がnull）は、同名の別リポジトリのものかもしれないので使わない
+    // ownerを確かめられない記録（`repositoryFullName`がnull。旧pollerの報告・列を足す前の行）も、
+    // このリポジトリのものかもしれないので引く。信頼しない側の根拠にだけ使い、「記録あり」には数えない
+    const repositoryName = repositoryFullName.slice(repositoryFullName.indexOf("/") + 1);
     const usages = await db.sessionUsage.findMany({
-      where: { repositoryFullName, issueNumber, kind: "implementation" },
-      select: { models: true },
+      where: {
+        issueNumber,
+        kind: "implementation",
+        OR: [{ repositoryFullName }, { repositoryFullName: null, repository: repositoryName }],
+      },
+      select: { models: true, repositoryFullName: true },
     });
     const model =
       jobs.map(untrustedJobModel).find(Boolean) ?? usages.map((u) => untrustedUsedModel(u.models)).find(Boolean);
@@ -95,7 +101,7 @@ export async function resolveAuthorTrust(
     if (runAgent) return untrusted(`Issue #${issueNumber} の実装に ${runAgent} が使われた記録があります`);
 
     // ここまで来た使用量の記録は、読めて信頼しないモデルも無い（上で確認済み）
-    const known = jobs.length > 0 || usages.some((u) => namesUsedModel(u.models));
+    const known = jobs.length > 0 || usages.some((u) => u.repositoryFullName !== null && namesUsedModel(u.models));
     if (known) return { trust: "trusted", reason: "実装の記録に信頼しないモデルはありません" };
   }
 

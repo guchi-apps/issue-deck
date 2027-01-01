@@ -231,6 +231,7 @@ worktreeと一緒に消すが、**pushしていない作業が無いと確認で
 DeepSeekなどが実装したPRは、`reusable-claude-review-develop.yml`が別のモデル（Claude）に確認させてから自動マージする。
 
 - **判定はサーバーの記録だけ**（`POST /api/dispatch/pr-author-trust`、`src/lib/dispatch/author-trust.ts`）。起動ジョブの指定と使用量の記録のどちらかに、Claude・Codex・Gemini以外が一度でもあれば対象。許可リスト方式なので、モデルを増やすと既定で対象になる
+- ownerを確かめられない使用量（旧pollerの報告・`repositoryFullName`の列を足す前の行）は、短い名前とIssue番号が一致すれば対象の判定に含める。同名の別リポジトリの記録で対象になることがある。信頼する根拠には数えない
 - 記録の無いPR（`issue-<番号>`でないブランチなど）は、そのリポジトリで30日以内に対象のモデルを起動していれば対象
 - 対象のPRは必ずレビューし（不審な通信・コード、Issueと無関係な変更は差し戻し）、認証・DB・本番設定・Actions・Secrets・課金・依存関係・エージェントへの指示に触れれば`00.check-user`。自動修正へは渡さない
 - 今のHEADにClaudeの「問題なし」が無い、判定を問い合わせられない、のいずれでも自動マージしない

@@ -50,6 +50,8 @@ export type ModelPickOutcomeUsage = {
   kind: string;
   /** ownerを除いたリポジトリ名（`SessionUsage.repository`） */
   repository: string | null;
+  /** `owner/repo`。ownerを確かめられない行はnull */
+  repositoryFullName?: string | null;
   issueNumber: number | null;
   prNumber: number | null;
   workflowName: string | null;
@@ -166,27 +168,42 @@ export function buildModelPickOutcomes(
   // Issueごとの起動ジョブ（古い順）。最初の1件を判定の記録とする
   const launchesByIssue = new Map<string, ModelPickOutcomeLaunch[]>();
   for (const launch of [...launches].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
-    const key = issueKey(shortRepository(launch.repositoryFullName), launch.issueNumber);
+    const key = issueKey(launch.repositoryFullName.toLowerCase(), launch.issueNumber);
     const list = launchesByIssue.get(key) ?? [];
     list.push(launch);
     launchesByIssue.set(key, list);
   }
 
+  // ownerの無い使用量は、同じ短い名前の起動が1つのownerだけのときに限り結び付ける
+  const fullNamesByName = new Map<string, Set<string>>();
+  for (const launch of launches) {
+    const fullName = launch.repositoryFullName.toLowerCase();
+    const name = shortRepository(fullName);
+    fullNamesByName.set(name, (fullNamesByName.get(name) ?? new Set()).add(fullName));
+  }
+  const usageRepository = (usage: ModelPickOutcomeUsage): string | null => {
+    if (usage.repositoryFullName) return usage.repositoryFullName.toLowerCase();
+    const fullNames = usage.repository ? fullNamesByName.get(usage.repository.toLowerCase()) : undefined;
+    return fullNames?.size === 1 ? [...fullNames][0] : null;
+  };
+
   // PR番号しか持たない行のために、同じPRでIssue番号も持つ行からPR→Issueを引けるようにする
   const issueByPr = new Map<string, number>();
   for (const usage of usages) {
-    if (usage.repository && usage.prNumber !== null && usage.issueNumber !== null) {
-      issueByPr.set(issueKey(usage.repository, usage.prNumber), usage.issueNumber);
+    const repository = usageRepository(usage);
+    if (repository && usage.prNumber !== null && usage.issueNumber !== null) {
+      issueByPr.set(issueKey(repository, usage.prNumber), usage.issueNumber);
     }
   }
 
   const usagesByIssue = new Map<string, ModelPickOutcomeUsage[]>();
   for (const usage of usages) {
-    if (!usage.repository) continue;
+    const repository = usageRepository(usage);
+    if (!repository) continue;
     const issueNumber =
-      usage.issueNumber ?? (usage.prNumber !== null ? issueByPr.get(issueKey(usage.repository, usage.prNumber)) : undefined);
+      usage.issueNumber ?? (usage.prNumber !== null ? issueByPr.get(issueKey(repository, usage.prNumber)) : undefined);
     if (issueNumber === undefined || issueNumber === null) continue;
-    const key = issueKey(usage.repository, issueNumber);
+    const key = issueKey(repository, issueNumber);
     const list = usagesByIssue.get(key) ?? [];
     list.push(usage);
     usagesByIssue.set(key, list);
