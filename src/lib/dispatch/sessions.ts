@@ -824,11 +824,12 @@ async function resolveSessionModels(
       endedAt: { gte: earliest },
       OR: sessions.map((session) => ({
         host: session.host,
-        repository: session.repositoryFullName.split("/")[1] ?? session.repositoryFullName,
+        // ownerまで一致する行だけ。同名の別リポジトリのモデルを出さない
+        repositoryFullName: session.repositoryFullName,
         issueNumber: session.issueNumber,
       })),
     },
-    select: { host: true, repository: true, issueNumber: true, models: true, endedAt: true },
+    select: { host: true, repositoryFullName: true, issueNumber: true, models: true, endedAt: true },
     // 同じセッションに複数の転記が当たる（再開したセッション）ことがあるので、
     // 新しい順に読んで最初に当たったものを採る
     orderBy: { endedAt: "desc" },
@@ -839,7 +840,7 @@ async function resolveSessionModels(
     const latest = rows.find(
       (row) =>
         row.host === session.host &&
-        row.repository === repositoryName &&
+        row.repositoryFullName?.toLowerCase() === session.repositoryFullName.toLowerCase() &&
         row.issueNumber === session.issueNumber &&
         row.endedAt >= session.firstSeenAt,
     );

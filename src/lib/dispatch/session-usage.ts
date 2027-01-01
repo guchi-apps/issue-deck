@@ -70,6 +70,8 @@ export type SessionUsageReport = {
   /** `SESSION_USAGE_KINDS`のどれか、またはシェル側が先に足した新しい種別（#2832） */
   kind: string;
   repository: string | null;
+  /** 対象の`owner/repo`。本体チェックアウトの`origin`から確かめられた報告だけが持つ */
+  repositoryFullName: string | null;
   issueNumber: number | null;
   /** 全体レビューの対象PR（#6334）。送ってこない報告はnull */
   prNumber: number | null;
@@ -175,6 +177,16 @@ export function parseSessionUsageReport(value: unknown): SessionUsageReport | nu
     repository = truncate(rawRepository);
   }
 
+  // 無くても行は受ける。`repository`と名前が合わないものは持たせない
+  const rawFullName = input.repositoryFullName;
+  const repositoryFullName =
+    typeof rawFullName === "string" &&
+    rawFullName.length <= 191 &&
+    /^[^/\s]+\/[^/\s]+$/.test(rawFullName) &&
+    rawFullName.split("/")[1].toLowerCase() === repository?.toLowerCase()
+      ? rawFullName
+      : null;
+
   const rawIssue = input.issue;
   let issueNumber: number | null = null;
   if (rawIssue !== null && rawIssue !== undefined) {
@@ -265,6 +277,7 @@ export function parseSessionUsageReport(value: unknown): SessionUsageReport | nu
     transcript,
     kind,
     repository,
+    repositoryFullName,
     issueNumber,
     prNumber,
     releaseRepository,
@@ -343,6 +356,7 @@ export async function storeSessionUsage({
       kind: session.kind,
       repository: session.repository,
       issueNumber: session.issueNumber,
+      ...(session.repositoryFullName === null ? {} : { repositoryFullName: session.repositoryFullName }),
       // 送ってこない報告で、保存済みの番号を消さない
       ...(session.prNumber === null ? {} : { prNumber: session.prNumber }),
       ...(session.releaseRepository === null

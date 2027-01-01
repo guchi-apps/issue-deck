@@ -58,9 +58,23 @@ export async function loadUsageRepositoryScope(
     return (fullNamesByName.get(name)?.size ?? 0) > 1 ? fullName : name;
   }
 
+  const accessibleLower = new Set([...accessible].map((fullName) => fullName.toLowerCase()));
+
+  /**
+   * ownerの分かる行が、アクセスできないリポジトリのものか。短い名前だけで引くと
+   * 同名の自分のリポジトリに混ざるため、`canView`より先に確かめる
+   */
+  function isOthers(fullName: string | null | undefined): boolean {
+    if (!fullName) return false;
+    const [owner, name] = fullName.split("/");
+    const current = resolveRepositoryName ? resolveRepositoryName(name) : name;
+    return !accessibleLower.has(`${owner}/${current}`.toLowerCase());
+  }
+
   return {
     accessible,
     identify,
+    isOthers,
     label,
     /**
      * 利用者に見せてよい行か。ownerを特定できない行は、同じ名前の登録すべてに

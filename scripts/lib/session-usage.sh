@@ -344,6 +344,28 @@ def release_pr(cwd):
     return int(matched.group("pr")) if matched else None
 
 
+def repository_full_name(cwd):
+    """実装worktreeの`owner/repo`。本体チェックアウトの`origin`で確かめられなければNone
+
+    worktreeを消した後も読めるように、本体（`<base>-worktrees`の`<base>`）の設定を読む。
+    Codex側と同じ処理。**片方だけ直さない。**
+    """
+    matched = re.match(r"^(?P<base>.+)-worktrees/issue-[1-9][0-9]*$", cwd or "")
+    if not matched:
+        return None
+    try:
+        with open(os.path.join(matched.group("base"), ".git", "config"), encoding="utf-8") as handle:
+            config = handle.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+    url = re.search(
+        r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*\S*github\.com[:/]+'
+        r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?\s*(?:\n|$)",
+        config,
+    )
+    return url.group(1) if url else None
+
+
 def classify(cwd, manual_step=False):
     """作業ディレクトリ → (種別, 対象リポジトリ, Issue番号)
 
@@ -722,6 +744,7 @@ for raw_path in sys.stdin:
             kind=kind,
             kindLabel=KIND_LABELS.get(kind, kind),
             repository=repository,
+            repositoryFullName=repository_full_name(cwd),
             issue=issue,
             pr=release_pr(cwd),
             releaseRepository=attribution.group(1) if attribution and kind == "release-fix" else None,
@@ -806,6 +829,24 @@ NO_PROMPT_ISSUE_KINDS={"release-review","release-fix"}
 def release_pr(cwd):
     matched = RELEASE_REVIEW.search(cwd or "")
     return int(matched.group("pr")) if matched else None
+
+
+def repository_full_name(cwd):
+    # Claude側（`session_usage_aggregate`）と同じ処理。**片方だけ直さない。**
+    matched = re.match(r"^(?P<base>.+)-worktrees/issue-[1-9][0-9]*$", cwd or "")
+    if not matched:
+        return None
+    try:
+        with open(os.path.join(matched.group("base"), ".git", "config"), encoding="utf-8") as handle:
+            config = handle.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+    url = re.search(
+        r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*\S*github\.com[:/]+'
+        r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?\s*(?:\n|$)",
+        config,
+    )
+    return url.group(1) if url else None
 
 
 # `exec`の`input`（JavaScriptのソース）から、実際のシェルコマンドを取り出す。
@@ -1078,6 +1119,7 @@ for raw_path in sys.stdin:
            "inputCostUsd": round(in_cost, 4), "outputCostUsd": round(out_cost, 4),
            "contextTokens": total_input, "avgContext": round(total_input / responses) if responses else 0,
            "kind": kind, "kindLabel": LABELS[kind], "repository": repo, "issue": issue, "cwd": cwd,
+           "repositoryFullName": repository_full_name(cwd),
            "pr": release_pr(cwd),
            "transcript": path, "models": [model] if model else [], "firstAt": first_at, "lastAt": last_at,
            "planCostUsd": plan_cost_usd, "implementationCostUsd": implementation_cost_usd,
@@ -1468,6 +1510,7 @@ for row in data.get("sessions") or []:
             "transcript": transcript,
             "kind": row.get("kind") or "other",
             "repository": row.get("repository"),
+            "repositoryFullName": row.get("repositoryFullName"),
             "issue": row.get("issue"),
             "pr": row.get("pr"),
             "responses": row.get("responses") or 0,

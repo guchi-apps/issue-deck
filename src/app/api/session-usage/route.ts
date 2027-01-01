@@ -69,6 +69,7 @@ const SESSION_USAGE_SELECT = {
   host: true,
   kind: true,
   repository: true,
+  repositoryFullName: true,
   issueNumber: true,
   prNumber: true,
   responses: true,
@@ -337,7 +338,8 @@ async function listCurrentSessionUsage(
         endedAt: { gte: new Date(earliest) },
         OR: alive.map((session) => ({
           host: session.host,
-          repository: session.repositoryFullName.split("/")[1] ?? session.repositoryFullName,
+          // ownerまで一致する行だけを引く。同名の別リポジトリのぶんを混ぜない
+          repositoryFullName: session.repositoryFullName,
           issueNumber: session.issueNumber,
         })),
       },
@@ -524,13 +526,13 @@ async function fillReleaseIssues(
 
   const sums = await db.sessionUsage.groupBy({
     // Actionsの行はownerが実行URLにしか無いので、URLごとに分けて受け取る
-    by: ["repository", "issueNumber", "runUrl"],
+    by: ["repository", "repositoryFullName", "issueNumber", "runUrl"],
     where: { issueNumber: { in: numbers }, kind: { notIn: ["release-review", "release-fix"] } },
     _sum: { costUsd: true },
   });
   const costs = new Map<string, number>();
   for (const sum of sums) {
-    if (!sum.repository) continue;
+    if (!sum.repository || scope.isOthers(sum.repositoryFullName)) continue;
     const name = resolveRepositoryName ? resolveRepositoryName(sum.repository) : sum.repository;
     // ownerまで特定できる記録だけを足す。キーは公開行と同じ名前（同名の登録があればowner付き）
     const fullName = scope.identify({ repository: name, runUrl: sum.runUrl });
@@ -629,7 +631,9 @@ export async function GET(request: NextRequest) {
   // 換算レート用。帰属先を特定できない行も、プラン枠を消費した分には含める
   const allEntries = attributed.map(({ raw, entry }) => entry ?? raw);
   // 集計・一覧に出すのは、利用者がアクセスできるリポジトリの行だけ。特定できない自動修正は外す
-  const entries = attributed.flatMap(({ entry }) => (entry && scope.canView(entry) ? [entry] : []));
+  const entries = attributed.flatMap(({ entry }, index) =>
+    entry && !scope.isOthers(rows[index].repositoryFullName) && scope.canView(entry) ? [entry] : [],
+  );
   // **「いちばん新しい報告」は期間内の行だけで見る。** `rows`は5時間枠のウィンドウぶん
   // 期間の外まで広げて取得しているため、そのまま最大値を取ると期間の意味とずれる。
   const reportedAt = rows.reduce<Date | null>((latest, row) => {

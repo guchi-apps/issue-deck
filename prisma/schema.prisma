@@ -2458,6 +2458,9 @@ model SessionUsage {
   kind         String  @db.VarChar(32)
   /// 対象リポジトリ名（ownerを除く。例: `issue-deck`）。判定できなければnull
   repository   String? @db.VarChar(191)
+  /// 対象の`owner/repo`。ownerを確かめられない行と、この列より前の行はnullで、
+  /// 信頼判定やほかのリポジトリと混ざりうる応答には使わない
+  repositoryFullName String? @db.VarChar(191)
   /// 対象Issue番号。計画レビュー・横断質問など紐づかないセッションではnull
   issueNumber  Int?
   /// 対象PR番号。issueに紐づかないPR起点の実行（developへのPRレビュー等）で、
@@ -2530,6 +2533,7 @@ model SessionUsage {
   @@unique([host, agent, sessionId])
   @@index([endedAt])
   @@index([repository, issueNumber])
+  @@index([repositoryFullName, issueNumber])
 }
 
 /// リポジトリ名の変更履歴（#3613）。`SessionUsage.repository`はownerを除いた短い名前で、
