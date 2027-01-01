@@ -187,7 +187,9 @@ DeepSeekの実装セッションは`bwrap`の隔離内で動く。**境界は許
 取り込んで調べてからpushする。poller・回収はホストのworktree（手つかず）を見る。
 
 置き場は`<worktreeの置き場>/.deepseek-sandbox/<repo>-issue-<番号>`。`cleanup-worktrees.sh`が
-worktreeと一緒に消し、pushしていない作業があるものは残す。
+worktreeと一緒に消すが、**pushしていない作業が無いと確認できたものだけ**で、ほかは残す。中継は起動時と
+モデル・ツールの利用のたびに「未push作業あり」と記録し、下げるのは`Stop`フックで作業ツリー・stash・
+別ブランチを確かめられたときだけ（途中終了や通知の失敗では残る）。
 
 **ほかのClaudeのセッションと違う点**
 

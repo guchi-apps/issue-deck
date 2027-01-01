@@ -5,7 +5,7 @@
 // 実物のGitHub・issue-deck・DeepSeekは使わない。
 
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -176,6 +176,10 @@ esac
       IDS_PROJECTS_DIR: path.join(workDir, "projects"),
       APP_BASE_URL: `http://127.0.0.1:${model.address().port}`,
       DISPATCH_SECRET: "dummy",
+      // `Stop`の通知が、実行している人の設定・tmuxのセッションに触れないようにする
+      HOME: workDir,
+      XDG_STATE_HOME: path.join(workDir, "state"),
+      TMUX: "",
     };
     const program = path.join(scripts, "deepseek-sandbox-broker.py");
     await exec("python3", [program, "prepare"], { env });
@@ -238,6 +242,18 @@ esac
     expect(stdout).toContain("pushしました");
     expect(git(remote, "log", "-1", "--format=%s", "issue-7")).toBe("変更");
     expect(existsSync(marker)).toBe(false);
+  }, TIMEOUT);
+
+  it("`Stop`で確かめられるまでは、未push作業ありとして記録する（途中終了・通知の失敗）", async () => {
+    const state = () => JSON.parse(readFileSync(path.join(sandbox, "host/state.json"), "utf8"));
+    const stop = () =>
+      send("POST", "/op/hook", JSON.stringify({ hook_event_name: "Stop", session_id: "0123abcd-0000", head: state().pushed, dirty: false }));
+    // 起動した時点とpushの後は、`Stop`が届くまで下げない
+    expect(state().unpushed).toBe(true);
+    await stop();
+    expect(state().unpushed).toBe(false);
+    await send("POST", "/anthropic/v1/messages", "{}");
+    expect(state().unpushed).toBe(true);
   }, TIMEOUT);
 });
 
