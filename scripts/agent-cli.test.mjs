@@ -603,6 +603,17 @@ describe("Antigravity CLIの起動引数", () => {
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
 
+  it("モデルを指定したときだけ、初回プロンプトの前に--modelを付ける", () => {
+    const result = run(
+      `ISSUE_DECK_GEMINI_MODEL=gemini-helium-medium; agent_cli_build_gemini_args "" /tmp/hooks; printf "%s\\n" "\${AGENT_CLI_ARGS[@]}"`,
+    );
+    expect(result.stdout.trim().split("\n").slice(-3)).toEqual([
+      "--model",
+      "gemini-helium-medium",
+      "--prompt-interactive",
+    ]);
+  });
+
   it("前方一致の規則と読み取り規則だけを変換し、完全一致の規則は落とす", () => {
     const rules =
       "Bash(gh pr create:*),Bash(git push origin issue-1),Read(//home/u/a.md),Read(//tmp/img/**),Edit(//x/**)";

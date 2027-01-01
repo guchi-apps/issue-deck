@@ -38,6 +38,9 @@ import {
   type DeepSeekLocalModel,
   type DefaultDispatchAgent,
   type LaunchClaudeModel,
+  GEMINI_MODEL_VALUES,
+  describeGeminiModel,
+  type GeminiModel,
 } from "@/lib/app-settings";
 import { ApiErrorMessage } from "@/components/dashboard/api-error-message";
 import {
@@ -396,6 +399,8 @@ export function StartImplementationDialog({
    * 設定に残すと次のIssueまで高いモデルのままになる。
    */
   const [model, setModel] = useState<ModelChoice>(claudeLocalModel);
+  /** Geminiで使うモデル（#6826）。`auto`はCLIの既定で、開くたびにここへ戻す */
+  const [geminiModel, setGeminiModel] = useState<"auto" | GeminiModel>("auto");
   /**
    * Codexで使うモデル（#3192）。**Claude Codeの`model`とは別に持つ**——エージェントを切り替えても
    * それぞれの選択が残り、積むときは今のエージェントの方だけを見る（`effectiveModel`）。
@@ -499,6 +504,7 @@ export function StartImplementationDialog({
     setDeepSeekModel(DEEPSEEK_LOCAL_MODEL_VALUES[0]);
     setModel(claudeLocalModelRef.current);
     setCodexModel(resolveCodexInitialModel(codexModelSettingRef.current));
+    setGeminiModel("auto");
     autoPickedRef.current = { claude: false, codex: false, gemini: false };
     // 前に開いたときの判定結果は持ち越さない。Issueの内容もラベルも変わっているかもしれない
     resetClaudeModelPick();
@@ -671,13 +677,15 @@ export function StartImplementationDialog({
    */
   const effectiveAgent: DispatchAgent = showAgents && hostSupportsAgent(selectedHost, chosenAgent) ? chosenAgent : DEFAULT_DISPATCH_AGENT;
   /**
-   * モデルを選ばせるか（#2717・#3192）。**サブPCを選んでいるとき。** Claude Codeでも
-   * Codexでも出し、欄の中身（候補・「おまかせ」の判定）だけがエージェントで変わる。
+   * モデルを選ばせるか（#2717・#3192）。**サブPCを選んでいるとき。** どのエージェントでも出し、
+   * 欄の中身（候補・「おまかせ」の判定）だけがエージェントで変わる。Geminiは「おまかせ」が
+   * 無く、下の`modelSlots`を使わず`GEMINI_MODEL_ENTRIES`を出す（#6826）。
    *
    * GitHub Actionsは設定を全体で読む別経路（`reusable-issue-dispatch.yml`）で、ジョブに
    * 積んだ値は届かない。「コピー」の2つは起動そのものを人が行うため、選ばせても反映しようがない。
    */
-  const showModels = effectiveAgent !== "gemini" && (effectiveTarget.kind === "host" || isScheduledTarget);
+  const showModels = effectiveTarget.kind === "host" || isScheduledTarget;
+  const isGemini = effectiveAgent === "gemini";
   // Codexを選べないホストでも、DeepSeekを選べるならエージェント欄を出す（#6353）
   const showAgentRow = showAgents || (showModels && canUseDeepSeek);
   const agentEntries = showAgents
@@ -737,15 +745,20 @@ export function StartImplementationDialog({
   const modelChoice: ModelChoice | CodexModelChoice = modelSlot.choice;
   const modelEntries = modelSlot.entries;
   const pickedModel: LaunchClaudeModel | CodexLocalModel | null = modelSlot.parse(modelPick.result?.model);
-  const effectiveModel: LaunchClaudeModel | CodexLocalModel | null = !showModels
+  const effectiveModel: LaunchClaudeModel | CodexLocalModel | GeminiModel | null = !showModels
     ? null
-    : usesDeepSeek
+    : isGemini
+      ? geminiModel === "auto"
+        ? null
+        : geminiModel
+      : usesDeepSeek
       ? deepSeekModel
       : modelChoice === AUTO_PICK
         ? pickedModel
         : modelChoice;
   /** 「おまかせ」を選んだのに、まだ何で立つか決まっていない状態 */
-  const isPickPending = showModels && !usesDeepSeek && modelChoice === AUTO_PICK && pickedModel === null;
+  const isPickPending =
+    showModels && !isGemini && !usesDeepSeek && modelChoice === AUTO_PICK && pickedModel === null;
   /**
    * 起動ジョブへ一緒に残す判定の記録（#4853）。判定が出ていれば、別のチップへ切り替えた後も
    * その判定（経路・判定が出したモデル・Jevの確率）を残し、出ていなければ人が選んだ（`manual`）とする
@@ -898,7 +911,7 @@ export function StartImplementationDialog({
    * 繰り返さない。やり直すときは「おまかせ」を押し直す）。
    */
   useEffect(() => {
-    if (!open || !showModels || usesDeepSeek || autoPickedRef.current[effectiveAgent]) return;
+    if (!open || !showModels || isGemini || usesDeepSeek || autoPickedRef.current[effectiveAgent]) return;
     // Codexも同じ（#3192）。設定が「おまかせ」で、まだ別のモデルへ選び直していないときだけ
     if (!isInitialAutoPick) return;
     autoPickedRef.current[effectiveAgent] = true;
@@ -910,6 +923,7 @@ export function StartImplementationDialog({
   }, [
     open,
     showModels,
+    isGemini,
     usesDeepSeek,
     effectiveAgent,
     isInitialAutoPick,
@@ -960,7 +974,7 @@ export function StartImplementationDialog({
       hostName,
       agent: effectiveAgent,
       model: effectiveModel,
-      modelPick: effectiveAgent === "gemini" ? null : modelPickRecord,
+      modelPick: isGemini ? null : modelPickRecord,
     });
     // 拒否された理由は`dispatch.error`に入る。ダイアログは閉じない（選び直せるように）。
     // ピン留めも解き、拒否された時点の状態で選択欄を出し直す（#1318）
@@ -1065,7 +1079,7 @@ export function StartImplementationDialog({
           kind,
           agent: effectiveAgent,
           ...(effectiveModel ? { model: effectiveModel } : {}),
-          ...(effectiveModel && modelPickRecord ? { modelPick: modelPickRecord } : {}),
+          ...(effectiveModel && modelPickRecord && !isGemini ? { modelPick: modelPickRecord } : {}),
           optionLabels: startImplementationLabelsToAdd(options),
         }),
       });
@@ -1205,7 +1219,7 @@ export function StartImplementationDialog({
                   正は`CODEX_LIMITATIONS`。配色は確認待ちの表示（`CheckUserReasonNotice`）に
                   合わせてamberで揃える。**Claude Codeでは何も出さない**（#3119。通知・承認・
                   Remote Controlが使えるのは既定の動作で、毎回読ませる文ではない） */}
-                {effectiveAgent === "gemini" && <p className="text-xs text-muted-foreground">Antigravity CLI の既定モデルで開始します。許可済みでない操作は端末で確認が必要で、その待ちは画面に出ません。会話の再開・追加指示・引き継ぎ・使用量表示は未対応です。</p>}
+                {effectiveAgent === "gemini" && <p className="text-xs text-muted-foreground">許可済みでない操作は端末で確認が必要で、その待ちは画面に出ません。会話の再開・追加指示・引き継ぎ・使用量表示は未対応です。</p>}
               {effectiveAgent === "codex" && <CodexLimitationsNotice />}
             </div>
           )}
@@ -1218,49 +1232,73 @@ export function StartImplementationDialog({
             <div className="flex flex-col gap-2">
               <p className="text-sm font-medium">モデル</p>
               <div role="radiogroup" aria-label="モデル" className="flex flex-col gap-2">
-                {/* 「おまかせ」は全幅（#2723）。**issue-deckが選ぶ唯一の選択肢**で、他の
-                    （自分で決める）とは性質が違う。並びの都合としても外に出す。DeepSeekには無い */}
-                {!usesDeepSeek && (
-                  <ModelChip
-                    label="おまかせ"
-                    fit="Issueの内容から選ぶ"
-                    selected={modelChoice === AUTO_PICK}
-                    onSelect={() => selectModel(AUTO_PICK)}
-                  />
-                )}
-                {/* どの画面幅でも2列（#6353）。Claude Code・Codexの4件は横2×縦2、DeepSeekの2件は1行 */}
-                <div className="grid grid-cols-2 gap-2">
-                  {usesDeepSeek
-                    ? DEEPSEEK_MODEL_ENTRIES.map((entry) => (
+                {isGemini ? (
+                  <>
+                    <ModelChip
+                      label="既定"
+                      fit="Antigravity CLIの設定に従う"
+                      selected={geminiModel === "auto"}
+                      onSelect={() => setGeminiModel("auto")}
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      {GEMINI_MODEL_VALUES.map((value) => (
                         <ModelChip
-                          key={entry.model}
-                          label={entry.label}
-                          fit={entry.fit}
-                          selected={deepSeekModel === entry.model}
-                          onSelect={() => setDeepSeekModel(entry.model)}
-                        />
-                      ))
-                    : modelEntries.map((entry) => (
-                        <ModelChip
-                          key={entry.model}
-                          label={entry.label}
-                          fit={entry.fit}
-                          selected={modelChoice === entry.model}
-                          picked={modelChoice === AUTO_PICK && pickedModel === entry.model}
-                          probability={
-                            modelChoice === AUTO_PICK && modelPick.result?.source === "jev"
-                              ? modelPick.result.probabilities?.[entry.model]
-                              : undefined
-                          }
-                          onSelect={() => selectModel(entry.model)}
+                          key={value}
+                          label={describeGeminiModel(value)}
+                          fit="エフォートは標準"
+                          selected={geminiModel === value}
+                          onSelect={() => setGeminiModel(value)}
                         />
                       ))}
-                </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {/* 「おまかせ」は全幅（#2723）。**issue-deckが選ぶ唯一の選択肢**で、他の
+                        （自分で決める）とは性質が違う。並びの都合としても外に出す。DeepSeekには無い */}
+                    {!usesDeepSeek && (
+                      <ModelChip
+                        label="おまかせ"
+                        fit="Issueの内容から選ぶ"
+                        selected={modelChoice === AUTO_PICK}
+                        onSelect={() => selectModel(AUTO_PICK)}
+                      />
+                    )}
+                    {/* どの画面幅でも2列（#6353）。Claude Code・Codexの4件は横2×縦2、DeepSeekの2件は1行 */}
+                    <div className="grid grid-cols-2 gap-2">
+                      {usesDeepSeek
+                        ? DEEPSEEK_MODEL_ENTRIES.map((entry) => (
+                            <ModelChip
+                              key={entry.model}
+                              label={entry.label}
+                              fit={entry.fit}
+                              selected={deepSeekModel === entry.model}
+                              onSelect={() => setDeepSeekModel(entry.model)}
+                            />
+                          ))
+                        : modelEntries.map((entry) => (
+                            <ModelChip
+                              key={entry.model}
+                              label={entry.label}
+                              fit={entry.fit}
+                              selected={modelChoice === entry.model}
+                              picked={modelChoice === AUTO_PICK && pickedModel === entry.model}
+                              probability={
+                                modelChoice === AUTO_PICK && modelPick.result?.source === "jev"
+                                  ? modelPick.result.probabilities?.[entry.model]
+                                  : undefined
+                              }
+                              onSelect={() => selectModel(entry.model)}
+                            />
+                          ))}
+                    </div>
+                  </>
+                )}
               </div>
               {/* 「おまかせ」のときは判定の結果（と理由）を出す。**理由を必ず添える**——
                   当たり外れのある判定なので、納得できなければ別のチップを押せることが前提 */}
               {/* 手動で選んだときの説明は出さない（#3119。チップの2行目と重複する） */}
-              {!usesDeepSeek && modelChoice === AUTO_PICK && (
+              {!isGemini && !usesDeepSeek && modelChoice === AUTO_PICK && (
                 <ModelPickNotice
                   agent={effectiveAgent}
                   isPicking={modelPick.isPicking}

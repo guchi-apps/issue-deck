@@ -1,6 +1,15 @@
 # Gemini（Antigravity CLI）で Issue を実装する
 
-「実装を開始」でローカルホストを選び、Gemini（Antigravity CLI）を選ぶ（#6768）。個人向けの Gemini CLI は提供が終わったため、後継の `agy` を使う（[Google の移行案内](https://github.com/google-gemini/gemini-cli/discussions/28017)）。GitHub Actions の無人実行は対象外。
+「実装を開始」でローカルホストを選び、エージェント「Gemini」を選ぶ（#6768。表示名は#6826で「Gemini」だけにした）。個人向けの Gemini CLI は提供が終わったため、後継の `agy` を使う（[Google の移行案内](https://github.com/google-gemini/gemini-cli/discussions/28017)）。GitHub Actions の無人実行は対象外。
+
+## モデルの指定（#6826）
+
+「実装を開始」と次枠実行の予約で、`既定`・`Gemini Helium`・`Gemini Hydrogen` を選べる。`既定` は何も渡さず CLI の設定に従う。
+
+- `agy` のモデル ID はエフォートを末尾に含む（`agy models`）。エフォートは他のエージェントと同じく選ばせないので、`-medium` の ID だけを渡す
+- 経路は `DispatchJob.geminiModel` → poller の `ISSUE_DECK_GEMINI_MODEL` → `agent_cli_build_gemini_args` の `--model`
+- 一覧の正は `src/lib/app-settings.ts` の `GEMINI_MODEL_VALUES`。CLI 側で名前が変わったら、`scripts/subpc-dispatch-poller.sh` の許可リストと合わせて直す
+- poller が古いホストでは、選んでも CLI の既定モデルで起動する（画面の「更新して再起動」で反映する）
 
 ## ホストの準備
 
@@ -43,7 +52,7 @@
 - 会話の再開（起こし直すと新しい会話になる）
 - 画面からの追加指示、別のAIへの引き継ぎ
 - 中断・停滞の自動再開、転記の表示
-- 使用量の表示、モデルの指定（CLI の既定モデルで動く）
+- 使用量の表示
 - 端末の権限確認の検知と、画面からの承認
 - 計画レビュー・PRレビュー・公開前点検の実行
 - 手作業セッション

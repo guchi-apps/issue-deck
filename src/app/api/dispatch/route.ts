@@ -7,6 +7,7 @@ import {
   parseCodexLocalModel,
   type ClaudeLocalModel,
   type LaunchClaudeModel,
+  type GeminiModel,
 } from "@/lib/app-settings";
 import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
@@ -268,12 +269,13 @@ export async function POST(request: NextRequest) {
     }
     let claudeModel: ClaudeLocalModel | null = null;
     let codexModel: ReturnType<typeof parseCodexLocalModel> = null;
+    let geminiModel: GeminiModel | null = null;
     if (payload?.model !== undefined) {
       const columns = agentModelColumns(agent, payload.model);
       if (!columns) {
         return NextResponse.json({ error: "invalid_request" }, { status: 400 });
       }
-      ({ claudeModel, codexModel } = columns);
+      ({ claudeModel, codexModel, geminiModel } = columns);
     }
     const sessionResult = await enqueueManualStepSessionJob({
       repositoryFullName: target.repositoryFullName,
@@ -282,6 +284,7 @@ export async function POST(request: NextRequest) {
       agent,
       claudeModel,
       codexModel,
+      geminiModel,
       requestedByUserId: userId,
     });
     if (!sessionResult.ok) {
@@ -488,13 +491,14 @@ export async function POST(request: NextRequest) {
   // その場で断る方がよいので400にする
   let claudeModel: LaunchClaudeModel | null = null;
   let codexModel: ReturnType<typeof parseCodexLocalModel> = null;
+  let geminiModel: GeminiModel | null = null;
   if (payload?.model !== undefined) {
     // DeepSeekのモデルを受け付けるのは、この「実装を開始」と予約だけ（#6289）
     const columns = launchModelColumns(agent, payload.model);
     if (!columns) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }
-    ({ claudeModel, codexModel } = columns);
+    ({ claudeModel, codexModel, geminiModel } = columns);
   }
 
   // 別のAIへ引き継いで起動する（#3496）。**省略は通常の起動**で、指定した場合だけ既知のエージェントの
@@ -538,6 +542,7 @@ export async function POST(request: NextRequest) {
     agent,
     claudeModel,
     codexModel,
+    geminiModel,
     modelPick,
     handoffFrom,
     handoffTranscript: handoffFrom ? payload?.handoffTranscript === true : false,

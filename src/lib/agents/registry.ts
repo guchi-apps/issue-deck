@@ -51,7 +51,7 @@ export const DEFAULT_AGENT_ID: AgentId = AGENT_IDS[0];
 export const AGENT_DEFINITIONS: Readonly<Record<AgentId, AgentDefinition>> = {
   gemini: {
     label: "Gemini",
-    toolLabel: "Gemini（Antigravity CLI）",
+    toolLabel: "Gemini",
     assigneeLabel: "Gemini",
     capabilities: { remoteControl: false, planModeApproval: false, fiveHourWindow: false },
   },

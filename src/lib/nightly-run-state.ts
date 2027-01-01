@@ -46,6 +46,7 @@ type EntryRow = {
   agent: string;
   claudeModel: string | null;
   codexModel?: string | null;
+  geminiModel?: string | null;
   optionLabels: unknown;
   kind: ScheduledRunKind;
   status: NightlyRunEntryStatus;
@@ -144,6 +145,7 @@ function toView(
     agent: row.agent,
     claudeModel: row.claudeModel,
     codexModel: row.codexModel ?? null,
+    geminiModel: row.geminiModel ?? null,
     optionLabels: parseNightlyRunOptionLabels(row.optionLabels),
     kind: row.kind,
     status: row.status,

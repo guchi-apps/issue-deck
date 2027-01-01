@@ -99,7 +99,7 @@ agent_cli_command_name() {
 agent_cli_display_name() {
   case "${1:-claude}" in
     claude) printf 'Claude Code' ;;
-    gemini) printf 'Gemini（Antigravity CLI）' ;;
+    gemini) printf 'Gemini' ;;
     codex) printf 'Codex CLI' ;;
     *) agent_cli_unknown_kind "$1" ;;
   esac
@@ -121,6 +121,8 @@ agent_cli_agy_command() {
 #   - `--settings`: このセッションだけの規則で、利用者の設定ファイルは書き換えない
 #   - `--add-dir`: そこの`.agents/hooks.json`が読まれる
 #   - `--mode auto`とサンドボックスは使わない（非特権user namespaceを制限したホストでは使えない）
+#   - `--model`: `ISSUE_DECK_GEMINI_MODEL`があるときだけ付ける（無ければCLIの既定。#6826）。
+#     エフォートはモデルIDの末尾に含まれ、issue-deckは常に`-medium`を渡す
 #   - `--prompt-interactive`は最後に置く（呼び出し元が続けて渡すプロンプトが値になる）
 agent_cli_build_gemini_args() {
   local settings
@@ -144,6 +146,7 @@ PY
 )" || return 1
   AGENT_CLI_ARGS=(--no-server --mode accept-edits --settings "$settings")
   [[ -z "${2:-}" ]] || AGENT_CLI_ARGS+=(--add-dir "$2")
+  [[ -z "${ISSUE_DECK_GEMINI_MODEL:-}" ]] || AGENT_CLI_ARGS+=(--model "$ISSUE_DECK_GEMINI_MODEL")
   AGENT_CLI_ARGS+=(--prompt-interactive)
 }
 
