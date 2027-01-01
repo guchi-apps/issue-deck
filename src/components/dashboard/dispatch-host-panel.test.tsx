@@ -232,7 +232,7 @@ describe("DispatchHostPanel", () => {
         ]}
       />,
     );
-    expect(screen.getByText(textIs("issue-deck計画レビュー中、Codex CLI（gpt-6.2-sol）"))).toBeTruthy();
+    expect(screen.getByText(textIs("issue-deck計画レビュー中、Codex（gpt-6.2-sol）"))).toBeTruthy();
     expect(container.querySelector('[data-agent="codex"]')).toBeTruthy();
   });
 

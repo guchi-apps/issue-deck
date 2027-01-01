@@ -407,8 +407,8 @@ export const DEEPSEEK_LOCAL_MODEL_SHORT_LABELS: Readonly<Record<DeepSeekLocalMod
 };
 
 export const DEEPSEEK_LOCAL_MODEL_FIT_LABELS: Readonly<Record<DeepSeekLocalModel, string>> = {
-  "deepseek-v4-pro": "公開リポジトリのみ",
-  "deepseek-flash": "公開リポジトリのみ",
+  "deepseek-v4-pro": "調査・設計判断あり",
+  "deepseek-flash": "文言・定型作業",
 };
 
 export function isDeepSeekLocalModel(value: unknown): value is DeepSeekLocalModel {
@@ -463,6 +463,24 @@ export function parseCodexReasoningEffort(value: unknown): CodexReasoningEffort 
   return (CODEX_REASONING_EFFORT_OPTIONS as readonly { value: string }[]).some((option) => option.value === value)
     ? (value as CodexReasoningEffort)
     : null;
+}
+
+/**
+ * 「実装を開始」で指定する推論の強さ（#6863）。Claude Codeは`--effort`、Codexは
+ * `model_reasoning_effort`、GeminiはモデルIDの末尾へ同じ語を渡す
+ */
+export const LAUNCH_EFFORT_VALUES = ["low", "medium", "high", "xhigh"] as const;
+export type LaunchEffort = (typeof LAUNCH_EFFORT_VALUES)[number];
+export const LAUNCH_EFFORT_DEFAULT: LaunchEffort = "medium";
+export const LAUNCH_EFFORT_LABELS: Readonly<Record<LaunchEffort, string>> = {
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "最高",
+};
+
+export function parseLaunchEffort(value: unknown): LaunchEffort | null {
+  return LAUNCH_EFFORT_VALUES.find((effort) => effort === value) ?? null;
 }
 
 export const CODEX_MODEL_VALUES = CODEX_MODEL_OPTIONS.map((option) => option.value);
@@ -588,9 +606,9 @@ export const APP_AI_MODEL_OPTIONS = [
   // キャッシュが効かず倍率がそのまま効く**ので、選ぶのは判断力が要る用途（原因診断・
   // 新規アプリの相談）に限る想定（#2717）
   { value: "claude-fable-5-2", label: "Claude Fable 5.2（最高精度）・Anthropic API" },
-  { value: "gpt-6.2-sol", label: "GPT-6.2 Sol（最高精度）・DeskMiniのCodex CLI" },
-  { value: "gpt-6.1-terra", label: "GPT-6.1 Terra（標準）・DeskMiniのCodex CLI" },
-  { value: "gpt-6-luna", label: "GPT-6 Luna（高速）・DeskMiniのCodex CLI" },
+  { value: "gpt-6.2-sol", label: "GPT-6.2 Sol（最高精度）・DeskMiniのCodex" },
+  { value: "gpt-6.1-terra", label: "GPT-6.1 Terra（標準）・DeskMiniのCodex" },
+  { value: "gpt-6-luna", label: "GPT-6 Luna（高速）・DeskMiniのCodex" },
   { value: "deepseek-flash", label: "DeepSeek Flash（公開リポジトリのみ）・DeepSeek API" },
   { value: "deepseek-v4-pro", label: "DeepSeek V4 Pro（公開リポジトリのみ）・DeepSeek API" },
 ] as const;

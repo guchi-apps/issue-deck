@@ -69,19 +69,19 @@ export function describeAppAiCodexError(kind: AppAiCodexErrorKind): string {
   const reason = {
     offline: "DeskMiniがオフラインです",
     unsupported_host: "DeskMiniの常駐プログラムがCodex実行に未対応です（DeskMiniのチェックアウトを更新してください）",
-    unsupported_model: "選んだモデルはCodex CLIで動かせません",
+    unsupported_model: "選んだモデルはCodexで動かせません",
     not_claimed: "DeskMiniがジョブを受け取りませんでした",
     document_unsupported: "PDFなどの文書を含む処理はCodex経路に未対応です。Claudeへ切り替えて実行してください",
     image_host_outdated: "DeskMiniのチェックアウトが画像の受け渡しに未対応です（DeskMiniのチェックアウトを更新してください）",
     feature_unsupported: "この機能はCodex経路に未対応です",
-    not_logged_in: "DeskMiniのCodex CLIがログインしていません（`codex login`でChatGPTにログインしてください）",
-    api_key_auth: "DeskMiniのCodex CLIがAPIキーでログインしています（従量課金になるため使いません）",
+    not_logged_in: "DeskMiniのCodexがログインしていません（`codex login`でChatGPTにログインしてください）",
+    api_key_auth: "DeskMiniのCodexがAPIキーでログインしています（従量課金になるため使いません）",
     usage_limit: "Codex（ChatGPTサブスク）の利用枠の上限に達しています",
     timeout: "Codexの応答が時間切れになりました",
     bad_output: "Codexの応答を読み取れませんでした",
     codex_error: "Codexの実行に失敗しました",
   }[kind];
-  return `Codex CLIで実行できませんでした: ${reason}（Claudeへは切り替えていません）`;
+  return `Codexで実行できませんでした: ${reason}（Claudeへは切り替えていません）`;
 }
 
 /** 共通入口からCodexへ回さない機能。理由はそれぞれのコメント */

@@ -1,6 +1,12 @@
 import { Loader2, TriangleAlert, type LucideIcon } from "lucide-react";
 
-import { describeAgentLocalModel, parseAgentLocalModel } from "@/lib/app-settings";
+import {
+  describeAgentLocalModel,
+  LAUNCH_EFFORT_LABELS,
+  LAUNCH_EFFORT_VALUES,
+  parseAgentLocalModel,
+  type LaunchEffort,
+} from "@/lib/app-settings";
 import type { ModelPickResult } from "@/lib/claude/model-pick";
 import { CODEX_LIMITATIONS, type DispatchAgent } from "@/lib/dispatch/dispatch-job";
 import { cn } from "@/lib/utils";
@@ -170,6 +176,40 @@ export function ModelChip({
   );
 }
 
+/** 推論の強さの選択（#6863）。おすすめには小さな印を付ける。`value`が`null`は判定中 */
+export function EffortSelector({
+  value,
+  recommended,
+  onSelect,
+}: {
+  value: LaunchEffort | null;
+  recommended: LaunchEffort | null;
+  onSelect: (effort: LaunchEffort) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label="エフォート" className="grid grid-cols-4 gap-1">
+      {LAUNCH_EFFORT_VALUES.map((effort) => (
+        <button
+          key={effort}
+          type="button"
+          role="radio"
+          aria-checked={value === effort}
+          onClick={() => onSelect(effort)}
+          className={cn(
+            "flex min-h-[42px] flex-col items-center justify-center rounded-lg border text-xs font-semibold leading-tight",
+            value === effort ? "border-primary bg-accent ring-1 ring-primary" : "hover:bg-accent",
+          )}
+        >
+          {LAUNCH_EFFORT_LABELS[effort]}
+          {recommended === effort && (
+            <span className="text-[10px] font-normal text-muted-foreground">おすすめ</span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** APIからの確率を表示用の0〜100整数へ丸める。範囲外の値でもUIを崩さない */
 function toPercent(value: number): number {
   return Math.round(Math.min(1, Math.max(0, value)) * 100);
@@ -257,7 +297,7 @@ export function CodexLimitationsNotice() {
     <div className="flex flex-col gap-1 rounded-md bg-amber-500/15 px-2.5 py-2 ring-1 ring-inset ring-amber-500/40">
       <p className="flex items-center gap-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
         <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
-        Codex CLIでは画面からの連携が一部効きません
+        Codexでは画面からの連携が一部効きません
       </p>
       <ul className="list-disc pl-4 text-xs text-amber-700 dark:text-amber-400">
         {CODEX_LIMITATIONS.map((limitation) => (

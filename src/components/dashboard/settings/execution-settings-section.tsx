@@ -526,7 +526,7 @@ export function ExecutionSettingsSection({
     { id: "app-ai-model-reasoning", label: "アプリ内AI：原因診断・新規アプリ相談", changed: appAiModelReasoning !== initialAppAiModelReasoning },
     { id: "model-pick-engine", label: "判定に使うAI", changed: modelPickEngine !== initialModelPickEngine },
     { id: "plan-review-agent-for-claude", label: "計画レビュー：担当（Claude Code）", changed: planReviewAgentForClaude !== initialPlanReviewAgentForClaude },
-    { id: "plan-review-agent-for-codex", label: "計画レビュー：担当（Codex CLI）", changed: planReviewAgentForCodex !== initialPlanReviewAgentForCodex },
+    { id: "plan-review-agent-for-codex", label: "計画レビュー：担当（Codex）", changed: planReviewAgentForCodex !== initialPlanReviewAgentForCodex },
     { id: "plan-review-claude-model", label: "計画レビュー：Claudeのモデル", changed: planReviewClaudeModel !== initialPlanReviewClaudeModel },
     { id: "plan-review-codex-model", label: "計画レビュー：Codexのモデル", changed: planReviewCodexModel !== initialPlanReviewCodexModel },
     { id: "workflow-claude-model", label: "PRレビュー・修復：Claude", changed: workflowLoaded && workflow.workflowClaudeModel !== savedWorkflow.workflowClaudeModel },
@@ -575,7 +575,7 @@ export function ExecutionSettingsSection({
           iconClassName="bg-violet-500/15 text-violet-700 dark:text-violet-300"
           title="アプリ内AI"
           scope={<ScopeChip tone="violet">IssueDeckの画面の中</ScopeChip>}
-          description="要約・検索・原因診断など、画面の中で動くAIです。選んだモデルで実行先（IssueDeckサーバーのAnthropic API、またはDeskMiniのCodex CLI）が決まります。"
+          description="要約・検索・原因診断など、画面の中で動くAIです。選んだモデルで実行先（IssueDeckサーバーのAnthropic API、またはDeskMiniのCodex）が決まります。"
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <SettingField
@@ -584,9 +584,9 @@ export function ExecutionSettingsSection({
               changed={changedAiFieldIds.has("app-ai-model")}
               help="要約・類似Issue検索・本文整理・Issue作成補助・デプロイ失敗の原因分析。通常はHaikuが適しています。"
               hint={<>
-                GPT系を選ぶとDeskMiniのログイン済みCodex CLI（ChatGPTサブスク枠）で実行し、Claudeが使えないときの代わりになります。
+                GPT系を選ぶとDeskMiniのログイン済みCodex（ChatGPTサブスク枠）で実行し、Claudeが使えないときの代わりになります。
                 OpenAI API（従量課金）は使わず、Codexが使えないときはエラーを表示してClaudeへは切り替えません。
-                画像からの変更内容の抽出も、画像をDeskMiniへ渡してCodex CLIで読み取ります（画像は処理が終われば消えます）。モデルの自動選択はルールで判定します。
+                画像からの変更内容の抽出も、画像をDeskMiniへ渡してCodexで読み取ります（画像は処理が終われば消えます）。モデルの自動選択はルールで判定します。
               </>}
             >
               <Select value={appAiModel} onValueChange={(value) => setAppAiModel(value as AppAiModel)}>
@@ -603,7 +603,7 @@ export function ExecutionSettingsSection({
               help="手作業の原因診断・新規アプリの構成相談・修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図。通常はSonnetが適しています。"
               hint={<>
                 GPT系を選ぶと、新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図を
-                DeskMiniのCodex CLI（ChatGPTサブスク枠）で実行します。OpenAI API（従量課金）は使わず、Codexが使えないときはClaudeへ切り替えません。
+                DeskMiniのCodex（ChatGPTサブスク枠）で実行します。OpenAI API（従量課金）は使わず、Codexが使えないときはClaudeへ切り替えません。
               </>}
             >
               <Select value={appAiModelReasoning} onValueChange={(value) => setAppAiModelReasoning(value as AppAiModel)}>
@@ -852,7 +852,7 @@ export function ExecutionSettingsSection({
 
 const APP_AI_RUNTIME_NOTES: Record<AppAiProvider, string> = {
   anthropic: "IssueDeckサーバーからAnthropic API（Claudeのサブスク枠）",
-  openai: "DeskMiniのCodex CLI（ChatGPTサブスク枠）。Claudeが止まっていても動きます。DeskMiniがオフライン・未ログイン・枠超過のときはエラーになります",
+  openai: "DeskMiniのCodex（ChatGPTサブスク枠）。Claudeが止まっていても動きます。DeskMiniがオフライン・未ログイン・枠超過のときはエラーになります",
   deepseek: "IssueDeckサーバーからDeepSeek API（従量課金）。公開リポジトリが対象の呼び出しだけを送り、それ以外はClaudeの既定モデルで実行します",
 };
 

@@ -22,7 +22,7 @@ import { formatDispatchHostName } from "@/lib/dispatch/host-label";
 export const RELEASE_REVIEW_AGENT_OPTIONS = [
   { value: "inherit", label: "アプリ内AI（推論）に従う" },
   { value: "claude", label: "Claude Code" },
-  { value: "codex", label: "Codex CLI" },
+  { value: "codex", label: "Codex" },
 ] as const;
 export type ReleaseReviewAgentSetting = (typeof RELEASE_REVIEW_AGENT_OPTIONS)[number]["value"];
 

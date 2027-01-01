@@ -24,7 +24,7 @@ import type { Issue } from "@/types/issue";
 const PLAN_REVIEW_AGENT_LABELS: Readonly<Record<AgentId, string>> = {
   gemini: "Gemini",
   claude: "Claude Code",
-  codex: "ChatGPT（Codex CLI）",
+  codex: "ChatGPT（Codex）",
 };
 
 /**

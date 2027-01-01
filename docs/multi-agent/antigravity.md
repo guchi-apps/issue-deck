@@ -4,9 +4,9 @@
 
 ## モデルの指定（#6826）
 
-「実装を開始」と次枠実行の予約で、`既定`・`Gemini Helium`・`Gemini Hydrogen` を選べる。`既定` は何も渡さず CLI の設定に従う。
+「実装を開始」と次枠実行の予約で、`おまかせ`・`Gemini Helium`・`Gemini Hydrogen` を選べる。`おまかせ` はIssueの内容から2つのどちらかに決める（#6863）。
 
-- `agy` のモデル ID はエフォートを末尾に含む（`agy models`）。エフォートは他のエージェントと同じく選ばせないので、`-medium` の ID だけを渡す
+- `agy` のモデル ID はエフォートを末尾に含む（`agy models`）。画面からは `-medium` の ID を受け取り、エフォートの指定（`ISSUE_DECK_EFFORT`、#6863）があれば末尾を差し替える
 - 経路は `DispatchJob.geminiModel` → poller の `ISSUE_DECK_GEMINI_MODEL` → `agent_cli_build_gemini_args` の `--model`
 - 一覧の正は `src/lib/app-settings.ts` の `GEMINI_MODEL_VALUES`。CLI 側で名前が変わったら、`scripts/subpc-dispatch-poller.sh` の許可リストと合わせて直す
 - poller が古いホストでは、選んでも CLI の既定モデルで起動する（画面の「更新して再起動」で反映する）

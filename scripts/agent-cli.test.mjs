@@ -83,7 +83,7 @@ describe("agent_cli_resolve_kind", () => {
     })).toMatchObject({
       kind: "codex",
       command: "codex",
-      displayName: "Codex CLI",
+      displayName: "Codex",
     });
   });
 
@@ -610,6 +610,17 @@ describe("Antigravity CLIの起動引数", () => {
     expect(result.stdout.trim().split("\n").slice(-3)).toEqual([
       "--model",
       "gemini-helium-medium",
+      "--prompt-interactive",
+    ]);
+  });
+
+  it("エフォートの指定があれば、モデルIDの末尾を差し替える（#6863）", () => {
+    const result = run(
+      `ISSUE_DECK_GEMINI_MODEL=gemini-helium-medium; ISSUE_DECK_EFFORT=high; agent_cli_build_gemini_args "" /tmp/hooks; printf "%s\\n" "\${AGENT_CLI_ARGS[@]}"`,
+    );
+    expect(result.stdout.trim().split("\n").slice(-3)).toEqual([
+      "--model",
+      "gemini-helium-high",
       "--prompt-interactive",
     ]);
   });

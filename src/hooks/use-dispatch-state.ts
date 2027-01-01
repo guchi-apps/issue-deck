@@ -1,5 +1,6 @@
 "use client";
 
+import type { LaunchEffort } from "@/lib/app-settings";
 import type { ParentRunBadge } from "@/lib/parent-run/run";
 import { useCallback, useEffect, useState } from "react";
 
@@ -367,6 +368,8 @@ export function useDispatchState(enabled: boolean) {
        * 省略・`null`は送らない（記録しない）。`model`を送らない起動ではAPIが読まない。
        */
       modelPick?: ModelPickRecord | null;
+      /** 推論の強さ（#6863）。省略はCLIの既定 */
+      effort?: LaunchEffort | null;
       /**
        * 別のAIへ引き継いで起動するときの、引き継ぎ元のエージェント（#3496）。
        * **実装セッション（`LAUNCH`）でだけ意味がある。** 指定すると、サブPCのpollerが元セッションの
@@ -392,6 +395,7 @@ export function useDispatchState(enabled: boolean) {
             // 「指定なし」と「未知の値」を区別する（未知は400）
             ...(params.model ? { model: params.model } : {}),
             ...(params.model && params.modelPick ? { modelPick: params.modelPick } : {}),
+            ...(params.effort ? { effort: params.effort } : {}),
             ...(params.handoffFrom
               ? {
                   handoffFrom: params.handoffFrom,

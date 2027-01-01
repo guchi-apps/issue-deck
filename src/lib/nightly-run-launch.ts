@@ -1,4 +1,4 @@
-import { isDeepSeekLocalModel, parseCodexLocalModel, parseLaunchClaudeModel, parseGeminiModel } from "@/lib/app-settings";
+import { isDeepSeekLocalModel, parseCodexLocalModel, parseLaunchClaudeModel, parseGeminiModel, parseLaunchEffort } from "@/lib/app-settings";
 import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
 import { db } from "@/lib/db";
@@ -71,6 +71,7 @@ export type ScheduledRunEntryRow = {
   /** #3192。省略可なのは、この列を知らない呼び出し元・テストの値を壊さないため */
   codexModel?: string | null;
   geminiModel?: string | null;
+  effort?: string | null;
   /** 「おまかせ」の判定の記録（#4853）。省略可なのは`codexModel`と同じ理由 */
   modelPickSource?: string | null;
   modelPickModel?: string | null;
@@ -266,6 +267,7 @@ export async function launchScheduledRunEntry(params: {
     claudeModel,
     codexModel: parseCodexLocalModel(entry.codexModel),
     geminiModel: parseGeminiModel(entry.geminiModel),
+    effort: parseLaunchEffort(entry.effort),
     // 積んだ時点で検証済みだが、列を手で書き換えられても既知の語だけを写す（`claudeModel`と同じ作法）
     modelPick: parseModelPickRecord(
       {
