@@ -583,3 +583,54 @@ describe("追加確認が必要なモデルのPRの自動マージ（#6782）", 
     expect(out.blocked).toBe("true");
   });
 });
+
+describe("追加確認が必要なPRは、必須チェックを読み取りで確かめてから直接マージする（#6782）", () => {
+  function merge(ruleChecks, classicChecks) {
+    const { env } = baseEnv({
+      ISSUE_NUMBER: "",
+      HEAD_REF: "feature/x",
+      BASE_REF: "develop",
+      AUTHOR_TRUST: "untrusted",
+      RULE_CHECKS_STUB: String(ruleChecks),
+      CLASSIC_CHECKS_STUB: String(classicChecks),
+    });
+    const stub = `gh() {
+      echo "$*" >> "$GH_CALLS"
+      case "$*" in
+        *rules/branches*) echo "$RULE_CHECKS_STUB" ;;
+        *"/branches/"*) echo "$CLASSIC_CHECKS_STUB" ;;
+        *actions/runs*) echo success ;;
+      esac
+    }
+    `;
+    const calls = path.join(workDir, "merge-calls.log");
+    rmSync(calls, { force: true });
+    let failed = false;
+    try {
+      execFileSync("bash", ["-e", "-c", stub + extractRunScript("自動マージ可否を判定して実行する")], {
+        env: { ...env, GH_CALLS: calls },
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+    } catch {
+      failed = true;
+    }
+    return { failed, log: readFileSync(calls, "utf8") };
+  }
+
+  it("必須チェックが無ければ、予約もマージもせず失敗にする", () => {
+    const { failed, log } = merge(0, 0);
+    expect(failed).toBe(true);
+    expect(log).not.toMatch(/pr merge .*(--auto |--merge)/);
+  });
+
+  it.each([
+    [1, 0],
+    [0, 1],
+  ])("ルールセット%i件・従来の保護%i件なら、予約せず今のHEADを直接マージする", (rules, classic) => {
+    const { failed, log } = merge(rules, classic);
+    expect(failed).toBe(false);
+    expect(log).toContain("--merge --match-head-commit");
+    expect(log).not.toMatch(/--auto /);
+  });
+});

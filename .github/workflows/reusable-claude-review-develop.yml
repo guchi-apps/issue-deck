@@ -2510,6 +2510,7 @@ jobs:
           HOLD_BLOCKED: ${{ steps.hold.outputs.blocked }}
           HEAD_REF: ${{ github.head_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           AUTHOR_TRUST: ${{ needs.risk-check.outputs.author-trust }}
         run: |
           # 信頼しないモデル・確認できないPRを止めるときは、以前のHEADで入った予約も解除する(#6782)
@@ -2577,33 +2578,15 @@ jobs:
             # CIの結果が無い・終わらないときは失敗にして、auto-merge-fallbackで人へ回す
             [ "$CI_CONCLUSION" = "success" ] || { echo "::error::CIの成功を確認できません"; exit 1; }
             # 必須チェックの保護が無いリポジトリでは、CI以外のチェックが実行中・失敗でも直接マージできてしまう。
-            # 従来の経路と同じく、予約(--auto)が受け付けられること(=保護がある)を確かめる。
-            # 予約はマージ条件が既に満たされていると即時マージになるため、必ずCIの成功を確認した後に行う。
-            # 受け付けられたら直ちに解除して、以降は今のHEADだけを直接マージする
-            if ! gh pr merge "$PR_NUMBER" --auto --merge --match-head-commit "$HEAD_SHA"; then
-              if [ "$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')" != "true" ]; then
-                echo "::error::auto-mergeを受け付けられません(必須チェックの保護が無い可能性があります)"
-                exit 1
-              fi
-            fi
-            # 予約は追いpushしたHEADにも残るため、受け付けられた直後に間を置かず解除する。
-            # 予約中に追いpushが入っても、新しいHEADの必須チェックは数分かかるので、この数秒では
-            # マージされない(必須チェックの保護があることは、予約が受け付けられたことで確認済み)
-            gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
-            if [ "$(gh pr view "$PR_NUMBER" --json state --jq .state)" != "OPEN" ]; then
-              echo "PRは既にマージされています。"
-              exit 0
-            fi
-            # 解除できたことを確かめる。解除できなければレビュー前のコミットがマージされうるので、
-            # 失敗にして人へ回す
-            if [ "$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
-              echo "::error::auto-mergeの予約を解除できません"
+            # 保護の有無はルールセットと従来のbranch protectionの両方を読み取りで確かめる。
+            # 予約(--auto)を試して確かめると、保護が無いときはその場でマージされる。読めないときは無しとみなす
+            RULE_CHECKS="$(gh api "repos/${GH_REPO}/rules/branches/${BASE_REF}" \
+              --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]] | length')" || RULE_CHECKS=0
+            CLASSIC_CHECKS="$(gh api "repos/${GH_REPO}/branches/${BASE_REF}" \
+              --jq '.protection.required_status_checks.contexts // [] | length')" || CLASSIC_CHECKS=0
+            if [ "$((RULE_CHECKS + CLASSIC_CHECKS))" -eq 0 ]; then
+              echo "::error::必須チェックの保護を確認できないため、マージしません"
               exit 1
-            fi
-            # 予約の間に追いpushが入っていたら、レビューしていないHEADなのでマージしない(次のレビューが判定する)
-            if [ "$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)" != "$HEAD_SHA" ]; then
-              echo "判定したHEADから変わっているため、マージしません。"
-              exit 0
             fi
             for _ in $(seq 1 12); do
               gh pr merge "$PR_NUMBER" --merge --match-head-commit "$HEAD_SHA" && exit 0
