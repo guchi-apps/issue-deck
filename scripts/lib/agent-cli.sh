@@ -156,6 +156,7 @@ agent_cli_gemini_supplement() {
 あなたはAntigravity CLIです。着手の前にCLAUDE.mdを読んでください。次の点は指示ファイルより優先します。
 - Claude Code固有の道具（AskUserQuestion・Plan mode・Agent）はありません。計画は $1/submit-plan.sh <計画ファイル>、質問と作業の依頼・確認は $1/submit-question.sh <質問JSON> で出し（依頼の選択肢は「対応した／対応しない」）、回答を待ってください。文章で依頼して返事を終えず、PRは下書きにしないでください。
 - コマンドは作業ディレクトリのまま1つずつ実行してください。cd・&&・;・リダイレクトを付けると端末の確認待ちで止まります。
+- Gitの調査は $1/agent-git-read.py grep -n <検索語>、$1/agent-git-read.py blame <ファイル>、$1/agent-git-read.py ls-tree -r --name-only HEAD を使ってください。引数は限定されています。
 - ステージは git add -- <パス>、pushは $1/agent-own-branch.sh push、11.localを外すのは $1/agent-own-branch.sh unlabel を使ってください。
 EOF
 }
