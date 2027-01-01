@@ -42,6 +42,7 @@ import { getRepoIssueSuggestions } from "@/components/dashboard/mention-textarea
 import { PullRequestDetail } from "@/components/dashboard/pull-request-detail";
 import { PullRequestDetailDialog } from "@/components/dashboard/pull-request-detail-dialog";
 import { PullRequestList } from "@/components/dashboard/pull-request-list";
+import { ScreenMemoryProvider } from "@/components/dashboard/screen-memory";
 import { ResizeHandle } from "@/components/dashboard/resize-handle";
 import { MobilePreviewScreen } from "@/components/dashboard/mobile/mobile-preview-screen";
 import { MobileNightlyRunScreen } from "@/components/dashboard/mobile/mobile-nightly-run-screen";
@@ -2430,6 +2431,7 @@ export function IssueDeckShell({
   return (
     <SecretSettingsContext.Provider value={secretSettingsNavigation}>
     <DeployFailureFixIssueContext.Provider value={openIssueDraftDialog}>
+    <ScreenMemoryProvider>
     <PreviewOpenProvider
       value={{
         hosts: dispatch.hosts,
@@ -3402,6 +3404,7 @@ export function IssueDeckShell({
       </NotificationProvider>
     </GithubReferenceNavigationProvider>
     </PreviewOpenProvider>
+    </ScreenMemoryProvider>
     </DeployFailureFixIssueContext.Provider>
     </SecretSettingsContext.Provider>
   );
