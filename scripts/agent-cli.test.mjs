@@ -636,4 +636,15 @@ describe("Antigravity CLIの起動引数", () => {
     ]);
     expect(permissions.deny).toEqual(["command(pkill)", "command(killall)"]);
   });
+
+  it("追記文面に定型スクリプトと秘密値登録・質問JSONの使い方が含まれる（#6867）", () => {
+    const { stdout, status } = run(`agent_cli_gemini_supplement /opt/issue-deck/scripts`);
+    expect(status).toBe(0);
+    expect(stdout).toContain("/opt/issue-deck/scripts/fetch-issue-images.sh");
+    expect(stdout).toContain("/opt/issue-deck/scripts/lib/issue-artifact.sh");
+    expect(stdout).toContain("/opt/issue-deck/scripts/agent-file-type.py");
+    expect(stdout).toContain("/opt/issue-deck/scripts/request-secret-input.sh");
+    expect(stdout).toContain("/opt/issue-deck/scripts/provision-secret.sh");
+    expect(stdout).toContain('"questions"');
+  });
 });

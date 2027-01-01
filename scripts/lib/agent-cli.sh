@@ -165,8 +165,14 @@ agent_cli_gemini_supplement() {
   cat <<EOF
 あなたはAntigravity CLIです。着手の前にCLAUDE.mdを読んでください。次の点は指示ファイルより優先します。
 - Claude Code固有の道具（AskUserQuestion・Plan mode・Agent）はありません。計画は $1/submit-plan.sh <計画ファイル>、質問と作業の依頼・確認は $1/submit-question.sh <質問JSON> で出し（依頼の選択肢は「対応した／対応しない」）、回答を待ってください。文章で依頼して返事を終えず、PRは下書きにしないでください。
+- 質問JSONは {"questions":[{"question":"…","header":"短い見出し","options":[{"label":"選択肢1","description":"選ぶと起きること"},{"label":"選択肢2","description":"…"}],"multiSelect":false}]} の形でファイルに書いて渡してください。
 - コマンドは作業ディレクトリのまま1つずつ実行してください。cd・&&・;・リダイレクトを付けると端末の確認待ちで止まります。
 - Gitの調査は $1/agent-git-read.py grep -n <検索語>、$1/agent-git-read.py blame <ファイル>、$1/agent-git-read.py ls-tree -r --name-only HEAD を使ってください。引数は限定されています。
+- 画像の取得は $1/fetch-issue-images.sh "<画像URL>"（本文全体から拾うときは標準入力で -）を使い、出力されたパスを read_file で開いてください。
+- 見た目案の登録は $1/lib/issue-artifact.sh <HTMLファイル> [--repo <owner/repo>] [--issue <番号>] を使い、返されたURLを提示してください（claude.aiのArtifactは使わない）。
+- ファイル種別の確認は $1/agent-file-type.py [-b] [-i|--mime|--mime-type|--mime-encoding|--extension] <パス> を使ってください（作業ツリー内と取得済み画像ディレクトリのみ対象。生のfileは使わない）。
+- マニフェストへ新しいキーを足したときは、push後に秘密値を登録します。外部サービスで発行する値は $1/request-secret-input.sh --repo <owner/repo> --issue <番号> --key <KEY> --purpose "<用途（日本語・1行）>" --ref issue-<番号>（値は聞かず応答を終えて待つ）、ランダム生成でよい値は $1/provision-secret.sh --repo <owner/repo> --key <KEY> --generate hex32 --ref issue-<番号> --no-deploy（先に --dry-run で確かめる）を使ってください。
+- 上の定型スクリプトの使い方はここに記載済みです。作業フォルダ外のスクリプト本体を読みに行かなくて構いません。
 - ステージは git add -- <パス>、pushは $1/agent-own-branch.sh push、11.localを外すのは $1/agent-own-branch.sh unlabel を使ってください。
 EOF
 }
