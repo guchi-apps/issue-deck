@@ -7,7 +7,7 @@ const db = vi.hoisted(() => ({
   sessionDependencyWait: { findFirst: vi.fn() },
   secretInputRequest: { findFirst: vi.fn() },
   dispatchJob: { findFirst: vi.fn() },
-  dispatchSession: { findMany: vi.fn(), updateMany: vi.fn() },
+  dispatchSession: { findMany: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
 }));
 const github = vi.hoisted(() => ({ fetchIssue: vi.fn(), githubFetch: vi.fn() }));
 const escalate = vi.hoisted(() => vi.fn());
@@ -44,6 +44,7 @@ beforeEach(() => {
   github.fetchIssue.mockResolvedValue({ state: "open", labels: [] });
   pulls([]);
   db.dispatchSession.updateMany.mockResolvedValue({ count: 1 });
+  db.dispatchSession.findFirst.mockResolvedValue({ id: "s" });
   escalate.mockResolvedValue(true);
 });
 
@@ -107,6 +108,16 @@ describe("sweepUnattendedTurnEnds", () => {
     await expect(sweepUnattendedTurnEnds(now)).resolves.toBe(1);
     expect(escalate).toHaveBeenCalledWith(
       expect.objectContaining({ reason: "turn_end_unattended", excerpt: "お願いします" }),
+    );
+  });
+
+  it("確認中に次の返事が終わったら、古い返事では引き上げない", async () => {
+    db.dispatchSession.findMany.mockResolvedValue([session]);
+    db.dispatchSession.findFirst.mockResolvedValue(null);
+    await expect(sweepUnattendedTurnEnds(now)).resolves.toBe(0);
+    expect(escalate).not.toHaveBeenCalled();
+    expect(db.dispatchSession.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ turnEndedAt: session.turnEndedAt }) }),
     );
   });
 

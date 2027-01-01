@@ -1017,6 +1017,7 @@ describe("session_usage_report_payload", () => {
         "planCostUsd",
         "pr",
         "repository",
+        "repositoryFullName",
         "researchCostUsd",
         "responses",
         "sessionId",

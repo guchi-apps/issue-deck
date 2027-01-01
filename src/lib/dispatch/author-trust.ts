@@ -63,26 +63,6 @@ function namesUsedModel(raw: string): boolean {
 
 const untrusted = (reason: string): AuthorTrust => ({ trust: "untrusted", reason });
 
-/**
- * このリポジトリのものと言える使用量の記録。`SessionUsage.repository`はownerを持たないため、
- * 同名のリポジトリがほかにある（ownerを確定できない）ときは、根拠にも応答にも使わない
- */
-async function findOwnUsages(repositoryFullName: string, issueNumber: number): Promise<{ models: string }[]> {
-  const name = repositoryFullName.split("/")[1];
-  const usages = await db.sessionUsage.findMany({
-    where: { repository: name, issueNumber, kind: "implementation" },
-    select: { models: true },
-  });
-  if (usages.length === 0) return usages;
-  const sameName = await db.repository.findMany({
-    where: { fullName: { endsWith: `/${name}` } },
-    select: { fullName: true },
-  });
-  const target = repositoryFullName.toLowerCase();
-  const owned = sameName.length > 0 && sameName.every((r) => r.fullName.toLowerCase() === target);
-  return owned ? usages : [];
-}
-
 export async function resolveAuthorTrust(
   repositoryFullName: string,
   issueNumber: number | null,
@@ -96,7 +76,11 @@ export async function resolveAuthorTrust(
       select: { agent: true, claudeModel: true, codexModel: true },
     });
     // 起動の指定と違うモデルで動いた分（手元からの起動・切り替え）は使用量の記録で拾う
-    const usages = await findOwnUsages(repositoryFullName, issueNumber);
+    // ownerを確かめられない記録（`repositoryFullName`がnull）は、同名の別リポジトリのものかもしれないので使わない
+    const usages = await db.sessionUsage.findMany({
+      where: { repositoryFullName, issueNumber, kind: "implementation" },
+      select: { models: true },
+    });
     const model =
       jobs.map(untrustedJobModel).find(Boolean) ?? usages.map((u) => untrustedUsedModel(u.models)).find(Boolean);
     if (model) return untrusted(`Issue #${issueNumber} の実装に ${model} が使われた記録があります`);

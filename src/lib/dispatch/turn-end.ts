@@ -176,15 +176,21 @@ export async function sweepUnattendedTurnEnds(now = new Date()): Promise<number>
   for (const session of due) {
     // 取り合い（同時に届いた`claim`）を避けるため、先に印を立てる
     const claimed = await db.dispatchSession.updateMany({
-      where: { id: session.id, turnEndCheckedAt: session.turnEndCheckedAt },
+      // `turnEndedAt`も照合する。取得後に次の返事の終了が記録されても印はnullのままのことがある
+      where: {
+        id: session.id,
+        turnEndCheckedAt: session.turnEndCheckedAt,
+        turnEndedAt: session.turnEndedAt,
+      },
       data: { turnEndCheckedAt: now },
     });
     if (claimed.count === 0 || !session.turnEndedAt) continue;
 
-    // その間に次の返事の終了が記録されていたら（`turnEndCheckedAt`はnull）触らない
+    // その間に次の返事の終了が記録されていたら触らない
+    const current = { id: session.id, turnEndCheckedAt: now, turnEndedAt: session.turnEndedAt };
     const finish = () =>
       db.dispatchSession.updateMany({
-        where: { id: session.id, turnEndCheckedAt: now },
+        where: current,
         data: { turnEndedAt: null, turnEndExcerpt: null },
       });
 
@@ -236,6 +242,9 @@ export async function sweepUnattendedTurnEnds(now = new Date()): Promise<number>
       await finish();
       continue;
     }
+
+    // 確認している間に次の返事が終わっていたら、古い返事では引き上げない
+    if (!(await db.dispatchSession.findFirst({ where: current, select: { id: true } }))) continue;
 
     const ok = await escalateInterruptedSession({
       repositoryFullName: session.repositoryFullName,
