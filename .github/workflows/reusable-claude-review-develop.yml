@@ -425,8 +425,9 @@ jobs:
     permissions:
       contents: read
       issues: read
-      # 対応Issueを持たないPRは、確認ラベルをPR自身から読む(#4952)
-      pull-requests: read
+      # 対応Issueを持たないPRは、確認ラベルをPR自身から読む(#4952)。
+      # 信頼しないモデルのPRの自動マージ予約を早期に解除する(#6782)ためwriteにする
+      pull-requests: write
       # 実装モデルの確認(IssueDeck)に短期の値を使う(#6782)
       id-token: write
     outputs:
@@ -500,6 +501,17 @@ jobs:
             trusted|untrusted) emit "$TRUST" "$(jq -r '.reason // ""' "$RESPONSE")" ;;
             *) emit unknown "応答を読めません" ;;
           esac
+
+      # 以前のHEADで入った自動マージの予約は、追いpushしたHEADにも残る。レビューや保留判定を待たずに
+      # 必須チェックが成功するとマージされうるため、信頼しない・確認できないPRは最初に解除する(#6782)
+      - name: 追加確認が必要なPRの自動マージ予約を解除する
+        if: ${{ steps.author.outputs.trust != 'trusted' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || echo "予約の解除は不要、または解除できませんでした"
 
       - name: パスパターンによる機械的リスク判定とレビュー実行ゲート判定
         id: risk
@@ -2517,8 +2529,14 @@ jobs:
           # レビュー前にマージされうるため、CIの成功を確かめて今のHEADだけをその場でマージする(#6782)
           if [ "${AUTHOR_TRUST:-trusted}" != "trusted" ]; then
             gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
-            CI_CONCLUSION="$(gh api "repos/${GH_REPO}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request" \
-              --jq '[.workflow_runs[] | select(.name == "CI")][0].conclusion // ""')"
+            # CIがまだ終わっていない(レビューが先に終わった)場合は、完了まで待つ(最大約20分)
+            CI_CONCLUSION=""
+            for _ in $(seq 1 120); do
+              CI_CONCLUSION="$(gh api "repos/${GH_REPO}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request" \
+                --jq '[.workflow_runs[] | select(.name == "CI")][0].conclusion // ""')"
+              [ -z "$CI_CONCLUSION" ] || break
+              sleep 10
+            done
             if [ "$CI_CONCLUSION" = "failure" ]; then
               echo "CIが失敗しているため、マージしません。"
               exit 0
