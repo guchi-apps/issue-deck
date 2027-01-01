@@ -245,11 +245,11 @@ export function mentionsPostReleaseCheck(detail: string): boolean {
   return /公開後|リリース後|本番(反映|公開)後|配布後|デプロイ後/.test(detail);
 }
 
-/** 未確認範囲だけで止まったときに出す「公開後に確認して公開」（#6090）。回答は`defer`と同じく起票して免除する */
+/** 未確認範囲だけで止まったときに出す「公開後に確認して公開」（#6090・#6815）。回答はIssueを作らずチェックリストへ記録する */
 const DEFER_UNVERIFIED: PublishQuestionOption = {
   key: "defer",
   label: "公開後に確認して公開",
-  description: "確認できていない範囲をIssueにして、この候補に限り全体レビューを使わずに公開を続けます",
+  description: "確認できていない範囲をこのリリースのチェックリストに記録し、この候補に限り全体レビューを使わずに公開を続けます",
 };
 
 export function reviewFailedQuestion(

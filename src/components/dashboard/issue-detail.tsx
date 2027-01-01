@@ -54,6 +54,7 @@ import {
   isAttentionMutedByCheckUser,
 } from "@/lib/issue-attention-state";
 import { IssueAttentionLine } from "@/components/dashboard/issue-attention-line";
+import { resolveLeftoverViewReason } from "@/lib/verification-only-issue";
 import { IssueStatusCard } from "@/components/dashboard/issue-status-card";
 import { IssueBodyPending } from "@/components/dashboard/issue-body-pending";
 import { MarkdownBody } from "@/components/dashboard/markdown-body";
@@ -928,7 +929,7 @@ export function IssueDetail({
       noticeShown: isCheckUserNoticeShownInStatus(checkUserGuidance),
     });
 
-  // 確認待ちの種類と背景（#6677）。スマホの全画面と同じ判定
+  // 確認待ちの種類と背景（#6677・#6815）。スマホの全画面と同じ判定
   const checkKind = resolveCheckFlowIssueKind({
     questionPending: questionAnswerPending,
     planPending: planDecisionPending,
@@ -937,6 +938,7 @@ export function IssueDetail({
     permissionPending: issueSession ? describeSessionPermission(issueSession) !== null : false,
     mergePending: mergeApprovalPending,
     reason: checkUserReason(stateLabels),
+    leftoverReason: resolveLeftoverViewReason(issue),
   });
   const checkContext = resolveCheckContext([
     questionAnswerPending ? questionRequest.context : null,

@@ -12,6 +12,7 @@ export type CheckFlowIssueKind =
   | "manual"
   | "manualOther"
   | "leftover"
+  | "leftoverWork"
   | "other";
 
 export const CHECK_FLOW_KIND_LABEL: Record<CheckFlowIssueKind, string> = {
@@ -26,6 +27,7 @@ export const CHECK_FLOW_KIND_LABEL: Record<CheckFlowIssueKind, string> = {
   manual: "あなたの作業",
   manualOther: "手作業",
   leftover: "公開後の確認",
+  leftoverWork: "公開後の作業",
   other: "確認待ち",
 };
 
@@ -41,7 +43,8 @@ export const CHECK_FLOW_KIND_EFFECT: Record<CheckFlowIssueKind, string> = {
   consult: "コメントや承認を送ると、確認待ちが解けて作業が続きます。",
   manual: "下の操作で作業を進めると、完了の確認が通った時点でIssueが閉じます。",
   manualOther: "完了の確認が通った時点でIssueが閉じます。",
-  leftover: "本番へ公開済みで、作業が残っています。内容を確かめて対応してください。",
+  leftover: "本番へ公開済みで、動作の確認が残っています。確かめたら完了にします。",
+  leftoverWork: "途中のPRが公開済みで、実作業（実装・切り替えなど）が残っています。",
   other: "このIssueの確認待ちを片付けます。",
 };
 
@@ -58,8 +61,10 @@ export function resolveCheckFlowIssueKind(input: {
   manualStep?: boolean;
   /** 手作業で、いまあなたの番（`isUserManualStepTurn`） */
   manualStepTurn?: boolean;
-  /** 本番へ公開済みで残作業のあるIssue */
+  /** 本番へ公開済みで残作業のあるIssue（互換用） */
   leftover?: boolean;
+  /** 「公開済み・残作業」の理由。`verification`だけが「公開後の確認」、`interim`/`reopened`は「公開後の作業」（#6815） */
+  leftoverReason?: "interim" | "reopened" | "verification" | null;
 }): CheckFlowIssueKind {
   if (input.permissionPending) return "permission";
   if (input.commandPending) return "command";
@@ -69,7 +74,9 @@ export function resolveCheckFlowIssueKind(input: {
   if (input.mergePending) return "merge";
   if (input.reason === "answered") return "answered";
   if (input.reason === "blocked" || input.reason === "input") return "consult";
-  if (input.leftover) return "leftover";
+  if (input.leftoverReason === "verification") return "leftover";
+  if (input.leftoverReason === "interim" || input.leftoverReason === "reopened") return "leftoverWork";
+  if (input.leftover) return "leftoverWork";
   if (input.manualStepTurn) return "manual";
   if (input.manualStep) return "manualOther";
   return "other";

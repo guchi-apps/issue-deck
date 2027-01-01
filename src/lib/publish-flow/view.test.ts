@@ -16,6 +16,7 @@ vi.mock("@/lib/db", () => ({
   db: {
     publication: { findFirst: async () => store.publication },
     publicationEvent: { findMany: async () => [] },
+    publicationCheckItem: { findMany: async () => [] },
     issue: { findMany: store.issueFindMany },
     sessionQuestionRequest: { findMany: async () => store.questions },
     manualStepCommandApproval: { findMany: async () => [] },

@@ -162,6 +162,23 @@ describe("parseReleaseFixReport", () => {
     expect(parseReleaseFixReport("succeeded", { outcome: "pushed" }).outcome).toBe("failed");
     expect(parseReleaseFixReport("failed", { outcome: "pushed", resultSha: "a".repeat(40) }).outcome).toBe("failed");
   });
+
+  it("公開後の自動確認報告（verified）と明示されたkind（check/work）を解釈する（#6815）", () => {
+    const parsed = parseReleaseFixReport("succeeded", {
+      outcome: "verified",
+      summary: "確認完了",
+      checkResults: [{ itemKey: "review:a", status: "passed", evidence: "run #1 success" }],
+      postRelease: [
+        { title: "確認項目", body: "本文", kind: "check" },
+        { title: "作業項目", body: "本文", kind: "work" },
+      ],
+    });
+    expect(parsed.outcome).toBe("verified");
+    expect(parsed.checkResults).toEqual([
+      { itemKey: "review:a", status: "passed", evidence: "run #1 success" },
+    ]);
+    expect(parsed.postRelease.map((t) => t.kind)).toEqual(["check", "work"]);
+  });
 });
 
 describe("全体レビューが失敗したとき（#6061）", () => {

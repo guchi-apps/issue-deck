@@ -14,6 +14,7 @@ import {
 } from "@/lib/manual-step-prerequisites";
 import type { ReportedTask } from "@/lib/publish-flow/fix-report";
 import { findRecentOpenIssueByMarker } from "@/lib/publish-flow/github";
+import { postReleaseCheckItemKey } from "@/lib/publish-flow/post-release-check";
 import { reviewFindingId } from "@/lib/release-review-result";
 
 type Context = { owner: string; repo: string; token: string };
@@ -204,18 +205,41 @@ export async function fileFollowUp(ctx: Context, publication: Publication, input
 /**
  * 公開後の作業と、公開を止めなかった指摘を1件にまとめて起票する。この公開で起票済みのIssueがあれば
  * 本文へ追記する。同じ指摘（作業は題と内容が同じもの）がopenなIssueに載っていれば足さない。足すものが無ければ何もしない
+ *
+ * 明示的に`kind: "check"`とされた`notes`だけはIssue起案せず、対象リリースのチェックリスト
+ * （`PublicationCheckItem`）へ記録する（#6815）。種別未指定の`notes`と`suggestions`は実作業を隠さないよう従来どおりIssue化する。
  */
 export async function filePostRelease(
   ctx: Context,
   publication: Publication,
   input: { suggestions: readonly { title: string; file: string | null; detail: string }[]; notes: readonly ReportedTask[] },
 ): Promise<number | null> {
+  const checkNotes = input.notes.filter((n) => n.kind === "check");
+  if (checkNotes.length > 0) {
+    for (const note of checkNotes) {
+      const itemKey = postReleaseCheckItemKey(note.title, note.body);
+      await db.publicationCheckItem.upsert({
+        where: { publicationId_itemKey: { publicationId: publication.id, itemKey } },
+        create: {
+          publicationId: publication.id,
+          itemKey,
+          source: "post_release_check",
+          candidateKey: null,
+          title: note.title.slice(0, 250),
+          detail: note.body.slice(0, 4000),
+          status: "pending",
+        },
+        update: {},
+      });
+    }
+  }
+  const workNotes = input.notes.filter((n) => n.kind !== "check");
   const items = [
     ...input.suggestions.map((s) => ({
       key: reviewFindingId({ title: s.title, file: s.file, line: null }),
       line: `- [ ] ${s.title}${s.file ? `（${s.file}）` : ""}${s.detail ? `: ${s.detail.slice(0, 400)}` : ""}`,
     })),
-    ...input.notes.map((n) => ({
+    ...workNotes.map((n) => ({
       key: taskKey(n),
       line: `- [ ] ${n.title}: ${n.body.slice(0, 400)}`,
     })),
