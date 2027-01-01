@@ -2529,20 +2529,6 @@ jobs:
           # レビュー前にマージされうるため、CIの成功を確かめて今のHEADだけをその場でマージする(#6782)
           if [ "${AUTHOR_TRUST:-trusted}" != "trusted" ]; then
             gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
-            # 必須チェックの保護が無いリポジトリでは、CI以外のチェックが実行中・失敗でも直接マージできてしまう。
-            # 従来の経路と同じく、予約(--auto)が受け付けられること(=保護がある)を先に確かめ、
-            # 受け付けられたら直ちに解除して、以降は今のHEADだけを直接マージする
-            if ! gh pr merge "$PR_NUMBER" --auto --merge --match-head-commit "$HEAD_SHA"; then
-              if [ "$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')" != "true" ]; then
-                echo "::error::auto-mergeを受け付けられません(必須チェックの保護が無い可能性があります)"
-                exit 1
-              fi
-            fi
-            if [ "$(gh pr view "$PR_NUMBER" --json state --jq .state)" != "OPEN" ]; then
-              echo "PRは既にマージされています。"
-              exit 0
-            fi
-            gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
             # CIがまだ終わっていない(レビューが先に終わった)場合は、完了まで待つ(最大約20分)
             CI_CONCLUSION=""
             for _ in $(seq 1 120); do
@@ -2557,6 +2543,21 @@ jobs:
             fi
             # CIの結果が無い・終わらないときは失敗にして、auto-merge-fallbackで人へ回す
             [ "$CI_CONCLUSION" = "success" ] || { echo "::error::CIの成功を確認できません"; exit 1; }
+            # 必須チェックの保護が無いリポジトリでは、CI以外のチェックが実行中・失敗でも直接マージできてしまう。
+            # 従来の経路と同じく、予約(--auto)が受け付けられること(=保護がある)を確かめる。
+            # 予約はマージ条件が既に満たされていると即時マージになるため、必ずCIの成功を確認した後に行う。
+            # 受け付けられたら直ちに解除して、以降は今のHEADだけを直接マージする
+            if ! gh pr merge "$PR_NUMBER" --auto --merge --match-head-commit "$HEAD_SHA"; then
+              if [ "$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')" != "true" ]; then
+                echo "::error::auto-mergeを受け付けられません(必須チェックの保護が無い可能性があります)"
+                exit 1
+              fi
+            fi
+            if [ "$(gh pr view "$PR_NUMBER" --json state --jq .state)" != "OPEN" ]; then
+              echo "PRは既にマージされています。"
+              exit 0
+            fi
+            gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
             for _ in $(seq 1 12); do
               gh pr merge "$PR_NUMBER" --merge --match-head-commit "$HEAD_SHA" && exit 0
               [ "$(gh pr view "$PR_NUMBER" --json state --jq .state)" = "OPEN" ] || exit 0
