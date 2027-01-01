@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { CopyValueField } from "@/components/dashboard/settings/copy-value-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { clientErrorMessage } from "@/lib/client-error-message";
@@ -81,7 +82,7 @@ export function DispatchHostKeysSection() {
             「{issued.host}」の鍵です。表示は今回だけです。そのホストの dispatch.env の DISPATCH_SECRET
             をこの値へ差し替え、pollerと通知の受け手を再起動してください。
           </p>
-          <Input value={issued.key} readOnly aria-label="発行した鍵" />
+          <CopyValueField value={issued.key} label="発行した鍵" />
           <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setIssued(null)}>
             閉じる
           </Button>
