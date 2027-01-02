@@ -50,6 +50,7 @@ import { MobileReleaseHistoryScreen } from "@/components/dashboard/mobile/mobile
 import { PreviewOpenProvider } from "@/components/dashboard/preview-open-button";
 import { PreviewPanel } from "@/components/dashboard/preview-panel";
 import { NightlyRunPanel } from "@/components/dashboard/nightly-run-panel";
+import { Button } from "@/components/ui/button";
 import { ClaudeUsageGauge } from "@/components/dashboard/claude-usage-gauge";
 import { MobileDispatchStatusButton } from "@/components/dashboard/mobile/mobile-dispatch-status-button";
 import { SecretSettingsContext, type SecretSettingsTarget } from "@/components/dashboard/secret-input-link";
@@ -1638,9 +1639,20 @@ export function IssueDeckShell({
       releaseNeeds === null || isReleaseNeedsFailed ? null : yourTurn.publishRepositories.length,
       isReleaseNeedsFailed,
     );
+    // 公開後の確認が取れていない間は、作業待ちと合計を0件と読ませない（#6911）
+    const checklistCount = resolveNavCount(
+      postReleaseChecklists.loaded ? yourTurn.postReleaseChecklistIds.length : null,
+      postReleaseChecklists.failed,
+    );
     return {
       total:
-        typeof prCount === "string" ? prCount : typeof publishCount === "string" ? publishCount : yourTurn.total,
+        typeof prCount === "string"
+          ? prCount
+          : typeof publishCount === "string"
+            ? publishCount
+            : typeof checklistCount === "string"
+              ? checklistCount
+              : yourTurn.total,
       counts: {
         approval:
           typeof prCount === "string"
@@ -1649,12 +1661,22 @@ export function IssueDeckShell({
               ? publishCount
               : (prCount ?? 0) + (publishCount ?? 0) + yourTurn.checkUserIssueIds.length,
         work:
-          yourTurn.postReleaseChecklistIds.length +
-          yourTurn.manualStepIssueIds.length +
-          yourTurn.leftoverIssueIds.length,
+          typeof checklistCount === "number"
+            ? checklistCount +
+              yourTurn.manualStepIssueIds.length +
+              yourTurn.leftoverIssueIds.length
+            : checklistCount,
       },
     };
-  }, [yourTurn, releaseNeeds, isReleaseNeedsFailed, openPullRequests.fetchedAt, openPullRequests.error]);
+  }, [
+    yourTurn,
+    releaseNeeds,
+    isReleaseNeedsFailed,
+    openPullRequests.fetchedAt,
+    openPullRequests.error,
+    postReleaseChecklists.loaded,
+    postReleaseChecklists.failed,
+  ]);
 
   // スマホの「マージ待ち」には、「あなたの番」で数えたPRを必ず並べる（#6765）。通常の一覧は
   // 本番リリース系のPRを除くが、PCと違って上部の枠が無いため、ここで足さないと開けない
@@ -2341,7 +2363,19 @@ export function IssueDeckShell({
       selectedIssueId: selectedChecklistId ? null : (selectedIssue?.id ?? null),
       onSelectIssue: selectYourTurnIssue,
       onOpenTodo: selectYourTurnIssue,
-      headerExtra: <YourTurnOtherLists kind={kind} onSelect={openYourTurnOtherList} />,
+      headerExtra: (
+        <>
+          <YourTurnOtherLists kind={kind} onSelect={openYourTurnOtherList} />
+          {kind === "work" && postReleaseChecklists.failed && (
+            <p role="alert" className="flex items-center gap-2 border-b px-3 py-2 text-xs text-destructive">
+              公開後の確認を取得できませんでした。件数は0件とは限りません。
+              <Button variant="outline" size="sm" onClick={() => void postReleaseChecklists.refresh()}>
+                再取得
+              </Button>
+            </p>
+          )}
+        </>
+      ),
       pinnedCount,
       pinnedSection:
         pinnedCount > 0 ? (

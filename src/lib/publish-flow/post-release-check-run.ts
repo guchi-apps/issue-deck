@@ -11,7 +11,7 @@ import { db } from "@/lib/db";
 import { requestReleaseFixJob } from "@/lib/dispatch/release-fix-jobs";
 import { getInstallationToken } from "@/lib/github/app-auth";
 import { fetchDeployRunsForSha, hasVersionVerification } from "@/lib/github/deploy-run-observation";
-import { createIssue } from "@/lib/github/issues-api";
+import { createIssue, findIssueByBodyMarker, type CreateIssueInput } from "@/lib/github/issues-api";
 import {
   buildCheckItemIssueDraft,
   collectPublicationChainIds,
@@ -34,6 +34,38 @@ export const POST_RELEASE_CHECK_BUDGET_USD = 3;
 const AUTO_CHECK_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 type Context = { owner: string; repo: string; token: string };
+
+// routeと巡回でモジュールが別々に読み込まれても共有できるようglobalThisに置く。
+// 本番は1プロセス（deploy/ecosystem.config.jsの`instances: 1`）なので、プロセス内の直列化で足りる
+const lockStore = globalThis as unknown as { __checkItemIssueLocks?: Map<string, Promise<unknown>> };
+
+/** 同じ確認項目への起案（手動・自動確認）を1件ずつ実行する（#6911） */
+export async function withCheckItemIssueLock<T>(itemId: string, task: () => Promise<T>): Promise<T> {
+  const locks = (lockStore.__checkItemIssueLocks ??= new Map<string, Promise<unknown>>());
+  const previous = locks.get(itemId) ?? Promise.resolve();
+  const current = previous.catch(() => {}).then(task);
+  locks.set(itemId, current);
+  try {
+    return await current;
+  } finally {
+    if (locks.get(itemId) === current) locks.delete(itemId);
+  }
+}
+
+/**
+ * 確認項目のIssueを起案する。作成後の保存に失敗した回のIssueが残っていれば、
+ * 本文の印で見つけて再利用する（#6911）。`withCheckItemIssueLock`の中で呼ぶ
+ */
+export async function createCheckItemIssueOnce(
+  ctx: Context,
+  itemId: string,
+  input: CreateIssueInput & { body: string },
+) {
+  const marker = `<!-- issue-deck:post-release-check-item:${itemId} -->`;
+  const existing = await findIssueByBodyMarker(ctx.owner, ctx.repo, ctx.token, marker);
+  if (existing) return existing;
+  return createIssue(ctx.owner, ctx.repo, ctx.token, { ...input, body: `${input.body}\n${marker}` });
+}
 
 function toItemView(row: PublicationCheckItem): PostReleaseCheckItemView {
   return {
@@ -428,11 +460,6 @@ export async function applyPostReleaseCheckReport(
       continue;
     }
     if (result.status === "failed") {
-      // 既にリンク済みなら二重起案しない
-      if (item.linkedIssueNumber !== null) {
-        failedCount += 1;
-        continue;
-      }
       const draft = buildCheckItemIssueDraft({
         repositoryFullName: publication.repositoryFullName,
         version: publication.version,
@@ -444,22 +471,23 @@ export async function applyPostReleaseCheckReport(
         evidence: result.evidence,
         autoFailed: true,
       });
-      const created = await createIssue(ctx.owner, ctx.repo, ctx.token, {
-        title: draft.title,
-        body: draft.body,
-      });
-      const issueUrl = `https://github.com/${ctx.owner}/${ctx.repo}/issues/${created.number}`;
-      await db.publicationCheckItem.updateMany({
-        where: { id: item.id, status: "pending" },
-        data: {
-          status: "issue_created",
-          checkedBy: "auto",
-          evidence: result.evidence,
-          autoCheckedAt: now,
-          resolvedAt: now,
-          linkedIssueNumber: created.number,
-          linkedIssueUrl: issueUrl,
-        },
+      await withCheckItemIssueLock(item.id, async () => {
+        // 手動の起案と競合しうるので、排他の中で読み直す
+        const latest = await db.publicationCheckItem.findUnique({ where: { id: item.id } });
+        if (!latest || latest.linkedIssueNumber !== null || latest.status !== "pending") return;
+        const created = await createCheckItemIssueOnce(ctx, item.id, { title: draft.title, body: draft.body });
+        await db.publicationCheckItem.updateMany({
+          where: { id: item.id, status: "pending" },
+          data: {
+            status: "issue_created",
+            checkedBy: "auto",
+            evidence: result.evidence,
+            autoCheckedAt: now,
+            resolvedAt: now,
+            linkedIssueNumber: created.number,
+            linkedIssueUrl: `https://github.com/${ctx.owner}/${ctx.repo}/issues/${created.number}`,
+          },
+        });
       });
       failedCount += 1;
       continue;
