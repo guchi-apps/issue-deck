@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/hooks/use-now";
 import { formatRelativeDate } from "@/lib/format-relative-date";
+import type { PostReleaseChecklistSummary } from "@/lib/publish-flow/post-release-check";
 import { cn } from "@/lib/utils";
 import { describePullRequestTodo, type PublishEntry } from "@/lib/your-turn";
 import type { PullRequestSummary } from "@/types/pull-request";
@@ -114,23 +115,30 @@ function Row({
   );
 }
 
-/** 承認待ちの一覧の先頭に並ぶ、公開とPRの行（#6789）。Issueの行と同じ形にする */
+/** 承認待ち・作業待ちの一覧の先頭に並ぶ行（#6789・#6815）。Issueの行と同じ形にする */
 export function YourTurnPinnedRows({
-  publishEntries,
-  pullRequests,
-  selectedPullRequestId,
+  publishEntries = [],
+  pullRequests = [],
+  selectedPullRequestId = null,
   onOpenPublish,
   onSelectPullRequest,
   onOpenPullRequest,
+  checklists = [],
+  selectedChecklistId = null,
+  onSelectChecklist,
 }: {
-  publishEntries: PublishEntry[];
-  pullRequests: PullRequestSummary[];
-  selectedPullRequestId: string | null;
-  onOpenPublish: (entry: PublishEntry) => void;
+  publishEntries?: PublishEntry[];
+  pullRequests?: PullRequestSummary[];
+  selectedPullRequestId?: string | null;
+  onOpenPublish?: (entry: PublishEntry) => void;
   /** 行を押した（詳細だけを開く） */
-  onSelectPullRequest: (pullRequest: PullRequestSummary) => void;
+  onSelectPullRequest?: (pullRequest: PullRequestSummary) => void;
   /** 主ボタンを押した（スマホは詳細の上にモーダルを重ねる） */
-  onOpenPullRequest: (pullRequest: PullRequestSummary) => void;
+  onOpenPullRequest?: (pullRequest: PullRequestSummary) => void;
+  /** 未確認項目が残るリリースごとのチェックリスト（作業待ちに1リリース1件。#6815） */
+  checklists?: PostReleaseChecklistSummary[];
+  selectedChecklistId?: string | null;
+  onSelectChecklist?: (checklist: PostReleaseChecklistSummary) => void;
 }) {
   const now = useNow();
   return (
@@ -145,8 +153,8 @@ export function YourTurnPinnedRows({
           title={`${entry.repositoryFullName.split("/")[1]}の公開`}
           todo={PUBLISH_TODO[entry.target]}
           selected={false}
-          onSelect={() => onOpenPublish(entry)}
-          onOpen={() => onOpenPublish(entry)}
+          onSelect={() => onOpenPublish?.(entry)}
+          onOpen={() => onOpenPublish?.(entry)}
           label={`${entry.repositoryFullName}の公開`}
         />
       ))}
@@ -165,11 +173,36 @@ export function YourTurnPinnedRows({
           }
           todo={describePullRequestTodo(pullRequest)}
           selected={selectedPullRequestId === pullRequest.id}
-          onSelect={() => onSelectPullRequest(pullRequest)}
-          onOpen={() => onOpenPullRequest(pullRequest)}
+          onSelect={() => onSelectPullRequest?.(pullRequest)}
+          onOpen={() => onOpenPullRequest?.(pullRequest)}
           label={`#${pullRequest.number} ${pullRequest.title}`}
         />
       ))}
+      {checklists.map((checklist) => {
+        const releaseLabel = checklist.version ? `v${checklist.version}` : checklist.branch;
+        const autoSuffix =
+          checklist.autoPassedCount > 0 ? `（自動確認済み ${checklist.autoPassedCount}件）` : "";
+        return (
+          <Row
+            key={checklist.publicationId}
+            chip="公開後の確認"
+            chipClassName="border-sky-500/50 text-sky-700 dark:text-sky-400"
+            repositoryFullName={checklist.repositoryFullName}
+            time={
+              now === null || !checklist.finishedAt
+                ? null
+                : formatRelativeDate(checklist.finishedAt, now)
+            }
+            title={`${releaseLabel} 公開後の確認（${checklist.branch}）`}
+            sub={`未確認 ${checklist.pendingCount} / ${checklist.totalCount}件${autoSuffix}`}
+            todo={{ text: "残りの確認項目を確かめる", button: "確認を開く" }}
+            selected={selectedChecklistId === checklist.publicationId}
+            onSelect={() => onSelectChecklist?.(checklist)}
+            onOpen={() => onSelectChecklist?.(checklist)}
+            label={`${checklist.repositoryFullName} ${releaseLabel} 公開後の確認`}
+          />
+        );
+      })}
     </div>
   );
 }

@@ -16,7 +16,6 @@ import { ImageExtractButton } from "@/components/dashboard/image-extract-button"
 import { getRepoIssueSuggestions, MentionTextarea } from "@/components/dashboard/mention-textarea";
 import { StartImplementationDialog } from "@/components/dashboard/start-implementation-dialog";
 import type { ClaudeLocalModelSetting, CodexModelSetting, DefaultDispatchAgent } from "@/lib/app-settings";
-import { buildLocalSessionCommand, canStartLocalSession } from "@/lib/local-session";
 import type { Issue } from "@/types/issue";
 import type { ConnectedRepository } from "@/types/repository";
 import {
@@ -90,9 +89,6 @@ export function IosExtensionIssueDialog({
 }) {
   // 「作成+実装開始」で起票したIssue。一覧は反映済みで、表示用に最新の更新を持つ
   const [startTarget, setStartTarget] = useState<Issue | null>(null);
-  const startRepository = startTarget
-    ? start.repositories.find((repo) => repo.fullName === startTarget.repositoryFullName)
-    : undefined;
 
   return (
     <>
@@ -137,13 +133,6 @@ export function IosExtensionIssueDialog({
           }}
           onCommentCreated={() => {}}
           onNightlyRunQueued={start.onNightlyRunQueued}
-          includeDispatchTargets
-          localSessionCommand={
-            canStartLocalSession(startRepository?.hasLocalStartScript)
-              ? buildLocalSessionCommand(startTarget.repositoryFullName, startTarget.number)
-              : null
-          }
-          subIssueRelations={{ parent: null, children: [], childCount: 0 }}
           claudeLocalModel={start.claudeLocalModel}
           codexModel={start.codexModel}
           defaultDispatchAgent={start.defaultDispatchAgent}

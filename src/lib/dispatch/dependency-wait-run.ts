@@ -47,7 +47,7 @@ import { describeInstructionJobFailure } from "@/lib/dispatch/input-stash";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
 import { enqueueDispatchJob, enqueueSessionControlJob } from "@/lib/dispatch/jobs";
 import { parseDispatchAgent } from "@/lib/dispatch/dispatch-job";
-import { parseCodexLocalModel, parseJobClaudeModel, parseGeminiModel } from "@/lib/app-settings";
+import { parseCodexLocalModel, parseJobClaudeModel, parseGeminiModel, parseLaunchEffort } from "@/lib/app-settings";
 import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { defaultVerifyDeps } from "@/lib/execution-plan/register";
@@ -461,7 +461,7 @@ export async function registerDependencyWait(
     registeredAt: deps.now(),
     suspendedAt: null,
     suspendedHost: null,
-    suspendedClaudeModel: null,
+    suspendedClaudeModel: null, suspendedEffort: null,
     scheduledAt: params.schedule?.scheduledAt ?? null,
     scheduledAction: params.schedule?.scheduledAction ?? null,
   };
@@ -512,7 +512,7 @@ export async function registerDateWait(
     registeredAt: deps.now(),
     suspendedAt: null,
     suspendedHost: null,
-    suspendedClaudeModel: null,
+    suspendedClaudeModel: null, suspendedEffort: null,
     scheduledAt: params.schedule.scheduledAt,
     scheduledAction: params.schedule.scheduledAction,
   };
@@ -822,7 +822,7 @@ async function forgetSuspensionIfRevived(row: SessionDependencyWait): Promise<Se
   // 起こし直しの追跡中は自分の起こしたセッションなので、結果が出るまで残す
   if (row.status === "RESUME_REQUESTED" || row.status === "RESUME_SENT") return row;
   return (
-    await updateObservedWait(row, { suspendedAt: null, suspendedHost: null, suspendedClaudeModel: null })
+    await updateObservedWait(row, { suspendedAt: null, suspendedHost: null, suspendedClaudeModel: null, suspendedEffort: null })
   ).row;
 }
 
@@ -843,7 +843,7 @@ async function relaunchSession(
   const lastLaunch = await db.dispatchJob.findFirst({
     where: { repositoryFullName: row.repositoryFullName, issueNumber: row.issueNumber, kind: "LAUNCH" },
     orderBy: { createdAt: "desc" },
-    select: { targetHost: true, agent: true, claudeModel: true, codexModel: true, geminiModel: true },
+    select: { targetHost: true, agent: true, claudeModel: true, codexModel: true, geminiModel: true, effort: true },
   });
   const hostName = row.suspendedHost ?? session?.host ?? lastLaunch?.targetHost;
   if (!hostName) {
@@ -859,6 +859,7 @@ async function relaunchSession(
     claudeModel: parseJobClaudeModel(row.suspendedClaudeModel ?? lastLaunch?.claudeModel),
     codexModel: agent === "codex" ? parseCodexLocalModel(lastLaunch?.codexModel) : null,
     geminiModel: agent === "gemini" ? parseGeminiModel(lastLaunch?.geminiModel) : null,
+    effort: parseLaunchEffort(row.suspendedEffort ?? lastLaunch?.effort),
     requestedByUserId: userId,
     now,
   });

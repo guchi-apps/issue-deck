@@ -30,6 +30,18 @@ describe("buildSessionNotStartedCommentBody", () => {
   it("答えてもプロンプトが失われることがある点に触れる", () => {
     expect(body).toContain("答えても何も始まらない場合");
   });
+
+  // #6876。Geminiのセッションにも「Claude Codeの起動確認」と出ていた
+  it.each([
+    ["gemini", "Geminiの起動確認", "Do you trust the contents of this project?", "&& agy"],
+    ["codex", "Codexの起動確認", "Do you trust the contents of this directory?", "Issueごとに1回"],
+  ] as const)("%sでは実際のエージェント名と、そのCLIの信頼確認を出す", (agent, title, prompt, prevention) => {
+    const other = buildSessionNotStartedCommentBody({ hostName: "subpc", tmuxSessionName: "a-issue-1", agent });
+    expect(other).toContain(title);
+    expect(other).toContain(prompt);
+    expect(other).toContain(prevention);
+    expect(other).not.toMatch(/Claude|Remote Control/);
+  });
 });
 
 /**

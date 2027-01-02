@@ -8,6 +8,7 @@ import {
   type ClaudeLocalModel,
   type LaunchClaudeModel,
   type GeminiModel,
+  parseLaunchEffort,
 } from "@/lib/app-settings";
 import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { parseModelPickRecord } from "@/lib/claude/model-pick-record";
@@ -501,6 +502,12 @@ export async function POST(request: NextRequest) {
     ({ claudeModel, codexModel, geminiModel } = columns);
   }
 
+  // 推論の強さ（#6863）。省略はCLIの既定で、未知の値は黙って落とさず400で断る
+  const effort = payload?.effort == null ? null : parseLaunchEffort(payload.effort);
+  if (payload?.effort != null && !effort) {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
+
   // 別のAIへ引き継いで起動する（#3496）。**省略は通常の起動**で、指定した場合だけ既知のエージェントの
   // 語に絞る（未知の値は黙って通常の起動へ落とさず400で断る。`agent`と同じ向き）。
   // 引き継ぎ要約の生成と元セッションの停止はpollerが行うので、ここでは指定を積むだけ
@@ -543,6 +550,7 @@ export async function POST(request: NextRequest) {
     claudeModel,
     codexModel,
     geminiModel,
+    effort,
     modelPick,
     handoffFrom,
     handoffTranscript: handoffFrom ? payload?.handoffTranscript === true : false,

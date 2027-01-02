@@ -232,6 +232,37 @@ describe("PublishRepositoryScreen（#5715）", () => {
     expect(screen.getByText("公開する変更はありません。")).toBeTruthy();
   });
 
+  it("公開前の手作業をAIが進めている間は聞かず、人の操作が要るときは理由と質問を出す（#6838）", () => {
+    const question = {
+      id: "q1",
+      kind: "manual" as const,
+      question: "公開の前に確認する作業があります",
+      detail: "- #91 設定を確かめる",
+      options: [{ key: "done", label: "完了した", description: "" }],
+      recommendation: "done",
+      reason: null,
+    };
+    const show = (extra: Partial<PublicationView>) =>
+      render(
+        <PublishRepositoryScreen
+          repositoryFullName="o/a"
+          flow={flow(publication({ question, ...extra }))}
+          productionVersion="1.5.0"
+          pendingChanges={[]}
+          titleOf={() => null}
+        />,
+      );
+
+    const running = show({ status: "running" });
+    expect(screen.queryByRole("group", { name: "質問" })).toBeNull();
+    expect(screen.getByTestId("publish-now").textContent).toContain("公開前の確認を実行中");
+    running.unmount();
+
+    show({ status: "your_turn", reason: "公開の前に、あなたの操作が必要です。#91: あなたの答えを待っています。" });
+    expect(screen.getByRole("group", { name: "質問" })).toBeTruthy();
+    expect(screen.getByTestId("publish-now").textContent).toContain("#91: あなたの答えを待っています。");
+  });
+
   it("完了後も、起票した作業が質問待ちなら状態と注記を出す（#6100）", () => {
     render(
       <PublishRepositoryScreen

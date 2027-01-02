@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CLAUDE_LOCAL_MODEL_DEFAULT, CODEX_MODEL_DEFAULT } from "@/lib/app-settings";
 
 const recordImplementationRun = vi.fn();
 vi.mock("@/lib/dispatch/implementation-provider", () => ({ recordImplementationRun: (...args: unknown[]) => recordImplementationRun(...args) }));
@@ -14,8 +15,9 @@ const escalateInterruptedSession = vi.fn();
 const resolveNotStartedSession = vi.fn();
 const resolveInterruptedSession = vi.fn();
 const postSessionWrapupComment = vi.fn();
-// 実際に動いているモデルの引き当て（#2723）
+// 実際に動いているモデルの引き当て（#2723）と起動時モデルの補完（#6864）
 const sessionUsageFindMany = vi.fn();
+const dispatchJobFindMany = vi.fn();
 const timelineCreate = vi.fn();
 
 vi.mock("@/lib/db", () => ({
@@ -40,6 +42,11 @@ vi.mock("@/lib/db", () => ({
     sessionUsage: {
       get findMany() {
         return sessionUsageFindMany;
+      },
+    },
+    dispatchJob: {
+      get findMany() {
+        return dispatchJobFindMany;
       },
     },
     dispatchSessionTimelineEvent: {
@@ -124,6 +131,7 @@ beforeEach(() => {
   resolveInterruptedSession.mockResolvedValue({ removed: true, rerunPullRequest: null });
   postSessionWrapupComment.mockResolvedValue(false);
   sessionUsageFindMany.mockResolvedValue([]);
+  dispatchJobFindMany.mockResolvedValue([]);
   upsert.mockImplementation(async ({ create, update }) => ({ ...existingRow(), ...create, ...update }));
   timelineCreate.mockResolvedValue({});
 });
@@ -522,6 +530,18 @@ describe("reportDispatchSessions", () => {
       expect(result.escalated).toBe(1);
     });
 
+    it("実際のエージェントを引き上げへ渡す（#6876）", async () => {
+      findMany.mockResolvedValueOnce([existingRow()]).mockResolvedValueOnce([]);
+
+      await reportDispatchSessions({
+        hostName: "subpc",
+        sessions: [report({ claudeStarting: true, agent: "gemini" })],
+        now: NOW,
+      });
+
+      expect(escalateNotStartedSession).toHaveBeenCalledWith(expect.objectContaining({ agent: "gemini" }));
+    });
+
     it("同じ報告が続く間は知らせ直さない", async () => {
       findMany
         .mockResolvedValueOnce([existingRow({ activity: "NOT_STARTED" })])
@@ -909,6 +929,107 @@ describe("listDispatchSessions のモデル引き当て", () => {
 
     const [session] = await listDispatchSessions(NOW);
     expect(session.models).toEqual([]);
+  });
+});
+
+describe("listDispatchSessions の起動時モデル引き当て（#6864）", () => {
+  const FIRST_SEEN = new Date("2026-08-14T10:05:00.000Z");
+
+  function launchJob(overrides: Record<string, unknown> = {}) {
+    return {
+      claimedByHost: "subpc",
+      repositoryFullName: "guchi-apps/issue-deck",
+      issueNumber: 1217,
+      agent: "claude",
+      claudeModel: "opus",
+      codexModel: null,
+      geminiModel: null,
+      claimedAt: new Date("2026-08-14T10:04:00.000Z"),
+      ...overrides,
+    };
+  }
+
+  it("未集計のセッションに一致するLAUNCHジョブのモデルを載せ、失敗・取消を除外して検索する", async () => {
+    findMany.mockResolvedValue([existingRow({ firstSeenAt: FIRST_SEEN })]);
+    dispatchJobFindMany.mockResolvedValue([launchJob()]);
+
+    const [session] = await listDispatchSessions(NOW);
+    expect(session.requestedModel).toBe("opus");
+    expect(dispatchJobFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          kind: "LAUNCH",
+          status: { in: ["CLAIMED", "RUNNING", "SUCCEEDED"] },
+        }),
+      }),
+    );
+  });
+
+  it("Claude・Codexのnullは払い出しと同じ既定値で補完し、autoとGeminiのnullはnullにする", async () => {
+    findMany.mockResolvedValue([
+      existingRow({ id: "s1", issueNumber: 1, agent: "claude", codexThreadKnown: null, firstSeenAt: FIRST_SEEN }),
+      existingRow({ id: "s2", issueNumber: 2, agent: "codex", codexThreadKnown: false, firstSeenAt: FIRST_SEEN }),
+      existingRow({ id: "s3", issueNumber: 3, agent: "claude", codexThreadKnown: null, firstSeenAt: FIRST_SEEN }),
+      existingRow({ id: "s4", issueNumber: 4, agent: "gemini", codexThreadKnown: null, firstSeenAt: FIRST_SEEN }),
+      existingRow({ id: "s5", issueNumber: 5, agent: "gemini", codexThreadKnown: null, firstSeenAt: FIRST_SEEN }),
+    ]);
+    dispatchJobFindMany.mockResolvedValue([
+      launchJob({ issueNumber: 1, agent: "claude", claudeModel: null }),
+      launchJob({ issueNumber: 2, agent: "codex", claudeModel: null, codexModel: null }),
+      launchJob({ issueNumber: 3, agent: "claude", claudeModel: "auto" }),
+      launchJob({ issueNumber: 4, agent: "gemini", claudeModel: null, geminiModel: null }),
+      launchJob({ issueNumber: 5, agent: "gemini", claudeModel: null, geminiModel: "gemini-helium-medium" }),
+    ]);
+
+    const sessions = await listDispatchSessions(NOW);
+    expect(sessions.map((s) => s.requestedModel)).toEqual([
+      CLAUDE_LOCAL_MODEL_DEFAULT,
+      CODEX_MODEL_DEFAULT,
+      null,
+      null,
+      "gemini-helium-medium",
+    ]);
+  });
+
+  it("別ホスト・別エージェント・起動所要時間外・firstSeenAt以降のジョブは拾わない", async () => {
+    findMany.mockResolvedValue([
+      existingRow({ id: "s1", issueNumber: 1, host: "subpc", agent: "claude", codexThreadKnown: null, firstSeenAt: FIRST_SEEN }),
+      existingRow({ id: "s2", issueNumber: 2, host: "subpc", agent: "codex", codexThreadKnown: false, firstSeenAt: FIRST_SEEN }),
+      existingRow({ id: "s3", issueNumber: 3, host: "subpc", agent: "claude", codexThreadKnown: null, firstSeenAt: FIRST_SEEN }),
+      existingRow({ id: "s4", issueNumber: 4, host: "subpc", agent: "claude", codexThreadKnown: null, firstSeenAt: FIRST_SEEN }),
+    ]);
+    dispatchJobFindMany.mockResolvedValue([
+      // 別ホスト
+      launchJob({ issueNumber: 1, claimedByHost: "macmini", claudeModel: "opus" }),
+      // 別エージェント
+      launchJob({ issueNumber: 2, agent: "claude", claudeModel: "opus" }),
+      // 10分より前（過去の起動のあとに端末から手動起動されたケース）
+      launchJob({ issueNumber: 3, claimedAt: new Date("2026-08-14T09:50:00.000Z"), claudeModel: "opus" }),
+      // firstSeenAt より後
+      launchJob({ issueNumber: 4, claimedAt: new Date("2026-08-14T10:06:00.000Z"), claudeModel: "opus" }),
+    ]);
+
+    const sessions = await listDispatchSessions(NOW);
+    expect(sessions.map((s) => s.requestedModel)).toEqual([null, null, null, null]);
+  });
+
+  it("実モデルが既に集計済みのセッションでは起動ジョブを引かない", async () => {
+    findMany.mockResolvedValue([existingRow({ firstSeenAt: new Date("2026-08-14T10:00:00.000Z") })]);
+    sessionUsageFindMany.mockResolvedValue([
+      {
+        host: "subpc",
+        agent: "claude",
+        repositoryFullName: "guchi-apps/issue-deck",
+        issueNumber: 1217,
+        models: JSON.stringify(["claude-opus-5"]),
+        endedAt: new Date("2026-08-14T11:00:00.000Z"),
+      },
+    ]);
+
+    const [session] = await listDispatchSessions(NOW);
+    expect(session.models).toEqual(["claude-opus-5"]);
+    expect(session.requestedModel).toBeNull();
+    expect(dispatchJobFindMany).not.toHaveBeenCalled();
   });
 });
 

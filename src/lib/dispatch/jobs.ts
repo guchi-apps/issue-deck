@@ -11,6 +11,8 @@ import {
   type CodexLocalModel,
   parseGeminiModel,
   type GeminiModel,
+  parseLaunchEffort,
+  type LaunchEffort,
 } from "@/lib/app-settings";
 import type { ModelPickRecord } from "@/lib/claude/model-pick-record";
 import { fetchClaudeUsage } from "@/lib/claude/usage";
@@ -210,6 +212,7 @@ function toJobView(
     // 同じ作法（#3192）。既知の語だけを通し、未知の語・nullは「設定の既定に従う」
     codexModel: parseCodexLocalModel(job.codexModel),
     geminiModel: parseGeminiModel(job.geminiModel),
+    effort: parseLaunchEffort(job.effort),
     // 既知のDeepSeekモデルだけを通す（#6290。未知の語・nullはDeepSeekを使わない）
     deepSeekModel: parseReviewDeepSeekModel(job.deepSeekModel),
     // 既知の語だけを通す（#3496。未知の語・nullは通常の起動＝null）
@@ -939,6 +942,8 @@ export async function enqueueDispatchJob(params: {
   codexModel?: CodexLocalModel | null;
   /** このIssueだけに使うGeminiのモデル（#6826）。省略・`null`はCLIの既定 */
   geminiModel?: GeminiModel | null;
+  /** 推論の強さ（#6863）。省略・`null`はCLIの既定 */
+  effort?: LaunchEffort | null;
   /**
    * 「おまかせ」の判定の記録（#4853）。**省略・`null`は記録しない**（全列null）。
    * 「実装を開始」ダイアログからの起動だけが渡し、検証は受け口が`parseModelPickRecord`で済ませておく。
@@ -995,6 +1000,7 @@ export async function enqueueDispatchJob(params: {
         claudeModel: params.claudeModel ?? null,
         codexModel: params.codexModel ?? null,
         geminiModel: params.geminiModel ?? null,
+        effort: params.effort ?? null,
         ...modelPickRecordColumns(params.modelPick),
         handoffFrom: params.handoffFrom ?? null,
         handoffTranscript: params.handoffFrom ? params.handoffTranscript === true : false,

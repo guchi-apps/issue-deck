@@ -36,7 +36,11 @@ export async function POST(request: NextRequest) {
   const planComment = typeof payload?.planComment === "string" ? payload.planComment : undefined;
   // どのエージェントのモデルを選ぶか（#3192）。省略は従来どおりClaude Code。未知の値は400で断る
   const agent =
-    payload?.agent === undefined ? DEFAULT_DISPATCH_AGENT : parseDispatchAgent(payload.agent);
+    payload?.agent === undefined
+      ? DEFAULT_DISPATCH_AGENT
+      : payload.agent === "deepseek"
+        ? "deepseek"
+        : parseDispatchAgent(payload.agent);
   if (!agent) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }

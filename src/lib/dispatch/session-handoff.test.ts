@@ -63,13 +63,13 @@ describe("describeHandoffComment", () => {
       modelLabel: "Terra",
       includeTranscript: true,
     });
-    expect(body).toContain("Claude Code → Codex CLI（Terra）");
+    expect(body).toContain("Claude Code → Codex（Terra）");
     expect(body).toContain("転記（全文）も添えています");
   });
 
   it("モデル名が無ければ括弧を付けない", () => {
     const body = describeHandoffComment({ from: "codex", to: "claude", includeTranscript: false });
-    expect(body).toContain("Codex CLI → Claude Code\n");
+    expect(body).toContain("Codex → Claude Code\n");
     expect(body).toContain("添えていません");
   });
 });

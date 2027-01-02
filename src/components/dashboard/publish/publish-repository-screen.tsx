@@ -462,12 +462,15 @@ export function ActivePublication({
           )
         }
       />
-      {publication.question && <PublishQuestionForm
+      {/* 手作業をAIが進めている間は聞くことが無い（#6838） */}
+      {publication.question && !(publication.question.kind === "manual" && publication.status === "running") && (
+        <PublishQuestionForm
           key={publication.question.id}
           question={publication.question}
           flow={flow}
           repositoryFullName={repositoryFullName}
-        />}
+        />
+      )}
       {(publication.fix.rounds > 0 || publication.fix.costUsd > 0) && (
         <p className="text-muted-foreground">
           <span className="mr-3">自動修正 {publication.fix.rounds}/{publication.fix.maxRounds}回</span>
@@ -722,6 +725,27 @@ function LastPublication({
         </details>
       )}
       {publication.tasks.length > 0 && <Tasks publication={publication} repositoryFullName={repositoryFullName} />}
+      {publication.checkList && publication.checkList.totalCount > 0 && (
+        <div
+          data-testid="publish-post-release-checklist-summary"
+          className="flex flex-wrap items-center gap-2 rounded-md border bg-background px-2.5 py-2 text-xs"
+        >
+          <span className="font-semibold">公開後の確認チェックリスト</span>
+          {publication.checkList.pendingCount > 0 ? (
+            <span className="rounded border border-amber-500/50 bg-amber-50 px-1.5 py-0.5 font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+              未確認 {publication.checkList.pendingCount}/{publication.checkList.totalCount}件
+            </span>
+          ) : (
+            <span className="rounded border border-emerald-500/50 bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+              すべて対応済み（{publication.checkList.totalCount}件）
+            </span>
+          )}
+          <span className="text-muted-foreground">
+            自動 {publication.checkList.autoPassedCount} / 手動 {publication.checkList.manualPassedCount} / Issue{" "}
+            {publication.checkList.issueCreatedCount}（作業待ち・リリース履歴で確認できます）
+          </span>
+        </div>
+      )}
     </div>
   );
 }

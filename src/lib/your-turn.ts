@@ -51,11 +51,20 @@ export type PublishEntry = { repositoryFullName: string } & (
 /** 返事（計画の承認・回答・回答の確認）がIssueの側で要る理由 */
 const REPLY_REASONS: ReadonlySet<string> = new Set(["plan", "input", "answered"]);
 
+/** 未確認項目が残っているリリースのチェックリスト（1リリース = 作業待ち1件。#6815） */
+export type PendingChecklistRef = {
+  publicationId: string;
+  repositoryFullName: string;
+  pendingCount: number;
+};
+
 export type YourTurn = {
   publishRepositories: string[];
   publishEntries: PublishEntry[];
   mergePullRequestIds: string[];
   checkUserIssueIds: string[];
+  /** 未確認項目がある公開のID（リリース単位で1件ずつ。#6815） */
+  postReleaseChecklistIds: string[];
   manualStepIssueIds: string[];
   leftoverIssueIds: string[];
   total: number;
@@ -72,6 +81,7 @@ export function computeYourTurn({
   checkUserIssues,
   manualStepIssues,
   leftoverIssues,
+  pendingChecklists = [],
 }: {
   /** 「あなたの番」で止まっている公開のリポジトリ */
   publicationRepositories: readonly string[];
@@ -88,6 +98,8 @@ export function computeYourTurn({
   manualStepIssues: readonly IssueRef[];
   /** 公開済み・残作業（保留中を除く） */
   leftoverIssues: readonly IssueRef[];
+  /** 未確認項目があるリリースごとのチェックリスト（#6815）。項目数にかかわらずリリース単位で1件に数える */
+  pendingChecklists?: readonly PendingChecklistRef[];
 }): YourTurn {
   const publicationSet = new Set(publicationRepositories);
   // 保留中のリリースPRは公開でも数えない（#6765）
@@ -167,6 +179,11 @@ export function computeYourTurn({
   );
   const manualStepIssueIds = take(manualStepIssues);
   const leftoverIssueIds = take(leftoverIssues);
+  const postReleaseChecklistIds = [
+    ...new Set(
+      pendingChecklists.filter((item) => item.pendingCount > 0).map((item) => item.publicationId),
+    ),
+  ];
 
   const publishEntries = publishRepositories.map((repositoryFullName): PublishEntry => {
     if (publicationSet.has(repositoryFullName)) {
@@ -189,12 +206,14 @@ export function computeYourTurn({
     publishEntries,
     mergePullRequestIds,
     checkUserIssueIds,
+    postReleaseChecklistIds,
     manualStepIssueIds,
     leftoverIssueIds,
     total:
       publishRepositories.length +
       mergePullRequestIds.length +
       checkUserIssueIds.length +
+      postReleaseChecklistIds.length +
       manualStepIssueIds.length +
       leftoverIssueIds.length,
   };

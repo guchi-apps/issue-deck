@@ -37,7 +37,7 @@ describe("resolveExecutionFlows", () => {
       expect.objectContaining({
         name: "自動計画レビュー（Claude Codeで開始後）",
         location: "DeskMini",
-        agent: "Codex CLI",
+        agent: "Codex",
         model: "GPT-6.2 Sol",
       }),
       expect.objectContaining({
@@ -62,18 +62,18 @@ describe("resolveExecutionFlows", () => {
 describe("アプリ内AIの実行基盤表示（#4143）", () => {
   const find = (flows: ReturnType<typeof resolveExecutionFlows>, name: string) => flows.find((flow) => flow.name === name)!;
 
-  it("GPT系はアプリ内AIの各機能をDeskMiniのCodex CLIで実行すると表示する（#5067）", () => {
+  it("GPT系はアプリ内AIの各機能をDeskMiniのCodexで実行すると表示する（#5067）", () => {
     const flows = resolveExecutionFlows({ ...settings, appAiModel: "gpt-6-luna", appAiModelReasoning: "gpt-6.1-terra", modelPickEngine: "app-ai" });
     for (const name of [
       "新規アプリ相談・手作業の修正提案・全体レビューの判断の推奨・iOSウィジェットの見本図",
       "要約・検索・文章整理・Issue作成補助・手作業アシスタント",
     ]) {
-      expect(find(flows, name)).toEqual(expect.objectContaining({ location: "DeskMini", agent: "Codex CLI（ChatGPTサブスク）" }));
+      expect(find(flows, name)).toEqual(expect.objectContaining({ location: "DeskMini", agent: "Codex（ChatGPTサブスク）" }));
     }
     const routine = find(flows, "要約・検索・文章整理・Issue作成補助・手作業アシスタント");
     expect(routine.model).toContain("GPT-6 Luna");
     // 画像入力もCodexで動くこと（#5068）と、Claudeへ戻さないことを明記する
-    expect(routine.note).toContain("画像からの変更内容の抽出も、画像をDeskMiniへ渡してCodex CLIで読み取ります");
+    expect(routine.note).toContain("画像からの変更内容の抽出も、画像をDeskMiniへ渡してCodexで読み取ります");
     expect(routine.note).toContain("Claudeへは切り替えません");
     expect(find(flows, "おまかせのモデル選択・Issueラベル判定").note).toContain("ルール");
   });
@@ -118,14 +118,14 @@ describe("resolveProviderFlowRows", () => {
 
     // ローカルの計画だけが残る（GitHub Actionsのエージェント設定は画面から外した・#6332）
     expect(plan.entries).toEqual([
-      expect.objectContaining({ label: "DeskMini", agent: "Codex CLI", model: "おまかせ（実装開始時に判定）", binding: "provider" }),
+      expect.objectContaining({ label: "DeskMini", agent: "Codex", model: "おまかせ（実装開始時に判定）", binding: "provider" }),
     ]);
     expect(rows.find((row) => row.step === "計画レビュー")!.entries[0]).toEqual(
       // 計画レビューは全体プロバイダーに追従せず、開始元（Claude Code）の反対側になる（#5648）
-      expect.objectContaining({ agent: "Codex CLI", model: "GPT-6.2 Sol", binding: "opposite" }),
+      expect.objectContaining({ agent: "Codex", model: "GPT-6.2 Sol", binding: "opposite" }),
     );
     const appAi = rows.find((row) => row.step === "アプリ内AI")!.entries;
-    expect(appAi[1]).toEqual(expect.objectContaining({ agent: "Codex CLI（ChatGPTサブスク）", binding: "provider" }));
+    expect(appAi[1]).toEqual(expect.objectContaining({ agent: "Codex（ChatGPTサブスク）", binding: "provider" }));
   });
 
   it("個別設定した項目はプロバイダーを切り替えても変わらない", () => {
@@ -135,11 +135,11 @@ describe("resolveProviderFlowRows", () => {
     // 開始元ごとに結果が分かれるので、固定している側と追従している側を別々に出す（#4139）
     const planReview = rows.find((row) => row.step === "計画レビュー")!.entries;
     expect(planReview).toHaveLength(2);
-    expect(planReview.find((entry) => entry.label.includes("Codex CLIの計画"))).toEqual(
+    expect(planReview.find((entry) => entry.label.includes("Codexの計画"))).toEqual(
       expect.objectContaining({ agent: "Claude Code", model: "Opus 5.6", binding: "override" }),
     );
     expect(planReview.find((entry) => entry.label.includes("Claude Codeの計画"))).toEqual(
-      expect.objectContaining({ agent: "Codex CLI", binding: "opposite" }),
+      expect.objectContaining({ agent: "Codex", binding: "opposite" }),
     );
     expect(rows.find((row) => row.step === "アプリ内AI")!.entries[0]).toEqual(
       expect.objectContaining({ agent: "Anthropic API", binding: "override" }),
@@ -152,9 +152,9 @@ describe("resolveProviderFlowRows", () => {
         .find((row) => row.step === "計画レビュー")!.entries;
       expect(entries).toHaveLength(2);
       expect(entries.find((entry) => entry.label.includes("Claude Codeの計画"))).toEqual(
-        expect.objectContaining({ agent: "Codex CLI", binding: "opposite" }),
+        expect.objectContaining({ agent: "Codex", binding: "opposite" }),
       );
-      expect(entries.find((entry) => entry.label.includes("Codex CLIの計画"))).toEqual(
+      expect(entries.find((entry) => entry.label.includes("Codexの計画"))).toEqual(
         expect.objectContaining({ agent: "Claude Code", binding: "opposite" }),
       );
     }
@@ -168,7 +168,7 @@ describe("resolveProviderFlowRows", () => {
 
     const split = resolveProviderFlowRows(resolved, "claude", { ...NO_AI_PROVIDER_OVERRIDES, githubActionsAgent: true });
     expect(resolveProviderFlowRows({ ...resolved, githubActionsAgent: "codex" }, "claude", { ...NO_AI_PROVIDER_OVERRIDES, githubActionsAgent: true })
-      .find((row) => row.step === "レビュー修復")!.entries.map((entry) => entry.agent)).toEqual(["Claude Code", "Codex CLI"]);
+      .find((row) => row.step === "レビュー修復")!.entries.map((entry) => entry.agent)).toEqual(["Claude Code", "Codex"]);
     expect(split.find((row) => row.step === "PRレビュー")!.entries).toHaveLength(1);
   });
 

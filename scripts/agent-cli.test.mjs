@@ -83,7 +83,7 @@ describe("agent_cli_resolve_kind", () => {
     })).toMatchObject({
       kind: "codex",
       command: "codex",
-      displayName: "Codex CLI",
+      displayName: "Codex",
     });
   });
 
@@ -603,6 +603,12 @@ describe("Antigravity CLIの起動引数", () => {
     expect(args).not.toContain("--dangerously-skip-permissions");
   });
 
+  it("作業ディレクトリを渡したときだけ、そこを信頼済みにする（#6876）", () => {
+    expect(JSON.parse(build("")[4])).not.toHaveProperty("trustedWorkspaces");
+    const result = run('agent_cli_build_gemini_args "" "" /nonexistent/issue-1; printf "%s" "${AGENT_CLI_ARGS[4]}"');
+    expect(JSON.parse(result.stdout).trustedWorkspaces).toEqual(["/nonexistent/issue-1"]);
+  });
+
   it("モデルを指定したときだけ、初回プロンプトの前に--modelを付ける", () => {
     const result = run(
       `ISSUE_DECK_GEMINI_MODEL=gemini-helium-medium; agent_cli_build_gemini_args "" /tmp/hooks; printf "%s\\n" "\${AGENT_CLI_ARGS[@]}"`,
@@ -610,6 +616,17 @@ describe("Antigravity CLIの起動引数", () => {
     expect(result.stdout.trim().split("\n").slice(-3)).toEqual([
       "--model",
       "gemini-helium-medium",
+      "--prompt-interactive",
+    ]);
+  });
+
+  it("エフォートの指定があれば、モデルIDの末尾を差し替える（#6863）", () => {
+    const result = run(
+      `ISSUE_DECK_GEMINI_MODEL=gemini-helium-medium; ISSUE_DECK_EFFORT=high; agent_cli_build_gemini_args "" /tmp/hooks; printf "%s\\n" "\${AGENT_CLI_ARGS[@]}"`,
+    );
+    expect(result.stdout.trim().split("\n").slice(-3)).toEqual([
+      "--model",
+      "gemini-helium-high",
       "--prompt-interactive",
     ]);
   });
@@ -624,5 +641,16 @@ describe("Antigravity CLIの起動引数", () => {
       "read_file(/tmp/img)",
     ]);
     expect(permissions.deny).toEqual(["command(pkill)", "command(killall)"]);
+  });
+
+  it("追記文面に定型スクリプトと秘密値登録・質問JSONの使い方が含まれる（#6867）", () => {
+    const { stdout, status } = run(`agent_cli_gemini_supplement /opt/issue-deck/scripts`);
+    expect(status).toBe(0);
+    expect(stdout).toContain("/opt/issue-deck/scripts/fetch-issue-images.sh");
+    expect(stdout).toContain("/opt/issue-deck/scripts/lib/issue-artifact.sh");
+    expect(stdout).toContain("/opt/issue-deck/scripts/agent-file-type.py");
+    expect(stdout).toContain("/opt/issue-deck/scripts/request-secret-input.sh");
+    expect(stdout).toContain("/opt/issue-deck/scripts/provision-secret.sh");
+    expect(stdout).toContain('"questions"');
   });
 });

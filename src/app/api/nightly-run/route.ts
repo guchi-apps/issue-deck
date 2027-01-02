@@ -6,6 +6,7 @@ import {
   parseCodexLocalModel,
   type LaunchClaudeModel,
   type GeminiModel,
+  parseLaunchEffort,
 } from "@/lib/app-settings";
 import { areAllRepositoriesPublic } from "@/lib/claude/deepseek";
 import { requireUserId } from "@/lib/auth-user";
@@ -111,6 +112,10 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
+  const effort = payload?.effort == null ? null : parseLaunchEffort(payload.effort);
+  if (payload?.effort != null && !effort) {
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  }
   // 「おまかせ」の判定の記録（#4853。`POST /api/dispatch`と同じ扱い）。起動時にジョブへ写す
   const modelPick =
     claudeModel || codexModel ? parseModelPickRecord(payload?.modelPick, agent) : null;
@@ -179,6 +184,7 @@ export async function POST(request: NextRequest) {
         claudeModel,
         codexModel,
         geminiModel,
+        effort,
         ...modelPickRecordColumns(modelPick),
         optionLabels,
         kind,

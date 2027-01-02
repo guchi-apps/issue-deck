@@ -890,7 +890,7 @@ export function MobileIssueDetail({
     reason: checkUserReason(stateLabels),
     manualStep: canCompleteManualStep(issue),
     manualStepTurn,
-    leftover: resolveLeftoverViewReason(issue) !== null,
+    leftoverReason: resolveLeftoverViewReason(issue),
   });
   const checkContext = resolveCheckContext([
     questionAnswerPending ? questionRequest.context : null,
@@ -1247,10 +1247,8 @@ export function MobileIssueDetail({
                 onIssueUpdated={onIssueUpdated}
                 onCommentCreated={(comment) => setComments((prev) => [...prev, comment])}
                 onNightlyRunQueued={onNightlyRunQueued}
-                includeDispatchTargets
                 dispatch={dispatch}
                 comments={comments}
-                subIssueRelations={subIssueRelations}
                 claudeLocalModel={claudeLocalModel}
                 codexModel={codexModel}
                 defaultDispatchAgent={defaultDispatchAgent}

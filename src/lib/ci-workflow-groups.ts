@@ -103,8 +103,8 @@ function joinNames(names: string[]): string {
 }
 
 /** 「CI：test・build を実行中（2/5完了）」の1行。失敗・実行中・中止のどれも無ければnull */
-export function summarizeCiChecks(checks: readonly CiCheckWithWorkflow[]): CiSummaryLine | null {
-  const groups = groupCiChecks(checks);
+export function summarizeCiChecks(checks: readonly CiCheckWithWorkflow[], options: { beforeVersionBump?: boolean } = {}): CiSummaryLine | null {
+  const groups = groupCiChecks(checks, options);
   const jobs = groups.flatMap((group) =>
     group.checks.map((check) => ({ workflow: group.title, name: check.name, state: resolveCheckState(check) })),
   );

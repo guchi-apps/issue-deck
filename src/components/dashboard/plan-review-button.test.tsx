@@ -166,7 +166,7 @@ describe("PlanReviewButton", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("radio", { name: "ChatGPT（Codex CLI）" }));
+    fireEvent.click(screen.getByRole("radio", { name: "ChatGPT（Codex）" }));
     fireEvent.click(reviewButton());
 
     await waitFor(() => {

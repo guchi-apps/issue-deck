@@ -5,6 +5,7 @@ import { withGithubApiFeature } from "@/lib/github/api-usage";
 import { previewModeGuard } from "@/lib/preview-mode";
 import { advanceActivePublications } from "@/lib/publish-flow/advance";
 import { runAutoPublishSweep } from "@/lib/publish-flow/auto-start-run";
+import { launchPostReleaseChecks } from "@/lib/publish-flow/post-release-check-run";
 import { launchPostReleaseTasks } from "@/lib/publish-flow/post-release-launch";
 import { settleWithin } from "@/lib/settle-within";
 
@@ -43,8 +44,9 @@ export async function POST(request: NextRequest) {
   const autoPublish = await run("auto publish", () => runAutoPublishSweep());
   const publications = await run("publish flow", () => advanceActivePublications());
   const postRelease = await run("post release launch", () => launchPostReleaseTasks({ hostName }));
+  const postReleaseChecks = await run("post release checks", () => launchPostReleaseChecks());
   return NextResponse.json(
-    { ok: true, autoPublish, publications, postRelease },
+    { ok: true, autoPublish, publications, postRelease, postReleaseChecks },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
   createPullRequest: vi.fn(),
   deleteBranch: vi.fn(),
   push: vi.fn(),
+  judgeManualWait: vi.fn(),
 }));
 
 /** 条件は等値と`null`だけを解釈する簡易なテーブル */
@@ -76,6 +77,8 @@ function table(rows: () => Record<string, unknown>[]) {
     delete: async ({ where }: { where: { id: string } }) => rows().splice(rows().findIndex((r) => r.id === where.id), 1),
   };
 }
+
+vi.mock("@/lib/publish-flow/manual-wait", () => ({ judgeManualWait: mocks.judgeManualWait }));
 
 vi.mock("@/lib/db", () => {
   const db = {
@@ -234,6 +237,7 @@ const verificationFor = (headSha: string, state = "passed") =>
   ["integration", "ai_review"].map((kind) => ({ kind, state, baseSha: "main1", headSha }));
 
 beforeEach(() => {
+  mocks.judgeManualWait.mockReset().mockResolvedValue({ state: "user", reason: "#99: 操作を待っています" });
   Object.assign(world, {
     events: [],
     job: { status: "RUNNING", activeKey: "running", finishedAt: null },
@@ -577,6 +581,30 @@ describe("advanceの自動修正と質問", () => {
     expect(await answer("done")).toMatchObject({ ok: false, message: expect.stringContaining("#99") });
     world.issueState = "closed";
     expect((await answer("done")).ok).toBe(true);
+    expect(mocks.rerunReview).toHaveBeenCalledTimes(1);
+  });
+
+  it("公開前の手作業は、AIが進めている間は通知せず、完了確認まで済めば回答なしで続ける（#6838）", async () => {
+    mocks.judgeManualWait.mockResolvedValue({ state: "ai" });
+    await advancePublication("p1");
+    await applyReleaseFixReport("job1", "subpc", "succeeded", null, {
+      outcome: "manual",
+      manualSteps: [{ title: "設定を確かめる", body: "手順" }],
+    });
+    mocks.push.mockClear();
+    await advancePublication("p1");
+    expect(world.publication.status).toBe("running");
+    expect(mocks.push).not.toHaveBeenCalled();
+
+    mocks.judgeManualWait.mockResolvedValue({ state: "user", reason: "#99: あなたの答えを待っています。" });
+    await advancePublication("p1");
+    expect(world.publication).toMatchObject({ status: "your_turn", reason: expect.stringContaining("#99") });
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+
+    mocks.judgeManualWait.mockResolvedValue({ state: "done" });
+    world.issueState = "closed";
+    await advancePublication("p1");
+    expect(world.questions[0]).toMatchObject({ answerKey: "done", answeredByUserId: null });
     expect(mocks.rerunReview).toHaveBeenCalledTimes(1);
   });
 

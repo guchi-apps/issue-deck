@@ -5,6 +5,7 @@
 # 誰が使うか:
 #   scripts/start-local-session.sh   画面の「サブPCで開始」の受け口。未信頼なら起こす前に止める
 #   scripts/generic-start-issue.sh   汎用ランチャー（ターミナル直叩きの経路）
+#   scripts/run-issue-session.sh     Geminiの起動時に、人が済ませた信頼をworktreeへ引き継ぐ（#6876）
 #
 # ## なぜ要るか
 #
@@ -126,6 +127,40 @@ PY
 
   [[ "$status" == "1" ]] && return 1
   return 0
+}
+
+# 人がその本体チェックアウトを信頼した記録が**確かにある**か（#6876）。
+#
+# 上の`claude_trust_is_trusted`は「起動を止めるか」の判定なので、分からなければ通す。こちらは
+# 「信頼を与えるか」の判定なので、**分からなければ1を返す**（fail closed）。祖先の信頼も数えない。
+#
+# 読むのはClaude Codeの記録と、Antigravity CLIの`trustedWorkspaces`。どちらも書き換えない。
+claude_trust_is_confirmed() {
+  local root="$1"
+  [[ -n "$root" ]] || return 1
+  python3 - "$root" "$(claude_trust_config_file)" "$HOME/.gemini/antigravity-cli/settings.json" <<'PY' 2>/dev/null
+import json
+import sys
+
+root, claude_config, agy_settings = sys.argv[1:]
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+projects = load(claude_config).get("projects")
+entry = projects.get(root) if isinstance(projects, dict) else None
+if isinstance(entry, dict) and entry.get("hasTrustDialogAccepted") is True:
+    sys.exit(0)
+trusted = load(agy_settings).get("trustedWorkspaces")
+sys.exit(0 if isinstance(trusted, list) and root in trusted else 1)
+PY
 }
 
 # 未信頼だったときに出す案内。**何を1回だけやればよいか**まで書く。

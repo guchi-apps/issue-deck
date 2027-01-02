@@ -13,7 +13,8 @@
  */
 
 import { isDeepSeekLocalModel, parseAgentLocalModel, parseLaunchClaudeModel } from "@/lib/app-settings";
-import type { ModelPickAgent, ModelPickResult } from "@/lib/claude/model-pick";
+import type { AgentId } from "@/lib/agents/registry";
+import type { ModelPickResult } from "@/lib/claude/model-pick";
 
 /** 経路。`jev`・`ai`・`rule`は`ModelPickResult.source`と同じ語で、`manual`は判定を使わなかった起動 */
 export const MODEL_PICK_RECORD_SOURCES = ["jev", "ai", "rule", "manual"] as const;
@@ -28,7 +29,7 @@ export type ModelPickRecord = {
   probabilities: Record<string, number> | null;
 };
 
-function parseModelForAgent(value: unknown, agent: ModelPickAgent): string | null {
+function parseModelForAgent(value: unknown, agent: AgentId): string | null {
   // 「おまかせ」はhaikuも選ぶ（#6360）。共有カタログ（既定モデル・一括予約など）は広げず、ここだけ読む。DeepSeekは候補外
   if (agent === "claude") {
     return isDeepSeekLocalModel(value) ? null : parseLaunchClaudeModel(value);
@@ -68,7 +69,7 @@ export function buildModelPickRecord(params: {
  * 不正でも起動そのものは断らない——測るための付帯情報で、起動の入口を塞ぐ理由にならない。
  * 確率は`jev`のときだけ、`agent`の候補をキーとする0〜1の数値だけを残す。
  */
-export function parseModelPickRecord(value: unknown, agent: ModelPickAgent): ModelPickRecord | null {
+export function parseModelPickRecord(value: unknown, agent: AgentId): ModelPickRecord | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
   const source = MODEL_PICK_RECORD_SOURCES.find((candidate) => candidate === raw.source);

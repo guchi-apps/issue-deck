@@ -37,8 +37,17 @@ RESULT_SCHEMA='{"type":"object","properties":{
   "options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"description":{"type":"string"}},"required":["label"]}}},
   "required":["question","options"]},
 "manualSteps":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"},"issue":{"type":"integer"}},"required":["title","body"]}},
-"postRelease":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}},"required":["title","body"]}}},
+"postRelease":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"},"kind":{"type":"string","enum":["work","check"]}},"required":["title","body"]}}},
 "required":["status","summary"]}'
+
+VERIFY_RESULT_SCHEMA='{"type":"object","properties":{
+"summary":{"type":"string"},
+"checkResults":{"type":"array","items":{"type":"object","properties":{
+  "itemKey":{"type":"string"},
+  "status":{"type":"string","enum":["passed","failed","unconfirmed"]},
+  "evidence":{"type":"string"}},
+  "required":["itemKey","status","evidence"]}}},
+"required":["summary","checkResults"]}'
 
 JOB_ID=""
 PUSH_BRANCH=""
@@ -105,7 +114,8 @@ result_payload() {
        + (if $r.summary then {summary: $r.summary} else {} end)
        + (if $r.question then {question: $r.question} else {} end)
        + (if $r.manualSteps then {manualSteps: $r.manualSteps} else {} end)
-       + (if $r.postRelease then {postRelease: $r.postRelease} else {} end)'
+       + (if $r.postRelease then {postRelease: $r.postRelease} else {} end)
+       + (if $r.checkResults then {checkResults: $r.checkResults} else {} end)'
 }
 
 # ci_failure_log <head SHA>: 失敗したworkflowのログの末尾（読めなければ空）
@@ -301,7 +311,7 @@ main() {
   PUSH_BRANCH="$push_branch"
   # pushする先は名前の形を確かめる。サーバーの値でもmain・developへは向けられないようにする
   [[ "$head_sha" =~ ^[0-9a-f]{40}$ && "$push_branch" =~ ^release-fix/[0-9]+-[0-9]+$ && "$branch" =~ ^release/[0-9]+$ &&
-    "$budget" =~ ^[0-9]+(\.[0-9]+)?$ && "$mode" =~ ^(fix|merge|sync|drop|salvage|reapply)$ ]] || {
+    "$budget" =~ ^[0-9]+(\.[0-9]+)?$ && "$mode" =~ ^(fix|merge|sync|drop|salvage|reapply|verify_post_release)$ ]] || {
     finish failed "直す内容の形が不正です"
     return 0
   }
@@ -333,6 +343,62 @@ main() {
       return 0
       ;;
   esac
+
+  if [[ "$mode" == "verify_post_release" ]]; then
+    local prompt="$WORK_DIR/prompt.md" out="$WORK_DIR/out.json" log="$WORK_DIR/claude.log"
+    local check_items deploy_evidence run_logs=""
+    check_items="$(jq -r '(.checkItems // []) | map("- itemKey=" + .itemKey + " / " + .title + "\n  " + .detail) | join("\n")' <<<"$context")"
+    deploy_evidence="$(jq -r '.deployEvidence // ""' <<<"$context")"
+    if command -v gh >/dev/null 2>&1; then
+      run_logs="$(gh run list --repo "$FULL_NAME" --commit "$head_sha" --limit 5 --json databaseId,workflowName,status,conclusion,url 2>/dev/null || true)"
+    fi
+    {
+      cat <<EOF
+使用量の帰属: repository=${FULL_NAME} publication=${branch#release/}
+
+あなたは本番リリース（ブランチ ${branch}）の公開後チェック担当です。作業ディレクトリはそのリリース（${head_sha:0:7}）の内容です。
+読み取り専用（Read, Grep, Glob）で調査し、下の証跡と合わせて各確認項目を判定してください。ファイルの編集・コマンド実行は禁止です。
+
+判定の規則:
+- 根拠を確認できた項目だけ status="passed" にし、evidence に具体的なファイルパス・行番号・実行ID・ログ根拠を書く
+- 明確な不具合・不整合を見つけた項目は status="failed" にし、evidence に再現・根拠を書く（サーバーが自動でIssueを起案する）
+- 実機操作・画面表示・外部管理画面の設定・認証付き疎通・再起動作業など、読み取りだけでは確かめられない項目は status="unconfirmed" にし、evidence に確認できなかった理由を書く
+- 推測で passed にしない
+- 必ず全 itemKey について結果を返す
+
+## 確認項目
+
+${check_items}
+
+## 事前取得した本番デプロイの証跡
+
+${deploy_evidence}
+
+## 関連するGitHub Actions実行（JSON）
+
+${run_logs:-（取得なし）}
+
+## 指示
+
+${instruction}
+EOF
+    } >"$prompt"
+    local rc=0 result="" cost=""
+    (cd "$WORKTREE" && timeout -k 60 "$TIMEOUT_SECONDS" "$SCRIPT_DIR/claude-credit-run.sh" -p --model "$model" --output-format json \
+      --json-schema "$VERIFY_RESULT_SCHEMA" --max-budget-usd "$budget" \
+      --strict-mcp-config --tools "Read,Grep,Glob" <"$prompt" >"$out" 2>"$log") || rc=$?
+    local run_cost
+    run_cost="$(jq -r '.total_cost_usd // empty' "$out" 2>/dev/null || true)"
+    [[ -n "$run_cost" ]] && cost="$run_cost"
+    result="$(jq -c '.structured_output // empty' "$out" 2>/dev/null || true)"
+    if ((rc != 0)) || [[ -z "$result" ]]; then
+      tail -n 20 "$log" >&2 || true
+      finish failed "公開後の自動確認を完了できませんでした（終了コード ${rc}）" "$(result_payload failed "$cost" "")"
+      return 0
+    fi
+    finish succeeded "公開後の自動確認が完了しました" "$(result_payload verified "$cost" "$result")"
+    return 0
+  fi
 
   local conflicted=""
   if [[ "$mode" == "merge" || "$mode" == "sync" ]]; then
@@ -373,12 +439,15 @@ main() {
   ファイル名や文面の一部でGrepする）、同じ修正で直す。テストと型チェックはこの場では実行できない
 - 外部サービスの設定やSecretsの登録など、公開の前に人にしかできない作業が要るときは status=manual とし、
   manualSteps に作業ごとの題と本文（目的・手順・完了の確認方法）を書く
+- 公開前の確認（本番の実データ・外部の応答との照合など）を起票する前に、コードを安全側に直せば公開前に
+  確かめなくてよくならないかを検討する（想定と違う値は書き込まずに止める・分からない形は従来の動きへ倒す
+  など）。できるならこのブランチで直して status=fixed とし、本番との照合は postRelease に書く
 - 「起票済みの手作業」に同じ目的の作業があれば、新しく書かずにその番号を manualSteps の issue に入れる。
   完了済みのもので足りているなら manualSteps に書かない
 - manualSteps は公開の前に終えて確かめられることだけにする。公開は起票したIssueのcloseを待つので、
   公開した後にしか確かめられない確認（本番で機能を呼ぶ、など）を本文や完了の確認方法に入れると、
   互いに待ち合って公開できなくなる。その確認は postRelease へ分けて書く
-- 公開した後に対応すればよいことに気付いたら postRelease に題と本文を書く（公開は止まらない）
+- 公開した後に対応すればよいことに気付いたら postRelease に題と本文を書く（公開は止まらない）。実作業・設定変更・再起動を含まない「読み取りだけの確認」のときだけ kind="check" を付け、それ以外は省略するか kind="work" にする
 - 直したときは status=fixed。summary には何をどう直したかを日本語で3行以内で書く
 - 質問文・要約は日本語で書く
 

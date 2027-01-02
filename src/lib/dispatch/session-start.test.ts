@@ -39,7 +39,7 @@ describe("buildSessionStartedCommentBody", () => {
 
   it("CodexではRemote Controlを案内しない", () => {
     const body = buildSessionStartedCommentBody({ ...params, agent: "codex", model: "gpt-5-codex" });
-    expect(body).toContain("- エージェント: Codex CLI");
+    expect(body).toContain("- エージェント: Codex");
     expect(body).toContain("- モデル: `gpt-5-codex`");
     expect(body).toContain("追加の指示は端末から伝えてください。");
     expect(body).not.toContain("Remote Controlか端末から伝えてください。");

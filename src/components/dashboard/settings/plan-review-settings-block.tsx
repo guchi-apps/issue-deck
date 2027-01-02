@@ -146,7 +146,7 @@ export function PlanReviewSettingsBlock({
               changed={changedIds.has("plan-review-agent-for-claude")} onChange={onAgentForClaudeChange}
             />
             <AgentSelect
-              id="plan-review-agent-for-codex" label="担当（Codex CLIで計画を出したとき）"
+              id="plan-review-agent-for-codex" label="担当（Codexで計画を出したとき）"
               value={agentForCodex} source="codex"
               changed={changedIds.has("plan-review-agent-for-codex")} onChange={onAgentForCodexChange}
             />

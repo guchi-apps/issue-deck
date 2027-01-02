@@ -838,6 +838,8 @@ model NightlyRunEntry {
   codexModel         String?
   // このIssueだけに使うGeminiのモデル（`DispatchJob.geminiModel`と同じ扱い。nullはCLIの既定）
   geminiModel        String?
+  // 推論の強さ（`DispatchJob.effort`と同じ扱い）
+  effort             String?   @db.VarChar(16)
   // 「おまかせ」の判定の記録（#4853。`DispatchJob.modelPickSource`などと同じ扱い）。起動時にジョブへ写す
   modelPickSource    String?
   modelPickModel     String?
@@ -1125,6 +1127,8 @@ model DispatchJob {
   codexModel            String?
   // このIssueだけに使うGeminiのモデル（#6826）。nullはAntigravity CLIの既定
   geminiModel           String?
+  // 「実装を開始」で指定した推論の強さ（#6863。`low`〜`xhigh`。nullはCLIの既定）
+  effort                String?   @db.VarChar(16)
   // 公開リポジトリのレビューをDeepSeekで実行するときのモデル（#6290。`PLAN_REVIEW`・`CODE_REVIEW`・
   // `RELEASE_REVIEW`だけ）。**`claudeModel`は上書きせず従来の値を残す**——実行側が公開を確かめられない・
   // 連携資料に非公開の内容が入るときは、`claudeModel`のClaudeへ戻すため。nullはDeepSeekを使わない
@@ -2828,6 +2832,8 @@ model SessionDependencyWait {
   suspendedAt          DateTime?
   suspendedHost        String?   @db.VarChar(191)
   suspendedClaudeModel String?   @db.VarChar(64)
+  // 閉じる直前の起動の推論の強さ（起こし直しで引き継ぐ。#6863）
+  suspendedEffort      String?   @db.VarChar(16)
   // 日時を決めて待つ（#6730）。この日時の前は自動では再開せず、到来したら`scheduledAction`に従う
   // （`resume`=自動で再開・人が画面で選んだときだけ / `confirm`=要確認にする / `ready`=待機を解除）
   scheduledAt     DateTime?
@@ -3107,11 +3113,12 @@ model Publication {
   updatedAt           DateTime  @updatedAt
   finishedAt          DateTime?
 
-  checks PublicationCheck[]
-  events PublicationEvent[]
-  fixes     PublicationFix[]
-  questions PublicationQuestion[]
-  tasks     PublicationTask[]
+  checks     PublicationCheck[]
+  checkItems PublicationCheckItem[]
+  events     PublicationEvent[]
+  fixes      PublicationFix[]
+  questions  PublicationQuestion[]
+  tasks      PublicationTask[]
 
   @@unique([repositoryFullName, sequence])
   @@index([status])
@@ -3215,6 +3222,42 @@ model PublicationTask {
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
 
   @@unique([publicationId, issueNumber])
+}
+
+/// 公開後の確認チェックリストの1項目（#6815）。確認だけの項目はGitHub Issueを作らずここへ記録する
+model PublicationCheckItem {
+  id                String    @id @default(cuid())
+  publicationId     String
+  /// 同じ項目の重複登録を防ぐ安定キー（例: `review:<checkId>` / `note:<hash>`）
+  itemKey           String    @db.VarChar(64)
+  /// `review_unverified`（全体レビューの未確認範囲）／`post_release_check`（明示された確認項目）
+  source            String    @db.VarChar(32)
+  /// 記録した候補（`<baseSha>:<headSha>`）。候補が変わって再回答したときに旧項目を置き換える
+  candidateKey      String?   @db.VarChar(81)
+  title             String    @db.VarChar(255)
+  detail            String    @db.Text
+  /// `pending`（未確認）／`passed`（確認済み）／`issue_created`（不具合・追加作業としてIssue起案済み）
+  status            String    @default("pending") @db.VarChar(24)
+  /// `manual`（人）／`auto`（公開後の読み取り専用エージェント）
+  checkedBy         String?   @db.VarChar(16)
+  /// 確認済み・失敗の根拠、または人のメモ
+  evidence          String?   @db.Text
+  /// 自動確認で未確認になった理由・起動失敗の理由
+  autoCheckNote     String?   @db.Text
+  /// 自動確認の最終試行時刻
+  autoCheckedAt     DateTime?
+  resolvedAt        DateTime?
+  resolvedByUserId  String?   @db.VarChar(40)
+  linkedIssueNumber Int?
+  linkedIssueUrl    String?   @db.VarChar(500)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, itemKey])
+  @@index([status])
+  @@index([publicationId, status])
 }
 
 /// 出来事の履歴
