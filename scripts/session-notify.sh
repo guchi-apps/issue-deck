@@ -1791,6 +1791,10 @@ if os.environ.get("ISSUE_DECK_AGENT") == "gemini":
     if event == "AntigravityIdle":
         print("report", "Stop", "waiting_input")
         sys.exit(0)
+    # 端末の許可待ち（#6872）。フックではなく、`antigravity-hook.py`がCLIのログから拾って渡す
+    if event == "AntigravityPermission":
+        print("report", "permission_prompt", "waiting_input")
+        sys.exit(0)
 
 if event == "PostToolUse":
     if os.environ.get("NOTIFY_LAST_STATE_EVENT", "") != "permission_prompt":

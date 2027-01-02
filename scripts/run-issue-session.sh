@@ -409,6 +409,11 @@ cleanup() {
     wait "$DEEPSEEK_BROKER_PID" 2>/dev/null
     rm -rf "${DEEPSEEK_SOCKET_DIR:-/nonexistent}"
   fi
+  # Antigravityの許可待ちの見張り（#6872）
+  if [[ -n "${GEMINI_WATCH_PID:-}" ]]; then
+    kill "$GEMINI_WATCH_PID" 2>/dev/null
+    wait "$GEMINI_WATCH_PID" 2>/dev/null
+  fi
   # HUPで入った後、シェルの終了時にEXITでもう一度入る。停止とログを二重に行わないよう自分を外す。
   trap - EXIT HUP TERM
 
@@ -1004,7 +1009,10 @@ elif [[ "$AGENT_KIND" == "gemini" ]]; then
     python3 "$SCRIPT_DIR/antigravity-hook.py" --config >"$GEMINI_HOOK_DIR/.agents/hooks.json" &&
     chmod -R a-w "$GEMINI_HOOK_DIR"; then
     HOOKS_ENABLED=1
-    echo "#$ISSUE_NUMBER: ${AGENT_DISPLAY_NAME}のフックで、作業中と応答後の入力待ちを画面へ出します。"
+    # 端末の許可待ちはフックが無いので、CLIのログから拾う（#6872）。前回の記録は読み直さない
+    GEMINI_LOG_FILE="$GEMINI_HOOK_DIR.log"
+    rm -f "$GEMINI_LOG_FILE"
+    echo "#$ISSUE_NUMBER: ${AGENT_DISPLAY_NAME}の作業中・入力待ち・端末の許可待ちを画面へ出します。"
   else
     GEMINI_HOOK_DIR=""
     echo "#$ISSUE_NUMBER: 情報: フックを設定できないため、セッションの状態通知は行いません。" >&2
@@ -1435,7 +1443,7 @@ gemini)
   else
     echo "#$ISSUE_NUMBER: 情報: このリポジトリの信頼の記録が無いため、起動直後に「Do you trust the contents of this project?」が出ます。端末で答えるまで始まりません。"
   fi
-  agent_cli_build_gemini_args "$GEMINI_RULES" "$GEMINI_HOOK_DIR" "$GEMINI_TRUSTED_DIR"
+  agent_cli_build_gemini_args "$GEMINI_RULES" "$GEMINI_HOOK_DIR" "$GEMINI_TRUSTED_DIR" "${GEMINI_LOG_FILE:-}"
   AGENT_LAUNCH_ARGS=("${AGENT_CLI_ARGS[@]}")
   KICKOFF_PROMPT="$KICKOFF_PROMPT"$'\n'"$(agent_cli_gemini_supplement "$SCRIPT_DIR")"
   echo "#$ISSUE_NUMBER: ${AGENT_DISPLAY_NAME}セッション「$SESSION_NAME」を起動します。許可規則に無い操作は端末で確認を求めます。"
@@ -1494,6 +1502,12 @@ export ISSUE_DECK_PREVIEW_URL="$PREVIEW_URL"
 # Claude Code固有の環境変数なので、Codexでは何も渡さない（#2377）。
 if [[ "$AGENT_KIND" == "claude" ]]; then
   claude_export_max_retries
+fi
+
+# Antigravityの許可待ちを見張る（#6872）。画面（TUI）を崩さないよう出力は捨て、`cleanup`で止める。
+if [[ -n "${GEMINI_LOG_FILE:-}" ]]; then
+  python3 "$SCRIPT_DIR/antigravity-hook.py" --watch-log "$GEMINI_LOG_FILE" </dev/null >/dev/null 2>&1 &
+  GEMINI_WATCH_PID=$!
 fi
 
 # 位置引数のプロンプトは**最後**に置く。Codexは `codex [OPTIONS] [PROMPT]` の形で、
