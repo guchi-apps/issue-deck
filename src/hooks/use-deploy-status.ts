@@ -157,7 +157,7 @@ export function useDeployStatus(
       const keepPolling = !cancelled && shouldKeepPolling();
       setAutoRefresh(keepPolling);
       if (!keepPolling) return;
-      timerId = setTimeout(poll, ACTIVE_POLL_INTERVAL_MS);
+      timerId = setTimeout(() => void poll(), ACTIVE_POLL_INTERVAL_MS);
     }
 
     async function poll() {

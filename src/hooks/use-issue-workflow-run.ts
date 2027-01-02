@@ -69,7 +69,7 @@ export function useIssueWorkflowRun(
 
     setIsLoading(true);
     fetchRun().catch(console.error);
-    const intervalId = setInterval(fetchRun, POLL_INTERVAL_MS);
+    const intervalId = setInterval(() => void fetchRun(), POLL_INTERVAL_MS);
 
     return () => {
       cancelled = true;

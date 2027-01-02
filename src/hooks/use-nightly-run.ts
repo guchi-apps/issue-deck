@@ -52,7 +52,7 @@ export function useNightlyRun(active: boolean) {
         if (!cancelled) {
           setIsLoading(false);
           timerId = setTimeout(
-            load,
+            () => void load(),
             active ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS,
           );
         }

@@ -127,7 +127,7 @@ import { selectCheckUserRunningIssueIds } from "@/lib/check-user-attention";
 import { selectPlanReviewCreatingIssueIds } from "@/lib/dispatch/plan-review-list-state";
 import { summarizeRemoteSessionNav } from "@/lib/dispatch/remote-session-rules";
 import { selectReservedIssueIdsToHide, selectScheduledRunQueuedMarks } from "@/lib/nightly-run";
-import { findActiveSnooze, selectSnoozedIssueIds } from "@/lib/snooze";
+import { findActiveSnooze, selectSnoozedIssueIds, type SnoozeTarget } from "@/lib/snooze";
 import {
   isMergeCheckUser,
   resolveCheckUserToasts,
@@ -2398,8 +2398,8 @@ export function IssueDeckShell({
         ) : undefined,
       dispatch,
       snoozes,
-      onSnooze: snooze,
-      onUnsnooze: unsnooze,
+      onSnooze: (target: SnoozeTarget, until: string | null) => void snooze(target, until),
+      onUnsnooze: (target: SnoozeTarget) => void unsnooze(target),
       prerequisiteReadiness,
       pullRequests: crossRepositoryPullRequests,
       checkUserRunningIssueIds,
@@ -3279,7 +3279,7 @@ export function IssueDeckShell({
                           <MergePendingPullRequests
                             pullRequests={snoozedMergePendingPullRequests}
                             onSelectPullRequest={(pullRequest) => selectPullRequest(pullRequest.id)}
-                            snoozed={{ snoozes, now, onUnsnooze: unsnooze }}
+                            snoozed={{ snoozes, now, onUnsnooze: (target) => void unsnooze(target) }}
                           />
                         </details>
                       )}
