@@ -231,6 +231,7 @@ describe("レビュー結果がPRに無ければ転記する", () => {
   it.each([
     ["owner", true],
     ["github-actions[bot]", false],
+    ["claude[bot]", false],
   ])("追加確認が必要なPRは、%sの投稿した印をどう扱うかを判定の読み取りと揃える（#6782）", (login, transcribes) => {
     const posted = runTranscribe({
       comments: "<!-- issue-deck-review-verdict:lgtm sha=abc123 --> <!-- issue-deck-review-run id=1 -->",

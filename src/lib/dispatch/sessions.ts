@@ -1,4 +1,11 @@
+import { parseAgentId, readAgentId, type AgentId } from "@/lib/agents/registry";
 import { resolveIssueImplementationAgent } from "./issue-session";
+import {
+  CLAUDE_LOCAL_MODEL_DEFAULT,
+  CODEX_MODEL_DEFAULT,
+  parseCodexLocalModel,
+  parseGeminiModel,
+} from "@/lib/app-settings";
 import { recordImplementationRun } from "@/lib/dispatch/implementation-provider";
 import type { DispatchSession } from "@prisma/client";
 
@@ -24,6 +31,7 @@ import {
 } from "@/lib/dispatch/session-state";
 import {
   escalateFailedSession,
+  escalateInterruptedSession,
   escalateNotStartedSession,
   resolveInterruptedSession,
   resolveNotStartedSession,
@@ -97,9 +105,10 @@ function toSessionView(session: DispatchSession): DispatchSessionView {
       session.activity === "WAITING_INPUT" && parseSessionWaitingTool(session.waitingTool) !== null
         ? parseSessionWaitingTarget(session.waitingTarget)
         : null,
-    // 実際に使っているモデル（#2723）の引き当ては`listDispatchSessions`が一括で行う
+    // 実際に使っているモデル（#2723）と起動時のモデル（#6864）の引き当ては`listDispatchSessions`が一括で行う
     // （タイトルの引き当てと同じ理由で、ここで引くとセッション1件ごとにクエリが増える）
     models: [],
+    requestedModel: null,
   };
 }
 
@@ -223,13 +232,13 @@ export async function clearDispatchSessionWaitingTool(params: {
  * **解除の受け口は作らない。** 動き出したかどうかは`activityAt`・`stepSeenAt`が
  * `interruptedAt`を追い越したかで決まる（`describeSessionStall`）。
  *
- * **失敗しても例外を投げない。** 呼び出し元（`POST /api/dispatch/sessions/interrupted`）は
- * Issueコメントとラベルを先に出しており、記録できなくても引き上げ自体は成立している。
+ * **失敗しても例外を投げない。** 記録できなくても引き上げ（Issueコメントとラベル）は進める。
  */
 export async function recordDispatchSessionInterruption(params: {
   hostName: string;
   tmuxSessionName: string;
   reason: SessionInterruptedReason;
+  detail?: string | null;
   now?: Date;
 }): Promise<{ updated: number }> {
   const now = params.now ?? new Date();
@@ -240,7 +249,12 @@ export async function recordDispatchSessionInterruption(params: {
         tmuxSessionName: params.tmuxSessionName,
         state: "ALIVE",
       },
-      data: { interruptedReason: params.reason, interruptedAt: now },
+      data: {
+        interruptedReason: params.reason,
+        interruptedAt: now,
+        interruptedDetail: params.detail ?? null,
+        interruptedEscalationPending: false,
+      },
     });
     return { updated: result.count };
   } catch (error) {
@@ -249,6 +263,27 @@ export async function recordDispatchSessionInterruption(params: {
       error,
     );
     return { updated: 0 };
+  }
+}
+
+/**
+ * 中断の引き上げに失敗したことを残し、次のセッション報告でやり直させる（#6836）。
+ * pollerは中断報告を一度しか送らない。失敗しても例外を投げない。
+ */
+export async function markInterruptionEscalationPending(params: {
+  hostName: string;
+  tmuxSessionName: string;
+}): Promise<void> {
+  try {
+    await db.dispatchSession.updateMany({
+      where: { host: params.hostName, tmuxSessionName: params.tmuxSessionName, state: "ALIVE" },
+      data: { interruptedEscalationPending: true },
+    });
+  } catch (error) {
+    console.error(
+      `[dispatch] 引き上げのやり直しを記録できませんでした（${params.hostName}/${params.tmuxSessionName}）`,
+      error,
+    );
   }
 }
 
@@ -407,7 +442,15 @@ export async function reportDispatchSessions(params: {
     [];
   // Claude Codeが開始しないまま止まっているセッション（#1465）。異常終了の引き上げと同じく、
   // DBの更新を終えてからまとめて処理する
-  const notStarted: { repositoryFullName: string; issueNumber: number; session: string }[] = [];
+  const notStarted: {
+    repositoryFullName: string;
+    issueNumber: number;
+    session: string;
+    agent: AgentId | null;
+    retrySince?: Date;
+  }[] = [];
+  // 前の報告で引き上げに失敗した中断（#6836）
+  const interruptedRetries: DispatchSession[] = [];
   const notStartedResolved: { repositoryFullName: string; issueNumber: number }[] = [];
   // 停滞の引き上げから動き出したセッション（#5326）。引き上げのラベルを外す
   const stallResolved: { repositoryFullName: string; issueNumber: number }[] = [];
@@ -534,6 +577,10 @@ export async function reportDispatchSessions(params: {
               // 起動し直した直後のセッションにそのまま出るのを防ぐ
               interruptedReason: null,
               interruptedAt: null,
+              interruptedDetail: null,
+              // 引き上げのやり直しも捨てる（#6836）
+              interruptedEscalationPending: false,
+              notStartedEscalationPending: false,
               // 返事の終了の記録も捨てる（#6809）
               turnEndedAt: null,
               turnEndExcerpt: null,
@@ -548,7 +595,9 @@ export async function reportDispatchSessions(params: {
         ...(startingTransition === "enter"
           ? { activity: "NOT_STARTED" as const, activityAt: now }
           : {}),
-        ...(startingTransition === "leave" ? { activity: null, activityAt: null } : {}),
+        ...(startingTransition === "leave"
+          ? { activity: null, activityAt: null, notStartedEscalationPending: false }
+          : {}),
         // **`revived`の後に置く**（立ち上がり直した行では、捨てた後にこの巡の値を入れる）
         ...reap,
         agent: report.agent ?? null,
@@ -645,7 +694,26 @@ export async function reportDispatchSessions(params: {
         repositoryFullName: report.repositoryFullName,
         issueNumber: report.issueNumber,
         session: report.tmuxSessionName,
+        agent: parseAgentId(report.agent),
       });
+    }
+    // 前の報告で引き上げに失敗したぶんをやり直す（#6836）。様子・中断の記録は消さない
+    if (
+      startingTransition === "none" &&
+      state === "ALIVE" &&
+      stored.activity === "NOT_STARTED" &&
+      stored.notStartedEscalationPending
+    ) {
+      notStarted.push({
+        repositoryFullName: report.repositoryFullName,
+        issueNumber: report.issueNumber,
+        session: report.tmuxSessionName,
+        agent: parseAgentId(report.agent),
+        retrySince: stored.activityAt ?? now,
+      });
+    }
+    if (stored.interruptedEscalationPending && state === "ALIVE") {
+      interruptedRetries.push(stored);
     }
     if (startingTransition === "leave") {
       notStartedResolved.push({
@@ -739,7 +807,15 @@ export async function reportDispatchSessions(params: {
       tmuxSessionName: target.session,
       exitStatus: target.exitStatus,
     });
-    if (ok) escalated += 1;
+    if (ok) {
+      escalated += 1;
+    } else {
+      // 引き上げ済みの印を戻し、次の報告でやり直す
+      await db.dispatchSession.updateMany({
+        where: { host: params.hostName, tmuxSessionName: target.session, escalatedState: "FAILED" },
+        data: { escalatedState: null },
+      });
+    }
   }
 
   // 起動確認で止まっているセッション（#1465）。**引き上げと同じく、失敗で報告APIを落とさない。**
@@ -749,8 +825,39 @@ export async function reportDispatchSessions(params: {
       issueNumber: target.issueNumber,
       hostName: params.hostName,
       tmuxSessionName: target.session,
+      agent: target.agent,
+      retrySince: target.retrySince,
     });
     if (ok) escalated += 1;
+    // 失敗なら印を立てて次の報告でやり直し、やり直しが通ったら下ろす（#6836）
+    if (ok === (target.retrySince !== undefined)) {
+      await db.dispatchSession.updateMany({
+        where: { host: params.hostName, tmuxSessionName: target.session },
+        data: { notStartedEscalationPending: !ok },
+      });
+    }
+  }
+  for (const row of interruptedRetries) {
+    // 動き出したセッションは、人の続け方を待っていないので引き上げない
+    const stalled = describeSessionStall(toSessionView(row)) !== null;
+    if (stalled) {
+      const ok = await escalateInterruptedSession({
+        repositoryFullName: row.repositoryFullName,
+        issueNumber: row.issueNumber,
+        hostName: params.hostName,
+        tmuxSessionName: row.tmuxSessionName,
+        detail: row.interruptedDetail,
+        remoteControlUrl: row.remoteControlUrl,
+        reason: parseSessionInterruptedReason(row.interruptedReason) ?? "api_error",
+        retrySince: row.interruptedAt ?? now,
+      });
+      if (!ok) continue;
+      escalated += 1;
+    }
+    await db.dispatchSession.updateMany({
+      where: { id: row.id, interruptedAt: row.interruptedAt },
+      data: { interruptedEscalationPending: false },
+    });
   }
   for (const target of notStartedResolved) {
     await resolveNotStartedSession({
@@ -769,9 +876,9 @@ export async function reportDispatchSessions(params: {
   return { sessions: saved.map(toSessionView), escalated };
 }
 
-/** `SessionUsage`の行とセッションを突き合わせるキー。ホスト・リポジトリ名・Issue番号で決まる */
-function sessionUsageKey(host: string, repositoryName: string, issueNumber: number): string {
-  return `${host}\n${repositoryName}\n${issueNumber}`;
+/** `SessionUsage`の行とセッションを突き合わせるキー。ホスト・`owner/repo`・Issue番号で決まる */
+function sessionUsageKey(host: string, repositoryFullName: string, issueNumber: number): string {
+  return `${host}\n${repositoryFullName}\n${issueNumber}`;
 }
 
 /** `SessionUsage.models`はモデルIDのJSON配列。壊れていれば無かったことにする */
@@ -795,14 +902,16 @@ function parseUsageModels(models: string): string[] {
  * **出どころは転記の集計（`SessionUsage.models`）しか無い。** サブPCのpollerが5分ごとに
  * 報告しているもので、**最初の応答が集計されるまでは空**になる（起動直後は出ない）。
  *
- * 突き合わせはホスト・リポジトリ名・Issue番号で行う（`SessionUsage`は転記のファイル名と
+ * 突き合わせはホスト・`owner/repo`・Issue番号で行う（`SessionUsage`は転記のファイル名と
  * 作業ディレクトリから作られるので、tmuxのセッション名を持っていない）。**同じIssueの前回の
  * セッションを拾わないよう、`endedAt`がそのセッションの`firstSeenAt`以降の行だけを見る。**
+ *
+ * 推論の深さ（#6845）も同じ行から取る。Codexの行も同じ形で突き合わせる。
  */
 async function resolveSessionModels(
   sessions: readonly DispatchSession[],
-): Promise<Map<string, string[]>> {
-  const resolved = new Map<string, string[]>();
+): Promise<Map<string, { models: string[]; effort: string | null }>> {
+  const resolved = new Map<string, { models: string[]; effort: string | null }>();
   if (sessions.length === 0) return resolved;
 
   // いちばん古いセッションの開始時刻より前の行は、どのセッションにも当たらない
@@ -812,35 +921,155 @@ async function resolveSessionModels(
   );
   const rows = await db.sessionUsage.findMany({
     where: {
-      agent: "claude",
+      agent: { in: ["claude", "codex"] },
       endedAt: { gte: earliest },
       OR: sessions.map((session) => ({
         host: session.host,
-        repository: session.repositoryFullName.split("/")[1] ?? session.repositoryFullName,
+        // ownerまで一致する行だけ。同名の別リポジトリのモデルを出さない
+        repositoryFullName: session.repositoryFullName,
         issueNumber: session.issueNumber,
       })),
     },
-    select: { host: true, repository: true, issueNumber: true, models: true, endedAt: true },
+    select: {
+      host: true,
+      agent: true,
+      repositoryFullName: true,
+      issueNumber: true,
+      models: true,
+      effort: true,
+      endedAt: true,
+    },
     // 同じセッションに複数の転記が当たる（再開したセッション）ことがあるので、
     // 新しい順に読んで最初に当たったものを採る
     orderBy: { endedAt: "desc" },
   });
 
   for (const session of sessions) {
-    const repositoryName = session.repositoryFullName.split("/")[1] ?? session.repositoryFullName;
+    const agent = resolveIssueImplementationAgent({
+      agent: session.agent,
+      codexThreadKnown: session.codexThreadKnown ?? null,
+    });
     const latest = rows.find(
       (row) =>
         row.host === session.host &&
-        row.repository === repositoryName &&
+        row.agent === agent &&
+        row.repositoryFullName?.toLowerCase() === session.repositoryFullName.toLowerCase() &&
         row.issueNumber === session.issueNumber &&
         row.endedAt >= session.firstSeenAt,
     );
     if (!latest) continue;
     const models = parseUsageModels(latest.models);
     if (models.length > 0) {
-      resolved.set(
-        sessionUsageKey(session.host, repositoryName, session.issueNumber),
+      resolved.set(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber), {
         models,
+        effort: latest.effort ?? null,
+      });
+    }
+  }
+  return resolved;
+}
+
+/**
+ * 起動ジョブの払い出し（`claimedAt`）から、pollerの初回報告（`firstSeenAt`）までに許容する時間（#6864）。
+ *
+ * 過去に終了した起動ジョブが、そのあと端末から手動起動されたセッションへ誤って結び付かないよう
+ * 起動の所要時間内だけに絞る。`claimedAt`も`firstSeenAt`もサーバー時計なので時刻差の補正は要らない。
+ */
+const SESSION_LAUNCH_MATCH_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * 起動ジョブの列から、実際に払い出されたモデルを復元する（#6864）。
+ *
+ * `POST /api/dispatch/claim`はClaude・Codexの`null`を固定既定値へ補完して渡す。一方`auto`は
+ * CLI任せ（指定なし）、Geminiの`null`もCLIの既定なので`null`としてエージェント名だけを出す。
+ */
+function resolveLaunchRequestedModel(
+  agent: AgentId,
+  job: { claudeModel: string | null; codexModel: string | null; geminiModel: string | null },
+): string | null {
+  switch (agent) {
+    case "claude":
+      if (job.claudeModel === "auto") return null;
+      return job.claudeModel ?? CLAUDE_LOCAL_MODEL_DEFAULT;
+    case "codex":
+      if (job.codexModel === "auto") return null;
+      return parseCodexLocalModel(job.codexModel) ?? CODEX_MODEL_DEFAULT;
+    case "gemini":
+      return parseGeminiModel(job.geminiModel);
+  }
+}
+
+/**
+ * 実モデルが未集計のセッションに限り、対応する`LAUNCH`ジョブのモデルを引き当てる（#6864）。
+ *
+ * ホスト（`claimedByHost`）・エージェント・リポジトリ・Issue番号・`claimedAt <= firstSeenAt`かつ
+ * 起動所要時間内・失敗／取消を除く（報告順の前後により`CLAIMED`・`RUNNING`も含める）の最新1件だけを見る。
+ */
+async function resolveSessionRequestedModels(
+  sessions: readonly DispatchSession[],
+): Promise<Map<string, string>> {
+  const resolved = new Map<string, string>();
+  if (sessions.length === 0) return resolved;
+
+  const earliest = new Date(
+    sessions.reduce(
+      (oldest, session) => Math.min(oldest, session.firstSeenAt.getTime()),
+      sessions[0].firstSeenAt.getTime(),
+    ) - SESSION_LAUNCH_MATCH_WINDOW_MS,
+  );
+  const latest = new Date(
+    sessions.reduce(
+      (newest, session) => Math.max(newest, session.firstSeenAt.getTime()),
+      sessions[0].firstSeenAt.getTime(),
+    ),
+  );
+  const jobs = await db.dispatchJob.findMany({
+    where: {
+      kind: "LAUNCH",
+      status: { in: ["CLAIMED", "RUNNING", "SUCCEEDED"] },
+      claimedAt: { gte: earliest, lte: latest },
+      OR: sessions.map((session) => ({
+        claimedByHost: session.host,
+        repositoryFullName: session.repositoryFullName,
+        issueNumber: session.issueNumber,
+      })),
+    },
+    select: {
+      claimedByHost: true,
+      repositoryFullName: true,
+      issueNumber: true,
+      agent: true,
+      claudeModel: true,
+      codexModel: true,
+      geminiModel: true,
+      claimedAt: true,
+    },
+    orderBy: { claimedAt: "desc" },
+  });
+
+  for (const session of sessions) {
+    const agent = resolveIssueImplementationAgent({
+      agent: session.agent,
+      codexThreadKnown: session.codexThreadKnown ?? null,
+    });
+    const firstSeenMs = session.firstSeenAt.getTime();
+    const windowStartMs = firstSeenMs - SESSION_LAUNCH_MATCH_WINDOW_MS;
+    const matched = jobs.find(
+      (job) =>
+        job.claimedByHost === session.host &&
+        readAgentId(job.agent) === agent &&
+        job.repositoryFullName.toLowerCase() === session.repositoryFullName.toLowerCase() &&
+        job.issueNumber === session.issueNumber &&
+        job.claimedAt !== null &&
+        job.claimedAt.getTime() <= firstSeenMs &&
+        job.claimedAt.getTime() >= windowStartMs,
+    );
+    if (!matched) continue;
+    const requestedModel = resolveLaunchRequestedModel(agent, matched);
+    if (requestedModel) {
+      resolved.set(
+        sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber),
+        requestedModel,
       );
     }
   }
@@ -862,15 +1091,20 @@ export async function listDispatchSessions(now: Date = new Date()): Promise<Disp
   // 実際に動いているモデル（#2723）は1クエリでまとめて引く。Issueのタイトルを
   // `listDispatchState`が一括で引いているのと同じ理由で、1件ずつ引かない
   const models = await resolveSessionModels(sessions);
-  return sessions.map((session) => ({
-    ...toSessionView(session),
-    models:
-      models.get(
-        sessionUsageKey(
-          session.host,
-          session.repositoryFullName.split("/")[1] ?? session.repositoryFullName,
-          session.issueNumber,
-        ),
-      ) ?? [],
-  }));
+  const unresolved = sessions.filter(
+    (session) =>
+      !(models.get(sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber))?.models.length),
+  );
+  const requestedModels = await resolveSessionRequestedModels(unresolved);
+  return sessions.map((session) => {
+    const key = sessionUsageKey(session.host, session.repositoryFullName, session.issueNumber);
+    const usage = models.get(key);
+    const sessionModels = usage?.models ?? [];
+    return {
+      ...toSessionView(session),
+      models: sessionModels,
+      requestedModel: sessionModels.length > 0 ? null : (requestedModels.get(key) ?? null),
+      effort: usage?.effort ?? null,
+    };
+  });
 }

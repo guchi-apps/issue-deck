@@ -4,6 +4,7 @@
  * 聞くのは親Issue #5712の表の場面だけで、それ以外は黙って直す・待つ。
  */
 import type { CheckResult } from "@/lib/publish-flow/decide";
+import type { RiskScope } from "@/lib/publish-flow/fix-risk";
 import { PUBLISH_CHECK_LABELS, type PublishQuestionKind, type PublishQuestionOption } from "@/lib/publish-flow/types";
 
 /** 指摘が同じでも、利用者に聞かずに直す回数 */
@@ -188,6 +189,7 @@ export type QuestionDraft = {
   options: PublishQuestionOption[];
   recommendation: string | null;
   reason: string | null;
+  riskScopes?: RiskScope[];
 };
 
 const DROP: PublishQuestionOption = {
@@ -243,11 +245,11 @@ export function mentionsPostReleaseCheck(detail: string): boolean {
   return /公開後|リリース後|本番(反映|公開)後|配布後|デプロイ後/.test(detail);
 }
 
-/** 未確認範囲だけで止まったときに出す「公開後に確認して公開」（#6090）。回答は`defer`と同じく起票して免除する */
+/** 未確認範囲だけで止まったときに出す「公開後に確認して公開」（#6090・#6815）。回答はIssueを作らずチェックリストへ記録する */
 const DEFER_UNVERIFIED: PublishQuestionOption = {
   key: "defer",
   label: "公開後に確認して公開",
-  description: "確認できていない範囲をIssueにして、この候補に限り全体レビューを使わずに公開を続けます",
+  description: "確認できていない範囲をこのリリースのチェックリストに記録し、この候補に限り全体レビューを使わずに公開を続けます",
 };
 
 export function reviewFailedQuestion(
@@ -292,9 +294,14 @@ export function reviewFailedQuestion(
   };
 }
 
-export function riskyQuestion(input: { reasons: readonly string[]; summary: string | null }): QuestionDraft {
+export function riskyQuestion(input: {
+  reasons: readonly string[];
+  summary: string | null;
+  riskScopes: RiskScope[];
+}): QuestionDraft {
   return {
     kind: "risky",
+    riskScopes: input.riskScopes,
     question: "修正が、確認の必要な箇所に触れています。この内容で直しますか？",
     detail: [`触れる箇所:`, ...input.reasons.map((r) => `- ${r}`), "", input.summary ?? ""].join("\n").trim(),
     options: [

@@ -9,6 +9,7 @@ import { InputStashList, StashConfirmDialog } from "@/components/dashboard/input
 import { SessionCloseDialog } from "@/components/dashboard/session-close-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { agentToolLabel } from "@/lib/agents/registry";
 import type { DispatchStateHandle } from "@/hooks/use-dispatch-state";
 import {
   describeDispatchJobStatus,
@@ -26,17 +27,22 @@ import {
   describeSessionReap,
   describeSessionStep,
   describeTimelineStep,
+  resolveIssueImplementationAgent,
   summarizeIssueSession,
   type IssueSessionTone,
 } from "@/lib/dispatch/issue-session";
-import { buildCodexResumeCommand, buildSessionOpenTarget } from "@/lib/dispatch/session-open-target";
+import {
+  buildAgentPitSessionUrl,
+  buildCodexResumeCommand,
+  buildSessionOpenTarget,
+} from "@/lib/dispatch/session-open-target";
+import { describeSessionModelLabel } from "@/lib/dispatch/release-activity-rows";
 import { selectHostCodexPairingJob } from "@/lib/dispatch/queue-summary";
 import { buildSessionTerminalCommands } from "@/lib/dispatch/session-terminal-command";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import type { SessionTimelineEventView } from "@/lib/dispatch/session-timeline";
 import { formatDateTime, formatDateTimeFull, formatTimeOfDay } from "@/lib/format-date-time";
 import { formatRelativeDate } from "@/lib/format-relative-date";
-import { sessionUsageModelLabel } from "@/lib/session-usage-view";
 import { cn } from "@/lib/utils";
 
 /**
@@ -269,7 +275,20 @@ export function SessionDetail({
   const openTarget = buildSessionOpenTarget(session);
   const resumeCommand = openTarget?.kind === "codex" ? buildCodexResumeCommand(openTarget.threadId) : null;
   const modelLabel =
-    session.models.length > 0 ? session.models.map(sessionUsageModelLabel).join("、") : null;
+    session.models.length > 0
+      ? session.models.map(describeSessionModelLabel).join("、")
+      : session.requestedModel && session.requestedModel !== "auto"
+        ? `${describeSessionModelLabel(session.requestedModel)}（指定）`
+        : null;
+  const agent = resolveIssueImplementationAgent(session);
+  const effort = session.effort ?? null;
+  // どの端末・エージェント・モデル・エフォートで動いているか（#6845）。分からない項目は出さない
+  const environment = [
+    formatDispatchHostName(session.host),
+    agentToolLabel(agent),
+    modelLabel,
+    effort && `エフォート ${effort}`,
+  ].filter((item): item is string => Boolean(item));
   const host = dispatch.hosts.find((candidate) => candidate.name === session.host) ?? null;
   const stashRejection = resolveSessionControlRejection({ host, session, kind: "INSTRUCTION", stashInput: true, hasActiveControlJob: false });
   const hasActiveControlJob = controlJob !== null && isActiveDispatchJobStatus(controlJob.status);
@@ -284,10 +303,9 @@ export function SessionDetail({
   const instructionBody = parseSessionInstruction(instruction);
   /**
    * 質問・計画をClaude Codeアプリ側で受け取るトグル（#2822）。**生きているClaude Codeの
-   * セッションにだけ出す。** Codexには`AskUserQuestion`のフックもRemote Controlも無く、
-   * 切り替えた先が存在しない。
+   * セッションにだけ出す。** Codex・GeminiにはRemote Controlが無く、切り替えた先が存在しない。
    */
-  const showAnswerModeToggle = alive && session.codexThreadKnown === null;
+  const showAnswerModeToggle = alive && agent === "claude";
   const toggleAnswerMode = async () => {
     setMessage(null);
     const result = await dispatch.setSessionAnswerMode({
@@ -341,152 +359,190 @@ export function SessionDetail({
             "max-sm:top-auto max-sm:bottom-0 max-sm:h-[92%] max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none",
           )}
         >
-          <DialogHeader className="gap-1.5 border-b px-4 py-3 pr-12 sm:px-5">
-            <p className="text-xs text-muted-foreground">
-              {session.repositoryFullName} #{session.issueNumber}
-            </p>
-            <DialogTitle className="break-words text-base leading-snug">
-              {session.issueTitle ?? `Issue #${session.issueNumber}`}
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              セッションの状態・詳細情報・作業ログと、追加指示・停止・終了の操作を表示します。
-            </DialogDescription>
-            <div className="flex flex-wrap gap-1.5 text-xs">
-              <span className={cn("rounded-full px-2.5 py-0.5 font-medium", TONE_PILL_CLASS[summary.tone])}>
-                {summary.label}
-              </span>
-              {step && (
-                <span className="rounded-full border px-2.5 py-0.5">
-                  {step.label}
-                  {step.since && <span className="ml-1 tabular-nums opacity-70">{step.since}</span>}
-                </span>
-              )}
-              <span className="rounded-full border px-2.5 py-0.5 text-muted-foreground">
-                最終報告 {formatRelativeDate(summary.at)}
-              </span>
+          {/* スマホは見出しから本文までを1つのスクロールにする（#6845）。上に残るのは
+              リポジトリと実行環境の帯だけ。`isolate`は右上の閉じるボタンより帯を前に出さないため */}
+          <div className="isolate flex min-h-0 flex-1 flex-col max-sm:overflow-x-hidden max-sm:overflow-y-auto">
+            <div className="shrink-0 bg-popover px-4 pt-3 pr-12 max-sm:sticky max-sm:top-0 max-sm:z-[1] max-sm:border-b max-sm:pb-2 sm:px-5 sm:pr-12">
+              <p className="text-xs text-muted-foreground">
+                {session.repositoryFullName} #{session.issueNumber}
+              </p>
+              <ul className="mt-1.5 flex flex-wrap gap-1 text-xs" aria-label="実行環境">
+                {environment.map((item) => (
+                  <li key={item} className="rounded-md bg-primary/15 px-2 py-0.5 text-primary">
+                    {item}
+                  </li>
+                ))}
+              </ul>
             </div>
-            {summary.detail && <p className="text-sm text-muted-foreground">{summary.detail}</p>}
-          </DialogHeader>
-
-          <div className="grid min-h-0 flex-1 grid-cols-1 max-md:overflow-x-hidden overflow-y-auto md:grid-cols-[minmax(0,1fr)_18.5rem] md:overflow-hidden">
-            <section className="min-w-0 px-4 py-4 sm:px-5 md:overflow-y-auto max-md:order-2">
-              <h3 className="mb-3 text-sm font-semibold">会話・作業ログ</h3>
-              <Timeline key={session.id} sessionId={session.id} />
-            </section>
-            <aside className="flex min-w-0 flex-col gap-4 border-t px-4 py-4 sm:px-5 md:overflow-y-auto md:border-t-0 md:border-l max-md:order-1">
-              {permission && (
-                <div className="rounded-md bg-amber-500/15 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
-                  <p className="font-medium">承認を待っています</p>
-                  <p className="mt-0.5 break-words">
-                    ツール: {permission.toolLabel}
-                    {permission.target && (
-                      <>
-                        <br />
-                        対象: <span className="break-all font-mono text-xs">{permission.target}</span>
-                      </>
-                    )}
-                  </p>
-                </div>
-              )}
-              {/* **押した見た目を先に変えない**——効いたかどうかの正はサーバー側で、次の取得で
-                  `session.answerInApp`が変わる */}
-              {showAnswerModeToggle && (
-                <div className="flex flex-col items-start gap-1.5">
-                  <Button
-                    variant={session.answerInApp ? "default" : "outline"}
-                    size="sm"
-                    aria-pressed={session.answerInApp}
-                    disabled={dispatch.isSubmitting}
-                    onClick={() => void toggleAnswerMode()}
-                  >
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "relative h-[15px] w-[26px] shrink-0 rounded-full transition-colors",
-                        session.answerInApp ? "bg-primary-foreground/60" : "bg-muted-foreground/45",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "absolute top-0.5 size-[11px] rounded-full transition-all",
-                          session.answerInApp ? "left-[13px] bg-primary" : "left-0.5 bg-background",
-                        )}
-                      />
-                    </span>
-                    アプリで答える
-                  </Button>
-                  <p className="text-xs text-muted-foreground">
-                    ONにすると、質問と計画の承認はこの画面のパネルではなくClaude Codeアプリ（端末）に出ます。
-                  </p>
-                </div>
-              )}
-              <div>
-                <h3 className="mb-2 text-sm font-semibold">セッションの情報</h3>
-                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
-                  <InfoRow label="ホスト">{formatDispatchHostName(session.host)}</InfoRow>
-                  {modelLabel && <InfoRow label="モデル">{modelLabel}</InfoRow>}
-                  <InfoRow label="起動">{formatDateTime(session.firstSeenAt)}</InfoRow>
-                  <InfoRow label="最終報告">{formatDateTime(session.lastReportedAt)}</InfoRow>
-                  {reap && <InfoRow label="自動終了">{reap.label}</InfoRow>}
-                  {session.exitStatus !== null && <InfoRow label="終了コード">{session.exitStatus}</InfoRow>}
-                  <InfoRow label="セッション名">
-                    <span className="break-all font-mono text-xs">{session.tmuxSessionName}</span>
-                  </InfoRow>
-                </dl>
+            <DialogHeader className="shrink-0 gap-1.5 border-b px-4 pt-2 pb-3 sm:px-5 sm:pr-12">
+              <DialogTitle className="break-words text-base leading-snug">
+                {session.issueTitle ?? `Issue #${session.issueNumber}`}
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                セッションの状態・詳細情報・作業ログと、追加指示・停止・終了の操作を表示します。
+              </DialogDescription>
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                <span className={cn("rounded-full px-2.5 py-0.5 font-medium", TONE_PILL_CLASS[summary.tone])}>
+                  {summary.label}
+                </span>
+                {step && (
+                  <span className="rounded-full border px-2.5 py-0.5">
+                    {step.label}
+                    {step.since && <span className="ml-1 tabular-nums opacity-70">{step.since}</span>}
+                  </span>
+                )}
+                <span className="rounded-full border px-2.5 py-0.5 text-muted-foreground">
+                  最終報告 {formatRelativeDate(summary.at)}
+                </span>
               </div>
-              {session.state !== "GONE" && <TerminalAccess key={session.id} session={session} />}
-              {resumeCommand && (
+              {summary.detail && <p className="text-sm text-muted-foreground">{summary.detail}</p>}
+            </DialogHeader>
+
+            <div className="grid grid-cols-1 max-sm:shrink-0 sm:min-h-0 sm:flex-1 sm:overflow-y-auto sm:max-md:overflow-x-hidden md:grid-cols-[minmax(0,1fr)_18.5rem] md:overflow-hidden">
+              <section className="min-w-0 px-4 py-4 sm:px-5 md:overflow-y-auto max-md:order-2">
+                <h3 className="mb-3 text-sm font-semibold">会話・作業ログ</h3>
+                <Timeline key={session.id} sessionId={session.id} />
+              </section>
+              <aside className="flex min-w-0 flex-col gap-4 border-t px-4 py-4 sm:px-5 md:overflow-y-auto md:border-t-0 md:border-l max-md:order-1">
+                {permission && (
+                  <div className="rounded-md bg-amber-500/15 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
+                    <p className="font-medium">承認を待っています</p>
+                    <p className="mt-0.5 break-words">
+                      ツール: {permission.toolLabel}
+                      {permission.target && (
+                        <>
+                          <br />
+                          対象: <span className="break-all font-mono text-xs">{permission.target}</span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                )}
+                {alive && (
+                  <div className={cn("flex flex-col items-start gap-1.5", !showAnswerModeToggle && "sm:hidden")}>
+                    {/* Agent Pit（iPhoneアプリ）はスマホ幅でだけ出す。Codex・Geminiは1つで横幅いっぱい */}
+                    <div className="flex w-full gap-2">
+                      <Button variant="outline" size="sm" className="h-11 flex-1 sm:hidden" asChild>
+                        <a href={buildAgentPitSessionUrl(session)}>
+                          Agent Pitで開く
+                          <ExternalLink />
+                        </a>
+                      </Button>
+                      {/* **押した見た目を先に変えない**——効いたかどうかの正はサーバー側で、次の取得で
+                          `session.answerInApp`が変わる */}
+                      {showAnswerModeToggle && (
+                        <div className="max-sm:flex-1">
+                          <Button
+                            variant={session.answerInApp ? "default" : "outline"}
+                            size="sm"
+                            className="max-sm:h-11 max-sm:w-full"
+                            aria-pressed={session.answerInApp}
+                            disabled={dispatch.isSubmitting}
+                            onClick={() => void toggleAnswerMode()}
+                          >
+                            <span
+                              aria-hidden
+                              className={cn(
+                                "relative h-[15px] w-[26px] shrink-0 rounded-full transition-colors",
+                                session.answerInApp ? "bg-primary-foreground/60" : "bg-muted-foreground/45",
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  "absolute top-0.5 size-[11px] rounded-full transition-all",
+                                  session.answerInApp ? "left-[13px] bg-primary" : "left-0.5 bg-background",
+                                )}
+                              />
+                            </span>
+                            アプリで答える
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    {showAnswerModeToggle && (
+                      <p className="text-xs text-muted-foreground">
+                        ONにすると、質問と計画の承認はこの画面のパネルではなくClaude Codeアプリ（端末）に出ます。
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div>
-                  <Button variant="outline" size="sm" onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(resumeCommand);
-                      setResumeNote("コピーしました。");
-                    } catch {
-                      setResumeNote("コピーできませんでした。");
-                    }
-                  }}>
-                    <Copy />
-                    再開コマンドをコピー
-                  </Button>
-                  {resumeNote && <p className="mt-1 text-xs text-muted-foreground" role="status">{resumeNote}</p>}
+                  <h3 className="mb-2 text-sm font-semibold">セッションの情報</h3>
+                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+                    <InfoRow label="ホスト">{formatDispatchHostName(session.host)}</InfoRow>
+                    <InfoRow label="エージェント">{agentToolLabel(agent)}</InfoRow>
+                    {modelLabel && <InfoRow label="モデル">{modelLabel}</InfoRow>}
+                    {effort && <InfoRow label="エフォート">{effort}</InfoRow>}
+                    <InfoRow label="起動">{formatDateTime(session.firstSeenAt)}</InfoRow>
+                    <InfoRow label="最終報告">{formatDateTime(session.lastReportedAt)}</InfoRow>
+                    {reap && <InfoRow label="自動終了">{reap.label}</InfoRow>}
+                    {session.exitStatus !== null && <InfoRow label="終了コード">{session.exitStatus}</InfoRow>}
+                    <InfoRow label="セッション名">
+                      <span className="break-all font-mono text-xs">{session.tmuxSessionName}</span>
+                    </InfoRow>
+                  </dl>
                 </div>
-              )}
-              {session.codexThreadKnown !== null && alive && host && (
-                <CodexPairingControl
-                  host={host}
-                  job={selectHostCodexPairingJob(dispatch.jobs, session.host)}
-                  onRequestCodexPairing={dispatch.requestCodexPairing}
-                  context="issue"
-                  align="start"
+                {session.state !== "GONE" && <TerminalAccess key={session.id} session={session} />}
+                {resumeCommand && (
+                  <div>
+                    <Button variant="outline" size="sm" onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(resumeCommand);
+                        setResumeNote("コピーしました。");
+                      } catch {
+                        setResumeNote("コピーできませんでした。");
+                      }
+                    }}>
+                      <Copy />
+                      再開コマンドをコピー
+                    </Button>
+                    {resumeNote && <p className="mt-1 text-xs text-muted-foreground" role="status">{resumeNote}</p>}
+                  </div>
+                )}
+                {session.codexThreadKnown !== null && alive && host && (
+                  <CodexPairingControl
+                    host={host}
+                    job={selectHostCodexPairingJob(dispatch.jobs, session.host)}
+                    onRequestCodexPairing={dispatch.requestCodexPairing}
+                    context="issue"
+                    align="start"
+                  />
+                )}
+                {session.codexThreadKnown !== null && alive && (
+                  <p className="text-xs text-muted-foreground">
+                    このセッションは実行中はChatGPTアプリから開けません。状況の確認や追加指示はIssueDeckかターミナルから行えます。
+                  </p>
+                )}
+                {(openTarget || summary.previewUrl || extraActions) && (
+                  <div className="flex flex-wrap gap-2">
+                    {openTarget && (
+                      <Button variant="outline" size="sm" asChild>
+                        <a href={openTarget.url} target="_blank" rel="noreferrer">
+                          {openTarget.label}
+                          <ExternalLink />
+                        </a>
+                      </Button>
+                    )}
+                    {summary.previewUrl && (
+                      <Button variant="outline" size="sm" asChild>
+                        <a href={summary.previewUrl} target="_blank" rel="noreferrer">
+                          開発環境を開く
+                          <ExternalLink />
+                        </a>
+                      </Button>
+                    )}
+                    {extraActions}
+                  </div>
+                )}
+                {canControl && (
+                <InputStashList
+                  repositoryFullName={session.repositoryFullName}
+                  issueNumber={session.issueNumber}
+                  reloadKey={controlJob?.status ?? null}
                 />
-              )}
-              {session.codexThreadKnown !== null && alive && (
-                <p className="text-xs text-muted-foreground">
-                  このセッションは実行中はChatGPTアプリから開けません。状況の確認や追加指示はIssueDeckかターミナルから行えます。
-                </p>
-              )}
-              {(openTarget || summary.previewUrl || extraActions) && (
-                <div className="flex flex-wrap gap-2">
-                  {openTarget && (
-                    <Button variant="outline" size="sm" asChild>
-                      <a href={openTarget.url} target="_blank" rel="noreferrer">
-                        {openTarget.label}
-                        <ExternalLink />
-                      </a>
-                    </Button>
-                  )}
-                  {summary.previewUrl && (
-                    <Button variant="outline" size="sm" asChild>
-                      <a href={summary.previewUrl} target="_blank" rel="noreferrer">
-                        開発環境を開く
-                        <ExternalLink />
-                      </a>
-                    </Button>
-                  )}
-                  {extraActions}
-                </div>
-              )}
-            </aside>
+                )}
+              </aside>
+            </div>
           </div>
 
           {canControl && (
@@ -515,17 +571,17 @@ export function SessionDetail({
                       指示を送る
                     </Button>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-1.5 max-sm:flex-nowrap max-sm:overflow-x-auto">
                     {SESSION_INSTRUCTION_PRESETS.map((preset) => (
                       <Button
                         key={preset}
                         variant="ghost"
                         size="sm"
-                        className="h-auto px-2 py-1 text-xs"
+                        className="h-auto px-2 py-1 text-xs max-sm:max-w-[60%] max-sm:shrink-0 max-sm:rounded-full max-sm:border-border max-sm:py-1.5"
                         disabled={dispatch.isSubmitting}
                         onClick={() => setInstruction(preset)}
                       >
-                        {preset}
+                        <span className="truncate">{preset}</span>
                       </Button>
                     ))}
                   </div>
@@ -565,11 +621,6 @@ export function SessionDetail({
                   {message}
                 </p>
               )}
-              <InputStashList
-                repositoryFullName={session.repositoryFullName}
-                issueNumber={session.issueNumber}
-                reloadKey={controlJob?.status ?? null}
-              />
               {controlJob && controlStatus && (
                 <div className="space-y-1 text-xs" role="status">
                   <p className={controlStatus.tone === "error" ? "text-destructive" : "text-muted-foreground"}>

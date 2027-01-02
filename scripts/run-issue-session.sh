@@ -84,6 +84,9 @@ source "$SCRIPT_DIR/lib/claude-retries.sh"
 source "$SCRIPT_DIR/lib/agent-cli.sh"
 
 # auto modeへ渡す許可規則（#2762）。レビューセッション（scripts/start-reviewer.sh）と共有する。
+# shellcheck source=scripts/lib/claude-trust.sh
+source "$SCRIPT_DIR/lib/claude-trust.sh"
+
 # shellcheck source=scripts/lib/agent-allowed-tools.sh
 source "$SCRIPT_DIR/lib/agent-allowed-tools.sh"
 
@@ -452,6 +455,13 @@ cleanup() {
 }
 trap cleanup EXIT HUP TERM
 
+# 前のセッションが残した入力欄の状態（#6846）を消す。DeepSeekの隔離起動はこの下で終わるため、
+# その手前に置く（modを渡さない起動では、ファイルが無いことで画面の読み取りになる）。
+unset ISSUE_DECK_INPUT_STATE_FILE
+if [[ -n "$TMUX_SESSION_NAME" ]]; then
+  session_state_clear_input "$TMUX_SESSION_NAME"
+fi
+
 # DeepSeekの隔離起動（#6783。docs/deepseek.md）。**ここで起動して終える。** 以降の処理（開発サーバー・
 # 共有知識・許可規則・フック・会話の再開）は、利用者の権限で動くエージェント向けのもので、隔離内には持ち込まない。
 if [[ -n "$DEEPSEEK_MODEL" ]]; then
@@ -534,7 +544,7 @@ if [[ -n "$DEEPSEEK_MODEL" ]]; then
   echo "#$ISSUE_NUMBER: DeepSeek（$DEEPSEEK_MODEL）を隔離内で起動します。GitHubの認証・個人設定・メモリ・秘密値は持ち込みません。"
   DEEPSEEK_STATUS=0
   bwrap "${BWRAP_ARGS[@]}" -- /sandbox/bin/ids run -- /sandbox/bin/claude \
-    "${CLAUDE_EXTRA_ARGS[@]}" --model "$DEEPSEEK_MODEL" -- "$KICKOFF_PROMPT" || DEEPSEEK_STATUS=$?
+    "${CLAUDE_EXTRA_ARGS[@]}" --model "$DEEPSEEK_MODEL" ${ISSUE_DECK_EFFORT:+--effort "$ISSUE_DECK_EFFORT"} -- "$KICKOFF_PROMPT" || DEEPSEEK_STATUS=$?
   exit "$DEEPSEEK_STATUS"
 fi
 
@@ -1135,6 +1145,18 @@ else
   echo "#$ISSUE_NUMBER: 情報: $NOTIFY_SCRIPT が無いため、セッションの状態通知は行いません。" >&2
 fi
 
+# 入力欄の状態を書くmod（#6846。docs/multi-agent/claude-mod-input.md）。pollerは指示を送る前の
+# 確認にこれを使い、ファイルが作られないセッションでは画面を読む。**modが読み込めなくても
+# セッションは通常どおり動く**ので、ここは失敗を気にしない。Codexは対象外。
+INPUT_STATE_MOD_DIR="$SCRIPT_DIR/claude-mods/input-state"
+if [[ "$AGENT_KIND" == "claude" && -n "$TMUX_SESSION_NAME" && -d "$INPUT_STATE_MOD_DIR" ]]; then
+  if claude --help 2>/dev/null | grep -q -- "--plugin-dir" &&
+    INPUT_STATE_FILE="$(session_state_input_file "$TMUX_SESSION_NAME")"; then
+    export ISSUE_DECK_INPUT_STATE_FILE="$INPUT_STATE_FILE"
+    CLAUDE_EXTRA_ARGS+=(--plugin-dir "$INPUT_STATE_MOD_DIR")
+  fi
+fi
+
 # Remote Control（#1219）。スマホやメインPCのブラウザから、このセッションの承認プロンプトに
 # 答えたり指示を足したりできるようにする。通知（上のフック）で気づいて、ここで答える。
 # 起動直後にセッションのURLが表示され、通知にも載る（session-notify.sh）。
@@ -1375,6 +1397,9 @@ claude)
   if [[ -n "${ISSUE_DECK_CLAUDE_MODEL:-}" ]]; then
     AGENT_LAUNCH_ARGS+=(--model "$ISSUE_DECK_CLAUDE_MODEL")
   fi
+  if [[ -n "${ISSUE_DECK_EFFORT:-}" ]]; then
+    AGENT_LAUNCH_ARGS+=(--effort "$ISSUE_DECK_EFFORT")
+  fi
   # サブエージェント（Explore・Plan・general-purpose）のモデル（#3118）。既定は`sonnet`。
   # 何もしないと親のモデルを引き継ぎ、Opusで立てたセッションは読むだけのExploreまでOpusで回る。
   # **`CLAUDE_CODE_SUBAGENT_MODEL`だけでは効かない。** 組み込みのExplore・Planは定義側で
@@ -1395,7 +1420,15 @@ gemini)
   if [[ -d "$SHARED_CONTEXT_DIR" ]]; then
     GEMINI_RULES+=",Read(/$SHARED_CONTEXT_DIR/**)"
   fi
-  agent_cli_build_gemini_args "$GEMINI_RULES" "$GEMINI_HOOK_DIR"
+  # Antigravity CLIはフォルダの信頼をworktreeのパスごとに聞く（#6876）。人が本体チェックアウトを
+  # 信頼した記録があるときだけ、このセッションに限って引き継ぐ。無ければ従来どおり端末で聞かせる。
+  GEMINI_TRUSTED_DIR=""
+  if claude_trust_is_confirmed "$(claude_trust_project_root "$PWD")"; then
+    GEMINI_TRUSTED_DIR="$PWD"
+  else
+    echo "#$ISSUE_NUMBER: 情報: このリポジトリの信頼の記録が無いため、起動直後に「Do you trust the contents of this project?」が出ます。端末で答えるまで始まりません。"
+  fi
+  agent_cli_build_gemini_args "$GEMINI_RULES" "$GEMINI_HOOK_DIR" "$GEMINI_TRUSTED_DIR"
   AGENT_LAUNCH_ARGS=("${AGENT_CLI_ARGS[@]}")
   KICKOFF_PROMPT="$KICKOFF_PROMPT"$'\n'"$(agent_cli_gemini_supplement "$SCRIPT_DIR")"
   echo "#$ISSUE_NUMBER: ${AGENT_DISPLAY_NAME}セッション「$SESSION_NAME」を起動します。許可規則に無い操作は端末で確認を求めます。"

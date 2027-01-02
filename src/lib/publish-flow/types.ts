@@ -1,5 +1,6 @@
 /** 新方式の公開フロー（#5713）の状態と、画面へ渡す形。クライアントからも読む */
 import type { AutoPublishResult } from "@/lib/publish-flow/auto-start";
+import type { PostReleaseChecklistSummary } from "@/lib/publish-flow/post-release-check";
 import type { PublishTaskState } from "@/lib/publish-flow/task-state";
 import type { ReleaseMacSection } from "@/lib/release-mac-verification";
 
@@ -75,6 +76,8 @@ export type PublicationView = {
    * 読めなかった・言うことが無いときはnull
    */
   tasks: { kind: "manual" | "post_release"; issueNumber: number; title: string; state: PublishTaskState | null }[];
+  /** この公開（引き継ぎ元を含む）の確認チェックリスト（#6815）。項目が無ければnull */
+  checkList?: PostReleaseChecklistSummary | null;
   /** Mac検証の状態（#6066）。表示専用で、点検の合否・ゲートには入らない。PRが無ければnull */
   mac: ReleaseMacSection | null;
   /** 全体レビューの結果を使わずに公開する（利用者の回答） */

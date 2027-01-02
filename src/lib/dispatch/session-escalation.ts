@@ -1,9 +1,10 @@
+import { agentToolLabel, DEFAULT_AGENT_ID, getAgentDefinition, type AgentId } from "@/lib/agents/registry";
 import {
   addCheckUserWithReason,
   removeCheckUserWithReason,
 } from "@/lib/dispatch/check-user-labels";
 import { resolveInstallationToken } from "@/lib/dispatch/installation-token";
-import { createComment } from "@/lib/github/issues-api";
+import { createComment, fetchCommentsForIssue } from "@/lib/github/issues-api";
 import { tryRerunAutoMergeForIssue } from "@/lib/github/pull-request-auto-merge-rerun-for-issue";
 import { parseRepositoryFullName } from "@/lib/local-session";
 import type { SessionInterruptedReason } from "@/lib/dispatch/session-state";
@@ -23,11 +24,81 @@ import type { SessionInterruptedReason } from "@/lib/dispatch/session-state";
 /** 引き上げたことを示すマーカー。同じ内容の重複投稿を人が見分けられるようにする */
 const SESSION_FAILED_MARKER = "<!-- supervisor:session-failed -->";
 
-/** Claude Codeが開始しないまま止まっていることを知らせたマーカー（#1465） */
+/** エージェントが開始しないまま止まっていることを知らせたマーカー（#1465） */
 const SESSION_NOT_STARTED_MARKER = "<!-- supervisor:session-not-started -->";
 
 /** APIエラーで中断したまま止まっていることを知らせたマーカー（#1971） */
 const SESSION_INTERRUPTED_MARKER = "<!-- supervisor:session-interrupted -->";
+
+/** 同じ本文の引き上げコメントを、やり直しとみなして重ねない期間 */
+const ESCALATION_RETRY_WINDOW_MS = 60 * 60 * 1000;
+
+/** サーバーとGitHubの時計のずれを見込む余裕 */
+const ESCALATION_CLOCK_SKEW_MS = 60 * 1000;
+
+/**
+ * 引き上げのコメントを投稿する。コメントだけ成功してラベル付与に失敗した回をやり直しても
+ * 重ねないよう、直近に同じ本文があれば投稿しない。読めないときは投稿を優先する。
+ *
+ * `retry`はやり直しの回（#6836）。本文は最初の回と変わりうるので`marker`と`since`で見分け、
+ * 読めないときは投稿せずに投げる（次の報告でまたやり直せるため、重複を避ける）。
+ */
+async function postEscalationComment(
+  owner: string,
+  repo: string,
+  issueNumber: number,
+  token: string,
+  body: string,
+  retry?: { marker: string; since: Date },
+): Promise<void> {
+  try {
+    const since = retry
+      ? retry.since.getTime() - ESCALATION_CLOCK_SKEW_MS
+      : Date.now() - ESCALATION_RETRY_WINDOW_MS;
+    const posted = (await fetchCommentsForIssue(owner, repo, issueNumber, token)).some(
+      (comment) =>
+        comment.user?.type === "Bot" &&
+        (retry ? (comment.body ?? "").includes(retry.marker) : comment.body === body) &&
+        Date.parse(comment.created_at) >= since,
+    );
+    if (posted) return;
+  } catch (error) {
+    if (retry) throw error;
+    console.error(`[dispatch] 引き上げ済みかを確かめられませんでした（${owner}/${repo}#${issueNumber}）`, error);
+  }
+  await createComment(owner, repo, issueNumber, token, { body });
+}
+
+/**
+ * `since`以降に、その原因の引き上げコメントがあるか。途中で失敗した引き上げを見分けるために使う。
+ * `null`は確かめられなかった
+ */
+export async function hasStallEscalationComment(params: {
+  repositoryFullName: string;
+  issueNumber: number;
+  reason: SessionInterruptedReason;
+  since: Date;
+}): Promise<boolean | null> {
+  const parsed = parseRepositoryFullName(params.repositoryFullName);
+  if (!parsed) return null;
+  try {
+    const token = await resolveInstallationToken(params.repositoryFullName);
+    if (!token) return null;
+    const marker = sessionStallReasonMarker(params.reason);
+    return (await fetchCommentsForIssue(parsed.owner, parsed.repo, params.issueNumber, token)).some(
+      (comment) =>
+        comment.user?.type === "Bot" &&
+        (comment.body ?? "").includes(marker) &&
+        Date.parse(comment.created_at) >= params.since.getTime(),
+    );
+  } catch (error) {
+    console.error(
+      `[dispatch] 引き上げ済みかを確かめられませんでした（${params.repositoryFullName}#${params.issueNumber}）`,
+      error,
+    );
+    return null;
+  }
+}
 
 /**
  * 引き上げの原因の種別を、本文の文言に頼らず読めるようにするマーカー（#5080）。PR詳細の
@@ -64,21 +135,61 @@ export function buildSessionFailedCommentBody(params: {
   ].join("\n");
 }
 
+/** 起動直後の信頼確認は、文言も記録のされ方もCLIごとに違う（#6876） */
+const TRUST_PROMPT_GUIDES: Record<AgentId, { when: string; prompt: string; prevention: string[] }> = {
+  claude: {
+    when: "初めてクローンしたリポジトリでは、起動直後にフォルダの信頼確認",
+    prompt: "Is this a project you created or one you trust?",
+    prevention: [
+      "信頼確認は**リポジトリにつき1回**です。答えた記録は本体チェックアウトのパスに残り、そのリポジトリのworktreeでは以後聞かれません。",
+      "新しいリポジトリを対象に加えたときは、セッションを起こす前に端末で一度だけ答えておけば、この足止めは起きません。",
+      "",
+      "```bash",
+      "cd <本体チェックアウトのパス> && claude   # 「Yes, I trust this folder」を選び、/exit で抜ける",
+      "```",
+    ],
+  },
+  codex: {
+    when: "Codexでは、起動直後にディレクトリの信頼確認",
+    prompt: "Do you trust the contents of this directory?",
+    prevention: ["Codexの信頼はworktreeのパスごとに記録されるため、**Issueごとに1回**聞かれます。"],
+  },
+  gemini: {
+    when: "信頼の記録が無いリポジトリでは、起動直後にフォルダの信頼確認",
+    prompt: "Do you trust the contents of this project?",
+    prevention: [
+      "本体チェックアウトを端末で一度だけ信頼しておくと、以後のIssueのセッションには自動で引き継がれます。",
+      "",
+      "```bash",
+      "cd <本体チェックアウトのパス> && agy   # 「Yes, I trust this folder」を選び、/exit で抜ける",
+      "```",
+      "",
+      "信頼確認ではなく配色や利用規約の画面が出ている場合は、そのホストでの初回設定が済んでいません。",
+    ],
+  },
+};
+
 export function buildSessionNotStartedCommentBody(params: {
   hostName: string;
   tmuxSessionName: string;
+  agent?: AgentId | null;
 }): string {
+  const agent = params.agent ?? DEFAULT_AGENT_ID;
+  const name = agentToolLabel(agent);
+  const guide = TRUST_PROMPT_GUIDES[agent];
   return [
-    "⏳ このIssueの実装セッションが、Claude Codeの起動確認で止まっている可能性があります。",
+    `⏳ このIssueの実装セッションが、${name}の起動確認で止まっている可能性があります。`,
     "",
     `- ホスト: \`${params.hostName}\``,
     `- tmuxセッション: \`${params.tmuxSessionName}\``,
     "",
-    "tmuxセッションは立っているのに、Claude Codeのセッション開始（`SessionStart`フック）がまだ届いていません。",
-    "初めてクローンしたリポジトリでは、起動直後にフォルダの信頼確認",
-    "（`Is this a project you created or one you trust?`）が出て、答えるまで先へ進みません。",
+    `tmuxセッションは立っているのに、${name}のセッション開始（\`SessionStart\`フック）がまだ届いていません。`,
+    guide.when,
+    `（\`${guide.prompt}\`）が出て、答えるまで先へ進みません。`,
     "",
-    "**この確認にはRemote Controlから答えられません**（セッション自体がまだ始まっていないため接続もされていません）。端末から答えてください。",
+    getAgentDefinition(agent).capabilities.remoteControl
+      ? "**この確認にはRemote Controlから答えられません**（セッション自体がまだ始まっていないため接続もされていません）。端末から答えてください。"
+      : "**この確認には画面から答えられません。** 端末から答えてください。",
     "",
     "```bash",
     `tmux attach -t ${params.tmuxSessionName}`,
@@ -89,29 +200,28 @@ export function buildSessionNotStartedCommentBody(params: {
     "",
     "### 次から出ないようにする",
     "",
-    "信頼確認は**リポジトリにつき1回**です。答えた記録は本体チェックアウトのパスに残り、そのリポジトリのworktreeでは以後聞かれません。",
-    "新しいリポジトリを対象に加えたときは、セッションを起こす前に端末で一度だけ答えておけば、この足止めは起きません。",
-    "",
-    "```bash",
-    "cd <本体チェックアウトのパス> && claude   # 「Yes, I trust this folder」を選び、/exit で抜ける",
-    "```",
+    ...guide.prevention,
     "",
     SESSION_NOT_STARTED_MARKER,
   ].join("\n");
 }
 
 /**
- * Claude Codeが開始しないまま止まっていることをIssueへ知らせ、`00.check-user`と理由ラベル
+ * エージェントが開始しないまま止まっていることをIssueへ知らせ、`00.check-user`と理由ラベル
  * `01.check-blocked`を付ける（#1465・#1490）。
  *
  * **`escalateFailedSession`と同じく、失敗しても例外を投げない。** 呼び出し元
  * （`reportDispatchSessions`）は状態を保存し終えており、ここで落としてもpollerにできることは無い。
+ * 失敗（`false`）は呼び出し元が覚えておき、`retrySince`（起動確認で止まった時刻）を付けて
+ * 次の報告でやり直す（#6836）。
  */
 export async function escalateNotStartedSession(params: {
   repositoryFullName: string;
   issueNumber: number;
   hostName: string;
   tmuxSessionName: string;
+  agent?: AgentId | null;
+  retrySince?: Date;
 }): Promise<boolean> {
   const parsed = parseRepositoryFullName(params.repositoryFullName);
   if (!parsed) return false;
@@ -120,12 +230,18 @@ export async function escalateNotStartedSession(params: {
     const token = await resolveInstallationToken(params.repositoryFullName);
     if (!token) return false;
 
-    await createComment(parsed.owner, parsed.repo, params.issueNumber, token, {
-      body: buildSessionNotStartedCommentBody({
+    await postEscalationComment(
+      parsed.owner,
+      parsed.repo,
+      params.issueNumber,
+      token,
+      buildSessionNotStartedCommentBody({
         hostName: params.hostName,
         tmuxSessionName: params.tmuxSessionName,
+        agent: params.agent,
       }),
-    });
+      params.retrySince && { marker: SESSION_NOT_STARTED_MARKER, since: params.retrySince },
+    );
 
     await addCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token, "blocked");
     return true;
@@ -199,13 +315,17 @@ export async function escalateFailedSession(params: {
     const token = await resolveInstallationToken(params.repositoryFullName);
     if (!token) return false;
 
-    await createComment(parsed.owner, parsed.repo, params.issueNumber, token, {
-      body: buildSessionFailedCommentBody({
+    await postEscalationComment(
+      parsed.owner,
+      parsed.repo,
+      params.issueNumber,
+      token,
+      buildSessionFailedCommentBody({
         hostName: params.hostName,
         tmuxSessionName: params.tmuxSessionName,
         exitStatus: params.exitStatus,
       }),
-    });
+    );
 
     // ラベルは**追加**する。`updateIssue`の`labels`は全置換で、既に付いている
     // `21.plan-required`・`11.local`を巻き込んで落としてしまう
@@ -508,7 +628,8 @@ export async function resolveFixedInstructionCheckUser(params: {
  * `reason`は引き上げの原因（省略時`"api_error"`。#2655で`"tool_call_stall"`、#2844で
  * `"classifier_blocked"`を追加）。
  *
- * **失敗しても例外を投げない**（`escalateFailedSession`と同じ）。
+ * **失敗しても例外を投げない**（`escalateFailedSession`と同じ）。失敗（`false`）は呼び出し元が
+ * 覚えておき、`retrySince`（中断を記録した時刻）を付けて次の報告でやり直す（#6836）。
  */
 export async function escalateInterruptedSession(params: {
   repositoryFullName: string;
@@ -519,6 +640,7 @@ export async function escalateInterruptedSession(params: {
   excerpt?: string | null;
   remoteControlUrl: string | null;
   reason?: SessionInterruptedReason;
+  retrySince?: Date;
 }): Promise<boolean> {
   const parsed = parseRepositoryFullName(params.repositoryFullName);
   if (!parsed) return false;
@@ -527,8 +649,12 @@ export async function escalateInterruptedSession(params: {
     const token = await resolveInstallationToken(params.repositoryFullName);
     if (!token) return false;
 
-    await createComment(parsed.owner, parsed.repo, params.issueNumber, token, {
-      body: buildSessionInterruptedCommentBody({
+    await postEscalationComment(
+      parsed.owner,
+      parsed.repo,
+      params.issueNumber,
+      token,
+      buildSessionInterruptedCommentBody({
         hostName: params.hostName,
         tmuxSessionName: params.tmuxSessionName,
         detail: params.detail,
@@ -536,7 +662,11 @@ export async function escalateInterruptedSession(params: {
         remoteControlUrl: params.remoteControlUrl,
         reason: params.reason,
       }),
-    });
+      params.retrySince && {
+        marker: sessionStallReasonMarker(params.reason ?? "api_error"),
+        since: params.retrySince,
+      },
+    );
 
     await addCheckUserWithReason(parsed.owner, parsed.repo, params.issueNumber, token, "blocked");
     return true;

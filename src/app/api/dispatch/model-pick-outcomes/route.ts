@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
   const days = parseDays(request.nextUrl.searchParams.get("days"));
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
-  const [launches, usages] = await Promise.all([
+  const [launches, usages, repositories] = await Promise.all([
     db.dispatchJob.findMany({
       // 取り消し・見送りは起動していないので、再起動として数えない
       where: { kind: "LAUNCH", agent: "claude", createdAt: { gte: since }, status: { notIn: ["CANCELED", "SKIPPED"] } },
@@ -64,6 +64,7 @@ export async function GET(request: NextRequest) {
         source: true,
         kind: true,
         repository: true,
+        repositoryFullName: true,
         issueNumber: true,
         prNumber: true,
         workflowName: true,
@@ -71,11 +72,13 @@ export async function GET(request: NextRequest) {
         models: true,
       },
     }),
+    db.repository.findMany({ select: { fullName: true } }),
   ]);
 
   const summary = buildModelPickOutcomes(
     launches,
     usages.map((usage) => ({ ...usage, models: parseModels(usage.models) })),
+    repositories.map((repository) => repository.fullName),
   );
 
   return NextResponse.json({ days, ...summary }, { headers: { "Cache-Control": "no-store" } });

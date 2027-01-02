@@ -40,7 +40,12 @@ describe("agent_allowed_tools", () => {
     expect(rules).toContain("Bash(pnpm lint:*)");
     expect(rules).toContain("Bash(pnpm test:*)");
     expect(rules).toContain("Bash(pnpm build:*)");
+    expect(rules).toContain("Bash(pnpm exec vitest:*)");
+    expect(rules).toContain("Bash(pnpm exec tsc:*)");
+    expect(rules).toContain("Bash(pnpm exec eslint:*)");
+    expect(rules).toContain("Bash(pnpm exec prisma generate:*)");
     expect(rules).toContain("Bash(npx tsc:*)");
+    expect(rules).toContain("Bash(npx prisma generate:*)");
   });
 
   it("書き込み・破壊・本番へ出るコマンドは許可しない", () => {
@@ -70,6 +75,11 @@ describe("agent_allowed_tools", () => {
       "curl",
       "pkill",
       "killall",
+      "file",
+      "prisma db",
+      "prisma migrate",
+      "npx prisma db",
+      "pnpm exec prisma db",
     ];
     for (const command of forbidden) {
       const matched = rules.filter((rule) => {
@@ -342,5 +352,12 @@ describe("agent_gemini_allowed_tools", () => {
 
   it("作業ツリー内の相対パスのスクリプトは許可しない", () => {
     expect(gemini.filter((rule) => rule.startsWith("Bash(scripts/"))).toEqual([]);
+  });
+
+  it("画像取得・見た目案登録・ファイル種別確認は絶対パスで許可し、生のfileは許可しない", () => {
+    expect(gemini).toContain("Bash(/opt/scripts/fetch-issue-images.sh:*)");
+    expect(gemini).toContain("Bash(/opt/scripts/lib/issue-artifact.sh:*)");
+    expect(gemini).toContain("Bash(/opt/scripts/agent-file-type.py:*)");
+    expect(gemini).not.toContain("Bash(file:*)");
   });
 });

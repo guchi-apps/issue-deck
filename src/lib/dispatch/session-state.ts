@@ -515,6 +515,14 @@ export type DispatchSessionView = {
    * Claude Codeが小さな処理で別のモデルを使うと2つ以上並ぶ。
    */
   models: string[];
+  /**
+   * 起動ジョブ（`DispatchJob`）から引き当てた起動時のモデル（#6864）。`models`が空の間だけ
+   * 埋める（Claude・Codexの未指定は払い出しと同じ既定値で補完、`auto`・Gemini既定・
+   * 対応する起動ジョブが無い手動起動はnull）。
+   */
+  requestedModel?: string | null;
+  /** 直近の推論の深さ（#6845）。`models`と同じ転記の集計から引く。分からなければ無いかnull */
+  effort?: string | null;
 };
 
 /**

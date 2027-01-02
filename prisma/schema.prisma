@@ -838,6 +838,8 @@ model NightlyRunEntry {
   codexModel         String?
   // このIssueだけに使うGeminiのモデル（`DispatchJob.geminiModel`と同じ扱い。nullはCLIの既定）
   geminiModel        String?
+  // 推論の強さ（`DispatchJob.effort`と同じ扱い）
+  effort             String?   @db.VarChar(16)
   // 「おまかせ」の判定の記録（#4853。`DispatchJob.modelPickSource`などと同じ扱い）。起動時にジョブへ写す
   modelPickSource    String?
   modelPickModel     String?
@@ -1125,6 +1127,8 @@ model DispatchJob {
   codexModel            String?
   // このIssueだけに使うGeminiのモデル（#6826）。nullはAntigravity CLIの既定
   geminiModel           String?
+  // 「実装を開始」で指定した推論の強さ（#6863。`low`〜`xhigh`。nullはCLIの既定）
+  effort                String?   @db.VarChar(16)
   // 公開リポジトリのレビューをDeepSeekで実行するときのモデル（#6290。`PLAN_REVIEW`・`CODE_REVIEW`・
   // `RELEASE_REVIEW`だけ）。**`claudeModel`は上書きせず従来の値を残す**——実行側が公開を確かめられない・
   // 連携資料に非公開の内容が入るときは、`claudeModel`のClaudeへ戻すため。nullはDeepSeekを使わない
@@ -1771,9 +1775,18 @@ model DispatchSession {
   interruptedReason String?
   interruptedAt     DateTime?
 
+  // GitHubへの書き込みに失敗して、引き上げ（コメント＋`00.check-user`）が終わっていない印（#6836）。
+  // 次のセッション報告（`reportDispatchSessions`）でやり直し、成功したら下ろす。`activity`・
+  // `interruptedReason`とは分けて持つ（やり直しのために画面の表示を消さない）
+  notStartedEscalationPending  Boolean @default(false)
+  interruptedEscalationPending Boolean @default(false)
+  // 中断報告の`detail`。やり直すコメントに同じ状況を載せるためだけに持つ
+  interruptedDetail            String? @db.VarChar(200)
+
   // 人に頼める先（PR・登録済みの待ち）が無いまま返事が終わった記録（#6809）。
   // `turnEndedAt`から一定時間動きが無ければ`00.check-user`を付ける（`lib/dispatch/turn-end.ts`）。
-  // `turnEndExcerpt`は秘密値などを伏せた最後の返事の末尾。`turnEndCheckedAt`は判定を済ませた時刻
+  // `turnEndExcerpt`は秘密値などを伏せた最後の返事の末尾。`turnEndCheckedAt`は判定を始めた時刻で、
+  // 判定し終えたら`turnEndedAt`を消す（残っていれば間隔を置いてやり直す）
   turnEndedAt      DateTime?
   turnEndExcerpt   String?   @db.Text
   turnEndCheckedAt DateTime?
@@ -2457,6 +2470,9 @@ model SessionUsage {
   kind         String  @db.VarChar(32)
   /// 対象リポジトリ名（ownerを除く。例: `issue-deck`）。判定できなければnull
   repository   String? @db.VarChar(191)
+  /// 対象の`owner/repo`。ownerを確かめられない行と、この列より前の行はnullで、
+  /// 信頼判定やほかのリポジトリと混ざりうる応答には使わない
+  repositoryFullName String? @db.VarChar(191)
   /// 対象Issue番号。計画レビュー・横断質問など紐づかないセッションではnull
   issueNumber  Int?
   /// 対象PR番号。issueに紐づかないPR起点の実行（developへのPRレビュー等）で、
@@ -2516,6 +2532,8 @@ model SessionUsage {
   wrapupCostUsd         Float?
   /// 使われたモデルIDのJSON配列（例: `["claude-opus-5"]`）
   models                String @db.Text
+  /// 直近の応答の推論の深さ（`low`・`medium`など。#6845）。転記に無い・古いpollerの行はnull
+  effort                String? @db.VarChar(16)
 
   /// このセッションの最初／最後の応答の時刻。期間の絞り込みは`endedAt`で行う
   startedAt  DateTime
@@ -2529,6 +2547,7 @@ model SessionUsage {
   @@unique([host, agent, sessionId])
   @@index([endedAt])
   @@index([repository, issueNumber])
+  @@index([repositoryFullName, issueNumber])
 }
 
 /// リポジトリ名の変更履歴（#3613）。`SessionUsage.repository`はownerを除いた短い名前で、
@@ -2813,6 +2832,8 @@ model SessionDependencyWait {
   suspendedAt          DateTime?
   suspendedHost        String?   @db.VarChar(191)
   suspendedClaudeModel String?   @db.VarChar(64)
+  // 閉じる直前の起動の推論の強さ（起こし直しで引き継ぐ。#6863）
+  suspendedEffort      String?   @db.VarChar(16)
   // 日時を決めて待つ（#6730）。この日時の前は自動では再開せず、到来したら`scheduledAction`に従う
   // （`resume`=自動で再開・人が画面で選んだときだけ / `confirm`=要確認にする / `ready`=待機を解除）
   scheduledAt     DateTime?
@@ -3092,11 +3113,12 @@ model Publication {
   updatedAt           DateTime  @updatedAt
   finishedAt          DateTime?
 
-  checks PublicationCheck[]
-  events PublicationEvent[]
-  fixes     PublicationFix[]
-  questions PublicationQuestion[]
-  tasks     PublicationTask[]
+  checks     PublicationCheck[]
+  checkItems PublicationCheckItem[]
+  events     PublicationEvent[]
+  fixes      PublicationFix[]
+  questions  PublicationQuestion[]
+  tasks      PublicationTask[]
 
   @@unique([repositoryFullName, sequence])
   @@index([status])
@@ -3168,6 +3190,8 @@ model PublicationQuestion {
   kind             String    @db.VarChar(24)
   headSha          String    @db.VarChar(40)
   fixId            String?   @db.VarChar(40)
+  /// 自動修正の確認時に示した区分とファイルの組
+  riskScopes       Json?
   question         String    @db.Text
   detail           String?   @db.Text
   /// [{key, label, description}]
@@ -3198,6 +3222,42 @@ model PublicationTask {
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
 
   @@unique([publicationId, issueNumber])
+}
+
+/// 公開後の確認チェックリストの1項目（#6815）。確認だけの項目はGitHub Issueを作らずここへ記録する
+model PublicationCheckItem {
+  id                String    @id @default(cuid())
+  publicationId     String
+  /// 同じ項目の重複登録を防ぐ安定キー（例: `review:<checkId>` / `note:<hash>`）
+  itemKey           String    @db.VarChar(64)
+  /// `review_unverified`（全体レビューの未確認範囲）／`post_release_check`（明示された確認項目）
+  source            String    @db.VarChar(32)
+  /// 記録した候補（`<baseSha>:<headSha>`）。候補が変わって再回答したときに旧項目を置き換える
+  candidateKey      String?   @db.VarChar(81)
+  title             String    @db.VarChar(255)
+  detail            String    @db.Text
+  /// `pending`（未確認）／`passed`（確認済み）／`issue_created`（不具合・追加作業としてIssue起案済み）
+  status            String    @default("pending") @db.VarChar(24)
+  /// `manual`（人）／`auto`（公開後の読み取り専用エージェント）
+  checkedBy         String?   @db.VarChar(16)
+  /// 確認済み・失敗の根拠、または人のメモ
+  evidence          String?   @db.Text
+  /// 自動確認で未確認になった理由・起動失敗の理由
+  autoCheckNote     String?   @db.Text
+  /// 自動確認の最終試行時刻
+  autoCheckedAt     DateTime?
+  resolvedAt        DateTime?
+  resolvedByUserId  String?   @db.VarChar(40)
+  linkedIssueNumber Int?
+  linkedIssueUrl    String?   @db.VarChar(500)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, itemKey])
+  @@index([status])
+  @@index([publicationId, status])
 }
 
 /// 出来事の履歴

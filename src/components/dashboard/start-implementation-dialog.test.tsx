@@ -10,6 +10,7 @@ import { LOCAL_LABEL_NAME } from "@/lib/github/project-status-dispatch";
 import { PLAN_REQUIRED_LABEL } from "@/lib/github/approval-labels";
 import type { ClaudeUsage } from "@/lib/claude/usage";
 import type { CodexUsage } from "@/lib/dispatch/codex-usage";
+import type { ScheduledRunSettings } from "@/lib/nightly-run";
 import {
   ARTIFACT_REQUIRED_LABEL,
 } from "@/lib/github/start-implementation";
@@ -17,7 +18,6 @@ import type { Issue, IssueComment } from "@/types/issue";
 
 const updateIssue = vi.fn();
 const createComment = vi.fn();
-const setProgressStatus = vi.fn();
 const enqueue = vi.fn();
 
 vi.mock("@/hooks/use-issue-mutations", () => ({
@@ -28,14 +28,11 @@ vi.mock("@/hooks/use-issue-comment-mutations", () => ({
   useIssueCommentMutations: () => ({ createComment, isSubmitting: false, error: null }),
 }));
 
-vi.mock("@/hooks/use-progress-status-mutation", () => ({
-  useProgressStatusMutation: () => ({ setProgressStatus }),
-}));
-
 // 予約実行（#2995）の設定。タイルの説明にON/OFFを出すためだけの取得で、ここでは`fetch`の
 // 呼び出し回数を数えるテスト（おまかせ）に混ざらないようフックごと差し替える
+let nightlySettings: ScheduledRunSettings | null = null;
 vi.mock("@/hooks/use-nightly-run", () => ({
-  useNightlyRunSettings: () => null,
+  useNightlyRunSettings: () => nightlySettings,
 }));
 
 // Claude枠の読み取り。実際の通信はフック側で検証済みなので、ここでは既定エージェントへの反映だけを見る。
@@ -192,10 +189,8 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
 
 function renderDialog(
   props: {
-    includeDispatchTargets?: boolean;
     issue?: Issue;
     actionsDisabledReason?: string | null;
-    localSessionCommand?: string | null;
     onOpenChange?: (open: boolean) => void;
     claudeLocalModel?: "fable" | "opus" | "sonnet" | "pick";
     codexModel?: ComponentProps<typeof StartImplementationDialog>["codexModel"];
@@ -215,8 +210,6 @@ function renderDialog(
       onCommentCreated={onCommentCreated}
       open
       onOpenChange={onOpenChange}
-      includeDispatchTargets={props.includeDispatchTargets}
-      localSessionCommand={props.localSessionCommand ?? null}
       claudeLocalModel={props.claudeLocalModel ?? "sonnet"}
       codexModel={props.codexModel ?? "gpt-6.1-terra"}
       defaultDispatchAgent={props.defaultDispatchAgent}
@@ -230,8 +223,16 @@ function renderDialog(
   return { ...result, rerenderSame: () => result.rerender(element()) };
 }
 
-function clickStart() {
-  fireEvent.click(screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }));
+/** モデルと推論の強さの判定が終わるまで押せないので、押せるようになるのを待つ */
+async function clickStart() {
+  const button = screen.getByRole("button", { name: /^(実装を開始する|次の5時間枠に積む)$/ });
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(button);
+}
+
+/** 判定を呼んだ欄（開いた時点のClaude Codeの分も含む） */
+function pickedAgents(): string[] {
+  return modelPickFetch.mock.calls.map((call) => JSON.parse(call[1].body as string).agent);
 }
 
 describe("StartImplementationDialog", () => {
@@ -248,16 +249,15 @@ describe("StartImplementationDialog", () => {
     repoMetaLoading = false;
     claudeUsage = null;
     codexUsage = null;
+    nightlySettings = null;
     updateIssue.mockResolvedValue(makeIssue());
     createComment.mockResolvedValue({ id: 1 } as unknown as IssueComment);
-    setProgressStatus.mockResolvedValue(undefined);
     enqueue.mockResolvedValue(true);
     modelPickFetch.mockReset().mockResolvedValue({
       ok: true,
       json: async () => ({ model: "opus", reason: "調査から始まるためです。", source: "ai" }),
     });
     vi.stubGlobal("fetch", modelPickFetch);
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } });
   });
 
   afterEach(() => {
@@ -265,50 +265,55 @@ describe("StartImplementationDialog", () => {
     cleanup();
     updateIssue.mockReset();
     createComment.mockReset();
-    setProgressStatus.mockReset();
     enqueue.mockReset();
   });
 
 
 
-  it("申告しているホストが無くても、手元へ貼る出口があるので選択欄は出す（#1263）", () => {
-    renderDialog({ includeDispatchTargets: true });
+  it("実行できるホストが無く次枠もOFFなら、何も選ばず開始を押させない（#6863）", () => {
+    dispatchState.hosts = [makeHost({ online: false })];
+    renderDialog();
 
-    expect(screen.queryByText("実行先")).not.toBeNull();
-    expect(screen.getByRole("radio", { name: /実装プロンプトをコピー/ }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
-    expect(screen.getByRole("radio", { name: /実装プロンプトをコピー/ })).not.toBeNull();
+    expect(screen.queryByRole("radio", { name: /コピー/ })).toBeNull();
+    expect(screen.getByRole("radio", { name: "次の5時間枠" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("button", { name: "実装を開始する" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "次の5時間枠" }));
+    expect(screen.queryByText(/次枠実行はOFFです/)).toBeNull();
+  });
+
+  it("選べるホストが無く次枠がONなら、次枠を初期選択にする（#6863）", () => {
+    nightlySettings = { nextWindow: { enabled: true, leadMinutes: 60 } } as unknown as ScheduledRunSettings;
+    dispatchState.hosts = [makeHost({ online: false })];
+    renderDialog();
+
+    expect(screen.getByRole("radio", { name: "次の5時間枠" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("次枠がOFFのまま次枠を選ぶと、起動しないことを知らせる（#6863）", () => {
+    nightlySettings = { nextWindow: { enabled: false, leadMinutes: 60 } } as unknown as ScheduledRunSettings;
+    dispatchState.hosts = [makeHost()];
+    renderDialog();
+
+    expect(screen.queryByText(/次枠実行はOFFです/)).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "次の5時間枠" }));
+    expect(screen.queryByText(/次枠実行はOFFです/)).not.toBeNull();
   });
 
   it("申告があれば実行先を選べ、既定はDeskMini（#1262）", () => {
     dispatchState.hosts = [makeHost()];
-    renderDialog({ includeDispatchTargets: true });
+    renderDialog();
 
     expect(screen.getByRole("radio", { name: /^DeskMini/ }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("radio", { name: /実装プロンプトをコピー/ }).getAttribute("aria-checked")).toBe(
-      "false",
-    );
-  });
-
-  it("選べるホストが無ければ既定は実装プロンプトのコピーへ切り替わる（#1262）", () => {
-    dispatchState.hosts = [makeHost({ online: false })];
-    renderDialog({ includeDispatchTargets: true });
-
-    expect(screen.getByRole("radio", { name: /実装プロンプトをコピー/ }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
   });
 
   it("Actionsが使えないリポジトリでも、トリガーは押せてDeskMiniで開始できる（#1262）", async () => {
     dispatchState.hosts = [makeHost()];
     renderDialog({
-      includeDispatchTargets: true,
       actionsDisabledReason: "issue-deckの自動化workflowが見つかりません",
     });
 
     expect(screen.queryByRole("radio", { name: /GitHub Actions/ })).toBeNull();
-    clickStart();
+    await clickStart();
 
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
     expect(createComment).not.toHaveBeenCalled();
@@ -316,70 +321,13 @@ describe("StartImplementationDialog", () => {
 
 
 
-  describe("手元へ貼る出口（#1263）", () => {
-    const writeText = vi.fn();
-
-    beforeEach(() => {
-      writeText.mockReset().mockResolvedValue(undefined);
-      Object.defineProperty(navigator, "clipboard", {
-        configurable: true,
-        value: { writeText },
-      });
-    });
-
-    it("実装プロンプトをコピーすると、11.localを付け進捗も報告する", async () => {
-      renderDialog({ includeDispatchTargets: true });
-
-      fireEvent.click(screen.getByRole("radio", { name: /実装プロンプトをコピー/ }));
-      fireEvent.click(screen.getByRole("button", { name: "コピーする" }));
-
-      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      // ランチャーを通らないので、二重起動の停止と盤面の追従はここで行う
-      await waitFor(() => expect(updateIssue).toHaveBeenCalledTimes(1));
-      expect(updateIssue.mock.calls[0][0].labels).toContain(LOCAL_LABEL_NAME);
-      await waitFor(() => expect(setProgressStatus).toHaveBeenCalledTimes(1));
-      expect(createComment).not.toHaveBeenCalled();
-      expect(enqueue).not.toHaveBeenCalled();
-      // Issueの中身が入った文面であること
-      expect(writeText.mock.calls[0][0]).toContain("#1248");
-    });
-
-    it("クリップボードが使えない環境ではラベルも進捗も動かさない", async () => {
-      writeText.mockRejectedValue(new Error("denied"));
-      renderDialog({ includeDispatchTargets: true });
-
-      fireEvent.click(screen.getByRole("radio", { name: /実装プロンプトをコピー/ }));
-      fireEvent.click(screen.getByRole("button", { name: "コピーする" }));
-
-      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      expect(updateIssue).not.toHaveBeenCalled();
-      expect(setProgressStatus).not.toHaveBeenCalled();
-    });
-
-    it("起動コマンドは渡されていなければ選択肢に出さない", () => {
-      renderDialog({ includeDispatchTargets: true });
-
-      expect(screen.queryByRole("radio", { name: /起動コマンドをコピー/ })).toBeNull();
-    });
-
-    it("起動コマンドのコピーでは11.localを付けない（受け口側が同じことをするため）", async () => {
-      renderDialog({ includeDispatchTargets: true, localSessionCommand: "run.sh a b 1" });
-
-      fireEvent.click(screen.getByRole("radio", { name: /起動コマンドをコピー/ }));
-      fireEvent.click(screen.getByRole("button", { name: "コピーする" }));
-
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith("run.sh a b 1"));
-      expect(updateIssue).not.toHaveBeenCalled();
-      expect(setProgressStatus).not.toHaveBeenCalled();
-    });
-  });
 
   it("DeskMiniを選ぶとジョブを積み、11.localを付け、@claudeコメントは投稿しない", async () => {
     dispatchState.hosts = [makeHost()];
-    renderDialog({ includeDispatchTargets: true });
+    renderDialog();
 
     fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-    clickStart();
+    await clickStart();
 
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
     expect(enqueue.mock.calls[0][0]).toEqual({
@@ -390,47 +338,48 @@ describe("StartImplementationDialog", () => {
       agent: "claude",
       // 選ばなければ設定（設定 ＞ 実行）の値が最初から選ばれている（#3106）
       model: "sonnet",
-      // 判定を走らせずに積んだので、人が選んだ起動として残す（#4853）
+      effort: "medium",
+      // 手動のモデルで積んだので、人が選んだ起動として残す（#4853）
       modelPick: { source: "manual", model: null, probabilities: null },
     });
     await waitFor(() => expect(updateIssue).toHaveBeenCalledTimes(1));
     expect(updateIssue.mock.calls[0][0].labels).toContain(LOCAL_LABEL_NAME);
-    // 無人実行の入口は踏まない。進捗も起動したランチャーが報告する
+    // 無人実行の入口は踏まない
     expect(createComment).not.toHaveBeenCalled();
-    expect(setProgressStatus).not.toHaveBeenCalled();
   });
 
   describe("エージェントの選択（#2505）", () => {
     it("Codexに対応していないホストでは、非公開リポジトリに選択欄を出さない", () => {
       // **未申告（古いpoller）も出さない。** 配ると`agent`ごと無視されてClaude Codeが黙って立つ
       dispatchState.hosts = [makeHost({ codexCapable: null })];
-      renderDialog({ includeDispatchTargets: true, issue: makeIssue({ repositoryPrivate: true }) });
+      renderDialog({ issue: makeIssue({ repositoryPrivate: true }) });
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       expect(screen.queryByRole("radiogroup", { name: "エージェント" })).toBeNull();
     });
 
-    it("Geminiだけを追加申告したホストで別のCLIのモデルを送らない", async () => {
+    it("GeminiはおまかせでGeminiの候補から判定して積む（#6863）", async () => {
       dispatchState.hosts = [makeHost({ geminiCapable: true, codexCapable: null })];
-      renderDialog({ includeDispatchTargets: true });
-      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      expect(screen.queryByRole("radio", { name: "Codex CLI" })).toBeNull();
-      fireEvent.click(screen.getByRole("radio", { name: /Antigravity|Gemini/ }));
-      // 初期値はCLIの既定で、指定なしとして積む
-      expect(screen.getByRole("radio", { name: /^既定/ }).getAttribute("aria-checked")).toBe("true");
-      expect(screen.queryByRole("radio", { name: /おまかせ/ })).toBeNull();
-      clickStart();
+      modelPickFetch.mockImplementation(async (_url, init) => {
+        const { agent } = JSON.parse(String(init?.body));
+        const model = agent === "gemini" ? "gemini-4-hydrogen-medium" : "opus";
+        return { ok: true, json: async () => ({ model, reason: "", source: "jev" }) };
+      });
+      renderDialog();
+      expect(screen.queryByRole("radio", { name: "Codex" })).toBeNull();
+      fireEvent.click(screen.getByRole("radio", { name: "Gemini" }));
+      expect(screen.getByRole("radio", { name: /^おまかせ/ }).getAttribute("aria-checked")).toBe("true");
+      await clickStart();
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
-      expect(enqueue.mock.calls[0][0]).toMatchObject({ agent: "gemini", model: null, modelPick: null });
+      expect(enqueue.mock.calls[0][0]).toMatchObject({ agent: "gemini", model: "gemini-4-hydrogen-medium" });
     });
 
     it("Geminiで選んだモデルを積む（#6826）", async () => {
       dispatchState.hosts = [makeHost({ geminiCapable: true })];
-      renderDialog({ includeDispatchTargets: true });
-      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
+      renderDialog();
       fireEvent.click(screen.getByRole("radio", { name: "Gemini" }));
       fireEvent.click(screen.getByRole("radio", { name: /Gemini Hydrogen/ }));
-      clickStart();
+      await clickStart();
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
       expect(enqueue.mock.calls[0][0]).toMatchObject({
         agent: "gemini",
@@ -441,7 +390,7 @@ describe("StartImplementationDialog", () => {
 
     it("対応しているホストでは選択欄を出し、既定はClaude Code", () => {
       dispatchState.hosts = [makeHost({ codexCapable: true })];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       expect(screen.getByRole("radiogroup", { name: "エージェント" })).toBeTruthy();
@@ -452,7 +401,7 @@ describe("StartImplementationDialog", () => {
       expect(screen.queryByText(/画面からの連携が一部効きません/)).toBeNull();
     });
 
-    it("Claudeの5時間枠または週間枠が警告域なら、既定をCodex CLIへ切り替える", async () => {
+    it("Claudeの5時間枠または週間枠が警告域なら、既定をCodexへ切り替える", async () => {
       dispatchState.hosts = [makeHost({ codexCapable: true })];
       claudeUsage = {
         windows: [
@@ -469,10 +418,10 @@ describe("StartImplementationDialog", () => {
         fetchedAt: Date.now(),
         stale: false,
       };
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       await waitFor(() =>
-        expect(screen.getByRole("radio", { name: "Codex CLI" }).getAttribute("aria-checked")).toBe("true"),
+        expect(screen.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true"),
       );
     });
 
@@ -493,7 +442,7 @@ describe("StartImplementationDialog", () => {
         fetchedAt: Date.now() - 10 * 60_000,
         stale: true,
       };
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       expect(screen.getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked")).toBe("true");
     });
@@ -519,7 +468,6 @@ describe("StartImplementationDialog", () => {
         stale: false,
       };
       renderDialog({
-        includeDispatchTargets: true,
         defaultDispatchAgent: "codex",
         dispatchFailoverThresholdPercent: 90,
       });
@@ -536,14 +484,14 @@ describe("StartImplementationDialog", () => {
         fetchedAt: Date.now(),
         stale: false,
       };
-      renderDialog({ includeDispatchTargets: true, dispatchFailoverEnabled: false });
+      renderDialog({ dispatchFailoverEnabled: false });
 
       expect(screen.getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked")).toBe("true");
     });
 
     it("使用量の取得後でも、利用者が選び直したClaude Codeは維持する", async () => {
       dispatchState.hosts = [makeHost({ codexCapable: true })];
-      const { rerenderSame } = renderDialog({ includeDispatchTargets: true });
+      const { rerenderSame } = renderDialog();
       fireEvent.click(screen.getByRole("radio", { name: "Claude Code" }));
       claudeUsage = {
         windows: [
@@ -567,41 +515,24 @@ describe("StartImplementationDialog", () => {
       );
     });
 
-    it("Codexを選ぶと、その場で効かなくなる連携を出す", () => {
+    it("Codexを選んでも注意の文章は出さない（#6863）", () => {
       dispatchState.hosts = [makeHost({ codexCapable: true })];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
-      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+      fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
 
-      expect(screen.getByText(/画面からの連携が一部効きません/)).toBeTruthy();
-      expect(screen.getByText(/Remote Control/)).toBeTruthy();
+      expect(screen.queryByText(/画面からの連携が一部効きません/)).toBeNull();
     });
 
     it("Codexを選んで開始するとジョブへ載る", async () => {
       dispatchState.hosts = [makeHost({ codexCapable: true })];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
-      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
-      clickStart();
+      fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+      await clickStart();
 
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
-      expect(enqueue.mock.calls[0][0].agent).toBe("codex");
-    });
-
-    it("実行先をコピーへ移すと既定へ戻る（選択が付いていかない）", async () => {
-      dispatchState.hosts = [makeHost({ codexCapable: true })];
-      renderDialog({ includeDispatchTargets: true });
-
-      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
-      fireEvent.click(screen.getByRole("radio", { name: "実装プロンプトをコピー" }));
-
-      expect(screen.queryByRole("radiogroup", { name: "エージェント" })).toBeNull();
-      clickStart();
-      await waitFor(() => expect(setProgressStatus).toHaveBeenCalledTimes(1));
-      expect(enqueue).not.toHaveBeenCalled();
+      expect(enqueue.mock.calls[0][0]).toMatchObject({ agent: "codex" });
     });
   });
 
@@ -614,7 +545,6 @@ describe("StartImplementationDialog", () => {
     it("DeskMiniを選ぶと、おまかせ・Fable・Opus・Sonnet・Haikuの5つを出し、設定の値が選ばれている", () => {
       dispatchState.hosts = [makeHost()];
       renderDialog({
-        includeDispatchTargets: true,
         claudeLocalModel: "opus",
         issue: makeIssue({ repositoryPrivate: true }),
       });
@@ -635,7 +565,7 @@ describe("StartImplementationDialog", () => {
     // #6289・#6353。公開リポジトリのIssueでだけ、エージェント欄にDeepSeekを出す
     it("DeepSeekはエージェント欄で選び、選んだモデルをClaude Codeとして積む", async () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true, claudeLocalModel: "opus" });
+      renderDialog({ claudeLocalModel: "opus" });
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       // Codexに対応していないホストでは、Claude CodeとDeepSeekの2つ
@@ -645,18 +575,18 @@ describe("StartImplementationDialog", () => {
       expect(within(models).queryByRole("radio", { name: /DeepSeek/ })).toBeNull();
 
       fireEvent.click(within(agents).getByRole("radio", { name: "DeepSeek" }));
-      expect(within(models).getAllByRole("radio")).toHaveLength(2);
-      expect(screen.queryByRole("radio", { name: /^おまかせ/ })).toBeNull();
+      // おまかせ＋2モデル（#6863）
+      expect(within(models).getAllByRole("radio")).toHaveLength(3);
       fireEvent.click(screen.getByRole("radio", { name: /^DeepSeek Flash/ }));
 
-      clickStart();
+      await clickStart();
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
       expect(enqueue.mock.calls[0][0]).toMatchObject({ agent: "claude", model: "deepseek-flash" });
     });
 
     it("Codexに対応するホストでは3つ並び、Claude Codeへ戻すと元のモデルで積む", async () => {
       dispatchState.hosts = [makeHost({ codexCapable: true })];
-      renderDialog({ includeDispatchTargets: true, claudeLocalModel: "opus" });
+      renderDialog({ claudeLocalModel: "opus" });
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       const agents = screen.getByRole("radiogroup", { name: "エージェント" });
@@ -664,7 +594,7 @@ describe("StartImplementationDialog", () => {
       fireEvent.click(within(agents).getByRole("radio", { name: "DeepSeek" }));
       fireEvent.click(within(agents).getByRole("radio", { name: /^Claude Code/ }));
 
-      clickStart();
+      await clickStart();
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
       expect(enqueue.mock.calls[0][0]).toMatchObject({ agent: "claude", model: "opus" });
     });
@@ -672,14 +602,14 @@ describe("StartImplementationDialog", () => {
     // #6315。手で選んだときだけHaikuで積む
     it("Haikuを選ぶと、用途を示したうえでそのモデルで積む", async () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true, claudeLocalModel: "sonnet" });
+      renderDialog({ claudeLocalModel: "sonnet" });
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       const haiku = screen.getByRole("radio", { name: /^Haiku/ });
       expect(haiku.textContent).toContain("文言・文書・設定の修正");
       fireEvent.click(haiku);
 
-      clickStart();
+      await clickStart();
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
       expect(enqueue.mock.calls[0][0].model).toBe("haiku");
     });
@@ -687,7 +617,7 @@ describe("StartImplementationDialog", () => {
     // #2776。「どのモデルで動くか分からないまま起動できる方式」自体が不要というIssueの要求により削除
     it("「CLIの既定」は選択肢に出さない", () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       expect(screen.queryByRole("radio", { name: /CLIの既定/ })).toBeNull();
@@ -696,7 +626,7 @@ describe("StartImplementationDialog", () => {
     // #3119。ダイアログを1画面に収めるため、手動で選んだモデルの説明文は出さない
     it("設定の値のモデルにも、設定で選んだ旨の説明文は出さない", () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true, claudeLocalModel: "opus" });
+      renderDialog({ claudeLocalModel: "opus" });
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       expect(screen.getByRole("radio", { name: /^Opus/ }).getAttribute("aria-checked")).toBe("true");
@@ -710,16 +640,16 @@ describe("StartImplementationDialog", () => {
     describe("初期値がおまかせ", () => {
       it("DeskMiniを選んでモデル欄が出たら、押さなくても判定し、そのモデルで積む", async () => {
         dispatchState.hosts = [makeHost()];
-        renderDialog({ includeDispatchTargets: true, claudeLocalModel: "pick" });
+        renderDialog({ claudeLocalModel: "pick" });
 
         fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
         expect(screen.getByRole("radio", { name: /^おまかせ/ }).getAttribute("aria-checked")).toBe(
           "true",
         );
-        await waitFor(() => expect(screen.getByText(/調査から始まるためです/)).toBeTruthy());
+        await waitFor(() => expect(screen.getByTitle("おまかせが選んだモデル")).toBeTruthy());
         expect(modelPickFetch).toHaveBeenCalledTimes(1);
 
-        clickStart();
+        await clickStart();
         await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
         expect(enqueue.mock.calls[0][0].model).toBe("opus");
         // 判定の経路と判定が出したモデルも一緒に積む（#4853）
@@ -733,13 +663,13 @@ describe("StartImplementationDialog", () => {
       // #4853。上書きした記録は「判定が出したモデル」と積んだモデルの食い違いとして残す
       it("判定の後に別のモデルへ切り替えて積むと、判定の記録はそのまま残る", async () => {
         dispatchState.hosts = [makeHost()];
-        renderDialog({ includeDispatchTargets: true, claudeLocalModel: "pick" });
+        renderDialog({ claudeLocalModel: "pick" });
 
         fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-        await waitFor(() => expect(screen.getByText(/調査から始まるためです/)).toBeTruthy());
+        await waitFor(() => expect(screen.getByTitle("おまかせが選んだモデル")).toBeTruthy());
         fireEvent.click(screen.getByRole("radio", { name: /^Sonnet/ }));
 
-        clickStart();
+        await clickStart();
         await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
         expect(enqueue.mock.calls[0][0]).toMatchObject({
           model: "sonnet",
@@ -750,11 +680,11 @@ describe("StartImplementationDialog", () => {
       it("判定が終わるまで開始を押させない", async () => {
         dispatchState.hosts = [makeHost()];
         modelPickFetch.mockReturnValue(new Promise(() => {}));
-        renderDialog({ includeDispatchTargets: true, claudeLocalModel: "pick" });
+        renderDialog({ claudeLocalModel: "pick" });
 
         fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
         await waitFor(() =>
-          expect(screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
+          expect(screen.getByRole("button", { name: /^実装を開始する$/ }).hasAttribute("disabled")).toBe(
             true,
           ),
         );
@@ -765,7 +695,6 @@ describe("StartImplementationDialog", () => {
       it("モデル欄が出るまでは判定せず、出たときに1回だけ判定する", async () => {
         dispatchState.hosts = [];
         const { rerenderSame } = renderDialog({
-          includeDispatchTargets: true,
           claudeLocalModel: "pick",
         });
         expect(screen.queryByRole("radiogroup", { name: "モデル" })).toBeNull();
@@ -776,9 +705,9 @@ describe("StartImplementationDialog", () => {
         fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
         await waitFor(() => expect(modelPickFetch).toHaveBeenCalledTimes(1));
 
-        fireEvent.click(screen.getByRole("radio", { name: "実装プロンプトをコピー" }));
+        fireEvent.click(screen.getByRole("radio", { name: "次の5時間枠" }));
         fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-        await waitFor(() => expect(screen.getByText(/調査から始まるためです/)).toBeTruthy());
+        await waitFor(() => expect(screen.getByTitle("おまかせが選んだモデル")).toBeTruthy());
         expect(modelPickFetch).toHaveBeenCalledTimes(1);
       });
 
@@ -786,7 +715,7 @@ describe("StartImplementationDialog", () => {
       it("判定に失敗しても自動では繰り返さない", async () => {
         dispatchState.hosts = [makeHost()];
         modelPickFetch.mockResolvedValue({ ok: false, status: 500 });
-        renderDialog({ includeDispatchTargets: true, claudeLocalModel: "pick" });
+        renderDialog({ claudeLocalModel: "pick" });
 
         fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
         await waitFor(() => expect(screen.getByText(/モデルを選べませんでした/)).toBeTruthy());
@@ -794,21 +723,37 @@ describe("StartImplementationDialog", () => {
       });
     });
 
-    it("初期値がおまかせでなければ、モデル欄が出ても判定しない", () => {
-      dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true, claudeLocalModel: "sonnet" });
+  it("初期値がおまかせでなければ、判定してもモデルは設定の値のままで、記録は手動にする", async () => {
+    dispatchState.hosts = [makeHost()];
+    renderDialog();
 
-      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      expect(modelPickFetch).not.toHaveBeenCalled();
+    await clickStart();
+
+    await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+    expect(enqueue.mock.calls[0][0]).toMatchObject({
+      model: "sonnet",
+      modelPick: { source: "manual", model: null, probabilities: null },
     });
+  });
 
-    it("コピーでは選択欄を出さない（設定の既定でしか起動しないため）", () => {
-      dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
-
-      fireEvent.click(screen.getByRole("radio", { name: "実装プロンプトをコピー" }));
-      expect(screen.queryByRole("radiogroup", { name: "モデル" })).toBeNull();
+  it("エフォートはおすすめが最初から選ばれ、選び直すとその値を積む（#6863）", async () => {
+    dispatchState.hosts = [makeHost()];
+    modelPickFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ model: "opus", reason: "", source: "jev", effort: "high" }),
     });
+    renderDialog();
+
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: /高.*おすすめ/ }).getAttribute("aria-checked")).toBe("true"),
+    );
+    expect(screen.queryByRole("radio", { name: "おすすめ" })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "低" }));
+    await clickStart();
+
+    await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+    expect(enqueue.mock.calls[0][0].effort).toBe("low");
+  });
 
     /**
      * #3192。Codexを選ぶと、同じ位置の「モデル」欄がCodexの候補
@@ -818,9 +763,9 @@ describe("StartImplementationDialog", () => {
     describe("Codexのモデル（#3192）", () => {
       const openCodex = (props: Parameters<typeof renderDialog>[0] = {}) => {
         dispatchState.hosts = [makeHost({ codexCapable: true })];
-        renderDialog({ includeDispatchTargets: true, ...props });
+        renderDialog({ ...props });
         fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-        fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+        fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
       };
       const checked = (name: RegExp) =>
         screen.getByRole("radio", { name }).getAttribute("aria-checked");
@@ -839,7 +784,7 @@ describe("StartImplementationDialog", () => {
       it("選んだモデルを積む（Claude Codeの選択は付いていかない）", async () => {
         openCodex({ claudeLocalModel: "fable" });
         fireEvent.click(screen.getByRole("radio", { name: /^GPT-6 Luna/ }));
-        clickStart();
+        await clickStart();
 
         await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
         expect(enqueue.mock.calls[0][0]).toMatchObject({ agent: "codex", model: "gpt-6-luna" });
@@ -857,7 +802,7 @@ describe("StartImplementationDialog", () => {
         fireEvent.click(screen.getByRole("radio", { name: /^GPT-6.2 Sol/ }));
         fireEvent.click(screen.getByRole("radio", { name: /^Claude Code/ }));
         expect(checked(/^Opus/)).toBe("true");
-        fireEvent.click(screen.getByRole("radio", { name: "Codex CLI" }));
+        fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
         expect(checked(/^GPT-6.2 Sol/)).toBe("true");
       });
 
@@ -873,12 +818,11 @@ describe("StartImplementationDialog", () => {
         openCodex();
         fireEvent.click(screen.getByRole("radio", { name: /^おまかせ/ }));
 
-        await waitFor(() => expect(screen.getByText(/通常の実装だと読めるためです/)).toBeTruthy());
+        await waitFor(() => expect(screen.getByTitle("おまかせが選んだモデル")).toBeTruthy());
         expect(screen.getByTitle("おまかせが選んだモデル").textContent).toContain("Terra");
-        const body = JSON.parse(modelPickFetch.mock.calls[0][1].body as string);
-        expect(body.agent).toBe("codex");
+        expect(pickedAgents()).toContain("codex");
 
-        clickStart();
+        await clickStart();
         await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
         expect(enqueue.mock.calls[0][0].model).toBe("gpt-6.1-terra");
       });
@@ -890,9 +834,8 @@ describe("StartImplementationDialog", () => {
         });
         openCodex({ codexModel: "pick" });
 
-        await waitFor(() => expect(screen.getByText(/調査が要るためです/)).toBeTruthy());
-        expect(modelPickFetch).toHaveBeenCalledTimes(1);
-        expect(JSON.parse(modelPickFetch.mock.calls[0][1].body as string).agent).toBe("codex");
+        await waitFor(() => expect(screen.getByTitle("おまかせが選んだモデル")).toBeTruthy());
+        expect(pickedAgents().filter((agent) => agent === "codex")).toHaveLength(1);
       });
 
       it("判定が終わるまで開始を押させない", async () => {
@@ -900,7 +843,7 @@ describe("StartImplementationDialog", () => {
         openCodex({ codexModel: "pick" });
 
         await waitFor(() =>
-          expect(screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
+          expect(screen.getByRole("button", { name: /^実装を開始する$/ }).hasAttribute("disabled")).toBe(
             true,
           ),
         );
@@ -911,7 +854,7 @@ describe("StartImplementationDialog", () => {
     // 見比べても選べなかった。出すのは「向いている作業」で、実績は「AI使用量」の画面で見る
     it("Fableを選ぶと向いている作業はチップに出し、金額は出さない", async () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       fireEvent.click(screen.getByRole("radio", { name: /^Fable/ }));
@@ -920,7 +863,7 @@ describe("StartImplementationDialog", () => {
       expect(screen.queryByText(/原因が読めない不具合/)).toBeNull();
       expect(screen.queryByText(/\$/)).toBeNull();
 
-      clickStart();
+      await clickStart();
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
       expect(enqueue.mock.calls[0][0].model).toBe("fable");
     });
@@ -929,19 +872,16 @@ describe("StartImplementationDialog", () => {
      * #2723。「おまかせ」はissue-deckがIssueを読んで選ぶ。**押したときだけ判定を呼び**、
      * 積むのは決まった具体的なモデル名（`auto`ではない）。
      */
-    it("おまかせを押すと判定し、選ばれたモデルと理由を出してそのモデルで積む", async () => {
+    it("おまかせを押すと判定結果のモデルで積む", async () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      // 開いただけでは呼ばない（枠を消費しないため）
-      expect(modelPickFetch).not.toHaveBeenCalled();
-
       fireEvent.click(screen.getByRole("radio", { name: /^おまかせ/ }));
-      await waitFor(() => expect(screen.getByText(/調査から始まるためです/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByTitle("おまかせが選んだモデル")).toBeTruthy());
       expect(modelPickFetch.mock.calls[0][0]).toBe("/api/issues/model-pick");
 
-      clickStart();
+      await clickStart();
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
       expect(enqueue.mock.calls[0][0].model).toBe("opus");
     });
@@ -962,7 +902,7 @@ describe("StartImplementationDialog", () => {
           probabilities: { opus: 0.82, sonnet: 0.15, fable: 0.03 },
         }),
       });
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       fireEvent.click(screen.getByRole("radio", { name: /^おまかせ/ }));
@@ -980,16 +920,15 @@ describe("StartImplementationDialog", () => {
     });
 
     // アプリ内AI・ルールの判定は確率を返さないので、確率の行ごと出さない
-    it("Jev以外の判定では理由の1文を出し、確率は出さない", async () => {
+    it("Jev以外の判定では、確率も理由の文章も出さない", async () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
-      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       fireEvent.click(screen.getByRole("radio", { name: /^おまかせ/ }));
 
-      await waitFor(() => expect(screen.getByText(/調査から始まるためです/)).toBeTruthy());
-      expect(screen.queryByText("Jev")).toBeNull();
-      expect(screen.queryByText(/確信度/)).toBeNull();
+      await waitFor(() => expect(screen.getByTitle("おまかせが選んだモデル")).toBeTruthy());
+      expect(screen.queryByText(/調査から始まるためです/)).toBeNull();
+      expect(screen.queryByText(/%$/)).toBeNull();
     });
 
     /**
@@ -1004,7 +943,7 @@ describe("StartImplementationDialog", () => {
           resolvePick = resolve;
         }),
       );
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       fireEvent.click(screen.getByRole("radio", { name: /^おまかせ/ }));
@@ -1040,12 +979,12 @@ describe("StartImplementationDialog", () => {
           resolvePick = resolve;
         }),
       );
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
       fireEvent.click(screen.getByRole("radio", { name: /^おまかせ/ }));
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
+        expect(screen.getByRole("button", { name: /^実装を開始する$/ }).hasAttribute("disabled")).toBe(
           true,
         ),
       );
@@ -1056,47 +995,23 @@ describe("StartImplementationDialog", () => {
         json: async () => ({ model: "sonnet", reason: "定型的な追記のためです。", source: "ai" }),
       });
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }).hasAttribute("disabled")).toBe(
+        expect(screen.getByRole("button", { name: /^実装を開始する$/ }).hasAttribute("disabled")).toBe(
           false,
         ),
       );
     });
 
     // AIを呼べなくても起動そのものは塞がない（ラベルと分量からのルールへ倒れる）
-    it("ルールで選ばれた場合はその旨も出す", async () => {
-      dispatchState.hosts = [makeHost()];
-      modelPickFetch.mockResolvedValue({
-        ok: true,
-        json: async () => ({ model: "sonnet", reason: "通常の実装だからです。", source: "rule" }),
-      });
-      renderDialog({ includeDispatchTargets: true });
 
-      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      fireEvent.click(screen.getByRole("radio", { name: /^おまかせ/ }));
-      await waitFor(() => expect(screen.getByText(/ラベルと分量から選びました/)).toBeTruthy());
-    });
-
-    it("実行先をコピーへ移すと選択が付いていかない", async () => {
-      dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
-
-      fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      fireEvent.click(screen.getByRole("radio", { name: /^Fable/ }));
-      fireEvent.click(screen.getByRole("radio", { name: "実装プロンプトをコピー" }));
-      clickStart();
-
-      await waitFor(() => expect(setProgressStatus).toHaveBeenCalledTimes(1));
-      expect(enqueue).not.toHaveBeenCalled();
-    });
   });
 
   it("積めなかった場合は11.localを付けない（無人実行まで触れなくなるため）", async () => {
     dispatchState.hosts = [makeHost()];
     enqueue.mockResolvedValue(false);
-    renderDialog({ includeDispatchTargets: true });
+    renderDialog();
 
     fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-    clickStart();
+    await clickStart();
 
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
     expect(updateIssue).not.toHaveBeenCalled();
@@ -1105,7 +1020,7 @@ describe("StartImplementationDialog", () => {
   it("ラベル一覧の取得中は計画・デザインの両方を「判定中…」で出し、開始も押せない（#5448）", () => {
     dispatchState.hosts = [makeHost()];
     repoMetaLoading = true;
-    renderDialog({ includeDispatchTargets: true });
+    renderDialog();
 
     expect(screen.getAllByText("判定中…")).toHaveLength(2);
     const [plan, artifact] = screen.getAllByRole("checkbox");
@@ -1117,12 +1032,12 @@ describe("StartImplementationDialog", () => {
 
   it("オプションのラベルはDeskMini経路でも起動前に付ける", async () => {
     dispatchState.hosts = [makeHost()];
-    renderDialog({ includeDispatchTargets: true });
+    renderDialog();
 
     // チェックボックスの並びはSTART_IMPLEMENTATION_OPTIONSの表示順（先頭が「計画を立案」）
     fireEvent.click(screen.getAllByRole("checkbox")[0]);
     fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-    clickStart();
+    await clickStart();
 
     await waitFor(() => expect(updateIssue).toHaveBeenCalled());
     expect(updateIssue.mock.calls[0][0].labels).toContain(PLAN_REQUIRED_LABEL);
@@ -1133,7 +1048,7 @@ describe("StartImplementationDialog", () => {
   describe("Issue作成画面から開く場合（#1323・#1580）", () => {
     it("オプションと実行先の両方を選ばせる", () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       // オプションは作成フォームでは選ばせず、この画面だけで選ぶ（#1580）
       expect(screen.queryByText("計画を立案")).not.toBeNull();
@@ -1142,16 +1057,14 @@ describe("StartImplementationDialog", () => {
     });
 
     it("既に付いているラベルは選択状態として引き継ぎ、付け直しのPATCHは投げない", async () => {
+      dispatchState.hosts = [makeHost()];
       renderDialog({
-        includeDispatchTargets: true,
         issue: makeIssue({ labels: [{ name: PLAN_REQUIRED_LABEL, color: "ededed" }] as Issue["labels"] }),
       });
 
-      clickStart();
+      await clickStart();
 
-      // 「計画を立案」は既にラベルとして付いている。文面と進捗はそれに従う
-      await waitFor(() => expect(setProgressStatus).toHaveBeenCalledTimes(1));
-      expect(setProgressStatus.mock.calls[0][0].status).toBe("planning");
+      await waitFor(() => expect(updateIssue).toHaveBeenCalledTimes(1));
       expect(updateIssue.mock.calls[0][0].labels).toEqual([PLAN_REQUIRED_LABEL, LOCAL_LABEL_NAME]);
     });
   });
@@ -1160,7 +1073,7 @@ describe("StartImplementationDialog", () => {
     // サブPC・ローカル実行はtailscale serveで実物の画面を見られるため、撮影は無人実行専用にする
     it("DeskMiniが既定のときはスクリーンショットのオプションを出さない", () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       expect(screen.queryByRole("checkbox", { name: /スクリーンショットが必要/ })).toBeNull();
     });
@@ -1168,7 +1081,6 @@ describe("StartImplementationDialog", () => {
     it("デザインのIssueでは「計画を立案」にチェックが入った状態で開き、そのままラベルが付く", async () => {
       dispatchState.hosts = [makeHost()];
       renderDialog({
-        includeDispatchTargets: true,
         issue: makeIssue({ labels: [{ name: "62.design", color: "bfdadc", description: null }] }),
       });
 
@@ -1176,7 +1088,7 @@ describe("StartImplementationDialog", () => {
         screen.getByRole("checkbox", { name: /計画を立案/ }).getAttribute("aria-checked"),
       ).toBe("true");
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      clickStart();
+      await clickStart();
 
       await waitFor(() => expect(updateIssue).toHaveBeenCalled());
       expect(updateIssue.mock.calls[0][0].labels).toContain(PLAN_REQUIRED_LABEL);
@@ -1187,7 +1099,6 @@ describe("StartImplementationDialog", () => {
       (name) => {
         dispatchState.hosts = [makeHost()];
         renderDialog({
-          includeDispatchTargets: true,
           issue: makeIssue({ labels: [{ name, color: "b60205", description: null }] }),
         });
 
@@ -1201,7 +1112,6 @@ describe("StartImplementationDialog", () => {
     it("デザインのIssueでは「デザインを提示」にもチェックが入り、そのままラベルが付く", async () => {
       dispatchState.hosts = [makeHost()];
       renderDialog({
-        includeDispatchTargets: true,
         issue: makeIssue({ labels: [{ name: "62.design", color: "bfdadc", description: null }] }),
       });
 
@@ -1211,7 +1121,7 @@ describe("StartImplementationDialog", () => {
           .getAttribute("aria-checked"),
       ).toBe("true");
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      clickStart();
+      await clickStart();
 
       await waitFor(() => expect(updateIssue).toHaveBeenCalled());
       expect(updateIssue.mock.calls[0][0].labels).toContain(ARTIFACT_REQUIRED_LABEL);
@@ -1222,7 +1132,6 @@ describe("StartImplementationDialog", () => {
       dispatchState.hosts = [makeHost()];
       repositoryLabelNames = ["62.design", PLAN_REQUIRED_LABEL];
       renderDialog({
-        includeDispatchTargets: true,
         issue: makeIssue({ labels: [{ name: "62.design", color: "bfdadc", description: null }] }),
       });
 
@@ -1236,7 +1145,6 @@ describe("StartImplementationDialog", () => {
     it("改善のIssueではアーティファクトにチェックが入らない（#1956）", () => {
       dispatchState.hosts = [makeHost()];
       renderDialog({
-        includeDispatchTargets: true,
         issue: makeIssue({ labels: [{ name: "51.improvement", color: "0052cc", description: null }] }),
       });
 
@@ -1255,7 +1163,6 @@ describe("StartImplementationDialog", () => {
     it("25.artifact-requiredが付いたままだと次の5時間枠は選べない", () => {
       dispatchState.hosts = [makeHost()];
       renderDialog({
-        includeDispatchTargets: true,
         issue: makeIssue({
           labels: [{ name: ARTIFACT_REQUIRED_LABEL, color: "d4c5f9", description: null }],
         }),
@@ -1269,7 +1176,6 @@ describe("StartImplementationDialog", () => {
     it("チェックを外すと、実ラベルが残っていても次の5時間枠を選べるようになる", () => {
       dispatchState.hosts = [makeHost()];
       renderDialog({
-        includeDispatchTargets: true,
         issue: makeIssue({
           labels: [{ name: ARTIFACT_REQUIRED_LABEL, color: "d4c5f9", description: null }],
         }),
@@ -1284,7 +1190,7 @@ describe("StartImplementationDialog", () => {
 
     it("次の5時間枠を選んだときだけ、選べないオプションの理由をグリッドの下に出す（#3046）", () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       expect(screen.queryByText(/では選べません/)).toBeNull();
 
@@ -1302,7 +1208,6 @@ describe("StartImplementationDialog", () => {
       // リポジトリのラベル一覧はまだ届いていない状態で開く
       repositoryLabelNames = [];
       const { rerenderSame } = renderDialog({
-        includeDispatchTargets: true,
         issue: makeIssue({
           labels: [
             { name: ARTIFACT_REQUIRED_LABEL, color: "d4c5f9", description: null },
@@ -1328,7 +1233,7 @@ describe("StartImplementationDialog", () => {
   describe("実行先とオプションの並び（#1623）", () => {
     it("実行先がオプションより前に描画される", () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       const headings = screen
         .getAllByText(/^(実行先|オプション)$/)
@@ -1338,31 +1243,21 @@ describe("StartImplementationDialog", () => {
 
     it("実行先のタイルは短い名前を出し、読み上げには正式名称を残す", () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true, localSessionCommand: "start-issue 1248" });
+      renderDialog();
 
-      // 5つを1行に並べるとタイルの幅が60px強しか無いため、出す文字は短縮版にする
-      expect(screen.getByRole("radio", { name: "実装プロンプトをコピー" }).textContent).toBe(
-        "プロンプト",
-      );
-      expect(screen.getByRole("radio", { name: "起動コマンドをコピー" }).textContent).toBe("コマンド");
-      expect(screen.getByRole("radio", { name: "実装プロンプトをコピー" }).textContent).toBe("プロンプト");
+      expect(screen.getByRole("radio", { name: "次の5時間枠" }).textContent).toBe("次枠");
     });
 
-    it("選択中の実行先の説明をグリッドの下に出す", () => {
-      dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+  it("実行先の説明文は出さない（#6863）", () => {
+    dispatchState.hosts = [makeHost()];
+    renderDialog();
 
-      expect(screen.getByText(/DeskMiniが取りに来た時点で起動します/)).not.toBeNull();
-
-      fireEvent.click(screen.getByRole("radio", { name: "実装プロンプトをコピー" }));
-
-      expect(screen.queryByText(/DeskMiniが取りに来た時点で起動します/)).toBeNull();
-      expect(screen.getByText(/プロンプト/)).not.toBeNull();
-    });
+    expect(screen.queryByText(/取りに来た時点で起動します/)).toBeNull();
+  });
 
     it("オプションの説明欄は出さず（#3046）、押すとラベルが付く", async () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       expect(screen.queryByText("オプションを押すとONになり、ここに内容が出ます。")).toBeNull();
 
@@ -1372,7 +1267,7 @@ describe("StartImplementationDialog", () => {
       // 説明は本文には出さず、チップのtitle（hover・長押し）にだけ残す
       expect(screen.queryByText(/コードを書き始める前に見た目を/)).toBeNull();
       expect(chip.getAttribute("title")).toMatch(/コードを書き始める前に見た目を/);
-      clickStart();
+      await clickStart();
 
       await waitFor(() => expect(updateIssue).toHaveBeenCalled());
       expect(updateIssue.mock.calls[0][0].labels).toContain(ARTIFACT_REQUIRED_LABEL);
@@ -1380,7 +1275,7 @@ describe("StartImplementationDialog", () => {
 
     it("もう一度押すとOFFに戻り、ラベルも付けない", async () => {
       dispatchState.hosts = [makeHost()];
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       const chip = screen.getByRole("checkbox", { name: /デザインを提示/ });
       fireEvent.click(chip);
@@ -1388,7 +1283,7 @@ describe("StartImplementationDialog", () => {
       fireEvent.click(chip);
       expect(chip.getAttribute("aria-checked")).toBe("false");
 
-      clickStart();
+      await clickStart();
 
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
       expect(updateIssue.mock.calls[0][0].labels).not.toContain(ARTIFACT_REQUIRED_LABEL);
@@ -1396,8 +1291,8 @@ describe("StartImplementationDialog", () => {
 
     // 選んだオプションどおりにラベルが付き、その内容で実行されるようにする（#2884）
     it("既に付いているラベルのチェックを外すと、実行開始時にラベルも外れる", async () => {
+      dispatchState.hosts = [makeHost()];
       renderDialog({
-        includeDispatchTargets: true,
         issue: makeIssue({
           labels: [{ name: ARTIFACT_REQUIRED_LABEL, color: "d93f0b" }] as Issue["labels"],
         }),
@@ -1408,7 +1303,7 @@ describe("StartImplementationDialog", () => {
       fireEvent.click(chip);
       expect(chip.getAttribute("aria-checked")).toBe("false");
 
-      clickStart();
+      await clickStart();
 
       await waitFor(() => expect(updateIssue).toHaveBeenCalled());
       expect(updateIssue.mock.calls[0][0].labels).not.toContain(ARTIFACT_REQUIRED_LABEL);
@@ -1427,10 +1322,10 @@ describe("StartImplementationDialog", () => {
 
     it("自分が積んだジョブで選択がGitHub Actionsへ移らない", async () => {
       const onOpenChange = vi.fn();
-      const { rerenderSame } = renderDialog({ includeDispatchTargets: true, onOpenChange });
+      const { rerenderSame } = renderDialog({ onOpenChange });
 
       // 既定（サブPC）のまま押す。押していないGitHub Actionsが既定として光ってはいけない
-      clickStart();
+      await clickStart();
 
       await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
       expect(enqueue).toHaveBeenCalledTimes(1);
@@ -1439,19 +1334,16 @@ describe("StartImplementationDialog", () => {
       const subpc = screen.getByRole("radio", { name: /^DeskMini/ });
       expect(subpc.getAttribute("aria-checked")).toBe("true");
       expect(subpc.hasAttribute("disabled")).toBe(false);
-      expect(screen.getByRole("radio", { name: /実装プロンプトをコピー/ }).getAttribute("aria-checked")).toBe(
-        "false",
-      );
     });
 
     it("ジョブを積めた時点で閉じ、11.localの付与を待たない", async () => {
       const onOpenChange = vi.fn();
       // GitHubへの往復が終わらないまま開き続けないこと
       updateIssue.mockReturnValue(new Promise(() => {}));
-      renderDialog({ includeDispatchTargets: true, onOpenChange });
+      renderDialog({ onOpenChange });
 
       fireEvent.click(screen.getByRole("radio", { name: /^DeskMini/ }));
-      clickStart();
+      await clickStart();
 
       await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
       await waitFor(() => expect(updateIssue).toHaveBeenCalledTimes(1));
@@ -1460,9 +1352,9 @@ describe("StartImplementationDialog", () => {
     it("積めなかった場合は開いたまま、通常どおりの選択欄に戻す", async () => {
       enqueue.mockResolvedValue(false);
       const onOpenChange = vi.fn();
-      renderDialog({ includeDispatchTargets: true, onOpenChange });
+      renderDialog({ onOpenChange });
 
-      clickStart();
+      await clickStart();
 
       await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
       expect(onOpenChange).not.toHaveBeenCalled();
@@ -1474,58 +1366,40 @@ describe("StartImplementationDialog", () => {
   describe("実行先が確定するまで（#1666）", () => {
     it("選択肢を1つも出さず、開始も押させない", () => {
       dispatchState.isLoaded = false;
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
       // 骨組みは出す（見出しと高さは確定後と同じ）が、押せる選択肢は無い
       expect(screen.queryByText("実行先")).not.toBeNull();
       expect(screen.queryAllByRole("radio")).toHaveLength(0);
       expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
-      expect((screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
+      expect((screen.getByRole("button", { name: /^実装を開始する$/ }) as HTMLButtonElement).disabled).toBe(
         true,
       );
     });
 
     it("確定した時点でDeskMiniを含む選択肢を出す", () => {
       dispatchState.isLoaded = false;
-      const { rerenderSame } = renderDialog({ includeDispatchTargets: true });
+      const { rerenderSame } = renderDialog();
 
       dispatchState.isLoaded = true;
       dispatchState.hosts = [makeHost()];
       rerenderSame();
 
       expect(screen.getByRole("radio", { name: /^DeskMini/ }).getAttribute("aria-checked")).toBe("true");
-      expect((screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
-        false,
-      );
     });
 
     // 取得に失敗しても`isLoaded`は立つ。従来どおり（サブPC抜き）で操作できる方が、待たせるより軽い
     it("申告しているホストが無いと確定した場合は待たせない", () => {
-      renderDialog({ includeDispatchTargets: true });
+      renderDialog();
 
-      expect(screen.getByRole("radio", { name: /実装プロンプトをコピー/ }).getAttribute("aria-checked")).toBe(
-        "true",
-      );
-      expect((screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
-        false,
-      );
-    });
-
-    // 実行先を選ばせない呼び出し（Issue作成直後の自動オープン等）は、待つ相手がいない
-    it("実行先を選ばせない場合はオプションをそのまま出す", () => {
-      dispatchState.isLoaded = false;
-      renderDialog({ includeDispatchTargets: false });
-
+      expect(screen.queryByText("実行できる場所を確認しています…")).toBeNull();
       expect(screen.queryByRole("checkbox", { name: /計画を立案/ })).not.toBeNull();
-      expect((screen.getByRole("button", { name: /^(実装を開始する|コピーする)$/ }) as HTMLButtonElement).disabled).toBe(
-        false,
-      );
     });
   });
 
   it("実行できないリポジトリのホストは理由を出して選べなくする", () => {
     dispatchState.hosts = [makeHost({ repositories: ["guchi-apps/dayspan"] })];
-    renderDialog({ includeDispatchTargets: true });
+    renderDialog();
 
     const option = screen.getByRole("radio", { name: /^DeskMini/ });
     expect(option.hasAttribute("disabled")).toBe(true);

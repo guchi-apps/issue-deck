@@ -2110,21 +2110,20 @@ Issue詳細の「ローカルで開始」を、**起動先の選択**に変え�
 （[src/components/dashboard/start-local-session-button.tsx](../../src/components/dashboard/start-local-session-button.tsx)）。
 
 > **「このPC」（`issuedeck://`）は#1263で廃止した。** ここに書いてあった「起動先を選ぶ」は、
-> 現在はサブPCの選択と、手元へ貼るためのコピー（実装プロンプト／起動コマンド）になっている。
+> 現在はホストと次枠の選択になっている（手元へ貼るためのコピーは#6863で廃止）。
 > 経緯は[local-quick-start.md](local-quick-start.md)「「このPC」を廃止した経緯」を参照。
 
 | 起動先 | 経路 | 使える場面 |
 |---|---|---|
 | サブPC（申告のあったホスト） | ジョブをキューに積む | **スマホからでも押せる。メインPCが起動していなくてよい** |
 | GitHub Actions | `@claude`の定型コメント | サブPCが使えないときのフォールバック |
-| 実装プロンプトをコピー | クリップボード | 手元でVS Codeを既に開いているとき |
 
 **申告しているホストが1台だけなら、メニューにせず単独のボタンにする。** 選択肢が1つのメニューを
 開かせる意味が無いため。申告が1台も無ければ、このボタンの導線ごと出ない。
 
 ### エージェントは「実装を開始」ダイアログでだけ選ぶ（#2505）
 
-サブPCを実行先に選ぶと、Claude CodeとCodex CLIのどちらで起こすかを選べる（`DispatchJob.agent`。
+サブPCを実行先に選ぶと、Claude CodeとCodexのどちらで起こすかを選べる（`DispatchJob.agent`。
 既定は`claude`）。**出すのは`codexCapable`を申告しているホストのときだけ**で、選んだ時点で
 Codexで効かなくなる連携（通知・計画の承認・Remote Control）を同じ場所に出す。詳しくは
 [codex.md](codex.md)。
@@ -3392,3 +3391,14 @@ issue-deck(VPS) --POST /wake(署名付き・本文なし)--> 受信サービス 
   ログインシェル経由でtmuxを見つけさせる
 - ホスト名・セッション名が英数字・`.`・`_`・`-`以外を含むときはコマンドを組み立てず、欄ごと出さない（シェル注入の防止）。
   消えた（GONE）セッションにも出さない
+
+## 起動時のエフォート指定（#6863）
+
+「実装を開始」の「エフォート」は`DispatchJob.effort`（`low`・`medium`・`high`・`xhigh`）として積み、
+pollerが`ISSUE_DECK_EFFORT`で渡す。Claude Code（DeepSeekを含む）は`--effort`、Codexは
+`-c model_reasoning_effort=`、GeminiはモデルIDの末尾の差し替えになる。指定の無い起動はCLIの既定。
+
+- **tmuxの中へ渡す環境変数は名前の一覧で限定している**（`start-issue.sh`・`generic-start-issue.sh`）。
+  起動の指定を増やすときは両方へ足す。DeepSeekは`run-issue-session.sh`の別経路で起動する
+- 依存待ちの起こし直しと修復の引き継ぎは、直前の起動の値を引き継ぐ
+- おすすめの値はモデルの「おまかせ」の判定（`/api/issues/model-pick`）が返す。ルール判定では返さず「中」

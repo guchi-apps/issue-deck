@@ -299,7 +299,10 @@ describe("PublishRepositoryScreen（#5715）", () => {
     const list = screen.getByRole("list", { name: "起票した作業" });
     expect(list.querySelector('[data-task-state="question"]')?.textContent).toBe("質問への回答待ち");
     expect(list.querySelector('[data-task-state="done"]')?.textContent).toBe("完了");
-    expect(within(list).getByRole("link", { name: "#90" }).getAttribute("href")).toBe("https://github.com/o/a/issues/90");
+    // 番号だけでなく、題を含む行全体がリンク（#6839）
+    expect(within(list).getByRole("link", { name: /#90.*公開後に対応すること/ }).getAttribute("href")).toBe(
+      "https://github.com/o/a/issues/90",
+    );
   });
 
   it("人を待っている作業が無ければ注記を出さない（#6100）", () => {

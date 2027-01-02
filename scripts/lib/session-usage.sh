@@ -344,6 +344,28 @@ def release_pr(cwd):
     return int(matched.group("pr")) if matched else None
 
 
+def repository_full_name(cwd):
+    """実装worktreeの`owner/repo`。本体チェックアウトの`origin`で確かめられなければNone
+
+    worktreeを消した後も読めるように、本体（`<base>-worktrees`の`<base>`）の設定を読む。
+    Codex側と同じ処理。**片方だけ直さない。**
+    """
+    matched = re.match(r"^(?P<base>.+)-worktrees/issue-[1-9][0-9]*$", cwd or "")
+    if not matched:
+        return None
+    try:
+        with open(os.path.join(matched.group("base"), ".git", "config"), encoding="utf-8") as handle:
+            config = handle.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+    url = re.search(
+        r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*\S*github\.com[:/]+'
+        r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?\s*(?:\n|$)",
+        config,
+    )
+    return url.group(1) if url else None
+
+
 def classify(cwd, manual_step=False):
     """作業ディレクトリ → (種別, 対象リポジトリ, Issue番号)
 
@@ -465,6 +487,8 @@ for raw_path in sys.stdin:
     meta_lines = 0
     bucket = blank_bucket()
     models = set()
+    # 直近の応答の推論の深さ（#6845）。画面の「エフォート」に出す
+    effort = None
     first_at = None
     last_at = None
     # `bucket`のうちAPIクレジットで実行した分（#6286）。残高切れのあとサブスク枠で再開した
@@ -533,6 +557,10 @@ for raw_path in sys.stdin:
             usage = message.get("usage")
             if not isinstance(usage, dict):
                 continue
+
+            if (record.get("type") == "assistant" and not record.get("isSidechain")
+                    and isinstance(record.get("effort"), str)):
+                effort = record["effort"]
 
             # フェーズの境界に使うtool_use呼び出し（#2646・#2779）。重複行でも同じ内容なので、
             # dedupより前で見ておく。
@@ -722,6 +750,7 @@ for raw_path in sys.stdin:
             kind=kind,
             kindLabel=KIND_LABELS.get(kind, kind),
             repository=repository,
+            repositoryFullName=repository_full_name(cwd),
             issue=issue,
             pr=release_pr(cwd),
             releaseRepository=attribution.group(1) if attribution and kind == "release-fix" else None,
@@ -729,6 +758,7 @@ for raw_path in sys.stdin:
             cwd=cwd,
             transcript=path,
             models=sorted(models),
+            effort=effort,
             apiCreditCostUsd=round(api_credit_cost_usd, 4),
             apiCreditResponses=api_credit_responses,
             firstAt=first_at,
@@ -806,6 +836,24 @@ NO_PROMPT_ISSUE_KINDS={"release-review","release-fix"}
 def release_pr(cwd):
     matched = RELEASE_REVIEW.search(cwd or "")
     return int(matched.group("pr")) if matched else None
+
+
+def repository_full_name(cwd):
+    # Claude側（`session_usage_aggregate`）と同じ処理。**片方だけ直さない。**
+    matched = re.match(r"^(?P<base>.+)-worktrees/issue-[1-9][0-9]*$", cwd or "")
+    if not matched:
+        return None
+    try:
+        with open(os.path.join(matched.group("base"), ".git", "config"), encoding="utf-8") as handle:
+            config = handle.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+    url = re.search(
+        r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*\S*github\.com[:/]+'
+        r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?\s*(?:\n|$)",
+        config,
+    )
+    return url.group(1) if url else None
 
 
 # `exec`の`input`（JavaScriptのソース）から、実際のシェルコマンドを取り出す。
@@ -899,6 +947,7 @@ for raw_path in sys.stdin:
     read_files += 1
     cwd = None
     model = ""
+    effort = None
     first_at = None
     last_at = None
     latest = None
@@ -935,6 +984,7 @@ for raw_path in sys.stdin:
                 cwd = payload.get("cwd") or cwd
             if record.get("type") == "turn_context":
                 model = payload.get("model") or model
+                effort = payload.get("effort") or effort
                 cwd = payload.get("cwd") or cwd
             if record.get("type") == "response_item" and payload.get("type") == "message" and payload.get("role") == "user" and prompt_issue is None:
                 content = payload.get("content")
@@ -1078,8 +1128,9 @@ for raw_path in sys.stdin:
            "inputCostUsd": round(in_cost, 4), "outputCostUsd": round(out_cost, 4),
            "contextTokens": total_input, "avgContext": round(total_input / responses) if responses else 0,
            "kind": kind, "kindLabel": LABELS[kind], "repository": repo, "issue": issue, "cwd": cwd,
+           "repositoryFullName": repository_full_name(cwd),
            "pr": release_pr(cwd),
-           "transcript": path, "models": [model] if model else [], "firstAt": first_at, "lastAt": last_at,
+           "transcript": path, "models": [model] if model else [], "effort": effort, "firstAt": first_at, "lastAt": last_at,
            "planCostUsd": plan_cost_usd, "implementationCostUsd": implementation_cost_usd,
            "researchCostUsd": research_cost_usd, "codingCostUsd": coding_cost_usd,
            "verifyCostUsd": verify_cost_usd, "wrapupCostUsd": wrapup_cost_usd}
@@ -1468,6 +1519,7 @@ for row in data.get("sessions") or []:
             "transcript": transcript,
             "kind": row.get("kind") or "other",
             "repository": row.get("repository"),
+            "repositoryFullName": row.get("repositoryFullName"),
             "issue": row.get("issue"),
             "pr": row.get("pr"),
             "responses": row.get("responses") or 0,
@@ -1495,6 +1547,7 @@ for row in data.get("sessions") or []:
             "verifyCostUsd": row.get("verifyCostUsd"),
             "wrapupCostUsd": row.get("wrapupCostUsd"),
             "models": row.get("models") or [],
+            "effort": row.get("effort"),
             "startedAt": row.get("firstAt"),
             "endedAt": row.get("lastAt"),
         }

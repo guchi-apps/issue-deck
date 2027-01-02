@@ -69,16 +69,23 @@ export async function resolveAuthorTrust(
   now = new Date(),
 ): Promise<AuthorTrust> {
   if (issueNumber !== null) {
-    // 払い出されていないジョブ（取り消し等）はセッションが立っていない
+    // 払い出されていないジョブ（取り消し等）はセッションが立っていない。
+    // レビュー・制御ジョブは実装者ではないので、実装の起動だけを見る
     const jobs = await db.dispatchJob.findMany({
-      where: { repositoryFullName, issueNumber, claimedAt: { not: null } },
+      where: { repositoryFullName, issueNumber, kind: "LAUNCH", claimedAt: { not: null } },
       select: { agent: true, claudeModel: true, codexModel: true },
     });
-    // 起動の指定と違うモデルで動いた分（手元からの起動・切り替え）は使用量の記録で拾う。
-    // `repository`はownerを持たないので、同名の別ownerは厳しい側へ含まれる
+    // 起動の指定と違うモデルで動いた分（手元からの起動・切り替え）は使用量の記録で拾う
+    // ownerを確かめられない記録（`repositoryFullName`がnull。旧pollerの報告・列を足す前の行）も、
+    // このリポジトリのものかもしれないので引く。信頼しない側の根拠にだけ使い、「記録あり」には数えない
+    const repositoryName = repositoryFullName.slice(repositoryFullName.indexOf("/") + 1);
     const usages = await db.sessionUsage.findMany({
-      where: { repository: repositoryFullName.split("/")[1], issueNumber, kind: "implementation" },
-      select: { models: true },
+      where: {
+        issueNumber,
+        kind: "implementation",
+        OR: [{ repositoryFullName }, { repositoryFullName: null, repository: repositoryName }],
+      },
+      select: { models: true, repositoryFullName: true },
     });
     const model =
       jobs.map(untrustedJobModel).find(Boolean) ?? usages.map((u) => untrustedUsedModel(u.models)).find(Boolean);
@@ -94,13 +101,17 @@ export async function resolveAuthorTrust(
     if (runAgent) return untrusted(`Issue #${issueNumber} の実装に ${runAgent} が使われた記録があります`);
 
     // ここまで来た使用量の記録は、読めて信頼しないモデルも無い（上で確認済み）
-    const known = jobs.length > 0 || usages.some((u) => namesUsedModel(u.models));
+    const known = jobs.length > 0 || usages.some((u) => u.repositoryFullName !== null && namesUsedModel(u.models));
     if (known) return { trust: "trusted", reason: "実装の記録に信頼しないモデルはありません" };
   }
 
   // 実装者を特定できないPRは、最近このリポジトリで信頼しないモデルを起動していれば疑う
   const recent = await db.dispatchJob.findMany({
-    where: { repositoryFullName, claimedAt: { gte: new Date(now.getTime() - UNIDENTIFIED_WINDOW_MS) } },
+    where: {
+      repositoryFullName,
+      kind: "LAUNCH",
+      claimedAt: { gte: new Date(now.getTime() - UNIDENTIFIED_WINDOW_MS) },
+    },
     select: { agent: true, claudeModel: true, codexModel: true },
   });
   const model = recent.map(untrustedJobModel).find(Boolean);

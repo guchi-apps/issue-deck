@@ -137,10 +137,10 @@ describe("SessionHandoffButton", () => {
     expect(screen.getByRole("button", { name: "引き継いで開始" })).toBeTruthy();
   });
 
-  it("Claudeのセッションから開くと、引き継ぎ先はCodex CLIが最初に選ばれている", () => {
+  it("Claudeのセッションから開くと、引き継ぎ先はCodexが最初に選ばれている", () => {
     renderButton();
     open();
-    expect(screen.getByRole("radio", { name: /Codex CLI/ }).getAttribute("aria-checked")).toBe(
+    expect(screen.getByRole("radio", { name: /Codex/ }).getAttribute("aria-checked")).toBe(
       "true",
     );
     expect(screen.getByRole("radio", { name: /Claude Code/ }).getAttribute("aria-checked")).toBe(
@@ -172,7 +172,7 @@ describe("SessionHandoffButton", () => {
       handoffTranscript: false,
     });
     await waitFor(() => expect(createComment).toHaveBeenCalledTimes(1));
-    expect(createComment.mock.calls[0][0].body).toContain("Claude Code → Codex CLI");
+    expect(createComment.mock.calls[0][0].body).toContain("Claude Code → Codex");
     await waitFor(() => expect(onCommentCreated).toHaveBeenCalledTimes(1));
   });
 
@@ -226,7 +226,7 @@ describe("SessionHandoffButton", () => {
     ];
     renderButton();
     open();
-    expect(screen.getByText(/Codex CLIの枠を使い切っているため/)).toBeTruthy();
+    expect(screen.getByText(/Codexの枠を使い切っているため/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "引き継いで開始" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
@@ -245,7 +245,7 @@ describe("SessionHandoffButton", () => {
   it("Codexへの起動に対応していないホストでは、理由を出して開始を押せない", () => {
     renderButton({ dispatch: makeDispatch({ hosts: [makeHost({ codexCapable: null })] }) });
     open();
-    expect(screen.getByText(/Codex CLIでの起動に対応していません/)).toBeTruthy();
+    expect(screen.getByText(/Codexでの起動に対応していません/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "引き継いで開始" }) as HTMLButtonElement).disabled).toBe(
       true,
     );

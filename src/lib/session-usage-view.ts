@@ -1,5 +1,11 @@
 import type { AgentId } from "@/lib/agents/registry";
-import { modelWeightTier, pickPrimaryModel } from "@/lib/agent-model-color";
+import {
+  modelColorFamily,
+  modelWeightTier,
+  pickPrimaryModel,
+  usageColorFamily,
+  type UsageColorFamily,
+} from "@/lib/agent-model-color";
 import { API_CREDIT_MODEL_PREFIX, baseModelId, isApiCreditModel, stripApiCreditPrefix } from "@/lib/ai-model-pricing";
 import { startOfJstDayMs, toJstParts } from "@/lib/format-date-time";
 
@@ -116,7 +122,8 @@ export type UsageModelTierTotals = {
   byBasis: Record<Exclude<UsageBasis, "cost">, UsageTierValues>;
 };
 export type UsageTierValues = { tiers: readonly [number, number, number, number]; unresolved: number };
-export type UsageModelTiers = Record<SessionUsageEntry["agent"], UsageModelTierTotals>;
+/** 色の系統ごと（#6850）。DeepSeekは`agent="claude"`の記録でもこちらへ分ける */
+export type UsageModelTiers = Record<UsageColorFamily, UsageModelTierTotals>;
 
 export type UsageDay = UsageTotals & {
   date: string;
@@ -201,8 +208,9 @@ export type UsageReleaseInfo = {
 };
 
 export type UsageModelGroup = UsageTotals & { kind: "model" | "multiple" | "unknown"; model: string | null };
-export type UsageModelFamily = "claude" | "codex" | "deepseek" | "other" | "multiple" | "unknown";
-export type UsageModelFamilyGroup = UsageTotals & { key: UsageModelFamily };
+export type UsageModelFamily = UsageColorFamily | "other" | "multiple" | "unknown";
+/** `models`はその系統の中のモデル別内訳（金額の多い順）。合計は系統の行と一致する */
+export type UsageModelFamilyGroup = UsageTotals & { key: UsageModelFamily; models: UsageModelGroup[] };
 
 /** 実行CLIではなくモデルの提供元で分類する。異なる系統の金額は按分できない。 */
 function usageModelFamily(models: string[]): UsageModelFamily {
@@ -211,10 +219,7 @@ function usageModelFamily(models: string[]): UsageModelFamily {
     const model = baseModelId(raw.trim()).toLowerCase();
     if (!model) continue;
     if (model === "auto") families.add("unknown");
-    else if (model.startsWith("claude-")) families.add("claude");
-    else if (model.startsWith("gpt-") || /^o\d/.test(model)) families.add("codex");
-    else if (model.startsWith("deepseek-")) families.add("deepseek");
-    else families.add("other");
+    else families.add(modelColorFamily(model) ?? "other");
   }
   if (families.size === 0) return "unknown";
   if (families.size > 1) return "multiple";
@@ -230,7 +235,6 @@ export type SessionUsageSummary = {
   totalsByAgent: UsageByAgent;
   totalsBySource: UsageBySource;
   byDay: UsageDay[];
-  byModel: UsageModelGroup[];
   byModelFamily: UsageModelFamilyGroup[];
   byRepository: UsageGroup[];
   /**
@@ -449,7 +453,12 @@ function emptyModelTierTotals(): UsageModelTierTotals {
 }
 
 function emptyModelTiers(): UsageModelTiers {
-  return { claude: emptyModelTierTotals(), codex: emptyModelTierTotals(), gemini: emptyModelTierTotals() };
+  return {
+    claude: emptyModelTierTotals(),
+    codex: emptyModelTierTotals(),
+    gemini: emptyModelTierTotals(),
+    deepseek: emptyModelTierTotals(),
+  };
 }
 
 /** Issue数を段ごとに重複除去して数えるための記録（#4341）。バケットごとに「段×Issueキー」を持つ */
@@ -481,7 +490,7 @@ function addEntryModelTier(
   issueKey: string | null = null,
 ): void {
   const tier = modelWeightTier(pickPrimaryModel(entry.models));
-  const bucket = tiers[entry.agent];
+  const bucket = tiers[usageColorFamily(entry.models, entry.agent)];
   // 金額以外の基準の値も同じ段へ積む（#4341）。Issue数は同じ段の中で重複を除く。
   addTierValue(bucket.byBasis.responses, tier, entry.responses);
   addTierValue(bucket.byBasis.tokens, tier, entry.contextTokens + entry.outputTokens);
@@ -811,8 +820,7 @@ export function buildSessionUsageSummary({
   const totalsByAgent = emptyByAgent();
   const totalsBySource = emptyBySource();
   const byDay = new Map<string, UsageDay>();
-  const byModel = new Map<string, UsageModelGroup>();
-  const byModelFamily = new Map<UsageModelFamily, UsageModelFamilyGroup>();
+  const byModelFamily = new Map<UsageModelFamily, UsageTotals & { models: Map<string, UsageModelGroup> }>();
   const byRepository = new Map<string, UsageGroup>();
   const byKind = new Map<string, UsageGroup>();
   const byIssue = new Map<string, UsageIssue>();
@@ -847,13 +855,12 @@ export function buildSessionUsageSummary({
       ? "unknown" : models.length > 1 ? "multiple" : "model";
     const model = kind === "model" ? models[0] : null;
     const modelKey = kind === "model" ? `model:${model}` : kind;
-    const modelGroup = byModel.get(modelKey) ?? { kind, model, ...emptyTotals() };
-    addEntry(modelGroup, entry);
-    byModel.set(modelKey, modelGroup);
-
     const family = usageModelFamily(entry.models);
-    const familyGroup = byModelFamily.get(family) ?? { key: family, ...emptyTotals() };
+    const familyGroup = byModelFamily.get(family) ?? { ...emptyTotals(), models: new Map<string, UsageModelGroup>() };
     addEntry(familyGroup, entry);
+    const modelGroup = familyGroup.models.get(modelKey) ?? { kind, model, ...emptyTotals() };
+    addEntry(modelGroup, entry);
+    familyGroup.models.set(modelKey, modelGroup);
     byModelFamily.set(family, familyGroup);
 
     const dateKey = jstDateKey(entry.endedAt);
@@ -990,8 +997,15 @@ export function buildSessionUsageSummary({
     totalsByAgent,
     totalsBySource,
     byDay: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)),
-    byModel: [...byModel.values()].sort((a, b) => b.costUsd - a.costUsd || (a.model ?? a.kind).localeCompare(b.model ?? b.kind)),
-    byModelFamily: [...byModelFamily.values()].sort((a, b) => b.costUsd - a.costUsd || a.key.localeCompare(b.key)),
+    byModelFamily: [...byModelFamily]
+      .map(([key, group]) => ({
+        ...group,
+        key,
+        models: [...group.models.values()].sort(
+          (a, b) => b.costUsd - a.costUsd || (a.model ?? a.kind).localeCompare(b.model ?? b.kind),
+        ),
+      }))
+      .sort((a, b) => b.costUsd - a.costUsd || a.key.localeCompare(b.key)),
     byRepository: [...byRepository.values()].sort(byCost),
     byKind: [...byKind.values()].sort(compareUsageKinds),
     implementationSessions,

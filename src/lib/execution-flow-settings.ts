@@ -126,9 +126,9 @@ function planReviewModel(settings: ExecutionFlowSettings, agent: PlanReviewAgent
 const APP_AI_RUNTIMES: Record<AppAiProvider, { agent: string; location: string; note?: string }> = {
   anthropic: { agent: "Anthropic API", location: "IssueDeckサーバー" },
   openai: {
-    agent: "Codex CLI（ChatGPTサブスク）",
+    agent: "Codex（ChatGPTサブスク）",
     location: "DeskMini",
-    note: "GPT系はOpenAI APIを使わず、DeskMiniのCodex CLI（ChatGPTサブスク枠）で実行します。Codexが使えないときはエラーを表示し、Claudeへは切り替えません。",
+    note: "GPT系はOpenAI APIを使わず、DeskMiniのCodex（ChatGPTサブスク枠）で実行します。Codexが使えないときはエラーを表示し、Claudeへは切り替えません。",
   },
   deepseek: {
     agent: "DeepSeek API",
@@ -161,10 +161,10 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
       model: localModel(MODEL_PICK_SETTING, "claude"), source: "実装開始で選択", note: localClaudeNote,
     },
     {
-      group: "計画", name: "計画作成（DeskMini）", location: "DeskMini", agent: "Codex CLI",
+      group: "計画", name: "計画作成（DeskMini）", location: "DeskMini", agent: "Codex",
       model: localModel(MODEL_PICK_SETTING, "codex"), source: "実装開始で選択", note: localCodexNote,
     },
-    ...(["Claude Codeで開始後", "Codex CLIで開始後"] as const).map((name, index) => {
+    ...(["Claude Codeで開始後", "Codexで開始後"] as const).map((name, index) => {
       const agent = index === 0 ? settings.planReviewAgentForClaude : settings.planReviewAgentForCodex;
       return {
         group: "計画" as const, name: `自動計画レビュー（${name}）`, location: "DeskMini",
@@ -177,7 +177,7 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
       model: localModel(MODEL_PICK_SETTING, "claude"), source: "実装開始で選択", note: localClaudeNote,
     },
     {
-      group: "実装", name: "通常実装・セッション継続（Codex）", location: "DeskMini", agent: "Codex CLI",
+      group: "実装", name: "通常実装・セッション継続（Codex）", location: "DeskMini", agent: "Codex",
       model: localModel(MODEL_PICK_SETTING, "codex"), source: "実装開始で選択", note: localCodexNote,
     },
     ...reviewDeepSeekFlows(settings.reviewDeepSeek),
@@ -186,7 +186,7 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
       model: describeClaudeModel(workflowClaudeModel), source: "PRレビュー・修復設定", setting: workflowClaudeModel === "auto" ? "デフォルト継承" : describeClaudeModel(workflowClaudeModel), sourceId: "workflow-model-settings",
     },
     {
-      group: "レビュー", name: "PRコードレビュー（Codex）", location: "DeskMini", agent: "Codex CLI",
+      group: "レビュー", name: "PRコードレビュー（Codex）", location: "DeskMini", agent: "Codex",
       model: describeCodexModel(workflowCodexModel), source: "PRレビュー・修復設定", setting: workflowCodexModel === "auto" ? "デフォルト継承" : describeCodexModel(workflowCodexModel), reasoningEffort: workflowCodexReasoningEffort === "default" ? "デフォルト継承" : workflowCodexReasoningEffort, sourceId: "workflow-model-settings",
     },
     {
@@ -194,14 +194,14 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
       model: describeClaudeModel(workflowClaudeModel), source: "PRレビュー・修復設定", setting: workflowClaudeModel === "auto" ? "デフォルト継承" : describeClaudeModel(workflowClaudeModel), sourceId: "workflow-model-settings", note: "Claude実装のレビュー指摘修正と、CI自動修正・コンフリクト解消・PR repairで共有します。",
     },
     {
-      group: "修復", name: "レビュー指摘修正（Codex）", location: "DeskMini", agent: "Codex CLI",
+      group: "修復", name: "レビュー指摘修正（Codex）", location: "DeskMini", agent: "Codex",
       model: describeCodexModel(workflowCodexModel), source: "PRレビュー・修復設定", setting: workflowCodexModel === "auto" ? "デフォルト継承" : describeCodexModel(workflowCodexModel), reasoningEffort: workflowCodexReasoningEffort === "default" ? "デフォルト継承" : workflowCodexReasoningEffort, sourceId: "workflow-model-settings", note: "Codexで実装したIssueのレビュー指摘を、DeskMiniのChatGPT購読認証で修正します。APIキーは不要です。",
     },
     {
       group: "アプリ内AI", name: "要約・検索・文章整理・Issue作成補助・手作業アシスタント", location: appAiRuntime(settings.appAiModel).location,
       agent: appAiRuntime(settings.appAiModel).agent, model: appAiModelLabel(settings.appAiModel), source: "アプリ内AI設定", sourceId: "app-ai-settings",
       note: appAiProvider(settings.appAiModel) === "openai"
-        ? `${appAiRuntime(settings.appAiModel).note}画像からの変更内容の抽出も、画像をDeskMiniへ渡してCodex CLIで読み取ります（画像は処理が終われば消えます）。`
+        ? `${appAiRuntime(settings.appAiModel).note}画像からの変更内容の抽出も、画像をDeskMiniへ渡してCodexで読み取ります（画像は処理が終われば消えます）。`
         : appAiRuntime(settings.appAiModel).note,
     },
     {
@@ -218,7 +218,7 @@ export function resolveExecutionFlows(settings: ExecutionFlowSettings): Executio
       note: settings.modelPickEngine === "jev"
         ? "Jevが利用できない場合はアプリ内AIで判定します。"
         : appAiProvider(settings.appAiModel) === "openai"
-          ? "GPT系ではラベル判定をCodex CLIで行います。モデル選択は起動を待たせないよう、Codexを呼ばずにルール（Issueの内容から規則で選ぶ）で判定します。"
+          ? "GPT系ではラベル判定をCodexで行います。モデル選択は起動を待たせないよう、Codexを呼ばずにルール（Issueの内容から規則で選ぶ）で判定します。"
           : appAiRuntime(settings.appAiModel).note,
     },
   ];
@@ -371,7 +371,7 @@ export function resolveProviderFlowRows(
   const planReviewEntries = (): ProviderFlowEntry[] => {
     const sources = [
       { start: "Claude Codeで開始後", fixed: overrides.planReviewAgentForClaude, label: "Claude Codeの計画" },
-      { start: "Codex CLIで開始後", fixed: overrides.planReviewAgentForCodex, label: "Codex CLIの計画" },
+      { start: "Codexで開始後", fixed: overrides.planReviewAgentForCodex, label: "Codexの計画" },
     ] as const;
     const built = sources.map((source) => {
       const flow = find(`自動計画レビュー（${source.start}）`);

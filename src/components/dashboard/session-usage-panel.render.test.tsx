@@ -110,28 +110,40 @@ describe("エージェント別の表示", () => {
   });
 });
 
-describe("モデル別の表示", () => {
+describe("モデル別の内訳", () => {
   it("金額の割合と複数モデル・不明の使用量を表示する", () => {
     renderPanel(response([
       entry({ models: ["claude-opus-5"], costUsd: 6, responses: 10 }),
       entry({ models: ["gpt-6-sol", "claude-opus-5"], costUsd: 3, responses: 5 }),
       entry({ models: [], costUsd: 1, responses: 2 }),
     ]));
-    const section = screen.getByRole("region", { name: "モデル別" });
+    const section = screen.getByRole("region", { name: "エージェント別" });
+    expect(screen.queryByRole("region", { name: "モデル別" })).toBeNull();
+    // 初期状態は閉じている
+    expect(within(section).queryByText("Claude Opus 5")).toBeNull();
+    for (const button of within(section).getAllByRole("button", { name: /モデル別の内訳/ })) {
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(button);
+    }
     expect(within(section).getByText("Claude Opus 5")).toBeTruthy();
-    expect(within(section).getByText("60%")).toBeTruthy();
+    expect(within(section).getAllByText("60%").length).toBeGreaterThan(0);
     expect(within(section).getByText("複数モデル")).toBeTruthy();
-    expect(within(section).getByText("モデル不明")).toBeTruthy();
-    expect(within(section).getByText("1 セッション · 5 応答")).toBeTruthy();
+    expect(within(section).getAllByText("モデル不明").length).toBeGreaterThan(0);
   });
 
-  it("記録がない場合と金額を算出できない場合を区別する", () => {
-    const { rerender } = renderPanel(response([]));
-    expect(within(screen.getByRole("region", { name: "モデル別" })).getByText("記録がありません")).toBeTruthy();
-    rerender(<SessionUsagePanel data={response([entry({ costUsd: 0 })])} plan={PLAN_LOADED} isLoading={false} error={null} days={7} onChangeDays={() => {}} onRefresh={() => {}} />);
-    const section = screen.getByRole("region", { name: "モデル別" });
-    expect(within(section).getByText("—")).toBeTruthy();
-    expect(within(section).queryByText("記録がありません")).toBeNull();
+  it("Geminiの記録が無ければ未対応と表示し、あれば通常の行を出す", () => {
+    renderPanel(response([entry({})]));
+    expect(screen.getByText("使用量の取り込みに未対応のため記録されません")).toBeTruthy();
+    cleanup();
+    renderPanel(response([entry({ agent: "gemini", models: ["gemini-4-hydrogen-medium"] })]));
+    expect(screen.queryByText("使用量の取り込みに未対応のため記録されません")).toBeNull();
+  });
+
+  it("凡例に4系統を並べる", () => {
+    renderPanel(response([entry({})]));
+    for (const name of ["Gemini", "DeepSeek"]) {
+      expect(screen.getAllByText(name).length).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -901,7 +913,7 @@ describe("SessionUsagePanel", () => {
     renderPanel(
       response([
         entry({ sessionId: "local-claude", costUsd: 10 }),
-        entry({ sessionId: "local-codex", agent: "codex", costUsd: 10 }),
+        entry({ sessionId: "local-codex", agent: "codex", models: ["gpt-6-sol"], costUsd: 10 }),
         entry({ sessionId: "actions", source: "github-actions", costUsd: 20 }),
       ]),
     );
@@ -910,7 +922,7 @@ describe("SessionUsagePanel", () => {
     // タイトルの区切りは全角空白。テスト側の照合が空白を畳むので正規表現で受ける。
     // local-claude($10)とactions($20)は同じモデル（claude-opus-5）のため、Claude欄は合計$30になる。
     const dayCell = within(daily).getByTitle(
-      /^2026-08-30\s+\$40\.00\s+300応答\s+・\s+Claude \$30\.00 \/ GPT \$10\.00\s+・\s+モデル: Opus 5$/,
+      /^2026-08-30\s+\$40\.00\s+300応答\s+・\s+Claude \$30\.00 \/ GPT \$10\.00\s+・\s+モデル: Opus 5, GPT-6 Sol$/,
     );
     const bar = dayCell.querySelector(".flex-col-reverse") as HTMLElement;
     // 縦棒なので、積み上げの割合は高さで持つ。Claude($30・tier1)とCodex($10・tier1)の2区分のみ。

@@ -146,3 +146,44 @@ describe("SessionDetail（#3991）", () => {
     expect(dialog.textContent).not.toMatch(/EXPLORING|RUNNING/);
   });
 });
+
+describe("SessionDetailの実行環境とAgent Pit（#6845）", () => {
+  function openDetail(overrides: Parameters<typeof session>[0]) {
+    render(<SessionDetail session={session(overrides)} dispatch={dispatchHandle()} />);
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
+  }
+
+  it("端末・エージェント・モデル・エフォートを出し、Agent Pitと「アプリで答える」を並べる", () => {
+    openDetail({ models: ["claude-opus-5"], effort: "medium" });
+
+    const environment = screen.getByRole("list", { name: "実行環境" }).textContent;
+    expect(environment).toContain("Claude Code");
+    expect(environment).toContain("Opus");
+    expect(environment).toContain("エフォート medium");
+    const link = screen.getByRole("link", { name: "Agent Pitで開く" });
+    expect(link.getAttribute("href")).toMatch(/^agentpit:\/\/session\?name=.+&host=subpc$/);
+    expect(screen.getByRole("button", { name: "アプリで答える" })).toBeTruthy();
+  });
+
+  it("Geminiには「アプリで答える」を出さず、分からないエフォートは出さない", () => {
+    openDetail({ agent: "gemini" });
+
+    expect(screen.queryByRole("button", { name: "アプリで答える" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Agent Pitで開く" })).toBeTruthy();
+    expect(screen.getByRole("list", { name: "実行環境" }).textContent).not.toContain("エフォート");
+  });
+
+  it("実モデル未確定でも起動時の指定モデルがあれば環境欄に出す（#6864）", () => {
+    openDetail({ agent: "gemini", models: [], requestedModel: "gemini-helium-medium" });
+
+    const environment = screen.getByRole("list", { name: "実行環境" }).textContent;
+    expect(environment).toContain("Gemini");
+    expect(environment).toContain("Gemini Helium（指定）");
+  });
+
+  it("生きていないセッションにはAgent Pitを出さない", () => {
+    openDetail({ state: "GONE" });
+
+    expect(screen.queryByRole("link", { name: "Agent Pitで開く" })).toBeNull();
+  });
+});

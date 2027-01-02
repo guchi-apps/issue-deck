@@ -33,7 +33,7 @@ import {
 import { findDispatchSessionForIssue } from "@/lib/dispatch/sessions";
 import { toPullRequestSummary } from "@/lib/github/pull-request-summary";
 import { isPublishPullRequest } from "@/lib/publish-flow/branch";
-import { publicationKey } from "@/lib/pull-request-publication";
+import { applyPublicationCiDisplay, publicationKey } from "@/lib/pull-request-publication";
 import { fetchPullRequestPublications } from "@/lib/pull-request-publication-fetch";
 import {
   fetchPullRequest,
@@ -211,12 +211,14 @@ async function handleGET(request: NextRequest) {
     if (isPublishPullRequest(summary)) {
       summary.publication =
         (
-          await fetchPullRequestPublications([summary]).catch((error: unknown) => {
+          await fetchPullRequestPublications([summary], async () => token).catch((error: unknown) => {
             console.error("[GET /api/pull-requests/detail] 公開の記録の取得に失敗しました", error);
             return new Map();
           })
         ).get(publicationKey(repository.fullName, number)) ?? null;
     }
+
+    applyPublicationCiDisplay(summary);
 
     // ユーザーのマージが必要な理由（#4088）。必要なPRでだけ、対応Issueのコメントを1回読む。
     let userMergeReasons: MergeCheckReasons | null = null;

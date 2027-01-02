@@ -343,7 +343,7 @@ describe("SettingsDialog", () => {
     fireEvent.click(within(group).getByRole("button", { name: "Codex" }));
 
     const flow = screen.getByRole("list", { name: "Codexを選んだときの各工程" });
-    expect(within(flow).getAllByText(/Codex CLI/).length).toBeGreaterThan(0);
+    expect(within(flow).getAllByText(/Codex/).length).toBeGreaterThan(0);
     expect(screen.getByText("未保存")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "保存" }));

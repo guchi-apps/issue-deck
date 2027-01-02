@@ -107,15 +107,14 @@ function PullRequestCard({
 }) {
   const kindLabel = pullRequestKindLabel(pullRequest.kind);
   const primary = derivePrimaryState(pullRequest);
-  // 新方式の公開PRは公開画面が正。版上げ前に必ず赤くなる集約CIのマスは出さず、公開画面へ案内する（#5900）
+  // 公開PRは公開画面への導線も出す。
   const publish = pullRequest.state === "open" && isPublishPullRequest(pullRequest);
-  // CIが実行中・失敗なら、どのジョブかを1行で出す（#6537）。公開PRは版上げ前に必ず赤くなるので出さない
+  // CIが実行中・失敗なら、どのジョブかを1行で出す（#6537）。
   const ciLine =
-    !publish &&
     pullRequest.state === "open" &&
     !pullRequest.draft &&
     (pullRequest.ciState === "pending" || pullRequest.ciState === "failure")
-      ? summarizeCiChecks(pullRequest.ciChecks)
+      ? summarizeCiChecks(pullRequest.ciChecks, { beforeVersionBump: pullRequest.publication?.beforeVersionBump })
       : null;
   const [openKey, setOpenKey] = useState<string | null>(null);
   // リリースPRのチェックには「CI」のマスが無いので、内訳は要約行の下に直接開く
@@ -174,16 +173,14 @@ function PullRequestCard({
       {!publish && <PullRequestMergeHoldNotice pullRequest={pullRequest} />}
 
       {/* PR詳細・ブランチ画面と同じチェック（#4366） */}
-      {!publish && (
-        <PullRequestChecksStrip
-          pullRequest={pullRequest}
-          onOpenPullRequest={onSelect ? () => onSelect(pullRequest) : null}
-          showCiBreakdown
-          openKey={openKey}
-          onOpenKeyChange={setOpenKey}
-          className="-mx-1 px-0"
-        />
-      )}
+      <PullRequestChecksStrip
+        pullRequest={pullRequest}
+        onOpenPullRequest={onSelect ? () => onSelect(pullRequest) : null}
+        showCiBreakdown
+        openKey={openKey}
+        onOpenKeyChange={setOpenKey}
+        className="-mx-1 px-0"
+      />
 
       {ciLine && (
         <div className="flex min-w-0 flex-col gap-1.5">

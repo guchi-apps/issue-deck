@@ -60,7 +60,6 @@ import {
 import { openIssueCreateWindow, type IssueCreateHandoff } from "@/lib/issue-create-window";
 import { isAutoAssignableLabelName } from "@/lib/issue-status";
 import { getLabelBadgeStyle } from "@/lib/label-color";
-import { buildLocalSessionCommand, canStartLocalSession } from "@/lib/local-session";
 import {
   resolvePostCreateDestination,
   shouldAskPostCreateDestination,
@@ -245,7 +244,7 @@ type CreateIssueDialogProps = {
   /**
    * 「作成+実装開始」から次の5時間枠へ積めたときに呼ぶ（#2866）。
    *
-   * **ここも実行先に「次の5時間枠」を出す**（`includeDispatchTargets`）ので、
+   * **ここも実行先に「次の5時間枠」を出す**ので、
    * Issue詳細と同じく積んだ直後に目印（一覧のチップ）を出すには、この合図が要る。省略可。
    */
   onNightlyRunQueued?: () => void;
@@ -436,11 +435,6 @@ export function CreateIssueDialog({
   );
   const hasSelectableRepository =
     registeredRepositories.length + unregisteredRepositories.length > 0;
-  // 「作成+実装開始」で作成したIssueの実行先を選ばせるための情報（#1323）。判定の材料は
-  // Issue詳細画面（issue-detail.tsx）と同じで、リポジトリ情報が無い場合は塞がない側に倒す
-  const startTargetRepository = startTargetIssue
-    ? repositories.find((repo) => repo.fullName === startTargetIssue.repositoryFullName)
-    : undefined;
   const selectableLabels = useMemo(
     () => labels.filter((label) => isSelectableLabelName(label.name)),
     [labels],
@@ -1224,17 +1218,7 @@ export function CreateIssueDialog({
           }}
           onCommentCreated={() => {}}
           onNightlyRunQueued={onNightlyRunQueued}
-          includeDispatchTargets
-          localSessionCommand={
-            canStartLocalSession(startTargetRepository?.hasLocalStartScript)
-              ? buildLocalSessionCommand(
-                  startTargetIssue.repositoryFullName,
-                  startTargetIssue.number,
-                )
-              : null
-          }
           // 作成した直後なのでコメントも親子関係も無い。「取得していません」と書かせないよう空で渡す
-          subIssueRelations={{ parent: null, children: [], childCount: 0 }}
           claudeLocalModel={claudeLocalModel}
           codexModel={codexModel}
           defaultDispatchAgent={defaultDispatchAgent}

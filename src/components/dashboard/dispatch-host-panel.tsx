@@ -1173,9 +1173,18 @@ function SessionRow({
   // 同じ状態が、画面によって違う言い方にならないようにする）。理由の1行はここには出さない
   // （行が2倍になるので、詳しくはIssueを開いてもらう）
   const reapNotice = describeSessionReap(session);
-  // モデルは●の濃さに加えて文字でも出す（#5830）。集計前で分からなければ出さない
+  // モデルは●の濃さに加えて文字でも出す（#5830・#6864）。集計前でも起動時モデル・エージェント名を先に出す
   const agent = resolveIssueImplementationAgent(session);
   const model = pickPrimaryModel(session.models);
+  const requestedModel =
+    model || !session.requestedModel || session.requestedModel === "auto"
+      ? null
+      : session.requestedModel;
+  const modelText = model
+    ? describeAgentModelText(agent, model)
+    : requestedModel
+      ? `${describeAgentModelText(agent, requestedModel)}${agent === "gemini" ? "" : "（確認中）"}`
+      : describeAgentModelText(agent, null);
 
   return (
     <li className="flex items-start gap-1.5 text-xs">
@@ -1206,11 +1215,7 @@ function SessionRow({
               <span className="ml-3 text-amber-700 dark:text-amber-400">{reapNotice.label}</span>
             </>
           )}
-          {model && (
-            <>
-              <span className="ml-3 text-foreground">{describeAgentModelText(agent, model)}</span>
-            </>
-          )}
+          <span className="ml-3 text-foreground">{modelText}</span>
         </DispatchMetaLine>
         {closeError && <span className="block break-words text-destructive">{closeError}</span>}
       </span>

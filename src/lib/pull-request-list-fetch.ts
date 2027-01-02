@@ -32,7 +32,7 @@ import { developSyncAutoMergeOutlook } from "@/lib/release-develop-sync-run";
 import { fetchRepairWorkflowAvailability } from "@/lib/github/repair-workflow-cache";
 import { checkUserIssueKey, fetchCheckUserIssueReasons } from "@/lib/pull-request-check-user";
 import { isPublishPullRequest } from "@/lib/publish-flow/branch";
-import { publicationKey } from "@/lib/pull-request-publication";
+import { applyPublicationCiDisplay, publicationKey } from "@/lib/pull-request-publication";
 import { fetchPullRequestPublications } from "@/lib/pull-request-publication-fetch";
 import type {
   PullRequestListResponse,
@@ -283,13 +283,14 @@ async function completeRepositories(
   }
 
   // 新方式の公開PRの、進行中・あなたの番の公開の記録（#5900）。DBを1クエリ引くだけ
-  const publications = await fetchPullRequestPublications(allPullRequests).catch((error: unknown) => {
+  const publications = await fetchPullRequestPublications(allPullRequests, async (name) => results.find((result) => result.context.fullName === name)?.token ?? null).catch((error: unknown) => {
     console.error("[pull-request-list] 公開の記録の取得に失敗しました", error);
     return new Map<string, PullRequestPublicationState>();
   });
   for (const pullRequest of allPullRequests) {
     if (!isPublishPullRequest(pullRequest)) continue;
     pullRequest.publication = publications.get(publicationKey(pullRequest.repositoryFullName, pullRequest.number)) ?? null;
+    applyPublicationCiDisplay(pullRequest);
   }
 
   return results;

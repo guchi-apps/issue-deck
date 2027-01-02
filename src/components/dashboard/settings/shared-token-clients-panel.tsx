@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { CopyValueField } from "@/components/dashboard/settings/copy-value-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -119,7 +120,7 @@ export function SharedTokenClientsPanel({ tokens }: { tokens: SharedToken[] }) {
               <p className="text-xs text-muted-foreground">
                 「{issued.consumer}」の鍵です。表示は今回だけです。利用元の SHARED_TOKEN_API_SECRET をこの値へ差し替えてください。
               </p>
-              <Input value={issued.key} readOnly aria-label="発行した鍵" />
+              <CopyValueField value={issued.key} label="発行した鍵" />
               <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setIssued(null)}>閉じる</Button>
             </div>
           )}

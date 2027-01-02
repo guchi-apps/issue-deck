@@ -116,7 +116,7 @@ describe("reportDependencyWaitSuspend", () => {
     expect(await reportDependencyWaitSuspend({ ...params, phase: "claim" })).toEqual({ ok: true });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { suspendedAt: now, suspendedHost: "subpc", suspendedClaudeModel: "opus" },
+        data: { suspendedAt: now, suspendedHost: "subpc", suspendedClaudeModel: "opus", suspendedEffort: null },
       }),
     );
   });
@@ -131,7 +131,7 @@ describe("reportDependencyWaitSuspend", () => {
     findUnique.mockResolvedValue(wait({ suspendedAt: now, suspendedHost: "subpc" }));
     await reportDependencyWaitSuspend({ ...params, phase: "release" });
     expect(updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { suspendedAt: null, suspendedHost: null, suspendedClaudeModel: null } }),
+      expect.objectContaining({ data: { suspendedAt: null, suspendedHost: null, suspendedClaudeModel: null, suspendedEffort: null } }),
     );
     await reportDependencyWaitSuspend({ ...params, phase: "done" });
     expect(markEnded).toHaveBeenCalledWith({ hostName: "subpc", tmuxSessionName: "demo-app-issue-12", now });

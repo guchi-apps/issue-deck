@@ -7,6 +7,7 @@ import { CiWorkflowProgress } from "@/components/dashboard/ci-workflow-progress"
 import { GithubReferenceLink } from "@/components/dashboard/github-reference-link";
 import { ATTENTION_ICONS, ATTENTION_TONE_CLASS } from "@/components/dashboard/issue-attention-line";
 import { PublishQuestionForm } from "@/components/dashboard/publish-question-form";
+import { ReferenceText } from "@/components/dashboard/publish/publish-reference-text";
 import { PublishConfirmDialog } from "@/components/dashboard/publish/publish-confirm-dialog";
 import {
   PUBLISH_REVIEW_AI_SETTING,
@@ -22,6 +23,7 @@ import {
   TONE_CLASS,
   ToneIcon,
 } from "@/components/dashboard/release-step-parts";
+import { useRememberedDetails, useRememberedState } from "@/components/dashboard/screen-memory";
 import { Button } from "@/components/ui/button";
 import type { PublishFlow } from "@/hooks/use-publish-flow";
 import { usePullRequestChecks } from "@/hooks/use-pull-request-checks";
@@ -131,14 +133,15 @@ const EVENT_LIMIT = 20;
  * 調査用の記録。進行中の点検結果は工程の下に出すので、ここには終わった公開のぶんだけ出す。
  * スマホで押しやすいよう、枠全体を開閉の行にし、閉じていても件数と最新の出来事が見える（#5904）
  */
-function Details({ publication }: { publication: PublicationView }) {
+function Details({ publication, repositoryFullName }: { publication: PublicationView; repositoryFullName: string }) {
+  const remembered = useRememberedDetails(`publish-history:${publication.id}`);
   const active = publication.status === "running" || publication.status === "your_turn";
   const checks = active && !publication.merged ? [] : publication.checks;
   const { events } = publication;
   if (events.length === 0 && checks.length === 0) return null;
   const latest = events[0];
   return (
-    <details className="group min-w-0 overflow-hidden rounded-md border" data-testid="publish-history">
+    <details {...remembered} className="group min-w-0 overflow-hidden rounded-md border" data-testid="publish-history">
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2.5 bg-muted/40 px-3 py-2 select-none hover:bg-muted [&::-webkit-details-marker]:hidden">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-background">
           <History className="size-4 text-muted-foreground" aria-hidden />
@@ -182,7 +185,7 @@ function Details({ publication }: { publication: PublicationView }) {
                 <time dateTime={event.createdAt} className="block text-[11px] tabular-nums text-muted-foreground">
                   {formatMonthDayTime(event.createdAt)}
                 </time>
-                {event.message}
+                <ReferenceText text={event.message} repositoryFullName={repositoryFullName} />
               </li>
             ))}
           </ol>
@@ -244,7 +247,7 @@ function PublishPullRequests({
   repositoryFullName: string;
   titleOf: (number: number) => string | null;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useRememberedState(`publish-pulls:${publication.id}`, false);
   const system = new Set(publication.systemPullRequests);
   const numbers = publication.contents.pullRequests.filter((n) => !system.has(n)).sort((a, b) => b - a);
   if (numbers.length === 0) return null;
@@ -307,7 +310,11 @@ function PublishChecks({
         <div role="group" aria-label={`${open.label}の詳細`} className="flex min-w-0 flex-col gap-1.5">
           <p className="break-words text-muted-foreground">
             <span className="font-semibold text-foreground">{open.label}</span>：{JOURNEY_STATE_TEXT[open.state]}
-            {open.title && <span className="block whitespace-pre-wrap">{open.title}</span>}
+            {open.title && (
+              <span className="block whitespace-pre-wrap">
+                <ReferenceText text={open.title} repositoryFullName={repositoryFullName} />
+              </span>
+            )}
           </p>
           {open.key === "ci" && publication.pullRequestNumber !== null && (
             <PublishCiBreakdown
@@ -339,7 +346,9 @@ function PublishCiBreakdown({
   if (checks.length === 0) {
     return (
       <p className="text-muted-foreground">
-        内訳を作れるチェックがありません。PR #{pullRequestNumber}で確認してください。
+        内訳を作れるチェックがありません。
+        <ReferenceText text={`PR #${pullRequestNumber}`} repositoryFullName={repositoryFullName} />
+        で確認してください。
       </p>
     );
   }
@@ -403,7 +412,20 @@ export function ActivePublication({
         {publication.version && <span className="font-semibold text-foreground">v{publication.version}</span>}
         <span>
           {publication.branch}
-          {publication.pullRequestNumber !== null && `（PR #${publication.pullRequestNumber}）`}
+          {publication.pullRequestNumber !== null && (
+            <>
+              （
+              <GithubReferenceLink
+                href={`https://github.com/${repositoryFullName}/pull/${publication.pullRequestNumber}`}
+                reference={{ repositoryFullName, number: publication.pullRequestNumber, kind: "pull" }}
+                overlay
+                className="text-primary underline underline-offset-2"
+              >
+                PR #{publication.pullRequestNumber}
+              </GithubReferenceLink>
+              ）
+            </>
+          )}
         </span>
         {publication.bumpKind && <span>版: {PUBLISH_BUMP_LABELS[publication.bumpKind]}</span>}
         {publication.kind === "hotfix" && (
@@ -442,7 +464,12 @@ export function ActivePublication({
       />
       {/* 手作業をAIが進めている間は聞くことが無い（#6838） */}
       {publication.question && !(publication.question.kind === "manual" && publication.status === "running") && (
-        <PublishQuestionForm key={publication.question.id} question={publication.question} flow={flow} />
+        <PublishQuestionForm
+          key={publication.question.id}
+          question={publication.question}
+          flow={flow}
+          repositoryFullName={repositoryFullName}
+        />
       )}
       {(publication.fix.rounds > 0 || publication.fix.costUsd > 0) && (
         <p className="text-muted-foreground">
@@ -483,26 +510,29 @@ function TaskStateChip({ state }: { state: PublishTaskState }) {
   );
 }
 
-/** 起票した作業。各行にIssueのいまの状態（質問待ちなど）を出し、番号からIssueを開ける（#6100） */
+/** 起票した作業。各行にIssueのいまの状態（質問待ちなど）を出し、行を押すとIssueを開く（#6100・#6839） */
 function Tasks({ publication, repositoryFullName }: { publication: PublicationView; repositoryFullName: string }) {
   return (
     <div className="flex flex-col gap-0.5">
       <p className="font-semibold text-muted-foreground">起票した作業</p>
-      <ul aria-label="起票した作業" className="flex flex-col gap-0.5">
+      <ul aria-label="起票した作業" className="flex flex-col divide-y overflow-hidden rounded-md border">
         {publication.tasks.map((task) => (
-          <li key={task.issueNumber} className="break-words">
+          <li key={task.issueNumber} className="min-w-0">
             <GithubReferenceLink
               href={`https://github.com/${repositoryFullName}/issues/${task.issueNumber}`}
               reference={{ repositoryFullName, number: task.issueNumber, kind: "issue" }}
-              className="text-muted-foreground underline-offset-2 hover:underline"
+              className="flex min-h-11 min-w-0 items-center gap-2 px-3 py-1.5 hover:bg-muted/60"
             >
-              #{task.issueNumber}
-            </GithubReferenceLink>{" "}
-            {task.title}
-            <span className="ml-1.5 text-muted-foreground">
-              （{task.kind === "manual" ? "公開前の手作業" : "公開後の作業"}）
-            </span>
-            {task.state && <TaskStateChip state={task.state} />}
+              <span className="shrink-0 tabular-nums text-muted-foreground">#{task.issueNumber}</span>
+              <span className="min-w-0 flex-1 break-words">
+                {task.title}
+                <span className="ml-1.5 text-muted-foreground">
+                  （{task.kind === "manual" ? "公開前の手作業" : "公開後の作業"}）
+                </span>
+                {task.state && <TaskStateChip state={task.state} />}
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </GithubReferenceLink>
           </li>
         ))}
       </ul>
@@ -511,14 +541,26 @@ function Tasks({ publication, repositoryFullName }: { publication: PublicationVi
 }
 
 /** 公開を終えた後も、起票した作業が人を待っていれば完了の枠で知らせる（#6100） */
-function TasksWaitingNotice({ publication }: { publication: PublicationView }) {
+function TasksWaitingNotice({
+  publication,
+  repositoryFullName,
+}: {
+  publication: PublicationView;
+  repositoryFullName: string;
+}) {
   const waiting = publication.tasks.filter((task) => task.state?.needsUser);
   if (waiting.length === 0) return null;
   return (
     <p role="status" className="flex items-start gap-1.5 font-semibold text-amber-800 dark:text-amber-300" data-testid="publish-tasks-waiting">
       <UserRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-      起票した作業があなたの対応を待っています（
-      {waiting.map((task) => `#${task.issueNumber} ${task.state?.label}`).join("、")}）
+      <span className="min-w-0 break-words">
+        起票した作業があなたの対応を待っています（
+        <ReferenceText
+          text={waiting.map((task) => `#${task.issueNumber} ${task.state?.label}`).join("、")}
+          repositoryFullName={repositoryFullName}
+        />
+        ）
+      </span>
     </p>
   );
 }
@@ -639,6 +681,7 @@ function LastPublication({
   titleOf: (number: number) => string | null;
 }) {
   const done = publication.status === "done";
+  const rememberedContents = useRememberedDetails(`publish-contents:${publication.id}`);
   // 進行中の「公開するPR」と同じく、リリース用ブランチのPRは出さず、外したPRは件数に数えない（#5922）
   const system = new Set(publication.systemPullRequests);
   const pulls = publication.contents.pullRequests.filter((n) => !system.has(n));
@@ -655,14 +698,18 @@ function LastPublication({
         {done && <CircleCheckBig className="size-3.5 text-green-600 dark:text-green-400" aria-hidden />}
         {done ? `${publication.version ? `v${publication.version} ` : ""}を公開しました` : "前回の公開は中止しました"}
       </p>
-      <TasksWaitingNotice publication={publication} />
+      <TasksWaitingNotice publication={publication} repositoryFullName={repositoryFullName} />
       {done && <StepBar steps={buildPublishJourney(publication).steps} ariaLabel="公開の工程" testId="publish-steps" />}
       <p className="text-muted-foreground">
         {publication.finishedAt && formatMonthDayTime(publication.finishedAt)}
-        {done ? "（本番反映を確認済み）" : publication.reason ? `（${publication.reason.split("\n")[0]}）` : ""}
+        {done ? (
+          "（本番反映を確認済み）"
+        ) : publication.reason ? (
+          <ReferenceText text={`（${publication.reason.split("\n")[0]}）`} repositoryFullName={repositoryFullName} />
+        ) : null}
       </p>
       {done && pulls.length > 0 && (
-        <details>
+        <details {...rememberedContents}>
           <summary className="cursor-pointer text-muted-foreground">公開した内容（{pulls.filter((n) => !dropped.has(n)).length}件）</summary>
           <ul aria-label="公開した内容" className="mt-1 flex flex-col divide-y overflow-hidden rounded-md border">
             {pulls.map((number) => (
@@ -678,6 +725,27 @@ function LastPublication({
         </details>
       )}
       {publication.tasks.length > 0 && <Tasks publication={publication} repositoryFullName={repositoryFullName} />}
+      {publication.checkList && publication.checkList.totalCount > 0 && (
+        <div
+          data-testid="publish-post-release-checklist-summary"
+          className="flex flex-wrap items-center gap-2 rounded-md border bg-background px-2.5 py-2 text-xs"
+        >
+          <span className="font-semibold">公開後の確認チェックリスト</span>
+          {publication.checkList.pendingCount > 0 ? (
+            <span className="rounded border border-amber-500/50 bg-amber-50 px-1.5 py-0.5 font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+              未確認 {publication.checkList.pendingCount}/{publication.checkList.totalCount}件
+            </span>
+          ) : (
+            <span className="rounded border border-emerald-500/50 bg-emerald-50 px-1.5 py-0.5 font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+              すべて対応済み（{publication.checkList.totalCount}件）
+            </span>
+          )}
+          <span className="text-muted-foreground">
+            自動 {publication.checkList.autoPassedCount} / 手動 {publication.checkList.manualPassedCount} / Issue{" "}
+            {publication.checkList.issueCreatedCount}（作業待ち・リリース履歴で確認できます）
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -814,7 +882,7 @@ export function PublishRepositoryScreen({
         />
       )}
 
-      {publication && active && <Details publication={publication} />}
+      {publication && active && <Details publication={publication} repositoryFullName={repositoryFullName} />}
 
       {!active && (
         <>
@@ -823,7 +891,7 @@ export function PublishRepositoryScreen({
             <LastPublication publication={publication} repositoryFullName={repositoryFullName} titleOf={titleOf} />
           )}
           {iosStatus}
-          {publication && <Details publication={publication} />}
+          {publication && <Details publication={publication} repositoryFullName={repositoryFullName} />}
           {pendingChanges === null ? (
             pendingFailed ? (
               <p role="alert" className="text-destructive">未公開の変更を取得できませんでした。「更新」で取り直してください。</p>

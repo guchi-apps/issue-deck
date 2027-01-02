@@ -86,6 +86,15 @@ describe("PullRequestList", () => {
     cleanup();
   });
 
+  it("公開PRにもCIの失敗と内訳を表示する", () => {
+    const check = (name: string, conclusion: string) => ({ name, status: "completed", conclusion, startedAt: null, completedAt: null, htmlUrl: null, runId: null });
+    renderList([makePullRequest({ baseRef: "main", headRef: "release/1", kind: "other", ciState: "failure", ciChecks: [check("version-tag-check", "failure"), check("build", "failure")], publication: { status: "running", reason: null, reasonKind: null, beforeVersionBump: true } })]);
+    expect(screen.getByTestId("pull-request-ci-line").textContent).toContain("build");
+    expect(screen.getByTestId("pull-request-ci-line").textContent).not.toContain("version-tag-check");
+    fireEvent.click(screen.getByTestId("pull-request-ci-line"));
+    expect(screen.getByText(/版上げ前は失敗が正常/)).toBeTruthy();
+  });
+
   it("PRが無いときはビューに応じた空状態を表示する", () => {
     renderList([]);
     expect(screen.getByText("実行中のPull Requestはありません。")).toBeTruthy();

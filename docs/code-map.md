@@ -740,6 +740,11 @@ deploy/             PM2の ecosystem.config.js（メモリ設定の根拠は doc
   API換算の目安の金額を出すときに引く（プランの実費ではないと断る）。
   **単価を知らないモデルが1つでも混じっているときは金額を出さない**——足りない分を0として
   足すと、実際より安い金額になる。
+- **AI使用量の色は実行エージェントではなく使ったモデルの系統で分ける**（#6850）。Claude・GPT・
+  Gemini・DeepSeekの4系統で、正は`src/lib/agent-model-color.ts`の`usageColorFamily`
+  （代表モデルの提供元。引けなければエージェント）。DeepSeekは記録上`agent="claude"`のため。
+  「エージェント別」カードの各行に「モデル別」の開閉（初期は閉じる）を持たせ、独立した
+  モデル別カードは無い。Geminiは使用量の取り込み経路が無く、記録が無ければ未対応と表示する。
 - **「AI使用量」画面の内訳カードは`リポジトリ別`・`セッション種別別`の2枚**（#3062）。
   以前は3枚目に「アプリ内AI機能別」（issue-deck自身のAPI呼び出しの内訳。#2752で種別別の隣へ
   移した）があったが、表示ごと削除した。**`リポジトリ別`は棒ではなく円グラフ**（金額が全体の3%以上
@@ -2132,7 +2137,10 @@ export function POST(request: NextRequest) {
   [`lib/ci-workflow-groups.ts`](../src/lib/ci-workflow-groups.ts)）。head commitには同じワークフローの
   `push`と`pull_request`の2本の実行が付くことがあり（公開PRのheadがdevelopの先端と同じ間など）、
   素直に並べるとジョブが2行ずつ出て進み具合の分母が倍になる。新方式の公開の点検中は、
-  版上げ前に必ず失敗する`version-tag-check`を`judgeCi`と同じく合否に数えない
+  版上げ前に必ず失敗する`version-tag-check`を`judgeCi`と同じく合否に数えない。PR一覧・詳細では
+  公開記録のHEADとPRのHEADが一致し、公開記録のbaseと同じ版であることを取得できた場合だけ、失敗した
+  版タグ検査を表示上の合否から除く。版を確認できない場合や版上げ後は除かない（#6886）。
+  チェックの内訳を取得できない場合も元の集約値を維持する
 - **コンフリクト有無（`mergeable`）は、そのCI状態と同じ1回のGraphQLで取る**（#1742。
   `fetchPullRequestRollup` → `fetchPullRequestCiState`）。`mergeable`はRESTだとPRの単体取得でしか
   返らないため、PR一覧に出すとPR1件につき1回APIが増える——これが理由でPR一覧は長らく
@@ -3553,6 +3561,11 @@ export function POST(request: NextRequest) {
   まで動かず、`ALIVE`のまま立ち上がり直した行では動かない）。**Codexのセッションでは切り替え
   られない**——同じ受け口を`scripts/submit-question.sh`が共有しているのに、CodexにはRemote
   Controlが無いため答える出口が消える）。
+  **同じ詳細画面の「実行環境」（ホスト・エージェント・モデル・エフォート。#6845）は、モデルと
+  エフォートを転記の集計（`SessionUsage`）から引く**（Claudeはassistant行の`effort`、Codexは
+  `turn_context`の`effort`。起動時の指定値は持たない）。「Agent Pitで開く」のURLは
+  `agentpit://session?name=<tmux名>&host=<ホスト名>`（`buildAgentPitSessionUrl`。受け側は
+  `guchi-apps/agent-toban`）。
   **`question.question`はMarkdownとして描画しないプレーンテキスト**（`QuestionBlock`の
   `<p>`）。埋め込まれたコマンドだけは`lib/session-question-commands.ts`の
   `extractQuestionCommandBlocks`が取り出し、`question-command-card.tsx`の枠（実行先の見出し・

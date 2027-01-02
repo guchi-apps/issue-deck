@@ -51,7 +51,7 @@ it("縦並びのスクロール領域で潰れないよう、枠を縮ませな�
   expect(screen.getByTestId("secret-input-panel").classList.contains("shrink-0")).toBe(true);
 });
 
-it("登録先と送る1行を先に見せ、伏せ字で受けて送信後に消す", async () => {
+it("登録先と送る1行を先に見せ、伏せ字で受け、置き換えに備えて値を残す", async () => {
   const control = setup(view());
   expect(screen.getByText("op://apps/sample/api-key")).toBeTruthy();
   expect(screen.getByTestId("secret-input-panel").textContent).toContain(SECRET_REGISTERED_INSTRUCTION);
@@ -62,7 +62,7 @@ it("登録先と送る1行を先に見せ、伏せ字で受けて送信後に消
   await waitFor(() =>
     expect(control).toHaveBeenCalledWith({ id: "req1", action: "submit", value: "dummy-value", replace: false }),
   );
-  expect(input.value).toBe("");
+  expect(input.value).toBe("dummy-value");
 });
 
 it("既に値があって止まったときだけ、置き換えを選べる", async () => {

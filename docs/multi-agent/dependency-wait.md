@@ -73,6 +73,8 @@
 待ちが続いているもの（`RESUMED`・`CANCELLED`以外。`isActiveDependencyWait`）は、進捗が`Ready`でも
 「未着手」に数えず、ビュー「依存待ち」（`view=dependency-wait`）へ出す。進捗の段階は増やさない。
 
+- 着手後（計画〜developへのPR）に待ちに入ったIssueと、自動で進む手作業の待ちも「実行中」に並べず
+  「依存待ち」へ出す（#6860）
 - 条件は「未着手」と同じで待ちの扱いだけが逆。`00.check-user`の付いた要確認の待ちは「確認待ち」にだけ出る
 - 対象は待ちを**登録した**Issueだけ。本文の`## 前提条件`が未完了なだけのものは「未着手」のまま
 - 待ちは`Issue`本体ではなく`GET /api/dispatch`の`dependencyWaits`で届く。件数と一覧は
@@ -165,6 +167,7 @@
 色を捨てて読むと打ちかけと見分けが付かず、再開の指示が自動の再試行を使い切るまで見送られた。pollerは
 `capture-pane -e`で読み、薄字（と先頭のカーソル位置の反転1文字）を落としてから空かどうかを判定する
 （`instruction_strip_ghost_text`）。
+modが状態ファイルを書くセッションは画面を読まずにそれで確かめ、この読み取りはファイルが一度も作られていないセッションにだけ使う（#6846。[claude-mod-input.md](claude-mod-input.md)）。
 
 入力欄に未送信の文字が残っていると、再開の指示（と通常の追加指示）はpollerの`instruction_ready`が見送る。
 見送り理由は`DispatchJob.message`をそのまま失敗理由（`failureReason`）へ載せ、`SKIPPED`だけで終えない

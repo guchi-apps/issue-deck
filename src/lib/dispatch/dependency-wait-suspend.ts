@@ -19,14 +19,14 @@ const SUSPENDABLE_STATUSES = ["WAITING", "NEEDS_CONFIRM"];
 
 export type SuspendCandidate = { id: string; repository: string; issue: number; session: string };
 
-type LaunchRecord = { kind: string; claudeModel: string | null };
+type LaunchRecord = { kind: string; claudeModel: string | null; effort: string | null };
 
 /** このIssueのセッションを最後に起こしたジョブ（同じモデルで起こし直すためと、対象外の判定に使う） */
 async function findLastLaunch(repositoryFullName: string, issueNumber: number): Promise<LaunchRecord | null> {
   return db.dispatchJob.findFirst({
     where: { repositoryFullName, issueNumber, kind: { in: ["LAUNCH", "MANUAL_STEP_SESSION"] } },
     orderBy: { createdAt: "desc" },
-    select: { kind: true, claudeModel: true },
+    select: { kind: true, claudeModel: true, effort: true },
   });
 }
 
@@ -53,7 +53,7 @@ async function findSuspendTarget(row: SessionDependencyWait, hostName: string, n
   }
   const launch = await findLastLaunch(row.repositoryFullName, row.issueNumber);
   if (launch?.kind === "MANUAL_STEP_SESSION" || launch?.claudeModel?.startsWith("deepseek")) return null;
-  return { session, claudeModel: launch?.claudeModel ?? null };
+  return { session, claudeModel: launch?.claudeModel ?? null, effort: launch?.effort ?? null };
 }
 
 /**
@@ -113,7 +113,7 @@ export async function reportDependencyWaitSuspend(params: {
     if (!target || target.session.tmuxSessionName !== params.tmuxSessionName) return { ok: false };
     const claimed = await db.sessionDependencyWait.updateMany({
       where: { id: row.id, status: row.status, activeKey: row.activeKey, suspendedAt: null },
-      data: { suspendedAt: now, suspendedHost: params.hostName, suspendedClaudeModel: target.claudeModel },
+      data: { suspendedAt: now, suspendedHost: params.hostName, suspendedClaudeModel: target.claudeModel, suspendedEffort: target.effort },
     });
     return { ok: claimed.count === 1 };
   }
@@ -122,7 +122,7 @@ export async function reportDependencyWaitSuspend(params: {
   if (params.phase === "release") {
     await db.sessionDependencyWait.updateMany({
       where: { id: row.id },
-      data: { suspendedAt: null, suspendedHost: null, suspendedClaudeModel: null },
+      data: { suspendedAt: null, suspendedHost: null, suspendedClaudeModel: null, suspendedEffort: null },
     });
     return { ok: true };
   }

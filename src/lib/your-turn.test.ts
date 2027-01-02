@@ -98,6 +98,19 @@ describe("computeYourTurn（#6679）", () => {
     expect(result.total).toBe(0);
   });
 
+  it("未確認項目のあるリリースチェックリストは、項目数にかかわらずリリース単位で1件数える（#6815）", () => {
+    const result = compute({
+      pendingChecklists: [
+        { publicationId: "pub-1", repositoryFullName: "owner/app", pendingCount: 3 },
+        { publicationId: "pub-2", repositoryFullName: "owner/web", pendingCount: 0 },
+        { publicationId: "pub-1", repositoryFullName: "owner/app", pendingCount: 2 },
+      ],
+      manualStepIssues: [issue("m1", 10)],
+    });
+    expect(result.postReleaseChecklistIds).toEqual(["pub-1"]);
+    expect(result.total).toBe(2);
+  });
+
   it("承認待ちのPRはモーダルで開けるが、デプロイ失敗は件数だけに入る", () => {
     const result = compute({
       releaseNeeds: [

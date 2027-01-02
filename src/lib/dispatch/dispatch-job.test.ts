@@ -2083,7 +2083,7 @@ describe("エージェントの選択（#2505）", () => {
 
   it("表示名は起動スクリプトの表記に揃える", () => {
     expect(describeDispatchAgent("claude")).toBe("Claude Code");
-    expect(describeDispatchAgent("codex")).toBe("Codex CLI");
+    expect(describeDispatchAgent("codex")).toBe("Codex");
   });
 
   it("申告しているホストでだけ選択欄を出す", () => {
@@ -2105,7 +2105,7 @@ describe("エージェントの選択（#2505）", () => {
     expect(resolveDispatchAgentRejection(host(), "gemini")).toContain("Gemini");
     expect(resolveDispatchAgentRejection(host({ geminiCapable: true, codexCapable: null }), "gemini")).toBeNull();
     expect(resolveDispatchAgentRejection(host({ codexCapable: false }), "codex")).toContain(
-      "Codex CLI",
+      "Codex",
     );
     expect(resolveDispatchAgentRejection(host({ codexCapable: null }), "codex")).toContain(
       "対応していません",

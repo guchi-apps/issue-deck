@@ -8,7 +8,9 @@ import {
   type CreateFixIssueHandler,
   type ReleaseCheckRepositoryOption,
 } from "@/components/dashboard/release-history-panel";
+import type { PostReleaseChecklistActions } from "@/hooks/use-post-release-checklists";
 import type { ReleaseHistoryItem } from "@/lib/github/release-api";
+import type { PostReleaseChecklistSummary } from "@/lib/publish-flow/post-release-check";
 import type {
   ReleaseCheckLineRecord,
   ReleaseCheckRecord,
@@ -44,6 +46,8 @@ export function MobileReleaseHistoryScreen({
   onToggleCheckTarget,
   onOpenPullRequest,
   onCreateFixIssue,
+  postReleaseChecklistByKey,
+  postReleaseChecklistActions,
 }: {
   entries: ReleaseHistoryItem[] | null;
   isLoading: boolean;
@@ -63,6 +67,8 @@ export function MobileReleaseHistoryScreen({
   onToggleCheckTarget: (repository: { id: string; fullName: string }, targeted: boolean) => void;
   onOpenPullRequest?: (pullRequestId: string) => void;
   onCreateFixIssue?: CreateFixIssueHandler;
+  postReleaseChecklistByKey?: ReadonlyMap<string, PostReleaseChecklistSummary>;
+  postReleaseChecklistActions?: PostReleaseChecklistActions;
 }) {
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -92,6 +98,8 @@ export function MobileReleaseHistoryScreen({
           onToggleCheckTarget={onToggleCheckTarget}
           onOpenPullRequest={onOpenPullRequest}
           onCreateFixIssue={onCreateFixIssue}
+          postReleaseChecklistByKey={postReleaseChecklistByKey}
+          postReleaseChecklistActions={postReleaseChecklistActions}
         />
       </div>
     </div>
