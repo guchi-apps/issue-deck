@@ -336,6 +336,29 @@ describe("QuestionAnswerPanel", () => {
     );
   });
 
+  it("文中のインラインコードを残し、フェンスだけをコマンドの枠にする", () => {
+    render(
+      <QuestionAnswerPanel
+        request={request({
+          questions: [{
+            question: "`git pull` / `git merge` を実行できないため、次を実行してください。 ```bash 手元\npwd\n```",
+            header: "依頼",
+            options: [{ label: "実行した", description: "" }],
+            multiSelect: false,
+          }],
+        })}
+        session={session()}
+        dispatch={dispatchHandle()}
+      />,
+    );
+
+    expect(screen.getByText("git pull").tagName).toBe("CODE");
+    expect(screen.getByText("git merge").tagName).toBe("CODE");
+    expect(screen.getAllByRole("button", { name: "コマンドをコピー" })).toHaveLength(1);
+    expect(screen.getByText("手元の端末で実行")).toBeTruthy();
+    expect(screen.queryByText("実行する端末の指定なし")).toBeNull();
+  });
+
   it("セッションが終了していたら、届かないことを出して押させない", () => {
     render(
       <QuestionAnswerPanel

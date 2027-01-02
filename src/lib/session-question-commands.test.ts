@@ -20,17 +20,15 @@ describe("extractQuestionCommandBlocks", () => {
     });
   });
 
-  // Issue #5652の添付スクリーンショットの実例
-  it("1個のバッククォートのコマンドを抜き出し、位置の印に置き換える", () => {
-    const ssh = "ssh -t subpc 'cd ~ && ~/.local/bin/hermes -p morrow mcp login aide'";
-
-    expect(extractQuestionCommandBlocks(`手元の端末で\`${ssh}\` を実行してください`)).toEqual({
+  it("文中のコマンドはインラインコードのまま残す", () => {
+    expect(extractQuestionCommandBlocks("`git pull` / `git merge` を実行できないため、次を実行してください。 ```bash 手元\npwd\n```")).toEqual({
       segments: [
-        { type: "text", value: "手元の端末で" },
-        { type: "command", index: 0 },
-        { type: "text", value: " を実行してください" },
+        { type: "code", value: "git pull" },
+        { type: "text", value: " / " },
+        { type: "code", value: "git merge" },
+        { type: "text", value: " を実行できないため、次を実行してください。" },
       ],
-      commands: [command(ssh)],
+      commands: [{ command: "pwd", device: "手元の端末", info: "bash 手元" }],
     });
   });
 

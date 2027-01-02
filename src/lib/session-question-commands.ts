@@ -6,13 +6,6 @@ import { matchManualStepDeviceNames } from "@/lib/manual-step-guide";
  */
 const CODE_PATTERN = /```([^\n`]*)\n([\s\S]*?)```|(?<!`)`([^`\n]+)`(?!`)/g;
 
-/**
- * 1個のバッククォートの中身を「実行するコマンド」とみなす先頭の語。**引数があるときだけ**
- * コマンドとして抜き出すので、`scope`や`git`のような単語1つは地の文に残る
- */
-const COMMAND_HEAD_PATTERN =
-  /^(?:(?:ssh|cd|git|gh|sudo|npm|npx|pnpm|yarn|node|python3?|pip3?|docker|systemctl|journalctl|launchctl|tmux|curl|brew|apt(?:-get)?|pm2|mysql|op|tailscale|bash|sh|claude|codex)|(?:\.\/|~\/|\/|scripts\/)\S+)\s+\S/;
-
 /** `ssh`のうち、次の語を値として取るオプション */
 const SSH_OPTIONS_WITH_VALUE = new Set(["-i", "-p", "-o", "-l", "-J", "-L", "-R", "-D", "-F"]);
 
@@ -27,13 +20,11 @@ export type QuestionCommand = {
 
 export type QuestionTextSegment =
   | { type: "text"; value: string }
-  /** コマンドではないインラインコード（`scope`など） */
-  | { type: "code"; value: string }
-  /** 地の文から抜き出したインラインのコマンドがあった位置。`index`は`commands`の添字 */
-  | { type: "command"; index: number };
+  /** インラインコード */
+  | { type: "code"; value: string };
 
 export type QuestionCommandBlocks = {
-  /** 地の文。フェンスは取り除き、インラインのコマンドは位置の印に置き換える */
+  /** 地の文。フェンスは取り除き、インラインコードは元の位置に残す */
   segments: QuestionTextSegment[];
   /** 抜き出したコマンドの一覧（書かれた順） */
   commands: QuestionCommand[];
@@ -74,13 +65,7 @@ export function extractQuestionCommandBlocks(question: string): QuestionCommandB
     }
 
     flushText();
-    const value = inline.trim();
-    if (COMMAND_HEAD_PATTERN.test(value)) {
-      segments.push({ type: "command", index: commands.length });
-      commands.push({ command: value, device: null, info: "" });
-    } else {
-      segments.push({ type: "code", value: inline });
-    }
+    segments.push({ type: "code", value: inline });
   }
   text += question.slice(last);
   flushText();
