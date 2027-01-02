@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
 const mocks = vi.hoisted(() => ({
   requestReleaseFixJob: vi.fn(),
   createIssue: vi.fn(),
+  findIssueByBodyMarker: vi.fn(),
 }));
 
 function matches(row: Record<string, unknown>, where: Record<string, unknown> = {}): boolean {
@@ -38,6 +39,10 @@ vi.mock("@/lib/db", () => {
         state.publications.find((p) => p.id === where.id) ?? null,
     },
     publicationCheckItem: {
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const hit = state.checkItems.find((i) => i.id === where.id);
+        return hit ? { linkedIssueNumber: null, ...hit } : null;
+      },
       findMany: async ({ where }: { where?: Record<string, unknown> } = {}) =>
         state.checkItems.filter((i) => matches(i, where)).map((i) => ({ ...i })),
       deleteMany: async ({ where }: { where?: Record<string, unknown> } = {}) => {
@@ -116,13 +121,16 @@ vi.mock("@/lib/github/app-auth", () => ({
 
 vi.mock("@/lib/github/issues-api", () => ({
   createIssue: mocks.createIssue,
+  findIssueByBodyMarker: mocks.findIssueByBodyMarker,
 }));
 
 import {
   applyPostReleaseCheckReport,
+  createCheckItemIssueOnce,
   launchPostReleaseChecks,
   POST_RELEASE_VERIFY_MODE,
   replaceReviewUnverifiedItems,
+  withCheckItemIssueLock,
 } from "@/lib/publish-flow/post-release-check-run";
 
 describe("post-release-check-run（#6815）", () => {
@@ -133,6 +141,33 @@ describe("post-release-check-run（#6815）", () => {
     state.events = [];
     mocks.requestReleaseFixJob.mockReset();
     mocks.createIssue.mockReset();
+    mocks.findIssueByBodyMarker.mockReset();
+  });
+
+  it("保存に失敗した回に作ったIssueがあれば、作り直さず再利用する（#6911）", async () => {
+    const ctx = { owner: "example", repo: "app", token: "tok" };
+    mocks.findIssueByBodyMarker.mockResolvedValue({ number: 7 });
+
+    const issue = await createCheckItemIssueOnce(ctx, "ci1", { title: "t", body: "b" });
+
+    expect(issue.number).toBe(7);
+    expect(mocks.createIssue).not.toHaveBeenCalled();
+  });
+
+  it("同じ項目への起案は直列化し、先の回が失敗しても次を実行する（#6911）", async () => {
+    const order: string[] = [];
+    const first = withCheckItemIssueLock("ci1", async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      order.push("first");
+      throw new Error("失敗");
+    });
+    const second = withCheckItemIssueLock("ci1", async () => {
+      order.push("second");
+    });
+
+    await expect(first).rejects.toThrow("失敗");
+    await second;
+    expect(order).toEqual(["first", "second"]);
   });
 
   it("候補（candidateKey）が変わったら旧review_unverified項目を置き換える", async () => {

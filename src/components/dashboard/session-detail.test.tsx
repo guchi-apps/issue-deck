@@ -103,6 +103,14 @@ describe("SessionDetail（#3991）", () => {
     expect(screen.queryByRole("button", { name: "セッションを終了" })).toBeNull();
   });
 
+  it("実行詳細から開発環境を開ける", () => {
+    render(<SessionDetail session={session({ previewUrl: "https://preview.example.test" })} dispatch={dispatchHandle()} />);
+    fireEvent.click(screen.getByRole("button", { name: /詳細/ }));
+
+    expect(screen.getByRole("link", { name: "開発環境を開く" }).getAttribute("href"))
+      .toBe("https://preview.example.test");
+  });
+
   it("「ターミナルで開く」は既定でホスト上のコマンドを出し、SSHタブで切り替わりコピーできる（#5574）", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { clipboard: { writeText } });

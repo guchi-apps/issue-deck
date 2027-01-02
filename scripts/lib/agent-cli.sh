@@ -178,7 +178,7 @@ agent_cli_gemini_supplement() {
 - ファイル種別の確認は $1/agent-file-type.py [-b] [-i|--mime|--mime-type|--mime-encoding|--extension] <パス> を使ってください（作業ツリー内と取得済み画像ディレクトリのみ対象。生のfileは使わない）。
 - マニフェストへ新しいキーを足したときは、push後に秘密値を登録します。外部サービスで発行する値は $1/request-secret-input.sh --repo <owner/repo> --issue <番号> --key <KEY> --purpose "<用途（日本語・1行）>" --ref issue-<番号>（値は聞かず応答を終えて待つ）、ランダム生成でよい値は $1/provision-secret.sh --repo <owner/repo> --key <KEY> --generate hex32 --ref issue-<番号> --no-deploy（先に --dry-run で確かめる）を使ってください。
 - 上の定型スクリプトの使い方はここに記載済みです。作業フォルダ外のスクリプト本体を読みに行かなくて構いません。
-- ステージは git add -- <パス>、pushは $1/agent-own-branch.sh push、11.localを外すのは $1/agent-own-branch.sh unlabel を使ってください。
+- ステージは git add -- <パス>、pushは $1/agent-own-branch.sh push、11.localを外すのは $1/agent-own-branch.sh unlabel、自分のPRを直すための担当ブランチへのorigin/develop取り込みは $1/agent-own-branch.sh merge-develop を使ってください（競合したら自動で中止して戻します。素の git merge や git pull・PRのマージは行いません）。
 EOF
 }
 

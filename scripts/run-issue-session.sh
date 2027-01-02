@@ -101,6 +101,8 @@ agent_cli_resolve_kind "${ISSUE_DECK_AGENT:-}" || exit 1
 AGENT_KIND="$AGENT_CLI_KIND"
 # フックと`submit-plan.sh`はこの語をそのまま読むので、解決後の形（小文字・指定なしは`claude`）で渡す
 export ISSUE_DECK_AGENT="$AGENT_KIND"
+# `agent-own-branch.sh`（#6893）や`issue-artifact.sh`が担当Issueを確かめられるよう全エージェントへ渡す
+export ISSUE_DECK_ISSUE_NUMBER="$ISSUE_NUMBER"
 AGENT_COMMAND="$(agent_cli_command_name "$AGENT_KIND")"
 AGENT_DISPLAY_NAME="$(agent_cli_display_name "$AGENT_KIND")"
 
@@ -780,11 +782,16 @@ if [[ "${ISSUE_DECK_SESSION_KIND:-implementation}" == "implementation" ]] &&
   # secretの同期（#5082）、担当Issueの`11.local`の解除（#5117）を拒否した。同じ条件のセッションにだけ規則として渡す
   # （中身と範囲の絞り方は`lib/agent-allowed-tools.sh`の`agent_pr_allowed_tools`）。
   SESSION_ALLOWED_TOOLS+=",$(agent_pr_allowed_tools "$(current_repo_slug)" "$SCRIPT_DIR" "$ISSUE_NUMBER")"
-  # 担当ブランチへの`git push`も同じ条件のセッションにだけ渡す（#5282）。作業ツリーのブランチが
-  # `issue-<番号>`でなければ関数が何も返さないので、規則がmain・developを指すことは無い。
-  SESSION_PUSH_ALLOWED_TOOLS="$(agent_push_allowed_tools "$ISSUE_NUMBER" "$(git branch --show-current 2>/dev/null || true)")"
+  # 担当ブランチへの`git push`（#5282）と`origin/develop`の取り込み（#6893）も同じ条件のセッションにだけ渡す。
+  # 作業ツリーのブランチが`issue-<番号>`でなければ関数が何も返さないので、規則がmain・developを指すことは無い。
+  CURRENT_BRANCH="$(git branch --show-current 2>/dev/null || true)"
+  SESSION_PUSH_ALLOWED_TOOLS="$(agent_push_allowed_tools "$ISSUE_NUMBER" "$CURRENT_BRANCH")"
   if [[ -n "$SESSION_PUSH_ALLOWED_TOOLS" ]]; then
     SESSION_ALLOWED_TOOLS+=",$SESSION_PUSH_ALLOWED_TOOLS"
+  fi
+  SESSION_MERGE_DEVELOP_ALLOWED_TOOLS="$(agent_merge_develop_allowed_tools "$ISSUE_NUMBER" "$CURRENT_BRANCH" "$SCRIPT_DIR")"
+  if [[ -n "$SESSION_MERGE_DEVELOP_ALLOWED_TOOLS" ]]; then
+    SESSION_ALLOWED_TOOLS+=",$SESSION_MERGE_DEVELOP_ALLOWED_TOOLS"
   fi
 fi
 

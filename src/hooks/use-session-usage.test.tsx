@@ -24,8 +24,8 @@ function response(days: number, quotaEstimate: QuotaEstimate | null = null): Ses
 
 function planResponse(marker: string, quotaEstimate: QuotaEstimate | null = null): SessionUsagePlan {
   return {
-    planUsage: { claude: { windows: [], stale: false, marker } as never, codex: null },
-    planNotConfigured: { claude: false, codex: false },
+    planUsage: { claude: { windows: [], stale: false, marker } as never, codex: null, gemini: null },
+    planNotConfigured: { claude: false, codex: false, gemini: false },
     quotaEstimate,
   };
 }

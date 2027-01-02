@@ -86,6 +86,24 @@ export async function fetchOpenIssuesForRepo(
   return items.filter((item) => !item.pull_request);
 }
 
+/** 本文に印（HTMLコメント）があるIssueを新しい順の3ページから探す。複数あれば最も若い番号を返す */
+export async function findIssueByBodyMarker(
+  owner: string,
+  repo: string,
+  token: string,
+  marker: string,
+): Promise<GithubApiIssue | null> {
+  const { items } = await fetchPagesUpTo<GithubApiIssue>(
+    `${GITHUB_API}/repos/${owner}/${repo}/issues?state=all&sort=created&direction=desc&per_page=100`,
+    token,
+    3,
+  );
+  const matches = items
+    .filter((item) => !item.pull_request && (item.body ?? "").includes(marker))
+    .sort((a, b) => a.number - b.number);
+  return matches[0] ?? null;
+}
+
 /** リポジトリ単位のコメント一覧が返す1件（#2475） */
 export type GithubApiRepositoryComment = {
   id: number;

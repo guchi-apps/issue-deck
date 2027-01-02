@@ -142,7 +142,7 @@ afterEach(() => {
 describe("MobileHomeScreen（#1690）", () => {
   // 並びは「要確認→進行→一覧」の3グループ（#3650）。PCの左メニューと同じ順にする約束は外した。
   // 確認環境は#3647で隠したが#5495で復活した。「ブランチ」「リリース履歴」「AI使用量」はフッターへ移した
-  it("タイルを進行→一覧の順に並べ、要確認と依存待ちは出さない（#6679）", () => {
+  it("タイルを進行→一覧の順に並べ、要確認は出さない（#6679）", () => {
     renderHome();
 
     const card = screen.getByTestId("your-turn-card");
@@ -155,6 +155,7 @@ describe("MobileHomeScreen（#1690）", () => {
       // 進行状況の順に左上から右へ並べる（#3676）
       "未着手",
       "予約実行",
+      "相手待ち",
       "実行中",
       // 見出しが無くなってもIssueの「実行中」と区別できるようにする
       "PR実行中",
@@ -187,15 +188,11 @@ describe("MobileHomeScreen（#1690）", () => {
     expect(screen.queryByRole("button", { name: "順に処理する" })).toBeNull();
   });
 
-  it("依存待ちがあるときだけ「実行中」に添え、押すと依存待ちの一覧を開く", () => {
+  it("相手待ちは独立したタイルで、押すと依存待ちの一覧を開く（#6898）", () => {
     const onSelectQuickView = vi.fn();
     renderHome({ onSelectQuickView, navCounts: { ...NAV_COUNTS, "dependency-wait": 2 } });
-    screen.getByRole("button", { name: "相手待ち 2件" }).click();
+    screen.getByRole("button", { name: /^相手待ち/ }).click();
     expect(onSelectQuickView).toHaveBeenCalledWith("dependency-wait");
-
-    cleanup();
-    renderHome();
-    expect(screen.queryByRole("button", { name: /相手待ち/ })).toBeNull();
   });
 
   it("グループの見出しを出す", () => {

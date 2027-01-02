@@ -54,7 +54,7 @@
 
 ### 実測した挙動（`agy` 1.6.7）
 
-- 規則の照合は先頭のトークン列の一致。`regex:` を付けても完全一致にはできない。末尾に引数を足されると困る push と `11.local` の解除は、直接許可せず `scripts/agent-own-branch.sh` を通す。
+- 規則の照合は先頭のトークン列の一致。`regex:` を付けても完全一致にはできない。末尾に引数を足されると困る push・`11.local` の解除・担当ブランチへの `origin/develop` 取り込みは、直接許可せず `scripts/agent-own-branch.sh` を通す（`merge-develop` は競合時に自動で中止して元の状態へ戻す。#6893）。
 - `;`・`$(…)`・リダイレクトを含むコマンドは、先頭が許可済みでも確認になる。
 - `--no-server` を付けないと、フックへ起動元の環境変数が届く保証がない（付けた状態で届くことを確認した）。
 - 非対話実行（`-p`）は、許可の無いコマンドが1つあるとそこで打ち切られるので使わない。
@@ -69,13 +69,13 @@
 - フックの `SessionStart`・`PreInvocation` で作業中、`Stop`（裏の処理も終わったとき）で入力待ちを報告する。子エージェントの通知は除く。
 - 計画と質問は `submit-plan.sh`・`submit-question.sh` で出し、画面から答えられる。
 - 新規実行の一括停止・許可に対応する。
+- AI使用量画面の「Gemini プラン枠」に5時間枠・週間枠の使用率を表示する（#6874）。poller が `SESSION_USAGE_INTERVAL_MINUTES` 間隔で `agy usage --json` の `Gemini Models` グループを抽出し（`scripts/lib/gemini-usage.sh`）、`POST /api/dispatch/gemini-usage` 経由で `GeminiUsageSnapshot` に保存する。
 
 ## できないこと
 
 - 会話の再開（起こし直すと新しい会話になる）
 - 画面からの追加指示、別のAIへの引き継ぎ
 - 中断・停滞の自動再開、転記の表示
-- 使用量の表示
 - 端末の権限確認の検知と、画面からの承認
 - 計画レビュー・PRレビュー・公開前点検の実行
 - 手作業セッション

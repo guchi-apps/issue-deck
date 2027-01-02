@@ -438,19 +438,12 @@ function formatQuestionForComment(question: string): string[] {
 
   const { segments, commands } = extractQuestionCommandBlocks(question);
   const text = segments
-    .map((segment) => {
-      if (segment.type === "text") return segment.value.replace(/\n/g, " ");
-      if (segment.type === "code") return `\`${segment.value}\``;
-      return `\`${commands[segment.index].command}\``;
-    })
+    .map((segment) =>
+      segment.type === "text" ? segment.value.replace(/\n/g, " ") : `\`${segment.value}\``,
+    )
     .join("")
     .trim();
-  // インラインのコマンドは地の文に残るので、コードブロックにするのはフェンスの分だけ
-  const inline = new Set(
-    segments.flatMap((segment) => (segment.type === "command" ? [segment.index] : [])),
-  );
   const blocks = commands
-    .filter((_, index) => !inline.has(index))
     .flatMap(({ command, info }) =>
       ["```" + info, ...command.split("\n"), "```"].map((line) => `  ${line}`),
     );

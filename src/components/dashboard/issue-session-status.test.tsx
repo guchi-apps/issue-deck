@@ -701,8 +701,23 @@ describe("IssueSessionStatus の畳んだ状態（#1676）", () => {
     );
 
     expect(screen.getByRole("link", { name: /セッションを開く/ })).not.toBeNull();
-    expect(screen.getByRole("link", { name: /開発環境を開く/ })).not.toBeNull();
+    expect(screen.getByRole("link", { name: "Agent PITで開く" }).getAttribute("href")).toBe(
+      "agentpit://session?name=issue-deck-issue-1353&host=subpc",
+    );
+    expect(screen.queryByRole("link", { name: /開発環境を開く/ })).toBeNull();
     expect(screen.getByText(/Remote Controlから答えてください/)).not.toBeNull();
+  });
+
+  it("終了したセッションにはAgent PITへのリンクを出さない", () => {
+    render(<IssueSessionStatus session={session({ state: "GONE" })} dispatch={makeDispatch()} />);
+
+    expect(screen.queryByRole("link", { name: "Agent PITで開く" })).toBeNull();
+  });
+
+  it("開発環境のURLがなくてもAgent PITへのリンクを出す", () => {
+    render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
+
+    expect(screen.getByRole("link", { name: "Agent PITで開く" })).toBeTruthy();
   });
 
   // 押した直後に自分の操作が畳まれて見えなくなると、送り直してよいのか判断できない

@@ -1,5 +1,14 @@
 {
   "_comment": "全体レビューへ連携先リポジトリの固定版（本番mainの先端SHA）を渡す設定（#5223）。キーは対象リポジトリ。providerは対象が呼ぶ側、consumerは対象のAPI・DBを読む利用側（#5378。項目を消す・変えるときの影響を確かめる）。triggersは候補の変更ファイルに一致したときだけ取得する条件、patternsは連携先から取得するパス（*は1階層、**は階層をまたぐ）、typesは連携先の型定義（providerではapiContractsとしても渡す）。",
+  "guchi-apps/issue-deck": [
+    {
+      "provider": "guchi-apps/vps",
+      "reason": "デプロイ時のマイグレーション・再起動の順序と失敗時の扱いを確認する",
+      "triggers": ["prisma/**", "deploy/**", ".github/workflows/deploy.yml"],
+      "patterns": ["scripts/app-deploy-gate.sh"],
+      "types": []
+    }
+  ],
   "guchi-apps/asset-manager": [
     {
       "provider": "guchi-apps/aide",

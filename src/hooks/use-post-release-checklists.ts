@@ -30,18 +30,28 @@ function updateItemInChecklists(
  */
 export function usePostReleaseChecklists(enabled: boolean) {
   const [checklists, setChecklists] = useState<PostReleaseChecklistSummary[]>([]);
-  const [loading, setLoading] = useState(enabled);
+  // 一度でも取得できたか。できていない間の空配列は「0件」ではなく「不明」（#6911）
+  const [loaded, setLoaded] = useState(false);
+  const [fetchFailed, setFetchFailed] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       const res = await fetch("/api/repositories/publish-flow/checklists", { cache: "no-store" });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setFetchFailed(true);
+        return;
+      }
       const data = (await res.json()) as { checklists?: PostReleaseChecklistSummary[] };
-      if (Array.isArray(data.checklists)) setChecklists(data.checklists);
+      if (!Array.isArray(data.checklists)) {
+        setFetchFailed(true);
+        return;
+      }
+      setChecklists(data.checklists);
+      setLoaded(true);
+      setFetchFailed(false);
     } catch {
       // 次回の更新で拾い直す
-    } finally {
-      setLoading(false);
+      setFetchFailed(true);
     }
   }, []);
 
@@ -128,7 +138,9 @@ export function usePostReleaseChecklists(enabled: boolean) {
     checklists,
     pendingChecklists,
     checklistByReleaseKey,
-    loading,
+    loaded,
+    // 取得済みの一覧があれば、その後の失敗では直前の値を使い続ける
+    failed: !loaded && fetchFailed,
     refresh,
     actions: useMemo(() => ({ markStatus, createIssue }), [markStatus, createIssue]),
   };

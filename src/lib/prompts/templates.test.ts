@@ -258,6 +258,7 @@ describe("並行状況と親子Issue（#1267）", () => {
     const prompt = buildImplementationPrompt(BASE);
     expect(prompt).toContain("向けPull Requestを作成する");
     expect(prompt).toContain("ローカルでの作業を終える時点で`11.local`を外す");
+    expect(prompt).toContain("~/apps/issue-deck/scripts/agent-own-branch.sh merge-develop");
     expect(prompt).not.toContain("ユーザーから指示されるまで作りません");
   });
 
@@ -272,6 +273,7 @@ describe("並行状況と親子Issue（#1267）", () => {
     expect(prompt).toContain("PRを作らない限り畳まれない");
     // コミットとpushまでは止めない（成果物を手元に残したまま終わらせない）
     expect(prompt).toContain("コミットとpush（`issue-1263`ブランチ）はいつでも行ってよい");
+    expect(prompt).not.toContain("agent-own-branch.sh merge-develop");
   });
 });
 

@@ -537,7 +537,6 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
         head,
         reviewFailedQuestion(decision.reason, decision.fixable, mac ? describeMacLine(mac) : null, {
           unverifiedOnly: decision.unverifiedOnly,
-          fixExhausted: decision.fixExhausted,
         }),
       );
     }

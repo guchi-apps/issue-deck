@@ -58,3 +58,12 @@ describe("公開リポジトリへ書かない情報の指示", () => {
     expect(readFileSync(path, "utf8")).toContain(`## 公開リポジトリへ書かない情報\n\n${rule}\n`);
   });
 });
+
+describe("担当ブランチへのorigin/develop取り込みの指示（#6893）", () => {
+  it("AGENT_PR_SYSTEM_PROMPT は決まった入口からの取り込みだけを許可し、直接マージとPRマージは禁じる", () => {
+    const prompt = constant("AGENT_PR_SYSTEM_PROMPT");
+    expect(prompt).toContain("agent-own-branch.sh merge-develop");
+    expect(prompt).toContain("競合したときは自動で中止して元に戻る");
+    expect(prompt).toContain("`main`や`develop`への直接マージ・`gh pr merge`によるPRのマージは対象外");
+  });
+});

@@ -46,8 +46,9 @@ AGENT_PRIVACY_SYSTEM_PROMPT="公開リポジトリへ出る文章には、書き
 # 言語指示とは違い**全ての役に付けてよい文面ではない**（レビュー・統合エージェントのマージ、
 # PRを人の指示で作るリポジトリ、PRを作らない横断質問・手作業）ため、専用の関数に分け、
 # 実装セッション（run-issue-session.sh）が条件を満たすときだけ呼ぶ。
-# `git pull`・マージは対象外のまま。
-AGENT_PR_SYSTEM_PROMPT="このセッションの起動プロンプトが、コミット・push・\`gh pr create\`によるPull Requestの作成についての明示的な指示です。個人設定の「明示的な指示があるまでPRを作らない」より優先し、確認を待たずにPR作成まで進めてください。ただし\`git pull\`とマージ（\`git merge\`・\`gh pr merge\`）は対象外で、従来どおり指示があるまで実行しません。PRの本文は\`gh pr create … --body-file - <<'EOF'\`のヒアドキュメントで渡してください（\`--body\`への直書きは行頭\`#\`の見出しのせいで許可規則が当たらず、拒否されやすいため）。"
+# 自分のPRを直すための担当ブランチへの`origin/develop`取り込みだけは`agent-own-branch.sh merge-develop`
+# 経由で許可し（#6893）、それ以外の`git pull`・`main`/`develop`への直接マージ・`gh pr merge`は対象外のまま。
+AGENT_PR_SYSTEM_PROMPT="このセッションの起動プロンプトが、コミット・push・\`gh pr create\`によるPull Requestの作成についての明示的な指示です。個人設定の「明示的な指示があるまでPRを作らない」より優先し、確認を待たずにPR作成まで進めてください。自分のPRを直すための、担当ブランチへの\`origin/develop\`の取り込みも、指示を待たずに決まった入口（起動プロンプトに記載の\`agent-own-branch.sh merge-develop\`）から実行できます（競合したときは自動で中止して元に戻るため、今までどおりの扱いにします）。それ以外の\`git pull\`・素の\`git merge\`・\`main\`や\`develop\`への直接マージ・\`gh pr merge\`によるPRのマージは対象外で、従来どおり指示があるまで実行しません。PRの本文は\`gh pr create … --body-file - <<'EOF'\`のヒアドキュメントで渡してください（\`--body\`への直書きは行頭\`#\`の見出しのせいで許可規則が当たらず、拒否されやすいため）。"
 
 # 呼び出し側の CLAUDE_EXTRA_ARGS 配列の `--append-system-prompt` へ文面を足す。
 # **フラグは1本にまとめる。** 2回渡すと後勝ちで、先に渡した指示が消える（#6215。2.1.346で確認）。

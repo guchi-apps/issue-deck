@@ -6,6 +6,7 @@ import { ChevronRight, ExternalLink, Loader2, Minus, Pause, RefreshCw } from "lu
 import { agentLabel, type AgentId } from "@/lib/agents/registry";
 import { ClaudeUsageCard } from "@/components/dashboard/claude-usage-card";
 import { CodexUsageCard } from "@/components/dashboard/codex-usage-card";
+import { GeminiUsageCard } from "@/components/dashboard/gemini-usage-card";
 import { GithubRestUsageCard } from "@/components/dashboard/github-rest-usage-card";
 import { useGithubRestUsage } from "@/hooks/use-github-rest-usage";
 import { RepositoryUsageTable } from "@/components/dashboard/repository-usage-table";
@@ -2096,20 +2097,24 @@ function PeriodSkeleton({ compact }: { compact: boolean }) {
 const PlanUsageSection = memo(function PlanUsageSection({
   claude,
   codex,
+  gemini,
   claudeNotConfigured,
   codexNotConfigured,
+  geminiNotConfigured,
   isLoading,
   error,
 }: {
   claude: SessionUsagePlan["planUsage"]["claude"];
   codex: SessionUsagePlan["planUsage"]["codex"];
+  gemini: SessionUsagePlan["planUsage"]["gemini"];
   claudeNotConfigured: boolean;
   codexNotConfigured: boolean;
+  geminiNotConfigured: boolean;
   isLoading: boolean;
   error: string | null;
 }) {
   return (
-    <section className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+    <section className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2 lg:grid-cols-3">
       <div>
         <p className="mb-1 text-xs font-semibold">Claude プラン枠</p>
         <ClaudeUsageCard
@@ -2126,6 +2131,15 @@ const PlanUsageSection = memo(function PlanUsageSection({
           isLoading={isLoading}
           error={error}
           notConfigured={codexNotConfigured}
+        />
+      </div>
+      <div>
+        <p className="mb-1 text-xs font-semibold">Gemini プラン枠</p>
+        <GeminiUsageCard
+          data={gemini}
+          isLoading={isLoading}
+          error={error}
+          notConfigured={geminiNotConfigured}
         />
       </div>
     </section>
@@ -2306,8 +2320,10 @@ export function SessionUsagePanel({
       <PlanUsageSection
         claude={plan.data?.planUsage.claude ?? null}
         codex={plan.data?.planUsage.codex ?? null}
+        gemini={plan.data?.planUsage.gemini ?? null}
         claudeNotConfigured={plan.data?.planNotConfigured.claude ?? false}
         codexNotConfigured={plan.data?.planNotConfigured.codex ?? false}
+        geminiNotConfigured={plan.data?.planNotConfigured.gemini ?? false}
         isLoading={plan.data === null && plan.error === null}
         error={plan.error}
       />

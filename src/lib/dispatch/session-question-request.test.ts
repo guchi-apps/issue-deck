@@ -267,7 +267,7 @@ describe("buildSessionQuestionAnswerCommentBody", () => {
   });
 
   it("フェンス入りの質問は、コマンドを箇条書きの下のコードブロックへ分ける", () => {
-    const question = "実行してよいですか？ ```bash VPS\npm2 status\n```";
+    const question = "`git pull` は実行できません。実行してよいですか？ ```bash VPS\npm2 status\n```";
     const body = buildSessionQuestionAnswerCommentBody({
       decision: "answer",
       questions: [{ ...QUESTIONS[0], question }],
@@ -276,7 +276,7 @@ describe("buildSessionQuestionAnswerCommentBody", () => {
     });
 
     expect(body).toContain(
-      "- **実行してよいですか？**\n  ```bash VPS\n  pm2 status\n  ```\n  - はい",
+      "- **`git pull` は実行できません。実行してよいですか？**\n  ```bash VPS\n  pm2 status\n  ```\n  - はい",
     );
   });
 
