@@ -709,8 +709,9 @@ if [[ "$AGENT_KIND" == "claude" ]]; then
   fi
   CLAUDE_EXTRA_ARGS+=(--disallowedTools "$SESSION_DISALLOWED_TOOLS")
   echo "#$ISSUE_NUMBER: 次のツールを使わせずに起動します: $SESSION_DISALLOWED_TOOLS"
-elif [[ "$AGENT_KIND" != "gemini" ]]; then
-  # （Geminiは起動引数の拒否規則で同じ2つを塞ぐ。`agent_cli_build_gemini_args`）
+elif [[ "$AGENT_KIND" != "gemini" && "$AGENT_KIND" != "codex" ]]; then
+  # （Geminiは起動引数の拒否規則、Codexは実行ルールで同じ2つを塞ぐ。`agent_cli_build_gemini_args`・
+  # `agent_cli_install_codex_rules`）
   # 基本セットも強制できない。**黙って落とさず、効いていないことを起動ログに残す**
   echo "#$ISSUE_NUMBER: 情報: $AGENT_DISPLAY_NAME では使わせないツールを強制できません（$SESSION_BASE_DISALLOWED_TOOLS はプロンプトの指示のみで効きます）。" >&2
 fi
@@ -1452,6 +1453,11 @@ codex)
   # 第2引数はワークスペースの根。ここは`cd`済みでworktreeそのものだが、**明示して渡す**
   # （gitの管理領域を`--add-dir`で開ける判定に使うので、暗黙の`$PWD`に頼らない。#2529）。
   agent_cli_build_codex_args "$CODEX_RESUME_THREAD" "$PWD"
+  if agent_cli_install_codex_rules "$PWD"; then
+    echo "#$ISSUE_NUMBER: Codexの実行ルールで pkill・killall を拒否します（.codex/rules/issue-deck.rules）。"
+  else
+    echo "#$ISSUE_NUMBER: 警告: Codexの実行ルールを書き出せませんでした（pkill・killall の禁止はプロンプトの指示のみで効きます）。" >&2
+  fi
   # git管理領域へ書けないままだと、実装を終えたあとコミット直前で無言のまま止まる（#3862）。
   GIT_WRITE_PROBE="$(agent_cli_codex_git_write_probe "$PWD" 2>/dev/null || true)"
   if [[ "${GIT_WRITE_PROBE%%$'\n'*}" == "broken" ]]; then

@@ -400,6 +400,34 @@ agent_cli_build_codex_args() {
   return 0
 }
 
+# Codexの実行ルールで`pkill`・`killall`を拒否する（#6804。Claude Codeの`--disallowedTools`に当たる）。
+#
+# 実行ルールは設定の層（ユーザー層・プロジェクト層）の`rules/`からしか読まれず、プロセス単位で渡す
+# 指定は無い（0.180.0）。ユーザー層は手で起こしたCodexにも効くため、**worktreeのプロジェクト層へ置く**。
+# プロジェクト層はリポジトリ本体を信頼しているときだけ読まれる（信頼の記録はworktreeではなく本体）。
+# コミットに混ざらないよう`info/exclude`にも足す。置けなければ1を返す（起動は止めない）。
+#
+# 引数: $1 ワークスペースの根（worktree）
+agent_cli_install_codex_rules() {
+  local workspace="${1:-$PWD}" rule_path=".codex/rules/issue-deck.rules" exclude
+
+  mkdir -p "$workspace/.codex/rules" 2>/dev/null || return 1
+  cat >"$workspace/$rule_path" <<'RULES' || return 1
+# issue-deckがセッションの起動時に書き出す（#6804）。編集しても次の起動で上書きされる。
+prefix_rule(
+    pattern = [["pkill", "/usr/bin/pkill", "/bin/pkill", "killall", "/usr/bin/killall", "/bin/killall"]],
+    decision = "forbidden",
+    justification = "同じホストの別セッションまで落とすため禁止です。lsof -ti :<ポート> などでPIDを引き、そのPIDだけを止めてください",
+    match = ["pkill -f next", "killall node"],
+    not_match = ["kill 1234"],
+)
+RULES
+
+  exclude="$(git -C "$workspace" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null)" || return 0
+  grep -qxF "/$rule_path" "$exclude" 2>/dev/null && return 0
+  mkdir -p "$(dirname "$exclude")" && printf '\n/%s\n' "$rule_path" >>"$exclude"
+}
+
 # 起動前にサンドボックスを組み立てられるか下見する（#2526）。判定結果を**1行目**に、
 # 判定の材料（codexが出したエラーの1行目）を**2行目以降**に出す。終了コードは常に0。
 #
