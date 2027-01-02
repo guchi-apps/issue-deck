@@ -69,13 +69,13 @@
 - フックの `SessionStart`・`PreInvocation` で作業中、`Stop`（裏の処理も終わったとき）で入力待ちを報告する。子エージェントの通知は除く。
 - 計画と質問は `submit-plan.sh`・`submit-question.sh` で出し、画面から答えられる。
 - 新規実行の一括停止・許可に対応する。
+- AI使用量画面の「Gemini プラン枠」に5時間枠・週間枠の使用率を表示する（#6874）。poller が `SESSION_USAGE_INTERVAL_MINUTES` 間隔で `agy usage --json` の `Gemini Models` グループを抽出し（`scripts/lib/gemini-usage.sh`）、`POST /api/dispatch/gemini-usage` 経由で `GeminiUsageSnapshot` に保存する。
 
 ## できないこと
 
 - 会話の再開（起こし直すと新しい会話になる）
 - 画面からの追加指示、別のAIへの引き継ぎ
 - 中断・停滞の自動再開、転記の表示
-- 使用量の表示
 - 端末の権限確認の検知と、画面からの承認
 - 計画レビュー・PRレビュー・公開前点検の実行
 - 手作業セッション

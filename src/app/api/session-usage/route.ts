@@ -5,6 +5,7 @@ import { requireUserId } from "@/lib/auth-user";
 import { fetchClaudeUsage, peekClaudeUsageWindows, type ClaudeUsageWindow } from "@/lib/claude/usage";
 import { db } from "@/lib/db";
 import { getCodexUsage } from "@/lib/dispatch/codex-usage";
+import { getGeminiUsage } from "@/lib/dispatch/gemini-usage";
 import {
   describeSessionStep,
   isSessionStepFresh,
@@ -438,17 +439,18 @@ async function getPlanOnly(): Promise<NextResponse> {
   // **取得に失敗しても画面は出す。** 非公開のヘッダに依存しているので、取れない日があっても
   // 「メーターが出ないだけ」で済ませる（設定画面と同じ扱い）。
   const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  const [claudePlanUsage, codexPlanUsage] = await Promise.all([
+  const [claudePlanUsage, codexPlanUsage, geminiPlanUsage] = await Promise.all([
     token ? fetchClaudeUsage(token).catch(() => null) : Promise.resolve(null),
     getCodexUsage().catch(() => null),
+    getGeminiUsage().catch(() => null),
   ]);
   const fiveHourWindow = claudePlanUsage?.windows.find((w) => w.key === "5h") ?? null;
   const quotaEstimate = await estimateQuota(fiveHourWindow);
 
   return NextResponse.json(
     {
-      planUsage: { claude: claudePlanUsage, codex: codexPlanUsage },
-      planNotConfigured: { claude: !token, codex: !codexPlanUsage },
+      planUsage: { claude: claudePlanUsage, codex: codexPlanUsage, gemini: geminiPlanUsage },
+      planNotConfigured: { claude: !token, codex: !codexPlanUsage, gemini: !geminiPlanUsage },
       quotaEstimate,
     },
     { headers: { "Cache-Control": "no-store" } },
