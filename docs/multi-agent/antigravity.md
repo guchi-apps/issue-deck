@@ -61,16 +61,6 @@
 - `hooks.json` で `hooks` に包むのは `PreToolUse`・`PostToolUse` だけ。`SessionStart`・`PreInvocation`・`Stop` は `{"type": "command", "command": …}` を直接並べる。形が違うとファイル全体が拒否され（ログに `Failed to parse hooks file`）、フックが1つも動かない（#6832）。
 - 読み込みと発火は、`--add-dir` で読ませた状態の `agy -p` を `--log-file` 付きで実行し、ログの `loaded 1 named hooks` で確かめられる。
 
-## 画面との連携
-
-- 起動とプロセス終了は、既存のランチャーと tmux 監視で報告する。
-- Gemini で実装した develop 向け PR のレビューと指摘の修正は、GitHub Actions の Claude が担当する。main へ直接マージする PR のレビューは、ホストで実行する Claude の PR レビューが担当する。
-- Gemini のセッションが動いている間は、レビュー指摘を画面から送れない（端末で伝えるか、終了後に依頼する）。
-- フックの `SessionStart`・`PreInvocation` で作業中、`Stop`（裏の処理も終わったとき）で入力待ちを報告する。子エージェントの通知は除く。
-- 計画と質問は `submit-plan.sh`・`submit-question.sh` で出し、画面から答えられる。
-- 新規実行の一括停止・許可に対応する。
-- AI使用量画面の「Gemini プラン枠」に5時間枠・週間枠の使用率を表示する（#6874）。poller が `SESSION_USAGE_INTERVAL_MINUTES` 間隔で `agy usage --json` の `Gemini Models` グループを抽出し（`scripts/lib/gemini-usage.sh`）、`POST /api/dispatch/gemini-usage` 経由で `GeminiUsageSnapshot` に保存する。
-
 ## 使用量の記録（#6918）
 
 pollerが`scripts/lib/gemini-session-usage.sh`で会話記録を集計し、Claude・Codexと同じ`POST /api/dispatch/session-usage`（`agent: "gemini"`）へ送る。非公開仕様なので、`agy`の更新で読めなくなったら記録が出なくなる。
@@ -81,6 +71,16 @@ pollerが`scripts/lib/gemini-session-usage.sh`で会話記録を集計し、Clau
 - 作業場所は`conversation_summaries.db`の`workspace_uris`（`.agy-hooks`の行は除く）
 - 単価はこのスクリプトと`src/lib/ai-model-pricing.ts`の2か所。キャッシュ書き込みの量は記録に無く、書き込みの割増は数えない
 - 30日ぶんの埋め戻しの印（`gemini-session-usage-backfill.stamp`）はClaude・Codexと別で、本番が受け付ける（`stored`あり・`skipped`が0）まで置かない
+
+## 画面との連携
+
+- 起動とプロセス終了は、既存のランチャーと tmux 監視で報告する。
+- Gemini で実装した develop 向け PR のレビューと指摘の修正は、GitHub Actions の Claude が担当する。main へ直接マージする PR のレビューは、ホストで実行する Claude の PR レビューが担当する。
+- Gemini のセッションが動いている間は、レビュー指摘を画面から送れない（端末で伝えるか、終了後に依頼する）。
+- フックの `SessionStart`・`PreInvocation` で作業中、`Stop`（裏の処理も終わったとき）で入力待ちを報告する。子エージェントの通知は除く。
+- 計画と質問は `submit-plan.sh`・`submit-question.sh` で出し、画面から答えられる。
+- 新規実行の一括停止・許可に対応する。
+- AI使用量画面の「Gemini プラン枠」に5時間枠・週間枠の使用率を表示する（#6874）。poller が `SESSION_USAGE_INTERVAL_MINUTES` 間隔で `agy usage --json` の `Gemini Models` グループを抽出し（`scripts/lib/gemini-usage.sh`）、`POST /api/dispatch/gemini-usage` 経由で `GeminiUsageSnapshot` に保存する。
 
 ## できないこと
 
