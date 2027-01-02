@@ -512,7 +512,7 @@ function QuestionBlock({
         )}
       </div>
       <p className="text-sm font-semibold leading-relaxed">
-        <QuestionText segments={segments} commandCount={commands.length} />
+        <QuestionText segments={segments} />
       </p>
       {commands.map((command, order) => (
         <QuestionCommandCard
@@ -592,30 +592,14 @@ function QuestionBlock({
   );
 }
 
-/**
- * 地の文の中のバッククォートを描く。抜き出したコマンドの位置には、下の枠を指す印を置く
- * （`commandCount`が1件なら番号を振らない）。
- */
-function QuestionText({
-  segments,
-  commandCount,
-}: {
-  segments: readonly QuestionTextSegment[];
-  commandCount: number;
-}) {
+/** 地の文のインラインコードを元の位置に描く。 */
+function QuestionText({ segments }: { segments: readonly QuestionTextSegment[] }) {
   return segments.map((segment, i) => {
     if (segment.type === "text") return <Fragment key={i}>{segment.value}</Fragment>;
-    if (segment.type === "code") {
-      return (
-        <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.92em] break-all">
-          {segment.value}
-        </code>
-      );
-    }
     return (
-      <span key={i} className="mx-0.5 rounded border bg-muted px-1.5 text-xs">
-        {commandCount === 1 ? "下のコマンド" : `コマンド${circledNumber(segment.index + 1)}`}
-      </span>
+      <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.92em] break-all">
+        {segment.value}
+      </code>
     );
   });
 }
