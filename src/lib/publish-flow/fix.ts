@@ -547,7 +547,8 @@ async function openIssueNumbers(ctx: Context, numbers: readonly number[]): Promi
 }
 
 /** 質問へ記録する回答 */
-export type AnswerRecord = { questionId: string; choice: string | null; text: string | null; userId: string };
+/** `userId`が`null`なのは、人ではなくIssueDeckが答えた場合（#6838） */
+export type AnswerRecord = { questionId: string; choice: string | null; text: string | null; userId: string | null };
 
 /** 開いている質問だけを回答済みにする。取れなければfalse */
 export async function claimAnswer(client: Prisma.TransactionClient, answer: AnswerRecord): Promise<boolean> {
@@ -585,7 +586,7 @@ export async function answerPublicationQuestion(input: {
   questionId: string;
   choice: string | null;
   text: string | null;
-  userId: string;
+  userId: string | null;
   /** 失敗したら理由を返す */
   rerunReview: () => Promise<string | null>;
 }): Promise<AnswerResult> {

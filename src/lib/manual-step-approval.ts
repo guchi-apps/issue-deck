@@ -63,6 +63,8 @@ const PASS_TOOLS = new Set([
   "KillBash",
   "ToolSearch",
   "Skill",
+  // サブエージェントが結果を親へ返すだけ
+  "SubagentHandback",
 ]);
 
 /**
@@ -83,6 +85,8 @@ const READ_ONLY_MCP_TOOLS = new Set(
     "list_repo_labels",
     "get_issue_deck_summary",
     "list_issue_deck_items",
+    "get_printer_status",
+    "list_data_sources",
   ].map((name) => `mcp__claude_ai_AIDE__${name}`),
 );
 
@@ -111,11 +115,10 @@ export function classifyManualStepToolCall(
     ]);
   }
 
-  // 外へ送る経路。URLは`curl`と同じ基準にし、検索語は任意の文字列を送れるので必ず承認を取る
-  if (toolName === "WebFetch" && typeof input.url === "string" && isReadableUrl(input.url)) {
-    return { kind: "pass" };
-  }
-  if (toolName === "WebFetch" || toolName === "WebSearch") {
+  // 公開されているページの閲覧と検索は読み取りとして通す（#6838）。手元・社内向けの宛先は承認へ回す
+  if (toolName === "WebSearch") return { kind: "pass" };
+  if (toolName === "WebFetch") {
+    if (typeof input.url === "string" && isPublicPageUrl(input.url)) return { kind: "pass" };
     return approval(render(toolName, input), "external", ["外部へ送信します"]);
   }
 
@@ -325,10 +328,14 @@ function checkCommand(command: ShellCommand, scope: Scope): Verdict {
  */
 function allowsGlob(program: string, word: string): boolean {
   if (program === "ls" || program === "stat") return true;
+  // 検索は、ソースコード・文書の拡張子に展開を絞った指定なら通す（#6838）
+  if ((program === "rg" || program === "grep") && SOURCE_GLOB.test(word)) return true;
   return program === "du" && /^[^-*][^*]*\/|^\/\*/.test(word);
 }
 
-const VERSION_PROGRAMS = new Set(["node", "npm", "pnpm", "claude", "codex"]);
+const SOURCE_GLOB = /^[^-*][^*]*\/[\w.-]*\*[\w.-]*\.(ts|tsx|js|mjs|cjs|md|sh|py|css|html|prisma)$/;
+
+const VERSION_PROGRAMS = new Set(["node", "npm", "pnpm", "claude", "codex", "agy"]);
 
 function checkCd(args: string[], scope: Scope): Verdict {
   if (args.length !== 1 || args[0].startsWith("-")) return no("移動先が読み取れません");
@@ -462,6 +469,9 @@ const RULES: Record<string, Rule> = {
   sha256sum: reader({}),
   file: reader({ bundle: "bi" }),
   cmp: reader({ bundle: "s" }),
+  // `-r`は、ディレクトリの中の`.env`まで出すので入れない
+  diff: reader({ bundle: "uqwbB", flags: ["--brief"] }),
+  base64: reader({ bundle: "d", flags: ["--decode"] }),
   sort: reader({ bundle: "nrufVh", values: { "-k": /^[\d.,nrbfV]+$/, "-t": ANY } }),
   // 2つ目の引数は書き込み先になる
   uniq: reader({ bundle: "cdui" }, { max: 1 }),
@@ -484,6 +494,9 @@ const RULES: Record<string, Rule> = {
   // 名前解決も宛先へ文字列を送るので、`curl`と同じく自分の公開ホストだけ
   dig: plain({}, (operand) => /^(\+short|A|AAAA|CNAME|MX|NS|TXT)$/.test(operand) || isOwnHost(operand)),
   host: plain({}, (operand) => isOwnHost(operand)),
+  tailscale: (args) => (args.length === 1 && args[0] === "status" ? OK : BAD_OPTION),
+  // 引数なしの`list`はラベルとPIDだけ
+  launchctl: (args) => (args.length === 1 && args[0] === "list" ? OK : BAD_OPTION),
   ping: plain({ values: { "-c": /^\d{1,2}$/, "-W": NUMBER } }, (operand) => isOwnHost(operand)),
   ss: plain({ bundle: "ltnua" }, () => false),
   ps: checkPs,
@@ -598,7 +611,7 @@ function checkPs(args: string[]): Verdict {
 
 /** `systemctl show`で出してよい項目。`Environment`・`ExecStart`などは秘密値を含みうる */
 const UNIT_PROPERTIES =
-  /^(NRestarts|ActiveState|SubState|LoadState|UnitFileState|Result|MainPID|ExecMainStatus|ExecMainCode|ActiveEnterTimestamp|InactiveEnterTimestamp|ExecMainStartTimestamp|ExecMainExitTimestamp)(,(NRestarts|ActiveState|SubState|LoadState|UnitFileState|Result|MainPID|ExecMainStatus|ExecMainCode|ActiveEnterTimestamp|InactiveEnterTimestamp|ExecMainStartTimestamp|ExecMainExitTimestamp))*$/;
+  /^(Id|ConditionResult|DropInPaths|NRestarts|ActiveState|SubState|LoadState|UnitFileState|Result|MainPID|ExecMainStatus|ExecMainCode|ActiveEnterTimestamp|InactiveEnterTimestamp|ExecMainStartTimestamp|ExecMainExitTimestamp)(,(Id|ConditionResult|DropInPaths|NRestarts|ActiveState|SubState|LoadState|UnitFileState|Result|MainPID|ExecMainStatus|ExecMainCode|ActiveEnterTimestamp|InactiveEnterTimestamp|ExecMainStartTimestamp|ExecMainExitTimestamp))*$/;
 
 function checkSystemctl(args: string[], scope: Scope): Verdict {
   const operands = readOperands(
@@ -681,7 +694,8 @@ const GIT_RULES: Record<string, OptionSpec> = {
   "ls-tree": { flags: ["--name-only"], bundle: "r" },
   blame: { values: { "-L": /^[\d,+]+$/ } },
   describe: { flags: ["--tags", "--always", "--dirty"] },
-  grep: { bundle: "nilwEFIcv", values: SEARCH_VALUES },
+  // `-O`は一致したファイルを別のプログラムで開くので入れない
+  grep: { bundle: "nilwEFIcvhoqHLP", values: SEARCH_VALUES },
 };
 
 function checkGit(args: string[], scope: Scope): Verdict {
@@ -716,8 +730,9 @@ function checkGit(args: string[], scope: Scope): Verdict {
   }
   if (sub === "fetch") {
     const operands = readOperands(subArgs, { flags: ["--quiet", "-q", "--prune", "--tags"] }, scope);
-    return operands && operands.length <= 2 && (operands[0] ?? "origin") === "origin" &&
-      /^[\w./-]*$/.test(operands[1] ?? "")
+    // `src:dst`はローカルの参照を書き換えるので通さない
+    return operands && (operands[0] ?? "origin") === "origin" &&
+      operands.slice(1).every((ref) => /^[\w./-]+$/.test(ref))
       ? OK
       : BAD_OPTION;
   }
@@ -726,15 +741,40 @@ function checkGit(args: string[], scope: Scope): Verdict {
   const operands = readOperands(subArgs, spec, scope);
   if (!operands) return BAD_OPTION;
   // チェックアウトの外では、2つのパスの比較（ディレクトリごと）として動く
-  if (sub === "diff" && operands.length > 1) return BAD_OPTION;
+  if (sub === "diff" && operands.length > 1 && !comparesRefs(subArgs, operands)) return BAD_OPTION;
   const targets = sub === "grep" ? operands.slice(patternCount(subArgs)) : operands;
   // `git diff <外のファイル> <外のファイル>`は、チェックアウトの外でも中身を出す
   return targets.every(
     (target) =>
-      !target.startsWith("/") && !target.split("/").includes("..") && !isSensitivePath(target.replace(/:/g, "/")),
+      !target.startsWith("/") && !target.split("/").includes("..") && !isSensitiveTracked(target),
   )
     ? OK
     : no("チェックアウトの外か、秘密値を含みうるファイルを読みます");
+}
+
+/** 参照の名前・コミットだと読める語。手元のパスの比較になる書き方を除くために絞る */
+const GIT_REF =
+  /^(HEAD|main|develop|origin\/[\w./-]+?|release\/\d[\w.]*|issue-\d+|[0-9a-f]{7,40})([~^]\d*)*(\.\.\.?[\w./~^-]*)?$/;
+
+/**
+ * 2語以上の`git diff`が、参照どうしの比較か（#6838）。`--`があればその前が、無ければすべてが参照であること。
+ * `git diff -- a b`はチェックアウトの外でディレクトリの比較になるので、参照が1つも無ければ通さない。
+ */
+function comparesRefs(args: string[], operands: string[]): boolean {
+  const end = args.indexOf("--");
+  const paths = end === -1 ? 0 : args.length - end - 1;
+  const refs = operands.slice(0, operands.length - paths);
+  return refs.length > 0 && refs.every((ref) => GIT_REF.test(ref));
+}
+
+/** gitが追跡しているソースコード・文書は、名前に`token`などが入っていても秘密値ではない */
+function isSensitiveTracked(target: string): boolean {
+  const file = target.replace(/:/g, "/");
+  const name = path.posix.basename(file);
+  if (/\.(ts|tsx|js|mjs|cjs|md|sh|py|css|html|prisma)$/.test(name) && !name.startsWith(".")) {
+    return isSensitivePath(path.posix.dirname(file));
+  }
+  return isSensitivePath(file);
 }
 
 // ── gh ─────────────────────────────────────────────────────────
@@ -742,7 +782,7 @@ function checkGit(args: string[], scope: Scope): Verdict {
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/;
 
 const GH_READ_OPTIONS: OptionSpec = {
-  flags: ["--comments", "-c", "--log", "--log-failed", "--name-only", "--patch", "--required", "--watch", "--exit-status", "--paginate", "--slurp", "-v", "--verbose"],
+  flags: ["--comments", "-c", "--log", "--log-failed", "--name-only", "--patch", "--required", "--watch", "--exit-status", "--paginate", "--slurp", "-v", "--verbose", "--no-archived", "--archived"],
   values: {
     "-R": REPOSITORY, "--repo": REPOSITORY, "--json": /^[\w,]+$/,
     "-q": isSafeJqFilter, "--jq": isSafeJqFilter,
@@ -751,6 +791,8 @@ const GH_READ_OPTIONS: OptionSpec = {
     "-j": NUMBER, "--job": NUMBER, "-b": WORD, "--branch": WORD, "--workflow": ANY,
     "-H": WORD, "--head": WORD, "-B": WORD, "--base": WORD, "-e": WORD, "--event": WORD,
     "--commit": WORD, "--attempt": NUMBER, "-i": NUMBER, "--interval": NUMBER,
+    "--owner": WORD, "--match": WORD, "--updated": /^[<>=.\d:T+-]+$/, "--created": /^[<>=.\d:T+-]+$/,
+    "--visibility": WORD,
   },
 };
 
@@ -762,6 +804,8 @@ const GH_READ_COMMANDS = new Set([
   "repo view", "repo list",
   "workflow view", "workflow list",
   "label list",
+  // 名前と更新日時だけが出る（秘密値は返らない）
+  "secret list", "variable list",
   "search issues", "search prs", "search code", "search repos",
 ]);
 
@@ -785,13 +829,24 @@ function checkGh(args: string[], scope: Scope): Verdict {
   return no(`\`gh ${[group, action].filter(Boolean).join(" ")}\`は、GitHubの状態を変えることがあります`);
 }
 
-/** GETだけ。値を付けると既定がPOSTに変わるので、`-f`・`-F`・`--input`は入れない */
+/**
+ * GETだけ。値を付けると既定がPOSTに変わるので、`-f`は`-X GET`を明記したときだけ通す。
+ * `-F`・`--input`はファイルを送れるので入れない。ヘッダは形式の指定（`Accept`）だけ。
+ */
 function checkGhApi(args: string[], scope: Scope): Verdict {
+  const explicitGet = args.some(
+    (arg, i) => arg === "--method=GET" || ((arg === "-X" || arg === "--method") && args[i + 1] === "GET"),
+  );
+  const isAccept = (value: string) => /^accept: [\w.+/-]+$/i.test(value);
   const operands = readOperands(
     args,
     {
       flags: ["--paginate", "--slurp", "-i", "--include"],
-      values: { "-X": /^GET$/, "--method": /^GET$/, "-q": isSafeJqFilter, "--jq": isSafeJqFilter },
+      values: {
+        "-X": /^GET$/, "--method": /^GET$/, "-q": isSafeJqFilter, "--jq": isSafeJqFilter,
+        "-H": isAccept, "--header": isAccept,
+        ...(explicitGet && { "-f": /^[\w.]+=[\s\S]*$/ }),
+      },
     },
     scope,
   );
@@ -832,8 +887,8 @@ function checkCurl(args: string[], scope: Scope): Verdict {
   const operands = readOperands(
     args,
     {
-      bundle: "fsSLI46",
-      flags: ["--fail", "--silent", "--show-error", "--location", "--head", "--compressed", "--fail-with-body"],
+      bundle: "fsSLIi46",
+      flags: ["--include", "--fail", "--silent", "--show-error", "--location", "--head", "--compressed", "--fail-with-body"],
       values: {
         "-o": isOutput, "--output": isOutput,
         // `@ファイル`は読み込み、`%output{…}`は書き込みになる
@@ -864,6 +919,28 @@ const READABLE_URL = new RegExp(
 );
 
 const isReadableUrl = (value: string) => READABLE_URL.test(value);
+
+/** 名前だけで手元・社内向けと分かる宛先と、任意のアドレスへ解決できる宛先 */
+const PRIVATE_SUFFIX = /\.(local|localhost|internal|lan|home|arpa|test|invalid|ts\.net|sslip\.io|nip\.io)$/;
+
+/**
+ * `WebFetch`で承認なしに開いてよいURL（#6838）。**ドットを含む公開のドメイン名だけ**を通し、IPアドレス・
+ * 認証情報・ポート指定・社内向けの名前は承認へ回す。自分の公開ドメインはGETで状態が変わる受け口が
+ * あるので、`curl`と同じくクエリ無しに限る。
+ */
+function isPublicPageUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  const host = url.hostname.toLowerCase();
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.port) return false;
+  // 末尾が英字の区切りだけ（IPv4・IPv6・数値表記を除く）
+  if (!/^([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/.test(host) || PRIVATE_SUFFIX.test(host)) return false;
+  return isOwnHost(host) ? isReadableUrl(value) : true;
+}
 
 const OWN_HOST = new RegExp(`^([a-z0-9-]+\\.)*(${OWN_DOMAINS.join("|")})$`, "i");
 const isOwnHost = (value: string) => OWN_HOST.test(value);
