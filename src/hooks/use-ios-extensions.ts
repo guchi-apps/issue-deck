@@ -46,7 +46,7 @@ export function useIosExtensionsCount() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(async () => {
+    const load = async () => {
       try {
         const response = await fetch("/api/repositories/ios-extensions?summary=1");
         const json = (await response.json().catch(() => null)) as IosExtensionsResponse;
@@ -55,7 +55,8 @@ export function useIosExtensionsCount() {
       } catch {
         setCount("failed");
       }
-    }, 0);
+    };
+    const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [update]);
 

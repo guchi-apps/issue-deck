@@ -115,7 +115,7 @@ export function useIssuePullRequests(
         intervalId = null;
       }
       intervalMs = next;
-      if (next !== null) intervalId = setInterval(() => load(true), next);
+      if (next !== null) intervalId = setInterval(() => void load(true), next);
     }
 
     async function load(fromPolling: boolean) {

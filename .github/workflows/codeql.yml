@@ -1,0 +1,48 @@
+name: CodeQL
+
+# 静的解析（#6740）。範囲と仕分けの基準は docs/static-analysis.md。
+#
+# **PR・pushでは走らせない。** 解析は数分かかり、PRのチェックに加わるとissue-deckのCI表示が
+# その間「実行中」のままになる。週1回と手動実行だけにする。
+on:
+  schedule:
+    # 月曜 03:17（日本時間）
+    - cron: "17 18 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # Swift（ios/）はmacOSでのビルドが要るため対象外
+        language: [javascript-typescript, actions, python]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: CodeQLの初期化
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: 解析して結果を登録
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}

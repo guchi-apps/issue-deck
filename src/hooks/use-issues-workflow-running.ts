@@ -92,7 +92,7 @@ export function useIssuesWorkflowRunning(
     }
 
     poll().catch(console.error);
-    const intervalId = setInterval(poll, POLL_INTERVAL_MS);
+    const intervalId = setInterval(() => void poll(), POLL_INTERVAL_MS);
 
     return () => {
       cancelled = true;

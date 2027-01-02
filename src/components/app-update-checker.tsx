@@ -61,11 +61,12 @@ export function AppUpdateChecker({ currentVersion }: AppUpdateCheckerProps) {
       }
     }
 
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    const intervalId = window.setInterval(checkForUpdate, POLL_INTERVAL_MS);
+    const onVisibilityChange = () => void handleVisibilityChange();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    const intervalId = window.setInterval(() => void checkForUpdate(), POLL_INTERVAL_MS);
 
     return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.clearInterval(intervalId);
     };
   }, [currentVersion]);

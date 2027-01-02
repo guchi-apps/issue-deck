@@ -93,7 +93,7 @@ function Timeline({ sessionId }: { sessionId: string | undefined }) {
     };
 
     void load();
-    const timer = window.setInterval(load, 20_000);
+    const timer = window.setInterval(() => void load(), 20_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);

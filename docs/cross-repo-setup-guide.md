@@ -545,6 +545,7 @@ CLAUDE.mdに**無いことを明記**しておかないと、エージェント�
 | `release.yml` | リリースタグ関連の処理 | issue-deck固有。不要 |
 | `release-flow-version.yml` | 新方式の公開フロー（#5713）の版上げ。issue-deckが点検に合格したリリースブランチへ`workflow_dispatch`で起動し、版ファイル・更新履歴・iOSの版番号だけの1コミットを積む。**トリガー定義のみ**で本体は`reusable-release-flow-version.yml`（#5881） | **新方式へ切り替えるリポジトリだけ**に薄いcallerを置く（`publish-flow-rollout.md`「版上げのcaller」） |
 | `load-secrets-check.yml` | シークレットの供給元（GitHub／1Password）を検証する（`workflow_dispatch`）。本番には触れず、解決できたかどうかと解決できなかった項目名だけを報告する（#1306） | **展開時に有用。** 対象リポジトリへGitHub側のsecret/variableを投入したあと、`deploy.yml`を切り替える前にこれで確認できる |
+| `codeql.yml` | CodeQLで静的解析する（週1回と手動実行。#6740。[docs/static-analysis.md](static-analysis.md)） | issue-deck固有。配布しない |
 | `ios-rebuild-notice.yml` | develop→mainのPRに、iOSアプリの入れ直しが要る変更（`ios/`の実質的な差分）が含まれるとき、PRへコメントで知らせる（#448） | issue-deck固有（iOSアプリを持つリポジトリのみ）。不要 |
 | `ios-testflight-trigger.yml` | 本番デプロイ（Deploy to Production）の成功を受けて`ios-testflight.yml`を起動する薄い起動役（#591） | issue-deck固有（iOSアプリを持つリポジトリのみ）。不要 |
 | `ios-testflight.yml` | iOSアプリ本体の更新が要るリリースだけ、TestFlightの内部テストグループへ自動配布する（#591・#3846）。App Store Connect APIキーとして`ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`のSecretsと、署名用の固定の開発用証明書として`IOS_DEV_CERT_P12`・`IOS_DEV_CERT_PASSWORD`のSecretsを使う（未登録でもWebのデプロイは失敗せず、iOS配布のジョブだけが止まる） | issue-deck固有（iOSアプリを持つリポジトリのみ）。不要 |

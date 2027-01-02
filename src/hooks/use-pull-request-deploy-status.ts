@@ -83,7 +83,7 @@ export function usePullRequestDeployStatus(
 
     function schedule() {
       if (cancelled || !isPendingPullRequestDeployStatus(lastStatus)) return;
-      timerId = setTimeout(poll, ACTIVE_POLL_INTERVAL_MS);
+      timerId = setTimeout(() => void poll(), ACTIVE_POLL_INTERVAL_MS);
     }
 
     async function poll() {

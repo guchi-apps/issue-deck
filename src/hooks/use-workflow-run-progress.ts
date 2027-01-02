@@ -71,7 +71,7 @@ export function useWorkflowRunProgress(
     setIsLoading(true);
     setError(null);
     fetchProgress().catch(console.error);
-    const intervalId = setInterval(fetchProgress, POLL_INTERVAL_MS);
+    const intervalId = setInterval(() => void fetchProgress(), POLL_INTERVAL_MS);
 
     return () => {
       cancelled = true;
