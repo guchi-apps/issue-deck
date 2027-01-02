@@ -120,6 +120,7 @@ describe("agent-own-branch.sh", () => {
     // マージコミットが作られている（親が2つ）
     const parents = git(dir, "rev-list", "--parents", "-n", "1", "HEAD").trim().split(" ");
     expect(parents).toHaveLength(3);
+    expect(git(dir, "log", "-1", "--format=%an <%ae>").trim()).toBe("Claude Code <claude-code@example.com>");
   });
 
   it("merge-develop で競合したときはマージを中止して元の状態へ戻す", () => {

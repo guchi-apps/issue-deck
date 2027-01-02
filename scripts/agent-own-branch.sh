@@ -35,7 +35,9 @@ merge_develop() {
   git fetch origin +refs/heads/develop:refs/remotes/origin/develop
 
   local merge_status=0
-  git merge --no-edit refs/remotes/origin/develop || merge_status=$?
+  # マージコミットのAuthorは実行ホストのgit設定に任せない（CLAUDE.md「共通ルール」。#6916）
+  GIT_AUTHOR_NAME="Claude Code" GIT_AUTHOR_EMAIL="claude-code@example.com" \
+    git merge --no-edit refs/remotes/origin/develop || merge_status=$?
   if [[ "$merge_status" -eq 0 ]]; then
     return 0
   fi
