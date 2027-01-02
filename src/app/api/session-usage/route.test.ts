@@ -55,6 +55,7 @@ vi.mock("@/lib/claude/usage", () => ({
   },
 }));
 vi.mock("@/lib/dispatch/codex-usage", () => ({ getCodexUsage: vi.fn().mockResolvedValue(null) }));
+vi.mock("@/lib/dispatch/gemini-usage", () => ({ getGeminiUsage: vi.fn().mockResolvedValue(null) }));
 
 vi.mock("@/lib/dispatch/sessions", () => ({
   get listDispatchSessions() {
@@ -445,8 +446,8 @@ describe("GET /api/session-usage", () => {
 
     expect(response.status).toBe(200);
     expect(fetchClaudeUsage).toHaveBeenCalledWith("test-token");
-    expect(body.planUsage).toEqual({ claude, codex: null });
-    expect(body.planNotConfigured).toEqual({ claude: false, codex: true });
+    expect(body.planUsage).toEqual({ claude, codex: null, gemini: null });
+    expect(body.planNotConfigured).toEqual({ claude: false, codex: true, gemini: true });
     expect(body.quotaEstimate).toEqual({
       usdPerPercent: 6 / 20,
       windowStartMs: Date.parse("2026-08-30T01:00:00.000Z"),
