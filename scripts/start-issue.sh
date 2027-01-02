@@ -843,6 +843,7 @@ result = (
     .replace("{{ARTIFACT_INSTRUCTIONS}}", artifact_instructions)
     .replace("{{PLAN_INSTRUCTIONS}}", plan_instructions)
     .replace("{{PLAN_COMMENT_NOTE}}", plan_comment_note)
+    .replace("{{ISSUE_DECK_SCRIPTS_DIR}}", scripts_dir)
 )
 # `<!-- private-context:… -->`は印だけを消す（DeepSeekのセッションは別のひな形を使う。#6783）
 result = re.sub(r"^<!-- private-context:(?:start|end) -->\n", "", result, flags=re.M)

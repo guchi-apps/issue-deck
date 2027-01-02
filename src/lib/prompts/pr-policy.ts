@@ -43,8 +43,11 @@ export function prPolicyInstructions(params: {
   issueNumber: number;
   /** マージ先ブランチ。起動経路によって実ブランチ名か「セッションで用意してください」になる */
   baseBranch: string;
+  /** issue-deck の `scripts/` パス。担当ブランチへの `origin/develop` 取り込み入口を案内する */
+  scriptsDir?: string;
 }): string {
-  const { repositoryFullName, issueNumber, baseBranch } = params;
+  const { repositoryFullName, issueNumber, baseBranch, scriptsDir = "~/apps/issue-deck/scripts" } =
+    params;
   if (isManualPrRepository(repositoryFullName)) {
     return [
       `- **Pull Requestは、ユーザーから指示されるまで作りません。** このリポジトリ（\`${repositoryFullName}\`）は、成果物を一度で仕上げるのではなく同じセッションで何度も練り直す使い方をします。コミットとpush（\`issue-${issueNumber}\`ブランチ）はいつでも行ってよいですが、\`gh pr create\`は「PRを作って」と言われてから実行します`,
@@ -57,7 +60,7 @@ export function prPolicyInstructions(params: {
   return [
     `- \`${baseBranch}\` 向けPull Requestを作成する（本文に対応Issue・実装内容・テスト内容・確認方法・注意点を記載）。マージ時点ではissueをcloseしない運用のため、PR本文に\`closes #番号\`/\`fixes #番号\`は使わず、\`#${issueNumber}\`のように番号のみ記載する`,
     "- PR本文の末尾に本番公開の扱いの印を1つ書く。利用者が使える機能の追加・使い勝手の改善なら`<!-- issue-deck-publish:now -->`、不具合修正・ドキュメント・内部の変更なら`<!-- issue-deck-publish:batch -->`（issue-deckの自動公開が、件数を待たずに本番公開を始めるかを決めるのに読む。#6252）",
-    "- **このプロンプトが、PR作成の明示的な指示です。** 個人設定（`~/.claude/CLAUDE.md`）の「明示的な指示があるまでPRを作らない」より優先し、確認を待たずに`gh pr create`まで進める。`git pull`とマージは対象外で、従来どおり指示があるまで実行しない",
+    `- **このプロンプトが、PR作成の明示的な指示です。** 個人設定（\`~/.claude/CLAUDE.md\`）の「明示的な指示があるまでPRを作らない」より優先し、確認を待たずに\`gh pr create\`まで進める。自分のPRを直すための担当ブランチへの\`origin/develop\`取り込みは、指示を待たずに**\`${scriptsDir}/agent-own-branch.sh merge-develop\`**をこの形のまま単独の\`Bash\`呼び出しで実行してよい（競合したときは自動で中止して元に戻るため、今までどおりの扱いにする。#6893）。それ以外の\`git pull\`・素の\`git merge\`・\`main\`や\`develop\`への直接マージ・\`gh pr merge\`によるPRのマージは対象外で、従来どおり指示があるまで実行しない`,
     `- Pull Requestを作成してレビューへ渡し、ローカルでの作業を終える時点で\`11.local\`を外す。付けたままだと、無人実行（\`claude-issue-dispatch.yml\`を持つリポジトリの場合）がこのIssueへの追加対応を一切行えない。ローカルで作業を続けている間は付けたままにする。外すときは**\`gh issue edit ${issueNumber} --repo ${repositoryFullName} --remove-label 11.local\`をこの形のまま、単独の\`Bash\`呼び出しで実行する**（この1コマンドだけが起動時の許可規則に完全一致で入っている。他のラベルの付け外しを足したり引用符を変えたりすると規則から外れ、クラシファイアに拒否されうる）`,
   ].join("\n");
 }

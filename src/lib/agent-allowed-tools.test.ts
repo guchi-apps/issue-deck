@@ -336,6 +336,65 @@ describe("agent_allowed_tools", () => {
       expect(pushAllowedTools()).toBe("");
     });
   });
+
+  describe("担当ブランチへのorigin/develop取り込みだけの規則（#6893）", () => {
+    function mergeDevelopAllowedTools(...args: string[]): string {
+      return execFileSync(
+        "bash",
+        ["-c", 'set -u; source "$0"; agent_merge_develop_allowed_tools "$@"', SCRIPT_PATH, ...args],
+        { encoding: "utf-8" },
+      );
+    }
+
+    const rule = mergeDevelopAllowedTools("6893", "issue-6893", "/home/guchi/apps/issue-deck/scripts");
+
+    it("決まった入口の絶対パス1コマンドだけを完全一致で許可する", () => {
+      expect(rule).toBe("Bash(/home/guchi/apps/issue-deck/scripts/agent-own-branch.sh merge-develop)");
+      expect(rule.endsWith(":*)")).toBe(false);
+      // 末尾の`/`は落とす。
+      expect(
+        mergeDevelopAllowedTools("6893", "issue-6893", "/home/guchi/apps/issue-deck/scripts/"),
+      ).toBe(rule);
+    });
+
+    it("基本の規則には入らない（レビュー・統合・手作業セッションへは渡らない）", () => {
+      expect(rules).not.toContain(rule);
+    });
+
+    it("素のgit merge・PRマージ・相対パス・余分な引数は通さない", () => {
+      const inner = rule.replace(/^Bash\(/, "").replace(/\)$/, "");
+      const forbidden = [
+        "git merge origin/develop",
+        "git merge develop",
+        "git pull",
+        "gh pr merge 1",
+        "scripts/agent-own-branch.sh merge-develop",
+        "/home/guchi/apps/issue-deck/scripts/agent-own-branch.sh merge-develop origin/main",
+        "/home/guchi/apps/issue-deck/scripts/agent-own-branch.sh push",
+      ];
+      for (const command of forbidden) {
+        expect(inner).not.toBe(command);
+      }
+    });
+
+    it("担当ブランチ以外・不正なIssue番号・安全でないscripts_dirでは何も足さない", () => {
+      for (const args of [
+        ["6893", "develop", "/opt/scripts"],
+        ["6893", "main", "/opt/scripts"],
+        ["6893", "issue-6894", "/opt/scripts"],
+        ["0", "issue-0", "/opt/scripts"],
+        ["", "issue-", "/opt/scripts"],
+        ["6893", "issue-6893", "scripts"],
+        ["6893", "issue-6893", "/tmp/a b/scripts"],
+        ["6893", "issue-6893", "/tmp/a,b/scripts"],
+        ["6893", "issue-6893", "/tmp/*/scripts"],
+        ["6893", "issue-6893", ""],
+      ]) {
+        expect(mergeDevelopAllowedTools(...args), args.join(" ")).toBe("");
+      }
+      expect(mergeDevelopAllowedTools()).toBe("");
+    });
+  });
 });
 
 describe("agent_gemini_allowed_tools", () => {

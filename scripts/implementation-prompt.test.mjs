@@ -207,8 +207,19 @@ describe("実装プロンプトの生成", () => {
   });
 
   it("どちらのエージェントでも未置換のプレースホルダを残さない", () => {
-    for (const agent of ["claude", "codex"]) {
+    for (const agent of ["claude", "codex", "gemini"]) {
       expect(render(agent)).not.toMatch(/\{\{[A-Z_]+\}\}/);
+    }
+  });
+
+  // #6893: 自分のPRを直すための担当ブランチへのorigin/develop取り込みは決まった入口を通す
+  it("担当ブランチへのorigin/develop取り込みを絶対パスの決まった入口で案内する（#6893）", () => {
+    for (const agent of ["claude", "codex", "gemini"]) {
+      for (const prompt of [render(agent), renderGeneric(agent)]) {
+        expect(prompt).toContain(`\`${scriptsDir}/agent-own-branch.sh merge-develop\``);
+        expect(prompt).toContain("競合したときは自動で中止して元に戻る");
+        expect(prompt).toContain("`main`や`develop`への直接マージ・`gh pr merge`によるPRのマージは対象外");
+      }
     }
   });
 

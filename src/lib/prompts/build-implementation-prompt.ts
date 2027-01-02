@@ -306,6 +306,7 @@ export function buildImplementationPrompt(params: {
       repositoryFullName,
       issueNumber,
       baseBranch: PROVIDED_BY_SESSION,
+      scriptsDir: ISSUE_DECK_SCRIPTS_DIR_ON_SUBPC,
     }),
     "{{SHARED_CONTEXT_INSTRUCTIONS}}": sharedContextInstructions(repositoryFullName),
     // 添付画像の取得スクリプト（#2967）。ランチャー経路は同期コピーの絶対パスを埋めるが、
