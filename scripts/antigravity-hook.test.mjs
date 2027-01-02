@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,7 +9,8 @@ let dir;
 let env;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "issue-deck-agy-"));
+  // macOSの一時ディレクトリはシンボリックリンク配下で、gitと$PWDは実体のパスを返す
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "issue-deck-agy-")));
   mkdirSync(join(dir, "bin"));
   const fake = (name, text) =>
     writeFileSync(join(dir, "bin", name), "#!/bin/bash\n" + text + "\n", { mode: 0o755 });
