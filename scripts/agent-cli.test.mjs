@@ -113,6 +113,26 @@ describe("agent_cli_resolve_kind", () => {
   });
 });
 
+// Codexの実行ルール（#6804）
+describe("agent_cli_install_codex_rules", () => {
+  it("pkill・killallを拒否するルールをworktreeへ置き、コミット対象にしない", () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "agent-cli-rules-"));
+    const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+    git("init", "-q");
+
+    const install = `agent_cli_install_codex_rules ${JSON.stringify(repo)}`;
+    expect(run([install, install].join("\n")).status).toBe(0);
+
+    const rules = fs.readFileSync(path.join(repo, ".codex/rules/issue-deck.rules"), "utf8");
+    expect(rules).toContain('decision = "forbidden"');
+    expect(rules).toContain('"pkill"');
+    expect(rules).toContain('"killall"');
+    expect(git("status", "--porcelain")).toBe("");
+    const exclude = fs.readFileSync(path.join(repo, ".git/info/exclude"), "utf8");
+    expect(exclude.match(/issue-deck\.rules/g)).toHaveLength(1);
+  });
+});
+
 describe("agent_cli_build_codex_args", () => {
   it("既定は workspace-write ＋ 承認なし ＋ ネットワーク許可", () => {
     expect(codexArgs()).toEqual([
