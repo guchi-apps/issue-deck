@@ -200,10 +200,10 @@ describe("SidebarNav さらに表示（#6530）", () => {
     expect(menuLabels()).toEqual([...MAIN_LABELS, "確認環境", "さらに表示"]);
   });
 
-  it("依存待ちは「実行中」に添え、押すと依存待ちの一覧へ進む（#6679）", () => {
+  it("相手待ちは「実行中」の直前の行で、押すと依存待ちの一覧へ進む（#6898）", () => {
     renderSidebar(NO_PULL_REQUESTS, { ...NAV_COUNTS, "dependency-wait": 2 });
-    expect(screen.getByRole("button", { name: "相手待ち 2件" })).toBeTruthy();
-    expect(screen.queryByText("Issue：依存待ち")).toBeNull();
+    const labels = menuLabels();
+    expect(labels[labels.indexOf("Issue：実行中") - 1]).toBe("Issue：相手待ち");
   });
 });
 
@@ -326,6 +326,7 @@ describe("SidebarNav", () => {
       "iOS拡張",
       "コードレビュー",
       "予約実行",
+      "Issue：相手待ち",
       "Issue：実行中",
       "PR：検証中",
       "PR：本番公開",

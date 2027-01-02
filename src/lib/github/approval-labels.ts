@@ -335,7 +335,7 @@ export const LABEL_FILTER_PRESETS: readonly LabelFilterPreset[] = [
   // 条件は「未着手」と同じで、依存待ちの扱いだけが逆。2つを足すと分ける前の「未着手」になる（#6254）
   {
     key: "dependency-wait",
-    label: "依存待ち",
+    label: "相手待ち",
     labels: [],
     excludeLabels: [CHECK_USER_LABEL, MANUAL_STEP_LABEL],
     excludeQuestions: true,

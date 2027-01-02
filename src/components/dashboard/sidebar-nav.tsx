@@ -277,7 +277,6 @@ export function SidebarNavView({
     emphasis = "none",
     busy = false,
     title,
-    sub,
   }: NavRow) {
     return (
       <li key={key}>
@@ -298,18 +297,6 @@ export function SidebarNavView({
           {/* 強調の使い分けと見た目は`NavCount`（スマホのホームと共通） */}
           <NavCount count={count} emphasis={emphasis} />
         </button>
-        {sub && (
-          <button
-            type="button"
-            onClick={sub.onClick}
-            className={cn(
-              "w-full rounded-md py-1 pr-2 pl-7 text-left text-xs text-muted-foreground underline underline-offset-2 hover:bg-accent",
-              sub.active && "bg-accent font-medium",
-            )}
-          >
-            {sub.label}
-          </button>
-        )}
       </li>
     );
   }
@@ -394,21 +381,8 @@ export function SidebarNavView({
           count: nightlyRunQueuedCount,
           title: "次の5時間枠の予定、直近の結果を見る",
         },
-        {
-          ...issueViewRow("in-progress"),
-          // 依存待ちは「実行中」から辿る（#6679）。開いている間は、閉じたメニューにも残す
-          active:
-            (activeView === "in-progress" || activeView === "dependency-wait") &&
-            activePane === "issues",
-          sub:
-            navCounts["dependency-wait"] > 0
-              ? {
-                  label: `相手待ち ${navCounts["dependency-wait"]}件`,
-                  active: activeView === "dependency-wait" && activePane === "issues",
-                  onClick: () => onSelectView("dependency-wait"),
-                }
-              : undefined,
-        },
+        issueViewRow("dependency-wait"),
+        issueViewRow("in-progress"),
         pullRequestRow("in-progress"),
       ],
     },

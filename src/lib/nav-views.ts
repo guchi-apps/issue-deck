@@ -291,7 +291,7 @@ const PC_LABELS: Partial<Record<NavViewId, string>> = {
   "check-user": "確認待ち",
   "manual-step": "作業待ち",
   "not-started": "Issue：未着手",
-  "dependency-wait": "Issue：依存待ち",
+  "dependency-wait": "Issue：相手待ち",
   "in-progress": "Issue：実行中",
   "release-pending": "Issue：本番反映待ち",
   "release-leftover": "Issue：公開済み・残作業",

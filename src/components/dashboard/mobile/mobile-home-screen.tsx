@@ -415,7 +415,7 @@ const HOME_TILE_GROUPS: { id: HomeTileGroupId; label: string }[] = [
 ];
 
 /** 「あなたの番」のカードに集めたので、タイルには出さない項目（#6679） */
-const HOME_TILE_HIDDEN = new Set(["release-leftover", "dependency-wait", "pr:completed"]);
+const HOME_TILE_HIDDEN = new Set(["release-leftover", "pr:completed"]);
 
 /**
  * どのタイルをどのグループのどの順に置くか（#3650）。**組み直しの規則はここの1か所だけ**。
@@ -424,9 +424,20 @@ const HOME_TILE_HIDDEN = new Set(["release-leftover", "dependency-wait", "pr:com
  * 出なくなることはない（PCと同じ並びに揃える約束は#3650で外した）。
  */
 const HOME_TILE_LAYOUT: Record<HomeTileGroupId, string[]> = {
-  progress: ["not-started", "nightly-run", "in-progress", "pr:in-progress", "release-pending", "pr:release"],
+  progress: [
+    "not-started",
+    "nightly-run",
+    "dependency-wait",
+    "in-progress",
+    "pr:in-progress",
+    "release-pending",
+    "pr:release",
+  ],
   list: ["all", "pr:all", "repos", "code-review", "remote-sessions", "ideas", "ios-extensions", "preview"],
 };
+
+/** 2列ぶんを使うタイル。「進行」は7枚なので、先頭を横幅いっぱいにして空きマスを作らない（#6898） */
+const HOME_TILE_WIDE = "not-started";
 
 type HomeTile = {
   key: string;
@@ -438,8 +449,6 @@ type HomeTile = {
   busy: boolean;
   title?: string;
   onClick: () => void;
-  /** タイルの下端に置く2つ目の押し先（「実行中」の「相手待ち」。#6679） */
-  sub?: { label: string; onClick: () => void };
 };
 
 function resolveTileGroup(key: string): { group: HomeTileGroupId; rank: number } {
@@ -500,13 +509,6 @@ function buildHomeTiles(input: BuildHomeTilesInput): HomeTile[] {
       emphasis: "none",
       busy: false,
       onClick: () => input.onSelectQuickView(view.id),
-      sub:
-        view.id === "in-progress" && input.navCounts["dependency-wait"] > 0
-          ? {
-              label: `相手待ち ${input.navCounts["dependency-wait"]}件`,
-              onClick: () => input.onSelectQuickView("dependency-wait"),
-            }
-          : undefined,
     });
   }
 
@@ -613,6 +615,7 @@ function HomeTile({ tile }: { tile: HomeTile }) {
       className={cn(
         "flex min-h-16 w-full flex-col rounded-xl border bg-card",
         tile.emphasis === "attention" && "border-amber-500/50 bg-amber-500/10",
+        tile.key === HOME_TILE_WIDE && "col-span-2",
       )}
     >
       <button
@@ -642,15 +645,6 @@ function HomeTile({ tile }: { tile: HomeTile }) {
           </span>
         )}
       </button>
-      {tile.sub && (
-        <button
-          type="button"
-          onClick={tile.sub.onClick}
-          className="min-h-11 rounded-b-xl border-t px-3 text-left text-xs underline underline-offset-2 hover:bg-accent active:bg-accent"
-        >
-          {tile.sub.label}
-        </button>
-      )}
     </li>
   );
 }
