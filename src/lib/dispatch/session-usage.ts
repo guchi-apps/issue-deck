@@ -59,9 +59,10 @@ export type SessionUsageKind = (typeof SESSION_USAGE_KINDS)[number];
  * 列は`VarChar(32)`なので長さもここで抑える。
  */
 export const SESSION_USAGE_KIND_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
-// Antigravity には使用量の取り込み経路がない。
-export const SESSION_USAGE_AGENTS: readonly (typeof AGENT_IDS)[number][] = AGENT_IDS.filter((id) => id !== "gemini");
+export const SESSION_USAGE_AGENTS: readonly (typeof AGENT_IDS)[number][] = AGENT_IDS;
 export type SessionUsageAgent = (typeof SESSION_USAGE_AGENTS)[number];
+/** CI（GitHub Actions・PRレビュー）の使用量の報告を出すエージェント。Geminiは動かさない */
+export const CI_USAGE_AGENTS: readonly SessionUsageAgent[] = ["claude", "codex"];
 
 export type SessionUsageReport = {
   agent: SessionUsageAgent;

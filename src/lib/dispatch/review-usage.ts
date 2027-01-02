@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { SESSION_USAGE_AGENTS, type SessionUsageAgent } from "@/lib/dispatch/session-usage";
+import { CI_USAGE_AGENTS, type SessionUsageAgent } from "@/lib/dispatch/session-usage";
 
 /**
  * GitHub Actions以外で走るPRレビューの使用量（#3995）。
@@ -126,7 +126,7 @@ export function parseReviewUsageReport(value: unknown): ReviewUsageReport | null
   if (!value || typeof value !== "object") return null;
   const input = value as Record<string, unknown>;
   const agent = input.agent;
-  if (typeof agent !== "string" || !SESSION_USAGE_AGENTS.includes(agent as SessionUsageAgent)) return null;
+  if (typeof agent !== "string" || !CI_USAGE_AGENTS.includes(agent as SessionUsageAgent)) return null;
   const process = stringValue(input.process, 64, /^[a-z][a-z0-9-]*$/);
   const attemptId = stringValue(input.attemptId, 64, /^[A-Za-z0-9._-]+$/);
   const repository = stringValue(input.repository, 191, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);

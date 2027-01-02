@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { SESSION_USAGE_AGENTS, type SessionUsageAgent } from "@/lib/dispatch/session-usage";
+import { CI_USAGE_AGENTS, type SessionUsageAgent } from "@/lib/dispatch/session-usage";
 
 const MAX_REPORTS_PER_REQUEST = 20;
 export const ACTIONS_USAGE_RETENTION_DAYS = 180;
@@ -47,7 +47,7 @@ export function parseActionsUsageReport(value: unknown): ActionsUsageReport | nu
   if (!value || typeof value !== "object") return null;
   const input = value as Record<string, unknown>;
   const agent = input.agent ?? "claude";
-  if (typeof agent !== "string" || !SESSION_USAGE_AGENTS.includes(agent as SessionUsageAgent)) return null;
+  if (typeof agent !== "string" || !CI_USAGE_AGENTS.includes(agent as SessionUsageAgent)) return null;
   const repository = stringValue(input.repository, 191);
   const runId = stringValue(input.runId, 191);
   const stepName = stringValue(input.stepName, 191);

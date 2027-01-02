@@ -71,6 +71,17 @@
 - 新規実行の一括停止・許可に対応する。
 - AI使用量画面の「Gemini プラン枠」に5時間枠・週間枠の使用率を表示する（#6874）。poller が `SESSION_USAGE_INTERVAL_MINUTES` 間隔で `agy usage --json` の `Gemini Models` グループを抽出し（`scripts/lib/gemini-usage.sh`）、`POST /api/dispatch/gemini-usage` 経由で `GeminiUsageSnapshot` に保存する。
 
+## 使用量の記録（#6918）
+
+pollerが`scripts/lib/gemini-session-usage.sh`で会話記録を集計し、Claude・Codexと同じ`POST /api/dispatch/session-usage`（`agent: "gemini"`）へ送る。非公開仕様なので、`agy`の更新で読めなくなったら記録が出なくなる。
+
+- 記録は`~/.gemini/antigravity-cli/brain/<会話ID>/.system_generated/logs/transcript_full.jsonl`。応答ごとに`model`（末尾がエフォート）・`input_tokens`・`cache_read_tokens`・`output_tokens`・`response_id`がある
+- **`input_tokens`はキャッシュ読み出しを含まない**（Codexと違い差し引かない）
+- **ファイル名は全会話で同じ**なので、`sessionId`は会話ID（ディレクトリ名）を使う
+- 作業場所は`conversation_summaries.db`の`workspace_uris`（`.agy-hooks`の行は除く）
+- 単価はこのスクリプトと`src/lib/ai-model-pricing.ts`の2か所。キャッシュ書き込みの量は記録に無く、書き込みの割増は数えない
+- 30日ぶんの埋め戻しの印（`gemini-session-usage-backfill.stamp`）はClaude・Codexと別で、本番が受け付ける（`stored`あり・`skipped`が0）まで置かない
+
 ## できないこと
 
 - 会話の再開（起こし直すと新しい会話になる）
