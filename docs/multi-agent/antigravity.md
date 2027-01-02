@@ -34,7 +34,7 @@
 `agy --no-server --mode accept-edits --settings <許可・拒否の規則と信頼済みの worktree> --add-dir <フック> --prompt-interactive <指示>` で起動する。
 
 - 作業ツリー内のファイル編集は自動で通る。
-- コマンドは、Claude Code 向けの許可規則（`scripts/lib/agent-allowed-tools.sh`）を変換したものと Gemini 用の追加分だけが確認なしで動く。ほかは端末で確認を求める。**この待ちは画面に出ない**ので、動きが止まったら `tmux attach` で確かめる。
+- コマンドは、Claude Code 向けの許可規則（`scripts/lib/agent-allowed-tools.sh`）を変換したものと Gemini 用の追加分だけが確認なしで動く。ほかは端末で確認を求める。この待ちは画面に確認待ちとして出るので、`tmux attach` して端末で答える（下記「端末の許可待ち」）。
 - `pkill`・`killall` は拒否する。
 - `--dangerously-skip-permissions` は使わない。
 - `--mode auto` とサンドボックスは使わない。非特権 user namespace を制限したホスト（Ubuntu 24.04 の既定）では使えず、既定モードに落ちるため。
@@ -82,12 +82,27 @@ pollerが`scripts/lib/gemini-session-usage.sh`で会話記録を集計し、Clau
 - 新規実行の一括停止・許可に対応する。
 - AI使用量画面の「Gemini プラン枠」に5時間枠・週間枠の使用率を表示する（#6874）。poller が `SESSION_USAGE_INTERVAL_MINUTES` 間隔で `agy usage --json` の `Gemini Models` グループを抽出し（`scripts/lib/gemini-usage.sh`）、`POST /api/dispatch/gemini-usage` 経由で `GeminiUsageSnapshot` に保存する。
 
+## 端末の許可待ち（#6872）
+
+`agy` のフックには許可待ちを知らせるイベントが無い。そこでランチャーが `--log-file` を渡し、`scripts/antigravity-hook.py --watch-log` がそのログを追って `session-notify.sh` へ渡す。画面の確認待ち・`00.check-user`・Push通知は Claude Code の承認プロンプトと同じ経路に乗る。
+
+1.6.7 で実測したログとフックの動きは次のとおり。
+
+| 操作 | ログの行 | フック | 画面 |
+|---|---|---|---|
+| 確認が出る | `Surfacing tool confirmation: "Bash" at step N` | `PreToolUse` まで | 確認待ち |
+| 承認 | `Responding to tool confirmation: … stepIdx=N, approved=true` | `PostToolUse` 以降が続く | 作業中 |
+| 「No, cancel」 | 同上の `approved=false` | `Stop` は飛ばない | 入力待ち |
+| Esc | `Interrupt cleared pending tool confirmation` | `Stop` は飛ばない | 入力待ち |
+
+ログの書式は公開仕様ではない。`agy` を更新して確認待ちが出なくなったら、`--log-file` を付けて再現し、この3つの行が変わっていないかを確かめる。
+
 ## できないこと
 
 - 会話の再開（起こし直すと新しい会話になる）
 - 画面からの追加指示、別のAIへの引き継ぎ
 - 中断・停滞の自動再開、転記の表示
-- 端末の権限確認の検知と、画面からの承認
+- 端末の権限確認への、画面からの承認
 - 計画レビュー・PRレビュー・公開前点検の実行
 - 手作業セッション
 - 設定の既定エージェント、親Issueの実行計画での選択
