@@ -4,7 +4,7 @@
  *
  * mainへマージする根拠は`Publication`の行（利用者が「公開する」を押した記録）だけで、ラベルやPR本文は使わない。
  */
-import type { Publication, PublicationFix } from "@prisma/client";
+import type { Publication, PublicationFix, PublicationQuestion } from "@prisma/client";
 
 import { describeBulkReserveModel } from "@/lib/app-settings";
 import { db } from "@/lib/db";
@@ -92,6 +92,7 @@ import { readAutoPublishSettings } from "@/lib/publish-flow/auto-settings";
 import { checkPublishReadiness } from "@/lib/publish-flow/readiness";
 import { filePostRelease } from "@/lib/publish-flow/tasks";
 import { fetchCompareCommitMessages, fetchRollbackRuns, fetchWorkflowRunByTitle, mergeIntoBranch } from "@/lib/publish-flow/github";
+import { judgeManualWait } from "@/lib/publish-flow/manual-wait";
 import { sendPublishPush } from "@/lib/publish-flow/push";
 import { loadDeployFailure, planRollback } from "@/lib/publish-flow/recovery";
 import {
@@ -175,6 +176,46 @@ async function markFixStep(publication: Publication): Promise<void> {
   if (publication.step !== "fix") await db.publication.update({ where: { id: publication.id }, data: { step: "fix" } });
 }
 
+/** 点検の全体レビューをやり直す。質問への回答が依頼する。失敗したら理由を返す */
+async function rerunReviewFor(publication: Publication): Promise<string | null> {
+  const { pullRequestNumber, baseSha, headSha } = publication;
+  if (pullRequestNumber === null || !baseSha || !headSha) return null;
+  const requested = await rerunReleaseReviewJob({
+    repoFullName: publication.repositoryFullName,
+    prNumber: pullRequestNumber,
+    baseSha,
+    headSha,
+  });
+  return requested.ok ? null : requested.message;
+}
+
+/**
+ * 公開前の手作業を待つ（#6838）。完了確認まで済んでいれば「完了した」と同じ経路で先へ進め、
+ * AIが進めている間は「あなたの番」にしない。
+ */
+async function waitForManual(ctx: Context, publication: Publication, open: PublicationQuestion): Promise<Tick> {
+  const judged = await judgeManualWait(ctx, publication, open.createdAt).catch((error: unknown) => {
+    console.error("[publish-flow] 公開前の手作業の状態を確かめられませんでした", error);
+    return null;
+  });
+  // 確かめられないときは、いまの状態のまま次の巡回を待つ
+  if (!judged) return publication.status === "running" ? "stay" : stop(publication, open.question, "question");
+  if (judged.state === "ai") return wait(publication);
+  if (judged.state === "user") return stop(publication, `公開の前に、あなたの操作が必要です。${judged.reason}`, "question");
+  const answered = await answerPublicationQuestion({
+    ctx,
+    publication,
+    questionId: open.id,
+    choice: "done",
+    text: null,
+    userId: null,
+    rerunReview: () => rerunReviewFor(publication),
+  });
+  if (!answered.ok) return stop(publication, answered.message, "question");
+  await recordEvent(publication.id, "answered", "手作業の完了を確認したので、公開を続けます");
+  return "continue";
+}
+
 /**
  * 公開前の手作業を「完了した」と答えた修正だけの公開は、まだ差分が無い（PRを作れない）。手作業の後の状態で
  * 修正を作り直す（#5745）
@@ -235,6 +276,7 @@ async function ensureBranchAndPullRequest(ctx: Context, publication: Publication
       if (!fix) {
         // 修正が質問や手作業を返していれば、そちらを出す
         const open = await findOpenQuestion(publication.id);
+        if (open?.kind === "manual") return waitForManual(ctx, publication, open);
         if (open) return stop(publication, open.question, "question");
         if (await redoFixAfterManual(publication)) return "continue";
         // 稼働確認の報告から出し直した公開はデプロイが成功しているので、デプロイ失敗の入口は使えない
@@ -455,6 +497,7 @@ async function runChecks(ctx: Context, publication: Publication, head: string, b
 
   const open = await findOpenQuestion(publication.id);
   // 仕様の選び方・危険な修正の確認・手作業は、点検の結果が変わっても回答を待つ
+  if (open?.kind === "manual") return waitForManual(ctx, publication, open);
   if (open && KEEP_ON_RECHECK.includes(open.kind)) return stop(publication, open.question, "question");
 
   const fixes = await loadFixes(publication.id);
@@ -1383,17 +1426,7 @@ export async function answerPublication(
       ctx,
       publication,
       ...answer,
-      rerunReview: async () => {
-        const { pullRequestNumber, baseSha, headSha } = publication;
-        if (pullRequestNumber === null || !baseSha || !headSha) return null;
-        const requested = await rerunReleaseReviewJob({
-          repoFullName: publication.repositoryFullName,
-          prNumber: pullRequestNumber,
-          baseSha,
-          headSha,
-        });
-        return requested.ok ? null : requested.message;
-      },
+      rerunReview: () => rerunReviewFor(publication),
     });
     if (!result.ok) return refuse(result.message, result.status);
     // デプロイ失敗への回答（#5715）。前の版へ戻すのは、この公開の続きとして見届ける

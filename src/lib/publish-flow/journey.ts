@@ -120,6 +120,9 @@ function currentOf(p: PublicationView): Current | null {
 
   if (p.status === "running") {
     const base = { step, attention: null, owner: "auto" as const };
+    if (p.question?.kind === "manual") {
+      return { ...base, state: "running", label: "公開前の確認を実行中", short: "確認中", next: "終わりしだい公開を続けます" };
+    }
     if (syncing) return { ...base, state: "fixing", label: "developへ戻すコンフリクトを解消中", short: "解消中", next: "解消したら公開が完了します" };
     if (p.rollbackTag) {
       return { ...base, state: "running", label: "前の版へ戻しています", short: "戻し中", next: "戻せたことを確認すると、この公開は中止になります" };
@@ -160,9 +163,9 @@ function currentOf(p: PublicationView): Current | null {
       ...base,
       state: "user",
       attention: "decision",
-      label: manual ? "手作業の完了待ち" : `${labelOf(step)}で判断待ち`,
-      short: manual ? "手作業待ち" : "判断待ち",
-      next: "回答すると公開を続けます",
+      label: manual ? "あなたの操作が必要" : `${labelOf(step)}で判断待ち`,
+      short: manual ? "操作待ち" : "判断待ち",
+      next: manual ? "作業が終わると公開を続けます" : "回答すると公開を続けます",
     };
   }
   return {
@@ -185,6 +188,8 @@ function noteOf(p: PublicationView): string | null {
     return `前の版${p.rollbackTag}へ戻すデプロイの起動を確認しています。起動していなければ数分後にもう一度選べます`;
   }
   if (p.rollbackTag && p.status === "running") return `前の版${p.rollbackTag}へ戻すデプロイを見届けています`;
+  // 手作業は、何の操作がなぜ必要かを理由に持つ（#6838）
+  if (p.question?.kind === "manual") return p.status === "running" || p.reason === p.question.question ? null : p.reason;
   // 質問の本文は質問フォームが出す
   return p.question ? null : p.reason;
 }

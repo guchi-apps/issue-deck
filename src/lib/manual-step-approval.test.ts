@@ -385,19 +385,28 @@ describe("Bash以外のツール", () => {
     expect(tool("Monitor", { command: "git status" })).toBe("pass");
   });
 
-  it("WebFetchは自分の公開URLだけを通し、任意のURLとWebSearchは承認へ回す", () => {
+  it("WebFetchは公開ページだけを通し、手元・社内向けの宛先は承認へ回す", () => {
     expect(tool("WebFetch", { url: "https://sample.gucchii.com/api/health", prompt: "x" })).toBe("pass");
+    expect(tool("WebFetch", { url: "https://example.com/docs?tab=cli", prompt: "x" })).toBe("pass");
     for (const url of [
-      "https://example.com/",
       "https://sample.gucchii.com/?data=1",
-      "https://gucchii.com.example.com/",
+      "http://subpc:3000/",
+      "http://127.0.0.1/",
+      "http://2130706433/",
+      "http://[::1]/",
+      "http://100.64.0.1/",
+      "http://host.sample.ts.net/",
+      "http://printer.local/",
+      "http://127.0.0.1.nip.io/",
+      "https://example.com:8443/",
+      "ftp://example.com/",
       "https://gucchii.com@example.com/",
       "http://localhost:3000/",
     ]) {
       expect(tool("WebFetch", { url, prompt: "x" })).toBe("approval");
     }
     expect(tool("WebFetch", {})).toBe("approval");
-    expect(tool("WebSearch", { query: "x" })).toBe("approval");
+    expect(tool("WebSearch", { query: "x" })).toBe("pass");
   });
 
   it("秘密値・書き換え・知らないツールは承認へ回す", () => {
@@ -414,5 +423,39 @@ describe("Bash以外のツール", () => {
     expect(tool("mcp__sample__delete", { id: 1 })).toBe("approval");
     expect(tool("constructor", {})).toBe("approval");
     expect(bash("constructor")).toBe("approval");
+  });
+});
+
+describe("読み取りだけの操作（#6838）", () => {
+  it.each([
+    "gh api 'repos/owner/repo/contents/src/a.ts?ref=release/1' -H 'Accept: application/vnd.github.raw' | rg -n x",
+    "gh api 'repos/owner/repo/git/trees/main?recursive=1' --jq '.tree[].path'",
+    "gh api -X GET search/code -f q='x repo:owner/repo' --jq '.items[].path'",
+    "gh search prs --owner owner --match comments x --updated '>=2026-12-31' --json number",
+    "gh secret list --repo owner/repo",
+    "git diff origin/main origin/develop -- src/a.ts src/b.ts",
+    "git diff origin/main origin/develop",
+    "git fetch -q origin main develop",
+    "git show origin/main:src/lib/shared-tokens.ts",
+    "rg -n x scripts/lib/*.sh",
+    "agy --version",
+    "tailscale status",
+  ])("%s", (command) => {
+    expect(bash(command)).toBe("pass");
+  });
+
+  it.each([
+    "gh api repos/owner/repo/issues -f title=x",
+    "gh api -X POST repos/owner/repo/issues -f title=x",
+    "gh api repos/owner/repo -H 'X-HTTP-Method-Override: DELETE'",
+    "git diff -- a b",
+    "git diff a b",
+    "git diff origin/main origin/develop -- .env",
+    "git fetch origin main:develop",
+    "git show origin/main:.env",
+    "base64 -d .env",
+    "diff -r a b",
+  ])("承認のまま: %s", (command) => {
+    expect(bash(command)).toBe("approval");
   });
 });

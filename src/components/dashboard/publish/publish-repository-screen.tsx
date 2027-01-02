@@ -462,12 +462,15 @@ export function ActivePublication({
           )
         }
       />
-      {publication.question && <PublishQuestionForm
+      {/* 手作業をAIが進めている間は聞くことが無い（#6838） */}
+      {publication.question && !(publication.question.kind === "manual" && publication.status === "running") && (
+        <PublishQuestionForm
           key={publication.question.id}
           question={publication.question}
           flow={flow}
           repositoryFullName={repositoryFullName}
-        />}
+        />
+      )}
       {(publication.fix.rounds > 0 || publication.fix.costUsd > 0) && (
         <p className="text-muted-foreground">
           <span className="mr-3">自動修正 {publication.fix.rounds}/{publication.fix.maxRounds}回</span>

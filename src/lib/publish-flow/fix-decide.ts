@@ -318,14 +318,14 @@ export function riskyQuestion(input: {
 export function manualQuestion(tasks: readonly { issueNumber: number; title: string }[]): QuestionDraft {
   return {
     kind: "manual",
-    question: "公開の前に、人にしかできない作業があります。完了したら知らせてください",
+    question: "公開の前に確認する作業があります。AIが確かめて、完了すると公開を自動で続けます",
     detail: tasks.map((t) => `- #${t.issueNumber} ${t.title}`).join("\n"),
     options: [
       { key: "done", label: "完了した", description: "上のIssueが完了確認を経てcloseされていることを確かめて、続行します" },
       CANCEL,
     ],
     recommendation: "done",
-    reason: "手順は各Issueに書いてあります",
+    reason: "人の操作が要るときだけ通知します。手順は各Issueに書いてあります",
   };
 }
 
