@@ -41,7 +41,9 @@
 # **例外は`agent_pr_allowed_tools`（#5082・#5117）。** PRを自動で作る実装セッションに限り、
 # 指示ファイルが明示的に求める`gh pr create`・範囲を絞ったsecretの同期・担当Issueの`11.local`の
 # 解除だけを別に足す。同じ条件のセッションには、担当ブランチへの`git push`（完全一致の数形だけ）を
-# `agent_push_allowed_tools`で足す（#5282）。
+# `agent_push_allowed_tools`で足し（#5282）、担当ブランチへの`origin/develop`取り込み
+# （引数を検査する`agent-own-branch.sh merge-develop`の完全一致だけ）を
+# `agent_merge_develop_allowed_tools`で足す（#6893）。
 #
 # **ファイルを読むための`Bash`の規則はここに入れない。** `cat`・`head`・`grep`のような規則は、
 # `cat > file`のように出力をリダイレクトする書き込みまで前方一致で拾いうる。読む・探すのは
@@ -301,11 +303,39 @@ agent_push_allowed_tools() {
   printf '%s' "${rules[*]}"
 }
 
+# PRを自動で作る実装セッションにだけ足す、担当ブランチへの`origin/develop`取り込みの規則を出す（#6893）。
+#
+# ## なぜ要るか
+#
+# CIが`develop`との重複で失敗したときに、実装セッションが自分のPRを直すために`origin/develop`を
+# 取り込む必要がある（#6864・PR #6884）。素の`git merge`を許可すると`main`や`develop`への直接マージや
+# 任意ブランチの取り込みまで通してしまうため、引数と担当ブランチを検査する
+# `agent-own-branch.sh merge-develop`だけを完全一致で許可する。
+#
+# 相対パスの`scripts/agent-own-branch.sh`は作業ツリー側で書き換えられるため入れない。
+# 起動時の作業ツリーのブランチが`issue-<番号>`と一致し、`scripts_dir`が安全な絶対パスのときだけ返す。
+#
+# 引数:
+#   $1  担当Issueの番号。数字でなければ何も出さない
+#   $2  起動時の作業ツリーのブランチ名。`issue-$1`でなければ何も出さない
+#   $3  issue-deckのスクリプトの絶対パス（`run-issue-session.sh`の`SCRIPT_DIR`）
+agent_merge_develop_allowed_tools() {
+  local issue_number="${1:-}"
+  local branch="${2:-}"
+  local scripts_dir="${3:-}"
+  scripts_dir="${scripts_dir%/}"
+  [[ "$issue_number" =~ ^[1-9][0-9]*$ ]] || return 0
+  [[ "$branch" == "issue-$issue_number" ]] || return 0
+  [[ "$scripts_dir" == /* && "$scripts_dir" != *[[:space:],*]* ]] || return 0
+  printf '%s' "Bash($scripts_dir/agent-own-branch.sh merge-develop)"
+}
+
 # Gemini（Antigravity CLI）の実装セッションにだけ足す許可規則を出す（#6768。docs/multi-agent/antigravity.md）。
 #
 # あちらは端末の確認待ちを画面へ出せないので、実装からPR作成までに必ず通る操作を先に許可する。
 # **照合は先頭のトークン列の一致だけで、完全一致の規則は書けない**（1.6.7で実測）。末尾に引数を
-# 足されると困る操作（pushと`11.local`の解除）は、引数を限った`agent-own-branch.sh`を通す。
+# 足されると困る操作（push・`11.local`の解除・担当ブランチへの`origin/develop`取り込み）は、
+# 引数を限った`agent-own-branch.sh`を通す。
 # 相対パスの`scripts/`は作業ツリー側で書き換えられるので入れない。
 #
 # 引数: $1 担当Issueの番号　$2 issue-deckのスクリプトの絶対パス

@@ -651,6 +651,7 @@ describe("Antigravity CLIの起動引数", () => {
     expect(stdout).toContain("/opt/issue-deck/scripts/agent-file-type.py");
     expect(stdout).toContain("/opt/issue-deck/scripts/request-secret-input.sh");
     expect(stdout).toContain("/opt/issue-deck/scripts/provision-secret.sh");
+    expect(stdout).toContain("/opt/issue-deck/scripts/agent-own-branch.sh merge-develop");
     expect(stdout).toContain('"questions"');
   });
 });

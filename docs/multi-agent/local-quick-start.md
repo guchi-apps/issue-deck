@@ -357,6 +357,21 @@ PR作成を契機にissue-deck側で`11.local`を自動で外す案（#5117の�
 `git push -u origin issue-852`が拒否され、規則ありでは通り、規則ありでも`git push --force origin issue-852`は
 拒否されることを確かめた。
 
+#### 担当ブランチへの`origin/develop`取り込みも決まった入口だけ完全一致で渡す（#6893）
+
+CIが`develop`との重複で失敗したときに、実装セッションが自分のPRを直すために`origin/develop`を
+取り込みたい場面がある（#6864・PR #6884）。素の`git merge`を許可すると`main`や`develop`への直接
+マージや任意ブランチの取り込みまで通してしまうため、引数と現在のブランチを検査する
+`scripts/agent-own-branch.sh merge-develop`を通す。
+
+**`agent_merge_develop_allowed_tools`**が、`agent_push_allowed_tools`と同じ条件（PRを自動で作る
+実装セッションで、起動時の作業ツリーのブランチが`issue-<番号>`と一致し、`scripts_dir`が安全な
+絶対パスのとき）で`Bash(<scripts_dir>/agent-own-branch.sh merge-develop)`だけを**`:*`を付けない
+完全一致**で返す。作業ツリー内の相対パスは改ざんできるため許可しない。`merge-develop`は担当
+ブランチと担当Issue番号（`ISSUE_DECK_ISSUE_NUMBER`）を確かめて`origin/develop`を取り込み、競合
+したら`git merge --abort`で元の状態へ戻して終了する（今までどおりの扱いに委ねる）。
+`main`・`develop`への直接マージや`gh pr merge`は従来どおり許可しない。
+
 #### 起動時に読むworktree外のファイルは`Read`規則で渡す（#2778）
 
 `Read`が承認不要なのは作業ディレクトリの中だけで、**外のファイルは`Read`でも1件ずつ承認を

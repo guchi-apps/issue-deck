@@ -122,8 +122,11 @@ Codexはキックオフ本文の先頭で受ける。**リモートセッショ�
 プロンプトの「PRを作成する」に勝ってPR未作成のまま止まる事象への対策で、`AGENT_PR_SYSTEM_PROMPT`
 （同ファイル。専用関数`append_pr_system_prompt`）を`run-issue-session.sh`が**実装セッションで、PRを
 自動で作るリポジトリ（`pr_policy_is_manual`が偽）のときだけ**渡す。レビュー・統合エージェント・横断質問・
-手作業・`guchi-apps/ideas`には付けない。本文側は`implementation-agent.md`の「責務」節（固定文）と、
-generic側の`generic-start-issue.sh`・`src/lib/prompts/pr-policy.ts`のauto分岐（両方そろえる）。
+手作業・`guchi-apps/ideas`には付けない。自分のPRを直すための担当ブランチへの`origin/develop`取り込みも
+決まった入口（`agent-own-branch.sh merge-develop`）経由に限り指示を待たずに実行できる旨をここで
+あわせて渡す（#6893。`main`・`develop`への直接マージと`gh pr merge`は対象外のまま）。本文側は
+`implementation-agent.md`の「責務」節（固定文）と、generic側の`generic-start-issue.sh`・
+`src/lib/prompts/pr-policy.ts`のauto分岐（両方そろえる）。
 
 **文面は2か所に同じものを置いている。変えるときは両方を揃える。** 片方だけ変えると、起動経路に
 よって指示が食い違う。
