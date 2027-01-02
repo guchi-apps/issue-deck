@@ -1,8 +1,8 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const adapter = resolve("scripts/antigravity-hook.py");
 let dir;
@@ -54,6 +54,7 @@ describe("Antigravity CLI", () => {
     expect(args).toContain("command(git commit)");
     expect(args).toContain("agent-own-branch.sh)");
     expect(args).not.toContain('command(git push');
+    expect(args).toContain(`\n--log-file\n`);
     expect(args).toMatch(/\n--prompt-interactive\n/);
     expect(args).toContain(prompt);
     expect(args).not.toContain("--continue");
@@ -108,6 +109,44 @@ describe("Antigravity CLI", () => {
     expect(requests).toContain('"activity": "working"');
     expect(requests).not.toContain("waiting_input");
   }, 30000);
+
+  it("ログの許可待ちを確認待ちにし、承認・拒否・取り消しで戻す（#6872）", async () => {
+    const log = join(dir, "agy.log");
+    const watcher = spawn("python3", [adapter, "--watch-log", log], {
+      cwd: dir,
+      env: { ...env, ISSUE_DECK_AGY_NUMBER: "69", ISSUE_DECK_AGY_REPO: "repo", ISSUE_DECK_AGY_SLUG: "owner/repo" },
+      stdio: "ignore",
+    });
+    const reports = () =>
+      [...readFileSync(join(dir, "requests"), "utf8").matchAll(/"activity": "(\w+)".*?"checkUserRequested": (\w+)/g)].map(
+        (match) => `${match[1]} ${match[2]}`,
+      );
+    const write = (source, message) => appendFileSync(log, `I0102 04:27:42.020484    1109 ${source}] ${message}\n`);
+    const ask = (step) => write("tool_confirmation_manager.go:301", `Surfacing tool confirmation: "Bash" at step ${step}`);
+    const answer = (step, approved) =>
+      write("input_loop.go:1659", `Responding to tool confirmation: convID=x, stepIdx=${step}, approved=${approved}, a=b`);
+    const expectReports = (expected) => vi.waitFor(() => expect(reports()).toEqual(expected), { timeout: 10000 });
+    try {
+      // 会話本文に混ざった同じ文字列は拾わない
+      appendFileSync(log, 'Surfacing tool confirmation: "Bash" at step 1\n');
+      ask(2);
+      await expectReports(["waiting_input true"]);
+      answer(2, true);
+      await expectReports(["waiting_input true", "working false"]);
+      ask(6);
+      await expectReports(["waiting_input true", "working false", "waiting_input true"]);
+      answer(6, false);
+      await expectReports(["waiting_input true", "working false", "waiting_input true", "waiting_input false"]);
+      ask(9);
+      await vi.waitFor(() => expect(reports()).toHaveLength(5), { timeout: 10000 });
+      write("input_loop.go:929", 'Interrupt cleared pending tool confirmation: "Bash"');
+      await vi.waitFor(() => expect(reports().slice(4)).toEqual(["waiting_input true", "waiting_input false"]), {
+        timeout: 10000,
+      });
+    } finally {
+      watcher.kill();
+    }
+  }, 60000);
 
   it("子会話・未知のイベント・Issue Deck 外は通知しない", () => {
     expect(notify("Stop", { rootConversationId: "parent" })).toBe("");

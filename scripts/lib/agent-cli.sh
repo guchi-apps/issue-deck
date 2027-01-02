@@ -117,6 +117,7 @@ agent_cli_agy_command() {
 #
 # 引数: $1 Claude Code向けと同じ形の許可規則（カンマ区切り）　$2 フックを置いたディレクトリ
 #       $3 信頼済みとして渡す作業ディレクトリ（省略可。**人が信頼したリポジトリのworktreeだけ**を渡す）
+#       $4 ログの書き出し先（省略可。許可待ちをここから拾う。#6872）
 #
 #   - `--no-server`: 共有サーバーに付くと、フックへこのセッションの環境変数が届かない
 #   - `--settings`: このセッションだけの規則で、利用者の設定ファイルは書き換えない
@@ -151,6 +152,7 @@ PY
 )" || return 1
   AGENT_CLI_ARGS=(--no-server --mode accept-edits --settings "$settings")
   [[ -z "${2:-}" ]] || AGENT_CLI_ARGS+=(--add-dir "$2")
+  [[ -z "${4:-}" ]] || AGENT_CLI_ARGS+=(--log-file "$4")
   # 推論の強さ（#6863）はモデルIDの末尾を差し替える。モデル指定が無いときだけ`--effort`を使う
   if [[ -n "${ISSUE_DECK_GEMINI_MODEL:-}" ]]; then
     local model="$ISSUE_DECK_GEMINI_MODEL"
