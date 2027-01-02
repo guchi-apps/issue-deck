@@ -11,7 +11,6 @@ import {
   HandHelping,
   Loader2,
   MessageSquarePlus,
-  Monitor,
   OctagonX,
   SendHorizonal,
   Square,
@@ -43,7 +42,7 @@ import {
   summarizeIssueSession,
   type IssueSessionTone,
 } from "@/lib/dispatch/issue-session";
-import { buildSessionOpenTarget } from "@/lib/dispatch/session-open-target";
+import { buildAgentPitSessionUrl, buildSessionOpenTarget } from "@/lib/dispatch/session-open-target";
 import type { DispatchSessionView } from "@/lib/dispatch/session-state";
 import { formatDateTime, formatDateTimeFull } from "@/lib/format-date-time";
 import { cn } from "@/lib/utils";
@@ -76,7 +75,7 @@ import { ALIGN_CLASS, type Align } from "@/lib/align-class";
  *
  * **畳むのは「押す気になったときだけ要るもの」に限る。** 次のものは畳まない。
  *
- * - アプリで開く・開発環境を開く（入力待ちのときの唯一の出口。畳むと画面から承認できない）
+ * - セッションを開く・Agent PITで開く（入力待ちでも畳まない）
  * - 状態の1行（#6031）。モデル・「アプリで答える」はこの行から開くセッション詳細に置き、
  *   「アプリで答える」がONのときだけ注記を出す
  * - セッションの補足（`summary.detail`。「`tmux attach -t …`で答えてください」など次の操作そのもの）
@@ -207,8 +206,9 @@ export function IssueSessionStatus({
   // ボタンは出したまま無効にし、理由を下に出す**（#1332の「停止」と同じ扱い。導線ごと
   // 消すと、なぜ送れないのかが画面から分からなくなる）
   const showInstruction = canControl && session.state === "ALIVE";
-  // 出口の行（アプリで開く・開発環境を開く）が出ているか。操作との間の線に使う
-  const hasExitRow = Boolean(sessionOpenTarget || summary.previewUrl);
+  // 実行中のセッションはAgent PITでも開ける。
+  const showAgentPit = session.state === "ALIVE";
+  const hasExitRow = Boolean(sessionOpenTarget || showAgentPit);
   // 状態の行に添える時刻（#6031）。走っていて報告が届いている間はnull
   const timeNotice = describeSessionTime(session);
   // 「アプリで答える」がONのときだけ、パネルが出ない理由をカードに残す（切り替えは詳細の中）
@@ -347,12 +347,11 @@ export function IssueSessionStatus({
               </a>
             </Button>
           )}
-          {/* tailnet内からしか開けない（#1265）。スマホがtailnetにいれば押せる */}
-          {summary.previewUrl && (
+          {showAgentPit && (
             <Button variant="outline" size="sm" className="flex-1 md:flex-none" asChild>
-              <a href={summary.previewUrl} target="_blank" rel="noreferrer">
-                <Monitor />
-                開発環境を開く
+              <a href={buildAgentPitSessionUrl(session)}>
+                Agent PITで開く
+                <ExternalLink />
               </a>
             </Button>
           )}
