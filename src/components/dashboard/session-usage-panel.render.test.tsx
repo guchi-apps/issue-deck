@@ -131,14 +131,6 @@ describe("モデル別の内訳", () => {
     expect(within(section).getAllByText("モデル不明").length).toBeGreaterThan(0);
   });
 
-  it("Geminiの記録が無ければ未対応と表示し、あれば通常の行を出す", () => {
-    renderPanel(response([entry({})]));
-    expect(screen.getByText("使用量の取り込みに未対応のため記録されません")).toBeTruthy();
-    cleanup();
-    renderPanel(response([entry({ agent: "gemini", models: ["gemini-4-hydrogen-medium"] })]));
-    expect(screen.queryByText("使用量の取り込みに未対応のため記録されません")).toBeNull();
-  });
-
   it("凡例に4系統を並べる", () => {
     renderPanel(response([entry({})]));
     for (const name of ["Gemini", "DeepSeek"]) {

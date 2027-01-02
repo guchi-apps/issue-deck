@@ -818,100 +818,12 @@ PY
 # 読めない行・知らない形は黙って捨てる側へ倒す（Claude側と同じ）。
 codex_session_usage_aggregate() {
   local script
-  script="$_CODEX_USAGE_PRICING_PY"$'\n'"$(cat <<'PY'
-import json, os, re, sys
-
-WORKTREE=re.compile(r"/(?P<repo>[^/]+)-worktrees/issue-(?P<issue>[1-9][0-9]*)$")
-LABELS={"implementation":"実装","plan-review":"計画レビュー","code-review":"コードレビュー","question":"横断質問",
-        "release-review":"リリース全体レビュー","release-fix":"リリース修正","manual-step":"手作業セッション",
-        "remote-session":"リモートセッション","other":"その他"}
-# 「その他」から切り出した種別（#5941）。Claude側（`session_usage_aggregate`）と同じ正規表現。**片方だけ直さない。**
-REMOTE_SESSION=re.compile(r"/(?P<repo>[^/]+)-worktrees/remote-[a-z0-9]+$")
-RELEASE_REVIEW=re.compile(r"/issue-deck-release-review/(?P<repo>[^/]+)-(?P<pr>[1-9][0-9]*)-[0-9a-f]+$")
-RELEASE_FIX=re.compile(r"/issue-deck-release-fix/[^/]+/repo$")
-MANUAL_STEP_DIR=re.compile(r"/\.manual-steps/_session-(?P<repo>[^/]+)$")
-MANUAL_STEP_PROMPT=re.compile(r"の手作業の実施を開始してください")
-NO_PROMPT_ISSUE_KINDS={"release-review","release-fix"}
-
-def release_pr(cwd):
-    matched = RELEASE_REVIEW.search(cwd or "")
-    return int(matched.group("pr")) if matched else None
-
-
-def repository_full_name(cwd):
-    # Claude側（`session_usage_aggregate`）と同じ処理。**片方だけ直さない。**
-    matched = re.match(r"^(?P<base>.+)-worktrees/issue-[1-9][0-9]*$", cwd or "")
-    if not matched:
-        return None
-    try:
-        with open(os.path.join(matched.group("base"), ".git", "config"), encoding="utf-8") as handle:
-            config = handle.read()
-    except (OSError, UnicodeDecodeError):
-        return None
-    url = re.search(
-        r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*\S*github\.com[:/]+'
-        r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?\s*(?:\n|$)",
-        config,
-    )
-    return url.group(1) if url else None
-
-
+  script="$_CODEX_USAGE_PRICING_PY"$'\n'"$_SESSION_USAGE_SHARED_PY"$'\n'"$(cat <<'PY'
 # `exec`の`input`（JavaScriptのソース）から、実際のシェルコマンドを取り出す。
 # `{"cmd":"..."}`はJSONとして書かれているので、取り出した中身はJSONの文字列として解く。
 CMD_IN_SOURCE=re.compile(r'"cmd"\s*:\s*"((?:[^"\\]|\\.)*)"')
 # ファイルを書き換えるツール（調査 → 実装の境目）。Codexはこれが`exec`の中の呼び出しで来る。
 APPLY_PATCH=re.compile(r"tools\.apply_patch\s*\(")
-# 計画の提出（計画 → 調査の境目）。CodexはIssueDeckの受け口を叩く（#2545）。
-PLAN_SUBMIT=re.compile(r"submit-plan\.sh(?:\s|\"|$)")
-# 計画レビューの作業場はリポジトリごとに使い回すため、対象Issue番号は起動プロンプトだけにある。
-# Codexの転記では入力メッセージが`response_item`として残るので、最初に見つかった番号を使う。
-ISSUE_IN_PROMPT=re.compile(r"Issue #([1-9][0-9]*)")
-# 以下3つはClaude側（`session_usage_aggregate`）と同じ正規表現。**片方だけ直さない。**
-BASH_WRITE=re.compile(
-    r"(?:^|[\s;&|(])(?:sed\s+-i|tee\s|patch\s|git\s+apply|dd\s+if=)"
-    r"|>>?\s*(?!/dev/null|&)[^\s;&|)]"
-)
-BASH_COMMIT=re.compile(r"(?:^|[\s;&|(])git\s(?:[^\n;&|]*\s)?commit(?:\s|$)")
-BASH_VERIFY=re.compile(
-    r"(?:^|[\s;&|(])(?:"
-    r"(?:pnpm|npm|yarn|bun)\s+(?:run\s+)?(?:test|test:unit|lint|typecheck|build|build:ci|check:workflows)\b"
-    r"|(?:pnpm\s+(?:exec\s+)?|npx\s+|bunx\s+)?(?:vitest|tsc|eslint|playwright|jest)\b"
-    r"|pytest\b|ruff\b|mypy\b|shellcheck\b|bash\s+-n\b|curl\s"
-    r")"
-)
-
-
-def number(value):
-    try:
-        return max(0, int(value))
-    except (TypeError, ValueError):
-        return 0
-
-
-def classify(cwd, manual_step=False):
-    matched = WORKTREE.search(cwd or "")
-    if matched:
-        return "implementation", matched.group("repo"), int(matched.group("issue"))
-    if "/.plan-reviews/" in (cwd or ""):
-        return "plan-review", os.path.basename(cwd).removeprefix("guchi-apps-"), None
-    if "/.code-reviews/" in (cwd or ""):
-        return "code-review", os.path.basename(cwd).removeprefix("guchi-apps-"), None
-    if "/.questions/" in (cwd or ""):
-        return "question", os.path.basename(cwd).removeprefix("guchi-apps-"), None
-    matched = REMOTE_SESSION.search(cwd or "")
-    if matched:
-        return "remote-session", matched.group("repo"), None
-    matched = RELEASE_REVIEW.search(cwd or "")
-    if matched:
-        return "release-review", matched.group("repo"), None
-    if RELEASE_FIX.search(cwd or ""):
-        return "release-fix", None, None
-    matched = MANUAL_STEP_DIR.search(cwd or "")
-    if matched:
-        return "manual-step", matched.group("repo"), None
-    if manual_step and cwd:
-        return "manual-step", os.path.basename(cwd) or None, None
-    return "other", os.path.basename(cwd or "") or None, None
 
 
 def commands(source):
@@ -1152,6 +1064,100 @@ PY
 )"
   _session_usage_run_python "$script"
 }
+
+# CodexとGemini（`lib/gemini-session-usage.sh`）の集計が共有するPythonの断片。作業ディレクトリからの
+# 分類と、フェーズの境界を拾う正規表現。Claude側（`session_usage_aggregate`）にも同じ分類がある。
+_SESSION_USAGE_SHARED_PY="$(cat <<'PY'
+import json, os, re, sys
+
+WORKTREE=re.compile(r"/(?P<repo>[^/]+)-worktrees/issue-(?P<issue>[1-9][0-9]*)$")
+LABELS={"implementation":"実装","plan-review":"計画レビュー","code-review":"コードレビュー","question":"横断質問",
+        "release-review":"リリース全体レビュー","release-fix":"リリース修正","manual-step":"手作業セッション",
+        "remote-session":"リモートセッション","other":"その他"}
+# 「その他」から切り出した種別（#5941）。Claude側（`session_usage_aggregate`）と同じ正規表現。**片方だけ直さない。**
+REMOTE_SESSION=re.compile(r"/(?P<repo>[^/]+)-worktrees/remote-[a-z0-9]+$")
+RELEASE_REVIEW=re.compile(r"/issue-deck-release-review/(?P<repo>[^/]+)-(?P<pr>[1-9][0-9]*)-[0-9a-f]+$")
+RELEASE_FIX=re.compile(r"/issue-deck-release-fix/[^/]+/repo$")
+MANUAL_STEP_DIR=re.compile(r"/\.manual-steps/_session-(?P<repo>[^/]+)$")
+MANUAL_STEP_PROMPT=re.compile(r"の手作業の実施を開始してください")
+NO_PROMPT_ISSUE_KINDS={"release-review","release-fix"}
+
+def release_pr(cwd):
+    matched = RELEASE_REVIEW.search(cwd or "")
+    return int(matched.group("pr")) if matched else None
+
+
+def repository_full_name(cwd):
+    # Claude側（`session_usage_aggregate`）と同じ処理。**片方だけ直さない。**
+    matched = re.match(r"^(?P<base>.+)-worktrees/issue-[1-9][0-9]*$", cwd or "")
+    if not matched:
+        return None
+    try:
+        with open(os.path.join(matched.group("base"), ".git", "config"), encoding="utf-8") as handle:
+            config = handle.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+    url = re.search(
+        r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*\S*github\.com[:/]+'
+        r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?\s*(?:\n|$)",
+        config,
+    )
+    return url.group(1) if url else None
+
+
+# 計画の提出（計画 → 調査の境目）。CodexはIssueDeckの受け口を叩く（#2545）。
+PLAN_SUBMIT=re.compile(r"submit-plan\.sh(?:\s|\"|$)")
+# 計画レビューの作業場はリポジトリごとに使い回すため、対象Issue番号は起動プロンプトだけにある。
+# 最初に見つかった番号を使う。
+ISSUE_IN_PROMPT=re.compile(r"Issue #([1-9][0-9]*)")
+# 以下3つはClaude側（`session_usage_aggregate`）と同じ正規表現。**片方だけ直さない。**
+BASH_WRITE=re.compile(
+    r"(?:^|[\s;&|(])(?:sed\s+-i|tee\s|patch\s|git\s+apply|dd\s+if=)"
+    r"|>>?\s*(?!/dev/null|&)[^\s;&|)]"
+)
+BASH_COMMIT=re.compile(r"(?:^|[\s;&|(])git\s(?:[^\n;&|]*\s)?commit(?:\s|$)")
+BASH_VERIFY=re.compile(
+    r"(?:^|[\s;&|(])(?:"
+    r"(?:pnpm|npm|yarn|bun)\s+(?:run\s+)?(?:test|test:unit|lint|typecheck|build|build:ci|check:workflows)\b"
+    r"|(?:pnpm\s+(?:exec\s+)?|npx\s+|bunx\s+)?(?:vitest|tsc|eslint|playwright|jest)\b"
+    r"|pytest\b|ruff\b|mypy\b|shellcheck\b|bash\s+-n\b|curl\s"
+    r")"
+)
+
+
+def number(value):
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def classify(cwd, manual_step=False):
+    matched = WORKTREE.search(cwd or "")
+    if matched:
+        return "implementation", matched.group("repo"), int(matched.group("issue"))
+    if "/.plan-reviews/" in (cwd or ""):
+        return "plan-review", os.path.basename(cwd).removeprefix("guchi-apps-"), None
+    if "/.code-reviews/" in (cwd or ""):
+        return "code-review", os.path.basename(cwd).removeprefix("guchi-apps-"), None
+    if "/.questions/" in (cwd or ""):
+        return "question", os.path.basename(cwd).removeprefix("guchi-apps-"), None
+    matched = REMOTE_SESSION.search(cwd or "")
+    if matched:
+        return "remote-session", matched.group("repo"), None
+    matched = RELEASE_REVIEW.search(cwd or "")
+    if matched:
+        return "release-review", matched.group("repo"), None
+    if RELEASE_FIX.search(cwd or ""):
+        return "release-fix", None, None
+    matched = MANUAL_STEP_DIR.search(cwd or "")
+    if matched:
+        return "manual-step", matched.group("repo"), None
+    if manual_step and cwd:
+        return "manual-step", os.path.basename(cwd) or None, None
+    return "other", os.path.basename(cwd or "") or None, None
+PY
+)"
 
 # Codexの単価表と金額の計算（#3995で`codex_session_usage_aggregate`から切り出した）。
 # 転記の集計と`codex exec --json`の集計（`codex_exec_usage_summary`）で**同じ表を使う**ため、
@@ -1470,7 +1476,7 @@ PY
 # **送るのは数値と分類だけ。** 転記のパスは手元で元ファイルを辿るために残すが、やり取りの
 # 本文は集計の時点で読んでいない（このファイル冒頭の「作法」を参照）。
 #
-# **`sessionId`は転記のファイル名（Claude CodeのUUID）。** issue-deck側はこれとホスト名で
+# **`sessionId`は転記のファイル名（Claude CodeのUUID。Geminiは行が持つ会話ID）。** issue-deck側はこれとホスト名で
 # 一意にして上書きするため、走っている最中のセッションを何度送っても二重に積まれない。
 #
 # **期間で絞るのは呼び出し側の仕事**（`session_usage_transcripts`のしきい値）で、ここでは
@@ -1497,7 +1503,8 @@ data = json.load(sys.stdin)
 sessions = []
 for row in data.get("sessions") or []:
     transcript = row.get("transcript") or ""
-    session_id = os.path.splitext(os.path.basename(transcript))[0]
+    # Geminiはファイル名が全会話で同じなので、集計側が会話IDを`sessionId`で持たせる
+    session_id = row.get("sessionId") or os.path.splitext(os.path.basename(transcript))[0]
     # 転記のパスからIDを取れないものは送らない（受け口が一意にできない）。
     if not session_id:
         continue

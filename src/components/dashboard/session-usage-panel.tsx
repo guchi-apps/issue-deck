@@ -1989,14 +1989,6 @@ function AgentUsageSection({ rows, totalCost }: { rows: UsageModelFamilyGroup[];
       {rows.length === 0 ? <p className="text-xs text-muted-foreground">記録がありません</p> : (
         <ul className="flex flex-col gap-3">
           {rows.map((row) => <AgentUsageRow key={row.key} row={row} totalCost={totalCost} />)}
-          {/* Antigravityには使用量の取り込み経路がまだ無いので、0ではなく未対応と出す */}
-          {!rows.some((row) => row.key === "gemini") && (
-            <li className="text-xs text-muted-foreground">
-              <i aria-hidden className="mr-1.5 inline-block size-2 rounded-full" style={{ backgroundColor: familyRowColor("gemini") }} />
-              <span className="font-semibold">Gemini</span>
-              <p className="text-[11px]">使用量の取り込みに未対応のため記録されません</p>
-            </li>
-          )}
         </ul>
       )}
       <p className="text-[11px] text-muted-foreground">複数系統のセッションは按分せずまとめています（棒グラフでは代表モデルの色になります）。1つのセッションで複数モデルを使った分は「複数モデル」にまとめます。セッションに記録されないAPI呼び出しは含みません。金額は従量課金相当の目安です。</p>

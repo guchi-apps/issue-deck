@@ -287,6 +287,8 @@ source "$SCRIPT_DIR/lib/codex-usage.sh"
 # Gemini（Antigravity CLI）の利用枠を`agy usage --json`から抽出する（#6874）。
 # shellcheck source=scripts/lib/gemini-usage.sh
 source "$SCRIPT_DIR/lib/gemini-usage.sh"
+# shellcheck source=scripts/lib/gemini-session-usage.sh
+source "$SCRIPT_DIR/lib/gemini-session-usage.sh"
 # Codexのサンドボックスを組み立てられるかの下見（#2526）。**申告（`codex_capable`）と実際の
 # 起動（start-issue.sh）が同じ判定を使う**ようにここから読む。判定を二重に持つと、画面で
 # 選べるのにセッションが即死する状態（#2526で実際に起きた）に戻る。
@@ -2300,7 +2302,8 @@ report_live_session_usage() {
   local cutoff
   cutoff="$(os_compat_days_ago_midnight "$((SESSION_USAGE_WINDOW_DAYS > 0 ? SESSION_USAGE_WINDOW_DAYS - 1 : 0))" || echo 0)"
 
-  local claude_files codex_files claude_payload="" codex_payload=""
+  local gemini_dir="${GEMINI_CLI_DIR:-$HOME/.gemini/antigravity-cli}"
+  local claude_files codex_files gemini_files claude_payload="" codex_payload="" gemini_payload=""
   claude_files="$(session_usage_live_transcripts "$projects_dir" "$since" "$cutoff")"
   codex_files="$(codex_session_usage_transcripts "$codex_sessions_dir" "$since")"
   if [[ -n "$claude_files" ]]; then
@@ -2313,6 +2316,12 @@ report_live_session_usage() {
       codex_session_usage_aggregate |
       session_usage_report_payload "$HOST_NAME" 200 codex 2>/dev/null)" || codex_payload=""
   fi
+  gemini_files="$(gemini_session_usage_transcripts "$gemini_dir" "$since")"
+  if [[ -n "$gemini_files" ]]; then
+    gemini_payload="$(printf '%s\n' "$gemini_files" |
+      gemini_session_usage_aggregate "$gemini_dir" |
+      session_usage_report_payload "$HOST_NAME" 200 gemini 2>/dev/null)" || gemini_payload=""
+  fi
 
   local line
   while IFS= read -r line; do
@@ -2323,7 +2332,64 @@ report_live_session_usage() {
       # 404（受け口の無い旧デプロイ）・000は通常の報告が扱う。ここは20秒ごとに走るので黙って見送る
       return 0
     fi
-  done <<<"${claude_payload}${claude_payload:+$'\n'}${codex_payload}"
+  done <<<"${claude_payload}${claude_payload:+$'\n'}${codex_payload}${codex_payload:+$'\n'}${gemini_payload}"
+  return 0
+}
+
+# --- Gemini（Antigravity CLI）のセッション使用量の報告（#6918）-------------------
+# 受け口はClaude・Codexと同じ。**印と期間を分けている**のは、本番がGeminiの行を受け付ける
+# （公開される）まで埋め戻しをやり直す必要があり、共通の印に混ぜるとClaude・Codexまで
+# 毎回30日ぶんを開き直すため。未対応の本番は200で`skipped`を返すだけなので、それを見る。
+GEMINI_SESSION_USAGE_STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/issue-deck/gemini-session-usage.stamp"
+GEMINI_SESSION_USAGE_BACKFILL_STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/issue-deck/gemini-session-usage-backfill.stamp"
+
+report_gemini_session_usage() {
+  ((SESSION_USAGE_INTERVAL_MINUTES > 0)) || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local gemini_dir="${GEMINI_CLI_DIR:-$HOME/.gemini/antigravity-cli}"
+  [[ -d "$gemini_dir/brain" ]] || return 0
+
+  local last=0 now
+  if [[ -f "$GEMINI_SESSION_USAGE_STAMP" ]]; then
+    last="$(date -r "$GEMINI_SESSION_USAGE_STAMP" +%s 2>/dev/null || echo 0)"
+  fi
+  now="$(date +%s)"
+  ((now - last >= SESSION_USAGE_INTERVAL_MINUTES * 60)) || return 0
+  mkdir -p "$(dirname "$GEMINI_SESSION_USAGE_STAMP")" 2>/dev/null || true
+  touch "$GEMINI_SESSION_USAGE_STAMP" 2>/dev/null || true
+
+  local days="$SESSION_USAGE_WINDOW_DAYS" backfill=0
+  if [[ ! -f "$GEMINI_SESSION_USAGE_BACKFILL_STAMP" ]]; then
+    days="$SESSION_USAGE_BACKFILL_DAYS"
+    backfill=1
+  fi
+  local cutoff payload
+  cutoff="$(os_compat_days_ago_midnight "$((days > 0 ? days - 1 : 0))" || echo 0)"
+  if ! payload="$(gemini_session_usage_transcripts "$gemini_dir" "$cutoff" |
+    gemini_session_usage_aggregate "$gemini_dir" |
+    session_usage_report_payload "$HOST_NAME" 200 gemini 2>/dev/null)"; then
+    echo "Error: Geminiトークン使用量の集計に失敗しました。" >&2
+    return 0
+  fi
+
+  local line stored=0 skipped=0
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    if ! api_call POST /api/dispatch/session-usage "$line"; then
+      case "$API_RESPONSE_STATUS" in
+        404) ;;
+        *) report_api_failure "Geminiトークン使用量の報告に失敗しました" ;;
+      esac
+      return 0
+    fi
+    stored=$((stored + $(printf '%s' "$API_RESPONSE_BODY" | jq -r '.stored // 0' 2>/dev/null || echo 0)))
+    skipped=$((skipped + $(printf '%s' "$API_RESPONSE_BODY" | jq -r '.skipped // 0' 2>/dev/null || echo 0)))
+  done <<<"$payload"
+
+  if ((backfill && stored > 0 && skipped == 0)); then
+    touch "$GEMINI_SESSION_USAGE_BACKFILL_STAMP" 2>/dev/null || true
+    echo "Geminiトークン使用量の過去ぶん（直近${days}日・${stored}セッション）を報告しました。"
+  fi
   return 0
 }
 
@@ -5506,6 +5572,7 @@ run_once() {
     # （画面に出る記録が増えるため）。毎巡ではなく SESSION_USAGE_INTERVAL_MINUTES の
     # 間隔でだけ実際に走る。
     report_session_usage
+    report_gemini_session_usage
     claim_out_of_band_between_sweeps
     # 動いているセッションだけの報告（#3135）。速い巡回が無効（`DISPATCH_FAST_POLL_INTERVAL_SECONDS=0`）
     # でもここで回る（その場合の刻みは重い巡回の間隔になる）。

@@ -69,6 +69,12 @@ export const MODEL_RATES: Readonly<Record<string, ModelRate>> = {
   // DeepSeek（#6283）。ピーク時間帯（平日のUTC 1〜4時・6〜10時）は倍額だが、他の割増と同じく安い側で換算する
   "deepseek-flash": { input: 0.15, output: 0.6, cacheRead: 0.003 },
   "deepseek-v4-pro": { input: 0.66, output: 1.98, cacheRead: 0.022 },
+  // Gemini（#6918。Google公式のStandard料金、2027-01時点）。`scripts/lib/gemini-session-usage.sh`にも
+  // 同じ表がある。2027-01-12以降のキャッシュ書き込み割増は、記録に書き込み量が無いため数えない
+  "gemini-4-carbon": { input: 4.0, output: 20.0, cacheRead: 0.2 },
+  "gemini-4-neon": { input: 3.0, output: 15.0, cacheRead: 0.15 },
+  "gemini-helium": { input: 1.5, output: 7.5, cacheRead: 0.075 },
+  "gemini-4-hydrogen": { input: 1.5, output: 7.5, cacheRead: 0.075 },
   // TypeSafeのJev（#3189）。**出力は無料**——文章を返さず、選んだ答えと確率しか返さないため
   // 課金対象の出力トークンが存在しない。キャッシュの仕組みも無いので読み出しは入力と同額にする
   // （`resolveModelRate`は前方一致なので`jev-1.13.0`も`jev-latest`もここに当たる）。

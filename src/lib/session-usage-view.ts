@@ -399,6 +399,10 @@ const CODEX_MODEL_LABELS: Readonly<Record<string, string>> = {
   "gpt-5.6-terra": "GPT-5.6 Terra",
   "gpt-5.6-sol": "GPT-5.6 Sol",
   "gpt-5.6-luna": "GPT-5.6 Luna",
+  "gemini-4-carbon": "Gemini Carbon",
+  "gemini-4-neon": "Gemini Neon",
+  "gemini-helium": "Gemini Helium",
+  "gemini-4-hydrogen": "Gemini Hydrogen",
 };
 
 export function sessionUsageModelLabel(model: string): string {

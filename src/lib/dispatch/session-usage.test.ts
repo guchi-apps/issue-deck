@@ -107,6 +107,7 @@ describe("parseSessionUsageReport", () => {
 
   it("Codexの報告を区別し、未知のエージェントは捨てる", () => {
     expect(parseSessionUsageReport(reportInput({ agent: "codex" }))?.agent).toBe("codex");
+    expect(parseSessionUsageReport(reportInput({ agent: "gemini" }))?.agent).toBe("gemini");
     expect(parseSessionUsageReport(reportInput({ agent: "other" }))).toBeNull();
   });
 
