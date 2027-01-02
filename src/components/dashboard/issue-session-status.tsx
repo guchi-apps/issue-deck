@@ -75,7 +75,7 @@ import { ALIGN_CLASS, type Align } from "@/lib/align-class";
  *
  * **畳むのは「押す気になったときだけ要るもの」に限る。** 次のものは畳まない。
  *
- * - セッションを開く・Agent PITで開く（入力待ちでも畳まない）
+ * - セッションを開く・Agent PITで開く（入力待ちでも畳まない。Agent PITはスマホ幅のみ）
  * - 状態の1行（#6031）。モデル・「アプリで答える」はこの行から開くセッション詳細に置き、
  *   「アプリで答える」がONのときだけ注記を出す
  * - セッションの補足（`summary.detail`。「`tmux attach -t …`で答えてください」など次の操作そのもの）
@@ -206,7 +206,7 @@ export function IssueSessionStatus({
   // ボタンは出したまま無効にし、理由を下に出す**（#1332の「停止」と同じ扱い。導線ごと
   // 消すと、なぜ送れないのかが画面から分からなくなる）
   const showInstruction = canControl && session.state === "ALIVE";
-  // 実行中のセッションはAgent PITでも開ける。
+  // 実行中のセッションはAgent PIT（iPhoneアプリ）でも開ける。ボタンはセッション詳細と同じくスマホ幅だけ
   const showAgentPit = session.state === "ALIVE";
   const hasExitRow = Boolean(sessionOpenTarget || showAgentPit);
   // 状態の行に添える時刻（#6031）。走っていて報告が届いている間はnull
@@ -338,7 +338,14 @@ export function IssueSessionStatus({
       {/* 出口は畳まない（#1676）。入力待ちのときRemote Controlが唯一の答える手段で、
           畳むと画面から`00.check-user`を外せなくなる */}
       {hasExitRow && (
-        <div className={cn("flex w-full flex-wrap gap-2 pt-1", ALIGN_CLASS[align].justify)}>
+        <div
+          className={cn(
+            "flex w-full flex-wrap gap-2 pt-1",
+            ALIGN_CLASS[align].justify,
+            // Agent PITしか無い行は、スマホ幅より広いと中身が無くなるので行ごと消す
+            !sessionOpenTarget && "sm:hidden",
+          )}
+        >
           {sessionOpenTarget && (
             <Button variant="outline" size="sm" className="flex-1 md:flex-none" asChild>
               <a href={sessionOpenTarget.url} target="_blank" rel="noreferrer">
@@ -348,7 +355,7 @@ export function IssueSessionStatus({
             </Button>
           )}
           {showAgentPit && (
-            <Button variant="outline" size="sm" className="flex-1 md:flex-none" asChild>
+            <Button variant="outline" size="sm" className="flex-1 sm:hidden" asChild>
               <a href={buildAgentPitSessionUrl(session)}>
                 Agent PITで開く
                 <ExternalLink />
@@ -366,6 +373,7 @@ export function IssueSessionStatus({
             // 出口（アプリで開く等）と操作を線で分ける（#3108）。出口の行が無いときは
             // すぐ上が状態の行なので、線は引かない
             hasExitRow && "mt-1 border-t pt-2.5",
+            !sessionOpenTarget && "sm:mt-0 sm:border-t-0 sm:pt-0",
           )}
         >
           {/* 停止・追加指示・セッション終了は1行に収める（#3108）。**折り返さない**——スマホ幅

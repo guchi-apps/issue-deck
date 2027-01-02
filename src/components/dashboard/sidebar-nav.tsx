@@ -155,8 +155,6 @@ type NavRow = {
    */
   busy?: boolean;
   title?: string;
-  /** 行の下に添える2つ目の押し先（「実行中」の「相手待ち」。#6679） */
-  sub?: { label: string; active: boolean; onClick: () => void };
 };
 
 /**

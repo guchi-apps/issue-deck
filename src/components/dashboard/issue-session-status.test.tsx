@@ -708,6 +708,14 @@ describe("IssueSessionStatus の畳んだ状態（#1676）", () => {
     expect(screen.getByText(/Remote Controlから答えてください/)).not.toBeNull();
   });
 
+  // iPhoneアプリ用なので、セッション詳細と同じくスマホ幅だけに出す（#6916）
+  it("Agent PITへのリンクはスマホ幅だけに出す", () => {
+    render(<IssueSessionStatus session={session()} dispatch={makeDispatch()} />);
+
+    const link = screen.getByRole("link", { name: "Agent PITで開く" });
+    expect(link.className).toContain("sm:hidden");
+  });
+
   it("終了したセッションにはAgent PITへのリンクを出さない", () => {
     render(<IssueSessionStatus session={session({ state: "GONE" })} dispatch={makeDispatch()} />);
 
