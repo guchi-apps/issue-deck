@@ -240,11 +240,6 @@ export function exhaustedQuestion(input: {
   };
 }
 
-/** 未確認範囲の理由文が、公開後にしか確かめられない確認だと書いているか（おすすめの切替だけに使い、合否には使わない） */
-export function mentionsPostReleaseCheck(detail: string): boolean {
-  return /公開後|リリース後|本番(反映|公開)後|配布後|デプロイ後/.test(detail);
-}
-
 /** 未確認範囲だけで止まったときに出す「公開後に確認して公開」（#6090・#6815）。回答はIssueを作らずチェックリストへ記録する */
 const DEFER_UNVERIFIED: PublishQuestionOption = {
   key: "defer",
@@ -256,11 +251,10 @@ export function reviewFailedQuestion(
   detail: string,
   fixable = false,
   macLine: string | null = null,
-  options: { unverifiedOnly?: boolean; fixExhausted?: boolean } = {},
+  options: { unverifiedOnly?: boolean } = {},
 ): QuestionDraft {
   const unverifiedOnly = options.unverifiedOnly ?? false;
-  // レビュー環境に無いもの（実機・本番の外部サービスなど）は、再実行しても直しても同じ理由で止まる（#6090）
-  const preferDefer = unverifiedOnly && (mentionsPostReleaseCheck(detail) || (options.fixExhausted ?? false));
+  const preferDefer = unverifiedOnly;
   const choices: PublishQuestionOption[] = [];
   if (preferDefer) choices.push(DEFER_UNVERIFIED);
   if (fixable) {
@@ -270,7 +264,6 @@ export function reviewFailedQuestion(
       description: "指摘の内容を修正セッションが確認・修正し、直したあとで全体レビューをやり直します。下の欄に補足を書けます",
     });
   }
-  if (unverifiedOnly && !preferDefer) choices.push(DEFER_UNVERIFIED);
   choices.push(
     { key: "rerun", label: "もう一度実行", description: "全体レビューを再実行します" },
     { key: "skip_review", label: "レビューなしで公開", description: "CIと統合ビルドの結果だけで公開します" },
@@ -279,7 +272,7 @@ export function reviewFailedQuestion(
   const [recommendation, reason] = preferDefer
     ? [
         "defer",
-        "公開前の環境では確かめられない範囲で、再実行しても直しても同じ理由で止まるため。確認事項はIssueに残ります",
+        "不具合の指摘はなく、確認できていない範囲が残っているため。確認事項はこのリリースのチェックリストに記録します",
       ]
     : fixable
       ? ["fix_review", "指摘の中身があり、同じレビューを再実行しても同じ理由で失敗しやすいため"]

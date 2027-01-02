@@ -211,10 +211,11 @@ describe("全体レビューが失敗したとき（#6061）", () => {
     expect(decideAfterChecks({ ...reviewFailed, reviewFixable: true, reviewFixRounds: 2 })).toMatchObject({ fixable: false });
   });
 
-  it("未確認範囲だけなら「公開後に確認して公開」を足す（#6090）", () => {
-    const q = reviewFailedQuestion("【全体レビュー】未確認範囲があります: 画面の崩れ", true, null, { unverifiedOnly: true });
-    expect(q.options.map((o) => o.key)).toEqual(["fix_review", "defer", "rerun", "skip_review", "cancel"]);
-    expect(q.recommendation).toBe("fix_review");
+  it.each(["資料を取得できず手順が未確認", "実機や配布の状態が未確認"])("未確認範囲だけなら公開後の確認をおすすめにする: %s", (detail) => {
+    const q = reviewFailedQuestion(detail, true, null, { unverifiedOnly: true });
+    expect(q.options.map((o) => o.key)).toEqual(["defer", "fix_review", "rerun", "skip_review", "cancel"]);
+    expect(q.recommendation).toBe("defer");
+    expect(q.reason).toContain("チェックリスト");
     expect(decideAnswerEffect(q, { choice: "defer", text: null })).toEqual({ kind: "waive_review", defer: true });
   });
 
@@ -229,14 +230,14 @@ describe("全体レビューが失敗したとき（#6061）", () => {
   it("直す回数を使い切った未確認範囲は「もう一度実行」でなく「公開後に確認して公開」がおすすめ（#6090）", () => {
     const decision = decideAfterChecks({ ...reviewFailed, reviewFixable: true, reviewFixRounds: 2 });
     expect(decision).toMatchObject({ kind: "ask_review_failed", fixable: false, unverifiedOnly: true, fixExhausted: true });
-    const q = reviewFailedQuestion("未確認範囲があります: 画面の崩れ", false, null, { unverifiedOnly: true, fixExhausted: true });
+    const q = reviewFailedQuestion("未確認範囲があります: 画面の崩れ", false, null, { unverifiedOnly: true });
     expect(q.options.map((o) => o.key)).toEqual(["defer", "rerun", "skip_review", "cancel"]);
     expect(q.recommendation).toBe("defer");
   });
 
   it("実行の失敗には「公開後に確認して公開」を出さない（#6090）", () => {
     expect(decideAfterChecks(reviewFailed)).toMatchObject({ unverifiedOnly: false });
-    const q = reviewFailedQuestion("公開後に確認するとは書いてあるが実行の失敗", false, null, { unverifiedOnly: false, fixExhausted: true });
+    const q = reviewFailedQuestion("公開後に確認するとは書いてあるが実行の失敗", false, null, { unverifiedOnly: false });
     expect(q.options.map((o) => o.key)).not.toContain("defer");
     expect(q.recommendation).toBe("rerun");
   });
