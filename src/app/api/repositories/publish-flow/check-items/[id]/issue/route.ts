@@ -2,11 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireUserId } from "@/lib/auth-user";
 import { db } from "@/lib/db";
-import { createIssue } from "@/lib/github/issues-api";
 import { withUserGithubToken } from "@/lib/github/with-user-github-token";
 import { previewModeGuard } from "@/lib/preview-mode";
 import { buildCheckItemIssueDraft } from "@/lib/publish-flow/post-release-check";
-import { findCheckItemPublication } from "@/lib/publish-flow/post-release-check-run";
+import {
+  createCheckItemIssueOnce,
+  findCheckItemPublication,
+  withCheckItemIssueLock,
+} from "@/lib/publish-flow/post-release-check-run";
 
 /**
  * 公開後の確認チェックリスト項目から、不具合・追加作業のIssueを起案して項目へ紐付ける（#6815）。
@@ -30,18 +33,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     select: { ownerLogin: true, name: true },
   });
   if (!repository) return NextResponse.json({ error: "not_found" }, { status: 404 });
-
-  if (found.item.linkedIssueNumber !== null) {
-    return NextResponse.json(
-      {
-        error: "already_linked",
-        message: `すでに #${found.item.linkedIssueNumber} が起案されています`,
-        issueNumber: found.item.linkedIssueNumber,
-        issueUrl: found.item.linkedIssueUrl,
-      },
-      { status: 409 },
-    );
-  }
 
   const user = await db.user.findUnique({
     where: { id: userId },
@@ -71,33 +62,54 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     userNote,
   });
 
-  const result = await withUserGithubToken(
-    user,
-    "[POST /api/repositories/publish-flow/check-items/[id]/issue]",
-    (token) =>
-      createIssue(repository.ownerLogin, repository.name, token, {
-        title: customTitle ?? draft.title,
-        body: draft.body,
-      }),
-  );
-  if ("errorResponse" in result) return result.errorResponse;
+  // 同じ項目への起案は直列化し、排他の中でリンク済みかを読み直す（#6911）
+  const outcome = await withCheckItemIssueLock(found.item.id, async () => {
+    const latest = await db.publicationCheckItem.findUnique({ where: { id: found.item.id } });
+    if (!latest) return { errorResponse: NextResponse.json({ error: "not_found" }, { status: 404 }) };
+    if (latest.linkedIssueNumber !== null) {
+      return {
+        errorResponse: NextResponse.json(
+          {
+            error: "already_linked",
+            message: `すでに #${latest.linkedIssueNumber} が起案されています`,
+            issueNumber: latest.linkedIssueNumber,
+            issueUrl: latest.linkedIssueUrl,
+          },
+          { status: 409 },
+        ),
+      };
+    }
 
-  const issueNumber = result.value.number;
-  const issueUrl = `https://github.com/${repository.ownerLogin}/${repository.name}/issues/${issueNumber}`;
-  const now = new Date();
+    const result = await withUserGithubToken(
+      user,
+      "[POST /api/repositories/publish-flow/check-items/[id]/issue]",
+      (token) =>
+        createCheckItemIssueOnce(
+          { owner: repository.ownerLogin, repo: repository.name, token },
+          found.item.id,
+          { title: customTitle ?? draft.title, body: draft.body },
+        ),
+    );
+    if ("errorResponse" in result) return { errorResponse: result.errorResponse };
 
-  const updated = await db.publicationCheckItem.update({
-    where: { id: found.item.id },
-    data: {
-      status: "issue_created",
-      checkedBy: "manual",
-      evidence: userNote ?? found.item.evidence,
-      resolvedAt: now,
-      resolvedByUserId: userId,
-      linkedIssueNumber: issueNumber,
-      linkedIssueUrl: issueUrl,
-    },
+    const issueNumber = result.value.number;
+    const issueUrl = `https://github.com/${repository.ownerLogin}/${repository.name}/issues/${issueNumber}`;
+    const updated = await db.publicationCheckItem.update({
+      where: { id: found.item.id },
+      data: {
+        status: "issue_created",
+        checkedBy: "manual",
+        evidence: userNote ?? latest.evidence,
+        resolvedAt: new Date(),
+        resolvedByUserId: userId,
+        linkedIssueNumber: issueNumber,
+        linkedIssueUrl: issueUrl,
+      },
+    });
+    return { issueNumber, issueUrl, updated };
   });
+  if ("errorResponse" in outcome) return outcome.errorResponse;
+  const { issueNumber, issueUrl, updated } = outcome;
 
   await db.publicationEvent.create({
     data: {
