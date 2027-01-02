@@ -284,6 +284,9 @@ source "$SCRIPT_DIR/lib/session-usage.sh"
 # Codexのプラン枠の最新値を転記から抽出する（#2535）。会話本文は読まない。
 # shellcheck source=scripts/lib/codex-usage.sh
 source "$SCRIPT_DIR/lib/codex-usage.sh"
+# Gemini（Antigravity CLI）の利用枠を`agy usage --json`から抽出する（#6874）。
+# shellcheck source=scripts/lib/gemini-usage.sh
+source "$SCRIPT_DIR/lib/gemini-usage.sh"
 # Codexのサンドボックスを組み立てられるかの下見（#2526）。**申告（`codex_capable`）と実際の
 # 起動（start-issue.sh）が同じ判定を使う**ようにここから読む。判定を二重に持つと、画面で
 # 選べるのにセッションが即死する状態（#2526で実際に起きた）に戻る。
@@ -2358,6 +2361,44 @@ report_codex_usage() {
     case "$API_RESPONSE_STATUS" in
       404 | 000) return 0 ;;
       *) report_api_failure "Codex使用量の報告に失敗しました" ;;
+    esac
+  fi
+  return 0
+}
+
+# --- Gemini（Antigravity CLI）利用枠の報告（#6874）-----------------------------
+# `agy usage --json`の出力からGemini Modelsの5時間枠・週間枠だけを抽出して送る。
+GEMINI_USAGE_STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/issue-deck/gemini-usage.stamp"
+
+report_gemini_usage() {
+  ((SESSION_USAGE_INTERVAL_MINUTES > 0)) || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  local agy_bin
+  agy_bin="$(agent_cli_agy_command)"
+  command -v "$agy_bin" >/dev/null 2>&1 || return 0
+
+  local last=0 now
+  if [[ -f "$GEMINI_USAGE_STAMP" ]]; then
+    last="$(date -r "$GEMINI_USAGE_STAMP" +%s 2>/dev/null || echo 0)"
+  fi
+  now="$(date +%s)"
+  ((now - last >= SESSION_USAGE_INTERVAL_MINUTES * 60)) || return 0
+  mkdir -p "$(dirname "$GEMINI_USAGE_STAMP")" 2>/dev/null || true
+  touch "$GEMINI_USAGE_STAMP" 2>/dev/null || true
+
+  local usage payload
+  if ! usage="$(gemini_usage_latest "$agy_bin" 2>/dev/null)"; then
+    echo "Error: Gemini使用量の集計に失敗しました。" >&2
+    return 0
+  fi
+  [[ -n "$usage" ]] || return 0
+  payload="$(printf '%s' "$usage" | jq -c --arg host "$HOST_NAME" '. + {host: $host}' 2>/dev/null)"
+  [[ -n "$payload" ]] || return 0
+
+  if ! api_call POST /api/dispatch/gemini-usage "$payload"; then
+    case "$API_RESPONSE_STATUS" in
+      404 | 000) return 0 ;;
+      *) report_api_failure "Gemini使用量の報告に失敗しました" ;;
     esac
   fi
   return 0
@@ -5472,6 +5513,9 @@ run_once() {
     claim_out_of_band_between_sweeps
     # Codexのプラン枠も同じ間隔で報告する（#2535）。Claudeの転記が無いホストでも独立して動く。
     report_codex_usage
+    claim_out_of_band_between_sweeps
+    # Gemini（Antigravity CLI）の利用枠も同じ間隔で報告する（#6874）。
+    report_gemini_usage
     claim_out_of_band_between_sweeps
   fi
 

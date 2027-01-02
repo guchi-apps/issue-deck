@@ -55,8 +55,8 @@ function response(entries: SessionUsageEntry[]): SessionUsageResponse {
 /** プラン枠は集計と別に届く（#3304）。既定は「取得済みで、どちらも未設定」 */
 const PLAN_LOADED: SessionUsagePlanState = {
   data: {
-    planUsage: { claude: null, codex: null },
-    planNotConfigured: { claude: true, codex: true },
+    planUsage: { claude: null, codex: null, gemini: null },
+    planNotConfigured: { claude: true, codex: true, gemini: true },
     quotaEstimate: null,
   },
   error: null,
@@ -1086,9 +1086,9 @@ describe("SessionUsagePanel", () => {
       }
       expect(screen.getByText("集計を読み込み中")).toBeTruthy();
       expect(screen.getByText("実行中のセッションを読み込み中")).toBeTruthy();
-      // Claude・GPTとも週間・5時間の2行
-      expect(screen.getAllByText("週間を読み込み中")).toHaveLength(2);
-      expect(screen.getAllByText("5時間を読み込み中")).toHaveLength(2);
+      // Claude・GPT・Geminiとも週間・5時間の2行
+      expect(screen.getAllByText("週間を読み込み中")).toHaveLength(3);
+      expect(screen.getAllByText("5時間を読み込み中")).toHaveLength(3);
       expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(10);
     });
 
@@ -1110,8 +1110,8 @@ describe("SessionUsagePanel", () => {
       expect(screen.queryByText("実行中のセッションを読み込み中")).toBeNull();
       expect(screen.getByText("いま実行中のセッションはありません")).toBeTruthy();
       // プラン枠は届くまでメーターの形で待つ
-      expect(screen.getAllByText("週間を読み込み中")).toHaveLength(2);
-      expect(screen.getAllByText("5時間を読み込み中")).toHaveLength(2);
+      expect(screen.getAllByText("週間を読み込み中")).toHaveLength(3);
+      expect(screen.getAllByText("5時間を読み込み中")).toHaveLength(3);
     });
 
     it("プラン枠の取得に失敗したら、スケルトンのまま止めずエラーを出す", () => {

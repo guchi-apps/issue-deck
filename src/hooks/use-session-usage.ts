@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout";
 import type { ClaudeUsage } from "@/lib/claude/usage";
 import type { CodexUsage } from "@/lib/dispatch/codex-usage";
+import type { GeminiUsage } from "@/lib/dispatch/gemini-usage";
 import type {
   CurrentSessionUsage,
   ProductionReleaseSummary,
@@ -34,9 +35,9 @@ export type SessionUsageResponse = SessionUsageSummary & {
  */
 export type SessionUsagePlan = {
   /** AIごとのプラン枠メーター。取得できなければnull */
-  planUsage: { claude: ClaudeUsage | null; codex: CodexUsage | null };
+  planUsage: { claude: ClaudeUsage | null; codex: CodexUsage | null; gemini: GeminiUsage | null };
   /** `CLAUDE_CODE_OAUTH_TOKEN`が未設定。エラーではないので理由を1行だけ出す */
-  planNotConfigured: { claude: boolean; codex: boolean };
+  planNotConfigured: { claude: boolean; codex: boolean; gemini: boolean };
   /** 5時間枠の実測換算レート（#2988）。求まらなければnull */
   quotaEstimate: QuotaEstimate | null;
 };
