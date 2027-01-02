@@ -161,7 +161,8 @@ describe("agent-own-branch.sh", () => {
     git(seed, "push", "-q", "origin", "develop");
     git(dir, "fetch", "-q", "origin", "develop");
     // 先に競合するマージを開始しておく
-    expect(spawnSync("git", ["-C", dir, "merge", "--no-edit", "origin/develop"]).status).not.toBe(0);
+    // コミッター未設定の環境（CI）でも競合まで進めるよう、identity入りのenvで実行する
+    expect(spawnSync("git", ["-C", dir, "merge", "--no-edit", "origin/develop"], { env }).status).not.toBe(0);
     expect(spawnSync("git", ["-C", dir, "rev-parse", "--quiet", "--verify", "MERGE_HEAD"]).status).toBe(0);
 
     const result = run(["merge-develop"]);
